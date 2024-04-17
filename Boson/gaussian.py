@@ -56,7 +56,7 @@ plt.plot(log["Energy"]["iters"], log["Energy"]["Mean"], label="Energy")
 plt.xlabel("Iteration")
 plt.ylabel("Energy")
 plt.legend()
-plt.show()
+plt.savefig("figs/training_curve.pdf")
 
 # Print the optimized parameters of the variational state
 print(vs.parameters)
