@@ -2,6 +2,7 @@ import netket as nk
 import jax
 import jax.numpy as jnp
 from flax import linen as nn
+from matplotlib import pyplot as plt
 
 
 class Gaussian(nn.Module):
@@ -16,7 +17,7 @@ class Gaussian(nn.Module):
         mu = self.param("mu", nn.initializers.zeros, (d,))
 
         # sigma as a vector of length d, representing the diagonal of the covariance matrix
-        sigma = self.param("sigma", nn.initializers.constant(value=0.5), (d,))
+        sigma = self.param("sigma", nn.initializers.constant(value=0.6), (d,))
 
         # Compute the squared normalized differences
         normalized_diff = (x - mu) / sigma
@@ -35,19 +36,27 @@ potential_energy = nk.operator.PotentialEnergy(
 )
 ha = kinetic_energy + potential_energy
 
-
-# Setup the variational Monte Carlo method with Metropolis-Hastings local sampling
-sa = nk.sampler.MetropolisGaussian(hilbert=hi, sigma=0.01)
-
-
-# Initialize the model
+sa = nk.sampler.MetropolisGaussian(hilbert=hi, sigma=0.02, sweep_size=10)
 ma = Gaussian()
 
 # Variational Quantum State
 vs = nk.vqs.MCState(sa, ma, n_samples=4096)
 
 op = nk.optimizer.Sgd(learning_rate=0.01)
+log = nk.logging.RuntimeLog()
 vmc = nk.VMC(hamiltonian=ha, optimizer=op, variational_state=vs)
 
 # Run the optimization
-vmc.run(n_iter=1000, out="vmc_output")
+vmc.run(n_iter=100, out=log)
+
+print(log["Energy"])
+# Plot the training curve
+plt.figure()
+plt.plot(log["Energy"]["iters"], log["Energy"]["Mean"], label="Energy")
+plt.xlabel("Iteration")
+plt.ylabel("Energy")
+plt.legend()
+plt.show()
+
+# Print the optimized parameters of the variational state
+print(vs.parameters)
