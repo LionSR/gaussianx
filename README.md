@@ -1,2 +1,1 @@
-# FlowNGS
-Gaussian States Enhanced by Flow Transformations
+FlowNGS: Enhancing Gaussian States with Canonical Flow Transformations
