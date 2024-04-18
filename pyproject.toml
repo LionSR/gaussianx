@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling>=1.8.0", "hatch-vcs", "h5py", "mat4py", "netket", "flax>=0.7.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "NetKetF"
+readme = "README.md"
+version = "0.0.1"
+requires-python = ">=3.10"
+dependencies = ["h5py", "mat4py", "plum-dispatch>2, <3"]
+
+[tool.hatch.build]
+include = ["netketf"]
+
+
+[tool.black]
+line-length = 151
+target-version = ['py39', 'py310', 'py311']
+include = '\.(pyi?|ipynb)$'
+exclude = '''
+/(
+    \.eggs
+  | \.git
+  | \.hg
+  | \.mypy_cache
+  | \.tox
+  | \.venv
+  | _build
+  | buck-out
+  | build
+  | dist
+)/
+'''

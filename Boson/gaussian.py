@@ -1,5 +1,4 @@
 import netket as nk
-import jax
 import jax.numpy as jnp
 from flax import linen as nn
 from matplotlib import pyplot as plt
@@ -31,9 +30,7 @@ mass = 1.0
 omega = 1.0
 hi = nk.hilbert.Particle(N=1, L=(jnp.inf,), pbc=False)
 kinetic_energy = nk.operator.KineticEnergy(mass=mass, hilbert=hi)
-potential_energy = nk.operator.PotentialEnergy(
-    hi, lambda x: 0.5 * mass * omega**2 * jnp.sum(x**2, axis=-1)
-)
+potential_energy = nk.operator.PotentialEnergy(hi, lambda x: 0.5 * mass * omega**2 * jnp.sum(x**2, axis=-1))
 ha = kinetic_energy + potential_energy
 
 sa = nk.sampler.MetropolisGaussian(hilbert=hi, sigma=0.02, sweep_size=10)
