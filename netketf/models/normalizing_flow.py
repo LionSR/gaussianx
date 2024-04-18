@@ -29,22 +29,22 @@ class NormalizingFlow(nn.Module):
     @nn.compact
     def __call__(self, x):
         # Define the base distribution as a multivariate Gaussian
-        loc = self.param("loc", nn.initializers.zeros, x.shape)
+        mean = self.param("mean", nn.initializers.zeros, x.shape)
         scale_diag = self.param("scale_diag", nn.initializers.ones, x.shape)
 
         # Compute base samples from the input using the reverse transformation
         base_samples = self.bijection.reverse(x)
 
         # Compute the log-probability of the input samples
-        log_prob = jax.scipy.stats.multivariate_normal.logpdf(base_samples, mean=loc, cov=jnp.diag(scale_diag)) + self.bijection.log_det_jacobian(x)
+        log_prob = jax.scipy.stats.multivariate_normal.logpdf(base_samples, mean=mean, cov=jnp.diag(scale_diag)) + self.bijection.log_det_jacobian(x)
 
         return log_prob
 
     def sample(self, seed, sample_shape=()):
-        loc = self.param("loc")
+        mean = self.param("mean")
         scale_diag = self.param("scale_diag")
 
         rng = self.make_rng("sample")
-        base_samples = jax.random.multivariate_normal(rng, mean=loc, cov=jnp.diag(scale_diag), shape=sample_shape)
+        base_samples = jax.random.multivariate_normal(rng, mean=mean, cov=jnp.diag(scale_diag), shape=sample_shape)
         transformed_samples = self.bijection(base_samples)
         return transformed_samples

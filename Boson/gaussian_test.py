@@ -2,7 +2,7 @@ import netket as nk
 import jax.numpy as jnp
 from matplotlib import pyplot as plt
 
-from netketf.sampler.flow_sampler import FlowSampler
+from netketf.sampler.flow_sampler import GaussianSampler
 from netketf.models.gaussian import Gaussian
 
 # Define the Hamiltonian for a harmonic oscillator with an optional quartic term
@@ -27,10 +27,10 @@ ha = kinetic_energy + potential_energy
 
 
 # Define the normalizing flow model
-ma = Gaussian()
+ma = Gaussian(input_dim=N)
 
 # Define the sampler
-sa = FlowSampler(hilbert=hi, model=ma, n_chains=16)
+sa = GaussianSampler(hilbert=hi)
 # sa = nk.sampler.MetropolisGaussian(hilbert=hi, sigma=0.05, sweep_size=N)
 
 # Variational Quantum State
