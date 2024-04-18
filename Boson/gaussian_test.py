@@ -27,10 +27,11 @@ ha = kinetic_energy + potential_energy
 
 
 # Define the normalizing flow model
-ma = Gaussian(input_dim=N)
+diag = False
+ma = Gaussian(input_dim=N, diag=diag)
 
 # Define the sampler
-sa = GaussianSampler(hilbert=hi)
+sa = GaussianSampler(hilbert=hi, diag=diag)
 # sa = nk.sampler.MetropolisGaussian(hilbert=hi, sigma=0.05, sweep_size=N)
 
 # Variational Quantum State
@@ -53,4 +54,4 @@ plt.legend()
 plt.savefig("figs/loss_gaussian.pdf")
 
 # Print the optimized parameters of the variational state
-print(vs.parameters)
+# print(vs.parameters)
