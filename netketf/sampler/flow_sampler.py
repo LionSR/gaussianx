@@ -43,3 +43,44 @@ class GaussianSampler(Sampler):
         new_rng, _ = jax.random.split(state.rng)
         new_state = state.replace(rng=new_rng)
         return samples, new_state
+
+
+class FlowSamplerState(SamplerState):
+    rng: Any
+
+    def __init__(self, rng):
+        self.rng = rng
+        super().__init__()
+
+    def __repr__(self):
+        return f"FlowSamplerState(rng={self.rng})"
+
+
+class FlowSampler(Sampler):
+    diag: bool
+
+    def __init__(self, hilbert, diag: bool = True, machine_pow: int = 2, dtype: DType = float):
+        self.diag = diag
+        super().__init__(hilbert, machine_pow=machine_pow, dtype=dtype)
+
+    def _init_state(sampler, machine, params, seed):
+        return FlowSamplerState(rng=seed)
+
+    def _reset(sampler, machine, params, state):
+        return state
+
+    def _sample_chain(sampler, machine, params, state, chain_length):
+        mean = params["params"]["mean"]
+
+        if sampler.diag:
+            scale_diag = params["params"]["scale_diag"]
+            cov = jnp.diag(scale_diag)
+        else:
+            cov = params["params"]["cov"] + jnp.eye(sampler.hilbert.size)
+
+        base_samples = jax.random.multivariate_normal(state.rng, mean=mean, cov=cov, shape=(sampler.n_batches, chain_length))
+        samples, _ = machine.bijection(base_samples)
+
+        new_rng, _ = jax.random.split(state.rng)
+        new_state = state.replace(rng=new_rng)
+        return samples, new_state

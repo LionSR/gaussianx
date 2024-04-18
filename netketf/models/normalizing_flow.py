@@ -3,48 +3,63 @@ import jax.numpy as jnp
 from flax import linen as nn
 
 
-class SimpleAffineFlow(nn.Module):
+class AffineTransform(nn.Module):
     input_dim: int
 
     def setup(self):
         self.a = self.param("a", nn.initializers.ones, (self.input_dim,))
         self.b = self.param("b", nn.initializers.zeros, (self.input_dim,))
 
-    def __call__(self, x):
-        return self.forward(x)
+    def __call__(self, x, reverse=False):
+        a = self.a
+        b = self.b
+        if reverse:
+            y = self.reverse(x, a, b)
+            log_det_jacobian = self.inverse_log_det_jacobian(x, a, b)
+        else:
+            y = self.forward(x, a, b)
+            log_det_jacobian = self.forward_log_det_jacobian(x, a, b)
+        return y, log_det_jacobian
 
-    def forward(self, x):
-        return self.a * x + self.b
+    def forward(self, x, a, b):
+        return a * x + b
 
-    def reverse(self, y):
-        return (y - self.b) / self.a
+    def reverse(self, y, a, b):
+        return (y - b) / a
 
-    def log_det_jacobian(self, x):
-        return jnp.sum(jnp.log(jnp.abs(self.a)))
+    def log_det_jacobian(self, x, a):
+        return jnp.sum(jnp.log(jnp.abs(a)), axis=-1)
+
+    def inverse_log_det_jacobian(self, y, a, b):
+        return -self.log_det_jacobian(self.reverse(y, a, b), a)
+
+    def forward_log_det_jacobian(self, x, a, b):
+        return self.log_det_jacobian(x, a)
 
 
 class NormalizingFlow(nn.Module):
     bijection: nn.Module
+    input_dim: int
+    diag: bool = True
 
-    @nn.compact
+    def setup(self):
+        self.mean = self.param("mean", nn.initializers.zeros, (self.input_dim,))
+
+        if self.diag:
+            self.scale_diag = self.param("scale_diag", nn.initializers.ones, (self.input_dim,))
+        else:
+            self.cov = self.param("cov", nn.initializers.normal(stddev=0.01), (self.input_dim, self.input_dim))
+
     def __call__(self, x):
-        # Define the base distribution as a multivariate Gaussian
-        mean = self.param("mean", nn.initializers.zeros, x.shape)
-        scale_diag = self.param("scale_diag", nn.initializers.ones, x.shape)
+        base_samples, log_det_jacobian = self.bijection(x, reverse=True)
 
-        # Compute base samples from the input using the reverse transformation
-        base_samples = self.bijection.reverse(x)
-
-        # Compute the log-probability of the input samples
-        log_prob = jax.scipy.stats.multivariate_normal.logpdf(base_samples, mean=mean, cov=jnp.diag(scale_diag)) + self.bijection.log_det_jacobian(x)
+        if self.diag:
+            log_prob = jax.scipy.stats.multivariate_normal.logpdf(
+                base_samples, mean=self.mean, cov=jnp.diag(self.scale_diag)
+            ) + log_det_jacobian
+        else:
+            log_prob = jax.scipy.stats.multivariate_normal.logpdf(
+                base_samples, mean=self.mean, cov=self.cov + jnp.eye(self.input_dim)
+            ) + log_det_jacobian
 
         return log_prob
-
-    def sample(self, seed, sample_shape=()):
-        mean = self.param("mean")
-        scale_diag = self.param("scale_diag")
-
-        rng = self.make_rng("sample")
-        base_samples = jax.random.multivariate_normal(rng, mean=mean, cov=jnp.diag(scale_diag), shape=sample_shape)
-        transformed_samples = self.bijection(base_samples)
-        return transformed_samples
