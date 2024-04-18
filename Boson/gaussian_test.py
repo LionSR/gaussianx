@@ -4,6 +4,7 @@ from matplotlib import pyplot as plt
 
 from netketf.sampler.flow_sampler import GaussianSampler
 from netketf.models.gaussian import Gaussian
+from netketf.utils.plot_logger import plot_logger_energy
 
 # Define the Hamiltonian for a harmonic oscillator with an optional quartic term
 N = 10
@@ -44,14 +45,4 @@ vmc = nk.VMC(hamiltonian=ha, optimizer=op, variational_state=vs)
 # Run the optimization
 vmc.run(n_iter=100, out=log)
 
-print(log["Energy"])
-# Plot the training curve
-plt.figure()
-plt.plot(log["Energy"]["iters"], log["Energy"]["Mean"], label="Energy")
-plt.xlabel("Iteration")
-plt.ylabel("Energy")
-plt.legend()
-plt.savefig("figs/loss_gaussian.pdf")
-
-# Print the optimized parameters of the variational state
-# print(vs.parameters)
+plot_logger_energy(logs=log, labels="Gaussian Ansatz", title="Energy", filename="loss_gaussian", dir_name="figs")

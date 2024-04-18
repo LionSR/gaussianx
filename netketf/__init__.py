@@ -7,5 +7,6 @@ from . import (
     # operator,
     models,
     sampler,
+    utils,
     # vqs
 )

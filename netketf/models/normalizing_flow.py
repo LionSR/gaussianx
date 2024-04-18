@@ -54,12 +54,10 @@ class NormalizingFlow(nn.Module):
         base_samples, log_det_jacobian = self.bijection(x, reverse=True)
 
         if self.diag:
-            log_prob = jax.scipy.stats.multivariate_normal.logpdf(
-                base_samples, mean=self.mean, cov=jnp.diag(self.scale_diag)
-            ) + log_det_jacobian
+            log_prob = jax.scipy.stats.multivariate_normal.logpdf(base_samples, mean=self.mean, cov=jnp.diag(self.scale_diag)) + log_det_jacobian
         else:
-            log_prob = jax.scipy.stats.multivariate_normal.logpdf(
-                base_samples, mean=self.mean, cov=self.cov + jnp.eye(self.input_dim)
-            ) + log_det_jacobian
+            log_prob = (
+                jax.scipy.stats.multivariate_normal.logpdf(base_samples, mean=self.mean, cov=self.cov + jnp.eye(self.input_dim)) + log_det_jacobian
+            )
 
         return log_prob
