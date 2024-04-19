@@ -1,10 +1,6 @@
 import netket as nk
+import netketf as nkf
 import jax.numpy as jnp
-from matplotlib import pyplot as plt
-
-from netketf.sampler.flow_sampler import GaussianSampler
-from netketf.models.gaussian import Gaussian
-from netketf.utils.plot_logger import plot_logger_energy
 
 # Define the Hamiltonian for a harmonic oscillator with an optional quartic term
 N = 10
@@ -29,10 +25,10 @@ ha = kinetic_energy + potential_energy
 
 # Define the normalizing flow model
 diag = False
-ma = Gaussian(input_dim=N, diag=diag)
+ma = nkf.models.Gaussian(input_dim=N, diag=diag)
 
 # Define the sampler
-sa = GaussianSampler(hilbert=hi, diag=diag)
+sa = nkf.sampler.GaussianSampler(hilbert=hi, diag=diag)
 # sa = nk.sampler.MetropolisGaussian(hilbert=hi, sigma=0.05, sweep_size=N)
 
 # Variational Quantum State
@@ -45,4 +41,4 @@ vmc = nk.VMC(hamiltonian=ha, optimizer=op, variational_state=vs)
 # Run the optimization
 vmc.run(n_iter=100, out=log)
 
-plot_logger_energy(logs=log, labels="Gaussian Ansatz", title="Energy", filename="loss_gaussian", dir_name="figs")
+nkf.utils.plot_logger_energy(logs=log, labels="Gaussian Ansatz", title="Energy", filename="loss_gaussian", dir_name="figs")

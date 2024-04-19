@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 import time
 
-from netketx.utils.print import mpi_print
+from netketf.utils.print import mpi_print
 
 
 @contextmanager

@@ -1,9 +1,6 @@
 import netket as nk
+import netketf as nkf
 import jax.numpy as jnp
-from matplotlib import pyplot as plt
-
-from netketf.sampler.flow_sampler import FlowSampler
-from netketf.models.normalizing_flow import NormalizingFlow, AffineTransform
 
 # Define the Hamiltonian for a harmonic oscillator with an optional quartic term
 N = 10
@@ -28,11 +25,11 @@ ha = kinetic_energy + potential_energy
 
 # Define the normalizing flow model
 diag = False
-bijection = AffineTransform(input_dim=N)
-ma = NormalizingFlow(bijection=bijection, input_dim=N, diag=diag)
+bijection = nkf.models.AffineTransform(input_dim=N)
+ma = nkf.models.NormalizingFlow(bijection=bijection, input_dim=N, diag=diag)
 
 # Define the sampler
-sa = FlowSampler(hilbert=hi, diag=diag)
+sa = nkf.sampler.FlowSampler(hilbert=hi, diag=diag)
 
 # Variational Quantum State
 vs = nk.vqs.MCState(sa, ma, n_samples=4096)
@@ -44,4 +41,4 @@ vmc = nk.VMC(hamiltonian=ha, optimizer=op, variational_state=vs)
 # Run the optimization
 vmc.run(n_iter=100, out=log)
 
-plot_logger_energy(logs=log, labels="Flow Ansatz", title="Energy", filename="loss_flow", dir_name="figs")
+nkf.utils.plot_logger_energy(logs=log, labels="Flow Ansatz", title="Energy", filename="loss_flow", dir_name="figs")
