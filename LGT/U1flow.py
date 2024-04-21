@@ -9,8 +9,8 @@ import argparse
 # $ H_{1 \text { plaq }}=-2 g^2 \frac{\partial^2}{\partial \theta^2}+\frac{1}{g^2}(1-\cos \theta)$/
 
 # Parse command line arguments for g2
-parser = argparse.ArgumentParser(description='Lattice Gauge Theory Simulation')
-parser.add_argument('--g2', type=float, required=True, help='Coupling constant squared')
+parser = argparse.ArgumentParser(description="Lattice Gauge Theory Simulation")
+parser.add_argument("--g2", type=float, required=True, help="Coupling constant squared")
 args = parser.parse_args()
 
 N = 1

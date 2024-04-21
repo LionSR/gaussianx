@@ -116,7 +116,7 @@ class U1FlowSampler(Sampler):
 
         scale = params["params"]["scale"]
         samples = 2 * jnp.arctan(jnp.exp(scale) * jnp.tan(base_samples / 2))
-        
+
         new_rng, _ = jax.random.split(state.rng)
         new_state = state.replace(rng=new_rng)
         return samples, new_state

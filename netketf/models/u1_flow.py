@@ -36,9 +36,9 @@ class DirectU1Flow(nn.Module):
 
     def __call__(self, x, reverse=False):
         if reverse:
-            return 0.5*jnp.sum(self.log_prob(x), axis=-1)
+            return 0.5 * jnp.sum(self.log_prob(x), axis=-1)
         else:
-            return 0.5*jnp.sum(self.inverse_log_prob(x), axis=-1)
+            return 0.5 * jnp.sum(self.inverse_log_prob(x), axis=-1)
 
     def sample(self, key, sample_shape):
         samples = self.base_dist.sample(seed=key, sample_shape=sample_shape)
