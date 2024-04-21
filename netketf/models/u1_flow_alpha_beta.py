@@ -28,7 +28,7 @@ class DirectNonCompactProjection(Bijector):
 class DirectU1FlowAlphaBeta(nn.Module):
     def setup(self):
         self.alpha = self.param("alpha", nn.initializers.ones, ())
-        self.beta = self.param("beta", nn.initializers.zeros, ())
+        self.beta = self.param("beta", nn.initializers.ones, ())
         self.bijector = DirectNonCompactProjection(alpha=self.alpha, beta=self.beta)
         self.base_dist = Uniform(low=-jnp.pi, high=jnp.pi)
 

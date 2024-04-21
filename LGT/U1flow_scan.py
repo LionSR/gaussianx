@@ -1,9 +1,11 @@
 import netket as nk
 import netketf as nkf
 import jax.numpy as jnp
-import jax
 import matplotlib.pyplot as plt
 import numpy as np
+
+# Import the benchmark functions
+from scipy import special
 
 # Define the model dictionary
 models = {
@@ -12,9 +14,6 @@ models = {
     "DirectU1FlowAlphaBeta": (nkf.models.DirectU1FlowAlphaBeta, nkf.sampler.U1FlowSamplerAlphaBeta),
     "DirectU1FlowAlphaDeep": (nkf.models.DirectU1FlowAlphaDeep, nkf.sampler.U1FlowSamplerAlphaDeep),
 }
-
-# Import the benchmark functions
-from scipy import special
 
 
 def E_mat(g_square):  # ground state
@@ -72,9 +71,12 @@ exact_gs_energies = []
 
 gvec_square = np.arange(0.1, 4.1, 0.1)
 # gvec_square = np.arange(0.5, 4.1, 0.5)
+# gvec_square = np.arange(1.0, 4.1, 0.1)
 
 # Specify the model name you want to use
-model_name = "DirectU1FlowAlphaDeep"
+# model_name = "DirectU1FlowAlphaDeep"
+# model_name = "DirectU1FlowAlpha"
+model_name = "DirectU1FlowAlphaBeta"
 
 energy_values = []
 for g_square in gvec_square:
@@ -86,7 +88,7 @@ for g_square in gvec_square:
 
 
 # Plot the last recorded energy value as a function of gvec_square
-plt.plot(gvec_square, energy_values, "o-", label="U1Flow")
+plt.plot(gvec_square, energy_values, "o-", label="U(1) Flow")
 plt.plot(gvec_square, exact_gs_energies, "x-", label="Exact GS Energy")
 plt.xlabel("g²")
 plt.ylabel("E")

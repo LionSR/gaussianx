@@ -35,8 +35,8 @@ def compute_pdf(alpha, beta, y_values):
 
 
 # Parameters
-alpha = -0.1
-beta = 0.0
+alpha = 0.51
+beta = 0.1
 sample_shape = (10000,)
 key = random.PRNGKey(42)
 
