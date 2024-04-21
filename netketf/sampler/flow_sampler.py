@@ -45,7 +45,7 @@ class GaussianSampler(Sampler):
         return samples, new_state
 
 
-class FlowSamplerState(SamplerState):
+class NormalizingFlowSamplerState(SamplerState):
     rng: Any
 
     def __init__(self, rng):
@@ -56,7 +56,7 @@ class FlowSamplerState(SamplerState):
         return f"FlowSamplerState(rng={self.rng})"
 
 
-class FlowSampler(Sampler):
+class NormalizingFlowSampler(Sampler):
     diag: bool
 
     def __init__(self, hilbert, diag: bool = True, machine_pow: int = 2, dtype: DType = float):
@@ -64,7 +64,7 @@ class FlowSampler(Sampler):
         super().__init__(hilbert, machine_pow=machine_pow, dtype=dtype)
 
     def _init_state(sampler, machine, params, seed):
-        return FlowSamplerState(rng=seed)
+        return NormalizingFlowSamplerState(rng=seed)
 
     def _reset(sampler, machine, params, state):
         return state
@@ -80,6 +80,36 @@ class FlowSampler(Sampler):
 
         base_samples = jax.random.multivariate_normal(state.rng, mean=mean, cov=cov, shape=(sampler.n_batches, chain_length))
         samples, _ = machine.bijection(base_samples)
+
+        new_rng, _ = jax.random.split(state.rng)
+        new_state = state.replace(rng=new_rng)
+        return samples, new_state
+
+
+class U1FlowSamplerState(SamplerState):
+    rng: Any
+
+    def __init__(self, rng):
+        self.rng = rng
+        super().__init__()
+
+    def __repr__(self):
+        return f"U1FlowSamplerState(rng={self.rng})"
+
+
+class U1FlowSampler(Sampler):
+    def __init__(self, hilbert, machine_pow: int = 2, dtype: DType = float):
+        super().__init__(hilbert, machine_pow=machine_pow, dtype=dtype)
+
+    def _init_state(sampler, machine, params, seed):
+        return U1FlowSamplerState(rng=seed)
+
+    def _reset(sampler, machine, params, state):
+        return state
+
+    def _sample_chain(sampler, machine, params, state, chain_length):
+        sample_shape = (sampler.n_batches, chain_length)
+        samples = machine.sample(state.rng, sample_shape)
 
         new_rng, _ = jax.random.split(state.rng)
         new_state = state.replace(rng=new_rng)
