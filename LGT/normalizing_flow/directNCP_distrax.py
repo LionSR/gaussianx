@@ -3,7 +3,6 @@ from jax import random
 from distrax import Bijector, Transformed, Uniform
 from flax import linen as nn
 import matplotlib.pyplot as plt
-import numpy as np
 
 
 class DirectNonCompactProjection(Bijector):
