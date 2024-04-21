@@ -5,6 +5,13 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
+# Define the model dictionary
+models = {
+    "DirectU1Flow": (nkf.models.DirectU1Flow, nkf.sampler.U1FlowSampler),
+    "DirectU1FlowAlpha": (nkf.models.DirectU1FlowAlpha, nkf.sampler.U1FlowSamplerAlpha),
+    "DirectU1FlowAlphaBeta": (nkf.models.DirectU1FlowAlphaBeta, nkf.sampler.U1FlowSamplerAlphaBeta),
+    "DirectU1FlowAlphaDeep": (nkf.models.DirectU1FlowAlphaDeep, nkf.sampler.U1FlowSamplerAlphaDeep),
+}
 
 # Import the benchmark functions
 from scipy import special
@@ -17,7 +24,7 @@ def E_mat(g_square):  # ground state
     return E_mat
 
 
-def run_simulation(g_square):
+def run_simulation(g_square, model_name):
     N = 1
     hi = nk.hilbert.Particle(N=N, L=(jnp.inf,), pbc=False)
 
@@ -36,8 +43,11 @@ def run_simulation(g_square):
     # sa = nkf.sampler.U1FlowSampler(hilbert=hi)
     # ma = nkf.models.DirectU1FlowAlpha()
     # sa = nkf.sampler.U1FlowSamplerAlpha(hilbert=hi)
-    ma = nkf.models.DirectU1FlowAlphaBeta()
-    sa = nkf.sampler.U1FlowSamplerAlphaBeta(hilbert=hi)
+    # ma = nkf.models.DirectU1FlowAlphaBeta()
+    # sa = nkf.sampler.U1FlowSamplerAlphaBeta(hilbert=hi)
+    model_class, sampler_class = models[model_name]
+    ma = model_class()
+    sa = sampler_class(hilbert=hi)
 
     # Variational Quantum State
     vs = nk.vqs.MCState(sa, ma, n_samples=4096)
@@ -53,8 +63,8 @@ def run_simulation(g_square):
     # Get the last recorded energy value
     last_energy = log.data["Energy"].values[-1]
     # last_scale = vs.parameters["scale"]
-    last_alpha = vs.parameters["alpha"]
-    return last_energy, last_alpha
+    params = vs.parameters
+    return last_energy, params
 
 
 energy_values = []
@@ -63,12 +73,15 @@ exact_gs_energies = []
 gvec_square = np.arange(0.1, 4.1, 0.1)
 # gvec_square = np.arange(0.5, 4.1, 0.5)
 
+# Specify the model name you want to use
+model_name = "DirectU1FlowAlphaDeep"
+
 energy_values = []
 for g_square in gvec_square:
     exact_gs_energies.append(E_mat(g_square))
     print(f"g^2={g_square}, E_exact={E_mat(g_square)}")
-    energy, alpha = run_simulation(g_square)
-    print(f"alpha={alpha}")
+    energy, params = run_simulation(g_square, model_name)
+    print(f"vs.parameters={params}")
     energy_values.append(energy)
 
 
@@ -79,5 +92,5 @@ plt.xlabel("g²")
 plt.ylabel("E")
 plt.title("Energy vs g_square")
 plt.legend()
-plt.savefig("figs/one_plaquette_u1flow.pdf", bbox_inches="tight")
+plt.savefig(f"figs/one_plaquette_{model_name}.pdf", bbox_inches="tight")
 plt.show()

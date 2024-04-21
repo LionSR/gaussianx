@@ -108,3 +108,38 @@ class U1FlowSamplerAlphaBeta(Sampler):
         new_rng, _ = jax.random.split(state.rng)
         new_state = state.replace(rng=new_rng)
         return samples, new_state
+
+
+class U1FlowSamplerAlphaDeepState(SamplerState):
+    rng: Any
+
+    def __init__(self, rng):
+        self.rng = rng
+        super().__init__()
+
+    def __repr__(self):
+        return f"U1FlowSamplerAlphaDeepState(rng={self.rng})"
+
+
+class U1FlowSamplerAlphaDeep(Sampler):
+    def __init__(self, hilbert, machine_pow: int = 2, dtype: DType = float):
+        super().__init__(hilbert, machine_pow=machine_pow, dtype=dtype)
+
+    def _init_state(sampler, machine, params, seed):
+        return U1FlowSamplerAlphaDeepState(rng=seed)
+
+    def _reset(sampler, machine, params, state):
+        return state
+
+    def _sample_chain(sampler, machine, params, state, chain_length):
+        sample_shape = (chain_length, sampler.n_batches)
+        base_samples = jax.random.uniform(state.rng, shape=sample_shape, minval=-jnp.pi, maxval=jnp.pi)
+
+        samples = base_samples
+        for i in range(machine.num_layers):
+            alpha = params["params"][f"alpha_{i}"]
+            samples = 2 * jnp.arctan(alpha * jnp.tan(samples / 2))
+
+        new_rng, _ = jax.random.split(state.rng)
+        new_state = state.replace(rng=new_rng)
+        return samples, new_state
