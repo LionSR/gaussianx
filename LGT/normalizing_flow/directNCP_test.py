@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 def forward_and_log_det(scale, x):
     tan_half_x = jnp.tan(x / 2)
     y = 2 * jnp.arctan(jnp.exp(scale) * tan_half_x)
-    log_det = jnp.log(jnp.exp(-scale) * (jnp.cos(x / 2)) ** 2 + jnp.exp(scale) * (jnp.sin(x / 2)) ** 2)
+    log_det = -jnp.log(jnp.exp(-scale) * (jnp.cos(x / 2)) ** 2 + jnp.exp(scale) * (jnp.sin(x / 2)) ** 2)
     return y, log_det
 
 
@@ -32,7 +32,7 @@ def generate_samples(scale, key, sample_shape):
 # Function to compute PDF
 def compute_pdf(scale, y_values):
     _, log_det_values = inverse_and_log_det(scale, y_values)
-    pdf_values = jnp.exp(-log_det_values)
+    pdf_values = jnp.exp(log_det_values)
     # Normalize pdf_values
     pdf_values /= jnp.trapezoid(pdf_values, y_values)
     return pdf_values

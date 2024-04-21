@@ -19,7 +19,7 @@ def E_mat(g_square):  # ground state
 
 def run_simulation(g_square):
     N = 1
-    hi = nk.hilbert.Particle(N=1, L=(jnp.inf,), pbc=False)
+    hi = nk.hilbert.Particle(N=N, L=(jnp.inf,), pbc=False)
 
     mass = 1 / (4 * g_square)
 
@@ -32,24 +32,29 @@ def run_simulation(g_square):
     potential_energy = nk.operator.PotentialEnergy(hi, potential_function, coefficient=1 / g_square)
     ha = kinetic_energy + potential_energy
 
-    ma = nkf.models.DirectU1Flow()
-    sa = nkf.sampler.U1FlowSampler(hilbert=hi)
+    # ma = nkf.models.DirectU1Flow()
+    # sa = nkf.sampler.U1FlowSampler(hilbert=hi)
+    # ma = nkf.models.DirectU1FlowAlpha()
+    # sa = nkf.sampler.U1FlowSamplerAlpha(hilbert=hi)
+    ma = nkf.models.DirectU1FlowAlphaBeta()
+    sa = nkf.sampler.U1FlowSamplerAlphaBeta(hilbert=hi)
 
     # Variational Quantum State
     vs = nk.vqs.MCState(sa, ma, n_samples=4096)
 
-    op = nk.optimizer.Sgd(learning_rate=0.03)
+    op = nk.optimizer.Sgd(learning_rate=0.01)
     sr = nk.optimizer.SR(diag_scale=0.01)
     log = nk.logging.RuntimeLog()
     vmc = nk.VMC(hamiltonian=ha, optimizer=op, variational_state=vs, preconditioner=sr)
 
     # Run the optimization
-    vmc.run(n_iter=1000, out=log)
+    vmc.run(n_iter=2000, out=log)
 
     # Get the last recorded energy value
     last_energy = log.data["Energy"].values[-1]
-    last_scale = vs.parameters["scale"]
-    return last_energy, last_scale
+    # last_scale = vs.parameters["scale"]
+    last_alpha = vs.parameters["alpha"]
+    return last_energy, last_alpha
 
 
 energy_values = []
@@ -62,8 +67,8 @@ energy_values = []
 for g_square in gvec_square:
     exact_gs_energies.append(E_mat(g_square))
     print(f"g^2={g_square}, E_exact={E_mat(g_square)}")
-    energy, scale = run_simulation(g_square)
-    print(f"alpha={jnp.exp(scale)}")
+    energy, alpha = run_simulation(g_square)
+    print(f"alpha={alpha}")
     energy_values.append(energy)
 
 
