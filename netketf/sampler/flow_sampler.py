@@ -108,9 +108,15 @@ class U1FlowSampler(Sampler):
         return state
 
     def _sample_chain(sampler, machine, params, state, chain_length):
-        sample_shape = (sampler.n_batches, chain_length)
-        samples = machine.sample(state.rng, sample_shape)
+        sample_shape = (chain_length, sampler.n_batches)
+        # samples = machine.sample(state.rng, sample_shape)
 
+        base_samples = jax.random.uniform(state.rng, shape=sample_shape, minval=-jnp.pi, maxval=jnp.pi)
+        # samples, _ = machine.bijector.forward_and_log_det(base_samples)
+
+        scale = params["params"]["scale"]
+        samples = 2 * jnp.arctan(jnp.exp(scale) * jnp.tan(base_samples / 2))
+        
         new_rng, _ = jax.random.split(state.rng)
         new_state = state.replace(rng=new_rng)
         return samples, new_state

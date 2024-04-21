@@ -10,18 +10,18 @@ class DirectNonCompactProjection(Bijector):
         super().__init__(event_ndims_in=self.event_ndims)
         self.scale = scale
 
-    def forward_and_log_det(self, x):
-        tan_half_x = jnp.tan(x / 2)
-        y = 2 * jnp.arctan(jnp.exp(self.scale) * tan_half_x)
-        log_det = -jnp.log(jnp.exp(-self.scale) * (jnp.cos(x / 2)) ** 2 + jnp.exp(self.scale) * (jnp.sin(x / 2)) ** 2)
-        return y, log_det
-
-    def inverse_and_log_det(self, y):
-        tan_half_y = jnp.tan(y / 2)
-        x = 2 * jnp.arctan(tan_half_y / jnp.exp(self.scale))
-        _, forward_log_det = self.forward_and_log_det(x)
-        log_det = -forward_log_det
+    def forward_and_log_det(self, z):
+        tan_half_z = jnp.tan(z / 2)
+        x = 2 * jnp.arctan(jnp.exp(self.scale) * tan_half_z)
+        log_det = -jnp.log(jnp.exp(-self.scale) * (jnp.cos(z / 2)) ** 2 + jnp.exp(self.scale) * (jnp.sin(z / 2)) ** 2)
         return x, log_det
+
+    def inverse_and_log_det(self, x):
+        tan_half_x = jnp.tan(x / 2)
+        z = 2 * jnp.arctan(tan_half_x / jnp.exp(self.scale))
+        _, forward_log_det = self.forward_and_log_det(z)
+        log_det = -forward_log_det
+        return z, log_det
 
 
 class DirectU1Flow(nn.Module):
@@ -36,9 +36,9 @@ class DirectU1Flow(nn.Module):
 
     def __call__(self, x, reverse=False):
         if reverse:
-            return self.log_prob(x)
+            return 0.5*jnp.sum(self.log_prob(x), axis=-1)
         else:
-            return self.inverse_log_prob(x)
+            return 0.5*jnp.sum(self.inverse_log_prob(x), axis=-1)
 
     def sample(self, key, sample_shape):
         samples = self.base_dist.sample(seed=key, sample_shape=sample_shape)
