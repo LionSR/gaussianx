@@ -7,6 +7,7 @@ from jax import Array
 
 from . import fermions, impurity, polaron
 from .holstein import Model as Holstein
+from .vqs import Coherent
 
 __all__ = [
     "Harmonic",
@@ -28,12 +29,13 @@ class Harmonic(NamedTuple):
     sector = "boson"
 
     def energy(self, state):
-        d, G = state.Delta_R, state.Gamma_b
-        return (
-            (d @ self.h_b @ d + jnp.sum(self.h_b * G)) / 4
-            + jnp.sum(self.linear * d)
-            + self.constant
+        d = state.Delta_R
+        trace = (
+            jnp.trace(self.h_b)
+            if isinstance(state, Coherent)
+            else jnp.sum(self.h_b * state.Gamma_b)
         )
+        return (d @ self.h_b @ d + trace) / 4 + jnp.sum(self.linear * d) + self.constant
 
 
 class QuadraticFermion(NamedTuple):
@@ -85,7 +87,8 @@ class SpinBoson(NamedTuple):
     pure_only = True
 
     def energy(self, state):
-        return impurity.observables((state.Delta_R, state.Gamma_b), *self)[0]
+        G = None if isinstance(state, Coherent) else state.Gamma_b
+        return impurity._energy_terms(state.Delta_R, G, *self)[0]
 
     def fields(self, state):
         return impurity.fields((state.Delta_R, state.Gamma_b), *self)
@@ -104,4 +107,5 @@ class Polaron(NamedTuple):
     pure_only = True
 
     def energy(self, state):
-        return polaron.energy(state.Delta_R, state.Gamma_b, *self)
+        G = None if isinstance(state, Coherent) else state.Gamma_b
+        return polaron.energy(state.Delta_R, G, *self)

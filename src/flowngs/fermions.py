@@ -55,20 +55,19 @@ def mode_entropy(E_f: Array) -> Array:
     return nn.softplus(-E_f) + E_f * nn.sigmoid(-E_f)
 
 
-def _occupations(Gamma_f: Array) -> Array:
-    # Keep both partners of each Nambu pair, clipping roundoff at pure modes.
-    return jnp.clip(jnp.linalg.eigvalsh(Gamma_f), 0, 1)
-
-
 def entropy(Gamma_f: Array) -> Array:
     """Total Gaussian entropy in nats per batch element, −tr(Γ_f ln Γ_f), with 0 ln 0 = 0."""
-    p = _occupations(Gamma_f)
+    p = jnp.linalg.eigvalsh(Gamma_f)
+    # Only roundoff-scale undershoots at a pure mode count as zero.
+    # Larger negative eigenvalues reach the logarithm and expose an invalid state.
+    tol = p.shape[-1] * jnp.finfo(p.dtype).eps
+    p = jnp.where((p < 0) & (p >= -tol), 0, p)
     return -jnp.sum(xlogy(p, p), axis=-1)
 
 
 def log_purity(Gamma_f: Array) -> Array:
     """Return ln tr(ρ_G²), counting each Nambu pair only once."""
-    p = _occupations(Gamma_f)
+    p = jnp.linalg.eigvalsh(Gamma_f)
     return 0.5 * jnp.sum(jnp.log1p(-2 * p * (1 - p)), axis=-1)
 
 

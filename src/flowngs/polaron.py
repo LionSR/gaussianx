@@ -5,21 +5,37 @@ oscillators, q=2π arange(N)/N. Positive t0 means hopping -t0. Energies
 exclude phonon zero point. Use x64 for variational work.
 """
 
+from math import isqrt
+
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 
-def _logdet(M: Array) -> Array:
-    # M=I+(Γ-I)D, D=(1-f)/2. On nonzero q, eigenvalues are
-    # (a+i c)/(1+i c) with a>0, c real: take the Rayleigh quotient
-    # of (Γ+i cot(q/2))v=λ(I+i cot(q/2))v. Hence no eigenvalue
-    # crosses the cut from vacuum. Sum *individual* arguments (App. C).
-    # Differentiate via slogdet, not through degenerate eigenvalues.
+def _winding(G: Array, D: Array) -> Array:
+    """Continuous phase of det[I+(G−I)D] via a real symmetric problem.
+
+    Drop q=0 (identity column). On the active modes D⁻¹=I+iB, so the
+    determinant is det(G+iB)/det(I+iB). With G=LLᵀ, sum arctan of the
+    eigenvalues of L⁻¹ B L⁻ᵀ. This avoids a nonsymmetric eigensolve which
+    can fall back to host LAPACK on GPU. Only the winding is needed for AD.
+    """
+    active = D != 0
+    b = (1 / jnp.where(active, D, 1)).imag
+    # Pad the inactive block by the identity to keep static shapes.
+    A = jnp.where(active[:, None] & active[None, :], G, jnp.eye(len(D), dtype=G.dtype))
+    L = jnp.linalg.cholesky(A)
+    W = jax.scipy.linalg.solve_triangular(L, jnp.diag(b), lower=True)
+    C = jax.scipy.linalg.solve_triangular(L, W.T, lower=True)
+    return jnp.arctan(jnp.linalg.eigvalsh(C)).sum() - jnp.arctan(b).sum()
+
+
+def _logdet(M: Array, G: Array, D: Array) -> Array:
     sign, logabs = jnp.linalg.slogdet(M)
     angle = jnp.angle(sign)
-    phase = jnp.angle(jnp.linalg.eigvals(jax.lax.stop_gradient(M))).sum()
-    return logabs + 1j * (angle + jax.lax.stop_gradient(phase - angle))
+    phase = _winding(jax.lax.stop_gradient(G), D)
+    turns = jnp.rint((phase - angle) / (2 * jnp.pi))
+    return logabs + 1j * (angle + 2 * jnp.pi * turns)
 
 
 def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
@@ -27,8 +43,13 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
     x, p = jnp.split(Delta_R, 2)
     f = jnp.exp(2j * jnp.pi * jnp.arange(n) / n)
     D = (1 - f) / 2
-    number = (Delta_R @ Delta_R + jnp.trace(Gamma_b) - 2 * n) / 4
-    if real_chart:
+    number = Delta_R @ Delta_R / 4
+    if Gamma_b is not None:
+        number += (jnp.trace(Gamma_b) - 2 * n) / 4
+    if Gamma_b is None:
+        # Coherent chart: M=I, so neither the covariance nor a solve is needed.
+        logdet, quad, y_p = 0.0, D @ (x**2 + p**2), p
+    elif real_chart:
         # Two independent blocks, only the displaced one needs a solve.
         C, C_inv = Gamma_b[:n, :n], Gamma_b[n:, n:]
         eye = jnp.eye(n)
@@ -46,7 +67,7 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
         logdet = jax.lax.cond(
             jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi,
             principal,
-            lambda: _logdet(M) + _logdet(P),
+            lambda: _logdet(M, C, D) + _logdet(P, C_inv, D),
         )
         y = jnp.linalg.solve(M, (x + p).astype(M.dtype))
         quad = y @ (D * (x + p))
@@ -55,7 +76,7 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
         D2 = jnp.tile(D, 2)
         eye = jnp.eye(2 * n)
         M = eye + (Gamma_b - eye) * D2
-        logdet = _logdet(M)
+        logdet = _logdet(M, Gamma_b, D2)
         y = jnp.linalg.solve(M, Delta_R.astype(M.dtype))
         quad = y @ (D2 * Delta_R)
         y_p = y[n:]
@@ -65,9 +86,13 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
     return omega * number - 2 * t0 * translation.real + g * coupling / jnp.sqrt(n)
 
 
-def energy(Delta_R: Array, Gamma_b: Array, k, g, ssh=False, omega=0.5, t0=1.0) -> Array:
-    """Eq. (56) for Holstein or, with ssh=True, the signed SSH vertex (51)."""
-    return _energy(Delta_R, (Gamma_b + Gamma_b.T) / 2, k, g, ssh, omega, t0)
+def energy(
+    Delta_R: Array, Gamma_b: Array | None, k, g, ssh=False, omega=0.5, t0=1.0
+) -> Array:
+    """Holstein (56) or SSH (51). Gamma_b=None denotes the coherent chart."""
+    if Gamma_b is not None:
+        Gamma_b = (Gamma_b + Gamma_b.T) / 2
+    return _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
 
 
 def fields(Delta_R: Array, Gamma_b: Array, *args, **kwargs):
@@ -86,11 +111,14 @@ def residue(Delta_R: Array, Gamma_b: Array) -> Array:
 
 def cloud(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array]:
     """Conditional real-space moments (63–65) at d=0,...,N-1 modulo N."""
-    n = Delta_R.size // 2
-    j = jnp.arange(n)
-    v = jnp.exp(2j * jnp.pi * j[:, None] * j / n) / jnp.sqrt(n)
-    V = jnp.block([[v.real, -v.imag], [v.imag, v.real]])
-    return V @ Delta_R, V @ Gamma_b @ V.T
+
+    def rotate(a):
+        x, p = jnp.split(a, 2, axis=0)
+        z = jnp.fft.ifft(x + 1j * p, axis=0, norm="ortho")
+        return jnp.concatenate((z.real, z.imag))
+
+    # VΓVᵀ as two axis transforms, without constructing the dense Fourier map V.
+    return rotate(Delta_R), rotate(rotate(Gamma_b).T).T
 
 
 def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
@@ -100,7 +128,7 @@ def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
     The active covariance C=L Lᵀ is dense, its conjugate C⁻¹. Active
     quadrature is x for Holstein and p for SSH. No mixed xp block here.
     """
-    n = (int((9 + 8 * params.size) ** 0.5) - 3) // 2
+    n = (isqrt(9 + 8 * params.size) - 3) // 2
     i, j = jnp.tril_indices(n)
     z = params[n:]
     L = jnp.zeros((n, n)).at[i, j].set(jnp.where(i == j, jnp.exp(z), z))

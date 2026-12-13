@@ -83,12 +83,14 @@ def symplectic_eigenvalues(Gamma_b: Array) -> Array:
 def entropy(Gamma_b: Array) -> Array:
     """Total Gaussian entropy in nats per batch element.
 
-    Roundoff below ν = 1 is clipped. A pure mode contributes zero but
+    A pure mode (ν = 1 to eigensolver precision) contributes zero but
     the entropy derivative is singular there.
     """
-    occupation = jnp.maximum((symplectic_eigenvalues(Gamma_b) - 1) / 2, 0)
+    occupation = (symplectic_eigenvalues(Gamma_b) - 1) / 2
+    tol = Gamma_b.shape[-1] * jnp.finfo(occupation.dtype).eps
+    occupation = jnp.where((occupation < 0) & (occupation >= -tol), 0, occupation)
     # Avoid cancellation at large occupation and 0 log 0 in the vacuum.
-    safe = jnp.where(occupation > 0, occupation, 1)
+    safe = jnp.where(occupation == 0, 1, occupation)
     return jnp.sum(jnp.log1p(occupation) + occupation * jnp.log1p(1 / safe), axis=-1)
 
 

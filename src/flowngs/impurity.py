@@ -58,6 +58,18 @@ def _free(k, g):
     return jnp.tile(k, 2), jnp.concatenate((g, jnp.zeros_like(g)))
 
 
+def _energy_terms(d, Gamma_b, k, g, Delta):
+    w, force = _free(k, g)
+    if Gamma_b is None:
+        s, occupation = d @ d, d**2
+    else:
+        u = _sigma(d)
+        s, occupation = u @ Gamma_b @ u, d**2 + Gamma_b.diagonal() - 1
+    mx = jnp.exp(-s / 2)
+    E = w @ occupation / 4 - (force @ d + Delta * mx) / 2
+    return E, mx, s
+
+
 def observables(state: State, k: Array, g: Array, Delta: float):
     """Return E, m_x = −⟨σ_x⟩, N_perp, S_X (Eqs. 99, 114–115, Fig. 9).
 
@@ -65,11 +77,7 @@ def observables(state: State, k: Array, g: Array, Delta: float):
     combined. Use Γ⁻¹ = −σΓσ for pure states and s = 4y.
     """
     d, Gamma_b = state
-    w, force = _free(k, g)
-    u = _sigma(d)
-    s = u @ Gamma_b @ u
-    mx = jnp.exp(-s / 2)
-    E = w @ (d**2 + Gamma_b.diagonal() - 1) / 4 - (force @ d + Delta * mx) / 2
+    E, mx, s = _energy_terms(d, Gamma_b, k, g, Delta)
     N_perp = Delta**2 / 4 * gammainc(3.0, s)
     return E, mx, N_perp, Gamma_b.diagonal()[: k.size] - 1
 
