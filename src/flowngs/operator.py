@@ -7,7 +7,7 @@ from jax import Array
 
 from . import fermions, impurity, polaron
 from .holstein import Model as Holstein
-from .vqs import Coherent, NonGaussian
+from .vqs import Coherent, NonGaussian, SpinSlater
 
 __all__ = [
     "DensityPhonon",
@@ -63,7 +63,54 @@ class Hubbard(NamedTuple):
 
     sector = "fermion"
 
+    @classmethod
+    def square(
+        cls,
+        shape: tuple[int, int],
+        *,
+        U: float | Array,
+        t: float = 1.0,
+        t_prime: float = 0.0,
+        pbc: bool = True,
+    ):
+        """Square Hubbard model with axial −t and both diagonal −t′ bonds.
+
+        Use site x*Ly+y, one entry per directed pair, periodic in both
+        directions if pbc, otherwise open. No −μ term or Hartree shift.
+        Coincident periodic neighbors on a length-two axis count once.
+        For complex hoppings supply an explicit Hermitian hopping matrix.
+        """
+
+        def adjacent(L):
+            x = jnp.arange(L)
+            delta = jnp.abs(x[:, None] - x)
+            if pbc:
+                delta = jnp.minimum(delta, L - delta)
+            return (delta == 1).astype(jnp.result_type(t, t_prime, 1.0))
+
+        Lx, Ly = shape
+        A, B = adjacent(Lx), adjacent(Ly)
+        H = -t * (
+            jnp.kron(A, jnp.eye(Ly, dtype=B.dtype))
+            + jnp.kron(jnp.eye(Lx, dtype=A.dtype), B)
+        )
+        return cls(H - t_prime * jnp.kron(A, B), U)
+
     def energy(self, state):
+        if isinstance(state, SpinSlater):
+            down, up = state.down, state.up
+
+            def kinetic(X):
+                return jnp.vdot(X, self.hopping @ X).real
+
+            def density(X):
+                return jnp.sum((X.conj() * X).real, axis=1)
+
+            return (
+                kinetic(down)
+                + kinetic(up)
+                + jnp.sum(self.U * density(down) * density(up))
+            )
         G = state.Gamma_f
         N = self.hopping.shape[0]
         if G.shape != (4 * N, 4 * N):
@@ -76,6 +123,25 @@ class Hubbard(NamedTuple):
         return jnp.sum(self.hopping * (rho[:N, :N] + rho[N:, N:])).real + jnp.sum(
             self.U * doublons
         )
+
+    def slater_variance(self, state: SpinSlater):
+        """Total Var(H) of a spin-separated Slater ket (energy squared).
+
+        The two single excitations have squared norms equal to the two
+        occupied-space descent speeds. The residual is Σᵢ Uᵢ δnᵢ↓ δnᵢ↑;
+        its squared norm factorizes into connected density covariances.
+        Neither imaginary-time stationarity nor a small gradient sets this
+        double excitation to zero.
+        """
+
+        def correlations(X):
+            P = X @ X.conj().T
+            return jnp.diag(jnp.diag(P).real) - (P * P.conj()).real
+
+        v = state.imaginary_time_rhs(self)
+        singles = jnp.vdot(v.down, v.down).real + jnp.vdot(v.up, v.up).real
+        D = correlations(state.down) * correlations(state.up)
+        return singles + jnp.sum((D * self.U).T * self.U)
 
 
 class SpinBoson(NamedTuple):
