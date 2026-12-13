@@ -9,25 +9,24 @@ from flowngs import holstein
 
 
 def main():
-    out = csv.writer(sys.stdout, lineterminator="\n")
-    out.writerow(
-        [
-            "shape",
-            "omega_b",
-            "g",
-            "T",
-            "dt",
-            "seed",
-            "steps",
-            "residual",
-            "energy",
-            "entropy",
-            "free_energy",
-            "pair",
-            "doublon",
-            "displacement",
-        ]
+    columns = (
+        "shape",
+        "omega_b",
+        "g",
+        "T",
+        "dt",
+        "seed",
+        "steps",
+        "residual",
+        "energy",
+        "entropy",
+        "free_energy",
+        "pair",
+        "doublon",
+        "displacement",
     )
+    out = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
+    out.writeheader()
     for shape, omega_b, g in [
         ((2,), 1.25, 0.63),
         ((2,), 1.25, 1.25),
@@ -40,19 +39,19 @@ def main():
         for T in (0.0, 0.5):
             for dt, seed in [(0.02, 0.1), (0.01, -0.4)]:
                 state, steps, residual = holstein.relax(model, T, dt=dt, pairing=seed)
-                data = holstein.observables(state, model, T)
+                data = jax.device_get(holstein.observables(state, model, T))
                 out.writerow(
-                    [
-                        "x".join(map(str, shape)),
-                        omega_b,
-                        g,
-                        T,
-                        dt,
-                        seed,
-                        steps,
-                        residual,
-                        *map(float, data.values()),
-                    ]
+                    {
+                        "shape": "x".join(map(str, shape)),
+                        "omega_b": omega_b,
+                        "g": g,
+                        "T": T,
+                        "dt": dt,
+                        "seed": seed,
+                        "steps": steps,
+                        "residual": residual,
+                        **data,
+                    }
                 )
 
 

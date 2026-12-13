@@ -37,3 +37,32 @@ def rk4_step(rhs, state, dt, *args, k1=None):
     return at(
         jax.tree.map(lambda a, b, c, d: a + 2 * b + 2 * c + d, k1, k2, k3, k4), dt / 6
     )
+
+
+def max_abs(tree) -> Array:
+    """Infinity norm without packing differently shaped leaves into one buffer."""
+    return jax.tree.reduce(
+        jnp.maximum, jax.tree.map(lambda x: jnp.max(jnp.abs(x)), tree)
+    )
+
+
+def fixed_point(correction, state, mixing, tol, max_steps, *args):
+    """Damped iteration on a PyTree. JIT together with the caller.
+
+    correction(state, *args) returns a step, a scalar convergence residual
+    (which may differ from the step norm) and a diagnostic. Keep the step
+    inside the loop, not in the returned device buffers.
+    """
+
+    def running(carry):
+        _, i, _, residual, _ = carry
+        return (i < max_steps) & (residual > tol)
+
+    def advance(carry):
+        y, i, step, _, _ = carry
+        y = jax.tree.map(lambda a, b: a + mixing * b, y, step)
+        return y, i + 1, *correction(y, *args)
+
+    initial = (state, 0, *correction(state, *args))
+    state, steps, _, residual, aux = jax.lax.while_loop(running, advance, initial)
+    return state, steps, residual, aux

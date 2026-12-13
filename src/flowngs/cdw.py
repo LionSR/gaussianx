@@ -4,17 +4,20 @@ No pairing. Even bipartite axes, real even hopping between opposite sublattices.
 All fields in FFT order, retaining the full zone. For less symmetry, see sublattice.
 """
 
-from typing import NamedTuple
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import bosons, fermions
-from .holstein import Model
+from . import bosons, dynamics, fermions
+from ._state import VariationalState
+from .holstein import Model, _stationary_displacement
 
 
-class State(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class State(VariationalState):
     """One-spin field ξ_k σ_z + b_k σ_x in (k,k+Q), and phonon fields."""
 
     xi: Array
@@ -32,7 +35,7 @@ def _ifft(a):
 
 
 def _reference(state, model, T):
-    xi, b, K_p, lam = state
+    xi, b, K_p, lam = state.xi, state.b, state.K_p, state.lam
     hopping, omega_b, g = model
     E = jnp.hypot(xi, b)
     beta = 1 / jnp.where(T == 0, 1.0, T)
@@ -76,7 +79,7 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
     }
 
 
-def _target(state, model, T):
+def _correction(state, model, T):
     omega_b, g = model.omega_b, model.g
     z, y, D, _, P, dressed, V_half, E, _ = _reference(state, model, T)
     v = _ifft(V_half)
@@ -85,11 +88,9 @@ def _target(state, model, T):
     weights = dressed * z
     L = jnp.sum(weights) - _fft(weights)
     K_p = omega_b + 4 * state.lam**2 * L
-    # Keep λ_0=g/ω_b also for a pure fixed-number state (D_0=0).
-    denom = omega_b * D + P * L
-    lam = g * D / jnp.where(denom == 0, 1.0, denom)
-    lam = lam.at[(0,) * D.ndim].set(g / omega_b)
-    return State(xi, b, K_p, lam), E.min()
+    lam = _stationary_displacement(model, D, P, L)
+    diff = jax.tree.map(jnp.subtract, State(xi, b, K_p, lam), state)
+    return diff, dynamics.max_abs(diff), E.min()
 
 
 @jax.jit
@@ -98,19 +99,7 @@ def _iterate(model, T, staggered, mixing, tol, max_steps):
     ones = jnp.ones_like(hopping)
     seed = State(_fft(hopping), -staggered * ones, omega_b * ones, g / omega_b * ones)
 
-    def evaluate(state, i):
-        target, gap = _target(state, model, T)
-        diff = jax.tree.map(jnp.subtract, target, state)
-        return state, i, diff, jnp.max(jnp.abs(jnp.stack(diff))), gap
-
-    def update(carry):
-        state, i, diff, _, _ = carry
-        return evaluate(jax.tree.map(lambda a, d: a + mixing * d, state, diff), i + 1)
-
-    def running(carry):
-        return (carry[1] < max_steps) & (carry[3] > tol)
-
-    return jax.lax.while_loop(running, update, evaluate(seed, 0))
+    return dynamics.fixed_point(_correction, seed, mixing, tol, max_steps, model, T)
 
 
 def solve(
@@ -127,11 +116,10 @@ def solve(
         tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
     if not (T >= 0 and 0 < mixing <= 1 and tol > 0):
         raise ValueError("Require T ≥ 0, mixing in (0,1] and tol > 0.")
-    state, steps, _, residual, gap = _iterate(
-        model, T, staggered, mixing, tol, max_steps
-    )
-    if not float(residual) <= tol or (T == 0 and float(gap) <= tol):
+    state, steps, residual, gap = _iterate(model, T, staggered, mixing, tol, max_steps)
+    steps, residual, gap = jax.device_get((steps, residual, gap))
+    if not residual <= tol or (T == 0 and gap <= tol):
         raise RuntimeError(
-            f"Unresolved CDW after {steps} steps: residual={float(residual):.3g}, gap={float(gap):.3g}"
+            f"Unresolved CDW after {steps} steps: residual={residual:.3g}, gap={gap:.3g}"
         )
     return state, int(steps), float(residual)

@@ -1,18 +1,34 @@
 """JAX variational states. One sector per state; vmap over independent states."""
 
-from typing import NamedTuple
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from . import bosons, fermions
+from ._state import VariationalState
 from .holstein import State as LangFirsov
 
-__all__ = ["BosonGaussian", "Coherent", "FermionGaussian", "LangFirsov"]
+__all__ = [
+    "BosonGaussian",
+    "Coherent",
+    "FermionGaussian",
+    "LangFirsov",
+    "VariationalState",
+]
 
 
-class Coherent(NamedTuple):
+class _Gaussian(VariationalState):
+    __slots__ = ()
+
+    def expect(self, operator):
+        return operator.energy(self)
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class Coherent(_Gaussian):
     """Displacement-only pure manifold. Same quadratures, no squeezing."""
 
     sector = "boson"
@@ -21,9 +37,6 @@ class Coherent(NamedTuple):
     @property
     def Gamma_b(self):
         return jnp.eye(self.Delta_R.size, dtype=self.Delta_R.dtype)
-
-    def expect(self, operator):
-        return operator.energy(self)
 
     def is_pure(self):
         return True
@@ -45,7 +58,9 @@ class Coherent(NamedTuple):
         return Coherent(-self._field(H))
 
 
-class BosonGaussian(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class BosonGaussian(_Gaussian):
     """First moments and the centered covariance, in blocked (x,p) order."""
 
     sector = "boson"
@@ -56,12 +71,11 @@ class BosonGaussian(NamedTuple):
     def vacuum(cls, N_b):
         return cls(jnp.zeros(2 * N_b), jnp.eye(2 * N_b))
 
-    def expect(self, operator):
-        return operator.energy(self)
-
+    @jax.jit
     def is_mixed_interior(self):
         return jnp.all(bosons.symplectic_eigenvalues(self.Gamma_b) > 1)
 
+    @jax.jit
     def is_pure(self):
         G = self.Gamma_b
         sigma = bosons._apply_sigma(jnp.eye(len(G), dtype=G.dtype))
@@ -78,8 +92,9 @@ class BosonGaussian(NamedTuple):
             E = state.expect(H)
             return E if T is None else E - T * state.entropy()
 
-        d, G = jax.grad(objective)(self)
-        return 2 * d, 2 * (G + G.T)
+        grad = jax.grad(objective)(self)
+        G = grad.Gamma_b
+        return 2 * grad.Delta_R, 2 * (G + G.T)
 
     def real_time_rhs(self, H):
         h_Delta, h_b = self._energy_fields(H, None)
@@ -95,20 +110,24 @@ class BosonGaussian(NamedTuple):
         )
 
 
-class FermionGaussian(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class FermionGaussian(_Gaussian):
     """Nambu covariance Γ_f = ⟨C C†⟩. Independent coordinates obey particle–hole symmetry."""
 
     sector = "fermion"
     Gamma_f: Array
 
-    def evolution_state(self):
-        # Real arrays are legal initial covariances, but their time derivative
-        # and a general BdG Hamiltonian can develop complex coherences.
+    def evolution_state(self, H, *, real_time: bool):
+        # A real initial covariance stays real for real imaginary-time
+        # generators. Real time (or a complex generator) needs complex AD.
+        if jnp.iscomplexobj(self.Gamma_f) or (
+            not real_time and not any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
+        ):
+            return self
         return FermionGaussian(self.Gamma_f.astype(jnp.result_type(self.Gamma_f, 1j)))
 
-    def expect(self, operator):
-        return operator.energy(self)
-
+    @jax.jit
     def is_mixed_interior(self):
         p = jnp.linalg.eigvalsh(self.Gamma_f)
         return jnp.all((p > 0) & (p < 1))

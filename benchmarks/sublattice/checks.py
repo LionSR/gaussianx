@@ -19,7 +19,9 @@ def check():
     state = sub.State(
         *[
             a + 0.04 * (r + r.T)
-            for a, r in zip(seed[:3], rng.normal(size=(3, 4, 4)), strict=True)
+            for a, r in zip(
+                (seed.h, seed.Delta, seed.K_p), rng.normal(size=(3, 4, 4)), strict=True
+            )
         ],
         seed.lam + 0.05 * rng.normal(size=(4, 4)),
     )

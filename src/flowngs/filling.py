@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from . import dynamics
 from . import holstein as h
 
 
@@ -31,13 +32,13 @@ def _chemical_potential(Delta, xi, T, filling):
     return (lo + hi) / 2
 
 
-def _stationary(state, model, T, filling):
+def _correction(state, model, T, filling):
     _, r, _, _, _, P = h._reference(state)
-    hopping, omega_b, g = model
+    _, omega_b, g = model
     lam = state.lam
     # h._energy contains the half-filled constant −N g²/ω. Its omitted
     # density derivative is a uniform Hartree shift, restored in μ below.
-    (_, D), (grad_r, grad_p, _) = h._fields(r, P, lam, model)
+    (_, (D, bond)), (grad_r, grad_p, _) = h._fields(r, P, lam, model)
     Delta, xi = -grad_r
     mu_eff = _chemical_potential(Delta, xi, T, filling)
     q = jnp.stack([Delta, xi - mu_eff]) / (2 * T)
@@ -45,34 +46,17 @@ def _stationary(state, model, T, filling):
     squeeze = jnp.log(Omega_p / omega_b) / 2
     D_b = jnp.sqrt(omega_b * Omega_p) / T
     # K_q = ∂E_kin/∂(P_q λ_q²); evaluating it directly also works at λ_q=0.
-    L = jnp.fft.ifftn(P * lam**2).real
-    Z = jnp.exp(L - L.ravel()[0])
-    bond = hopping * Z * jnp.fft.ifftn(r[1]).real
     K = jnp.sum(bond) - jnp.fft.fftn(bond).real
-    K = K.at[(0,) * K.ndim].set(0.0)
-    target = g / (omega_b + P * K / jnp.where(D > 0, D, 1.0))
-    return h.State(q, squeeze, target, D_b), mu_eff - 4 * g**2 * filling / omega_b
+    target = h._stationary_displacement(model, D, P, K)
+    diff = jax.tree.map(jnp.subtract, h.State(q, squeeze, target, D_b), state)
+    return diff, dynamics.max_abs(diff), mu_eff - 4 * g**2 * filling / omega_b
 
 
 @jax.jit
 def _solve(state, model, T, filling, mixing, tol, max_steps):
-    def evaluate(state, step):
-        new, mu = _stationary(state, model, T, filling)
-        change = jax.tree.map(jnp.subtract, new, state)
-        return state, change, step, mu, h._residual(change)
-
-    def update(carry):
-        state, delta, step, _, _ = carry
-        state = jax.tree.map(lambda y, dy: y + mixing * dy, state, delta)
-        return evaluate(state, step + 1)
-
-    def running(carry):
-        return (carry[2] < max_steps) & (carry[-1] > tol)
-
-    state, _, steps, mu, residual = jax.lax.while_loop(
-        running, update, evaluate(state, 0)
+    return dynamics.fixed_point(
+        _correction, state, mixing, tol, max_steps, model, T, filling
     )
-    return state, mu, steps, residual
 
 
 def solve(
@@ -94,16 +78,18 @@ def solve(
     if not (0 < filling < 1 and T > 0 and 0 < mixing <= 1):
         raise ValueError("Require 0 < filling < 1, T > 0 and 0 < mixing ≤ 1.")
     state = h.initial_state(model, T, pairing)
-    state, mu, steps, residual = _solve(
+    state, steps, residual, mu = _solve(
         state, model, T, filling, mixing, tol, max_steps
     )
-    if not float(residual) <= tol:
+    steps, residual = jax.device_get((steps, residual))
+    if not residual <= tol:
         raise RuntimeError(
-            f"No stationary point after {steps} steps: residual={float(residual):.3g}."
+            f"No stationary point after {steps} steps: residual={residual:.3g}."
         )
     return state, mu, int(steps), float(residual)
 
 
+@jax.jit
 def observables(state: h.State, model: h.Model, T: float) -> dict[str, Array]:
     """Per-site physical observables, shifted f_s and uniform gap diagnostics."""
     data = h.observables(state, model, T)

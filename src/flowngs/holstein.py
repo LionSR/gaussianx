@@ -5,6 +5,8 @@ All lattice arrays use FFT order. Energies include the polaron shift, exclude
 phonon zero-point energy and do not subtract a chemical potential.
 """
 
+from copy import replace
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import jax
@@ -12,10 +14,13 @@ import jax.numpy as jnp
 from jax import Array
 
 from . import bosons, fermions
-from .dynamics import rk4_step, singlet_covariance, singlet_rhs
+from ._state import VariationalState
+from .dynamics import max_abs, rk4_step, singlet_covariance, singlet_rhs
 
 
-class State(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class State(VariationalState):
     """Real singlet q, log squeezing, λ and normal-mode energies D_b.
 
     D_b=None selects the pure manifold, where q is the unit vector r.
@@ -31,7 +36,8 @@ class State(NamedTuple):
 
     def expect(self, H):
         """Total physical energy (the benchmark reports per site)."""
-        return H.hopping.size * observables(self, H, 0.0)["energy"]
+        _, r, _, _, X, P = _reference(self)
+        return H.hopping.size * _energy_per_site(H, self.lam, r, X, P)[0]
 
     def entropy(self):
         if self.D_b is None:
@@ -52,20 +58,7 @@ class State(NamedTuple):
         return rhs(self, H, 0.0 if T is None else T)
 
     def retract(self):
-        return self._replace(q=_unit(self.q)) if self.D_b is None else self
-
-
-class Model(NamedTuple):
-    """Real inversion-even bipartite hopping t_r, phonon frequency and coupling."""
-
-    hopping: Array
-    omega_b: float
-    g: float
-    sector = "lang_firsov"
-
-    @classmethod
-    def nearest_neighbor(cls, shape, omega_b, g, t=1.0):
-        return nearest_neighbor(shape, omega_b, g, t)
+        return replace(self, q=_unit(self.q)) if self.D_b is None else self
 
 
 def nearest_neighbor(
@@ -83,6 +76,17 @@ def nearest_neighbor(
             idx[axis] = offset
             hopping = hopping.at[tuple(idx)].set(-t)
     return Model(hopping, omega_b, g)
+
+
+class Model(NamedTuple):
+    """Real inversion-even bipartite hopping t_r, phonon frequency and coupling."""
+
+    hopping: Array
+    omega_b: float
+    g: float
+    sector = "lang_firsov"
+
+    nearest_neighbor = staticmethod(nearest_neighbor)
 
 
 def _unit(q):
@@ -108,7 +112,7 @@ def initial_state(model: Model, T: float, pairing: float = 0.1) -> State:
 
 
 def _reference(state):
-    q, squeeze, _, D_b = state
+    q, squeeze, D_b = state.q, state.squeeze, state.D_b
     if D_b is None:
         q_norm, r = None, _unit(q)
         nu = 1.0
@@ -129,22 +133,28 @@ def _energy(r, Gamma_b_p, lam, model):
     D = (1 + jnp.fft.fftn(x * x - z * z).real) / 2
     kernel = jnp.fft.ifftn(Gamma_b_p * lam**2).real
     Z = jnp.exp(kernel - kernel[(0,) * lam.ndim])
-    kinetic = -N * jnp.sum(hopping * Z * z)
+    bond = hopping * Z * z
+    kinetic = -N * jnp.sum(bond)
     interaction = jnp.sum((omega_b * lam - 2 * g) * lam * D) - N * g**2 / omega_b
     E = kinetic + interaction + (omega_b / 4) * jnp.sum(Gamma_b_p - 2)
-    return E, D
+    return E, (D, bond)
 
 
 _fields = jax.value_and_grad(_energy, argnums=(0, 1, 2), has_aux=True)
 
 
+def _energy_per_site(model, lam, r, X, P):
+    E, (D, _) = _energy(r, P, lam, model)
+    E = (E + model.omega_b / 4 * jnp.sum(X)) / P.size
+    n = 1 - jnp.mean(r[1])
+    return E + (1 - n**2) * model.g**2 / model.omega_b, n, D
+
+
+@jax.jit
 def observables(state: State, model: Model, T: float) -> dict[str, Array]:
     """Physical energy, entropy and free energy per site, with local order probes."""
     q_norm, r, _, _, X, P = _reference(state)
-    E, D = _energy(r, P, state.lam, model)
-    E = (E + model.omega_b / 4 * jnp.sum(X)) / P.size
-    n = 1 - jnp.mean(r[1])
-    E = E + (1 - n**2) * model.g**2 / model.omega_b
+    E, n, D = _energy_per_site(model, state.lam, r, X, P)
     if state.D_b is None:
         S = jnp.zeros_like(E)
     else:
@@ -164,10 +174,20 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
     }
 
 
+def _stationary_displacement(model, D, P, L):
+    """Solve (ω_b D + P L) λ = g D with the uniform mode fixed analytically."""
+    # L_0 = 0 by translation symmetry. Set the q=0 equation to ω_b λ_0 = g
+    # even if D_0 vanishes. No regularization on other modes.
+    origin = (0,) * D.ndim
+    D = D.at[origin].set(1.0)
+    L = L.at[origin].set(0.0)
+    return model.g * D / (model.omega_b * D + P * L)
+
+
 def rhs(state: State, model: Model, T: float) -> State:
     """Projected SM43–46 with the uniform displacement solved analytically."""
     q_norm, r, scale, nu, _, P = _reference(state)
-    (_, D), (grad_r, grad_p, grad_lam) = _fields(r, P, state.lam, model)
+    (_, (D, _)), (grad_r, grad_p, grad_lam) = _fields(r, P, state.lam, model)
     h = -grad_r
     # SM44 in principal axes: X=ν exp(squeeze), P=ν exp(−squeeze).
     hx = model.omega_b * scale
@@ -186,16 +206,12 @@ def rhs(state: State, model: Model, T: float) -> State:
     return State(dq, ds, dlam, db)
 
 
-def _residual(velocity):
-    return jnp.max(jnp.stack([jnp.max(jnp.abs(a)) for a in jax.tree.leaves(velocity)]))
-
-
 @jax.jit
 def _integrate(state, model, T, dt, tol, max_steps):
     # Reuse the velocity that determined convergence as the first RK stage.
     def running(carry):
         _, step, velocity = carry
-        return (step < max_steps) & (_residual(velocity) > tol)
+        return (step < max_steps) & (max_abs(velocity) > tol)
 
     def advance(carry):
         y, step, velocity = carry
@@ -205,7 +221,7 @@ def _integrate(state, model, T, dt, tol, max_steps):
 
     init = (state, 0, rhs(state, model, T))
     state, steps, velocity = jax.lax.while_loop(running, advance, init)
-    return state, steps, _residual(velocity)
+    return state, steps, max_abs(velocity)
 
 
 def relax(
@@ -227,10 +243,12 @@ def relax(
     if tol is None:
         tol = 1e-9 if state.q.dtype == jnp.float64 else 1e-4
     state, steps, residual = _integrate(state, model, T, dt, tol, max_steps)
-    if state.D_b is not None and not bool(jnp.all(state.D_b > 0)):
+    valid = state.D_b is None or jnp.all(state.D_b > 0)
+    steps, residual, valid = jax.device_get((steps, residual, valid))
+    if not valid:
         raise RuntimeError("Invalid boson spectrum; reduce the integration step.")
-    if not float(residual) <= tol:
+    if not residual <= tol:
         raise RuntimeError(
-            f"Holstein flow at T={T} failed after {steps} steps: residual={float(residual):.3g}."
+            f"Holstein flow at T={T} failed after {steps} steps: residual={residual:.3g}."
         )
     return state, int(steps), float(residual)

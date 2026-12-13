@@ -90,9 +90,14 @@ def main():
         ),
     ]:
         out = driver.FreeEnergy(H, y, dt=0.02, T=T).run(700)
-        assert_allclose(out[-1], exact, atol=5e-9, rtol=0)
+        covariance = (
+            out.Gamma_f if isinstance(out, vqs.FermionGaussian) else out.Gamma_b
+        )
+        assert_allclose(covariance, exact, atol=5e-9, rtol=0)
         print(
-            type(H).__name__, "thermal error", float(jnp.max(jnp.abs(out[-1] - exact)))
+            type(H).__name__,
+            "thermal error",
+            float(jnp.max(jnp.abs(covariance - exact))),
         )
 
     # At μ=U/2 on an isolated site the symmetric Gaussian stationary

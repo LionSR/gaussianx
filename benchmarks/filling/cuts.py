@@ -20,7 +20,8 @@ def model(g):
 def sc(g, T, nu):
     m = model(g)
     state, mu, steps, residual = filling.solve(m, T, nu, tol=1.0e-9)
-    obs = {key: float(v) for key, v in filling.observables(state, m, T).items()}
+    mu, data = jax.device_get((mu, filling.observables(state, m, T)))
+    obs = {key: float(v) for key, v in data.items()}
     if abs(obs["filling"] - nu) > 1e-8:
         raise RuntimeError("Density constraint not satisfied")
     return {
@@ -80,11 +81,30 @@ def main():
         )
     path = Path(__file__).with_name("grid.csv" if args.grid else "cuts.csv")
     with path.open("w", newline="") as fp:
-        for i, point in enumerate(points):
+        columns = [
+            "g",
+            "T",
+            "nu",
+            "mu",
+            "energy",
+            "entropy",
+            "free_energy",
+            "pair",
+            "doublon",
+            "displacement",
+            "filling",
+            "f_s",
+            "Delta_dressed",
+            "Delta_0",
+            "iterations",
+            "residual",
+            "kappa",
+            "mu_fd",
+        ]
+        writer = csv.DictWriter(fp, fieldnames=columns, lineterminator="\n")
+        writer.writeheader()
+        for point in points:
             row = cut(*point)
-            if i == 0:
-                writer = csv.DictWriter(fp, fieldnames=row, lineterminator="\n")
-                writer.writeheader()
             writer.writerow(row)
             fp.flush()
             print(point, "μ=", row["mu"], "μ − μ_fd=", row["mu"] - row["mu_fd"])

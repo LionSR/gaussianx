@@ -5,18 +5,23 @@ See 1707.05902 Sec. V and 1912.11907 SM35–47. All site axes are flattened
 in C order. Fields have energy units. Use x64 for competing branches.
 """
 
+from copy import replace
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import bosons, fermions
+from . import bosons, dynamics, fermions
+from ._state import VariationalState
 from .holstein import Model
 from .transformations import lang_firsov
 
 
-class State(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class State(VariationalState):
     """Reduced BdG and phonon generators, and λ (phonon row, site column).
 
     In (c↑, c↓†) order the BdG matrix is [[h, Δ], [Δ, −hᵀ]]. The
@@ -62,7 +67,7 @@ def _symmetric(a):
 
 def reference(state: State, model: Model, T: float) -> Reference:
     """Gibbs covariance, or positive-energy projector at T=0 (requires a gap)."""
-    h, Delta, K_p, _ = state
+    h, Delta, K_p = state.h, state.Delta, state.K_p
     e, U = jnp.linalg.eigh(jnp.block([[h, Delta], [Delta, -h.T]]))
     k, O = jnp.linalg.eigh(K_p)
     scale = jnp.sqrt(k / model.omega_b)
@@ -173,26 +178,20 @@ def correction(
     d, U = jnp.linalg.eigh(metric)
     support = d > jnp.finfo(d.dtype).eps ** 0.75 * model.omega_b
     inv = 0.5 / jnp.where(support, d, jnp.inf)
-    diff = jax.tree.map(jnp.subtract, fields, state)._replace(lam=fields.lam)
-    residual = jnp.max(jnp.stack([jnp.max(jnp.abs(a)) for a in diff]))
-    step = diff._replace(lam=-((fields.lam @ U) * inv) @ U.T)
+    diff = State(
+        fields.h - state.h,
+        fields.Delta - state.Delta,
+        fields.K_p - state.K_p,
+        fields.lam,
+    )
+    residual = dynamics.max_abs(diff)
+    step = replace(diff, lam=-((fields.lam @ U) * inv) @ U.T)
     return step, residual, ref.min_abs_energy
 
 
 @jax.jit
 def _iterate(state, model, T, mu, mixing, tol, max_steps):
-    def running(carry):
-        _, i, _, residual, _ = carry
-        return (i < max_steps) & (residual > tol)
-
-    def advance(carry):
-        state, i, step, _, _ = carry
-        state = jax.tree.map(lambda a, b: a + mixing * b, state, step)
-        return state, i + 1, *correction(state, model, T, mu)
-
-    return jax.lax.while_loop(
-        running, advance, (state, 0, *correction(state, model, T, mu))
-    )
+    return dynamics.fixed_point(correction, state, mixing, tol, max_steps, model, T, mu)
 
 
 def solve(
@@ -218,13 +217,12 @@ def solve(
         raise ValueError("Require T ≥ 0, mixing in (0,1] and tol > 0.")
     if start is None:
         start = initial_state(model, mu, pairing=pairing, staggered=staggered)
-    state, steps, _, residual, gap = _iterate(
-        start, model, T, mu, mixing, tol, max_steps
-    )
-    if not float(residual) <= tol:
+    state, steps, residual, gap = _iterate(start, model, T, mu, mixing, tol, max_steps)
+    steps, residual, gap = jax.device_get((steps, residual, gap))
+    if not residual <= tol:
         raise RuntimeError(
-            f"Fixed point failed after {steps} steps: residual={float(residual):.3g}"
+            f"Fixed point failed after {steps} steps: residual={residual:.3g}"
         )
-    if T == 0 and float(gap) <= tol:
+    if T == 0 and gap <= tol:
         raise RuntimeError("Unresolved pure zero mode; seed a gapped branch.")
     return state, int(steps), float(residual)
