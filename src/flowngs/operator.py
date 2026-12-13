@@ -7,12 +7,14 @@ from jax import Array
 
 from . import fermions, impurity, polaron
 from .holstein import Model as Holstein
-from .vqs import Coherent
+from .vqs import Coherent, NonGaussian
 
 __all__ = [
+    "DensityPhonon",
     "Harmonic",
     "Holstein",
     "Hubbard",
+    "InFrame",
     "Polaron",
     "QuadraticFermion",
     "SpinBoson",
@@ -109,3 +111,38 @@ class Polaron(NamedTuple):
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
         return polaron.energy(state.Delta_R, G, *self)
+
+
+class DensityPhonon(NamedTuple):
+    """Arbitrary Hermitian hopping, real symmetric springs and density interaction.
+
+    H = c† t c + (xᵀ K_x x + pᵀ K_p p)/4 + xᵀ B_x n + nᵀ V n/2 + constant.
+    One column per spin orbital; the zero point is included by default.
+    """
+
+    hopping: Array
+    K_x: Array
+    K_p: Array
+    B_x: Array
+    V: Array | None = None
+    constant: float = 0.0
+    sector = "bose_fermi"
+
+    def energy(self, state):
+        m = state.density_moments()
+        E = jnp.sum(self.hopping * m.rho).real + self.constant
+        E += (jnp.sum(self.K_x * m.xx) + jnp.sum(self.K_p * m.pp)) / 4
+        E += jnp.sum(self.B_x * m.xn)
+        return E if self.V is None else E + jnp.sum(self.V * m.nn) / 2
+
+
+class InFrame(NamedTuple):
+    """U† H U. The transformation belongs to the operator, not the optimizer."""
+
+    hamiltonian: object
+    transformation: object
+    sector = "bose_fermi"
+    complex_frame = True
+
+    def energy(self, state):
+        return self.hamiltonian.energy(NonGaussian(state, self.transformation))

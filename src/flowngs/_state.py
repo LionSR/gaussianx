@@ -3,7 +3,6 @@
 from dataclasses import fields
 
 import jax
-from jax import Array
 
 
 class VariationalState:
@@ -16,7 +15,7 @@ class VariationalState:
     __slots__ = ()
 
     @property
-    def parameters(self) -> dict[str, Array]:
+    def parameters(self) -> dict[str, object]:
         """Shallow optimizer view. Unlike dataclasses.asdict, never copies arrays."""
         return {
             f.name: value

@@ -13,9 +13,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import bosons, fermions
+from . import bosons, driver, fermions
 from ._state import VariationalState
-from .dynamics import max_abs, rk4_step, singlet_covariance, singlet_rhs
+from .dynamics import singlet_covariance, singlet_rhs
 
 
 @jax.tree_util.register_dataclass
@@ -206,24 +206,6 @@ def rhs(state: State, model: Model, T: float) -> State:
     return State(dq, ds, dlam, db)
 
 
-@jax.jit
-def _integrate(state, model, T, dt, tol, max_steps):
-    # Reuse the velocity that determined convergence as the first RK stage.
-    def running(carry):
-        _, step, velocity = carry
-        return (step < max_steps) & (max_abs(velocity) > tol)
-
-    def advance(carry):
-        y, step, velocity = carry
-        y = rk4_step(rhs, y, dt, model, T, k1=velocity)
-        y = y.retract()
-        return y, step + 1, rhs(y, model, T)
-
-    init = (state, 0, rhs(state, model, T))
-    state, steps, velocity = jax.lax.while_loop(running, advance, init)
-    return state, steps, max_abs(velocity)
-
-
 def relax(
     model: Model,
     T: float,
@@ -242,13 +224,12 @@ def relax(
     state = initial_state(model, T, pairing)
     if tol is None:
         tol = 1e-9 if state.q.dtype == jnp.float64 else 1e-4
-    state, steps, residual = _integrate(state, model, T, dt, tol, max_steps)
-    valid = state.D_b is None or jnp.all(state.D_b > 0)
-    steps, residual, valid = jax.device_get((steps, residual, valid))
-    if not valid:
+    flow = (
+        driver.GroundState(model, state, dt)
+        if T == 0
+        else driver.FreeEnergy(model, state, dt, T)
+    )
+    point = flow.solve(tol=tol, max_steps=max_steps)
+    if T > 0 and not point.state.is_mixed_interior():
         raise RuntimeError("Invalid boson spectrum; reduce the integration step.")
-    if not residual <= tol:
-        raise RuntimeError(
-            f"Holstein flow at T={T} failed after {steps} steps: residual={residual:.3g}."
-        )
-    return state, int(steps), float(residual)
+    return point

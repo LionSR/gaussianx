@@ -1,25 +1,31 @@
 """JAX variational states. One sector per state; vmap over independent states."""
 
+from copy import replace
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import bosons, fermions
+from . import bosons, fermions, overlap
 from ._state import VariationalState
 from .holstein import State as LangFirsov
+from .transformations import Unitary
 
 __all__ = [
     "BosonGaussian",
+    "BosonKet",
     "Coherent",
     "FermionGaussian",
     "LangFirsov",
+    "NonGaussian",
+    "ProductGaussian",
     "VariationalState",
 ]
 
 
-class _Gaussian(VariationalState):
+class _EnergyState(VariationalState):
     __slots__ = ()
 
     def expect(self, operator):
@@ -28,7 +34,7 @@ class _Gaussian(VariationalState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class Coherent(_Gaussian):
+class Coherent(_EnergyState):
     """Displacement-only pure manifold. Same quadratures, no squeezing."""
 
     sector = "boson"
@@ -60,7 +66,7 @@ class Coherent(_Gaussian):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BosonGaussian(_Gaussian):
+class BosonGaussian(_EnergyState):
     """First moments and the centered covariance, in blocked (x,p) order."""
 
     sector = "boson"
@@ -88,13 +94,7 @@ class BosonGaussian(_Gaussian):
         if T is None and hasattr(H, "fields"):
             return H.fields(self)
 
-        def objective(state):
-            E = state.expect(H)
-            return E if T is None else E - T * state.entropy()
-
-        grad = jax.grad(objective)(self)
-        G = grad.Gamma_b
-        return 2 * grad.Delta_R, 2 * (G + G.T)
+        return _boson_fields(_gradient(self, H, T))
 
     def real_time_rhs(self, H):
         h_Delta, h_b = self._energy_fields(H, None)
@@ -112,7 +112,7 @@ class BosonGaussian(_Gaussian):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class FermionGaussian(_Gaussian):
+class FermionGaussian(_EnergyState):
     """Nambu covariance Γ_f = ⟨C C†⟩. Independent coordinates obey particle–hole symmetry."""
 
     sector = "fermion"
@@ -136,16 +136,8 @@ class FermionGaussian(_Gaussian):
         return fermions.entropy(self.Gamma_f)
 
     def _field(self, H, T):
-        def objective(state):
-            E = state.expect(H)
-            return E if T is None else E - T * state.entropy()
-
-        # JAX's real scalar gradient uses Re(sum(g δΓ)). Project to
-        # Hermitian, particle–hole odd fields before applying E30/E31.
-        g = jax.grad(objective)(self).Gamma_f.conj()
-        g = (g + g.conj().T) / 2
-        n = g.shape[0] // 2
-        return jnp.roll(g.T, (n, n), axis=(0, 1)) - g
+        state = self.evolution_state(H, real_time=False)
+        return _fermion_field(_gradient(state, H, T))
 
     def real_time_rhs(self, H):
         return FermionGaussian(
@@ -155,4 +147,177 @@ class FermionGaussian(_Gaussian):
     def imaginary_time_rhs(self, H, T=None):
         return FermionGaussian(
             fermions.imaginary_time_rhs(self.Gamma_f, self._field(H, T))
+        )
+
+
+def _boson_fields(grad):
+    G = grad.Gamma_b
+    return 2 * grad.Delta_R, 2 * (G + G.T)
+
+
+def _fermion_field(grad):
+    # JAX uses Re(sum(g δΓ)). Project to Hermitian particle–hole odd fields.
+    g = grad.Gamma_f.conj()
+    g = (g + g.conj().T) / 2
+    n = g.shape[0] // 2
+    return jnp.roll(g.T, (n, n), axis=(0, 1)) - g
+
+
+class DensityMoments(NamedTuple):
+    """Physical contractions for density-coupled models; no normal ordering."""
+
+    rho: Array  # <c†_i c_j>
+    nn: Array  # <n_i n_j>
+    x: Array
+    xx: Array
+    pp: Array
+    xn: Array  # <x_a n_i>
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class ProductGaussian(_EnergyState):
+    """Independent oscillator and Nambu Gaussian factors, jointly optimized."""
+
+    sector = "bose_fermi"
+    bosons: BosonGaussian
+    fermions: FermionGaussian
+
+    def density_moments(self) -> DensityMoments:
+        G = self.fermions.Gamma_f
+        n, D = fermions.density_correlations(G)
+        b = self.bosons
+        x, p = jnp.split(b.Delta_R, 2)
+        return DensityMoments(
+            G[n.size :, n.size :],
+            D + jnp.outer(n, n),
+            x,
+            b.Gamma_b[: x.size, : x.size] + jnp.outer(x, x),
+            b.Gamma_b[x.size :, x.size :] + jnp.outer(p, p),
+            jnp.outer(x, n),
+        )
+
+    def entropy(self):
+        return self.bosons.entropy() + self.fermions.entropy()
+
+    def is_mixed_interior(self):
+        return self.bosons.is_mixed_interior() & self.fermions.is_mixed_interior()
+
+    def evolution_state(self, H, *, real_time):
+        if jnp.iscomplexobj(self.fermions.Gamma_f):
+            return self
+        return replace(
+            self,
+            fermions=self.fermions.evolution_state(
+                H, real_time=real_time or getattr(H, "complex_frame", False)
+            ),
+        )
+
+    def _project(self, grad, *, real_time):
+        d, h_b = _boson_fields(grad.bosons)
+        h_f = _fermion_field(grad.fermions)
+        b, f = self.bosons, self.fermions
+        if real_time:
+            d = bosons._apply_sigma(d, axis=0)
+            db = bosons.real_time_rhs(b.Gamma_b, h_b)
+            df = fermions.real_time_rhs(f.Gamma_f, h_f)
+        else:
+            d = -b.Gamma_b @ d
+            db = bosons.imaginary_time_rhs(b.Gamma_b, h_b)
+            df = fermions.imaginary_time_rhs(f.Gamma_f, h_f)
+        return ProductGaussian(BosonGaussian(d, db), FermionGaussian(df))
+
+    def real_time_rhs(self, H):
+        state = self.evolution_state(H, real_time=True)
+        return state._project(jax.grad(H.energy)(state), real_time=True)
+
+    def imaginary_time_rhs(self, H, T=None):
+        state = self.evolution_state(H, real_time=False)
+        return state._project(_gradient(state, H, T), real_time=False)
+
+
+def _gradient(state, H, T):
+    def objective(y):
+        E = y.expect(H)
+        return E if T is None else E - T * y.entropy()
+
+    return jax.grad(objective)(state)
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class NonGaussian[U: Unitary](_EnergyState):
+    """A product reference and a variational unitary, not a nonunitary filter.
+
+    Transformations provide their own contraction and horizontal lift.
+    This chart is for descent. For dynamics at fixed U use operator.InFrame.
+    """
+
+    sector = "bose_fermi"
+    reference: ProductGaussian
+    transformation: U
+
+    def __post_init__(self):
+        if not isinstance(self.transformation, Unitary):
+            raise TypeError("This chart requires a unitary transformation.")
+
+    def density_moments(self) -> DensityMoments:
+        return self.transformation.density_moments(self.reference)
+
+    def entropy(self):
+        return self.reference.entropy()
+
+    def is_mixed_interior(self):
+        return self.reference.is_mixed_interior()
+
+    def evolution_state(self, H, *, real_time):
+        if jnp.iscomplexobj(self.reference.fermions.Gamma_f):
+            return self
+        return replace(
+            self, reference=self.reference.evolution_state(H, real_time=True)
+        )
+
+    def imaginary_time_rhs(self, H, T=None):
+        # A nonzero mean p gives a complex infinitesimal reference rotation,
+        # including when the supplied initial Γ_f happens to be real.
+        state = self.evolution_state(H, real_time=False)
+        grad = _gradient(state, H, T)
+        ref = state.reference
+        v = ref._project(grad.reference, real_time=False)
+        return NonGaussian(
+            *self.transformation.imaginary_time_tangent(
+                ref, v, grad.reference, grad.transformation
+            )
+        )
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class BosonKet:
+    """Pure, fixed-frame real-time state with a separate wavefunction phase.
+
+    This is evolution data, not an extra variational parameter. The phase
+    gauge and the normalized complex amplitude are defined in overlap.py.
+    """
+
+    state: BosonGaussian
+    phase: Array | float = 0.0
+    sector = "boson"
+
+    def is_pure(self):
+        return self.state.is_pure()
+
+    def real_time_rhs(self, H):
+        b = self.state
+        v = b.real_time_rhs(H)
+        rate = overlap.phase_rhs(
+            b.Delta_R, b.Gamma_b, v.Delta_R, v.Gamma_b, b.expect(H)
+        )
+        return BosonKet(v, rate)
+
+    def overlap(self, ket):
+        """Normalized complex ⟨self|ket⟩ in the position-wavefunction gauge."""
+        a, b = self.state, ket.state
+        return overlap.amplitude(
+            a.Delta_R, a.Gamma_b, b.Delta_R, b.Gamma_b, self.phase, ket.phase
         )
