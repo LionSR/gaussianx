@@ -24,6 +24,10 @@ def test_restricted_orbital_flow(complex_orbitals):
     H = operator.Hubbard((t + t.conj().T) / 3, draw(1)[:, 0].real)
     full = vqs.FermionGaussian(y.Gamma_f)
     assert_allclose(y.expect(H), full.expect(H), atol=1.0e-12)
+    parts = H.variance_components(y)
+    _, slope = jax.jvp(H.energy, (y,), (y.imaginary_time_rhs(H),))
+    assert_allclose(slope, -2 * parts.singles, atol=1.0e-12)
+    assert parts.doubles > 0
     for method in ("imaginary_time_rhs", "real_time_rhs"):
         v = getattr(y, method)(H)
         if method == "real_time_rhs":
@@ -43,6 +47,8 @@ def test_stationary_dimer_variance():
     H = operator.Hubbard(jnp.array([[0.0, -1.0], [-1.0, 0.0]]), 8.0)
     # The bonding product is stationary but the doublon count is Bernoulli(1/2).
     assert_allclose(y.expect(H), 2.0)
+    parts = H.variance_components(y)
+    assert_allclose(parts, (0.0, 16.0), atol=1e-14)
     assert_allclose(H.slater_variance(y), 16.0)
     assert_allclose(H._replace(U=0.0).slater_variance(y), 0.0, atol=1e-13)
 

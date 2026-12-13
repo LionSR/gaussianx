@@ -17,6 +17,7 @@ __all__ = [
     "InFrame",
     "Polaron",
     "QuadraticFermion",
+    "SlaterVariance",
     "SpinBoson",
 ]
 
@@ -53,6 +54,17 @@ class QuadraticFermion(NamedTuple):
         return (
             jnp.trace(self.H_f) - jnp.vdot(self.H_f, state.Gamma_f)
         ).real / 2 + self.constant
+
+
+class SlaterVariance(NamedTuple):
+    """Orthogonal excitation weights in energy squared, not per-site values."""
+
+    singles: Array
+    doubles: Array
+
+    @property
+    def total(self) -> Array:
+        return self.singles + self.doubles
 
 
 class Hubbard(NamedTuple):
@@ -124,8 +136,12 @@ class Hubbard(NamedTuple):
             self.U * doublons
         )
 
-    def slater_variance(self, state: SpinSlater):
-        """Total Var(H) of a spin-separated Slater ket (energy squared).
+    def slater_variance(self, state: SpinSlater) -> Array:
+        """Return the physical Var(H) of a spin-separated Slater ket."""
+        return self.variance_components(state).total
+
+    def variance_components(self, state: SpinSlater) -> SlaterVariance:
+        """Split Var(H) into single and double particle–hole weights.
 
         The two single excitations have squared norms equal to the two
         occupied-space descent speeds. The residual is Σᵢ Uᵢ δnᵢ↓ δnᵢ↑;
@@ -141,7 +157,7 @@ class Hubbard(NamedTuple):
         v = state.imaginary_time_rhs(self)
         singles = jnp.vdot(v.down, v.down).real + jnp.vdot(v.up, v.up).real
         D = correlations(state.down) * correlations(state.up)
-        return singles + jnp.sum((D * self.U).T * self.U)
+        return SlaterVariance(singles, jnp.sum((D * self.U).T * self.U))
 
 
 class SpinBoson(NamedTuple):

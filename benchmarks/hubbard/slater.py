@@ -63,7 +63,7 @@ def run(shape, t_prime, seed, steps):
     y = evolve(H, initial, steps)
     E = check(H, y, shape, t_prime)
     assert E < E0
-    speed = jax.tree.leaves(y.imaginary_time_rhs(H))
+    parts = jax.device_get(jax.jit(operator.Hubbard.variance_components)(H, y))
     return {
         "Lx": Lx,
         "Ly": Ly,
@@ -74,10 +74,8 @@ def run(shape, t_prime, seed, steps):
         "N_up": y.up.shape[1],
         "initial_energy_per_site": E0 / N,
         "energy_per_site": E / N,
-        "variance_per_site": float(H.slater_variance(y)) / N,
-        "velocity_norm_per_sqrt_site": float(
-            jnp.sqrt(sum(jnp.vdot(v, v).real for v in speed) / N)
-        ),
+        "variance_per_site": float(parts.total / N),
+        "velocity_norm_per_sqrt_site": float(np.sqrt(parts.singles / N)),
     }
 
 

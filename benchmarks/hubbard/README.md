@@ -60,6 +60,10 @@ $$
 
 Both terms have units of energy squared. The residual double excitations need not vanish at a stationary point. The zero-interaction bonding dimer has zero variance, whereas its spin-balanced product at nonzero interaction has variance $U^2/4$. The dense Nambu comparison checks complex hopping and unequal spin populations. No Hilbert-space enumeration is needed.
 
+### Stationarity versus physical variance
+
+`H.variance_components(state)` returns `singles`, `doubles` and their sum `total`. Imaginary-time descent obeys $dE/d\tau=-2\,\mathrm{singles}$, **not** $-2\,\mathrm{total}$. For the 16×4 seed-42 solution the singles weight per site is $3.1\times10^{-30}$, but the doubles contribute 0.40204. The spin-separated determinant is stationary, not an eigenstate. The diagnostic computes the projected derivative once and reduces it on device; the benchmark retrieves only the two scalars for the variance and speed.
+
 ## Independent determinant expectation
 
 [Cross-check](crosscheck.py) the 16×4, seed 42, 800-step row. Only the two occupied frames and a scalar reference are passed between the processes. Run `verify` in the pinned [NetKet development environment](https://github.com/netket/netket/tree/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e) with JAX x64. No NetKet import is needed for `export`. Do not put the scratch file under version control.
@@ -71,3 +75,5 @@ python -B benchmarks/hubbard/crosscheck.py verify "$snapshot"
 ~~~
 
 NetKet's unrestricted `DeterminantVariationalState` evaluates an independently constructed, normal-ordered `FermionOperator2nd` with 576 terms. It gives $E/N=-0.59502036106221$, within $10^{-13}$ in **total** energy of the periodic bond sum. This is a same-state, same-Hamiltonian check, not a Monte Carlo comparison. Neither calculation uses a many-body basis.
+
+The deterministic NetKet statistics field `variance=0` is a placeholder for a non-sampled expectation, not the physical variance used here. On the [pinned experimental determinant implementation](https://github.com/netket/netket/blob/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e/netket/_src/vqs/fermion_mf/expectation.py#L188-L200), do not obtain the variance by squaring the generic fermion operator. With annihilation indices in written order a normal-ordered $k$-body determinant carries sign $(-1)^{k(k-1)/2}$; the pinned code negates all $k\ge2$. For four fully occupied modes we measured $\langle n_0n_1n_2n_3\rangle=-1$ instead of $+1$. The energy check above uses only one- and two-body terms, for which the signs agree.
