@@ -6,7 +6,9 @@ pair fields, and a generally nonsymmetric λ. See sublattice for dense equations
 Cost O(N log N) per step, O(N) storage. Use x64 to compare grand potentials.
 """
 
+from copy import replace
 from dataclasses import dataclass
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -81,15 +83,31 @@ def initial_state(model: Model, mu: float, *, pairing=0.1, staggered=0.0) -> Sta
     return State(h, I * jnp.asarray(pairing), omega * I, g / omega * I)
 
 
-def _reference(state, omega, T):
+def _bdg(state):
     h, d = state.h, state.Delta
-    H = jnp.block([[h, d], [d, -h]])
-    e, U = jnp.linalg.eigh(H)
+    return jnp.block([[h, d], [d, -h]])
+
+
+def _densities(rows):
+    z, x = jnp.split(rows, 2, axis=-1)
+    rho = _ifft((jnp.eye(2, dtype=z.dtype) - _symmetric(z)) / 2)
+    return rho, _ifft(-_symmetric(x) / 2)
+
+
+def _fermion(e, beta):
+    return jnp.tanh(beta * e / 2)
+
+
+def _phonon(k, beta, omega):
+    scale = jnp.sqrt(k / omega)
+    return bosons.thermal_variance(beta * omega * scale) / scale
+
+
+def _reference(state, omega, T):
+    e, U = jnp.linalg.eigh(_bdg(state))
     beta = 1 / jnp.where(T == 0, 1.0, T)
-    r = jnp.where(T == 0, jnp.sign(e), jnp.tanh(beta * e / 2))
-    z, x = jnp.split((U[..., :2, :] * r[..., None, :]) @ U.mT, 2, axis=-1)
-    rho = _ifft((jnp.eye(2, dtype=h.dtype) - _symmetric(z)) / 2)
-    F = _ifft(-_symmetric(x) / 2)
+    r = jnp.where(T == 0, jnp.sign(e), _fermion(e, beta))
+    rho, F = _densities((U[..., :2, :] * r[..., None, :]) @ U.mT)
     k, O = jnp.linalg.eigh(state.K_p)
     scale = jnp.sqrt(k / omega)
     D_b = beta * omega * scale
@@ -108,17 +126,17 @@ def _reference(state, omega, T):
     )
 
 
-def _contractions(ref, lam, model):
+def _contractions(rho, F, P, lam, model):
     t, omega, g = model
     I = jnp.eye(2, dtype=t.dtype)
     G, V = lang_firsov(omega * I, g * I, lam)
-    kernel = _ifft(lam.mT @ ref.P @ lam)
+    kernel = _ifft(lam.mT @ P @ lam)
     a = _local(kernel)
     dressed = t[..., None, None] * jnp.exp(kernel - (a[:, None] + a) / 2)
     # Model hopping is only between opposite sublattices.
     dressed *= 1 - I
-    n = 2 * _local(ref.rho)
-    D = 2 * (ref.F**2 - ref.rho**2)
+    n = 2 * _local(rho)
+    D = 2 * (F**2 - rho**2)
     D = D.at[(0,) * t.ndim].add(jnp.diag(n))
     return G, _ifft(V), dressed, a, n, D
 
@@ -127,7 +145,7 @@ def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Ar
     """Per-site E (no zero point or −μN), S, f, Ω and A,B probes as in sublattice."""
     _, omega, g = model
     ref = _reference(state, omega, T)
-    G, V, u, a, n, D = _contractions(ref, state.lam, model)
+    G, V, u, a, n, D = _contractions(ref.rho, ref.F, ref.P, state.lam, model)
     S = ref.entropy
     # A sum over both real-space rows needs division by two for a site average.
     E = (
@@ -174,38 +192,94 @@ def constrained_correction(
     the two local occupations from the same Bloch eigensolve as the step.
     """
     step, _, _, n = _update(state, model, T, mu)
+    return step, _constraint(n, model, target, coordinate)
+
+
+def _constraint(n, model, target, coordinate):
     if coordinate == "filling":
         value = n.mean() / 2
     elif coordinate == "rho_s":
         value = (n[0] - n[1]) / 4
     else:
         raise ValueError("coordinate must be 'filling' or 'rho_s'")
-    return step, 2 * model.hopping.size**0.5 * (target - value)
+    return 2 * model.hopping.size**0.5 * (target - value)
 
 
-def _update(state, model, T, mu):
+@partial(jax.custom_jvp, nondiff_argnums=(0,))
+def _thermal(f, A, *params):
+    """Scalar thermal function of a real symmetric block, first order only."""
+    e, U = jnp.linalg.eigh(A)
+    return (U * f(e, *params)[..., None, :]) @ U.mT
+
+
+@_thermal.defjvp
+def _thermal_jvp(f, primals, tangents):
+    A, *params = primals
+    dA, *dparams = tangents
+    e, U = jnp.linalg.eigh(A)
+    y, dy = jax.jvp(lambda *p: f(e, *p), tuple(params), tuple(dparams))
+    # Fréchet derivative in the eigenbasis. The midpoint limit has O(gap²)
+    # error; switch where subtractive cancellation costs as much accuracy.
+    a, b = e[..., :, None], e[..., None, :]
+    scale = jnp.maximum(jnp.abs(a), jnp.abs(b))
+    near = jnp.abs(a - b) <= jnp.finfo(e.dtype).eps ** (1 / 3) * scale
+    mid = (a + b) / 2
+    _, limit = jax.jvp(lambda x: f(x, *params), (mid,), (jnp.ones_like(mid),))
+    quotient = (y[..., :, None] - y[..., None, :]) / jnp.where(near, 1, a - b)
+    dY = jnp.where(near, limit, quotient) * (U.mT @ _symmetric(dA) @ U)
+    return (U * y[..., None, :]) @ U.mT, (U @ dY + U * dy[..., None, :]) @ U.mT
+
+
+def constrained_residual(
+    state: State, model: Model, T: float, mu: float, target: float, *, coordinate: str
+) -> tuple[State, Array]:
+    """Differentiable physical equations for positive-T branch response.
+
+    Like constrained_correction, but use −∂E/∂λ in units of ω, not the
+    support preconditioner. Assumes K_p > 0, full support of ωD + L and
+    an isolated regular constrained root. No derivative through a support
+    change, root search, gap diagnostic or branch selection is implied.
+    T ≤ 0 returns nonfinite residuals; use correction for primal solves.
+    """
+    omega = model.omega_b
+    beta = 1 / jnp.where(T > 0, T, jnp.nan)
+    X = _thermal(_fermion, _bdg(state), beta)
+    P = _thermal(_phonon, state.K_p, beta, omega)
+    rho, F = _densities(X[..., :2, :])
+    raw, _, n = _fields(state, model, mu, rho, F, P)
+    fields = replace(raw, lam=-raw.lam / omega)
+    return fields, _constraint(n, model, target, coordinate)
+
+
+def _fields(state, model, mu, rho, F, P):
     _, omega, g = model
-    ref = _reference(state, omega, T)
-    G, V, u, _, n, D_real = _contractions(ref, state.lam, model)
+    G, V, u, _, n, D_real = _contractions(rho, F, P, state.lam, model)
     D = _fft(D_real)
-    h = _fft(u - V * ref.rho) + jnp.diag(_local(V) / 2 - 2 * g**2 / omega * n - mu)
-    Delta = _fft(V * ref.F)
-    W = -2 * u * ref.rho
+    h = _fft(u - V * rho) + jnp.diag(_local(V) / 2 - 2 * g**2 / omega * n - mu)
+    Delta = _fft(V * F)
+    W = -2 * u * rho
     L = jnp.diag(W.reshape(-1, 2, 2).sum(axis=(0, 2))) - _fft(W)
     lam = state.lam
     # ∂E/∂P = K_p/4, counting both directions of every bond.
     K_p = omega * jnp.eye(2, dtype=u.dtype) + 4 * lam @ L @ lam.mT
-    grad = 2 * (ref.P @ lam @ L - G @ D)
+    grad = 2 * (P @ lam @ L - G @ D)
     dh = _symmetric(h) - state.h
     dd = _symmetric(Delta) - state.Delta
     dk = _symmetric(K_p) - state.K_p
-    residual = dynamics.max_abs((dh, dd, dk, grad))
+    return State(dh, dd, dk, grad), omega * D + L, n
+
+
+def _update(state, model, T, mu):
+    _, omega, _ = model
+    ref = _reference(state, omega, T)
+    raw, A, n = _fields(state, model, mu, ref.rho, ref.F, ref.P)
+    residual = dynamics.max_abs(raw)
     # Freeze P≈I only in the preconditioner; do not invert number-null modes.
-    d, U = jnp.linalg.eigh(omega * D + L)
+    d, U = jnp.linalg.eigh(A)
     support = d > jnp.finfo(d.dtype).eps ** 0.75 * omega
     inv = 0.5 / jnp.where(support, d, jnp.inf)
-    step = -((grad @ U) * inv[..., None, :]) @ U.mT
-    return State(dh, dd, dk, step), residual, ref.gap, n
+    step = -((raw.lam @ U) * inv[..., None, :]) @ U.mT
+    return replace(raw, lam=step), residual, ref.gap, n
 
 
 @jax.jit

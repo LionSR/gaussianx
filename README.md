@@ -111,6 +111,10 @@ Use `trajectory` for a [quench](benchmarks/moving_frame/quench.pdf) or an [injec
 
 Use `with ng.plotting.style():` when creating and saving a figure. The context restores the caller's Matplotlib settings. `ng.plotting.signed_colors()` centers a diverging map at zero. `ng.plotting.savepdf(fig, path)` omits timestamps. See the [gap comparison](benchmarks/shi_bcs/fig2.pdf), [branch profile](benchmarks/coexistence/profile.pdf), [impurity](benchmarks/impurity/equilibrium.pdf), [polarons](benchmarks/polaron/ground.pdf) and [ion modes](benchmarks/ions/free.pdf).
 
+### Stationary response
+
+Given a verified branch root $F(x,p)=0$, §response.implicit_jvp(F, x, p, dp)§ returns the tangent, the linear residual and a convergence flag. It linearizes the stationary equation once and uses JAX GMRES on the original PyTrees. Check the flag: a small residual does not bound the derivative error near a singular root. This is not a derivative of a minimizer selected across a phase transition. See the [finite-temperature branch comparison](benchmarks/response/README.md) for positive-temperature matrix derivatives at repeated eigenvalues.
+
 ## Parameters, differentiation and memory
 
 A state **is** an immutable JAX PyTree. Work with named fields, not flat offsets or tuple positions. The Hamiltonian, integration step and sector are not variational leaves. For an optimizer that takes a dictionary, `state.parameters` gives the same arrays in a new shallow mapping. `n_parameters` counts stored scalar entries, not independent tangent directions. A complex entry counts once. On the pure Lang–Firsov chart `D_b=None` contributes no leaf.
