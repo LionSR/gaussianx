@@ -58,6 +58,21 @@ All 295 matched panel (b) signs agree with $D$, including a nearly zero ordinate
 
 To check the last discrepancy, start from the 4.3, 0.59 anchor, use `solve(x, model, T, target, coordinate="rho_s")` at $T=0.20$ for targets 0.08, 0.04, 0.02, 0.01 and 0.005, and keep $\rho_s=0.005$ while continuing down to 0 and up to 0.64 in steps of 0.01. This lets $\nu$ vary **without** an external field. The largest sampled filling was 0.599761 at $T=0.54$; reducing the target there to 0.001 gave 0.599776. At $T=0.51$ and 0.54 we also solved directly from $\rho_s=0.005$ to 0.04. Returning from each of these two staggered seeds to the 0.60 constraint gave the uniform root at $T=0.51$. At 0.54 both searches hit the 35-iteration cap with raw residuals $1.34\times10^{-5}$ and $1.76\times10^{-5}$; **neither is a root**. The tabulated 0.60 solution comes from the independent temperature path. These tests do not rule out disconnected branches or establish the reason for the differences.
 
+### Why a finite increment can change sign
+
+[Source-free branch test](merger.py) · [Both arms and uniform controls](merger.csv). Run `python benchmarks/temperature/merger.py` from the repository root.
+
+At $g=4.3$, $T=0.50$, use the signed staggered density $r=\rho_s$ as the continuation coordinate while allowing the filling to change. Solve the original field equations without a staggered source. The two opposite checkerboard seeds yield equal fillings, chemical potentials and uniform gaps, and opposite staggered gaps. Fit $\nu$, $\mu$ and $\Delta_0$ as quadratics in $r^2$ on the four smallest positive points ($0.01$ through $0.00125$), as required by sublattice symmetry for a regular branch. Dropping the outer point changes the estimates by less than $2\times10^{-8}$. This tests extrapolation sensitivity, not physical accuracy.
+
+The mixed family approaches the uniform root at $\nu_*\simeq0.59944962$, $\mu_*\simeq-3.51794022$, $\Delta_0\simeq0.94796056$. A separately seeded uniform solution at $\nu_*$ agrees in $\mu$ and $\Delta_0$. Thus 0.60 is just beyond this merger. We did not find a nonzero continuation to 0.60; this does not exclude other families. A direct uncontinued solve at 0.59 failed with residual 0.0053; the reported point uses continuation from the verified $r=0.12$ root.
+
+| Initial family at 0.59 | Family at 0.60 | $\mu(0.60)-\mu(0.59)$ |
+|---|---|---:|
+| Uniform | Uniform | +0.018607 |
+| Mixed | Uniform | −0.012111 |
+
+The local uniform slope at 0.60 is **positive**, about 1.869. A negative change across these two different families is not a measurement of that slope, even after dividing by 0.01. This merger is not a Maxwell endpoint or a quasiparticle gap closing.
+
 ## Reproduction and checks
 
 1. Start at the approximate [crossing](../coexistence/tangent.py) $g=5$, $T=0.2$, $\mu=-4.70102$. Re-solve CDW and uniform SC. Use their 60:40 generator average only as an initial guess and solve at $\nu=0.56,0.57,\ldots,0.60$. Continue the 0.59 and 0.60 states and, independently, the SC seed at 0.60, in steps $\Delta g=-0.1$ with the change of $-2g^2/\omega_b$ added to the trial $\mu$. All fields and $\mu$ are free in each constrained root search.
