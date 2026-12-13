@@ -1,0 +1,107 @@
+"""Hamiltonians in physical units. No optimizer, initial state or timestep."""
+
+from typing import NamedTuple
+
+import jax.numpy as jnp
+from jax import Array
+
+from . import fermions, impurity, polaron
+from .holstein import Model as Holstein
+
+__all__ = [
+    "Harmonic",
+    "Holstein",
+    "Hubbard",
+    "Polaron",
+    "QuadraticFermion",
+    "SpinBoson",
+]
+
+
+class Harmonic(NamedTuple):
+    """H = Rᵀ h_b R / 4 + linearᵀ R + constant, including zero point by default."""
+
+    h_b: Array
+    linear: Array | float = 0.0
+    constant: float = 0.0
+
+    sector = "boson"
+
+    def energy(self, state):
+        d, G = state.Delta_R, state.Gamma_b
+        return (
+            (d @ self.h_b @ d + jnp.sum(self.h_b * G)) / 4
+            + jnp.sum(self.linear * d)
+            + self.constant
+        )
+
+
+class QuadraticFermion(NamedTuple):
+    """H = C† H_f C / 2 + constant; H_f must have BdG particle–hole symmetry."""
+
+    H_f: Array
+    constant: float = 0.0
+
+    sector = "fermion"
+
+    def energy(self, state):
+        # Γ_f = ⟨C C†⟩, not the one-particle density matrix.
+        return (
+            jnp.trace(self.H_f) - jnp.vdot(self.H_f, state.Gamma_f)
+        ).real / 2 + self.constant
+
+
+class Hubbard(NamedTuple):
+    """Spin-independent one-body matrix (including −μ) and onsite U. Down block first."""
+
+    hopping: Array
+    U: Array | float
+
+    sector = "fermion"
+
+    def energy(self, state):
+        G = state.Gamma_f
+        N = self.hopping.shape[0]
+        if G.shape != (4 * N, 4 * N):
+            raise ValueError(
+                "Hubbard needs two spin orbitals per site, then Nambu doubling."
+            )
+        rho = G[2 * N :, 2 * N :]
+        n, D = fermions.density_correlations(G)
+        doublons = n[:N] * n[N:] + jnp.diag(D[:N, N:])
+        return jnp.sum(self.hopping * (rho[:N, :N] + rho[N:, N:])).real + jnp.sum(
+            self.U * doublons
+        )
+
+
+class SpinBoson(NamedTuple):
+    """Ohmic or discrete bath in the even-parity Gaussian frame (1707.05902)."""
+
+    k: Array
+    g: Array
+    Delta: float
+
+    sector = "boson"
+    pure_only = True
+
+    def energy(self, state):
+        return impurity.observables((state.Delta_R, state.Gamma_b), *self)[0]
+
+    def fields(self, state):
+        return impurity.fields((state.Delta_R, state.Gamma_b), *self)
+
+
+class Polaron(NamedTuple):
+    """Single-electron LLP sector. ssh=False gives the Holstein vertex."""
+
+    k: float
+    g: float
+    ssh: bool = False
+    omega: float = 0.5
+    t0: float = 1.0
+
+    sector = "boson"
+    pure_only = True
+
+    def energy(self, state):
+        return polaron.energy(state.Delta_R, state.Gamma_b, *self)

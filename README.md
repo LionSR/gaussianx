@@ -2,7 +2,7 @@
 
 Deterministic Gaussian and non-Gaussian variational physics in JAX. The starting point is a Gaussian reference with known correlations and entropy. A unitary transformation changes its physical observables while preserving its entropy.
 
-[Notation](NOTATION.md) · [BCS figure](benchmarks/shi_bcs/fig2.pdf) · [Coupled Holstein flow](benchmarks/holstein/README.md) · [Ising cross-benchmark](benchmarks/ising/README.md)
+[Three-paper reproduction guide](benchmarks/README.md) · [Notation](NOTATION.md) · [BCS figure](benchmarks/shi_bcs/fig2.pdf) · [Coupled Holstein flow](benchmarks/holstein/README.md) · [Ising cross-benchmark](benchmarks/ising/README.md)
 
 ## Start here
 
@@ -22,6 +22,37 @@ The library requires JAX only. To regenerate the [Shi–Demler–Cirac compariso
 uv pip install -e '.[figures]'
 .venv/bin/python benchmarks/shi_bcs/bcs.py
 ~~~
+
+## One Hamiltonian, several variational methods
+
+Use [`flowngs.operator`](src/flowngs/operator.py) to specify the Hamiltonian, [`flowngs.vqs`](src/flowngs/vqs.py) to choose the variational state and [`flowngs.driver`](src/flowngs/driver.py) to evolve it. These are independent choices within a compatible physical sector. The interface borrows NetKet's organization, not its sampling machinery. A driver returns a **new state**. The initial state is never mutated. `state.expect(H)` is the total energy, not the energy per site.
+
+~~~python
+import jax
+import jax.numpy as jnp
+import flowngs as ng
+
+with jax.enable_x64():
+    H = ng.operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))
+    initial = ng.vqs.BosonGaussian.vacuum(1)
+    for state in (ng.vqs.Coherent(initial.Delta_R), initial):
+        ground = ng.driver.ImaginaryTime(H, state, dt=0.01).run(600)
+        print(ground.expect(H))  # 0.75 vs sqrt(2)/2 when squeezing is allowed
+    evolved = ng.driver.RealTime(H, initial, dt=0.01).run(100)
+    mixed = ng.vqs.BosonGaussian(jnp.zeros(2), 2.0 * jnp.eye(2))
+    thermal = ng.driver.FreeEnergy(H, mixed, dt=0.01, T=0.8).run(1800)
+~~~
+
+| Hamiltonian | Variational state | Available drivers |
+|---|---|---|
+| `Harmonic`, including linear forcing | `Coherent` or `BosonGaussian` | Real and imaginary time; free energy with a strictly mixed Gaussian |
+| `SpinBoson`; `Polaron` with Holstein or SSH coupling | `Coherent` or pure `BosonGaussian` in the parity or LLP frame | Real and imaginary time |
+| `QuadraticFermion` or `Hubbard`, with user-supplied hopping matrix | `FermionGaussian` | Real and imaginary time; free energy with a strictly mixed Gaussian |
+| `Holstein.nearest_neighbor`, spinful | `holstein.initial_state(H, T)` returns the `vqs.LangFirsov` chart | Pure imaginary time or thermal free energy, homogeneous real singlets at half filling |
+
+The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve` and `sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The ion energy and observables currently act on supplied covariances only.
+
+**Adding a model.** Define a JAX PyTree with a scalar `energy(state)` in the selected Gaussian coordinates. JAX derives the fields unless the operator supplies its own. A new manifold supplies its projected equations, not a new loop for every Hamiltonian. See the [external driven oscillator and cross-method comparisons](benchmarks/methods/compare.py). Run `.venv/bin/python benchmarks/methods/compare.py`. The RK4 loop is compiled once per compatible shape and dtype; couplings are dynamic. Fixed steps do not prove convergence or preserve constraints exactly. Refine the step and monitor purity and energy. Use pure inputs for ground-state flow and strictly mixed inputs for the entropy derivative.
 
 ## What runs today
 
@@ -57,7 +88,7 @@ Use `fermions.majorana_covariance` and `fermions.nambu_covariance` for basis cha
 
 ## Scientific scope
 
-The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/holstein.py) is restricted to the homogeneous real singlet branch. It does not choose between superconductivity, charge order and phase separation.
+The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/holstein.py) is restricted to the homogeneous real singlet branch. Compare it to the [checkerboard and unrestricted real-space solvers](benchmarks/sublattice/README.md) and [restricted common tangent](benchmarks/filling/README.md).
 
 Neural tensor networks and Rényi VMC live in a separate project. Comparisons use matching Hamiltonians, boundaries, units and observables, not a runtime dependency. A thermal Gibbs state and a Rényi optimum are not generally the same state at the same inverse temperature.
 
