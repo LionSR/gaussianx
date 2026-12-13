@@ -8,6 +8,24 @@
 | [Shi, Demler & Cirac, 1912.11907](https://arxiv.org/abs/1912.11907), Eqs. (3)–(10), SM2, SM5 | Thermal states, purification, entropy, free-energy flow |
 | [Knörzer, Shi, Demler & Cirac, 2108.13730](https://arxiv.org/abs/2108.13730v2), S12–S43 | Ion coordinates, ordered strings and spin–phonon observables |
 
+## Same operation, same name
+
+This is the notation shared with FeedforwardTNS. Read each row left to right. Matrix arguments have trailing mode axes, and the same leading batch axes survive in the result. A scalar per mode is **not** a total over the doubled basis.
+
+| Operation | Bosons | Fermions |
+|---|---|---|
+| Dimensionless generator → covariance | `Gamma_b = bosons.thermal_covariance(Omega_b)` | `Gamma_f = fermions.thermal_covariance(Omega_f)` |
+| Entropy per independent mode | `bosons.mode_entropy(D_b)` | `fermions.mode_entropy(E_f)` |
+| Total von Neumann entropy $S$ | `bosons.entropy(Gamma_b)` | `fermions.entropy(Gamma_f)` |
+| Log purity $\ln\mathcal P$ | `bosons.log_purity(Gamma_b)` | `fermions.log_purity(Gamma_f)` |
+| Real-time covariance derivative | `bosons.real_time_rhs(Gamma_b, h_b)` | `fermions.real_time_rhs(Gamma_f, h_f)` |
+| Imaginary time, pure state | `bosons.imaginary_time_rhs(Gamma_b, h_b)` | `fermions.imaginary_time_rhs(Gamma_f, h_f)` |
+| Fixed temperature | `bosons.imaginary_time_rhs(Gamma_b, Omega_MF)` | `fermions.imaginary_time_rhs(Gamma_f, F_f)` |
+
+Use the paper's $D_b$ and $E_f$ for the dimensionless normal-mode energies of $\Omega_b$ and $\Omega_f$. Supply one entry per oscillator or one representative per Nambu pair to `mode_entropy` when summing. The pure fields $h_b,h_f$ and thermal fields $\Omega_{\mathrm{MF}},\mathcal F_f$ have energy units. The covariance derivatives here are for a fixed frame. In a moving frame the connection must be included separately.
+
+For shared results use $\mathcal P=\operatorname{tr}\rho^2$ and $S_2=-\ln\mathcal P$ in nats. The spin VMC estimator `state.entropy()` estimates $S_2$ and $\mathcal P$, **not** the Gaussian $S$. Use $\tilde\rho=\Psi\Psi^\dagger$ for an unnormalized spin kernel, not $R$ (quadratures) or $K$ (Gaussian generator). For spinful modes, group all down orbitals then all up orbitals in $c$; only then form the doubled vector $C$. A replica pair $(s,s')$ is not Nambu doubling.
+
 ## Operators and basis
 
 Use $\hbar=k_B=1$. $N_b$ and $N_f$ count modes, **not** doubled components. In a spinful example each spin orbital is a mode. Batch axes precede the mode axes. All doubled vectors are **blocked**: all first components followed by all second components. Define

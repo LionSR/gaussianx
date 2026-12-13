@@ -78,13 +78,13 @@ def initial_state(model: Model, T: float, pairing: float = 0.1) -> State:
 def _reference(state):
     q, squeeze, _, D_b = state
     if D_b is None:
-        s, r = None, _unit(q)
+        q_norm, r = None, _unit(q)
         nu = 1.0
     else:
-        s, r = singlet_covariance(q)
+        q_norm, r = singlet_covariance(q)
         nu = bosons.thermal_variance(D_b)
     scale = jnp.exp(squeeze)
-    return s, r, scale, nu, nu * scale, nu / scale
+    return q_norm, r, scale, nu, nu * scale, nu / scale
 
 
 def _energy(r, Gamma_b_p, lam, model):
@@ -108,13 +108,16 @@ _fields = jax.value_and_grad(_energy, argnums=(0, 1, 2), has_aux=True)
 
 def observables(state: State, model: Model, T: float) -> dict[str, Array]:
     """Physical energy, entropy and free energy per site, with local order probes."""
-    s, r, _, _, X, P = _reference(state)
+    q_norm, r, _, _, X, P = _reference(state)
     E, D = _energy(r, P, state.lam, model)
     E = (E + model.omega_b / 4 * jnp.sum(X)) / P.size
     if state.D_b is None:
         S = jnp.zeros_like(E)
     else:
-        S = jnp.mean(bosons.mode_entropy(state.D_b) + 2 * fermions.mode_entropy(2 * s))
+        D_b, E_f = state.D_b, 2 * q_norm
+        S_b = bosons.mode_entropy(D_b)
+        S_f = 2 * fermions.mode_entropy(E_f)  # Two spin modes per momentum.
+        S = jnp.mean(S_b + S_f)
     # Pair annihilation carries a sum of the two displacement columns.
     dressing = jnp.exp(-2 * jnp.mean(P * state.lam**2))
     return {
@@ -129,7 +132,7 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
 
 def rhs(state: State, model: Model, T: float) -> State:
     """Projected SM43–46 with the uniform displacement solved analytically."""
-    s, r, scale, nu, _, P = _reference(state)
+    q_norm, r, scale, nu, _, P = _reference(state)
     (_, D), (grad_r, grad_p, grad_lam) = _fields(r, P, state.lam, model)
     h = -grad_r
     # SM44 in principal axes: X=ν exp(squeeze), P=ν exp(−squeeze).
@@ -140,7 +143,7 @@ def rhs(state: State, model: Model, T: float) -> State:
         dq = 2 * (h - r * jnp.sum(h * r, axis=0))
         db = None
     else:
-        dq = singlet_rhs(state.q, s, h[0], h[1], T)
+        dq = singlet_rhs(state.q, q_norm, h[0], h[1], T)
         db = hx + hp - 2 * T * state.D_b
     # SM46: −∂_λ E = 2 P λ̇ D. The uniform mode is already at its
     # optimum g/ω_b (or a gauge when the total density has zero variance).

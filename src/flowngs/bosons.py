@@ -93,19 +93,23 @@ def entropy(Gamma_b: Array) -> Array:
 
 
 def log_purity(Gamma_b: Array) -> Array:
-    """Return ln tr(ρ²) = −½ ln det Γ_b per batch element."""
+    """Return ln tr(ρ_G²) = −½ ln det Γ_b per batch element."""
     L = jnp.linalg.cholesky(Gamma_b)
     return -jnp.sum(jnp.log(jnp.linalg.diagonal(L)), axis=-1)
 
 
 def imaginary_time_rhs(Gamma_b: Array, Omega_MF: Array) -> Array:
-    """Return ∂τ Γ_b = σᵀ Ω_MF σ − Γ_b Ω_MF Γ_b (SM44)."""
+    """Fixed-frame ∂τΓ_b = σᵀ Ω_MF σ − Γ_b Ω_MF Γ_b (1912.11907, SM44).
+
+    Pass Ω_MF = Ω₀ − T Ω_b at fixed temperature, or the energy field h_b
+    for pure states. No thermal logarithm is needed on a pure covariance.
+    """
     rotated = _apply_sigma(_apply_sigma(Omega_MF), axis=-1)
     return rotated - Gamma_b @ Omega_MF @ Gamma_b
 
 
 def real_time_rhs(Gamma_b: Array, h_b: Array) -> Array:
-    """Return ∂t Γ_b = σ h_b Γ_b − Γ_b h_b σ for symmetric h_b (E29)."""
+    """Fixed-frame ∂tΓ_b = σ h_b Γ_b − Γ_b h_b σ (1707.05902, E29)."""
     term = _apply_sigma(h_b @ Gamma_b)
     return term + term.mT
 

@@ -36,7 +36,7 @@ FlowNGS does not enumerate a many-body basis. The [fermion](src/flowngs/fermions
 
 ## Gaussian operations
 
-The two sectors share names, not covariance conventions. `thermal_covariance` takes a dimensionless quadratic generator, `entropy` and `log_purity` take the corresponding covariance, and `imaginary_time_rhs` and `real_time_rhs` take a covariance and its projected field. These functions support leading batch axes. For example:
+The [side-by-side API](NOTATION.md#same-operation-same-name) follows the paper notation for both sectors. `thermal_covariance` takes a dimensionless quadratic generator, `entropy` and `log_purity` take the corresponding covariance, and `imaginary_time_rhs` and `real_time_rhs` take a covariance and its projected field. These functions support leading batch axes. For example:
 
 ~~~python
 import jax
@@ -44,11 +44,13 @@ import jax.numpy as jnp
 from flowngs import bosons, fermions
 
 with jax.enable_x64():
+    Omega_b = 2.0 * jnp.eye(2)
     Omega_f = jnp.diag(jnp.array([2.0, -2.0]))
+    Gamma_b = bosons.thermal_covariance(Omega_b)
     Gamma_f = fermions.thermal_covariance(Omega_f)
-    n, D = fermions.density_correlations(Gamma_f)
-    Gamma_b = bosons.thermal_covariance(2.0 * jnp.eye(2))
-    print(n, bosons.entropy(Gamma_b) + fermions.entropy(Gamma_f))
+    S_b = bosons.entropy(Gamma_b)
+    S_f = fermions.entropy(Gamma_f)
+    print(S_b + S_f)  # Product Gaussian reference, in nats.
 ~~~
 
 Use `fermions.majorana_covariance` and `fermions.nambu_covariance` for basis changes, and `bosons.harmonic_modes` for separate position and momentum blocks. Use mode entropies directly when the spectrum is already available. Differentiating eigenvectors at degeneracies and differentiating entropy at pure occupations require care; the coupled solver uses regular coordinates instead.

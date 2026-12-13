@@ -32,7 +32,7 @@ def majorana_covariance(Gamma_f: Array) -> Array:
 
 
 def thermal_covariance(Omega_f: Array) -> Array:
-    """Return Γ_f = (I + exp(−Ω_f))⁻¹ for a dimensionless Nambu generator."""
+    """Return Γ_f = (I + exp(−Ω_f))⁻¹ for a dimensionless Nambu generator (SM9)."""
     E_f, U = jnp.linalg.eigh(Omega_f)
     return (U * nn.sigmoid(E_f)[..., None, :]) @ U.conj().mT
 
@@ -61,7 +61,7 @@ def _occupations(Gamma_f: Array) -> Array:
 
 
 def entropy(Gamma_f: Array) -> Array:
-    """Total Gaussian entropy in nats, −tr(Γ_f ln Γ_f), with 0 ln 0 = 0."""
+    """Total Gaussian entropy in nats per batch element, −tr(Γ_f ln Γ_f), with 0 ln 0 = 0."""
     p = _occupations(Gamma_f)
     return -jnp.sum(xlogy(p, p), axis=-1)
 
@@ -89,7 +89,7 @@ def density_correlations(Gamma_f: Array) -> tuple[Array, Array]:
 def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
     """Fixed-frame ∂τΓ_f = {Γ_f, F_f} − 2 Γ_f F_f Γ_f (1912.11907, SM45).
 
-    Pass F_f = H_f − T Ω_f at fixed temperature, or the energy field H_f
+    Pass F_f = H_f − T Ω_f at fixed temperature, or the energy field h_f
     for pure states. No thermal logarithm is needed on a projector.
     """
     complement = jnp.eye(Gamma_f.shape[-1], dtype=Gamma_f.dtype) - Gamma_f
@@ -97,7 +97,7 @@ def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
     return tangent + tangent.conj().mT
 
 
-def real_time_rhs(Gamma_f: Array, H_f: Array) -> Array:
-    """Fixed-frame ∂tΓ_f = −i[H_f, Γ_f] (1707.05902, E31)."""
-    product = H_f @ Gamma_f
+def real_time_rhs(Gamma_f: Array, h_f: Array) -> Array:
+    """Fixed-frame ∂tΓ_f = −i[h_f, Γ_f] (1707.05902, E31)."""
+    product = h_f @ Gamma_f
     return -1j * (product - product.conj().mT)
