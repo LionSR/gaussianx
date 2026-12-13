@@ -250,7 +250,8 @@ class NonGaussian[U: Unitary](_EnergyState):
     """A product reference and a variational unitary, not a nonunitary filter.
 
     Transformations provide their own contraction and horizontal lift.
-    This chart is for descent. For dynamics at fixed U use operator.InFrame.
+    Moving real time requires a gate with its own symplectic projection.
+    For dynamics at fixed U use operator.InFrame.
     """
 
     sector = "bose_fermi"
@@ -277,18 +278,26 @@ class NonGaussian[U: Unitary](_EnergyState):
             self, reference=self.reference.evolution_state(H, real_time=True)
         )
 
-    def imaginary_time_rhs(self, H, T=None):
-        # A nonzero mean p gives a complex infinitesimal reference rotation,
-        # including when the supplied initial Γ_f happens to be real.
-        state = self.evolution_state(H, real_time=False)
+    @property
+    def supports_real_time(self):
+        return hasattr(self.transformation, "real_time_tangent")
+
+    def _project(self, H, T, *, real_time):
+        state = self.evolution_state(H, real_time=real_time)
         grad = _gradient(state, H, T)
         ref = state.reference
-        v = ref._project(grad.reference, real_time=False)
-        return NonGaussian(
-            *self.transformation.imaginary_time_tangent(
-                ref, v, grad.reference, grad.transformation
-            )
-        )
+        v = ref._project(grad.reference, real_time=real_time)
+        U = state.transformation
+        project = U.real_time_tangent if real_time else U.imaginary_time_tangent
+        return NonGaussian(*project(ref, v, grad.reference, grad.transformation))
+
+    def imaginary_time_rhs(self, H, T=None):
+        """Projected descent of E or E−TS, including U†∂U."""
+        return self._project(H, T, real_time=False)
+
+    def real_time_rhs(self, H):
+        """Symplectic evolution of both gate and reference; not fixed-frame dynamics."""
+        return self._project(H, None, real_time=True)
 
 
 @jax.tree_util.register_dataclass

@@ -11,27 +11,29 @@ import numpy as np
 from flowngs import driver, operator, vqs
 
 
+def measure(ket, H, start):
+    """Record scalars only, not a time series of dense covariances."""
+    G = ket.state.Gamma_b
+    sigma = jnp.kron(jnp.array([[0, 1], [-1, 0]]), jnp.eye(G.shape[-1] // 2))
+    return (
+        start.overlap(ket),
+        ket.phase,
+        ket.state.expect(H),
+        jnp.max(abs(G @ sigma @ G - sigma)),
+    )
+
+
 def trajectory(initial, H, duration, steps):
     start = vqs.BosonKet(vqs.BosonGaussian(*initial), jnp.asarray(0.0))
-    dt = duration / steps
-    current = start
-    samples = [current]
-    for _ in range(10):
-        current = driver.RealTime(H, current, dt=dt).run(steps // 10)
-        samples.append(current)
-    batch = jax.tree.map(lambda *xs: jnp.stack(xs), *samples)
-    amplitude = start.overlap(batch)
-    return np.asarray(amplitude), batch
+    evolution = driver.RealTime(H, start, dt=duration / steps)
+    _, observed = evolution.trajectory(steps, measure, stride=steps // 10)
+    return jax.device_get(observed)
 
 
 def check(name, initial, H, duration, steps, exact=None):
-    coarse, _ = trajectory(initial, H, duration, steps // 2)
-    C, batch = trajectory(initial, H, duration, steps)
-    phase, G = batch.phase, batch.state.Gamma_b
+    coarse, *_ = trajectory(initial, H, duration, steps // 2)
+    C, phase, E, purity = trajectory(initial, H, duration, steps)
     t = np.linspace(0, duration, len(C))
-    E = jax.jit(jax.vmap(H.energy))(batch.state)
-    sigma = jnp.kron(jnp.array([[0, 1], [-1, 0]]), jnp.eye(G.shape[-1] // 2))
-    purity = jnp.max(abs(G @ sigma @ G - sigma), axis=(-2, -1))
     drift = abs(E - E[0])
     diff = abs(C - coarse)
     print(

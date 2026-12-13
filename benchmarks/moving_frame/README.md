@@ -29,7 +29,7 @@ U^\dagger x U=x-2\lambda n,\qquad
 \quad D=\langle\delta n\,\delta n^T\rangle_G.
 $$
 
-The hopping phase is essential for complex orbitals. Do **not** close Wick on the output covariance. In the Gaussian reference [wick.py](../../src/flowngs/wick.py) handles ordered products of up to eight linear forms, including a left or right boson Weyl insertion. It uses $\Gamma_b+i\sigma$ and $\Gamma_f\tau_x$ with bilinear (not conjugated) coefficient rows. Use the structured matrix formulas for whole lattices; the short recurrence is exponential in the insertion count. No Pfaffian backend has been added.
+The hopping phase is essential for complex orbitals. Do **not** close Wick on the output covariance. In the Gaussian reference [wick.py](../../src/flowngs/wick.py) handles ordered products of up to eight linear forms, including a left or right boson Weyl insertion. It uses $\Gamma_b+i\sigma$ and $\Gamma_f\tau_x$ with bilinear (not conjugated) coefficient rows. Use the structured matrix formulas for whole lattices; the short recurrence is exponential in the insertion count. Longer fermion products use the [Fermix Pfaffian](../pfaffian/README.md); the boson expansion is bounded at eight.
 
 ## Moving frame
 
@@ -56,3 +56,27 @@ For a fixed-number Slater determinant the uniform column shift is redundant. `fi
 - A single oscillator and one complex orbital on two sites give seven real parameters after gauge fixing. Direct integration of the normalized position wavefunction and central differences form the full real Fubini–Study metric. All components of the projected imaginary-time velocity agree with the code to within $3\times10^{-9}$, including nonzero mean momentum and position–momentum covariance. The fixed-frame real-time evolution conserves energy to $2\times10^{-9}$ in the short test.
 - At zero hopping the thermal force reduces to $P L=B_x-K_x\lambda$, checked for nondiagonal springs and $P$. This limiting case is not a general validation of thermal dynamics.
 - [Two-site run](bond.py): $t=1$, $\omega_b=1.25$, $g=0.63$, excluding the oscillator vacuum energy. The pure seed has one spinless bonding electron. The thermal seed has occupations $(0.85,0.18)$ and no fixed-number constraint; chemical potential zero. At $T=0$, total $E=-1.22171608364$; at $T=0.5$, $E=-0.77135294117$, $S=1.4114665766$, $f=-1.47708622946$. Halving the step from 0.02 to 0.01 and changing to $x'=x/\sqrt{\omega_b}$, $p'=\sqrt{\omega_b}p$ plus a bond sign change reproduce all three quantities within $2\times10^{-8}$. This tests units, gauge and stationarity, not a global energy minimum or a full ion Hamiltonian.
+
+## Two quadratures, one control
+
+[Quench code](quench.py) · [Figure](quench.pdf) · [Independent wavefunction test](../../test/variational/test_moving_frame.py)
+
+Run `python benchmarks/moving_frame/quench.py` with the `figures` extra. The conditional displacement belongs to the family in [Shi, Demler & Cirac (2017)](https://arxiv.org/abs/1707.05902v1), Eqs. (121)–(122) and App. B. This is a specialization of their ansatz, not a claim that the unitary is new.
+
+For one occupation $n_j^2=n_j$ and real $w=(w_x,w_p)$, consider $U=\exp(i R^Tw n_j)$. Weyl composition gives both
+
+$$
+U^\dagger R U=R-2\sigma w n_j,\qquad
+U^\dagger dU=i(R^Tdw+w^T\sigma dw)n_j.
+$$
+
+The second term rotates **one orbital**; it is not a global phase. After the horizontal lift, the centered tangent has Gram matrix $\nu_j(1-\nu_j)(\Gamma_b+i\sigma)$ with $\nu_j=\langle n_j\rangle$. For the horizontal differential $g^h$ defined by the lift above,
+
+$$
+\Gamma_b\dot w_\tau=-\frac{g^h_f}{2\nu_j(1-\nu_j)},\qquad
+\dot w_t=\frac{\sigma g^h_E}{2\nu_j(1-\nu_j)}.
+$$
+
+The latter is an action-based Hamiltonian projection. It is not in general the mixed-purification least-squares projection. Both use a fluctuating control. Multiple occupied controls would give terms $n_i n_j$ in the connection and spectator-dependent phases in hopping. The single-control equations cannot simply be broadcast over those controls. Unitary dressing retains the reference entropy exactly, regardless of the quality of this variational projection.
+
+The quench starts with one bonding electron, vacuum oscillator, $g=0.7$ coupled to orbital zero, $\omega_b=1$. At zero hopping the exact coherence $2|\rho_{01}|=\exp[-g^2(1-\cos t)]$ and $\langle\delta x\,\delta n_0\rangle=-g(1-\cos t)/2$ agree at all 161 observations within $4\times10^{-9}$. The oscillator packets return at $2\pi$. At hopping 0.6 the evolution over $4\pi$ is variational; halving the step reduced maximum energy drift from $9.7\times10^{-9}$ to $6\times10^{-10}$. A frozen product cannot generate the connected correlation. A separate mixed atomic test checks thermal entropy conservation under real-time motion and free-energy decrease under descent.

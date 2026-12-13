@@ -115,3 +115,20 @@ def test_stationary_driver():
         atol=1.0e-9,
         rtol=0.0,
     )
+
+
+def test_trajectory_records_only_observables():
+    state = vqs.BosonGaussian(jnp.array([0.5, 0.1]), jnp.eye(2))
+    flow = driver.RealTime(operator.Harmonic(jnp.eye(2)), state, 0.01)
+    last, obs = flow.trajectory(
+        60,
+        lambda y, H, y0: {"x": y.Delta_R[0], "diff": y.expect(H) - y0.expect(H)},
+        stride=6,
+    )
+    assert obs["x"].shape == (11,)
+    assert_allclose(last.Delta_R, flow.run(60).Delta_R, atol=1e-14)
+    assert_allclose(obs["diff"], 0, atol=1e-10)
+    t = np.arange(11) * 0.06
+    assert_allclose(obs["x"], 0.5 * np.cos(t) + 0.1 * np.sin(t), atol=1e-10)
+    with pytest.raises(ValueError, match="stride"):
+        flow.trajectory(10, lambda y, _, __: y.Delta_R, stride=3)

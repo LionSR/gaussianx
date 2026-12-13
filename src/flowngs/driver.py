@@ -1,9 +1,11 @@
 """Deterministic drivers. Variational geometry belongs to the state, not the loop."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar, NamedTuple
 
 import jax
+import jax.numpy as jnp
 
 from .dynamics import max_abs, rk4_step
 
@@ -17,6 +19,22 @@ def _integrate(state, rhs, H, dt, n_iter, *args):
     return jax.lax.fori_loop(
         0, n_iter, lambda _, y: _step(rhs, y, dt, (H, *args)), state
     )
+
+
+@jax.jit(static_argnames=("rhs", "observe", "count"))
+def _sample_path(state, rhs, H, dt, count, stride, observe, *args):
+    # The first sample is at t=0. Only the current state and the values
+    # returned by observe need to survive the scan, not all covariances.
+    def record(y, _):
+        y = _integrate(y, rhs, H, dt, stride, *args)
+        return y, observe(y, H, state)
+
+    first = observe(state, H, state)
+    last, samples = jax.lax.scan(record, state, length=count)
+    series = jax.tree.map(
+        lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, samples
+    )
+    return last, series
 
 
 class StationaryPoint[S](NamedTuple):
@@ -63,7 +81,9 @@ class _Driver[S]:
         if state.sector != H.sector:
             raise TypeError(f"{type(H).__name__} requires the {H.sector} sector.")
         method = "real_time_rhs" if self._real_time else "imaginary_time_rhs"
-        if not hasattr(state, method):
+        if not hasattr(state, method) or (
+            self._real_time and not getattr(state, "supports_real_time", True)
+        ):
             mode = "real time" if self._real_time else "imaginary time"
             raise TypeError(f"This variational manifold does not implement {mode}.")
         if getattr(H, "pure_only", False) and (
@@ -83,13 +103,44 @@ class _Driver[S]:
         if n_iter == 0:
             return self.variational_state
         state = self._initial_state()
-        rhs = (
+        run = _run_donating if donate else _run
+        return run(
+            state, self._rhs(state), self.hamiltonian, self.dt, n_iter, *self._args()
+        )
+
+    def trajectory[O](
+        self, n_iter: int, observe: Callable[[S, object, S], O], *, stride: int = 1
+    ) -> tuple[S, O]:
+        """Return the last state and a PyTree of observables at steps 0, stride, …, n_iter.
+
+        Pass a pure JAX function `observe(state, H, initial)` returning arrays.
+        The callback is static; use its arguments instead of capturing large
+        device arrays. Only observations acquire a leading time axis. A single
+        compiled scan runs n_iter / stride intervals. No history of full states
+        is kept unless the callback itself returns them.
+        """
+        if stride < 1 or n_iter < 0 or n_iter % stride:
+            raise ValueError(
+                "n_iter must be a nonnegative multiple of positive stride."
+            )
+        state = self._initial_state()
+        return _sample_path(
+            state,
+            self._rhs(state),
+            self.hamiltonian,
+            self.dt,
+            n_iter // stride,
+            stride,
+            observe,
+            *self._args(),
+        )
+
+    def _rhs(self, state):
+        return (
             type(state).real_time_rhs
             if self._real_time
             else type(state).imaginary_time_rhs
         )
-        run = _run_donating if donate else _run
-        return run(state, rhs, self.hamiltonian, self.dt, n_iter, *self._args())
 
     def _args(self):
         return ()

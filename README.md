@@ -16,7 +16,7 @@ uv pip install -e .
 .venv/bin/python benchmarks/holstein/flow.py
 ~~~
 
-The library requires JAX only. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
+The core requires JAX only. Add `uv pip install -e '.[pfaffian]'` for long fermion strings and general paired overlaps (Fermix); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
 
 ~~~sh
 uv pip install -e '.[figures]'
@@ -87,7 +87,28 @@ with jax.enable_x64():
 
 Use `ImaginaryTime(...).run(n)` for a prescribed imaginary-time interval or `GroundState(...).solve(tol=..., max_steps=...)` for pure-state stationarity. A moving gate changes the projected equations; a fixed gate belongs to `InFrame`. The latter is not a fallback for moving real-time dynamics. See [the projection and its limitations](benchmarks/moving_frame/README.md). The optimized `vqs.LangFirsov` singlet chart above is distinct from `transformations.LangFirsov`, which contains only the gate.
 
-For a pure boson Gaussian, `vqs.BosonKet(state, phase)` carries the scalar phase through `RealTime`; `bra.overlap(ket)` returns the complex amplitude. See [phase-resolved injection](benchmarks/overlap/README.md). [Fermionic overlaps](src/flowngs/fermion_overlap.py) use oriented Slater orbitals or bipartite Thouless pair blocks. Neither infers a global phase from covariance. [Ordered Wick moments](src/flowngs/wick.py) apply to the Gaussian reference, after transforming the observable.
+For a pure boson Gaussian, `vqs.BosonKet(state, phase)` carries the scalar phase through `RealTime`; `bra.overlap(ket)` returns the complex amplitude. See [phase-resolved injection](benchmarks/overlap/README.md). [Fermionic overlaps](src/flowngs/fermion_overlap.py) use oriented Slater orbitals, bipartite pair blocks or full skew Thouless matrices. No routine infers a global phase from covariance. [Ordered Wick moments](src/flowngs/wick.py) apply to the Gaussian reference, after transforming the observable.
+
+### Following a moving frame
+
+[ConditionalWeyl](benchmarks/moving_frame/README.md#two-quadratures-one-control) gives one fluctuating occupation its own displacement in both quadratures. This unitary preserves entropy and supports Hamiltonian real time. It does not silently add missing conjugate coordinates to the momentum-only gate.
+
+~~~python
+# Continue the ProductGaussian example above in the same precision scope.
+with jax.enable_x64():
+    gate = ng.transformations.ConditionalWeyl(jnp.zeros(4), orbital=0)
+    y = ng.vqs.NonGaussian(reference, gate)
+    dynamics = ng.driver.RealTime(H, y, dt=0.01)
+    last, energy = dynamics.trajectory(
+        200, lambda state, op, initial: state.expect(op), stride=10
+    )
+~~~
+
+Use `trajectory` for a [quench](benchmarks/moving_frame/quench.pdf) or an [injection amplitude](benchmarks/overlap/injection.py): the compiled scan stores the selected observables, not the entire covariance trajectory. For thermodynamics [coexistence.crossing](src/flowngs/coexistence.py) accepts two stationary branches and a bracketed scalar solver; [the example](benchmarks/coexistence/tangent.py) supplies SciPy Brent. This host-side scalar search is distinct from the JAX field update.
+
+### Figures
+
+Use `with ng.plotting.style():` when creating and saving a figure. The context restores the caller's Matplotlib settings. `ng.plotting.signed_colors()` centers a diverging map at zero. `ng.plotting.savepdf(fig, path)` omits timestamps. See the [gap comparison](benchmarks/shi_bcs/fig2.pdf), [branch profile](benchmarks/coexistence/profile.pdf), [impurity](benchmarks/impurity/equilibrium.pdf), [polarons](benchmarks/polaron/ground.pdf) and [ion modes](benchmarks/ions/free.pdf).
 
 ## Parameters, differentiation and memory
 
