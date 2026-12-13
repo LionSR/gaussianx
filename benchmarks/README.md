@@ -24,7 +24,7 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 |---|---|---|
 | 1 | [Reoptimized CDW and SC endpoints](coexistence/README.md) on $50\times50$ | Does not establish the full boundary or the $20\times20$ unrestricted snapshots. |
 | 2 | [BCS, projected free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf) and [data](shi_bcs/fig2.csv) | Compared to published points. Gap tail near the transition differs from the converged branch even when free energies agree. |
-| 3 | [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized comparison](coexistence/profile.pdf) and [independent flow](holstein/README.md) | Selected $50\times50$ filling cuts; not all staggered temperature cuts. The SC-only slope is not the unstable branch. |
+| 3 | [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized comparison](coexistence/profile.pdf) and [independent flow](holstein/README.md) | [363 temperature roots and control paths](temperature/README.md) with [778 published points](temperature/comparison.pdf). The small staggered gap at $g/t=4.3$ is not recovered; the plotted response fits a finite increment better than a derivative. |
 
 ## Knörzer et al., [trapped-ion spin–Holstein systems](https://arxiv.org/abs/2108.13730v2)
 
