@@ -1,0 +1,49 @@
+# One electron in the Lee–Low–Pines frame
+
+[Shi, Demler & Cirac, Sec. III](https://arxiv.org/abs/1707.05902v1) · [JAX functional](../../src/flowngs/polaron.py) · [summary plot](ground.pdf) · [energies and weights](bands.csv) · [conditional clouds](clouds.csv)
+
+From the repository root with FlowNGS and its figures dependencies installed:
+
+```sh
+e=benchmarks/polaron
+.venv/bin/python -B "$e/check.py"               # analytic checks and short RK4 pilot
+.venv/bin/python -B "$e/ground.py"              # N=8 pilot
+.venv/bin/python -B "$e/ground.py" --target "$e" # N=50, regenerate CSVs
+.venv/bin/python -B "$e/ground.py" --plot "$e"   # render from CSVs
+```
+
+## What was computed
+
+Einstein phonons, $t_0=1$, $\omega_0=0.5$, one electron, no oscillator zero point. Each row is a stationary variational candidate at fixed $k$ in radians, not an exact eigenstate. As in the cloud captions, evaluate the LLP Hamiltonian as a function of continuous $k$: $\pi/2$ and $0.88$ are not exactly on the 50-site periodic electron grid. The phonon momenta are on the grid.
+
+| Cloud panel | $g$ | $k$ | $E_k$ | $Z_k$ | $\langle x_0\rangle$ | $\mathrm{var}(x_0)$ | $\mathrm{var}(p_0)$ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Holstein 2a,c | 1 | 0 | -2.768239 | 0.355547 | -1.80894 | 1.54479 | 0.66607 |
+| Holstein 2b,d | 1 | $\pi/2$ | -2.285196 | 0.069991 | -2.78478 | 1.52799 | 0.80412 |
+| SSH 4a,c | 0.5 | 0 | -2.302023 | 0.763316 | 0 | 1.68698 | 0.61918 |
+| SSH 4b,d | 1 | 0.88 | -3.688858 | 0.336193 | 0 | 5.62761 | 0.38458 |
+
+The cloud conditions on the electron at site zero. In the CSV, row $i$ holds both means, the momentum variance and all connected $xx$ entries at $(i,j)$, including vacuum; the plot subtracts the identity to show correlations. For SSH at $g=1,k=0.88$, the displacement at site $+1$ is $-0.92503$ and the central momentum is $+0.40027$.
+
+The 52 sectors sample Figs. 1–4, not a digitization. Holstein shows band narrowing and suppression of the bare weight. For SSH, $g=0.5$ favors zero momentum on this mesh, whereas for $g=1$ the energy falls from $-3.491747$ at zero to $-3.690349$ at $\pi/4$. The latter is slightly **lower** than at the paper's stated $0.88$. This supports a shift, not a determination of the minimizing momentum or critical coupling. SSH at $g=1.5,2$ has only two samples each. No fit to the paper or independent many-body calculation was used.
+
+## Signs, fields and optimization
+
+Use [blocked momentum quadratures](../../NOTATION.md) with $q=2\pi j/N$, $b_d=\sum_q e^{iqd}b_q/\sqrt N$. In Eq. (54), with $T=e^{iQ_b}$ the forward term is $e^{-ik}T[-t_0+g(x_1-x_0)]$ for SSH; add its adjoint. For Holstein omit the bond modulation and add $+g x_0$. With $f=e^{iq}$ and $D=(1-f)/2$ repeated over both blocks, set
+
+$$
+M=I+(\Gamma_b-I)D,\qquad y=M^{-1}\Delta_R,\qquad
+u=\exp[-ik-(\log\det M+y^TD\Delta_R)/2].
+$$
+
+Then $u=e^{-ik}\langle T\rangle$. In Eq. (56) the two SSH insertions combine to $2g\,\mathrm{Re}[u\sum_q i(f_q-1)y_{p,q}]/\sqrt N$. The square root is continued from vacuum by summing individual eigenvalue arguments, **not** halving the principal argument of a determinant. The derivative uses the smooth local log determinant. The general `energy` and `fields` accept nonzero $xp$ blocks and both means; `fields` returns $E,2\partial_{\Delta_R}E,4\partial_{\Gamma_b}E$ with the symmetric matrix derivative. Use `residue` and `cloud` for Eqs. (61), (63)–(65).
+
+Instead of integrating imaginary time, L-BFGS-B minimizes a real-wavefunction chart: in momentum Fock space the Holstein coefficients are real and a quarter turn makes SSH real. Only $x$ means (SSH: $p$ means) vary, with full active covariance $LL^T$ and inverse conjugate covariance, no mixed block. This enforces purity but does not search for symmetry-breaking complex solutions. `n_squeezed` is $(\mathrm{tr}\,\Gamma_b-2N)/4$, excluding coherent phonons. For the four clouds it is 0.130, 0.287, 0.096 and 2.089 respectively.
+
+Start at vacuum and also try continuation from the preceding momentum, or the atomic displacement for Holstein at zero. Retain the lower energy. `seed_spread` is the difference of final objectives (roundoff possible; zero by construction with only one start at SSH $k=0$). Differences reach 0.932 for SSH, so local minima matter. Check the winning solution in the **unrestricted** covariance functional. Maximum absolute entry over both imaginary-time right-hand sides (E28) was below $2.9\times10^{-6}$; maximum purity defect $|\Gamma_b\sigma\Gamma_b-\sigma|$ below $2.4\times10^{-15}$. Stationarity does not certify stability or global optimality.
+
+## Checks and time limits
+
+`check.py` tests the free vacuum branch $E=-2t_0\cos k$, $Z=1$ (not necessarily the lowest state at large $k$) and both signs of atomic Holstein: $E=-g^2/\omega_0$, $x_0=-2g/\omega_0$, $Z=e^{-(g/\omega_0)^2}$. It also checks a wrapped determinant phase, finite-difference fields and an independent position-wavefunction integral against the full momentum functional, including SSH bond ordering and mixed covariances.
+
+At $N=8,g=1,k=0.88$, the pilot gave $(E,Z)=(-2.543487,0.172441)$ for Holstein and $(-3.702326,0.328674)$ for SSH. The separate vacuum injection example uses E29 and RK4 to $t=0.5$ at the four momenta/model combinations of Figs. 6–7, all at $g=1$. Halving the step from 0.025 changed final site means and position variances by at most $3.4\times10^{-6}$; fine-step endpoint energy and purity errors were below $2\times10^{-7}$. This is a short check only. No phase integration, retarded spectrum (Fig. 5), or long-time maps.
