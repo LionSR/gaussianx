@@ -25,7 +25,7 @@ uv pip install -e '.[figures]'
 
 ## One Hamiltonian, several variational methods
 
-Use [`flowngs.operator`](src/flowngs/operator.py) to specify the Hamiltonian, [`flowngs.vqs`](src/flowngs/vqs.py) to choose the variational state and [`flowngs.driver`](src/flowngs/driver.py) to evolve it. These are independent choices within a compatible physical sector. The interface borrows NetKet's organization, not its sampling machinery. A driver returns a **new state**. The initial state is never mutated. `state.expect(H)` is the total energy, not the energy per site.
+Use [`flowngs.operator`](src/flowngs/operator.py) to specify the Hamiltonian, [`flowngs.vqs`](src/flowngs/vqs.py) to choose the variational state and [`flowngs.driver`](src/flowngs/driver.py) to evolve it. These are independent choices within a compatible physical sector. The interface borrows NetKet's organization, not its sampling machinery. A driver returns a **new state**. By default the initial state can be reused. `state.expect(H)` is the total energy, not the energy per site.
 
 ~~~python
 import jax
@@ -52,7 +52,40 @@ with jax.enable_x64():
 
 The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve` and `sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The ion energy and observables currently act on supplied covariances only.
 
-**Adding a model.** Define a JAX PyTree with a scalar `energy(state)` in the selected Gaussian coordinates. JAX derives the fields unless the operator supplies its own. A new manifold supplies its projected equations, not a new loop for every Hamiltonian. See the [external driven oscillator and cross-method comparisons](benchmarks/methods/compare.py). Run `.venv/bin/python benchmarks/methods/compare.py`. The RK4 loop is compiled once per compatible shape and dtype; couplings are dynamic. Fixed steps do not prove convergence or preserve constraints exactly. Refine the step and monitor purity and energy. Use pure inputs for ground-state flow and strictly mixed inputs for the entropy derivative.
+**Adding a model.** Define a JAX PyTree with a `sector` matching the state and a scalar `energy(state)` in the selected Gaussian coordinates. JAX derives the fields unless the operator supplies its own. A new manifold supplies its projected equations, not a new loop for every Hamiltonian. See the [external driven oscillator and cross-method comparisons](benchmarks/methods/compare.py). Run `.venv/bin/python benchmarks/methods/compare.py`. The RK4 loop is compiled once per compatible shape and dtype; couplings are dynamic. Fixed steps do not prove convergence or preserve constraints exactly. Refine the step and monitor purity and energy. Use pure inputs for ground-state flow and strictly mixed inputs for the entropy derivative.
+
+## Parameters, differentiation and memory
+
+A state **is** an immutable JAX PyTree. Work with named fields, not flat offsets or tuple positions. The Hamiltonian, integration step and sector are not variational leaves. For an optimizer that takes a dictionary, `state.parameters` gives the same arrays in a new shallow mapping. `n_parameters` counts stored scalar entries, not independent tangent directions. A complex entry counts once. On the pure Lang–Firsov chart `D_b=None` contributes no leaf.
+
+~~~python
+from copy import replace
+
+import jax
+import jax.numpy as jnp
+from flowngs import operator, vqs
+
+state = vqs.BosonGaussian.vacuum(2)
+shifted = replace(state, Delta_R=jnp.ones(4))
+assert shifted.Gamma_b is state.Gamma_b
+H = operator.Harmonic(jnp.eye(4))
+grad = jax.grad(H.energy)(shifted)
+print(grad.Delta_R)  # Raw derivative, not the projected velocity.
+~~~
+
+Use `copy.replace(state, **params)` to install named updates without copying unchanged buffers. For new state classes, use `@jax.tree_util.register_dataclass` on a frozen dataclass and mark static configuration with `field(metadata={"static": True})`. The [state contracts](test/variational/test_parameters.py) exercise this with `jit`, `grad` and `vmap`. The pure and mixed charts have different tree structures.
+
+**Device memory.** For a one-shot update on an exclusively owned state, `result = solver.run(100, donate=True)` permits XLA to reuse its input buffers. Treat the old state and driver as consumed, including any references in the parameter dictionary. Never donate leaves shared with another live state or Hamiltonian. This is opt-in; allocation reuse depends on the backend, dtype and layout. Real imaginary-time trajectories stay real for real fermionic inputs and couplings. Complex dynamics can require promotion. Initialization checks and the high-level stationary solvers read scalar diagnostics on the host, not a full covariance per iteration.
+
+~~~sh
+uv pip install -e '.[test]'
+.venv/bin/python -m pytest -q
+.venv/bin/python benchmarks/methods/memory.py
+# NVIDIA host with a CUDA-enabled JAX installation; fail if CUDA is unavailable:
+JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
+~~~
+
+The [memory probe](benchmarks/methods/memory.py) stages inputs once, forbids JAX transfers during compiled execution and compares donated and ordinary output. Compiler byte counts are not allocator peaks or a trace of vendor-library internals. Use a hardware profiler for those. The tests exercise library behavior without downloading paper data or importing benchmark scripts.
 
 ## What runs today
 
