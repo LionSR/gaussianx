@@ -9,6 +9,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.special import ellipkm1, roots_legendre
 
+from flowngs.dynamics import rk4_step, singlet_covariance, singlet_rhs
 from flowngs.fermions import mode_entropy
 
 OUT = Path(__file__).resolve().parent
@@ -60,36 +61,15 @@ def bcs(T, grid):
     return d, f
 
 
-def unpack(q):
-    """Return s=|q| and r=q tanh(s)/s, including dr/dq=I at q=0."""
-    s2 = jnp.sum(q * q, axis=0)
-    # Mask before sqrt: the singular derivative would leak into the pullback.
-    safe = jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))
-    scale = jnp.where(s2 == 0, 1.0, jnp.tanh(safe) / safe)
-    return jnp.where(s2 == 0, 0.0, safe), scale * q
-
-
 def rhs(q, xi, w, T, eps=0.0, U0=U):
     """SM45 in logit coordinates. eps multiplies pair creation + h.c."""
-    s, (x, _) = unpack(q)
-    d = eps - U0 / 2 * (w @ x)
-    # Extra transverse mobility (2s coth(2s) - 1) / s², times q_perp q_perp^T.
-    a = jnp.where(s == 0, 1.0, s)
-    transverse = jnp.where(s == 0, 4 / 3, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
-    cross = transverse * (d * q[1] - xi * q[0])
-    return jnp.stack([d + cross * q[1], xi - cross * q[0]]) - 2 * T * q
-
-
-def step(q, dt, *args):
-    k1 = rhs(q, *args)
-    k2 = rhs(q + dt / 2 * k1, *args)
-    k3 = rhs(q + dt / 2 * k2, *args)
-    k4 = rhs(q + dt * k3, *args)
-    return q + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+    s, (x, _) = singlet_covariance(q)
+    Delta = eps - U0 / 2 * (w @ x)
+    return singlet_rhs(q, s, Delta, xi, T)
 
 
 def observe(q, xi, w, T, U0=U):
-    s, (x, z) = unpack(q)
+    s, (x, z) = singlet_covariance(q)
     pair = -0.5 * (w @ x)
     density = 1 - w @ z
     energy = -w @ (xi * z) + U0 * (0.25 + pair**2)
@@ -99,7 +79,7 @@ def observe(q, xi, w, T, U0=U):
 
 def speed(q, xi, w, T):
     # Evaluate the covariance equation itself, not the speed of the logits.
-    _, r = unpack(q)
+    _, r = singlet_covariance(q)
     d = -U / 2 * (w @ r[0])
     a = jnp.stack([jnp.full_like(xi, d), xi]) - 2 * T * q
     dr = (1 + jnp.sum(r * r, axis=0)) * a - 2 * jnp.sum(r * a, axis=0) * r
@@ -122,7 +102,7 @@ def _relax(T, xi, w, seed, dt, tol, max_steps):
 
     def advance(state):
         q, i, f, rise = state
-        q = step(q, dt, xi, w, T)
+        q = rk4_step(rhs, q, dt, xi, w, T)
         new = observe(q, xi, w, T)[1]
         return q, i + 1, new, jnp.maximum(rise, new - f)
 
@@ -146,7 +126,7 @@ def imaginary(temps, xi, w, eps, dt=0.05, U0=U):
         duration, T = data
         n = jnp.ceil(duration / dt).astype(int)
         q = jax.lax.fori_loop(
-            0, n, lambda _, q: step(q, duration / n, xi, w, 0.0, eps, U0), q
+            0, n, lambda _, q: rk4_step(rhs, q, duration / n, xi, w, 0.0, eps, U0), q
         )
         return q, observe(q, xi, w, T, U0)
 
