@@ -50,9 +50,44 @@ with jax.enable_x64():
 | `QuadraticFermion` or `Hubbard`, with user-supplied hopping matrix | `FermionGaussian` | Real and imaginary time; free energy with a strictly mixed Gaussian |
 | `Holstein.nearest_neighbor`, spinful | `holstein.initial_state(H, T)` returns the `vqs.LangFirsov` chart | Pure imaginary time or thermal free energy, homogeneous real singlets at half filling |
 
-The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve` and `sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The ion energy and observables currently act on supplied covariances only.
+The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve`, `sublattice.solve` and `two_sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The ion energy and observables currently act on supplied covariances only.
 
 **Adding a model.** Define a JAX PyTree with a `sector` matching the state and a scalar `energy(state)` in the selected Gaussian coordinates. JAX derives the fields unless the operator supplies its own. A new manifold supplies its projected equations, not a new loop for every Hamiltonian. See the [external driven oscillator and cross-method comparisons](benchmarks/methods/compare.py). Run `.venv/bin/python benchmarks/methods/compare.py`. The RK4 loop is compiled once per compatible shape and dtype; couplings are dynamic. Fixed steps do not prove convergence or preserve constraints exactly. Refine the step and monitor purity and energy. Use pure inputs for ground-state flow and strictly mixed inputs for the entropy derivative.
+
+## Composing states and operators
+
+The [two-site example](benchmarks/moving_frame/bond.py) uses a product reference and a variational conditional displacement. Here is a strictly mixed starting point:
+
+~~~python
+import jax
+import jax.numpy as jnp
+import flowngs as ng
+
+with jax.enable_x64():
+    I = jnp.eye(2)
+    H = ng.operator.DensityPhonon(
+        jnp.array([[0.0, -1.0], [-1.0, 0.0]]),
+        1.25 * I,
+        1.25 * I,
+        0.63 * I,
+        constant=-1.25,
+    )
+    b = ng.vqs.BosonGaussian(jnp.zeros(4), 1.2 * jnp.eye(4))
+    f = ng.vqs.FermionGaussian(0.5 * jnp.eye(4))
+    reference = ng.vqs.ProductGaussian(b, f)
+    U = ng.transformations.LangFirsov(0.2 * I)
+    state = ng.vqs.NonGaussian(reference, U)
+    point = ng.driver.FreeEnergy(H, state, dt=0.02, T=0.5).solve(
+        tol=1e-8, max_steps=5000
+    )
+    print(point.state.expect(H), point.residual)
+    fixed = ng.operator.InFrame(H, point.state.transformation)
+    evolved = ng.driver.RealTime(fixed, point.state.reference, dt=0.01).run(10)
+~~~
+
+Use `ImaginaryTime(...).run(n)` for a prescribed imaginary-time interval or `GroundState(...).solve(tol=..., max_steps=...)` for pure-state stationarity. A moving gate changes the projected equations; a fixed gate belongs to `InFrame`. The latter is not a fallback for moving real-time dynamics. See [the projection and its limitations](benchmarks/moving_frame/README.md). The optimized `vqs.LangFirsov` singlet chart above is distinct from `transformations.LangFirsov`, which contains only the gate.
+
+For a pure boson Gaussian, `vqs.BosonKet(state, phase)` carries the scalar phase through `RealTime`; `bra.overlap(ket)` returns the complex amplitude. See [phase-resolved injection](benchmarks/overlap/README.md). [Fermionic overlaps](src/flowngs/fermion_overlap.py) use oriented Slater orbitals or bipartite Thouless pair blocks. Neither infers a global phase from covariance. [Ordered Wick moments](src/flowngs/wick.py) apply to the Gaussian reference, after transforming the observable.
 
 ## Parameters, differentiation and memory
 

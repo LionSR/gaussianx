@@ -7,7 +7,7 @@ Use Python 3.14 and `uv pip install -e '.[figures]'` at the repository root. Sta
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | 1–4 | [Holstein and SSH](polaron/README.md): 52 squeezed LLP stationary sectors at 50 sites, [bands, residues and clouds](polaron/ground.pdf) | Qualitative trend. For SSH at $g=1$ the sampled $\pi/4$ slightly beats $0.88$; no fit or assertion of a global minimum. |
-| 5 | Vacuum residue and real-time fields | The scalar overlap phase, spectral transform and broadened injection lines are missing. Residue alone is not the spectrum. |
+| 5 | [Complex return amplitudes](overlap/README.md) at eight sites with integrated phase | Long-time spectral transform and broadened injection lines remain missing. Residue alone is not the spectrum. |
 | 6–7 | [Four quenches](polaron/check.py), 8 sites through time 0.5 with a refined step | Not the long-time spatial maps. |
 | 8–10 | [200-mode impurity](impurity/README.md): 550 equilibrium points, [magnetization and squeezing](impurity/equilibrium.pdf), conditional Kondo density | The Fig. 8 residual bound does not fully agree. The solver targets fixed points, not an imaginary-time history. |
 | 11 | [Rotating-frame evolution](impurity/run.py) and [checks](impurity/check.py) | Partial 200-mode traces, not a complete export. Full Kondo quench and the conflicting couplings in the caption and text remain to be resolved. |
@@ -18,9 +18,9 @@ Use Python 3.14 and `uv pip install -e '.[figures]'` at the repository root. Sta
 
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
-| 1 | [Uniform and CDW branches, restricted common tangent](filling/README.md) on $50\times50$ | Does not establish the full boundary or the $20\times20$ unrestricted snapshots. |
+| 1 | [Reoptimized CDW and SC endpoints](coexistence/README.md) on $50\times50$ | Does not establish the full boundary or the $20\times20$ unrestricted snapshots. |
 | 2 | [BCS, projected free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf) and [data](shi_bcs/fig2.csv) | Compared to published points. Gap tail near the transition differs from the converged branch even when free energies agree. |
-| 3 | [56 uniform points](filling/grid.csv), [small mixed-order saddle](sublattice/stationary.csv) and [independent flow](holstein/README.md) | No full $50\times50$ staggered density scan. The SC-only slope should not be read as the paper's unstable branch. |
+| 3 | [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized comparison](coexistence/profile.pdf) and [independent flow](holstein/README.md) | Selected $50\times50$ filling cuts; not all staggered temperature cuts. The SC-only slope is not the unstable branch. |
 
 ## Knörzer et al., [trapped-ion spin–Holstein systems](https://arxiv.org/abs/2108.13730v2)
 
