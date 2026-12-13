@@ -27,6 +27,33 @@ class State(NamedTuple):
     lam: Array
     D_b: Array | None
 
+    sector = "lang_firsov"
+
+    def expect(self, H):
+        """Total physical energy (the benchmark reports per site)."""
+        return H.hopping.size * observables(self, H, 0.0)["energy"]
+
+    def entropy(self):
+        if self.D_b is None:
+            return jnp.zeros((), self.q.dtype)
+        q_norm, _ = singlet_covariance(self.q)
+        return jnp.sum(
+            bosons.mode_entropy(self.D_b) + 2 * fermions.mode_entropy(2 * q_norm)
+        )
+
+    def is_mixed_interior(self):
+        return self.D_b is not None and jnp.all(self.D_b > 0)
+
+    def imaginary_time_rhs(self, H, T=None):
+        if (T is None) != (self.D_b is None):
+            raise ValueError(
+                "Use the pure chart for imaginary time or thermal logits for free energy."
+            )
+        return rhs(self, H, 0.0 if T is None else T)
+
+    def retract(self):
+        return self._replace(q=_unit(self.q)) if self.D_b is None else self
+
 
 class Model(NamedTuple):
     """Real inversion-even bipartite hopping t_r, phonon frequency and coupling."""
@@ -34,6 +61,11 @@ class Model(NamedTuple):
     hopping: Array
     omega_b: float
     g: float
+    sector = "lang_firsov"
+
+    @classmethod
+    def nearest_neighbor(cls, shape, omega_b, g, t=1.0):
+        return nearest_neighbor(shape, omega_b, g, t)
 
 
 def nearest_neighbor(
@@ -111,6 +143,8 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
     q_norm, r, _, _, X, P = _reference(state)
     E, D = _energy(r, P, state.lam, model)
     E = (E + model.omega_b / 4 * jnp.sum(X)) / P.size
+    n = 1 - jnp.mean(r[1])
+    E = E + (1 - n**2) * model.g**2 / model.omega_b
     if state.D_b is None:
         S = jnp.zeros_like(E)
     else:
@@ -125,8 +159,8 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
         "entropy": S,
         "free_energy": E - T * S,
         "pair": -jnp.mean(r[0]) * dressing / 2,
-        "doublon": jnp.mean(D) / 2,
-        "displacement": -2 * model.g / model.omega_b,
+        "doublon": (jnp.mean(D) + n**2 - n) / 2,
+        "displacement": -2 * model.g * n / model.omega_b,
     }
 
 
@@ -166,8 +200,7 @@ def _integrate(state, model, T, dt, tol, max_steps):
     def advance(carry):
         y, step, velocity = carry
         y = rk4_step(rhs, y, dt, model, T, k1=velocity)
-        if y.D_b is None:
-            y = y._replace(q=_unit(y.q))
+        y = y.retract()
         return y, step + 1, rhs(y, model, T)
 
     init = (state, 0, rhs(state, model, T))
