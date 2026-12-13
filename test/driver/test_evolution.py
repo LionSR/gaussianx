@@ -1,0 +1,91 @@
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+
+from flowngs import driver, operator, vqs
+
+
+@pytest.fixture(params=[driver.RealTime, driver.ImaginaryTime])
+def evolution(request):
+    return request.param
+
+
+def _trajectory(evolution, H, initial):
+    solver = evolution(H, initial, dt=0.01)
+    energy = initial.expect(H)
+    for steps in (5, 20):
+        state = solver.run(steps)
+        if evolution is driver.RealTime:
+            assert_allclose(state.expect(H), energy, atol=1e-10, rtol=0)
+        else:
+            assert state.expect(H) < energy
+            energy = state.expect(H)
+        yield steps * solver.dt, state
+
+
+def test_harmonic_trajectory(evolution):
+    omega = 1.3
+    H = operator.Harmonic(omega * jnp.eye(2))
+    initial = vqs.BosonGaussian(jnp.array([1.0, 0.0]), jnp.eye(2))
+
+    for t, state in _trajectory(evolution, H, initial):
+        if evolution is driver.RealTime:
+            expected = [np.cos(omega * t), -np.sin(omega * t)]
+        else:
+            expected = [np.exp(-omega * t), 0.0]
+        assert_allclose(state.Delta_R, expected, atol=1e-10, rtol=0)
+        assert_allclose(state.Gamma_b, np.eye(2), atol=1e-12)
+
+
+def test_quadratic_trajectory(evolution):
+    # One occupied orbital, initially an equal superposition of the two modes.
+    energies = np.array([-0.5, 0.5])
+    H = operator.QuadraticFermion(jnp.diag(np.concatenate([energies, -energies])))
+    rho = jnp.full((2, 2), 0.5)
+    zero = jnp.zeros_like(rho)
+    initial = vqs.FermionGaussian(jnp.block([[jnp.eye(2) - rho, zero], [zero, rho]]))
+
+    for t, state in _trajectory(evolution, H, initial):
+        time = 1j * t if evolution is driver.RealTime else t
+        orbital = np.exp(-time * energies)
+        orbital /= np.linalg.norm(orbital)
+        projector = np.outer(orbital, orbital.conj())
+        expected = np.block([[np.eye(2) - projector, zero], [zero, projector.T]])
+        assert_allclose(state.Gamma_f, expected, atol=1e-10, rtol=0)
+
+
+def test_spin_boson_trajectory(evolution):
+    H = operator.SpinBoson(jnp.array([1.0]), jnp.array([0.4]), Delta=0.6)
+    initial = vqs.BosonGaussian.vacuum(1)
+
+    for _, state in _trajectory(evolution, H, initial):
+        assert state.is_pure()
+        # The force drives p in real time and x in imaginary time. Nonzero
+        # tunnelling also deforms the parity-frame vacuum covariance.
+        component = 1 if evolution is driver.RealTime else 0
+        assert state.Delta_R[component] > 0
+        assert not np.allclose(state.Gamma_b, np.eye(2), rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize("T", [0.6, 1.2])
+def test_harmonic_thermal_endpoint(T):
+    omega = 1.3
+    H = operator.Harmonic(omega * jnp.eye(2))
+    initial = vqs.BosonGaussian(jnp.zeros(2), 2 * jnp.eye(2))
+    state = driver.FreeEnergy(H, initial, dt=0.1, T=T).run(240)
+
+    variance = 1 / np.tanh(omega / (2 * T))
+    assert_allclose(state.Gamma_b, variance * np.eye(2), atol=1e-9, rtol=0)
+
+
+@pytest.mark.parametrize("T", [0.6, 1.2])
+def test_quadratic_thermal_endpoint(T):
+    epsilon = 0.8
+    H = operator.QuadraticFermion(jnp.diag(jnp.array([epsilon, -epsilon])))
+    initial = vqs.FermionGaussian(0.5 * jnp.eye(2))
+    state = driver.FreeEnergy(H, initial, dt=0.1, T=T).run(240)
+
+    occupation = 1 / (np.exp(epsilon / T) + 1)
+    expected = np.diag([1 - occupation, occupation])
+    assert_allclose(state.Gamma_f, expected, atol=1e-9, rtol=0)

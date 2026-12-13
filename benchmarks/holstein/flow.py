@@ -1,0 +1,60 @@
+"""Reproduce the homogeneous stationary points in README.md; output CSV."""
+
+import csv
+import sys
+
+import jax
+
+from flowngs import holstein
+
+
+def main():
+    columns = (
+        "shape",
+        "omega_b",
+        "g",
+        "T",
+        "dt",
+        "seed",
+        "steps",
+        "residual",
+        "energy",
+        "entropy",
+        "free_energy",
+        "pair",
+        "doublon",
+        "displacement",
+    )
+    out = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
+    out.writeheader()
+    for shape, omega_b, g in [
+        ((2,), 1.25, 0.63),
+        ((2,), 1.25, 1.25),
+        ((4, 4), 2.0, 1.5),
+        ((4, 4), 10.0, 4.0),
+        ((10, 10), 10.0, 5.0),
+        ((50, 50), 10.0, 5.0),
+    ]:
+        model = holstein.nearest_neighbor(shape, omega_b, g)
+        for T in (0.0, 0.5):
+            for dt, seed in [(0.02, 0.1), (0.01, -0.4)]:
+                state, steps, residual = holstein.relax(model, T, dt=dt, pairing=seed)
+                data = jax.device_get(holstein.observables(state, model, T))
+                out.writerow(
+                    {
+                        "shape": "x".join(map(str, shape)),
+                        "omega_b": omega_b,
+                        "g": g,
+                        "T": T,
+                        "dt": dt,
+                        "seed": seed,
+                        "steps": steps,
+                        "residual": residual,
+                        **data,
+                    }
+                )
+
+
+if __name__ == "__main__":
+    with jax.enable_x64():
+        main()

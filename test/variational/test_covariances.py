@@ -1,0 +1,50 @@
+"""Conventions and analytic thermodynamics, without a many-body basis."""
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+
+from flowngs import bosons, fermions
+
+
+@pytest.mark.parametrize("occupation", [0.0, 0.3, 0.5, 1.0])
+def test_single_fermion(occupation):
+    p = occupation
+    G = jnp.diag(jnp.array([1 - p, p]))
+    assert_allclose(
+        fermions.majorana_covariance(G), [[0, 2 * p - 1], [1 - 2 * p, 0]], atol=1.0e-14
+    )
+    entropy = -sum(x * np.log(x) for x in [p, 1 - p] if x > 0)
+    assert_allclose(fermions.entropy(G), entropy, atol=1.0e-14)
+    # The Nambu partners describe one mode, not two independent modes.
+    assert_allclose(fermions.log_purity(G), np.log(p * p + (1 - p) ** 2), atol=1.0e-14)
+
+
+def test_complex_batched_basis_change():
+    rng = np.random.default_rng(77)
+    O, _ = np.linalg.qr(rng.normal(size=(3, 6, 6)))
+    canonical = np.kron([[0, -1], [1, 0]], np.diag([0.8, 0.3, 1.0]))
+    G = jnp.asarray(O @ canonical @ O.mT)
+    converted = jax.jit(fermions.nambu_covariance)(G)
+    assert_allclose(fermions.majorana_covariance(converted), G, atol=1.0e-14)
+    assert_allclose(converted, converted.conj().mT, atol=1.0e-14)
+
+
+@pytest.mark.parametrize("squeeze", [0.0, 0.8])
+def test_squeezed_oscillator(squeeze):
+    e = 0.7
+    n = 1 / np.expm1(e)
+    G = (1 + 2 * n) * jnp.diag(jnp.exp(jnp.array([squeeze, -squeeze])))
+    assert_allclose(bosons.symplectic_eigenvalues(G), [1 + 2 * n])
+    assert_allclose(bosons.log_purity(G), -np.log(1 + 2 * n))
+    assert_allclose(bosons.entropy(G), (n + 1) * np.log(n + 1) - n * np.log(n))
+
+
+def test_invalid_covariance_is_not_repaired():
+    G_f = jnp.diag(jnp.array([1.01, -0.01]))
+    G_b = 0.9 * jnp.eye(2)
+    for module, G in ((fermions, G_f), (bosons, G_b)):
+        assert jnp.isnan(jax.jit(module.entropy)(G))
+        assert module.log_purity(G) > 0  # Unphysical tr(ρ²)>1 is visible, not clipped.
