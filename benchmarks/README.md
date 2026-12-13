@@ -2,6 +2,8 @@
 
 Use Python 3.14 and `uv pip install -e '.[figures]'` at the repository root. Start with [one state, several methods](methods/compare.py). The core library needs JAX only. The table distinguishes a direct comparison with published data from a calculation at the paper's parameters. A small residual establishes stationarity, not a global optimum.
 
+**Independent external benchmark:** [fixed-sector Hubbard trial states and a reconstruction of six NeuralHubbard measurements](hubbard/README.md).
+
 Other numerical checks: [moving conditional displacement](moving_frame/README.md), [Fermix versus PFAPACK](pfaffian/README.md), and [lrux local determinant and Pfaffian updates](pfaffian/UPDATES.md). These test components, not complete paper reproductions.
 
 ## Shi, Demler & Cirac, [non-Gaussian states](https://arxiv.org/abs/1707.05902v1)

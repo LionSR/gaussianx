@@ -48,6 +48,7 @@ with jax.enable_x64():
 | `Harmonic`, including linear forcing | `Coherent` or `BosonGaussian` | Real and imaginary time; free energy with a strictly mixed Gaussian |
 | `SpinBoson`; `Polaron` with Holstein or SSH coupling | `Coherent` or pure `BosonGaussian` in the parity or LLP frame | Real and imaginary time |
 | `QuadraticFermion` or `Hubbard`, with user-supplied hopping matrix | `FermionGaussian` | Real and imaginary time; free energy with a strictly mixed Gaussian |
+| `Hubbard.square` or explicit hopping | `SpinSlater(down, up)` | Pure imaginary or real time at fixed counts; [external Hubbard comparison](benchmarks/hubbard/README.md) |
 | `Holstein.nearest_neighbor`, spinful | `holstein.initial_state(H, T)` returns the `vqs.LangFirsov` chart | Pure imaginary time or thermal free energy, homogeneous real singlets at half filling |
 
 The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve`, `sublattice.solve` and `two_sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The ion energy and observables currently act on supplied covariances only.
