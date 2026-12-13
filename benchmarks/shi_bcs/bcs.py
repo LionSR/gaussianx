@@ -9,6 +9,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.special import ellipkm1, roots_legendre
 
+from flowngs import plotting
 from flowngs.dynamics import rk4_step, singlet_covariance, singlet_rhs
 from flowngs.fermions import mode_entropy
 
@@ -133,79 +134,73 @@ def imaginary(temps, xi, w, eps, dt=0.05, U0=U):
     return jax.lax.scan(segment, jnp.zeros((2, len(xi))), (intervals, temps))
 
 
+@plotting.style()
 def plot(T, flow, T_it, it, bulk):
-    import matplotlib as mpl
+    from matplotlib.figure import Figure
 
-    mpl.use("Agg")
-    import matplotlib.pyplot as plt
-
-    mpl.rcParams.update(
-        {
-            "font.size": 9,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "axes.linewidth": 0.7,
-            "pdf.fonttype": 42,
-            "axes.unicode_minus": True,
-        }
-    )
-    fig, axes = plt.subplots(1, 2, figsize=(9.4, 4.1))
-    fig.subplots_adjust(left=0.077, right=0.916, bottom=0.245, top=0.88, wspace=0.28)
+    fig = Figure(figsize=(9.5, 4.1))
+    a, b = fig.subplots(1, 2)
     t = np.unique(np.r_[np.linspace(0, 0.3, 601), np.linspace(0.205, 0.206, 101)])
     ref = np.array([bcs(v, bulk) for v in t])
-    for i, ax in enumerate(axes):
+
+    def comparison(ax, i):
         shift = i * U / 4
-        (line,) = ax.plot(t, ref[:, i] - shift, color="#223e56", lw=1.5)
+        (line,) = ax.plot(t, ref[:, i] - shift, color=plotting.BLUE)
         (markers,) = ax.plot(
-            T, flow[:, i] - shift, "o", ms=4, color="#ca3c23", mfc="white", mew=1
+            T, flow[:, i] - shift, "o", color=plotting.RUST, mfc="white"
         )
-        ax.set(xlim=(-0.003, 0.304), xticks=[0, 0.1, 0.2, 0.3], xlabel="$T/t$")
-        ax.set_title(
-            ["(a)   Pairing gap", "(b)   Free energy per site"][i],
-            loc="left",
-            weight="bold",
-        )
-        ax.grid(axis="y", color=".92", linewidth=0.6)
-        small = ax.inset_axes([0.13, 0.16, 0.43, 0.43])
-        (l1,) = small.plot(T_it, it[0][:, i] - shift, "--", color=".12", lw=1.2)
-        (l2,) = small.plot(T_it, it[1][:, i] - shift, color="#008171", lw=1.3, zorder=1)
+        return line, markers
+
+    for i, ax in enumerate((a, b)):
+        line, markers = comparison(ax, i)
+        ax.set(xlim=(-0.004, 0.304), xticks=[0, 0.1, 0.2, 0.3], xlabel="$T/t$")
+        shift = i * U / 4
+        small = ax.inset_axes([0.14, 0.17, 0.41, 0.41])
+        (l1,) = small.plot(T_it, it[0][:, i] - shift, "--", color=plotting.INK)
+        (l2,) = small.plot(T_it, it[1][:, i] - shift, color=plotting.BLUE, zorder=1)
         small.set(
             xlim=(0, 0.05),
             xticks=[0, 0.02, 0.04],
-            ylim=[(-0.008, 0.4), (-1.64, -1.62)][i],
+            ylim=[(-0.02, 0.4), (-1.64, -1.62)][i],
             yticks=[[0, 0.2, 0.4], [-1.64, -1.63, -1.62]][i],
         )
-        small.tick_params(labelsize=7, length=2, pad=2)
+        small.xaxis.set_major_formatter("{x:g}")
+        small.tick_params(labelsize=7, length=2, pad=3)
         small.text(
             0.98,
-            0.93 if not i else 0.17,
+            0.86 if not i else 0.12,
             "ITVM",
             transform=small.transAxes,
             ha="right",
-            va="top",
+            va="center",
             fontsize=8,
         )
-    a, b = axes
-    a.set(ylabel=r"$|\Delta_s|/t$", ylim=(-0.01, 0.405), yticks=np.arange(5) / 10)
+    a.set(
+        title="Pairing gap",
+        ylabel=r"$|\Delta_s|/t$",
+        ylim=(-0.012, 0.405),
+        yticks=np.arange(5) / 10,
+    )
     b.set(
-        ylabel="$(f-U/4)/t$", ylim=(-1.70, -1.63), yticks=[-1.70, -1.68, -1.66, -1.64]
+        title="Free energy per site",
+        ylabel="$(f-U/4)/t$",
+        ylim=(-1.70, -1.63),
+        yticks=[-1.70, -1.68, -1.66, -1.64],
     )
     physical = b.secondary_yaxis(
         "right", functions=(lambda y: y + U / 4, lambda y: y - U / 4)
     )
     physical.spines["right"].set_visible(True)
     physical.set(ylabel="Physical $f/t$", yticks=[-2.20, -2.18, -2.16, -2.14])
-    zoom = a.inset_axes([0.739, 0.665, 0.25, 0.31])
-    zoom.plot(t, ref[:, 0], color=line.get_color(), lw=1)
-    zoom.plot(T, flow[:, 0], "o", ms=4, color=markers.get_color(), mfc="white")
+    zoom = a.inset_axes([0.75, 0.65, 0.23, 0.31])
+    comparison(zoom, 0)
     # Approximate vector marker centers (source Fig. 2a), for comparison only.
     (original,) = zoom.plot(
         [0.200, 0.205, 0.210, 0.215, 0.220],
         [0.106834, 0.053950, 0.013821, 0.002434, 0.000388],
         "x",
-        color="#8645aa",
+        color=plotting.INK,
         ms=5,
-        mew=1.2,
     )
     zoom.set(
         xlim=(0.198, 0.222), ylim=(-0.01, 0.118), xticks=[0.20, 0.22], yticks=[0, 0.10]
@@ -217,20 +212,16 @@ def plot(T, flow, T_it, it, bulk):
             r"BCS $L\to\infty$",
             "FEFVM $L=50$",
             "Paper (zoom)",
-            r"ITVM $10^{-8}$",
-            r"ITVM $10^{-12}$",
+            r"ITVM $\epsilon=10^{-8}$",
+            r"ITVM $\epsilon=10^{-12}$",
         ],
         ncols=5,
-        loc="lower center",
-        frameon=False,
-        bbox_to_anchor=(0.5, 0.012),
+        loc="outside lower center",
     )
     fig.suptitle(
-        r"Half-filled square lattice   /   $U/t=-2$   /   periodic $50\times50$",
-        fontsize=10,
+        r"Half-filled square lattice   ·   $U/t=-2$   ·   periodic $50\times50$"
     )
-    fig.savefig(OUT / "fig2.pdf", metadata={"CreationDate": None})
-    plt.close(fig)
+    plotting.savepdf(fig, OUT / "fig2.pdf")
 
 
 @jax.enable_x64()

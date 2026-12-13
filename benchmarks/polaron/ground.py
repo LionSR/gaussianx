@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import minimize
 
-from flowngs import bosons
+from flowngs import bosons, plotting
 from flowngs import polaron as llp
 
 jax.config.update("jax_enable_x64", True)
@@ -140,9 +140,10 @@ def scan(n, output, pilot):
                     writer.writerow([model, *[f"{x:.12g}" for x in row]])
 
 
+@plotting.style()
 def plot(directory):
     """Summary of the sampled sectors and the four spatial profiles."""
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     bands = np.genfromtxt(
         directory / "bands.csv", delimiter=",", names=True, dtype=None, encoding="utf8"
@@ -150,53 +151,83 @@ def plot(directory):
     clouds = np.genfromtxt(
         directory / "clouds.csv", delimiter=",", skip_header=1, usecols=range(1, 57)
     )
-    fig, axes = plt.subplots(4, 4, figsize=(11, 9), layout="constrained")
+    fig = Figure(figsize=(11, 9))
+    axes = fig.subplots(4, 4)
     for col, model in enumerate(["Holstein", "SSH"]):
         data = bands[bands["model"] == model]
-        for ax, y in zip(axes[0, 2 * col : 2 * col + 2], ["E", "Z"], strict=True):
-            for g in [0.5, 1.0, 1.5, 2.0]:
-                b = data[data["g"] == g]
-                ax.plot(b["k"] / np.pi, b[y], "o-", label=f"{g:g}", ms=4, lw=1)
-            ax.set(title=f"{model}   {y}", xlabel=r"$k/\pi$")
-    axes[0, 0].legend(title="g", ncol=2, fontsize=8)
-    for ax, y in zip(axes[1, :2], ["E", "Z"], strict=True):
-        b = np.sort(
-            bands[(bands["model"] == "Holstein") & (bands["k"] == 0)], order="g"
+        energy, residue = axes[0, 2 * col : 2 * col + 2]
+        for g, marker in zip([0.5, 1.0, 1.5, 2.0], "os^D"):
+            b = data[data["g"] == g]
+            k = b["k"] / np.pi
+            (line,) = energy.plot(k, b["E"], marker=marker)
+            residue.semilogy(k, b["Z"], marker=marker)
+            energy.annotate(
+                rf"$g={g:g}$",
+                (k[-1], b["E"][-1]),
+                xytext=(5, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=8,
+                color=line.get_color(),
+            )
+        energy.set(
+            title=f"{model}   ·   $E$",
+            xlabel=r"$k/\pi$",
+            xlim=(-0.04, 1.31),
+            xticks=[0, 0.5, 1],
         )
-        ax.plot(b["g"], b[y], "o-", ms=4)
-        ax.set(title=f"Holstein   {y} at k = 0", xlabel="g")
+        residue.set(title=f"{model}   ·   $Z$", xlabel=r"$k/\pi$", xticks=[0, 0.5, 1])
+        if model == "SSH":
+            residue.minorticks_off()
+            residue.set_yticks([0.05, 0.1, 0.2, 0.5])
+            residue.yaxis.set_major_formatter("{x:g}")
+
+    b = np.sort(bands[(bands["model"] == "Holstein") & (bands["k"] == 0)], order="g")
+    for ax, y in zip(axes[1, :2], ["E", "Z"]):
+        ax.plot(b["g"], b[y], "o-")
+        ax.set(title=f"Holstein   ·   ${y}(0)$", xlabel="$g$", xticks=[0.5, 1, 1.5, 2])
     for ax in axes[1, 2:]:
         ax.axis("off")
     axes[1, 2].text(
         0,
         0.5,
-        "LLP + pure Gaussian, N = 50, ω = 0.5\nMarkers: optimized sectors; lines guide the eye.\nBottom: connected xx minus vacuum (individual scales).",
+        "LLP, pure Gaussian   ·   $N=50$, $\\omega=0.5$\n"
+        "Markers show optimized sectors; lines guide the eye.\n\n"
+        "Below: displacement and momentum profiles, then\n"
+        "connected $xx$ covariance minus vacuum (individual scales).",
         va="center",
+        linespacing=1.5,
         in_layout=False,
-        fontsize=9,
     )
     for col, profile in enumerate(np.split(clouds, 4)):
         g, k = profile[0, :2]
         ax = axes[2, col]
-        ax.plot(profile[:, 2], profile[:, 3], label="x")
-        ax.plot(profile[:, 2], profile[:, 4], label="p")
+        ax.plot(profile[:, 2], profile[:, 3], label="$x$")
+        ax.plot(profile[:, 2], profile[:, 4], label="$p$")
         model = "Holstein" if col < 2 else "SSH"
-        ax.set(title=f"{model}   g={g:g}, k={k:.3g}", xlim=(-10, 10), xlabel="distance")
+        ax.set(
+            title=f"{model}   ·   $g={g:g},\\ k={k:.3g}$",
+            xlim=(-10, 10),
+            xlabel="Distance $i$",
+        )
         if col == 0:
-            ax.legend()
+            ax.legend(loc="lower right")
         ax = axes[3, col]
         xx = profile[:, 6:] - np.eye(50)
-        scale = abs(xx).max()
         image = ax.imshow(
             xx[15:36, 15:36],
             extent=(-10.5, 10.5, -10.5, 10.5),
             origin="lower",
-            cmap="RdBu_r",
-            vmin=-scale,
-            vmax=scale,
+            **plotting.signed_colors(),
         )
-        fig.colorbar(image, ax=ax, shrink=0.75)
-    fig.savefig(directory / "ground.pdf")
+        ax.set(
+            xlabel="Distance $j$",
+            ylabel="Distance $i$",
+            xticks=[-10, 0, 10],
+            yticks=[-10, 0, 10],
+        )
+        fig.colorbar(image, ax=ax, shrink=0.8)
+    plotting.savepdf(fig, directory / "ground.pdf")
 
 
 if __name__ == "__main__":

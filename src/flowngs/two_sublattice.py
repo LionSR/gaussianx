@@ -158,6 +158,32 @@ def correction(
     state: State, model: Model, T: float, mu: float
 ) -> tuple[State, Array, Array]:
     """Undamped step, max raw Bloch field/λ-gradient residual and fermion gap."""
+    step, residual, gap, _ = _update(state, model, T, mu)
+    return step, residual, gap
+
+
+def constrained_correction(
+    state: State, model: Model, T: float, mu: float, target: float, *, coordinate: str
+) -> tuple[State, Array]:
+    """Return the preconditioned field step and scalar constraint for continuation.
+
+    Solve simultaneously for the state and chemical potential μ. The static
+    coordinate is 'filling' (per spin) or 'rho_s' (signed staggered density).
+    Scale the scalar mismatch by 2√N relative to the O(N) field entries.
+    Recheck raw stationarity with correction after the root search. Reuses
+    the two local occupations from the same Bloch eigensolve as the step.
+    """
+    step, _, _, n = _update(state, model, T, mu)
+    if coordinate == "filling":
+        value = n.mean() / 2
+    elif coordinate == "rho_s":
+        value = (n[0] - n[1]) / 4
+    else:
+        raise ValueError("coordinate must be 'filling' or 'rho_s'")
+    return step, 2 * model.hopping.size**0.5 * (target - value)
+
+
+def _update(state, model, T, mu):
     _, omega, g = model
     ref = _reference(state, omega, T)
     G, V, u, _, n, D_real = _contractions(ref, state.lam, model)
@@ -179,7 +205,7 @@ def correction(
     support = d > jnp.finfo(d.dtype).eps ** 0.75 * omega
     inv = 0.5 / jnp.where(support, d, jnp.inf)
     step = -((grad @ U) * inv[..., None, :]) @ U.mT
-    return State(dh, dd, dk, step), residual, ref.gap
+    return State(dh, dd, dk, step), residual, ref.gap, n
 
 
 @jax.jit

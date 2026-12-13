@@ -11,13 +11,14 @@ from jax.flatten_util import ravel_pytree
 from scipy.optimize import root
 from tangent import T, endpoints, measure, mixed_solver
 
-from flowngs import holstein
+from flowngs import holstein, plotting
 from flowngs import two_sublattice as two
 
 HERE = Path(__file__).parent
 
 
 def trace(model):
+    """Continue the mixed root at the target fillings and charge orders."""
     mu = -4.70102
     charge, sc = endpoints(model, mu)
     center = mixed_solver(model, charge[0], sc[0])(mu)[0]
@@ -26,12 +27,10 @@ def trace(model):
     @jax.jit(static_argnames="coordinate")
     def equations(x, model, target, coordinate):
         y, u = unpack(x)
-        step, _, _ = two.correction(y, model, T, u)
-        measured = two.observables(y, model, T, u)[coordinate]
-        # Scale the one scalar constraint against O(N) field entries.
-        return ravel_pytree(
-            (step, 2 * np.sqrt(model.hopping.size) * (target - measured))
-        )[0]
+        residual = two.constrained_correction(
+            y, model, T, u, target, coordinate=coordinate
+        )
+        return ravel_pytree(residual)[0]
 
     for coordinate, path in [
         ("rho_s", range(34, 0, -2)),
@@ -80,7 +79,9 @@ def trace(model):
             )
 
 
+@plotting.style()
 def figure(rows):
+    """Compare stationary branches against digitized curves and their tangent."""
     a = np.genfromtxt(
         HERE / "stationary.csv", delimiter=",", names=True, dtype=None, encoding="utf8"
     )
@@ -111,11 +112,23 @@ def figure(rows):
         ax[0].plot(
             mixed["nu"],
             mixed[key] if key == "Delta_0" else -mixed[key],
-            "ko",
+            "o",
+            color=plotting.INK,
             mfc="none",
             ms=4,
         )
-    ax[0].legend(frameon=False)
+    for key, label, color, dy in [
+        ("Delta_0", r"$\Delta_0$", plotting.BLUE, 0),
+        ("Delta_pi", r"$\Delta_\pi$", plotting.RUST, 1),
+    ]:
+        ax[0].annotate(
+            label,
+            (x[-1], rows[-1][key]),
+            xytext=(5, dy),
+            textcoords="offset points",
+            color=color,
+            va="center",
+        )
     ax[0].set_ylabel("Reference gap / t")
     nu = uniform["nu"]
     ax[1].plot(x, m, ".-", label="Mixed saddle")
@@ -123,27 +136,33 @@ def figure(rows):
     ax[1].set_ylabel(r"$\mu/t$")
     displayed = paper[paper["nu"] > 0.5]
     ax[1].plot(
-        displayed["nu"], displayed["mu"], "ko", mfc="none", ms=4, label="Fig. 3(d)"
+        displayed["nu"],
+        displayed["mu"],
+        "o",
+        color=plotting.INK,
+        mfc="none",
+        ms=4,
+        label="Published",
     )
-    ax[1].legend(frameon=False, fontsize=7)
-    ax[1].plot(a["filling"][:2], [u, u], "k--", lw=1)
+    ax[1].legend(loc="lower right", fontsize=7)
+    ax[1].plot(a["filling"][:2], [u, u], "--", color=plotting.GRAY, lw=0.85)
     ax[2].plot(x, f - (omega + 2 * u * x), ".-")
     ax[2].plot(nu, uniform["free_energy"] - (omega + 2 * u * nu), ".-")
-    ax[2].plot(a["filling"][:2], [0, 0], "k--", lw=1)
+    ax[2].plot(a["filling"][:2], [0, 0], "--", color=plotting.GRAY, lw=0.85)
     nu_d = displayed["nu"]
     ax[2].plot(
         nu_d,
         displayed["f_s"] - 10 * nu_d - (omega + 2 * u * nu_d),
-        "ko",
+        "o",
+        color=plotting.INK,
         mfc="none",
         ms=4,
     )
     ax[2].set_ylabel(r"$(f-f_{\rm tangent})/t$")
     for p in ax:
-        p.set_xlabel(r"$\nu$ per spin")
-        p.spines[["top", "right"]].set_visible(False)
-        p.axvline(end, c="0.5", ls=":", lw=1)
-    fig.savefig(HERE / "profile.pdf", metadata={"CreationDate": None})
+        p.set(xlabel=r"$\nu$ per spin", xticks=[0.5, 0.55, 0.60, 0.65, 0.70])
+        p.axvline(end, c=plotting.GRAY, ls=":", lw=0.7)
+    plotting.savepdf(fig, HERE / "profile.pdf")
     plt.close(fig)
 
 

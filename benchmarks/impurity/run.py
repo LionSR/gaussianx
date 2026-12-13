@@ -6,14 +6,15 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
-import matplotlib.pyplot as plt
 import numpy as np
 
 from flowngs import impurity as sb
+from flowngs import plotting
 
 jax.config.update("jax_enable_x64", True)
 OUT = Path(__file__).parent
 N = 200
+SLICES = (0.01, 0.1)
 RADIUS = jnp.linspace(0, 100, 201)
 KONDO = [(0.1, 0.2), (0.1, -0.2), (1.0, -0.2)]
 
@@ -54,8 +55,12 @@ def trajectory(initial, model, samples, stride):
     )
 
 
+@plotting.style()
 def dynamics(n):
-    fig, axes = plt.subplots(2, 3, figsize=(11, 6), layout="constrained")
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(11, 6))
+    axes = fig.subplots(2, 3)
     rows = []
     for i, label in enumerate([0.1, 0.5, 1.0, 1.2, *KONDO]):
         cloud = isinstance(label, tuple)
@@ -89,15 +94,13 @@ def dynamics(n):
                 RADIUS,
                 t,
                 rho,
-                cmap="RdBu_r",
-                vmin=-abs(rho).max(),
-                vmax=abs(rho).max(),
+                **plotting.signed_colors(),
                 rasterized=True,
             )
             fig.colorbar(im, ax=ax, format="%.3g")
             ax.set(
-                xlabel="radius",
-                ylabel="t",
+                xlabel="Radius $r$",
+                ylabel="$t$",
                 title=rf"$\rho^+_{{\rm spin}}$, $(J_\perp,J_\parallel)={label}$",
             )
             print(
@@ -123,11 +126,11 @@ def dynamics(n):
                 ]
             )
     for ax, title in zip(axes[0], ("$m_x$", r"$N_\perp$", "$E(t)-E(0)$")):
-        ax.set(xlabel="t", title=title)
+        ax.set(xlabel="$t$", title=title)
     axes[0, 0].set_yscale("log")
     axes[0, 0].legend()
-    fig.suptitle(f"Quench, N = {n}")
-    fig.savefig(OUT / f"quench{n}.pdf")
+    fig.suptitle(f"Quench   ·   $N_b={n}$")
+    plotting.savepdf(fig, OUT / f"quench{n}.pdf")
     save(f"quench{n}", "alpha,J_perp,J_parallel,t,E,mx,N_perp,rho_plus_origin", rows)
 
 
@@ -165,12 +168,11 @@ def scan():
     gaps = np.insert(np.linspace(0, 1, 21), 1, 0.01)
     rows = []
     squeezing = []
-    fig, axes = plt.subplots(2, 4, figsize=(13, 6), layout="constrained")
     for gap in gaps:
         for alpha in alphas:
             vals, sx, _ = solve((*sb.ohmic(N, alpha), gap))
             rows.append([alpha, gap, *np.asarray(vals), float(sx.max())])
-            if gap in (0.01, 0.1):
+            if gap in SLICES:
                 squeezing.append(np.asarray(sx))
     data = np.array(rows).reshape(len(gaps), len(alphas), -1)
     print(
@@ -182,30 +184,72 @@ def scan():
         "alpha,Delta,E,mx,N_perp,rhs_inf,purity_inf,iterations,max_SX",
         rows,
     )
-    for ax, a, title in zip(
-        axes[0], data.transpose(2, 0, 1)[2:5], ("$E$", "$m_x$", r"$N_\perp$")
-    ):
-        fig.colorbar(ax.pcolormesh(alphas, gaps, a, shading="nearest"), ax=ax)
-        ax.set(xlabel=r"$\alpha$", ylabel=r"$\Delta$", title=title)
-    for gap in (0.01, 0.1, 1.0):
-        axes[0, 3].semilogy(alphas, data[np.argmin(abs(gaps - gap)), :, 3], label=gap)
-    axes[0, 3].set(xlabel=r"$\alpha$", title="$m_x$")
-    axes[0, 3].legend(title=r"$\Delta$")
-    for ax, a, gap in zip(axes[1], np.split(np.asarray(squeezing), 2), [0.01, 0.1]):
-        fig.colorbar(ax.pcolormesh(alphas, np.arange(1, 21) / N, a.T[:20]), ax=ax)
-        ax.set(xlabel=r"$\alpha$", ylabel="k", title=rf"$S_X$, $\Delta={gap}$")
-    for i, params in enumerate(KONDO):
+    plot(
+        alphas,
+        gaps,
+        data,
+        np.split(np.asarray(squeezing), len(SLICES)),
+        kondo_profiles(),
+    )
+
+
+def kondo_profiles():
+    profiles = []
+    for params in KONDO:
         model, _ = sb.kondo(N, *params)
         vals, _, d = solve(model)
         rho = sb.spin_density(d, model[0], RADIUS)
         print(
             params, "Delta, mx, rho(0):", float(model[2]), float(vals[1]), float(rho[0])
         )
-        axes[1, 2 + (i == 2)].plot(RADIUS, rho, label=str(params))
+        profiles.append(rho)
+    return profiles
+
+
+@plotting.style()
+def plot(alphas, gaps, data, squeezing, profiles):
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(12.5, 5.8))
+    axes = fig.subplots(2, 4)
+
+    def field(ax, y, values, title, ylabel, cmap="Blues"):
+        image = ax.pcolormesh(
+            alphas, y, values, cmap=cmap, shading="nearest", rasterized=True
+        )
+        fig.colorbar(image, ax=ax, shrink=0.85)
+        ax.set(
+            xlabel=r"$\alpha$", ylabel=ylabel, title=title, xticks=[0, 0.4, 0.8, 1.2]
+        )
+
+    for i, title in enumerate(("$E$", "$m_x$", r"$N_\perp$")):
+        field(
+            axes[0, i],
+            gaps,
+            data[:, :, i + 2],
+            title,
+            r"$\Delta$",
+            "Blues_r" if i == 0 else "Blues",
+        )
+    ax = axes[0, 3]
+    for gap in (*SLICES, 1.0):
+        ax.semilogy(
+            alphas, data[np.argmin(abs(gaps - gap)), :, 3], label=rf"$\Delta={gap:g}$"
+        )
+    ax.set(xlabel=r"$\alpha$", title="$m_x$", xticks=[0, 0.4, 0.8, 1.2])
+    ax.legend(loc="lower left")
+    for ax, a, gap in zip(axes[1], squeezing, SLICES):
+        field(ax, np.arange(1, 21) / N, a.T[:20], rf"$S_X$   ·   $\Delta={gap}$", "$k$")
+    for (j_perp, j_parallel), rho in zip(KONDO, profiles):
+        ax = axes[1, 2] if j_perp == 0.1 else axes[1, 3]
+        ax.plot(RADIUS, rho, label=rf"$J_\parallel={j_parallel:g}$")
+        ax.set(
+            xlabel="Radius $r$",
+            title=rf"$\rho^+_{{\rm spin}}$   ·   $J_\perp={j_perp:g}$",
+        )
     for ax in axes[1, 2:]:
-        ax.set(xlabel="radius", title=r"$\rho^+_{\rm spin}$")
-        ax.legend(fontsize=8)
-    fig.savefig(OUT / "equilibrium.pdf")
+        ax.legend(loc="lower right")
+    plotting.savepdf(fig, OUT / "equilibrium.pdf")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 from . import (
     bosons,
+    coexistence,
     driver,
     dynamics,
     fermion_overlap,
@@ -9,6 +10,7 @@ from . import (
     holstein,
     operator,
     overlap,
+    plotting,
     transformations,
     vqs,
     wick,
@@ -16,6 +18,7 @@ from . import (
 
 __all__ = [
     "bosons",
+    "coexistence",
     "driver",
     "dynamics",
     "fermion_overlap",
@@ -23,6 +26,7 @@ __all__ = [
     "holstein",
     "operator",
     "overlap",
+    "plotting",
     "transformations",
     "vqs",
     "wick",
