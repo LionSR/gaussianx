@@ -55,6 +55,35 @@ def test_anomalous_zero_crossing():
     assert_allclose(slope, phase, rtol=1e-13)
 
 
+def test_long_fermion_order_and_crossings():
+    # Fifteen vacuum pairs in the same order cross 105 times. Nesting them
+    # instead gives +1. A third string has adjacent identical annihilators.
+    C = jnp.eye(30)
+    G = jnp.diag(jnp.repeat(jnp.array([1.0, 0.0]), 15))
+    nested = jnp.concatenate((C[:15], C[15:][::-1]))
+    rows = jnp.stack([C, nested, C.at[1].set(C[0])])
+    moment = jax.jit(wick.fermion_moment)
+    assert_allclose(moment(G, rows), [-1, 1, 0], atol=1e-14)
+    assert_allclose(moment(G, rows[:, :-1]), np.zeros(3))
+
+
+def test_long_fermion_contact_terms_and_tangent():
+    # c₀ c₁ n₀⁴ = c₀ c₁. Antisymmetrizing both contraction orders would
+    # lose the contact terms in the repeated projectors.
+    c0, c1, cd0, _ = jnp.eye(4)
+    rows = jnp.stack([c0, c1] + [cd0, c0] * 4)
+    batch = jnp.stack([rows, rows.at[0].multiply(-1)])
+
+    def amplitude(theta):
+        return wick.fermion_moment(_paired(theta), batch)
+
+    theta = 0.35
+    value, slope = jax.jvp(jax.jit(amplitude), (theta,), (1.0,))
+    phase = np.exp(0.7j) * np.array([-1, 1])
+    assert_allclose(value, phase * np.sin(2 * theta) / 2, atol=1e-14)
+    assert_allclose(slope, phase * np.cos(2 * theta), atol=1e-14)
+
+
 def test_displaced_squeezed_oscillator():
     # b = α + u a + v a†, with a in vacuum. Nonzero x-p covariance.
     alpha, v = 0.2 - 0.4j, 0.3 + 0.2j

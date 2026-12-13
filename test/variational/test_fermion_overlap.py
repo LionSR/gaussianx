@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs.fermion_overlap import bipartite_thouless_overlap, slater_overlap
+from flowngs.fermion_overlap import (
+    bipartite_thouless_overlap,
+    slater_overlap,
+    thouless_overlap,
+    thouless_slog_overlap,
+)
 
 
 def test_slater_frame_gauge_and_conjugation():
@@ -71,3 +76,66 @@ def test_pair_phase_tangent():
     )
     assert_allclose(value, -0.6, atol=1e-14)
     assert_allclose(tangent, -0.8j, atol=1e-14)
+
+
+@pytest.mark.parametrize("complex_pairs", [False, True])
+def test_full_pairs_match_bipartite_in_rotated_basis(complex_pairs):
+    rng = np.random.default_rng(42)
+
+    def sample(shape):
+        x = rng.normal(size=shape)
+        return x + 1j * rng.normal(size=shape) if complex_pairs else x
+
+    # Congruence by the same mode rotation mixes both blocks, even at odd n.
+    U, _ = np.linalg.qr(sample((5, 5)))
+
+    def rotate(block):
+        upper = U[:, :2] @ block @ U[:, 2:].T
+        return upper - upper.mT
+
+    F, G = jnp.asarray(sample((2, 1, 2, 3))), jnp.asarray(sample((3, 2, 3)))
+    X, Y = rotate(F), rotate(G)
+    overlap = jax.jit(thouless_overlap)
+    actual = overlap(X, Y)
+    assert actual.shape == (2, 3)
+    assert actual.dtype == F.dtype
+    assert_allclose(actual, bipartite_thouless_overlap(F, G), atol=2e-14, rtol=2e-13)
+    assert_allclose(overlap(Y, X), actual.conj(), atol=2e-14, rtol=2e-13)
+
+
+def test_full_pairs_signed_phase_zero_and_shapes():
+    J = jnp.array([[0.0, 1.0], [-1.0, 0.0]])
+    g = jnp.array([0, 2, -2, -0.5, 1 - 2j])
+    F, G = 2 * J, g[:, None, None] * J
+    expected = (1 + 2 * g) / jnp.sqrt(5 * (1 + abs(g) ** 2))
+    phase, logabs = jax.jit(thouless_slog_overlap)(F, G)
+    assert_allclose(phase * jnp.exp(logabs), expected, atol=1e-14)
+    assert phase[2] == -1
+    assert phase[3] == 0 and jnp.isneginf(logabs[3])
+    with pytest.raises(ValueError, match="matching square"):
+        thouless_overlap(J, jnp.eye(3))
+    with pytest.raises(ValueError, match="matching square"):
+        thouless_overlap(J[:1], J[:1])
+
+
+def test_full_pairs_log_scale():
+    # Eight independent pairs: even the vacuum overlap underflows in float64.
+    F = 1e50 * jnp.kron(jnp.eye(8), jnp.array([[0.0, 1.0], [-1.0, 0.0]]))
+    phase, logabs = thouless_slog_overlap(F, jnp.stack([F, 0 * F]))
+    assert_allclose(phase, 1)
+    assert_allclose(logabs, [0, -4 * np.log1p(1e100)], atol=1e-12, rtol=1e-13)
+
+
+def test_full_pairs_complex_tangent():
+    # In three modes all pairs share a mode, so only the linear term survives.
+    F = jnp.array([[0, 1j, 2], [-1j, 0, 1], [-2, -1, 0]])
+
+    def overlap(t):
+        return thouless_overlap(F, t * (1 + 1j) * F)
+
+    t = 0.4
+    value, slope = jax.jvp(jax.jit(overlap), (t,), (1.0,))
+    norm = np.sqrt(7 * (1 + 12 * t**2))
+    assert_allclose(value, (1 + 6 * (1 + 1j) * t) / norm, atol=1e-14)
+    expected = (6 * (1 + 1j) - 12 * t) / (norm * (1 + 12 * t**2))
+    assert_allclose(slope, expected, rtol=1e-13, atol=1e-14)

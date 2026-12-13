@@ -1,4 +1,4 @@
-"""Signed overlaps ⟨bra|ket⟩ in two pure fermionic Gaussian phase charts.
+"""Signed overlaps ⟨bra|ket⟩ in fixed phase charts for pure fermionic Gaussians.
 
 A covariance fixes a ray, not its phase. No phase is inferred from Γ_f or Γ_m.
 For additional ket phases θ₁, θ₂ multiply the result by exp(i(θ₂ − θ₁)).
@@ -49,3 +49,54 @@ def bipartite_thouless_overlap(F: Array, G: Array) -> Array:
     if F.shape[-2:] != G.shape[-2:]:
         raise ValueError("Thouless pair blocks must have matching mode dimensions")
     return slater_overlap(_pair_frame(F), _pair_frame(G))
+
+
+def _log_norm(F: Array) -> Array:
+    """Log ket norm from reduced QR of [F; I], without forming F†F."""
+    identity = jnp.broadcast_to(jnp.eye(F.shape[-1], dtype=F.dtype), F.shape)
+    R = jnp.linalg.qr(jnp.concatenate((F, identity), axis=-2), mode="r")
+    return 0.5 * jnp.log(jnp.abs(jnp.linalg.diagonal(R))).sum(axis=-1)
+
+
+def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
+    """Return (phase, log|⟨F|G⟩|) for the normalized states of thouless_overlap.
+
+    Pass full skew pair matrices of shape (..., n, n). For a nonzero
+    overlap the phase has unit modulus; zero gives (0, −∞). Derivatives
+    require a nonsingular cross matrix. Requires Fermix.
+
+    Robledo's unnormalized overlap is (−1)^[n(n+1)/2] Pf([[G, −I],
+    [I, −F*]]), with * elementwise conjugation. The prefactor is the
+    vacuum Pfaffian itself. Use one Pfaffian and subtract the two log norms from QR
+    before exponentiating, without forming large norms or choosing a
+    square-root branch. Work is cubic in n, storage quadratic.
+    """
+    if F.ndim < 2 or F.shape[-2] != F.shape[-1] or F.shape[-2:] != G.shape[-2:]:
+        raise ValueError("expected matching square Thouless pair matrices")
+    n = F.shape[-1]
+    dtype = jnp.result_type(F, G, 1.0)
+    # Mirror one triangle so even roundoff in the other cannot break skewness.
+    F, G = jnp.triu(F.astype(dtype), 1), jnp.triu(G.astype(dtype), 1)
+    F, G = F - F.mT, G - G.mT
+    from fermix import slogpf
+
+    # Normalize each input batch before broadcasting across its partner.
+    log_norm = _log_norm(F) + _log_norm(G)
+    F, G, eye = jnp.broadcast_arrays(F, G, jnp.eye(n, dtype=dtype))
+    matrix = jnp.block([[G, -eye], [eye, -F.conj()]])
+    phase, logabs = slogpf(matrix, skew_symmetrize=False)
+    return (-1) ** (n * (n + 1) // 2) * phase, logabs - log_norm
+
+
+def thouless_overlap(F: Array, G: Array) -> Array:
+    """Return the signed, normalized even Thouless overlap ⟨F|G⟩.
+
+    |F⟩ = det(I + F†F)^(−1/4) exp(½ Σᵢⱼ Fᵢⱼ cᵢ† cⱼ†)|0⟩, with positive
+    vacuum amplitude. F and G are finite real or complex skew matrices
+    (Fᵀ = −F, not F† = −F) of shape (..., n, n) in the same mode order.
+    Only the strict upper triangles are read. Batch axes broadcast; n
+    need not be even. Requires Fermix. At zero overlap derivatives are
+    not guaranteed; use thouless_slog_overlap to retain tiny magnitudes.
+    """
+    phase, logabs = thouless_slog_overlap(F, G)
+    return phase * jnp.exp(logabs)
