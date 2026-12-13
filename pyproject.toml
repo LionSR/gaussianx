@@ -1,33 +1,23 @@
 [build-system]
-requires = ["hatchling>=1.8.0", "hatch-vcs", "h5py", "mat4py", "netket", "flax>=0.7.1"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "NetKetF"
+name = "FlowNGS"
+version = "0.1.0.dev0"
+description = "Deterministic Gaussian and non-Gaussian variational physics with JAX"
 readme = "README.md"
-version = "0.0.1"
-requires-python = ">=3.10"
-dependencies = ["h5py", "mat4py", "plum-dispatch>2, <3"]
+requires-python = ">=3.14"
+dependencies = ["jax>=0.12.1"]
 
-[tool.hatch.build]
-include = ["netketf"]
+[project.optional-dependencies]
+figures = ["matplotlib>=3.9", "numpy>=2", "scipy>=1.14"]
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/flowngs"]
 
-[tool.black]
-line-length = 151
-target-version = ['py39', 'py310', 'py311']
-include = '\.(pyi?|ipynb)$'
-exclude = '''
-/(
-    \.eggs
-  | \.git
-  | \.hg
-  | \.mypy_cache
-  | \.tox
-  | \.venv
-  | _build
-  | buck-out
-  | build
-  | dist
-)/
-'''
+[tool.hatch.build.targets.sdist]
+include = ["src/flowngs", "NOTATION.md", "README.md", "pyproject.toml"]
+
+[tool.ruff]
+target-version = "py314"
