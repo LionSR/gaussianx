@@ -11,7 +11,7 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | 1–4 | [Holstein and SSH](polaron/README.md): 52 squeezed LLP stationary sectors at 50 sites, [bands, residues and clouds](polaron/ground.pdf) | Qualitative trend. For SSH at $g=1$ the sampled $\pi/4$ slightly beats $0.88$; no fit or assertion of a global minimum. |
-| 5 | [Complex return amplitudes](overlap/README.md) at eight sites with integrated phase | Long-time spectral transform and broadened injection lines remain missing. Residue alone is not the spectrum. |
+| 5 | [Complex return amplitudes](overlap/README.md) and [finite-time spectra](overlap/SPECTRUM.md) through $Tt_0=40$, $N=8,12$ | Signed estimates, not the published $N=50$ curves. The squeezed SSH spectrum has substantial negative weight despite a unit signed area. |
 | 6–7 | [Four quenches](polaron/check.py), 8 sites through time 0.5 with a refined step | Not the long-time spatial maps. |
 | 8–10 | [200-mode impurity](impurity/README.md): 550 equilibrium points, [magnetization and squeezing](impurity/equilibrium.pdf), conditional Kondo density | The Fig. 8 residual bound does not fully agree. The solver targets fixed points, not an imaginary-time history. |
 | 11 | [Rotating-frame evolution](impurity/run.py) and [checks](impurity/check.py) | Partial 200-mode traces, not a complete export. Full Kondo quench and the conflicting couplings in the caption and text remain to be resolved. |

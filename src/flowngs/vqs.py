@@ -54,15 +54,16 @@ class Coherent(_EnergyState):
     def is_mixed_interior(self):
         return False
 
-    def _field(self, H):
-        return 2 * jax.grad(H.energy)(self).Delta_R
+    def _energy_and_velocity(self, H):
+        value, grad = jax.value_and_grad(H.energy)(self)
+        x, p = jnp.split(grad.Delta_R, 2)
+        return value, Coherent(2 * jnp.concatenate((p, -x)))
 
     def real_time_rhs(self, H):
-        x, p = jnp.split(self._field(H), 2)
-        return Coherent(jnp.concatenate((p, -x)))
+        return self._energy_and_velocity(H)[1]
 
     def imaginary_time_rhs(self, H, T=None):
-        return Coherent(-self._field(H))
+        return Coherent(-2 * jax.grad(H.energy)(self).Delta_R)
 
 
 @jax.tree_util.register_dataclass
@@ -370,9 +371,11 @@ class BosonKet:
 
     This is evolution data, not an extra variational parameter. The phase
     gauge and the normalized complex amplitude are defined in overlap.py.
+    A coherent trajectory needs only displacement and phase. A general pure
+    Gaussian also transports the covariance and the phase of its width.
     """
 
-    state: BosonGaussian
+    state: Coherent | BosonGaussian
     phase: Array | float = 0.0
     sector = "boson"
 
@@ -381,6 +384,12 @@ class BosonKet:
 
     def real_time_rhs(self, H):
         b = self.state
+        if isinstance(b, Coherent):
+            value, v = b._energy_and_velocity(H)
+            q, p = jnp.split(b.Delta_R, 2)
+            dq, dp = jnp.split(v.Delta_R, 2)
+            rate = (p @ dq - q @ dp) / 4 - value
+            return BosonKet(v, rate)
         v = b.real_time_rhs(H)
         rate = overlap.phase_rhs(
             b.Delta_R, b.Gamma_b, v.Delta_R, v.Gamma_b, b.expect(H)
@@ -390,6 +399,10 @@ class BosonKet:
     def overlap(self, ket):
         """Normalized complex ⟨self|ket⟩ in the position-wavefunction gauge."""
         a, b = self.state, ket.state
+        if isinstance(a, Coherent) and isinstance(b, Coherent):
+            return overlap.coherent_amplitude(
+                a.Delta_R, b.Delta_R, self.phase, ket.phase
+            )
         return overlap.amplitude(
             a.Delta_R, a.Gamma_b, b.Delta_R, b.Gamma_b, self.phase, ket.phase
         )

@@ -89,6 +89,21 @@ def log_amplitude(
     )
 
 
+def coherent_amplitude(
+    Delta_R_a: Array, Delta_R_b: Array, phase_a=0.0, phase_b=0.0
+) -> Array:
+    """Return ⟨a|b⟩ in O(modes) from the two displacements and ket phases.
+
+    For α=(q+ip)/2, the phase includes Im(α_a† α_b). The modulus is
+    expressed through displacement differences to avoid cancellation.
+    """
+    qa, pa = jnp.split(Delta_R_a, 2, axis=-1)
+    qb, pb = jnp.split(Delta_R_b, 2, axis=-1)
+    dq, dp = qb - qa, pb - pa
+    angle = phase_b - phase_a + (_dot(qa, dp) - _dot(pa, dq)) / 4
+    return jnp.exp(1j * angle - (_dot(dq, dq) + _dot(dp, dp)) / 8)
+
+
 def amplitude(
     Delta_R_a: Array,
     Gamma_b_a: Array,

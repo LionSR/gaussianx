@@ -21,6 +21,8 @@ C = overlap.amplitude(a.Delta_R, a.Gamma_b, b.Delta_R, b.Gamma_b, theta_a, theta
 
 Keep the real scalar $\theta$ alongside the moment state, evaluating the rates together at **each** integration stage. See [injection.py](injection.py) for an RK4 example. Both angles default to zero in the overlap; they cannot be inferred from the moments. Use `log_amplitude` for the continuous complex logarithm (including unwrapped phases) or when exponentiating would underflow.
 
+See also the [longer injection and signed spectral comparison](SPECTRUM.md).
+
 ## Wavefunction and overlap
 
 In [blocked quadratures](../../NOTATION.md), $[x_i,p_j]=2i\delta_{ij}$. Write $\Delta_R=(q,p)$ for the means, $X=\Gamma_{xx}$, $Y=\Gamma_{xp}$, $K=X^{-1}Y$. Purity gives $K=K^T$ and $\Gamma_{pp}=X^{-1}+KXK$; **$Y$ need not be symmetric**. With $A=X^{-1}-iK$, fix the undisplaced wavefunction positive at the origin and use the Weyl displacement of Eq. (72):
