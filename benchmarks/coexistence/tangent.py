@@ -5,13 +5,10 @@ import sys
 from functools import partial
 
 import jax
-import jax.numpy as jnp
-import numpy as np
-from jax.flatten_util import ravel_pytree
 from numpy.testing import assert_allclose
-from scipy.optimize import brentq, root
+from scipy.optimize import brentq
 
-from flowngs import coexistence, holstein
+from flowngs import coexistence, holstein, solvers
 from flowngs import two_sublattice as two
 
 T = 0.2
@@ -38,25 +35,12 @@ def branches(model, mu):
 def mixed_solver(model, charge, sc):
     """Matrix-free Newton–Krylov; independently check unpreconditioned stationarity."""
     guess = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, charge, sc)
-    _, unpack = ravel_pytree(guess)
-
-    @jax.jit
-    def fun(z, mu):
-        step, _, _ = two.correction(unpack(z), model, T, mu)
-        return ravel_pytree(step)[0]
 
     def solve(mu, start=guess):
-        sol = root(
-            lambda z: np.asarray(fun(z, mu)),
-            ravel_pytree(start)[0],
-            method="krylov",
-            options={"fatol": 1e-12, "maxiter": 30, "jac_options": {"rdiff": 1e-6}},
+        state, _ = solvers.krylov_root(
+            two.fixed_fields, start, model, T, mu, atol=1e-12, maxiter=30, rdiff=1e-6
         )
-        if not sol.success:
-            raise RuntimeError(sol.message)
-        return two.solve(
-            model, T, mu, start=unpack(jnp.asarray(sol.x)), max_steps=0, tol=TOL
-        )
+        return two.solve(model, T, mu, start=state, max_steps=0, tol=TOL)
 
     return solve
 

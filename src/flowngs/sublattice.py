@@ -15,7 +15,7 @@ from jax import Array
 
 from . import bosons, dynamics, fermions
 from ._state import VariationalState
-from .holstein import Model
+from .holstein import Model, _displacement_step
 from .transformations import lang_firsov
 
 
@@ -173,11 +173,6 @@ def correction(
     """
     ref = reference(state, model, T)
     fields, metric = _fields(ref, state.lam, model, mu)
-    # Precondition λ at frozen dressed hopping and P≈I. Keep number-null
-    # directions unchanged; always test the *unpreconditioned* gradient.
-    d, U = jnp.linalg.eigh(metric)
-    support = d > jnp.finfo(d.dtype).eps ** 0.75 * model.omega_b
-    inv = 0.5 / jnp.where(support, d, jnp.inf)
     diff = State(
         fields.h - state.h,
         fields.Delta - state.Delta,
@@ -185,7 +180,7 @@ def correction(
         fields.lam,
     )
     residual = dynamics.max_abs(diff)
-    step = replace(diff, lam=-((fields.lam @ U) * inv) @ U.T)
+    step = replace(diff, lam=_displacement_step(fields.lam, metric, model.omega_b))
     return step, residual, ref.min_abs_energy
 
 

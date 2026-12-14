@@ -5,8 +5,7 @@ from pathlib import Path
 
 import jax
 import numpy as np
-from cuts import solver
-from jax.flatten_util import ravel_pytree
+from cuts import solve
 from numpy.testing import assert_allclose
 
 from flowngs import holstein, two_sublattice
@@ -19,9 +18,8 @@ def trace():
 
     def seed(r):
         y = two_sublattice.initial_state(model, mu, pairing=1.0, staggered=4 * r)
-        return ravel_pytree((y, mu))[0]
+        return y, mu
 
-    solve = solver((two_sublattice.initial_state(model, mu), mu))
     rows = []
 
     def record(x, q, coordinate, label):

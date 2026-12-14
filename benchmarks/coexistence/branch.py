@@ -4,14 +4,11 @@ import csv
 from pathlib import Path
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
-from jax.flatten_util import ravel_pytree
-from scipy.optimize import root
 from tangent import T, endpoints, measure, mixed_solver
 
-from flowngs import holstein, plotting
+from flowngs import holstein, plotting, solvers
 from flowngs import two_sublattice as two
 
 HERE = Path(__file__).parent
@@ -22,41 +19,20 @@ def trace(model):
     mu = -4.70102
     charge, sc = endpoints(model, mu)
     center = mixed_solver(model, charge[0], sc[0])(mu)[0]
-    _, unpack = ravel_pytree((center, mu))
-
-    @jax.jit(static_argnames="coordinate")
-    def equations(x, model, target, coordinate):
-        y, u = unpack(x)
-        residual = two.constrained_correction(
-            y, model, T, u, target, coordinate=coordinate
-        )
-        return ravel_pytree(residual)[0]
-
     for coordinate, path in [
         ("rho_s", range(34, 0, -2)),
         ("rho_s", range(35, 42)),
         ("filling", range(56, 61)),
         ("filling", range(55, 50, -1)),
     ]:
-        start = ravel_pytree((center, mu))[0]
+        start = center, mu
+        fun = two.at_charge_order if coordinate == "rho_s" else two.at_filling
         for i in path:
             target = i / 100
-            res = root(
-                lambda z, target=target, key=coordinate: np.asarray(
-                    equations(z, model, target, key)
-                ),
-                start,
-                method="krylov",
-                options={
-                    "fatol": 1.0e-10,
-                    "maxiter": 35,
-                    "jac_options": {"rdiff": 1.0e-6},
-                },
+            start, _ = solvers.krylov_root(
+                fun, start, model, T, target, atol=1e-10, maxiter=35, rdiff=1e-6
             )
-            if not res.success:
-                raise RuntimeError(f"{target=}: {res.message}")
-            start = res.x
-            state, u = unpack(jnp.asarray(start))
+            state, u = start
             _, _, err = two.solve(model, T, u, start=state, tol=1.0e-9, max_steps=0)
             o = jax.device_get(measure(state, model, T, u))
             np.testing.assert_allclose(o[coordinate], target, atol=1.0e-10, rtol=0)

@@ -4,13 +4,11 @@ import csv
 import sys
 
 import jax
-import jax.numpy as jnp
 import numpy as np
-from jax.flatten_util import ravel_pytree
 from numpy.testing import assert_allclose
-from scipy.optimize import brentq, root
+from scipy.optimize import brentq
 
-from flowngs import cdw, holstein
+from flowngs import cdw, holstein, solvers
 from flowngs import sublattice as sub
 
 measure = jax.jit(sub.observables)
@@ -19,33 +17,23 @@ measure = jax.jit(sub.observables)
 def mixed_root(model, T, mu, sc, charge):
     """Find the intermediate root, which simple mixing tends to leave."""
     guess = jax.tree.map(lambda a, b: 0.4 * a + 0.6 * b, sc, charge)
-    x, unpack = ravel_pytree(guess)
 
-    @jax.jit
-    def fun(z, chemical):
-        step, _, _ = sub.correction(unpack(z), model, T, chemical)
-        return ravel_pytree(step)[0]
+    def step(state, model, T, mu):
+        return sub.correction(state, model, T, mu)[0]
 
-    def solve(chemical, x):
-        sol = root(
-            lambda z: np.asarray(fun(z, chemical)),
-            x,
-            method="krylov",
-            options={"fatol": 1e-11, "maxiter": 40, "jac_options": {"rdiff": 1e-6}},
+    def solve(chemical, start):
+        state, _ = solvers.krylov_root(
+            step, start, model, T, chemical, atol=1e-11, maxiter=40, rdiff=1e-6
         )
-        if not sol.success:
-            raise RuntimeError(sol.message)
-        return sub.solve(
-            model, T, chemical, start=unpack(jnp.asarray(sol.x)), max_steps=0
-        )
+        return sub.solve(model, T, chemical, start=state, max_steps=0)
 
-    result = solve(mu, x)
+    result = solve(mu, guess)
     center = measure(result[0], model, T, mu)
     if min(abs(center["Delta_pi"]), abs(center["rho_s"])) < 0.1:
         raise RuntimeError("Root search missed the mixed branch.")
     # Compare admissible nearby states at the *central* chemical potential.
     for shift in (-0.001, 0.001):
-        other, _, _ = solve(mu + shift, ravel_pytree(result[0])[0])
+        other, _, _ = solve(mu + shift, result[0])
         obs = measure(other, model, T, mu)
         if not (
             obs["grand_potential"] < center["grand_potential"]

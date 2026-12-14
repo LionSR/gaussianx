@@ -5,10 +5,8 @@ from pathlib import Path
 
 import jax
 import numpy as np
-from jax.flatten_util import ravel_pytree
-from scipy.optimize import root
 
-from flowngs import holstein
+from flowngs import holstein, solvers
 from flowngs import two_sublattice as two
 
 T0 = 0.2
@@ -16,67 +14,44 @@ NU = 0.60
 H = 2e-5
 
 
-def solver(example):
-    """Use SciPy only for the matrix-free root search; check the raw equations."""
-    _, unpack = ravel_pytree(example)
+def _fixed_mu(x, model, T, target):
+    state, mu = x
+    return two.fixed_fields(state, model, T, mu), target - mu
 
-    @jax.jit(static_argnames="coordinate")
-    def equations(x, model, T, target, coordinate):
-        y, mu = unpack(x)
-        if coordinate == "mu":
-            step, _, _ = two.correction(y, model, T, mu)
-            result = step, target - mu
-        else:
-            result = two.constrained_correction(
-                y, model, T, mu, target, coordinate=coordinate
-            )
-        return ravel_pytree(result)[0]
 
-    @jax.jit
-    def check(x, model, T):
-        y, mu = unpack(x)
-        _, residual, gap = two.correction(y, model, T, mu)
-        obs = two.observables(y, model, T, mu)
-        return dict(
-            mu=mu,
-            residual=residual,
-            gap=gap,
-            **{
-                key: obs[key]
-                for key in ("filling", "rho_s", "Delta_0", "Delta_pi", "free_energy")
-            },
+@jax.jit
+def check(x, model, T):
+    y, mu = x
+    _, residual, gap = two.correction(y, model, T, mu)
+    obs = two.observables(y, model, T, mu)
+    return dict(
+        mu=mu,
+        residual=residual,
+        gap=gap,
+        **{
+            key: obs[key]
+            for key in ("filling", "rho_s", "Delta_0", "Delta_pi", "free_energy")
+        },
+    )
+
+
+def solve(x, model, T, target, *, coordinate="filling"):
+    """Require both an accurate root and small raw physical errors."""
+    fn = {"filling": two.at_filling, "rho_s": two.at_charge_order, "mu": _fixed_mu}[
+        coordinate
+    ]
+    x, nfev = solvers.krylov_root(
+        fn, x, model, T, target, atol=1e-11, maxiter=35, rdiff=1e-6
+    )
+    row = {k: float(v) for k, v in jax.device_get(check(x, model, T)).items()}
+    err = row[coordinate] - target
+    if not (
+        row["residual"] < 1e-9 and abs(err) < 1e-11 and (T > 0 or row["gap"] > 1e-9)
+    ):
+        raise RuntimeError(
+            f"g={model.g} {T=} {coordinate}={target}: invalid root {row}"
         )
-
-    def solve(x, model, T, target, *, coordinate="filling"):
-        def fun(z):
-            return np.asarray(equations(z, model, T, target, coordinate))
-
-        where = f"g={model.g} {T=} {coordinate}={target}"
-        nfev = 1
-        # Gapped low-T neighbours can already agree to machine precision.
-        if not np.max(np.abs(fun(x))) <= 1e-11:
-            sol = root(
-                fun,
-                x,
-                method="krylov",
-                options={"fatol": 1e-11, "maxiter": 35, "jac_options": {"rdiff": 1e-6}},
-            )
-            if not sol.success:
-                raise RuntimeError(
-                    f"{where}: {sol.message} after {sol.nfev} calls; "
-                    f"last iterate (not accepted): {jax.device_get(check(sol.x, model, T))}"
-                )
-            x = sol.x
-            nfev += sol.nfev
-        row = {k: float(v) for k, v in jax.device_get(check(x, model, T)).items()}
-        err = row[coordinate] - target
-        if not (
-            row["residual"] < 1e-9 and abs(err) < 1e-11 and (T > 0 or row["gap"] > 1e-9)
-        ):
-            raise RuntimeError(f"{where}: invalid root {row}")
-        return x, {**row, "nfev": nfev}
-
-    return solve
+    return x, {**row, "nfev": nfev}
 
 
 def response(solve, model, T, x, center, *, check_mu):
@@ -121,8 +96,7 @@ def anchors():
     cdw = two.solve(model, T0, mu, pairing=0.0, staggered=1.0, tol=1e-11)[0]
     sc = two.solve(model, T0, mu, pairing=1.0, tol=1e-11)[0]
     mixed = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, cdw, sc)
-    solve = solver((sc, mu))
-    x, sc = (ravel_pytree((s, mu))[0] for s in (mixed, sc))
+    x, sc = (mixed, mu), (sc, mu)
     for i in range(56, 60):
         x, _ = solve(x, model, T0, i / 100)
     starts = [x, x, sc]
@@ -131,8 +105,8 @@ def anchors():
         shift = 2 * (model.g**2 - g**2) / model.omega_b
         model = model._replace(g=g)
         for j, nu in enumerate((0.59, NU, NU)):
-            trial = np.array(starts[j], copy=True)
-            trial[-1] += shift
+            y, u = starts[j]
+            trial = (y, u + shift)
             starts[j], _ = solve(trial, model, T0, nu)
         if g in (5.0, 4.7, 4.3):
             yield model, solve, tuple(starts)

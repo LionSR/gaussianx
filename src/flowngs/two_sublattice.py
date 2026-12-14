@@ -17,7 +17,7 @@ from jax import Array
 
 from . import bosons, dynamics, fermions
 from ._state import VariationalState
-from .holstein import Model
+from .holstein import Model, _displacement_step
 from .transformations import lang_firsov
 
 
@@ -195,6 +195,23 @@ def constrained_correction(
     return step, _constraint(n, model, target, coordinate)
 
 
+def fixed_fields(state, model, T, mu):
+    """Preconditioned field step only, for a root search at fixed μ."""
+    return correction(state, model, T, mu)[0]
+
+
+def at_filling(x, model, T, nu):
+    """Joint root in (state, μ) at fixed filling ν per spin."""
+    state, mu = x
+    return constrained_correction(state, model, T, mu, nu, coordinate="filling")
+
+
+def at_charge_order(x, model, T, rho_s):
+    """Joint root in (state, μ) at fixed signed staggered density."""
+    state, mu = x
+    return constrained_correction(state, model, T, mu, rho_s, coordinate="rho_s")
+
+
 def _constraint(n, model, target, coordinate):
     if coordinate == "filling":
         value = n.mean() / 2
@@ -274,11 +291,7 @@ def _update(state, model, T, mu):
     ref = _reference(state, omega, T)
     raw, A, n = _fields(state, model, mu, ref.rho, ref.F, ref.P)
     residual = dynamics.max_abs(raw)
-    # Freeze P≈I only in the preconditioner; do not invert number-null modes.
-    d, U = jnp.linalg.eigh(A)
-    support = d > jnp.finfo(d.dtype).eps ** 0.75 * omega
-    inv = 0.5 / jnp.where(support, d, jnp.inf)
-    step = -((raw.lam @ U) * inv[..., None, :]) @ U.mT
+    step = _displacement_step(raw.lam, A, omega)
     return replace(raw, lam=step), residual, ref.gap, n
 
 
