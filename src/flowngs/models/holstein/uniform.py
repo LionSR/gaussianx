@@ -12,9 +12,10 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import bosons, driver, fermions
-from .._state import VariationalState
-from ..dynamics import singlet_covariance, singlet_rhs
+from ... import driver
+from ..._state import VariationalState
+from ...dynamics import singlet_covariance, singlet_rhs
+from ...gaussian import bosons, fermions
 from .model import Model
 
 

@@ -5,7 +5,7 @@ import sys
 
 import jax
 
-from flowngs import holstein
+from flowngs.models import holstein
 
 
 def main():

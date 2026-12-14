@@ -1,6 +1,6 @@
 # Phase-resolved pure boson overlaps
 
-[Implementation](../../src/flowngs/overlap.py) · [checks](../../test/variational/test_overlap.py) · [short trajectories](injection.csv) · [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. III B and App. G
+[Implementation](../../src/flowngs/gaussian/overlap.py) · [checks](../../test/variational/test_overlap.py) · [short trajectories](injection.csv) · [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. III B and App. G
 
 From the FlowNGS root with the package installed:
 

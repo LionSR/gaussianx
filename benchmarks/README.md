@@ -31,7 +31,7 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | 1, S1–S2 | [48-site modes, exchange and couplings](ions/README.md), [panels](ions/free.pdf) | Diagnostic conventions shown separately; the plotted frequency scale is not explained by the literal S13 frequencies. |
-| 2, S3 | [Energy and string contractions](../src/flowngs/ions.py) checked on supplied number-conserving covariance matrices | Not a paired, optimized ground state. The interacting phase boundaries and size convergence remain open. |
+| 2, S3 | [Energy and string contractions](../src/flowngs/models/ions.py) checked on supplied number-conserving covariance matrices | Not a paired, optimized ground state. The interacting phase boundaries and size convergence remain open. |
 | 3, S4 | Frozen-state density, pair and lattice correlations | The main comparison uses independent DMRG, not Gaussian optimization. Neither the DMRG comparison nor the paired NGS scan is reproduced. |
 | S5–S6 | Structure factors and displacement observables | Need converged states and size-dependent fits; no domain-width result. |
 

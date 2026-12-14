@@ -8,7 +8,7 @@ import optimistix as optx
 from benchmarks.temperature import cuts
 from benchmarks.timing import timed
 from flowngs import dynamics
-from flowngs.holstein import two_sublattice as two
+from flowngs.models.holstein import two_sublattice as two
 
 
 def equations(x, args):

@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import bosons, fermions, overlap
+from ..gaussian import bosons, fermions, overlap
 from ._base import _boson_fields, _EnergyState, _fermion_field, _gradient
 
 

@@ -8,8 +8,9 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import brentq, minimize_scalar
 
-from flowngs import holstein, solvers
-from flowngs.holstein import two_sublattice as two
+from flowngs import solvers
+from flowngs.models import holstein
+from flowngs.models.holstein import two_sublattice as two
 
 T = 0.5
 NU = 0.60

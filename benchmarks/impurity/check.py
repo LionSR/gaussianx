@@ -4,8 +4,8 @@ import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
 
-from flowngs import bosons
-from flowngs import impurity as sb
+from flowngs.gaussian import bosons
+from flowngs.models import impurity as sb
 
 jax.config.update("jax_enable_x64", True)
 

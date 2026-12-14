@@ -6,8 +6,9 @@ import numpy as np
 from numpy.testing import assert_allclose
 from scipy.linalg import block_diag
 
-from flowngs import bosons, fermions, holstein
-from flowngs.holstein import sublattice as sub
+from flowngs.gaussian import bosons, fermions
+from flowngs.models import holstein
+from flowngs.models.holstein import sublattice as sub
 
 
 def check():

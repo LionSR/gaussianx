@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 from jax.scipy.sparse.linalg import gmres
 
-from .dynamics import max_abs
+from ..dynamics import max_abs
 
 
 def _norm(tree):

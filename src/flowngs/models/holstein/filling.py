@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import dynamics
+from ... import dynamics
 from . import uniform as h
 from ._displacement import _stationary_displacement
 

@@ -14,7 +14,7 @@ import scipy
 from benchmarks.polaron import ground
 from benchmarks.timing import timed
 from flowngs import operator
-from flowngs import polaron as llp
+from flowngs.models import polaron as llp
 
 
 @jax.jit

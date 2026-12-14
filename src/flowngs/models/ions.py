@@ -8,7 +8,7 @@ broadcast. Trial states are dressed by exp(i pᵀ lam n), with zero mean p.
 import jax.numpy as jnp
 from jax import Array
 
-from .transformations import lang_firsov
+from ..transformations import lang_firsov
 
 
 def dipolar(N: int) -> Array:

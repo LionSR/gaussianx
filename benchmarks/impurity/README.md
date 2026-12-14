@@ -1,6 +1,6 @@
 # Even-parity Ohmic impurity
 
-[Sec. IV, 1707.05902v1](https://arxiv.org/abs/1707.05902v1), Eqs. (77)–(117). [JAX module](../../src/flowngs/impurity.py), [runner](run.py), [analytic checks](check.py). From the repository root with the editable package and figure dependencies:
+[Sec. IV, 1707.05902v1](https://arxiv.org/abs/1707.05902v1), Eqs. (77)–(117). [JAX module](../../src/flowngs/models/impurity.py), [runner](run.py), [analytic checks](check.py). From the repository root with the editable package and figure dependencies:
 
     .venv/bin/python -B benchmarks/impurity/check.py
     MPLBACKEND=Agg .venv/bin/python -B benchmarks/impurity/run.py scan

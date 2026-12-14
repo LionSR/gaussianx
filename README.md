@@ -32,11 +32,14 @@ Use the short public names, e.g. `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, and
 | Package | Where a new calculation belongs |
 |---|---|
 | [`operator`](src/flowngs/operator/) | Energy and analytic fields: [quadratic](src/flowngs/operator/quadratic.py), [Hubbard](src/flowngs/operator/hubbard.py), [coupled systems and fixed frames](src/flowngs/operator/coupled.py). |
-| [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [spin Slaters](src/flowngs/vqs/slater.py), [product and transformed states](src/flowngs/vqs/composite.py). A moving frame supplies its own [connection](src/flowngs/transformations.py). |
+| [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [spin Slaters](src/flowngs/vqs/slater.py), [product and transformed states](src/flowngs/vqs/composite.py). A moving frame supplies its own [connection](src/flowngs/transformations/). |
 | [`driver`](src/flowngs/driver/) | [Public evolution and relaxation methods](src/flowngs/driver/evolution.py) share [compiled loops](src/flowngs/driver/_loops.py). A new Hamiltonian need not introduce a new driver. |
-| [`holstein`](src/flowngs/holstein/) | One [model](src/flowngs/holstein/model.py); choose [uniform](src/flowngs/holstein/uniform.py), [fixed mean filling](src/flowngs/holstein/filling.py), [folded CDW](src/flowngs/holstein/cdw.py), [two-sublattice Bloch](src/flowngs/holstein/two_sublattice.py), or [dense real space](src/flowngs/holstein/sublattice.py) equations. |
+| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, phase-sensitive overlaps. |
+| [`transformations`](src/flowngs/transformations/) | Unitary frame contract, Lang–Firsov displacements, conditional Weyl shifts and their tangent connections. |
+| [`observable`](src/flowngs/observable/) | Spectra, implicit response and common tangents. |
+| [`models`](src/flowngs/models/) | Specialized reductions: [Holstein](src/flowngs/models/holstein/), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py). |
 
-For specialized Holstein calculations use `from flowngs.holstein import two_sublattice`. The short form `from flowngs import two_sublattice` still returns the same module. For direct dotted imports of `cdw`, `filling`, `sublattice` or `two_sublattice`, insert `holstein.` after `flowngs.`. This development version does not guarantee loading old pickles by private module path.
+Use `from flowngs.models.holstein import two_sublattice` to study competing orders. The short form `from flowngs import two_sublattice` returns the same module. Solver adapters and plotting remain small standalone modules.
 
 ## One Hamiltonian, several variational methods
 
@@ -103,7 +106,7 @@ with jax.enable_x64():
 
 Use `ImaginaryTime(...).run(n)` for a prescribed imaginary-time interval or `GroundState(...).solve(tol=..., max_steps=...)` for pure-state stationarity. A moving gate changes the projected equations; a fixed gate belongs to `InFrame`. The latter is not a fallback for moving real-time dynamics. See [the projection and its limitations](benchmarks/moving_frame/README.md). The optimized `vqs.LangFirsov` singlet chart above is distinct from `transformations.LangFirsov`, which contains only the gate.
 
-For a pure boson Gaussian, `vqs.BosonKet(state, phase)` carries the scalar phase through `RealTime`; `bra.overlap(ket)` returns the complex amplitude. For `BosonKet(Coherent(d))` the state stores only displacement and phase; its overlap is linear in mode count. See [phase-resolved injection](benchmarks/overlap/README.md) and [finite-time spectra](benchmarks/overlap/SPECTRUM.md). `spectra.retarded` transforms a batch of complex return amplitudes without discarding signs or renormalizing. [Fermionic overlaps](src/flowngs/fermion_overlap.py) use oriented Slater orbitals, bipartite pair blocks or full skew Thouless matrices. No routine infers a global phase from covariance. [Ordered Wick moments](src/flowngs/wick.py) apply to the Gaussian reference, after transforming the observable.
+For a pure boson Gaussian, `vqs.BosonKet(state, phase)` carries the scalar phase through `RealTime`; `bra.overlap(ket)` returns the complex amplitude. For `BosonKet(Coherent(d))` the state stores only displacement and phase; its overlap is linear in mode count. See [phase-resolved injection](benchmarks/overlap/README.md) and [finite-time spectra](benchmarks/overlap/SPECTRUM.md). `spectra.retarded` transforms a batch of complex return amplitudes without discarding signs or renormalizing. [Fermionic overlaps](src/flowngs/gaussian/fermion_overlap.py) use oriented Slater orbitals, bipartite pair blocks or full skew Thouless matrices. No routine infers a global phase from covariance. [Ordered Wick moments](src/flowngs/gaussian/wick.py) apply to the Gaussian reference, after transforming the observable.
 
 ### Following a moving frame
 
@@ -120,7 +123,7 @@ with jax.enable_x64():
     )
 ~~~
 
-Use `trajectory` for a [quench](benchmarks/moving_frame/quench.pdf) or an [injection amplitude](benchmarks/overlap/injection.py): the compiled scan stores the selected observables, not the entire covariance trajectory. For thermodynamics [coexistence.crossing](src/flowngs/coexistence.py) accepts two stationary branches and a bracketed scalar solver; [the example](benchmarks/coexistence/tangent.py) supplies SciPy Brent. This host-side scalar search is distinct from the JAX field update.
+Use `trajectory` for a [quench](benchmarks/moving_frame/quench.pdf) or an [injection amplitude](benchmarks/overlap/injection.py): the compiled scan stores the selected observables, not the entire covariance trajectory. For thermodynamics [coexistence.crossing](src/flowngs/observable/coexistence.py) accepts two stationary branches and a bracketed scalar solver; [the example](benchmarks/coexistence/tangent.py) supplies SciPy Brent. This host-side scalar search is distinct from the JAX field update.
 
 ### Figures
 
@@ -173,7 +176,7 @@ The [memory probe](benchmarks/methods/memory.py) stages inputs once, forbids JAX
 | $50\times50$ spinful Holstein at fixed mean filling 0.60 per spin | Follow stationary solutions and re-solve nearby densities independently | [363 temperature points](benchmarks/temperature/README.md) and [Fig. 3(a,b) comparison](benchmarks/temperature/comparison.pdf) distinguish a finite chemical potential increment from a local slope |
 | Half-filled attractive Hubbard model, $50\times50$ | Integrate the Gaussian covariance at fixed temperature and compare to the BCS gap equation and imaginary-time cooling | Pairing scale $T_c/t=0.20558759$ in the Gaussian approximation |
 
-FlowNGS does not enumerate a many-body basis. The [fermion](src/flowngs/fermions.py), [boson](src/flowngs/bosons.py) and [transformation](src/flowngs/transformations.py) functions take arrays with trailing mode axes. They do not select a device or change JAX precision at import. Use `with jax.enable_x64():` for the numerical references. The benchmarks are examples, not additional public APIs.
+FlowNGS does not enumerate a many-body basis. The [fermion](src/flowngs/gaussian/fermions.py), [boson](src/flowngs/gaussian/bosons.py) and [transformation](src/flowngs/transformations/) functions take arrays with trailing mode axes. They do not select a device or change JAX precision at import. Use `with jax.enable_x64():` for the numerical references. The benchmarks are examples, not additional public APIs.
 
 ## Gaussian operations
 
@@ -198,7 +201,7 @@ Use `fermions.majorana_covariance` and `fermions.nambu_covariance` for basis cha
 
 ## Scientific scope
 
-The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/holstein/) is restricted to the homogeneous real singlet branch. Compare it to the [checkerboard and unrestricted real-space solvers](benchmarks/sublattice/README.md) and [restricted common tangent](benchmarks/filling/README.md).
+The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/models/holstein/) is restricted to the homogeneous real singlet branch. Compare it to the [checkerboard and unrestricted real-space solvers](benchmarks/sublattice/README.md) and [restricted common tangent](benchmarks/filling/README.md).
 
 Neural tensor networks and Rényi VMC live in a separate project. Comparisons use matching Hamiltonians, boundaries, units and observables, not a runtime dependency. A thermal Gibbs state and a Rényi optimum are not generally the same state at the same inverse temperature.
 

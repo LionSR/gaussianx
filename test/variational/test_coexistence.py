@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs.coexistence import Tangent, crossing, grand_potential
+from flowngs.observable.coexistence import Tangent, crossing, grand_potential
 
 
 def _branches(mu):

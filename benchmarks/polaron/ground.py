@@ -9,7 +9,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from flowngs import operator, plotting
-from flowngs import polaron as llp
+from flowngs.models import polaron as llp
 
 GTOL = 1e-8
 MAXITER = 1000

@@ -8,8 +8,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from tangent import T, endpoints, measure, mixed_solver
 
-from flowngs import holstein, plotting, solvers
-from flowngs.holstein import two_sublattice as two
+from flowngs import plotting, solvers
+from flowngs.models import holstein
+from flowngs.models.holstein import two_sublattice as two
 
 HERE = Path(__file__).parent
 

@@ -10,8 +10,10 @@ from scipy.optimize import brentq
 
 from benchmarks.coexistence.cuts import NU
 from benchmarks.temperature.cuts import solve
-from flowngs import coexistence, dynamics, holstein
-from flowngs.holstein import two_sublattice as two
+from flowngs import dynamics
+from flowngs.models import holstein
+from flowngs.models.holstein import two_sublattice as two
+from flowngs.observable import coexistence
 
 HERE = Path(__file__).parent
 

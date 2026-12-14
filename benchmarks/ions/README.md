@@ -1,6 +1,6 @@
 # Open ion chain: free modes and frozen-state checks
 
-[Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/flowngs/ions.py) · [calculated panels](free.pdf)
+[Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/flowngs/models/ions.py) · [calculated panels](free.pdf)
 
 From the repository root with FlowNGS and its figures extra installed:
 

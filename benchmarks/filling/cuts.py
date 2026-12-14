@@ -8,8 +8,8 @@ from pathlib import Path
 import jax
 from scipy.optimize import brentq
 
-from flowngs import holstein
-from flowngs.holstein import cdw, filling
+from flowngs.models import holstein
+from flowngs.models.holstein import cdw, filling
 
 
 @lru_cache(maxsize=3)

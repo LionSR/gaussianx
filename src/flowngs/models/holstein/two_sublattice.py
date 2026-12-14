@@ -15,9 +15,10 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import bosons, dynamics, fermions
-from .._state import VariationalState
-from ..transformations import lang_firsov
+from ... import dynamics
+from ..._state import VariationalState
+from ...gaussian import bosons, fermions
+from ...transformations import lang_firsov
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
 
@@ -327,7 +328,7 @@ def density_stiffness(
     No perturbation of the physical equations or rank truncation is involved.
     Options go to response.implicit_jvp. Keep restart static under JIT.
     """
-    from ..response import implicit_jvp
+    from ...observable.response import implicit_jvp
 
     scale = model.hopping.size**0.5
     directions = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=state.h.dtype)

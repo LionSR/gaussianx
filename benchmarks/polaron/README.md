@@ -1,6 +1,6 @@
 # One electron in the Lee–Low–Pines frame
 
-[Shi, Demler & Cirac, Sec. III](https://arxiv.org/abs/1707.05902v1) · [JAX functional](../../src/flowngs/polaron.py) · [summary plot](ground.pdf) · [energies and weights](bands.csv) · [conditional clouds](clouds.csv)
+[Shi, Demler & Cirac, Sec. III](https://arxiv.org/abs/1707.05902v1) · [JAX functional](../../src/flowngs/models/polaron.py) · [summary plot](ground.pdf) · [energies and weights](bands.csv) · [conditional clouds](clouds.csv)
 
 From the repository root with FlowNGS and its figures dependencies installed:
 

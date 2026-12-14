@@ -11,7 +11,7 @@ from scipy.optimize import root
 
 from flowngs import holstein
 from flowngs import two_sublattice as two
-from flowngs.response import implicit_jvp
+from flowngs.observable.response import implicit_jvp
 
 
 def test_implicit_jvp():

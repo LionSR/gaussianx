@@ -1,6 +1,6 @@
 # Vacuum injection to $Tt_0=40$
 
-[Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/flowngs/spectra.py) · [Tests](../../test/variational/test_spectra.py)
+[Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/flowngs/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py)
 
 **The trajectories reach $T=40$; the spectra are not all positive.** At $N=8$ the squeezed SSH calculation has unit signed area but 0.145 negative weight. Refining the step, changing size and testing a window that preserves positivity for exact dynamics do not explain this away. The curves are signed variational estimates, not measured excitation probabilities.
 

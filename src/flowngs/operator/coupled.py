@@ -5,7 +5,7 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from .. import impurity, polaron
+from ..models import impurity, polaron
 from ..vqs import Coherent, NonGaussian
 
 

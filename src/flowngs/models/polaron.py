@@ -12,8 +12,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import bosons, dynamics
-from .vqs import BosonGaussian
+from .. import dynamics
+from ..gaussian import bosons
+from ..vqs import BosonGaussian
 
 
 def _winding(G: Array, D: Array) -> Array:

@@ -10,8 +10,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import bosons, dynamics, fermions
-from .._state import VariationalState
+from ... import dynamics
+from ..._state import VariationalState
+from ...gaussian import bosons, fermions
 from ._displacement import _stationary_displacement
 from .model import Model
 

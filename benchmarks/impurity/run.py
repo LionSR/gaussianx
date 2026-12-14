@@ -8,8 +8,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs import impurity as sb
 from flowngs import plotting
+from flowngs.models import impurity as sb
 
 jax.config.update("jax_enable_x64", True)
 OUT = Path(__file__).parent

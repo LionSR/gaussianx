@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs.fermion_overlap import (
+from flowngs.gaussian.fermion_overlap import (
     bipartite_thouless_overlap,
     slater_overlap,
     thouless_overlap,

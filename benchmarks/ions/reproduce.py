@@ -8,7 +8,8 @@ import numpy as np
 from numpy.testing import assert_allclose
 from scipy.linalg import block_diag
 
-from flowngs import ions, plotting
+from flowngs import plotting
+from flowngs.models import ions
 
 
 def check_states():

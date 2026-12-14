@@ -1,6 +1,6 @@
 # Local response and phase coexistence in the Holstein model
 
-[Figure](charge.pdf) · [Response equations](../../src/flowngs/holstein/two_sublattice.py) · [Constrained roots](charge.csv) · [Temperature scan](softening.csv) · [Common tangents](../coexistence/cuts.csv)
+[Figure](charge.pdf) · [Response equations](../../src/flowngs/models/holstein/two_sublattice.py) · [Constrained roots](charge.csv) · [Temperature scan](softening.csv) · [Common tangents](../coexistence/cuts.csv)
 
 **A positive local slope need not rule out coexistence.** At $g=4.3$, $T=0.50$, $\nu=0.60$, the uniform superconductor responds very strongly to an infinitesimal checkerboard field. Its differential stiffness is small and positive. Yet a mixture of a charge-ordered phase and a superconductor has lower free energy at the same mean filling. These are different tests. We use the real, inversion-even, spin-balanced two-sublattice family of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), periodic $50\times50$, $t=1$, $\omega_b=10$. Energy quantities are in units of $t$.
 
@@ -41,7 +41,7 @@ Over the 44 temperatures $0.20,0.21,\ldots,0.63$ at $g=4.3,\nu=.60$, the measure
 
 ## Common tangents
 
-At each trial $\mu$, independently reoptimize a CDW and a uniform SC, require distinct orders, and solve $\Omega_{\mathrm{CDW}}=\Omega_{\mathrm{SC}}$ by [bracketed crossing](../../src/flowngs/coexistence.py). Neither density is pinned. Check the change of grand-potential ordering on the two sides, positive endpoint density slopes and $\partial_\mu\Omega=-2\nu$ using reoptimized neighbors. At a mean filling inside the interval use the lever rule. The last column compares the candidate mixture to the [tracked stationary branch](../temperature/cuts.csv), not to an exact many-body free energy.
+At each trial $\mu$, independently reoptimize a CDW and a uniform SC, require distinct orders, and solve $\Omega_{\mathrm{CDW}}=\Omega_{\mathrm{SC}}$ by [bracketed crossing](../../src/flowngs/observable/coexistence.py). Neither density is pinned. Check the change of grand-potential ordering on the two sides, positive endpoint density slopes and $\partial_\mu\Omega=-2\nu$ using reoptimized neighbors. At a mean filling inside the interval use the lever rule. The last column compares the candidate mixture to the [tracked stationary branch](../temperature/cuts.csv), not to an exact many-body free energy.
 
 | $g$ | $T$ | $\nu_{\mathrm{CDW}}$ | $\nu_{\mathrm{SC}}$ | SC fraction at .60 | $(f_{\mathrm{branch}}-f_{\mathrm{mix}})/t$ |
 |---:|---:|---:|---:|---:|---:|

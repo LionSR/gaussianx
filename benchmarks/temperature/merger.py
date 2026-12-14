@@ -8,8 +8,8 @@ import numpy as np
 from cuts import solve
 from numpy.testing import assert_allclose
 
-from flowngs import holstein
-from flowngs.holstein import two_sublattice
+from flowngs.models import holstein
+from flowngs.models.holstein import two_sublattice
 
 
 def trace():

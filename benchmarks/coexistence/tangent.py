@@ -8,8 +8,10 @@ import jax
 from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
-from flowngs import coexistence, holstein, solvers
-from flowngs.holstein import two_sublattice as two
+from flowngs import solvers
+from flowngs.models import holstein
+from flowngs.models.holstein import two_sublattice as two
+from flowngs.observable import coexistence
 
 T = 0.2
 TOL = 1e-11

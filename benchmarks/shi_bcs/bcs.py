@@ -11,7 +11,7 @@ from scipy.special import ellipkm1, roots_legendre
 
 from flowngs import plotting
 from flowngs.dynamics import rk4_step, singlet_covariance, singlet_rhs
-from flowngs.fermions import mode_entropy
+from flowngs.gaussian.fermions import mode_entropy
 
 OUT = Path(__file__).resolve().parent
 U = -2.0

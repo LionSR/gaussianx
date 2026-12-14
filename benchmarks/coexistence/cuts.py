@@ -9,7 +9,8 @@ from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
 from benchmarks.coexistence.tangent import TOL, branches
-from flowngs import coexistence, holstein
+from flowngs.models import holstein
+from flowngs.observable import coexistence
 
 HERE = Path(__file__).parent
 NU = 0.60

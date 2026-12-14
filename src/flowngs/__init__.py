@@ -1,24 +1,21 @@
 """Deterministic Gaussian and non-Gaussian calculations in the Shi–Demler–Cirac basis."""
 
 from . import (
-    bosons,
-    coexistence,
     driver,
     dynamics,
-    fermion_overlap,
-    fermions,
-    holstein,
+    gaussian,
+    models,
+    observable,
     operator,
-    overlap,
     plotting,
-    response,
     solvers,
-    spectra,
     transformations,
     vqs,
-    wick,
 )
-from .holstein import cdw, filling, sublattice, two_sublattice
+from .gaussian import bosons, fermion_overlap, fermions, overlap, wick
+from .models import holstein, impurity, ions, polaron
+from .models.holstein import cdw, filling, sublattice, two_sublattice
+from .observable import coexistence, response, spectra
 
 __all__ = [
     "bosons",
@@ -29,10 +26,16 @@ __all__ = [
     "fermion_overlap",
     "fermions",
     "filling",
+    "gaussian",
     "holstein",
+    "impurity",
+    "ions",
+    "models",
+    "observable",
     "operator",
     "overlap",
     "plotting",
+    "polaron",
     "response",
     "solvers",
     "spectra",

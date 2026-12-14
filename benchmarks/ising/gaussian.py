@@ -3,7 +3,7 @@
 import jax
 import jax.numpy as jnp
 
-from flowngs import fermions
+from flowngs.gaussian import fermions
 
 
 def ground_state(L, J, h):

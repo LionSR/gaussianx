@@ -5,7 +5,7 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from .. import fermions
+from ..gaussian import fermions
 from ..vqs import SpinSlater
 
 

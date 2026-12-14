@@ -9,7 +9,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
-from . import bosons
+from ..gaussian import bosons
 
 State = tuple[Array, Array]
 

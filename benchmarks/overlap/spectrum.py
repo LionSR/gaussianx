@@ -11,7 +11,8 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from flowngs import driver, operator, plotting, spectra, vqs
+from flowngs import driver, operator, plotting, vqs
+from flowngs.observable import spectra
 
 T, DT, ETA = 40, 0.02, 0.15  # observation time, sample spacing, damping
 N_FFT = 32768

@@ -13,9 +13,10 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import bosons, dynamics, fermions
-from .._state import VariationalState
-from ..transformations import lang_firsov
+from ... import dynamics
+from ..._state import VariationalState
+from ...gaussian import bosons, fermions
+from ...transformations import lang_firsov
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
 
