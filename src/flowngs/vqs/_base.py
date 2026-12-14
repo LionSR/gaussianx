@@ -1,0 +1,34 @@
+"""Energy expectations, gradients, and Gaussian field projections."""
+
+import jax
+import jax.numpy as jnp
+
+from .._state import VariationalState
+
+
+class _EnergyState(VariationalState):
+    __slots__ = ()
+
+    def expect(self, operator):
+        return operator.energy(self)
+
+
+def _gradient(state, H, T):
+    def objective(y):
+        E = y.expect(H)
+        return E if T is None else E - T * y.entropy()
+
+    return jax.grad(objective)(state)
+
+
+def _boson_fields(grad):
+    G = grad.Gamma_b
+    return 2 * grad.Delta_R, 2 * (G + G.T)
+
+
+def _fermion_field(grad):
+    # JAX uses Re(sum(g δΓ)). Project to Hermitian particle–hole odd fields.
+    g = grad.Gamma_f.conj()
+    g = (g + g.conj().T) / 2
+    n = g.shape[0] // 2
+    return jnp.roll(g.T, (n, n), axis=(0, 1)) - g

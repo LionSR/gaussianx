@@ -9,7 +9,7 @@ import numpy as np
 from tangent import T, endpoints, measure, mixed_solver
 
 from flowngs import holstein, plotting, solvers
-from flowngs import two_sublattice as two
+from flowngs.holstein import two_sublattice as two
 
 HERE = Path(__file__).parent
 

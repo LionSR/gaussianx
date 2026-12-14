@@ -8,8 +8,9 @@ import numpy as np
 from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
-from flowngs import cdw, holstein, solvers
-from flowngs import sublattice as sub
+from flowngs import holstein, solvers
+from flowngs.holstein import cdw
+from flowngs.holstein import sublattice as sub
 
 measure = jax.jit(sub.observables)
 

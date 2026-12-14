@@ -6,7 +6,7 @@ from jax.flatten_util import ravel_pytree
 
 from benchmarks.temperature import cuts
 from benchmarks.timing import timed
-from flowngs import two_sublattice as two
+from flowngs.holstein import two_sublattice as two
 from flowngs.response import implicit_jvp
 
 

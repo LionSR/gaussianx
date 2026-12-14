@@ -1,6 +1,6 @@
 # Competing spinful Holstein fixed points
 
-[Real space](../../src/flowngs/sublattice.py) at fixed chemical potential and [folded CDW](../../src/flowngs/cdw.py) at the symmetric point. See [1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. V, and [1912.11907](https://arxiv.org/abs/1912.11907), Figs. 1, 3 and SM35–47. From the repository root with FlowNGS editable, JAX x64 and SciPy:
+[Real space](../../src/flowngs/holstein/sublattice.py) at fixed chemical potential and [folded CDW](../../src/flowngs/holstein/cdw.py) at the symmetric point. See [1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. V, and [1912.11907](https://arxiv.org/abs/1912.11907), Figs. 1, 3 and SM35–47. From the repository root with FlowNGS editable, JAX x64 and SciPy:
 
 ~~~sh
 .venv/bin/python -B benchmarks/sublattice/checks.py

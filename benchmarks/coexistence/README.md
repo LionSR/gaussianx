@@ -9,7 +9,7 @@ OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python -B benchmarks/coexistence/tang
 python -B -m pytest -q test/variational/test_two_sublattice.py
 ~~~
 
-[Solver](../../src/flowngs/two_sublattice.py) · [Benchmark](tangent.py) · [Stationary data](stationary.csv) · [Dense checks](../../test/variational/test_two_sublattice.py)
+[Solver](../../src/flowngs/holstein/two_sublattice.py) · [Benchmark](tangent.py) · [Stationary data](stationary.csv) · [Dense checks](../../test/variational/test_two_sublattice.py)
 
 ## Result
 

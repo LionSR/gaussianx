@@ -18,14 +18,17 @@ from . import (
     vqs,
     wick,
 )
+from .holstein import cdw, filling, sublattice, two_sublattice
 
 __all__ = [
     "bosons",
+    "cdw",
     "coexistence",
     "driver",
     "dynamics",
     "fermion_overlap",
     "fermions",
+    "filling",
     "holstein",
     "operator",
     "overlap",
@@ -33,7 +36,9 @@ __all__ = [
     "response",
     "solvers",
     "spectra",
+    "sublattice",
     "transformations",
+    "two_sublattice",
     "vqs",
     "wick",
 ]

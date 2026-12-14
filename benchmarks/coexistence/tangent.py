@@ -9,7 +9,7 @@ from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
 from flowngs import coexistence, holstein, solvers
-from flowngs import two_sublattice as two
+from flowngs.holstein import two_sublattice as two
 
 T = 0.2
 TOL = 1e-11

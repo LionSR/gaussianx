@@ -1,6 +1,6 @@
 # Coupled Holstein flow
 
-The [solver](../../src/flowngs/holstein.py) implements the **homogeneous, real singlet** reduction of [Shi, Demler & Cirac, SM43–46](https://arxiv.org/abs/1912.11907). The conditional displacement, fermion pairing, phonon squeezing and both thermal spectra relax together. The calculation uses one Einstein oscillator per site and half filling **in the mean**, not projection to fixed particle number. It is not a comparison of competing CDW and superconducting minima.
+The [solver](../../src/flowngs/holstein/) implements the **homogeneous, real singlet** reduction of [Shi, Demler & Cirac, SM43–46](https://arxiv.org/abs/1912.11907). The conditional displacement, fermion pairing, phonon squeezing and both thermal spectra relax together. The calculation uses one Einstein oscillator per site and half filling **in the mean**, not projection to fixed particle number. It is not a comparison of competing CDW and superconducting minima.
 
 ~~~python
 import jax

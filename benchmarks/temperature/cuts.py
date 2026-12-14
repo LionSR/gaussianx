@@ -7,7 +7,7 @@ import jax
 import numpy as np
 
 from flowngs import holstein, solvers
-from flowngs import two_sublattice as two
+from flowngs.holstein import two_sublattice as two
 
 T0 = 0.2
 NU = 0.60

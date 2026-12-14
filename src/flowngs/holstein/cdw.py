@@ -10,9 +10,10 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import bosons, dynamics, fermions
-from ._state import VariationalState
-from .holstein import Model, _stationary_displacement
+from .. import bosons, dynamics, fermions
+from .._state import VariationalState
+from ._displacement import _stationary_displacement
+from .model import Model
 
 
 @jax.tree_util.register_dataclass

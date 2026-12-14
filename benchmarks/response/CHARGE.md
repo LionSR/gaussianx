@@ -1,6 +1,6 @@
 # Local response and phase coexistence in the Holstein model
 
-[Figure](charge.pdf) · [Response equations](../../src/flowngs/two_sublattice.py) · [Constrained roots](charge.csv) · [Temperature scan](softening.csv) · [Common tangents](../coexistence/cuts.csv)
+[Figure](charge.pdf) · [Response equations](../../src/flowngs/holstein/two_sublattice.py) · [Constrained roots](charge.csv) · [Temperature scan](softening.csv) · [Common tangents](../coexistence/cuts.csv)
 
 **A positive local slope need not rule out coexistence.** At $g=4.3$, $T=0.50$, $\nu=0.60$, the uniform superconductor responds very strongly to an infinitesimal checkerboard field. Its differential stiffness is small and positive. Yet a mixture of a charge-ordered phase and a superconductor has lower free energy at the same mean filling. These are different tests. We use the real, inversion-even, spin-balanced two-sublattice family of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), periodic $50\times50$, $t=1$, $\omega_b=10$. Energy quantities are in units of $t$.
 

@@ -2,7 +2,7 @@
 
 [Checkerboard response and six common tangents](CHARGE.md) · [Comparison figure](charge.pdf)
 
-[Replay](matched.py) · [Implicit JVP](../../src/flowngs/response.py) · [Bloch equations](../../src/flowngs/two_sublattice.py)
+[Replay](matched.py) · [Implicit JVP](../../src/flowngs/response.py) · [Bloch equations](../../src/flowngs/holstein/two_sublattice.py)
 
 From the FlowNGS root (JAX and SciPy installed):
 

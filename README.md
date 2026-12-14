@@ -25,9 +25,22 @@ uv pip install -e '.[figures]'
 .venv/bin/python benchmarks/shi_bcs/bcs.py
 ~~~
 
+## Package map
+
+Use the short public names, e.g. `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, and `ng.driver.GroundState`. The files below separate implementations; there is no forwarding layer in the JAX computation.
+
+| Package | Where a new calculation belongs |
+|---|---|
+| [`operator`](src/flowngs/operator/) | Energy and analytic fields: [quadratic](src/flowngs/operator/quadratic.py), [Hubbard](src/flowngs/operator/hubbard.py), [coupled systems and fixed frames](src/flowngs/operator/coupled.py). |
+| [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [spin Slaters](src/flowngs/vqs/slater.py), [product and transformed states](src/flowngs/vqs/composite.py). A moving frame supplies its own [connection](src/flowngs/transformations.py). |
+| [`driver`](src/flowngs/driver/) | [Public evolution and relaxation methods](src/flowngs/driver/evolution.py) share [compiled loops](src/flowngs/driver/_loops.py). A new Hamiltonian need not introduce a new driver. |
+| [`holstein`](src/flowngs/holstein/) | One [model](src/flowngs/holstein/model.py); choose [uniform](src/flowngs/holstein/uniform.py), [fixed mean filling](src/flowngs/holstein/filling.py), [folded CDW](src/flowngs/holstein/cdw.py), [two-sublattice Bloch](src/flowngs/holstein/two_sublattice.py), or [dense real space](src/flowngs/holstein/sublattice.py) equations. |
+
+For specialized Holstein calculations use `from flowngs.holstein import two_sublattice`. The short form `from flowngs import two_sublattice` still returns the same module. For direct dotted imports of `cdw`, `filling`, `sublattice` or `two_sublattice`, insert `holstein.` after `flowngs.`. This development version does not guarantee loading old pickles by private module path.
+
 ## One Hamiltonian, several variational methods
 
-Use [`flowngs.operator`](src/flowngs/operator.py) to specify the Hamiltonian, [`flowngs.vqs`](src/flowngs/vqs.py) to choose the variational state and [`flowngs.driver`](src/flowngs/driver.py) to evolve it. These are independent choices within a compatible physical sector. The interface borrows NetKet's organization, not its sampling machinery. A driver returns a **new state**. By default the initial state can be reused. `state.expect(H)` is the total energy, not the energy per site.
+Use [`flowngs.operator`](src/flowngs/operator/) to specify the Hamiltonian, [`flowngs.vqs`](src/flowngs/vqs/) to choose the variational state and [`flowngs.driver`](src/flowngs/driver/) to evolve it. These are independent choices within a compatible physical sector. The interface borrows NetKet's organization, not its sampling machinery. A driver returns a **new state**. By default the initial state can be reused. `state.expect(H)` is the total energy, not the energy per site.
 
 ~~~python
 import jax
@@ -185,7 +198,7 @@ Use `fermions.majorana_covariance` and `fermions.nambu_covariance` for basis cha
 
 ## Scientific scope
 
-The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/holstein.py) is restricted to the homogeneous real singlet branch. Compare it to the [checkerboard and unrestricted real-space solvers](benchmarks/sublattice/README.md) and [restricted common tangent](benchmarks/filling/README.md).
+The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/holstein/) is restricted to the homogeneous real singlet branch. Compare it to the [checkerboard and unrestricted real-space solvers](benchmarks/sublattice/README.md) and [restricted common tangent](benchmarks/filling/README.md).
 
 Neural tensor networks and Rényi VMC live in a separate project. Comparisons use matching Hamiltonians, boundaries, units and observables, not a runtime dependency. A thermal Gibbs state and a Rényi optimum are not generally the same state at the same inverse temperature.
 

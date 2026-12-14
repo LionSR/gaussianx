@@ -11,8 +11,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from . import dynamics
-from . import holstein as h
+from .. import dynamics
+from . import uniform as h
+from ._displacement import _stationary_displacement
 
 
 def _chemical_potential(Delta, xi, T, filling):
@@ -69,7 +70,7 @@ def _correction(state, model, T, filling):
     D_b = jnp.sqrt(omega_b * Omega_p) / T
     # K_q = ∂E_kin/∂(P_q λ_q²); evaluating it directly also works at λ_q=0.
     K = jnp.sum(bond) - jnp.fft.fftn(bond).real
-    target = h._stationary_displacement(model, D, P, K)
+    target = _stationary_displacement(model, D, P, K)
     diff = jax.tree.map(jnp.subtract, h.State(q, squeeze, target, D_b), state)
     # Test the current (possibly mixed) state, not the frozen-field target.
     achieved = (1 - jnp.mean(r[1])) / 2
