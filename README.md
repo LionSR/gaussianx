@@ -4,6 +4,8 @@ Deterministic Gaussian and non-Gaussian variational physics in JAX. The starting
 
 [Three-paper reproduction guide](benchmarks/README.md) · [Notation](NOTATION.md) · [BCS figure](benchmarks/shi_bcs/fig2.pdf) · [Coupled Holstein flow](benchmarks/holstein/README.md) · [Ising cross-benchmark](benchmarks/ising/README.md)
 
+[Numerical methods](benchmarks/methods/SOLVERS.md) · [Adaptive evolution](benchmarks/methods/adaptive.py) · [Differentiable continuation](benchmarks/response/continuation.py)
+
 ## Start here
 
 From the repository root, using Python 3.14:
@@ -113,7 +115,7 @@ Use `with ng.plotting.style():` when creating and saving a figure. The context r
 
 ### Stationary response
 
-Given a verified branch root $F(x,p)=0$, §response.implicit_jvp(F, x, p, dp)§ returns the tangent, the linear residual and a convergence flag. It linearizes the stationary equation once and uses JAX GMRES on the original PyTrees. Check the flag: a small residual does not bound the derivative error near a singular root. This is not a derivative of a minimizer selected across a phase transition. See the [finite-temperature branch comparison](benchmarks/response/README.md) for positive-temperature matrix derivatives at repeated eigenvalues.
+Given a verified branch root $F(x,p)=0$, `response.implicit_jvp(F, x, p, dp)` returns the tangent, the linear residual and a convergence flag. It linearizes the stationary equation once and uses JAX GMRES on the original PyTrees. Check the flag: a small residual does not bound the derivative error near a singular root. This is not a derivative of a minimizer selected across a phase transition. See the [finite-temperature branch comparison](benchmarks/response/README.md) for positive-temperature matrix derivatives at repeated eigenvalues.
 
 ## Parameters, differentiation and memory
 

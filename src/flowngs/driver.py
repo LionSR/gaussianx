@@ -10,6 +10,16 @@ import jax.numpy as jnp
 from .dynamics import max_abs, rk4_step
 
 
+def _hamiltonian_flow(t, state, args):
+    H, _ = args
+    return state.real_time_rhs(H)
+
+
+def _descent(t, state, args):
+    H, _, *params = args
+    return state.imaginary_time_rhs(H, *params)
+
+
 def _step(rhs, state, dt, args, *, velocity=None):
     z = rk4_step(rhs, state, dt, *args, k1=velocity)
     return z.retract() if hasattr(z, "retract") else z
@@ -133,6 +143,36 @@ class _Driver[S]:
             stride,
             observe,
             *self._args(),
+        )
+
+    def diffeqsolve(self, solver, *, t1, **options):
+        """Integrate from 0 to t1 with Diffrax, returning its native Solution.
+
+        Use the driver's dt as dt0. Supply the Diffrax solver, step-size
+        controller, SaveAt and other options directly. For SaveAt.fn the
+        arguments are (H, initial_state[, T]); use this dynamic initial
+        state for overlaps rather than capturing large arrays in closures.
+
+        Requires the solvers extra. Charts requiring a retraction after
+        every accepted step are unsupported: dense output is not a retraction.
+        """
+        import diffrax
+
+        state = self._initial_state()
+        if hasattr(state, "retract"):
+            raise TypeError(
+                "This chart requires a per-step retraction; use run or trajectory."
+            )
+        field = _hamiltonian_flow if self._real_time else _descent
+        return diffrax.diffeqsolve(
+            diffrax.ODETerm(field),
+            solver,
+            t0=0.0,
+            t1=t1,
+            dt0=self.dt,
+            y0=state,
+            args=(self.hamiltonian, state, *self._args()),
+            **options,
         )
 
     def _rhs(self, state):
