@@ -9,8 +9,6 @@ from scipy.linalg import expm
 from flowngs import bosons, dynamics
 from flowngs import polaron as llp
 
-jax.config.update("jax_enable_x64", True)
-
 
 def site_energy(d, G, k, g, ssh):
     # Integrate ψ*(x)ψ_shifted(x) in the position representation, with
@@ -132,5 +130,6 @@ def quench():
 
 
 if __name__ == "__main__":
-    checks()
-    quench()
+    with jax.enable_x64():
+        checks()
+        quench()

@@ -6,10 +6,14 @@ exclude phonon zero point. Use x64 for variational work.
 """
 
 from math import isqrt
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+
+from . import bosons, dynamics
+from .vqs import BosonGaussian
 
 
 def _winding(G: Array, D: Array) -> Array:
@@ -121,6 +125,14 @@ def cloud(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array]:
     return rotate(Delta_R), rotate(rotate(Gamma_b).T).T
 
 
+def stationary_seed(n: int, *, atomic_g=0.0, omega=0.5) -> Array:
+    """Vacuum chart coordinates, or the t₀=0 Holstein minimum at atomic_g."""
+    if n < 1:
+        raise ValueError("Expected at least one phonon mode.")
+    d = -2 * atomic_g / (omega * jnp.sqrt(n))
+    return jnp.zeros(n * (n + 3) // 2).at[:n].set(d)
+
+
 def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
     """Pure real wavefunction chart (SSH after a π/2 oscillator rotation).
 
@@ -129,6 +141,8 @@ def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
     quadrature is x for Holstein and p for SSH. No mixed xp block here.
     """
     n = (isqrt(9 + 8 * params.size) - 3) // 2
+    if params.ndim != 1 or n < 1 or n * (n + 3) // 2 != params.size:
+        raise ValueError("Expected a vector of N(N+3)/2 real chart coordinates.")
     i, j = jnp.tril_indices(n)
     z = params[n:]
     L = jnp.zeros((n, n)).at[i, j].set(jnp.where(i == j, jnp.exp(z), z))
@@ -148,3 +162,53 @@ def stationary_energy(params: Array, k, g, ssh=False, omega=0.5, t0=1.0) -> Arra
     # Always put the active coordinates first inside the fast path.
     d, G = stationary_state(params)
     return _energy(d, G, k, g, ssh, omega, t0, real_chart=True)
+
+
+# Joint evaluation for optimizers taking a (value, gradient) callable.
+stationary_value_and_grad = jax.jit(jax.value_and_grad(stationary_energy))
+
+
+class Diagnostics(NamedTuple):
+    """Unrestricted energy, observables and maximum absolute defects."""
+
+    energy: Array
+    Z: Array
+    n_squeezed: Array
+    rhs_max: Array
+    purity_error: Array
+    rhs_x: Array
+    rhs_p: Array
+    rhs_xp: Array
+
+
+@jax.jit
+def diagnostics(state: BosonGaussian, H) -> Diagnostics:
+    """Test a pure Gaussian in the full LLP sector H (operator.Polaron).
+
+    Project *before* reducing either equation to a norm. In particular,
+    neither the conjugate mean nor the mixed covariance is fixed here.
+    Compile energy and velocity together to share the determinant phase.
+    """
+    if not isinstance(state, BosonGaussian):
+        raise TypeError("Unrestricted stationarity requires a BosonGaussian.")
+    d, G = state.Delta_R, state.Gamma_b
+    n = d.size // 2
+    E = state.expect(H)
+    rhs = state.imaginary_time_rhs(H)
+    sigma = bosons._apply_sigma(jnp.eye(d.size, dtype=G.dtype))
+    return Diagnostics(
+        E,
+        residue(d, G),
+        (G.trace() - d.size) / 4,
+        dynamics.max_abs(rhs),
+        dynamics.max_abs(G @ bosons._apply_sigma(G) - sigma),
+        dynamics.max_abs(rhs.Delta_R[:n]),
+        dynamics.max_abs(rhs.Delta_R[n:]),
+        dynamics.max_abs((rhs.Gamma_b[:n, n:], rhs.Gamma_b[n:, :n])),
+    )
+
+
+@jax.jit
+def stationary_diagnostics(params: Array, H) -> Diagnostics:
+    """Independently check the fast chart objective at a candidate minimum."""
+    return diagnostics(BosonGaussian(*stationary_state(params, H.ssh)), H)

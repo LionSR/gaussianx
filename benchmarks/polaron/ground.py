@@ -5,78 +5,87 @@ import csv
 from pathlib import Path
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import minimize
 
-from flowngs import bosons, plotting
+from flowngs import operator, plotting
 from flowngs import polaron as llp
 
-jax.config.update("jax_enable_x64", True)
-objective = jax.jit(jax.value_and_grad(llp.stationary_energy))
+GTOL = 1e-8
+MAXITER = 1000
+
+
+def scipy_solve(seed, k, g, ssh):
+    return minimize(
+        llp.stationary_value_and_grad,
+        np.asarray(seed),
+        args=(k, g, ssh),
+        jac=True,
+        method="L-BFGS-B",
+        options={"ftol": 1e-14, "gtol": GTOL, "maxiter": MAXITER, "maxls": 80},
+    )
+
+
+def physical(d, value):
+    """Independent of the optimizer's stopping criterion."""
+    return (
+        np.isfinite(d).all()
+        and abs(d.energy - value) < 1e-10
+        and 0 <= d.Z <= 1 + 1e-10
+        and d.n_squeezed >= -1e-10
+        and d.rhs_max < 5e-5
+        and d.purity_error < 1e-10
+    )
+
+
+def status(success, valid):
+    if success and valid:
+        return "OK"
+    return f"FAILED solver={bool(success)} physical={bool(valid)}"
+
+
+def solve(n, k, g, ssh, previous=None, *, observe=None):
+    H = operator.Polaron(k, g, ssh)
+    seeds = {"vacuum": llp.stationary_seed(n)}
+    if previous is not None:
+        seeds["previous"] = previous
+    elif not ssh:
+        seeds["atomic"] = llp.stationary_seed(n, atomic_g=g)
+
+    candidates = []
+    for name, seed in seeds.items():
+        r = scipy_solve(seed, k, g, ssh)
+        d = jax.device_get(llp.stationary_diagnostics(r.x, H))
+        grad = np.max(abs(r.jac))
+        valid = np.isfinite(grad) and np.isfinite(r.x).all() and physical(d, r.fun)
+        if observe is not None:
+            observe(H, name, seed, r)
+        else:
+            print(
+                f"{n} {'SSH' if ssh else 'Holstein'} g={g:g} k={k:.6g} {name} "
+                f"{status(r.success, valid)} E={d.energy:.14g} Z={d.Z:.8g} "
+                f"dE={d.energy - r.fun:.3g} grad={grad:.3g} rhs={d.rhs_max:.3g} "
+                f"x={d.rhs_x:.3g} p={d.rhs_p:.3g} xp={d.rhs_xp:.3g} "
+                f"purity={d.purity_error:.3g} nit={r.nit} nfev={r.nfev} {r.message}",
+                flush=True,
+            )
+        if r.success and valid:
+            candidates.append((r, d))
+    if len(candidates) != len(seeds):
+        raise RuntimeError(f"Not all seeds passed at {n=}, {H}")
+
+    best, d = min(candidates, key=lambda pair: pair[0].fun)
+    spread = max(r.fun for r, _ in candidates) - best.fun
+    return best.x, [d.energy, d.Z, d.n_squeezed, d.rhs_max, d.purity_error, spread]
 
 
 @jax.jit
-def diagnostics(params, k, g, ssh):
-    d, G = llp.stationary_state(params, ssh)
-    E, h, H = llp.fields(d, G, k, g, ssh)
-    residual = jnp.maximum(
-        jnp.max(abs(G @ h)), jnp.max(abs(bosons.imaginary_time_rhs(G, H)))
-    )
-    sigma = (
-        jnp.roll(jnp.eye(d.size), d.size // 2, axis=1).at[d.size // 2 :].multiply(-1)
-    )
-    purity = jnp.max(abs(G @ sigma @ G - sigma))
-    return (
-        E,
-        llp.residue(d, G),
-        (G.trace() - d.size) / 4,
-        residual,
-        purity,
-    ), llp.cloud(d, G)
+def profile(params, ssh):
+    return llp.cloud(*llp.stationary_state(params, ssh))
 
 
-def solve(n, k, g, ssh, previous=None):
-    seeds = [np.zeros(n * (n + 3) // 2)]
-    if previous is not None:
-        seeds.append(previous)
-    elif not ssh:
-        atomic = seeds[0].copy()
-        atomic[:n] = -4 * g / np.sqrt(n)
-        seeds.append(atomic)
-    results = [
-        minimize(
-            objective,
-            seed,
-            args=(k, g, ssh),
-            jac=True,
-            method="L-BFGS-B",
-            options={"ftol": 1e-14, "gtol": 1e-8, "maxiter": 1000, "maxls": 80},
-        )
-        for seed in seeds
-    ]
-    result = min(results, key=lambda res: res.fun)
-    values, cloud = diagnostics(result.x, k, g, ssh)
-    E, Z, squeeze, residual, purity = map(float, values)
-    if (
-        not result.success
-        or not abs(E - result.fun) < 1e-10
-        or not residual < 5e-5
-        or not purity < 1e-10
-    ):
-        raise RuntimeError(n, k, g, ssh, result.message, E, residual, purity)
-    print(
-        f"{n:2d} {'SSH' if ssh else 'Holstein':8} g={g:5.2f} k={k:6.3f} E={E:12.8f} Z={Z:10.7f} rhs={residual:.2g}",
-        flush=True,
-    )
-    return (
-        result.x,
-        [E, Z, squeeze, residual, purity, max(r.fun for r in results) - E],
-        tuple(map(np.asarray, cloud)),
-    )
-
-
-def scan(n, output, pilot):
+def scan(n, output, pilot, *, observe=None):
+    """Only SciPy selects continuations. An observer sees each named input and result."""
     rows, clouds = [], []
     for ssh in (False, True):
         for g in [1.0] if pilot else [0.5, 1.0, 1.5, 2.0]:
@@ -87,15 +96,16 @@ def scan(n, output, pilot):
                 else [0.0, np.pi / 4, 0.88, np.pi / 2, 3 * np.pi / 4, np.pi]
             )
             for k in momenta:
-                previous, values, (d, G) = solve(n, k, g, ssh, previous)
+                previous, values = solve(n, k, g, ssh, previous, observe=observe)
                 key = ["SSH" if ssh else "Holstein", g, k]
                 rows.append([*key, *values])
-                if (ssh, g, k) in [
+                if output is not None and (ssh, g, k) in [
                     (False, 1.0, 0.0),
                     (False, 1.0, np.pi / 2),
                     (True, 0.5, 0.0),
                     (True, 1.0, 0.88),
                 ]:
+                    d, G = jax.device_get(profile(previous, ssh))
                     for i in range(-n // 2, n - n // 2):
                         j = i % n
                         clouds.append(
@@ -112,8 +122,9 @@ def scan(n, output, pilot):
         for g in np.arange(1, 17) / 8:
             if g in (0.5, 1.0, 1.5, 2.0):
                 continue
-            _, values, _ = solve(n, 0.0, float(g), False)
+            _, values = solve(n, 0.0, float(g), False, observe=observe)
             rows.append(["Holstein", g, 0.0, *values])
+    if not pilot and output is not None:
         output.mkdir(exist_ok=True, parents=True)
         for name, columns, data in [
             (
@@ -246,4 +257,5 @@ if __name__ == "__main__":
     if args.plot:
         plot(args.plot)
     else:
-        scan(50 if args.target else 8, args.target, not args.target)
+        with jax.enable_x64():
+            scan(50 if args.target else 8, args.target, not args.target)

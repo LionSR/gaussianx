@@ -8,8 +8,9 @@ From the repository root with FlowNGS and its figures dependencies installed:
 e=benchmarks/polaron
 .venv/bin/python -B "$e/check.py"               # analytic checks and short RK4 pilot
 .venv/bin/python -B "$e/ground.py"              # N=8 pilot
-.venv/bin/python -B "$e/ground.py" --target "$e" # N=50, regenerate CSVs
-.venv/bin/python -B "$e/ground.py" --plot "$e"   # render from CSVs
+out=$(mktemp -d)
+.venv/bin/python -B "$e/ground.py" --target "$out" # N=50 in scratch
+.venv/bin/python -B "$e/ground.py" --plot "$out"   # render scratch CSVs
 ```
 
 ## What was computed
@@ -40,7 +41,28 @@ Then $u=e^{-ik}\langle T\rangle$. In Eq. (56) the two SSH insertions combine to 
 
 Instead of integrating imaginary time, L-BFGS-B minimizes a real-wavefunction chart: in momentum Fock space the Holstein coefficients are real and a quarter turn makes SSH real. Only $x$ means (SSH: $p$ means) vary, with full active covariance $LL^T$ and inverse conjugate covariance, no mixed block. This enforces purity but does not search for symmetry-breaking complex solutions. `n_squeezed` is $(\mathrm{tr}\,\Gamma_b-2N)/4$, excluding coherent phonons. For the four clouds it is 0.130, 0.287, 0.096 and 2.089 respectively.
 
-Start at vacuum and also try continuation from the preceding momentum, or the atomic displacement for Holstein at zero. Retain the lower energy. `seed_spread` is the difference of final objectives (roundoff possible; zero by construction with only one start at SSH $k=0$). Differences reach 0.932 for SSH, so local minima matter. Check the winning solution in the **unrestricted** covariance functional. Maximum absolute entry over both imaginary-time right-hand sides (E28) was below $2.9\times10^{-6}$; maximum purity defect $|\Gamma_b\sigma\Gamma_b-\sigma|$ below $2.4\times10^{-15}$. Stationarity does not certify stability or global optimality.
+### Reusing the stationary calculation
+
+`ground.py` scopes x64 to its command line. In other callers, enable x64 before constructing the seed. For example:
+
+```python
+import jax
+from flowngs import operator, polaron as llp
+
+with jax.enable_x64():
+    H = operator.Polaron(k=0.88, g=1.0, ssh=True)
+    z = llp.stationary_seed(50)  # vacuum, not an optimized point
+    E, grad = llp.stationary_value_and_grad(z, *H)
+    d = llp.stationary_diagnostics(z, H)
+```
+
+Use `stationary_seed(n, atomic_g=g, omega=omega)` for the displaced Holstein atomic limit. `stationary_energy(z, *H)` is the scalar objective. `stationary_diagnostics` decodes the chart and calls `diagnostics(state, H)`, also usable on a general pure `BosonGaussian`. It returns energy, residue, squeezed occupation, full E28 and purity defects, and separate maxima for the two mean velocities and mixed covariance velocity (`rhs_x`, `rhs_p`, `rhs_xp`). These are in momentum-mode coordinates, not site profiles or derivatives with respect to the fixed sector label $k$. The unrestricted expectation and projected equations compile together, sharing the winding calculation.
+
+### Acceptance and replay
+
+Start from vacuum and also try continuation from the preceding momentum, or the atomic displacement for Holstein at zero. **Check every start before ranking.** Require SciPy success, finite coordinates, gradient and diagnostics, physical $Z$ and squeezed occupation to roundoff, chart versus unrestricted energy error below $10^{-10}$, maximum absolute entry of both E28 right-hand sides below $5\times10^{-5}$ and purity defect $\max|\Gamma_b\sigma\Gamma_b-\sigma|$ below $10^{-10}$. A failed start stops the scan after logging that sector; no retry or partial selection. Retain the lower objective. New `seed_spread` is max minus min of the same chart objectives (zero for a single start); the archived CSV used the unrestricted winning energy in the subtraction, hence tiny signed roundoff. Stationarity does not certify stability or global optimality.
+
+A CPU x64 replay passed all 100 starts across 52 sectors. Maximum full RHS was $3.14\times10^{-6}$ ($2.59\times10^{-6}$ for winners), maximum momentum-mean RHS $2.16\times10^{-6}$ or less, and maximum purity defect below $3.53\times10^{-15}$. The inactive mean and both mixed blocks had zero velocity throughout. The local before/after CSVs agreed to printed precision except for the spread subtraction. Against the archived CSVs the largest absolute differences were $1.01\times10^{-11}$ or less in energy, $5.78\times10^{-8}$ in $Z$, $2.30\times10^{-6}$ in squeezed occupation and $7.37\times10^{-8}$ or less anywhere in the four clouds. See the [method comparison](MINIMIZE.md) for termination, timings, a branch difference and two failed line searches.
 
 ## Checks and time limits
 
