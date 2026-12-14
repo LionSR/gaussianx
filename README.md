@@ -6,6 +6,8 @@ Deterministic Gaussian and non-Gaussian variational physics in JAX. The starting
 
 [Charge response vs coexistence](benchmarks/response/CHARGE.md) · [LLP minimizers](benchmarks/polaron/MINIMIZE.md) · [Numerical methods](benchmarks/methods/SOLVERS.md) · [Adaptive evolution](benchmarks/methods/adaptive.py) · [Differentiable continuation](benchmarks/response/continuation.py)
 
+[Examples](examples/README.md) · [Documentation](docs/README.md) · [Coordinates and mixed kernels](docs/coordinates.md) · [Research archive](research/legacy/README.md)
+
 ## Start here
 
 From the repository root, using Python 3.14:
@@ -13,9 +15,9 @@ From the repository root, using Python 3.14:
 ~~~sh
 uv venv --python 3.14
 uv pip install -e .
-.venv/bin/python benchmarks/ising/gaussian.py
-.venv/bin/python benchmarks/holstein/bond.py
-.venv/bin/python benchmarks/holstein/flow.py
+.venv/bin/python examples/oscillator.py
+.venv/bin/python examples/hubbard.py
+.venv/bin/python examples/moving_frame.py
 ~~~
 
 The core requires JAX only. Add `uv pip install -e '.[pfaffian]'` for long fermion strings and general paired overlaps (Fermix); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
@@ -34,10 +36,10 @@ Use the short public names, e.g. `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, and
 | [`operator`](src/flowngs/operator/) | Energy and analytic fields: [quadratic](src/flowngs/operator/quadratic.py), [Hubbard](src/flowngs/operator/hubbard.py), [coupled systems and fixed frames](src/flowngs/operator/coupled.py). |
 | [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [spin Slaters](src/flowngs/vqs/slater.py), [product and transformed states](src/flowngs/vqs/composite.py). A moving frame supplies its own [connection](src/flowngs/transformations/). |
 | [`driver`](src/flowngs/driver/) | [Public evolution and relaxation methods](src/flowngs/driver/evolution.py) share [compiled loops](src/flowngs/driver/_loops.py). A new Hamiltonian need not introduce a new driver. |
-| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, phase-sensitive overlaps. |
-| [`transformations`](src/flowngs/transformations/) | Unitary frame contract, Lang–Firsov displacements, conditional Weyl shifts and their tangent connections. |
+| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, phase-sensitive overlaps and [position kernels](src/flowngs/gaussian/position.py). |
+| [`transformations`](src/flowngs/transformations/) | Unitary frame contract, Lang–Firsov displacements, conditional Weyl shifts, [Jacobian pullbacks](src/flowngs/transformations/coordinates.py) and [rotor maps](src/flowngs/transformations/rotor.py). |
 | [`observable`](src/flowngs/observable/) | Spectra, implicit response and common tangents. |
-| [`models`](src/flowngs/models/) | Specialized reductions: [Holstein](src/flowngs/models/holstein/), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py). |
+| [`models`](src/flowngs/models/) | Specialized reductions: [Holstein](src/flowngs/models/holstein/), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py), [helium pairs](src/flowngs/models/helium.py). |
 
 Use `from flowngs.models.holstein import two_sublattice` to study competing orders. The short form `from flowngs import two_sublattice` returns the same module. Solver adapters and plotting remain small standalone modules.
 
@@ -205,4 +207,4 @@ The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxi
 
 Neural tensor networks and Rényi VMC live in a separate project. Comparisons use matching Hamiltonians, boundaries, units and observables, not a runtime dependency. A thermal Gibbs state and a Rényi optimum are not generally the same state at the same inverse temperature.
 
-**Migration:** the distribution built here is `FlowNGS`, imported as `flowngs`. The historical `netketf/` prototype and previous examples remain in the repository but are not part of this wheel. For the old NetKetF packaging see [the pre-migration revision](https://github.com/LionSR/FlowNGS/tree/b67cf4d84ca4d8cf3057dcce5c961f8e06af968f).
+**Migration:** the distribution built here is `FlowNGS`, imported as `flowngs`. The [archived NetKetF prototype and experiments](research/legacy/README.md) and [original note](docs/notes/README.md) are not part of the wheel. See the [direct import changes](docs/README.md#import-guide). For the old NetKetF packaging see [the pre-migration revision](https://github.com/LionSR/FlowNGS/tree/b67cf4d84ca4d8cf3057dcce5c961f8e06af968f).
