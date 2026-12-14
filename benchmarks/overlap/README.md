@@ -21,7 +21,7 @@ C = overlap.amplitude(a.Delta_R, a.Gamma_b, b.Delta_R, b.Gamma_b, theta_a, theta
 
 Keep the real scalar $\theta$ alongside the moment state, evaluating the rates together at **each** integration stage. See [injection.py](injection.py) for an RK4 example. Both angles default to zero in the overlap; they cannot be inferred from the moments. Use `log_amplitude` for the continuous complex logarithm (including unwrapped phases) or when exponentiating would underflow.
 
-See also the [longer injection and signed spectral comparison](SPECTRUM.md).
+See also the [longer injection and signed spectral comparison](SPECTRUM.md). The [Gram-matrix analysis](GRAM.md) tests whether those returns can come from one unitary group, with harmonic, atomic and zero-coupling controls.
 
 ## Wavefunction and overlap
 
