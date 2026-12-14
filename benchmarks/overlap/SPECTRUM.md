@@ -4,6 +4,8 @@
 
 **The trajectories reach $T=40$; the spectra are not all positive.** At $N=8$ the squeezed SSH calculation has unit signed area but 0.145 negative weight. Refining the step, changing size and testing a window that preserves positivity for exact dynamics do not explain this away. The curves are signed variational estimates, not measured excitation probabilities.
 
+For a separate [comparison at all four published parameters, $N=50$](fig5/README.md), see the [aligned plots](fig5/comparison.pdf).
+
 ## What was injected?
 
 [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. III B, Eqs. (66)–(75) and Fig. 5: add one bare electron to the electron and **phonon vacuum**. In the fixed LLP sector this starts the phonons at $\Delta_R=0$, $\Gamma_b=I$, scalar phase zero. The initial no-electron energy is zero. The [LLP Hamiltonian](../polaron/README.md) excludes phonon zero point, uses hopping $-t_0$ and has post-injection expectation $-2t_0\cos k$, **not** the dressed ground energy. No phase subtraction, ground-state optimization or chemical potential shift.
