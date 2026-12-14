@@ -1,12 +1,13 @@
 """Fixed-number collinear Hartree–Fock baselines at the Table S4 parameters."""
 
-import argparse
-import csv
 import sys
+from itertools import product
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+import tyro
 from numpy.testing import assert_allclose
 
 from flowngs import driver, operator, vqs
@@ -79,26 +80,23 @@ def run(shape, t_prime, seed, steps):
     }
 
 
+def main(large: bool = False, steps: int = 800, seeds: tuple[int, ...] = (42, 43, 44)):
+    """Print one CSV row per case and seed as it finishes.
+
+    Args:
+        large: Also run 16×16 at both t′ values.
+        steps: Imaginary-time steps.
+        seeds: Seeds of the disorder in the starting moments.
+    """
+    cases = [(4, 0.0), *([(16, 0.0), (16, -0.2)] if large else [])]
+    for i, ((Ly, tp), seed) in enumerate(product(cases, seeds)):
+        row = run((16, Ly), tp, seed, steps)
+        pd.DataFrame([row]).to_csv(
+            sys.stdout, header=not i, index=False, lineterminator="\n"
+        )
+        sys.stdout.flush()
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--large", action="store_true", help="Also run 16×16 at both t′ values"
-    )
-    parser.add_argument("--steps", type=int, default=800)
-    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
-    args = parser.parse_args()
-    writer = None
     with jax.enable_x64():
-        cases = [(4, 0.0)]
-        if args.large:
-            cases.extend([(16, 0.0), (16, -0.2)])
-        for Ly, tp in cases:
-            for seed in args.seeds:
-                row = run((16, Ly), tp, seed, args.steps)
-                if writer is None:
-                    writer = csv.DictWriter(
-                        sys.stdout, fieldnames=row, lineterminator="\n"
-                    )
-                    writer.writeheader()
-                writer.writerow(row)
-                sys.stdout.flush()
+        tyro.cli(main)

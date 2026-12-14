@@ -1,12 +1,12 @@
 """Compare N=50 vacuum injection with Shi, Demler & Cirac, arXiv:1707.05902v1 Fig. 5."""
 
-import argparse
-import csv
 from itertools import pairwise
 from pathlib import Path
 
 import jax
 import numpy as np
+import pandas as pd
+import tyro
 from numpy.testing import assert_allclose
 
 from benchmarks.overlap import spectrum
@@ -19,11 +19,6 @@ CASES = {
     "SB": ("ssh05", operator.Polaron(0.0, 0.5, ssh=True)),
     "SR": ("ssh10", operator.Polaron(0.88, 1.0, ssh=True)),
 }
-
-
-def read(name):
-    with (HERE / name).open(newline="") as f:
-        return list(csv.DictReader(f))
 
 
 def fwhm(w, A):
@@ -92,21 +87,20 @@ def write(runs):
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
 
-    with (HERE / "comparison.csv").open("w", newline="") as f:
-        table = csv.DictWriter(f, fieldnames=runs[0][0], lineterminator="\n")
-        table.writeheader()
-        table.writerows(row for row, _, _ in runs)
+    pd.DataFrame([row for row, _, _ in runs]).to_csv(
+        HERE / "comparison.csv", index=False, lineterminator="\n"
+    )
 
-    strokes = read("digitized.csv")
+    strokes = pd.read_csv(HERE / "digitized.csv")
     fig, axes = plt.subplots(2, 4, sharex=True, figsize=(7.4, 3.5))
     for (paper, calc), (row, w, A) in zip(axes.T, runs, strict=True):
-        points = [p for p in strokes if p["series"] == row["series"]]
+        points = strokes[strokes["series"] == row["series"]]
         edges = [
-            [(float(p["omega_t0"]), float(p["A_plot"])) for p in (a, b)]
-            for a, b in pairwise(points)
-            if a["segment"] == b["segment"]
-            and b["link"] in ("C", "D")
-            and a["frame"] == b["frame"] == "0"
+            [(p.omega_t0, p.A_plot) for p in (a, b)]
+            for a, b in pairwise(points.itertuples())
+            if a.segment == b.segment
+            and b.link in ("C", "D")
+            and a.frame == b.frame == 0
         ]
         paper.add_collection(LineCollection(edges, colors=plotting.RUST, linewidths=1))
         paper.errorbar(
@@ -137,14 +131,19 @@ def write(runs):
     plt.close(fig)
 
 
-def main(from_npz):
-    peaks = read("peaks.csv")
+def main(from_npz: Path | None = None):
+    """Compute the four N=50 spectra and compare their tallest peaks.
+
+    Args:
+        from_npz: Test only: replay prior N=50 arrays from this directory.
+    """
+    # Text, so that comparison.csv repeats the readings digit for digit.
+    peaks = pd.read_csv(HERE / "peaks.csv", dtype=str)
     runs = []
     for series, (name, H) in CASES.items():
-        peak = max(
-            (p for p in peaks if p["series"] == series),
-            key=lambda p: float(p["A_plot"]),
-        )
+        peak = peaks.loc[
+            peaks.loc[peaks["series"] == series, "A_plot"].astype(float).idxmax()
+        ]
         assert (float(peak["k"]), float(peak["g_t0"]), peak["model"] == "SSH") == (
             H.k,
             H.g,
@@ -160,12 +159,5 @@ def main(from_npz):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--from-npz",
-        type=Path,
-        help="test only: replay prior N=50 arrays from DIR",
-        metavar="DIR",
-    )
     with jax.enable_x64():
-        main(parser.parse_args().from_npz)
+        tyro.cli(main)

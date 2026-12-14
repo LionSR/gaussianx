@@ -1,12 +1,12 @@
 """Short phase-resolved LLP injection and free-oscillator check, no Fock cutoff."""
 
-import argparse
-import csv
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+import tyro
 
 from flowngs import driver, operator, vqs
 
@@ -83,25 +83,29 @@ def run():
     return rows
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="regenerate injection.csv")
-    args = parser.parse_args()
+def main(write: bool = False):
+    """Run the checks.
+
+    Args:
+        write: Regenerate injection.csv.
+    """
     with jax.enable_x64():
         rows = run()
-    if args.write:
-        with Path(__file__).with_suffix(".csv").open("w", newline="") as f:
-            writer = csv.writer(f, lineterminator="\n")
-            writer.writerow(
-                [
-                    "case",
-                    "t",
-                    "phase",
-                    "Re_C",
-                    "Im_C",
-                    "energy_drift",
-                    "purity_defect",
-                    "step_diff",
-                ]
-            )
-            writer.writerows(rows)
+    if write:
+        columns = [
+            "case",
+            "t",
+            "phase",
+            "Re_C",
+            "Im_C",
+            "energy_drift",
+            "purity_defect",
+            "step_diff",
+        ]
+        pd.DataFrame(rows, columns=columns).to_csv(
+            Path(__file__).with_suffix(".csv"), index=False, lineterminator="\n"
+        )
+
+
+if __name__ == "__main__":
+    tyro.cli(main)

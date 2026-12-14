@@ -1,11 +1,11 @@
 """One-cell SC cuts and the half-filled CDW common tangent, 1912.11907 Figs 1,3."""
 
-import argparse
-import csv
 from functools import cache, lru_cache
 from pathlib import Path
 
 import jax
+import pandas as pd
+import tyro
 from scipy.optimize import brentq
 
 from flowngs.models import holstein
@@ -65,52 +65,49 @@ def coexistence(g=5.0, T=0.2):
     return nu, mu, f_cdw
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--grid",
-        action="store_true",
-        help="Run all three temperature cuts and the density scan",
-    )
-    args = parser.parse_args()
+def main(grid: bool = False):
+    """Solve the tangent, then write each cut as it converges.
+
+    Args:
+        grid: Run all three temperature cuts and the density scan.
+    """
     coexistence()
     points = [(g, 0.2, 0.6) for g in (4.3, 4.7, 5.0)]
-    if args.grid:
+    if grid:
         points.extend((5.0, 0.2, i / 100) for i in range(30, 71, 2) if i != 60)
         points.extend(
             (g, i / 10, 0.6) for g in (4.3, 4.7, 5.0) for i in range(1, 13) if i != 2
         )
-    path = Path(__file__).with_name("grid.csv" if args.grid else "cuts.csv")
-    with path.open("w", newline="") as fp:
-        columns = [
-            "g",
-            "T",
-            "nu",
-            "mu",
-            "energy",
-            "entropy",
-            "free_energy",
-            "pair",
-            "doublon",
-            "displacement",
-            "filling",
-            "f_s",
-            "Delta_dressed",
-            "Delta_0",
-            "iterations",
-            "residual",
-            "kappa",
-            "mu_fd",
-        ]
-        writer = csv.DictWriter(fp, fieldnames=columns, lineterminator="\n")
-        writer.writeheader()
-        for point in points:
-            row = cut(*point)
-            writer.writerow(row)
-            fp.flush()
-            print(point, "μ=", row["mu"], "μ − μ_fd=", row["mu"] - row["mu_fd"])
+    path = Path(__file__).with_name("grid.csv" if grid else "cuts.csv")
+    path.unlink(missing_ok=True)
+    columns = [
+        "g",
+        "T",
+        "nu",
+        "mu",
+        "energy",
+        "entropy",
+        "free_energy",
+        "pair",
+        "doublon",
+        "displacement",
+        "filling",
+        "f_s",
+        "Delta_dressed",
+        "Delta_0",
+        "iterations",
+        "residual",
+        "kappa",
+        "mu_fd",
+    ]
+    for i, point in enumerate(points):
+        row = cut(*point)
+        pd.DataFrame([row], columns=columns).to_csv(
+            path, mode="a", header=not i, index=False, lineterminator="\n"
+        )
+        print(point, "μ=", row["mu"], "μ − μ_fd=", row["mu"] - row["mu_fd"])
 
 
 if __name__ == "__main__":
     with jax.enable_x64():
-        main()
+        tyro.cli(main)

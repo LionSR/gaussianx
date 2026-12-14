@@ -1,10 +1,10 @@
 """Compare a two-phase trial state against the local Fig. 3 branches."""
 
-import csv
 from functools import partial
 from pathlib import Path
 
 import jax
+import pandas as pd
 from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
@@ -63,21 +63,10 @@ def run():
         (5.0, 0.2): (0.25, 0.35),
         (5.0, 0.5): (0.24, 0.35),
     }
-    with (HERE.parent / "temperature" / "cuts.csv").open() as stream:
-        data = {
-            (float(row["g"]), float(row["T"])): row for row in csv.DictReader(stream)
-        }
+    data = pd.read_csv(HERE.parent / "temperature" / "cuts.csv").set_index(["g", "T"])
+    columns = ["free_energy", "free_energy_uniform", "filling", "kappa", "dmu_01"]
     for key, bracket in jobs.items():
-        row = {
-            k: float(data[key][k])
-            for k in (
-                "free_energy",
-                "free_energy_uniform",
-                "filling",
-                "kappa",
-                "dmu_01",
-            )
-        }
+        row = data.loc[key, columns].astype(float).to_dict()
         assert_allclose(row["filling"], NU, atol=1.0e-10, rtol=0)
         yield compare(*key, bracket, row)
 
@@ -85,7 +74,4 @@ def run():
 if __name__ == "__main__":
     with jax.enable_x64():
         rows = list(run())
-    with (HERE / "cuts.csv").open("w", newline="") as stream:
-        w = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
+    pd.DataFrame(rows).to_csv(HERE / "cuts.csv", index=False, lineterminator="\n")

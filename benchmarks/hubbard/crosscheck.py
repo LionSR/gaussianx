@@ -5,12 +5,13 @@ needs to import the other. The signed hopping stencil below is independent
 of the Nambu/Slater operator builders in FlowNGS.
 """
 
-import argparse
 from pathlib import Path
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import tyro
 from numpy.testing import assert_allclose
 
 
@@ -59,10 +60,16 @@ def verify(path):
     assert_allclose(result, energy, atol=1.0e-10, rtol=0.0)
 
 
+def main(action: Literal["export", "verify"], path: Path, /):
+    """Export the orbitals from FlowNGS, or verify their energy in NetKet.
+
+    Args:
+        action: Which side of the transfer to run.
+        path: NPZ file of the orbitals.
+    """
+    (export if action == "export" else verify)(path)
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["export", "verify"])
-    parser.add_argument("path", type=Path)
-    args = parser.parse_args()
     with jax.enable_x64():
-        (export if args.action == "export" else verify)(args.path)
+        tyro.cli(main)

@@ -1,11 +1,11 @@
 """Continue the mixed saddle by staggered density. Run tangent.py first."""
 
-import csv
 from pathlib import Path
 
 import jax
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from tangent import T, endpoints, measure, mixed_solver
 
 from flowngs import plotting, solvers
@@ -148,8 +148,7 @@ if __name__ == "__main__":
         model = holstein.nearest_neighbor((50, 50), 10.0, 5.0)
         rows = sorted(trace(model), key=lambda r: r["filling"])
         figure(rows)
-        with (HERE / "profile.csv").open("w", newline="") as fp:
-            writer = csv.DictWriter(fp, fieldnames=rows[0], lineterminator="\n")
-            writer.writeheader()
-            writer.writerows(rows)
+        pd.DataFrame(rows).to_csv(
+            HERE / "profile.csv", index=False, lineterminator="\n"
+        )
         print(len(rows), rows[0], rows[-1])

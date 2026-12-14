@@ -1,11 +1,11 @@
 """Inverse staggered response at fixed mean filling. See CHARGE.md."""
 
-import csv
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
 from scipy.optimize import brentq, minimize_scalar
 
 from flowngs import solvers
@@ -118,12 +118,8 @@ def relaxed_branch(model):
 
 
 def printed():
-    with (HERE.parent / "temperature" / "fig3_samples.csv").open() as f:
-        return {
-            q["series"]: float(q["value"])
-            for q in csv.DictReader(f)
-            if float(q["T"]) == T and float(q["g"]) == 4.3
-        }
+    q = pd.read_csv(HERE.parent / "temperature" / "fig3_samples.csv")
+    return q[(q["T"] == T) & (q["g"] == 4.3)].set_index("series")["value"]
 
 
 def run():
@@ -208,7 +204,6 @@ def temperatures(center, model):
 if __name__ == "__main__":
     with jax.enable_x64():
         for name, data in zip(("charge", "softening"), run(), strict=True):
-            with (HERE / f"{name}.csv").open("w", newline="") as f:
-                out = csv.DictWriter(f, fieldnames=data[0], lineterminator="\n")
-                out.writeheader()
-                out.writerows(data)
+            pd.DataFrame(data).to_csv(
+                HERE / f"{name}.csv", index=False, lineterminator="\n"
+            )

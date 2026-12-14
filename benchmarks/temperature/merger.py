@@ -1,10 +1,10 @@
 """At g=4.3 follow both checkerboard origins into a uniform solution at T=.50."""
 
-import csv
 from pathlib import Path
 
 import jax
 import numpy as np
+import pandas as pd
 from numpy.testing import assert_allclose
 
 from flowngs.models import holstein
@@ -89,7 +89,6 @@ def trace():
 if __name__ == "__main__":
     with jax.enable_x64():
         rows = trace()
-    with Path(__file__).with_suffix(".csv").open("w", newline="") as f:
-        out = csv.DictWriter(f, fieldnames=rows[0], lineterminator="\n")
-        out.writeheader()
-        out.writerows(rows)
+    pd.DataFrame(rows).to_csv(
+        Path(__file__).with_suffix(".csv"), index=False, lineterminator="\n"
+    )

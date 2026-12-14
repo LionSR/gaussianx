@@ -1,6 +1,5 @@
 """Fig. 1(a) red line: where the uniform ν = 0.60 root loses or gains an order."""
 
-import argparse
 from concurrent.futures import ProcessPoolExecutor
 from functools import cache
 from itertools import pairwise
@@ -8,6 +7,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
+import tyro
 from scipy.optimize import brentq
 
 from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write, x64
@@ -83,11 +83,17 @@ def run(size, couplings, jobs):
         return list(pool.map(heat, [size] * len(couplings), couplings))
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=1, help="worker processes")
-    args = parser.parse_args()
+def main(jobs: int = 1):
+    """Heat the uniform root at each coupling.
+
+    Args:
+        jobs: Worker processes.
+    """
     x64()
     # The published red vertices lie on this grid, with two extra near 4.
     grid = [round(3 + 0.1 * i, 1) for i in range(31)] + [4.32, 4.34]
-    write(HERE / "transitions.csv", run(50, sorted(grid), args.jobs))
+    write(HERE / "transitions.csv", run(50, sorted(grid), jobs))
+
+
+if __name__ == "__main__":
+    tyro.cli(main)

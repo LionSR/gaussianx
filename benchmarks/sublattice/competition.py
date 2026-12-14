@@ -1,10 +1,10 @@
 """Small fixed-μ Holstein comparison and a symmetry-reduced CDW check; stdout CSV."""
 
-import csv
 import sys
 
 import jax
 import numpy as np
+import pandas as pd
 from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
@@ -80,7 +80,6 @@ def difference(mu, model, T):
 
 
 def main():
-    out = csv.writer(sys.stdout, lineterminator="\n")
     names = [
         "filling",
         "rho_s",
@@ -91,7 +90,7 @@ def main():
         "free_energy",
         "grand_potential",
     ]
-    out.writerow(["L", "T", "mu", "branch", "residual", *names])
+    rows = []
     for L, T in [(4, 0.2), (10, 0.0)]:
         model = holstein.nearest_neighbor((L, L), 10.0, 5.0)
 
@@ -116,14 +115,14 @@ def main():
                 results["mixed"] = mixed_root(model, T, mu, sc[0], charge[0])
             for branch, (state, _, residual) in results.items():
                 data = measure(state, model, T, mu)
-                out.writerow(
+                rows.append(
                     [L, T, mu, branch, residual, *[float(data[k]) for k in names]]
                 )
 
     model = holstein.nearest_neighbor((50, 50), 10.0, 5.0)
     state, _, residual = cdw.solve(model, 0.2)
     obs = cdw.observables(state, model, 0.2)
-    out.writerow(
+    rows.append(
         [
             50,
             0.2,
@@ -137,6 +136,10 @@ def main():
             *[float(obs[k]) for k in names[4:-1]],
             float(obs["free_energy"]) + 5,
         ]
+    )
+    columns = ["L", "T", "mu", "branch", "residual", *names]
+    pd.DataFrame(rows, columns=columns).to_csv(
+        sys.stdout, index=False, lineterminator="\n"
     )
 
 

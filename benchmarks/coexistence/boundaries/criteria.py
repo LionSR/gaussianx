@@ -1,7 +1,5 @@
 """Fig. 1(a) at ν = 0.60: three boundary criteria on fixed-temperature cuts."""
 
-import argparse
-import csv
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from itertools import pairwise
@@ -10,6 +8,8 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import pandas as pd
+import tyro
 from scipy.optimize import brentq
 
 from benchmarks.temperature.cuts import T0, seeds
@@ -301,33 +301,29 @@ def run(size, temperatures, jobs):
 
 
 def blue_temperatures():
-    with (HERE / "fig1_blue.csv").open() as stream:
-        return {abs(round(float(r["T_t"]), 4)) for r in csv.DictReader(stream)}
+    return set(pd.read_csv(HERE / "fig1_blue.csv")["T_t"].abs().round(4))
 
 
 def write(path, rows):
-    with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    pd.DataFrame(rows).to_csv(path, index=False, lineterminator="\n")
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=1, help="worker processes")
-    parser.add_argument(
-        "--sizes",
-        type=int,
-        nargs="+",
-        help="even lattice lengths for the size control at three temperatures",
-    )
-    args = parser.parse_args()
+def main(jobs: int = 1, sizes: tuple[int, ...] = ()):
+    """Scan the three criteria.
+
+    Args:
+        jobs: Worker processes.
+        sizes: Even lattice lengths for a size control at three temperatures,
+            in place of the 50 × 50 scan.
+    """
     x64()
-    if args.sizes:
-        rows = [
-            row for size in args.sizes for row in run(size, (0.2, 0.5, 0.8), args.jobs)
-        ]
+    if sizes:
+        rows = [row for size in sizes for row in run(size, (0.2, 0.5, 0.8), jobs)]
         write(HERE / "sizes.csv", rows)
     else:
         grid = {round(0.02 * i, 2) for i in range(52)}
-        write(HERE / "criteria.csv", run(50, grid | blue_temperatures(), args.jobs))
+        write(HERE / "criteria.csv", run(50, grid | blue_temperatures(), jobs))
+
+
+if __name__ == "__main__":
+    tyro.cli(main)
