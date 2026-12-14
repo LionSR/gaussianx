@@ -4,7 +4,6 @@ Run as a script with x64. PFAPACK is a benchmark-only oracle, never a JAX
 callback. All transposes are ordinary transposes, even for complex matrices.
 """
 
-import argparse
 from importlib.metadata import version
 from statistics import median
 from time import perf_counter
@@ -13,6 +12,7 @@ import fermix
 import jax
 import jax.numpy as jnp
 import numpy as np
+import tyro
 from numpy.testing import assert_allclose
 
 
@@ -144,24 +144,23 @@ def check_sparse(*, oracle) -> None:
         assert_allclose(node, 1, atol=1e-12, rtol=0)
 
 
-def main() -> None:
-    """Run the x64 comparison; --native additionally requires PFAPACK's shared library."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--native", action="store_true", help="also time pfapack.ctypes"
-    )
-    args = parser.parse_args()
+def main(native: bool = False) -> None:
+    """Run the x64 comparison.
+
+    Args:
+        native: Also time pfapack.ctypes, which requires PFAPACK's shared library.
+    """
     jax.config.update("jax_enable_x64", True)
     from pfapack.pfaffian import pfaffian
 
-    native = None
-    if args.native:
-        from pfapack.ctypes import pfaffian as native
+    library = None
+    if native:
+        from pfapack.ctypes import pfaffian as library
 
     print(*(f"{p}={version(p)}" for p in ("fermix", "pfapack", "jax", "numpy")))
     probe = np.array([[[0, 1 + 2j], [-1 - 2j, 0]]], dtype=np.complex128)
     print("JAX device:", jax.device_put(probe).device, "| PFAPACK: host CPU")
-    for fn in (pfaffian, native):
+    for fn in (pfaffian, library):
         if fn is not None:
             assert_allclose(pfapack_batch(probe, pfaffian=fn), [1 + 2j])
     print(
@@ -170,9 +169,9 @@ def main() -> None:
     for complex_entries in (False, True):
         for n in (8, 32, 64, 128):
             a = skew_batch(n, complex_entries=complex_entries)
-            compare(a, oracle=pfaffian, native=native)
+            compare(a, oracle=pfaffian, native=library)
     check_sparse(oracle=pfaffian)
 
 
 if __name__ == "__main__":
-    main()
+    tyro.cli(main)

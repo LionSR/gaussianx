@@ -1,6 +1,5 @@
 """Time six vacuum probes or compare all starts of the SciPy reference scan."""
 
-import argparse
 from collections import Counter, defaultdict
 from typing import NamedTuple
 
@@ -10,6 +9,7 @@ import numpy as np
 import optax
 import optimistix as optx
 import scipy
+import tyro
 
 from benchmarks.polaron import ground
 from benchmarks.timing import timed
@@ -116,7 +116,7 @@ def compare(H, seed, reference=None, start="vacuum"):
     return results
 
 
-def matched():
+def all_starts():
     trials = defaultdict(list)
     stops = Counter()
 
@@ -164,14 +164,12 @@ def probes():
     return all(passed)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--matched",
-        action="store_true",
-        help="compare all SciPy starts once, without timing",
-    )
-    args = parser.parse_args()
+def main(matched: bool = False):
+    """Time six vacuum probes.
+
+    Args:
+        matched: Compare all SciPy starts once instead, without timing.
+    """
     print(
         jax.devices(),
         jax.__version__,
@@ -179,11 +177,11 @@ def main():
         optax.__version__,
         optx.__version__,
     )
-    passed = matched() if args.matched else probes()
+    passed = all_starts() if matched else probes()
     if not passed:
         raise SystemExit("Not all minimizations passed. See the individual rows.")
 
 
 if __name__ == "__main__":
     with jax.enable_x64():
-        main()
+        tyro.cli(main)

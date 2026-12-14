@@ -1,7 +1,5 @@
 """Finite-time LLP vacuum injection, arXiv:1707.05902v1 Sec. III B."""
 
-import argparse
-import csv
 from pathlib import Path
 from time import perf_counter
 from typing import NamedTuple
@@ -9,6 +7,8 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+import tyro
 from numpy.testing import assert_allclose
 
 from flowngs import driver, operator, plotting, vqs
@@ -203,16 +203,15 @@ def run():
 
 
 @plotting.style()
-def write(rows, curves):
+def save(rows, curves):
     import matplotlib.pyplot as plt
 
-    with Path(__file__).with_suffix(".csv").open("w", newline="") as f:
-        table = csv.DictWriter(f, fieldnames=rows[0], lineterminator="\n")
-        table.writeheader()
-        for row in rows:
-            table.writerow(
-                {k: f"{v:.10g}" if isinstance(v, float) else v for k, v in row.items()}
-            )
+    pd.DataFrame(rows).to_csv(
+        Path(__file__).with_suffix(".csv"),
+        index=False,
+        lineterminator="\n",
+        float_format="%.10g",
+    )
 
     fig, axes = plt.subplots(1, 2, figsize=(6.3, 2.65))
     fig.suptitle(
@@ -235,11 +234,17 @@ def write(rows, curves):
     plt.close(fig)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="regenerate CSV and PDF")
-    args = parser.parse_args()
+def main(write: bool = False):
+    """Run the controls and both injections.
+
+    Args:
+        write: Regenerate CSV and PDF.
+    """
     with jax.enable_x64():
         rows, curves = run()
-    if args.write:
-        write(rows, curves)
+    if write:
+        save(rows, curves)
+
+
+if __name__ == "__main__":
+    tyro.cli(main)

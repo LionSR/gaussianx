@@ -1,11 +1,11 @@
 """LLP benchmarks, 1707.05902 Sec. III. Run with --help for options."""
 
-import argparse
-import csv
 from pathlib import Path
 
 import jax
 import numpy as np
+import pandas as pd
+import tyro
 from scipy.optimize import minimize
 
 from flowngs import operator, plotting
@@ -144,15 +144,15 @@ def scan(n, output, pilot, *, observe=None):
                 clouds,
             ),
         ]:
-            with (output / f"{name}.csv").open("w", newline="") as stream:
-                writer = csv.writer(stream, lineterminator="\n")
-                writer.writerow(["model", "g", "k", *columns])
-                for model, *row in data:
-                    writer.writerow([model, *[f"{x:.12g}" for x in row]])
+            # The diagnostics are 0-d arrays, which pandas would not format.
+            table = pd.DataFrame(data, columns=["model", "g", "k", *columns])
+            table.set_index("model").astype(float).to_csv(
+                output / f"{name}.csv", lineterminator="\n", float_format="%.12g"
+            )
 
 
 @plotting.style()
-def plot(directory):
+def figure(directory):
     """Summary of the sampled sectors and the four spatial profiles."""
     from matplotlib.figure import Figure
 
@@ -241,21 +241,19 @@ def plot(directory):
     plotting.savepdf(fig, directory / "ground.pdf")
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--target",
-        type=Path,
-        help="write N=50 scans to this directory (default: N=8 pilot only)",
-    )
-    parser.add_argument(
-        "--plot",
-        type=Path,
-        help="plot existing CSVs from this directory instead of solving",
-    )
-    args = parser.parse_args()
-    if args.plot:
-        plot(args.plot)
+def main(target: Path | None = None, plot: Path | None = None):
+    """Solve the N=8 pilot sectors.
+
+    Args:
+        target: Write N=50 scans to this directory instead of the pilot.
+        plot: Plot existing CSVs from this directory instead of solving.
+    """
+    if plot:
+        figure(plot)
     else:
         with jax.enable_x64():
-            scan(50 if args.target else 8, args.target, not args.target)
+            scan(50 if target else 8, target, not target)
+
+
+if __name__ == "__main__":
+    tyro.cli(main)

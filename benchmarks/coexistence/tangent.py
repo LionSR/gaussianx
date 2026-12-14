@@ -1,10 +1,10 @@
 """Shi, Demler & Cirac Fig. 3: fixed-μ stationary branches and common tangent."""
 
-import csv
 import sys
 from functools import partial
 
 import jax
+import pandas as pd
 from numpy.testing import assert_allclose
 from scipy.optimize import brentq
 
@@ -135,9 +135,7 @@ def main():
     assert_allclose(
         rows[-1]["grand_potential"], rows[-2]["grand_potential"], rtol=0, atol=1e-11
     )
-    writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(rows)
+    pd.DataFrame(rows).to_csv(sys.stdout, index=False, lineterminator="\n")
 
 
 if __name__ == "__main__":

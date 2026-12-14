@@ -1,11 +1,11 @@
 """Shi, Demler & Cirac Fig. 2: fixed-T Gaussian flow, ITVM and BCS. t = 1."""
 
-import csv
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
 from scipy.optimize import brentq
 from scipy.special import ellipkm1, roots_legendre
 
@@ -245,21 +245,11 @@ def main():
     print("max errors vs BCS L=50 (gap,f)", np.max(abs(flow[:, :2] - finite), axis=0))
     print("max finite-size differences", np.max(abs(limit - finite), axis=0))
     print("max speed, f increase", *flow[:, 5:].max(axis=0))
-    with (OUT / "fig2.csv").open("w", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(
-            [
-                "method",
-                "T",
-                "gap",
-                "f",
-                "f_shifted",
-                "entropy",
-                "density",
-                "tau",
-                "max_rdot",
-                "max_df",
-            ]
+    # Each method fills a leading part of these columns; the rest stay blank.
+    columns = ["gap", "f", "entropy", "density", "tau", "max_rdot", "max_df"]
+    table = pd.concat(
+        pd.DataFrame(result, columns=columns[: result.shape[1]]).assign(
+            method=name, T=ts
         )
         for name, ts, result in [
             ("FEFVM", T, flow),
@@ -267,10 +257,11 @@ def main():
             ("BCSbulk", T, limit),
             ("ITVM1e-8", T_it, it[0]),
             ("ITVM1e-12", T_it, it[1]),
-        ]:
-            for t, (gap, free, *other) in zip(ts, result):
-                row = [name, t, gap, free, free - U / 4, *other]
-                writer.writerow(row + [""] * (10 - len(row)))
+        ]
+    ).assign(f_shifted=lambda t: t["f"] - U / 4)
+    table[["method", "T", "gap", "f", "f_shifted", *columns[2:]]].to_csv(
+        OUT / "fig2.csv", index=False, lineterminator="\n"
+    )
     plot(T, flow, T_it, it, bulk)
 
 

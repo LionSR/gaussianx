@@ -1,10 +1,10 @@
 """Shi, Demler & Cirac Fig. 3(a,b): stationary cuts, not phase selection."""
 
-import csv
 from pathlib import Path
 
 import jax
 import numpy as np
+import pandas as pd
 
 from flowngs.models import holstein
 from flowngs.models.holstein import branch
@@ -114,7 +114,6 @@ if __name__ == "__main__":
                     keys = "g", "T", "rho_s", "Delta_0", "Delta_pi", "kappa", "dmu_01"
                     print(*(f"{k}={row[k]:.6g}" for k in keys), flush=True)
     rows.sort(key=lambda r: (r["g"], r["T"]))
-    with Path(__file__).with_name("cuts.csv").open("w", newline="") as fp:
-        writer = csv.DictWriter(fp, fieldnames=rows[0], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    pd.DataFrame(rows).to_csv(
+        Path(__file__).with_name("cuts.csv"), index=False, lineterminator="\n"
+    )

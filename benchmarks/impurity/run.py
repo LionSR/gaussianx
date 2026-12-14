@@ -1,12 +1,14 @@
 """Run from the workspace root with .venv/bin/python -B (see README)."""
 
-import argparse
 from functools import partial
 from pathlib import Path
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+import tyro
 
 from flowngs import plotting
 from flowngs.models import impurity as sb
@@ -114,7 +116,7 @@ def dynamics(n):
                 ax.plot(t, series, label=rf"$\alpha={label}$")
             print("final mx, max N_perp:", mx[-1], residual.max())
         for j, time in enumerate(t):
-            params = ["", *label] if cloud else [label, "", ""]
+            params = [None, *label] if cloud else [label, None, None]
             rows.append(
                 [
                     *params,
@@ -122,7 +124,7 @@ def dynamics(n):
                     E[j],
                     mx[j],
                     residual[j],
-                    float(rho[j, 0]) if cloud else "",
+                    float(rho[j, 0]) if cloud else None,
                 ]
             )
     for ax, title in zip(axes[0], ("$m_x$", r"$N_\perp$", "$E(t)-E(0)$")):
@@ -135,14 +137,9 @@ def dynamics(n):
 
 
 def save(name, header, rows):
-    import csv
-
-    with (OUT / f"{name}.csv").open("w", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(header.split(","))
-        writer.writerows(
-            [[f"{v:.11g}" if v != "" else "" for v in row] for row in rows]
-        )
+    pd.DataFrame(rows, columns=header.split(",")).to_csv(
+        OUT / f"{name}.csv", index=False, lineterminator="\n", float_format="%.11g"
+    )
 
 
 @jax.jit
@@ -252,11 +249,17 @@ def plot(alphas, gaps, data, squeezing, profiles):
     plotting.savepdf(fig, OUT / "equilibrium.pdf")
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["scan", "quench", "quick"])
-    action = parser.parse_args().action
+def main(action: Literal["scan", "quench", "quick"], /):
+    """Run one calculation and write its CSV and PDF.
+
+    Args:
+        action: Equilibrium scan, full quench, or the 48-mode quench.
+    """
     if action == "scan":
         scan()
     else:
         dynamics(48 if action == "quick" else N)
+
+
+if __name__ == "__main__":
+    tyro.cli(main)

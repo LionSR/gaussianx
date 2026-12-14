@@ -1,48 +1,38 @@
 """Compare the computed criteria with the digitized strokes of Fig. 1(a)."""
 
-import csv
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from matplotlib.figure import Figure
 from scipy.optimize import brentq
 
-from benchmarks.coexistence.boundaries.criteria import write
 from flowngs import plotting
 
 HERE = Path(__file__).parent
+CRITERIA = ("g_increment", "g_tangent", "g_checkerboard")
 
 
 def table(name):
-    """Rows of a CSV file with floats where possible and None for blanks."""
-
-    def value(text):
-        try:
-            return float(text)
-        except ValueError:
-            return text or None
-
-    with (HERE / name).open() as stream:
-        return [{k: value(v) for k, v in row.items()} for row in csv.DictReader(stream)]
+    return pd.read_csv(HERE / name)
 
 
-def column(rows, key, x="T"):
+def column(frame, key, x="T"):
     """Abscissae and values of the rows in which `key` is defined."""
-    return np.array([(r[x], r[key]) for r in rows if r[key] is not None]).T
+    return frame[[x, key]].dropna().to_numpy(float).T
 
 
 def blue(cuts):
     """Each blue vertex against the cut at its own temperature."""
-    by_T = {round(r["T"], 4): r for r in cuts}
-    for vertex in table("fig1_blue.csv"):
-        cut = by_T[abs(round(vertex["T_t"], 4))]
-        row = {"branch": vertex["branch"], "T": cut["T"], "g_blue": vertex["g_t"]}
-        for key in ("g_increment", "g_tangent", "g_checkerboard"):
-            row[key] = cut[key]
-            row[key[2:] + "_minus_blue"] = (
-                None if cut[key] is None else cut[key] - vertex["g_t"]
-            )
-        yield row
+    stroke = table("fig1_blue.csv")
+    at = cuts.set_index(cuts["T"].round(4)).loc[stroke["T_t"].round(4).abs()]
+    out = pd.DataFrame(
+        {"branch": stroke["branch"], "T": at["T"].to_numpy(), "g_blue": stroke["g_t"]}
+    )
+    for key in CRITERIA:
+        out[key] = at[key].to_numpy()
+        out[key[2:] + "_minus_blue"] = out[key] - out["g_blue"]
+    return out
 
 
 def red(heated, cuts):
@@ -50,21 +40,23 @@ def red(heated, cuts):
 
     Interpolate the pairing and upper soft temperatures of the uniform root
     linearly in g, and the upper zero of the increment from the cuts above
-    its smallest coupling.
+    its smallest coupling. Blank outside the computed range.
     """
-    pairing = column(heated, "T_pairing", "g")
-    soft = column(heated, "T_soft_upper", "g")
+    stroke = table("fig1_red.csv")
+    x = stroke["g_t"].to_numpy(float)
     T, g = column(cuts, "g_increment")
     upper = slice(int(np.argmin(g)), None)
-    for vertex in table("fig1_red.csv"):
-        x, published = vertex["g_t"], vertex["T_t"]
-        row = {"g": x, "T_red": published, "T_pairing": np.interp(x, *pairing)}
-        row["T_soft"] = np.interp(x, *soft) if soft[0][0] <= x else None
-        row["T_increment"] = (
-            np.interp(x, g[upper], T[upper]) if g[upper][0] <= x <= g[-1] else None
-        )
-        highest = max(v for v in (row["T_pairing"], row["T_soft"]) if v is not None)
-        yield row | {"highest_minus_red": highest - published}
+    out = pd.DataFrame(
+        {
+            "g": x,
+            "T_red": stroke["T_t"].astype(float),
+            "T_pairing": np.interp(x, *column(heated, "T_pairing", "g")),
+            "T_soft": np.interp(x, *column(heated, "T_soft_upper", "g"), left=np.nan),
+            "T_increment": np.interp(x, g[upper], T[upper], left=np.nan, right=np.nan),
+        }
+    )
+    highest = out[["T_pairing", "T_soft"]].max(axis=1)
+    return out.assign(highest_minus_red=highest - out["T_red"])
 
 
 @plotting.style()
@@ -96,13 +88,7 @@ def plot(cuts, heated):
         for rows, color, marker in zip(
             strokes, (plotting.BLUE, plotting.RUST), "os", strict=True
         ):
-            ax.plot(
-                [r["g_t"] for r in rows],
-                [abs(r["T_t"]) for r in rows],
-                marker,
-                color=color,
-                mfc="none",
-            )
+            ax.plot(rows["g_t"], rows["T_t"].abs(), marker, color=color, mfc="none")
         ax.set(xlabel=r"$g/t$", ylabel=r"$T/t$")
     wide.set_title("Published strokes (markers) and criteria")
     wide.set(xlim=(3, 6), ylim=(0, 1.8))
@@ -110,7 +96,7 @@ def plot(cuts, heated):
     zoom.set_title("Near the superconductor")
     zoom.set(xlim=(3.7, 4.75), ylim=(0, 0.9))
 
-    rows = list(blue(cuts))
+    rows = blue(cuts)
     error.set_title("Distance from the blue stroke")
     error.axhline(0, color=plotting.GRAY, lw=0.5)
     for key, color, label in (
@@ -127,11 +113,11 @@ def plot(cuts, heated):
 def summary(cuts, heated):
     """Print the extreme distances and where the uniform endpoint stops pairing."""
     # The two strokes share their first vertex.
-    vertices = list({(r["T"], r["g_blue"]): r for r in blue(cuts)}.values())
+    vertices = blue(cuts).drop_duplicates(["T", "g_blue"])
     for key in ("increment_minus_blue", "tangent_minus_blue"):
-        d = np.array([r[key] for r in vertices])
+        d = vertices[key]
         print(f"{key}: {d.min():+.6f} to {d.max():+.6f} at {len(d)} vertices")
-    d = np.array([r["highest_minus_red"] for r in red(heated, cuts)])
+    d = red(heated, cuts)["highest_minus_red"]
     print(f"highest_minus_red: {d.min():+.6f} to {d.max():+.6f}, mean {d.mean():+.6f}")
     T, g = column(cuts, "g_tangent")
     pairing = column(heated, "T_pairing", "g")
@@ -143,7 +129,7 @@ def summary(cuts, heated):
 
 if __name__ == "__main__":
     cuts, heated = table("criteria.csv"), table("transitions.csv")
-    write(HERE / "blue.csv", list(blue(cuts)))
-    write(HERE / "red.csv", list(red(heated, cuts)))
+    blue(cuts).to_csv(HERE / "blue.csv", index=False, lineterminator="\n")
+    red(heated, cuts).to_csv(HERE / "red.csv", index=False, lineterminator="\n")
     plot(cuts, heated)
     summary(cuts, heated)
