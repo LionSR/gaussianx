@@ -59,6 +59,15 @@ class Tangent:
 type _Point = tuple[float, float]
 
 
+def _potentials(mu, a, b):
+    """Return Ω_A and Ω_B − Ω_A for two distinct (ν, f) points at μ."""
+    omega_a, omega_b = (grand_potential(mu, *point) for point in (a, b))
+    gap = omega_b - omega_a
+    if not (0 <= a[0] <= 1 and 0 <= b[0] <= 1 and a[0] != b[0] and isfinite(gap)):
+        raise ValueError(f"Require distinct physical fillings and finite Ω at μ={mu}.")
+    return omega_a, gap
+
+
 def crossing(
     branches: Callable[[float], tuple[_Point, _Point]],
     bracket: tuple[float, float],
@@ -87,15 +96,8 @@ def crossing(
 
     @cache
     def evaluate(mu):
-        (a, fa), (b, fb) = branches(mu)
-        omega_a = grand_potential(mu, a, fa)
-        omega_b = grand_potential(mu, b, fb)
-        gap = omega_b - omega_a
-        if not (0 <= a <= 1 and 0 <= b <= 1 and a != b and isfinite(gap)):
-            raise ValueError(
-                f"Require distinct physical fillings and finite Ω at μ={mu}."
-            )
-        return a, b, omega_a, gap
+        a, b = branches(mu)
+        return a[0], b[0], *_potentials(mu, a, b)
 
     a, b, _, left = evaluate(lo)
     b_denser = a < b
@@ -117,3 +119,84 @@ def crossing(
         raise RuntimeError(f"Unresolved Ω crossing at μ={mu}: ΔΩ={gap}.")
     a, b, omega, _ = evaluate(mu)
     return Tangent(mu, omega, a, b)
+
+
+def endpoint(
+    phases: Callable[[float], tuple[float, _Point, _Point]],
+    bracket: tuple[float, float],
+    *,
+    solve: Callable[[Callable[[float], float], float, float], float],
+    atol: float = 1e-10,
+) -> tuple[float, Tangent]:
+    """Find the control x at which a common tangent ends at a prescribed point.
+
+    For each scalar x (a coupling or temperature), `phases(x)` holds one
+    phase at the prescribed mean filling, reoptimizes the other at the
+    chemical potential μ of the first and returns (μ, (ν_A, f_A), (ν_B, f_B))
+    in consistent order, raising on loss of either branch. Inside the
+    two-phase region the prescribed phase has the higher Ω at its own μ, so
+    Ω_B − Ω_A changes sign where the coexistence interval reaches that
+    filling. Require opposite signs at the ends of the finite bracket.
+
+    `solve` and `atol` are as in crossing. Return x and the tangent there.
+    This locates an equal-Ω point of the two supplied branches only.
+    """
+    lo, hi = bracket
+    if not (isfinite(lo) and isfinite(hi) and lo < hi):
+        raise ValueError("Require a finite, increasing control bracket.")
+
+    @cache
+    def evaluate(x):
+        mu, a, b = phases(x)
+        return mu, a[0], b[0], *_potentials(mu, a, b)
+
+    def mismatch(x):
+        return evaluate(x)[-1]
+
+    if not mismatch(lo) * mismatch(hi) <= 0:
+        raise ValueError("Bracket does not enclose an end of the tangent.")
+    x = solve(mismatch, lo, hi)
+    if not lo <= x <= hi:
+        raise RuntimeError(f"Root outside the control bracket: {x}.")
+    mu, a, b, omega, gap = evaluate(x)
+    if abs(gap) > atol:
+        raise RuntimeError(f"Unresolved end of the tangent at {x}: ΔΩ={gap}.")
+    return x, Tangent(mu, omega, a, b)
+
+
+def responses(
+    branches: Callable[[float], tuple[_Point, _Point]],
+    line: Tangent,
+    h: float,
+    *,
+    atol: float = 1e-6,
+) -> tuple[float, float]:
+    """Check a tangent against reoptimized neighbors and return both ∂ν/∂μ.
+
+    `branches` is as in crossing and is called at μ ± h. Require that the
+    denser phase has the lower Ω above the crossing and the higher Ω below,
+    that the centered ∂Ω/∂μ equals −2ν within atol on each branch, and
+    that neither density response is negative. The responses are centered
+    differences in the order (A, B). They test the two supplied branches,
+    not stability against any other state.
+    """
+    if not (isfinite(h) and h > 0):
+        raise ValueError("Require a positive finite μ step.")
+    sides = {s: branches(line.mu + s * h) for s in (-1, 1)}
+    denser = 1 if line.filling_a < line.filling_b else -1
+    for s, pair in sides.items():
+        if not s * denser * _potentials(line.mu + s * h, *pair)[1] < 0:
+            raise RuntimeError("Grand potentials do not exchange order.")
+    chi = []
+    for (n0, f0), (n1, f1), n in zip(
+        sides[-1], sides[1], (line.filling_a, line.filling_b), strict=True
+    ):
+        slope = (
+            grand_potential(line.mu + h, n1, f1) - grand_potential(line.mu - h, n0, f0)
+        ) / (2 * h)
+        if not abs(slope + 2 * n) <= atol:
+            raise RuntimeError(f"∂Ω/∂μ = {slope} differs from −2ν = {-2 * n}.")
+        chi.append((n1 - n0) / (2 * h))
+    if not min(chi) >= 0:
+        raise RuntimeError(f"Negative density response: {chi}.")
+    return chi[0], chi[1]

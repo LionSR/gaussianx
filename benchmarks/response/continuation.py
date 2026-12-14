@@ -9,6 +9,7 @@ from benchmarks.temperature import cuts
 from benchmarks.timing import timed
 from flowngs import dynamics
 from flowngs.models.holstein import two_sublattice as two
+from flowngs.models.holstein.branch import measure
 
 
 def equations(x, args):
@@ -37,13 +38,13 @@ support = jax.jit(two.support)
 
 def validate(x, model, T, nu):
     """Check physical stationarity independently and return the observed order."""
-    row = cuts.check(x, model, T)
+    row = measure(x, model, T)
     a, k = support(x[0], model, T, x[1])
     if not (
         row["residual"] < 1e-9 and abs(row["filling"] - nu) < 1e-11 and a > 0 and k > 0
     ):
         raise RuntimeError(f"Invalid root: {row}, min support={a}, min K={k}")
-    return float(row["rho_s"]), float(row["Delta_pi"])
+    return row["rho_s"], row["Delta_pi"]
 
 
 def main():

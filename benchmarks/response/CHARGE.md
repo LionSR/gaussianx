@@ -54,7 +54,7 @@ At each trial $\mu$, independently reoptimize a CDW and a uniform SC, require di
 
 At $g=4.3,T=.20$ even the increment is positive, yet the trial mixture still gains free energy. A test based on the increment alone would miss this case. These six bulk comparisons omit interface costs and do not establish the full phase diagram or an unrestricted global minimum.
 
-[Five candidate boundary points](../coexistence/boundaries/README.md) extend the comparison to crossings at which the denser endpoint reaches $0.60$. A uniform endpoint can be normal rather than superconducting. In particular at $T=.20$ our crossing is near $g=3.815$, whereas the digitized blue stroke of Fig. 1(a) crosses near $4.323$. We do not assume the same numerical criterion was used to draw that stroke.
+[Three criteria on 68 temperature cuts](../coexistence/boundaries/README.md) follow the crossing at which the denser endpoint reaches $0.60$ through the whole diagram. A uniform endpoint can be normal rather than superconducting. At $T=.20$ the crossing is near $g=3.815$, whereas the digitized blue stroke of Fig. 1(a) crosses near $4.323$. The stroke instead coincides with the sign change of the increment $\mu(.60)-\mu(.59)$, at $g=4.330$ on that cut.
 
 ## Reproduction
 

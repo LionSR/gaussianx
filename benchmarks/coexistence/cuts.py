@@ -27,24 +27,9 @@ def compare(g, T, bracket, local):
         atol=TOL,
     )
     mu = line.mu
-    # The grand potentials exchange order. Both phases are reoptimized,
-    # including for the independent estimates of ∂Ω/∂μ and ∂ν/∂μ.
-    h = 2.0e-4
-    lo, hi = points(mu - h), points(mu + h)
-    response = []
-    for (n0, f0), (n1, f1), n in zip(
-        lo, hi, (line.filling_a, line.filling_b), strict=True
-    ):
-        derivative = (
-            coexistence.grand_potential(mu + h, n1, f1)
-            - coexistence.grand_potential(mu - h, n0, f0)
-        ) / (2 * h)
-        assert_allclose(derivative, -2 * n, atol=1.0e-6, rtol=0)
-        response.append((n1 - n0) / (2 * h))
+    # Both phases are reoptimized on each side of the crossing.
+    response = coexistence.responses(points, line, 2.0e-4)
     assert min(response) > 0
-    for u, p, sign in [(mu - h, lo, 1), (mu + h, hi, -1)]:
-        a, b = [coexistence.grand_potential(u, *v) for v in p]
-        assert sign * (b - a) > 0
     frac = line.fraction(NU)
     f_mix = line.free_energy(NU)
     a, b = points(mu)

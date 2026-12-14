@@ -125,7 +125,7 @@ with jax.enable_x64():
     )
 ~~~
 
-Use `trajectory` for a [quench](benchmarks/moving_frame/quench.pdf) or an [injection amplitude](benchmarks/overlap/injection.py): the compiled scan stores the selected observables, not the entire covariance trajectory. For thermodynamics [coexistence.crossing](src/flowngs/observable/coexistence.py) accepts two stationary branches and a bracketed scalar solver; [the example](benchmarks/coexistence/tangent.py) supplies SciPy Brent. This host-side scalar search is distinct from the JAX field update.
+Use `trajectory` for a [quench](benchmarks/moving_frame/quench.pdf) or an [injection amplitude](benchmarks/overlap/injection.py): the compiled scan stores the selected observables, not the entire covariance trajectory. For thermodynamics [coexistence.crossing](src/flowngs/observable/coexistence.py) accepts two stationary branches and a bracketed scalar solver; [the example](benchmarks/coexistence/tangent.py) supplies SciPy Brent. This host-side scalar search is distinct from the JAX field update. [`coexistence.endpoint`](src/flowngs/observable/coexistence.py) instead varies a coupling or temperature until the tangent ends at a prescribed filling, and `coexistence.responses` checks either result against reoptimized neighbors. For the checkerboard Holstein chart, [`holstein.branch`](src/flowngs/models/holstein/branch.py) provides checked roots at fixed filling, staggered density or chemical potential, order labels, and adaptive continuation in coupling and temperature; [the boundary scan](benchmarks/coexistence/boundaries/README.md) combines them.
 
 ### Figures
 

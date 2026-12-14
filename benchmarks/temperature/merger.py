@@ -5,11 +5,11 @@ from pathlib import Path
 
 import jax
 import numpy as np
-from cuts import solve
 from numpy.testing import assert_allclose
 
 from flowngs.models import holstein
 from flowngs.models.holstein import two_sublattice
+from flowngs.models.holstein.branch import root as solve
 
 
 def trace():
