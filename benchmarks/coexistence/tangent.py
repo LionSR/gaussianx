@@ -16,18 +16,24 @@ TOL = 1e-11
 measure = jax.jit(two.observables)
 
 
-def endpoints(model, mu):
+def endpoints(model, mu, *, temperature=T):
     """Solve CDW and SC independently at fixed physical μ, allowing both ν to vary."""
-    charge = two.solve(model, T, mu, pairing=0.0, staggered=1.0, tol=TOL)
-    sc = two.solve(model, T, mu, pairing=1.0, tol=TOL)
+    charge = two.solve(model, temperature, mu, pairing=0.0, staggered=1.0, tol=TOL)
+    sc = two.solve(model, temperature, mu, pairing=1.0, tol=TOL)
     return charge, sc
 
 
-def branches(model, mu):
+def branches(model, mu, *, temperature=T):
     """Return (ν per spin, f per site) for CDW and SC on the upper side."""
-    charge, sc = endpoints(model, mu)
-    a, b = [measure(x[0], model, T, mu) for x in (charge, sc)]
-    if not (a["rho_s"] > 0.1 and b["Delta_0"] > 0.1 and b["filling"] > a["filling"]):
+    charge, sc = endpoints(model, mu, temperature=temperature)
+    a, b = [measure(x[0], model, temperature, mu) for x in (charge, sc)]
+    if not (
+        a["rho_s"] > 0.1
+        and b["Delta_0"] > 0.1
+        and b["filling"] > a["filling"]
+        and abs(a["Delta_0"]) < 1e-8
+        and abs(b["rho_s"]) < 1e-8
+    ):
         raise RuntimeError("Lost the distinct upper-side CDW and SC branches.")
     return tuple((float(o["filling"]), float(o["free_energy"])) for o in (a, b))
 

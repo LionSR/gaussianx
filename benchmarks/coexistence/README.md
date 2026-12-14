@@ -1,5 +1,7 @@
 # Two-sublattice Holstein common tangent
 
+[Checkerboard response and six common tangents](../response/CHARGE.md) · [Comparison figure](../response/charge.pdf)
+
 [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), ansatz (ii), Figs. 1 and 3. From the FlowNGS repository root with the package and SciPy installed:
 
 ~~~sh

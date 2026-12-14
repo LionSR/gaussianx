@@ -4,7 +4,7 @@ Deterministic Gaussian and non-Gaussian variational physics in JAX. The starting
 
 [Three-paper reproduction guide](benchmarks/README.md) · [Notation](NOTATION.md) · [BCS figure](benchmarks/shi_bcs/fig2.pdf) · [Coupled Holstein flow](benchmarks/holstein/README.md) · [Ising cross-benchmark](benchmarks/ising/README.md)
 
-[Numerical methods](benchmarks/methods/SOLVERS.md) · [Adaptive evolution](benchmarks/methods/adaptive.py) · [Differentiable continuation](benchmarks/response/continuation.py)
+[Charge response vs coexistence](benchmarks/response/CHARGE.md) · [LLP minimizers](benchmarks/polaron/MINIMIZE.md) · [Numerical methods](benchmarks/methods/SOLVERS.md) · [Adaptive evolution](benchmarks/methods/adaptive.py) · [Differentiable continuation](benchmarks/response/continuation.py)
 
 ## Start here
 

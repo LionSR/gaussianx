@@ -22,7 +22,7 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
-| 1 | [Reoptimized CDW and SC endpoints](coexistence/README.md) on $50\times50$ | Does not establish the full boundary or the $20\times20$ unrestricted snapshots. |
+| 1 | [Six reoptimized CDW–SC intervals](response/CHARGE.md) and [local checkerboard stiffness](response/charge.pdf) on $50\times50$ | [Five candidate boundary points](coexistence/boundaries/README.md), not a full diagram or the $20\times20$ unrestricted snapshots. |
 | 2 | [BCS, projected free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf) and [data](shi_bcs/fig2.csv) | Compared to published points. Gap tail near the transition differs from the converged branch even when free energies agree. |
 | 3 | [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized comparison](coexistence/profile.pdf) and [independent flow](holstein/README.md) | [363 temperature roots and control paths](temperature/README.md) with [778 published points](temperature/comparison.pdf) and [implicit response](response/README.md). The small staggered gap at $g/t=4.3$ is not recovered; the plotted response fits a finite increment better than a derivative. |
 
