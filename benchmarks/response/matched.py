@@ -1,7 +1,6 @@
 """One 50×50 anchor, two stationary branches. No temperature scan."""
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 from jax.flatten_util import ravel_pytree
 
@@ -20,12 +19,7 @@ def tangent(x, model, T, nu):
     return implicit_jvp(residual, x, nu, 1.0)
 
 
-@jax.jit
-def support(x, model, T):
-    s, mu = x
-    ref = two._reference(s, model.omega_b, T)
-    _, A, _ = two._fields(s, model, mu, ref.rho, ref.F, ref.P)
-    return jnp.linalg.eigvalsh(A).min(), jnp.linalg.eigvalsh(s.K_p).min()
+support = jax.jit(two.support)
 
 
 def probe(solve, model, z, center, h):
@@ -48,7 +42,7 @@ def main():
             s = jax.tree.map(lambda a: (a + a[..., ::-1, ::-1]) / 2, s)
         x = s, mu
         _, center = solve(x, model, T, nu)
-        a, k = support(x, model, T)
+        a, k = support(s, model, T, mu)
         if not (center["nfev"] == 1 and a > 1e-3 and k > 1e-3):
             raise RuntimeError(f"Invalid center or support: {center}, {a=}, {k=}")
         orders = [center[key] for key in ("rho_s", "Delta_0", "Delta_pi")]

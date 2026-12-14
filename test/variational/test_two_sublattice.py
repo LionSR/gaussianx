@@ -81,3 +81,81 @@ def test_solver_guards():
         two.solve(model, 0.5, -0.2, max_steps=0)
     with pytest.raises(ValueError, match="real singlet"):
         two.solve(model, 0.5, -0.2, start=replace(seed, Delta=1j * seed.Delta))
+
+
+def test_local_sources_and_grand_potential():
+    model = holstein.nearest_neighbor((4, 6), omega_b=3.0, g=1.3)
+    T = 0.7
+    mu, b = -0.8, 0.17
+    u = jnp.array([mu + b, mu - b])
+    shape = model.hopping.shape
+    parity = np.indices(shape).sum(axis=0).ravel() % 2
+    seed = two.initial_state(model, u, pairing=(0.6, 0.3))
+    d = _dense(seed, shape)
+    bloch = two.observables(seed, model, T, u)
+    dense = sublattice.observables(d, model, T, u[parity])
+    assert_allclose(
+        bloch["grand_potential"], dense["grand_potential"], atol=2e-13, rtol=0
+    )
+    assert_allclose(
+        bloch["grand_potential"],
+        bloch["free_energy"] - 2 * mu * bloch["filling"] - 2 * b * bloch["rho_s"],
+        atol=2e-13,
+        rtol=0,
+    )
+    dy = _dense(two.correction(seed, model, T, u)[0], shape)
+    dr = sublattice.correction(d, model, T, u[parity])[0]
+    for a, c in zip(jax.tree.leaves(dy), jax.tree.leaves(dr), strict=True):
+        assert_allclose(a, c, rtol=0, atol=2e-12)
+
+
+def test_density_stiffness():
+    from flowngs import solvers
+
+    model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=4.3)
+    T = 0.5
+    u = jnp.full(2, -3.51)
+    x = two.initial_state(model, u, pairing=1.0), u
+
+    def solve(x, nu, r):
+        density = jnp.array([nu + r, nu - r])
+        y, _ = solvers.krylov_root(
+            two.at_density, x, model, T, density, atol=1e-12, maxiter=35, rdiff=1e-6
+        )
+        state, u = y
+        assert two.correction(state, model, T, u)[1] < 1e-10
+        return y, density
+
+    nu, r = 0.60, 0.015
+    center, density = solve(x, nu, r)
+    y, u = center
+    K, err, ok = jax.jit(two.density_stiffness)(y, model, T, u, density)
+    assert ok.all() and err.max() <= 1.0e-10
+    assert_allclose(K, K.T, rtol=0, atol=1.0e-9)
+    h = 2.0e-5
+    for col in range(2):
+
+        def measure(d, col=col):
+            (s, u), _ = solve(center, nu + (1 - col) * d, r + col * d)
+            obs = two.observables(s, model, T, u)
+            return np.array([u.mean(), (u[0] - u[1]) / 2, obs["free_energy"] / 2])
+
+        derivative = (measure(h) - measure(-h)) / (2 * h)
+        assert_allclose(derivative[:2], K[:, col], atol=1.0e-7, rtol=0)
+        assert_allclose(
+            derivative[2], (u[0] + (-1) ** col * u[1]) / 2, atol=1e-8, rtol=0
+        )
+
+
+def test_source_shape_is_not_an_extra_broadcast_axis():
+    model = holstein.nearest_neighbor((4,), omega_b=2.0, g=0.5)
+    for module, n in [(two, 2), (sublattice, 4)]:
+        state = module.initial_state(model, -0.2)
+        column = jnp.zeros((n, 1))
+        with pytest.raises(ValueError, match="flat vector"):
+            module.observables(state, model, 0.5, column)
+        with pytest.raises(ValueError, match="flat vector"):
+            module.correction(state, model, 0.5, column)
+    state = two.initial_state(model, -0.2)
+    with pytest.raises(ValueError, match="two targets"):
+        two.at_density((state, jnp.zeros(2)), model, 0.5, 0.6)

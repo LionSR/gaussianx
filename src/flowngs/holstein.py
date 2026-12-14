@@ -89,6 +89,14 @@ class Model(NamedTuple):
     nearest_neighbor = staticmethod(nearest_neighbor)
 
 
+def _check_mu(mu, sites):
+    """Prevent a local source column from broadcasting into a hopping matrix."""
+    if jnp.shape(mu) not in ((), (sites,)):
+        raise ValueError(
+            f"Expected scalar μ or a flat vector of {sites} local sources."
+        )
+
+
 def _unit(q):
     return q / jnp.linalg.norm(q, axis=0)
 

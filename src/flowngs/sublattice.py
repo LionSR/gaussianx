@@ -15,7 +15,7 @@ from jax import Array
 
 from . import bosons, dynamics, fermions
 from ._state import VariationalState
-from .holstein import Model, _displacement_step
+from .holstein import Model, _check_mu, _displacement_step
 from .transformations import lang_firsov
 
 
@@ -51,8 +51,11 @@ def _lattice(hopping):
     return t, 1 - 2 * (coords.sum(axis=0) % 2)
 
 
-def initial_state(model: Model, mu: float, *, pairing=0.1, staggered=0.0) -> State:
+def initial_state(
+    model: Model, mu: float | Array, *, pairing=0.1, staggered=0.0
+) -> State:
     """Seed onsite Δ and a staggered potential −(−1)^i staggered, not sources."""
+    _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
     t, parity = _lattice(hopping)
     I = jnp.eye(t.shape[0], dtype=t.dtype)
@@ -113,12 +116,16 @@ def _contractions(ref, lam, model):
     return G, V, dressed, a, n, D
 
 
-def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Array]:
+def observables(
+    state: State, model: Model, T: float, mu: float | Array
+) -> dict[str, Array]:
     """Per-site thermodynamics, per-spin filling, and local order (flattened).
 
-    E excludes vacuum energy and −μN_e. Delta_0, Delta_pi Fourier analyze
+    μ may be scalar or a flattened local field. E excludes vacuum energy
+    and −∑ᵢ μᵢ nᵢ; Ω includes the latter. Delta_0, Delta_pi Fourier analyze
     onsite V_ii F_ii (Fig. 3), not the physically dressed pair expectation.
     """
+    _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
     ref = reference(state, model, T)
     G, V, dressed, a, n, D = _contractions(ref, state.lam, model)
@@ -135,7 +142,7 @@ def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Ar
         "energy": E,
         "entropy": S,
         "free_energy": E - T * S,
-        "grand_potential": E - T * S - mu * n.mean(),
+        "grand_potential": E - T * S - jnp.mean(mu * n),
         "filling": n.mean() / 2,
         "density": n / 2,
         "rho_s": jnp.mean(parity * n) / 2,
@@ -149,6 +156,7 @@ def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Ar
 
 
 def _fields(ref, lam, model, mu):
+    _check_mu(mu, model.hopping.size)
     """Derivatives of total E−μN_e w.r.t. ρ, F, P and λ; also preconditioner."""
     omega_b, g = model.omega_b, model.g
     G, V, dressed, _, n, D = _contractions(ref, lam, model)
@@ -164,7 +172,7 @@ def _fields(ref, lam, model, mu):
 
 
 def correction(
-    state: State, model: Model, T: float, mu: float
+    state: State, model: Model, T: float, mu: float | Array
 ) -> tuple[State, Array, Array]:
     """Undamped update, raw max residual and smallest absolute fermion energy.
 
@@ -192,7 +200,7 @@ def _iterate(state, model, T, mu, mixing, tol, max_steps):
 def solve(
     model: Model,
     T: float,
-    mu: float,
+    mu: float | Array,
     *,
     pairing=0.1,
     staggered=0.0,

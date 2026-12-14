@@ -5,7 +5,6 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 
-from benchmarks.response.matched import support
 from benchmarks.temperature import cuts
 from benchmarks.timing import timed
 from flowngs import dynamics
@@ -33,10 +32,13 @@ def newton(x, model, T, nu):
     return sol.value, sol.stats["num_steps"]
 
 
+support = jax.jit(two.support)
+
+
 def validate(x, model, T, nu):
     """Check physical stationarity independently and return the observed order."""
     row = cuts.check(x, model, T)
-    a, k = support(x, model, T)
+    a, k = support(x[0], model, T, x[1])
     if not (
         row["residual"] < 1e-9 and abs(row["filling"] - nu) < 1e-11 and a > 0 and k > 0
     ):

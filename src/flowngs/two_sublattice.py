@@ -17,7 +17,7 @@ from jax import Array
 
 from . import bosons, dynamics, fermions
 from ._state import VariationalState
-from .holstein import Model, _displacement_step
+from .holstein import Model, _check_mu, _displacement_step
 from .transformations import lang_firsov
 
 
@@ -67,8 +67,11 @@ def _symmetric(a):
     return (a + a.mT) / 2
 
 
-def initial_state(model: Model, mu: float, *, pairing=0.1, staggered=0.0) -> State:
+def initial_state(
+    model: Model, mu: float | Array, *, pairing=0.1, staggered=0.0
+) -> State:
     """Seed onsite pairing (scalar or A,B) and a potential (−b,+b), not sources."""
+    _check_mu(mu, 2)
     t, omega, g = model
     if any(n % 2 for n in t.shape) or any(
         jnp.iscomplexobj(x) for x in (t, omega, g, mu, pairing, staggered)
@@ -141,8 +144,16 @@ def _contractions(rho, F, P, lam, model):
     return G, _ifft(V), dressed, a, n, D
 
 
-def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Array]:
-    """Per-site E (no zero point or −μN), S, f, Ω and A,B probes as in sublattice."""
+def observables(
+    state: State, model: Model, T: float, mu: float | Array
+) -> dict[str, Array]:
+    """Per-site E (no zero point or sources), S, f, Ω and A,B probes.
+
+    Give a scalar μ or two local chemical potentials (μ+b, μ−b). The
+    latter couples a physical staggered field −b to the A−B density:
+    Ω = f − 2μ filling − 2b rho_s. The initial staggered seed is not b.
+    """
+    _check_mu(mu, 2)
     _, omega, g = model
     ref = _reference(state, omega, T)
     G, V, u, a, n, D = _contractions(ref.rho, ref.F, ref.P, state.lam, model)
@@ -159,7 +170,7 @@ def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Ar
         "energy": E,
         "entropy": S,
         "free_energy": E - T * S,
-        "grand_potential": E - T * S - mu * n.mean(),
+        "grand_potential": E - T * S - jnp.mean(mu * n),
         "filling": n.mean() / 2,
         "density": n / 2,
         "rho_s": (n[0] - n[1]) / 4,
@@ -173,7 +184,7 @@ def observables(state: State, model: Model, T: float, mu: float) -> dict[str, Ar
 
 
 def correction(
-    state: State, model: Model, T: float, mu: float
+    state: State, model: Model, T: float, mu: float | Array
 ) -> tuple[State, Array, Array]:
     """Undamped step, max raw Bloch field/λ-gradient residual and fermion gap."""
     step, residual, gap, _ = _update(state, model, T, mu)
@@ -181,18 +192,26 @@ def correction(
 
 
 def constrained_correction(
-    state: State, model: Model, T: float, mu: float, target: float, *, coordinate: str
+    state: State,
+    model: Model,
+    T: float,
+    mu: float | Array,
+    target: float | Array,
+    *,
+    coordinate: str,
 ) -> tuple[State, Array]:
     """Return the preconditioned field step and scalar constraint for continuation.
 
     Solve simultaneously for the state and chemical potential μ. The static
     coordinate is 'filling' (per spin) or 'rho_s' (signed staggered density).
+    For 'density', use length-two μ and targets (ν_A, ν_B) per spin.
+    This fixes both the mean filling and the signed order.
     Scale the scalar mismatch by 2√N relative to the O(N) field entries.
     Recheck raw stationarity with correction after the root search. Reuses
     the two local occupations from the same Bloch eigensolve as the step.
     """
     step, _, _, n = _update(state, model, T, mu)
-    return step, _constraint(n, model, target, coordinate)
+    return step, _constraint(n, model, target, coordinate, mu)
 
 
 def fixed_fields(state, model, T, mu):
@@ -212,13 +231,30 @@ def at_charge_order(x, model, T, rho_s):
     return constrained_correction(state, model, T, mu, rho_s, coordinate="rho_s")
 
 
-def _constraint(n, model, target, coordinate):
+def at_density(x, model, T, density):
+    """Joint root in (state, (μ_A, μ_B)) at two per-spin densities."""
+    state, mu = x
+    return constrained_correction(state, model, T, mu, density, coordinate="density")
+
+
+def support(state: State, model: Model, T: float, mu: float | Array):
+    """Minimum eigenvalues of ωD + L and K_p for implicit response checks."""
+    ref = _reference(state, model.omega_b, T)
+    _, A, _ = _fields(state, model, mu, ref.rho, ref.F, ref.P)
+    return jnp.linalg.eigvalsh(A).min(), jnp.linalg.eigvalsh(state.K_p).min()
+
+
+def _constraint(n, model, target, coordinate, mu):
     if coordinate == "filling":
         value = n.mean() / 2
     elif coordinate == "rho_s":
         value = (n[0] - n[1]) / 4
+    elif coordinate == "density":
+        if jnp.shape(mu) != (2,) or jnp.shape(target) != (2,):
+            raise ValueError("Density constraints require two sources and two targets.")
+        value = n / 2
     else:
-        raise ValueError("coordinate must be 'filling' or 'rho_s'")
+        raise ValueError("coordinate must be 'filling', 'rho_s' or 'density'")
     return 2 * model.hopping.size**0.5 * (target - value)
 
 
@@ -248,7 +284,13 @@ def _thermal_jvp(f, primals, tangents):
 
 
 def constrained_residual(
-    state: State, model: Model, T: float, mu: float, target: float, *, coordinate: str
+    state: State,
+    model: Model,
+    T: float,
+    mu: float | Array,
+    target: float | Array,
+    *,
+    coordinate: str,
 ) -> tuple[State, Array]:
     """Differentiable physical equations for positive-T branch response.
 
@@ -265,10 +307,48 @@ def constrained_residual(
     rho, F = _densities(X[..., :2, :])
     raw, _, n = _fields(state, model, mu, rho, F, P)
     fields = replace(raw, lam=-raw.lam / omega)
-    return fields, _constraint(n, model, target, coordinate)
+    return fields, _constraint(n, model, target, coordinate, mu)
+
+
+def density_stiffness(
+    state: State, model: Model, T: float, mu: Array, density: Array, **options
+):
+    """Return ∂(μ,b)/∂(ν,r), two relative linear residuals and success flags.
+
+    Pass the two-element local sources (μ+b,μ−b) and per-spin densities
+    (ν+r,ν−r) at a verified stationary point. The returned matrix is half
+    the Hessian of the constrained free energy per site. It is not explicitly
+    symmetrized. Check both flags, the response domain in constrained_residual
+    and the reciprocity of the off-diagonal entries before physical use.
+
+    Scale the two local sources by √N: their onsite potential appears on
+    every momentum block, whereas a single field coordinate appears on one.
+    No perturbation of the physical equations or rank truncation is involved.
+    Options go to response.implicit_jvp. Keep restart static under JIT.
+    """
+    from .response import implicit_jvp
+
+    scale = model.hopping.size**0.5
+    directions = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=state.h.dtype)
+
+    def equations(x, target):
+        y, u = x
+        return constrained_residual(
+            y, model, T, u / scale, target, coordinate="density"
+        )
+
+    def tangent(direction):
+        (_, du), error, ok = implicit_jvp(
+            equations, (state, scale * mu), density, direction, **options
+        )
+        return (directions @ du) / (2 * scale), error, ok
+
+    columns, errors, success = jax.lax.map(tangent, directions)
+    return columns.T, errors, success
 
 
 def _fields(state, model, mu, rho, F, P):
+    _check_mu(mu, 2)
     _, omega, g = model
     G, V, u, _, n, D_real = _contractions(rho, F, P, state.lam, model)
     D = _fft(D_real)
@@ -303,7 +383,7 @@ def _iterate(state, model, T, mu, mixing, tol, max_steps):
 def solve(
     model: Model,
     T: float,
-    mu: float,
+    mu: float | Array,
     *,
     pairing=0.1,
     staggered=0.0,
