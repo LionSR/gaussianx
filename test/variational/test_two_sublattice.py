@@ -159,3 +159,30 @@ def test_source_shape_is_not_an_extra_broadcast_axis():
     state = two.initial_state(model, -0.2)
     with pytest.raises(ValueError, match="two targets"):
         two.at_density((state, jnp.zeros(2)), model, 0.5, 0.6)
+
+
+@pytest.mark.parametrize(
+    "filling, seeds",
+    [(0.6, {"pairing": 1.0}), (0.504, {"pairing": 0.0, "staggered": 1.0})],
+)
+def test_real_space_fixed_filling_limits(filling, seeds):
+    # Uniform superconductor and checkerboard CDW; compare at the returned μ.
+    with jax.enable_x64():
+        model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
+        T, guess = 0.5, -4.7
+        start = sublattice.initial_state(model, guess, **seeds)
+        dense, mu, steps, residual = sublattice.solve_at_filling(
+            model, T, filling, start, guess
+        )
+        assert steps > 1 and residual <= 1e-10
+        assert sublattice.correction(dense, model, T, mu)[1] <= 1e-10
+        bloch, _, _ = two.solve(model, T, mu, tol=1e-11, **seeds)
+        ref = two.observables(bloch, model, T, mu)
+        data = sublattice.observables(dense, model, T, mu)
+        assert_allclose(data["filling"], filling, rtol=0, atol=1e-11)
+        for key in ("filling", "free_energy", "rho_s", "Delta_0"):
+            assert_allclose(data[key], ref[key], rtol=0, atol=2e-9, err_msg=key)
+        assert (abs(ref["rho_s"]) > 0.3) == ("staggered" in seeds)
+
+        with pytest.raises(RuntimeError, match="No fixed point"):
+            sublattice.solve_at_filling(model, T, filling, start, guess, max_steps=3)

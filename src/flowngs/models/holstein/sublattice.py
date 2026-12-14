@@ -56,7 +56,10 @@ def _lattice(hopping):
 def initial_state(
     model: Model, mu: float | Array, *, pairing=0.1, staggered=0.0
 ) -> State:
-    """Seed onsite Δ and a staggered potential −(−1)^i staggered, not sources."""
+    """Seed onsite Δ and a staggered potential −(−1)^i staggered, not sources.
+
+    Both seeds may be scalars or flattened per-site arrays, e.g. for domains.
+    """
     _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
     t, parity = _lattice(hopping)
@@ -125,7 +128,7 @@ def observables(
 
     μ may be scalar or a flattened local field. E excludes vacuum energy
     and −∑ᵢ μᵢ nᵢ; Ω includes the latter. Delta_0, Delta_pi Fourier analyze
-    onsite V_ii F_ii (Fig. 3), not the physically dressed pair expectation.
+    the onsite gap V_ii F_ii (Fig. 3), not the physically dressed pair.
     """
     _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
@@ -150,6 +153,7 @@ def observables(
         "rho_s": jnp.mean(parity * n) / 2,
         "Delta_0": Delta.mean(),
         "Delta_pi": jnp.mean(parity * Delta),
+        "gap": Delta,
         "pair": jnp.exp(-2 * a) * jnp.diag(ref.F),
         "doublon": jnp.mean(jnp.diag(D) + n**2 - n) / 2,
         "Delta_x": -2 * (G @ n) / omega_b,
@@ -173,14 +177,8 @@ def _fields(ref, lam, model, mu):
     ), omega_b * D + L
 
 
-def correction(
-    state: State, model: Model, T: float, mu: float | Array
-) -> tuple[State, Array, Array]:
-    """Undamped update, raw max residual and smallest absolute fermion energy.
-
-    Use the first output for mixing or a root search. Check the second
-    independently: the λ preconditioner can discard unsupported directions.
-    """
+def _update(state, model, T, mu):
+    """Undamped step, raw max residual, smallest |energy| and mean filling per spin."""
     ref = reference(state, model, T)
     fields, metric = _fields(ref, state.lam, model, mu)
     diff = State(
@@ -189,9 +187,19 @@ def correction(
         fields.K_p - state.K_p,
         fields.lam,
     )
-    residual = dynamics.max_abs(diff)
     step = replace(diff, lam=_displacement_step(fields.lam, metric, model.omega_b))
-    return step, residual, ref.min_abs_energy
+    return step, dynamics.max_abs(diff), ref.min_abs_energy, jnp.diag(ref.rho).mean()
+
+
+def correction(
+    state: State, model: Model, T: float, mu: float | Array
+) -> tuple[State, Array, Array]:
+    """Undamped update, raw max residual and smallest absolute fermion energy.
+
+    Use the first output for mixing or a root search. Check the second
+    independently: the λ preconditioner can discard unsupported directions.
+    """
+    return _update(state, model, T, mu)[:3]
 
 
 @jax.jit
@@ -231,3 +239,63 @@ def solve(
     if T == 0 and gap <= tol:
         raise RuntimeError("Unresolved pure zero mode; seed a gapped branch.")
     return state, int(steps), float(residual)
+
+
+@jax.jit
+def _iterate_at_filling(x, model, T, filling, mixing, gain, tol, filling_atol, steps):
+    def update(x):
+        state, mu = x
+        step, raw, _, achieved = _update(state, model, T, mu)
+        miss = filling - achieved
+        error = jnp.maximum(raw / tol, jnp.abs(miss) / filling_atol)
+        return (step, gain / mixing * miss), error, (raw, achieved)
+
+    return dynamics.fixed_point(update, x, mixing, 1.0, steps)
+
+
+def solve_at_filling(
+    model: Model,
+    T: float,
+    filling: float,
+    start: State,
+    mu: float,
+    *,
+    mixing: float = 0.5,
+    gain: float = 0.5,
+    tol: float = 1e-10,
+    filling_atol: float = 1e-11,
+    max_steps: int = 20000,
+) -> tuple[State, float, int, float]:
+    """Damped fixed point at a prescribed mean filling per spin.
+
+    Each update also moves the uniform chemical potential by gain times the
+    filling error, so that a state with domains can settle where a fixed-μ
+    iteration would convert the whole lattice to one phase. μ stays uniform:
+    no local source is applied. `start` and `mu` are seeds only. Return the
+    state, μ, updates and the raw residual of correction at that μ.
+
+    Require the raw residual within tol and the filling within filling_atol.
+    This is not a minimization. Compare free energies of different seeds.
+    """
+    if not (T >= 0 and 0 < mixing <= 1 and gain > 0 and 0 < filling < 1):
+        raise ValueError("Require T ≥ 0, mixing in (0,1], gain > 0, 0 < filling < 1.")
+    (state, mu), steps, _, (residual, achieved) = _iterate_at_filling(
+        (start, jnp.asarray(mu, start.h.dtype)),
+        model,
+        T,
+        filling,
+        mixing,
+        gain,
+        tol,
+        filling_atol,
+        max_steps,
+    )
+    steps, residual, achieved, mu = (
+        v.item() for v in jax.device_get((steps, residual, achieved, mu))
+    )
+    if not (residual <= tol and abs(achieved - filling) <= filling_atol):
+        raise RuntimeError(
+            f"No fixed point after {steps} steps: residual={residual:.3g}, "
+            f"filling={achieved:.17g}, μ={mu:.17g}"
+        )
+    return state, mu, steps, residual
