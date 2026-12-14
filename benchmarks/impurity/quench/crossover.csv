@@ -1,0 +1,7 @@
+case,N_b,t_sign_change,largest_rho_origin,final_rho_origin,final_mx
+kondo_Jperp1_Jpar-0.2,50,13.5,0.00367533,-0.025804,0.154732
+kondo_Jperp1_Jpar-0.2,100,37.5,0.00498713,-0.0250405,0.139794
+kondo_Jperp1_Jpar-0.2,200,96,0.00559545,-0.0234011,0.127796
+kondo_Jperp1_Jpar-0.2,400,228,0.00588622,-0.0230803,0.125198
+kondo_Jperp1_Jpar-0.2,800,507,0.00602784,-0.0229813,0.124021
+kondo_Jperp1_Jpar-0.2,1600,1090.5,0.0060976,-0.022935,0.123445
