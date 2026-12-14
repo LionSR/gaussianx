@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import bosons, fermions, overlap
+from ..gaussian.position import PositionKernel
 from ._base import _boson_fields, _EnergyState, _fermion_field, _gradient
 
 
@@ -65,6 +66,10 @@ class BosonGaussian(_EnergyState):
         G = self.Gamma_b
         sigma = bosons._apply_sigma(jnp.eye(len(G), dtype=G.dtype))
         return jnp.allclose(G @ bosons._apply_sigma(G), sigma, atol=1.0e-6)
+
+    def position_kernel(self) -> PositionKernel:
+        """Factor the normalized coordinate kernel for pure or mixed states."""
+        return PositionKernel.from_moments(self.Delta_R, self.Gamma_b)
 
     def entropy(self):
         return bosons.entropy(self.Gamma_b)
