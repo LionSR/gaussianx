@@ -13,42 +13,14 @@ from flowngs.models import ions
 
 
 def check_states():
-    # Singular parity with finite bordered value and derivative.
-    def insertion(a):
-        C = jnp.array([[0.5, a, 0.0], [a, 0.5, 0.15], [0.0, 0.15, 0.5]])
-        return ions.string_hopping(C)[0, 2]
-
-    assert_allclose(jax.value_and_grad(insertion)(0.2), [0.06, 0.30])
-    v = jnp.array([0.5, jnp.sqrt(0.5), 0.5])
-    C = jnp.outer(v, v)
-    assert_allclose(
-        ions.string_hopping(jnp.stack([C, jnp.eye(3) - C]))[:, 0, 2], [0.25, 0.25]
-    )
-
-    # Independent Gaussian parity generating function at nonsingular overlap.
-    rng = np.random.default_rng(42)
-    Q = np.linalg.qr(rng.normal(size=(6, 6)))[0]
-    C = (Q * np.linspace(0.08, 0.89, 6)) @ Q.T
-    actual = np.asarray(ions.string_hopping(jnp.array(C)))
-    expected = C.copy()
-    for i, j in zip(*np.triu_indices(6, 1)):
-        sign = np.ones(6)
-        sign[i + 1 : j] = -1
-        A = np.eye(6) + (sign[:, None] - 1) * C
-        expected[i, j] = expected[j, i] = (
-            np.linalg.det(A) * (C @ np.linalg.inv(A))[i, j]
-        )
-    assert_allclose(actual, expected, atol=2e-15)
-    print("string max error", np.max(abs(actual - expected)))
-
     K = 1.6 * jnp.eye(4) + 0.25 * ions.stiffness(4, 0.5) - 0.25 * jnp.eye(4)
     w, M, _ = ions.modes(K)
     vacuum = block_diag((M / w) @ M.T, (M * w) @ M.T)
-    n = jnp.array([1.0, 0.0, 1.0, 0.0])
-    C = jnp.diag(n)
+    C = ions.normal_covariance(jnp.diag(jnp.array([1.0, 0.0, 1.0, 0.0])))
     lam = -0.84 * jnp.linalg.inv(K)
     z = jnp.zeros(4)
-    E = ions.energy(K, ions.dipolar(4), 0.42, C, lam, z, vacuum) - w.sum() / 2
+    E = ions.energy(K, ions.dipolar(4), 0.42, C, lam, jnp.zeros(8), vacuum)
+    E = E - w.sum() / 2
     assert_allclose(E, -0.7439494523, atol=1e-10, rtol=0)
     assert_allclose(ions.phonons(w, M, C, lam, z, vacuum)[1], 0, atol=1e-14)
     assert_allclose(

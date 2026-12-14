@@ -1,14 +1,23 @@
 """Open spin-Holstein chain, Knörzer et al. (2108.13730v2). Use x64.
 
-Barred site quadratures, [x,p]=2i. C is the real lower normal block of
-Gamma_f (not the Nambu operator); no anomalous averages. Leading batch axes
-broadcast. Trial states are dressed by exp(i pᵀ lam n), with zero mean p.
+Barred site quadratures, [x,p]=2i. Γ_f = ⟨C C†⟩ is the full Nambu covariance
+of the Gaussian reference and may be paired, complex or mixed; embed a
+number-conserving C_ij = ⟨c_i† c_j⟩ with normal_covariance. Leading batch
+axes broadcast. Trial states are dressed by exp(i pᵀ lam n).
 """
 
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian import fermions, strings
 from ..transformations import lang_firsov
+
+
+def normal_covariance(C: Array) -> Array:
+    """Return Γ_f without anomalous blocks from C_ij = ⟨c_i† c_j⟩."""
+    I = jnp.eye(C.shape[-1], dtype=C.dtype)
+    O = jnp.zeros_like(C)
+    return jnp.block([[I - C.mT, O], [O, C]])
 
 
 def dipolar(N: int) -> Array:
@@ -46,65 +55,45 @@ def displaced_terms(omega: Array, g: Array, F_z: float):
     return c, -(omega * c**2).sum(-1), -2 * F_z * (g @ c[..., None])[..., 0]
 
 
-def string_hopping(C: Array) -> Array:
-    """Return ⟨c_i† P_ij c_j⟩ including the density on the diagonal.
-
-    Wick expansion by interior subsets is the bordered determinant with
-    rows [i,I], columns [j,I], lower block [-2 C_Ij, 1-2 C_II]. No division
-    by parity. Batch all intervals of each length, O(N^5) total work.
-    """
-    if jnp.iscomplexobj(C):
-        raise TypeError("expected a real, number-conserving covariance")
-    N = C.shape[-1]
-    result = C
-    for d in range(2, N):
-        i = jnp.arange(N - d)
-        j = i + d
-        interior = i[:, None] + jnp.arange(1, d)
-        rows = jnp.concatenate((i[:, None], interior), -1)
-        cols = jnp.concatenate((j[:, None], interior), -1)
-        block = C[..., rows[:, :, None], cols[:, None, :]]
-        lower = jnp.eye(d)[1:] - 2 * block[..., 1:, :]
-        value = jnp.linalg.det(jnp.concatenate((block[..., :1, :], lower), -2))
-        result = result.at[..., i, j].set(value).at[..., j, i].set(value)
-    return result
-
-
-def density(C: Array) -> tuple[Array, Array]:
-    """Occupation and connected density covariance D."""
-    return jnp.linalg.diagonal(C), C * (jnp.eye(C.shape[-1]) - C.mT)
-
-
-def _dressing(lam: Array, Gamma_p: Array) -> Array:
+def _dressing(lam: Array, Gamma_p: Array, Delta_p=None, *, relative=True) -> Array:
+    """⟨exp(∓i pᵀ(λ_n ∓ λ_m))⟩: relative for σ⁺_n σ⁻_m, else for σ⁻_n σ⁻_m."""
     gram = lam.mT @ Gamma_p @ lam
     half = jnp.linalg.diagonal(gram) / 2
-    return jnp.exp(gram - half[..., :, None] - half[..., None, :])
+    sign = -1 if relative else 1
+    damping = jnp.exp(-sign * gram - half[..., :, None] - half[..., None, :])
+    if Delta_p is None:
+        return damping
+    phase = (Delta_p[..., None, :] @ lam)[..., 0, :]
+    return damping * jnp.exp(1j * (sign * phase[..., :, None] + phase[..., None, :]))
 
 
-def energy(K, hopping, F_bar, C, lam, Delta_x, Gamma_b, *, B=0.0):
+def energy(K, hopping, F_bar, Gamma_f, lam, Delta_R, Gamma_b, *, B=0.0):
     """Total S15/S36 energy including vacuum, field B n (no −NB/2).
 
-    Supply signed directed hopping, F_bar=F_z/sqrt(2m) and full blocked
-    reference covariance. Subtract sum(Ω)/2 for main Eq. 1 with B=0.
+    Supply signed directed hopping, F_bar=F_z/sqrt(2m), blocked means
+    Delta_R = (Δ_x, Δ_p) and the full blocked reference covariance. The
+    anomalous blocks of Γ_f enter the strings and the induced density
+    interaction. Subtract sum(Ω)/2 for main Eq. 1 with B=0.
     """
     N = K.shape[-1]
     G, V = lang_firsov(K, -2 * jnp.asarray(F_bar)[..., None, None] * jnp.eye(N), lam)
-    n, D = density(C)
+    n, D = fermions.density_correlations(Gamma_f)
+    Delta_x, Delta_p = Delta_R[..., :N], Delta_R[..., N:]
     xx, pp = Gamma_b[..., :N, :N], Gamma_b[..., N:, N:]
-    kinetic = hopping * _dressing(lam, pp) * string_hopping(C)
+    kinetic = hopping * _dressing(lam, pp, Delta_p) * strings.hopping(Gamma_f)
     xx = xx + Delta_x[..., :, None] * Delta_x[..., None, :]
     nn = D + n[..., :, None] * n[..., None, :]
     xn = Delta_x[..., :, None] * n[..., None, :]
     return (
-        (kinetic + K * xx / 4 + G * xn + V * nn / 2).sum((-2, -1))
-        + jnp.linalg.trace(pp) / 4
+        (kinetic.real + K * xx / 4 + G * xn + V * nn / 2).sum((-2, -1))
+        + (jnp.linalg.trace(pp) + (Delta_p**2).sum(-1)) / 4
         + B * n.sum(-1)
     )
 
 
-def textures(C, lam, Delta_x):
+def textures(Gamma_f, lam, Delta_x):
     """S37,38,41: barred displacement, signed CDW, Π[phonon,site]."""
-    n, D = density(C)
+    n, D = fermions.density_correlations(Gamma_f)
     stagger = (-1.0) ** (1 + jnp.arange(n.shape[-1]))
     return (
         Delta_x - 2 * (lam @ n[..., None])[..., 0],
@@ -113,17 +102,31 @@ def textures(C, lam, Delta_x):
     )
 
 
-def pair_correlations(C, lam, Gamma_b):
-    """Main Eq. 6 between disjoint adjacent bonds (also valid at overlap)."""
-    pairs = lam[..., 1:] + lam[..., :-1]
-    N = C.shape[-1]
+def pair_order(Gamma_f, lam, Gamma_b):
+    """S39: ⟨σ⁻_m σ⁻_n⟩ with its string and dressing, at zero mean momentum."""
+    N = lam.shape[-1]
+    dressing = _dressing(lam, Gamma_b[..., N:, N:], relative=False)
+    return dressing * strings.pairing(Gamma_f)
+
+
+def pair_correlations(Gamma_f, lam, Gamma_b):
+    """Main Eq. 6, ⟨σ⁺_i σ⁺_{i+1} σ⁻_k σ⁻_{k+1}⟩[i, k], at zero mean momentum.
+
+    Adjacent pairs carry no string: the average is ⟨c_i† c_{i+1}† c_{k+1} c_k⟩
+    with its two normal and one anomalous contraction. Overlapping bonds
+    are included.
+    """
+    N = lam.shape[-1]
+    C = Gamma_f[..., N:, N:]
+    bond = jnp.linalg.diagonal(Gamma_f[..., :N, N:], offset=-1)  # ⟨c_{k+1} c_k⟩
     minors = C[..., :-1, :-1] * C[..., 1:, 1:] - C[..., :-1, 1:] * C[..., 1:, :-1]
-    return minors * _dressing(pairs, Gamma_b[..., N:, N:])
+    minors = minors + bond.conj()[..., :, None] * bond[..., None, :]
+    return minors * _dressing(lam[..., 1:] + lam[..., :-1], Gamma_b[..., N:, N:])
 
 
-def structure_factor(C, q):
+def structure_factor(Gamma_f, q):
     """Real part of S44 including disconnected terms; q is a vector."""
-    n, D = density(C)
+    n, D = fermions.density_correlations(Gamma_f)
     z = 2 * n - 1
     i = jnp.arange(n.shape[-1])
     kernel = jnp.cos(q[:, None, None] * (i[:, None] - i))
@@ -133,9 +136,9 @@ def structure_factor(C, q):
     )
 
 
-def phonons(omega, M, C, lam, Delta_x, Gamma_b):
+def phonons(omega, M, Gamma_f, lam, Delta_x, Gamma_b):
     """S42–43 coherent and normal-ordered fluctuation numbers per site."""
-    x, _, Pi = textures(C, lam, Delta_x)
+    x, _, Pi = textures(Gamma_f, lam, Delta_x)
     N = x.shape[-1]
     xx = Gamma_b[..., :N, :N] - 2 * Pi @ lam.mT
     pp = Gamma_b[..., N:, N:]
