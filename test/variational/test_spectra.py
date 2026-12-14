@@ -92,3 +92,30 @@ def test_coherent_ket_agrees_with_unsqueezed_gaussian():
     assert_allclose(a.overlap(b), 1, atol=2e-13)
     assert_allclose(a.state.Delta_R, b.state.Delta_R, atol=2e-13)
     assert sum(np.size(x) for x in jax.tree.leaves(a)) == 5
+
+
+def test_gram_and_lag_spectra_of_exact_lines():
+    # Three orthogonal eigenvectors: the Gram matrix is the lag matrix and
+    # both give weights times an M-point pulse train, also between FFT bins.
+    m, dt, n_fft = 24, 0.3, 128
+    energies, weights = np.array([-1.5, 0.2, 1.8]), np.array([0.3, 0.5, 0.2])
+    t = np.arange(m) * dt
+    kets = np.sqrt(weights) * np.exp(-1j * np.outer(t, energies))
+    gram = kets.conj() @ kets.T
+    lag = spectra.lag_matrix(jnp.asarray(gram[0]))
+    assert_allclose(lag, gram, atol=1e-14)
+    w, A = jax.jit(lambda g: spectra.fejer(g, dt, n_fft=n_fft))(jnp.asarray(gram))
+    train = np.exp(1j * (np.asarray(w) - energies[:, None])[..., None] * t).sum(-1)
+    assert_allclose(A, dt / (2 * np.pi * m) * (weights @ abs(train) ** 2), atol=1e-13)
+    assert_allclose(A.sum() * 2 * np.pi / (n_fft * dt), 1, atol=1e-13)
+    assert A.min() > -1e-15
+
+
+def test_lag_matrix_detects_returns_without_a_positive_measure():
+    # |C(dt)| ≤ 1 but C(2dt) is incompatible with C(dt): cos θ = 0.9 forces
+    # Re C(2dt) ≥ 2·0.81 − 1. The Gram spectrum of any kets stays positive.
+    C = jnp.array([1.0, 0.9, 0.2])
+    assert np.linalg.eigvalsh(spectra.lag_matrix(C))[0] < -0.05
+    assert spectra.fejer(spectra.lag_matrix(C), 0.5, n_fft=64)[1].min() < -0.005
+    kets = np.linalg.qr(np.random.default_rng(0).normal(size=(5, 3)))[0].T
+    assert spectra.fejer(jnp.asarray(kets @ kets.T), 0.5, n_fft=64)[1].min() > -1e-15
