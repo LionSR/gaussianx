@@ -10,50 +10,69 @@ import optimistix as optx
 from . import dynamics
 
 
+class _SearchedNewton(optx.AbstractRootFinder):
+    """Newton steps, each backtracked until |fun|² decreases.
+
+    Gauss–Newton on a square system is Newton, and Optimistix searches only
+    its least-squares solvers; posed as a root finder, the implicit adjoint
+    solves with the Jacobian and not with its square. Stop on the residual,
+    not on the last step: at a singular root, such as a bifurcation of a
+    branch, the step shrinks only as its square root and GMRES does not
+    converge, but its last iterate is still searched as a step.
+    """
+
+    steps: optx.GaussNewton
+    rtol = property(lambda self: self.steps.rtol)
+    atol = property(lambda self: self.steps.atol)
+    norm = property(lambda self: self.steps.norm)
+
+    def __init__(self, atol, linear_solver):
+        steps = optx.GaussNewton(0.0, atol, optx.max_norm, linear_solver=linear_solver)
+        self.steps = eqx.tree_at(lambda s: s.search, steps, optx.BacktrackingArmijo())
+
+    def init(self, *args):
+        return self.steps.init(*args)
+
+    def step(self, *args):
+        return self.steps.step(*args)
+
+    def terminate(self, fn, y, args, options, state, tags):
+        small = self.norm(state.f_info.residual) <= self.atol
+        return ~state.first_step & small, optx.RESULTS.successful
+
+    def postprocess(self, *args):
+        return self.steps.postprocess(*args)
+
+
 def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
     """Newton–GMRES for fun(x, *args) = 0 on a real floating-point PyTree.
 
     Return (x, Newton steps, max |fun(x)|). The Jacobian acts through exact
     forward derivatives of fun, which must map the tree of x to itself; no
-    matrix is formed. Each step backtracks until |fun|² decreases, and plain
-    Newton steps finish at the root. Pure: usable under jit, vmap and grad,
-    where the implicit adjoint reuses the same matrix-free solve. Nothing
-    raises: compare the returned residual with atol.
+    matrix is formed. Each step backtracks until |fun|² decreases, and the
+    search stops when max |fun| ≤ atol. Pure: usable under jit, vmap and
+    grad, where the implicit adjoint reuses the same matrix-free solve.
+    Nothing raises: compare the returned residual with atol.
 
     This is not a minimizer. Verify unscaled stationarity and the desired
     branch separately when solving rescaled or preconditioned equations.
     """
     # At most ten restart cycles: an inexact step is still searched and corrected.
     gmres = lx.GMRES(rtol=1e-9, atol=atol / 10, restart=restart, max_steps=10)
-    plain = optx.Newton(0.0, atol, optx.max_norm, linear_solver=gmres)
-    # Gauss–Newton on a square system is Newton; the search acts on |fun|².
-    searched = eqx.tree_at(
-        lambda s: s.search,
-        optx.GaussNewton(0.0, atol, optx.max_norm, linear_solver=gmres),
-        optx.BacktrackingArmijo(),
-    )
-
-    def equations(x, args):
-        return fun(x, *args)
-
-    frozen = jax.lax.stop_gradient((x0, args))
-    found = optx.least_squares(
-        equations, searched, *frozen, max_steps=max_steps, throw=False
-    )
-    # Derivatives enter here only: the implicit adjoint of a least-squares
-    # problem would solve with the squared Jacobian.
-    polished = optx.root_find(
-        equations,
-        plain,
-        found.value,
+    found = optx.root_find(
+        lambda x, args: fun(x, *args),
+        _SearchedNewton(atol, gmres),
+        x0,
         args,
         max_steps=max_steps,
         adjoint=optx.ImplicitAdjoint(linear_solver=gmres),
         throw=False,
     )
-    x = polished.value
-    steps = found.stats["num_steps"] + polished.stats["num_steps"]
-    return x, steps, dynamics.max_abs(fun(x, *args))
+    return (
+        found.value,
+        found.stats["num_steps"],
+        dynamics.max_abs(fun(found.value, *args)),
+    )
 
 
 _newton = jax.jit(newton, static_argnums=0, static_argnames=("atol", "max_steps"))
