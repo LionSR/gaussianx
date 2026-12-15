@@ -2,7 +2,7 @@
 
 Barred site quadratures, [x,p]=2i. Γ_f = ⟨C C†⟩ is the full Nambu covariance
 of the Gaussian reference and may be paired, complex or mixed; embed a
-number-conserving C_ij = ⟨c_i† c_j⟩ with normal_covariance. Leading batch
+number-conserving C_ij = ⟨c_i† c_j⟩ with fermions.normal_covariance. Leading batch
 axes broadcast. Trial states are dressed by exp(i pᵀ lam n).
 """
 
@@ -15,13 +15,6 @@ from jax.scipy.linalg import expm
 from ..gaussian import fermions, strings
 from ..transformations import LangFirsov, lang_firsov
 from ..vqs import BosonGaussian, FermionGaussian, NonGaussian, ProductGaussian
-
-
-def normal_covariance(C: Array) -> Array:
-    """Return Γ_f without anomalous blocks from C_ij = ⟨c_i† c_j⟩."""
-    I = jnp.eye(C.shape[-1], dtype=C.dtype)
-    O = jnp.zeros_like(C)
-    return jnp.block([[I - C.mT, O], [O, C]])
 
 
 def dipolar(N: int) -> Array:
@@ -128,7 +121,7 @@ class SpinHolstein(NamedTuple):
 def slater(orbitals: Array) -> Array:
     """Γ_f of the Slater determinant spanned by the columns of a real (N, N_e) array."""
     Q, _ = jnp.linalg.qr(orbitals)
-    return normal_covariance(Q @ Q.mT)
+    return fermions.normal_covariance(Q @ Q.mT)
 
 
 def rotated(Gamma_f: Array, generator: Array) -> Array:

@@ -9,7 +9,6 @@ import pytest
 from numpy.testing import assert_allclose
 
 from flowngs.gaussian import fermions, strings
-from flowngs.models import ions
 
 N = 6
 _LOWER = np.array([[0, 0], [1, 0.0]])
@@ -180,16 +179,16 @@ def test_number_conserving_limit():
     rng = np.random.default_rng(42)
     Q = np.linalg.qr(rng.normal(size=(7, 7)))[0]
     C = (Q * np.linspace(0.08, 0.89, 7)) @ Q.T
-    Gamma_f = ions.normal_covariance(jnp.array(C))
+    Gamma_f = fermions.normal_covariance(jnp.array(C))
     assert_allclose(strings.hopping(Gamma_f), _bordered_determinants(C), atol=1e-14)
     assert_allclose(strings.pairing(Gamma_f), 0, atol=1e-15)
 
     # Half-filled middle site: the parity vanishes, the transfer does not.
     def transfer(a):
         C = jnp.array([[0.5, a, 0.0], [a, 0.5, 0.15], [0.0, 0.15, 0.5]])
-        return strings.hopping(ions.normal_covariance(C))[0, 2].real
+        return strings.hopping(fermions.normal_covariance(C))[0, 2].real
 
     assert_allclose(jax.value_and_grad(transfer)(0.2), [0.06, 0.30], atol=1e-15)
     v = jnp.array([0.5, jnp.sqrt(0.5), 0.5])
-    slater = ions.normal_covariance(jnp.outer(v, v))
+    slater = fermions.normal_covariance(jnp.outer(v, v))
     assert_allclose(strings.hopping(slater)[0, 2], 0.25, atol=1e-15)
