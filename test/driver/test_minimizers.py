@@ -2,11 +2,9 @@
 
 import jax
 import jax.numpy as jnp
-import pytest
 from numpy.testing import assert_allclose
 
-# Optax is in the `solvers` extra, not in `test`.
-minimizers = pytest.importorskip("flowngs.minimizers")
+from flowngs import minimizers
 
 
 def _valley(x, scale):
