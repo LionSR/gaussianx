@@ -1,0 +1,79 @@
+"""Spin-boson and electron-phonon Hamiltonians and their transformed frames."""
+
+from typing import NamedTuple
+
+import jax.numpy as jnp
+from jax import Array
+
+from ..models import impurity, polaron
+from ..vqs import Coherent, NonGaussian
+
+
+class SpinBoson(NamedTuple):
+    """Ohmic or discrete bath in the even-parity Gaussian frame (1707.05902)."""
+
+    k: Array
+    g: Array
+    Delta: float
+
+    sector = "boson"
+    pure_only = True
+
+    def energy(self, state):
+        G = None if isinstance(state, Coherent) else state.Gamma_b
+        return impurity._energy_terms(state.Delta_R, G, *self)[0]
+
+    def fields(self, state):
+        return impurity.fields((state.Delta_R, state.Gamma_b), *self)
+
+
+class Polaron(NamedTuple):
+    """Single-electron LLP sector. ssh=False gives the Holstein vertex."""
+
+    k: float
+    g: float
+    ssh: bool = False
+    omega: float = 0.5
+    t0: float = 1.0
+
+    sector = "boson"
+    pure_only = True
+
+    def energy(self, state):
+        G = None if isinstance(state, Coherent) else state.Gamma_b
+        return polaron.energy(state.Delta_R, G, *self)
+
+
+class DensityPhonon(NamedTuple):
+    """Arbitrary Hermitian hopping, real symmetric springs and density interaction.
+
+    H = c† t c + (xᵀ K_x x + pᵀ K_p p)/4 + xᵀ B_x n + nᵀ V n/2 + constant.
+    One column per spin orbital; the zero point is included by default.
+    """
+
+    hopping: Array
+    K_x: Array
+    K_p: Array
+    B_x: Array
+    V: Array | None = None
+    constant: float = 0.0
+    sector = "bose_fermi"
+
+    def energy(self, state):
+        m = state.density_moments()
+        E = jnp.sum(self.hopping * m.rho).real + self.constant
+        E += (jnp.sum(self.K_x * m.xx) + jnp.sum(self.K_p * m.pp)) / 4
+        E += jnp.sum(self.B_x * m.xn)
+        return E if self.V is None else E + jnp.sum(self.V * m.nn) / 2
+
+
+class InFrame(NamedTuple):
+    """U† H U. The transformation belongs to the operator, not the optimizer."""
+
+    hamiltonian: object
+    transformation: object
+    sector = "bose_fermi"
+    complex_frame = True
+
+    def energy(self, state):
+        return self.hamiltonian.energy(NonGaussian(state, self.transformation))

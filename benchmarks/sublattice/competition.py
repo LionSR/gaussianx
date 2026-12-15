@@ -1,51 +1,43 @@
 """Small fixed-μ Holstein comparison and a symmetry-reduced CDW check; stdout CSV."""
 
-import csv
 import sys
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from jax.flatten_util import ravel_pytree
+import pandas as pd
 from numpy.testing import assert_allclose
-from scipy.optimize import brentq, root
 
-from flowngs import cdw, holstein
-from flowngs import sublattice as sub
+from flowngs import dynamics, solvers
+from flowngs.models import holstein
+from flowngs.models.holstein import cdw
+from flowngs.models.holstein import sublattice as sub
 
 measure = jax.jit(sub.observables)
+SEEDS = {"pairing": 1.0}, {"pairing": 0.0, "staggered": 1.0}
+TOL = 1e-10
 
 
 def mixed_root(model, T, mu, sc, charge):
     """Find the intermediate root, which simple mixing tends to leave."""
     guess = jax.tree.map(lambda a, b: 0.4 * a + 0.6 * b, sc, charge)
-    x, unpack = ravel_pytree(guess)
 
-    @jax.jit
-    def fun(z, chemical):
-        step, _, _ = sub.correction(unpack(z), model, T, chemical)
-        return ravel_pytree(step)[0]
+    def step(state, model, T, mu):
+        return sub.correction(state, model, T, mu)[0]
 
-    def solve(chemical, x):
-        sol = root(
-            lambda z: np.asarray(fun(z, chemical)),
-            x,
-            method="krylov",
-            options={"fatol": 1e-11, "maxiter": 40, "jac_options": {"rdiff": 1e-6}},
+    def solve(chemical, start):
+        state, _ = solvers.root(
+            step, start, model, T, chemical, atol=1e-11, max_steps=40
         )
-        if not sol.success:
-            raise RuntimeError(sol.message)
-        return sub.solve(
-            model, T, chemical, start=unpack(jnp.asarray(sol.x)), max_steps=0
-        )
+        return sub.solve(model, T, chemical, start=state, max_steps=0)
 
-    result = solve(mu, x)
+    result = solve(mu, guess)
     center = measure(result[0], model, T, mu)
     if min(abs(center["Delta_pi"]), abs(center["rho_s"])) < 0.1:
         raise RuntimeError("Root search missed the mixed branch.")
     # Compare admissible nearby states at the *central* chemical potential.
     for shift in (-0.001, 0.001):
-        other, _, _ = solve(mu + shift, ravel_pytree(result[0])[0])
+        other, _, _ = solve(mu + shift, result[0])
         obs = measure(other, model, T, mu)
         if not (
             obs["grand_potential"] < center["grand_potential"]
@@ -75,22 +67,29 @@ def check_symmetric(model, T, sc, charge):
 
 
 def branches(mu, model, T):
-    return (
-        sub.solve(model, T, mu, pairing=1.0),
-        sub.solve(model, T, mu, pairing=0.0, staggered=1.0),
-    )
+    return tuple(sub.solve(model, T, mu, **seed, tol=TOL) for seed in SEEDS)
 
 
 def difference(mu, model, T):
-    a, b = branches(mu, model, T)
-    return float(
-        measure(a[0], model, T, mu)["grand_potential"]
-        - measure(b[0], model, T, mu)["grand_potential"]
-    )
+    """Ω_SC − Ω_CDW of the same two fixed points, traceable; NaN if one stalls."""
+    omega = []
+    for seed in SEEDS:
+        state, _, residual, _ = dynamics.fixed_point(
+            sub.correction,
+            sub.initial_state(model, mu, **seed),
+            0.6,
+            TOL,
+            2000,
+            model,
+            T,
+            mu,
+        )
+        value = sub.observables(state, model, T, mu)["grand_potential"]
+        omega.append(jnp.where(residual <= TOL, value, jnp.nan))
+    return omega[0] - omega[1]
 
 
 def main():
-    out = csv.writer(sys.stdout, lineterminator="\n")
     names = [
         "filling",
         "rho_s",
@@ -101,11 +100,13 @@ def main():
         "free_energy",
         "grand_potential",
     ]
-    out.writerow(["L", "T", "mu", "branch", "residual", *names])
+    rows = []
     for L, T in [(4, 0.2), (10, 0.0)]:
         model = holstein.nearest_neighbor((L, L), 10.0, 5.0)
 
-        mu2 = brentq(difference, -4.8, -4.6, args=(model, T)) if T else -5.3
+        mu2 = (
+            solvers.zero(difference, -4.8, -4.6, model, T, xtol=2e-12)[0] if T else -5.3
+        )
         for mu in [-5.0, mu2]:
             sc, charge = branches(mu, model, T)
             results = {"SC": sc, "CDW": charge}
@@ -126,14 +127,14 @@ def main():
                 results["mixed"] = mixed_root(model, T, mu, sc[0], charge[0])
             for branch, (state, _, residual) in results.items():
                 data = measure(state, model, T, mu)
-                out.writerow(
+                rows.append(
                     [L, T, mu, branch, residual, *[float(data[k]) for k in names]]
                 )
 
     model = holstein.nearest_neighbor((50, 50), 10.0, 5.0)
     state, _, residual = cdw.solve(model, 0.2)
     obs = cdw.observables(state, model, 0.2)
-    out.writerow(
+    rows.append(
         [
             50,
             0.2,
@@ -147,6 +148,10 @@ def main():
             *[float(obs[k]) for k in names[4:-1]],
             float(obs["free_energy"]) + 5,
         ]
+    )
+    columns = ["L", "T", "mu", "branch", "residual", *names]
+    pd.DataFrame(rows, columns=columns).to_csv(
+        sys.stdout, index=False, lineterminator="\n"
     )
 
 

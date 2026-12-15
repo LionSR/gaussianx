@@ -1,13 +1,13 @@
 # Filling and temperature cuts on the periodic 50 × 50 lattice
 
-[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), Figs. 1 and 3. Run from the repository root with the figures extra installed:
+[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), Figs. 1 and 3. Run from the repository root with the `benchmarks` extra installed:
 
 ~~~sh
 .venv/bin/python benchmarks/filling/cuts.py         # Three points + common tangent
 .venv/bin/python benchmarks/filling/cuts.py --grid  # All 56 points
 ~~~
 
-[Solver](../../src/flowngs/filling.py) · [Script](cuts.py) · [Three points](cuts.csv) · [Grid](grid.csv) · [Independent dense and CDW calculations](../sublattice/README.md)
+[Solver](../../src/flowngs/models/holstein/filling.py) · [Script](cuts.py) · [Three points](cuts.csv) · [Grid](grid.csv) · [Independent dense and CDW calculations](../sublattice/README.md)
 
 ## What the numbers mean
 
@@ -23,6 +23,6 @@ $$
 f_{\mathrm{SC}}(\nu_*) - f_{\mathrm{CDW}}(1/2) = (2\nu_*-1)\mu_{\mathrm{SC}}(\nu_*).
 $$
 
-The CDW value is −5.51878511466. The SC endpoint is **0.6863342** with $\mu=-4.7010238$. Particle–hole symmetry gives the reflected endpoint 0.3136658. For $\nu=0.60$ the resulting line gives $f=-6.45898988$, below the uniform $-6.44634834$; the corresponding SC fraction is 0.53667. The tangent equation closes to $8\times10^{-13}$.
+The CDW value is −5.51878511466. The SC endpoint is **0.6863342** with $\mu=-4.7010238$. Particle–hole symmetry gives the reflected endpoint 0.3136658. For $\nu=0.60$ the resulting line gives $f=-6.45898988$, below the uniform $-6.44634834$; the corresponding SC fraction is 0.53667. The tangent equation closes to $4\times10^{-15}$.
 
-This restricted estimate differs from the paper's approximate 0.35–0.65 interval. The CDW is pinned at half filling, not reoptimized at the tangent chemical potential. A one-cell SC solution cannot display the mixed-order instability in Fig. 3. The [small two-sublattice calculation](../sublattice/README.md) probes that instability separately. Neither result reproduces the unrestricted spatial domain images or the complete phase diagram.
+This restricted estimate differs from the approximate interval in the text. [Reoptimizing both endpoints and digitizing Fig. 3(d)](../coexistence/README.md) gives agreement with the plotted tangent. The CDW is pinned at half filling, not reoptimized at the tangent chemical potential. A one-cell SC solution cannot display the mixed-order instability in Fig. 3. The [small two-sublattice calculation](../sublattice/README.md) probes that instability separately. Neither result reproduces the unrestricted spatial domain images or the complete phase diagram.

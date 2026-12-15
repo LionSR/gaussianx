@@ -1,0 +1,19 @@
+table,series,N,sectors,max_dE,k_or_g_at_max,max_dZ
+bands,Holstein g=0.5,25,26,3.27649e-06,1.13097,2.48242e-05
+bands,Holstein g=1,25,27,2.53e-09,0.753982,1.2421e-08
+bands,Holstein g=1.5,25,26,0,0,0
+bands,Holstein g=2,25,26,0,0,0
+bands,SSH g=0.5,25,26,3.33906e-06,3.01593,1.37565e-05
+bands,SSH g=1,25,27,6.1114e-06,3.14159,8.45112e-06
+bands,SSH g=1.5,25,26,4.37535e-05,1.00531,5.0304e-05
+bands,SSH g=2,25,26,0.00105566,1.88496,0.000429045
+coupling,Holstein,25,32,3.93e-09,0.5,5.7789e-08
+bands,Holstein g=0.5,100,26,2e-11,1.13097,1.8138e-08
+bands,Holstein g=1,100,27,0,0,3.8928e-08
+bands,Holstein g=1.5,100,26,0,0,2.2794e-11
+bands,Holstein g=2,100,26,0,0,3.6224e-14
+bands,SSH g=0.5,100,26,1.3e-11,2.89027,2.0934e-08
+bands,SSH g=1,100,27,3e-11,3.01593,3.3202e-08
+bands,SSH g=1.5,100,26,8.8e-10,2.7646,8.4285e-08
+bands,SSH g=2,100,26,1.8215e-07,1.88496,2.25363e-07
+coupling,Holstein,100,32,0,0.0625,3.745e-08

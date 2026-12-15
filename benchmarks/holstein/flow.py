@@ -1,11 +1,11 @@
 """Reproduce the homogeneous stationary points in README.md; output CSV."""
 
-import csv
 import sys
 
 import jax
+import pandas as pd
 
-from flowngs import holstein
+from flowngs.models import holstein
 
 
 def main():
@@ -25,8 +25,7 @@ def main():
         "doublon",
         "displacement",
     )
-    out = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
-    out.writeheader()
+    rows = []
     for shape, omega_b, g in [
         ((2,), 1.25, 0.63),
         ((2,), 1.25, 1.25),
@@ -40,7 +39,7 @@ def main():
             for dt, seed in [(0.02, 0.1), (0.01, -0.4)]:
                 state, steps, residual = holstein.relax(model, T, dt=dt, pairing=seed)
                 data = jax.device_get(holstein.observables(state, model, T))
-                out.writerow(
+                rows.append(
                     {
                         "shape": "x".join(map(str, shape)),
                         "omega_b": omega_b,
@@ -53,6 +52,9 @@ def main():
                         **data,
                     }
                 )
+    pd.DataFrame(rows, columns=columns).to_csv(
+        sys.stdout, index=False, lineterminator="\n"
+    )
 
 
 if __name__ == "__main__":

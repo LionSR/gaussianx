@@ -6,7 +6,9 @@ import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
 
-from flowngs import bosons, driver, fermions, holstein, impurity, operator, vqs
+from flowngs import driver, operator, vqs
+from flowngs.gaussian import bosons, fermions
+from flowngs.models import holstein, impurity
 
 
 class DrivenOscillator(NamedTuple):

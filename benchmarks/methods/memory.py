@@ -8,7 +8,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs import driver, operator, vqs
+from flowngs import operator, vqs
+from flowngs.driver import _loops
 
 
 def measure(state, H):
@@ -16,7 +17,7 @@ def measure(state, H):
     # Stage inputs once. Both paths use the same compiled loop as driver.run.
     args = jax.device_put((state, H, 0.001, 4))
     results = []
-    for kernel in (driver._run, driver._run_donating):
+    for kernel in (_loops._run, _loops._run_donating):
         compiled = kernel.lower(args[0], rhs, *args[1:]).compile()
         stats = compiled.memory_analysis()
         with jax.transfer_guard("disallow_explicit"):
@@ -25,7 +26,7 @@ def measure(state, H):
         results.append(out)
         print(
             type(H).__name__,
-            kernel is driver._run_donating,
+            kernel is _loops._run_donating,
             stats.argument_size_in_bytes,
             stats.output_size_in_bytes,
             stats.alias_size_in_bytes,

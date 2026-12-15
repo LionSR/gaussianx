@@ -1,16 +1,16 @@
 """Shi, Demler & Cirac Fig. 2: fixed-T Gaussian flow, ITVM and BCS. t = 1."""
 
-import csv
+from functools import partial
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.optimize import brentq
-from scipy.special import ellipkm1, roots_legendre
+import pandas as pd
 
+from flowngs import plotting, solvers
 from flowngs.dynamics import rk4_step, singlet_covariance, singlet_rhs
-from flowngs.fermions import mode_entropy
+from flowngs.gaussian.fermions import mode_entropy
 
 OUT = Path(__file__).resolve().parent
 U = -2.0
@@ -31,34 +31,41 @@ def lattice(L=50):
 
 def continuum(n=128):
     # Even integrands: positive half of square-lattice DOS, xi = 4 x^4.
-    x, w = roots_legendre(n)
-    x = (1 + x) / 2
-    return 4 * x**4, w * 8 * x**3 * ellipkm1(x**8) / np.pi**2
+    # Gauss–Legendre rule from the Jacobi matrix of the recurrence.
+    k = jnp.arange(1, n)
+    off = k / jnp.sqrt(4 * k**2 - 1)
+    x, vectors = jnp.linalg.eigh(jnp.diag(off, 1) + jnp.diag(off, -1))
+    x, w = (1 + x) / 2, 2 * vectors[0] ** 2
+    # Complete elliptic integral K(1 − x⁸) = π / 2 AGM(1, x⁴), whose mean
+    # converges quadratically from any x⁴ above the smallest float.
+    a, b = jnp.ones_like(x), x**4
+    for _ in range(12):
+        a, b = (a + b) / 2, jnp.sqrt(a * b)
+    return 4 * x**4, w * 4 * x**3 / (jnp.pi * a)
 
 
 def instability(T, grid, gap=0.0):
     xi, w = grid
-    E = np.hypot(xi, gap)
-    occupation = np.ones_like(E) if T == 0 else np.tanh(E / (2 * T))
+    E = jnp.hypot(xi, gap)
+    safe = jnp.where(E > 0, E, 1.0)
     # The zero-energy limit of tanh(E / 2T) / (2E) is 1 / (4T).
-    response = np.full_like(E, 0.25 / T if T else np.inf)
-    np.divide(occupation, 2 * E, where=E > 0, out=response)
+    response = jnp.where(E > 0, jnp.tanh(safe / (2 * T)) / (2 * safe), 0.25 / T)
     return -U * (w @ response) - 1
 
 
+@jax.jit
+@partial(jax.vmap, in_axes=(0, None))
 def bcs(T, grid):
-    """Independent equilibrium reference: scalar gap equation and BdG potential."""
+    """Independent equilibrium reference: scalar gap equation and BdG potential.
+
+    Return the columns (gap, f) for a vector of temperatures.
+    """
     xi, w = grid
-    d = (
-        brentq(lambda d: instability(T, grid, d), 0, 2, xtol=1e-14)
-        if instability(T, grid) > 0
-        else 0.0
-    )
-    E = np.hypot(xi, d)
-    f = U / 4 - d * d / U - w @ E
-    if T:
-        f -= 2 * T * (w @ np.log1p(np.exp(-E / T)))
-    return d, f
+    d, _, _ = solvers.bracketed(lambda d: instability(T, grid, d), 0.0, 2.0, xtol=1e-14)
+    d = jnp.where(instability(T, grid) > 0, d, 0.0)
+    E = jnp.hypot(xi, d)
+    thermal = w @ jnp.log1p(jnp.exp(-E / jnp.where(T > 0, T, 1.0)))
+    return jnp.stack([d, U / 4 - d * d / U - w @ E - 2 * T * thermal])
 
 
 def rhs(q, xi, w, T, eps=0.0, U0=U):
@@ -133,79 +140,73 @@ def imaginary(temps, xi, w, eps, dt=0.05, U0=U):
     return jax.lax.scan(segment, jnp.zeros((2, len(xi))), (intervals, temps))
 
 
+@plotting.style()
 def plot(T, flow, T_it, it, bulk):
-    import matplotlib as mpl
+    from matplotlib.figure import Figure
 
-    mpl.use("Agg")
-    import matplotlib.pyplot as plt
-
-    mpl.rcParams.update(
-        {
-            "font.size": 9,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "axes.linewidth": 0.7,
-            "pdf.fonttype": 42,
-            "axes.unicode_minus": True,
-        }
-    )
-    fig, axes = plt.subplots(1, 2, figsize=(9.4, 4.1))
-    fig.subplots_adjust(left=0.077, right=0.916, bottom=0.245, top=0.88, wspace=0.28)
+    fig = Figure(figsize=(9.5, 4.1))
+    a, b = fig.subplots(1, 2)
     t = np.unique(np.r_[np.linspace(0, 0.3, 601), np.linspace(0.205, 0.206, 101)])
-    ref = np.array([bcs(v, bulk) for v in t])
-    for i, ax in enumerate(axes):
+    ref = bcs(t, bulk)
+
+    def comparison(ax, i):
         shift = i * U / 4
-        (line,) = ax.plot(t, ref[:, i] - shift, color="#223e56", lw=1.5)
+        (line,) = ax.plot(t, ref[:, i] - shift, color=plotting.BLUE)
         (markers,) = ax.plot(
-            T, flow[:, i] - shift, "o", ms=4, color="#ca3c23", mfc="white", mew=1
+            T, flow[:, i] - shift, "o", color=plotting.RUST, mfc="white"
         )
-        ax.set(xlim=(-0.003, 0.304), xticks=[0, 0.1, 0.2, 0.3], xlabel="$T/t$")
-        ax.set_title(
-            ["(a)   Pairing gap", "(b)   Free energy per site"][i],
-            loc="left",
-            weight="bold",
-        )
-        ax.grid(axis="y", color=".92", linewidth=0.6)
-        small = ax.inset_axes([0.13, 0.16, 0.43, 0.43])
-        (l1,) = small.plot(T_it, it[0][:, i] - shift, "--", color=".12", lw=1.2)
-        (l2,) = small.plot(T_it, it[1][:, i] - shift, color="#008171", lw=1.3, zorder=1)
+        return line, markers
+
+    for i, ax in enumerate((a, b)):
+        line, markers = comparison(ax, i)
+        ax.set(xlim=(-0.004, 0.304), xticks=[0, 0.1, 0.2, 0.3], xlabel="$T/t$")
+        shift = i * U / 4
+        small = ax.inset_axes([0.14, 0.17, 0.41, 0.41])
+        (l1,) = small.plot(T_it, it[0][:, i] - shift, "--", color=plotting.INK)
+        (l2,) = small.plot(T_it, it[1][:, i] - shift, color=plotting.BLUE, zorder=1)
         small.set(
             xlim=(0, 0.05),
             xticks=[0, 0.02, 0.04],
-            ylim=[(-0.008, 0.4), (-1.64, -1.62)][i],
+            ylim=[(-0.02, 0.4), (-1.64, -1.62)][i],
             yticks=[[0, 0.2, 0.4], [-1.64, -1.63, -1.62]][i],
         )
-        small.tick_params(labelsize=7, length=2, pad=2)
+        small.xaxis.set_major_formatter("{x:g}")
+        small.tick_params(labelsize=7, length=2, pad=3)
         small.text(
             0.98,
-            0.93 if not i else 0.17,
+            0.86 if not i else 0.12,
             "ITVM",
             transform=small.transAxes,
             ha="right",
-            va="top",
+            va="center",
             fontsize=8,
         )
-    a, b = axes
-    a.set(ylabel=r"$|\Delta_s|/t$", ylim=(-0.01, 0.405), yticks=np.arange(5) / 10)
+    a.set(
+        title="Pairing gap",
+        ylabel=r"$|\Delta_s|/t$",
+        ylim=(-0.012, 0.405),
+        yticks=np.arange(5) / 10,
+    )
     b.set(
-        ylabel="$(f-U/4)/t$", ylim=(-1.70, -1.63), yticks=[-1.70, -1.68, -1.66, -1.64]
+        title="Free energy per site",
+        ylabel="$(f-U/4)/t$",
+        ylim=(-1.70, -1.63),
+        yticks=[-1.70, -1.68, -1.66, -1.64],
     )
     physical = b.secondary_yaxis(
         "right", functions=(lambda y: y + U / 4, lambda y: y - U / 4)
     )
     physical.spines["right"].set_visible(True)
     physical.set(ylabel="Physical $f/t$", yticks=[-2.20, -2.18, -2.16, -2.14])
-    zoom = a.inset_axes([0.739, 0.665, 0.25, 0.31])
-    zoom.plot(t, ref[:, 0], color=line.get_color(), lw=1)
-    zoom.plot(T, flow[:, 0], "o", ms=4, color=markers.get_color(), mfc="white")
+    zoom = a.inset_axes([0.75, 0.65, 0.23, 0.31])
+    comparison(zoom, 0)
     # Approximate vector marker centers (source Fig. 2a), for comparison only.
     (original,) = zoom.plot(
         [0.200, 0.205, 0.210, 0.215, 0.220],
         [0.106834, 0.053950, 0.013821, 0.002434, 0.000388],
         "x",
-        color="#8645aa",
+        color=plotting.INK,
         ms=5,
-        mew=1.2,
     )
     zoom.set(
         xlim=(0.198, 0.222), ylim=(-0.01, 0.118), xticks=[0.20, 0.22], yticks=[0, 0.10]
@@ -217,20 +218,16 @@ def plot(T, flow, T_it, it, bulk):
             r"BCS $L\to\infty$",
             "FEFVM $L=50$",
             "Paper (zoom)",
-            r"ITVM $10^{-8}$",
-            r"ITVM $10^{-12}$",
+            r"ITVM $\epsilon=10^{-8}$",
+            r"ITVM $\epsilon=10^{-12}$",
         ],
         ncols=5,
-        loc="lower center",
-        frameon=False,
-        bbox_to_anchor=(0.5, 0.012),
+        loc="outside lower center",
     )
     fig.suptitle(
-        r"Half-filled square lattice   /   $U/t=-2$   /   periodic $50\times50$",
-        fontsize=10,
+        r"Half-filled square lattice   ·   $U/t=-2$   ·   periodic $50\times50$"
     )
-    fig.savefig(OUT / "fig2.pdf", metadata={"CreationDate": None})
-    plt.close(fig)
+    plotting.savepdf(fig, OUT / "fig2.pdf")
 
 
 @jax.enable_x64()
@@ -238,37 +235,22 @@ def main():
     grid, bulk = lattice(), continuum()
     T = np.arange(61) / 200
     flow = np.array([relax(t, *grid) for t in T])
-    finite, limit = (np.array([bcs(t, g) for t in T]) for g in (grid, bulk))
+    finite, limit = (np.asarray(bcs(T, g)) for g in (grid, bulk))
     T_it = np.r_[T[T > 0.05][::-1], np.arange(500, 9, -1) / 10000]
     it = [np.asarray(imaginary(T_it, *grid, eps)[1]) for eps in (1e-8, 1e-12)]
     if not (np.isfinite(flow).all() and flow[:, 6].max() < 1e-13):
         raise RuntimeError("fixed-T integration failed")
-    for name, g in [("L=50", grid), ("bulk", bulk)]:
-        print(
-            name,
-            "Tc",
-            brentq(instability, 0.01, 0.5, args=(g,)),
-            "gap(0), f(0)",
-            *bcs(0, g),
-        )
+    for name, g, zero in [("L=50", grid, finite[0]), ("bulk", bulk, limit[0])]:
+        Tc, _, _ = solvers.zero(instability, 0.01, 0.5, g, xtol=2e-12)
+        print(name, "Tc", Tc, "gap(0), f(0)", *zero)
     print("max errors vs BCS L=50 (gap,f)", np.max(abs(flow[:, :2] - finite), axis=0))
     print("max finite-size differences", np.max(abs(limit - finite), axis=0))
     print("max speed, f increase", *flow[:, 5:].max(axis=0))
-    with (OUT / "fig2.csv").open("w", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(
-            [
-                "method",
-                "T",
-                "gap",
-                "f",
-                "f_shifted",
-                "entropy",
-                "density",
-                "tau",
-                "max_rdot",
-                "max_df",
-            ]
+    # Each method fills a leading part of these columns; the rest stay blank.
+    columns = ["gap", "f", "entropy", "density", "tau", "max_rdot", "max_df"]
+    table = pd.concat(
+        pd.DataFrame(result, columns=columns[: result.shape[1]]).assign(
+            method=name, T=ts
         )
         for name, ts, result in [
             ("FEFVM", T, flow),
@@ -276,10 +258,11 @@ def main():
             ("BCSbulk", T, limit),
             ("ITVM1e-8", T_it, it[0]),
             ("ITVM1e-12", T_it, it[1]),
-        ]:
-            for t, (gap, free, *other) in zip(ts, result):
-                row = [name, t, gap, free, free - U / 4, *other]
-                writer.writerow(row + [""] * (10 - len(row)))
+        ]
+    ).assign(f_shifted=lambda t: t["f"] - U / 4)
+    table[["method", "T", "gap", "f", "f_shifted", *columns[2:]]].to_csv(
+        OUT / "fig2.csv", index=False, lineterminator="\n"
+    )
     plot(T, flow, T_it, it, bulk)
 
 
