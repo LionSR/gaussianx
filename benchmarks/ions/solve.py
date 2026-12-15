@@ -1,14 +1,13 @@
 """Variational minimization of the dressed Gaussian energy of the ion chain."""
 
 from copy import replace
+from operator import itemgetter
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-import numpy as np
-from jax.flatten_util import ravel_pytree
-from scipy.optimize import minimize
 
+from flowngs import minimizers
 from flowngs.dynamics import max_abs
 from flowngs.gaussian import fermions
 from flowngs.models import ions
@@ -57,18 +56,34 @@ def state_of(H, chart, reference=None):
     )
 
 
-def _objective(flat, template, H, reference, target, penalty):
-    """E + B⟨N⟩ plus a quadratic penalty on the mean number of a paired state.
-
-    The chart is passed as a template of the same structure so that repeated
-    solves share one compilation.
-    """
-    state = state_of(H, ravel_pytree(template)[1](flat), reference)
-    number = fermions.density_correlations(state.reference.fermions.Gamma_f)[0].sum()
-    return H.energy(state) + penalty * (number - target) ** 2 / 2
+def number(state):
+    """Mean particle number; no host conversion, so usable in compiled code."""
+    return fermions.density_correlations(state.reference.fermions.Gamma_f)[0].sum()
 
 
-_value_and_grad = jax.jit(jax.value_and_grad(_objective))
+def _objective(chart, H, reference, target, penalty):
+    """E + B⟨N⟩ plus a quadratic penalty on the mean number of a paired state."""
+    state = state_of(H, chart, reference)
+    return H.energy(state) + penalty * (number(state) - target) ** 2 / 2
+
+
+def minimum(H, chart, reference, target, penalty, gtol, maxiter):
+    """Pure L-BFGS minimum of `_objective`; 30 curvature pairs."""
+    return minimizers.lbfgs(
+        _objective,
+        chart,
+        H,
+        reference,
+        target,
+        penalty,
+        gtol=gtol,
+        max_steps=maxiter,
+        memory=30,
+    )
+
+
+_minimum = jax.jit(minimum)
+_minima = jax.jit(jax.vmap(minimum, in_axes=(None, 0, None, None, None, None, None)))
 
 
 @jax.jit
@@ -89,52 +104,44 @@ def velocity(H, state):
     return float(_velocity(H, replace(state, transformation=gate)))
 
 
+def _solution(H, found, reference) -> Solution:
+    state = state_of(H, found.x, reference)
+    return Solution(
+        state,
+        found.x,
+        float(found.value),
+        float(found.gradient),
+        velocity(H, state),
+        int(found.steps),
+        bool(found.converged),
+    )
+
+
 def solve(
     H, chart, reference=None, *, target=0.0, penalty=0.0, gtol=1e-8, maxiter=20000
 ) -> Solution:
-    """L-BFGS in an unconstrained chart; the result is a stationary point only.
+    """Compiled L-BFGS in an unconstrained chart; the result is a stationary point only.
 
     With penalty > 0 the objective is E + B⟨N⟩ + penalty (⟨N⟩ − target)²/2
-    and `energy` is that value; see `constrained`.
+    and `energy` is that value; see `constrained`. `converged` means that the
+    largest gradient component is at most gtol.
     """
-    flat, unravel = ravel_pytree(chart)
-
-    def objective(y):
-        value, grad = _value_and_grad(
-            jnp.asarray(y), chart, H, reference, target, penalty
-        )
-        return float(value), np.asarray(grad)
-
-    result = minimize(
-        objective,
-        np.asarray(flat),
-        jac=True,
-        method="L-BFGS-B",
-        options={
-            "gtol": gtol,
-            "ftol": 0.0,
-            "maxiter": maxiter,
-            "maxfun": 2 * maxiter,
-            "maxcor": 30,
-        },
-    )
-    found = unravel(jnp.asarray(result.x))
-    state = state_of(H, found, reference)
-    return Solution(
-        state,
-        found,
-        float(result.fun),
-        float(abs(result.jac).max()),
-        velocity(H, state),
-        int(result.nit),
-        bool(result.success),
-    )
+    found = _minimum(H, chart, reference, target, penalty, gtol, maxiter)
+    return _solution(H, found, reference)
 
 
-def number(state):
-    return float(
-        fermions.density_correlations(state.reference.fermions.Gamma_f)[0].sum()
-    )
+def solve_batch(H, charts, *, gtol=1e-8, maxiter=20000) -> list[Solution]:
+    """Slater starts of one shape as a single vmapped loop, for an accelerator.
+
+    The batch iterates until its slowest start stops. On a CPU that is slower
+    than `solve` on each start in turn; see README.md.
+    """
+    stacked = jax.tree.map(lambda *leaves: jnp.stack(leaves), *charts)
+    found = _minima(H, stacked, None, 0.0, 0.0, gtol, maxiter)
+    return [
+        _solution(H, jax.tree.map(itemgetter(i), found), None)
+        for i in range(len(charts))
+    ]
 
 
 def number_variance(state):
@@ -143,29 +150,45 @@ def number_variance(state):
     )
 
 
-def constrained(H, chart, reference, target, *, rounds=8, tol=1e-6, **options):
+@jax.jit
+def _constrained(H, chart, reference, target, penalty, rounds, tol, gtol, maxiter):
+    def running(carry):
+        done, _, _, excess = carry
+        return (done < rounds) & ~(abs(excess) < tol)
+
+    def multiplier_round(carry):
+        done, B, found, _ = carry
+        found = minimum(
+            H._replace(B=B), found.x, reference, target, penalty, gtol, maxiter
+        )
+        excess = number(state_of(H, found.x, reference)) - target
+        B = jnp.where(abs(excess) < tol, B, B + penalty * excess)
+        return done + 1, B, found, excess
+
+    start = minimizers.Minimum(chart, jnp.inf, jnp.inf, 0, False)
+    return jax.lax.while_loop(running, multiplier_round, (0, H.B, start, jnp.inf))[1:]
+
+
+def constrained(
+    H, chart, reference, target, *, rounds=8, tol=1e-6, gtol=1e-8, maxiter=20000
+):
     """Paired minimum at fixed mean number by the augmented Lagrangian method.
 
     The phonons attract: −4 F̄² nᵀK⁻¹n makes the energy concave in the particle
     number with curvature down to −8 F̄²/ω_z², so a chemical potential alone
     does not hold the filling. Each round minimizes
     E + B⟨N⟩ + penalty (⟨N⟩ − target)²/2 with penalty = 8 F̄² + 8, which
-    exceeds that curvature, and then moves B by penalty (⟨N⟩ − target).
-    Returns the solution, with `energy` replaced by the bare E at B = 0, and
-    the final B and number mismatch.
+    exceeds that curvature, and then moves B by penalty (⟨N⟩ − target). The
+    rounds are one compiled loop. Returns the solution of the last round,
+    with `energy` replaced by the bare E at B = 0, and the final B and number
+    mismatch.
     """
-    B, penalty = float(H.B), 8 * float(H.F_bar) ** 2 + 8
-    for _ in range(rounds):
-        solution = solve(
-            H._replace(B=B), chart, reference, target=target, penalty=penalty, **options
-        )
-        excess = number(solution.state) - target
-        if abs(excess) < tol:
-            break
-        B += penalty * excess
-        chart = solution.chart
+    B, found, excess = _constrained(
+        H, chart, reference, target, 8 * H.F_bar**2 + 8, rounds, tol, gtol, maxiter
+    )
+    solution = _solution(H, found, reference)
     bare = float(H._replace(B=0.0).energy(solution.state))
-    return solution._replace(energy=bare), B, excess
+    return solution._replace(energy=bare), float(B), float(excess)
 
 
 def recenter(solution, generator):

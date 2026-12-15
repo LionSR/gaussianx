@@ -5,8 +5,8 @@ from functools import reduce
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose
-from scipy.linalg import expm
 
 from flowngs.gaussian import fermions
 from flowngs.models import ions

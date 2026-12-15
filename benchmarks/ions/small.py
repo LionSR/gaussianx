@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import tyro
-from scipy.sparse.linalg import LinearOperator, eigsh
+from jax.experimental.sparse.linalg import lobpcg_standard
 
 from flowngs.models import ions
 
@@ -32,38 +32,52 @@ def spin_hopping(hopping, N_e):
     return T, occupation
 
 
-def exact_energy(H, N_e, levels):
+def exact_energy(H, N_e, levels, max_steps=4000):
     """Upper bound on the lowest energy with `levels` states per normal mode.
 
     The oscillators are displaced by 4 F̄ K⁻¹ ν, the exact mean for a uniform
     density, so that the cutoff has to hold only the density fluctuations.
     The uniform mode then couples to N − N_e = 0 and stays in its vacuum; the
-    other N − 1 modes are kept in their own number bases.
+    other N − 1 modes are kept in their own number bases. The lowest
+    eigenvalue is found matrix-free by LOBPCG.
     """
-    K, hopping, F = np.asarray(H.K), np.asarray(H.hopping), float(H.F_bar)
-    N = len(K)
-    omega, M, _ = (np.asarray(v) for v in ions.modes(H.K))
-    T, occupation = spin_hopping(hopping, N_e)
-    d = 4 * F * np.linalg.solve(K, np.full(N, N_e / N))
-    constant = d @ K @ d / 4 - 2 * F * occupation @ d + omega.sum() / 2
-    force = -2 * F * (occupation - N_e / N) @ M / np.sqrt(omega)
+    N = H.K.shape[-1]
+    omega, M, _ = ions.modes(H.K)
+    T, occupation = map(jnp.asarray, spin_hopping(np.asarray(H.hopping), N_e))
+    d = 4 * H.F_bar * jnp.linalg.solve(H.K, jnp.full(N, N_e / N))
+    constant = d @ H.K @ d / 4 - 2 * H.F_bar * occupation @ d + omega.sum() / 2
+    force = -2 * H.F_bar * (occupation - N_e / N) @ M / jnp.sqrt(omega)
     assert abs(force[:, 0]).max() < 1e-10
-    a = np.diag(np.sqrt(np.arange(1, levels)), 1)
+    lower = jnp.diag(jnp.sqrt(jnp.arange(1.0, levels)), 1)
     shape = (len(T),) + (levels,) * (N - 1)
-    broadcast = (-1,) + (1,) * (N - 1)
 
-    def apply(vector):
-        psi = vector.reshape(shape)
-        out = np.tensordot(T, psi, 1) + constant.reshape(broadcast) * psi
+    def along(values, k):
+        """Values on axis k of the wavefunction; axis 0 holds the spins."""
+        return jnp.expand_dims(values, tuple(range(1, N - k)))
+
+    quanta = jnp.arange(levels)
+    diagonal = along(constant, 0) + sum(
+        along(omega[k] * quanta, k) for k in range(1, N)
+    )
+
+    # LOBPCG finds the largest eigenvalue and measures its residual against
+    # that eigenvalue, which must be positive: subtract H from the lowest
+    # product-state energy, an upper bound on the ground state.
+    bound = diagonal.min()
+
+    def reflected(vectors):
+        psi = vectors.reshape(*shape, -1)
+        out = jnp.tensordot(T, psi, 1) + diagonal[..., None] * psi
         for k in range(1, N):
-            quanta = np.arange(levels).reshape((1,) * k + (-1,) + (1,) * (N - 1 - k))
-            moved = np.moveaxis(np.tensordot(a + a.T, psi, (1, k)), 0, k)
-            out += omega[k] * quanta * psi + force[:, k].reshape(broadcast) * moved
-        return out.reshape(-1)
+            moved = jnp.moveaxis(jnp.tensordot(lower + lower.T, psi, (1, k)), 0, k)
+            out += along(force[:, k], 0)[..., None] * moved
+        return bound * vectors - out.reshape(vectors.shape)
 
-    size = int(np.prod(shape))
-    operator = LinearOperator((size, size), matvec=apply, dtype=float)
-    return eigsh(operator, k=1, which="SA", tol=1e-10)[0][0]
+    start = jax.random.normal(jax.random.key(0), (int(np.prod(shape)), 1))
+    top, _, steps = lobpcg_standard(reflected, start, m=max_steps)
+    if steps >= max_steps:
+        raise RuntimeError(f"LOBPCG: no convergence in {max_steps} steps")
+    return float(bound - top[0])
 
 
 def lowest(H, N_e, seeds=SEEDS, fractions=(1.0, 0.5, 0.0)):
@@ -96,17 +110,17 @@ def limits(N=6, N_e=3, xi=0.0, F_z=1.3):
             (
                 "uncoupled",
                 electrons,
-                zero_point + np.linalg.eigvalsh(T)[0],
+                zero_point + float(jnp.linalg.eigvalsh(T)[0]),
                 ground.energy,
             )
         )
     H = solve.model(N, xi, F_z, hopping=0.0)
     _, occupation = spin_hopping(np.zeros((N, N)), N_e)
-    bound = np.einsum(
-        "ci,ij,cj->c", occupation, np.linalg.inv(np.asarray(H.K)), occupation
+    bound = float(
+        jnp.einsum("ci,ij,cj->c", occupation, jnp.linalg.inv(H.K), occupation).max()
     )
     rows.append(
-        ("atomic", N_e, zero_point - 4 * F_z**2 * bound.max(), lowest(H, N_e)[0].energy)
+        ("atomic", N_e, zero_point - 4 * F_z**2 * bound, lowest(H, N_e)[0].energy)
     )
     frame = pd.DataFrame(rows, columns=["limit", "N_e", "exact", "variational"])
     return frame.assign(N=N, xi=xi, excess=frame["variational"] - frame["exact"])
