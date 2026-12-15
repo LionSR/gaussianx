@@ -1,5 +1,5 @@
-"""Stationary response, thermodynamic coexistence and spectral analysis."""
+"""Stationary response, coexistence, spectral analysis and tangent excitations."""
 
-from . import coexistence, response, spectra
+from . import coexistence, response, spectra, tangent
 
-__all__ = ["coexistence", "response", "spectra"]
+__all__ = ["coexistence", "response", "spectra", "tangent"]

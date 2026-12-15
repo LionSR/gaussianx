@@ -16,7 +16,7 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | 8–10 | [200-mode impurity](impurity/README.md): 550 equilibrium points, [magnetization and squeezing](impurity/equilibrium.pdf), conditional Kondo density | The Fig. 8 residual bound does not fully agree. The solver targets fixed points, not an imaginary-time history. |
 | 11 | [Rotating-frame evolution](impurity/run.py) and [checks](impurity/check.py) | Partial 200-mode traces, not a complete export. Full Kondo quench and the conflicting couplings in the caption and text remain to be resolved. |
 | 12–13 | [Coupled Holstein branch competition](sublattice/README.md) including both signs of the order preference on $10\times10$ | Selected stationary points, not every SC/CDW or domain panel. |
-| 14 | Tangent-space schematic | Not a numerical dataset. General tangent excitation spectra are not implemented. |
+| 14 | [Tangent-space excitations](tangent/README.md): linearized flow, projected Hamiltonian and quasiparticle energies from the existing equations of motion; [dressed bond against exact levels](tangent/hop0.6/bond.pdf) | Fig. 14 is a schematic, not data. One electron, one oscillator: lowest gap within 0.4% ($t=0.6$) and 1.8% ($t=0.2$) for $g\le2$; the third and fourth modes are not the third and fourth exact levels beyond $g\approx0.5$. Eq. (14) of the paper is the projected Hamiltonian, not the linearized flow. Pure states only. |
 
 ## Shi, Demler & Cirac, [finite temperature](https://arxiv.org/abs/1912.11907)
 
