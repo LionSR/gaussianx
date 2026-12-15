@@ -15,7 +15,7 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | 6–7 | [Four quenches](polaron/check.py), 8 sites through time 0.5 with a refined step | Not the long-time spatial maps. |
 | 8–10 | [200-mode impurity](impurity/README.md): 550 equilibrium points, [magnetization and squeezing](impurity/equilibrium.pdf), conditional Kondo density | The Fig. 8 residual bound does not fully agree. The solver targets fixed points, not an imaginary-time history. |
 | 11 | [Rotating-frame evolution](impurity/run.py) and [checks](impurity/check.py) | Partial 200-mode traces, not a complete export. Full Kondo quench and the conflicting couplings in the caption and text remain to be resolved. |
-| 12–13 | [Coupled Holstein branch competition](sublattice/README.md) including both signs of the order preference on $10\times10$ | Selected stationary points, not every SC/CDW or domain panel. |
+| 12–13 | [Zero-temperature $\mu$ scans](sublattice/scans/README.md) of the SC and checkerboard branches for $g/\omega_0=0.4$–$0.7$ on $10\times10$, with the Fig. 13 maps and a size control; [selected stationary points](sublattice/README.md) | Fig. 12 reproduced within the stroke width of the raster panels as the lowest-$\Omega$ branch on the published sampling grid; the transition is first order. Fig. 13 colour-bar bottoms agree; the tops lie below the computed maxima. One two-sublattice family; raster digitization only. |
 | 14 | Tangent-space schematic | Not a numerical dataset. General tangent excitation spectra are not implemented. |
 
 ## Shi, Demler & Cirac, [finite temperature](https://arxiv.org/abs/1912.11907)
