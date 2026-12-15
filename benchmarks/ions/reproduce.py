@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose
 from scipy.linalg import block_diag
 
 from flowngs import plotting
+from flowngs.gaussian import fermions
 from flowngs.models import ions
 
 
@@ -16,7 +17,7 @@ def check_states():
     K = 1.6 * jnp.eye(4) + 0.25 * ions.stiffness(4, 0.5) - 0.25 * jnp.eye(4)
     w, M, _ = ions.modes(K)
     vacuum = block_diag((M / w) @ M.T, (M * w) @ M.T)
-    C = ions.normal_covariance(jnp.diag(jnp.array([1.0, 0.0, 1.0, 0.0])))
+    C = fermions.normal_covariance(jnp.diag(jnp.array([1.0, 0.0, 1.0, 0.0])))
     lam = -0.84 * jnp.linalg.inv(K)
     z = jnp.zeros(4)
     E = ions.energy(K, ions.dipolar(4), 0.42, C, lam, jnp.zeros(8), vacuum)

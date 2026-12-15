@@ -22,6 +22,13 @@ def nambu_covariance(Gamma_m: Array) -> Array:
     return 0.5 * jnp.eye(Gamma_m.shape[-1], dtype=Gamma_m.dtype) - 0.25j * rotated
 
 
+def normal_covariance(C: Array) -> Array:
+    """Return Γ_f without anomalous blocks from C_ij = ⟨c_i† c_j⟩."""
+    I = jnp.eye(C.shape[-1], dtype=C.dtype)
+    O = jnp.zeros_like(C)
+    return jnp.block([[I - C.mT, O], [O, C]])
+
+
 def majorana_covariance(Gamma_f: Array) -> Array:
     """Return real Γ_m = i(W_m Γ_f W_m† − I) in O(N²) (1707.05902, Eq. 29)."""
     # W_m Γ_f W_m† = I − i Γ_m, so only its imaginary part is needed.

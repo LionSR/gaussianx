@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian import fermions
 from ._base import _EnergyState
 
 
@@ -30,8 +31,7 @@ class SpinSlater(_EnergyState):
         D, U = self.down, self.up
         Z = jnp.zeros((D.shape[0], U.shape[0]), dtype=jnp.result_type(D, U))
         P = jnp.block([[D @ D.conj().T, Z], [Z.T, U @ U.conj().T]])
-        O = jnp.zeros_like(P)
-        return jnp.block([[jnp.eye(P.shape[0], dtype=P.dtype) - P, O], [O, P.T]])
+        return fermions.normal_covariance(P.T)
 
     def entropy(self):
         """A normalized Slater state is pure at every fixed particle count."""
