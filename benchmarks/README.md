@@ -31,9 +31,9 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | 1, S1–S2 | [48-site modes, exchange and couplings](ions/README.md), [panels](ions/free.pdf) | Diagnostic conventions shown separately; the plotted frequency scale is not explained by the literal S13 frequencies. |
-| 2, S3 | [Energy and string contractions](../src/flowngs/models/ions.py) checked on supplied number-conserving covariance matrices | Not a paired, optimized ground state. The interacting phase boundaries and size convergence remain open. |
-| 3, S4 | Frozen-state density, pair and lattice correlations | The main comparison uses independent DMRG, not Gaussian optimization. Neither the DMRG comparison nor the paired NGS scan is reproduced. |
-| S5–S6 | Structure factors and displacement observables | Need converged states and size-dependent fits; no domain-width result. |
+| 2, S3 | [Paired Jordan–Wigner strings by one Pfaffian](ions/README.md#jordanwigner-strings-in-paired-states); [optimized Slater and paired states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv) | Stiff chain at strong coupling agrees within one pixel. At $F_z\le2.8$ our energy lies below both published curves. The soft chain is $0.03$ above the published NGS, unexplained. Phase boundaries only as one crossing at $N=24$ and $48$; no scan to 400 sites. |
+| 3, S4–S5 | [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf) | Three of four printed DMRG phonon numbers are reproduced; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) are not. DMRG values are quoted from the paper; none were computed. |
+| S6 | — | Domain-wall widths and their size scaling are not computed. |
 
 ## From the original FlowNGS research
 

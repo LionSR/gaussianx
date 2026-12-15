@@ -20,7 +20,7 @@ uv pip install -e .
 .venv/bin/python examples/moving_frame.py
 ~~~
 
-The core requires JAX only. Add `uv pip install -e '.[pfaffian]'` for long fermion strings and general paired overlaps (Fermix); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
+The core requires JAX only. Add `uv pip install -e '.[pfaffian]'` for general paired overlaps (Fermix); long fermion strings use the built-in [Pfaffian](src/flowngs/gaussian/pfaffian.py); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
 
 ~~~sh
 uv pip install -e '.[figures]'
@@ -36,7 +36,7 @@ Use the short public names, e.g. `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, and
 | [`operator`](src/flowngs/operator/) | Energy and analytic fields: [quadratic](src/flowngs/operator/quadratic.py), [Hubbard](src/flowngs/operator/hubbard.py), [coupled systems and fixed frames](src/flowngs/operator/coupled.py). |
 | [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [spin Slaters](src/flowngs/vqs/slater.py), [product and transformed states](src/flowngs/vqs/composite.py). A moving frame supplies its own [connection](src/flowngs/transformations/). |
 | [`driver`](src/flowngs/driver/) | [Public evolution and relaxation methods](src/flowngs/driver/evolution.py) share [compiled loops](src/flowngs/driver/_loops.py). A new Hamiltonian need not introduce a new driver. |
-| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, phase-sensitive overlaps and [position kernels](src/flowngs/gaussian/position.py). |
+| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, [Jordan–Wigner strings](src/flowngs/gaussian/strings.py), phase-sensitive overlaps and [position kernels](src/flowngs/gaussian/position.py). |
 | [`transformations`](src/flowngs/transformations/) | Unitary frame contract, Lang–Firsov displacements, conditional Weyl shifts, [Jacobian pullbacks](src/flowngs/transformations/coordinates.py) and [rotor maps](src/flowngs/transformations/rotor.py). |
 | [`observable`](src/flowngs/observable/) | Spectra, implicit response and common tangents. |
 | [`models`](src/flowngs/models/) | Specialized reductions: [Holstein](src/flowngs/models/holstein/), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py), [helium pairs](src/flowngs/models/helium.py). |
@@ -71,7 +71,7 @@ with jax.enable_x64():
 | `Hubbard.square` or explicit hopping | `SpinSlater(down, up)` | Pure imaginary or real time at fixed counts; [external Hubbard comparison](benchmarks/hubbard/README.md) |
 | `Holstein.nearest_neighbor`, spinful | `holstein.initial_state(H, T)` returns the `vqs.LangFirsov` chart | Pure imaginary time or thermal free energy, homogeneous real singlets at half filling |
 
-The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve`, `sublattice.solve` and `two_sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The ion energy and observables currently act on supplied covariances only.
+The same spinful `Holstein` object also works with `holstein.relax`, `filling.solve`, `cdw.solve`, `sublattice.solve` and `two_sublattice.solve`. These specialized routines have different constraints: a fixed-point iteration at fixed mean density is not imaginary-time evolution. Do not feed a doped solution into the half-filled flow. The [ion chain](benchmarks/ions/README.md) is optimized by its own benchmark scripts over dressed Slater and paired states, not by these drivers.
 
 **Adding a model.** Define a JAX PyTree with a `sector` matching the state and a scalar `energy(state)` in the selected Gaussian coordinates. JAX derives the fields unless the operator supplies its own. A new manifold supplies its projected equations, not a new loop for every Hamiltonian. See the [external driven oscillator and cross-method comparisons](benchmarks/methods/compare.py). Run `.venv/bin/python benchmarks/methods/compare.py`. The RK4 loop is compiled once per compatible shape and dtype; couplings are dynamic. Fixed steps do not prove convergence or preserve constraints exactly. Refine the step and monitor purity and energy. Use pure inputs for ground-state flow and strictly mixed inputs for the entropy derivative.
 
