@@ -6,11 +6,10 @@ import jax
 import numpy as np
 import pandas as pd
 import tyro
-from scipy.optimize import brentq
 
 from benchmarks.polaron import ground
 from benchmarks.polaron.published.grid import LATTICE, random_seed, sweep
-from flowngs import operator
+from flowngs import operator, solvers
 from flowngs.models import polaron as llp
 
 HERE = Path(__file__).parent
@@ -27,7 +26,8 @@ def minimum(n, g, bracket, seed):
         z, *_ = ground.solve(H, {"continued": z})
         return float(slope(z, float(k), g, True))
 
-    k = brentq(derivative, *bracket, xtol=1e-10)
+    # Each slope is a checked minimization continued from the last: on the host.
+    k, _, _ = solvers.zero(solvers.host(derivative), *bracket, xtol=1e-10)
     H = operator.Polaron(float(k), g, True)
     _, values, _ = ground.solve(H, {"continued": z})
     return k, values

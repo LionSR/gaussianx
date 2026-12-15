@@ -7,7 +7,6 @@ solve reached. Energies are per site in units of the hopping.
 
 from concurrent.futures import ProcessPoolExecutor
 from copy import replace
-from functools import partial
 from itertools import pairwise, product
 from multiprocessing import get_context
 from pathlib import Path
@@ -17,8 +16,8 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import tyro
-from scipy.optimize import brentq
 
+from flowngs import solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import branch
 from flowngs.models.holstein import two_sublattice as two
@@ -140,15 +139,16 @@ def edges(model, table):
     both = (by_seed["order"]["paired"] == "SC") & (by_seed["order"]["charge"] == "CDW")
     gap = by_seed["grand_potential"]["paired"] - by_seed["grand_potential"]["charge"]
     found = []
+    # `solve` falls back to a checked Newton search and labels the orders by
+    # exception: it stays on the host. One callable, so that every crossing
+    # of this model reuses the same compilation of the search.
+    branches = solvers.host(
+        lambda mu: tuple((r["filling"], r["free_energy"]) for r in pure(model, mu)),
+        coexistence.PAIR,
+    )
     for (a, da), (b, db) in pairwise(gap[both].items()):
         if da * db < 0:
-            line = coexistence.crossing(
-                lambda mu: tuple(
-                    (r["filling"], r["free_energy"]) for r in pure(model, mu)
-                ),
-                (a, b),
-                solve=partial(brentq, xtol=1e-12),
-            )
+            line = coexistence.crossing(branches, (a, b), xtol=1e-12)
             sc, cdw = pure(model, line.mu)
             found.append(
                 {

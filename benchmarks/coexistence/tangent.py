@@ -1,43 +1,59 @@
 """Shi, Demler & Cirac Fig. 3: fixed-μ stationary branches and common tangent."""
 
 import sys
-from functools import partial
 
 import jax
+import jax.numpy as jnp
 import pandas as pd
 from numpy.testing import assert_allclose
-from scipy.optimize import brentq
 
-from flowngs import solvers
+from flowngs import dynamics, solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import two_sublattice as two
 from flowngs.observable import coexistence
 
 T = 0.2
 TOL = 1e-11
+SEEDS = {"pairing": 0.0, "staggered": 1.0}, {"pairing": 1.0}
 measure = jax.jit(two.observables)
 
 
 def endpoints(model, mu, *, temperature=T):
     """Solve CDW and SC independently at fixed physical μ, allowing both ν to vary."""
-    charge = two.solve(model, temperature, mu, pairing=0.0, staggered=1.0, tol=TOL)
-    sc = two.solve(model, temperature, mu, pairing=1.0, tol=TOL)
-    return charge, sc
+    return tuple(two.solve(model, temperature, mu, **seed, tol=TOL) for seed in SEEDS)
 
 
-def branches(model, mu, *, temperature=T):
-    """Return (ν per spin, f per site) for CDW and SC on the upper side."""
-    charge, sc = endpoints(model, mu, temperature=temperature)
-    a, b = [measure(x[0], model, temperature, mu) for x in (charge, sc)]
-    if not (
-        a["rho_s"] > 0.1
-        and b["Delta_0"] > 0.1
-        and b["filling"] > a["filling"]
-        and abs(a["Delta_0"]) < 1e-8
-        and abs(b["rho_s"]) < 1e-8
-    ):
-        raise RuntimeError("Lost the distinct upper-side CDW and SC branches.")
-    return tuple((float(o["filling"]), float(o["free_energy"])) for o in (a, b))
+def branches(mu, model, temperature=T):
+    """Return (ν per spin, f per site) for CDW and SC on the upper side.
+
+    The same damped fixed points as endpoints, traceable in μ, the model and
+    the temperature. NaN if either stalls or the two are not distinct.
+    """
+    found, rows = True, []
+    for seed in SEEDS:
+        state, _, residual, _ = dynamics.fixed_point(
+            two.correction,
+            two.initial_state(model, mu, **seed),
+            0.6,
+            TOL,
+            2000,
+            model,
+            temperature,
+            mu,
+        )
+        found &= residual <= TOL
+        rows.append(two.observables(state, model, temperature, mu))
+    a, b = rows
+    found &= (
+        (a["rho_s"] > 0.1)
+        & (b["Delta_0"] > 0.1)
+        & (b["filling"] > a["filling"])
+        & (jnp.abs(a["Delta_0"]) < 1e-8)
+        & (jnp.abs(b["rho_s"]) < 1e-8)
+    )
+    return tuple(
+        (jnp.where(found, o["filling"], jnp.nan), o["free_energy"]) for o in rows
+    )
 
 
 def mixed_solver(model, charge, sc):
@@ -55,12 +71,7 @@ def mixed_solver(model, charge, sc):
 
 def main():
     model = holstein.nearest_neighbor((50, 50), omega_b=10.0, g=5.0)
-    line = coexistence.crossing(
-        partial(branches, model),
-        (-4.75, -4.65),
-        solve=partial(brentq, xtol=1e-12, maxiter=30),
-        atol=TOL,
-    )
+    line = coexistence.crossing(branches, (-4.75, -4.65), model, xtol=1e-12, atol=TOL)
     mu = line.mu
     charge, sc = endpoints(model, mu)
     mixed = mixed_solver(model, charge[0], sc[0])
