@@ -1,0 +1,165 @@
+"""Minimize the dressed Slater energy of one open chain from several seeds."""
+
+from pathlib import Path
+from time import perf_counter
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pandas as pd
+import tyro
+
+from . import solve
+
+SEEDS = ("free", "cdw", "ps", "half", "random")
+
+
+def orbitals(H, N_e: int, seed: str, rng) -> np.ndarray:
+    """Occupied frame of a named seed, with noise that breaks its symmetries.
+
+    free: lowest levels of the bare hopping matrix. cdw: every N/N_e-th site.
+    ps: the leftmost N_e sites. half: alternate sites of the right part,
+    the polarized-plus-staggered texture. random: Gaussian entries.
+    """
+    N = H.K.shape[-1]
+    sites = {
+        "cdw": np.arange(N_e) * (N // N_e),
+        "ps": np.arange(N_e),
+        "half": N - 2 * N_e + 2 * np.arange(N_e),
+    }
+    if seed == "free":
+        frame = np.linalg.eigh(np.asarray(H.hopping))[1][:, :N_e]
+    elif seed == "random":
+        frame = np.zeros((N, N_e))
+    else:
+        frame = np.eye(N)[:, sites[seed] % N]
+    scale = 1.0 if seed == "random" else 0.05
+    return frame + scale * rng.normal(size=(N, N_e))
+
+
+def tag(N, N_e, xi, F_z, hopping, coefficient):
+    return f"N{N}_Ne{N_e}_xi{xi:+.2f}_F{F_z:.3f}_t{hopping:g}_c{coefficient:g}"
+
+
+def main(
+    N: int,
+    N_e: int,
+    xi: float,
+    F_z: float,
+    output: Path,
+    hopping: float = solve.HOPPING,
+    coefficient: float = solve.COEFFICIENT,
+    seeds: tuple[str, ...] = SEEDS,
+    fractions: tuple[float, ...] = (1.0, 0.5),
+    warm: Path | None = None,
+    paired: bool = False,
+    gtol: float = 1e-7,
+    maxiter: int = 20000,
+    random_seed: int = 0,
+):
+    """Run every seed and keep each stationary point.
+
+    Args:
+        N: number of sites.
+        N_e: number of Jordan–Wigner fermions, N times the filling.
+        xi: decimal logarithm of the trap parameter β.
+        F_z: coupling, with 2m = 1 and ω_z = 1.
+        output: directory for <tag>.csv (one row per start) and <tag>.npz
+            (chart and observables of the lowest Slater energy so far).
+        hopping: coefficient of c_i† P_ij c_j / |i − j|³ on each directed pair.
+        coefficient: multiplies β in the stiffness; 2 is S13 as printed.
+        seeds: names of the initial Slater frames.
+        fractions: initial λ as a fraction of the full polaron shift.
+        warm: an earlier <tag>.npz of the same size and filling to continue.
+        paired: continue the lowest Slater state in the paired family at
+            fixed mean number, from a random Majorana rotation of it.
+        gtol: largest gradient component at which L-BFGS stops.
+        maxiter: L-BFGS iterations per start.
+        random_seed: seed of the symmetry-breaking noise.
+    """
+    jax.config.update("jax_enable_x64", True)
+    H = solve.model(N, xi, F_z, hopping=hopping, coefficient=coefficient)
+    rng = np.random.default_rng(random_seed)
+    starts = {
+        (seed, fraction): {
+            "orbitals": jnp.asarray(orbitals(H, N_e, seed, rng)),
+            "lam": solve.polaron(H, fraction),
+            "root": solve.vacuum_root(H),
+        }
+        for seed in seeds
+        for fraction in fractions
+    }
+    if warm is not None:
+        with np.load(warm) as old:
+            starts["warm", np.nan] = {
+                k: jnp.asarray(old[k]) for k in ("orbitals", "lam", "root")
+            }
+
+    parameters = {
+        "N": N,
+        "N_e": N_e,
+        "xi": xi,
+        "F_z": F_z,
+        "hopping": hopping,
+        "coefficient": coefficient,
+    }
+    rows, best = [], None
+    name = tag(N, N_e, xi, F_z, hopping, coefficient)
+
+    def record(seed, fraction, solution, start, **extra):
+        seen = solve.observables(H, solution.state)
+        rows.append(
+            parameters
+            | {
+                "seed": seed,
+                "fraction": fraction,
+                "energy": solution.energy,
+                "zero_point": float(seen["zero_point"]),
+                "gradient": solution.gradient,
+                "velocity": solution.velocity,
+                "iterations": solution.iterations,
+                "converged": solution.converged,
+                "cdw": float(seen["cdw"]),
+                "n_coherent": float(seen["n_coherent"]),
+                "n_fluctuation": float(seen["n_fluctuation"]),
+                "number_variance": solve.number_variance(solution.state),
+                "largest_anomalous": float(abs(seen["anomalous"]).max()),
+                "seconds": perf_counter() - start,
+            }
+            | extra
+        )
+        print(rows[-1], flush=True)
+        return seen
+
+    def save(suffix, solution, seen):
+        reference = solution.state.reference
+        np.savez(
+            output / f"{name}{suffix}.npz",
+            energy=solution.energy,
+            Gamma_f=np.asarray(reference.fermions.Gamma_f),
+            Gamma_b=np.asarray(reference.bosons.Gamma_b),
+            **{k: np.asarray(v) for k, v in (solution.chart | seen).items()},
+        )
+
+    output.mkdir(parents=True, exist_ok=True)
+    for (seed, fraction), chart in starts.items():
+        start = perf_counter()
+        solution = solve.solve(H, chart, gtol=gtol, maxiter=maxiter)
+        seen = record(seed, fraction, solution, start)
+        if best is None or solution.energy < best[0].energy:
+            best = solution, seen
+            save("", *best)
+    if paired:
+        start = perf_counter()
+        noise = 0.05 * rng.normal(size=(2 * N, 2 * N))
+        reference, chart = solve.recenter(best[0], jnp.asarray(noise))
+        solution, B, excess = solve.constrained(
+            H, chart, reference, float(N_e), gtol=gtol, maxiter=maxiter
+        )
+        seen = record("paired", np.nan, solution, start, B=B, number_excess=excess)
+        save("_paired", solution, seen)
+    pd.DataFrame(rows).to_csv(output / f"{name}.csv", index=False, lineterminator="\n")
+
+
+if __name__ == "__main__":
+    tyro.cli(main)
