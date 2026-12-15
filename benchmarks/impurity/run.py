@@ -1,8 +1,6 @@
-"""Run from the workspace root with .venv/bin/python -B (see README)."""
+"""Fixed points of Figs. 8-10: E, m_x, N_perp, squeezing and Kondo clouds."""
 
-from functools import partial
 from pathlib import Path
-from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -10,7 +8,7 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from flowngs import plotting
+from flowngs import dynamics, plotting
 from flowngs.models import impurity as sb
 
 jax.config.update("jax_enable_x64", True)
@@ -30,112 +28,6 @@ def purity_error(state):
     return jnp.max(abs(G @ sigma @ G - sigma))
 
 
-@partial(jax.jit, static_argnames=("samples", "stride"))
-def trajectory(initial, model, samples, stride):
-    k, g, Delta = model
-    dt = 0.5 / stride
-
-    def sample(y, time):
-        # Only the linear force contribution to E is frame dependent.
-        d = sb.lab_mean(y[0], k, time)
-        E, mx, residual, _ = sb.observables(y, k, jnp.zeros_like(g), Delta)
-        E -= g @ d[: k.size] / 2
-        return jnp.stack([E, mx, residual]), sb.spin_density(d, k, RADIUS)
-
-    def advance(y, t):
-        y = jax.lax.fori_loop(
-            0, stride, lambda i, s: sb.rotating_step(s, *model, t + i * dt, dt), y
-        )
-        return y, sample(y, t + 0.5)
-
-    final, history = jax.lax.scan(advance, initial, 0.5 * jnp.arange(samples))
-    return (
-        *jax.tree.map(
-            lambda a, b: jnp.concatenate((a[None], b)), sample(initial, 0.0), history
-        ),
-        purity_error(final),
-    )
-
-
-@plotting.style()
-def dynamics(n):
-    from matplotlib.figure import Figure
-
-    fig = Figure(figsize=(11, 6))
-    axes = fig.subplots(2, 3)
-    rows = []
-    for i, label in enumerate([0.1, 0.5, 1.0, 1.2, *KONDO]):
-        cloud = isinstance(label, tuple)
-        if cloud:
-            model, initial = sb.kondo(n, *label)
-        else:
-            model = (*sb.ohmic(n, label), 0.01)
-            initial = (jnp.zeros(2 * n), jnp.eye(2 * n))
-        samples = 600 if i == 6 and n == N else 60
-        t = np.arange(samples + 1) / 2
-        coarse, rho0, _ = trajectory(initial, model, samples, 2)
-        fine, rho, error = trajectory(initial, model, samples, 4)
-        E, mx, residual = np.asarray(fine).T
-        drift = abs(E - E[0]).max()
-        dm = float(abs(fine[:, 1] - coarse[:, 1]).max())
-        dr = float(abs(rho - rho0).max()) if cloud else 0.0
-        print(
-            label,
-            "energy drift, final purity defect, dm, drho:",
-            drift,
-            float(error),
-            dm,
-            dr,
-            flush=True,
-        )
-        if not (error < 1e-8 and drift < 1e-6 and dm < 1e-5 and dr < 1e-5):
-            raise RuntimeError("refine timestep")
-        if cloud:
-            ax = axes[1, i - 4]
-            im = ax.pcolormesh(
-                RADIUS,
-                t,
-                rho,
-                **plotting.signed_colors(),
-                rasterized=True,
-            )
-            fig.colorbar(im, ax=ax, format="%.3g")
-            ax.set(
-                xlabel="Radius $r$",
-                ylabel="$t$",
-                title=rf"$\rho^+_{{\rm spin}}$, $(J_\perp,J_\parallel)={label}$",
-            )
-            print(
-                "rho(0) min/max/end:",
-                float(rho[:, 0].min()),
-                float(rho[:, 0].max()),
-                float(rho[-1, 0]),
-            )
-        else:
-            for ax, series in zip(axes[0], (mx, residual, E - E[0])):
-                ax.plot(t, series, label=rf"$\alpha={label}$")
-            print("final mx, max N_perp:", mx[-1], residual.max())
-        for j, time in enumerate(t):
-            params = [None, *label] if cloud else [label, None, None]
-            rows.append(
-                [
-                    *params,
-                    time,
-                    E[j],
-                    mx[j],
-                    residual[j],
-                    float(rho[j, 0]) if cloud else None,
-                ]
-            )
-    for ax, title in zip(axes[0], ("$m_x$", r"$N_\perp$", "$E(t)-E(0)$")):
-        ax.set(xlabel="$t$", title=title)
-    axes[0, 0].set_yscale("log")
-    axes[0, 0].legend()
-    fig.suptitle(f"Quench   ·   $N_b={n}$")
-    plotting.savepdf(fig, OUT / f"quench{n}.pdf")
-    save(f"quench{n}", "alpha,J_perp,J_parallel,t,E,mx,N_perp,rho_plus_origin", rows)
-
-
 def save(name, header, rows):
     pd.DataFrame(rows, columns=header.split(",")).to_csv(
         OUT / f"{name}.csv", index=False, lineterminator="\n", float_format="%.11g"
@@ -146,8 +38,7 @@ def save(name, header, rows):
 def equilibrium(model, seed):
     state, steps = sb.stationary(*model, seed)
     E, mx, r, sx = sb.observables(state, *model)
-    dx, dG = sb.imaginary_time_rhs(state, *model)
-    defect = jnp.maximum(abs(dx).max(), abs(dG).max())
+    defect = dynamics.max_abs(sb.imaginary_time_rhs(state, *model))
     return jnp.stack([E, mx, r, defect, purity_error(state), steps]), sx, state[0]
 
 
@@ -161,6 +52,7 @@ def solve(model):
 
 
 def scan():
+    """Write equilibrium.csv, kondo.csv and equilibrium.pdf for Figs. 8-10."""
     alphas = np.linspace(0, 1.2, 25)
     gaps = np.insert(np.linspace(0, 1, 21), 1, 0.01)
     rows = []
@@ -200,6 +92,12 @@ def kondo_profiles():
             params, "Delta, mx, rho(0):", float(model[2]), float(vals[1]), float(rho[0])
         )
         profiles.append(rho)
+    table = pd.DataFrame(
+        np.asarray(profiles).T,
+        index=pd.Index(np.asarray(RADIUS), name="radius"),
+        columns=[f"Jperp{a:g}_Jpar{b:g}" for a, b in KONDO],
+    )
+    table.to_csv(OUT / "kondo.csv", lineterminator="\n", float_format="%.9g")
     return profiles
 
 
@@ -249,17 +147,5 @@ def plot(alphas, gaps, data, squeezing, profiles):
     plotting.savepdf(fig, OUT / "equilibrium.pdf")
 
 
-def main(action: Literal["scan", "quench", "quick"], /):
-    """Run one calculation and write its CSV and PDF.
-
-    Args:
-        action: Equilibrium scan, full quench, or the 48-mode quench.
-    """
-    if action == "scan":
-        scan()
-    else:
-        dynamics(48 if action == "quick" else N)
-
-
 if __name__ == "__main__":
-    tyro.cli(main)
+    tyro.cli(scan)

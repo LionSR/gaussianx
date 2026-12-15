@@ -4,11 +4,14 @@ Single pure reference (Delta_R, Gamma_b) in blocked (x,p) order. Use vmap
 for batches. Delta >= 0; energies exclude the free oscillator vacuum.
 """
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
+from .. import dynamics
 from ..gaussian import bosons
 
 State = tuple[Array, Array]
@@ -179,3 +182,90 @@ def lab_mean(d: Array, k: Array, t: float) -> Array:
     x, p = jnp.split(d, 2)
     c, s = jnp.cos(t * k), jnp.sin(t * k)
     return jnp.concatenate((c * x + s * p, c * p - s * x))
+
+
+def lab_energy(state: State, k: Array, g: Array, Delta: float, t: float):
+    """Return E, m_x, N_perp of a rotating-frame state at time t.
+
+    The oscillator and parity terms are invariant under the free rotation;
+    only the linear force sees the lab-frame mean.
+    """
+    E, mx, N_perp, _ = observables(state, k, jnp.zeros_like(g), Delta)
+    return E - g @ lab_mean(state[0], k, t)[: k.size] / 2, mx, N_perp
+
+
+@partial(jax.jit, static_argnames=("samples", "stride"))
+def quench(
+    initial: State,
+    k: Array,
+    g: Array,
+    Delta: float,
+    dt: float,
+    samples: int,
+    stride: int,
+    radius: Array,
+):
+    """Real-time evolution sampled at t = 0, stride·dt, …, samples·stride·dt.
+
+    Return (final rotating-frame state, (samples+1, 3) rows of E, m_x and
+    N_perp, (samples+1, radius.size) conditional density ρ_spin⁺). The
+    density is meaningful for Kondo couplings only.
+    """
+
+    def sample(state, t):
+        d = lab_mean(state[0], k, t)
+        return jnp.stack(lab_energy(state, k, g, Delta, t)), spin_density(d, k, radius)
+
+    def advance(state, i):
+        t = i * stride * dt
+        state = jax.lax.fori_loop(
+            0,
+            stride,
+            lambda j, y: rotating_step(y, k, g, Delta, t + j * dt, dt),
+            state,
+        )
+        return state, sample(state, t + stride * dt)
+
+    final, history = jax.lax.scan(advance, initial, jnp.arange(samples))
+    series = jax.tree.map(
+        lambda first, rest: jnp.concatenate((first[None], rest)),
+        sample(initial, 0.0),
+        history,
+    )
+    return final, *series
+
+
+@partial(jax.jit, static_argnames=("samples", "stride"))
+def relax(
+    initial: State,
+    k: Array,
+    g: Array,
+    Delta: float,
+    dt: float,
+    samples: int,
+    stride: int,
+):
+    """Imaginary-time history of Eqs. (30), (100) by fixed-step RK4.
+
+    Return (final state, (samples+1, 5) rows of E, m_x, N_perp, the largest
+    absolute entry of the flow field and the largest S_X) at τ = 0,
+    stride·dt, …. The linearized rates reach 2 max(k), so keep dt max(k)
+    below about 0.6.
+    """
+
+    def sample(state):
+        E, mx, N_perp, squeezing = observables(state, k, g, Delta)
+        rhs = dynamics.max_abs(imaginary_time_rhs(state, k, g, Delta))
+        return jnp.stack([E, mx, N_perp, rhs, squeezing.max()])
+
+    def advance(state, _):
+        state = jax.lax.fori_loop(
+            0,
+            stride,
+            lambda _, y: dynamics.rk4_step(imaginary_time_rhs, y, dt, k, g, Delta),
+            state,
+        )
+        return state, sample(state)
+
+    final, history = jax.lax.scan(advance, initial, None, length=samples)
+    return final, jnp.concatenate((sample(initial)[None], history))
