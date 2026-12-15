@@ -6,8 +6,8 @@ from pathlib import Path
 import jax
 import pandas as pd
 import tyro
-from scipy.optimize import brentq
 
+from flowngs import solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import cdw, filling
 
@@ -52,11 +52,10 @@ def coexistence(g=5.0, T=0.2):
         data = sc(g, T, nu)
         return data["free_energy"] - f_cdw - (2 * nu - 1) * data["mu"]
 
-    nu = brentq(mismatch, 0.501, 0.85, xtol=1e-9)
+    # The checked fixed-filling solve raises and is cached: it stays on the host.
+    nu, _, gap = solvers.zero(solvers.host(mismatch), 0.501, 0.85, xtol=1e-9)
     mu = sc(g, T, nu)["mu"]
-    print(
-        f"CDW f={f_cdw:.10f}, SC endpoint ν={nu:.9f}, μ={mu:.9f}, mismatch={mismatch(nu):.2e}"
-    )
+    print(f"CDW f={f_cdw:.10f}, SC endpoint ν={nu:.9f}, μ={mu:.9f}, mismatch={gap:.2e}")
     for value in (0.56, 0.60):
         fraction = (value - 0.5) / (nu - 0.5)
         print(

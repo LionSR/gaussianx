@@ -10,9 +10,9 @@ import jax
 import jax.numpy as jnp
 import pandas as pd
 import tyro
-from scipy.optimize import brentq
 
 from benchmarks.temperature.cuts import T0, seeds
+from flowngs import solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import branch
 from flowngs.models.holstein import two_sublattice as two
@@ -211,6 +211,15 @@ class Cut:
         return None
 
 
+def zero(criterion, bracket):
+    """Zero in g of a criterion on continued roots.
+
+    The continuation caches its roots, halves its step on a failed search
+    and replaces a lost family, so the criterion runs on the host as a callback.
+    """
+    return solvers.zero(solvers.host(criterion), *bracket, xtol=1e-9)[0]
+
+
 def tooth(size, T, roots):
     """Locate the three criteria in g on the cut from g = 5 down to 3.6."""
     cut = Cut(size, T, roots)
@@ -218,7 +227,7 @@ def tooth(size, T, roots):
 
     if found := cut.zero(lambda at, g: increment(at, g)[0]):
         at, bracket = found
-        g = brentq(lambda g: increment(at, g)[0], *bracket, xtol=1e-9)
+        g = zero(lambda g: increment(at, g)[0], bracket)
         if any(bracket[0] <= lost <= bracket[1] for _, lost in cut.lost):
             raise RuntimeError(f"Lost an ordered family beside the zero: {T=} {g=}")
         row["g_increment"] = g
@@ -229,7 +238,7 @@ def tooth(size, T, roots):
 
     if T and (found := cut.zero(soft)):
         at, bracket = found
-        row["g_checkerboard"] = brentq(partial(soft, at), *bracket, xtol=1e-9)
+        row["g_checkerboard"] = zero(partial(soft, at), bracket)
 
     def ends(at, g):
         """A charge-ordered root at the μ of the uniform root at ν = 0.60."""
@@ -252,7 +261,7 @@ def tooth(size, T, roots):
             return u[1]["mu"], point(c[1]), point(u[1])
 
         g, line = coexistence.endpoint(
-            phases, bracket, solve=partial(brentq, xtol=1e-11)
+            solvers.host(phases, (0.0, *coexistence.PAIR)), bracket, xtol=1e-11
         )
         c, u = ends(at, g)
         model = cut.at_coupling(g)
@@ -268,7 +277,9 @@ def tooth(size, T, roots):
             cut.residual.extend(p["residual"] for p in pair)
             return tuple(point(p) for p in pair)
 
-        chi = coexistence.responses(reoptimized, line, 2e-5)
+        chi = coexistence.responses(
+            solvers.host(reoptimized, coexistence.PAIR), line, 2e-5
+        )
         row |= {
             "g_tangent": g,
             "mu": line.mu,
