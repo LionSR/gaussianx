@@ -91,4 +91,4 @@ python -B -m benchmarks.overlap.gram --n 50 --duration 100 --output "$run"   # 6
 python -B -m benchmarks.overlap.gram --n 50 --duration 100 --output "$run" --replot
 ```
 
-`$run` receives `gram_N50.csv`, `peaks_N50.csv`, the figure and the plotted curves; the first three are stored here.
+`$run` receives `gram_N50.csv`, `peaks_N50.csv`, the figure and the plotted curves; the first three are stored here. The stored tables predate the compiled JAX selection of maxima in `lines`, which replaced `scipy.signal.find_peaks`, and have not been regenerated. On the four $N=8$, $Tt_0=20$ injections both give the same 218 lines, with equal positions, heights and widths and weights equal to $6\times10^{-14}$ relative. A flat maximum, which SciPy would report at its midpoint, is not a line; none occurs in these spectra.

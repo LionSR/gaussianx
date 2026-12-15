@@ -12,8 +12,10 @@ vectors is ⟨V_μ|V_ν⟩ = (g + iω)/2 with g = N⁻¹ and ω = −P⁻¹.
 
 Stored parameters are redundant (symmetric, pure covariances). The range of P
 is the physical tangent space; its complement holds constraint directions and
-is discarded before any eigenproblem is formed. Dense host-side linear
-algebra: use for small and moderate parameter counts.
+is discarded before any eigenproblem is formed. Dense JAX linear algebra on
+the full Jacobian: use for small and moderate parameter counts. The matrix
+kernels are pure; `linearize` and `Linearization.modes` select ranks and
+modes on the host, since their shapes depend on the data.
 """
 
 from dataclasses import dataclass
@@ -22,8 +24,8 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 from jax.flatten_util import ravel_pytree
+from jax.scipy.linalg import solve_triangular
 
 from ..gaussian import bosons
 from ..vqs import boson_fields, fermion_field
@@ -47,6 +49,34 @@ def real_chart(state):
     return flat, restore
 
 
+def _rank(s, rtol):
+    return jnp.sum(s > rtol * jnp.max(s, initial=0.0))
+
+
+def column_space(A, rtol: float):
+    """Orthonormal columns spanning the range of A: singular values above rtol · σ_max."""
+    U, s, _ = jnp.linalg.svd(A, full_matrices=False)
+    return U[:, : _rank(s, rtol)]
+
+
+def null_space(A, rtol: float):
+    """Orthonormal columns spanning the null space of A, with the same threshold."""
+    _, s, Vh = jnp.linalg.svd(A)
+    return Vh[_rank(s, rtol) :].conj().T
+
+
+def definite_pencil(P, h):
+    """Solve (iP) h v = ω v for antisymmetric P and positive definite h.
+
+    With h = L Lᵀ this is the Hermitian problem Lᵀ (iP) L y = ω y, v = L⁻ᵀ y.
+    Return ascending real ω, in ± pairs, and columns v with v† h v = 1. Pure;
+    every entry is NaN when h is not positive definite.
+    """
+    L = jnp.linalg.cholesky(h)
+    w, y = jnp.linalg.eigh(1j * (L.T @ P @ L))
+    return w, solve_triangular(L, y, trans="T", lower=True)
+
+
 class _Probe(NamedTuple):
     """E(y) = covector · x(y): its projected velocity is one column of P or −N."""
 
@@ -64,19 +94,19 @@ class Modes(NamedTuple):
     also bounds leakage out of the tangent space.
 
     `definite` means a positive definite Hessian: a strict local minimum with
-    real positive frequencies from the Hermitian-definite pencil. Otherwise
-    K is solved as a general matrix: frequencies are stored as complex and
+    real positive frequencies from `definite_pencil`. Otherwise K is solved
+    as a general matrix (CPU only in JAX): frequencies are stored as complex and
     may have an imaginary part (instability). Eigenvalues below `zero_rtol` times the
     largest are omitted and reported as the null space `zero_modes` of K
     (orthonormal columns). A symmetry mode with a nilpotent block has one
     null vector, a flat conjugate pair has two.
     """
 
-    frequencies: np.ndarray
-    vectors: np.ndarray
+    frequencies: jax.Array
+    vectors: jax.Array
     residual: float
     definite: bool
-    zero_modes: np.ndarray
+    zero_modes: jax.Array
 
 
 @dataclass(frozen=True, eq=False)
@@ -91,10 +121,10 @@ class Linearization[S]:
     """
 
     state: S
-    basis: np.ndarray
-    poisson: np.ndarray
-    mobility: np.ndarray
-    full_generator: np.ndarray
+    basis: jax.Array
+    poisson: jax.Array
+    mobility: jax.Array
+    full_generator: jax.Array
     stationarity: float
     leakage: float
 
@@ -106,12 +136,12 @@ class Linearization[S]:
     @cached_property
     def metric(self):
         """g = 2 Re⟨V_μ|V_ν⟩, the inverse mobility."""
-        return np.linalg.inv(self.mobility)
+        return jnp.linalg.inv(self.mobility)
 
     @cached_property
     def symplectic_form(self):
         """ω = 2 Im⟨V_μ|V_ν⟩ = −P⁻¹."""
-        return -np.linalg.inv(self.poisson)
+        return -jnp.linalg.inv(self.poisson)
 
     @cached_property
     def complex_structure(self):
@@ -122,7 +152,7 @@ class Linearization[S]:
     def kahler_defect(self):
         """max |J² + I|; zero when real time is i times imaginary time."""
         J = self.complex_structure
-        return np.max(np.abs(J @ J + np.eye(len(J))), initial=0.0)
+        return float(jnp.max(jnp.abs(J @ J + jnp.eye(len(J))), initial=0.0))
 
     @cached_property
     def _energy_form(self):
@@ -138,7 +168,9 @@ class Linearization[S]:
 
     @cached_property
     def hessian_asymmetry(self):
-        return np.max(np.abs(self._energy_form - self._energy_form.T), initial=0.0)
+        return float(
+            jnp.max(jnp.abs(self._energy_form - self._energy_form.T), initial=0.0)
+        )
 
     @cached_property
     def projected_hessian(self):
@@ -166,45 +198,41 @@ class Linearization[S]:
         h = self.projected_hessian
         return self._solve(h, self.basis @ self.poisson @ h, zero_rtol)
 
-    def weights(self, modes: Modes, direction) -> np.ndarray:
+    def weights(self, modes: Modes, direction) -> jax.Array:
         """|⟨mode|V⟩|² / ⟨V|V⟩ for the tangent vector along a state-shaped direction.
 
         For projected modes these are the weights of Z_k(ω), Eq. (17), and sum
         to one. `direction` is a PyTree like the state, e.g. a velocity.
         """
-        d = self.basis.T @ np.asarray(real_chart(direction)[0])
+        d = self.basis.T @ real_chart(direction)[0]
         g, v = self.metric, modes.vectors
         overlap = v.conj().T @ g @ d
-        norms = np.einsum("ik,ij,jk->k", v.conj(), g, v).real
-        return np.abs(overlap) ** 2 / (norms * (d @ g @ d) / 2)
+        norms = jnp.einsum("ik,ij,jk->k", v.conj(), g, v).real
+        return jnp.abs(overlap) ** 2 / (norms * (d @ g @ d) / 2)
 
     def lift(self, vector):
         """Map real tangent coordinates to a PyTree shaped like the state."""
         _, restore = real_chart(self.state)
-        return restore(jnp.asarray(self.basis @ vector))
+        return restore(self.basis @ vector)
 
     def _solve(self, h, full_action, zero_rtol) -> Modes:
-        from scipy import linalg
-
-        try:
-            # (iP) h v = ω v with h positive definite: real ±ω pairs.
-            w, v = linalg.eigh(1j * self.poisson, h, type=2)
+        w, v = definite_pencil(self.poisson, h)
+        if definite := bool(jnp.all(jnp.isfinite(v))):
             keep = w > 0
-            null = np.empty((len(h), 0))
-            definite = True
-        except linalg.LinAlgError:
+            null = jnp.empty((len(h), 0))
+        else:
             K = self.poisson @ h
-            lam, v = linalg.eig(K)
+            lam, v = jnp.linalg.eig(K)
             w = 1j * lam
-            nonzero = np.abs(w) > zero_rtol * np.max(np.abs(w), initial=0.0)
+            nonzero = jnp.abs(w) > zero_rtol * jnp.max(jnp.abs(w), initial=0.0)
             keep = nonzero & ((w.real > 0) | ((w.real == 0) & (w.imag > 0)))
-            null, definite = linalg.null_space(K, rcond=zero_rtol), False
-        order = np.argsort(w[keep].real, kind="stable")
+            null = null_space(K, zero_rtol)
+        order = jnp.argsort(w[keep].real, stable=True)
         w, v = w[keep][order], v[:, keep][:, order]
         full = self.basis @ v
         defect = full_action @ v + 1j * full * w
-        residual = np.max(
-            np.linalg.norm(defect, axis=0) / np.linalg.norm(full, axis=0), initial=0.0
+        residual = jnp.max(
+            jnp.linalg.norm(defect, axis=0) / jnp.linalg.norm(full, axis=0), initial=0.0
         )
         return Modes(w, v, float(residual), definite, null)
 
@@ -221,8 +249,6 @@ def linearize[S](H, state: S, *, rtol: float = 1e-10) -> Linearization[S]:
     orbit. The pure-state mobility is not tangent to it, so the metric and
     `projected_modes` do not apply; `kahler_defect` is of order one.
     """
-    from scipy import linalg
-
     if hasattr(state, "evolution_state"):
         state = state.evolution_state(H, real_time=True)
     x0, restore = real_chart(state)
@@ -234,15 +260,15 @@ def linearize[S](H, state: S, *, rtol: float = 1e-10) -> Linearization[S]:
         def column(c):
             return real_chart(rhs(_Probe(c)))[0]
 
-        return np.asarray(jax.jacfwd(column)(jnp.zeros_like(x0)))
+        return jax.jacfwd(column)(jnp.zeros_like(x0))
 
-    K = np.asarray(jax.jacfwd(velocity)(x0))
+    K = jax.jacfwd(velocity)(x0)
     P = probe_matrix(state.real_time_rhs)
     N = -probe_matrix(state.imaginary_time_rhs)
-    Q = linalg.orth(P, rcond=rtol)
+    Q = column_space(P, rtol)
 
     def outside(M):
-        return np.max(np.abs(M - Q @ (Q.T @ M)), initial=0.0)
+        return float(jnp.max(jnp.abs(M - Q @ (Q.T @ M)), initial=0.0))
 
     return Linearization(
         state=state,
@@ -255,7 +281,7 @@ def linearize[S](H, state: S, *, rtol: float = 1e-10) -> Linearization[S]:
     )
 
 
-def quasiparticle_energies(H, reference) -> tuple[np.ndarray, np.ndarray]:
+def quasiparticle_energies(H, reference) -> tuple[jax.Array, jax.Array]:
     """Normal-mode energies of the quadratic mean-field Hamiltonian at a product state.
 
     Returns the N_b symplectic eigenvalues of h_b and the N_f nonnegative
@@ -269,6 +295,6 @@ def quasiparticle_energies(H, reference) -> tuple[np.ndarray, np.ndarray]:
     h_f = fermion_field(grad.fermions)
     N_f = h_f.shape[0] // 2
     return (
-        np.asarray(bosons.symplectic_eigenvalues(h_b)),
-        np.asarray(jnp.linalg.eigvalsh(h_f))[N_f:],
+        bosons.symplectic_eigenvalues(h_b),
+        jnp.linalg.eigvalsh(h_f)[N_f:],
     )
