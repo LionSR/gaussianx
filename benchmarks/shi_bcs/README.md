@@ -7,7 +7,7 @@ Half filling, periodic square lattice, $U=-2$, $t=k_B=1$. From the project root:
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/shi_bcs/bcs.py
 ~~~
 
-Tested with JAX 0.12.1, CPU, float64; NumPy, SciPy, Matplotlib. Install the `figures` extra from the [package instructions](../../README.md). The script
+Tested with JAX 0.12.1, CPU, float64; NumPy, Matplotlib, pandas. Install the `benchmarks` extra from the [package instructions](../../README.md). The script
 uses scoped double precision and leaves backend selection to the caller. For
 interactive use wrap both grid creation and integration in `with jax.enable_x64():`.
 The dispersion uses JAX cospi on the first quadrant with exact particle–hole
@@ -90,11 +90,15 @@ The zero-logit tests check $dr/dq=I$ and derivatives of the flow and free
 energy, not a derivative of the absolute gap at its cusp.
 
 **Independent BCS.** For $E=\sqrt{\xi^2+d^2}$ solve
-$|U|\overline{\tanh(E/2T)/(2E)}=1$ by Brent, using $d=0$ if the left side
+$|U|\overline{\tanh(E/2T)/(2E)}=1$ by the bracketed search
+[`solvers.bracketed`](../../src/flowngs/solvers.py), compiled for all
+temperatures at once, using $d=0$ if the left side
 at zero gap is at most one; equality there defines $T_c$. Compute
 $f=U/4-d^2/U-\bar E-2T\overline{\log(1+e^{-E/T})}$. Bulk averages use the
 square-lattice DOS $K(1-(\xi/4)^2)/(2\pi^2)$ (elliptic parameter), folding
-about zero with $\xi=4v^4$ and 128 Gauss–Legendre nodes.
+about zero with $\xi=4v^4$ and 128 Gauss–Legendre nodes. The nodes are the
+eigenvalues of the Jacobi matrix and $K$ is an arithmetic–geometric mean,
+both in JAX; they agree with SciPy to $8\times10^{-15}$ in the weights.
 
 **ITVM.** Start at $q=0$ (infinite temperature), replace $UP$ by $UP+\epsilon$
 with $\epsilon=10^{-8},10^{-12}$ and omit the entropy force. Assume the Hermitian

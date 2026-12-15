@@ -1,82 +1,149 @@
 """LLP benchmarks, 1707.05902 Sec. III. Run with --help for options."""
 
-import argparse
-import csv
+from functools import partial
+from math import isqrt
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import lineax as lx
 import numpy as np
-from scipy.optimize import minimize
+import optimistix as optx
+import pandas as pd
+import tyro
 
-from flowngs import bosons
-from flowngs import polaron as llp
+from flowngs import minimizers, operator, plotting
+from flowngs.models import polaron as llp
 
-jax.config.update("jax_enable_x64", True)
-objective = jax.jit(jax.value_and_grad(llp.stationary_energy))
+GTOL = 1e-8
+MAXITER = 1000
+COLUMNS = ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "hessian_min"]
 
 
 @jax.jit
-def diagnostics(params, k, g, ssh):
-    d, G = llp.stationary_state(params, ssh)
-    E, h, H = llp.fields(d, G, k, g, ssh)
-    residual = jnp.maximum(
-        jnp.max(abs(G @ h)), jnp.max(abs(bosons.imaginary_time_rhs(G, H)))
+def minimize(seed, *sector):
+    """Compiled L-BFGS from one chart point; sector is (k, g, ssh[, ω, t₀])."""
+    return minimizers.lbfgs(
+        llp.stationary_energy, seed, *sector, gtol=GTOL, max_steps=MAXITER
     )
-    sigma = (
-        jnp.roll(jnp.eye(d.size), d.size // 2, axis=1).at[d.size // 2 :].multiply(-1)
+
+
+@partial(jax.jit, static_argnames="steps")
+def polish(x, *sector, steps=6):
+    """Cholesky Newton steps on the chart gradient from a quasi-Newton end point.
+
+    A line search stops on its energy plateau with a gradient near 1e-8–1e-7,
+    which leaves the state undetermined at that gradient over the curvature.
+    Return the polished coordinates, the lowest Hessian eigenvalue, the
+    largest coordinate shift and whether the steps fell below 1e-13 in time.
+    Away from a chart minimum the factorization fails and everything is NaN.
+    """
+    newton = optx.Newton(0.0, 1e-13, optx.max_norm, linear_solver=lx.Cholesky())
+    found = optx.root_find(
+        lambda z, sector: jax.grad(llp.stationary_energy)(z, *sector),
+        newton,
+        x,
+        sector,
+        max_steps=steps,
+        throw=False,
+        tags=frozenset({lx.positive_semidefinite_tag}),
     )
-    purity = jnp.max(abs(G @ sigma @ G - sigma))
+    curvature = jnp.linalg.eigvalsh(llp.stationary_hessian(found.value, *sector))[0]
+    converged = found.result == optx.RESULTS.successful
+    return found.value, curvature, abs(found.value - x).max(), converged
+
+
+def physical(d, value, rhs=5e-5):
+    """Independent of the optimizer's stopping criterion."""
     return (
-        E,
-        llp.residue(d, G),
-        (G.trace() - d.size) / 4,
-        residual,
-        purity,
-    ), llp.cloud(d, G)
+        np.isfinite(d).all()
+        and abs(d.energy - value) < 1e-10
+        and 0 <= d.Z <= 1 + 1e-10
+        and d.n_squeezed >= -1e-10
+        and d.rhs_max < rhs
+        and d.purity_error < 1e-10
+    )
 
 
-def solve(n, k, g, ssh, previous=None):
-    seeds = [np.zeros(n * (n + 3) // 2)]
-    if previous is not None:
-        seeds.append(previous)
-    elif not ssh:
-        atomic = seeds[0].copy()
-        atomic[:n] = -4 * g / np.sqrt(n)
-        seeds.append(atomic)
-    results = [
-        minimize(
-            objective,
-            seed,
-            args=(k, g, ssh),
-            jac=True,
-            method="L-BFGS-B",
-            options={"ftol": 1e-14, "gtol": 1e-8, "maxiter": 1000, "maxls": 80},
+def status(success, valid):
+    if success and valid:
+        return "OK"
+    return f"FAILED solver={bool(success)} physical={bool(valid)}"
+
+
+def solve(H, seeds, *, newton=True):
+    """Minimize from every named seed; all must pass before ranking.
+
+    Return the winning chart coordinates, its row and one (name, energy) per
+    start. With newton=False the L-BFGS end points are kept (large rings,
+    where the dense Hessian is not affordable) and `hessian_min` is NaN.
+    The minimizer passes if it reached GTOL or its rounding plateau within
+    MAXITER searches; the physical checks do not depend on that rule.
+    """
+    k, g, ssh = sector = H.k, H.g, H.ssh
+    n = (isqrt(9 + 8 * next(iter(seeds.values())).size) - 3) // 2
+    candidates = []
+    for name, seed in seeds.items():
+        r = minimize(jnp.asarray(seed), *sector)
+        x, curvature, shift = r.x, np.nan, 0.0
+        if newton:
+            x, curvature, shift, _ = polish(r.x, *sector)
+        value, gradient = llp.stationary_value_and_grad(x, *sector)
+        d = jax.device_get(llp.stationary_diagnostics(x, H))
+        grad = abs(gradient).max()
+        stopped = r.converged | (r.steps < MAXITER)
+        valid = (
+            np.isfinite(grad)
+            and np.isfinite(x).all()
+            and physical(d, value, 1e-9 if newton else 5e-5)
         )
-        for seed in seeds
+        print(
+            f"{n} {'SSH' if ssh else 'Holstein'} g={g:g} k={k:.6g} {name} "
+            f"{status(stopped, valid)} E={d.energy:.14g} Z={d.Z:.10g} "
+            f"grad={grad:.3g} rhs={d.rhs_max:.3g} purity={d.purity_error:.3g} "
+            f"hessian={curvature:.4g} shift={shift:.3g} "
+            f"dE={value - r.value:.3g} nit={r.steps} lbfgs_grad={r.gradient:.3g}",
+            flush=True,
+        )
+        if not (stopped and valid):
+            raise RuntimeError(f"Seed {name} failed at {n=}, {H}")
+        row = [d.energy, d.Z, d.n_squeezed, d.rhs_max, d.purity_error, curvature]
+        candidates.append((float(value), name, x, row))
+    value, _, best, row = min(candidates, key=lambda c: c[0])
+    spread = max(c[0] for c in candidates) - value
+    return best, [*row, spread], [(name, e) for e, name, _, _ in candidates]
+
+
+@jax.jit
+def profile(params, ssh):
+    return llp.cloud(*llp.stationary_state(params, ssh))
+
+
+def cloud_rows(key, params, ssh):
+    """Conditional moments by signed distance from the electron."""
+    d, G = jax.device_get(profile(params, ssh))
+    n = d.size // 2
+    return [
+        [*key, i, d[i % n], d[n + i % n], G[n + i % n, n + i % n]]
+        + list(np.roll(G[i % n, :n], n // 2))
+        for i in range(-n // 2, n - n // 2)
     ]
-    result = min(results, key=lambda res: res.fun)
-    values, cloud = diagnostics(result.x, k, g, ssh)
-    E, Z, squeeze, residual, purity = map(float, values)
-    if (
-        not result.success
-        or not abs(E - result.fun) < 1e-10
-        or not residual < 5e-5
-        or not purity < 1e-10
-    ):
-        raise RuntimeError(n, k, g, ssh, result.message, E, residual, purity)
-    print(
-        f"{n:2d} {'SSH' if ssh else 'Holstein':8} g={g:5.2f} k={k:6.3f} E={E:12.8f} Z={Z:10.7f} rhs={residual:.2g}",
-        flush=True,
+
+
+def write(output, name, columns, rows):
+    # The diagnostics are 0-d arrays, which pandas would not format.
+    table = pd.DataFrame(rows, columns=["model", "g", "k", *columns])
+    table.set_index("model").astype(float).to_csv(
+        output / f"{name}.csv", lineterminator="\n", float_format="%.12g"
     )
-    return (
-        result.x,
-        [E, Z, squeeze, residual, purity, max(r.fun for r in results) - E],
-        tuple(map(np.asarray, cloud)),
-    )
+
+
+def cloud_columns(n):
+    return ["i", "x", "p", "var_p", *[f"xx_{j}" for j in range(-n // 2, n - n // 2)]]
 
 
 def scan(n, output, pilot):
+    """Vacuum and atomic starts, continued along k from the preceding sector."""
     rows, clouds = [], []
     for ssh in (False, True):
         for g in [1.0] if pilot else [0.5, 1.0, 1.5, 2.0]:
@@ -87,62 +154,41 @@ def scan(n, output, pilot):
                 else [0.0, np.pi / 4, 0.88, np.pi / 2, 3 * np.pi / 4, np.pi]
             )
             for k in momenta:
-                previous, values, (d, G) = solve(n, k, g, ssh, previous)
+                seeds = {"vacuum": llp.stationary_seed(n)}
+                if previous is not None:
+                    seeds["previous"] = previous
+                elif not ssh:
+                    seeds["atomic"] = llp.stationary_seed(n, atomic_g=g)
+                previous, values, _ = solve(operator.Polaron(k, g, ssh), seeds)
                 key = ["SSH" if ssh else "Holstein", g, k]
                 rows.append([*key, *values])
-                if (ssh, g, k) in [
+                if output is not None and (ssh, g, k) in [
                     (False, 1.0, 0.0),
                     (False, 1.0, np.pi / 2),
                     (True, 0.5, 0.0),
                     (True, 1.0, 0.88),
                 ]:
-                    for i in range(-n // 2, n - n // 2):
-                        j = i % n
-                        clouds.append(
-                            [
-                                *key,
-                                i,
-                                d[j],
-                                d[n + j],
-                                G[n + j, n + j],
-                                *np.roll(G[j, :n], n // 2),
-                            ]
-                        )
+                    clouds += cloud_rows(key, previous, ssh)
     if not pilot:
         for g in np.arange(1, 17) / 8:
             if g in (0.5, 1.0, 1.5, 2.0):
                 continue
-            _, values, _ = solve(n, 0.0, float(g), False)
+            seeds = {
+                "vacuum": llp.stationary_seed(n),
+                "atomic": llp.stationary_seed(n, atomic_g=float(g)),
+            }
+            _, values, _ = solve(operator.Polaron(0.0, float(g)), seeds)
             rows.append(["Holstein", g, 0.0, *values])
+    if not pilot and output is not None:
         output.mkdir(exist_ok=True, parents=True)
-        for name, columns, data in [
-            (
-                "bands",
-                ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "seed_spread"],
-                rows,
-            ),
-            (
-                "clouds",
-                [
-                    "i",
-                    "x",
-                    "p",
-                    "var_p",
-                    *[f"xx_{j}" for j in range(-n // 2, n - n // 2)],
-                ],
-                clouds,
-            ),
-        ]:
-            with (output / f"{name}.csv").open("w", newline="") as stream:
-                writer = csv.writer(stream, lineterminator="\n")
-                writer.writerow(["model", "g", "k", *columns])
-                for model, *row in data:
-                    writer.writerow([model, *[f"{x:.12g}" for x in row]])
+        write(output, "bands", [*COLUMNS, "seed_spread"], rows)
+        write(output, "clouds", cloud_columns(n), clouds)
 
 
-def plot(directory):
+@plotting.style()
+def figure(directory):
     """Summary of the sampled sectors and the four spatial profiles."""
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     bands = np.genfromtxt(
         directory / "bands.csv", delimiter=",", names=True, dtype=None, encoding="utf8"
@@ -150,69 +196,98 @@ def plot(directory):
     clouds = np.genfromtxt(
         directory / "clouds.csv", delimiter=",", skip_header=1, usecols=range(1, 57)
     )
-    fig, axes = plt.subplots(4, 4, figsize=(11, 9), layout="constrained")
+    fig = Figure(figsize=(11, 9))
+    axes = fig.subplots(4, 4)
     for col, model in enumerate(["Holstein", "SSH"]):
         data = bands[bands["model"] == model]
-        for ax, y in zip(axes[0, 2 * col : 2 * col + 2], ["E", "Z"], strict=True):
-            for g in [0.5, 1.0, 1.5, 2.0]:
-                b = data[data["g"] == g]
-                ax.plot(b["k"] / np.pi, b[y], "o-", label=f"{g:g}", ms=4, lw=1)
-            ax.set(title=f"{model}   {y}", xlabel=r"$k/\pi$")
-    axes[0, 0].legend(title="g", ncol=2, fontsize=8)
-    for ax, y in zip(axes[1, :2], ["E", "Z"], strict=True):
-        b = np.sort(
-            bands[(bands["model"] == "Holstein") & (bands["k"] == 0)], order="g"
+        energy, residue = axes[0, 2 * col : 2 * col + 2]
+        for g, marker in zip([0.5, 1.0, 1.5, 2.0], "os^D"):
+            b = data[data["g"] == g]
+            k = b["k"] / np.pi
+            (line,) = energy.plot(k, b["E"], marker=marker)
+            residue.semilogy(k, b["Z"], marker=marker)
+            energy.annotate(
+                rf"$g={g:g}$",
+                (k[-1], b["E"][-1]),
+                xytext=(5, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=8,
+                color=line.get_color(),
+            )
+        energy.set(
+            title=f"{model}   ·   $E$",
+            xlabel=r"$k/\pi$",
+            xlim=(-0.04, 1.31),
+            xticks=[0, 0.5, 1],
         )
-        ax.plot(b["g"], b[y], "o-", ms=4)
-        ax.set(title=f"Holstein   {y} at k = 0", xlabel="g")
+        residue.set(title=f"{model}   ·   $Z$", xlabel=r"$k/\pi$", xticks=[0, 0.5, 1])
+        if model == "SSH":
+            residue.minorticks_off()
+            residue.set_yticks([0.05, 0.1, 0.2, 0.5])
+            residue.yaxis.set_major_formatter("{x:g}")
+
+    b = np.sort(bands[(bands["model"] == "Holstein") & (bands["k"] == 0)], order="g")
+    for ax, y in zip(axes[1, :2], ["E", "Z"]):
+        ax.plot(b["g"], b[y], "o-")
+        ax.set(title=f"Holstein   ·   ${y}(0)$", xlabel="$g$", xticks=[0.5, 1, 1.5, 2])
     for ax in axes[1, 2:]:
         ax.axis("off")
     axes[1, 2].text(
         0,
         0.5,
-        "LLP + pure Gaussian, N = 50, ω = 0.5\nMarkers: optimized sectors; lines guide the eye.\nBottom: connected xx minus vacuum (individual scales).",
+        "LLP, pure Gaussian   ·   $N=50$, $\\omega=0.5$\n"
+        "Markers show optimized sectors; lines guide the eye.\n\n"
+        "Below: displacement and momentum profiles, then\n"
+        "connected $xx$ covariance minus vacuum (individual scales).",
         va="center",
+        linespacing=1.5,
         in_layout=False,
-        fontsize=9,
     )
     for col, profile in enumerate(np.split(clouds, 4)):
         g, k = profile[0, :2]
         ax = axes[2, col]
-        ax.plot(profile[:, 2], profile[:, 3], label="x")
-        ax.plot(profile[:, 2], profile[:, 4], label="p")
+        ax.plot(profile[:, 2], profile[:, 3], label="$x$")
+        ax.plot(profile[:, 2], profile[:, 4], label="$p$")
         model = "Holstein" if col < 2 else "SSH"
-        ax.set(title=f"{model}   g={g:g}, k={k:.3g}", xlim=(-10, 10), xlabel="distance")
+        ax.set(
+            title=f"{model}   ·   $g={g:g},\\ k={k:.3g}$",
+            xlim=(-10, 10),
+            xlabel="Distance $i$",
+        )
         if col == 0:
-            ax.legend()
+            ax.legend(loc="lower right")
         ax = axes[3, col]
         xx = profile[:, 6:] - np.eye(50)
-        scale = abs(xx).max()
         image = ax.imshow(
             xx[15:36, 15:36],
             extent=(-10.5, 10.5, -10.5, 10.5),
             origin="lower",
-            cmap="RdBu_r",
-            vmin=-scale,
-            vmax=scale,
+            **plotting.signed_colors(),
         )
-        fig.colorbar(image, ax=ax, shrink=0.75)
-    fig.savefig(directory / "ground.pdf")
+        ax.set(
+            xlabel="Distance $j$",
+            ylabel="Distance $i$",
+            xticks=[-10, 0, 10],
+            yticks=[-10, 0, 10],
+        )
+        fig.colorbar(image, ax=ax, shrink=0.8)
+    plotting.savepdf(fig, directory / "ground.pdf")
+
+
+def main(target: Path | None = None, plot: Path | None = None):
+    """Solve the N=8 pilot sectors.
+
+    Args:
+        target: Write N=50 scans to this directory instead of the pilot.
+        plot: Plot existing CSVs from this directory instead of solving.
+    """
+    if plot:
+        figure(plot)
+    else:
+        with jax.enable_x64():
+            scan(50 if target else 8, target, not target)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--target",
-        type=Path,
-        help="write N=50 scans to this directory (default: N=8 pilot only)",
-    )
-    parser.add_argument(
-        "--plot",
-        type=Path,
-        help="plot existing CSVs from this directory instead of solving",
-    )
-    args = parser.parse_args()
-    if args.plot:
-        plot(args.plot)
-    else:
-        scan(50 if args.target else 8, args.target, not args.target)
+    tyro.cli(main)

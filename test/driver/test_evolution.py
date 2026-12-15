@@ -89,3 +89,46 @@ def test_quadratic_thermal_endpoint(T):
     occupation = 1 / (np.exp(epsilon / T) + 1)
     expected = np.diag([1 - occupation, occupation])
     assert_allclose(state.Gamma_f, expected, atol=1e-9, rtol=0)
+
+
+def test_oscillator_scalar_phase():
+    vacuum = vqs.BosonGaussian.vacuum(1)
+    ket = vqs.BosonKet(vacuum)
+    for constant, sign in ((0.0, -1.0), (-0.5, 1.0)):
+        H = operator.Harmonic(jnp.eye(2), constant=constant)
+        out = driver.RealTime(H, ket, dt=np.pi / 20).run(40)
+        assert_allclose(out.state.Gamma_b, vacuum.Gamma_b, atol=1.0e-13)
+        assert_allclose(ket.overlap(out), sign, atol=1.0e-13)
+
+
+def test_stationary_driver():
+    H = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))
+    initial = vqs.BosonGaussian.vacuum(1)
+    point = driver.GroundState(H, initial, 0.02).solve(tol=1.0e-9, max_steps=1000)
+    assert point.residual <= 1.0e-9
+    assert_allclose(point.state.expect(H), np.sqrt(2) / 2, atol=1.0e-9, rtol=0.0)
+    mixed = vqs.BosonGaussian(jnp.zeros(2), 2 * jnp.eye(2))
+    point = driver.FreeEnergy(H, mixed, 0.02, 0.8).solve(tol=1.0e-9, max_steps=1000)
+    assert_allclose(
+        point.state.expect(H),
+        np.sqrt(2) / 2 / np.tanh(np.sqrt(2) / 1.6),
+        atol=1.0e-9,
+        rtol=0.0,
+    )
+
+
+def test_trajectory_records_only_observables():
+    state = vqs.BosonGaussian(jnp.array([0.5, 0.1]), jnp.eye(2))
+    flow = driver.RealTime(operator.Harmonic(jnp.eye(2)), state, 0.01)
+    last, obs = flow.trajectory(
+        60,
+        lambda y, H, y0: {"x": y.Delta_R[0], "diff": y.expect(H) - y0.expect(H)},
+        stride=6,
+    )
+    assert obs["x"].shape == (11,)
+    assert_allclose(last.Delta_R, flow.run(60).Delta_R, atol=1e-14)
+    assert_allclose(obs["diff"], 0, atol=1e-10)
+    t = np.arange(11) * 0.06
+    assert_allclose(obs["x"], 0.5 * np.cos(t) + 0.1 * np.sin(t), atol=1e-10)
+    with pytest.raises(ValueError, match="stride"):
+        flow.trajectory(10, lambda y, _, __: y.Delta_R, stride=3)

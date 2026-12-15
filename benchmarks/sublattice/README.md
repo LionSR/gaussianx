@@ -1,6 +1,6 @@
 # Competing spinful Holstein fixed points
 
-[Real space](../../src/flowngs/sublattice.py) at fixed chemical potential and [folded CDW](../../src/flowngs/cdw.py) at the symmetric point. See [1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. V, and [1912.11907](https://arxiv.org/abs/1912.11907), Figs. 1, 3 and SM35–47. From the repository root with FlowNGS editable, JAX x64 and SciPy:
+[Real space](../../src/flowngs/models/holstein/sublattice.py) at fixed chemical potential and [folded CDW](../../src/flowngs/models/holstein/cdw.py) at the symmetric point. See [1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. V, and [1912.11907](https://arxiv.org/abs/1912.11907), Figs. 1, 3 and SM35–47. From the repository root with FlowNGS editable, JAX x64:
 
 ~~~sh
 .venv/bin/python -B benchmarks/sublattice/checks.py
@@ -25,9 +25,9 @@ with jax.enable_x64():
 
 [Stationary data](stationary.csv), periodic square lattice, $t=1$, $g=5$, $\omega_b=10$. Energies and entropies are per site, without oscillator zero point. Compare **grand potentials** $f-2\mu\nu$ at fixed $\mu$, with $f=E-TS$ and $\nu$ the filling per spin. Seeds are removed from the Hamiltonian, not persistent fields.
 
-- **2017 Fig. 13:** on $10\times10$ at zero temperature, the checkerboard beats the uniform paired branch at $\mu=-5$ by 0.05705122. The per-spin modulation is 0.420042 and the physical staggered displacement is −0.840083. At $\mu=-5.3$ the paired solution instead wins by only 0.000376, with $\nu=0.313088$ and onsite gap 1.87152. These branch assignments agree with the paper; not a fit to digitized curves.
-- **Thermal competition:** on $4\times4$ at $T=0.2$, Brent's method gives a crossing at $\mu=-4.70518289$, $\nu=0.500006$ (CDW) and 0.687514 (SC). A Krylov root starting at 40% SC and 60% CDW generators has $\nu=0.561423$, $\rho_s=0.342035$, $\Delta_0=1.012640$, $\Delta_\pi=-0.511064$. Its grand potential is **higher** by 0.014941. Continuing this root to $\mu\pm0.001$ gives negative density slope and lower grand potentials evaluated back at the central $\mu$. This tests instability, not a stable supersolid or a real-space domain calculation.
-- **Thermal half-filled reference:** the folded CDW gives $f=-5.51878511466$ at $50\times50$, $T=0.2$, $\mu=-5$. This is an unshifted free energy, not $f_s=f+4g^2\nu/\omega_b$. It is a point for a tangent estimate, not the finite-temperature endpoint at another chemical potential. No fixed-density projection, phase diagram or reproduction of Fig. 1b.
+- **2017 Fig. 13:** on $10\times10$ at zero temperature, the checkerboard beats the uniform paired branch at $\mu=-5$ by 0.05705122. The per-spin modulation is 0.420042 and the physical staggered displacement is −0.840083. At $\mu=-5.3$ the paired solution instead wins by only 0.000376, with $\nu=0.313088$ and onsite gap 1.87152. These branch assignments agree with the paper; not a fit to digitized curves. The [scans](scans/README.md) cover the four couplings of Fig. 12 and the maps of Fig. 13.
+- **Thermal competition:** on $4\times4$ at $T=0.2$, the compiled bracketed search [`solvers.zero`](../../src/flowngs/solvers.py) gives a crossing at $\mu=-4.70518289$, $\nu=0.500006$ (CDW) and 0.687514 (SC). A Krylov root starting at 40% SC and 60% CDW generators has $\nu=0.561423$, $\rho_s=0.342035$, $\Delta_0=1.012640$, $\Delta_\pi=-0.511064$. Its grand potential is **higher** by 0.014941. Continuing this root to $\mu\pm0.001$ gives negative density slope and lower grand potentials evaluated back at the central $\mu$. This tests instability, not a stable supersolid or a real-space domain calculation.
+- **Thermal half-filled reference:** the folded CDW gives $f=-5.51878511466$ at $50\times50$, $T=0.2$, $\mu=-5$. This is an unshifted free energy, not $f_s=f+4g^2\nu/\omega_b$. It is a point for a tangent estimate, not the finite-temperature endpoint at another chemical potential. The fixed-filling real-space states of Fig. 1(b) are in [domains](../domains/README.md) and the Fig. 1(a) boundaries in [coexistence/boundaries](../coexistence/boundaries/README.md).
 
 ## Stationary equations
 

@@ -1,0 +1,7 @@
+state,Lx,Ly,t,tprime,U,BC,filling,N_up,N_down,ansatz,projection,E_per_site,E_per_site_SE,VarH_per_site,VarH_per_site_SE,error_type,source
+tp0_16x4_nnfpeps,16,4,1,0,8,PBC_xy,0.875,28,28,NN-fPEPS,mirrors_spin_inverse,-0.766455,0.000014,0.00555,0.00009,block_jackknife_1SE,Chen_et_al_2610.30321v3_Table_S4
+tp0_L16_bcs,16,16,1,0,8,PBC_xy,0.875,112,112,BCS backflow,mirrors_spin_inverse,-0.75878,0.00002,0.0255,0.0020,block_jackknife_1SE,Chen_et_al_2610.30321v3_Table_S4
+tp0_L16_nnfpeps,16,16,1,0,8,PBC_xy,0.875,112,112,NN-fPEPS,mirrors_spin_inverse,-0.75851,0.00002,0.0256,0.0006,block_jackknife_1SE,Chen_et_al_2610.30321v3_Table_S4
+tpm02_L16_pfaffian,16,16,1,-0.2,8,PBC_xy,0.875,112,112,Pfaffian backflow,mirrors_spin_inverse,-0.74533,0.00001,0.0272,0.0005,block_jackknife_1SE,Chen_et_al_2610.30321v3_Table_S4
+tpm02_L16_nnfpeps,16,16,1,-0.2,8,PBC_xy,0.875,112,112,NN-fPEPS,mirrors_spin_inverse,-0.74467,0.00002,0.0367,0.0031,block_jackknife_1SE,Chen_et_al_2610.30321v3_Table_S4
+tpm02_L16_nngpeps,16,16,1,-0.2,8,PBC_xy,0.875,112,112,NN-GPEPS Nv=3,mirrors_spin_inverse,-0.746433,0.000013,0.0201,0.0005,block_jackknife_1SE,Chen_et_al_2610.30321v3_Table_S4

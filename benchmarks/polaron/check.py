@@ -3,13 +3,12 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose as close
-from scipy.linalg import expm
 
-from flowngs import bosons, dynamics
-from flowngs import polaron as llp
-
-jax.config.update("jax_enable_x64", True)
+from flowngs import dynamics
+from flowngs.gaussian import bosons
+from flowngs.models import polaron as llp
 
 
 def site_energy(d, G, k, g, ssh):
@@ -121,7 +120,7 @@ def quench():
                 state = step(state, 0.5 / steps, k, ssh)
             d, G = state
             drift = float(abs(E(d, G, k, 1.0, ssh) + 2 * np.cos(k)))
-            purity = float(jnp.max(abs(G @ sigma @ G - sigma)))
+            purity = float(bosons.purity_defect(G))
             mean, cov = llp.cloud(d, G)
             samples.append(np.r_[mean, np.diag(cov)[:n]])
         diff = np.max(abs(samples[0] - samples[1]))
@@ -132,5 +131,6 @@ def quench():
 
 
 if __name__ == "__main__":
-    checks()
-    quench()
+    with jax.enable_x64():
+        checks()
+        quench()

@@ -1,0 +1,5 @@
+panel,quantity,low,high,value_per_pixel,tick_residual_pixels
+a,Delta_k,1.86927,1.873993,1.5e-05,0.299708
+c,X_q SC,0.999845,1.049922,0.000155,0.0
+d,X_q CDW,0.999892,1.029938,9.3e-05,0.333333
+b,d_j,-1.850568,-0.200335,0.004926,0.333333

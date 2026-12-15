@@ -1,0 +1,88 @@
+"""Phase-space translations controlled by one fermionic occupation."""
+
+from copy import replace
+from dataclasses import dataclass, field
+
+import jax
+import jax.numpy as jnp
+from jax import Array
+
+from ..gaussian import bosons, wick
+from .base import Unitary, _lift, _rotate
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class ConditionalWeyl(Unitary):
+    """U = exp(i Rᵀ w nⱼ) with a single binary fermion occupation as control.
+
+    w is a real (2 N_b,) vector, ordered (x, p); orbital is a static zero-based
+    index into the undoubled fermion modes. Both quadratures vary. With
+    [R_i,R_j]=2iσ_ij the occupied branch is displaced by −2σw. The frame
+    preserves the reference spectrum. The gate is identifiable only for
+    0 < ⟨nⱼ⟩ < 1. This is not a product of overlapping control gates.
+    """
+
+    w: Array
+    orbital: int = field(metadata={"static": True})
+
+    def density_moments(self, reference):
+        """Pull back the density, hopping and phonon moments of DensityPhonon.
+
+        Only the controlled row and column of ⟨c† c⟩ get Weyl factors. Since
+        nⱼ²=nⱼ the second-moment shifts need no higher-order density tensor.
+        """
+        w, j = self.w, self.orbital
+        b = reference.bosons
+        m = reference.density_moments()
+        if jnp.iscomplexobj(w):
+            raise TypeError("ConditionalWeyl coefficients must be real.")
+        if not 0 <= j < m.rho.shape[0]:
+            raise IndexError("orbital outside the undoubled mode space")
+        chi = wick.weyl_moment(b.Delta_R, b.Gamma_b, w)
+        n = m.rho[j, j].real
+        rho = m.rho.astype(jnp.result_type(m.rho, chi))
+        rho = rho.at[j, :].multiply(chi.conj()).at[:, j].multiply(chi).at[j, j].set(n)
+        x, p = jnp.split(b.Delta_R, 2)
+        dx, dp = jnp.split(-2 * bosons._apply_sigma(w, axis=0), 2)
+
+        def second(M, r, d):
+            return M + n * (jnp.outer(r + d, d) + jnp.outer(d, r))
+
+        return m._replace(
+            rho=rho,
+            x=x + n * dx,
+            xx=second(m.xx, x, dx),
+            pp=second(m.pp, p, dp),
+            xn=m.xn + jnp.outer(dx, m.nn[j]),
+        )
+
+    def _project(self, reference, tangent, grad, covector, *, real_time):
+        b, f = reference.bosons, reference.fermions
+        N = f.Gamma_f.shape[0] // 2
+        n = f.Gamma_f[N + self.orbital, N + self.orbital].real
+        # U† dU = i (Rᵀ dw + wᵀ σ dw) nⱼ. The second term is an
+        # orbital rotation, not an ignorable global phase.
+        center = b.Delta_R - bosons._apply_sigma(self.w, axis=0)
+
+        def connection(dw):
+            dR = 2 * n * bosons._apply_sigma(dw, axis=0)
+            phase = jnp.zeros(N, dtype=dw.dtype).at[self.orbital].set(center @ dw)
+            return dR, _rotate(f.Gamma_f, phase)
+
+        pull = jax.linear_transpose(connection, self.w)
+        (correction,) = pull((grad.bosons.Delta_R, grad.fermions.Gamma_f))
+        force = (covector.w + correction) / (2 * n * (1 - n))
+        if real_time:
+            dw = bosons._apply_sigma(force, axis=0)
+        else:
+            dw = -jnp.linalg.solve(b.Gamma_b, force)
+        return _lift(tangent, *connection(dw)), replace(self, w=dw)
+
+    def imaginary_time_tangent(self, reference, tangent, grad, covector):
+        """Project descent with the centered metric Var(nⱼ) Γ_b."""
+        return self._project(reference, tangent, grad, covector, real_time=False)
+
+    def real_time_tangent(self, reference, tangent, grad, covector):
+        """Hamiltonian motion with the centered two-form 2 Var(nⱼ) σ."""
+        return self._project(reference, tangent, grad, covector, real_time=True)

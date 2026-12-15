@@ -3,11 +3,12 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.linalg import block_diag
 from numpy.testing import assert_allclose
-from scipy.linalg import block_diag
 
-from flowngs import bosons, fermions, holstein
-from flowngs import sublattice as sub
+from flowngs.gaussian import bosons, fermions
+from flowngs.models import holstein
+from flowngs.models.holstein import sublattice as sub
 
 
 def check():

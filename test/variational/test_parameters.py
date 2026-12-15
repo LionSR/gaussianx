@@ -83,3 +83,20 @@ def test_static_metadata():
     assert list(trial.parameters) == ["theta"]
     assert trial.n_parameters == 3
     assert jax.jit(lambda y: y)(trial).symmetry == "even"
+
+
+def test_public_names_share_classes_and_charts():
+    import flowngs as ng
+    from flowngs.models.holstein import two_sublattice
+    from flowngs.operator.hubbard import Hubbard
+    from flowngs.vqs.slater import SpinSlater
+
+    assert ng.operator.Hubbard is Hubbard
+    assert ng.vqs.SpinSlater is SpinSlater
+    assert ng.operator.Holstein is ng.holstein.Model
+    assert ng.vqs.LangFirsov is ng.holstein.uniform.State
+    assert ng.two_sublattice is two_sublattice
+    assert ng.holstein is ng.models.holstein
+    assert ng.fermions is ng.gaussian.fermions
+    assert ng.response is ng.observable.response
+    assert ng.spectra is ng.observable.spectra

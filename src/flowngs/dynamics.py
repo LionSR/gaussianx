@@ -40,9 +40,9 @@ def rk4_step(rhs, state, dt, *args, k1=None):
 
 
 def max_abs(tree) -> Array:
-    """Infinity norm without packing differently shaped leaves into one buffer."""
+    """Infinity norm by leaf; an empty spin sector contributes zero."""
     return jax.tree.reduce(
-        jnp.maximum, jax.tree.map(lambda x: jnp.max(jnp.abs(x)), tree)
+        jnp.maximum, jax.tree.map(lambda x: jnp.max(jnp.abs(x), initial=0), tree)
     )
 
 
