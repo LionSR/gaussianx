@@ -4,7 +4,7 @@
 
 [Replay](matched.py) · [Implicit JVP](../../src/flowngs/observable/response.py) · [Bloch equations](../../src/flowngs/models/holstein/two_sublattice.py)
 
-From the FlowNGS root (JAX and SciPy installed):
+From the FlowNGS root:
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B -m benchmarks.response.matched
