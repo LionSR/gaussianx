@@ -136,13 +136,15 @@ Each point starts from Slater frames `free` (lowest levels of the exchange matri
 | Points | Starts | L-BFGS converged | Median largest gradient | Largest |
 |---|---:|---:|---:|---:|
 | $\xi=-3$, $\nu=1/4$, $F_z=1.9$ to $3.5$ (and $4/r^3$) | 151 | 61% | $2\times10^{-7}$ | 0.25 |
-| $\xi=3$, $\nu=1/4$, all calibrations | 30 | 93% | $3\times10^{-6}$ | $1.5\times10^{-5}$ |
+| $\xi=3$, $\nu=1/4$, all calibrations | 46 | 91% | $3\times10^{-6}$ | $1.5\times10^{-5}$ |
 | $\xi=-2.1$, $F_z=0.6$ and $1.5$ | 22 | 73% | $10^{-7}$ | $5\times10^{-5}$ |
+| $\xi=-2.1$, $F_z=1.2$ | 11 | 18% | $2\times10^{-5}$ | $1.3\times10^{-4}$ |
 | $\xi=2.1$, $F_z=1.6$ | 11 | 55% | $2\times10^{-6}$ | 0.006 |
 | $\xi=-2.4$, $\nu=1/2$, $F_z=2.1$ | 11 | 45% | $10^{-6}$ | 0.008 |
 | $\xi=3$, $\nu=1/2$, 24 and 48 sites | 57 | 37% | $6\times10^{-6}$ to $3\times10^{-5}$ | 0.017 |
+| $\xi=3$, $\nu=1/2$, 96 sites (1500 iterations) | 6 | 17% | $3\times10^{-5}$ | 0.025 |
 
-"Converged" means a largest gradient component below $10^{-7}$ within 2500 iterations; 85% of the 282 starts end below $10^{-4}$.
+"Converged" means a largest gradient component below $10^{-7}$ within 2500 iterations; 85% of the 315 starts end below $10^{-4}$.
 
 - **Soft chain.** At $(1.6, 2.1)$ the ten Slater starts agree to $6\times10^{-4}$ in $E/2N$, and those with a gradient below $10^{-5}$ to $10^{-6}$. At $\xi=3$, $\nu=1/2$ the `free`, `cdw` and `ps` starts agree to $10^{-9}$ below the separation transition. The $\nu=1/4$ points of S3(b) were run from the `free` start **only**, so their start dependence is not tested.
 - **Stiff chain** ($\xi\le-2.1$) at intermediate and strong coupling: the landscape is glassy. At $\xi=-3$ each coupling gives five to seven distinct energies (to $10^{-5}$) with a spread of 0.009 to 0.033 in $E/2N$; at $(1.5,-2.1)$ all ten starts differ, spread 0.039. Each localized arrangement of the particles is its own minimum. Starts at half of the polaron shift find lower states than starts at the full shift, which freeze immediately (15 to 30 iterations). The lowest state reported is the lowest **found**, and a lower one may exist.
@@ -162,15 +164,17 @@ The published points were read off the vector figure of the arXiv source ([s3.cs
 | $-3$ | 3.2 | $-4.8695$ | $-4.8695$ | $-4.8690$ | $+0.0005$ | | | |
 | $-3$ | 3.5 | $-5.8730$ | $-5.8766$ | $-5.8739$ | $-0.0009$ | $-5.8739$ | $-0.0009$ | $10^{-7}$ |
 | $3$ | 1.9 | 10.2453 | 10.2409 | 10.2871 | $+0.0418$ | 10.2829 | $+0.0377$ | 2.95 |
+| $3$ | 2.2 | 10.0906 | 10.0849 | 10.1331 | $+0.0424$ | 10.1251 | $+0.0344$ | 4.05 |
+| $3$ | 2.5 | 9.9091 | 9.9044 | 9.9565 | $+0.0474$ | 9.9424 | $+0.0333$ | 5.49 |
 | $3$ | 2.8 | 9.7029 | 9.6986 | 9.7574 | $+0.0544$ | 9.7341 | $+0.0312$ | 6.97 |
 | $3$ | 3.1 | 9.4714 | 9.4660 | 9.5357 | $+0.0644$ | 9.5001 | $+0.0287$ | 8.20 |
 | $3$ | 3.5 | 9.1180 | 9.1133 | 9.2051 | $+0.0871$ | 9.1478 | $+0.0297$ | 9.54 |
 
-All 17 stiff and 9 soft couplings are in [energies.csv](energies.csv). Three statements, in decreasing strength:
+All 17 stiff and 17 soft couplings are in [energies.csv](energies.csv). Three statements, in decreasing strength:
 
 1. **Stiff, $F_z\ge2.9$: agreement within the digitization.** The phase-separated Slater state reproduces the published NGS energy to $\le0.001$, less than one pixel, at seven couplings. This fixes $2m=1$, $\nu=1/4$ and the zero point.
 2. **Stiff, $F_z\le2.8$: our energy is lower than both published curves.** The lowest state found is the polarized staggered texture (staggered order $-0.245$ to $-0.249$) and lies 0.008 to 0.018 below the published NGS, three to seven pixels, and 0.005 to 0.008 below the published DMRG, two to three pixels. The phase-separated start gives $-1.7494$ at $F_z=2.0$, **above** the published NGS ($-1.7620$), so the published state is neither of the two. A variational energy below a DMRG energy of the same Hamiltonian is possible only if that DMRG is not converged; a calibration difference of this size (0.4% of the energy; the exchange coefficient or its range) explains it as well. We cannot decide between these from the figure and did not adjust anything.
-3. **Soft: an offset remains.** The Slater energy is 0.042 to 0.087 above the published NGS, growing with $F_z$. The paired state at fixed mean number is 0.027 to 0.038 above, with a slope that matches the published one, and its gain is again the number variance ($\operatorname{Var}N$ from 3 to 9.5 for 12 particles). The remaining 0.03 is 40 pixels and is **not explained**. It is 0.3% of an energy dominated by the zero point, $\operatorname{tr}\sqrt K/2N$, so a small difference in the mode spectrum (range or form of the Coulomb coupling) would produce it. The published DMRG lies 0.004 to 0.005 below the published NGS. The paired search for $F_z=2.0$ to $2.7$ was still running when this was written (the run for $F_z=2.7$ under the rejected calibrations finished).
+3. **Soft: an offset remains.** The Slater energy is 0.041 to 0.087 above the published NGS, growing with $F_z$. The paired state at fixed mean number is 0.027 to 0.038 above at all 17 couplings, with a slope that matches the published one, and its gain is again the number variance ($\operatorname{Var}N$ from 3 to 9.5 for 12 particles). The remaining 0.03 is 40 pixels and is **not explained**. It is 0.3% of an energy dominated by the zero point, $\operatorname{tr}\sqrt K/2N$, so a small difference in the mode spectrum (range or form of the Coulomb coupling) would produce it. The published DMRG lies 0.004 to 0.006 below the published NGS.
 
 The independence of the paired minimum from its start was checked at 20 sites only (two noise amplitudes, same energy).
 
@@ -182,11 +186,11 @@ The reference numbers are the DMRG values printed in the main text for the four 
 |---|---:|---:|---:|---:|---|---|
 | $(1.6, 2.1)$ | 0.64 | 0.6401 | 0.51 | 0.5014 (paired: 0.5149) | uniform, Friedel oscillations at the ends | yes |
 | $(0.6, -2.1)$ | 0.093 | 0.0936 | 0.52 | 0.5234 | weak period-4 density wave | yes, one minimum |
-| $(1.2, -2.1)$ | 0.65 | **1.119** | 0.75 | **0.529** | localized period-4 wave with one defect | no |
+| $(1.2, -2.1)$ | 0.65 | **1.119** | 0.75 | **0.529** | localized period-4 wave with one defect | no, nine energies |
 | $(1.5, -2.1)$ | 2.06 | 2.072 | 0.50 | 0.5007 | half the chain empty, the other half staggered | no, ten energies |
 
 - Three of four panels reproduce the printed phonon numbers to the digits given, including the polarized staggered state of Fig. 3(d)/S4(h), which is found only from the `half` and `cdw` starts at half of the polaron shift.
-- **$(1.2,-2.1)$ disagrees.** Our lowest state ($E/2N=-0.5489$, from the `free` start; the run had not written its table when this was collected, so the numbers are from its saved state) localizes each particle on one site with density 0.91 and has almost twice the coherent phonon number and a third of the fluctuations of the DMRG state. The published state is evidently less localized. Either the Gaussian family overestimates localization at this intermediate coupling, as the short chains above suggest (largest excess there), or L-BFGS has not found the delocalized branch. The other starts lie 0.002 to 0.08 higher.
+- **$(1.2,-2.1)$ disagrees.** Our lowest Slater state ($E/2N=-0.5489$, from the `free` start at half of the polaron shift) localizes each particle on one site with density 0.91 and has almost twice the coherent phonon number and a third of the fluctuations of the DMRG state. The published state is evidently less localized. Either the Gaussian family overestimates localization at this intermediate coupling, as the short chains above suggest (largest excess there), or L-BFGS has not found the delocalized branch. The other nine Slater starts lie 0.0015 to 0.078 higher, and only two of the ten reach a gradient below $10^{-7}$. The paired search, started from that state, ends 0.0013 lower at $-0.5502$ with $\operatorname{Var}N=4\times10^{-13}$: it is a further Slater state, more localized still ($n_c=1.163$, $n_s=0.505$), and stopped at the iteration limit with gradient $2\times10^{-6}$. So the lowest energy found at this point is not converged in the starts, and every state found is on the localized side of the DMRG numbers.
 - **S5.** (b) at $(0.6,-2.1)$ has the published shape: a plateau with peaks at $q=\pi/2$ and $3\pi/2$. (c) at $(1.2,-2.1)$ shows the same two peaks, sharper, on a state that disagrees with the reference above. (a) at $\nu=1/2$, $(2.1,-2.4)$: our lowest state is a perfect staggered wave over the whole chain (order $-0.493$) with a single peak of height 11.7 at $q=\pi$; the published panel has three peaks below 3, i.e. a modulated or domain-wall state that none of our starts produced. Not reproduced.
 - **S4(a–d)** $\Pi_{ji}$ and **S4(e–h)** densities are drawn in [ground.pdf](ground.pdf) for visual comparison; no published values were digitized from them. Pairing correlations (S38–S40) are available as `ions.pair_correlations` and `ions.pair_order` and saved in each `.npz`, but were not compared with a published panel.
 
@@ -202,8 +206,11 @@ The text quotes, at $\nu=1/2$ and $\xi=3$, a transition to phase separation near
 | 48 | 4.5 | 0.4291 | 0.4483 | $+0.0193$ | 20.40 |
 | 48 | 4.75 | $-0.7278$ | $-0.7482$ | $-0.0204$ | 22.76 |
 | 48 | 5 | $-1.9472$ | $-2.0138$ | $-0.0666$ | 25.24 |
+| 96 | 2.2 | 8.25398 | 8.25464 | $+0.0007$ (`ps` start melts, gradient 0.025) | 4.84 |
+| 96 | 2.6 | 7.2935 | 7.3157 | $+0.0222$ | 7.03 |
+| 96 | 3.0 | 6.1729 | 6.0692 | $-0.1037$ | 9.45 |
 
-For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. **96 sites** ($F_z=2.2$, 2.6, 3.0, two starts, 1500 iterations) was submitted and had not finished its first start after 3.6 hours; 400 sites is out of reach, see "Not done".
+For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. For **96 sites** the branches cross between $F_z=2.6$ and $3.0$ (linear interpolation: 2.67), next to the published 2.6. That bracket rests on three couplings, two starts each and 1500 iterations: L-BFGS reported one of the six runs converged; the uniform states stop at gradients of $10^{-6}$ to $1.5\times10^{-5}$ and the separated states at $4\times10^{-5}$ and $8\times10^{-4}$, so further optimization of the separated branch would move the crossing down. 400 sites is out of reach, see "Not done".
 
 ### Not done
 
