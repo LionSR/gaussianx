@@ -51,7 +51,7 @@ $$
 (iP)\,h\,v=w\,v .
 $$
 
-For a strict minimum $h$ is positive definite. This is a Hermitian-definite pencil, solved by `scipy.linalg.eigh(1j * P, h, type=2)`: the frequencies are real and come in pairs $\pm w$, of which one is returned. Otherwise $K$ is passed to `scipy.linalg.eig`, the frequencies may be complex, and the null space of $K$ is returned as `zero_modes`.
+For a strict minimum $h$ is positive definite. This is a Hermitian-definite pencil. `tangent.definite_pencil` factors $h=LL^T$ and solves the Hermitian problem $L^T(iP)L\,y=w\,y$ with $v=L^{-T}y$, normalized to $v^\dagger h v=1$: the frequencies are real and come in pairs $\pm w$, of which one is returned. A failed Cholesky factorization marks $h$ as not positive definite. Then $K$ is passed to `jax.numpy.linalg.eig` (CPU only), the frequencies may be complex, and the null space of $K$ is returned as `zero_modes`.
 
 ## Projected Hamiltonian
 
@@ -77,7 +77,7 @@ At a stationary point $\langle V_\mu|H|\Psi\rangle=0$, so $H$ restricted to $\ma
 
 | Kind | Example | Treatment |
 |---|---|---|
-| Constraint | A stored covariance has $2N\times 2N$ entries; symmetry and purity leave fewer | The tangent plane is the range of $P$ (`scipy.linalg.orth`). The complement is discarded before any eigenproblem. `leakage` verifies that $K$ does not leave the plane, and mode residuals are evaluated in the full stored coordinates. |
+| Constraint | A stored covariance has $2N\times 2N$ entries; symmetry and purity leave fewer | The tangent plane is the range of $P$ (`tangent.column_space`, singular values above `rtol` times the largest). The complement is discarded before any eigenproblem. `leakage` verifies that $K$ does not leave the plane, and mode residuals are evaluated in the full stored coordinates. |
 | Pure gauge | A parameter that does not change the state, e.g. the control of a gate with $\langle n_j\rangle\in\{0,1\}$ | Not regularized. The gate projection divides by $\nu_j(1-\nu_j)$; such a chart must be reduced first. |
 | Physical zero mode | Broken continuous symmetry, or a degenerate family of minima | $h$ is only semidefinite. A symmetry generator $Q$ with $[H,Q]=0$ gives the null vector $\partial_\theta x$ and one nilpotent block of $K$. Reported, never removed. |
 
@@ -101,7 +101,7 @@ A varying gate enters the excitation problem in three places: two more real tang
 
 ## Checks in the test suite
 
-`JAX_PLATFORMS=cpu .venv/bin/python -m pytest -q test/variational/test_tangent.py` (13 tests, about 40 s).
+`JAX_PLATFORMS=cpu .venv/bin/python -m pytest -q test/variational/test_tangent.py` (14 tests, about 40 s).
 
 | Check | Result |
 |---|---|
@@ -125,7 +125,7 @@ $$
 
 The state is a product Gaussian dressed by a moving `ConditionalWeyl` gate on orbital 0: eight real tangent directions, four complex modes. They are $U b^\dagger|\mathrm{GS}\rangle$, $U b^\dagger b^\dagger|\mathrm{GS}\rangle$, the orbital flip, and the flip with one oscillator quantum.
 
-The control is exact diagonalization on 80 oscillator levels, run on the TQO cluster (job 7989503, 2 min, CPU). The six lowest gaps change by less than $10^{-13}$ at 160 levels. The same job builds the variational ket and its tangent vectors in Fock space by central differences, using only the optimized parameters. This shares no Wick contraction, connection or gradient with the library.
+The control is exact diagonalization on 80 oscillator levels, run on the TQO cluster (job 7989503, 2 min, CPU). The stored tables predate the move of the library and of this script from SciPy to JAX linear algebra; a rerun of either version on an Apple M5 differs from them by at most $3.9\times10^{-9}$ (weights) and the two versions from each other by $10^{-10}$, the last stored digit. The six lowest gaps change by less than $10^{-13}$ at 160 levels. The same job builds the variational ket and its tangent vectors in Fock space by central differences, using only the optimized parameters. This shares no Wick contraction, connection or gradient with the library.
 
 | Quantity, over 21 couplings $g\le2$ and both hoppings | Largest value |
 |---|---|
@@ -187,7 +187,7 @@ JAX_PLATFORMS=cpu python -B -m benchmarks.tangent.bond --hop 0.6 --output benchm
 
 ## Limits
 
-- Dense host-side linear algebra on the full Jacobian: intended for tens to a few thousand stored parameters. No matrix-free or lattice-momentum reduction.
+- Dense JAX linear algebra on the full Jacobian: intended for tens to a few thousand stored parameters. No matrix-free or lattice-momentum reduction. Ranks and modes are selected on the host, so `linearize` and `modes` are not traceable; `definite_pencil`, `column_space` and `null_space` are the kernels. Each new matrix size compiles once (about a second in total).
 - States without `real_time_rhs`, such as the momentum-only `LangFirsov` chart, have a metric but no symplectic form here; they are not supported.
-- The indefinite branch uses a general eigensolver. A nilpotent zero-mode block limits nearby eigenvalues to square-root precision; `zero_rtol` (default $10^{-6}$) separates them.
+- The indefinite branch uses a general eigensolver, which JAX provides on CPU only. A nilpotent zero-mode block limits nearby eigenvalues to square-root precision; `zero_rtol` (default $10^{-6}$) separates them.
 - The interacting comparison is one model with one oscillator and one electron. No lattice, no many-electron case and no comparison with published spectra, since the paper gives none.

@@ -2,7 +2,7 @@
 
 H = −t (c₀†c₁ + h.c.) + ω b†b + g x n₀ with x = b + b†. The variational state
 is a product Gaussian dressed by a moving conditional displacement. The
-Fock-space routines below use NumPy and SciPy only: they share no Wick
+Fock-space routines below use dense matrices only: they share no Wick
 contraction, connection or gradient with the library.
 """
 
@@ -13,7 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import tyro
-from scipy import linalg
+from jax.scipy.linalg import expm
 
 from flowngs import driver, operator, plotting, transformations, vqs
 from flowngs.observable import tangent
@@ -41,20 +41,20 @@ def problem(hop, g, omega):
 
 def ladder(cutoff):
     """x = b + b† and p = i(b† − b) on the lowest `cutoff` oscillator levels."""
-    b = np.diag(np.sqrt(np.arange(1.0, cutoff)), 1)
+    b = jnp.diag(jnp.sqrt(jnp.arange(1.0, cutoff)), 1)
     return b + b.T, 1j * (b.T - b)
 
 
 def fock_hamiltonian(hop, g, omega, cutoff):
     """Dense H on (site of the electron) ⊗ (oscillator level)."""
     x, _ = ladder(cutoff)
-    number = np.diag(np.arange(cutoff, dtype=float))
-    site0 = np.diag([1.0, 0.0])
-    hopping = -hop * np.array([[0.0, 1.0], [1.0, 0.0]])
+    number = jnp.diag(jnp.arange(cutoff, dtype=float))
+    site0 = jnp.diag(jnp.array([1.0, 0.0]))
+    hopping = -hop * jnp.array([[0.0, 1.0], [1.0, 0.0]])
     return (
-        np.kron(hopping, np.eye(cutoff))
-        + omega * np.kron(np.eye(2), number)
-        + g * np.kron(site0, x)
+        jnp.kron(hopping, jnp.eye(cutoff))
+        + omega * jnp.kron(jnp.eye(2), number)
+        + g * jnp.kron(site0, x)
     )
 
 
@@ -66,37 +66,32 @@ def fock_ket(state, cutoff):
     """
     b, f, w = state.reference.bosons, state.reference.fermions, state.transformation.w
     x, p = ladder(cutoff)
-    R = [x - b.Delta_R[0] * np.eye(cutoff), p - b.Delta_R[1] * np.eye(cutoff)]
-    A = np.linalg.inv(np.asarray(b.Gamma_b))
-    parent = sum(A[i, j] * R[i] @ R[j] for i in range(2) for j in range(2)) / 4
-    oscillator = linalg.eigh((parent + parent.conj().T) / 2)[1][:, 0]
-    rho = np.asarray(f.Gamma_f)[2:, 2:]
-    orbital = linalg.eigh(rho)[1][:, -1].conj()
-    shifted = linalg.expm(1j * (w[0] * x + w[1] * p)) @ oscillator
-    return np.concatenate((orbital[0] * shifted, orbital[1] * oscillator))
+    R = jnp.stack((x, p)) - b.Delta_R[:, None, None] * jnp.eye(cutoff)
+    parent = jnp.einsum("ij,iab,jbc->ac", jnp.linalg.inv(b.Gamma_b), R, R) / 4
+    oscillator = jnp.linalg.eigh(parent)[1][:, 0]
+    orbital = jnp.linalg.eigh(f.Gamma_f[2:, 2:])[1][:, -1].conj()
+    shifted = expm(1j * (w[0] * x + w[1] * p)) @ oscillator
+    return jnp.concatenate((orbital[0] * shifted, orbital[1] * oscillator))
+
+
+fock_kets = jax.jit(jax.vmap(fock_ket, in_axes=(0, None)), static_argnums=1)
 
 
 def fock_tangent(lin, cutoff, step=1e-4):
     """Reference ket and centered tangent vectors along the columns of lin.basis.
 
-    Central differences in the gauge ⟨Ψ₀|Ψ⟩ > 0. The displaced covariances
-    leave the pure manifold only at second order in the step.
+    Central differences in the gauge ⟨Ψ₀|Ψ⟩ > 0, all displaced kets in one
+    batch. The displaced covariances leave the pure manifold only at second
+    order in the step.
     """
     psi = fock_ket(lin.state, cutoff)
-
-    def displaced(k, sign):
-        shift = lin.lift(sign * step * np.eye(lin.basis.shape[1])[k])
-        ket = fock_ket(jax.tree.map(jnp.add, lin.state, shift), cutoff)
-        return ket * np.exp(-1j * np.angle(psi.conj() @ ket))
-
-    V = np.stack(
-        [
-            (displaced(k, 1) - displaced(k, -1)) / (2 * step)
-            for k in range(lin.basis.shape[1])
-        ],
-        axis=1,
-    )
-    return psi, V - np.outer(psi, psi.conj() @ V)
+    shifts = step * jnp.eye(lin.basis.shape[1])
+    displaced = jax.vmap(lambda d: jax.tree.map(jnp.add, lin.state, lin.lift(d)))
+    kets = fock_kets(displaced(jnp.concatenate((shifts, -shifts))), cutoff)
+    kets *= jnp.exp(-1j * jnp.angle(kets @ psi.conj()))[:, None]
+    forward, backward = jnp.split(kets, 2)
+    V = (forward - backward).T / (2 * step)
+    return psi, V - jnp.outer(psi, psi.conj() @ V)
 
 
 def point(hop, g, omega, start, cutoff):
@@ -112,36 +107,36 @@ def point(hop, g, omega, start, cutoff):
     framed = operator.InFrame(H, gate)
     frozen = tangent.linearize(framed, reference).modes()
     boson, fermion = tangent.quasiparticle_energies(framed, reference)
-    quasiparticle = np.sort([boson[0], 2 * boson[0], fermion.sum()])
+    quasiparticle = jnp.sort(jnp.array([boson[0], 2 * boson[0], fermion.sum()]))
 
     dense = fock_hamiltonian(hop, g, omega, cutoff)
-    levels, kets = linalg.eigh(dense)
-    doubled = linalg.eigvalsh(fock_hamiltonian(hop, g, omega, 2 * cutoff))
+    levels, kets = jnp.linalg.eigh(dense)
+    doubled = jnp.linalg.eigvalsh(fock_hamiltonian(hop, g, omega, 2 * cutoff))
     gaps = levels[1 : LEVELS + 1] - levels[0]
     psi, V = fock_tangent(lin, cutoff)
-    E = float(lin.state.expect(H))
-    shifted = dense - E * np.eye(len(dense))
+    E = lin.state.expect(H)
+    shifted = dense - E * jnp.eye(len(dense))
     gram = V.conj().T @ V
     # The eight real directions span four complex dimensions.
-    weight, U = linalg.eigh(gram)
-    span = V @ U[:, 4:] / np.sqrt(weight[4:])
-    fock_projected = linalg.eigvalsh(span.conj().T @ shifted @ span)
-    space = np.column_stack((psi, span))
-    captured = np.sum(np.abs(space.conj().T @ kets[:, : LEVELS + 1]) ** 2, axis=0)
+    weight, U = jnp.linalg.eigh(gram)
+    span = V @ U[:, 4:] / jnp.sqrt(weight[4:])
+    fock_projected = jnp.linalg.eigvalsh(span.conj().T @ shifted @ span)
+    space = jnp.column_stack((psi, span))
+    captured = jnp.sum(jnp.abs(space.conj().T @ kets[:, : LEVELS + 1]) ** 2, axis=0)
     # Ritz values of H on span{Ψ, tangent} bound the exact levels in order.
-    assert np.all(E + projected.frequencies >= levels[1:5] - 1e-9)
+    assert jnp.all(E + projected.frequencies >= levels[1:5] - 1e-9)
 
     row = {
         "g": g,
         "E_variational": E,
         "E_exact": levels[0],
-        "energy_variance": np.linalg.norm(shifted @ psi) ** 2,
+        "energy_variance": jnp.linalg.norm(shifted @ psi) ** 2,
         "fock_energy_error": (psi.conj() @ dense @ psi).real - E,
-        "gram_error": np.max(
-            np.abs(gram - (lin.metric + 1j * lin.symplectic_form) / 2)
+        "gram_error": jnp.max(
+            jnp.abs(gram - (lin.metric + 1j * lin.symplectic_form) / 2)
         ),
-        "projected_error": np.max(np.abs(fock_projected - projected.frequencies)),
-        "cutoff_error": np.max(np.abs(doubled[: LEVELS + 1] - levels[: LEVELS + 1])),
+        "projected_error": jnp.max(jnp.abs(fock_projected - projected.frequencies)),
+        "cutoff_error": jnp.max(jnp.abs(doubled[: LEVELS + 1] - levels[: LEVELS + 1])),
         "stationarity": lin.stationarity,
         "leakage": lin.leakage,
         "kahler_defect": lin.kahler_defect,
@@ -157,7 +152,7 @@ def point(hop, g, omega, start, cutoff):
         ("quasiparticle", quasiparticle),
     ):
         row |= {f"{name}_{k + 1}": value for k, value in enumerate(values)}
-    return row, found.state
+    return {key: float(value) for key, value in row.items()}, found.state
 
 
 def scan(hop, omega, couplings, cutoff):
