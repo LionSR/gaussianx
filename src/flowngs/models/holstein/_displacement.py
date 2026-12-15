@@ -2,7 +2,7 @@
 
 import jax.numpy as jnp
 
-from ._phonons import _eigh
+from ._blocks import _function
 
 
 def _displacement_step(gradient, metric, omega):
@@ -12,10 +12,12 @@ def _displacement_step(gradient, metric, omega):
     components do not move. The unprojected gradient, not this step,
     determines stationarity. Works on dense real or batched Bloch blocks.
     """
-    d, U = _eigh(metric)
+    return -gradient @ _function(_supported_inverse, metric, omega)[1]
+
+
+def _supported_inverse(d, omega):
     support = d > jnp.finfo(d.dtype).eps ** 0.75 * omega
-    inv = 0.5 / jnp.where(support, d, jnp.inf)
-    return -((gradient @ U) * inv[..., None, :]) @ U.mT
+    return 0.5 / jnp.where(support, d, jnp.inf)
 
 
 def _stationary_displacement(model, D, P, L):

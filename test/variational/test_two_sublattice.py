@@ -123,8 +123,8 @@ def test_density_stiffness():
 
     def solve(x, nu, r):
         density = jnp.array([nu + r, nu - r])
-        y, _ = solvers.krylov_root(
-            two.at_density, x, model, T, density, atol=1e-12, maxiter=35, rdiff=1e-6
+        y, _ = solvers.root(
+            two.at_density, x, model, T, density, atol=1e-12, max_steps=35
         )
         state, u = y
         assert two.correction(state, model, T, u)[1] < 1e-10
@@ -239,7 +239,7 @@ def test_zone_unfolding():
 
 
 def test_closed_form_blocks_match_lapack():
-    from flowngs.models.holstein._phonons import _eigh
+    from flowngs.models.holstein._blocks import _eigh
 
     A = np.random.default_rng(5).normal(size=(7, 2, 2))
     A = jnp.array(A + A.swapaxes(-1, -2)).at[0].set(2 * jnp.eye(2))

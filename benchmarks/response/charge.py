@@ -44,8 +44,8 @@ def diagnostics(x, model, T):
 
 def solution(seed, model, nu, r, T=T):
     target = jnp.array([nu + r, nu - r])
-    x, _ = solvers.krylov_root(
-        two.at_density, seed, model, T, target, atol=2e-12, maxiter=35, rdiff=1e-6
+    x, _ = solvers.root(
+        two.at_density, seed, model, T, target, atol=2e-12, max_steps=35
     )
     row = {k: float(v) for k, v in jax.device_get(diagnostics(x, model, T)).items()}
     if not (
@@ -86,11 +86,11 @@ def relaxed_branch(model):
     nu = 0.59
     mu = -3.51
     seed = two.initial_state(model, mu, pairing=1.0, staggered=0.48), mu
-    opts = {"atol": 2e-12, "maxiter": 35, "rdiff": 1e-6}
-    seed, _ = solvers.krylov_root(two.at_charge_order, seed, model, T, 0.12, **opts)
+    opts = {"atol": 2e-12, "max_steps": 35}
+    seed, _ = solvers.root(two.at_charge_order, seed, model, T, 0.12, **opts)
 
     def mixed(start, filling):
-        x, _ = solvers.krylov_root(two.at_filling, start, model, T, filling, **opts)
+        x, _ = solvers.root(two.at_filling, start, model, T, filling, **opts)
         z = x[0], jnp.full(2, x[1])
         p = {k: float(v) for k, v in jax.device_get(diagnostics(z, model, T)).items()}
         if not (

@@ -17,8 +17,8 @@ from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...transformations import lang_firsov
+from ._blocks import _function, _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
-from ._phonons import _modes, _spectral
 from .model import Model, _check_mu
 
 
@@ -70,20 +70,16 @@ def initial_state(
     return State(h, Delta, omega_b * I, g / omega_b * I)
 
 
-def _symmetric(a):
-    return (a + a.T) / 2
-
-
 def reference(state: State, model: Model, T: float) -> Reference:
     """Gibbs covariance, or positive-energy projector at T=0 (requires a gap)."""
     h, Delta, K_p = state.h, state.Delta, state.K_p
-    e, U = jnp.linalg.eigh(jnp.block([[h, Delta], [Delta, -h.T]]))
     beta = 1 / jnp.where(T == 0, 1.0, T)
-    O, scale, nu, D_b = _modes(K_p, model.omega_b, beta, T)
-    X, P = _spectral(O, nu * scale), _spectral(O, nu / scale)
-    # Center the sigmoid; only upper rows of ⟨(c↑, c↓†)(c↑, c↓†)†⟩ needed.
-    r = jnp.where(T == 0, jnp.sign(e), jnp.tanh(beta * e / 2))
-    z, x = jnp.split((U[: h.shape[0]] * r) @ U.T, 2, axis=1)
+    bdg = jnp.block([[h, Delta], [Delta, -h.T]])
+    e, occupation = _function(_occupation, bdg, beta, T)
+    k, (X, P) = _function(_variances, K_p, beta, model.omega_b, T)
+    D_b = _modes(k, model.omega_b, beta, T)[2]
+    # Only the upper rows of ⟨(c↑, c↓†)(c↑, c↓†)†⟩ are needed.
+    z, x = jnp.split(occupation[: h.shape[0]], 2, axis=1)
     rho = (jnp.eye(h.shape[0]) - _symmetric(z)) / 2
     F = -_symmetric(x) / 2
     S = fermions.mode_entropy(beta * e).sum() + bosons.mode_entropy(D_b).sum()

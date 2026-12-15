@@ -27,7 +27,7 @@ def saddle(edge):
     mu = edge["mu_edge"]
     paired, charge = (two.solve(model, T, mu, **seed)[0] for seed in SYMMETRIC.values())
     guess = jax.tree.map(lambda a, b: (1 - WEIGHT) * a + WEIGHT * b, paired, charge)
-    _, row = branch.root((guess, mu), model, T, mu, coordinate="mu", maxiter=80)
+    _, row = branch.root((guess, mu), model, T, mu, coordinate="mu", max_steps=80)
     if branch.order(row) != "mixed":
         raise RuntimeError(f"Search returned a pure state at g={model.g}: {row}")
     omega = coexistence.grand_potential(mu, row["filling"], row["free_energy"])

@@ -1,6 +1,7 @@
 """Solver interoperability, not tests of the upstream integrators themselves."""
 
 import diffrax as dfx
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -9,20 +10,21 @@ from numpy.testing import assert_allclose
 from flowngs import driver, operator, solvers, vqs
 
 
-def test_krylov_pytree():
+def test_newton_pytree():
     def equations(x, scale):
         a, b = x["vector"], x["scalar"]
         return {"vector": a + b - scale, "scalar": b - 2}
 
     seed = {"vector": jnp.zeros(2), "scalar": 1.0}
     target = jnp.array([3.0, 5.0])
-    root, n = solvers.krylov_root(equations, seed, target, atol=1e-10, maxiter=10)
-    assert n > 1
+    root, n = solvers.root(equations, seed, target, atol=1e-10, max_steps=10)
+    assert n >= 1
     assert_allclose(root["vector"], [1.0, 3.0], atol=1e-10)
     assert_allclose(root["scalar"], 2.0, atol=1e-10)
-    assert solvers.krylov_root(equations, root, target, atol=1e-10, maxiter=10)[1] == 1
     with pytest.raises(RuntimeError, match="residual"):
-        solvers.krylov_root(equations, seed, target, atol=1e-10, maxiter=1)
+        solvers.root(
+            lambda x, _: jax.tree.map(jnp.exp, x), seed, target, atol=1e-10, max_steps=3
+        )
 
 
 def test_diffrax_observer_and_step_limit():

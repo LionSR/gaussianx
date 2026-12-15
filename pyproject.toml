@@ -8,11 +8,11 @@ version = "0.1.0.dev0"
 description = "Deterministic Gaussian and non-Gaussian variational physics with JAX"
 readme = "README.md"
 requires-python = ">=3.14"
-dependencies = ["jax>=0.12.1"]
+dependencies = ["jax>=0.12.1", "optimistix>=0.1,<0.2", "lineax>=0.1.1,<0.2"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "fermix==0.2.0", "diffrax>=0.7.2,<0.8"]
-solvers = ["diffrax>=0.7.2,<0.8", "optimistix>=0.1,<0.2", "lineax>=0.1.1,<0.2", "optax>=0.2.9,<0.3"]
+solvers = ["diffrax>=0.7.2,<0.8", "optax>=0.2.9,<0.3"]
 pfaffian = ["fermix==0.2.0"]
 reference = ["pfapack==1.1.1"]
 figures = ["matplotlib>=3.9", "numpy>=2", "scipy>=1.14"]

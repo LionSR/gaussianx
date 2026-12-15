@@ -8,7 +8,6 @@ Cost O(N log N) per step, O(N) storage. Use x64 to compare grand potentials.
 
 from copy import replace
 from dataclasses import dataclass
-from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -19,8 +18,8 @@ from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...transformations import lang_firsov
+from ._blocks import _function, _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
-from ._phonons import _eigh, _modes, _spectral
 from .model import Model, _check_mu
 
 
@@ -64,10 +63,6 @@ def _ifft(a):
 
 def _local(a):
     return jnp.diag(a.reshape(-1, 2, 2)[0])
-
-
-def _symmetric(a):
-    return (a + a.mT) / 2
 
 
 def initial_state(
@@ -114,18 +109,20 @@ def _beta(T):
 
 
 def _reference(state, omega, T):
-    e, U = jnp.linalg.eigh(_bdg(state))
+    # Matrix functions, not eigenvectors, enter the equations: their
+    # derivatives exist at degenerate levels and at T = 0 across a gap.
     beta = _beta(T)
-    r = jnp.where(T == 0, jnp.sign(e), _fermion(e, beta))
-    rho, F = _densities((U[..., :2, :] * r[..., None, :]) @ U.mT)
-    O, scale, nu, D_b = _modes(state.K_p, omega, beta, T)
+    e, occupation = _function(_occupation, _bdg(state), beta, T)
+    rho, F = _densities(occupation[..., :2, :])
+    k, (_, P) = _function(_variances, state.K_p, beta, omega, T)
+    scale, nu, D_b = _modes(k, omega, beta, T)
     S = 2 * jnp.mean(fermions.mode_entropy(beta * e)) + jnp.mean(
         bosons.mode_entropy(D_b)
     )
     return _Reference(
         rho,
         F,
-        _spectral(O, nu / scale),
+        P,
         nu * (scale + 1 / scale),
         jnp.where(T == 0, 0.0, S),
         jnp.min(jnp.abs(e)),
@@ -139,8 +136,7 @@ def phonon_variances(state: State, model: Model, T: float) -> tuple[Array, Array
     with vacuum value one and vanishing position–momentum block. Unfold
     either with zone.
     """
-    O, scale, nu, _ = _modes(state.K_p, model.omega_b, _beta(T), T)
-    return _spectral(O, nu * scale), _spectral(O, nu / scale)
+    return _function(_variances, state.K_p, _beta(T), model.omega_b, T)[1]
 
 
 def zone(blocks: Array) -> tuple[Array, Array]:
@@ -299,31 +295,6 @@ def _constraint(n, model, target, coordinate, mu):
     return 2 * model.hopping.size**0.5 * (target - value)
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(0,))
-def _thermal(f, A, *params):
-    """Scalar thermal function of a real symmetric block, first order only."""
-    e, U = _eigh(A)
-    return _spectral(U, f(e, *params))
-
-
-@_thermal.defjvp
-def _thermal_jvp(f, primals, tangents):
-    A, *params = primals
-    dA, *dparams = tangents
-    e, U = _eigh(A)
-    y, dy = jax.jvp(lambda *p: f(e, *p), tuple(params), tuple(dparams))
-    # Fréchet derivative in the eigenbasis. The midpoint limit has O(gap²)
-    # error; switch where subtractive cancellation costs as much accuracy.
-    a, b = e[..., :, None], e[..., None, :]
-    scale = jnp.maximum(jnp.abs(a), jnp.abs(b))
-    near = jnp.abs(a - b) <= jnp.finfo(e.dtype).eps ** (1 / 3) * scale
-    mid = (a + b) / 2
-    _, limit = jax.jvp(lambda x: f(x, *params), (mid,), (jnp.ones_like(mid),))
-    quotient = (y[..., :, None] - y[..., None, :]) / jnp.where(near, 1, a - b)
-    dY = jnp.where(near, limit, quotient) * (U.mT @ _symmetric(dA) @ U)
-    return _spectral(U, y), (U @ dY + U * dy[..., None, :]) @ U.mT
-
-
 def constrained_residual(
     state: State,
     model: Model,
@@ -343,8 +314,8 @@ def constrained_residual(
     """
     omega = model.omega_b
     beta = 1 / jnp.where(T > 0, T, jnp.nan)
-    X = _thermal(_fermion, _bdg(state), beta)
-    P = _thermal(_phonon, state.K_p, beta, omega)
+    X = _function(_fermion, _bdg(state), beta)[1]
+    P = _function(_phonon, state.K_p, beta, omega)[1]
     rho, F = _densities(X[..., :2, :])
     raw, _, n = _fields(state, model, mu, rho, F, P)
     fields = replace(raw, lam=-raw.lam / omega)
