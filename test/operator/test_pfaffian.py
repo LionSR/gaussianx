@@ -69,7 +69,7 @@ def test_gradient_without_inverse():
     A = B @ np.kron(np.eye(3), [[0, 1], [-1, 0]]) @ B.T
     value, grad = jax.value_and_grad(pf)(jnp.array(A))
     minors = _minors(A)
-    assert abs(value) < 1e-13 and abs(minors).max() > 1
+    assert abs(value) < 1e-12 and abs(minors).max() > 1
     assert_allclose(grad, minors, atol=1e-12)
     # At rank n − 4 every such minor vanishes as well.
     A = B[:, :4] @ np.kron(np.eye(2), [[0, 1], [-1, 0]]) @ B[:, :4].T
@@ -99,3 +99,15 @@ def test_gradient_at_zero_pivot():
     value, slope = jax.jvp(chain, (0j,), (1 + 0j,))
     assert value == 0
     assert_allclose(slope, np.prod(np.delete(t, 5)), rtol=1e-13)
+
+
+def test_second_derivative_of_real_pfaffian():
+    # The LAPACK reduction has no derivative rule; its adjugate is differentiated
+    # through the elimination. Pf of order 4 is quadratic with known Hessian.
+    A = jnp.array(_skew(np.random.default_rng(3), 4, complex_=False))
+    hessian = jax.hessian(pf)(A)
+    assert_allclose(hessian[0, 1, 2, 3], 1, atol=1e-13)
+    assert_allclose(hessian[0, 2, 1, 3], -1, atol=1e-13)
+    assert jnp.isfinite(
+        jax.hessian(pf)(jnp.array(_skew(np.random.default_rng(4), 10, complex_=False)))
+    ).all()

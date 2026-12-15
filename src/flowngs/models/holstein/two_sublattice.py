@@ -20,7 +20,7 @@ from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...transformations import lang_firsov
 from ._displacement import _displacement_step
-from ._phonons import _modes, _spectral
+from ._phonons import _eigh, _modes, _spectral
 from .model import Model, _check_mu
 
 
@@ -302,7 +302,7 @@ def _constraint(n, model, target, coordinate, mu):
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _thermal(f, A, *params):
     """Scalar thermal function of a real symmetric block, first order only."""
-    e, U = jnp.linalg.eigh(A)
+    e, U = _eigh(A)
     return _spectral(U, f(e, *params))
 
 
@@ -310,7 +310,7 @@ def _thermal(f, A, *params):
 def _thermal_jvp(f, primals, tangents):
     A, *params = primals
     dA, *dparams = tangents
-    e, U = jnp.linalg.eigh(A)
+    e, U = _eigh(A)
     y, dy = jax.jvp(lambda *p: f(e, *p), tuple(params), tuple(dparams))
     # Fréchet derivative in the eigenbasis. The midpoint limit has O(gap²)
     # error; switch where subtractive cancellation costs as much accuracy.

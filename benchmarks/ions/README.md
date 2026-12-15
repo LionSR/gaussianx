@@ -45,17 +45,18 @@ The Pfaffian is a pivoted Parlett–Reid elimination to tridiagonal form. Its de
 
 The tolerances are those asserted in the tests. First derivatives only: second derivatives differentiate the elimination and are not certified at a zero pivot.
 
-**Cost.** All intervals of one length are one batch of $N-d$ Pfaffians of order $2d$: total work $\sum_d (N-d)(2d)^3\approx0.4N^5$. `python -B -m benchmarks.ions.profile` times the dipolar sum $\sum_{i\ne j}|i-j|^{-3}\langle\sigma_i^+\sigma_j^-\rangle$ of a random pure paired state and its gradient (Apple M5, shared CPU, x64, best of three after compilation):
+**Cost.** The contractions are taken in the Majorana basis, where the covariance is real for every state: an end form $c$ or $c^\dagger$ is a complex pair of Majorana operators, so one insertion is a fixed combination of four real Pfaffians of order $2d$ (two for a real $\Gamma_f$). All intervals of one length are one batch, and the total work is $\sum_d 4(N-d)(2d)^3\approx1.6N^5$. A real Pfaffian is one LAPACK Hessenberg reduction, which is tridiagonal for a skew matrix; on a GPU, and for second derivatives, the pivoted elimination is used. `python -B -m benchmarks.ions.profile` times the dipolar sum $\sum_{i\ne j}|i-j|^{-3}\langle\sigma_i^+\sigma_j^-\rangle$ of a random pure paired state and its gradient (Apple M5, shared CPU, x64, best of three after compilation):
 
 | $N$ | Value (s) | Value and gradient (s) | Compilation of the gradient (s) | Largest batch (MiB) | Peak resident memory (GiB) |
 |---:|---:|---:|---:|---:|---:|
-| 16 | 0.003 | 0.010 | 8 | 0.04 | 0.9 |
-| 24 | 0.016 | 0.018 | 10 | 0.13 | 1.0 |
-| 32 | 0.058 | 0.093 | 15 | 0.30 | 1.2 |
-| 48 | 0.42 | 0.51 | 18 | 1.0 | 1.7 |
-| 64 | 2.2 | 3.0 | 26 | 2.4 | 2.2 |
+| 16 | 0.001 | 0.003 | 1.5 | 0.07 | 0.5 |
+| 24 | 0.004 | 0.006 | 2.6 | 0.25 | 0.7 |
+| 32 | 0.010 | 0.011 | 3.2 | 0.59 | 0.9 |
+| 48 | 0.039 | 0.045 | 5.9 | 2.0 | 1.4 |
+| 64 | 0.13 | 0.12 | 12 | 4.7 | 2.4 |
+| 96 | 1.0 | 0.96 | 16 | 16 | 5.7 |
 
-The largest batch is at $d\approx2N/3$ and holds $16(N-d)(2d)^2$ bytes; it is negligible. Resident memory is dominated by the $N-1$ compiled loops, one per distance, and is cumulative over the sizes run in one process. From 48 to 64 sites the time grows by 5.3 to 5.8, more than $(4/3)^5=4.2$: the larger matrices leave the cache. Extrapolating with $N^5$ from 64 sites gives at least 25 s per gradient at 96 sites and 8 hours at 400; a scan to 400 sites needs a nested update of the interior instead of independent Pfaffians, which is not implemented.
+The earlier version took one complex Pfaffian per interval by column elimination in a `scan`; its gradient cost 0.51 s at 48 sites and 3.0 s at 64, so the reduction is a factor of 11 and 25 on this machine. The energies agree to twelve digits. Resident memory is dominated by the $N-1$ compiled batches, one per distance, and is cumulative over the sizes run in one process. Extrapolating with $N^5$ from 96 sites gives 20 minutes per gradient at 400; a scan to 400 sites still needs a nested update of the interior instead of independent Pfaffians, which is not implemented. **The optimization times and iteration counts quoted below were measured with the earlier version.**
 
 ## Ground states
 
@@ -214,7 +215,7 @@ For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpo
 
 ### Not done
 
-- **S6 and the scaling to 400 sites.** The all-interval string sum costs $0.4N^5$; see the cost table. Domain-wall widths (S46) were not fitted.
+- **S6 and the scaling to 400 sites.** The all-interval string sum costs $1.6N^5$ real operations; see the cost table. Domain-wall widths (S46) were not fitted.
 - **Fig. 2 phase boundaries**, beyond the single crossing in the size sequence.
 - **Finite temperature** (the thermal flows of the paper).
 - **An independent DMRG.** It would need the displaced oscillators S9–S11, a phonon cutoff, and bond and sweep convergence with seeded and unseeded runs.

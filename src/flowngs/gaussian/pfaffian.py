@@ -1,16 +1,22 @@
 """Pfaffians whose first derivatives stay exact where the Pfaffian vanishes.
 
-Pivoted Parlett–Reid elimination gives T = M A Mᵀ with tridiagonal T and
-det M = ±1. Then Pf A = det M · t₀ t₂ t₄ ⋯ for the superdiagonal t of T, and
-the gradient is the Pfaffian adjugate G(A) = det M · Mᵀ G(T) M. For a
-tridiagonal matrix G(T) = Pf(T) T⁻¹ is a table of products of entries of t,
-so no division by the Pfaffian occurs. A column that is already zero is left
-alone instead of dividing by its zero pivot.
+A congruence T = M A Mᵀ with tridiagonal T and det M = ±1 gives
+Pf A = det M · t₀ t₂ t₄ ⋯ for the superdiagonal t of T, and the gradient is
+the Pfaffian adjugate G(A) = det M · Mᵀ G(T) M. For a tridiagonal matrix
+G(T) = Pf(T) T⁻¹ is a table of products of entries of t, so no division by
+the Pfaffian occurs.
+
+Real matrices on the CPU use Householder reflections from LAPACK. Complex
+matrices and other backends use pivoted Parlett–Reid elimination, in which a
+column that is already zero is left alone instead of dividing by its zero
+pivot.
 
 Work is O(n³) and storage O(n²) per matrix. First derivatives hold at any
-rank; second derivatives differentiate the elimination itself and are not
-certified at a zero pivot.
+rank; second derivatives differentiate the elimination itself, on every
+path, and are not certified at a zero pivot.
 """
+
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -41,6 +47,19 @@ def _tridiagonalize(A: Array) -> tuple[Array, Array, Array]:
     return jnp.diagonal(T, 1), M, sign
 
 
+def _reflect(A: Array) -> tuple[Array, Array, Array]:
+    """The same three results for a real matrix by Householder reflections.
+
+    LAPACK reduces A = Q H Qᵀ to Hessenberg form, which is tridiagonal for a
+    skew matrix, in level-3 operations: M = Qᵀ. Each reflector with τ ≠ 0 has
+    determinant −1.
+    """
+    H, taus = lax.linalg.hessenberg(A)
+    Q = lax.linalg.householder_product(H[1:, :-1], taus)
+    M = jnp.eye(A.shape[-1], dtype=A.dtype).at[1:, 1:].set(Q.T)
+    return jnp.diagonal(H, 1), M, jnp.prod(jnp.where(taus == 0, 1, -1)).astype(A.dtype)
+
+
 def _tridiagonal_adjugate(t: Array) -> Array:
     """Return Pf(T) T⁻¹ for skew tridiagonal T with superdiagonal t, without division.
 
@@ -65,12 +84,29 @@ def _tridiagonal_adjugate(t: Array) -> Array:
     return minors.T - minors
 
 
-def _parts(A: Array) -> tuple[Array, Array]:
-    t, M, sign = _tridiagonalize(A)
+def _parts(tridiagonalize, A: Array) -> tuple[Array, Array]:
+    """Pf A and its adjugate for one skew matrix."""
+    t, M, sign = tridiagonalize(A)
     return sign * jnp.prod(t[::2]), sign * (M.T @ _tridiagonal_adjugate(t) @ M)
 
 
-_batched_parts = jnp.vectorize(_parts, signature="(n,n)->(),(n,n)")
+_SIGNATURE = "(n,n)->(),(n,n)"
+_eliminated = jnp.vectorize(partial(_parts, _tridiagonalize), signature=_SIGNATURE)
+
+
+@jax.custom_jvp
+def _reflected(A):
+    return jnp.vectorize(partial(_parts, _reflect), signature=_SIGNATURE)(A)
+
+
+# LAPACK's reduction has no derivative rule: differentiate the elimination.
+_reflected.defjvp(lambda primals, tangents: jax.jvp(_eliminated, primals, tangents))
+
+
+def _batched_parts(A: Array) -> tuple[Array, Array]:
+    # The Hessenberg reduction exists for real matrices on the CPU only.
+    lapack = jnp.isrealobj(A) and jax.default_backend() == "cpu"
+    return (_reflected if lapack else _eliminated)(A)
 
 
 @jax.custom_jvp
