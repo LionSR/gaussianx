@@ -1,6 +1,6 @@
-# Open ion chain: free modes and frozen-state checks
+# Open ion chain: free modes, paired strings and ground states
 
-[Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/flowngs/models/ions.py) · [calculated panels](free.pdf)
+[Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/flowngs/models/ions.py) · [free-mode panels](free.pdf) · [ground-state panels](ground.pdf)
 
 From the repository root with FlowNGS and its figures extra installed:
 
@@ -24,7 +24,7 @@ We use 48 sites, open ends, $β=10^ξ$, $ω_z=1$ and $2m=1$. The last choice rep
 
 ## Interacting conventions and limits
 
-Use the main Eq. 1 **ordered** Pauli sum: pass positive hopping $4J_{dd}$ times the dipolar matrix, not the signed S8 inverse. Setting $J=J_{dd}=ω_z=1$ gives $t_0=4$; in S15 hopping units $ω_z/t_0=1/4$. Keep all inputs in one system of units. With $x=\sqrt{2m}r$, $\bar F_z=F_z/\sqrt{2m}$ the signed coupling is $-2\bar F_z$. The energy includes zero point and $B\sum n_i$; subtract half the frequency sum for Eq. 1 at B = 0 or subtract NB/2 for S12. A frozen four-site completion of the square gives −0.7439494523225871 after vacuum subtraction.
+Use the main Eq. 1 **ordered** Pauli sum: pass positive hopping $4J_{dd}$ times the dipolar matrix, not the signed S8 inverse. Setting $J=J_{dd}=ω_z=1$ gives $t_0=4$; in S15 hopping units $ω_z/t_0=1/4$. The published S3 energies are reproduced with $t_0=2$ instead; see the calibration below. Keep all inputs in one system of units. With $x=\sqrt{2m}r$, $\bar F_z=F_z/\sqrt{2m}$ the signed coupling is $-2\bar F_z$. The energy includes zero point and $B\sum n_i$; subtract half the frequency sum for Eq. 1 at B = 0 or subtract NB/2 for S12. A frozen four-site completion of the square gives −0.7439494523225871 after vacuum subtraction.
 
 ## Jordan–Wigner strings in paired states
 
@@ -57,6 +57,158 @@ The tolerances are those asserted in the tests. First derivatives only: second d
 
 The largest batch is at $d\approx2N/3$ and holds $16(N-d)(2d)^2$ bytes; it is negligible. Resident memory is dominated by the $N-1$ compiled loops, one per distance, and is cumulative over the sizes run in one process. From 48 to 64 sites the time grows by 5.3 to 5.8, more than $(4/3)^5=4.2$: the larger matrices leave the cache. Extrapolating with $N^5$ from 64 sites gives at least 25 s per gradient at 96 sites and 8 hours at 400; a scan to 400 sites needs a nested update of the interior instead of independent Pfaffians, which is not implemented.
 
-The module supplies frozen observables, **not optimized phases**. Main Eq. 7 is $2Π^T/\sqrt{2m}$ from S41. S43 requires subtracting half per mode for zero vacuum fluctuations. Adjacent pairs cancel JW strings, so main Eq. 6 uses a dressed two-by-two minor, not anomalous S38. S44 returns the real part; S46 needs a supplied wall center.
+## Ground states
 
-Remaining: paired NGS strings S32–40 (including S39 orientation), constrained ground-state and thermal flows, size convergence up to 400 sites, Fig. 2 boundaries and S3 energies. At quarter filling compare S4 NGS to **independent** main Fig. 3 DMRG at (Fz, ξ) = (1.6, 2.1), (0.6, −2.1), (1.2, −2.1), (1.5, −2.1). DMRG needs displaced S9–11, phonon cutoff, bond and sweep convergence, seeded and unseeded runs. S5 structure peaks, S45 staggered phonons and S6 wall widths need converged states.
+[solve.py](solve.py) · [ground.py](ground.py) · [small.py](small.py) · [compare.py](compare.py) · [digitize.py](digitize.py) · [panels](ground.pdf)
+
+The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ and a product of a phonon Gaussian and a fermionic Gaussian of the Jordan–Wigner fermions. The energy is [`ions.energy`](../../src/flowngs/models/ions.py): every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ carries its full string, evaluated as above. The fermionic reference is either a Slater determinant (orbitals through a QR factorization) or a paired state (a real Majorana rotation of a Slater covariance); $\Gamma_{pp}$ is the square of a free matrix, $\Gamma_{xx}=\Gamma_{pp}^{-1}$ and the displacement is eliminated exactly. L-BFGS minimizes the energy in this chart. **The result is a stationary point of one variational family, not a certified ground state.**
+
+~~~sh
+JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.small                       # limits.csv, exact.csv, pairing.csv; 36 minutes on 16 cores
+JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.ground --N 48 --N-e 12 --xi -2.1 --F-z 0.6 --paired --maxiter 2500 --output RESULTS/runs
+MPLBACKEND=Agg .venv/bin/python -B -m benchmarks.ions.compare --results RESULTS      # starts.csv, families.csv, energies.csv, sizes.csv, panels.csv, ground.pdf
+.venv/bin/python -B -m benchmarks.ions.digitize --figure SM_Figure3.pdf              # s3.csv; needs pymupdf and the arXiv source
+~~~
+
+One 48-site point with ten starts takes one to seven hours on eight cores, so the points of the tables below ran as one Slurm array task each; `compare` reads every `RESULTS/*/*.csv` and the matching `.npz`.
+
+### Calibration from the source
+
+The source fixes neither the mass nor the plotted units. The following choices were each tested against a printed number or a digitized panel, and the rejected alternatives are kept in [energies.csv](energies.csv):
+
+| Quantity | Used here | Evidence | Rejected alternative |
+|---|---|---|---|
+| Trap parameter | $\beta=10^{\xi}$, $\omega_z=1$ | Fig. 1(b) axis, see above | natural logarithm |
+| Mass | $2m=1$, so $\bar F_z=F_z$ | S3(a) slope; main-text phonon numbers | $m=1$ with half filling: $E/2N$ off by $-0.59$ to $-1.62$ at $\xi=3$ |
+| Stiffness | $K=I+\beta L$ | S3(b) level: zero point alone is $\operatorname{tr}\sqrt K/2N$ | S13 as printed, $I+2\beta L$: $E/2N$ off by $+4.65$ |
+| Exchange | $2/r^3$ on each directed pair, i.e. $H_s=\sum_{i<j}(\sigma^x_i\sigma^x_j+\sigma^y_i\sigma^y_j)/|i-j|^3$ | S3(a) at $F_z\le2.8$, S3(b) | $4/r^3$: off by $-0.12$ at $(\xi,F_z)=(-3,1.9)$ and by $-0.37$ at $\xi=3$ |
+| Filling of S3 | $\nu=1/4$, 12 fermions on 48 sites | S3(a) at $F_z\ge2.9$ within one pixel | $\nu=1/2$, as above |
+| Plotted energy | $E/2N$ **with** the zero point | S3(b) level near 10 | |
+| Phonon numbers | $n_c=\sum_n|\langle b_n\rangle|^2/N$; quoted $n_s$ contains the vacuum $1/2$ | panel $(0.6,-2.1)$ below | |
+| Structure factor | plotted curve is S44 divided by 4, i.e. of the density | vertical scale of S5(b) | |
+
+The calibration is a reading of the figures, not of the original code. Two residuals remain and were **not** tuned away; see the energy comparison.
+
+### Limits and short chains
+
+[limits.csv](limits.csv), six sites, $\xi=0$ (energies include the zero point):
+
+| Limit | Fermions | Exact | Variational | Excess |
+|---|---:|---:|---:|---:|
+| $F_z=0$ | 1 | 1.6093810 | 1.6093810 | $-2\times10^{-15}$ |
+| $F_z=0$ | 3 | $-1.7478772$ | $-1.7392417$ | $8.6\times10^{-3}$ |
+| No exchange, $F_z=0.8$ | 3 | $-11.2680398$ | $-11.2680398$ | $-2\times10^{-14}$ |
+
+One particle and the atomic limit are exact. Three uncoupled particles are not: a Slater determinant of Jordan–Wigner fermions is not an eigenstate of the long-range $XY$ chain, whose strings make the fermions interact. That $0.5\%$ gap is the error of the fermionic Gaussian alone.
+
+[exact.csv](exact.csv) compares the lowest of ten Slater starts with a truncated diagonalization in the normal-mode basis (the uniform mode decouples at fixed number; the reference is variational in the cutoff, and `truncation` is the change from the coarser cutoff):
+
+| $N$, $N_e$ | $\xi$ | $F_z$ | Exact | Truncation | Variational excess | Distinct minima of 10 starts |
+|---|---:|---:|---:|---:|---:|---:|
+| 4, 2 | $-2$ | 0.4 | $-3.07573$ | $<10^{-14}$ | 0.0044 | 1 |
+| 4, 2 | $-2$ | 0.8 | $-5.51835$ | $7\times10^{-12}$ | 0.0259 | 1 |
+| 4, 2 | $-2$ | 1.2 | $-10.47285$ | $3\times10^{-5}$ | 0.0143 | 3 |
+| 4, 2 | $-2$ | 1.6 | $-18.7875$ | **0.023** | 0.0011 | 5 |
+| 4, 2 | 0 | 0.4 to 1.2 | | $<10^{-11}$ | 0.0034 to 0.0099 | 1 |
+| 4, 2 | 0 | 1.6 | $-12.89225$ | $9\times10^{-7}$ | 0.0686 | 1 |
+| 4, 2 | 2 | 0.4 to 1.6 | | $<10^{-12}$ | 0.0035 to 0.0036 | 1 |
+| 6, 2 and 6, 3 | $-2$ | 0.8 | $-5.41530$, $-8.46408$ | $<10^{-5}$ | 0.046, 0.053 | 1 |
+| 6, 2 and 6, 3 | 0 | 0.8 | $-2.91885$, $-5.97631$ | $<10^{-9}$ | 0.010, 0.009 | 1 |
+| 6, 2 and 6, 3 | 2 | 0.8 | 28.97814, 25.90966 | $<10^{-12}$ | 0.004, 0.009 | 1 |
+
+The excess is positive everywhere, as it must be. It is largest, about $0.5\%$ to $1\%$ of the energy, at intermediate coupling in the stiff chain, where the polaron is neither free nor localized. The row in bold is not converged in the cutoff (24 levels per mode), so its excess is a lower bound only. At the minima the largest gradient component is below $2\times10^{-6}$ and the largest projected imaginary-time velocity (S20–S23) below $2\times10^{-5}$.
+
+**Pairing at fixed mean number.** The phonons attract: after the Lang–Firsov shift the energy contains $-4\bar F_z^2\,n^TK^{-1}n$, which is concave in the particle number, so a chemical potential alone does not hold the filling of a paired state (a first attempt ran from 2 to 8 particles). `solve.constrained` therefore uses an augmented Lagrangian with penalty $8\bar F_z^2+8$. [pairing.csv](pairing.csv), eight sites, paired search started from the lowest Slater state rotated by a random Majorana generator:
+
+| $N_e$ | $\xi$ | $F_z$ | Slater | Paired | Gain | $\operatorname{Var}N$ | $4F_z^2\operatorname{Var}N/N$ | Largest $\lvert\langle\sigma^-_i\sigma^-_j\rangle\rvert$ |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 2 | 1.0 | 33.817594 | 33.817593 | $6\times10^{-7}$ | $4\times10^{-7}$ | $2\times10^{-7}$ | $4\times10^{-5}$ |
+| 4 | 2 | 1.6 | 21.2901 | 20.6534 | 0.637 | 1.51 | 1.93 | $7\times10^{-9}$ |
+| 2 | 2.1 | 1.6 | 45.4924 | 44.3814 | 1.111 | 1.78 | 2.28 | 0.0098 |
+| 4 | $-2$ | 1.0 | $-15.368258$ | $-15.368258$ | $5\times10^{-11}$ | $3\times10^{-11}$ | $10^{-11}$ | $2\times10^{-7}$ |
+
+Where a paired state wins, it does so in the soft chain and by spreading the particle number: the uniform mode gives $-4\bar F_z^2\operatorname{Var}N/N$ to **any** state of indefinite number, and the measured gain is smaller than that term. The pair amplitude itself stays small. This gain is a property of the grand-canonical family and has no counterpart in a calculation at fixed number, such as DMRG in a number sector; the two families are therefore reported separately everywhere below. In the stiff chain and at weak coupling the paired search returns the Slater state.
+
+### Initial-state dependence and residuals at 48 sites
+
+Each point starts from Slater frames `free` (lowest levels of the exchange matrix), `cdw` (every fourth site), `ps` (leftmost sites), `half` (alternate sites of one half, the polarized staggered texture) and, where listed, `random`, each with $\lambda$ at the full and at half of the polaron shift. [starts.csv](starts.csv) holds every start and [families.csv](families.csv) the lowest per point with the spread over starts.
+
+| Points | Starts | L-BFGS converged | Median largest gradient | Largest |
+|---|---:|---:|---:|---:|
+| $\xi=-3$, $\nu=1/4$, $F_z=1.9$ to $3.5$ (and $4/r^3$) | 151 | 61% | $2\times10^{-7}$ | 0.25 |
+| $\xi=3$, $\nu=1/4$, all calibrations | 30 | 93% | $3\times10^{-6}$ | $1.5\times10^{-5}$ |
+| $\xi=-2.1$, $F_z=0.6$ and $1.5$ | 22 | 73% | $10^{-7}$ | $5\times10^{-5}$ |
+| $\xi=2.1$, $F_z=1.6$ | 11 | 55% | $2\times10^{-6}$ | 0.006 |
+| $\xi=-2.4$, $\nu=1/2$, $F_z=2.1$ | 11 | 45% | $10^{-6}$ | 0.008 |
+| $\xi=3$, $\nu=1/2$, 24 and 48 sites | 57 | 37% | $6\times10^{-6}$ to $3\times10^{-5}$ | 0.017 |
+
+"Converged" means a largest gradient component below $10^{-7}$ within 2500 iterations; 85% of the 282 starts end below $10^{-4}$.
+
+- **Soft chain.** At $(1.6, 2.1)$ the ten Slater starts agree to $6\times10^{-4}$ in $E/2N$, and those with a gradient below $10^{-5}$ to $10^{-6}$. At $\xi=3$, $\nu=1/2$ the `free`, `cdw` and `ps` starts agree to $10^{-9}$ below the separation transition. The $\nu=1/4$ points of S3(b) were run from the `free` start **only**, so their start dependence is not tested.
+- **Stiff chain** ($\xi\le-2.1$) at intermediate and strong coupling: the landscape is glassy. At $\xi=-3$ each coupling gives five to seven distinct energies (to $10^{-5}$) with a spread of 0.009 to 0.033 in $E/2N$; at $(1.5,-2.1)$ all ten starts differ, spread 0.039. Each localized arrangement of the particles is its own minimum. Starts at half of the polaron shift find lower states than starts at the full shift, which freeze immediately (15 to 30 iterations). The lowest state reported is the lowest **found**, and a lower one may exist.
+- **Projected velocity.** In delocalized states the largest component of the imaginary-time right-hand side (S20–S23) is $10^{-5}$ to $10^{-3}$ at the minima. In localized states it is large or undefined (10 to $10^5$): the $\lambda$ equation divides by the density covariance, which is singular in a Fock state. There the chart gradient is the residual to read.
+
+### Energies against Supplementary Fig. 3
+
+The published points were read off the vector figure of the arXiv source ([s3.csv](s3.csv)). One pixel at the rendering used is 0.0025 in panel (a) and 0.00075 in panel (b); the centre of a marker is uncertain by about one pixel, and the DMRG crosses lie inside the NGS discs. **The DMRG column is the published DMRG, digitized. No DMRG was run here, and no row of our tables is DMRG.**
+
+| $\xi$ | $F_z$ | Published NGS | Published DMRG | Slater | Slater − NGS | Paired, fixed $\langle N\rangle$ | Paired − NGS | $\operatorname{Var}N$ |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| $-3$ | 1.9 | $-1.5677$ | $-1.5786$ | $-1.5862$ | $-0.0185$ | $-1.5862$ | $-0.0185$ | $10^{-7}$ |
+| $-3$ | 2.2 | $-2.1778$ | $-2.1838$ | $-2.1909$ | $-0.0131$ | | | |
+| $-3$ | 2.5 | $-2.8775$ | $-2.8811$ | $-2.8884$ | $-0.0109$ | | | |
+| $-3$ | 2.8 | $-3.6693$ | $-3.6730$ | $-3.6776$ | $-0.0083$ | | | |
+| $-3$ | 2.9 | $-3.9532$ | $-3.9556$ | $-3.9541$ | $-0.0010$ | | | |
+| $-3$ | 3.2 | $-4.8695$ | $-4.8695$ | $-4.8690$ | $+0.0005$ | | | |
+| $-3$ | 3.5 | $-5.8730$ | $-5.8766$ | $-5.8739$ | $-0.0009$ | $-5.8739$ | $-0.0009$ | $10^{-7}$ |
+| $3$ | 1.9 | 10.2453 | 10.2409 | 10.2871 | $+0.0418$ | 10.2829 | $+0.0377$ | 2.95 |
+| $3$ | 2.8 | 9.7029 | 9.6986 | 9.7574 | $+0.0544$ | 9.7341 | $+0.0312$ | 6.97 |
+| $3$ | 3.1 | 9.4714 | 9.4660 | 9.5357 | $+0.0644$ | 9.5001 | $+0.0287$ | 8.20 |
+| $3$ | 3.5 | 9.1180 | 9.1133 | 9.2051 | $+0.0871$ | 9.1478 | $+0.0297$ | 9.54 |
+
+All 17 stiff and 9 soft couplings are in [energies.csv](energies.csv). Three statements, in decreasing strength:
+
+1. **Stiff, $F_z\ge2.9$: agreement within the digitization.** The phase-separated Slater state reproduces the published NGS energy to $\le0.001$, less than one pixel, at seven couplings. This fixes $2m=1$, $\nu=1/4$ and the zero point.
+2. **Stiff, $F_z\le2.8$: our energy is lower than both published curves.** The lowest state found is the polarized staggered texture (staggered order $-0.245$ to $-0.249$) and lies 0.008 to 0.018 below the published NGS, three to seven pixels, and 0.005 to 0.008 below the published DMRG, two to three pixels. The phase-separated start gives $-1.7494$ at $F_z=2.0$, **above** the published NGS ($-1.7620$), so the published state is neither of the two. A variational energy below a DMRG energy of the same Hamiltonian is possible only if that DMRG is not converged; a calibration difference of this size (0.4% of the energy; the exchange coefficient or its range) explains it as well. We cannot decide between these from the figure and did not adjust anything.
+3. **Soft: an offset remains.** The Slater energy is 0.042 to 0.087 above the published NGS, growing with $F_z$. The paired state at fixed mean number is 0.027 to 0.038 above, with a slope that matches the published one, and its gain is again the number variance ($\operatorname{Var}N$ from 3 to 9.5 for 12 particles). The remaining 0.03 is 40 pixels and is **not explained**. It is 0.3% of an energy dominated by the zero point, $\operatorname{tr}\sqrt K/2N$, so a small difference in the mode spectrum (range or form of the Coulomb coupling) would produce it. The published DMRG lies 0.004 to 0.005 below the published NGS. The paired search for $F_z=2.0$ to $2.7$ was still running when this was written (the run for $F_z=2.7$ under the rejected calibrations finished).
+
+The independence of the paired minimum from its start was checked at 20 sites only (two noise amplitudes, same energy).
+
+### Textures, phonons and structure factors against Fig. 3 and S4–S5
+
+The reference numbers are the DMRG values printed in the main text for the four states of Fig. 3; they are DMRG, taken from the paper. Ours are from the lowest Slater state at $\nu=1/4$, 48 sites ([panels.csv](panels.csv)); $n_s$ includes the vacuum $1/2$.
+
+| $(F_z,\xi)$ | $n_c$ DMRG | $n_c$ here | $n_s$ DMRG | $n_s$ here | State found | Starts agree? |
+|---|---:|---:|---:|---:|---|---|
+| $(1.6, 2.1)$ | 0.64 | 0.6401 | 0.51 | 0.5014 (paired: 0.5149) | uniform, Friedel oscillations at the ends | yes |
+| $(0.6, -2.1)$ | 0.093 | 0.0936 | 0.52 | 0.5234 | weak period-4 density wave | yes, one minimum |
+| $(1.2, -2.1)$ | 0.65 | **1.119** | 0.75 | **0.529** | localized period-4 wave with one defect | no |
+| $(1.5, -2.1)$ | 2.06 | 2.072 | 0.50 | 0.5007 | half the chain empty, the other half staggered | no, ten energies |
+
+- Three of four panels reproduce the printed phonon numbers to the digits given, including the polarized staggered state of Fig. 3(d)/S4(h), which is found only from the `half` and `cdw` starts at half of the polaron shift.
+- **$(1.2,-2.1)$ disagrees.** Our lowest state ($E/2N=-0.5489$, from the `free` start; the run had not written its table when this was collected, so the numbers are from its saved state) localizes each particle on one site with density 0.91 and has almost twice the coherent phonon number and a third of the fluctuations of the DMRG state. The published state is evidently less localized. Either the Gaussian family overestimates localization at this intermediate coupling, as the short chains above suggest (largest excess there), or L-BFGS has not found the delocalized branch. The other starts lie 0.002 to 0.08 higher.
+- **S5.** (b) at $(0.6,-2.1)$ has the published shape: a plateau with peaks at $q=\pi/2$ and $3\pi/2$. (c) at $(1.2,-2.1)$ shows the same two peaks, sharper, on a state that disagrees with the reference above. (a) at $\nu=1/2$, $(2.1,-2.4)$: our lowest state is a perfect staggered wave over the whole chain (order $-0.493$) with a single peak of height 11.7 at $q=\pi$; the published panel has three peaks below 3, i.e. a modulated or domain-wall state that none of our starts produced. Not reproduced.
+- **S4(a–d)** $\Pi_{ji}$ and **S4(e–h)** densities are drawn in [ground.pdf](ground.pdf) for visual comparison; no published values were digitized from them. Pairing correlations (S38–S40) are available as `ions.pair_correlations` and `ions.pair_order` and saved in each `.npz`, but were not compared with a published panel.
+
+### Size sequence
+
+The text quotes, at $\nu=1/2$ and $\xi=3$, a transition to phase separation near $F_z=4.5$ for 48 sites and near 2.6 for 96 sites. [sizes.csv](sizes.csv) compares the Slater energies reached from the `free`, `cdw` and `ps` starts:
+
+| $N$ | $F_z$ | $E/2N$, `free` | $E/2N$, `ps` | `ps` − `free` | $n_c$, `ps` |
+|---:|---:|---:|---:|---:|---:|
+| 24 | 8 | $-21.6884$ | $-21.6712$ | $+0.0172$ | 64.08 |
+| 24 | 10 | $-39.8962$ | $-39.8962$ | 0 (all starts separate) | 100.18 |
+| 48 | 4.25 | 1.52339 | 1.52341 | $+0.00002$ (`ps` start melts) | 18.06 |
+| 48 | 4.5 | 0.4291 | 0.4483 | $+0.0193$ | 20.40 |
+| 48 | 4.75 | $-0.7278$ | $-0.7482$ | $-0.0204$ | 22.76 |
+| 48 | 5 | $-1.9472$ | $-2.0138$ | $-0.0666$ | 25.24 |
+
+For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. **96 sites** ($F_z=2.2$, 2.6, 3.0, two starts, 1500 iterations) was submitted and had not finished its first start after 3.6 hours; 400 sites is out of reach, see "Not done".
+
+### Not done
+
+- **S6 and the scaling to 400 sites.** The all-interval string sum costs $0.4N^5$; see the cost table. Domain-wall widths (S46) were not fitted.
+- **Fig. 2 phase boundaries**, beyond the single crossing in the size sequence.
+- **Finite temperature** (the thermal flows of the paper).
+- **An independent DMRG.** It would need the displaced oscillators S9–S11, a phonon cutoff, and bond and sweep convergence with seeded and unseeded runs.
+- **Second-order optimization or imaginary-time flow at 48 sites.** L-BFGS stopped at the iteration limit for many starts; those rows are marked `converged = False`.

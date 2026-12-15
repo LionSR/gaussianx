@@ -6,11 +6,15 @@ number-conserving C_ij = ⟨c_i† c_j⟩ with normal_covariance. Leading batch
 axes broadcast. Trial states are dressed by exp(i pᵀ lam n).
 """
 
+from typing import NamedTuple
+
 import jax.numpy as jnp
 from jax import Array
+from jax.scipy.linalg import expm
 
 from ..gaussian import fermions, strings
-from ..transformations import lang_firsov
+from ..transformations import LangFirsov, lang_firsov
+from ..vqs import BosonGaussian, FermionGaussian, NonGaussian, ProductGaussian
 
 
 def normal_covariance(C: Array) -> Array:
@@ -88,6 +92,74 @@ def energy(K, hopping, F_bar, Gamma_f, lam, Delta_R, Gamma_b, *, B=0.0):
         (kinetic.real + K * xx / 4 + G * xn + V * nn / 2).sum((-2, -1))
         + (jnp.linalg.trace(pp) + (Delta_p**2).sum(-1)) / 4
         + B * n.sum(-1)
+    )
+
+
+class SpinHolstein(NamedTuple):
+    """S15 for vqs.NonGaussian states with a transformations.LangFirsov gate.
+
+    hopping is the directed matrix multiplying c_i† P_ij c_j, K the barred
+    stiffness and F_bar = F_z/sqrt(2m), all in one energy unit. The zero
+    point is included.
+    """
+
+    K: Array
+    hopping: Array
+    F_bar: Array | float
+    B: Array | float = 0.0
+    sector = "bose_fermi"
+
+    def energy(self, state):
+        b = state.reference.bosons
+        Gamma_f = state.reference.fermions.Gamma_f
+        lam = state.transformation.lam
+        return energy(
+            self.K,
+            self.hopping,
+            self.F_bar,
+            Gamma_f,
+            lam,
+            b.Delta_R,
+            b.Gamma_b,
+            B=self.B,
+        )
+
+
+def slater(orbitals: Array) -> Array:
+    """Γ_f of the Slater determinant spanned by the columns of a real (N, N_e) array."""
+    Q, _ = jnp.linalg.qr(orbitals)
+    return normal_covariance(Q @ Q.mT)
+
+
+def rotated(Gamma_f: Array, generator: Array) -> Array:
+    """Γ_f after the Majorana rotation exp(A − Aᵀ) for a real (2N, 2N) generator A.
+
+    Every pure Gaussian of the same parity, paired or not, is reached from a
+    pure reference; the spectrum of a mixed one is preserved.
+    """
+    O = expm(generator - generator.mT)
+    return fermions.nambu_covariance(O @ fermions.majorana_covariance(Gamma_f) @ O.mT)
+
+
+def trial_state(H: SpinHolstein, Gamma_f: Array, lam: Array, root: Array):
+    """Pure state with Γ_pp = root rootᵀ, Γ_xx = Γ_pp⁻¹ and the optimal mean.
+
+    The energy contains Γ_xx only through tr(K Γ_xx) with K > 0, so at fixed
+    Γ_pp its minimum over pure covariances has no x–p block. The mean
+    Δ_x = 2(2 F̄ K⁻¹ + λ)⟨n⟩ minimizes the quadratic form exactly; it gives
+    ⟨x⟩ = 4 F̄ K⁻¹⟨n⟩ for any λ. Unconstrained in Γ_f, lam and root.
+    """
+    N = lam.shape[-1]
+    n, _ = fermions.density_correlations(Gamma_f)
+    G, _ = lang_firsov(H.K, -2 * H.F_bar * jnp.eye(N), lam)
+    pp = root @ root.T
+    O = jnp.zeros_like(pp)
+    bosons = BosonGaussian(
+        jnp.concatenate((-2 * jnp.linalg.solve(H.K, G @ n), jnp.zeros(N))),
+        jnp.block([[jnp.linalg.inv(pp), O], [O, pp]]),
+    )
+    return NonGaussian(
+        ProductGaussian(bosons, FermionGaussian(Gamma_f)), LangFirsov(lam)
     )
 
 
