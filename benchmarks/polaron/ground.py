@@ -1,11 +1,13 @@
 """LLP benchmarks, 1707.05902 Sec. III. Run with --help for options."""
 
+from math import isqrt
 from pathlib import Path
 
 import jax
 import numpy as np
 import pandas as pd
 import tyro
+from scipy.linalg import cho_factor, cho_solve, eigvalsh
 from scipy.optimize import minimize
 
 from flowngs import operator, plotting
@@ -13,6 +15,7 @@ from flowngs.models import polaron as llp
 
 GTOL = 1e-8
 MAXITER = 1000
+COLUMNS = ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "hessian_min"]
 
 
 def scipy_solve(seed, k, g, ssh):
@@ -26,14 +29,33 @@ def scipy_solve(seed, k, g, ssh):
     )
 
 
-def physical(d, value):
+def polish(x, k, g, ssh, steps=6):
+    """Cholesky Newton steps from a quasi-Newton end point.
+
+    L-BFGS-B stops on its energy plateau with a gradient near 1e-7–1e-6, which
+    leaves the state undetermined at that gradient over the curvature. Return
+    the polished coordinates, the lowest Hessian eigenvalue and the largest
+    coordinate shift. The factorization fails at anything but a chart minimum.
+    """
+    start = x = np.asarray(x)
+    for _ in range(steps):
+        _, grad = llp.stationary_value_and_grad(x, k, g, ssh)
+        hessian = np.asarray(llp.stationary_hessian(x, k, g, ssh))
+        step = cho_solve(cho_factor(hessian), np.asarray(grad))
+        x = x - step
+        if abs(step).max() < 1e-13:
+            break
+    return x, eigvalsh(hessian, subset_by_index=(0, 0))[0], abs(x - start).max()
+
+
+def physical(d, value, rhs=5e-5):
     """Independent of the optimizer's stopping criterion."""
     return (
         np.isfinite(d).all()
         and abs(d.energy - value) < 1e-10
         and 0 <= d.Z <= 1 + 1e-10
         and d.n_squeezed >= -1e-10
-        and d.rhs_max < 5e-5
+        and d.rhs_max < rhs
         and d.purity_error < 1e-10
     )
 
@@ -44,44 +66,75 @@ def status(success, valid):
     return f"FAILED solver={bool(success)} physical={bool(valid)}"
 
 
-def solve(n, k, g, ssh, previous=None, *, observe=None):
-    H = operator.Polaron(k, g, ssh)
-    seeds = {"vacuum": llp.stationary_seed(n)}
-    if previous is not None:
-        seeds["previous"] = previous
-    elif not ssh:
-        seeds["atomic"] = llp.stationary_seed(n, atomic_g=g)
+def solve(H, seeds, *, observe=None, newton=True):
+    """Minimize from every named seed; all must pass before ranking.
 
+    Return the winning chart coordinates, its row and one (name, energy) per
+    start. With newton=False the L-BFGS-B end points are kept (large rings,
+    where the dense Hessian is not affordable) and `hessian_min` is NaN.
+    """
+    k, g, ssh = H.k, H.g, H.ssh
+    n = (isqrt(9 + 8 * next(iter(seeds.values())).size) - 3) // 2
     candidates = []
     for name, seed in seeds.items():
         r = scipy_solve(seed, k, g, ssh)
-        d = jax.device_get(llp.stationary_diagnostics(r.x, H))
-        grad = np.max(abs(r.jac))
-        valid = np.isfinite(grad) and np.isfinite(r.x).all() and physical(d, r.fun)
         if observe is not None:
             observe(H, name, seed, r)
-        else:
+        x, curvature, shift = r.x, np.nan, 0.0
+        if newton:
+            x, curvature, shift = polish(r.x, k, g, ssh)
+        value, gradient = llp.stationary_value_and_grad(x, k, g, ssh)
+        d = jax.device_get(llp.stationary_diagnostics(x, H))
+        grad = np.max(abs(gradient))
+        valid = (
+            np.isfinite(grad)
+            and np.isfinite(x).all()
+            and physical(d, value, 1e-9 if newton else 5e-5)
+        )
+        if observe is None:
             print(
                 f"{n} {'SSH' if ssh else 'Holstein'} g={g:g} k={k:.6g} {name} "
-                f"{status(r.success, valid)} E={d.energy:.14g} Z={d.Z:.8g} "
-                f"dE={d.energy - r.fun:.3g} grad={grad:.3g} rhs={d.rhs_max:.3g} "
-                f"x={d.rhs_x:.3g} p={d.rhs_p:.3g} xp={d.rhs_xp:.3g} "
-                f"purity={d.purity_error:.3g} nit={r.nit} nfev={r.nfev} {r.message}",
+                f"{status(r.success, valid)} E={d.energy:.14g} Z={d.Z:.10g} "
+                f"grad={grad:.3g} rhs={d.rhs_max:.3g} purity={d.purity_error:.3g} "
+                f"hessian={curvature:.4g} shift={shift:.3g} "
+                f"dE={value - r.fun:.3g} nit={r.nit} {r.message}",
                 flush=True,
             )
-        if r.success and valid:
-            candidates.append((r, d))
-    if len(candidates) != len(seeds):
-        raise RuntimeError(f"Not all seeds passed at {n=}, {H}")
-
-    best, d = min(candidates, key=lambda pair: pair[0].fun)
-    spread = max(r.fun for r, _ in candidates) - best.fun
-    return best.x, [d.energy, d.Z, d.n_squeezed, d.rhs_max, d.purity_error, spread]
+        if not (r.success and valid):
+            raise RuntimeError(f"Seed {name} failed at {n=}, {H}")
+        row = [d.energy, d.Z, d.n_squeezed, d.rhs_max, d.purity_error, curvature]
+        candidates.append((float(value), name, x, row))
+    value, _, best, row = min(candidates, key=lambda c: c[0])
+    spread = max(c[0] for c in candidates) - value
+    return best, [*row, spread], [(name, e) for e, name, _, _ in candidates]
 
 
 @jax.jit
 def profile(params, ssh):
     return llp.cloud(*llp.stationary_state(params, ssh))
+
+
+def cloud_rows(key, params, ssh):
+    """Conditional moments by signed distance from the electron."""
+    d, G = jax.device_get(profile(params, ssh))
+    n = d.size // 2
+    return [
+        [*key, i, d[i % n], d[n + i % n], G[n + i % n, n + i % n]]
+        + list(np.roll(G[i % n, :n], n // 2))
+        for i in range(-n // 2, n - n // 2)
+    ]
+
+
+def write(output, name, columns, rows):
+    # The diagnostics are 0-d arrays, which pandas would not format.
+    table = pd.DataFrame(rows, columns=["model", "g", "k", *columns])
+    table.set_index("model").astype(float).to_csv(
+        output / f"{name}.csv", lineterminator="\n", float_format="%.12g"
+    )
+
+
+def cloud_columns(n):
+    return ["i", "x", "p", "var_p", *[f"xx_{j}" for j in range(-n // 2, n - n // 2)]]
 
 
 def scan(n, output, pilot, *, observe=None):
@@ -96,7 +149,14 @@ def scan(n, output, pilot, *, observe=None):
                 else [0.0, np.pi / 4, 0.88, np.pi / 2, 3 * np.pi / 4, np.pi]
             )
             for k in momenta:
-                previous, values = solve(n, k, g, ssh, previous, observe=observe)
+                seeds = {"vacuum": llp.stationary_seed(n)}
+                if previous is not None:
+                    seeds["previous"] = previous
+                elif not ssh:
+                    seeds["atomic"] = llp.stationary_seed(n, atomic_g=g)
+                previous, values, _ = solve(
+                    operator.Polaron(k, g, ssh), seeds, observe=observe
+                )
                 key = ["SSH" if ssh else "Holstein", g, k]
                 rows.append([*key, *values])
                 if output is not None and (ssh, g, k) in [
@@ -105,50 +165,23 @@ def scan(n, output, pilot, *, observe=None):
                     (True, 0.5, 0.0),
                     (True, 1.0, 0.88),
                 ]:
-                    d, G = jax.device_get(profile(previous, ssh))
-                    for i in range(-n // 2, n - n // 2):
-                        j = i % n
-                        clouds.append(
-                            [
-                                *key,
-                                i,
-                                d[j],
-                                d[n + j],
-                                G[n + j, n + j],
-                                *np.roll(G[j, :n], n // 2),
-                            ]
-                        )
+                    clouds += cloud_rows(key, previous, ssh)
     if not pilot:
         for g in np.arange(1, 17) / 8:
             if g in (0.5, 1.0, 1.5, 2.0):
                 continue
-            _, values = solve(n, 0.0, float(g), False, observe=observe)
+            seeds = {
+                "vacuum": llp.stationary_seed(n),
+                "atomic": llp.stationary_seed(n, atomic_g=float(g)),
+            }
+            _, values, _ = solve(
+                operator.Polaron(0.0, float(g)), seeds, observe=observe
+            )
             rows.append(["Holstein", g, 0.0, *values])
     if not pilot and output is not None:
         output.mkdir(exist_ok=True, parents=True)
-        for name, columns, data in [
-            (
-                "bands",
-                ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "seed_spread"],
-                rows,
-            ),
-            (
-                "clouds",
-                [
-                    "i",
-                    "x",
-                    "p",
-                    "var_p",
-                    *[f"xx_{j}" for j in range(-n // 2, n - n // 2)],
-                ],
-                clouds,
-            ),
-        ]:
-            # The diagnostics are 0-d arrays, which pandas would not format.
-            table = pd.DataFrame(data, columns=["model", "g", "k", *columns])
-            table.set_index("model").astype(float).to_csv(
-                output / f"{name}.csv", lineterminator="\n", float_format="%.12g"
-            )
+        write(output, "bands", [*COLUMNS, "seed_spread"], rows)
+        write(output, "clouds", cloud_columns(n), clouds)
 
 
 @plotting.style()

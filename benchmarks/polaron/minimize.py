@@ -66,10 +66,33 @@ def optax_solve(seed, *args):
 
 
 class Trial(NamedTuple):
-    ok: bool
+    ok: bool  # physical checks and Newton certificate of the end point
+    stopped: bool  # the optimizer's own success flag
     energy: float
     grad: float
     rhs: float
+
+
+def certify(x, f, args):
+    """Is the end point inside the Newton basin of a chart minimum at the same energy?
+
+    A line search compares energies, which resolve a gradient g only while
+    g²/curvature exceeds the rounding of E. Near |g| ~ 1e-7 that fails here, and
+    each method then stops by its own rule. Newton steps need no energy
+    comparison: a positive-definite Hessian, a coordinate shift below 1e-4 and
+    an unchanged energy certify the minimum that all methods approximate.
+    """
+    try:
+        polished, curvature, shift = ground.polish(x, *args)
+    except np.linalg.LinAlgError:
+        return False, np.nan
+    value, grad = llp.stationary_value_and_grad(polished, *args)
+    return (
+        curvature > 0
+        and shift < 1e-4
+        and abs(value - f) < 1e-10
+        and np.max(abs(grad)) < 1e-11
+    ), shift
 
 
 def compare(H, seed, reference=None, start="vacuum"):
@@ -90,17 +113,26 @@ def compare(H, seed, reference=None, start="vacuum"):
         valid = (
             np.isfinite(grad) and np.isfinite(x).all() and ground.physical(d, float(f))
         )
+        certified, shift = certify(x, float(f), args) if valid else (False, np.nan)
         results[name] = Trial(
-            bool(success and valid), float(d.energy), grad, float(d.rhs_max)
+            bool(valid and certified),
+            bool(success),
+            float(d.energy),
+            grad,
+            float(d.rhs_max),
         )
         if ms is None:
             label = f"{'SSH' if H.ssh else 'Holstein'} g={H.g:g} k={H.k:.6g} {start}"
         else:
             label = f"{ms:7.1f} ms"
+        verdict = (
+            "FAILED" if not (valid and certified) else "OK" if success else "STALLED"
+        )
         print(
-            f"{name:10} {label} {int(steps):4d} {ground.status(success, valid)} "
+            f"{name:10} {label} {int(steps):4d} {verdict} "
             f"E={d.energy:.14g} dE={d.energy - float(f):.2g} grad={grad:.3g} "
-            f"rhs={d.rhs_max:.3g} purity={d.purity_error:.2g} {reason}",
+            f"rhs={d.rhs_max:.3g} purity={d.purity_error:.2g} "
+            f"newton_shift={shift:.2g} {reason}",
             flush=True,
         )
 
@@ -109,7 +141,8 @@ def compare(H, seed, reference=None, start="vacuum"):
         r, ms = timed(3, ground.scipy_solve, np.asarray(seed), *args)
     report("SciPy", ms, r.x, r.nit, r.success, r.message)
     (x, i, ok, info), ms = run(optax_solve)
-    report("Optax", ms, x, i, ok, "gtol" if ok else info)
+    flags = (float(info.decrease_error), float(info.curvature_error))
+    report("Optax", ms, x, i, ok, "gtol" if ok else f"zoom errors {flags}")
     (x, i, result), ms = run(optimistix_solve)
     ok = result == optx.RESULTS.successful
     report("Optimistix", ms, x, i, ok, "Cauchy" if ok else result)
@@ -131,7 +164,8 @@ def all_starts():
     for method, rows in trials.items():
         accepted = [row for _, row in rows if row.ok]
         print(
-            f"{method}: {len(accepted)}/{len(rows)} passed, "
+            f"{method}: {len(accepted)}/{len(rows)} certified, "
+            f"own stop flag: {sum(t.stopped for t in accepted)}, "
             f"grad<=gtol: {sum(t.grad <= ground.GTOL for t in accepted)}, "
             f"max accepted rhs={max((t.rhs for t in accepted), default=np.nan):.3g}"
         )
@@ -179,7 +213,7 @@ def main(matched: bool = False):
     )
     passed = all_starts() if matched else probes()
     if not passed:
-        raise SystemExit("Not all minimizations passed. See the individual rows.")
+        raise SystemExit("Not all end points were certified. See the individual rows.")
 
 
 if __name__ == "__main__":

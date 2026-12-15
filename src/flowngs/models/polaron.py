@@ -167,6 +167,43 @@ def stationary_energy(params: Array, k, g, ssh=False, omega=0.5, t0=1.0) -> Arra
 
 # Joint evaluation for optimizers taking a (value, gradient) callable.
 stationary_value_and_grad = jax.jit(jax.value_and_grad(stationary_energy))
+# Dense chart Hessian: a Cholesky factor certifies a local minimum of the
+# chart and gives the Newton step that removes a quasi-Newton plateau error.
+stationary_hessian = jax.jit(jax.hessian(stationary_energy))
+
+
+def weak_coupling(k, g, n: int, ssh=False, omega=0.5, t0=1.0) -> tuple[Array, Array]:
+    """Second-order Rayleigh–Schrödinger energy and residue on an n-site ring.
+
+    One-phonon states only: E = ε_k − Σ_q |M_q|²/Δ_q, Z = 1 − Σ_q |M_q|²/Δ_q²
+    with ε_k = −2t₀ cos k, Δ_q = ω + ε_{k−q} − ε_k and |M_q|² = g²/n
+    (Holstein) or 4g²[sin(k−q) − sin k]²/n (SSH). Meaningful only below the
+    one-phonon threshold, where every Δ_q is positive. A coherent LLP state
+    has the same O(g²) terms; squeezing enters at O(g⁴).
+    """
+    q = 2 * jnp.pi * jnp.arange(n) / n
+    gap = omega + 2 * t0 * (jnp.cos(k) - jnp.cos(k - q))
+    vertex = jnp.where(ssh, 4 * (jnp.sin(k - q) - jnp.sin(k)) ** 2, 1.0) * g**2 / n
+    return -2 * t0 * jnp.cos(k) - (vertex / gap).sum(), 1 - (vertex / gap**2).sum()
+
+
+def strong_coupling(k, g, omega=0.5, t0=1.0) -> tuple[Array, Array, Array]:
+    """Holstein expansion about t₀ = 0: (first-order E, second-order E, Z).
+
+    With S = (g/ω)² and F(x) = Σ_{m≥1} xᵐ/(m·m!) = Ei(x) − γ − ln x,
+    E₁ = −Sω − 2t₀e⁻ˢ cos k is the Lang–Firsov band, also the energy of the
+    displaced on-site cloud inside the Gaussian LLP manifold, and
+    E₂ = E₁ − (2t₀²/ω) e⁻²ˢ [F(2S) + F(S) cos 2k] adds the virtual hops that
+    leave the cloud behind (→ −t₀²ω/g² at large S). Z = e⁻ˢ at zeroth order.
+    """
+    S = (g / omega) ** 2
+
+    def F(x):
+        return jax.scipy.special.expi(x) - jnp.euler_gamma - jnp.log(x)
+
+    first = -S * omega - 2 * t0 * jnp.exp(-S) * jnp.cos(k)
+    virtual = F(2 * S) + F(S) * jnp.cos(2 * k)
+    return first, first - 2 * t0**2 / omega * jnp.exp(-2 * S) * virtual, jnp.exp(-S)
 
 
 class Diagnostics(NamedTuple):

@@ -2,7 +2,7 @@
 
 [Comparison PDF](comparison.pdf) · [Derived CSV](comparison.csv) · [Script](compare.py) · [Transform and controls](../SPECTRUM.md)
 
-**Three tallest-bin frequencies fall inside the reading allowances; none of the four peak heights or widths do.** At strong SSH coupling the spectrum also has substantial negative weight. This is a comparison at the published parameters, not a reproduction of the line shapes.
+**Three tallest-bin frequencies fall inside the reading allowances; none of the four peak heights or widths do.** At strong SSH coupling the spectrum also has substantial negative weight. This is a comparison at the published parameters, not a reproduction of the line shapes. With an [undamped window of $T=100$](#an-undamped-long-window) all 14 printed features are found within their frequency allowances and the widths come out at the printed scale for the narrow peaks; heights remain unexplained.
 
 | Fig. 5 series | $g$, $k$ | Printed $\omega$ | FlowNGS bin | Bin − printed | Printed FWHM | FlowNGS FWHM |
 |---|---|---:|---:|---:|---:|---:|
@@ -33,6 +33,26 @@ $$
 
 * **Window dependence.** An isolated infinite-duration line with exponential damping has FWHM $2\eta=.30$, not a measured lifetime. The existing $\eta=.10$ control gives widths .204, .211, .204, .242 and moves SR's maximum one bin to −2.8379. No window is selected from the paper data. The CSV's `lower_eta_A` and `shorter_A` are maximum absolute changes on $|\omega|\le8$ for that damping and for $T=30$ separately.
 * **Positivity.** The exact vacuum addition measure is nonnegative with unit total mass. The full FFT signed area is one by discrete orthogonality and $C(0)=1$, not a test of that theorem. The negative mass $\Delta\omega\sum\max(-A,0)$ is zero for both Holstein runs, $1.29\times10^{-8}$ for SB and .1466 for SR. SR reaches −.377 near −4.19 and −.181 even inside the printed frequency interval; the paper does not resolve sub-axis signs. A sharp cutoff can give negative sidelobes. With the triangular window $1-t/T$ at zero damping each exact line gives a nonnegative squared Fourier sum, yet **all four** projected estimates have negative minima. The projected evolution need not preserve this property.
+
+## An undamped long window
+
+[Feature by feature](windows.csv) · [script](windows.py) · [spectra and Gram-matrix analysis](../GRAM.md)
+
+**The printed widths are the resolution of an undamped window of $T\approx100/t_0$, not of $T=40$ with $\eta=0.15$.** The three narrow printed peaks have FWHM $0.059$–$0.075$; a single line under a triangular window of $T=100$ has $0.056$, and $2\pi/T=0.063$. With the $N=50$ trajectories extended to $T=100$ and no damping, every one of the 14 printed features has a computed maximum of the published injection definition inside its reading allowance in frequency, for the rectangular and for the triangular window alike.
+
+| Feature | Printed $\omega$ | Computed, triangular | Printed height | Rectangular | Triangular | Printed FWHM | Rectangular | Triangular |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| HB 1 | $-2.168$ | $-2.171$ | 24.4 | 26.2 | 13.1 | 0.059 | 0.038 | 0.056 |
+| HR 1 | $-2.747$ | $-2.754$ | 10.3 | 11.2 | 5.6 | 0.061 | 0.038 | 0.055 |
+| HR 2 | $-2.235$ | $-2.226$ | 4.4 | 5.7 | 3.7 | 0.064 | 0.052 | 0.074 |
+| SB 1 | $-2.290$ | $-2.301$ | 20.4 | 25.0 | 12.5 | 0.075 | 0.038 | 0.055 |
+| SR 1 | $-3.436$ | $-3.480$ | 0.96 | 2.7 | 2.0 | 0.33 | | 0.09 |
+| SR 2 | $-2.821$ | $-2.807$ | 2.1 | 3.2 | 2.4 | 0.26 | 0.08 | 0.13 |
+| SR 3 | $-2.172$ | $-2.207$ | 1.3 | 1.3 | 1.0 | 0.26 | | |
+| SR 4 | $-1.522$ | $-1.536$ | 0.70 | 0.83 | 0.66 | 0.25 | | |
+| SR 5 | $-0.844$ | $-0.869$ | 0.32 | 0.42 | 0.38 | | | |
+
+**The heights and widths are still not reproduced, and no window is fitted.** The three tall peaks have the height of a rectangular window (ratios 1.08, 1.09, 1.23 at $T=100$; a window near $T=93$ would give the HR height) but the width of a triangular one. The SR features are printed three times broader than either window gives, and its lowest feature half as high. The window, the damping and the normalization of the printed curves remain unidentified. The two-time Gram spectrum, a different observable, places 11 of 14 features and misses three SR positions by $0.08$–$0.10$.
 
 ## Reproduce
 
