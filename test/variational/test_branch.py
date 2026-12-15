@@ -22,7 +22,7 @@ def _superconductor(g, T):
 def test_path_independent_root():
     with jax.enable_x64():
         model, x, row = _superconductor(4.3, 0.5)
-        assert branch.order(row) == "SC" and row["nfev"] > 1
+        assert branch.order(row) == "SC" and row["steps"] >= 1
         assert_allclose(row["filling"], NU, rtol=0, atol=1e-11)
         # Fixing the returned μ instead of the filling gives the same root.
         _, fixed = branch.root(x, model, 0.5, row["mu"], coordinate="mu")
@@ -35,8 +35,8 @@ def test_path_independent_root():
             assert_allclose(followed[key], direct[key], rtol=0, atol=1e-9, err_msg=key)
 
         seed = two.initial_state(model, row["mu"], pairing=1.0), row["mu"]
-        with pytest.raises(RuntimeError, match="Krylov"):
-            branch.root(seed, model, 0.5, NU, maxiter=1)
+        with pytest.raises(RuntimeError, match="Newton"):
+            branch.root(seed, model, 0.5, NU, max_steps=1)
 
 
 def test_follow_through_loss_of_pairing():

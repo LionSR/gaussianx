@@ -1,7 +1,7 @@
 """Checked stationary roots of the checkerboard chart and their order labels.
 
-Host-side continuation for two_sublattice: a SciPy Newton–Krylov search on
-the JIT-compiled equations, then an independent test of the raw residual.
+Continuation for two_sublattice: a matrix-free Newton search with exact
+derivatives of the equations, then an independent test of the raw residual.
 A root is a stationary point. It is neither a minimum nor a selected phase.
 Use x64 on CPU. Fillings are per spin and energies per site.
 """
@@ -57,7 +57,7 @@ def root(
     coordinate: Coordinate = "filling",
     atol: float = 1e-11,
     raw_atol: float = 1e-9,
-    maxiter: int = 35,
+    max_steps: int = 35,
 ) -> tuple[Root, dict[str, float]]:
     """Continue (state, μ) to a root with one scalar coordinate held at target.
 
@@ -66,17 +66,10 @@ def root(
     the preconditioned equations within atol, the raw Bloch field and
     λ-gradient residual within raw_atol, the coordinate within atol and, at
     T = 0, a nonzero gap. Return the root and its measurements, with the
-    number of residual calls as 'nfev'. A failed search or check raises.
+    number of Newton steps as 'steps'. A failed search or check raises.
     """
-    x, nfev = solvers.krylov_root(
-        _EQUATIONS[coordinate],
-        x,
-        model,
-        T,
-        target,
-        atol=atol,
-        maxiter=maxiter,
-        rdiff=1e-6,
+    x, steps = solvers.root(
+        _EQUATIONS[coordinate], x, model, T, target, atol=atol, max_steps=max_steps
     )
     row = measure(x, model, T)
     if not (
@@ -87,7 +80,7 @@ def root(
         raise RuntimeError(
             f"g={model.g} {T=} {coordinate}={target}: invalid root {row}"
         )
-    return x, {**row, "nfev": nfev}
+    return x, {**row, "steps": steps}
 
 
 def order(row: dict[str, float], tol: float = 1e-7) -> str:

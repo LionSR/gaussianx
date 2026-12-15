@@ -30,8 +30,8 @@ def trace(model):
         fun = two.at_charge_order if coordinate == "rho_s" else two.at_filling
         for i in path:
             target = i / 100
-            start, _ = solvers.krylov_root(
-                fun, start, model, T, target, atol=1e-10, maxiter=35, rdiff=1e-6
+            start, _ = solvers.root(
+                fun, start, model, T, target, atol=1e-10, max_steps=35
             )
             state, u = start
             _, _, err = two.solve(model, T, u, start=state, tol=1.0e-9, max_steps=0)

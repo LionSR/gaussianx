@@ -24,8 +24,8 @@ def mixed_root(model, T, mu, sc, charge):
         return sub.correction(state, model, T, mu)[0]
 
     def solve(chemical, start):
-        state, _ = solvers.krylov_root(
-            step, start, model, T, chemical, atol=1e-11, maxiter=40, rdiff=1e-6
+        state, _ = solvers.root(
+            step, start, model, T, chemical, atol=1e-11, max_steps=40
         )
         return sub.solve(model, T, chemical, start=state, max_steps=0)
 

@@ -7,9 +7,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax.flatten_util import ravel_pytree
 from numpy.testing import assert_allclose
-from scipy.optimize import root
 
-from flowngs import holstein
+from flowngs import holstein, solvers
 from flowngs import two_sublattice as two
 from flowngs.observable.response import implicit_jvp
 
@@ -66,25 +65,14 @@ def test_stationary_response():
     mixed = replace(mixed, Delta=0.55 * sc.Delta + jnp.diag(jnp.array([-0.48, 0.48])))
     _, unpack = ravel_pytree((sc, mu))
 
-    @jax.jit
-    def equations(z, target):
-        s, m = unpack(z)
-        step = two.constrained_correction(s, model, T, m, target, coordinate="filling")
-        return ravel_pytree(step)[0]
-
     def solve(z, target):
-        sol = root(
-            equations,
-            z,
-            args=(target,),
-            method="krylov",
-            options={"fatol": 1e-12, "maxiter": 35, "jac_options": {"rdiff": 1e-6}},
+        x, _ = solvers.root(
+            two.at_filling, unpack(z), model, T, target, atol=1e-12, max_steps=35
         )
-        assert sol.success
-        s, m = unpack(sol.x)
+        s, m = x
         assert two.correction(s, model, T, m)[1] < 1e-9
         assert abs(two.observables(s, model, T, m)["filling"] - target) < 1e-11
-        return sol.x
+        return ravel_pytree(x)[0]
 
     @jax.jit
     def response(x):

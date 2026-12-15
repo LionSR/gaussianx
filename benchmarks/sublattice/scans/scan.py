@@ -87,7 +87,7 @@ def solve(model, mu, start):
             (state, _), found = branch.root(x, model, T, mu, coordinate="mu")
         except RuntimeError as error:
             return None, {"order": "failed", "note": str(error)}
-        row = {"method": "root", "steps": found["nfev"]}
+        row = {"method": "root", "steps": found["steps"]}
     row |= branch.measure((state, mu), model, T)
     row["grand_potential"] = coexistence.grand_potential(
         mu, row["filling"], row["free_energy"]

@@ -46,7 +46,7 @@ def response(solve, model, T, x, center, *, check_mu):
         "mu_fd": mu_fd,
         "chi": chi,
         "probe_residual": max(p["residual"] for p in probes),
-        "probe_nfev": sum(p["nfev"] for p in probes),
+        "probe_steps": sum(p["steps"] for p in probes),
     }
 
 
@@ -59,7 +59,7 @@ def seeds(model):
     for i in range(56, 60):
         # From the averaged generators the default 35 Newton steps suffice
         # at 50 × 50 but not on every other lattice.
-        x, _ = branch.root(x, model, T0, i / 100, maxiter=100)
+        x, _ = branch.root(x, model, T0, i / 100, max_steps=100)
     return x, (sc, mu)
 
 

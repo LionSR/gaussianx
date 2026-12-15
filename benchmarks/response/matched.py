@@ -43,7 +43,7 @@ def main():
         x = s, mu
         _, center = solve(x, model, T, nu)
         a, k = support(s, model, T, mu)
-        if not (center["nfev"] == 1 and a > 1e-3 and k > 1e-3):
+        if not (center["steps"] <= 2 and a > 1e-3 and k > 1e-3):
             raise RuntimeError(f"Invalid center or support: {center}, {a=}, {k=}")
         orders = [center[key] for key in ("rho_s", "Delta_0", "Delta_pi")]
         expected = [0.214, 1.657, -0.326] if name == "mixed" else [0, 2.002, 0]

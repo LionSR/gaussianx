@@ -41,12 +41,12 @@ def branches(model, mu, *, temperature=T):
 
 
 def mixed_solver(model, charge, sc):
-    """Matrix-free Newton–Krylov; independently check unpreconditioned stationarity."""
+    """Matrix-free Newton; independently check unpreconditioned stationarity."""
     guess = jax.tree.map(lambda a, b: 0.6 * a + 0.4 * b, charge, sc)
 
     def solve(mu, start=guess):
-        state, _ = solvers.krylov_root(
-            two.fixed_fields, start, model, T, mu, atol=1e-12, maxiter=30, rdiff=1e-6
+        state, _ = solvers.root(
+            two.fixed_fields, start, model, T, mu, atol=1e-12, max_steps=30
         )
         return two.solve(model, T, mu, start=state, max_steps=0, tol=TOL)
 
