@@ -6,8 +6,10 @@ scalar per product. The empty product is 1. Pure and mixed states use the
 same contractions; transforming an observable into such products is separate.
 
 Projection costs O(k N² + k² N). Up to k = 8 the Wick recursion is
-unrolled at trace time. Longer even fermion strings use a Pfaffian in
-O(k³) work and O(k²) storage. Boson products are limited to k ≤ 8.
+unrolled at trace time. Longer even fermion strings use the pivoted
+Pfaffian of pfaffian.py in O(k³) work and O(k²) storage; its first
+derivative is exact where the moment vanishes. Boson products are limited
+to k ≤ 8.
 """
 
 from typing import Literal
@@ -16,6 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from .bosons import _apply_sigma
+from .pfaffian import pf
 
 
 def _check_rows(rows: Array) -> None:
@@ -48,14 +51,34 @@ def _wick(pairs: Array, means: Array | None = None) -> Array:
     elif k % 2:
         return jnp.zeros(batch, dtype)
     elif k > 8:
-        from fermix import pf
-
         # Only i < j is in product order; reversing operators adds CAR terms.
-        upper = jnp.triu(pairs, 1)
-        return pf(upper - upper.mT, skew_symmetrize=False)
+        return pf(pairs)
 
     moments = {(): jnp.ones(batch, dtype)}
     return _contract(tuple(range(k)), pairs, means, moments)
+
+
+def fermion_pairs(Gamma_f: Array, rows: Array) -> Array:
+    """Return the table ⟨LᵢLⱼ⟩ of ordered contractions, Lᵢ left of Lⱼ.
+
+    L = rows @ C with C = (c, c†); rows have shape (..., k, 2N) and are not
+    conjugated. Γ_f = ⟨C C†⟩ includes the anomalous blocks. The table is
+    not skew: ⟨LᵢLⱼ⟩ + ⟨LⱼLᵢ⟩ is the anticommutator.
+    """
+    _check_rows(rows)
+    # Contract with Cᵀ rather than C† by exchanging the second row's blocks.
+    c, cd = jnp.split(rows, 2, axis=-1)
+    swapped = jnp.concatenate((cd, c), axis=-1)
+    return rows @ (Gamma_f @ swapped.mT)
+
+
+def fermion_product(pairs: Array) -> Array:
+    """Return ⟨L₁⋯Lₖ⟩ in an even Gaussian from pairs[..., i, j] = ⟨LᵢLⱼ⟩.
+
+    Only i < j is read. Odd products vanish; even ones are the Pfaffian of
+    the skew matrix with that upper triangle.
+    """
+    return _wick(pairs)
 
 
 def fermion_moment(Gamma_f: Array, rows: Array) -> Array:
@@ -64,14 +87,9 @@ def fermion_moment(Gamma_f: Array, rows: Array) -> Array:
     Γ_f = ⟨C C†⟩ has shape (..., 2N, 2N) and includes anomalous blocks.
     Rows of shape (..., k, 2N) act left to right without conjugation.
     Odd products vanish. For even k the result is Pf(A), Aᵢⱼ = ⟨LᵢLⱼ⟩
-    for i < j and Aᵀ = −A. For k > 8 this requires Fermix; derivatives
-    at singular A are not guaranteed.
+    for i < j and Aᵀ = −A.
     """
-    _check_rows(rows)
-    # Contract with Cᵀ rather than C† by exchanging the second row's blocks.
-    c, cd = jnp.split(rows, 2, axis=-1)
-    swapped = jnp.concatenate((cd, c), axis=-1)
-    return _wick(rows @ (Gamma_f @ swapped.mT))
+    return fermion_product(fermion_pairs(Gamma_f, rows))
 
 
 def boson_moment(Delta_R: Array, Gamma_b: Array, rows: Array) -> Array:
