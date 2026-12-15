@@ -2,7 +2,7 @@
 
 [Checkerboard response and six common tangents](../response/CHARGE.md) · [Comparison figure](../response/charge.pdf)
 
-[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), ansatz (ii), Figs. 1 and 3. From the FlowNGS repository root with the package and SciPy installed:
+[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), ansatz (ii), Figs. 1 and 3. From the FlowNGS repository root with the `benchmarks` extra installed:
 
 ~~~sh
 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python -B benchmarks/coexistence/tangent.py

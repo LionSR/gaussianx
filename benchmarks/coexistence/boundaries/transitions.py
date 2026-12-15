@@ -1,16 +1,15 @@
 """Fig. 1(a) red line: where the uniform ν = 0.60 root loses or gains an order."""
 
 from concurrent.futures import ProcessPoolExecutor
-from functools import cache
 from itertools import pairwise
 from multiprocessing import get_context
 from pathlib import Path
 
-import numpy as np
+import jax.numpy as jnp
 import tyro
-from scipy.optimize import brentq
 
 from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write, x64
+from flowngs import solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import branch
 from flowngs.models.holstein import two_sublattice as two
@@ -47,20 +46,20 @@ def heat(size, g):
         nodes.append((T, x, row, checkerboard(x, row, model, T)))
 
     paired = [(T, r["Delta_0"] ** 2) for T, _, r, _ in nodes if branch.order(r) == "SC"]
-    (a, b, c), last = np.polyfit(*zip(*paired[-3:], strict=True), 2), paired[-1][0]
-    pairing = (-b - np.sqrt(b * b - 4 * a * c)) / (2 * a)
+    (a, b, c), last = jnp.polyfit(*jnp.array(paired[-3:]).T, 2), paired[-1][0]
+    pairing = (-b - jnp.sqrt(b * b - 4 * a * c)) / (2 * a)
     if not last < pairing <= last + DT + 1e-3:
         raise RuntimeError(f"Extrapolated T={pairing} outside the cell above {last}")
 
     def soft(lower, upper):
         T0, x, _, _ = lower
 
-        @cache
         def stiffness(T):
             y, _, row = branch.follow(x, model, T0, NU, (g, T))
             return checkerboard(y, row, model, T)
 
-        return brentq(stiffness, T0, upper[0], xtol=1e-9)
+        # The continuation halves its step on a failed search: it stays on the host.
+        return solvers.zero(solvers.host(stiffness), T0, upper[0], xtol=1e-9)[0]
 
     zeros = {
         ("T_soft_lower" if lower[3] > 0 else "T_soft_upper"): soft(lower, upper)

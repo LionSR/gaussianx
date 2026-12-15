@@ -47,7 +47,7 @@ These 52 sectors are a coarse sample; the [comparison with the digitized figures
 | 0.880000 | caption | $-3.688858$ | 0.336193 |
 | 1.005310 | ring, $j=8$ | $-3.666513$ | 0.325587 |
 
-The scan covers $0.60\le k\le1.05$ in steps of $0.01$ and ring momenta $j=4,\ldots,9$, continued in both directions; $k^*$ is the zero of the Hellmann–Feynman slope $\partial E/\partial k$ along the reoptimized branch (Brent, $10^{-10}$). The ring minimum $j=7$ lies $7.5\times10^{-4}$ below $j=6$ and $2.4\times10^{-3}$ above $E(k^*)$. The printed curve cannot decide this: one pixel of Fig. 3(a) is $0.028$ in energy.
+The scan covers $0.60\le k\le1.05$ in steps of $0.01$ and ring momenta $j=4,\ldots,9$, continued in both directions; $k^*$ is the zero of the Hellmann–Feynman slope $\partial E/\partial k$ along the reoptimized branch ([`solvers.zero`](../../src/flowngs/solvers.py), $10^{-10}$). The ring minimum $j=7$ lies $7.5\times10^{-4}$ below $j=6$ and $2.4\times10^{-3}$ above $E(k^*)$. The printed curve cannot decide this: one pixel of Fig. 3(a) is $0.028$ in energy.
 
 - **Independent starts.** Six random displaced and squeezed chart points (displacements of scale 0.5, Cholesky entries 0.15) at each of $j=6$, $k^*$ and $j=7$ all reach the continued energy within $1.2\times10^{-14}$. Every end point has a positive-definite chart Hessian (lowest eigenvalue $0.25$).
 - **Another machine.** $k^*$, $E$ and $Z$ agree to all printed digits ($0.82191509$, $-3.691266158288$, $0.3392487316$) between an Apple M5 and a cluster node.

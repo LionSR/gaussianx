@@ -1,12 +1,10 @@
 """Compare a two-phase trial state against the local Fig. 3 branches."""
 
-from functools import partial
 from pathlib import Path
 
 import jax
 import pandas as pd
 from numpy.testing import assert_allclose
-from scipy.optimize import brentq
 
 from benchmarks.coexistence.tangent import TOL, branches
 from flowngs.models import holstein
@@ -14,25 +12,22 @@ from flowngs.observable import coexistence
 
 HERE = Path(__file__).parent
 NU = 0.60
+evaluate = jax.jit(branches)
 
 
 def compare(g, T, bracket, local):
     model = holstein.nearest_neighbor((50, 50), 10.0, g)
-    points = partial(branches, model, temperature=T)
     offset = -2 * g**2 / model.omega_b
     line = coexistence.crossing(
-        points,
-        tuple(offset + s for s in bracket),
-        solve=partial(brentq, xtol=5e-13),
-        atol=TOL,
+        branches, tuple(offset + s for s in bracket), model, T, xtol=5e-13, atol=TOL
     )
     mu = line.mu
     # Both phases are reoptimized on each side of the crossing.
-    response = coexistence.responses(points, line, 2.0e-4)
+    response = coexistence.responses(branches, line, 2.0e-4, model, T)
     assert min(response) > 0
     frac = line.fraction(NU)
     f_mix = line.free_energy(NU)
-    a, b = points(mu)
+    a, b = jax.tree.map(float, evaluate(mu, model, T))
     assert_allclose((1 - frac) * a[1] + frac * b[1], f_mix, atol=TOL, rtol=0)
     return {
         "g": g,

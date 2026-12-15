@@ -21,7 +21,7 @@ Periodic $10\times10$ lattice, $t_0=1$, $\omega_0=10$, $T=0$, real inversion-eve
 
 ## The edges of the checkerboard window
 
-[edges.csv](edges.csv) locates $\Omega_{\mathrm{SC}}=\Omega_{\mathrm{CDW}}$ with Brent's method on the two symmetric seeds; $|\Delta\Omega|<10^{-10}$ at the root. The upper edge is the image of the lower one within $10^{-12}$.
+[edges.csv](edges.csv) locates $\Omega_{\mathrm{SC}}=\Omega_{\mathrm{CDW}}$ with [`coexistence.crossing`](../../../src/flowngs/observable/coexistence.py) on the two symmetric seeds, whose checked solves stay on the host; $|\Delta\Omega|<10^{-10}$ at the root. The upper edge is the image of the lower one within $10^{-12}$.
 
 | $g$ | Lower edge $\mu$ | Upper edge $\mu$ | $n_\sigma$ jumps from | $\Delta$ jumps from | $\rho_s$ jumps to | Saddle excess $\Omega$ |
 |---:|---:|---:|---:|---:|---:|---:|
