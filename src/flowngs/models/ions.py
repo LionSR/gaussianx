@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm
+from jax.scipy.linalg import block_diag, expm
 
 from ..gaussian import fermions, strings
 from ..transformations import LangFirsov, lang_firsov
@@ -146,10 +146,9 @@ def trial_state(H: SpinHolstein, Gamma_f: Array, lam: Array, root: Array):
     n, _ = fermions.density_correlations(Gamma_f)
     G, _ = lang_firsov(H.K, -2 * H.F_bar * jnp.eye(N), lam)
     pp = root @ root.T
-    O = jnp.zeros_like(pp)
     bosons = BosonGaussian(
         jnp.concatenate((-2 * jnp.linalg.solve(H.K, G @ n), jnp.zeros(N))),
-        jnp.block([[jnp.linalg.inv(pp), O], [O, pp]]),
+        block_diag(jnp.linalg.inv(pp), pp),
     )
     return NonGaussian(
         ProductGaussian(bosons, FermionGaussian(Gamma_f)), LangFirsov(lam)

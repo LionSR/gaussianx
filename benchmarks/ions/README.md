@@ -2,7 +2,7 @@
 
 [Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/flowngs/models/ions.py) · [free-mode panels](free.pdf) · [ground-state panels](ground.pdf)
 
-From the repository root with FlowNGS and its figures extra installed:
+From the repository root with FlowNGS and its `benchmarks` extra installed:
 
 ~~~sh
 MPLBACKEND=Agg .venv/bin/python -B benchmarks/ions/reproduce.py

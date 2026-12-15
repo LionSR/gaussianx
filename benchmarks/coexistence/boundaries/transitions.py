@@ -30,7 +30,7 @@ def heat(size, g):
     mu = -2 * g**2 / model.omega_b + 0.2
     seed = two.initial_state(model, mu, pairing=1.0)
     # Damped updates first: a root search from the bare seed fails at large g.
-    seed = branch.relax(seed, model, T_START, mu)
+    seed = branch.warm_start(seed, model, T_START, mu)
     x, row = branch.root((seed, mu), model, T_START, NU)
     if branch.order(row) != "SC":
         raise RuntimeError(f"No uniform superconductor at {g=}: {row}")

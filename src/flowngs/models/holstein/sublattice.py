@@ -18,6 +18,7 @@ from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...transformations import lang_firsov
 from ._displacement import _displacement_step
+from ._phonons import _modes, _spectral
 from .model import Model, _check_mu
 
 
@@ -77,13 +78,9 @@ def reference(state: State, model: Model, T: float) -> Reference:
     """Gibbs covariance, or positive-energy projector at T=0 (requires a gap)."""
     h, Delta, K_p = state.h, state.Delta, state.K_p
     e, U = jnp.linalg.eigh(jnp.block([[h, Delta], [Delta, -h.T]]))
-    k, O = jnp.linalg.eigh(K_p)
-    scale = jnp.sqrt(k / model.omega_b)
     beta = 1 / jnp.where(T == 0, 1.0, T)
-    D_b = beta * model.omega_b * scale
-    nu = jnp.where(T == 0, 1.0, bosons.thermal_variance(D_b))
-    X = (O * (nu * scale)) @ O.T
-    P = (O * (nu / scale)) @ O.T
+    O, scale, nu, D_b = _modes(K_p, model.omega_b, beta, T)
+    X, P = _spectral(O, nu * scale), _spectral(O, nu / scale)
     # Center the sigmoid; only upper rows of ⟨(c↑, c↓†)(c↑, c↓†)†⟩ needed.
     r = jnp.where(T == 0, jnp.sign(e), jnp.tanh(beta * e / 2))
     z, x = jnp.split((U[: h.shape[0]] * r) @ U.T, 2, axis=1)
@@ -153,7 +150,7 @@ def observables(
         "rho_s": jnp.mean(parity * n) / 2,
         "Delta_0": Delta.mean(),
         "Delta_pi": jnp.mean(parity * Delta),
-        "gap": Delta,
+        "Delta_site": Delta,
         "pair": jnp.exp(-2 * a) * jnp.diag(ref.F),
         "doublon": jnp.mean(jnp.diag(D) + n**2 - n) / 2,
         "Delta_x": -2 * (G @ n) / omega_b,

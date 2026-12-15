@@ -8,7 +8,7 @@ from jax import Array
 
 from ..gaussian import bosons, fermions, overlap
 from ..gaussian.position import PositionKernel
-from ._base import _boson_fields, _EnergyState, _fermion_field, _gradient
+from ._base import _EnergyState, _gradient, boson_fields, fermion_field
 
 
 @jax.tree_util.register_dataclass
@@ -78,7 +78,7 @@ class BosonGaussian(_EnergyState):
         if T is None and hasattr(H, "fields"):
             return H.fields(self)
 
-        return _boson_fields(_gradient(self, H, T))
+        return boson_fields(_gradient(self, H, T))
 
     def real_time_rhs(self, H):
         h_Delta, h_b = self._energy_fields(H, None)
@@ -121,7 +121,7 @@ class FermionGaussian(_EnergyState):
 
     def _field(self, H, T):
         state = self.evolution_state(H, real_time=False)
-        return _fermion_field(_gradient(state, H, T))
+        return fermion_field(_gradient(state, H, T))
 
     def real_time_rhs(self, H):
         return FermionGaussian(

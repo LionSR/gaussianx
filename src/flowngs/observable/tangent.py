@@ -26,7 +26,7 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 
 from ..gaussian import bosons
-from ..vqs._base import _boson_fields, _fermion_field
+from ..vqs import boson_fields, fermion_field
 
 
 def real_chart(state):
@@ -265,8 +265,8 @@ def quasiparticle_energies(H, reference) -> tuple[np.ndarray, np.ndarray]:
     fermions; with frozen fields its frequencies would be sums of these.
     """
     grad = jax.grad(H.energy)(reference.evolution_state(H, real_time=True))
-    _, h_b = _boson_fields(grad.bosons)
-    h_f = _fermion_field(grad.fermions)
+    _, h_b = boson_fields(grad.bosons)
+    h_f = fermion_field(grad.fermions)
     N_f = h_f.shape[0] // 2
     return (
         np.asarray(bosons.symplectic_eigenvalues(h_b)),

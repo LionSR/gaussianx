@@ -56,7 +56,7 @@ $$
 
 ## Reproduce
 
-Use Python 3.14 with FlowNGS and its figure dependencies installed (e.g. `uv pip install -e '.[figures]'` or `uv pip install '.[figures]'`). Run from the FlowNGS checkout root in either case: the benchmark modules are not part of the wheel.
+Use Python 3.14 with FlowNGS and its benchmark dependencies installed (e.g. `uv pip install -e '.[benchmarks]'` or `uv pip install '.[benchmarks]'`). Run from the FlowNGS checkout root in either case: the benchmark modules are not part of the wheel.
 
 ~~~sh
 export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg

@@ -12,13 +12,22 @@ from . import (
     transformations,
     vqs,
 )
-from .gaussian import bosons, fermion_overlap, fermions, overlap, wick
+from .gaussian import (
+    bosons,
+    fermion_overlap,
+    fermions,
+    overlap,
+    pfaffian,
+    strings,
+    wick,
+)
 from .models import holstein, impurity, ions, polaron
-from .models.holstein import cdw, filling, sublattice, two_sublattice
-from .observable import coexistence, response, spectra
+from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
+from .observable import coexistence, response, spectra, tangent
 
 __all__ = [
     "bosons",
+    "branch",
     "cdw",
     "coexistence",
     "driver",
@@ -34,12 +43,15 @@ __all__ = [
     "observable",
     "operator",
     "overlap",
+    "pfaffian",
     "plotting",
     "polaron",
     "response",
     "solvers",
     "spectra",
+    "strings",
     "sublattice",
+    "tangent",
     "transformations",
     "two_sublattice",
     "vqs",

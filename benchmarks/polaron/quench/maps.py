@@ -9,6 +9,7 @@ import numpy as np
 import tyro
 
 from flowngs import driver, operator, vqs
+from flowngs.gaussian import bosons
 from flowngs.models import polaron as llp
 
 CASES = {
@@ -36,14 +37,13 @@ def measure(ket, H, initial):
     n = state.Delta_R.size // 2
     G = state.Gamma_b
     mean, cov = llp.cloud(state.Delta_R, G)
-    sigma = jnp.kron(jnp.array([[0, 1], [-1, 0]]), jnp.eye(n))
     return Samples(
         mean[:n],
         mean[n:],
         jnp.diag(cov)[:n],
         initial.overlap(ket),
         state.expect(H),
-        jnp.max(abs(G @ sigma @ G - sigma)),
+        bosons.purity_defect(G),
         jnp.linalg.eigvalsh(G)[0],
     )
 

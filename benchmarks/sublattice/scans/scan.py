@@ -83,7 +83,7 @@ def solve(model, mu, start):
         row = {"method": "fixed point", "steps": steps}
     except RuntimeError:
         try:
-            x = branch.relax(start, model, T, mu, STEPS), mu
+            x = branch.warm_start(start, model, T, mu, STEPS), mu
             (state, _), found = branch.root(x, model, T, mu, coordinate="mu")
         except RuntimeError as error:
             return None, {"order": "failed", "note": str(error)}

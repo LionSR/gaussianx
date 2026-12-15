@@ -12,6 +12,7 @@ import tyro
 from numpy.testing import assert_allclose
 
 from flowngs import driver, operator, plotting, vqs
+from flowngs.gaussian import bosons
 from flowngs.observable import spectra
 
 T, DT, ETA = 40, 0.02, 0.15  # observation time, sample spacing, damping
@@ -34,12 +35,11 @@ def measure(ket, H, initial):
             initial.overlap(ket), ket.phase, ket.state.expect(H), 0.0, 1.0, 0.0
         )
     G = ket.state.Gamma_b
-    sigma = jnp.kron(jnp.array([[0, 1], [-1, 0]]), jnp.eye(len(G) // 2))
     return Samples(
         initial.overlap(ket),
         ket.phase,
         ket.state.expect(H),
-        jnp.max(abs(G @ sigma @ G - sigma)),
+        bosons.purity_defect(G),
         jnp.linalg.eigvalsh(G)[0],
         (jnp.trace(G) - len(G)) / 4,
     )

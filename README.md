@@ -23,7 +23,7 @@ uv pip install -e .
 The core requires JAX only. Add `uv pip install -e '.[pfaffian]'` for general paired overlaps (Fermix); long fermion strings use the built-in [Pfaffian](src/flowngs/gaussian/pfaffian.py); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
 
 ~~~sh
-uv pip install -e '.[figures]'
+uv pip install -e '.[benchmarks]'
 .venv/bin/python benchmarks/shi_bcs/bcs.py
 ~~~
 

@@ -7,7 +7,7 @@ Half filling, periodic square lattice, $U=-2$, $t=k_B=1$. From the project root:
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/shi_bcs/bcs.py
 ~~~
 
-Tested with JAX 0.12.1, CPU, float64; NumPy, SciPy, Matplotlib. Install the `figures` extra from the [package instructions](../../README.md). The script
+Tested with JAX 0.12.1, CPU, float64; NumPy, SciPy, Matplotlib, pandas. Install the `benchmarks` extra from the [package instructions](../../README.md). The script
 uses scoped double precision and leaves backend selection to the caller. For
 interactive use wrap both grid creation and integration in `with jax.enable_x64():`.
 The dispersion uses JAX cospi on the first quadrant with exact particle–hole

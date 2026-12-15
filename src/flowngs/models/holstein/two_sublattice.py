@@ -20,6 +20,7 @@ from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...transformations import lang_firsov
 from ._displacement import _displacement_step
+from ._phonons import _modes, _spectral
 from .model import Model, _check_mu
 
 
@@ -108,23 +109,16 @@ def _phonon(k, beta, omega):
     return bosons.thermal_variance(beta * omega * scale) / scale
 
 
-def _modes(K_p, omega, T):
-    k, O = jnp.linalg.eigh(K_p)
-    scale = jnp.sqrt(k / omega)
-    D_b = 1 / jnp.where(T == 0, 1.0, T) * omega * scale
-    return O, scale, jnp.where(T == 0, 1.0, bosons.thermal_variance(D_b)), D_b
-
-
-def _spectral(O, values):
-    return (O * values[..., None, :]) @ O.mT
+def _beta(T):
+    return 1 / jnp.where(T == 0, 1.0, T)
 
 
 def _reference(state, omega, T):
     e, U = jnp.linalg.eigh(_bdg(state))
-    beta = 1 / jnp.where(T == 0, 1.0, T)
+    beta = _beta(T)
     r = jnp.where(T == 0, jnp.sign(e), _fermion(e, beta))
     rho, F = _densities((U[..., :2, :] * r[..., None, :]) @ U.mT)
-    O, scale, nu, D_b = _modes(state.K_p, omega, T)
+    O, scale, nu, D_b = _modes(state.K_p, omega, beta, T)
     S = 2 * jnp.mean(fermions.mode_entropy(beta * e)) + jnp.mean(
         bosons.mode_entropy(D_b)
     )
@@ -145,7 +139,7 @@ def phonon_variances(state: State, model: Model, T: float) -> tuple[Array, Array
     with vacuum value one and vanishing position–momentum block. Unfold
     either with zone.
     """
-    O, scale, nu, _ = _modes(state.K_p, model.omega_b, T)
+    O, scale, nu, _ = _modes(state.K_p, model.omega_b, _beta(T), T)
     return _spectral(O, nu * scale), _spectral(O, nu / scale)
 
 
@@ -222,7 +216,7 @@ def observables(
         "rho_s": (n[0] - n[1]) / 4,
         "Delta_0": Delta.mean(),
         "Delta_pi": (Delta[0] - Delta[1]) / 2,
-        "gap": Delta,
+        "Delta_site": Delta,
         "pair": jnp.exp(-2 * a) * _local(ref.F),
         "doublon": jnp.mean((n / 2) ** 2 + _local(ref.F) ** 2),
         "Delta_x": -2 * (G.reshape(-1, 2, 2)[0] @ n) / omega,
@@ -309,7 +303,7 @@ def _constraint(n, model, target, coordinate, mu):
 def _thermal(f, A, *params):
     """Scalar thermal function of a real symmetric block, first order only."""
     e, U = jnp.linalg.eigh(A)
-    return (U * f(e, *params)[..., None, :]) @ U.mT
+    return _spectral(U, f(e, *params))
 
 
 @_thermal.defjvp
@@ -327,7 +321,7 @@ def _thermal_jvp(f, primals, tangents):
     _, limit = jax.jvp(lambda x: f(x, *params), (mid,), (jnp.ones_like(mid),))
     quotient = (y[..., :, None] - y[..., None, :]) / jnp.where(near, 1, a - b)
     dY = jnp.where(near, limit, quotient) * (U.mT @ _symmetric(dA) @ U)
-    return (U * y[..., None, :]) @ U.mT, (U @ dY + U * dy[..., None, :]) @ U.mT
+    return _spectral(U, y), (U @ dY + U * dy[..., None, :]) @ U.mT
 
 
 def constrained_residual(

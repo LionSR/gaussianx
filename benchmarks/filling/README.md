@@ -1,6 +1,6 @@
 # Filling and temperature cuts on the periodic 50 × 50 lattice
 
-[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), Figs. 1 and 3. Run from the repository root with the figures extra installed:
+[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), Figs. 1 and 3. Run from the repository root with the `benchmarks` extra installed:
 
 ~~~sh
 .venv/bin/python benchmarks/filling/cuts.py         # Three points + common tangent
