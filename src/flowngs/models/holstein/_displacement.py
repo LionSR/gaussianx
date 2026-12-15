@@ -2,6 +2,8 @@
 
 import jax.numpy as jnp
 
+from ._phonons import _eigh
+
 
 def _displacement_step(gradient, metric, omega):
     """Right preconditioner on the supported density directions of ωD + L.
@@ -10,7 +12,7 @@ def _displacement_step(gradient, metric, omega):
     components do not move. The unprojected gradient, not this step,
     determines stationarity. Works on dense real or batched Bloch blocks.
     """
-    d, U = jnp.linalg.eigh(metric)
+    d, U = _eigh(metric)
     support = d > jnp.finfo(d.dtype).eps ** 0.75 * omega
     inv = 0.5 / jnp.where(support, d, jnp.inf)
     return -((gradient @ U) * inv[..., None, :]) @ U.mT

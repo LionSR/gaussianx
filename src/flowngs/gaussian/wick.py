@@ -6,7 +6,7 @@ scalar per product. The empty product is 1. Pure and mixed states use the
 same contractions; transforming an observable into such products is separate.
 
 Projection costs O(k N² + k² N). Up to k = 8 the Wick recursion is
-unrolled at trace time. Longer even fermion strings use the pivoted
+unrolled at trace time. Longer even fermion strings use the
 Pfaffian of pfaffian.py in O(k³) work and O(k²) storage; its first
 derivative is exact where the moment vanishes. Boson products are limited
 to k ≤ 8.
