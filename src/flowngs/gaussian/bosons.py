@@ -94,6 +94,12 @@ def entropy(Gamma_b: Array) -> Array:
     return jnp.sum(jnp.log1p(occupation) + occupation * jnp.log1p(1 / safe), axis=-1)
 
 
+def purity_defect(Gamma_b: Array) -> Array:
+    """Return max |Γ_b σ Γ_b − σ|, zero exactly for a pure state."""
+    sigma = _apply_sigma(jnp.eye(Gamma_b.shape[-1], dtype=Gamma_b.dtype))
+    return jnp.max(abs(-_apply_sigma(Gamma_b, axis=-1) @ Gamma_b - sigma), (-2, -1))
+
+
 def log_purity(Gamma_b: Array) -> Array:
     """Return ln tr(ρ_G²) = −½ ln det Γ_b per batch element."""
     L = jnp.linalg.cholesky(Gamma_b)

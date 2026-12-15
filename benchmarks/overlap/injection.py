@@ -9,17 +9,16 @@ import pandas as pd
 import tyro
 
 from flowngs import driver, operator, vqs
+from flowngs.gaussian import bosons
 
 
 def measure(ket, H, start):
     """Record scalars only, not a time series of dense covariances."""
-    G = ket.state.Gamma_b
-    sigma = jnp.kron(jnp.array([[0, 1], [-1, 0]]), jnp.eye(G.shape[-1] // 2))
     return (
         start.overlap(ket),
         ket.phase,
         ket.state.expect(H),
-        jnp.max(abs(G @ sigma @ G - sigma)),
+        bosons.purity_defect(ket.state.Gamma_b),
     )
 
 

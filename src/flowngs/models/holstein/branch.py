@@ -8,6 +8,7 @@ Use x64 on CPU. Fillings are per spin and energies per site.
 
 from fractions import Fraction
 from math import ceil
+from typing import Literal
 
 import jax
 
@@ -16,6 +17,7 @@ from . import two_sublattice as two
 from .model import Model
 
 type Root = tuple[two.State, jax.Array | float]
+type Coordinate = Literal["filling", "rho_s", "mu"]
 
 ORDERS = ("rho_s", "Delta_0", "Delta_pi")
 
@@ -52,7 +54,7 @@ def root(
     T: float,
     target: float,
     *,
-    coordinate: str = "filling",
+    coordinate: Coordinate = "filling",
     atol: float = 1e-11,
     raw_atol: float = 1e-9,
     maxiter: int = 35,
@@ -100,7 +102,7 @@ def order(row: dict[str, float], tol: float = 1e-7) -> str:
 
 
 @jax.jit
-def relax(
+def warm_start(
     state: two.State, model: Model, T: float, mu: float, steps: int = 100
 ) -> two.State:
     """Apply damped field updates at fixed μ, as a warm start only.
@@ -120,7 +122,7 @@ def follow(
     to: tuple[float, float],
     *,
     step: tuple[float, float] = (0.05, 0.01),
-    coordinate: str = "filling",
+    coordinate: Coordinate = "filling",
     max_jump: float = 0.05,
     halvings: int = 6,
 ) -> tuple[Root, Model, dict[str, float]]:

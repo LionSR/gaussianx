@@ -6,8 +6,8 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from tangent import T, endpoints, measure, mixed_solver
 
+from benchmarks.coexistence.tangent import T, endpoints, measure, mixed_solver
 from flowngs import plotting, solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import two_sublattice as two

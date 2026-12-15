@@ -41,4 +41,4 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 
 ## Scaling and open work
 
-For $N$ lattice sites the periodic single-cell and folded updates use $O(N\log N)$ work and $O(N)$ storage. The dense real-space calculation uses $O(N^3)$ work per iteration. The current all-interval ion string calculation takes $O(N^5)$ work. These are algorithmic estimates, not GPU benchmarks. Missing scalar phases, paired strings and competing branches are method gaps, not just a matter of allocating more compute. The [open Ising cross-check](ising/README.md) is independent of these three papers.
+For $N$ lattice sites the periodic single-cell and folded updates use $O(N\log N)$ work and $O(N)$ storage. The dense real-space calculation uses $O(N^3)$ work per iteration. The current all-interval ion string calculation takes $O(N^5)$ work. These are algorithmic estimates, not GPU benchmarks. The 400-site ion scan needs nested Pfaffian updates, a method gap and not a matter of allocating more compute. The [open Ising cross-check](ising/README.md) is independent of these three papers.

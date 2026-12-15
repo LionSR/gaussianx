@@ -68,13 +68,18 @@ def solve(size, filling, kind, *, rng_seed=0):
         **{k: float(obs[k]) for k in ("free_energy", "energy", "entropy")},
         "density_min": float(obs["density"].min()),
         "density_max": float(obs["density"].max()),
-        "gap_min": float(abs(obs["gap"]).min()),
-        "gap_max": float(abs(obs["gap"]).max()),
+        "gap_min": float(abs(obs["Delta_site"]).min()),
+        "gap_max": float(abs(obs["Delta_site"]).max()),
         "steps": steps,
         "residual": residual,
         "seconds_per_step": seconds / steps,
     }
-    return row, {k: obs[k] for k in ("density", "gap", "pair", "displacement")}
+    return row, {
+        "density": obs["density"],
+        "gap": obs["Delta_site"],
+        "pair": obs["pair"],
+        "displacement": obs["displacement"],
+    }
 
 
 def main(

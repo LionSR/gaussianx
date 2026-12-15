@@ -58,7 +58,7 @@ At $g=4.3,T=.20$ even the increment is positive, yet the trial mixture still gai
 
 ## Reproduction
 
-Run from the checkout root with the `figures` extra. The scripts use the tabulated [digitization](../temperature/fig3_samples.csv) and [temperature roots](../temperature/cuts.csv). No fit to plotted data enters the crossings or the stiffness scan.
+Run from the checkout root with the `benchmarks` extra. The scripts use the tabulated [digitization](../temperature/fig3_samples.csv) and [temperature roots](../temperature/cuts.csv). No fit to plotted data enters the crossings or the stiffness scan.
 
 ~~~sh
 python -B benchmarks/response/charge.py

@@ -137,7 +137,7 @@ Both figures are JPEG images embedded in the arXiv source, extracted with `pdfim
 
 ## Limits
 
-- One variational family: real, inversion-even, spin-balanced two-sublattice fields. No incommensurate order, domains or interface energy.
+- One variational family: real, inversion-even, spin-balanced two-sublattice fields. No incommensurate order, domains or interface energy in this family; for domain states at finite temperature see [domains](../../domains/README.md).
 - "Lowest" compares the two symmetric branches. A stationary state outside them was searched for only with the generic seed, the two kicks and the saddle search.
 - $T=0$ on a finite lattice: unpaired states are closed shells, and an open-shell normal state has no solution in this scheme. This matters only for the unpaired branch outside the window.
 - The size control covers the published samples below the symmetric point, not the fine grid. The upper half follows from the symmetry verified on $10\times10$.

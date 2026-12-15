@@ -9,6 +9,7 @@ import pandas as pd
 import tyro
 
 from flowngs import dynamics, plotting
+from flowngs.gaussian import bosons
 from flowngs.models import impurity as sb
 
 jax.config.update("jax_enable_x64", True)
@@ -17,15 +18,6 @@ N = 200
 SLICES = (0.01, 0.1)
 RADIUS = jnp.linspace(0, 100, 201)
 KONDO = [(0.1, 0.2), (0.1, -0.2), (1.0, -0.2)]
-
-
-def purity_error(state):
-    _, G = state
-    n = G.shape[0] // 2
-    sigma = jnp.block(
-        [[jnp.zeros((n, n)), jnp.eye(n)], [-jnp.eye(n), jnp.zeros((n, n))]]
-    )
-    return jnp.max(abs(G @ sigma @ G - sigma))
 
 
 def save(name, header, rows):
@@ -39,7 +31,11 @@ def equilibrium(model, seed):
     state, steps = sb.stationary(*model, seed)
     E, mx, r, sx = sb.observables(state, *model)
     defect = dynamics.max_abs(sb.imaginary_time_rhs(state, *model))
-    return jnp.stack([E, mx, r, defect, purity_error(state), steps]), sx, state[0]
+    return (
+        jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), steps]),
+        sx,
+        state[0],
+    )
 
 
 def solve(model):

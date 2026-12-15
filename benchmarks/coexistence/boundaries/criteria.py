@@ -101,7 +101,7 @@ def charge(model, T, mu):
     seed = two.initial_state(model, mu, pairing=0.0, staggered=1.0)
     try:
         x, row = branch.root(
-            (branch.relax(seed, model, T, mu), mu), model, T, mu, coordinate="mu"
+            (branch.warm_start(seed, model, T, mu), mu), model, T, mu, coordinate="mu"
         )
     except RuntimeError:
         return None
@@ -126,7 +126,7 @@ def pairing_probe(x, model, T):
     seeded = two.State(state.h, state.Delta + 0.05 * jnp.eye(2), state.K_p, state.lam)
     before, after = (
         branch.measure((s, mu), model, T)["Delta_0"]
-        for s in (seeded, branch.relax(seeded, model, T, mu, 300))
+        for s in (seeded, branch.warm_start(seeded, model, T, mu, 300))
     )
     return after / before
 

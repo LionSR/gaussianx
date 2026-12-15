@@ -14,7 +14,7 @@ The same plateau explains why the archived [bands](bands.csv) and [clouds](cloud
 
 ## Reproduce the six vacuum probes
 
-From the FlowNGS root with the `figures` and `solvers` extras installed:
+From the FlowNGS root with the `benchmarks` extra installed:
 
 ```sh
 export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 JAX_PLATFORMS=cpu MPLBACKEND=Agg

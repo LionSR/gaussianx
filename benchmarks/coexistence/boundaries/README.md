@@ -78,7 +78,7 @@ From $L=40$ on, every zero including the soft point changes by less than $10^{-7
 
 ## Reproduction
 
-From the FlowNGS root with the `figures` extra. `--jobs` sets the number of worker processes; each cut is independent once its starting roots at $g=5$ are known.
+From the FlowNGS root with the `benchmarks` extra. `--jobs` sets the number of worker processes; each cut is independent once its starting roots at $g=5$ are known.
 
 ~~~sh
 export PYTHONPATH=src JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1

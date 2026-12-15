@@ -3,6 +3,7 @@
 from .._state import VariationalState
 from ..models.holstein import State as LangFirsov
 from ..transformations import Unitary as Unitary
+from ._base import boson_fields, fermion_field
 from .composite import DensityMoments as DensityMoments
 from .composite import NonGaussian, ProductGaussian
 from .gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
@@ -18,4 +19,6 @@ __all__ = [
     "ProductGaussian",
     "SpinSlater",
     "VariationalState",
+    "boson_fields",
+    "fermion_field",
 ]

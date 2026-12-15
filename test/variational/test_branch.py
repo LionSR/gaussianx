@@ -60,12 +60,12 @@ def test_charge_order_survives_a_pairing_seed():
         T, mu = 0.5, -4.8
         seed = two.initial_state(model, mu, pairing=0.0, staggered=1.0)
         _, row = branch.root(
-            (branch.relax(seed, model, T, mu), mu), model, T, mu, coordinate="mu"
+            (branch.warm_start(seed, model, T, mu), mu), model, T, mu, coordinate="mu"
         )
         assert branch.order(row) == "CDW" and row["filling"] < 0.51
         paired = two.initial_state(model, mu, pairing=1.0, staggered=1.0)
         relaxed = branch.measure(
-            (branch.relax(paired, model, T, mu, 400), mu), model, T
+            (branch.warm_start(paired, model, T, mu, 400), mu), model, T
         )
         assert branch.order(relaxed) == "CDW"
         assert_allclose(relaxed["free_energy"], row["free_energy"], rtol=0, atol=1e-10)

@@ -10,7 +10,7 @@ from jax import Array
 
 from ..gaussian import bosons, fermions
 from ..transformations import Unitary
-from ._base import _boson_fields, _EnergyState, _fermion_field, _gradient
+from ._base import _EnergyState, _gradient, boson_fields, fermion_field
 from .gaussian import BosonGaussian, FermionGaussian
 
 
@@ -65,8 +65,8 @@ class ProductGaussian(_EnergyState):
         )
 
     def _project(self, grad, *, real_time):
-        d, h_b = _boson_fields(grad.bosons)
-        h_f = _fermion_field(grad.fermions)
+        d, h_b = boson_fields(grad.bosons)
+        h_f = fermion_field(grad.fermions)
         b, f = self.bosons, self.fermions
         if real_time:
             d = bosons._apply_sigma(d, axis=0)

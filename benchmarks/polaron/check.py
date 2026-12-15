@@ -120,7 +120,7 @@ def quench():
                 state = step(state, 0.5 / steps, k, ssh)
             d, G = state
             drift = float(abs(E(d, G, k, 1.0, ssh) + 2 * np.cos(k)))
-            purity = float(jnp.max(abs(G @ sigma @ G - sigma)))
+            purity = float(bosons.purity_defect(G))
             mean, cov = llp.cloud(d, G)
             samples.append(np.r_[mean, np.diag(cov)[:n]])
         diff = np.max(abs(samples[0] - samples[1]))
