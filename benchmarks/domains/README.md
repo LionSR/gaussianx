@@ -1,6 +1,6 @@
 # Fig. 1(b): real-space states at fixed mean filling
 
-[Figure](domains.pdf) · [63 converged states](states.csv) · [site-resolved fields](sites.csv) · [lowest state of each case](lowest.csv)
+[Figure](domains.pdf) · [64 converged states](states.csv) · [site-resolved fields](sites.csv) · [lowest state of each case](lowest.csv)
 
 **At the point P of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(a), every non-uniform seed converges to a state with a checkerboard domain and a superconducting domain, as in the published panels.** On $20\times20$ the lowest states found lie $0.0223$ ($\nu=0.56$) and $0.0080$ ($\nu=0.60$) per site below the uniform superconductor and $0.0044$ and $0.0046$ above the bulk common tangent. That excess falls as $1/L$, which is the cost of a domain wall of about $0.046\,t$ per lattice spacing. **The shape of the domain is not determined**: states with different shapes differ by $10^{-3}$ or less and the lowest one changes with lattice size. The onsite pair amplitude reaches $0.28$, where the published colour bar ends near $0.35$.
 
@@ -67,7 +67,7 @@ The step is a dense $2L^2\times2L^2$ diagonalization. The uniform seed needs abo
 
 ## Limits
 
-- **Incomplete cases.** Random seed 2 at $L=24$, $\nu=0.60$ and random seeds 1–2 at $L=32$, $\nu=0.56$ had not finished when these tables were written. $L=32$, $\nu=0.60$ is omitted because only its diamond seed had finished.
+- **Incomplete cases.** Random seeds 1–2 at $L=32$, $\nu=0.56$ had not finished when these tables were written. $L=32$, $\nu=0.60$ is omitted because only its diamond seed had finished.
 - **Small lattices.** On $4\times4$ at $\nu=0.56$ a random seed does not converge in 40000 steps. The script reports such a case and omits it.
 - **Method.** A damped fixed-point iteration finds stationary states that are stable under the iteration. It does not enumerate stationary states and cannot rank shapes that differ by less than the seed spread.
 - **Scope.** One point $(g,T)$ and two fillings. The $10\times10$ zero-temperature panels of [1707.05902](https://arxiv.org/abs/1707.05902) Figs. 12–13 were not run with this solver.
