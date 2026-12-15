@@ -114,6 +114,18 @@ def _contractions(ref, lam, model):
     return G, V, dressed, a, n, D
 
 
+def _energy(ref, lam, model):
+    """Total E of the covariances and λ, without vacuum energy or sources."""
+    _, omega_b, g = model
+    _, V, dressed, _, n, D = _contractions(ref, lam, model)
+    return (
+        2 * jnp.sum(dressed * ref.rho)
+        + jnp.sum(V * D) / 2
+        - g**2 / omega_b * (n @ n)
+        + omega_b / 4 * (jnp.trace(ref.X + ref.P) - 2 * n.size)
+    )
+
+
 def observables(
     state: State, model: Model, T: float, mu: float | Array
 ) -> dict[str, Array]:
@@ -121,19 +133,15 @@ def observables(
 
     μ may be scalar or a flattened local field. E excludes vacuum energy
     and −∑ᵢ μᵢ nᵢ; Ω includes the latter. Delta_0, Delta_pi Fourier analyze
-    the onsite gap V_ii F_ii (Fig. 3), not the physically dressed pair.
+    the onsite gap V_ii F_ii (Fig. 3). `anomalous` is F_ii of the Gaussian
+    factor and `pair` the physical ⟨c_i↓ c_i↑⟩ with the polaron factor.
     """
     _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
     ref = reference(state, model, T)
-    G, V, dressed, a, n, D = _contractions(ref, state.lam, model)
+    G, V, _, a, n, D = _contractions(ref, state.lam, model)
     _, parity = _lattice(hopping)
-    E = (
-        2 * jnp.sum(dressed * ref.rho)
-        + jnp.sum(V * D) / 2
-        - g**2 / omega_b * (n @ n)
-        + omega_b / 4 * (jnp.trace(ref.X + ref.P) - 2 * n.size)
-    ) / n.size
+    E = _energy(ref, state.lam, model) / n.size
     S = ref.entropy / n.size
     Delta = jnp.diag(V) * jnp.diag(ref.F)
     return {
@@ -147,6 +155,7 @@ def observables(
         "Delta_0": Delta.mean(),
         "Delta_pi": jnp.mean(parity * Delta),
         "Delta_site": Delta,
+        "anomalous": jnp.diag(ref.F),
         "pair": jnp.exp(-2 * a) * jnp.diag(ref.F),
         "doublon": jnp.mean(jnp.diag(D) + n**2 - n) / 2,
         "Delta_x": -2 * (G @ n) / omega_b,
@@ -155,8 +164,8 @@ def observables(
 
 
 def _fields(ref, lam, model, mu):
+    """Derivatives of total E−μN_e: ½∂ρ, ½∂F, 4∂P and ∂λ; also preconditioner."""
     _check_mu(mu, model.hopping.size)
-    """Derivatives of total E−μN_e w.r.t. ρ, F, P and λ; also preconditioner."""
     omega_b, g = model.omega_b, model.g
     G, V, dressed, _, n, D = _contractions(ref, lam, model)
     h = dressed - V * ref.rho + jnp.diag(jnp.diag(V) / 2 - 2 * g**2 / omega_b * n - mu)
