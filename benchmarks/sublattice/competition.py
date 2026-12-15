@@ -3,17 +3,19 @@
 import sys
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 from numpy.testing import assert_allclose
-from scipy.optimize import brentq
 
-from flowngs import solvers
+from flowngs import dynamics, solvers
 from flowngs.models import holstein
 from flowngs.models.holstein import cdw
 from flowngs.models.holstein import sublattice as sub
 
 measure = jax.jit(sub.observables)
+SEEDS = {"pairing": 1.0}, {"pairing": 0.0, "staggered": 1.0}
+TOL = 1e-10
 
 
 def mixed_root(model, T, mu, sc, charge):
@@ -65,18 +67,26 @@ def check_symmetric(model, T, sc, charge):
 
 
 def branches(mu, model, T):
-    return (
-        sub.solve(model, T, mu, pairing=1.0),
-        sub.solve(model, T, mu, pairing=0.0, staggered=1.0),
-    )
+    return tuple(sub.solve(model, T, mu, **seed, tol=TOL) for seed in SEEDS)
 
 
 def difference(mu, model, T):
-    a, b = branches(mu, model, T)
-    return float(
-        measure(a[0], model, T, mu)["grand_potential"]
-        - measure(b[0], model, T, mu)["grand_potential"]
-    )
+    """Ω_SC − Ω_CDW of the same two fixed points, traceable; NaN if one stalls."""
+    omega = []
+    for seed in SEEDS:
+        state, _, residual, _ = dynamics.fixed_point(
+            sub.correction,
+            sub.initial_state(model, mu, **seed),
+            0.6,
+            TOL,
+            2000,
+            model,
+            T,
+            mu,
+        )
+        value = sub.observables(state, model, T, mu)["grand_potential"]
+        omega.append(jnp.where(residual <= TOL, value, jnp.nan))
+    return omega[0] - omega[1]
 
 
 def main():
@@ -94,7 +104,9 @@ def main():
     for L, T in [(4, 0.2), (10, 0.0)]:
         model = holstein.nearest_neighbor((L, L), 10.0, 5.0)
 
-        mu2 = brentq(difference, -4.8, -4.6, args=(model, T)) if T else -5.3
+        mu2 = (
+            solvers.zero(difference, -4.8, -4.6, model, T, xtol=2e-12)[0] if T else -5.3
+        )
         for mu in [-5.0, mu2]:
             sc, charge = branches(mu, model, T)
             results = {"SC": sc, "CDW": charge}

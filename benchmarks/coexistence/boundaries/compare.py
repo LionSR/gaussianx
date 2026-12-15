@@ -2,12 +2,13 @@
 
 from pathlib import Path
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
-from scipy.optimize import brentq
 
-from flowngs import plotting
+from flowngs import plotting, solvers
 
 HERE = Path(__file__).parent
 CRITERIA = ("g_increment", "g_tangent", "g_checkerboard")
@@ -110,6 +111,11 @@ def plot(cuts, heated):
     plotting.savepdf(fig, HERE / "fig1.pdf")
 
 
+def above(t, T, g, pairing):
+    """Uniform pairing temperature at the coupling of the tangent end, minus t."""
+    return jnp.interp(jnp.interp(t, T, g), *pairing) - t
+
+
 def summary(cuts, heated):
     """Print the extreme distances and where the uniform endpoint stops pairing."""
     # The two strokes share their first vertex.
@@ -121,7 +127,7 @@ def summary(cuts, heated):
     print(f"highest_minus_red: {d.min():+.6f} to {d.max():+.6f}, mean {d.mean():+.6f}")
     T, g = column(cuts, "g_tangent")
     pairing = column(heated, "T_pairing", "g")
-    meet = brentq(lambda t: np.interp(np.interp(t, T, g), *pairing) - t, 0.6, 0.75)
+    meet, _, _ = solvers.zero(above, 0.6, 0.75, T, g, pairing, xtol=2e-12)
     print(
         f"tangent end meets uniform pairing: g={np.interp(meet, T, g):.4f} T={meet:.4f}"
     )
@@ -132,4 +138,5 @@ if __name__ == "__main__":
     blue(cuts).to_csv(HERE / "blue.csv", index=False, lineterminator="\n")
     red(heated, cuts).to_csv(HERE / "red.csv", index=False, lineterminator="\n")
     plot(cuts, heated)
-    summary(cuts, heated)
+    with jax.enable_x64():
+        summary(cuts, heated)

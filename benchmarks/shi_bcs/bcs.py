@@ -1,15 +1,14 @@
 """Shi, Demler & Cirac Fig. 2: fixed-T Gaussian flow, ITVM and BCS. t = 1."""
 
+from functools import partial
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq
-from scipy.special import ellipkm1, roots_legendre
 
-from flowngs import plotting
+from flowngs import plotting, solvers
 from flowngs.dynamics import rk4_step, singlet_covariance, singlet_rhs
 from flowngs.gaussian.fermions import mode_entropy
 
@@ -32,34 +31,41 @@ def lattice(L=50):
 
 def continuum(n=128):
     # Even integrands: positive half of square-lattice DOS, xi = 4 x^4.
-    x, w = roots_legendre(n)
-    x = (1 + x) / 2
-    return 4 * x**4, w * 8 * x**3 * ellipkm1(x**8) / np.pi**2
+    # Gauss–Legendre rule from the Jacobi matrix of the recurrence.
+    k = jnp.arange(1, n)
+    off = k / jnp.sqrt(4 * k**2 - 1)
+    x, vectors = jnp.linalg.eigh(jnp.diag(off, 1) + jnp.diag(off, -1))
+    x, w = (1 + x) / 2, 2 * vectors[0] ** 2
+    # Complete elliptic integral K(1 − x⁸) = π / 2 AGM(1, x⁴), whose mean
+    # converges quadratically from any x⁴ above the smallest float.
+    a, b = jnp.ones_like(x), x**4
+    for _ in range(12):
+        a, b = (a + b) / 2, jnp.sqrt(a * b)
+    return 4 * x**4, w * 4 * x**3 / (jnp.pi * a)
 
 
 def instability(T, grid, gap=0.0):
     xi, w = grid
-    E = np.hypot(xi, gap)
-    occupation = np.ones_like(E) if T == 0 else np.tanh(E / (2 * T))
+    E = jnp.hypot(xi, gap)
+    safe = jnp.where(E > 0, E, 1.0)
     # The zero-energy limit of tanh(E / 2T) / (2E) is 1 / (4T).
-    response = np.full_like(E, 0.25 / T if T else np.inf)
-    np.divide(occupation, 2 * E, where=E > 0, out=response)
+    response = jnp.where(E > 0, jnp.tanh(safe / (2 * T)) / (2 * safe), 0.25 / T)
     return -U * (w @ response) - 1
 
 
+@jax.jit
+@partial(jax.vmap, in_axes=(0, None))
 def bcs(T, grid):
-    """Independent equilibrium reference: scalar gap equation and BdG potential."""
+    """Independent equilibrium reference: scalar gap equation and BdG potential.
+
+    Return the columns (gap, f) for a vector of temperatures.
+    """
     xi, w = grid
-    d = (
-        brentq(lambda d: instability(T, grid, d), 0, 2, xtol=1e-14)
-        if instability(T, grid) > 0
-        else 0.0
-    )
-    E = np.hypot(xi, d)
-    f = U / 4 - d * d / U - w @ E
-    if T:
-        f -= 2 * T * (w @ np.log1p(np.exp(-E / T)))
-    return d, f
+    d, _, _ = solvers.bracketed(lambda d: instability(T, grid, d), 0.0, 2.0, xtol=1e-14)
+    d = jnp.where(instability(T, grid) > 0, d, 0.0)
+    E = jnp.hypot(xi, d)
+    thermal = w @ jnp.log1p(jnp.exp(-E / jnp.where(T > 0, T, 1.0)))
+    return jnp.stack([d, U / 4 - d * d / U - w @ E - 2 * T * thermal])
 
 
 def rhs(q, xi, w, T, eps=0.0, U0=U):
@@ -141,7 +147,7 @@ def plot(T, flow, T_it, it, bulk):
     fig = Figure(figsize=(9.5, 4.1))
     a, b = fig.subplots(1, 2)
     t = np.unique(np.r_[np.linspace(0, 0.3, 601), np.linspace(0.205, 0.206, 101)])
-    ref = np.array([bcs(v, bulk) for v in t])
+    ref = bcs(t, bulk)
 
     def comparison(ax, i):
         shift = i * U / 4
@@ -229,19 +235,14 @@ def main():
     grid, bulk = lattice(), continuum()
     T = np.arange(61) / 200
     flow = np.array([relax(t, *grid) for t in T])
-    finite, limit = (np.array([bcs(t, g) for t in T]) for g in (grid, bulk))
+    finite, limit = (np.asarray(bcs(T, g)) for g in (grid, bulk))
     T_it = np.r_[T[T > 0.05][::-1], np.arange(500, 9, -1) / 10000]
     it = [np.asarray(imaginary(T_it, *grid, eps)[1]) for eps in (1e-8, 1e-12)]
     if not (np.isfinite(flow).all() and flow[:, 6].max() < 1e-13):
         raise RuntimeError("fixed-T integration failed")
-    for name, g in [("L=50", grid), ("bulk", bulk)]:
-        print(
-            name,
-            "Tc",
-            brentq(instability, 0.01, 0.5, args=(g,)),
-            "gap(0), f(0)",
-            *bcs(0, g),
-        )
+    for name, g, zero in [("L=50", grid, finite[0]), ("bulk", bulk, limit[0])]:
+        Tc, _, _ = solvers.zero(instability, 0.01, 0.5, g, xtol=2e-12)
+        print(name, "Tc", Tc, "gap(0), f(0)", *zero)
     print("max errors vs BCS L=50 (gap,f)", np.max(abs(flow[:, :2] - finite), axis=0))
     print("max finite-size differences", np.max(abs(limit - finite), axis=0))
     print("max speed, f increase", *flow[:, 5:].max(axis=0))

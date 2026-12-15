@@ -9,7 +9,8 @@ A projected equation, a minimum and a stationary branch are different problems. 
 | Find a stable self-consistent solution | Damped JAX fixed point | Check the undamped residual and the physical constraints. Small mixing can make a step small without approaching a root. |
 | Track a saddle or continue a root | `solvers.newton`: [Optimistix](https://docs.kidger.site/optimistix/) Newton steps with a backtracking search on the squared residual and [Lineax](https://docs.kidger.site/lineax/) GMRES on exact forward derivatives; `solvers.root` raises above the tolerance | Check the raw equations, number and signed order. Do not equate root-finding with minimization. The implicit adjoint reuses the same matrix-free solve. |
 | Differentiate a known stationary branch | `response.implicit_jvp`, JAX linearization and GMRES | Recompute the true linear residual, then compare with independently reoptimized neighbors. |
-| Find a bracketed scalar crossing | SciPy `brentq` on the host (to be replaced) | Check equality of the two grand potentials and distinct endpoint fillings. |
+| Find a bracketed scalar crossing | `solvers.bracketed`: Chandrupatla's search, compiled together with the function; `solvers.zero` raises without a root | Check equality of the two grand potentials and distinct endpoint fillings. The tolerance is on the abscissa: check the value separately. |
+| Find a scalar minimum in an interval | `solvers.minimum`: [Optimistix](https://docs.kidger.site/optimistix/) golden section, no derivatives | Re-solve at the minimum with the checked host routine. A flat minimum is located only to the square root of the noise in the value. |
 
 Install the optional packages and run the two comparisons from the repository root:
 
@@ -58,6 +59,28 @@ The error controller acts on the state, not the measured amplitude. Output inter
 At $50\times50$, $g=5$, $\omega_b=10$, take the mixed and uniform roots at $T=.2$, $\nu=.60$ per spin. For each, change the filling to .60002 or .601, or heat to .21. All six pairs of solutions agree to $3\times10^{-13}$ in the maximum component difference, in 0.3 to 0.7 s each on a laptop CPU for 20,001 unknowns. GMRES serves both the Newton steps and implicit differentiation; no dense matrix is formed. The line search is posed on the squared residual, whose implicit adjoint would solve with the squared Jacobian, so derivatives enter only through the final plain Newton steps. Forward and reverse derivatives of $\mu(\nu)$ agree to ten digits ($-6.932226017$ mixed, $1.593054929$ uniform).
 
 Continuing the mixed seed through .60002, .601 and .605 produced an instructive counterexample. At .605 the solver succeeded, the raw residual passed, **and the staggered order vanished**. The resulting fields agreed with independently seeded uniform SC. We stopped the mixed trace there. This is branch identification, not an equilibrium phase boundary.
+
+## Scalar crossings
+
+Each value of a crossing function is a self-consistent solve, so the count of evaluations is the cost. Optimistix offers bisection for a bracketed scalar root. [`solvers.bracketed`](../../src/flowngs/solvers.py) instead takes Chandrupatla's steps, inverse quadratic interpolation where it is safe and bisection elsewhere, in one `while_loop`: it is pure, runs under `jit` and `vmap`, and differentiates the root through `jax.lax.custom_root`. A value of NaN marks a lost branch and ends the search without a root.
+
+Evaluations on the stored calculations, with the tolerance on the abscissa in brackets:
+
+| Crossing | SciPy Brent | `solvers.bracketed` | Optimistix bisection |
+|---|---:|---:|---:|
+| [CDW–SC common tangent](../coexistence/tangent.py), $50\times50$, $\mu$ [$10^{-12}$] | 8 | 7 | 39 |
+| [Six tangents](../coexistence/cuts.py) [$5\times10^{-13}$] | 46 | 46 | |
+| [Soft checkerboard](../response/charge.py) in $\nu$, $g$ and the fixed $\Delta_\pi$ [$10^{-10}$, $10^{-11}$] | 6, 8, 6 | 7, 8, 6 | |
+| [Restricted tangent](../filling/cuts.py) [$10^{-9}$] | 10 | 9 | |
+| [Eight window edges](../sublattice/scans/scan.py), $10\times10$, $T=0$ [$10^{-12}$] | 49 | 52 | |
+| [Three criteria](../coexistence/boundaries/criteria.py), $20\times20$, $T=0.2$ and $0.5$ [$10^{-9}$, $10^{-11}$] | 50 | 49 | |
+| [BCS $T_c$](../shi_bcs/bcs.py), lattice and bulk [$2\times10^{-12}$] | 18, 18 | 10, 9 | |
+
+The roots agree within the stated tolerances. On the common tangent the compiled search takes 5.1 to 6.7 s against 5.6 to 6.6 s for Brent around host solves, measured alternately on a loaded machine, and bisection 35 s: the cost is the evaluations, not the search. Compiling the search with its two fixed points takes about 2 s once per function. For a triple root the count is 40, against 94 for Brent and 34 for bisection.
+
+A function that cannot be traced, because it raises, caches or continues a root with adaptive steps in Python, enters as `solvers.host(fun)`: a callback inside the same compiled search, about 0.1 s of compilation per new closure. The [boundary criteria](../coexistence/boundaries/criteria.py), the [soft temperatures](../coexistence/boundaries/transitions.py), the [window edges](../sublattice/scans/scan.py), the [restricted tangent](../filling/cuts.py) and the [polaron band minimum](../polaron/minimum.py) do this. An exception in the host function arrives as a `RuntimeError` quoting the original.
+
+**The scalar minimum is slower than before.** Golden section shortens the interval by a fixed factor: the [stiffness minimum](../response/charge.py) takes 27 evaluations and 26 s to $10^{-7}$ in $T$, against 10 evaluations and 10 s for SciPy's bounded Brent search with parabolic steps. Both return $K=0.000858521109$; the two temperatures differ by $3\times10^{-8}$. Optimistix 0.1 places the first golden-section point as if the interval started at zero, so `solvers.minimum` shifts the abscissa.
 
 ## Why a few small JAX loops remain
 
