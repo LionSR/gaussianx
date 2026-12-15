@@ -72,6 +72,10 @@ def test_doped_branch(pairing, staggered):
     data = two.observables(state, model, T, mu)
     assert data["filling"] > 0.5
     assert data["Delta_0" if pairing else "rho_s"] > 0.1
+    # At a fixed point the onsite gap is the zone average of the pair field.
+    pair_field, staggered_pair = two.zone(state.Delta)
+    assert_allclose(pair_field.mean(), data["Delta_0"], atol=1e-10, rtol=0)
+    assert_allclose(staggered_pair.mean(), data["Delta_pi"], atol=1e-10, rtol=0)
 
 
 def test_solver_guards():
@@ -186,3 +190,49 @@ def test_real_space_fixed_filling_limits(filling, seeds):
 
         with pytest.raises(RuntimeError, match="No fixed point"):
             sublattice.solve_at_filling(model, T, filling, start, guess, max_steps=3)
+
+
+def test_zone_unfolding():
+    model = holstein.nearest_neighbor((4, 6), omega_b=3.0, g=1.3)
+    T, mu = 0.7, -0.8
+    state = two.initial_state(model, mu, pairing=(0.6, 0.3), staggered=0.4)
+    # Nonstationary: both orders, asymmetric λ and a staggered phonon field,
+    # which needs a second update because K_p follows the previous λ.
+    for _ in range(2):
+        step, _, _ = two.correction(state, model, T, mu)
+        state = jax.tree.map(lambda a, b: a + 0.6 * b, state, step)
+    shape = model.hopping.shape
+    dense = _dense(state, shape)
+    ref = sublattice.reference(dense, model, T)
+
+    # Direct double Fourier transform of the unprojected real-space matrices.
+    coords = np.indices(shape).reshape(len(shape), -1)
+    k = 2 * np.pi * coords / np.array(shape)[:, None]
+    U = np.exp(1j * coords.T @ k) / np.sqrt(coords.shape[1])
+    Q = np.ravel_multi_index(np.array(shape)[:, None] // 2, shape)[0]
+    partner = np.ravel_multi_index(
+        (coords + coords[:, [Q]]) % np.array(shape)[:, None], shape
+    )
+
+    X, P = two.phonon_variances(state, model, T)
+    for blocks, matrix in [
+        (state.h, dense.h),
+        (state.Delta, dense.Delta),
+        (state.lam, dense.lam),
+        (X, ref.X),
+        (P, ref.P),
+    ]:
+        full = U.conj().T @ np.asarray(matrix) @ U
+        diagonal, staggered = two.zone(blocks)
+        assert_allclose(diagonal.ravel(), np.diag(full), atol=1e-12, rtol=0)
+        assert_allclose(
+            staggered.ravel(),
+            full[np.arange(len(partner)), partner],
+            atol=1e-12,
+            rtol=0,
+        )
+        # Nothing else survives the two-site translation symmetry.
+        full[np.arange(len(partner)), partner] = 0
+        assert_allclose(full - np.diag(np.diag(full)), 0, atol=1e-12)
+    assert abs(two.zone(state.Delta)[1]).max() > 1e-2
+    assert abs(two.zone(X)[1]).max() > 1e-6
