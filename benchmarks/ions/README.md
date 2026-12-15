@@ -62,16 +62,39 @@ The earlier version took one complex Pfaffian per interval by column elimination
 
 [solve.py](solve.py) · [ground.py](ground.py) · [small.py](small.py) · [compare.py](compare.py) · [digitize.py](digitize.py) · [panels](ground.pdf)
 
-The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ and a product of a phonon Gaussian and a fermionic Gaussian of the Jordan–Wigner fermions. The energy is [`ions.energy`](../../src/flowngs/models/ions.py): every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ carries its full string, evaluated as above. The fermionic reference is either a Slater determinant (orbitals through a QR factorization) or a paired state (a real Majorana rotation of a Slater covariance); $\Gamma_{pp}$ is the square of a free matrix, $\Gamma_{xx}=\Gamma_{pp}^{-1}$ and the displacement is eliminated exactly. L-BFGS minimizes the energy in this chart. **The result is a stationary point of one variational family, not a certified ground state.**
+The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ and a product of a phonon Gaussian and a fermionic Gaussian of the Jordan–Wigner fermions. The energy is [`ions.energy`](../../src/flowngs/models/ions.py): every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ carries its full string, evaluated as above. The fermionic reference is either a Slater determinant (orbitals through a QR factorization) or a paired state (a real Majorana rotation of a Slater covariance); $\Gamma_{pp}$ is the square of a free matrix, $\Gamma_{xx}=\Gamma_{pp}^{-1}$ and the displacement is eliminated exactly. L-BFGS minimizes the energy in this chart: [`minimizers.lbfgs`](../../src/flowngs/minimizers.py), Optax updates with a zoom line search in one compiled loop, see [the minimizer](#the-minimizer). **The result is a stationary point of one variational family, not a certified ground state.**
 
 ~~~sh
-JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.small                       # limits.csv, exact.csv, pairing.csv; 36 minutes on 16 cores
+JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.small                       # limits.csv, exact.csv, pairing.csv; 36 minutes on 16 cores with the earlier SciPy routines
 JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.ground --N 48 --N-e 12 --xi -2.1 --F-z 0.6 --paired --maxiter 2500 --output RESULTS/runs
 MPLBACKEND=Agg .venv/bin/python -B -m benchmarks.ions.compare --results RESULTS      # starts.csv, families.csv, energies.csv, sizes.csv, panels.csv, ground.pdf
 .venv/bin/python -B -m benchmarks.ions.digitize --figure SM_Figure3.pdf              # s3.csv; needs pymupdf and the arXiv source
 ~~~
 
-One 48-site point with ten starts takes one to seven hours on eight cores, so the points of the tables below ran as one Slurm array task each; `compare` reads every `RESULTS/*/*.csv` and the matching `.npz`.
+One 48-site point with ten starts took one to seven hours on eight cores, so the points of the tables below ran as one Slurm array task each; `compare` reads every `RESULTS/*/*.csv` and the matching `.npz`.
+
+### The minimizer
+
+**Every stored table of this section was produced by the earlier driver**: SciPy L-BFGS-B on the host, one device round trip per energy, and ARPACK for the truncated diagonalization. The scripts now run [`minimizers.lbfgs`](../../src/flowngs/minimizers.py) (30 curvature pairs) and the augmented-Lagrangian rounds of `solve.constrained` as compiled loops, and LOBPCG (`jax.experimental.sparse.linalg.lobpcg_standard`) on the matrix-free Hamiltonian. The tables were **not** regenerated. Re-run on a shared Apple M5 CPU, x64, same seeds:
+
+| Check | Stored (SciPy) | Compiled L-BFGS |
+|---|---|---|
+| Lowest of 15 Slater starts, all 18 rows of [exact.csv](exact.csv) | | energies within $2.5\times10^{-13}$; same number of distinct minima in every row |
+| Largest gradient of the lowest state, same rows | $5\times10^{-9}$ to $1.7\times10^{-6}$ | $1.4\times10^{-9}$ to $2.7\times10^{-8}$ |
+| Starts of those rows reaching $10^{-8}$ | | 267 of 270; the other three stop on rounding at $2.7$ to $7.3\times10^{-8}$ |
+| [limits.csv](limits.csv), three rows | | within $1.3\times10^{-14}$ |
+| [pairing.csv](pairing.csv), paired energy, four rows | gradients $6\times10^{-8}$ to $2.5\times10^{-6}$ | within $2\times10^{-7}$ at gradients below $10^{-8}$; the SciPy driver re-run differs from the stored rows by up to $4.5\times10^{-7}$, the multiplier loop stopping at a number mismatch of $10^{-6}$ |
+| 24 sites, $\xi=3$, $F_z=2$, `free` start: $E/2N$ | $8.326148912304$ at gradient $2.8\times10^{-6}$, 423 iterations | $8.326148912304$ ($6\times10^{-14}$ lower) at $9.1\times10^{-8}$, 549 iterations |
+| 48 sites, $\xi=-2.1$, $F_z=0.6$, `cdw` start at half shift: $E/2N$ | $-0.235367106826$ at $9.0\times10^{-8}$, 184 iterations | $-0.235367106826$ ($1.1\times10^{-14}$ lower) at $9.5\times10^{-8}$, 199 iterations |
+| Truncated exact energy, 4 sites at 16 and 24 levels, 6 sites at 10 levels and one row at 14 | ARPACK, tolerance $10^{-10}$ | LOBPCG within $4.4\times10^{-12}$ of the stored values |
+
+The SciPy column of the 24- and 48-site rows is that driver re-run on the same machine; it agrees with [starts.csv](starts.csv) to the stored digits, apart from the iteration count of the 24-site row (409 there). The three 24-site starts end within $10^{-12}$ of one another in $E/2N$ with either driver.
+
+- **Stopping.** The compiled loop ends at the requested gradient, at the iteration limit, or when a line search fails in rounding, and `converged` is true only in the first case. SciPy's flag was also true when the energy stopped changing, which is why stored rows have `converged = True` at gradients of $10^{-5}$. Optax accepts a step on the Hager–Zhang slope test where the energies no longer differ, so it reaches gradients one to two orders below the SciPy end points; it needs up to 53 trial steps per search, since the default of 20 fails in the stiff chain where steps near $10^{-6}$ are required.
+- **Different minima.** In the glassy row $(N,\xi,F_z)=(4,-2,1.6)$ both drivers find five distinct energies and the same lowest one, but the highest start ends at $-18.5451$ instead of $-18.4492$. Individual starts are not reproducible between drivers there; the lowest state is.
+- **Time.** Back-to-back runs on a CPU that other jobs kept busy, so read ratios. For the 15 starts of a short chain one iteration takes 0.38 ms instead of 1.5 ms at 4 sites, 0.49 instead of 1.9 at 6 and 0.71 instead of 3.0 at 8, because the host round trip was the cost; to convergence 0.35 s instead of 1.3 s, 0.42 instead of 1.6 and 2.4 instead of 7.8, at gradients ten to forty times smaller. The four paired rows take 18 s instead of 29 s. At 24 sites one iteration takes 14 to 19 ms instead of 20 to 22 ms and at 48 sites 146 instead of 161 ms: there the string kernel is the cost and the gain is small. The 24-site start runs 7.5 to 10 s instead of 8.6 to 9.3 s, since it continues past the energy plateau where SciPy stopped.
+- **Batches.** `ground --batch` runs all Slater starts of a point as one `vmap` of the loop, for an accelerator. On this CPU it is slower than the starts in turn (72 s against 28 s for the three 24-site starts above), because the batch iterates until its slowest start stops and LAPACK gains nothing from the extra axis. It was not run on a GPU.
+- **Exact reference.** LOBPCG with one vector needs 200 to 960 applications of the Hamiltonian and is two to seven times slower than ARPACK on these rows (4 sites, 24 levels: 3 to 12 s against 0.6 to 1.7 s; 6 sites, 10 levels: 31 to 145 s against 22 to 35 s; the row at 14 levels, 8 million amplitudes, took 118 s). JAX has no Lanczos eigensolver.
 
 ### Calibration from the source
 
@@ -102,9 +125,9 @@ The calibration is a reading of the figures, not of the original code. Two resid
 
 One particle and the atomic limit are exact. Three uncoupled particles are not: a Slater determinant of Jordan–Wigner fermions is not an eigenstate of the long-range $XY$ chain, whose strings make the fermions interact. That $0.5\%$ gap is the error of the fermionic Gaussian alone.
 
-[exact.csv](exact.csv) compares the lowest of ten Slater starts with a truncated diagonalization in the normal-mode basis (the uniform mode decouples at fixed number; the reference is variational in the cutoff, and `truncation` is the change from the coarser cutoff):
+[exact.csv](exact.csv) compares the lowest Slater start (five seeds at the full, half and zero polaron shift) with a truncated diagonalization in the normal-mode basis (the uniform mode decouples at fixed number; the reference is variational in the cutoff, and `truncation` is the change from the coarser cutoff):
 
-| $N$, $N_e$ | $\xi$ | $F_z$ | Exact | Truncation | Variational excess | Distinct minima of 10 starts |
+| $N$, $N_e$ | $\xi$ | $F_z$ | Exact | Truncation | Variational excess | Distinct minima of the starts |
 |---|---:|---:|---:|---:|---:|---:|
 | 4, 2 | $-2$ | 0.4 | $-3.07573$ | $<10^{-14}$ | 0.0044 | 1 |
 | 4, 2 | $-2$ | 0.8 | $-5.51835$ | $7\times10^{-12}$ | 0.0259 | 1 |
@@ -145,7 +168,7 @@ Each point starts from Slater frames `free` (lowest levels of the exchange matri
 | $\xi=3$, $\nu=1/2$, 24 and 48 sites | 57 | 37% | $6\times10^{-6}$ to $3\times10^{-5}$ | 0.017 |
 | $\xi=3$, $\nu=1/2$, 96 sites (1500 iterations) | 6 | 17% | $3\times10^{-5}$ | 0.025 |
 
-"Converged" means a largest gradient component below $10^{-7}$ within 2500 iterations; 85% of the 315 starts end below $10^{-4}$.
+"Converged" is the flag of SciPy L-BFGS-B at a requested gradient of $10^{-7}$ within 2500 iterations; it is also set when the energy stops changing, so some converged rows have a larger gradient. 85% of the 315 starts end below $10^{-4}$.
 
 - **Soft chain.** At $(1.6, 2.1)$ the ten Slater starts agree to $6\times10^{-4}$ in $E/2N$, and those with a gradient below $10^{-5}$ to $10^{-6}$. At $\xi=3$, $\nu=1/2$ the `free`, `cdw` and `ps` starts agree to $10^{-9}$ below the separation transition. The $\nu=1/4$ points of S3(b) were run from the `free` start **only**, so their start dependence is not tested.
 - **Stiff chain** ($\xi\le-2.1$) at intermediate and strong coupling: the landscape is glassy. At $\xi=-3$ each coupling gives five to seven distinct energies (to $10^{-5}$) with a spread of 0.009 to 0.033 in $E/2N$; at $(1.5,-2.1)$ all ten starts differ, spread 0.039. Each localized arrangement of the particles is its own minimum. Starts at half of the polaron shift find lower states than starts at the full shift, which freeze immediately (15 to 30 iterations). The lowest state reported is the lowest **found**, and a lower one may exist.
