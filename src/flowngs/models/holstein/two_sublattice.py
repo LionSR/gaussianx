@@ -108,27 +108,71 @@ def _phonon(k, beta, omega):
     return bosons.thermal_variance(beta * omega * scale) / scale
 
 
+def _modes(K_p, omega, T):
+    k, O = jnp.linalg.eigh(K_p)
+    scale = jnp.sqrt(k / omega)
+    D_b = 1 / jnp.where(T == 0, 1.0, T) * omega * scale
+    return O, scale, jnp.where(T == 0, 1.0, bosons.thermal_variance(D_b)), D_b
+
+
+def _spectral(O, values):
+    return (O * values[..., None, :]) @ O.mT
+
+
 def _reference(state, omega, T):
     e, U = jnp.linalg.eigh(_bdg(state))
     beta = 1 / jnp.where(T == 0, 1.0, T)
     r = jnp.where(T == 0, jnp.sign(e), _fermion(e, beta))
     rho, F = _densities((U[..., :2, :] * r[..., None, :]) @ U.mT)
-    k, O = jnp.linalg.eigh(state.K_p)
-    scale = jnp.sqrt(k / omega)
-    D_b = beta * omega * scale
-    nu = jnp.where(T == 0, 1.0, bosons.thermal_variance(D_b))
-    P = (O * (nu / scale)[..., None, :]) @ O.mT
+    O, scale, nu, D_b = _modes(state.K_p, omega, T)
     S = 2 * jnp.mean(fermions.mode_entropy(beta * e)) + jnp.mean(
         bosons.mode_entropy(D_b)
     )
     return _Reference(
         rho,
         F,
-        P,
+        _spectral(O, nu / scale),
         nu * (scale + 1 / scale),
         jnp.where(T == 0, 0.0, S),
         jnp.min(jnp.abs(e)),
     )
+
+
+def phonon_variances(state: State, model: Model, T: float) -> tuple[Array, Array]:
+    """Bloch blocks of the reference phonon variances X = Γ_xx and P = Γ_pp.
+
+    These belong to the Gaussian factor before the polaron transformation,
+    with vacuum value one and vanishing position–momentum block. Unfold
+    either with zone.
+    """
+    O, scale, nu, _ = _modes(state.K_p, model.omega_b, T)
+    return _spectral(O, nu * scale), _spectral(O, nu / scale)
+
+
+def zone(blocks: Array) -> tuple[Array, Array]:
+    """Unfold A,B Bloch blocks into A(k,k) and A(k,k+Q) on the full zone.
+
+    For a real-space matrix A_ij with the two-site translation symmetry,
+    A(k,k') = Σ_ij exp(−ik·i) A_ij exp(ik'·j)/N vanishes unless k' = k or
+    k + Q, Q = (π,...,π). Both parts are returned in FFT order with the
+    lattice shape, e.g. zone(state.Delta)[0] is the pair field Δ_k and
+    zone(state.h)[1] the staggered potential. The second part vanishes for
+    every k exactly when A is invariant under one-site translations.
+    """
+    one = jnp.ones(2, dtype=blocks.dtype)
+    sign = jnp.array([1, -1], dtype=blocks.dtype)
+    shifts = tuple(n // 2 for n in blocks.shape[1:-2])
+    axes = tuple(range(1, blocks.ndim - 2))
+
+    def unfold(left, right):
+        # A(k+Q) = σ_z A(k) σ_z supplies the other half of the zone.
+        first, other = (
+            jnp.einsum("a,...ab,b->...", s * left, blocks, s * right) / 2
+            for s in (one, sign)
+        )
+        return jnp.concatenate((first, jnp.roll(other, shifts, axes)))
+
+    return unfold(one, one), unfold(one, sign)
 
 
 def _contractions(rho, F, P, lam, model):
