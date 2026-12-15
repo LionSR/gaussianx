@@ -7,6 +7,7 @@ L_ij = C(t_j − t_i). One time-independent Hamiltonian acting exactly gives
 G = L; projected nonlinear dynamics need not.
 """
 
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -15,7 +16,6 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import tyro
-from scipy.signal import find_peaks
 
 from flowngs import driver, operator, plotting, vqs
 from flowngs.observable import spectra
@@ -64,45 +64,68 @@ class Window(NamedTuple):
 
 
 def window(gram, spacing):
+    gram = jnp.asarray(gram)
     m = len(gram)
-    lag = np.asarray(spectra.lag_matrix(jnp.asarray(gram[0])))
-    eig_lag = np.linalg.eigvalsh(lag) / m
-    w, from_lag = map(np.asarray, spectra.fejer(jnp.asarray(lag), spacing, n_fft=N_FFT))
-    _, from_gram = map(
-        np.asarray, spectra.fejer(jnp.asarray(gram), spacing, n_fft=N_FFT)
-    )
-    dw = w[1] - w[0]
+    lag = spectra.lag_matrix(gram[0])
+    eig_lag = jnp.linalg.eigvalsh(lag) / m
+    w, from_lag = spectra.fejer(lag, spacing, n_fft=N_FFT)
+    _, from_gram = spectra.fejer(gram, spacing, n_fft=N_FFT)
     summary = Window(
         m,
-        np.linalg.eigvalsh(gram)[0] / m,
-        eig_lag[0],
-        eig_lag[eig_lag < 0].sum(),
-        abs(gram - lag).max(),
-        np.linalg.norm(gram - lag) / m,
-        from_lag.min(),
-        np.maximum(-from_lag, 0).sum() * dw,
-        from_gram.min(),
+        *map(
+            float,
+            (
+                jnp.linalg.eigvalsh(gram)[0] / m,
+                eig_lag[0],
+                jnp.minimum(eig_lag, 0).sum(),
+                jnp.abs(gram - lag).max(),
+                jnp.linalg.norm(gram - lag) / m,
+                from_lag.min(),
+                jnp.maximum(-from_lag, 0).sum() * (w[1] - w[0]),
+                from_gram.min(),
+            ),
+        ),
     )
-    return summary, w, from_lag, from_gram
+    return summary, *map(np.asarray, (w, from_lag, from_gram))
 
 
-def lines(w, A, *, floor=0.01):
-    """Local maxima above `floor` of the tallest, with weights between the flanking minima."""
-    top, _ = find_peaks(A, height=floor * A.max())
-    low, _ = find_peaks(-A)
-    edges = np.r_[0, low, len(A) - 1]
-    rows = []
-    for i in top:
-        a, b = edges[edges < i].max(), edges[edges > i].min()
-        half = A[i] / 2
-        left = np.interp(half, A[a : i + 1], w[a : i + 1]) if A[a] < half else np.nan
-        right = (
-            np.interp(half, A[i : b + 1][::-1], w[i : b + 1][::-1])
-            if A[b] < half
-            else np.nan
-        )
-        rows.append((w[i], A[i], A[a : b + 1].sum() * (w[1] - w[0]), right - left))
-    return rows
+@partial(jax.jit, static_argnames="size")
+def _lines(w, A, floor, size):
+    """Rows of `lines` for the first `size` maxima, and the number of maxima. Pure."""
+    index = jnp.arange(len(A))
+    slope = jnp.diff(A)
+    # Strict extrema: a sample exceeds, or lies below, both neighbors.
+    peak = (slope[:-1] > 0) & (slope[1:] < 0) & (A[1:-1] >= floor * A.max())
+    low = jnp.pad((slope[:-1] < 0) & (slope[1:] > 0), 1)
+    (top,) = jnp.nonzero(jnp.pad(peak, 1), size=size, fill_value=0)
+    a = jax.lax.cummax(jnp.where(low, index, 0))[top]
+    b = jax.lax.cummin(jnp.where(low, index, len(A) - 1), reverse=True)[top]
+    half = A[top] / 2
+
+    @partial(jax.vmap, in_axes=(0, 0, 0, None))
+    def crossing(level, first, last, sign):
+        # sign · A increases from `first` to `last`; ±∞ outside keeps xp sorted.
+        inside = jnp.where(index > last, jnp.inf, sign * A)
+        return jnp.interp(sign * level, jnp.where(index < first, -jnp.inf, inside), w)
+
+    left = jnp.where(A[a] < half, crossing(half, a, top, 1.0), jnp.nan)
+    right = jnp.where(A[b] < half, crossing(half, top, b, -1.0), jnp.nan)
+    between = (index >= a[:, None]) & (index <= b[:, None])
+    weight = jnp.sum(between * A, axis=1) * (w[1] - w[0])
+    return jnp.stack((w[top], A[top], weight, right - left), axis=1), peak.sum()
+
+
+def lines(w, A, *, floor=0.01, size=256):
+    """Local maxima above `floor` of the tallest, with weights between the flanking minima.
+
+    Rows of (ω, height, weight, FWHM), at most `size` of them. The
+    half-height crossings are interpolated on the monotone flanks and are NaN
+    where a flank stays above half height.
+    """
+    rows, count = _lines(jnp.asarray(w), jnp.asarray(A), floor, size)
+    if count > size:
+        raise ValueError(f"{count} maxima exceed size={size}.")
+    return np.asarray(rows)[:count]
 
 
 def refine(H, state, duration, spacing, step):

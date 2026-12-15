@@ -3,8 +3,8 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.linalg import block_diag
 from numpy.testing import assert_allclose
-from scipy.linalg import block_diag
 
 from flowngs.gaussian import bosons, fermions
 from flowngs.models import holstein
