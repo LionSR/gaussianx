@@ -3,8 +3,8 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose as close
-from scipy.linalg import expm
 
 from flowngs import dynamics
 from flowngs.gaussian import bosons

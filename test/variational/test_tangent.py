@@ -7,7 +7,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
-from scipy import linalg
 
 from flowngs import driver, fermions, operator, transformations, vqs
 from flowngs.observable import tangent
@@ -242,8 +241,8 @@ def test_moving_frame_block_of_the_gram_matrix(bond):
     _, lin = bond
     reference = lin.state.reference
     nu = reference.fermions.Gamma_f[2, 2].real
-    gaussian = linalg.null_space(lin.basis[-2:])  # Tangents with dw = 0.
-    horizontal = linalg.null_space(gaussian.T @ lin.metric)
+    gaussian = tangent.null_space(lin.basis[-2:], 1e-12)  # Tangents with dw = 0.
+    horizontal = tangent.null_space(gaussian.T @ lin.metric, 1e-12)
     assert gaussian.shape[1] == 6 and horizontal.shape[1] == 2
     assert_allclose(gaussian.T @ lin.symplectic_form @ horizontal, 0, atol=1e-12)
     dw = np.linalg.inv(lin.basis[-2:] @ horizontal)
@@ -322,3 +321,23 @@ def test_projection_requires_a_kahler_tangent_space():
     skewed = replace(lin, mobility=np.diag([2.0, 3.0]))
     with pytest.raises(ValueError, match="Kähler"):
         _ = skewed.projected_hessian
+
+
+def test_pencil_and_subspace_kernels():
+    rng = np.random.default_rng(3)
+    A, B = rng.normal(size=(2, 3, 6, 6))
+    P, h = jnp.asarray(A - A.mT), jnp.asarray(B @ B.mT + jnp.eye(6))
+    w, v = jax.jit(jax.vmap(tangent.definite_pencil))(P, h)
+    assert_allclose(1j * P @ h @ v, v * w[:, None], atol=1e-12)
+    assert_allclose(
+        v.conj().mT @ h @ v, jnp.broadcast_to(jnp.eye(6), h.shape), atol=1e-12
+    )
+    assert_allclose(w, -w[:, ::-1], atol=1e-12)  # Ascending ± pairs.
+    # Not positive definite: NaN instead of an exception.
+    assert jnp.all(jnp.isnan(tangent.definite_pencil(P[0], h[0] - 5 * jnp.eye(6))[1]))
+    M = jnp.asarray(rng.normal(size=(5, 2)) @ rng.normal(size=(2, 7)))
+    Q, Z = tangent.column_space(M, 1e-10), tangent.null_space(M, 1e-10)
+    assert Q.shape == (5, 2) and Z.shape == (7, 5)
+    assert_allclose(Q @ (Q.T @ M), M, atol=1e-13)
+    assert_allclose(M @ Z, 0, atol=1e-13)
+    assert_allclose(Z.T @ Z, jnp.eye(5), atol=1e-13)
