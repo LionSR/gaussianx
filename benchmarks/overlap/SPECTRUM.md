@@ -63,17 +63,7 @@ Fine-run maximum energy drift was $4.32\times10^{-8}$ and maximum entrywise puri
 
 ## A phase-independent test before Fourier transformation
 
-[Four-time calculation](stationarity.py) · run `python -B benchmarks/overlap/stationarity.py`. Choose $t_i=0,0.08,0.16,0.24$ in units of $1/t_0$. Compare the actual Gram matrix $G_{ij}=\langle\psi(t_i)|\psi(t_j)\rangle$ with the Hermitian Toeplitz matrix $L_{ij}=C(t_j-t_i)$ assembled **only from the returns to the initial state**, with $C(-t)=C(t)^*$. One common time-independent Hamiltonian generating a unitary group on these states would imply $G=L$. The nonlinear variational trajectory need not obey that identity.
-
-For any positive semidefinite matrix $M$ the Schur product $M\circ M^*$ (entrywise squared modulus) is also positive semidefinite. Equivalently, if $M$ is a Gram matrix, this product is the Gram matrix of vectorized pure-state projectors. Therefore $q(M)=v^\mathsf{T} |M|^{\circ 2}v$ must be nonnegative for $v=(1,-3,3,-1)^\mathsf{T}$, regardless of scalar phases. This tests a necessary condition, not sufficiency.
-
-| Projected evolution | $q(G)$ | $q(L)$ | $\max \lvert G_{ij}-L_{ij}\rvert$ |
-|---|---:|---:|---:|
-| Passive two-mode squeezed control | +0.000549 | +0.000549 | $8.2\times10^{-12}$ |
-| SSH $g=1,k=0.88,N=8$ | +0.006211 | −0.002297 | 0.006866 |
-| SSH $g=1,k=0.88,N=50$ | +0.006211 | −0.002297 | 0.006866 |
-
-The SSH values coincide to the digits shown. Halving the RK4 step from 0.005 to 0.0025 changes either SSH score by less than $3.6\times10^{-9}$. Thus the returns already violate a necessary condition for a positive stationary spectral measure at these early times. Neither changing a scalar ket phase nor changing a Fourier window can remove that violation in the data. A power spectrum constructed from $G$ instead would be a different, two-time quantity. This result is about the variational approximation, not the exact SSH spectrum.
+Compare the actual Gram matrix $G_{ij}=\langle\psi(t_i)|\psi(t_j)\rangle$ with the Hermitian Toeplitz matrix $L_{ij}=C(t_j-t_i)$ assembled **only from the returns to the initial state**. One time-independent Hamiltonian generating a unitary group on these states would imply $G=L$ and $L\succeq0$. The projected trajectory obeys neither: $L$ has negative eigenvalues at every window and step tested, at $N=8$ and at $N=50$, while $G$ is positive by construction. Neither a scalar ket phase nor a Fourier window can remove that. See the [Gram-matrix analysis](GRAM.md) for the controls, the refinement tables and the separate two-time spectrum.
 
 ## Reproduce
 
