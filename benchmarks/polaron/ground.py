@@ -1,16 +1,18 @@
 """LLP benchmarks, 1707.05902 Sec. III. Run with --help for options."""
 
+from functools import partial
 from math import isqrt
 from pathlib import Path
 
 import jax
+import jax.numpy as jnp
+import lineax as lx
 import numpy as np
+import optimistix as optx
 import pandas as pd
 import tyro
-from scipy.linalg import cho_factor, cho_solve, eigvalsh
-from scipy.optimize import minimize
 
-from flowngs import operator, plotting
+from flowngs import minimizers, operator, plotting
 from flowngs.models import polaron as llp
 
 GTOL = 1e-8
@@ -18,34 +20,37 @@ MAXITER = 1000
 COLUMNS = ["E", "Z", "n_squeezed", "rhs_max", "purity_error", "hessian_min"]
 
 
-def scipy_solve(seed, k, g, ssh):
-    return minimize(
-        llp.stationary_value_and_grad,
-        np.asarray(seed),
-        args=(k, g, ssh),
-        jac=True,
-        method="L-BFGS-B",
-        options={"ftol": 1e-14, "gtol": GTOL, "maxiter": MAXITER, "maxls": 80},
+@jax.jit
+def minimize(seed, *sector):
+    """Compiled L-BFGS from one chart point; sector is (k, g, ssh[, ω, t₀])."""
+    return minimizers.lbfgs(
+        llp.stationary_energy, seed, *sector, gtol=GTOL, max_steps=MAXITER
     )
 
 
-def polish(x, k, g, ssh, steps=6):
-    """Cholesky Newton steps from a quasi-Newton end point.
+@partial(jax.jit, static_argnames="steps")
+def polish(x, *sector, steps=6):
+    """Cholesky Newton steps on the chart gradient from a quasi-Newton end point.
 
-    L-BFGS-B stops on its energy plateau with a gradient near 1e-7–1e-6, which
-    leaves the state undetermined at that gradient over the curvature. Return
-    the polished coordinates, the lowest Hessian eigenvalue and the largest
-    coordinate shift. The factorization fails at anything but a chart minimum.
+    A line search stops on its energy plateau with a gradient near 1e-8–1e-7,
+    which leaves the state undetermined at that gradient over the curvature.
+    Return the polished coordinates, the lowest Hessian eigenvalue, the
+    largest coordinate shift and whether the steps fell below 1e-13 in time.
+    Away from a chart minimum the factorization fails and everything is NaN.
     """
-    start = x = np.asarray(x)
-    for _ in range(steps):
-        _, grad = llp.stationary_value_and_grad(x, k, g, ssh)
-        hessian = np.asarray(llp.stationary_hessian(x, k, g, ssh))
-        step = cho_solve(cho_factor(hessian), np.asarray(grad))
-        x = x - step
-        if abs(step).max() < 1e-13:
-            break
-    return x, eigvalsh(hessian, subset_by_index=(0, 0))[0], abs(x - start).max()
+    newton = optx.Newton(0.0, 1e-13, optx.max_norm, linear_solver=lx.Cholesky())
+    found = optx.root_find(
+        lambda z, sector: jax.grad(llp.stationary_energy)(z, *sector),
+        newton,
+        x,
+        sector,
+        max_steps=steps,
+        throw=False,
+        tags=frozenset({lx.positive_semidefinite_tag}),
+    )
+    curvature = jnp.linalg.eigvalsh(llp.stationary_hessian(found.value, *sector))[0]
+    converged = found.result == optx.RESULTS.successful
+    return found.value, curvature, abs(found.value - x).max(), converged
 
 
 def physical(d, value, rhs=5e-5):
@@ -66,41 +71,41 @@ def status(success, valid):
     return f"FAILED solver={bool(success)} physical={bool(valid)}"
 
 
-def solve(H, seeds, *, observe=None, newton=True):
+def solve(H, seeds, *, newton=True):
     """Minimize from every named seed; all must pass before ranking.
 
     Return the winning chart coordinates, its row and one (name, energy) per
-    start. With newton=False the L-BFGS-B end points are kept (large rings,
+    start. With newton=False the L-BFGS end points are kept (large rings,
     where the dense Hessian is not affordable) and `hessian_min` is NaN.
+    The minimizer passes if it reached GTOL or its rounding plateau within
+    MAXITER searches; the physical checks do not depend on that rule.
     """
-    k, g, ssh = H.k, H.g, H.ssh
+    k, g, ssh = sector = H.k, H.g, H.ssh
     n = (isqrt(9 + 8 * next(iter(seeds.values())).size) - 3) // 2
     candidates = []
     for name, seed in seeds.items():
-        r = scipy_solve(seed, k, g, ssh)
-        if observe is not None:
-            observe(H, name, seed, r)
+        r = minimize(jnp.asarray(seed), *sector)
         x, curvature, shift = r.x, np.nan, 0.0
         if newton:
-            x, curvature, shift = polish(r.x, k, g, ssh)
-        value, gradient = llp.stationary_value_and_grad(x, k, g, ssh)
+            x, curvature, shift, _ = polish(r.x, *sector)
+        value, gradient = llp.stationary_value_and_grad(x, *sector)
         d = jax.device_get(llp.stationary_diagnostics(x, H))
-        grad = np.max(abs(gradient))
+        grad = abs(gradient).max()
+        stopped = r.converged | (r.steps < MAXITER)
         valid = (
             np.isfinite(grad)
             and np.isfinite(x).all()
             and physical(d, value, 1e-9 if newton else 5e-5)
         )
-        if observe is None:
-            print(
-                f"{n} {'SSH' if ssh else 'Holstein'} g={g:g} k={k:.6g} {name} "
-                f"{status(r.success, valid)} E={d.energy:.14g} Z={d.Z:.10g} "
-                f"grad={grad:.3g} rhs={d.rhs_max:.3g} purity={d.purity_error:.3g} "
-                f"hessian={curvature:.4g} shift={shift:.3g} "
-                f"dE={value - r.fun:.3g} nit={r.nit} {r.message}",
-                flush=True,
-            )
-        if not (r.success and valid):
+        print(
+            f"{n} {'SSH' if ssh else 'Holstein'} g={g:g} k={k:.6g} {name} "
+            f"{status(stopped, valid)} E={d.energy:.14g} Z={d.Z:.10g} "
+            f"grad={grad:.3g} rhs={d.rhs_max:.3g} purity={d.purity_error:.3g} "
+            f"hessian={curvature:.4g} shift={shift:.3g} "
+            f"dE={value - r.value:.3g} nit={r.steps} lbfgs_grad={r.gradient:.3g}",
+            flush=True,
+        )
+        if not (stopped and valid):
             raise RuntimeError(f"Seed {name} failed at {n=}, {H}")
         row = [d.energy, d.Z, d.n_squeezed, d.rhs_max, d.purity_error, curvature]
         candidates.append((float(value), name, x, row))
@@ -137,8 +142,8 @@ def cloud_columns(n):
     return ["i", "x", "p", "var_p", *[f"xx_{j}" for j in range(-n // 2, n - n // 2)]]
 
 
-def scan(n, output, pilot, *, observe=None):
-    """Only SciPy selects continuations. An observer sees each named input and result."""
+def scan(n, output, pilot):
+    """Vacuum and atomic starts, continued along k from the preceding sector."""
     rows, clouds = [], []
     for ssh in (False, True):
         for g in [1.0] if pilot else [0.5, 1.0, 1.5, 2.0]:
@@ -154,9 +159,7 @@ def scan(n, output, pilot, *, observe=None):
                     seeds["previous"] = previous
                 elif not ssh:
                     seeds["atomic"] = llp.stationary_seed(n, atomic_g=g)
-                previous, values, _ = solve(
-                    operator.Polaron(k, g, ssh), seeds, observe=observe
-                )
+                previous, values, _ = solve(operator.Polaron(k, g, ssh), seeds)
                 key = ["SSH" if ssh else "Holstein", g, k]
                 rows.append([*key, *values])
                 if output is not None and (ssh, g, k) in [
@@ -174,9 +177,7 @@ def scan(n, output, pilot, *, observe=None):
                 "vacuum": llp.stationary_seed(n),
                 "atomic": llp.stationary_seed(n, atomic_g=float(g)),
             }
-            _, values, _ = solve(
-                operator.Polaron(0.0, float(g)), seeds, observe=observe
-            )
+            _, values, _ = solve(operator.Polaron(0.0, float(g)), seeds)
             rows.append(["Holstein", g, 0.0, *values])
     if not pilot and output is not None:
         output.mkdir(exist_ok=True, parents=True)
