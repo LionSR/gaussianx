@@ -28,7 +28,7 @@ def orbitals(H, N_e: int, seed: str, rng) -> np.ndarray:
         "half": N - 2 * N_e + 2 * np.arange(N_e),
     }
     if seed == "free":
-        frame = np.linalg.eigh(np.asarray(H.hopping))[1][:, :N_e]
+        frame = np.asarray(jnp.linalg.eigh(H.hopping)[1][:, :N_e])
     elif seed == "random":
         frame = np.zeros((N, N_e))
     else:
@@ -53,6 +53,7 @@ def main(
     fractions: tuple[float, ...] = (1.0, 0.5),
     warm: Path | None = None,
     paired: bool = False,
+    batch: bool = False,
     gtol: float = 1e-7,
     maxiter: int = 20000,
     random_seed: int = 0,
@@ -73,6 +74,8 @@ def main(
         warm: an earlier <tag>.npz of the same size and filling to continue.
         paired: continue the lowest Slater state in the paired family at
             fixed mean number, from a random Majorana rotation of it.
+        batch: minimize all Slater starts in one vmapped loop. Meant for an
+            accelerator; the first files are written when the batch ends.
         gtol: largest gradient component at which L-BFGS stops.
         maxiter: L-BFGS iterations per start.
         random_seed: seed of the symmetry-breaking noise.
@@ -142,10 +145,15 @@ def main(
         )
 
     output.mkdir(parents=True, exist_ok=True)
-    for (seed, fraction), chart in starts.items():
-        start = perf_counter()
-        solution = solve.solve(H, chart, gtol=gtol, maxiter=maxiter)
+    start = perf_counter()
+    solutions = (
+        solve.solve_batch(H, list(starts.values()), gtol=gtol, maxiter=maxiter)
+        if batch
+        else (solve.solve(H, c, gtol=gtol, maxiter=maxiter) for c in starts.values())
+    )
+    for (seed, fraction), solution in zip(starts, solutions):
         seen = record(seed, fraction, solution, start)
+        start = start if batch else perf_counter()
         if best is None or solution.energy < best[0].energy:
             best = solution, seen
             save("", *best)
