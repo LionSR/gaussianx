@@ -24,15 +24,9 @@ def minimum(n, H):
 
 def newton(n, H):
     """Chart minimum from the atomic displacement by Cholesky Newton steps."""
-    z = np.asarray(llp.stationary_seed(n, atomic_g=H.g, omega=H.omega))
-    for _ in range(30):
-        _, grad = llp.stationary_value_and_grad(z, *H)
-        factor = jax.scipy.linalg.cho_factor(llp.stationary_hessian(z, *H))
-        step = np.asarray(jax.scipy.linalg.cho_solve(factor, grad))
-        z = z - step
-        if abs(step).max() < 1e-13:
-            break
-    else:
+    seed = llp.stationary_seed(n, atomic_g=H.g, omega=H.omega)
+    z, *_, converged = ground.polish(seed, *H, steps=30)
+    if not converged:
         raise RuntimeError(f"Newton did not converge at {H}")
     return llp.stationary_diagnostics(z, H)
 
