@@ -418,7 +418,8 @@ def test_runs_records_and_table_aggregation(tmp_path: Path):
     subset_rows = records(created[:2])
     assert len(subset_rows) == 2
 
-    # pandas DataFrame via table()
+    # Optional pandas DataFrame via table()
+    pytest.importorskip("pandas")
     df = table(root=tmp_path)
     assert len(df) == 3
     assert {"run", "N", "J", "solver.type", "energy", "diag.iter"}.issubset(
@@ -431,6 +432,7 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     """run_cli supports pure flags and leading TOML/JSON with overrides; __main__ inspects runs."""
+    pytest.importorskip("tyro")
     # 1. Pure CLI flags (including required field and Choice subcommand)
     parsed_flags = run_cli(
         RequiredFieldConfig,
