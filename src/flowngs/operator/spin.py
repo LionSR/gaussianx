@@ -95,6 +95,29 @@ class SpinHamiltonian:
         h_full = jnp.zeros((N, 3), dtype=J_zz.dtype) if h is None else jnp.asarray(h)
         return cls(J_full, h_full, pauli=pauli)
 
+    def __add__(self, other: "SpinHamiltonian") -> "SpinHamiltonian":
+        if not isinstance(other, SpinHamiltonian):
+            return NotImplemented
+        if self.pauli != other.pauli:
+            raise ValueError("Cannot add SpinHamiltonians with different pauli conventions.")
+        return SpinHamiltonian(self.J + other.J, self.h + other.h, pauli=self.pauli)
+
+    def __sub__(self, other: "SpinHamiltonian") -> "SpinHamiltonian":
+        if not isinstance(other, SpinHamiltonian):
+            return NotImplemented
+        if self.pauli != other.pauli:
+            raise ValueError("Cannot subtract SpinHamiltonians with different pauli conventions.")
+        return SpinHamiltonian(self.J - other.J, self.h - other.h, pauli=self.pauli)
+
+    def __neg__(self) -> "SpinHamiltonian":
+        return SpinHamiltonian(-self.J, -self.h, pauli=self.pauli)
+
+    def __mul__(self, scalar: float | Array) -> "SpinHamiltonian":
+        return SpinHamiltonian(scalar * self.J, scalar * self.h, pauli=self.pauli)
+
+    def __rmul__(self, scalar: float | Array) -> "SpinHamiltonian":
+        return self.__mul__(scalar)
+
     def energy(self, state) -> Array:
         scale = 2.0 if self.pauli else 1.0
         # 1. Product SpinCoherent or ThermalSpinCoherent:

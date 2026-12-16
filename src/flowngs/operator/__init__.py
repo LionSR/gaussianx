@@ -2,7 +2,7 @@
 
 from ..models.holstein import Model as Holstein
 from . import contraction, terms
-from .bose_hubbard import BoseHubbard
+from .bose_hubbard import BoseHubbard, BosePolaronRecoil
 from .coupled import DensityPhonon, InFrame, Polaron, SpinBoson
 from .hubbard import Hubbard, SlaterVariance
 from .quadratic import Harmonic, QuadraticFermion
@@ -12,6 +12,7 @@ from .terms import OperatorSum, OperatorWord
 
 __all__ = [
     "BoseHubbard",
+    "BosePolaronRecoil",
     "DensityPhonon",
     "Harmonic",
     "Holstein",
