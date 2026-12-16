@@ -1,0 +1,82 @@
+# Parity-Decoupled Quantum Impurity Models — Kondo, SC-Kondo & Anderson
+
+Reproductions of four parity-decoupled non-Gaussian variational quantum impurity papers using FlowNGS's reusable [`kondo_parity`](../../src/flowngs/models/kondo_parity.py) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/flowngs/transformations/parity.py) kernels:
+
+- **Ashida, Shi, Bañuls, Cirac & Demler**, *Solving quantum impurity problems in and out of equilibrium with variational approach* ([`arXiv:1801.05825`](https://arxiv.org/abs/1801.05825), PRL 121, 026805)
+- **Ashida, Shi, Bañuls, Cirac & Demler**, *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems* ([`arXiv:1802.03861`](https://arxiv.org/abs/1802.03861), PRB 98, 024103)
+- **Wei, Shi, Cirac & Demler**, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics* ([`arXiv:2501.05562`](https://arxiv.org/abs/2501.05562))
+- **Shi, Cirac & Demler**, *Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson–Holstein model* ([`arXiv:1904.00932`](https://arxiv.org/abs/1904.00932), pure Anderson limit $g = 0$)
+
+## Running the benchmarks
+
+From the repository root with `.[test,benchmarks]` installed:
+
+~~~sh
+# 0. Exact dense Fock-space ED verification (< 1e-12) and FlowNGS extension tests
+.venv/bin/pytest -v test/variational/test_kondo_parity.py test/variational/test_extensions.py
+
+# 1. Fig. 1 — Anisotropic Kondo QPT, Kondo cloud collapse, and Bethe Ansatz (~183 s)
+JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig1_kondo_qpt.py
+
+# 2. Fig. 2 — Real-time Kondo quench dynamics and FM->AFM crossover (~253 s)
+JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig2_kondo_quench.py
+
+# 3. Fig. 3 — Attractive-Hubbard SC-Kondo YSR transition, pi-shift & two-lead dual junction (~86 s)
+JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig3_sc_kondo_ysr.py
+
+# 4. Fig. 4 — Pure Anderson parity spin correlations and 3-peak Kondo spectral function (~19 s)
+JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig4_anderson_parity.py
+
+# Re-render any figure from saved CSVs (~1 s each)
+JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig1_kondo_qpt.py --plot-only
+JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig2_kondo_quench.py --plot-only
+JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig3_sc_kondo_ysr.py --plot-only
+JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig4_anderson_parity.py --plot-only
+~~~
+
+Tested on Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers live in [`src/flowngs/models/kondo_parity.py`](../../src/flowngs/models/kondo_parity.py), [`src/flowngs/transformations/parity.py`](../../src/flowngs/transformations/parity.py), and [`src/flowngs/gaussian/fermion_twist.py`](../../src/flowngs/gaussian/fermion_twist.py) with zero SciPy/Diffrax/Fermix dependencies.
+
+## Outputs
+
+| Figure | Data CSV | Target paper figures & scope | Wall time |
+|---|---|---|---|
+| [fig1_kondo_qpt_and_bethe.pdf](fig1_kondo_qpt_and_bethe.pdf) | [fig1_kondo_qpt.csv](fig1_kondo_qpt.csv) | (a) `1802` Fig. 3 QPT scan ($L=80$, $j_\perp=0.5$, $j_\parallel\in[-1,1]$: $E_{\rm var}-E_f$ and $m=\langle s^z_{\rm imp}\rangle$ vs Yosida); (b) `1801` Fig. 2 / `1802` Fig. 2 Kondo cloud collapse ($L=100$, $j\in[0.30,0.50]$, $\Sigma_\chi=-3/4$, $\xi_K\propto e^{1/j}$, $l^{-1}\to l^{-2}$); (c) `1802` Fig. 5 zero-$T$ $m(h_z/T_K)$ vs exact Bethe Ansatz Eq. (48) ($j=0.35,0.45$) | 183.2 s |
+| [fig2_kondo_quench.pdf](fig2_kondo_quench.pdf) | [fig2_kondo_quench.csv](fig2_kondo_quench.csv) | Real-time quench from $|\uparrow\rangle|\mathrm{FS}\rangle$ ($L=63$, 64 folded sites): (a) `1802` Fig. 4 SU(2) $j=\pm 0.35$ and anisotropic $(0.1,0.4),(-0.4,0.1)$ ($t\in[0,20]$); (b) `1801` Fig. 1(b) regimes I $(-0.5,0.2)$, II $(0.5,0.2)$, III $(-1.85,2.0)$ ($t\in[0,30]$); (c) `1801` Fig. 1(c) spatiotemporal $\chi^z_l(t)$ showing FM$\to$AFM crossover | 252.6 s |
+| [fig3_sc_kondo_ysr.pdf](fig3_sc_kondo_ysr.pdf) | [fig3_sc_kondo_ysr.csv](fig3_sc_kondo_ysr.csv) | `2501` `SpinParityDecoupling(mode="global_sc")` flagship: (a) Fig. 1(d) 1D YSR subgap energy $(E_s-E_d)/\Delta$ vs $J$ ($N=61$, $U\in\{1.6,2.0,2.4,3.2\}$) & $J_c(U)$ inset; (b) Fig. 2(a) 1D pairing $\Delta_j$ & $\chi_j$ at $U=2.0$ ($N=71$, doublet $J=1.6$ vs singlet $J=3.2$ global $\pi$-shift); (c) Fig. 5(b) two-lead dual $\pi$-junction (doublet $J=0.6$) vs $0$-junction (singlet $J=1.2$) ($L_{\rm lead}=30$, $U=2.0$) | 85.6 s |
+| [fig4_anderson_parity.pdf](fig4_anderson_parity.pdf) | [fig4_anderson_parity.csv](fig4_anderson_parity.csv) | `1904` `AndersonParity` ($g=0$, $\varepsilon_d=-0.5$, $N_{\rm bath}=61$ two-lead folded): (a–d) Fig. 3 SU(2)-symmetric $C_{x,y,z}(j)$ in Kondo $(U,\Gamma)=(1,0.16),(1,0.04)$ vs double-occ $(0.25,0.04),(0.05,0.04)$; (e–f) Fig. 4 spectral function $\mathcal{A}(\omega)$ showing 3-peak Kondo resonance vs single peak | 19.3 s |
+
+## Conventions, algorithmic design, and literature audit notes
+
+1. **Mode ordering & Nambu conventions:**
+   - FlowNGS `SpinParityDecoupling` orders modes as `(dn_0..dn_{L-1}, up_0..up_{L-1})` (whereas `1801`/`1802`/`2501` write `(up, down)`), with Nambu spinor $C = (c, c^\dagger)^T$ and covariance $\Gamma_f = \langle C C^\dagger \rangle$ ($\rho_{ab} = \langle c_a^\dagger c_b\rangle = \Gamma_f[n+a, n+b]$, $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle = U\Gamma_f[j, n+L+j]$).
+   - `AndersonParityHamiltonian` orders modes as `(f, dn_0..dn_{L-1}, up_0..up_{L-1})`.
+   - Every Hamiltonian, observable, and gradient is verified against dense Fock-space ED at $L = 2, 3$ to `< 1e-12` in [`test_kondo_parity.py`](../../test/variational/test_kondo_parity.py).
+2. **Magnetization conventions across papers:**
+   - `1801` Fig. 1(b) and `1802` Fig. 4 plot $\langle\sigma_{\rm imp}^z(t)\rangle \in [-1, 1]$ (`ParityKondoHamiltonian.impurity_mz`), matched in [fig2_kondo_quench.pdf](fig2_kondo_quench.pdf).
+   - `1802` Fig. 3(b) and Fig. 5 plot $m = \langle s_{\rm imp}^z\rangle = \langle\sigma_{\rm imp}^z\rangle/2 \in [0, 0.5]$ (`ParityKondoHamiltonian.impurity_sz`), matched in [fig1_kondo_qpt_and_bethe.pdf](fig1_kondo_qpt_and_bethe.pdf).
+3. **Exact algebraic & Riemannian speedups (zero approximation):**
+   - `fermion_parity_2pt` reduces `mode="spin_up"` and `AndersonParity` 2-point parity tables from $4L\times 4L$ complex skew Pfaffians to $2L\times 2L$ real skew matrices.
+   - `fermion_twisted_2pt_pair` exploits $B(-\alpha) = -D B(\alpha)^* D$ ($D=\mathrm{diag}(-I_n, I_n)$) to compute both $\pm\frac{\pi}{2}(N_\uparrow-N_\downarrow)$ twists of `mode="global_sc"` in a single pass.
+   - Whenever the skew matrix is block-off-diagonal (all real ground states $\Gamma_f \in \mathbb{R}^{2n\times 2n}$), `_fast_pf_and_adjugate` uses a division-free $O(m^3)$ SVD congruence (certified smooth through corank 2 and exact singular $\langle P\rangle = 0$), yielding a $50\times$–$500\times$ speedup over $4L\times 4L$ pivoted elimination.
+   - `solve_parity_ground(..., method="cayley_bb")` performs non-monotone Barzilai–Borwein imaginary-time descent along connected Bogoliubov Cayley geodesics with exact PH-symmetrized Newton–Schulz purification, preserving $\Gamma_f^2 = \Gamma_f$ and fermion parity $(-1)^{\hat N}$ to machine precision while converging $20\times$–$50\times$ faster than fixed-step RK4.
+4. **Verified literature discrepancies & nuances:**
+   - **`1802.03861` Eq. (48) Bethe Ansatz missing exponent:** The TeX of `1802` Eq. (48) omits the exponent $t$ on $\big[\frac{8}{\pi e}(T_K/h_z)^2\big]^t$ in the high-field integral branch. Restoring the exact Andrei–Lowenstein (1981) exponent `^t` with $t=u^4$ desingularization on $[0,1]$ and Euler acceleration on the alternating unit panels yields 14-digit continuity across $x_c = \sqrt{8/(\pi e)}$ and reproduces `1802` Fig. 5 to three figures.
+   - **`2501.05562` Fig. 1(d) strong-$U$ ($U = 3.2$) soliton vs reflection-even singlet branch:** At half-filling $\mu = -U/2$ ($h_{jj} = +U/2$), even bath fermion parity maps to the doublet ($\langle S^2\rangle = 3/4$) and odd bath fermion parity maps to the singlet ($\langle S^2\rangle = 0$). At $U = 3.2$ ($\Delta \approx 1.054$, short coherence length $\xi_{\rm SC} \sim 1.5$), initializing the odd-parity sector in the reflection-even $0$-phase state ($\Delta_{j\ne 0} > 0, \Delta_0 < 0$) reproduces the published `2501` Fig. 1(d) curve to three figures: $(E_s - E_d)/\Delta = +0.834$ at $J = 0.4$ and $J_c = 2.726$ (published $2.73$). However, the global $\pi$-kink soliton singlet ($\Delta_{j<0} > 0, \Delta_0 = 0, \Delta_{j>0} < 0$, approaching the TLLM soliton energy $\frac{2}{\pi}\Delta \approx 0.637\Delta$ at small $J$) has **strictly lower variational energy** by $0.07$–$0.16\,\Delta$ across all $J$, shifting the true variational transition to $J_c(3.2) = 2.551$. For $U \in \{1.6, 2.0, 2.4\}$, both branches coincide with the $\pi$-kink ground state ($J_c = 1.701, 1.911, 2.129$ at $N = 61$).
+   - **`1904.00932` Anderson finite-size singlet sector & branch continuation:** On an odd-length bath $N_{\rm bath}$ (even total particle number $N_{\rm bath} + 1$), the spin-singlet parity sector is $\gamma = (-1)^{(N_{\rm bath}-1)/2}$ ($+1$ for $N_{\rm bath}=61$). Because the finite-size level spacing at $N_{\rm bath}=61$ exceeds $T_K$ at $(U, \Gamma) = (1, 0.04)$, a cold-start relaxation can fall into a symmetry-broken magnetic minimum ($m_z \approx 0.78$); adiabatic continuation from $\Gamma = 0.16 \to 0.08 \to 0.04$ stays cleanly on the exact $m_z = 0$ Kondo singlet branch, recovering both `1904` Fig. 3(b) and the symmetric 3-peak Kondo spectral function of Fig. 4(a). Using the exact operator identity $P_z(1 - f^\dagger f) = \frac{1}{2}(P_z + P_{zf})$ evaluates $C_y, C_z$ division-free in two real parity calls.
+
+## Quantitative verification against published anchors
+
+| Benchmark / Observable | Published anchor | FlowNGS result | Notes |
+|---|---|---|---|
+| `1802` Fig. 3(a) $E_{\rm var}-E_f$ at $j_\parallel = -1, -0.4, 0, +1$ ($j_\perp=0.5$) | $\approx -0.55,\,-0.22,\,-0.42,\,-1.66$ | $-0.5443,\,-0.2168,\,-0.4511,\,-1.6693$ | $L=80$ (161 unfolded sites), beats Yosida across full scan |
+| `1802` Fig. 3(b) $m=\langle s^z_{\rm imp}\rangle$ at $j_\parallel=-1, -0.25, +1$ | $\approx 0.495,\,0.25,\,0$ | $0.4950,\,0.2498,\,0.0000$ | Captures exact NGS residual magnetization drop near $j_\parallel \approx -0.2$ |
+| `1801` Fig. 2 sum rule $\Sigma_\chi$ ($j=0.30..0.50$, $L=100$) | $-3/4$ (error $<0.5\%$) | $-0.7483$ to $-0.7494$ ($0.08\%$–$0.23\%$) | Universal collapse $l^{-1}\to l^{-2}$ and $\xi_K \propto e^{1.03/j}$ |
+| `1802` Fig. 5 $m(h_z/T_K=3.0)$: BA / $j=0.35$ / $j=0.45$ | $\approx 0.318$ / $0.353$ / $0.384$ | $0.3173$ / $0.3583$ / $0.3862$ | $T_K = 0.2132\,(j=0.35)$, $0.5144\,(j=0.45)$ from $\chi_0 = 1/(4T_K)$ |
+| `1802` Fig. 4(a) AFM $j=+0.35$ $\langle\sigma^z_{\rm imp}(t)\rangle$ at $t=2,5,10,20$ | $\approx 0.34,\,0.16,\,0.05,\,\to 0$ | $0.3376,\,0.1482,\,0.0461,\,0.0009$ | $\max|\Delta E| = 5.2\times 10^{-7}$ ($L=63$, $dt=0.05$) |
+| `1802` Fig. 4(a) FM $j=-0.35$ plateau | $\approx 0.88$ | $0.870$–$0.880$ | Bandwidth oscillation period $2\pi/(4t_h)=\pi/2$ |
+| `1801` Fig. 1(b) Regime III $(-1.85, 2.0)$ dip & crossover | Dip to $-0.20$ at $t\approx 1.5$ | $\min\langle\sigma^z\rangle = -0.2054$ at $t = 1.50$ | Panel (c) shows clear FM$\to$AFM flip at $l=0$ around $t\approx 18$ |
+| `2501` Fig. 1(d) $J_c(U)$ for $U = 1.6, 2.0, 2.4, 3.2$ | $\approx 1.80,\,1.90,\,2.15,\,2.73$ | $1.701,\,1.911,\,2.129,\,2.551^*$ | $N=61$; $^*$reflection-even branch gives $J_c(3.2)=2.726$, $\pi$-kink lowers energy |
+| `2501` Fig. 2(a) $U=2.0$ 1D doublet ($J=1.6$) vs singlet ($J=3.2$) | $\Sigma_\chi\approx -0.045$ vs $-3/4$; $\pi$-shift $\Delta_0=0$ | $\Sigma_\chi = -0.0475$ vs $-0.7499$; $\Delta_{\mp 5}=\pm 0.350$, $\Delta_0 = 0.0000$ | $N=71$, exact parity $P=\pm 1.000$ and half-filling $\langle N\rangle = 71.000$ |
+| `2501` Fig. 5(b) two-lead $U=2.0$ doublet ($J=0.6$) vs singlet ($J=1.2$) | Dual $\pi$-junc ($\Delta_{\pm 1}\approx\mp 0.48$) vs $0$-junc ($\Delta_{\pm 1}\approx +0.15$) | $\pi$-junc wins ($\Delta E=-0.029$, $\Delta_{\pm 1}=\mp 0.481$) vs $0$-junc ($\Delta_{\pm 1}=+0.147$) | $L_{\rm lead}=30$ ($N=60$) |
+| `1904` Fig. 3 $C_\alpha(j=1)$ for (a, b, c, d) | $\approx -0.042, -0.025, -7.6\times 10^{-3}, -4.6\times 10^{-3}$ | $-0.0412, -0.0226, -8.88\times 10^{-3}, -5.25\times 10^{-3}$ | $N_{\rm bath}=61$, exact $C_y=C_z$, $\max|C_x-C_y| \le 1.4\times 10^{-3}$ |
+| `1904` Fig. 4 $\mathcal{A}(\omega)$ Kondo ($U=1$) vs double-occ ($U=0.05$) | 3-peak Kondo + Hubbard vs single peak at $\varepsilon_d=-0.5$ | 3 peaks ($\omega=0, \pm 0.65$; $A_{\max}=3.19$) vs 1 peak ($\omega=-0.46$; $A_{\max}=6.20$) | Spectral sum rule $\int\mathcal{A}(\omega)\,d\omega = 0.9972$ on both |

@@ -24,29 +24,11 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax.flatten_util import ravel_pytree
 from jax.scipy.linalg import solve_triangular
 
 from ..gaussian import bosons
+from ..geometry.tangent import TangentGeometry, real_chart
 from ..vqs import boson_fields, fermion_field
-
-
-def real_chart(state):
-    """Return real coordinates of all leaves and the inverse map to the PyTree.
-
-    A complex leaf contributes its real part followed by its imaginary part.
-    """
-    leaves, treedef = jax.tree.flatten(state)
-    complex_leaf = [jnp.iscomplexobj(x) for x in leaves]
-    parts = [(x.real, x.imag) if c else (x,) for x, c in zip(leaves, complex_leaf)]
-    flat, unravel = ravel_pytree(parts)
-
-    def restore(x):
-        return treedef.unflatten(
-            [p[0] + 1j * p[1] if c else p[0] for p, c in zip(unravel(x), complex_leaf)]
-        )
-
-    return flat, restore
 
 
 def _rank(s, rtol):
@@ -149,18 +131,16 @@ class Linearization[S]:
         return -self.mobility @ self.symplectic_form
 
     @cached_property
+    def geometry(self) -> TangentGeometry:
+        """Intrinsic non-Kähler tangent geometry ``(g, ω)`` on the physical tangent space."""
+        return TangentGeometry(self.metric, self.symplectic_form)
+
+    @cached_property
     def kahler_defect(self):
         """Coordinate-invariant max |1 − c_k²| from singular values c_k of g^{-1/2} ω g^{-1/2}."""
-        g = 0.5 * (self.metric + self.metric.T)
-        if g.shape[0] == 0:
+        if self.metric.shape[0] == 0:
             return 0.0
-        eigvals, U = jnp.linalg.eigh(g)
-        pos = eigvals > 1e-14 * jnp.max(eigvals, initial=0.0)
-        inv_sqrt = jnp.where(pos, 1.0 / jnp.sqrt(jnp.where(pos, eigvals, 1.0)), 0.0)
-        W = U * inv_sqrt
-        omega_tilde = W.T @ self.symplectic_form @ W
-        c = jnp.linalg.svd(omega_tilde, compute_uv=False)
-        return float(jnp.max(jnp.abs(1.0 - c * c), initial=0.0))
+        return float(self.geometry.kahler_defect(rtol_g=1e-14))
 
     @cached_property
     def _energy_form(self):

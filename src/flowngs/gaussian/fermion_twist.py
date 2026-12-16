@@ -10,11 +10,101 @@ bordered Pfaffian (2012.12162 / 1707.05902), backed by `pfaffian.pf` and
 3rd derivatives even at exact zero overlap Pf(B) = 0).
 """
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
 from .fermions import majorana_covariance
-from .pfaffian import pf, pf_and_adjugate
+from .pfaffian import _adj_from_congruence, _d2G_T0, _dG_T0, pf, pf_and_adjugate
+
+
+def _svd_block_congruence(K: Array) -> tuple[Array, Array, Array]:
+    """For 2m×2m block-off-diagonal skew A = [[0, K], [-K^T, 0]], return (t, L, inv_det_L)."""
+    m = K.shape[-1]
+    U, s, Vh = jnp.linalg.svd(K, full_matrices=False)
+    n = 2 * m
+    L = jnp.zeros((n, n), dtype=K.dtype)
+    L = L.at[0::2, :m].set(U.conj().T)
+    L = L.at[1::2, m:].set(jnp.conj(Vh))
+    perm_sign = -1.0 if ((m * (m - 1)) // 2) % 2 else 1.0
+    inv_det_L = perm_sign * jnp.linalg.det(U @ Vh)
+    return s.astype(K.dtype), L, inv_det_L
+
+
+def _block_skew_parts(A: Array) -> tuple[Array, Array]:
+    m = A.shape[-1] // 2
+    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
+    return _adj_from_congruence(t, L, inv_det_L)
+
+
+def _block_skew_d1_impl(A: Array, dA: Array) -> tuple[Array, Array]:
+    m = A.shape[-1] // 2
+    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
+    F = L @ dA @ L.T
+    dG = inv_det_L * (L.T @ _dG_T0(t, F) @ L)
+    _, G = _adj_from_congruence(t, L, inv_det_L)
+    return 0.5 * jnp.sum(G.mT * dA), dG
+
+
+@jax.custom_jvp
+def _block_skew_d1(A: Array, dA: Array) -> tuple[Array, Array]:
+    return _block_skew_d1_impl(A, dA)
+
+
+@_block_skew_d1.defjvp
+def _block_skew_d1_jvp(primals, tangents):
+    A, dA1 = primals
+    dA2, ddA1 = tangents
+    m = A.shape[-1] // 2
+    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
+    F1, F2, Fd = L @ dA1 @ L.T, L @ dA2 @ L.T, L @ ddA1 @ L.T
+    dG1 = inv_det_L * (L.T @ _dG_T0(t, F1) @ L)
+    dG2 = inv_det_L * (L.T @ _dG_T0(t, F2) @ L)
+    _, G = _adj_from_congruence(t, L, inv_det_L)
+    dval1 = 0.5 * jnp.sum(G.mT * dA1)
+    ddval = 0.5 * jnp.sum(dG2.mT * dA1) + 0.5 * jnp.sum(G.mT * ddA1)
+    ddG = inv_det_L * (L.T @ (_d2G_T0(t, F1, F2) + _dG_T0(t, Fd)) @ L)
+    return (dval1, dG1), (ddval, ddG)
+
+
+def _is_block_offdiag(A: Array) -> Array:
+    m = A.shape[-1] // 2
+    diag_max = jnp.maximum(jnp.max(jnp.abs(A[:m, :m])), jnp.max(jnp.abs(A[m:, m:])))
+    off_scale = jnp.maximum(jnp.asarray(1.0, dtype=diag_max.dtype), jnp.max(jnp.abs(A[:m, m:])))
+    return diag_max <= 1.0e-14 * off_scale
+
+
+@jax.custom_jvp
+def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
+    """Exact (Pf(A), G(A)) using O(m^3) SVD when A is block-off-diagonal, else pf_and_adjugate."""
+    n = A.shape[-1]
+    if n == 0 or n % 2 != 0:
+        return pf_and_adjugate(A)
+    upper = jnp.triu(A, 1)
+    A_skew = upper - upper.mT
+    return jax.lax.cond(_is_block_offdiag(A_skew), _block_skew_parts, pf_and_adjugate, A_skew)
+
+
+@_fast_pf_and_adjugate.defjvp
+def _fast_pf_and_adjugate_jvp(primals, tangents):
+    (A,), (dA,) = primals, tangents
+    n = A.shape[-1]
+    if n == 0 or n % 2 != 0:
+        return jax.jvp(pf_and_adjugate, (A,), (dA,))
+    upper = jnp.triu(A, 1)
+    A_skew = upper - upper.mT
+    du = jnp.triu(dA, 1)
+    dA_skew = du - du.mT
+    cond = _is_block_offdiag(A_skew)
+    primal_out = jax.lax.cond(cond, _block_skew_parts, pf_and_adjugate, A_skew)
+    tangent_out = jax.lax.cond(
+        cond,
+        _block_skew_d1,
+        lambda a, da: jax.jvp(pf_and_adjugate, (a,), (da,))[1],
+        A_skew,
+        dA_skew,
+    )
+    return primal_out, tangent_out
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
@@ -141,7 +231,7 @@ def fermion_twisted_2pt(
 
     N = Gamma_m.shape[-1] // 2
     B, s_vec, perm_sign = _twist_kernel(Gamma_m, alpha)
-    pf_B, G_B = pf_and_adjugate(B)
+    pf_B, G_B = _fast_pf_and_adjugate(B) if B.ndim == 2 else pf_and_adjugate(B)
     I_m_iG = jnp.eye(2 * N, dtype=B.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B.dtype)
 
     L1 = jnp.asarray(rows_left, dtype=B.dtype)
@@ -157,6 +247,97 @@ def fermion_twisted_2pt(
     W12 = L1 @ I_m_iG @ L2.T  # (m1, m2)
     out = perm_sign * (W12 * pf_B + P1.T @ G_B @ P2)
     return out[0, 0] if single else out
+
+
+def fermion_parity_2pt(
+    Gamma: Array,
+    subset: Array | tuple[int, ...] | list[int],
+    rows_left: Array,
+    rows_right: Array,
+    *,
+    is_majorana: bool = True,
+) -> tuple[Array, Array]:
+    """Exact reduced 2|S|×2|S| real-skew (⟨P_S⟩_G, ⟨P_S L_a R_b⟩_G) for P_S = exp(i π ∑_{j∈S} n_j).
+
+    Reduces the core Pfaffian and adjugate from 4N×4N complex to 2|S|×2|S| real
+    (and further to |S|×|S| real SVD whenever Γ_{m,SS} is block-off-diagonal),
+    exact and smooth through singular ⟨P_S⟩ = 0 for pure and thermal states.
+    """
+    Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
+    N = Gamma_m.shape[-1] // 2
+    idx_m = jnp.asarray(subset, dtype=jnp.int32)
+    s = idx_m.shape[0]
+    idx_2 = jnp.concatenate([idx_m, idx_m + N])
+    A_S = Gamma_m[idx_2][:, idx_2]  # real 2|S|×2|S| skew matrix
+    pf_S, G_S = _fast_pf_and_adjugate(A_S)
+    sign_S = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
+    p_val = sign_S * pf_S
+
+    cdtype = jnp.result_type(Gamma_m, rows_left, rows_right, 1j)
+    I_m_iG = jnp.eye(2 * N, dtype=cdtype) - 1j * jnp.asarray(Gamma_m, dtype=cdtype)
+    L1 = jnp.asarray(rows_left, dtype=cdtype)
+    L2 = jnp.asarray(rows_right, dtype=cdtype)
+    single = L1.ndim == 1 and L2.ndim == 1
+    if L1.ndim == 1:
+        L1 = L1[None, :]
+    if L2.ndim == 1:
+        L2 = L2[None, :]
+
+    P1 = (I_m_iG @ L1.T)[idx_2, :]  # (2|S|, m1)
+    P2 = (I_m_iG @ L2.T)[idx_2, :]  # (2|S|, m2)
+    W12 = L1 @ I_m_iG @ L2.T
+    out = sign_S * (W12 * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
+    return p_val, (out[0, 0] if single else out)
+
+
+def fermion_twisted_2pt_pair(
+    Gamma: Array,
+    alpha: Array,
+    rows_left: Array,
+    rows_right: Array,
+    *,
+    is_majorana: bool = True,
+) -> tuple[Array, Array, Array, Array]:
+    """Evaluate BOTH +α and −α twisted (⟨e^{±i α·n}⟩, ⟨e^{±i α·n} L_a R_b⟩) in ONE Pfaffian pass.
+
+    Uses the exact symmetry B(−α) = −D B(α)* D (D = diag(−I_N, +I_N)) for real Γ_m
+    and real α, so Pf(B(−α)) = Pf(B(α))* and G(B(−α)) = −D G(B(α))* D.
+    """
+    Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
+    N = Gamma_m.shape[-1] // 2
+    B_p, s_p, perm_sign = _twist_kernel(Gamma_m, alpha)
+    pf_p, G_p = _fast_pf_and_adjugate(B_p)
+    D = jnp.concatenate([-jnp.ones(N, dtype=Gamma_m.dtype), jnp.ones(N, dtype=Gamma_m.dtype)])
+    pf_m = jnp.conj(pf_p)
+    G_m = -(D[:, None] * jnp.conj(G_p) * D[None, :])
+    s_m = D * jnp.conj(s_p)
+
+    I_m_iG = jnp.eye(2 * N, dtype=B_p.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B_p.dtype)
+    L1 = jnp.asarray(rows_left, dtype=B_p.dtype)
+    L2 = jnp.asarray(rows_right, dtype=B_p.dtype)
+    single = L1.ndim == 1 and L2.ndim == 1
+    if L1.ndim == 1:
+        L1 = L1[None, :]
+    if L2.ndim == 1:
+        L2 = L2[None, :]
+
+    M1 = I_m_iG @ L1.T
+    M2 = I_m_iG @ L2.T
+    W12 = L1 @ M2
+
+    P1_p = M1 * s_p[:, None]
+    P2_p = M2 * s_p[:, None]
+    out_p = perm_sign * (W12 * pf_p + P1_p.T @ G_p @ P2_p)
+
+    P1_m = M1 * s_m[:, None]
+    P2_m = M2 * s_m[:, None]
+    out_m = perm_sign * (W12 * pf_m + P1_m.T @ G_m @ P2_m)
+
+    p_p = perm_sign * pf_p
+    p_m = perm_sign * pf_m
+    if single:
+        return p_p, out_p[0, 0], p_m, out_m[0, 0]
+    return p_p, out_p, p_m, out_m
 
 
 def fermion_parity_expect(

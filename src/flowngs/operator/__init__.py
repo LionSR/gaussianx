@@ -6,7 +6,7 @@ from .bose_hubbard import BoseHubbard, BosePolaronRecoil
 from .coupled import DensityPhonon, InFrame, Polaron, SpinBoson
 from .hubbard import Hubbard, SlaterVariance
 from .quadratic import Harmonic, QuadraticFermion
-from .schwinger import Schwinger1D
+from .schwinger import SU2Gauge1D, Schwinger1D
 from .spin import SpinHamiltonian
 from .terms import OperatorSum, OperatorWord
 
@@ -22,6 +22,7 @@ __all__ = [
     "OperatorWord",
     "Polaron",
     "QuadraticFermion",
+    "SU2Gauge1D",
     "Schwinger1D",
     "SlaterVariance",
     "SpinBoson",

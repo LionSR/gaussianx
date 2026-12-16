@@ -25,7 +25,7 @@ from .gaussian import (
     strings,
     wick,
 )
-from .models import bose_hubbard, holstein, impurity, ions, polaron, qsk
+from .models import bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
 from .observable import (
     coexistence,
@@ -39,6 +39,8 @@ from .observable import (
 
 __all__ = [
     "bose_hubbard",
+    "bose_polaron",
+    "boson_kondo",
     "boson_twist",
     "bosons",
     "branch",
@@ -47,6 +49,7 @@ __all__ = [
     "driver",
     "dynamics",
     "entanglement",
+    "fermi_polaron",
     "fermion_overlap",
     "fermion_twist",
     "fermions",
@@ -57,9 +60,12 @@ __all__ = [
     "holstein",
     "impurity",
     "ions",
+    "kondo_parity",
+    "lgt",
     "linear_response",
     "low_rank",
     "models",
+    "ngsed",
     "observable",
     "operator",
     "overlap",

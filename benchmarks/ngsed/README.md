@@ -1,0 +1,135 @@
+# Hubbard–Holstein NGSED & Kählerized TD-NGSED Benchmarks
+
+Reusable equilibrium Non-Gaussian Exact Diagonalization (NGSED) and real-time Kählerized time-dependent NGSED (TD-NGSED) implementation for the 2D Hubbard–Holstein model, reproducing key results of:
+
+- **Y. Wang, I. Esterlis, T. Shi, J. I. Cirac & E. Demler**, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, [arXiv:1910.01792](https://arxiv.org/abs/1910.01792) (*Phys. Rev. Research* **2**, 043258, 2020) — Figs. 2, 3, 5, 6, 8, 9.
+- **Y. Wang, T. Shi & C.-C. Chen**, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, [arXiv:2101.03495](https://arxiv.org/abs/2101.03495) (*Phys. Rev. X* **11**, 041028, 2021) — Figs. 2, 3, 4, 5.
+
+[Reusable NGSED library](../../src/flowngs/models/ngsed.py) · [Verification tests](../../test/variational/test_ngsed.py) · [Fig. 1 script](fig1_validation_holstein.py) · [Fig. 2 script](fig2_hh_phase_diagram.py) · [Fig. 3 script](fig3_td_ngsed_pump.py)
+
+Figures & data:
+- [Fig. 1 (`fig1_validation_and_holstein.pdf`)](fig1_validation_and_holstein.pdf) · [`fig1_holstein.csv`](fig1_holstein.csv)
+- [Fig. 2 (`fig2_hh_phase_diagram.pdf`)](fig2_hh_phase_diagram.pdf) · [`fig2_hh_phase_diagram.csv`](fig2_hh_phase_diagram.csv)
+- [Fig. 3 (`fig3_td_ngsed_pump.pdf`)](fig3_td_ngsed_pump.pdf) · [`fig3_td_ngsed_pump.csv`](fig3_td_ngsed_pump.csv)
+
+---
+
+## Cluster sizing & transparency vs. paper $4\times 4$ runs
+
+Full $4\times 4$ exact diagonalization at half filling ($N = 16, N_\uparrow = N_\downarrow = 8$) has electronic Hilbert dimension $\binom{16}{8}^2 = 165{,}636{,}900$ ($\binom{16}{7}^2 = 130{,}873{,}600$ at 12.5% doping), which required multi-node parallel Arnoldi runs in `1910.01792` and `2101.03495`. For rapid, exact CPU execution in JAX x64 while preserving all 2D high-symmetry Brillouin-zone points, our benchmarks use:
+
+| Cluster | Supercell $(\mathbf{T}_1, \mathbf{T}_2)$ | Filling $(N_\uparrow, N_\downarrow)$ | Electronic dim $D_e$ | Role in benchmarks |
+|:--|:--|:--|--:|:--|
+| 2-site dimer | 1D single bond | $(1, 1)$ | `4` | Exact coupled electron–phonon Fock ED ($n_{\mathrm{ph}}^{\max} = 32$) |
+| $2\times 2$ square | $(2,0), (0,2)$ | $(2, 2)$ | `36` | Exact 4-mode Fock operator identities (`< 1e-13`) & coupled Fock ED ($D \le 10{,}296$) |
+| **8-site tilted** ($2\sqrt{2}\times 2\sqrt{2}$) | $(2,2), (2,-2)$ | $(4, 4)$ half-filled; $(3, 3)$ doped | `4,900` / `3,136` | Exact benchmark cluster of **2101.03495 Fig. 5** (contains $\Gamma, M=(\pi,\pi), X=(\pi,0),(0,\pi)$, and all 4 nodal points $(\pm\frac{\pi}{2},\pm\frac{\pi}{2})$) |
+| **10-site tilted** ($\sqrt{10}\times\sqrt{10}$) | $(3,1), (-1,3)$ | $(5, 5)$ half-filled | `63,504` | Closed-shell finite-size control (unique non-degenerate Fermi sea under PBC) |
+
+All three benchmark scripts accept `--lattice tilted_8|tilted_10|square_2x2|square_4x4` (and `--only-plot` to redraw from CSV), so the exact same `flowngs.models.ngsed` solver scales without code changes to $4\times 4$ on GPU.
+
+**Note on closed-shell boundary conditions in Fig. 2:** Under PBC, the half-filled 8-site tilted cluster has a 6-fold degenerate $\varepsilon = 0$ non-interacting shell, which collapses the metallic crossover into an abrupt first-order jump. Applying exact time-reversal-symmetric anti-periodic boundary conditions $\mathbf{A}_{\mathrm{APBC}} = (\frac{\pi}{2}, 0)$ (satisfying $\mathbf{A}\cdot\mathbf{T}_1 = \mathbf{A}\cdot\mathbf{T}_2 = \pi$, with $-\mathbf{A} \equiv \mathbf{A} \pmod{\mathbf{G}}$) lifts the open-shell artifact identically to the closed-shell 10-site PBC cluster while preserving exact particle-hole symmetry, $C_4$ symmetry, and zero-momentum Cooper pairing (located at lattice momentum $\mathbf{q} = -2\mathbf{A}_{\mathrm{APBC}} \equiv (\pi, 0)$ in Peierls gauge). Pass `--bc pbc` to `fig2_hh_phase_diagram.py` to inspect the open-shell PBC cut.
+
+---
+
+## Reusable library routines (`src/flowngs/models/ngsed.py`)
+
+Built strictly in pure JAX + NumPy on top of FlowNGS primitives (`vqs.ExactKet`, `vqs.SpinSectorSpace`, `transformations.WeylLangFirsov`, `vqs.exact_sector.ngsed_effective_matvec`, `geometry.krylov`):
+
+- `PeriodicLattice`: arbitrary 1D/2D rectangular or Betts-tilted periodic Bravais lattice with exact integer supercell arithmetic, unitary DFT matrix, inversion-symmetry map $\mathbf{q} \mapsto -\mathbf{q}$, and Peierls phase factors.
+- `HubbardHolsteinNGSED`: PyTree state `(psi_e: ExactKet, lam_q, phi_q, Gamma_q, Delta_R0)` with pole-free Cartesian accessors `(u_q, v_q)` and exact `to_real_space_weyl_and_boson()` bridge to `WeylLangFirsov`.
+- `effective_hamiltonian_params(...)` & `build_weyl_effective_matvec(...)`: renormalized directional hoppings $t_{\mathbf{d}}$, momentum-space interaction $V_{\mathbf{q}} = 4 g u_{\mathbf{q}} - 2\omega_0(u_{\mathbf{q}}^2 + v_{\mathbf{q}}^2)$, exact moving-frame gauge connection $+2(u_{\mathbf{q}}\dot{v}_{\mathbf{q}} - v_{\mathbf{q}}\dot{u}_{\mathbf{q}})$, and zero-point-subtracted phonon energy.
+- `solve_ngsed_ground(...)` & `ngsed_excitation_gap(...)`: cached JIT two-pass $O(D)$-memory Lanczos + monotone momentum-space phonon relaxation with weak/strong-polaron multi-start basin protection, optional static twist `A_vec`, and deflated Lanczos excitation gaps.
+- `evolve_td_ngsed(...)`: Kählerized real-time TD-NGSED propagator in pole-free Cartesian $(u_{\mathbf{q}}, v_{\mathbf{q}})$ coordinates, offering both a 2-stage 4th-order symplectic Gauss–Legendre integrator (`integrator="gl4"`, preserving $\|\psi_e\|=1$ and $\det\Gamma_{\mathbf{q}}=1$ to $10^{-14}$ with $O(dt^4)$ energy conservation) and an unconditionally unitary CF4-Krylov propagator (`integrator="krylov"`).
+- `ngsed_observables(...)`: exact energy decomposition, $N(\mathbf{q})$, $S(\mathbf{q})$, $\langle n_d \rangle$, $\langle m_z^2 \rangle$, physical phonon number $\langle n_{\mathrm{ph}}\rangle$, phonon-dressed $s$-wave $P^{(s)}_{\mathbf{q}}$ and $d$-wave $P^{(d)}_{\mathbf{k}}$ (using the exact 4-point form factor of `2101.03495` Eqs. (387)–(388)), and Ornstein–Zernike correlation length $\xi_d$.
+- `exact_hubbard_holstein_ed(...)`: small-cluster coupled electron–phonon Fock-space ED (exact $\mathbf{q}=0$ decoupling + total-phonon cutoff on remaining modes + 4th-order CF4-Krylov real-time propagation) for direct variational and dynamical benchmarking.
+
+---
+
+## Run commands
+
+From the FlowNGS repository root (CPU, x64):
+
+~~~sh
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_ngsed.py test/variational/test_extensions.py -v
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig1_validation_holstein.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig2_hh_phase_diagram.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/ngsed/fig3_td_ngsed_pump.py
+~~~
+
+---
+
+## Quantitative verification summary
+
+### Exact operator & TDVP unit tests (`test/variational/test_ngsed.py`)
+
+- Fast momentum-space matvec vs. real-space `WeylLangFirsov` + `ngsed_effective_matvec` (with nonzero `u_q, v_q, du_q, dv_q, Gamma_01, Delta_R0, A_vec`): max diff **`< 1e-13`**.
+- Exact 4-mode coupled electron–phonon Fock space on $2\times 2$ (`n_cut = 18` per mode): total energy $E$, kinetic energy $E_{\mathrm{kin}}$, phonon number $\langle n_{\mathrm{ph}}\rangle$, dressed $s$-wave $P^{(s)}_{\mathbf{q}}$ (all $\mathbf{q}$), and dressed $d$-wave $P^{(d)}_{\mathbf{k}}$ (all $\mathbf{k}$, verifying the exact 4-point $\zeta_{x/y}$ factor) all agree to **`< 1e-13`**.
+- Instantaneous Kählerized TD-NGSED energy conservation rate $|dE/dt|$ for general non-equilibrium states: **`2.22e-15`** (machine precision); finite-step undriven quench conservation on $2\times 2$ (starting right at $\lambda_{\mathbf{q}} = 0$, verifying pole-free Cartesian evolution) and 8-site tilted ($U = 2 \to 6$): **`< 1e-9`**.
+- Zero forbidden top-level imports (`scipy`, `netket`, `feedforwardtns`, `diffrax`, `fermix`).
+
+### Fig. 1 — Exact-phonon Fock ED validation, convergence & pure Holstein (`1910.01792` Figs. 2–3)
+
+Data: [`fig1_holstein.csv`](fig1_holstein.csv) · Figure: [`fig1_validation_and_holstein.pdf`](fig1_validation_and_holstein.pdf).
+
+- **Panel (a) Exact coupled Fock ED vs. NGSED ($u = 2, \lambda \in [0, 3]$):**
+  - Strict variational upper bound holds everywhere ($E_{\mathrm{NGSED}} \ge E_{\mathrm{ED}}$ to `2.2e-16`).
+  - At $\omega = 5t$: mean relative energy error is **`0.143%`** on dimer (`max 0.391%`) and **`1.43%`** on $2\times 2$ (`max 2.17%`), with dressed pairing agreeing within `max |ΔP_s| = 0.053`, `max |ΔP_d| = 0.035`.
+  - In the strongly frustrated intermediate-frequency crossover ($\omega = 0.5t, t$), mean relative energy error is `1.4%–3.4%` (`max 6.26%` right at the $2\times 2$ crossover where multi-phonon non-Gaussian fluctuations peak).
+- **Panel (b) Variational convergence (8-site tilted, $\lambda = 2, \omega = 5t$):**
+  - Monotone decay $(E^{(k)} - E^*)/(Nt) < 10^{-12}$ in `13` iterations at $u = 0$ ($E^*/N = -4.46082053$), `13` iterations at $u = 5$ ($-2.71971123$), and `7` iterations at $u = 10$ ($-2.44823215$).
+- **Panels (c)–(d) Pure Holstein ($u = 0$) adiabatic-to-antiadiabatic crossover:**
+
+| Frequency $\omega$ | $E/N$ ($\lambda=0.5$) | $N(\pi,\pi)/N$ ($\lambda=0.5$) | $E/N$ ($\lambda=2.5$) | $N(\pi,\pi)/N$ ($\lambda=2.5$) | $E/N$ ($\lambda=4.5$) | $N(\pi,\pi)/N$ ($\lambda=4.5$) |
+|:--|:--:|--:|--:|--:|--:|--:|
+| $0.2t$ (8-site) | `-1.7189` | `0.6650` | `-5.1970` | `0.9059` | `-9.0380` | `0.9754` |
+| $0.5t$ (8-site) | `-1.7381` | `0.6612` | `-5.2168` | `0.9025` | `-9.0553` | `0.9744` |
+| $t$ (8-site) | `-1.7628` | `0.6560` | `-5.2461` | `0.8962` | `-9.0802` | `0.9721` |
+| $5t$ (8-site) | `-1.8352` | `0.6387` | `-5.3767` | `0.8462` | `-9.1849` | `0.9505` |
+| $\infty$ (attr. Hubbard, 8-site) | `-1.8978` | `0.3508` | `-5.6069` | `0.4203` | `-9.4388` | `0.4524` |
+| $t$ (**10-site check**) | `-2.1743` | `0.1095` | `-5.2805` | `0.8767` | `-9.1052` | `0.9670` |
+| $5t$ (**10-site check**) | `-2.2710` | `0.1192` | `-5.4093` | `0.7965` | `-9.1979` | `0.9456` |
+
+At $\omega = \infty$, exact $\mathrm{SO}(4)$ pseudospin symmetry locks $N(\pi,\pi)/N$ near $0.45$, whereas any finite $\omega$ breaks $\mathrm{SO}(4)$ via retarded screening ($\lambda_{(\pi,\pi)} > \lambda_{\mathbf{q}\neq (\pi,\pi)}$) and drives $N(\pi,\pi)/N \to 1$. Strong-coupling 10-site energies and CDW order parameters agree with 8-site within `~0.5%`.
+
+### Fig. 2 — Equilibrium Hubbard–Holstein phase diagram (`1910.01792` Figs. 5, 6, 8, 9)
+
+Data: [`fig2_hh_phase_diagram.csv`](fig2_hh_phase_diagram.csv) · Figure: [`fig2_hh_phase_diagram.pdf`](fig2_hh_phase_diagram.pdf).
+
+Evaluated on the closed-shell 8-site tilted APBC cluster ($\mathbf{A} = (\frac{\pi}{2}, 0)$):
+
+| Cut $(\omega, \lambda)$ | Anti-adiabatic $2\lambda$ | Actual crossing $u_c$ | Shift $u_c - 2\lambda$ | Non-local pairing peak $P_s - \langle n_d\rangle$ | Metallic gap peak $\Delta E/(Nt)$ |
+|:--|:--:|--:|--:|--:|--:|
+| $\omega = 5t,\ \lambda = 1$ | `2.0` | `1.673` | **`-0.327`** | `0.2581` ($u=0$) | `0.4629` ($u = 1.75$) |
+| $\omega = 5t,\ \lambda = 2$ | `4.0` | `3.467` | **`-0.533`** | `0.2571` ($u=0$) | `0.4265` ($u = 3.58$) |
+| $\omega = 5t,\ \lambda = 4$ | `8.0` | `7.316` | **`-0.684`** | **`0.1028`** (peaks at $u = 4.68$) | `0.3478` ($u = 7.55$) |
+| $\omega = t,\ \lambda = 2$ | `4.0` | `2.742` | **`-1.258`** | **`0.1452`** (peaks at $u = 1.93$) | `0.4060` ($u = 2.75$) |
+
+Panel (d) shows that finite-$\mathbf{q}$ screening drops well below the anti-adiabatic value $g/\omega$ (e.g., $\lambda_{(\pi,0)}/(g/\omega) \approx 0.27$ at $\omega = t, \lambda = 2$, boosting $U_{\mathrm{eff}}(\mathbf{q})$ by $+2.14\,t$ above $U - 2\lambda t$), directly explaining why the AFM–CDW boundary shifts strictly below $u = 2\lambda$ and shifts further at lower $\omega$.
+
+### Fig. 3 — Kählerized TD-NGSED pump dynamics (`2101.03495` Figs. 2–5)
+
+Data: [`fig3_td_ngsed_pump.csv`](fig3_td_ngsed_pump.csv) · Figure: [`fig3_td_ngsed_pump.pdf`](fig3_td_ngsed_pump.pdf).
+
+- **Panel (a) Exact `2101.03495` Fig. 5 benchmark (8-site tilted half-filled, $U = 8t, \omega_0 = 5t, g = t, A_0 = 0.4, \Omega = 5t, \sigma = 2.5$):**
+  - Spin order $S(\pi,\pi)$ transiently drops from `3.558` to `2.936` ($\Delta S = -0.622$) during the pulse while $P^{(d)}$ oscillates up from `1.294` to `1.356` and $P^{(s)}$ from `0.066` to `0.082`.
+  - Undriven ($A_0 = 0$) $U = 6 \to 8$ quench on the same 8-site cluster conserves energy to **`max |ΔE|/N = 8.17e-10`**.
+  - On $2\times 2$ at the exact same Fig. 5 parameters, TD-NGSED matches exact coupled electron–phonon Fock ED across the full pulse to **`max |ΔS(π,π)| = 1.74e-4`** and **`max |ΔP^(d)| = 7.11e-4`**.
+- **Panels (b)–(d) Light-driven doped 8-site cluster ($N_\uparrow = N_\downarrow = 3, U = 2t, \omega_0 = t, \lambda = 2.60$ [$g = \sqrt{2.6}t$], $\sigma = 2.5$):**
+
+| Pump $(A_0, \Omega)$ | $N(\pi,\pi)$ (`t = -7.5` $\to$ min) | Dressed $P^{(d)}$ (`t = -7.5` $\to$ max) | Correlation length $\xi_d$ (`t = -7.5` $\to$ min) |
+|:--|--:|--:|--:|
+| $A_0 = 0.2,\ \Omega = 4t$ | `2.992 -> 2.743` (`-8.3%`) | `0.084 -> 0.102` (`+22%`) | `0.450 -> 0.445` |
+| **$A_0 = 0.5,\ \Omega = 4t$ (resonant)** | **`2.992 -> 1.745` (`-41.7%`)** | **`0.084 -> 0.179` (`+113%`)** | **`0.450 -> 0.431`** |
+| $A_0 = 0.8,\ \Omega = 4t$ | `2.992 -> 1.660` (`-44.5%`) | `0.084 -> 0.173` (`+106%`) | **`0.450 -> 0.416`** |
+| $A_0 = 0.5,\ \Omega = 2t$ (sub-gap) | `2.992 -> 2.569` (`-14.1%`) | `0.084 -> 0.114` (`+36%`) | `0.450 -> 0.433` |
+| $A_0 = 0.5,\ \Omega = 8t$ (above-band) | `2.992 -> 2.618` (`-12.5%`) | `0.084 -> 0.106` (`+26%`) | `0.450 -> 0.448` |
+
+Resonant driving at $\Omega = 4t$ melts over 40% of the competing CDW order and more than doubles dressed $d$-wave pairing $P^{(d)}(t)$ (while bare $P^{(d)}$ surges from `0.038` to `0.16` as the polaron cloud partially unbinds), yet simultaneously pumps finite-momentum pair fluctuations $P^{(d)}(\delta\mathbf{k})$ at the same or faster rate than $\mathbf{k}=0$, suppressing spatial phase coherence $\xi_d(t)$ — directly reproducing the central fluctuating-superconductivity mechanism of `2101.03495`.
+
+---
+
+## Performance summary (Apple Silicon CPU, JAX x64)
+
+- `fig1_validation_holstein.py` (2-site & $2\times 2$ exact Fock ED, 8-site convergence, 8-site pure Holstein crossover + 10-site $D = 63{,}504$ control): **`~120 s`** (`149.7 s` before warm-start optimization)
+- `fig2_hh_phase_diagram.py` (221-pt 2D phase diagram + 84 cut points with deflated-Lanczos gaps + momentum snapshots on 8-site APBC): **`161.8 s`**
+- `fig3_td_ngsed_pump.py` (Fig. 5 1250-step trajectory + undriven conservation check + $2\times 2$ driven Fock ED + five 1000-step doped pump trajectories): **`58.4 s`**
