@@ -14,7 +14,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 | Layer 1 (variational states and pullbacks) | `_state`, `transformations`, `vqs` | Layer 0 and Layer 1 (`vqs` may import `transformations`; never `driver`, `observable`, or `models`). |
 | Layer 2 (operators and contractions) | `operator` | Layers 0–2 (`terms`, `contraction`, analytic Hamiltonians). |
 | Layer 3 (solvers, drivers, observables) | `solvers`, `minimizers`, `driver`, `observable`, `plotting` | Layers 0–3. `driver` must not import `observable` or `models`. |
-| Layer 4 (specialized models) | `models.*` | Layers 0–4. |
+| Layer 4 (specialized models and workflows) | `models.*`, `experiment` | Layers 0–4. |
 
 Directory roles:
 
@@ -84,6 +84,11 @@ Figures (`flowngs.plotting`):
 - Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export timestamp-free PDFs with `ng.plotting.savepdf(fig, path)`.
 - Render every new or modified PDF to PNG (`pdftoppm -png -r 150`) and visually inspect legends, insets, axis limits, labels, and overlaps before committing.
 
+Experiments and HPC sweeps (`flowngs.experiment`):
+
+- Write all new simulation drivers and HPC parameter sweeps with `flowngs.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) instead of ad-hoc `argparse` parsers or manual filename mangling.
+- Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m flowngs.experiment {list,show,table}`.
+
 ## 5. Verification commands
 
 Run these checks before committing or updating a pull request:
@@ -102,7 +107,7 @@ uvx ruff check --target-version py312 --select E9,F --ignore F401 src/flowngs te
 uvx --from 'mkdocs>=1.6,<2' --with 'mkdocs-material>=9.5' \
     --with 'mkdocstrings[python]>=0.27' --with 'mkdocs-gen-files>=0.5' \
     --with 'mkdocs-literate-nav>=0.6' \
-    --with jax --with numpy --with equinox --with optimistix --with lineax --with optax \
+    --with jax --with numpy --with equinox --with msgspec --with optimistix --with lineax --with optax \
     mkdocs build -d /tmp/flowngs-docs-check
 
 # 5. Optional: memory staging and donation check (CPU or GPU)

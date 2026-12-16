@@ -71,6 +71,87 @@ def _block_skew_jvp_pair(A: Array, dA: Array):
     return (val, G), _block_skew_d1(A, t, L, inv_det_L, G, dA)
 
 
+@jax.custom_jvp
+def _block_svd_pf_and_adj(A: Array) -> tuple[Array, Array]:
+    return _block_skew_parts(A)
+
+
+@_block_svd_pf_and_adj.defjvp
+def _block_svd_pf_and_adj_jvp(primals, tangents):
+    (A,), (dA,) = primals, tangents
+    return _block_skew_jvp_pair(A, dA)
+
+
+def _block_lu_check(A: Array) -> tuple[Array, Array, Array, Array]:
+    r"""Factor the $m \times m$ off-diagonal block $K = A_{:m, m:}$ via LU with conditioning guard."""
+    m = A.shape[-1] // 2
+    K = A[:m, m:]
+    lu, piv = jax.scipy.linalg.lu_factor(K)
+    diag_u = jnp.diag(lu)
+    abs_u = jnp.abs(diag_u)
+    one_r = jnp.ones((), dtype=abs_u.dtype)
+    safe_abs = jnp.where(abs_u > 0, abs_u, one_r)
+    n_swaps = jnp.sum(piv != jnp.arange(m, dtype=piv.dtype))
+    piv_sign = jnp.where(n_swaps % 2 == 0, one_r, -one_r)
+    phase = jnp.prod(diag_u / safe_abs)
+    log_abs = jnp.sum(jnp.log(safe_abs))
+    det_K = (piv_sign * phase * jnp.exp(log_abs)).astype(K.dtype)
+    max_u = jnp.max(abs_u)
+    min_u = jnp.min(abs_u)
+    min_det = 1.0e-250 if abs_u.dtype == jnp.float64 else 1.0e-30
+    lu_ok = (
+        (max_u > 0)
+        & (min_u > 1.0e-5 * max_u)
+        & jnp.all(jnp.isfinite(diag_u))
+        & jnp.isfinite(det_K)
+        & (jnp.abs(det_K) > min_det)
+    )
+    return lu, piv, det_K, lu_ok
+
+
+@jax.custom_jvp
+def _block_lu_pf_and_inv(
+    _A: Array, lu: Array, piv: Array, det_K: Array
+) -> tuple[Array, Array]:
+    r"""Return $(\operatorname{Pf}(A), A^{-1})$ for block-off-diagonal $A$ from prefactored LU of $K$."""
+    m = lu.shape[-1]
+    perm_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=lu.real.dtype)
+    val = (perm_sign * det_K).astype(lu.dtype)
+    M = jax.scipy.linalg.lu_solve((lu, piv), jnp.eye(m, dtype=lu.dtype))
+    z = jnp.zeros((m, m), dtype=lu.dtype)
+    A_inv = jnp.block([[z, -M.T], [M, z]])
+    return val, A_inv
+
+
+@_block_lu_pf_and_inv.defjvp
+def _block_lu_pf_and_inv_jvp(primals, tangents):
+    A, lu, piv, det_K = primals
+    dA, _, _, _ = tangents
+    val, A_inv = _block_lu_pf_and_inv(A, lu, piv, det_K)
+    dval = 0.5 * val * jnp.sum(A_inv.mT * dA)
+    dA_inv = -(A_inv @ dA @ A_inv)
+    return (val, A_inv), (dval, dA_inv)
+
+
+def _block_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
+    r"""Exact $(\operatorname{Pf}(A), G(A))$ for block-off-diagonal $A$: $m\times m$ LU fast path with SVD fallback."""
+    m = A.shape[-1] // 2
+    lu, piv, det_K, lu_ok = jax.lax.stop_gradient(_block_lu_check(A))
+    lu_safe = jnp.where(lu_ok, lu, jnp.eye(m, dtype=lu.dtype))
+    piv_safe = jnp.where(lu_ok, piv, jnp.arange(m, dtype=piv.dtype))
+    det_safe = jnp.where(lu_ok, det_K, jnp.ones((), dtype=det_K.dtype))
+
+    def _lu_branch(args):
+        a, lu_, piv_, det_ = args
+        val, A_inv = _block_lu_pf_and_inv(a, lu_, piv_, det_)
+        return val, val * A_inv
+
+    def _svd_branch(args):
+        return _block_svd_pf_and_adj(args[0])
+
+    return jax.lax.cond(lu_ok, _lu_branch, _svd_branch, (A, lu_safe, piv_safe, det_safe))
+
+
 def _is_block_offdiag(A: Array) -> Array:
     m = A.shape[-1] // 2
     diag_max = jnp.maximum(jnp.max(jnp.abs(A[:m, :m])), jnp.max(jnp.abs(A[m:, m:])))
@@ -78,35 +159,15 @@ def _is_block_offdiag(A: Array) -> Array:
     return diag_max <= 1.0e-14 * off_scale
 
 
-@jax.custom_jvp
 def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\operatorname{Pf}(A), G(A))$ using $O(m^3)$ SVD when $A$ is block-off-diagonal, else `pf_and_adjugate`."""
+    r"""Exact $(\operatorname{Pf}(A), G(A))$ using $m \times m$ LU (SVD fallback when singular) if block-off-diagonal, else `pf_and_adjugate`."""
     n = A.shape[-1]
     if n == 0 or n % 2 != 0:
         return pf_and_adjugate(A)
     upper = jnp.triu(A, 1)
     A_skew = upper - upper.mT
-    return jax.lax.cond(_is_block_offdiag(A_skew), _block_skew_parts, pf_and_adjugate, A_skew)
-
-
-@_fast_pf_and_adjugate.defjvp
-def _fast_pf_and_adjugate_jvp(primals, tangents):
-    (A,), (dA,) = primals, tangents
-    n = A.shape[-1]
-    if n == 0 or n % 2 != 0:
-        return jax.jvp(pf_and_adjugate, (A,), (dA,))
-    upper = jnp.triu(A, 1)
-    A_skew = upper - upper.mT
-    du = jnp.triu(dA, 1)
-    dA_skew = du - du.mT
-    cond = _is_block_offdiag(A_skew)
-    return jax.lax.cond(
-        cond,
-        _block_skew_jvp_pair,
-        lambda a, da: jax.jvp(pf_and_adjugate, (a,), (da,)),
-        A_skew,
-        dA_skew,
-    )
+    is_blk = jax.lax.stop_gradient(_is_block_offdiag(A_skew))
+    return jax.lax.cond(is_blk, _block_pf_and_adjugate, pf_and_adjugate, A_skew)
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
@@ -265,8 +326,9 @@ def fermion_parity_2pt(
     r"""Exact reduced $2|S| \times 2|S|$ real-skew $(\langle P_S \rangle_G, \langle P_S L_a R_b \rangle_G)$ for $P_S = \exp(i\pi \sum_{j \in S} n_j)$.
 
     Reduces the core Pfaffian and adjugate from $4N \times 4N$ complex to $2|S| \times 2|S|$ real
-    (and further to $|S| \times |S|$ real SVD whenever $\Gamma_{m, SS}$ is block-off-diagonal),
-    exact and smooth through singular $\langle P_S \rangle_G = 0$ for pure and thermal states.
+    (and further to $|S| \times |S|$ real LU — with division-free SVD fallback at singular
+    overlaps — whenever $\Gamma_{m, SS}$ is block-off-diagonal), exact and smooth through
+    singular $\langle P_S \rangle_G = 0$ for pure and thermal states.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
