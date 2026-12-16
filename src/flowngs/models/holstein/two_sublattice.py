@@ -213,6 +213,7 @@ def observables(
         "Delta_0": Delta.mean(),
         "Delta_pi": (Delta[0] - Delta[1]) / 2,
         "Delta_site": Delta,
+        "anomalous": _local(ref.F),
         "pair": jnp.exp(-2 * a) * _local(ref.F),
         "doublon": jnp.mean((n / 2) ** 2 + _local(ref.F) ** 2),
         "Delta_x": -2 * (G.reshape(-1, 2, 2)[0] @ n) / omega,

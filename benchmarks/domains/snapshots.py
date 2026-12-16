@@ -49,15 +49,22 @@ def seed(model, kind: Kind, filling, rng):
     )
 
 
-def solve(size, filling, kind, *, rng_seed=0):
-    """Converge one seed; return summary row and site-resolved fields."""
+def converge(size, filling, kind, *, rng_seed=0):
+    """Converge one seed; return model, state, μ, steps, residual and seconds."""
     model = holstein.nearest_neighbor((size, size), OMEGA, G)
     start = seed(model, kind, filling, np.random.default_rng(rng_seed))
     clock = time.perf_counter()
     state, mu, steps, residual = sub.solve_at_filling(
         model, T, filling, start, MU, max_steps=40_000
     )
-    seconds = time.perf_counter() - clock
+    return model, state, mu, steps, residual, time.perf_counter() - clock
+
+
+def solve(size, filling, kind, *, rng_seed=0):
+    """Converge one seed; return summary row and site-resolved fields."""
+    model, state, mu, steps, residual, seconds = converge(
+        size, filling, kind, rng_seed=rng_seed
+    )
     obs = jax.device_get(measure(state, model, T, mu))
     row = {
         "size": size,

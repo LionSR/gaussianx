@@ -192,6 +192,93 @@ def test_real_space_fixed_filling_limits(filling, seeds):
             sublattice.solve_at_filling(model, T, filling, start, guess, max_steps=3)
 
 
+@pytest.mark.parametrize(
+    "omega_b, g, T", [(3.0, 1.3, 0.7), (3.0, 1.3, 0.0), (10.0, 5.0, 0.2)]
+)
+def test_real_space_residual_is_the_free_energy_gradient(omega_b, g, T):
+    with jax.enable_x64():
+        model = holstein.nearest_neighbor((4, 4), omega_b=omega_b, g=g)
+        sites = model.hopping.size
+        rng = np.random.default_rng(0)
+
+        def noise(scale):
+            a = rng.normal(size=(sites, sites))
+            return scale * (a + a.T) / 2
+
+        # Generic and far from stationary: no site or bond is equivalent to
+        # another, λ is not symmetric and every site has its own source.
+        mu = jnp.array(0.3 - 2 * g**2 / omega_b + 0.2 * rng.normal(size=sites))
+        seed = sublattice.initial_state(model, mu, pairing=0.6, staggered=0.4)
+        state = sublattice.State(
+            seed.h + noise(0.3),
+            seed.Delta + noise(0.3),
+            seed.K_p + noise(0.03 * omega_b),
+            seed.lam + 0.05 * rng.normal(size=(sites, sites)),
+        )
+        ref = sublattice.reference(state, model, T)
+        fields, _ = sublattice._fields(ref, state.lam, model, mu)
+        step, raw, gap = sublattice.correction(state, model, T, mu)
+        assert raw > 0.5 and gap > 0.05
+
+        # The mean fields are the derivatives of E − Σ μ_i n_i with respect to
+        # the covariances and λ, with weight 2 per fermion and ¼ per phonon entry.
+        def energy(ref, lam):
+            return sublattice._energy(ref, lam, model) - 2 * mu @ jnp.diag(ref.rho)
+
+        slope, slope_lam = jax.grad(energy, argnums=(0, 1))(ref, state.lam)
+        eye = jnp.eye(sites)
+        for derivative, field in [
+            (slope.rho, 2 * fields.h),
+            (slope.F, 2 * fields.Delta),
+            (slope.X, omega_b / 4 * eye),
+            (slope.P, fields.K_p / 4),
+            (slope_lam, fields.lam),
+        ]:
+            assert_allclose(derivative, field, rtol=0, atol=1e-12)
+
+        # dΩ = Σ (field − generator) dΓ: the entropy of the Gibbs state removes
+        # the generator, so the gradient of Ω is the residual pulled back
+        # through the response of the covariances. At T = 0 the entropy term
+        # is absent and the generator drops out of the projector's response.
+        def omega(state):
+            return (
+                sites * sublattice.observables(state, model, T, mu)["grand_potential"]
+            )
+
+        gradient = jax.grad(omega)(state)
+        _, pull = jax.vjp(lambda s: sublattice.reference(s, model, T)[:4], state)
+        (expected,) = pull((2 * step.h, 2 * step.Delta, 0 * eye, step.K_p / 4))
+        for name in ("h", "Delta", "K_p"):
+            assert abs(getattr(gradient, name)).max() > 1e-2
+            assert_allclose(
+                getattr(gradient, name), getattr(expected, name), rtol=0, atol=1e-12
+            )
+        assert_allclose(gradient.lam, fields.lam, rtol=0, atol=1e-12)
+
+        # Signs: Ω falls along the electronic, the phonon and the λ part of the
+        # step, and central differences of Ω confirm each slope.
+        slopes = {}
+        for name, move in step.parameters.items():
+            slopes[name] = jnp.vdot(getattr(gradient, name), move)
+
+            def along(s, name=name, move=move):
+                return omega(replace(state, **{name: getattr(state, name) + s * move}))
+
+            difference = (along(1e-5) - along(-1e-5)) / 2e-5
+            assert_allclose(difference, slopes[name], rtol=1e-6, atol=0)
+        assert slopes["h"] + slopes["Delta"] < -0.1
+        assert slopes["K_p"] < -1e-3 and slopes["lam"] < -0.1
+
+        # solve_at_filling raises μ when the filling is short: after an update
+        # the filling grows with a uniform shift of μ.
+        def filling(shift):
+            step = sublattice.correction(state, model, T, mu + shift)[0]
+            moved = jax.tree.map(jnp.add, state, step)
+            return sublattice.observables(moved, model, T, mu + shift)["filling"]
+
+        assert jax.grad(filling)(0.0) > 1e-3
+
+
 def test_zone_unfolding():
     model = holstein.nearest_neighbor((4, 6), omega_b=3.0, g=1.3)
     T, mu = 0.7, -0.8
