@@ -44,8 +44,8 @@ def render_figure_to_webp(
     dst: Path | str,
     *,
     page: int = 1,
-    dpi: int = 160,
-    max_width: int = 1150,
+    dpi: int = 180,
+    max_width: int = 1600,
     crop_box_frac: tuple[float, float, float, float] | None = None,
     trim: bool = True,
 ) -> Path:
