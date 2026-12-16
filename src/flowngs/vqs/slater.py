@@ -13,12 +13,12 @@ from ._base import _EnergyState
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinSlater(_EnergyState):
-    """Two independent occupied frames at fixed (N↓, N↑), without pairing.
+    r"""Two independent occupied frames at fixed $(N_\downarrow, N_\uparrow)$, without pairing.
 
-    Each real or complex matrix has shape (sites, particles of that spin)
-    and orthonormal columns. Physical projectors are X X†. Occupied-space
-    rotations do not affect the energy. Dynamics is on rays, not ket phases.
-    No 4N × 4N Nambu matrix is stored. Use Gamma_f for a dense cross-check.
+    Each real or complex matrix has shape `(n_sites, n_spin)` and orthonormal
+    columns. Physical projectors are $X X^\dagger$. Occupied-space rotations do
+    not affect the energy. Dynamics is on rays, not ket phases. No
+    $4N \times 4N$ Nambu matrix is stored; use `Gamma_f` for a dense cross-check.
     """
 
     down: Array
@@ -28,7 +28,7 @@ class SpinSlater(_EnergyState):
 
     @property
     def Gamma_f(self):
-        """Dense ⟨C C†⟩ in blocked down/up order, only formed on request."""
+        r"""Dense $\langle C C^\dagger \rangle$ in blocked down/up order, formed only on request."""
         D, U = self.down, self.up
         Z = jnp.zeros((D.shape[0], U.shape[0]), dtype=jnp.result_type(D, U))
         P = jnp.block([[D @ D.conj().T, Z], [Z.T, U @ U.conj().T]])

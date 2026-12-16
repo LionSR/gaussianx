@@ -33,7 +33,7 @@ from ..quadrature import QuadratureGrid
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class SphericalMomentumGrid:
-    """Radial momentum quadrature `(k_i, w_i)` on `[0, cutoff]` with discrete modes `b_{i,lm} = sqrt(w_i) b_{k_i,lm}`."""
+    r"""Radial momentum quadrature $(k_i, w_i)$ on $[0, \Lambda]$ with discrete modes $b_{i,\ell m} = \sqrt{w_i}\, b_{k_i,\ell m}$."""
 
     k: Array  # (Nk,) radial momenta in (0, cutoff)
     w: Array  # (Nk,) positive quadrature weights summing to `cutoff`
@@ -45,7 +45,7 @@ class SphericalMomentumGrid:
 
     @classmethod
     def gauss_legendre(cls, n_k: int, cutoff: float = 1.0) -> "SphericalMomentumGrid":
-        """Single-panel Gauss–Legendre quadrature on `[0, cutoff]`."""
+        r"""Single-panel Gauss–Legendre quadrature on $[0, \Lambda]$ (`cutoff`)."""
         grid = QuadratureGrid.gauss_legendre(int(n_k), 0.0, float(cutoff))
         return cls(
             k=jnp.asarray(grid.nodes, dtype=jnp.float64),
@@ -60,10 +60,10 @@ class SphericalMomentumGrid:
         breakpoints: tuple[float, ...] | list[float] | None = None,
         n_per_segment: int = 6,
     ) -> "SphericalMomentumGrid":
-        """Composite Gauss–Legendre grid on logarithmically graded segments of `[0, cutoff]`.
+        r"""Composite Gauss–Legendre grid on logarithmically graded segments of $[0, \Lambda]$.
 
-        Satisfies `sum(w) == cutoff` to machine precision while simultaneously resolving
-        infrared healing-length scales (`k ~ 1e-5 * cutoff`) and UV cutoff physics (`k ~ cutoff`).
+        Satisfies $\sum_i w_i = \Lambda$ (`cutoff`) to machine precision while simultaneously resolving
+        infrared healing-length scales ($k \sim 10^{-5}\Lambda$) and UV cutoff physics ($k \sim \Lambda$).
         """
         if breakpoints is None:
             breakpoints = (0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0)
@@ -83,7 +83,7 @@ class SphericalMomentumGrid:
         cutoff: float = 1.0,
         k_min: float = 1e-4,
     ) -> "SphericalMomentumGrid":
-        """Smooth exponential-mapped Gauss–Legendre grid `k(t) = cutoff * (exp(alpha * t) - 1) / (exp(alpha) - 1)`."""
+        r"""Smooth exponential-mapped Gauss–Legendre grid $k(t) = \Lambda (e^{\alpha t} - 1) / (e^\alpha - 1)$."""
         grid = QuadratureGrid.log_gauss_legendre(
             int(n_k), 0.0, float(cutoff), shift=-float(k_min)
         )
@@ -102,12 +102,13 @@ class SphericalMomentumGrid:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class SphericalBosePolaron:
-    """Spherical-wave Bogoliubov + quartic Lee–Low–Pines Bose polaron Hamiltonian (2108.03175).
+    r"""Spherical-wave Bogoliubov + quartic Lee–Low–Pines Bose polaron Hamiltonian (`2108.03175`).
 
     Operates on spherically symmetric real Gaussian states parameterized by:
-      - `phi`: shape `(Nk,)` coherent displacement in `l = 0, m = 0`,
-      - `G`: shape `(l_max + 1, Nk, Nk)` real symmetric normal correlations `G^{(l)}_{ij} = <db^dag db>`,
-      - `F`: shape `(l_max + 1, Nk, Nk)` real symmetric anomalous correlations `F^{(l)}_{ij} = (-1)^m <db db>`.
+
+    - `phi`: shape `(Nk,)` coherent displacement in $\ell = 0, m = 0$,
+    - `G`: shape `(l_max + 1, Nk, Nk)` real symmetric normal correlations $G^{(\ell)}_{ij} = \langle \delta b^\dagger \delta b\rangle$,
+    - `F`: shape `(l_max + 1, Nk, Nk)` real symmetric anomalous correlations $F^{(\ell)}_{ij} = (-1)^m \langle \delta b\, \delta b\rangle$.
 
     All expectations and analytic fields are pure JAX and verified against `jax.grad`.
     """
@@ -160,22 +161,22 @@ class SphericalBosePolaron:
 
     @property
     def omega_k(self) -> Array:
-        """Bogoliubov dispersion `sqrt(k^4/(4m^2) + g_B n_0 k^2 / m)`."""
+        r"""Bogoliubov dispersion $\omega_k = \sqrt{k^4/(4 m^2) + g_B n_0 k^2 / m}$."""
         k = self.grid.k
         return jnp.sqrt(k**4 / (4.0 * self.m**2) + self.g_B * self.n0 * k**2 / self.m)
 
     @property
     def W_k(self) -> Array:
-        """Bogoliubov coherence factor `W_k = k / sqrt(2 m omega_k)`."""
+        r"""Bogoliubov coherence factor $W_k = k / \sqrt{2 m \omega_k}$."""
         return self.grid.k / jnp.sqrt(2.0 * self.m * self.omega_k)
 
     @property
     def eps_1b(self) -> Array:
-        """Normal-ordered single-quasiparticle energy `omega_k + k^2/(2M)`."""
+        r"""Normal-ordered single-quasiparticle energy $\omega_k + k^2 / (2 M)$."""
         return self.omega_k + self.grid.k**2 / (2.0 * self.M)
 
     def _uv_vectors(self) -> tuple[Array, Array]:
-        """Return `u_i = sqrt(w_i) k_i W_{k_i}` and `v_i = sqrt(w_i) k_i / W_{k_i}` without 0/0."""
+        r"""Return $u_i = \sqrt{w_i}\, k_i W_{k_i}$ and $v_i = \sqrt{w_i}\, k_i / W_{k_i}$ without $0/0$."""
         k, w = self.grid.k, self.grid.w
         om = self.omega_k
         sw = jnp.sqrt(w)
@@ -186,28 +187,28 @@ class SphericalBosePolaron:
 
     @property
     def f_vec(self) -> Array:
-        """Linear Fröhlich coupling vector in `l = 0`: `sum_i f_i (b^dag_i + b_i)`."""
+        r"""Linear Fröhlich coupling vector in $\ell = 0$: $\sum_i f_i (b_i^\dagger + b_i)$."""
         u, _ = self._uv_vectors()
         return (self.g * jnp.sqrt(self.n0) / (jnp.pi * jnp.sqrt(2.0))) * u
 
     @property
     def V1(self) -> Array:
-        """Normal `l = 0` quadratic interaction matrix `V^{(1)}_{ij}`."""
+        r"""Normal $\ell = 0$ quadratic interaction matrix $V^{(1)}_{ij}$."""
         u, v = self._uv_vectors()
         return (0.5 * self.g / (2.0 * jnp.pi**2)) * (jnp.outer(u, u) + jnp.outer(v, v))
 
     @property
     def V2(self) -> Array:
-        """Anomalous `l = 0` quadratic interaction matrix `V^{(2)}_{ij}`."""
+        r"""Anomalous $\ell = 0$ quadratic interaction matrix $V^{(2)}_{ij}$."""
         u, v = self._uv_vectors()
         return (0.5 * self.g / (2.0 * jnp.pi**2)) * (jnp.outer(u, u) - jnp.outer(v, v))
 
     def fundamental_lower_bound(self) -> Array:
-        """Fundamental variational-independent cluster bound `a_{c,lim} = -pi M / (2 m Lambda)` (2108.03175 Eq. (24))."""
+        r"""Fundamental variational-independent cluster bound $a_{c,\mathrm{lim}} = -\pi M / (2 m \Lambda)$ (`2108.03175` Eq. 24)."""
         return -(jnp.pi * self.M) / (2.0 * self.m * self.grid.cutoff)
 
     def energy_components(self, phi: Array, G: Array, F: Array) -> dict[str, Array]:
-        """Decompose exact Gaussian expectation `<H>` into physical energy terms."""
+        r"""Decompose exact Gaussian expectation $\langle H \rangle$ into physical energy terms."""
         k = self.grid.k
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
         g_val = self.g
@@ -246,16 +247,17 @@ class SphericalBosePolaron:
         }
 
     def energy(self, phi: Array, G: Array, F: Array) -> Array:
-        """Exact spherical-wave Bogoliubov + LLP recoil Gaussian energy `<GS|H|GS>`."""
+        r"""Exact spherical-wave Bogoliubov + LLP recoil Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$."""
         return self.energy_components(phi, G, F)["E_total"]
 
     def fields(self, phi: Array, G: Array, F: Array) -> tuple[Array, Array, Array]:
-        """Exact analytic fields `(eta, E_mat, D_mat)` matching `jax.grad(energy)` (2108.03175 App. C).
+        r"""Exact analytic fields `(eta, E_mat, D_mat)` matching `jax.grad(energy)` (`2108.03175` App. C).
 
         Specifically for real symmetric `(G, F)` and real `phi`:
-          - `eta = 0.5 * dE/dphi`
-          - `E_mat[l] = (dE/dG[l]) / (2l + 1)`
-          - `D_mat[l] = (dE/dF[l]) / (2l + 1)`
+
+        - $\eta = \tfrac{1}{2}\,\partial E/\partial\phi$
+        - $E^{(\ell)} = (\partial E / \partial G^{(\ell)}) / (2\ell + 1)$
+        - $D^{(\ell)} = (\partial E / \partial F^{(\ell)}) / (2\ell + 1)$
         """
         k = self.grid.k
         Nk = k.shape[0]
@@ -312,16 +314,16 @@ class SphericalBosePolaron:
         }
 
     def mean_field_energy(self) -> Array:
-        """Coherent-state mean-field energy `E_MF = 2 pi n_0 / (mu_r (a^{-1} - a_0^{-1}))`."""
+        r"""Coherent-state mean-field energy $E_{\mathrm{MF}} = 2\pi n_0 / \big(\mu_r (a^{-1} - a_0^{-1})\big)$."""
         return self.mean_field_benchmark()["E_MF"]
 
     def excitation_number(self, phi: Array, G: Array) -> Array:
-        """Total number of Bogoliubov excitations `<N_ex> = |phi|^2 + sum_l (2l+1) Tr[G^{(l)}]`."""
+        r"""Total number of Bogoliubov excitations $\langle N_{\mathrm{ex}}\rangle = \|\phi\|^2 + \sum_\ell (2\ell + 1)\operatorname{Tr}[G^{(\ell)}]$."""
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
         return jnp.sum(phi * phi) + jnp.sum(mult * jnp.trace(G, axis1=1, axis2=2))
 
     def cluster_radius(self, phi: Array, G: Array) -> Array:
-        """Spatial extent `R = sqrt(<N> / <int dk k^2 b^dag b>)` (2108.03175 Eq. (25))."""
+        r"""Spatial extent $R = \sqrt{\langle N \rangle / \langle \int \mathrm{d}k\, k^2 b^\dagger b \rangle}$ (`2108.03175` Eq. 25)."""
         k2 = self.grid.k**2
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
         N_tot = self.excitation_number(phi, G)
@@ -329,7 +331,7 @@ class SphericalBosePolaron:
         return jnp.sqrt(N_tot / k2_avg)
 
     def quasiparticle_residue(self, phi: Array, G: Array, F: Array) -> Array:
-        """Exact Gaussian-state quasiparticle residue `Z = |<BEC|GS>|^2` (2108.03175 Eq. (26))."""
+        r"""Exact Gaussian-state quasiparticle residue $Z = |\langle \mathrm{BEC} | \mathrm{GS} \rangle|^2$ (`2108.03175` Eq. 26)."""
         Nk = phi.shape[0]
         eye = jnp.eye(Nk, dtype=jnp.float64)
         Gxx0 = eye + 2.0 * G[0] + 2.0 * F[0]
@@ -343,7 +345,7 @@ class SphericalBosePolaron:
         return jnp.exp(logZ)
 
     def quasiparticle_residue_from_xi(self, phi: Array, xi: Array) -> Array:
-        """Condition-number-free residue `Z = exp(-phi^T (I - xi_0) phi) * prod_l det(I - xi_l^2)^{(2l+1)/2}`."""
+        r"""Condition-number-free residue $Z = \exp\!\big(-\phi^{\mathsf{T}}(I - \xi_0)\phi\big) \prod_\ell \det(I - \xi_\ell^2)^{(2\ell + 1)/2}$."""
         Nk = phi.shape[0]
         eye = jnp.eye(Nk, dtype=jnp.float64)
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
@@ -354,7 +356,7 @@ class SphericalBosePolaron:
 
     @staticmethod
     def xi_to_GF(xi: Array) -> tuple[Array, Array]:
-        """Convert pure real squeezing matrix `xi` (`||xi||_2 < 1`) to exact `(G, F)` with zero purity drift."""
+        r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ with zero purity drift."""
         Nk = xi.shape[-1]
         eye = jnp.eye(Nk, dtype=jnp.float64)
         M = eye[None, :, :] - jnp.matmul(xi, xi)
@@ -368,7 +370,7 @@ class SphericalBosePolaron:
 
     @staticmethod
     def GF_to_quadrature(G: Array, F: Array) -> tuple[Array, Array]:
-        """Convert `(G^{(l)}, F^{(l)})` to FlowNGS real quadrature covariance blocks `(Gamma_xx^{(l)}, Gamma_pp^{(l)})`."""
+        r"""Convert $(G^{(\ell)}, F^{(\ell)})$ to FlowNGS real quadrature covariance blocks $(\Gamma_{xx}^{(\ell)}, \Gamma_{pp}^{(\ell)})$."""
         Nk = G.shape[-1]
         eye = jnp.eye(Nk, dtype=jnp.float64)
         Gxx = eye[None, :, :] + 2.0 * G + 2.0 * F
@@ -388,7 +390,7 @@ def _faddeev_G00(
     E: float = 0.0,
     l_max: int | None = None,
 ) -> np.ndarray:
-    """Return `(0, 0)` block of the 2-boson `L = 0` free + LLP recoil Green's function `(T_{ij} - E)^{-1}`."""
+    """Return `(0, 0)` block of the 2-boson $L = 0$ free + LLP recoil Green's function $(T_{ij} - E)^{-1}$."""
     d = (k[:, None] ** 2 + k[None, :] ** 2) / (2.0 * mu_r) - E
     b = (k[:, None] * k[None, :]) / M
     if l_max is None:
@@ -407,11 +409,11 @@ def efimov_trimer_threshold(
     l_max: int | None = None,
     m: float = 1.0,
 ) -> dict[str, float | np.ndarray]:
-    """Compute exact 3-body Efimov scattering length `a_-` via the `L = 0` STM/Faddeev eigenvalue equation.
+    r"""Compute exact 3-body Efimov scattering length $a_-$ via the $L = 0$ STM/Faddeev eigenvalue equation.
 
-    Equivalent to linearizing the `n_0 = 0` vacuum Gaussian EOM around `phi = 0, G = 0, F = 0`
-    (2108.03175 Sec. III.A & III.B.1, Table I). Uses exact analytic `l_max -> inf` Green's function
-    when `l_max is None`, or exact `(l_max + 1)`-channel continued fraction for finite `l_max`.
+    Equivalent to linearizing the $n_0 = 0$ vacuum Gaussian EOM around $\phi = 0, G = 0, F = 0$
+    (`2108.03175` Sec. III.A & III.B.1, Table I). Uses exact analytic $\ell_{\max} \to \infty$ Green's function
+    when `l_max is None`, or exact $(\ell_{\max} + 1)$-channel continued fraction for finite `l_max`.
     """
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
@@ -454,7 +456,7 @@ def efimov_trimer_energy(
     l_max: int | None = None,
     m: float = 1.0,
 ) -> float:
-    """Compute exact 3-body Efimov trimer binding energy `E_3b <= 0` (`0.0` if unbound)."""
+    r"""Compute exact 3-body Efimov trimer binding energy $E_{3b} \le 0$ (`0.0` if unbound)."""
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
             cutoff=1.0,
@@ -503,7 +505,7 @@ def efimov_trimer_energy(
 
 
 def _rescale_xi_to_N(xi_arr: np.ndarray, target_N: float, mult: np.ndarray) -> np.ndarray:
-    """Scale `xi -> c * xi` (`c > 0`, `||c xi||_2 < 1`) so `<N> = target_N` to machine precision."""
+    r"""Scale $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) so $\langle N \rangle = N_{\mathrm{target}}$ to machine precision."""
     lam2 = [np.linalg.eigvalsh(xi_arr[l]) ** 2 for l in range(xi_arr.shape[0])]
     max_lam2 = max(float(np.max(ev2)) for ev2 in lam2)
     if max_lam2 <= 1e-30:
@@ -542,10 +544,10 @@ def solve_vacuum_cluster(
     tol: float = 1e-8,
     init_xi: np.ndarray | None = None,
 ) -> dict[str, float | bool | int | np.ndarray]:
-    """Solve the `n_0 = 0, a_B = 0` fixed-`<N>` many-body Efimov cluster problem (2108.03175 Figs. 2–4).
+    r"""Solve the $n_0 = 0, a_B = 0$ fixed-$\langle N \rangle$ many-body Efimov cluster problem (`2108.03175` Figs. 2–4).
 
-    Uses projected semi-implicit imaginary-time evolution in the pure squeezing matrix `xi^{(l)}`
-    with dynamically adjusted chemical potential `mu_N` and exact fixed-`<N>` manifold retraction.
+    Uses projected semi-implicit imaginary-time evolution in the pure squeezing matrix $\xi^{(\ell)}$
+    with dynamically adjusted chemical potential $\mu_N$ and exact fixed-$\langle N \rangle$ manifold retraction.
     """
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
@@ -692,7 +694,7 @@ def vacuum_cluster_critical_a(
     tol: float = 1e-3,
     init_xi: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray | None]:
-    """Find critical scattering length `a_c(<N>)` where `E(<N>)` crosses zero via safeguarded bisection."""
+    r"""Find critical scattering length $a_c(\langle N \rangle)$ where $E(\langle N \rangle)$ crosses zero via safeguarded bisection."""
     res_lo = solve_vacuum_cluster(M_over_m, a_lo, target_N, grid, l_max=l_max, m=m, init_xi=init_xi)
     if not res_lo["bound"]:
         return float("nan"), None
@@ -721,7 +723,7 @@ def vacuum_cluster_critical_a(
 
 
 def _batched_harmonic_xi_svd(E_batch: np.ndarray, D_batch: np.ndarray) -> np.ndarray | None:
-    """Condition-number-safe batched symplectic diagonalizer returning pure `xi` (`||xi||_2 < 1`)."""
+    r"""Condition-number-safe batched symplectic diagonalizer returning pure $\xi$ ($\|\xi\|_2 < 1$)."""
     Kx = 0.5 * ((E_batch + D_batch) + np.swapaxes(E_batch + D_batch, -1, -2))
     Kp = 0.5 * ((E_batch - D_batch) + np.swapaxes(E_batch - D_batch, -1, -2))
     diag_x = np.diagonal(Kx, axis1=-2, axis2=-1)
@@ -759,13 +761,14 @@ def solve_bose_polaron(
     tol: float = 1e-8,
     init: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, float | bool | int | str | tuple[np.ndarray, np.ndarray] | np.ndarray]:
-    """Solve the metastable spherical-wave Bogoliubov + LLP Bose polaron (2108.03175 Figs. 6–9).
+    r"""Solve the metastable spherical-wave Bogoliubov + LLP Bose polaron (`2108.03175` Figs. 6–9).
 
     Combines:
-      1. Exact all-`l` Faddeev–Sylvester linear inversion (converges in 5–30 steps across weak/moderate
-         coupling and all the way to the low-density 3-body Efimov threshold `a_-` with zero condition-number loss),
-      2. Batched Red–Black Gauss–Seidel iterated Bogoliubov fallback (condition-number-safe SVD symplectic
-         diagonalization) for strongly correlated clouds (`<N_ex> ~ 5..200`) right up to the breakdown `a*`.
+
+    1. Exact all-$\ell$ Faddeev–Sylvester linear inversion (converges in 5–30 steps across weak/moderate
+       coupling and all the way to the low-density 3-body Efimov threshold $a_-$ with zero condition-number loss),
+    2. Batched Red–Black Gauss–Seidel iterated Bogoliubov fallback (condition-number-safe SVD symplectic
+       diagonalization) for strongly correlated clouds ($\langle N_{\mathrm{ex}}\rangle \sim 5\text{--}200$) right up to the breakdown $a^*$.
     """
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
@@ -1088,7 +1091,7 @@ def find_polaron_instability_a(
     coarse_step: float = 0.2,
     refine_steps: int = 6,
 ) -> dict[str, float | dict]:
-    """Locate the polaronic instability `a*(n_0)` by warm-started continuation + bisection."""
+    """Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + bisection."""
     a_cur = float(a_start)
     prev_state = None
     last_ok = None
@@ -1128,7 +1131,7 @@ _GAUSSIAN_REPULSION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
 def _aB_over_LU_numerov(mU_arr: np.ndarray, xmax: float = 6.5, nsteps: int = 400) -> np.ndarray:
-    """Solve `u''(x) = (mU / 2) exp(-x^2) u(x)` via vectorized 4th-order Numerov to extract `a_B / L_U`."""
+    r"""Solve $u''(x) = \tfrac{1}{2}(m U) e^{-x^2} u(x)$ via vectorized 4th-order Numerov to extract $a_B / L_U$."""
     alpha = 0.5 * np.asarray(mU_arr, dtype=np.float64)
     h = xmax / nsteps
     xs = np.linspace(0.0, xmax, nsteps + 1)
@@ -1147,7 +1150,7 @@ def _aB_over_LU_numerov(mU_arr: np.ndarray, xmax: float = 6.5, nsteps: int = 400
 
 
 def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
-    """Exact bare coupling `m * U` reproducing s-wave scattering length `a_B` for `V_BB(r) = (U/(2 L_U^2)) exp(-r^2/L_U^2)`."""
+    r"""Exact bare coupling $m U$ reproducing $s$-wave scattering length $a_B$ for $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$."""
     global _GAUSSIAN_REPULSION_CACHE
     if _GAUSSIAN_REPULSION_CACHE is None:
         mU_grid = np.concatenate([[0.0], np.geomspace(1e-5, 2500.0, 2500)])
@@ -1163,13 +1166,13 @@ def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class LandauBosePolaron:
-    """Beyond-Bogoliubov analytical Landau model for strong-coupling Bose polarons (2306.09075 Sec. 6).
+    r"""Beyond-Bogoliubov analytical Landau model for strong-coupling Bose polarons (`2306.09075` Sec. 6).
 
-    Uses the single-Gaussian-per-angular-momentum (`l = 0, 1`) Ansatz with optimized exponents
-    `sigma_0 = sigma_phi = 5 sigma_g`, `sigma_1 = (15/2) sigma_g`, and the dimensionally verified
+    Uses the single-Gaussian-per-angular-momentum ($\ell = 0, 1$) Ansatz with optimized exponents
+    $\sigma_0 = \sigma_\phi = 5\sigma_g$, $\sigma_1 = \tfrac{15}{2}\sigma_g$, and the dimensionally verified
     coefficients from Eqs. (10)–(29) & Appendix C (correcting the three print typos in the arXiv TeX:
-    `T_L^2 -> T_L` in `Y_L` and `B_1`, `sigma_0^2` in the numerator of `U_{10}`, and the `S_0` factor
-    in Eq. (29); also including both `G_1` contractions `U'_{10} + U_{10}` in `B_1`).
+    $T_L^2 \to T_L$ in $Y_L$ and $B_1$, $\sigma_0^2$ in the numerator of $U_{10}$, and the $S_0$ factor
+    in Eq. (29); also including both $G_1$ contractions $U'_{10} + U_{10}$ in $B_1$).
     """
 
     M: Array
@@ -1257,7 +1260,7 @@ class LandauBosePolaron:
 
     @property
     def a_eff_minus_zero_U(self) -> Array:
-        """Zero-repulsion analytical Efimov threshold `a_{eff,-}` (2306.09075 Eq. (19))."""
+        r"""Zero-repulsion analytical Efimov threshold $a_{\mathrm{eff},-}$ (`2306.09075` Eq. 19)."""
         c = self._constants()
         return (c["T0"] * c["mu_r"] / (2.0 * jnp.pi * c["V0"] ** 2)) * (
             1.0 - 4.0 * c["S1"] * c["T1"] * c["S0"] * c["T0"] / (3.0 * c["TL"] ** 2)
@@ -1265,7 +1268,7 @@ class LandauBosePolaron:
 
     @property
     def a_eff_minus(self) -> Array:
-        """Repulsion-shifted Efimov breakdown threshold `a_{eff,-}(U)` (2306.09075 Eq. (28))."""
+        r"""Repulsion-shifted Efimov breakdown threshold $a_{\mathrm{eff},-}(U)$ (`2306.09075` Eq. 28)."""
         c = self._constants()
         Y1 = 2.0 * c["S1"] * c["T1"] + 3.0 * c["U11"]
         YL = c["TL"] - c["U10"]
@@ -1276,19 +1279,19 @@ class LandauBosePolaron:
         return jnp.where(denom > 0.0, val, jnp.inf)
 
     def coupling_g(self, a_eff: float | Array) -> Array:
-        """Effective separable coupling `g(a_eff)` from Eq. (16)."""
+        r"""Effective separable coupling $g(a_{\mathrm{eff}})$ from Eq. (16)."""
         c = self._constants()
         return 1.0 / (c["mu_r"] / (2.0 * jnp.pi * a_eff) - c["V0"] ** 2 / c["T0"])
 
     def energy_coherent(self, phi_norm: Array, a_eff: float | Array, n0: float | Array) -> Array:
-        """Coherent-state quadratic energy functional `E_coh(phi_norm)` (2306.09075 Fig. 9 dashed)."""
+        r"""Coherent-state quadratic energy functional $E_{\mathrm{coh}}(\tilde{\phi})$ (`2306.09075` Fig. 9 dashed)."""
         c = self._constants()
         phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
         g = self.coupling_g(a_eff)
         return g * n0 + 2.0 * g * c["V0"] * jnp.sqrt(n0) * phi + (c["T0"] + g * c["V0"] ** 2) * phi * phi
 
     def energy_zero_repulsion(self, phi_norm: Array, a_eff: float | Array, n0: float | Array) -> Array:
-        """Quartic Landau energy functional for `U = 0` (2306.09075 Eq. (20), Fig. 9 solid)."""
+        """Quartic Landau energy functional for $U = 0$ (`2306.09075` Eq. 20, Fig. 9 solid)."""
         c = self._constants()
         phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
         g = self.coupling_g(a_eff)
@@ -1298,7 +1301,7 @@ class LandauBosePolaron:
         return quad + quart
 
     def critical_density_zero_repulsion(self, a_eff: float | Array) -> Array:
-        """Exact `U = 0` critical density `n_{0,c}(a_eff)` (2306.09075 Eq. (21))."""
+        r"""Exact $U = 0$ critical density $n_{0,c}(a_{\mathrm{eff}})$ (`2306.09075` Eq. 21)."""
         c = self._constants()
         a_m = self.a_eff_minus_zero_U
         return (
@@ -1309,9 +1312,9 @@ class LandauBosePolaron:
         )
 
     def energy(self, phi_norm: Array, a_eff: float | Array, n0: float | Array) -> Array:
-        """Repulsion-stabilized Landau energy functional `E(phi_norm)` (2306.09075 Eqs. (23)–(29), Figs. 10–12).
+        r"""Repulsion-stabilized Landau energy functional $E(\tilde{\phi})$ (`2306.09075` Eqs. 23–29, Figs. 10–12).
 
-        Here `phi_norm = phi * sqrt(S_0)` is the dimensionless normalized order parameter.
+        Here $\tilde{\phi} = \phi \sqrt{S_0}$ (`phi_norm`) is the dimensionless normalized order parameter.
         """
         c = self._constants()
         phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
@@ -1391,7 +1394,7 @@ class LandauBosePolaron:
         n_grid: int = 1600,
         _c: dict[str, float] | None = None,
     ) -> dict[str, float | bool | str]:
-        """Classify stationary minima of `E(phi_norm)` at `(a_eff, n0)` into polaron / double-well / cluster."""
+        r"""Classify stationary minima of $E(\tilde{\phi})$ at $(a_{\mathrm{eff}}, n_0)$ into polaron / double-well / cluster."""
         c = self._constants_float() if _c is None else _c
         a_m = c["a_m"]
         if math.isfinite(a_m) and a_m < 0.0 and float(a_eff) <= a_m:
@@ -1498,7 +1501,7 @@ class LandauBosePolaron:
         n_scan: int = 120,
         phi_norm_max: float = 8.0,
     ) -> dict[str, float | bool]:
-        """Locate the first-order transition and polaronic instability `1 / a_eff` at fixed `(U, n0)`."""
+        r"""Locate the first-order transition and polaronic instability $1 / a_{\mathrm{eff}}$ at fixed $(U, n_0)$."""
         c = self._constants_float()
         a_m = c["a_m"]
         inv_a_m = (1.0 / a_m) if (math.isfinite(a_m) and a_m < 0.0) else float("nan")
@@ -1601,7 +1604,7 @@ class LandauBosePolaron:
         aB_hi: float = 1.5,
         tol: float = 2e-3,
     ) -> dict[str, float]:
-        """Locate the second-order critical endpoint `(a_B / L_U, sqrt(sigma_g) / a_eff)` (2306.09075 Figs. 11–12)."""
+        r"""Locate the second-order critical endpoint $(a_B / L_U,\, \sqrt{\sigma_g} / a_{\mathrm{eff}})$ (`2306.09075` Figs. 11–12)."""
         lo, hi = float(aB_lo), float(aB_hi)
         model_lo = cls.create(M_over_m, lo, L_U=L_U, sigma_g=sigma_g, m=m)
         b_lo = model_lo.phase_boundaries(n0)
@@ -1636,7 +1639,7 @@ _GAUSSIAN_ATTRACTION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
 def _inv_a_over_Lg_numerov(mug_arr: np.ndarray, xmax: float = 7.0, nsteps: int = 500) -> np.ndarray:
-    """Solve `u''(x) = (mu_r g) exp(-x^2) u(x)` via 4th-order Numerov to extract `L_g / a_IB`."""
+    r"""Solve $u''(x) = (\mu_r g) e^{-x^2} u(x)$ via 4th-order Numerov to extract $L_g / a_{IB}$."""
     alpha = np.asarray(mug_arr, dtype=np.float64)
     h = xmax / nsteps
     xs = np.linspace(0.0, xmax, nsteps + 1)
@@ -1656,10 +1659,10 @@ def _inv_a_over_Lg_numerov(mug_arr: np.ndarray, xmax: float = 7.0, nsteps: int =
 
 
 def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.ndarray:
-    """Exact bare coupling `mu_r * g < 0` reproducing `L_g / a_IB` for `V_IB(r) = (g/(2 L_g^2)) exp(-r^2/L_g^2)`.
+    r"""Exact bare coupling $\mu_r g < 0$ reproducing $L_g / a_{IB}$ for $V_{IB}(r) = \frac{g}{2 L_g^2} e^{-r^2 / L_g^2}$.
 
-    Covers the universal single-bound-state broad-resonance branch `mu_r * g in [-13.8, -1e-7]`
-    (unitarity `L_g / a_IB = 0` lies at `mu_r * g = -2.684005...` with `r_eff ~ 1.435 L_g`,
+    Covers the universal single-bound-state broad-resonance branch $\mu_r g \in [-13.8, -10^{-7}]$
+    (unitarity $L_g / a_{IB} = 0$ lies at $\mu_r g = -2.684005\dots$ with $r_{\mathrm{eff}} \approx 1.435\, L_g$,
     matching `2306.09075` Sec. 2.3).
     """
     global _GAUSSIAN_ATTRACTION_CACHE
@@ -1677,7 +1680,7 @@ def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.nda
 
 
 def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
-    """Compute overflow-free `exp(-z) * i_l(z)` for `l = 0..l_max` and `z >= 0` in pure NumPy."""
+    r"""Compute overflow-free $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z \ge 0$ in pure NumPy."""
     z_arr = np.asarray(z, dtype=np.float64)
     shape = z_arr.shape
     zf = z_arr.ravel()
@@ -1739,7 +1742,7 @@ def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
 
 
 def _sph_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
-    """Compute spherical Bessel `j_l(x)` for `l = 0..l_max` and `x >= 0` in pure NumPy."""
+    r"""Compute spherical Bessel $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$ in pure NumPy."""
     x_arr = np.asarray(x, dtype=np.float64)
     shape = x_arr.shape
     xf = x_arr.ravel()
@@ -1789,7 +1792,7 @@ def _sph_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
 
 
 def _wigner3j_000_sq(l1: int, l2: int, L: int) -> float:
-    """Exact squared Wigner 3j symbol `(l1 l2 L; 0 0 0)^2` using `math.lgamma`."""
+    r"""Exact squared Wigner $3j$ symbol $\begin{pmatrix}\ell_1 & \ell_2 & L \\ 0 & 0 & 0\end{pmatrix}^2$ using `math.lgamma`."""
     s = l1 + l2 + L
     if (s % 2) != 0 or L < abs(l1 - l2) or L > l1 + l2:
         return 0.0
@@ -1806,15 +1809,18 @@ def _wigner3j_000_sq(l1: int, l2: int, L: int) -> float:
 
 
 class BeyondBogoliubovBosePolaron:
-    """Continuum spherical-wave beyond-Bogoliubov LLP Bose polaron with finite-range `V_IB` & `V_BB` (2306.09075).
+    r"""Continuum spherical-wave beyond-Bogoliubov LLP Bose polaron with finite-range $V_{IB}$ & $V_{BB}$ (`2306.09075`).
 
-    Provides unified side-by-side solvers on the EXACT same continuum spherical-wave momentum
+    Provides unified side-by-side solvers on the exact same continuum spherical-wave momentum
     quadrature basis (`SphericalMomentumGrid` / `QuadratureGrid`) and finite-range Gaussian
-    potentials `V_IB(r) = (g / (2 L_g^2)) exp(-r^2 / L_g^2)` and `V_BB(r) = (U / (2 L_U^2)) exp(-r^2 / L_U^2)`:
-      1. `solve_coherent`: Coherent-state (mean-field Gross–Pitaevskii) ansatz (`CS1`, `CS2`, `CS3`).
-      2. `solve_gaussian`: Correlated displaced + squeezed Gaussian state (`BosonGaussian`, polaron & cluster branches).
-      3. `solve_double_excitation`: 0/1/2-excitation correlated superposition (`|0> + sum b_k† + sum b_k† b_q†`)
-         in the coherent-shifted Lee–Low–Pines frame with exact quartic `V_BB` and LLP recoil matrix elements.
+    potentials $V_{IB}(r) = \frac{g}{2 L_g^2} e^{-r^2 / L_g^2}$ and
+    $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$:
+
+    1. `solve_coherent`: Coherent-state (mean-field Gross–Pitaevskii) ansatz (`CS1`, `CS2`, `CS3`).
+    2. `solve_gaussian`: Correlated displaced + squeezed Gaussian state (`BosonGaussian`, polaron & cluster branches).
+    3. `solve_double_excitation`: 0/1/2-excitation correlated superposition
+       ($\beta_0 |0\rangle + \sum_{\mathbf{k}} \beta_{\mathbf{k}} b_{\mathbf{k}}^\dagger |0\rangle + \sum_{\mathbf{k},\mathbf{q}} \alpha_{\mathbf{k}\mathbf{q}} b_{\mathbf{k}}^\dagger b_{\mathbf{q}}^\dagger |0\rangle$)
+       in the coherent-shifted Lee–Low–Pines frame with exact quartic $V_{BB}$ and LLP recoil matrix elements.
     """
 
     def __init__(
@@ -1994,19 +2000,19 @@ class BeyondBogoliubovBosePolaron:
 
     @property
     def k_n(self) -> float:
-        """BEC Fermi-like density wavenumber `k_n = (6 pi^2 n_0)^{1/3}`."""
+        r"""BEC Fermi-like density wavenumber $k_n = (6\pi^2 n_0)^{1/3}$."""
         return float((6.0 * (math.pi**2) * self.n0) ** (1.0 / 3.0)) if self.n0 > 0.0 else 0.0
 
     @property
     def E_n(self) -> float:
-        """Characteristic BEC energy scale `E_n = k_n^2 / (2 m)` (`2306.09075` Fig. 2)."""
+        """Characteristic BEC energy scale $E_n = k_n^2 / (2 m)$ (`2306.09075` Fig. 2)."""
         kn = self.k_n
         return float(kn * kn / (2.0 * self.m)) if kn > 0.0 else 0.0
 
     # --- Pure-JAX differentiable GS energy (AD cross-check) ---
 
     def gs_energy_jax(self, phi: Array, G: Array, F: Array) -> Array:
-        """Exact beyond-Bogoliubov Gaussian energy `<GS|H|GS>` in pure JAX (`2306.09075` Eq. (88))."""
+        r"""Exact beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ in pure JAX (`2306.09075` Eq. 88)."""
         U3 = self.U_B if self.hybrid_born else self.U
         U4 = self.U
         Vk2 = jnp.asarray(self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U)
@@ -2074,7 +2080,7 @@ class BeyondBogoliubovBosePolaron:
     def gs_energy_and_fields(
         self, phi: np.ndarray, G: np.ndarray, F: np.ndarray
     ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-        """Return `(E_tot, eta, E_mat, D_mat)` matching `(E, 0.5 dE/dphi, (dE/dG)/(2l+1), (dE/dF)/(2l+1))`."""
+        r"""Return `(E_tot, eta, E_mat, D_mat)` matching $\big(E,\, \tfrac{1}{2}\partial E/\partial\phi,\, (\partial E/\partial G^{(\ell)})/(2\ell+1),\, (\partial E/\partial F^{(\ell)})/(2\ell+1)\big)$."""
         U3 = self.U_B if self.hybrid_born else self.U
         U4 = self.U
         Vk2 = self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U
@@ -2187,7 +2193,7 @@ class BeyondBogoliubovBosePolaron:
     # --- Real-space radial bath density profiles rho(r) & dN/dR (2306.09075 Eq. (13)) ---
 
     def radial_density_coherent(self, phi: np.ndarray) -> dict[str, np.ndarray | float]:
-        """Compute radial bath density `rho(r)`, `rho(r)/n0`, `dN/dR`, and excess boson number `Delta N` for CS."""
+        r"""Compute radial bath density $\rho(r)$, $\rho(r)/n_0$, $\mathrm{d}N/\mathrm{d}R$, and excess boson number $\Delta N$ for CS."""
         phi_r = self.T_phi @ np.asarray(phi, dtype=np.float64)
         rho_r = (math.sqrt(self.n0) + phi_r) ** 2
         dN_dR = 4.0 * math.pi * (self.r**2) * (rho_r - self.n0)
@@ -2203,7 +2209,7 @@ class BeyondBogoliubovBosePolaron:
         }
 
     def radial_density_gaussian(self, phi: np.ndarray, G: np.ndarray) -> dict[str, np.ndarray | float]:
-        """Compute radial bath density `rho(r)`, `rho(r)/n0`, `dN/dR`, and excess boson number `Delta N` for GS."""
+        r"""Compute radial bath density $\rho(r)$, $\rho(r)/n_0$, $\mathrm{d}N/\mathrm{d}R$, and excess boson number $\Delta N$ for GS."""
         phi_v = np.asarray(phi, dtype=np.float64)
         G_a = np.asarray(G, dtype=np.float64)
         phi_r = self.T_phi @ phi_v
@@ -2226,7 +2232,7 @@ class BeyondBogoliubovBosePolaron:
     def radial_density_de(
         self, b0: float, b1: np.ndarray, a2: np.ndarray
     ) -> dict[str, np.ndarray | float]:
-        """Compute exact radial bath density `rho(r)`, `rho(r)/n0`, `dN/dR`, and `Delta N` for 0/1/2-excitation DE."""
+        r"""Compute exact radial bath density $\rho(r)$, $\rho(r)/n_0$, $\mathrm{d}N/\mathrm{d}R$, and $\Delta N$ for 0/1/2-excitation DE."""
         b1_v = np.asarray(b1, dtype=np.float64)
         a2_a = np.asarray(a2, dtype=np.float64)
         # <DE| b_r |DE> = (1/sqrt(4pi)) sum_i T[0, r, i] * (b0 * b1_i + sqrt(2) * (a2[0] @ b1)_i)
@@ -2262,12 +2268,13 @@ class BeyondBogoliubovBosePolaron:
         max_iter: int = 80,
         tol: float = 1e-11,
     ) -> dict[str, float | bool | int | np.ndarray]:
-        """Solve the coherent-state (mean-field GPE) problem via safeguarded damped Newton (`2306.09075` Table 1).
+        r"""Solve the coherent-state (mean-field GPE) problem via safeguarded damped Newton (`2306.09075` Table 1).
 
         Modes:
-          - `'CS1'` (default): full Born approximation (`U2 = U3 = U4 = U_B`), equivalent to GPE.
-          - `'CS2'`: hybrid Born (`U2 = U3 = U_B, U4 = U`), exact `xi = 0` subclass of hybrid GS (`E_GS <= E_CS2`).
-          - `'CS3'`: unrenormalized bare repulsion (`U2 = U3 = U4 = U`).
+
+        - `'CS1'` (default): full Born approximation ($U_2 = U_3 = U_4 = U_B$), equivalent to GPE.
+        - `'CS2'`: hybrid Born ($U_2 = U_3 = U_B,\, U_4 = U$), exact $\xi = 0$ subclass of hybrid GS ($E_{\mathrm{GS}} \le E_{\mathrm{CS2}}$).
+        - `'CS3'`: unrenormalized bare repulsion ($U_2 = U_3 = U_4 = U$).
         """
         if mode not in ("CS1", "CS2", "CS3"):
             raise ValueError(f"mode must be 'CS1', 'CS2', or 'CS3', got {mode!r}.")
@@ -2366,9 +2373,9 @@ class BeyondBogoliubovBosePolaron:
         max_iter: int = 500,
         tol: float = 1e-7,
     ) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
-        """Solve the correlated Gaussian-state ansatz via DIIS-accelerated Riemannian imaginary-time evolution.
+        r"""Solve the correlated Gaussian-state ansatz via DIIS-accelerated Riemannian imaginary-time evolution.
 
-        Preserves exact symplectic purity `(I + 2G)^2 - 4 F^2 = I` via `X = (I - xi^2)^{-1}` and
+        Preserves exact symplectic purity $(I + 2G)^2 - 4F^2 = I$ via $X = (I - \xi^2)^{-1}$ and
         supports both `branch='polaron'` (weak-coupling/CS initialization) and `branch='cluster'`
         (localized cluster initialization for resolving the metastable first-order coexistence window).
         """
@@ -2551,7 +2558,7 @@ class BeyondBogoliubovBosePolaron:
     def de_matvec(
         self, b0: float, b1: np.ndarray, a2: np.ndarray
     ) -> tuple[float, np.ndarray, np.ndarray]:
-        """Exact symmetric matrix-free Hamiltonian action `H |DE>` on `(beta_0, beta_k, alpha^{(l)}_{kq})` (`2306.09075` Eqs. (89)–(91))."""
+        r"""Exact symmetric matrix-free Hamiltonian action $H |\mathrm{DE}\rangle$ on $(\beta_0, \beta_k, \alpha^{(\ell)}_{kq})$ (`2306.09075` Eqs. 89–91)."""
         Vk2 = self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U
         q_fac = 2.0 if self.hybrid_born else 1.0
         eps_u = q_fac * self.n0 * Vk2
@@ -2621,12 +2628,16 @@ class BeyondBogoliubovBosePolaron:
         max_iter: int = 120,
         tol: float = 1e-9,
     ) -> dict[str, float | bool | int | np.ndarray]:
-        """Solve the 0/1/2-excitation correlated superposition via diagonally preconditioned Davidson.
+        r"""Solve the 0/1/2-excitation correlated superposition via diagonally preconditioned Davidson.
 
-        Args:
-          sector: `'full'` solves `H_0 (+) H_1 (+) H_2` (at `n0 = 0`, checks `H_1` and `H_2` bound states too);
-                  `'pair'` restricts strictly to `H_2` (exact 3-body impurity + 2-boson trimer with `V_BB`!);
-                  `'single'` restricts strictly to `H_1` (exact 2-body impurity + 1-boson dimer!).
+        Parameters
+        ----------
+        sector : str
+            Subspace to solve:
+
+            - `'full'`: solves $\mathcal{H}_0 \oplus \mathcal{H}_1 \oplus \mathcal{H}_2$ (at $n_0 = 0$, checks $\mathcal{H}_1$ and $\mathcal{H}_2$ bound states too);
+            - `'pair'`: restricts strictly to $\mathcal{H}_2$ (exact 3-body impurity + 2-boson trimer with $V_{BB}$);
+            - `'single'`: restricts strictly to $\mathcal{H}_1$ (exact 2-body impurity + 1-boson dimer).
         """
         Nk, L1 = self.Nk, self.l_max + 1
         q_fac = 2.0 if self.hybrid_born else 1.0
@@ -2840,7 +2851,7 @@ def solve_beyond_bogoliubov_coherent(
     mode: str = "CS1",
     m: float = 1.0,
 ) -> dict[str, float | bool | int | np.ndarray]:
-    """Convenience wrapper for continuum coherent-state (GPE) solver with `V_BB` (`2306.09075`)."""
+    """Convenience wrapper for continuum coherent-state (GPE) solver with $V_{BB}$ (`2306.09075`)."""
     model = BeyondBogoliubovBosePolaron.create(
         M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
     )
@@ -2861,7 +2872,7 @@ def solve_beyond_bogoliubov_gaussian(
     init: tuple[np.ndarray, np.ndarray] | None = None,
     m: float = 1.0,
 ) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
-    """Convenience wrapper for continuum beyond-Bogoliubov Gaussian-state solver with `V_BB` (`2306.09075`)."""
+    """Convenience wrapper for continuum beyond-Bogoliubov Gaussian-state solver with $V_{BB}$ (`2306.09075`)."""
     model = BeyondBogoliubovBosePolaron.create(
         M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
     )
@@ -2881,7 +2892,7 @@ def solve_beyond_bogoliubov_de(
     sector: str = "full",
     m: float = 1.0,
 ) -> dict[str, float | bool | int | np.ndarray]:
-    """Convenience wrapper for continuum 0/1/2-excitation correlated superposition solver with `V_BB` (`2306.09075`)."""
+    """Convenience wrapper for continuum 0/1/2-excitation correlated superposition solver with $V_{BB}$ (`2306.09075`)."""
     model = BeyondBogoliubovBosePolaron.create(
         M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
     )
@@ -2922,16 +2933,17 @@ def verify_zero_density_tangent_equivalence(
     s1: np.ndarray | None = None,
     s2: np.ndarray | None = None,
 ) -> dict[str, float | int | np.ndarray]:
-    """Verify the zero-density `T_0 M_Gaussian = H_1 (+) H_2` tangent equivalence theorem (`paper_coverage.md §5`).
+    r"""Verify the zero-density $T_0 \mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$ tangent equivalence theorem (`paper_coverage.md §5`).
 
-    At zero condensate density (`n_0 = 0`) in a common finite orthonormal basis with quartic LLP
+    At zero condensate density ($n_0 = 0$) in a common finite orthonormal basis with quartic LLP
     recoil (`H_vac: BosePolaronRecoil`), the linearized projective tangent evolution of the full
-    displaced+squeezed `BosonGaussian` family at the vacuum is strictly equivalent to exact
-    Schrödinger evolution generated by `H - E_0` on `H_1 (+) H_2` for BOTH one-boson (`|s1>`) and
-    two-boson pair (`|s2>`) variations (exact signed eigenfrequencies, basis-invariant spectral
-    weights `||Pi_lambda s||^2`, and complex survival amplitudes `<s|exp(-it(H-E_0))|s>` to
-    machine precision `< 1e-11`, including negative bound-state eigenvalues!). In contrast,
-    displacement-only `Coherent` has `T_0 M_Coherent = H_1` and misses 100% of the pair sector.
+    displaced + squeezed `BosonGaussian` family at the vacuum is strictly equivalent to exact
+    Schrödinger evolution generated by $H - E_0$ on $\mathcal{H}_1 \oplus \mathcal{H}_2$ for both
+    one-boson ($|s_1\rangle$) and two-boson pair ($|s_2\rangle$) variations (exact signed
+    eigenfrequencies, basis-invariant spectral weights $\|\Pi_\lambda s\|^2$, and complex survival
+    amplitudes $\langle s | e^{-i t (H - E_0)} | s \rangle$ to machine precision $< 10^{-11}$,
+    including negative bound-state eigenvalues). In contrast, displacement-only `Coherent` has
+    $T_0 \mathcal{M}_{\mathrm{Coh}} = \mathcal{H}_1$ and misses 100% of the pair sector.
     """
     from ..observable import tangent as obs_tangent
     from ..vqs import BosonGaussian, Coherent
@@ -3002,7 +3014,7 @@ def verify_zero_density_tangent_equivalence(
         )
 
     def kahler_linearized_evolution(lin, u_tan: np.ndarray):
-        """Exact signed spectrum, weights, and survival amplitude `<s|exp(t K)|s>` on Kähler tangent space."""
+        r"""Exact signed spectrum, weights, and survival amplitude $\langle s | e^{t K} | s \rangle$ on Kähler tangent space."""
         g_mat = np.asarray(lin.metric, dtype=np.float64)
         w_mat = np.asarray(lin.symplectic_form, dtype=np.float64)
         K_mat = np.asarray(lin.generator, dtype=np.float64)

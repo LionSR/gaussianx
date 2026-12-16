@@ -1,10 +1,10 @@
-# Writing a New Physical Model
+# Writing a new physical model
 
-There are two ways to introduce a new physical Hamiltonian in FlowNGS — both plug directly into `driver`, `minimizers`, `observable.tangent`, and `observable.response` with zero bespoke integration loops.
+A physical Hamiltonian can be defined either as an algebraic `OperatorSum` or as a custom PyTree. Both interfaces work with `driver`, `minimizers`, `observable.tangent`, and `observable.response` without custom integration loops.
 
-## Path 1: Compose an `OperatorSum` (zero energy boilerplate)
+## Path 1: compose an `OperatorSum`
 
-Whenever your Hamiltonian is a sum of standard one-body, density–density, spin, or cross-sector terms, construct it directly from `flowngs.operator` word builders:
+When the Hamiltonian is a sum of one-body, density–density, spin, or cross-sector terms, construct it from the word builders in `flowngs.operator`:
 
 ```python
 import jax
@@ -25,11 +25,11 @@ with jax.enable_x64():
     print("Lowest collective frequencies:", lin.modes().frequencies[:5])
 ```
 
-`OperatorSum` works seamlessly across `FermionGaussian`, `BosonGaussian`, `Coherent`, `SpinCoherent`, `SUnCoherent`, `ClusterState`, `ProductGaussian`, `ProductState`, and `TransformedState` / `NonGaussian` dressed by `CartanPhase` or `LocalRotation`.
+`OperatorSum` evaluates on `FermionGaussian`, `BosonGaussian`, `Coherent`, `SpinCoherent`, `SUnCoherent`, `ClusterState`, `ProductGaussian`, `ProductState`, and `TransformedState` / `NonGaussian` states dressed by `CartanPhase` or `LocalRotation`.
 
-## Path 2: Custom Hamiltonian PyTree (for specialized contractions)
+## Path 2: custom Hamiltonian PyTree
 
-For a model with custom analytical Wick reductions or specialized frames, define a frozen JAX dataclass with a matching `sector` and scalar `energy(self, state)`:
+For a model with specialized analytic Wick contractions or a bespoke coordinate frame, define a frozen JAX dataclass carrying a matching `sector` and a scalar `energy(self, state)` method:
 
 ```python
 from dataclasses import dataclass, field
@@ -66,14 +66,14 @@ with jax.enable_x64():
     ).solve(tol=1e-9, max_steps=3000)
 ```
 
-JAX automatically derives the projected energy fields for `RealTime`, `ImaginaryTime`, `GroundState`, `FreeEnergy`, `observable.tangent.linearize`, and `observable.response.flow_susceptibility`. Supply an optional `fields(self, state)` method only when an analytic derivative avoids forming an unnecessary intermediate.
+JAX computes the projected energy fields for `RealTime`, `ImaginaryTime`, `GroundState`, `FreeEnergy`, `observable.tangent.linearize`, and `observable.response.flow_susceptibility`. Supply an optional `fields(self, state)` method only when an analytic derivative avoids forming a large intermediate array.
 
-## Adding a new non-Kähler manifold
+## Registering a non-Kähler manifold
 
-To plug a new variational manifold into all four principles (`"lagrangian"`, `"mclachlan"`, `"kahlerized"`, `"imaginary_time"`), conserved-quantity projection, and Berry phase tracking, implement:
+To run all four variational principles (`"lagrangian"`, `"mclachlan"`, `"kahlerized"`, `"imaginary_time"`), conserved-quantity projection, and Berry phase tracking on a new variational manifold, implement:
 
 - `tangent_geometry(self) -> flowngs.geometry.TangentGeometry` returning `(g, omega)` with $2\langle V_\mu|V_\nu\rangle = g_{\mu\nu} + i\omega_{\mu\nu}$,
-- optionally `imaginary_force(self, H)` (required strictly for `"mclachlan"`),
-- optionally `berry_connection(self)` (required for `track_phase=True`).
+- `imaginary_force(self, H)` (required when `principle="mclachlan"`),
+- `berry_connection(self)` (required when `track_phase=True`).
 
-Then `driver.RealTime(H, state, dt=..., principle="mclachlan", conserve=(H,), track_phase=True)` works out of the box.
+The manifold then supports `driver.RealTime(H, state, dt=..., principle="mclachlan", conserve=(H,), track_phase=True)`.

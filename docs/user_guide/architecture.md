@@ -1,6 +1,6 @@
-# Architecture & Dependency Layering
+# Architecture and dependency layering
 
-FlowNGS enforces a strict directed acyclic graph (DAG) across packages so low-level mathematical engines remain reusable, testable in isolation, and completely decoupled from specific models. This DAG is verified automatically in CI by AST inspection.
+FlowNGS organizes its packages as a five-layer directed acyclic graph so low-level mathematical engines remain reusable, testable in isolation, and independent of specific physics models. AST inspection in `test/test_library_contracts.py` checks these import boundaries automatically.
 
 ```
 Layer 0 — Pure Mathematical Engines (std + JAX + NumPy only; zero vqs/operator/models imports)
@@ -35,9 +35,9 @@ Layer 4 — Specialized Physics Reductions
                                       NGSED, polaron, impurity, ions
 ```
 
-## Key Design Invariants
+## Design invariants
 
-1. **Pure JAX PyTrees everywhere:** Variational states, Hamiltonians, and transformations are frozen `@jax.tree_util.register_dataclass` objects. Dynamic numerical parameters are JAX array leaves; discrete structure (`N`, `sector`, `kind`) is static metadata.
-2. **Smooth AD at degeneracies and zeros:** All core kernels avoid `1/(s_i - s_j)` and `sqrt(0)` singularities (`safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, singular congruence Pfaffian `custom_jvp`, polynomial `z.real**2 + z.imag**2`).
-3. **Pure `lax.while_loop` core solvers:** `minimizers.lbfgs`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, and `driver._loops` avoid Python-loop host syncs so callers can freely compose `jax.jit` and `jax.vmap` across parameter grids and disorder realizations.
-4. **Strict physical conventions:** See the [Notation reference](../notation.md) for mode ordering (`R = (x, p)`, `C = (c, c†)`, spin order `(↓, ↑)`), covariance signs, and entropy units (nats by default; optional `units="bits"`).
+1. Pure JAX PyTrees: variational states, Hamiltonians, and transformations are frozen `@jax.tree_util.register_dataclass` objects. Dynamic numerical parameters are JAX array leaves; discrete metadata (`N`, `sector`, `kind`) is marked static.
+2. Smooth automatic differentiation at degeneracies and zeros: core kernels avoid $1/(s_i - s_j)$ and $\sqrt{0}$ gradient singularities through `safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, singular congruence Pfaffian `custom_jvp`, and polynomial `z.real**2 + z.imag**2`.
+3. Pure `lax.while_loop` core solvers: `minimizers.lbfgs`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, and `driver._loops` avoid Python-loop host synchronizations so callers can compose `jax.jit` and `jax.vmap` across parameter grids and disorder realizations.
+4. Fixed physical conventions: [Notation](../notation.md) fixes mode ordering ($R = (x, p)^T$, $C = (c, c^\dagger)^T$, spin order $(\downarrow, \uparrow)$), covariance signs, and entropy units (nats by default; optional `units="bits"`).

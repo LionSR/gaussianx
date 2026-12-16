@@ -26,7 +26,7 @@ def nearest_neighbor(
 
 
 class Model(NamedTuple):
-    """Real inversion-even bipartite hopping t_r, phonon frequency and coupling."""
+    r"""Real inversion-even bipartite hopping $t_r$, phonon frequency $\omega_b$, and coupling $g$."""
 
     hopping: Array
     omega_b: float

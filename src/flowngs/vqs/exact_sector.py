@@ -1,14 +1,16 @@
-"""Spin-factorized exact matter sector (`ExactKet`) for NGSED and truncated 0/1/2-boson sector.
+r"""Spin-factorized exact matter sector (`ExactKet`) for NGSED and truncated 0/1/2-boson sector.
 
 Implements:
-  - `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with matrix-free
-    Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov` density-dependent
-    Peierls phases), two-pass O(D)-memory Lanczos ground states and Krylov `expm` real-time
-    steps via `geometry.krylov`, and exact moving-frame gauge-connection dynamics (1910.01792,
-    2101.03495, and the moving-phonon closed-orbit bond phase).
-  - `TruncatedBosonFock`: exact 0/1/2-excitation bosonic subspace H_0 ⊕ H_1 ⊕ H_2 sharing
-    a finite continuum mode basis with `BosonGaussian` (for 2306.09075 few-body vs Gaussian
-    TDVP vacuum agreement T_0 M_Gaussian = H_1 ⊕ H_2).
+
+- `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with matrix-free
+  Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov` density-dependent
+  Peierls phases), two-pass $\mathcal{O}(D)$-memory Lanczos ground states and Krylov `expm`
+  real-time steps via `geometry.krylov`, and exact moving-frame gauge-connection dynamics
+  (1910.01792, 2101.03495, and the moving-phonon closed-orbit bond phase).
+- `truncated_boson_012_hamiltonian`: exact 0/1/2-excitation bosonic subspace
+  $\mathcal{H}_0 \oplus \mathcal{H}_1 \oplus \mathcal{H}_2$ sharing a finite continuum
+  mode basis with `BosonGaussian` (for 2306.09075 few-body vs. Gaussian TDVP vacuum
+  agreement $T_0 \mathcal{M}_{\mathrm{Gaussian}} = \mathcal{H}_1 \oplus \mathcal{H}_2$).
 """
 
 from dataclasses import dataclass, field
@@ -26,7 +28,7 @@ from ..transformations.displacement import WeylLangFirsov
 
 
 def _spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
-    """Return bitmask array `(D,)`, occupation matrix `(D, N)`, and bitmask -> index map."""
+    """Return bitmask array `(D,)`, occupation matrix `(D, N)`, and bitmask-to-index map."""
     masks = []
     occs = []
     for comb in combinations(range(n_sites), n_elec):
@@ -43,7 +45,7 @@ def _spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarra
 
 
 def _hop_table(n_sites: int, masks: np.ndarray, idx_map: dict[int, int]):
-    """Precompute exact Jordan–Wigner single-spin hopping transitions (i != j): c_i† c_j |src> = sgn |dst>."""
+    r"""Precompute exact Jordan–Wigner single-spin hopping transitions ($i \ne j$): $c_i^\dagger c_j |\mathrm{src}\rangle = \mathrm{sgn}\,|\mathrm{dst}\rangle$."""
     src_list, dst_list, sgn_list, i_list, j_list = [], [], [], [], []
     for s_idx, m in enumerate(masks):
         m_int = int(m)
@@ -76,7 +78,7 @@ def _hop_table(n_sites: int, masks: np.ndarray, idx_map: dict[int, int]):
 
 @dataclass(frozen=True, eq=False)
 class SpinSectorSpace:
-    """Static metadata and sparse transition tables for a fixed (N_sites, n_dn, n_up) sector."""
+    """Static metadata and sparse transition tables for a fixed `(n_sites, n_dn, n_up)` sector."""
 
     n_sites: int
     n_dn: int
@@ -118,13 +120,20 @@ class SpinSectorSpace:
         peierls_omega: Array | None = None,
         const_shift: float | Array = 0.0,
     ):
-        """Return matrix-free Hamiltonian action `H(psi) -> H_psi` on shape `(D_dn, D_up)`!
+        r"""Return matrix-free Hamiltonian action `H(psi)` on shape `(D_dn, D_up)`.
 
-        Applies:
-          H = const_shift
-              + ∑_{i,j,σ} t_{ij} exp(i (e_i - e_j)ᵀ ω n) c_{iσ}† c_{jσ}
-              + U ∑_i n_{i↓} n_{i↑} + ∑_i h_{n,i} n_i + ½ ∑_{ij} V_{nn,ij} n_i n_j
-        where n_i = n_{i↓} + n_{i↑} (and diag(t_mat) enters the onsite chemical potential!).
+        Applies
+
+        $$
+        H = E_0
+          + \sum_{i,j,\sigma} t_{ij} \exp\!\bigl(i (e_i - e_j)^T \omega n\bigr) c_{i\sigma}^\dagger c_{j\sigma}
+          + U \sum_i n_{i\downarrow} n_{i\uparrow}
+          + \sum_i h_{n,i} n_i
+          + \frac{1}{2} \sum_{i,j} V_{nn,ij} n_i n_j,
+        $$
+
+        where $E_0$ is `const_shift`, $n_i = n_{i\downarrow} + n_{i\uparrow}$, and the
+        diagonal of `t_mat` enters the onsite chemical potential.
         """
         N = self.n_sites
         D_dn, D_up = self.shape
@@ -206,19 +215,19 @@ class ExactKet(VariationalState):
         return ExactKet(self.psi / jnp.where(nrm > 0, nrm, 1.0), self.space)
 
     def probabilities(self) -> Array:
-        """Normalized sector configuration probabilities |ψ_{a,b}|² of shape (D_dn, D_up)."""
+        r"""Normalized sector configuration probabilities $|\psi_{a,b}|^2$ of shape `(D_dn, D_up)`."""
         p = self.psi.real**2 + self.psi.imag**2
         return p / jnp.sum(p)
 
     def site_densities(self) -> tuple[Array, Array]:
-        """Return (⟨n_dn⟩, ⟨n_up⟩) each of shape `(N_sites,)`."""
+        r"""Return $(\langle n_\downarrow \rangle, \langle n_\uparrow \rangle)$, each of shape `(n_sites,)`."""
         p = self.probabilities()
         p_dn = jnp.sum(p, axis=1)
         p_up = jnp.sum(p, axis=0)
         return p_dn @ self.space.occ_dn, p_up @ self.space.occ_up
 
     def density_correlations(self) -> tuple[Array, Array]:
-        """Return exact (⟨n_i⟩, ⟨n_i n_j⟩) for spin-summed site densities n_i = n_{i↓} + n_{i↑}."""
+        r"""Return exact $(\langle n_i \rangle, \langle n_i n_j \rangle)$ for spin-summed site densities $n_i = n_{i\downarrow} + n_{i\uparrow}$."""
         p = self.probabilities()
         p_dn = jnp.sum(p, axis=1)
         p_up = jnp.sum(p, axis=0)
@@ -232,12 +241,12 @@ class ExactKet(VariationalState):
         return n_tot, nn_dd + nn_uu + nn_du + nn_du.T
 
     def one_spin_rdm(self) -> Array:
-        """For 1-down 1-up sectors (N_sites × N_sites), return down-spin RDM C C†."""
+        r"""For 1-down 1-up sectors of shape `(n_sites, n_sites)`, return the down-spin RDM $C C^\dagger$."""
         psi_n = self.psi / jnp.linalg.norm(self.psi)
         return psi_n @ psi_n.conj().T
 
     def ground_state(self, matvec, *, m: int = 30) -> tuple[Array, "ExactKet"]:
-        """Two-pass O(D)-memory Lanczos ground state using `geometry.krylov.lanczos_ground_state`."""
+        r"""Two-pass $\mathcal{O}(D)$-memory Lanczos ground state using `geometry.krylov.lanczos_ground_state`."""
         shape = self.psi.shape
 
         def mv_flat(v: Array) -> Array:
@@ -247,7 +256,7 @@ class ExactKet(VariationalState):
         return e0, ExactKet(v0.reshape(shape), self.space)
 
     def krylov_step(self, matvec, dt: float | Array, *, m: int = 20) -> "ExactKet":
-        """Two-pass O(D)-memory Krylov time step exp(-i dt H) |ψ⟩ via `geometry.krylov`."""
+        r"""Two-pass $\mathcal{O}(D)$-memory Krylov time step $\exp(-i\, dt\, H)|\psi\rangle$ via `geometry.krylov`."""
         shape = self.psi.shape
 
         def mv_flat(v: Array) -> Array:
@@ -272,16 +281,27 @@ def ngsed_effective_matvec(
     dW_x: Array | None = None,
     dW_p: Array | None = None,
 ):
-    """Build exact phonon-contracted NGSED matter Hamiltonian matvec (including moving connection!).
+    r"""Build exact phonon-contracted NGSED matter Hamiltonian matvec (including moving connection).
 
-    For H = ∑ t_{ij} c_i† c_j + U ∑ n_{i↓} n_{i↑} + ¼(xᵀ K_x x + pᵀ K_p p) + xᵀ B_x n + pᵀ B_p n
-    in moving frame U(t) = exp(i (pᵀ W_x − xᵀ W_p) n):
-      - Hopping acquires phonon Weyl dressing `weyl.hopping_dressing(Delta_R, Gamma_b)`
-        AND exact density-dependent Peierls phase `weyl.symplectic_area()`.
-      - Phonon diagonal terms partially contract via `weyl.partial_contract_boson(...)`
-        into `(E_const, h_n, V_nn)`.
-      - Moving frame adds `-i U† U̇ = (pᵀ Ẇ_x − xᵀ Ẇ_p) n + nᵀ (W_xᵀ Ẇ_p − W_pᵀ Ẇ_x) n`,
-        shifting `h_n += pᵀ Ẇ_x − xᵀ Ẇ_p` and `V_nn += 2 sym(W_xᵀ Ẇ_p − W_pᵀ Ẇ_x)`!
+    For the Hamiltonian
+
+    $$
+    H = \sum_{i,j,\sigma} t_{ij} c_{i\sigma}^\dagger c_{j\sigma}
+      + U \sum_i n_{i\downarrow} n_{i\uparrow}
+      + \frac{1}{4}\bigl(x^T K_x x + p^T K_p p\bigr)
+      + x^T B_x n + p^T B_p n
+    $$
+
+    in the moving frame $U(t) = \exp\!\bigl(i (p^T W_x - x^T W_p) n\bigr)$:
+
+    - Hopping acquires phonon Weyl dressing `weyl.hopping_dressing(Delta_R, Gamma_b)`
+      and exact density-dependent Peierls phase `weyl.symplectic_area()`.
+    - Phonon diagonal terms partially contract via `weyl.partial_contract_boson(...)`
+      into `(E_const, h_n, V_nn)`.
+    - Moving-frame gauge connection adds
+      $-i U^\dagger \dot{U} = (p^T \dot{W}_x - x^T \dot{W}_p) n + n^T (W_x^T \dot{W}_p - W_p^T \dot{W}_x) n$,
+      shifting `h_n` by $p^T \dot{W}_x - x^T \dot{W}_p$ and `V_nn` by
+      $2\operatorname{sym}(W_x^T \dot{W}_p - W_p^T \dot{W}_x)$.
     """
     E_const, h_n, V_nn = weyl.partial_contract_boson(Delta_R, Gamma_b, K_x, K_p, B_x, B_p=B_p)
     if dW_x is not None and dW_p is not None:
@@ -308,16 +328,24 @@ def truncated_boson_012_hamiltonian(
     V_1body: Array,
     W_recoil: Array | None = None,
 ) -> tuple[np.ndarray, list[tuple[int, ...]]]:
-    """Build exact few-body 0/1/2-excitation Hamiltonian H on H_0 ⊕ H_1 ⊕ H_2 (2306.09075).
+    r"""Build exact few-body 0/1/2-excitation Hamiltonian $H$ on $\mathcal{H}_0 \oplus \mathcal{H}_1 \oplus \mathcal{H}_2$ (2306.09075).
 
-    Hamiltonian:
-      H = ∑_k ω_k b_k† b_k + ∑_{k,q} V_{kq} b_k† b_q + ½ ∑_{k,q} W_{kq} b_k† b_q† b_q b_k
+    The normal-ordered Hamiltonian is
+
+    $$
+    H = \sum_k \omega_k b_k^\dagger b_k
+      + \sum_{k,q} V_{kq} b_k^\dagger b_q
+      + \frac{1}{2} \sum_{k,q} W_{kq} b_k^\dagger b_q^\dagger b_q b_k,
+    $$
+
     where `W_recoil[k, q]` is the symmetric quartic Lee–Low–Pines recoil coupling
-    `(k · q) / m_imp` (note: normal-ordered so the 1-boson recoil k²/(2 m_imp) is already in `omega_k`!).
+    $(k \cdot q) / m_{\mathrm{imp}}$ (normal-ordered so the one-boson recoil
+    $k^2 / (2 m_{\mathrm{imp}})$ is already absorbed into `omega_k`).
 
     At zero condensate density, the tangent space of `BosonGaussian` at vacuum is
-    EXACTLY T_0 M_Gaussian = H_1 ⊕ H_2, so linearized Gaussian TDVP frequencies and
-    spectral weights match the exact 1- and 2-excitation blocks of this Hamiltonian!
+    exact: $T_0 \mathcal{M}_{\mathrm{Gaussian}} = \mathcal{H}_1 \oplus \mathcal{H}_2$,
+    so linearized Gaussian TDVP frequencies and spectral weights match the exact
+    1- and 2-excitation blocks of this Hamiltonian.
     """
     omega_np = np.asarray(omega_k, dtype=np.float64)
     V_np = np.asarray(V_1body, dtype=np.complex128)

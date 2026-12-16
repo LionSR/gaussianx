@@ -1,4 +1,4 @@
-"""JAX variational states. One sector per state; vmap over independent states."""
+"""JAX variational states. One sector per state; `vmap` over independent states."""
 
 from .._state import VariationalState
 from ..transformations import Unitary as Unitary

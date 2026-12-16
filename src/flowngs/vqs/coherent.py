@@ -1,4 +1,4 @@
-"""Compact group coherent variational states: SU(2)^N, Thermal SU(2)^N, SU(d)^N, Clusters."""
+r"""Compact-group coherent variational states: $\mathrm{SU}(2)^N$, thermal $\mathrm{SU}(2)^N$, $\mathrm{SU}(d)^N$, and cluster states."""
 
 import math
 from dataclasses import dataclass, field
@@ -12,7 +12,7 @@ from ._base import _EnergyState, _gradient
 
 
 def _pow_int(x: Array, n: int) -> Array:
-    """AD-smooth integer power using pure multiplication (no 0**0 or pow singularity)."""
+    """AD-smooth integer power using pure multiplication (no $0^0$ or `pow` singularity)."""
     if n == 0:
         return jnp.ones_like(x)
     out = x
@@ -22,7 +22,7 @@ def _pow_int(x: Array, n: int) -> Array:
 
 
 def _su2_coherent_ket(u2: Array, S: float) -> Array:
-    """Polynomial spin-S lowest-weight coherent ket U_S(u2)|S, -S⟩ (shape (..., 2S+1))."""
+    r"""Polynomial spin-$S$ lowest-weight coherent ket $U_S(u_2)|S, -S\rangle$ with shape $(\dots, 2S + 1)$."""
     n2s = int(round(2 * S))
     if n2s == 1:
         return u2[..., :, 1]
@@ -35,7 +35,7 @@ def _su2_coherent_ket(u2: Array, S: float) -> Array:
 
 
 def _su2_wigner_matrix(u2: Array, S: float) -> Array:
-    """C^∞ polynomial Wigner D-matrix lifting 2×2 SU(2) to (2S+1)×(2S+1) representation."""
+    r"""$C^\infty$ polynomial Wigner $D$-matrix lifting $2 \times 2$ $\mathrm{SU}(2)$ matrices to the $(2S + 1) \times (2S + 1)$ representation."""
     n2s = int(round(2 * S))
     if n2s == 1:
         return u2
@@ -70,7 +70,7 @@ def _su2_wigner_matrix(u2: Array, S: float) -> Array:
 
 
 def _fold_same_site_ops(sites_b: Array, ops_b: Array) -> tuple[Array, Array]:
-    """Fold same-site factors left-to-right into their first occurrence; return (eff_ops, is_first)."""
+    """Fold same-site factors left-to-right into their first occurrence; return `(eff_ops, is_first)`."""
     k = sites_b.shape[0]
     d = ops_b.shape[-1]
     I_d = jnp.eye(d, dtype=ops_b.dtype)
@@ -88,7 +88,7 @@ def _fold_same_site_ops(sites_b: Array, ops_b: Array) -> tuple[Array, Array]:
 
 
 def _prepare_local_word(word):
-    """Normalize batched local_product arrays to shapes (B, k), (B, k, d, d), (B,)."""
+    """Normalize batched `local_product` arrays to shapes `(B, k)`, `(B, k, d, d)`, and `(B,)`."""
     if word.kind != "local_product":
         raise ValueError(f"Expected OperatorWord kind='local_product', got {word.kind!r}.")
     sites = word.sites
@@ -160,7 +160,7 @@ def _contract_local_product_mixed(
     word,
     theta_diag: Array | None,
 ) -> Array:
-    """Contract a batched `local_product` word on product mixed states ρ_i = u_i diag(w_i) u_i†."""
+    r"""Contract a batched `local_product` word on product mixed states $\rho_i = u_i \operatorname{diag}(w_i) u_i^\dagger$."""
     sites, ops, coeff = _prepare_local_word(word)
     B, k = sites.shape
     cdtype = jnp.result_type(u, weights, ops, coeff, 1j)
@@ -228,12 +228,16 @@ def _retract_unitary(u: Array) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinCoherent(_EnergyState):
-    """Pure SU(2)^N spin-S coherent state |ψ⟩ = ⨂_k u(q_k) |S, -S⟩.
+    r"""Pure $\mathrm{SU}(2)^N$ spin-$S$ coherent state $|\psi\rangle = \bigotimes_k U_S(u(q_k))|S, -S\rangle$.
 
-    Stored as unit quaternions `q: (N, 4)` with `u(q) = w I + i (x σ_x + y σ_y + z σ_z)`.
-    Exact Kähler geometry on (S²)ᴺ has symplectic form ω = -S sin θ dθ ∧ dφ
-    and metric g = S (dθ² + sin²θ dφ²), so real-time precession is ∂_t n = (1/S) n × (∂E/∂n)
-    and imaginary-time descent is ∂_τ n = -(1/S) (I − n nᵀ) ∂E/∂n!
+    Stored as unit quaternions `q` of shape `(N, 4)` with
+    $u(q) = w I + i(x \sigma_x + y \sigma_y + z \sigma_z)$.
+    Exact Kähler geometry on $(S^2)^N$ has symplectic form
+    $\omega = -S \sin\theta\, d\theta \wedge d\phi$ and metric
+    $g = S(d\theta^2 + \sin^2\theta\, d\phi^2)$, giving real-time precession
+    $\partial_t \mathbf{n} = \frac{1}{S} (\partial E / \partial \mathbf{n}) \times \mathbf{n}$
+    and imaginary-time descent
+    $\partial_\tau \mathbf{n} = -\frac{1}{S} (I - \mathbf{n}\mathbf{n}^T)\,\partial E / \partial \mathbf{n}$.
     """
 
     q: Array
@@ -243,7 +247,7 @@ class SpinCoherent(_EnergyState):
 
     @classmethod
     def aligned(cls, N: int, axis: str = "-z", *, spin: float = 0.5) -> "SpinCoherent":
-        """Product spin-S state polarized along ±x, ±y, or ±z."""
+        r"""Product spin-$S$ state polarized along $\pm x$, $\pm y$, or $\pm z$."""
         s2 = 1.0 / jnp.sqrt(2.0)
         table = {
             "-z": [1.0, 0.0, 0.0, 0.0],
@@ -260,10 +264,10 @@ class SpinCoherent(_EnergyState):
 
     @classmethod
     def from_angles(cls, theta: Array, phi: Array, *, spin: float = 0.5) -> "SpinCoherent":
-        """Construct from polar angles (θ, φ) where Bloch vector is (sin θ cos φ, sin θ sin φ, cos θ).
+        r"""Construct from polar angles $(\theta, \phi)$ with Bloch vector $(\sin\theta \cos\phi, \sin\theta \sin\phi, \cos\theta)$.
 
-        Maps |S, -S⟩ -> Bloch vector n = (sin θ cos φ, sin θ sin φ, cos θ) via
-        u = exp(-i φ S_z) exp(-i (π - θ) S_y).
+        Maps $|S, -S\rangle$ to Bloch vector $\mathbf{n} = (\sin\theta \cos\phi, \sin\theta \sin\phi, \cos\theta)$
+        via $u = \exp(-i \phi S_z) \exp(-i (\pi - \theta) S_y)$.
         """
         u = su2.euler_to_su2(jnp.pi - jnp.asarray(theta), jnp.asarray(phi))
         return cls(su2.su2_to_quat(u), spin=spin)
@@ -272,13 +276,13 @@ class SpinCoherent(_EnergyState):
         return su2.quat_to_su2(self.q)
 
     def bloch_vectors(self) -> Array:
-        """Unit Bloch vectors n_k = ⟨S_k⟩ / S ∈ S² (shape `(N, 3)`)."""
+        r"""Unit Bloch vectors $\mathbf{n}_k = \langle \mathbf{S}_k \rangle / S \in S^2$ of shape `(N, 3)`."""
         R = su2.quat_to_so3(self.q)
         # Since ρ_ref = u |S,-S⟩⟨S,-S| u†, ⟨S_a⟩ = ⟨-S| u† S_a u |-S⟩ = -S R[a, 2].
         return -R[..., :, 2]
 
     def spin_expectations(self) -> Array:
-        """Local spin expectations ⟨S_k⟩ = S n_k (shape `(N, 3)`)."""
+        r"""Local spin expectations $\langle \mathbf{S}_k \rangle = S \mathbf{n}_k$ of shape `(N, 3)`."""
         return self.spin * self.bloch_vectors()
 
     def is_pure(self):
@@ -294,16 +298,22 @@ class SpinCoherent(_EnergyState):
         return SpinCoherent(_normalize_quats(self.q + h * tangent.q), spin=self.spin)
 
     def _project(self, grad: "SpinCoherent", *, real_time: bool) -> "SpinCoherent":
-        """Exact Kähler projection on S² in unit-quaternion coordinates (mobility 1/S).
+        r"""Exact Kähler projection on $S^2$ in unit-quaternion coordinates (mobility $1/S$).
 
-        Let R_a(q) = ∂/∂ε_a [q · exp(i ε_a σ_a / 2)]|_{0} be the right-invariant
-        tangent vectors on SU(2) at q, where a ∈ {x, y} span the physical S²
-        tangent space and a = z is the U(1) phase stabilizer of |S, -S⟩.
-        With ⟨V_a | V_b⟩ = (S / 2) (δ_ab + i ε_{ab}) (check: S_x |S,-S⟩ = √(S/2) |S,-S+1⟩,
-        so ||(-i S_x)|-S⟩||² = S/2 and 2 Im⟨-i S_x | -i S_y⟩ = -2 Im(i S/2) = -S):
-          - Real time:  dq/dt = (1/S) (g_y R_x - g_x R_y)  ->  ∂_t n = (1/S) n × (∂E/∂n)
-          - Imag time:  dq/dτ = -(1/S) (g_x R_x + g_y R_y) ->  ∂_τ n = -(1/S) (I - n nᵀ) ∂E/∂n
-        where g_a = ⟨grad.q, R_a(q)⟩ is the directional derivative along R_a(q)!
+        Let $R_a(q) = \left.\partial_{\varepsilon_a} [u(q)\exp(-i\varepsilon_a \sigma_a / 2)]\right|_{\varepsilon=0}$
+        (in quaternion coordinates) be the right-invariant tangent vectors on $\mathrm{SU}(2)$
+        at $q$, where $a \in \{x, y\}$ span the physical $S^2$ tangent space and $a = z$
+        is the $\mathrm{U}(1)$ phase stabilizer of $|S, -S\rangle$. With
+        $|V_a\rangle = -i S_a |S, -S\rangle$ satisfying
+        $\langle V_a | V_b \rangle = \tfrac{S}{2}(\delta_{ab} - i \varepsilon_{ab})$,
+        the Kähler metric is $g_{ab} = S \delta_{ab}$ and the symplectic form is
+        $\omega_{ab} = -S \varepsilon_{ab}$. Writing $g_a = \langle \partial E / \partial q, R_a(q) \rangle$
+        for the directional derivative of `grad.q` along $R_a(q)$:
+
+        - **Real time:** $\frac{dq}{dt} = \frac{1}{S}(-g_y R_x + g_x R_y)$, equivalent to
+          $\partial_t \mathbf{n} = \frac{1}{S} (\partial E / \partial \mathbf{n}) \times \mathbf{n}$.
+        - **Imaginary time:** $\frac{dq}{d\tau} = -\frac{1}{S}(g_x R_x + g_y R_y)$, equivalent to
+          $\partial_\tau \mathbf{n} = -\frac{1}{S}(I - \mathbf{n}\mathbf{n}^T)\,\partial E / \partial \mathbf{n}$.
         """
         # Right multiplication of quaternion q = (w, x, y, z) by (0, 1, 0, 0)/2 and (0, 0, 1, 0)/2:
         # q · (0, 1, 0, 0) = (-x, w, z, -y)   (since q_1 i = w i - x + y k - z j? Check su2!)
@@ -348,7 +358,7 @@ class SpinCoherent(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ThermalSpinCoherent(_EnergyState):
-    """Cartan–Gibbs thermal SU(2)^N state ρ = ⨂_k u(q_k) [exp(λ_k S_z)/Z_S(λ_k)] u(q_k)†."""
+    r"""Cartan–Gibbs thermal $\mathrm{SU}(2)^N$ state $\rho = \bigotimes_k U_S(u(q_k)) \bigl[\exp(\lambda_k S_z) / Z_S(\lambda_k)\bigr] U_S(u(q_k))^\dagger$."""
 
     q: Array
     lam: Array
@@ -360,7 +370,7 @@ class ThermalSpinCoherent(_EnergyState):
         return su2.quat_to_su2(self.q)
 
     def spin_expectations(self) -> Array:
-        """Local spin expectations ⟨S_k⟩ = μ_S(λ_k) R_k e_z (shape `(N, 3)`)."""
+        r"""Local spin expectations $\langle \mathbf{S}_k \rangle = \mu_S(\lambda_k) R_k \mathbf{e}_z$ of shape `(N, 3)`."""
         _, mu, _ = su2.su2_entropy_and_moments(self.spin, self.lam)
         R = su2.quat_to_so3(self.q)
         return mu[..., None] * R[..., :, 2]
@@ -422,10 +432,12 @@ class ThermalSpinCoherent(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SUnCoherent(_EnergyState):
-    """Pure or Cartan–Gibbs thermal SU(d)^N coherent state (2012.12162).
+    r"""Pure or Cartan–Gibbs thermal $\mathrm{SU}(d)^N$ coherent state (2012.12162).
 
-    Pure (`lam is None`): |ψ⟩ = ⨂_k u_k |0⟩ with `u: (N, d, d)` unitary.
-    Thermal (`lam` of shape `(N, d)`): ρ = ⨂_k u_k diag(softmax(lam_k)) u_k†.
+    - **Pure** (`lam is None`): $|\psi\rangle = \bigotimes_k u_k |0\rangle$ with unitary
+      `u` of shape `(N, d, d)`.
+    - **Thermal** (`lam` of shape `(N, d)`):
+      $\rho = \bigotimes_k u_k \operatorname{diag}(\operatorname{softmax}(\lambda_k)) u_k^\dagger$.
     """
 
     u: Array
@@ -478,11 +490,12 @@ class SUnCoherent(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ClusterState(_EnergyState):
-    """Product of entangled local d_c-dimensional cluster kets (PRD Study B).
+    """Product of entangled local $d_c$-dimensional cluster kets (PRD Study B).
 
-    `psi: (N_c, d_c)` complex unit vectors (one per cluster, e.g. d_c = 4 for
-    entangled spin pairs), and `charges: (N_c, k_c, d_c)` static/fixed diagonal
-    Cartan eigenvalues (e.g. local S_z on each spin inside each pair).
+    Stores complex unit vectors `psi` of shape `(N_c, d_c)` (one per cluster,
+    e.g., $d_c = 4$ for entangled spin pairs) and fixed diagonal Cartan
+    eigenvalues `charges` of shape `(N_c, k_c, d_c)` (e.g., local $S_z$ on each
+    spin inside each pair).
     """
 
     psi: Array
@@ -506,7 +519,7 @@ class ClusterState(_EnergyState):
         return updated.retract()
 
     def _project(self, grad: "ClusterState", *, real_time: bool) -> "ClusterState":
-        """Exact Kähler TDVP / ITE on the product of projective spaces ∏_c ℂP^{d_c - 1}."""
+        r"""Exact Kähler TDVP / ITE on the product of projective spaces $\prod_c \mathbb{C}P^{d_c - 1}$."""
         # For |ψ_c⟩ with ⟨ψ_c|ψ_c⟩ = 1 and E(ψ, ψ*), the Wirtinger gradient is
         # ∂E/∂ψ* = (∂E/∂Re + i ∂E/∂Im)/2 = ½ conj(grad_jax) since JAX returns ∂E/∂Re - i ∂E/∂Im!
         # Wait: check FlowNGS vqs/_base.py convention! JAX grad(f)(z) returns ∂f/∂x - i ∂f/∂y

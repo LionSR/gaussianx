@@ -10,17 +10,24 @@ from jax.scipy.linalg import toeplitz
 def retarded(
     correlation: Array, dt: float, *, eta: float = 0.0, n_fft: int | None = None
 ) -> tuple[Array, Array]:
-    """Return angular frequencies and the complex retarded Green function.
+    r"""Return angular frequencies and the complex retarded Green function.
 
-    Input (..., M) is C(0), C(dt), ..., C(T), *without* the -i step
-    function. Use the trapezoid rule for -i ∫₀ᵀ dt exp[(iω-η)t] C(t).
+    Input of shape `(..., M)` holds $C(0), C(\Delta t), \dots, C(T)$, *without*
+    the $-i$ step-function prefactor. Applies the trapezoid rule to
+
+    $$
+    G^R(\omega) = -i \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, C(t).
+    $$
+
     Frequencies ascend over one Nyquist interval. For particle addition,
-    A = -G.imag / π; its periodic grid sum times Δω equals Re C(0).
-    No normalization, positivity correction or extrapolation is applied.
+    $A(\omega) = -\operatorname{Im} G^R(\omega) / \pi$; its periodic grid sum
+    times $\Delta\omega$ equals $\operatorname{Re} C(0)$. No normalization,
+    positivity correction, or extrapolation is applied.
 
-    Keep dt (sample spacing), eta (inverse time) and n_fft static under jit.
-    n_fft defaults to M. Padding samples the same finite-time integral more
-    densely; it does not improve the physical resolution.
+    Keep `dt` (sample spacing $\Delta t$), `eta` (broadening $\eta$), and
+    `n_fft` static under `jax.jit`. `n_fft` defaults to $M$. Padding samples
+    the same finite-time integral more densely; it does not improve the
+    physical resolution.
     """
     if not isfinite(dt) or dt <= 0 or not isfinite(eta) or eta < 0:
         raise ValueError("Require finite dt > 0 and eta >= 0.")
@@ -41,25 +48,26 @@ def retarded(
 
 
 def lag_matrix(correlation: Array) -> Array:
-    """Hermitian Toeplitz matrix L[i, j] = C(t_j − t_i) with C(−t) = C(t)*.
+    r"""Hermitian Toeplitz matrix $L_{ij} = C(t_j - t_i)$ with $C(-t) = C(t)^*$.
 
-    This is the Gram matrix ⟨ψ(t_i)|ψ(t_j)⟩ that the returns to the initial
-    state alone would imply for one time-independent Hamiltonian. A negative
-    eigenvalue shows, before any window or Fourier transform, that no
-    nonnegative spectral measure reproduces the sampled returns.
+    This is the Gram matrix $\langle \psi(t_i) \mid \psi(t_j) \rangle$ that the
+    returns to the initial state alone would imply for one time-independent
+    Hamiltonian. A negative eigenvalue shows, before any window or Fourier
+    transform, that no nonnegative spectral measure reproduces the sampled returns.
     """
     return toeplitz(correlation.conj(), correlation)
 
 
 def fejer(matrix: Array, dt: float, *, n_fft: int | None = None) -> tuple[Array, Array]:
-    """Return angular frequencies and (dt/2πM) Σᵢⱼ exp[iω(t_j − t_i)] matrix[i, j].
+    r"""Return angular frequencies and $\frac{\Delta t}{2\pi M} \sum_{i,j} \exp\bigl[i\omega(t_j - t_i)\bigr]\, L_{ij}$.
 
-    For an actual Gram matrix of M uniformly spaced kets this is
-    ‖Σⱼ exp(iω t_j)|ψ(t_j)⟩‖² dt/(2πM): nonnegative, with periodic grid sum
-    times Δω equal to the mean diagonal. Exact dynamics gives the spectral
-    measure convolved with the Fejér kernel, which is also what `lag_matrix`
-    of the returns gives (a triangular window). For projected dynamics the
-    two differ; only the latter is the injection definition.
+    For an actual Gram matrix $L$ (`matrix`) of $M$ uniformly spaced kets, this is
+    $\bigl\|\sum_j e^{i\omega t_j} |\psi(t_j)\rangle\bigr\|^2 \frac{\Delta t}{2\pi M}$:
+    nonnegative, with periodic grid sum times $\Delta\omega$ equal to the mean
+    diagonal. Exact dynamics gives the spectral measure convolved with the Fejér
+    kernel, which is also what `lag_matrix` of the returns gives (a triangular
+    window). For projected dynamics the two differ; only the latter is the
+    injection definition.
     """
     if not isfinite(dt) or dt <= 0:
         raise ValueError("Require finite dt > 0.")

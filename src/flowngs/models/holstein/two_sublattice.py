@@ -1,9 +1,9 @@
-"""Checkerboard Holstein stationary points at physical μ (1912.11907, ansatz ii).
+r"""Checkerboard Holstein stationary points at physical $\mu$ (`1912.11907`, ansatz ii).
 
 Real, inversion-even, spin-balanced singlet only; no complex phases or currents.
 Periodic even axes. Keep all separations, two independent onsite densities and
-pair fields, and a generally nonsymmetric λ. See sublattice for dense equations.
-Cost O(N log N) per step, O(N) storage. Use x64 to compare grand potentials.
+pair fields, and a generally nonsymmetric $\lambda$. See `sublattice` for dense equations.
+Cost $O(N \log N)$ per step, $O(N)$ storage. Use `x64` to compare grand potentials.
 """
 
 from ..._compat import replace
@@ -26,10 +26,10 @@ from .model import Model, _check_mu
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class State(VariationalState):
-    """Bloch generators in energy units; λ has phonon rows and electron columns.
+    r"""Bloch generators in energy units; $\lambda$ has phonon rows and electron columns.
 
-    Shape (L0//2, L1, ..., 2, 2), trailing indices A (even), B (odd).
-    The Bloch phases include the basis sites. h, Delta and K_p are symmetric.
+    Shape `(L0 // 2, L1, ..., 2, 2)`, trailing indices $A$ (even), $B$ (odd).
+    The Bloch phases include the basis sites. `h`, `Delta`, and `K_p` are symmetric.
     """
 
     h: Array
@@ -68,7 +68,7 @@ def _local(a):
 def initial_state(
     model: Model, mu: float | Array, *, pairing=0.1, staggered=0.0
 ) -> State:
-    """Seed onsite pairing (scalar or A,B) and a potential (−b,+b), not sources."""
+    """Seed onsite pairing (scalar or $(A, B)$) and a potential $(-b, +b)$, not sources."""
     _check_mu(mu, 2)
     t, omega, g = model
     if any(n % 2 for n in t.shape) or any(
@@ -130,24 +130,25 @@ def _reference(state, omega, T):
 
 
 def phonon_variances(state: State, model: Model, T: float) -> tuple[Array, Array]:
-    """Bloch blocks of the reference phonon variances X = Γ_xx and P = Γ_pp.
+    r"""Bloch blocks of the reference phonon variances $X = \Gamma_{xx}$ and $P = \Gamma_{pp}$.
 
     These belong to the Gaussian factor before the polaron transformation,
     with vacuum value one and vanishing position–momentum block. Unfold
-    either with zone.
+    either with `zone`.
     """
     return _function(_variances, state.K_p, _beta(T), model.omega_b, T)[1]
 
 
 def zone(blocks: Array) -> tuple[Array, Array]:
-    """Unfold A,B Bloch blocks into A(k,k) and A(k,k+Q) on the full zone.
+    r"""Unfold $(A, B)$ Bloch blocks into $A(\mathbf{k}, \mathbf{k})$ and $A(\mathbf{k}, \mathbf{k} + \mathbf{Q})$ on the full zone.
 
-    For a real-space matrix A_ij with the two-site translation symmetry,
-    A(k,k') = Σ_ij exp(−ik·i) A_ij exp(ik'·j)/N vanishes unless k' = k or
-    k + Q, Q = (π,...,π). Both parts are returned in FFT order with the
-    lattice shape, e.g. zone(state.Delta)[0] is the pair field Δ_k and
-    zone(state.h)[1] the staggered potential. The second part vanishes for
-    every k exactly when A is invariant under one-site translations.
+    For a real-space matrix $A_{ij}$ with two-site translation symmetry,
+    $A(\mathbf{k}, \mathbf{k}') = N^{-1} \sum_{ij} e^{-i\mathbf{k}\cdot\mathbf{r}_i} A_{ij} e^{i\mathbf{k}'\cdot\mathbf{r}_j}$
+    vanishes unless $\mathbf{k}' = \mathbf{k}$ or $\mathbf{k} + \mathbf{Q}$, with $\mathbf{Q} = (\pi, \dots, \pi)$.
+    Both parts are returned in FFT order with the lattice shape, e.g.
+    `zone(state.Delta)[0]` is the pair field $\Delta_{\mathbf{k}}$ and
+    `zone(state.h)[1]` the staggered potential. The second part vanishes for
+    every $\mathbf{k}$ exactly when $A$ is invariant under one-site translations.
     """
     one = jnp.ones(2, dtype=blocks.dtype)
     sign = jnp.array([1, -1], dtype=blocks.dtype)
@@ -183,11 +184,11 @@ def _contractions(rho, F, P, lam, model):
 def observables(
     state: State, model: Model, T: float, mu: float | Array
 ) -> dict[str, Array]:
-    """Per-site E (no zero point or sources), S, f, Ω and A,B probes.
+    r"""Per-site $E$ (no zero point or sources), $S$, $f$, $\Omega$, and $(A, B)$ probes.
 
-    Give a scalar μ or two local chemical potentials (μ+b, μ−b). The
-    latter couples a physical staggered field −b to the A−B density:
-    Ω = f − 2μ filling − 2b rho_s. The initial staggered seed is not b.
+    Give a scalar $\mu$ or two local chemical potentials $(\mu + b, \mu - b)$. The
+    latter couples a physical staggered field $-b$ to the $A - B$ density:
+    $\Omega = f - 2\mu\nu - 2b\rho_s$. The initial staggered seed is not $b$.
     """
     _check_mu(mu, 2)
     _, omega, g = model
@@ -224,7 +225,7 @@ def observables(
 def correction(
     state: State, model: Model, T: float, mu: float | Array
 ) -> tuple[State, Array, Array]:
-    """Undamped step, max raw Bloch field/λ-gradient residual and fermion gap."""
+    r"""Undamped step, max raw Bloch field / $\lambda$-gradient residual, and fermion gap."""
     step, residual, gap, _ = _update(state, model, T, mu)
     return step, residual, gap
 
@@ -238,14 +239,14 @@ def constrained_correction(
     *,
     coordinate: str,
 ) -> tuple[State, Array]:
-    """Return the preconditioned field step and scalar constraint for continuation.
+    r"""Return the preconditioned field step and scalar constraint for continuation.
 
-    Solve simultaneously for the state and chemical potential μ. The static
-    coordinate is 'filling' (per spin) or 'rho_s' (signed staggered density).
-    For 'density', use length-two μ and targets (ν_A, ν_B) per spin.
+    Solve simultaneously for the state and chemical potential $\mu$. The static
+    coordinate is `'filling'` (per spin) or `'rho_s'` (signed staggered density).
+    For `'density'`, use length-two $\mu$ and targets $(\nu_A, \nu_B)$ per spin.
     This fixes both the mean filling and the signed order.
-    Scale the scalar mismatch by 2√N relative to the O(N) field entries.
-    Recheck raw stationarity with correction after the root search. Reuses
+    Scale the scalar mismatch by $2\sqrt{N}$ relative to the $O(N)$ field entries.
+    Recheck raw stationarity with `correction` after the root search. Reuses
     the two local occupations from the same Bloch eigensolve as the step.
     """
     step, _, _, n = _update(state, model, T, mu)
@@ -253,30 +254,30 @@ def constrained_correction(
 
 
 def fixed_fields(state, model, T, mu):
-    """Preconditioned field step only, for a root search at fixed μ."""
+    r"""Preconditioned field step only, for a root search at fixed $\mu$."""
     return correction(state, model, T, mu)[0]
 
 
 def at_filling(x, model, T, nu):
-    """Joint root in (state, μ) at fixed filling ν per spin."""
+    r"""Joint root in `(state, mu)` at fixed filling $\nu$ per spin."""
     state, mu = x
     return constrained_correction(state, model, T, mu, nu, coordinate="filling")
 
 
 def at_charge_order(x, model, T, rho_s):
-    """Joint root in (state, μ) at fixed signed staggered density."""
+    r"""Joint root in `(state, mu)` at fixed signed staggered density $\rho_s$."""
     state, mu = x
     return constrained_correction(state, model, T, mu, rho_s, coordinate="rho_s")
 
 
 def at_density(x, model, T, density):
-    """Joint root in (state, (μ_A, μ_B)) at two per-spin densities."""
+    r"""Joint root in `(state, (mu_A, mu_B))` at two per-spin densities $(\nu_A, \nu_B)$."""
     state, mu = x
     return constrained_correction(state, model, T, mu, density, coordinate="density")
 
 
 def support(state: State, model: Model, T: float, mu: float | Array):
-    """Minimum eigenvalues of ωD + L and K_p for implicit response checks."""
+    r"""Minimum eigenvalues of $\omega_b D + L$ and $K_p$ for implicit response checks."""
     ref = _reference(state, model.omega_b, T)
     _, A, _ = _fields(state, model, mu, ref.rho, ref.F, ref.P)
     return jnp.linalg.eigvalsh(A).min(), jnp.linalg.eigvalsh(state.K_p).min()
@@ -305,13 +306,13 @@ def constrained_residual(
     *,
     coordinate: str,
 ) -> tuple[State, Array]:
-    """Differentiable physical equations for positive-T branch response.
+    r"""Differentiable physical equations for positive-$T$ branch response.
 
-    Like constrained_correction, but use −∂E/∂λ in units of ω, not the
-    support preconditioner. Assumes K_p > 0, full support of ωD + L and
+    Like `constrained_correction`, but use $-\partial E / \partial \lambda$ in units of $\omega_b$,
+    not the support preconditioner. Assumes $K_p > 0$, full support of $\omega_b D + L$, and
     an isolated regular constrained root. No derivative through a support
-    change, root search, gap diagnostic or branch selection is implied.
-    T ≤ 0 returns nonfinite residuals; use correction for primal solves.
+    change, root search, gap diagnostic, or branch selection is implied.
+    $T \le 0$ returns nonfinite residuals; use `correction` for primal solves.
     """
     omega = model.omega_b
     beta = 1 / jnp.where(T > 0, T, jnp.nan)
@@ -326,18 +327,18 @@ def constrained_residual(
 def density_stiffness(
     state: State, model: Model, T: float, mu: Array, density: Array, **options
 ):
-    """Return ∂(μ,b)/∂(ν,r), two relative linear residuals and success flags.
+    r"""Return $\partial(\mu, b)/\partial(\nu, r)$, two relative linear residuals, and success flags.
 
-    Pass the two-element local sources (μ+b,μ−b) and per-spin densities
-    (ν+r,ν−r) at a verified stationary point. The returned matrix is half
+    Pass the two-element local sources $(\mu + b, \mu - b)$ and per-spin densities
+    $(\nu + r, \nu - r)$ at a verified stationary point. The returned matrix is half
     the Hessian of the constrained free energy per site. It is not explicitly
-    symmetrized. Check both flags, the response domain in constrained_residual
+    symmetrized. Check both flags, the response domain in `constrained_residual`,
     and the reciprocity of the off-diagonal entries before physical use.
 
-    Scale the two local sources by √N: their onsite potential appears on
+    Scale the two local sources by $\sqrt{N}$: their onsite potential appears on
     every momentum block, whereas a single field coordinate appears on one.
     No perturbation of the physical equations or rank truncation is involved.
-    Options go to response.implicit_jvp. Keep restart static under JIT.
+    Options go to `response.implicit_jvp`. Keep `restart` static under JIT.
     """
     from ...observable.response import implicit_jvp
 
@@ -409,7 +410,7 @@ def solve(
 
     Use a zero pairing seed for the charge branch, zero staggered seed for
     homogeneous SC, or continue a Bloch state. A mixed saddle may require a
-    root search on correction followed by solve(start=..., max_steps=0).
+    root search on `correction` followed by `solve(start=..., max_steps=0)`.
     """
     if tol is None:
         tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5

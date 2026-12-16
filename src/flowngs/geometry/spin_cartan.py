@@ -1,16 +1,17 @@
-"""Pole-free Chart B geometry for spin-1/2 Cartan states (pure & fixed-ancilla thermal).
+r"""Pole-free Chart B geometry for spin-$1/2$ Cartan states (pure and fixed-ancilla thermal).
 
-Implements exact O(N³)-time / O(N²)-memory geometric solvers for `2204.02923`:
-  1. `_q_products`: 55-line `@jax.custom_vjp` with spatial (i,j)-tiling (B=32) for
-     Q^(±)_{nm} = ∏_{k≠n,m} [cos((M_{nk}±M_{mk})/2) + i c_k sin((M_{nk}±M_{mk})/2)],
-     giving full automatic `jax.value_and_grad` in O(N²) RAM with zero tape OOM!
-  2. Division-free two-smallest-factors O(N³) Schur complement `solve_metric_schur`
-     (zero divisions by small/vanishing a_{mk}, exact through M_{01} = π - 1e-9!).
-  3. Exact O(N³) metric-weighted presymplectic projection `solve_presymplectic_cubic`
-     via simultaneous X-elimination + Y' horizontal shift + 4N×4N L D^{-1/2} compression
-     (handles both full-rank and rank-deficient ω_{YH} uniformly!).
-  4. Complete Fixed-Ancilla Thermal Chart B (N + 5N + K) 2N×2N Schur metric
-     `solve_thermal_metric_schur` with exact (1 - r_n²) cancellation as T -> 0.
+Implements exact $O(N^3)$-time, $O(N^2)$-memory geometric solvers for `2204.02923`:
+
+1. `_q_products`: `@jax.custom_vjp` evaluator for
+   $Q^{(\pm)}_{nm} = \prod_{k \neq n, m} \bigl[\cos\bigl((M_{nk} \pm M_{mk})/2\bigr) + i c_k \sin\bigl((M_{nk} \pm M_{mk})/2\bigr)\bigr]$,
+   providing full automatic `jax.value_and_grad` in $O(N^2)$ memory without tape overflow.
+2. Division-free two-smallest-factors $O(N^3)$ Schur complement `solve_metric_schur`
+   (no divisions by small or vanishing $a_{mk}$, exact through $M_{01} = \pi - 10^{-9}$).
+3. Exact $O(N^3)$ metric-weighted presymplectic projection `solve_presymplectic_cubic`
+   via simultaneous $X$-elimination, $Y'$ horizontal shift, and $4N \times 4N$ $L D^{-1/2}$
+   compression (handles both full-rank and rank-deficient $\omega_{YH}$ uniformly).
+4. Complete fixed-ancilla thermal Chart B ($N + 5N + K$) $2N \times 2N$ Schur metric
+   `solve_thermal_metric_schur` with exact $(1 - r_n^2)$ cancellation as $T \to 0$.
 """
 
 from functools import partial
@@ -26,7 +27,7 @@ _TILE_IJ = 32
 
 
 def su2_to_so3(w: Array) -> Array:
-    """Return R ∈ SO(3) (..., 3, 3) with w† σ_a w = ∑_b R[a, b] σ_b."""
+    r"""Return $R \in \mathrm{SO}(3)$ of shape `(..., 3, 3)` satisfying $w^{\dagger} \sigma_a w = \sum_b R_{ab} \sigma_b$."""
     cdtype = jnp.result_type(w, 1j)
     sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=cdtype)
     sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=cdtype)
@@ -38,7 +39,7 @@ def su2_to_so3(w: Array) -> Array:
 
 
 def exp_su2(omega: Array) -> Array:
-    """Compute exp(-i/2 ω·σ) for real ω of shape (..., 3), smooth & AD-safe at ω = 0."""
+    r"""Compute $\exp\!\bigl(-\tfrac{i}{2}\,\boldsymbol{\omega} \cdot \boldsymbol{\sigma}\bigr)$ for real $\boldsymbol{\omega}$ of shape `(..., 3)`, smooth and AD-safe at $\boldsymbol{\omega} = 0$."""
     norm2 = jnp.sum(omega * omega, axis=-1)
     small = norm2 < 1e-12
     safe_norm = jnp.sqrt(jnp.where(small, 1.0, norm2))
@@ -58,7 +59,7 @@ def exp_su2(omega: Array) -> Array:
 
 
 def safe_row_products(A: Array) -> tuple[Array, Array]:
-    """Division-free O(N²) prefix/suffix row products P[m] and P_loo[m, j] (diag=P[m])."""
+    r"""Division-free $O(N^2)$ prefix/suffix row products $P_m = \prod_{k \neq m} A_{mk}$ and leave-one-out $P_{m \setminus j}$ (with diagonal equal to $P_m$)."""
     N = A.shape[0]
     eye = jnp.eye(N, dtype=bool)
     A_c = jnp.where(eye, 1.0, A)
@@ -75,7 +76,7 @@ def safe_row_products(A: Array) -> tuple[Array, Array]:
 
 @jax.custom_vjp
 def _q_products(cos_h: Array, sin_h: Array, c: Array) -> tuple[Array, Array]:
-    """Exact O(N³)-time, O(N²)-memory Q^(±)_{nm} with zero-safe spatial-tiled VJP."""
+    r"""Exact $O(N^3)$-time, $O(N^2)$-memory $Q^{(\pm)}_{nm}$ with zero-safe custom VJP."""
     Q_plus, Q_minus, _, _, _, _ = _q_products_forward_core(cos_h, sin_h, c)
     return Q_plus, Q_minus
 
@@ -186,11 +187,12 @@ _q_products.defvjp(_q_products_fwd, _q_products_bwd)
 
 
 def body_moments(c: Array, s_plus: Array, M: Array):
-    """Exact O(N³)-time, O(N²)-memory body-frame 1-body m_vec (N,3) & 2-body C (N,N,3,3).
+    r"""Exact $O(N^3)$-time, $O(N^2)$-memory body-frame 1-body `m_vec` `(N, 3)` and 2-body `C` `(N, N, 3, 3)`.
 
-    Works identically for pure GCS (c_n = |α_n|² - |β_n|², s^+_n = α_n* β_n) and
-    thermal GCS (c_n = r_n^z, s^+_n = (r_n^x + i r_n^y)/2). Fully differentiable
-    via `_q_products` `custom_vjp`!
+    Works identically for pure GCS ($c_n = |\alpha_n|^2 - |\beta_n|^2$,
+    $s_n^{+} = \alpha_n^{*} \beta_n$) and thermal GCS ($c_n = r_n^z$,
+    $s_n^{+} = (r_n^x + i r_n^y)/2$). Fully differentiable via `_q_products`
+    (`@jax.custom_vjp`).
     """
     N = c.shape[0]
     M_sym = 0.5 * (M + M.T)
@@ -231,9 +233,10 @@ def body_moments(c: Array, s_plus: Array, M: Array):
 
 
 def build_local_gram_blocks(phi: Array, M: Array):
-    """Build exact pure Chart B local complex Gram blocks (G_XX, G_XY, G_YY, aux).
+    r"""Build exact pure Chart B local complex Gram blocks `(G_XX, G_XY, G_YY, aux)`.
 
-    Uses pole-safe variance v_p = 4 |α_p|² |β_p|² (zero cancellation near θ = 0).
+    Uses the pole-safe variance $v_p = 4 |\alpha_p|^2 |\beta_p|^2$ with zero
+    cancellation near $\theta = 0$.
     """
     N = phi.shape[0]
     alpha, beta = phi[:, 0], phi[:, 1]
@@ -296,19 +299,22 @@ def build_local_gram_blocks(phi: Array, M: Array):
 
 
 def _two_smallest_decomposition(c: Array, v: Array, s_plus: Array, A: Array, P_loo: Array, sin_h: Array, eps_v: float):
-    """Static-shape division-free two-smallest-factors decomposition of g_{Y^C, H}.
+    r"""Static-shape division-free two-smallest-factors decomposition of $g_{Y^{\mathbb{C}}, H}$.
 
-    For each row m, selects the two smallest-magnitude off-diagonal entries
-    s₁(m), s₂(m) of A[m, :] (never dividing by A[m, s₁] or A[m, s₂]!).
-    Decomposes every pair entry F_{m, {p, q}} = g_{Y_m^C, H_{pq}} into:
-      - Bulk (p, q ∉ {m, s₁, s₂}):  bulk_coeff[m] * v_p v_q * u_safe[m, p] * u_safe[m, q]
-      - 3 incident stars r ∈ {0, 1, 2} at sites inc_site[m, r] ∈ {m, s₁, s₂}:
-        for pair {inc_site[m, r], q}, value is inc_vec[m, r, q]
-        (with zero on q ∈ {m, s₁, s₂} for r ∈ {1, 2}, and zero on q = m for r = 0)
-      - 1 residual edge {s₁(m), s₂(m)}: value edge_val[m] (0 if N < 3).
+    For each row $m$, selects the two smallest-magnitude off-diagonal entries
+    $s_1(m), s_2(m)$ of `A[m, :]` without ever dividing by $A_{m, s_1}$ or
+    $A_{m, s_2}$, decomposing every pair entry $F_{m, \{p, q\}} = g_{Y_m^{\mathbb{C}}, H_{pq}}$
+    into:
 
-    Every term is 100% division-free through near-CZ (M_{01} = π - 1e-9), exact CZ,
-    polarized spins, and arbitrary numbers of vanishing factors!
+    - **Bulk** ($p, q \notin \{m, s_1, s_2\}$): product of `bulk_coeff[m]` and
+      $v_p v_q u_{mp} u_{mq}$.
+    - **Three incident stars** ($r \in \{0, 1, 2\}$) centered at $p_r \in \{m, s_1, s_2\}$
+      (`inc_sites[m, r]`): for pair $\{p_r, q\}$, value is `inc_vecs[m, r, q]`
+      (zero on $q \in \{m, s_1, s_2\}$ for $r \in \{1, 2\}$, and zero on $q = m$ for $r = 0$).
+    - **One residual edge** $\{s_1(m), s_2(m)\}$: value `edge_val[m]` ($0$ if $N < 3$).
+
+    Every term is division-free through near-CZ ($M_{01} = \pi - 10^{-9}$), exact CZ,
+    polarized spins, and arbitrary numbers of vanishing factors.
     """
     N = c.shape[0]
     cdtype = A.dtype
@@ -404,7 +410,7 @@ def _two_smallest_decomposition(c: Array, v: Array, s_plus: Array, A: Array, P_l
 
 
 def _eval_row_at_pair(decomp: dict, m_idx: Array, p: Array, q: Array) -> Array:
-    """Evaluate exact F_{m, {p, q}} for arbitrary index arrays (m_idx, p, q) with p != q."""
+    r"""Evaluate exact $F_{m, \{p, q\}}$ for arbitrary index arrays `(m_idx, p, q)` with $p \neq q$."""
     # Check if p or q matches inc_sites[m, 0] (= m), s1[m], s2[m], or bulk!
     u = decomp["u"]
     v = decomp["v"]
@@ -458,7 +464,7 @@ def _eval_row_at_pair(decomp: dict, m_idx: Array, p: Array, q: Array) -> Array:
 
 
 def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = True) -> tuple[Array, dict]:
-    """Division-free O(N³)-time, O(N²)-memory Schur block Δ_YY = g_YH D_reg⁻¹ g_HY."""
+    r"""Division-free $O(N^3)$-time, $O(N^2)$-memory Schur block $\Delta_{YY} = g_{YH} D_{\mathrm{reg}}^{-1} g_{HY}$."""
     c, v, s_plus, A, P_loo, sin_h = (
         aux["c"],
         aux["v"],
@@ -588,7 +594,7 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
 
 
 def apply_gYH_Dinv_rM(r_M: Array, decomp: dict) -> Array:
-    """Compute g_YH D_reg⁻¹ r_M (shape 2N,) in O(N³) using the division-free decomposition."""
+    r"""Compute $g_{YH} D_{\mathrm{reg}}^{-1} r_M$ of shape `(2*N,)` in $O(N^3)$ using the division-free decomposition."""
     N = r_M.shape[0]
     w = decomp["w"]
     eta = decomp["eta"]
@@ -628,7 +634,7 @@ def apply_gYH_Dinv_rM(r_M: Array, decomp: dict) -> Array:
 
 
 def apply_gHY_domega(domega: Array, decomp: dict) -> Array:
-    """Compute symmetric (N, N) matrix (g_HY domega)_{pq} in O(N³) (division-free!)."""
+    r"""Compute the symmetric `(N, N)` matrix $(g_{HY}\,\mathrm{d}\omega)_{pq}$ in $O(N^3)$ without divisions."""
     N = domega.shape[0] // 2
     v = decomp["v"]
     u = decomp["u"]
@@ -674,7 +680,7 @@ def solve_metric_schur(
     lam_local: float = 0.0,
     rtol: float = 1e-12,
 ) -> tuple[Array, Array, Array]:
-    """Solve pure Chart B metric system g_reg [du, domega, dM] = rhs in O(N³) time / O(N²) RAM."""
+    r"""Solve the pure Chart B metric system $g_{\mathrm{reg}} [\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M] = \mathrm{rhs}$ in $O(N^3)$ time and $O(N^2)$ memory."""
     N = phi.shape[0]
     G_XX, G_XY, G_YY, aux = build_local_gram_blocks(phi, M)
     c, gamma = aux["c"], aux["gamma"]
@@ -716,11 +722,13 @@ def solve_metric_schur(
 
 
 def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
-    """Compute exact 2N × 2N matrix F D⁺ Lᵀ in O(N³) without materializing F or L!
+    r"""Compute the exact $2N \times 2N$ matrix $F D^{+} L^{\mathsf{T}}$ in $O(N^3)$ without materializing $F$ or $L$.
 
-    Here L = ω_{YH} has entries L[2m, {m, k}] = Re(coeff_L[m, k]), L[2m+1, {m, k}] = Im(coeff_L[m, k]).
-    For each column 2n (or 2n+1) of Lᵀ, the symmetric pair-vector has support ONLY on the
-    star centered at site n: r_{n, x}[n, k] = ax[n, k], r_{n, y}[n, k] = ay[n, k].
+    Here $L = \omega_{YH}$ has entries $L_{2m, \{m, k\}} = \operatorname{Re}(c_{mk})$ and
+    $L_{2m+1, \{m, k\}} = \operatorname{Im}(c_{mk})$, where $c_{mk}$ is `coeff_L[m, k]`.
+    For each column $2n$ (or $2n + 1$) of $L^{\mathsf{T}}$, the symmetric pair vector has
+    support only on the star centered at site $n$, with entries $a_{x, nk} = \operatorname{Re}(c_{nk})$
+    and $a_{y, nk} = \operatorname{Im}(c_{nk})$.
     """
     N = coeff_L.shape[0]
     w = decomp["w"]
@@ -737,7 +745,7 @@ def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
     ay = coeff_L.imag  # (N, N), zero diag
 
     def one_comp(a_mat: Array) -> Array:
-        """Compute (N, N) complex matrix C[m, n] = ∑_{p<q} 8 w_p w_q F_{m,pq} L_{n, pq}."""
+        r"""Compute the `(N, N)` complex matrix $C_{mn} = \sum_{p < q} 8 w_p w_q F_{m, pq} L_{n, pq}$."""
         # L_{n, {p, q}} is nonzero ONLY if p == n (val a_mat[n, q]) or q == n (val a_mat[n, p]).
         # 1) Bulk(m) x L(n): ∑_{k != n} 8 w_n w_k (bulk_coeff_m v_n v_k u_{mn} u_{mk}) a_mat[n, k]
         # = 8 * eta_n * bulk_coeff_m * u_{m, n} * (u @ (a_mat * eta[None, :]).T)[m, n]
@@ -787,11 +795,11 @@ def solve_presymplectic_cubic(
     *,
     rtol: float = 1e-12,
 ) -> tuple[Array, Array, Array]:
-    """Exact O(N³)-time, O(N²)-memory metric-weighted projected Lagrangian TDVP (ω ẋ = -dE).
+    r"""Exact $O(N^3)$-time, $O(N^2)$-memory metric-weighted projected Lagrangian TDVP ($\omega \dot{x} = -\mathrm{d}E$).
 
     Matches dense `masked_symplectic_solve(g_full, omega_full, -dE_full)` to machine
-    precision across ALL N (including N <= 5, generic N >= 6, polarized θ = 0, near-CZ,
-    and rank-deficient ω_{YH} such as equatorial N = 6!).
+    precision across all $N$ (including $N \le 5$, generic $N \ge 6$, polarized $\theta = 0$,
+    near-CZ, and rank-deficient $\omega_{YH}$ such as equatorial $N = 6$).
     """
     N = phi.shape[0]
     G_XX, G_XY, G_YY, aux = build_local_gram_blocks(phi, M)
@@ -921,12 +929,12 @@ def solve_thermal_metric_schur(
     lam_local: float = 0.0,
     rtol: float = 1e-12,
 ) -> tuple[Array, Array, Array, Array, Array]:
-    """Complete Fixed-Ancilla Thermal Chart B (N + 3N_in + 2N_out + K) 2N×2N Schur metric solve.
+    r"""Complete fixed-ancilla thermal Chart B ($N + 3N_{\mathrm{in}} + 2N_{\mathrm{out}} + K$) $2N \times 2N$ Schur metric solve.
 
-    Solves g_purif [dlam, dXt, dXs, dY, dM] = -[grad_lam, grad_Xt, 0, grad_Y, grad_M]
-    in O(N³) time and O(N²) memory, with exact analytical (1 - r_n²) cancellation
-    in g_{Xs, Y} = (1 - r_n²) g_scaled so the T -> 0, T -> ∞, and θ₀ -> 0 limits
-    are completely smooth (zero 0/0 divisions!).
+    Solves $g_{\mathrm{purif}} [\mathrm{d}\lambda, \mathrm{d}X_t, \mathrm{d}X_s, \mathrm{d}Y, \mathrm{d}M] = -[\nabla_\lambda, \nabla_{X_t}, 0, \nabla_Y, \nabla_M]$
+    in $O(N^3)$ time and $O(N^2)$ memory, with exact analytical $(1 - r_n^2)$ cancellation
+    in $g_{X_s, Y} = (1 - r_n^2) g_{\mathrm{scaled}}$ so that the $T \to 0$, $T \to \infty$,
+    and $\theta_0 \to 0$ limits are completely smooth with no $0/0$ divisions.
     """
     N = lam.shape[0]
     cdtype = jnp.result_type(u, 1j)
@@ -1068,7 +1076,7 @@ def retract_chart_b(
     dM: Array,
     h: Array | float,
 ) -> tuple[Array, Array, Array]:
-    """Exact 2nd-order-consistent Lie-group retraction on Chart B (phi, w, M)."""
+    """Exact second-order-consistent Lie-group retraction on Chart B `(phi, w, M)`."""
     N = phi.shape[0]
     # Inner spinor geodesic: |φ(h)⟩ = cos(h|dz|/2)|φ⟩ + sin(h|dz|/2) (dz/|dz|) |φ^⊥⟩
     dz = du[:, 0] + 1j * du[:, 1]

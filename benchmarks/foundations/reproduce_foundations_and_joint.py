@@ -31,18 +31,18 @@ from __future__ import annotations
 
 import argparse
 import csv
-from dataclasses import dataclass, field
 from pathlib import Path
 import time
 
 import jax
 import jax.numpy as jnp
-from jax import Array
 import matplotlib.pyplot as plt
 import numpy as np
 
 from flowngs import minimizers, plotting
-from flowngs.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
+from flowngs.gaussian import boson_twist, metaplectic as mp
+from flowngs.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
+from flowngs.operator.schwinger import _dense_fermion_ops
 from flowngs.transformations import ParityFilter, TwoSpinParityDecoupling
 from flowngs.vqs import FermionGaussian
 
@@ -73,22 +73,6 @@ def _dense_boson_U(R_ops: list[np.ndarray], h_q: np.ndarray, d_l: np.ndarray, t:
             H += d_l[i] * R_ops[i]
     w, V = np.linalg.eigh(H)
     return (V * np.exp(-1j * t * w)) @ V.conj().T
-
-
-def _dense_fermion_ops(n_modes: int):
-    dim = 1 << n_modes
-    c_ops, cd_ops = [], []
-    for m in range(n_modes):
-        c = np.zeros((dim, dim), dtype=np.complex128)
-        bit = 1 << m
-        mask = bit - 1
-        for s in range(dim):
-            if s & bit:
-                sign = -1.0 if ((s & mask).bit_count() & 1) else 1.0
-                c[s ^ bit, s] = sign
-        c_ops.append(c)
-        cd_ops.append(c.conj().T)
-    return c_ops, cd_ops
 
 
 def _dense_fermion_U(H_bdg: np.ndarray, t: float, c_ops, cd_ops) -> np.ndarray:
@@ -412,192 +396,11 @@ def compute_fig1_u3() -> tuple[list[dict[str, object]], dict[str, float]]:
 # ---------------------------------------------------------------------------
 
 
-def _majorana_rows_c(n_modes: int, indices: Array, *, dagger: bool, dtype) -> Array:
-    m = indices.shape[0]
-    rows = jnp.zeros((m, 2 * n_modes), dtype=dtype)
-    ar = jnp.arange(m, dtype=jnp.int32)
-    rows = rows.at[ar, indices].set(0.5)
-    rows = rows.at[ar, n_modes + indices].set(-0.5j if dagger else 0.5j)
-    return rows
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class TwoImpurityKondoHamiltonian:
-    """Two spin-1/2 Kondo impurities decoupled via `TwoSpinParityDecoupling` + SU(2) pi-rotations.
-
-    Uses the globally SU(2)-invariant bath pi-rotations R_a = exp(i pi S_bath^a) (a in {x, y, z}),
-    which form commuting Hermitian involutions on the entire even-fermion-number subspace and
-    commute with BOTH normal 1D hopping AND s-wave attractive-Hubbard / BCS pairing!
-    The singlet parity sector `(s1_x, s2_z) = (-1, -1)` projects out the entire S_tot = 1 triplet.
-    """
-
-    L: int = field(metadata={"static": True})
-    j1: int = field(metadata={"static": True})
-    j2: int = field(metadata={"static": True})
-    J_k: float
-    U_attr: float = 0.0
-    decoupling: TwoSpinParityDecoupling = field(
-        default_factory=lambda: TwoSpinParityDecoupling(s1_x=-1.0, s2_z=-1.0)
-    )
-    sector = "fermion"
-    complex_frame = False
-
-    def energy(self, state: FermionGaussian) -> Array:
-        Gamma_f = state.Gamma_f
-        L = self.L
-        n_modes = 2 * L
-        s1 = self.decoupling.s1_x
-        s2 = self.decoupling.s2_z
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        rdtype = jnp.finfo(cdtype).dtype
-
-        rho = Gamma_f[n_modes:, n_modes:]
-        rho_dn, rho_up = rho[:L, :L], rho[L:, L:]
-        rho_up_dn, rho_dn_up = rho[L:, :L], rho[:L, L:]
-
-        # Half-filled 1D chain: -t sum(c_j^dag c_{j+1} + h.c.) + (U/2) N - U sum n_up n_dn
-        E_kin = -(
-            jnp.sum(jnp.diagonal(rho_dn, 1) + jnp.diagonal(rho_dn, -1))
-            + jnp.sum(jnp.diagonal(rho_up, 1) + jnp.diagonal(rho_up, -1))
-        )
-        n_dn, n_up = jnp.diagonal(rho_dn), jnp.diagonal(rho_up)
-        E_mu = 0.5 * self.U_attr * jnp.sum(n_dn + n_up)
-        cross_ex = jnp.diagonal(rho_up_dn)
-        pair_up_dn = jnp.diagonal(Gamma_f[n_modes + L :, :L])
-        E_hubb = -self.U_attr * jnp.sum(
-            n_up * n_dn
-            - (cross_ex.real**2 + cross_ex.imag**2)
-            + (pair_up_dn.real**2 + pair_up_dn.imag**2)
-        )
-
-        # Untwisted impurity terms
-        s1_x = 0.5 * (rho_up_dn[self.j1, self.j1] + rho_dn_up[self.j1, self.j1])
-        s2_z = 0.5 * (rho_up[self.j2, self.j2] - rho_dn[self.j2, self.j2])
-        E_untw = 0.5 * self.J_k * (s1 * s1_x + s2 * s2_z)
-
-        # Twisted R_z at site j1 (2-row root-free Pfaffian/SVD evaluation)
-        Gm = fermions.majorana_covariance(Gamma_f)
-        theta_z = jnp.concatenate(
-            [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
-        )
-        idx1 = jnp.array([self.j1, L + self.j1], dtype=jnp.int32)
-        G_z1 = fermion_twist.fermion_twisted_2pt(
-            Gm,
-            theta_z,
-            _majorana_rows_c(n_modes, idx1, dagger=True, dtype=cdtype),
-            _majorana_rows_c(n_modes, idx1, dagger=False, dtype=cdtype),
-            is_majorana=True,
-        )
-        Rz_sy1 = 0.5 * (-1j * G_z1[1, 0] + 1j * G_z1[0, 1])
-        Rz_sz1 = 0.5 * (G_z1[1, 1] - G_z1[0, 0])
-        E_tw1 = 0.5 * self.J_k * (-1j * s2 * Rz_sy1 + s1 * s2 * Rz_sz1)
-
-        # Twisted R_x at site j2 via spin-x rotation U_x
-        inv_s2 = 1.0 / jnp.sqrt(2.0)
-        eye_L = jnp.eye(L, dtype=rdtype)
-        Ux = inv_s2 * jnp.block([[eye_L, eye_L], [-eye_L, eye_L]])
-        Z_n = jnp.zeros((n_modes, n_modes), dtype=rdtype)
-        Ox = jnp.block([[Ux.T, Z_n], [Z_n, Ux.T]])
-        Gm_x = Ox @ Gm @ Ox.T
-        idx2 = jnp.array([self.j2, L + self.j2], dtype=jnp.int32)
-        G_x2 = fermion_twist.fermion_twisted_2pt(
-            Gm_x,
-            theta_z,
-            _majorana_rows_c(n_modes, idx2, dagger=True, dtype=cdtype) @ Ox.T,
-            _majorana_rows_c(n_modes, idx2, dagger=False, dtype=cdtype) @ Ox.T,
-            is_majorana=True,
-        )
-        Rx_sx2 = 0.5 * (G_x2[1, 0] + G_x2[0, 1])
-        Rx_sy2 = 0.5 * (-1j * G_x2[1, 0] + 1j * G_x2[0, 1])
-        E_tw2 = 0.5 * self.J_k * (-s2 * Rx_sx2 - 1j * Rx_sy2)
-
-        return jnp.real(E_kin + E_mu + E_hubb + E_untw + E_tw1 + E_tw2)
-
-    def measure(self, state: FermionGaussian) -> dict[str, object]:
-        """Measure <S_1 . S_2>, site-resolved <S_1 . s_j>, pairing Delta_j, and sum rule."""
-        Gamma_f = state.Gamma_f
-        L = self.L
-        n_modes = 2 * L
-        s1 = self.decoupling.s1_x
-        s2 = self.decoupling.s2_z
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        rdtype = jnp.finfo(cdtype).dtype
-        Gm = fermions.majorana_covariance(Gamma_f)
-        theta_z = jnp.concatenate(
-            [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
-        )
-
-        all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-        rows_cd = _majorana_rows_c(n_modes, all_idx, dagger=True, dtype=cdtype)
-        rows_c = _majorana_rows_c(n_modes, all_idx, dagger=False, dtype=cdtype)
-        rz = fermion_twist.fermion_twisted_expect(Gm, theta_z, is_majorana=True)
-        G_z = fermion_twist.fermion_twisted_2pt(Gm, theta_z, rows_cd, rows_c, is_majorana=True)
-
-        inv_s2 = 1.0 / jnp.sqrt(2.0)
-        eye_L = jnp.eye(L, dtype=rdtype)
-        Ux = inv_s2 * jnp.block([[eye_L, eye_L], [-eye_L, eye_L]])
-        Z_n = jnp.zeros((n_modes, n_modes), dtype=rdtype)
-        Ox = jnp.block([[Ux.T, Z_n], [Z_n, Ux.T]])
-        rx = fermion_twist.fermion_twisted_expect(Ox @ Gm @ Ox.T, theta_z, is_majorana=True)
-
-        Uy = inv_s2 * jnp.block(
-            [[eye_L.astype(cdtype), eye_L.astype(cdtype)], [1j * eye_L, -1j * eye_L]]
-        )
-        Z_c = jnp.zeros((n_modes, n_modes), dtype=cdtype)
-        Wy = jnp.block([[Uy.conj().T, Z_c], [Z_c, Uy.T]])
-        Gm_y = fermions.majorana_covariance(Wy @ Gamma_f.astype(cdtype) @ Wy.conj().T)
-        ry = fermion_twist.fermion_twisted_expect(Gm_y, theta_z, is_majorana=True)
-
-        S1S2 = float(jnp.real(0.25 * (-s1 * s2 * rx + s2 * ry + s1 * rz)))
-
-        rho = Gamma_f[n_modes:, n_modes:]
-        sx = 0.5 * (jnp.diagonal(rho[L:, :L]) + jnp.diagonal(rho[:L, L:]))
-        Rz_sy = 0.5 * (-1j * jnp.diagonal(G_z[L:, :L]) + 1j * jnp.diagonal(G_z[:L, L:]))
-        Rz_sz = 0.5 * (jnp.diagonal(G_z[L:, L:]) - jnp.diagonal(G_z[:L, :L]))
-        chi1 = np.asarray(jnp.real(0.5 * (s1 * sx - 1j * s2 * Rz_sy + s1 * s2 * Rz_sz)))
-        sum_chi1 = float(np.sum(chi1))
-
-        # Local pairing Delta_j = U <c_{j,dn} c_{j,up}> = U Gamma_f[j, n_modes + L + j]
-        Delta_j = np.asarray(jnp.real(self.U_attr * jnp.diagonal(Gamma_f[:L, n_modes + L :])))
-        if self.U_attr > 0.0 and Delta_j[0] < 0.0:
-            Delta_j = -Delta_j
-
-        return {
-            "S1S2": S1S2,
-            "sum_chi1": sum_chi1,
-            "total_sum": S1S2 + sum_chi1,
-            "sum_err": abs((S1S2 + sum_chi1) + 0.75),
-            "chi1": chi1,
-            "Delta_j": Delta_j,
-        }
-
-
 @jax.jit
 def _solve_kondo_cayley(H: TwoImpurityKondoHamiltonian, seed: FermionGaussian) -> minimizers.Minimum:
     return minimizers.fermion_cayley_bb(
         H, seed, normal_only=False, tol=1.0e-7, max_steps=300, alpha0=0.25, history=6
     )
-
-
-def _kondo_bcs_seed(L: int, j1: int, j2: int, *, delta0: float, zeeman: float) -> FermionGaussian:
-    """Even-fermion-parity BdG seed with tunable pairing `delta0` and local Kondo pinning `zeeman`."""
-    h0 = -np.eye(L, k=1) - np.eye(L, k=-1)
-    h_full = np.block([[h0, np.zeros((L, L))], [np.zeros((L, L)), h0]])
-    h_full[j1, L + j1] = -zeeman
-    h_full[L + j1, j1] = -zeeman
-    h_full[L + j2, L + j2] = -zeeman
-    h_full[j2, j2] = +zeeman
-
-    D_mat = np.zeros((2 * L, 2 * L))
-    for j in range(L):
-        D_mat[L + j, j] = delta0
-        D_mat[j, L + j] = -delta0
-    H_bdg = np.block([[h_full, D_mat], [D_mat.T, -h_full.T]])
-    _, evecs = np.linalg.eigh(H_bdg)
-    # Filled negative-energy quasiparticles -> Gamma_f = <C C^dagger> = V_+ V_+^T
-    G_f = evecs[:, 2 * L :] @ evecs[:, 2 * L :].T
-    return FermionGaussian(jnp.asarray(G_f, dtype=jnp.float64))
 
 
 def compute_fig2_two_impurity_kondo(
@@ -638,8 +441,8 @@ def compute_fig2_two_impurity_kondo(
             j2 = j1 + R
             H = TwoImpurityKondoHamiltonian(L, j1, j2, J_val, U_val, decoupling=dec)
             seeds = [
-                _kondo_bcs_seed(L, j1, j2, delta0=0.40 if U_val > 0 else 0.05, zeeman=0.04),
-                _kondo_bcs_seed(L, j1, j2, delta0=0.40 if U_val > 0 else 0.05, zeeman=2.0),
+                two_impurity_kondo_seed(L, j1, j2, delta0=0.40 if U_val > 0 else 0.05, zeeman=0.04),
+                two_impurity_kondo_seed(L, j1, j2, delta0=0.40 if U_val > 0 else 0.05, zeeman=2.0),
             ]
             if (R % 2) in prev_by_parity:
                 seeds.append(prev_by_parity[R % 2])

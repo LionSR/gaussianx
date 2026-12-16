@@ -167,7 +167,7 @@ def run_calculations(
         sc_d = H.spin_correlations(rd.state)
         chi_d = np.asarray(sc_d.chi).real.reshape(L, L)
         sum_chi_d = float(sc_d.sum_chi)
-        S2_d = 0.75 + 2.0 * sum_chi_d + float(kp._bath_spin_squared(rd.state.Gamma_f))
+        S2_d = float(H.total_spin_squared(rd.state, sum_chi=sum_chi_d))
         xi_d = _kondo_radius_2d(chi_d)
         doublet_data[J] = {
             "E": Ed,
@@ -207,7 +207,7 @@ def run_calculations(
         sc_s = H.spin_correlations(rs.state)
         chi_s = np.asarray(sc_s.chi).real.reshape(L, L)
         sum_chi_s = float(sc_s.sum_chi)
-        S2_s = 0.75 + 2.0 * sum_chi_s + float(kp._bath_spin_squared(rs.state.Gamma_f))
+        S2_s = float(H.total_spin_squared(rs.state, sum_chi=sum_chi_s))
         xi_s = _kondo_radius_2d(chi_s)
         singlet_data[J] = {
             "E": Es,

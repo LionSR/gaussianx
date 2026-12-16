@@ -1,15 +1,14 @@
-"""Ordered products in a Gaussian reference (SDC 1707.05902, Eqs. 24–29).
+r"""Ordered products in a Gaussian reference (SDC `1707.05902`, Eqs. 24–29).
 
-The k rows of an array (..., k, 2N) specify linear forms left to right,
+The $k$ rows of an array `(..., k, 2*N)` specify linear forms left to right,
 without conjugating their coefficients. Leading batch axes broadcast to one
-scalar per product. The empty product is 1. Pure and mixed states use the
+scalar per product. The empty product is $1$. Pure and mixed states use the
 same contractions; transforming an observable into such products is separate.
 
-Projection costs O(k N² + k² N). Up to k = 8 the Wick recursion is
-unrolled at trace time. Longer even fermion strings use the
-Pfaffian of pfaffian.py in O(k³) work and O(k²) storage; its first
-derivative is exact where the moment vanishes. Boson products are limited
-to k ≤ 8.
+Projection costs $O(k N^2 + k^2 N)$. Up to $k = 8$ the Wick recursion is
+unrolled at trace time. Longer even fermion strings use the Pfaffian of
+`pfaffian.py` in $O(k^3)$ work and $O(k^2)$ storage; its first derivative is
+exact where the moment vanishes. Boson products are limited to $k \le 8$.
 """
 
 from typing import Literal
@@ -42,7 +41,7 @@ def _contract(indices, pairs, means, moments):
 
 
 def _wick(pairs: Array, means: Array | None = None) -> Array:
-    """Use ordered connected pairs i < j. No singletons for even fermion states."""
+    r"""Use ordered connected pairs $i < j$. No singletons for even fermion states."""
     k = pairs.shape[-1]
     batch, dtype = pairs.shape[:-2], pairs.dtype
     if means is not None:
@@ -59,11 +58,12 @@ def _wick(pairs: Array, means: Array | None = None) -> Array:
 
 
 def fermion_pairs(Gamma_f: Array, rows: Array) -> Array:
-    """Return the table ⟨LᵢLⱼ⟩ of ordered contractions, Lᵢ left of Lⱼ.
+    r"""Return the table $\langle L_i L_j \rangle_G$ of ordered contractions, $L_i$ left of $L_j$.
 
-    L = rows @ C with C = (c, c†); rows have shape (..., k, 2N) and are not
-    conjugated. Γ_f = ⟨C C†⟩ includes the anomalous blocks. The table is
-    not skew: ⟨LᵢLⱼ⟩ + ⟨LⱼLᵢ⟩ is the anticommutator.
+    $L = \mathrm{rows} \cdot C$ with $C = (c, c^\dagger)^{\mathsf{T}}$; `rows` has
+    shape `(..., k, 2*N)` and is not conjugated. $\Gamma_f = \langle C C^\dagger \rangle_G$
+    includes the anomalous blocks. The table is not skew:
+    $\langle L_i L_j \rangle + \langle L_j L_i \rangle$ is the anticommutator.
     """
     _check_rows(rows)
     # Contract with Cᵀ rather than C† by exchanging the second row's blocks.
@@ -73,30 +73,30 @@ def fermion_pairs(Gamma_f: Array, rows: Array) -> Array:
 
 
 def fermion_product(pairs: Array) -> Array:
-    """Return ⟨L₁⋯Lₖ⟩ in an even Gaussian from pairs[..., i, j] = ⟨LᵢLⱼ⟩.
+    r"""Return $\langle L_1 \cdots L_k \rangle_G$ in an even Gaussian from `pairs[..., i, j]` $= \langle L_i L_j \rangle_G$.
 
-    Only i < j is read. Odd products vanish; even ones are the Pfaffian of
+    Only $i < j$ is read. Odd products vanish; even ones equal the Pfaffian of
     the skew matrix with that upper triangle.
     """
     return _wick(pairs)
 
 
 def fermion_moment(Gamma_f: Array, rows: Array) -> Array:
-    """Return ⟨L₁⋯Lₖ⟩ for L = rows @ C, C = (c, c†), in an even Gaussian.
+    r"""Return $\langle L_1 \cdots L_k \rangle_G$ for $L = \mathrm{rows} \cdot C$, $C = (c, c^\dagger)^{\mathsf{T}}$, in an even Gaussian.
 
-    Γ_f = ⟨C C†⟩ has shape (..., 2N, 2N) and includes anomalous blocks.
-    Rows of shape (..., k, 2N) act left to right without conjugation.
-    Odd products vanish. For even k the result is Pf(A), Aᵢⱼ = ⟨LᵢLⱼ⟩
-    for i < j and Aᵀ = −A.
+    $\Gamma_f = \langle C C^\dagger \rangle_G$ has shape `(..., 2*N, 2*N)` and includes
+    anomalous blocks. Rows of shape `(..., k, 2*N)` act left to right without conjugation.
+    Odd products vanish. For even $k$ the result is $\operatorname{Pf}(A)$ with
+    $A_{ij} = \langle L_i L_j \rangle_G$ for $i < j$ and $A^{\mathsf{T}} = -A$.
     """
     return fermion_product(fermion_pairs(Gamma_f, rows))
 
 
 def boson_moment(Delta_R: Array, Gamma_b: Array, rows: Array) -> Array:
-    """Return ⟨L₁⋯Lₖ⟩ for L = rows @ R, R = (x, p), [xᵢ,pⱼ] = 2i δᵢⱼ.
+    r"""Return $\langle L_1 \cdots L_k \rangle_G$ for $L = \mathrm{rows} \cdot R$, $R = (x, p)^{\mathsf{T}}$, $[x_i, p_j] = 2i\delta_{ij}$.
 
-    Γ_b is symmetrized; the ordered centered contraction is Γ_b + iσ.
-    For example bⱼ has row (eⱼ, i eⱼ)/2 and bⱼ† its complex conjugate.
+    $\Gamma_b$ is symmetrized; the ordered centered contraction is $\Gamma_b + i\sigma$.
+    For example $b_j$ has row $(e_j, i e_j)/2$ and $b_j^\dagger$ its complex conjugate.
     """
     _check_rows(rows)
     if rows.shape[-2] > 8:
@@ -114,11 +114,12 @@ def weyl_moment(
     *,
     side: Literal["left", "right"] = "left",
 ) -> Array:
-    """Insert W = exp(i qᵀ R) on the specified side of a boson product.
+    r"""Insert $W = \exp(i q^{\mathsf{T}} R)$ on the specified side of a boson product.
 
-    Return ⟨W L₁⋯Lₖ⟩ (left) or ⟨L₁⋯Lₖ W⟩ (right). With no rows return
-    ⟨W⟩ (1707.05902, C3). Use real q of shape (..., 2N), e.g. (0, −w)
-    for the momentum dressing of 1912.11907, SM36. Keep side static in JIT.
+    Return $\langle W L_1 \cdots L_k \rangle_G$ (`side="left"`) or
+    $\langle L_1 \cdots L_k W \rangle_G$ (`side="right"`). With no rows return
+    $\langle W \rangle_G$ (`1707.05902`, C3). Use real `q` of shape `(..., 2*N)`,
+    e.g. $(0, -w)$ for the momentum dressing of `1912.11907`, SM36. Keep `side` static in JIT.
     """
     if side not in ("left", "right"):
         raise ValueError("side must be 'left' or 'right'")

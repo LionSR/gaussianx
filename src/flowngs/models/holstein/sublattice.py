@@ -1,8 +1,8 @@
-"""Small real-space Holstein fixed points at given μ, with no spatial projection.
+r"""Small real-space Holstein fixed points at given $\mu$, with no spatial projection.
 
-Real spin-balanced singlet, Einstein phonons and momentum-generated polaron.
-See 1707.05902 Sec. V and 1912.11907 SM35–47. All site axes are flattened
-in C order. Fields have energy units. Use x64 for competing branches.
+Real spin-balanced singlet, Einstein phonons, and momentum-generated polaron.
+See `1707.05902` Sec. V and `1912.11907` SM35–47. All site axes are flattened
+in C order. Fields have energy units. Use `x64` for competing branches.
 """
 
 from ..._compat import replace
@@ -25,10 +25,11 @@ from .model import Model, _check_mu
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class State(VariationalState):
-    """Reduced BdG and phonon generators, and λ (phonon row, site column).
+    r"""Reduced BdG and phonon generators, and $\lambda$ (phonon row, site column).
 
-    In (c↑, c↓†) order the BdG matrix is [[h, Δ], [Δ, −hᵀ]]. The
-    harmonic blocks are ω_b I and K_p. Only λ need not be symmetric.
+    In $(c_\uparrow, c_\downarrow^\dagger)$ order, the BdG matrix is
+    $\begin{pmatrix} h & \Delta \\ \Delta & -h^{\mathsf{T}} \end{pmatrix}$.
+    The harmonic blocks are $\omega_b I$ and $K_p$. Only $\lambda$ need not be symmetric.
     """
 
     h: Array
@@ -38,7 +39,7 @@ class State(VariationalState):
 
 
 class Reference(NamedTuple):
-    """ρ_ij=⟨c†_iσ c_jσ⟩, F_ij=⟨c_j↓ c_i↑⟩, Γ_b blocks and total S."""
+    r"""$\rho_{ij} = \langle c_{i\sigma}^\dagger c_{j\sigma}\rangle$, $F_{ij} = \langle c_{j\downarrow} c_{i\uparrow}\rangle$, $\Gamma_b$ blocks, and total entropy $S$."""
 
     rho: Array
     F: Array
@@ -57,7 +58,7 @@ def _lattice(hopping):
 def initial_state(
     model: Model, mu: float | Array, *, pairing=0.1, staggered=0.0
 ) -> State:
-    """Seed onsite Δ and a staggered potential −(−1)^i staggered, not sources.
+    r"""Seed onsite $\Delta$ and a staggered potential $-(-1)^i \text{staggered}$, not sources.
 
     Both seeds may be scalars or flattened per-site arrays, e.g. for domains.
     """
@@ -71,7 +72,7 @@ def initial_state(
 
 
 def reference(state: State, model: Model, T: float) -> Reference:
-    """Gibbs covariance, or positive-energy projector at T=0 (requires a gap)."""
+    """Gibbs covariance, or positive-energy projector at $T = 0$ (requires a gap)."""
     h, Delta, K_p = state.h, state.Delta, state.K_p
     beta = 1 / jnp.where(T == 0, 1.0, T)
     bdg = jnp.block([[h, Delta], [Delta, -h.T]])
@@ -87,7 +88,7 @@ def reference(state: State, model: Model, T: float) -> Reference:
 
 
 def nambu_covariance(ref: Reference) -> Array:
-    """Full spinful Γ_f in blocked (down, up, down†, up†) order."""
+    r"""Full spinful $\Gamma_f$ in blocked $(\downarrow, \uparrow, \downarrow^\dagger, \uparrow^\dagger)$ order."""
     rho, F = ref.rho, ref.F
     zero = jnp.zeros_like(rho)
     holes = jnp.eye(rho.shape[0]) - rho
@@ -115,7 +116,7 @@ def _contractions(ref, lam, model):
 
 
 def _energy(ref, lam, model):
-    """Total E of the covariances and λ, without vacuum energy or sources."""
+    r"""Total energy $E$ of the covariances and $\lambda$, without vacuum energy or sources."""
     _, omega_b, g = model
     _, V, dressed, _, n, D = _contractions(ref, lam, model)
     return (
@@ -129,12 +130,13 @@ def _energy(ref, lam, model):
 def observables(
     state: State, model: Model, T: float, mu: float | Array
 ) -> dict[str, Array]:
-    """Per-site thermodynamics, per-spin filling, and local order (flattened).
+    r"""Per-site thermodynamics, per-spin filling, and local order (flattened).
 
-    μ may be scalar or a flattened local field. E excludes vacuum energy
-    and −∑ᵢ μᵢ nᵢ; Ω includes the latter. Delta_0, Delta_pi Fourier analyze
-    the onsite gap V_ii F_ii (Fig. 3). `anomalous` is F_ii of the Gaussian
-    factor and `pair` the physical ⟨c_i↓ c_i↑⟩ with the polaron factor.
+    $\mu$ may be scalar or a flattened local field. $E$ excludes vacuum energy
+    and $-\sum_i \mu_i n_i$; $\Omega$ includes the latter. `Delta_0`, `Delta_pi`
+    Fourier-analyze the onsite gap $V_{ii} F_{ii}$ (Fig. 3). `anomalous` is $F_{ii}$
+    of the Gaussian factor and `pair` the physical $\langle c_{i\downarrow} c_{i\uparrow}\rangle$
+    with the polaron factor.
     """
     _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
@@ -164,7 +166,7 @@ def observables(
 
 
 def _fields(ref, lam, model, mu):
-    """Derivatives of total E−μN_e: ½∂ρ, ½∂F, 4∂P and ∂λ; also preconditioner."""
+    r"""Derivatives of total $E - \mu N_e$: $\tfrac{1}{2}\partial_\rho$, $\tfrac{1}{2}\partial_F$, $4\partial_P$, and $\partial_\lambda$; also preconditioner."""
     _check_mu(mu, model.hopping.size)
     omega_b, g = model.omega_b, model.g
     G, V, dressed, _, n, D = _contractions(ref, lam, model)
@@ -180,7 +182,7 @@ def _fields(ref, lam, model, mu):
 
 
 def _update(state, model, T, mu):
-    """Undamped step, raw max residual, smallest |energy| and mean filling per spin."""
+    """Undamped step, raw max residual, smallest $|E|$ and mean filling per spin."""
     ref = reference(state, model, T)
     fields, metric = _fields(ref, state.lam, model, mu)
     diff = State(
@@ -196,10 +198,10 @@ def _update(state, model, T, mu):
 def correction(
     state: State, model: Model, T: float, mu: float | Array
 ) -> tuple[State, Array, Array]:
-    """Undamped update, raw max residual and smallest absolute fermion energy.
+    r"""Undamped update, raw max residual, and smallest absolute fermion energy.
 
     Use the first output for mixing or a root search. Check the second
-    independently: the λ preconditioner can discard unsupported directions.
+    independently: the $\lambda$ preconditioner can discard unsupported directions.
     """
     return _update(state, model, T, mu)[:3]
 
@@ -221,10 +223,10 @@ def solve(
     tol: float | None = None,
     max_steps: int = 2000,
 ) -> tuple[State, int, float]:
-    """Damped fixed point, not imaginary time or guaranteed minimization.
+    r"""Damped fixed point, not imaginary time or guaranteed minimization.
 
     Supply scalar or per-site seeds, or a full generator for continuation.
-    Return state, updates and maximum field/λ-gradient residual.
+    Return state, updates, and maximum field / $\lambda$-gradient residual.
     """
     if tol is None:
         tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
@@ -268,15 +270,15 @@ def solve_at_filling(
     filling_atol: float = 1e-11,
     max_steps: int = 20000,
 ) -> tuple[State, float, int, float]:
-    """Damped fixed point at a prescribed mean filling per spin.
+    r"""Damped fixed point at a prescribed mean filling per spin.
 
-    Each update also moves the uniform chemical potential by gain times the
-    filling error, so that a state with domains can settle where a fixed-μ
-    iteration would convert the whole lattice to one phase. μ stays uniform:
+    Each update also moves the uniform chemical potential by `gain` times the
+    filling error, so that a state with domains can settle where a fixed-$\mu$
+    iteration would convert the whole lattice to one phase. $\mu$ stays uniform:
     no local source is applied. `start` and `mu` are seeds only. Return the
-    state, μ, updates and the raw residual of correction at that μ.
+    state, $\mu$, updates, and the raw residual of `correction` at that $\mu$.
 
-    Require the raw residual within tol and the filling within filling_atol.
+    Require the raw residual within `tol` and the filling within `filling_atol`.
     This is not a minimization. Compare free energies of different seeds.
     """
     if not (T >= 0 and 0 < mixing <= 1 and gain > 0 and 0 < filling < 1):

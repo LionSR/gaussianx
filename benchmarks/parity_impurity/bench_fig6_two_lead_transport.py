@@ -48,6 +48,7 @@ import numpy as np
 
 from flowngs import plotting
 from flowngs.models import kondo_parity as kp
+from flowngs.models.kondo_parity import differential_conductance, harmonic_dc_ac
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_V_GRID = [0.20, 0.35, 0.50, 0.60, 0.80, 1.05, 1.35]
@@ -63,28 +64,6 @@ def _parse_float_list(raw: list[str] | None, default: list[float]) -> list[float
             if s:
                 vals.append(float(s))
     return sorted(set(vals))
-
-
-def _harmonic_dc_ac(t: np.ndarray, curr: np.ndarray, V: float) -> tuple[float, float]:
-    """Fit I(t) ~ I_dc + a cos(2 V t) + b sin(2 V t) on the steady-state window."""
-    if len(t) < 4 or V <= 1e-12:
-        return float(np.mean(curr)), float(np.std(curr))
-    omega = 2.0 * V
-    X = np.column_stack([np.ones_like(t), np.cos(omega * t), np.sin(omega * t)])
-    coef, *_ = np.linalg.lstsq(X, curr, rcond=None)
-    return float(coef[0]), float(math.hypot(float(coef[1]), float(coef[2])))
-
-
-def _diff_conductance(V_arr: np.ndarray, I_arr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Compute chord G_chord = 2*pi*I/V, nodal dI/dV (anchor I(0)=0), and midpoint dI/dV in [e^2/h]."""
-    two_pi = 2.0 * math.pi
-    G_chord = two_pi * I_arr / V_arr
-    V_ext = np.concatenate([[0.0], V_arr])
-    I_ext = np.concatenate([[0.0], I_arr])
-    G_diff_node = two_pi * np.gradient(I_ext, V_ext)[1:]
-    V_mid = 0.5 * (V_arr[:-1] + V_arr[1:])
-    G_diff_mid = two_pi * np.diff(I_arr) / np.diff(V_arr)
-    return G_chord, G_diff_node, np.column_stack([V_mid, G_diff_mid])
 
 
 def _run_bias_sweep(
@@ -360,13 +339,13 @@ def run_calculations(
         )
         cell_traces[cell_name] = ser
         I_bars = np.array([float(np.mean(ser[i, win_mask, 0])) for i in range(len(V_grid))])
-        dc_ac = [_harmonic_dc_ac(t_grid[win_mask], ser[i, win_mask, 0], float(V_grid[i])) for i in range(len(V_grid))]
+        dc_ac = [harmonic_dc_ac(t_grid[win_mask], ser[i, win_mask, 0], float(V_grid[i])) for i in range(len(V_grid))]
         I_dc = np.array([x[0] for x in dc_ac])
         I_ac = np.array([x[1] for x in dc_ac])
         # Use exact harmonic-projected DC for SC leads to avoid partial Josephson-period aliasing,
         # and raw time-average for normal leads (they agree to <1% when multiple periods fit):
         I_eff = I_dc if u_val > 0.0 else I_bars
-        G_chord, G_diff, mid_pairs = _diff_conductance(V_arr, I_eff)
+        G_chord, G_diff, mid_pairs = differential_conductance(V_arr, I_eff)
         max_dE = float(np.max(np.abs(ser[:, :, 2] - ser[:, 0:1, 2])))
         max_dN = float(np.max(np.abs((ser[:, :, 3] + ser[:, :, 4]) - (ser[:, 0:1, 3] + ser[:, 0:1, 4]))))
         assert np.all(np.isfinite(ser)), f"Non-finite values in {cell_name}!"
@@ -463,7 +442,7 @@ def run_calculations(
 
         for (tag, j_val, _), ser_j in zip(jos_inits, jos_results):
             I_j = ser_j[:, 0]
-            I_dc_j, I_ac_j = _harmonic_dc_ac(t_grid[win_mask], I_j[win_mask], V_jos)
+            I_dc_j, I_ac_j = harmonic_dc_ac(t_grid[win_mask], I_j[win_mask], V_jos)
             dE_j = float(np.max(np.abs(ser_j[:, 2] - ser_j[0, 2])))
             f_mask = (t_grid >= 2.0) & (t_grid <= t_win_hi)
             sig = I_j[f_mask] - np.mean(I_j[f_mask])

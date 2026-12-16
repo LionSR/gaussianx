@@ -1,20 +1,29 @@
-"""Unified stationary branch response and dynamical linear response χ_AB(z).
+r"""Unified stationary branch response and dynamical linear response $\chi_{AB}(z)$.
 
-Implements the two strictly distinct response constructions of FlowNGS in one canonical module:
-  1. **Equilibrium branch response** along a regular stationary branch R(u, p) = 0:
-       - `implicit_jvp`: matrix-free GMRES solve for R_u δu = −R_p δp.
-       - `branch_derivative`: solves once for δu (`"gmres"` or `"dense"`) and
-         differentiates any number of physical readouts a(u, p) in the joint direction
-         (δu, δp), retaining explicit control dependence a_p δp.
-  2. **Dynamical linear response** around a stationary point x₀ of a resolved flow
-     ẋ = X(x, h) with readout m(x, h):
-         χ_{m,h}(z) = ∂_h m + D_x m (−i z I − D_x X)⁻¹ ∂_h X
-       - `flow_susceptibility`: general dense AD linearization of any resolved flow
-         (Kähler, non-Kähler, constrained, or moving-frame).
-       - `linearize(..., tangent=MomentumSector(k))`: dispatches `BlochBosonGaussian`
-         directly to the O(N) 3-moment pure + thermal Woodbury resolvent
-         (`MomentumLinearization`) in `observable.low_rank`, or falls back to
-         dense `observable.tangent.linearize`.
+Implements the two strictly distinct response constructions of FlowNGS in one canonical module.
+
+**1. Equilibrium branch response** along a regular stationary branch $R(u, p) = 0$:
+
+- `implicit_jvp`: matrix-free GMRES solve for $R_u\,\delta u = -R_p\,\delta p$.
+- `branch_derivative`: solves once for $\delta u$ (`"gmres"` or `"dense"`) and
+  differentiates any number of physical readouts $a(u, p)$ in the joint direction
+  $(\delta u, \delta p)$, retaining explicit control dependence $a_p\,\delta p$.
+
+**2. Dynamical linear response** around a stationary point $x_0$ of a resolved flow
+$\dot{x} = X(x, h)$ with readout $m(x, h)$,
+
+$$
+\chi_{m, h}(z) = \partial_h m + D_x m\, (-i z I - D_x X)^{-1}\, \partial_h X,
+$$
+
+exposed through:
+
+- `flow_susceptibility`: general dense AD linearization of any resolved flow
+  (Kähler, non-Kähler, constrained, or moving-frame).
+- `linearize(..., tangent=MomentumSector(k))`: dispatches `BlochBosonGaussian`
+  directly to the $\mathcal{O}(N)$ 3-moment pure and thermal Woodbury resolvent
+  (`MomentumLinearization`) in `observable.low_rank`, or falls back to
+  dense `observable.tangent.linearize`.
 """
 
 from __future__ import annotations
@@ -48,15 +57,18 @@ def _norm(tree):
 def implicit_jvp(
     residual, x, p, dp, *, tol=1e-10, restart=24, maxiter=4, root_tol=1e-9
 ):
-    """Return ``(dx, relative linear residual, converged)`` for ``F(x, p) = 0``.
+    r"""Return `(dx, relative_residual, converged)` for $F(x, p) = 0$.
 
-    Supply a stationary ``x`` and a tangent ``dp`` to ``p`` (both may be PyTrees).
-    ``F`` must match ``x``'s structure, shapes and floating dtype, with nonsingular
-    ``F_x`` on this branch. JIT with the caller; use x64 for these defaults.
+    Supply a stationary `x` and a tangent `dp` to `p` (both may be PyTrees).
+    `residual` ($F$) must match `x`'s structure, shapes, and floating dtype,
+    with nonsingular $F_x$ on this branch. JIT with the caller; use x64 for
+    these defaults.
 
-    Check ``converged`` before using ``dx``. It requires finite data,
-    ``||F||∞ ≤ root_tol`` and ``||F_x dx + F_p dp||₂ ≤ tol ||F_p dp||₂``.
-    The reported error is absolute for a zero RHS. This does not certify conditioning.
+    Check `converged` before using `dx`. It requires finite data,
+    $\|F\|_\infty \le \text{root\_tol}$ (`root_tol`), and
+    $\|F_x\,\mathrm{d}x + F_p\,\mathrm{d}p\|_2 \le \text{tol}\,\|F_p\,\mathrm{d}p\|_2$
+    (`tol`). The reported error is absolute for a zero RHS. This does not
+    certify conditioning.
     """
     value, push = jax.linearize(residual, x, p)
     rhs = push(jax.tree.map(jnp.zeros_like, x), jax.tree.map(jnp.negative, dp))
@@ -88,7 +100,7 @@ def implicit_jvp(
 
 @dataclass(frozen=True, eq=False)
 class MomentumLinearization:
-    """O(N) momentum-sector linearization of a homogeneous `BlochBosonGaussian` state."""
+    r"""$\mathcal{O}(N)$ momentum-sector linearization of a homogeneous `BlochBosonGaussian` state."""
 
     state: BlochBosonGaussian
     U: float | Array
@@ -104,7 +116,7 @@ class MomentumLinearization:
         is_pure: bool | None = None,
         freq_chunk: int = 16,
     ) -> Array:
-        """O(N) 3-moment pure + thermal Woodbury susceptibility χ_{A_{-k}, B_k}(z)."""
+        r"""$\mathcal{O}(N)$ 3-moment pure and thermal Woodbury susceptibility $\chi_{A_{-k}, B_k}(z)$."""
         return bh_woodbury_susceptibility(
             self.state,
             self.U,
@@ -120,23 +132,23 @@ class MomentumLinearization:
     def secular_matrix(
         self, z: Array, *, is_pure: bool | None = None, freq_chunk: int = 16
     ) -> Array:
-        """5 × 5 augmented secular matrix M_k(z) (zeros = collective modes, no bare poles)."""
+        r"""$5 \times 5$ augmented secular matrix $M_k(z)$ (zeros are collective modes, with no bare poles)."""
         return bh_secular_matrix(
             self.state, self.U, self.sector, z, is_pure=is_pure, freq_chunk=freq_chunk
         )
 
     def matvec(self):
-        """Matrix-free O(N) linearized generator K_k(u, V_p) -> (u_dot, V_p_dot)."""
+        r"""Matrix-free $\mathcal{O}(N)$ linearized generator $K_k(u, V_p) \mapsto (\dot{u}, \dot{V}_p)$."""
         return bh_momentum_matvec(self.state, self.U, self.sector)
 
     def goldstone_mode(self) -> dict[str, Array]:
-        """Exact k = 0 U(1) Goldstone null mode and K_0 v_G = 0 residual."""
+        r"""Exact $k = 0$ $\mathrm{U}(1)$ Goldstone null mode and $K_0 v_G = 0$ residual."""
         return bh_goldstone_jordan_chain(self.state, self.U)
 
     def lanczos_spectrum(
         self, *, probe: str | tuple[Array, Array] = "density", steps: int = 32
     ) -> dict[str, Array]:
-        """Matrix-free O(N) g-skew BdG Lanczos frequencies and response weights."""
+        r"""Matrix-free $\mathcal{O}(N)$ $g$-skew BdG Lanczos frequencies and response weights."""
         return bh_bdg_lanczos(
             self.state, self.U, self.sector, probe=probe, J=self.J, steps=steps
         )
@@ -150,11 +162,11 @@ def linearize(
     rtol: float = 1e-10,
     J: float = 1.0,
 ) -> Linearization | MomentumLinearization:
-    """Linearize a stationary state's flow, dispatching structured tangent sectors when given.
+    r"""Linearize a stationary state's flow, dispatching structured tangent sectors when given.
 
-    - ``tangent=MomentumSector(k)`` on `BlochBosonGaussian` -> O(N) `MomentumLinearization`
-      (3-moment pure + thermal Woodbury resolvent + BdG Lanczos).
-    - ``tangent=None`` -> dense `observable.tangent.linearize(H, state, rtol=rtol)`.
+    - `tangent=MomentumSector(k)` on `BlochBosonGaussian`: $\mathcal{O}(N)$ `MomentumLinearization`
+      (3-moment pure and thermal Woodbury resolvent plus BdG Lanczos).
+    - `tangent=None`: dense `observable.tangent.linearize(H, state, rtol=rtol)`.
     """
     if isinstance(tangent, MomentumSector):
         if not isinstance(state, BlochBosonGaussian):
@@ -181,10 +193,10 @@ def flow_susceptibility(
     h0: float | Array = 0.0,
     rtol: float = 1e-10,
 ) -> Array:
-    """Compute χ(z) = ∂_h m + D_x m (−i z I − D_x X)⁻¹ ∂_h X for any resolved flow X(x, h).
+    r"""Compute $\chi(z) = \partial_h m + D_x m\, (-i z I - D_x X)^{-1}\, \partial_h X$ for any resolved flow $X(x, h)$.
 
     Works directly on the actual variational flow (Kähler, non-Kähler, constrained,
-    or moving-frame) and retains the explicit ∂_h m term (e.g. diamagnetic current).
+    or moving-frame) and retains the explicit $\partial_h m$ term (e.g. diamagnetic current).
     """
     x0, restore = real_chart(state)
     h_zero = jnp.asarray(h0, dtype=x0.dtype)
@@ -230,13 +242,14 @@ def branch_derivative(
     maxiter: int = 4,
     root_tol: float = 1e-9,
 ):
-    """Differentiate a stationary branch R(u, p) = 0 and any readouts a(u, p) in direction dp.
+    r"""Differentiate a stationary branch $R(u, p) = 0$ and any readouts $a(u, p)$ in direction `dp`.
 
-    Solves R_u δu = −R_p δp once (via `implicit_jvp` when ``method="gmres"``, or exact
-    dense linear solve when ``method="dense"``), then applies ``jax.jvp(a, (u, p), (δu, dp))``
-    to each readout so explicit control dependence a_p δp is always included alongside a_u δu.
+    Solves $R_u\,\delta u = -R_p\,\delta p$ once (via `implicit_jvp` when `method="gmres"`,
+    or exact dense linear solve when `method="dense"`), then applies `jax.jvp(a, (u, p), (du, dp))`
+    to each readout so explicit control dependence $a_p\,\delta p$ is always included alongside
+    $a_u\,\delta u$.
 
-    Returns ``(du, da, relative_residual, converged)``.
+    Returns `(du, da, relative_residual, converged)`.
     """
     if method == "gmres":
         du, rel_res, converged = implicit_jvp(

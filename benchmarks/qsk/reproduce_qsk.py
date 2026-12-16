@@ -33,7 +33,7 @@ from __future__ import annotations
 import os
 
 # Configure multi-device host CPU parallelism BEFORE importing JAX unless GPU/TPU requested.
-if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "gpu", "tpu"):
+if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "rocm", "gpu", "tpu"):
     os.environ.setdefault("JAX_PLATFORMS", "cpu")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -121,7 +121,11 @@ def _make_sharded_executor(single_fn):
 
     def execute_vmap(*batch_args):
         B = batch_args[0].shape[0]
-        max_b = 64 if jax.default_backend() == "gpu" else B
+        max_b = (
+            int(os.environ.get("FLOWNGS_GPU_BATCH", "64"))
+            if jax.default_backend() == "gpu"
+            else B
+        )
         if B <= max_b:
             return _run_vmap(*batch_args)
         parts = []
@@ -354,7 +358,12 @@ def eval_batch_entropy_profiles(
     B, N, _ = phi_batch.shape
     mc_exec = make_mc_profile_solver(N, Ls_half, n_samples=mc_samples)
     keys = jax.random.split(key, B)
-    chunk = 16 if (jax.default_backend() == "gpu" and N >= 120) else (32 if jax.default_backend() == "gpu" and N >= 60 else B)
+    _mc_env = int(os.environ.get("FLOWNGS_MC_CHUNK", "0"))
+    chunk = (
+        _mc_env
+        if (_mc_env > 0 and jax.default_backend() == "gpu")
+        else (16 if (jax.default_backend() == "gpu" and N >= 120) else (32 if jax.default_backend() == "gpu" and N >= 60 else B))
+    )
     if B <= chunk:
         q_means = np.asarray(mc_exec(keys, phi_batch, M_batch), dtype=np.float64)
     else:

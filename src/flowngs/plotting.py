@@ -10,7 +10,7 @@ GRAY = "#68747C"
 
 @contextmanager
 def style():
-    """Draw and save inside ``with plotting.style():`` or ``@plotting.style()``."""
+    """Draw and save inside `with plotting.style():` or `@plotting.style()`."""
     import matplotlib as mpl
 
     rc = {

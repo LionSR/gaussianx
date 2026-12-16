@@ -26,7 +26,7 @@ class PreparationDiagnostics:
 
 
 def _flatten_layers(U):
-    """Yield transformation layers in outer-to-inner order (matching ComposedTransformation)."""
+    """Yield transformation layers in outer-to-inner order (matching `ComposedTransformation`)."""
     if hasattr(U, "layers"):
         for layer in U.layers:
             yield from _flatten_layers(layer)
@@ -35,7 +35,7 @@ def _flatten_layers(U):
 
 
 def unwrap_transformations(state):
-    """Return `(base_reference, [U_1, ..., U_L])` ordered inner-to-outer."""
+    r"""Return `(base_reference, chain)` with transformations $(U_1, \dots, U_L)$ ordered inner-to-outer."""
     chain = []
     cur = state
     while hasattr(cur, "reference") and hasattr(cur, "transformation"):
@@ -51,7 +51,7 @@ def pull_back(
     *,
     reference: Any = None,
 ) -> OperatorSum:
-    """Pull an operator back through `U_L ... U_1`: apply `U_L` first, then `U_{L-1}`, ..."""
+    r"""Pull an operator back through $U_L \cdots U_1$, applying $U_L$ first, then $U_{L-1}$, down to $U_1$."""
     if isinstance(operator, OperatorSum):
         cur = operator
     else:

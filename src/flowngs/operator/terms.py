@@ -34,10 +34,10 @@ def _merge_sector(s1: Any, s2: Any) -> Any:
 @jax.tree_util.register_pytree_with_keys_class
 @dataclass(frozen=True, slots=True, eq=False)
 class OperatorWord:
-    """One structured batch of ordered operator terms c_α D(g_α) L_{α1}…L_{αk}.
+    r"""One structured batch of ordered operator terms $c_\alpha D(g_\alpha) L_{\alpha 1} \cdots L_{\alpha k}$.
 
     Static metadata selects the algebraic contraction family; dynamic JAX arrays
-    carry numerical coefficients, twists, displacements and local matrices so
+    carry numerical coefficients, twists, displacements, and local matrices so
     compiled kernels reuse one XLA executable across parameter/disorder scans.
     """
 
@@ -251,9 +251,9 @@ def local_spin_word(
 ) -> OperatorWord:
     """Create a batched ordered product of local spin operators on `sites`.
 
-    sites: int array of shape (B, k)
-    ops: complex/real local matrices of shape (B, k, d, d)
-    coeff: scalar weights of shape (B,)
+    - `sites`: integer array of shape `(B, k)`.
+    - `ops`: real or complex local matrices of shape `(B, k, d, d)`.
+    - `coeff`: scalar weights of shape `(B,)`.
     """
     return OperatorWord(
         kind="local_product",
@@ -273,12 +273,12 @@ def fermion_quadratic_word(
     sector: str = "fermion",
     twist: Array | None = None,
 ) -> OperatorWord:
-    """Structured fermion bilinear batch.
+    r"""Structured fermion bilinear batch.
 
-    - `fermion_hopping`: ∑_{ij} M_{ij} c_i† c_j (`matrix` shape `(N, N)`).
-    - `fermion_pairing`: ½ ∑_{ij} (Δ_{ij} c_i† c_j† + Δ_{ij}* c_j c_i) (`matrix` shape `(N, N)`).
-    - `fermion_nambu`: ½ C† h_f C (`matrix` shape `(2N, 2N)`).
-    - Optional `twist` α of shape `(N,)` inserts exp(i ∑_k α_k n_k) on the left.
+    - `fermion_hopping`: $\sum_{ij} M_{ij}\, c_i^\dagger c_j$ (`matrix` shape `(N, N)`).
+    - `fermion_pairing`: $\tfrac{1}{2} \sum_{ij} (\Delta_{ij}\, c_i^\dagger c_j^\dagger + \Delta_{ij}^*\, c_j c_i)$ (`matrix` shape `(N, N)`).
+    - `fermion_nambu`: $\tfrac{1}{2} C^\dagger h_f C$ (`matrix` shape `(2*N, 2*N)`).
+    - Optional `twist` $\alpha$ of shape `(N,)` inserts $\exp\!\left(i \sum_k \alpha_k n_k\right)$ on the left.
     """
     if kind not in ("fermion_hopping", "fermion_pairing", "fermion_nambu"):
         raise ValueError(
@@ -299,10 +299,10 @@ def fermion_density_density_word(
     offset: Array | None = None,
     sector: str = "fermion",
 ) -> OperatorWord:
-    """Structured fermionic density–density interaction ½ ∑_{ij} V_{ij} (n_i + o_i)(n_j + o_j).
+    r"""Structured fermionic density–density interaction $\tfrac{1}{2} \sum_{ij} V_{ij} (n_i + o_i)(n_j + o_j)$.
 
-    `V` has shape `(N, N)`; optional `offset` has shape `(N,)` (e.g. staggered
-    background + external charges in Schwinger / lattice gauge models).
+    `V` has shape `(N, N)`; optional `offset` ($o$) has shape `(N,)` (e.g. staggered
+    background plus external charges in Schwinger / lattice gauge models).
     """
     return OperatorWord(
         kind="fermion_density_density",
@@ -319,11 +319,11 @@ def boson_linear_word(
     sector: str = "boson",
     twist: Array | None = None,
 ) -> OperatorWord:
-    """Structured linear bosonic drive.
+    r"""Structured linear bosonic drive.
 
-    - `boson_quadrature_linear`: fᵀ R (`linear` shape `(2N,)`, matching `operator.Harmonic`).
-    - `boson_creation`: ∑_i (g_i b_i† + g_i* b_i) = Re(g)·x + Im(g)·p (`linear` shape `(N,)`).
-    - Optional `twist` θ of shape `(N,)` inserts exp(i ∑_k θ_k n_k) on the left.
+    - `boson_quadrature_linear`: $f^T R$ (`linear` shape `(2*N,)`, matching `operator.Harmonic`).
+    - `boson_creation`: $\sum_i (g_i b_i^\dagger + g_i^* b_i) = \operatorname{Re}(g) \cdot x + \operatorname{Im}(g) \cdot p$ (`linear` shape `(N,)`).
+    - Optional `twist` $\theta$ of shape `(N,)` inserts $\exp\!\left(i \sum_k \theta_k n_k\right)$ on the left.
     """
     if kind not in ("boson_quadrature_linear", "boson_creation"):
         raise ValueError(
@@ -345,11 +345,11 @@ def boson_quadratic_word(
     sector: str = "boson",
     twist: Array | None = None,
 ) -> OperatorWord:
-    """Structured boson bilinear batch.
+    r"""Structured boson bilinear batch.
 
-    - `boson_hopping`: ∑_{ij} H_{ij} b_i† b_j (`matrix` shape `(N, N)`).
-    - `boson_quadrature`: ¼ Rᵀ h R (`matrix` shape `(2N, 2N)`, matching `operator.Harmonic`).
-    - Optional `twist` θ of shape `(N,)` inserts exp(i ∑_k θ_k n_k) on the left.
+    - `boson_hopping`: $\sum_{ij} H_{ij}\, b_i^\dagger b_j$ (`matrix` shape `(N, N)`).
+    - `boson_quadrature`: $\tfrac{1}{4} R^T h R$ (`matrix` shape `(2*N, 2*N)`, matching `operator.Harmonic`).
+    - Optional `twist` $\theta$ of shape `(N,)` inserts $\exp\!\left(i \sum_k \theta_k n_k\right)$ on the left.
     """
     if kind not in ("boson_hopping", "boson_quadrature"):
         raise ValueError(
@@ -370,10 +370,10 @@ def boson_density_density_word(
     normal_ordered: bool = True,
     sector: str = "boson",
 ) -> OperatorWord:
-    """Structured quartic bosonic density–density interaction.
+    r"""Structured quartic bosonic density–density interaction.
 
-    - `normal_ordered=True` (`boson_quartic_normal`): ½ ∑_{ij} W_{ij} b_i† b_j† b_j b_i.
-    - `normal_ordered=False` (`boson_density_density`): ½ ∑_{ij} W_{ij} n_i n_j.
+    - `normal_ordered=True` (`boson_quartic_normal`): $\tfrac{1}{2} \sum_{ij} W_{ij}\, b_i^\dagger b_j^\dagger b_j b_i$.
+    - `normal_ordered=False` (`boson_density_density`): $\tfrac{1}{2} \sum_{ij} W_{ij}\, n_i n_j$.
     """
     return OperatorWord(
         kind="boson_quartic_normal" if normal_ordered else "boson_density_density",
@@ -388,9 +388,9 @@ def product_word(
     *,
     sector: Any = None,
 ) -> OperatorWord:
-    """Factorized cross-sector product term `coeff * ∏_m W_m` across product factors.
+    r"""Factorized cross-sector product term $c \prod_m W_m$ (`coeff` times product of `factors`).
 
-    Use `None` in `factors` for identity on that subsystem.
+    Use `None` in `factors` for the identity on that subsystem.
     """
     factors_t = tuple(factors)
     if sector is None:
@@ -407,9 +407,9 @@ def bose_fermi_density_word(
     G_mat: Array,
     sector: Any = "bose_fermi",
 ) -> OperatorWord:
-    """Bilinear boson-quadrature to fermion-density coupling ∑_{a,i} G_{ai} x_a n_i.
+    r"""Bilinear boson-quadrature to fermion-density coupling $\sum_{a, i} G_{ai}\, x_a n_i$.
 
-    Matches `operator.DensityPhonon`'s `xᵀ B_x n` convention with `G_mat` of shape `(N_b, N_f)`.
+    Matches `operator.DensityPhonon`'s $x^T B_x n$ convention with `G_mat` of shape `(N_b, N_f)`.
     """
     return OperatorWord(
         kind="bose_fermi_density",

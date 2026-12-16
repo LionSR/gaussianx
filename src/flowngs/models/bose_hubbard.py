@@ -1,8 +1,8 @@
-"""Homogeneous d-dimensional Bose–Hubbard Bloch equilibrium solver (1907.04837).
+r"""Homogeneous $d$-dimensional Bose–Hubbard Bloch equilibrium solver (`1907.04837`).
 
-Always evaluates BOTH candidate branches (superfluid broken-U(1) AND symmetric
+Always evaluates BOTH candidate branches (superfluid broken-$\mathrm{U}(1)$ and symmetric
 normal phase) whenever both exist, and selects the thermodynamically stable
-lower-free-energy branch (catching first-order finite-T wrong-branch bugs such as T = 2.2!).
+lower-free-energy branch (catching first-order finite-$T$ wrong-branch bugs such as $T = 2.2$).
 """
 
 import math
@@ -194,7 +194,7 @@ def solve_bloch(
     tol: float = 1e-14,
     max_iter: int = 200,
 ) -> BlochBosonGaussian:
-    """Return the thermodynamically stable (lowest free energy F = E − T S) Bloch branch."""
+    """Return the thermodynamically stable (lowest free energy $F = E - T S$) Bloch branch."""
     branches = solve_bloch_branches(eps_k, shape, U, T, tol=tol, max_iter=max_iter)
     eps_j = jnp.asarray(eps_k, dtype=jnp.float64).ravel()
     return min(branches.values(), key=lambda st: float(st.free_energy(eps_j, U, T)))
@@ -210,7 +210,7 @@ def _solve_sf_fixed_density(
     tol: float,
     max_iter: int,
 ) -> tuple[BlochBosonGaussian, float] | None:
-    """Solve canonical fixed-density superfluid equations directly in (a, b) with zero eps0 cancellation."""
+    r"""Solve canonical fixed-density superfluid equations directly in $(a, b)$ with zero $\varepsilon_0$ cancellation."""
     N = delta_eps.size
     if n <= 0.0:
         return None
@@ -313,7 +313,7 @@ def _solve_normal_fixed_density(
     T: float,
     tol: float,
 ) -> tuple[BlochBosonGaussian, float] | None:
-    """Solve canonical fixed-density symmetric normal branch for T > 0 (or vacuum n = 0 at T = 0)."""
+    """Solve canonical fixed-density symmetric normal branch for $T > 0$ (or vacuum $n = 0$ at $T = 0$)."""
     N = delta_eps.size
     if T == 0.0:
         if n > 0.0:
@@ -389,10 +389,10 @@ def solve_bloch_fixed_density(
     *,
     max_iter: int = 200,
 ) -> tuple[BlochBosonGaussian, float]:
-    """Solve for chemical potential μ self-consistently such that `state.density == n`.
+    r"""Solve for chemical potential $\mu$ self-consistently such that `state.density == n`.
 
     Evaluates both canonical superfluid and normal branches when available and selects
-    the equilibrium branch with lower Helmholtz free energy F_H = E(μ = 0) − T S.
+    the equilibrium branch with lower Helmholtz free energy $F_H = E(\mu = 0) - T S$.
     Returns `(state, mu)`.
     """
     eps_bare_j = dispersion_cubic(shape, mu=0.0, J=J)
@@ -413,14 +413,15 @@ def solve_bloch_fixed_density(
 
 
 def bogoliubov_ground_state(eps_k: Array, U: float) -> dict[str, Array]:
-    """Traditional Bogoliubov approximation around the minimal-energy coherent state (1907.04837 App. A).
+    r"""Traditional Bogoliubov approximation around the minimal-energy coherent state (`1907.04837` App. A).
 
     Returns a dict with:
-      - `E_coh_per_site`: variational coherent energy E_{|β_0^c⟩} / N = −ε₀² / (2 U) (for ε₀ < 0)
-      - `E_c_k`: gapless Bogoliubov dispersion √((ε_k − 2 ε₀)² − ε₀²)
-      - `delta_per_site`: Bogoliubov zero-point shift Δ^c / N = ½ mean((ε_k − 2 ε₀) − E_c_k)
-      - `E_bog_per_site`: non-variational Bogoliubov energy E_coh / N − Δ^c / N
-      - `beta0_c`: coherent condensate amplitude √(−N ε₀ / U)
+
+    - `E_coh_per_site`: variational coherent energy $E_{|\beta_0^c\rangle} / N = -\varepsilon_0^2 / (2 U)$ (for $\varepsilon_0 < 0$)
+    - `E_c_k`: gapless Bogoliubov dispersion $\sqrt{(\varepsilon_{\mathbf{k}} - 2\varepsilon_0)^2 - \varepsilon_0^2}$
+    - `delta_per_site`: Bogoliubov zero-point shift $\Delta^c / N = \frac{1}{2N} \sum_{\mathbf{k}} \big((\varepsilon_{\mathbf{k}} - 2\varepsilon_0) - E_{\mathbf{k}}^c\big)$
+    - `E_bog_per_site`: non-variational Bogoliubov energy $E_{\mathrm{coh}} / N - \Delta^c / N$
+    - `beta0_c`: coherent condensate amplitude $\sqrt{-N \varepsilon_0 / U}$
     """
     eps = jnp.asarray(eps_k, dtype=jnp.float64).ravel()
     eps0 = eps[0]

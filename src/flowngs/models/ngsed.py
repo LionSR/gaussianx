@@ -60,7 +60,7 @@ def gaussian_peierls_pulse(
     t0: float = 0.0,
     pol: tuple[float, ...] = (1.0 / math.sqrt(2.0), 1.0 / math.sqrt(2.0)),
 ) -> Callable[[Array | float], Array]:
-    """Return a JIT-friendly Gaussian-enveloped Peierls vector potential A(t)."""
+    """Return a JIT-friendly Gaussian-enveloped Peierls vector potential $A(t)$."""
     pol_arr = jnp.asarray(pol, dtype=jnp.float64)
     nrm = jnp.linalg.norm(pol_arr)
     pol_unit = pol_arr / jnp.where(nrm > 0, nrm, 1.0)
@@ -103,7 +103,7 @@ def _single_spin_bond_hops(
     idx_map: dict[int, int],
     edges: list[tuple[int, int]],
 ) -> tuple[Array, Array, Array]:
-    """Precompute exact Jordan–Wigner transitions for ∑_{(src_site, dst_site)} c_{dst}† c_{src}."""
+    r"""Precompute exact Jordan–Wigner transitions for $\sum_{(i, j)} c_j^\dagger c_i$."""
     src_l, dst_l, sgn_l = [], [], []
     for s_idx, m in enumerate(masks):
         m_int = int(m)
@@ -132,7 +132,7 @@ def _annihilation_gather_table(
     masks_n: np.ndarray,
     n_elec: int,
 ) -> tuple[Array, Array]:
-    """Build pure-gather tables (N, D_{n-1}) representing c_j |ψ_n⟩ in the (n-1) sector."""
+    r"""Build pure-gather tables of shape $(N, D_{n-1})$ representing $c_j |\psi_n\rangle$ in the $(n - 1)$ sector."""
     if n_elec <= 0:
         z_i = jnp.zeros((n_sites, 0), dtype=jnp.int32)
         z_f = jnp.zeros((n_sites, 0), dtype=jnp.float64)
@@ -246,14 +246,15 @@ def _get_sector_ops(lattice: PeriodicLattice, n_dn: int, n_up: int) -> _SectorOp
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class HubbardHolsteinNGSED:
-    """Momentum-space NGSED variational state (1910.01792 & 2101.03495).
+    r"""Momentum-space NGSED variational state (`1910.01792` & `2101.03495`).
 
     Fields:
-      - `psi_e`: `ExactKet` spin-factorized electronic wavefunction `(D_dn, D_up)`
-      - `lam_q`: `(N,)` polaron displacement amplitudes λ_q (λ_{-q} = λ_q)
-      - `phi_q`: `(N,)` polaron rotating-frame phases φ_q (φ_{-q} = φ_q; 0 in equilibrium)
-      - `Gamma_q`: `(N, 2, 2)` pure real symmetric phonon covariances (det Γ_q = 1, Γ_{-q} = Γ_q)
-      - `Delta_R0`: `(2,)` uniform q = 0 phonon displacement (x_0, p_0)
+
+    - `psi_e`: `ExactKet` spin-factorized electronic wavefunction `(D_dn, D_up)`
+    - `lam_q`: `(N,)` polaron displacement amplitudes $\lambda_{\mathbf{q}}$ ($\lambda_{-\mathbf{q}} = \lambda_{\mathbf{q}}$)
+    - `phi_q`: `(N,)` polaron rotating-frame phases $\varphi_{\mathbf{q}}$ ($\varphi_{-\mathbf{q}} = \varphi_{\mathbf{q}}$; $0$ in equilibrium)
+    - `Gamma_q`: `(N, 2, 2)` pure real symmetric phonon covariances ($\det \Gamma_{\mathbf{q}} = 1$, $\Gamma_{-\mathbf{q}} = \Gamma_{\mathbf{q}}$)
+    - `Delta_R0`: `(2,)` uniform $\mathbf{q} = 0$ phonon displacement $(x_0, p_0)$
     """
 
     psi_e: ExactKet
@@ -264,12 +265,12 @@ class HubbardHolsteinNGSED:
 
     @property
     def u_q(self) -> Array:
-        """Cartesian position-shift coupling u_q = λ_q cos φ_q."""
+        r"""Cartesian position-shift coupling $u_{\mathbf{q}} = \lambda_{\mathbf{q}} \cos \varphi_{\mathbf{q}}$."""
         return self.lam_q * jnp.cos(self.phi_q)
 
     @property
     def v_q(self) -> Array:
-        """Cartesian momentum-shift coupling v_q = λ_q sin φ_q."""
+        r"""Cartesian momentum-shift coupling $v_{\mathbf{q}} = \lambda_{\mathbf{q}} \sin \varphi_{\mathbf{q}}$."""
         return self.lam_q * jnp.sin(self.phi_q)
 
     @classmethod
@@ -281,7 +282,7 @@ class HubbardHolsteinNGSED:
         Gamma_q: Array,
         Delta_R0: Array | None = None,
     ) -> "HubbardHolsteinNGSED":
-        """Construct state from pole-free Cartesian polaron parameters (u_q, v_q)."""
+        r"""Construct state from pole-free Cartesian polaron parameters $(u_{\mathbf{q}}, v_{\mathbf{q}})$."""
         u_arr = jnp.asarray(u_q, dtype=jnp.float64)
         v_arr = jnp.asarray(v_q, dtype=jnp.float64)
         # Smooth, NaN-free conversion even at u_q = v_q = 0 under jax.jvp/jax.grad
@@ -320,7 +321,7 @@ class HubbardHolsteinNGSED:
 
 
 def _retract_gamma_q(lattice: PeriodicLattice, Gamma_q: Array) -> Array:
-    """Project each 2×2 phonon covariance onto real symmetric, inversion-even, det = 1."""
+    r"""Project each $2\times 2$ phonon covariance onto real symmetric, inversion-even, $\det \Gamma_{\mathbf{q}} = 1$."""
     G = 0.5 * (Gamma_q + jnp.swapaxes(Gamma_q, -1, -2))
     G = lattice.symmetrize_q(G)
     det = jnp.maximum(G[:, 0, 0] * G[:, 1, 1] - G[:, 0, 1] ** 2, 1e-14)
@@ -328,7 +329,7 @@ def _retract_gamma_q(lattice: PeriodicLattice, Gamma_q: Array) -> Array:
 
 
 def _w_gamma_w(u_q: Array, v_q: Array, Gamma_q: Array) -> Array:
-    """Compute w_q^T Γ_q w_q for w_q = (v_q, -u_q)^T, shape `(N,)`."""
+    r"""Compute $\mathbf{w}_{\mathbf{q}}^{\mathsf{T}} \Gamma_{\mathbf{q}} \mathbf{w}_{\mathbf{q}}$ for $\mathbf{w}_{\mathbf{q}} = (v_{\mathbf{q}}, -u_{\mathbf{q}})^{\mathsf{T}}$, shape `(N,)`."""
     return (
         Gamma_q[:, 0, 0] * v_q**2
         - 2.0 * Gamma_q[:, 0, 1] * u_q * v_q
@@ -350,16 +351,17 @@ def effective_hamiltonian_params(
     du_q: Array | None = None,
     dv_q: Array | None = None,
 ) -> dict[str, Array]:
-    """Compute exact phonon-contracted effective electronic Hamiltonian parameters.
+    r"""Compute exact phonon-contracted effective electronic Hamiltonian parameters.
 
     Returns a dictionary containing:
-      - `t_dirs`: `(n_dirs,)` renormalized directional hoppings t_d
-      - `V_q`: `(N,)` phonon-mediated density attraction V_q = 4 g u_q - 2 ω (u_q² + v_q²)
-      - `U_eff_q`: `(N,)` effective momentum-space interaction U - V_q
-      - `V_nn`: `(N, N)` symmetric density-density matrix for `½ nᵀ V_nn n`
-        (including moving-frame gauge connection +2 (u_q v̇_q - v_q u̇_q) when `du_q, dv_q` given)
-      - `h_n`: `(N,)` uniform linear density shift from Δ_R0
-      - `E_const`: scalar pure-phonon energy (zero-point subtracted: ½ N ω_0 removed!)
+
+    - `t_dirs`: `(n_dirs,)` renormalized directional hoppings $t_{\mathbf{d}}$
+    - `V_q`: `(N,)` phonon-mediated density attraction $V_{\mathbf{q}} = 4 g u_{\mathbf{q}} - 2 \omega_0 (u_{\mathbf{q}}^2 + v_{\mathbf{q}}^2)$
+    - `U_eff_q`: `(N,)` effective momentum-space interaction $U - V_{\mathbf{q}}$
+    - `V_nn`: `(N, N)` symmetric density–density matrix for $\tfrac{1}{2} \mathbf{n}^{\mathsf{T}} V_{nn} \mathbf{n}$
+      (including moving-frame gauge connection $+2 (u_{\mathbf{q}} \dot{v}_{\mathbf{q}} - v_{\mathbf{q}} \dot{u}_{\mathbf{q}})$ when `du_q, dv_q` are given)
+    - `h_n`: `(N,)` uniform linear density shift from $\Delta_{R,0}$
+    - `E_const`: scalar pure-phonon energy (zero-point subtracted: $\tfrac{1}{2} N \omega_0$ removed)
     """
     N = lattice.n_sites
     wgw = _w_gamma_w(u_q, v_q, Gamma_q)  # (N,)
@@ -463,9 +465,9 @@ def build_weyl_effective_matvec(
     dW_x: Array | None = None,
     dW_p: Array | None = None,
 ):
-    """Build exact effective matvec via `WeylLangFirsov` + `vqs.exact_sector.ngsed_effective_matvec`.
+    r"""Build exact effective matvec via `WeylLangFirsov` + `vqs.exact_sector.ngsed_effective_matvec`.
 
-    Subtracts the phonon zero-point energy ½ N ω so the energy matches ω ∑ a_i† a_i.
+    Subtracts the phonon zero-point energy $\tfrac{1}{2} N \omega_0$ so the energy matches $\omega_0 \sum_i a_i^\dagger a_i$.
     """
     N = lattice.n_sites
     weyl, Delta_R, Gamma_b = state.to_real_space_weyl_and_boson(lattice)
@@ -495,7 +497,7 @@ def _directed_bond_kinetic(
     psi: Array,
     A_vec: Array | None = None,
 ) -> Array:
-    """Return real parts of K_d = ∑_{j,σ} exp(i A·d) ⟨c_{j+d,σ}† c_{j,σ}⟩ for each directed bond d."""
+    r"""Return real parts of $K_{\mathbf{d}} = \sum_{j,\sigma} e^{i \mathbf{A}\cdot\mathbf{d}} \langle c_{j+\mathbf{d},\sigma}^\dagger c_{j,\sigma}\rangle$ for each directed bond $\mathbf{d}$."""
     pf = lattice.peierls_factors(A_vec)
     vals = []
     for d_idx in range(len(ops.dir_hop_dn)):
@@ -514,7 +516,7 @@ def _directed_bond_kinetic(
 def _density_and_spin_corrs(
     space: SpinSectorSpace, psi: Array
 ) -> tuple[Array, Array, Array, Array]:
-    """Return (nn_ij, ss_ij, n_d, m_z2) in O(D_dn D_up) with zero (D_dn, D_up, N) allocations."""
+    r"""Return `(nn_ij, ss_ij, n_d, m_z2)` in $O(D_\downarrow D_\uparrow)$ with zero `(D_dn, D_up, N)` allocations."""
     p = psi.real**2 + psi.imag**2
     p = p / jnp.sum(p)
     p_dn = jnp.sum(p, axis=1)
@@ -532,7 +534,7 @@ def _density_and_spin_corrs(
 
 
 def _dN_q_dt(lattice: PeriodicLattice, ops: _SectorOps, psi: Array, T_psi: Array) -> Array:
-    """Exact time derivative dN(q)/dt = 2 Im ⟨ψ | (1/N) ρ_{-q} ρ_q | T_eff ψ⟩."""
+    r"""Exact time derivative $\mathrm{d}N(\mathbf{q})/\mathrm{d}t = 2\operatorname{Im}\langle\psi | N^{-1}\rho_{-\mathbf{q}} \rho_{\mathbf{q}} | T_{\mathrm{eff}} \psi\rangle$."""
     W = 2.0 * jnp.imag(jnp.conj(psi) * T_psi)  # real (D_dn, D_up)
     w_dn = jnp.sum(W, axis=1)
     w_up = jnp.sum(W, axis=0)
@@ -562,11 +564,12 @@ def _optimize_phonons_equilibrium(
     max_inner: int = 80,
     tol: float = 1e-13,
 ) -> tuple[Array, Array, Array]:
-    """Minimize variational phonon energy E(λ_q, s_q) at fixed electronic state (K_dirs, N_q).
+    r"""Minimize variational phonon energy $E(\lambda_{\mathbf{q}}, s_{\mathbf{q}})$ at fixed electronic state `(K_dirs, N_q)`.
 
-    Here Γ_q = diag(s_q^{-1}, s_q) with s_q = (Γ_q)_{11} > 0 and v_q = 0.
-    Uses exact self-consistent fixed-point updates (1910.01792 Eqs. 18–22) safeguarded
-    with monotone energy backtracking so E_ph never increases.
+    Here $\Gamma_{\mathbf{q}} = \operatorname{diag}(s_{\mathbf{q}}^{-1}, s_{\mathbf{q}})$ with
+    $s_{\mathbf{q}} = (\Gamma_{\mathbf{q}})_{11} > 0$ and $v_{\mathbf{q}} = 0$.
+    Uses exact self-consistent fixed-point updates (`1910.01792` Eqs. 18–22) safeguarded
+    with monotone energy backtracking so $E_{\mathrm{ph}}$ never increases.
     """
     N = lattice.n_sites
     q0 = lattice.q_idx_zero
@@ -644,7 +647,7 @@ def _lanczos_solve_restarted(
     max_restarts: int = 3,
     tol: float = 1e-10,
 ) -> tuple[Array, Array]:
-    """Two-pass O(D)-memory restarted Hermitian Lanczos ground state."""
+    """Two-pass $O(D)$-memory restarted Hermitian Lanczos ground state."""
     shape = psi_init.shape
     dim = psi_init.size
     m_eff = min(m, dim)
@@ -1009,7 +1012,7 @@ def ngsed_excitation_gap(
     lanczos_m: int = 40,
     seed: int = 123,
 ) -> float:
-    """Compute exact first electronic excitation gap ΔE = E_1 - E_0 of H_eff via deflated Lanczos."""
+    r"""Compute exact first electronic excitation gap $\Delta E = E_1 - E_0$ of $H_{\mathrm{eff}}$ via deflated Lanczos."""
     space = state.psi_e.space
     _, _, deflated_pass = _get_equilibrium_kernels(lattice, space.n_dn, space.n_up, lanczos_m)
     s_q = jnp.clip(state.Gamma_q[:, 1, 1], 1e-4, 1.0)
@@ -1051,7 +1054,7 @@ def _td_ngsed_rhs_with_hpsi(
     t_hop: float,
     A_vec: Array | None,
 ):
-    """Single-matvec evaluation of (H_rot |ψ⟩, du_q, dv_q, dGamma_q, dDelta_R0, params_rot)."""
+    r"""Single-matvec evaluation of $(H_{\mathrm{rot}} |\psi\rangle,\, \dot{u}_{\mathbf{q}},\, \dot{v}_{\mathbf{q}},\, \dot{\Gamma}_{\mathbf{q}},\, \dot{\Delta}_{R,0},\, \text{params}_{\mathrm{rot}})$."""
     N = lattice.n_sites
     q0 = lattice.q_idx_zero
     omc = lattice.one_minus_cos_qd
@@ -1172,7 +1175,7 @@ def _td_ngsed_rhs(
     t_hop: float,
     A_vec: Array | None,
 ):
-    """Evaluate exact Kählerized TD-NGSED derivatives (du_q, dv_q, dGamma_q, dDelta_R0) and H_rot params."""
+    r"""Evaluate exact Kählerized TD-NGSED derivatives $(\dot{u}_{\mathbf{q}},\, \dot{v}_{\mathbf{q}},\, \dot{\Gamma}_{\mathbf{q}},\, \dot{\Delta}_{R,0})$ and $H_{\mathrm{rot}}$ parameters."""
     _, du_q, dv_q, dGamma_q, dDelta_R0, params_rot = _td_ngsed_rhs_with_hpsi(
         lattice, ops, psi, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t_hop=t_hop, A_vec=A_vec
     )
@@ -1197,16 +1200,18 @@ def evolve_td_ngsed(
     integrator: str = "gl4",
     gl4_iters: int = 6,
 ):
-    """Propagate Hubbard–Holstein NGSED state in real time via Kählerized TD-NGSED (2101.03495).
+    r"""Propagate Hubbard–Holstein NGSED state in real time via Kählerized TD-NGSED (`2101.03495`).
 
-    Supports two pole-free Cartesian (u_q, v_q) integrators:
-      - `integrator="gl4"` (default): 2-stage 4th-order symplectic Gauss–Legendre integrator
-        on phase-shifted H_rot - ⟨H_rot⟩ I. Preserves all quadratic invariants (‖ψ_e‖ = 1 and
-        det Γ_q = 1) to machine precision with zero secular energy drift and exact O(dt⁴)
-        energy conservation (< 10⁻⁹ at dt ≤ 0.01).
-      - `integrator="krylov"`: unconditionally unitary coupled Krylov exponential (CF4) for
-        |ψ_e⟩ via `geometry.krylov.krylov_expm_multiply` with GL4 phonon updates (for very
-        large bandwidth / stiff U regimes).
+    Supports two pole-free Cartesian $(u_{\mathbf{q}}, v_{\mathbf{q}})$ integrators:
+
+    - `integrator="gl4"` (default): 2-stage 4th-order symplectic Gauss–Legendre integrator
+      on phase-shifted $H_{\mathrm{rot}} - \langle H_{\mathrm{rot}}\rangle I$. Preserves all
+      quadratic invariants ($\|\psi_e\| = 1$ and $\det \Gamma_{\mathbf{q}} = 1$) to machine
+      precision with zero secular energy drift and exact $O(\mathrm{d}t^4)$ energy conservation
+      ($< 10^{-9}$ at $\mathrm{d}t \le 0.01$).
+    - `integrator="krylov"`: unconditionally unitary coupled Krylov exponential (CF4) for
+      $|\psi_e\rangle$ via `geometry.krylov.krylov_expm_multiply` with GL4 phonon updates (for
+      very large bandwidth / stiff $U$ regimes).
 
     Returns `(final_state, times, obs_traj)` when `observe` is provided, or
     `(final_state, times, None)` when `observe is None`.
@@ -1435,12 +1440,14 @@ def _pair_correlation_matrices(
     ops: _SectorOps,
     psi: Array,
 ) -> tuple[Array, Array]:
-    """Compute bare electronic pair correlation matrices for s-wave and undirected-bond d-wave.
+    r"""Compute bare electronic pair correlation matrices for $s$-wave and undirected-bond $d$-wave.
 
     Returns:
-      - `P_s_ij`: `(N, N)` matrix ⟨c_{i↑}† c_{i↓}† c_{j↓} c_{j↑}⟩
-      - `P_bond`: `(2 N, 2 N)` matrix ⟨b_{i,α}† b_{j,β}⟩ for singlet bonds
-        b_{i,α} = (c_{i↓} c_{i+α,↑} - c_{i↑} c_{i+α,↓}) / √2  (α ∈ {+x, +y} for 2D, {+x} for 1D).
+
+    - `P_s_ij`: `(N, N)` matrix $\langle c_{i\uparrow}^\dagger c_{i\downarrow}^\dagger c_{j\downarrow} c_{j\uparrow}\rangle$
+    - `P_bond`: `(2 * N, 2 * N)` matrix $\langle b_{i,\alpha}^\dagger b_{j,\beta}\rangle$ for singlet bonds
+      $b_{i,\alpha} = (c_{i\downarrow} c_{i+\alpha,\uparrow} - c_{i\uparrow} c_{i+\alpha,\downarrow}) / \sqrt{2}$
+      ($\alpha \in \{+x, +y\}$ for 2D, $\{+x\}$ for 1D).
     """
     N = lattice.n_sites
     n_pos = lattice.pos_bond_dirs.shape[0]
@@ -1480,7 +1487,7 @@ def _pair_correlation_matrices(
 
 
 def _s_wave_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamma_q: Array) -> Array:
-    """Exact phonon dressing ζ^{(s)}_{ij} = ⟨exp(-2 i (Φ_i - Φ_j))⟩_b of shape `(N, N)`."""
+    r"""Exact phonon dressing $\zeta^{(s)}_{ij} = \langle\exp(-2i(\Phi_i - \Phi_j))\rangle_b$ of shape `(N, N)`."""
     wgw = _w_gamma_w(u_q, v_q, Gamma_q)  # (N,)
     # (1/N) ∑_q cos(q·(r_i - r_j)) wgw_q = Re(F† diag(wgw) F)_{ij}
     c_ij = lattice.momentum_to_real_matrix(wgw)
@@ -1490,10 +1497,13 @@ def _s_wave_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Ga
 
 
 def _bond_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamma_q: Array) -> Array:
-    """Exact phonon dressing ζ^{(d)}_{(i,α),(j,β)} = ⟨exp(-i(Φ_i + Φ_{i+α} - Φ_j - Φ_{j+β}))⟩_b.
+    r"""Exact phonon dressing $\zeta^{(d)}_{(i,\alpha),(j,\beta)} = \langle\exp(-i(\Phi_i + \Phi_{i+\alpha} - \Phi_j - \Phi_{j+\beta}))\rangle_b$.
 
-    Directly implements the exact 4-point form factor (corrected 2101.03495 Eqs. (387)–(388)):
-      ζ = exp(-(1/(2N)) ∑_q |e^{-i q·r_i}(1 + e^{-i q·α}) - e^{-i q·r_j}(1 + e^{-i q·β})|^2 w_q^T Γ_q w_q).
+    Directly implements the exact 4-point form factor (corrected `2101.03495` Eqs. 387–388):
+
+    $$
+    \zeta^{(d)}_{(i,\alpha),(j,\beta)} = \exp\!\left(-\frac{1}{2N} \sum_{\mathbf{q}} \big|e^{-i\mathbf{q}\cdot\mathbf{r}_i}(1 + e^{-i\mathbf{q}\cdot\boldsymbol{\alpha}}) - e^{-i\mathbf{q}\cdot\mathbf{r}_j}(1 + e^{-i\mathbf{q}\cdot\boldsymbol{\beta}})\big|^2\, \mathbf{w}_{\mathbf{q}}^{\mathsf{T}} \Gamma_{\mathbf{q}} \mathbf{w}_{\mathbf{q}}\right).
+    $$
     """
     n_pos = lattice.pos_bond_dirs.shape[0]
     wgw = _w_gamma_w(u_q, v_q, Gamma_q)  # (N,)
@@ -1526,21 +1536,22 @@ def ngsed_observables(
     t: float = 1.0,
     A_vec: Array | None = None,
 ) -> dict[str, Array]:
-    """Compute exact physical NGSED observables (1910.01792 Eqs. 24–26 & 2101.03495 Eqs. A26–A28).
+    r"""Compute exact physical NGSED observables (`1910.01792` Eqs. 24–26 & `2101.03495` Eqs. A26–A28).
 
     Returns a dictionary of JAX arrays:
-      - `E`, `E_per_site`, `E_kin`, `E_U`, `E_int_ph`, `E_ph`
-      - `N_q`: `(N,)` charge structure factor (1/N) ⟨ρ_{-q} ρ_q⟩
-      - `N_pi`: scalar N(π, π) (0 if (π,π) not in BZ)
-      - `S_q`: `(N,)` spin structure factor (1/N) ⟨ρ^s_{-q} ρ^s_q⟩
-      - `S_pi`: scalar S(π, π)
-      - `n_d`: double occupancy (1/N) ∑_i ⟨n_{i↑} n_{i↓}⟩
-      - `m_z2`: local moment (1/N) ∑_i ⟨(n_{i↑} - n_{i↓})²⟩
-      - `n_ph`: physical phonon number per site (1/N) ∑_i ⟨a_i† a_i⟩
-      - `P_s_q`, `P_s`, `P_s_bare`: dressed & bare s-wave pairing structure factor and q=0 value
-      - `P_d_k`, `P_d`, `P_d_bare`: dressed & bare d_{x²-y²} pairing structure factor and k=0 value
-      - `xi_d`: Ornstein–Zernike d-wave pairing correlation length
-      - `t_dirs`, `U_eff_q`, `lam_q`, `phi_q`
+
+    - `E`, `E_per_site`, `E_kin`, `E_U`, `E_int_ph`, `E_ph`
+    - `N_q`: `(N,)` charge structure factor $N^{-1}\langle\rho_{-\mathbf{q}} \rho_{\mathbf{q}}\rangle$
+    - `N_pi`: scalar $N(\pi, \pi)$ ($0$ if $(\pi, \pi)$ is not in the BZ)
+    - `S_q`: `(N,)` spin structure factor $N^{-1}\langle\rho_{-\mathbf{q}}^s \rho_{\mathbf{q}}^s\rangle$
+    - `S_pi`: scalar $S(\pi, \pi)$
+    - `n_d`: double occupancy $N^{-1}\sum_i \langle n_{i\uparrow} n_{i\downarrow}\rangle$
+    - `m_z2`: local moment $N^{-1}\sum_i \langle (n_{i\uparrow} - n_{i\downarrow})^2\rangle$
+    - `n_ph`: physical phonon number per site $N^{-1}\sum_i \langle a_i^\dagger a_i\rangle$
+    - `P_s_q`, `P_s`, `P_s_bare`: dressed & bare $s$-wave pairing structure factor and $\mathbf{q} = 0$ value
+    - `P_d_k`, `P_d`, `P_d_bare`: dressed & bare $d_{x^2 - y^2}$ pairing structure factor and $\mathbf{k} = 0$ value
+    - `xi_d`: Ornstein–Zernike $d$-wave pairing correlation length
+    - `t_dirs`, `U_eff_q`, `lam_q`, `phi_q`
     """
     N = lattice.n_sites
     space = state.psi_e.space
@@ -1657,7 +1668,7 @@ def ngsed_observables(
 
 
 def _build_boson_total_cutoff_basis(n_modes: int, n_ph_max: int) -> tuple[np.ndarray, dict[tuple[int, ...], int]]:
-    """Enumerate all Fock states (n_0, ..., n_{M-1}) with ∑ n_k <= n_ph_max."""
+    r"""Enumerate all Fock states $(n_0, \dots, n_{M-1})$ with $\sum_k n_k \le n_{\mathrm{ph},\max}$."""
     states: list[tuple[int, ...]] = []
 
     def rec(mode: int, rem: int, cur: list[int]):
@@ -1692,15 +1703,16 @@ def exact_hubbard_holstein_ed(
     stride: int = 1,
     seed: int = 7,
 ) -> dict[str, object]:
-    """Exact coupled electron–phonon Fock-space ED on small clusters (dimer N=2 or 2×2 N=4).
+    r"""Exact coupled electron–phonon Fock-space ED on small clusters (dimer $N = 2$ or $2\times 2$ $N = 4$).
 
-    Exploits the exact decoupling of the uniform q = 0 phonon mode (which couples only
-    to conserved total particle number N_e, contributing exact ground energy -g² N_e² / (N ω)
-    and staying stationary under Peierls fields) and truncates the remaining (N - 1)
-    real momentum-space phonon modes at total phonon number ∑_{q≠0} n_q <= n_ph_max.
+    Exploits the exact decoupling of the uniform $\mathbf{q} = 0$ phonon mode (which couples only
+    to conserved total particle number $N_e$, contributing exact ground energy $-g^2 N_e^2 / (N \omega_0)$
+    and staying stationary under Peierls fields) and truncates the remaining $(N - 1)$
+    real momentum-space phonon modes at total phonon number $\sum_{\mathbf{q} \neq 0} n_{\mathbf{q}} \le n_{\mathrm{ph},\max}$.
 
-    Works on lattices where every q ≠ 0 satisfies q = -q (e.g. dimer N=2, square 2×2 N=4)
-    so the momentum-space phonon modes x_q = (1/√N) ∑_j cos(q·r_j) x_j are strictly real!
+    Works on lattices where every $\mathbf{q} \neq 0$ satisfies $\mathbf{q} = -\mathbf{q}$ (e.g. dimer $N = 2$,
+    square $2\times 2$ $N = 4$) so the momentum-space phonon modes
+    $x_{\mathbf{q}} = N^{-1/2} \sum_j \cos(\mathbf{q}\cdot\mathbf{r}_j) x_j$ are strictly real.
     """
     N = lattice.n_sites
     q0 = lattice.q_idx_zero

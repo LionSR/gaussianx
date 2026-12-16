@@ -1,4 +1,4 @@
-"""1+1D U(1) Schwinger & SU(2) Lattice Gauge Theory Hamiltonians (1805.05190, 1811.04899)."""
+r"""$(1+1)\mathrm{D}$ $\mathrm{U}(1)$ Schwinger and $\mathrm{SU}(2)$ lattice gauge theory Hamiltonians (1805.05190, 1811.04899)."""
 
 from dataclasses import dataclass, field
 
@@ -21,7 +21,7 @@ from ..transformations.gauge_1d import (
 
 
 def _excl_prods_1_2(s: Array) -> tuple[Array, Array]:
-    """Division-free complementary products c1[i] = ∏_{k≠i} s_k and c2[i,j] = ∏_{k≠i,j} s_k."""
+    r"""Division-free complementary products $c_1[i] = \prod_{k \ne i} s_k$ and $c_2[i, j] = \prod_{k \ne i, j} s_k$."""
     n = s.shape[0]
     one = jnp.ones(1, dtype=s.dtype)
     before = jnp.concatenate((one, jnp.cumprod(s)[:-1]))
@@ -40,7 +40,7 @@ def _excl_prods_1_2(s: Array) -> tuple[Array, Array]:
 
 
 def _lu_det_inv(M: Array) -> tuple[Array, Array, Array]:
-    """LU determinant, inverse, and min |diag(U)| via pure-JAX `lax.linalg.lu`."""
+    r"""LU determinant, inverse, and $\min |\operatorname{diag}(U)|$ via pure-JAX `lax.linalg.lu`."""
     n = M.shape[-1]
     lu, pivots, perm = jax.lax.linalg.lu(M)
     diag_u = jnp.diagonal(lu)
@@ -77,7 +77,7 @@ def _det_adj_primal(M: Array) -> tuple[Array, Array]:
 
 @jax.custom_jvp
 def _det_and_adjugate(M: Array) -> tuple[Array, Array]:
-    """Exact division-free (det(M), adj(M)) with fast LU path and smooth SVD fallback."""
+    r"""Exact division-free $(\det M, \operatorname{adj} M)$ with fast LU path and smooth SVD fallback."""
     return _det_adj_primal(M)
 
 
@@ -111,7 +111,7 @@ def _det_and_adjugate_jvp(primals, tangents):
 
 @jax.custom_jvp
 def _det_smooth(M: Array) -> Array:
-    """Exact division-free det(M) with fast LU path and smooth SVD fallback."""
+    r"""Exact division-free $\det M$ with fast LU path and smooth SVD fallback."""
     det_lu, _, min_u = _lu_det_inv(M)
     return jax.lax.cond(
         min_u > 1.0e-7,
@@ -129,11 +129,12 @@ def _det_smooth_jvp(primals, tangents):
 
 
 def _normal_parity_block_diag(C_rot: Array) -> tuple[Array, Array, Array, Array, Array]:
-    """Exact (⟨P_0⟩, diag ⟨P_0 c_0† c_0⟩, ⟨P_0 c_1† c_1⟩, ⟨P_0 c_0† c_1⟩, ⟨P_0 c_1† c_0⟩).
+    r"""Exact $(\langle P_0 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_0 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_0 \rangle)$.
 
-    For a 2N×2N normal density matrix C_rot = ⟨c† c⟩ with block-0 twisted by π
-    (P_0 = exp(i π ∑_{j=0}^{N-1} n_j)), reduces the 2N×2N determinant & adjugate
-    analytically to a single N×N division-free SVD!
+    For a $2N \times 2N$ normal density matrix $C_{\mathrm{rot}} = \langle c^\dagger c \rangle$
+    with block $0$ twisted by $\pi$, i.e. $P_0 = \exp\!\left(i\pi \sum_{j=0}^{N-1} n_j\right)$,
+    reduces the $2N \times 2N$ determinant and adjugate analytically to a single
+    $N \times N$ division-free SVD.
     """
     N = C_rot.shape[-1] // 2
     CT_rr = C_rot[:N, :N].T
@@ -150,10 +151,16 @@ def _normal_parity_block_diag(C_rot: Array) -> tuple[Array, Array, Array, Array,
 
 
 def _iN_Py_pfaffian(Gamma_m: Array) -> Array:
-    """Exact ⟨i^N_tot P_y⟩ for general paired or thermal Gaussian state in blocked (r, g) order.
+    r"""Exact $\langle i^{N_{\mathrm{tot}}} P_y \rangle$ for general paired or thermal Gaussian states in blocked $(r, g)$ order.
 
-    Uses the exact Majorana identity i^{N_n} P_{y,n} = ½(1 - a_{1,nr} a_{1,ng})(1 - a_{2,nr} a_{2,ng}),
-    evaluating Pf((J_pair + i Γ_m) / √2) with zero 2^N overflow for arbitrary N.
+    Uses the exact Majorana identity
+
+    $$
+    i^{N_n} P_{y,n} = \tfrac{1}{2}(1 - a_{1,nr} a_{1,ng})(1 - a_{2,nr} a_{2,ng}),
+    $$
+
+    evaluating $\operatorname{Pf}\!\bigl((J_{\mathrm{pair}} + i\Gamma_m)/\sqrt{2}\bigr)$
+    with zero $2^N$ overflow for arbitrary $N$.
     """
     N = Gamma_m.shape[-1] // 4
     inv_s2 = 1.0 / jnp.sqrt(2.0)
@@ -169,17 +176,22 @@ def _iN_Py_pfaffian(Gamma_m: Array) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class Schwinger1D:
-    """Gauss-law-eliminated 1+1D Kogut–Susskind U(1) Schwinger Hamiltonian (OBC).
+    r"""Gauss-law-eliminated $(1+1)\mathrm{D}$ Kogut–Susskind $\mathrm{U}(1)$ Schwinger Hamiltonian (OBC).
 
-    H = ε ∑_{j=0}^{N-2} (c_j† c_{j+1} + h.c.) + m ∑_{j=0}^{N-1} (-1)^{j+1} n_j
-        + ½ g² ∑_{i,j} K_{ij} Q_i Q_j + g² E_0 ∑_j (N - 1 - j) Q_j + ½ g² (N - 1) E_0²
+    $$
+    H = \varepsilon \sum_{j=0}^{N-2} (c_j^\dagger c_{j+1} + \mathrm{h.c.})
+      + m \sum_{j=0}^{N-1} (-1)^{j+1} n_j
+      + \tfrac{1}{2} g^2 \sum_{i,j} K_{ij} Q_i Q_j
+      + g^2 E_0 \sum_{j=0}^{N-1} (N - 1 - j) Q_j
+      + \tfrac{1}{2} g^2 (N - 1) E_0^2,
+    $$
 
-    where Q_j = n_j - (1 - (-1)^{j+1})/2 + q_ext[j].
+    where $Q_j = n_j - \frac{1 - (-1)^{j+1}}{2} + q_{\mathrm{ext}, j}$.
 
-    - `kernel="obc"` (default): exact K_OBC[i,j] = N - 1 - max(i,j), valid on ALL charge sectors
-      and with arbitrary boundary electric flux `E0`.
-    - `kernel="neutral_sym"`: PSD reflection-symmetric K_sym[i,j] = (N-1)/2 - |i-j|/2, valid
-      ONLY on the neutral charge sector ∑_j Q_j = 0 with E_0 = 0.
+    - `kernel="obc"` (default): exact $K_{\mathrm{OBC}}[i, j] = N - 1 - \max(i, j)$, valid on all
+      charge sectors and with arbitrary boundary electric flux `E0` ($E_0$).
+    - `kernel="neutral_sym"`: PSD reflection-symmetric $K_{\mathrm{sym}}[i, j] = \tfrac{1}{2}(N - 1) - \tfrac{1}{2}|i - j|$,
+      valid only on the neutral charge sector $\sum_j Q_j = 0$ with $E_0 = 0$.
     """
 
     N: int = field(metadata={"static": True})
@@ -207,7 +219,7 @@ class Schwinger1D:
         return jnp.asarray(self.q_ext, dtype=dtype) - s
 
     def energy(self, state) -> Array:
-        """Exact Gaussian expectation ⟨H⟩ for pure or thermal `FermionGaussian` (paired or normal)."""
+        r"""Exact Gaussian expectation $\langle H \rangle$ for pure or thermal `FermionGaussian` (paired or normal)."""
         Gamma_f = state.Gamma_f
         N = self.N
         rdtype = jnp.finfo(Gamma_f.dtype).dtype if jnp.iscomplexobj(Gamma_f) else Gamma_f.dtype
@@ -237,7 +249,7 @@ class Schwinger1D:
         return jnp.real(E_kin + E_mass + E_coul + E_flux)
 
     def electric_flux(self, state) -> Array:
-        """Expectation value of link electric fluxes ⟨E_ℓ⟩ = E_0 + ∑_{j ≤ ℓ} ⟨Q_j⟩ (ℓ = 0..N-2)."""
+        r"""Expectation value of link electric fluxes $\langle E_\ell \rangle = E_0 + \sum_{j \le \ell} \langle Q_j \rangle$ for $\ell = 0, \dots, N - 2$."""
         Gamma_f = state.Gamma_f
         N = self.N
         rdtype = jnp.finfo(Gamma_f.dtype).dtype if jnp.iscomplexobj(Gamma_f) else Gamma_f.dtype
@@ -246,7 +258,7 @@ class Schwinger1D:
         return electric_flux_obc(Q_mean, self.E0)
 
     def to_dense_matrix(self) -> np.ndarray:
-        """Build exact 2^N × 2^N Fock-space matrix for small-N verification."""
+        r"""Build exact $2^N \times 2^N$ Fock-space matrix for small-$N$ verification."""
         N = self.N
         dim = 1 << N
         c_ops, cd_ops = _dense_fermion_ops(N)
@@ -279,26 +291,30 @@ class Schwinger1D:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SU2Gauge1D:
-    """Gauss-law-eliminated 1+1D Kogut–Susskind SU(2) LGT Hamiltonian (1805.05190, 1811.04899).
+    r"""Gauss-law-eliminated $(1+1)\mathrm{D}$ Kogut–Susskind $\mathrm{SU}(2)$ LGT Hamiltonian (1805.05190, 1811.04899).
 
-    Mode ordering: blocked `(r_0..r_{N-1}, g_0..g_{N-1})` (2N fermionic modes total).
-    Supports BOTH:
-      - Zero-static-charge SU(2) interacting vacuum (`n1=None, n2=None`):
-            H_Θ = ε ∑_{n=0}^{N-2} (φ_n† φ_{n+1} + h.c.) + m ∑_{n=0}^{N-1} (-1)^{n+1} φ_n† φ_n
-                  + ½ g² ∑_{a,n,m} K_{nm} Q_n^a Q_m^a
-      - Two-static-charge parity-decoupled Hamiltonian H_2(s_1, s_2) (`1805.05190` Eq. 24)
-        with fundamental static charges at 0-based sites `(n1, n2)` and commuting parity labels
-        `(s1, s2) ∈ {-1, +1}²`, retaining exact static self-energies
-        (3 g² / 8)(K[n1, n1] + K[n2, n2]) and the exact operator factor i^{N_tot} P_y!
+    Mode ordering is blocked $(r_0, \dots, r_{N-1}, g_0, \dots, g_{N-1})$ ($2N$ fermionic modes total).
+    In the zero-static-charge $\mathrm{SU}(2)$ interacting vacuum (`n1=None`, `n2=None`),
 
-    - `kernel="obc"` (default): exact PSD K_OBC[i, j] = N - 1 - max(i, j).
-    - `kernel="neutral_sym"`: reflection-symmetric PSD K_sym[i, j] = (N - 1)/2 - |i - j|/2.
-    - `kernel="bare_coulomb"`: indefinite V_coul[i, j] = -|i - j|/2 (neutral sector only).
+    $$
+    H_\Theta = \varepsilon \sum_{n=0}^{N-2} (\varphi_n^\dagger \varphi_{n+1} + \mathrm{h.c.})
+      + m \sum_{n=0}^{N-1} (-1)^{n+1} \varphi_n^\dagger \varphi_n
+      + \tfrac{1}{2} g^2 \sum_{a,n,m} K_{nm} Q_n^a Q_m^a.
+    $$
+
+    With fundamental static charges at $0$-based sites `(n1, n2)` and commuting parity labels
+    $(s_1, s_2) \in \{-1, +1\}^2$, evaluates the parity-decoupled Hamiltonian $H_2(s_1, s_2)$
+    (1805.05190, Eq. (24)), retaining exact static self-energies
+    $\frac{3 g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$ and the exact operator factor $i^{N_{\mathrm{tot}}} P_y$.
+
+    - `kernel="obc"` (default): exact PSD $K_{\mathrm{OBC}}[i, j] = N - 1 - \max(i, j)$.
+    - `kernel="neutral_sym"`: reflection-symmetric PSD $K_{\mathrm{sym}}[i, j] = \tfrac{1}{2}(N - 1) - \tfrac{1}{2}|i - j|$.
+    - `kernel="bare_coulomb"`: indefinite $V_{\mathrm{coul}}[i, j] = -\tfrac{1}{2}|i - j|$ (neutral sector only).
     - `normal_only=False` (default): exact general paired/thermal Pfaffian evaluation via
       `fermion_twist.fermion_parity_2pt` and `pfaffian.pf`.
     - `normal_only=True`: exact division-free SVD-adjugate determinant fast path for
-      number-conserving `FermionGaussian` states (`G^{cc} = 0`), smooth through singular
-      ⟨P_c⟩ = 0 broken-string states up to corank 2.
+      number-conserving `FermionGaussian` states ($G^{cc} = 0$), smooth through singular
+      $\langle P_c \rangle = 0$ broken-string states up to corank $2$.
     """
 
     N: int = field(metadata={"static": True})
@@ -340,7 +356,7 @@ class SU2Gauge1D:
         raise ValueError(f"Unknown SU2Gauge1D kernel {self.kernel!r}.")
 
     def _dynamical_charge_data(self, Gamma_f: Array) -> tuple[Array, Array, Array, Array]:
-        """Return (Qx, Qy, Qz, W_dyn) where W_dyn[n, m] = ∑_a ⟨Q_n^a Q_m^a⟩."""
+        r"""Return `(Qx, Qy, Qz, W_dyn)` where $W_{\mathrm{dyn}}[n, m] = \sum_a \langle Q_n^a Q_m^a \rangle$."""
         N = self.N
         M = 2 * N
         rho = Gamma_f[M:, M:]
@@ -375,7 +391,7 @@ class SU2Gauge1D:
     def _twisted_moments(
         self, Gamma_f: Array
     ) -> tuple[Array, Array, Array, Array, Array, Array, Array]:
-        """Return (⟨P_x⟩, ⟨i^N P_y⟩, ⟨P_z⟩, ⟨P_z Q_m^y⟩, ⟨P_z Q_m^z⟩, ⟨P_x Q_m^x⟩, ⟨P_x Q_m^y⟩)."""
+        r"""Return $(\langle P_x \rangle,\, \langle i^N P_y \rangle,\, \langle P_z \rangle,\, \langle P_z Q_m^y \rangle,\, \langle P_z Q_m^z \rangle,\, \langle P_x Q_m^x \rangle,\, \langle P_x Q_m^y \rangle)$."""
         N = self.N
         M = 2 * N
         if self.normal_only:
@@ -437,7 +453,7 @@ class SU2Gauge1D:
         return px, iN_py, pz, Pz_Qy, Pz_Qz, Px_Qx, Px_Qy
 
     def energy(self, state) -> Array:
-        """Exact Gaussian expectation ⟨H_Θ⟩ (vacuum) or ⟨H_2(s_1, s_2)⟩ (two static charges)."""
+        r"""Exact Gaussian expectation $\langle H_\Theta \rangle$ (vacuum) or $\langle H_2(s_1, s_2) \rangle$ (two static charges)."""
         Gamma_f = state.Gamma_f
         N = self.N
         M = 2 * N
@@ -483,7 +499,7 @@ class SU2Gauge1D:
         return jnp.real(E_kin + E_mass + E_dyn + E_self + E_stat_stat + E_stat_1 + E_stat_2)
 
     def static_correlation_components(self, state) -> Array:
-        """Return [⟨q_{n1}^x q_{n2}^x⟩, ⟨q_{n1}^y q_{n2}^y⟩, ⟨q_{n1}^z q_{n2}^z⟩] in H_2 frame."""
+        r"""Return $[\langle q_{n_1}^x q_{n_2}^x \rangle,\, \langle q_{n_1}^y q_{n_2}^y \rangle,\, \langle q_{n_1}^z q_{n_2}^z \rangle]$ in the $H_2$ frame."""
         if not self.has_static_charges:
             raise ValueError("static_correlation requires two static charges (n1, n2).")
         px, iN_py, pz, _, _, _, _ = self._twisted_moments(state.Gamma_f)
@@ -498,11 +514,11 @@ class SU2Gauge1D:
         )
 
     def static_correlation(self, state) -> Array:
-        """Gauge-invariant static-charge correlation C_2(n1, n2) = ∑_a ⟨q_{n1}^a q_{n2}^a⟩."""
+        r"""Gauge-invariant static-charge correlation $C_2(n_1, n_2) = \sum_a \langle q_{n_1}^a q_{n_2}^a \rangle$."""
         return jnp.sum(self.static_correlation_components(state))
 
     def static_dynamical_correlation(self, state, *, charge: int = 1) -> Array:
-        """Return C_dyn^α(n_charge, m) = ⟨q_{n_charge}^α Q_m^α⟩ of shape (3, N) for α ∈ {x, y, z}."""
+        r"""Return $C_{\mathrm{dyn}}^\alpha(n_{\mathrm{charge}}, m) = \langle q_{n_{\mathrm{charge}}}^\alpha Q_m^\alpha \rangle$ of shape `(3, N)` for $\alpha \in \{x, y, z\}$."""
         if not self.has_static_charges:
             raise ValueError("static_dynamical_correlation requires two static charges (n1, n2).")
         if charge not in (1, 2):
@@ -531,13 +547,16 @@ class SU2Gauge1D:
         )
 
     def color_flux_sq(self, state) -> Array:
-        """Exact gauge-invariant link color-electric flux squared ⟨L_ℓ²⟩ for ℓ = 0..N-2.
+        r"""Exact gauge-invariant link color-electric flux squared $\langle L_\ell^2 \rangle$ for $\ell = 0, \dots, N - 2$.
 
         - For `kernel="obc"` (and `"bare_coulomb"`): left-anchored OBC Gauss-law flux
-          L_{ℓ,L} = ∑_{m ≤ ℓ} (Q_m + q_m), satisfying ½ g² ∑_ℓ ⟨L_{ℓ,L}²⟩ == E_electric("obc").
-        - For `kernel="neutral_sym"`: reflection-symmetric average ½(⟨L_{ℓ,L}²⟩ + ⟨L_{ℓ,R}²⟩)
-          with L_{ℓ,R} = −∑_{m > ℓ} (Q_m + q_m), agreeing identically with L_{ℓ,L}² on exact
-          global color singlets and satisfying ½ g² ∑_ℓ ⟨L_ℓ²⟩ == E_electric("neutral_sym").
+          $L_{\ell, L} = \sum_{m \le \ell} (Q_m + q_m)$, satisfying
+          $\tfrac{1}{2} g^2 \sum_\ell \langle L_{\ell, L}^2 \rangle = E_{\mathrm{electric}}(\text{obc})$.
+        - For `kernel="neutral_sym"`: reflection-symmetric average
+          $\tfrac{1}{2}\bigl(\langle L_{\ell, L}^2 \rangle + \langle L_{\ell, R}^2 \rangle\bigr)$
+          with $L_{\ell, R} = -\sum_{m > \ell} (Q_m + q_m)$, agreeing identically with $L_{\ell, L}^2$
+          on exact global color singlets and satisfying
+          $\tfrac{1}{2} g^2 \sum_\ell \langle L_\ell^2 \rangle = E_{\mathrm{electric}}(\text{neutral\_sym})$.
         """
         Gamma_f = state.Gamma_f
         N = self.N
@@ -610,10 +629,11 @@ def su2_two_charge_dense_check(
     n1: int = 0,
     n2: int = 1,
 ) -> dict[str, np.ndarray]:
-    """Construct exact dense 1+1D SU(2) LGT with 2 static charges at (n1, n2) and V_2 V_1 decoupled form.
+    r"""Construct exact dense $(1+1)\mathrm{D}$ $\mathrm{SU}(2)$ LGT with two static charges at `(n1, n2)` and $V_2 V_1$ decoupled form.
 
-    Retains exact static self-energies (3 g² / 8)(K[n1, n1] + K[n2, n2]) and exact i^N
-    factor in the analytic decoupled Hamiltonian H_2(σ_1^x, σ_2^z) on the even-N subspace!
+    Retains exact static self-energies $\frac{3 g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$ and exact
+    $i^N$ factor in the analytic decoupled Hamiltonian $H_2(\sigma_1^x, \sigma_2^z)$ on the
+    even-$N$ subspace.
     """
     c, cd = _dense_fermion_ops(2 * N)
     c_r, cd_r = c[:N], cd[:N]

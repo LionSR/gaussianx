@@ -21,7 +21,7 @@ from .pfaffian import _adj_from_congruence, _d2G_T0, _dG_T0, pf, pf_and_adjugate
 
 
 def _svd_block_congruence(K: Array) -> tuple[Array, Array, Array]:
-    """For 2m×2m block-off-diagonal skew A = [[0, K], [-K^T, 0]], return (t, L, inv_det_L)."""
+    r"""For $2m \times 2m$ block-off-diagonal skew $A = \begin{pmatrix} 0 & K \\ -K^{\mathsf{T}} & 0 \end{pmatrix}$, return `(t, L, inv_det_L)`."""
     m = K.shape[-1]
     U, s, Vh = jnp.linalg.svd(K, full_matrices=False)
     n = 2 * m
@@ -80,7 +80,7 @@ def _is_block_offdiag(A: Array) -> Array:
 
 @jax.custom_jvp
 def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    """Exact (Pf(A), G(A)) using O(m^3) SVD when A is block-off-diagonal, else pf_and_adjugate."""
+    r"""Exact $(\operatorname{Pf}(A), G(A))$ using $O(m^3)$ SVD when $A$ is block-off-diagonal, else `pf_and_adjugate`."""
     n = A.shape[-1]
     if n == 0 or n % 2 != 0:
         return pf_and_adjugate(A)
@@ -110,10 +110,11 @@ def _fast_pf_and_adjugate_jvp(primals, tangents):
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
-    """Majorana linear form l such that l @ A = c_j (dagger=False) or c_j† (dagger=True).
+    r"""Majorana linear form $\ell$ such that $\ell^{\mathsf{T}} A = c_j$ (`dagger=False`) or $c_j^\dagger$ (`dagger=True`).
 
-    FlowNGS Majorana convention: a₁ = c + c†, a₂ = i(c† − c), A = (a₁, a₂).
-    Hence c = ½(a₁ + i a₂), c† = ½(a₁ − i a₂).
+    In FlowNGS Majorana convention $a_1 = c + c^\dagger$, $a_2 = i(c^\dagger - c)$,
+    $A = (a_1, a_2)^{\mathsf{T}}$, so $c = \tfrac{1}{2}(a_1 + i a_2)$ and
+    $c^\dagger = \tfrac{1}{2}(a_1 - i a_2)$.
     """
     row = jnp.zeros(2 * N, dtype=dtype)
     row = row.at[j].set(0.5)
@@ -122,7 +123,7 @@ def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128
 
 
 def nambu_rows_to_majorana(rows_nambu: Array) -> Array:
-    """Convert Nambu rows L = r @ C (C = (c, c†)) to Majorana rows L = l @ A."""
+    r"""Convert Nambu rows $L = r^{\mathsf{T}} C$ with $C = (c, c^\dagger)^{\mathsf{T}}$ to Majorana rows $L = \ell^{\mathsf{T}} A$."""
     c_part, cd_part = jnp.split(jnp.asarray(rows_nambu), 2, axis=-1)
     a1 = 0.5 * (c_part + cd_part)
     a2 = 0.5j * (c_part - cd_part)
@@ -151,7 +152,7 @@ def _slice_fermion_majorana(
 
 
 def _twist_kernel(Gamma_m: Array, alpha: Array):
-    """Build asymmetric skew Pfaffian matrix B and scaling vector s_vec."""
+    r"""Build asymmetric skew Pfaffian matrix $B$ and scaling vector `s_vec`."""
     N = Gamma_m.shape[-1] // 2
     cdtype = jnp.result_type(Gamma_m, alpha, 1j)
     alpha_c = jnp.asarray(alpha, dtype=cdtype)
@@ -176,11 +177,12 @@ def fermion_twisted_expect(
     is_majorana: bool = True,
     active: Array | tuple[int, ...] | list[int] | None = None,
 ) -> Array:
-    """Return Tr(ρ_G exp(i ∑_j α_j n_j) L₁⋯Lₖ) via exact bordered Pfaffian.
+    r"""Return $\operatorname{Tr}\!\big(\rho_G \exp(i \sum_j \alpha_j n_j)\, L_1 \cdots L_k\big)$ via exact bordered Pfaffian.
 
     Works identically for pure and thermal paired Gaussian states, even at
-    exact zero overlap ⟨exp(i α·n)⟩ = 0, and stays smooth and 2π-periodic
-    for all real α (certified through 3rd derivatives via `pfaffian.pf`).
+    exact zero overlap $\langle \exp(i \boldsymbol{\alpha} \cdot \mathbf{n}) \rangle_G = 0$,
+    and stays smooth and $2\pi$-periodic for all real $\boldsymbol{\alpha}$
+    (certified through 3rd derivatives via `pfaffian.pf`).
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
@@ -215,11 +217,12 @@ def fermion_twisted_2pt(
     is_majorana: bool = True,
     active: Array | tuple[int, ...] | list[int] | None = None,
 ) -> Array:
-    """Batched division-free 2-point table Tr(ρ_G exp(i α·n) L_a R_b) in one O(N³) pass.
+    r"""Batched division-free 2-point table $\operatorname{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
 
-    Uses `pfaffian.pf_and_adjugate` (division-free even when Pf(B) = 0 with
-    corank ≤ 2 and certified through 2nd derivatives).
-    `rows_left`: (..., m_1, 2N) or (2N,); `rows_right`: (..., m_2, 2N) or (2N,).
+    Uses `pfaffian.pf_and_adjugate` (division-free even when $\operatorname{Pf}(B) = 0$ with
+    $\operatorname{corank} \le 2$, and certified through 2nd derivatives).
+    `rows_left` has shape `(..., m1, 2*N)` or `(2*N,)`;
+    `rows_right` has shape `(..., m2, 2*N)` or `(2*N,)`.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
@@ -259,11 +262,11 @@ def fermion_parity_2pt(
     *,
     is_majorana: bool = True,
 ) -> tuple[Array, Array]:
-    """Exact reduced 2|S|×2|S| real-skew (⟨P_S⟩_G, ⟨P_S L_a R_b⟩_G) for P_S = exp(i π ∑_{j∈S} n_j).
+    r"""Exact reduced $2|S| \times 2|S|$ real-skew $(\langle P_S \rangle_G, \langle P_S L_a R_b \rangle_G)$ for $P_S = \exp(i\pi \sum_{j \in S} n_j)$.
 
-    Reduces the core Pfaffian and adjugate from 4N×4N complex to 2|S|×2|S| real
-    (and further to |S|×|S| real SVD whenever Γ_{m,SS} is block-off-diagonal),
-    exact and smooth through singular ⟨P_S⟩ = 0 for pure and thermal states.
+    Reduces the core Pfaffian and adjugate from $4N \times 4N$ complex to $2|S| \times 2|S|$ real
+    (and further to $|S| \times |S|$ real SVD whenever $\Gamma_{m, SS}$ is block-off-diagonal),
+    exact and smooth through singular $\langle P_S \rangle_G = 0$ for pure and thermal states.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
@@ -300,10 +303,12 @@ def fermion_twisted_2pt_pair(
     *,
     is_majorana: bool = True,
 ) -> tuple[Array, Array, Array, Array]:
-    """Evaluate BOTH +α and −α twisted (⟨e^{±i α·n}⟩, ⟨e^{±i α·n} L_a R_b⟩) in ONE Pfaffian pass.
+    r"""Evaluate both $+\boldsymbol{\alpha}$ and $-\boldsymbol{\alpha}$ twisted $(\langle e^{\pm i \boldsymbol{\alpha}\cdot\mathbf{n}} \rangle_G, \langle e^{\pm i \boldsymbol{\alpha}\cdot\mathbf{n}} L_a R_b \rangle_G)$ in one Pfaffian pass.
 
-    Uses the exact symmetry B(−α) = −D B(α)* D (D = diag(−I_N, +I_N)) for real Γ_m
-    and real α, so Pf(B(−α)) = Pf(B(α))* and G(B(−α)) = −D G(B(α))* D.
+    Uses the exact symmetry $B(-\boldsymbol{\alpha}) = -D B(\boldsymbol{\alpha})^* D$
+    with $D = \operatorname{diag}(-I_N, +I_N)$ for real $\Gamma_m$ and real $\boldsymbol{\alpha}$,
+    so $\operatorname{Pf}(B(-\boldsymbol{\alpha})) = \operatorname{Pf}(B(\boldsymbol{\alpha}))^*$
+    and $G(B(-\boldsymbol{\alpha})) = -D G(B(\boldsymbol{\alpha}))^* D$.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
@@ -349,11 +354,12 @@ def fermion_parity_expect(
     *,
     is_majorana: bool = True,
 ) -> Array:
-    """Exact real-Householder fast path for fermion parity exp(i π ∑_{j ∈ S} n_j).
+    r"""Exact real-Householder fast path for fermion parity $\exp(i\pi \sum_{j \in S} n_j)$.
 
-    Since exp(i π n_j) = 1 − 2 n_j = −i a₁ⱼ a₂ⱼ, the parity expectation on subset S
-    reduces directly to the real skew Pfaffian (-1)^{s(s-1)/2} Pf(Γ_{m, SS}) when
-    there are no extra insertions (using LAPACK real Householder on CPU!).
+    Since $\exp(i\pi n_j) = 1 - 2 n_j = -i a_{1j} a_{2j}$, the parity expectation on subset
+    $S$ (with $s = |S|$) reduces directly to the real skew Pfaffian
+    $(-1)^{s(s+1)/2} \operatorname{Pf}(\Gamma_{m, SS})$ when there are no extra insertions
+    (using LAPACK real Householder on CPU).
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
