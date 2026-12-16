@@ -1,18 +1,30 @@
 """Hamiltonians in physical units. No optimizer, initial state or timestep."""
 
 from ..models.holstein import Model as Holstein
+from . import contraction, terms
+from .bose_hubbard import BoseHubbard
 from .coupled import DensityPhonon, InFrame, Polaron, SpinBoson
 from .hubbard import Hubbard, SlaterVariance
 from .quadratic import Harmonic, QuadraticFermion
+from .schwinger import Schwinger1D
+from .spin import SpinHamiltonian
+from .terms import OperatorSum, OperatorWord
 
 __all__ = [
+    "BoseHubbard",
     "DensityPhonon",
     "Harmonic",
     "Holstein",
     "Hubbard",
     "InFrame",
+    "OperatorSum",
+    "OperatorWord",
     "Polaron",
     "QuadraticFermion",
+    "Schwinger1D",
     "SlaterVariance",
     "SpinBoson",
+    "SpinHamiltonian",
+    "contraction",
+    "terms",
 ]

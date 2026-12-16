@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._state import VariationalState
 from ..gaussian import bosons, fermions, overlap
 from ..gaussian.position import PositionKernel
 from ._base import _EnergyState, _gradient, boson_fields, fermion_field
@@ -36,6 +37,12 @@ class Coherent(_EnergyState):
         value, grad = jax.value_and_grad(H.energy)(self)
         x, p = jnp.split(grad.Delta_R, 2)
         return value, Coherent(2 * jnp.concatenate((p, -x)))
+
+    def _project(self, grad, *, real_time):
+        if real_time:
+            x, p = jnp.split(grad.Delta_R, 2)
+            return Coherent(2 * jnp.concatenate((p, -x)))
+        return Coherent(-2 * grad.Delta_R)
 
     def real_time_rhs(self, H):
         return self._energy_and_velocity(H)[1]
@@ -80,6 +87,17 @@ class BosonGaussian(_EnergyState):
 
         return boson_fields(_gradient(self, H, T))
 
+    def _project(self, grad, *, real_time):
+        h_Delta, h_b = boson_fields(grad)
+        if real_time:
+            x, p = jnp.split(h_Delta, 2)
+            return BosonGaussian(
+                jnp.concatenate((p, -x)), bosons.real_time_rhs(self.Gamma_b, h_b)
+            )
+        return BosonGaussian(
+            -self.Gamma_b @ h_Delta, bosons.imaginary_time_rhs(self.Gamma_b, h_b)
+        )
+
     def real_time_rhs(self, H):
         h_Delta, h_b = self._energy_fields(H, None)
         x, p = jnp.split(h_Delta, 2)
@@ -104,12 +122,19 @@ class FermionGaussian(_EnergyState):
 
     def evolution_state(self, H, *, real_time: bool):
         # A real initial covariance stays real for real imaginary-time
-        # generators. Real time (or a complex generator) needs complex AD.
+        # generators. Real time (or a complex generator / frame) needs complex AD.
         if jnp.iscomplexobj(self.Gamma_f) or (
-            not real_time and not any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
+            not real_time
+            and not getattr(H, "complex_frame", False)
+            and not any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
         ):
             return self
         return FermionGaussian(self.Gamma_f.astype(jnp.result_type(self.Gamma_f, 1j)))
+
+    @jax.jit
+    def is_pure(self):
+        G = self.Gamma_f
+        return jnp.allclose(G @ G, G, atol=1.0e-6)
 
     @jax.jit
     def is_mixed_interior(self):
@@ -119,24 +144,35 @@ class FermionGaussian(_EnergyState):
     def entropy(self):
         return fermions.entropy(self.Gamma_f)
 
-    def _field(self, H, T):
-        state = self.evolution_state(H, real_time=False)
+    def _project(self, grad, *, real_time):
+        h_f = fermion_field(grad)
+        rhs = fermions.real_time_rhs if real_time else fermions.imaginary_time_rhs
+        return FermionGaussian(rhs(self.Gamma_f, h_f))
+
+    def _field(self, H, T, *, real_time: bool = False):
+        state = self.evolution_state(H, real_time=real_time)
         return fermion_field(_gradient(state, H, T))
 
     def real_time_rhs(self, H):
+        state = self.evolution_state(H, real_time=True)
         return FermionGaussian(
-            fermions.real_time_rhs(self.Gamma_f, self._field(H, None))
+            fermions.real_time_rhs(
+                state.Gamma_f, fermion_field(_gradient(state, H, None))
+            )
         )
 
     def imaginary_time_rhs(self, H, T=None):
+        state = self.evolution_state(H, real_time=False)
         return FermionGaussian(
-            fermions.imaginary_time_rhs(self.Gamma_f, self._field(H, T))
+            fermions.imaginary_time_rhs(
+                state.Gamma_f, fermion_field(_gradient(state, H, T))
+            )
         )
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BosonKet:
+class BosonKet(VariationalState):
     """Pure, fixed-frame real-time state with a separate wavefunction phase.
 
     This is evolution data, not an extra variational parameter. The phase

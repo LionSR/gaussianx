@@ -25,6 +25,7 @@ class ConditionalWeyl(Unitary):
 
     w: Array
     orbital: int = field(metadata={"static": True})
+    complex_frame = True
 
     def density_moments(self, reference):
         """Pull back the density, hopping and phonon moments of DensityPhonon.

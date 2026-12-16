@@ -1,7 +1,4 @@
-"""Compiled quasi-Newton minima of real JAX functions; not root finders.
-
-Needs Optax, from the `solvers` extra.
-"""
+"""Compiled quasi-Newton minima of real JAX functions; not root finders."""
 
 from typing import NamedTuple
 

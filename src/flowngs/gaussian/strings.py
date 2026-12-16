@@ -24,7 +24,6 @@ of that for real Γ_f.
 """
 
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
 
 from . import fermions, wick
@@ -54,7 +53,7 @@ def _strings(Gamma_m: Array, d: int, ends: tuple[_End, _End] | None, real: bool)
             ]
         )
         # 2d Majorana operators give (−i)ᵈ Pf(Γ_m) and the interior factors (−i)ᵈ⁻¹.
-        weights = 1j * (-1) ** d * np.array([left[a] * right[b] for a, b in kinds])
+        weights = 1j * (-1) ** d * jnp.array([left[a] * right[b] for a, b in kinds])
         # The mixed kinds of c and c† have imaginary products, so these are real.
         weights = weights.real if real else weights
     products = wick.fermion_product(

@@ -8,25 +8,35 @@ from jax import Array
 def singlet_covariance(q: Array) -> tuple[Array, Array]:
     """Return |q| and r in Ω_f=2q·σ, Γ_f=(I+r·σ)/2, with a leading (x,z) axis."""
     s2 = jnp.sum(q * q, axis=0)
+    small = s2 < 1e-6
     # Mask before sqrt: the singular derivative would leak into the pullback.
-    safe = jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))
-    scale = jnp.where(s2 == 0, 1.0, jnp.tanh(safe) / safe)
-    return jnp.where(s2 == 0, 0.0, safe), scale * q
+    safe_s2 = jnp.where(small, 1.0, s2)
+    safe = jnp.sqrt(safe_s2)
+    taylor = 1.0 - s2 / 3.0 + (2.0 / 15.0) * s2 * s2
+    scale = jnp.where(small, taylor, jnp.tanh(safe) / safe)
+    return jnp.where(s2 == 0, 0.0, jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))), scale * q
 
 
 def singlet_rhs(q: Array, s: Array, Delta: Array, xi: Array, T: Array) -> Array:
     """SM45 in real logit coordinates. s=|q|; H_f=Delta σ_x + xi σ_z."""
     # Extra transverse mobility (2s coth(2s) - 1) / s², times q_perp q_perp^T.
-    a = jnp.where(s == 0, 1.0, s)
-    transverse = jnp.where(s == 0, 4 / 3, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
+    # Maclaurin: 4/3 - 16/45 s² + 128/945 s⁴ - 256/4725 s⁶ + O(s⁸).
+    small = jnp.abs(s) < 1e-3
+    a = jnp.where(small, 1.0, s)
+    s2 = s * s
+    taylor = (4.0 / 3.0) - (16.0 / 45.0) * s2 + (128.0 / 945.0) * s2 * s2
+    transverse = jnp.where(small, taylor, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
     cross = transverse * (Delta * q[1] - xi * q[0])
     return jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
 
 
 def rk4_step(rhs, state, dt, *args, k1=None):
     """Fixed step of an autonomous flow on an array PyTree; JIT the outer loop."""
+    use_retract = hasattr(state, "retract_step")
 
     def at(k, h):
+        if use_retract:
+            return state.retract_step(k, h)
         return jax.tree.map(lambda y, dy: y + h * dy, state, k)
 
     if k1 is None:

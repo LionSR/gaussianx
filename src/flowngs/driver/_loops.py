@@ -6,9 +6,13 @@ import jax.numpy as jnp
 from ..dynamics import max_abs, rk4_step
 
 
+def _needs_retraction(state) -> bool:
+    return bool(getattr(state, "needs_retraction", hasattr(state, "retract")))
+
+
 def _step(rhs, state, dt, args, *, velocity=None):
     z = rk4_step(rhs, state, dt, *args, k1=velocity)
-    return z.retract() if hasattr(z, "retract") else z
+    return z.retract() if _needs_retraction(z) else z
 
 
 def _integrate(state, rhs, H, dt, n_iter, *args):

@@ -145,14 +145,22 @@ class Linearization[S]:
 
     @cached_property
     def complex_structure(self):
-        """J = P g, multiplication of a tangent vector by i on a Kähler manifold."""
-        return self.poisson @ self.metric
+        """J = −N ω, multiplication of a tangent vector by i on a Kähler manifold."""
+        return -self.mobility @ self.symplectic_form
 
     @cached_property
     def kahler_defect(self):
-        """max |J² + I|; zero when real time is i times imaginary time."""
-        J = self.complex_structure
-        return float(jnp.max(jnp.abs(J @ J + jnp.eye(len(J))), initial=0.0))
+        """Coordinate-invariant max |1 − c_k²| from singular values c_k of g^{-1/2} ω g^{-1/2}."""
+        g = 0.5 * (self.metric + self.metric.T)
+        if g.shape[0] == 0:
+            return 0.0
+        eigvals, U = jnp.linalg.eigh(g)
+        pos = eigvals > 1e-14 * jnp.max(eigvals, initial=0.0)
+        inv_sqrt = jnp.where(pos, 1.0 / jnp.sqrt(jnp.where(pos, eigvals, 1.0)), 0.0)
+        W = U * inv_sqrt
+        omega_tilde = W.T @ self.symplectic_form @ W
+        c = jnp.linalg.svd(omega_tilde, compute_uv=False)
+        return float(jnp.max(jnp.abs(1.0 - c * c), initial=0.0))
 
     @cached_property
     def _energy_form(self):
@@ -210,6 +218,78 @@ class Linearization[S]:
         norms = jnp.einsum("ik,ij,jk->k", v.conj(), g, v).real
         return jnp.abs(overlap) ** 2 / (norms * (d @ g @ d) / 2)
 
+    def response_weights(self, modes: Modes, covector, *, cluster_rtol: float = 1e-8) -> jax.Array:
+        """Symplectic retarded response residues W_n(V) = |v_n† dV|² / (i v_n† ω v_n).
+
+        For a cluster of degenerate frequencies, uses the basis-invariant block
+        residue dVᵀ V_c (i V_c† ω V_c)⁻¹ V_c† dV distributed over the cluster.
+        `covector` may be a tangent-coordinate vector or a state-shaped PyTree.
+        """
+        if isinstance(covector, jax.Array) and covector.ndim == 1 and covector.shape[0] == self.basis.shape[1]:
+            dV = covector
+        else:
+            dV = self.basis.T @ real_chart(covector)[0]
+        omega = self.symplectic_form
+        w = modes.frequencies
+        v = modes.vectors
+        n_modes = v.shape[1]
+        if n_modes == 0:
+            return jnp.empty((0,), dtype=dV.real.dtype)
+        # Cluster-wise ω-orthogonalization for degenerate frequencies.
+        out = jnp.zeros(n_modes, dtype=dV.real.dtype)
+        w_real = w.real
+        scale = jnp.max(jnp.abs(w_real), initial=1.0)
+        i = 0
+        while i < n_modes:
+            j = i + 1
+            while j < n_modes and float(jnp.abs(w_real[j] - w_real[i])) <= cluster_rtol * float(scale):
+                j += 1
+            Vc = v[:, i:j]
+            G = 1j * (Vc.conj().T @ omega @ Vc)
+            G = 0.5 * (G + G.conj().T)
+            proj = Vc.conj().T @ dV
+            if j - i == 1:
+                val = (jnp.abs(proj[0]) ** 2 / G[0, 0]).real
+                out = out.at[i].set(val)
+            else:
+                evals, evecs = jnp.linalg.eigh(G)
+                Vt = Vc @ evecs
+                projs = Vt.conj().T @ dV
+                safe = jnp.where(jnp.abs(evals) > 1e-14, evals, 1.0)
+                vals = jnp.where(jnp.abs(evals) > 1e-14, (jnp.abs(projs) ** 2 / safe).real, 0.0)
+                out = out.at[i:j].set(vals)
+            i = j
+        return out
+
+    def susceptibility(self, covector_A, covector_B, z: jax.Array) -> jax.Array:
+        """Retarded linear response χ_AB(z) = dAᵀ (−iz I − K)⁻¹ P dB."""
+        dA = (
+            covector_A
+            if isinstance(covector_A, jax.Array)
+            and covector_A.ndim == 1
+            and covector_A.shape[0] == self.basis.shape[1]
+            else self.basis.T @ real_chart(covector_A)[0]
+        )
+        dB = (
+            covector_B
+            if isinstance(covector_B, jax.Array)
+            and covector_B.ndim == 1
+            and covector_B.shape[0] == self.basis.shape[1]
+            else self.basis.T @ real_chart(covector_B)[0]
+        )
+        K = self.generator
+        b = self.poisson @ dB
+        eye = jnp.eye(K.shape[0], dtype=jnp.result_type(K, z, 1j))
+
+        def eval_one(zi):
+            sol = jnp.linalg.solve(-1j * zi * eye - K, b)
+            return dA @ sol
+
+        z_arr = jnp.asarray(z)
+        if z_arr.ndim == 0:
+            return eval_one(z_arr)
+        return jax.vmap(eval_one)(z_arr)
+
     def lift(self, vector):
         """Map real tangent coordinates to a PyTree shaped like the state."""
         _, restore = real_chart(self.state)
@@ -232,6 +312,26 @@ class Linearization[S]:
             null = null_space(K, zero_rtol)
         order = jnp.argsort(w[keep].real, stable=True)
         w, v = w[keep][order], v[:, keep][:, order]
+        if not definite and v.shape[1] > 1:
+            # Cluster-wise ω-orthogonalization for degenerate real-frequency eigenspaces.
+            omega = self.symplectic_form
+            scale = float(jnp.max(jnp.abs(w), initial=1.0))
+            i = 0
+            n_modes = v.shape[1]
+            while i < n_modes:
+                j = i + 1
+                while (
+                    j < n_modes
+                    and float(jnp.abs(w[j] - w[i])) <= 1e-10 * scale
+                ):
+                    j += 1
+                if j - i > 1 and float(jnp.max(jnp.abs(w[i:j].imag))) <= 1e-10 * scale:
+                    Vc = v[:, i:j]
+                    G = 1j * (Vc.conj().T @ omega @ Vc)
+                    G = 0.5 * (G + G.conj().T)
+                    _, evecs = jnp.linalg.eigh(G)
+                    v = v.at[:, i:j].set(Vc @ evecs)
+                i = j
         full = self.basis @ v
         defect = full_action @ v + 1j * full * w
         residual = jnp.max(
