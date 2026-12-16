@@ -24,4 +24,5 @@ jobs:
       - run: uv pip install .
       - run: .venv/bin/python -c 'import flowngs, flowngs.solvers, flowngs.minimizers'
       - run: uv pip install '.[test]'
+      - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/flowngs test
       - run: .venv/bin/python -m pytest -q --tb=short

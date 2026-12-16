@@ -5,7 +5,7 @@ All lattice arrays use FFT order. Energies include the polaron shift, exclude
 phonon zero-point energy and do not subtract a chemical potential.
 """
 
-from copy import replace
+from ..._compat import replace
 from dataclasses import dataclass
 
 import jax
@@ -47,6 +47,13 @@ class State(VariationalState):
         return jnp.sum(
             bosons.mode_entropy(self.D_b) + 2 * fermions.mode_entropy(2 * q_norm)
         )
+
+    def is_pure(self):
+        return self.D_b is None
+
+    @property
+    def needs_retraction(self) -> bool:
+        return self.D_b is None
 
     def is_mixed_interior(self):
         return self.D_b is not None and jnp.all(self.D_b > 0)

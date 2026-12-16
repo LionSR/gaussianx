@@ -1,6 +1,6 @@
 """Phase-space translations controlled by one fermionic occupation."""
 
-from copy import replace
+from .._compat import replace
 from dataclasses import dataclass, field
 
 import jax
@@ -25,6 +25,7 @@ class ConditionalWeyl(Unitary):
 
     w: Array
     orbital: int = field(metadata={"static": True})
+    complex_frame = True
 
     def density_moments(self, reference):
         """Pull back the density, hopping and phonon moments of DensityPhonon.

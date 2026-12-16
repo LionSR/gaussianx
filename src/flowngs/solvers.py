@@ -75,7 +75,7 @@ def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
     )
 
 
-_newton = jax.jit(newton, static_argnums=0, static_argnames=("atol", "max_steps"))
+_newton = jax.jit(newton, static_argnums=0, static_argnames=("max_steps", "restart"))
 
 
 def root(fun, x0, *args, atol: float, max_steps: int):
@@ -83,6 +83,14 @@ def root(fun, x0, *args, atol: float, max_steps: int):
 
     Pass a stable callable, so that repeated calls reuse one compilation.
     """
+    if atol < 1e-6 and not jax.config.jax_enable_x64:
+        import warnings
+
+        warnings.warn(
+            f"solvers.root called with atol={atol:.1e} in float32; enable x64 for tight tolerances.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     x, steps, residual = _newton(fun, x0, *args, atol=atol, max_steps=max_steps)
     if not residual <= atol:
         raise RuntimeError(f"Newton: residual={residual:.3g} after {steps} steps")

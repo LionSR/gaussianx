@@ -6,7 +6,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..models import impurity, polaron
-from ..vqs import Coherent, NonGaussian
+from ..vqs import Coherent, TransformedState
 
 
 class SpinBoson(NamedTuple):
@@ -72,8 +72,27 @@ class InFrame(NamedTuple):
 
     hamiltonian: object
     transformation: object
-    sector = "bose_fermi"
-    complex_frame = True
+
+    @property
+    def sector(self):
+        return (
+            getattr(self.transformation, "reference_sector", None)
+            or self.hamiltonian.sector
+        )
+
+    @property
+    def complex_frame(self) -> bool:
+        return bool(
+            getattr(self.transformation, "complex_frame", False)
+            or getattr(self.hamiltonian, "complex_frame", False)
+        )
+
+    @property
+    def pure_only(self) -> bool:
+        return bool(
+            getattr(self.hamiltonian, "pure_only", False)
+            or not getattr(self.transformation, "is_unitary", True)
+        )
 
     def energy(self, state):
-        return self.hamiltonian.energy(NonGaussian(state, self.transformation))
+        return self.hamiltonian.energy(TransformedState(state, self.transformation))

@@ -1,8 +1,10 @@
-# Reproducing the three papers
+# Reproducing the papers
 
 Use Python 3.14 and `uv pip install -e '.[benchmarks]'` at the repository root. Start with [one state, several methods](methods/compare.py). The core library needs JAX with Equinox, Optimistix, Lineax and Optax; the scripts that read published figures (`digitize.py`) also need `.[digitize]`, which adds SciPy. The table distinguishes a direct comparison with published data from a calculation at the paper's parameters. A small residual establishes stationarity, not a global optimum.
 
 **Independent external benchmark:** [fixed-sector Hubbard trial states and a reconstruction of six NeuralHubbard measurements](hubbard/README.md).
+
+**Cross-system reuse demonstrations:** [Study A (Holstein), Study B (spins & cross-statistics), and three independent comparisons](reuse/README.md) ([Study A](reuse/study_a_holstein.pdf), [Study B](reuse/study_b_spins.pdf), [Comparisons](reuse/comparisons.pdf)).
 
 Other numerical checks: [moving conditional displacement](moving_frame/README.md), [Fermix versus PFAPACK](pfaffian/README.md), and [lrux local determinant and Pfaffian updates](pfaffian/UPDATES.md). These test components, not complete paper reproductions.
 
@@ -34,6 +36,62 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | 2, S3 | [Paired Jordan–Wigner strings by one Pfaffian](ions/README.md#jordanwigner-strings-in-paired-states); [optimized Slater and paired states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv) | Stiff chain at strong coupling agrees within one pixel. At $F_z\le2.8$ our energy lies below both published curves. The soft chain is $0.03$ above the published NGS, unexplained. Phase boundaries only as one crossing at $N=24$, $48$ and $96$ (4.62 and 2.68 against the quoted 4.5 and 2.6); no scan to 400 sites. |
 | 3, S4–S5 | [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf) | Three of four printed DMRG phonon numbers are reproduced; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) are not. DMRG values are quoted from the paper; none were computed. |
 | S6 | — | Domain-wall widths and their size scaling are not computed. |
+
+## Guaita et al., [Gaussian TDVP for the Bose–Hubbard model](https://arxiv.org/abs/1907.04837)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1, 4 | [Ground-state energies and fixed-$n=1$ Higgs gap](bose_hubbard/README.md) ([Fig. 1](bose_hubbard/fig1_ground_energy.pdf), [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf)) via canonical fixed-density $O(N)$ Bloch solver across 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$) | Fig. 1 variational ordering ($E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$) and inset anchor ($U=1, \mu=4$: $-18, -19.2629, -19.5640$) match. In Fig. 4, the exact normalized $k=0$ TDVP eigenvalue at 1D $N=101, 1/U=5000$ is $0.6693$ (continuum edge $2E_0/U = 0.5406$, Eq. (15) asymptote $0.5411$), whereas the paper's Appendix E drops the $1/\sqrt{2}$ self-paired $q=0$ normalization factor and plateaus near $0.7807$; both exact curves are plotted. |
+| 2–3, 5–8 | [$O(N)$ $5\times 5$ secular dispersion, 3-moment Woodbury spectral functions, and $h$-skew Krylov Beliaev survival](bose_hubbard/dispersion_and_spectra.py) ([Figs. 2–3](bose_hubbard/fig2_3_dispersion.pdf), [Figs. 5–6](bose_hubbard/fig5_6_spectra.pdf), [Figs. 7–8](bose_hubbard/fig7_8_merge_beliaev.pdf)) up to 3D $41^3 = 68{,}921$ sites, plus [finite-$T$ thermal Landau scattering](bose_hubbard/fig_thermal_extension.pdf) | All 1D/2D/3D dispersions, Goldstone–continuum merging at $U=0.01$ ($2\pi k/N \in [0.271\pi, 0.711\pi]$), and real-time Beliaev damping ($t\in[0,500]$, verified to $2\times 10^{-13}$ against exact $504\times 504$ BdG diagonalization) are reproduced. In Fig. 6, $\chi_{nn}(k=0,z) \equiv 0$ identically by global $\mathrm{U}(1)$ Ward identity ($<4.3\times 10^{-13}$ at $41^3$); we plot $Z_0^{\mathrm{kinetic}}(\omega)$ alongside $Z_{k_1}^{\mathrm{density}}(\omega)$ and annotate the exact $k=0$ Ward bound. |
+
+## Hackl et al., [variational geometry of closed quantum systems](https://arxiv.org/abs/2004.01015)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 4 (Ex. 20) | [Non-Kähler Lagrangian, McLachlan, and energy-constrained McLachlan dynamics](geometry/README.md) ([phase portraits](geometry/fig4_principles.pdf), [diagnostics & Berry phase](geometry/fig4_diagnostics.pdf)) with independent 256-dim Fock-space audit | `flowngs.geometry.project_flow` matches exact closed-form $e^{t K_1}, e^{t K_2}$ to $1.5\times 10^{-13}$ and Fock space to $10^{-10}$–$10^{-16}$. Documents six verified errata in `2004.01015` (including swapped Lagrangian/McLachlan labels in Eqs. (274)–(275) and `figure4.pdf`, $\phi\leftrightarrow 2\phi$, $r\to -r$, $P_{\mathrm{obs}}$ vs $P_{\mathrm{orth}}$, and $\sinh(2\phi)\to\sinh(2r)$ in Eq. (277)). |
+| Sec. IV.B–C | [4D partially Kähler 3-way divergence (`lagrangian` vs `mclachlan` vs `kahlerized`) and tangent/projected/quasiparticle spectra + $\chi_{xx}(z)$](geometry/kahlerized_and_modes.pdf) | Independent extension illustrating nontrivial `kahlerized` dynamics (which freezes on 2D Fig. 4), $\mathrm{GL}(4)$ coordinate invariance, and weak-kick real-time verification of `flow_susceptibility`. |
+
+## Schindler et al., [Quantum Sherrington–Kirkpatrick model](https://arxiv.org/abs/2204.02923) & Guaita et al., [generalized coherent states](https://arxiv.org/abs/2012.12162)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1–5, S1 | [Pole-free Chart B Schur natural-gradient solver and spin-1 Monte Carlo Rényi-2 estimator](qsk/README.md) ([Fig. 1](qsk/fig1_energy.pdf), [Fig. 2](qsk/fig2_chi_sg.pdf), [Figs. 3–4](qsk/fig3_4_entropy.pdf), [Fig. 5, S1 & thermal Chart B](qsk/fig5_finite_h_and_thermal.pdf)) across $N=8$–$200$, plus [GPU Slurm script](qsk/submit_tqo.slurm) | Reproduces $5.8\times$–$6.8\times$ energy-error reduction at $N=8,12$, PT2 energy gain $(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N \to J^2/(8g)$ to $N=100$, shift of $\chi_{\mathrm{sg}}/N$ kink from $g_c^{\mathrm{CS}}=2J$ to $g_c^{\mathrm{GCS}}\approx 1.5J$, $C(N)$ peak sharpening, finite-$h$ crossover, $M_x$, and bonus Fixed-Ancilla Thermal Chart B ($F_{\mathrm{ED}}\le F_{\mathrm{TB}}\le F_{\mathrm{CS}}$ on all 432 solves). Local CPU run uses $N\le 100$ for QSK (64–8 realizations) and $N\le 200$ for random WGS; full $N=200$, 1000-sample sweeps require GPU (`submit_tqo.slurm`). Documents the random WGS variance discrepancy: plotted Fig. 3 bottom matches GOE $\mathrm{Var}=1/(2N)$ ($C=0.0874$ bits/spin) rather than text Eq. (534) $\mathrm{Var}=1/N$ ($C=0.1691$); both ensembles are reported. (`2012.12162` is purely analytical with no numerical data figures.) |
+
+## Sala et al., [1+1D U(1) and SU(2) lattice gauge theories](https://arxiv.org/abs/1805.05190) ([Lattice 2018](https://arxiv.org/abs/1811.04899))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Table I, 1–6 | [U(1) Schwinger & two-charge parity-decoupled SU(2) LGT](lgt/README.md) ([Fig. 1](lgt/fig1_u1_potential.pdf), [Figs. 2–3](lgt/fig2_3_u1_dynamics.pdf), [Fig. 4](lgt/fig4_su2_static.pdf), [Fig. 5](lgt/fig5_su2_correlations.pdf), [Fig. 6](lgt/fig6_su2_dynamics.pdf)) via `Schwinger1D`, `SU2Gauge1D`, and `models.lgt` | All 6 rows of Table I ($N=40$ SU(2) vacuum) match published Gaussian energies to 4–5 digits (`-64.25595` vs `-64.2559` through `-36.11396` vs `-36.1139`). U(1) static potential runs up to $N=640$ ($x=400$), Figs. 2–3 & Fig. 6 run at full $N=100, t\in[0,30]$ (Fig. 3d $\max|\langle L_n\rangle|=1.3493$ vs `1.35`; Fig. 5 $\sum C_{\mathrm{dyn}}^\alpha=-0.750000$). MPS comparison curves are quoted anchors from `1805.05190`, not recomputed. |
+
+## Ashida / Wei / Shi et al., parity-decoupled quantum impurities ([1801.05825](https://arxiv.org/abs/1801.05825), [1802.03861](https://arxiv.org/abs/1802.03861), [2501.05562](https://arxiv.org/abs/2501.05562), [1904.00932](https://arxiv.org/abs/1904.00932))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Kondo QPT, quench, SC-YSR & Anderson | [Normal Kondo, superconducting-bath YSR, and pure Anderson](parity_impurity/README.md) ([QPT & Bethe Ansatz](parity_impurity/fig1_kondo_qpt_and_bethe.pdf), [quench & crossover](parity_impurity/fig2_kondo_quench.pdf), [1D/2-lead SC YSR & $\pi$-shift](parity_impurity/fig3_sc_kondo_ysr.pdf), [Anderson correlations & spectrum](parity_impurity/fig4_anderson_parity.pdf)) via `SpinParityDecoupling`, `AndersonParity`, and `models.kondo_parity` | 1D chains use $L=61\text{--}100$ (vs $L=200\text{--}400$ in papers) and 1D SC $N=61\text{--}71$ (2D $41\times 41$ and moving-polaron $g>0$ THz-STM are not run). Reproduces anisotropic QPT anchors, $\Sigma_\chi = -0.749$, Bethe Ansatz $m(h_z/T_K)$, easy-plane dip `-0.2054` at $t=1.50$, SC global $\pi$-shift & dual $\pi/0$ junction, and Anderson 3-peak Kondo spectrum; documents lower-energy $\pi$-kink soliton singlet at $U=3.2$ vs `2501`'s reflection-even branch. |
+
+## Christianen, Cirac & Schmidt, continuum Bose polarons & Efimov physics ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Table I, 2–4, 6–9 (`2108`); 9–12 (`2306`) | [Spherical-wave LLP Bose polaron, Efimov clusters & Landau phase diagram](bose_polaron/README.md) ([Table I & clusters](bose_polaron/fig1_efimov_and_clusters.pdf), [Li–Cs phase maps](bose_polaron/fig2_polaron_phase_map.pdf), [cuts & Li–Na](bose_polaron/fig3_polaron_cuts_and_lina.pdf), [beyond-Bogoliubov Landau model](bose_polaron/fig4_beyond_bogoliubov_phase.pdf)) via `models.bose_polaron` | All 6 atomic species of `2108.03175` Table I match to `0.07%–0.70%` (`Er -5.197`, `Cs -5.685`, `Rb -6.904`, `K -11.115`, `Na -18.948`, `7Li -134.06`). `2306.09075` reproduces the Sec. 6 analytical Landau phase diagram (critical endpoint `(0.837, -0.102)` vs `~(0.85, -0.100)`, documenting 3 TeX typos); full multi-Gaussian-basis beyond-Bogoliubov 4-center $V_{BB}$ runs (`2306` Figs. 1–8) are not included. |
+
+## Ashida et al., bosonic Kondo / Rydberg central spin ([1905.08523](https://arxiv.org/abs/1905.08523), [1905.09615](https://arxiv.org/abs/1905.09615))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| App. Fig. 1, Figs. 1–5 | [Rydberg $^{87}\mathrm{Rb}(87s)$ bath, Ramsey spectra, $\sqrt{\rho}$ scaling & $m\to\infty$ MC](boson_kondo/README.md) ([bath & Ramsey](boson_kondo/fig1_rydberg_bath_and_ramsey.pdf), [mobile vs static MC](boson_kondo/fig2_mobile_vs_static.pdf), [autocorrelation & scaling](boson_kondo/fig3_autocorr_and_scaling.pdf), [Fock ED & App. A ground state](boson_kondo/fig4_validation_and_ground.pdf)) via `BosonParityDecoupling`, `BosonKet`, and `models.boson_kondo` | Bound states `(-21.41, -13.70, -3.77)` kHz match `(-21.5, -13.1, -3.8)` kHz; static $m\to\infty$ plateaus `0.128, 0.254, 0.524` match `0.11, 0.25, 0.52`; XXZ/SU(2) precession slope ratio `1.441` matches $\sqrt{2}$. Uses $N_b=28$ modes (vs 80) and analytical O'Malley $a_{T,S}(k)$ rather than external $e$-Rb phase-shift tables; documents `1905.09615` Eq. (7) factor-of-2 typo and App. C penalty scaling. |
+
+## Dolgirev / Qu et al., 1D & 2D LLP Fermi polarons ([2008.02416](https://arxiv.org/abs/2008.02416), [2209.10998](https://arxiv.org/abs/2209.10998))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1, 3–6, 8 (`2008`); 1–3, 5–6 (`2209`) | [1D McGuire BA, RPA collective mode, Ramsey & 2D polaron–molecule transition](fermi_polaron/README.md) ([1D dispersion & RPA](fermi_polaron/fig1_1d_dispersion_and_rpa.pdf), [1D correlations & Ramsey](fermi_polaron/fig2_1d_correlations_and_ramsey.pdf), [2D crossing & residues](fermi_polaron/fig3_2d_polaron_molecule.pdf), [2D Ramsey & molecular RF](fermi_polaron/fig4_2d_ramsey_rf.pdf)) via `models.fermi_polaron` | 1D dispersion matches exact McGuire Bethe Ansatz to `0.6%–1.0%`; RPA collective peak at `0.720` matches `0.71`; 2D radial equal-mass crossing at `x_c = 2.232` (`E = -0.352 E_F`, $\delta_p = k_F/40$) matches `2.2` (`-0.35 E_F`), catching printed Eq. (13) exchange sign typo; 2D heavy-impurity Cartesian grid uses `k_lam=4 k_F, dp=k_F/6` (`x_c = 1.59` vs `1.37` at finer grid). |
+
+## Wang et al., Hubbard–Holstein NGSED & TD-NGSED ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 2–3, 5–6, 8–9 (`1910`); 2–5 (`2101`) | [Alternating Lanczos–phonon NGSED & Kählerized TD-NGSED](ngsed/README.md) ([Fock ED & Holstein](ngsed/fig1_validation_and_holstein.pdf), [HH phase diagram](ngsed/fig2_hh_phase_diagram.pdf), [Fig. 5 benchmark & pump dynamics](ngsed/fig3_td_ngsed_pump.pdf)) via `ExactKet`, `WeylLangFirsov`, `geometry.krylov`, and `models.ngsed` | Reproduces `2101.03495` Fig. 5's exact 8-site tilted benchmark ($S(\pi,\pi): 3.558 \to 2.936$), exact 4-mode Fock ED to `< 1e-13`, AFM boundary shift below $u=2\lambda$, and doped light-driven CDW melting (`-41.7%`) + $d$-wave pairing enhancement (`+113%`) with suppressed coherence length. Equilibrium/doped phase maps run on 8-site tilted (plus 10-site check) rather than supercomputer $4\times 4$ ($D > 10^8$). |
 
 ## From the original FlowNGS research
 

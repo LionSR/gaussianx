@@ -1,0 +1,175 @@
+"""Layer-0 numerical quadrature rules for continuum radial/momentum discretizations.
+
+Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
+  - `gauss_legendre(n, a, b)`
+  - `log_gauss_legendre(n, k_min, k_max, *, shift=0.0)`
+  - `composite_gauss_legendre(breakpoints, counts)`
+  - `uniform_midpoint(n, a, b)`
+  - `gauss_hermite(n, *, normalized=False)`
+
+Layer-0 purity: imports ONLY stdlib and `numpy`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+import math
+
+import numpy as np
+
+
+@dataclass(frozen=True, slots=True)
+class QuadratureGrid:
+    """Immutable 1D quadrature rule `(nodes, weights)` on `domain = (a, b)`."""
+
+    nodes: np.ndarray
+    weights: np.ndarray
+    domain: tuple[float, float]
+
+    @property
+    def n_points(self) -> int:
+        """Number of quadrature nodes."""
+        return int(self.nodes.shape[0])
+
+    @classmethod
+    def gauss_legendre(cls, n: int, a: float = 0.0, b: float = 1.0) -> "QuadratureGrid":
+        """Single-panel `n`-point Gauss–Legendre quadrature on `[a, b]`."""
+        n_int = int(n)
+        a_f, b_f = float(a), float(b)
+        if n_int < 1:
+            raise ValueError(f"Require n >= 1, got {n}.")
+        if not (b_f > a_f):
+            raise ValueError(f"Require b > a, got domain ({a_f}, {b_f}).")
+        u, w = np.polynomial.legendre.leggauss(n_int)
+        half = 0.5 * (b_f - a_f)
+        mid = 0.5 * (a_f + b_f)
+        nodes = half * u + mid
+        weights = half * w
+        return cls(
+            nodes=np.asarray(nodes, dtype=np.float64),
+            weights=np.asarray(weights, dtype=np.float64),
+            domain=(a_f, b_f),
+        )
+
+    @classmethod
+    def log_gauss_legendre(
+        cls,
+        n: int,
+        k_min: float,
+        k_max: float,
+        *,
+        shift: float = 0.0,
+    ) -> "QuadratureGrid":
+        """Exponentially graded Gauss–Legendre quadrature on `[k_min, k_max]`.
+
+        Uses the smooth exponential coordinate map
+            k(t) = shift + (k_min - shift) * exp(alpha * t),   t ∈ [0, 1],
+        with `alpha = log((k_max - shift) / (k_min - shift))` and `shift < k_min < k_max`.
+        Setting `k_min = 0.0, k_max = cutoff, shift = -k_scale` yields the infrared-resolving
+        map `k(t) = cutoff * (exp(alpha * t) - 1) / (exp(alpha) - 1)` on `[0, cutoff]`.
+        """
+        n_int = int(n)
+        lo, hi, sh = float(k_min), float(k_max), float(shift)
+        if n_int < 1:
+            raise ValueError(f"Require n >= 1, got {n}.")
+        if not (hi > lo):
+            raise ValueError(f"Require k_max > k_min, got ({lo}, {hi}).")
+        s0 = lo - sh
+        if not (s0 > 0.0):
+            raise ValueError(f"Require shift < k_min for log_gauss_legendre, got shift={sh}, k_min={lo}.")
+        s1 = hi - sh
+        alpha = math.log(s1 / s0)
+        u, w = np.polynomial.legendre.leggauss(n_int)
+        t = 0.5 * (u + 1.0)
+        wt = 0.5 * w
+        # k(t) = lo + s0 * (exp(alpha * t) - 1) avoids cancellation near lo = 0 and overflow
+        span = hi - lo
+        scale = span / math.expm1(alpha) if alpha < 700.0 else s0
+        nodes = lo + scale * np.expm1(alpha * t)
+        dk_dt = scale * alpha * np.exp(alpha * t)
+        weights = wt * dk_dt
+        return cls(
+            nodes=np.asarray(nodes, dtype=np.float64),
+            weights=np.asarray(weights, dtype=np.float64),
+            domain=(lo, hi),
+        )
+
+    @classmethod
+    def composite_gauss_legendre(
+        cls,
+        breakpoints: Sequence[float],
+        counts: Sequence[int] | int,
+    ) -> "QuadratureGrid":
+        """Composite Gauss–Legendre quadrature over adjacent panels defined by `breakpoints`."""
+        bps = [float(x) for x in breakpoints]
+        if len(bps) < 2:
+            raise ValueError("Require at least 2 breakpoints.")
+        for lo, hi in zip(bps[:-1], bps[1:]):
+            if not (hi > lo):
+                raise ValueError(f"Breakpoints must be strictly increasing, got {bps!r}.")
+
+        n_panels = len(bps) - 1
+        if isinstance(counts, int):
+            panel_counts = [int(counts)] * n_panels
+        else:
+            panel_counts = [int(c) for c in counts]
+            if len(panel_counts) != n_panels:
+                raise ValueError(
+                    f"Expected {n_panels} panel counts for {len(bps)} breakpoints, got {len(panel_counts)}."
+                )
+        if any(c < 1 for c in panel_counts):
+            raise ValueError(f"All panel node counts must be >= 1, got {panel_counts!r}.")
+
+        rule_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        ks: list[np.ndarray] = []
+        ws: list[np.ndarray] = []
+        for lo, hi, cnt in zip(bps[:-1], bps[1:], panel_counts):
+            if cnt not in rule_cache:
+                rule_cache[cnt] = np.polynomial.legendre.leggauss(cnt)
+            u, w = rule_cache[cnt]
+            ks.append(0.5 * (hi - lo) * u + 0.5 * (hi + lo))
+            ws.append(0.5 * (hi - lo) * w)
+
+        return cls(
+            nodes=np.asarray(np.concatenate(ks), dtype=np.float64),
+            weights=np.asarray(np.concatenate(ws), dtype=np.float64),
+            domain=(bps[0], bps[-1]),
+        )
+
+    @classmethod
+    def uniform_midpoint(cls, n: int, a: float = 0.0, b: float = 1.0) -> "QuadratureGrid":
+        """Uniform `n`-point midpoint rule on `[a, b]`."""
+        n_int = int(n)
+        a_f, b_f = float(a), float(b)
+        if n_int < 1:
+            raise ValueError(f"Require n >= 1, got {n}.")
+        if not (b_f > a_f):
+            raise ValueError(f"Require b > a, got domain ({a_f}, {b_f}).")
+        h = (b_f - a_f) / n_int
+        nodes = a_f + (np.arange(n_int, dtype=np.float64) + 0.5) * h
+        weights = np.full((n_int,), h, dtype=np.float64)
+        return cls(nodes=nodes, weights=weights, domain=(a_f, b_f))
+
+    @classmethod
+    def gauss_hermite(cls, n: int, *, normalized: bool = False) -> "QuadratureGrid":
+        """Physicists' `n`-point Gauss–Hermite quadrature on `(-∞, ∞)`.
+
+        With `normalized=False` (default), weights integrate against `exp(-x²)` with
+        `sum(weights) == sqrt(π)`. With `normalized=True`, weights are divided by `sqrt(π)`
+        so `sum(weights) == 1`.
+        """
+        n_int = int(n)
+        if n_int < 1:
+            raise ValueError(f"Require n >= 1, got {n}.")
+        nodes, weights = np.polynomial.hermite.hermgauss(n_int)
+        if normalized:
+            weights = weights / math.sqrt(math.pi)
+        return cls(
+            nodes=np.asarray(nodes, dtype=np.float64),
+            weights=np.asarray(weights, dtype=np.float64),
+            domain=(-math.inf, math.inf),
+        )
+
+
+__all__ = ["QuadratureGrid"]

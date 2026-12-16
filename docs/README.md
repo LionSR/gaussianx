@@ -16,10 +16,20 @@ Direct dotted module paths changed during development:
 
 | Previous direct module | Current direct module |
 |---|---|
-| `flowngs.bosons`, `fermions`, `wick`, `overlap`, `fermion_overlap` | under `flowngs.gaussian` |
-| `flowngs.holstein`, `polaron`, `impurity`, `ions` | under `flowngs.models` |
-| `flowngs.response`, `spectra`, `coexistence` | under `flowngs.observable` |
+| `flowngs.bosons`, `fermions`, `wick`, `overlap`, `fermion_overlap`, `boson_twist`, `fermion_twist` | under `flowngs.gaussian` |
+| `flowngs.holstein`, `bose_hubbard`, `qsk`, `lgt`, `kondo_parity`, `bose_polaron`, `boson_kondo`, `fermi_polaron`, `ngsed`, `polaron`, `impurity`, `ions` | under `flowngs.models` |
+| `flowngs.response`, `low_rank`, `entanglement`, `spectra`, `coexistence`, `tangent` | under `flowngs.observable` (`linear_response` is a compatibility alias of `response`) |
+| `flowngs.geometry`, `flowngs.group` | Decoupled non-Kähler geometry engine (`real_chart`, `TangentGeometry`, `project_flow`, `krylov`, `spin_cartan`) and compact Lie-group helpers (`su2`, `sun`) |
 | `flowngs.transformations` | Public functions and frame classes keep their names in this package. |
+
+## Automatic API documentation
+
+API reference pages are generated automatically from `src/flowngs/` docstrings via `mkdocs` + `mkdocs-gen-files` + `mkdocstrings` ([`mkdocs.yml`](../mkdocs.yml), [`docs/gen_ref_pages.py`](gen_ref_pages.py), and CI workflow [`.github/workflows/docs.yml`](../.github/workflows/docs.yml)):
+
+~~~sh
+uv pip install -e '.[docs]'
+.venv/bin/mkdocs serve
+~~~
 
 Use `from flowngs.models.holstein import two_sublattice` for the Bloch
 calculation. Older scripts using `from flowngs import two_sublattice`

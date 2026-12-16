@@ -13,6 +13,7 @@ class VariationalState:
     """
 
     __slots__ = ()
+    needs_retraction: bool = False
 
     @property
     def parameters(self) -> dict[str, object]:

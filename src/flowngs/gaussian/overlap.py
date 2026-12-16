@@ -38,19 +38,33 @@ def _width(Gamma_b):
 
 
 @jax.custom_jvp
-def _logdet(M):
+def _continuous_logdet(M):
     # Re M = LLᵀ > 0. Continue from Im M = 0 *before* summing phases.
-    L = jnp.linalg.cholesky(M.real)
+    L = jnp.linalg.cholesky(0.5 * (M.real + M.real.mT))
     W = solve_triangular(L, M.imag, lower=True)
     C = solve_triangular(L, W.mT, lower=True)
+    C = 0.5 * (C + C.mT)
     return _logdet_cholesky(L) + jnp.log(1 + 1j * jnp.linalg.eigvalsh(C)).sum(axis=-1)
 
 
-@_logdet.defjvp
-def _logdet_jvp(primals, tangents):
+@_continuous_logdet.defjvp
+def _continuous_logdet_jvp(primals, tangents):
     # The differential is regular even at repeated eigenvalues (e.g. vacuum).
     (M,), (dM,) = primals, tangents
-    return _logdet(M), jnp.linalg.trace(jnp.linalg.solve(M, dM))
+    val = _continuous_logdet(M)
+    return val, jnp.linalg.trace(jnp.linalg.solve(M, dM)).astype(val.dtype)
+
+
+def continuous_logdet(M: Array) -> Array:
+    """Continuous complex log det(M) for complex symmetric M with Re M ≻ 0.
+
+    Branches are continued continuously from Im M = 0 before summing phases,
+    avoiding branch cuts across Re(det) < 0. Smooth to all orders at Im M = 0.
+    """
+    return _continuous_logdet(jnp.asarray(M, jnp.result_type(M, 1j)))
+
+
+_logdet = continuous_logdet
 
 
 def _dot(a, b):

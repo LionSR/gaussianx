@@ -1,19 +1,16 @@
-"""Pfaffians whose first derivatives stay exact where the Pfaffian vanishes.
+"""Pfaffians and adjugates with exact division-free derivatives through order 3.
 
-A congruence T = M A Mᵀ with tridiagonal T and det M = ±1 gives
-Pf A = det M · t₀ t₂ t₄ ⋯ for the superdiagonal t of T, and the gradient is
-the Pfaffian adjugate G(A) = det M · Mᵀ G(T) M. For a tridiagonal matrix
-G(T) = Pf(T) T⁻¹ is a table of products of entries of t, so no division by
-the Pfaffian occurs.
+A pivoted 2×2 skew congruence L A Lᵀ = ⨁_j t_j σ₂ (det L = ±1) reduces any
+real or complex skew matrix — of any rank, including exact zero pivots — to
+decoupled 2×2 blocks. Holding L frozen gives exact, division-free Taylor
+differentials of Pf(A) through degree 3 (and of the adjugate G(A) = Pf(A) A⁻¹
+through degree 2) using pure prefix/suffix products, with O(n³) work and O(n²)
+storage (no reverse-AD scan tape).
 
-Real matrices on the CPU use Householder reflections from LAPACK. Complex
-matrices and other backends use pivoted Parlett–Reid elimination, in which a
-column that is already zero is left alone instead of dividing by its zero
-pivot.
-
-Work is O(n³) and storage O(n²) per matrix. First derivatives hold at any
-rank; second derivatives differentiate the elimination itself, on every
-path, and are not certified at a zero pivot.
+Real primal evaluations on CPU use LAPACK Hessenberg/Householder reflections
+via `lax.platform_dependent`; all derivatives and complex/accelerator paths
+use the frozen-congruence rules via `@jax.custom_jvp` (supporting both forward
+`jacfwd`/`linearize` and reverse `grad`/`vjp`).
 """
 
 from functools import partial
@@ -23,37 +20,8 @@ import jax.numpy as jnp
 from jax import Array, lax
 
 
-def _tridiagonalize(A: Array) -> tuple[Array, Array, Array]:
-    """Return the superdiagonal of T = M A Mᵀ, M and det M for one skew matrix."""
-    n = A.shape[-1]
-    index = jnp.arange(n)
-
-    def eliminate(carry, k):
-        A, M, sign = carry
-        p = jnp.argmax(jnp.where(index > k, jnp.abs(A[:, k]), -1.0))
-        swap = index.at[k + 1].set(p).at[p].set(k + 1)
-        A, M = A[swap][:, swap], M[swap]
-        sign = jnp.where(p == k + 1, sign, -sign)
-        pivot = A[k + 1, k]
-        # A zero pivot is the largest entry: the column needs no elimination.
-        tau = jnp.where(
-            (index > k + 1) & (pivot != 0), A[:, k] / jnp.where(pivot == 0, 1, pivot), 0
-        )
-        A = A - jnp.outer(tau, A[k + 1]) - jnp.outer(A[:, k + 1], tau)
-        return (A, M - jnp.outer(tau, M[k + 1]), sign), None
-
-    start = (A, jnp.eye(n, dtype=A.dtype), jnp.ones((), A.real.dtype))
-    (T, M, sign), _ = lax.scan(eliminate, start, jnp.arange(n - 2))
-    return jnp.diagonal(T, 1), M, sign
-
-
 def _reflect(A: Array) -> tuple[Array, Array, Array]:
-    """The same three results for a real matrix by Householder reflections.
-
-    LAPACK reduces A = Q H Qᵀ to Hessenberg form, which is tridiagonal for a
-    skew matrix, in level-3 operations: M = Qᵀ. Each reflector with τ ≠ 0 has
-    determinant −1.
-    """
+    """Tridiagonal Householder reduction for a real skew matrix on CPU."""
     H, taus = lax.linalg.hessenberg(A)
     Q = lax.linalg.householder_product(H[1:, :-1], taus)
     M = jnp.eye(A.shape[-1], dtype=A.dtype).at[1:, 1:].set(Q.T)
@@ -61,12 +29,7 @@ def _reflect(A: Array) -> tuple[Array, Array, Array]:
 
 
 def _tridiagonal_adjugate(t: Array) -> Array:
-    """Return Pf(T) T⁻¹ for skew tridiagonal T with superdiagonal t, without division.
-
-    Deleting rows and columns a < b leaves three decoupled chains, each of
-    which needs an even length: a even, b odd, and
-    ∂Pf/∂T_ab = ∏_{even k<a} t_k · ∏_{odd a<k<b} t_k · ∏_{even k>b} t_k.
-    """
+    """Return Pf(T) T⁻¹ for skew tridiagonal T with superdiagonal t, division-free."""
     n = t.size + 1
     k = jnp.arange(n - 1)
     one = jnp.ones(1, t.dtype)
@@ -84,41 +47,263 @@ def _tridiagonal_adjugate(t: Array) -> Array:
     return minors.T - minors
 
 
-def _parts(tridiagonalize, A: Array) -> tuple[Array, Array]:
-    """Pf A and its adjugate for one skew matrix."""
-    t, M, sign = tridiagonalize(A)
+def _parts_reflect_one(A: Array) -> tuple[Array, Array]:
+    t, M, sign = _reflect(A)
     return sign * jnp.prod(t[::2]), sign * (M.T @ _tridiagonal_adjugate(t) @ M)
 
 
-_SIGNATURE = "(n,n)->(),(n,n)"
-_eliminated = jnp.vectorize(partial(_parts, _tridiagonalize), signature=_SIGNATURE)
+def _skew_block_diag_one(A: Array) -> tuple[Array, Array, Array]:
+    """Pivoted 2×2 congruence L A Lᵀ = ⨁_j t_j [[0,1],[-1,0]], det L = sign."""
+    n = A.shape[-1]
+    m = n // 2
+    idx = jnp.arange(n)
+
+    def step(carry, p):
+        A_cur, L, sign = carry
+        k = 2 * p
+        mask = (idx[:, None] >= k) & (idx[None, :] > idx[:, None])
+        mags = jnp.where(mask, jnp.abs(A_cur), -1.0)
+        flat = jnp.argmax(mags)
+        i, j = flat // n, flat % n
+        has_piv = mags[i, j] > 0
+
+        def eliminate(args):
+            A_c, L_c, s_c = args
+            sw1 = idx.at[k].set(i).at[i].set(k)
+            A_c, L_c = A_c[sw1][:, sw1], L_c[sw1]
+            s_c = jnp.where(i == k, s_c, -s_c)
+            sw2 = idx.at[k + 1].set(j).at[j].set(k + 1)
+            A_c, L_c = A_c[sw2][:, sw2], L_c[sw2]
+            s_c = jnp.where(j == k + 1, s_c, -s_c)
+            d = A_c[k, k + 1]
+            safe_d = jnp.where(d == 0, 1.0, d)
+            after = idx > k + 1
+            u = jnp.where(after, -A_c[:, k + 1] / safe_d, 0.0)
+            v = jnp.where(after, A_c[:, k] / safe_d, 0.0)
+            rk, rk1, ck, ck1 = A_c[k], A_c[k + 1], A_c[:, k], A_c[:, k + 1]
+            A_c = (
+                A_c
+                + jnp.outer(u, rk)
+                + jnp.outer(v, rk1)
+                + jnp.outer(ck, u)
+                + jnp.outer(ck1, v)
+                + d * (jnp.outer(u, v) - jnp.outer(v, u))
+            )
+            L_c = L_c + jnp.outer(u, L_c[k]) + jnp.outer(v, L_c[k + 1])
+            return A_c, L_c, s_c
+
+        A_cur, L, sign = lax.cond(has_piv, eliminate, lambda x: x, (A_cur, L, sign))
+        return (A_cur, L, sign), A_cur[k, k + 1]
+
+    start = (A, jnp.eye(n, dtype=A.dtype), jnp.ones((), A.real.dtype))
+    (_, L, sign), t = lax.scan(step, start, jnp.arange(m))
+    return t, L, sign
+
+
+def _excl_prods_1_2(t: Array):
+    """Division-free complementary products c1[i] and c2[i,j] (zero on diagonal)."""
+    m = t.shape[0]
+    one = jnp.ones(1, dtype=t.dtype)
+    before = jnp.concatenate((one, jnp.cumprod(t)[:-1]))
+    after = jnp.concatenate((jnp.cumprod(t[::-1])[::-1][1:], one))
+    c1 = before * after
+    idx = jnp.arange(m)
+
+    def row_between(i):
+        vals = jnp.where(idx > i, t, 1)
+        cp = jnp.cumprod(vals)
+        shifted = jnp.concatenate((one, cp[:-1]))
+        return jnp.where(idx > i, shifted, 0)
+
+    between_u = jax.vmap(row_between)(idx)
+    c2_u = before[:, None] * between_u * after[None, :]
+    c2 = c2_u + c2_u.T
+    return c1, c2, before, between_u, after
+
+
+def _diag_blocks(diag_val: Array, dtype) -> Array:
+    """Embed 2×2 diagonal blocks [[0, -d_i], [d_i, 0]] without scatter ops."""
+    m = diag_val.shape[0]
+    J2 = jnp.array([[0.0, -1.0], [1.0, 0.0]], dtype=dtype)
+    return jnp.einsum("i,ij,ab->iajb", diag_val, jnp.eye(m, dtype=dtype), J2)
+
+
+def _adj_from_congruence(t: Array, L: Array, s: Array) -> tuple[Array, Array]:
+    c1, _, _, _, _ = _excl_prods_1_2(t)
+    L_ev, L_od = L[0::2], L[1::2]
+    G_A = s * ((L_od * c1[:, None]).T @ L_ev - (L_ev * c1[:, None]).T @ L_od)
+    return s * jnp.prod(t), G_A
+
+
+def _dG_T0(t: Array, F: Array) -> Array:
+    """Exact division-free 1st differential dG(T₀)[F] for T₀ = ⨁ t_i σ₂."""
+    m = t.shape[0]
+    n = 2 * m
+    _, c2, _, _, _ = _excl_prods_1_2(t)
+    Fb = F.reshape(m, 2, m, 2)
+    c2_ = c2[:, None, :, None]
+    dG_off = c2_ * jnp.stack(
+        [
+            jnp.stack([Fb[:, 1, :, 1], -Fb[:, 1, :, 0]], axis=-1),
+            jnp.stack([-Fb[:, 0, :, 1], Fb[:, 0, :, 0]], axis=-1),
+        ],
+        axis=1,
+    )
+    f_diag = jnp.diagonal(Fb[:, 0, :, 1])
+    return (dG_off + _diag_blocks(c2 @ f_diag, t.dtype)).reshape(n, n)
+
+
+def _d2G_T0(t: Array, F1: Array, F2: Array) -> Array:
+    """Exact division-free 2nd differential d²G(T₀)[F₁, F₂] (order-3 Pfaffian)."""
+    m = t.shape[0]
+    n = 2 * m
+    _, _, before, between_u, after = _excl_prods_1_2(t)
+    c3_u = (
+        before[:, None, None]
+        * between_u[:, :, None]
+        * between_u[None, :, :]
+        * after[None, None, :]
+    )
+    c3 = (
+        c3_u
+        + c3_u.transpose(0, 2, 1)
+        + c3_u.transpose(1, 0, 2)
+        + c3_u.transpose(1, 2, 0)
+        + c3_u.transpose(2, 0, 1)
+        + c3_u.transpose(2, 1, 0)
+    )
+    J2 = jnp.array([[0.0, 1.0], [-1.0, 0.0]], dtype=t.dtype)
+    F1b, F2b = F1.reshape(m, 2, m, 2), F2.reshape(m, 2, m, 2)
+    f1d, f2d = jnp.diagonal(F1b[:, 0, :, 1]), jnp.diagonal(F2b[:, 0, :, 1])
+    B_jk = (
+        jnp.outer(f1d, f2d)
+        + jnp.outer(f2d, f1d)
+        - (F1b[:, 0, :, 0] * F2b[:, 1, :, 1] + F2b[:, 0, :, 0] * F1b[:, 1, :, 1])
+        + (F1b[:, 0, :, 1] * F2b[:, 1, :, 0] + F2b[:, 0, :, 1] * F1b[:, 1, :, 0])
+    )
+    diag_val = 0.5 * jnp.einsum("ijk,jk->i", c3, B_jk)
+    c3_f2 = jnp.einsum("ijk,k->ij", c3, f2d)
+    c3_f1 = jnp.einsum("ijk,k->ij", c3, f1d)
+    term_a = F1b * c3_f2[:, None, :, None] + F2b * c3_f1[:, None, :, None]
+    F1J = jnp.einsum("iakd,dc->iakc", F1b, J2)
+    F2J = jnp.einsum("iakd,dc->iakc", F2b, J2)
+    term_b = -(
+        jnp.einsum("ijk,iakc,jbkc->iajb", c3, F1J, F2b)
+        + jnp.einsum("ijk,iakc,jbkc->iajb", c3, F2J, F1b)
+    )
+    P = term_a + term_b
+    d2G_off = jnp.stack(
+        [
+            jnp.stack([P[:, 1, :, 1], -P[:, 1, :, 0]], axis=-1),
+            jnp.stack([-P[:, 0, :, 1], P[:, 0, :, 0]], axis=-1),
+        ],
+        axis=1,
+    )
+    return (d2G_off + _diag_blocks(diag_val, t.dtype)).reshape(n, n)
+
+
+def _parts_block_one(A: Array) -> tuple[Array, Array]:
+    t, L, s = _skew_block_diag_one(A)
+    return _adj_from_congruence(t, L, s)
+
+
+_SIG_1 = "(n,n)->(),(n,n)"
+_SIG_2 = "(n,n),(n,n)->(),(n,n)"
+_SIG_4 = "(n,n),(n,n),(n,n),(n,n)->(),(n,n),(),(n,n)"
+
+_batched_reflect = jnp.vectorize(_parts_reflect_one, signature=_SIG_1)
+_batched_block = jnp.vectorize(_parts_block_one, signature=_SIG_1)
+
+
+def _d1_one(A: Array, dA: Array) -> tuple[Array, Array]:
+    t, L, s = _skew_block_diag_one(A)
+    F = L @ dA @ L.T
+    dG = s * (L.T @ _dG_T0(t, F) @ L)
+    _, G = _adj_from_congruence(t, L, s)
+    return 0.5 * jnp.sum(G.mT * dA), dG
+
+
+def _d1_jvp_one(A: Array, dA1: Array, dA2: Array, ddA1: Array):
+    t, L, s = _skew_block_diag_one(A)
+    F1, F2, Fd = L @ dA1 @ L.T, L @ dA2 @ L.T, L @ ddA1 @ L.T
+    dG1 = s * (L.T @ _dG_T0(t, F1) @ L)
+    dG2 = s * (L.T @ _dG_T0(t, F2) @ L)
+    _, G = _adj_from_congruence(t, L, s)
+    dval1 = 0.5 * jnp.sum(G.mT * dA1)
+    ddval = 0.5 * jnp.sum(dG2.mT * dA1) + 0.5 * jnp.sum(G.mT * ddA1)
+    ddG = s * (L.T @ (_d2G_T0(t, F1, F2) + _dG_T0(t, Fd)) @ L)
+    return dval1, dG1, ddval, ddG
+
+
+_batched_d1 = jnp.vectorize(_d1_one, signature=_SIG_2)
+_batched_d1_jvp = jnp.vectorize(_d1_jvp_one, signature=_SIG_4)
+
+
+def _primal_parts(A: Array) -> tuple[Array, Array]:
+    if jnp.isrealobj(A):
+        return lax.platform_dependent(
+            A, cpu=_batched_reflect, default=_batched_block
+        )
+    return _batched_block(A)
 
 
 @jax.custom_jvp
-def _reflected(A):
-    return jnp.vectorize(partial(_parts, _reflect), signature=_SIGNATURE)(A)
+def _pf_adj_d1(A: Array, dA: Array) -> tuple[Array, Array]:
+    return _batched_d1(A, dA)
 
 
-# LAPACK's reduction has no derivative rule: differentiate the elimination.
-_reflected.defjvp(lambda primals, tangents: jax.jvp(_eliminated, primals, tangents))
+@_pf_adj_d1.defjvp
+def _pf_adj_d1_jvp(primals, tangents):
+    A, dA1 = primals
+    dA2, ddA1 = tangents
+    dval1, dG1, ddval, ddG = _batched_d1_jvp(A, dA1, dA2, ddA1)
+    return (dval1, dG1), (ddval, ddG)
 
 
+@jax.custom_jvp
 def _batched_parts(A: Array) -> tuple[Array, Array]:
-    # The Hessenberg reduction exists for real matrices on the CPU only.
-    lapack = jnp.isrealobj(A) and jax.default_backend() == "cpu"
-    return (_reflected if lapack else _eliminated)(A)
+    return _primal_parts(A)
+
+
+@_batched_parts.defjvp
+def _batched_parts_jvp(primals, tangents):
+    (A,), (dA,) = primals, tangents
+    return _batched_parts(A), _pf_adj_d1(A, dA)
 
 
 @jax.custom_jvp
-def _pf(A):
+def _pf(A: Array) -> Array:
     return _batched_parts(A)[0]
 
 
 @_pf.defjvp
 def _pf_jvp(primals, tangents):
-    value, G = _batched_parts(*primals)
+    (A,), (dA,) = primals, tangents
+    value, G = _batched_parts(A)
     # d Pf = ½ tr(G dA): each independent entry appears twice in a skew dA.
-    return value, jnp.sum(G.mT * tangents[0], axis=(-2, -1)) / 2
+    return value, jnp.sum(G.mT * dA, axis=(-2, -1)) / 2
+
+
+def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
+    """Return (Pf(A), G(A)) for skew matrix A (upper triangle read), exact to order 2.
+
+    G(A) = Pf(A) A⁻¹ satisfies d Pf(A) = ½ tr(G(A)ᵀ dA) and stays exact and
+    division-free at every rank, including Pf(A) = 0. Certified through 2nd
+    derivatives (3rd derivatives of Pf) for both forward and reverse JAX AD.
+    """
+    n = A.shape[-1]
+    if n % 2:
+        return (
+            jnp.zeros(A.shape[:-2], A.dtype),
+            jnp.zeros(A.shape, A.dtype),
+        )
+    if n == 0:
+        return (
+            jnp.ones(A.shape[:-2], A.dtype),
+            jnp.zeros(A.shape, A.dtype),
+        )
+    upper = jnp.triu(A, 1)
+    return _batched_parts(upper - upper.mT)
 
 
 def pf(A: Array) -> Array:
@@ -127,7 +312,7 @@ def pf(A: Array) -> Array:
     A has shape (..., n, n); the lower triangle and diagonal are not read, so
     derivatives are with respect to the upper entries. Odd n gives zero and
     n = 0 gives one. Real and complex (not Hermitian) matrices are supported;
-    there is no conjugation.
+    there is no conjugation. Certified through 3rd derivatives at any rank.
     """
     n = A.shape[-1]
     if n % 2:
