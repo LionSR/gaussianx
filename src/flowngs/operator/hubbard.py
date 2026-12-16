@@ -62,6 +62,10 @@ class Hubbard(NamedTuple):
         return cls(H - t_prime * jnp.kron(A, B), U)
 
     def energy(self, state):
+        if getattr(state, "_uses_transition_contraction", False):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         if isinstance(state, SpinSlater):
             down, up = state.down, state.up
 
