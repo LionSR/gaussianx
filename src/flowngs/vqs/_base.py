@@ -22,13 +22,13 @@ def _gradient(state, H, T):
 
 
 def boson_fields(grad):
-    """Mean and covariance fields (2∂E/∂Δ_R, 4 sym ∂E/∂Γ_b) from an energy gradient."""
+    r"""Mean and covariance fields $(2\,\partial E/\partial \Delta_R,\, 4\operatorname{sym}(\partial E/\partial \Gamma_b))$ from an energy gradient."""
     G = grad.Gamma_b
     return 2 * grad.Delta_R, 2 * (G + G.T)
 
 
 def fermion_field(grad):
-    """Hermitian particle–hole odd Nambu field from an energy gradient."""
+    """Hermitian particle–hole odd Nambu field $h_f$ from an energy gradient."""
     # JAX uses Re(sum(g δΓ)). Project to Hermitian particle–hole odd fields.
     g = grad.Gamma_f.conj()
     g = (g + g.conj().T) / 2

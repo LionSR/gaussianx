@@ -1,7 +1,7 @@
-"""Folded checkerboard Holstein solution at μ=−2g²/ω_b (1707.05902, 139–143).
+r"""Folded checkerboard Holstein solution at $\mu = -2g^2/\omega_b$ (`1707.05902`, Eqs. 139–143).
 
 No pairing. Even bipartite axes, real even hopping between opposite sublattices.
-All fields in FFT order, retaining the full zone. For less symmetry, see sublattice.
+All fields in FFT order, retaining the full zone. For less symmetry, see `sublattice`.
 """
 
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ from .model import Model
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class State(VariationalState):
-    """One-spin field ξ_k σ_z + b_k σ_x in (k,k+Q), and phonon fields."""
+    r"""One-spin field $\xi_{\mathbf{k}} \sigma_z + b_{\mathbf{k}} \sigma_x$ in $(\mathbf{k}, \mathbf{k} + \mathbf{Q})$, and phonon fields."""
 
     xi: Array
     b: Array
@@ -55,7 +55,7 @@ def _reference(state, model, T):
 
 
 def observables(state: State, model: Model, T: float) -> dict[str, Array]:
-    """Per site, no μ term. Physical displacement is displacement + (−1)^i d_s."""
+    r"""Per site, no $\mu$ term. Physical displacement is $\text{displacement} + (-1)^i d_s$."""
     omega_b, g = model.omega_b, model.g
     z, y, D, X, P, dressed, V_half, E, D_b = _reference(state, model, T)
     rho_s = -y.ravel()[0] / 2
@@ -113,7 +113,7 @@ def solve(
     tol: float | None = None,
     max_steps: int = 2000,
 ) -> tuple[State, int, float]:
-    """Return state, iterations, max field change. Check ρ_s for loss of order."""
+    r"""Return state, iterations, max field change. Check $\rho_s$ for loss of order."""
     if tol is None:
         tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
     if not (T >= 0 and 0 < mixing <= 1 and tol > 0):

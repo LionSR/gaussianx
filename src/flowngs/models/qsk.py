@@ -30,14 +30,17 @@ from ..vqs._base import _EnergyState
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ChartBState(_EnergyState):
-    """Pole-free Chart B pure spin-1/2 Cartan state |Ψ⟩ = U(w) V(M) ⨂_n |φ_n⟩.
+    r"""Pole-free Chart B pure spin-$1/2$ Cartan state $|\Psi\rangle = U(w)\, V(M)\, \bigotimes_n |\phi_n\rangle$.
 
     Parameters
     ----------
-    phi : (N, 2) complex unit spinors |φ_n⟩ = (α_n, β_n)ᵀ.
-    w : (N, 2, 2) complex outer SU(2) unitaries.
-    M : (N, N) real symmetric zero-diagonal pair phase matrix
-        V(M) = exp(-i/4 ∑_{p<q} M_{pq} σ_p^z σ_q^z).
+    phi : Array
+        Shape `(N, 2)` complex unit spinors $|\phi_n\rangle = (\alpha_n, \beta_n)^{\mathsf{T}}$.
+    w : Array
+        Shape `(N, 2, 2)` complex outer $\mathrm{SU}(2)$ unitaries.
+    M : Array
+        Shape `(N, N)` real symmetric zero-diagonal pair phase matrix
+        $V(M) = \exp\!\big(-\tfrac{i}{4} \sum_{p < q} M_{pq} \sigma_p^z \sigma_q^z\big)$.
     """
 
     phi: Array
@@ -55,7 +58,7 @@ class ChartBState(_EnergyState):
         return jnp.zeros((), dtype=self.M.dtype)
 
     def moments(self) -> tuple[Array, Array]:
-        """Return lab-frame 1-body ⟨σ_i^a⟩ (N, 3) and 2-body ⟨σ_i^a σ_j^b⟩ (N, N, 3, 3)."""
+        r"""Return lab-frame 1-body $\langle\sigma_i^a\rangle$ `(N, 3)` and 2-body $\langle\sigma_i^a \sigma_j^b\rangle$ `(N, N, 3, 3)`."""
         alpha, beta = self.phi[:, 0], self.phi[:, 1]
         c = (alpha.real**2 + alpha.imag**2) - (beta.real**2 + beta.imag**2)
         s_plus = alpha.conj() * beta
@@ -73,9 +76,9 @@ class ChartBState(_EnergyState):
         return (E1 + E2).real
 
     def energy_and_chart_b_grad(self, H) -> tuple[Array, Array, Array, Array]:
-        """Automatic `jax.value_and_grad` in Chart B intrinsic tangent coordinates (du, domega, dM).
+        r"""Automatic `jax.value_and_grad` in Chart B intrinsic tangent coordinates $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$.
 
-        Uses `_q_products` `custom_vjp` so peak storage stays O(N²) even at N = 500!
+        Uses `_q_products` `custom_vjp` so peak storage stays $O(N^2)$ even at $N = 500$.
         """
         N = self.phi.shape[0]
         zero_u = jnp.zeros((N, 2), dtype=self.M.dtype)
@@ -101,7 +104,7 @@ class ChartBState(_EnergyState):
         return E, g_u, g_omega, g_M
 
     def _chart_b_tangent_to_state(self, du: Array, domega: Array, dM: Array) -> "ChartBState":
-        """Map intrinsic Chart B velocity (du, domega, dM) to PyTree leaf derivatives."""
+        r"""Map intrinsic Chart B velocity $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$ to PyTree leaf derivatives."""
         dz = du[:, 0] + 1j * du[:, 1]
         phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
         dphi = 0.5 * dz[:, None] * phi_perp
@@ -164,7 +167,7 @@ class ChartBState(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ThermalChartBState(_EnergyState):
-    """Complete Fixed-Ancilla Thermal Chart B state ρ = U(w) V(M) U(u) ρ₀(λ) U†."""
+    r"""Complete Fixed-Ancilla Thermal Chart B state $\rho = U(w)\, V(M)\, U(u)\, \rho_0(\boldsymbol{\lambda})\, U^\dagger$."""
 
     u: Array  # (N, 2, 2) inner SU(2)
     lam: Array  # (N,) real Cartan–Gibbs fields: ρ₀ ∝ exp(λ S_z) = exp(λ σ_z / 2)
@@ -204,7 +207,7 @@ class ThermalChartBState(_EnergyState):
         return (E1 + E2).real
 
     def free_energy_and_grad(self, H, T: float | Array = 0.0):
-        """Automatic `jax.value_and_grad` of F = E - T S in Thermal Chart B tangent coords."""
+        """Automatic `jax.value_and_grad` of $F = E - T S$ in Thermal Chart B tangent coordinates."""
         N = self.lam.shape[0]
         z_lam = jnp.zeros(N, dtype=self.lam.dtype)
         z_Xt = jnp.zeros((N, 2), dtype=self.lam.dtype)
@@ -294,7 +297,7 @@ class ThermalChartBState(_EnergyState):
 
 
 class ProductSpinResult(NamedTuple):
-    """Result of product coherent-state (CS) optimization on (S²)ᴺ."""
+    """Result of product coherent-state (CS) optimization on $(S^2)^N$."""
 
     phi: Array  # (N, 2) complex unit spinors
     energy: Array  # scalar variational energy
@@ -330,10 +333,11 @@ def sample_qsk_couplings(
     J: float | Array = 1.0,
     h: float | Array = 0.0,
 ) -> tuple[Array, Array]:
-    """Sample QSK disorder realization `(J_mat, h_z)` per `2204.02923` Eq. (1).
+    r"""Sample QSK disorder realization `(J_mat, h_z)` per `2204.02923` Eq. (1).
 
-    Returns symmetric zero-diagonal `J_mat` (N, N) with upper-triangular entries
-    `J_{nm} ~ N(0, J² / N)` for `n < m`, and longitudinal fields `h_n ~ N(0, h²)` (N,).
+    Returns symmetric zero-diagonal `J_mat` of shape `(N, N)` with upper-triangular entries
+    $J_{nm} \sim \mathcal{N}(0, J^2 / N)$ for $n < m$, and longitudinal fields
+    $h_n \sim \mathcal{N}(0, h^2)$ of shape `(N,)`.
     """
     dtype = jnp.result_type(1.0)
     k_j, k_h = jax.random.split(key)
@@ -346,12 +350,12 @@ def sample_qsk_couplings(
 
 
 def spin_glass_susceptibility(C_lab: Array, *, include_diagonal: bool = True) -> Array:
-    """Spin-glass susceptibility χ_sg = (1/N) ∑_{n,m} ⟨σ_n^z σ_m^z⟩² (`2204.02923` Eq. 5).
+    r"""Spin-glass susceptibility $\chi_{\mathrm{sg}} = \frac{1}{N} \sum_{n,m} \langle\sigma_n^z \sigma_m^z\rangle^2$ (`2204.02923` Eq. 5).
 
     Accepts either lab-frame 2-body Pauli correlator `C_lab` of shape `(..., N, N, 3, 3)`
-    (extracting the zz component `[..., :, :, 2, 2]`) or a zz matrix of shape `(..., N, N)`.
-    When `include_diagonal=True` (default), includes `n = m` where `⟨(σ_n^z)²⟩ = 1`,
-    so `χ_sg(g=0) = N` and `χ_sg(g→∞) = 1`.
+    (extracting the $zz$ component `[..., :, :, 2, 2]`) or a $zz$ matrix of shape `(..., N, N)`.
+    When `include_diagonal=True` (default), includes $n = m$ where $\langle(\sigma_n^z)^2\rangle = 1$,
+    so $\chi_{\mathrm{sg}}(g=0) = N$ and $\chi_{\mathrm{sg}}(g\to\infty) = 1$.
     """
     if C_lab.ndim >= 4 and C_lab.shape[-2:] == (3, 3):
         C_zz = C_lab[..., :, :, 2, 2]
@@ -365,7 +369,7 @@ def spin_glass_susceptibility(C_lab: Array, *, include_diagonal: bool = True) ->
 
 
 def spinors_to_bloch(phi: Array) -> Array:
-    """Convert `(..., N, 2)` unit spinors `(α, β)` to `(..., N, 3)` unit Bloch vectors."""
+    r"""Convert `(..., N, 2)` unit spinors $(\alpha, \beta)$ to `(..., N, 3)` unit Bloch vectors."""
     alpha, beta = phi[..., 0], phi[..., 1]
     s_plus = alpha.conj() * beta
     mx = 2.0 * s_plus.real
@@ -392,7 +396,7 @@ def bloch_to_spinors(m: Array) -> Array:
 
 
 def product_spin_moments(phi: Array) -> tuple[Array, Array]:
-    """Exact lab-frame 1-body `m_lab` (N, 3) and 2-body `C_lab` (N, N, 3, 3) for product spinors."""
+    """Exact lab-frame 1-body `m_lab` `(N, 3)` and 2-body `C_lab` `(N, N, 3, 3)` for product spinors."""
     m_lab = spinors_to_bloch(phi)
     N = m_lab.shape[0]
     C_lab = jnp.einsum("ia,jb->ijab", m_lab, m_lab)
@@ -410,7 +414,7 @@ def optimize_product_spin(
     tol: float = 1e-9,
     lr: float = 0.25,
 ) -> ProductSpinResult:
-    """Fast O(N²)-per-step Riemannian natural-GD solver for product CS states on (S²)ᴺ.
+    """Fast $O(N^2)$-per-step Riemannian natural-GD solver for product CS states on $(S^2)^N$.
 
     Uses exact geodesic retraction on the Bloch sphere with adaptive energy-monotone
     step acceptance. Fully compatible with `jax.jit` and `jax.vmap`.
@@ -619,7 +623,7 @@ def optimize_thermal_chart_b(
 ) -> ThermalChartBResult:
     """Compiled Schur natural-gradient free-energy solver for Fixed-Ancilla Thermal Chart B.
 
-    Minimizes `F(T) = E - T S` via `spin_cartan.solve_thermal_metric_schur` and
+    Minimizes $F(T) = E - T S$ via `spin_cartan.solve_thermal_metric_schur` and
     `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)

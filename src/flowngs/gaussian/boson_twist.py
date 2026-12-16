@@ -24,7 +24,7 @@ from .wick import boson_moment
 
 
 def boson_row_b(N: int, j: int, *, dagger: bool = False) -> Array:
-    """Linear form l such that l @ R = b_j (dagger=False) or b_j† (dagger=True)."""
+    r"""Linear form $\ell$ such that $\ell^{\mathsf{T}} R = b_j$ (`dagger=False`) or $b_j^\dagger$ (`dagger=True`)."""
     row = jnp.zeros(2 * N, dtype=jnp.complex128 if jnp.empty((), float).dtype == jnp.float64 else jnp.complex64)
     row = row.at[j].set(0.5)
     row = row.at[N + j].set(-0.5j if dagger else 0.5j)
@@ -144,18 +144,24 @@ def boson_twisted_expect(
     active: Array | tuple[int, ...] | list[int] | None = None,
     metaplectic_zpe: bool = False,
 ) -> Array:
-    """Return Tr(ρ_G exp(i ∑_j β_j n_j) L₁⋯Lₖ) for pure or thermal bosonic Gaussian ρ_G.
+    r"""Return $\operatorname{Tr}\!\big(\rho_G \exp(i \sum_j \beta_j n_j)\, L_1 \cdots L_k\big)$ for pure or thermal bosonic Gaussian $\rho_G$.
 
     Parameters
     ----------
-    Delta_R : (2N,) real displacement vector in (x, p) order.
-    Gamma_b : (2N, 2N) real symmetric covariance matrix in (x, p) order.
-    beta : (N,) real twist angles.
-    rows : optional (..., k, 2N) linear forms L_r = rows[r] @ R.
-    active : optional static subset of mode indices when beta and rows vanish elsewhere,
-        giving exact O(|active|³) Gaussian marginalization.
-    metaplectic_zpe : if True, twist by exp(i ∑_j β_j (n_j + 1/2)) so β = 2π carries
-        the exact (-1)^N metaplectic ket sign flip (2409.11628).
+    Delta_R : Array
+        Shape `(2*N,)` real displacement vector in $(x, p)$ order.
+    Gamma_b : Array
+        Shape `(2*N, 2*N)` real symmetric covariance matrix in $(x, p)$ order.
+    beta : Array
+        Shape `(N,)` real twist angles $\boldsymbol{\beta}$.
+    rows : Array or None, optional
+        Shape `(..., k, 2*N)` linear forms $L_r = \text{rows}[r] \cdot R$.
+    active : sequence of int or Array, optional
+        Static subset of mode indices when `beta` and `rows` vanish elsewhere,
+        giving exact $O(|\mathrm{active}|^3)$ Gaussian marginalization.
+    metaplectic_zpe : bool, optional
+        If True, twist by $\exp\!\big(i \sum_j \beta_j (n_j + \tfrac{1}{2})\big)$ so
+        $\beta = 2\pi$ carries the exact $(-1)^N$ metaplectic ket sign flip (`2409.11628`).
     """
     if active is not None:
         Delta_R, Gamma_b, beta, rows = _slice_boson_state(Delta_R, Gamma_b, beta, rows, active)
@@ -170,12 +176,12 @@ def boson_parity_moments(
     subset: Array | tuple[int, ...] | list[int] | None = None,
     rows: Array | None = None,
 ) -> Array:
-    """Pure-real SPD Cholesky fast path for partial-mode boson parity β_S = π (1905.09615).
+    r"""Pure-real SPD Cholesky fast path for partial-mode boson parity $\beta_S = \pi$ (`1905.09615`).
 
-    Computes Tr(ρ_G exp(i π ∑_{j ∈ S} n_j) L₁⋯Lₖ) without complex Cholesky or
-    determinants whenever `rows` is real or None. For S = all modes, note that
-    exp(i π ∑ n_j) = (-1)^N_tot has real SPD kernel Γ_b (since R_π = -I, D = -I,
-    E = -i σ, K = I + σ^T Q σ = ... simplifying to exact Wigner value at origin!).
+    Computes $\operatorname{Tr}\!\big(\rho_G \exp(i\pi \sum_{j \in S} n_j)\, L_1 \cdots L_k\big)$
+    without complex Cholesky or determinants whenever `rows` is real or `None`.
+    For $S$ equal to all modes, $\exp(i\pi \sum_j n_j) = (-1)^{N_{\mathrm{tot}}}$
+    has real SPD kernel $\Gamma_b$, simplifying to the exact Wigner value at the origin.
     """
     N = Gamma_b.shape[-1] // 2
     if subset is None:
@@ -208,12 +214,13 @@ def boson_parity_2pt(
     Gamma_b: Array,
     subset: Array | tuple[int, ...] | list[int] | None = None,
 ) -> tuple[Array, Array]:
-    """Pure-real 2|S| × 2|S| SPD Cholesky fast path for (<P_S>_G, <P_S b_i† b_j>_G) (1905.09615).
+    r"""Pure-real $2|S| \times 2|S|$ SPD Cholesky fast path for $(\langle P_S \rangle_G, \langle P_S b_i^\dagger b_j \rangle_G)$ (`1905.09615`).
 
-    Computes P_S = exp(i π ∑_{k ∈ S} b_k† b_k) expectation and full N × N one-body
-    table ⟨P_S b_i† b_j⟩_G using ONLY a 2|S| × 2|S| real Cholesky factor of Γ_{b, SS} ≻ 0
+    Computes the expectation of $P_S = \exp\!\big(i\pi \sum_{k \in S} b_k^\dagger b_k\big)$
+    and the full $N \times N$ one-body table $\langle P_S b_i^\dagger b_j \rangle_G$ using only a
+    $2|S| \times 2|S|$ real Cholesky factor of $\Gamma_{b, SS} \succ 0$
     (unconditionally SPD for both squeezed pure and thermal bosonic Gaussian states,
-    even when squeezing makes Γ_{b, SS} ⋡ I!).
+    even when squeezing makes $\Gamma_{b, SS} \not\succeq I$).
     """
     N = Gamma_b.shape[-1] // 2
     real_dtype = jnp.result_type(Delta_R, Gamma_b, 0.0)

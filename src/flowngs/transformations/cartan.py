@@ -45,7 +45,7 @@ def _pow_int(x: Array, n: int) -> Array:
 
 
 def _su2_wigner_matrix(u2: Array, S: float) -> Array:
-    """C^∞ polynomial Wigner D-matrix lifting 2×2 SU(2) to (2S+1)×(2S+1) representation."""
+    r"""$C^\infty$ polynomial Wigner $D$-matrix lifting $2 \times 2$ $\mathrm{SU}(2)$ to the $(2S+1) \times (2S+1)$ representation."""
     n2s = int(round(2 * S))
     if n2s == 1:
         return u2
@@ -88,7 +88,7 @@ def _as_operator_sum(operator):
 
 
 def _qr_unitary(u: Array) -> Array:
-    """QR retraction onto U(d) with positive diagonal R (AD-safe double-where)."""
+    r"""QR retraction onto $\mathrm{U}(d)$ with positive diagonal $R$ (AD-safe double-where)."""
     q, r = jnp.linalg.qr(u)
     d = jnp.diagonal(r, axis1=-2, axis2=-1)
     mag = jnp.abs(d)
@@ -100,12 +100,12 @@ def _qr_unitary(u: Array) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class LocalRotation(Unitary):
-    """Product of site/cluster local group unitaries U_outer = ⨂_k u_k.
+    r"""Product of site/cluster local group unitaries $U_{\mathrm{outer}} = \bigotimes_k u_k$.
 
     - `group="su2"`: `params` has shape `(N, 4)` (unit quaternions) or `(N, 2, 2)`.
     - `group="sun"` / `"cluster"`: `params` has shape `(N, d, d)` unitary matrices.
-    - `group="so2n"`: `params` has shape `(2N, 2N)` real orthogonal Majorana matrix.
-    - `group="sp2n"`: `params` has shape `(2N, 2N)` real symplectic quadrature matrix.
+    - `group="so2n"`: `params` has shape `(2N, 2N)` real orthogonal $\mathrm{SO}(2N)$ Majorana matrix.
+    - `group="sp2n"`: `params` has shape `(2N, 2N)` real symplectic $\mathrm{Sp}(2N)$ quadrature matrix.
     """
 
     params: Array
@@ -141,7 +141,7 @@ class LocalRotation(Unitary):
     _pull_terms_accepts_reference = True
 
     def pull_terms(self, operator, *, reference=None):
-        """Pull a structured `OperatorSum` back through U_outer = ⨂_k u_k: O -> U_outer† O U_outer."""
+        r"""Pull a structured `OperatorSum` back through $U_{\mathrm{outer}} = \bigotimes_k u_k$: $O \mapsto U_{\mathrm{outer}}^\dagger O U_{\mathrm{outer}}$."""
         from ..operator.terms import OperatorSum, OperatorWord
 
         op = _as_operator_sum(operator)
@@ -253,14 +253,14 @@ class LocalRotation(Unitary):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class NumberTwist(Unitary):
-    """Linear Cartan phase gate exp(i αᵀ Q) with real angles α."""
+    r"""Linear Cartan phase gate $\exp(i \boldsymbol{\alpha}^{\mathsf{T}} Q)$ with real angles $\boldsymbol{\alpha}$."""
 
     alpha: Array
     complex_frame = True
     _pull_terms_accepts_reference = True
 
     def pull_terms(self, operator, *, reference=None):
-        """Pull back through U = exp(i αᵀ Q) = V(M=0, ℓ=-α)."""
+        r"""Pull back through $U = \exp(i \boldsymbol{\alpha}^{\mathsf{T}} Q) = V(M = 0, \boldsymbol{\ell} = -\boldsymbol{\alpha})$."""
         K = self.alpha.shape[-1]
         zero_M = jnp.zeros((K, K), dtype=self.alpha.dtype)
         return CartanPhase(zero_M, ell=-self.alpha).pull_terms(
@@ -271,10 +271,10 @@ class NumberTwist(Unitary):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ParityFilter(Filter):
-    """Non-unitary parity filter U_3 = cosh(α) + sinh(α) P (or projector (1 ± P)/2).
+    r"""Non-unitary parity filter $U_3 = \cosh(\alpha) + \sinh(\alpha) P$ (or projector $(1 \pm P)/2$).
 
-    `is_unitary = False` enforces the Filter contract (blocks entropy transfer
-    and requires explicit normalization ⟨U₃† O U₃⟩ / ⟨U₃† U₃⟩).
+    `is_unitary = False` enforces the `Filter` contract (blocks entropy transfer
+    and requires explicit normalization $\langle U_3^\dagger O U_3 \rangle / \langle U_3^\dagger U_3 \rangle$).
     """
 
     weight: Array  # scalar or per-sector mixing weight; parity sign = ±1
@@ -282,11 +282,11 @@ class ParityFilter(Filter):
     complex_frame = False
 
     def expectation(self, eval_id, eval_parity):
-        """Normalized expectation ⟨U₃† O U₃⟩ / ⟨U₃† U₃⟩ given ⟨O⟩ and ⟨P O⟩.
+        r"""Normalized expectation $\langle U_3^\dagger O U_3 \rangle / \langle U_3^\dagger U_3 \rangle$ given $\langle O \rangle$ and $\langle P O \rangle$.
 
-        For projector P_± = (1 ± P)/2 (weight = 1), requires ⟨O⟩ and ⟨P O⟩ where
-        O commutes with P, giving (⟨O⟩ ± ⟨P O⟩) / (1 ± ⟨P⟩).
-        For hyperbolic filter exp(α P) = cosh(α) + sinh(α) P, use `tanh(2α)`!
+        For projector $P_{\pm} = (1 \pm P)/2$ (`weight = 1`), requires $\langle O \rangle$ and $\langle P O \rangle$ where
+        $O$ commutes with $P$, giving $(\langle O \rangle \pm \langle P O \rangle) / (1 \pm \langle P \rangle)$.
+        For the hyperbolic filter $\exp(\alpha P) = \cosh(\alpha) + \sinh(\alpha) P$, set `weight` to $\tanh(2\alpha)$.
         """
         return (eval_id + self.sign * self.weight * eval_parity)
 
@@ -294,11 +294,11 @@ class ParityFilter(Filter):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class CartanPhase(Unitary):
-    """Unified quadratic Cartan entangler U = U_outer · exp(-i/2 Qᵀ M Q - i ℓᵀ Q).
+    r"""Unified quadratic Cartan entangler $U = U_{\mathrm{outer}} \exp\!\left(-\frac{i}{2} Q^{\mathsf{T}} M Q - i \boldsymbol{\ell}^{\mathsf{T}} Q\right)$.
 
-    Works identically across SU(2)^N (`SpinCoherent`/`ThermalSpinCoherent`),
-    SU(d)^N (`SUnCoherent`), `ClusterState`, `FermionGaussian` (U₁),
-    `BosonGaussian` (U₂), and `ProductState`/`ProductGaussian` (U₅ & cross-sector).
+    Works identically across $\mathrm{SU}(2)^N$ (`SpinCoherent`/`ThermalSpinCoherent`),
+    $\mathrm{SU}(d)^N$ (`SUnCoherent`), `ClusterState`, `FermionGaussian` ($U_1$),
+    `BosonGaussian` ($U_2$), and `ProductState`/`ProductGaussian` ($U_5$ and cross-sector).
     """
 
     M: Array
@@ -329,7 +329,7 @@ class CartanPhase(Unitary):
         return CartanPhase(0.5 * (M_new + M_new.T), ell_new, outer_new)
 
     def twist_and_phase(self, eta: Array) -> tuple[Array, Array]:
-        """Return (theta = M η, phase = exp(-i/2 ηᵀ M η + i ℓᵀ η)) for charge change η."""
+        r"""Return $(\boldsymbol{\theta}, \phi)$ with $\boldsymbol{\theta} = M\boldsymbol{\eta}$ and $\phi = \exp\!\left(-\frac{i}{2}\boldsymbol{\eta}^{\mathsf{T}} M \boldsymbol{\eta} + i \boldsymbol{\ell}^{\mathsf{T}} \boldsymbol{\eta}\right)$ for charge change $\boldsymbol{\eta}$."""
         M = self.sym_M()
         theta = M @ eta
         arg = -0.5 * (eta @ theta)
@@ -338,7 +338,7 @@ class CartanPhase(Unitary):
         return theta, jnp.exp(1j * arg)
 
     def _twist_and_phase_batched(self, etas: Array) -> tuple[Array, Array]:
-        """Batched (theta, phase) for charge changes `etas` of shape `(..., K)`."""
+        r"""Batched $(\boldsymbol{\theta}, \phi)$ for charge changes `etas` of shape `(..., K)`."""
         M = self.sym_M()
         theta = etas @ M.T
         arg = -0.5 * jnp.sum(etas * theta, axis=-1)
@@ -554,7 +554,7 @@ class CartanPhase(Unitary):
         )
 
     def pull_terms(self, operator, *, reference=None):
-        """Pull a structured `OperatorSum` back through U = U_outer · exp(-i/2 Qᵀ M Q - i ℓᵀ Q)."""
+        r"""Pull a structured `OperatorSum` back through $U = U_{\mathrm{outer}} \exp\!\left(-\frac{i}{2} Q^{\mathsf{T}} M Q - i \boldsymbol{\ell}^{\mathsf{T}} Q\right)$."""
         from ..operator.terms import OperatorSum
 
         op = _as_operator_sum(operator)
@@ -607,9 +607,9 @@ class CartanPhase(Unitary):
         is_majorana: bool = False,
         active: Array | tuple[int, ...] | list[int] | None = None,
     ) -> Array:
-        """Exact U₁ expectation ⟨c_{s₁}^{†?}⋯c_{s_k}^{†?}⟩ on U_outer V(M,ℓ) ρ_G U†.
+        r"""Exact $U_1$ expectation $\langle c_{s_1}^{(\dagger)} \cdots c_{s_k}^{(\dagger)} \rangle$ on $U_{\mathrm{outer}} V(M, \boldsymbol{\ell}) \rho_G U^\dagger$.
 
-        Supports optional outer SO(2N) Majorana rotation in `self.outer` (`group='so2n'`).
+        Supports optional outer $\mathrm{SO}(2N)$ Majorana rotation in `self.outer` (`group="so2n"`).
         """
         Gamma_m = Gamma if is_majorana else fermions.majorana_covariance(Gamma)
         N = Gamma_m.shape[-1] // 2
@@ -673,7 +673,7 @@ class CartanPhase(Unitary):
         active: Array | tuple[int, ...] | list[int] | None = None,
         metaplectic_zpe: bool = False,
     ) -> Array:
-        """Exact U₂ expectation ⟨b_{s₁}^{†?}⋯b_{s_k}^{†?}⟩ on V(M,ℓ) ρ_G V†."""
+        r"""Exact $U_2$ expectation $\langle b_{s_1}^{(\dagger)} \cdots b_{s_k}^{(\dagger)} \rangle$ on $V(M, \boldsymbol{\ell}) \rho_G V(M, \boldsymbol{\ell})^\dagger$."""
         N = Gamma_b.shape[-1] // 2
         eta = jnp.zeros(N, dtype=self.M.dtype)
         rows = []
@@ -698,7 +698,7 @@ class CartanPhase(Unitary):
         S: float = 0.5,
         lam: Array | None = None,
     ) -> Array:
-        """Exact SU(2)^N GCS expectation ⟨S_{a₁}^{(k₁)}⋯S_{a_r}^{(k_r)}⟩ (r = 1 or 2)."""
+        r"""Exact $\mathrm{SU}(2)^N$ GCS expectation $\langle S_{a_1}^{(k_1)} \cdots S_{a_r}^{(k_r)} \rangle$ ($r = 1$ or $2$)."""
         N = self.M.shape[0]
         cdtype = jnp.result_type(u2, self.M, 1j)
         root_names = ("z", "+", "-")
@@ -775,7 +775,7 @@ class CartanPhase(Unitary):
         *,
         lam: Array | None = None,
     ) -> Array:
-        """Exact SU(d)^N Cartan expectation (pure or thermal)."""
+        r"""Exact $\mathrm{SU}(d)^N$ Cartan expectation (pure or thermal)."""
         u1 = None if self.outer is None else self.outer.params
         return sun.sud_cartan_expect(self.sym_M(), u2, sites, ops, u1=u1, lam=lam)
 
@@ -796,10 +796,11 @@ class CartanPhase(Unitary):
         sector_sizes: tuple[int, ...],
         sector_evaluators: tuple,
     ) -> Array:
-        """Cross-sector Cartan expectation for U₅, spin–fermion, spin–boson, etc.
+        r"""Cross-sector Cartan expectation for $U_5$, spin–fermion, spin–boson, etc.
 
         Given total charge change `eta` partitioned according to `sector_sizes`,
-        splits `theta = M @ eta` across sectors and multiplies `phase * ∏_s eval_s(theta_s)`.
+        splits $\boldsymbol{\theta} = M \boldsymbol{\eta}$ across sectors and multiplies
+        $\phi \prod_s \mathrm{eval}_s(\boldsymbol{\theta}_s)$.
         """
         theta, phase = self.twist_and_phase(eta)
         out = phase

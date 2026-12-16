@@ -22,12 +22,19 @@ def sud_single_site_twisted(
     lam: Array | None = None,
     op_mat: Array | None = None,
 ) -> Array:
-    """Exact single-site expectation Tr(ρ_ref e^{i ∑_p θ_p |p⟩⟨p|} O) for SU(d).
+    r"""Exact single-site expectation $\operatorname{Tr}\!\bigl(\rho_{\mathrm{ref}} \exp(i \sum_p \theta_p |p\rangle\langle p|)\, O\bigr)$ for $\mathrm{SU}(d)$.
 
-    u2: (..., d, d) unitary matrix; pure reference is u2 |0⟩.
-    theta: (..., d) real Cartan twist angles.
-    lam: optional (..., d) real Cartan–Gibbs logits (None -> pure |0⟩⟨0|).
-    op_mat: optional (..., d, d) local operator matrix (None -> identity).
+    Parameters
+    ----------
+    u2 : Array
+        Unitary matrix of shape `(..., d, d)`; pure reference is $u_2 |0\rangle$.
+    theta : Array
+        Real Cartan twist angles of shape `(..., d)`.
+    lam : Array or None, optional
+        Real Cartan–Gibbs logits of shape `(..., d)`. `None` selects pure
+        $|0\rangle\langle 0|$.
+    op_mat : Array or None, optional
+        Local operator matrix of shape `(..., d, d)`. `None` selects the identity.
     """
     cdtype = jnp.result_type(u2, theta, 1j)
     u2 = jnp.asarray(u2, dtype=cdtype)
@@ -55,7 +62,7 @@ def sud_single_site_twisted(
 
 
 def sud_entropy_and_moments(lam: Array) -> tuple[Array, Array]:
-    """Return (entropy_total, weights) for Cartan–Gibbs SU(d)^N logits `lam: (N, d)`."""
+    r"""Return `(entropy_total, weights)` for Cartan–Gibbs $\mathrm{SU}(d)^N$ logits `lam` of shape `(N, d)`."""
     lse = jax.scipy.special.logsumexp(lam, axis=-1)
     w = jnp.exp(lam - lse[..., None])
     mean_lam = jnp.sum(w * lam, axis=-1)
@@ -63,7 +70,7 @@ def sud_entropy_and_moments(lam: Array) -> tuple[Array, Array]:
 
 
 def sud_entropy(lam: Array) -> Array:
-    """Exact von Neumann entropy (nats) of Cartan–Gibbs SU(d)^N reference."""
+    r"""Exact von Neumann entropy (in nats) of a Cartan–Gibbs $\mathrm{SU}(d)^N$ reference."""
     return sud_entropy_and_moments(lam)[0]
 
 
@@ -76,11 +83,11 @@ def sud_cartan_expect(
     u1: Array | None = None,
     lam: Array | None = None,
 ) -> Array:
-    """Compute ⟨O₁^{(s₁)} O₂^{(s₂)}⟩ on U(u1) exp(-i/2 Pᵀ M P) U(u2) ρ₀(λ) U†.
+    r"""Compute $\langle O_1^{(s_1)} O_2^{(s_2)} \rangle$ on $U(u_1) \exp(-\tfrac{i}{2} P^{\mathsf{T}} M P) U(u_2) \rho_0(\lambda) U^{\dagger}$.
 
-    M has shape (N*d, N*d) symmetric; u2 has shape (N, d, d); u1 optional (N, d, d).
-    Supports 1-body (`len(sites) == 1`) and 2-body (`len(sites) == 2`) products,
-    including same-site products s₁ = s₂.
+    `M` is symmetric of shape `(N * d, N * d)`, `u2` has shape `(N, d, d)`, and
+    optional `u1` has shape `(N, d, d)`. Supports 1-body (`len(sites) == 1`) and
+    2-body (`len(sites) == 2`) products, including same-site products $s_1 = s_2$.
     """
     N, d, _ = u2.shape
     cdtype = jnp.result_type(u2, M, 1j)
@@ -159,17 +166,19 @@ def cluster_cartan_expect(
     *,
     outer: Array | None = None,
 ) -> Array:
-    """Exact expectation on a Cartan-entangled product of local clusters (PRD Study B).
+    r"""Exact expectation on a Cartan-entangled product of local clusters (PRD Study B).
 
-    Each cluster c ∈ {0, …, N_c − 1} has local normalized state `psi[c]` ∈ ℂ^{d_c}
-    and k_c diagonal Cartan charges `charges[c, a, m]` (shape `(N_c, k_c, d_c)`).
-    The Cartan unitary is V(M) = exp(-i/2 Qᵀ M Q) with Q flattened over (c, a)
-    (shape `(N_c * k_c, N_c * k_c)` symmetric). Optional `outer` has shape
-    `(N_c, d_c, d_c)` local cluster unitaries applied AFTER V(M).
+    Each cluster $c \in \{0, \dots, N_c - 1\}$ carries a local normalized state
+    `psi[c]` $\in \mathbb{C}^{d_c}$ and $k_c$ diagonal Cartan charges $q_{c, a}(m)$
+    stored in `charges` of shape `(N_c, k_c, d_c)`. The Cartan unitary is
+    $V(M) = \exp(-\tfrac{i}{2} Q^{\mathsf{T}} M Q)$ with $Q$ flattened over $(c, a)$
+    and symmetric `M` of shape `(N_c * k_c, N_c * k_c)`. Optional `outer` of shape
+    `(N_c, d_c, d_c)` specifies local cluster unitaries applied after $V(M)$.
 
-    Because every diagonal basis state |m⟩ of cluster c is an eigenstate of all
-    Q_{c,a} with eigenvalue charges[c, a, m], matrix element |m⟩⟨n| on cluster c
-    has exact root vector η_{c,a} = charges[c, a, m] − charges[c, a, n]!
+    Because every diagonal basis state $|m\rangle$ of cluster $c$ is an eigenstate
+    of all $Q_{c, a}$ with eigenvalue $q_{c, a}(m)$, the matrix element
+    $|m\rangle\langle n|$ on cluster $c$ has exact root vector
+    $\eta_{c, a} = q_{c, a}(m) - q_{c, a}(n)$.
     """
     N_c, k_c, d_c = charges.shape
     cdtype = jnp.result_type(psi, M, 1j)
@@ -251,9 +260,9 @@ def cluster_cartan_expect_pair_tensor(
     *,
     outer: Array | None = None,
 ) -> Array:
-    """Exact expectation of a general two-cluster operator H12[m1, m2, n1, n2] in ONE pass.
+    r"""Exact expectation of a general two-cluster operator `H12[m1, m2, n1, n2]` in a single pass.
 
-    Eliminates 36× redundant Cartan contractions when summing cross-pair spin exchanges!
+    Eliminates $36\times$ redundant Cartan contractions when summing cross-pair spin exchanges.
     """
     N_c, k_c, d_c = charges.shape
     cdtype = jnp.result_type(psi, M, 1j)

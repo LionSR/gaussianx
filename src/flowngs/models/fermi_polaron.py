@@ -46,7 +46,7 @@ _YOSHIDA_W0 = 1.0 - 2.0 * _YOSHIDA_W1
 
 
 def _as_orbitals_or_density(obj) -> tuple[Array | None, Array | None]:
-    """Classify input as (X_orbitals, Gamma_density) or (None, Gamma_density)."""
+    """Classify input as `(X_orbitals, Gamma_density)` or `(None, Gamma_density)`."""
     if isinstance(obj, FermionGaussian):
         return None, obj.density_matrix
     arr = jnp.asarray(obj)
@@ -56,12 +56,12 @@ def _as_orbitals_or_density(obj) -> tuple[Array | None, Array | None]:
 
 
 def residue(state_or_X, ref_or_X) -> Array:
-    """Quasiparticle or molecular overlap squared ``|⟨ref|state⟩|²``.
+    r"""Quasiparticle or molecular overlap squared $|\langle\mathrm{ref}|\mathrm{state}\rangle|^2$.
 
-    Accepts ``FermionGaussian``, square density matrices ``Γ_{kk'} = ⟨c_k† c_{k'}⟩``
-    (computing ``det(I + 2 Γ Γ_ref - Γ - Γ_ref)``), or orthonormal orbital
-    frames ``X`` of shape ``(N_modes, N_occ)`` (computing ``|det(X_ref† X)|²``
-    via ``flowngs.gaussian.fermion_overlap.slater_overlap``).
+    Accepts `FermionGaussian`, square density matrices $\Gamma_{kk'} = \langle c_k^\dagger c_{k'}\rangle$
+    (computing $\det(I + 2\Gamma\Gamma_{\mathrm{ref}} - \Gamma - \Gamma_{\mathrm{ref}})$), or orthonormal orbital
+    frames $X$ of shape `(N_modes, N_occ)` (computing $|\det(X_{\mathrm{ref}}^\dagger X)|^2$
+    via `flowngs.gaussian.fermion_overlap.slater_overlap`).
     """
     X, G = _as_orbitals_or_density(state_or_X)
     Xr, Gr = _as_orbitals_or_density(ref_or_X)
@@ -84,7 +84,7 @@ def broadened_dos(
     width: float = 0.03,
     kind: str = "gaussian",
 ) -> Array:
-    """Evaluate broadened density of states ``ν(ω) = ∑_i δ_η(ω - ω_i)``."""
+    r"""Evaluate broadened density of states $\nu(\omega) = \sum_i \delta_\eta(\omega - \omega_i)$."""
     w = jnp.asarray(omegas)
     g = jnp.asarray(grid)
     diff = g[:, None] - w[None, :]
@@ -105,11 +105,11 @@ def ramsey_spectrum(
     omega_grid: Array | None = None,
     n_fft: int | None = None,
 ) -> tuple[Array, Array]:
-    """Compute absorption spectrum ``A(ω) = (1/π) Re ∫₀ᵀ dt e^{(iω - η)t} S(t)``.
+    r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
 
-    When ``omega_grid`` is ``None``, delegates directly to
-    ``flowngs.observable.spectra.retarded`` so ``A(ω) = -Im G_R(ω) / π``.
-    When an explicit ``omega_grid`` is supplied, evaluates the exact trapezoid
+    When `omega_grid` is `None`, delegates directly to
+    `flowngs.observable.spectra.retarded` so $A(\omega) = -\operatorname{Im} G_R(\omega) / \pi$.
+    When an explicit `omega_grid` is supplied, evaluates the exact trapezoid
     rule on that grid.
     """
     if omega_grid is None:
@@ -132,11 +132,11 @@ _chol_retract = minimizers.retract_orthonormal
 def _cayley_woodbury(
     d_stat: Array, W: Array, beta: float, dt: float, X: Array
 ) -> Array:
-    """Apply exact coupled Cayley transform of ``diag(d_stat) - beta W W†`` to ``X``.
+    r"""Apply exact coupled Cayley transform of $\operatorname{diag}(d_{\mathrm{stat}}) - \beta W W^\dagger$ to $X$.
 
-    Solves ``(I + i (dt/2) H) X_new = (I - i (dt/2) H) X`` in ``O(N_modes r² + r³)``
-    via Sherman–Morrison–Woodbury, preserving ``X† X = I`` to machine precision
-    for arbitrary stiffness in ``d_stat`` and ``W``.
+    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in $O(N_{\mathrm{modes}} r^2 + r^3)$
+    via Sherman–Morrison–Woodbury, preserving $X^\dagger X = I$ to machine precision
+    for arbitrary stiffness in `d_stat` and `W`.
     """
     half_dt = 0.5 * dt
     inv_a = 1.0 / (1.0 + 1j * half_dt * d_stat)
@@ -156,7 +156,7 @@ def _cayley_woodbury(
 
 
 def plasmon_1d_dispersion(Q_over_kF: Array | np.ndarray) -> np.ndarray:
-    """Free 1D Fermi-sea plasmon dispersion ``E_p(Q)/E_F = 2(Q/k_F) - (Q/k_F)²``."""
+    """Free 1D Fermi-sea plasmon dispersion $E_p(Q)/E_F = 2(Q/k_F) - (Q/k_F)^2$."""
     q = np.asarray(Q_over_kF, dtype=np.float64)
     # Fold modulo 2 k_F for convenience on [0, 2]
     qf = np.mod(q, 2.0)
@@ -164,7 +164,7 @@ def plasmon_1d_dispersion(Q_over_kF: Array | np.ndarray) -> np.ndarray:
 
 
 def _mcguire_I0(lam: float, c: float) -> float:
-    """``(1/π) ∫_{-1}^{1} arctan((k - λ)/c) dk``."""
+    r"""$\frac{1}{\pi} \int_{-1}^{1} \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
 
     def F(u: float) -> float:
         return u * math.atan(u) - 0.5 * math.log(1.0 + u * u)
@@ -173,7 +173,7 @@ def _mcguire_I0(lam: float, c: float) -> float:
 
 
 def _mcguire_I1(lam: float, c: float) -> float:
-    """``(2/π) ∫_{-1}^{1} k arctan((k - λ)/c) dk``."""
+    r"""$\frac{2}{\pi} \int_{-1}^{1} k \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
 
     def G(u: float) -> float:
         f = u * math.atan(u) - 0.5 * math.log(1.0 + u * u)
@@ -183,9 +183,9 @@ def _mcguire_I1(lam: float, c: float) -> float:
 
 
 def mcguire_1d_ground_energy(gamma: float) -> float:
-    """Exact McGuire (1965, 1966) 1D ground-state energy ``(E_GS(0) - E_FS)/E_F`` at ``M = m``.
+    r"""Exact McGuire (1965, 1966) 1D ground-state energy $(E_{\mathrm{GS}}(0) - E_{\mathrm{FS}})/E_F$ at $M = m$.
 
-    Uses ``γ = π m g / k_F`` (so ``c/k_F = m g / (2 k_F) = γ / (2π)``).
+    Uses $\gamma = \pi m g / k_F$ (so $c/k_F = m g / (2 k_F) = \gamma / (2\pi)$).
     """
     if abs(gamma) < 1e-14:
         return 0.0
@@ -198,11 +198,11 @@ def mcguire_1d_ground_energy(gamma: float) -> float:
 def mcguire_1d_dispersion(
     Q_over_kF: Array | np.ndarray, gamma: float
 ) -> np.ndarray:
-    """Exact McGuire (1965, 1966) 1D magnon dispersion ``E_m(Q)/E_F`` at ``M = m``.
+    r"""Exact McGuire (1965, 1966) 1D magnon dispersion $E_m(Q)/E_F$ at $M = m$.
 
-    Returns ``(E_GS(Q) - E_GS(0)) / E_F`` in the thermodynamic limit ``N → ∞``
-    for both repulsive (``γ > 0``) and attractive (``γ < 0``) contact
-    interactions with ``γ = π m g / k_F``. Pure NumPy (bisection inversion of
+    Returns $(E_{\mathrm{GS}}(Q) - E_{\mathrm{GS}}(0)) / E_F$ in the thermodynamic limit $N \to \infty$
+    for both repulsive ($\gamma > 0$) and attractive ($\gamma < 0$) contact
+    interactions with $\gamma = \pi m g / k_F$. Pure NumPy (bisection inversion of
     the exact closed-form parametric rapidity relations).
     """
     q_in = np.asarray(Q_over_kF, dtype=np.float64)
@@ -267,12 +267,12 @@ def mcguire_1d_dispersion(
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class FermiPolaron1D:
-    """1D Lee–Low–Pines Fermi polaron Hamiltonian ``H_Q`` (arXiv:2008.02416, Eq. 1).
+    r"""1D Lee–Low–Pines Fermi polaron Hamiltonian $H_Q$ (`arXiv:2008.02416`, Eq. 1).
 
-    Compatible with ``FermionGaussian`` (via ``sector = "fermion"`` and
-    ``energy(state)`` using exact Wick contractions), dense density matrices
-    ``Γ_{kk'} = ⟨c_k† c_{k'}⟩``, and ``O(N_sp N²)`` orthonormal orbital frames.
-    Set ``inv_M = 0.0`` (i.e. ``M = math.inf``) for the static-impurity limit.
+    Compatible with `FermionGaussian` (via `sector = "fermion"` and
+    `energy(state)` using exact Wick contractions), dense density matrices
+    $\Gamma_{kk'} = \langle c_k^\dagger c_{k'}\rangle$, and $O(N_{\mathrm{sp}} N^2)$ orthonormal orbital frames.
+    Set `inv_M = 0.0` (i.e. `M = math.inf`) for the static-impurity limit.
     """
 
     k: Array
@@ -296,10 +296,10 @@ class FermiPolaron1D:
         lam_mult: float = 5.0,
         Q: float = 0.0,
     ) -> "FermiPolaron1D":
-        """Construct 1D ring with PBC ``k_n = (2π/L) n``, ``|k_n| ≤ Λ``, ``L = π N / k_F``.
+        r"""Construct 1D ring with PBC $k_n = (2\pi/L) n$, $|k_n| \le \Lambda$, $L = \pi N / k_F$.
 
-        Dimensionless coupling is ``γ = π m g / k_F`` (arXiv:2008.02416, Sec. II).
-        Pass ``M = math.inf`` for an infinitely heavy static impurity.
+        Dimensionless coupling is $\gamma = \pi m g / k_F$ (`arXiv:2008.02416`, Sec. II).
+        Pass `M = math.inf` for an infinitely heavy static impurity.
         """
         L = math.pi * N / k_F
         g = gamma * k_F / (math.pi * m)
@@ -318,7 +318,7 @@ class FermiPolaron1D:
         )
 
     def with_Q(self, Q: float | Array) -> "FermiPolaron1D":
-        """Return a copy of this Hamiltonian at total momentum ``Q``."""
+        """Return a copy of this Hamiltonian at total momentum $Q$."""
         return FermiPolaron1D(
             k=self.k,
             L=self.L,
@@ -330,7 +330,7 @@ class FermiPolaron1D:
         )
 
     def with_g(self, g: float | Array) -> "FermiPolaron1D":
-        """Return a copy of this Hamiltonian with bare coupling ``g``."""
+        """Return a copy of this Hamiltonian with bare coupling $g$."""
         return FermiPolaron1D(
             k=self.k,
             L=self.L,
@@ -363,20 +363,20 @@ class FermiPolaron1D:
         return np.sort(np.argsort(np.abs(k_np))[: self.N])
 
     def fermi_sea_orbitals(self, *, dtype=jnp.float64) -> Array:
-        """Orthonormal ``(N_sp, N)`` Slater frame of the filled Fermi sea."""
+        """Orthonormal `(N_sp, N)` Slater frame of the filled Fermi sea."""
         idx = self.fermi_sea_indices
         return jnp.zeros((self.n_modes, self.N), dtype=dtype).at[
             idx, jnp.arange(self.N)
         ].set(1.0)
 
     def fermi_sea_density(self, *, dtype=jnp.float64) -> Array:
-        """Diagonal ``(N_sp, N_sp)`` Fermi-sea density matrix ``Γ_FS``."""
+        r"""Diagonal `(N_sp, N_sp)` Fermi-sea density matrix $\Gamma_{\mathrm{FS}}$."""
         idx = self.fermi_sea_indices
         diag = jnp.zeros(self.n_modes, dtype=dtype).at[idx].set(1.0)
         return jnp.diag(diag)
 
     def fermi_sea_state(self, *, dtype=jnp.float64) -> FermionGaussian:
-        """``FermionGaussian`` state of the unperturbed Fermi sea."""
+        """`FermionGaussian` state of the unperturbed Fermi sea."""
         return FermionGaussian.from_density(self.fermi_sea_density(dtype=dtype))
 
     @property
@@ -385,11 +385,11 @@ class FermiPolaron1D:
         return float(np.sum(k_fs**2 / (2.0 * float(self.m))))
 
     def energy(self, state_or_Gamma) -> Array:
-        """Exact Wick expectation value ``⟨H_Q⟩`` on ``FermionGaussian`` or ``Γ``.
+        r"""Exact Wick expectation value $\langle H_Q\rangle$ on `FermionGaussian` or $\Gamma$.
 
-        For ``FermionGaussian``, uses ``fermions.density_correlations`` so
+        For `FermionGaussian`, uses `fermions.density_correlations` so
         anomalous pairing terms (if present) are included exactly and JAX AD
-        yields the exact particle–hole odd Nambu field ``h_f``.
+        yields the exact particle–hole odd Nambu field $h_f$.
         """
         if isinstance(state_or_Gamma, FermionGaussian):
             G = state_or_Gamma.Gamma_f
@@ -416,7 +416,7 @@ class FermiPolaron1D:
         return E_one + E_ex + 0.5 * self.inv_M * (Pf**2 + self.Q**2)
 
     def energy_orbitals(self, X: Array) -> Array:
-        """``O(N_sp N²)`` energy ``E[Γ = X* Xᵀ]`` on orthonormal orbitals ``X``."""
+        r"""$O(N_{\mathrm{sp}} N^2)$ energy $E[\Gamma = X^* X^{\mathsf{T}}]$ on orthonormal orbitals $X$."""
         n = jnp.sum((X.conj() * X).real, axis=1)
         Pf = jnp.dot(self.k, n)
         sumX = jnp.sum(X, axis=0)
@@ -432,7 +432,7 @@ class FermiPolaron1D:
         return (E_kin + E_int + E_ex + 0.5 * self.inv_M * (Pf**2 + self.Q**2)).real
 
     def hartree_fock(self, Gamma: Array) -> Array:
-        """Mean-field matrix ``h_{kk'} = ∂E/∂Γ_{k'k}`` (arXiv:2008.02416, Eq. 4)."""
+        r"""Mean-field matrix $h_{kk'} = \partial E / \partial \Gamma_{k'k}$ (`arXiv:2008.02416`, Eq. 4)."""
         n = jnp.diag(Gamma).real
         Pf = jnp.dot(self.k, n)
         diag = (
@@ -444,7 +444,7 @@ class FermiPolaron1D:
         return jnp.diag(diag) + (self.g / self.L) - self.inv_M * kk * Gamma
 
     def apply_hartree_fock(self, X: Array) -> Array:
-        """``O(N_sp N²)`` action ``h*[Γ] X`` where ``Γ = X* Xᵀ``."""
+        r"""$O(N_{\mathrm{sp}} N^2)$ action $h^*[\Gamma] X$ where $\Gamma = X^* X^{\mathsf{T}}$."""
         n = jnp.sum(jnp.abs(X) ** 2, axis=1)
         Pf = jnp.dot(self.k, n)
         diag = (
@@ -461,12 +461,12 @@ class FermiPolaron1D:
         )
 
     def imaginary_time_rhs(self, Gamma: Array) -> Array:
-        """Imaginary-time EOM ``d_τ Γ = 2 Γ h Γ - {h, Γ}`` (Eq. 3)."""
+        r"""Imaginary-time EOM $\partial_\tau \Gamma = 2\Gamma h \Gamma - \{h, \Gamma\}$ (Eq. 3)."""
         h = self.hartree_fock(Gamma)
         return 2.0 * (Gamma @ h @ Gamma) - (h @ Gamma + Gamma @ h)
 
     def real_time_rhs(self, Gamma: Array) -> Array:
-        """Real-time EOM ``d_t Γ = i [h, Γ]`` (Eq. 6)."""
+        r"""Real-time EOM $\partial_t \Gamma = i[h, \Gamma]$ (Eq. 6)."""
         h = self.hartree_fock(Gamma)
         return 1j * (h @ Gamma - Gamma @ h)
 
@@ -541,7 +541,7 @@ def solve_1d_polaron(
     max_iter: int = 1200,
     multi_seed: bool = False,
 ) -> Polaron1DSolution:
-    """Solve for the 1D LLP Fermi polaron ground state at momentum ``H.Q``."""
+    """Solve for the 1D LLP Fermi polaron ground state at momentum `H.Q`."""
     X_fs = H.fermi_sea_orbitals(dtype=jnp.float64)
     if X_init is None:
         seeds = [X_fs]
@@ -588,12 +588,12 @@ def rpa_collective_modes_1d(
     *,
     max_empty: int | None = None,
 ) -> np.ndarray:
-    """Exact linearized collective-mode RPA spectrum (arXiv:2008.02416, Eq. 9).
+    r"""Exact linearized collective-mode RPA spectrum (`arXiv:2008.02416`, Eq. 9).
 
-    Diagonalizes the mean-field Hamiltonian ``h_Q`` and partitions its eigenbasis
-    strictly by the occupation eigenvalues of ``Γ_Q`` (``diag(U† Γ_Q U) > 0.5``),
-    which properly handles exchange-inverted local minima at ``M > m``.
-    Returns ascending positive collective-mode frequencies ``ω_i`` (in energy units).
+    Diagonalizes the mean-field Hamiltonian $h_Q$ and partitions its eigenbasis
+    strictly by the occupation eigenvalues of $\Gamma_Q$ ($\operatorname{diag}(U^\dagger \Gamma_Q U) > 0.5$),
+    which properly handles exchange-inverted local minima at $M > m$.
+    Returns ascending positive collective-mode frequencies $\omega_i$ (in energy units).
     """
     X, G = _as_orbitals_or_density(Gamma_or_X)
     if G is None:
@@ -651,7 +651,7 @@ def rpa_collective_modes_1d(
 def pair_correlator_1d(
     Gamma_or_X, k: Array, L: float, N: int, x_grid: Array
 ) -> Array:
-    """Real-space impurity–fermion pair correlator ``G_2(x) = (L/N) ⟨c_x† c_x⟩``."""
+    r"""Real-space impurity–fermion pair correlator $G_2(x) = (L/N)\langle c_x^\dagger c_x\rangle$."""
     X, G = _as_orbitals_or_density(Gamma_or_X)
     k_arr = jnp.asarray(k)
     x_arr = jnp.asarray(x_grid)
@@ -673,12 +673,12 @@ def momentum_distribution_1d(
     *,
     n_quad: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Lab-frame impurity momentum distribution ``n_k(Q)`` (arXiv:2008.02416, Eq. A2).
+    r"""Lab-frame impurity momentum distribution $n_k(Q)$ (`arXiv:2008.02416`, Eq. A2).
 
-    Evaluates ``n_k(Q) = ∫₀^L (dx/L) e^{i(k-Q)x} det[(e^{i K x} - I) Γ_Q + I]``
-    using Sylvester's determinant identity ``det(Xᵀ e^{i K x} X*)`` in ``O(N³)``
-    per quadrature point and exact FFT over the periodic interval ``[0, L)``.
-    Returns ``(k_lab, n_k)`` sorted ascending in ``k_lab`` on the ring momentum grid.
+    Evaluates $n_k(Q) = \int_0^L \frac{\mathrm{d}x}{L}\, e^{i(k-Q)x} \det[(e^{i K x} - I)\Gamma_Q + I]$
+    using Sylvester's determinant identity $\det(X^{\mathsf{T}} e^{i K x} X^*)$ in $O(N^3)$
+    per quadrature point and exact FFT over the periodic interval $[0, L)$.
+    Returns `(k_lab, n_k)` sorted ascending in `k_lab` on the ring momentum grid.
     """
     X, G = _as_orbitals_or_density(Gamma_or_X)
     k_np = np.asarray(k, dtype=np.float64)
@@ -839,12 +839,12 @@ def evolve_1d_ramsey(
     order: int = 4,
     n_fp: int = 6,
 ) -> Ramsey1DResult:
-    """Real-time unitary Ramsey evolution for 1D LLP polaron (arXiv:2008.02416, Eqs. 5 & 11).
+    r"""Real-time unitary Ramsey evolution for 1D LLP polaron (`arXiv:2008.02416`, Eqs. 5 & 11).
 
-    Evolves ``i ∂_t X = h*[Γ] X`` and ``∂_t θ = E[Γ] - Tr(h Γ)`` using
-    average-density coupled Woodbury implicit midpoint (``order=2``) or Yoshida
-    4th-order Woodbury composition (``order=4``). Preserves ``X† X = I`` to
-    ``~1e-13`` and conserves total energy to ``< 1e-10``.
+    Evolves $i \partial_t X = h^*[\Gamma] X$ and $\partial_t \theta = E[\Gamma] - \operatorname{Tr}(h \Gamma)$ using
+    average-density coupled Woodbury implicit midpoint (`order=2`) or Yoshida
+    4th-order Woodbury composition (`order=4`). Preserves $X^\dagger X = I$ to
+    $\sim 10^{-13}$ and conserves total energy to $< 10^{-10}$.
     """
     X0, G0 = _as_orbitals_or_density(X0_or_Gamma0)
     if X0 is None:
@@ -905,10 +905,10 @@ def evolve_1d_ramsey(
 
 
 def coupling_2d_radial(p_grid: Array, dp: float, E_B: float, m_r: float) -> float:
-    """Exact 2D radial Lippmann–Schwinger renormalized coupling ``g``.
+    r"""Exact 2D radial Lippmann–Schwinger renormalized coupling $g$.
 
-    ``1/g = -(δ_p / 2π) ∑_{p < k_Λ} p / (E_B + p² / (2 m_r))``.
-    Guarantees that the 2-body s-wave Hamiltonian has exact bound eigenvalue ``-E_B``.
+    Satisfies $1/g = -(\delta_p / 2\pi) \sum_{p < k_\Lambda} p / \big(E_B + p^2 / (2 m_r)\big)$,
+    guaranteeing that the 2-body $s$-wave Hamiltonian has exact bound eigenvalue $-E_B$.
     """
     p = np.asarray(p_grid, dtype=np.float64)
     inv_g = -(dp / (2.0 * math.pi)) * float(np.sum(p / (E_B + p**2 / (2.0 * m_r))))
@@ -918,12 +918,12 @@ def coupling_2d_radial(p_grid: Array, dp: float, E_B: float, m_r: float) -> floa
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class FermiPolaron2DRadial:
-    """2D LLP Fermi polaron at ``K_0 = 0`` in angular-momentum channels (arXiv:2209.10998).
+    r"""2D LLP Fermi polaron at $\mathbf{K}_0 = 0$ in angular-momentum channels (`arXiv:2209.10998`).
 
-    Active channels are ``n ∈ {-n_Λ, …, +n_Λ}``, with ``|n| > n_Λ`` frozen at the
-    unperturbed Fermi sea ``Γ^n_{pp'} = δ_{pp'} θ(k_F - p)`` (Eqs. 16–22).
-    Uses the exact minus sign ``-1/(2 m_imp)`` on the inter-channel exchange term
-    in ``E_0`` so ``∂E_0/∂Γ^n_{pp'} = H^n_{pp'}`` identically.
+    Active channels are $n \in \{-n_\Lambda, \dots, +n_\Lambda\}$, with $|n| > n_\Lambda$ frozen at the
+    unperturbed Fermi sea $\Gamma^n_{pp'} = \delta_{pp'} \theta(k_F - p)$ (Eqs. 16–22).
+    Uses the exact minus sign $-1/(2 m_{\mathrm{imp}})$ on the inter-channel exchange term
+    in $E_0$ so $\partial E_0 / \partial \Gamma^n_{pp'} = H^n_{pp'}$ identically.
     """
 
     p: Array
@@ -948,7 +948,7 @@ class FermiPolaron2DRadial:
         k_lam_over_kF: float = 20.0,
         n_lam: int = 8,
     ) -> "FermiPolaron2DRadial":
-        """Build 2D radial model from dimensionless ``(k_F a_2D)^{-1}`` on midpoint grid."""
+        r"""Build 2D radial model from dimensionless $(k_F a_{\mathrm{2D}})^{-1}$ on midpoint grid."""
         m_r = m_b * m_imp / (m_b + m_imp)
         dp = dp_over_kF * k_F
         N_p = int(round(k_lam_over_kF / dp_over_kF))
@@ -969,7 +969,7 @@ class FermiPolaron2DRadial:
         )
 
     def with_scattering(self, inv_kFa: float) -> "FermiPolaron2DRadial":
-        """Return a copy at a new ``(k_F a_2D)^{-1}`` reusing the exact radial grid."""
+        r"""Return a copy at a new $(k_F a_{\mathrm{2D}})^{-1}$ reusing the exact radial grid."""
         E_B = (inv_kFa * self.k_F) ** 2 / (2.0 * self.m_r)
         g = coupling_2d_radial(self.p, self.dp, E_B, self.m_r)
         return FermiPolaron2DRadial(
@@ -998,14 +998,14 @@ class FermiPolaron2DRadial:
 
     @property
     def E_FS_ref(self) -> float:
-        """Exact active-region Fermi-sea reference energy ``E_0^{(g=0)}[Γ_FS]``."""
+        r"""Exact active-region Fermi-sea reference energy $E_0^{(g=0)}[\Gamma_{\mathrm{FS}}]$."""
         p_occ = np.asarray(self.p)[: self.N_F]
         E_kin = (2 * self.n_lam + 1) * float(np.sum(p_occ**2 / (2.0 * self.m_r)))
         E_ex = -(2 * self.n_lam + 2) / (2.0 * self.m_imp) * float(np.sum(p_occ**2))
         return E_kin + E_ex
 
     def fermi_sea_orbitals(self, extra_n0: int = 0, *, dtype=jnp.float64) -> tuple[Array, Array]:
-        """Return ``(X0, X_rest)`` with ``N_F + extra_n0`` modes in ``n=0`` and ``N_F`` in ``n=1..n_Λ``."""
+        r"""Return `(X0, X_rest)` with $N_F + \text{extra\_n0}$ modes in $n = 0$ and $N_F$ in $n = 1, \dots, n_\Lambda$."""
         N_p, N_F = self.n_p, self.N_F
         X_fs = jnp.zeros((N_p, N_F), dtype=dtype).at[
             jnp.arange(N_F), jnp.arange(N_F)
@@ -1017,10 +1017,10 @@ class FermiPolaron2DRadial:
         return X0, Xr
 
     def energy(self, Gammas: Array) -> Array:
-        """Full active-channel energy functional ``E_0`` (arXiv:2209.10998, Eq. 22).
+        r"""Full active-channel energy functional $E_0$ (`arXiv:2209.10998`, Eq. 22).
 
-        ``Gammas`` has shape ``(2*n_lam + 1, N_p, N_p)`` indexed by ``idx = n + n_lam``.
-        Boundary channels ``±(n_lam + 1)`` are frozen at ``Γ_FS = diag(1_{p < k_F})``.
+        `Gammas` has shape `(2 * n_lam + 1, N_p, N_p)` indexed by `idx = n + n_lam`.
+        Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \operatorname{diag}(\mathbf{1}_{p < k_F})$.
         """
         n_lam = self.n_lam
         diag_kin = self.p**2 / (2.0 * self.m_r)
@@ -1042,10 +1042,10 @@ class FermiPolaron2DRadial:
         return (E_kin + E_int + E_ex).real
 
     def hartree_fock(self, Gammas: Array) -> Array:
-        """Channel mean-field Hamiltonians ``H^n_{pp'}`` (arXiv:2209.10998, Eq. 19).
+        r"""Channel mean-field Hamiltonians $H^n_{pp'}$ (`arXiv:2209.10998`, Eq. 19).
 
-        Returns shape ``(2*n_lam + 1, N_p, N_p)`` satisfying
-        ``H^n_{pp'} = ∂E_0 / ∂Γ^n_{pp'}`` identically.
+        Returns shape `(2 * n_lam + 1, N_p, N_p)` satisfying
+        $H^n_{pp'} = \partial E_0 / \partial \Gamma^n_{pp'}$ identically.
         """
         n_lam = self.n_lam
         diag_kin = self.p**2 / (2.0 * self.m_r)
@@ -1066,7 +1066,7 @@ class FermiPolaron2DRadial:
         return H.at[n_lam].add(contact)
 
     def energy_orbitals(self, X0: Array, Xr: Array) -> Array:
-        """``O(n_Λ N_p N_F²)`` energy on symmetric radial orbitals ``(X0, X_{1..n_Λ})``."""
+        r"""$O(n_\Lambda N_p N_F^2)$ energy on symmetric radial orbitals $(X_0, X_{1\dots n_\Lambda})$."""
         diag_kin = self.p**2 / (2.0 * self.m_r)
         sqrt_p = jnp.sqrt(self.p)
         n0 = jnp.sum(jnp.abs(X0) ** 2, axis=1)
@@ -1274,7 +1274,7 @@ def solve_2d_radial(
     tol: float = 1e-9,
     max_iter: int = 250,
 ) -> Polaron2DRadialSolution:
-    """Solve 2D radial polaronic (``extra_n0=0``) or molecular (``extra_n0=1``) ground state."""
+    """Solve 2D radial polaronic (`extra_n0=0`) or molecular (`extra_n0=1`) ground state."""
     if X0_init is None or Xr_init is None:
         X0_d, Xr_d = H.fermi_sea_orbitals(extra_n0=extra_n0, dtype=jnp.float64)
         X0_init = X0_d if X0_init is None else X0_init
@@ -1315,11 +1315,11 @@ def molecular_wavefunction_radial(
     inv_kFa_X: float = 4.0,
     inv_kFa: float | None = None,
 ) -> tuple[Array, Array]:
-    """Build radial Gaussian molecular reference ``|Ψ̄_B⟩`` or Yosida ``|Ψ̄_M⟩`` (Eqs. 32–34).
+    r"""Build radial Gaussian molecular reference $|\bar{\Psi}_B\rangle$ or Yosida $|\bar{\Psi}_M\rangle$ (Eqs. 32–34).
 
-    Returns orthonormal orbital frames ``(X0_ref, Xr_ref)`` with ``N_F + 1``
-    orbitals in ``n = 0`` (the Fermi sea plus the radial s-wave pair orbital
-    supported on ``p > k_F``) and ``N_F`` Fermi-sea orbitals in ``n = 1..n_Λ``.
+    Returns orthonormal orbital frames `(X0_ref, Xr_ref)` with $N_F + 1$
+    orbitals in $n = 0$ (the Fermi sea plus the radial $s$-wave pair orbital
+    supported on $p > k_F$) and $N_F$ Fermi-sea orbitals in $n = 1, \dots, n_\Lambda$.
     """
     p_np = np.asarray(H.p, dtype=np.float64)
     out_mask = np.arange(H.n_p) >= H.N_F
@@ -1343,7 +1343,7 @@ def molecular_wavefunction_radial(
 
 
 def residue_radial(X0: Array, Xr: Array, X0_ref: Array, Xr_ref: Array) -> float:
-    """Overlap squared ``|⟨ref|state⟩|²`` across all radial channels ``|n| ≤ n_Λ``."""
+    r"""Overlap squared $|\langle\mathrm{ref}|\mathrm{state}\rangle|^2$ across all radial channels $|n| \le n_\Lambda$."""
     z0 = residue(X0, X0_ref)
     # Channels n = 1..n_lam each appear twice (±n)
     zr = jnp.prod(
@@ -1489,13 +1489,14 @@ def evolve_2d_radial_ramsey(
     r_grid: Array | None = None,
     density_stride: int = 1,
 ) -> Ramsey2DRadialResult:
-    """Unitary real-time 2D radial evolution via coupled Woodbury midpoint (order 2 or 4).
+    r"""Unitary real-time 2D radial evolution via coupled Woodbury midpoint (order 2 or 4).
 
-    Works in the exact eigenbasis of the static two-body s-wave operator
-    ``H_0^{stat} = diag(p²/2m_r) + (g δ_p / 2π) √p √pᵀ`` so the tightly bound
-    molecular pole at ``-E_B`` and high-momentum kinetic tail ``k_Λ²/(2m_r)`` are
-    treated simultaneously with the inter-channel exchange via exact low-rank
-    Woodbury Cayley solves. Preserves unitarity to ``~1e-13`` and energy to ``< 1e-9``.
+    Works in the exact eigenbasis of the static two-body $s$-wave operator
+    $H_0^{\mathrm{stat}} = \operatorname{diag}(p^2/(2 m_r)) + (g \delta_p / 2\pi) \sqrt{\mathbf{p}}\sqrt{\mathbf{p}}^{\mathsf{T}}$
+    so the tightly bound molecular pole at $-E_B$ and high-momentum kinetic tail
+    $k_\Lambda^2 / (2 m_r)$ are treated simultaneously with the inter-channel exchange
+    via exact low-rank Woodbury Cayley solves. Preserves unitarity to $\sim 10^{-13}$
+    and energy to $< 10^{-9}$.
     """
     p_np = np.asarray(H.p, dtype=np.float64)
     N_p, N_F, n_lam = H.n_p, H.N_F, H.n_lam
@@ -1600,7 +1601,7 @@ def evolve_2d_radial_ramsey(
 
 
 def coupling_2d_cartesian(k2_grid: Array, L: float, E_B: float, m_r: float) -> float:
-    """2D Cartesian Lippmann–Schwinger coupling ``1/g = -(1/L²) ∑_{|k|<k_Λ} 1/(E_B + k²/2m_r)``."""
+    r"""2D Cartesian Lippmann–Schwinger coupling $1/g = -L^{-2} \sum_{|\mathbf{k}| < k_\Lambda} \big(E_B + k^2/(2 m_r)\big)^{-1}$."""
     k2 = np.asarray(k2_grid, dtype=np.float64)
     inv_g = -(1.0 / (L * L)) * float(np.sum(1.0 / (E_B + k2 / (2.0 * m_r))))
     return 1.0 / inv_g
@@ -1609,7 +1610,7 @@ def coupling_2d_cartesian(k2_grid: Array, L: float, E_B: float, m_r: float) -> f
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class FermiPolaron2DCartesian:
-    """2D LLP Fermi polaron on a periodic square box at arbitrary total momentum ``K_0``."""
+    r"""2D LLP Fermi polaron on a periodic square box at arbitrary total momentum $\mathbf{K}_0$."""
 
     kx: Array
     ky: Array
@@ -1635,7 +1636,7 @@ class FermiPolaron2DCartesian:
         k_lam_over_kF: float = 4.5,
         K0: tuple[float, float] = (0.0, 0.0),
     ) -> "FermiPolaron2DCartesian":
-        """Build 2D Cartesian disk ``|k| < k_Λ`` with momentum spacing ``δ_p = 2π/L``."""
+        r"""Build 2D Cartesian disk $|\mathbf{k}| < k_\Lambda$ with momentum spacing $\delta_p = 2\pi/L$."""
         dp = dp_over_kF * k_F
         L = 2.0 * math.pi / dp
         k_lam = k_lam_over_kF * k_F
@@ -1701,7 +1702,7 @@ class FermiPolaron2DCartesian:
 
     @property
     def k_F_grid(self) -> float:
-        """Nominal Fermi wavevector ``√(4π N_F / L²)`` (matches ``k_F`` in continuum)."""
+        r"""Nominal Fermi wavevector $\sqrt{4\pi N_F / L^2}$ (matches $k_F$ in continuum)."""
         # Recover exact disk k_F from max occupied |k|
         k2_np = np.asarray(self.k2)
         return float(np.sqrt(np.sort(k2_np)[self.N_F - 1]))
@@ -1722,7 +1723,7 @@ class FermiPolaron2DCartesian:
         ].set(1.0)
 
     def energy(self, state_or_Gamma) -> Array:
-        """Exact Wick energy ``⟨H_LLP⟩`` on ``FermionGaussian`` or density matrix ``Γ``."""
+        r"""Exact Wick energy $\langle H_{\mathrm{LLP}}\rangle$ on `FermionGaussian` or density matrix $\Gamma$."""
         k2 = self.k2
         if isinstance(state_or_Gamma, FermionGaussian):
             G = state_or_Gamma.Gamma_f
@@ -1759,7 +1760,7 @@ class FermiPolaron2DCartesian:
         )
 
     def energy_orbitals(self, X: Array) -> Array:
-        """``O(N_modes N_F²)`` energy on orthonormal ``(N_modes, N_F)`` orbitals ``X``."""
+        r"""$O(N_{\mathrm{modes}} N_F^2)$ energy on orthonormal `(N_modes, N_F)` orbitals $X$."""
         k2 = self.k2
         n = jnp.sum((X.conj() * X).real, axis=1)
         Px = jnp.dot(self.kx, n)
@@ -1782,7 +1783,7 @@ class FermiPolaron2DCartesian:
         ).real
 
     def hartree_fock(self, Gamma: Array) -> Array:
-        """Mean-field Hamiltonian ``h_{kk'} = ∂E/∂Γ_{k'k}``."""
+        r"""Mean-field Hamiltonian $h_{kk'} = \partial E / \partial \Gamma_{k'k}$."""
         n = jnp.diag(Gamma).real
         Px = jnp.dot(self.kx, n)
         Py = jnp.dot(self.ky, n)
@@ -1863,7 +1864,7 @@ def solve_2d_cartesian(
     tol: float = 1e-9,
     max_iter: int = 300,
 ) -> Polaron2DCartesianSolution:
-    """Solve 2D Cartesian LLP Fermi polaron at arbitrary ``(K0x, K0y)``."""
+    """Solve 2D Cartesian LLP Fermi polaron at arbitrary $(K_{0x}, K_{0y})$."""
     X_fs = H.fermi_sea_orbitals(dtype=jnp.float64)
     seeds = [X_fs if X_init is None else jnp.asarray(X_init, dtype=jnp.float64)]
 

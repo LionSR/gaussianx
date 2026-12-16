@@ -1,4 +1,4 @@
-"""1+1D U(1) and SU(2) lattice gauge theory Gauss-law elimination (1805.05190, 1811.04899)."""
+r"""$(1+1)\mathrm{D}$ $\mathrm{U}(1)$ and $\mathrm{SU}(2)$ lattice gauge theory Gauss-law elimination (`1805.05190`, `1811.04899`)."""
 
 from dataclasses import dataclass, field
 
@@ -10,48 +10,55 @@ from .base import Unitary
 
 
 def staggered_background_charge(N: int, dtype=jnp.float64) -> Array:
-    """Return staggered background charge s_i = (1 - (-1)^{i+1})/2 for 0-based i = 0..N-1.
+    r"""Return staggered background charge $s_i = \frac{1}{2}\left(1 - (-1)^{i+1}\right)$ for 0-based $i = 0, \dots, N-1$.
 
-    Matches 1-based Kogut–Susskind convention: Q_i = n_i - s_i (odd 1-based sites have s=1,
-    even 1-based sites have s=0).
+    Matches the 1-based Kogut–Susskind convention $Q_i = n_i - s_i$ (odd 1-based sites have
+    $s = 1$, even 1-based sites have $s = 0$).
     """
     idx = jnp.arange(1, N + 1)
     return (0.5 * (1.0 - ((-1.0) ** idx))).astype(dtype)
 
 
 def obc_electric_kernel(N: int, dtype=jnp.float64) -> Array:
-    """Exact OBC Gauss-law electric kernel K_OBC[i, j] = N - 1 - max(i, j) (PSD on all sectors)."""
+    r"""Exact OBC Gauss-law electric kernel $(K_{\mathrm{OBC}})_{ij} = N - 1 - \max(i, j)$ (PSD on all sectors)."""
     idx = jnp.arange(N, dtype=dtype)
     return (N - 1) - jnp.maximum(idx[:, None], idx[None, :])
 
 
 def neutral_symmetric_kernel(N: int, dtype=jnp.float64) -> Array:
-    """Reflection-symmetric PSD kernel K_sym[i, j] = (N - 1)/2 - |i - j|/2.
+    r"""Reflection-symmetric PSD kernel $(K_{\mathrm{sym}})_{ij} = \frac{N - 1}{2} - \frac{|i - j|}{2}$.
 
-    Equivalent to K_OBC ONLY on the exact neutral charge sector ∑_i Q_i = 0 (with E_0 = 0).
-    Strictly positive semidefinite across all Fock sectors (unlike bare V_coul = -|i-j|/2).
+    Equivalent to $K_{\mathrm{OBC}}$ only on the exact neutral charge sector
+    $\sum_i Q_i = 0$ (with $E_0 = 0$). Strictly positive semidefinite across all Fock
+    sectors (unlike the bare Coulomb kernel $(V_{\mathrm{coul}})_{ij} = -|i - j|/2$).
     """
     idx = jnp.arange(N, dtype=dtype)
     return 0.5 * (N - 1) - 0.5 * jnp.abs(idx[:, None] - idx[None, :])
 
 
 def bare_coulomb_kernel(N: int, dtype=jnp.float64) -> Array:
-    """Indefinite bare 1D Coulomb kernel V_coul[i, j] = -|i - j|/2 (1805.05190 Eq. 240)."""
+    r"""Indefinite bare 1D Coulomb kernel $(V_{\mathrm{coul}})_{ij} = -|i - j|/2$ (`1805.05190`, Eq. 240)."""
     idx = jnp.arange(N, dtype=dtype)
     return -0.5 * jnp.abs(idx[:, None] - idx[None, :])
 
 
 def electric_flux_obc(charges: Array, E0: float | Array = 0.0) -> Array:
-    """Exact OBC link electric fluxes E_ℓ = E_0 + ∑_{j ≤ ℓ} Q_j for ℓ = 0..N-2."""
+    r"""Exact OBC link electric fluxes $E_\ell = E_0 + \sum_{j \le \ell} Q_j$ for $\ell = 0, \dots, N-2$."""
     return jnp.asarray(E0) + jnp.cumsum(charges[:-1], axis=0)
 
 
 def obc_boundary_flux_terms(N: int, E0: float | Array, g: float | Array, dtype=jnp.float64) -> tuple[Array, Array]:
-    """Return (linear_coeffs, constant_shift) from boundary electric flux E_0 in ½ g² ∑_ℓ E_ℓ².
+    r"""Return `(linear_coeffs, constant_shift)` from boundary electric flux $E_0$ in $\frac{1}{2} g^2 \sum_\ell E_\ell^2$.
 
-    With E_ℓ = E_0 + ∑_{j ≤ ℓ} Q_j (ℓ = 0..N-2):
-      ½ g² ∑_ℓ E_ℓ² = ½ g² Qᵀ K_OBC Q + ∑_j linear_coeffs[j] Q_j + constant_shift
-    where linear_coeffs[j] = g² E_0 (N - 1 - j) and constant_shift = ½ g² (N - 1) E_0².
+    With $E_\ell = E_0 + \sum_{j \le \ell} Q_j$ ($\ell = 0, \dots, N-2$):
+
+    $$
+    \frac{1}{2} g^2 \sum_{\ell=0}^{N-2} E_\ell^2
+    = \frac{1}{2} g^2 Q^T K_{\mathrm{OBC}} Q + \sum_{j=0}^{N-1} c_j Q_j + c_0,
+    $$
+
+    where $c_j = g^2 E_0 (N - 1 - j)$ (`linear_coeffs`) and
+    $c_0 = \frac{1}{2} g^2 (N - 1) E_0^2$ (`constant_shift`).
     """
     j = jnp.arange(N, dtype=dtype)
     g2 = jnp.asarray(g, dtype=dtype) ** 2
@@ -64,10 +71,10 @@ def obc_boundary_flux_terms(N: int, E0: float | Array, g: float | Array, dtype=j
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class GaussLawElimination1D(Unitary):
-    """Exact 1+1D U(1) OBC Gauss-law gauge elimination with boundary flux E_0.
+    r"""Exact $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ OBC Gauss-law gauge elimination with boundary flux $E_0$.
 
-    Maps the gauge-invariant Kogut–Susskind subspace G_j = E_j - E_{j-1} - Q_j = 0
-    (with E_{-1} = E_0) onto a pure fermionic problem (`reference_sector = "fermion"`).
+    Maps the gauge-invariant Kogut–Susskind subspace $G_j = E_j - E_{j-1} - Q_j = 0$
+    (with $E_{-1} = E_0$) onto a pure fermionic problem (`reference_sector="fermion"`).
     """
 
     E0: Array = field(default_factory=lambda: jnp.asarray(0.0))
@@ -87,10 +94,10 @@ class GaussLawElimination1D(Unitary):
 
 
 def su2_static_self_energy(K: Array, g: float | Array, n1: int, n2: int) -> Array:
-    """Exact static SU(2) charge self-energy (3 g² / 8) (K[n1, n1] + K[n2, n2]).
+    r"""Exact static $\mathrm{SU}(2)$ charge self-energy $\frac{3 g^2}{8} (K_{n_1 n_1} + K_{n_2 n_2})$.
 
-    Arises from ½ g² K_{n_α n_α} ∑_{a=1}^3 (q_α^a)² = ½ g² K_{n_α n_α} (3/4) for
-    fundamental SU(2) static charges q_α^a = ½ σ_α^a.
+    Arises from $\frac{1}{2} g^2 K_{n_\alpha n_\alpha} \sum_{a=1}^3 (q_\alpha^a)^2 = \frac{3}{8} g^2 K_{n_\alpha n_\alpha}$
+    for fundamental $\mathrm{SU}(2)$ static charges $q_\alpha^a = \frac{1}{2} \sigma_\alpha^a$.
     """
     g2 = jnp.asarray(g) ** 2
     return (3.0 / 8.0) * g2 * (K[n1, n1] + K[n2, n2])

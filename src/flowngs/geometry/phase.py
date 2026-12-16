@@ -1,4 +1,4 @@
-"""Global wavefunction phase and Berry connection evolution (PhasedState)."""
+"""Global wavefunction phase and Berry connection evolution (`PhasedState`)."""
 
 from dataclasses import dataclass
 
@@ -14,10 +14,12 @@ def berry_phase_rhs(
     *,
     gauge_connection: Array | float = 0.0,
 ) -> Array:
-    """Exact global phase rate φ̇ = −A(x)·ẋ − ⟨−i U† U̇⟩ − E (`2004.01015`).
+    r"""Exact global phase rate $\dot{\phi} = -A(x) \cdot \dot{x} - \langle -i U^{\dagger} \dot{U} \rangle - E$ (`2004.01015`).
 
-    With A_μ = Im⟨ψ|∂_μ ψ⟩, under gauge rephasing |ψ(x)⟩ ↦ e^{i χ(x)} |ψ(x)⟩,
-    A_μ ↦ A_μ + ∂_μ χ so φ(t) + χ(x(t)) is strictly gauge-invariant!
+    With $A_\mu = \operatorname{Im}\langle \psi | \partial_\mu \psi \rangle$, under gauge
+    rephasing $|\psi(x)\rangle \mapsto e^{i \chi(x)} |\psi(x)\rangle$, the connection
+    shifts as $A_\mu \mapsto A_\mu + \partial_\mu \chi$, leaving $\phi(t) + \chi(x(t))$
+    strictly gauge-invariant.
     """
     return -jnp.sum(A_connection * xdot) - gauge_connection - energy
 
@@ -25,7 +27,7 @@ def berry_phase_rhs(
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class PhasedState[S]:
-    """Variational state augmented with a real global phase φ (e^{i φ} |ψ(x)⟩).
+    r"""Variational state augmented with a real global phase $\phi$, representing $e^{i \phi} |\psi(x)\rangle$.
 
     The global phase is evolution data (not a variational parameter) and evolves
     via `berry_phase_rhs` alongside the variational state `state`.

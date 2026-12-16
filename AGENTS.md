@@ -1,0 +1,117 @@
+# AGENTS.md
+
+Engineering and scientific conventions for contributors and coding agents working in FlowNGS (`src/flowngs/`).
+
+User-facing installation and examples live in [README.md](README.md). Mathematical symbols, basis orderings, and sign conventions live in [NOTATION.md](NOTATION.md).
+
+## 1. Package layering and directory boundaries
+
+Packages form a five-layer directed acyclic graph verified by AST inspection in [test/test_library_contracts.py](test/test_library_contracts.py). Do not introduce upward or circular imports.
+
+| Layer | Packages | Permitted internal imports |
+|---|---|---|
+| Layer 0 (math engines) | `dynamics`, `geometry`, `group`, `lattice`, `quadrature`, `gaussian` | Standard library, JAX, NumPy, and Layer 0 siblings only. No imports from `vqs`, `transformations`, `operator`, `driver`, `observable`, or `models`. |
+| Layer 1 (variational states and pullbacks) | `_state`, `transformations`, `vqs` | Layer 0 and Layer 1 (`vqs` may import `transformations`; never `driver`, `observable`, or `models`). |
+| Layer 2 (operators and contractions) | `operator` | Layers 0–2 (`terms`, `contraction`, analytic Hamiltonians). |
+| Layer 3 (solvers, drivers, observables) | `solvers`, `minimizers`, `driver`, `observable`, `plotting` | Layers 0–3. `driver` must not import `observable` or `models`. |
+| Layer 4 (specialized models) | `models.*` | Layers 0–4. |
+
+Directory roles:
+
+- `src/flowngs/`: reusable library code. When a physics kernel, solver, observable, or analysis helper written for a benchmark applies across models or papers, move it into `src/flowngs/` and import it from the benchmark instead of duplicating it.
+- `benchmarks/`: paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are not public library APIs; neither `src/flowngs/` nor `test/` may import from `benchmarks/`.
+- `examples/`: short teaching scripts that finish in seconds on CPU.
+- `test/`: deterministic unit and contract tests with no network downloads and no benchmark imports.
+- `research/legacy/`: archived historical prototypes (`NetKetF` era), excluded from the wheel and never imported by `src/` or `test/`.
+
+## 2. Scientific and notation invariants
+
+Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Changing ordering, normalization, units, or signs requires updating `NOTATION.md` and adding a numerical test checking both conventions.
+
+1. Units and basis ordering:
+   - Set $\hbar = k_B = 1$. Mode counts $N_b, N_f$ count physical modes, not doubled components.
+   - Use blocked doubled vectors: $R = (x, p)^T$ with $[R_i, R_j] = 2i\sigma_{ij}$, $C = (c, c^\dagger)^T$, and $A = (a_1, a_2)^T$ with $\{A_i, A_j\} = 2\delta_{ij}$.
+   - For spinful fermions, order all $\downarrow$ orbitals before all $\uparrow$ orbitals before Nambu doubling.
+   - Batch axes precede trailing mode axes.
+   - Entropy defaults to nats ($\mathcal{P} = \operatorname{tr}\rho^2$, $S_2 = -\ln\mathcal{P}$); support `units="bits"` when comparing with base-2 literature.
+2. Expectation values and sectors:
+   - `state.expect(H)` returns total energy, not energy per site. State explicitly in benchmark logs and tables whether reported values are total, per site, or shifted.
+   - Pure Gaussian states satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$; never impose purity on a thermal physical block. Pass pure inputs to ground-state flows and strictly mixed inputs to finite-temperature free-energy flows (`FreeEnergy`).
+   - Do not mix solvers across incompatible constraints: fixed-filling or doped fixed-point solutions (`filling.solve`, `cdw.solve`, `two_sublattice.solve`) must not be passed into half-filled imaginary-time flows.
+3. Phases and moving frames:
+   - Never infer a global phase from a covariance matrix alone. Phase-resolved overlaps use explicit ket states (`BosonKet`), oriented Slater orbitals, bipartite pair blocks, or exact metaplectic lifts (`gaussian.metaplectic`).
+   - A time-dependent unitary requires its moving-frame connection $O = U_S^{-1}\partial U_S$; differentiating the energy alone does not supply it. `operator.InFrame(H, U)` represents a fixed frame and is not a fallback for moving-frame real-time dynamics.
+   - `ConditionalWeyl` provides two-quadrature conditional displacement for Hamiltonian real time; do not fabricate missing conjugate coordinates for momentum-only gates (`LangFirsov`).
+4. Verification of claims:
+   - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
+   - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi optimum at the same inverse temperature are generally distinct states.
+
+## 3. JAX, PyTree, and numerical rules
+
+PyTrees and state contracts:
+
+- Variational states, transformations, and Hamiltonians are immutable `@jax.tree_util.register_dataclass` frozen dataclasses (`slots=True, eq=False` where appropriate).
+- Dynamic numerical parameters are JAX array leaves; discrete configuration (`N`, `sector`, `kind`, flags) uses `field(metadata={"static": True})`.
+- Access and update fields by name using `copy.replace(state, **params)` to preserve unchanged buffers without copies; do not index states by flat offsets or tuple positions.
+- Pure and mixed charts may have different PyTree structures (for instance, `D_b=None` contributes no leaf on pure Lang–Firsov charts). `n_parameters` counts stored scalar entries (a complex entry counts once), not independent tangent directions.
+- Drivers return new states and do not mutate inputs.
+
+Precision, devices, and existing dependencies:
+
+- Never call `jax.config.update("jax_enable_x64", True)` or select a device at module import time. Scope 64-bit precision at call sites with `with jax.enable_x64():`.
+- Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` rather than hardcoding `"cuda"`, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
+- Build on existing dependencies (`equinox` for PyTree serialization and filtering, `optimistix` and `lineax` for root finding and linear solves, `optax` for L-BFGS, `diffrax` for adaptive ODEs) and reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
+
+Smooth differentiation, compiled loops, and memory:
+
+- Avoid $1/(s_i - s_j)$ and $\sqrt{0}$ gradient singularities by using `geometry.tangent.safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, polynomial `z.real**2 + z.imag**2`, and $O(n^2)$-memory reverse-AD `gaussian.pfaffian.pf_and_adjugate`.
+- Write core minimizers and evolution loops (`minimizers.lbfgs`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` without Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
+- Manifold updates must preserve physical symmetries (particle–hole symmetry $\tau_x \Omega^* \tau_x = +\Omega$ and $G + \tau_x G^* \tau_x = I$ for paired fermions; symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$ via closed-form geodesic retractions for bosons) and guard Armijo steps with `isfinite` checks so floating-point rounding on GPUs cannot break variational bounds.
+- `solver.run(..., donate=True)` is opt-in for exclusively owned states. Never donate leaves shared with another live state or Hamiltonian. Real imaginary-time trajectories should remain real for real inputs and couplings; complex dynamics may promote. Use `benchmarks/methods/memory.py` to audit staging and transfers, noting that XLA compiler byte counts are not allocator peaks or vendor-library traces.
+- Inspect convergence flags returned by `observable.response.implicit_jvp(F, x, p, dp)`: a small linear residual does not bound derivative error near a singular root or phase transition.
+
+## 4. Documentation, docstrings, and figures
+
+API docstrings (`mkdocstrings` + MathJax v3):
+
+- Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/flowngs/` with LaTeX math (`$...$` inline, `$$...$$` display) rather than ASCII approximations.
+- Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
+- Zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
+- Update `docs/` and `benchmarks/README.md` when adding public modules or completed benchmarks.
+
+Figures (`flowngs.plotting`):
+
+- Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export timestamp-free PDFs with `ng.plotting.savepdf(fig, path)`.
+- Render every new or modified PDF to PNG (`pdftoppm -png -r 150`) and visually inspect legends, insets, axis limits, labels, and overlaps before committing.
+
+## 5. Verification commands
+
+Run these checks before committing or updating a pull request:
+
+```sh
+# 1. Zero invalid escape sequences or SyntaxWarnings
+.venv/bin/python -W error -m py_compile $(find src/flowngs -name '*.py')
+
+# 2. Lint (syntax, undefined names, unused variables; package re-exports allowed)
+uvx ruff check --target-version py312 --select E9,F --ignore F401 src/flowngs test examples
+
+# 3. Full test suite (includes DAG, PyTree, and smooth-AD contracts)
+.venv/bin/python -m pytest -q
+
+# 4. Documentation site build (mkdocstrings + gen_ref_pages + MathJax)
+uvx --from 'mkdocs>=1.6,<2' --with 'mkdocs-material>=9.5' \
+    --with 'mkdocstrings[python]>=0.27' --with 'mkdocs-gen-files>=0.5' \
+    --with 'mkdocs-literate-nav>=0.6' \
+    --with jax --with numpy --with equinox --with optimistix --with lineax --with optax \
+    mkdocs build -d /tmp/flowngs-docs-check
+
+# 5. Optional: memory staging and donation check (CPU or GPU)
+.venv/bin/python benchmarks/methods/memory.py
+JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
+```
+
+## 6. Project scope and migration history
+
+- Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
+- Optional tensor-network adapters (such as a future `FlowNGS[tn]` adapter) must remain optional extras with no top-level imports in the core package.
+- The distribution name is `FlowNGS`, imported as `flowngs`. Direct module paths live under `flowngs.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for historical module paths and the pre-migration archive.

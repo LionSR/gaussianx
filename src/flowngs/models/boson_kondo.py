@@ -89,7 +89,7 @@ class BosonicKondoTrajectory(NamedTuple):
 
 
 class StaticCentralSpinResult(NamedTuple):
-    """Exact m -> infinity random central-spin Monte Carlo ensemble result."""
+    r"""Exact $m \to \infty$ random central-spin Monte Carlo ensemble result."""
 
     omega: Array  # (n_omega,) frequency grid
     A_omega: Array  # (n_omega,) ensemble-averaged absorption spectrum A_{m->inf}(omega)
@@ -107,13 +107,13 @@ def rydberg_s_wavefunction(
     dr: float = 1.0,
     r_core: float = 10.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Compute the exact radial s-wave (l=0) Rydberg electron wavefunction via inward Numerov.
+    r"""Compute the exact radial $s$-wave ($\ell = 0$) Rydberg electron wavefunction via inward Numerov.
 
-    Integrates P''(r) = -2 (E_{n*} + 1/r) P(r) with E_{n*} = -1 / (2 n*^2) inward from
-    the classically forbidden tail `r_max` to `r_core`, normalizes int |P(r)|^2 dr = 1,
-    and interpolates onto `r_grid` (zero for r > r_max).
+    Integrates $P''(r) = -2 (E_{n^*} + 1/r) P(r)$ with $E_{n^*} = -1 / (2 {n^*}^2)$ inward from
+    the classically forbidden tail `r_max` to `r_core`, normalizes $\int |P(r)|^2\,\mathrm{d}r = 1$,
+    and interpolates onto `r_grid` (zero for $r > r_{\max}$).
 
-    Returns `(P_r, psi_sq)` where `|Psi_{ns}(r)|^2 = P_r^2 / (4 pi r^2)` in atomic units (a0^-3).
+    Returns `(P_r, psi_sq)` where $|\Psi_{ns}(r)|^2 = P(r)^2 / (4\pi r^2)$ in atomic units ($a_0^{-3}$).
     """
     r_query = np.asarray(r_grid, dtype=np.float64)
     r_top = max(float(r_max), float(2.0 * n_star * n_star + 20.0 * n_star))
@@ -146,10 +146,10 @@ def rydberg_s_wavefunction(
 
 
 def boson_number(rho_cm3: float, R: float = 1.0e5) -> float:
-    """Total bosons N in the spherical box of radius R [a0] matching density `rho_cm3` [cm^-3].
+    r"""Total bosons $N$ in the spherical box of radius $R$ ($a_0$) matching density `rho_cm3` ($\mathrm{cm}^{-3}$).
 
-    From `1905.09615` App. B: u_ini(r) = sqrt(2/R) sin(pi r / R) gives
-    |psi_ini(0)|^2 = pi / (2 R^3), hence N = (2 / pi) rho R^3.
+    From `1905.09615` App. B: $u_{\mathrm{ini}}(r) = \sqrt{2/R}\sin(\pi r / R)$ gives
+    $|\psi_{\mathrm{ini}}(0)|^2 = \pi / (2 R^3)$, hence $N = (2/\pi)\,\rho R^3$.
     """
     rho_au = float(rho_cm3) * (A0_CM**3)
     return (2.0 / np.pi) * rho_au * (float(R) ** 3)
@@ -170,23 +170,26 @@ def build_rydberg_bath(
     drop_inner: int = 2,
     units: str = "kHz",
 ) -> RydbergBath:
-    """Construct the l=0 radial single-particle basis for 87Rb(87s) in a spherical BEC box.
+    r"""Construct the $\ell = 0$ radial single-particle basis for ${}^{87}\mathrm{Rb}(87s)$ in a spherical BEC box.
 
-    Solves `[-1/(2 m) d^2/dr^2 + V(r)] u_n(r) = eps_n u_n(r)` with `u_n(r0) = u_n(R) = 0`
-    on a smooth cubically stretched mesh (pure NumPy variational tridiagonal discretization,
-    zero SciPy dependency).
+    Solves $\big[-\frac{1}{2m}\frac{\mathrm{d}^2}{\mathrm{d}r^2} + V(r)\big] u_n(r) = \varepsilon_n u_n(r)$
+    with $u_n(r_0) = u_n(R) = 0$ on a smooth cubically stretched mesh (pure NumPy variational
+    tridiagonal discretization, zero SciPy dependency).
 
     Parameters
     ----------
-    n_modes : number of retained single-particle modes (after dropping `drop_inner` inner-cutoff states).
-    a_T, a_S : zero-energy triplet and singlet e-atom s-wave scattering lengths in a0.
+    n_modes : int
+        Number of retained single-particle modes (after dropping `drop_inner` inner-cutoff states).
+    a_T, a_S : float
+        Zero-energy triplet and singlet $e$-atom $s$-wave scattering lengths in $a_0$.
         With `energy_dependent=True` (O'Malley effective-range expansion
-        a(k) = a(0) - (pi/3) alpha k + (4/3) a(0) alpha k^2 ln(k)), default
-        (a_T=-14.8, a_S=0.627, alpha=319.2) yields V_mean outermost depth -61.2 kHz and
-        bound states (-21.41, -13.70, -3.77) kHz matching `1905.09615` App. Fig. 1
-        (-21.5, -13.1, -3.8) kHz.
-    units : `"kHz"` for linear E/h [kHz] (matching `1905.08523` / `1905.09615` plotted frequency
-        and ms time axes under exp(-i H t)) or `"rad_ms"` for angular E/hbar [rad/ms].
+        $a(k) = a(0) - \frac{\pi}{3}\alpha k + \frac{4}{3} a(0)\alpha k^2 \ln k$), default
+        $(a_T = -14.8,\, a_S = 0.627,\, \alpha = 319.2)$ yields $V_{\mathrm{mean}}$ outermost depth $-61.2\,\mathrm{kHz}$
+        and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ matching `1905.09615` App. Fig. 1
+        $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
+    units : str
+        `"kHz"` for linear $E/h$ ($\mathrm{kHz}$, matching `1905.08523` / `1905.09615` plotted frequency
+        and $\mathrm{ms}$ time axes under $e^{-i H t}$) or `"rad_ms"` for angular $E/\hbar$ ($\mathrm{rad}/\mathrm{ms}$).
     """
     if units == "kHz":
         e_scale = EH_OVER_H_KHZ
@@ -291,7 +294,7 @@ def build_rydberg_bath(
 
 
 def initial_state(bath: RydbergBath, rho_cm3: float, *, ket: bool = True) -> BosonKet | BosonGaussian:
-    """Build the initial BEC state |Psi_0> = |up>_e |BEC_down> in the parity-decoupled frame."""
+    r"""Build the initial BEC state $|\Psi_0\rangle = |\uparrow\rangle_e |\mathrm{BEC}_\downarrow\rangle$ in the parity-decoupled frame."""
     N_bos = boson_number(rho_cm3, bath.R)
     nb = bath.c_n.shape[0]
     alpha = jnp.concatenate([jnp.zeros(nb, dtype=bath.c_n.dtype), jnp.sqrt(N_bos) * bath.c_n])
@@ -304,20 +307,26 @@ def initial_state(bath: RydbergBath, rho_cm3: float, *, ket: bool = True) -> Bos
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BosonicKondoHamiltonian:
-    """Parity-decoupled Bosonic Kondo / Rydberg Central Spin Hamiltonian (`1905.09615`).
+    r"""Parity-decoupled Bosonic Kondo / Rydberg Central Spin Hamiltonian (`1905.09615`).
 
     Works directly with `BosonGaussian`, `Coherent`, `BosonKet`, `driver.RealTime`,
     `driver.ImaginaryTime`, and `driver.GroundState`.
 
     Attributes
     ----------
-    eps : (2*N_b,) real mode energies (up modes 0..N_b-1, then down modes N_b..2N_b-1).
-    gx, gy, gz : (N_b, N_b) real symmetric (or Hermitian) Kondo exchange coupling matrices.
-    hz : scalar Zeeman field acting on the central spin (+h_z S_e^z).
-    lam : scalar App. C spin-conservation penalty strength for lam*(s P_env + 2 N_up - 1)^2.
-    sector_sign : static parity eigenvalue sigma_e^x in {+1.0, -1.0}.
-    use_analytic_fields : if True (default), `fields(state)` uses the fast block-2N_b closed-form
-        expressions of `1905.09615` Eqs. (20)-(21) & App. C (verified to < 1e-13 against `jax.grad`).
+    eps : Array
+        Shape `(2 * N_b,)` real mode energies (up modes $0 \dots N_b-1$, then down modes $N_b \dots 2N_b-1$).
+    gx, gy, gz : Array
+        Shape `(N_b, N_b)` real symmetric (or Hermitian) Kondo exchange coupling matrices.
+    hz : Array
+        Scalar Zeeman field acting on the central spin ($+h_z S_e^z$).
+    lam : Array
+        Scalar App. C spin-conservation penalty strength for $\lambda (s P_{\mathrm{env}} + 2 N_\uparrow - 1)^2$.
+    sector_sign : float
+        Static parity eigenvalue $\sigma_e^x \in \{+1, -1\}$.
+    use_analytic_fields : bool
+        If `True` (default), `fields(state)` uses the fast block-$2N_b$ closed-form
+        expressions of `1905.09615` Eqs. (20)–(21) & App. C (verified to $< 10^{-13}$ against `jax.grad`).
     """
 
     eps: Array
@@ -352,7 +361,7 @@ class BosonicKondoHamiltonian:
         sector_sign: float = 1.0,
         use_analytic_fields: bool = True,
     ) -> "BosonicKondoHamiltonian":
-        """Build an isotropic (`anisotropy=1.0`) or XXZ (`anisotropy=sqrt(2)`) Rydberg Hamiltonian."""
+        r"""Build an isotropic (`anisotropy=1.0`) or XXZ (`anisotropy` $= \sqrt{2}$) Rydberg Hamiltonian."""
         eps2 = jnp.concatenate([bath.eps, bath.eps])
         gz = bath.g_mn
         g_perp = jnp.asarray(anisotropy, dtype=gz.dtype) * gz
@@ -375,11 +384,11 @@ class BosonicKondoHamiltonian:
         hz: float | Array = 0.0,
         sector_sign: float = 1.0,
     ) -> "BosonicKondoHamiltonian":
-        """Longitudinal-only quadratic Hamiltonian H_parallel (`gx = gy = 0`, `gz = g_mn`)."""
+        r"""Longitudinal-only quadratic Hamiltonian $H_\parallel$ (`gx = gy = 0`, `gz = g_mn`)."""
         return cls.from_bath(bath, anisotropy=0.0, hz=hz, lam=0.0, sector_sign=sector_sign)
 
     def _matrices(self, dtype):
-        """Return real symmetric H0_mat (4nb, 4nb) and complex Sigma_g (2nb, 2nb)."""
+        r"""Return real symmetric $H_0$ `(4 * N_b, 4 * N_b)` and complex $\Sigma_g$ `(2 * N_b, 2 * N_b)`."""
         nb = self.n_modes
         rdtype = jnp.finfo(jnp.result_type(dtype, 0.0)).dtype if jnp.iscomplexobj(jnp.empty((), dtype)) else dtype
         cdtype = jnp.result_type(rdtype, 1j)
@@ -404,7 +413,7 @@ class BosonicKondoHamiltonian:
         return H0_mat, Sigma_g
 
     def energy(self, state: BosonGaussian | Coherent) -> Array:
-        """Exact Gaussian expectation <H_tilde> using `BosonParityDecoupling.parity_moments`."""
+        r"""Exact Gaussian expectation $\langle\tilde{H}\rangle$ using `BosonParityDecoupling.parity_moments`."""
         d = state.Delta_R
         G = state.Gamma_b
         G = 0.5 * (G + G.T)
@@ -433,7 +442,7 @@ class BosonicKondoHamiltonian:
         return jnp.real(E0 + E1 + self.lam * V_pen)
 
     def _analytic_energy_and_fields(self, state: BosonGaussian) -> tuple[Array, Array, Array]:
-        """Block-2N_b closed-form (E, h_Delta, h_b) matching `1905.09615` Eqs. (20)-(21) & App. C."""
+        r"""Block-$2N_b$ closed-form $(E, h_\Delta, h_b)$ matching `1905.09615` Eqs. (20)–(21) & App. C."""
         d = state.Delta_R
         G = 0.5 * (state.Gamma_b + state.Gamma_b.T)
         nb = self.n_modes
@@ -584,7 +593,7 @@ class BosonicKondoHamiltonian:
         return E_tot, H_phi, H_Gam
 
     def fields(self, state: BosonGaussian) -> tuple[Array, Array]:
-        """Return (h_Delta, h_b) = (2 dE/dDelta_R, 4 sym dE/dGamma_b) for TDVP / ITE."""
+        r"""Return $(h_\Delta, h_b) = \big(2\,\partial E/\partial\Delta_R,\, 4\,\operatorname{sym}(\partial E/\partial\Gamma_b)\big)$ for TDVP / ITE."""
         if self.use_analytic_fields:
             _, h_d, h_b = self._analytic_energy_and_fields(state)
             return h_d, h_b
@@ -592,12 +601,12 @@ class BosonicKondoHamiltonian:
         return 2.0 * g.Delta_R, 2.0 * (g.Gamma_b + g.Gamma_b.T)
 
     def magnetization(self, state: BosonGaussian | Coherent) -> Array:
-        """Exact central-spin magnetization m_z = <sigma_e^z> = sigma_e^x <P_env>_G."""
+        r"""Exact central-spin magnetization $m_z = \langle\sigma_e^z\rangle = \sigma_e^x \langle P_{\mathrm{env}}\rangle_G$."""
         p_val, _ = self.parity.parity_moments(state.Delta_R, state.Gamma_b)
         return self.sector_sign * jnp.real(p_val)
 
     def spin_occupations(self, state: BosonGaussian | Coherent) -> tuple[Array, Array]:
-        """Return (<N_up>, <N_dn>) total environmental boson numbers per spin."""
+        r"""Return $(\langle N_\uparrow\rangle, \langle N_\downarrow\rangle)$ total environmental boson numbers per spin."""
         nb = self.n_modes
         d, G = state.Delta_R, state.Gamma_b
         diag_G = jnp.diagonal(G)
@@ -691,11 +700,15 @@ def mean_field_ramsey(
     *,
     hz: float = 0.0,
 ) -> tuple[Array, Array]:
-    """Exact quadratic H_parallel Ramsey return amplitude S_MF(t) and mean-field shift Delta_MF.
+    r"""Exact quadratic $H_\parallel$ Ramsey return amplitude $S_{\mathrm{MF}}(t)$ and mean-field shift $\Delta_{\mathrm{MF}}$.
 
-    For S_e^z = +1/2 and |BEC_down>, H_parallel reduces to free bosons in h_MF = diag(eps) - g_mn / 4
-    plus scalar +h_z / 2, yielding the exact coherent-state overlap:
-        S_MF(t) = exp(-i h_z t / 2) * exp(N * (c^T exp(-i h_MF t) c - ||c||^2)).
+    For $S_e^z = +1/2$ and $|\mathrm{BEC}_\downarrow\rangle$, $H_\parallel$ reduces to free bosons
+    in $h_{\mathrm{MF}} = \operatorname{diag}(\boldsymbol{\varepsilon}) - g / 4$ plus scalar $+h_z / 2$,
+    yielding the exact coherent-state overlap:
+
+    $$
+    S_{\mathrm{MF}}(t) = e^{-i h_z t / 2} \exp\!\big(N (\mathbf{c}^{\mathsf{T}} e^{-i h_{\mathrm{MF}} t} \mathbf{c} - \|\mathbf{c}\|^2)\big).
+    $$
     """
     N_bos = boson_number(rho_cm3, bath.R)
     h_mf = jnp.diag(bath.eps) - 0.25 * bath.g_mn
@@ -716,7 +729,7 @@ def absorption_spectrum(
     *,
     gamma: float = 0.0,
 ) -> Array:
-    """Compute absorption spectrum A(omega) = Re int_0^T dt exp((i omega - gamma) t) S(t)."""
+    r"""Compute absorption spectrum $A(\omega) = \operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \gamma) t} S(t)$."""
     t_arr = jnp.asarray(t)
     S_arr = jnp.asarray(S_t)
     om_arr = jnp.asarray(omega_grid)
@@ -738,7 +751,7 @@ def magnetization_spectrum(
     subtract_mean: bool = False,
     hann: bool = True,
 ) -> Array:
-    """Normalized Fourier spectrum |tilde{m}_z(omega)| of central-spin dynamics m_z(t)."""
+    r"""Normalized Fourier spectrum $|\tilde{m}_z(\omega)|$ of central-spin dynamics $m_z(t)$."""
     t_arr = jnp.asarray(t)
     mz_arr = jnp.asarray(mz_t)
     om_arr = jnp.asarray(omega_grid)
@@ -759,11 +772,11 @@ def spectral_autocorrelation(
     *,
     fit_gaussian: bool = True,
 ) -> tuple[Array, Array, Array]:
-    """Compute normalized spectral autocorrelation C(nu) / C(0) (`1905.08523` Fig. 3).
+    r"""Compute normalized spectral autocorrelation $C(\nu) / C(0)$ (`1905.08523` Fig. 3).
 
-    Subtracts a moment-matched (and least-squares refined) Gaussian envelope G(omega)
-    from A(omega) so delta_A(omega) = A(omega) - G(omega) isolates the molecular peaks,
-    then evaluates C(nu) = int d_omega delta_A(omega) delta_A(omega + nu) for nu >= 0.
+    Subtracts a moment-matched (and least-squares refined) Gaussian envelope $G(\omega)$
+    from $A(\omega)$ so $\delta A(\omega) = A(\omega) - G(\omega)$ isolates the molecular peaks,
+    then evaluates $C(\nu) = \int \mathrm{d}\omega\, \delta A(\omega)\, \delta A(\omega + \nu)$ for $\nu \ge 0$.
     Returns `(nu_grid, C_norm, A_gauss)`.
     """
     om = np.asarray(omega, dtype=np.float64)
@@ -829,13 +842,13 @@ def static_central_spin_mc(
     n_traces: int = 3,
     batch_size: int = 256,
 ) -> StaticCentralSpinResult:
-    """Vectorized JAX exact m -> infinity static central-spin Monte Carlo (`1905.09615` Sec. III.B).
+    r"""Vectorized JAX exact $m \to \infty$ static central-spin Monte Carlo (`1905.09615` Sec. III.B).
 
-    Samples N_i ~ Poisson(rho * Vol(r_min, r_max)) uniform 3D atomic positions inside the
-    Rydberg shell [r_min, r_max], builds the exact (N_max + 1) x (N_max + 1) single-spin-flip
-    arrowhead Hamiltonian in the conserved S_tot^z = 1/2 - N/2 sector, and computes exact
-    eigenvalues/weights (equivalent to the Bethe-root solution `1905.09615` Eqs. (38)-(43))
-    via `jax.jit(jax.vmap(...))`.
+    Samples $N_i \sim \operatorname{Poisson}\!\big(\rho \operatorname{Vol}(r_{\min}, r_{\max})\big)$
+    uniform 3D atomic positions inside the Rydberg shell $[r_{\min}, r_{\max}]$, builds the exact
+    $(N_{\max} + 1) \times (N_{\max} + 1)$ single-spin-flip arrowhead Hamiltonian in the conserved
+    $S_{\mathrm{tot}}^z = \tfrac{1}{2} - \tfrac{N}{2}$ sector, and computes exact eigenvalues/weights
+    (equivalent to the Bethe-root solution `1905.09615` Eqs. 38–43) via `jax.jit(jax.vmap(...))`.
     """
     r_arr = jnp.asarray(r_grid, dtype=jnp.float64)
     V0_arr = jnp.asarray(V0_r, dtype=jnp.float64)

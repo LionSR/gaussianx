@@ -70,7 +70,7 @@ import numpy as np
 from .._compat import replace
 from .. import driver, dynamics, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
-from ..operator.schwinger import _dense_fermion_ops, _expm_herm
+from ..operator.schwinger import _dense_fermion_ops
 from ..transformations.parity import AndersonParity
 from ..vqs import BosonGaussian, FermionGaussian
 from ..vqs._base import _EnergyState, fermion_field
@@ -84,7 +84,7 @@ from ..vqs._base import _EnergyState, fermion_field
 def _mode_majorana_rows(
     n_modes: int, indices: tuple[int, ...], *, dagger: bool, dtype=jnp.complex128
 ) -> Array:
-    """Build Majorana linear-form rows of shape (m, 2 * n_modes) for c_a or c_a†."""
+    r"""Build Majorana linear-form rows of shape `(m, 2 * n_modes)` for $c_a$ or $c_a^\dagger$."""
     idx = jnp.asarray(indices, dtype=jnp.int32)
     m = idx.shape[0]
     rows = jnp.zeros((m, 2 * n_modes), dtype=dtype)
@@ -95,7 +95,7 @@ def _mode_majorana_rows(
 
 
 def _fermion_field_from_grad(grad_Gamma_f: Array) -> Array:
-    """Hermitian particle–hole odd Nambu field H_f from `jax.grad` w.r.t. `Gamma_f`."""
+    r"""Hermitian particle–hole odd Nambu field $H_f$ from `jax.grad` w.r.t. $\Gamma_f$."""
 
     class _Box:
         __slots__ = ("Gamma_f",)
@@ -107,7 +107,7 @@ def _fermion_field_from_grad(grad_Gamma_f: Array) -> Array:
 
 
 def _project_pure_boson_cov(Gamma_b: Array) -> Array:
-    """Project a 2x2 real symmetric matrix onto pure SPD symplectic (Gamma_b > 0, det = 1)."""
+    r"""Project a $2 \times 2$ real symmetric matrix onto the pure SPD symplectic manifold ($\Gamma_b > 0$, $\det \Gamma_b = 1$)."""
     G = 0.5 * (Gamma_b + Gamma_b.T)
     w, V = jnp.linalg.eigh(G)
     w = jnp.maximum(w, jnp.asarray(1e-6, dtype=G.dtype))
@@ -117,17 +117,18 @@ def _project_pure_boson_cov(Gamma_b: Array) -> Array:
 
 
 def _project_pure_fermion_cov(Gamma_f: Array) -> Array:
-    """Project Nambu covariance `Gamma_f` onto pure PH-symmetric projector `Gamma_f^2 = Gamma_f`."""
+    r"""Project Nambu covariance $\Gamma_f$ onto pure PH-symmetric projector $\Gamma_f^2 = \Gamma_f$."""
     return minimizers.project_pure_fermion(FermionGaussian(Gamma_f)).Gamma_f
 
 
 def _cayley_step_fermion(Gamma_f: Array, dGamma_f: Array, step: Array) -> Array:
-    """Connected SO(2N) Cayley-geodesic update preserving `Gamma_f^2 = Gamma_f`, PH symmetry, and parity.
+    r"""Connected $\mathrm{SO}(2N)$ Cayley-geodesic update preserving $\Gamma_f^2 = \Gamma_f$, PH symmetry, and parity.
 
-    For tangent `dGamma_f = [Omega, Gamma_f]` with anti-Hermitian, PH-even generator
-    `Omega = [dGamma_f, Gamma_f]` (projected onto `so(2N)` via `tau_x Omega^* tau_x = +Omega`),
-    `U = (I - (step/2) Omega)^{-1} (I + (step/2) Omega)` is exact Bogoliubov unitary
-    with `d(U Gamma_f U†)/d(step)|_0 = dGamma_f` and `ph_err < 1e-15` forever.
+    For tangent $d\Gamma_f = [\Omega, \Gamma_f]$ with anti-Hermitian, PH-even generator
+    $\Omega = [d\Gamma_f, \Gamma_f]$ (projected onto $\mathfrak{so}(2N)$ via $\tau_x \Omega^* \tau_x = +\Omega$),
+    $U = (I - \tfrac{\alpha}{2}\Omega)^{-1} (I + \tfrac{\alpha}{2}\Omega)$ is an exact
+    Bogoliubov unitary with $\left.\frac{d}{d\alpha}(U \Gamma_f U^\dagger)\right|_0 = d\Gamma_f$
+    and PH error $< 10^{-15}$.
     """
     n = Gamma_f.shape[-1] // 2
     Omega = dGamma_f @ Gamma_f - Gamma_f @ dGamma_f
@@ -143,11 +144,12 @@ def _cayley_step_fermion(Gamma_f: Array, dGamma_f: Array, step: Array) -> Array:
 
 
 def _symplectic_step_boson(Gamma_b: Array, dGamma_b: Array, step: Array) -> Array:
-    """Exact geodesic exponential retraction on the 2x2 pure SPD symplectic manifold Sp(2,R)/U(1).
+    r"""Exact geodesic exponential retraction on the $2 \times 2$ pure SPD symplectic manifold $\mathrm{Sp}(2, \mathbb{R}) / \mathrm{U}(1)$.
 
-    Uses the closed-form SPD square root `G^{1/2} = (G + I) / sqrt(Tr(G) + 2)` (exact for
-    2x2 SPD matrices with det = 1) and `G(a) = G^{1/2} exp(a M_tr0) G^{1/2}`, guaranteeing
-    strict positive-definiteness and `det G(a) = 1` for EVERY step size `a`!
+    Uses the closed-form SPD square root $G^{1/2} = (G + I) / \sqrt{\operatorname{Tr}(G) + 2}$
+    (exact for $2 \times 2$ SPD matrices with $\det G = 1$) and
+    $G(\alpha) = G^{1/2} \exp(\alpha M_{\mathrm{tr}=0}) G^{1/2}$, guaranteeing strict
+    positive-definiteness and $\det G(\alpha) = 1$ for every step size $\alpha$.
     """
     G = _project_pure_boson_cov(Gamma_b)
     eye = jnp.eye(2, dtype=G.dtype)
@@ -254,17 +256,23 @@ class FockEDResult(NamedTuple):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class AndersonHolsteinState(_EnergyState):
-    """Parity-decoupled Anderson–Holstein non-Gaussian variational state.
+    r"""Parity-decoupled Anderson–Holstein non-Gaussian variational state.
 
-    Represents `|Psi_NGS> = exp(i R^T lam (n_0 - n_d)) U_A |Psi_GS>_b |Psi_GS>_f`
-    with:
-      - `Delta_R`: shape `(2,)` phonon quadrature means `(Delta_x, Delta_p)` in the
-        polaron frame.
-      - `Gamma_b`: shape `(2, 2)` phonon covariance matrix in the polaron frame.
-      - `Gamma_f`: shape `(2 n_modes, 2 n_modes)` parity-reduced fermionic Nambu
-        covariance `<C C†>` with `n_modes = 1 + 2 L` ordered
-        `(f, dn_0..dn_{L-1}, up_0..up_{L-1})`.
-      - `lam`: shape `(2,)` real conditional displacement vector `(lam_x, lam_p)`.
+    Represents
+
+    $$
+    |\Psi_{\mathrm{NGS}}\rangle = \exp\!\big(i \mathbf{R}^{\mathsf{T}} \boldsymbol{\lambda}\,(n_0 - n_d)\big)\, U_A\, |\Psi_{\mathrm{GS}}\rangle_b\, |\Psi_{\mathrm{GS}}\rangle_f,
+    $$
+
+    with fields:
+
+    - `Delta_R`: shape `(2,)` phonon quadrature means $(\Delta_x, \Delta_p)^{\mathsf{T}}$ in the
+      polaron frame.
+    - `Gamma_b`: shape `(2, 2)` phonon covariance matrix $\Gamma_b$ in the polaron frame.
+    - `Gamma_f`: shape `(2 * n_modes, 2 * n_modes)` parity-reduced fermionic Nambu
+      covariance $\Gamma_f = \langle C C^\dagger \rangle$ with $n_{\mathrm{modes}} = 1 + 2L$
+      ordered $(f, \downarrow_0 \dots \downarrow_{L-1}, \uparrow_0 \dots \uparrow_{L-1})$.
+    - `lam`: shape `(2,)` real conditional displacement vector $\boldsymbol{\lambda} = (\lambda_x, \lambda_p)^{\mathsf{T}}$.
     """
 
     Delta_R: Array
@@ -280,7 +288,7 @@ class AndersonHolsteinState(_EnergyState):
         fermion_state: FermionGaussian,
         lam: Array | None = None,
     ) -> AndersonHolsteinState:
-        """Build from FlowNGS `BosonGaussian`, `FermionGaussian`, and optional `lam`."""
+        r"""Build from FlowNGS `BosonGaussian`, `FermionGaussian`, and optional $\boldsymbol{\lambda}$."""
         DR = jnp.asarray(boson_state.Delta_R)
         Gb = jnp.asarray(boson_state.Gamma_b)
         Gf = jnp.asarray(fermion_state.Gamma_f)
@@ -291,7 +299,7 @@ class AndersonHolsteinState(_EnergyState):
     def vacuum_phonon(
         cls, Gamma_f: Array, lam: Array | None = None
     ) -> AndersonHolsteinState:
-        """Initialize with vacuum phonon (`Delta_R = 0`, `Gamma_b = I_2`) and given `Gamma_f`."""
+        r"""Initialize with vacuum phonon ($\Delta_R = \mathbf{0}$, $\Gamma_b = I_2$) and given $\Gamma_f$."""
         Gf = jnp.asarray(Gamma_f)
         rdtype = jnp.finfo(Gf.dtype).dtype if jnp.issubdtype(Gf.dtype, jnp.complexfloating) else Gf.dtype
         DR = jnp.zeros(2, dtype=rdtype)
@@ -316,13 +324,13 @@ class AndersonHolsteinState(_EnergyState):
         return FermionGaussian(self.Gamma_f)
 
     def is_pure(self) -> Array:
-        """Check purity of both bosonic (`det Gamma_b == 1`) and fermionic (`Gamma_f^2 == Gamma_f`) factors."""
+        r"""Check purity of both bosonic ($\det \Gamma_b = 1$) and fermionic ($\Gamma_f^2 = \Gamma_f$) factors."""
         b_pure = bosons.purity_defect(self.Gamma_b) < 1e-6
         f_defect = jnp.max(jnp.abs(self.Gamma_f @ self.Gamma_f - self.Gamma_f))
         return b_pure & (f_defect < 1e-6)
 
     def retract(self) -> AndersonHolsteinState:
-        """Project `(Gamma_b, Gamma_f)` back onto the exact pure Gaussian manifold."""
+        r"""Project $(\Gamma_b, \Gamma_f)$ back onto the exact pure Gaussian manifold."""
         return AndersonHolsteinState(
             Delta_R=self.Delta_R,
             Gamma_b=_project_pure_boson_cov(self.Gamma_b),
@@ -331,7 +339,7 @@ class AndersonHolsteinState(_EnergyState):
         )
 
     def evolution_state(self, H: AndersonHolsteinHamiltonian, *, real_time: bool) -> AndersonHolsteinState:
-        """Promote `Gamma_f` to complex dtype when real-time or complex moving frame requires it."""
+        r"""Promote $\Gamma_f$ to complex dtype when real-time or complex moving frame requires it."""
         need_complex = real_time or getattr(H, "complex_frame", True)
         if not need_complex or jnp.iscomplexobj(self.Gamma_f):
             return self
@@ -341,7 +349,7 @@ class AndersonHolsteinState(_EnergyState):
     def _project_tdvp(
         self, H: AndersonHolsteinHamiltonian, *, real_time: bool
     ) -> AndersonHolsteinState:
-        """Exact coupled moving-frame (or static-frame) TDVP velocity on `(Delta_R, Gamma_b, Gamma_f, lam)`."""
+        r"""Exact coupled moving-frame (or static-frame) TDVP velocity on $(\Delta_R, \Gamma_b, \Gamma_f, \boldsymbol{\lambda})$."""
         state = self.evolution_state(H, real_time=real_time)
         DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
         n_m = state.n_modes
@@ -484,17 +492,18 @@ class AndersonHolsteinState(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class AndersonHolsteinHamiltonian:
-    """Parity-decoupled Anderson–Holstein Hamiltonian (`1904.00932` Eqs. 1–20).
+    r"""Parity-decoupled Anderson–Holstein Hamiltonian (`1904.00932` Eqs. 1–20).
 
-    Mode ordering (`n_modes = 1 + 2 L`):
-      - index `0`: effective impurity charge/spin fermion `f_gamma`
-      - indices `1 .. L`: bath spin-down `c_{0..L-1, dn}`
-      - indices `1+L .. 2L`: bath spin-up `c_{0..L-1, up}`
+    Mode ordering ($n_{\mathrm{modes}} = 1 + 2L$):
 
-    Supports both single-lead (`right_contact = -1`, `V_R = 0`) and two-lead
+    - index `0`: effective impurity charge/spin fermion $f_\gamma$,
+    - indices `1 .. L`: bath spin-down $c_{0 \dots L-1, \downarrow}$,
+    - indices `1+L .. 2L`: bath spin-up $c_{0 \dots L-1, \uparrow}$.
+
+    Supports both single-lead (`right_contact = -1`, $V_R = 0$) and two-lead
     junction (`n_left = L_lead`, `left_contact = L_lead - 1`, `right_contact = L_lead`)
     geometries, static-frame comparison (`static_frame = True`), and time-dependent
-    lead biases via `H.with_bias(mu_L, mu_R)`.
+    lead biases $(\mu_L, \mu_R)$ via `H.with_bias(mu_L, mu_R)`.
     """
 
     h_bath: Array
@@ -578,7 +587,7 @@ class AndersonHolsteinHamiltonian:
 
     @property
     def omega_0(self) -> Array:
-        """Alias for phonon frequency `omega_b`."""
+        r"""Alias for phonon frequency $\omega_b$ (`omega_b`)."""
         return self.omega_b
 
     @property
@@ -615,7 +624,7 @@ class AndersonHolsteinHamiltonian:
     def with_bias(
         self, mu_L: float | Array = 0.0, mu_R: float | Array = 0.0
     ) -> AndersonHolsteinHamiltonian:
-        """JIT-safe copy shifting left-lead diagonal by `-mu_L` and right-lead diagonal by `-mu_R`."""
+        r"""JIT-safe copy shifting left-lead diagonal by $-\mu_L$ and right-lead diagonal by $-\mu_R$."""
         L = self.n_bath
         dtype = self.h_bath.dtype
         mu_l = jnp.asarray(mu_L, dtype=dtype)
@@ -634,7 +643,7 @@ class AndersonHolsteinHamiltonian:
     def with_number_penalty(
         self, state: AndersonHolsteinState, penalty_lambda: float | Array
     ) -> AndersonHolsteinHamiltonian:
-        """Return a copy with soft restoring penalty around `state`'s exact `(N_up, N_dn)`."""
+        r"""Return a copy with soft restoring penalty around `state`'s exact $(N_\uparrow, N_\downarrow)$."""
         n_up, n_dn = self.spin_numbers(state)
         return replace(
             self,
@@ -653,7 +662,7 @@ class AndersonHolsteinHamiltonian:
         )
 
     def _pf_expect_from_gamma(self, Gamma_f: Array) -> Array:
-        """Exact `<P_z f† f>_GS` for horizontal tangent projection `O_P`."""
+        r"""Exact $\langle P_z f^\dagger f \rangle_{\mathrm{GS}}$ for horizontal tangent projection $O_P$."""
         n_m = self.n_modes
         cdtype = jnp.result_type(Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(Gamma_f)
@@ -751,12 +760,12 @@ class AndersonHolsteinHamiltonian:
         return E_tot, p_z_re, p_f_re, n_f, q0, e_lam_conj, Z_L, Z_R, rho, alpha_fc
 
     def energy(self, state: AndersonHolsteinState) -> Array:
-        """Exact physical variational energy `<Psi_NGS | H | Psi_NGS>`."""
+        r"""Exact physical variational energy $\langle \Psi_{\mathrm{NGS}} | H | \Psi_{\mathrm{NGS}} \rangle$."""
         E_tot, *_ = self._core_expectations(state)
         return E_tot
 
     def _effective_energy_and_pf(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
-        """Return `(E_eff, <P_z f† f>_GS)` from ONE `fermion_parity_2pt` evaluation."""
+        r"""Return $(E_{\mathrm{eff}}, \langle P_z f^\dagger f \rangle_{\mathrm{GS}})$ from one `fermion_parity_2pt` evaluation."""
         E_tot, p_z_re, p_f_re, _, _, _, _, _, rho, _ = self._core_expectations(state)
         L = self.n_bath
         n_bath_dn = jnp.real(jnp.trace(rho[1 : 1 + L, 1 : 1 + L]))
@@ -773,18 +782,18 @@ class AndersonHolsteinHamiltonian:
         return self._effective_energy_and_pf(state)[0]
 
     def impurity_occupancy(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame impurity electron number `<n_d> = 1 + gamma <P_z f† f>`."""
+        r"""Exact lab-frame impurity electron number $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle$."""
         return 1.0 + self.gamma * self._pf_expect_from_gamma(state.Gamma_f)
 
     def double_occupancy(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame impurity double occupancy `<n_{d,up} n_{d,dn}> = (<f† f> + gamma <P_z f† f>) / 2`."""
+        r"""Exact lab-frame impurity double occupancy $\langle n_{d\uparrow} n_{d\downarrow} \rangle = \frac{1}{2}\big(\langle f^\dagger f \rangle + \gamma \langle P_z f^\dagger f \rangle\big)$."""
         n_m = self.n_modes
         n_f = jnp.real(state.Gamma_f[n_m, n_m])
         p_f = self._pf_expect_from_gamma(state.Gamma_f)
         return 0.5 * (n_f + self.gamma * p_f)
 
     def impurity_mz(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame impurity spin polarization `<n_{d,up} - n_{d,dn}> = gamma <P_z (1 - f† f)>`."""
+        r"""Exact lab-frame impurity spin polarization $\langle n_{d\uparrow} - n_{d\downarrow} \rangle = \gamma \langle P_z (1 - f^\dagger f) \rangle$."""
         n_m = self.n_modes
         cdtype = jnp.result_type(state.Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(state.Gamma_f)
@@ -794,21 +803,21 @@ class AndersonHolsteinHamiltonian:
         return self.gamma * jnp.real(p_z - M_p[0, 0])
 
     def phonon_quadratures(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame phonon quadratures `(<x>, <p>) = Delta_R - 2 (n_0 - <n_d>) sigma lam`."""
+        r"""Exact lab-frame phonon quadratures $(\langle x \rangle, \langle p \rangle)^{\mathsf{T}} = \Delta_R - 2(n_0 - \langle n_d \rangle)\sigma\boldsymbol{\lambda}$."""
         p_f = self._pf_expect_from_gamma(state.Gamma_f)
         q0 = (self.n_0 - 1.0) - self.gamma * p_f
         return state.Delta_R - 2.0 * q0 * bosons._apply_sigma(state.lam, axis=0)
 
     def phonon_displacement(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame phonon displacement `<X> = <b† + b>`."""
+        r"""Exact lab-frame phonon displacement $\langle X \rangle = \langle b^\dagger + b \rangle$."""
         return self.phonon_quadratures(state)[0]
 
     def phonon_momentum(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame phonon momentum `<P> = i <b† - b>`."""
+        r"""Exact lab-frame phonon momentum $\langle P \rangle = i\langle b^\dagger - b \rangle$."""
         return self.phonon_quadratures(state)[1]
 
     def phonon_number(self, state: AndersonHolsteinState) -> Array:
-        """Exact lab-frame phonon occupation `<b† b>` including polaron-cloud fluctuations."""
+        r"""Exact lab-frame phonon occupation $\langle b^\dagger b \rangle$ including polaron-cloud fluctuations."""
         n_m = self.n_modes
         p_f = self._pf_expect_from_gamma(state.Gamma_f)
         n_f = jnp.real(state.Gamma_f[n_m, n_m])
@@ -822,7 +831,7 @@ class AndersonHolsteinHamiltonian:
         )
 
     def lead_occupations(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
-        """Return `(<N_L>, <N_R>)` total electron numbers in the left and right leads."""
+        r"""Return $(\langle N_L \rangle, \langle N_R \rangle)$, the total electron numbers in the left and right leads."""
         n_m = self.n_modes
         L = self.n_bath
         rho = state.Gamma_f[n_m:, n_m:]
@@ -832,7 +841,7 @@ class AndersonHolsteinHamiltonian:
         return jnp.sum(n_site), jnp.zeros((), dtype=n_site.dtype)
 
     def spin_numbers(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
-        """Exact total spin-resolved electron numbers `(<N_up>, <N_dn>)` (`1904.00932` Eq. 51)."""
+        r"""Exact total spin-resolved electron numbers $(\langle N_\uparrow \rangle, \langle N_\downarrow \rangle)$ (`1904.00932` Eq. 51)."""
         n_m = self.n_modes
         L = self.n_bath
         rho = state.Gamma_f[n_m:, n_m:]
@@ -849,16 +858,16 @@ class AndersonHolsteinHamiltonian:
         return n_up, n_dn
 
     def total_electron_number(self, state: AndersonHolsteinState) -> Array:
-        """Exact total electron number `<N_tot> = <n_d> + <N_L> + <N_R>`."""
+        r"""Exact total electron number $\langle N_{\mathrm{tot}} \rangle = \langle n_d \rangle + \langle N_L \rangle + \langle N_R \rangle$."""
         N_L, N_R = self.lead_occupations(state)
         return self.impurity_occupancy(state) + N_L + N_R
 
     def lead_currents(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
-        """Exact lab-frame particle currents `(I_L, I_R)` flowing from left to right.
+        r"""Exact lab-frame particle currents $(I_L, I_R)$ flowing from left to right.
 
-        Defined as `I_L = -d<N_L>/dt` (electrons/time leaving the left lead toward the
-        molecule) and `I_R = +d<N_R>/dt` (electrons/time entering the right lead from
-        the molecule), satisfying continuity `I_L - I_R = d<n_d>/dt`.
+        Defined as $I_L = -d\langle N_L \rangle / dt$ (electrons per unit time leaving the left lead
+        toward the molecule) and $I_R = +d\langle N_R \rangle / dt$ (electrons per unit time entering
+        the right lead from the molecule), satisfying continuity $I_L - I_R = d\langle n_d \rangle / dt$.
         """
         _, _, _, _, _, e_lam_conj, Z_L, Z_R, _, _ = self._core_expectations(state)
         I_L = -self.V_L * jnp.imag(e_lam_conj * Z_L)
@@ -866,12 +875,12 @@ class AndersonHolsteinHamiltonian:
         return I_L, I_R
 
     def current(self, state: AndersonHolsteinState) -> Array:
-        """Symmetrized L->R particle current `(I_L + I_R) / 2` (or `I_L` for a single lead)."""
+        r"""Symmetrized L $\to$ R particle current $\frac{1}{2}(I_L + I_R)$ (or $I_L$ for a single lead)."""
         I_L, I_R = self.lead_currents(state)
         return 0.5 * (I_L + I_R) if self.has_right_lead else I_L
 
     def effective_parameters(self, state: AndersonHolsteinState) -> dict[str, Array]:
-        """Return polaron-renormalized `eps_tilde`, `U_tilde`, `fc_factor`, `alpha`, and `V_eff_L`."""
+        r"""Return polaron-renormalized $\tilde{\varepsilon}_d$, $\tilde{U}$, Franck–Condon factor, $\alpha$, and $V_{\mathrm{eff},L/R}$."""
         lm = state.lam
         kappa = self.omega_b * jnp.dot(lm, lm) - 2.0 * self.g * lm[1]
         alpha = jnp.dot(lm, state.Gamma_b @ lm)
@@ -950,10 +959,10 @@ def anderson_holstein_chain(
     two_leads_folded: bool = False,
     static_frame: bool = False,
 ) -> AndersonHolsteinHamiltonian:
-    """Single 1D OBC bath of `N_bath` sites coupled at site 0 to an Anderson–Holstein impurity.
+    r"""Single 1D OBC bath of `N_bath` sites coupled at site 0 to an Anderson–Holstein impurity.
 
-    When `two_leads_folded=True`, maps two symmetric equilibrium leads (`mu_L = mu_R = mu`)
-    onto the single coupled even channel with `V_eff = sqrt(2) * V`. At `g = 0`, matches
+    When `two_leads_folded=True`, maps two symmetric equilibrium leads ($\mu_L = \mu_R = \mu$)
+    onto the single coupled even channel with $V_{\mathrm{eff}} = \sqrt{2}\,V$. At $g = 0$, matches
     `kondo_parity.anderson_chain` to machine precision.
     """
     h = lattice.open_chain_hopping(N_bath, t=t_0) - mu * jnp.eye(N_bath, dtype=jnp.float64)
@@ -1037,7 +1046,7 @@ def thz_voltage_pulse(
     alpha: float = 1.0,
     omega_d: float = 1.0,
 ) -> Array:
-    """Single-cycle THz bias pulse `V_e(t) = -V0 exp(-alpha^2 (t - t_c)^2) sin(omega_d (t - t_c))` (`1904.00932` Eq. 54)."""
+    r"""Single-cycle THz bias pulse $V_e(t) = -V_0 \exp\!\big(-\alpha^2 (t - t_c)^2\big) \sin\!\big(\omega_d (t - t_c)\big)$ (`1904.00932` Eq. 54)."""
     dt_c = jnp.asarray(t) - t_c
     return -V0 * jnp.exp(-(alpha * alpha) * (dt_c * dt_c)) * jnp.sin(omega_d * dt_c)
 
@@ -1050,16 +1059,16 @@ def anderson_holstein_seed(
     mix_eps: float = 0.04,
     complex_state: bool = False,
 ) -> AndersonHolsteinState:
-    """Clean pure `AndersonHolsteinState` initial seed in the physical spin-singlet parity sector.
+    r"""Clean pure `AndersonHolsteinState` initial seed in the physical spin-singlet parity sector.
 
-    - For even-length leads (`n_left` even) or single chain of even length, both the
-      doubly occupied (`n_d ~ 2`), empty (`n_d ~ 0`), and Kondo singlet (`n_d ~ 1`)
-      branches share the ODD reduced fermion parity (`n_f + N_bath` odd) and `gamma = +1`.
+    - For even-length leads (`n_left` even) or a single chain of even length, the
+      doubly occupied ($n_d \approx 2$), empty ($n_d \approx 0$), and Kondo singlet ($n_d \approx 1$)
+      branches share the odd reduced fermion parity ($n_f + N_{\mathrm{bath}}$ odd) and $\gamma = +1$.
     - For an odd-length single chain with `f_occ < 0.5`, populates the zero-energy
-      Fermi-level bath mode in the exact spin singlet `(c_{kF,dn}† - c_{kF,up}†) / sqrt(2)`.
-    - Phonon starts in vacuum `Gamma_b = I_2` with `Delta_R = 0` and polaron parameter
-      `lam_init` (defaults to `(0.0, 0.5 * g / omega_b)` when moving frame is active, or
-      `(0.0, 0.0)` when `H.static_frame=True`).
+      Fermi-level bath mode in the exact spin singlet $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$.
+    - Phonon starts in vacuum $\Gamma_b = I_2$ with $\Delta_R = \mathbf{0}$ and polaron parameter
+      `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
+      $(0, 0)$ when `H.static_frame=True`).
     """
     h_np = np.asarray(H.h_bath, dtype=np.float64)
     L = h_np.shape[0]
@@ -1131,6 +1140,68 @@ def anderson_holstein_seed(
     )
 
 
+def anderson_holstein_empty_seed(
+    H: AndersonHolsteinHamiltonian,
+    *,
+    lam_init: Array | tuple[float, float] | None = None,
+    mix_eps: float = 0.04,
+    complex_state: bool = False,
+) -> AndersonHolsteinState:
+    r"""Build an empty-dot ($n_d \approx 0$) pure seed in the same odd-reduced-parity $\gamma = +1$ sector.
+
+    Shifts bath filling by one spin-degenerate level so $P_z = -1$ with $n_f = 1$
+    (giving $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle \approx 0$),
+    and initializes the polaron-frame phonon displacement at
+    $\Delta_x = -2 n_0 (g / \omega_b - \lambda_p)$ with $\Gamma_b = I_2$.
+    """
+    h_np = np.asarray(H.h_bath, dtype=np.float64)
+    L = h_np.shape[0]
+    n_m = 1 + 2 * L
+    gamma = float(H.gamma)
+
+    evals = np.linalg.eigvalsh(0.5 * (h_np + h_np.T))
+    pos = evals[evals > 1e-12]
+    shift = (
+        float(pos[0] + 0.5 * (pos[1] - pos[0]))
+        if len(pos) >= 2
+        else (float(pos[0]) + 0.1 if len(pos) == 1 else 0.1)
+    )
+
+    H_sp = np.zeros((n_m, n_m), dtype=np.float64)
+    H_sp[0, 0] = -0.5  # f occupied (n_f = 1)
+    # Shift bath spin-up by -shift so N_{up,bath} increases by +1 (flipping P_z = -1 -> n_d = 0)
+    H_sp[1 : 1 + L, 1 : 1 + L] = h_np - shift * np.eye(L)
+    H_sp[1 + L :, 1 + L :] = h_np - shift * np.eye(L)
+    D = np.zeros((n_m, n_m), dtype=np.float64)
+    contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
+    for j_c in contacts:
+        H_sp[0, 1 + L + j_c] = H_sp[1 + L + j_c, 0] = mix_eps
+        H_sp[0, 1 + j_c] = H_sp[1 + j_c, 0] = -gamma * mix_eps
+        D[0, 1 + L + j_c] = mix_eps
+        D[1 + L + j_c, 0] = -mix_eps
+        D[0, 1 + j_c] = gamma * mix_eps
+        D[1 + j_c, 0] = -gamma * mix_eps
+    h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
+    Gamma_f = FermionGaussian.ground_state_bdg(jnp.asarray(h_f)).Gamma_f
+    if complex_state:
+        Gamma_f = Gamma_f.astype(jnp.complex128)
+
+    g_val, wb = float(H.g), float(H.omega_b)
+    if lam_init is None:
+        lam_p0 = 0.0 if H.static_frame else 0.4 * g_val / max(wb, 1e-12)
+        lam = jnp.array([0.0, lam_p0], dtype=jnp.float64)
+    else:
+        lam = jnp.asarray(lam_init, dtype=jnp.float64)
+    q0_est = float(H.n_0)
+    dx_init = -2.0 * q0_est * (g_val / max(wb, 1e-12) - float(lam[1]))
+    return AndersonHolsteinState(
+        Delta_R=jnp.array([dx_init, 0.0], dtype=jnp.float64),
+        Gamma_b=jnp.eye(2, dtype=jnp.float64),
+        Gamma_f=Gamma_f,
+        lam=lam,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Ground-State Optimization (Riemannian Cayley-BB & RK4 Imaginary-Time TDVP)
 # ---------------------------------------------------------------------------
@@ -1139,7 +1210,7 @@ def anderson_holstein_seed(
 def _state_retract_step(
     state: AndersonHolsteinState, tangent: AndersonHolsteinState, alpha: Array
 ) -> AndersonHolsteinState:
-    """Exact manifold-preserving retraction step along `tangent` by step size `alpha`."""
+    r"""Exact manifold-preserving retraction step along `tangent` by step size $\alpha$."""
     return AndersonHolsteinState(
         Delta_R=state.Delta_R + alpha * tangent.Delta_R,
         Gamma_b=_symplectic_step_boson(state.Gamma_b, tangent.Gamma_b, alpha),
@@ -1280,17 +1351,18 @@ def solve_anderson_holstein_ground(
     real_equilibrium: bool | None = None,
     raise_on_unconverged: bool = False,
 ) -> driver.StationaryPoint[AndersonHolsteinState]:
-    """Relax `init` to a variational ground state of `H` via coupled imaginary-time TDVP.
+    r"""Relax `init` to a variational ground state of `H` via coupled imaginary-time TDVP.
 
-    Methods:
-      - `"riemannian_bb"` (default): Barzilai–Borwein adaptive descent along exact
-        manifold retractions (Cayley on `Gamma_f`, symplectic on `Gamma_b`) using the
-        exact coupled `imaginary_time_rhs` vector field.
-      - `"rk4"`: fixed-step RK4 imaginary-time TDVP flow with periodic retraction.
+    **Methods:**
 
-    When `H` and `init` are real time-reversal symmetric (`Delta_p = 0`, `lam_x = 0`,
-    `Gamma_b_xp = 0`, real `Gamma_f`), automatically uses `real_equilibrium=True` to
-    unlock the O(m^3) real SVD fast path in `fermion_parity_2pt`.
+    - `"riemannian_bb"` (default): Barzilai–Borwein adaptive descent along exact
+      manifold retractions (Cayley on $\Gamma_f$, symplectic on $\Gamma_b$) using the
+      exact coupled `imaginary_time_rhs` vector field.
+    - `"rk4"`: fixed-step RK4 imaginary-time TDVP flow with periodic retraction.
+
+    When `H` and `init` are real time-reversal symmetric ($\Delta_p = 0$, $\lambda_x = 0$,
+    $(\Gamma_b)_{xp} = 0$, real $\Gamma_f$), automatically uses `real_equilibrium=True` to
+    unlock the $O(m^3)$ real SVD fast path in `fermion_parity_2pt`.
     """
     if real_equilibrium is None:
         is_real = (
@@ -1326,13 +1398,76 @@ def solve_anderson_holstein_ground(
     return driver.StationaryPoint(st_f, int(steps_i), float(res_val))
 
 
+def solve_anderson_holstein_best_ground(
+    H: AndersonHolsteinHamiltonian,
+    *,
+    lam_init: Array | tuple[float, float] | None = None,
+    branch: str = "occ",
+    dt: float = 0.05,
+    tol: float = 1e-8,
+    max_steps: int = 600,
+    method: str = "riemannian_bb",
+    mix_eps: float = 0.04,
+    raise_on_unconverged: bool = False,
+) -> driver.StationaryPoint[AndersonHolsteinState]:
+    r"""Relax occupied (`'occ'`), empty (`'empty'`), or `'both'` charge branches and return the lowest-energy state.
+
+    Across the first-order Anderson–Holstein polaron crossover ($n_d \approx 2 \leftrightarrow n_d \approx 0$),
+    both branches coexist as local variational minima in the same parity sector;
+    `branch="both"` relaxes both seeds and selects the lower variational energy.
+    """
+    if branch not in ("occ", "empty", "both"):
+        raise ValueError(f"Unknown branch {branch!r}; expected 'occ', 'empty', or 'both'.")
+    if branch == "occ":
+        seed = anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init, mix_eps=mix_eps)
+        return solve_anderson_holstein_ground(
+            H,
+            seed,
+            dt=dt,
+            tol=tol,
+            max_steps=max_steps,
+            method=method,
+            raise_on_unconverged=raise_on_unconverged,
+        )
+    if branch == "empty":
+        seed = anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps)
+        return solve_anderson_holstein_ground(
+            H,
+            seed,
+            dt=dt,
+            tol=tol,
+            max_steps=max_steps,
+            method=method,
+            raise_on_unconverged=raise_on_unconverged,
+        )
+    res_occ = solve_anderson_holstein_ground(
+        H,
+        anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init, mix_eps=mix_eps),
+        dt=dt,
+        tol=tol,
+        max_steps=max_steps,
+        method=method,
+        raise_on_unconverged=raise_on_unconverged,
+    )
+    res_emp = solve_anderson_holstein_ground(
+        H,
+        anderson_holstein_empty_seed(H, lam_init=lam_init, mix_eps=mix_eps),
+        dt=dt,
+        tol=tol,
+        max_steps=max_steps,
+        method=method,
+        raise_on_unconverged=raise_on_unconverged,
+    )
+    return res_emp if float(H.energy(res_emp.state)) < float(H.energy(res_occ.state)) else res_occ
+
+
 # ---------------------------------------------------------------------------
 # Real-Time Evolution (Constant Bias & Time-Dependent Voltage Cycles)
 # ---------------------------------------------------------------------------
 
 
 def _cumulative_trapezoid(y: Array, dt: float) -> Array:
-    """Exact cumulative trapezoidal integral `Q(t_k) = int_0^{t_k} y(t) dt`."""
+    r"""Exact cumulative trapezoidal integral $Q(t_k) = \int_0^{t_k} y(t)\,dt$."""
     if y.shape[0] <= 1:
         return jnp.zeros_like(y)
     increments = 0.5 * dt * (y[:-1] + y[1:])
@@ -1451,21 +1586,31 @@ def evolve_anderson_holstein(
     retract_every: int = 0,
     integrator: str = "rk4",
 ) -> AndersonHolsteinTrajectory:
-    """Real-time TDVP evolution under constant or time-dependent lead bias `V_bias(t)`.
+    r"""Real-time TDVP evolution under constant or time-dependent lead bias $V_{\mathrm{bias}}(t)$.
 
-    Args:
-      H0: base `AndersonHolsteinHamiltonian` (at `V_bias = 0`).
-      state0: initial `AndersonHolsteinState` (automatically promoted to complex128).
-      dt: real-time integration step.
-      n_steps: total number of integration steps (`t_max = n_steps * dt`).
-      V_bias_fn: optional pure-JAX callable `t -> V_bias(t)`. Pass a stable callable
+    Parameters
+    ----------
+    H0 : AndersonHolsteinHamiltonian
+        Base Hamiltonian at $V_{\mathrm{bias}} = 0$.
+    state0 : AndersonHolsteinState
+        Initial variational state (automatically promoted to `complex128`).
+    dt : float
+        Real-time integration step $\Delta t$.
+    n_steps : int
+        Total number of integration steps ($t_{\max} = n_{\mathrm{steps}}\,\Delta t$).
+    V_bias_fn : callable or None, optional
+        Pure-JAX callable $t \mapsto V_{\mathrm{bias}}(t)$. Pass a stable callable
         (e.g. `functools.partial(thz_voltage_pulse, ...)`) to reuse compiled XLA kernels
         across parameter sweeps. If `None`, evolves under constant `H0`.
-      bias_mode: `"right"` applies `mu_L = 0, mu_R = V_bias(t)` (`1904.00932` Eq. 4);
-        `"symmetric"` applies `mu_L = -V_bias(t)/2, mu_R = +V_bias(t)/2`.
-      stride: record observables every `stride` steps (`n_steps` must be divisible by `stride`).
-      retract_every: optional manifold re-projection period (in macro-steps; `0` disables).
-      integrator: `"rk4"` (supports both autonomous and time-dependent `V_bias_fn`), or
+    bias_mode : str, optional
+        `"right"` applies $\mu_L = 0, \mu_R = V_{\mathrm{bias}}(t)$ (`1904.00932` Eq. 4);
+        `"symmetric"` applies $\mu_L = -\tfrac{1}{2} V_{\mathrm{bias}}(t), \mu_R = +\tfrac{1}{2} V_{\mathrm{bias}}(t)$.
+    stride : int, optional
+        Record observables every `stride` steps (`n_steps` must be divisible by `stride`).
+    retract_every : int, optional
+        Optional manifold re-projection period in macro-steps (`0` disables).
+    integrator : str, optional
+        `"rk4"` (supports both autonomous and time-dependent `V_bias_fn`), or
         `"midpoint"` / `"gl4"` (symplectic integrators for constant `H0`).
     """
     if stride < 1 or n_steps < 0 or (n_steps % stride) != 0:
@@ -1563,10 +1708,10 @@ def exact_anderson_holstein_fock_ed(
     sector_N_up: int | None = None,
     sector_N_dn: int | None = None,
 ) -> FockEDResult:
-    """Exact full Fock-space ED ground state & optional real-time dynamics (`L_lead = 1` or `2`).
+    r"""Exact full Fock-space ED ground state & optional real-time dynamics ($L_{\mathrm{lead}} = 1$ or $2$).
 
-    Truncates the phonon Hilbert space to Fock states `|0>, ..., |n_ph_max - 1>` and
-    optionally restricts to fixed `(N_up, N_dn)` spin sectors for fast, exact
+    Truncates the phonon Hilbert space to Fock states $|0\rangle, \dots, |n_{\mathrm{ph},\max} - 1\rangle$
+    and optionally restricts to fixed $(N_\uparrow, N_\downarrow)$ spin sectors for fast, exact
     benchmarking of `AndersonHolsteinState` (both ground state and driven dynamics).
     Pure NumPy (zero SciPy imports).
     """
@@ -1765,10 +1910,12 @@ __all__ = [
     "AndersonHolsteinTrajectory",
     "FockEDResult",
     "anderson_holstein_chain",
+    "anderson_holstein_empty_seed",
     "anderson_holstein_seed",
     "anderson_holstein_two_leads",
     "evolve_anderson_holstein",
     "exact_anderson_holstein_fock_ed",
+    "solve_anderson_holstein_best_ground",
     "solve_anderson_holstein_ground",
     "thz_voltage_pulse",
 ]

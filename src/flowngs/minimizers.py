@@ -71,7 +71,7 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Mini
 
 
 def project_pure_fermion(state: FermionGaussian) -> FermionGaussian:
-    """Re-project a nearly pure `FermionGaussian` onto the exact projector manifold ``Γ² = Γ``."""
+    r"""Re-project a nearly pure `FermionGaussian` onto the exact projector manifold $\Gamma_f^2 = \Gamma_f$."""
     G = state.Gamma_f
     n = G.shape[-1] // 2
     G = 0.5 * (G + G.conj().mT)
@@ -86,10 +86,10 @@ def project_pure_fermion(state: FermionGaussian) -> FermionGaussian:
 
 
 def retract_orthonormal(Y: Array) -> Array:
-    """BLAS-3 Cholesky polar/QR retraction onto the isometric frame manifold ``U† U = I``.
+    r"""BLAS-3 Cholesky polar/QR retraction onto the isometric frame manifold $U^\dagger U = I$.
 
-    Accepts real or complex frames ``Y`` of shape ``(..., N_sp, N)`` with ``N ≤ N_sp``
-    and returns ``U = Y L^{-†}`` where ``L L† = Y† Y`` is lower-triangular.
+    Accepts real or complex frames `Y` of shape `(..., N_sp, N)` with $N \le N_{\mathrm{sp}}$
+    and returns $U = Y L^{-\dagger}$ where $L L^\dagger = Y^\dagger Y$ is lower-triangular.
     """
     G = Y.conj().mT @ Y
     G = 0.5 * (G + G.conj().mT)
@@ -171,19 +171,19 @@ def fermion_cayley_bb(
     history: int = 8,
     alpha_max: float = 12.0,
 ) -> Minimum:
-    """Riemannian Barzilai–Borwein descent along connected Cayley geodesics on `FermionGaussian`.
+    r"""Riemannian Barzilai–Borwein descent along connected Cayley geodesics on `FermionGaussian`.
 
     Pure `jax.lax.while_loop` implementation usable eagerly, under
-    ``jax.jit(..., static_argnames=("normal_only", "max_steps", "history"))``
-    (``max_steps`` may also be traced), and under ``jax.vmap`` over batched
+    `jax.jit(..., static_argnames=("normal_only", "max_steps", "history"))`
+    (`max_steps` may also be traced), and under `jax.vmap` over batched
     Hamiltonians and initial states.
 
-    Strictly preserves purity ``Γ² = Γ``, particle–hole symmetry, and fermion parity
-    ``(-1)^N`` (plus exact particle number when ``normal_only=True``) at arbitrary step
-    sizes, converging 10×–100× faster than fixed-step RK4 imaginary-time flow on stiff
-    interacting chains (LGT, Kondo, Anderson, attractive Hubbard).
+    Strictly preserves purity $\Gamma_f^2 = \Gamma_f$, particle–hole symmetry, and fermion
+    parity $(-1)^N$ (plus exact particle number when `normal_only=True`) at arbitrary step
+    sizes, converging $10\times\text{–}100\times$ faster than fixed-step RK4 imaginary-time
+    flow on stiff interacting chains (LGT, Kondo, Anderson, attractive Hubbard).
 
-    Returns ``Minimum(x=FermionGaussian, value=E, gradient=max|V|, steps, converged)``.
+    Returns `Minimum(x=FermionGaussian, value=E, gradient=max|V|, steps, converged)`.
     """
     if history < 1:
         raise ValueError(f"history must be >= 1, got {history}.")
@@ -391,29 +391,40 @@ def grassmann_rcg(
     alpha0: float = 1.0,
     alpha_max: float = 10.0,
 ) -> Minimum:
-    """Riemannian Polak–Ribière+ conjugate gradient on the Grassmann manifold ``Gr(N, N_sp)``.
+    r"""Riemannian Polak–Ribière+ conjugate gradient on the Grassmann manifold $\mathrm{Gr}(N, N_{\mathrm{sp}})$.
 
-    Minimizes any smooth right-unitary-invariant real scalar objective ``fun(U, *args)``
-    over real or complex isometric frames ``U`` of shape ``(..., N_sp, N)`` satisfying
-    ``U† U = I_N``. Pure ``jax.lax.while_loop`` implementation compatible with
-    ``jax.jit`` and ``jax.vmap``.
+    Minimizes any smooth right-unitary-invariant real scalar objective `fun(U, *args)`
+    over real or complex isometric frames $U$ of shape `(..., N_sp, N)` satisfying
+    $U^\dagger U = I_N$. Pure `jax.lax.while_loop` implementation compatible with
+    `jax.jit` and `jax.vmap`.
 
-    Args:
-      fun: Real-valued scalar objective ``fun(U, *args)``.
-      U0: Initial isometric frame of shape ``(..., N_sp, N)`` (real or complex).
-      *args: Extra positional arguments forwarded to ``fun`` and ``preconditioner``.
-      gtol: Convergence tolerance on ``max|G_R|`` where ``G_R = G - U (U† G)`` is the
-        Riemannian gradient with respect to ``Re Tr(A† B)``.
-      max_steps: Maximum number of accepted RCG iterations.
-      preconditioner: Optional Riemannian inverse-Hessian preconditioner: either a
-        callable ``preconditioner(U, G_R, *args)`` or an array of positive diagonal
-        weights broadcastable to ``G_R`` (or shape ``(..., N_sp)``). Output is
-        projected onto the tangent space ``T_U Gr`` and safeguarded for descent.
-      alpha0: Initial trial step size.
-      alpha_max: Maximum allowed step size.
+    Parameters
+    ----------
+    fun : callable
+        Real-valued scalar objective `fun(U, *args)`.
+    U0 : Array
+        Initial isometric frame of shape `(..., N_sp, N)` (real or complex).
+    *args
+        Extra positional arguments forwarded to `fun` and `preconditioner`.
+    gtol : float, optional
+        Convergence tolerance on $\max|G_R|$ where $G_R = G - U (U^\dagger G)$ is the
+        Riemannian gradient with respect to $\operatorname{Re}\operatorname{tr}(A^\dagger B)$.
+    max_steps : int, optional
+        Maximum number of accepted RCG iterations.
+    preconditioner : callable or Array, optional
+        Optional Riemannian inverse-Hessian preconditioner: either a callable
+        `preconditioner(U, G_R, *args)` or an array of positive diagonal weights broadcastable
+        to `G_R` (or shape `(..., N_sp)`). Output is projected onto the tangent space
+        $T_U \mathrm{Gr}$ and safeguarded for descent.
+    alpha0 : float, optional
+        Initial trial step size.
+    alpha_max : float, optional
+        Maximum allowed step size.
 
-    Returns:
-      ``Minimum(x=U_opt, value=E_opt, gradient=max|G_R|, steps, converged)``.
+    Returns
+    -------
+    Minimum
+        `Minimum(x=U_opt, value=E_opt, gradient=max|G_R|, steps, converged)`.
     """
     U_init = jnp.asarray(U0)
     udtype = U_init.dtype

@@ -30,7 +30,7 @@ def _reflect(A: Array) -> tuple[Array, Array, Array]:
 
 
 def _tridiagonal_adjugate(t: Array) -> Array:
-    """Return Pf(T) T⁻¹ for skew tridiagonal T with superdiagonal t, division-free."""
+    r"""Return $\operatorname{Pf}(T)\, T^{-1}$ for skew tridiagonal $T$ with superdiagonal `t`, division-free."""
     n = t.size + 1
     k = jnp.arange(n - 1)
     one = jnp.ones(1, t.dtype)
@@ -54,7 +54,7 @@ def _parts_reflect_one(A: Array) -> tuple[Array, Array]:
 
 
 def _skew_block_diag_one(A: Array) -> tuple[Array, Array, Array]:
-    """Pivoted 2×2 congruence L A Lᵀ = ⨁_j t_j [[0,1],[-1,0]], det L = sign."""
+    r"""Pivoted $2\times 2$ congruence $L A L^{\mathsf{T}} = \bigoplus_j t_j \begin{pmatrix} 0 & 1 \\ -1 & 0 \end{pmatrix}$ with $\det L = \mathrm{sign}$."""
     n = A.shape[-1]
     m = n // 2
     idx = jnp.arange(n)
@@ -102,7 +102,7 @@ def _skew_block_diag_one(A: Array) -> tuple[Array, Array, Array]:
 
 
 def _excl_prods_1_2(t: Array):
-    """Division-free complementary products c1[i] and c2[i,j] (zero on diagonal)."""
+    r"""Division-free complementary products `c1[i]` and `c2[i, j]` (zero on diagonal)."""
     m = t.shape[0]
     one = jnp.ones(1, dtype=t.dtype)
     before = jnp.concatenate((one, jnp.cumprod(t)[:-1]))
@@ -123,7 +123,7 @@ def _excl_prods_1_2(t: Array):
 
 
 def _diag_blocks(diag_val: Array, dtype) -> Array:
-    """Embed 2×2 diagonal blocks [[0, -d_i], [d_i, 0]] without scatter ops."""
+    r"""Embed $2\times 2$ diagonal blocks $\begin{pmatrix} 0 & -d_i \\ d_i & 0 \end{pmatrix}$ without scatter ops."""
     m = diag_val.shape[0]
     J2 = jnp.array([[0.0, -1.0], [1.0, 0.0]], dtype=dtype)
     return jnp.einsum("i,ij,ab->iajb", diag_val, jnp.eye(m, dtype=dtype), J2)
@@ -137,7 +137,7 @@ def _adj_from_congruence(t: Array, L: Array, s: Array) -> tuple[Array, Array]:
 
 
 def _dG_T0(t: Array, F: Array) -> Array:
-    """Exact division-free 1st differential dG(T₀)[F] for T₀ = ⨁ t_i σ₂."""
+    r"""Exact division-free 1st differential $dG(T_0)[F]$ for $T_0 = \bigoplus_i t_i \sigma_2$."""
     m = t.shape[0]
     n = 2 * m
     _, c2, _, _, _ = _excl_prods_1_2(t)
@@ -155,7 +155,7 @@ def _dG_T0(t: Array, F: Array) -> Array:
 
 
 def _d2G_T0(t: Array, F1: Array, F2: Array) -> Array:
-    """Exact division-free 2nd differential d²G(T₀)[F₁, F₂] (order-3 Pfaffian)."""
+    r"""Exact division-free 2nd differential $d^2 G(T_0)[F_1, F_2]$ (order-3 Pfaffian)."""
     m = t.shape[0]
     n = 2 * m
     _, _, before, between_u, after = _excl_prods_1_2(t)
@@ -311,11 +311,12 @@ def _pf_jvp(primals, tangents):
 
 
 def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    """Return (Pf(A), G(A)) for skew matrix A (upper triangle read), exact to order 2.
+    r"""Return $(\operatorname{Pf}(A), G(A))$ for skew matrix $A$ (upper triangle read), exact to order 2.
 
-    G(A) = Pf(A) A⁻¹ satisfies d Pf(A) = ½ tr(G(A)ᵀ dA) and stays exact and
-    division-free at every rank, including Pf(A) = 0. Certified through 2nd
-    derivatives (3rd derivatives of Pf) for both forward and reverse JAX AD.
+    $G(A) = \operatorname{Pf}(A)\, A^{-1}$ satisfies $d\operatorname{Pf}(A) = \frac{1}{2}\operatorname{tr}(G(A)^{\mathsf{T}} dA)$
+    and stays exact and division-free at every rank, including $\operatorname{Pf}(A) = 0$.
+    Certified through 2nd derivatives (3rd derivatives of $\operatorname{Pf}$) for both
+    forward and reverse JAX AD.
     """
     n = A.shape[-1]
     if n % 2:
@@ -333,11 +334,11 @@ def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
 
 
 def pf(A: Array) -> Array:
-    """Return Pf of the skew matrix whose strict upper triangle is that of A.
+    r"""Return $\operatorname{Pf}(A)$ of the skew matrix whose strict upper triangle is that of `A`.
 
-    A has shape (..., n, n); the lower triangle and diagonal are not read, so
-    derivatives are with respect to the upper entries. Odd n gives zero and
-    n = 0 gives one. Real and complex (not Hermitian) matrices are supported;
+    `A` has shape `(..., n, n)`; the lower triangle and diagonal are not read, so
+    derivatives are with respect to the upper entries. Odd $n$ gives zero and
+    $n = 0$ gives one. Real and complex (not Hermitian) matrices are supported;
     there is no conjugation. Certified through 3rd derivatives at any rank.
     """
     n = A.shape[-1]

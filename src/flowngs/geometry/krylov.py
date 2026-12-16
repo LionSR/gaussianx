@@ -1,9 +1,10 @@
-"""Shared ~90-LOC matrix-free Krylov / two-pass Lanczos routines.
+r"""Shared matrix-free Krylov and two-pass Lanczos routines.
 
 Used across three modules with zero duplication:
-  1. `g_skew_lanczos`: matrix-free g-metric skew-Lanczos for J x = b (never squares κ(J)).
-  2. `lanczos_ground_state`: two-pass Lanczos ground state in O(D) memory (`ExactKet` NGSED).
-  3. `krylov_expm_multiply`: two-pass Krylov exp(-i dt H) v0 in O(D) memory (`ExactKet` & BdG).
+
+1. `g_skew_lanczos`: matrix-free $g$-metric skew-Lanczos for $J x = b$ without squaring $\kappa(J)$.
+2. `lanczos_ground_state`: two-pass Lanczos ground state in $O(D)$ memory (`ExactKet` NGSED).
+3. `krylov_expm_multiply`: two-pass Krylov $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`ExactKet` and BdG).
 """
 
 import jax
@@ -19,12 +20,13 @@ def g_skew_tridiagonal(
     max_iter: int,
     rtol: float = 1e-13,
 ) -> tuple[Array, Array, Array]:
-    """Build g-orthonormal skew-Lanczos tridiagonal basis starting from `v0`.
+    r"""Build a $g$-orthonormal skew-Lanczos tridiagonal basis starting from `v0`.
 
-    Assumes `apply_J` is skew-adjoint under the symmetric PSD inner product
-    ⟨u, v⟩_g = uᵀ g v (`apply_g`). Returns `(betas, norm0, V)` where `betas` has
-    shape `(m - 1,)` (subdiagonal of skew T_m), `norm0 = √⟨v0, v0⟩_g`, and `V` has
-    shape `(m, n)`.
+    Assumes `apply_J` is skew-adjoint under the symmetric positive semidefinite
+    inner product $\langle u, v \rangle_g = u^{\mathsf{T}} g v$ (`apply_g`).
+    Returns `(betas, norm0, V)` where `betas` has shape `(m - 1,)` (subdiagonal
+    of the skew tridiagonal matrix $T_m$), `norm0` is $\sqrt{\langle v_0, v_0 \rangle_g}$,
+    and `V` has shape `(m, n)`.
     """
     norm0 = jnp.sqrt(jnp.maximum(jnp.dot(v0, apply_g(v0)), 0.0))
     n = v0.shape[0]
@@ -81,10 +83,10 @@ def g_skew_lanczos(
     max_iter: int,
     rtol: float = 1e-13,
 ) -> Array:
-    """Solve J x = b in the g-inner product ⟨u, v⟩_g = uᵀ g v for g-skew-adjoint J.
+    r"""Solve $J x = b$ in the $g$-inner product $\langle u, v \rangle_g = u^{\mathsf{T}} g v$ for $g$-skew-adjoint $J$.
 
-    Builds a g-orthonormal Krylov basis starting from r₀ = J b ∈ im(J) = T_bar,
-    keeping every iterate g-orthogonal to ker(ω) without squaring κ(J).
+    Builds a $g$-orthonormal Krylov basis starting from $r_0 = J b \in \operatorname{im}(J) = \bar{T}$,
+    keeping every iterate $g$-orthogonal to $\ker(\omega)$ without squaring $\kappa(J)$.
     """
     r0 = apply_J(b)
     betas, norm_r0, V = g_skew_tridiagonal(apply_J, apply_g, r0, max_iter=max_iter, rtol=rtol)
@@ -108,7 +110,7 @@ def g_skew_lanczos(
 
 
 def _lanczos_tridiag(matvec, v0: Array, m: int):
-    """Pass 1: three-term Hermitian Lanczos recurrence in O(D) memory -> (alphas, betas, norm0)."""
+    """Pass 1: three-term Hermitian Lanczos recurrence in $O(D)$ memory, returning `(alphas, betas, norm0)`."""
     norm0 = jnp.linalg.norm(v0)
     q0 = v0 / jnp.where(norm0 > 0, norm0, 1.0)
     q_prev0 = jnp.zeros_like(q0)
@@ -134,7 +136,7 @@ def _lanczos_tridiag(matvec, v0: Array, m: int):
 
 
 def _lanczos_reconstruct(matvec, v0: Array, coeffs: Array, alphas: Array, betas: Array):
-    """Pass 2: reconstruct ∑_j coeffs[j] q_j using only 3 state vectors (O(D) memory!)."""
+    r"""Pass 2: reconstruct $\sum_j c_j q_j$ (`coeffs[j]`) using only 3 state vectors in $O(D)$ memory."""
     norm0 = jnp.linalg.norm(v0)
     q0 = v0 / jnp.where(norm0 > 0, norm0, 1.0)
     q_prev0 = jnp.zeros_like(q0)
@@ -164,7 +166,7 @@ def _build_tridiag(alphas: Array, betas: Array) -> Array:
 
 
 def lanczos_ground_state(matvec, v0: Array, *, m: int = 40) -> tuple[Array, Array]:
-    """Two-pass Hermitian Lanczos ground state `(E0, psi0)` in O(D) memory."""
+    """Two-pass Hermitian Lanczos ground state `(E0, psi0)` in $O(D)$ memory."""
     alphas, betas, _ = _lanczos_tridiag(matvec, v0, m)
     T = _build_tridiag(alphas, betas)
     evals, evecs = jnp.linalg.eigh(T)
@@ -178,7 +180,7 @@ def lanczos_ground_state(matvec, v0: Array, *, m: int = 40) -> tuple[Array, Arra
 def krylov_expm_multiply(
     matvec, v0: Array, dt: Array | float, *, m: int = 25, imag: bool = True
 ) -> Array:
-    """Two-pass Krylov action of exp(-i dt H) v0 (imag=True) or exp(-dt H) v0 in O(D) memory."""
+    r"""Two-pass Krylov action of $\exp(-i\,\mathrm{d}t\,H) v_0$ (`imag=True`) or $\exp(-\mathrm{d}t\,H) v_0$ (`imag=False`) in $O(D)$ memory."""
     alphas, betas, norm0 = _lanczos_tridiag(matvec, v0, m)
     T = _build_tridiag(alphas, betas)
     evals, evecs = jnp.linalg.eigh(T)

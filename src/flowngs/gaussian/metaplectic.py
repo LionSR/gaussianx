@@ -38,30 +38,32 @@ from . import bosons, fermions, overlap, pfaffian
 
 
 def _sigma(n_modes: int, dtype) -> Array:
-    """Standard symplectic / complex-structure matrix J_0 = sigma = [[0, I], [-I, 0]]."""
+    r"""Standard symplectic / complex-structure matrix $J_0 = \sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$."""
     eye = jnp.eye(n_modes, dtype=dtype)
     zero = jnp.zeros((n_modes, n_modes), dtype=dtype)
     return jnp.block([[zero, eye], [-eye, zero]])
 
 
 def _sigma_vec(v: Array) -> Array:
-    """Apply sigma = [[0, I], [-I, 0]] to a vector along its last axis."""
+    r"""Apply $\sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$ to a vector along its last axis."""
     x, p = jnp.split(v, 2, axis=-1)
     return jnp.concatenate((p, -x), axis=-1)
 
 
 def _symplectic_inv(M: Array) -> Array:
-    """Exact inverse M^{-1} = -sigma M^T sigma for M in Sp(2N, R)."""
+    r"""Exact inverse $M^{-1} = -\sigma M^{\mathsf{T}} \sigma$ for $M \in \mathrm{Sp}(2N, \mathbb{R})$."""
     return -bosons._apply_sigma(bosons._apply_sigma(M.mT), axis=-1)
 
 
 def _cd_complex_blocks(M: Array) -> tuple[Array, Array]:
-    """Complex N x N representations (C_M, D_M) of C_M=(M-J0 M J0)/2, D_M=(M+J0 M J0)/2.
+    r"""Complex $N \times N$ representations $(C_M, D_M)$ of $C_M = \tfrac{1}{2}(M - J_0 M J_0)$ and $D_M = \tfrac{1}{2}(M + J_0 M J_0)$.
 
-    For J_0 = [[0, I], [-I, 0]], real 2N x 2N matrices commuting with J_0 take the
-    form [[K1, K2], [-K2, K1]] <-> K1 + i K2 (2409.11628, Eqs. 86-87), while
-    antilinear matrices [[D1, D2], [D2, -D1]] map to D1 - i D2 so that
-    C_M Z_M = D_M <=> C_c Z_c = D_c and (Z_a Z_b)_c = Z_a_c Z_b_c^*.
+    For $J_0 = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$, real $2N \times 2N$ matrices
+    commuting with $J_0$ take the form
+    $\begin{pmatrix} K_1 & K_2 \\ -K_2 & K_1 \end{pmatrix} \leftrightarrow K_1 + i K_2$
+    (`2409.11628`, Eqs. 86–87), while antilinear matrices
+    $\begin{pmatrix} D_1 & D_2 \\ D_2 & -D_1 \end{pmatrix}$ map to $D_1 - i D_2$ so that
+    $C_M Z_M = D_M \iff C_c Z_c = D_c$ and $(Z_a Z_b)_c = Z_{a,c} Z_{b,c}^*$.
     """
     n = M.shape[-1] // 2
     m11 = M[..., :n, :n]
@@ -74,10 +76,11 @@ def _cd_complex_blocks(M: Array) -> tuple[Array, Array]:
 
 
 def _majorana_generator_from_bdg(H_bdg: Array) -> Array:
-    """Convert Nambu BdG matrix H_bdg in H = C^dagger H_bdg C / 2 to real skew K = h_m.
+    r"""Convert Nambu BdG matrix $H_{\mathrm{bdg}}$ in $H = \frac{1}{2} C^\dagger H_{\mathrm{bdg}} C$ to real skew $K = h_m$.
 
-    With A = W_m C, H = (i / 4) A^T h_m A where h_m = -(i / 2) W_m H_bdg W_m^dagger
-    is real skew-symmetric and generates U(t)^dagger A U(t) = exp(t h_m) A.
+    With $A = W_m C$, $H = \frac{i}{4} A^{\mathsf{T}} h_m A$ where
+    $h_m = -\frac{i}{2} W_m H_{\mathrm{bdg}} W_m^\dagger$ is real skew-symmetric and
+    generates $U(t)^\dagger A U(t) = \exp(t h_m) A$.
     """
     n = H_bdg.shape[-1] // 2
     h11 = H_bdg[:n, :n]
@@ -104,7 +107,7 @@ def _majorana_generator_from_bdg(H_bdg: Array) -> Array:
 
 
 def complement_sites(n_modes: int, sites: tuple[int, ...] | list[int] | Array) -> tuple[int, ...]:
-    """Return sorted complementary 0-based mode indices in `[0, n_modes)`."""
+    r"""Return sorted complementary 0-based mode indices in $\{0, \dots, n_{\mathrm{modes}} - 1\}$."""
     chosen = {int(i) for i in sites}
     return tuple(i for i in range(n_modes) if i not in chosen)
 
@@ -114,11 +117,11 @@ def restrict_boson_covariance(
     Gamma_b: Array,
     sites: tuple[int, ...] | list[int] | Array,
 ) -> tuple[Array, Array]:
-    """Restrict bosonic `(Delta_R, Gamma_b)` in blocked `(x, p)` order to subsystem `sites`.
+    r"""Restrict bosonic $(\Delta_R, \Gamma_b)$ in blocked $(x, p)$ order to subsystem `sites`.
 
-    Implements Proposition 13 of Hackl & Bianchi (arXiv:2010.15518): the reduced
-    Gaussian state `rho_A = Tr_B |J, z><J, z|` has moments `(Delta_A, Gamma_A)`
-    given by the `(x_A, p_A)` subblocks. Leading batch axes are preserved.
+    Implements Proposition 13 of Hackl & Bianchi (`arXiv:2010.15518`): the reduced
+    Gaussian state $\rho_A = \operatorname{Tr}_B |J, z\rangle\langle J, z|$ has moments
+    $(\Delta_A, \Gamma_A)$ given by the $(x_A, p_A)$ subblocks. Leading batch axes are preserved.
     """
     n_modes = Gamma_b.shape[-1] // 2
     idx = jnp.asarray(sites, dtype=jnp.int32)
@@ -132,10 +135,10 @@ def restrict_fermion_covariance(
     Gamma_f: Array,
     sites: tuple[int, ...] | list[int] | Array,
 ) -> Array:
-    """Restrict fermionic Nambu covariance `Gamma_f = <C C^dagger>` to subsystem `sites`.
+    r"""Restrict fermionic Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle_G$ to subsystem `sites`.
 
-    Extracts the blocked `(c_A, c_A^dagger)` submatrix of shape `(..., 2|A|, 2|A|)`
-    (arXiv:2010.15518, Propositions 12-13). Leading batch axes are preserved.
+    Extracts the blocked $(c_A, c_A^\dagger)$ submatrix of shape `(..., 2*|A|, 2*|A|)`
+    (`arXiv:2010.15518`, Propositions 12–13). Leading batch axes are preserved.
     """
     n_modes = Gamma_f.shape[-1] // 2
     idx = jnp.asarray(sites, dtype=jnp.int32)
@@ -147,7 +150,7 @@ def restrict_majorana_covariance(
     Gamma_m: Array,
     sites: tuple[int, ...] | list[int] | Array,
 ) -> Array:
-    """Restrict real skew-symmetric Majorana covariance `Gamma_m` to subsystem `sites`."""
+    r"""Restrict real skew-symmetric Majorana covariance $\Gamma_m$ to subsystem `sites`."""
     n_modes = Gamma_m.shape[-1] // 2
     idx = jnp.asarray(sites, dtype=jnp.int32)
     idx2 = jnp.concatenate((idx, idx + n_modes))
@@ -155,11 +158,11 @@ def restrict_majorana_covariance(
 
 
 def williamson_decomposition(Gamma_b: Array) -> tuple[Array, Array]:
-    """Return `(S, nu)` with symplectic `S` and ascending `nu >= 1` satisfying `Gamma_b = S diag(nu, nu) S^T`.
+    r"""Return $(S, \nu)$ with symplectic $S$ and ascending $\nu \ge 1$ satisfying $\Gamma_b = S \operatorname{diag}(\nu, \nu) S^{\mathsf{T}}$.
 
-    Uses Cholesky factorization `Gamma_b = L L^T` and Hermitian diagonalization of
-    `i L^T sigma L` (exact even at degenerate symplectic eigenvalues such as vacuum).
-    Satisfies `S @ sigma @ S.T == sigma` and `det(S) == +1` (2010.15518, Eq. 189).
+    Uses Cholesky factorization $\Gamma_b = L L^{\mathsf{T}}$ and Hermitian diagonalization
+    of $i L^{\mathsf{T}} \sigma L$ (exact even at degenerate symplectic eigenvalues such as vacuum).
+    Satisfies $S \sigma S^{\mathsf{T}} = \sigma$ and $\det S = +1$ (`2010.15518`, Eq. 189).
     """
     G = 0.5 * (Gamma_b + Gamma_b.mT)
     L = jnp.linalg.cholesky(G)
@@ -184,15 +187,17 @@ def majorana_schur_decomposition(
     special_orthogonal: bool = False,
     zero_tol: float = 1.0e-12,
 ) -> tuple[Array, Array]:
-    """Real orthogonal normal form `Gamma_m = O (-sigma diag(lam, lam)) O^T`.
+    r"""Real orthogonal normal form $\Gamma_m = O \big(-\sigma \operatorname{diag}(\lambda, \lambda)\big) O^{\mathsf{T}}$.
 
-    For real skew-symmetric `Gamma_m` of shape `(2N, 2N)`, returns `(O, lam)` with
-    real orthogonal `O` (`O O^T = I`) and ascending `lam` of shape `(N,)`.
-    At `lam = 1`, `-sigma diag(lam, lam) = -sigma` matches the FlowNGS vacuum `Gamma_m`.
+    For real skew-symmetric $\Gamma_m$ of shape `(2*N, 2*N)`, returns $(O, \lambda)$ with
+    real orthogonal $O$ ($O O^{\mathsf{T}} = I$) and ascending $\lambda$ of shape `(N,)`.
+    At $\lambda = 1$, $-\sigma \operatorname{diag}(\lambda, \lambda) = -\sigma$ matches the
+    FlowNGS vacuum $\Gamma_m$.
 
     Handles exact zero eigenvalues (maximally mixed fermionic modes) without
-    degeneracy loss. If `special_orthogonal=True`, enforces `det(O) = +1` (`O in SO(2N)`)
-    by flipping column `N` and `lam[0] -> -lam[0]` when `det(O) < 0`.
+    degeneracy loss. If `special_orthogonal=True`, enforces $\det O = +1$
+    ($O \in \mathrm{SO}(2N)$) by flipping column `N` and $\lambda_0 \mapsto -\lambda_0$
+    when $\det O < 0$.
     """
     G = 0.5 * (Gamma_m - Gamma_m.T)
     n = G.shape[-1] // 2
@@ -229,7 +234,7 @@ def majorana_schur_decomposition(
 
 
 class BosonSchmidtSpectrum(NamedTuple):
-    """Exact single-mode entanglement / Schmidt data for a reduced bosonic Gaussian state (2010.15518)."""
+    """Exact single-mode entanglement / Schmidt data for a reduced bosonic Gaussian state (`2010.15518`)."""
 
     symplectic_eigenvalues: Array  # nu_k >= 1, descending (most entangled first)
     squeezing_parameters: Array  # r_k = arccosh(nu_k) / 2 >= 0, descending
@@ -240,7 +245,7 @@ class BosonSchmidtSpectrum(NamedTuple):
 
 
 class FermionSchmidtSpectrum(NamedTuple):
-    """Exact single-mode entanglement / Schmidt data for a reduced fermionic Gaussian state (2010.15518)."""
+    """Exact single-mode entanglement / Schmidt data for a reduced fermionic Gaussian state (`2010.15518`)."""
 
     nambu_eigenvalues: Array  # all 2 N_A eigenvalues of Gamma_{f,A} in [0, 1], ascending
     mode_entanglement: Array  # p_k = min(lam, 1 - lam) in [0, 1/2], descending
@@ -251,10 +256,10 @@ class FermionSchmidtSpectrum(NamedTuple):
 
 
 def boson_schmidt_spectrum(Gamma_A: Array) -> BosonSchmidtSpectrum:
-    """Compute exact bosonic subsystem Schmidt spectrum and entropies (2010.15518, Eqs. 226, 231, 235-237).
+    r"""Compute exact bosonic subsystem Schmidt spectrum and entropies (`2010.15518`, Eqs. 226, 231, 235–237).
 
-    For a pure bipartition `A U B`, the nontrivial symplectic eigenvalues `nu_k > 1`
-    (equivalently `q_k > 0`, `r_k > 0`) on `A` and `B` agree identically, as do
+    For a pure bipartition $A \cup B$, the nontrivial symplectic eigenvalues $\nu_k > 1$
+    (equivalently $q_k > 0$, $r_k > 0$) on $A$ and $B$ agree identically, as do
     `von_neumann_entropy` and `renyi2_entropy`.
     """
     nu_asc = bosons.symplectic_eigenvalues(Gamma_A)
@@ -280,11 +285,11 @@ def boson_schmidt_spectrum(Gamma_A: Array) -> BosonSchmidtSpectrum:
 
 
 def fermion_schmidt_spectrum(Gamma_A: Array) -> FermionSchmidtSpectrum:
-    """Compute exact fermionic subsystem Schmidt spectrum and entropies (2010.15518, Eqs. 226, 231, 235-237).
+    r"""Compute exact fermionic subsystem Schmidt spectrum and entropies (`2010.15518`, Eqs. 226, 231, 235–237).
 
-    `Gamma_A` is the Hermitian Nambu covariance `<C_A C_A^dagger>` of shape `(..., 2 N_A, 2 N_A)`.
-    For a pure bipartition `A U B`, the nontrivial entanglement weights `p_k in (0, 1/2]`
-    (and entropies `S_1, S_2`) agree identically on `A` and `B`.
+    `Gamma_A` is the Hermitian Nambu covariance $\langle C_A C_A^\dagger \rangle_G$ of shape
+    `(..., 2*N_A, 2*N_A)`. For a pure bipartition $A \cup B$, the nontrivial entanglement
+    weights $p_k \in (0, \tfrac{1}{2}]$ and entropies $S_1, S_2$ agree identically on $A$ and $B$.
     """
     G_herm = 0.5 * (Gamma_A + Gamma_A.conj().mT)
     evals = jnp.linalg.eigvalsh(G_herm)
@@ -323,10 +328,10 @@ def many_body_schmidt_probabilities(
     max_states: int = 16,
     tol: float = 1.0e-14,
 ) -> Array:
-    """Return the top `max_states` descending eigenvalues of `rho_A` (squared Schmidt values).
+    r"""Return the top `max_states` descending eigenvalues of $\rho_A$ (squared Schmidt values).
 
-    Reconstructs the exact product Gaussian spectrum (2010.15518, Eq. 231) in
-    `O(max_states * log(max_states))` via a best-first heap over active modes.
+    Reconstructs the exact product Gaussian spectrum (`2010.15518`, Eq. 231) in
+    $O(K \log K)$ ($K =$ `max_states`) via a best-first heap over active modes.
     """
     if isinstance(spectrum, BosonSchmidtSpectrum):
         qs = [float(x) for x in spectrum.entanglement_weights if float(x) > tol]
@@ -370,7 +375,7 @@ def many_body_schmidt_probabilities(
 
 
 def boson_circle_function(M: Array) -> tuple[Array, Array]:
-    """Return `(phi(M), |det(C_M)|)` for `M in Sp(2N, R)` (2409.11628, Eq. 92)."""
+    r"""Return $(\phi(M), |\det C_M|)$ for $M \in \mathrm{Sp}(2N, \mathbb{R})$ (`2409.11628`, Eq. 92)."""
     C_c, _ = _cd_complex_blocks(M)
     det_C = jnp.linalg.det(C_c)
     abs_det = jnp.abs(det_C)
@@ -378,12 +383,17 @@ def boson_circle_function(M: Array) -> tuple[Array, Array]:
 
 
 def boson_cocycle(M1: Array, M2: Array) -> Array:
-    """Exact continuous bosonic Mp(2N) cocycle `eta(M1, M2) in (-N pi/2, N pi/2)` (2409.11628, Eq. 114).
+    r"""Exact continuous bosonic $\mathrm{Mp}(2N)$ cocycle $\eta(M_1, M_2) \in (-N\pi/2, N\pi/2)$ (`2409.11628`, Eq. 114).
 
     Uses the exact Siegel Cayley factorization
-        I - Z1 Z2^* = (I + Z1) ((S1 + S2^*)/2) (I + Z2^*),  S_k = (I - Z_k)(I + Z_k)^{-1},
+
+    $$
+    I - Z_1 Z_2^* = (I + Z_1)\,\frac{S_1 + S_2^*}{2}\,(I + Z_2^*), \qquad
+    S_k = (I - Z_k)(I + Z_k)^{-1},
+    $$
+
     where all three factors are complex symmetric with strictly positive-definite
-    real parts (`||Z_k||_2 < 1`), evaluated smoothly without branch cuts or non-Hermitian
+    real parts ($\|Z_k\|_2 < 1$), evaluated smoothly without branch cuts or non-Hermitian
     `eigvals` via `overlap.continuous_logdet`.
     """
     n = M1.shape[-1] // 2
@@ -417,16 +427,21 @@ def boson_cocycle(M1: Array, M2: Array) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class MetaplecticElement:
-    """Faithful lift of a bosonic Gaussian unitary in the Weyl-Metaplectic group `H(2N) ⋊ Mp(2N)`.
+    r"""Faithful lift of a bosonic Gaussian unitary in the Weyl–Metaplectic group $H(2N) \rtimes \mathrm{Mp}(2N)$.
 
     Represents the exact Hilbert-space unitary
-        U = gamma * D(d) * U_Mp(M, psi),   U^dagger R U = M R + d,
-    where `M in Sp(2N, R)`, `d = (q, p) in R^{2N}` is the quadrature displacement,
-    and `phase = gamma * conj(psi) in U(1)` tracks both the metaplectic double-cover
-    sheet (`psi^2 = phi(M)`) and any Weyl/constant U(1) phase.
 
-    When `d = 0` and no constant offset is present, `phase = <0|U|0> / |<0|U|0>|`,
-    so a `2 pi` rotation generated by `n + 1/2` returns `M = I, d = 0, phase = -1`.
+    $$
+    U = \gamma\, D(\mathbf{d})\, U_{\mathrm{Mp}}(M, \psi), \qquad U^\dagger \mathbf{R} U = M \mathbf{R} + \mathbf{d},
+    $$
+
+    where $M \in \mathrm{Sp}(2N, \mathbb{R})$, $\mathbf{d} = (q, p)^{\mathsf{T}} \in \mathbb{R}^{2N}$
+    is the quadrature displacement, and `phase` $= \gamma \psi^* \in U(1)$ tracks both the
+    metaplectic double-cover sheet ($\psi^2 = \phi(M)$) and any Weyl/constant $U(1)$ phase.
+
+    When $\mathbf{d} = \mathbf{0}$ and no constant offset is present,
+    `phase` $= \langle 0 | U | 0 \rangle / |\langle 0 | U | 0 \rangle|$, so a $2\pi$ rotation
+    generated by $n + \frac{1}{2}$ returns $M = I$, $\mathbf{d} = \mathbf{0}$, and `phase` $= -1$.
     """
 
     M: Array
@@ -439,7 +454,7 @@ class MetaplecticElement:
 
     @property
     def alpha(self) -> Array:
-        """Complex coherent displacement `alpha = (q + i p) / 2` of shape `(N,)`."""
+        r"""Complex coherent displacement $\alpha = (q + i p) / 2$ of shape `(N,)`."""
         q, p = jnp.split(self.d, 2, axis=-1)
         return 0.5 * (q + 1j * p)
 
@@ -460,7 +475,7 @@ class MetaplecticElement:
         alpha: Array | None = None,
         phase: complex | Array = 1.0 + 0.0j,
     ) -> "MetaplecticElement":
-        """Construct a pure Weyl displacement `D(d)` from real `d=(q,p)` or complex `alpha=(q+ip)/2`."""
+        r"""Construct a pure Weyl displacement $D(\mathbf{d})$ from real $\mathbf{d} = (q, p)^{\mathsf{T}}$ or complex $\alpha = (q + i p)/2$."""
         if (d is None) == (alpha is None):
             raise ValueError("Provide exactly one of `d` or `alpha`.")
         if alpha is not None:
@@ -475,26 +490,26 @@ class MetaplecticElement:
         return cls(M=jnp.eye(2 * n, dtype=d_arr.dtype), d=d_arr, phase=ph)
 
     def ket_moments(self) -> tuple[Array, Array]:
-        """Return `(Delta_R, Gamma_b) = (d, M M^T)` of the Gaussian state `U|0>`."""
+        r"""Return $(\Delta_R, \Gamma_b) = (\mathbf{d}, M M^{\mathsf{T}})$ of the Gaussian state $U |0\rangle$."""
         return self.d, self.M @ self.M.T
 
     def transform_moments(self, Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array]:
-        """Map Gaussian moments `(Delta_R, Gamma_b)` under `|psi'> = U|psi>`."""
+        r"""Map Gaussian moments $(\Delta_R, \Gamma_b)$ under $|\psi'\rangle = U |\psi\rangle$."""
         return self.d + self.M @ Delta_R, self.M @ Gamma_b @ self.M.T
 
 
 def metaplectic_inverse(g: MetaplecticElement) -> MetaplecticElement:
-    """Exact group inverse `g^{-1}` in `H(2N) ⋊ Mp(2N)` corresponding to `U^dagger`."""
+    r"""Exact group inverse $g^{-1}$ in $H(2N) \rtimes \mathrm{Mp}(2N)$ corresponding to $U^\dagger$."""
     M_inv = _symplectic_inv(g.M)
     d_inv = -(M_inv @ g.d)
     return MetaplecticElement(M=M_inv, d=d_inv, phase=jnp.conj(g.phase))
 
 
 def metaplectic_compose(g1: MetaplecticElement, g2: MetaplecticElement) -> MetaplecticElement:
-    """Exact group multiplication `g1 * g2` in `H(2N) ⋊ Mp(2N)` (2409.11628, Result 2).
+    r"""Exact group multiplication $g_1 g_2$ in $H(2N) \rtimes \mathrm{Mp}(2N)$ (`2409.11628`, Result 2).
 
-    Tracks both the metaplectic double-cover cocycle `exp(-i eta(M1, M2) / 2)`
-    and the Weyl BCH displacement phase `exp(-i d1^T sigma M1 d2 / 4)`.
+    Tracks both the metaplectic double-cover cocycle $\exp\!\big(-\tfrac{i}{2}\eta(M_1, M_2)\big)$
+    and the Weyl BCH displacement phase $\exp\!\big(-\tfrac{i}{4}\mathbf{d}_1^{\mathsf{T}} \sigma M_1 \mathbf{d}_2\big)$.
     """
     M12 = g1.M @ g2.M
     M1_d2 = g1.M @ g2.d
@@ -507,7 +522,7 @@ def metaplectic_compose(g1: MetaplecticElement, g2: MetaplecticElement) -> Metap
 
 
 def metaplectic_vacuum_amplitude(g: MetaplecticElement) -> Array:
-    """Exact complex vacuum matrix element `<0| U(g) |0>` including double-cover sign/phase."""
+    r"""Exact complex vacuum matrix element $\langle 0 | U(g) | 0 \rangle$ including double-cover sign/phase."""
     _, abs_det_C = boson_circle_function(g.M)
     amp0 = g.phase / jnp.sqrt(abs_det_C)
     n2 = g.M.shape[-1]
@@ -521,7 +536,7 @@ def metaplectic_vacuum_amplitude(g: MetaplecticElement) -> Array:
 
 
 def metaplectic_overlap(g1: MetaplecticElement, g2: MetaplecticElement) -> Array:
-    """Exact complex transition/interference amplitude `<0| g1^dagger g2 |0>`."""
+    r"""Exact complex transition/interference amplitude $\langle 0 | g_1^\dagger g_2 | 0 \rangle$."""
     return metaplectic_vacuum_amplitude(metaplectic_compose(metaplectic_inverse(g1), g2))
 
 
@@ -533,12 +548,12 @@ def metaplectic_from_generator(
     constant: float | Array = 0.0,
     n_steps: int | None = None,
 ) -> MetaplecticElement:
-    """Exact `Mp(2N)` lift of `U(t) = exp(-i t (R^T h_quad R / 4 + d_lin^T R + constant))`.
+    r"""Exact $\mathrm{Mp}(2N)$ lift of $U(t) = \exp\!\big(-i t (\tfrac{1}{4}\mathbf{R}^{\mathsf{T}} h_{\mathrm{quad}} \mathbf{R} + \mathbf{d}_{\mathrm{lin}}^{\mathsf{T}}\mathbf{R} + c)\big)$.
 
-    Uses a closed-form `(2N+2) x (2N+2)` affine matrix exponential for `(M(t), d(t), gamma(t))`
+    Uses a closed-form $(2N+2) \times (2N+2)$ affine matrix exponential for $(M(t), \mathbf{d}(t), \gamma(t))$
     (exact for all elliptic, hyperbolic, singular, and nilpotent quadratic generators) and
-    lifts `M(t) = exp(t sigma h_quad)` to `Mp(2N)` by exact repeated squaring with the
-    continuous Siegel cocycle `boson_cocycle` (zero discretization error).
+    lifts $M(t) = \exp(t \sigma h_{\mathrm{quad}})$ to $\mathrm{Mp}(2N)$ by exact repeated squaring
+    with the continuous Siegel cocycle `boson_cocycle` (zero discretization error).
     """
     h_q = jnp.asarray(h_quad)
     h_q = 0.5 * (h_q + h_q.T)
@@ -603,7 +618,7 @@ def metaplectic_from_generator(
 
 
 def fermion_circle_function(M: Array) -> tuple[Array, Array]:
-    """Return `(phi(M), |det(C_M)|)` for `M in SO(2N, R)` (2409.11628, Eq. 92)."""
+    r"""Return $(\phi(M), |\det C_M|)$ for $M \in \mathrm{SO}(2N, \mathbb{R})$ (`2409.11628`, Eq. 92)."""
     C_c, _ = _cd_complex_blocks(M)
     det_C = jnp.linalg.det(C_c)
     abs_det = jnp.abs(det_C)
@@ -613,13 +628,18 @@ def fermion_circle_function(M: Array) -> tuple[Array, Array]:
 
 @jax.jit
 def fermion_cocycle_factor(M1: Array, M2: Array) -> Array:
-    """Exact continuous fermionic Spin(2N) cocycle factor `exp(+i eta(M1, M2) / 2)` (2409.11628).
+    r"""Exact continuous fermionic $\mathrm{Spin}(2N)$ cocycle factor $\exp\!\big(+\tfrac{i}{2}\eta(M_1, M_2)\big)$ (`2409.11628`).
 
-    Evaluates the global polynomial square root of `det(I - Z_{M1} Z_{M2^T}^*)` via
+    Evaluates the global polynomial square root of $\det(I - Z_{M_1} Z_{M_2^{\mathsf{T}}}^*)$ via
     Robledo's skew-symmetric Pfaffian identity
-        P(X, Y) = (-1)^{N(N+1)/2} Pf([[X, -I], [I, -Y]]),   P(X, Y)^2 = det(I - X Y),
+
+    $$
+    P(X, Y) = (-1)^{N(N+1)/2} \operatorname{Pf}\!\begin{pmatrix} X & -I \\ I & -Y \end{pmatrix},
+    \qquad P(X, Y)^2 = \det(I - X Y),
+    $$
+
     using `pfaffian.pf`. Completely free of branch-cut jumps and negative-eigenvalue
-    splitting instabilities!
+    splitting instabilities.
     """
     n = M1.shape[-1] // 2
     C1, D1 = _cd_complex_blocks(M1)
@@ -638,7 +658,7 @@ def fermion_cocycle_factor(M1: Array, M2: Array) -> Array:
 
 
 def _deterministic_so_perturbation(n2: int, idx: int, dtype) -> Array:
-    """Deterministic `SO(2N)` frame candidates for Proposition 4 quasi-boundary avoidance."""
+    r"""Deterministic $\mathrm{SO}(2N)$ frame candidates for Proposition 4 quasi-boundary avoidance."""
     if idx == 0:
         return jnp.eye(n2, dtype=dtype)
     k = jnp.arange(n2, dtype=dtype)
@@ -659,7 +679,7 @@ def _choose_common_frame(
     *,
     tol: float = 1.0e-5,
 ) -> Array:
-    """Pick `T in SO(2N)` so all conjugated `T^T M T` stay well away from quasi-boundary B_G."""
+    r"""Pick $T \in \mathrm{SO}(2N)$ so all conjugated $T^{\mathsf{T}} M T$ stay well away from quasi-boundary $\mathcal{B}_G$."""
     n2 = M_list[0].shape[-1]
     dtype = M_list[0].dtype
     eye = jnp.eye(n2, dtype=dtype)
@@ -684,17 +704,21 @@ def _choose_common_frame(
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinGroupElement:
-    """Faithful lift of a fermionic Gaussian unitary in `Spin(2N)` (2409.11628).
+    r"""Faithful lift of a fermionic Gaussian unitary in $\mathrm{Spin}(2N)$ (`2409.11628`).
 
-    Represents the exact Hilbert-space unitary `U` satisfying `U^dagger A U = M A`
-    via the equivalence class `(M, phase, T_ref)` (Proposition 3 & 4 of 2409.11628):
-      - `M`: `(2N, 2N)` special orthogonal matrix in `SO(2N, R)`.
-      - `T_ref`: `(2N, 2N)` reference frame in `SO(2N, R)` defining `J_ref = T_ref J_0 T_ref^T`
-        (defaults to `I` whenever `|det C_M| > 0`; avoids the measure-zero quasi-boundary `B_G`).
-      - `phase`: `()` unit complex scalar `psi` in frame `T_ref` (`<J_ref|U|J_ref> = psi * |det C|^{1/2}`).
+    Represents the exact Hilbert-space unitary $U$ satisfying $U^\dagger A U = M A$
+    via the equivalence class $(M, \psi, T_{\mathrm{ref}})$ (`2409.11628`, Propositions 3 and 4):
 
-    When `T_ref = I` and `<0|U|0> != 0`, `phase = <0|U|0> / |<0|U|0>|`, so a `2 pi`
-    rotation generated by `n - 1/2` returns `M = I, phase = -1`.
+    - `M`: `(2*N, 2*N)` special orthogonal matrix in $\mathrm{SO}(2N, \mathbb{R})$.
+    - `T_ref`: `(2*N, 2*N)` reference frame in $\mathrm{SO}(2N, \mathbb{R})$ defining
+      $J_{\mathrm{ref}} = T_{\mathrm{ref}} J_0 T_{\mathrm{ref}}^{\mathsf{T}}$
+      (defaults to $I$ whenever $|\det C_M| > 0$; avoids the measure-zero quasi-boundary $\mathcal{B}_G$).
+    - `phase`: scalar unit complex $\psi$ in frame $T_{\mathrm{ref}}$
+      ($\langle J_{\mathrm{ref}} | U | J_{\mathrm{ref}} \rangle = \psi\, |\det C|^{1/2}$).
+
+    When $T_{\mathrm{ref}} = I$ and $\langle 0 | U | 0 \rangle \neq 0$,
+    `phase` $= \langle 0 | U | 0 \rangle / |\langle 0 | U | 0 \rangle|$, so a $2\pi$
+    rotation generated by $n - \frac{1}{2}$ returns $M = I$ and `phase` $= -1$.
     """
 
     M: Array
@@ -712,12 +736,12 @@ class SpinGroupElement:
         return cls(M=eye, phase=jnp.asarray(1.0 + 0.0j, dtype=cdtype), T_ref=eye)
 
     def majorana_covariance(self) -> Array:
-        """Majorana covariance `Gamma_m = M (-sigma) M^T` of `U|0>`."""
+        r"""Majorana covariance $\Gamma_m = M (-\sigma) M^{\mathsf{T}}$ of $U |0\rangle$."""
         n = self.n_modes
         return self.M @ (-_sigma(n, self.M.dtype)) @ self.M.T
 
     def nambu_covariance(self) -> Array:
-        """Nambu covariance `Gamma_f = <C C^dagger>` of `U|0>`."""
+        r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$ of $U |0\rangle$."""
         return fermions.nambu_covariance(self.majorana_covariance())
 
 
@@ -728,10 +752,10 @@ def _transport_spin_phase(
     *,
     tol: float = 1.0e-7,
 ) -> Array:
-    """Transport `psi` from frame `T1` to `T2 = T1 S` via 2409.11628 Proposition 3 (Eq. 118).
+    r"""Transport $\psi$ from frame $T_1$ to $T_2 = T_1 S$ via `2409.11628` Proposition 3 (Eq. 118).
 
-    If the direct transition `S` or `S^T M_in_T1` hits the quasi-boundary `B_G`, routes
-    through an intermediate well-conditioned `SO(2N)` frame `S_mid` (Proposition 4).
+    If the direct transition $S$ or $S^{\mathsf{T}} M_{T_1}$ hits the quasi-boundary $\mathcal{B}_G$,
+    routes through an intermediate well-conditioned $\mathrm{SO}(2N)$ frame $S_{\mathrm{mid}}$ (Proposition 4).
     """
     n2 = M_in_T1.shape[-1]
     dtype = M_in_T1.dtype
@@ -768,7 +792,7 @@ def _transport_spin_phase(
 
 
 def spin_change_frame(g: SpinGroupElement, T_new: Array) -> SpinGroupElement:
-    """Re-express `g in Spin(2N)` with respect to a new reference frame `T_new in SO(2N)`."""
+    r"""Re-express $g \in \mathrm{Spin}(2N)$ with respect to a new reference frame $T_{\mathrm{new}} \in \mathrm{SO}(2N)$."""
     M_old = g.T_ref.T @ g.M @ g.T_ref
     S = g.T_ref.T @ T_new
     psi_new = _transport_spin_phase(M_old, g.phase, S)
@@ -776,12 +800,12 @@ def spin_change_frame(g: SpinGroupElement, T_new: Array) -> SpinGroupElement:
 
 
 def spin_inverse(g: SpinGroupElement) -> SpinGroupElement:
-    """Exact group inverse `g^{-1}` in `Spin(2N)` corresponding to `U^dagger`."""
+    r"""Exact group inverse $g^{-1}$ in $\mathrm{Spin}(2N)$ corresponding to $U^\dagger$."""
     return SpinGroupElement(M=g.M.T, phase=jnp.conj(g.phase), T_ref=g.T_ref)
 
 
 def spin_compose(g1: SpinGroupElement, g2: SpinGroupElement) -> SpinGroupElement:
-    """Exact group multiplication `g1 * g2` in `Spin(2N)` (2409.11628, Result 2 & Prop. 4)."""
+    r"""Exact group multiplication $g_1 g_2$ in $\mathrm{Spin}(2N)$ (`2409.11628`, Result 2 & Prop. 4)."""
     M12 = g1.M @ g2.M
     T_common = _choose_common_frame((g1.M, g2.M, M12), (g1.T_ref, g2.T_ref))
     g1_c = spin_change_frame(g1, T_common)
@@ -796,7 +820,7 @@ def spin_compose(g1: SpinGroupElement, g2: SpinGroupElement) -> SpinGroupElement
 
 
 def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> Array:
-    """Exact complex vacuum matrix element `<0| U(g) |0>` including double-cover sign/phase."""
+    r"""Exact complex vacuum matrix element $\langle 0 | U(g) | 0 \rangle$ including double-cover sign/phase."""
     _, abs_det_C = fermion_circle_function(g.M)
     if float(abs_det_C) <= zero_tol:
         return jnp.asarray(0.0 + 0.0j, dtype=g.phase.dtype)
@@ -806,7 +830,7 @@ def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> 
 
 
 def spin_overlap(g1: SpinGroupElement, g2: SpinGroupElement) -> Array:
-    """Exact complex fermionic transition/interference amplitude `<0| g1^dagger g2 |0>`."""
+    r"""Exact complex fermionic transition/interference amplitude $\langle 0 | g_1^\dagger g_2 | 0 \rangle$."""
     return spin_vacuum_amplitude(spin_compose(spin_inverse(g1), g2))
 
 
@@ -817,13 +841,14 @@ def spin_from_generator(
     constant: float | Array = 0.0,
     tol: float = 1.0e-6,
 ) -> SpinGroupElement:
-    """Exact `Spin(2N)` lift of `U(t) = exp(-i t (C^dagger H_bdg C / 2 + constant))` (2409.11628, Result 3b).
+    r"""Exact $\mathrm{Spin}(2N)$ lift of $U(t) = \exp\!\big(-i t (\frac{1}{2} C^\dagger H_{\mathrm{bdg}} C + c)\big)$ (`2409.11628`, Result 3b).
 
-    Block-diagonalizes the real skew Majorana generator `K = -(i/2) W_m H_bdg W_m^dagger`
-    as `K = O (sigma diag(omega)) O^T` with `O in SO(2N, R)`. In the eigenframe `T_ref = O`,
-    `O^T exp(t K) O` commutes with `J_0 = sigma` for all `t`, so `|det C| = 1` globally
-    and `psi_O(t) = exp(-i c t + i t sum(omega) / 2)` is exact in closed form!
-    Transports to the standard vacuum frame `T_ref = I` whenever `|det C_{M(t)}| > tol`.
+    Block-diagonalizes the real skew Majorana generator $K = -\frac{i}{2} W_m H_{\mathrm{bdg}} W_m^\dagger$
+    as $K = O \big(\sigma \operatorname{diag}(\omega)\big) O^{\mathsf{T}}$ with $O \in \mathrm{SO}(2N, \mathbb{R})$.
+    In the eigenframe $T_{\mathrm{ref}} = O$, $O^{\mathsf{T}} \exp(t K) O$ commutes with
+    $J_0 = \sigma$ for all $t$, so $|\det C| = 1$ globally and
+    $\psi_O(t) = \exp\!\big(-i c t + \frac{i}{2} t \sum_k \omega_k\big)$ is exact in closed form.
+    Transports to the standard vacuum frame $T_{\mathrm{ref}} = I$ whenever $|\det C_{M(t)}| > \mathrm{tol}$.
     """
     H_arr = jnp.asarray(H_bdg)
     K = _majorana_generator_from_bdg(H_arr)

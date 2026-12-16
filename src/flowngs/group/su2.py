@@ -24,9 +24,9 @@ def _paulis(dtype=jnp.complex128) -> tuple[Array, Array, Array]:
 
 
 def quat_to_su2(q: Array) -> Array:
-    """Convert unit quaternion q = (w, x, y, z) to SU(2) matrix w I + i (x σ_x + y σ_y + z σ_z).
+    r"""Convert a unit quaternion $q = (w, x, y, z)$ to the $\mathrm{SU}(2)$ matrix $w I + i (x \sigma_x + y \sigma_y + z \sigma_z)$.
 
-    Supports arbitrary leading batch axes (..., 4) -> (..., 2, 2).
+    Supports arbitrary leading batch axes: `(..., 4)` to `(..., 2, 2)`.
     """
     q = jnp.asarray(q)
     w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
@@ -40,7 +40,7 @@ def quat_to_su2(q: Array) -> Array:
 
 
 def su2_to_quat(u: Array) -> Array:
-    """Inverse of `quat_to_su2`: (..., 2, 2) SU(2) matrix -> (..., 4) real quaternion."""
+    r"""Inverse of `quat_to_su2`: maps `(..., 2, 2)` $\mathrm{SU}(2)$ matrices to `(..., 4)` real quaternions."""
     w = 0.5 * (u[..., 0, 0] + u[..., 1, 1]).real
     z = 0.5 * (u[..., 0, 0] - u[..., 1, 1]).imag
     x = 0.5 * (u[..., 0, 1] + u[..., 1, 0]).imag
@@ -49,7 +49,7 @@ def su2_to_quat(u: Array) -> Array:
 
 
 def su2_to_so3(u: Array) -> Array:
-    """Return R ∈ SO(3) such that u† S_a u = ∑_b R[a, b] S_b (supports batch axes)."""
+    r"""Return $R \in \mathrm{SO}(3)$ such that $u^{\dagger} S_a u = \sum_b R_{ab} S_b$ (supports batch axes)."""
     sx, sy, sz = _paulis(jnp.result_type(u, 1j))
     paulis = jnp.stack([sx, sy, sz], axis=0)  # (3, 2, 2)
     uh = jnp.swapaxes(u.conj(), -1, -2)
@@ -59,15 +59,17 @@ def su2_to_so3(u: Array) -> Array:
 
 
 def quat_to_so3(q: Array) -> Array:
-    """Return R ∈ SO(3) such that u(q)† S_a u(q) = ∑_b R[a, b] S_b."""
+    r"""Return $R \in \mathrm{SO}(3)$ such that $u(q)^{\dagger} S_a u(q) = \sum_b R_{ab} S_b$."""
     return su2_to_so3(quat_to_su2(q))
 
 
 def euler_to_su2(theta: Array, phi: Array, psi: Array | None = None) -> Array:
-    """Standard ZYZ SU(2) rotation exp(-i φ S_z) exp(-i θ S_y) exp(-i ψ S_z).
+    r"""Standard ZYZ $\mathrm{SU}(2)$ rotation $\exp(-i \phi S_z) \exp(-i \theta S_y) \exp(-i \psi S_z)$.
 
-    With ψ = 0, u(θ, φ) |S, -S⟩ has Bloch vector -(sin θ cos φ, sin θ sin φ, cos θ)
-    or u(θ, φ) |S, +S⟩ has Bloch vector +(sin θ cos φ, sin θ sin φ, cos θ).
+    With $\psi = 0$, $u(\theta, \phi) |S, -S\rangle$ has Bloch vector
+    $-(\sin\theta \cos\phi, \sin\theta \sin\phi, \cos\theta)$ and
+    $u(\theta, \phi) |S, +S\rangle$ has Bloch vector
+    $+(\sin\theta \cos\phi, \sin\theta \sin\phi, \cos\theta)$.
     """
     c = jnp.cos(0.5 * theta)
     s = jnp.sin(0.5 * theta)
@@ -84,7 +86,7 @@ def euler_to_su2(theta: Array, phi: Array, psi: Array | None = None) -> Array:
 
 
 def spin_matrices(S: float) -> tuple[Array, Array, Array, Array, Array]:
-    """Exact (2S+1)×(2S+1) spin-S matrices (Sx, Sy, Sz, S+, S-) in |S, +S⟩…|S, -S⟩ order."""
+    r"""Exact $(2S + 1) \times (2S + 1)$ spin-$S$ matrices $(S_x, S_y, S_z, S_{+}, S_{-})$ in $|S, +S\rangle, \dots, |S, -S\rangle$ order."""
     d = int(round(2 * S + 1))
     ms = jnp.array([S - k for k in range(d)], dtype=jnp.float64)
     Sz = jnp.diag(ms).astype(jnp.complex128)
@@ -98,7 +100,7 @@ def spin_matrices(S: float) -> tuple[Array, Array, Array, Array, Array]:
 
 
 def su2_to_spin_S(u2: Array, S: float) -> Array:
-    """Lift a 2×2 SU(2) matrix to the (2S+1)-dimensional spin-S unitary representation."""
+    r"""Lift a $2 \times 2$ $\mathrm{SU}(2)$ matrix to the $(2S + 1)$-dimensional spin-$S$ unitary representation."""
     d = int(round(2 * S + 1))
     if d == 2:
         return jnp.asarray(u2, dtype=jnp.complex128)
@@ -118,7 +120,7 @@ def su2_to_spin_S(u2: Array, S: float) -> Array:
 
 
 def chebyshev_U_and_derivs(n: int, x: Array) -> tuple[Array, Array, Array]:
-    """Branch-cut-free Chebyshev polynomial U_n(x), U'_n(x), U''_n(x) for static n = 2S."""
+    r"""Branch-cut-free Chebyshev polynomial $U_n(x)$ and derivatives $U'_n(x), U''_n(x)$ for static $n = 2S$."""
     if n == 0:
         z = jnp.zeros_like(x)
         return jnp.ones_like(x), z, z
@@ -162,12 +164,14 @@ def su2_single_site_twisted(
     lam: Array | None = None,
     ops: tuple[str | Array, ...] = (),
 ) -> Array:
-    """Exact single-site expectation Tr(ρ_ref e^{i θ S_z} op₁⋯op_k) using 2×2 matrices.
+    r"""Exact single-site expectation $\operatorname{Tr}(\rho_{\mathrm{ref}} e^{i \theta S_z} O_1 \cdots O_k)$ using $2 \times 2$ matrices.
 
-    Here ρ_ref = u₂ ρ₀(λ) u₂† where ρ₀(None) = |S, -S⟩⟨S, -S| (pure lowest-weight
-    coherent reference) and ρ₀(λ) = exp(λ S_z) / Z_S(λ) (Cartan–Gibbs thermal).
-    Supports batch axes on (u2, theta, lam) and k ∈ {0, 1, 2} insertions from
-    {'x', 'y', 'z', '+', '-'}.
+    Here $\rho_{\mathrm{ref}} = u_2 \rho_0(\lambda) u_2^{\dagger}$, where
+    $\rho_0 = |S, -S\rangle\langle S, -S|$ when `lam is None` (pure lowest-weight
+    coherent reference) and $\rho_0(\lambda) = \exp(\lambda S_z) / Z_S(\lambda)$
+    otherwise (Cartan–Gibbs thermal reference). Supports batch axes on
+    `(u2, theta, lam)` and $k \in \{0, 1, 2\}$ operator insertions from
+    `{'x', 'y', 'z', '+', '-'}`.
     """
     n2s = int(round(2 * S))
     cdtype = jnp.result_type(u2, theta, 1j)
@@ -225,9 +229,9 @@ def su2_single_site_twisted(
 
 
 def su2_entropy_and_moments(S: float, lam: Array) -> tuple[Array, Array, Array]:
-    """Return (entropy_total, mean_Sz, var_Sz) for Cartan–Gibbs ρ₀(λ) ∝ exp(λ S_z).
+    r"""Return `(entropy_total, mean_Sz, var_Sz)` for Cartan–Gibbs $\rho_0(\lambda) \propto \exp(\lambda S_z)$.
 
-    All three quantities are exact, overflow-free, and smooth at λ = 0.
+    All three quantities are exact, overflow-free, and smooth at $\lambda = 0$.
     """
     d = int(round(2 * S + 1))
     ms = jnp.array([S - k for k in range(d)], dtype=lam.dtype)
@@ -241,5 +245,5 @@ def su2_entropy_and_moments(S: float, lam: Array) -> tuple[Array, Array, Array]:
 
 
 def su2_entropy(S: float, lam: Array) -> Array:
-    """Exact von Neumann entropy (nats) of Cartan–Gibbs SU(2)^N reference."""
+    r"""Exact von Neumann entropy (in nats) of a Cartan–Gibbs $\mathrm{SU}(2)^N$ reference."""
     return su2_entropy_and_moments(S, lam)[0]

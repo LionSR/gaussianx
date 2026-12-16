@@ -1,4 +1,4 @@
-"""Compositional non-Gaussian transformations U = U_1 ∘ U_2 ∘ … ∘ U_m."""
+r"""Compositional non-Gaussian transformations $U = U_1 \circ U_2 \circ \dots \circ U_m$."""
 
 from dataclasses import dataclass
 
@@ -10,11 +10,11 @@ from .base import Transformation
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ComposedTransformation(Transformation):
-    """Ordered composition of transformations, applied right-to-left (innermost last).
+    r"""Ordered composition of transformations, applied right-to-left (innermost last).
 
     In `TransformedState(reference, ComposedTransformation((U_outer, ..., U_inner)))`,
-    the physical state is `U_outer(... U_inner(reference))`. Pulling an operator
-    back reverses the order: first `U_outer`, then down to `U_inner`.
+    the physical state applies $U_{\mathrm{outer}} \circ \dots \circ U_{\mathrm{inner}}$ to `reference`.
+    Pulling an operator back reverses the order: first `U_outer`, then down to `U_inner`.
     """
 
     layers: tuple[Transformation, ...]

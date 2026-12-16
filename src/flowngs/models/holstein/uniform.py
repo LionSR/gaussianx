@@ -22,10 +22,10 @@ from .model import Model
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class State(VariationalState):
-    """Real singlet q, log squeezing, λ and normal-mode energies D_b.
+    r"""Real singlet $\mathbf{q}$, log squeezing, $\lambda$, and normal-mode energies $D_b$.
 
-    D_b=None selects the pure manifold, where q is the unit vector r.
-    At finite temperature Ω_f=2q·σ and ν=coth(D_b/2).
+    `D_b=None` selects the pure manifold, where $\mathbf{q}$ is the unit vector $\mathbf{r}$.
+    At finite temperature, $\Omega_f = 2\mathbf{q}\cdot\boldsymbol{\sigma}$ and $\nu = \coth(D_b/2)$.
     """
 
     q: Array
@@ -74,7 +74,7 @@ def _unit(q):
 
 
 def initial_state(model: Model, T: float, pairing: float = 0.1) -> State:
-    """Seed pairing in the reference, not the Hamiltonian. Start at λ_0=g/ω_b."""
+    r"""Seed pairing in the reference, not the Hamiltonian. Start at $\lambda_0 = g/\omega_b$."""
     if T < 0 or (T == 0 and pairing == 0):
         raise ValueError(
             "Use T ≥ 0 and a nonzero pure-state seed to resolve zero modes."
@@ -104,7 +104,7 @@ def _reference(state):
 
 
 def _energy(r, Gamma_b_p, lam, model):
-    """Total energy except for the position block; keep D_q as auxiliary output."""
+    r"""Total energy except for the position block; keep $D_{\mathbf{q}}$ as auxiliary output."""
     hopping, omega_b, g = model
     N = hopping.size
     axes = tuple(range(1, r.ndim))
@@ -187,7 +187,7 @@ def relax(
 ) -> tuple[State, int, float]:
     """Find a stationary point, returning state, steps and maximum speed.
 
-    Default tolerance is 1e-9 in float64, 1e-4 in float32. Use a smaller
+    Default tolerance is $10^{-9}$ in `float64`, $10^{-4}$ in `float32`. Use a smaller
     step for stiff phonons or low temperatures. Repeat with a second seed
     and a finer step before interpreting competing branches.
     """

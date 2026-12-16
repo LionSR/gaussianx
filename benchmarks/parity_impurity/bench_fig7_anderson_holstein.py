@@ -48,86 +48,9 @@ import numpy as np
 
 from flowngs import plotting
 from flowngs.models import anderson_holstein as ah
-from flowngs.vqs import FermionGaussian
+from flowngs.models.anderson_holstein import solve_anderson_holstein_best_ground
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
-
-
-def _empty_dot_seed(
-    H: ah.AndersonHolsteinHamiltonian,
-    *,
-    lam_init: tuple[float, float] | None = None,
-    mix_eps: float = 0.04,
-) -> ah.AndersonHolsteinState:
-    """Build an empty-dot (`n_d ~ 0`) pure seed in the SAME odd-reduced-parity `gamma=+1` sector."""
-    h_np = np.asarray(H.h_bath, dtype=np.float64)
-    L = h_np.shape[0]
-    n_m = 1 + 2 * L
-    gamma = float(H.gamma)
-
-    evals = np.linalg.eigvalsh(0.5 * (h_np + h_np.T))
-    pos = evals[evals > 1e-12]
-    shift = (
-        float(pos[0] + 0.5 * (pos[1] - pos[0]))
-        if len(pos) >= 2
-        else (float(pos[0]) + 0.1 if len(pos) == 1 else 0.1)
-    )
-
-    H_sp = np.zeros((n_m, n_m), dtype=np.float64)
-    H_sp[0, 0] = -0.5  # f occupied (n_f = 1)
-    # Shift bath spin-up by -shift so N_{up,bath} increases by +1 (flipping P_z = -1 -> n_d = 0)
-    H_sp[1 : 1 + L, 1 : 1 + L] = h_np - shift * np.eye(L)
-    H_sp[1 + L :, 1 + L :] = h_np - shift * np.eye(L)
-    D = np.zeros((n_m, n_m), dtype=np.float64)
-    contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
-    for j_c in contacts:
-        H_sp[0, 1 + L + j_c] = H_sp[1 + L + j_c, 0] = mix_eps
-        H_sp[0, 1 + j_c] = H_sp[1 + j_c, 0] = -gamma * mix_eps
-        D[0, 1 + L + j_c] = mix_eps
-        D[1 + L + j_c, 0] = -mix_eps
-        D[0, 1 + j_c] = gamma * mix_eps
-        D[1 + j_c, 0] = -gamma * mix_eps
-    h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
-    Gamma_f = FermionGaussian.ground_state_bdg(jnp.asarray(h_f)).Gamma_f
-
-    g_val, wb = float(H.g), float(H.omega_b)
-    if lam_init is None:
-        lam_p0 = 0.0 if H.static_frame else 0.4 * g_val / max(wb, 1e-12)
-        lam = jnp.array([0.0, lam_p0], dtype=jnp.float64)
-    else:
-        lam = jnp.asarray(lam_init, dtype=jnp.float64)
-    q0_est = float(H.n_0)
-    dx_init = -2.0 * q0_est * (g_val / max(wb, 1e-12) - float(lam[1]))
-    return ah.AndersonHolsteinState(
-        Delta_R=jnp.array([dx_init, 0.0], dtype=jnp.float64),
-        Gamma_b=jnp.eye(2, dtype=jnp.float64),
-        Gamma_f=Gamma_f,
-        lam=lam,
-    )
-
-
-def _solve_best_ground(
-    H: ah.AndersonHolsteinHamiltonian,
-    *,
-    lam_init: tuple[float, float] | None = None,
-    branch: str = "occ",
-    tol: float = 1e-8,
-    max_steps: int = 600,
-):
-    """Relax specified branch (`'occ'`, `'empty'`, or `'both'`), returning lowest-energy state."""
-    if branch == "occ":
-        seed = ah.anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init)
-        return ah.solve_anderson_holstein_ground(H, seed, tol=tol, max_steps=max_steps)
-    if branch == "empty":
-        seed = _empty_dot_seed(H, lam_init=lam_init)
-        return ah.solve_anderson_holstein_ground(H, seed, tol=tol, max_steps=max_steps)
-    res_occ = ah.solve_anderson_holstein_ground(
-        H, ah.anderson_holstein_seed(H, f_occ=1.0, lam_init=lam_init), tol=tol, max_steps=max_steps
-    )
-    res_emp = ah.solve_anderson_holstein_ground(
-        H, _empty_dot_seed(H, lam_init=lam_init), tol=tol, max_steps=max_steps
-    )
-    return res_emp if float(H.energy(res_emp.state)) < float(H.energy(res_occ.state)) else res_occ
 
 
 def run_calculations(
@@ -152,7 +75,7 @@ def run_calculations(
             L_lead, eps_d=-0.5, U=0.05, V_L=0.2, omega_b=omega_b, g=float(g_val), n_0=n_0
         )
         branch = "occ" if g_val < 0.48 else ("both" if g_val <= 0.56 else "empty")
-        res_eq = _solve_best_ground(H_eq, branch=branch, tol=1e-8, max_steps=600)
+        res_eq = solve_anderson_holstein_best_ground(H_eq, branch=branch, tol=1e-8, max_steps=600)
         obs = H_eq.observables(res_eq.state)
         print(
             f"  [Eq L={L_lead} g/w={g_val:.2f}] ({time.perf_counter()-t0:.2f}s, {res_eq.steps:3d} st) "
@@ -296,7 +219,7 @@ def run_calculations(
         H0 = ah.anderson_holstein_two_leads(
             L_lead, eps_d=eps_g, U=U_g, V_L=V_hyb, omega_b=omega_b, g=g_val, n_0=n_0
         )
-        gs = _solve_best_ground(H0, branch="occ", tol=1e-8, max_steps=600)
+        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=1e-8, max_steps=600)
         tr = ah.evolve_anderson_holstein(
             H0, gs.state, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride
         )
@@ -333,7 +256,7 @@ def run_calculations(
     _append_trajectory_rows(rows, "frame_compare", "static_frame", L_lead, g_compare / omega_b, tr_stat)
 
     t0 = time.perf_counter()
-    gs_gauss = _solve_best_ground(
+    gs_gauss = solve_anderson_holstein_best_ground(
         H_stat, lam_init=(0.0, 0.0), branch="occ", tol=1e-8, max_steps=600
     )
     tr_gauss = ah.evolve_anderson_holstein(

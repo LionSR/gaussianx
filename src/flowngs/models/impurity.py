@@ -1,7 +1,7 @@
-"""Even-parity Ohmic spin–boson model (1707.05902v1, Sec. IV).
+r"""Even-parity Ohmic spin–boson model (`1707.05902v1`, Sec. IV).
 
-Single pure reference (Delta_R, Gamma_b) in blocked (x,p) order. Use vmap
-for batches. Delta >= 0; energies exclude the free oscillator vacuum.
+Single pure reference $(\Delta_R, \Gamma_b)$ in blocked $(x, p)$ order. Use `vmap`
+for batches. $\Delta \ge 0$; energies exclude the free oscillator vacuum.
 """
 
 from functools import partial
@@ -18,16 +18,16 @@ State = tuple[Array, Array]
 
 
 def ohmic(N_b: int, alpha: float, omega_c: float = 1.0) -> tuple[Array, Array]:
-    """Positive k and g of IV E, including the sharp upper endpoint."""
+    """Positive $k$ and $g$ of Sec. IV E, including the sharp upper endpoint."""
     dk = omega_c / N_b
     k = dk * jnp.arange(1, N_b + 1)
     return k, jnp.sqrt(2 * alpha * dk * k)
 
 
 def kondo(N_b: int, J_perp: float, J_parallel: float, omega_c: float = 1.0):
-    """Sharp-cutoff (k,g,Delta) and U₁† |−,FS⟩ in the parity frame.
+    r"""Sharp-cutoff $(k, g, \Delta)$ and $U_1^\dagger |-, \mathrm{FS}\rangle$ in the parity frame.
 
-    Eqs. (80)–(84), (113), (117). Keep the sign of 1−J_parallel/(4π).
+    Eqs. (80)–(84), (113), (117). Keep the sign of $1 - J_\parallel / (4\pi)$.
     """
     k, g0 = ohmic(N_b, 1.0, omega_c)
     lc = -jnp.log1p(-jnp.exp(-jnp.sum(k[0] / k))) / k[0]
@@ -41,7 +41,7 @@ def kondo(N_b: int, J_perp: float, J_parallel: float, omega_c: float = 1.0):
 
 
 def spin_density(Delta_R: Array, k: Array, radius: Array) -> Array:
-    """Conditional Kondo ρ_spin⁺ = −ρ_spin⁻, Eq. (117), λ = σ Delta_R/2."""
+    r"""Conditional Kondo $\rho_{\mathrm{spin}}^+ = -\rho_{\mathrm{spin}}^-$, Eq. (117), $\lambda = \sigma \Delta_R / 2$."""
     x, p = jnp.split(Delta_R, 2)
     scale = jnp.sqrt(k / (2 * k[0]))
     phase = radius[..., None] * k
@@ -74,10 +74,10 @@ def _energy_terms(d, Gamma_b, k, g, Delta):
 
 
 def observables(state: State, k: Array, g: Array, Delta: float):
-    """Return E, m_x = −⟨σ_x⟩, N_perp, S_X (Eqs. 99, 114–115, Fig. 9).
+    r"""Return $E$, $m_x = -\langle\sigma_x\rangle$, $N_\perp$, $S_X$ (Eqs. 99, 114–115, Fig. 9).
 
-    S_X is centered in one branch, not the variance of the two branches
-    combined. Use Γ⁻¹ = −σΓσ for pure states and s = 4y.
+    $S_X$ is centered in one branch, not the variance of the two branches
+    combined. Uses $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$ for pure states and $s = 4y$.
     """
     d, Gamma_b = state
     E, mx, s = _energy_terms(d, Gamma_b, k, g, Delta)
@@ -86,7 +86,7 @@ def observables(state: State, k: Array, g: Array, Delta: float):
 
 
 def fields(state: State, k: Array, g: Array, Delta: float) -> tuple[Array, Array]:
-    """h_Delta and h_b from the inverse-covariance extension of Eq. (99)."""
+    r"""$h_\Delta$ and $h_b$ from the inverse-covariance extension of Eq. (99)."""
     d, Gamma_b = state
     w, force = _free(k, g)
     v = jnp.linalg.solve(Gamma_b, d)
@@ -104,14 +104,15 @@ def imaginary_time_rhs(state: State, k: Array, g: Array, Delta: float) -> State:
 def stationary(
     k: Array, g: Array, Delta: float, seed: Array, *, tol=1e-12, maxiter=3000
 ):
-    """Solve time-reversal invariant fixed points of Eqs. (30), (100).
+    r"""Solve time-reversal-invariant fixed points of Eqs. (30), (100).
 
-    Pass seed = 0*k or g/k for the x displacement. Return (state, steps);
-    check convergence and compare branch energies in the caller. X = Γ_xx,
-    Γ_pp = X⁻¹. At stationarity X k X = k + D x xᵀ with D = Delta m_x.
-    During iteration only X⁻¹ x is needed. Integrate the rank-one resolvent
-    of k² + D (√k x)(√k x)ᵀ on a log-frequency mesh (see benchmark).
-    Reconstruct the full covariance independently with one eigensolve.
+    Pass `seed = 0 * k` or `g / k` for the $x$ displacement. Return `(state, steps)`;
+    check convergence and compare branch energies in the caller. Here $X = \Gamma_{xx}$
+    and $\Gamma_{pp} = X^{-1}$. At stationarity $X k X = k + D \mathbf{x}\mathbf{x}^{\mathsf{T}}$
+    with $D = \Delta m_x$. During iteration only $X^{-1}\mathbf{x}$ is needed. Integrates
+    the rank-one resolvent of $k^2 + D(\sqrt{k}\mathbf{x})(\sqrt{k}\mathbf{x})^{\mathsf{T}}$
+    on a log-frequency mesh (see benchmark). Reconstructs the full covariance independently
+    with one eigensolve.
     """
     # (2/π) ∫₀^∞ k_i/(k_i²+t²) dt = 1; t in units of k_max.
     t = k[-1] * jnp.exp(jnp.arange(-40.0, 34.0, 0.25))
@@ -156,11 +157,11 @@ def _tunnel(state, Delta, dt):
 def rotating_step(
     state: State, k: Array, g: Array, Delta: float, t: float, dt: float
 ) -> State:
-    """Fourth-order symmetric splitting of Eqs. (31), (100), O(N_b²).
+    r"""Fourth-order symmetric splitting of Eqs. (31), (100) in $O(N_b^2)$.
 
-    Input and output in the rotating frame R_rot(t) = exp(−σ ε t) R(t).
-    Free evolution in this frame just translates d; the parity term is
-    rotation invariant. Compose three symmetric second-order steps.
+    Input and output are in the rotating frame $R_{\mathrm{rot}}(t) = \exp(-\sigma \varepsilon t) R(t)$.
+    Free evolution in this frame just translates $\Delta_R$; the parity term is
+    rotation invariant. Composes three symmetric second-order steps.
     """
 
     def shift(time):
@@ -178,14 +179,14 @@ def rotating_step(
 
 
 def lab_mean(d: Array, k: Array, t: float) -> Array:
-    """Return Delta_R in the lab frame from the rotating mean at t."""
+    r"""Return $\Delta_R$ in the lab frame from the rotating mean at time $t$."""
     x, p = jnp.split(d, 2)
     c, s = jnp.cos(t * k), jnp.sin(t * k)
     return jnp.concatenate((c * x + s * p, c * p - s * x))
 
 
 def lab_energy(state: State, k: Array, g: Array, Delta: float, t: float):
-    """Return E, m_x, N_perp of a rotating-frame state at time t.
+    r"""Return $E$, $m_x$, $N_\perp$ of a rotating-frame state at time $t$.
 
     The oscillator and parity terms are invariant under the free rotation;
     only the linear force sees the lab-frame mean.
@@ -205,11 +206,12 @@ def quench(
     stride: int,
     radius: Array,
 ):
-    """Real-time evolution sampled at t = 0, stride·dt, …, samples·stride·dt.
+    r"""Real-time evolution sampled at $t = 0,\, \mathrm{stride}\cdot \mathrm{d}t,\, \dots,\, \mathrm{samples}\cdot\mathrm{stride}\cdot \mathrm{d}t$.
 
-    Return (final rotating-frame state, (samples+1, 3) rows of E, m_x and
-    N_perp, (samples+1, radius.size) conditional density ρ_spin⁺). The
-    density is meaningful for Kondo couplings only.
+    Return `(final rotating-frame state, observables, density)`, where `observables`
+    has shape `(samples + 1, 3)` with rows $(E, m_x, N_\perp)$ and `density` has shape
+    `(samples + 1, radius.size)` for the conditional spin density $\rho_{\mathrm{spin}}^+$.
+    The density is meaningful for Kondo couplings only.
     """
 
     def sample(state, t):
@@ -245,12 +247,11 @@ def relax(
     samples: int,
     stride: int,
 ):
-    """Imaginary-time history of Eqs. (30), (100) by fixed-step RK4.
+    r"""Imaginary-time history of Eqs. (30), (100) by fixed-step RK4.
 
-    Return (final state, (samples+1, 5) rows of E, m_x, N_perp, the largest
-    absolute entry of the flow field and the largest S_X) at τ = 0,
-    stride·dt, …. The linearized rates reach 2 max(k), so keep dt max(k)
-    below about 0.6.
+    Return `(final_state, history)`, where `history` has shape `(samples + 1, 5)` with
+    rows $(E, m_x, N_\perp, \max|\text{rhs}|, \max S_X)$ at $\tau = 0,\, \mathrm{stride}\cdot\mathrm{d}t,\, \dots$.
+    The linearized rates reach $2\max(k)$, so keep $\mathrm{d}t \max(k)$ below about $0.6$.
     """
 
     def sample(state):

@@ -20,63 +20,16 @@ from pathlib import Path
 import time
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
 from flowngs import plotting
 from flowngs.models import kondo_parity as kp
+from flowngs.models.kondo_parity import extract_kondo_length, yosida_anisotropic_energy_and_m
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig1_kondo_qpt.csv"
 PDF_PATH = OUT_DIR / "fig1_kondo_qpt_and_bethe.pdf"
-
-
-def yosida_anisotropic_energy_and_m(
-    h_bath: np.ndarray, J_perp: float, J_par: float
-) -> tuple[float, float]:
-    """Exact Yosida single-particle variational ansatz (1802.03861 Eqs. 43–45)."""
-    evals, evecs = np.linalg.eigh(0.5 * (h_bath + h_bath.T))
-    N_s = h_bath.shape[0]
-    n_F = N_s // 2  # zero-energy Fermi level mode index (even L => odd N_s)
-    # Modes n >= n_F (above and at Fermi level, matching half-filled + 1 particle sector):
-    eps_pos = evals[n_F:]
-    psi0 = evecs[0, n_F:]
-    if -J_par <= J_perp:
-        J_eff = 2.0 * J_perp + J_par
-        m_y = 0.0
-    else:
-        J_eff = -J_par
-        m_y = 0.5
-    H_y = np.diag(eps_pos) - 0.25 * J_eff * np.outer(psi0, psi0)
-    e_min = float(np.linalg.eigvalsh(H_y)[0])
-    return e_min, m_y
-
-
-def extract_kondo_length(chi_folded: np.ndarray, f: float = 0.05) -> float:
-    """Extract xi_K(f) from integrated even-site AF correlations (1801.05825 Fig. 2 caption).
-
-    Sigma_AF(l) = sum_{|m|=0,2,4,...<=l} chi_m = chi_folded[0] + sum_{m=2,4,...<=l} chi_folded[m]
-    (since chi_unfolded[+m] + chi_unfolded[-m] == chi_folded[m]).
-    Finds xi_K where 1 - Sigma_AF(xi_K) / Sigma_AF(L) = f via linear interpolation on even sites.
-    """
-    even_sites = np.arange(0, len(chi_folded), 2, dtype=np.float64)
-    cum = np.cumsum(chi_folded[0::2])
-    total = cum[-1]
-    frac_rem = 1.0 - cum / total
-    if frac_rem[0] <= f:
-        return 0.0
-    idx = int(np.searchsorted(-frac_rem, -f))
-    if idx <= 0:
-        return float(even_sites[0])
-    if idx >= len(even_sites):
-        return float(even_sites[-1])
-    # Linear interpolation between even_sites[idx-1] and even_sites[idx]:
-    y0, y1 = frac_rem[idx - 1], frac_rem[idx]
-    x0, x1 = even_sites[idx - 1], even_sites[idx]
-    if abs(y1 - y0) < 1e-15:
-        return float(x0)
-    return float(x0 + (f - y0) / (y1 - y0) * (x1 - x0))
 
 
 def run_calculations(
