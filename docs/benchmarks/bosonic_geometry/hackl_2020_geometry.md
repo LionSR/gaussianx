@@ -1,0 +1,79 @@
+# Variational Geometry of Closed Quantum Systems (arXiv:2004.01015)
+
+<div class="bench-meta" markdown="1">
+**Paper:** L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
+
+**FlowNGS modules:** `flowngs.geometry.projection`, `flowngs.geometry.phase`, `flowngs.driver.evolution`, `flowngs.observable.tangent`, `flowngs.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/geometry)
+</div>
+
+This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-mode non-Kähler bosonic coherent submanifold, audits the equations against an independent 256-dimensional Fock-space implementation, and extends the verification to a 4D partially Kähler manifold and the Sec. IV.B–C excitation and linear-response formalism. All four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time`), conserved-quantity projections, and Berry-phase tracking are evaluated through the unified `flowngs.geometry.project_flow` interface.
+
+## Figure 4 — Non-Kähler Lagrangian vs McLachlan phase portraits
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:2004.01015 Fig. 4</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published Fig. 4](../../assets/benchmarks/hackl_2020_geometry/orig_fig4_nonkahler.webp)](../../assets/benchmarks/hackl_2020_geometry/orig_fig4_nonkahler.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced (corrected labels)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Fig. 4 Phase Portraits](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_principles.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_principles.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:2004.01015 Fig. 4):** Comparison of variational principles. We illustrate how exact, Lagrangian, and McLachlan evolution differ in Example 9. We choose $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial conditions $\tilde{z} \equiv (1, 0)$, and $r = 0.3$ for non-Kähler, $r = 0$ for Kähler, $\phi = 0.3$ for coupled, and $\phi = 0$ for uncoupled. To indicate speed, we place an arrow at $t \in \{1.5, 3, 4.5\}$. (a) All trajectories differ, (b) Lagrangian and McLachlan give the same trajectories with different speed, (c) Lagrangian and McLachlan agree, (d) Lagrangian and McLachlan become exact.
+
+**FlowNGS reproduction & limits:** `driver.RealTime` ($dt = 10^{-3}$) matches exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$ and independent 256-dim Fock space to $10^{-10}$–$10^{-16}$. The audit identifies six errata in arXiv:2004.01015, most notably that Eqs. (274)–(275) and the legend of `figure4.pdf` swap the Lagrangian and McLachlan labels: true Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid) while true McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other documented errata cover $\phi \leftrightarrow 2\phi$ between Eqs. (101) and (272), the $r \to -r$ sign flip between Ex. 7 and Ex. 20, the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), and $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
+
+</div>
+</div>
+
+## Figure 4 Diagnostics — Conservation laws, Schrödinger residual, and Berry phase
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid single" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Diagnostic audit of Fig. 4(a)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Fig. 4 Diagnostics](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_diagnostics.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_diagnostics.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**What is compared:** Time traces along panel (a) ($r = 0.3, \phi = 0.3$, Kähler defect $\tanh^2 2r = 0.2884$) of energy $E(t)$, particle number $\langle \hat N(t) \rangle$, instantaneous Schrödinger residual $\|(\partial_t + i\hat H)|\psi\rangle\|$, and geometric/total phase (`PhasedState`, `berry_phase_rhs`) for Exact, Lagrangian, McLachlan, and energy-constrained McLachlan (`conserve=(H,)`) flows. **Agreement & limits:** Lagrangian evolution holds $E_0 = 0.592895$ constant and cancels the dynamic phase identically ($\varphi_{\mathrm{tot,Lag}}(4.5) = 2.13 \times 10^{-18}\text{ rad}$), whereas McLachlan holds $N_0 = \frac{1}{2}\cosh(0.6) = 0.592733$ constant while $E(t)$ oscillates up to $0.772635$ and total phase drifts to $-1.1021\text{ rad}$. Energy-constrained McLachlan restores $E$ conservation to $1.89 \times 10^{-15}$ while maintaining the pointwise residual ordering $\text{McLachlan} \le \text{McLachlan (conserve } E\text{)} < \text{Lagrangian}$ (time means $0.5854 \le 0.5884 < 0.6940$).
+
+</div>
+</div>
+
+## Extension — 4D partially Kähler divergence, excitation spectra, and linear response
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid single" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Extension (arXiv:2004.01015 Sec. IV.B–C)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Kahlerized and Modes](../../assets/benchmarks/hackl_2020_geometry/repro_kahlerized_and_modes.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_kahlerized_and_modes.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**What is compared:** Panels (a,b) embed a 4D partially Kähler submanifold (one $c = 1$ Kähler plane coupled to one $c = \operatorname{sech}(0.9) = 0.6978$ non-Kähler plane across 3 modes) to separate all three variational principles (`lagrangian`, `mclachlan`, `kahlerized`), because Kählerized dynamics freezes identically in 2D Fig. 4. Panels (c,d) compare linearized TDVP modes, projected Ritz eigenvalues, frozen quasiparticles, and exact Fock diagonalization across the self-trapping transition ($g_c = \sqrt{\omega_b t/2} = 0.5477$) of the $\mathbb{Z}_2$-symmetric Holstein dimer ($t = 0.6, \omega_b = 1.0$), plus retarded susceptibility $\chi_{xx}(\omega + i\eta)$ at $g = 0.45, \eta = 0.08$. **Agreement & limits:** Under dense $\mathrm{GL}(4)$ coordinate mixing, `project_flow` preserves intrinsic coordinate invariance to $\le 2.22 \times 10^{-15}$ for all three principles; Kählerized dynamics freezes the $c < 1$ sector to zero drift while conserving $E_0 = 1.367361$ to $1.78 \times 10^{-15}$. On the Holstein dimer, TDVP softens continuously at $g_c$ while Ritz levels remain gapped and satisfy $E_{\mathrm{var}} + \mu_k \ge E_k^{\mathrm{exact}}$ everywhere. The tangent resolvent matches the Proposition 11 spectral sum to $3.90 \times 10^{-14}$, obeys the $f$-sum rule $\sum_n \omega_n W_n = \omega_b$ to $10^{-14}$, and matches a real-time weak-kick simulation ($\epsilon = 10^{-6}, T = 160$) to $3.87 \times 10^{-6}$ relative error.
+
+</div>
+</div>

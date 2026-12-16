@@ -3,6 +3,9 @@ site_description: Deterministic Gaussian and non-Gaussian variational physics in
 repo_url: https://github.com/LionSR/FlowNGS
 repo_name: LionSR/FlowNGS
 docs_dir: docs
+exclude_docs: |
+  /coordinates.md
+  /notes/
 
 theme:
   name: material
@@ -51,6 +54,7 @@ plugins:
 
 markdown_extensions:
   - admonition
+  - md_in_html
   - pymdownx.arithmatex:
       generic: true
   - pymdownx.details
@@ -60,6 +64,9 @@ markdown_extensions:
   - tables
   - toc:
       permalink: true
+
+extra_css:
+  - stylesheets/benchmarks.css
 
 extra_javascript:
   - javascripts/mathjax.js
@@ -72,6 +79,28 @@ nav:
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.md
   - Notation: notation.md
-  - Coordinates & Kernels: coordinates.md
-  - Benchmarks: benchmarks.md
+  - Benchmarks:
+      - Overview: benchmarks/index.md
+      - Electron–Phonon & Superconductivity:
+          - Shi–Demler–Cirac (1707.05902): benchmarks/electron_phonon/shi_2018_ngs.md
+          - Finite-T Holstein & BCS (1912.11907): benchmarks/electron_phonon/shi_2020_thermal.md
+          - Trapped-Ion Spin–Holstein (2108.13730): benchmarks/electron_phonon/knoerzer_2021_ions.md
+          - Hubbard–Holstein NGSED (1910.01792, 2101.03495): benchmarks/electron_phonon/wang_2020_ngsed.md
+      - Bosonic TDVP & Variational Geometry:
+          - Bose–Hubbard TDVP (1907.04837): benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
+          - Non-Kähler Geometry (2004.01015): benchmarks/bosonic_geometry/hackl_2020_geometry.md
+          - Kähler Schmidt, Metaplectic & U3 (2010.15518, 2409.11628): benchmarks/bosonic_geometry/foundations_u3.md
+      - Spin Glasses & Generalized Coherent States:
+          - QSK & Chart B GCS (2204.02923, 2012.12162): benchmarks/spin_glasses/schindler_2022_qsk.md
+      - Lattice Gauge Theories:
+          - 1+1D U(1) & SU(2) LGT (1805.05190, 1811.04899): benchmarks/lgt/sala_2018_lgt.md
+      - Parity-Decoupled Impurities:
+          - Kondo QPT, Quench & Anderson (1801.05825, 1802.03861): benchmarks/impurities/ashida_2018_kondo.md
+          - Anderson–Holstein THz-STM (1904.00932): benchmarks/impurities/shi_2019_anderson_holstein.md
+          - 1D/2D SC-Kondo & Transport (2501.05562): benchmarks/impurities/wei_2025_sc_kondo.md
+      - Continuum Polarons & Bosonic Kondo:
+          - 3D Bose Polaron & Beyond-Bogoliubov (2108.03175, 2306.09075): benchmarks/polarons/christianen_bose_polaron.md
+          - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
+          - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
+      - Full Comparison Table: benchmarks/table.md
   - API Reference: reference/

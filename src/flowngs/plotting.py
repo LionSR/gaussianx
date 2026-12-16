@@ -5,7 +5,11 @@ from contextlib import contextmanager
 INK = "#202C35"
 BLUE = "#176597"
 RUST = "#B54D22"
+TEAL = "#2A8C82"
+GOLD = "#C48B28"
+PLUM = "#7A4988"
 GRAY = "#68747C"
+PALETTE = (BLUE, RUST, TEAL, GOLD, PLUM, INK, GRAY)
 
 
 @contextmanager

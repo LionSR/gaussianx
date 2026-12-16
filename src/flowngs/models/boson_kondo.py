@@ -44,6 +44,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 
 from ..driver import GroundState, RealTime
+from ..observable import spectra
 from ..transformations.parity import BosonParityDecoupling
 from ..vqs import BosonGaussian, BosonKet, Coherent
 
@@ -730,16 +731,8 @@ def absorption_spectrum(
     gamma: float = 0.0,
 ) -> Array:
     r"""Compute absorption spectrum $A(\omega) = \operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \gamma) t} S(t)$."""
-    t_arr = jnp.asarray(t)
-    S_arr = jnp.asarray(S_t)
-    om_arr = jnp.asarray(omega_grid)
-    dt = t_arr[1:] - t_arr[:-1]
-    # Trapezoid weights on arbitrary (including uniform) time grids
-    w = jnp.zeros_like(t_arr)
-    w = w.at[:-1].add(0.5 * dt).at[1:].add(0.5 * dt)
-    integrand = S_arr * jnp.exp(-gamma * t_arr) * w
-    kernel = jnp.exp(1j * jnp.outer(om_arr, t_arr))
-    return jnp.real(kernel @ integrand)
+    _, A = spectra.absorption(S_t, t, eta=gamma, omega_grid=omega_grid, pi_norm=False)
+    return A
 
 
 def magnetization_spectrum(

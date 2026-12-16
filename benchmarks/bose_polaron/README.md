@@ -4,7 +4,7 @@ Reproduction of:
 1. **Christianen, Cirac & Schmidt**, *From Efimov physics to the Bose polaron using Gaussian states*, Phys. Rev. A **105**, 053302 (2022), [arXiv:2108.03175](https://arxiv.org/abs/2108.03175) (Table I and Figs. 2, 3, 4, 6, 7, 8, 9).
 2. **Christianen, Cirac & Schmidt**, *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075) (both Figs. 1–8 finite-range $V_{IB}+V_{BB}$ beyond-Bogoliubov CS/GS/DE comparison and Sec. 6 Figs. 9–12 analytical Landau model, plus the `paper_coverage.md §5` zero-density tangent-space equivalence proof).
 
-[Efimov & clusters script](efimov_and_clusters.py) · [Polaron phase maps & cuts script](polaron_phase_maps.py) · [Beyond-Bogoliubov phase script](beyond_bogoliubov_phase.py) · [Full beyond-Bogoliubov CS/GS/DE script](bench_fig5_beyond_bogoliubov_full.py) · [Reusable library](../../src/flowngs/models/bose_polaron.py) · [Unit tests](../../test/variational/test_bose_polaron.py)
+[Efimov & clusters script](efimov_and_clusters.py) · [Polaron phase maps & cuts script](polaron_phase_maps.py) · [Beyond-Bogoliubov phase script](beyond_bogoliubov_phase.py) · [Full beyond-Bogoliubov CS/GS/DE script](bench_fig5_beyond_bogoliubov_full.py) · [Reusable library](../../src/flowngs/models/bose_polaron/) · [Unit tests](../../test/variational/test_bose_polaron.py)
 
 Figures: [Fig. 1 — Efimov & Clusters](fig1_efimov_and_clusters.pdf) · [Fig. 2 — Li–Cs Polaron Phase Map](fig2_polaron_phase_map.pdf) · [Fig. 3 — Cloud Cuts & Li–Na](fig3_polaron_cuts_and_lina.pdf) · [Fig. 4 — Beyond-Bogoliubov Phase Diagram](fig4_beyond_bogoliubov_phase.pdf) · [Fig. 5 — Full Beyond-Bogoliubov CS/GS/DE & Zero-Density Proof](fig5_beyond_bogoliubov_full.pdf)
 
@@ -23,7 +23,7 @@ Each plotting script also accepts `--plot-only` (for `efimov_and_clusters.py` an
 
 ## Reusable library primitives (`flowngs.models.bose_polaron`)
 
-All continuum physics and solvers live in pure JAX + NumPy inside [`src/flowngs/models/bose_polaron.py`](../../src/flowngs/models/bose_polaron.py) (zero SciPy/external solver dependencies):
+All continuum physics and solvers live in pure JAX + NumPy inside [`src/flowngs/models/bose_polaron/`](../../src/flowngs/models/bose_polaron/) (zero SciPy/external solver dependencies):
 
 - `SphericalMomentumGrid`: Gauss–Legendre, exponential log-mapped, and composite piecewise Gauss–Legendre radial grids on $[0, \Lambda]$ satisfying $\sum_i w_i = \Lambda$ to machine precision while resolving both IR healing-length ($k \sim 10^{-5}\Lambda$) and UV cutoff ($k \sim \Lambda$) scales.
 - `SphericalBosePolaron`: spherical-wave block-diagonal Bogoliubov + quartic Lee–Low–Pines recoil Hamiltonian (`2108.03175` Eq. (5) & Apps. A–C) with exact `energy`, `energy_components`, AD-verified analytic `fields` ($\eta, \mathcal{E}^{(l)}, \Delta^{(l)}$), `mean_field_benchmark`, `excitation_number`, `cluster_radius`, and overflow-free `quasiparticle_residue` / `quasiparticle_residue_from_xi`.

@@ -1,0 +1,102 @@
+# 2D Hubbard–Holstein NGSED and TD-NGSED Pump Dynamics (arXiv:1910.01792 & 2101.03495)
+
+<div class="bench-meta" markdown="1">
+**Papers:** Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
+
+**FlowNGS modules:** `flowngs.models.ngsed`, `flowngs.vqs.ExactKet`, `flowngs.transformations.WeylLangFirsov`, `flowngs.geometry.krylov` · **Benchmark scripts:** [benchmarks/ngsed](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ngsed)
+</div>
+
+This benchmark implements alternating Lanczos–phonon non-Gaussian exact diagonalization (NGSED) and pole-free Cartesian Kählerized real-time TD-NGSED for the two-dimensional Hubbard–Holstein model. Exact electronic states in a fixed-spin sector couple to Gaussian phonon modes through a momentum-resolved conditional Weyl–Lang–Firsov transformation. Whereas the original papers used multi-node parallel Arnoldi runs on $4 \times 4$ clusters (electronic dimension $D_e = 1.66 \times 10^8$), FlowNGS benchmarks exact Fock ED on 2-site and $2 \times 2$ clusters and runs full equilibrium and light-driven dynamics on 8-site ($D_e = 4{,}900$) and closed-shell 10-site tilted periodic clusters ($D_e = 63{,}504$).
+
+## arXiv:1910.01792 Figs. 2 and 3 — NGSED convergence, Fock ED validation, and pure Holstein crossover
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1910.01792 Figs. 2 & 3</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published 1910.01792 Fig. 2](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig2_convergence.webp)](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig2_convergence.webp)
+[![Published 1910.01792 Fig. 3](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig3_holstein.webp)](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig3_holstein.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS NGSED Validation and Holstein](../../assets/benchmarks/wang_2020_ngsed/repro_fig1_validation_holstein.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_fig1_validation_holstein.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original captions (arXiv:1910.01792 Figs. 2 & 3):** Fig. 2: (a) The evolution of site-averaged ground-state energy during the NGSED iterations, for $u = 10$, $5$, and $0$, respectively. (b, c) The evolution of charge (blue) and spin (red) structure factor at the nesting momentum $(\pi, \pi)$ for (b) $u = 10$ and (c) $u = 0$. All calculations in this figure are obtained for $\lambda = 2$ and $\omega = 5$. Fig. 3: The ground-state (a) charge structure factor $N(\pi, \pi)$ and (b) average energy per site $E/N$ as function of $\lambda$ in the Holstein model ($u = 0$). The open dots are obtained by NGSED iterations, while the stars are obtained by DQMC with temperature extrapolated to $T = 0$. The gray dashed lines indicate the adiabatic limit $\omega = 0$ results obtained by MFT, while the gray dotted line represents the charge structure factor $N(\pi, \pi)$ for the anti-adiabatic limit $\omega = \infty$ obtained by the attractive Hubbard model.
+
+**FlowNGS reproduction & limits:** Variational accuracy against coupled electron–phonon Fock ED on $2 \times 2$ ($u = 2$, $\lambda \in [0, 3]$), monotone NGSED iteration convergence on an 8-site tilted cluster ($\lambda = 2$, $\omega = 5t$, $u = 0, 5, 10$), and pure Holstein ($u = 0$) energy $E/(Nt)$ and CDW structure factor $N(\pi,\pi)/N$ vs dimensionless coupling $\lambda = g^2/(t\omega)$ across phonon frequencies $\omega = 0.2t$ to $\infty$. Exact 4-mode operator contractions on $2 \times 2$ agree with coupled Fock space to $< 10^{-13}$. Across $\lambda \in [0, 3]$ at $\omega = 5t$, NGSED satisfies the variational upper bound everywhere with mean relative energy error $0.143\%$ on the dimer and $1.43\%$ on $2 \times 2$ (up to $6.26\%$ at the frustrated $\omega = 0.5t, t$ crossover). Outer iterations converge monotonically below $(E^{(k)} - E^*)/(Nt) < 10^{-12}$ within 7–13 steps. At $\omega = \infty$, exact $\mathrm{SO}(4)$ symmetry holds $N(\pi,\pi)/N \le 0.45$, whereas any finite $\omega$ drives $N(\pi,\pi)/N \to 1$ as $\lambda$ increases; strong-coupling 8-site and 10-site clusters agree within $0.5\%$.
+
+</div>
+</div>
+
+## arXiv:1910.01792 Figs. 6 and 8 — Equilibrium phase diagram, pairing peak, and momentum-resolved screening
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1910.01792 Figs. 8 & 6</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published 1910.01792 Fig. 8](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig8_phase.webp)](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig8_phase.webp)
+[![Published 1910.01792 Fig. 6](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig6_vq.webp)](../../assets/benchmarks/wang_2020_ngsed/orig_1910_fig6_vq.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced (10-site tilted PBC, $D_e = 63{,}504$)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS HH Phase Diagram](../../assets/benchmarks/wang_2020_ngsed/repro_fig2_hh_phase_diagram.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_fig2_hh_phase_diagram.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original captions (arXiv:1910.01792 Figs. 8 & 6):** Fig. 8: The pairing correlation calculated for half-filled Hubbard–Holstein model with (a) $\lambda = 1$, (b) $\lambda = 2$, (c) $\lambda = 3$, and (d) $\lambda = 4$ for various $u$s and $\omega = 5t$. (e) The phase diagram of the 2D Hubbard–Holstein model. The red and blue regimes denote the AFM and CDW phases, respectively; the green regime (intermediate regime A) represents the non-degenerate regime with strong CDW fluctuations, while the gray regime (intermediate regime B) is superconducting or metallic. The darkness of colors guides the eye for the strength of the corresponding orders. The gray dashed line denotes the anti-adiabatic phase boundary $u = 2\lambda$. Fig. 6: (a, b) Distribution of the ground-state $\lambda_{\mathbf{q}}$ and $U^{(\mathrm{eff})}_{\mathbf{q}}$ in the first Brillouin zone, for $\lambda = 4$, $\omega = 5$, and $u = 6, 7, 7.5, 8$, and $9$. (c) Distribution of $U^{(\mathrm{eff})}_{\mathbf{q}}$ for various $u$ values and $\lambda = 4$, $\omega = 5t$. The red bars represent $U^{(\mathrm{eff})}_{\mathbf{q}} > 0$, blue bars represent $U^{(\mathrm{eff})}_{\mathbf{q}} < 0$, and black bars represent $U^{(\mathrm{eff})}_{\mathbf{q}} = 0$. The lowest bar for each parameter set is always the $\mathbf{q} = 0$ case. The dashed line indicates the anti-adiabatic limit $u = 2\lambda$.
+
+**FlowNGS reproduction & limits:** Half-filled 2D Hubbard–Holstein phase diagram $[N(\pi,\pi) - S(\pi,\pi)]/N$ in the $(u, \lambda)$ plane at $\omega = 5t$, AFM–CDW crossings along four $(\omega, \lambda)$ cuts, non-local dressed $s$-wave pairing $P_s - \langle n_d \rangle$ and deflated-Lanczos gap $\Delta E/(Nt)$, and momentum-resolved variational polaron parameter $\lambda_{\mathbf{q}}/(g/\omega)$ and effective interaction $U_{\mathrm{eff}}(\mathbf{q})$ on the closed-shell 10-site tilted periodic cluster ($D_e = 63{,}504$). Retarded finite-momentum screening suppresses $\lambda_{\mathbf{q}}$ below its anti-adiabatic value $g/\omega$ (down to $\lambda_{(\pi,0)}/(g/\omega) \approx 0.27$ at $\omega = t, \lambda = 2$, raising $U_{\mathrm{eff}}(\mathbf{q})$ by $+2.14\,t$), shifting the AFM–CDW boundary $u_c$ strictly below $2\lambda$: $u_c = 1.749$ ($-0.251$ shift at $\omega = 5t, \lambda = 1$), $3.592$ ($-0.408$ at $\omega = 5t, \lambda = 2$), $7.472$ ($-0.528$ at $\omega = 5t, \lambda = 4$), and $3.000$ ($-1.000$ at $\omega = t, \lambda = 2$). Non-local pairing and the metallic excitation gap peak inside the intermediate crossover window. Quantitative finite-size offsets relative to the published $4 \times 4$ cluster are expected because $D_e > 10^8$ lies outside exact-sector Lanczos scope.
+
+</div>
+</div>
+
+## arXiv:2101.03495 Figs. 2 and 5 — TD-NGSED pump benchmark, CDW melting, and fluctuating d-wave pairing
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:2101.03495 Figs. 5 & 2</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published 2101.03495 Fig. 5](../../assets/benchmarks/wang_2020_ngsed/orig_2101_fig5_edbenchmark.webp)](../../assets/benchmarks/wang_2020_ngsed/orig_2101_fig5_edbenchmark.webp)
+[![Published 2101.03495 Fig. 2](../../assets/benchmarks/wang_2020_ngsed/orig_2101_fig2_dynamics.webp)](../../assets/benchmarks/wang_2020_ngsed/orig_2101_fig2_dynamics.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced (10-site tilted & $2 \times 2$ Fock ED)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS TD-NGSED Pump](../../assets/benchmarks/wang_2020_ngsed/repro_fig3_td_ngsed_pump.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_fig3_td_ngsed_pump.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original captions (arXiv:2101.03495 Figs. 5 & 2):** Fig. 5: Time evolution of the charge structure factor (blue curve), spin structure factor (red curve), $d$-wave pairing susceptibility (green curve), and $s$-wave pairing susceptibility (orange curve), for a pump pulse with $A_0 = 0.4$ and frequency $\Omega = 5 t_h$. The solid and dotted lines denote the results obtained by NGSED and the standard ED (with maximal phonon number $M = 10$), respectively. The inset guides the eye for the pump pulse. Fig. 2: Light-driven dynamics of charge, spin, and pairing correlations. (a) The square of local moment $\langle m_z^2 \rangle$ for different model parameters, subtracting off that for noninteracting electrons $\langle m_z^2 \rangle_0$. (b) The square of local moment $\langle m_z^2 \rangle$ (red) and the double occupation $\langle n_d \rangle$ as a function of $u$ for a fixed $\lambda = 4$, where $\langle m_z^2 \rangle_0$ is indicated by a horizontal dotted line. (c1–c2) The evolution of charge correlation $N(\pi, \pi)$ after a linear pump of various strengths $A_0$ ranging from $0.1$ to $1$ with $\lambda = 4$ and (c1) $u = 6.6$ and (c2) $u = 7$, respectively. (d1–e2) The same as (c1–c2) but for (d1–d2) the spin correlation $S(\pi, \pi)$ and (e1–e2) the $d$-wave pairing susceptibility $P^{(d)}$.
+
+**FlowNGS reproduction & limits:** Panel (a) reproduces the Fig. 5 pump benchmark ($U = 8t$, $\omega_0 = 5t$, $g = t$, pump $A_0 = 0.4$, $\Omega = 5t$, $\sigma = 2.5$) on a half-filled 10-site cluster, with a $2 \times 2$ inset comparing TD-NGSED against coupled electron–phonon Fock ED. Panels (b–d) evolve a doped 10-site cluster ($N_\uparrow = N_\downarrow = 4$, $U = 2t$, $\omega_0 = t$, $\lambda = 2.60$, $\sigma = 2.5$) across five pump strengths and frequencies, tracking $N(\pi,\pi)(t)$, dressed $d$-wave pairing $P^{(d)}(t)$, and correlation length $\xi_d(t)$. On $2 \times 2$ at the exact Fig. 5 parameters, Kählerized TD-NGSED agrees with full Fock ED across the pulse to $\max|\Delta S(\pi,\pi)| = 1.74 \times 10^{-4}$, and an undriven quench conserves energy to $\max|\Delta E|/N = 5.4 \times 10^{-10}$. On the 10-site benchmark, $S(\pi,\pi)$ starts at $3.86$ and drops by $-1.582$ during the pulse while $P^{(d)}$ oscillates from $1.193$. In the doped cluster, resonant pumping ($A_0 = 0.5, \Omega = 4t$) reduces $N(\pi,\pi)$ from $4.134$ to $1.530$ ($-63.0\%$) and enhances dressed $P^{(d)}$ from $0.112$ to $0.253$ ($+126\%$), while finite-momentum pair fluctuations grow equally fast and reduce $\xi_d$ from $0.370$ to $0.339$ ($0.319$ at $\Omega = 2t$), reproducing the fluctuating-pairing mechanism of arXiv:2101.03495 on 10 sites rather than $4 \times 4$.
+
+</div>
+</div>
