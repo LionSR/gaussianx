@@ -90,7 +90,7 @@ def solve(size):
                     # average of Δ_k; min E_k; the bare F_ii; ⟨c_j↓ c_j↑⟩.
                     "onsite_gap": float(obs["Delta_0"]),
                     "quasiparticle_gap": float(gap),
-                    "anomalous_density": float(obs["doublon"] - nu**2) ** 0.5,
+                    "anomalous_density": float(abs(obs["anomalous"][0])),
                     "pair_amplitude": float(abs(obs["pair"][0])),
                 }
             )
