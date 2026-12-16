@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import bosons
+from ..vqs import BosonKet
 
 
 def hopping_to_h0(t_mat: Array) -> Array:
@@ -72,6 +73,12 @@ class BoseHubbard:
 
     def energy(self, state) -> Array:
         r"""Exact Gaussian expectation $E = \langle H \rangle$ in $\mathcal{O}(N^2)$ (quadratic) plus $\mathcal{O}(N)$ (quartic Wick)."""
+        if getattr(state, "_uses_transition_contraction", False) or isinstance(
+            state, BosonKet
+        ):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         if getattr(state, "sector", None) == "bloch_boson":
             return state.energy(self)
         Delta_R, Gamma_b = state.Delta_R, state.Gamma_b
@@ -128,6 +135,12 @@ class BosePolaronRecoil:
 
     def energy(self, state) -> Array:
         r"""Exact Gaussian expectation $\langle H \rangle$ (smooth at vacuum $\Delta_R = 0$, $\Gamma_b = I$ for AD)."""
+        if getattr(state, "_uses_transition_contraction", False) or isinstance(
+            state, BosonKet
+        ):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         M = self.omega.shape[0]
         Delta_R = state.Delta_R
         Gamma_b = getattr(state, "Gamma_b", jnp.eye(2 * M, dtype=Delta_R.dtype))

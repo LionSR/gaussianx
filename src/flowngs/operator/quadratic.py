@@ -5,7 +5,7 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from ..vqs import Coherent
+from ..vqs import BosonKet, Coherent
 
 
 class Harmonic(NamedTuple):
@@ -21,6 +21,12 @@ class Harmonic(NamedTuple):
     sector = "boson"
 
     def energy(self, state):
+        if getattr(state, "_uses_transition_contraction", False) or isinstance(
+            state, BosonKet
+        ):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         d = state.Delta_R
         trace = (
             jnp.trace(self.h_b)
@@ -39,6 +45,10 @@ class QuadraticFermion(NamedTuple):
     sector = "fermion"
 
     def energy(self, state):
+        if getattr(state, "_uses_transition_contraction", False):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         # Γ_f = ⟨C C†⟩, not the one-particle density matrix.
         return (
             jnp.trace(self.H_f) - jnp.vdot(self.H_f, state.Gamma_f)
