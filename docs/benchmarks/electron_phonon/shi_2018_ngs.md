@@ -38,6 +38,36 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 
+## Figure 2 — Holstein phonon quadrature profiles and squeezing correlations
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 2</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published Fig. 2](../../assets/benchmarks/shi_2018_ngs/orig_fig2_holstein_cloud.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig2_holstein_cloud.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Fig. 2](../../assets/benchmarks/shi_2018_ngs/repro_fig2_holstein_cloud.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig2_holstein_cloud.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1707.05902 Fig. 2):** The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the Holstein model with 50 sites, where $\omega_0 = 0.5$, $g = 1$, and the hopping constant $t_0$ is taken as the unit. (a)–(b) The average values of quadratures along the chain for $k = 0$ and $k = \pi/2$. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ for $k = 0$ and $k = \pi/2$.
+
+**FlowNGS reproduction & limits:** Conditional phonon means $\langle x_i \rangle$, $\langle p_i \rangle$ along the 50-site chain and connected position-quadrature covariances $\langle \delta x_i \delta x_j \rangle - \delta_{ij}$ over central sites $i, j \in [-10, 10]$ relative to the electron at $\omega_0 = 0.5\,t_0$, $g = 1$. For $k = 0$, FlowNGS gives $\langle x_0 \rangle = -1.8089$ (published $-1.805 \pm 0.013$), $\langle p_i \rangle = 0$, and $\mathrm{var}(x_0) = 1.5448$; for $k = \pi/2$, $\langle x_0 \rangle = -2.7848$, $\langle p_{\mp 1} \rangle = \pm 0.4939$, and $\mathrm{var}(x_0) = 1.5280$. Panels (c, d) subtract the vacuum diagonal $\delta_{ij}$ to expose the 2D squeezing structure and were compared visually rather than digitized.
+
+</div>
+</div>
+
 ## Figure 3 — SSH polaron dispersion and residue
 
 <div class="fig-pair" markdown="1">
@@ -68,15 +98,14 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 
-## Figures 2 and 4 — Phonon quadrature profiles and squeezing correlations
+## Figure 4 — SSH phonon quadrature profiles and squeezing correlations
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1707.05902 Figs. 2 & 4</div>
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 4</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![Published Fig. 2](../../assets/benchmarks/shi_2018_ngs/orig_fig2_holstein_cloud.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig2_holstein_cloud.webp)
 [![Published Fig. 4](../../assets/benchmarks/shi_2018_ngs/orig_fig4_ssh_cloud.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig4_ssh_cloud.webp)
 
 </div>
@@ -85,16 +114,16 @@ This benchmark covers all four physical applications and the tangent-space excit
 <div class="fig-pane-label repro">FlowNGS — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Polaron Clouds](../../assets/benchmarks/shi_2018_ngs/repro_polaron_ground.webp)](../../assets/benchmarks/shi_2018_ngs/repro_polaron_ground.webp)
+[![FlowNGS Fig. 4](../../assets/benchmarks/shi_2018_ngs/repro_fig4_ssh_cloud.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig4_ssh_cloud.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1707.05902 Figs. 2 & 4):** Fig. 2: The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the Holstein model with 50 sites, where $\omega_0 = 0.5$, $g = 1$, and the hopping constant $t_0$ is taken as the unit. (a)–(b) The average values of quadratures along the chain for $k = 0$ and $k = \pi/2$. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ for $k = 0$ and $k = \pi/2$. Fig. 4: The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the SSH model with 50 sites, $\omega_0 = 0.5$, and the hopping constant $t_0$ taken as the unit of energy. (a)–(b) The average values of quadratures in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively.
+**Original caption (arXiv:1707.05902 Fig. 4):** The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the SSH model with 50 sites, $\omega_0 = 0.5$, and the hopping constant $t_0$ taken as the unit of energy. (a)–(b) The average values of quadratures in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively.
 
-**FlowNGS reproduction & limits:** Conditional phonon means $\langle x_i \rangle$, $\langle p_i \rangle$ and connected position-quadrature covariances $\langle \delta x_i \delta x_j \rangle - \delta_{ij}$ relative to the electron site at $\omega_0 = 0.5\,t_0$, $N = 50$. Central displacements and variances match the digitized curves: for Holstein $g = 1, k = 0$, FlowNGS gives $\langle x_0 \rangle = -1.8089$ (published $-1.805 \pm 0.013$) and $\mathrm{var}(x_0) = 1.5448$; for SSH $g = 1, k = 0.88$, $\langle x_{\mp 1} \rangle = \pm 0.9250$ (published $+0.948, -0.922 \pm 0.010$), $\langle p_0 \rangle = 0.4003$ (published $0.414 \pm 0.010$), and $\mathrm{var}(x_0) = 5.6276$. The 2D correlation maps of Figs. 2(c,d) and 4(c,d) were compared visually rather than digitized.
+**FlowNGS reproduction & limits:** Conditional phonon means $\langle x_i \rangle$, $\langle p_i \rangle$ along the 50-site chain and connected position-quadrature covariances $\langle \delta x_i \delta x_j \rangle - \delta_{ij}$ over central sites $i, j \in [-10, 10]$ relative to the electron at $\omega_0 = 0.5\,t_0$. For $g = 0.5, k = 0$, FlowNGS gives antisymmetric displacements $\langle x_{\mp 1} \rangle = \pm 0.6146$, $\langle p_i \rangle = 0$, and $\mathrm{var}(x_0) = 1.6870$; for $g = 1, k = 0.88$, $\langle x_{\mp 1} \rangle = \pm 0.9250$ (published $+0.948, -0.922 \pm 0.010$), $\langle p_0 \rangle = 0.4003$ (published $0.414 \pm 0.010$), and $\mathrm{var}(x_0) = 5.6276$. Panels (c, d) subtract the vacuum diagonal $\delta_{ij}$ to expose the 2D squeezing structure and were compared visually rather than digitized.
 
 </div>
 </div>
@@ -130,15 +159,44 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 
-## Figures 6 and 7 — Real-space phonon dynamics after electron injection
+## Figure 6 — Real-space Holstein phonon dynamics after electron injection
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1707.05902 Figs. 6 & 7</div>
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 6</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 6](../../assets/benchmarks/shi_2018_ngs/orig_fig6_holstein_quench.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig6_holstein_quench.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Fig. 6](../../assets/benchmarks/shi_2018_ngs/repro_fig6_holstein_quench.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig6_holstein_quench.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1707.05902 Fig. 6):** The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the Holstein model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = \pi/2$.
+
+**FlowNGS reproduction & limits:** Real-time LLP evolution to $t t_0 = 100$ after injecting one bare electron ($k = 0$ in a–c; $k = \pi/2$ in d–f) into the Holstein phonon vacuum on $N = 50$ sites ($\omega_0 = 0.5\,t_0$, $g = 1$), with RK4 energy drift below $2.0 \times 10^{-11}$. Variance maxima match the printed color-bar upper limits within reading allowance ($2.978$ vs $2.986 \pm 0.014$ for $k = 0$; $4.587$ vs $4.584 \pm 0.026$ for $k = \pi/2$). Calibration reveals an undocumented factor of $\frac{1}{2}$ in the printed mean-quadrature panels: FlowNGS plots the unscaled $x = b + b^\dagger$ convention matching Figs. 2 and 4 (color-bar limits $[-3.756, 0.382]$ and $[-7.249, 1.839]$ vs printed $[-1.878, 0.206]$ and $[-3.609, 0.923]$). Printed variance minima lie $0.026\text{–}0.033$ above the computed values, which remains unexplained.
+
+</div>
+</div>
+
+## Figure 7 — Real-space SSH phonon dynamics after electron injection
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 7</div>
+<div class="fig-pane-canvas" markdown="1">
+
 [![Published Fig. 7](../../assets/benchmarks/shi_2018_ngs/orig_fig7_ssh_quench.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig7_ssh_quench.webp)
 
 </div>
@@ -147,16 +205,16 @@ This benchmark covers all four physical applications and the tangent-space excit
 <div class="fig-pane-label repro">FlowNGS — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 6–7 Quench](../../assets/benchmarks/shi_2018_ngs/repro_figs6_7_quench.webp)](../../assets/benchmarks/shi_2018_ngs/repro_figs6_7_quench.webp)
+[![FlowNGS Fig. 7](../../assets/benchmarks/shi_2018_ngs/repro_fig7_ssh_quench.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig7_ssh_quench.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1707.05902 Figs. 6 & 7):** Fig. 6: The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the Holstein model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = \pi/2$. Fig. 7: The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the SSH model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0.88$.
+**Original caption (arXiv:1707.05902 Fig. 7):** The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the SSH model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0.88$.
 
-**FlowNGS reproduction & limits:** Real-time LLP evolution to $t t_0 = 100$ after injecting one bare electron into the phonon vacuum on $N = 50$ sites ($\omega_0 = 0.5\,t_0$, $g = 1$). Variance maxima match all four printed color-bar upper limits within reading allowance (ratios 0.9975–1.0026; e.g., SSH $k = 0$ peak 12.83 vs $12.84 \pm 0.07$), with RK4 energy drift below $4.5 \times 10^{-8}$. Two undocumented properties of the printed figures emerge from the calibration: every mean-quadrature panel displays $\frac{1}{2}\langle x_i \rangle$ and $\frac{1}{2}\langle p_i \rangle$ (color-bar limit ratios 1.98–2.08 for limits exceeding 0.5), and printed Fig. 7(a), labeled $k = 0$, plots the $k = 0.88$ data of Fig. 7(d) (correlation 0.989, asymmetric limits $[-0.98, 1.07]$ instead of reflection-odd $\pm 1.12$). Printed variance minima lie 0.03–0.10 above the computed values, which remains unexplained.
+**FlowNGS reproduction & limits:** Real-time LLP evolution to $t t_0 = 100$ after injecting one bare electron ($k = 0$ in a–c; $k = 0.88$ in d–f) into the SSH phonon vacuum on $N = 50$ sites ($\omega_0 = 0.5\,t_0$, $g = 1$), with RK4 energy drift below $4.5 \times 10^{-8}$. Variance maxima match the printed color-bar upper limits within reading allowance ($12.83$ vs $12.84 \pm 0.07$ for $k = 0$; $13.32$ vs $13.29 \pm 0.08$ for $k = 0.88$). Two undocumented properties of the printed figure emerge: every mean-quadrature panel displays $\frac{1}{2}\langle x_i \rangle$ and $\frac{1}{2}\langle p_i \rangle$ relative to the $x = b + b^\dagger$ convention plotted unscaled here, and printed Fig. 7(a), labeled $k = 0$, duplicates the $k = 0.88$ data of Fig. 7(d) (correlation 0.989, asymmetric limits $[-0.98, 1.07]$ instead of the reflection-odd $k = 0$ profile with $\langle x_0 \rangle = 0$ and symmetric limits $\pm 2.245$ shown in FlowNGS panel a). Printed variance minima lie $0.056\text{–}0.103$ above the computed values, which remains unexplained.
 
 </div>
 </div>
@@ -281,15 +339,44 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 
-## Figures 12 and 13 — Two-dimensional Holstein chemical-potential scans and order maps
+## Figure 12 — Two-dimensional Holstein chemical-potential scans
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1707.05902 Figs. 12 & 13</div>
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 12</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 12](../../assets/benchmarks/shi_2018_ngs/orig_fig12_holstein_mu.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig12_holstein_mu.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Fig. 12](../../assets/benchmarks/shi_2018_ngs/repro_fig12_holstein_mu.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig12_holstein_mu.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1707.05902 Fig. 12):** The superconducting gap $\Delta$, the electron density $n_\sigma$, and the staggered component $\rho_s$ for the $10 \times 10$ lattice with the phonon frequency $\omega_0 = 10 t_0$, where the hopping constant $t_0$ is taken as the unit. (a) $g = 0.4\omega_0$; (b) $g = 0.5\omega_0$; (c) $g = 0.6\omega_0$; (d) $g = 0.7\omega_0$.
+
+**FlowNGS reproduction & limits:** Lowest-grand-potential stationary branch on the $10 \times 10$ lattice ($\omega_0 = 10\,t_0$, $T = 0$) across $g/\omega_0 = 0.4, 0.5, 0.6, 0.7$. All 962 traced pixel columns of $\Delta$ and 600 of $n_\sigma$ lie within 2.9 pixels (less than the 4–6 pixel stroke width) of this branch when sampled at the published spacing $\Delta\mu = 0.1$ ($g = 4, 5$) and $0.05$ ($g = 6, 7$). Rendered here on the fine scan ($\Delta\mu = 0.01$ and $0.005$), the SC–CDW transition is strictly first order with a higher-$\Omega$ mixed-order saddle barrier; the printed slanted flanks reflect straight segments joining the last SC and first CDW grid samples. Size controls on $20 \times 20$ and $50 \times 50$ confirm that only the low-density shell oscillations at $g = 0.4\,\omega_0$ are finite-size artifacts.
+
+</div>
+</div>
+
+## Figure 13 — Superconducting pairing field, CDW displacement, and phonon covariances
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 13</div>
+<div class="fig-pane-canvas" markdown="1">
+
 [![Published Fig. 13](../../assets/benchmarks/shi_2018_ngs/orig_fig13_holstein_maps.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig13_holstein_maps.webp)
 
 </div>
@@ -298,16 +385,16 @@ This benchmark covers all four physical applications and the tangent-space excit
 <div class="fig-pane-label repro">FlowNGS — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 12–13 Sublattice](../../assets/benchmarks/shi_2018_ngs/repro_figs12_13_sublattice.webp)](../../assets/benchmarks/shi_2018_ngs/repro_figs12_13_sublattice.webp)
+[![FlowNGS Fig. 13](../../assets/benchmarks/shi_2018_ngs/repro_fig13_holstein_maps.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig13_holstein_maps.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1707.05902 Figs. 12 & 13):** Fig. 12: The superconducting gap $\Delta$, the electron density $n_\sigma$, and the staggered component $\rho_s$ for the $10 \times 10$ lattice with the phonon frequency $\omega_0 = 10 t_0$, where the hopping constant $t_0$ is taken as the unit. (a) $g = 0.4\omega_0$; (b) $g = 0.5\omega_0$; (c) $g = 0.6\omega_0$; (d) $g = 0.7\omega_0$. Fig. 13: The order parameter, the displacement, and the covariant matrices of phonons, where the system size is $10 \times 10$, the phonon frequency is $\omega_0 = 10 t_0$, the coupling $g = 0.5\omega_0$, and the hopping constant $t_0$ is taken as the unit. (a) The superconducting order parameter in the momentum space for $\mu = -5.3$; (b) The displacement of phonons in the CDW phase with $\mu = -5$; (c)–(d) The covariant matrix of phonons in the momentum space for the superconducting ($\mu = -5.3$) and CDW ($\mu = -5$) phases.
+**Original caption (arXiv:1707.05902 Fig. 13):** The order parameter, the displacement, and the covariant matrices of phonons, where the system size is $10 \times 10$, the phonon frequency is $\omega_0 = 10 t_0$, the coupling $g = 0.5\omega_0$, and the hopping constant $t_0$ is taken as the unit. (a) The superconducting order parameter in the momentum space for $\mu = -5.3$; (b) The displacement of phonons in the CDW phase with $\mu = -5$; (c)–(d) The covariant matrix of phonons in the momentum space for the superconducting ($\mu = -5.3$) and CDW ($\mu = -5$) phases.
 
-**FlowNGS reproduction & limits:** All 962 traced pixel columns of $\Delta$ and 600 of $n_\sigma$ lie within 2.9 pixels (less than the 4–6 pixel stroke width) of the lowest-grand-potential branch sampled at spacing $\Delta\mu = 0.1$ ($g = 4, 5$) and $0.05$ ($g = 6, 7$). Within this two-sublattice family, the SC–CDW transition is strictly first order with a higher-$\Omega$ mixed-order saddle barrier; the printed slanted flanks reflect straight segments connecting the last SC and first CDW grid samples. Size controls on $20 \times 20$ and $50 \times 50$ confirm that only the low-density shell oscillations at $g = 4$ are finite-size artifacts. All four Fig. 13 color-bar bottoms match within reading error, whereas the round color-bar tops ($1.8740, -0.2, 1.05, 1.03$) lie below the computed maxima ($1.87411, -0.1599, 1.05471, 1.03336$).
+**FlowNGS reproduction & limits:** Momentum-space pairing field $\Delta_k$ at $\mu = -5.3$ (panel a), real-space checkerboard phonon displacement $\langle x_i \rangle$ at $\mu = -5$ (panel b), and momentum-space phonon position covariance $(\Gamma_{b,q})_{xx}$ in the SC ($\mu = -5.3$, panel c) and CDW ($\mu = -5$, panel d) phases on the $10 \times 10$ lattice at $g = 0.5\,\omega_0$, $\omega_0 = 10\,t_0$. All four color-bar bottoms match the published panels within reading error ($1.86929, -1.8401, 1.00000, 1.00000$), whereas the round printed color-bar tops ($1.8740, -0.2, 1.05, 1.03$) lie below the computed maxima ($1.87411, -0.1599, 1.05471, 1.03336$). Size controls up to $50 \times 50$ shift the maps by at most $3.5 \times 10^{-5}$.
 
 </div>
 </div>
