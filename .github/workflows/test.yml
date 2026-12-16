@@ -8,7 +8,7 @@ permissions:
 jobs:
   cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       JAX_PLATFORMS: cpu
     steps:
@@ -23,6 +23,6 @@ jobs:
       # The bare wheel must import without the optional backends.
       - run: uv pip install .
       - run: .venv/bin/python -c 'import flowngs, flowngs.solvers, flowngs.minimizers'
-      - run: uv pip install '.[test]'
+      - run: uv pip install '.[test]' pytest-xdist
       - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/flowngs test
-      - run: .venv/bin/python -m pytest -q --tb=short
+      - run: .venv/bin/python -m pytest -n auto -q --tb=short
