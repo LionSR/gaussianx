@@ -11,6 +11,7 @@ from . import (
     pfaffian,
     position,
     strings,
+    transition,
     wick,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "pfaffian",
     "position",
     "strings",
+    "transition",
     "wick",
 ]
