@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "jax>=0.12.1",
     "equinox>=0.13",
+    "msgspec>=0.19",
     "numpy>=2",
     "optimistix>=0.1,<0.2",
     "lineax>=0.1.1,<0.2",

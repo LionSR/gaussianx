@@ -3,6 +3,7 @@
 from . import (
     driver,
     dynamics,
+    experiment,
     gaussian,
     geometry,
     group,
@@ -54,6 +55,7 @@ __all__ = [
     "driver",
     "dynamics",
     "entanglement",
+    "experiment",
     "fermi_polaron",
     "fermion_overlap",
     "fermion_twist",

@@ -481,6 +481,92 @@ def optimize_product_spin(
     )
 
 
+def _natural_gradient_armijo(
+    st0,
+    eval_obj_fn,
+    obj_and_grad_fn,
+    step_dir_fn,
+    grad_norm_fn,
+    *,
+    max_steps: int,
+    tol: float,
+    dt: float,
+    adaptive: bool,
+):
+    r"""Shared JIT/vmap-compatible natural-gradient Armijo backtracking solver for Chart B manifolds."""
+    obj0, grads0 = obj_and_grad_fn(st0)
+    rdtype = jnp.asarray(obj0).dtype
+    gn0 = grad_norm_fn(grads0)
+
+    def cond(carry):
+        _, _, _, gn, cur_dt, it, alive = carry
+        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
+
+    def body(carry):
+        st, obj, grads, gn, cur_dt, it, _ = carry
+        tangent, max_dir, slope = step_dir_fn(st, grads)
+        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
+        dt_start = jnp.minimum(cur_dt, dt_cap)
+
+        def accept_test(obj_try, dt_try):
+            armijo = jnp.where(
+                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(obj)),
+                obj_try <= obj + 1e-4 * dt_try * slope,
+                obj_try <= obj,
+            )
+            return jnp.isfinite(obj_try) & armijo
+
+        tr0 = st.retract_step(tangent, dt_start)
+        obj_tr0 = eval_obj_fn(tr0)
+        ok0 = accept_test(obj_tr0, dt_start)
+
+        def bt_cond(bt_carry):
+            _, _, _, ok, bt_i = bt_carry
+            return (~ok) & (bt_i < 6)
+
+        def bt_body(bt_carry):
+            _, _, dt_try, _, bt_i = bt_carry
+            dt_next = 0.5 * dt_try
+            tr = st.retract_step(tangent, dt_next)
+            obj_tr = eval_obj_fn(tr)
+            return (tr, obj_tr, dt_next, accept_test(obj_tr, dt_next), bt_i + 1)
+
+        tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
+            bt_cond,
+            bt_body,
+            (tr0, obj_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
+        )
+
+        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
+        obj_new, grads_new = obj_and_grad_fn(st_cand)
+        gn_new = grad_norm_fn(grads_new)
+
+        if adaptive:
+            uncapped = dt_start >= cur_dt - 1e-15
+            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
+            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
+        else:
+            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
+
+        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
+        obj_out = jnp.where(ok_fin, obj_new, obj)
+        grads_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), grads_new, grads)
+        gn_out = jnp.where(ok_fin, gn_new, gn)
+        return (st_out, obj_out, grads_out, gn_out, next_dt, it + 1, ok_fin)
+
+    init_carry = (
+        st0,
+        obj0,
+        grads0,
+        gn0,
+        jnp.asarray(dt, dtype=rdtype),
+        jnp.asarray(0, dtype=jnp.int32),
+        jnp.asarray(True),
+    )
+    st_fin, obj_fin, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(cond, body, init_carry)
+    return st_fin, obj_fin, gn_fin, it_fin
+
+
 def optimize_chart_b(
     H,
     state0: ChartBState,
@@ -498,23 +584,20 @@ def optimize_chart_b(
     JIT/vmap-compatible loop with backtracking / energy-monotone step acceptance.
     """
     st0 = ChartBState(state0.phi, state0.w, state0.M, eps_v, lam_local)
-    rdtype = st0.M.dtype
 
-    def grad_norm_of(gu, gw, gM):
+    def grad_norm_of(grads):
+        gu, gw, gM = grads
         return jnp.maximum(
             jnp.maximum(jnp.max(jnp.abs(gu)), jnp.max(jnp.abs(gw))),
             jnp.max(jnp.abs(gM)),
         )
 
-    E0, gu0, gw0, gM0 = st0.energy_and_chart_b_grad(H)
-    gn0 = grad_norm_of(gu0, gw0, gM0)
+    def obj_and_grad(st):
+        E, gu, gw, gM = st.energy_and_chart_b_grad(H)
+        return E, (gu, gw, gM)
 
-    def cond(carry):
-        _, _, _, _, _, gn, cur_dt, it, alive = carry
-        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
-
-    def body(carry):
-        st, E, gu, gw, gM, gn, cur_dt, it, _ = carry
+    def step_dir(st, grads):
+        gu, gw, gM = grads
         du, dw, dM = spin_cartan.solve_metric_schur(
             st.phi,
             st.M,
@@ -529,76 +612,19 @@ def optimize_chart_b(
             jnp.maximum(jnp.max(jnp.abs(du)), jnp.max(jnp.abs(dw))),
             jnp.max(jnp.abs(dM)),
         )
-        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
-        dt_start = jnp.minimum(cur_dt, dt_cap)
-
         slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
+        return tangent, max_dir, slope
 
-        def accept_test(E_try, dt_try):
-            armijo = jnp.where(
-                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(E)),
-                E_try <= E + 1e-4 * dt_try * slope,
-                E_try <= E,
-            )
-            return jnp.isfinite(E_try) & armijo
-
-        # First trial
-        tr0 = st.retract_step(tangent, dt_start)
-        E_tr0 = tr0._spin_energy(H)
-        ok0 = accept_test(E_tr0, dt_start)
-
-        # Backtracking loop (runs 0 iterations when first trial succeeds)
-        def bt_cond(bt_carry):
-            _, _, _, ok, bt_i = bt_carry
-            return (~ok) & (bt_i < 6)
-
-        def bt_body(bt_carry):
-            _, _, dt_try, _, bt_i = bt_carry
-            dt_next = 0.5 * dt_try
-            tr = st.retract_step(tangent, dt_next)
-            E_tr = tr._spin_energy(H)
-            return (tr, E_tr, dt_next, accept_test(E_tr, dt_next), bt_i + 1)
-
-        tr_fin, E_tr_fin, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
-            bt_cond,
-            bt_body,
-            (tr0, E_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
-        )
-
-        # Only accept if energy did not increase (strictly monotone!)
-        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
-        E_new, gu_new, gw_new, gM_new = st_cand.energy_and_chart_b_grad(H)
-        gn_new = grad_norm_of(gu_new, gw_new, gM_new)
-
-        if adaptive:
-            # Grow dt gently if accepted on first try without trust-region cap
-            uncapped = dt_start >= cur_dt - 1e-15
-            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
-            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
-        else:
-            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
-
-        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
-        E_out = jnp.where(ok_fin, E_new, E)
-        gu_out = jnp.where(ok_fin, gu_new, gu)
-        gw_out = jnp.where(ok_fin, gw_new, gw)
-        gM_out = jnp.where(ok_fin, gM_new, gM)
-        gn_out = jnp.where(ok_fin, gn_new, gn)
-        return (st_out, E_out, gu_out, gw_out, gM_out, gn_out, next_dt, it + 1, ok_fin)
-
-    init_carry = (
+    st_fin, E_fin, gn_fin, it_fin = _natural_gradient_armijo(
         st0,
-        E0,
-        gu0,
-        gw0,
-        gM0,
-        gn0,
-        jnp.asarray(dt, dtype=rdtype),
-        jnp.asarray(0, dtype=jnp.int32),
-        jnp.asarray(True),
-    )
-    st_fin, E_fin, _, _, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(
-        cond, body, init_carry
+        lambda st: st._spin_energy(H),
+        obj_and_grad,
+        step_dir,
+        grad_norm_of,
+        max_steps=max_steps,
+        tol=tol,
+        dt=dt,
+        adaptive=adaptive,
     )
     return ChartBResult(
         state=st_fin,
@@ -627,10 +653,11 @@ def optimize_thermal_chart_b(
     `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
-    rdtype = st0.M.dtype
-    T_arr = jnp.asarray(T, dtype=rdtype)
+    T_arr = jnp.asarray(T, dtype=st0.M.dtype)
+    sx, sy, sz = su2._paulis(st0.u.dtype)
 
-    def grad_norm_of(gl, gx, gy, gM):
+    def grad_norm_of(grads):
+        gl, gx, gy, gM = grads
         return jnp.maximum(
             jnp.maximum(jnp.max(jnp.abs(gl)), jnp.max(jnp.abs(gx))),
             jnp.maximum(jnp.max(jnp.abs(gy)), jnp.max(jnp.abs(gM))),
@@ -639,16 +666,12 @@ def optimize_thermal_chart_b(
     def eval_F(st):
         return st._spin_energy(H) - T_arr * st.entropy()
 
-    F0, gl0, gx0, gy0, gM0 = st0.free_energy_and_grad(H, T_arr)
-    gn0 = grad_norm_of(gl0, gx0, gy0, gM0)
-    sx, sy, sz = su2._paulis(st0.u.dtype)
+    def obj_and_grad(st):
+        F, gl, gx, gy, gM = st.free_energy_and_grad(H, T_arr)
+        return F, (gl, gx, gy, gM)
 
-    def cond(carry):
-        _, _, _, _, _, _, gn, cur_dt, it, alive = carry
-        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
-
-    def body(carry):
-        st, F, gl, gx, gy, gM, gn, cur_dt, it, _ = carry
+    def step_dir(st, grads):
+        gl, gx, gy, gM = grads
         dlam, dXt, dXs, dY, dM = spin_cartan.solve_thermal_metric_schur(
             st.u,
             st.lam,
@@ -676,79 +699,24 @@ def optimize_thermal_chart_b(
                 jnp.max(jnp.abs(dM)),
             ),
         )
-        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
-        dt_start = jnp.minimum(cur_dt, dt_cap)
-
         slope = (
             jnp.sum(gl * dlam)
             + jnp.sum(gx * dXt)
             + jnp.sum(gy * dY)
             + 0.5 * jnp.sum(gM * dM)
         )
+        return tangent, max_dir, slope
 
-        def accept_test(F_try, dt_try):
-            armijo = jnp.where(
-                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(F)),
-                F_try <= F + 1e-4 * dt_try * slope,
-                F_try <= F,
-            )
-            return jnp.isfinite(F_try) & armijo
-
-        tr0 = st.retract_step(tangent, dt_start)
-        F_tr0 = eval_F(tr0)
-        ok0 = accept_test(F_tr0, dt_start)
-
-        def bt_cond(bt_carry):
-            _, _, _, ok, bt_i = bt_carry
-            return (~ok) & (bt_i < 6)
-
-        def bt_body(bt_carry):
-            _, _, dt_try, _, bt_i = bt_carry
-            dt_next = 0.5 * dt_try
-            tr = st.retract_step(tangent, dt_next)
-            F_tr = eval_F(tr)
-            return (tr, F_tr, dt_next, accept_test(F_tr, dt_next), bt_i + 1)
-
-        tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
-            bt_cond,
-            bt_body,
-            (tr0, F_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
-        )
-
-        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
-        F_new, gl_new, gx_new, gy_new, gM_new = st_cand.free_energy_and_grad(H, T_arr)
-        gn_new = grad_norm_of(gl_new, gx_new, gy_new, gM_new)
-
-        if adaptive:
-            uncapped = dt_start >= cur_dt - 1e-15
-            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
-            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
-        else:
-            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
-
-        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
-        F_out = jnp.where(ok_fin, F_new, F)
-        gl_out = jnp.where(ok_fin, gl_new, gl)
-        gx_out = jnp.where(ok_fin, gx_new, gx)
-        gy_out = jnp.where(ok_fin, gy_new, gy)
-        gM_out = jnp.where(ok_fin, gM_new, gM)
-        gn_out = jnp.where(ok_fin, gn_new, gn)
-        return (st_out, F_out, gl_out, gx_out, gy_out, gM_out, gn_out, next_dt, it + 1, ok_fin)
-
-    init_carry = (
+    st_fin, F_fin, gn_fin, it_fin = _natural_gradient_armijo(
         st0,
-        F0,
-        gl0,
-        gx0,
-        gy0,
-        gM0,
-        gn0,
-        jnp.asarray(dt, dtype=rdtype),
-        jnp.asarray(0, dtype=jnp.int32),
-        jnp.asarray(True),
-    )
-    st_fin, F_fin, _, _, _, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(
-        cond, body, init_carry
+        eval_F,
+        obj_and_grad,
+        step_dir,
+        grad_norm_of,
+        max_steps=max_steps,
+        tol=tol,
+        dt=dt,
+        adaptive=adaptive,
     )
     return ThermalChartBResult(
         state=st_fin,

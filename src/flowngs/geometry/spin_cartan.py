@@ -26,6 +26,19 @@ _ZERO_TOL = 1e-13
 _TILE_IJ = 32
 
 
+def _interleave_2x2(m00: Array, m01: Array, m10: Array, m11: Array) -> Array:
+    r"""Interleave four `(N, N)` blocks into `(2*N, 2*N)` with `out[a::2, b::2] = m_{ab}` without strided GPU scatter."""
+    n = m00.shape[0]
+    row0 = jnp.stack([m00, m01], axis=-1)
+    row1 = jnp.stack([m10, m11], axis=-1)
+    return jnp.stack([row0, row1], axis=1).reshape(2 * n, 2 * n)
+
+
+def _interleave_1d(a: Array, b: Array) -> Array:
+    r"""Interleave two `(N,)` vectors into `(2*N,)` with `out[0::2] = a`, `out[1::2] = b` without scatter."""
+    return jnp.stack([a, b], axis=-1).reshape(-1)
+
+
 def su2_to_so3(w: Array) -> Array:
     r"""Return $R \in \mathrm{SO}(3)$ of shape `(..., 3, 3)` satisfying $w^{\dagger} \sigma_a w = \sum_b R_{ab} \sigma_b$."""
     cdtype = jnp.result_type(w, 1j)
@@ -232,11 +245,12 @@ def body_moments(c: Array, s_plus: Array, M: Array):
     return m_vec, C, A, P, P_loo, sin_h, cos_h
 
 
-def build_local_gram_blocks(phi: Array, M: Array):
+def build_local_gram_blocks(phi: Array, M: Array, *, include_gxx: bool = True):
     r"""Build exact pure Chart B local complex Gram blocks `(G_XX, G_XY, G_YY, aux)`.
 
     Uses the pole-safe variance $v_p = 4 |\alpha_p|^2 |\beta_p|^2$ with zero
-    cancellation near $\theta = 0$.
+    cancellation near $\theta = 0$, and zero-scatter contiguous block interleaving
+    for optimal `jax.vmap` performance on CPU and GPU.
     """
     N = phi.shape[0]
     alpha, beta = phi[:, 0], phi[:, 1]
@@ -250,38 +264,36 @@ def build_local_gram_blocks(phi: Array, M: Array):
     m_vec, C_2b, A, P, P_loo, sin_h, _ = body_moments(c, s_plus, M)
     mu_plus = s_plus * P
     cdtype = jnp.result_type(phi, 1j)
-    idx = jnp.arange(N)
+    eye = jnp.eye(N, dtype=bool)
 
-    # G_XX: block-diagonal 0.25 [[1, i], [-i, 1]]
-    blk_x = jnp.array([[0.25, 0.25j], [-0.25j, 0.25]], dtype=cdtype)
-    G_XX = jnp.kron(jnp.eye(N, dtype=cdtype), blk_x)
+    if include_gxx:
+        blk_x = jnp.array([[0.25, 0.25j], [-0.25j, 0.25]], dtype=cdtype)
+        G_XX = jnp.kron(jnp.eye(N, dtype=cdtype), blk_x)
+    else:
+        G_XX = None
 
-    # G_XY
+    # G_XY (zero-scatter contiguous 2x2 interleaving)
     K_plus = (1j * gamma[:, None] * sin_h) * (s_plus[None, :] * P_loo.T)
     K_minus = (-1j * gamma[:, None] * sin_h) * (s_plus[None, :].conj() * P_loo.T.conj())
-    K_plus = K_plus.at[idx, idx].set(-(beta**2) * P)
-    K_minus = K_minus.at[idx, idx].set((alpha**2) * P.conj())
+    K_plus = jnp.where(eye, (-(beta**2) * P)[:, None], K_plus)
+    K_minus = jnp.where(eye, ((alpha**2) * P.conj())[:, None], K_minus)
     XY_1x = -0.25j * (K_plus + K_minus)
     XY_1y = 0.25 * (-K_plus + K_minus)
+    G_XY = _interleave_2x2(XY_1x, XY_1y, -1j * XY_1x, -1j * XY_1y)
 
-    G_XY = jnp.zeros((2 * N, 2 * N), dtype=cdtype)
-    G_XY = G_XY.at[0::2, 0::2].set(XY_1x)
-    G_XY = G_XY.at[0::2, 1::2].set(XY_1y)
-    G_XY = G_XY.at[1::2, 0::2].set(-1j * XY_1x)
-    G_XY = G_XY.at[1::2, 1::2].set(-1j * XY_1y)
-
-    # G_YY
-    G_YY = jnp.zeros((2 * N, 2 * N), dtype=cdtype)
-    for a in range(2):
-        for b in range(2):
-            blk = (0.25 * (C_2b[:, :, a, b] - jnp.outer(m_vec[:, a], m_vec[:, b]))).astype(cdtype)
-            if a == b:
-                blk = blk.at[idx, idx].set(0.25 * (1.0 - m_vec[:, a] ** 2))
-            elif a == 0 and b == 1:
-                blk = blk.at[idx, idx].set(0.25 * (1j * c - m_vec[:, 0] * m_vec[:, 1]))
-            else:
-                blk = blk.at[idx, idx].set(0.25 * (-1j * c - m_vec[:, 0] * m_vec[:, 1]))
-            G_YY = G_YY.at[a::2, b::2].set(blk)
+    # G_YY (zero-scatter contiguous 2x2 interleaving)
+    mm = m_vec[:, None, :2, None] * m_vec[None, :, None, :2]
+    G_YY_blk = (0.25 * (C_2b[:, :, :2, :2] - mm)).astype(cdtype)
+    d00 = (0.25 * (1.0 - m_vec[:, 0] ** 2)).astype(cdtype)
+    d11 = (0.25 * (1.0 - m_vec[:, 1] ** 2)).astype(cdtype)
+    d01 = (0.25 * (1j * c - m_vec[:, 0] * m_vec[:, 1])).astype(cdtype)
+    d10 = (0.25 * (-1j * c - m_vec[:, 0] * m_vec[:, 1])).astype(cdtype)
+    G_YY = _interleave_2x2(
+        jnp.where(eye, d00[:, None], G_YY_blk[:, :, 0, 0]),
+        jnp.where(eye, d01[:, None], G_YY_blk[:, :, 0, 1]),
+        jnp.where(eye, d10[:, None], G_YY_blk[:, :, 1, 0]),
+        jnp.where(eye, d11[:, None], G_YY_blk[:, :, 1, 1]),
+    )
 
     aux = {
         "c": c,
@@ -563,7 +575,7 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
     # 4) Edge(m) = {s1[m], s2[m]} against EVERYTHING in row n (Bulk + Stars + Edge):
     # To avoid double-counting Edge(m) x Edge(n) when m != n, add:
     #   Edge(m) x (Full row n minus Edge(n)) + (Full row m minus Edge(m)) x Edge(n) + Edge(m) x Edge(n)!
-    if decomp["has_s2"]:
+    if N >= 3:
         idx = jnp.arange(N)
         n_grid = jnp.broadcast_to(idx[None, :], (N, N))
         p_m = jnp.broadcast_to(s1[:, None], (N, N))
@@ -585,11 +597,12 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
         I1 = I1 + c1_cross + c1_cross.conj().T + c1_ee
         I2 = I2 + c2_cross + c2_cross.T + c2_ee
 
-    Delta_YY = jnp.zeros((2 * N, 2 * N), dtype=c.dtype)
-    Delta_YY = Delta_YY.at[0::2, 0::2].set(0.5 * (I1 + I2).real)
-    Delta_YY = Delta_YY.at[1::2, 1::2].set(0.5 * (I1 - I2).real)
-    Delta_YY = Delta_YY.at[0::2, 1::2].set(0.5 * (I2 - I1).imag)
-    Delta_YY = Delta_YY.at[1::2, 0::2].set(0.5 * (I2 + I1).imag)
+    Delta_YY = _interleave_2x2(
+        0.5 * (I1 + I2).real,
+        0.5 * (I2 - I1).imag,
+        0.5 * (I2 + I1).imag,
+        0.5 * (I1 - I2).real,
+    )
     return 0.5 * (Delta_YY + Delta_YY.T), decomp
 
 
@@ -624,13 +637,10 @@ def apply_gYH_Dinv_rM(r_M: Array, decomp: dict) -> Array:
     )
 
     # 3) Residual edge {s1[m], s2[m]}:
-    if decomp["has_s2"]:
+    if N >= 3:
         res_C = res_C + 8.0 * w[s1] * w[s2] * edge_val * r_sym[s1, s2]
 
-    out = jnp.zeros(2 * N, dtype=r_M.dtype)
-    out = out.at[0::2].set(res_C.real)
-    out = out.at[1::2].set(res_C.imag)
-    return out
+    return _interleave_1d(res_C.real, res_C.imag).astype(r_M.dtype)
 
 
 def apply_gHY_domega(domega: Array, decomp: dict) -> Array:
@@ -659,7 +669,7 @@ def apply_gHY_domega(domega: Array, decomp: dict) -> Array:
     # r = 1, 2 scatter-add into rows s1[m], s2[m]:
     c1 = (inc_vecs[:, 1, :].conj() * dw_C[:, None]).real
     out = out.at[s1, :].add(c1).at[:, s1].add(c1.T)
-    if decomp["has_s2"]:
+    if N >= 3:
         c2 = (inc_vecs[:, 2, :].conj() * dw_C[:, None]).real
         out = out.at[s2, :].add(c2).at[:, s2].add(c2.T)
         # 3) Residual edge {s1[m], s2[m]}:
@@ -682,7 +692,7 @@ def solve_metric_schur(
 ) -> tuple[Array, Array, Array]:
     r"""Solve the pure Chart B metric system $g_{\mathrm{reg}} [\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M] = \mathrm{rhs}$ in $O(N^3)$ time and $O(N^2)$ memory."""
     N = phi.shape[0]
-    G_XX, G_XY, G_YY, aux = build_local_gram_blocks(phi, M)
+    _, G_XY, G_YY, aux = build_local_gram_blocks(phi, M, include_gxx=False)
     c, gamma = aux["c"], aux["gamma"]
 
     r_z = rhs_u[:, 0] + 1j * rhs_u[:, 1]
@@ -705,7 +715,9 @@ def solve_metric_schur(
     rhs_Y_red = r_Y_eff - (g_XY.T @ r_X) / g_XX_diag
 
     if lam_local > 0.0:
-        domega_vec = jnp.linalg.solve(S_YY, rhs_Y_red)
+        domega_vec = jax.scipy.linalg.cho_solve(
+            jax.scipy.linalg.cho_factor(S_YY), rhs_Y_red
+        )
     else:
         domega_vec = masked_symmetric_solve(S_YY, rhs_Y_red, rtol)
 
@@ -768,7 +780,7 @@ def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
         C = C + jnp.sum(jnp.where(same_n, term_same, term_diff), axis=1)
 
         # 3) Edge(m) = {s1[m], s2[m]} x L(n): nonzero if n == s1[m] or n == s2[m]!
-        if decomp["has_s2"]:
+        if N >= 3:
             w_em = 8.0 * w[s1] * w[s2] * edge_val  # (N,)
             is_s1 = idx_n[None, :] == s1[:, None]
             is_s2 = idx_n[None, :] == s2[:, None]
@@ -778,12 +790,7 @@ def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
 
     Cx = one_comp(ax)  # [m, n] complex -> rows 2m, 2m+1, cols 2n
     Cy = one_comp(ay)  # [m, n] complex -> rows 2m, 2m+1, cols 2n+1
-    out = jnp.zeros((2 * N, 2 * N), dtype=ax.dtype)
-    out = out.at[0::2, 0::2].set(Cx.real)
-    out = out.at[1::2, 0::2].set(Cx.imag)
-    out = out.at[0::2, 1::2].set(Cy.real)
-    out = out.at[1::2, 1::2].set(Cy.imag)
-    return out
+    return _interleave_2x2(Cx.real, Cy.real, Cx.imag, Cy.imag).astype(ax.dtype)
 
 
 def solve_presymplectic_cubic(
@@ -857,16 +864,12 @@ def solve_presymplectic_cubic(
     w = decomp["w"]
     ax, ay = coeff_L.real, coeff_L.imag
     w_pair = 8.0 * jnp.outer(w, w)
-    R = jnp.zeros((2 * N, 2 * N), dtype=c.dtype)
-    R = R.at[0::2, 0::2].set(w_pair * ax * ax.T)
-    R = R.at[0::2, 1::2].set(w_pair * ax * ay.T)
-    R = R.at[1::2, 0::2].set(w_pair * ay * ax.T)
-    R = R.at[1::2, 1::2].set(w_pair * ay * ay.T)
-    idx = jnp.arange(N)
-    R = R.at[2 * idx, 2 * idx].set(8.0 * w * jnp.sum(w[None, :] * ax * ax, axis=1))
-    R = R.at[2 * idx, 2 * idx + 1].set(8.0 * w * jnp.sum(w[None, :] * ax * ay, axis=1))
-    R = R.at[2 * idx + 1, 2 * idx].set(8.0 * w * jnp.sum(w[None, :] * ay * ax, axis=1))
-    R = R.at[2 * idx + 1, 2 * idx + 1].set(8.0 * w * jnp.sum(w[None, :] * ay * ay, axis=1))
+    eye = jnp.eye(N, dtype=bool)
+    r00 = jnp.where(eye, (8.0 * w * jnp.sum(w[None, :] * ax * ax, axis=1))[:, None], w_pair * ax * ax.T)
+    r01 = jnp.where(eye, (8.0 * w * jnp.sum(w[None, :] * ax * ay, axis=1))[:, None], w_pair * ax * ay.T)
+    r10 = jnp.where(eye, (8.0 * w * jnp.sum(w[None, :] * ay * ax, axis=1))[:, None], w_pair * ay * ax.T)
+    r11 = jnp.where(eye, (8.0 * w * jnp.sum(w[None, :] * ay * ay, axis=1))[:, None], w_pair * ay * ay.T)
+    R = _interleave_2x2(r00, r01, r10, r11)
     R = 0.5 * (R + R.T)
 
     # Eigendecompose R = Q Λ Qᵀ. Note R's eigenvalues are squared singular values of L D^{-1/2},
@@ -880,9 +883,7 @@ def solve_presymplectic_cubic(
 
     # L D⁺ e_H (size 2N, O(N²)):
     r_M_w = 8.0 * jnp.outer(w, w) * e_H
-    L_Dinv_eH = jnp.zeros(2 * N, dtype=c.dtype)
-    L_Dinv_eH = L_Dinv_eH.at[0::2].set(jnp.sum(ax * r_M_w, axis=1))
-    L_Dinv_eH = L_Dinv_eH.at[1::2].set(jnp.sum(ay * r_M_w, axis=1))
+    L_Dinv_eH = _interleave_1d(jnp.sum(ax * r_M_w, axis=1), jnp.sum(ay * r_M_w, axis=1))
     e_z_comp = inv_sqrt_lam * (Q_R.T @ L_Dinv_eH)
 
     # Assemble 4N × 4N compressed (g_4N, omega_4N, rhs_4N)!
@@ -956,19 +957,17 @@ def solve_thermal_metric_schur(
     v = sech2 + (r_mag**2) * (4.0 * p0_2 * p1_2)
 
     m_vec, C_2b, A, P, P_loo, sin_h, _ = body_moments(c, s_plus, M)
-    idx = jnp.arange(N)
 
     # 0) Decoupled λ block: g_{lam, lam} = diag(sech^2(lam/2) / 8)
     safe_s2 = jnp.where(sech2 > 1e-14, sech2, 1.0)
     dlam = jnp.where(sech2 > 1e-14, -8.0 * grad_lam / safe_s2, 0.0)
 
     # 1) Analytic g_{Xs, Y} = sech^2(lam/2) * g_Xs_Y_scaled (O(N²)!)
+    eye = jnp.eye(N, dtype=bool)
     z_off = 1j * n_hat[:, 2:3] * sin_h.T * (s_plus[None, :] * P_loo.T)  # [n, m]
     z_diag = 0.5 * (n_hat[:, 0] + 1j * n_hat[:, 1]) * P
-    z_xs = z_off.at[idx, idx].set(z_diag)
-    g_Xs_Y_scaled = jnp.zeros((N, 2 * N), dtype=c.dtype)
-    g_Xs_Y_scaled = g_Xs_Y_scaled.at[:, 0::2].set(z_xs.real)
-    g_Xs_Y_scaled = g_Xs_Y_scaled.at[:, 1::2].set(z_xs.imag)
+    z_xs = jnp.where(eye, z_diag[:, None], z_off)
+    g_Xs_Y_scaled = jnp.stack([z_xs.real, z_xs.imag], axis=-1).reshape(N, 2 * N)
 
     # 2) Analytic g_{Xt, Y} (2N x 2N, O(N²)!)
     sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=cdtype)
@@ -980,34 +979,29 @@ def solve_thermal_metric_schur(
     diag_rho = jnp.stack([0.5 * (1.0 + r_mag), 0.5 * (1.0 - r_mag)], axis=-1).astype(cdtype)
     rho_in = u @ (diag_rho[:, :, None] * uh)  # (N, 2, 2)
 
-    g_Xt_Y = jnp.zeros((2 * N, 2 * N), dtype=c.dtype)
-    for a, pauli_a in enumerate((sx, sy)):
+    s_P = s_plus[None, :] * P_loo.T  # [n, m]
+    xt_blocks = []
+    for pauli_a in (sx, sy):
         gen_a = u @ pauli_a[None, :, :] @ uh  # (N, 2, 2)
         rho_gen = rho_in @ gen_a
         qp = jnp.einsum("nij,ji->n", rho_gen, sp)
         qm = jnp.einsum("nij,ji->n", rho_gen, sm)
         dz = jnp.einsum("nij,ji->n", rho_gen, sz)
-        # Off-diag [n, m] (m != n):
-        s_P = s_plus[None, :] * P_loo.T  # [n, m]
         zp = 1j * sin_h.T * dz[:, None] * s_P
         zm = -1j * sin_h.T * dz[:, None] * s_P.conj()
-        gx = 0.5 * (zp + zm).real
-        gy = 0.5 * (-1j * (zp - zm)).real
-        gx = gx.at[idx, idx].set(0.5 * (qp * P + qm * P.conj()).real)
-        gy = gy.at[idx, idx].set(0.5 * (-1j * (qp * P - qm * P.conj())).real)
-        g_Xt_Y = g_Xt_Y.at[a::2, 0::2].set(gx)
-        g_Xt_Y = g_Xt_Y.at[a::2, 1::2].set(gy)
+        gx = jnp.where(eye, (0.5 * (qp * P + qm * P.conj()).real)[:, None], 0.5 * (zp + zm).real)
+        gy = jnp.where(eye, (0.5 * (-1j * (qp * P - qm * P.conj())).real)[:, None], 0.5 * (-1j * (zp - zm)).real)
+        xt_blocks.append((gx, gy))
+    g_Xt_Y = _interleave_2x2(xt_blocks[0][0], xt_blocks[0][1], xt_blocks[1][0], xt_blocks[1][1])
 
     # 3) g_YY = 2 Re(G_YY)
-    g_YY = jnp.zeros((2 * N, 2 * N), dtype=c.dtype)
-    for a in range(2):
-        for b in range(2):
-            blk = 0.5 * (C_2b[:, :, a, b] - jnp.outer(m_vec[:, a], m_vec[:, b]))
-            if a == b:
-                blk = blk.at[idx, idx].set(0.5 * (1.0 - m_vec[:, a] ** 2))
-            else:
-                blk = blk.at[idx, idx].set(-0.5 * m_vec[:, 0] * m_vec[:, 1])
-            g_YY = g_YY.at[a::2, b::2].set(blk)
+    mm = m_vec[:, None, :2, None] * m_vec[None, :, None, :2]
+    g_yy_blk = 0.5 * (C_2b[:, :, :2, :2] - mm)
+    g00 = jnp.where(eye, (0.5 * (1.0 - m_vec[:, 0] ** 2))[:, None], g_yy_blk[:, :, 0, 0])
+    g01 = jnp.where(eye, (-0.5 * m_vec[:, 0] * m_vec[:, 1])[:, None], g_yy_blk[:, :, 0, 1])
+    g10 = jnp.where(eye, (-0.5 * m_vec[:, 0] * m_vec[:, 1])[:, None], g_yy_blk[:, :, 1, 0])
+    g11 = jnp.where(eye, (0.5 * (1.0 - m_vec[:, 1] ** 2))[:, None], g_yy_blk[:, :, 1, 1])
+    g_YY = _interleave_2x2(g00, g01, g10, g11)
     g_YY = 0.5 * (g_YY + g_YY.T) + lam_local * jnp.eye(2 * N, dtype=c.dtype)
 
     # 4) Horizontal lift M -> H + (c_q/2) X_pz + (c_p/2) X_qz
@@ -1048,7 +1042,7 @@ def solve_thermal_metric_schur(
     rhs_Y = r_Y - apply_gYH_Dinv_rM(r_H, decomp) - (g_Xt_Y.T @ r_Xt) / g_Xt_diag
 
     if lam_local > 0.0:
-        dY = jnp.linalg.solve(S_YY, rhs_Y)
+        dY = jax.scipy.linalg.cho_solve(jax.scipy.linalg.cho_factor(S_YY), rhs_Y)
     else:
         dY = masked_symmetric_solve(S_YY, rhs_Y, rtol)
 

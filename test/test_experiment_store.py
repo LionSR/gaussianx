@@ -1,0 +1,510 @@
+"""Tests for flowngs.experiment: declarative Config, Run store, caching, and tyro CLI."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import msgspec
+import numpy as np
+import pytest
+
+import flowngs as ng
+from flowngs.experiment import (
+    Choice,
+    Config,
+    Resources,
+    Run,
+    cache_or_run,
+    digest,
+    dump,
+    identity,
+    load,
+    records,
+    replace,
+    run_cli,
+    runs,
+    subcommand_cli,
+    table,
+)
+from flowngs.experiment.__main__ import main as cli_main
+
+
+class Solver(Choice):
+    """Base choice for optimization solvers."""
+
+
+class CayleyBB(Solver):
+    dt: float = 0.25
+    tol: float = 1e-8
+
+
+class LBFGS(Solver):
+    history: int = 10
+    tol: float = 1e-9
+
+
+type AnySolver = CayleyBB | LBFGS
+
+
+class SweepConfig(Config):
+    N: int = 8
+    J: float = 1.0
+    solver: AnySolver = CayleyBB()
+    steps: int = 100
+    resources: Resources = Resources()
+
+    @property
+    def slug(self) -> str:
+        return f"chain-{type(self.solver).__name__}"
+
+    @property
+    def identity(self) -> SweepConfig:
+        return replace(self, steps=0)
+
+
+class RequiredFieldConfig(Config):
+    N: int
+    J: float = 1.0
+    solver: AnySolver = CayleyBB()
+
+
+def test_bare_import_keeps_optional_deps_lazy():
+    """Importing flowngs.experiment must not eagerly import tyro or pandas."""
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, flowngs.experiment; "
+                "assert 'tyro' not in sys.modules, 'tyro imported eagerly'; "
+                "assert 'pandas' not in sys.modules, 'pandas imported eagerly'"
+            ),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+
+
+def test_config_choice_resources_roundtrip_and_validation(tmp_path: Path):
+    """Config/Choice/Resources round-trip across TOML and JSON and reject invalid inputs."""
+    cfg = SweepConfig(
+        N=16,
+        J=2.5,
+        solver=LBFGS(history=12, tol=1e-10),
+        steps=250,
+        resources=Resources(batch_size=32, workers=4, checkpoint_every=25),
+    )
+
+    json_path = tmp_path / "exp.json"
+    dump(json_path, cfg)
+    assert load(json_path, SweepConfig) == cfg
+    assert list(tmp_path.glob("*.tmp")) == []
+
+    toml_path = tmp_path / "exp.toml"
+    toml_path.write_text(
+        "\n".join(
+            [
+                "N = 16",
+                "J = 2.5",
+                "steps = 250",
+                "",
+                "[solver]",
+                'type = "LBFGS"',
+                "history = 12",
+                "tol = 1e-10",
+                "",
+                "[resources]",
+                "batch_size = 32",
+                "workers = 4",
+                "checkpoint_every = 25",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert load(toml_path, SweepConfig) == cfg
+
+    # Immutability and replace
+    with pytest.raises(AttributeError):
+        cfg.N = 32  # type: ignore[misc]
+    assert replace(cfg, N=32).N == 32
+
+    # Validation errors on bad type, unknown Choice tag, unsupported suffix, and bad Resources
+    bad_type = tmp_path / "bad_type.toml"
+    bad_type.write_text('N = "not_an_int"\n', encoding="utf-8")
+    with pytest.raises(msgspec.ValidationError):
+        load(bad_type, SweepConfig)
+
+    bad_tag = tmp_path / "bad_tag.toml"
+    bad_tag.write_text('[solver]\ntype = "UnknownSolver"\n', encoding="utf-8")
+    with pytest.raises(msgspec.ValidationError):
+        load(bad_tag, SweepConfig)
+
+    bad_suffix = tmp_path / "exp.yaml"
+    bad_suffix.write_text("N: 8\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsupported config format"):
+        load(bad_suffix, SweepConfig)
+
+    with pytest.raises(ValueError, match="batch_size"):
+        Resources(batch_size=0)
+    with pytest.raises(ValueError, match="workers"):
+        Resources(workers=0)
+    with pytest.raises(ValueError, match="checkpoint_every"):
+        Resources(checkpoint_every=-1)
+
+
+def test_digest_stability_and_identity_exclusions():
+    """digest is deterministic and identity excludes continuation steps and Resources."""
+    base = SweepConfig(
+        N=12,
+        J=1.5,
+        solver=CayleyBB(dt=0.2, tol=1e-9),
+        steps=100,
+        resources=Resources(batch_size=16, workers=2, checkpoint_every=10),
+    )
+    continued = replace(
+        base,
+        steps=500,
+        resources=Resources(batch_size=128, workers=16, checkpoint_every=100),
+    )
+    different_physics = replace(base, J=1.6)
+
+    assert identity(base) == identity(continued)
+    assert digest(identity(base)) == digest(identity(continued))
+    assert digest(identity(base)) != digest(identity(different_physics))
+    assert len(digest(identity(base))) == 10
+    assert len(digest(identity(base), length=16)) == 16
+
+    # Embedded Resources excluded even without a custom identity property
+    class PlainWithResources(Config):
+        L: int = 4
+        resources: Resources = Resources()
+
+    p1 = PlainWithResources(L=4, resources=Resources(batch_size=8, workers=1))
+    p2 = PlainWithResources(L=4, resources=Resources(batch_size=64, workers=8))
+    assert identity(p1) == identity(p2)
+    assert digest(identity(p1)) == digest(identity(p2))
+
+    # Dict field key-order determinism
+    assert digest({"b": 2, "a": 1}) == digest({"a": 1, "b": 2})
+
+    with pytest.raises(ValueError, match="length"):
+        digest(base, length=0)
+
+
+def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
+    tmp_path: Path,
+):
+    """Run.of/find/record/metrics/arrays/state work atomically with a real FlowNGS PyTree."""
+    cfg = SweepConfig(N=6, J=1.25, steps=50)
+    run = Run.of(cfg, root=tmp_path)
+
+    assert run.path.name.startswith("chain-CayleyBB-")
+    assert run.id == digest(identity(cfg))
+    assert not run.exists
+    assert not run.complete
+    assert run.metrics == {}
+
+    # Refuse recording a config that hashes to another run
+    other = replace(cfg, J=2.0)
+    with pytest.raises(ValueError, match="does not match run"):
+        run.record(other)
+
+    # Record matching config and continuation update
+    run.record(cfg)
+    assert run.exists
+    assert not run.complete
+    assert run.load_config(SweepConfig) == cfg
+    assert run.raw_config["N"] == 6
+    assert run.raw_config["solver"]["type"] == "CayleyBB"
+
+    continued = replace(cfg, steps=200, resources=Resources(workers=8))
+    run.record(continued)
+    assert run.load_config(SweepConfig).steps == 200
+
+    # Lookup via path, folder name, full hash, suffix, and prefix
+    assert Run.find(run.path) == run
+    assert Run.find(run.path.name, root=tmp_path) == run
+    assert Run.find(run.id, root=tmp_path) == run
+    assert Run.find(run.id[-6:], root=tmp_path) == run
+    assert Run.find(run.id[:6], root=tmp_path) == run
+    with pytest.raises(LookupError):
+        Run.find("deadbeef99", root=tmp_path)
+
+    # Save metrics with JAX and NumPy scalars + merge
+    with jax.enable_x64():
+        run.save_metrics(
+            {
+                "energy": jnp.asarray(-3.75),
+                "iters": jnp.asarray(42),
+                "converged": jnp.asarray(True),
+                "diag": {
+                    "grad_norm": np.float64(1e-11),
+                    "flag": np.bool_(True),
+                },
+            }
+        )
+        assert run.complete
+        assert run.metrics == {
+            "energy": -3.75,
+            "iters": 42,
+            "converged": True,
+            "diag": {"grad_norm": 1e-11, "flag": True},
+        }
+        run.save_metrics({"wall_s": np.float32(0.5)}, merge=True)
+        assert run.metrics["energy"] == -3.75
+        assert run.metrics["wall_s"] == pytest.approx(0.5)
+
+        # Save & load arrays (compressed and uncompressed)
+        arr_in = {
+            "times": jnp.linspace(0.0, 1.0, 5),
+            "obs": np.array([1.0, 0.8, 0.6, 0.4, 0.2]),
+        }
+        run.save_arrays(arr_in, compressed=True)
+        arr_out = run.load_arrays()
+        np.testing.assert_allclose(arr_out["times"], np.linspace(0.0, 1.0, 5))
+        np.testing.assert_allclose(arr_out["obs"], arr_in["obs"])
+
+        run.save_arrays(arr_in, compressed=False)
+        arr_out_raw = run.load_arrays()
+        np.testing.assert_allclose(arr_out_raw["obs"], arr_in["obs"])
+
+        # Save & load a real FlowNGS PyTree (BosonGaussian) via Equinox
+        state = ng.vqs.BosonGaussian.coherent(
+            jnp.array([0.4 + 0.1j, -0.3 + 0.2j])
+        )
+        template = ng.vqs.BosonGaussian.vacuum(2)
+        run.save_state(state)
+        restored = run.load_state(template)
+        assert jax.tree.all(
+            jax.tree.map(
+                lambda a, b: jnp.allclose(a, b, atol=0.0), state, restored
+            )
+        )
+
+        # Custom checkpoint filename and missing-file errors
+        run.save_state(state, name="init.eqx")
+        restored_init = run.load_state(template, name="init.eqx")
+        np.testing.assert_allclose(restored_init.Delta_R, state.Delta_R)
+        with pytest.raises(FileNotFoundError):
+            run.load_state(template, name="missing.eqx")
+
+    # No stray temp files left behind
+    assert list(run.path.glob("*.tmp")) == []
+
+    # Custom slug sanitization
+    custom = Run.of(cfg, root=tmp_path, slug="my sweep / v1")
+    assert custom.path.name == f"my-sweep-v1-{run.id}"
+    custom.record(cfg)
+    assert custom.exists
+
+
+def test_cache_or_run_idempotency_force_and_return_modes(tmp_path: Path):
+    """cache_or_run skips completed runs, honors force=True, and auto-saves payloads."""
+    calls = 0
+
+    with jax.enable_x64():
+        template = ng.vqs.BosonGaussian.vacuum(2)
+        target_state = ng.vqs.BosonGaussian.coherent(jnp.array([0.5, -0.25]))
+
+        def compute_full(run: Run):
+            nonlocal calls
+            calls += 1
+            return (
+                {"energy": jnp.asarray(-1.0 * calls), "converged": True},
+                {"trace": jnp.array([1.0, 2.0, float(calls)])},
+                target_state,
+            )
+
+        cfg = SweepConfig(N=4, J=0.5)
+        r1 = cache_or_run(cfg, compute_full, root=tmp_path)
+        assert calls == 1
+        assert r1.complete
+        assert r1.metrics["energy"] == -1.0
+        np.testing.assert_allclose(r1.load_arrays()["trace"], [1.0, 2.0, 1.0])
+        np.testing.assert_allclose(
+            r1.load_state(template).Delta_R, target_state.Delta_R
+        )
+
+        # Second call skips compute_fn (including when state_like validates state.eqx)
+        r2 = cache_or_run(cfg, compute_full, root=tmp_path, state_like=template)
+        assert calls == 1
+        assert r2 == r1
+
+        # force=True recomputes and overwrites outputs
+        r3 = cache_or_run(cfg, compute_full, root=tmp_path, force=True)
+        assert calls == 2
+        assert r3.metrics["energy"] == -2.0
+        np.testing.assert_allclose(r3.load_arrays()["trace"], [1.0, 2.0, 2.0])
+
+        # Dict-only and (metrics, arrays) and None return modes
+        cfg_dict = replace(cfg, J=0.75)
+        r_dict = cache_or_run(
+            cfg_dict, lambda _run: {"energy": -0.75}, root=tmp_path
+        )
+        assert r_dict.complete and r_dict.metrics == {"energy": -0.75}
+
+        # state_like recomputes when state.eqx is missing on a completed run
+        recomputed = 0
+
+        def compute_with_state(_run: Run):
+            nonlocal recomputed
+            recomputed += 1
+            return ({"energy": -0.75}, None, target_state)
+
+        cache_or_run(
+            cfg_dict, compute_with_state, root=tmp_path, state_like=template
+        )
+        assert recomputed == 1
+        assert r_dict.state_path().is_file()
+
+        cfg_pair = replace(cfg, J=1.0)
+        r_pair = cache_or_run(
+            cfg_pair,
+            lambda _run: ({"energy": -1.0}, {"x": np.array([3.0, 4.0])}),
+            root=tmp_path,
+        )
+        assert r_pair.metrics["energy"] == -1.0
+        np.testing.assert_allclose(r_pair.load_arrays()["x"], [3.0, 4.0])
+
+        cfg_manual = replace(cfg, J=1.25)
+
+        def manual_fn(run: Run) -> None:
+            run.save_metrics({"energy": -1.25})
+
+        r_manual = cache_or_run(cfg_manual, manual_fn, root=tmp_path)
+        assert r_manual.complete and r_manual.metrics["energy"] == -1.25
+
+
+def test_runs_records_and_table_aggregation(tmp_path: Path):
+    """runs, records, and table aggregate sweeps with dot-separated flattened keys."""
+    cfgs = [
+        SweepConfig(N=4, J=0.5, solver=CayleyBB(dt=0.2)),
+        SweepConfig(N=8, J=1.0, solver=LBFGS(history=15)),
+        SweepConfig(N=12, J=2.0, solver=CayleyBB(dt=0.1)),
+    ]
+    created: list[Run] = []
+    for idx, cfg in enumerate(cfgs):
+        run = cache_or_run(
+            cfg,
+            lambda _r, i=idx, c=cfg: {
+                "energy": -c.J * c.N,
+                "diag": {"iter": 10 + i},
+            },
+            root=tmp_path,
+        )
+        created.append(run)
+
+    found = list(runs(tmp_path))
+    assert len(found) == 3
+
+    rows = records(root=tmp_path)
+    assert len(rows) == 3
+    by_n = {row["N"]: row for row in rows}
+    assert by_n[4]["solver.type"] == "CayleyBB"
+    assert by_n[4]["solver.dt"] == 0.2
+    assert by_n[8]["solver.type"] == "LBFGS"
+    assert by_n[8]["solver.history"] == 15
+    assert by_n[12]["energy"] == -24.0
+    assert by_n[12]["diag.iter"] == 12
+    assert all("run" in row for row in rows)
+
+    # Explicit selection subset
+    subset_rows = records(created[:2])
+    assert len(subset_rows) == 2
+
+    # pandas DataFrame via table()
+    df = table(root=tmp_path)
+    assert len(df) == 3
+    assert {"run", "N", "J", "solver.type", "energy", "diag.iter"}.issubset(
+        df.columns
+    )
+    assert set(df["N"].tolist()) == {4, 8, 12}
+
+
+def test_run_cli_subcommand_cli_and_module_inspector(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """run_cli supports pure flags and leading TOML/JSON with overrides; __main__ inspects runs."""
+    # 1. Pure CLI flags (including required field and Choice subcommand)
+    parsed_flags = run_cli(
+        RequiredFieldConfig,
+        lambda cfg: cfg,
+        argv=["--N", "100", "--J", "2.0", "solver:lbfgs", "--solver.history", "20"],
+    )
+    assert parsed_flags == RequiredFieldConfig(
+        N=100, J=2.0, solver=LBFGS(history=20)
+    )
+
+    # 2. Leading TOML file + CLI flag override
+    toml_file = tmp_path / "base.toml"
+    toml_file.write_text(
+        'N = 50\nJ = 1.5\n\n[solver]\ntype = "CayleyBB"\ndt = 0.3\n',
+        encoding="utf-8",
+    )
+    parsed_toml = run_cli(
+        RequiredFieldConfig,
+        lambda cfg: cfg,
+        argv=[str(toml_file), "--J", "3.5", "--solver.dt", "0.1"],
+    )
+    assert parsed_toml == RequiredFieldConfig(
+        N=50, J=3.5, solver=CayleyBB(dt=0.1)
+    )
+
+    # 3. Leading JSON file + Choice override
+    json_file = tmp_path / "base.json"
+    dump(json_file, parsed_toml)
+    parsed_json = run_cli(
+        RequiredFieldConfig,
+        lambda cfg: cfg,
+        argv=[str(json_file), "--N", "64"],
+    )
+    assert parsed_json == replace(parsed_toml, N=64)
+
+    # 4. subcommand_cli wrapper
+    def scale(x: float, factor: float = 2.0) -> float:
+        return x * factor
+
+    result = subcommand_cli(
+        {"scale": scale},
+        argv=["scale", "--x", "3.0", "--factor", "4.0"],
+    )
+    assert result == 12.0
+
+    # 5. python -m flowngs.experiment {list,show,table}
+    run = cache_or_run(
+        SweepConfig(N=8, J=1.5),
+        lambda _r: ({"energy": -12.0}, {"curve": np.array([1.0, 2.0])}),
+        root=tmp_path,
+    )
+
+    cli_main(["list", "--root", str(tmp_path)])
+    out_list = capsys.readouterr().out
+    assert run.id in out_list
+    assert "complete" in out_list
+
+    cli_main(["show", run.id, "--root", str(tmp_path)])
+    out_show = capsys.readouterr().out
+    assert "[config.json]" in out_show
+    assert "[metrics.json]" in out_show
+    assert "[arrays.npz]" in out_show
+    assert "curve" in out_show
+
+    cli_main(["table", "--root", str(tmp_path), "--format", "csv"])
+    out_csv = capsys.readouterr().out
+    assert "solver.type" in out_csv
+    assert "-12.0" in out_csv
+
+    cli_main(["table", "--root", str(tmp_path), "--format", "json"])
+    out_json = capsys.readouterr().out
+    decoded = msgspec.json.decode(out_json)
+    assert len(decoded) == 1 and decoded[0]["run"] == run.id
+
+    cli_main(["table", "--root", str(tmp_path), "--format", "text"])
+    out_text = capsys.readouterr().out
+    assert run.id in out_text
