@@ -1,14 +1,32 @@
 """Shared unitary-frame contract and horizontal lift of reference tangents."""
 
-from copy import replace
+from .._compat import replace
+from typing import ClassVar
 
 import jax.numpy as jnp
 
 
-class Unitary:
+class Transformation:
+    """Base contract for frame transformations (unitary or nonunitary filter)."""
+
+    __slots__ = ()
+    is_unitary: ClassVar[bool] = True
+    complex_frame: ClassVar[bool] = False
+    needs_retraction: bool = False
+
+
+class Unitary(Transformation):
     """Explicit promise that the frame preserves the reference spectrum."""
 
     __slots__ = ()
+    is_unitary: ClassVar[bool] = True
+
+
+class Filter(Transformation):
+    """Nonunitary operator F (e.g. U_3 parity filter); does not preserve entropy."""
+
+    __slots__ = ()
+    is_unitary: ClassVar[bool] = False
 
 
 def _rotate(Gamma_f, phase):

@@ -1,4 +1,11 @@
-"""Small JAX operations shared by the reduced SM45 and Holstein flows."""
+"""Small JAX operations and retraction-aware PyTree steppers (Layer 0).
+
+For adaptive or stiff Euclidean ODEs without per-step manifold retractions,
+use `flowngs.driver._Driver.diffeqsolve` (backed by Diffrax) rather than
+adding general-purpose ODE solvers here.
+"""
+
+import math
 
 import jax
 import jax.numpy as jnp
@@ -8,34 +15,133 @@ from jax import Array
 def singlet_covariance(q: Array) -> tuple[Array, Array]:
     """Return |q| and r in Ω_f=2q·σ, Γ_f=(I+r·σ)/2, with a leading (x,z) axis."""
     s2 = jnp.sum(q * q, axis=0)
+    small = s2 < 1e-6
     # Mask before sqrt: the singular derivative would leak into the pullback.
-    safe = jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))
-    scale = jnp.where(s2 == 0, 1.0, jnp.tanh(safe) / safe)
-    return jnp.where(s2 == 0, 0.0, safe), scale * q
+    safe_s2 = jnp.where(small, 1.0, s2)
+    safe = jnp.sqrt(safe_s2)
+    taylor = 1.0 - s2 / 3.0 + (2.0 / 15.0) * s2 * s2
+    scale = jnp.where(small, taylor, jnp.tanh(safe) / safe)
+    return jnp.where(s2 == 0, 0.0, jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))), scale * q
 
 
 def singlet_rhs(q: Array, s: Array, Delta: Array, xi: Array, T: Array) -> Array:
     """SM45 in real logit coordinates. s=|q|; H_f=Delta σ_x + xi σ_z."""
     # Extra transverse mobility (2s coth(2s) - 1) / s², times q_perp q_perp^T.
-    a = jnp.where(s == 0, 1.0, s)
-    transverse = jnp.where(s == 0, 4 / 3, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
+    # Maclaurin: 4/3 - 16/45 s² + 128/945 s⁴ - 256/4725 s⁶ + O(s⁸).
+    small = jnp.abs(s) < 1e-3
+    a = jnp.where(small, 1.0, s)
+    s2 = s * s
+    taylor = (4.0 / 3.0) - (16.0 / 45.0) * s2 + (128.0 / 945.0) * s2 * s2
+    transverse = jnp.where(small, taylor, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
     cross = transverse * (Delta * q[1] - xi * q[0])
     return jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
 
 
+def _advance_from(state, k, h):
+    if hasattr(state, "retract_step"):
+        return state.retract_step(k, h)
+    return jax.tree.map(lambda y, dy: y + h * dy, state, k)
+
+
 def rk4_step(rhs, state, dt, *args, k1=None):
-    """Fixed step of an autonomous flow on an array PyTree; JIT the outer loop."""
-
-    def at(k, h):
-        return jax.tree.map(lambda y, dy: y + h * dy, state, k)
-
+    """Fixed 4th-order explicit Runge–Kutta step on an array PyTree; JIT the outer loop."""
     if k1 is None:
         k1 = rhs(state, *args)
-    k2 = rhs(at(k1, dt / 2), *args)
-    k3 = rhs(at(k2, dt / 2), *args)
-    k4 = rhs(at(k3, dt), *args)
-    return at(
-        jax.tree.map(lambda a, b, c, d: a + 2 * b + 2 * c + d, k1, k2, k3, k4), dt / 6
+    k2 = rhs(_advance_from(state, k1, dt / 2), *args)
+    k3 = rhs(_advance_from(state, k2, dt / 2), *args)
+    k4 = rhs(_advance_from(state, k3, dt), *args)
+    return _advance_from(
+        state,
+        jax.tree.map(lambda a, b, c, d: a + 2 * b + 2 * c + d, k1, k2, k3, k4),
+        dt / 6,
+    )
+
+
+def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
+    """2nd-order symplectic implicit midpoint step via fixed-point iteration in `lax.while_loop`.
+
+    Solves `k = rhs(at(k, dt / 2), *args)` and returns `at(k, dt)`, where `at` uses
+    `state.retract_step(k, h)` on manifold states and `state + h * k` on vector PyTrees.
+    Preserves quadratic invariants (e.g. harmonic energies and symplectic/projector purities)
+    to solver tolerance. Fully `jit` and `vmap` compatible.
+    """
+    k0 = rhs(state, *args) if k1 is None else k1
+    half_dt = 0.5 * dt
+    k_first = rhs(_advance_from(state, k0, half_dt), *args)
+    err0 = max_abs(jax.tree.map(lambda a, b: a - b, k_first, k0))
+
+    def cond(carry):
+        _, i, err = carry
+        return (i < max_iter) & (err > tol)
+
+    def body(carry):
+        k, i, _ = carry
+        k_new = rhs(_advance_from(state, k, half_dt), *args)
+        err = max_abs(jax.tree.map(lambda a, b: a - b, k_new, k))
+        return k_new, i + 1, err
+
+    k_sol, _, _ = jax.lax.while_loop(cond, body, (k_first, 1, err0))
+    # One final fixed-point polish drives iteration truncation below float64 rounding
+    # so long-time symplectic energy conservation holds to ~1e-15 without secular drift.
+    k_sol = rhs(_advance_from(state, k_sol, half_dt), *args)
+    return _advance_from(state, k_sol, dt)
+
+
+_GL4_S3_6 = math.sqrt(3.0) / 6.0
+_GL4_A11 = 0.25
+_GL4_A12 = 0.25 - _GL4_S3_6
+_GL4_A21 = 0.25 + _GL4_S3_6
+_GL4_A22 = 0.25
+_GL4_C1 = 0.5 - _GL4_S3_6
+_GL4_C2 = 0.5 + _GL4_S3_6
+
+
+def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
+    """4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`.
+
+    Solves the coupled Gauss–Legendre stage equations
+        K_1 = rhs(at(a_11 K_1 + a_12 K_2, dt)),
+        K_2 = rhs(at(a_21 K_1 + a_22 K_2, dt)),
+    initialized from explicit predictors at `c_1, c_2 = 1/2 ∓ √3/6`, and returns
+    `at(0.5 * (K_1 + K_2), dt)`. Retraction-aware, `jit` and `vmap` compatible.
+    """
+    k0 = rhs(state, *args) if k1 is None else k1
+    K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), *args)
+    K2_0 = rhs(_advance_from(state, k0, _GL4_C2 * dt), *args)
+
+    def eval_stages(K1, K2):
+        d1 = jax.tree.map(lambda u, v: _GL4_A11 * u + _GL4_A12 * v, K1, K2)
+        d2 = jax.tree.map(lambda u, v: _GL4_A21 * u + _GL4_A22 * v, K1, K2)
+        return (
+            rhs(_advance_from(state, d1, dt), *args),
+            rhs(_advance_from(state, d2, dt), *args),
+        )
+
+    K1_1, K2_1 = eval_stages(K1_0, K2_0)
+    err0 = jnp.maximum(
+        max_abs(jax.tree.map(lambda a, b: a - b, K1_1, K1_0)),
+        max_abs(jax.tree.map(lambda a, b: a - b, K2_1, K2_0)),
+    )
+
+    def cond(carry):
+        _, _, i, err = carry
+        return (i < max_iter) & (err > tol)
+
+    def body(carry):
+        K1, K2, i, _ = carry
+        K1_new, K2_new = eval_stages(K1, K2)
+        err = jnp.maximum(
+            max_abs(jax.tree.map(lambda a, b: a - b, K1_new, K1)),
+            max_abs(jax.tree.map(lambda a, b: a - b, K2_new, K2)),
+        )
+        return K1_new, K2_new, i + 1, err
+
+    K1_sol, K2_sol, _, _ = jax.lax.while_loop(cond, body, (K1_1, K2_1, 1, err0))
+    K1_sol, K2_sol = eval_stages(K1_sol, K2_sol)
+    return _advance_from(
+        state,
+        jax.tree.map(lambda u, v: 0.5 * (u + v), K1_sol, K2_sol),
+        dt,
     )
 
 

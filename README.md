@@ -2,18 +2,20 @@
 
 Deterministic Gaussian and non-Gaussian variational physics in JAX. The starting point is a Gaussian reference with known correlations and entropy. A unitary transformation changes its physical observables while preserving its entropy.
 
-[Three-paper reproduction guide](benchmarks/README.md) · [Notation](NOTATION.md) · [BCS figure](benchmarks/shi_bcs/fig2.pdf) · [Coupled Holstein flow](benchmarks/holstein/README.md) · [Ising cross-benchmark](benchmarks/ising/README.md)
+[Paper reproduction guide](benchmarks/README.md) · [Notation](NOTATION.md) · [BCS figure](benchmarks/shi_bcs/fig2.pdf) · [Coupled Holstein flow](benchmarks/holstein/README.md) · [Ising cross-benchmark](benchmarks/ising/README.md) · [Reuse suite](benchmarks/reuse/README.md)
+
+[Bose–Hubbard TDVP](benchmarks/bose_hubbard/README.md) · [Non-Kähler geometry](benchmarks/geometry/README.md) · [QSK & GCS](benchmarks/qsk/README.md) · [1+1D LGT](benchmarks/lgt/README.md) · [Parity impurities](benchmarks/parity_impurity/README.md) · [Bose/Fermi polarons](benchmarks/bose_polaron/README.md) · [NGSED](benchmarks/ngsed/README.md)
 
 [Charge response vs coexistence](benchmarks/response/CHARGE.md) · [LLP minimizers](benchmarks/polaron/MINIMIZE.md) · [Numerical methods](benchmarks/methods/SOLVERS.md) · [Adaptive evolution](benchmarks/methods/adaptive.py) · [Differentiable continuation](benchmarks/response/continuation.py)
 
-[Examples](examples/README.md) · [Documentation](docs/README.md) · [Coordinates and mixed kernels](docs/coordinates.md) · [Research archive](research/legacy/README.md)
+[Examples](examples/README.md) · [Quickstart](docs/user_guide/quickstart.md) · [Architecture](docs/user_guide/architecture.md) · [Documentation](docs/README.md) · [Coordinates and mixed kernels](docs/coordinates.md) · [Research archive](research/legacy/README.md)
 
 ## Start here
 
-From the repository root, using Python 3.14:
+From the repository root, using Python 3.12+:
 
 ~~~sh
-uv venv --python 3.14
+uv venv --python 3.12
 uv pip install -e .
 .venv/bin/python examples/oscillator.py
 .venv/bin/python examples/hubbard.py
@@ -33,13 +35,17 @@ Use the short public names, e.g. `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, and
 
 | Package | Where a new calculation belongs |
 |---|---|
-| [`operator`](src/flowngs/operator/) | Energy and analytic fields: [quadratic](src/flowngs/operator/quadratic.py), [Hubbard](src/flowngs/operator/hubbard.py), [coupled systems and fixed frames](src/flowngs/operator/coupled.py). |
-| [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [spin Slaters](src/flowngs/vqs/slater.py), [product and transformed states](src/flowngs/vqs/composite.py). A moving frame supplies its own [connection](src/flowngs/transformations/). |
-| [`driver`](src/flowngs/driver/) | [Public evolution and relaxation methods](src/flowngs/driver/evolution.py) share [compiled loops](src/flowngs/driver/_loops.py). A new Hamiltonian need not introduce a new driver. |
-| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, a differentiable [Pfaffian](src/flowngs/gaussian/pfaffian.py), [Jordan–Wigner strings](src/flowngs/gaussian/strings.py), phase-sensitive overlaps and [position kernels](src/flowngs/gaussian/position.py). |
-| [`transformations`](src/flowngs/transformations/) | Unitary frame contract, Lang–Firsov displacements, conditional Weyl shifts, [Jacobian pullbacks](src/flowngs/transformations/coordinates.py) and [rotor maps](src/flowngs/transformations/rotor.py). |
-| [`observable`](src/flowngs/observable/) | [Spectra](src/flowngs/observable/spectra.py), implicit response, [common tangents](src/flowngs/observable/coexistence.py) and [tangent-space excitations](src/flowngs/observable/tangent.py). |
-| [`models`](src/flowngs/models/) | Specialized reductions: [Holstein](src/flowngs/models/holstein/), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py), [helium pairs](src/flowngs/models/helium.py). |
+| [`lattice`](src/flowngs/lattice.py) / [`quadrature`](src/flowngs/quadrature.py) | Layer-0 periodic/tilted/hypercubic/open/folded lattices (`PeriodicLattice`, Peierls hopping, dispersions) and Gaussian/log-mapped quadrature grids (`QuadratureGrid`). |
+| [`operator`](src/flowngs/operator/) | Energy, universal `OperatorSum` contraction & analytic fields: [operator IR](src/flowngs/operator/terms.py), [contraction engine](src/flowngs/operator/contraction.py), [quadratic](src/flowngs/operator/quadratic.py), [Hubbard](src/flowngs/operator/hubbard.py), [Bose–Hubbard & recoil](src/flowngs/operator/bose_hubbard.py), [spin Hamiltonians](src/flowngs/operator/spin.py), [1+1D U(1)/SU(2) LGT](src/flowngs/operator/schwinger.py), [coupled systems and fixed frames](src/flowngs/operator/coupled.py). |
+| [`vqs`](src/flowngs/vqs/) | Immutable parameter PyTrees and projected tangents: [Gaussian states and phased kets](src/flowngs/vqs/gaussian.py), [Bloch bosons](src/flowngs/vqs/bloch_boson.py), [spin Slaters](src/flowngs/vqs/slater.py), [SU(2)/SU(d) coherent & cluster states](src/flowngs/vqs/coherent.py), [spin-factorized exact sectors](src/flowngs/vqs/exact_sector.py), [product and transformed states](src/flowngs/vqs/composite.py). |
+| [`geometry`](src/flowngs/geometry/) | Decoupled non-Kähler engine (zero `vqs`/`models` imports): [tangent geometry, `real_chart`, safe SVD & Daleckii–Krein](src/flowngs/geometry/tangent.py), [Lagrangian/McLachlan/Kählerized/conserved flows](src/flowngs/geometry/projection.py), [horizontal lifts](src/flowngs/geometry/horizontal.py), [Berry phase](src/flowngs/geometry/phase.py), [Krylov/Lanczos](src/flowngs/geometry/krylov.py), [Chart B Schur QSK](src/flowngs/geometry/spin_cartan.py). |
+| [`group`](src/flowngs/group/) | Compact Lie-group primitives: [SU(2) quaternions & twisted moments](src/flowngs/group/su2.py), [SU(d) coherent states](src/flowngs/group/sun.py). |
+| [`driver`](src/flowngs/driver/) | [Public evolution and relaxation methods](src/flowngs/driver/evolution.py) (`RealTime`, `ImaginaryTime`, `GroundState` with `method="flow"|"cayley_bb"`, `FreeEnergy`, `integrator="rk4"|"midpoint"|"gl4"`, optional non-Kähler `principle`, `conserve`, `track_phase`, and `diffeqsolve` via Diffrax) sharing [compiled loops](src/flowngs/driver/_loops.py). |
+| [`gaussian`](src/flowngs/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, [Bargmann–Husimi bosonic twists](src/flowngs/gaussian/boson_twist.py), [root-free fermionic twists](src/flowngs/gaussian/fermion_twist.py), differentiable [Pfaffian](src/flowngs/gaussian/pfaffian.py), [Jordan–Wigner strings](src/flowngs/gaussian/strings.py), overlaps and [position kernels](src/flowngs/gaussian/position.py). |
+| [`transformations`](src/flowngs/transformations/) | Unitary/filter contract, [Cartan entanglers & parity filters](src/flowngs/transformations/cartan.py), [parity decoupling (spin, SC, Anderson, boson)](src/flowngs/transformations/parity.py), [1+1D Gauss-law elimination](src/flowngs/transformations/gauge_1d.py), Lang–Firsov / Weyl displacements, conditional Weyl shifts, [composition](src/flowngs/transformations/composition.py), [Jacobian pullbacks](src/flowngs/transformations/coordinates.py) and [rotor maps](src/flowngs/transformations/rotor.py). |
+| [`observable`](src/flowngs/observable/) | [Unified branch & dynamical linear response](src/flowngs/observable/response.py), [O(N) Woodbury & Krylov spectra](src/flowngs/observable/low_rank.py), [exact & spin-1 MC Rényi-2 entanglement](src/flowngs/observable/entanglement.py), [spectra](src/flowngs/observable/spectra.py), [common tangents](src/flowngs/observable/coexistence.py) and [tangent-space excitations](src/flowngs/observable/tangent.py). |
+| [`models`](src/flowngs/models/) | Specialized reductions & solvers: [Holstein](src/flowngs/models/holstein/), [Bose–Hubbard](src/flowngs/models/bose_hubbard.py), [QSK](src/flowngs/models/qsk.py), [1+1D LGT](src/flowngs/models/lgt.py), [parity Kondo/SC/Anderson](src/flowngs/models/kondo_parity.py), [Bose polaron & Efimov](src/flowngs/models/bose_polaron.py), [bosonic Kondo / Rydberg](src/flowngs/models/boson_kondo.py), [1D/2D Fermi polaron](src/flowngs/models/fermi_polaron.py), [Hubbard–Holstein NGSED / TD-NGSED](src/flowngs/models/ngsed.py), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py), [helium pairs](src/flowngs/models/helium.py). |
+| [`minimizers`](src/flowngs/minimizers.py) / [`solvers`](src/flowngs/solvers.py) | Pure-JAX (`jit`+`vmap`) L-BFGS (`optax`), Riemannian Cayley–BB (`fermion_cayley_bb`), Grassmann RCG (`grassmann_rcg`), and line-searched Newton / root finding (`optimistix`/`lineax`). |
 
 Use `from flowngs.models.holstein import two_sublattice` to study competing orders. The short form `from flowngs import two_sublattice` returns the same module. Solver adapters and plotting remain small standalone modules.
 
@@ -201,9 +207,16 @@ with jax.enable_x64():
 
 Use `fermions.majorana_covariance` and `fermions.nambu_covariance` for basis changes, and `bosons.harmonic_modes` for separate position and momentum blocks. Use mode entropies directly when the spectrum is already available. Differentiating eigenvectors at degeneracies and differentiating entropy at pure occupations require care; the coupled solver uses regular coordinates instead.
 
-## Scientific scope
+## Scientific scope & API documentation
 
-The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), and [Knörzer et al. on spin–Holstein systems](https://arxiv.org/abs/2108.13730). The [Holstein implementation](src/flowngs/models/holstein/) is restricted to the homogeneous real singlet branch. Compare it to the [checkerboard and unrestricted real-space solvers](benchmarks/sublattice/README.md) and [restricted common tangent](benchmarks/filling/README.md).
+The conventions follow [Shi, Demler & Cirac on non-Gaussian states](https://arxiv.org/abs/1707.05902), [their finite-temperature method](https://arxiv.org/abs/1912.11907), [Hackl et al. on variational geometry](https://arxiv.org/abs/2004.01015), and the deterministic Gaussian/non-Gaussian literature indexed in [benchmarks/README.md](benchmarks/README.md) (Bose–Hubbard, QSK & GCS, 1+1D U(1)/SU(2) LGT, normal & superconducting parity-decoupled impurities, continuum Bose/Fermi polarons, bosonic Kondo / Rydberg central spins, and Hubbard–Holstein NGSED / TD-NGSED).
+
+Build the auto-generated API documentation site locally with MkDocs (`mkdocs-gen-files` + `mkdocstrings`):
+
+~~~sh
+uv pip install -e '.[docs]'
+.venv/bin/mkdocs build
+~~~
 
 Neural tensor networks and Rényi VMC live in a separate project. Comparisons use matching Hamiltonians, boundaries, units and observables, not a runtime dependency. A thermal Gibbs state and a Rényi optimum are not generally the same state at the same inverse temperature.
 

@@ -1,0 +1,497 @@
+"""Layer-0 lattice geometries, Bravais reciprocal grids, and tight-binding hoppings.
+
+Provides:
+  - `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
+    arbitrary d-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
+    inversion symmetry tables, adjacency matrices, Peierls-dressed hopping matrices,
+    and tight-binding dispersions.
+  - `dispersion_cubic`: d-dimensional hypercubic tight-binding dispersion.
+  - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
+  - `even_folded_chain_hopping`: even-parity folded (L+1)-site impurity-bath hopping.
+
+Layer-0 purity: imports ONLY stdlib, `numpy`, and `jax`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+import jax.numpy as jnp
+import numpy as np
+from jax import Array
+
+
+def _wrap_angle_pi(q: np.ndarray) -> np.ndarray:
+    """Wrap momentum components into (-π, π]."""
+    out = (q + np.pi) % (2.0 * np.pi) - np.pi
+    out = np.where(np.isclose(out, -np.pi, atol=1e-12), np.pi, out)
+    out = np.where(np.isclose(out, 0.0, atol=1e-12), 0.0, out)
+    return out
+
+
+@dataclass(frozen=True, eq=False)
+class PeriodicLattice:
+    """Periodic 1D, 2D (rectangular or Betts-tilted), or d-D Bravais lattice with exact BZ grid."""
+
+    name: str
+    n_sites: int
+    dim: int
+    coords: np.ndarray  # (N, dim) integer coordinates
+    q_grid: np.ndarray  # (N, dim) BZ momenta in (-π, π]^dim
+    q_idx_zero: int
+    q_idx_pi: int | None
+    q_neg_idx: np.ndarray  # (N,) mapping q -> -q
+    smallest_q_indices: tuple[int, ...]
+    bond_dirs: np.ndarray  # (n_dirs, dim) directed nearest-neighbor vectors
+    pos_bond_dirs: np.ndarray  # (n_pos, dim) positive bond vectors (e.g. +x, +y)
+    neighbors: np.ndarray  # (N, n_dirs) destination site for each directed bond
+    pos_neighbors: np.ndarray  # (N, n_pos) neighbor for +x (, +y, ...)
+    neg_neighbors: np.ndarray  # (N, n_pos) neighbor for -x (, -y, ...)
+    F_qr: Array  # (N, N) unitary DFT matrix F[q, j] = exp(-i q · r_j) / sqrt(N)
+    one_minus_cos_qd: Array  # (n_dirs, N) real 1 - cos(q · d)
+    is_dimer: bool = False  # True for single-bond 2-site dimer (1 undirected bond)
+
+    @classmethod
+    def dimer(cls) -> "PeriodicLattice":
+        """2-site 1D single-bond dimer (1 undirected bond, q ∈ {0, π})."""
+        coords = np.array([[0], [1]], dtype=np.int64)
+        q_grid = np.array([[0.0], [np.pi]], dtype=np.float64)
+        pos_bond_dirs = np.array([[1]], dtype=np.int64)
+        # Single undirected bond: periodic 1-dir bond d=+1 (wrapping 0->1 and 1->0)
+        # gives H_kin = -t (c_1† c_0 + c_0† c_1) with 1 - cos(q·1).
+        neighbors = np.array([[1], [0]], dtype=np.int64)
+        pos_neighbors = np.array([[1], [0]], dtype=np.int64)
+        neg_neighbors = np.array([[1], [0]], dtype=np.int64)
+        bond_dirs_1 = np.array([[1]], dtype=np.int64)
+        return cls._finalize(
+            name="dimer_2",
+            coords=coords,
+            q_grid=q_grid,
+            bond_dirs=bond_dirs_1,
+            pos_bond_dirs=pos_bond_dirs,
+            neighbors=neighbors,
+            pos_neighbors=pos_neighbors,
+            neg_neighbors=neg_neighbors,
+            is_dimer=True,
+        )
+
+    @classmethod
+    def chain(cls, n_sites: int) -> "PeriodicLattice":
+        """1D periodic chain of `n_sites` sites (n_sites >= 2; n_sites=2 is a 1-bond dimer)."""
+        if n_sites == 2:
+            return cls.dimer()
+        if n_sites < 2:
+            raise ValueError("Require n_sites >= 2.")
+        coords = np.arange(n_sites, dtype=np.int64)[:, None]
+        q_vals = _wrap_angle_pi(2.0 * np.pi * np.arange(n_sites, dtype=np.float64) / n_sites)
+        q_grid = q_vals[:, None]
+        bond_dirs = np.array([[1], [-1]], dtype=np.int64)
+        pos_bond_dirs = np.array([[1]], dtype=np.int64)
+        idx = np.arange(n_sites, dtype=np.int64)
+        p_nb = ((idx + 1) % n_sites)[:, None]
+        n_nb = ((idx - 1) % n_sites)[:, None]
+        neighbors = np.concatenate([p_nb, n_nb], axis=1)
+        return cls._finalize(
+            name=f"chain_{n_sites}",
+            coords=coords,
+            q_grid=q_grid,
+            bond_dirs=bond_dirs,
+            pos_bond_dirs=pos_bond_dirs,
+            neighbors=neighbors,
+            pos_neighbors=p_nb,
+            neg_neighbors=n_nb,
+        )
+
+    @classmethod
+    def from_supercell(
+        cls,
+        T1: tuple[int, int],
+        T2: tuple[int, int],
+        *,
+        name: str | None = None,
+    ) -> "PeriodicLattice":
+        """Construct an arbitrary 2D periodic Bravais cluster from integer supercell vectors."""
+        T = np.array([[T1[0], T2[0]], [T1[1], T2[1]]], dtype=np.int64)
+        det = int(T[0, 0] * T[1, 1] - T[0, 1] * T[1, 0])
+        N = abs(det)
+        if N < 2:
+            raise ValueError(f"Supercell determinant must satisfy |det| >= 2, got {det}.")
+        sign_det = 1 if det > 0 else -1
+        # Exact integer adjugate: adj(T) @ T = det * I -> (sign_det * adj(T)) @ T = N * I
+        adj = sign_det * np.array([[T[1, 1], -T[0, 1]], [-T[1, 0], T[0, 0]]], dtype=np.int64)
+
+        def canonical_key(rx: int, ry: int) -> tuple[int, int]:
+            u0 = int((adj[0, 0] * rx + adj[0, 1] * ry) % N)
+            u1 = int((adj[1, 0] * rx + adj[1, 1] * ry) % N)
+            return (u0, u1)
+
+        # Enumerate all N distinct sites in a compact integer box around origin
+        bound = max(abs(T1[0]) + abs(T2[0]), abs(T1[1]) + abs(T2[1])) + 1
+        key_to_site: dict[tuple[int, int], int] = {}
+        coords_list: list[tuple[int, int]] = []
+        # Sort candidate points by distance from origin so coordinates are clean & canonical
+        candidates = [
+            (rx, ry)
+            for rx in range(-bound, bound + 1)
+            for ry in range(-bound, bound + 1)
+        ]
+        candidates.sort(key=lambda p: (p[0] * p[0] + p[1] * p[1], p[0] < 0, p[1] < 0, p[0], p[1]))
+        for rx, ry in candidates:
+            k = canonical_key(rx, ry)
+            if k not in key_to_site:
+                key_to_site[k] = len(coords_list)
+                coords_list.append((rx, ry))
+                if len(coords_list) == N:
+                    break
+        if len(coords_list) != N:
+            raise RuntimeError(f"Failed to enumerate {N} sites for supercell {T1}, {T2}.")
+        coords = np.asarray(coords_list, dtype=np.int64)
+
+        # Build directed nearest-neighbor table for (+x, -x, +y, -y)
+        bond_dirs = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=np.int64)
+        pos_bond_dirs = np.array([[1, 0], [0, 1]], dtype=np.int64)
+        neighbors = np.zeros((N, 4), dtype=np.int64)
+        for i in range(N):
+            rx, ry = int(coords[i, 0]), int(coords[i, 1])
+            for d_idx, (dx, dy) in enumerate(bond_dirs):
+                neighbors[i, d_idx] = key_to_site[canonical_key(rx + int(dx), ry + int(dy))]
+        pos_neighbors = neighbors[:, [0, 2]]
+        neg_neighbors = neighbors[:, [1, 3]]
+
+        # Exact reciprocal momenta q = 2π (T^{-1})^T m = (2π / N) (sign_det * adj(T)^T) m
+        # Unique momenta correspond to integer m modulo T^T (i.e. B_int @ m mod N).
+        B_int = adj.T  # columns of T^{-T} * N
+        q_keys: set[tuple[int, int]] = set()
+        q_list: list[np.ndarray] = []
+        m_bound = N + 1
+        m_cands = [
+            (m0, m1)
+            for m0 in range(-m_bound, m_bound + 1)
+            for m1 in range(-m_bound, m_bound + 1)
+        ]
+        m_cands.sort(key=lambda p: (p[0] * p[0] + p[1] * p[1], p[0], p[1]))
+        for m0, m1 in m_cands:
+            num0 = int((B_int[0, 0] * m0 + B_int[0, 1] * m1) % N)
+            num1 = int((B_int[1, 0] * m0 + B_int[1, 1] * m1) % N)
+            if (num0, num1) not in q_keys:
+                q_keys.add((num0, num1))
+                q_vec = _wrap_angle_pi(2.0 * np.pi * np.array([num0, num1], dtype=np.float64) / N)
+                q_list.append(q_vec)
+                if len(q_list) == N:
+                    break
+        if len(q_list) != N:
+            raise RuntimeError(f"Failed to enumerate {N} reciprocal momenta.")
+        q_grid = np.asarray(q_list, dtype=np.float64)
+        # Canonical ordering: (0,0) first, then by |q|^2, then lexicographically
+        order = sorted(
+            range(N),
+            key=lambda idx: (
+                round(float(np.dot(q_grid[idx], q_grid[idx])), 10),
+                round(float(q_grid[idx, 0]), 10),
+                round(float(q_grid[idx, 1]), 10),
+            ),
+        )
+        q_grid = q_grid[order]
+        label = name or f"tilted_{N}_{T1[0]}_{T1[1]}_{T2[0]}_{T2[1]}"
+        return cls._finalize(
+            name=label,
+            coords=coords,
+            q_grid=q_grid,
+            bond_dirs=bond_dirs,
+            pos_bond_dirs=pos_bond_dirs,
+            neighbors=neighbors,
+            pos_neighbors=pos_neighbors,
+            neg_neighbors=neg_neighbors,
+        )
+
+    @classmethod
+    def square(cls, lx: int, ly: int) -> "PeriodicLattice":
+        """2D rectangular periodic lattice L_x × L_y."""
+        return cls.from_supercell((lx, 0), (0, ly), name=f"square_{lx}x{ly}")
+
+    @classmethod
+    def hypercube(
+        cls,
+        shape: tuple[int, ...],
+        *,
+        name: str | None = None,
+    ) -> "PeriodicLattice":
+        """Arbitrary d-dimensional periodic hypercubic lattice (1D, 2D, 3D, ...).
+
+        Orders both real-space sites and reciprocal momenta in row-major (`C`) order
+        so `hypercube(shape).dispersion(J, mu)` matches `dispersion_cubic(shape, mu, J)`
+        element-for-element.
+        """
+        dims = tuple(int(L) for L in shape)
+        if not dims or any(L < 1 for L in dims):
+            raise ValueError(f"Hypercube shape must have positive integer extents, got {shape!r}.")
+        N = math.prod(dims)
+        if N < 2:
+            raise ValueError(f"Hypercube must have at least 2 sites, got shape {shape!r}.")
+        d = len(dims)
+
+        # Row-major integer coordinates and wrapped BZ momenta
+        grids = np.meshgrid(*[np.arange(L, dtype=np.int64) for L in dims], indexing="ij")
+        coords = np.stack([g.ravel() for g in grids], axis=-1)
+
+        q_axes = [_wrap_angle_pi(2.0 * np.pi * np.arange(L, dtype=np.float64) / L) for L in dims]
+        q_grids = np.meshgrid(*q_axes, indexing="ij")
+        q_grid = np.stack([q.ravel() for q in q_grids], axis=-1)
+
+        # Directed bond vectors: (+e_0, -e_0, +e_1, -e_1, ...)
+        pos_bond_dirs = np.eye(d, dtype=np.int64)
+        bond_dirs = np.zeros((2 * d, d), dtype=np.int64)
+        for axis in range(d):
+            bond_dirs[2 * axis, axis] = 1
+            bond_dirs[2 * axis + 1, axis] = -1
+
+        # Row-major strides for O(N * d) neighbor table construction
+        strides = np.ones(d, dtype=np.int64)
+        for axis in range(d - 2, -1, -1):
+            strides[axis] = strides[axis + 1] * dims[axis + 1]
+
+        neighbors = np.zeros((N, 2 * d), dtype=np.int64)
+        for axis, L in enumerate(dims):
+            c_plus = coords.copy()
+            c_plus[:, axis] = (c_plus[:, axis] + 1) % L
+            neighbors[:, 2 * axis] = c_plus @ strides
+
+            c_minus = coords.copy()
+            c_minus[:, axis] = (c_minus[:, axis] - 1) % L
+            neighbors[:, 2 * axis + 1] = c_minus @ strides
+
+        pos_neighbors = neighbors[:, 0::2]
+        neg_neighbors = neighbors[:, 1::2]
+        label = name or ("hypercube_" + "x".join(str(L) for L in dims))
+        return cls._finalize(
+            name=label,
+            coords=coords,
+            q_grid=q_grid,
+            bond_dirs=bond_dirs,
+            pos_bond_dirs=pos_bond_dirs,
+            neighbors=neighbors,
+            pos_neighbors=pos_neighbors,
+            neg_neighbors=neg_neighbors,
+        )
+
+    @classmethod
+    def tilted_8(cls) -> "PeriodicLattice":
+        """8-site tilted 2√2 × 2√2 Betts square cluster (T1=(2,2), T2=(2,-2); 2101.03495 Fig. 5)."""
+        return cls.from_supercell((2, 2), (2, -2), name="tilted_8")
+
+    @classmethod
+    def tilted_10(cls) -> "PeriodicLattice":
+        """10-site tilted √10 × √10 Betts square cluster (T1=(3,1), T2=(-1,3); closed shell at half filling)."""
+        return cls.from_supercell((3, 1), (-1, 3), name="tilted_10")
+
+    @classmethod
+    def _finalize(
+        cls,
+        *,
+        name: str,
+        coords: np.ndarray,
+        q_grid: np.ndarray,
+        bond_dirs: np.ndarray,
+        pos_bond_dirs: np.ndarray,
+        neighbors: np.ndarray,
+        pos_neighbors: np.ndarray,
+        neg_neighbors: np.ndarray,
+        is_dimer: bool = False,
+    ) -> "PeriodicLattice":
+        N, dim = coords.shape
+        # Locate q = 0 and q = (π, ..., π)
+        norms = np.linalg.norm(q_grid, axis=1)
+        q_idx_zero = int(np.argmin(norms))
+        if norms[q_idx_zero] > 1e-10:
+            raise RuntimeError("Reciprocal grid missing q = 0.")
+
+        pi_vec = np.full(dim, np.pi, dtype=np.float64)
+        pi_dists = np.linalg.norm(_wrap_angle_pi(q_grid - pi_vec[None, :]), axis=1)
+        q_idx_pi = int(np.argmin(pi_dists)) if float(np.min(pi_dists)) < 1e-10 else None
+
+        # Exact q -> -q permutation
+        q_neg_idx = np.zeros(N, dtype=np.int64)
+        for i in range(N):
+            neg_q = _wrap_angle_pi(-q_grid[i])
+            dists = np.linalg.norm(_wrap_angle_pi(q_grid - neg_q[None, :]), axis=1)
+            j = int(np.argmin(dists))
+            if dists[j] > 1e-10:
+                raise RuntimeError(f"Reciprocal grid not inversion symmetric for q={q_grid[i]}.")
+            q_neg_idx[i] = j
+
+        # Smallest nonzero |q| shell (for Ornstein-Zernike correlation length)
+        nonzero = [i for i in range(N) if i != q_idx_zero]
+        if nonzero:
+            min_norm = min(float(norms[i]) for i in nonzero)
+            smallest_q = tuple(i for i in nonzero if abs(float(norms[i]) - min_norm) < 1e-8)
+        else:
+            smallest_q = ()
+
+        # Unitary DFT matrix F[q, j] = exp(-i q · r_j) / sqrt(N)
+        phases = q_grid @ coords.T  # (N, N)
+        F_np = np.exp(-1j * phases) / math.sqrt(N)
+        if float(np.max(np.abs(F_np @ F_np.conj().T - np.eye(N)))) > 1e-11:
+            raise RuntimeError(f"Fourier matrix is not unitary for lattice {name}.")
+
+        # 1 - cos(q · d) for every directed bond vector d
+        qd = bond_dirs.astype(np.float64) @ q_grid.T  # (n_dirs, N)
+        one_minus_cos = 1.0 - np.cos(qd)
+
+        return cls(
+            name=name,
+            n_sites=N,
+            dim=dim,
+            coords=coords,
+            q_grid=q_grid,
+            q_idx_zero=q_idx_zero,
+            q_idx_pi=q_idx_pi,
+            q_neg_idx=q_neg_idx,
+            smallest_q_indices=smallest_q,
+            bond_dirs=bond_dirs,
+            pos_bond_dirs=pos_bond_dirs,
+            neighbors=neighbors,
+            pos_neighbors=pos_neighbors,
+            neg_neighbors=neg_neighbors,
+            F_qr=jnp.asarray(F_np, dtype=jnp.complex128),
+            one_minus_cos_qd=jnp.asarray(one_minus_cos, dtype=jnp.float64),
+            is_dimer=is_dimer,
+        )
+
+    def peierls_factors(self, A_vec: Array | None = None) -> Array:
+        """Return exp(i A · d) for each directed bond d of shape `(n_dirs,)`."""
+        n_dirs = self.bond_dirs.shape[0]
+        if A_vec is None:
+            return jnp.ones((n_dirs,), dtype=jnp.complex128)
+        A_arr = jnp.asarray(A_vec, dtype=jnp.float64)
+        if A_arr.ndim == 0:
+            A_arr = jnp.full((self.dim,), A_arr)
+        dots = jnp.asarray(self.bond_dirs, dtype=jnp.float64) @ A_arr
+        return jnp.exp(1j * dots)
+
+    def adjacency_matrix(self, dtype=jnp.float64) -> Array:
+        """Build `(N, N)` symmetric nearest-neighbor adjacency matrix."""
+        N = self.n_sites
+        adj = jnp.zeros((N, N), dtype=dtype)
+        one = jnp.asarray(1.0, dtype=dtype)
+        if self.is_dimer:
+            return adj.at[1, 0].set(one).at[0, 1].set(one)
+        src = jnp.arange(N, dtype=jnp.int32)
+        for d_idx in range(self.bond_dirs.shape[0]):
+            dst = jnp.asarray(self.neighbors[:, d_idx], dtype=jnp.int32)
+            adj = adj.at[dst, src].add(one)
+        return adj
+
+    def hopping_matrix(
+        self,
+        t: float | Array = 1.0,
+        A_vec: Array | None = None,
+        dtype=None,
+    ) -> Array:
+        """Build Hermitian `(N, N)` nearest-neighbor hopping matrix `t_{dst, src} = -∑_d t_d e^{i A·d}`.
+
+        Accepts either a scalar hopping `t` or a per-direction array of shape `(n_dirs,)`.
+        Returns a real symmetric matrix when `A_vec is None` (and `t` is real), and a complex
+        Hermitian matrix when `A_vec` is provided.
+        """
+        N = self.n_sites
+        n_dirs = self.bond_dirs.shape[0]
+        t_arr = jnp.asarray(t)
+        if t_arr.ndim == 0:
+            t_dirs = jnp.full((n_dirs,), t_arr)
+        elif t_arr.shape == (n_dirs,):
+            t_dirs = t_arr
+        else:
+            raise ValueError(
+                f"Expected scalar hopping t or array of shape ({n_dirs},), got {t_arr.shape}."
+            )
+
+        if A_vec is None:
+            out_dtype = jnp.result_type(t_dirs, jnp.float64) if dtype is None else dtype
+            amps = (-t_dirs).astype(out_dtype)
+        else:
+            pf = self.peierls_factors(A_vec)
+            out_dtype = jnp.result_type(t_dirs, pf, jnp.complex128) if dtype is None else dtype
+            amps = (-t_dirs * pf).astype(out_dtype)
+
+        t_mat = jnp.zeros((N, N), dtype=out_dtype)
+        if self.is_dimer:
+            amp = amps[0]
+            return t_mat.at[1, 0].set(amp).at[0, 1].set(jnp.conj(amp))
+
+        src = jnp.arange(N, dtype=jnp.int32)
+        for d_idx in range(n_dirs):
+            dst = jnp.asarray(self.neighbors[:, d_idx], dtype=jnp.int32)
+            t_mat = t_mat.at[dst, src].add(amps[d_idx])
+        return t_mat
+
+    def dispersion(self, J: float | Array = 1.0, mu: float | Array = 0.0) -> Array:
+        """Tight-binding dispersion ε(q) = -2 J ∑_α cos(q · d_α) - μ on `self.q_grid`.
+
+        For the single-bond 2-site dimer (`is_dimer=True`), returns `-J cos(q) - μ`,
+        matching the eigenvalues of `hopping_matrix(J) - mu * I`.
+        """
+        qd = self.bond_dirs.astype(np.float64) @ self.q_grid.T  # (n_dirs, N)
+        cos_sum = jnp.asarray(np.sum(np.cos(qd), axis=0), dtype=jnp.float64)
+        return -jnp.asarray(J) * cos_sum - jnp.asarray(mu)
+
+    def momentum_to_real_matrix(self, v_q: Array) -> Array:
+        """Convert inversion-even momentum spectrum v_q to real symmetric `(N, N)` matrix."""
+        F = jnp.asarray(self.F_qr, dtype=jnp.complex128)
+        return jnp.real(jnp.einsum("qi,q,qj->ij", F.conj(), v_q, F))
+
+    def real_to_momentum_corr(self, C_ij: Array) -> Array:
+        """Return structure factor (1/N) ∑_{i,j} exp(i q·(r_i - r_j)) C_{ij} of shape `(N,)`."""
+        F = jnp.asarray(self.F_qr, dtype=jnp.complex128)
+        return jnp.real(jnp.einsum("qi,ij,qj->q", F.conj(), C_ij, F))
+
+    def symmetrize_q(self, arr_q: Array) -> Array:
+        """Enforce exact inversion symmetry f_q = f_{-q} along axis 0."""
+        idx = jnp.asarray(self.q_neg_idx, dtype=jnp.int32)
+        return 0.5 * (arr_q + arr_q[idx])
+
+
+def dispersion_cubic(
+    shape: tuple[int, ...],
+    mu: float = 0.0,
+    J: float = 1.0,
+    *,
+    dtype=jnp.float64,
+) -> Array:
+    """Non-interacting d-dimensional hypercubic dispersion ε_k = -2 J ∑_d cos(2π k_d / N_d) - μ."""
+    eps = np.full(shape, -mu, dtype=np.float64)
+    for axis, L in enumerate(shape):
+        k_axis = 2.0 * np.pi * np.arange(L) / L
+        view = [1] * len(shape)
+        view[axis] = L
+        eps = eps - 2.0 * J * np.cos(k_axis).reshape(view)
+    return jnp.asarray(eps.ravel(), dtype=dtype)
+
+
+def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
+    """Build `(N, N)` open-boundary tridiagonal nearest-neighbor hopping matrix with `-t` on ±1 diagonals."""
+    if N < 1:
+        raise ValueError(f"Require N >= 1, got {N}.")
+    if N == 1:
+        return jnp.zeros((1, 1), dtype=dtype)
+    off = jnp.full((N - 1,), -jnp.asarray(t, dtype=dtype), dtype=dtype)
+    return jnp.diag(off, k=1) + jnp.diag(off, k=-1)
+
+
+def even_folded_chain_hopping(L: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
+    """Build `(L + 1, L + 1)` even-parity folded bath hopping (`h[0,1] = -√2 t`, `h[l,l+1] = -t`)."""
+    if L < 0:
+        raise ValueError(f"Require L >= 0, got {L}.")
+    if L == 0:
+        return jnp.zeros((1, 1), dtype=dtype)
+    t_arr = jnp.asarray(t, dtype=dtype)
+    off = jnp.full((L,), -t_arr, dtype=dtype).at[0].set(-math.sqrt(2.0) * t_arr)
+    return jnp.diag(off, k=1) + jnp.diag(off, k=-1)
+
+
+__all__ = [
+    "PeriodicLattice",
+    "dispersion_cubic",
+    "even_folded_chain_hopping",
+    "open_chain_hopping",
+]

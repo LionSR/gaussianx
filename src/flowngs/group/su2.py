@@ -1,0 +1,242 @@
+"""SU(2) spin-S representations, quaternion charts, and pure/thermal twisted characters.
+
+Supports arbitrary spin S ∈ {1/2, 1, 3/2, ...} using ONLY 2×2 SU(2) matrices:
+- Pure states |S, -S⟩ use the division-free homogeneous Gauss–BCH polynomial
+  ((g e^{ε₁ P₁/2} e^{ε₂ P₂/2})_{11})^{2S}.
+- Cartan–Gibbs thermal states ρ₀(λ) ∝ exp(λ S_z) use the branch-cut-free
+  Chebyshev recurrence U_{2S}(x), U'_{2S}(x), U''_{2S}(x) at x = ½ Tr(e^{λ σ_z/2} g),
+  exact even at x = ±1 and O(S) per evaluation.
+"""
+
+import jax
+import jax.numpy as jnp
+from jax import Array
+
+
+def _paulis(dtype=jnp.complex128) -> tuple[Array, Array, Array]:
+    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=dtype)
+    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=dtype)
+    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=dtype)
+    return sx, sy, sz
+
+
+def quat_to_su2(q: Array) -> Array:
+    """Convert unit quaternion q = (w, x, y, z) to SU(2) matrix w I + i (x σ_x + y σ_y + z σ_z).
+
+    Supports arbitrary leading batch axes (..., 4) -> (..., 2, 2).
+    """
+    q = jnp.asarray(q)
+    w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
+    u00 = w + 1j * z
+    u01 = y + 1j * x
+    u10 = -y + 1j * x
+    u11 = w - 1j * z
+    return jnp.stack(
+        [jnp.stack([u00, u01], axis=-1), jnp.stack([u10, u11], axis=-1)], axis=-2
+    )
+
+
+def su2_to_quat(u: Array) -> Array:
+    """Inverse of `quat_to_su2`: (..., 2, 2) SU(2) matrix -> (..., 4) real quaternion."""
+    w = 0.5 * (u[..., 0, 0] + u[..., 1, 1]).real
+    z = 0.5 * (u[..., 0, 0] - u[..., 1, 1]).imag
+    x = 0.5 * (u[..., 0, 1] + u[..., 1, 0]).imag
+    y = 0.5 * (u[..., 0, 1] - u[..., 1, 0]).real
+    return jnp.stack([w, x, y, z], axis=-1)
+
+
+def su2_to_so3(u: Array) -> Array:
+    """Return R ∈ SO(3) such that u† S_a u = ∑_b R[a, b] S_b (supports batch axes)."""
+    sx, sy, sz = _paulis(jnp.result_type(u, 1j))
+    paulis = jnp.stack([sx, sy, sz], axis=0)  # (3, 2, 2)
+    uh = jnp.swapaxes(u.conj(), -1, -2)
+    # rot[..., a, i, j] = (u† σ_a u)_{ij}
+    rot = jnp.einsum("...ij,ajk,...kl->...ail", uh, paulis, u)
+    return 0.5 * jnp.einsum("...aij,bji->...ab", rot, paulis).real
+
+
+def quat_to_so3(q: Array) -> Array:
+    """Return R ∈ SO(3) such that u(q)† S_a u(q) = ∑_b R[a, b] S_b."""
+    return su2_to_so3(quat_to_su2(q))
+
+
+def euler_to_su2(theta: Array, phi: Array, psi: Array | None = None) -> Array:
+    """Standard ZYZ SU(2) rotation exp(-i φ S_z) exp(-i θ S_y) exp(-i ψ S_z).
+
+    With ψ = 0, u(θ, φ) |S, -S⟩ has Bloch vector -(sin θ cos φ, sin θ sin φ, cos θ)
+    or u(θ, φ) |S, +S⟩ has Bloch vector +(sin θ cos φ, sin θ sin φ, cos θ).
+    """
+    c = jnp.cos(0.5 * theta)
+    s = jnp.sin(0.5 * theta)
+    ep = jnp.exp(-0.5j * phi)
+    em = jnp.exp(0.5j * phi)
+    u = jnp.stack(
+        [jnp.stack([ep * c, -ep * s], axis=-1), jnp.stack([em * s, em * c], axis=-1)],
+        axis=-2,
+    )
+    if psi is not None:
+        ez = jnp.stack([jnp.exp(-0.5j * psi), jnp.exp(0.5j * psi)], axis=-1)
+        u = u * ez[..., None, :]
+    return u
+
+
+def spin_matrices(S: float) -> tuple[Array, Array, Array, Array, Array]:
+    """Exact (2S+1)×(2S+1) spin-S matrices (Sx, Sy, Sz, S+, S-) in |S, +S⟩…|S, -S⟩ order."""
+    d = int(round(2 * S + 1))
+    ms = jnp.array([S - k for k in range(d)], dtype=jnp.float64)
+    Sz = jnp.diag(ms).astype(jnp.complex128)
+    m_low = ms[1:]
+    off = jnp.sqrt(S * (S + 1.0) - m_low * (m_low + 1.0))
+    Sp = jnp.diag(off, k=1).astype(jnp.complex128)
+    Sm = Sp.conj().T
+    Sx = 0.5 * (Sp + Sm)
+    Sy = -0.5j * (Sp - Sm)
+    return Sx, Sy, Sz, Sp, Sm
+
+
+def su2_to_spin_S(u2: Array, S: float) -> Array:
+    """Lift a 2×2 SU(2) matrix to the (2S+1)-dimensional spin-S unitary representation."""
+    d = int(round(2 * S + 1))
+    if d == 2:
+        return jnp.asarray(u2, dtype=jnp.complex128)
+    q = su2_to_quat(u2)
+    a0, v = q[0], q[1:]
+    norm_v = jnp.linalg.norm(v)
+    small = norm_v < 1e-14
+    safe_n = jnp.where(small, 1.0, norm_v)
+    theta = 2.0 * jnp.arctan2(norm_v, a0)
+    axis = jnp.where(small, jnp.array([0.0, 0.0, 1.0]), v / safe_n)
+    Sx, Sy, Sz, _, _ = spin_matrices(S)
+    gen = axis[0] * Sx + axis[1] * Sy + axis[2] * Sz
+    w, V = jnp.linalg.eigh(gen)
+    unitary = (V * jnp.exp(1j * theta * w)[None, :]) @ V.conj().T
+    sign = jnp.where(a0 >= 0, 1.0, (-1.0) ** int(round(2 * S)))
+    return jnp.where(small, sign * jnp.eye(d, dtype=jnp.complex128), unitary)
+
+
+def chebyshev_U_and_derivs(n: int, x: Array) -> tuple[Array, Array, Array]:
+    """Branch-cut-free Chebyshev polynomial U_n(x), U'_n(x), U''_n(x) for static n = 2S."""
+    if n == 0:
+        z = jnp.zeros_like(x)
+        return jnp.ones_like(x), z, z
+    u_prev = jnp.ones_like(x)
+    u_curr = 2.0 * x
+    du_prev = jnp.zeros_like(x)
+    du_curr = jnp.full_like(x, 2.0)
+    d2u_prev = jnp.zeros_like(x)
+    d2u_curr = jnp.zeros_like(x)
+    for _ in range(2, n + 1):
+        u_next = 2.0 * x * u_curr - u_prev
+        du_next = 2.0 * u_curr + 2.0 * x * du_curr - du_prev
+        d2u_next = 4.0 * du_curr + 2.0 * x * d2u_curr - d2u_prev
+        u_prev, u_curr = u_curr, u_next
+        du_prev, du_curr = du_curr, du_next
+        d2u_prev, d2u_curr = d2u_curr, d2u_next
+    return u_curr, du_curr, d2u_curr
+
+
+def _op_pauli_2x2(op: str | Array, dtype) -> Array:
+    if not isinstance(op, str):
+        return jnp.asarray(op, dtype=dtype)
+    sx, sy, sz = _paulis(dtype)
+    if op == "x":
+        return sx
+    if op == "y":
+        return sy
+    if op == "z":
+        return sz
+    if op == "+":
+        return sx + 1j * sy
+    if op == "-":
+        return sx - 1j * sy
+    raise ValueError(f"Unknown SU(2) operator symbol: {op!r}")
+
+
+def su2_single_site_twisted(
+    u2: Array,
+    theta: Array,
+    S: float = 0.5,
+    lam: Array | None = None,
+    ops: tuple[str | Array, ...] = (),
+) -> Array:
+    """Exact single-site expectation Tr(ρ_ref e^{i θ S_z} op₁⋯op_k) using 2×2 matrices.
+
+    Here ρ_ref = u₂ ρ₀(λ) u₂† where ρ₀(None) = |S, -S⟩⟨S, -S| (pure lowest-weight
+    coherent reference) and ρ₀(λ) = exp(λ S_z) / Z_S(λ) (Cartan–Gibbs thermal).
+    Supports batch axes on (u2, theta, lam) and k ∈ {0, 1, 2} insertions from
+    {'x', 'y', 'z', '+', '-'}.
+    """
+    n2s = int(round(2 * S))
+    cdtype = jnp.result_type(u2, theta, 1j)
+    u2 = jnp.asarray(u2, dtype=cdtype)
+    theta = jnp.asarray(theta, dtype=cdtype)
+    uh = jnp.swapaxes(u2.conj(), -1, -2)
+
+    # g = u2† diag(e^{i θ/2}, e^{-i θ/2}) u2
+    tw_diag = jnp.stack([jnp.exp(0.5j * theta), jnp.exp(-0.5j * theta)], axis=-1)
+    g = uh @ (tw_diag[..., :, None] * u2)
+
+    P_rot = [uh @ _op_pauli_2x2(o, cdtype) @ u2 for o in ops]
+
+    if lam is None:
+        d0 = g[..., 1, 1]
+        if len(ops) == 0:
+            return d0**n2s
+        if len(ops) == 1:
+            d1 = 0.5 * (g @ P_rot[0])[..., 1, 1]
+            return n2s * (d0 ** (n2s - 1)) * d1
+        if len(ops) == 2:
+            d1 = 0.5 * (g @ P_rot[0])[..., 1, 1]
+            d2 = 0.5 * (g @ P_rot[1])[..., 1, 1]
+            d12 = 0.25 * (g @ P_rot[0] @ P_rot[1])[..., 1, 1]
+            term1 = (
+                n2s * (n2s - 1) * (d0 ** (n2s - 2)) * d1 * d2
+                if n2s >= 2
+                else jnp.zeros_like(d0)
+            )
+            term2 = n2s * (d0 ** (n2s - 1)) * d12
+            return term1 + term2
+        raise ValueError("su2_single_site_twisted supports up to 2 same-site operators.")
+
+    lam_r = jnp.asarray(lam)
+    d_lam = jnp.stack([jnp.exp(0.5 * lam_r), jnp.exp(-0.5 * lam_r)], axis=-1).astype(cdtype)
+    h = d_lam[..., :, None] * g
+    Z = chebyshev_U_and_derivs(n2s, jnp.cosh(0.5 * lam_r))[0].astype(cdtype)
+    x = 0.5 * (h[..., 0, 0] + h[..., 1, 1])
+    U0, U1, U2 = chebyshev_U_and_derivs(n2s, x)
+    if len(ops) == 0:
+        return U0 / Z
+    if len(ops) == 1:
+        hp = h @ P_rot[0]
+        t1 = 0.25 * (hp[..., 0, 0] + hp[..., 1, 1])
+        return (U1 * t1) / Z
+    if len(ops) == 2:
+        hp0 = h @ P_rot[0]
+        hp1 = h @ P_rot[1]
+        hp01 = hp0 @ P_rot[1]
+        t1 = 0.25 * (hp0[..., 0, 0] + hp0[..., 1, 1])
+        t2 = 0.25 * (hp1[..., 0, 0] + hp1[..., 1, 1])
+        t12 = 0.125 * (hp01[..., 0, 0] + hp01[..., 1, 1])
+        return (U2 * t1 * t2 + U1 * t12) / Z
+    raise ValueError("su2_single_site_twisted supports up to 2 same-site operators.")
+
+
+def su2_entropy_and_moments(S: float, lam: Array) -> tuple[Array, Array, Array]:
+    """Return (entropy_total, mean_Sz, var_Sz) for Cartan–Gibbs ρ₀(λ) ∝ exp(λ S_z).
+
+    All three quantities are exact, overflow-free, and smooth at λ = 0.
+    """
+    d = int(round(2 * S + 1))
+    ms = jnp.array([S - k for k in range(d)], dtype=lam.dtype)
+    x = lam[..., None] * ms
+    lse = jax.scipy.special.logsumexp(x, axis=-1)
+    w = jnp.exp(x - lse[..., None])
+    mu = jnp.sum(w * ms, axis=-1)
+    var = jnp.sum(w * (ms - mu[..., None]) ** 2, axis=-1)
+    entropy = jnp.sum(lse - lam * mu)
+    return entropy, mu, var
+
+
+def su2_entropy(S: float, lam: Array) -> Array:
+    """Exact von Neumann entropy (nats) of Cartan–Gibbs SU(2)^N reference."""
+    return su2_entropy_and_moments(S, lam)[0]

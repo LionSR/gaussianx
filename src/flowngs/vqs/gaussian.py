@@ -6,9 +6,201 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..gaussian import bosons, fermions, overlap
+from .._state import VariationalState
+from ..gaussian import boson_twist, bosons, fermion_twist, fermions, overlap
 from ..gaussian.position import PositionKernel
+from ..geometry import TangentGeometry
 from ._base import _EnergyState, _gradient, boson_fields, fermion_field
+
+
+def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
+    """Contract a structured bosonic `OperatorWord` on a coherent or Gaussian state."""
+    kind = word.kind
+    N = Delta_R.shape[-1] // 2
+    is_coherent = Gamma_b is None
+
+    if kind == "boson_quadrature_linear":
+        f = word.coeff
+        if word.twist is None:
+            return jnp.sum(f * Delta_R)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        return boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, f[None, :])
+
+    if kind == "boson_creation":
+        g = word.coeff
+        if word.twist is None:
+            dx, dp = jnp.split(Delta_R, 2)
+            return jnp.sum(jnp.real(g) * dx + jnp.imag(g) * dp)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        row = jnp.concatenate([jnp.real(g), jnp.imag(g)])[None, :]
+        return boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, row)
+
+    if kind == "boson_quadrature":
+        h = word.coeff
+        if word.twist is None:
+            tr = jnp.trace(h) if is_coherent else jnp.sum(h * Gamma_b)
+            return 0.25 * (Delta_R @ h @ Delta_R + tr)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        dtype = jnp.result_type(h, Delta_R)
+        I2 = jnp.eye(2 * N, dtype=dtype)
+        rows = jnp.stack([I2, jnp.asarray(h, dtype=dtype)], axis=1)
+        return 0.25 * jnp.sum(boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, rows))
+
+    if kind == "boson_hopping":
+        H = word.coeff
+        if word.twist is None:
+            dx, dp = jnp.split(Delta_R, 2)
+            alpha = 0.5 * (dx + 1j * dp)
+            if is_coherent:
+                return jnp.vdot(alpha, H @ alpha)
+            Gxx, Gpp = Gamma_b[:N, :N], Gamma_b[N:, N:]
+            Gxp, Gpx = Gamma_b[:N, N:], Gamma_b[N:, :N]
+            rho = (
+                0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
+                - 0.5 * jnp.eye(N, dtype=Gamma_b.dtype)
+                + jnp.outer(jnp.conj(alpha), alpha)
+            )
+            return jnp.sum(H * rho)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        cdtype = jnp.result_type(H, Delta_R, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_bd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_b = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_Hb = jnp.asarray(H, dtype=cdtype) @ rows_b
+        rows = jnp.stack([rows_bd, rows_Hb], axis=1)
+        return jnp.sum(boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, rows))
+
+    if kind == "boson_hopping_twisted_matrix":
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        cdtype = jnp.result_type(word.coeff, Delta_R, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_bd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_b = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        idx = jnp.arange(N)
+        ig, jg = jnp.meshgrid(idx, idx, indexing="ij")
+
+        def eval_ij(i, j):
+            r = jnp.stack([rows_bd[i], rows_b[j]], axis=0)
+            return word.coeff[i, j] * boson_twist.boson_twisted_expect(
+                Delta_R, Gb, word.twist[i, j], r
+            )
+
+        return jnp.sum(jax.vmap(eval_ij)(ig.ravel(), jg.ravel()))
+
+    if kind in ("boson_quartic_normal", "boson_density_density"):
+        W = word.coeff
+        dx, dp = jnp.split(Delta_R, 2)
+        if is_coherent:
+            a2 = 0.25 * (dx * dx + dp * dp)
+            val = 0.5 * jnp.sum(W * jnp.outer(a2, a2))
+            if kind == "boson_density_density":
+                val = val + 0.5 * jnp.sum(jnp.diagonal(W) * a2)
+            return val
+        alpha = 0.5 * (dx + 1j * dp)
+        Gxx, Gpp = Gamma_b[:N, :N], Gamma_b[N:, N:]
+        Gxp, Gpx = Gamma_b[:N, N:], Gamma_b[N:, :N]
+        rho = (
+            0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
+            - 0.5 * jnp.eye(N, dtype=Gamma_b.dtype)
+            + jnp.outer(jnp.conj(alpha), alpha)
+        )
+        kap = 0.25 * (Gxx - Gpp + 1j * (Gxp + Gpx)) + jnp.outer(alpha, alpha)
+        n_vec = jnp.real(jnp.diagonal(rho))
+        a2 = alpha.real**2 + alpha.imag**2
+        abs2_rho = rho.real**2 + rho.imag**2
+        abs2_kap = kap.real**2 + kap.imag**2
+        q_ij = jnp.outer(n_vec, n_vec) + abs2_rho + abs2_kap - 2.0 * jnp.outer(a2, a2)
+        val = 0.5 * jnp.sum(W * q_ij)
+        if kind == "boson_density_density":
+            val = val + 0.5 * jnp.sum(jnp.diagonal(W) * n_vec)
+        return val
+
+    raise ValueError(f"Unsupported bosonic OperatorWord kind {kind!r}.")
+
+
+def _contract_fermion_word(Gamma_f: Array, word) -> Array:
+    """Contract a structured fermionic `OperatorWord` on a pure or thermal `FermionGaussian`."""
+    kind = word.kind
+    N = Gamma_f.shape[-1] // 2
+
+    if kind == "fermion_hopping":
+        M = word.coeff
+        if word.twist is None:
+            return jnp.sum(M * Gamma_f[N:, N:])
+        cdtype = jnp.result_type(Gamma_f, M, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        T = fermion_twist.fermion_twisted_2pt(
+            Gamma_f, word.twist, rows_cd, rows_c, is_majorana=False
+        )
+        return jnp.sum(M * T)
+
+    if kind == "fermion_hopping_twisted_matrix":
+        Gamma_m = fermions.majorana_covariance(Gamma_f)
+        cdtype = jnp.result_type(Gamma_m, word.coeff, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        idx = jnp.arange(N)
+        ig, jg = jnp.meshgrid(idx, idx, indexing="ij")
+
+        def eval_ij(i, j):
+            r = jnp.stack([rows_cd[i], rows_c[j]], axis=0)
+            return word.coeff[i, j] * fermion_twist.fermion_twisted_expect(
+                Gamma_m, word.twist[i, j], r, is_majorana=True
+            )
+
+        return jnp.sum(jax.vmap(eval_ij)(ig.ravel(), jg.ravel()))
+
+    if kind == "fermion_pairing":
+        Delta = word.coeff
+        if word.twist is None:
+            return 0.5 * (
+                jnp.sum(Delta * Gamma_f[N:, :N])
+                + jnp.sum(jnp.conj(Delta) * Gamma_f[:N, N:].T)
+            )
+        cdtype = jnp.result_type(Gamma_f, Delta, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_all = jnp.concatenate([rows_c, rows_cd], axis=0)
+        T_all = fermion_twist.fermion_twisted_2pt(
+            Gamma_f, word.twist, rows_all, rows_all, is_majorana=False
+        )
+        return 0.5 * (
+            jnp.sum(Delta * T_all[N:, N:])
+            + jnp.sum(jnp.conj(Delta) * T_all[:N, :N].T)
+        )
+
+    if kind == "fermion_nambu":
+        h_f = word.coeff
+        if word.twist is None:
+            return 0.5 * (jnp.trace(h_f) - jnp.sum(h_f * Gamma_f.T))
+        cdtype = jnp.result_type(Gamma_f, h_f, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_left = jnp.concatenate([rows_cd, rows_c], axis=0)
+        rows_right = jnp.concatenate([rows_c, rows_cd], axis=0)
+        T = fermion_twist.fermion_twisted_2pt(
+            Gamma_f, word.twist, rows_left, rows_right, is_majorana=False
+        )
+        return 0.5 * jnp.sum(h_f * T)
+
+    if kind == "fermion_density_density":
+        V = word.coeff
+        offset = word.aux
+        c_cd = Gamma_f[:N, :N]
+        c_c = Gamma_f[:N, N:]
+        cd_cd = Gamma_f[N:, :N]
+        cd_c = Gamma_f[N:, N:]
+        n_vec = jnp.diagonal(cd_c)
+        q = n_vec if offset is None else (n_vec + offset)
+        QQ = jnp.outer(q, q) + cd_c * c_cd - cd_cd * c_c
+        return 0.5 * jnp.sum(V * QQ)
+
+    raise ValueError(f"Unsupported fermionic OperatorWord kind {kind!r}.")
 
 
 @jax.tree_util.register_dataclass
@@ -37,11 +229,35 @@ class Coherent(_EnergyState):
         x, p = jnp.split(grad.Delta_R, 2)
         return value, Coherent(2 * jnp.concatenate((p, -x)))
 
+    def _project(self, grad, *, real_time):
+        if real_time:
+            x, p = jnp.split(grad.Delta_R, 2)
+            return Coherent(2 * jnp.concatenate((p, -x)))
+        return Coherent(-2 * grad.Delta_R)
+
     def real_time_rhs(self, H):
         return self._energy_and_velocity(H)[1]
 
     def imaginary_time_rhs(self, H, T=None):
         return Coherent(-2 * jax.grad(H.energy)(self).Delta_R)
+
+    def contract_terms(self, word):
+        return _contract_boson_word(self.Delta_R, None, word)
+
+    def tangent_geometry(self) -> TangentGeometry:
+        """Exact Kähler metric g = I/2 and symplectic form ω = σ/2 in (x, p) coordinates."""
+        m = self.Delta_R.size
+        n = m // 2
+        dtype = self.Delta_R.dtype
+        eye_n = jnp.eye(n, dtype=dtype)
+        z = jnp.zeros((n, n), dtype=dtype)
+        sigma = jnp.block([[z, eye_n], [-eye_n, z]])
+        return TangentGeometry(g=0.5 * jnp.eye(m, dtype=dtype), omega=0.5 * sigma)
+
+    def berry_connection(self) -> Array:
+        """Symmetric-gauge Berry connection A_μ = i⟨ψ|∂_μψ⟩ = (p, -x) / 4."""
+        x, p = jnp.split(self.Delta_R, 2)
+        return 0.25 * jnp.concatenate((p, -x))
 
 
 @jax.tree_util.register_dataclass
@@ -56,6 +272,21 @@ class BosonGaussian(_EnergyState):
     @classmethod
     def vacuum(cls, N_b):
         return cls(jnp.zeros(2 * N_b), jnp.eye(2 * N_b))
+
+    @classmethod
+    def coherent(cls, alpha: Array):
+        """Pure coherent state |α⟩ with displacement Δ_R = (2 Re α, 2 Im α) and Γ_b = I."""
+        a = jnp.atleast_1d(jnp.asarray(alpha))
+        Delta_R = jnp.concatenate([2.0 * a.real, 2.0 * a.imag])
+        return cls(Delta_R, jnp.eye(2 * a.size, dtype=Delta_R.dtype))
+
+    @classmethod
+    def thermal(cls, Omega_b: Array, Delta_R: Array | None = None):
+        """Gaussian thermal state with dimensionless generator Rᵀ Ω_b R / 4 (NOTATION.md)."""
+        Gamma_b = bosons.thermal_covariance(Omega_b)
+        if Delta_R is None:
+            Delta_R = jnp.zeros(Gamma_b.shape[-1], dtype=Gamma_b.dtype)
+        return cls(Delta_R, Gamma_b)
 
     @jax.jit
     def is_mixed_interior(self):
@@ -80,6 +311,17 @@ class BosonGaussian(_EnergyState):
 
         return boson_fields(_gradient(self, H, T))
 
+    def _project(self, grad, *, real_time):
+        h_Delta, h_b = boson_fields(grad)
+        if real_time:
+            x, p = jnp.split(h_Delta, 2)
+            return BosonGaussian(
+                jnp.concatenate((p, -x)), bosons.real_time_rhs(self.Gamma_b, h_b)
+            )
+        return BosonGaussian(
+            -self.Gamma_b @ h_Delta, bosons.imaginary_time_rhs(self.Gamma_b, h_b)
+        )
+
     def real_time_rhs(self, H):
         h_Delta, h_b = self._energy_fields(H, None)
         x, p = jnp.split(h_Delta, 2)
@@ -93,6 +335,9 @@ class BosonGaussian(_EnergyState):
             -self.Gamma_b @ h_Delta, bosons.imaginary_time_rhs(self.Gamma_b, Omega_MF)
         )
 
+    def contract_terms(self, word):
+        return _contract_boson_word(self.Delta_R, self.Gamma_b, word)
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -102,14 +347,71 @@ class FermionGaussian(_EnergyState):
     sector = "fermion"
     Gamma_f: Array
 
+    @classmethod
+    def vacuum(cls, N_f: int, *, dtype=jnp.float64):
+        """Fermion vacuum |0⟩ with Γ_f = diag(I, 0)."""
+        return cls(fermions.normal_covariance(jnp.zeros((N_f, N_f), dtype=dtype)))
+
+    @classmethod
+    def from_density(cls, C: Array):
+        """Number-conserving Gaussian state from one-body density matrix C_ij = ⟨c_i† c_j⟩."""
+        return cls(fermions.normal_covariance(C))
+
+    @classmethod
+    def fermi_sea(cls, h1: Array, n_occ: int):
+        """Ground Slater state occupying the lowest `n_occ` eigenstates of Hermitian `h1`."""
+        _, U = jnp.linalg.eigh(0.5 * (h1 + h1.conj().mT))
+        occ = U[:, :n_occ]
+        # C_ij = ⟨c_i† c_j⟩ = ∑_{k < n_occ} U_{ik}* U_{jk}
+        C = occ.conj() @ occ.T
+        if not jnp.iscomplexobj(h1):
+            C = C.real
+        return cls(fermions.normal_covariance(C))
+
+    @classmethod
+    def thermal(cls, Omega_f: Array):
+        """Thermal Nambu state Γ_f = (I + exp(−Ω_f))⁻¹ for dimensionless Ω_f (NOTATION.md)."""
+        return cls(fermions.thermal_covariance(Omega_f))
+
+    @classmethod
+    def ground_state_bdg(cls, h_f: Array):
+        """Pure BdG ground state for H = ½ C† h_f C (projector onto positive half of h_f)."""
+        n = h_f.shape[-1] // 2
+        _, U = jnp.linalg.eigh(0.5 * (h_f + h_f.conj().mT))
+        U_pos = U[:, n:]
+        return cls(U_pos @ U_pos.conj().mT)
+
+    @property
+    def n_modes(self) -> int:
+        return int(self.Gamma_f.shape[-1] // 2)
+
+    @property
+    def density_matrix(self) -> Array:
+        """One-body density matrix C_ij = ⟨c_i† c_j⟩ (lower-right Nambu block)."""
+        n = self.n_modes
+        return self.Gamma_f[..., n:, n:]
+
+    @property
+    def pairing_matrix(self) -> Array:
+        """Anomalous pairing matrix F_ij = ⟨c_i c_j⟩ (upper-right Nambu block)."""
+        n = self.n_modes
+        return self.Gamma_f[..., :n, n:]
+
     def evolution_state(self, H, *, real_time: bool):
         # A real initial covariance stays real for real imaginary-time
-        # generators. Real time (or a complex generator) needs complex AD.
+        # generators. Real time (or a complex generator / frame) needs complex AD.
         if jnp.iscomplexobj(self.Gamma_f) or (
-            not real_time and not any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
+            not real_time
+            and not getattr(H, "complex_frame", False)
+            and not any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
         ):
             return self
         return FermionGaussian(self.Gamma_f.astype(jnp.result_type(self.Gamma_f, 1j)))
+
+    @jax.jit
+    def is_pure(self):
+        G = self.Gamma_f
+        return jnp.allclose(G @ G, G, atol=1.0e-6)
 
     @jax.jit
     def is_mixed_interior(self):
@@ -119,24 +421,38 @@ class FermionGaussian(_EnergyState):
     def entropy(self):
         return fermions.entropy(self.Gamma_f)
 
-    def _field(self, H, T):
-        state = self.evolution_state(H, real_time=False)
+    def _project(self, grad, *, real_time):
+        h_f = fermion_field(grad)
+        rhs = fermions.real_time_rhs if real_time else fermions.imaginary_time_rhs
+        return FermionGaussian(rhs(self.Gamma_f, h_f))
+
+    def _field(self, H, T, *, real_time: bool = False):
+        state = self.evolution_state(H, real_time=real_time)
         return fermion_field(_gradient(state, H, T))
 
     def real_time_rhs(self, H):
+        state = self.evolution_state(H, real_time=True)
         return FermionGaussian(
-            fermions.real_time_rhs(self.Gamma_f, self._field(H, None))
+            fermions.real_time_rhs(
+                state.Gamma_f, fermion_field(_gradient(state, H, None))
+            )
         )
 
     def imaginary_time_rhs(self, H, T=None):
+        state = self.evolution_state(H, real_time=False)
         return FermionGaussian(
-            fermions.imaginary_time_rhs(self.Gamma_f, self._field(H, T))
+            fermions.imaginary_time_rhs(
+                state.Gamma_f, fermion_field(_gradient(state, H, T))
+            )
         )
+
+    def contract_terms(self, word):
+        return _contract_fermion_word(self.Gamma_f, word)
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BosonKet:
+class BosonKet(VariationalState):
     """Pure, fixed-frame real-time state with a separate wavefunction phase.
 
     This is evolution data, not an extra variational parameter. The phase
