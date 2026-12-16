@@ -1,16 +1,17 @@
-"""Pfaffians and adjugates with exact division-free derivatives through order 3.
+r"""Pfaffians and adjugates with exact division-free derivatives through order 3.
 
-A pivoted 2×2 skew congruence L A Lᵀ = ⨁_j t_j σ₂ (det L = ±1) reduces any
-real or complex skew matrix — of any rank, including exact zero pivots — to
-decoupled 2×2 blocks. Holding L frozen gives exact, division-free Taylor
-differentials of Pf(A) through degree 3 (and of the adjugate G(A) = Pf(A) A⁻¹
-through degree 2) using pure prefix/suffix products, with O(n³) work and O(n²)
-storage (no reverse-AD scan tape).
+A pivoted $2\times 2$ skew congruence $L A L^{\mathsf{T}} = \bigoplus_j t_j \sigma_2$
+($\det L = \pm 1$) reduces any real or complex skew matrix — of any rank, including exact
+zero pivots — to decoupled $2\times 2$ blocks. Holding $(t, L, s)$ frozen outside the
+linearized `custom_jvp` body gives exact, division-free Taylor differentials of
+$\operatorname{Pf}(A)$ through degree 3 (and of the adjugate $G(A) = \operatorname{Pf}(A) A^{-1}$
+through degree 2) using pure prefix/suffix products, with $O(n^3)$ work and strict
+$O(n^2)$ reverse-AD storage (no scan tape).
 
-Real primal evaluations on CPU use LAPACK Hessenberg/Householder reflections
-via `lax.platform_dependent`; all derivatives and complex/accelerator paths
-use the frozen-congruence rules via `@jax.custom_jvp` (supporting both forward
-`jacfwd`/`linearize` and reverse `grad`/`vjp`).
+Real primal evaluations on CPU use LAPACK Hessenberg/Householder reflections via
+`lax.platform_dependent`; all derivatives and complex/accelerator paths use the
+frozen-congruence rules via `@jax.custom_jvp` (supporting both forward `jacfwd`/`linearize`
+and reverse `grad`/`vjp`).
 """
 
 from functools import partial

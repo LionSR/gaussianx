@@ -1,24 +1,37 @@
-"""Hubbard–Holstein Non-Gaussian Exact Diagonalization (NGSED) and Kählerized TD-NGSED.
+r"""Hubbard–Holstein Non-Gaussian Exact Diagonalization (NGSED) and Kählerized TD-NGSED.
 
-Implements reusable equilibrium NGSED (arXiv:1910.01792) and real-time Kählerized
-time-dependent NGSED (arXiv:2101.03495) built directly on FlowNGS's spin-factorized
-`ExactKet` / `SpinSectorSpace`, `WeylLangFirsov`, and two-pass O(D)-memory
-`geometry.krylov` Lanczos / Krylov exponential routines.
+Implements reusable equilibrium NGSED ([`arXiv:1910.01792`](https://arxiv.org/abs/1910.01792))
+and real-time Kählerized time-dependent NGSED ([`arXiv:2101.03495`](https://arxiv.org/abs/2101.03495))
+built directly on FlowNGS's spin-factorized `ExactKet` / `SpinSectorSpace`,
+`WeylLangFirsov`, and two-pass $O(D)$-memory `geometry.krylov` Lanczos / Krylov
+exponential routines.
 
-Hamiltonian convention (FlowNGS quadrature convention x = a + a†, p = i(a† - a), [x, p] = 2i):
-    H_HH(t) = -t ∑_{⟨i,j⟩,σ} (exp(i A_{ij}(t)) c_{iσ}† c_{jσ} + h.c.)
-              + U ∑_i n_{i↑} n_{i↓} + g ∑_i x_i n_i + ω_0 ∑_i a_i† a_i
-where a_i† a_i = ¼(x_i² + p_i² - 2), dimensionless u = U / t, and λ = g² / (t ω_0).
-In the anti-adiabatic limit ω_0 -> ∞ at fixed λ, U_eff = U - 2 g² / ω_0 = t (u - 2 λ).
+**Hamiltonian** (FlowNGS quadrature convention $x = a + a^\dagger$, $p = i(a^\dagger - a)$, $[x, p] = 2i$):
 
-Variational ansatz (translation-invariant momentum-space polaron + Gaussian phonons):
-    |Ψ(t)⟩ = U_NGS(t) ( |ψ_e(t)⟩ ⊗ |ψ_ph(Δ_R0(t), Γ(t))⟩ ),
-    U_NGS(t) = exp( i/√N ∑_q [u_q(t) p_{-q} - v_q(t) x_{-q}] ρ_q ),
-with Cartesian polaron parameters u_q = λ_q cos φ_q, v_q = λ_q sin φ_q (u_{-q} = u_q,
-v_{-q} = v_q), pure 2×2 real symmetric phonon covariances Γ_q (det Γ_q = 1, Γ_{-q} = Γ_q),
-and uniform q = 0 displacement Δ_R0 = (x_0, p_0). Integrating in Cartesian (u_q, v_q)
-eliminates the 1/λ_q coordinate singularity at λ_q = 0 while preserving the exact
-symplectic / Kähler TDVP structure and exact energy conservation.
+$$
+H_{\mathrm{HH}}(t) = -t \sum_{\langle i,j\rangle,\sigma} \big(e^{i A_{ij}(t)} c^\dagger_{i\sigma} c_{j\sigma} + \mathrm{h.c.}\big)
++ U \sum_i n_{i\uparrow} n_{i\downarrow} + g \sum_i x_i n_i + \omega_0 \sum_i a_i^\dagger a_i,
+$$
+
+where $a_i^\dagger a_i = \frac{1}{4}(x_i^2 + p_i^2 - 2)$, $u = U/t$, and $\lambda = g^2/(t\omega_0)$.
+In the anti-adiabatic limit $\omega_0 \to \infty$ at fixed $\lambda$,
+$U_{\mathrm{eff}} = U - 2g^2/\omega_0 = t(u - 2\lambda)$.
+
+**Variational ansatz** (translation-invariant momentum-space polaron + Gaussian phonons):
+
+$$
+|\Psi(t)\rangle = U_{\mathrm{NGS}}(t)\,\big(|\psi_e(t)\rangle \otimes |\psi_{\mathrm{ph}}(\Delta_{R,0}(t), \Gamma(t))\rangle\big),
+\qquad
+U_{\mathrm{NGS}}(t) = \exp\!\left(\frac{i}{\sqrt{N}} \sum_{\mathbf{q}} \big[u_{\mathbf{q}}(t) p_{-\mathbf{q}} - v_{\mathbf{q}}(t) x_{-\mathbf{q}}\big] \rho_{\mathbf{q}}\right),
+$$
+
+with pole-free Cartesian polaron parameters $u_{\mathbf{q}} = \lambda_{\mathbf{q}} \cos\varphi_{\mathbf{q}}$,
+$v_{\mathbf{q}} = \lambda_{\mathbf{q}} \sin\varphi_{\mathbf{q}}$ ($u_{-\mathbf{q}} = u_{\mathbf{q}}$,
+$v_{-\mathbf{q}} = v_{\mathbf{q}}$), pure $2\times 2$ real symmetric phonon covariances
+$\Gamma_{\mathbf{q}}$ ($\det\Gamma_{\mathbf{q}} = 1$), and uniform $\mathbf{q} = 0$
+displacement $\Delta_{R,0} = (x_0, p_0)$. Integrating in Cartesian $(u_{\mathbf{q}}, v_{\mathbf{q}})$
+eliminates the $1/\lambda_{\mathbf{q}}$ coordinate singularity at $\lambda_{\mathbf{q}} = 0$
+while preserving exact symplectic/Kähler TDVP energy conservation.
 """
 
 from __future__ import annotations

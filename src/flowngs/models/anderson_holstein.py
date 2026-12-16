@@ -1,50 +1,55 @@
-"""Parity-decoupled Anderson–Holstein molecular junction with moving polaron frame.
+r"""Parity-decoupled Anderson–Holstein molecular junction with moving polaron frame.
 
 Implements the variational non-Gaussian formalism of Shi, Cirac & Demler
-(`arXiv:1904.00932`) for a vibrating molecular orbital (HOMO) coupled to one or
-two tight-binding metallic leads under equilibrium and ultrafast THz voltage-cycle
-driving:
+([`arXiv:1904.00932`](https://arxiv.org/abs/1904.00932)) for a vibrating molecular
+orbital (HOMO) coupled to one or two tight-binding metallic leads under equilibrium
+and ultrafast THz voltage-cycle driving:
 
-    |Psi_NGS> = U_ph(lam) U_A |Psi_GS>_b |Psi_GS>_f,
+$$
+|\Psi_{\mathrm{NGS}}\rangle = U_{\mathrm{ph}}(\boldsymbol{\lambda})\, U_A\, |\Psi_{\mathrm{GS}}\rangle_b\, |\Psi_{\mathrm{GS}}\rangle_f,
+$$
 
 where:
-  - `U_ph(lam) = exp(i R^T lam (n_0 - n_d))` is a two-quadrature variational
-    conditional displacement (moving Lang–Firsov / `ConditionalWeyl` polaron
-    transformation with `R = (x, p)^T = (b† + b, i(b† - b))^T`, `[x, p] = 2i`,
-    and `lam = (lam_x, lam_p)^T in R^2`).
-  - `U_A = (I + i Sigma^y P_z) / sqrt(2)` is the exact spin-up parity decoupling
-    (`AndersonParity`) reducing the 2-spin impurity orbital to a single active
-    charge/spin fermion `f` in fixed parity sector `gamma in {+1, -1}`.
-  - `|Psi_GS>_b` is a general displaced, squeezed bosonic Gaussian state
-    `(Delta_R, Gamma_b)` for the vibrational phonon mode.
-  - `|Psi_GS>_f` is a general paired fermionic Gaussian state `Gamma_f` on
-    `n_modes = 1 + 2 L` modes in FlowNGS ordering `(f, dn_0..dn_{L-1}, up_0..up_{L-1})`.
 
-Laboratory-frame Hamiltonian (`1904.00932` Eqs. 1–5, generalized to arbitrary
-reference charge `n_0`, asymmetric couplings `V_L, V_R`, Zeeman field `hz`, and
-time-dependent lead chemical potentials `mu_L(t), mu_R(t)`):
+- $U_{\mathrm{ph}}(\boldsymbol{\lambda}) = \exp\!\big(i \mathbf{R}^{\mathsf{T}} \boldsymbol{\lambda}\, (n_0 - n_d)\big)$
+  is a two-quadrature variational conditional displacement (moving Lang–Firsov /
+  `ConditionalWeyl` polaron transformation with $\mathbf{R} = (x, p)^{\mathsf{T}} = (b^\dagger + b,\, i(b^\dagger - b))^{\mathsf{T}}$,
+  $[x, p] = 2i$, and $\boldsymbol{\lambda} = (\lambda_x, \lambda_p)^{\mathsf{T}} \in \mathbb{R}^2$).
+- $U_A = (I + i \Sigma^y P_z)/\sqrt{2}$ is the exact spin-up parity decoupling
+  (`AndersonParity`) reducing the two-spin impurity orbital to a single active
+  charge/spin fermion $f$ in fixed parity sector $\gamma \in \{+1, -1\}$.
+- $|\Psi_{\mathrm{GS}}\rangle_b$ is a general displaced, squeezed bosonic Gaussian state
+  $(\Delta_R, \Gamma_b)$ for the vibrational phonon mode.
+- $|\Psi_{\mathrm{GS}}\rangle_f$ is a general paired fermionic Gaussian state $\Gamma_f$ on
+  $n_{\mathrm{modes}} = 1 + 2L$ modes in FlowNGS ordering $(f, \downarrow_0 \dots \downarrow_{L-1}, \uparrow_0 \dots \uparrow_{L-1})$.
 
-    H(t) = sum_{ij,sigma} h_{bath,ij}(t) c†_{i,sigma} c_{j,sigma}
-           + eps_d n_d + U n_{d,up} n_{d,dn} - hz (n_{d,up} - n_{d,dn})
-           + omega_b (x^2 + p^2) / 4 - omega_b / 2 + g (n_0 - n_d) x
-           + sum_{a in {L,R}, sigma} V_a (c†_{j_a,sigma} d_sigma + h.c.).
+**Laboratory-frame Hamiltonian** (`1904.00932` Eqs. 1–5, generalized to arbitrary
+reference charge $n_0$, asymmetric couplings $V_L, V_R$, Zeeman field $h_z$, and
+time-dependent lead chemical potentials $\mu_L(t), \mu_R(t)$):
 
-Convention note:
-  The default `n_0 = 2.0` matches `1904.00932` Eq. (1) verbatim (`g (2 - n_d) x`,
-  so hole creation `n_d < 2` drives negative phonon displacement `<x> < 0` for
-  `g > 0`). Pass `g -> -g` for the opposite coupling sign `+g (n_d - n_0) x`, or
-  `n_0 = 1.0` for the particle–hole symmetric Anderson–Holstein model.
+$$
+H(t) = \sum_{ij,\sigma} h_{\mathrm{bath},ij}(t)\, c^\dagger_{i\sigma} c_{j\sigma}
++ \varepsilon_d n_d + U n_{d\uparrow} n_{d\downarrow} - h_z (n_{d\uparrow} - n_{d\downarrow})
++ \frac{\omega_b}{4}(x^2 + p^2) - \frac{\omega_b}{2} + g (n_0 - n_d) x
++ \sum_{a \in \{L,R\},\, \sigma} V_a \big(c^\dagger_{j_a,\sigma} d_\sigma + \mathrm{h.c.}\big).
+$$
 
-Equations of motion:
-  Uses exact horizontal/vertical TDVP projection on the coupled manifold
-  `(Delta_R, Gamma_b, Gamma_f, lam)`:
-    - Real time: symplectic/Lagrangian TDVP with exact horizontal pullback
-      `f_perp = dE/dlam + L*(dE/dDelta_R, dE/dGamma_f)`, conserving total energy
-      `dE/dt = 0` identically for time-independent `H` (both moving and static
-      frames) and reducing exactly to the driven-oscillator solution at `V = 0`.
-    - Imaginary time: Riemannian gradient descent with exact positive-definite
-      Gram metric `Re G = <P_c^2> Gamma_b + <P_h^2> r_c r_c^T`, guaranteeing
-      strictly monotonic energy descent `dE/dtau <= 0`.
+**Convention note:** The default $n_0 = 2$ matches `1904.00932` Eq. (1) verbatim
+($g (2 - n_d) x$, so hole creation $n_d < 2$ drives negative phonon displacement
+$\langle x \rangle < 0$ for $g > 0$). Pass `g -> -g` for the opposite coupling sign
+$+g (n_d - n_0) x$, or `n_0 = 1.0` for the particle–hole symmetric model.
+
+**Equations of motion:** Uses exact horizontal/vertical TDVP projection on the coupled
+manifold $(\Delta_R, \Gamma_b, \Gamma_f, \boldsymbol{\lambda})$:
+
+- **Real time:** symplectic/Lagrangian TDVP with exact horizontal pullback
+  $f_\perp = \partial E / \partial \boldsymbol{\lambda} + L^*(\partial E / \partial \Delta_R,\, \partial E / \partial \Gamma_f)$,
+  conserving total energy $dE/dt = 0$ identically for time-independent $H$ (both moving
+  and static frames) and reducing exactly to the driven-oscillator solution at $V = 0$.
+- **Imaginary time:** Riemannian gradient descent with exact positive-definite Gram metric
+  $\operatorname{Re} G = \langle P_c^2 \rangle \Gamma_b + \langle P_h^2 \rangle \mathbf{r}_c \mathbf{r}_c^{\mathsf{T}}$
+  along exact $\mathrm{Sp}(2,\mathbb{R})/U(1)$ geodesic and PH-preserving $\mathrm{SO}(2N)$
+  Cayley retractions, guaranteeing strictly monotonic descent $dE/d\tau \le 0$.
 
 Pure JAX + NumPy only (zero SciPy or third-party solver imports). Use
 `with jax.enable_x64():` for dynamics and high-precision checks.

@@ -1,16 +1,21 @@
-"""Kähler subsystem spectra (2010.15518) and Mp(2N)/Spin(2N) group lifts (2409.11628).
+r"""Kähler subsystem spectra (`2010.15518`) and $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ group lifts (`2409.11628`).
 
 Strictly Layer-0 pure module (stdlib + JAX + sibling `flowngs.gaussian.*` only).
 
-Conventions match FlowNGS `NOTATION.md`:
-  - Bosons: blocked `R = (x, p)`, `[R_a, R_b] = 2i sigma_{ab}`, `sigma = [[0, I], [-I, 0]]`,
-    quadratic Hamiltonian `H = R^T h_quad R / 4 + d_lin^T R + constant`, vacuum `Gamma_b = I`,
-    Weyl displacement `D(d) = exp(i R^T sigma d / 2)` (`D(d)^dagger R D(d) = R + d`).
-  - Fermions: blocked Nambu `C = (c, c^dagger)` and Majorana `A = (a_1, a_2) = W_m C`,
-    `{A_a, A_b} = 2 delta_{ab}`, quadratic BdG Hamiltonian `H = C^dagger H_bdg C / 2 + constant`,
-    vacuum `Gamma_f = diag(I, 0)` and `Gamma_m = -sigma`.
-  - Reference complex structure `J_0 = sigma = [[0, I], [-I, 0]]` for both bosons and fermions
-    (matching Guaita, Hackl & Quella, arXiv:2409.11628, Eq. 24).
+**Conventions** (matching FlowNGS `NOTATION.md`):
+
+- **Bosons:** blocked $\mathbf{R} = (\mathbf{x}, \mathbf{p})^{\mathsf{T}}$,
+  $[R_a, R_b] = 2i\,\sigma_{ab}$ with $\sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$,
+  quadratic Hamiltonian $H = \frac{1}{4}\mathbf{R}^{\mathsf{T}} h_{\mathrm{quad}} \mathbf{R} + \mathbf{d}_{\mathrm{lin}}^{\mathsf{T}}\mathbf{R} + c$,
+  vacuum $\Gamma_b = I$, and Weyl displacement
+  $D(\mathbf{d}) = \exp\!\big(\tfrac{i}{2}\mathbf{R}^{\mathsf{T}}\sigma\mathbf{d}\big)$
+  ($D(\mathbf{d})^\dagger \mathbf{R} D(\mathbf{d}) = \mathbf{R} + \mathbf{d}$).
+- **Fermions:** blocked Nambu $C = (c, c^\dagger)^{\mathsf{T}}$ and Majorana
+  $A = (a_1, a_2)^{\mathsf{T}} = W_m C$ with $\{A_a, A_b\} = 2\delta_{ab}$,
+  quadratic BdG Hamiltonian $H = \frac{1}{2} C^\dagger H_{\mathrm{bdg}} C + c$,
+  vacuum $\Gamma_f = \operatorname{diag}(I, 0)$, and $\Gamma_m = -\sigma$.
+- **Reference complex structure:** $J_0 = \sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$
+  for both bosons and fermions (Guaita, Hackl & Quella, `arXiv:2409.11628` Eq. 24).
 """
 
 from __future__ import annotations

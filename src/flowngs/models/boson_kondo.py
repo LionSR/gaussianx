@@ -1,28 +1,37 @@
-"""Spatially extended Bosonic Kondo & Quantum Rydberg Central Spin Model.
+r"""Spatially extended Bosonic Kondo & Quantum Rydberg Central Spin Model.
 
 Implements the parity-decoupled bosonic Gaussian TDVP formalism of
 Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler:
-  - `arXiv:1905.08523` (Phys. Rev. Lett. 123, 183001, 2019): Quantum Rydberg Central Spin Model
-  - `arXiv:1905.09615` (Phys. Rev. A 100, 043618, 2019): Efficient variational approach to
-    dynamics of a spatially extended bosonic Kondo model
 
-Mode ordering convention (matching `1905.09615` Eq. (19) and `BosonParityDecoupling`):
-  The $2 N_b$ bosonic modes are ordered spin-up first, then spin-down:
-      b = (b_{1,up}, ..., b_{N_b,up}, b_{1,dn}, ..., b_{N_b,dn})^T
-  with FlowNGS blocked quadratures R = (x, p)^T of length 4 N_b, [x_j, p_k] = 2 i delta_{jk},
-  and environmental parity P_env = exp(i pi N_up) acting on the first N_b modes.
+- [`arXiv:1905.08523`](https://arxiv.org/abs/1905.08523) (*Phys. Rev. Lett.* **123**, 183001, 2019): Quantum Rydberg Central Spin Model
+- [`arXiv:1905.09615`](https://arxiv.org/abs/1905.09615) (*Phys. Rev. A* **100**, 043618, 2019): Efficient variational approach to dynamics of a spatially extended bosonic Kondo model
 
-Under U = (1 + i sigma_e^y P_env) / sqrt(2) in fixed parity sector sigma_e^x = s in {+1, -1}:
-    H_tilde = b^dag h0_tilde b + (1/4) P_env b^dag Sigma_g b + (h_z / 2) s P_env
-              + lam (s P_env + 2 N_up - 1)^2,
-with
-    h0_tilde = diag(eps) + (s / 4) (sigma^x kron g^x),
-    Sigma_g  = s (sigma^z kron g^z) - i (sigma^y kron g^y).
-(Note: `1905.09615` Eq. (7) has a factor-of-2 typo writing (1/4) sigma_e^x S_env^x instead of
-(1/2) sigma_e^x S_env^x; Eq. (18) for h0_tilde is exact and verified here against Fock ED.)
+**Mode ordering convention** (matching `1905.09615` Eq. 19 and `BosonParityDecoupling`):
+The $2 N_b$ bosonic modes are ordered spin-up first, then spin-down:
 
-Pure JAX + NumPy only (zero scipy/netket/diffrax/fermix/feedforwardtns imports).
-Use `with jax.enable_x64():` for dynamics and high-precision checks.
+$$
+\mathbf{b} = (b_{1\uparrow}, \dots, b_{N_b\uparrow},\, b_{1\downarrow}, \dots, b_{N_b\downarrow})^{\mathsf{T}},
+$$
+
+with FlowNGS blocked quadratures $\mathbf{R} = (\mathbf{x}, \mathbf{p})^{\mathsf{T}}$ of length $4 N_b$,
+$[x_j, p_k] = 2i\delta_{jk}$, and environmental parity $P_{\mathrm{env}} = \exp(i\pi N_\uparrow)$
+acting on the first $N_b$ modes.
+
+Under $U = (1 + i \sigma_e^y P_{\mathrm{env}})/\sqrt{2}$ in fixed parity sector $\sigma_e^x = s \in \{+1, -1\}$:
+
+$$
+\tilde{H} = \mathbf{b}^\dagger \tilde{h}_0 \mathbf{b}
++ \frac{1}{4} P_{\mathrm{env}}\, \mathbf{b}^\dagger \Sigma_g \mathbf{b}
++ \frac{h_z}{2}\, s P_{\mathrm{env}}
++ \lambda\, (s P_{\mathrm{env}} + 2 N_\uparrow - 1)^2,
+$$
+
+with $\tilde{h}_0 = \operatorname{diag}(\boldsymbol{\varepsilon}) + \frac{s}{4}(\sigma^x \otimes g^x)$
+and $\Sigma_g = s (\sigma^z \otimes g^z) - i (\sigma^y \otimes g^y)$.
+*(Note: `1905.09615` Eq. (7) has a factor-of-2 typo writing $\frac{1}{4}\sigma_e^x S_{\mathrm{env}}^x$
+instead of $\frac{1}{2}\sigma_e^x S_{\mathrm{env}}^x$; Eq. (18) for $\tilde{h}_0$ is exact and verified against Fock ED.)*
+
+Pure JAX + NumPy only (zero SciPy/NetKet/Diffrax/Fermix imports). Use `with jax.enable_x64():` for dynamics.
 """
 
 from dataclasses import dataclass, field

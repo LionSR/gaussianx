@@ -1,11 +1,14 @@
-"""SU(2) spin-S representations, quaternion charts, and pure/thermal twisted characters.
+r"""$\mathrm{SU}(2)$ spin-$S$ representations, quaternion charts, and pure/thermal twisted characters.
 
-Supports arbitrary spin S ∈ {1/2, 1, 3/2, ...} using ONLY 2×2 SU(2) matrices:
-- Pure states |S, -S⟩ use the division-free homogeneous Gauss–BCH polynomial
-  ((g e^{ε₁ P₁/2} e^{ε₂ P₂/2})_{11})^{2S}.
-- Cartan–Gibbs thermal states ρ₀(λ) ∝ exp(λ S_z) use the branch-cut-free
-  Chebyshev recurrence U_{2S}(x), U'_{2S}(x), U''_{2S}(x) at x = ½ Tr(e^{λ σ_z/2} g),
-  exact even at x = ±1 and O(S) per evaluation.
+Supports arbitrary spin $S \in \{\tfrac{1}{2}, 1, \tfrac{3}{2}, \dots\}$ using only $2\times 2$
+$\mathrm{SU}(2)$ matrices:
+
+- **Pure states** $|S, -S\rangle$ use the division-free homogeneous Gauss–BCH polynomial
+  $\big((g\, e^{\varepsilon_1 P_1/2} e^{\varepsilon_2 P_2/2})_{11}\big)^{2S}$.
+- **Cartan–Gibbs thermal states** $\rho_0(\lambda) \propto \exp(\lambda S_z)$ use the
+  branch-cut-free Chebyshev recurrence $U_{2S}(x), U'_{2S}(x), U''_{2S}(x)$ at
+  $x = \frac{1}{2}\operatorname{Tr}(e^{\lambda \sigma_z/2} g)$, exact even at $x = \pm 1$
+  and $O(S)$ per evaluation.
 """
 
 import jax
