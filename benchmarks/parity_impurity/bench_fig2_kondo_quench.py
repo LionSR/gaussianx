@@ -39,13 +39,12 @@ PDF_PATH = OUT_DIR / "fig2_kondo_quench.pdf"
 MAP_NPZ = OUT_DIR / "fig2_crossover_map.npz"
 
 
-def run_calculations() -> tuple[list[dict[str, object]], dict[str, np.ndarray]]:
+def run_calculations(L: int = 63) -> tuple[list[dict[str, object]], dict[str, np.ndarray]]:
     rows: list[dict[str, object]] = []
     t_start = time.perf_counter()
 
-    # Use L = 63 (N_sites = 64, n_occ = 32 even -> sigma_x_imp = +1, exact <sigma^z(0)> = +1;
-    # boundary reflection arrives at t ~ L / t_h = 63 >> t_max = 20..30!).
-    L = 63
+    # Use odd L (e.g. L = 63 -> 64 folded sites, or L = 151 -> 152 folded / 303 unfolded sites;
+    # boundary reflection arrives at t ~ L / t_h >> t_max = 20..30!).
     H_dummy = kp.folded_kondo_chain(L, 1.0, 1.0)
     state0, sx = kp.kondo_fermi_sea_seed(H_dummy.h_bath)
     assert abs(float(H_dummy.impurity_mz(state0)) - 1.0) < 1e-12
@@ -234,15 +233,23 @@ def plot_figure(rows: list[dict[str, object]], map_data: dict[str, np.ndarray]) 
 
 
 def main() -> None:
+    global OUT_DIR, CSV_PATH, PDF_PATH, MAP_NPZ
     parser = argparse.ArgumentParser()
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--L", type=int, default=63, help="Folded bath length (odd; 63 local, 151 cluster).")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    CSV_PATH = OUT_DIR / "fig2_kondo_quench.csv"
+    PDF_PATH = OUT_DIR / "fig2_kondo_quench.pdf"
+    MAP_NPZ = OUT_DIR / "fig2_crossover_map.npz"
     if args.plot_only:
         rows = load_csv()
         map_data = dict(np.load(MAP_NPZ))
     else:
         with jax.enable_x64():
-            rows, map_data = run_calculations()
+            rows, map_data = run_calculations(L=args.L)
         save_csv(rows)
         np.savez(MAP_NPZ, **map_data)
     plot_figure(rows, map_data)

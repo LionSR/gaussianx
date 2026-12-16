@@ -41,13 +41,12 @@ CSV_PATH = OUT_DIR / "fig4_anderson_parity.csv"
 PDF_PATH = OUT_DIR / "fig4_anderson_parity.pdf"
 
 
-def run_calculations() -> list[dict[str, object]]:
+def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     t_start = time.perf_counter()
 
-    # Odd N_bath = 61 ((N_bath - 1)/2 = 30 even -> gamma = +1 is the exact spin-singlet sector!)
-    N_bath = 61
-    gamma = 1.0
+    # Odd N_bath (exact spin-singlet parity sector gamma = (-1)^{(N_bath-1)/2})
+    gamma = 1.0 if ((N_bath - 1) // 2) % 2 == 0 else -1.0
     eps_d = -0.5
 
     cases = [
@@ -263,14 +262,21 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
 
 
 def main() -> None:
+    global OUT_DIR, CSV_PATH, PDF_PATH
     parser = argparse.ArgumentParser()
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--N-bath", type=int, default=61, help="Odd bath length (61 local, 201 cluster).")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    CSV_PATH = OUT_DIR / "fig4_anderson_parity.csv"
+    PDF_PATH = OUT_DIR / "fig4_anderson_parity.pdf"
     if args.plot_only:
         rows = load_csv()
     else:
         with jax.enable_x64():
-            rows = run_calculations()
+            rows = run_calculations(N_bath=args.N_bath)
         save_csv(rows)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")

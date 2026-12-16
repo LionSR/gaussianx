@@ -52,7 +52,9 @@ def _find_zero_crossing(x: np.ndarray, y: np.ndarray) -> float:
     return math.nan
 
 
-def run_calculations() -> list[dict[str, object]]:
+def run_calculations(
+    N_scan: int = 61, N_prof: int = 71, L_lead: int = 30
+) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     t_start = time.perf_counter()
 
@@ -60,7 +62,6 @@ def run_calculations() -> list[dict[str, object]]:
     # Panel (a): 1D SC-Kondo YSR subgap scan (E_s - E_d) / Delta vs J
     # ------------------------------------------------------------------
     t0 = time.perf_counter()
-    N_scan = 61
     center = N_scan // 2
     U_list = [1.6, 2.0, 2.4, 3.2]
     J_grid = [0.4, 0.8, 1.2, 1.6, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 4.0]
@@ -146,7 +147,6 @@ def run_calculations() -> list[dict[str, object]]:
     # Panel (b): 1D spatial Delta_j & chi_j at U=2.0 (N=71)
     # ------------------------------------------------------------------
     t1 = time.perf_counter()
-    N_prof = 71
     c_prof = N_prof // 2
     U_p = 2.0
     for sector, J_val, pi_odd in [("doublet", 1.6, False), ("singlet", 3.2, True)]:
@@ -201,7 +201,6 @@ def run_calculations() -> list[dict[str, object]]:
     # Compare BOTH 0-junction and pi-junction candidates in each sector!
     # ------------------------------------------------------------------
     t2 = time.perf_counter()
-    L_lead = 30
     N_2l = 2 * L_lead
     U_2l = 2.0
     imp_pair = (L_lead - 1, L_lead)
@@ -433,14 +432,23 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
 
 
 def main() -> None:
+    global OUT_DIR, CSV_PATH, PDF_PATH
     parser = argparse.ArgumentParser()
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--N-scan", type=int, default=61)
+    parser.add_argument("--N-prof", type=int, default=71)
+    parser.add_argument("--L-lead", type=int, default=30)
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    CSV_PATH = OUT_DIR / "fig3_sc_kondo_ysr.csv"
+    PDF_PATH = OUT_DIR / "fig3_sc_kondo_ysr.pdf"
     if args.plot_only:
         rows = load_csv()
     else:
         with jax.enable_x64():
-            rows = run_calculations()
+            rows = run_calculations(N_scan=args.N_scan, N_prof=args.N_prof, L_lead=args.L_lead)
         save_csv(rows)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")
