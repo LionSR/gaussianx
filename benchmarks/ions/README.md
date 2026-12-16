@@ -66,7 +66,7 @@ The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ an
 
 ~~~sh
 JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.small                       # limits.csv, exact.csv, pairing.csv; 36 minutes on 16 cores with the earlier SciPy routines
-JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.ground --N 48 --N-e 12 --xi -2.1 --F-z 0.6 --paired --maxiter 2500 --output RESULTS/runs
+JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.ground --N 48 --N-e 12 --xi -2.1 --F-z 0.6 --paired --maxiter 10000 --output RESULTS/runs
 MPLBACKEND=Agg .venv/bin/python -B -m benchmarks.ions.compare --results RESULTS      # starts.csv, families.csv, energies.csv, sizes.csv, panels.csv, ground.pdf
 .venv/bin/python -B -m benchmarks.ions.digitize --figure SM_Figure3.pdf              # s3.csv; needs pymupdf and the arXiv source
 ~~~
@@ -75,7 +75,7 @@ One 48-site point with ten starts took one to seven hours on eight cores, so the
 
 ### The minimizer
 
-**Every stored table of this section was produced by the earlier driver**: SciPy L-BFGS-B on the host, one device round trip per energy, and ARPACK for the truncated diagonalization. The scripts now run [`minimizers.lbfgs`](../../src/flowngs/minimizers.py) (30 curvature pairs) and the augmented-Lagrangian rounds of `solve.constrained` as compiled loops, and LOBPCG (`jax.experimental.sparse.linalg.lobpcg_standard`) on the matrix-free Hamiltonian. The tables were **not** regenerated. Re-run on a shared Apple M5 CPU, x64, same seeds:
+**Every stored table of this section was produced by the earlier driver**: SciPy L-BFGS-B on the host, one device round trip per energy, and ARPACK for the truncated diagonalization. The scripts now run [`minimizers.lbfgs`](../../src/flowngs/minimizers.py) (30 curvature pairs) and the augmented-Lagrangian rounds of `solve.constrained` as compiled loops, and LOBPCG (`jax.experimental.sparse.linalg.lobpcg_standard`) on the matrix-free Hamiltonian. The tables of the short chains were **not** regenerated. Those at 24, 48 and 96 sites ([starts.csv](starts.csv) and the tables derived from it) were regenerated on 2026-12-16 with the same SciPy driver on the real-Pfaffian kernel and four times the iteration budget (10,000; 6,000 at 96 sites); they too predate the compiled loop. Against the earlier tables the lowest energy per point moved by at most $5\times10^{-5}$ per site (paired, downward) and no conclusion changed. Re-run of the compiled loop on a shared Apple M5 CPU, x64, same seeds:
 
 | Check | Stored (SciPy) | Compiled L-BFGS |
 |---|---|---|
@@ -159,16 +159,16 @@ Each point starts from Slater frames `free` (lowest levels of the exchange matri
 
 | Points | Starts | L-BFGS converged | Median largest gradient | Largest |
 |---|---:|---:|---:|---:|
-| $\xi=-3$, $\nu=1/4$, $F_z=1.9$ to $3.5$ (and $4/r^3$) | 151 | 61% | $2\times10^{-7}$ | 0.25 |
-| $\xi=3$, $\nu=1/4$, all calibrations | 46 | 91% | $3\times10^{-6}$ | $1.5\times10^{-5}$ |
-| $\xi=-2.1$, $F_z=0.6$ and $1.5$ | 22 | 73% | $10^{-7}$ | $5\times10^{-5}$ |
-| $\xi=-2.1$, $F_z=1.2$ | 11 | 18% | $2\times10^{-5}$ | $1.3\times10^{-4}$ |
-| $\xi=2.1$, $F_z=1.6$ | 11 | 55% | $2\times10^{-6}$ | 0.006 |
-| $\xi=-2.4$, $\nu=1/2$, $F_z=2.1$ | 11 | 45% | $10^{-6}$ | 0.008 |
-| $\xi=3$, $\nu=1/2$, 24 and 48 sites | 57 | 37% | $6\times10^{-6}$ to $3\times10^{-5}$ | 0.017 |
-| $\xi=3$, $\nu=1/2$, 96 sites (1500 iterations) | 6 | 17% | $3\times10^{-5}$ | 0.025 |
+| $\xi=-3$, $\nu=1/4$, $F_z=1.9$ to $3.5$ (and $4/r^3$) | 151 | 75% | $1.5\times10^{-7}$ | 0.67 |
+| $\xi=3$, $\nu=1/4$, all calibrations | 46 | 93% | $2\times10^{-6}$ | $2\times10^{-5}$ |
+| $\xi=-2.1$, $F_z=0.6$ and $1.5$ | 22 | 82% | $10^{-7}$ | $5\times10^{-5}$ |
+| $\xi=-2.1$, $F_z=1.2$ | 11 | 18% | $2\times10^{-6}$ | $1.6\times10^{-5}$ |
+| $\xi=2.1$, $F_z=1.6$ | 11 | 91% | $8\times10^{-7}$ | $6\times10^{-4}$ |
+| $\xi=-2.4$, $\nu=1/2$, $F_z=2.1$ | 11 | 64% | $3\times10^{-7}$ | $1.5\times10^{-4}$ |
+| $\xi=3$, $\nu=1/2$, 24 and 48 sites | 57 | 46% | $5\times10^{-6}$ to $2\times10^{-5}$ | 0.012 |
+| $\xi=3$, $\nu=1/2$, 96 sites (6000 iterations) | 14 | 64% | $4\times10^{-6}$ | 0.008 |
 
-"Converged" is the flag of SciPy L-BFGS-B at a requested gradient of $10^{-7}$ within 2500 iterations; it is also set when the energy stops changing, so some converged rows have a larger gradient. 85% of the 315 starts end below $10^{-4}$.
+"Converged" is the flag of SciPy L-BFGS-B at a requested gradient of $10^{-7}$ within 10,000 iterations; it is also set when the energy stops changing, so some converged rows have a larger gradient. 95% of the 323 starts end below $10^{-4}$. The largest gradient, 0.67, is one random start of the stiff chain that stopped in a failed line search.
 
 - **Soft chain.** At $(1.6, 2.1)$ the ten Slater starts agree to $6\times10^{-4}$ in $E/2N$, and those with a gradient below $10^{-5}$ to $10^{-6}$. At $\xi=3$, $\nu=1/2$ the `free`, `cdw` and `ps` starts agree to $10^{-9}$ below the separation transition. The $\nu=1/4$ points of S3(b) were run from the `free` start **only**, so their start dependence is not tested.
 - **Stiff chain** ($\xi\le-2.1$) at intermediate and strong coupling: the landscape is glassy. At $\xi=-3$ each coupling gives five to seven distinct energies (to $10^{-5}$) with a spread of 0.009 to 0.033 in $E/2N$; at $(1.5,-2.1)$ all ten starts differ, spread 0.039. Each localized arrangement of the particles is its own minimum. Starts at half of the polaron shift find lower states than starts at the full shift, which freeze immediately (15 to 30 iterations). The lowest state reported is the lowest **found**, and a lower one may exist.
@@ -226,15 +226,19 @@ The text quotes, at $\nu=1/2$ and $\xi=3$, a transition to phase separation near
 |---:|---:|---:|---:|---:|---:|
 | 24 | 8 | $-21.6884$ | $-21.6712$ | $+0.0172$ | 64.08 |
 | 24 | 10 | $-39.8962$ | $-39.8962$ | 0 (all starts separate) | 100.18 |
-| 48 | 4.25 | 1.52339 | 1.52341 | $+0.00002$ (`ps` start melts) | 18.06 |
+| 48 | 4.25 | 1.52339 | 1.52339 | 0 (`ps` start melts) | 18.06 |
 | 48 | 4.5 | 0.4291 | 0.4483 | $+0.0193$ | 20.40 |
 | 48 | 4.75 | $-0.7278$ | $-0.7482$ | $-0.0204$ | 22.76 |
 | 48 | 5 | $-1.9472$ | $-2.0138$ | $-0.0666$ | 25.24 |
-| 96 | 2.2 | 8.25398 | 8.25464 | $+0.0007$ (`ps` start melts, gradient 0.025) | 4.84 |
+| 96 | 2.2 | 8.25398 | 8.25398 | 0 (`ps` start melts, gradient 0.0015) | 4.84 |
+| 96 | 2.4 | 7.79374 | 7.79378 | $+0.00003$ (`ps` start melts, gradient 0.008) | 5.76 |
 | 96 | 2.6 | 7.2935 | 7.3157 | $+0.0222$ | 7.03 |
+| 96 | 2.7 | 7.0283 | 7.0237 | $-0.0047$ | 7.61 |
+| 96 | 2.8 | 6.7532 | 6.7182 | $-0.0350$ | 8.21 |
+| 96 | 2.9 | 6.4681 | 6.3999 | $-0.0681$ | 8.82 |
 | 96 | 3.0 | 6.1729 | 6.0692 | $-0.1037$ | 9.45 |
 
-For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. For **96 sites** the branches cross between $F_z=2.6$ and $3.0$ (linear interpolation: 2.67), next to the published 2.6. That bracket rests on three couplings, two starts each and 1500 iterations: L-BFGS reported one of the six runs converged; the uniform states stop at gradients of $10^{-6}$ to $1.5\times10^{-5}$ and the separated states at $4\times10^{-5}$ and $8\times10^{-4}$, so further optimization of the separated branch would move the crossing down. 400 sites is out of reach, see "Not done".
+For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. For **96 sites** the branches cross between $F_z=2.6$ and $2.7$ (linear interpolation: 2.68), next to the published 2.6. That bracket rests on seven couplings with two starts each and 6000 iterations. From $F_z=2.6$ upward all ten states end at gradients of $2\times10^{-6}$ to $6\times10^{-6}$, and L-BFGS reported seven of them converged; below, the `ps` start melts into the uniform state and stops at the iteration limit. 400 sites is out of reach, see "Not done".
 
 ### Not done
 
