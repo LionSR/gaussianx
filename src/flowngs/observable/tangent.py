@@ -216,8 +216,11 @@ class Linearization[S]:
         return restore(self.basis @ vector)
 
     def _solve(self, h, full_action, zero_rtol) -> Modes:
-        w, v = definite_pencil(self.poisson, h)
-        if definite := bool(jnp.all(jnp.isfinite(v))):
+        # A Cholesky factor of a singular Hessian exists or not by rounding:
+        # decide by the spectrum, so that flat directions are always reported.
+        levels = jnp.linalg.eigvalsh(h)
+        if definite := bool(levels[0] > zero_rtol * levels[-1]):
+            w, v = definite_pencil(self.poisson, h)
             keep = w > 0
             null = jnp.empty((len(h), 0))
         else:
