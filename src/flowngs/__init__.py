@@ -4,6 +4,8 @@ from . import (
     driver,
     dynamics,
     gaussian,
+    geometry,
+    group,
     models,
     observable,
     operator,
@@ -13,32 +15,50 @@ from . import (
     vqs,
 )
 from .gaussian import (
+    boson_twist,
     bosons,
     fermion_overlap,
+    fermion_twist,
     fermions,
     overlap,
     pfaffian,
     strings,
     wick,
 )
-from .models import holstein, impurity, ions, polaron
+from .models import bose_hubbard, holstein, impurity, ions, polaron, qsk
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
-from .observable import coexistence, response, spectra, tangent
+from .observable import (
+    coexistence,
+    entanglement,
+    linear_response,
+    low_rank,
+    response,
+    spectra,
+    tangent,
+)
 
 __all__ = [
+    "bose_hubbard",
+    "boson_twist",
     "bosons",
     "branch",
     "cdw",
     "coexistence",
     "driver",
     "dynamics",
+    "entanglement",
     "fermion_overlap",
+    "fermion_twist",
     "fermions",
     "filling",
     "gaussian",
+    "geometry",
+    "group",
     "holstein",
     "impurity",
     "ions",
+    "linear_response",
+    "low_rank",
     "models",
     "observable",
     "operator",
@@ -46,6 +66,7 @@ __all__ = [
     "pfaffian",
     "plotting",
     "polaron",
+    "qsk",
     "response",
     "solvers",
     "spectra",

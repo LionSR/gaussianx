@@ -48,6 +48,13 @@ class State(VariationalState):
             bosons.mode_entropy(self.D_b) + 2 * fermions.mode_entropy(2 * q_norm)
         )
 
+    def is_pure(self):
+        return self.D_b is None
+
+    @property
+    def needs_retraction(self) -> bool:
+        return self.D_b is None
+
     def is_mixed_interior(self):
         return self.D_b is not None and jnp.all(self.D_b > 0)
 

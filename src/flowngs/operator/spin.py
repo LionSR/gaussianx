@@ -1,0 +1,246 @@
+"""Spin Hamiltonians (local TFIM, disordered QSK, Heisenberg/XXZ) across product, Cartan & cluster states."""
+
+from dataclasses import dataclass, field
+
+import jax
+import jax.numpy as jnp
+from jax import Array
+
+from ..group import su2
+from ..transformations import CartanPhase
+from ..vqs import ClusterState, SpinCoherent, ThermalSpinCoherent, TransformedState
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class SpinHamiltonian:
+    """General 1-body + 2-body spin Hamiltonian in Cartesian spin components.
+
+        H = -½ ∑_{i≠j, a,b} J_{ij}^{ab} O_i^a O_j^b - ∑_{i, a} h_i^a O_i^a
+
+    When `pauli=True` (default, matching `2204.02923` QSK), O_i^a = σ_i^a = 2 S_i^a.
+    When `pauli=False` (spin-S convention), O_i^a = S_i^a.
+
+    Evaluates directly on:
+      - `SpinCoherent` & `ThermalSpinCoherent` (product spins)
+      - `TransformedState(SpinCoherent | ThermalSpinCoherent, CartanPhase)` (Cartan spins)
+      - `ClusterState` & `TransformedState(ClusterState, CartanPhase)` (pair-product clusters)
+      - `ChartBState` & `ThermalChartBState` (`models/qsk.py`)
+    """
+
+    J: Array  # (N, N, 3, 3) symmetric in (i,a)<->(j,b), zero on i==j
+    h: Array  # (N, 3)
+    pauli: bool = field(default=True, metadata={"static": True})
+    sector = "spin"
+
+    @classmethod
+    def transverse_ising(
+        cls,
+        J_zz: Array,
+        g: Array | float,
+        h_z: Array | float = 0.0,
+        *,
+        pauli: bool = True,
+    ) -> "SpinHamiltonian":
+        """H = -½ ∑_{i≠j} J_{ij} σ_i^z σ_j^z - ∑_i g_i σ_i^x - ∑_i h_i σ_i^z."""
+        J_zz = jnp.asarray(J_zz, dtype=jnp.float64)
+        N = J_zz.shape[0]
+        J_zz = 0.5 * (J_zz + J_zz.T)
+        J_zz = jnp.where(jnp.eye(N, dtype=bool), 0.0, J_zz)
+        J_full = jnp.zeros((N, N, 3, 3), dtype=J_zz.dtype).at[:, :, 2, 2].set(J_zz)
+        h_full = jnp.zeros((N, 3), dtype=J_zz.dtype)
+        h_full = h_full.at[:, 0].set(jnp.broadcast_to(jnp.asarray(g), (N,)))
+        h_full = h_full.at[:, 2].set(jnp.broadcast_to(jnp.asarray(h_z), (N,)))
+        return cls(J_full, h_full, pauli=pauli)
+
+    @classmethod
+    def tfim_chain(
+        cls,
+        N: int,
+        J: float = 1.0,
+        g: float = 1.0,
+        h_z: float = 0.0,
+        *,
+        periodic: bool = True,
+        pauli: bool = True,
+    ) -> "SpinHamiltonian":
+        """1D nearest-neighbor TFIM (Study B Local system)."""
+        J_mat = jnp.zeros((N, N), dtype=jnp.float64)
+        idx = jnp.arange(N - 1)
+        J_mat = J_mat.at[idx, idx + 1].set(J).at[idx + 1, idx].set(J)
+        if periodic and N > 2:
+            J_mat = J_mat.at[0, N - 1].set(J).at[N - 1, 0].set(J)
+        return cls.transverse_ising(J_mat, g, h_z, pauli=pauli)
+
+    @classmethod
+    def xxz_exchange(
+        cls,
+        J_xy: Array,
+        J_zz: Array,
+        h: Array | None = None,
+        *,
+        pauli: bool = True,
+    ) -> "SpinHamiltonian":
+        """Spin Hamiltonian with both transverse exchange J_xy (XX+YY) and Ising J_zz."""
+        J_xy = jnp.asarray(J_xy, dtype=jnp.float64)
+        J_zz = jnp.asarray(J_zz, dtype=jnp.float64)
+        N = J_zz.shape[0]
+        eye = jnp.eye(N, dtype=bool)
+        J_xy = jnp.where(eye, 0.0, 0.5 * (J_xy + J_xy.T))
+        J_zz = jnp.where(eye, 0.0, 0.5 * (J_zz + J_zz.T))
+        J_full = jnp.zeros((N, N, 3, 3), dtype=J_zz.dtype)
+        J_full = J_full.at[:, :, 0, 0].set(J_xy)
+        J_full = J_full.at[:, :, 1, 1].set(J_xy)
+        J_full = J_full.at[:, :, 2, 2].set(J_zz)
+        h_full = jnp.zeros((N, 3), dtype=J_zz.dtype) if h is None else jnp.asarray(h)
+        return cls(J_full, h_full, pauli=pauli)
+
+    def energy(self, state) -> Array:
+        scale = 2.0 if self.pauli else 1.0
+        # 1. Product SpinCoherent or ThermalSpinCoherent:
+        if isinstance(state, (SpinCoherent, ThermalSpinCoherent)):
+            m = scale * state.spin_expectations()  # (N, 3)
+            E1 = -jnp.sum(self.h * m)
+            E2 = -0.5 * jnp.einsum("ijab,ia,jb->", self.J, m, m)
+            return E1 + E2
+
+        # 2. TransformedState with CartanPhase on SpinCoherent / ThermalSpinCoherent:
+        if isinstance(state, TransformedState) and isinstance(state.transformation, CartanPhase):
+            ref = state.reference
+            tr = state.transformation
+            if isinstance(ref, (SpinCoherent, ThermalSpinCoherent)):
+                if ref.spin == 0.5 and self.pauli:
+                    # Fast O(N³) spin-1/2 Cartan contraction via geometry.spin_cartan!
+                    from ..geometry import spin_cartan
+
+                    u2 = ref.su2_matrices()
+                    if isinstance(ref, SpinCoherent):
+                        n_in = ref.bloch_vectors()
+                        c = n_in[:, 2]
+                        s_plus = 0.5 * (n_in[:, 0] + 1j * n_in[:, 1])
+                    else:
+                        r_in = 2.0 * ref.spin_expectations()
+                        c = r_in[:, 2]
+                        s_plus = 0.5 * (r_in[:, 0] + 1j * r_in[:, 1])
+                    # NOTE convention: CartanPhase uses V(M) = exp(-i/2 sum M_{ij} Sz_i Sz_j)
+                    # = exp(-i/8 sum M_{ij} sz_i sz_j) = exp(-i/4 sum_{i<j} M_{ij} sz_i sz_j),
+                    # which matches spin_cartan.body_moments's M EXACTLY!
+                    m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, tr.sym_M())
+                    if tr.outer is not None:
+                        R = tr.outer.so3_matrices()  # (N, 3, 3): u† σ_a u = ∑_b R[a, b] σ_b
+                        m_lab = jnp.einsum("nab,nb->na", R, m_vec)
+                        C_lab = jnp.einsum("iac,ijcd,jbd->ijab", R, C, R)
+                    else:
+                        m_lab, C_lab = m_vec, C
+                    E1 = -jnp.sum(self.h * m_lab)
+                    E2 = -0.5 * jnp.einsum("ijab,ijab->", self.J, C_lab)
+                    return (E1 + E2).real
+
+                # General arbitrary-spin-S CartanPhase via exact SU(2) Chebyshev/polynomial contractions:
+                u2 = ref.su2_matrices()
+                lam = ref.lam if isinstance(ref, ThermalSpinCoherent) else None
+                N = self.h.shape[0]
+                axes = ("x", "y", "z")
+                total = jnp.zeros((), dtype=jnp.float64)
+                for i in range(N):
+                    for a in range(3):
+                        if float(jnp.abs(self.h[i, a])) > 0.0:
+                            val = tr.expect_su2(u2, ((i, axes[a]),), S=ref.spin, lam=lam).real
+                            total = total - self.h[i, a] * scale * val
+                for i in range(N):
+                    for j in range(i + 1, N):
+                        for a in range(3):
+                            for b in range(3):
+                                coeff = self.J[i, j, a, b]
+                                if float(jnp.abs(coeff)) > 0.0:
+                                    val = tr.expect_su2(
+                                        u2, ((i, axes[a]), (j, axes[b])), S=ref.spin, lam=lam
+                                    ).real
+                                    total = total - coeff * (scale * scale) * val
+                return total
+
+            if isinstance(ref, ClusterState):
+                return self._energy_cluster(ref, tr)
+
+        # 3. Direct ClusterState (no Cartan entangler):
+        if isinstance(state, ClusterState):
+            return self._energy_cluster(state, None)
+
+        # 4. Dedicated QSK ChartBState / ThermalChartBState delegate to their own energy:
+        if hasattr(state, "_spin_energy"):
+            return state._spin_energy(self)
+
+        raise TypeError(f"SpinHamiltonian does not support state of type {type(state).__name__}.")
+
+    def _energy_cluster(self, ref: ClusterState, tr: CartanPhase | None) -> Array:
+        """Exact energy on partitioned 2-spin pair clusters (d_c = 4, PRD Study B)."""
+        N_c, _, d_c = ref.charges.shape
+        if d_c != 4:
+            raise ValueError(f"SpinHamiltonian cluster evaluation expects pair clusters d_c=4, got {d_c}.")
+        scale = 1.0 if self.pauli else 0.5
+        sx, sy, sz = su2._paulis(jnp.complex128)
+        I2 = jnp.eye(2, dtype=jnp.complex128)
+        paulis = (scale * sx, scale * sy, scale * sz)
+        # Local 4x4 operators for spin slot s ∈ {0, 1} inside a pair cluster:
+        local_ops = [
+            [jnp.kron(P, I2) for P in paulis],
+            [jnp.kron(I2, P) for P in paulis],
+        ]
+
+        def eval_1(c_idx, O):
+            if tr is None:
+                psi_c = ref.psi[c_idx]
+                return jnp.vdot(psi_c, O @ psi_c).real
+            return tr.expect_cluster(ref.psi, ref.charges, (c_idx,), (O,)).real
+
+        def eval_2(c1, O1, c2, O2):
+            if c1 == c2:
+                return eval_1(c1, O1 @ O2)
+            if tr is None:
+                return eval_1(c1, O1) * eval_1(c2, O2)
+            return tr.expect_cluster(ref.psi, ref.charges, (c1, c2), (O1, O2)).real
+
+        # Accumulate exact 1-body + intra-cluster 2-body + cross-cluster 2-body:
+        total = jnp.zeros((), dtype=jnp.float64)
+        for c_idx in range(N_c):
+            H_loc = jnp.zeros((4, 4), dtype=jnp.complex128)
+            for slot in range(2):
+                i = 2 * c_idx + slot
+                for a in range(3):
+                    H_loc = H_loc - self.h[i, a] * local_ops[slot][a]
+            i0, i1 = 2 * c_idx, 2 * c_idx + 1
+            for a in range(3):
+                for b in range(3):
+                    H_loc = H_loc - self.J[i0, i1, a, b] * (local_ops[0][a] @ local_ops[1][b])
+            total = total + eval_1(c_idx, H_loc)
+
+        from ..group import sun
+
+        for c1 in range(N_c):
+            for c2 in range(c1 + 1, N_c):
+                H12 = jnp.zeros((4, 4, 4, 4), dtype=jnp.complex128)
+                for s1 in range(2):
+                    i = 2 * c1 + s1
+                    for s2 in range(2):
+                        j = 2 * c2 + s2
+                        for a in range(3):
+                            for b in range(3):
+                                coeff = self.J[i, j, a, b]
+                                H12 = H12 - coeff * jnp.einsum(
+                                    "mn,pq->mpnq", local_ops[s1][a], local_ops[s2][b]
+                                )
+                if tr is None:
+                    total = total + jnp.einsum(
+                        "m,p,mpnq,n,q->",
+                        ref.psi[c1].conj(),
+                        ref.psi[c2].conj(),
+                        H12,
+                        ref.psi[c1],
+                        ref.psi[c2],
+                    ).real
+                else:
+                    u_out = None if tr.outer is None else tr.outer.params
+                    total = total + sun.cluster_cartan_expect_pair_tensor(
+                        ref.psi, ref.charges, tr.sym_M(), c1, c2, H12, outer=u_out
+                    ).real
+        return total

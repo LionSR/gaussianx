@@ -1,12 +1,25 @@
 """Deterministic drivers. Variational geometry belongs to the state, not the loop."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar, NamedTuple
 
 import jax
+import jax.numpy as jnp
 
-from ._loops import _run, _run_donating, _sample_path, _stationary
+from ..geometry.phase import PhasedState, berry_phase_rhs
+from ..geometry.projection import project_flow
+from ._loops import _needs_retraction, _run, _run_donating, _sample_path, _stationary
+
+
+def evolve(rhs, state, H, dt, n_iter: int, *args):
+    """Pure vmap/jit-safe autonomous evolution entry point (no host syncs)."""
+    return _run(state, rhs, H, dt, n_iter, *args)
+
+
+def relax_stationary(rhs, state, H, dt, tol: float, max_steps: int, *args):
+    """Pure vmap/jit-safe relaxation returning (state, steps, residual)."""
+    return _stationary(state, rhs, H, dt, tol, max_steps, *args)
 
 
 def _hamiltonian_flow(t, state, args):
@@ -32,22 +45,39 @@ class _Driver[S]:
     hamiltonian: object
     variational_state: S
     dt: float
+    principle: str = field(default="auto", kw_only=True)
+    conserve: tuple = field(default=(), kw_only=True)
+    track_phase: bool = field(default=False, kw_only=True)
     _real_time: ClassVar[bool] = False
 
     def __post_init__(self):
         H, state = self.hamiltonian, self.variational_state
+        raw_state = state.state if isinstance(state, PhasedState) else state
         if self.dt <= 0:
             raise ValueError("Use a positive integration step.")
-        if state.sector != H.sector:
+        if raw_state.sector != H.sector:
             raise TypeError(f"{type(H).__name__} requires the {H.sector} sector.")
-        method = "real_time_rhs" if self._real_time else "imaginary_time_rhs"
-        if not hasattr(state, method) or (
-            self._real_time and not getattr(state, "supports_real_time", True)
-        ):
-            mode = "real time" if self._real_time else "imaginary time"
-            raise TypeError(f"This variational manifold does not implement {mode}.")
+        if self.principle == "auto" and not self.conserve:
+            method = "real_time_rhs" if self._real_time else "imaginary_time_rhs"
+            if not hasattr(raw_state, method) or (
+                self._real_time and not getattr(raw_state, "supports_real_time", True)
+            ):
+                mode = "real time" if self._real_time else "imaginary time"
+                raise TypeError(f"This variational manifold does not implement {mode}.")
+        else:
+            if not hasattr(raw_state, "tangent_geometry"):
+                raise TypeError(
+                    f"principle={self.principle!r} / conserve requires state.tangent_geometry()."
+                )
+            if self.principle == "mclachlan" and not hasattr(raw_state, "imaginary_force"):
+                raise TypeError(
+                    "McLachlan TDVP requires Tier-2 state.imaginary_force(H); "
+                    "refusing to silently fall back to Lagrangian TDVP."
+                )
+        if self.track_phase and not self._real_time:
+            raise ValueError("track_phase=True is only supported for RealTime drivers.")
         if getattr(H, "pure_only", False) and (
-            isinstance(self, FreeEnergy) or not state.is_pure()
+            isinstance(self, FreeEnergy) or not raw_state.is_pure()
         ):
             raise TypeError("This Hamiltonian reduction assumes a pure state.")
 
@@ -106,14 +136,24 @@ class _Driver[S]:
         Requires the solvers extra. Charts requiring a retraction after
         every accepted step are unsupported: dense output is not a retraction.
         """
-        import diffrax
+        try:
+            import diffrax
+        except ImportError as exc:
+            raise ImportError(
+                "diffeqsolve requires Diffrax; install with `pip install 'FlowNGS[solvers]'`."
+            ) from exc
 
         state = self._initial_state()
-        if hasattr(state, "retract"):
+        if _needs_retraction(state):
             raise TypeError(
                 "This chart requires a per-step retraction; use run or trajectory."
             )
-        field = _hamiltonian_flow if self._real_time else _descent
+        rhs = self._rhs(state)
+
+        def field(t, y, args):
+            H, _, *params = args
+            return rhs(y, H, *params)
+
         return diffrax.diffeqsolve(
             diffrax.ODETerm(field),
             solver,
@@ -126,19 +166,86 @@ class _Driver[S]:
         )
 
     def _rhs(self, state):
-        return (
-            type(state).real_time_rhs
-            if self._real_time
-            else type(state).imaginary_time_rhs
+        use_geom = self.principle != "auto" or bool(self.conserve)
+        use_phase = self.track_phase or isinstance(state, PhasedState)
+        if not use_geom and not use_phase:
+            return (
+                type(state).real_time_rhs
+                if self._real_time
+                else type(state).imaginary_time_rhs
+            )
+
+        principle = (
+            ("lagrangian" if self._real_time else "imaginary_time")
+            if self.principle == "auto"
+            else self.principle
         )
+        conserve = self.conserve
+        real_time = self._real_time
+
+        def _base_rhs(raw, H, *params):
+            if not use_geom:
+                return raw.real_time_rhs(H) if real_time else raw.imaginary_time_rhs(H, *params)
+            from ..observable.tangent import real_chart
+
+            x0, restore = real_chart(raw)
+
+            def objective(x):
+                st = restore(x)
+                E = H.energy(st)
+                if params:
+                    return E - params[0] * st.entropy()
+                return E
+
+            dE = jax.grad(objective)(x0)
+            geom = raw.tangent_geometry()
+            f_im = raw.imaginary_force(H) if principle == "mclachlan" else None
+            constraints = None
+            if conserve:
+                cols = []
+                for obs in conserve:
+                    fn = obs.energy if hasattr(obs, "energy") else obs
+                    cols.append(jax.grad(lambda x, _f=fn: _f(restore(x)))(x0))
+                constraints = jnp.stack(cols, axis=-1)
+            xdot = project_flow(
+                geom, dE, principle=principle, f_im=f_im, constraints=constraints
+            )
+            return restore(xdot)
+
+        if not use_phase:
+            return _base_rhs
+
+        def _phased_rhs(phased: PhasedState, H, *params):
+            from ..observable.tangent import real_chart
+
+            raw = phased.state
+            d_raw = _base_rhs(raw, H, *params)
+            xdot = real_chart(d_raw)[0]
+            A_conn = raw.berry_connection()
+            gauge = (
+                raw.gauge_connection(d_raw) if hasattr(raw, "gauge_connection") else 0.0
+            )
+            dphi = berry_phase_rhs(A_conn, xdot, H.energy(raw), gauge_connection=gauge)
+            return PhasedState(d_raw, dphi)
+
+        return _phased_rhs
 
     def _args(self):
         return ()
 
     def _initial_state(self):
         state = self.variational_state
+        if isinstance(state, PhasedState):
+            inner = (
+                state.state.evolution_state(self.hamiltonian, real_time=self._real_time)
+                if hasattr(state.state, "evolution_state")
+                else state.state
+            )
+            return PhasedState(inner, state.phase)
         if hasattr(state, "evolution_state"):
-            return state.evolution_state(self.hamiltonian, real_time=self._real_time)
+            state = state.evolution_state(self.hamiltonian, real_time=self._real_time)
+        if self.track_phase:
+            return PhasedState(state, jnp.zeros((), dtype=jnp.float64))
         return state
 
 
@@ -163,7 +270,7 @@ class _Relaxation[S](_Driver[S]):
         state = self._initial_state()
         result, i, residual = _stationary(
             state,
-            type(state).imaginary_time_rhs,
+            self._rhs(state),
             self.hamiltonian,
             self.dt,
             tol,

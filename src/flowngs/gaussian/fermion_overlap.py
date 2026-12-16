@@ -78,7 +78,13 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
     # Mirror one triangle so even roundoff in the other cannot break skewness.
     F, G = jnp.triu(F.astype(dtype), 1), jnp.triu(G.astype(dtype), 1)
     F, G = F - F.mT, G - G.mT
-    from fermix import slogpf
+    try:
+        from fermix import slogpf
+    except ImportError as exc:
+        raise ImportError(
+            "thouless_slog_overlap requires Fermix; install with "
+            "`pip install 'FlowNGS[pfaffian]'`."
+        ) from exc
 
     # Normalize each input batch before broadcasting across its partner.
     log_norm = _log_norm(F) + _log_norm(G)
