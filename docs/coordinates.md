@@ -88,3 +88,11 @@ they do not supply a moving-frame TDVP for arbitrary neural maps. In the
 [archived normalizing flow](../research/legacy/netketf/models/normalizing_flow.py)
 `__call__` returns a log probability; that is not interchangeable with
 `log_psi`, even when the wavefunction is real positive.
+
+`transformations.Asinh(a)` is one such bijection, $X=\mathrm{asinh}(aZ)/a$ for
+every coordinate, with `forward`, this `inverse` and the identity at $a=0$.
+For the kinetic energy, `transformations.local_kinetic(log_kernel, X)` returns
+$\sum_i\partial_{X_i}\partial_{Y_i}\rho(X,Y)/\rho(X,X)$ at $Y=X$; its average
+over the diagonal density is $\langle P^2\rangle/4$. The
+[quartic oscillator](../benchmarks/coordinates/README.md) minimizes a free
+energy over this map and compares it with the best Gaussian.
