@@ -1,6 +1,6 @@
 """Density-controlled momentum displacements and their projected descent."""
 
-from copy import replace
+from .._compat import replace
 from dataclasses import dataclass, field
 
 import jax

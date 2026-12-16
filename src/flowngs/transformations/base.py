@@ -1,6 +1,6 @@
 """Shared unitary-frame contract and horizontal lift of reference tangents."""
 
-from copy import replace
+from .._compat import replace
 from typing import ClassVar
 
 import jax.numpy as jnp

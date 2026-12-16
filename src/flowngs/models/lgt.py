@@ -108,6 +108,30 @@ def su2_broken_string_seed(
     return FermionGaussian.from_density(jnp.asarray(C, dtype=dtype))
 
 
+@jax.jit(static_argnames=("normal_only", "history"))
+def _solve_geodesic_jit(
+    H,
+    init: FermionGaussian,
+    tol: float,
+    max_steps: int,
+    alpha0: float,
+    *,
+    normal_only: bool,
+    history: int,
+) -> minimizers.Minimum:
+    """Compiled pure-JAX Cayley-BB solver delegating to `minimizers.fermion_cayley_bb`."""
+    return minimizers.fermion_cayley_bb(
+        H,
+        init,
+        normal_only=normal_only,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        history=history,
+        alpha_max=8.0,
+    )
+
+
 def _solve_geodesic(
     H,
     init: FermionGaussian,
@@ -119,15 +143,14 @@ def _solve_geodesic(
     history: int = 6,
 ) -> LGTGroundState:
     """Delegate pure-fermion geodesic ground-state minimization to `minimizers.fermion_cayley_bb`."""
-    res = minimizers.fermion_cayley_bb(
+    res = _solve_geodesic_jit(
         H,
         init,
+        tol,
+        max_steps,
+        alpha0,
         normal_only=normal_only,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
         history=history,
-        alpha_max=8.0,
     )
     st = res.x
     M_chk = st.density_matrix if normal_only else st.Gamma_f

@@ -30,6 +30,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .. import minimizers
 from ..gaussian import fermion_overlap, fermions
 from ..observable import spectra
 from ..vqs.gaussian import FermionGaussian
@@ -125,11 +126,7 @@ def ramsey_spectrum(
     return w, A
 
 
-def _chol_retract(Y: Array) -> Array:
-    """Fast BLAS-3 orthonormal retraction ``Y L^{-T}`` where ``L Lᵀ = Yᵀ Y`` (real)."""
-    G = Y.T @ Y
-    L = jnp.linalg.cholesky(0.5 * (G + G.T))
-    return jax.lax.linalg.triangular_solve(L, Y.T, left_side=True, lower=True).T
+_chol_retract = minimizers.retract_orthonormal
 
 
 def _cayley_woodbury(
@@ -420,7 +417,7 @@ class FermiPolaron1D:
 
     def energy_orbitals(self, X: Array) -> Array:
         """``O(N_sp N²)`` energy ``E[Γ = X* Xᵀ]`` on orthonormal orbitals ``X``."""
-        n = jnp.sum(jnp.abs(X) ** 2, axis=1)
+        n = jnp.sum((X.conj() * X).real, axis=1)
         Pf = jnp.dot(self.k, n)
         sumX = jnp.sum(X, axis=0)
         diag_e = (
@@ -429,9 +426,9 @@ class FermiPolaron1D:
             - self.inv_M * self.Q * self.k
         )
         E_kin = jnp.sum(diag_e * n)
-        E_int = (self.g / self.L) * jnp.sum(jnp.abs(sumX) ** 2)
+        E_int = (self.g / self.L) * jnp.sum((sumX.conj() * sumX).real)
         M_k = X.conj().T @ (self.k[:, None] * X)
-        E_ex = -0.5 * self.inv_M * jnp.sum(jnp.abs(M_k) ** 2)
+        E_ex = -0.5 * self.inv_M * jnp.sum((M_k.conj() * M_k).real)
         return (E_kin + E_int + E_ex + 0.5 * self.inv_M * (Pf**2 + self.Q**2)).real
 
     def hartree_fock(self, Gamma: Array) -> Array:
@@ -488,120 +485,51 @@ class Polaron1DSolution(NamedTuple):
     iters: int
 
 
-@jax.jit(static_argnames=("max_iter",))
+def _energy_1d_polaron(U: Array, H: FermiPolaron1D) -> Array:
+    return H.energy_orbitals(U)
+
+
+def _precond_1d_polaron(U: Array, G_R: Array, H: FermiPolaron1D) -> Array:
+    """Canonical-basis eigenspace inverse-Hessian preconditioner for 1D LLP polaron."""
+    k = H.k
+    d_kin = k**2 / (2.0 * H.m) + 0.5 * H.inv_M * k**2
+    kF_est = math.pi * U.shape[-1] / H.L
+    EF_est = kF_est**2 / (2.0 * H.m)
+    n = jnp.sum((U.conj() * U).real, axis=-1)
+    Pf = jnp.dot(k, n)
+    sumU = jnp.sum(U, axis=-2)
+    d_eff = d_kin + H.inv_M * k * (Pf - H.Q)
+    M_k = U.conj().mT @ (k[:, None] * U)
+    S = (
+        U.conj().mT @ (d_eff[:, None] * U)
+        + (H.g / H.L) * jnp.outer(sumU.conj(), sumU)
+        - H.inv_M * (M_k @ M_k)
+    )
+    S = 0.5 * (S + S.conj().mT)
+    eps, V = jnp.linalg.eigh(S)
+    Gv = G_R @ V
+    # G_R = 2 (h* U - U S), so the diagonal Riemannian Hessian is 2 (d_eff - eps)
+    PGv = Gv / (2.0 * jnp.maximum(d_eff[:, None] - eps[None, :], 0.25 * EF_est))
+    return PGv @ V.conj().mT
+
+
+@jax.jit
 def _solve_1d_rcg_kernel(
-    k: Array,
-    L: float,
-    m: float,
-    inv_M: float,
-    g: float,
-    Q: float,
+    H: FermiPolaron1D,
     X0: Array,
     tol: float,
     max_iter: int,
-):
-    """JIT-compiled canonical-preconditioned Grassmannian RCG for 1D real Slater GS."""
-    d_kin = k**2 / (2.0 * m) + 0.5 * inv_M * k**2
-    # Scale floor using Fermi energy estimate from N occupied modes
-    kF_est = math.pi * X0.shape[1] / L
-    EF_est = kF_est**2 / (2.0 * m)
-
-    def energy_and_hX(X):
-        n = jnp.sum(X * X, axis=1)
-        Pf = jnp.dot(k, n)
-        sumX = jnp.sum(X, axis=0)
-        diag_e = d_kin - inv_M * Q * k
-        M_k = X.T @ (k[:, None] * X)
-        E = (
-            jnp.sum(diag_e * n)
-            + (g / L) * jnp.sum(sumX * sumX)
-            - 0.5 * inv_M * jnp.sum(M_k * M_k)
-            + 0.5 * inv_M * (Pf**2 + Q**2)
-        )
-        diag_h = d_kin + inv_M * k * (Pf - Q)
-        HX = (
-            diag_h[:, None] * X
-            + (g / L) * sumX[None, :]
-            - inv_M * k[:, None] * (X @ M_k)
-        )
-        return E, HX, Pf
-
-    def pg(X, HX, Pf):
-        S = X.T @ HX
-        S = 0.5 * (S + S.T)
-        eps, V = jnp.linalg.eigh(S)
-        Xv = X @ V
-        HXv = HX @ V
-        Gv = HXv - Xv * eps[None, :]
-        d_eff = d_kin + inv_M * k * (Pf - Q)
-        PGv = Gv / jnp.maximum(d_eff[:, None] - eps[None, :], 0.25 * EF_est)
-        PGv = PGv - Xv @ (Xv.T @ PGv)
-        return Gv @ V.T, PGv @ V.T
-
-    def body(carry):
-        X, G_p, PG_p, D_p, E_c, dE_prev, it = carry
-        _, HX, Pf = energy_and_hX(X)
-        G, PG = pg(X, HX, Pf)
-        num = jnp.sum(PG * (G - G_p))
-        den = jnp.sum(PG_p * G_p) + 1e-30
-        beta = jnp.where(it % 25 == 0, 0.0, jnp.maximum(0.0, num / den))
-        D_tr = D_p - X @ (X.T @ D_p)
-        D = -PG + beta * D_tr
-        g0 = jnp.sum(G * D)
-        D = jnp.where(g0 < 0.0, D, -PG)
-        g0 = jnp.where(g0 < 0.0, g0, jnp.sum(G * (-PG)))
-        slope = jnp.minimum(2.0 * g0, -1e-30)
-
-        def ls_cond(ls):
-            a, _, En, tries = ls
-            return (En > E_c + 1e-4 * a * slope) & (tries < 10)
-
-        def ls_body(ls):
-            a, _, _, tries = ls
-            an = 0.5 * a
-            Xn = _chol_retract(X + an * D)
-            En, _, _ = energy_and_hX(Xn)
-            return (an, Xn, En, tries + 1)
-
-        X1 = _chol_retract(X + 1.0 * D)
-        E1, HX1, _ = energy_and_hX(X1)
-        # In the asymptotic quadratic basin (|slope| near float64 roundoff), E1 - E_c
-        # hits machine-epsilon noise; use the exact gradient secant step along D instead.
-        G1 = HX1 - X1 @ (X1.T @ HX1)
-        g1 = jnp.sum(G1 * D)
-        a_sec = jnp.where(g1 > g0 + 1e-30, jnp.clip(-g0 / (g1 - g0), 0.05, 2.0), 0.5)
-        asymp = jnp.abs(slope) <= 1e-11 * (1.0 + jnp.abs(E_c))
-
-        def do_secant(_):
-            Xs = _chol_retract(X + a_sec * D)
-            Es, _, _ = energy_and_hX(Xs)
-            return Xs, Es
-
-        def do_armijo(_):
-            _, Xa, Ea, _ = jax.lax.while_loop(ls_cond, ls_body, (1.0, X1, E1, 0))
-            return Xa, Ea
-
-        Xn, En = jax.lax.cond(
-            asymp & (E1 > E_c + 1e-4 * slope), do_secant, do_armijo, None
-        )
-        return (Xn, G, PG, D, En, jnp.abs(En - E_c), it + 1)
-
-    def cond(carry):
-        _, G, _, _, E_c, dE_prev, it = carry
-        res = jnp.max(jnp.abs(G))
-        # Converged if gradient < tol, OR (for benchmark tol >= 1e-9, energy stationary to 1e-13)
-        e_done = (
-            (tol >= 1e-9)
-            & (it > 8)
-            & (dE_prev <= 1e-13 * (1.0 + jnp.abs(E_c)))
-            & (res < 1e-5)
-        )
-        return (it < max_iter) & (res > tol) & (~e_done)
-
-    E0, HX0, Pf0 = energy_and_hX(X0)
-    G0, PG0 = pg(X0, HX0, Pf0)
-    return jax.lax.while_loop(
-        cond, body, (X0, G0, PG0, jnp.zeros_like(X0), E0, jnp.asarray(1.0), 0)
+) -> minimizers.Minimum:
+    """Compiled canonical-preconditioned Grassmannian RCG delegating to `minimizers.grassmann_rcg`."""
+    return minimizers.grassmann_rcg(
+        _energy_1d_polaron,
+        X0,
+        H,
+        gtol=2.0 * tol,
+        max_steps=max_iter,
+        preconditioner=_precond_1d_polaron,
+        alpha0=1.0,
+        alpha_max=10.0,
     )
 
 
@@ -632,26 +560,15 @@ def solve_1d_polaron(
 
     best = None
     for seed in seeds:
-        Xs, Gs, _, _, Es, _, its = _solve_1d_rcg_kernel(
-            H.k,
-            float(H.L),
-            float(H.m),
-            float(H.inv_M),
-            float(H.g),
-            float(H.Q),
-            seed,
-            float(tol),
-            int(max_iter),
-        )
-        E_val = float(Es)
+        sol_m = _solve_1d_rcg_kernel(H, seed, float(tol), int(max_iter))
+        E_val = float(sol_m.value)
         if best is None or E_val < best[3]:
-            best = (Xs, Gs, int(its), E_val)
+            best = (sol_m.x, 0.5 * float(sol_m.gradient), int(sol_m.steps), E_val)
 
-    Xs, Gs, its, E_val = best
+    Xs, res, its, E_val = best
     Gamma = Xs @ Xs.T
     P_f = float(jnp.dot(H.k, jnp.sum(Xs * Xs, axis=1)))
     R = float(residue(Xs, X_fs))
-    res = float(jnp.max(jnp.abs(Gs)))
     return Polaron1DSolution(
         X=Xs,
         Gamma=Gamma,
@@ -1844,7 +1761,7 @@ class FermiPolaron2DCartesian:
     def energy_orbitals(self, X: Array) -> Array:
         """``O(N_modes N_F²)`` energy on orthonormal ``(N_modes, N_F)`` orbitals ``X``."""
         k2 = self.k2
-        n = jnp.sum(jnp.abs(X) ** 2, axis=1)
+        n = jnp.sum((X.conj() * X).real, axis=1)
         Px = jnp.dot(self.kx, n)
         Py = jnp.dot(self.ky, n)
         sumX = jnp.sum(X, axis=0)
@@ -1857,8 +1774,10 @@ class FermiPolaron2DCartesian:
         My = X.conj().T @ (self.ky[:, None] * X)
         return (
             jnp.sum(diag_e * n)
-            + (self.g / (self.L * self.L)) * jnp.sum(jnp.abs(sumX) ** 2)
-            - 0.5 * self.inv_M * (jnp.sum(jnp.abs(Mx) ** 2) + jnp.sum(jnp.abs(My) ** 2))
+            + (self.g / (self.L * self.L)) * jnp.sum((sumX.conj() * sumX).real)
+            - 0.5
+            * self.inv_M
+            * (jnp.sum((Mx.conj() * Mx).real) + jnp.sum((My.conj() * My).real))
             + 0.5 * self.inv_M * (Px**2 + Py**2 + self.K0x**2 + self.K0y**2)
         ).real
 
@@ -1887,118 +1806,52 @@ class Polaron2DCartesianSolution(NamedTuple):
     iters: int
 
 
-@jax.jit(static_argnames=("max_iter",))
+def _energy_2d_cart(U: Array, H: FermiPolaron2DCartesian) -> Array:
+    return H.energy_orbitals(U)
+
+
+def _precond_2d_cart(U: Array, G_R: Array, H: FermiPolaron2DCartesian) -> Array:
+    """Canonical-basis eigenspace inverse-Hessian preconditioner for 2D Cartesian polaron."""
+    k2 = H.k2
+    inv_mr = 1.0 / H.m_b + H.inv_M
+    d_eff = 0.5 * inv_mr * k2
+    n = jnp.sum((U.conj() * U).real, axis=-1)
+    Px = jnp.dot(H.kx, n)
+    Py = jnp.dot(H.ky, n)
+    sumU = jnp.sum(U, axis=-2)
+    diag_h = d_eff + H.inv_M * ((Px - H.K0x) * H.kx + (Py - H.K0y) * H.ky)
+    Mx = U.conj().mT @ (H.kx[:, None] * U)
+    My = U.conj().mT @ (H.ky[:, None] * U)
+    g_over_L2 = H.g / (H.L * H.L)
+    S = (
+        U.conj().mT @ (diag_h[:, None] * U)
+        + g_over_L2 * jnp.outer(sumU.conj(), sumU)
+        - H.inv_M * (Mx @ Mx + My @ My)
+    )
+    S = 0.5 * (S + S.conj().mT)
+    eps, V = jnp.linalg.eigh(S)
+    Gv = G_R @ V
+    PGv = Gv / (2.0 * jnp.maximum(d_eff[:, None] - eps[None, :], 0.15))
+    return PGv @ V.conj().mT
+
+
+@jax.jit
 def _solve_2d_cart_kernel(
-    kx: Array,
-    ky: Array,
-    m_b: float,
-    inv_M: float,
-    g_over_L2: Array,
-    K0x: Array,
-    K0y: Array,
+    H: FermiPolaron2DCartesian,
     X0: Array,
     tol: float,
     max_iter: int,
-):
-    """Canonical-preconditioned Grassmannian RCG for 2D Cartesian LLP polaron."""
-    k2 = kx**2 + ky**2
-    inv_mr = 1.0 / m_b + inv_M
-    d_eff = 0.5 * inv_mr * k2
-
-    def energy_and_hX(X):
-        n = jnp.sum(X * X, axis=1)
-        Px = jnp.dot(kx, n)
-        Py = jnp.dot(ky, n)
-        sumX = jnp.sum(X, axis=0)
-        diag_e = 0.5 * inv_mr * k2 - inv_M * (K0x * kx + K0y * ky)
-        Mx = X.T @ (kx[:, None] * X)
-        My = X.T @ (ky[:, None] * X)
-        E = (
-            jnp.sum(diag_e * n)
-            + g_over_L2 * jnp.sum(sumX * sumX)
-            - 0.5 * inv_M * (jnp.sum(Mx * Mx) + jnp.sum(My * My))
-            + 0.5 * inv_M * (Px**2 + Py**2 + K0x**2 + K0y**2)
-        )
-        diag_h = 0.5 * inv_mr * k2 + inv_M * ((Px - K0x) * kx + (Py - K0y) * ky)
-        HX = (
-            diag_h[:, None] * X
-            + g_over_L2 * sumX[None, :]
-            - inv_M * (kx[:, None] * (X @ Mx) + ky[:, None] * (X @ My))
-        )
-        return E, HX
-
-    def pg(X, HX):
-        S = X.T @ HX
-        S = 0.5 * (S + S.T)
-        eps, V = jnp.linalg.eigh(S)
-        Xv = X @ V
-        HXv = HX @ V
-        Gv = HXv - Xv * eps[None, :]
-        PGv = Gv / jnp.maximum(d_eff[:, None] - eps[None, :], 0.15)
-        PGv = PGv - Xv @ (Xv.T @ PGv)
-        return Gv @ V.T, PGv @ V.T
-
-    def body(carry):
-        X, G_p, PG_p, D_p, E_c, dE_prev, it = carry
-        _, HX = energy_and_hX(X)
-        G, PG = pg(X, HX)
-        num = jnp.sum(PG * (G - G_p))
-        den = jnp.sum(PG_p * G_p) + 1e-30
-        beta = jnp.where(it % 25 == 0, 0.0, jnp.maximum(0.0, num / den))
-        D_tr = D_p - X @ (X.T @ D_p)
-        D = -PG + beta * D_tr
-        g0 = jnp.sum(G * D)
-        D = jnp.where(g0 < 0.0, D, -PG)
-        g0 = jnp.where(g0 < 0.0, g0, jnp.sum(G * (-PG)))
-        slope = jnp.minimum(2.0 * g0, -1e-30)
-
-        def ls_cond(ls):
-            a, _, En, tries = ls
-            return (En > E_c + 1e-4 * a * slope) & (tries < 12)
-
-        def ls_body(ls):
-            a, _, _, tries = ls
-            an = 0.5 * a
-            Xn = _chol_retract(X + an * D)
-            En, _ = energy_and_hX(Xn)
-            return (an, Xn, En, tries + 1)
-
-        X1 = _chol_retract(X + 1.0 * D)
-        E1, HX1 = energy_and_hX(X1)
-        G1 = HX1 - X1 @ (X1.T @ HX1)
-        g1 = jnp.sum(G1 * D)
-        a_sec = jnp.where(g1 > g0 + 1e-30, jnp.clip(-g0 / (g1 - g0), 0.05, 2.0), 0.5)
-        asymp = jnp.abs(slope) <= 1e-11 * (1.0 + jnp.abs(E_c))
-
-        def do_secant(_):
-            Xs = _chol_retract(X + a_sec * D)
-            Es, _ = energy_and_hX(Xs)
-            return Xs, Es
-
-        def do_armijo(_):
-            _, Xa, Ea, _ = jax.lax.while_loop(ls_cond, ls_body, (1.0, X1, E1, 0))
-            return Xa, Ea
-
-        Xn, En = jax.lax.cond(
-            asymp & (E1 > E_c + 1e-4 * slope), do_secant, do_armijo, None
-        )
-        return (Xn, G, PG, D, En, jnp.abs(En - E_c), it + 1)
-
-    def cond(carry):
-        _, G, _, _, E_c, dE_prev, it = carry
-        res = jnp.max(jnp.abs(G))
-        e_done = (
-            (tol >= 1e-9)
-            & (it > 8)
-            & (dE_prev <= 1e-13 * (1.0 + jnp.abs(E_c)))
-            & (res < 1e-5)
-        )
-        return (it < max_iter) & (res > tol) & (~e_done)
-
-    E0, HX0 = energy_and_hX(X0)
-    G0, PG0 = pg(X0, HX0)
-    return jax.lax.while_loop(
-        cond, body, (X0, G0, PG0, jnp.zeros_like(X0), E0, jnp.asarray(1.0), 0)
+) -> minimizers.Minimum:
+    """Compiled canonical-preconditioned Grassmannian RCG delegating to `minimizers.grassmann_rcg`."""
+    return minimizers.grassmann_rcg(
+        _energy_2d_cart,
+        X0,
+        H,
+        gtol=2.0 * tol,
+        max_steps=max_iter,
+        preconditioner=_precond_2d_cart,
+        alpha0=1.0,
+        alpha_max=10.0,
     )
 
 
@@ -2039,34 +1892,18 @@ def solve_2d_cartesian(
         X_mol[out_idx, hole_pos] = psi_b
         seeds.append(jnp.asarray(X_mol, dtype=jnp.float64))
 
-    g_over_L2 = jnp.asarray(float(H.g) / (float(H.L) ** 2), dtype=jnp.float64)
-    K0x_j = jnp.asarray(float(H.K0x), dtype=jnp.float64)
-    K0y_j = jnp.asarray(float(H.K0y), dtype=jnp.float64)
-
     best = None
     for seed in seeds:
-        Xs, Gs, _, _, Es, _, its = _solve_2d_cart_kernel(
-            H.kx,
-            H.ky,
-            float(H.m_b),
-            float(H.inv_M),
-            g_over_L2,
-            K0x_j,
-            K0y_j,
-            seed,
-            float(tol),
-            int(max_iter),
-        )
-        E_val = float(Es)
+        sol_m = _solve_2d_cart_kernel(H, seed, float(tol), int(max_iter))
+        E_val = float(sol_m.value)
         if best is None or E_val < best[2]:
-            best = (Xs, Gs, E_val, int(its))
+            best = (sol_m.x, 0.5 * float(sol_m.gradient), E_val, int(sol_m.steps))
 
-    Xs, Gs, E_val, its = best
+    Xs, res, E_val, its = best
     n = jnp.sum(Xs * Xs, axis=1)
     Px = float(jnp.dot(H.kx, n))
     Py = float(jnp.dot(H.ky, n))
     Z = float(residue(Xs, X_fs))
-    res = float(jnp.max(jnp.abs(Gs)))
     return Polaron2DCartesianSolution(
         X=Xs,
         energy=E_val,

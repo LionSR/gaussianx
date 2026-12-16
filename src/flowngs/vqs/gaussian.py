@@ -7,9 +7,200 @@ import jax.numpy as jnp
 from jax import Array
 
 from .._state import VariationalState
-from ..gaussian import bosons, fermions, overlap
+from ..gaussian import boson_twist, bosons, fermion_twist, fermions, overlap
 from ..gaussian.position import PositionKernel
+from ..geometry import TangentGeometry
 from ._base import _EnergyState, _gradient, boson_fields, fermion_field
+
+
+def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
+    """Contract a structured bosonic `OperatorWord` on a coherent or Gaussian state."""
+    kind = word.kind
+    N = Delta_R.shape[-1] // 2
+    is_coherent = Gamma_b is None
+
+    if kind == "boson_quadrature_linear":
+        f = word.coeff
+        if word.twist is None:
+            return jnp.sum(f * Delta_R)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        return boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, f[None, :])
+
+    if kind == "boson_creation":
+        g = word.coeff
+        if word.twist is None:
+            dx, dp = jnp.split(Delta_R, 2)
+            return jnp.sum(jnp.real(g) * dx + jnp.imag(g) * dp)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        row = jnp.concatenate([jnp.real(g), jnp.imag(g)])[None, :]
+        return boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, row)
+
+    if kind == "boson_quadrature":
+        h = word.coeff
+        if word.twist is None:
+            tr = jnp.trace(h) if is_coherent else jnp.sum(h * Gamma_b)
+            return 0.25 * (Delta_R @ h @ Delta_R + tr)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        dtype = jnp.result_type(h, Delta_R)
+        I2 = jnp.eye(2 * N, dtype=dtype)
+        rows = jnp.stack([I2, jnp.asarray(h, dtype=dtype)], axis=1)
+        return 0.25 * jnp.sum(boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, rows))
+
+    if kind == "boson_hopping":
+        H = word.coeff
+        if word.twist is None:
+            dx, dp = jnp.split(Delta_R, 2)
+            alpha = 0.5 * (dx + 1j * dp)
+            if is_coherent:
+                return jnp.vdot(alpha, H @ alpha)
+            Gxx, Gpp = Gamma_b[:N, :N], Gamma_b[N:, N:]
+            Gxp, Gpx = Gamma_b[:N, N:], Gamma_b[N:, :N]
+            rho = (
+                0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
+                - 0.5 * jnp.eye(N, dtype=Gamma_b.dtype)
+                + jnp.outer(jnp.conj(alpha), alpha)
+            )
+            return jnp.sum(H * rho)
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        cdtype = jnp.result_type(H, Delta_R, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_bd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_b = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_Hb = jnp.asarray(H, dtype=cdtype) @ rows_b
+        rows = jnp.stack([rows_bd, rows_Hb], axis=1)
+        return jnp.sum(boson_twist.boson_twisted_expect(Delta_R, Gb, word.twist, rows))
+
+    if kind == "boson_hopping_twisted_matrix":
+        Gb = jnp.eye(2 * N, dtype=Delta_R.dtype) if is_coherent else Gamma_b
+        cdtype = jnp.result_type(word.coeff, Delta_R, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_bd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_b = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        idx = jnp.arange(N)
+        ig, jg = jnp.meshgrid(idx, idx, indexing="ij")
+
+        def eval_ij(i, j):
+            r = jnp.stack([rows_bd[i], rows_b[j]], axis=0)
+            return word.coeff[i, j] * boson_twist.boson_twisted_expect(
+                Delta_R, Gb, word.twist[i, j], r
+            )
+
+        return jnp.sum(jax.vmap(eval_ij)(ig.ravel(), jg.ravel()))
+
+    if kind in ("boson_quartic_normal", "boson_density_density"):
+        W = word.coeff
+        dx, dp = jnp.split(Delta_R, 2)
+        if is_coherent:
+            a2 = 0.25 * (dx * dx + dp * dp)
+            val = 0.5 * jnp.sum(W * jnp.outer(a2, a2))
+            if kind == "boson_density_density":
+                val = val + 0.5 * jnp.sum(jnp.diagonal(W) * a2)
+            return val
+        alpha = 0.5 * (dx + 1j * dp)
+        Gxx, Gpp = Gamma_b[:N, :N], Gamma_b[N:, N:]
+        Gxp, Gpx = Gamma_b[:N, N:], Gamma_b[N:, :N]
+        rho = (
+            0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
+            - 0.5 * jnp.eye(N, dtype=Gamma_b.dtype)
+            + jnp.outer(jnp.conj(alpha), alpha)
+        )
+        kap = 0.25 * (Gxx - Gpp + 1j * (Gxp + Gpx)) + jnp.outer(alpha, alpha)
+        n_vec = jnp.real(jnp.diagonal(rho))
+        a2 = alpha.real**2 + alpha.imag**2
+        abs2_rho = rho.real**2 + rho.imag**2
+        abs2_kap = kap.real**2 + kap.imag**2
+        q_ij = jnp.outer(n_vec, n_vec) + abs2_rho + abs2_kap - 2.0 * jnp.outer(a2, a2)
+        val = 0.5 * jnp.sum(W * q_ij)
+        if kind == "boson_density_density":
+            val = val + 0.5 * jnp.sum(jnp.diagonal(W) * n_vec)
+        return val
+
+    raise ValueError(f"Unsupported bosonic OperatorWord kind {kind!r}.")
+
+
+def _contract_fermion_word(Gamma_f: Array, word) -> Array:
+    """Contract a structured fermionic `OperatorWord` on a pure or thermal `FermionGaussian`."""
+    kind = word.kind
+    N = Gamma_f.shape[-1] // 2
+
+    if kind == "fermion_hopping":
+        M = word.coeff
+        if word.twist is None:
+            return jnp.sum(M * Gamma_f[N:, N:])
+        cdtype = jnp.result_type(Gamma_f, M, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        T = fermion_twist.fermion_twisted_2pt(
+            Gamma_f, word.twist, rows_cd, rows_c, is_majorana=False
+        )
+        return jnp.sum(M * T)
+
+    if kind == "fermion_hopping_twisted_matrix":
+        Gamma_m = fermions.majorana_covariance(Gamma_f)
+        cdtype = jnp.result_type(Gamma_m, word.coeff, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        idx = jnp.arange(N)
+        ig, jg = jnp.meshgrid(idx, idx, indexing="ij")
+
+        def eval_ij(i, j):
+            r = jnp.stack([rows_cd[i], rows_c[j]], axis=0)
+            return word.coeff[i, j] * fermion_twist.fermion_twisted_expect(
+                Gamma_m, word.twist[i, j], r, is_majorana=True
+            )
+
+        return jnp.sum(jax.vmap(eval_ij)(ig.ravel(), jg.ravel()))
+
+    if kind == "fermion_pairing":
+        Delta = word.coeff
+        if word.twist is None:
+            return 0.5 * (
+                jnp.sum(Delta * Gamma_f[N:, :N])
+                + jnp.sum(jnp.conj(Delta) * Gamma_f[:N, N:].T)
+            )
+        cdtype = jnp.result_type(Gamma_f, Delta, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_all = jnp.concatenate([rows_c, rows_cd], axis=0)
+        T_all = fermion_twist.fermion_twisted_2pt(
+            Gamma_f, word.twist, rows_all, rows_all, is_majorana=False
+        )
+        return 0.5 * (
+            jnp.sum(Delta * T_all[N:, N:])
+            + jnp.sum(jnp.conj(Delta) * T_all[:N, :N].T)
+        )
+
+    if kind == "fermion_nambu":
+        h_f = word.coeff
+        if word.twist is None:
+            return 0.5 * (jnp.trace(h_f) - jnp.sum(h_f * Gamma_f.T))
+        cdtype = jnp.result_type(Gamma_f, h_f, word.twist, 1j)
+        I_N = jnp.eye(N, dtype=cdtype)
+        rows_c = jnp.concatenate([0.5 * I_N, 0.5j * I_N], axis=-1)
+        rows_cd = jnp.concatenate([0.5 * I_N, -0.5j * I_N], axis=-1)
+        rows_left = jnp.concatenate([rows_cd, rows_c], axis=0)
+        rows_right = jnp.concatenate([rows_c, rows_cd], axis=0)
+        T = fermion_twist.fermion_twisted_2pt(
+            Gamma_f, word.twist, rows_left, rows_right, is_majorana=False
+        )
+        return 0.5 * jnp.sum(h_f * T)
+
+    if kind == "fermion_density_density":
+        V = word.coeff
+        offset = word.aux
+        c_cd = Gamma_f[:N, :N]
+        c_c = Gamma_f[:N, N:]
+        cd_cd = Gamma_f[N:, :N]
+        cd_c = Gamma_f[N:, N:]
+        n_vec = jnp.diagonal(cd_c)
+        q = n_vec if offset is None else (n_vec + offset)
+        QQ = jnp.outer(q, q) + cd_c * c_cd - cd_cd * c_c
+        return 0.5 * jnp.sum(V * QQ)
+
+    raise ValueError(f"Unsupported fermionic OperatorWord kind {kind!r}.")
 
 
 @jax.tree_util.register_dataclass
@@ -49,6 +240,24 @@ class Coherent(_EnergyState):
 
     def imaginary_time_rhs(self, H, T=None):
         return Coherent(-2 * jax.grad(H.energy)(self).Delta_R)
+
+    def contract_terms(self, word):
+        return _contract_boson_word(self.Delta_R, None, word)
+
+    def tangent_geometry(self) -> TangentGeometry:
+        """Exact Kähler metric g = I/2 and symplectic form ω = σ/2 in (x, p) coordinates."""
+        m = self.Delta_R.size
+        n = m // 2
+        dtype = self.Delta_R.dtype
+        eye_n = jnp.eye(n, dtype=dtype)
+        z = jnp.zeros((n, n), dtype=dtype)
+        sigma = jnp.block([[z, eye_n], [-eye_n, z]])
+        return TangentGeometry(g=0.5 * jnp.eye(m, dtype=dtype), omega=0.5 * sigma)
+
+    def berry_connection(self) -> Array:
+        """Symmetric-gauge Berry connection A_μ = i⟨ψ|∂_μψ⟩ = (p, -x) / 4."""
+        x, p = jnp.split(self.Delta_R, 2)
+        return 0.25 * jnp.concatenate((p, -x))
 
 
 @jax.tree_util.register_dataclass
@@ -125,6 +334,9 @@ class BosonGaussian(_EnergyState):
         return BosonGaussian(
             -self.Gamma_b @ h_Delta, bosons.imaginary_time_rhs(self.Gamma_b, Omega_MF)
         )
+
+    def contract_terms(self, word):
+        return _contract_boson_word(self.Delta_R, self.Gamma_b, word)
 
 
 @jax.tree_util.register_dataclass
@@ -233,6 +445,9 @@ class FermionGaussian(_EnergyState):
                 state.Gamma_f, fermion_field(_gradient(state, H, T))
             )
         )
+
+    def contract_terms(self, word):
+        return _contract_fermion_word(self.Gamma_f, word)
 
 
 @jax.tree_util.register_dataclass

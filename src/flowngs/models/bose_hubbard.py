@@ -10,18 +10,8 @@ import numpy as np
 import jax.numpy as jnp
 from jax import Array
 
+from ..lattice import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian, mode_entropy_from_nu
-
-
-def dispersion_cubic(shape: tuple[int, ...], *, mu: float = 0.0, J: float = 1.0) -> Array:
-    """Non-interacting d-dimensional hypercubic dispersion ε_k = -2 J ∑_d cos(2π k_d / N_d) - μ."""
-    eps = np.full(shape, -mu, dtype=np.float64)
-    for axis, L in enumerate(shape):
-        k_axis = 2.0 * np.pi * np.arange(L) / L
-        view = [1] * len(shape)
-        view[axis] = L
-        eps = eps - 2.0 * J * np.cos(k_axis).reshape(view)
-    return jnp.asarray(eps.ravel())
 
 
 def _solve_superfluid_branch(

@@ -1,6 +1,5 @@
 """Composite product states and transformed non-Gaussian variational states."""
 
-from copy import replace
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -8,10 +7,282 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._compat import replace
 from ..gaussian import bosons, fermions
 from ..transformations import Transformation, Unitary
 from ._base import _EnergyState, _gradient, boson_fields, fermion_field
 from .gaussian import BosonGaussian, FermionGaussian
+
+
+def _contract_sub(sub_state, sub_op):
+    """Contract a single `OperatorWord` or `OperatorSum` on one product factor."""
+    from ..operator.terms import OperatorSum, OperatorWord
+
+    if isinstance(sub_op, OperatorWord):
+        return sub_state.contract_terms(sub_op)
+    if isinstance(sub_op, OperatorSum):
+        total = jnp.asarray(sub_op.constant)
+        for term in sub_op.terms:
+            total = total + sub_state.contract_terms(term)
+        return total
+    raise TypeError(f"Expected OperatorWord or OperatorSum, got {type(sub_op).__name__}.")
+
+
+def _find_bose_fermi_indices(sub_states: tuple) -> tuple[int, int]:
+    """Locate the unique boson and fermion factor indices in a product state."""
+    b_idx = None
+    f_idx = None
+    for i, st in enumerate(sub_states):
+        if st.sector == "boson" or hasattr(st, "Delta_R"):
+            if b_idx is None:
+                b_idx = i
+        if st.sector == "fermion" or hasattr(st, "Gamma_f"):
+            if f_idx is None:
+                f_idx = i
+    if b_idx is None or f_idx is None:
+        raise ValueError(
+            "bose_fermi_density word requires both a boson factor and a fermion factor."
+        )
+    return b_idx, f_idx
+
+
+def _contract_product_word(sub_states: tuple, word):
+    """Contract a structured `OperatorWord` across independent product factors."""
+    from ..operator.terms import OperatorWord
+
+    kind = word.kind
+    if kind == "factor":
+        idx = word.aux["factor_index"]
+        inner = word.aux["word"]
+        return word.coeff * _contract_sub(sub_states[idx], inner)
+
+    if isinstance(word.aux, dict) and "factor_index" in word.aux:
+        idx = word.aux["factor_index"]
+        inner = OperatorWord(
+            kind=word.kind,
+            sector=sub_states[idx].sector,
+            coeff=word.coeff,
+            sites=word.sites,
+            ops=word.ops,
+            twist=word.twist,
+            charge_change=word.charge_change,
+            aux=word.aux.get("aux", None),
+        )
+        return sub_states[idx].contract_terms(inner)
+
+    if kind == "product":
+        factor_words = word.aux
+        if len(factor_words) != len(sub_states):
+            raise ValueError(
+                f"product_word has {len(factor_words)} factors, expected {len(sub_states)}."
+            )
+        val = word.coeff
+        for st, fw in zip(sub_states, factor_words, strict=True):
+            if fw is not None:
+                val = val * _contract_sub(st, fw)
+        return val
+
+    if kind == "bose_fermi_density":
+        b_idx, f_idx = _find_bose_fermi_indices(sub_states)
+        bos, fer = sub_states[b_idx], sub_states[f_idx]
+        N_b = bos.Delta_R.shape[-1] // 2
+        x = bos.Delta_R[:N_b]
+        N_f = fer.Gamma_f.shape[-1] // 2
+        n = jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+        return jnp.einsum("a,ai,i->", x, word.coeff, n)
+
+    matches = [i for i, st in enumerate(sub_states) if st.sector == word.sector]
+    if len(matches) == 1:
+        return sub_states[matches[0]].contract_terms(word)
+
+    raise ValueError(
+        f"Unsupported or ambiguous OperatorWord kind={kind!r}, sector={word.sector!r} "
+        f"for product state with sectors {tuple(st.sector for st in sub_states)}."
+    )
+
+
+def _partial_contract_product(
+    sub_states: tuple,
+    operator,
+    *,
+    keep_index: int,
+):
+    """Contract all product factors except `keep_index` into an effective `OperatorSum`."""
+    from ..operator.terms import (
+        OperatorSum,
+        OperatorWord,
+        boson_linear_word,
+        fermion_quadratic_word,
+    )
+
+    constant = jnp.asarray(operator.constant)
+    kept_terms = []
+
+    for word in operator.terms:
+        kind = word.kind
+        if kind == "factor":
+            idx = word.aux["factor_index"]
+            inner = word.aux["word"]
+            if idx == keep_index:
+                if isinstance(inner, OperatorWord):
+                    kept_terms.append(inner * word.coeff)
+                elif isinstance(inner, OperatorSum):
+                    scaled = inner * word.coeff
+                    kept_terms.extend(scaled.terms)
+                    constant = constant + scaled.constant
+            else:
+                constant = constant + word.coeff * _contract_sub(sub_states[idx], inner)
+            continue
+
+        if isinstance(word.aux, dict) and "factor_index" in word.aux:
+            idx = word.aux["factor_index"]
+            inner = OperatorWord(
+                kind=word.kind,
+                sector=sub_states[idx].sector,
+                coeff=word.coeff,
+                sites=word.sites,
+                ops=word.ops,
+                twist=word.twist,
+                charge_change=word.charge_change,
+                aux=word.aux.get("aux", None),
+            )
+            if idx == keep_index:
+                kept_terms.append(inner)
+            else:
+                constant = constant + sub_states[idx].contract_terms(inner)
+            continue
+
+        if kind == "product":
+            factor_words = word.aux
+            if len(factor_words) != len(sub_states):
+                raise ValueError(
+                    f"product_word has {len(factor_words)} factors, expected {len(sub_states)}."
+                )
+            scale = word.coeff
+            for m, (st, fw) in enumerate(zip(sub_states, factor_words, strict=True)):
+                if m != keep_index and fw is not None:
+                    scale = scale * _contract_sub(st, fw)
+            kept = factor_words[keep_index]
+            if kept is None:
+                constant = constant + scale
+            elif isinstance(kept, OperatorWord):
+                kept_terms.append(kept * scale)
+            elif isinstance(kept, OperatorSum):
+                scaled = kept * scale
+                kept_terms.extend(scaled.terms)
+                constant = constant + scaled.constant
+            continue
+
+        if kind == "bose_fermi_density":
+            b_idx, f_idx = _find_bose_fermi_indices(sub_states)
+            bos, fer = sub_states[b_idx], sub_states[f_idx]
+            N_b = bos.Delta_R.shape[-1] // 2
+            N_f = fer.Gamma_f.shape[-1] // 2
+            if keep_index == f_idx:
+                x = bos.Delta_R[:N_b]
+                kept_terms.append(
+                    fermion_quadratic_word(jnp.diag(x @ word.coeff), kind="fermion_hopping")
+                )
+            elif keep_index == b_idx:
+                n = jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+                f_x = word.coeff @ n
+                f_vec = jnp.concatenate([f_x, jnp.zeros_like(f_x)])
+                kept_terms.append(
+                    boson_linear_word(f_vec, kind="boson_quadrature_linear")
+                )
+            else:
+                x = bos.Delta_R[:N_b]
+                n = jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+                constant = constant + jnp.einsum("a,ai,i->", x, word.coeff, n)
+            continue
+
+        matches = [i for i, st in enumerate(sub_states) if st.sector == word.sector]
+        if len(matches) == 1:
+            idx = matches[0]
+            if idx == keep_index:
+                kept_terms.append(word)
+            else:
+                constant = constant + sub_states[idx].contract_terms(word)
+            continue
+
+        raise ValueError(
+            f"Unsupported or ambiguous OperatorWord kind={kind!r} in partial_contract_terms."
+        )
+
+    return OperatorSum(
+        tuple(kept_terms),
+        constant=constant,
+        sector=sub_states[keep_index].sector,
+        complex_frame=operator.complex_frame,
+    )
+
+
+def _contract_word_via_density_moments(m, word):
+    """Evaluate density-phonon structured words on `DensityMoments` (for LangFirsov/ConditionalWeyl)."""
+    from ..operator.terms import OperatorSum, OperatorWord
+
+    kind = word.kind
+    if kind == "factor":
+        inner = word.aux["word"]
+        if isinstance(inner, OperatorWord):
+            return word.coeff * _contract_word_via_density_moments(m, inner)
+        if isinstance(inner, OperatorSum):
+            total = jnp.asarray(inner.constant)
+            for t in inner.terms:
+                total = total + _contract_word_via_density_moments(m, t)
+            return word.coeff * total
+
+    if isinstance(word.aux, dict) and "factor_index" in word.aux:
+        inner = OperatorWord(
+            kind=word.kind,
+            sector=word.sector,
+            coeff=word.coeff,
+            sites=word.sites,
+            ops=word.ops,
+            twist=word.twist,
+            charge_change=word.charge_change,
+            aux=word.aux.get("aux", None),
+        )
+        return _contract_word_via_density_moments(m, inner)
+
+    if word.twist is not None:
+        raise TypeError("DensityMoments evaluation does not support twisted words.")
+
+    if kind == "fermion_hopping":
+        return jnp.sum(word.coeff * m.rho)
+
+    if kind == "fermion_density_density":
+        V = word.coeff
+        offset = word.aux
+        if offset is None:
+            return 0.5 * jnp.sum(V * m.nn)
+        n = jnp.diagonal(m.rho)
+        QQ = (
+            m.nn
+            + jnp.outer(offset, n)
+            + jnp.outer(n, offset)
+            + jnp.outer(offset, offset)
+        )
+        return 0.5 * jnp.sum(V * QQ)
+
+    if kind == "bose_fermi_density":
+        return jnp.sum(word.coeff * m.xn)
+
+    if kind == "boson_quadrature":
+        N_b = m.x.shape[0]
+        h = word.coeff
+        K_x = h[:N_b, :N_b]
+        K_p = h[N_b:, N_b:]
+        return 0.25 * (jnp.sum(K_x * m.xx) + jnp.sum(K_p * m.pp))
+
+    if kind == "boson_quadrature_linear":
+        N_b = m.x.shape[0]
+        return jnp.sum(word.coeff[:N_b] * m.x)
+
+    raise TypeError(
+        f"Word kind {kind!r} is not supported via DensityMoments; "
+        "transformation must implement pull_terms."
+    )
 
 
 class DensityMoments(NamedTuple):
@@ -93,6 +364,14 @@ class ProductGaussian(_EnergyState):
         state = self.evolution_state(H, real_time=False)
         return state._project(_gradient(state, H, T), real_time=False)
 
+    def contract_terms(self, word):
+        return _contract_product_word((self.bosons, self.fermions), word)
+
+    def partial_contract_terms(self, operator, *, keep_index: int):
+        return _partial_contract_product(
+            (self.bosons, self.fermions), operator, keep_index=keep_index
+        )
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -166,6 +445,12 @@ class ProductState(_EnergyState):
     def imaginary_time_rhs(self, H, T=None):
         state = self.evolution_state(H, real_time=False)
         return state._project(_gradient(state, H, T), real_time=False)
+
+    def contract_terms(self, word):
+        return _contract_product_word(self.factors, word)
+
+    def partial_contract_terms(self, operator, *, keep_index: int):
+        return _partial_contract_product(self.factors, operator, keep_index=keep_index)
 
 
 @jax.tree_util.register_dataclass
@@ -277,6 +562,52 @@ class TransformedState[R, U: Transformation](_EnergyState):
         """Symplectic evolution of both gate and reference; not fixed-frame dynamics."""
         return self._project(H, None, real_time=True)
 
+    def _can_pull_back(self) -> bool:
+        from ..operator.contraction import unwrap_transformations
+
+        _, chain = unwrap_transformations(self)
+        if chain and not getattr(chain[-1], "is_unitary", True):
+            return hasattr(chain[-1], "expect_filtered")
+        return all(hasattr(U, "pull_terms") for U in chain)
+
+    def _contract_operator_raw(self, operator):
+        from ..operator.contraction import _evaluate_pulled
+        from ..operator.terms import OperatorSum
+
+        if self._can_pull_back():
+            _, total = _evaluate_pulled(operator, self)
+            return total
+        if hasattr(self.transformation, "density_moments"):
+            op_sum = operator if isinstance(operator, OperatorSum) else OperatorSum((operator,))
+            m = self.density_moments()
+            total = jnp.asarray(op_sum.constant)
+            for word in op_sum.terms:
+                total = total + _contract_word_via_density_moments(m, word)
+            return total
+        _, total = _evaluate_pulled(operator, self)
+        return total
+
+    def contract_operator(self, operator):
+        from ..operator.contraction import _evaluate_pulled
+        from ..operator.terms import OperatorSum
+
+        if self._can_pull_back():
+            pulled, total = _evaluate_pulled(operator, self)
+            return jnp.real(total) if not pulled.complex_frame else total
+        if hasattr(self.transformation, "density_moments"):
+            is_complex = (
+                operator.complex_frame
+                if isinstance(operator, OperatorSum)
+                else getattr(operator, "complex_frame", False)
+            )
+            total = self._contract_operator_raw(operator)
+            return jnp.real(total) if not is_complex else total
+        pulled, total = _evaluate_pulled(operator, self)
+        return jnp.real(total) if not pulled.complex_frame else total
+
+    def contract_terms(self, word):
+        return self._contract_operator_raw(word)
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -289,5 +620,11 @@ class NonGaussian[U: Unitary](TransformedState):
     """
 
     def __post_init__(self):
-        if not isinstance(self.transformation, Unitary):
+        if not (
+            isinstance(self.transformation, Unitary)
+            or (
+                isinstance(self.transformation, Transformation)
+                and getattr(self.transformation, "is_unitary", False)
+            )
+        ):
             raise TypeError("This chart requires a unitary transformation.")

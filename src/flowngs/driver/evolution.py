@@ -7,20 +7,32 @@ from typing import ClassVar, NamedTuple
 import jax
 import jax.numpy as jnp
 
+from .. import minimizers
 from ..geometry.phase import PhasedState, berry_phase_rhs
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
-from ._loops import _needs_retraction, _run, _run_donating, _sample_path, _stationary
+from ._loops import (
+    _needs_retraction,
+    _run,
+    _run_donating,
+    _sample_path,
+    _stationary,
+    _validate_integrator,
+)
 
 
-def evolve(rhs, state, H, dt, n_iter: int, *args):
+def evolve(rhs, state, H, dt, n_iter: int, *args, integrator: str = "rk4"):
     """Pure vmap/jit-safe autonomous evolution entry point (no host syncs)."""
-    return _run(state, rhs, H, dt, n_iter, *args)
+    _validate_integrator(integrator)
+    return _run(state, rhs, H, dt, n_iter, *args, integrator=integrator)
 
 
-def relax_stationary(rhs, state, H, dt, tol: float, max_steps: int, *args):
+def relax_stationary(
+    rhs, state, H, dt, tol: float, max_steps: int, *args, integrator: str = "rk4"
+):
     """Pure vmap/jit-safe relaxation returning (state, steps, residual)."""
-    return _stationary(state, rhs, H, dt, tol, max_steps, *args)
+    _validate_integrator(integrator)
+    return _stationary(state, rhs, H, dt, tol, max_steps, *args, integrator=integrator)
 
 
 def _hamiltonian_flow(t, state, args):
@@ -49,6 +61,7 @@ class _Driver[S]:
     principle: str = field(default="auto", kw_only=True)
     conserve: tuple = field(default=(), kw_only=True)
     track_phase: bool = field(default=False, kw_only=True)
+    integrator: str = field(default="rk4", kw_only=True)
     _real_time: ClassVar[bool] = False
 
     def __post_init__(self):
@@ -56,6 +69,7 @@ class _Driver[S]:
         raw_state = state.state if isinstance(state, PhasedState) else state
         if self.dt <= 0:
             raise ValueError("Use a positive integration step.")
+        _validate_integrator(self.integrator)
         if raw_state.sector != H.sector:
             raise TypeError(f"{type(H).__name__} requires the {H.sector} sector.")
         if self.principle == "auto" and not self.conserve:
@@ -96,7 +110,13 @@ class _Driver[S]:
         state = self._initial_state()
         run = _run_donating if donate else _run
         return run(
-            state, self._rhs(state), self.hamiltonian, self.dt, n_iter, *self._args()
+            state,
+            self._rhs(state),
+            self.hamiltonian,
+            self.dt,
+            n_iter,
+            *self._args(),
+            integrator=self.integrator,
         )
 
     def trajectory[O](
@@ -124,6 +144,7 @@ class _Driver[S]:
             stride,
             observe,
             *self._args(),
+            integrator=self.integrator,
         )
 
     def diffeqsolve(self, solver, *, t1, **options):
@@ -274,6 +295,7 @@ class _Relaxation[S](_Driver[S]):
             tol,
             max_steps,
             *self._args(),
+            integrator=self.integrator,
         )
         i, residual = jax.device_get((i, residual))
         if not residual <= tol:
@@ -283,10 +305,45 @@ class _Relaxation[S](_Driver[S]):
         return StationaryPoint(result, int(i), float(residual))
 
 
+@dataclass(frozen=True, slots=True, eq=False)
 class GroundState[S](_Relaxation[S]):
-    """Run pure imaginary-time projection to a specified stationarity tolerance."""
+    """Run pure imaginary-time projection or Riemannian Cayley-BB to stationarity."""
 
-    __slots__ = ()
+    method: str = field(default="flow", kw_only=True)
+    normal_only: bool = field(default=False, kw_only=True)
+
+    def __post_init__(self):
+        if self.method not in ("flow", "cayley_bb"):
+            raise ValueError(
+                f"Unknown GroundState method {self.method!r}; expected 'flow' or 'cayley_bb'."
+            )
+        _Driver.__post_init__(self)
+        if self.method == "cayley_bb" and not hasattr(self.variational_state, "Gamma_f"):
+            raise TypeError(
+                "GroundState(method='cayley_bb') requires a pure FermionGaussian state."
+            )
+
+    def solve(self, *, tol: float, max_steps: int) -> StationaryPoint[S]:
+        if self.method == "cayley_bb":
+            state = self._initial_state()
+            sol = minimizers.fermion_cayley_bb(
+                self.hamiltonian,
+                state,
+                alpha0=self.dt,
+                tol=tol,
+                max_steps=max_steps,
+                normal_only=self.normal_only,
+            )
+            steps, residual, converged = jax.device_get(
+                (sol.steps, sol.gradient, sol.converged)
+            )
+            if not bool(converged):
+                raise RuntimeError(
+                    f"GroundState(method='cayley_bb') failed after {int(steps)} steps: "
+                    f"residual={float(residual):.3g}."
+                )
+            return StationaryPoint(sol.x, int(steps), float(residual))
+        return super().solve(tol=tol, max_steps=max_steps)
 
 
 @dataclass(frozen=True, slots=True, eq=False)

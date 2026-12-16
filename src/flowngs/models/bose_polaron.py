@@ -18,6 +18,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ..quadrature import QuadratureGrid
+
 
 # ---------------------------------------------------------------------------
 # Radial momentum quadrature grids on [0, Lambda]
@@ -40,10 +42,12 @@ class SphericalMomentumGrid:
     @classmethod
     def gauss_legendre(cls, n_k: int, cutoff: float = 1.0) -> "SphericalMomentumGrid":
         """Single-panel Gauss–Legendre quadrature on `[0, cutoff]`."""
-        nodes, weights = np.polynomial.legendre.leggauss(int(n_k))
-        k = 0.5 * cutoff * (nodes + 1.0)
-        w = 0.5 * cutoff * weights
-        return cls(k=jnp.asarray(k, dtype=jnp.float64), w=jnp.asarray(w, dtype=jnp.float64), cutoff=float(cutoff))
+        grid = QuadratureGrid.gauss_legendre(int(n_k), 0.0, float(cutoff))
+        return cls(
+            k=jnp.asarray(grid.nodes, dtype=jnp.float64),
+            w=jnp.asarray(grid.weights, dtype=jnp.float64),
+            cutoff=float(cutoff),
+        )
 
     @classmethod
     def piecewise_gauss_legendre(
@@ -59,16 +63,12 @@ class SphericalMomentumGrid:
         """
         if breakpoints is None:
             breakpoints = (0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0)
-        nodes, weights = np.polynomial.legendre.leggauss(int(n_per_segment))
-        ks, ws = [], []
-        for a_frac, b_frac in zip(breakpoints[:-1], breakpoints[1:]):
-            lo = float(a_frac) * float(cutoff)
-            hi = float(b_frac) * float(cutoff)
-            ks.append(0.5 * (hi - lo) * nodes + 0.5 * (hi + lo))
-            ws.append(0.5 * (hi - lo) * weights)
+        scaled_bp = [float(frac) * float(cutoff) for frac in breakpoints]
+        counts = [int(n_per_segment)] * (len(scaled_bp) - 1)
+        grid = QuadratureGrid.composite_gauss_legendre(scaled_bp, counts)
         return cls(
-            k=jnp.asarray(np.concatenate(ks), dtype=jnp.float64),
-            w=jnp.asarray(np.concatenate(ws), dtype=jnp.float64),
+            k=jnp.asarray(grid.nodes, dtype=jnp.float64),
+            w=jnp.asarray(grid.weights, dtype=jnp.float64),
             cutoff=float(cutoff),
         )
 
@@ -80,15 +80,14 @@ class SphericalMomentumGrid:
         k_min: float = 1e-4,
     ) -> "SphericalMomentumGrid":
         """Smooth exponential-mapped Gauss–Legendre grid `k(t) = cutoff * (exp(alpha * t) - 1) / (exp(alpha) - 1)`."""
-        alpha = math.log(1.0 + float(cutoff) / float(k_min))
-        nodes, weights = np.polynomial.legendre.leggauss(int(n_k))
-        t = 0.5 * (nodes + 1.0)
-        wt = 0.5 * weights
-        denom = math.expm1(alpha)
-        k = float(cutoff) * np.expm1(alpha * t) / denom
-        dk_dt = float(cutoff) * alpha * np.exp(alpha * t) / denom
-        w = wt * dk_dt
-        return cls(k=jnp.asarray(k, dtype=jnp.float64), w=jnp.asarray(w, dtype=jnp.float64), cutoff=float(cutoff))
+        grid = QuadratureGrid.log_gauss_legendre(
+            int(n_k), 0.0, float(cutoff), shift=-float(k_min)
+        )
+        return cls(
+            k=jnp.asarray(grid.nodes, dtype=jnp.float64),
+            w=jnp.asarray(grid.weights, dtype=jnp.float64),
+            cutoff=float(cutoff),
+        )
 
 
 # ---------------------------------------------------------------------------
