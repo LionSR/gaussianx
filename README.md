@@ -27,7 +27,7 @@ All variational states, operators, and transformations are immutable JAX PyTrees
 
 ## Installation
 
-FlowNGS requires Python 3.12 or newer. The core package depends on `jax`, `equinox`, `numpy`, `optimistix`, `lineax`, and `optax`:
+FlowNGS requires Python 3.12 or newer. The core package depends on `jax`, `equinox`, `numpy`, `optimistix`, `lineax`, `optax`, and `msgspec`:
 
 ```sh
 uv venv --python 3.12
@@ -134,6 +134,7 @@ Short public aliases (such as `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, `ng.dr
 | [`minimizers`](src/flowngs/minimizers.py), [`solvers`](src/flowngs/solvers.py) | Compiled pure-JAX L-BFGS (`optax`), Riemannian Cayley–BB (`fermion_cayley_bb`), Grassmann RCG (`grassmann_rcg`), and line-searched Newton / root finding (`optimistix`/`lineax`). |
 | [`observable`](src/flowngs/observable/) | [Implicit and dynamical linear response](src/flowngs/observable/response.py), [$O(N)$ Woodbury and Krylov spectra](src/flowngs/observable/low_rank.py), [exact and spin-1 MC Rényi-2 entanglement](src/flowngs/observable/entanglement.py), [retarded spectra](src/flowngs/observable/spectra.py), [coexistence tangents](src/flowngs/observable/coexistence.py), and [tangent-space excitations](src/flowngs/observable/tangent.py). |
 | [`models`](src/flowngs/models/) | Specialized reductions and solvers: [Holstein](src/flowngs/models/holstein/), [Bose–Hubbard](src/flowngs/models/bose_hubbard.py), [QSK](src/flowngs/models/qsk.py), [1+1D LGT](src/flowngs/models/lgt.py), [parity Kondo, SC, and Anderson](src/flowngs/models/kondo_parity.py), [Anderson–Holstein moving polaron](src/flowngs/models/anderson_holstein.py), [Bose polaron](src/flowngs/models/bose_polaron/), [bosonic Kondo](src/flowngs/models/boson_kondo.py), [1D/2D Fermi polaron](src/flowngs/models/fermi_polaron.py), [Hubbard–Holstein NGSED](src/flowngs/models/ngsed.py), [LLP polaron](src/flowngs/models/polaron.py), [impurity](src/flowngs/models/impurity.py), [ions](src/flowngs/models/ions.py), [helium](src/flowngs/models/helium.py). |
+| [`experiment`](src/flowngs/experiment/) | Content-addressed experiment store (`Config`, `Choice`, `Resources`, deterministic parameter-hash `Run` directories, atomic `metrics`/`arrays`/Equinox checkpoints, `cache_or_run`, `records`/`table`, and lazy `tyro` TOML/JSON CLI). |
 | [`plotting`](src/flowngs/plotting.py) | Matplotlib style context (`style()`), zero-centered diverging colormap (`signed_colors()`), and deterministic timestamp-free PDF export (`savepdf()`). |
 
 ## Benchmarks and literature reproductions
