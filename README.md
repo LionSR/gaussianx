@@ -20,7 +20,7 @@ uv pip install -e .
 .venv/bin/python examples/moving_frame.py
 ~~~
 
-The core requires JAX with Optimistix, Lineax and Optax. Add `uv pip install -e '.[pfaffian]'` for general paired overlaps (Fermix); long fermion strings use the built-in [Pfaffian](src/flowngs/gaussian/pfaffian.py); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
+The core requires JAX with Equinox, Optimistix, Lineax and Optax. Add `uv pip install -e '.[pfaffian]'` for general paired overlaps (Fermix); long fermion strings use the built-in [Pfaffian](src/flowngs/gaussian/pfaffian.py); `.[reference]` adds PFAPACK for independent CPU checks. To regenerate the [Shi–Demler–Cirac comparison](benchmarks/shi_bcs/README.md), install the plotting and reference-solver dependencies:
 
 ~~~sh
 uv pip install -e '.[benchmarks]'

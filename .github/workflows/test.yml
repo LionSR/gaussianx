@@ -20,5 +20,8 @@ jobs:
             test
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv venv --python 3.14
+      # The bare wheel must import without the optional backends.
+      - run: uv pip install .
+      - run: .venv/bin/python -c 'import flowngs, flowngs.solvers, flowngs.minimizers'
       - run: uv pip install '.[test]'
       - run: .venv/bin/python -m pytest -q --tb=short
