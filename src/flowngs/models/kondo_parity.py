@@ -49,6 +49,16 @@ class SpinCorrelations(NamedTuple):
     sum_chi: Array
 
 
+class LeadProfiles(NamedTuple):
+    """Site-resolved density, spin magnetization, lead occupations, and bond currents."""
+
+    n_site: Array
+    sz_site: Array
+    N_left: Array
+    N_right: Array
+    bond_current: Array
+
+
 def _mode_majorana_rows(
     n_modes: int, indices: Array | tuple[int, ...], *, dagger: bool, dtype=jnp.complex128
 ) -> Array:
@@ -315,6 +325,72 @@ class ParityKondoHamiltonian:
         sc = self.spin_correlations(state)
         return 0.75 + 2.0 * sc.sum_chi + _bath_spin_squared(state.Gamma_f)
 
+    def junction_current(self, state: FermionGaussian, L_lead: int) -> Array:
+        """Exact particle current I(t) = -d<N_L>/dt = -i<[H, N_L]> across Left (0..L_lead-1) -> Right (L_lead..N-1).
+
+        Returns current in natural units (e = hbar = 1); multiply by `2 * pi` for `[e t_h / h]`.
+        Includes both direct hopping `h_bath` and inter-lead Kondo exchange `(Jx, Jy, Jz)`
+        for both `mode="spin_up"` (1802.03861 Eq. 63) and `mode="global_sc"` (2501.05562 Eq. 20).
+        """
+        Gamma_f = state.Gamma_f
+        n_modes = Gamma_f.shape[-1] // 2
+        N = n_modes // 2
+        s = self.sigma_x_imp
+        rdtype = Gamma_f.real.dtype
+        cdtype = jnp.result_type(Gamma_f, 1j)
+
+        rho = Gamma_f[n_modes:, n_modes:]
+        rho_dn = rho[:N, :N]
+        rho_up = rho[N:, N:]
+        rho_up_dn = rho[N:, :N]
+        rho_dn_up = rho[:N, N:]
+
+        I_hop = -2.0 * jnp.sum(
+            jnp.imag(
+                self.h_bath[:L_lead, L_lead:]
+                * (rho_dn[:L_lead, L_lead:] + rho_up[:L_lead, L_lead:])
+            )
+        )
+
+        if self.kondo_sites is not None:
+            sites = jnp.asarray(self.kondo_sites, dtype=jnp.int32)
+            m = sites.shape[0]
+            mode_idx = jnp.concatenate([sites, sites + N])
+            rows_cdag = _mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
+            rows_c = _mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
+            _, rho_P_sub = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
+            rho_P_dn = rho_P_sub[:m, :m]
+            rho_P_up = rho_P_sub[m:, m:]
+            rho_P_up_dn = rho_P_sub[m:, :m]
+            rho_P_dn_up = rho_P_sub[:m, m:]
+            rho_ud_sub = rho_up_dn[sites][:, sites]
+            rho_du_sub = rho_dn_up[sites][:, sites]
+            Jx_sub = self.Jx[sites][:, sites]
+            Jy_sub = self.Jy[sites][:, sites]
+            Jz_sub = self.Jz[sites][:, sites]
+            in_L = sites < L_lead
+        else:
+            all_idx = jnp.arange(n_modes, dtype=jnp.int32)
+            rows_cdag = _mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
+            rows_c = _mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
+            _, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
+            rho_P_dn = rho_P[:N, :N]
+            rho_P_up = rho_P[N:, N:]
+            rho_P_up_dn = rho_P[N:, :N]
+            rho_P_dn_up = rho_P[:N, N:]
+            rho_ud_sub = rho_up_dn
+            rho_du_sub = rho_dn_up
+            Jx_sub, Jy_sub, Jz_sub = self.Jx, self.Jy, self.Jz
+            in_L = jnp.arange(N, dtype=jnp.int32) < L_lead
+
+        mask = (in_L[:, None] & (~in_L[None, :])).astype(rdtype) - (
+            (~in_L[:, None]) & in_L[None, :]
+        ).astype(rdtype)
+        I_x = jnp.real(1j * 0.25 * s * jnp.sum(mask * Jx_sub * (rho_ud_sub + rho_du_sub)))
+        I_y = jnp.real(1j * 0.25 * jnp.sum(mask * Jy_sub * (-rho_P_up_dn + rho_P_dn_up)))
+        I_z = jnp.real(1j * 0.25 * s * jnp.sum(mask * Jz_sub * (rho_P_up - rho_P_dn)))
+        return I_hop + I_x + I_y + I_z
+
 
 # ---------------------------------------------------------------------------
 # Lattice builders for 1801.05825, 1802.03861, and 2501.05562
@@ -444,6 +520,226 @@ def sc_kondo_two_leads(
         mode="global_sc",
         kondo_sites=(j_L, j_R),
     )
+
+
+def sc_kondo_square_2d(
+    Lx: int,
+    Ly: int,
+    U: float,
+    J: float,
+    *,
+    t_h: float = 1.0,
+    mu: float | None = None,
+    hz: float = 0.0,
+    sigma_x_imp: float = 1.0,
+    periodic: bool = False,
+) -> ParityKondoHamiltonian:
+    """2D Lx x Ly attractive Fermi-Hubbard SC bath with Kondo impurity at center (Lx//2, Ly//2) (2501.05562 Eq. 13).
+
+    Uses row-major site indexing `idx(ix, iy) = ix * Ly + iy`, built via `flowngs.lattice`
+    (`open_chain_hopping` Kronecker sum for OBC or `PeriodicLattice.hypercube` for PBC).
+    At half-filling, particle-hole symmetry fixes `mu = -U / 2` (`h_{jj} = +U / 2`).
+    """
+    if Lx < 1 or Ly < 1:
+        raise ValueError(f"Require Lx >= 1 and Ly >= 1, got ({Lx}, {Ly}).")
+    N = Lx * Ly
+    if periodic:
+        if N == 1:
+            h_hop = jnp.zeros((1, 1), dtype=jnp.float64)
+        else:
+            h_hop = lattice.PeriodicLattice.hypercube((Lx, Ly)).hopping_matrix(
+                t=t_h, dtype=jnp.float64
+            )
+    else:
+        hx = lattice.open_chain_hopping(Lx, t=t_h, dtype=jnp.float64)
+        hy = lattice.open_chain_hopping(Ly, t=t_h, dtype=jnp.float64)
+        h_hop = jnp.kron(hx, jnp.eye(Ly, dtype=jnp.float64)) + jnp.kron(
+            jnp.eye(Lx, dtype=jnp.float64), hy
+        )
+
+    mu_val = -0.5 * U if mu is None else mu
+    h = h_hop - mu_val * jnp.eye(N, dtype=jnp.float64)
+    center = (Lx // 2) * Ly + (Ly // 2)
+    W = jnp.zeros((N, N), dtype=jnp.float64).at[center, center].set(1.0)
+    return ParityKondoHamiltonian.create(
+        h,
+        Jx=J,
+        Jy=J,
+        Jz=J,
+        kondo_weights=W,
+        hz=hz,
+        U_attr=U,
+        Delta_bcs=0.0,
+        sigma_x_imp=sigma_x_imp,
+        mode="global_sc",
+        kondo_sites=(center,),
+    )
+
+
+def two_lead_kondo_chain(
+    L_lead: int,
+    J_perp: float,
+    J_par: float,
+    *,
+    t_h: float = 1.0,
+    V_bias: float = 0.0,
+    U_attr: float = 0.0,
+    t_link: float = 1.0,
+    mode: str = "spin_up",
+    sigma_x_imp: float = 1.0,
+    hz: float = 0.0,
+    mu: float | None = None,
+    folded: bool = False,
+    t_direct: float = 0.0,
+) -> ParityKondoHamiltonian:
+    """Two-lead (Left `0..L_lead-1`, Right `L_lead..2*L_lead-1`) Kondo / SC-Kondo junction.
+
+    Applies chemical-potential bias `+V_bias / 2` on Left and `-V_bias / 2` on Right
+    (so `V_bias > 0` drives particles Left -> Right, `I = -dN_L/dt > 0`) and couples
+    the impurity symmetrically at contact sites `(L_lead - 1, L_lead)` with inter-lead
+    exchange weight `t_link` (`W = [[1, t_link], [t_link, 1]]`).
+
+    Handles both normal leads (`U_attr = 0.0`, 1802.03861 Eqs. 58–61; set `folded=True`
+    for center-coupled leads with `-sqrt(2) t_h` contact bonds) and attractive SC leads
+    (`U_attr > 0.0`, 2501.05562 Eq. 19; use `mode="global_sc"`).
+    """
+    if L_lead < 1:
+        raise ValueError(f"Require L_lead >= 1, got {L_lead}.")
+    N = 2 * L_lead
+    j_L, j_R = L_lead - 1, L_lead
+    mu_val = -0.5 * U_attr if mu is None else mu
+
+    if folded and L_lead >= 2:
+        h_R = lattice.even_folded_chain_hopping(L_lead - 1, t=t_h, dtype=jnp.float64)
+        h_L = h_R[::-1, ::-1]
+    else:
+        h_single = lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64)
+        h_L = h_single
+        h_R = h_single
+
+    eye_L = jnp.eye(L_lead, dtype=jnp.float64)
+    zeros_L = jnp.zeros((L_lead, L_lead), dtype=jnp.float64)
+    h = jnp.block(
+        [
+            [h_L + (-mu_val + 0.5 * V_bias) * eye_L, zeros_L],
+            [zeros_L, h_R + (-mu_val - 0.5 * V_bias) * eye_L],
+        ]
+    )
+    if t_direct != 0.0:
+        h = h.at[j_L, j_R].set(-t_direct).at[j_R, j_L].set(-t_direct)
+
+    W = (
+        jnp.zeros((N, N), dtype=jnp.float64)
+        .at[j_L, j_L]
+        .set(1.0)
+        .at[j_R, j_R]
+        .set(1.0)
+        .at[j_L, j_R]
+        .set(t_link)
+        .at[j_R, j_L]
+        .set(t_link)
+    )
+    return ParityKondoHamiltonian.create(
+        h,
+        Jx=J_perp,
+        Jy=J_perp,
+        Jz=J_par,
+        kondo_weights=W,
+        hz=hz,
+        U_attr=U_attr,
+        Delta_bcs=0.0,
+        sigma_x_imp=sigma_x_imp,
+        mode=mode,
+        kondo_sites=(j_L, j_R),
+    )
+
+
+def lead_profiles(
+    Gamma_f: Array | FermionGaussian, L_lead: int, t_h: float = 1.0
+) -> LeadProfiles:
+    """Site-resolved charge density, bath spin magnetization, lead occupations, and bond currents.
+
+    Pure JAX, `jit`-friendly helper in FlowNGS `(dn, up)` Nambu convention:
+      - `n_site[j] = <n_{j,dn} + n_{j,up}>`
+      - `sz_site[j] = 0.5 * <n_{j,up} - n_{j,dn}>`
+      - `bond_current[j] = 2 * t_h * Im(<c†_{j,dn} c_{j+1,dn}> + <c†_{j,up} c_{j+1,up}>)`
+        (particle current flowing from site `j` to `j + 1` on a `-t_h` bond).
+    """
+    Gf = Gamma_f.Gamma_f if isinstance(Gamma_f, FermionGaussian) else jnp.asarray(Gamma_f)
+    n_modes = Gf.shape[-1] // 2
+    N = n_modes // 2
+    rho = Gf[n_modes:, n_modes:]
+    rho_dn = rho[:N, :N]
+    rho_up = rho[N:, N:]
+    n_dn = jnp.real(jnp.diagonal(rho_dn))
+    n_up = jnp.real(jnp.diagonal(rho_up))
+    n_site = n_dn + n_up
+    sz_site = 0.5 * (n_up - n_dn)
+    idx = jnp.arange(N - 1, dtype=jnp.int32)
+    bond_curr = 2.0 * t_h * jnp.imag(rho_dn[idx, idx + 1] + rho_up[idx, idx + 1])
+    return LeadProfiles(
+        n_site=n_site,
+        sz_site=sz_site,
+        N_left=jnp.sum(n_site[:L_lead]),
+        N_right=jnp.sum(n_site[L_lead:]),
+        bond_current=bond_curr,
+    )
+
+
+def junction_current(
+    Gamma_f: Array | FermionGaussian,
+    L_lead: int,
+    t_h: float = 1.0,
+    *,
+    H: ParityKondoHamiltonian | None = None,
+) -> Array:
+    """Particle current I(t) = -d<N_L>/dt from Left lead (`0..L_lead-1`) to Right lead (`L_lead..N-1`).
+
+    - When `H` is provided, evaluates the exact Heisenberg current `-i <[H, N_L]>`
+      (including both direct hopping `h_bath` and inter-lead Kondo exchange `Jx, Jy, Jz`).
+    - When `H is None`, evaluates the direct tight-binding boundary bond current
+      `2 * t_h * Im(<c†_{L_lead-1,dn} c_{L_lead,dn}> + <c†_{L_lead-1,up} c_{L_lead,up}>)`.
+    """
+    if H is not None:
+        st = Gamma_f if isinstance(Gamma_f, FermionGaussian) else FermionGaussian(jnp.asarray(Gamma_f))
+        return H.junction_current(st, L_lead)
+    Gf = Gamma_f.Gamma_f if isinstance(Gamma_f, FermionGaussian) else jnp.asarray(Gamma_f)
+    n_modes = Gf.shape[-1] // 2
+    N = n_modes // 2
+    rho = Gf[n_modes:, n_modes:]
+    j_L, j_R = L_lead - 1, L_lead
+    return 2.0 * t_h * jnp.imag(rho[j_L, j_R] + rho[N + j_L, N + j_R])
+
+
+def two_lead_fermi_sea_seed(
+    L_lead: int,
+    *,
+    t_h: float = 1.0,
+    folded: bool = False,
+) -> tuple[FermionGaussian, float]:
+    """Disconnected half-filled Fermi sea |FS>_L |FS>_R for two-lead Kondo quench (1802.03861 Eq. 62).
+
+    Diagonalizes Left and Right leads separately so inter-lead coherence is identically zero
+    even for odd `L_lead`. Returns `(state, sigma_x_imp)` with exact `<sigma^z_imp(0)> = +1`
+    in both `mode="spin_up"` and `mode="global_sc"`.
+    """
+    if folded and L_lead >= 2:
+        h_R = lattice.even_folded_chain_hopping(L_lead - 1, t=t_h, dtype=jnp.float64)
+        h_L = h_R[::-1, ::-1]
+    else:
+        h_R = lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64)
+        h_L = h_R
+    n_occ_lead = L_lead // 2
+    _, U_L = jnp.linalg.eigh(0.5 * (h_L + h_L.T))
+    _, U_R = jnp.linalg.eigh(0.5 * (h_R + h_R.T))
+    C_L = U_L[:, :n_occ_lead] @ U_L[:, :n_occ_lead].T
+    C_R = U_R[:, :n_occ_lead] @ U_R[:, :n_occ_lead].T
+    z_L = jnp.zeros((L_lead, L_lead), dtype=jnp.float64)
+    C_1 = jnp.block([[C_L, z_L], [z_L, C_R]])
+    z_N = jnp.zeros((2 * L_lead, 2 * L_lead), dtype=jnp.float64)
+    C_full = jnp.block([[C_1, z_N], [z_N, C_1]])
+    # Total spin-up occupation is 2 * n_occ_lead (always even), so sigma_x_imp = +1 gives <sigma^z_imp> = +1!
+    return FermionGaussian.from_density(C_full), 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -946,75 +1242,89 @@ def _build_bcs_bdg(
     return np.block([[H_sp, D], [D.T, -H_sp.T]])
 
 
-def _self_consistent_bcs_gap(h_bath: np.ndarray, U: float, n_iter: int = 80) -> np.ndarray:
-    """Quick uniform/local self-consistent BdG gap solver for clean initial seeds."""
-    N = h_bath.shape[0]
-    # Remove chemical potential offset if half-filled (h_eff = h_bath - U/2 I)
-    h_eff = h_bath - 0.5 * U * np.eye(N)
-    delta = np.full(N, max(0.25 * U, 0.1), dtype=np.float64)
-    for _ in range(n_iter):
-        h_f = _build_bcs_bdg(h_eff, delta)
-        evals, evecs = np.linalg.eigh(h_f)
-        U_pos = evecs[:, 2 * N :]
-        G_f = U_pos @ U_pos.T
-        pair = np.diag(G_f[:N, 2 * N + N :])  # <c_{j,dn} c_{j,up}>
-        new_delta = U * pair
-        if np.max(np.abs(new_delta - delta)) < 1e-10:
+def _self_consistent_bcs_gap(
+    h_bath: Array | np.ndarray, U: float, n_iter: int = 80
+) -> Array:
+    """Fast pure-JAX 2N x 2N spin-decoupled self-consistent BdG gap solver for BCS seeds."""
+    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
+    N = h_j.shape[0]
+    h_eff = h_j - 0.5 * U * jnp.eye(N, dtype=h_j.dtype)
+    h_eff = 0.5 * (h_eff + h_eff.T)
+
+    # Analytical uniform BCS bulk gap initialization (1 ms even for 41x41):
+    eps_k = jnp.linalg.eigvalsh(h_eff)
+    d0 = max(0.25 * U, 0.05)
+    for _ in range(40):
+        d_new = float(0.5 * U * jnp.mean(d0 / jnp.sqrt(eps_k * eps_k + d0 * d0)))
+        if abs(d_new - d0) < 1e-12:
+            d0 = d_new
+            break
+        d0 = max(d_new, 1e-5)
+
+    max_it = min(n_iter, 20 if N > 256 else n_iter)
+    tol = 1e-6 if N > 256 else 1e-10
+    delta = jnp.full((N,), max(d0, 1e-3), dtype=h_j.dtype)
+
+    @jax.jit
+    def _bdg_step(h_e: Array, d_vec: Array) -> Array:
+        D_m = jnp.diag(d_vec)
+        H_sub = jnp.block([[h_e, D_m], [D_m, -h_e]])
+        _, evecs = jnp.linalg.eigh(0.5 * (H_sub + H_sub.T))
+        pos = evecs[:, N:]
+        return U * jnp.sum(pos[:N, :] * pos[N:, :], axis=1)
+
+    for _ in range(max_it):
+        new_delta = _bdg_step(h_eff, delta)
+        if float(jnp.max(jnp.abs(new_delta - delta))) < tol:
             delta = new_delta
             break
         delta = 0.5 * delta + 0.5 * new_delta
-    return np.maximum(delta, 1e-3)
+    return jnp.maximum(delta, 1e-3)
 
 
 def _bcs_even_and_singlet_states(
-    h_eff: np.ndarray, delta_profile: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
+    h_eff: Array | np.ndarray, delta_profile: Array | np.ndarray
+) -> tuple[Array, Array]:
     """Construct exact spin-symmetric even (S^2=3/4) and odd singlet (S^2=0) BCS projectors.
 
-    Uses the exact 2N×2N spin-decoupled BdG matrix in (c_dn, c_up†) basis so every bulk
-    Cooper pair is an exact spin-0 singlet and the excited odd-parity mode is the exact
-    Kramers-singlet superposition (gamma_{0,dn}† - gamma_{0,up}†)/sqrt(2), guaranteeing
-    <S^2> = 3/4 (even) and <S^2> = 0 (odd) to machine precision (<1e-14).
+    Uses the exact 2N x 2N spin-decoupled BdG matrix in (c_dn, c_up†) basis in pure JAX
+    (GPU-accelerated for large 2D lattices), guaranteeing <S^2> = 3/4 (even) and
+    <S^2> = 0 (odd) to machine precision (<1e-14).
     """
-    N = h_eff.shape[0]
+    h_e = jnp.asarray(h_eff, dtype=jnp.float64)
+    d_vec = jnp.asarray(delta_profile, dtype=jnp.float64)
+    N = h_e.shape[0]
     n_m = 2 * N
-    D_diag = np.diag(delta_profile)
+    D_diag = jnp.diag(d_vec)
     # In (c_dn, c_up†): H_sub = [[h_eff, +D], [+D, -h_eff^T]] gives -sum Delta_j (c†_up c†_dn + h.c.)
-    H_sub = np.block([[h_eff, D_diag], [D_diag, -h_eff.T]])
-    evals, evecs = np.linalg.eigh(0.5 * (H_sub + H_sub.T))
+    H_sub = jnp.block([[h_e, D_diag], [D_diag, -h_e.T]])
+    _, evecs = jnp.linalg.eigh(0.5 * (H_sub + H_sub.T))
     # Positive eigenvalues E_0 <= ... <= E_{N-1} occupy columns N .. 2N-1:
     pos = evecs[:, N:]  # (2N, N)
-    u = pos[:N, :]      # (N, N)
-    v = pos[N:, :]      # (N, N)
+    u = pos[:N, :]  # (N, N)
+    v = pos[N:, :]  # (N, N)
 
     # Embed into 4N Nambu basis C = (c_dn, c_up, c_dn†, c_up†)^T:
     #   w_{k,dn} = (u_k, 0, 0, v_k)^T
     #   w_{k,up} = (0, u_k, -v_k, 0)^T
-    W_dn = np.zeros((2 * n_m, N), dtype=np.float64)
-    W_dn[:N, :] = u
-    W_dn[n_m + N :, :] = v
+    z_nn = jnp.zeros((N, N), dtype=jnp.float64)
+    W_dn = jnp.concatenate([u, z_nn, z_nn, v], axis=0)
+    W_up = jnp.concatenate([z_nn, u, -v, z_nn], axis=0)
 
-    W_up = np.zeros((2 * n_m, N), dtype=np.float64)
-    W_up[N:n_m, :] = u
-    W_up[n_m : n_m + N, :] = -v
-
-    U_even = np.concatenate([W_dn, W_up], axis=1)
+    U_even = jnp.concatenate([W_dn, W_up], axis=1)
     G_even = U_even @ U_even.T
 
     # Rotate the lowest Kramers doublet k=0 into singlet/triplet combinations
     # and particle-hole flip w_{0,-} = (w_{0,dn} - w_{0,up})/sqrt(2) -> tau_x w_{0,-}:
-    w_minus = (W_dn[:, 0] - W_up[:, 0]) / math.sqrt(2.0)
-    w_plus = (W_dn[:, 0] + W_up[:, 0]) / math.sqrt(2.0)
-    w_minus_ph = np.concatenate([w_minus[n_m:], w_minus[:n_m]])
+    inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    w_minus = (W_dn[:, 0] - W_up[:, 0]) * inv_sqrt2
+    w_minus_ph = jnp.concatenate([w_minus[n_m:], w_minus[:n_m]])
 
-    U_odd = np.concatenate(
-        [w_minus_ph[:, None], w_plus[:, None], W_dn[:, 1:], W_up[:, 1:]], axis=1
-    )
-    G_odd = U_odd @ U_odd.T
-
-    # Verify/enforce exact parity (+1 for even, -1 for odd):
-    # Note: for a pi-kink where an odd number of Kramers pairs crossed zero, G_even has parity +1
-    # always (Kramers pairs come in 2s!), and flipping 1 mode ALWAYS gives parity -1!
+    # Exact rank-2 update from G_even avoids repeating the O((4N)^2 * 2N) GEMM!
+    G_odd = G_even - jnp.outer(w_minus, w_minus) + jnp.outer(w_minus_ph, w_minus_ph)
+    # Symmetrize numerically:
+    G_even = 0.5 * (G_even + G_even.T)
+    G_odd = 0.5 * (G_odd + G_odd.T)
     return G_even, G_odd
 
 
@@ -1026,48 +1336,55 @@ def bcs_parity_seeds(
     pi_shift_even: bool = False,
     pi_shift_odd: bool = True,
     split_index: int | None = None,
+    local_flip_odd: bool = False,
 ) -> tuple[FermionGaussian, FermionGaussian]:
     """Build pure even-parity (doublet, <S^2>=3/4) and odd-parity (singlet, <S^2>=0) BCS seeds.
 
     Args:
       h_bath: `(N, N)` bath hopping matrix (including `-mu I` at half-filling).
       U: attractive Hubbard interaction strength.
-      imp_site: impurity contact site index (single int for 1D chain, or `(j_L, j_R)` for two leads).
+      imp_site: impurity contact site index (single int for 1D/2D bath, or `(j_L, j_R)` for two leads).
       pi_shift_even: if True, apply a pi phase shift across `split_index` in the even (doublet) seed
         (e.g. `True` for two-lead doublet pi-junction!).
       pi_shift_odd: if True, apply a pi phase shift across `split_index` in the odd (singlet) seed
-        (e.g. `True` for single-chain 1D singlet pi-kink, `False` for two-lead singlet 0-junction!).
+        (e.g. `True` for single-chain 1D singlet pi-kink, `False` for 2D or two-lead singlet 0-junction!).
       split_index: site index of sign flip (defaults to `imp_site` if int, else `imp_site[1]`).
+      local_flip_odd: if True (and `pi_shift_odd=False`), locally invert `Delta[split_idx]` in the
+        odd seed to localize the lowest YSR mode on a 2D impurity site (2501.05562 Fig. 2b).
 
     Returns:
       `(doublet_seed, singlet_seed)` with exact fermion parities `(+1, -1)` and `<S^2> = (3/4, 0)`.
     """
-    h_np = np.asarray(h_bath, dtype=np.float64)
-    N = h_np.shape[0]
-    h_eff = h_np - 0.5 * U * np.eye(N)
-    delta_mag = _self_consistent_bcs_gap(h_np, U)
+    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
+    N = h_j.shape[0]
+    h_eff = h_j - 0.5 * U * jnp.eye(N, dtype=jnp.float64)
+    delta_mag = _self_consistent_bcs_gap(h_j, U)
 
     if split_index is None:
         split_idx = imp_site if isinstance(imp_site, int) else imp_site[1]
     else:
         split_idx = split_index
 
-    def _signed_delta(do_pi: bool) -> np.ndarray:
-        if not do_pi:
-            return delta_mag.copy()
-        d = delta_mag.copy()
-        if isinstance(imp_site, int):
-            # Tiny nonzero gap at split_idx lifts exact Jackiw-Rebbi zero-mode degeneracy in eigh.
-            d[split_idx] = 0.02 * float(delta_mag[split_idx])
-            d[split_idx + 1 :] *= -1.0
-        else:
-            d[split_idx:] *= -1.0
-        return d
+    def _signed_delta(do_pi: bool, do_local: bool) -> Array:
+        if do_pi:
+            if isinstance(imp_site, int):
+                # Tiny nonzero gap at split_idx lifts exact Jackiw-Rebbi zero-mode degeneracy in eigh.
+                d = delta_mag.at[split_idx].set(0.02 * delta_mag[split_idx])
+                return d.at[split_idx + 1 :].multiply(-1.0)
+            return delta_mag.at[split_idx:].multiply(-1.0)
+        if do_local:
+            return delta_mag.at[split_idx].multiply(-0.3)
+        return delta_mag
 
-    G_even, _ = _bcs_even_and_singlet_states(h_eff, _signed_delta(pi_shift_even))
-    _, G_odd = _bcs_even_and_singlet_states(h_eff, _signed_delta(pi_shift_odd))
+    d_even = _signed_delta(pi_shift_even, False)
+    d_odd = _signed_delta(pi_shift_odd, local_flip_odd)
+    if pi_shift_even == pi_shift_odd and not local_flip_odd:
+        G_even, G_odd = _bcs_even_and_singlet_states(h_eff, d_even)
+    else:
+        G_even, _ = _bcs_even_and_singlet_states(h_eff, d_even)
+        _, G_odd = _bcs_even_and_singlet_states(h_eff, d_odd)
 
-    return FermionGaussian(jnp.asarray(G_even)), FermionGaussian(jnp.asarray(G_odd))
+    return FermionGaussian(G_even), FermionGaussian(G_odd)
 
 
 def anderson_seed(
@@ -1409,6 +1726,7 @@ def bethe_ansatz_magnetization(h_over_tk: float | np.ndarray | Array) -> np.ndar
 
 __all__ = [
     "AndersonParityHamiltonian",
+    "LeadProfiles",
     "ParityKondoHamiltonian",
     "SpinCorrelations",
     "anderson_chain",
@@ -1417,11 +1735,16 @@ __all__ = [
     "bethe_ansatz_magnetization",
     "evolve_parity_quench",
     "folded_kondo_chain",
+    "junction_current",
     "kondo_fermi_sea_seed",
     "kondo_singlet_seed",
+    "lead_profiles",
     "project_pure_fermion",
     "sc_kondo_chain",
+    "sc_kondo_square_2d",
     "sc_kondo_two_leads",
     "solve_parity_ground",
+    "two_lead_fermi_sea_seed",
+    "two_lead_kondo_chain",
     "unfold_spin_correlations",
 ]

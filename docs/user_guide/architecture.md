@@ -10,7 +10,8 @@ Layer 0 — Pure Mathematical Engines (std + JAX + NumPy only; zero vqs/operator
   ├── flowngs.group        SU(2) quaternions & SU(d) coherent-state primitives
   ├── flowngs.lattice      Periodic / tilted / hypercubic / open / folded lattices & Peierls phases
   ├── flowngs.quadrature   Gauss-Legendre, log-mapped, composite, midpoint & Gauss-Hermite grids
-  └── flowngs.gaussian     Boson/fermion covariances, Wick, Pfaffian, overlaps, Bargmann-Husimi & fermion twists
+  └── flowngs.gaussian     Boson/fermion covariances, Wick, O(n^2)-AD Pfaffian, overlaps,
+                           Kähler Schmidt & Mp(2N)/Spin(2N) lifts, Bargmann-Husimi & fermion twists
 
 Layer 1 — Variational Manifolds & Transformations
   ├── flowngs._state                  Immutable PyTree contracts (checkpoint directly via `equinox.tree_serialise_leaves`)
@@ -29,8 +30,9 @@ Layer 3 — Solvers, Drivers & Observables (driver never imports observable or m
                                       tangent spectra, O(N) Woodbury low_rank, exact & MC Rényi-2 entanglement
 
 Layer 4 — Specialized Physics Reductions
-  └── flowngs.models.*                Holstein, Bose-Hubbard, QSK, 1+1D LGT, parity Kondo/Anderson,
-                                      Bose/Fermi polarons, bosonic Kondo, NGSED, polaron, impurity, ions
+  └── flowngs.models.*                Holstein, Bose-Hubbard, QSK, 1+1D LGT, parity Kondo/SC/Anderson,
+                                      Anderson-Holstein moving polaron, Bose/Fermi polarons, bosonic Kondo,
+                                      NGSED, polaron, impurity, ions
 ```
 
 ## Key Design Invariants

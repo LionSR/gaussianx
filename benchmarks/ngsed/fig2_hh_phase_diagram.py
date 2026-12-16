@@ -275,7 +275,9 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ax_a.set_ylim(lams[0], lams[-1])
         ax_a.set_xlabel(r"$u = U / t$")
         ax_a.set_ylabel(r"$\lambda = g^2 / (t \omega)$")
-        ax_a.set_title(r"(a) Phase diagram ($8$-site APBC, $\omega = 5t$)")
+        N_sites = int(sub_a[0]["N"])
+        bc_lbl = "APBC" if "apbc" in str(sub_a[0]["lattice"]).lower() else "PBC"
+        ax_a.set_title(rf"(a) Phase diagram (${N_sites}$-site {bc_lbl}, $\omega = 5t$)")
         ax_a.legend(loc="lower right", fontsize=6.9)
 
         # --- Panel (b): Cuts of N(π,π)/N and S(π,π)/N vs (u - 2λ) ---
@@ -387,10 +389,13 @@ def main() -> None:
     parser.add_argument("--lattice", default="tilted_8", choices=["tilted_8", "tilted_10", "square_2x2", "square_4x4"])
     parser.add_argument("--bc", default="apbc", choices=["apbc", "pbc"])
     parser.add_argument("--only-plot", action="store_true")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
 
-    csv_path = OUT_DIR / "fig2_hh_phase_diagram.csv"
-    pdf_path = OUT_DIR / "fig2_hh_phase_diagram.pdf"
+    out_dir = Path(args.outdir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = out_dir / "fig2_hh_phase_diagram.csv"
+    pdf_path = out_dir / "fig2_hh_phase_diagram.pdf"
 
     with jax.enable_x64():
         if args.only_plot:

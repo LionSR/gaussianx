@@ -215,11 +215,11 @@ _batched_reflect = jnp.vectorize(_parts_reflect_one, signature=_SIG_1)
 _batched_block = jnp.vectorize(_parts_block_one, signature=_SIG_1)
 
 
-def _d1_one(A: Array, dA: Array) -> tuple[Array, Array]:
-    t, L, s = _skew_block_diag_one(A)
+def _d1_from_tls_one(
+    _A: Array, t: Array, L: Array, s: Array, G: Array, dA: Array
+) -> tuple[Array, Array]:
     F = L @ dA @ L.T
     dG = s * (L.T @ _dG_T0(t, F) @ L)
-    _, G = _adj_from_congruence(t, L, s)
     return 0.5 * jnp.sum(G.mT * dA), dG
 
 
@@ -235,7 +235,27 @@ def _d1_jvp_one(A: Array, dA1: Array, dA2: Array, ddA1: Array):
     return dval1, dG1, ddval, ddG
 
 
-_batched_d1 = jnp.vectorize(_d1_one, signature=_SIG_2)
+def _run_batched(fn, *args, ndim_base: tuple[int, ...]):
+    """Apply `fn` across arbitrary leading batch axes (0-overhead fast path when unbatched)."""
+    batch = args[0].shape[: args[0].ndim - ndim_base[0]]
+    if not batch:
+        return fn(*args)
+    flat = [
+        a.reshape((-1,) + a.shape[len(batch) :]) for a in args
+    ]
+    out = jax.vmap(fn)(*flat)
+    return jax.tree.map(lambda x: x.reshape(batch + x.shape[1:]), out)
+
+
+def _batched_factor_and_parts(A: Array):
+    def _one(X):
+        t, L, s = _skew_block_diag_one(X)
+        val, G = _adj_from_congruence(t, L, s)
+        return val, G, t, L, s
+
+    return _run_batched(_one, A, ndim_base=(2,))
+
+
 _batched_d1_jvp = jnp.vectorize(_d1_jvp_one, signature=_SIG_4)
 
 
@@ -248,14 +268,18 @@ def _primal_parts(A: Array) -> tuple[Array, Array]:
 
 
 @jax.custom_jvp
-def _pf_adj_d1(A: Array, dA: Array) -> tuple[Array, Array]:
-    return _batched_d1(A, dA)
+def _pf_adj_d1(
+    A: Array, t: Array, L: Array, s: Array, G: Array, dA: Array
+) -> tuple[Array, Array]:
+    return _run_batched(
+        _d1_from_tls_one, A, t, L, s, G, dA, ndim_base=(2, 1, 2, 0, 2, 2)
+    )
 
 
 @_pf_adj_d1.defjvp
 def _pf_adj_d1_jvp(primals, tangents):
-    A, dA1 = primals
-    dA2, ddA1 = tangents
+    A, _t, _L, _s, _G, dA1 = primals
+    dA2, _, _, _, _, ddA1 = tangents
     dval1, dG1, ddval, ddG = _batched_d1_jvp(A, dA1, dA2, ddA1)
     return (dval1, dG1), (ddval, ddG)
 
@@ -268,7 +292,8 @@ def _batched_parts(A: Array) -> tuple[Array, Array]:
 @_batched_parts.defjvp
 def _batched_parts_jvp(primals, tangents):
     (A,), (dA,) = primals, tangents
-    return _batched_parts(A), _pf_adj_d1(A, dA)
+    val, G, t, L, s = _batched_factor_and_parts(A)
+    return (val, G), _pf_adj_d1(A, t, L, s, G, dA)
 
 
 @jax.custom_jvp

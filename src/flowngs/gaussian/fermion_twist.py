@@ -37,24 +37,19 @@ def _block_skew_parts(A: Array) -> tuple[Array, Array]:
     return _adj_from_congruence(t, L, inv_det_L)
 
 
-def _block_skew_d1_impl(A: Array, dA: Array) -> tuple[Array, Array]:
-    m = A.shape[-1] // 2
-    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
+@jax.custom_jvp
+def _block_skew_d1(
+    _A: Array, t: Array, L: Array, inv_det_L: Array, G: Array, dA: Array
+) -> tuple[Array, Array]:
     F = L @ dA @ L.T
     dG = inv_det_L * (L.T @ _dG_T0(t, F) @ L)
-    _, G = _adj_from_congruence(t, L, inv_det_L)
     return 0.5 * jnp.sum(G.mT * dA), dG
-
-
-@jax.custom_jvp
-def _block_skew_d1(A: Array, dA: Array) -> tuple[Array, Array]:
-    return _block_skew_d1_impl(A, dA)
 
 
 @_block_skew_d1.defjvp
 def _block_skew_d1_jvp(primals, tangents):
-    A, dA1 = primals
-    dA2, ddA1 = tangents
+    A, _t, _L, _inv_det_L, _G, dA1 = primals
+    dA2, _, _, _, _, ddA1 = tangents
     m = A.shape[-1] // 2
     t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
     F1, F2, Fd = L @ dA1 @ L.T, L @ dA2 @ L.T, L @ ddA1 @ L.T
@@ -65,6 +60,13 @@ def _block_skew_d1_jvp(primals, tangents):
     ddval = 0.5 * jnp.sum(dG2.mT * dA1) + 0.5 * jnp.sum(G.mT * ddA1)
     ddG = inv_det_L * (L.T @ (_d2G_T0(t, F1, F2) + _dG_T0(t, Fd)) @ L)
     return (dval1, dG1), (ddval, ddG)
+
+
+def _block_skew_jvp_pair(A: Array, dA: Array):
+    m = A.shape[-1] // 2
+    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
+    val, G = _adj_from_congruence(t, L, inv_det_L)
+    return (val, G), _block_skew_d1(A, t, L, inv_det_L, G, dA)
 
 
 def _is_block_offdiag(A: Array) -> Array:
@@ -96,15 +98,13 @@ def _fast_pf_and_adjugate_jvp(primals, tangents):
     du = jnp.triu(dA, 1)
     dA_skew = du - du.mT
     cond = _is_block_offdiag(A_skew)
-    primal_out = jax.lax.cond(cond, _block_skew_parts, pf_and_adjugate, A_skew)
-    tangent_out = jax.lax.cond(
+    return jax.lax.cond(
         cond,
-        _block_skew_d1,
-        lambda a, da: jax.jvp(pf_and_adjugate, (a,), (da,))[1],
+        _block_skew_jvp_pair,
+        lambda a, da: jax.jvp(pf_and_adjugate, (a,), (da,)),
         A_skew,
         dA_skew,
     )
-    return primal_out, tangent_out
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
