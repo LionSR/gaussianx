@@ -6,7 +6,7 @@ pair fields, and a generally nonsymmetric λ. See sublattice for dense equations
 Cost O(N log N) per step, O(N) storage. Use x64 to compare grand potentials.
 """
 
-from copy import replace
+from ..._compat import replace
 from dataclasses import dataclass
 from typing import NamedTuple
 

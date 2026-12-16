@@ -1,6 +1,6 @@
 """Phase-space translations controlled by one fermionic occupation."""
 
-from copy import replace
+from .._compat import replace
 from dataclasses import dataclass, field
 
 import jax

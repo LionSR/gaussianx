@@ -5,7 +5,7 @@ All lattice arrays use FFT order. Energies include the polaron shift, exclude
 phonon zero-point energy and do not subtract a chemical potential.
 """
 
-from copy import replace
+from ..._compat import replace
 from dataclasses import dataclass
 
 import jax

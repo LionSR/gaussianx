@@ -31,7 +31,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .. import driver, minimizers
+from .. import driver, lattice, minimizers
 from ..gaussian import fermion_twist, fermions
 from ..minimizers import project_pure_fermion
 from ..transformations.parity import AndersonParity, SpinParityDecoupling
@@ -336,14 +336,9 @@ def folded_kondo_chain(
     of the (2L+1)-site 1D chain to an (L+1)-site chain with h_{01} = -sqrt(2) t_h,
     h_{l,l+1} = -t_h, and local couplings g^x_{00} = g^y_{00} = J_perp, g^z_{00} = J_par.
     """
-    n_sites = L + 1
-    h = np.zeros((n_sites, n_sites), dtype=np.float64)
-    if L >= 1:
-        h[0, 1] = h[1, 0] = -math.sqrt(2.0) * t_h
-    for l in range(1, L):
-        h[l, l + 1] = h[l + 1, l] = -t_h
+    h = lattice.even_folded_chain_hopping(L, t=t_h)
     return ParityKondoHamiltonian.create(
-        jnp.asarray(h),
+        h,
         Jx=J_perp,
         Jy=J_perp,
         Jz=J_par,
@@ -381,15 +376,12 @@ def sc_kondo_chain(
     At half-filling, particle-hole symmetry fixes mu = -U / 2 (so h_{jj} = -mu = +U / 2).
     """
     mu_val = -0.5 * U if mu is None else mu
-    h = np.zeros((N, N), dtype=np.float64)
-    np.fill_diagonal(h, -mu_val)
-    for j in range(N - 1):
-        h[j, j + 1] = h[j + 1, j] = -t_h
+    h = lattice.open_chain_hopping(N, t=t_h) - mu_val * jnp.eye(N, dtype=jnp.float64)
     center = N // 2
     W = np.zeros((N, N), dtype=np.float64)
     W[center, center] = 1.0
     return ParityKondoHamiltonian.create(
-        jnp.asarray(h),
+        h,
         Jx=J,
         Jy=J,
         Jz=J,
@@ -848,13 +840,12 @@ def anderson_chain(
     single coupled even channel with `V_eff = sqrt(2) * V` (so correlations with one
     physical lead equal `0.5 * C_even`).
     """
-    h = np.zeros((N_bath, N_bath), dtype=np.float64)
-    np.fill_diagonal(h, -mu)
-    for j in range(N_bath - 1):
-        h[j, j + 1] = h[j + 1, j] = -t_0
+    h = lattice.open_chain_hopping(N_bath, t=t_0) - mu * jnp.eye(
+        N_bath, dtype=jnp.float64
+    )
     V_eff = math.sqrt(2.0) * V if two_leads else V
     return AndersonParityHamiltonian.create(
-        jnp.asarray(h),
+        h,
         eps_d=eps_d,
         U=U,
         V=V_eff,
@@ -1160,6 +1151,29 @@ class _RealFrameProxy:
         return self.inner.energy(state)
 
 
+@jax.jit(static_argnames=("history_window",))
+def _solve_cayley_bb_jit(
+    H_run: object,
+    state: FermionGaussian,
+    tol: float,
+    max_steps: int,
+    alpha0: float,
+    *,
+    history_window: int = 8,
+) -> minimizers.Minimum:
+    """Compiled pure-JAX Cayley-BB solver delegating to `minimizers.fermion_cayley_bb`."""
+    return minimizers.fermion_cayley_bb(
+        H_run,
+        state,
+        normal_only=False,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        history=history_window,
+        alpha_max=15.0,
+    )
+
+
 def _solve_cayley_bb(
     H_run: object,
     state: FermionGaussian,
@@ -1170,15 +1184,13 @@ def _solve_cayley_bb(
     history_window: int = 8,
 ) -> driver.StationaryPoint[FermionGaussian]:
     """Delegate Cayley-geodesic BB descent to shared `minimizers.fermion_cayley_bb`."""
-    res = minimizers.fermion_cayley_bb(
+    res = _solve_cayley_bb_jit(
         H_run,
         state,
-        normal_only=False,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=max(dt, 0.2),
-        history=history_window,
-        alpha_max=15.0,
+        tol,
+        max_steps,
+        max(dt, 0.2),
+        history_window=history_window,
     )
     return driver.StationaryPoint(res.x, int(res.steps), float(res.gradient))
 

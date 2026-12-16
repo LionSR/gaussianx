@@ -1,5 +1,6 @@
 """Compact group coherent variational states: SU(2)^N, Thermal SU(2)^N, SU(d)^N, Clusters."""
 
+import math
 from dataclasses import dataclass, field
 
 import jax
@@ -8,6 +9,205 @@ from jax import Array
 
 from ..group import su2, sun
 from ._base import _EnergyState, _gradient
+
+
+def _pow_int(x: Array, n: int) -> Array:
+    """AD-smooth integer power using pure multiplication (no 0**0 or pow singularity)."""
+    if n == 0:
+        return jnp.ones_like(x)
+    out = x
+    for _ in range(n - 1):
+        out = out * x
+    return out
+
+
+def _su2_coherent_ket(u2: Array, S: float) -> Array:
+    """Polynomial spin-S lowest-weight coherent ket U_S(u2)|S, -S⟩ (shape (..., 2S+1))."""
+    n2s = int(round(2 * S))
+    if n2s == 1:
+        return u2[..., :, 1]
+    u01, u11 = u2[..., 0, 1], u2[..., 1, 1]
+    comps = [
+        math.sqrt(math.comb(n2s, p)) * _pow_int(u01, n2s - p) * _pow_int(u11, p)
+        for p in range(n2s + 1)
+    ]
+    return jnp.stack(comps, axis=-1)
+
+
+def _su2_wigner_matrix(u2: Array, S: float) -> Array:
+    """C^∞ polynomial Wigner D-matrix lifting 2×2 SU(2) to (2S+1)×(2S+1) representation."""
+    n2s = int(round(2 * S))
+    if n2s == 1:
+        return u2
+    u00, u01, u10, u11 = u2[..., 0, 0], u2[..., 0, 1], u2[..., 1, 0], u2[..., 1, 1]
+    rows = []
+    for p in range(n2s + 1):
+        row = []
+        for q in range(n2s + 1):
+            pref = math.sqrt(
+                math.factorial(n2s - p)
+                * math.factorial(p)
+                * math.factorial(n2s - q)
+                * math.factorial(q)
+            )
+            val = jnp.zeros_like(u00)
+            for j in range(max(0, q - p), min(n2s - p, q) + 1):
+                denom = (
+                    math.factorial(n2s - p - j)
+                    * math.factorial(j)
+                    * math.factorial(p - q + j)
+                    * math.factorial(q - j)
+                )
+                val = val + (pref / denom) * (
+                    _pow_int(u00, n2s - p - j)
+                    * _pow_int(u01, j)
+                    * _pow_int(u10, p - q + j)
+                    * _pow_int(u11, q - j)
+                )
+            row.append(val)
+        rows.append(jnp.stack(row, axis=-1))
+    return jnp.stack(rows, axis=-2)
+
+
+def _fold_same_site_ops(sites_b: Array, ops_b: Array) -> tuple[Array, Array]:
+    """Fold same-site factors left-to-right into their first occurrence; return (eff_ops, is_first)."""
+    k = sites_b.shape[0]
+    d = ops_b.shape[-1]
+    I_d = jnp.eye(d, dtype=ops_b.dtype)
+    eff = [ops_b[r] for r in range(k)]
+    is_first = [jnp.asarray(True)]
+    for r in range(1, k):
+        first_r = jnp.asarray(True)
+        for q in range(r):
+            same = sites_b[r] == sites_b[q]
+            eff[q] = jnp.where(same, eff[q] @ eff[r], eff[q])
+            eff[r] = jnp.where(same, I_d, eff[r])
+            first_r = first_r & (~same)
+        is_first.append(first_r)
+    return jnp.stack(eff, axis=0), jnp.stack(is_first, axis=0)
+
+
+def _prepare_local_word(word):
+    """Normalize batched local_product arrays to shapes (B, k), (B, k, d, d), (B,)."""
+    if word.kind != "local_product":
+        raise ValueError(f"Expected OperatorWord kind='local_product', got {word.kind!r}.")
+    sites = word.sites
+    ops = word.ops
+    coeff = word.coeff
+    if sites.ndim == 1:
+        sites = sites[None, :]
+        ops = ops[None, ...]
+        coeff = jnp.atleast_1d(coeff)
+    return sites, ops, coeff
+
+
+def _contract_local_product_pure(
+    psi: Array,
+    word,
+    theta_diag: Array | None,
+) -> Array:
+    """Contract a batched `local_product` word on product pure local kets `psi: (N, d)`."""
+    sites, ops, coeff = _prepare_local_word(word)
+    B, k = sites.shape
+    cdtype = jnp.result_type(psi, ops, coeff, 1j if theta_diag is not None else psi)
+    if B == 0:
+        return jnp.zeros((), dtype=cdtype)
+
+    psi_c = jnp.asarray(psi, dtype=cdtype)
+    ops_c = jnp.asarray(ops, dtype=cdtype)
+    coeff_c = jnp.asarray(coeff, dtype=cdtype)
+
+    if theta_diag is None:
+        if k == 0:
+            return jnp.sum(coeff_c)
+        if k == 1:
+            p0 = psi_c[sites[:, 0]]
+            vals = jnp.einsum("bi,bij,bj->b", p0.conj(), ops_c[:, 0], p0)
+            return jnp.sum(coeff_c * vals)
+
+        def eval_untwisted(sites_b, ops_b):
+            eff_ops, is_first = _fold_same_site_ops(sites_b, ops_b)
+            p_sel = psi_c[sites_b]
+            factors = jnp.einsum("ri,rij,rj->r", p_sel.conj(), eff_ops, p_sel)
+            return jnp.prod(jnp.where(is_first, factors, 1.0))
+
+        return jnp.sum(coeff_c * jax.vmap(eval_untwisted)(sites, ops_c))
+
+    # Twisted case: theta_diag has shape (N, d) or (B, N, d).
+    th = jnp.asarray(theta_diag, dtype=cdtype)
+    if th.ndim == 2:
+        th = jnp.broadcast_to(th[None, :, :], (B, *th.shape))
+    exp_th = jnp.exp(1j * th)  # (B, N, d)
+    probs = psi_c.conj() * psi_c  # (N, d)
+
+    def eval_twisted(sites_b, ops_b, exp_b):
+        site_vals = jnp.sum(probs * exp_b, axis=-1)  # (N,)
+        if k > 0:
+            eff_ops, is_first = _fold_same_site_ops(sites_b, ops_b)
+            for r in range(k):
+                s = sites_b[r]
+                bra = psi_c[s].conj() * exp_b[s]
+                v_r = jnp.sum(bra * (eff_ops[r] @ psi_c[s]))
+                site_vals = site_vals.at[s].set(jnp.where(is_first[r], v_r, site_vals[s]))
+        return jnp.prod(site_vals)
+
+    return jnp.sum(coeff_c * jax.vmap(eval_twisted)(sites, ops_c, exp_th))
+
+
+def _contract_local_product_mixed(
+    u: Array,
+    weights: Array,
+    word,
+    theta_diag: Array | None,
+) -> Array:
+    """Contract a batched `local_product` word on product mixed states ρ_i = u_i diag(w_i) u_i†."""
+    sites, ops, coeff = _prepare_local_word(word)
+    B, k = sites.shape
+    cdtype = jnp.result_type(u, weights, ops, coeff, 1j)
+    if B == 0:
+        return jnp.zeros((), dtype=cdtype)
+
+    u_c = jnp.asarray(u, dtype=cdtype)
+    uh_c = jnp.swapaxes(u_c.conj(), -1, -2)  # (N, p, i)
+    w_c = jnp.asarray(weights, dtype=cdtype)  # (N, d)
+    ops_c = jnp.asarray(ops, dtype=cdtype)
+    coeff_c = jnp.asarray(coeff, dtype=cdtype)
+
+    if theta_diag is None:
+        if k == 0:
+            return jnp.sum(coeff_c)
+        if k == 1:
+            s0 = sites[:, 0]
+            diag_g = jnp.einsum("bpi,bij,bjp->bp", uh_c[s0], ops_c[:, 0], u_c[s0])
+            vals = jnp.sum(w_c[s0] * diag_g, axis=-1)
+            return jnp.sum(coeff_c * vals)
+
+        def eval_untwisted(sites_b, ops_b):
+            eff_ops, is_first = _fold_same_site_ops(sites_b, ops_b)
+            diag_g = jnp.einsum("rpi,rij,rjp->rp", uh_c[sites_b], eff_ops, u_c[sites_b])
+            factors = jnp.sum(w_c[sites_b] * diag_g, axis=-1)
+            return jnp.prod(jnp.where(is_first, factors, 1.0))
+
+        return jnp.sum(coeff_c * jax.vmap(eval_untwisted)(sites, ops_c))
+
+    th = jnp.asarray(theta_diag, dtype=cdtype)
+    if th.ndim == 2:
+        th = jnp.broadcast_to(th[None, :, :], (B, *th.shape))
+    exp_th = jnp.exp(1j * th)  # (B, N, d)
+
+    def eval_twisted(sites_b, ops_b, exp_b):
+        diag_spec = jnp.einsum("npi,ni,nip->np", uh_c, exp_b, u_c)
+        site_vals = jnp.sum(w_c * diag_spec, axis=-1)  # (N,)
+        if k > 0:
+            eff_ops, is_first = _fold_same_site_ops(sites_b, ops_b)
+            for r in range(k):
+                s = sites_b[r]
+                diag_r = jnp.einsum("pi,i,ij,jp->p", uh_c[s], exp_b[s], eff_ops[r], u_c[s])
+                v_r = jnp.sum(w_c[s] * diag_r)
+                site_vals = site_vals.at[s].set(jnp.where(is_first[r], v_r, site_vals[s]))
+        return jnp.prod(site_vals)
+
+    return jnp.sum(coeff_c * jax.vmap(eval_twisted)(sites, ops_c, exp_th))
 
 
 def _normalize_quats(q: Array) -> Array:
@@ -137,6 +337,13 @@ class SpinCoherent(_EnergyState):
     def imaginary_time_rhs(self, H, T=None) -> "SpinCoherent":
         return self._project(_gradient(self, H, T), real_time=False)
 
+    def contract_terms(self, word):
+        d = int(round(2 * self.spin + 1))
+        ms = jnp.array([self.spin - m for m in range(d)], dtype=self.q.dtype)
+        psi = _su2_coherent_ket(self.su2_matrices(), self.spin)
+        theta_diag = None if word.twist is None else word.twist[..., None] * ms
+        return _contract_local_product_pure(psi, word, theta_diag)
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -203,6 +410,14 @@ class ThermalSpinCoherent(_EnergyState):
     def imaginary_time_rhs(self, H, T=None) -> "ThermalSpinCoherent":
         return self._project(_gradient(self, H, T), real_time=False)
 
+    def contract_terms(self, word):
+        d = int(round(2 * self.spin + 1))
+        ms = jnp.array([self.spin - m for m in range(d)], dtype=self.q.dtype)
+        u = _su2_wigner_matrix(self.su2_matrices(), self.spin)
+        weights = jax.nn.softmax(self.lam[:, None] * ms[None, :], axis=-1)
+        theta_diag = None if word.twist is None else word.twist[..., None] * ms
+        return _contract_local_product_mixed(u, weights, word, theta_diag)
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -235,6 +450,29 @@ class SUnCoherent(_EnergyState):
     def retract_step(self, tangent: "SUnCoherent", h) -> "SUnCoherent":
         lam_new = None if self.lam is None else self.lam + h * tangent.lam
         return SUnCoherent(_retract_unitary(self.u + h * tangent.u), lam_new)
+
+    def contract_terms(self, word):
+        N, d, _ = self.u.shape
+        if word.twist is None:
+            theta_diag = None
+        else:
+            tw = word.twist
+            if tw.ndim == 1 and tw.shape[0] == N * d:
+                theta_diag = tw.reshape(N, d)
+            elif tw.ndim == 2 and tw.shape == (N, d):
+                theta_diag = tw
+            elif tw.ndim == 2 and tw.shape[-1] == N * d:
+                theta_diag = tw.reshape(tw.shape[0], N, d)
+            elif tw.ndim == 3 and tw.shape[-2:] == (N, d):
+                theta_diag = tw
+            else:
+                raise ValueError(
+                    f"Incompatible twist shape {tw.shape} for SUnCoherent with N={N}, d={d}."
+                )
+        if self.lam is None:
+            return _contract_local_product_pure(self.u[:, :, 0], word, theta_diag)
+        weights = jax.nn.softmax(self.lam, axis=-1)
+        return _contract_local_product_mixed(self.u, weights, word, theta_diag)
 
 
 @jax.tree_util.register_dataclass
@@ -290,3 +528,30 @@ class ClusterState(_EnergyState):
 
     def imaginary_time_rhs(self, H, T=None) -> "ClusterState":
         return self._project(_gradient(self, H, T), real_time=False)
+
+    def contract_terms(self, word):
+        N_c, k_c, d_c = self.charges.shape
+        if word.twist is None:
+            theta_diag = None
+        else:
+            tw = word.twist
+            if tw.ndim == 1 and tw.shape[0] == N_c * k_c:
+                theta_diag = jnp.einsum("ca,cam->cm", tw.reshape(N_c, k_c), self.charges)
+            elif tw.ndim == 2 and tw.shape == (N_c, k_c):
+                theta_diag = jnp.einsum("ca,cam->cm", tw, self.charges)
+            elif tw.ndim == 2 and tw.shape[-1] == N_c * k_c:
+                theta_diag = jnp.einsum(
+                    "bca,cam->bcm", tw.reshape(tw.shape[0], N_c, k_c), self.charges
+                )
+            elif tw.ndim == 3 and tw.shape[-2:] == (N_c, k_c):
+                theta_diag = jnp.einsum("bca,cam->bcm", tw, self.charges)
+            elif tw.ndim == 2 and tw.shape == (N_c, d_c):
+                theta_diag = tw
+            elif tw.ndim == 3 and tw.shape[-2:] == (N_c, d_c):
+                theta_diag = tw
+            else:
+                raise ValueError(
+                    f"Incompatible twist shape {tw.shape} for ClusterState "
+                    f"with N_c={N_c}, k_c={k_c}, d_c={d_c}."
+                )
+        return _contract_local_product_pure(self.psi, word, theta_diag)

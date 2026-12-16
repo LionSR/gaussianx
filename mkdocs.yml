@@ -66,6 +66,10 @@ extra_javascript:
 
 nav:
   - Home: README.md
+  - User Guide:
+      - Quickstart: user_guide/quickstart.md
+      - Architecture: user_guide/architecture.md
+      - Writing a New Model: user_guide/new_model.md
   - Notation: notation.md
   - Coordinates & Kernels: coordinates.md
   - Benchmarks: benchmarks.md

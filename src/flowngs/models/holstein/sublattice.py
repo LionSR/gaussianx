@@ -5,7 +5,7 @@ See 1707.05902 Sec. V and 1912.11907 SM35–47. All site axes are flattened
 in C order. Fields have energy units. Use x64 for competing branches.
 """
 
-from copy import replace
+from ..._compat import replace
 from dataclasses import dataclass
 from typing import NamedTuple
 
