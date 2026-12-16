@@ -1,28 +1,163 @@
-"""Plot clean standalone 1-to-1 FlowNGS reproductions of Shi, Demler & Cirac (1707.05902) Figs. 10 & 11.
+"""Plot clean standalone 1-to-1 FlowNGS reproductions of Shi, Demler & Cirac (1707.05902) Figs. 8–11.
 
-Reads the already computed N_b=200 CSVs in ``benchmarks/impurity/`` and renders standalone
-figures in ``flowngs.plotting.style()`` matching Figs. 10(b-d) and 11(a-f) of arXiv:1707.05902.
+Reads the computed ``N_b = 200`` CSVs in ``benchmarks/impurity/`` (and evaluates the two 1D
+``Delta`` slices for Fig. 9 squeezing $S_X(k, \alpha)$) to render standalone figures in
+``flowngs.plotting.style()`` matching Figs. 8, 9, 10(b–d), and 11(a–f) of arXiv:1707.05902.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import jax
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 from flowngs import plotting
+from flowngs.models import impurity as sb
 
 ROOT = Path(__file__).resolve().parent
 
 
+def _plot_fig8(eq: pd.DataFrame) -> None:
+    """Fig. 8(a–d): Spin-boson phase diagram (E, m_x, m_x cuts, N_perp) on [0, 1]^2."""
+    sub = eq[(eq["alpha"] <= 1.0 + 1e-9) & (eq["Delta"] <= 1.0 + 1e-9)].copy()
+    # Grid for contours: exclude the extra Delta=0.01 cut row so spacing is uniform 0.05
+    grid = sub[np.abs(sub["Delta"] - 0.01) > 1e-6].sort_values(["Delta", "alpha"])
+    alphas = np.sort(grid["alpha"].unique())
+    deltas = np.sort(grid["Delta"].unique())
+    A, D = np.meshgrid(alphas, deltas)
+
+    E = grid["E"].to_numpy().reshape(len(deltas), len(alphas))
+    mx = grid["mx"].to_numpy().reshape(len(deltas), len(alphas))
+    nperp = grid["N_perp"].to_numpy().reshape(len(deltas), len(alphas)) * 1e2
+
+    fig, axes = plt.subplots(2, 2, figsize=(7.6, 6.0))
+
+    # (a) Ground-state energy E_GS
+    cf_a = axes[0, 0].contourf(A, D, E, levels=12, cmap="viridis")
+    axes[0, 0].contour(A, D, E, levels=12, colors=plotting.INK, linewidths=0.35, alpha=0.55)
+    cb_a = fig.colorbar(cf_a, ax=axes[0, 0], pad=0.03, shrink=0.95)
+    cb_a.set_label(r"$E_{\mathrm{GS}}/\omega_c$")
+    axes[0, 0].set(title=r"(a) Ground-state energy $E_{\mathrm{GS}}$", xlabel=r"$\alpha$", ylabel=r"$\Delta/\omega_c$")
+
+    # (b) Magnetization m_x
+    cf_b = axes[0, 1].contourf(A, D, mx, levels=np.linspace(0.0, 1.0, 11), cmap="viridis")
+    axes[0, 1].contour(A, D, mx, levels=np.linspace(0.0, 1.0, 11), colors=plotting.INK, linewidths=0.35, alpha=0.55)
+    cb_b = fig.colorbar(cf_b, ax=axes[0, 1], pad=0.03, shrink=0.95)
+    cb_b.set_label(r"$m_x$")
+    axes[0, 1].set(title=r"(b) Magnetization $m_x$", xlabel=r"$\alpha$", ylabel=r"$\Delta/\omega_c$")
+
+    # (c) Cuts at Delta = 1, 0.1, 0.01
+    cut_specs = [
+        (1.0, r"$\Delta = 1$", plotting.TEAL, "-."),
+        (0.1, r"$\Delta = 0.1$", plotting.RUST, "--"),
+        (0.01, r"$\Delta = 0.01$", plotting.BLUE, "-"),
+    ]
+    for delta_val, label, color, ls in cut_specs:
+        c = sub[np.abs(sub["Delta"] - delta_val) < 1e-6].sort_values("alpha")
+        axes[1, 0].semilogy(c["alpha"], c["mx"], color=color, linestyle=ls, label=label)
+    axes[1, 0].set(
+        title=r"(c) Magnetization cuts",
+        xlabel=r"$\alpha$",
+        ylabel=r"$m_x$",
+        xlim=(0.0, 1.0),
+        ylim=(1e-3, 1.15),
+    )
+    axes[1, 0].legend(loc="lower left")
+
+    # (d) Projection norm N_perp * 1e2
+    cf_d = axes[1, 1].contourf(A, D, nperp, levels=np.linspace(0.0, 1.55, 11), cmap="viridis")
+    axes[1, 1].contour(A, D, nperp, levels=np.linspace(0.0, 1.55, 11), colors=plotting.INK, linewidths=0.35, alpha=0.55)
+    cb_d = fig.colorbar(cf_d, ax=axes[1, 1], pad=0.03, shrink=0.95)
+    cb_d.set_label(r"$\mathcal{N}_\perp \times 10^2$")
+    axes[1, 1].set(title=r"(d) Projection error $\mathcal{N}_\perp$", xlabel=r"$\alpha$", ylabel=r"$\Delta/\omega_c$")
+
+    for ax in (axes[0, 0], axes[0, 1], axes[1, 1]):
+        ax.set_xlim(0.0, 1.0)
+        ax.set_ylim(0.0, 1.0)
+        ax.set_xticks([0.0, 0.5, 1.0])
+        ax.set_yticks([0.0, 0.5, 1.0])
+    axes[1, 0].set_xticks([0.0, 0.5, 1.0])
+
+    plotting.savepdf(fig, ROOT / "fig8_spin_boson.pdf")
+    plt.close(fig)
+
+
+def _plot_fig9() -> None:
+    """Fig. 9(a–b): Phonon squeezing parameter S_X(k, alpha) for Delta = 0.01 and 0.1."""
+    N = 200
+    alphas = np.linspace(0.0, 1.0, 21)
+    k_vals = np.arange(1, 21) / N
+
+    @jax.jit
+    def solve_sx(model, seed):
+        state, _ = sb.stationary(*model, seed)
+        E, _, _, sx = sb.observables(state, *model)
+        return E, sx
+
+    surfaces = []
+    for delta in (0.01, 0.1):
+        rows = []
+        for alpha in alphas:
+            k_arr, g_arr = sb.ohmic(N, float(alpha))
+            model = (k_arr, g_arr, float(delta))
+            e0, sx0 = solve_sx(model, 0.0 * k_arr)
+            e1, sx1 = solve_sx(model, g_arr / k_arr)
+            sx = np.asarray(sx0 if float(e0) <= float(e1) else sx1)
+            rows.append(sx[:20])
+        surfaces.append(np.asarray(rows))  # shape (len(alphas), 20)
+
+    A, K = np.meshgrid(alphas, k_vals, indexing="ij")
+    fig = plt.figure(figsize=(8.2, 3.6))
+    for idx, (delta, Z, title, zmax) in enumerate(
+        [
+            (0.01, surfaces[0], r"(a) $\Delta = 0.01$", 0.07),
+            (0.1, surfaces[1], r"(b) $\Delta = 0.1$", 0.22),
+        ],
+        start=1,
+    ):
+        ax = fig.add_subplot(1, 2, idx, projection="3d")
+        ax.plot_surface(
+            A,
+            K,
+            Z,
+            cmap="viridis",
+            edgecolor=plotting.INK,
+            linewidth=0.18,
+            antialiased=True,
+            rstride=1,
+            cstride=1,
+        )
+        ax.view_init(elev=27, azim=-130)
+        ax.set_title(title, pad=6)
+        ax.set_xlabel(r"$\alpha$", labelpad=4)
+        ax.set_ylabel(r"$k/\omega_c$", labelpad=5)
+        ax.set_zlabel(r"$S_X$", labelpad=4)
+        ax.set_xlim(0.0, 1.0)
+        ax.set_ylim(0.0, 0.1)
+        ax.set_zlim(0.0, zmax)
+        ax.set_xticks([0.0, 0.5, 1.0])
+        ax.set_yticks([0.0, 0.05, 0.1])
+        ax.xaxis.pane.fill = False
+        ax.yaxis.pane.fill = False
+        ax.zaxis.pane.fill = False
+    plotting.savepdf(fig, ROOT / "fig9_squeezing.pdf")
+    plt.close(fig)
+
+
 def main() -> None:
+    jax.config.update("jax_enable_x64", True)
+    eq = pd.read_csv(ROOT / "equilibrium.csv")
     kondo = pd.read_csv(ROOT / "kondo.csv")
     traces = pd.read_csv(ROOT / "quench" / "traces.csv")
     dens_dir = ROOT / "quench" / "density"
 
     with plotting.style():
+        _plot_fig8(eq)
+        _plot_fig9()
+
         # --- Fig. 10(b-d): Conditional Kondo spin-density clouds ---
         fig10, axes = plt.subplots(1, 3, figsize=(8.2, 2.55))
         panels = [
