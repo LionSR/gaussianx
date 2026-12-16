@@ -1,13 +1,14 @@
-"""Direct fundamental SU(d)^N and partitioned ClusterProduct twisted contractions.
+r"""Direct fundamental $\mathrm{SU}(d)^N$ and partitioned `ClusterProduct` twisted contractions.
 
 Covers:
-1. Fundamental SU(d)^N coherent and Cartan–Gibbs states (2012.12162), where
-   the Cartan projectors P_p = |p⟩⟨p| generate both rank-1 Gutzwiller–Jastrow
-   phases and general (Nd × Nd) Cartan entanglers V(M) = exp(-i/2 Pᵀ M P).
-2. Partitioned entangled local clusters (e.g. spin pairs d_c = 4 for PRD Study B):
-   each cluster c carries a local normalized state |φ_c⟩ ∈ ℂ^{d_c} (or thermal
-   density matrix), diagonal Cartan charges Q_{c,α} (eigenvalues q_{c,α}), and
-   couples across clusters via the same Cartan entangler V(M).
+
+1. **Fundamental $\mathrm{SU}(d)^N$ coherent and Cartan–Gibbs states (`2012.12162`):**
+   the Cartan projectors $P_p = |p\rangle\langle p|$ generate both rank-1 Gutzwiller–Jastrow
+   phases and general $Nd\times Nd$ Cartan entanglers $V(M) = \exp(-\tfrac{i}{2} P^{\mathsf{T}} M P)$.
+2. **Partitioned entangled local clusters** (e.g., spin pairs $d_c = 4$): each cluster $c$
+   carries a local normalized state $|\phi_c\rangle \in \mathbb{C}^{d_c}$ (or thermal density
+   matrix), diagonal Cartan charges $Q_{c,\alpha}$ (eigenvalues $q_{c,\alpha}$), and couples
+   across clusters via the same Cartan entangler $V(M)$.
 """
 
 import jax

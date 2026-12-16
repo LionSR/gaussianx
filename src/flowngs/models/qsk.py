@@ -1,17 +1,18 @@
-"""Quantum Sherrington–Kirkpatrick (QSK) Chart B variational states (2204.02923).
+r"""Quantum Sherrington–Kirkpatrick (QSK) Chart B variational states (`2204.02923`).
 
 Provides:
-  - `ChartBState(phi, w, M)`: pole-free pure spin-1/2 GCS with O(N³)/O(N²)
-    natural gradient (`imaginary_time_rhs`) and metric-weighted projected
-    Lagrangian TDVP (`real_time_rhs`), using full automatic `jax.value_and_grad`
-    over `_q_products` `custom_vjp`!
-  - `ThermalChartBState(u, lam, w, M)`: complete Fixed-Ancilla Thermal Chart B
-    with O(N³)/O(N²) 2N×2N Schur free-energy descent and exact Cartan–Gibbs entropy.
-  - `sample_qsk_couplings`, `spin_glass_susceptibility`, `product_spin_moments`:
-    reusable QSK disorder sampling and observable helpers matching `2204.02923`.
-  - `optimize_product_spin`, `optimize_chart_b`, `optimize_thermal_chart_b`:
-    JIT/vmap-compatible Riemannian / Schur natural-gradient ground-state and
-    finite-temperature solvers with energy/free-energy monotone step acceptance.
+
+- `ChartBState(phi, w, M)`: pole-free pure spin-$1/2$ generalized coherent state with
+  $O(N^3)/O(N^2)$ natural gradient (`imaginary_time_rhs`) and metric-weighted projected
+  Lagrangian TDVP (`real_time_rhs`), using full automatic `jax.value_and_grad` over
+  `_q_products` `custom_vjp`.
+- `ThermalChartBState(u, lam, w, M)`: complete Fixed-Ancilla Thermal Chart B with
+  $O(N^3)/O(N^2)$ $2N\times 2N$ Schur free-energy descent and exact Cartan–Gibbs entropy.
+- `sample_qsk_couplings`, `spin_glass_susceptibility`, `product_spin_moments`: reusable
+  QSK disorder sampling and observable helpers matching `2204.02923`.
+- `optimize_product_spin`, `optimize_chart_b`, `optimize_thermal_chart_b`: `jit`/`vmap`-compatible
+  Riemannian / Schur natural-gradient ground-state and finite-temperature solvers with
+  monotone energy/free-energy step acceptance.
 """
 
 from dataclasses import dataclass, field

@@ -1,13 +1,15 @@
-"""Root-free, division-free fermionic number-twist and parity kernels.
+r"""Root-free, division-free fermionic number-twist and parity kernels.
 
 Computes exact ordered twisted expectations
 
-    Tr(ρ_G exp(i ∑_j α_j n_j) L₁⋯Lₖ)
+$$
+\operatorname{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \alpha_j n_j\right) L_1 \cdots L_k\right)
+$$
 
-for pure and thermal paired fermionic Gaussian states via the asymmetric
-bordered Pfaffian (2012.12162 / 1707.05902), backed by `pfaffian.pf` and
-`pfaffian.pf_and_adjugate` (which are division-free and certified through
-3rd derivatives even at exact zero overlap Pf(B) = 0).
+for pure and thermal paired fermionic Gaussian states via the asymmetric bordered
+Pfaffian (`2012.12162` / `1707.05902`), backed by `pfaffian.pf` and
+`pfaffian.pf_and_adjugate` (division-free, $O(n^2)$-memory reverse AD, certified
+through 3rd derivatives even at exact zero overlap $\operatorname{Pf}(B) = 0$).
 """
 
 import jax

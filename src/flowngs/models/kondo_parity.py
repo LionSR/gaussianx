@@ -1,24 +1,26 @@
-"""Parity-decoupled quantum impurity models: Kondo, SC-Kondo, and Anderson.
+r"""Parity-decoupled quantum impurity models: Kondo, SC-Kondo, and Anderson.
 
 Reusable JAX-native Hamiltonians, lattice builders, exact observables, BCS/Fermi-sea
 parity seeds, and TDVP ground-state / quench drivers built on FlowNGS's root-free
 `SpinParityDecoupling` and `AndersonParity` transformations:
 
-  - `ParityKondoHamiltonian` (`mode="spin_up"` for 1801.05825 / 1802.03861;
-    `mode="global_sc"` for 2501.05562 Kondo impurity in an attractive Hubbard SC bath).
-  - `AndersonParityHamiltonian` (1904.00932 pure Anderson impurity model with
-    exact SU(2)-symmetric spin correlations and Appendix C spectral function).
-  - Lattice builders: `folded_kondo_chain`, `sc_kondo_chain`, `sc_kondo_two_leads`,
-    `anderson_chain`.
-  - Solvers & seeds: `kondo_singlet_seed`, `kondo_fermi_sea_seed`, `bcs_parity_seeds`,
-    `anderson_seed`, `solve_parity_ground`, `evolve_parity_quench`.
-  - Exact zero-T Bethe Ansatz reference: `bethe_ansatz_magnetization` (1802.03861 Eq. 48).
+- `ParityKondoHamiltonian`: `mode="spin_up"` (`1801.05825` / `1802.03861`) and
+  `mode="global_sc"` (`2501.05562` Kondo impurity in an attractive Hubbard SC bath).
+- `AndersonParityHamiltonian`: pure Anderson impurity model (`1904.00932`) with
+  exact $\mathrm{SU}(2)$-symmetric spin correlations and Appendix C spectral function.
+- **Lattice builders:** `folded_kondo_chain`, `sc_kondo_chain`, `sc_kondo_two_leads`,
+  `sc_kondo_square_2d`, `two_lead_kondo_chain`, and `anderson_chain`.
+- **Solvers & seeds:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`, `bcs_parity_seeds`,
+  `anderson_seed`, `solve_parity_ground`, `evolve_parity_quench`, and exact zero-$T$
+  Bethe Ansatz magnetization `bethe_ansatz_magnetization` (`1802.03861` Eq. 48).
 
-Mode-ordering conventions (matching FlowNGS `SpinParityDecoupling`):
-  - Kondo / SC-Kondo (`n_modes = 2L`): `(dn_0..dn_{L-1}, up_0..up_{L-1})`.
-  - Anderson (`n_modes = 1 + 2L`): `(f, dn_0..dn_{L-1}, up_0..up_{L-1})`.
-  - Nambu covariance `Gamma_f = <C C†>` with `C = (c, c†)^T`, so
-    `rho = <c† c> = Gamma_f[n:, n:]` and `F = <c c> = Gamma_f[:n, n:]`.
+**Mode-ordering conventions** (matching FlowNGS `SpinParityDecoupling`):
+
+- Kondo / SC-Kondo ($n_{\mathrm{modes}} = 2L$): $(\downarrow_0 \dots \downarrow_{L-1},\, \uparrow_0 \dots \uparrow_{L-1})$.
+- Anderson ($n_{\mathrm{modes}} = 1 + 2L$): $(f,\, \downarrow_0 \dots \downarrow_{L-1},\, \uparrow_0 \dots \uparrow_{L-1})$.
+- Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$ with $C = (c, c^\dagger)^{\mathsf{T}}$,
+  so $\rho_{ab} = \langle c_a^\dagger c_b \rangle = (\Gamma_f)_{n+a,\,n+b}$ and
+  $F_{ab} = \langle c_a c_b \rangle = (\Gamma_f)_{a,\,n+b}$.
 """
 
 from collections.abc import Callable

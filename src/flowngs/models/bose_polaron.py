@@ -1,13 +1,17 @@
-"""Continuum Lee–Low–Pines Bose polaron, Efimov clusters, and beyond-Bogoliubov Landau phase diagrams.
+r"""Continuum Lee–Low–Pines Bose polaron, Efimov clusters, and beyond-Bogoliubov phase diagrams.
 
-Implements reusable spherical-wave Gaussian-state solvers and analytical models for:
-  - Christianen, Cirac & Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*,
-    Phys. Rev. A 105, 053302 (2022), arXiv:2108.03175.
-  - Christianen, Cirac & Schmidt, *Phase diagram for strong-coupling Bose polarons*,
-    SciPost Phys. 16, 067 (2024), arXiv:2306.09075.
+Implements reusable spherical-wave Gaussian-state solvers, finite-range beyond-Bogoliubov
+models (`CS` / `GS` / `0–1–2 DE`), zero-density tangent-space verification
+($T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$), and analytical
+Landau models for:
 
-All `src/` primitives use pure JAX + NumPy (no SciPy/external solver dependencies).
-Use `jax.enable_x64()` for continuum radial quadratures and high-precision thresholds.
+- Christianen, Cirac & Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*,
+  *Phys. Rev. A* **105**, 053302 (2022), [`arXiv:2108.03175`](https://arxiv.org/abs/2108.03175).
+- Christianen, Cirac & Schmidt, *Phase diagram for strong-coupling Bose polarons*,
+  *SciPost Phys.* **16**, 067 (2024), [`arXiv:2306.09075`](https://arxiv.org/abs/2306.09075).
+
+All `src/` primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
+Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
 from dataclasses import dataclass, field

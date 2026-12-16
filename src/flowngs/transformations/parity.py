@@ -1,17 +1,19 @@
-"""Exact impurity & lattice parity-decoupling unitaries backed by root-free twist kernels.
+r"""Exact impurity & lattice parity-decoupling unitaries backed by root-free twist kernels.
 
 Covers:
-  - `SpinParityDecoupling`: 1801.05825 (`mode="spin_up"`, P_bath = exp(i π N_↑)) AND
-    2501.05562 (`mode="global_sc"`, globally unitary SC-compatible parity
-    P_bath^glob = (1+i)/2 exp(i π/2 (N_↑ - N_↓)) + (1-i)/2 exp(-i π/2 (N_↑ - N_↓))),
-    evaluating both ordered twists via `fermion_twist` with zero √sin singularities
-    and smooth AD through exact singular Yosida singlets ⟨P⟩ = 0.
-  - `AndersonParity`: 1904.00932 U_A = (I + i Σ^y P_z)/√2 (supports arbitrary twist
-    angles θ_f with smooth `jax.jvp` at θ_f = 0, catching the √sin NaN bug).
-  - `BosonParityDecoupling`: 1905.08523 / 1905.09615 partial-mode boson parity
-    U_B = (I + i σ^y P_S)/√2 backed by real 2|S|×2|S| SPD Cholesky `boson_parity_2pt`.
-  - `TwoSpinParityDecoupling`: 1805.05190 two-static-charge SU(2) parity decoupling
-    V_2 V_1 (with exact i^N factor and allowed singlet sectors).
+
+- `SpinParityDecoupling`: `1801.05825` (`mode="spin_up"`, $P_{\mathrm{bath}} = \exp(i\pi N_\uparrow)$)
+  and `2501.05562` (`mode="global_sc"`, globally unitary SC-compatible parity
+  $P_{\mathrm{bath}}^{\mathrm{glob}} = \frac{1+i}{2} e^{i\frac{\pi}{2}(N_\uparrow - N_\downarrow)} + \frac{1-i}{2} e^{-i\frac{\pi}{2}(N_\uparrow - N_\downarrow)}$),
+  evaluating both ordered twists via `fermion_twist` with zero $\sqrt{\sin}$ singularities
+  and smooth AD through exact singular Yosida singlets $\langle P \rangle = 0$.
+- `AndersonParity`: `1904.00932` $U_A = (I + i \Sigma^y P_z)/\sqrt{2}$ (supports arbitrary
+  twist angles $\theta_f$ with smooth `jax.jvp` at $\theta_f = 0$).
+- `BosonParityDecoupling`: `1905.08523` / `1905.09615` partial-mode boson parity
+  $U_B = (I + i \sigma^y P_S)/\sqrt{2}$ backed by real $2|S|\times 2|S|$ SPD Cholesky
+  `boson_parity_2pt`.
+- `TwoSpinParityDecoupling`: `1805.05190` two-static-charge $\mathrm{SU}(2)$ parity
+  decoupling $V_2 V_1$ (with exact $i^N$ factor and allowed singlet sectors).
 """
 
 from dataclasses import dataclass, field

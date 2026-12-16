@@ -1,17 +1,23 @@
-"""Unified Cartan-entangling unitaries (U1, U2, U5, GCS, QSK) and parity filter U3.
+r"""Unified Cartan-entangling unitaries ($U_1, U_2, U_5$, GCS, QSK) and parity filter $U_3$.
 
 Every quadratic Cartan unitary in the non-Gaussian canon has the same structure:
 
-    U = U_outer · exp(-i/2 Qᵀ M Q - i ℓᵀ Q)
+$$
+U = U_{\mathrm{outer}} \exp\!\left(-\frac{i}{2} Q^{\mathsf{T}} M Q - i \boldsymbol{\ell}^{\mathsf{T}} Q\right),
+$$
 
-where Q = (Q_1, …, Q_K) are mutually commuting Cartan charges (spin S_z, SU(d)
-projectors |p⟩⟨p|, cluster diagonal charges, fermion numbers n_j, boson numbers
-n_j, or any direct sum across product sectors).
+where $Q = (Q_1, \dots, Q_K)$ are mutually commuting Cartan charges (spin $S_z$,
+$\mathrm{SU}(d)$ projectors $|p\rangle\langle p|$, cluster diagonal charges,
+fermion numbers $n_j$, boson numbers $n_j$, or any direct sum across product sectors).
 
-Pulling back an eigenoperator E_η with [Q, E_η] = η E_η yields the single exact
-semidirect Weyl identity:
+Pulling back an eigenoperator $E_{\boldsymbol{\eta}}$ satisfying $[Q, E_{\boldsymbol{\eta}}] = \boldsymbol{\eta} E_{\boldsymbol{\eta}}$
+yields the single exact semidirect Weyl identity:
 
-    V(M, ℓ)† E_η V(M, ℓ) = exp(-i/2 ηᵀ M η + i ℓᵀ η) · exp(i (M η)ᵀ Q) E_η.
+$$
+V(M, \boldsymbol{\ell})^\dagger E_{\boldsymbol{\eta}} V(M, \boldsymbol{\ell})
+= \exp\!\left(-\frac{i}{2}\boldsymbol{\eta}^{\mathsf{T}} M \boldsymbol{\eta} + i\boldsymbol{\ell}^{\mathsf{T}}\boldsymbol{\eta}\right)
+\exp\!\big(i (M\boldsymbol{\eta})^{\mathsf{T}} Q\big)\, E_{\boldsymbol{\eta}}.
+$$
 """
 
 import itertools

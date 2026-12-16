@@ -1,14 +1,17 @@
-"""Branch-cut-free bosonic number-twist and parity kernels (Bargmann–Husimi).
+r"""Branch-cut-free bosonic number-twist and parity kernels (Bargmann–Husimi).
 
 Computes exact ordered twisted expectations
 
-    Tr(ρ_G exp(i ∑_j β_j n_j) L₁⋯Lₖ)
+$$
+\operatorname{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \beta_j n_j\right) L_1 \cdots L_k\right)
+$$
 
-for pure and thermal bosonic Gaussian states (FlowNGS convention [x, p] = 2i,
-blocked (x, p) order) via `overlap.continuous_logdet` on the complex symmetric
-Bargmann matrix with Re(K) ≻ 0. Avoids the Sp(2N) / Mp(2N) polar branch cut
-completely, remains smooth through β = 0 (with `expm1` cancellation control),
-and provides a purely real Cholesky fast path for partial-mode parity β_S = π.
+for pure and thermal bosonic Gaussian states (FlowNGS convention $[x, p] = 2i$,
+blocked $(x, p)$ order) via `overlap.continuous_logdet` on the complex symmetric
+Bargmann matrix with $\operatorname{Re}(K) \succ 0$. Avoids the $\mathrm{Sp}(2N)/\mathrm{Mp}(2N)$
+polar branch cut completely, remains smooth through $\boldsymbol{\beta} = \mathbf{0}$
+(with `expm1` cancellation control), and provides a purely real Cholesky fast path for
+partial-mode parity $\beta_S = \pi$.
 """
 
 import jax.numpy as jnp
