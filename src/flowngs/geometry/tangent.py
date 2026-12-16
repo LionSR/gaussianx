@@ -20,6 +20,25 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.flatten_util import ravel_pytree
+
+
+def real_chart(state):
+    """Return real coordinates of all leaves and the inverse map to the PyTree.
+
+    A complex leaf contributes its real part followed by its imaginary part.
+    """
+    leaves, treedef = jax.tree.flatten(state)
+    complex_leaf = [jnp.iscomplexobj(x) for x in leaves]
+    parts = [(x.real, x.imag) if c else (x,) for x, c in zip(leaves, complex_leaf)]
+    flat, unravel = ravel_pytree(parts)
+
+    def restore(x):
+        return treedef.unflatten(
+            [p[0] + 1j * p[1] if c else p[0] for p, c in zip(unravel(x), complex_leaf)]
+        )
+
+    return flat, restore
 
 
 DEFAULT_SVD_EPS = 1e-12

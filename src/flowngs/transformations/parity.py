@@ -86,26 +86,37 @@ class SpinParityDecoupling(Unitary):
     reference_sector: str = field(default="fermion", metadata={"static": True})
     complex_frame = True
 
-    def parity_moments(self, Gamma_f: Array) -> tuple[Array, Array]:
-        """Return (⟨P_bath⟩_G, ⟨P_bath C C†⟩_G) for `Gamma_f` in FlowNGS (dn, up) ordering."""
+    def parity_moments_rows(
+        self, Gamma_f: Array, rows_left: Array, rows_right: Array
+    ) -> tuple[Array, Array]:
+        """Return (⟨P_bath⟩_G, ⟨P_bath L_a R_b⟩_G) for Majorana linear forms `rows_left`, `rows_right`."""
         n_modes = Gamma_f.shape[-1] // 2
         L = n_modes // 2
-        rdtype = jnp.finfo(jnp.result_type(Gamma_f, 0.0)).dtype if jnp.iscomplexobj(Gamma_f) else jnp.result_type(Gamma_f, 0.0)
+        Gamma_m = fermions.majorana_covariance(Gamma_f)
+        rdtype = Gamma_m.dtype
         if self.mode == "spin_up":
-            theta = jnp.concatenate([jnp.zeros(L, dtype=rdtype), jnp.full(L, jnp.pi, dtype=rdtype)])
-            return twisted_nambu_moments(Gamma_f, theta)
+            up_idx = jnp.arange(L, 2 * L, dtype=jnp.int32)
+            return fermion_twist.fermion_parity_2pt(
+                Gamma_m, up_idx, rows_left, rows_right, is_majorana=True
+            )
         if self.mode == "global_sc":
-            # Evaluate BOTH ordered twists ±π/2 (N_↑ − N_↓) so even AND odd sectors are exact!
             theta_p = jnp.concatenate(
                 [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
             )
-            theta_m = -theta_p
-            p_p, G_p = twisted_nambu_moments(Gamma_f, theta_p)
-            p_m, G_m = twisted_nambu_moments(Gamma_f, theta_m)
+            p_p, G_p, p_m, G_m = fermion_twist.fermion_twisted_2pt_pair(
+                Gamma_m, theta_p, rows_left, rows_right, is_majorana=True
+            )
             c_p = 0.5 * (1.0 + 1j)
             c_m = 0.5 * (1.0 - 1j)
             return c_p * p_p + c_m * p_m, c_p * G_p + c_m * G_m
         raise ValueError(f"Unknown SpinParityDecoupling mode {self.mode!r}.")
+
+    def parity_moments(self, Gamma_f: Array) -> tuple[Array, Array]:
+        """Return (⟨P_bath⟩_G, ⟨P_bath C C†⟩_G) for `Gamma_f` in FlowNGS (dn, up) ordering."""
+        n_modes = Gamma_f.shape[-1] // 2
+        cdtype = jnp.result_type(Gamma_f, 1j)
+        rows_C, rows_Cdag = _nambu_majorana_rows(n_modes, dtype=cdtype)
+        return self.parity_moments_rows(Gamma_f, rows_C, rows_Cdag)
 
     def kondo_energy(
         self,

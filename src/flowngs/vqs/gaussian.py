@@ -64,6 +64,21 @@ class BosonGaussian(_EnergyState):
     def vacuum(cls, N_b):
         return cls(jnp.zeros(2 * N_b), jnp.eye(2 * N_b))
 
+    @classmethod
+    def coherent(cls, alpha: Array):
+        """Pure coherent state |α⟩ with displacement Δ_R = (2 Re α, 2 Im α) and Γ_b = I."""
+        a = jnp.atleast_1d(jnp.asarray(alpha))
+        Delta_R = jnp.concatenate([2.0 * a.real, 2.0 * a.imag])
+        return cls(Delta_R, jnp.eye(2 * a.size, dtype=Delta_R.dtype))
+
+    @classmethod
+    def thermal(cls, Omega_b: Array, Delta_R: Array | None = None):
+        """Gaussian thermal state with dimensionless generator Rᵀ Ω_b R / 4 (NOTATION.md)."""
+        Gamma_b = bosons.thermal_covariance(Omega_b)
+        if Delta_R is None:
+            Delta_R = jnp.zeros(Gamma_b.shape[-1], dtype=Gamma_b.dtype)
+        return cls(Delta_R, Gamma_b)
+
     @jax.jit
     def is_mixed_interior(self):
         return jnp.all(bosons.symplectic_eigenvalues(self.Gamma_b) > 1)
@@ -119,6 +134,56 @@ class FermionGaussian(_EnergyState):
 
     sector = "fermion"
     Gamma_f: Array
+
+    @classmethod
+    def vacuum(cls, N_f: int, *, dtype=jnp.float64):
+        """Fermion vacuum |0⟩ with Γ_f = diag(I, 0)."""
+        return cls(fermions.normal_covariance(jnp.zeros((N_f, N_f), dtype=dtype)))
+
+    @classmethod
+    def from_density(cls, C: Array):
+        """Number-conserving Gaussian state from one-body density matrix C_ij = ⟨c_i† c_j⟩."""
+        return cls(fermions.normal_covariance(C))
+
+    @classmethod
+    def fermi_sea(cls, h1: Array, n_occ: int):
+        """Ground Slater state occupying the lowest `n_occ` eigenstates of Hermitian `h1`."""
+        _, U = jnp.linalg.eigh(0.5 * (h1 + h1.conj().mT))
+        occ = U[:, :n_occ]
+        # C_ij = ⟨c_i† c_j⟩ = ∑_{k < n_occ} U_{ik}* U_{jk}
+        C = occ.conj() @ occ.T
+        if not jnp.iscomplexobj(h1):
+            C = C.real
+        return cls(fermions.normal_covariance(C))
+
+    @classmethod
+    def thermal(cls, Omega_f: Array):
+        """Thermal Nambu state Γ_f = (I + exp(−Ω_f))⁻¹ for dimensionless Ω_f (NOTATION.md)."""
+        return cls(fermions.thermal_covariance(Omega_f))
+
+    @classmethod
+    def ground_state_bdg(cls, h_f: Array):
+        """Pure BdG ground state for H = ½ C† h_f C (projector onto positive half of h_f)."""
+        n = h_f.shape[-1] // 2
+        _, U = jnp.linalg.eigh(0.5 * (h_f + h_f.conj().mT))
+        U_pos = U[:, n:]
+        return cls(U_pos @ U_pos.conj().mT)
+
+    @property
+    def n_modes(self) -> int:
+        return int(self.Gamma_f.shape[-1] // 2)
+
+    @property
+    def density_matrix(self) -> Array:
+        """One-body density matrix C_ij = ⟨c_i† c_j⟩ (lower-right Nambu block)."""
+        n = self.n_modes
+        return self.Gamma_f[..., n:, n:]
+
+    @property
+    def pairing_matrix(self) -> Array:
+        """Anomalous pairing matrix F_ij = ⟨c_i c_j⟩ (upper-right Nambu block)."""
+        n = self.n_modes
+        return self.Gamma_f[..., :n, n:]
 
     def evolution_state(self, H, *, real_time: bool):
         # A real initial covariance stays real for real imaginary-time

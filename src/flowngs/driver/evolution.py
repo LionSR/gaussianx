@@ -9,6 +9,7 @@ import jax.numpy as jnp
 
 from ..geometry.phase import PhasedState, berry_phase_rhs
 from ..geometry.projection import project_flow
+from ..geometry.tangent import real_chart
 from ._loops import _needs_retraction, _run, _run_donating, _sample_path, _stationary
 
 
@@ -186,7 +187,6 @@ class _Driver[S]:
         def _base_rhs(raw, H, *params):
             if not use_geom:
                 return raw.real_time_rhs(H) if real_time else raw.imaginary_time_rhs(H, *params)
-            from ..observable.tangent import real_chart
 
             x0, restore = real_chart(raw)
 
@@ -216,8 +216,6 @@ class _Driver[S]:
             return _base_rhs
 
         def _phased_rhs(phased: PhasedState, H, *params):
-            from ..observable.tangent import real_chart
-
             raw = phased.state
             d_raw = _base_rhs(raw, H, *params)
             xdot = real_chart(d_raw)[0]

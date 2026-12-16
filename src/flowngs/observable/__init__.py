@@ -1,8 +1,14 @@
-"""Stationary response, coexistence, spectral analysis and tangent excitations."""
+"""Stationary response, coexistence, spectral analysis, entanglement, and tangent excitations."""
 
 from . import coexistence, entanglement, linear_response, low_rank, response, spectra, tangent
-from .linear_response import MomentumLinearization, branch_derivative, flow_susceptibility, linearize
 from .low_rank import MomentumSector
+from .response import (
+    MomentumLinearization,
+    branch_derivative,
+    flow_susceptibility,
+    implicit_jvp,
+    linearize,
+)
 
 __all__ = [
     "MomentumLinearization",
@@ -11,6 +17,7 @@ __all__ = [
     "coexistence",
     "entanglement",
     "flow_susceptibility",
+    "implicit_jvp",
     "linear_response",
     "linearize",
     "low_rank",

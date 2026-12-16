@@ -1,5 +1,19 @@
 """Model-specific reductions and observables, separate from Hamiltonian definitions."""
 
-from . import bose_hubbard, helium, holstein, impurity, ions, polaron, qsk
+from . import bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, helium, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk
 
-__all__ = ["bose_hubbard", "helium", "holstein", "impurity", "ions", "polaron", "qsk"]
+__all__ = [
+    "bose_hubbard",
+    "bose_polaron",
+    "boson_kondo",
+    "fermi_polaron",
+    "helium",
+    "holstein",
+    "impurity",
+    "ions",
+    "kondo_parity",
+    "lgt",
+    "ngsed",
+    "polaron",
+    "qsk",
+]
