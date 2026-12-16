@@ -48,10 +48,10 @@ class SpinCoherent(_EnergyState):
         table = {
             "-z": [1.0, 0.0, 0.0, 0.0],
             "+z": [0.0, 0.0, 1.0, 0.0],
-            "+x": [s2, 0.0, -s2, 0.0],
-            "-x": [s2, 0.0, s2, 0.0],
-            "+y": [s2, s2, 0.0, 0.0],
-            "-y": [s2, -s2, 0.0, 0.0],
+            "+x": [s2, 0.0, s2, 0.0],
+            "-x": [s2, 0.0, -s2, 0.0],
+            "+y": [s2, -s2, 0.0, 0.0],
+            "-y": [s2, s2, 0.0, 0.0],
         }
         if axis not in table:
             raise ValueError(f"Unknown axis {axis!r}; expected one of {tuple(table)}.")

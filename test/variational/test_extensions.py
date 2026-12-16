@@ -7,6 +7,7 @@ import jax.numpy as jnp
 
 from flowngs.gaussian import boson_twist, bosons, fermions, wick
 from flowngs.observable import tangent
+from flowngs.operator import BosePolaronRecoil
 from flowngs.operator.schwinger import Schwinger1D, _dense_fermion_ops, _expm_herm, su2_two_charge_dense_check
 from flowngs.transformations.displacement import WeylLangFirsov
 from flowngs.transformations.gauge_1d import obc_electric_kernel
@@ -467,37 +468,7 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     k_vec = jnp.array([-1.0, 0.5, 1.5])
     W_rec = jnp.outer(k_vec, k_vec) / 1.4  # symmetric quartic recoil k·q / m_imp
 
-    class _BosePolaronRecoil:
-        sector = "boson"
-
-        def energy(self, state: BosonGaussian):
-            dR, Gb = state.Delta_R, state.Gamma_b
-            # One-body ∑ (diag(omega) + V)_{kq} b_k† b_q
-            H1 = jnp.diag(omega_m) + V_1b
-            Z = jnp.zeros((M_modes, M_modes))
-            h1 = jnp.block([[H1, Z], [Z, H1]])
-            E1 = 0.25 * (dR @ h1 @ dR + jnp.sum(h1 * Gb)) - 0.5 * jnp.trace(H1)
-            # Quartic recoil ½ ∑_{kq} W_{kq} <b_k† b_q† b_q b_k> via exact boson_moment (or Gaussian Wick):
-            # In Gaussian state: <b_k† b_q† b_q b_k> = n_k n_q + |<b_k† b_q>|² + |<b_k b_q>|² - 2 |a_k|² |a_q|²!
-            # Wait: check at vacuum (Delta=0, Gamma=I+dG): n_k = O(dG^2), <b_k† b_q> = O(dG^2), <b_k b_q> = O(dG)!!
-            # So |<b_k b_q>|² is quadratic in dG and gives the EXACT 2-boson recoil Hessian!
-            dx, dp = dR[:M_modes], dR[M_modes:]
-            alpha_v = 0.5 * (dx + 1j * dp)
-            Gxx, Gpp = Gb[:M_modes, :M_modes], Gb[M_modes:, M_modes:]
-            Gxp, Gpx = Gb[:M_modes, M_modes:], Gb[M_modes:, :M_modes]
-            # <b_k† b_q> = 0.25*(Gxx + Gpp + i(Gxp - Gpx)) - 0.5 I + a_k* a_q
-            rho_b = 0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx)) - 0.5 * jnp.eye(M_modes) + jnp.outer(jnp.conj(alpha_v), alpha_v)
-            # <b_k b_q> = 0.25*(Gxx - Gpp + i(Gxp + Gpx)) + a_k a_q
-            kap_b = 0.25 * (Gxx - Gpp + 1j * (Gxp + Gpx)) + jnp.outer(alpha_v, alpha_v)
-            n_b = jnp.real(jnp.diagonal(rho_b))
-            a2 = alpha_v.real**2 + alpha_v.imag**2
-            abs2_rho = rho_b.real**2 + rho_b.imag**2
-            abs2_kap = kap_b.real**2 + kap_b.imag**2
-            q_kq = jnp.outer(n_b, n_b) + abs2_rho + abs2_kap - 2.0 * jnp.outer(a2, a2)
-            E2 = 0.5 * jnp.sum(W_rec * q_kq)
-            return jnp.real(E1 + E2)
-
-    H_bp = _BosePolaronRecoil()
+    H_bp = BosePolaronRecoil(omega=omega_m, V=V_1b, W=W_rec)
     vac_g = BosonGaussian(jnp.zeros(2 * M_modes), jnp.eye(2 * M_modes))
     lin_bp = tangent.linearize(H_bp, vac_g)
     modes_g = lin_bp.modes()
