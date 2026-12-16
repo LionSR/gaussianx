@@ -161,15 +161,44 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 
-## Figures 8 and 9 — Spin–boson equilibrium phase diagram and phonon squeezing
+## Figure 8 — Spin–boson equilibrium phase diagram
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1707.05902 Figs. 8 & 9</div>
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 8</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 8](../../assets/benchmarks/shi_2018_ngs/orig_fig8_spin_boson.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig8_spin_boson.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS Fig. 8](../../assets/benchmarks/shi_2018_ngs/repro_fig8_spin_boson.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig8_spin_boson.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1707.05902 Fig. 8):** The ground state energy, the magnetization, and the square norm $\mathcal{N}_\perp$ in the $\alpha$–$\Delta$ plane for the spin-boson model with the Ohmic spectrum, where the frequency cut-off $\omega_c$ is taken as the unit, and the system size is $N_b = 200$. (a) The ground state energy $E_{\mathrm{GS}}$; (b) The magnetization $m_x$ along $x$-direction; (c) The magnetization along the cuts $\Delta = 0.01$, $0.1$, and $1$; (d) The small norm $\mathcal{N}_\perp$.
+
+**FlowNGS reproduction & limits:** Parity-decoupled even-sector fixed points and dense imaginary-time evolution to $\tau = 8000$ agree to $10^{-12}$ in $m_x$ and $1.3 \times 10^{-14}$ in $E$. In Fig. 8(a,b,d), 426, 406, and 436 of 441 map cells fall inside the drawn contour bands (the remaining cells sit on band edges, with 4 cells off by at most 0.03 in $m_x$). The quantity $\mathcal{N}_\perp = (\Delta^2/4)\,P(n \ge 3)$ (Eq. 115) measures the ansatz projection error rather than numerical convergence and reaches 0.01526 at $(\alpha, \Delta) = (1, 0.35)$, exceeding the text's rounded $1.5 \times 10^{-2}$ by 1.8%. In Fig. 8(c), the printed $m_x$ cuts lie up to 19% above the converged fixed point and match an imaginary-time flow from the vacuum stopped near $\tau \approx 500$ (rms 0.008 decades across all three cuts).
+
+</div>
+</div>
+
+## Figure 9 — Phonon squeezing across the localization crossover
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1707.05902 Fig. 9</div>
+<div class="fig-pane-canvas" markdown="1">
+
 [![Published Fig. 9](../../assets/benchmarks/shi_2018_ngs/orig_fig9_squeezing.webp)](../../assets/benchmarks/shi_2018_ngs/orig_fig9_squeezing.webp)
 
 </div>
@@ -178,16 +207,16 @@ This benchmark covers all four physical applications and the tangent-space excit
 <div class="fig-pane-label repro">FlowNGS — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 8–9 Equilibrium](../../assets/benchmarks/shi_2018_ngs/repro_figs8_9_equilibrium.webp)](../../assets/benchmarks/shi_2018_ngs/repro_figs8_9_equilibrium.webp)
+[![FlowNGS Fig. 9](../../assets/benchmarks/shi_2018_ngs/repro_fig9_squeezing.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig9_squeezing.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1707.05902 Figs. 8 & 9):** Fig. 8: The ground state energy, the magnetization, and the square norm $\mathcal{N}_\perp$ in the $\alpha$–$\Delta$ plane for the spin-boson model with the Ohmic spectrum, where the frequency cut-off $\omega_c$ is taken as the unit, and the system size is $N_b = 200$. (a) The ground state energy $E_{\mathrm{GS}}$; (b) The magnetization $m_x$ along $x$-direction; (c) The magnetization along the cuts $\Delta = 0.01$, $0.1$, and $1$; (d) The small norm $\mathcal{N}_\perp$. Fig. 9: The squeezing parameters $S_X$ for $\Delta = 0.01$ (a) and $\Delta = 0.1$ (b). Here, system size $N_b = 200$.
+**Original caption (arXiv:1707.05902 Fig. 9):** The squeezing parameters $S_X$ for $\Delta = 0.01$ (a) and $\Delta = 0.1$ (b). Here, system size $N_b = 200$.
 
-**FlowNGS reproduction & limits:** Parity-decoupled even-sector fixed points and dense imaginary-time evolution to $\tau = 8000$ agree to $10^{-12}$ in $m_x$ and $1.3 \times 10^{-14}$ in $E$. In Fig. 8(a,b,d), 426, 406, and 436 of 441 map cells fall inside the drawn contour bands (the remaining cells sit on band edges, with 4 cells off by at most 0.03 in $m_x$). The quantity $\mathcal{N}_\perp = (\Delta^2/4)\,P(n \ge 3)$ (Eq. 115) measures the ansatz projection error rather than numerical convergence and reaches 0.01526 at $(\alpha, \Delta) = (1, 0.35)$, exceeding the text's rounded $1.5 \times 10^{-2}$ by 1.8%. In Fig. 8(c), the printed $m_x$ cuts lie up to 19% above the converged fixed point and match an imaginary-time flow from the vacuum stopped near $\tau \approx 500$ (rms 0.008 decades across all three cuts). Fig. 9 squeezing peaks (0.0674 at $\Delta = 0.01$ and 0.2168 at $\Delta = 0.1$ converged vs printed $\sim 0.053$ and $\sim 0.16$) were compared visually only.
+**FlowNGS reproduction & limits:** Phonon quadrature squeezing parameter $S_X(k, \alpha)$ for the Ohmic spin–boson ground state at $N_b = 200$ across $\alpha \in [0, 1]$ and $k/\omega_c \in [0, 0.1]$ at $\Delta = 0.01$ (panel a) and $\Delta = 0.1$ (panel b). The converged FlowNGS fixed-point surfaces peak at $S_X = 0.0674$ ($\Delta = 0.01$) and $0.2168$ ($\Delta = 0.1$), slightly higher than the printed finite-flow surfaces ($\sim 0.053$ and $\sim 0.16$) and consistent with the $\tau \approx 500$ finite imaginary-time stopping documented for Fig. 8(c).
 
 </div>
 </div>
