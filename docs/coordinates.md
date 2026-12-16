@@ -25,9 +25,9 @@ $$
 For any Gaussian, the position density still has $\mu=\Delta_X/\sqrt2$ and
 $\Sigma=\Gamma_{XX}/2$, but it cannot determine a phase or the full mixed state.
 
-[The example](../examples/oscillator.py) takes one mode of the
-[archived oscillator](../research/legacy/Boson/gaussian_test.py) with the quartic
-coupling set to zero. Then $H=p^2/(2m)+m\omega^2x^2/2=R^Th_bR/4$ with
+[The example](../examples/oscillator.py) takes one harmonic oscillator mode (with
+quartic coupling set to zero; see [benchmarks/coordinates](../benchmarks/coordinates/README.md)
+for the quartic `Asinh` flow). Then $H=p^2/(2m)+m\omega^2x^2/2=R^Th_bR/4$ with
 $h_b=\mathrm{diag}(m\omega^2,1/m)$. The exact ground state gives
 
 $$

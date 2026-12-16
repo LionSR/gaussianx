@@ -23,12 +23,13 @@ from .gaussian import (
     fermion_overlap,
     fermion_twist,
     fermions,
+    metaplectic,
     overlap,
     pfaffian,
     strings,
     wick,
 )
-from .models import bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk
+from .models import anderson_holstein, bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
 from .observable import (
     coexistence,
@@ -41,6 +42,7 @@ from .observable import (
 )
 
 __all__ = [
+    "anderson_holstein",
     "bose_hubbard",
     "bose_polaron",
     "boson_kondo",
@@ -68,6 +70,7 @@ __all__ = [
     "lgt",
     "linear_response",
     "low_rank",
+    "metaplectic",
     "minimizers",
     "models",
     "ngsed",

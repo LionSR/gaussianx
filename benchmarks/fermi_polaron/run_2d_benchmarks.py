@@ -7,6 +7,7 @@ Generates:
   - benchmarks/fermi_polaron/fig4_2d_ramsey_rf.pdf
 """
 
+import argparse
 import csv
 from pathlib import Path
 import time
@@ -22,14 +23,20 @@ from flowngs.models import fermi_polaron as fp
 OUT_DIR = Path(__file__).resolve().parent
 
 
-def run_fig3() -> dict:
+def run_fig3(
+    *,
+    rad_dp_inv: int = 20,
+    cart_dp_inv: int = 6,
+    cart_klam: float = 4.0,
+    outdir: Path = OUT_DIR,
+) -> dict:
     """Compute Fig. 3 data (2D radial polaron-molecule crossing, residues, & heavy-impurity jump)."""
     t0 = time.perf_counter()
     print("=== Running Fig. 3: 2D Polaron-to-Molecule Transition & Residues (2209.10998 Figs. 1-3) ===")
 
-    # (a) & (b) Equal-mass 2D radial (m_imp = m_b = 1, k_lam = 20 k_F, dp = k_F/20, n_lam = 8)
+    # (a) & (b) Equal-mass 2D radial (m_imp = m_b = 1, k_lam = 20 k_F, dp = k_F/rad_dp_inv, n_lam = 8)
     H_base = fp.FermiPolaron2DRadial.from_scattering(
-        inv_kFa=0.2, m_imp=1.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / 20.0, k_lam_over_kF=20.0, n_lam=8
+        inv_kFa=0.2, m_imp=1.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / rad_dp_inv, k_lam_over_kF=20.0, n_lam=8
     )
     EF = H_base.E_F
     # Exact discrete energy of the (N_F + 1)-th mode added at the Fermi surface (converges to E_F as dp -> 0)
@@ -132,13 +139,18 @@ def run_fig3() -> dict:
         print(f"  Fine dp=kF/40 anchor x={xv:4.2f}: pol={ep_f:+.4f}, mol={em_f:+.4f}")
 
     # (c) Heavy impurity (m_imp = 5 m_b) 2D Cartesian dispersion E(K_0) - E(0) (2209.10998 Fig. 1)
-    # Use dp = k_F/6 (N_F = 113, matching pi*36 = 113.10 to 0.09%!), k_lam = 4.0 k_F (N_modes = 1793)
     H_cart = fp.FermiPolaron2DCartesian.box(
-        inv_kFa=1.2, m_imp=5.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / 6.0, k_lam_over_kF=4.0, K0=(0.0, 0.0)
+        inv_kFa=1.2,
+        m_imp=5.0,
+        m_b=1.0,
+        k_F=1.0,
+        dp_over_kF=1.0 / cart_dp_inv,
+        k_lam_over_kF=cart_klam,
+        K0=(0.0, 0.0),
     )
     print(f"  2D Cartesian heavy impurity (m_imp=5): N_modes={H_cart.n_modes}, N_F={H_cart.N_F}, EF={H_cart.E_F:.4f}")
     k0_vals = np.array([0.0, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50])
-    inv_kFa_cart = np.array([1.2, 1.4, 1.55, 1.7])
+    inv_kFa_cart = np.array([1.2, 1.35, 1.45, 1.55, 1.7]) if cart_dp_inv >= 8 else np.array([1.2, 1.4, 1.55, 1.7])
     cart_disp = {}
     cart_Z0 = {}
     cart_ZkF = {}
@@ -544,9 +556,23 @@ def run_fig4() -> dict:
 
 
 def main():
+    global OUT_DIR
+    parser = argparse.ArgumentParser(description="2D LLP Fermi polaron benchmarks (2209.10998).")
+    parser.add_argument("--rad-dp-inv", type=int, default=20, help="Inverse radial spacing k_F/dp (default: 20).")
+    parser.add_argument("--cart-dp-inv", type=int, default=6, help="Inverse Cartesian spacing k_F/dp (default: 6).")
+    parser.add_argument("--cart-klam", type=float, default=4.0, help="Cartesian UV cutoff k_lam/k_F (default: 4.0).")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR, help="Output directory.")
+    args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     t_all = time.perf_counter()
     with jax.enable_x64():
-        s3 = run_fig3()
+        s3 = run_fig3(
+            rad_dp_inv=args.rad_dp_inv,
+            cart_dp_inv=args.cart_dp_inv,
+            cart_klam=args.cart_klam,
+            outdir=OUT_DIR,
+        )
         s4 = run_fig4()
     print(f"\nALL 2D BENCHMARKS COMPLETE in {time.perf_counter() - t_all:.1f} s")
     print("Summary Fig. 3:", s3)

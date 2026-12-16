@@ -79,7 +79,9 @@ def extract_kondo_length(chi_folded: np.ndarray, f: float = 0.05) -> float:
     return float(x0 + (f - y0) / (y1 - y0) * (x1 - x0))
 
 
-def run_calculations() -> list[dict[str, object]]:
+def run_calculations(
+    *, L_qpt: int = 80, L_cloud: int = 100, L_ba: int = 80
+) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     t_start = time.perf_counter()
 
@@ -87,7 +89,7 @@ def run_calculations() -> list[dict[str, object]]:
     # Panel (a): Anisotropic Kondo QPT scan (1802.03861 Fig. 3)
     # ------------------------------------------------------------------
     t0 = time.perf_counter()
-    L_qpt = 80  # N_sites = 81 (unfolded 161 sites), L/2 = 40 even -> sigma_x_imp = +1
+    # N_sites = L_qpt + 1 (unfolded 2*L_qpt + 1 sites)
     j_perp = 0.5
     J_perp = 2.0 * math.pi * j_perp
     H_ref = kp.folded_kondo_chain(L_qpt, J_perp, 0.0)
@@ -165,7 +167,6 @@ def run_calculations() -> list[dict[str, object]]:
     # Panel (b): Kondo cloud scaling & sum rule (1801 Fig. 2, 1802 Fig. 2)
     # ------------------------------------------------------------------
     t1 = time.perf_counter()
-    L_cloud = 100  # 201 unfolded sites!
     j_cloud_list = [0.30, 0.35, 0.40, 0.45, 0.50]
     H_c0 = kp.folded_kondo_chain(L_cloud, 1.0, 1.0)
     seed_cloud, sx_c = kp.kondo_singlet_seed(H_c0.h_bath, theta=0.25 * math.pi)
@@ -215,7 +216,6 @@ def run_calculations() -> list[dict[str, object]]:
     # Panel (c): Zero-T magnetization vs Bethe Ansatz (1802 Fig. 5)
     # ------------------------------------------------------------------
     t2 = time.perf_counter()
-    L_ba = 80
     H_b0 = kp.folded_kondo_chain(L_ba, 1.0, 1.0)
     seed_ba, sx_ba = kp.kondo_singlet_seed(H_b0.h_bath, theta=0.25 * math.pi)
     x_grid = np.array([0.0, 0.1, 0.25, 0.4, 0.6, 0.8, 1.0, 1.25, 1.5, 1.8, 2.1, 2.5, 3.0])
@@ -448,14 +448,23 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
 
 
 def main() -> None:
+    global OUT_DIR, CSV_PATH, PDF_PATH
     parser = argparse.ArgumentParser()
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--L-qpt", type=int, default=80, help="Folded chain L for QPT (unfolded 2L+1; paper: 200).")
+    parser.add_argument("--L-cloud", type=int, default=100, help="Folded chain L for Kondo cloud (paper: 200).")
+    parser.add_argument("--L-ba", type=int, default=80, help="Folded chain L for Bethe Ansatz check (paper: 200).")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    CSV_PATH = OUT_DIR / "fig1_kondo_qpt.csv"
+    PDF_PATH = OUT_DIR / "fig1_kondo_qpt_and_bethe.pdf"
     if args.plot_only:
         rows = load_csv()
     else:
         with jax.enable_x64():
-            rows = run_calculations()
+            rows = run_calculations(L_qpt=args.L_qpt, L_cloud=args.L_cloud, L_ba=args.L_ba)
         save_csv(rows)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")
