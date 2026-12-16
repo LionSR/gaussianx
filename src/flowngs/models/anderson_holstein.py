@@ -121,61 +121,6 @@ def _project_pure_fermion_cov(Gamma_f: Array) -> Array:
     return minimizers.project_pure_fermion(FermionGaussian(Gamma_f)).Gamma_f
 
 
-def _cayley_step_fermion(Gamma_f: Array, dGamma_f: Array, step: Array) -> Array:
-    r"""Connected $\mathrm{SO}(2N)$ Cayley-geodesic update preserving $\Gamma_f^2 = \Gamma_f$, PH symmetry, and parity.
-
-    For tangent $d\Gamma_f = [\Omega, \Gamma_f]$ with anti-Hermitian, PH-even generator
-    $\Omega = [d\Gamma_f, \Gamma_f]$ (projected onto $\mathfrak{so}(2N)$ via $\tau_x \Omega^* \tau_x = +\Omega$),
-    $U = (I - \tfrac{\alpha}{2}\Omega)^{-1} (I + \tfrac{\alpha}{2}\Omega)$ is an exact
-    Bogoliubov unitary with $\left.\frac{d}{d\alpha}(U \Gamma_f U^\dagger)\right|_0 = d\Gamma_f$
-    and PH error $< 10^{-15}$.
-    """
-    n = Gamma_f.shape[-1] // 2
-    Omega = dGamma_f @ Gamma_f - Gamma_f @ dGamma_f
-    Omega = 0.5 * (Omega - Omega.conj().T)
-    Omega = 0.5 * (Omega + jnp.roll(Omega.conj(), (n, n), axis=(-2, -1)))
-    half_K = 0.5 * step * Omega
-    eye = jnp.eye(2 * n, dtype=Gamma_f.dtype)
-    U = jnp.linalg.solve(eye - half_K, eye + half_K)
-    G_new = U @ Gamma_f @ U.conj().T
-    G_new = 0.5 * (G_new + G_new.conj().T)
-    G_new = 0.5 * (G_new + eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1)))
-    return G_new.real if not jnp.iscomplexobj(Gamma_f) else G_new
-
-
-def _symplectic_step_boson(Gamma_b: Array, dGamma_b: Array, step: Array) -> Array:
-    r"""Exact geodesic exponential retraction on the $2 \times 2$ pure SPD symplectic manifold $\mathrm{Sp}(2, \mathbb{R}) / \mathrm{U}(1)$.
-
-    Uses the closed-form SPD square root $G^{1/2} = (G + I) / \sqrt{\operatorname{Tr}(G) + 2}$
-    (exact for $2 \times 2$ SPD matrices with $\det G = 1$) and
-    $G(\alpha) = G^{1/2} \exp(\alpha M_{\mathrm{tr}=0}) G^{1/2}$, guaranteeing strict
-    positive-definiteness and $\det G(\alpha) = 1$ for every step size $\alpha$.
-    """
-    G = _project_pure_boson_cov(Gamma_b)
-    eye = jnp.eye(2, dtype=G.dtype)
-    tr = G[0, 0] + G[1, 1]
-    s = jnp.sqrt(jnp.maximum(tr + 2.0, jnp.asarray(4.0, dtype=G.dtype)))
-    G_half = (G + eye) / s
-    G_inv = jnp.array([[G[1, 1], -G[0, 1]], [-G[1, 0], G[0, 0]]], dtype=G.dtype)
-    G_mhalf = (G_inv + eye) / s
-
-    dG_sym = 0.5 * (dGamma_b + dGamma_b.T)
-    M = G_mhalf @ dG_sym @ G_mhalf
-    M_tr0 = M - 0.5 * (M[0, 0] + M[1, 1]) * eye
-    r = jnp.sqrt(M_tr0[0, 0] ** 2 + M_tr0[0, 1] ** 2)
-    theta_raw = jnp.abs(step) * r
-    theta = jnp.minimum(theta_raw, jnp.asarray(8.0, dtype=G.dtype))
-    scale_cap = jnp.where(theta_raw > 8.0, 8.0 / jnp.maximum(theta_raw, 1e-15), 1.0)
-    sinhc = jnp.where(
-        theta > 1e-6,
-        jnp.sinh(theta) / jnp.where(theta > 1e-6, theta, 1.0),
-        1.0 + (theta * theta) / 6.0,
-    )
-    exp_M = jnp.cosh(theta) * eye + (sinhc * step * scale_cap) * M_tr0
-    G_new = G_half @ exp_M @ G_half
-    return _project_pure_boson_cov(G_new)
-
-
 # ---------------------------------------------------------------------------
 # Observable & trajectory containers
 # ---------------------------------------------------------------------------
@@ -1213,97 +1158,42 @@ def _state_retract_step(
     r"""Exact manifold-preserving retraction step along `tangent` by step size $\alpha$."""
     return AndersonHolsteinState(
         Delta_R=state.Delta_R + alpha * tangent.Delta_R,
-        Gamma_b=_symplectic_step_boson(state.Gamma_b, tangent.Gamma_b, alpha),
-        Gamma_f=_cayley_step_fermion(state.Gamma_f, tangent.Gamma_f, alpha),
+        Gamma_b=minimizers.symplectic_boson_retract(state.Gamma_b, tangent.Gamma_b, alpha),
+        Gamma_f=minimizers.fermion_paired_cayley_retract(state.Gamma_f, tangent.Gamma_f, alpha),
         lam=state.lam + alpha * tangent.lam,
     )
 
 
-def _state_inner(a: AndersonHolsteinState, b: AndersonHolsteinState) -> Array:
-    """Real Frobenius inner product on tangent PyTrees."""
-    return (
-        jnp.dot(a.Delta_R, b.Delta_R)
-        + jnp.sum(a.Gamma_b * b.Gamma_b)
-        + jnp.real(jnp.sum(a.Gamma_f.conj() * b.Gamma_f))
-        + jnp.dot(a.lam, b.lam)
-    )
-
-
-@jax.jit(static_argnames=("history_window",))
-def _solve_riemannian_bb_jit(
+@jax.jit
+def _run_riemannian_bb(
     H: AndersonHolsteinHamiltonian,
     state0: AndersonHolsteinState,
     tol: float,
     max_steps: int,
     alpha0: float,
-    *,
-    history_window: int = 8,
-) -> tuple[AndersonHolsteinState, Array, Array]:
-    """Compiled non-monotone Barzilai–Borwein Riemannian imaginary-time descent."""
-    dtype = state0.Delta_R.dtype
-    E0 = H._effective_energy(state0)
-    v0 = state0.imaginary_time_rhs(H)
-    res0 = dynamics.max_abs(v0)
-    hist0 = jnp.full((history_window,), E0, dtype=dtype)
+) -> minimizers.Minimum:
+    """Compiled non-monotone Riemannian BB descent delegating to `minimizers.riemannian_bb`."""
 
-    def cond(carry):
-        _, _, _, _, step, res, _ = carry
-        return (step < max_steps) & (res > tol)
-
-    def body(carry):
-        st, E_cur, v_cur, alpha, step, _, hist = carry
-        E_ref = jnp.max(hist)
-        v_norm2 = _state_inner(v_cur, v_cur)
-
-        # Armijo backtracking along exact manifold retraction (reject non-finite trials):
-        def ls_cond(ls_carry):
-            _, E_try, a_try, tries = ls_carry
-            bad = (~jnp.isfinite(E_try)) | (E_try > E_ref - 1e-4 * a_try * v_norm2)
-            return (tries < 14) & bad & (a_try > 1e-6)
-
-        def ls_body(ls_carry):
-            _, _, a_try, tries = ls_carry
-            a_next = 0.5 * a_try
-            st_next = _state_retract_step(st, v_cur, a_next)
-            return st_next, H._effective_energy(st_next), a_next, tries + 1
-
-        st_try = _state_retract_step(st, v_cur, alpha)
-        E_try = H._effective_energy(st_try)
-        st_new, E_new, a_acc, _ = jax.lax.while_loop(
-            ls_cond, ls_body, (st_try, E_try, alpha, jnp.asarray(0, dtype=jnp.int32))
+    def _tangent_and_slope(st: AndersonHolsteinState) -> tuple[AndersonHolsteinState, Array]:
+        v = st.imaginary_time_rhs(H)
+        v_norm2 = sum(
+            jnp.real(jnp.sum(leaf.conj() * leaf)) for leaf in jax.tree.leaves(v)
         )
+        return v, -v_norm2
 
-        v_new = st_new.imaginary_time_rhs(H)
-        res_new = dynamics.max_abs(v_new)
-
-        # Barzilai–Borwein step size estimate from s = st_new - st, y = -(v_new - v_cur):
-        s = jax.tree.map(lambda a, b: a - b, st_new, st)
-        y = jax.tree.map(lambda a, b: b - a, v_new, v_cur)
-        sy = _state_inner(s, y)
-        ss = _state_inner(s, s)
-        yy = _state_inner(y, y)
-        a_bb1 = ss / jnp.maximum(sy, jnp.asarray(1e-16, dtype=dtype))
-        a_bb2 = sy / jnp.maximum(yy, jnp.asarray(1e-16, dtype=dtype))
-        a_bb = jnp.where((step % 2) == 0, a_bb1, a_bb2)
-        a_next = jnp.where(
-            sy > 1e-14,
-            jnp.clip(a_bb, jnp.asarray(1e-3, dtype=dtype), jnp.asarray(12.0, dtype=dtype)),
-            jnp.clip(1.5 * a_acc, jnp.asarray(1e-3, dtype=dtype), jnp.asarray(4.0, dtype=dtype)),
-        )
-        hist_new = jnp.roll(hist, -1).at[-1].set(E_new)
-        return (st_new, E_new, v_new, a_next, step + 1, res_new, hist_new)
-
-    init_carry = (
+    sol = minimizers.riemannian_bb(
+        H._effective_energy,
+        _tangent_and_slope,
+        _state_retract_step,
         state0,
-        E0,
-        v0,
-        jnp.asarray(alpha0, dtype=dtype),
-        jnp.asarray(0, dtype=jnp.int32),
-        res0,
-        hist0,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        alpha_min=1.0e-3,
+        alpha_max=12.0,
+        history=8,
     )
-    st_f, _, _, _, steps_f, res_f, _ = jax.lax.while_loop(cond, body, init_carry)
-    return st_f.retract(), steps_f, res_f
+    return sol._replace(x=sol.x.retract())
 
 
 @jax.jit
@@ -1379,9 +1269,8 @@ def solve_anderson_holstein_ground(
     state0 = init.evolution_state(H_run, real_time=False)
 
     if method == "riemannian_bb":
-        st_f, steps_f, res_f = _solve_riemannian_bb_jit(
-            H_run, state0, tol, max_steps, max(dt, 0.25)
-        )
+        sol_bb = _run_riemannian_bb(H_run, state0, tol, max_steps, max(dt, 0.25))
+        st_f, steps_f, res_f = sol_bb.x, sol_bb.steps, sol_bb.gradient
     elif method == "rk4":
         st_f, steps_f, res_f = _solve_rk4_it_jit(
             H_run, state0, dt, tol, max_steps, retract_every

@@ -107,26 +107,9 @@ def ramsey_spectrum(
 ) -> tuple[Array, Array]:
     r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
 
-    When `omega_grid` is `None`, delegates directly to
-    `flowngs.observable.spectra.retarded` so $A(\omega) = -\operatorname{Im} G_R(\omega) / \pi$.
-    When an explicit `omega_grid` is supplied, evaluates the exact trapezoid
-    rule on that grid.
+    Delegates directly to `flowngs.observable.spectra.absorption`.
     """
-    if omega_grid is None:
-        omega, G_R = spectra.retarded(S, dt, eta=eta, n_fft=n_fft)
-        return omega, -G_R.imag / math.pi
-    S_arr = jnp.asarray(S)
-    m = S_arr.shape[-1]
-    t = dt * jnp.arange(m, dtype=jnp.float64)
-    weights = jnp.exp(-eta * t).at[0].multiply(0.5).at[-1].multiply(0.5)
-    w = jnp.asarray(omega_grid, dtype=jnp.float64)
-    # Chunked/direct quadrature over omega_grid
-    kernel = jnp.exp(1j * w[:, None] * t[None, :])
-    A = (dt / math.pi) * jnp.real(kernel @ (S_arr * weights))
-    return w, A
-
-
-_chol_retract = minimizers.retract_orthonormal
+    return spectra.absorption(S, dt, eta=eta, omega_grid=omega_grid, n_fft=n_fft, pi_norm=True)
 
 
 def _cayley_woodbury(
@@ -1098,170 +1081,138 @@ class Polaron2DRadialSolution(NamedTuple):
     iters: int
 
 
-@jax.jit(static_argnames=("n_lam", "N_F", "m_b", "m_imp", "dp", "k_F", "max_iter"))
+def _energy_2d_radial(U: tuple[Array, Array], H: FermiPolaron2DRadial) -> Array:
+    return H.energy_orbitals(U[0], U[1])
+
+
+def _val_and_grad_2d_radial(
+    U: tuple[Array, Array], H: FermiPolaron2DRadial
+) -> tuple[Array, tuple[Array, Array]]:
+    r"""Analytic $O(n_\Lambda N_p N_F^2)$ energy and JAX-convention gradient for 2D radial orbitals."""
+    X0, Xr = U
+    p = H.p
+    m_r = H.m_r
+    m_imp = H.m_imp
+    n_lam = H.n_lam
+    N_F = H.N_F
+    diag_kin = p**2 / (2.0 * m_r)
+    sqrt_p = jnp.sqrt(p)
+    c_g = H.g * H.dp / (2.0 * math.pi)
+
+    n0 = jnp.sum((X0.conj() * X0).real, axis=1)
+    v0 = jnp.sum(sqrt_p[:, None] * X0, axis=0)
+    nr = jnp.sum((Xr.conj() * Xr).real, axis=2)
+    E_kin = jnp.sum(diag_kin * n0) + 2.0 * jnp.sum(diag_kin[None, :] * nr)
+    E_int = c_g * jnp.sum((v0.conj() * v0).real)
+
+    pX0 = p[:, None] * X0
+    pXr = p[None, :, None] * Xr
+    M01 = X0.conj().T @ pXr[0]
+    E_ex = -(1.0 / m_imp) * jnp.sum((M01.conj() * M01).real)
+    H0X0 = (
+        diag_kin[:, None] * X0
+        + c_g * sqrt_p[:, None] * v0[None, :]
+        - (1.0 / m_imp) * (pXr[0] @ M01.conj().T)
+    )
+    Mb = p[:N_F, None] * Xr[-1, :N_F, :]
+    E_ex = E_ex - (1.0 / m_imp) * jnp.sum((Mb.conj() * Mb).real)
+    right_last = jnp.zeros_like(Xr[-1]).at[:N_F, :].set(
+        (p[:N_F] ** 2)[:, None] * Xr[-1, :N_F, :]
+    )
+    if n_lam > 1:
+        M_int = jnp.einsum("nji,njk->nik", Xr[:-1].conj(), pXr[1:])
+        E_ex = E_ex - (1.0 / m_imp) * jnp.sum((M_int.conj() * M_int).real)
+        left_all = jnp.concatenate(
+            [(pX0 @ M01)[None], jnp.einsum("nij,njk->nik", pXr[:-1], M_int)],
+            axis=0,
+        )
+        right_all = jnp.concatenate(
+            [jnp.einsum("nij,nkj->nik", pXr[1:], M_int.conj()), right_last[None]],
+            axis=0,
+        )
+    else:
+        left_all = (pX0 @ M01)[None]
+        right_all = right_last[None]
+    HrXr = diag_kin[None, :, None] * Xr - (0.5 / m_imp) * (left_all + right_all)
+    E_val = (E_kin + E_int + E_ex).real
+    # Euclidean gradients are (2 H0 X0, 4 Hr Xr); JAX grad convention conjugates them.
+    return E_val, ((2.0 * H0X0).conj(), (4.0 * HrXr).conj())
+
+
+def _precond_2d_radial(
+    U: tuple[Array, Array], G_R: tuple[Array, Array], H: FermiPolaron2DRadial
+) -> tuple[Array, Array]:
+    """Canonical-basis eigenspace inverse-Hessian preconditioner for 2D radial LLP polaron."""
+    X0, Xr = U
+    G0, Gr = G_R
+    p = H.p
+    m_r = H.m_r
+    m_imp = H.m_imp
+    EF = H.E_F
+    n_lam = H.n_lam
+    N_F = H.N_F
+    diag_kin = p**2 / (2.0 * m_r)
+    sqrt_p = jnp.sqrt(p)
+    c_g = H.g * H.dp / (2.0 * math.pi)
+    d_eff = diag_kin - jnp.where(p < H.k_F, p**2 / m_imp, 0.0)
+
+    v0 = jnp.sum(sqrt_p[:, None] * X0, axis=0)
+    pXr = p[None, :, None] * Xr
+    M01 = X0.conj().T @ pXr[0]
+    S0 = (
+        X0.conj().T @ (diag_kin[:, None] * X0)
+        + c_g * jnp.outer(v0.conj(), v0)
+        - (1.0 / m_imp) * (M01 @ M01.conj().T)
+    )
+    Mb = p[:N_F, None] * Xr[-1, :N_F, :]
+    right_S_last = Mb.conj().T @ Mb
+    if n_lam > 1:
+        M_int = jnp.einsum("nji,njk->nik", Xr[:-1].conj(), pXr[1:])
+        left_S = jnp.concatenate(
+            [(M01.conj().T @ M01)[None], jnp.einsum("nji,njk->nik", M_int.conj(), M_int)],
+            axis=0,
+        )
+        right_S = jnp.concatenate(
+            [jnp.einsum("nij,nkj->nik", M_int, M_int.conj()), right_S_last[None]],
+            axis=0,
+        )
+    else:
+        left_S = (M01.conj().T @ M01)[None]
+        right_S = right_S_last[None]
+    Sr = jnp.einsum("nji,j,njk->nik", Xr.conj(), diag_kin, Xr) - (0.5 / m_imp) * (
+        left_S + right_S
+    )
+
+    def _apply_one(G_blk: Array, S_blk: Array) -> Array:
+        S_h = 0.5 * (S_blk + S_blk.conj().mT)
+        eps, V = jnp.linalg.eigh(S_h)
+        Gv = G_blk @ V
+        PGv = Gv / (2.0 * jnp.maximum(d_eff[:, None] - eps[None, :], 0.15 * EF))
+        return PGv @ V.conj().mT
+
+    return _apply_one(G0, S0), jax.vmap(_apply_one)(Gr, Sr)
+
+
+@jax.jit
 def _solve_2d_radial_kernel(
-    p: Array,
-    g: Array,
+    H: FermiPolaron2DRadial,
     X0_init: Array,
     Xr_init: Array,
     tol: float,
-    *,
-    n_lam: int,
-    N_F: int,
-    m_b: float,
-    m_imp: float,
-    dp: float,
-    k_F: float,
     max_iter: int,
-):
-    """Canonical-preconditioned Grassmannian RCG for 2D radial LLP polaron/molecule."""
-    m_r = m_b * m_imp / (m_b + m_imp)
-    EF = k_F**2 / (2.0 * m_b)
-    diag_kin = p**2 / (2.0 * m_r)
-    sqrt_p = jnp.sqrt(p)
-    c_g = g * dp / (2.0 * math.pi)
-    d_eff = diag_kin - jnp.where(p < k_F, p**2 / m_imp, 0.0)
-
-    def energy_and_hX(X0, Xr):
-        n0 = jnp.sum(X0 * X0, axis=1)
-        v0 = jnp.sum(sqrt_p[:, None] * X0, axis=0)
-        nr = jnp.sum(Xr * Xr, axis=2)
-        E_kin = jnp.sum(diag_kin * n0) + 2.0 * jnp.sum(diag_kin[None, :] * nr)
-        E_int = c_g * jnp.sum(v0 * v0)
-        pX0 = p[:, None] * X0
-        pXr = p[None, :, None] * Xr
-        M01 = X0.T @ pXr[0]
-        E_ex = -(1.0 / m_imp) * jnp.sum(M01 * M01)
-        H0X0 = (
-            diag_kin[:, None] * X0
-            + c_g * sqrt_p[:, None] * v0[None, :]
-            - (1.0 / m_imp) * (pXr[0] @ M01.T)
-        )
-        Mb = Xr[-1, :N_F, :] * p[:N_F, None]
-        E_ex = E_ex - (1.0 / m_imp) * jnp.sum(Mb * Mb)
-        right_last = jnp.zeros_like(Xr[-1]).at[:N_F, :].set(
-            (p[:N_F] ** 2)[:, None] * Xr[-1, :N_F, :]
-        )
-        if n_lam > 1:
-            M_int = jnp.einsum("nji,njk->nik", Xr[:-1], pXr[1:])
-            E_ex = E_ex - (1.0 / m_imp) * jnp.sum(M_int * M_int)
-            left_all = jnp.concatenate(
-                [(pX0 @ M01)[None], jnp.einsum("nij,njk->nik", pXr[:-1], M_int)],
-                axis=0,
-            )
-            right_all = jnp.concatenate(
-                [jnp.einsum("nij,nkj->nik", pXr[1:], M_int), right_last[None]], axis=0
-            )
-        else:
-            left_all = (pX0 @ M01)[None]
-            right_all = right_last[None]
-        HrXr = diag_kin[None, :, None] * Xr - (0.5 / m_imp) * (left_all + right_all)
-        return E_kin + E_int + E_ex, H0X0, HrXr
-
-    def precond_grad(X0, Xr, H0X0, HrXr):
-        def one(X, HX):
-            S = X.T @ HX
-            S = 0.5 * (S + S.T)
-            eps, V = jnp.linalg.eigh(S)
-            Xv = X @ V
-            HXv = HX @ V
-            Gv = HXv - Xv * eps[None, :]
-            PGv = Gv / jnp.maximum(d_eff[:, None] - eps[None, :], 0.15 * EF)
-            PGv = PGv - Xv @ (Xv.T @ PGv)
-            return Gv @ V.T, PGv @ V.T
-
-        G0, PG0 = one(X0, H0X0)
-        Gr, PGr = jax.vmap(one)(Xr, HrXr)
-        return G0, Gr, PG0, PGr
-
-    def body(carry):
-        X0, Xr, G0_p, Gr_p, PG0_p, PGr_p, D0_p, Dr_p, E_c, dE_prev, it = carry
-        _, H0X0, HrXr = energy_and_hX(X0, Xr)
-        G0, Gr, PG0, PGr = precond_grad(X0, Xr, H0X0, HrXr)
-        num = jnp.sum(PG0 * (G0 - G0_p)) + 2.0 * jnp.sum(PGr * (Gr - Gr_p))
-        den = jnp.sum(PG0_p * G0_p) + 2.0 * jnp.sum(PGr_p * Gr_p) + 1e-30
-        beta = jnp.where(it % 25 == 0, 0.0, jnp.maximum(0.0, num / den))
-        D0_tr = D0_p - X0 @ (X0.T @ D0_p)
-        Dr_tr = Dr_p - jnp.einsum(
-            "nij,njk->nik", Xr, jnp.einsum("nji,njk->nik", Xr, Dr_p)
-        )
-        D0 = -PG0 + beta * D0_tr
-        Dr = -PGr + beta * Dr_tr
-        g0 = jnp.sum(G0 * D0) + 2.0 * jnp.sum(Gr * Dr)
-        D0 = jnp.where(g0 < 0.0, D0, -PG0)
-        Dr = jnp.where(g0 < 0.0, Dr, -PGr)
-        g0 = jnp.where(g0 < 0.0, g0, -(jnp.sum(G0 * PG0) + 2.0 * jnp.sum(Gr * PGr)))
-        slope = jnp.minimum(2.0 * g0, -1e-30)
-
-        def retract_full(a):
-            X0n = _chol_retract(X0 + a * D0)
-            Xrn = jax.vmap(_chol_retract)(Xr + a * Dr)
-            En, H0n, Hrn = energy_and_hX(X0n, Xrn)
-            return X0n, Xrn, En, H0n, Hrn
-
-        def ls_cond(ls):
-            a, _, _, En, tries = ls
-            return (En > E_c + 1e-4 * a * slope) & (tries < 12)
-
-        def ls_body(ls):
-            a, _, _, _, tries = ls
-            an = 0.5 * a
-            X0n, Xrn, En, _, _ = retract_full(an)
-            return (an, X0n, Xrn, En, tries + 1)
-
-        X01, Xr1, E1, H01, Hr1 = retract_full(1.0)
-        G01 = H01 - X01 @ (X01.T @ H01)
-        Gr1 = Hr1 - jnp.einsum(
-            "nij,njk->nik", Xr1, jnp.einsum("nji,njk->nik", Xr1, Hr1)
-        )
-        g1 = jnp.sum(G01 * D0) + 2.0 * jnp.sum(Gr1 * Dr)
-        a_sec = jnp.where(g1 > g0 + 1e-30, jnp.clip(-g0 / (g1 - g0), 0.05, 2.0), 0.5)
-        asymp = jnp.abs(slope) <= 1e-11 * (1.0 + jnp.abs(E_c))
-
-        def do_secant(_):
-            X0s, Xrs, Es, _, _ = retract_full(a_sec)
-            return X0s, Xrs, Es
-
-        def do_armijo(_):
-            _, X0a, Xra, Ea, _ = jax.lax.while_loop(
-                ls_cond, ls_body, (1.0, X01, Xr1, E1, 0)
-            )
-            return X0a, Xra, Ea
-
-        X0n, Xrn, En = jax.lax.cond(
-            asymp & (E1 > E_c + 1e-4 * slope), do_secant, do_armijo, None
-        )
-        return (X0n, Xrn, G0, Gr, PG0, PGr, D0, Dr, En, jnp.abs(En - E_c), it + 1)
-
-    def cond(carry):
-        _, _, G0, Gr, _, _, _, _, E_c, dE_prev, it = carry
-        res = jnp.maximum(jnp.max(jnp.abs(G0)), jnp.max(jnp.abs(Gr)))
-        e_done = (
-            (tol >= 1e-9)
-            & (it > 8)
-            & (dE_prev <= 1e-13 * (1.0 + jnp.abs(E_c)))
-            & (res < 1e-5)
-        )
-        return (it < max_iter) & (res > tol) & (~e_done)
-
-    E0, H0X0, HrXr = energy_and_hX(X0_init, Xr_init)
-    G0, Gr, PG0, PGr = precond_grad(X0_init, Xr_init, H0X0, HrXr)
-    return jax.lax.while_loop(
-        cond,
-        body,
-        (
-            X0_init,
-            Xr_init,
-            G0,
-            Gr,
-            PG0,
-            PGr,
-            jnp.zeros_like(X0_init),
-            jnp.zeros_like(Xr_init),
-            E0,
-            jnp.asarray(1.0),
-            0,
-        ),
+) -> minimizers.Minimum:
+    """Compiled canonical-preconditioned Grassmannian RCG delegating to `minimizers.grassmann_rcg`."""
+    return minimizers.grassmann_rcg(
+        _energy_2d_radial,
+        (X0_init, Xr_init),
+        H,
+        gtol=2.0 * tol,
+        max_steps=max_iter,
+        preconditioner=_precond_2d_radial,
+        alpha0=1.0,
+        alpha_max=10.0,
+        value_and_grad_fn=_val_and_grad_2d_radial,
+        weights=(1.0, 2.0),
     )
 
 
@@ -1280,22 +1231,16 @@ def solve_2d_radial(
         X0_init = X0_d if X0_init is None else X0_init
         Xr_init = Xr_d if Xr_init is None else Xr_init
 
-    X0s, Xrs, G0s, Grs, _, _, _, _, Es, _, its = _solve_2d_radial_kernel(
-        H.p,
-        jnp.asarray(H.g, dtype=jnp.float64),
+    sol_m = _solve_2d_radial_kernel(
+        H,
         jnp.asarray(X0_init, dtype=jnp.float64),
         jnp.asarray(Xr_init, dtype=jnp.float64),
         float(tol),
-        n_lam=H.n_lam,
-        N_F=H.N_F,
-        m_b=H.m_b,
-        m_imp=H.m_imp,
-        dp=H.dp,
-        k_F=H.k_F,
-        max_iter=int(max_iter),
+        int(max_iter),
     )
-    res = float(jnp.maximum(jnp.max(jnp.abs(G0s)), jnp.max(jnp.abs(Grs))))
-    E_val = float(Es)
+    X0s, Xrs = sol_m.x
+    res = 0.5 * float(sol_m.gradient)
+    E_val = float(sol_m.value)
     E_shift = E_val - H.E_FS_ref - extra_n0 * H.E_F
     return Polaron2DRadialSolution(
         X0=X0s,
@@ -1304,7 +1249,7 @@ def solve_2d_radial(
         E_shift=E_shift,
         E_shifted_plus_EB_over_EF=(E_shift + float(H.E_B)) / H.E_F,
         residual=res,
-        iters=int(its),
+        iters=int(sol_m.steps),
     )
 
 

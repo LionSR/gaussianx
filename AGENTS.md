@@ -110,7 +110,17 @@ uvx --from 'mkdocs>=1.6,<2' --with 'mkdocs-material>=9.5' \
 JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 ```
 
-## 6. Project scope and migration history
+## 6. Periodic architecture, unification, and HPC audits
+
+At the end of every major wave of new models or benchmarks, run a structured cleanup pass instead of accumulating ad-hoc code:
+
+1. **Unify before adding:** inspect `src/flowngs/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
+2. **Do not reinvent wheels:** replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree utilities with `optimistix`, `lineax`, `optax`, `diffrax`, `equinox`, or existing Layer 0–3 FlowNGS primitives.
+3. **Compound the library:** promote reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation/conductance/entropy post-processors) out of `benchmarks/` into `src/flowngs/`.
+4. **Profile and match HPC hardware:** benchmark actual wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs (`QOSGrpCpuLimit`) and route jobs to the fastest available hardware for their linear-algebra profile (e.g., dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
+5. **Keep every page self-contained and free of mannered prose:** audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits directly without promotional language.
+
+## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
 - Optional tensor-network adapters (such as a future `FlowNGS[tn]` adapter) must remain optional extras with no top-level imports in the core package.
