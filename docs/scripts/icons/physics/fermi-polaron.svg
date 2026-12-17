@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M14 20Q72 130 130 20" fill="currentColor" fill-opacity=".08"/>
+  <path d="M18 36H126" stroke-dasharray="3 4"/>
+  <circle cx="39" cy="44" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="55" cy="44" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="71" cy="44" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="87" cy="44" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="103" cy="44" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="55" cy="57" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="87" cy="57" r="4" fill="currentColor" stroke="none"/>
+  <circle cx="71" cy="68" r="4" fill="currentColor" stroke="none"/>
+  <circle class="warm" cx="71" cy="57" r="4" fill="var(--paper)" stroke-dasharray="3 4"/>
+  <path class="warm" d="M72 53Q59 23 91 19m-5-4 5 4-5 5"/>
+  <ellipse class="warm" cx="106" cy="18" rx="17" ry="11" stroke-dasharray="3 3"/>
+  <circle class="warm" cx="99" cy="18" r="6" fill="currentColor" stroke="none"/>
+  <circle cx="112" cy="18" r="4" fill="currentColor" stroke="none"/>
+</svg>

@@ -3,31 +3,35 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
-**Coverage (`arXiv:1907.04837`):** **10 / 10** numerical figures reproduced 1-to-1 (Figs. 1–9, 11) + finite-$T$ extension · **0** numerical tables · **2** schematic figures & **1** conceptual table excluded (Figs. 10, 12; Table I) · **1** published erratum (App. E $q = 0$ normalization in Fig. 4) & **1** Ward-identity protocol note (Fig. 6).
-
 **Compute:** Single CPU workstation (float64) · 5.5 s (`ground_and_gap.py`, up to 2D $101^2$) + 172.5 s (`dispersion_and_spectra.py`, up to 3D $41^3 = 68{,}921$ sites + finite-$T$ extension) · $O(N)$ memory throughout (zero $N \times N$ matrices formed).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1907.04837 (10 / 10 numerical reproduced)"
+??? info "Figure and table guide · arXiv:1907.04837"
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1 | Ground-state energy per site vs $U/J$ | Reproduced (1-to-1) |
-    | Fig. 2 | Condensate fraction $n_0 / n$ across SF–MI transition | Reproduced (1-to-1) |
-    | Fig. 3 | Momentum distribution $n(\mathbf{k})$ | Reproduced (1-to-1) |
-    | Fig. 4 | Superfluid–Mott-insulator phase diagram ($\mu/J$ vs $U/J$) | Reproduced (1-to-1) |
-    | Fig. 5 | 1D/2D/3D Goldstone & Higgs excitation dispersions | Reproduced (1-to-1) |
-    | Fig. 6 | Higgs mass gap & sound velocity across transition | Reproduced (1-to-1) |
-    | Fig. 7 | Dynamical structure factor & spectral weight $S(\mathbf{k}, \omega)$ | Reproduced (1-to-1) |
-    | Fig. 8 | Beliaev damping & two-quasiparticle continuum | Reproduced (1-to-1) |
-    | Fig. 9 | Appendix: Bogoliubov approximation energy & spectrum comparison | Reproduced (1-to-1) |
+    | Fig. 1 | Ground-state energy and published DMRG points | Compared |
+    | Fig. 2 | Collective and continuum spectra in 1D, 2D and 3D | Compared |
+    | Fig. 3 | Bogoliubov spectrum and continuum | Compared |
+    | Fig. 4 | Higgs gap at fixed density | Compared |
+    | Fig. 5 | Density and lattice-modulation spectra | Compared |
+    | Fig. 6 | Density and lattice-modulation response | Compared |
+    | Fig. 7 | Peak merging into the continuum | Compared |
+    | Fig. 8 | Single-particle survival and Beliaev decay | Compared |
+    | Fig. 9 | Bogoliubov multiparticle continua | Compared |
     | Fig. 10 | Appendix: Iterative algorithm flowchart | Schematic (excluded) |
-    | Fig. 11 | Appendix: Iterated Bogoliubov comparison | Reproduced (1-to-1) |
+    | Fig. 11 | Gaussian TDVP and iterated Bogoliubov theory | Compared |
     | Fig. 12 & Table I | Feynman diagrams & conceptual method summary | Schematic / conceptual (excluded) |
 
-This benchmark reproduces all 10 numerical figures of Guaita et al. (2019): Figs. 1–8 and Appendix Figs. 9 and 11. It also adds a finite-temperature extension for thermal Landau scattering.
+This benchmark compares all 10 numerical figures of Guaita et al. (2019): Figs. 1–8 and Appendix Figs. 9 and 11. It also adds a finite-temperature extension for thermal Landau scattering.
 
 `gaussianx` avoids dense $N \times N$ matrices and scales up to 3D lattices of $41^3 = 68{,}921$ sites. It computes ground states with a canonical fixed-density $O(N)$ Bloch solver and excitations with an exact $5 \times 5$ augmented secular matrix. For spectra and real-time dynamics, it uses a 3-moment Woodbury resolvent and an $h$-skew Krylov propagator.
 
@@ -44,7 +48,7 @@ This benchmark reproduces all 10 numerical figures of Guaita et al. (2019): Figs
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Gaussian energy · published DMRG points</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 1](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp)

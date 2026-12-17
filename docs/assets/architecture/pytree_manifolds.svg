@@ -1,149 +1,119 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 528" width="1360" height="528" role="img" aria-label="gaussianx Variational State PyTree and Composition Hierarchy">
-  <title>gaussianx Variational State PyTree and Composition Hierarchy</title>
-  <desc>Taxonomy of immutable VariationalState PyTrees across single-sector Gaussian/coherent manifolds, non-Gaussian pullbacks, multi-reference/Wigner sums, and hybrid MatterBackend states.</desc>
-  <defs>
-    <filter id="card-shadow" x="-3%" y="-6%" width="106%" height="116%">
-      <feDropShadow dx="0" dy="1.5" stdDeviation="2.2" flood-color="#0F172A" flood-opacity="0.06"/>
-    </filter>
-    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#64748B"/>
-    </marker>
-    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#4338CA"/>
-    </marker>
-    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0F766E"/>
-    </marker>
-    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B45309"/>
-    </marker>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0369A1"/>
-    </marker>
-    <style>
-      .t-title { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 19px; font-weight: 700; fill: #0F172A; letter-spacing: -0.2px; }
-      .t-sub { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 12px; font-weight: 400; fill: #475569; }
-      .t-layer-badge { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 10.5px; font-weight: 700; fill: #FFFFFF; letter-spacing: 0.6px; }
-      .t-layer-title { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #0F172A; }
-      .t-pill { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 10.4px; font-weight: 600; }
-      .t-pill-mono { font-family: 'Menlo', 'SF Mono', 'JetBrains Mono', Consolas, monospace; font-size: 9.8px; font-weight: 600; }
-      .t-card-head { font-family: 'Menlo', 'SF Mono', 'JetBrains Mono', Consolas, monospace; font-size: 11.8px; font-weight: 700; fill: #0F172A; }
-      .t-card-head-sans { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 12.5px; font-weight: 700; fill: #0F172A; }
-      .t-card-body { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 10.5px; font-weight: 400; fill: #334155; }
-      .t-card-mono { font-family: 'Menlo', 'SF Mono', 'JetBrains Mono', Consolas, monospace; font-size: 9.6px; font-weight: 500; fill: #334155; }
-      .t-card-muted { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 9.8px; font-weight: 500; fill: #64748B; }
-      .t-edge { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #475569; }
-      .t-edge-mono { font-family: 'Menlo', 'SF Mono', 'JetBrains Mono', Consolas, monospace; font-size: 9.8px; font-weight: 700; fill: #3730A3; }
-      .t-guard-title { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #9F1239; }
-      .t-guard-body { font-family: 'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 10.2px; font-weight: 400; fill: #475569; }
-    </style>
-  </defs>
-  <rect x="0.75" y="0.75" width="1358.5" height="526.5" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
-
-  <text x="28" y="37" class="t-title">Variational State PyTree &amp; Ansatz Composition Hierarchy</text>
-  <text x="28" y="57" class="t-sub">Every ansatz implements the frozen @jax.tree_util.register_dataclass contract, separating differentiable array leaves from static configuration.</text>
-  <g filter="url(#card-shadow)">
-    <rect x="280" y="76" width="800" height="94" rx="10" fill="#F8FAFC" stroke="#4338CA" stroke-width="1.6"/>
-    <rect x="280" y="76" width="800" height="5" rx="2" fill="#4338CA"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="302" viewBox="0 0 840 302" role="img" aria-labelledby="name description">
+  <!-- Generated by docs/scripts/render_diagrams.py. Edit the corresponding template. -->
+  <title id="name">The JAX tree for a two-site electron–phonon state</title>
+  <desc id="description">NonGaussian combines a ProductGaussian reference with a LangFirsov transformation. The boson displacement and covariance, fermion covariance and displacement coupling are array leaves. The fixed_number flag is static.</desc>
+  <style>
+    svg, #only-light:target ~ .drawing {
+      --ink: #202c35; --paper: #fff; --muted: #526574;
+      --blue: #176597; --rust: #b54d22; --rule: #c9d4db;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --ink: #ecf1f5; --paper: #1e2129; --muted: #bdc9d1;
+        --blue: #80c7f5; --rust: #ffa47c; --rule: #475460;
+      }
+    }
+    #only-dark:target ~ .drawing {
+      --ink: #ecf1f5; --paper: #1e2129; --muted: #bdc9d1;
+      --blue: #80c7f5; --rust: #ffa47c; --rule: #475460;
+    }
+    .drawing { color: var(--ink); font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif }
+    text { fill: currentColor; stroke: none }
+    .paper { fill: var(--paper) }
+    .muted { color: var(--muted) }
+    .blue, .gx-art { color: var(--blue) }
+    .rust, .gx-art .warm { color: var(--rust) }
+    .rule { color: var(--rule) }
+    .heading { font-size: 20px; font-weight: 600; letter-spacing: -.35px }
+    .code { font: 15px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace }
+    .math { font: italic 21px Georgia, "Times New Roman", serif }
+    .small { font-size: 15px }
+    .line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <g id="only-light"/>
+  <g id="only-dark"/>
+  <g class="drawing">
+    <rect class="paper" width="100%" height="100%"/>
+  <g class="line muted">
+    <path d="M117 147H135Q150 147 150 132V92Q150 77 165 77H183M135 147Q150 147 150 162V227Q150 242 165 242H183"/>
+    <path d="M332 77H349Q364 77 364 62V60Q364 45 379 45H400M349 77Q364 77 364 92V136Q364 151 379 151H400"/>
+    <path d="M540 45H564Q580 45 580 30V29Q580 21 596 21H624M564 45Q580 45 580 60Q580 70 596 70H624M556 151H624"/>
+    <path d="M287 242H564Q580 242 580 227Q580 215 596 215H624M564 242Q580 242 580 257Q580 271 596 271H624"/>
   </g>
-  <text x="296" y="102" class="t-card-head">VariationalState</text>
-  <text x="424" y="102" class="t-card-muted">gaussianx._state · immutable PyTree contract · copy.replace(state, **params)</text>
-  <rect x="296" y="112" width="438" height="24" rx="5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
-  <text x="306" y="127.8" class="t-card-mono" fill="#3730A3">Leaves (JAX Arrays): Δ_R, Γ_b, Γ_f, U, q, c_a, μ_i, Σ_i, W_x, W_p</text>
-  <rect x="744" y="112" width="320" height="24" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
-  <text x="754" y="127.8" class="t-card-mono" fill="#334155">Static: N, sector, kind, cov_kind, even_parity</text>
-  <text x="680.0" y="156" text-anchor="middle" class="t-card-mono" fill="#475569">expect(H)  ·  real/imaginary_time_rhs(H)  ·  tangent_geometry()  ·  equinox.tree_serialise_leaves()</text>
-  <line x1="680" y1="170" x2="680" y2="194" stroke="#64748B" stroke-width="1.6"/>
-  <line x1="182.0" y1="194" x2="1178.0" y2="194" stroke="#64748B" stroke-width="1.6"/>
-  <line x1="182.0" y1="194" x2="182.0" y2="215" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
-  <line x1="514.0" y1="194" x2="514.0" y2="215" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
-  <line x1="846.0" y1="194" x2="846.0" y2="215" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
-  <line x1="1178.0" y1="194" x2="1178.0" y2="215" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
-  <g filter="url(#card-shadow)">
-    <rect x="25" y="218" width="314" height="288" rx="10" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.4"/>
-    <rect x="25" y="218" width="314" height="4" rx="2" fill="#334155"/>
+  <g class="code">
+    <text x="4" y="152" style="font-weight:600">NonGaussian</text>
+    <text x="190" y="82">ProductGaussian</text>
+    <text x="407" y="50">BosonGaussian</text>
+    <text x="407" y="156">FermionGaussian</text>
+    <text x="190" y="247">LangFirsov</text>
   </g>
-  <text x="37" y="241" class="t-card-head-sans">Single-Sector Gaussian &amp; Coherent</text>
-  <text x="37" y="256" class="t-card-mono">vqs.{gaussian, bloch_boson, slater, coherent}</text>
-  <rect x="35" y="266" width="294" height="64" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>
-  <text x="43" y="282" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#334155">Bosonic Manifolds</text>
-  <text x="43" y="297.0" class="t-card-body">Coherent (Δ_R) · BosonKet (phased)</text>
-  <text x="43" y="310.8" class="t-card-body">BosonGaussian (Δ_R, Γ_b)</text>
-  <text x="43" y="324.6" class="t-card-body">BlochBosonGaussian (O(N) Bloch)</text>
-  <rect x="35" y="337" width="294" height="62" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>
-  <text x="43" y="353" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#334155">Fermionic Manifolds</text>
-  <text x="43" y="368.0" class="t-card-body">FermionGaussian (Nambu Γ_f)</text>
-  <text x="43" y="381.8" class="t-card-body">SpinSlater · SlaterKet · HFBKet</text>
-  <rect x="35" y="406" width="294" height="68" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>
-  <text x="43" y="422" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#334155">Compact Groups &amp; Clusters</text>
-  <text x="43" y="437.0" class="t-card-body">SpinCoherent · ThermalSpinCoherent</text>
-  <text x="43" y="450.8" class="t-card-body">SUnCoherent · ClusterState</text>
-  <rect x="35" y="477" width="294" height="21" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>
-  <text x="182.0" y="491.0" text-anchor="middle" class="t-pill-mono" fill="#334155">Pure invariants: Γ_b σ Γ_b = σ,  Γ_f² = Γ_f</text>
-
-  <g filter="url(#card-shadow)">
-    <rect x="357" y="218" width="314" height="288" rx="10" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.4"/>
-    <rect x="357" y="218" width="314" height="4" rx="2" fill="#3730A3"/>
+  <text class="muted small" x="190" y="56">Reference</text>
+  <text class="muted small" x="190" y="221">Transformation</text>
+  <text class="rust code" x="634" y="276">fixed_number = False</text>
+  <text class="rust small" x="634" y="295">static</text>
+  <g class="blue" transform="translate(634 21)">
+    <text class="code" y="5">Delta_R</text>
+    <g transform="translate(103 0)" fill="currentColor">
+      <rect x="-3.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="-3.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="-3.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="-3.0" y="6.0" width="4.5" height="4.5"/>
+    </g>
+    <text x="136" y="5" class="small">4</text>
   </g>
-  <text x="369" y="241" class="t-card-head-sans">Composite &amp; Non-Gaussian Pullbacks</text>
-  <text x="369" y="256" class="t-card-mono">vqs.composite + transformations</text>
-  <rect x="367" y="266" width="294" height="64" rx="6" fill="#FFFFFF" stroke="#818CF8" stroke-width="1"/>
-  <text x="375" y="282" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#3730A3">Product Manifolds</text>
-  <text x="375" y="297.0" class="t-card-body">ProductGaussian(boson, fermion)</text>
-  <text x="375" y="310.8" class="t-card-body">ProductState((s₁, ..., s_k))</text>
-  <rect x="367" y="337" width="294" height="62" rx="6" fill="#FFFFFF" stroke="#818CF8" stroke-width="1"/>
-  <text x="375" y="353" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#3730A3">Dressed Variational States</text>
-  <text x="375" y="368.0" class="t-card-body">TransformedState · NonGaussian(ref, U)</text>
-  <text x="375" y="381.8" class="t-card-body">Composes arbitrary sector references</text>
-  <rect x="367" y="406" width="294" height="68" rx="6" fill="#FFFFFF" stroke="#818CF8" stroke-width="1"/>
-  <text x="375" y="422" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#3730A3">Symbolic Unitaries &amp; Filters</text>
-  <text x="375" y="437.0" class="t-card-body">WeylLangFirsov · ConditionalWeyl</text>
-  <text x="375" y="450.8" class="t-card-body">CartanPhase · ParityFilter · parity</text>
-  <text x="375" y="464.6" class="t-card-body">GaussLawElimination1D · Composed</text>
-  <rect x="367" y="477" width="294" height="21" rx="6" fill="#FFFFFF" stroke="#818CF8" stroke-width="1"/>
-  <text x="514.0" y="491.0" text-anchor="middle" class="t-pill-mono" fill="#3730A3">|Ψ⟩ = U(θ_U) |Φ(θ_ref)⟩  via pullback</text>
-
-  <g filter="url(#card-shadow)">
-    <rect x="689" y="218" width="314" height="288" rx="10" fill="#F0FDFA" stroke="#2DD4BF" stroke-width="1.4"/>
-    <rect x="689" y="218" width="314" height="4" rx="2" fill="#0F766E"/>
+  <g class="blue" transform="translate(634 70)">
+    <text class="code" y="5">Gamma_b</text>
+    <g transform="translate(103 0)" fill="currentColor">
+      <rect x="-12.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="-12.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="-12.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="-12.0" y="6.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="6.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="6.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="6.0" width="4.5" height="4.5"/>
+    </g>
+    <text x="136" y="5" class="small">4 × 4</text>
   </g>
-  <text x="701" y="241" class="t-card-head-sans">Multi-Reference &amp; Wigner Sums</text>
-  <text x="701" y="256" class="t-card-mono">vqs.{gaussian_sum, wigner_sum}</text>
-  <rect x="699" y="266" width="294" height="64" rx="6" fill="#FFFFFF" stroke="#2DD4BF" stroke-width="1"/>
-  <text x="707" y="282" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#0F766E">Linear Superpositions (LCGS)</text>
-  <text x="707" y="297.0" class="t-card-body">GaussianSum: |Ψ⟩ = Σ c_a |φ_a⟩</text>
-  <text x="707" y="310.8" class="t-card-body">Branches: Slater / SpinSlater / HFB / Boson</text>
-  <rect x="699" y="337" width="294" height="62" rx="6" fill="#FFFFFF" stroke="#2DD4BF" stroke-width="1"/>
-  <text x="707" y="353" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#0F766E">Symmetry &amp; Canonical Mixtures</text>
-  <text x="707" y="368.0" class="t-card-body">SymmetryProjectedState (T_r, U(1), P)</text>
-  <text x="707" y="381.8" class="t-card-body">GaussianMixture: ρ = Σ p_a |φ_a⟩⟨φ_a|</text>
-  <rect x="699" y="406" width="294" height="68" rx="6" fill="#FFFFFF" stroke="#2DD4BF" stroke-width="1"/>
-  <text x="707" y="422" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#0F766E">Open-System Wigner VMG</text>
-  <text x="707" y="437.0" class="t-card-body">WignerGaussianSum: W(ξ) = Σ Re G_i</text>
-  <text x="707" y="450.8" class="t-card-body">Squeezed O(M) or full Cholesky Σ_i</text>
-  <rect x="699" y="477" width="294" height="21" rx="6" fill="#FFFFFF" stroke="#2DD4BF" stroke-width="1"/>
-  <text x="846.0" y="491.0" text-anchor="middle" class="t-pill-mono" fill="#0F766E">Zero sign problem · exact Var(H) &amp; S_vN</text>
-
-  <g filter="url(#card-shadow)">
-    <rect x="1021" y="218" width="314" height="288" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.4"/>
-    <rect x="1021" y="218" width="314" height="4" rx="2" fill="#B45309"/>
+  <g class="blue" transform="translate(634 151)">
+    <text class="code" y="5">Gamma_f</text>
+    <g transform="translate(103 0)" fill="currentColor">
+      <rect x="-12.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="-12.0" width="4.5" height="4.5"/>
+      <rect x="-12.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="-12.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="-12.0" y="6.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="6.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="6.0" width="4.5" height="4.5"/>
+      <rect x="6.0" y="6.0" width="4.5" height="4.5"/>
+    </g>
+    <text x="136" y="5" class="small">4 × 4</text>
   </g>
-  <text x="1033" y="241" class="t-card-head-sans">Hybrid Correlated Matter (NGSED/MPS)</text>
-  <text x="1033" y="256" class="t-card-mono">vqs.{exact_sector, matter_backend} + tn</text>
-  <rect x="1031" y="266" width="294" height="64" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
-  <text x="1039" y="282" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#B45309">Layer-1 Matter Contract</text>
-  <text x="1039" y="297.0" class="t-card-body">EffectiveHubbardHamiltonian</text>
-  <text x="1039" y="310.8" class="t-card-body">MatterMoments · PairCorrelations</text>
-  <text x="1039" y="324.6" class="t-card-body">Runtime-checkable MatterBackend</text>
-  <rect x="1031" y="337" width="294" height="62" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
-  <text x="1039" y="353" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#B45309">Pure-JAX Exact Solver</text>
-  <text x="1039" y="368.0" class="t-card-body">ExactKet · SpinSectorSpace</text>
-  <text x="1039" y="381.8" class="t-card-body">ExactMatterBackend (2-pass Lanczos)</text>
-  <rect x="1031" y="406" width="294" height="68" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
-  <text x="1039" y="422" font-family="'Helvetica Neue', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="10.7" font-weight="700" fill="#B45309">Optional [tn] Leaf Adapter</text>
-  <text x="1039" y="437.0" class="t-card-body">QuimbMPSBackend (SVD MPO + DMRG2)</text>
-  <text x="1039" y="450.8" class="t-card-body">Symmetric 2-site TDVP (lazy quimb)</text>
-  <rect x="1031" y="477" width="294" height="21" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
-  <text x="1178.0" y="491.0" text-anchor="middle" class="t-pill-mono" fill="#B45309">|Ψ⟩ = U_WLF (|ψ_matter⟩ ⊗ |ψ_GS⟩_ph)</text>
-
+  <g class="blue" transform="translate(634 215)">
+    <text class="code" y="5">lam</text>
+    <g transform="translate(103 0)" fill="currentColor">
+      <rect x="-6.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="-6.0" width="4.5" height="4.5"/>
+      <rect x="-6.0" y="0.0" width="4.5" height="4.5"/>
+      <rect x="0.0" y="0.0" width="4.5" height="4.5"/>
+    </g>
+    <text x="136" y="5" class="small">2 × 2</text>
+  </g>
+  </g>
 </svg>

@@ -1,0 +1,39 @@
+{% macro phonons() %}
+    {# A displaced Gaussian in phase space. #}
+    <g id="phonons">
+      <path class="line muted" d="M-91 14H89m-6 -4 6 4-6 4M-23 45V-55m-4 6 4 -6 4 6" style="stroke-width:1.2"/>
+      <text class="math" x="75" y="34">x</text>
+      <text class="math" x="-45" y="-40">p</text>
+      <g class="blue" transform="translate(21 -9) rotate(-27)" fill="currentColor">
+        {% for i in [5,4,3,2,1] %}
+        <ellipse rx="{{ i*14 }}" ry="{{ i*6 }}" stroke="currentColor" stroke-width="1.45" fill-opacity=".08"/>
+        {% endfor %}
+      </g>
+      <path class="line rust" d="M-23 14L21 -9m-10 0 10 0-5 8" style="stroke-width:2.4"/>
+    </g>
+{% endmacro %}
+
+{% macro mps() %}
+    <g id="mps" class="blue">
+      <path class="line" d="M-51 8H51M-51 8V-22M-17 8V-22M17 8V-22M51 8V-22" style="stroke-width:2.5"/>
+      {% for x in [-51,-17,17,51] %}
+      <circle cx="{{ x }}" cy="8" r="10" fill="currentColor"/>
+      <circle class="rust" cx="{{ x }}" cy="-22" r="3.6" fill="currentColor"/>
+      {% endfor %}
+    </g>
+{% endmacro %}
+
+{# A parabolic chart projected by (x,y) = (58u - 46v, 12u + 24v + 28u² - 8).
+   Both the tangent plane and the retraction diagram use this surface. #}
+{% macro surface() %}
+    <g class="blue" id="chart">
+      <path d="M-12 -16Q46 -60 104 8L12 56Q-46 -12 -104 32Z" fill="currentColor" opacity=".09"/>
+      <g class="line" style="stroke-width:1.35" opacity=".82">
+        {% for i in range(-4,5) %}
+        {% set t = i/4 %}
+        <path d="M-58 8Q0 -36 58 32" transform="translate({{ -46*t }} {{ 24*t }})"/>
+        <path d="M{{ 58*t-46 }} {{ 12*t+28*t*t+16 }}l92 -48"/>
+        {% endfor %}
+      </g>
+    </g>
+{% endmacro %}
