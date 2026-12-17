@@ -55,16 +55,15 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 
-## Figures 2 & 3 — U(1) Real-Time Electric Flux Evolution
+## Figure 2 — U(1) Real-Time Electric Flux Evolution: Static String
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1805.05190 Figs. 2 &amp; 3</div>
+<div class="fig-pane-label">Published — arXiv:1805.05190 Fig. 2</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 2](../../assets/benchmarks/sala_2018_lgt/orig_fig2.webp)](../../assets/benchmarks/sala_2018_lgt/orig_fig2.webp)
-[![Published Fig. 3](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)
 
 </div>
 </div>
@@ -72,7 +71,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 <div class="fig-pane-label repro">gaussianx — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![gaussianx Figs. 2 and 3](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)
+[![gaussianx Fig. 2 Static String](../../assets/benchmarks/sala_2018_lgt/repro_fig2_u1_static_string.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig2_u1_static_string.webp)
 
 </div>
 </div>
@@ -81,13 +80,45 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 2):** Evolution of the electric flux distribution $\langle L_n \rangle$ for an initial static string of length $L/a = 19$ and $Q/g = 1$ imposed on top of the interacting vacuum. (a) The non-interacting case $m = g = 0$. (b) The appearance of string and anti-string configurations for $m = 0.1$, $g = 1$. (c) The strong coupling limit $m = 3$, $g = 3.5$.
 
+**gaussianx reproduction & limits:**
+
+- **Setup:** All three trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, evolving the interacting vacuum under the static external charge Hamiltonian ($q_{40} = +1$, $q_{59} = -1$).
+- **Agreement:** The evolution reproduces the frozen non-interacting background at $m = g = 0$, damped string/anti-string oscillations at $(m, g) = (0.1, 1)$, and persistent flux confinement at $(3, 3.5)$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all runs.
+- **Limits & errata:** Companion proceedings arXiv:1811.04899 Fig. 1(c) misprints the coupling as $g = 0.1$ (the plotted trajectory uses $g = 1$) and writes $g = g_0^2 a$ where the dimensionful relation is $g^2 = g_0^2 a$.
+
+</div>
+</div>
+
+## Figure 3 — U(1) Real-Time Electric Flux Evolution: Free String and Schwinger Breaking
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1805.05190 Fig. 3</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published Fig. 3](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 3 Free String](../../assets/benchmarks/sala_2018_lgt/repro_fig3_u1_free_string.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig3_u1_free_string.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
 **Original caption (arXiv:1805.05190 Fig. 3):** Evolution of the electric flux distribution $\langle L_n \rangle$ for an initial free string of length $L/a = 19$ and $Q/g = 1$; the columns correspond to $m = g = 0$ (first column), $m = 0.1$, $g = 1$ (second column), and $m = 3$, $g = 3.5$ (third column). Panels (a)–(c) show the evolution of a string imposed on top of the interacting vacuum, where no waves are coming from the boundaries. Panels (d)–(f) show the evolution of the string imposed on top of the bare vacuum, leading to waves propagating from the boundaries and destructively interfering with the propagating string. The parameter regime $m = g = 0$ used in panels (a) and (d) can be exactly solved with the Gaussian ansatz. Moreover, panels (b) and (e) show the Schwinger mechanism.
 
 **gaussianx reproduction & limits:**
 
-- **Setup:** All nine trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, constructing the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$ via exact rank-1 Slater projector updates.
-- **Agreement:** The evolution reproduces light-cone propagation at $m = g = 0$, damped string-breaking oscillations at $(0.1, 1)$, and persistent flux confinement at $(3, 3.5)$. In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ against the printed $1.35$ near $t \approx 1$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all nine runs.
-- **Limits & errata:** Companion proceedings arXiv:1811.04899 Fig. 1(c) misprints the coupling as $g = 0.1$ (the plotted trajectory uses $g = 1$) and writes $g = g_0^2 a$ where the dimensionful relation is $g^2 = g_0^2 a$.
+- **Setup:** All six free-string trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, constructing the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$ on the interacting vacuum (panels a–c) and bare vacuum (panels d–f) via exact rank-1 Slater projector updates.
+- **Agreement:** The evolution reproduces light-cone propagation at $m = g = 0$, Schwinger string-breaking oscillations at $(0.1, 1)$, boundary wave interference in panels (d)–(e), and persistent flux confinement at $(3, 3.5)$. In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ against the printed $1.35$ near $t \approx 1$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all runs.
+- **Limits & errata:** No paper discrepancies affect Fig. 3; see Fig. 2 above for the companion arXiv:1811.04899 Fig. 1(c) coupling misprint.
 
 </div>
 </div>

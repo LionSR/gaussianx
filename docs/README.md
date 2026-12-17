@@ -11,26 +11,26 @@ gaussianx is a JAX library for deterministic Gaussian and non-Gaussian variation
 </div>
 <div class="doc-card-body" markdown="1">
 
-**2D Hubbard–Holstein NGSED:** CDW–AFM phase diagram, pairing peak, and momentum-resolved screening on a 10-site cluster ($D_e = 63{,}504$). [View benchmark](benchmarks/electron_phonon/wang_2020_ngsed.md)
+**2D Hubbard–Holstein NGSED:** CDW–AFM phase diagram, pairing peak, and excitation gap on a 10-site cluster ($D_e = 63{,}504$). [View benchmark](benchmarks/electron_phonon/wang_2020_ngsed.md)
 
 </div>
 </div>
 <div class="doc-card" markdown="1">
 <div class="doc-card-img" markdown="1">
 
-[![Multi-Gaussian bosonic AD-TDVP](assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](benchmarks/lcgs/gaussian_superpositions.md)
+[![Multi-Gaussian bosonic AD-TDVP Kerr cat revival](assets/benchmarks/lcgs/repro_2103_kerr_cat_revival.webp)](benchmarks/lcgs/gaussian_superpositions.md)
 
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Multi-Gaussian bosonic AD-TDVP:** Kerr cat-state revivals and Bose–Hubbard dimer fidelity against Fock ED under symplectic GL4 evolution. [View benchmark](benchmarks/lcgs/gaussian_superpositions.md)
+**Multi-Gaussian bosonic AD-TDVP:** Kerr cat-state revival, Fock-ED infidelity, and Yurke–Stoler Wigner interference under symplectic GL4 evolution. [View benchmark](benchmarks/lcgs/gaussian_superpositions.md)
 
 </div>
 </div>
 <div class="doc-card" markdown="1">
 <div class="doc-card-img" markdown="1">
 
-[![1+1D U(1) lattice gauge theory string breaking](assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](benchmarks/lgt/sala_2018_lgt.md)
+[![1+1D U(1) lattice gauge theory string breaking](assets/benchmarks/sala_2018_lgt/repro_fig3_u1_free_string.webp)](benchmarks/lgt/sala_2018_lgt.md)
 
 </div>
 <div class="doc-card-body" markdown="1">
@@ -47,7 +47,7 @@ gaussianx is a JAX library for deterministic Gaussian and non-Gaussian variation
 </div>
 <div class="doc-card-body" markdown="1">
 
-**3D Bose polaron:** Quasiparticle weight $Z$, critical coupling contour $a^*(n_0)$, and beyond-mean-field energy shift. [View benchmark](benchmarks/polarons/christianen_bose_polaron.md)
+**3D Bose polaron:** Li–Cs quasiparticle weight $Z$ phase maps and critical coupling contour $a^*(n_0)$ across bath interaction strengths. [View benchmark](benchmarks/polarons/christianen_bose_polaron.md)
 
 </div>
 </div>
