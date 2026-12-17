@@ -122,28 +122,28 @@ def renyi2_single_spin_exact(
 
 
 @partial(jax.jit, static_argnums=(4, 5))
-def _mc_purity_sliced(
+def _mc_purity_core(
     key: Array,
     v_A: Array,
     v_B: Array,
-    M_AB: Array,
+    M_mat: Array,
     n_chunks: int,
     batch_size: int,
 ) -> tuple[Array, Array]:
-    r"""Chunked spin-1 MC purity via one batched GEMM $\boldsymbol{\theta} = J M_{AB}$ per chunk."""
-    rdtype = M_AB.dtype
-    nA = v_A.shape[0]
+    r"""Chunked spin-1 MC purity via one batched GEMM $\boldsymbol{\theta} = J M$ per chunk."""
+    rdtype = M_mat.dtype
+    n_sample = v_A.shape[0]
     p_edge = 0.25 * v_A
 
     def chunk_step(carry, chunk_key):
         sum_q, sum_q2 = carry
-        u = jax.random.uniform(chunk_key, (batch_size, nA), dtype=rdtype)
+        u = jax.random.uniform(chunk_key, (batch_size, n_sample), dtype=rdtype)
         J = jnp.where(
             u < p_edge[None, :],
             -1.0,
             jnp.where(u >= 1.0 - p_edge[None, :], 1.0, 0.0),
         ).astype(rdtype)
-        theta = J @ M_AB
+        theta = J @ M_mat
         factors = jnp.maximum(0.0, 1.0 - v_B[None, :] * (jnp.sin(0.5 * theta) ** 2))
         q_batch = jnp.prod(factors, axis=1)
         return (sum_q + jnp.sum(q_batch), sum_q2 + jnp.sum(q_batch * q_batch)), None
@@ -156,6 +156,9 @@ def _mc_purity_sliced(
     var_q = jnp.maximum(0.0, (sum_q2 - sum_q * q_mean) / jnp.maximum(n_tot - 1.0, 1.0))
     se_q = jnp.sqrt(var_q / n_tot)
     return q_mean, se_q
+
+
+_mc_purity_sliced = _mc_purity_core
 
 
 @partial(jax.jit, static_argnums=(4, 5))
@@ -168,35 +171,12 @@ def renyi2_purity_mc_masked(
     batch_size: int,
 ) -> tuple[Array, Array]:
     r"""Static-shape spin-1 MC purity (single JIT compile per $N$ for arbitrary boolean masks)."""
-    rdtype = M_sym.dtype
     N = v.shape[0]
     use_B = jnp.sum(mask_A.astype(jnp.int32)) > (N // 2)
     sample_mask = jnp.where(use_B, ~mask_A, mask_A)
     v_A = jnp.where(sample_mask, v, 0.0)
     v_B = jnp.where(~sample_mask, v, 0.0)
-    p_edge = 0.25 * v_A
-
-    def chunk_step(carry, chunk_key):
-        sum_q, sum_q2 = carry
-        u = jax.random.uniform(chunk_key, (batch_size, N), dtype=rdtype)
-        J = jnp.where(
-            u < p_edge[None, :],
-            -1.0,
-            jnp.where(u >= 1.0 - p_edge[None, :], 1.0, 0.0),
-        ).astype(rdtype)
-        theta = J @ M_sym
-        factors = jnp.maximum(0.0, 1.0 - v_B[None, :] * (jnp.sin(0.5 * theta) ** 2))
-        q_batch = jnp.prod(factors, axis=1)
-        return (sum_q + jnp.sum(q_batch), sum_q2 + jnp.sum(q_batch * q_batch)), None
-
-    chunk_keys = jax.random.split(key, n_chunks)
-    zero = jnp.zeros((), dtype=rdtype)
-    (sum_q, sum_q2), _ = jax.lax.scan(chunk_step, (zero, zero), chunk_keys)
-    n_tot = jnp.asarray(n_chunks * batch_size, dtype=rdtype)
-    q_mean = sum_q / n_tot
-    var_q = jnp.maximum(0.0, (sum_q2 - sum_q * q_mean) / jnp.maximum(n_tot - 1.0, 1.0))
-    se_q = jnp.sqrt(var_q / n_tot)
-    return q_mean, se_q
+    return _mc_purity_core(key, v_A, v_B, M_sym, n_chunks, batch_size)
 
 
 @partial(jax.jit, static_argnums=(4, 5))

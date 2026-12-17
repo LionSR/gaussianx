@@ -60,7 +60,7 @@ Precision, devices, and existing dependencies:
 
 - Never call `jax.config.update("jax_enable_x64", True)` or select a device at module import time. Scope 64-bit precision at call sites with `with jax.enable_x64():`.
 - Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` rather than hardcoding `"cuda"`, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
-- Build on existing dependencies (`equinox` for PyTree serialization and filtering, `optimistix` and `lineax` for root finding and linear solves, `optax` for L-BFGS, `diffrax` for adaptive ODEs) and reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
+- Never reinvent JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) or mature dependencies (`fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`); check existing libraries before implementing any numerical kernel. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
 
 Smooth differentiation, compiled loops, and memory:
 
@@ -120,9 +120,9 @@ JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 At the end of every major wave of new models or benchmarks, run a structured cleanup pass instead of accumulating ad-hoc code:
 
 1. **Unify before adding:** inspect `src/vargaussx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
-2. **Do not reinvent wheels:** replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree utilities with `optimistix`, `lineax`, `optax`, `diffrax`, `equinox`, or existing Layer 0–3 VarGaussX primitives.
+2. **Do not reinvent wheels:** never reinvent JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) or mature dependencies (`fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`); check existing libraries before implementing any numerical kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree utilities with them or existing Layer 0–3 VarGaussX primitives.
 3. **Compound the library:** promote reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation/conductance/entropy post-processors) out of `benchmarks/` into `src/vargaussx/`.
-4. **Profile and match HPC hardware:** benchmark actual wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs (`QOSGrpCpuLimit`) and route jobs to the fastest available hardware for their linear-algebra profile (e.g., dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
+4. **Profile and match HPC hardware:** benchmark actual wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (e.g., dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
 5. **Keep every page self-contained and free of mannered prose:** audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits directly without promotional language.
 
 ## 7. Project scope and migration history

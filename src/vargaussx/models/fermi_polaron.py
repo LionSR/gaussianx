@@ -30,8 +30,9 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .. import minimizers
-from ..gaussian import fermion_overlap, fermions
+from .. import minimizers, solvers
+from .._compat import replace
+from ..gaussian import bosons, fermion_overlap, fermions
 from ..observable import spectra
 from ..vqs.gaussian import FermionGaussian
 
@@ -113,24 +114,26 @@ def ramsey_spectrum(
 
 
 def _cayley_woodbury(
-    d_stat: Array, W: Array, beta: float, dt: float, X: Array
+    d_stat: Array, W: Array, weights: float | Array, dt: float, X: Array
 ) -> Array:
-    r"""Apply exact coupled Cayley transform of $\operatorname{diag}(d_{\mathrm{stat}}) - \beta W W^\dagger$ to $X$.
+    r"""Apply exact coupled Cayley transform of $\operatorname{diag}(d_{\mathrm{stat}}) + W \operatorname{diag}(w) W^\dagger$ to $X$.
 
     Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in $O(N_{\mathrm{modes}} r^2 + r^3)$
-    via Sherman–Morrison–Woodbury, preserving $X^\dagger X = I$ to machine precision
-    for arbitrary stiffness in `d_stat` and `W`.
+    via Sherman–Morrison–Woodbury without dividing by `weights`, preserving $X^\dagger X = I$
+    to machine precision for arbitrary stiffness in `d_stat` and `W`.
     """
     half_dt = 0.5 * dt
     inv_a = 1.0 / (1.0 + 1j * half_dt * d_stat)
+    w = jnp.broadcast_to(jnp.asarray(weights, dtype=d_stat.dtype), (W.shape[1],))
+    c_vec = 1j * half_dt * w
     WX = W.conj().T @ X
-    Y = (1.0 - 1j * half_dt * d_stat)[:, None] * X + (1j * half_dt * beta) * (W @ WX)
+    Y = (1.0 - 1j * half_dt * d_stat)[:, None] * X - W @ (c_vec[:, None] * WX)
     Z = inv_a[:, None] * Y
     AW = inv_a[:, None] * W
     r = W.shape[1]
-    M = (-1j / (half_dt * beta)) * jnp.eye(r, dtype=W.dtype) - W.conj().T @ AW
-    sol = jnp.linalg.solve(M, W.conj().T @ Z)
-    return Z + AW @ sol
+    M = jnp.eye(r, dtype=W.dtype) + c_vec[:, None] * (W.conj().T @ AW)
+    sol = jnp.linalg.solve(M, c_vec[:, None] * (W.conj().T @ Z))
+    return Z - AW @ sol
 
 
 # ---------------------------------------------------------------------------
@@ -146,20 +149,74 @@ def plasmon_1d_dispersion(Q_over_kF: Array | np.ndarray) -> np.ndarray:
     return 2.0 * qf - qf**2
 
 
-def _mcguire_I0(lam: float, c: float) -> float:
-    r"""$\frac{1}{\pi} \int_{-1}^{1} \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
+def _mcguire_I0_jax(lam: Array, c: Array) -> Array:
+    r"""Pure-JAX $\frac{1}{\pi} \int_{-1}^{1} \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
 
-    def F(u: float) -> float:
-        return u * math.atan(u) - 0.5 * math.log(1.0 + u * u)
+    def F(u: Array) -> Array:
+        return u * jnp.arctan(u) - 0.5 * jnp.log1p(u * u)
 
-    return (c / math.pi) * (F((1.0 - lam) / c) - F((-1.0 - lam) / c))
+    return (c / jnp.pi) * (F((1.0 - lam) / c) - F((-1.0 - lam) / c))
+
+
+def _mcguire_I1_jax(lam: Array, c: Array) -> Array:
+    r"""Pure-JAX $\frac{2}{\pi} \int_{-1}^{1} k \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
+
+    def G(u: Array) -> Array:
+        f = u * jnp.arctan(u) - 0.5 * jnp.log1p(u * u)
+        return lam * f + 0.5 * c * ((u * u + 1.0) * jnp.arctan(u) - u)
+
+    return (2.0 * c / jnp.pi) * (G((1.0 - lam) / c) - G((-1.0 - lam) / c))
+
+
+def _mcguire_rep_residual(lam: Array, q: Array, c: Array) -> Array:
+    return -_mcguire_I0_jax(lam, c) - q
+
+
+def _mcguire_att_residual(lam: Array, q: Array, c: Array) -> Array:
+    return 2.0 * lam + _mcguire_I0_jax(lam, c) - q
+
+
+@jax.jit
+def _mcguire_dispersion_rep(q_fold: Array, c: Array, E0: Array) -> Array:
+    def _one(q: Array) -> Array:
+        q_safe = jnp.clip(q, 1e-12, 1.0 - 1e-12)
+        hi = jax.lax.while_loop(
+            lambda h: (h < 1e15) & (_mcguire_rep_residual(h, q_safe, c) < 0.0),
+            lambda h: 2.0 * h,
+            jnp.asarray(1.0, dtype=jnp.float64),
+        )
+        lam, _, _ = solvers.bracketed(
+            _mcguire_rep_residual, 0.0, hi, q_safe, c, xtol=1e-13, max_steps=100
+        )
+        val = (1.0 - _mcguire_I1_jax(lam, c)) - E0
+        return jnp.where(q <= 1e-14, 0.0, jnp.where(q >= 1.0 - 1e-13, 1.0 - E0, val))
+
+    return jax.vmap(_one)(q_fold)
+
+
+@jax.jit
+def _mcguire_dispersion_att(q_fold: Array, c: Array, E0: Array) -> Array:
+    def _one(q: Array) -> Array:
+        q_safe = jnp.maximum(q, 1e-12)
+        hi = jax.lax.while_loop(
+            lambda h: _mcguire_att_residual(h, q_safe, c) < 0.0,
+            lambda h: 2.0 * h,
+            jnp.asarray(1.0, dtype=jnp.float64),
+        )
+        lam, _, _ = solvers.bracketed(
+            _mcguire_att_residual, 0.0, hi, q_safe, c, xtol=1e-13, max_steps=100
+        )
+        E_lam = 2.0 * (lam * lam - c * c) - 1.0 + _mcguire_I1_jax(lam, c)
+        return jnp.where(q <= 1e-14, 0.0, E_lam - E0)
+
+    return jax.vmap(_one)(q_fold)
 
 
 def _mcguire_I1(lam: float, c: float) -> float:
     r"""$\frac{2}{\pi} \int_{-1}^{1} k \arctan\!\big((k - \lambda)/c\big)\,\mathrm{d}k$."""
 
     def G(u: float) -> float:
-        f = u * math.atan(u) - 0.5 * math.log(1.0 + u * u)
+        f = u * math.atan(u) - 0.5 * math.log1p(u * u)
         return lam * f + 0.5 * c * ((u * u + 1.0) * math.atan(u) - u)
 
     return (2.0 * c / math.pi) * (G((1.0 - lam) / c) - G((-1.0 - lam) / c))
@@ -185,8 +242,7 @@ def mcguire_1d_dispersion(
 
     Returns $(E_{\mathrm{GS}}(Q) - E_{\mathrm{GS}}(0)) / E_F$ in the thermodynamic limit $N \to \infty$
     for both repulsive ($\gamma > 0$) and attractive ($\gamma < 0$) contact
-    interactions with $\gamma = \pi m g / k_F$. Pure NumPy (bisection inversion of
-    the exact closed-form parametric rapidity relations).
+    interactions with $\gamma = \pi m g / k_F$ via `solvers.bracketed`.
     """
     q_in = np.asarray(Q_over_kF, dtype=np.float64)
     scalar = q_in.ndim == 0
@@ -201,48 +257,16 @@ def mcguire_1d_dispersion(
 
     c = abs(gamma) / (2.0 * math.pi)
     E0 = mcguire_1d_ground_energy(gamma)
-    out = np.empty_like(q_fold)
-
-    if gamma > 0.0:
-        # Q(λ)/k_F = -I0(λ, c) increases monotonically from 0 (λ=0) to 1 (λ→∞).
-        for idx, q in enumerate(q_fold):
-            if q <= 1e-14:
-                out[idx] = 0.0
-            elif q >= 1.0 - 1e-13:
-                out[idx] = 1.0 - E0
-            else:
-                lo, hi = 0.0, 1.0
-                while -_mcguire_I0(hi, c) < q:
-                    hi *= 2.0
-                    if hi > 1e10:
-                        break
-                for _ in range(90):
-                    mid = 0.5 * (lo + hi)
-                    if -_mcguire_I0(mid, c) < q:
-                        lo = mid
-                    else:
-                        hi = mid
-                lam = 0.5 * (lo + hi)
-                out[idx] = (1.0 - _mcguire_I1(lam, c)) - E0
-    else:
-        # Attractive bound state: Q(λ)/k_F = 2λ + I0(λ, c) increases monotonically from 0 (λ=0)
-        # and reaches Q = k_F at finite λ* (producing the cusp at Q = k_F!).
-        for idx, q in enumerate(q_fold):
-            if q <= 1e-14:
-                out[idx] = 0.0
-            else:
-                lo, hi = 0.0, 1.0
-                while 2.0 * hi + _mcguire_I0(hi, c) < q:
-                    hi *= 2.0
-                for _ in range(90):
-                    mid = 0.5 * (lo + hi)
-                    if 2.0 * mid + _mcguire_I0(mid, c) < q:
-                        lo = mid
-                    else:
-                        hi = mid
-                lam = 0.5 * (lo + hi)
-                E_lam = 2.0 * (lam * lam - c * c) - 1.0 + _mcguire_I1(lam, c)
-                out[idx] = E_lam - E0
+    with jax.enable_x64():
+        q_j = jnp.asarray(q_fold, dtype=jnp.float64)
+        c_j = jnp.asarray(c, dtype=jnp.float64)
+        E0_j = jnp.asarray(E0, dtype=jnp.float64)
+        out_j = (
+            _mcguire_dispersion_rep(q_j, c_j, E0_j)
+            if gamma > 0.0
+            else _mcguire_dispersion_att(q_j, c_j, E0_j)
+        )
+        out = np.asarray(out_j, dtype=np.float64)
 
     return float(out[0]) if scalar else out
 
@@ -302,27 +326,11 @@ class FermiPolaron1D:
 
     def with_Q(self, Q: float | Array) -> "FermiPolaron1D":
         """Return a copy of this Hamiltonian at total momentum $Q$."""
-        return FermiPolaron1D(
-            k=self.k,
-            L=self.L,
-            m=self.m,
-            inv_M=self.inv_M,
-            g=self.g,
-            Q=Q,
-            N=self.N,
-        )
+        return replace(self, Q=Q)
 
     def with_g(self, g: float | Array) -> "FermiPolaron1D":
         """Return a copy of this Hamiltonian with bare coupling $g$."""
-        return FermiPolaron1D(
-            k=self.k,
-            L=self.L,
-            m=self.m,
-            inv_M=self.inv_M,
-            g=g,
-            Q=self.Q,
-            N=self.N,
-        )
+        return replace(self, g=g)
 
     @property
     def n_modes(self) -> int:
@@ -620,15 +628,17 @@ def rpa_collective_modes_1d(
     M_plus = 0.5 * (M_plus + M_plus.T)
     M_minus = 0.5 * (M_minus + M_minus.T)
 
-    # Symmetric positive-definite Cholesky reduction whenever M_minus > 0
-    try:
-        L_chol = np.linalg.cholesky(M_minus)
-        w2 = np.linalg.eigvalsh(L_chol.T @ M_plus @ L_chol)
-        return np.sort(np.sqrt(np.maximum(w2, 0.0)))
-    except np.linalg.LinAlgError:
-        w2 = np.linalg.eigvals(M_minus @ M_plus)
-        w = np.sqrt(w2.astype(np.complex128))
-        return np.sort(np.abs(w.real))
+    # Symmetric positive-definite Cholesky reduction via bosons.harmonic_modes whenever M_minus > 0
+    with jax.enable_x64():
+        w_hm = bosons.harmonic_modes(
+            jnp.asarray(M_plus, dtype=jnp.float64),
+            jnp.asarray(M_minus, dtype=jnp.float64),
+        )[0]
+    if bool(jnp.all(jnp.isfinite(w_hm))):
+        return np.sort(np.asarray(w_hm, dtype=np.float64))
+    w2 = np.linalg.eigvals(M_minus @ M_plus)
+    w = np.sqrt(w2.astype(np.complex128))
+    return np.sort(np.abs(w.real))
 
 
 def pair_correlator_1d(
@@ -741,8 +751,6 @@ def _evolve_1d_ramsey_kernel(
             jnp.full((2 * N_occ,), -0.5 * inv_M, dtype=jnp.float64),
         ]
     )
-    r = 2 * N_occ + 1
-    eye_r = jnp.eye(r, dtype=jnp.complex128)
     eye_N = jnp.eye(N_occ, dtype=jnp.complex128)
 
     def energy_and_dth(X):
@@ -757,38 +765,19 @@ def _evolve_1d_ramsey_kernel(
         return E, dth
 
     def substep(X, th, h):
-        half = 0.5 * h
         if is_static:
-            inv_a = 1.0 / (1.0 + 1j * half * diag_stat_j)
-            c = 1j * half * g_over_L
-            sumX = jnp.sum(X, axis=0)
-            Y = (1.0 - 1j * half * diag_stat_j)[:, None] * X - c * sumX[None, :]
-            Z = inv_a[:, None] * Y
-            denom = 1.0 + c * jnp.sum(inv_a)
-            X_n = Z - (c / denom) * inv_a[:, None] * jnp.sum(Z, axis=0)[None, :]
-            return X_n, th
+            return _cayley_woodbury(diag_stat_j, ones_j, g_over_L, h, X), th
 
         na = jnp.sum(jnp.abs(X) ** 2, axis=1)
         Pf_a = jnp.dot(k_j, na)
         kX_a = k_j[:, None] * X
-        c_vec = 1j * half * weights
 
         def fp_body(_, X_b):
             nb = jnp.sum(jnp.abs(X_b) ** 2, axis=1)
             Pf = 0.5 * (Pf_a + jnp.dot(k_j, nb))
             d = diag_stat_j + inv_M * Pf * k_j
-            inv_a = 1.0 / (1.0 + 1j * half * d)
             W = jnp.concatenate([ones_j, kX_a, k_j[:, None] * X_b], axis=1)
-            WX = W.conj().T @ X
-            Y = (1.0 - 1j * half * d)[:, None] * X - (1j * half) * (
-                W @ (weights[:, None] * WX)
-            )
-            Z = inv_a[:, None] * Y
-            AW = inv_a[:, None] * W
-            M = eye_r + c_vec[:, None] * (W.conj().T @ AW)
-            rhs = c_vec[:, None] * (W.conj().T @ Z)
-            sol = jnp.linalg.solve(M, rhs)
-            return Z - AW @ sol
+            return _cayley_woodbury(d, W, weights, h, X)
 
         X_n = jax.lax.fori_loop(0, n_fp + 1, fp_body, X)
         _, dth_0 = energy_and_dth(X)
@@ -958,17 +947,7 @@ class FermiPolaron2DRadial:
         r"""Return a copy at a new $(k_F a_{\mathrm{2D}})^{-1}$ reusing the exact radial grid."""
         E_B = (inv_kFa * self.k_F) ** 2 / (2.0 * self.m_r)
         g = coupling_2d_radial(self.p, self.dp, E_B, self.m_r)
-        return FermiPolaron2DRadial(
-            p=self.p,
-            dp=self.dp,
-            m_b=self.m_b,
-            m_imp=self.m_imp,
-            k_F=self.k_F,
-            n_lam=self.n_lam,
-            N_F=self.N_F,
-            g=float(g),
-            E_B=float(E_B),
-        )
+        return replace(self, g=float(g), E_B=float(E_B))
 
     @property
     def n_p(self) -> int:
@@ -1088,60 +1067,6 @@ def _energy_2d_radial(U: tuple[Array, Array], H: FermiPolaron2DRadial) -> Array:
     return H.energy_orbitals(U[0], U[1])
 
 
-def _val_and_grad_2d_radial(
-    U: tuple[Array, Array], H: FermiPolaron2DRadial
-) -> tuple[Array, tuple[Array, Array]]:
-    r"""Analytic $O(n_\Lambda N_p N_F^2)$ energy and JAX-convention gradient for 2D radial orbitals."""
-    X0, Xr = U
-    p = H.p
-    m_r = H.m_r
-    m_imp = H.m_imp
-    n_lam = H.n_lam
-    N_F = H.N_F
-    diag_kin = p**2 / (2.0 * m_r)
-    sqrt_p = jnp.sqrt(p)
-    c_g = H.g * H.dp / (2.0 * math.pi)
-
-    n0 = jnp.sum((X0.conj() * X0).real, axis=1)
-    v0 = jnp.sum(sqrt_p[:, None] * X0, axis=0)
-    nr = jnp.sum((Xr.conj() * Xr).real, axis=2)
-    E_kin = jnp.sum(diag_kin * n0) + 2.0 * jnp.sum(diag_kin[None, :] * nr)
-    E_int = c_g * jnp.sum((v0.conj() * v0).real)
-
-    pX0 = p[:, None] * X0
-    pXr = p[None, :, None] * Xr
-    M01 = X0.conj().T @ pXr[0]
-    E_ex = -(1.0 / m_imp) * jnp.sum((M01.conj() * M01).real)
-    H0X0 = (
-        diag_kin[:, None] * X0
-        + c_g * sqrt_p[:, None] * v0[None, :]
-        - (1.0 / m_imp) * (pXr[0] @ M01.conj().T)
-    )
-    Mb = p[:N_F, None] * Xr[-1, :N_F, :]
-    E_ex = E_ex - (1.0 / m_imp) * jnp.sum((Mb.conj() * Mb).real)
-    right_last = jnp.zeros_like(Xr[-1]).at[:N_F, :].set(
-        (p[:N_F] ** 2)[:, None] * Xr[-1, :N_F, :]
-    )
-    if n_lam > 1:
-        M_int = jnp.einsum("nji,njk->nik", Xr[:-1].conj(), pXr[1:])
-        E_ex = E_ex - (1.0 / m_imp) * jnp.sum((M_int.conj() * M_int).real)
-        left_all = jnp.concatenate(
-            [(pX0 @ M01)[None], jnp.einsum("nij,njk->nik", pXr[:-1], M_int)],
-            axis=0,
-        )
-        right_all = jnp.concatenate(
-            [jnp.einsum("nij,nkj->nik", pXr[1:], M_int.conj()), right_last[None]],
-            axis=0,
-        )
-    else:
-        left_all = (pX0 @ M01)[None]
-        right_all = right_last[None]
-    HrXr = diag_kin[None, :, None] * Xr - (0.5 / m_imp) * (left_all + right_all)
-    E_val = (E_kin + E_int + E_ex).real
-    # Euclidean gradients are (2 H0 X0, 4 Hr Xr); JAX grad convention conjugates them.
-    return E_val, ((2.0 * H0X0).conj(), (4.0 * HrXr).conj())
-
-
 def _precond_2d_radial(
     U: tuple[Array, Array], G_R: tuple[Array, Array], H: FermiPolaron2DRadial
 ) -> tuple[Array, Array]:
@@ -1214,7 +1139,6 @@ def _solve_2d_radial_kernel(
         preconditioner=_precond_2d_radial,
         alpha0=1.0,
         alpha_max=10.0,
-        value_and_grad_fn=_val_and_grad_2d_radial,
         weights=(1.0, 2.0),
     )
 
@@ -1361,26 +1285,26 @@ def _evolve_2d_radial_ramsey_kernel(
             X0_b, Xr_b = pair
             pXr_b = p_j[None, :, None] * Xr_b
             Q1 = jnp.concatenate([Q1_a, U0_j.T @ pXr_b[0]], axis=1)
-            X0_new = _cayley_woodbury(eps0_j, Q1, 0.5 * inv_m_imp, h, X0)
+            X0_new = _cayley_woodbury(eps0_j, Q1, -0.5 * inv_m_imp, h, X0)
             pX0_b = pU0_j @ X0_b
             if n_lam == 1:
                 W1 = jnp.concatenate([pX0_a, pX0_b], axis=1)
-                X1_new = _cayley_woodbury(diag_r[0], W1, 0.25 * inv_m_imp, h, Xr[0])
+                X1_new = _cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
                 return X0_new, X1_new[None]
             W1 = jnp.concatenate([pX0_a, pX0_b, pXr_a[1], pXr_b[1]], axis=1)
-            X1_new = _cayley_woodbury(diag_r[0], W1, 0.25 * inv_m_imp, h, Xr[0])
+            X1_new = _cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
             if n_lam > 2:
                 W_mid = jnp.concatenate(
                     [pXr_a[:-2], pXr_b[:-2], pXr_a[2:], pXr_b[2:]], axis=2
                 )
                 X_mid_new = jax.vmap(
-                    lambda d, W, X: _cayley_woodbury(d, W, 0.25 * inv_m_imp, h, X)
+                    lambda d, W, X: _cayley_woodbury(d, W, -0.25 * inv_m_imp, h, X)
                 )(diag_r[1:-1], W_mid, Xr[1:-1])
             else:
                 X_mid_new = Xr[1:1]
             W_last = jnp.concatenate([pXr_a[-2], pXr_b[-2]], axis=1)
             X_last_new = _cayley_woodbury(
-                diag_r[-1], W_last, 0.25 * inv_m_imp, h, Xr[-1]
+                diag_r[-1], W_last, -0.25 * inv_m_imp, h, Xr[-1]
             )
             Xr_new = jnp.concatenate([X1_new[None], X_mid_new, X_last_new[None]], axis=0)
             return X0_new, Xr_new
@@ -1627,18 +1551,7 @@ class FermiPolaron2DCartesian:
             m_r = 1.0 / (1.0 / float(self.m_b) + float(self.inv_M))
             E_B = (inv_kFa * self.k_F_grid) ** 2 / (2.0 * m_r)
             g = coupling_2d_cartesian(k2, float(self.L), E_B, m_r)
-        return FermiPolaron2DCartesian(
-            kx=self.kx,
-            ky=self.ky,
-            L=self.L,
-            m_b=self.m_b,
-            inv_M=self.inv_M,
-            g=float(g),
-            K0x=K0x,
-            K0y=K0y,
-            E_B=float(E_B),
-            N_F=self.N_F,
-        )
+        return replace(self, g=float(g), K0x=K0x, K0y=K0y, E_B=float(E_B))
 
     @property
     def n_modes(self) -> int:

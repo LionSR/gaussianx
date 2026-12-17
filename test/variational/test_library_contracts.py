@@ -30,6 +30,7 @@ LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "models", "observable", "tn"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
 LAYER1_TOP_FORBIDDEN = {"operator", "driver", "observable", "models", "tn"}
 DRIVER_FORBIDDEN = {"observable", "models", "tn"}
+OBSERVABLE_FORBIDDEN = {"models", "tn"}
 TN_FORBIDDEN = {"driver", "models", "observable"}
 
 
@@ -105,6 +106,11 @@ def test_strict_dag_and_forbidden_imports():
             bad = all_imports & DRIVER_FORBIDDEN
             if bad:
                 violations.append(f"{rel} (driver): forbidden import {sorted(bad)}")
+
+        if subpkg == "observable":
+            bad = all_imports & OBSERVABLE_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (observable): forbidden import {sorted(bad)}")
 
         if subpkg == "tn":
             bad = all_imports & TN_FORBIDDEN

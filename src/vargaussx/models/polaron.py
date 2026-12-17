@@ -13,34 +13,20 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
-from ..gaussian import bosons
+from ..gaussian import bosons, overlap
 from ..vqs import BosonGaussian
 
 
-def _winding(G: Array, D: Array) -> Array:
-    r"""Continuous phase of $\det[I + (G - I)D]$ via a real symmetric problem.
+def _logdet(G: Array, D: Array) -> Array:
+    r"""Continuous $\ln\det[I + (G - I)D]$ via `overlap.continuous_logdet`.
 
-    Drop $q = 0$ (identity column). On the active modes $D^{-1} = I + iB$, so the
-    determinant is $\det(G + iB)/\det(I + iB)$. With $G = L L^{\mathsf{T}}$, sum $\arctan$ of the
-    eigenvalues of $L^{-1} B L^{-\mathsf{T}}$. This avoids a nonsymmetric eigensolve which
-    can fall back to host LAPACK on GPU. Only the winding is needed for AD.
+    Drop $q = 0$ (identity column). On the active modes $D^{-1} = I + iB$, so
+    $\det[I + (G - I)D] = \det(G + iB) / \det(I + iB)$ with $\operatorname{Re}(G + iB) = G \succ 0$.
     """
     active = D != 0
     b = (1 / jnp.where(active, D, 1)).imag
-    # Pad the inactive block by the identity to keep static shapes.
     A = jnp.where(active[:, None] & active[None, :], G, jnp.eye(len(D), dtype=G.dtype))
-    L = jnp.linalg.cholesky(A)
-    W = jax.scipy.linalg.solve_triangular(L, jnp.diag(b), lower=True)
-    C = jax.scipy.linalg.solve_triangular(L, W.T, lower=True)
-    return jnp.arctan(jnp.linalg.eigvalsh(C)).sum() - jnp.arctan(b).sum()
-
-
-def _logdet(M: Array, G: Array, D: Array) -> Array:
-    sign, logabs = jnp.linalg.slogdet(M)
-    angle = jnp.angle(sign)
-    phase = _winding(jax.lax.stop_gradient(G), D)
-    turns = jnp.rint((phase - angle) / (2 * jnp.pi))
-    return logabs + 1j * (angle + 2 * jnp.pi * turns)
+    return overlap.continuous_logdet(A + 1j * jnp.diag(b)) - jnp.log(1 + 1j * b).sum()
 
 
 def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
@@ -72,7 +58,7 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
         logdet = jax.lax.cond(
             jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi,
             principal,
-            lambda: _logdet(M, C, D) + _logdet(P, C_inv, D),
+            lambda: _logdet(C, D) + _logdet(C_inv, D),
         )
         y = jnp.linalg.solve(M, (x + p).astype(M.dtype))
         quad = y @ (D * (x + p))
@@ -81,7 +67,7 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
         D2 = jnp.tile(D, 2)
         eye = jnp.eye(2 * n)
         M = eye + (Gamma_b - eye) * D2
-        logdet = _logdet(M, Gamma_b, D2)
+        logdet = _logdet(Gamma_b, D2)
         y = jnp.linalg.solve(M, Delta_R.astype(M.dtype))
         quad = y @ (D2 * Delta_R)
         y_p = y[n:]
@@ -234,13 +220,12 @@ def diagnostics(state: BosonGaussian, H) -> Diagnostics:
     n = d.size // 2
     E = state.expect(H)
     rhs = state.imaginary_time_rhs(H)
-    sigma = bosons._apply_sigma(jnp.eye(d.size, dtype=G.dtype))
     return Diagnostics(
         E,
         residue(d, G),
         (G.trace() - d.size) / 4,
         dynamics.max_abs(rhs),
-        dynamics.max_abs(G @ bosons._apply_sigma(G) - sigma),
+        bosons.purity_defect(G),
         dynamics.max_abs(rhs.Delta_R[:n]),
         dynamics.max_abs(rhs.Delta_R[n:]),
         dynamics.max_abs((rhs.Gamma_b[:n, n:], rhs.Gamma_b[n:, :n])),

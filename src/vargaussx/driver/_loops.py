@@ -11,6 +11,7 @@ from ..dynamics import (
     rk4_step,
     rk4_step_t,
 )
+from ..geometry.phase import needs_retraction as _needs_retraction
 
 _STEPPERS = {
     "rk4": rk4_step,
@@ -40,10 +41,6 @@ def _validate_integrator_t(integrator: str) -> str:
             f"Unknown non-autonomous integrator {integrator!r}; expected one of {_VALID_INTEGRATORS_T}."
         )
     return integrator
-
-
-def _needs_retraction(state) -> bool:
-    return bool(getattr(state, "needs_retraction", hasattr(state, "retract")))
 
 
 def _resolve_retract_fn(state, retract_fn):

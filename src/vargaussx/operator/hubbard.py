@@ -6,7 +6,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
-from ..lattice import PeriodicLattice
+from ..lattice import PeriodicLattice, open_chain_hopping
 from ..vqs import SpinSlater
 
 
@@ -47,18 +47,20 @@ class Hubbard(NamedTuple):
         once. For complex hoppings supply an explicit Hermitian hopping matrix.
         """
 
+        dtype = jnp.result_type(t, t_prime, 1.0)
+
         def adjacent(L):
-            x = jnp.arange(L)
-            delta = jnp.abs(x[:, None] - x)
+            if L <= 1:
+                return jnp.zeros((L, L), dtype=dtype)
             if pbc:
-                delta = jnp.minimum(delta, L - delta)
-            return (delta == 1).astype(jnp.result_type(t, t_prime, 1.0))
+                return PeriodicLattice.chain(L).adjacency_matrix(dtype=dtype)
+            return -open_chain_hopping(L, t=1.0, dtype=dtype)
 
         Lx, Ly = shape
         A, B = adjacent(Lx), adjacent(Ly)
         H = -t * (
-            jnp.kron(A, jnp.eye(Ly, dtype=B.dtype))
-            + jnp.kron(jnp.eye(Lx, dtype=A.dtype), B)
+            jnp.kron(A, jnp.eye(Ly, dtype=dtype))
+            + jnp.kron(jnp.eye(Lx, dtype=dtype), B)
         )
         return cls(H - t_prime * jnp.kron(A, B), U)
 

@@ -27,7 +27,7 @@ from jax import Array
 
 from .. import solvers
 from ..geometry.krylov import g_skew_tridiagonal
-from ..models.bose_hubbard import dispersion_cubic
+from ..lattice import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian
 
 
@@ -263,6 +263,56 @@ def _assemble_5x5_blocks(
     return M_mat, C_u, C_V
 
 
+def _prep_sector_args(state: BlochBosonGaussian, U: float | Array, k_tuple: tuple[int, ...]):
+    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, k_flat = _prep_sector_arrays(
+        state, k_tuple
+    )
+    dtype = state.u_k.dtype
+    return (
+        E_p,
+        E_q,
+        nu_p,
+        nu_q,
+        sp_sq,
+        inv_sp_sq,
+        sp_inv_sq,
+        inv_sp_sq_cross,
+        state.U_k[k_flat],
+        state.V_k[k_flat],
+        jnp.asarray(U, dtype=dtype),
+        jnp.asarray(2.0 * state.beta0 / math.sqrt(state.n_sites), dtype=dtype),
+    )
+
+
+def _secular_matrix_chunk(zc: Array, sector_args, *, is_pure: bool) -> Array:
+    r"""Evaluate batched $5 \times 5$ augmented secular matrix $M_k(z)$ for one frequency chunk."""
+    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, Uk, Vk, U_val, x0 = sector_args
+    basis_E = jnp.array(
+        [
+            [[1.0, 0.0], [0.0, 0.0]],
+            [[0.0, 0.0], [0.0, 1.0]],
+            [[0.0, 1.0], [1.0, 0.0]],
+        ],
+        dtype=E_p.dtype,
+    )[:, None, :, :]  # (3, 1, 2, 2)
+    gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=is_pure)
+    V_basis = _bare_cov_action(
+        basis_E, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
+    )  # (3, M_c, N, 2, 2)
+    V_mean = jnp.mean(V_basis, axis=2)  # (3, M_c, 2, 2)
+    Pi_k = jnp.stack(
+        [
+            V_mean[..., 0, 0],
+            V_mean[..., 1, 1],
+            0.5 * (V_mean[..., 0, 1] + V_mean[..., 1, 0]),
+        ],
+        axis=0,
+    )  # (3_out, 3_in, M_c)
+    Pi_k = jnp.transpose(Pi_k, (2, 0, 1))  # (M_c, 3, 3)
+    M_c, _, _ = _assemble_5x5_blocks(Pi_k, zc, Uk, Vk, U_val, x0)
+    return M_c
+
+
 def bh_secular_matrix(
     state: BlochBosonGaussian,
     U: float | Array,
@@ -282,197 +332,86 @@ def bh_secular_matrix(
     z_arr = jnp.asarray(z, dtype=jnp.result_type(state.u_k.dtype, 1j))
     scalar = z_arr.ndim == 0
     z_1d = jnp.atleast_1d(z_arr)
-    N = state.n_sites
-    x0 = 2.0 * state.beta0 / math.sqrt(N)
     pure_flag = bool(state.is_pure()) if is_pure is None else bool(is_pure)
-
-    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, k_flat = _prep_sector_arrays(
-        state, k_tuple
-    )
-    Uk = state.U_k[k_flat]
-    Vk = state.V_k[k_flat]
-    U_val = jnp.asarray(U, dtype=state.u_k.dtype)
-
-    basis_E = jnp.array(
-        [
-            [[1.0, 0.0], [0.0, 0.0]],
-            [[0.0, 0.0], [0.0, 1.0]],
-            [[0.0, 1.0], [1.0, 0.0]],
-        ],
-        dtype=state.u_k.dtype,
-    )[:, None, :, :]  # (3, 1, 2, 2)
-
-    chunks = []
-    n_freq = z_1d.shape[0]
-    for start in range(0, n_freq, freq_chunk):
-        zc = z_1d[start : start + freq_chunk]
-        gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=pure_flag)
-        V_basis = _bare_cov_action(
-            basis_E, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
-        )  # (3, M_c, N, 2, 2)
-        V_mean = jnp.mean(V_basis, axis=2)  # (3, M_c, 2, 2)
-        Pi_k = jnp.stack(
-            [
-                V_mean[..., 0, 0],
-                V_mean[..., 1, 1],
-                0.5 * (V_mean[..., 0, 1] + V_mean[..., 1, 0]),
-            ],
-            axis=0,
-        )  # (3_out, 3_in, M_c)
-        Pi_k = jnp.transpose(Pi_k, (2, 0, 1))  # (M_c, 3, 3)
-        M_c, _, _ = _assemble_5x5_blocks(Pi_k, zc, Uk, Vk, U_val, x0)
-        chunks.append(M_c)
-
+    sector_args = _prep_sector_args(state, U, k_tuple)
+    chunks = [
+        _secular_matrix_chunk(z_1d[start : start + freq_chunk], sector_args, is_pure=pure_flag)
+        for start in range(0, z_1d.shape[0], freq_chunk)
+    ]
     out = jnp.concatenate(chunks, axis=0)
     return out[0] if scalar else out
 
 
-def _fast_secular_det_fn(
+def _secular_det_scalar(w: Array, sector_args, *, is_pure: bool) -> Array:
+    zc = jnp.asarray([w], dtype=jnp.result_type(sector_args[0].dtype, 1j))
+    return jnp.linalg.det(_secular_matrix_chunk(zc, sector_args, is_pure=is_pure)[0]).real
+
+
+@jax.jit(static_argnames=("is_pure",))
+def _bh_secular_det_batch(w_arr: Array, sector_args, *, is_pure: bool) -> Array:
+    return jax.lax.map(
+        lambda w: _secular_det_scalar(w, sector_args, is_pure=is_pure),
+        w_arr,
+        batch_size=16,
+    )
+
+
+@jax.jit(static_argnames=("is_pure",))
+def _refine_secular_bracket(
+    lo: Array, hi: Array, xtol: Array, sector_args, *, is_pure: bool
+) -> Array:
+    x, _, _ = solvers.bracketed(
+        lambda w, args: _secular_det_scalar(w, args, is_pure=is_pure),
+        lo,
+        hi,
+        sector_args,
+        xtol=xtol,
+        max_steps=100,
+    )
+    return x
+
+
+def bh_secular_det(
     state: BlochBosonGaussian,
     U: float | Array,
-    k_tuple: tuple[int, ...],
+    k: int | tuple[int, ...] | MomentumSector,
+    w: Array,
     *,
-    is_pure: bool,
-):
-    r"""Build $\mathcal{O}(N)$ vectorized real evaluator for $\operatorname{Re} \det M_k(\omega)$ matching `bh_secular_matrix` to $\sim 10^{-15}$."""
-    shape = state.shape
-    N = state.n_sites
-    x0 = 2.0 * float(state.beta0) / math.sqrt(N)
-    U_val = float(U)
-    k_flat = _flat_index(k_tuple, shape)
-    Uk = float(state.U_k[k_flat])
-    Vk = float(state.V_k[k_flat])
-
-    E_p = np.asarray(state.E_k, dtype=np.float64)
-    nu_p = np.asarray(state.nu_k, dtype=np.float64)
-    s_p = np.asarray(state.u_k + state.v_k, dtype=np.float64)
-
-    def reflect_np(arr: np.ndarray) -> np.ndarray:
-        out = arr.reshape(shape)
-        for ax, (L, ki) in enumerate(zip(shape, k_tuple)):
-            idx = (ki - np.arange(L)) % L
-            out = np.take(out, idx, axis=ax)
-        return out.ravel()
-
-    E_q = reflect_np(E_p)
-    nu_q = reflect_np(nu_p)
-    s_q = reflect_np(s_p)
-
-    S_p = E_p + E_q
-    S_p2 = S_p * S_p
-    nu_plus = nu_p + nu_q
-    sp_sq = s_p * s_q
-    inv_sp_sq = 1.0 / sp_sq
-    sp2 = s_p * s_p
-    sq2 = s_q * s_q
-    Bp = s_p / s_q + s_q / s_p
-    Bm = s_q / s_p - s_p / s_q
-
-    # Precompute 1/N-scaled pair-creation channel weights:
-    w_gp_base = (2.0 / N) * S_p * nu_plus
-    w_hp_base = (2.0 / N) * nu_plus
-    wp_xx = 0.25 * (sp_sq * sp_sq) * w_gp_base
-    wp_pp = 0.25 * (inv_sp_sq * inv_sp_sq) * w_gp_base
-    wp_01 = -0.25 * w_gp_base
-    wp_22 = 0.125 * (Bp * Bp) * w_gp_base
-    wp_20 = -0.125 * (sp2 + sq2) * w_hp_base
-    wp_21 = 0.125 * (1.0 / sq2 + 1.0 / sp2) * w_hp_base
-
-    if not is_pure:
-        D_p = E_p - E_q
-        D_p2 = D_p * D_p
-        nu_minus = nu_q - nu_p
-        nz = np.abs(D_p) > 0.0
-        D_nz = D_p[nz]
-        D2_nz = D_p2[nz]
-        wm_gm = (2.0 / N) * D_nz * nu_minus[nz]
-        wm_hm = (2.0 / N) * nu_minus[nz]
-        wm_xx = 0.25 * (sp_sq[nz] ** 2) * wm_gm
-        wm_pp = 0.25 * (inv_sp_sq[nz] ** 2) * wm_gm
-        wm_01 = 0.25 * wm_gm
-        wm_22 = 0.125 * (Bm[nz] ** 2) * wm_gm
-        wm_20 = 0.125 * (sp2[nz] - sq2[nz]) * wm_hm
-        wm_21 = 0.125 * (1.0 / sq2[nz] - 1.0 / sp2[nz]) * wm_hm
-        landau_max = float(np.max(np.abs(D_p)))
-    else:
-        landau_max = 0.0
-
-    C_V = (0.25 * U_val) * np.array([[3.0, 1.0, 0.0], [1.0, 3.0, 0.0], [0.0, 0.0, 2.0]], dtype=np.complex128)
-    C_u = (0.5 * U_val * x0) * np.array([[3.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=np.complex128)
-    eye3 = np.eye(3, dtype=np.complex128)
-
-    def eval_det(w_arr: np.ndarray) -> np.ndarray:
-        w = np.atleast_1d(np.asarray(w_arr, dtype=np.float64))
-        M_w = w.shape[0]
-        # Chunk over w so peak memory stays tiny even at 3D 41^3:
-        out = np.empty(M_w, dtype=np.float64)
-        chunk = 32
-        for s0 in range(0, M_w, chunk):
-            wc = w[s0 : s0 + chunk]
-            mc = wc.shape[0]
-            w2 = wc * wc
-            inv_dp = 1.0 / (w2[:, None] - S_p2[None, :])  # (mc, N)
-            p00 = inv_dp @ wp_xx
-            p11 = inv_dp @ wp_pp
-            p01 = inv_dp @ wp_01
-            p22 = inv_dp @ wp_22
-            p20 = 1j * wc * (inv_dp @ wp_20)
-            p21 = 1j * wc * (inv_dp @ wp_21)
-            if not is_pure and D2_nz.size > 0:
-                inv_dm = 1.0 / (w2[:, None] - D2_nz[None, :])
-                p00 = p00 + inv_dm @ wm_xx
-                p11 = p11 + inv_dm @ wm_pp
-                p01 = p01 + inv_dm @ wm_01
-                p22 = p22 + inv_dm @ wm_22
-                p20 = p20 + 1j * wc * (inv_dm @ wm_20)
-                p21 = p21 + 1j * wc * (inv_dm @ wm_21)
-
-            Pi = np.zeros((mc, 3, 3), dtype=np.complex128)
-            Pi[:, 0, 0] = p00
-            Pi[:, 1, 1] = p11
-            Pi[:, 0, 1] = p01
-            Pi[:, 1, 0] = p01
-            Pi[:, 2, 2] = p22
-            Pi[:, 2, 0] = p20
-            Pi[:, 2, 1] = p21
-            Pi[:, 0, 2] = -2.0 * p20
-            Pi[:, 1, 2] = -2.0 * p21
-
-            M = np.zeros((mc, 5, 5), dtype=np.complex128)
-            M[:, 0, 0] = -1j * wc
-            M[:, 0, 1] = -(Uk - Vk)
-            M[:, 0, 4] = -0.5 * U_val * x0
-            M[:, 1, 0] = Uk + Vk
-            M[:, 1, 1] = -1j * wc
-            M[:, 1, 2] = 0.75 * U_val * x0
-            M[:, 1, 3] = 0.25 * U_val * x0
-            M[:, 2:, :2] = -np.einsum("zij,jk->zik", Pi, C_u)
-            M[:, 2:, 2:] = eye3[None, :, :] - np.einsum("zij,jk->zik", Pi, C_V)
-            out[s0 : s0 + chunk] = np.linalg.det(M).real
-        return out
-
-    return eval_det, S_p, landau_max
+    is_pure: bool | None = None,
+) -> Array:
+    r"""Pure-JAX jitted real secular determinant $\operatorname{Re} \det M_k(\omega)$."""
+    k_tuple = _normalize_k(k, state.shape)
+    pure_flag = bool(state.is_pure()) if is_pure is None else bool(is_pure)
+    sector_args = _prep_sector_args(state, U, k_tuple)
+    w_arr = jnp.asarray(w, dtype=state.u_k.dtype)
+    if w_arr.ndim == 0:
+        return _bh_secular_det_batch(w_arr[None], sector_args, is_pure=pure_flag)[0]
+    return _bh_secular_det_batch(w_arr, sector_args, is_pure=pure_flag)
 
 
-def _refine_bracket(fn, lo: float, hi: float, flo: float, fhi: float, tol: float) -> float:
-    r"""Chandrupatla root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$ via `solvers.bracketed`."""
+def _refine_bracket(
+    sector_args, lo: float, hi: float, flo: float, fhi: float, tol: float, *, is_pure: bool
+) -> float:
+    r"""Pure-JAX Chandrupatla root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$."""
     if flo == 0.0:
         return lo
     if fhi == 0.0:
         return hi
     xtol = tol * (1.0 + 0.5 * abs(lo + hi))
     with jax.enable_x64():
-        x, _, _ = solvers.bracketed(
-            solvers.host(lambda w: float(fn(np.array([w]))[0])),
-            lo,
-            hi,
-            xtol=xtol,
-            max_steps=100,
+        x = _refine_secular_bracket(
+            jnp.asarray(lo, dtype=jnp.float64),
+            jnp.asarray(hi, dtype=jnp.float64),
+            jnp.asarray(xtol, dtype=jnp.float64),
+            sector_args,
+            is_pure=is_pure,
         )
     return float(x) if bool(jnp.isfinite(x)) else 0.5 * (lo + hi)
 
 
-def _find_bracket_root(fn, lo: float, hi: float, tol: float, *, pick: str = "first") -> float | None:
+def _find_bracket_root(
+    eval_det, sector_args, lo: float, hi: float, tol: float, *, is_pure: bool, pick: str = "first"
+) -> float | None:
     r"""Scan an open pole-free interval $(\text{lo}, \text{hi})$ with multi-scale endpoint clustering and refine root."""
     span = hi - lo
     if span <= 1e-13 * (1.0 + abs(lo)):
@@ -486,7 +425,7 @@ def _find_bracket_root(fn, lo: float, hi: float, tol: float, *, pick: str = "fir
     grid = grid[(grid > lo) & (grid < hi)]
     if grid.size < 2:
         return None
-    vals = fn(grid)
+    vals = eval_det(grid)
     finite = np.isfinite(vals)
     grid, vals = grid[finite], vals[finite]
     if grid.size < 2:
@@ -500,7 +439,7 @@ def _find_bracket_root(fn, lo: float, hi: float, tol: float, *, pick: str = "fir
     if not brackets:
         return None
     chosen = brackets[0] if pick == "first" else brackets[-1]
-    return _refine_bracket(fn, *chosen, tol)
+    return _refine_bracket(sector_args, *chosen, tol, is_pure=is_pure)
 
 
 def bh_isolated_modes(
@@ -527,7 +466,19 @@ def bh_isolated_modes(
       lowest positive $k = 0$ mode in $(2E_0, 2E_{p_1})$ for Fig. 4 Higgs/continuum gap studies).
     """
     k_tuple = _normalize_k(k, state.shape)
-    eval_det, S_p, landau_max = _fast_secular_det_fn(state, U, k_tuple, is_pure=bool(is_pure))
+    pure_flag = bool(is_pure)
+    sector_args = _prep_sector_args(state, U, k_tuple)
+    E_p, E_q = sector_args[0], sector_args[1]
+    dtype = state.u_k.dtype
+
+    def eval_det(grid: np.ndarray) -> np.ndarray:
+        return np.asarray(
+            _bh_secular_det_batch(jnp.asarray(grid, dtype=dtype), sector_args, is_pure=pure_flag),
+            dtype=np.float64,
+        )
+
+    S_p = np.asarray(E_p + E_q, dtype=np.float64)
+    landau_max = 0.0 if pure_flag else float(jnp.max(jnp.abs(E_p - E_q)))
     c_min = float(np.min(S_p))
     c_max = float(np.max(S_p))
     U_val = float(U)
@@ -537,8 +488,10 @@ def bh_isolated_modes(
     if is_k0 and state.phase == "superfluid":
         omega_G: float | None = 0.0
     else:
-        lo_below = landau_max if not is_pure else 0.0
-        omega_G = _find_bracket_root(eval_det, lo_below, c_min, tol, pick="first")
+        lo_below = landau_max if not pure_flag else 0.0
+        omega_G = _find_bracket_root(
+            eval_det, sector_args, lo_below, c_min, tol, is_pure=pure_flag, pick="first"
+        )
 
     # 2. Above-continuum doublon bound state (pole-free on (c_max, +infty)):
     hi_upper = c_max + max(4.0 * U_val, 2.0 * c_max, 8.0)
@@ -566,7 +519,13 @@ def bh_isolated_modes(
     for i in range(grid_d.size - 1):
         if np.isfinite(vals_d[i]) and np.isfinite(vals_d[i + 1]) and (vals_d[i] > 0.0) != (vals_d[i + 1] > 0.0):
             omega_D = _refine_bracket(
-                eval_det, float(grid_d[i]), float(grid_d[i + 1]), float(vals_d[i]), float(vals_d[i + 1]), tol
+                sector_args,
+                float(grid_d[i]),
+                float(grid_d[i + 1]),
+                float(vals_d[i]),
+                float(vals_d[i + 1]),
+                tol,
+                is_pure=pure_flag,
             )
             break
 
@@ -578,13 +537,17 @@ def bh_isolated_modes(
             # w = 0 is an exact double root of det M_0(w) ~ c w^2, so start away from roundoff noise:
             lo_pos = max(landau_max, 1e-3 * c_min)
         else:
-            lo_pos = landau_max if not is_pure else 0.0
-        omega_lp = _find_bracket_root(eval_det, lo_pos, c_min, tol, pick="first")
+            lo_pos = landau_max if not pure_flag else 0.0
+        omega_lp = _find_bracket_root(
+            eval_det, sector_args, lo_pos, c_min, tol, is_pure=pure_flag, pick="first"
+        )
         if omega_lp is None:
             above_min = S_p[S_p > c_min + 1e-11 * (1.0 + c_min)]
             if above_min.size > 0:
                 p1 = float(np.min(above_min))
-                omega_lp = _find_bracket_root(eval_det, c_min, p1, tol, pick="first")
+                omega_lp = _find_bracket_root(
+                    eval_det, sector_args, c_min, p1, tol, is_pure=pure_flag, pick="first"
+                )
 
     return {
         "omega_G": omega_G,
@@ -909,6 +872,21 @@ def _pure_tangent_ops(
     return K_op, omega_op, P_op, h_op, s_p, (sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross), k_flat
 
 
+def _krylov_eigh(K_op, h_op, v0: Array, max_iter: int) -> tuple[Array, Array, Array, Array, Array]:
+    """Run $g$-skew Lanczos and diagonalize Hermitian $i T_m$."""
+    betas, n0, V = g_skew_tridiagonal(K_op, h_op, v0, max_iter=max_iter)
+    iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
+    iT = 0.5 * (iT + iT.conj().T)
+    w, Uv = jnp.linalg.eigh(iT)
+    return betas, n0, V, w, Uv
+
+
+def _krylov_time_coeffs(n0: Array, w: Array, Uv: Array, dts: Array) -> Array:
+    """Return real Krylov expansion coefficients $C(t) = n_0 \\operatorname{Re}[U e^{-i \\omega t} U_{0,:}^\\dagger]$."""
+    phases = jnp.exp(-1j * jnp.outer(w, dts)) * jnp.conj(Uv[0, :])[:, None]
+    return n0 * (Uv @ phases).real
+
+
 def bh_bdg_lanczos(
     state: BlochBosonGaussian,
     U: float | Array,
@@ -948,10 +926,7 @@ def bh_bdg_lanczos(
     dB = jnp.concatenate([dB_u, dB_a, dB_b])
     v0 = P_op(dB)
 
-    betas, norm0, _ = g_skew_tridiagonal(K_op, h_op, v0, max_iter=steps)
-    iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
-    iT = 0.5 * (iT + iT.conj().T)
-    w_all, evecs = jnp.linalg.eigh(iT)
+    betas, norm0, _, w_all, evecs = _krylov_eigh(K_op, h_op, v0, max_iter=steps)
     pos = w_all > 1e-12 * jnp.max(jnp.abs(w_all), initial=1.0)
     freqs = w_all[pos]
     c0_sq = jnp.abs(evecs[0, pos]) ** 2
@@ -1021,12 +996,8 @@ def bh_beliaev_survival(
         @jax.jit
         def eval_single(t_arr: Array) -> Array:
             def run_one(v0: Array):
-                betas, n0, V = g_skew_tridiagonal(K_op, h_op, v0, max_iter=m_use)
-                iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
-                iT = 0.5 * (iT + iT.conj().T)
-                w, Uv = jnp.linalg.eigh(iT)
-                phases = jnp.exp(-1j * jnp.outer(w, t_arr)) * jnp.conj(Uv[0, :])[:, None]
-                C = n0 * (Uv @ phases).real
+                _, n0, V, w, Uv = _krylov_eigh(K_op, h_op, v0, max_iter=m_use)
+                C = _krylov_time_coeffs(n0, w, Uv, t_arr)
                 return (V @ hv_re0) @ C, (V @ hv_im0) @ C
 
             rr, ir = run_one(v_re0)
@@ -1059,12 +1030,8 @@ def bh_beliaev_survival(
             @jax.jit
             def advance_pair(vr: Array, vi: Array, dts: Array):
                 def adv(v_in: Array):
-                    betas, n0, V = g_skew_tridiagonal(K_op, h_op, v_in, max_iter=m_step)
-                    iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
-                    iT = 0.5 * (iT + iT.conj().T)
-                    w, Uv = jnp.linalg.eigh(iT)
-                    phases = jnp.exp(-1j * jnp.outer(w, dts)) * jnp.conj(Uv[0, :])[:, None]
-                    C = n0 * (Uv @ phases).real
+                    _, n0, V, w, Uv = _krylov_eigh(K_op, h_op, v_in, max_iter=m_step)
+                    C = _krylov_time_coeffs(n0, w, Uv, dts)
                     return C[:, -1] @ V, (V @ hv_re0) @ C, (V @ hv_im0) @ C
 
                 vr_n, rr, ir = adv(vr)
@@ -1101,10 +1068,7 @@ def bh_beliaev_survival(
 
     @jax.jit
     def krylov_basis(v_in: Array):
-        betas, n0, V = g_skew_tridiagonal(K_op, h_op, v_in, max_iter=m_step)
-        iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
-        iT = 0.5 * (iT + iT.conj().T)
-        w, Uv = jnp.linalg.eigh(iT)
+        _, n0, V, w, Uv = _krylov_eigh(K_op, h_op, v_in, max_iter=m_step)
         return n0, V, w, Uv, V @ hv_re0, V @ hv_im0
 
     vr_cur, vi_cur = v_re0, v_im0
@@ -1128,8 +1092,8 @@ def bh_beliaev_survival(
         n2, V2, w2, U2, ov2_re, ov2_im = krylov_basis(vi_cur)
         if dts_local.size > 0:
             dt_j = jnp.asarray(dts_local, dtype=dtype)
-            C1 = n1 * (U1 @ (jnp.exp(-1j * jnp.outer(w1, dt_j)) * jnp.conj(U1[0, :])[:, None])).real
-            C2 = n2 * (U2 @ (jnp.exp(-1j * jnp.outer(w2, dt_j)) * jnp.conj(U2[0, :])[:, None])).real
+            C1 = _krylov_time_coeffs(n1, w1, U1, dt_j)
+            C2 = _krylov_time_coeffs(n2, w2, U2, dt_j)
             rr = np.asarray(ov1_re @ C1)
             ir = np.asarray(ov1_im @ C1)
             ri = np.asarray(ov2_re @ C2)

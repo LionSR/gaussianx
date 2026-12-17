@@ -145,40 +145,22 @@ def _svd_split_2site(
     max_bond: int,
     cutoff: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Truncated SVD split of `(chi_L, d1, d2, chi_R)` into `((chi_L, d1, chi_M), (chi_M, d2, chi_R))`."""
-    chi_L, d1, d2, chi_R = theta.shape
-    mat = theta.reshape(chi_L * d1, d2 * chi_R)
-    U, s, Vh = np.linalg.svd(mat, full_matrices=False)
-    if s.size > 1:
-        s_norm2 = float(np.sum(s * s))
-        if cutoff > 0.0 and s_norm2 > 0.0:
-            # Keep smallest prefix whose discarded tail weight <= cutoff^2 * s_norm2 (or keep >= 1)
-            cum_rev = np.cumsum((s[::-1]) ** 2)[::-1]
-            # tail_err[k] = sum_{j >= k} s_j^2; keep up to k where tail <= cutoff * s_norm2
-            keep_mask = s > cutoff * s[0]
-            k_cut = int(np.sum(keep_mask))
-            if k_cut < 1:
-                k_cut = 1
-            # Also check squared-weight criterion never drops significant norm
-            if k_cut < s.size and cum_rev[k_cut] > (cutoff**2) * s_norm2:
-                k_cut = int(np.searchsorted(-cum_rev, -((cutoff**2) * s_norm2), side="left")) + 1
-            k_keep = min(max(k_cut, 1), max_bond, s.size)
-        else:
-            k_keep = min(max_bond, s.size)
-    else:
-        k_keep = 1
-
-    U = U[:, :k_keep]
-    s = s[:k_keep]
-    Vh = Vh[:k_keep, :]
-
-    if absorb == "right":
-        L_arr = U.reshape(chi_L, d1, k_keep)
-        R_arr = (s[:, None] * Vh).reshape(k_keep, d2, chi_R)
-    else:
-        L_arr = (U * s[None, :]).reshape(chi_L, d1, k_keep)
-        R_arr = Vh.reshape(k_keep, d2, chi_R)
-    return L_arr, R_arr
+    """Truncated SVD split of `(chi_L, d1, d2, chi_R)` via `quimb.tensor.tensor_split`."""
+    qtn = _require_quimb()
+    t = qtn.Tensor(theta, inds=("l", "d1", "d2", "r"))
+    t_l, t_r = qtn.tensor_split(
+        t,
+        ("l", "d1"),
+        absorb=absorb,
+        max_bond=max_bond,
+        cutoff=cutoff * cutoff if cutoff > 0.0 else 0.0,
+        cutoff_mode="rsum2",
+        bond_ind="m",
+    )
+    return (
+        np.asarray(t_l.transpose("l", "d1", "m").data),
+        np.asarray(t_r.transpose("m", "d2", "r").data),
+    )
 
 
 def _bond_ind(tn: Any, i: int, j: int) -> str:

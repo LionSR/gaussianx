@@ -7,6 +7,11 @@ import jax.numpy as jnp
 from jax import Array
 
 
+def needs_retraction(state) -> bool:
+    """Return whether `state` requires a manifold retraction after each integration step."""
+    return bool(getattr(state, "needs_retraction", hasattr(state, "retract")))
+
+
 def berry_phase_rhs(
     A_connection: Array,
     xdot: Array,
@@ -42,9 +47,7 @@ class PhasedState[S]:
 
     @property
     def needs_retraction(self) -> bool:
-        return bool(
-            getattr(self.state, "needs_retraction", hasattr(self.state, "retract"))
-        )
+        return needs_retraction(self.state)
 
     def retract(self) -> "PhasedState[S]":
         s = self.state.retract() if hasattr(self.state, "retract") else self.state

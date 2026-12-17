@@ -215,13 +215,17 @@ class QuimbMPSBackend:
             return True
         return False
 
-    def number_variance(self, state: Any) -> tuple[float, float]:
-        r"""Return $(\operatorname{Var}(\hat N_\downarrow), \operatorname{Var}(\hat N_\uparrow))$ of an MPS."""
-        mom = self.moments(state)
+    @staticmethod
+    def _number_stats_from_moments(mom: MatterMoments) -> tuple[float, float, float, float]:
         n_dn_mean = float(np.real(np.trace(np.asarray(mom.one_rdm_dn))))
         n_up_mean = float(np.real(np.trace(np.asarray(mom.one_rdm_up))))
         var_dn = max(0.0, float(np.sum(np.asarray(mom.nn_dd))) - n_dn_mean**2)
         var_up = max(0.0, float(np.sum(np.asarray(mom.nn_uu))) - n_up_mean**2)
+        return n_dn_mean, n_up_mean, var_dn, var_up
+
+    def number_variance(self, state: Any) -> tuple[float, float]:
+        r"""Return $(\operatorname{Var}(\hat N_\downarrow), \operatorname{Var}(\hat N_\uparrow))$ of an MPS."""
+        _, _, var_dn, var_up = self._number_stats_from_moments(self.moments(state))
         return var_dn, var_up
 
     def expect_operator(
@@ -327,10 +331,7 @@ class QuimbMPSBackend:
 
         # Always compute UNPENALIZED <H_eff> and assert particle-number conservation!
         mom = self.moments(psi, H_eff=H_eff)
-        n_dn_mean = float(np.real(np.trace(np.asarray(mom.one_rdm_dn))))
-        n_up_mean = float(np.real(np.trace(np.asarray(mom.one_rdm_up))))
-        var_dn = max(0.0, float(np.sum(np.asarray(mom.nn_dd))) - n_dn_mean**2)
-        var_up = max(0.0, float(np.sum(np.asarray(mom.nn_uu))) - n_up_mean**2)
+        n_dn_mean, n_up_mean, var_dn, var_up = self._number_stats_from_moments(mom)
         tot_var = var_dn + var_up
 
         if (

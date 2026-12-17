@@ -35,13 +35,15 @@ Pure JAX + NumPy only (zero SciPy/NetKet/Diffrax/Fermix imports). Use `with jax.
 """
 
 from dataclasses import dataclass, field
+import math
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import optimistix as optx
 from jax import Array
-from jax.scipy.linalg import solve_triangular
+from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
 from ..driver import GroundState, RealTime
 from ..observable import spectra
@@ -234,12 +236,17 @@ def build_rydberg_bath(
     V_mean_au = 0.5 * (V_T_au + V_S_au)
     g_r_au = V_T_au - V_S_au
 
-    # Diagonalize h_0 (basis Hamiltonian) and h_mean (for bound-state diagnostics)
-    H_0 = np.diag(diag_T + V_0_au) + np.diag(off_T, 1) + np.diag(off_T, -1)
-    ev_0, W_0 = np.linalg.eigh(H_0)
-
-    H_mean = np.diag(diag_T + V_mean_au) + np.diag(off_T, 1) + np.diag(off_T, -1)
-    ev_m, W_m = np.linalg.eigh(H_mean)
+    # Diagonalize tridiagonal h_0 (basis Hamiltonian) and h_mean (bound-state diagnostics)
+    with jax.enable_x64():
+        off_j = jnp.asarray(off_T, dtype=jnp.float64)
+        ev_0_j, W_0_j = eigh_tridiagonal(
+            jnp.asarray(diag_T + V_0_au, dtype=jnp.float64), off_j, eigvals_only=False
+        )
+        ev_m_j, W_m_j = eigh_tridiagonal(
+            jnp.asarray(diag_T + V_mean_au, dtype=jnp.float64), off_j, eigvals_only=False
+        )
+    ev_0, W_0 = np.asarray(ev_0_j, dtype=np.float64), np.asarray(W_0_j, dtype=np.float64)
+    ev_m, W_m = np.asarray(ev_m_j, dtype=np.float64), np.asarray(W_m_j, dtype=np.float64)
 
     # Identify and drop `drop_inner` cutoff-dependent inner-localized bound states (r_peak < 8000 a0)
     def _select_indices(evals, W_vecs, n_keep):
@@ -748,9 +755,8 @@ def magnetization_spectrum(
     t_arr = jnp.asarray(t)
     mz_arr = jnp.asarray(mz_t)
     om_arr = jnp.asarray(omega_grid)
-    T_span = t_arr[-1] - t_arr[0]
     sig = mz_arr - jnp.mean(mz_arr) if subtract_mean else mz_arr
-    win = 0.5 * (1.0 - jnp.cos(2.0 * jnp.pi * (t_arr - t_arr[0]) / T_span)) if hann else jnp.ones_like(t_arr)
+    win = jnp.hanning(t_arr.shape[0]).astype(t_arr.dtype) if hann else jnp.ones_like(t_arr)
     win = win * jnp.exp(-gamma * (t_arr - t_arr[0]))
     dt = t_arr[1:] - t_arr[:-1]
     w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt).at[1:].add(0.5 * dt)
@@ -784,22 +790,29 @@ def spectral_autocorrelation(
             var = float(np.trapezoid(((om - mu) ** 2) * A_pos, om) / area)
             sig = max(np.sqrt(max(var, d_om * d_om)), d_om)
             amp = area / (np.sqrt(2.0 * np.pi) * sig)
-            # 12 Gauss-Newton steps to fit amplitude, center, width cleanly (pure NumPy)
-            p = np.array([amp, mu, sig], dtype=np.float64)
-            for _ in range(12):
-                a_p, m_p, s_p = p
-                z = (om - m_p) / s_p
-                e = np.exp(-0.5 * z * z)
-                res = a_p * e - A
-                J = np.column_stack([e, a_p * e * z / s_p, a_p * e * (z * z) / s_p])
-                try:
-                    step = np.linalg.lstsq(J, res, rcond=None)[0]
-                except np.linalg.LinAlgError:
-                    break
-                p_new = p - 0.7 * step
-                if p_new[0] > 0.0 and p_new[2] > d_om:
-                    p = p_new
-            A_gauss = p[0] * np.exp(-0.5 * ((om - p[1]) / p[2]) ** 2)
+            # Refine Gaussian envelope (amp > 0, mu, sig > d_om) via Optimistix Levenberg–Marquardt
+            with jax.enable_x64():
+                om_j = jnp.asarray(om, dtype=jnp.float64)
+                A_j = jnp.asarray(A, dtype=jnp.float64)
+                p0 = jnp.array([math.log(max(amp, 1e-15)), mu, math.log(max(sig - d_om, 1e-12))], dtype=jnp.float64)
+
+                def _gauss_res(params, _args):
+                    a_p = jnp.exp(params[0])
+                    m_p = params[1]
+                    s_p = d_om + jnp.exp(params[2])
+                    z = (om_j - m_p) / s_p
+                    return a_p * jnp.exp(-0.5 * z * z) - A_j
+
+                sol = optx.least_squares(
+                    _gauss_res,
+                    optx.LevenbergMarquardt(rtol=1e-8, atol=1e-8),
+                    p0,
+                    max_steps=64,
+                    throw=False,
+                )
+                p_fit = np.asarray(sol.value, dtype=np.float64)
+                a_f, m_f, s_f = math.exp(float(p_fit[0])), float(p_fit[1]), d_om + math.exp(float(p_fit[2]))
+            A_gauss = a_f * np.exp(-0.5 * ((om - m_f) / s_f) ** 2)
         else:
             A_gauss = np.zeros_like(A)
     else:

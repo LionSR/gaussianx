@@ -33,8 +33,9 @@ from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
+import lineax as lx
+import optax
 from jax import Array
-from jax.scipy.sparse.linalg import gmres
 
 from ..dynamics import max_abs
 from ..geometry.tangent import real_chart
@@ -48,10 +49,6 @@ from .low_rank import (
     bh_woodbury_susceptibility,
 )
 from .tangent import Linearization, linearize as _dense_linearize
-
-
-def _norm(tree):
-    return jnp.sqrt(sum(jnp.vdot(a, a).real for a in jax.tree.leaves(tree)))
 
 
 def implicit_jvp(
@@ -77,21 +74,26 @@ def implicit_jvp(
     def matvec(v):
         return push(v, zero)
 
-    dx, info = gmres(
-        matvec,
+    scale = optax.tree.norm(rhs)
+    safe_scale = jnp.where(scale == 0, 1.0, scale)
+    op = lx.FunctionLinearOperator(matvec, jax.eval_shape(lambda: rhs))
+    sol = lx.linear_solve(
+        op,
         rhs,
-        tol=tol / 10,
-        restart=restart,
-        maxiter=maxiter,
-        solve_method="incremental",
+        solver=lx.GMRES(
+            rtol=tol / 10,
+            atol=(tol / 10) * safe_scale,
+            restart=restart,
+            max_steps=maxiter + 1,
+        ),
+        throw=False,
     )
-    error = _norm(jax.tree.map(jnp.subtract, matvec(dx), rhs))
-    scale = _norm(rhs)
-    relative = error / jnp.where(scale == 0, 1, scale)
+    dx = sol.value
+    error = optax.tree.norm(jax.tree.map(jnp.subtract, matvec(dx), rhs))
+    relative = error / safe_scale
     root_error = max_abs(value)
     converged = (
-        (info == 0)
-        & (root_error <= root_tol)
+        (root_error <= root_tol)
         & jnp.isfinite(max_abs((x, p, dp, dx, root_error, scale, error)))
         & (error <= tol * scale)
     )
@@ -191,7 +193,6 @@ def flow_susceptibility(
     z: Array,
     *,
     h0: float | Array = 0.0,
-    rtol: float = 1e-10,
 ) -> Array:
     r"""Compute $\chi(z) = \partial_h m + D_x m\, (-i z I - D_x X)^{-1}\, \partial_h X$ for any resolved flow $X(x, h)$.
 
