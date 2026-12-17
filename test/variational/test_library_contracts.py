@@ -542,3 +542,11 @@ def test_layer0_gaussian_does_not_reimplement_dense_fock_builders():
                 if any(node.name.startswith(pref) for pref in forbidden_prefixes):
                     offenders.append(f"{rel}:{node.lineno} defines {node.name}")
     assert not offenders, f"Dense Fock helpers leaked into Layer-0 gaussian/: {offenders}"
+
+
+def test_tn_delegates_mps_and_dmrg_to_quimb():
+    """`gaussianx.tn` bridges to `quimb.tensor` and must not reimplement MPS/MPO containers or DMRG."""
+    for forbidden in ("mps.py", "dmrg.py"):
+        assert not (SRC_ROOT / "tn" / forbidden).exists(), (
+            f"src/gaussianx/tn/{forbidden} must not exist; delegate MPS/MPO/DMRG2 to quimb.tensor."
+        )
