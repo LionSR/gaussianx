@@ -134,12 +134,12 @@ def _safe_dt(lam: float, *, cap: float = 0.00022) -> float:
     return float(min(cap, 0.113 / max(lam, 1e-6)))
 
 
-def compute_all_data() -> dict:
+def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
     """Run all FlowNGS simulations and write the 4 benchmark CSVs."""
     t_start = time.perf_counter()
     with jax.enable_x64():
-        print("[1/5] Building 87Rb(87s) radial Rydberg bath (N_b = 28, N_grid = 900)...")
-        bath = bk.build_rydberg_bath(n_modes=28, n_grid=900)
+        print(f"[1/5] Building 87Rb(87s) radial Rydberg bath (N_b = {n_modes}, N_grid = {n_grid})...")
+        bath = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid)
         eb_mean = np.asarray(bath.bound_energies_mean)
         print(f"      V_mean bound states nu=1,2,3 [kHz]: {np.round(eb_mean[:3], 2)} (paper: -21.5, -13.1, -3.8)")
 
@@ -1081,12 +1081,18 @@ def render_figures():
 
 
 def main():
+    global OUT_DIR
     parser = argparse.ArgumentParser(description="Reproduce 1905.08523 & 1905.09615 with FlowNGS.")
     parser.add_argument("--plot-only", action="store_true", help="Re-render PDFs from existing CSVs.")
+    parser.add_argument("--n-modes", type=int, default=28, help="Number of radial Rydberg modes N_b (paper: 80).")
+    parser.add_argument("--n-grid", type=int, default=900, help="Radial DVR grid points (default: 900; use 1600 for N_b=80).")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR, help="Output directory.")
     args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     if not args.plot_only:
-        summary = compute_all_data()
+        summary = compute_all_data(n_modes=args.n_modes, n_grid=args.n_grid)
         print("\n=== SUMMARY ===")
         print(f"Total compute time: {summary['wall_s']:.1f}s")
         print("Bound states V_mean [kHz]:", [round(v, 2) for v in summary["bound_energies_mean"]])

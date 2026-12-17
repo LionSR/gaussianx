@@ -1,4 +1,4 @@
-"""Normalized Gaussian kernels in the common [X, P] = 2i position basis."""
+r"""Normalized Gaussian kernels in the common $[X, P] = 2i$ position basis."""
 
 from typing import NamedTuple
 
@@ -10,7 +10,7 @@ from jax.scipy.linalg import solve_triangular
 class PositionKernel(NamedTuple):
     """One fixed Gaussian factored once for many position pairs.
 
-    Use from_moments for a physical pure or mixed covariance. This is a
+    Use `from_moments` for a physical pure or mixed covariance. This is a
     derived quantity, not another variational parameterization. Recompute
     it inside the differentiated function if the moments change.
     """
@@ -20,11 +20,11 @@ class PositionKernel(NamedTuple):
 
     @classmethod
     def from_moments(cls, Delta_R: Array, Gamma_b: Array):
-        """Factor a single state in blocked (X,P) order. Use vmap over states."""
+        r"""Factor a single state in blocked $(X, P)$ order. Use `vmap` over states."""
         return cls(Delta_R, jnp.linalg.cholesky(Gamma_b))
 
     def log_element(self, x: Array, y: Array) -> Array:
-        """Complex log ⟨x|ρ|y⟩ for two vectors, with a continuous phase.
+        r"""Complex $\ln\langle x | \rho | y \rangle$ for two vectors, with a continuous phase.
 
         The conditional momentum mean and covariance follow from the three
         blocks of the Cholesky factor, without forming a matrix inverse.

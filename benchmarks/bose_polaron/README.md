@@ -2,11 +2,11 @@
 
 Reproduction of:
 1. **Christianen, Cirac & Schmidt**, *From Efimov physics to the Bose polaron using Gaussian states*, Phys. Rev. A **105**, 053302 (2022), [arXiv:2108.03175](https://arxiv.org/abs/2108.03175) (Table I and Figs. 2, 3, 4, 6, 7, 8, 9).
-2. **Christianen, Cirac & Schmidt**, *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075) (Sec. 6 analytical Landau model, Figs. 9, 10, 11, 12).
+2. **Christianen, Cirac & Schmidt**, *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075) (both Figs. 1–8 finite-range $V_{IB}+V_{BB}$ beyond-Bogoliubov CS/GS/DE comparison and Sec. 6 Figs. 9–12 analytical Landau model, plus the `paper_coverage.md §5` zero-density tangent-space equivalence proof).
 
-[Efimov & clusters script](efimov_and_clusters.py) · [Polaron phase maps & cuts script](polaron_phase_maps.py) · [Beyond-Bogoliubov phase script](beyond_bogoliubov_phase.py) · [Reusable library](../../src/flowngs/models/bose_polaron.py) · [Unit tests](../../test/variational/test_bose_polaron.py)
+[Efimov & clusters script](efimov_and_clusters.py) · [Polaron phase maps & cuts script](polaron_phase_maps.py) · [Beyond-Bogoliubov phase script](beyond_bogoliubov_phase.py) · [Full beyond-Bogoliubov CS/GS/DE script](bench_fig5_beyond_bogoliubov_full.py) · [Reusable library](../../src/flowngs/models/bose_polaron/) · [Unit tests](../../test/variational/test_bose_polaron.py)
 
-Figures: [Fig. 1 — Efimov & Clusters](fig1_efimov_and_clusters.pdf) · [Fig. 2 — Li–Cs Polaron Phase Map](fig2_polaron_phase_map.pdf) · [Fig. 3 — Cloud Cuts & Li–Na](fig3_polaron_cuts_and_lina.pdf) · [Fig. 4 — Beyond-Bogoliubov Phase Diagram](fig4_beyond_bogoliubov_phase.pdf)
+Figures: [Fig. 1 — Efimov & Clusters](fig1_efimov_and_clusters.pdf) · [Fig. 2 — Li–Cs Polaron Phase Map](fig2_polaron_phase_map.pdf) · [Fig. 3 — Cloud Cuts & Li–Na](fig3_polaron_cuts_and_lina.pdf) · [Fig. 4 — Beyond-Bogoliubov Phase Diagram](fig4_beyond_bogoliubov_phase.pdf) · [Fig. 5 — Full Beyond-Bogoliubov CS/GS/DE & Zero-Density Proof](fig5_beyond_bogoliubov_full.pdf)
 
 ## Run commands
 
@@ -23,7 +23,7 @@ Each plotting script also accepts `--plot-only` (for `efimov_and_clusters.py` an
 
 ## Reusable library primitives (`flowngs.models.bose_polaron`)
 
-All continuum physics and solvers live in pure JAX + NumPy inside [`src/flowngs/models/bose_polaron.py`](../../src/flowngs/models/bose_polaron.py) (zero SciPy/external solver dependencies):
+All continuum physics and solvers live in pure JAX + NumPy inside [`src/flowngs/models/bose_polaron/`](../../src/flowngs/models/bose_polaron/) (zero SciPy/external solver dependencies):
 
 - `SphericalMomentumGrid`: Gauss–Legendre, exponential log-mapped, and composite piecewise Gauss–Legendre radial grids on $[0, \Lambda]$ satisfying $\sum_i w_i = \Lambda$ to machine precision while resolving both IR healing-length ($k \sim 10^{-5}\Lambda$) and UV cutoff ($k \sim \Lambda$) scales.
 - `SphericalBosePolaron`: spherical-wave block-diagonal Bogoliubov + quartic Lee–Low–Pines recoil Hamiltonian (`2108.03175` Eq. (5) & Apps. A–C) with exact `energy`, `energy_components`, AD-verified analytic `fields` ($\eta, \mathcal{E}^{(l)}, \Delta^{(l)}$), `mean_field_benchmark`, `excitation_number`, `cluster_radius`, and overflow-free `quasiparticle_residue` / `quasiparticle_residue_from_xi`.
@@ -95,3 +95,12 @@ Data: [`fig4_beyond_bogoliubov.csv`](fig4_beyond_bogoliubov.csv) · Figure: [`fi
 - **Fig. 10 ($L_U = 4.5\sqrt{\sigma_g}$):** distinct double-well first-order landscape at $a_B/L_U = 0.7$ ($a_{\mathrm{eff},-}(U) = -14.52$), critical inflection at $a_B/L_U = 0.9$ ($-16.40$), and smooth single-well crossover at $a_B/L_U = 1.1$ ($-21.31$).
 - **Fig. 11 (Li–Cs, $n_0\sigma_g^{3/2} = 2.5\times 10^{-5}, L_U = 2\sqrt{\sigma_g}$):** first-order transition and polaronic instability lines terminate at the second-order critical endpoint $(a_B/L_U, \sqrt{\sigma_g} a_{\mathrm{eff}}^{-1}) = (0.837, -0.102)$ (matching `2306` Fig. 11's $\approx (0.85, -0.100)$), with the $a_{\mathrm{eff},-}(U)$ breakdown boundary crossing $-0.05$ at $a_B/L_U = 1.05$.
 - **Fig. 12 ($n_0\sigma_g^{3/2} = 1.25\times 10^{-5}, L_U = 2\sqrt{\sigma_g}$):** critical boundary $(a_B/L_U)_{\mathrm{crit}}$ decreases smoothly with impurity mass from `1.158` ($M/m = 0.020$) through `0.906` ($0.043$), `0.602` ($0.104$), and `0.285` ($0.311$) to `0.074` ($1.04$), matching `2306` Fig. 12.
+
+---
+
+### Fig. 5 — Full Finite-Range Beyond-Bogoliubov CS / GS / DE & Zero-Density Tangent Equivalence (`2306.09075` Figs. 1–8 & `paper_coverage.md §5`)
+
+Data: [`fig5_beyond_bogoliubov_curves.csv`](fig5_beyond_bogoliubov_curves.csv), [`fig5_beyond_bogoliubov_profiles.csv`](fig5_beyond_bogoliubov_profiles.csv), [`fig5_zero_density_tangent.csv`](fig5_zero_density_tangent.csv) · Figure: [`fig5_beyond_bogoliubov_full.pdf`](fig5_beyond_bogoliubov_full.pdf) · Full resolution `n_grid=64, l_max=3` (`tqog01` `7991640`, 215.75 s).
+
+- **Finite-range `BeyondBogoliubovBosePolaron` (`V_IB + V_BB`):** analytic fields match `jax.grad` to `<= 1.14e-13`; reproduces the discontinuous first-order instability jump at $a_B n_0^{1/3} = 0.032$ ($a_B = 1.5$), smooth crossover at $a_B n_0^{1/3} = 0.058$ ($a_B = 2.7$) and equal mass ($M/m=1$, unitarity $E/E_n$: CS `-0.774`, GS `-0.785`, DE `-0.858`), quasiparticle residue $Z$, excess bosons $\Delta N$, and real-space bath density profiles $\rho(r)/n_0$.
+- **Zero-density tangent equivalence (`verify_zero_density_tangent_equivalence`):** proves numerically that at $n_0 = 0$ the Gaussian tangent space $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$ reproduces exact 1- and 2-boson dynamics and eigenfrequencies (`freq_err = 1.421e-14`, `weight_err = (3.886e-16, 1.249e-15)`, `surv_err_G <= 3.808e-14`, `pair_weight = 1.000000000000`), while coherent-state tangents miss the $\mathcal{H}_2$ pair sector identically (`pair_weight = 0.000000000000`).

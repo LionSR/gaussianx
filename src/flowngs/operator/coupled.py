@@ -28,7 +28,7 @@ class SpinBoson(NamedTuple):
 
 
 class Polaron(NamedTuple):
-    """Single-electron LLP sector. ssh=False gives the Holstein vertex."""
+    """Single-electron LLP sector. `ssh=False` gives the Holstein vertex."""
 
     k: float
     g: float
@@ -45,10 +45,13 @@ class Polaron(NamedTuple):
 
 
 class DensityPhonon(NamedTuple):
-    """Arbitrary Hermitian hopping, real symmetric springs and density interaction.
+    r"""Arbitrary Hermitian hopping, real symmetric springs, and density interaction.
 
-    H = c† t c + (xᵀ K_x x + pᵀ K_p p)/4 + xᵀ B_x n + nᵀ V n/2 + constant.
-    One column per spin orbital; the zero point is included by default.
+    $$
+    H = c^\dagger t c + \tfrac{1}{4}(x^T K_x x + p^T K_p p) + x^T B_x n + \tfrac{1}{2} n^T V n + \text{const}.
+    $$
+
+    One column per spin orbital; the zero-point energy is included by default.
     """
 
     hopping: Array
@@ -68,7 +71,7 @@ class DensityPhonon(NamedTuple):
 
 
 class InFrame(NamedTuple):
-    """U† H U. The transformation belongs to the operator, not the optimizer."""
+    r"""Transformed operator $U^\dagger H U$; the transformation belongs to the operator, not the optimizer."""
 
     hamiltonian: object
     transformation: object

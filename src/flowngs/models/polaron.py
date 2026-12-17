@@ -1,8 +1,8 @@
-"""One electron in the LLP frame (1707.05902v1, Sec. III).
+r"""One electron in the Lee–Low–Pines (LLP) frame (`1707.05902v1`, Sec. III).
 
-Single sector; vmap over sectors if needed. Blocked x,p of *momentum*
-oscillators, q=2π arange(N)/N. Positive t0 means hopping -t0. Energies
-exclude phonon zero point. Use x64 for variational work.
+Single sector; `vmap` over sectors if needed. Blocked $(x, p)$ of *momentum*
+oscillators, $q_m = 2\pi m / N$ ($m = 0, \dots, N-1$). Positive $t_0$ means hopping $-t_0$.
+Energies exclude phonon zero point. Use `x64` for variational work.
 """
 
 from math import isqrt
@@ -18,11 +18,11 @@ from ..vqs import BosonGaussian
 
 
 def _winding(G: Array, D: Array) -> Array:
-    """Continuous phase of det[I+(G−I)D] via a real symmetric problem.
+    r"""Continuous phase of $\det[I + (G - I)D]$ via a real symmetric problem.
 
-    Drop q=0 (identity column). On the active modes D⁻¹=I+iB, so the
-    determinant is det(G+iB)/det(I+iB). With G=LLᵀ, sum arctan of the
-    eigenvalues of L⁻¹ B L⁻ᵀ. This avoids a nonsymmetric eigensolve which
+    Drop $q = 0$ (identity column). On the active modes $D^{-1} = I + iB$, so the
+    determinant is $\det(G + iB)/\det(I + iB)$. With $G = L L^{\mathsf{T}}$, sum $\arctan$ of the
+    eigenvalues of $L^{-1} B L^{-\mathsf{T}}$. This avoids a nonsymmetric eigensolve which
     can fall back to host LAPACK on GPU. Only the winding is needed for AD.
     """
     active = D != 0
@@ -94,20 +94,20 @@ def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
 def energy(
     Delta_R: Array, Gamma_b: Array | None, k, g, ssh=False, omega=0.5, t0=1.0
 ) -> Array:
-    """Holstein (56) or SSH (51). Gamma_b=None denotes the coherent chart."""
+    """Holstein (Eq. 56) or SSH (Eq. 51). `Gamma_b=None` denotes the coherent chart."""
     if Gamma_b is not None:
         Gamma_b = (Gamma_b + Gamma_b.T) / 2
     return _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
 
 
 def fields(Delta_R: Array, Gamma_b: Array, *args, **kwargs):
-    """Return E, h_Delta=2∂E/∂Delta_R, h_b=4∂E/∂Gamma_b for E28/E29."""
+    r"""Return $E$, $h_\Delta = 2\,\partial E/\partial\Delta_R$, $h_b = 4\,\partial E/\partial\Gamma_b$ for Eqs. (E28)–(E29)."""
     E, (d, H) = jax.value_and_grad(energy, (0, 1))(Delta_R, Gamma_b, *args, **kwargs)
     return E, 2 * d, 4 * H
 
 
 def residue(Delta_R: Array, Gamma_b: Array) -> Array:
-    """Bare electron probability Z_k (61), not the amplitude."""
+    """Bare electron probability $Z_k$ (Eq. 61), not the amplitude."""
     M = (Gamma_b + jnp.eye(Delta_R.size)) / 2
     return jnp.exp(
         -Delta_R @ jnp.linalg.solve(M, Delta_R) / 4 - jnp.linalg.slogdet(M)[1] / 2
@@ -115,7 +115,7 @@ def residue(Delta_R: Array, Gamma_b: Array) -> Array:
 
 
 def cloud(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array]:
-    """Conditional real-space moments (63–65) at d=0,...,N-1 modulo N."""
+    r"""Conditional real-space moments (Eqs. 63–65) at $d = 0, \dots, N-1 \pmod N$."""
 
     def rotate(a):
         x, p = jnp.split(a, 2, axis=0)
@@ -127,7 +127,7 @@ def cloud(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array]:
 
 
 def stationary_seed(n: int, *, atomic_g=0.0, omega=0.5) -> Array:
-    """Vacuum chart coordinates, or the t₀=0 Holstein minimum at atomic_g."""
+    """Vacuum chart coordinates, or the $t_0 = 0$ Holstein minimum at `atomic_g`."""
     if n < 1:
         raise ValueError("Expected at least one phonon mode.")
     d = -2 * atomic_g / (omega * jnp.sqrt(n))
@@ -135,11 +135,11 @@ def stationary_seed(n: int, *, atomic_g=0.0, omega=0.5) -> Array:
 
 
 def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
-    """Pure real wavefunction chart (SSH after a π/2 oscillator rotation).
+    r"""Pure real wavefunction chart (SSH after a $\pi/2$ oscillator rotation).
 
-    Pack N means then row-major lower triangle of L (log diagonal).
-    The active covariance C=L Lᵀ is dense, its conjugate C⁻¹. Active
-    quadrature is x for Holstein and p for SSH. No mixed xp block here.
+    Pack $N$ means then the row-major lower triangle of $L$ (log diagonal).
+    The active covariance $C = L L^{\mathsf{T}}$ is dense, with conjugate $C^{-1}$. Active
+    quadrature is $x$ for Holstein and $p$ for SSH. No mixed $x\text{--}p$ block here.
     """
     n = (isqrt(9 + 8 * params.size) - 3) // 2
     if params.ndim != 1 or n < 1 or n * (n + 3) // 2 != params.size:
@@ -159,7 +159,7 @@ def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
 
 
 def stationary_energy(params: Array, k, g, ssh=False, omega=0.5, t0=1.0) -> Array:
-    """Efficient pure-state objective for stationary_state parameters."""
+    """Efficient pure-state objective for `stationary_state` parameters."""
     # Always put the active coordinates first inside the fast path.
     d, G = stationary_state(params)
     return _energy(d, G, k, g, ssh, omega, t0, real_chart=True)
@@ -173,13 +173,14 @@ stationary_hessian = jax.jit(jax.hessian(stationary_energy))
 
 
 def weak_coupling(k, g, n: int, ssh=False, omega=0.5, t0=1.0) -> tuple[Array, Array]:
-    """Second-order Rayleigh–Schrödinger energy and residue on an n-site ring.
+    r"""Second-order Rayleigh–Schrödinger energy and residue on an $n$-site ring.
 
-    One-phonon states only: E = ε_k − Σ_q |M_q|²/Δ_q, Z = 1 − Σ_q |M_q|²/Δ_q²
-    with ε_k = −2t₀ cos k, Δ_q = ω + ε_{k−q} − ε_k and |M_q|² = g²/n
-    (Holstein) or 4g²[sin(k−q) − sin k]²/n (SSH). Meaningful only below the
-    one-phonon threshold, where every Δ_q is positive. A coherent LLP state
-    has the same O(g²) terms; squeezing enters at O(g⁴).
+    One-phonon states only:
+    $E = \varepsilon_k - \sum_q |M_q|^2/\Delta_q$, $Z = 1 - \sum_q |M_q|^2/\Delta_q^2$,
+    with $\varepsilon_k = -2t_0 \cos k$, $\Delta_q = \omega + \varepsilon_{k-q} - \varepsilon_k$,
+    and $|M_q|^2 = g^2/n$ (Holstein) or $4g^2[\sin(k - q) - \sin k]^2/n$ (SSH).
+    Meaningful only below the one-phonon threshold, where every $\Delta_q > 0$.
+    A coherent LLP state has the same $O(g^2)$ terms; squeezing enters at $O(g^4)$.
     """
     q = 2 * jnp.pi * jnp.arange(n) / n
     gap = omega + 2 * t0 * (jnp.cos(k) - jnp.cos(k - q))
@@ -188,13 +189,13 @@ def weak_coupling(k, g, n: int, ssh=False, omega=0.5, t0=1.0) -> tuple[Array, Ar
 
 
 def strong_coupling(k, g, omega=0.5, t0=1.0) -> tuple[Array, Array, Array]:
-    """Holstein expansion about t₀ = 0: (first-order E, second-order E, Z).
+    r"""Holstein expansion about $t_0 = 0$: `(first_order_E, second_order_E, Z)`.
 
-    With S = (g/ω)² and F(x) = Σ_{m≥1} xᵐ/(m·m!) = Ei(x) − γ − ln x,
-    E₁ = −Sω − 2t₀e⁻ˢ cos k is the Lang–Firsov band, also the energy of the
-    displaced on-site cloud inside the Gaussian LLP manifold, and
-    E₂ = E₁ − (2t₀²/ω) e⁻²ˢ [F(2S) + F(S) cos 2k] adds the virtual hops that
-    leave the cloud behind (→ −t₀²ω/g² at large S). Z = e⁻ˢ at zeroth order.
+    With $S = (g/\omega)^2$ and $F(x) = \sum_{m \ge 1} x^m/(m \cdot m!) = \operatorname{Ei}(x) - \gamma - \ln x$,
+    $E_1 = -S\omega - 2t_0 e^{-S} \cos k$ is the Lang–Firsov band (also the energy of the
+    displaced on-site cloud inside the Gaussian LLP manifold), and
+    $E_2 = E_1 - (2t_0^2/\omega) e^{-2S}[F(2S) + F(S)\cos 2k]$ adds the virtual hops that
+    leave the cloud behind ($\to -t_0^2\omega/g^2$ at large $S$). $Z = e^{-S}$ at zeroth order.
     """
     S = (g / omega) ** 2
 
@@ -221,7 +222,7 @@ class Diagnostics(NamedTuple):
 
 @jax.jit
 def diagnostics(state: BosonGaussian, H) -> Diagnostics:
-    """Test a pure Gaussian in the full LLP sector H (operator.Polaron).
+    """Test a pure Gaussian in the full LLP sector `H` (`operator.Polaron`).
 
     Project *before* reducing either equation to a norm. In particular,
     neither the conjugate mean nor the mixed covariance is fixed here.

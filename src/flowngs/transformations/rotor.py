@@ -4,10 +4,11 @@ import jax.numpy as jnp
 
 
 def forward(angle, log_scale):
-    """Return the lifted angle and elementwise log derivative at fixed log_scale.
+    r"""Return the lifted angle and elementwise log derivative at fixed `log_scale`.
 
-    For s = log_scale, tan(F_s(t)/2) = exp(s) tan(t/2). The odd lift obeys
-    F_s(t + 2π) = F_s(t) + 2π; the log derivative is periodic. Inputs broadcast.
+    For $s$ given by `log_scale`, $\tan(F_s(t)/2) = e^s \tan(t/2)$. The odd lift obeys
+    $F_s(t + 2\pi) = F_s(t) + 2\pi$; the log derivative is $2\pi$-periodic.
+    Inputs broadcast.
     """
     c, d = jnp.cos(angle / 2), jnp.sin(angle / 2)
     a, b = jnp.exp(-0.5 * log_scale), jnp.exp(0.5 * log_scale)

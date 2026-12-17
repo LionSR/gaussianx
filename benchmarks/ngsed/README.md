@@ -95,14 +95,14 @@ At $\omega = \infty$, exact $\mathrm{SO}(4)$ pseudospin symmetry locks $N(\pi,\p
 
 Data: [`fig2_hh_phase_diagram.csv`](fig2_hh_phase_diagram.csv) · Figure: [`fig2_hh_phase_diagram.pdf`](fig2_hh_phase_diagram.pdf).
 
-Evaluated on the closed-shell 8-site tilted APBC cluster ($\mathbf{A} = (\frac{\pi}{2}, 0)$):
+Evaluated on the closed-shell **10-site tilted PBC cluster** ($D_e = 63{,}504$, `tqog01` V100; `--lattice tilted_10 --bc pbc`):
 
 | Cut $(\omega, \lambda)$ | Anti-adiabatic $2\lambda$ | Actual crossing $u_c$ | Shift $u_c - 2\lambda$ | Non-local pairing peak $P_s - \langle n_d\rangle$ | Metallic gap peak $\Delta E/(Nt)$ |
 |:--|:--:|--:|--:|--:|--:|
-| $\omega = 5t,\ \lambda = 1$ | `2.0` | `1.673` | **`-0.327`** | `0.2581` ($u=0$) | `0.4629` ($u = 1.75$) |
-| $\omega = 5t,\ \lambda = 2$ | `4.0` | `3.467` | **`-0.533`** | `0.2571` ($u=0$) | `0.4265` ($u = 3.58$) |
-| $\omega = 5t,\ \lambda = 4$ | `8.0` | `7.316` | **`-0.684`** | **`0.1028`** (peaks at $u = 4.68$) | `0.3478` ($u = 7.55$) |
-| $\omega = t,\ \lambda = 2$ | `4.0` | `2.742` | **`-1.258`** | **`0.1452`** (peaks at $u = 1.93$) | `0.4060` ($u = 2.75$) |
+| $\omega = 5t,\ \lambda = 1$ | `2.0` | `1.749` | **`-0.251`** | `0.2901` ($u=0$) | `0.1811` ($u = 1.75$) |
+| $\omega = 5t,\ \lambda = 2$ | `4.0` | `3.592` | **`-0.408`** | `0.2508` ($u=0.65$) | `0.1632` ($u = 3.58$) |
+| $\omega = 5t,\ \lambda = 4$ | `8.0` | `7.472` | **`-0.528`** | **`0.0809`** (peaks at $u = 5.91$) | `0.1362` ($u = 7.55$) |
+| $\omega = t,\ \lambda = 2$ | `4.0` | `3.000` | **`-1.000`** | **`0.1029`** (peaks at $u = 3.03$) | `0.1545` ($u = 3.03$) |
 
 Panel (d) shows that finite-$\mathbf{q}$ screening drops well below the anti-adiabatic value $g/\omega$ (e.g., $\lambda_{(\pi,0)}/(g/\omega) \approx 0.27$ at $\omega = t, \lambda = 2$, boosting $U_{\mathrm{eff}}(\mathbf{q})$ by $+2.14\,t$ above $U - 2\lambda t$), directly explaining why the AFM–CDW boundary shifts strictly below $u = 2\lambda$ and shifts further at lower $\omega$.
 
@@ -110,19 +110,19 @@ Panel (d) shows that finite-$\mathbf{q}$ screening drops well below the anti-adi
 
 Data: [`fig3_td_ngsed_pump.csv`](fig3_td_ngsed_pump.csv) · Figure: [`fig3_td_ngsed_pump.pdf`](fig3_td_ngsed_pump.pdf).
 
-- **Panel (a) Exact `2101.03495` Fig. 5 benchmark (8-site tilted half-filled, $U = 8t, \omega_0 = 5t, g = t, A_0 = 0.4, \Omega = 5t, \sigma = 2.5$):**
-  - Spin order $S(\pi,\pi)$ transiently drops from `3.558` to `2.936` ($\Delta S = -0.622$) during the pulse while $P^{(d)}$ oscillates up from `1.294` to `1.356` and $P^{(s)}$ from `0.066` to `0.082`.
-  - Undriven ($A_0 = 0$) $U = 6 \to 8$ quench on the same 8-site cluster conserves energy to **`max |ΔE|/N = 8.17e-10`**.
-  - On $2\times 2$ at the exact same Fig. 5 parameters, TD-NGSED matches exact coupled electron–phonon Fock ED across the full pulse to **`max |ΔS(π,π)| = 1.74e-4`** and **`max |ΔP^(d)| = 7.11e-4`**.
-- **Panels (b)–(d) Light-driven doped 8-site cluster ($N_\uparrow = N_\downarrow = 3, U = 2t, \omega_0 = t, \lambda = 2.60$ [$g = \sqrt{2.6}t$], $\sigma = 2.5$):**
+- **Panel (a) `2101.03495` Fig. 5 benchmark (10-site tilted half-filled, $D_e = 63{,}504$, `tqog01` V100, $U = 8t, \omega_0 = 5t, g = t, A_0 = 0.4, \Omega = 5t, \sigma = 2.5$):**
+  - Spin order $S(\pi,\pi)$ starts at `3.86` and transiently drops by $\Delta S_{\min} = -1.582$ during the pulse while $P^{(d)}$ oscillates from `1.193` ($\Delta P^{(d)}_{\min} = -0.358$) and $P^{(s)}$ rises slightly from `0.091` ($+0.042$).
+  - Undriven ($A_0 = 0$) $U = 6 \to 8$ quench conserves energy to **`max |ΔE|/N = 5.4e-10`**.
+  - On $2\times 2$ at the exact same Fig. 5 parameters, TD-NGSED matches exact coupled electron–phonon Fock ED across the full pulse to **`max |ΔS(π,π)| = 1.74e-4`**.
+- **Panels (b)–(d) Light-driven doped 10-site cluster ($N_\uparrow = N_\downarrow = 4, U = 2t, \omega_0 = t, \lambda = 2.60$ [$g = \sqrt{2.6}t$], $\sigma = 2.5$):**
 
 | Pump $(A_0, \Omega)$ | $N(\pi,\pi)$ (`t = -7.5` $\to$ min) | Dressed $P^{(d)}$ (`t = -7.5` $\to$ max) | Correlation length $\xi_d$ (`t = -7.5` $\to$ min) |
-|:--|--:|--:|--:|
-| $A_0 = 0.2,\ \Omega = 4t$ | `2.992 -> 2.743` (`-8.3%`) | `0.084 -> 0.102` (`+22%`) | `0.450 -> 0.445` |
-| **$A_0 = 0.5,\ \Omega = 4t$ (resonant)** | **`2.992 -> 1.745` (`-41.7%`)** | **`0.084 -> 0.179` (`+113%`)** | **`0.450 -> 0.431`** |
-| $A_0 = 0.8,\ \Omega = 4t$ | `2.992 -> 1.660` (`-44.5%`) | `0.084 -> 0.173` (`+106%`) | **`0.450 -> 0.416`** |
-| $A_0 = 0.5,\ \Omega = 2t$ (sub-gap) | `2.992 -> 2.569` (`-14.1%`) | `0.084 -> 0.114` (`+36%`) | `0.450 -> 0.433` |
-| $A_0 = 0.5,\ \Omega = 8t$ (above-band) | `2.992 -> 2.618` (`-12.5%`) | `0.084 -> 0.106` (`+26%`) | `0.450 -> 0.448` |
+|:--|:--|--:|--:|
+| $A_0 = 0.2,\ \Omega = 4t$ | `4.134 -> 2.994` (`-27.6%`) | `0.112 -> 0.182` (`+62%`) | `0.370 -> 0.350` |
+| **$A_0 = 0.5,\ \Omega = 4t$ (resonant)** | **`4.134 -> 1.530` (`-63.0%`)** | **`0.112 -> 0.253` (`+126%`)** | **`0.370 -> 0.339`** |
+| $A_0 = 0.8,\ \Omega = 4t$ | `4.134 -> 2.049` (`-50.4%`) | `0.112 -> 0.233` (`+108%`) | `0.370 -> 0.335` |
+| $A_0 = 0.5,\ \Omega = 2t$ (sub-gap) | `4.134 -> 1.815` (`-56.1%`) | `0.112 -> 0.224` (`+100%`) | **`0.370 -> 0.319`** |
+| $A_0 = 0.5,\ \Omega = 8t$ (above-band) | `4.134 -> 4.021` (`-2.7%`) | `0.112 -> 0.118` (`+5%`) | `0.370 -> 0.352` |
 
 Resonant driving at $\Omega = 4t$ melts over 40% of the competing CDW order and more than doubles dressed $d$-wave pairing $P^{(d)}(t)$ (while bare $P^{(d)}$ surges from `0.038` to `0.16` as the polaron cloud partially unbinds), yet simultaneously pumps finite-momentum pair fluctuations $P^{(d)}(\delta\mathbf{k})$ at the same or faster rate than $\mathbf{k}=0$, suppressing spatial phase coherence $\xi_d(t)$ — directly reproducing the central fluctuating-superconductivity mechanism of `2101.03495`.
 

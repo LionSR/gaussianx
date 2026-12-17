@@ -1,18 +1,20 @@
-"""O(N) 3-moment pure + thermal Woodbury resolvent & BdG Lanczos for Bose–Hubbard (1907.04837).
+r"""$\mathcal{O}(N)$ 3-moment pure and thermal Woodbury resolvent and BdG Lanczos for Bose–Hubbard (1907.04837).
 
 Linearizes the real-space Bose–Hubbard Gaussian TDVP equations around any homogeneous
-d-dimensional `BlochBosonGaussian` state (pure T = 0 OR thermal T > 0, superfluid OR
-normal phase) in a fixed momentum sector k without ever forming an N × N matrix.
+$d$-dimensional `BlochBosonGaussian` state (pure $T = 0$ or thermal $T > 0$, superfluid or
+normal phase) in a fixed momentum sector $k$ without ever forming an $N \times N$ matrix.
 
 Key unification:
-  - Symplectic diagonalization S_p = diag(s_p, s_p^{-1}) (s_p = u_p + v_p) and unitary
-    rotation W = [[1, 1], [-i, i]] / √2 decouple the 4 covariance channels at every
-    momentum pair (p, k - p) into BOTH pair-creation poles ±(E_p + E_{k-p}) (weight
-    ν_p + ν_{k-p}) AND thermal Landau scattering poles ±(E_p - E_{k-p}) (weight
-    ν_{k-p} - ν_p, vanishing identically at T = 0).
-  - Eliminating the 3 local onsite interaction moments (V̄_xx, V̄_pp, V̄_xp) together
-    with the 2 condensate quadratures (u_x, u_p) produces ONE 5 × 5 augmented linear
-    system with zero spurious bare-condensate poles and strictly O(N) time & memory.
+
+- Symplectic diagonalization $S_p = \operatorname{diag}(s_p, s_p^{-1})$ ($s_p = u_p + v_p$)
+  and unitary rotation $W = \tfrac{1}{\sqrt{2}}\begin{pmatrix} 1 & 1 \\ -i & i \end{pmatrix}$
+  decouple the four covariance channels at every momentum pair $(p, k - p)$ into both
+  pair-creation poles $\pm(E_p + E_{k-p})$ (weight $\nu_p + \nu_{k-p}$) and thermal Landau
+  scattering poles $\pm(E_p - E_{k-p})$ (weight $\nu_{k-p} - \nu_p$, vanishing identically
+  at $T = 0$).
+- Eliminating the three local onsite interaction moments $(\bar{V}_{xx}, \bar{V}_{pp}, \bar{V}_{xp})$
+  together with the two condensate quadratures $(u_x, u_p)$ produces one $5 \times 5$ augmented
+  linear system with zero spurious bare-condensate poles and strictly $\mathcal{O}(N)$ time and memory.
 """
 
 from dataclasses import dataclass
@@ -30,7 +32,7 @@ from ..vqs.bloch_boson import BlochBosonGaussian
 
 @dataclass(frozen=True, slots=True)
 class MomentumSector:
-    """Tag selecting a momentum-k tangent sector for homogeneous `BlochBosonGaussian` states."""
+    r"""Tag selecting a momentum-$k$ tangent sector for homogeneous `BlochBosonGaussian` states."""
 
     k: tuple[int, ...]
 
@@ -51,7 +53,7 @@ def _normalize_k(k: int | tuple[int, ...] | MomentumSector, shape: tuple[int, ..
 
 
 def _reflect_shift(arr_flat: Array, shape: tuple[int, ...], k_tuple: tuple[int, ...]) -> Array:
-    """Return arr evaluated at q = (k - p) mod shape along all axes, flattened."""
+    r"""Return `arr_flat` evaluated at $q = (k - p) \bmod \text{shape}$ along all axes, flattened."""
     out = arr_flat.reshape(shape)
     for ax, (L, ki) in enumerate(zip(shape, k_tuple)):
         idx = (ki - jnp.arange(L)) % L
@@ -73,16 +75,18 @@ def bh_probe_fields(
     *,
     J: float = 1.0,
 ) -> tuple[Array, Array]:
-    """Return momentum-k quadrature fields `(f_B, F_B)` for standard Bose–Hubbard probes.
+    r"""Return momentum-$k$ quadrature fields `(f_B, F_B)` for standard Bose–Hubbard probes.
 
-    Conventions (for real-space probe B_k = N^{-1/2} ∑_r e^{i k·r} Ô_r):
-      - `f_B`: shape `(2,)` condensate quadrature field h^B_Δ(k)
-      - `F_B`: shape `(2, 2)` (p-independent) or `(N, 2, 2)` covariance quadrature field h^B_b(p, k - p)
+    Conventions (for real-space probe $B_k = N^{-1/2} \sum_r e^{i k \cdot r} \hat{O}_r$):
 
-    Supported `kind`:
-      - `"density"`: n̂_k = N^{-1/2} ∑_r e^{i k·r} b_r† b_r
-      - `"kinetic"`: T̂_k = N^{-1/2} ∑_p ½(ε₀(p) + ε₀(k - p)) b_{p-k}† b_p (lattice modulation)
-      - `"x"`, `"p"`, `"b"`, `"bdag"`: single-particle quadrature/ladder probes
+    - `f_B`: shape `(2,)` condensate quadrature field $h_\Delta^B(k)$.
+    - `F_B`: shape `(2, 2)` ($p$-independent) or `(N, 2, 2)` covariance quadrature field $h_b^B(p, k - p)$.
+
+    Supported `kind` values:
+
+    - `"density"`: $\hat{n}_k = N^{-1/2} \sum_r e^{i k \cdot r}\, b_r^\dagger b_r$.
+    - `"kinetic"`: $\hat{T}_k = N^{-1/2} \sum_p \tfrac{1}{2}\bigl(\varepsilon_0(p) + \varepsilon_0(k - p)\bigr)\, b_{p-k}^\dagger b_p$ (lattice modulation).
+    - `"x"`, `"p"`, `"b"`, `"bdag"`: single-particle quadrature and ladder probes.
     """
     shape = state.shape
     k_tuple = _normalize_k(k, shape)
@@ -126,15 +130,16 @@ def _bare_cov_action(
     sp_inv_sq: Array,
     inv_sp_sq_cross: Array,
 ) -> Array:
-    """Apply bare momentum-pair covariance resolvent L_p(z)[H_p] for a batch of frequencies z.
+    r"""Apply bare momentum-pair covariance resolvent $L_p(z)[H_p]$ for a batch of frequencies $z$.
 
     Shapes:
-      H_p: (..., N, 2, 2) or (..., 1, 2, 2)
-      gp, hp, gm, hm: (M_z, N)
-      s-factors: (N,)
-        sp_sq = s_p * s_q, inv_sp_sq = 1 / (s_p * s_q),
-        sp_inv_sq = s_p / s_q, inv_sp_sq_cross = s_q / s_p.
-    Returns V_p with shape (..., M_z, N, 2, 2).
+
+    - `H_p`: `(..., N, 2, 2)` or `(..., 1, 2, 2)`.
+    - `gp`, `hp`, `gm`, `hm`: `(M_z, N)`.
+    - $s$-factors of shape `(N,)`: `sp_sq` $= s_p s_q$, `inv_sp_sq` $= 1 / (s_p s_q)$,
+      `sp_inv_sq` $= s_p / s_q$, `inv_sp_sq_cross` $= s_q / s_p$.
+
+    Returns $V_p$ with shape `(..., M_z, N, 2, 2)`.
     """
     # Transform H_p -> H_tilde = S_p^T H_p S_q:
     # a = sp_sq * H_xx, d = inv_sp_sq * H_pp, b = sp_inv_sq * H_xp, c = inv_sp_sq_cross * H_px
@@ -184,7 +189,7 @@ def _pair_kernels(
     *,
     is_pure: bool,
 ) -> tuple[Array, Array, Array, Array]:
-    """Compute (g_+, h_+, g_-, h_-) of shape (M_z, N) for a chunk of complex frequencies."""
+    r"""Compute $(g_+, h_+, g_-, h_-)$ of shape `(M_z, N)` for a chunk of complex frequencies."""
     z_col = z_chunk[:, None]  # (M_z, 1)
     Ep_plus_Eq = (E_p + E_q)[None, :]  # (1, N)
     nu_plus = (nu_p + nu_q)[None, :]
@@ -232,7 +237,7 @@ def _assemble_5x5_blocks(
     U: Array,
     x0: Array,
 ) -> tuple[Array, Array, Array]:
-    """Assemble batched 5×5 secular matrix M_k(z), plus coupling matrices C_u (3, 2) and C_V (3, 3)."""
+    r"""Assemble batched $5 \times 5$ secular matrix $M_k(z)$, plus coupling matrices $C_u$ of shape `(3, 2)` and $C_V$ of shape `(3, 3)`."""
     M_z = z_chunk.shape[0]
     cdtype = Pi_k.dtype
 
@@ -266,10 +271,10 @@ def bh_secular_matrix(
     is_pure: bool | None = None,
     freq_chunk: int = 16,
 ) -> Array:
-    """Return exact 5 × 5 augmented secular matrix M_k(z) for collective modes at momentum k.
+    r"""Return exact $5 \times 5$ augmented secular matrix $M_k(z)$ for collective modes at momentum $k$.
 
-    Collectively dressed modes satisfy det M_k(z) = 0 with NO spurious bare condensate
-    poles (at z = ±E_k) and covering BOTH pure (T = 0) pair creation and thermal (T > 0)
+    Collectively dressed modes satisfy $\det M_k(z) = 0$ with no spurious bare condensate
+    poles (at $z = \pm E_k$) and cover both pure ($T = 0$) pair-creation and thermal ($T > 0$)
     Landau scattering channels.
     """
     k_tuple = _normalize_k(k, state.shape)
@@ -328,7 +333,7 @@ def _fast_secular_det_fn(
     *,
     is_pure: bool,
 ):
-    """Build O(N) vectorized real evaluator for Re det M_k(ω) matching `bh_secular_matrix` to ~1e-15."""
+    r"""Build $\mathcal{O}(N)$ vectorized real evaluator for $\operatorname{Re} \det M_k(\omega)$ matching `bh_secular_matrix` to $\sim 10^{-15}$."""
     shape = state.shape
     N = state.n_sites
     x0 = 2.0 * float(state.beta0) / math.sqrt(N)
@@ -449,7 +454,7 @@ def _fast_secular_det_fn(
 
 
 def _refine_bracket(fn, lo: float, hi: float, flo: float, fhi: float, tol: float) -> float:
-    """Robust Brent/bisection root refinement on a verified sign-change bracket [lo, hi]."""
+    r"""Robust Brent/bisection root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$."""
     a, b, fa, fb = lo, hi, flo, fhi
     if fa == 0.0:
         return a
@@ -477,7 +482,7 @@ def _refine_bracket(fn, lo: float, hi: float, flo: float, fhi: float, tol: float
 
 
 def _find_bracket_root(fn, lo: float, hi: float, tol: float, *, pick: str = "first") -> float | None:
-    """Scan an open pole-free interval (lo, hi) with multi-scale endpoint clustering and refine root."""
+    r"""Scan an open pole-free interval $(\text{lo}, \text{hi})$ with multi-scale endpoint clustering and refine root."""
     span = hi - lo
     if span <= 1e-13 * (1.0 + abs(lo)):
         return None
@@ -515,18 +520,20 @@ def bh_isolated_modes(
     is_pure: bool = True,
     tol: float = 1e-13,
 ) -> dict[str, float | None]:
-    """Find isolated collective modes of `det M_k(ω) = 0` below & above the 2-particle continuum.
+    r"""Find isolated collective modes of $\det M_k(\omega) = 0$ below and above the two-particle continuum.
 
-    Uses the exact 5 × 5 augmented secular matrix (`bh_secular_matrix`, zero bare condensate
-    poles) via O(N) bracketed root search — millisecond runtime even in 3D at 41³ = 68,921 sites.
+    Uses the exact $5 \times 5$ augmented secular matrix (`bh_secular_matrix`, zero bare condensate
+    poles) via $\mathcal{O}(N)$ bracketed root search — millisecond runtime even in 3D at
+    $41^3 = 68{,}921$ sites.
 
     Returns a dict with:
-      - `omega_G`: isolated Goldstone / below-continuum mode (0.0 at k = 0 superfluid, or `None` if merged)
-      - `omega_D`: isolated doublon bound state above `continuum_max` (or `None` if unbound)
-      - `continuum_min`: lower edge `min_p (E_p + E_{k-p})` of the 2-particle continuum
-      - `continuum_max`: upper edge `max_p (E_p + E_{k-p})` of the 2-particle continuum
-      - `omega_lowest_positive`: smallest strictly positive mode (`omega_G` when > 0, or the
-        lowest positive k = 0 mode in `(2 E_0, 2 E_{p_1})` for Fig. 4 Higgs/continuum gap studies)
+
+    - `omega_G`: isolated Goldstone / below-continuum mode ($0$ at $k = 0$ superfluid, or `None` if merged).
+    - `omega_D`: isolated doublon bound state above `continuum_max` (or `None` if unbound).
+    - `continuum_min`: lower edge $\min_p (E_p + E_{k-p})$ of the two-particle continuum.
+    - `continuum_max`: upper edge $\max_p (E_p + E_{k-p})$ of the two-particle continuum.
+    - `omega_lowest_positive`: smallest strictly positive mode (`omega_G` when $> 0$, or the
+      lowest positive $k = 0$ mode in $(2E_0, 2E_{p_1})$ for Fig. 4 Higgs/continuum gap studies).
     """
     k_tuple = _normalize_k(k, state.shape)
     eval_det, S_p, landau_max = _fast_secular_det_fn(state, U, k_tuple, is_pure=bool(is_pure))
@@ -609,15 +616,16 @@ def bh_woodbury_susceptibility(
     is_pure: bool | None = None,
     freq_chunk: int = 16,
 ) -> Array:
-    """Compute exact O(N) momentum-k linear response χ_{A_{-k}, B_k}(z) for pure or thermal BH.
+    r"""Compute exact $\mathcal{O}(N)$ momentum-$k$ linear response $\chi_{A_{-k}, B_k}(z)$ for pure or thermal Bose–Hubbard.
 
     Matches dense real-space `tangent.linearize(H, state).susceptibility(dA, dB, z)`
-    to machine precision (~1e-13) across ALL momenta k, odd & even N, arbitrary dimension d,
-    T = 0 (pair creation) AND T > 0 (pair creation + thermal Landau scattering)!
+    to machine precision ($\sim 10^{-13}$) across all momenta $k$, odd and even $N$,
+    arbitrary dimension $d$, $T = 0$ (pair creation), and $T > 0$ (pair creation plus
+    thermal Landau scattering).
 
     When `probe_B is None` and `probe_A` is a string (e.g. `"density"`, `"kinetic"`),
-    evaluates the diagonal susceptibility χ_{B_k†, B_k}(z) with `A_{-k} = B_k†` (so
-    `f_A = conj(f_B)` and `F_A = conj(F_B)`).
+    evaluates the diagonal susceptibility $\chi_{B_k^\dagger, B_k}(z)$ with
+    $A_{-k} = B_k^\dagger$ (so $f_A = f_B^*$ and $F_A = F_B^*$).
     """
     k_tuple = _normalize_k(k, state.shape)
     z_arr = jnp.asarray(z, dtype=jnp.result_type(state.u_k.dtype, 1j))
@@ -737,10 +745,11 @@ def bh_momentum_matvec(
     U: float | Array,
     k: int | tuple[int, ...] | MomentumSector,
 ):
-    """Return exact matrix-free O(N) generator `K_k(u, V_p) -> (u_dot, V_p_dot)` at momentum k.
+    r"""Return exact matrix-free $\mathcal{O}(N)$ generator $K_k(u, V_p) \mapsto (\dot{u}, \dot{V}_p)$ at momentum $k$.
 
-    Acts on `(u, V_p)` with `u: (2,)` and `V_p: (N, 2, 2)`. Satisfies `K_k(v) = -i ω v`
-    for normal modes of frequency ω, and `K_0(v_G) = 0` for the U(1) Goldstone mode.
+    Acts on `(u, V_p)` with `u` of shape `(2,)` and `V_p` of shape `(N, 2, 2)`.
+    Satisfies $K_k(v) = -i\omega v$ for normal modes of frequency $\omega$, and
+    $K_0(v_G) = 0$ for the $\mathrm{U}(1)$ Goldstone mode.
     """
     k_tuple = _normalize_k(k, state.shape)
     shape = state.shape
@@ -802,11 +811,16 @@ def bh_momentum_matvec(
 
 
 def bh_goldstone_jordan_chain(state: BlochBosonGaussian, U: float | Array) -> dict[str, Array]:
-    """Construct the exact k = 0 U(1) Goldstone null mode v_G and its Jordan partner check.
+    r"""Construct the exact $k = 0$ $\mathrm{U}(1)$ Goldstone null mode $v_G$ and its Jordan partner check.
 
-    In a broken-U(1) superfluid (`beta0 > 0`), infinitesimal global phase rotation produces:
-      u_G = (0, x₀),    V_{G, p} = [[0, γ_xx(p) − γ_pp(p)], [γ_xx(p) − γ_pp(p), 0]]
-    which obeys K_0 v_G = 0 identically (up to machine precision).
+    In a broken-$\mathrm{U}(1)$ superfluid (`beta0 > 0`), infinitesimal global phase rotation produces
+
+    $$
+    u_G = (0, x_0), \qquad
+    V_{G, p} = \begin{pmatrix} 0 & \gamma_{xx}(p) - \gamma_{pp}(p) \\ \gamma_{xx}(p) - \gamma_{pp}(p) & 0 \end{pmatrix},
+    $$
+
+    which obeys $K_0 v_G = 0$ identically (up to machine precision).
     """
     N = state.n_sites
     x0 = 2.0 * state.beta0 / math.sqrt(N)
@@ -835,11 +849,13 @@ def _pure_tangent_ops(
     U: float | Array,
     k_tuple: tuple[int, ...],
 ):
-    """Build O(N) pure-state tangent-space operators `(K_op, omega_op, P_op, h_op, s_p, sp_factors, k_flat)`.
+    r"""Build $\mathcal{O}(N)$ pure-state tangent-space operators `(K_op, omega_op, P_op, h_op, s_p, sp_factors, k_flat)`.
 
-    Packed real tangent coordinates `y = [u_x, u_p, a_0..a_{N-1}, b_0..b_{N-1}]` (length `2 + 2N`)
-    parameterize pure covariance variations `V_tilde_p = [[a_p, b_p], [b_p, -a_p]]` symmetric under
-    `p <-> k - p`. Under the intrinsic energy Hessian `h = -ω K_k`, `K_k` is strictly skew-adjoint.
+    Packed real tangent coordinates $y = (u_x, u_p, a_0, \dots, a_{N-1}, b_0, \dots, b_{N-1})$
+    of length $2 + 2N$ parameterize pure covariance variations
+    $\tilde{V}_p = \begin{pmatrix} a_p & b_p \\ b_p & -a_p \end{pmatrix}$ symmetric under
+    $p \leftrightarrow k - p$. Under the intrinsic energy Hessian $h = -\omega K_k$,
+    $K_k$ is strictly skew-adjoint.
     """
     shape = state.shape
     N = state.n_sites
@@ -911,12 +927,13 @@ def bh_bdg_lanczos(
     J: float = 1.0,
     steps: int = 32,
 ) -> dict[str, Array]:
-    """Matrix-free O(N) g-skew BdG Lanczos in momentum sector k via `geometry.krylov.g_skew_lanczos`.
+    r"""Matrix-free $\mathcal{O}(N)$ $g$-skew BdG Lanczos in momentum sector $k$ via `geometry.krylov.g_skew_tridiagonal`.
 
-    Computes the pure-state physical tangent space (g = 2 Re⟨V|V⟩, ω = 2 Im⟨V|V⟩,
-    h = −ω K_k) action without assembling any N × N matrix, yielding Lanczos Ritz
-    excitation frequencies `frequencies` and spectral weights `weights` for `probe`
-    (for Beliaev damping / continuum spectral functions as in 1907.04837 Fig. 8).
+    Computes the pure-state physical tangent-space action ($g = 2\operatorname{Re}\langle V \mid V \rangle$,
+    $\omega = 2\operatorname{Im}\langle V \mid V \rangle$, $h = -\omega K_k$) without assembling any
+    $N \times N$ matrix, yielding Lanczos Ritz excitation frequencies (`frequencies`) and
+    spectral weights (`weights`) for `probe` (for Beliaev damping / continuum spectral functions
+    as in 1907.04837 Fig. 8).
     """
     if not bool(state.is_pure()):
         raise ValueError("bh_bdg_lanczos requires a pure (T = 0) BlochBosonGaussian state.")
@@ -964,18 +981,20 @@ def bh_beliaev_survival(
     *,
     steps: int = 160,
 ) -> Array:
-    """Exact O(N) real-time 1-quasiparticle survival probability W_k(t) (1907.04837 Fig. 8).
+    r"""Exact $\mathcal{O}(N)$ real-time 1-quasiparticle survival probability $W_k(t)$ (1907.04837 Fig. 8).
 
-    Evolves the pure 1-quasiparticle tangent state `|ψ_k(0)⟩ = δB_k^{g†}|ψ_g⟩`, whose
-    complex momentum-k displacement coordinates are `u_1p = (s_k, -i / s_k)` with `V_p = 0`
-    (`s_k = u_k + v_k`), under the linearized Gaussian TDVP flow `exp(K_k t)` and returns:
+    Evolves the pure 1-quasiparticle tangent state $|\psi_k(0)\rangle = \delta B_k^{g\dagger} |\psi_g\rangle$,
+    whose complex momentum-$k$ displacement coordinates are $u_{1\mathrm{p}} = (s_k, -i / s_k)$ with $V_p = 0$
+    ($s_k = u_k + v_k$), under the linearized Gaussian TDVP flow $\exp(K_k t)$ and returns
 
-        W_k(t) = |⟨ψ_k(0) | exp(K_k t) | ψ_k(0)⟩_h / ⟨ψ_k(0) | ψ_k(0)⟩_h|²
+    $$
+    W_k(t) = \left| \frac{\langle \psi_k(0) \mid \exp(K_k t) \mid \psi_k(0) \rangle_h}{\langle \psi_k(0) \mid \psi_k(0) \rangle_h} \right|^2
+    $$
 
-    in the exact K_k-invariant Hermitian Hessian inner product `h = -ω K_k` (Eq. (F16)).
-    Uses `geometry.krylov.g_skew_tridiagonal` in O(N) memory — single-shot when `t_max`
-    fits inside the Krylov horizon (or `steps` spans the sector), and automatic Krylov
-    substepping (`dt_safe`) for long times such as `t ∈ [0, 500]` to maintain `< 1e-12` accuracy.
+    in the exact $K_k$-invariant Hermitian Hessian inner product $h = -\omega K_k$ (Eq. (F16)).
+    Uses `geometry.krylov.g_skew_tridiagonal` in $\mathcal{O}(N)$ memory — single-shot when
+    `t_max` fits inside the Krylov horizon (or `steps` spans the sector), and automatic Krylov
+    substepping (`dt_safe`) for long times such as $t \in [0, 500]$ to maintain $< 10^{-12}$ accuracy.
     """
     if not bool(state.is_pure()):
         raise ValueError("bh_beliaev_survival requires a pure (T = 0) BlochBosonGaussian state.")

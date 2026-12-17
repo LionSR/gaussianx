@@ -1,9 +1,10 @@
-"""Rényi-2 subsystem purity and entanglement entropy for spin-1/2 Cartan states (2204.02923).
+r"""Rényi-2 subsystem purity, entanglement entropy, and Eq. (6) profile fitting for spin-$1/2$ Cartan states (`2204.02923`).
 
-Provides both exact O(4^{|A|} |B|) partial-trace evaluation (`renyi2_purity_exact`,
-`renyi2_entropy`), exact O(N) single-spin entropy (`renyi2_single_spin_exact`), and
+Provides exact $O(4^{|A|}|B|)$ partial-trace evaluation (`renyi2_purity_exact`,
+`renyi2_entropy`), exact $O(N)$ single-spin entropy (`renyi2_single_spin_exact`),
 scalable unbiased spin-1 Monte Carlo estimators (`renyi2_mc`, `renyi2_profile_mc`)
-using a single batched GEMM ``theta = J @ M_AB`` per chunk.
+using a single batched GEMM $\boldsymbol{\theta} = J M_{AB}$ per chunk, and pure-NumPy
+Eq. (6) entanglement-profile fitting (`eq6_entropy_model`, `fit_entropy_profile`).
 
 Default entropy unit is **nats** (matching `NOTATION.md`), with optional
 `units="bits"` for direct comparison against base-2 literature plots.
@@ -24,7 +25,7 @@ from jax import Array
 
 
 def spin_variance(phi: Array) -> Array:
-    """Pole-safe spin-z variance ``v_n = 4 |α_n|² |β_n|² = 1 - c_n² ∈ [0, 1]``."""
+    r"""Pole-safe spin-$z$ variance $v_n = 4 |\alpha_n|^2 |\beta_n|^2 = 1 - c_n^2 \in [0, 1]$."""
     p_up = phi[..., 0].real ** 2 + phi[..., 0].imag ** 2
     p_dn = phi[..., 1].real ** 2 + phi[..., 1].imag ** 2
     return jnp.clip(4.0 * p_up * p_dn, 0.0, 1.0)
@@ -41,15 +42,17 @@ def _unit_scale(units: Literal["nats", "bits"]) -> float:
 def renyi2_purity_exact(
     phi: Array, M: Array, subsystem_A: Array | tuple[int, ...] | list[int]
 ) -> Array:
-    """Exact Rényi-2 purity ``q_A = Tr(ρ_A²)`` for spin-1/2 Cartan state ``V(M) ⨂_n |φ_n⟩``.
+    r"""Exact Rényi-2 purity $q_A = \operatorname{Tr}(\rho_A^2)$ for spin-$1/2$ Cartan state $V(M) \bigotimes_n |\phi_n\rangle$.
 
-    Outer local unitaries ``U(w) = ⨂_n w_n`` leave subsystem entanglement invariant.
-    Expanding ``ρ_A`` in the computational basis of ``A`` (complement ``B``) gives:
+    Outer local unitaries $U(w) = \bigotimes_n w_n$ leave subsystem entanglement invariant.
+    Expanding $\rho_A$ in the computational basis of $A$ (complement $B$) gives
 
-        q_A = ∑_{z_A, z'_A ∈ {±1}^{|A|}} ∏_{i ∈ A} p_i(z_i) p_i(z'_i)
-              · ∏_{j ∈ B} (1 - v_j sin²(¼ ∑_{i ∈ A} M_{ij} (z_i - z'_i)))
+    $$
+    q_A = \sum_{z_A, z'_A \in \{\pm 1\}^{|A|}} \prod_{i \in A} p_i(z_i)\, p_i(z'_i)
+          \prod_{j \in B} \left(1 - v_j \sin^2\!\left(\frac{1}{4}\sum_{i \in A} M_{ij} (z_i - z'_i)\right)\right).
+    $$
 
-    Exact in O(4^{|A|} |B|) time and O(2^{|A|} |B|) memory (ideal for ``|A| ≤ 8``;
+    Exact in $O(4^{|A|} |B|)$ time and $O(2^{|A|} |B|)$ memory (ideal for $|A| \le 8$;
     use `renyi2_mc` / `renyi2_profile_mc` for larger subsystems).
     """
     N = phi.shape[0]
@@ -92,7 +95,7 @@ def renyi2_entropy(
     *,
     units: Literal["nats", "bits"] = "nats",
 ) -> Array:
-    """Exact Rényi-2 entanglement entropy ``S_2(A) = -log(Tr(ρ_A²))`` in nats or bits."""
+    r"""Exact Rényi-2 entanglement entropy $S_2(A) = -\log \operatorname{Tr}(\rho_A^2)$ in nats or bits."""
     scale = _unit_scale(units)
     q_A = renyi2_purity_exact(phi, M, subsystem_A)
     return -scale * jnp.log(jnp.maximum(q_A, jnp.finfo(q_A.dtype).tiny))
@@ -105,7 +108,7 @@ def renyi2_single_spin_exact(
     *,
     units: Literal["nats", "bits"] = "nats",
 ) -> tuple[Array, Array]:
-    """Exact O(N) single-spin Rényi-2 entropy and purity for ``A = {site}``."""
+    r"""Exact $O(N)$ single-spin Rényi-2 entropy and purity for $A = \{\mathrm{site}\}$."""
     scale = _unit_scale(units)
     M_sym = 0.5 * (M + M.T)
     M_sym = M_sym - jnp.diag(jnp.diag(M_sym))
@@ -127,7 +130,7 @@ def _mc_purity_sliced(
     n_chunks: int,
     batch_size: int,
 ) -> tuple[Array, Array]:
-    """Chunked spin-1 MC purity via one batched GEMM ``theta = J @ M_AB`` per chunk."""
+    r"""Chunked spin-1 MC purity via one batched GEMM $\boldsymbol{\theta} = J M_{AB}$ per chunk."""
     rdtype = M_AB.dtype
     nA = v_A.shape[0]
     p_edge = 0.25 * v_A
@@ -164,7 +167,7 @@ def renyi2_purity_mc_masked(
     n_chunks: int,
     batch_size: int,
 ) -> tuple[Array, Array]:
-    """Static-shape spin-1 MC purity (single JIT compile per N for arbitrary boolean masks)."""
+    r"""Static-shape spin-1 MC purity (single JIT compile per $N$ for arbitrary boolean masks)."""
     rdtype = M_sym.dtype
     N = v.shape[0]
     use_B = jnp.sum(mask_A.astype(jnp.int32)) > (N // 2)
@@ -205,7 +208,7 @@ def renyi2_purity_profile_mc_jit(
     n_chunks: int,
     batch_size: int,
 ) -> tuple[Array, Array]:
-    """Compiled `vmap` over boolean subsystem masks for a single `(v, M_sym)` state."""
+    r"""Compiled `vmap` over boolean subsystem masks for a single $(v, M_{\mathrm{sym}})$ state."""
     return jax.vmap(
         lambda k, msk: renyi2_purity_mc_masked(k, v, M_sym, msk, n_chunks, batch_size)
     )(keys, masks)
@@ -222,14 +225,23 @@ def renyi2_mc(
     units: Literal["nats", "bits"] = "nats",
     warn_rel_se: float = 0.05,
 ) -> tuple[float, float, float, float]:
-    """Estimate subsystem Rényi-2 entropy and purity via unbiased spin-1 Monte Carlo.
+    r"""Estimate subsystem Rényi-2 entropy and purity via unbiased spin-1 Monte Carlo.
 
-    Uses ``q_A = E_{j ~ P_A}[∏_{k ∈ B} (1 - v_k sin²(½ (jᵀ M_{AB})_k))]`` with
-    ``P(j_n = ±1) = v_n/4, P(j_n = 0) = 1 - v_n/2``, automatically sampling on the
-    smaller of ``(A, B)``. Emits a `RuntimeWarning` when ``se_q / q_mean > warn_rel_se``
-    (finite-sample Jensen bias regime for ``-log(q_mean)``).
+    Evaluates
 
-    Returns ``(S2, se_S2, q_mean, se_q)`` as Python floats.
+    $$
+    q_A = \mathbb{E}_{\mathbf{j} \sim P_A}\!\left[\prod_{k \in B} \left(1 - v_k \sin^2\!\left(\frac{1}{2} (\mathbf{j}^{\mathsf{T}} M_{AB})_k\right)\right)\right],
+    $$
+
+    with independent spin-1 weights $P(j_n = \pm 1) = v_n / 4$ and $P(j_n = 0) = 1 - v_n / 2$,
+    automatically sampling on the smaller of $(A, B)$. Emits a `RuntimeWarning` when
+    $\mathrm{se}_q / q_{\mathrm{mean}} > \text{warn\_rel\_se}$ (finite-sample Jensen bias
+    regime for $-\log q_{\mathrm{mean}}$).
+
+    Returns
+    -------
+    tuple[float, float, float, float]
+        `(S2, se_S2, q_mean, se_q)` as Python floats.
     """
     scale = _unit_scale(units)
     N = int(phi.shape[0])
@@ -284,10 +296,14 @@ def renyi2_profile_mc(
     units: Literal["nats", "bits"] = "nats",
     warn_rel_se: float = 0.05,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Evaluate Rényi-2 entropy for contiguous subsystems ``A = {0, ..., L-1}``.
+    r"""Evaluate Rényi-2 entropy for contiguous subsystems $A = \{0, \dots, L-1\}$.
 
-    Uses one static-shape JIT compile per ``N`` via `jax.vmap` over ``L_values``.
-    Returns numpy arrays ``(S2, se_S2, q_mean, se_q)`` of shape ``(len(L_values),)``.
+    Uses one static-shape JIT compile per $N$ via `jax.vmap` over `L_values`.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+        Arrays `(S2, se_S2, q_mean, se_q)` of shape `(len(L_values),)`.
     """
     scale = _unit_scale(units)
     N = int(phi.shape[0])
@@ -325,3 +341,151 @@ def renyi2_profile_mc(
             stacklevel=2,
         )
     return S2_np, se_S2_np, q_np, se_q_np
+
+
+def eq6_entropy_model(L: np.ndarray | Sequence[float] | Array, C: float, B: float, N: int) -> np.ndarray:
+    r"""Empirical entanglement-profile model of `2204.02923` Eq. (6) in singularity-free $(C, B)$ form.
+
+    Evaluates
+
+    $$
+    S_2(L; N) = \frac{C N}{B} \ln\!\left(1 + \frac{B}{\pi} \sin\!\frac{\pi L}{N}\right),
+    $$
+
+    using the smooth small-$B$ Taylor expansion $C N x (1 - \tfrac{1}{2} B x)$ with
+    $x = \frac{1}{\pi}\sin(\pi L / N)$ for $B < 10^{-8}$.
+    """
+    s = np.sin(np.pi * np.asarray(L, dtype=np.float64) / float(N))
+    if B < 1e-8:
+        x = s / np.pi
+        return C * N * x * (1.0 - 0.5 * B * x)
+    return (C * N / B) * np.log1p((B / np.pi) * s)
+
+
+def _eq6_basis_and_deriv(s: np.ndarray, B: float, N: int) -> tuple[np.ndarray, np.ndarray]:
+    r"""Evaluate $g(s; B) = S_2(L; N) / C$ and $\partial g / \partial B$ without small-$B$ cancellation."""
+    x = s / np.pi
+    bx = B * x
+    small = bx < 1e-4
+    g_small = N * x * (1.0 - 0.5 * bx + (bx**2) / 3.0 - (bx**3) / 4.0 + (bx**4) / 5.0)
+    dg_small = N * (x**2) * (-0.5 + (2.0 / 3.0) * bx - 0.75 * (bx**2) + 0.8 * (bx**3))
+    B_safe = np.where(small, 1.0, B)
+    bx_safe = np.where(small, 1.0, bx)
+    log1p_bx = np.log1p(bx_safe)
+    g_gen = (N / B_safe) * log1p_bx
+    dg_gen = (N / B_safe) * (x / (1.0 + bx_safe) - log1p_bx / B_safe)
+    return np.where(small, g_small, g_gen), np.where(small, dg_small, dg_gen)
+
+
+def fit_entropy_profile(
+    L_vals: Sequence[int] | np.ndarray,
+    S2_vals: Sequence[float] | np.ndarray,
+    N: int,
+    se_vals: Sequence[float] | np.ndarray | None = None,
+) -> tuple[float, float, float, float, float]:
+    r"""Fit `2204.02923` Eq. (6) to $S_2(L; N)$ via pure-NumPy variable-projection least squares.
+
+    Exploits linearity in $C$ to eliminate $C^*(B)$ analytically over $C \in [0, 5]$,
+    then globally minimizes the reduced weighted residual over $B \in [0, 10^4]$
+    via logarithmic grid search and golden-section refinement. Computes the
+    Gauss–Newton parameter standard error $\mathrm{se}_C$ with residual-variance
+    scaling $s^2 = \chi^2 / (n - 2)$ (matching `scipy.optimize.curve_fit` with
+    `absolute_sigma=False` with zero SciPy dependency).
+
+    Parameters
+    ----------
+    L_vals : sequence of int or np.ndarray
+        Subsystem sizes $L \in (0, N)$.
+    S2_vals : sequence of float or np.ndarray
+        Measured subsystem Rényi-2 entropies $S_2(L; N)$ (typically in bits).
+    N : int
+        Total system size $N$.
+    se_vals : sequence of float or np.ndarray or None, optional
+        Optional standard errors for inverse-variance weighting.
+
+    Returns
+    -------
+    tuple[float, float, float, float, float]
+        `(C, se_C, A, B, rmse)` where $C = A B / N$ is the small-$L$ slope.
+    """
+    L_arr = np.asarray(L_vals, dtype=np.float64)
+    y_arr = np.asarray(S2_vals, dtype=np.float64)
+    mask = (L_arr > 0) & (L_arr < N) & np.isfinite(y_arr)
+    L_fit = L_arr[mask]
+    y_fit = y_arr[mask]
+
+    if y_fit.size == 0 or float(np.max(y_fit)) < 1e-12:
+        return 0.0, 0.0, 0.0, 0.0, 0.0
+
+    s_fit = np.sin(np.pi * L_fit / float(N))
+    inv_sig = np.ones_like(y_fit)
+    if se_vals is not None:
+        se_arr = np.asarray(se_vals, dtype=np.float64)[mask]
+        if np.all(np.isfinite(se_arr)) and np.all(se_arr > 0):
+            inv_sig = 1.0 / np.maximum(se_arr, 1e-6)
+    w = inv_sig * inv_sig
+
+    def _eval_B(B_val: float) -> tuple[float, float]:
+        g, _ = _eq6_basis_and_deriv(s_fit, B_val, N)
+        denom = float(np.sum(w * g * g))
+        C_val = float(np.clip(np.sum(w * g * y_fit) / denom, 0.0, 5.0)) if denom > 0.0 else 0.0
+        r = (y_fit - C_val * g) * inv_sig
+        return float(np.dot(r, r)), C_val
+
+    grid = np.concatenate([[0.0], np.geomspace(1e-7, 1e4, 256)])
+    losses = np.array([_eval_B(float(b))[0] for b in grid], dtype=np.float64)
+    k = int(np.argmin(losses))
+    lo = float(grid[max(k - 1, 0)])
+    hi = float(grid[min(k + 1, len(grid) - 1)])
+
+    gr = 0.5 * (math.sqrt(5.0) - 1.0)
+    a, b = lo, hi
+    c = b - gr * (b - a)
+    d = a + gr * (b - a)
+    fc = _eval_B(c)[0]
+    fd = _eval_B(d)[0]
+    for _ in range(90):
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - gr * (b - a)
+            fc = _eval_B(c)[0]
+        else:
+            a, c, fc = c, d, fd
+            d = a + gr * (b - a)
+            fd = _eval_B(d)[0]
+
+    B_hat = 0.5 * (a + b)
+    best_loss, C_hat = _eval_B(B_hat)
+    for B_edge in (0.0, 1e4):
+        loss_e, C_e = _eval_B(B_edge)
+        if loss_e < best_loss:
+            best_loss, C_hat, B_hat = loss_e, C_e, B_edge
+
+    g, dg = _eq6_basis_and_deriv(s_fit, B_hat, N)
+    se_C = 0.0
+    if y_fit.size > 2:
+        Jw = np.column_stack([g * inv_sig, C_hat * dg * inv_sig])
+        _, sv, Vt = np.linalg.svd(Jw, full_matrices=False)
+        if sv[0] > 0.0 and sv[1] > 1e-12 * sv[0]:
+            s_sq = best_loss / (y_fit.size - 2)
+            cov_00 = s_sq * float(np.sum((Vt[:, 0] / sv) ** 2))
+            se_C = float(np.sqrt(max(cov_00, 0.0)))
+
+    A_hat = (C_hat * N / B_hat) if B_hat > 1e-10 else float("nan")
+    pred = eq6_entropy_model(L_fit, C_hat, B_hat, N)
+    rmse = float(np.sqrt(np.mean((y_fit - pred) ** 2)))
+    return C_hat, se_C, A_hat, B_hat, rmse
+
+
+__all__ = [
+    "eq6_entropy_model",
+    "fit_entropy_profile",
+    "renyi2_entropy",
+    "renyi2_mc",
+    "renyi2_profile_mc",
+    "renyi2_purity_exact",
+    "renyi2_purity_mc_masked",
+    "renyi2_purity_profile_mc_jit",
+    "renyi2_single_spin_exact",
+    "spin_variance",
+]

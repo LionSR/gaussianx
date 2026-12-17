@@ -21,7 +21,7 @@ class SlaterVariance(NamedTuple):
 
 
 class Hubbard(NamedTuple):
-    """Spin-independent one-body matrix (including −μ) and onsite U. Down block first."""
+    r"""Spin-independent one-body matrix (including $-\mu$) and onsite interaction $U$; down block first."""
 
     hopping: Array
     U: Array | float
@@ -38,12 +38,12 @@ class Hubbard(NamedTuple):
         t_prime: float = 0.0,
         pbc: bool = True,
     ):
-        """Square Hubbard model with axial −t and both diagonal −t′ bonds.
+        r"""Square Hubbard model with axial $-t$ and both diagonal $-t'$ bonds.
 
-        Use site x*Ly+y, one entry per directed pair, periodic in both
-        directions if pbc, otherwise open. No −μ term or Hartree shift.
-        Coincident periodic neighbors on a length-two axis count once.
-        For complex hoppings supply an explicit Hermitian hopping matrix.
+        Uses site index $x L_y + y$, one entry per directed pair, periodic in both
+        directions if `pbc` is `True` and open otherwise. Includes no $-\mu$ term
+        or Hartree shift. Coincident periodic neighbors on a length-two axis count
+        once. For complex hoppings supply an explicit Hermitian hopping matrix.
         """
 
         def adjacent(L):
@@ -62,6 +62,10 @@ class Hubbard(NamedTuple):
         return cls(H - t_prime * jnp.kron(A, B), U)
 
     def energy(self, state):
+        if getattr(state, "_uses_transition_contraction", False):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         if isinstance(state, SpinSlater):
             down, up = state.down, state.up
 
@@ -90,14 +94,14 @@ class Hubbard(NamedTuple):
         )
 
     def slater_variance(self, state: SpinSlater) -> Array:
-        """Return the physical Var(H) of a spin-separated Slater ket."""
+        r"""Return the physical energy variance $\operatorname{Var}(H)$ of a spin-separated Slater ket."""
         return self.variance_components(state).total
 
     def variance_components(self, state: SpinSlater) -> SlaterVariance:
-        """Split Var(H) into single and double particle–hole weights.
+        r"""Split $\operatorname{Var}(H)$ into single and double particle–hole weights.
 
         The two single excitations have squared norms equal to the two
-        occupied-space descent speeds. The residual is Σᵢ Uᵢ δnᵢ↓ δnᵢ↑;
+        occupied-space descent speeds. The residual is $\sum_i U_i\, \delta n_{i\downarrow}\, \delta n_{i\uparrow}$;
         its squared norm factorizes into connected density covariances.
         Neither imaginary-time stationarity nor a small gradient sets this
         double excitation to zero.

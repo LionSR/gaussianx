@@ -23,14 +23,14 @@ class Unitary(Transformation):
 
 
 class Filter(Transformation):
-    """Nonunitary operator F (e.g. U_3 parity filter); does not preserve entropy."""
+    r"""Nonunitary operator $F$ (e.g., $U_3$ parity filter); does not preserve entropy."""
 
     __slots__ = ()
     is_unitary: ClassVar[bool] = False
 
 
 def _rotate(Gamma_f, phase):
-    """Infinitesimal [Γ_f, O_f] for diagonal orbital phases, without dense products."""
+    r"""Infinitesimal commutator $[\Gamma_f, O_f]$ for diagonal orbital phases, without dense products."""
     O = 1j * jnp.concatenate((phase, -phase))
     return Gamma_f * (O[None, :] - O[:, None])
 

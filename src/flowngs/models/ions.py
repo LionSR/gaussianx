@@ -1,9 +1,9 @@
-"""Open spin-Holstein chain, Knörzer et al. (2108.13730v2). Use x64.
+r"""Open spin–Holstein chain, Knörzer et al. (`2108.13730v2`). Use `x64`.
 
-Barred site quadratures, [x,p]=2i. Γ_f = ⟨C C†⟩ is the full Nambu covariance
-of the Gaussian reference and may be paired, complex or mixed; embed a
-number-conserving C_ij = ⟨c_i† c_j⟩ with fermions.normal_covariance. Leading batch
-axes broadcast. Trial states are dressed by exp(i pᵀ lam n).
+Barred site quadratures, $[x, p] = 2i$. $\Gamma_f = \langle C C^\dagger\rangle$ is the full Nambu covariance
+of the Gaussian reference and may be paired, complex, or mixed; embed a
+number-conserving $C_{ij} = \langle c_i^\dagger c_j\rangle$ with `fermions.normal_covariance`. Leading batch
+axes broadcast. Trial states are dressed by $\exp(i \mathbf{p}^{\mathsf{T}} \lambda \mathbf{n})$.
 """
 
 from typing import NamedTuple
@@ -18,14 +18,14 @@ from ..vqs import BosonGaussian, FermionGaussian, NonGaussian, ProductGaussian
 
 
 def dipolar(N: int) -> Array:
-    """Off-diagonal 1/r³. Multiply by +4 J_dd for the directed JW hopping."""
+    r"""Off-diagonal $1/r^3$. Multiply by $+4 J_{\mathrm{dd}}$ for the directed Jordan–Wigner hopping."""
     i = jnp.arange(N)
     r = abs(i[:, None] - i)
     return (r != 0) / jnp.maximum(r, 1).astype(float) ** 3
 
 
 def stiffness(N: int, beta_trap: Array, omega_z=1.0, *, coefficient=2.0) -> Array:
-    """S13 longitudinal by default; coefficient=+1 for printed transverse S4."""
+    """S13 longitudinal by default; `coefficient=+1` for printed transverse S4."""
     A = dipolar(N)
     L = jnp.diag(A.sum(-1)) - A
     return jnp.asarray(omega_z)[..., None, None] ** 2 * (
@@ -34,7 +34,7 @@ def stiffness(N: int, beta_trap: Array, omega_z=1.0, *, coefficient=2.0) -> Arra
 
 
 def modes(K: Array, mass=1.0) -> tuple[Array, Array, Array]:
-    """Ascending Ω, orthogonal site-by-mode M and g of S6–7. K positive."""
+    r"""Ascending $\Omega$, orthogonal site-by-mode $M$, and $g$ of S6–7 ($K > 0$)."""
     squared, M = jnp.linalg.eigh(K)
     omega = jnp.sqrt(squared)
     M = M * jnp.where(M[..., :1, :] < 0, -1, 1)
@@ -42,18 +42,18 @@ def modes(K: Array, mass=1.0) -> tuple[Array, Array, Array]:
 
 
 def exchange(K: Array, force=1.0, mass=1.0) -> Array:
-    """Signed S8 for transverse K; self terms removed, not normalized."""
+    """Signed S8 for transverse $K$; self terms removed, not normalized."""
     return -(force**2 / mass) * jnp.linalg.inv(K) * (1 - jnp.eye(K.shape[-1]))
 
 
 def displaced_terms(omega: Array, g: Array, F_z: float):
-    """S9–11: shift a=alpha+c, scalar offset and coefficients of sigma_z."""
+    r"""S9–11: shift $a = \alpha + c$, scalar offset, and coefficients of $\sigma_z$."""
     c = F_z * g.sum(-2) / omega
     return c, -(omega * c**2).sum(-1), -2 * F_z * (g @ c[..., None])[..., 0]
 
 
 def _dressing(lam: Array, Gamma_p: Array, Delta_p=None, *, relative=True) -> Array:
-    """⟨exp(∓i pᵀ(λ_n ∓ λ_m))⟩: relative for σ⁺_n σ⁻_m, else for σ⁻_n σ⁻_m."""
+    r"""$\langle\exp(\mp i \mathbf{p}^{\mathsf{T}}(\boldsymbol{\lambda}_n \mp \boldsymbol{\lambda}_m))\rangle$: relative for $\sigma_n^+ \sigma_m^-$, else for $\sigma_n^- \sigma_m^-$."""
     gram = lam.mT @ Gamma_p @ lam
     half = jnp.linalg.diagonal(gram) / 2
     sign = -1 if relative else 1
@@ -65,12 +65,12 @@ def _dressing(lam: Array, Gamma_p: Array, Delta_p=None, *, relative=True) -> Arr
 
 
 def energy(K, hopping, F_bar, Gamma_f, lam, Delta_R, Gamma_b, *, B=0.0):
-    """Total S15/S36 energy including vacuum, field B n (no −NB/2).
+    r"""Total S15/S36 energy including vacuum, field $B n$ (no $-NB/2$).
 
-    Supply signed directed hopping, F_bar=F_z/sqrt(2m), blocked means
-    Delta_R = (Δ_x, Δ_p) and the full blocked reference covariance. The
-    anomalous blocks of Γ_f enter the strings and the induced density
-    interaction. Subtract sum(Ω)/2 for main Eq. 1 with B=0.
+    Supply signed directed hopping, $\bar{F} = F_z/\sqrt{2m}$, blocked means
+    $\Delta_R = (\Delta_x, \Delta_p)$, and the full blocked reference covariance. The
+    anomalous blocks of $\Gamma_f$ enter the strings and the induced density
+    interaction. Subtract $\sum \Omega / 2$ for main Eq. (1) with $B = 0$.
     """
     N = K.shape[-1]
     G, V = lang_firsov(K, -2 * jnp.asarray(F_bar)[..., None, None] * jnp.eye(N), lam)
@@ -89,10 +89,10 @@ def energy(K, hopping, F_bar, Gamma_f, lam, Delta_R, Gamma_b, *, B=0.0):
 
 
 class SpinHolstein(NamedTuple):
-    """S15 for vqs.NonGaussian states with a transformations.LangFirsov gate.
+    r"""S15 for `vqs.NonGaussian` states with a `transformations.LangFirsov` gate.
 
-    hopping is the directed matrix multiplying c_i† P_ij c_j, K the barred
-    stiffness and F_bar = F_z/sqrt(2m), all in one energy unit. The zero
+    `hopping` is the directed matrix multiplying $c_i^\dagger P_{ij} c_j$, $K$ the barred
+    stiffness, and $\bar{F} = F_z/\sqrt{2m}$, all in one energy unit. The zero
     point is included.
     """
 
@@ -119,13 +119,13 @@ class SpinHolstein(NamedTuple):
 
 
 def slater(orbitals: Array) -> Array:
-    """Γ_f of the Slater determinant spanned by the columns of a real (N, N_e) array."""
+    r"""$\Gamma_f$ of the Slater determinant spanned by the columns of a real $(N, N_e)$ array."""
     Q, _ = jnp.linalg.qr(orbitals)
     return fermions.normal_covariance(Q @ Q.mT)
 
 
 def rotated(Gamma_f: Array, generator: Array) -> Array:
-    """Γ_f after the Majorana rotation exp(A − Aᵀ) for a real (2N, 2N) generator A.
+    r"""$\Gamma_f$ after the Majorana rotation $\exp(A - A^{\mathsf{T}})$ for a real $(2N, 2N)$ generator $A$.
 
     Every pure Gaussian of the same parity, paired or not, is reached from a
     pure reference; the spectrum of a mixed one is preserved.
@@ -135,12 +135,12 @@ def rotated(Gamma_f: Array, generator: Array) -> Array:
 
 
 def trial_state(H: SpinHolstein, Gamma_f: Array, lam: Array, root: Array):
-    """Pure state with Γ_pp = root rootᵀ, Γ_xx = Γ_pp⁻¹ and the optimal mean.
+    r"""Pure state with $\Gamma_{pp} = L L^{\mathsf{T}}$, $\Gamma_{xx} = \Gamma_{pp}^{-1}$ (`root` $= L$), and the optimal mean.
 
-    The energy contains Γ_xx only through tr(K Γ_xx) with K > 0, so at fixed
-    Γ_pp its minimum over pure covariances has no x–p block. The mean
-    Δ_x = 2(2 F̄ K⁻¹ + λ)⟨n⟩ minimizes the quadratic form exactly; it gives
-    ⟨x⟩ = 4 F̄ K⁻¹⟨n⟩ for any λ. Unconstrained in Γ_f, lam and root.
+    The energy contains $\Gamma_{xx}$ only through $\operatorname{tr}(K \Gamma_{xx})$ with $K > 0$, so at fixed
+    $\Gamma_{pp}$ its minimum over pure covariances has no $x\text{--}p$ block. The mean
+    $\Delta_x = 2(2\bar{F} K^{-1} + \lambda)\langle n\rangle$ minimizes the quadratic form exactly; it gives
+    $\langle x\rangle = 4\bar{F} K^{-1}\langle n\rangle$ for any $\lambda$. Unconstrained in `Gamma_f`, `lam`, and `root`.
     """
     N = lam.shape[-1]
     n, _ = fermions.density_correlations(Gamma_f)
@@ -156,7 +156,7 @@ def trial_state(H: SpinHolstein, Gamma_f: Array, lam: Array, root: Array):
 
 
 def textures(Gamma_f, lam, Delta_x):
-    """S37,38,41: barred displacement, signed CDW, Π[phonon,site]."""
+    r"""S37, S38, S41: barred displacement, signed CDW, $\Pi[\text{phonon}, \text{site}]$."""
     n, D = fermions.density_correlations(Gamma_f)
     stagger = (-1.0) ** (1 + jnp.arange(n.shape[-1]))
     return (
@@ -167,16 +167,16 @@ def textures(Gamma_f, lam, Delta_x):
 
 
 def pair_order(Gamma_f, lam, Gamma_b):
-    """S39: ⟨σ⁻_m σ⁻_n⟩ with its string and dressing, at zero mean momentum."""
+    r"""S39: $\langle\sigma_m^- \sigma_n^-\rangle$ with its string and dressing, at zero mean momentum."""
     N = lam.shape[-1]
     dressing = _dressing(lam, Gamma_b[..., N:, N:], relative=False)
     return dressing * strings.pairing(Gamma_f)
 
 
 def pair_correlations(Gamma_f, lam, Gamma_b):
-    """Main Eq. 6, ⟨σ⁺_i σ⁺_{i+1} σ⁻_k σ⁻_{k+1}⟩[i, k], at zero mean momentum.
+    r"""Main Eq. (6), $\langle\sigma_i^+ \sigma_{i+1}^+ \sigma_k^- \sigma_{k+1}^-\rangle_{ik}$, at zero mean momentum.
 
-    Adjacent pairs carry no string: the average is ⟨c_i† c_{i+1}† c_{k+1} c_k⟩
+    Adjacent pairs carry no string: the average is $\langle c_i^\dagger c_{i+1}^\dagger c_{k+1} c_k\rangle$
     with its two normal and one anomalous contraction. Overlapping bonds
     are included.
     """
@@ -189,7 +189,7 @@ def pair_correlations(Gamma_f, lam, Gamma_b):
 
 
 def structure_factor(Gamma_f, q):
-    """Real part of S44 including disconnected terms; q is a vector."""
+    """Real part of S44 including disconnected terms; $q$ is a vector."""
     n, D = fermions.density_correlations(Gamma_f)
     z = 2 * n - 1
     i = jnp.arange(n.shape[-1])
@@ -215,5 +215,5 @@ def phonons(omega, M, Gamma_f, lam, Delta_x, Gamma_b):
 
 
 def domain_wall(n, positions, center):
-    """S46 for occupations n; return the weighted moment, not its square root."""
+    """S46 for occupations $n$; return the weighted moment, not its square root."""
     return ((positions - center) ** 2 * (1 - abs(2 * n - 1))).sum(-1) / 2

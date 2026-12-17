@@ -245,7 +245,7 @@ class Coherent(_EnergyState):
         return _contract_boson_word(self.Delta_R, None, word)
 
     def tangent_geometry(self) -> TangentGeometry:
-        """Exact Kähler metric g = I/2 and symplectic form ω = σ/2 in (x, p) coordinates."""
+        r"""Exact Kähler metric $g = I / 2$ and symplectic form $\omega = \sigma / 2$ in $(x, p)$ coordinates."""
         m = self.Delta_R.size
         n = m // 2
         dtype = self.Delta_R.dtype
@@ -255,7 +255,7 @@ class Coherent(_EnergyState):
         return TangentGeometry(g=0.5 * jnp.eye(m, dtype=dtype), omega=0.5 * sigma)
 
     def berry_connection(self) -> Array:
-        """Symmetric-gauge Berry connection A_μ = i⟨ψ|∂_μψ⟩ = (p, -x) / 4."""
+        r"""Symmetric-gauge Berry connection $A_\mu = i\langle\psi|\partial_\mu\psi\rangle = (p, -x) / 4$."""
         x, p = jnp.split(self.Delta_R, 2)
         return 0.25 * jnp.concatenate((p, -x))
 
@@ -263,7 +263,7 @@ class Coherent(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BosonGaussian(_EnergyState):
-    """First moments and the centered covariance, in blocked (x,p) order."""
+    r"""First moments $\Delta_R$ and centered covariance $\Gamma_b$ in blocked $(x, p)$ order."""
 
     sector = "boson"
     Delta_R: Array
@@ -275,14 +275,14 @@ class BosonGaussian(_EnergyState):
 
     @classmethod
     def coherent(cls, alpha: Array):
-        """Pure coherent state |α⟩ with displacement Δ_R = (2 Re α, 2 Im α) and Γ_b = I."""
+        r"""Pure coherent state $|\alpha\rangle$ with displacement $\Delta_R = (2\operatorname{Re}\alpha, 2\operatorname{Im}\alpha)$ and $\Gamma_b = I$."""
         a = jnp.atleast_1d(jnp.asarray(alpha))
         Delta_R = jnp.concatenate([2.0 * a.real, 2.0 * a.imag])
         return cls(Delta_R, jnp.eye(2 * a.size, dtype=Delta_R.dtype))
 
     @classmethod
     def thermal(cls, Omega_b: Array, Delta_R: Array | None = None):
-        """Gaussian thermal state with dimensionless generator Rᵀ Ω_b R / 4 (NOTATION.md)."""
+        r"""Gaussian thermal state with dimensionless generator $\tilde{R}^T \Omega_b \tilde{R} / 4$ (`NOTATION.md`)."""
         Gamma_b = bosons.thermal_covariance(Omega_b)
         if Delta_R is None:
             Delta_R = jnp.zeros(Gamma_b.shape[-1], dtype=Gamma_b.dtype)
@@ -342,19 +342,19 @@ class BosonGaussian(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class FermionGaussian(_EnergyState):
-    """Nambu covariance Γ_f = ⟨C C†⟩. Independent coordinates obey particle–hole symmetry."""
+    r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$. Independent coordinates obey particle–hole symmetry."""
 
     sector = "fermion"
     Gamma_f: Array
 
     @classmethod
     def vacuum(cls, N_f: int, *, dtype=jnp.float64):
-        """Fermion vacuum |0⟩ with Γ_f = diag(I, 0)."""
+        r"""Fermion vacuum $|0\rangle$ with $\Gamma_f = \operatorname{diag}(I, 0)$."""
         return cls(fermions.normal_covariance(jnp.zeros((N_f, N_f), dtype=dtype)))
 
     @classmethod
     def from_density(cls, C: Array):
-        """Number-conserving Gaussian state from one-body density matrix C_ij = ⟨c_i† c_j⟩."""
+        r"""Number-conserving Gaussian state from one-body density matrix $C_{ij} = \langle c_i^\dagger c_j \rangle$."""
         return cls(fermions.normal_covariance(C))
 
     @classmethod
@@ -370,12 +370,12 @@ class FermionGaussian(_EnergyState):
 
     @classmethod
     def thermal(cls, Omega_f: Array):
-        """Thermal Nambu state Γ_f = (I + exp(−Ω_f))⁻¹ for dimensionless Ω_f (NOTATION.md)."""
+        r"""Thermal Nambu state $\Gamma_f = (I + e^{-\Omega_f})^{-1}$ for dimensionless $\Omega_f$ (`NOTATION.md`)."""
         return cls(fermions.thermal_covariance(Omega_f))
 
     @classmethod
     def ground_state_bdg(cls, h_f: Array):
-        """Pure BdG ground state for H = ½ C† h_f C (projector onto positive half of h_f)."""
+        r"""Pure BdG ground state for $H = \tfrac{1}{2} C^\dagger h_f C$ (projector onto the positive half of $h_f$)."""
         n = h_f.shape[-1] // 2
         _, U = jnp.linalg.eigh(0.5 * (h_f + h_f.conj().mT))
         U_pos = U[:, n:]
@@ -387,13 +387,13 @@ class FermionGaussian(_EnergyState):
 
     @property
     def density_matrix(self) -> Array:
-        """One-body density matrix C_ij = ⟨c_i† c_j⟩ (lower-right Nambu block)."""
+        r"""One-body density matrix $C_{ij} = \langle c_i^\dagger c_j \rangle$ (lower-right Nambu block)."""
         n = self.n_modes
         return self.Gamma_f[..., n:, n:]
 
     @property
     def pairing_matrix(self) -> Array:
-        """Anomalous pairing matrix F_ij = ⟨c_i c_j⟩ (upper-right Nambu block)."""
+        r"""Anomalous pairing matrix $F_{ij} = \langle c_i c_j \rangle$ (upper-right Nambu block)."""
         n = self.n_modes
         return self.Gamma_f[..., :n, n:]
 
@@ -456,7 +456,7 @@ class BosonKet(VariationalState):
     """Pure, fixed-frame real-time state with a separate wavefunction phase.
 
     This is evolution data, not an extra variational parameter. The phase
-    gauge and the normalized complex amplitude are defined in overlap.py.
+    gauge and the normalized complex amplitude are defined in `overlap.py`.
     A coherent trajectory needs only displacement and phase. A general pure
     Gaussian also transports the covariance and the phase of its width.
     """
@@ -483,7 +483,7 @@ class BosonKet(VariationalState):
         return BosonKet(v, rate)
 
     def overlap(self, ket):
-        """Normalized complex ⟨self|ket⟩ in the position-wavefunction gauge."""
+        r"""Normalized complex overlap $\langle\mathrm{self}|\mathrm{ket}\rangle$ in the position-wavefunction gauge."""
         a, b = self.state, ket.state
         if isinstance(a, Coherent) and isinstance(b, Coherent):
             return overlap.coherent_amplitude(

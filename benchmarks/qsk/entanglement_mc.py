@@ -1,4 +1,4 @@
-"""QSK-specific Eq. (6) entropy profile fitting & validation wrapping `flowngs.observable.entanglement`."""
+"""Thin QSK bits-unit re-export and validation CLI wrapping `flowngs.observable.entanglement`."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from scipy.optimize import curve_fit
 
 from flowngs.observable.entanglement import (
+    eq6_entropy_model,
+    fit_entropy_profile,
     renyi2_entropy,
     renyi2_mc as _lib_renyi2_mc,
     renyi2_profile_mc as _lib_renyi2_profile_mc,
@@ -82,69 +83,6 @@ def renyi2_profile_mc(
         units="bits",
         warn_rel_se=warn_rel_se,
     )
-
-
-def eq6_entropy_model(L: np.ndarray, C: float, B: float, N: int) -> np.ndarray:
-    """Empirical fit Eq. (6) of `2204.02923` in singularity-free `(C, B)` parameters."""
-    s = np.sin(np.pi * np.asarray(L, dtype=np.float64) / float(N))
-    if B < 1e-8:
-        x = s / np.pi
-        return C * N * x * (1.0 - 0.5 * B * x)
-    return (C * N / B) * np.log1p((B / np.pi) * s)
-
-
-def fit_entropy_profile(
-    L_vals: Sequence[int] | np.ndarray,
-    S2_vals: Sequence[float] | np.ndarray,
-    N: int,
-    se_vals: Sequence[float] | np.ndarray | None = None,
-) -> tuple[float, float, float, float, float]:
-    """Fit Eq. (6) to disorder-averaged `S_2(L; N)` (bits).
-
-    Returns `(C, se_C, A, B, rmse)` where `C = A * B / N` is the small-L slope in bits/spin.
-    """
-    L_arr = np.asarray(L_vals, dtype=np.float64)
-    y_arr = np.asarray(S2_vals, dtype=np.float64)
-    mask = (L_arr > 0) & (L_arr < N) & np.isfinite(y_arr)
-    L_fit = L_arr[mask]
-    y_fit = y_arr[mask]
-
-    if y_fit.size == 0 or float(np.max(y_fit)) < 1e-12:
-        return 0.0, 0.0, 0.0, 0.0, 0.0
-
-    i_min = int(np.argmin(L_fit))
-    C0 = max(float(y_fit[i_min] / L_fit[i_min]), 1e-5)
-    B0 = 2.0
-
-    sigma = None
-    if se_vals is not None:
-        se_arr = np.asarray(se_vals, dtype=np.float64)[mask]
-        if np.all(np.isfinite(se_arr)) and np.all(se_arr > 0):
-            sigma = np.maximum(se_arr, 1e-6)
-
-    def model(L, C, B):
-        return eq6_entropy_model(L, C, B, N)
-
-    try:
-        popt, pcov = curve_fit(
-            model,
-            L_fit,
-            y_fit,
-            p0=[C0, B0],
-            sigma=sigma,
-            absolute_sigma=False,
-            bounds=([0.0, 0.0], [5.0, 1e4]),
-            maxfev=10000,
-        )
-        C_hat, B_hat = float(popt[0]), float(popt[1])
-        se_C = float(np.sqrt(max(pcov[0, 0], 0.0))) if np.isfinite(pcov[0, 0]) else 0.0
-    except RuntimeError:
-        C_hat, B_hat, se_C = C0, 0.0, 0.0
-
-    A_hat = (C_hat * N / B_hat) if B_hat > 1e-10 else float("nan")
-    pred = model(L_fit, C_hat, B_hat)
-    rmse = float(np.sqrt(np.mean((y_fit - pred) ** 2)))
-    return C_hat, se_C, A_hat, B_hat, rmse
 
 
 def validate_against_exact() -> None:

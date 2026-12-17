@@ -14,13 +14,13 @@ from .base import Unitary, _lift, _rotate
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ConditionalWeyl(Unitary):
-    """U = exp(i Rᵀ w nⱼ) with a single binary fermion occupation as control.
+    r"""Controlled Weyl translation $U = \exp(i R^T w n_j)$ with a single binary fermion occupation as control.
 
-    w is a real (2 N_b,) vector, ordered (x, p); orbital is a static zero-based
-    index into the undoubled fermion modes. Both quadratures vary. With
-    [R_i,R_j]=2iσ_ij the occupied branch is displaced by −2σw. The frame
-    preserves the reference spectrum. The gate is identifiable only for
-    0 < ⟨nⱼ⟩ < 1. This is not a product of overlapping control gates.
+    Here `w` is a real `(2*N_b,)` vector ordered $(x, p)$, and `orbital` ($j$) is a
+    static zero-based index into the undoubled fermion modes. Both quadratures vary.
+    With $[R_i, R_j] = 2i\sigma_{ij}$, the occupied branch is displaced by $-2\sigma w$.
+    The frame preserves the reference spectrum. The gate is identifiable only for
+    $0 < \langle n_j \rangle < 1$. This is not a product of overlapping control gates.
     """
 
     w: Array
@@ -28,10 +28,10 @@ class ConditionalWeyl(Unitary):
     complex_frame = True
 
     def density_moments(self, reference):
-        """Pull back the density, hopping and phonon moments of DensityPhonon.
+        r"""Pull back the density, hopping, and phonon moments of `DensityPhonon`.
 
-        Only the controlled row and column of ⟨c† c⟩ get Weyl factors. Since
-        nⱼ²=nⱼ the second-moment shifts need no higher-order density tensor.
+        Only the controlled row and column of $\langle c^\dagger c \rangle$ receive Weyl factors.
+        Since $n_j^2 = n_j$, the second-moment shifts need no higher-order density tensor.
         """
         w, j = self.w, self.orbital
         b = reference.bosons
@@ -81,9 +81,9 @@ class ConditionalWeyl(Unitary):
         return _lift(tangent, *connection(dw)), replace(self, w=dw)
 
     def imaginary_time_tangent(self, reference, tangent, grad, covector):
-        """Project descent with the centered metric Var(nⱼ) Γ_b."""
+        r"""Project descent with the centered metric $\operatorname{Var}(n_j)\,\Gamma_b$."""
         return self._project(reference, tangent, grad, covector, real_time=False)
 
     def real_time_tangent(self, reference, tangent, grad, covector):
-        """Hamiltonian motion with the centered two-form 2 Var(nⱼ) σ."""
+        r"""Hamiltonian motion with the centered two-form $2\operatorname{Var}(n_j)\,\sigma$."""
         return self._project(reference, tangent, grad, covector, real_time=True)

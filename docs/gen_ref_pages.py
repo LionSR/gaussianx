@@ -44,7 +44,7 @@ nav = mkdocs_gen_files.Nav()
 # Mirror repository-level canonical markdown docs into the built site.
 for src_rel, dst_rel, base_dir in (
     ("NOTATION.md", "notation.md", ""),
-    ("benchmarks/README.md", "benchmarks.md", "benchmarks"),
+    ("benchmarks/README.md", "benchmarks/table.md", "benchmarks"),
 ):
     src_path = ROOT / src_rel
     if src_path.exists():

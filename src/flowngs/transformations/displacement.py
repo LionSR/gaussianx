@@ -12,12 +12,13 @@ from .base import Unitary, _lift, _rotate
 
 
 def lang_firsov(K_x: Array, B_x: Array, lam: Array) -> tuple[Array, Array]:
-    """Return (G, V) after conjugation by U_S = exp(i pᵀ λ n).
+    r"""Return `(G, V)` after conjugation by $U_S = \exp(i p^T \lambda n)$.
 
-    In U_S† H U_S, x becomes x − 2λ n. For a potential xᵀ K_x x/4 + xᵀ B_x n
-    this gives a residual xᵀ G n and an induced nᵀ V n/2. K_x is real symmetric;
-    B_x and lam are real, with phonon rows and matter columns. Hopping must
-    be dressed separately. Leading batch axes broadcast.
+    Under $U_S^\dagger H U_S$, the position shifts as $x \mapsto x - 2\lambda n$.
+    For a potential $\frac{1}{4} x^T K_x x + x^T B_x n$, this produces a residual
+    coupling $x^T G n$ and an induced interaction $\frac{1}{2} n^T V n$.
+    `K_x` is real symmetric; `B_x` and `lam` are real, with phonon rows and matter
+    columns. Hopping must be dressed separately. Leading batch axes broadcast.
     """
     G = B_x - K_x @ lam
     V = -2 * (lam.mT @ G + B_x.mT @ lam)
@@ -27,9 +28,9 @@ def lang_firsov(K_x: Array, B_x: Array, lam: Array) -> tuple[Array, Array]:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class LangFirsov(Unitary):
-    """U = exp(i pᵀ λ n); one real column per fermion orbital, not per site.
+    r"""Lang–Firsov unitary $U = \exp(i p^T \lambda n)$; one real column per fermion orbital, not per site.
 
-    With fixed_number=True the input is a fixed-total-number Slater state.
+    With `fixed_number=True`, the input is a fixed-total-number Slater state.
     Hold the final column fixed to eliminate the uniform density gauge.
     The remaining density metric must have full rank. No spectral shift.
     """
@@ -59,9 +60,9 @@ class LangFirsov(Unitary):
         )
 
     def imaginary_time_tangent(self, reference, tangent, grad, covector):
-        """Eliminate Gaussian directions before solving for the moving frame.
+        r"""Eliminate Gaussian directions before solving for the moving frame.
 
-        The centered cubic tangent is i δpᵀ dλ δn. Horizontal lifting also
+        The centered cubic tangent is $i\, \delta p^T (d\lambda)\, \delta n$. Horizontal lifting also
         shifts the Gaussian mean and rotates the Nambu covariance (SM43–46).
         """
         b, f = reference.bosons, reference.fermions
@@ -93,17 +94,18 @@ class LangFirsov(Unitary):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class WeylLangFirsov(Unitary):
-    """General Cartesian multi-control Weyl displacement U = exp(i (pᵀ W_x − xᵀ W_p) n).
+    r"""General Cartesian multi-control Weyl displacement $U = \exp\!\left(i (p^T W_x - x^T W_p) n\right)$.
 
-    Reduces to `LangFirsov(W_x)` when W_p = 0, and captures both position and
-    momentum dressing for real-time polaron / NGSED dynamics (1910.01792,
-    2101.03495, and moving-phonon closed-orbit bond phases).
+    Reduces to `LangFirsov(W_x)` when $W_p = 0$, and captures both position and
+    momentum dressing for real-time polaron / NGSED dynamics (`1910.01792`,
+    `2101.03495`, and moving-phonon closed-orbit bond phases).
 
-    Exact conjugation in FlowNGS [x, p] = 2i convention:
-      - U† x U = x − 2 W_x n,   U† p U = p − 2 W_p n
-      - U† c_j† c_k U = exp(i (e_j − e_k)ᵀ ω n) exp(-i (pᵀ ΔW_x − xᵀ ΔW_p)) c_j† c_k
-        where ω = W_xᵀ W_p − W_pᵀ W_x is the skew symplectic area matrix!
-      - Moving gauge connection: -i U† ∂_t U = (pᵀ Ẇ_x − xᵀ Ẇ_p) n + nᵀ (W_xᵀ Ẇ_p − W_pᵀ Ẇ_x) n.
+    Exact conjugation in the FlowNGS $[x, p] = 2i$ convention:
+
+    - $U^\dagger x U = x - 2 W_x n$ and $U^\dagger p U = p - 2 W_p n$.
+    - $U^\dagger c_j^\dagger c_k U = \exp\!\left(i (e_j - e_k)^T \omega n\right) \exp\!\left(-i (p^T \Delta W_x - x^T \Delta W_p)\right) c_j^\dagger c_k$,
+      where $\omega = W_x^T W_p - W_p^T W_x$ is the skew symplectic area matrix.
+    - Moving gauge connection: $-i U^\dagger \partial_t U = (p^T \dot{W}_x - x^T \dot{W}_p) n + n^T (W_x^T \dot{W}_p - W_p^T \dot{W}_x) n$.
     """
 
     W_x: Array
@@ -111,19 +113,20 @@ class WeylLangFirsov(Unitary):
     complex_frame = True
 
     def stacked(self) -> Array:
-        """Return W = [W_x; W_p] of shape (2 N_b, N_m)."""
+        r"""Return $W = [W_x;\, W_p]$ of shape `(2*N_b, N_m)`."""
         return jnp.concatenate([self.W_x, self.W_p], axis=0)
 
     def symplectic_area(self) -> Array:
-        """Return skew matrix ω = W_xᵀ W_p − W_pᵀ W_x (shape (N_m, N_m))."""
+        r"""Return skew matrix $\omega = W_x^T W_p - W_p^T W_x$ of shape `(N_m, N_m)`."""
         return self.W_x.T @ self.W_p - self.W_p.T @ self.W_x
 
     def hopping_dressing(self, Delta_R: Array, Gamma_b: Array) -> Array:
-        """Return phonon-averaged hopping dressing ⟨exp(-i (φ_j − φ_k))⟩_b (shape (N_m, N_m)).
+        r"""Return phonon-averaged hopping dressing $\langle \exp(-i(\phi_j - \phi_k)) \rangle_b$ of shape `(N_m, N_m)`.
 
-        Note: this is the pure phonon Weyl factor; for multi-electron states
-        with W_p ≠ 0, multiply by the exact density-dependent Peierls phase
-        exp(+i (e_j − e_k)ᵀ ω n) (which for a single electron is exp(+i ω_{jk})!).
+        This is the pure phonon Weyl factor; for multi-electron states with
+        $W_p \neq 0$, multiply by the exact density-dependent Peierls phase
+        $\exp\!\left(i (e_j - e_k)^T \omega n\right)$ (which reduces to $\exp(i \omega_{jk})$
+        for a single electron).
         """
         # q_{jk} = (W_{p,j} - W_{p,k}, -(W_{x,j} - W_{x,k}))
         W_q = jnp.concatenate([self.W_p, -self.W_x], axis=0)  # (2 N_b, N_m)
@@ -135,7 +138,7 @@ class WeylLangFirsov(Unitary):
         return jnp.exp(kernel + a[:, None] + a.conj()[None, :])
 
     def gauge_connection_energy_shift(self, dW_x: Array, dW_p: Array) -> Array:
-        """Return matrix A = W_xᵀ Ẇ_p − W_pᵀ Ẇ_x entering -i U† U̇ = … + nᵀ A n."""
+        r"""Return matrix $A = W_x^T \dot{W}_p - W_p^T \dot{W}_x$ entering $-i U^\dagger \dot{U} = \dots + n^T A n$."""
         return self.W_x.T @ dW_p - self.W_p.T @ dW_x
 
     def partial_contract_boson(
@@ -147,12 +150,16 @@ class WeylLangFirsov(Unitary):
         B_x: Array,
         B_p: Array | None = None,
     ) -> tuple[Array, Array, Array]:
-        """Partially contract quadratic boson Hamiltonian over Gaussian (Delta_R, Gamma_b).
+        r"""Partially contract a quadratic boson Hamiltonian over Gaussian (`Delta_R`, `Gamma_b`).
 
-        For H_b = ¼ xᵀ K_x x + ¼ pᵀ K_p p + xᵀ B_x n + pᵀ B_p n, returns
-        (E_boson_const, h_n_linear, V_nn_quadratic) for the effective matter
-        Hamiltonian H_m^eff = E_boson_const + h_nᵀ n + ½ nᵀ V_nn n (exact for
-        both `ExactKet` NGSED and Gaussian matter!).
+        For $H_b = \frac{1}{4} x^T K_x x + \frac{1}{4} p^T K_p p + x^T B_x n + p^T B_p n$,
+        returns `(E_const, h_n, V_nn)` defining the effective matter Hamiltonian
+
+        $$
+        H_m^{\mathrm{eff}} = E_{\mathrm{const}} + h_n^T n + \frac{1}{2} n^T V_{nn} n,
+        $$
+
+        which is exact for both `ExactKet` NGSED and Gaussian matter.
         """
         N_b = self.W_x.shape[0]
         x, p = jnp.split(Delta_R, 2)

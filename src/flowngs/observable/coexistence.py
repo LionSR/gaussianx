@@ -1,13 +1,13 @@
-"""Two stationary branches at fixed temperature and physical chemical potential.
+r"""Two stationary branches at fixed temperature and physical chemical potential.
 
-Use per-site energies and filling ν per spin (particle density n = 2ν).
-An equal-Ω crossing is a candidate for coexistence, not a spinodal or a
+Use per-site energies and filling $\nu$ per spin (particle density $n = 2\nu$).
+An equal-$\Omega$ crossing is a candidate for coexistence, not a spinodal or a
 proof of local or global stability. Branch selection is the caller's job.
 
 The searches compile together with the branches they are given: pass
 traceable functions of the control and further array arguments, which
 return NaN where a branch is lost. Wrap a routine that must stay on the
-host in solvers.host, with `like` set to the structure of its output (PAIR).
+host in `solvers.host`, with `like` set to the structure of its output (`PAIR`).
 """
 
 from collections.abc import Callable
@@ -22,20 +22,20 @@ from .. import solvers
 
 
 def grand_potential(mu: float, filling: float, free_energy: float) -> float:
-    """Scalar Ω = f − 2μν per site, with unshifted f = E − TS and physical μ.
+    r"""Scalar $\Omega = f - 2\mu\nu$ per site, with unshifted $f = E - TS$ and physical $\mu$.
 
-    All arguments are real scalars with 0 ≤ ν ≤ 1 per spin. Use a single
-    rounding for the subtraction, important near an equal-Ω crossing.
+    All arguments are real scalars with $0 \le \nu \le 1$ per spin. Uses a single
+    rounding for the subtraction, important near an equal-$\Omega$ crossing.
     """
     return fma(-2 * mu, filling, free_energy)
 
 
 @dataclass(frozen=True, slots=True)
 class Tangent:
-    """Common line through two phases A and B at scalar μ and equal Ω.
+    r"""Common tangent line through two phases $A$ and $B$ at scalar $\mu$ and equal $\Omega$.
 
-    Fillings are per spin in [0, 1]. Keep the phase labels in either
-    density order: B can be the less dense phase.
+    Fillings are per spin in $[0, 1]$. Phase labels may appear in either
+    density order: $B$ can be the less dense phase.
     """
 
     mu: float
@@ -52,14 +52,14 @@ class Tangent:
             raise ValueError("Coexistence requires distinct fillings.")
 
     def free_energy(self, filling):
-        """Line Ω + 2μν for scalar or array ν, preserving shape.
+        r"""Common-tangent line $\Omega + 2\mu\nu$ for scalar or array $\nu$, preserving shape.
 
         Outside the endpoints this is a line extension, not a mixture.
         """
         return self.grand_potential + 2 * self.mu * filling
 
     def fraction(self, filling: float) -> float:
-        """Lever-rule fraction of B, (ν − ν_A)/(ν_B − ν_A), for scalar ν."""
+        r"""Lever-rule fraction of phase $B$, $(\nu - \nu_A)/(\nu_B - \nu_A)$, for scalar $\nu$."""
         a, b = self.filling_a, self.filling_b
         if not min(a, b) <= filling <= max(a, b):
             raise ValueError("Filling outside the coexistence interval.")
@@ -72,7 +72,7 @@ PAIR: tuple[_Point, _Point] = (0.0, 0.0), (0.0, 0.0)
 
 
 def _gap(a, b, mu):
-    """Ω_B − Ω_A of two (ν, f) points at μ, subtracting like terms first."""
+    r"""Grand-potential difference $\Omega_B - \Omega_A$ of two $(\nu, f)$ points at $\mu$, subtracting like terms first."""
     return (b[1] - a[1]) - 2 * mu * (b[0] - a[0])
 
 
@@ -125,20 +125,22 @@ def crossing(
     xtol: float,
     atol: float = 1e-10,
 ) -> Tangent:
-    """Find Ω_B − Ω_A = 0 for two distinct branches on a μ bracket.
+    r"""Find $\Omega_B - \Omega_A = 0$ for two distinct branches on a $\mu$ bracket.
 
-    For each scalar μ, `branches(mu, *args)` must reoptimize both phases
-    and return ((ν_A, f_A), (ν_B, f_B)) in consistent phase order, with NaN
-    on loss of either branch. Use physical free energies, not shifted plot
-    ordinates. Assume continuous stationary branches with distinct fillings
-    throughout the finite interval lo < hi. Since dΩ/dμ = −2ν, the denser
-    phase wins on the high-μ side: a bracket with the opposite order at
-    either end is rejected. Return the tangent with Ω taken from phase A.
+    For each scalar $\mu$, `branches(mu, *args)` must reoptimize both phases
+    and return $\bigl((\nu_A, f_A), (\nu_B, f_B)\bigr)$ in consistent phase order,
+    with NaN on loss of either branch. Use physical free energies, not shifted
+    plot ordinates. Assumes continuous stationary branches with distinct fillings
+    throughout the finite interval $\text{lo} < \text{hi}$. Since
+    $\mathrm{d}\Omega/\mathrm{d}\mu = -2\nu$, the denser phase wins on the
+    high-$\mu$ side: a bracket with the opposite order at either end is rejected.
+    Returns the tangent with $\Omega$ taken from phase $A$.
 
-    The search is solvers.zero: it encloses μ within xtol, which is separate
-    from the absolute per-site Ω tolerance `atol` checked here. A lost
-    branch, a bracket without a physical crossing and an unresolved Ω raise
-    RuntimeError. Pass a stable `branches`, so that calls share a compilation.
+    The search uses `solvers.zero`: it encloses $\mu$ within `xtol`, which is
+    separate from the absolute per-site $\Omega$ tolerance `atol` checked here.
+    A lost branch, a bracket without a physical crossing, and an unresolved
+    $\Omega$ raise `RuntimeError`. Pass a stable `branches` so calls share a
+    compilation.
     """
     return _tangent(_Crossing(branches), bracket, (*bracket, *args), xtol, atol)[1]
 
@@ -150,18 +152,19 @@ def endpoint(
     xtol: float,
     atol: float = 1e-10,
 ) -> tuple[float, Tangent]:
-    """Find the control x at which a common tangent ends at a prescribed point.
+    r"""Find the control $x$ at which a common tangent ends at a prescribed point.
 
-    For each scalar x (a coupling or temperature), `phases(x, *args)` holds
+    For each scalar $x$ (a coupling or temperature), `phases(x, *args)` holds
     one phase at the prescribed mean filling, reoptimizes the other at the
-    chemical potential μ of the first and returns (μ, (ν_A, f_A), (ν_B, f_B))
-    in consistent order, with NaN on loss of either branch. Inside the
-    two-phase region the prescribed phase has the higher Ω at its own μ, so
-    Ω_B − Ω_A changes sign where the coexistence interval reaches that
-    filling. Require opposite signs at the ends of the finite bracket.
+    chemical potential $\mu$ of the first, and returns
+    $\bigl(\mu, (\nu_A, f_A), (\nu_B, f_B)\bigr)$ in consistent order, with NaN
+    on loss of either branch. Inside the two-phase region the prescribed phase
+    has the higher $\Omega$ at its own $\mu$, so $\Omega_B - \Omega_A$ changes
+    sign where the coexistence interval reaches that filling. Requires opposite
+    signs at the ends of the finite bracket.
 
-    `xtol`, `atol` and the failures are as in crossing. Return x and the
-    tangent there. This locates an equal-Ω point of the two supplied
+    `xtol`, `atol`, and failure modes are as in `crossing`. Returns $x$ and the
+    tangent there. This locates an equal-$\Omega$ point of the two supplied
     branches only.
     """
     return _tangent(_Endpoint(phases), bracket, args, xtol, atol)
@@ -174,14 +177,15 @@ def responses(
     *args,
     atol: float = 1e-6,
 ) -> tuple[float, float]:
-    """Check a tangent against reoptimized neighbors and return both ∂ν/∂μ.
+    r"""Check a tangent against reoptimized neighbors and return both $\partial\nu/\partial\mu$.
 
-    `branches` is as in crossing and is evaluated at μ ± h in one batch.
-    Require that the denser phase has the lower Ω above the crossing and the
-    higher Ω below, that the centered ∂Ω/∂μ equals −2ν within atol on each
-    branch, and that neither density response is negative. The responses are
-    centered differences in the order (A, B). They test the two supplied
-    branches, not stability against any other state.
+    `branches` is as in `crossing` and is evaluated at $\mu \pm h$ in one batch.
+    Requires that the denser phase has the lower $\Omega$ above the crossing and
+    the higher $\Omega$ below, that the centered $\partial\Omega/\partial\mu$
+    equals $-2\nu$ within `atol` on each branch, and that neither density
+    response is negative. The responses are centered differences in the order
+    $(A, B)$. They test the two supplied branches, not stability against any
+    other state.
     """
     if not (isfinite(h) and h > 0):
         raise ValueError("Require a positive finite μ step.")

@@ -44,7 +44,7 @@ def _measure(x, model, T):
 
 
 def measure(x: Root, model: Model, T: float) -> dict[str, float]:
-    """Raw residual, fermion gap and the scalar observables of (state, μ)."""
+    r"""Raw residual, fermion gap, and the scalar observables of `(state, mu)` at chemical potential $\mu$."""
     return {k: float(v) for k, v in jax.device_get(_measure(x, model, T)).items()}
 
 
@@ -59,14 +59,14 @@ def root(
     raw_atol: float = 1e-9,
     max_steps: int = 35,
 ) -> tuple[Root, dict[str, float]]:
-    """Continue (state, μ) to a root with one scalar coordinate held at target.
+    r"""Continue `(state, mu)` to a root with one scalar coordinate held at `target`.
 
-    The coordinate is 'filling', the signed staggered density 'rho_s' or
-    'mu'. All fields and μ are free; no external source is applied. Require
-    the preconditioned equations within atol, the raw Bloch field and
-    λ-gradient residual within raw_atol, the coordinate within atol and, at
-    T = 0, a nonzero gap. Return the root and its measurements, with the
-    number of Newton steps as 'steps'. A failed search or check raises.
+    The coordinate is `'filling'`, the signed staggered density `'rho_s'`, or
+    `'mu'`. All fields and $\mu$ are free; no external source is applied. Require
+    the preconditioned equations within `atol`, the raw Bloch field and
+    $\lambda$-gradient residual within `raw_atol`, the coordinate within `atol` and, at
+    $T = 0$, a nonzero gap. Return the root and its measurements, with the
+    number of Newton steps as `'steps'`. A failed search or check raises.
     """
     x, steps = solvers.root(
         _EQUATIONS[coordinate], x, model, T, target, atol=atol, max_steps=max_steps
@@ -84,9 +84,9 @@ def root(
 
 
 def order(row: dict[str, float], tol: float = 1e-7) -> str:
-    """Label measurements 'normal', 'SC', 'CDW' or 'mixed' by nonzero orders.
+    r"""Label measurements `'normal'`, `'SC'`, `'CDW'`, or `'mixed'` by nonzero orders.
 
-    Charge order means |rho_s| > tol and pairing |Delta_0| > tol. The label
+    Charge order means $|\rho_s| > \text{tol}$ and pairing $|\Delta_0| > \text{tol}$. The label
     describes one stationary point; it does not select a thermodynamic phase.
     """
     charge = abs(row["rho_s"]) > tol
@@ -98,11 +98,11 @@ def order(row: dict[str, float], tol: float = 1e-7) -> str:
 def warm_start(
     state: two.State, model: Model, T: float, mu: float, steps: int = 100
 ) -> two.State:
-    """Apply damped field updates at fixed μ, as a warm start only.
+    r"""Apply damped field updates at fixed $\mu$, as a warm start only.
 
     Unlike a root search this moves away from an unstable symmetric point,
     so it also probes whether a small seeded order grows or decays. The
-    result is generally not stationary: follow it with root.
+    result is generally not stationary: follow it with `root`.
     """
     return dynamics.fixed_point(two.correction, state, 0.6, 0.0, steps, model, T, mu)[0]
 
@@ -119,15 +119,15 @@ def follow(
     max_jump: float = 0.05,
     halvings: int = 6,
 ) -> tuple[Root, Model, dict[str, float]]:
-    """Continue a root along the straight segment to coupling and temperature `to`.
+    r"""Continue a root along the straight segment to coupling and temperature `to`.
 
-    Start from a root of `model` at T and take substeps no longer than
-    `step` in (g, T). Shift the trial μ by the change of −2g²/ω_b. Halve a
-    substep when the search fails or an order in ORDERS moves by more than
-    max_jump, at most `halvings` times. At the smallest substep a failed
+    Start from a root of `model` at $T$ and take substeps no longer than
+    `step` in $(g, T)$. Shift the trial $\mu$ by the change of $-2g^2/\omega_b$. Halve a
+    substep when the search fails or an order in `ORDERS` moves by more than
+    `max_jump`, at most `halvings` times. At the smallest substep a failed
     search raises, but a converged jump is accepted: the family has ended or
     merged, and the returned measurements show which root was reached.
-    Return the root, the model at the final coupling and its measurements.
+    Return the root, the model at the final coupling, and its measurements.
     """
     start = model.g, T
     pieces = max(

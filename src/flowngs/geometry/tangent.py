@@ -1,17 +1,18 @@
-"""Non-Kähler tangent geometry (g, ω), safe degenerate SVD/eigh AD, and whitened solves.
+r"""Non-Kähler tangent geometry $(g, \omega)$, safe degenerate SVD/`eigh` AD, and whitened solves.
 
 Conventions match `NOTATION.md` and `2004.01015`:
-  - Gram matrix of projectively centered real tangents:
-        2 ⟨V_μ | V_ν⟩ = g_{μν} + i ω_{μν}
-  - Metric mobility N = g⁺, complex structure J = -N ω (so i|V_ν⟩ = |V_μ⟩ J^μ_ν
-    on a Kähler manifold, and singular values c_k ∈ [0, 1] of g^{-1/2} ω g^{-1/2}
-    appear in degenerate pairs!).
-  - Because skew singular values ALWAYS come in degenerate pairs, raw JAX `svd`
-    divides by (s_i - s_j) = 0 under differentiation. We provide an independent
-    safe-inverse `custom_jvp` `safe_svd` (linear in tangents, forward+reverse safe),
-    a Golub–Pereyra constant-rank `custom_jvp` for masked symmetric/symplectic
-    solves, and a Daleckii–Krein divided-difference `custom_jvp` `symmetric_function`
-    for degenerate Hermitian matrix functions.
+
+- Gram matrix of projectively centered real tangents:
+  $2 \langle V_\mu | V_\nu \rangle = g_{\mu\nu} + i \omega_{\mu\nu}$.
+- Metric mobility $N = g^{+}$ and complex structure $J = -N \omega$, so that
+  $i |V_\nu\rangle = |V_\mu\rangle J^\mu{}_\nu$ on a Kähler manifold and singular
+  values $c_k \in [0, 1]$ of $g^{-1/2} \omega g^{-1/2}$ appear in degenerate pairs.
+- Because skew singular values always come in degenerate pairs, raw JAX `svd`
+  divides by $s_i - s_j = 0$ under differentiation. This module provides a
+  safe-inverse `custom_jvp` (`safe_svd`, linear in tangents and forward/reverse-AD
+  safe), a Golub–Pereyra constant-rank `custom_jvp` for masked symmetric and
+  symplectic solves, and a Daleckii–Krein divided-difference `custom_jvp`
+  (`symmetric_function`) for degenerate Hermitian matrix functions.
 """
 
 from dataclasses import dataclass
@@ -45,16 +46,16 @@ DEFAULT_SVD_EPS = 1e-12
 
 
 def _safe_inverse(x: Array, eps: float = DEFAULT_SVD_EPS) -> Array:
-    """Smooth safe reciprocal x / (x² + eps) vanishing cleanly at x = 0."""
+    r"""Smooth safe reciprocal $x / (x^2 + \varepsilon)$ vanishing cleanly at $x = 0$."""
     return x / (x * x + eps)
 
 
 @partial(jax.custom_jvp, nondiff_argnums=(1,))
 def safe_svd(A: Array, epsilon: float = DEFAULT_SVD_EPS) -> tuple[Array, Array, Array]:
-    """Degeneracy-safe SVD with linear-in-tangent `custom_jvp` (forward & reverse AD safe).
+    r"""Degeneracy-safe SVD with linear-in-tangent `custom_jvp` (forward- and reverse-AD safe).
 
     Avoids NaN derivatives on paired skew-symmetric singular values and zero
-    singular values by replacing 1/(s_j - s_i) and 1/s_i with safe reciprocals.
+    singular values by replacing $1/(s_j - s_i)$ and $1/s_i$ with safe reciprocals.
     """
     U, S, Vh = jnp.linalg.svd(A, full_matrices=False)
     return U, S, Vh
@@ -63,7 +64,7 @@ def safe_svd(A: Array, epsilon: float = DEFAULT_SVD_EPS) -> tuple[Array, Array, 
 def svd_tangent(
     A: Array, dA: Array, factors: tuple[Array, Array, Array], epsilon: float = DEFAULT_SVD_EPS
 ) -> tuple[Array, Array, Array]:
-    """First-order SVD tangent (dU, dS, dVh), linear in dA for reverse-mode transpose."""
+    r"""First-order SVD tangent `(dU, dS, dVh)`, linear in $\mathrm{d}A$ for reverse-mode transposition."""
     U, S, Vh = factors
     Uh = U.conj().T
     V = Vh.conj().T
@@ -97,11 +98,12 @@ def _safe_svd_jvp(epsilon, primals, tangents):
 
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def symmetric_function(f, A: Array, *params):
-    """Daleckii–Krein divided-difference `custom_jvp` for f(A) on symmetric/Hermitian A.
+    r"""Daleckii–Krein divided-difference `custom_jvp` for $f(A)$ on symmetric/Hermitian $A$.
 
-    Stays finite and exact at degenerate eigenvalues (e.g. Γ_f = I/2, Γ_b = 2I)
-    where raw `eigh` eigenvector derivatives blow up with 1/(e_i - e_j).
-    Returns `(eigvals, f_of_A)` where `f(e, *params)` acts elementwise on `e`.
+    Stays finite and exact at degenerate eigenvalues (e.g., $\Gamma_f = I/2$,
+    $\Gamma_b = 2I$) where raw `eigh` eigenvector derivatives diverge as
+    $1/(e_i - e_j)$. Returns `(eigvals, f_of_A)` where `f(e, *params)` acts
+    elementwise on `e`.
     """
     A_sym = 0.5 * (A + A.conj().mT)
     e, U = jnp.linalg.eigh(A_sym)
@@ -149,11 +151,17 @@ def _sym_pinv(A: Array, rtol: float) -> Array:
 
 @partial(jax.custom_jvp, nondiff_argnums=(2,))
 def masked_symmetric_solve(g: Array, rhs: Array, rtol: float = 1e-12) -> Array:
-    """Minimum-norm pseudoinverse solve g⁺ rhs with Golub–Pereyra constant-rank `custom_jvp`.
+    r"""Minimum-norm pseudoinverse solve $g^{+} b$ with Golub–Pereyra constant-rank `custom_jvp`.
 
-    Zero eigenvalue-gap divisions: differentiating A⁺ b at constant rank uses
-        d(A⁺ b) = A⁺ (db - dA x) + (A⁺)² dAᵀ r + (I - A⁺ A) dAᵀ (A⁺)ᵀ x
-    where x = A⁺ b and r = b - A x, which is 100% immune to degenerate eigenvalues!
+    Uses no eigenvalue-gap divisions; differentiating $A^{+} b$ at constant rank gives
+
+    $$
+    \mathrm{d}(A^{+} b) = A^{+}(\mathrm{d}b - \mathrm{d}A\,x)
+    + (A^{+})^2 \mathrm{d}A^{\mathsf{T}} r
+    + (I - A^{+} A)\,\mathrm{d}A^{\mathsf{T}} (A^{+})^{\mathsf{T}} x,
+    $$
+
+    where $x = A^{+} b$ and $r = b - A x$, remaining completely immune to degenerate eigenvalues.
     """
     return _sym_pinv(g, rtol) @ rhs
 
@@ -179,10 +187,10 @@ def _whitened_symplectic_pinv(
     rtol_w: float = 1e-12,
     kahler_tol: float | None = None,
 ) -> tuple[Array, Array, Array]:
-    """Build metric-weighted symplectic pseudoinverse Ω = W ω̃⁺ Wᵀ (fixed-shape masked).
+    r"""Build the fixed-shape masked metric-weighted symplectic pseudoinverse $\Omega = W \tilde{\omega}^{+} W^{\mathsf{T}}$.
 
     Returns `(Omega, s_kahler, W)` where `W` has full shape `(n, n)` with zeroed
-    null columns (static shape for `jit`/`vmap`!).
+    null columns (static shape compatible with `jit` and `vmap`).
     """
     g_sym = 0.5 * (g + g.T)
     w_skew = 0.5 * (omega - omega.T)
@@ -215,11 +223,12 @@ def masked_symplectic_solve(
     rtol_g: float = 1e-12,
     rtol_w: float = 1e-12,
 ) -> Array:
-    """Solve projected Lagrangian system ω x = rhs (g-orthogonal to ker ω) with smooth AD.
+    r"""Solve the projected Lagrangian system $\omega x = b$ ($g$-orthogonal to $\ker\omega$) with smooth AD.
 
-    Uses fixed-shape masked whitened SVD with a Golub–Pereyra constant-rank JVP
-    so paired skew singular values (c_k, c_k) NEVER produce NaN under `jacfwd`/`grad`!
-    Returns `x = Ω @ rhs` (so Lagrangian TDVP velocity is `masked_symplectic_solve(g, omega, -dE)`).
+    Uses a fixed-shape masked whitened SVD with a Golub–Pereyra constant-rank JVP
+    so paired skew singular values $(c_k, c_k)$ never produce NaN under `jacfwd`
+    or `grad`. Returns $x = \Omega b$, so the Lagrangian TDVP velocity is
+    `masked_symplectic_solve(g, omega, -dE)`.
     """
     Omega, _, _ = _whitened_symplectic_pinv(g, omega, rtol_g=rtol_g, rtol_w=rtol_w)
     return Omega @ rhs
@@ -343,11 +352,11 @@ def _masked_symplectic_solve_jvp(rtol_g, rtol_w, primals, tangents):
 def whitened_decompose(
     g: Array, omega: Array, *, rtol_g: float = 1e-12
 ) -> tuple[Array, Array, Array, Array, Array]:
-    """Build g-orthonormal whitening W (Wᵀ g W = I_r) and safe SVD of ω̃ = Wᵀ ω W.
+    r"""Build $g$-orthonormal whitening $W$ ($W^{\mathsf{T}} g W = I_r$) and safe SVD of $\tilde{\omega} = W^{\mathsf{T}} \omega W$.
 
-    Returns `(W, tilde_omega, U, c, Vh)` where `c` are the Kähler singular values
-    in `[0, 1]` (nonzero values occur in degenerate pairs). Uses static shape `(n, n)`
-    with zeroed null columns so it is `jit`/`vmap`-compatible.
+    Returns `(W, tilde_omega, U, c, Vh)` where `c` contains the Kähler singular
+    values in $[0, 1]$ (nonzero values occur in degenerate pairs). Uses static
+    shape `(n, n)` with zeroed null columns for `jit`/`vmap` compatibility.
     """
     g_sym = 0.5 * (g + g.T)
     w_skew = 0.5 * (omega - omega.T)
@@ -363,7 +372,7 @@ def whitened_decompose(
 
 
 def kahler_defect(g: Array, omega: Array, *, rtol_g: float = 1e-12) -> Array:
-    """Coordinate-invariant Kähler defect max_{k ∈ im(g)} |1 − c_k²|."""
+    r"""Coordinate-invariant Kähler defect $\max_{k \in \operatorname{im}(g)} |1 - c_k^2|$."""
     g_sym = 0.5 * (g + g.T)
     evals, _ = jnp.linalg.eigh(g_sym)
     g_max = jnp.max(evals, initial=0.0)
@@ -377,7 +386,7 @@ def kahler_defect(g: Array, omega: Array, *, rtol_g: float = 1e-12) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class TangentGeometry:
-    """Dense real-coordinate non-Kähler tangent geometry (g, ω) at a variational point."""
+    r"""Dense real-coordinate non-Kähler tangent geometry $(g, \omega)$ at a variational point."""
 
     g: Array
     omega: Array
@@ -391,18 +400,18 @@ class TangentGeometry:
         return 0.5 * (self.omega - self.omega.T)
 
     def complex_structure(self, *, rtol_g: float = 1e-12) -> Array:
-        """J = -g⁺ ω (multiplication by +i on a Kähler tangent space)."""
+        r"""Complex structure $J = -g^{+} \omega$ (multiplication by $+i$ on a Kähler tangent space)."""
         return -_sym_pinv(self.metric, rtol_g) @ self.symplectic
 
     def kahler_spectrum(self, *, rtol_g: float = 1e-12) -> Array:
-        """Singular values c_k ∈ [0, 1] of g^{-1/2} ω g^{-1/2}."""
+        r"""Singular values $c_k \in [0, 1]$ of $g^{-1/2} \omega g^{-1/2}$."""
         return whitened_decompose(self.g, self.omega, rtol_g=rtol_g)[3]
 
     def kahler_defect(self, *, rtol_g: float = 1e-12) -> Array:
         return kahler_defect(self.g, self.omega, rtol_g=rtol_g)
 
     def solve_metric(self, rhs: Array, *, rtol_g: float = 1e-12) -> Array:
-        """Solve g x = rhs (minimum Euclidean norm on ker g), AD-safe."""
+        r"""Solve $g x = b$ (minimum Euclidean norm on $\ker g$), AD-safe."""
         return masked_symmetric_solve(self.metric, rhs, rtol_g)
 
     def solve_symplectic(
@@ -414,7 +423,7 @@ class TangentGeometry:
         rtol_w: float = 1e-12,
         kahler_tol: float = 1e-6,
     ) -> Array:
-        """Solve ω x = rhs (g-orthogonal to ker ω) for 'lagrangian' or 'kahlerized'."""
+        r"""Solve $\omega x = b$ ($g$-orthogonal to $\ker\omega$) for `'lagrangian'` or `'kahlerized'`."""
         if mode == "lagrangian":
             return masked_symplectic_solve(self.metric, self.symplectic, rhs, rtol_g, rtol_w)
         if mode == "kahlerized":
@@ -425,12 +434,21 @@ class TangentGeometry:
         raise ValueError(f"Unknown symplectic mode {mode!r}; expected 'lagrangian' or 'kahlerized'.")
 
     def two_pass_saddle_solve(self, rhs: Array, *, rcond: float = 1e-12) -> Array:
-        """Coordinate-invariant two-pass symmetric saddle-point solve for ω x = rhs.
+        r"""Coordinate-invariant two-pass symmetric saddle-point solve for $\omega x = b$.
 
-        Solves with S = [[g, -ω], [ω, 0]] (never squares condition number κ(S)!):
-          Pass 1: S [r; x0] = [-rhs; 0]   (computes g-projection of rhs onto ker ω)
-          Pass 2: S [x; λ]  = [0; rhs + g r]
-        Matches `solve_symplectic(rhs)` to machine precision even when rhs ∉ im(ω)!
+        Solves with the symmetric indefinite saddle matrix (never squaring $\kappa(S)$):
+
+        $$
+        S = \begin{pmatrix} g & -\omega \\ \omega & 0 \end{pmatrix},
+        $$
+
+        in two passes:
+
+        1. Solve $S \begin{pmatrix} r \\ x_0 \end{pmatrix} = \begin{pmatrix} -b \\ 0 \end{pmatrix}$
+           to obtain the $g$-projection of $b$ onto $\ker\omega$.
+        2. Solve $S \begin{pmatrix} x \\ \lambda \end{pmatrix} = \begin{pmatrix} 0 \\ b + g r \end{pmatrix}$.
+
+        Matches `solve_symplectic(rhs)` to machine precision even when $b \notin \operatorname{im}(\omega)$.
         """
         g_s = self.metric
         w_s = self.symplectic

@@ -45,17 +45,17 @@ class _SearchedNewton(optx.AbstractRootFinder):
 
 
 def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
-    """Newton–GMRES for fun(x, *args) = 0 on a real floating-point PyTree.
+    r"""Newton–GMRES for `fun(x, *args) = 0` on a real floating-point PyTree.
 
-    Return (x, Newton steps, max |fun(x)|). The Jacobian acts through exact
-    forward derivatives of fun, which must map the tree of x to itself; no
-    matrix is formed. Each step backtracks until |fun|² decreases, and the
-    search stops when max |fun| ≤ atol. Pure: usable under jit, vmap and
-    grad, where the implicit adjoint reuses the same matrix-free solve.
-    Nothing raises: compare the returned residual with atol.
+    Return `(x, steps, max |fun(x)|)`. The Jacobian acts through exact forward
+    derivatives of `fun`, which must map the tree of `x` to itself; no matrix is formed.
+    Each step backtracks until $\|\mathrm{fun}\|^2$ decreases, and the search stops when
+    $\max|\mathrm{fun}| \le \mathrm{atol}$. Pure: usable under `jit`, `vmap`, and
+    `grad`, where the implicit adjoint reuses the same matrix-free solve. Nothing raises:
+    compare the returned residual with `atol`.
 
-    This is not a minimizer. Verify unscaled stationarity and the desired
-    branch separately when solving rescaled or preconditioned equations.
+    This is not a minimizer. Verify unscaled stationarity and the desired branch
+    separately when solving rescaled or preconditioned equations.
     """
     # At most ten restart cycles: an inexact step is still searched and corrected.
     gmres = lx.GMRES(rtol=1e-9, atol=atol / 10, restart=restart, max_steps=10)
@@ -100,19 +100,19 @@ def root(fun, x0, *args, atol: float, max_steps: int):
 def bracketed(
     fun, lower, upper, *args, xtol: float, max_steps: int = 100, has_aux: bool = False
 ):
-    """Chandrupatla's root of a scalar fun(x, *args) between lower and upper.
+    r"""Chandrupatla's root of a scalar `fun(x, *args)` between `lower` and `upper`.
 
-    Return (x, evaluations, fun(x)), followed by the auxiliary output at x when
-    fun returns (value, aux). The ends must have values of opposite sign; the
-    root is then enclosed in an interval no longer than xtol + 4ε|x| and x is
-    its end of smaller |fun|. Inverse quadratic interpolation is taken where
-    it is safe and bisection elsewhere: a smooth function costs about as many
+    Return `(x, evaluations, fun(x))`, followed by the auxiliary output at `x` when
+    `fun` returns `(value, aux)`. The endpoints must have values of opposite sign; the
+    root is then enclosed in an interval no longer than $\mathrm{xtol} + 4\varepsilon |x|$
+    and `x` is its endpoint of smaller $|\mathrm{fun}|$. Inverse quadratic interpolation
+    is taken where safe and bisection elsewhere: a smooth function costs about as many
     evaluations as Brent's method, a fifth of those of bisection.
 
-    Pure: usable under jit and vmap, and differentiable in args by the
-    implicit function theorem (x only; the other outputs carry no derivative).
-    Nothing raises: x is NaN if the ends do not enclose a sign change, if a
-    value is NaN or if max_steps evaluations do not resolve the root.
+    Pure: usable under `jit` and `vmap`, and differentiable in `args` by the implicit
+    function theorem (`x` only; the other outputs carry no derivative). Nothing raises:
+    `x` is `NaN` if the endpoints do not enclose a sign change, if a value is `NaN`, or
+    if `max_steps` evaluations do not resolve the root.
     """
 
     def evaluate(x):

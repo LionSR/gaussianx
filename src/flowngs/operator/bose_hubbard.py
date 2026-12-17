@@ -1,4 +1,4 @@
-"""O(N) Bose–Hubbard Hamiltonian with analytic Wick fields for pure & thermal Gaussian states."""
+r"""$\mathcal{O}(N)$ Bose–Hubbard Hamiltonian with analytic Wick fields for pure and thermal Gaussian states."""
 
 from dataclasses import dataclass
 
@@ -7,14 +7,19 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import bosons
+from ..vqs import BosonKet
 
 
 def hopping_to_h0(t_mat: Array) -> Array:
-    """Convert Hermitian N × N one-body matrix t_ij to real symmetric 2N × 2N quadrature h₀.
+    r"""Convert Hermitian $N \times N$ one-body matrix $t_{ij}$ to real symmetric $2N \times 2N$ quadrature $h_0$.
 
-    In FlowNGS conventions (x = b + b†, p = i(b† − b), R = (x, p)):
-        ∑_{ij} t_{ij} b_i† b_j = ¼ Rᵀ h₀ R − ½ tr(t)
-    with h₀ = [[Re t, −Im t], [Im t, Re t]].
+    In FlowNGS conventions ($x = b + b^\dagger$, $p = i(b^\dagger - b)$, $R = (x, p)^T$),
+
+    $$
+    \sum_{ij} t_{ij}\, b_i^\dagger b_j = \tfrac{1}{4} R^T h_0 R - \tfrac{1}{2} \operatorname{tr}(t),
+    \qquad
+    h_0 = \begin{pmatrix} \operatorname{Re} t & -\operatorname{Im} t \\ \operatorname{Im} t & \operatorname{Re} t \end{pmatrix}.
+    $$
     """
     t_R = jnp.real(t_mat)
     t_I = jnp.imag(t_mat)
@@ -22,9 +27,10 @@ def hopping_to_h0(t_mat: Array) -> Array:
 
 
 def local_moments(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array, Array, Array]:
-    """Return onsite Gaussian moments (|α_i|², n_i, Re κ_i, Im κ_i) in O(N).
+    r"""Return onsite Gaussian moments $(|\alpha_i|^2, n_i, \operatorname{Re}\kappa_i, \operatorname{Im}\kappa_i)$ in $\mathcal{O}(N)$.
 
-    Here α_i = ⟨b_i⟩, n_i = ⟨b_i† b_i⟩, κ_i = ⟨b_i b_i⟩, valid for pure and thermal states.
+    Here $\alpha_i = \langle b_i \rangle$, $n_i = \langle b_i^\dagger b_i \rangle$, and
+    $\kappa_i = \langle b_i b_i \rangle$, valid for both pure and thermal states.
     """
     N = Delta_R.shape[0] // 2
     dx, dp = Delta_R[:N], Delta_R[N:]
@@ -41,10 +47,14 @@ def local_moments(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array, Array, 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BoseHubbard:
-    """Bose–Hubbard Hamiltonian H = ∑_{ij} t_{ij} b_i† b_j + ½ ∑_i U_i b_i† b_i† b_i b_i.
+    r"""Bose–Hubbard Hamiltonian with $\mathcal{O}(N)$ quartic Wick contractions.
 
-    Works seamlessly with real-space `BosonGaussian` (pure or thermal) via O(N)
-    quartic Wick contractions and AD-free analytic `fields(state)`!
+    $$
+    H = \sum_{ij} t_{ij}\, b_i^\dagger b_j + \tfrac{1}{2} \sum_i U_i\, b_i^\dagger b_i^\dagger b_i b_i.
+    $$
+
+    Works with real-space `BosonGaussian` (pure or thermal) via $\mathcal{O}(N)$
+    quartic Wick contractions and AD-free analytic `fields(state)`.
     """
 
     t: Array  # (N, N) Hermitian hopping + diagonal (-mu) matrix
@@ -53,7 +63,7 @@ class BoseHubbard:
 
     @classmethod
     def ring_1d(cls, N: int, J: float = 1.0, U: float = 1.0, mu: float = 0.0) -> "BoseHubbard":
-        """Periodic 1D ring with ε_k = -2 J cos(2π k / N) - μ."""
+        r"""Periodic 1D ring with dispersion $\varepsilon_k = -2J \cos(2\pi k / N) - \mu$."""
         idx = jnp.arange(N)
         t_mat = jnp.zeros((N, N), dtype=jnp.float64)
         t_mat = t_mat.at[idx, idx].set(-mu)
@@ -62,7 +72,13 @@ class BoseHubbard:
         return cls(t_mat, jnp.full((N,), U, dtype=jnp.float64))
 
     def energy(self, state) -> Array:
-        """Exact Gaussian expectation E = ⟨H⟩ in O(N²) (quadratic) + O(N) (quartic Wick)."""
+        r"""Exact Gaussian expectation $E = \langle H \rangle$ in $\mathcal{O}(N^2)$ (quadratic) plus $\mathcal{O}(N)$ (quartic Wick)."""
+        if getattr(state, "_uses_transition_contraction", False) or isinstance(
+            state, BosonKet
+        ):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         if getattr(state, "sector", None) == "bloch_boson":
             return state.energy(self)
         Delta_R, Gamma_b = state.Delta_R, state.Gamma_b
@@ -77,7 +93,7 @@ class BoseHubbard:
         return (E_quad + E_int).real
 
     def fields(self, state) -> tuple[Array, Array]:
-        """Exact AD-free analytic fields (h_Δ, h_b) = (2 ∂E/∂Δ_R, 4 sym ∂E/∂Γ_b)."""
+        r"""Exact AD-free analytic fields $(h_\Delta, h_b) = (2\,\partial E/\partial \Delta_R,\, 4\,\operatorname{sym}\,\partial E/\partial \Gamma_b)$."""
         Delta_R, Gamma_b = state.Delta_R, state.Gamma_b
         N = self.t.shape[0]
         U_arr = jnp.broadcast_to(jnp.asarray(self.U), (N,))
@@ -101,11 +117,14 @@ class BoseHubbard:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BosePolaronRecoil:
-    """Lee–Low–Pines bosonic impurity-frame Hamiltonian with quartic recoil (2108.03175, 2306.09075).
+    r"""Lee–Low–Pines bosonic impurity-frame Hamiltonian with quartic recoil (2108.03175, 2306.09075).
 
-        H = ∑_k ω_k b_k† b_k + ∑_{k,q} V_{kq} b_k† b_q + ½ ∑_{k,q} W_{kq} b_k† b_q† b_q b_k
+    $$
+    H = \sum_k \omega_k\, b_k^\dagger b_k + \sum_{k,q} V_{kq}\, b_k^\dagger b_q
+      + \tfrac{1}{2} \sum_{k,q} W_{kq}\, b_k^\dagger b_q^\dagger b_q b_k.
+    $$
 
-    Evaluates exact pure/thermal Gaussian expectations via polynomial (NaN-free at vacuum!)
+    Evaluates exact pure or thermal Gaussian expectations via polynomial (NaN-free at vacuum)
     Wick contractions; works identically on `BosonGaussian` and `Coherent` states.
     """
 
@@ -115,7 +134,13 @@ class BosePolaronRecoil:
     sector = "boson"
 
     def energy(self, state) -> Array:
-        """Exact Gaussian expectation ⟨H⟩ (smooth at vacuum Δ_R = 0, Γ_b = I for AD)."""
+        r"""Exact Gaussian expectation $\langle H \rangle$ (smooth at vacuum $\Delta_R = 0$, $\Gamma_b = I$ for AD)."""
+        if getattr(state, "_uses_transition_contraction", False) or isinstance(
+            state, BosonKet
+        ):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         M = self.omega.shape[0]
         Delta_R = state.Delta_R
         Gamma_b = getattr(state, "Gamma_b", jnp.eye(2 * M, dtype=Delta_R.dtype))

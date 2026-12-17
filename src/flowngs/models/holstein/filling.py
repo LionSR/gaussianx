@@ -1,4 +1,4 @@
-"""Finite-temperature stationarity at fixed mean density per spin, 0 < ν < 1.
+r"""Finite-temperature stationarity at fixed mean density per spin, $0 < \nu < 1$.
 
 One-site homogeneous real singlets, not the staggered ansatz. This is a
 fixed-point solver for the stationary equations, not a time integrator.
@@ -17,7 +17,7 @@ from ._displacement import _stationary_displacement
 
 
 def _chemical_potential(Delta, xi, T, filling):
-    """Monotone frozen-field number equation: mean z = 1 − 2ν."""
+    r"""Monotone frozen-field number equation: $\overline{z} = 1 - 2\nu$."""
 
     def residual(mu):
         # Only z is needed here. A normal zero mode has z = 0.
@@ -101,15 +101,15 @@ def solve(
     filling_atol: float = 1e-8,
     max_steps: int = 10_000,
 ) -> tuple[h.State, Array, int, float]:
-    """Return state, physical μ, steps and maximum fixed-point residual.
+    r"""Return state, physical $\mu$, steps and maximum fixed-point residual.
 
-    Require an undamped map residual ≤ tol and an absolute error in the
-    returned state's per-spin filling ≤ filling_atol. Use x64 for these
-    defaults. At low T even adjacent μ values may straddle the requested
-    filling too coarsely; failure to meet either tolerance raises RuntimeError.
+    Require an undamped map residual $\le \text{tol}$ and an absolute error in the
+    returned state's per-spin filling $\le \text{filling\_atol}$. Use `x64` for these
+    defaults. At low $T$ even adjacent $\mu$ values may straddle the requested
+    filling too coarsely; failure to meet either tolerance raises `RuntimeError`.
 
     An exactly normal seed stays normal; to compare branches, also supply a
-    symmetry-breaking seed. The physical μ is conjugate to 2ν, not ν.
+    symmetry-breaking seed. The physical $\mu$ is conjugate to $2\nu$, not $\nu$.
     """
     if not (0 < filling < 1 and 0 < T < math.inf and 0 < mixing <= 1):
         raise ValueError("Require 0 < filling < 1, finite T > 0 and 0 < mixing ≤ 1.")
@@ -139,7 +139,7 @@ def solve(
 
 @jax.jit
 def observables(state: h.State, model: h.Model, T: float) -> dict[str, Array]:
-    """Per-site physical observables, shifted f_s and uniform gap diagnostics."""
+    """Per-site physical observables, shifted $f_s$, and uniform gap diagnostics."""
     data = h.observables(state, model, T)
     _, r, _, _, _, _ = h._reference(state)
     n = 1 - jnp.mean(r[1])
