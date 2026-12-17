@@ -4,6 +4,8 @@
 **Paper:** Q.-X. Mei, B.-W. Li, Y.-K. Wu, M.-L. Cai, Y. Wang, L. Yao, Z.-C. Zhou, and L.-M. Duan, *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022), [arXiv:2110.03227](https://arxiv.org/abs/2110.03227).
 
 **gaussianx modules:** `gaussianx.models.rabi_hubbard`, `gaussianx.tn.spin_boson` (optional `[tn]`), `gaussianx.tn.quimb_backend`, `gaussianx.tn.tdvp`, `gaussianx.fock`, `gaussianx.gaussian.bosons` · **Benchmark scripts:** [benchmarks/rabi_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/rabi_hubbard)
+
+**Compute:** Single CPU workstation (float64, `gaussianx[tn]`) · equilibrium QPT up to $N = 20$ ($\chi = 24$) · $400\,\mu\text{s}$ real-time dynamics: 5.3–11.8 s ($N = 2, 4$ TD-NGSMPS; 1.5–14.3 s exact Fock up to $\dim 78{,}400$), 66.8 s ($N = 16, \chi = 16, 1\,\text{kHz}$), and 174.5 s ($N = 16, \chi = 24, 6\,\text{kHz}$).
 </div>
 
 This benchmark reproduces the equilibrium quantum phase transition, small-$N$ exact spin–phonon dynamics, and Holstein–Primakoff instability analysis of the long-range $^{171}\mathrm{Yb}^+$ trapped-ion Rabi–Hubbard Hamiltonian

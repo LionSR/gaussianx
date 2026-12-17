@@ -130,5 +130,6 @@ nav:
           - Tosca–Ciuti Bosonic VMG (2507.14076): benchmarks/lcgs/tosca_2025_vmg.md
       - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
           - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
+          - Kraus–Osborne Dispersion & RPA (1205.5113): benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
       - Full Comparison Table: benchmarks/table.md
   - API Reference: reference/

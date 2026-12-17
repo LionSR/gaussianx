@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
 **Coverage (`arXiv:1907.04837`):** **10 / 10** numerical figures reproduced 1-to-1 (Figs. 1–9, 11) + finite-$T$ extension · **0** numerical tables · **2** schematic figures & **1** conceptual table excluded (Figs. 10, 12; Table I) · **1** published erratum (App. E $q = 0$ normalization in Fig. 4) & **1** Ward-identity protocol note (Fig. 6).
+
+**Compute:** Single CPU workstation (float64) · 5.5 s (`ground_and_gap.py`, up to 2D $101^2$) + 172.5 s (`dispersion_and_spectra.py`, up to 3D $41^3 = 68{,}921$ sites + finite-$T$ extension) · $O(N)$ memory throughout (zero $N \times N$ matrices formed).
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:1907.04837 (10 / 10 numerical reproduced)"
