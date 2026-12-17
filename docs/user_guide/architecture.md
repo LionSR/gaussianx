@@ -23,7 +23,7 @@ Layer 2 — Structured Operators & Contraction Engine
   ├── gaussianx.operator.contraction    Pullback composition, partial contraction & universal evaluate()
   └── gaussianx.operator.*              Analytic Hamiltonians (Harmonic, Hubbard, BoseHubbard, Spin, Schwinger/SU2, ...)
 
-Layer 3 — Solvers, Drivers, Exact Fock Reference & Observables (driver never imports observable, fock, or models; fock never imports driver, observable, models, or tn)
+Layer 3 — Solvers, Drivers, Exact Fock Reference & Observables (driver never imports observable, fock, or models; fock never imports driver, observable, models, tn, or ed)
   ├── gaussianx.solvers / minimizers    Line-searched Newton, L-BFGS, pure-JAX fermion_cayley_bb & grassmann_rcg
   ├── gaussianx.driver                  RealTime, ImaginaryTime, GroundState, FreeEnergy (RK4 / midpoint / GL4)
   ├── gaussianx.fock                    Exact Fock-space spaces, dense/matrix-free operator compilation, state lifting,
@@ -35,6 +35,12 @@ Layer 4 — Specialized Physics Reductions
   └── gaussianx.models.*                Holstein, Bose-Hubbard, QSK, 1+1D LGT, parity Kondo/SC/Anderson,
                                       Anderson-Holstein moving polaron, Bose/Fermi polarons, bosonic Kondo,
                                       NGSED, polaron, impurity, ions
+
+Optional Leaf Adapters (explicit import only; never imported by core gaussianx)
+  ├── gaussianx.tn                      Optional quimb MPS/DMRG2/TDVP adapter (.[tn]) implementing MatterBackend
+  └── gaussianx.ed                      Optional external sparse Lanczos / symmetry-sector ED bridges for large
+                                      Hilbert spaces via NetKet (.[ed]) and QuSpin (.[quspin]); use gaussianx.fock
+                                      for small-N pure-JAX exact Fock calculations with zero optional dependencies
 ```
 
 ## Design invariants

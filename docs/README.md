@@ -27,7 +27,7 @@ Short top-level names re-export the underlying modules directly with no wrapper 
 | Operators and contractions | [`gaussianx.operator`](reference/gaussianx/operator/index.md)`.{terms,contraction,quadratic,hubbard,bose_hubbard,spin,schwinger,coupled}` |
 | Solvers, drivers, exact Fock, and observables | [`gaussianx.minimizers`](reference/gaussianx/minimizers/index.md), [`gaussianx.solvers`](reference/gaussianx/solvers.md), [`gaussianx.driver`](reference/gaussianx/driver/index.md)`.evolution`, [`gaussianx.fock`](reference/gaussianx/fock/index.md)`.{spaces,compile,lift,solve}`, [`gaussianx.observable`](reference/gaussianx/observable/index.md)`.{response,`[`linear_response`](reference/gaussianx/observable/linear_response.md)`,low_rank,entanglement,spectra,coexistence,tangent}` |
 | Specialized models | [`gaussianx.models`](reference/gaussianx/models/index.md)`.{holstein,bose_hubbard,qsk,lgt,kondo_parity,anderson_holstein,bose_polaron,boson_kondo,fermi_polaron,ngsed,polaron,impurity,ions,helium}` |
-| Optional TN adapter, experiments, and plotting | [`gaussianx.tn`](reference/gaussianx/tn/index.md)`.{mpo_builder,observables,quimb_backend,tdvp}`, [`gaussianx.experiment`](reference/gaussianx/experiment/index.md)`.{config,store,cli}`, [`gaussianx.plotting`](reference/gaussianx/plotting.md) |
+| Optional adapters (`[tn]`, `[ed]`, `[quspin]`), experiments, and plotting | [`gaussianx.tn`](reference/gaussianx/tn/index.md)`.{mpo_builder,observables,quimb_backend,tdvp}`, [`gaussianx.ed`](reference/gaussianx/ed/index.md)`.{netket_bridge,quspin_bridge}`, [`gaussianx.experiment`](reference/gaussianx/experiment/index.md)`.{config,store,cli}`, [`gaussianx.plotting`](reference/gaussianx/plotting.md) |
 
 ## Building the documentation locally
 
