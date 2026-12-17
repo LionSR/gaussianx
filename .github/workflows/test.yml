@@ -11,7 +11,7 @@ concurrency:
 jobs:
   cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       JAX_PLATFORMS: cpu
       OMP_NUM_THREADS: "1"

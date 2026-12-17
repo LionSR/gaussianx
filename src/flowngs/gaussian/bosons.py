@@ -107,6 +107,34 @@ def log_purity(Gamma_b: Array) -> Array:
     return -jnp.sum(jnp.log(jnp.linalg.diagonal(L)), axis=-1)
 
 
+def retract_pure_covariance(Gamma_b: Array, *, min_eig: float = 1e-6) -> Array:
+    r"""Symplectic polar projection onto pure bosonic covariances ($\Gamma_b > 0$, $\Gamma_b \sigma \Gamma_b = \sigma$, $\det \Gamma_b = 1$).
+
+    Clamps symmetric eigenvalues to at least `min_eig` and rescales every Williamson
+    symplectic eigenvalue to $\nu_k = 1$, acting as the exact identity on already-pure
+    covariances. Supports arbitrary leading batch axes `(..., 2*N_b, 2*N_b)`.
+    """
+    G = 0.5 * (Gamma_b + Gamma_b.mT)
+    w, V = jnp.linalg.eigh(G)
+    w = jnp.maximum(w, jnp.asarray(min_eig, dtype=G.dtype))
+    n2 = G.shape[-1]
+    if n2 == 2:
+        w = w / jnp.sqrt(w[..., :1] * w[..., 1:2])
+        G_pure = (V * w[..., None, :]) @ V.mT
+        return 0.5 * (G_pure + G_pure.mT)
+    G_spd = (V * w[..., None, :]) @ V.mT
+    G_spd = 0.5 * (G_spd + G_spd.mT)
+    L = jnp.linalg.cholesky(G_spd)
+    H = 1j * (L.mT @ _apply_sigma(L))
+    energies, vectors = jnp.linalg.eigh(H)
+    n = n2 // 2
+    nu = energies[..., n:]
+    U = vectors[..., :, n:] * jnp.sqrt(2.0 / nu)[..., None, :]
+    factor = L @ jnp.concatenate((U.real, U.imag), axis=-1)
+    G_pure = factor @ factor.mT
+    return 0.5 * (G_pure + G_pure.mT)
+
+
 def imaginary_time_rhs(Gamma_b: Array, Omega_MF: Array) -> Array:
     r"""Fixed-frame $\partial_\tau \Gamma_b = \sigma^{\mathsf{T}} \Omega_{\mathrm{MF}} \sigma - \Gamma_b \Omega_{\mathrm{MF}} \Gamma_b$ (`1912.11907`, SM44).
 
