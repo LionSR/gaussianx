@@ -5,7 +5,7 @@ from math import isclose, log
 import jax
 import jax.numpy as jnp
 
-import flowngs as ng
+import vargaussx as ng
 
 
 def connected_xn(state):

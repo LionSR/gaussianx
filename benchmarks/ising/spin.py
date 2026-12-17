@@ -1,4 +1,4 @@
-"""Run separately with the spin package installed; no FlowNGS dependency."""
+"""Run separately with the spin package installed; no VarGaussX dependency."""
 
 import netket as nk
 import numpy as np

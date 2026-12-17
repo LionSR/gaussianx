@@ -1,4 +1,4 @@
-# Archived FlowNGS note
+# Archived manuscript note
 
 [FlowNGS.tex](FlowNGS.tex) and [FlowNGS.pdf](FlowNGS.pdf) came from
 `Note/` at commit `f0838dc`. Both files match their original Git blobs by

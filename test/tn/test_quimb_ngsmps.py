@@ -7,8 +7,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from flowngs.lattice import PeriodicLattice
-from flowngs.models.ngsed import (
+from vargaussx.lattice import PeriodicLattice
+from vargaussx.models.ngsed import (
     HubbardHolsteinNGSState,
     effective_hamiltonian_params,
     evolve_td_ngsed,
@@ -16,7 +16,7 @@ from flowngs.models.ngsed import (
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
-from flowngs.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
+from vargaussx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
 
 
 def _open_cylinder_hopping(Lx: int, Ly: int, *, t: float = 1.0, pbc_y: bool = False) -> jnp.ndarray:
@@ -41,7 +41,7 @@ def _open_cylinder_hopping(Lx: int, Ly: int, *, t: float = 1.0, pbc_y: bool = Fa
 def test_quimb_ground_state_ngsmps_2x2_with_peierls():
     """Ground-state NGSMPS matches ExactKet on 2x2 (including complex Peierls flux) to < 1e-10."""
     pytest.importorskip("quimb")
-    from flowngs.tn import QuimbMPSBackend, QuimbMPSConfig
+    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig
 
     with jax.enable_x64():
         lat = PeriodicLattice.square(2, 2)
@@ -85,7 +85,7 @@ def test_quimb_ground_state_ngsmps_2x2_with_peierls():
 def test_quimb_ground_state_ngsmps_tilted_8():
     """Ground-state NGSMPS matches ExactKet on tilted_8 (3,3) to < 1e-8 in energy and < 1e-7 in observables."""
     pytest.importorskip("quimb")
-    from flowngs.tn import QuimbMPSBackend, QuimbMPSConfig
+    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig
 
     with jax.enable_x64():
         lat = PeriodicLattice.tilted_8()
@@ -126,7 +126,7 @@ def test_quimb_ground_state_ngsmps_tilted_8():
 def test_quimb_realspace_inhomogeneous_2x4_cylinder():
     """Inhomogeneous open-boundary 2x4 real-space WeylLangFirsov NGSMPS matches ExactMatterBackend."""
     pytest.importorskip("quimb")
-    from flowngs.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
+    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
 
     with jax.enable_x64():
         Lx, Ly = 4, 2
@@ -182,7 +182,7 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
 def test_quimb_tdvp_and_td_ngsmps_2x2():
     """Real-time TD-NGSMPS matches ExactKet on 2x2 to < 1e-6 with energy drift < 1e-7 and |det Gamma - 1| < 1e-12."""
     pytest.importorskip("quimb")
-    from flowngs.tn import QuimbMPSBackend, QuimbMPSConfig, exact_ket_to_mps, mps_to_exact_ket
+    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig, exact_ket_to_mps, mps_to_exact_ket
 
     with jax.enable_x64():
         lat = PeriodicLattice.square(2, 2)

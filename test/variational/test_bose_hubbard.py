@@ -5,13 +5,13 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from flowngs.gaussian import bosons, wick
-from flowngs.models import bose_hubbard as bh_model
-from flowngs.observable import linear_response, tangent
-from flowngs.observable.low_rank import MomentumSector
-from flowngs.operator import BoseHubbard
-from flowngs.operator.bose_hubbard import hopping_to_h0
-from flowngs.vqs import BosonGaussian
+from vargaussx.gaussian import bosons, wick
+from vargaussx.models import bose_hubbard as bh_model
+from vargaussx.observable import linear_response, tangent
+from vargaussx.observable.low_rank import MomentumSector
+from vargaussx.operator import BoseHubbard
+from vargaussx.operator.bose_hubbard import hopping_to_h0
+from vargaussx.vqs import BosonGaussian
 
 
 def _matrix_exp_herm_or_anti(A: np.ndarray) -> np.ndarray:

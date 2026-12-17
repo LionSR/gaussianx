@@ -1,4 +1,4 @@
-site_name: FlowNGS
+site_name: VarGaussX
 site_description: Deterministic Gaussian and non-Gaussian variational physics in JAX
 repo_url: https://github.com/LionSR/FlowNGS
 repo_name: LionSR/FlowNGS

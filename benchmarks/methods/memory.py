@@ -8,8 +8,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs import operator, vqs
-from flowngs.driver import _loops
+from vargaussx import operator, vqs
+from vargaussx.driver import _loops
 
 
 def measure(state, H):

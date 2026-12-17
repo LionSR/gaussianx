@@ -11,7 +11,7 @@ import jax
 import pandas as pd
 import tyro
 
-from flowngs.models.holstein import sublattice as sub
+from vargaussx.models.holstein import sublattice as sub
 
 from .snapshots import Kind, T, converge, measure
 

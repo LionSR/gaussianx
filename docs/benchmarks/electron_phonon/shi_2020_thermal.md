@@ -3,10 +3,10 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Approach for Many-Body Systems at Finite Temperature*, Phys. Rev. Lett. **125**, 180602 (2020), [arXiv:1912.11907](https://arxiv.org/abs/1912.11907).
 
-**FlowNGS modules:** `flowngs.models.holstein.two_sublattice`, `flowngs.models.holstein.sublattice`, `flowngs.models.holstein.branch`, `flowngs.observable.coexistence`, `flowngs.observable.response`, `flowngs.dynamics` · **Benchmark scripts:** [benchmarks/coexistence](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/coexistence), [benchmarks/shi_bcs](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/shi_bcs), [benchmarks/temperature](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/temperature), [benchmarks/domains](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/domains), [benchmarks/response](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/response)
+**VarGaussX modules:** `vargaussx.models.holstein.two_sublattice`, `vargaussx.models.holstein.sublattice`, `vargaussx.models.holstein.branch`, `vargaussx.observable.coexistence`, `vargaussx.observable.response`, `vargaussx.dynamics` · **Benchmark scripts:** [benchmarks/coexistence](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/coexistence), [benchmarks/shi_bcs](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/shi_bcs), [benchmarks/temperature](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/temperature), [benchmarks/domains](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/domains), [benchmarks/response](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/response)
 </div>
 
-This benchmark reproduces the fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) for two systems on periodic square lattices: the half-filled attractive Hubbard model at interaction $U/t = -2$ ($50 \times 50$ sites) and the finite-temperature spinful Holstein model at phonon frequency $\omega_b/t = 10$ ($50 \times 50$ two-sublattice Bloch states and $8 \times 8$ to $32 \times 32$ unrestricted real-space states). All comparisons check digitized vector curves from the arXiv source figures (`fig0.pdf`, `fig1.pdf`, `fig2.pdf`, corresponding to Figs. 1, 2, and 3 in the published Letter) against converged FlowNGS roots and real-space fixed points.
+This benchmark reproduces the fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) for two systems on periodic square lattices: the half-filled attractive Hubbard model at interaction $U/t = -2$ ($50 \times 50$ sites) and the finite-temperature spinful Holstein model at phonon frequency $\omega_b/t = 10$ ($50 \times 50$ two-sublattice Bloch states and $8 \times 8$ to $32 \times 32$ unrestricted real-space states). All comparisons check digitized vector curves from the arXiv source figures (`fig0.pdf`, `fig1.pdf`, `fig2.pdf`, corresponding to Figs. 1, 2, and 3 in the published Letter) against converged VarGaussX roots and real-space fixed points.
 
 ## Figure 1(a) — Finite-temperature Holstein phase diagram
 
@@ -21,10 +21,10 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 1(a)](../../assets/benchmarks/shi_2020_thermal/repro_fig1a_boundaries.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig1a_boundaries.webp)
+[![VarGaussX Fig. 1(a)](../../assets/benchmarks/shi_2020_thermal/repro_fig1a_boundaries.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig1a_boundaries.webp)
 
 </div>
 </div>
@@ -33,7 +33,7 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 
 **Original caption (arXiv:1912.11907 Fig. 1(a)):** Phase diagrams for the Holstein model in a $50 \times 50$ lattice for $\omega_b/t = 10$ and $\nu = 0.6$. The inset displays the filling factor $\nu$ as a function of the chemical potential at the point $P$, where $g/t = 5$, $T/t = 0.2$.
 
-**FlowNGS reproduction & limits:** Three phase-boundary criteria on 68 temperature cuts of the $50 \times 50$ Holstein model at $\omega_b/t = 10$ and per-spin filling $\nu = 0.60$ in the two-sublattice family (ansatz ii), overlaid against digitized vector vertices of the published blue and red curves. Across all 21 digitized blue vertices, the zero of the finite difference $\mu(0.60) - \mu(0.59)$ matches the printed blue stroke within $0.0047$ in $g/t$ (median error $0.0009$). That blue stroke is not the CDW–SC common-tangent endpoint at $\nu = 0.60$: the tangent endpoint lies up to $0.53$ lower in $g/t$ at low temperature ($g/t = 3.8127$ at $T = 0$ vs $4.3364$ for the increment zero) and merges with the increment criterion only above $T/t \approx 0.66$. The printed red stroke tracks the uniform pairing temperature from $g/t = 3$ to $6$, sitting $0.008$–$0.023$ above the converged pairing onset across all 29 red vertices. Lattice-size controls from $L = 20$ to $80$ shift every boundary by less than $10^{-7}$ for $L \ge 40$, ruling out finite-size effects.
+**VarGaussX reproduction & limits:** Three phase-boundary criteria on 68 temperature cuts of the $50 \times 50$ Holstein model at $\omega_b/t = 10$ and per-spin filling $\nu = 0.60$ in the two-sublattice family (ansatz ii), overlaid against digitized vector vertices of the published blue and red curves. Across all 21 digitized blue vertices, the zero of the finite difference $\mu(0.60) - \mu(0.59)$ matches the printed blue stroke within $0.0047$ in $g/t$ (median error $0.0009$). That blue stroke is not the CDW–SC common-tangent endpoint at $\nu = 0.60$: the tangent endpoint lies up to $0.53$ lower in $g/t$ at low temperature ($g/t = 3.8127$ at $T = 0$ vs $4.3364$ for the increment zero) and merges with the increment criterion only above $T/t \approx 0.66$. The printed red stroke tracks the uniform pairing temperature from $g/t = 3$ to $6$, sitting $0.008$–$0.023$ above the converged pairing onset across all 29 red vertices. Lattice-size controls from $L = 20$ to $80$ shift every boundary by less than $10^{-7}$ for $L \ge 40$, ruling out finite-size effects.
 
 </div>
 </div>
@@ -51,10 +51,10 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 1(b)](../../assets/benchmarks/shi_2020_thermal/repro_fig1b_domains.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig1b_domains.webp)
+[![VarGaussX Fig. 1(b)](../../assets/benchmarks/shi_2020_thermal/repro_fig1b_domains.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig1b_domains.webp)
 
 </div>
 </div>
@@ -63,7 +63,7 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 
 **Original caption (arXiv:1912.11907 Fig. 1(b)):** Phase separations at $P$ ($g/t = 5$, $T/t = 0.2$) for $\nu = 0.56$ (left panel) and $\nu = 0.6$ (right panel) in a $20 \times 20$ lattice. The first and second rows display the electron density and the SC order parameter.
 
-**FlowNGS reproduction & limits:** Unrestricted real-space fixed-filling states at point $P$ ($g/t = 5$, $T/t = 0.2$, $\omega_b/t = 10$) for per-spin fillings $\nu = 0.56$ and $\nu = 0.60$ on $L = 20$ (with finite-size scaling on $L = 8$–$32$), displaying site-resolved per-spin density and pairing maps alongside free-energy scaling against $1/L$. Every non-uniform seed converges to coexisting checkerboard (per-spin density $0.08$–$0.92$) and superconducting domains whose free energy on $20 \times 20$ lies $0.0223$ ($\nu = 0.56$) and $0.0080$ ($\nu = 0.60$) per site below the uniform superconductor, and $0.0044$ and $0.0046$ above the bulk common tangent; the excess scales as $1/L$ with wall tension $\sigma \approx 0.046\,t$. Domain geometry is not uniquely fixed (stripes and droplets differ by $\le 10^{-3}$ in free energy). Calibration of the published contour levels shows that the printed pair map plots the bare Gaussian anomalous density $|F_{ii}|$ (computed max $0.416$–$0.428$ vs implied $0.4225 \pm 0.0011$), whereas the polaron-dressed physical pair amplitude $|\langle c_{i\downarrow} c_{i\uparrow} \rangle|$ plotted in the FlowNGS panel never exceeds $0.281$.
+**VarGaussX reproduction & limits:** Unrestricted real-space fixed-filling states at point $P$ ($g/t = 5$, $T/t = 0.2$, $\omega_b/t = 10$) for per-spin fillings $\nu = 0.56$ and $\nu = 0.60$ on $L = 20$ (with finite-size scaling on $L = 8$–$32$), displaying site-resolved per-spin density and pairing maps alongside free-energy scaling against $1/L$. Every non-uniform seed converges to coexisting checkerboard (per-spin density $0.08$–$0.92$) and superconducting domains whose free energy on $20 \times 20$ lies $0.0223$ ($\nu = 0.56$) and $0.0080$ ($\nu = 0.60$) per site below the uniform superconductor, and $0.0044$ and $0.0046$ above the bulk common tangent; the excess scales as $1/L$ with wall tension $\sigma \approx 0.046\,t$. Domain geometry is not uniquely fixed (stripes and droplets differ by $\le 10^{-3}$ in free energy). Calibration of the published contour levels shows that the printed pair map plots the bare Gaussian anomalous density $|F_{ii}|$ (computed max $0.416$–$0.428$ vs implied $0.4225 \pm 0.0011$), whereas the polaron-dressed physical pair amplitude $|\langle c_{i\downarrow} c_{i\uparrow} \rangle|$ plotted in the VarGaussX panel never exceeds $0.281$.
 
 </div>
 </div>
@@ -81,10 +81,10 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 2](../../assets/benchmarks/shi_2020_thermal/repro_fig2_bcs.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig2_bcs.webp)
+[![VarGaussX Fig. 2](../../assets/benchmarks/shi_2020_thermal/repro_fig2_bcs.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig2_bcs.webp)
 
 </div>
 </div>
@@ -93,7 +93,7 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 
 **Original caption (arXiv:1912.11907 Fig. 2):** Lattice BCS Model: $s$-wave order parameter (a) and free energy density (b) as a function of the temperature $T/t$, for $U/t = -2$ and a $50 \times 50$ lattice at half filling. The red curve gives the result of the FEFVM, which is on top of the mean field result in the thermodynamic limit. The black dashed line and the green curve (see insert) correspond to the ITVM for a symmetry-breaking field with $\epsilon = 10^{-8}, 10^{-12}$, respectively.
 
-**FlowNGS reproduction & limits:** Across $T/t \in [0, 0.30]$, fixed-temperature FEFVM and exact finite-size $50 \times 50$ BCS agree to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy ($T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, shifted $f(0) - U/4 = -1.638860$). Published PDF marker centers agree to $1.7 \times 10^{-5}$ in gap through $T/t = 0.195$ and $1.6 \times 10^{-6}$ in shifted free energy across all 60 markers; both ITVM inset curves agree within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy. Near the transition ($T/t = 0.205, 0.210, 0.215$), the printed markers show a finite tail ($0.0540, 0.0138, 0.0024$) above the converged values ($0.03496, 0, 0$), consistent with slow critical relaxation ($\tau = 7910$ needed at $T = 0.205$).
+**VarGaussX reproduction & limits:** Across $T/t \in [0, 0.30]$, fixed-temperature FEFVM and exact finite-size $50 \times 50$ BCS agree to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy ($T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, shifted $f(0) - U/4 = -1.638860$). Published PDF marker centers agree to $1.7 \times 10^{-5}$ in gap through $T/t = 0.195$ and $1.6 \times 10^{-6}$ in shifted free energy across all 60 markers; both ITVM inset curves agree within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy. Near the transition ($T/t = 0.205, 0.210, 0.215$), the printed markers show a finite tail ($0.0540, 0.0138, 0.0024$) above the converged values ($0.03496, 0, 0$), consistent with slow critical relaxation ($\tau = 7910$ needed at $T = 0.205$).
 
 </div>
 </div>
@@ -111,10 +111,10 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 3(a,b)](../../assets/benchmarks/shi_2020_thermal/repro_fig3ab_temperature.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig3ab_temperature.webp)
+[![VarGaussX Fig. 3(a,b)](../../assets/benchmarks/shi_2020_thermal/repro_fig3ab_temperature.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig3ab_temperature.webp)
 
 </div>
 </div>
@@ -123,7 +123,7 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 
 **Original caption (arXiv:1912.11907 Fig. 3(a,b)):** The SC order parameters and the compressibility along three vertical lines in Fig. 1 obtained using homogeneous Ansaetze. Negative compressibility indicates thermodynamically unstable states and corresponds to phase separation.
 
-**FlowNGS reproduction & limits:** Uniform and staggered reference gaps $|\Delta_0|/t$, $|\Delta_\pi|/t$ and compressibility diagnostics along $g/t = 4.3, 4.7, 5$ at $\nu = 0.60$ on $50 \times 50$ ($\omega_b/t = 10$), overlaid on 778 digitized vector points. At $g/t = 5$, $|\Delta_0|$ agrees within $1.65 \times 10^{-4}$ through $T/t = 0.99$ and $|\Delta_\pi|$ within $1.23 \times 10^{-4}$ across all temperatures. The plotted panel (b) matches the raw finite increment $D = \mu(0.60) - \mu(0.59)$ rather than the local derivative $0.01\,\partial_\nu\mu$: all 295 matched signs agree with $D$ (at $g = 5, T = 0.2$, $D = -0.041187$ vs $-0.041186$ digitized, whereas $0.01\,\partial_\nu\mu = -0.06932$), while 38 points disagree in sign with the local derivative. Two discrepancies remain: at $g/t = 4.3$, FlowNGS does not recover the small staggered gap (up to $0.0381$ in the print) because the mixed-order branch merges into the uniform root at $\nu_* \approx 0.59945 < 0.60$; at $g/t = 4.7, T/t = 0.2$, converged gaps are $(1.6091, 0.1098)$ vs $(1.5906, 0.1288)$ printed.
+**VarGaussX reproduction & limits:** Uniform and staggered reference gaps $|\Delta_0|/t$, $|\Delta_\pi|/t$ and compressibility diagnostics along $g/t = 4.3, 4.7, 5$ at $\nu = 0.60$ on $50 \times 50$ ($\omega_b/t = 10$), overlaid on 778 digitized vector points. At $g/t = 5$, $|\Delta_0|$ agrees within $1.65 \times 10^{-4}$ through $T/t = 0.99$ and $|\Delta_\pi|$ within $1.23 \times 10^{-4}$ across all temperatures. The plotted panel (b) matches the raw finite increment $D = \mu(0.60) - \mu(0.59)$ rather than the local derivative $0.01\,\partial_\nu\mu$: all 295 matched signs agree with $D$ (at $g = 5, T = 0.2$, $D = -0.041187$ vs $-0.041186$ digitized, whereas $0.01\,\partial_\nu\mu = -0.06932$), while 38 points disagree in sign with the local derivative. Two discrepancies remain: at $g/t = 4.3$, VarGaussX does not recover the small staggered gap (up to $0.0381$ in the print) because the mixed-order branch merges into the uniform root at $\nu_* \approx 0.59945 < 0.60$; at $g/t = 4.7, T/t = 0.2$, converged gaps are $(1.6091, 0.1098)$ vs $(1.5906, 0.1288)$ printed.
 
 </div>
 </div>
@@ -141,10 +141,10 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 3(c,d)](../../assets/benchmarks/shi_2020_thermal/repro_fig3cd_coexistence.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig3cd_coexistence.webp)
+[![VarGaussX Fig. 3(c,d)](../../assets/benchmarks/shi_2020_thermal/repro_fig3cd_coexistence.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig3cd_coexistence.webp)
 
 </div>
 </div>
@@ -153,7 +153,7 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 
 **Original caption (arXiv:1912.11907 Fig. 3(c,d)):** The SC order parameters, the free energy, and the chemical potential versus the filling factor $\nu$ for $\omega_b/t = 10$, $g/t = 5$, $T/t = 0.2$. All plots have been obtained with the homogeneous Ansatz.
 
-**FlowNGS reproduction & limits:** Filling profiles of $\Delta_0$, $\Delta_\pi$, chemical potential $\mu$, and shifted free energy $f_s = f + 10\nu$ on $50 \times 50$ at $g/t = 5$, $T/t = 0.2$, $\omega_b/t = 10$, comparing 34 continued mixed-order solutions and the uniform superconducting branch against digitized vertices. Across the ten matched fillings $\nu = 0.51$–$0.60$, maximum absolute deviations from the vector strokes are $8.3 \times 10^{-4}$ for $\Delta_0$, $5.1 \times 10^{-4}$ for $\Delta_\pi$, $2.9 \times 10^{-4}$ for $\mu$, and $4.0 \times 10^{-5}$ for $f_s$ (at $\nu = 0.60$, $\mu = -4.792552$ vs $-4.792562$ digitized). The reoptimized two-phase common tangents join $\nu_{\mathrm{CDW}} = 0.500005$ to $\nu_{\mathrm{SC}} = 0.686336$ (and particle–hole image $0.313664$ to $0.499995$), matching the tangent reconstructed from the printed vector curves ($0.314$ and $0.686 \pm 0.001$) rather than the text's approximate $0.35$–$0.65$ interval. Every mixed-order solution has negative $d\mu/d\nu$ and lies above the two-phase line (by $0.0151$ in grand potential at the crossing).
+**VarGaussX reproduction & limits:** Filling profiles of $\Delta_0$, $\Delta_\pi$, chemical potential $\mu$, and shifted free energy $f_s = f + 10\nu$ on $50 \times 50$ at $g/t = 5$, $T/t = 0.2$, $\omega_b/t = 10$, comparing 34 continued mixed-order solutions and the uniform superconducting branch against digitized vertices. Across the ten matched fillings $\nu = 0.51$–$0.60$, maximum absolute deviations from the vector strokes are $8.3 \times 10^{-4}$ for $\Delta_0$, $5.1 \times 10^{-4}$ for $\Delta_\pi$, $2.9 \times 10^{-4}$ for $\mu$, and $4.0 \times 10^{-5}$ for $f_s$ (at $\nu = 0.60$, $\mu = -4.792552$ vs $-4.792562$ digitized). The reoptimized two-phase common tangents join $\nu_{\mathrm{CDW}} = 0.500005$ to $\nu_{\mathrm{SC}} = 0.686336$ (and particle–hole image $0.313664$ to $0.499995$), matching the tangent reconstructed from the printed vector curves ($0.314$ and $0.686 \pm 0.001$) rather than the text's approximate $0.35$–$0.65$ interval. Every mixed-order solution has negative $d\mu/d\nu$ and lies above the two-phase line (by $0.0151$ in grand potential at the crossing).
 
 </div>
 </div>
@@ -163,17 +163,17 @@ This benchmark reproduces the fixed-temperature free-energy variational method (
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Extension</div>
+<div class="fig-pane-label repro">VarGaussX — Extension</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Charge Stiffness and Coexistence](../../assets/benchmarks/shi_2020_thermal/repro_fig1_charge_stiffness.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig1_charge_stiffness.webp)
+[![VarGaussX Charge Stiffness and Coexistence](../../assets/benchmarks/shi_2020_thermal/repro_fig1_charge_stiffness.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig1_charge_stiffness.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**What is compared:** Matrix-free implicit-response calculation (`flowngs.observable.response`) of the local checkerboard stiffness $(\partial b/\partial r)_\nu$ at $g/t = 4.3, \nu = 0.60$ (left), local slope $\partial_\nu\mu$ vs finite secant $[\mu(0.60) - \mu(0.59)]/0.01$ (middle), and six reoptimized CDW–SC common-tangent intervals at $g/t = 4.3, 4.7, 5$ and $T/t = 0.2, 0.5$ (right) on $50 \times 50$. **Agreement & limits:** Along $g/t = 4.3, \nu = 0.60$, the uniform state keeps positive local stiffness throughout $T/t \in [0.20, 0.63]$ with a minimum of $8.585 \times 10^{-4}$ near $T/t = 0.5379$, yet the common-tangent mixture still lowers the free energy by $2.42 \times 10^{-3}\,t$ ($T = 0.2$) and $1.05 \times 10^{-3}\,t$ ($T = 0.5$). Implicit GMRES response derivatives match extrapolated centered finite differences to $1.6 \times 10^{-10}$ (mixed) and $8.6 \times 10^{-9}$ (uniform SC) at an order-of-magnitude lower runtime.
+**What is compared:** Matrix-free implicit-response calculation (`vargaussx.observable.response`) of the local checkerboard stiffness $(\partial b/\partial r)_\nu$ at $g/t = 4.3, \nu = 0.60$ (left), local slope $\partial_\nu\mu$ vs finite secant $[\mu(0.60) - \mu(0.59)]/0.01$ (middle), and six reoptimized CDW–SC common-tangent intervals at $g/t = 4.3, 4.7, 5$ and $T/t = 0.2, 0.5$ (right) on $50 \times 50$. **Agreement & limits:** Along $g/t = 4.3, \nu = 0.60$, the uniform state keeps positive local stiffness throughout $T/t \in [0.20, 0.63]$ with a minimum of $8.585 \times 10^{-4}$ near $T/t = 0.5379$, yet the common-tangent mixture still lowers the free energy by $2.42 \times 10^{-3}\,t$ ($T = 0.2$) and $1.05 \times 10^{-3}\,t$ ($T = 0.5$). Implicit GMRES response derivatives match extrapolated centered finite differences to $1.6 \times 10^{-10}$ (mixed) and $8.6 \times 10^{-9}$ (uniform SC) at an order-of-magnitude lower runtime.
 
 </div>
 </div>

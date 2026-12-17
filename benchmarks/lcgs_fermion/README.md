@@ -7,13 +7,13 @@ Reproducible benchmarks of fermionic linear combinations (`GaussianSum`), canoni
 
 Files in this directory:
 
-- [run_fermion_lcgs.py](run_fermion_lcgs.py): typed `flowngs.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
-- [fig1_fermion_lcgs.pdf](fig1_fermion_lcgs.pdf): 2×2 summary figure generated with `flowngs.plotting.style()`.
+- [run_fermion_lcgs.py](run_fermion_lcgs.py): typed `vargaussx.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
+- [fig1_fermion_lcgs.pdf](fig1_fermion_lcgs.pdf): 2×2 summary figure generated with `vargaussx.plotting.style()`.
 - [tv_ground_state.csv](tv_ground_state.csv), [tv_thermal.csv](tv_thermal.csv), [hubbard_2d.csv](hubbard_2d.csv): summary tables exported from the 96 cached runs under `runs/`.
 
 ## Reproduction
 
-Run from the FlowNGS repository root:
+Run from the VarGaussX repository root:
 
 ```sh
 # Execute all 96 benchmark points (skips already-cached runs), export CSVs, and plot
@@ -23,12 +23,12 @@ Run from the FlowNGS repository root:
 .venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py --suite plot
 
 # Inspect cached content-addressed runs from the terminal
-.venv/bin/python -m flowngs.experiment list --root benchmarks/lcgs_fermion/runs
+.venv/bin/python -m vargaussx.experiment list --root benchmarks/lcgs_fermion/runs
 ```
 
 ## Exact Energy Variance Without a Fock Basis
 
-All variances reported below are total variances divided by site count, $\operatorname{Var}_M(H)/N = (\langle H^2\rangle - \langle H\rangle^2)/N$ in units of $t^2$, computed analytically in `flowngs.operator.contraction.energy_variance` without constructing any $2^N$-dimensional Fock space:
+All variances reported below are total variances divided by site count, $\operatorname{Var}_M(H)/N = (\langle H^2\rangle - \langle H\rangle^2)/N$ in units of $t^2$, computed analytically in `vargaussx.operator.contraction.energy_variance` without constructing any $2^N$-dimensional Fock space:
 
 - **Spinless $t\text{--}V$ (`SlaterKet`):** Reduces $H = c_0 + \sum_{ij} h_{ij} c_i^\dagger c_j + \frac{1}{2}\sum_{ij} W_{ij} c_i^\dagger c_j^\dagger c_j c_i$ ($W = W^{\mathsf{T}}, W_{ii} = 0$) into normal-ordered 1-, 2-, 3-, and 4-body terms of $H^2$, using an $O(N^3)$–$O(N^4)$ transition-1RDM path when well-conditioned ($s_{\min} \ge 0.1$) and exact division-free Löwdin cofactors $c^{(1..4)}$ when near-singular or orthogonal ($S_{ab} = 0$).
 - **Spinful Hubbard (`SpinSlater`):** Factorizes $H^2$ across spin sectors into at most 2-body per-spin contractions evaluated division-free in $O(N^2 K^2)$ per determinant pair, exact through simultaneous rank-1 and rank-2 zero overlaps in both spins.

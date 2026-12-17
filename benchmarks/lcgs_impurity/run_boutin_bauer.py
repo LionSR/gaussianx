@@ -1,10 +1,10 @@
 r"""Boutin & Bauer (arXiv:2105.01088) Quantum Impurity LCGS Benchmark Suite.
 
 Reproducible, content-addressed benchmark driver built exclusively on
-``flowngs.experiment`` (``Config`` / ``Choice`` / ``Resources`` / ``Run`` /
+``vargaussx.experiment`` (``Config`` / ``Choice`` / ``Resources`` / ``Run`` /
 ``cache_or_run`` / ``records`` / ``run_cli``; zero ``argparse``) reproducing
 the physics of Boutin & Bauer (*Phys. Rev. Research* **3**, 033188, 2021;
-``arXiv:2105.01088``) using FlowNGS's ``SpinSlater`` ``GaussianSum``,
+``arXiv:2105.01088``) using VarGaussX's ``SpinSlater`` ``GaussianSum``,
 ``strategy="boutin_bauer"``, exact division-free ``fermion_spin_exchange_word``
 and ``spin_spin_correlations``, and exact ``gaussian_sum_renyi2_entropy``:
 
@@ -24,12 +24,12 @@ and ``spin_spin_correlations``, and exact ``gaussian_sum_renyi2_entropy``:
    $|E_M - E_{\mathrm{ED}}|$ vs. rank $M$ on $L = 6$ SIAM and $2L = 6$ 2CK
    ($\dim = 400$ fixed-sector exact diagonalization).
 
-Run from the FlowNGS repository root::
+Run from the VarGaussX repository root::
 
     .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite quick
     .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite plot
     .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite hpc
-    .venv/bin/python -m flowngs.experiment list --root benchmarks/lcgs_impurity/runs
+    .venv/bin/python -m vargaussx.experiment list --root benchmarks/lcgs_impurity/runs
 """
 
 from __future__ import annotations
@@ -45,8 +45,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import flowngs as ng
-from flowngs.experiment import (
+import vargaussx as ng
+from vargaussx.experiment import (
     Choice,
     Config,
     Resources,
@@ -57,23 +57,23 @@ from flowngs.experiment import (
     run_cli,
     runs,
 )
-from flowngs.minimizers import minimize_gaussian_sum
-from flowngs.observable.entanglement import gaussian_sum_renyi2_entropy
-from flowngs.operator import (
+from vargaussx.minimizers import minimize_gaussian_sum
+from vargaussx.observable.entanglement import gaussian_sum_renyi2_entropy
+from vargaussx.operator import (
     Hubbard,
     contraction,
     fermion_density_density_word,
     fermion_quadratic_word,
     fermion_spin_exchange_word,
 )
-from flowngs.vqs import GaussianSum, SpinSlater
+from vargaussx.vqs import GaussianSum, SpinSlater
 
 
 BENCH_DIR = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
-# Typed experiment configurations (flowngs.experiment)
+# Typed experiment configurations (vargaussx.experiment)
 # ---------------------------------------------------------------------------
 
 
@@ -858,7 +858,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> No
 
 
 def export_summary_csvs(runs_root: Path):
-    """Aggregate cached Run records via flowngs.experiment.records and export CSVs."""
+    """Aggregate cached Run records via vargaussx.experiment.records and export CSVs."""
     all_rows = records(root=runs_root)
     run_map = {r.id: r for r in runs(root=runs_root)}
 
@@ -1000,7 +1000,7 @@ def render_figure(
     runs_root: Path,
     out_path: Path,
 ) -> None:
-    """Render publication-grade 2x2 PDF using flowngs.plotting.style() and savepdf()."""
+    """Render publication-grade 2x2 PDF using vargaussx.plotting.style() and savepdf()."""
     run_map = {r.id: r for r in runs(root=runs_root)}
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -1212,7 +1212,7 @@ def render_figure(
 
 
 # ---------------------------------------------------------------------------
-# Suite runner (CLI entrypoint via flowngs.experiment.run_cli)
+# Suite runner (CLI entrypoint via vargaussx.experiment.run_cli)
 # ---------------------------------------------------------------------------
 
 

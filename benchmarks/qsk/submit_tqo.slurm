@@ -1,5 +1,5 @@
 #!/bin/bash -l
-#SBATCH --job-name=flowngs-qsk-2204
+#SBATCH --job-name=vargaussx-qsk-2204
 #SBATCH --partition=s.gpu
 #SBATCH --gres=gpu:v100:1
 #SBATCH --nodes=1
@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-ROOT="${ROOT:-/ptmp/mpq/${USER}/flowngs}"
+ROOT="${ROOT:-/ptmp/mpq/${USER}/vargaussx}"
 SRC="${SRC:-${ROOT}/src-unification}"
 VENV="${VENV:-${ROOT}/venv-unif-gpu}"
 OUTDIR="${OUTDIR:-${ROOT}/results-unif/qsk}"

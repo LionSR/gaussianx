@@ -4,7 +4,7 @@
 order 64, two batches of Pfaffian ratios or three of determinant ratios paid
 for initialization, even giving full Fermix the old amplitude for free.
 At order 4, full Pfaffians beat even cached ratios. These are measurements
-of matrix operations, not a reason to replace general overlaps in FlowNGS.
+of matrix operations, not a reason to replace general overlaps in VarGaussX.
 
 ## Replay without changing the environment
 

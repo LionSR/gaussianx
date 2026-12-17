@@ -1,14 +1,14 @@
-# Non-Gaussian Matrix Product States (`FlowNGS[tn]` $\times$ `quimb`) — Hubbard–Holstein 2-Leg Cylinders
+# Non-Gaussian Matrix Product States (`VarGaussX[tn]` $\times$ `quimb`) — Hubbard–Holstein 2-Leg Cylinders
 
-Implements and benchmarks real-space Non-Gaussian Matrix Product States (NGSMPS) for open 2-leg Hubbard–Holstein cylinders via FlowNGS's Layer-1 `MatterBackend` contract (`flowngs.vqs.matter_backend`), real-space `WeylLangFirsov` + `BosonGaussian` phonon optimizer (`flowngs.models.ngsed.solve_ngsmps_realspace_ground`), and optional `quimb` adapter (`flowngs.tn.QuimbMPSBackend`), targeting the real-space NGSMPS methodology of Siyuan Jiang & Tao Shi ([arXiv:2607.08176](https://arxiv.org/abs/2607.08176)).
+Implements and benchmarks real-space Non-Gaussian Matrix Product States (NGSMPS) for open 2-leg Hubbard–Holstein cylinders via VarGaussX's Layer-1 `MatterBackend` contract (`vargaussx.vqs.matter_backend`), real-space `WeylLangFirsov` + `BosonGaussian` phonon optimizer (`vargaussx.models.ngsed.solve_ngsmps_realspace_ground`), and optional `quimb` adapter (`vargaussx.tn.QuimbMPSBackend`), targeting the real-space NGSMPS methodology of Siyuan Jiang & Tao Shi ([arXiv:2607.08176](https://arxiv.org/abs/2607.08176)).
 
 ## Files
 
-- [run_ngsmps.py](run_ngsmps.py): typed `flowngs.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
+- [run_ngsmps.py](run_ngsmps.py): typed `vargaussx.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
 - [exact_check_2x4.csv](exact_check_2x4.csv): exact $2\times 4$ ($N = 8$, half-filled $(4, 4)$, $D = 4{,}900$) cross-check comparing `QuimbMPSBackend` ($\chi = 192$) against `ExactMatterBackend`.
 - [cylinder_2x6_crossover.csv](cylinder_2x6_crossover.csv): beyond-ED $2\times 6$ ($N = 12$, half-filled $(6, 6)$, $D = 853{,}776$) AFM $\leftrightarrow$ CDW crossover ($\chi = 64$).
 - [bond_convergence_2x6.csv](bond_convergence_2x6.csv): $2\times 6$ bond-dimension convergence ($\chi \in \{16, 24, 32, 48, 64, 96\}$) in both AFM ($\lambda = 0.8$) and CDW ($\lambda = 2.4$) phases alongside static full Lang–Firsov baselines.
-- [fig1_ngsmps_cylinder.pdf](fig1_ngsmps_cylinder.pdf): four-panel summary figure rendered with `flowngs.plotting.style()`.
+- [fig1_ngsmps_cylinder.pdf](fig1_ngsmps_cylinder.pdf): four-panel summary figure rendered with `vargaussx.plotting.style()`.
 
 ## System, Ansatz, and Conventions
 
@@ -50,9 +50,9 @@ Install the optional tensor-network and benchmark extras (`uv pip install -e '.[
 ```sh
 python benchmarks/ngsmps/run_ngsmps.py
 python benchmarks/ngsmps/run_ngsmps.py --suite plot
-python -m flowngs.experiment list --root benchmarks/ngsmps/runs
+python -m vargaussx.experiment list --root benchmarks/ngsmps/runs
 ```
 
 ## Limits of the Comparison
 
-This local CPU benchmark runs open 2-leg cylinders up to $2\times 6$ ($N = 12$) with penalty-enforced particle-number conservation in `quimb.tensor.DMRG2` ($\chi \le 192$). Wider 4-leg and 6-leg doped cylinders at $\chi \gtrsim 1000$ (such as the striped regimes of `arXiv:2607.08176`) require block-sparse $U(1)_\uparrow \times U(1)_\downarrow$ DMRG on HPC nodes, which plugs into the identical `MatterBackend` contract without modifying core FlowNGS.
+This local CPU benchmark runs open 2-leg cylinders up to $2\times 6$ ($N = 12$) with penalty-enforced particle-number conservation in `quimb.tensor.DMRG2` ($\chi \le 192$). Wider 4-leg and 6-leg doped cylinders at $\chi \gtrsim 1000$ (such as the striped regimes of `arXiv:2607.08176`) require block-sparse $U(1)_\uparrow \times U(1)_\downarrow$ DMRG on HPC nodes, which plugs into the identical `MatterBackend` contract without modifying core VarGaussX.

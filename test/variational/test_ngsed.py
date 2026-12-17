@@ -1,4 +1,4 @@
-"""Exact Fock-space, WeylLangFirsov, variational, and TD-NGSED tests for `flowngs.models.ngsed`."""
+"""Exact Fock-space, WeylLangFirsov, variational, and TD-NGSED tests for `vargaussx.models.ngsed`."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs.models.ngsed import (
+from vargaussx.models.ngsed import (
     HubbardHolsteinNGSED,
     PeriodicLattice,
     _build_fast_matvec,
@@ -24,7 +24,7 @@ from flowngs.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
-from flowngs.vqs.exact_sector import ExactKet, SpinSectorSpace
+from vargaussx.vqs.exact_sector import ExactKet, SpinSectorSpace
 
 jax.config.update("jax_enable_x64", True)
 
@@ -46,7 +46,7 @@ def _single_mode_pure_gaussian_fock(
 ) -> np.ndarray:
     """Build exact 1-mode displaced squeezed vacuum |Δ_R, Γ⟩ in Fock basis {0, ..., n_cut-1}.
 
-    FlowNGS convention: x = a + a†, p = i(a† - a), [x, p] = 2i, Γ = S S^T with det Γ = 1.
+    VarGaussX convention: x = a + a†, p = i(a† - a), [x, p] = 2i, Γ = S S^T with det Γ = 1.
     """
     a = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.complex128)), 1)
     ad = a.conj().T
@@ -507,13 +507,13 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
 
 
 def test_no_forbidden_imports():
-    """Ensure importing flowngs.models.ngsed never loads scipy/netket/diffrax/fermix/feedforwardtns/quimb/cotengra."""
+    """Ensure importing vargaussx.models.ngsed never loads scipy/netket/diffrax/fermix/feedforwardtns/quimb/cotengra."""
     proc = subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                "import sys, flowngs, flowngs.models.ngsed; "
+                "import sys, vargaussx, vargaussx.models.ngsed; "
                 "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
                 "bad = forbidden & set(sys.modules); "
                 "assert not bad, f'forbidden top-level imports: {bad}'"

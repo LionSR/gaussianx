@@ -1,4 +1,4 @@
-"""Publication-grade reproductions of 1905.08523 & 1905.09615 via FlowNGS.
+"""Publication-grade reproductions of 1905.08523 & 1905.09615 via VarGaussX.
 
 Generates 4 figures and 4 CSV datasets in `benchmarks/boson_kondo/`:
   1. `fig1_rydberg_bath_and_ramsey.pdf` + `fig1_ramsey.csv`
@@ -30,13 +30,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
-from flowngs import plotting
-from flowngs.models import boson_kondo as bk
-from flowngs.vqs import BosonGaussian, BosonKet
+from vargaussx import plotting
+from vargaussx.models import boson_kondo as bk
+from vargaussx.vqs import BosonGaussian, BosonKet
 
 OUT_DIR = Path(__file__).resolve().parent
 
-# Palette matching FlowNGS plotting style + clean complementary tones
+# Palette matching VarGaussX plotting style + clean complementary tones
 INK = plotting.INK
 BLUE = plotting.BLUE
 RUST = plotting.RUST
@@ -135,7 +135,7 @@ def _safe_dt(lam: float, *, cap: float = 0.00022) -> float:
 
 
 def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
-    """Run all FlowNGS simulations and write the 4 benchmark CSVs."""
+    """Run all VarGaussX simulations and write the 4 benchmark CSVs."""
     t_start = time.perf_counter()
     with jax.enable_x64():
         print(f"[1/5] Building 87Rb(87s) radial Rydberg bath (N_b = {n_modes}, N_grid = {n_grid})...")
@@ -1082,7 +1082,7 @@ def render_figures():
 
 def main():
     global OUT_DIR
-    parser = argparse.ArgumentParser(description="Reproduce 1905.08523 & 1905.09615 with FlowNGS.")
+    parser = argparse.ArgumentParser(description="Reproduce 1905.08523 & 1905.09615 with VarGaussX.")
     parser.add_argument("--plot-only", action="store_true", help="Re-render PDFs from existing CSVs.")
     parser.add_argument("--n-modes", type=int, default=28, help="Number of radial Rydberg modes N_b (paper: 80).")
     parser.add_argument("--n-grid", type=int, default=900, help="Radial DVR grid points (default: 900; use 1600 for N_b=80).")

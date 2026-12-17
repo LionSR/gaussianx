@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from numpy.testing import assert_allclose
 
-from flowngs import driver, operator, plotting, transformations, vqs
+from vargaussx import driver, operator, plotting, transformations, vqs
 
 
 def problem(hop):

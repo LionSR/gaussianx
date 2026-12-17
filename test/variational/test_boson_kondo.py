@@ -1,4 +1,4 @@
-"""Verification tests for `flowngs.models.boson_kondo` (`1905.08523` & `1905.09615`).
+"""Verification tests for `vargaussx.models.boson_kondo` (`1905.08523` & `1905.09615`).
 
 Covers:
   1. Zero forbidden imports (`scipy`, `netket`, `diffrax`, `fermix`, `feedforwardtns`).
@@ -23,9 +23,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs.gaussian import bosons
-from flowngs.models import boson_kondo as bk
-from flowngs.vqs import BosonGaussian, BosonKet
+from vargaussx.gaussian import bosons
+from vargaussx.models import boson_kondo as bk
+from vargaussx.vqs import BosonGaussian, BosonKet
 
 
 def _expm_herm(H: np.ndarray, scale: complex = 1.0) -> np.ndarray:
@@ -68,13 +68,13 @@ def _total_number_fock_ops(n_modes: int, n_max: int):
 
 
 def test_no_forbidden_imports():
-    """`flowngs.models.boson_kondo` must import cleanly with pure JAX + NumPy only."""
+    """`vargaussx.models.boson_kondo` must import cleanly with pure JAX + NumPy only."""
     proc = subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                "import sys, flowngs.models.boson_kondo as bk; "
+                "import sys, vargaussx.models.boson_kondo as bk; "
                 "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns'}; "
                 "bad = forbidden & set(sys.modules); "
                 "assert not bad, f'forbidden imports loaded: {bad}'; "

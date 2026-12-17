@@ -1,6 +1,6 @@
 # Two-time Gram matrices of the injected polaron
 
-[Figure at $N=50$, $Tt_0=100$](gram_N50.pdf) · [refinement table](gram_N50.csv) · [lines and weights](peaks_N50.csv) · [benchmark](gram.py) · [transforms](../../src/flowngs/observable/spectra.py) · [tests](../../test/variational/test_spectra.py)
+[Figure at $N=50$, $Tt_0=100$](gram_N50.pdf) · [refinement table](gram_N50.csv) · [lines and weights](peaks_N50.csv) · [benchmark](gram.py) · [transforms](../../src/vargaussx/observable/spectra.py) · [tests](../../test/variational/test_spectra.py)
 
 **The negative weight of the published injection spectrum is a property of the projected Gaussian trajectory, not of a window, a time step or the ring size.** The matrix of returns $L_{ij}=C(t_j-t_i)$ has negative eigenvalues in all four Fig. 5 cases at every window from $T=12.5$ to $100$; they converge under halving the step and doubling the sampling interval. Three exactly solvable controls have none. Nothing is clipped, shifted or renormalized anywhere.
 

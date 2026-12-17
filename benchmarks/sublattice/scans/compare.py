@@ -7,7 +7,7 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from benchmarks.sublattice.scans.scan import WINDOWS, centre, published
-from flowngs import plotting
+from vargaussx import plotting
 
 HERE = Path(__file__).parent
 CURVES = {"Delta": "Delta_0", "n_sigma": "filling", "rho_s": "rho_s"}

@@ -5,21 +5,21 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from flowngs.gaussian import boson_twist, bosons, fermions, wick
-from flowngs.observable import tangent
-from flowngs.operator import BosePolaronRecoil
-from flowngs.operator.schwinger import Schwinger1D, _dense_fermion_ops, _expm_herm, su2_two_charge_dense_check
-from flowngs.transformations.displacement import WeylLangFirsov
-from flowngs.transformations.gauge_1d import obc_electric_kernel
-from flowngs.transformations.parity import (
+from vargaussx.gaussian import boson_twist, bosons, fermions, wick
+from vargaussx.observable import tangent
+from vargaussx.operator import BosePolaronRecoil
+from vargaussx.operator.schwinger import Schwinger1D, _dense_fermion_ops, _expm_herm, su2_two_charge_dense_check
+from vargaussx.transformations.displacement import WeylLangFirsov
+from vargaussx.transformations.gauge_1d import obc_electric_kernel
+from vargaussx.transformations.parity import (
     AndersonParity,
     BosonParityDecoupling,
     SpinParityDecoupling,
     TwoSpinParityDecoupling,
     combine_sector_free_energies,
 )
-from flowngs.vqs import BosonGaussian, ExactKet, FermionGaussian, SpinSectorSpace
-from flowngs.vqs.exact_sector import ngsed_effective_matvec, truncated_boson_012_hamiltonian
+from vargaussx.vqs import BosonGaussian, ExactKet, FermionGaussian, SpinSectorSpace
+from vargaussx.vqs.exact_sector import ngsed_effective_matvec, truncated_boson_012_hamiltonian
 
 
 def _build_ed_fermion_gaussian(Omega_f: np.ndarray, c, cd, *, pure_ground: bool, excite_qp: bool = False):
