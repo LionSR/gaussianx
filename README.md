@@ -180,3 +180,11 @@ Canonical basis definitions, mode orderings, covariance signs, and entropy units
 - Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792).
 - L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 - P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *Variational ansatz for the ground state of the quantum Sherrington–Kirkpatrick model*, Phys. Rev. Lett. **129**, 220401 (2022), [arXiv:2204.02923](https://arxiv.org/abs/2204.02923).
+
+## Citation
+
+If you use FlowNGS in your research, use GitHub's **Cite this repository** button (backed by [`CITATION.cff`](CITATION.cff)) and cite the original variational-method papers reproduced under [`benchmarks/`](benchmarks/README.md).
+
+## License
+
+FlowNGS is released under the [Apache License 2.0](LICENSE).
