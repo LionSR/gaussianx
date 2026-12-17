@@ -130,7 +130,7 @@ def _observables_from_modes(
     r"""Compute per-site $E/L$, $m_x$, and bond-averaged $C_{zz}$ from mode polarizations $\langle\sigma_k\rangle$."""
     cross = -(u * sigma[..., None, :]) @ vh  # ⟨i a₁ a₂ᵀ⟩, linear in ⟨σ⟩
     return {
-        "energy": -(sigma @ s) / s.size,
+        "energy": -(sigma * s).sum(-1) / s.size,
         "mx": -jnp.diagonal(cross, axis1=-2, axis2=-1).mean(-1),
         "zz": jnp.diagonal(cross, offset=-1, axis1=-2, axis2=-1).mean(-1),
     }
@@ -139,7 +139,7 @@ def _observables_from_modes(
 def _energy_from_s(s: Array, beta: Array) -> Array:
     r"""Per-site Gibbs energy $-\frac{1}{L}\sum_k s_k \tanh(\beta s_k)$, safe at $\beta = \infty$ and $s_k = 0$."""
     beta_s = jnp.where(s == 0, 0.0, beta[..., None] * s)
-    return -(jnp.tanh(beta_s) @ s) / s.size
+    return -(jnp.tanh(beta_s) * s).sum(-1) / s.size
 
 
 def _gibbs_from_modes(
@@ -247,17 +247,20 @@ def _matched_beta_from_s(
     orig_shape = target.shape
     flat = target.reshape((-1,))
 
-    e_min = _energy_from_s(s, jnp.asarray(jnp.inf, dtype=s.dtype))
-    e_max = _energy_from_s(s, jnp.asarray(0.0, dtype=s.dtype))
+    e_min = -jnp.sum(s) / s.size
+    e_max = jnp.zeros((), dtype=s.dtype)
+    # Absorb a few ULPs between `svd()` / `singular_values()` / analytical ground energies:
+    # within machine epsilon of e_min, tanh(beta * s) has saturated to 1.0 in float64.
+    tol_min = 8.0 * jnp.finfo(s.dtype).eps * jnp.maximum(jnp.abs(e_min), 1.0)
 
     def excess(q: Array, e: Array) -> Array:
         beta = (1.0 - q) / q
-        return _energy_from_s(s, beta) - e
+        beta_s = jnp.where(s == 0, 0.0, beta * s)
+        # Cancellation-free e(beta) - e_min = (2 / L) * sum_k s_k * sigmoid(-2 beta s_k).
+        return (2.0 / s.size) * jnp.sum(s * nn.sigmoid(-2.0 * beta_s)) - (e - e_min)
 
-    at_min = flat <= e_min
+    at_min = flat <= e_min + tol_min
     at_max = flat >= e_max
-    # Guard exact/clipped endpoints so the float64 plateau tanh(beta * s) == 1
-    # near q -> 0 returns exact beta = +inf deterministically across architectures.
     e_interior = jnp.where(at_min | at_max, 0.5 * (e_min + e_max), flat)
     q, _, _ = jax.vmap(
         lambda e: solvers.bracketed(excess, 0.0, 1.0, e, xtol=xtol)
@@ -266,11 +269,11 @@ def _matched_beta_from_s(
     if clip:
         beta = jnp.where(at_min, jnp.inf, jnp.where(at_max, 0.0, beta_int))
     else:
-        out_of_range = (flat < e_min) | (flat > e_max)
+        out_of_range = (flat < e_min - tol_min) | (flat > e_max)
         beta = jnp.where(
             out_of_range,
             jnp.nan,
-            jnp.where(flat == e_min, jnp.inf, jnp.where(flat == e_max, 0.0, beta_int)),
+            jnp.where(at_min, jnp.inf, jnp.where(flat == e_max, 0.0, beta_int)),
         )
     return beta.reshape(orig_shape)
 
