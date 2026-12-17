@@ -63,6 +63,17 @@ def quat_to_so3(q: Array) -> Array:
     return su2_to_so3(quat_to_su2(q))
 
 
+def retract_su2(u: Array) -> Array:
+    r"""QR retraction projecting `(..., 2, 2)` complex matrices onto $\mathrm{SU}(2)$ ($u^\dagger u = I$, $\det u = 1$)."""
+    q, r = jnp.linalg.qr(u)
+    d = jnp.diagonal(r, axis1=-2, axis2=-1)
+    abs_d = jnp.abs(d)
+    ph = jnp.where(abs_d > 0, d / jnp.where(abs_d > 0, abs_d, 1.0), 1.0)
+    u_unit = q * ph[..., None, :]
+    det = u_unit[..., 0, 0] * u_unit[..., 1, 1] - u_unit[..., 0, 1] * u_unit[..., 1, 0]
+    return u_unit / jnp.sqrt(det)[..., None, None]
+
+
 def euler_to_su2(theta: Array, phi: Array, psi: Array | None = None) -> Array:
     r"""Standard ZYZ $\mathrm{SU}(2)$ rotation $\exp(-i \phi S_z) \exp(-i \theta S_y) \exp(-i \psi S_z)$.
 

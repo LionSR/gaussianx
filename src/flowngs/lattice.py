@@ -208,7 +208,7 @@ class PeriodicLattice:
 
     @classmethod
     def square(cls, lx: int, ly: int) -> "PeriodicLattice":
-        r"""2D rectangular periodic lattice $L_x \times L_y$."""
+        r"""2D rectangular periodic lattice $L_x \times L_y$ (BFS site ordering; use `PeriodicLattice.hypercube((lx, ly))` for row-major indexing)."""
         return cls.from_supercell((lx, 0), (0, ly), name=f"square_{lx}x{ly}")
 
     @classmethod
@@ -490,9 +490,53 @@ def even_folded_chain_hopping(L: int, t: float | Array = 1.0, *, dtype=jnp.float
     return jnp.diag(off, k=1) + jnp.diag(off, k=-1)
 
 
+def two_lead_hopping(
+    L_lead: int,
+    t: float | Array = 1.0,
+    *,
+    mu_L: float | Array = 0.0,
+    mu_R: float | Array = 0.0,
+    folded: bool = False,
+    t_direct: float | Array = 0.0,
+    dtype=jnp.float64,
+) -> Array:
+    r"""Build the `(2 * L_lead, 2 * L_lead)` two-lead open-chain hopping matrix.
+
+    Left lead occupies sites `0 .. L_lead - 1` (onsite shift $-\mu_L$, contact at
+    `L_lead - 1`); right lead occupies `L_lead .. 2 * L_lead - 1` (onsite shift
+    $-\mu_R$, contact at `L_lead`). When `folded=True` and `L_lead >= 2`, uses
+    `even_folded_chain_hopping` mirrored onto the contact sites. Optional
+    `t_direct` adds a direct bridge $-t_{\mathrm{direct}}$ between `L_lead - 1`
+    and `L_lead`.
+    """
+    if L_lead < 1:
+        raise ValueError(f"Require L_lead >= 1, got {L_lead}.")
+    if folded and L_lead >= 2:
+        h_R = even_folded_chain_hopping(L_lead - 1, t=t, dtype=dtype)
+        h_L = h_R[::-1, ::-1]
+    else:
+        h_single = open_chain_hopping(L_lead, t=t, dtype=dtype)
+        h_L = h_single
+        h_R = h_single
+    eye_L = jnp.eye(L_lead, dtype=dtype)
+    zeros_L = jnp.zeros((L_lead, L_lead), dtype=dtype)
+    h = jnp.block(
+        [
+            [h_L - jnp.asarray(mu_L, dtype=dtype) * eye_L, zeros_L],
+            [zeros_L, h_R - jnp.asarray(mu_R, dtype=dtype) * eye_L],
+        ]
+    )
+    if not isinstance(t_direct, (int, float)) or t_direct != 0.0:
+        j_L, j_R = L_lead - 1, L_lead
+        td = jnp.asarray(t_direct, dtype=dtype)
+        h = h.at[j_L, j_R].set(-td).at[j_R, j_L].set(-td)
+    return h
+
+
 __all__ = [
     "PeriodicLattice",
     "dispersion_cubic",
     "even_folded_chain_hopping",
     "open_chain_hopping",
+    "two_lead_hopping",
 ]
