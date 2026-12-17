@@ -7,7 +7,7 @@ vectorized iGasampling / rGasampling, and momentum-blocked 4x4 Fock ED).
 Run locally (M1 Ultra CPU, ~3-5 min total, cached under data_2611/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
 
-Run cluster-scale sweep (MPCDF GPU / multi-node):
+Run cluster-scale sweep (GPU / multi-node HPC):
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --cluster
 """
 
@@ -815,7 +815,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
 def main():
     parser = argparse.ArgumentParser(description="Reproduce all 14 figures of arXiv:2611.19313.")
     parser.add_argument("--force", action="store_true", help="Recompute cached NPZ datasets.")
-    parser.add_argument("--cluster", action="store_true", help="Run full MPCDF-scale sizes (L up to 18, 64k samples).")
+    parser.add_argument("--cluster", action="store_true", help="Run full cluster-scale sizes (L up to 18, 64k samples).")
     parser.add_argument("--plot-only", action="store_true", help="Plot from cached NPZ files only.")
     parser.add_argument("--refresh-krylov-rga", action="store_true", help="Recompute only Krylov figs and Fig. 7 rGasampling while preserving cached iGasampling.")
     args = parser.parse_args()

@@ -7,7 +7,7 @@ Uses `gaussianx.vqs.project_su2_spin`, `gaussianx.vqs.space_group_irrep`, and
 Run locally (M1 Ultra CPU, cached under data_1408/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py
 
-Run full cluster-scale n (MPCDF GPU / HPC):
+Run full cluster-scale n (GPU / HPC):
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --cluster
 """
 
