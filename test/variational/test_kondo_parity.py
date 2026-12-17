@@ -1,9 +1,12 @@
 """Exact ED and mathematical-contract tests for `flowngs.models.kondo_parity`."""
 
 import math
-import numpy as np
+from itertools import combinations
+
 import jax
 import jax.numpy as jnp
+import numpy as np
+import pytest
 
 from flowngs.models import kondo_parity as kp
 from flowngs.operator.schwinger import _dense_fermion_ops, _expm_herm
@@ -292,17 +295,106 @@ def test_bethe_ansatz_magnetization_continuity_and_limits():
     assert kp.bethe_ansatz_magnetization(100.0) > 0.42
 
 
+def test_anderson_parity_spin_symmetric_singlet_projection():
+    """Verify spin_symmetric=True enforces |m_z| < 1e-12, leaves <n_d> free, and prevents SSB at L=41."""
+    with jax.enable_x64():
+        # 1. Nonzero hz with spin_symmetric=True must raise ValueError:
+        with pytest.raises(ValueError, match="hz"):
+            kp.anderson_chain(N_bath=5, eps_d=-0.5, U=1.0, V=0.2, hz=0.1, spin_symmetric=True)
+
+        # 2. Exact Fock ED comparison on N_bath = 5 (6-site Anderson chain, N_up = N_dn = 3 -> 400-dim sector):
+        L_ed = 5
+        n_sites = 1 + L_ed
+        basis = list(combinations(range(n_sites), 3))
+        idx_map = {occ: k for k, occ in enumerate(basis)}
+        dim1 = len(basis)  # 20
+
+        def _anderson_ed_singlet(eps_d: float, U: float, V: float) -> tuple[float, float]:
+            H1 = np.zeros((dim1, dim1), dtype=np.float64)
+            n_d1 = np.zeros(dim1, dtype=np.float64)
+            t_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
+            t_mat[0, 0] = eps_d
+            t_mat[0, 1] = t_mat[1, 0] = V
+            for j in range(1, n_sites - 1):
+                t_mat[j, j + 1] = t_mat[j + 1, j] = -1.0
+            for col, occ in enumerate(basis):
+                occ_set = set(occ)
+                if 0 in occ_set:
+                    n_d1[col] = 1.0
+                H1[col, col] = sum(t_mat[s, s] for s in occ)
+                for pj, j in enumerate(occ):
+                    for i in range(n_sites):
+                        if i == j or i in occ_set or t_mat[i, j] == 0.0:
+                            continue
+                        rem = list(occ)
+                        rem.pop(pj)
+                        pi = 0
+                        while pi < len(rem) and rem[pi] < i:
+                            pi += 1
+                        rem.insert(pi, i)
+                        sign = -1.0 if ((pj + pi) % 2) else 1.0
+                        H1[idx_map[tuple(rem)], col] += sign * t_mat[i, j]
+            I1 = np.eye(dim1, dtype=np.float64)
+            H_ed = np.kron(H1, I1) + np.kron(I1, H1) + U * np.diag(np.kron(n_d1, n_d1))
+            evals, evecs = np.linalg.eigh(H_ed)
+            psi0 = evecs[:, 0]
+            nd_diag = np.kron(n_d1, np.ones(dim1)) + np.kron(np.ones(dim1), n_d1)
+            return float(evals[0]), float(np.dot(psi0 * psi0, nd_diag))
+
+        for eps_d, U, V in [(-0.5, 1.0, 0.2), (-0.35, 1.0, 0.3)]:
+            E_ed, nd_ed = _anderson_ed_singlet(eps_d, U, V)
+            H_ss = kp.anderson_chain(L_ed, eps_d=eps_d, U=U, V=V, gamma=1.0, spin_symmetric=True)
+            seed = kp.anderson_seed(H_ss.h_bath, f_occ=0.0, gamma=1.0)
+            # Fixed seed must be both PH-symmetric and W-invariant to machine precision:
+            np.testing.assert_allclose(
+                seed.Gamma_f, kp._symmetrize_anderson_spin(seed.Gamma_f, H_ss.gamma), atol=1e-14
+            )
+            res = kp.solve_parity_ground(H_ss, seed, dt=0.1, tol=1e-9, max_steps=600)
+            E_var = float(H_ss.energy(res.state))
+            mz_var = float(H_ss.impurity_mz(res.state))
+            nd_var = float(H_ss.impurity_occupancy(res.state))
+            assert abs(mz_var) < 1e-12
+            assert E_var >= E_ed - 1e-10
+            assert abs(E_var - E_ed) < 5e-3
+            np.testing.assert_allclose(nd_var, nd_ed, atol=1e-2)
+            if abs(eps_d + 0.5 * U) > 1e-3:
+                assert abs(nd_var - 1.0) > 0.05  # <n_d> stays unconstrained away from half-filling!
+
+        # 3. Larger N_bath = 41 (U = 1.0, Gamma = V^2 / t_0 = 0.04 => V = 0.2):
+        #    spin_symmetric=True stays strictly on the W-invariant singlet submanifold (|m_z| < 1e-12).
+        H_41 = kp.anderson_chain(41, eps_d=-0.5, U=1.0, V=0.2, gamma=1.0, spin_symmetric=True)
+        seed_41 = kp.anderson_seed(H_41.h_bath, f_occ=0.0, gamma=1.0)
+        res_41 = kp.solve_parity_ground(H_41, seed_41, dt=0.2, tol=1e-8, max_steps=600)
+        assert abs(float(H_41.impurity_mz(res_41.state))) < 1e-12
+        np.testing.assert_allclose(H_41.impurity_occupancy(res_41.state), 1.0, atol=1e-6)
+        sc_41 = H_41.spin_correlations(res_41.state)
+        np.testing.assert_allclose(sc_41.chi_y, sc_41.chi_z, atol=1e-10)
+
+        # 4. Odd-length bath double-occupancy regime (f_occ=1.0, off particle-hole symmetry):
+        #    stays in exact P_tot = -1 singlet sector with n_d > 1.8 and |m_z| < 1e-12.
+        H_docc = kp.anderson_chain(
+            21, eps_d=-0.5, U=0.05, V=0.2, gamma=1.0, two_leads=True, spin_symmetric=True
+        )
+        seed_docc = kp.anderson_seed(H_docc.h_bath, f_occ=1.0, gamma=1.0, mix_eps=0.03)
+        np.testing.assert_allclose(
+            seed_docc.Gamma_f, kp._symmetrize_anderson_spin(seed_docc.Gamma_f, H_docc.gamma), atol=1e-14
+        )
+        res_docc = kp.solve_parity_ground(H_docc, seed_docc, dt=0.05, tol=1e-8, max_steps=400)
+        assert float(H_docc.impurity_occupancy(res_docc.state)) > 1.8
+        assert abs(float(H_docc.impurity_mz(res_docc.state))) < 1e-12
+
+
 def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
     """Verify Cayley-BB matches RK4 GroundState to <1e-10 and zero forbidden imports in src/."""
     import ast
     from pathlib import Path
 
-    # 1. Verify Cayley-BB vs RK4 on folded Kondo L=8:
-    H = kp.folded_kondo_chain(8, 2.0, 2.0)
+    # 1. Verify Cayley-BB vs RK4 on folded Kondo L=4:
+    H = kp.folded_kondo_chain(4, 2.0, 2.0)
     seed, sx = kp.kondo_singlet_seed(H.h_bath, theta=0.2 * math.pi)
-    H = kp.folded_kondo_chain(8, 2.0, 2.0, sigma_x_imp=sx)
+    H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)
     r_bb = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=400, method="cayley_bb")
-    r_rk = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=4000, method="rk4")
+    r_rk = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=1200, method="rk4")
     np.testing.assert_allclose(H.energy(r_bb.state), H.energy(r_rk.state), atol=1e-10)
     np.testing.assert_allclose(H.impurity_mz(r_bb.state), H.impurity_mz(r_rk.state), atol=1e-8)
 

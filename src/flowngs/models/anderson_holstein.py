@@ -59,6 +59,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import functools
 import math
 from typing import NamedTuple
 
@@ -68,57 +69,13 @@ from jax import Array
 import numpy as np
 
 from .._compat import replace
-from .. import driver, dynamics, lattice, minimizers
+from .. import driver, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..operator.schwinger import _dense_fermion_ops
 from ..transformations.parity import AndersonParity
 from ..vqs import BosonGaussian, FermionGaussian
 from ..vqs._base import _EnergyState, fermion_field
-
-
-# ---------------------------------------------------------------------------
-# Internal Majorana / manifold helpers
-# ---------------------------------------------------------------------------
-
-
-def _mode_majorana_rows(
-    n_modes: int, indices: tuple[int, ...], *, dagger: bool, dtype=jnp.complex128
-) -> Array:
-    r"""Build Majorana linear-form rows of shape `(m, 2 * n_modes)` for $c_a$ or $c_a^\dagger$."""
-    idx = jnp.asarray(indices, dtype=jnp.int32)
-    m = idx.shape[0]
-    rows = jnp.zeros((m, 2 * n_modes), dtype=dtype)
-    ar = jnp.arange(m, dtype=jnp.int32)
-    rows = rows.at[ar, idx].set(0.5)
-    rows = rows.at[ar, n_modes + idx].set(-0.5j if dagger else 0.5j)
-    return rows
-
-
-def _fermion_field_from_grad(grad_Gamma_f: Array) -> Array:
-    r"""Hermitian particle–hole odd Nambu field $H_f$ from `jax.grad` w.r.t. $\Gamma_f$."""
-
-    class _Box:
-        __slots__ = ("Gamma_f",)
-
-        def __init__(self, g: Array) -> None:
-            self.Gamma_f = g
-
-    return fermion_field(_Box(grad_Gamma_f))
-
-
-def _project_pure_boson_cov(Gamma_b: Array) -> Array:
-    r"""Project a $2 \times 2$ real symmetric matrix onto the pure SPD symplectic manifold ($\Gamma_b > 0$, $\det \Gamma_b = 1$)."""
-    G = 0.5 * (Gamma_b + Gamma_b.T)
-    w, V = jnp.linalg.eigh(G)
-    w = jnp.maximum(w, jnp.asarray(1e-6, dtype=G.dtype))
-    w = w / jnp.sqrt(w[0] * w[1])
-    G_spd = (V * w[None, :]) @ V.T
-    return 0.5 * (G_spd + G_spd.T)
-
-
-def _project_pure_fermion_cov(Gamma_f: Array) -> Array:
-    r"""Project Nambu covariance $\Gamma_f$ onto pure PH-symmetric projector $\Gamma_f^2 = \Gamma_f$."""
-    return minimizers.project_pure_fermion(FermionGaussian(Gamma_f)).Gamma_f
+from .kondo_parity import anderson_seed
 
 
 # ---------------------------------------------------------------------------
@@ -278,8 +235,8 @@ class AndersonHolsteinState(_EnergyState):
         r"""Project $(\Gamma_b, \Gamma_f)$ back onto the exact pure Gaussian manifold."""
         return AndersonHolsteinState(
             Delta_R=self.Delta_R,
-            Gamma_b=_project_pure_boson_cov(self.Gamma_b),
-            Gamma_f=_project_pure_fermion_cov(self.Gamma_f),
+            Gamma_b=bosons.retract_pure_covariance(self.Gamma_b),
+            Gamma_f=minimizers.project_pure_fermion(FermionGaussian(self.Gamma_f)).Gamma_f,
             lam=self.lam,
         )
 
@@ -304,7 +261,7 @@ class AndersonHolsteinState(_EnergyState):
             grad = jax.grad(H._effective_energy)(state)
             g_DR, g_Gb, g_Gf = grad.Delta_R, grad.Gamma_b, grad.Gamma_f
             h_b = 2.0 * (g_Gb + g_Gb.T)
-            h_f = _fermion_field_from_grad(g_Gf)
+            h_f = fermion_field(FermionGaussian(g_Gf))
             if real_time:
                 dDR = 2.0 * bosons._apply_sigma(g_DR, axis=0)
                 dGb = bosons.real_time_rhs(Gb, h_b)
@@ -329,7 +286,7 @@ class AndersonHolsteinState(_EnergyState):
         g_pf = grad_pf_state.Gamma_f
 
         h_b = 2.0 * (g_Gb + g_Gb.T)
-        h_f = _fermion_field_from_grad(g_Gf)
+        h_f = fermion_field(FermionGaussian(g_Gf))
 
         if real_time:
             dDR = 2.0 * bosons._apply_sigma(g_DR, axis=0)
@@ -342,7 +299,7 @@ class AndersonHolsteinState(_EnergyState):
             if not is_complex_f:
                 dGf = jnp.real(dGf)
 
-        O_P = _fermion_field_from_grad(g_pf)
+        O_P = fermion_field(FermionGaussian(g_pf))
         n_f = jnp.real(Gf[n_m, n_m])
         pc2 = jnp.maximum(n_f - p_f * p_f, jnp.asarray(0.0, dtype=DR.dtype))
 
@@ -611,8 +568,8 @@ class AndersonHolsteinHamiltonian:
         n_m = self.n_modes
         cdtype = jnp.result_type(Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        r_fd = _mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
-        r_f = _mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
+        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
+        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
         _, M_p = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
         return jnp.real(M_p[0, 0])
 
@@ -635,8 +592,8 @@ class AndersonHolsteinHamiltonian:
 
         rows_r = jnp.concatenate(
             [
-                _mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
-                _mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
+                fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
+                fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
             ],
             axis=0,
         )
@@ -645,7 +602,7 @@ class AndersonHolsteinHamiltonian:
             j_R = self.right_contact
             i_dn_R = 1 + j_R
             i_up_R = 1 + L + j_R
-            rows_l = _mode_majorana_rows(
+            rows_l = fermion_twist.mode_majorana_rows(
                 n_m, (0, i_dn_L, i_dn_R, i_up_L, i_up_R), dagger=True, dtype=cdtype
             )
             p_z, M_p = self._bath_parity_2pt(Gamma_m, rows_l, rows_r)
@@ -662,7 +619,7 @@ class AndersonHolsteinHamiltonian:
                 - (g_sec * (M_p[4, 1] + M_p[4, 0]) + (M_p[2, 1] + M_p[2, 0]))
             )
         else:
-            rows_l = _mode_majorana_rows(n_m, (0, i_dn_L, i_up_L), dagger=True, dtype=cdtype)
+            rows_l = fermion_twist.mode_majorana_rows(n_m, (0, i_dn_L, i_up_L), dagger=True, dtype=cdtype)
             p_z, M_p = self._bath_parity_2pt(Gamma_m, rows_l, rows_r)
             p_z_nf = M_p[0, 0]
 
@@ -742,8 +699,8 @@ class AndersonHolsteinHamiltonian:
         n_m = self.n_modes
         cdtype = jnp.result_type(state.Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(state.Gamma_f)
-        r_fd = _mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
-        r_f = _mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
+        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
+        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
         p_z, M_p = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
         return self.gamma * jnp.real(p_z - M_p[0, 0])
 
@@ -792,8 +749,8 @@ class AndersonHolsteinHamiltonian:
         rho = state.Gamma_f[n_m:, n_m:]
         cdtype = jnp.result_type(state.Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(state.Gamma_f)
-        r_fd = _mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
-        r_f = _mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
+        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
+        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
         p_z, M_p = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
         p_z_re, p_f_re = jnp.real(p_z), jnp.real(M_p[0, 0])
         n_bath_dn = jnp.real(jnp.trace(rho[1 : 1 + L, 1 : 1 + L]))
@@ -952,21 +909,10 @@ def anderson_holstein_two_leads(
     Left lead occupies sites `0 .. L_lead - 1` (contact at `L_lead - 1`);
     right lead occupies sites `L_lead .. 2*L_lead - 1` (contact at `L_lead`).
     """
-    if L_lead < 1:
-        raise ValueError("L_lead must be >= 1.")
     v_right = V_L if V_R is None else V_R
-    N = 2 * L_lead
-    h = np.zeros((N, N), dtype=np.float64)
-    for j in range(L_lead):
-        h[j, j] = -mu_L
-    for j in range(L_lead - 1):
-        h[j, j + 1] = h[j + 1, j] = -t_0
-    for j in range(L_lead, N):
-        h[j, j] = -mu_R
-    for j in range(L_lead, N - 1):
-        h[j, j + 1] = h[j + 1, j] = -t_0
+    h = lattice.two_lead_hopping(L_lead, t=t_0, mu_L=mu_L, mu_R=mu_R, dtype=jnp.float64)
     return AndersonHolsteinHamiltonian.create(
-        jnp.asarray(h),
+        h,
         eps_d=eps_d,
         U=U,
         V_L=V_L,
@@ -1015,58 +961,17 @@ def anderson_holstein_seed(
       `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
       $(0, 0)$ when `H.static_frame=True`).
     """
-    h_np = np.asarray(H.h_bath, dtype=np.float64)
-    L = h_np.shape[0]
-    n_m = 1 + 2 * L
     gamma = float(H.gamma)
     contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
-
-    if f_occ < 0.5 and (not H.has_right_lead) and (L % 2 == 1):
-        _, U_b = np.linalg.eigh(0.5 * (h_np + h_np.T))
-        n_pair = L // 2
-        C_pair = U_b[:, :n_pair] @ U_b[:, :n_pair].T
-        v_f = U_b[:, n_pair]
-        P_f = np.outer(v_f, v_f)
-        C_full = np.zeros((n_m, n_m), dtype=np.float64)
-        C_full[1 : 1 + L, 1 : 1 + L] = C_pair + 0.5 * P_f
-        C_full[1 + L :, 1 + L :] = C_pair + 0.5 * P_f
-        C_full[1 : 1 + L, 1 + L :] = -0.5 * P_f
-        C_full[1 + L :, 1 : 1 + L] = -0.5 * P_f
-        G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
-        K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
-        j0 = H.left_contact
-        K[0, 1 + L + j0] = mix_eps
-        K[1 + L + j0, 0] = -mix_eps
-        K[n_m, n_m + 1 + L + j0] = -mix_eps
-        K[n_m + 1 + L + j0, n_m] = mix_eps
-        K[0, n_m + 1 + j0] = gamma * mix_eps
-        K[n_m + 1 + j0, 0] = -gamma * mix_eps
-        K[n_m, 1 + j0] = -gamma * mix_eps
-        K[1 + j0, n_m] = gamma * mix_eps
-        I2 = np.eye(2 * n_m, dtype=np.float64)
-        U_rot = np.linalg.solve(I2 - 0.5 * K, I2 + 0.5 * K)
-        Gamma_f = jnp.asarray(U_rot @ G_f @ U_rot.T)
-    else:
-        H_sp = np.zeros((n_m, n_m), dtype=np.float64)
-        H_sp[0, 0] = -0.5 if f_occ >= 0.5 else 0.5
-        H_sp[1 : 1 + L, 1 : 1 + L] = h_np
-        H_sp[1 + L :, 1 + L :] = h_np
-        D = np.zeros((n_m, n_m), dtype=np.float64)
-        for j_c in contacts:
-            H_sp[0, 1 + L + j_c] = H_sp[1 + L + j_c, 0] = mix_eps
-            H_sp[0, 1 + j_c] = H_sp[1 + j_c, 0] = -gamma * mix_eps
-            D[0, 1 + L + j_c] = mix_eps
-            D[1 + L + j_c, 0] = -mix_eps
-            D[0, 1 + j_c] = gamma * mix_eps
-            D[1 + j_c, 0] = -gamma * mix_eps
-        # Break any exact zero-energy bath degeneracy symmetrically across leads for odd L_lead:
-        if H.has_right_lead and (H.n_left % 2 == 1):
-            # Tiny symmetric bath-even/odd splitting keeps L-R symmetry exact while fixing parity
-            j_l, j_r = H.left_contact, H.right_contact
-            H_sp[1 + j_l, 1 + j_r] = H_sp[1 + j_r, 1 + j_l] = -1e-3
-            H_sp[1 + L + j_l, 1 + L + j_r] = H_sp[1 + L + j_r, 1 + L + j_l] = -1e-3
-        h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
-        Gamma_f = FermionGaussian.ground_state_bdg(jnp.asarray(h_f)).Gamma_f
+    split_eps = 1e-3 if (H.has_right_lead and (H.n_left % 2 == 1)) else 0.0
+    Gamma_f = anderson_seed(
+        H.h_bath,
+        f_occ=f_occ,
+        gamma=gamma,
+        mix_eps=mix_eps,
+        contacts=contacts,
+        split_leads_eps=split_eps,
+    ).Gamma_f
 
     if complex_state:
         Gamma_f = Gamma_f.astype(jnp.complex128)
@@ -1101,9 +1006,6 @@ def anderson_holstein_empty_seed(
     """
     h_np = np.asarray(H.h_bath, dtype=np.float64)
     L = h_np.shape[0]
-    n_m = 1 + 2 * L
-    gamma = float(H.gamma)
-
     evals = np.linalg.eigvalsh(0.5 * (h_np + h_np.T))
     pos = evals[evals > 1e-12]
     shift = (
@@ -1111,23 +1013,14 @@ def anderson_holstein_empty_seed(
         if len(pos) >= 2
         else (float(pos[0]) + 0.1 if len(pos) == 1 else 0.1)
     )
-
-    H_sp = np.zeros((n_m, n_m), dtype=np.float64)
-    H_sp[0, 0] = -0.5  # f occupied (n_f = 1)
-    # Shift bath spin-up by -shift so N_{up,bath} increases by +1 (flipping P_z = -1 -> n_d = 0)
-    H_sp[1 : 1 + L, 1 : 1 + L] = h_np - shift * np.eye(L)
-    H_sp[1 + L :, 1 + L :] = h_np - shift * np.eye(L)
-    D = np.zeros((n_m, n_m), dtype=np.float64)
     contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
-    for j_c in contacts:
-        H_sp[0, 1 + L + j_c] = H_sp[1 + L + j_c, 0] = mix_eps
-        H_sp[0, 1 + j_c] = H_sp[1 + j_c, 0] = -gamma * mix_eps
-        D[0, 1 + L + j_c] = mix_eps
-        D[1 + L + j_c, 0] = -mix_eps
-        D[0, 1 + j_c] = gamma * mix_eps
-        D[1 + j_c, 0] = -gamma * mix_eps
-    h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
-    Gamma_f = FermionGaussian.ground_state_bdg(jnp.asarray(h_f)).Gamma_f
+    Gamma_f = anderson_seed(
+        jnp.asarray(h_np - shift * np.eye(L)),
+        f_occ=1.0,
+        gamma=float(H.gamma),
+        mix_eps=mix_eps,
+        contacts=contacts,
+    ).Gamma_f
     if complex_state:
         Gamma_f = Gamma_f.astype(jnp.complex128)
 
@@ -1196,39 +1089,6 @@ def _run_riemannian_bb(
     return sol._replace(x=sol.x.retract())
 
 
-@jax.jit
-def _solve_rk4_it_jit(
-    H: AndersonHolsteinHamiltonian,
-    state0: AndersonHolsteinState,
-    dt: float,
-    tol: float,
-    max_steps: int,
-    retract_every: int,
-) -> tuple[AndersonHolsteinState, Array, Array]:
-    """Compiled RK4 imaginary-time TDVP flow with periodic manifold retraction."""
-    rhs = AndersonHolsteinState.imaginary_time_rhs
-    k0 = rhs(state0, H)
-    res0 = dynamics.max_abs(k0)
-
-    def cond(carry):
-        _, _, step, res = carry
-        return (step < max_steps) & (res > tol)
-
-    def body(carry):
-        st, k1, step, _ = carry
-        st_new = dynamics.rk4_step(rhs, st, dt, H, k1=k1)
-        next_step = step + 1
-        do_retract = (retract_every > 0) & ((next_step % retract_every) == 0)
-        st_new = jax.lax.cond(do_retract, lambda x: x.retract(), lambda x: x, st_new)
-        k_next = rhs(st_new, H)
-        return (st_new, k_next, next_step, dynamics.max_abs(k_next))
-
-    st_f, _, steps_f, res_f = jax.lax.while_loop(
-        cond, body, (state0, k0, jnp.asarray(0, dtype=jnp.int32), res0)
-    )
-    return st_f.retract(), steps_f, res_f
-
-
 def solve_anderson_holstein_ground(
     H: AndersonHolsteinHamiltonian,
     init: AndersonHolsteinState,
@@ -1272,9 +1132,17 @@ def solve_anderson_holstein_ground(
         sol_bb = _run_riemannian_bb(H_run, state0, tol, max_steps, max(dt, 0.25))
         st_f, steps_f, res_f = sol_bb.x, sol_bb.steps, sol_bb.gradient
     elif method == "rk4":
-        st_f, steps_f, res_f = _solve_rk4_it_jit(
-            H_run, state0, dt, tol, max_steps, retract_every
+        st_f, steps_f, res_f = driver.relax_stationary(
+            AndersonHolsteinState.imaginary_time_rhs,
+            state0,
+            H_run,
+            dt,
+            tol,
+            max_steps,
+            retract_every=retract_every,
         )
+        if retract_every <= 0:
+            st_f = st_f.retract()
     else:
         raise ValueError(f"Unknown method {method!r}; expected 'riemannian_bb' or 'rk4'.")
 
@@ -1363,104 +1231,38 @@ def _cumulative_trapezoid(y: Array, dt: float) -> Array:
     return jnp.concatenate([jnp.zeros((1,), dtype=y.dtype), jnp.cumsum(increments)])
 
 
-@jax.jit(static_argnames=("n_samples", "stride", "retract_every", "integrator"))
-def _evolve_autonomous_scan(
-    H_rt: AndersonHolsteinHamiltonian,
-    st0: AndersonHolsteinState,
-    dt: float,
-    *,
-    n_samples: int,
-    stride: int,
-    retract_every: int,
-    integrator: str,
-):
-    rhs = AndersonHolsteinState.real_time_rhs
-    zero = jnp.zeros((), dtype=st0.Delta_R.dtype)
-
-    def _step(st: AndersonHolsteinState) -> AndersonHolsteinState:
-        if integrator == "rk4":
-            return dynamics.rk4_step(rhs, st, dt, H_rt)
-        if integrator == "midpoint":
-            return dynamics.midpoint_step(rhs, st, dt, H_rt)
-        return dynamics.gl4_step(rhs, st, dt, H_rt)
-
-    def _outer(st: AndersonHolsteinState, sample_idx: Array):
-        t_s = sample_idx * (stride * dt)
-        obs_s = H_rt.observables(st)
-        st_next = jax.lax.fori_loop(0, stride, lambda _i, cur: _step(cur), st)
-        if retract_every > 0:
-            do_ret = ((sample_idx + 1) % retract_every) == 0
-            st_next = jax.lax.cond(do_ret, lambda x: x.retract(), lambda x: x, st_next)
-        return st_next, (t_s, zero, obs_s)
-
-    st_end, (t_arr, vb_arr, obs_arr) = jax.lax.scan(
-        _outer, st0, jnp.arange(n_samples, dtype=jnp.int32)
-    )
-    t_last = jnp.asarray(n_samples * stride * dt, dtype=st0.Delta_R.dtype)
-    obs_last = H_rt.observables(st_end)
-    t_full = jnp.concatenate([t_arr, t_last[None]])
-    vb_full = jnp.concatenate([vb_arr, zero[None]])
-    obs_full = jax.tree.map(lambda seq, last: jnp.concatenate([seq, last[None]]), obs_arr, obs_last)
-    return st_end, t_full, vb_full, obs_full
+def _observe_autonomous(
+    st: AndersonHolsteinState, H_rt: AndersonHolsteinHamiltonian, _init: AndersonHolsteinState
+) -> AndersonHolsteinObservables:
+    return H_rt.observables(st)
 
 
-@jax.jit(static_argnames=("n_samples", "stride", "retract_every", "bias_mode", "V_bias_fn"))
-def _evolve_driven_scan(
-    H_rt: AndersonHolsteinHamiltonian,
-    st0: AndersonHolsteinState,
-    dt: float,
-    *,
-    n_samples: int,
-    stride: int,
-    retract_every: int,
-    bias_mode: str,
-    V_bias_fn: Callable[[Array], Array],
-):
-    dtype = st0.Delta_R.dtype
+@functools.lru_cache(maxsize=64)
+def _driven_callbacks(V_bias_fn: Callable[[Array], Array], bias_mode: str):
+    """Build cached pure-JAX `(rhs_t, observe_t)` callbacks for `driver.sample_path_t`."""
 
-    def _H_at(t: Array) -> tuple[AndersonHolsteinHamiltonian, Array]:
+    def _H_at(H_rt: AndersonHolsteinHamiltonian, t: Array, dtype):
         vb = jnp.asarray(V_bias_fn(t), dtype=dtype)
         if bias_mode == "right":
             return H_rt.with_bias(0.0, vb), vb
         return H_rt.with_bias(-0.5 * vb, 0.5 * vb), vb
 
-    def _rk4_nonauto(st: AndersonHolsteinState, t: Array) -> AndersonHolsteinState:
-        H1, _ = _H_at(t)
-        k1 = st.real_time_rhs(H1)
-        H2, _ = _H_at(t + 0.5 * dt)
-        k2 = jax.tree.map(lambda y, d: y + 0.5 * dt * d, st, k1).real_time_rhs(H2)
-        k3 = jax.tree.map(lambda y, d: y + 0.5 * dt * d, st, k2).real_time_rhs(H2)
-        H4, _ = _H_at(t + dt)
-        k4 = jax.tree.map(lambda y, d: y + dt * d, st, k3).real_time_rhs(H4)
-        return jax.tree.map(
-            lambda y, a, b, c, d: y + (dt / 6.0) * (a + 2.0 * b + 2.0 * c + d),
-            st,
-            k1,
-            k2,
-            k3,
-            k4,
-        )
+    def _rhs_t(
+        st: AndersonHolsteinState, t: Array, H_rt: AndersonHolsteinHamiltonian
+    ) -> AndersonHolsteinState:
+        H_t, _ = _H_at(H_rt, t, st.Delta_R.dtype)
+        return st.real_time_rhs(H_t)
 
-    def _outer(st: AndersonHolsteinState, sample_idx: Array):
-        t_s = sample_idx * (stride * dt)
-        H_s, vb_s = _H_at(t_s)
-        obs_s = H_s.observables(st)
-        st_next = jax.lax.fori_loop(0, stride, lambda i, cur: _rk4_nonauto(cur, t_s + i * dt), st)
-        if retract_every > 0:
-            do_ret = ((sample_idx + 1) % retract_every) == 0
-            st_next = jax.lax.cond(do_ret, lambda x: x.retract(), lambda x: x, st_next)
-        return st_next, (t_s, vb_s, obs_s)
+    def _obs_t(
+        st: AndersonHolsteinState,
+        t: Array,
+        H_rt: AndersonHolsteinHamiltonian,
+        _init: AndersonHolsteinState,
+    ):
+        H_t, vb = _H_at(H_rt, t, st.Delta_R.dtype)
+        return t, vb, H_t.observables(st)
 
-    st_end, (t_arr, vb_arr, obs_arr) = jax.lax.scan(
-        _outer, st0, jnp.arange(n_samples, dtype=jnp.int32)
-    )
-    t_last = jnp.asarray(n_samples * stride * dt, dtype=dtype)
-    H_last, vb_last = _H_at(t_last)
-    obs_last = H_last.observables(st_end)
-    t_full = jnp.concatenate([t_arr, t_last[None]])
-    vb_full = jnp.concatenate([vb_arr, vb_last[None]])
-    obs_full = jax.tree.map(lambda seq, last: jnp.concatenate([seq, last[None]]), obs_arr, obs_last)
-    return st_end, t_full, vb_full, obs_full
+    return _rhs_t, _obs_t
 
 
 def evolve_anderson_holstein(
@@ -1499,15 +1301,14 @@ def evolve_anderson_holstein(
     retract_every : int, optional
         Optional manifold re-projection period in macro-steps (`0` disables).
     integrator : str, optional
-        `"rk4"` (supports both autonomous and time-dependent `V_bias_fn`), or
-        `"midpoint"` / `"gl4"` (symplectic integrators for constant `H0`).
+        `"rk4"` or `"gl4"` (both autonomous and driven), or `"midpoint"` (autonomous `H0`).
     """
     if stride < 1 or n_steps < 0 or (n_steps % stride) != 0:
         raise ValueError("n_steps must be a nonnegative multiple of positive stride.")
     if bias_mode not in ("right", "symmetric"):
         raise ValueError(f"Unknown bias_mode {bias_mode!r}; expected 'right' or 'symmetric'.")
-    if V_bias_fn is not None and integrator != "rk4":
-        raise ValueError("Time-dependent V_bias_fn currently requires integrator='rk4'.")
+    if V_bias_fn is not None and integrator not in ("rk4", "gl4"):
+        raise ValueError("Time-dependent V_bias_fn requires integrator='rk4' or 'gl4'.")
     if integrator not in ("rk4", "midpoint", "gl4"):
         raise ValueError(f"Unknown integrator {integrator!r}; expected 'rk4', 'midpoint', or 'gl4'.")
 
@@ -1516,25 +1317,23 @@ def evolve_anderson_holstein(
     n_samples = n_steps // stride
 
     if V_bias_fn is None:
-        st_end, t_full, vb_full, obs = _evolve_autonomous_scan(
-            H_rt,
-            st0,
-            dt,
-            n_samples=n_samples,
-            stride=stride,
-            retract_every=retract_every,
-            integrator=integrator,
+        st_end, obs = driver.RealTime(H_rt, st0, dt=dt, integrator=integrator).trajectory(
+            n_steps, _observe_autonomous, stride=stride, retract_every=retract_every
         )
+        t_full = jnp.arange(n_samples + 1, dtype=st0.Delta_R.dtype) * (stride * dt)
+        vb_full = jnp.zeros_like(t_full)
     else:
-        st_end, t_full, vb_full, obs = _evolve_driven_scan(
-            H_rt,
+        rhs_t, obs_t = _driven_callbacks(V_bias_fn, bias_mode)
+        st_end, (t_full, vb_full, obs) = driver.sample_path_t(
+            rhs_t,
             st0,
+            H_rt,
             dt,
-            n_samples=n_samples,
+            n_steps,
+            obs_t,
             stride=stride,
+            integrator=integrator,
             retract_every=retract_every,
-            bias_mode=bias_mode,
-            V_bias_fn=V_bias_fn,
         )
 
     dt_sample = stride * dt

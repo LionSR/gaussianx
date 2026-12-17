@@ -27,20 +27,25 @@ parity seeds, and TDVP ground-state / quench drivers built on FlowNGS's root-fre
   $F_{ab} = \langle c_a c_b \rangle = (\Gamma_f)_{a,\,n+b}$.
 """
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-import math
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array
 import numpy as np
+from jax import Array
 
-from .. import driver, lattice, minimizers
+from .. import driver, lattice, minimizers, quadrature
 from ..gaussian import fermion_twist, fermions
 from ..minimizers import project_pure_fermion
-from ..transformations.parity import AndersonParity, SpinParityDecoupling, TwoSpinParityDecoupling
+from ..observable import spectra
+from ..transformations.parity import (
+    AndersonParity,
+    SpinParityDecoupling,
+    TwoSpinParityDecoupling,
+)
 from ..vqs import FermionGaussian
 from ..vqs._base import _gradient, fermion_field
 
@@ -65,17 +70,70 @@ class LeadProfiles(NamedTuple):
     bond_current: Array
 
 
-def _mode_majorana_rows(
-    n_modes: int, indices: Array | tuple[int, ...], *, dagger: bool, dtype=jnp.complex128
-) -> Array:
-    r"""Build Majorana linear-form rows of shape `(m, 2 * n_modes)` for $c_a$ or $c_a^\dagger$."""
-    idx = jnp.asarray(indices, dtype=jnp.int32)
-    m = idx.shape[0]
-    rows = jnp.zeros((m, 2 * n_modes), dtype=dtype)
-    ar = jnp.arange(m, dtype=jnp.int32)
-    rows = rows.at[ar, idx].set(0.5)
-    rows = rows.at[ar, n_modes + idx].set(-0.5j if dagger else 0.5j)
-    return rows
+def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
+    r"""Matrix-free $O(n^2)$ projection $\frac{1}{2}(\Gamma_f + \tilde{W}\Gamma_f\tilde{W}^{\mathsf{T}})$ onto the spin-singlet submanifold.
+
+    Here $\tilde{W} = \operatorname{diag}((+1, -\gamma S_{\downarrow\leftrightarrow\uparrow}),\; (-1, +\gamma S_{\downarrow\leftrightarrow\uparrow}))$
+    in Nambu order $(f, c_\downarrow, c_\uparrow, f^\dagger, c_\downarrow^\dagger, c_\uparrow^\dagger)$ ($n = 1 + 2L$).
+    """
+    n = Gamma_f.shape[-1] // 2
+    L = (n - 1) // 2
+
+    def _apply_rows(X: Array) -> Array:
+        return jnp.concatenate(
+            [
+                X[..., :1, :],
+                -gamma * X[..., 1 + L : n, :],
+                -gamma * X[..., 1 : 1 + L, :],
+                -X[..., n : n + 1, :],
+                gamma * X[..., n + 1 + L :, :],
+                gamma * X[..., n + 1 : n + 1 + L, :],
+            ],
+            axis=-2,
+        )
+
+    WGWt = _apply_rows(_apply_rows(Gamma_f).mT).mT
+    return 0.5 * (Gamma_f + WGWt)
+
+
+@jax.jit
+def _eval_g4_l4_block(M: Array, e_vec: Array, times: Array) -> tuple[Array, Array]:
+    r"""Compiled $O(n^3)$ block-off-diagonal determinant evaluator for Anderson spectral term 4."""
+
+    def _one(sign_t: float, t_val: Array) -> Array:
+        alpha = sign_t * e_vec * t_val
+        exp_ia = jnp.exp(1j * alpha)
+        u = 0.5 * (1.0 + exp_ia)
+        v = 0.5 * (1.0 - exp_ia)
+        K = jnp.diag(u) - v[:, None] * M
+        return jnp.linalg.det(K)
+
+    g4_v = jax.vmap(lambda tv: _one(-1.0, tv))(times)
+    l4_v = jax.vmap(lambda tv: _one(+1.0, tv))(times)
+    return g4_v, l4_v
+
+
+@jax.jit
+def _eval_g4_l4_gen(Gm_r: Array, e_vec: Array, times: Array) -> tuple[Array, Array]:
+    """Compiled general root-free Pfaffian evaluator for Anderson spectral term 4."""
+    g4_v = jax.vmap(
+        lambda tv: fermion_twist.fermion_twisted_expect(Gm_r, -e_vec * tv, is_majorana=True)
+    )(times)
+    l4_v = jax.vmap(
+        lambda tv: fermion_twist.fermion_twisted_expect(Gm_r, +e_vec * tv, is_majorana=True)
+    )(times)
+    return g4_v, l4_v
+
+
+@jax.jit
+def _bdg_gap_step(h_e: Array, d_vec: Array, U: Array) -> Array:
+    r"""Single compiled $2N \times 2N$ spin-decoupled BdG self-consistency update."""
+    N = h_e.shape[0]
+    D_m = jnp.diag(d_vec)
+    H_sub = jnp.block([[h_e, D_m], [D_m, -h_e]])
+    _, evecs = jnp.linalg.eigh(0.5 * (H_sub + H_sub.T))
+    pos = evecs[:, N:]
+    return U * jnp.sum(pos[:N, :] * pos[N:, :], axis=1)
 
 
 def _bath_spin_squared(Gamma_f: Array) -> Array:
@@ -233,8 +291,8 @@ class ParityKondoHamiltonian:
             sites = jnp.asarray(self.kondo_sites, dtype=jnp.int32)
             m = sites.shape[0]
             mode_idx = jnp.concatenate([sites, sites + L])
-            rows_cdag = _mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
-            rows_c = _mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
+            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
+            rows_c = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
             p_val, rho_P_sub = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
             rho_P_dn = rho_P_sub[:m, :m]
             rho_P_up = rho_P_sub[m:, m:]
@@ -244,8 +302,8 @@ class ParityKondoHamiltonian:
             Jz_sub = self.Jz[sites][:, sites]
         else:
             all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-            rows_cdag = _mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-            rows_c = _mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
+            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
+            rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
             p_val, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
             rho_P_dn = rho_P[:L, :L]
             rho_P_up = rho_P[L:, L:]
@@ -271,7 +329,7 @@ class ParityKondoHamiltonian:
         else:
             # Reuse the single-row fast path with dummy 1-row empty? Better: direct parity_moments_rows on site 0!
             cdtype = jnp.result_type(Gamma_f, 1j)
-            r0 = _mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
+            r0 = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
             p_val, _ = self.unitary.parity_moments_rows(Gamma_f, r0, r0)
         return jnp.real(self.sigma_x_imp * p_val)
 
@@ -291,8 +349,8 @@ class ParityKondoHamiltonian:
 
         cdtype = jnp.result_type(Gamma_f, 1j)
         all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-        rows_cdag = _mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-        rows_c = _mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
+        rows_cdag = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
+        rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
         _, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
 
         chi_y = 0.25 * jnp.real(-jnp.diagonal(rho_P[L:, :L]) + jnp.diagonal(rho_P[:L, L:]))
@@ -371,8 +429,8 @@ class ParityKondoHamiltonian:
             sites = jnp.asarray(self.kondo_sites, dtype=jnp.int32)
             m = sites.shape[0]
             mode_idx = jnp.concatenate([sites, sites + N])
-            rows_cdag = _mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
-            rows_c = _mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
+            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
+            rows_c = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
             _, rho_P_sub = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
             rho_P_dn = rho_P_sub[:m, :m]
             rho_P_up = rho_P_sub[m:, m:]
@@ -386,8 +444,8 @@ class ParityKondoHamiltonian:
             in_L = sites < L_lead
         else:
             all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-            rows_cdag = _mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-            rows_c = _mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
+            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
+            rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
             _, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
             rho_P_dn = rho_P[:N, :N]
             rho_P_up = rho_P[N:, N:]
@@ -474,8 +532,8 @@ class TwoImpurityKondoHamiltonian:
         G_z1 = fermion_twist.fermion_twisted_2pt(
             Gm,
             theta_z,
-            _mode_majorana_rows(n_modes, idx1, dagger=True, dtype=cdtype),
-            _mode_majorana_rows(n_modes, idx1, dagger=False, dtype=cdtype),
+            fermion_twist.mode_majorana_rows(n_modes, idx1, dagger=True, dtype=cdtype),
+            fermion_twist.mode_majorana_rows(n_modes, idx1, dagger=False, dtype=cdtype),
             is_majorana=True,
         )
         Rz_sy1 = 0.5 * (-1j * G_z1[1, 0] + 1j * G_z1[0, 1])
@@ -493,8 +551,8 @@ class TwoImpurityKondoHamiltonian:
         G_x2 = fermion_twist.fermion_twisted_2pt(
             Gm_x,
             theta_z,
-            _mode_majorana_rows(n_modes, idx2, dagger=True, dtype=cdtype) @ Ox.T,
-            _mode_majorana_rows(n_modes, idx2, dagger=False, dtype=cdtype) @ Ox.T,
+            fermion_twist.mode_majorana_rows(n_modes, idx2, dagger=True, dtype=cdtype) @ Ox.T,
+            fermion_twist.mode_majorana_rows(n_modes, idx2, dagger=False, dtype=cdtype) @ Ox.T,
             is_majorana=True,
         )
         Rx_sx2 = 0.5 * (G_x2[1, 0] + G_x2[0, 1])
@@ -523,8 +581,8 @@ class TwoImpurityKondoHamiltonian:
         )
 
         all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-        rows_cd = _mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-        rows_c = _mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
+        rows_cd = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
+        rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
         rz = fermion_twist.fermion_twisted_expect(Gm, theta_z, is_majorana=True)
         G_z = fermion_twist.fermion_twisted_2pt(Gm, theta_z, rows_cd, rows_c, is_majorana=True)
 
@@ -665,17 +723,9 @@ def sc_kondo_two_leads(
     """
     mu_val = -0.5 * U if mu is None else mu
     N = 2 * L_lead
-    h = np.zeros((N, N), dtype=np.float64)
-    # Left lead (sites 0 .. L_lead - 1)
-    for j in range(L_lead):
-        h[j, j] = -mu_val - 0.5 * V
-    for j in range(L_lead - 1):
-        h[j, j + 1] = h[j + 1, j] = -t_h
-    # Right lead (sites L_lead .. 2*L_lead - 1)
-    for j in range(L_lead, N):
-        h[j, j] = -mu_val + 0.5 * V
-    for j in range(L_lead, N - 1):
-        h[j, j + 1] = h[j + 1, j] = -t_h
+    h = lattice.two_lead_hopping(
+        L_lead, t=t_h, mu_L=mu_val + 0.5 * V, mu_R=mu_val - 0.5 * V, dtype=jnp.float64
+    )
 
     j_L, j_R = L_lead - 1, L_lead
     W = np.zeros((N, N), dtype=np.float64)
@@ -684,7 +734,7 @@ def sc_kondo_two_leads(
     W[j_R, j_L] = 1.0
     W[j_R, j_R] = 1.0
     return ParityKondoHamiltonian.create(
-        jnp.asarray(h),
+        h,
         Jx=J,
         Jy=J,
         Jz=J,
@@ -779,30 +829,18 @@ def two_lead_kondo_chain(
     for center-coupled leads with $-\sqrt{2}\,t_{\mathrm{h}}$ contact bonds) and attractive SC leads
     ($U_{\mathrm{attr}} > 0$, `2501.05562` Eq. 19; use `mode="global_sc"`).
     """
-    if L_lead < 1:
-        raise ValueError(f"Require L_lead >= 1, got {L_lead}.")
     N = 2 * L_lead
     j_L, j_R = L_lead - 1, L_lead
     mu_val = -0.5 * U_attr if mu is None else mu
-
-    if folded and L_lead >= 2:
-        h_R = lattice.even_folded_chain_hopping(L_lead - 1, t=t_h, dtype=jnp.float64)
-        h_L = h_R[::-1, ::-1]
-    else:
-        h_single = lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64)
-        h_L = h_single
-        h_R = h_single
-
-    eye_L = jnp.eye(L_lead, dtype=jnp.float64)
-    zeros_L = jnp.zeros((L_lead, L_lead), dtype=jnp.float64)
-    h = jnp.block(
-        [
-            [h_L + (-mu_val + 0.5 * V_bias) * eye_L, zeros_L],
-            [zeros_L, h_R + (-mu_val - 0.5 * V_bias) * eye_L],
-        ]
+    h = lattice.two_lead_hopping(
+        L_lead,
+        t=t_h,
+        mu_L=mu_val - 0.5 * V_bias,
+        mu_R=mu_val + 0.5 * V_bias,
+        folded=folded,
+        t_direct=t_direct,
+        dtype=jnp.float64,
     )
-    if t_direct != 0.0:
-        h = h.at[j_L, j_R].set(-t_direct).at[j_R, j_L].set(-t_direct)
 
     W = (
         jnp.zeros((N, N), dtype=jnp.float64)
@@ -949,8 +987,17 @@ class AndersonParityHamiltonian:
     gamma: Array
     theta_f: Array
     hybrid_site: int = field(default=0, metadata={"static": True})
+    spin_symmetric: bool = field(default=False, metadata={"static": True})
     sector = "fermion"
     complex_frame = True
+
+    def __post_init__(self):
+        if (
+            self.spin_symmetric
+            and not isinstance(self.hz, jax.core.Tracer)
+            and bool(jnp.any(self.hz != 0))
+        ):
+            raise ValueError("spin_symmetric=True requires zero Zeeman field (hz == 0).")
 
     @classmethod
     def create(
@@ -964,6 +1011,7 @@ class AndersonParityHamiltonian:
         gamma: float | Array = 1.0,
         hybrid_site: int = 0,
         theta_f: float | Array = math.pi,
+        spin_symmetric: bool = False,
     ) -> "AndersonParityHamiltonian":
         h = jnp.asarray(h_bath)
         dtype = jnp.result_type(h, eps_d, U, V, hz, gamma, theta_f)
@@ -977,6 +1025,7 @@ class AndersonParityHamiltonian:
             gamma=jnp.asarray(gamma, dtype=rdtype),
             theta_f=jnp.asarray(theta_f, dtype=rdtype),
             hybrid_site=hybrid_site,
+            spin_symmetric=spin_symmetric,
         )
 
     @property
@@ -1003,7 +1052,11 @@ class AndersonParityHamiltonian:
 
     def energy(self, state: FermionGaussian) -> Array:
         r"""Exact parity-decoupled Anderson energy $\langle H_2 \rangle_G$ (`1904.00932` Eqs. 19–20)."""
-        Gamma_f = state.Gamma_f
+        Gamma_f = (
+            _symmetrize_anderson_spin(state.Gamma_f, self.gamma)
+            if self.spin_symmetric
+            else state.Gamma_f
+        )
         n_modes = Gamma_f.shape[-1] // 2
         L = (n_modes - 1) // 2
         j0 = self.hybrid_site
@@ -1028,11 +1081,11 @@ class AndersonParityHamiltonian:
         #   rows_right = [f, f†]
         cdtype = jnp.result_type(Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        rows_l = _mode_majorana_rows(n_modes, (0, i_dn, i_up), dagger=True, dtype=cdtype)
+        rows_l = fermion_twist.mode_majorana_rows(n_modes, (0, i_dn, i_up), dagger=True, dtype=cdtype)
         rows_r = jnp.concatenate(
             [
-                _mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype),
-                _mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype),
+                fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype),
+                fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype),
             ],
             axis=0,
         )
@@ -1061,8 +1114,8 @@ class AndersonParityHamiltonian:
         n_modes = Gamma_f.shape[-1] // 2
         cdtype = jnp.result_type(Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        r_fd = _mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
-        r_f = _mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype)
+        r_fd = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
+        r_f = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype)
         _, p_z_nf = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
         return 1.0 + jnp.real(self.gamma * p_z_nf[0, 0])
 
@@ -1072,8 +1125,8 @@ class AndersonParityHamiltonian:
         n_modes = Gamma_f.shape[-1] // 2
         cdtype = jnp.result_type(Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        r_fd = _mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
-        r_f = _mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype)
+        r_fd = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
+        r_f = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype)
         p_z, p_z_nf = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
         return jnp.real(self.gamma * (p_z - p_z_nf[0, 0]))
 
@@ -1110,8 +1163,8 @@ class AndersonParityHamiltonian:
         cdtype = jnp.result_type(Gamma_f, 1j)
         Gamma_m = fermions.majorana_covariance(Gamma_f)
         bath_idx = jnp.arange(1, n_modes, dtype=jnp.int32)
-        rows_cdag = _mode_majorana_rows(n_modes, bath_idx, dagger=True, dtype=cdtype)
-        rows_c = _mode_majorana_rows(n_modes, bath_idx, dagger=False, dtype=cdtype)
+        rows_cdag = fermion_twist.mode_majorana_rows(n_modes, bath_idx, dagger=True, dtype=cdtype)
+        rows_c = fermion_twist.mode_majorana_rows(n_modes, bath_idx, dagger=False, dtype=cdtype)
         up_subset = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
         up_f_subset = jnp.concatenate([jnp.array([0], dtype=jnp.int32), up_subset])
 
@@ -1248,55 +1301,14 @@ class AndersonParityHamiltonian:
         )
         if diag_err < 1e-12:
             M_bar = jnp.asarray(Gm_bar_rot[:n_modes, n_modes:])
-
-            @jax.jit
-            def _eval_g4_l4_block(M, e_vec, times):
-                def _one(sign_t, t_val):
-                    alpha = sign_t * e_vec * t_val
-                    exp_ia = jnp.exp(1j * alpha)
-                    u = 0.5 * (1.0 + exp_ia)
-                    v = 0.5 * (1.0 - exp_ia)
-                    # B = [[0, diag(-i v)(-i M) + diag(u)], [-..., 0]] = [[0, diag(u) - diag(v) M], ...]
-                    # Pf(B) * perm_sign = det(diag(u) - diag(v) M)!
-                    K = jnp.diag(u) - v[:, None] * M
-                    return jnp.linalg.det(K)
-
-                g4_v = jax.vmap(lambda tv: _one(-1.0, tv))(times)
-                l4_v = jax.vmap(lambda tv: _one(+1.0, tv))(times)
-                return g4_v, l4_v
-
             g4_arr, l4_arr = _eval_g4_l4_block(M_bar, eps_j, t_j)
         else:
             Gm_j = jnp.asarray(Gm_bar_rot)
-
-            @jax.jit
-            def _eval_g4_l4_gen(Gm_r, e_vec, times):
-                g4_v = jax.vmap(
-                    lambda tv: fermion_twist.fermion_twisted_expect(
-                        Gm_r, -e_vec * tv, is_majorana=True
-                    )
-                )(times)
-                l4_v = jax.vmap(
-                    lambda tv: fermion_twist.fermion_twisted_expect(
-                        Gm_r, +e_vec * tv, is_majorana=True
-                    )
-                )(times)
-                return g4_v, l4_v
-
             g4_arr, l4_arr = _eval_g4_l4_gen(Gm_j, eps_j, t_j)
 
-        f4_t = 0.25 * (np.asarray(g4_arr) + np.asarray(l4_arr))
-        # Trapezoidal rule for -i int_0^{t_max} dt exp(i(w + i delta) t) f4_t
-        trap_w = np.full_like(t_grid, dt)
-        trap_w[0] = 0.5 * dt
-        trap_w[-1] = 0.5 * dt
-        damped = f4_t * np.exp(-delta * t_grid) * trap_w
-        # Evaluate integral across omega grid cleanly in matrix multiply:
-        phase = np.exp(1j * np.outer(w_grid, t_grid))
-        G4 = -1j * (phase @ damped)
-
-        A_w = -np.imag(G123 + G4) / math.pi
-        return jnp.asarray(A_w)
+        f4_t = 0.25 * (g4_arr + l4_arr)
+        _, A4 = spectra.absorption(f4_t, dt, eta=delta, omega_grid=w_grid, pi_norm=True)
+        return jnp.asarray(-np.imag(G123) / math.pi) + A4
 
 
 def anderson_chain(
@@ -1310,6 +1322,7 @@ def anderson_chain(
     hz: float = 0.0,
     gamma: float = 1.0,
     two_leads: bool = False,
+    spin_symmetric: bool = False,
 ) -> AndersonParityHamiltonian:
     r"""1D OBC bath of `N_bath` sites coupled at site 0 to an Anderson impurity (`1904.00932`).
 
@@ -1329,6 +1342,7 @@ def anderson_chain(
         hz=hz,
         gamma=gamma,
         hybrid_site=0,
+        spin_symmetric=spin_symmetric,
     )
 
 
@@ -1479,17 +1493,10 @@ def _self_consistent_bcs_gap(
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
     delta = jnp.full((N,), max(d0, 1e-3), dtype=h_j.dtype)
-
-    @jax.jit
-    def _bdg_step(h_e: Array, d_vec: Array) -> Array:
-        D_m = jnp.diag(d_vec)
-        H_sub = jnp.block([[h_e, D_m], [D_m, -h_e]])
-        _, evecs = jnp.linalg.eigh(0.5 * (H_sub + H_sub.T))
-        pos = evecs[:, N:]
-        return U * jnp.sum(pos[:N, :] * pos[N:, :], axis=1)
+    U_arr = jnp.asarray(U, dtype=h_j.dtype)
 
     for _ in range(max_it):
-        new_delta = _bdg_step(h_eff, delta)
+        new_delta = _bdg_gap_step(h_eff, delta, U_arr)
         if float(jnp.max(jnp.abs(new_delta - delta))) < tol:
             delta = new_delta
             break
@@ -1621,45 +1628,65 @@ def anderson_seed(
     f_occ: float = 0.0,
     gamma: float = 1.0,
     mix_eps: float = 0.05,
+    contacts: tuple[int, ...] = (0,),
+    split_leads_eps: float = 0.0,
 ) -> FermionGaussian:
-    r"""Clean pure `FermionGaussian` initial state for `AndersonParityHamiltonian`.
+    r"""Clean pure `FermionGaussian` initial state for `AndersonParityHamiltonian` and `AndersonHolsteinHamiltonian`.
 
-    - For `f_occ < 0.5` (Kondo / singly-occupied singlet regime): on an odd-length
-      half-filled bath, populates the zero-energy bath mode in the spin-singlet
-      superposition $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$
-      with $n_f = 0$ so $\langle P_z \rangle = 0$ and $m_z = 0$ immediately, yielding
-      fast convergence to the Kondo singlet.
-    - For `f_occ >= 0.5` (doubly-occupied / charge regime): initializes $n_f = 1$
-      with weak pairing hybridization into the half-filled bath.
+    - On a single-contact odd-length half-filled bath: constructs an exact
+      odd-reduced-parity ($P_{\mathrm{tot}} = -1$) spin-singlet Slater seed — with
+      $n_f = 0$ plus the zero-energy bath mode in the spin-singlet superposition
+      $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$ for
+      `f_occ < 0.5` (Kondo regime, $n_d \approx 1$), or $n_f = 1$ with both
+      zero-energy bath modes empty for `f_occ >= 0.5` (double-occupancy regime,
+      $n_d \approx 2$) — tilted by a small particle–hole-symmetric,
+      $\tilde{W}$-invariant Bogoliubov rotation so $m_z = 0$ identically.
+    - For even bath length or two-lead contacts: diagonalizes a weakly hybridized
+      $\tilde{W}$-invariant BdG matrix with $n_f \approx 1$ (or $0$).
     """
     h_np = np.asarray(h_bath, dtype=np.float64)
     L = h_np.shape[0]
     n_m = 1 + 2 * L
-    if f_occ < 0.5 and (L % 2 == 1):
-        # Exact spin-singlet Slater seed on odd-length bath (matching kondo_singlet_seed)
-        # with impurity mode f empty (n_f = 0 -> spin sector |gamma_s>):
+    if len(contacts) == 1 and (L % 2 == 1):
+        # Exact odd-reduced-parity (P_tot = -1) spin-singlet Slater seed on an odd-length bath:
+        # - f_occ < 0.5 (Kondo regime, n_d ~ 1): n_f = 0 plus (L - 1) paired bath electrons
+        #   plus 1 zero-mode spin singlet (N_tot = L, odd).
+        # - f_occ >= 0.5 (double-occupancy regime, n_d ~ 2): n_f = 1 plus (L - 1) paired
+        #   bath electrons with both zero-energy bath modes empty (N_tot = L, odd).
         _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
         n_pair = L // 2
         C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-        v_f = U[:, n_pair]
-        P_f = np.outer(v_f, v_f)
         C_full = np.zeros((n_m, n_m), dtype=np.float64)
-        C_full[1 : 1 + L, 1 : 1 + L] = C_pair + 0.5 * P_f
-        C_full[1 + L :, 1 + L :] = C_pair + 0.5 * P_f
-        C_full[1 : 1 + L, 1 + L :] = -0.5 * P_f
-        C_full[1 + L :, 1 : 1 + L] = -0.5 * P_f
-        # Small unitary tilt to break any exact pairing saddle:
+        if f_occ < 0.5:
+            v_f = U[:, n_pair]
+            P_f = np.outer(v_f, v_f)
+            C_full[1 : 1 + L, 1 : 1 + L] = C_pair + 0.5 * P_f
+            C_full[1 + L :, 1 + L :] = C_pair + 0.5 * P_f
+            C_full[1 : 1 + L, 1 + L :] = -0.5 * P_f
+            C_full[1 + L :, 1 : 1 + L] = -0.5 * P_f
+        else:
+            C_full[0, 0] = 1.0
+            C_full[1 : 1 + L, 1 : 1 + L] = C_pair
+            C_full[1 + L :, 1 + L :] = C_pair
+        # Small PH-symmetric and W-invariant Bogoliubov rotation mixing f with contact c_{j0, sigma}:
         G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
         K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
-        # Tiny real Bogoliubov rotation mixing f with c_{0,up} and c_{0,dn}:
-        K[0, 1 + L] = mix_eps
-        K[1 + L, 0] = -mix_eps
-        K[n_m, n_m + 1 + L] = -mix_eps
-        K[n_m + 1 + L, n_m] = mix_eps
-        K[0, n_m + 1] = gamma * mix_eps
-        K[n_m + 1, 0] = -gamma * mix_eps
-        K[n_m, 1] = -gamma * mix_eps
-        K[1, n_m] = gamma * mix_eps
+        j0 = contacts[0]
+        i_dn = 1 + j0
+        i_up = 1 + L + j0
+        for off in (0, n_m):
+            K[off, off + i_up] = mix_eps
+            K[off + i_up, off] = -mix_eps
+            K[off, off + i_dn] = -gamma * mix_eps
+            K[off + i_dn, off] = gamma * mix_eps
+        K[0, n_m + i_dn] = gamma * mix_eps
+        K[n_m + i_dn, 0] = -gamma * mix_eps
+        K[n_m, i_dn] = gamma * mix_eps
+        K[i_dn, n_m] = -gamma * mix_eps
+        K[0, n_m + i_up] = mix_eps
+        K[n_m + i_up, 0] = -mix_eps
+        K[n_m, i_up] = mix_eps
+        K[i_up, n_m] = -mix_eps
         I2 = np.eye(2 * n_m, dtype=np.float64)
         U_rot = np.linalg.solve(I2 - 0.5 * K, I2 + 0.5 * K)
         return FermionGaussian(jnp.asarray(U_rot @ G_f @ U_rot.T))
@@ -1668,13 +1695,18 @@ def anderson_seed(
     H_sp[0, 0] = -0.5 if f_occ >= 0.5 else 0.5
     H_sp[1 : 1 + L, 1 : 1 + L] = h_np
     H_sp[1 + L :, 1 + L :] = h_np
-    H_sp[0, 1 + L] = H_sp[1 + L, 0] = mix_eps
-    H_sp[0, 1] = H_sp[1, 0] = -gamma * mix_eps
     D = np.zeros((n_m, n_m), dtype=np.float64)
-    D[0, 1 + L] = mix_eps
-    D[1 + L, 0] = -mix_eps
-    D[0, 1] = gamma * mix_eps
-    D[1, 0] = -gamma * mix_eps
+    for j_c in contacts:
+        H_sp[0, 1 + L + j_c] = H_sp[1 + L + j_c, 0] = mix_eps
+        H_sp[0, 1 + j_c] = H_sp[1 + j_c, 0] = -gamma * mix_eps
+        D[0, 1 + L + j_c] = mix_eps
+        D[1 + L + j_c, 0] = -mix_eps
+        D[0, 1 + j_c] = gamma * mix_eps
+        D[1 + j_c, 0] = -gamma * mix_eps
+    if split_leads_eps != 0.0 and len(contacts) == 2:
+        j_l, j_r = contacts
+        H_sp[1 + j_l, 1 + j_r] = H_sp[1 + j_r, 1 + j_l] = -split_leads_eps
+        H_sp[1 + L + j_l, 1 + L + j_r] = H_sp[1 + L + j_r, 1 + L + j_l] = -split_leads_eps
     h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
     return FermionGaussian.ground_state_bdg(jnp.asarray(h_f))
 
@@ -1697,50 +1729,6 @@ class _RealFrameProxy:
         return self.inner.energy(state)
 
 
-@jax.jit(static_argnames=("history_window",))
-def _solve_cayley_bb_jit(
-    H_run: object,
-    state: FermionGaussian,
-    tol: float,
-    max_steps: int,
-    alpha0: float,
-    *,
-    history_window: int = 8,
-) -> minimizers.Minimum:
-    """Compiled pure-JAX Cayley-BB solver delegating to `minimizers.fermion_cayley_bb`."""
-    return minimizers.fermion_cayley_bb(
-        H_run,
-        state,
-        normal_only=False,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        history=history_window,
-        alpha_max=15.0,
-    )
-
-
-def _solve_cayley_bb(
-    H_run: object,
-    state: FermionGaussian,
-    *,
-    dt: float,
-    tol: float,
-    max_steps: int,
-    history_window: int = 8,
-) -> driver.StationaryPoint[FermionGaussian]:
-    """Delegate Cayley-geodesic BB descent to shared `minimizers.fermion_cayley_bb`."""
-    res = _solve_cayley_bb_jit(
-        H_run,
-        state,
-        tol,
-        max_steps,
-        max(dt, 0.2),
-        history_window=history_window,
-    )
-    return driver.StationaryPoint(res.x, int(res.steps), float(res.gradient))
-
-
 def solve_parity_ground(
     H: ParityKondoHamiltonian | AndersonParityHamiltonian | TwoImpurityKondoHamiltonian,
     init: FermionGaussian,
@@ -1759,8 +1747,8 @@ def solve_parity_ground(
     - `"cayley_bb"` (default): Barzilai–Borwein adaptive imaginary-time descent along
       exact connected Cayley geodesics (preserves purity and fermion parity identically
       with $10\times$–$100\times$ fewer RHS evaluations than fixed-step RK4).
-    - `"rk4"`: fixed-step RK4 via `driver.GroundState` / `driver.relax_stationary`
-      with optional periodic spectral re-projection (`retract_every`).
+    - `"rk4"`: fixed-step RK4 via `driver.relax_stationary` with optional periodic
+      spectral re-projection (`retract_every`).
 
     When both `H` and `init` are purely real, uses a real-frame proxy (`float64`) so
     every step stays strictly block-off-diagonal in Majorana coordinates, unlocking
@@ -1773,7 +1761,17 @@ def solve_parity_ground(
     state = init if is_real_problem else init.evolution_state(H, real_time=False)
 
     if method == "cayley_bb":
-        sp = _solve_cayley_bb(H_run, state, dt=dt, tol=tol, max_steps=max_steps)
+        res = minimizers.fermion_cayley_bb_jit(
+            H_run,
+            state,
+            normal_only=False,
+            tol=tol,
+            max_steps=max_steps,
+            alpha0=max(dt, 0.2),
+            history=8,
+            alpha_max=15.0,
+        )
+        sp = driver.StationaryPoint(res.x, int(res.steps), float(res.gradient))
         if raise_on_unconverged and sp.residual > tol:
             raise RuntimeError(
                 f"solve_parity_ground(cayley_bb) did not reach tol={tol:.3g} in {sp.steps} steps "
@@ -1785,36 +1783,27 @@ def solve_parity_ground(
         raise ValueError(f"Unknown method {method!r}; expected 'cayley_bb' or 'rk4'.")
 
     rhs = type(state).imaginary_time_rhs
-
-    if retract_every <= 0 or retract_every >= max_steps:
-        if raise_on_unconverged:
-            return driver.GroundState(H_run, state, dt=dt).solve(
-                tol=tol, max_steps=max_steps
-            )
-        res_state, steps, residual = driver.relax_stationary(
-            rhs, state, H_run, dt, tol, max_steps
-        )
-        steps, residual = jax.device_get((steps, residual))
-        return driver.StationaryPoint(project_pure_fermion(res_state), int(steps), float(residual))
-
-    total_steps = 0
-    residual = math.inf
-    cur = state
-    while total_steps < max_steps:
-        chunk = min(retract_every, max_steps - total_steps)
-        cur, steps_c, res_c = driver.relax_stationary(rhs, cur, H_run, dt, tol, chunk)
-        steps_c, res_c = jax.device_get((steps_c, res_c))
-        total_steps += int(steps_c)
-        residual = float(res_c)
-        cur = project_pure_fermion(cur)
-        if residual <= tol:
-            break
-    if raise_on_unconverged and residual > tol:
+    ret_period = retract_every if (0 < retract_every < max_steps) else 0
+    res_state, steps, residual = driver.relax_stationary(
+        rhs,
+        state,
+        H_run,
+        dt,
+        tol,
+        max_steps,
+        retract_every=ret_period,
+        retract_fn=project_pure_fermion,
+    )
+    if ret_period == 0:
+        res_state = project_pure_fermion(res_state)
+    steps, residual = jax.device_get((steps, residual))
+    steps_i, res_f = int(steps), float(residual)
+    if raise_on_unconverged and res_f > tol:
         raise RuntimeError(
-            f"solve_parity_ground did not reach tol={tol:.3g} in {total_steps} steps "
-            f"(residual={residual:.3g})."
+            f"solve_parity_ground did not reach tol={tol:.3g} in {steps_i} steps "
+            f"(residual={res_f:.3g})."
         )
-    return driver.StationaryPoint(cur, total_steps, residual)
+    return driver.StationaryPoint(res_state, steps_i, res_f)
 
 
 def evolve_parity_quench[O](
@@ -1916,10 +1905,10 @@ def bethe_ansatz_magnetization(h_over_tk: float | np.ndarray | Array) -> np.ndar
         log_fac = np.log((8.0 / (math.pi * math.e)) / (xh * xh))  # (n_high,)
 
         # Panel 0 on [0, 1] via t = u^4, u in [0, 1]:
-        u_ref, uw_ref = np.polynomial.legendre.leggauss(48)
-        u0 = 0.5 * (u_ref + 1.0)
+        g0 = quadrature.QuadratureGrid.gauss_legendre(48, 0.0, 1.0)
+        u0 = g0.nodes
         t0 = u0**4
-        w0 = 0.5 * uw_ref * (4.0 * u0**3)
+        w0 = g0.weights * (4.0 * u0**3)
         base0 = (
             np.sinc(t0)
             * math.pi
@@ -1931,10 +1920,10 @@ def bethe_ansatz_magnetization(h_over_tk: float | np.ndarray | Array) -> np.ndar
         # Panels 1 .. n_panels:
         n_direct, n_euler = 8, 44
         n_panels = n_direct + n_euler
-        nodes_ref, weights_ref = np.polynomial.legendre.leggauss(24)
+        gp = quadrature.QuadratureGrid.gauss_legendre(24, 0.0, 1.0)
         panels = np.arange(1, 1 + n_panels, dtype=np.float64)[:, None]
-        t_pts = panels + 0.5 * (nodes_ref[None, :] + 1.0)  # (n_panels, 24)
-        w_pts = 0.5 * weights_ref[None, :]
+        t_pts = panels + gp.nodes[None, :]  # (n_panels, 24)
+        w_pts = gp.weights[None, :]
         base = (
             np.sinc(t_pts)
             * math.pi

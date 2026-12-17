@@ -22,6 +22,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .. import minimizers
 from ..geometry import spin_cartan
 from ..group import su2
 from ..vqs._base import _EnergyState
@@ -135,13 +136,7 @@ class ChartBState(_EnergyState):
 
     def retract(self) -> "ChartBState":
         phi_r = self.phi / jnp.linalg.norm(self.phi, axis=-1, keepdims=True)
-        # QR retract w onto SU(2)
-        q, r = jnp.linalg.qr(self.w)
-        d = jnp.diagonal(r, axis1=-2, axis2=-1)
-        ph = jnp.where(jnp.abs(d) > 0, d / jnp.where(jnp.abs(d) > 0, jnp.abs(d), 1.0), 1.0)
-        w_u = q * ph[:, None, :]
-        det = w_u[:, 0, 0] * w_u[:, 1, 1] - w_u[:, 0, 1] * w_u[:, 1, 0]
-        w_r = w_u / jnp.sqrt(det)[:, None, None]
+        w_r = su2.retract_su2(self.w)
         M_r = 0.5 * (self.M + self.M.T)
         M_r = jnp.where(jnp.eye(self.phi.shape[0], dtype=bool), 0.0, M_r)
         return ChartBState(phi_r, w_r, M_r, self.eps_v, self.lam_local)
@@ -260,17 +255,9 @@ class ThermalChartBState(_EnergyState):
         )
 
     def retract(self) -> "ThermalChartBState":
-        def _su2_qr(m):
-            q, r = jnp.linalg.qr(m)
-            d = jnp.diagonal(r, axis1=-2, axis2=-1)
-            ph = jnp.where(jnp.abs(d) > 0, d / jnp.where(jnp.abs(d) > 0, jnp.abs(d), 1.0), 1.0)
-            u_m = q * ph[:, None, :]
-            det = u_m[:, 0, 0] * u_m[:, 1, 1] - u_m[:, 0, 1] * u_m[:, 1, 0]
-            return u_m / jnp.sqrt(det)[:, None, None]
-
         M_r = jnp.where(jnp.eye(self.lam.shape[0], dtype=bool), 0.0, 0.5 * (self.M + self.M.T))
         return ThermalChartBState(
-            _su2_qr(self.u), self.lam, _su2_qr(self.w), M_r, self.eps_v, self.lam_local
+            su2.retract_su2(self.u), self.lam, su2.retract_su2(self.w), M_r, self.eps_v, self.lam_local
         )
 
     def retract_step(self, tangent: "ThermalChartBState", h) -> "ThermalChartBState":
@@ -416,26 +403,33 @@ def optimize_product_spin(
 ) -> ProductSpinResult:
     """Fast $O(N^2)$-per-step Riemannian natural-GD solver for product CS states on $(S^2)^N$.
 
-    Uses exact geodesic retraction on the Bloch sphere with adaptive energy-monotone
-    step acceptance. Fully compatible with `jax.jit` and `jax.vmap`.
+    Uses exact geodesic retraction on the Bloch sphere via `minimizers.riemannian_armijo`
+    with zero extra forward evaluations per step. Fully compatible with `jax.jit` and `jax.vmap`.
     """
     scale = 1.0 if H.pauli else 0.5
     h_eff = scale * H.h
     J_eff = (scale * scale) * H.J
     rdtype = h_eff.dtype
+    zero_r = jnp.asarray(0.0, dtype=rdtype)
 
     m0 = spinors_to_bloch(phi0).astype(rdtype)
     m0 = m0 / jnp.linalg.norm(m0, axis=-1, keepdims=True)
 
-    def field_and_energy(m):
+    def obj_and_grad(m):
         jm = jnp.einsum("ijab,jb->ia", J_eff, m)
         b = h_eff + jm
         E = -0.5 * jnp.sum((h_eff + b) * m)
         g_tan = b - jnp.sum(b * m, axis=-1, keepdims=True) * m
-        gnorm = jnp.max(jnp.linalg.norm(g_tan, axis=-1))
-        return E, g_tan, gnorm
+        return E, g_tan
 
-    def retract_bloch(m, v):
+    def grad_norm_of(g_tan):
+        return jnp.max(jnp.linalg.norm(g_tan, axis=-1))
+
+    def step_dir(_m, g_tan):
+        return g_tan, grad_norm_of(g_tan), zero_r
+
+    def retract_bloch(m, g_tan, step):
+        v = step * g_tan
         theta = jnp.linalg.norm(v, axis=-1, keepdims=True)
         small = theta < 1e-8
         safe_t = jnp.where(small, 1.0, theta)
@@ -443,41 +437,29 @@ def optimize_product_spin(
         m_new = jnp.cos(theta) * m + sinc * v
         return m_new / jnp.linalg.norm(m_new, axis=-1, keepdims=True)
 
-    E0, g0, gn0 = field_and_energy(m0)
-
-    def cond(carry):
-        _, _, _, gn, step_lr, it = carry
-        return (it < max_steps) & (gn > tol) & (step_lr > 1e-13)
-
-    def body(carry):
-        m, E, g_tan, gn, step_lr, it = carry
-        dt_eff = jnp.minimum(step_lr, 1.0 / jnp.maximum(gn, 1e-12))
-        m_try = retract_bloch(m, dt_eff * g_tan)
-        E_try, g_try, gn_try = field_and_energy(m_try)
-        accept = jnp.isfinite(E_try) & (E_try <= E)
-        m_next = jnp.where(accept, m_try, m)
-        E_next = jnp.where(accept, E_try, E)
-        g_next = jnp.where(accept, g_try, g_tan)
-        gn_next = jnp.where(accept, gn_try, gn)
-        lr_grow = jnp.where(dt_eff >= step_lr - 1e-15, jnp.minimum(step_lr * 1.2, 8.0), step_lr)
-        lr_next = jnp.where(accept, lr_grow, step_lr * 0.5)
-        return (m_next, E_next, g_next, gn_next, lr_next, it + 1)
-
-    init_carry = (
+    sol = minimizers.riemannian_armijo(
+        obj_and_grad,
+        step_dir,
+        retract_bloch,
         m0,
-        E0,
-        g0,
-        gn0,
-        jnp.asarray(lr, dtype=rdtype),
-        jnp.asarray(0, dtype=jnp.int32),
+        grad_norm_fn=grad_norm_of,
+        tol=tol,
+        max_steps=max_steps,
+        dt=lr,
+        dt_max=8.0,
+        dt_min=1e-13,
+        dt_grow=1.2,
+        dt_shrink=0.5,
+        c1=0.0,
+        max_backtracks=0,
+        adaptive=True,
     )
-    m_fin, E_fin, _, gn_fin, _, it_fin = jax.lax.while_loop(cond, body, init_carry)
     return ProductSpinResult(
-        phi=bloch_to_spinors(m_fin),
-        energy=E_fin,
-        grad_norm=gn_fin,
-        steps=it_fin,
-        converged=gn_fin <= tol,
+        phi=bloch_to_spinors(sol.x),
+        energy=sol.value,
+        grad_norm=sol.gradient,
+        steps=sol.steps,
+        converged=sol.converged,
     )
 
 
@@ -493,78 +475,26 @@ def _natural_gradient_armijo(
     dt: float,
     adaptive: bool,
 ):
-    r"""Shared JIT/vmap-compatible natural-gradient Armijo backtracking solver for Chart B manifolds."""
-    obj0, grads0 = obj_and_grad_fn(st0)
-    rdtype = jnp.asarray(obj0).dtype
-    gn0 = grad_norm_fn(grads0)
-
-    def cond(carry):
-        _, _, _, gn, cur_dt, it, alive = carry
-        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
-
-    def body(carry):
-        st, obj, grads, gn, cur_dt, it, _ = carry
-        tangent, max_dir, slope = step_dir_fn(st, grads)
-        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
-        dt_start = jnp.minimum(cur_dt, dt_cap)
-
-        def accept_test(obj_try, dt_try):
-            armijo = jnp.where(
-                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(obj)),
-                obj_try <= obj + 1e-4 * dt_try * slope,
-                obj_try <= obj,
-            )
-            return jnp.isfinite(obj_try) & armijo
-
-        tr0 = st.retract_step(tangent, dt_start)
-        obj_tr0 = eval_obj_fn(tr0)
-        ok0 = accept_test(obj_tr0, dt_start)
-
-        def bt_cond(bt_carry):
-            _, _, _, ok, bt_i = bt_carry
-            return (~ok) & (bt_i < 6)
-
-        def bt_body(bt_carry):
-            _, _, dt_try, _, bt_i = bt_carry
-            dt_next = 0.5 * dt_try
-            tr = st.retract_step(tangent, dt_next)
-            obj_tr = eval_obj_fn(tr)
-            return (tr, obj_tr, dt_next, accept_test(obj_tr, dt_next), bt_i + 1)
-
-        tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
-            bt_cond,
-            bt_body,
-            (tr0, obj_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
-        )
-
-        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
-        obj_new, grads_new = obj_and_grad_fn(st_cand)
-        gn_new = grad_norm_fn(grads_new)
-
-        if adaptive:
-            uncapped = dt_start >= cur_dt - 1e-15
-            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
-            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
-        else:
-            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
-
-        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
-        obj_out = jnp.where(ok_fin, obj_new, obj)
-        grads_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), grads_new, grads)
-        gn_out = jnp.where(ok_fin, gn_new, gn)
-        return (st_out, obj_out, grads_out, gn_out, next_dt, it + 1, ok_fin)
-
-    init_carry = (
+    r"""Shared JIT/vmap-compatible natural-gradient Armijo solver delegating to `minimizers.riemannian_armijo`."""
+    sol = minimizers.riemannian_armijo(
+        obj_and_grad_fn,
+        step_dir_fn,
+        lambda st, tangent, step: st.retract_step(tangent, step),
         st0,
-        obj0,
-        grads0,
-        gn0,
-        jnp.asarray(dt, dtype=rdtype),
-        jnp.asarray(0, dtype=jnp.int32),
-        jnp.asarray(True),
+        eval_obj_fn=eval_obj_fn,
+        grad_norm_fn=grad_norm_fn,
+        tol=tol,
+        max_steps=max_steps,
+        dt=dt,
+        dt_max=2.0,
+        dt_min=1e-11,
+        dt_grow=1.25,
+        dt_shrink=0.5,
+        c1=1e-4,
+        max_backtracks=6,
+        adaptive=adaptive,
     )
-    st_fin, obj_fin, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(cond, body, init_carry)
-    return st_fin, obj_fin, gn_fin, it_fin
+    return sol.x, sol.value, sol.gradient, sol.steps
 
 
 def optimize_chart_b(

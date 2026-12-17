@@ -15,6 +15,7 @@ Use `with jax.enable_x64():` for continuum radial quadratures and high-precision
 
 from dataclasses import dataclass, field
 import math
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
@@ -431,6 +432,118 @@ def _faddeev_G00(
     return 1.0 / denom
 
 
+def _recoil_coeffs(l_max: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    r"""Return `(mult, ls, c_up, c_dn)` angular-momentum weights for $\ell = 0, \dots, \ell_{\max}$."""
+    mult = 2.0 * np.arange(l_max + 1, dtype=np.float64) + 1.0
+    ls = np.arange(1, l_max + 1, dtype=np.float64)
+    c_up = ls / (2.0 * ls - 1.0)
+    c_dn = ls / (2.0 * ls + 1.0)
+    return mult, ls, c_up, c_dn
+
+
+def _add_recoil_fields_np(
+    E_mat: np.ndarray,
+    D_mat: np.ndarray,
+    G: np.ndarray,
+    F: np.ndarray,
+    kk_M: np.ndarray,
+    c_up: np.ndarray,
+    c_dn: np.ndarray,
+    *,
+    G_tilde: np.ndarray | None = None,
+    F_tilde: np.ndarray | None = None,
+) -> None:
+    r"""Accumulate angular-momentum LLP recoil couplings $(\ell \leftrightarrow \ell \pm 1)$ into `(E_mat, D_mat)` in place."""
+    if c_up.size == 0:
+        return
+    Gt = G if G_tilde is None else G_tilde
+    Ft = F if F_tilde is None else F_tilde
+    E_mat[:-1] += c_up[:, None, None] * kk_M[None, :, :] * G[1:]
+    D_mat[:-1] -= c_up[:, None, None] * kk_M[None, :, :] * F[1:]
+    E_mat[1:] += c_dn[:, None, None] * kk_M[None, :, :] * Gt[:-1]
+    D_mat[1:] -= c_dn[:, None, None] * kk_M[None, :, :] * Ft[:-1]
+
+
+def _residue_from_xi_np(
+    phi: np.ndarray, xi: np.ndarray, mult: np.ndarray, eye: np.ndarray | None = None
+) -> float:
+    r"""Condition-number-free residue $Z = \exp\!\big(-\phi^{\mathsf{T}}(I - \xi_0)\phi + \frac{1}{2}\sum_\ell (2\ell+1)\ln\det(I - \xi_\ell^2)\big)$."""
+    if eye is None:
+        eye = np.eye(xi.shape[-1], dtype=np.float64)
+    logZ = -float(phi @ ((eye - xi[0]) @ phi))
+    _, ld = np.linalg.slogdet(eye[None, :, :] - np.matmul(xi, xi))
+    logZ += 0.5 * float(np.sum(mult * ld))
+    return float(math.exp(max(logZ, -700.0)))
+
+
+def _spherical_params_np(
+    M_over_m: float,
+    a: float,
+    n0: float,
+    a_B: float,
+    grid: SphericalMomentumGrid,
+    l_max: int,
+    m: float,
+) -> SimpleNamespace:
+    """Build pure-NumPy continuum radial parameters shared by vacuum-cluster and polaron solvers."""
+    k = np.asarray(grid.k, dtype=np.float64)
+    w = np.asarray(grid.w, dtype=np.float64)
+    Lambda, m_f, n0_f = float(grid.cutoff), float(m), float(n0)
+    M = float(M_over_m) * m_f
+    mu_r = (m_f * M) / (m_f + M)
+    g_B = 4.0 * np.pi * float(a_B) / m_f
+    g = 1.0 / (mu_r / (2.0 * np.pi * float(a)) - mu_r * Lambda / (np.pi**2))
+    omega_k = np.sqrt(k**4 / (4.0 * m_f**2) + g_B * n0_f * k**2 / m_f)
+    two_m_om = 2.0 * m_f * omega_k
+    sw = np.sqrt(w)
+    u_k = sw * (k * k / np.sqrt(two_m_om))
+    v_k = sw * np.sqrt(two_m_om)
+    f_vec = (g * math.sqrt(n0_f) / (np.pi * math.sqrt(2.0))) * u_k
+    c_g = 0.5 * g / (2.0 * np.pi**2)
+    uu, vv = np.outer(u_k, u_k), np.outer(v_k, v_k)
+    V1, V2 = c_g * (uu + vv), c_g * (uu - vv)
+    eps_1b = omega_k + k * k / (2.0 * M)
+    kk_M = np.outer(k, k) / M
+    Nk = k.size
+    mult, ls, c_up, c_dn = _recoil_coeffs(l_max)
+    return SimpleNamespace(
+        k=k, w=w, Lambda=Lambda, M=M, m=m_f, mu_r=mu_r, n0=n0_f, g=g, c_g=c_g,
+        u_k=u_k, v_k=v_k, f_vec=f_vec, V1=V1, V2=V2, eps_1b=eps_1b, kk_M=kk_M,
+        Nk=Nk, eye=np.eye(Nk, dtype=np.float64), mult=mult, ls=ls, c_up=c_up,
+        c_dn=c_dn, diag_eps=np.diag(eps_1b),
+    )
+
+
+def _mean_field_np(p: SimpleNamespace) -> tuple[float, np.ndarray, float, float, float]:
+    """Coherent-state mean-field benchmark `(E_MF, phi_MF, N_MF, Z_MF, a0_inv)`."""
+    I0 = float(np.sum((p.u_k * p.u_k) / p.eps_1b))
+    denom_mf = 1.0 + (p.g / (2.0 * np.pi**2)) * I0
+    E_MF = float(p.g * p.n0 / denom_mf)
+    phi_mf = -(p.g * math.sqrt(p.n0) / (np.pi * math.sqrt(2.0)) / denom_mf) * (p.u_k / p.eps_1b)
+    N_MF = float(np.sum(phi_mf * phi_mf))
+    Z_MF = float(math.exp(-N_MF))
+    a0_inv = float((2.0 * p.Lambda) / np.pi - I0 / (np.pi * p.mu_r))
+    return E_MF, phi_mf, N_MF, Z_MF, a0_inv
+
+
+def _stm_kernel(
+    k: np.ndarray,
+    w: np.ndarray,
+    mu_r: float,
+    M: float,
+    E: float = 0.0,
+    l_max: int | None = None,
+) -> np.ndarray:
+    r"""Build symmetric $L = 0$ STM/Faddeev kernel matrix at energy `E`."""
+    u = np.sqrt(w) * k
+    G00 = _faddeev_G00(k, mu_r, M, E=E, l_max=l_max)
+    K = (
+        np.diag(np.sum((u[None, :] ** 2) * G00, axis=1) / (2.0 * np.pi**2))
+        + (np.outer(u, u) * G00) / (2.0 * np.pi**2)
+    )
+    return 0.5 * (K + K.T)
+
+
 def efimov_trimer_threshold(
     M_over_m: float,
     grid: SphericalMomentumGrid | None = None,
@@ -455,14 +568,8 @@ def efimov_trimer_threshold(
     Lambda = float(grid.cutoff)
     M = float(M_over_m) * float(m)
     mu_r = (float(m) * M) / (float(m) + M)
-    u = np.sqrt(w) * k
 
-    G00 = _faddeev_G00(k, mu_r, M, E=0.0, l_max=l_max)
-    K = (
-        np.diag(np.sum((u[None, :] ** 2) * G00, axis=1) / (2.0 * np.pi**2))
-        + (np.outer(u, u) * G00) / (2.0 * np.pi**2)
-    )
-    K = 0.5 * (K + K.T)
+    K = _stm_kernel(k, w, mu_r, M, E=0.0, l_max=l_max)
     evals, evecs = np.linalg.eigh(K)
     lam_max = float(evals[-1])
     g_inv_minus = -lam_max
@@ -497,16 +604,10 @@ def efimov_trimer_energy(
     Lambda = float(grid.cutoff)
     M = float(M_over_m) * float(m)
     mu_r = (float(m) * M) / (float(m) + M)
-    u = np.sqrt(w) * k
     target = mu_r * Lambda / (np.pi**2) - mu_r / (2.0 * np.pi * float(a))
 
     def lam_max_at(E_val: float) -> float:
-        G00 = _faddeev_G00(k, mu_r, M, E=E_val, l_max=l_max)
-        K = (
-            np.diag(np.sum((u[None, :] ** 2) * G00, axis=1) / (2.0 * np.pi**2))
-            + (np.outer(u, u) * G00) / (2.0 * np.pi**2)
-        )
-        return float(np.linalg.eigvalsh(0.5 * (K + K.T))[-1])
+        return float(np.linalg.eigvalsh(_stm_kernel(k, w, mu_r, M, E=E_val, l_max=l_max))[-1])
 
     if lam_max_at(0.0) <= target:
         return 0.0
@@ -584,25 +685,12 @@ def solve_vacuum_cluster(
             breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0),
             n_per_segment=5,
         )
-    k = np.asarray(grid.k, dtype=np.float64)
-    w = np.asarray(grid.w, dtype=np.float64)
-    Lambda = float(grid.cutoff)
-    M = float(M_over_m) * float(m)
-    mu_r = (float(m) * M) / (float(m) + M)
-    g = 1.0 / (mu_r / (2.0 * np.pi * float(a)) - mu_r * Lambda / (np.pi**2))
-    eps = k * k / (2.0 * mu_r)
-    u = np.sqrt(w) * k
-    V1 = (g / (2.0 * np.pi**2)) * np.outer(u, u)
-    kk_M = np.outer(k, k) / M
-    Nk = k.size
-    eye = np.eye(Nk, dtype=np.float64)
-    mult = 2.0 * np.arange(l_max + 1, dtype=np.float64) + 1.0
-    c_up = (np.arange(l_max, dtype=np.float64) + 1.0) / (2.0 * np.arange(l_max, dtype=np.float64) + 1.0)
-    c_dn = np.arange(1, l_max + 1, dtype=np.float64) / (2.0 * np.arange(1, l_max + 1, dtype=np.float64) + 1.0)
-    diag_eps = np.diag(eps)
-    k2_2m = k * k / (2.0 * float(m))
+    p = _spherical_params_np(M_over_m, a, 0.0, 0.0, grid, l_max, m)
+    k, Lambda, M, mu_r = p.k, p.Lambda, p.M, p.mu_r
+    V1, kk_M, Nk, eye, mult = p.V1, p.kk_M, p.Nk, p.eye, p.mult
+    eps, diag_eps = p.eps_1b, p.diag_eps
+    k2_2m = k * k / (2.0 * p.m)
     k2_2M = k * k / (2.0 * M)
-    ls_arr = np.arange(l_max, dtype=np.float64) + 1.0
 
     def xi_to_GFX(xi_arr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         gfx = _xi_to_GFX_np(xi_arr, eye)
@@ -614,17 +702,18 @@ def solve_vacuum_cluster(
         diag_G = np.diagonal(G, axis1=1, axis2=2)
         E_bos = float(np.sum(mult[:, None] * k2_2m[None, :] * diag_G))
         E_imp_1b = float(np.sum(mult[:, None] * k2_2M[None, :] * diag_G))
-        E_qllp = float(np.sum(ls_arr[:, None, None] * kk_M[None, :, :] * (G[:-1] * G[1:] - F[:-1] * F[1:])))
+        E_qllp = (
+            float(np.sum(p.ls[:, None, None] * kk_M[None, :, :] * (G[:-1] * G[1:] - F[:-1] * F[1:])))
+            if l_max >= 1
+            else 0.0
+        )
         E_int = float(np.sum(V1 * G[0]))
         E_tot = E_bos + E_imp_1b + E_qllp + E_int
 
         E_mat = np.broadcast_to(diag_eps, (l_max + 1, Nk, Nk)).copy()
         E_mat[0] += V1
         D_mat = np.zeros((l_max + 1, Nk, Nk), dtype=np.float64)
-        E_mat[:-1] += c_up[:, None, None] * kk_M[None, :, :] * G[1:]
-        D_mat[:-1] -= c_up[:, None, None] * kk_M[None, :, :] * F[1:]
-        E_mat[1:] += c_dn[:, None, None] * kk_M[None, :, :] * G[:-1]
-        D_mat[1:] -= c_dn[:, None, None] * kk_M[None, :, :] * F[:-1]
+        _add_recoil_fields_np(E_mat, D_mat, G, F, kk_M, p.c_up, p.c_dn)
         return E_tot, E_bos, E_imp_1b + E_qllp, E_int, E_mat, D_mat
 
     if init_xi is None:
@@ -799,38 +888,23 @@ def solve_bose_polaron(
             breakpoints=(0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0),
             n_per_segment=5,
         )
-    k = np.asarray(grid.k, dtype=np.float64)
-    w = np.asarray(grid.w, dtype=np.float64)
-    Lambda = float(grid.cutoff)
-    M = float(M_over_m) * float(m)
-    mu_r = (float(m) * M) / (float(m) + M)
-    g_B = 4.0 * np.pi * float(a_B) / float(m)
-    g = 1.0 / (mu_r / (2.0 * np.pi * float(a)) - mu_r * Lambda / (np.pi**2))
-    omega_k = np.sqrt(k**4 / (4.0 * float(m) ** 2) + g_B * float(n0) * k**2 / float(m))
-    two_m_om = 2.0 * float(m) * omega_k
-    u_k = np.sqrt(w) * (k * k / np.sqrt(two_m_om))
-    v_k = np.sqrt(w) * np.sqrt(two_m_om)
-    f_vec = (g * math.sqrt(float(n0)) / (np.pi * math.sqrt(2.0))) * u_k
-    c_g = 0.5 * g / (2.0 * np.pi**2)
-    V1 = c_g * (np.outer(u_k, u_k) + np.outer(v_k, v_k))
-    V2 = c_g * (np.outer(u_k, u_k) - np.outer(v_k, v_k))
-    eps_1b = omega_k + k * k / (2.0 * M)
-    kk_M = np.outer(k, k) / M
-    Nk = k.size
-    mult = 2.0 * np.arange(l_max + 1, dtype=np.float64) + 1.0
+    p = _spherical_params_np(M_over_m, a, n0, a_B, grid, l_max, m)
+    g, c_g, u_k, v_k, f_vec = p.g, p.c_g, p.u_k, p.v_k, p.f_vec
+    V1, V2, eps_1b, kk_M, Nk, mult, eye, diag_eps = (
+        p.V1,
+        p.V2,
+        p.eps_1b,
+        p.kk_M,
+        p.Nk,
+        p.mult,
+        p.eye,
+        p.diag_eps,
+    )
     sqrt_mult = np.sqrt(mult)
-    diag_eps = np.diag(eps_1b)
     V_phi_mat = diag_eps + (V1 + V2)
-    eye = np.eye(Nk, dtype=np.float64)
 
     # Exact coherent-state mean-field benchmark:
-    I0 = float(np.sum((u_k * u_k) / eps_1b))
-    denom_mf = 1.0 + (g / (2.0 * np.pi**2)) * I0
-    E_MF = float(g * float(n0) / denom_mf)
-    phi_mf = -(g * math.sqrt(float(n0)) / (np.pi * math.sqrt(2.0)) / denom_mf) * (u_k / eps_1b)
-    N_MF = float(np.sum(phi_mf * phi_mf))
-    Z_MF = float(math.exp(-N_MF))
-    a0_inv = float((2.0 * Lambda) / np.pi - I0 / (np.pi * mu_r))
+    E_MF, phi_mf, N_MF, Z_MF, a0_inv = _mean_field_np(p)
 
     def unstable_result(iters_done: int = 0) -> dict:
         return {
@@ -907,8 +981,7 @@ def solve_bose_polaron(
             return None
         return np.linalg.solve(L_phi.T, np.linalg.solve(L_phi, -f_vec / d_a)) / d_a
 
-    c_up = (np.arange(l_max, dtype=np.float64) + 1.0) / (2.0 * np.arange(l_max, dtype=np.float64) + 1.0)
-    c_dn = np.arange(1, l_max + 1, dtype=np.float64) / (2.0 * np.arange(1, l_max + 1, dtype=np.float64) + 1.0)
+    c_up, c_dn = p.c_up, p.c_dn
 
     def eval_fields(phi_vec: np.ndarray, G_arr: np.ndarray, F_arr: np.ndarray):
         po = np.outer(phi_vec, phi_vec)
@@ -920,11 +993,7 @@ def solve_bose_polaron(
         E_mat[0] += V1
         D_mat = np.zeros((l_max + 1, Nk, Nk), dtype=np.float64)
         D_mat[0] += V2
-        if l_max >= 1:
-            E_mat[:-1] += c_up[:, None, None] * kk_M[None, :, :] * G_arr[1:]
-            D_mat[:-1] -= c_up[:, None, None] * kk_M[None, :, :] * F_arr[1:]
-            E_mat[1:] += c_dn[:, None, None] * kk_M[None, :, :] * G_tilde[:-1]
-            D_mat[1:] -= c_dn[:, None, None] * kk_M[None, :, :] * F_tilde[:-1]
+        _add_recoil_fields_np(E_mat, D_mat, G_arr, F_arr, kk_M, c_up, c_dn, G_tilde=G_tilde, F_tilde=F_tilde)
         return E_mat, D_mat
 
     if init is None:
@@ -965,12 +1034,9 @@ def solve_bose_polaron(
             rhs_F = np.zeros((l_max + 1, Nk, Nk), dtype=np.float64)
             D_full[0] += V2
             rhs_F[0] -= V2
+            _add_recoil_fields_np(dE_q, D_full, G, F, kk_M, c_up, c_dn, G_tilde=G_tilde, F_tilde=F_tilde)
             if l_max >= 1:
-                dE_q[:-1] += c_up[:, None, None] * kk_M[None, :, :] * G[1:]
-                D_full[:-1] -= c_up[:, None, None] * kk_M[None, :, :] * F[1:]
                 rhs_F[:-1] += c_up[:, None, None] * kk_M[None, :, :] * dF[1:]
-                dE_q[1:] += c_dn[:, None, None] * kk_M[None, :, :] * G_tilde[:-1]
-                D_full[1:] -= c_dn[:, None, None] * kk_M[None, :, :] * F_tilde[:-1]
                 rhs_F[1:] += c_dn[:, None, None] * kk_M[None, :, :] * dF_tilde[:-1]
 
             R = rhs_F - (np.matmul(dE_q, xi) + np.matmul(xi, dE_q) + np.matmul(np.matmul(xi, D_full), xi))
@@ -1044,7 +1110,6 @@ def solve_bose_polaron(
     G_tilde[0] += phi_outer
     F_tilde = F.copy()
     F_tilde[0] += phi_outer
-    ls_arr = np.arange(l_max, dtype=np.float64) + 1.0
     E_p = float(
         g * float(n0)
         + 2.0 * np.dot(f_vec, phi)
@@ -1053,16 +1118,13 @@ def solve_bose_polaron(
         + np.sum(V1 * (phi_outer + G[0]))
         + np.sum(V2 * (phi_outer + F[0]))
         + (
-            np.sum(ls_arr[:, None, None] * kk_M[None, :, :] * (G_tilde[:-1] * G[1:] - F_tilde[:-1] * F[1:]))
+            np.sum(p.ls[:, None, None] * kk_M[None, :, :] * (G_tilde[:-1] * G[1:] - F_tilde[:-1] * F[1:]))
             if l_max >= 1
             else 0.0
         )
     )
     N_ex = float(np.sum(phi * phi) + np.sum(mult * np.trace(G, axis1=1, axis2=2)))
-    logZ = -float(phi @ ((eye - xi[0]) @ phi))
-    _, ld = np.linalg.slogdet(eye[None, :, :] - np.matmul(xi, xi))
-    logZ += 0.5 * float(np.sum(mult * ld))
-    Z = float(math.exp(max(logZ, -700.0)))
+    Z = _residue_from_xi_np(phi, xi, mult, eye)
     return {
         "stable": True,
         "converged": True,
