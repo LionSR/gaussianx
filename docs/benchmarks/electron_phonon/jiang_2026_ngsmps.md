@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.vqs.ExactMatterBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
 
 **Coverage (`arXiv:2607.08176`):** **13** total items · **11 / 11** numerical figures + **2 / 2** numerical tables reproduced 1-to-1 · **0** pure schematics excluded.
+
+**Compute:** Single CPU workstation (float64) · ~14 min for all 11 gallery figures and 2 tables (`ExactMatterBackend`, $N \le 12$) · ~31 min (`reproduce_2607_08176.py`) and ~41 min (`run_ngsmps.py`) for `QuimbMPSBackend` DMRG2 suites ($L \le 16$, $2 \times 6$, $\chi \le 192$) · pass `--cluster` for HPC-scale cylinders.
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:2607.08176 (13 / 13 numerical reproduced)"

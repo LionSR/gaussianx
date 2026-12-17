@@ -8,6 +8,8 @@
 **Coverage (`arXiv:1910.01792`):** **17** total items · **16 / 16** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic excluded (Fig. 1).
 
 **Coverage (`arXiv:2101.03495`):** **8** total items · **7 / 7** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic/summary excluded (Fig. 1).
+
+**Compute:** Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · pass `--cluster` / `--lattice square_4x4` for $4 \times 4$ HPC runs.
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:1910.01792 (16 / 16 numerical reproduced)"

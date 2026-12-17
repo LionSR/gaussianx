@@ -16,10 +16,10 @@ milliseconds: $400\,\mu\mathrm{s} = 0.4\,\mathrm{ms}$).
 Layer-4 pure-JAX/NumPy physics module (zero `tn` or `quimb` imports):
 
 - Calibrated $^{171}\mathrm{Yb}^+$ Coulomb chain Hamiltonian builders (`SM Eqs. (S4)–(S9)`),
-- Built-in uniform DMRG chain (`rabi_hubbard_uniform_chain`, `SM Sec. V.B`, `Fig. S6`),
+- Built-in uniform DMRG chain (`rabi_hubbard_uniform_chain`, `SM Sec. V.B`, `Fig. S5`),
 - Calibrated QPT presets for $N \in \{2, 6, 10, 14, 16\}$ (`rabi_hubbard_qpt_experiment`, `SM Sec. V.C`, `Fig. 2`),
 - Calibrated dynamics presets for $N \in \{2, 4, 16\}$ with mixed-sign collective modes $\delta_k \lessgtr 0$ (`rabi_hubbard_dynamics_experiment`, `SM Sec. VI.A`, `Fig. 3`),
-- Exact $4N \times 4N$ Holstein–Primakoff linear dynamics and parametric stability diagnostics (`holstein_primakoff_dynamics`, `SM Sec. VI.C`, `Fig. S8`),
+- Exact $4N \times 4N$ Holstein–Primakoff linear dynamics and parametric stability diagnostics (`holstein_primakoff_dynamics`, `SM Sec. VI.C`, `Fig. S10`),
 - Exact small-$N$ `gaussianx.fock` ground-state and Schrödinger-dynamics solvers (`exact_rabi_hubbard_fock_ground`, `exact_rabi_hubbard_fock_dynamics`).
 """
 
@@ -383,7 +383,7 @@ def rabi_hubbard_uniform_chain(
     delta_0_khz: float = 2.0,
     second_order_rwa: bool = False,
 ) -> RabiHubbardSystem:
-    r"""Build the uniform inverse-cube ion chain of `SM Sec. V.B` (`Fig. S6`).
+    r"""Build the uniform inverse-cube ion chain of `SM Sec. V.B` (`Fig. S5`).
 
     Sets $t_{ij} = 2\pi \times 26 / |i - j|^3\,\mathrm{kHz}$ ($i \ne j$),
     $\omega_x = 2\pi \times 2.5\,\mathrm{MHz}$,
@@ -528,7 +528,7 @@ def rabi_hubbard_dynamics_experiment(
 
 
 # ---------------------------------------------------------------------------
-# Exact 4N x 4N Holstein–Primakoff linear dynamics (SM Sec. VI.C, Fig. S8)
+# Exact 4N x 4N Holstein–Primakoff linear dynamics (SM Sec. VI.C, Fig. S10)
 # ---------------------------------------------------------------------------
 
 

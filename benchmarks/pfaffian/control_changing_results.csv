@@ -1,0 +1,3 @@
+lattice,L,n_dn,n_up,steps,full_wall_ms,lrux_wall_ms,speedup,up_ratio_err,dn_ratio_err,stale_eloc_bias
+2x4,8,4,4,512,140.875,75.875,1.857,1.64e-14,2.73e-14,2.6633
+4x4,16,8,8,512,465.285,251.723,1.848,3.45e-14,1.68e-13,5.7397

@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
 
 **Coverage (`arXiv:2004.01015`):** **1 / 1** numerical figure reproduced 1-to-1 (Fig. 4) · **0** numerical tables · **7** schematic/conceptual figures & **3** conceptual tables excluded (Figs. 1–3, 5–8; Tables 1–3) · **1** substantive erratum flagged (Fig. 4 swapped panel labels).
+
+**Compute:** Single CPU workstation (float64) · 2-mode Fig. 4 (4,500 RK4 steps + 256-dim Fock audit), 3-mode 4D partially Kähler trajectories, and 26-point Holstein-dimer spectra with real-time linear response ($T = 160$, 40–60-level Fock reference).
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:2004.01015 (1 / 1 numerical reproduced)"
