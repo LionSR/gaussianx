@@ -296,6 +296,19 @@ def _observe_accepts_time(observe: Callable) -> bool:
     return len(pos_params) == 4
 
 
+def _sectors_compatible(state_sector: object, op_sector: object) -> bool:
+    """Return True if a state in `state_sector` can evolve under an operator in `op_sector`."""
+    if state_sector == op_sector:
+        return True
+    if state_sector == "spin_fermion" and op_sector == "fermion":
+        return True
+    if isinstance(state_sector, tuple) and isinstance(op_sector, tuple):
+        return len(state_sector) == len(op_sector) and all(
+            _sectors_compatible(s, o) for s, o in zip(state_sector, op_sector, strict=True)
+        )
+    return False
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class _Driver[S]:
     hamiltonian: object
@@ -332,7 +345,7 @@ class _Driver[S]:
         else:
             _validate_integrator(self.integrator)
         H = self._probe_hamiltonian()
-        if raw_state.sector != H.sector:
+        if not _sectors_compatible(raw_state.sector, H.sector):
             raise TypeError(f"{type(H).__name__} requires the {H.sector} sector.")
         if self._uses_flow_rhs():
             if self.principle == "auto" and not self.conserve:

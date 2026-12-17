@@ -8,9 +8,72 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._state import VariationalState
 from ..gaussian import canonical, fermions
+from ..geometry.manifolds import project_grassmann
 from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState
+
+
+def _wirtinger_to_euc(x: Array, g: Array) -> Array:
+    """Convert a JAX Wirtinger gradient leaf `g` to the Euclidean gradient w.r.t. Re<a, b>."""
+    return (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype)
+
+
+def _project_unitary(V: Array, Z: Array) -> Array:
+    r"""Orthogonal projection $\frac{1}{2}(Z - V Z^\dagger V)$ onto $T_V \mathrm{U}(N)$ (or $T_V \mathrm{O}(N)$)."""
+    if V.shape[-1] == 0:
+        return Z.astype(V.dtype)
+    z = Z.astype(V.dtype)
+    return (0.5 * (z - V @ z.conj().mT @ V)).astype(V.dtype)
+
+
+def _center_costs(x: Array) -> Array:
+    """Project mode-cost vectors onto the zero-mean hyperplane along the last axis."""
+    if x.shape[-1] == 0:
+        return x
+    return x - jnp.mean(x, axis=-1, keepdims=True)
+
+
+def _canonical_cost_metric_weights(x: Array, n_occ: int) -> Array:
+    r"""Smooth positive diagonal Fisher metric weights $m_j (1 - m_j) + \varepsilon$ on mode costs $x \in \mathbb{R}_0^N$."""
+    if x.shape[-1] == 0:
+        return x
+    m = canonical.canonical_marginals(x, n_occ)
+    reg = jnp.asarray(1.0e-3, dtype=x.dtype)
+    return m * (1.0 - m) + reg
+
+
+def _canonical_cost_rgrad(x: Array, n_occ: int, euc_grad: Array) -> Array:
+    r"""Fisher-metric Riemannian gradient on the zero-mean cost hyperplane $\mathbb{R}_0^N$."""
+    g = jnp.real(euc_grad).astype(x.dtype)
+    if x.shape[-1] == 0:
+        return g
+    inv_w = 1.0 / _canonical_cost_metric_weights(x, n_occ)
+    raw = inv_w * g
+    shift = jnp.sum(raw, axis=-1, keepdims=True) / jnp.sum(inv_w, axis=-1, keepdims=True)
+    return raw - shift * inv_w
+
+
+def _random_like(arr: Array, key: Array, scale: float) -> Array:
+    """Draw isotropic real or complex Gaussian noise matching `arr`'s shape and dtype."""
+    rdtype = arr.real.dtype
+    if jnp.iscomplexobj(arr):
+        kr, ki = jax.random.split(key)
+        noise = (
+            jax.random.normal(kr, arr.shape, dtype=rdtype)
+            + 1j * jax.random.normal(ki, arr.shape, dtype=rdtype)
+        ) * (scale / jnp.sqrt(2.0))
+        return noise.astype(arr.dtype)
+    return (jax.random.normal(key, arr.shape, dtype=rdtype) * scale).astype(arr.dtype)
+
+
+def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
+    """Apply a small Cayley unitary rotation to the leading orbital axis and re-orthonormalize."""
+    if X.shape[-1] == 0:
+        return X
+    Q = fermions.small_unitary_rotation(X.shape[-2], key, X.dtype, scale)
+    return qr_orthonormalize((Q @ X).astype(X.dtype)).astype(X.dtype)
 
 
 @jax.tree_util.register_dataclass
@@ -28,6 +91,7 @@ class SpinSlater(_EnergyState):
     up: Array
     sector = "fermion"
     needs_retraction = True
+    _retract_ode_stages = False
 
     @property
     def Gamma_f(self):
@@ -54,17 +118,69 @@ class SpinSlater(_EnergyState):
         )
         return jax.tree.map(lambda x: x.astype(dtype, copy=False), self)
 
-    def retract(self):
+    def retract(self) -> "SpinSlater":
         """Orthonormalize the occupied frames after a full integration step."""
-        return jax.tree.map(qr_orthonormalize, self)
+        return jax.tree.map(lambda X: qr_orthonormalize(X).astype(X.dtype), self)
 
-    def _project(self, grad, *, real_time):
+    def retract_step(
+        self, tangent: "SpinSlater", step: float | Array
+    ) -> "SpinSlater":
+        r"""Advance both spin frames along `tangent` by `step` and QR-orthonormalize onto $X^\dagger X = I$."""
+        return jax.tree.map(
+            lambda X, dX: qr_orthonormalize(X + step * dX).astype(X.dtype),
+            self,
+            tangent,
+        )
+
+    def riemannian_grad(self, euc_grad: "SpinSlater") -> "SpinSlater":
+        r"""Grassmann horizontal Riemannian gradient $G_\sigma - X_\sigma (X_\sigma^\dagger G_\sigma)$."""
+        return jax.tree.map(
+            lambda X, g: project_grassmann(X, _wirtinger_to_euc(X, g)).astype(X.dtype),
+            self,
+            euc_grad,
+        )
+
+    def tangent_inner(self, u: "SpinSlater", v: "SpinSlater") -> Array:
+        r"""Real Frobenius Riemannian inner product $\operatorname{Re}\operatorname{tr}(u_\downarrow^\dagger v_\downarrow + u_\uparrow^\dagger v_\uparrow)$."""
+        return jnp.real(jnp.sum(u.down.conj() * v.down)) + jnp.real(
+            jnp.sum(u.up.conj() * v.up)
+        )
+
+    def transport(
+        self, tangent: "SpinSlater", to_state: "SpinSlater"
+    ) -> "SpinSlater":
+        r"""Horizontal projection vector transport onto $T_{\mathrm{to\_state}}(\mathrm{Gr} \times \mathrm{Gr})$."""
+        return jax.tree.map(
+            lambda X, dX: project_grassmann(X, dX.astype(X.dtype)).astype(X.dtype),
+            to_state,
+            tangent,
+        )
+
+    def _project(self, grad: "SpinSlater", *, real_time: bool) -> "SpinSlater":
         def descend(X, g):
-            hX = 0.5 * g.conj()
-            v = X @ (X.conj().T @ hX) - hX
-            return 1j * v if real_time else v
+            hX = 0.5 * _wirtinger_to_euc(X, g)
+            v = -project_grassmann(X, hX)
+            return (1j * v) if real_time else v.astype(X.dtype)
 
         return jax.tree.map(descend, self, grad)
+
+    def project_tangent(
+        self, euc_grad: "SpinSlater", *, real_time: bool = False
+    ) -> "SpinSlater":
+        """Project JAX gradient onto imaginary-time ITE or real-time TDHF tangent in parallel-transport gauge."""
+        return self._project(euc_grad, real_time=real_time)
+
+    def perturb(
+        self, key: Array, scale: float = 0.25, *, unitary: bool = False
+    ) -> "SpinSlater":
+        """Return a deterministic, manifold-retracted Gaussian or Cayley unitary perturbation."""
+        if unitary:
+            kd, ku = jax.random.split(key)
+            return SpinSlater(
+                down=_rotate_frame_unitary(self.down, kd, scale),
+                up=_rotate_frame_unitary(self.up, ku, scale),
+            )
+        return VariationalState.perturb(self, key, scale=scale)
 
     def imaginary_time_rhs(self, H, T=None):
         """Negative energy gradient orthogonal to the occupied columns."""
@@ -139,6 +255,7 @@ class CanonicalSpinSlater(_EnergyState):
     n_up: int = field(metadata={"static": True})
     sector = "spin_fermion"
     needs_retraction = True
+    _retract_ode_stages = False
 
     @property
     def n_sites(self) -> int:
@@ -191,16 +308,140 @@ class CanonicalSpinSlater(_EnergyState):
         r"""Variational Helmholtz free energy $F = \langle H \rangle - T S$."""
         return self.expect(H) - T * self.entropy()
 
+    def evolution_state(self, H, *, real_time: bool) -> "CanonicalSpinSlater":
+        """Promote unitary orbital frames to complex dtype when `H` requires complex frames."""
+        need_complex = (
+            real_time
+            or getattr(H, "complex_frame", False)
+            or any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
+        )
+        if not need_complex or (
+            jnp.iscomplexobj(self.V_dn) and jnp.iscomplexobj(self.V_up)
+        ):
+            return self
+        cdtype = jnp.result_type(self.V_dn, self.V_up, 1j)
+        return CanonicalSpinSlater(
+            V_dn=self.V_dn.astype(cdtype, copy=False),
+            V_up=self.V_up.astype(cdtype, copy=False),
+            x_dn=self.x_dn,
+            x_up=self.x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
     def retract(self) -> "CanonicalSpinSlater":
         """QR-orthonormalize both orbital frames and zero-center both mode-cost vectors."""
-        if self.n_sites > 0:
-            x_dn = self.x_dn - jnp.mean(self.x_dn, axis=-1, keepdims=True)
-            x_up = self.x_up - jnp.mean(self.x_up, axis=-1, keepdims=True)
-        else:
-            x_dn, x_up = self.x_dn, self.x_up
         return CanonicalSpinSlater(
-            V_dn=qr_orthonormalize(self.V_dn),
-            V_up=qr_orthonormalize(self.V_up),
+            V_dn=qr_orthonormalize(self.V_dn).astype(self.V_dn.dtype),
+            V_up=qr_orthonormalize(self.V_up).astype(self.V_up.dtype),
+            x_dn=_center_costs(jnp.real(self.x_dn)).astype(self.x_dn.dtype),
+            x_up=_center_costs(jnp.real(self.x_up)).astype(self.x_up.dtype),
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def retract_step(
+        self, tangent: "CanonicalSpinSlater", step: float | Array
+    ) -> "CanonicalSpinSlater":
+        r"""Retract along `tangent` on the product manifold $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$."""
+        V_dn = qr_orthonormalize(self.V_dn + step * tangent.V_dn).astype(self.V_dn.dtype)
+        V_up = qr_orthonormalize(self.V_up + step * tangent.V_up).astype(self.V_up.dtype)
+        x_dn = _center_costs(
+            (self.x_dn + step * jnp.real(tangent.x_dn)).astype(self.x_dn.dtype)
+        )
+        x_up = _center_costs(
+            (self.x_up + step * jnp.real(tangent.x_up)).astype(self.x_up.dtype)
+        )
+        return CanonicalSpinSlater(
+            V_dn=V_dn,
+            V_up=V_up,
+            x_dn=x_dn,
+            x_up=x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def riemannian_grad(
+        self, euc_grad: "CanonicalSpinSlater"
+    ) -> "CanonicalSpinSlater":
+        r"""Product-manifold Riemannian gradient on $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$ (diagonal Fisher metric on costs)."""
+        g_Vdn = _project_unitary(self.V_dn, _wirtinger_to_euc(self.V_dn, euc_grad.V_dn))
+        g_Vup = _project_unitary(self.V_up, _wirtinger_to_euc(self.V_up, euc_grad.V_up))
+        g_xdn = _canonical_cost_rgrad(self.x_dn, self.n_dn, euc_grad.x_dn)
+        g_xup = _canonical_cost_rgrad(self.x_up, self.n_up, euc_grad.x_up)
+        return CanonicalSpinSlater(
+            V_dn=g_Vdn,
+            V_up=g_Vup,
+            x_dn=g_xdn,
+            x_up=g_xup,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def tangent_inner(
+        self, u: "CanonicalSpinSlater", v: "CanonicalSpinSlater"
+    ) -> Array:
+        r"""Product-manifold Riemannian inner product on $T(\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2)$."""
+        w_dn = _canonical_cost_metric_weights(self.x_dn, self.n_dn)
+        w_up = _canonical_cost_metric_weights(self.x_up, self.n_up)
+        return (
+            jnp.real(jnp.sum(u.V_dn.conj() * v.V_dn))
+            + jnp.real(jnp.sum(u.V_up.conj() * v.V_up))
+            + jnp.real(jnp.sum(w_dn * u.x_dn.conj() * v.x_dn))
+            + jnp.real(jnp.sum(w_up * u.x_up.conj() * v.x_up))
+        )
+
+    def transport(
+        self, tangent: "CanonicalSpinSlater", to_state: "CanonicalSpinSlater"
+    ) -> "CanonicalSpinSlater":
+        r"""Projective vector transport onto $T_{\mathrm{to\_state}}(\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2)$."""
+        return CanonicalSpinSlater(
+            V_dn=_project_unitary(to_state.V_dn, tangent.V_dn),
+            V_up=_project_unitary(to_state.V_up, tangent.V_up),
+            x_dn=_center_costs(jnp.real(tangent.x_dn).astype(to_state.x_dn.dtype)),
+            x_up=_center_costs(jnp.real(tangent.x_up).astype(to_state.x_up.dtype)),
+            n_dn=to_state.n_dn,
+            n_up=to_state.n_up,
+        )
+
+    def project_tangent(
+        self, euc_grad: "CanonicalSpinSlater", *, real_time: bool = False
+    ) -> "CanonicalSpinSlater":
+        r"""Project JAX gradient onto imaginary-time descent tangent on $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$."""
+        if real_time:
+            raise NotImplementedError(
+                "CanonicalSpinSlater does not implement real-time tangent projection."
+            )
+        g_r = self.riemannian_grad(euc_grad)
+        return CanonicalSpinSlater(
+            V_dn=-g_r.V_dn,
+            V_up=-g_r.V_up,
+            x_dn=-g_r.x_dn,
+            x_up=-g_r.x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def perturb(
+        self, key: Array, scale: float = 0.25, *, unitary: bool = False
+    ) -> "CanonicalSpinSlater":
+        """Return a deterministic, manifold-retracted perturbation of `(V_dn, V_up, x_dn, x_up)`."""
+        kv_dn, kv_up, kx_dn, kx_up = jax.random.split(key, 4)
+        if unitary:
+            V_dn = _rotate_frame_unitary(self.V_dn, kv_dn, scale)
+            V_up = _rotate_frame_unitary(self.V_up, kv_up, scale)
+        else:
+            V_dn = qr_orthonormalize(
+                self.V_dn + _random_like(self.V_dn, kv_dn, scale)
+            ).astype(self.V_dn.dtype)
+            V_up = qr_orthonormalize(
+                self.V_up + _random_like(self.V_up, kv_up, scale)
+            ).astype(self.V_up.dtype)
+        x_dn = _center_costs(self.x_dn + _random_like(self.x_dn, kx_dn, scale))
+        x_up = _center_costs(self.x_up + _random_like(self.x_up, kx_up, scale))
+        return CanonicalSpinSlater(
+            V_dn=V_dn,
+            V_up=V_up,
             x_dn=x_dn,
             x_up=x_up,
             n_dn=self.n_dn,
