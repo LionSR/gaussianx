@@ -12,6 +12,7 @@ from .gaussian import bosons, fermions
 from .vqs._base import fermion_field
 from .vqs.gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
 from .vqs.gaussian_sum import (
+    GaussianMixture,
     GaussianSum,
     HFBKet,
     SlaterKet,
@@ -1446,7 +1447,146 @@ def _lcgs_bb_minimize(
     )
 
 
-def minimize_gaussian_sum(
+def _small_unitary_rotation(
+    n: int, key: Array, dtype: jnp.dtype, scale: float
+) -> Array:
+    r"""Build a random unitary/orthogonal Cayley rotation $Q = (I - \frac{1}{2}A)^{-1}(I + \frac{1}{2}A)$ with $\|Q - I\|_F \approx \mathrm{scale}$."""
+    if n <= 1:
+        return jnp.eye(n, dtype=dtype)
+    rdtype = jnp.finfo(dtype).dtype
+    if jnp.iscomplexobj(jnp.zeros((), dtype=dtype)):
+        kr, ki = jax.random.split(key)
+        G = (
+            jax.random.normal(kr, (n, n), dtype=rdtype)
+            + 1j * jax.random.normal(ki, (n, n), dtype=rdtype)
+        ).astype(dtype)
+        A = G - G.conj().T
+    else:
+        G = jax.random.normal(key, (n, n), dtype=rdtype).astype(dtype)
+        A = G - G.T
+    norm_a = jnp.linalg.norm(A)
+    safe_norm = jnp.where(norm_a > 0, norm_a, jnp.ones_like(norm_a))
+    A_scaled = jnp.where(norm_a > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * A, A)
+    return _cayley_unitary(A_scaled, jnp.asarray(1.0, dtype=rdtype)).astype(dtype)
+
+
+def _unitary_perturb_branch(branch, key: Array, scale: float = 0.25):
+    r"""Apply a manifold-preserving small unitary/orthogonal rotation $Q$ ($\|Q - I\|_F \approx \mathrm{scale}$) for Boutin–Bauer rank growth."""
+    if isinstance(branch, SlaterKet):
+        U = branch.orbitals
+        Q = _small_unitary_rotation(U.shape[-2], key, U.dtype, scale)
+        return SlaterKet(orbitals=_qr_orthonormalize((Q @ U).astype(U.dtype)))
+
+    if isinstance(branch, SpinSlater):
+        kd, ku = jax.random.split(key)
+        s_spin = scale / (2.0**0.5)
+        Qd = _small_unitary_rotation(branch.down.shape[-2], kd, branch.down.dtype, s_spin)
+        Qu = _small_unitary_rotation(branch.up.shape[-2], ku, branch.up.dtype, s_spin)
+        return SpinSlater(
+            down=_qr_orthonormalize((Qd @ branch.down).astype(branch.down.dtype)),
+            up=_qr_orthonormalize((Qu @ branch.up).astype(branch.up.dtype)),
+        )
+
+    if isinstance(branch, HFBKet):
+        U, V = branch.U, branch.V
+        n = U.shape[-1]
+        dtype = U.dtype
+        rdtype = jnp.finfo(dtype).dtype
+        if jnp.iscomplexobj(U):
+            kr, ki = jax.random.split(key)
+            G = (
+                jax.random.normal(kr, (2 * n, 2 * n), dtype=rdtype)
+                + 1j * jax.random.normal(ki, (2 * n, 2 * n), dtype=rdtype)
+            ).astype(dtype)
+        else:
+            G = jax.random.normal(key, (2 * n, 2 * n), dtype=rdtype).astype(dtype)
+        Om = 0.5 * (G - G.conj().T)
+        Om = 0.5 * (Om + jnp.roll(Om.conj(), (n, n), axis=(-2, -1)))
+        norm_o = jnp.linalg.norm(Om)
+        safe_norm = jnp.where(norm_o > 0, norm_o, jnp.ones_like(norm_o))
+        Om = jnp.where(norm_o > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * Om, Om)
+        Q = _cayley_unitary(Om, jnp.asarray(1.0, dtype=rdtype))
+        col = jnp.concatenate((U, V), axis=-2)
+        col_new = Q @ col
+        U_p, V_p = _retract_hfb_uv(col_new[:n, :], col_new[n:, :])
+        return HFBKet(U=U_p.astype(U.dtype), V=V_p.astype(V.dtype))
+
+    if isinstance(branch, BosonKet):
+        leaves, treedef = jax.tree.flatten(branch)
+        keys = jax.random.split(key, len(leaves))
+        raw = [jax.random.normal(k, leaf.shape, dtype=leaf.dtype) for leaf, k in zip(leaves, keys, strict=True)]
+        tot_norm = jnp.sqrt(sum(jnp.sum(r * r) for r in raw))
+        safe_norm = jnp.where(tot_norm > 0, tot_norm, jnp.ones_like(tot_norm))
+        deltas = [r * (scale / safe_norm) for r in raw]
+        cand = jax.tree.unflatten(treedef, [l + d for l, d in zip(leaves, deltas, strict=True)])
+        if isinstance(branch.state, BosonGaussian):
+            dG = cand.state.Gamma_b - branch.state.Gamma_b
+            dG = 0.5 * (dG + dG.mT)
+            G_new = symplectic_boson_retract(branch.state.Gamma_b, dG, jnp.asarray(1.0, dtype=dG.dtype))
+            return BosonKet(state=BosonGaussian(cand.state.Delta_R, G_new), phase=cand.phase)
+        return cand
+
+    return _perturb_branch(branch, key, scale=scale)
+
+
+def _boutin_bauer_phase(
+    sh_matrix_fn,
+    branches,
+    *,
+    tol: float,
+    max_steps: int,
+    rtol: float,
+    lr: float,
+    reorth_fn,
+    bb_eps: float,
+) -> Minimum:
+    r"""Fixed-rank Boutin–Bauer decoupled orthogonal imaginary-time descent with amplitude preconditioning."""
+    def _energy_fn(b):
+        S_b, H_b = sh_matrix_fn(b)
+        E_b, _ = solve_generalized_eigen(H_b, S_b, rtol=rtol)
+        return E_b
+
+    def _val_grad_fn(b):
+        def _fwd(bb):
+            S_b, H_b = sh_matrix_fn(bb)
+            _, c_opt = solve_generalized_eigen(H_b, S_b, rtol=rtol)
+            c_fixed = jax.lax.stop_gradient(c_opt)
+            num = jnp.real(jnp.vdot(c_fixed, H_b @ c_fixed))
+            den = jnp.real(jnp.vdot(c_fixed, S_b @ c_fixed))
+            return num / den, c_fixed
+
+        (val, c_fixed), grad = jax.value_and_grad(_fwd, has_aux=True)(b)
+        v_raw, _ = _lcgs_descent_and_slope(b, grad, reorth_fn)
+        c_abs2 = c_fixed.real * c_fixed.real + c_fixed.imag * c_fixed.imag
+        c_scale = jnp.maximum(jnp.max(jnp.abs(c_fixed)), jnp.asarray(1.0, dtype=c_abs2.dtype))
+        eps_eff = jnp.asarray(bb_eps, dtype=c_abs2.dtype) * c_scale
+        w_mu = jax.lax.rsqrt(c_abs2 + eps_eff * eps_eff)
+        v = jax.tree.map(
+            lambda leaf: (
+                leaf * w_mu.reshape((w_mu.shape[0],) + (1,) * (leaf.ndim - 1))
+            ).astype(leaf.dtype),
+            v_raw,
+        )
+        slope = sum(
+            jnp.real(jnp.sum(g * lv))
+            for g, lv in zip(jax.tree.leaves(grad), jax.tree.leaves(v), strict=True)
+        )
+        return val, v, slope
+
+    return _lcgs_bb_minimize(
+        _energy_fn,
+        _val_grad_fn,
+        lambda b, v, step: _lcgs_retract(b, v, step, reorth_fn),
+        branches,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=lr,
+    )
+
+
+def _minimize_lcgs_core(
+    sh_matrix_fn,
+    row_sh_fn,
     H,
     init: GaussianSum,
     *,
@@ -1459,53 +1599,29 @@ def minimize_gaussian_sum(
     target_branches: int | None = None,
     freeze_init: bool = False,
     seed: int = 0,
+    grow_every: int = 20,
+    perturb_scale: float = 0.25,
+    bb_eps: float = 1.0e-6,
 ) -> Minimum:
-    r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
-
-    Supports two exact, manifold-preserving optimization strategies:
-
-    - **`strategy="varpro"` (Golub–Pereyra Variable Projection):**
-      Eliminates linear superposition weights $c^*(B)$ at every step via
-      `solve_generalized_eigen` and evaluates the exact envelope-theorem /
-      Hellmann–Feynman branch gradient with `c_fixed = jax.lax.stop_gradient(c_opt)`
-      (zero differentiation through `eigh`), driving monotone Riemannian Barzilai–Borwein
-      descent with exact manifold retractions for `SlaterKet`, `SpinSlater`, `HFBKet`,
-      and `BosonKet`.
-    - **`strategy="greedy_fed"` (Incremental $O(M N^3)$ Growth):**
-      Builds the superposition branch-by-branch ($1 \to 2 \to \dots \to M$), holding
-      previous branches and their cached `(S_prev, H_prev)` fixed while optimizing only
-      the newly added branch via $O(M)$ `row_matrix_elements` updates. Pass
-      `freeze_init=True` with `target_branches > init.n_branches` to keep already-optimized
-      branches of `init` fixed and append only the new branches.
-
-    Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)`.
-    """
-    from .operator.contraction import (
-        _overlap_and_matrix_element,
-        hamiltonian_matrix,
-        row_matrix_elements,
-    )
-
-    if strategy not in ("varpro", "greedy_fed"):
+    r"""Shared LCGS optimization engine for unprojected and symmetry-projected `GaussianSum` states."""
+    if strategy not in ("varpro", "greedy_fed", "boutin_bauer"):
         raise ValueError(
-            f"Unsupported minimize_gaussian_sum strategy {strategy!r}; "
-            "expected 'varpro' or 'greedy_fed'."
+            f"Unsupported LCGS strategy {strategy!r}; "
+            "expected 'varpro', 'greedy_fed', or 'boutin_bauer'."
         )
 
     branches0 = _prepare_lcgs_branches(H, init.coeffs, init.branches)
 
     if strategy == "varpro":
-        m = init.n_branches
-        c_dummy = jnp.ones((m,), dtype=init.coeffs.dtype)
 
         def _energy_fn(b):
-            S_b, H_b = hamiltonian_matrix(H, GaussianSum(coeffs=c_dummy, branches=b))
+            S_b, H_b = sh_matrix_fn(b)
             E_b, _ = solve_generalized_eigen(H_b, S_b, rtol=rtol)
             return E_b
 
         def _val_grad_fn(b):
             def _fwd(bb):
-                S_b, H_b = hamiltonian_matrix(H, GaussianSum(coeffs=c_dummy, branches=bb))
+                S_b, H_b = sh_matrix_fn(bb)
                 _, c_opt = solve_generalized_eigen(H_b, S_b, rtol=rtol)
                 c_fixed = jax.lax.stop_gradient(c_opt)
                 num = jnp.real(jnp.vdot(c_fixed, H_b @ c_fixed))
@@ -1525,7 +1641,7 @@ def minimize_gaussian_sum(
             max_steps=max_steps,
             alpha0=lr,
         )
-        S_fin, H_fin = hamiltonian_matrix(H, GaussianSum(coeffs=c_dummy, branches=sol.x))
+        S_fin, H_fin = sh_matrix_fn(sol.x)
         E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
         return Minimum(
             x=GaussianSum(coeffs=c_fin, branches=sol.x),
@@ -1535,6 +1651,90 @@ def minimize_gaussian_sum(
             converged=sol.converged,
         )
 
+    if strategy == "boutin_bauer":
+        m_init = init.n_branches
+        m_target = m_init if target_branches is None else int(target_branches)
+        if m_target < m_init:
+            raise ValueError(
+                f"boutin_bauer requires target_branches ({m_target}) >= init.n_branches ({m_init})."
+            )
+        if m_target == m_init:
+            sol = _boutin_bauer_phase(
+                sh_matrix_fn,
+                branches0,
+                tol=tol,
+                max_steps=max_steps,
+                rtol=rtol,
+                lr=lr,
+                reorth_fn=reorth_fn,
+                bb_eps=bb_eps,
+            )
+            S_fin, H_fin = sh_matrix_fn(sol.x)
+            E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
+            return Minimum(
+                x=GaussianSum(coeffs=c_fin, branches=sol.x),
+                value=E_fin,
+                gradient=sol.gradient,
+                steps=sol.steps,
+                converged=sol.converged,
+            )
+
+        # Gradual rank growth R -> R + 1 every grow_every steps (Boutin & Bauer Sec. III.C)
+        grow_steps = max(1, int(grow_every))
+        sol_cur = _boutin_bauer_phase(
+            sh_matrix_fn,
+            branches0,
+            tol=tol,
+            max_steps=grow_steps,
+            rtol=rtol,
+            lr=lr,
+            reorth_fn=reorth_fn,
+            bb_eps=bb_eps,
+        )
+        cur_branches = sol_cur.x
+        total_steps = sol_cur.steps
+        last_grad = sol_cur.gradient
+        last_conv = sol_cur.converged
+
+        for r in range(m_init, m_target):
+            S_r, H_r = sh_matrix_fn(cur_branches)
+            _, c_r = solve_generalized_eigen(H_r, S_r, rtol=rtol)
+            idx_max = jnp.argmax(jnp.abs(c_r))
+            parent = jax.tree.map(lambda x: x[idx_max], cur_branches)
+            new_branch = _unitary_perturb_branch(
+                parent, jax.random.PRNGKey(seed + r), scale=perturb_scale
+            )
+            cur_branches = jax.tree.map(
+                lambda x, y: jnp.concatenate((x, y[None, ...]), axis=0),
+                cur_branches,
+                new_branch,
+            )
+            stage_steps = max_steps if (r + 1 == m_target) else grow_steps
+            sol_r = _boutin_bauer_phase(
+                sh_matrix_fn,
+                cur_branches,
+                tol=tol,
+                max_steps=stage_steps,
+                rtol=rtol,
+                lr=lr,
+                reorth_fn=reorth_fn,
+                bb_eps=bb_eps,
+            )
+            cur_branches = sol_r.x
+            total_steps = total_steps + sol_r.steps
+            last_grad = sol_r.gradient
+            last_conv = sol_r.converged
+
+        S_fin, H_fin = sh_matrix_fn(cur_branches)
+        E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
+        return Minimum(
+            x=GaussianSum(coeffs=c_fin, branches=cur_branches),
+            value=E_fin,
+            gradient=last_grad,
+            steps=total_steps,
+            converged=last_conv,
+        )
+
     # strategy == "greedy_fed": incremental O(M N^3) single-row/column growth
     m_init = init.n_branches
     m_target = m_init if target_branches is None else int(target_branches)
@@ -1542,11 +1742,7 @@ def minimize_gaussian_sum(
         raise ValueError(f"target_branches must be >= 1, got {m_target}.")
 
     if freeze_init and m_init <= m_target:
-        init_state = GaussianSum(
-            coeffs=jnp.ones((m_init,), dtype=init.coeffs.dtype),
-            branches=branches0,
-        )
-        S_cur, H_cur = hamiltonian_matrix(H, init_state)
+        S_cur, H_cur = sh_matrix_fn(branches0)
         acc_branches = [jax.tree.map(lambda x, i=idx: x[i], branches0) for idx in range(m_init)]
         start_k = m_init
         total_steps = jnp.asarray(0, dtype=jnp.int32)
@@ -1556,8 +1752,9 @@ def minimize_gaussian_sum(
         b0_init = jax.tree.map(lambda x: x[0], branches0)
 
         def _single_energy(b):
-            s_bb, h_bb = _overlap_and_matrix_element(H, b, b)
-            return jnp.real(h_bb / s_bb)
+            b1 = jax.tree.map(lambda x: x[None, ...], b)
+            s1, h1 = sh_matrix_fn(b1)
+            return jnp.real(h1[0, 0] / s1[0, 0])
 
         def _single_vg(b):
             val, grad = jax.value_and_grad(_single_energy)(b)
@@ -1574,22 +1771,15 @@ def minimize_gaussian_sum(
             alpha0=lr,
         )
         b0_opt = sol0.x
-        s0, h0 = _overlap_and_matrix_element(H, b0_opt, b0_opt)
+        S_cur, H_cur = sh_matrix_fn(jax.tree.map(lambda x: x[None, ...], b0_opt))
         acc_branches = [b0_opt]
-        S_cur = s0.reshape((1, 1))
-        H_cur = h0.reshape((1, 1))
         start_k = 1
         total_steps = sol0.steps
         last_grad = sol0.gradient
         last_conv = sol0.converged
 
-    # Stages k = start_k .. m_target - 1: append one branch at a time via O(k) row_matrix_elements
     for k in range(start_k, m_target):
         prev_branches = jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *acc_branches)
-        prev_state = GaussianSum(
-            coeffs=jnp.ones((k,), dtype=S_cur.dtype),
-            branches=prev_branches,
-        )
         if k < m_init:
             bk_init = jax.tree.map(lambda x: x[k], branches0)
         else:
@@ -1598,9 +1788,8 @@ def minimize_gaussian_sum(
         S_prev_fixed = S_cur
         H_prev_fixed = H_cur
 
-        def _aug_matrices(b_new, ps=prev_state, sp=S_prev_fixed, hp=H_prev_fixed):
-            s_vec, h_vec = row_matrix_elements(H, ps, b_new)
-            s_diag, h_diag = _overlap_and_matrix_element(H, b_new, b_new)
+        def _aug_matrices(b_new, pb=prev_branches, sp=S_prev_fixed, hp=H_prev_fixed):
+            s_vec, h_vec, s_diag, h_diag = row_sh_fn(pb, b_new)
             return _border_hermitian(sp, s_vec, s_diag), _border_hermitian(hp, h_vec, h_diag)
 
         def _aug_energy(b_new, aug=_aug_matrices):
@@ -1644,4 +1833,224 @@ def minimize_gaussian_sum(
         gradient=last_grad,
         steps=total_steps,
         converged=last_conv,
+    )
+
+
+def minimize_gaussian_sum(
+    H,
+    init: GaussianSum,
+    *,
+    strategy: str = "varpro",
+    tol: float = 1.0e-8,
+    max_steps: int = 200,
+    rtol: float = 1.0e-10,
+    lr: float = 0.05,
+    reorth_fn=None,
+    target_branches: int | None = None,
+    freeze_init: bool = False,
+    seed: int = 0,
+    grow_every: int = 20,
+    perturb_scale: float = 0.25,
+    bb_eps: float = 1.0e-6,
+    chunk_size: int | None = None,
+) -> Minimum:
+    r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
+
+    Supports three exact, manifold-preserving optimization strategies:
+
+    - **`strategy="varpro"` (Golub–Pereyra Variable Projection):**
+      Eliminates linear superposition weights $c^*(B)$ at every step via
+      `solve_generalized_eigen` and evaluates the exact envelope-theorem /
+      Hellmann–Feynman branch gradient with `c_fixed = jax.lax.stop_gradient(c_opt)`
+      (zero differentiation through `eigh`), driving monotone Riemannian Barzilai–Borwein
+      descent with exact manifold retractions for `SlaterKet`, `SpinSlater`, `HFBKet`,
+      and `BosonKet`.
+    - **`strategy="greedy_fed"` (Incremental $O(M N^3)$ Growth):**
+      Builds the superposition branch-by-branch ($1 \to 2 \to \dots \to M$), holding
+      previous branches and their cached `(S_prev, H_prev)` fixed while optimizing only
+      the newly added branch via $O(M)$ `row_matrix_elements` updates. Pass
+      `freeze_init=True` with `target_branches > init.n_branches` to keep already-optimized
+      branches of `init` fixed and append only the new branches.
+    - **`strategy="boutin_bauer"` (Boutin & Bauer `arXiv:2105.01088` Sec. III):**
+      Alternates exact $H c = E S c$ subspace diagonalization with decoupled orthogonal
+      imaginary-time Riemannian updates preconditioned by $w_\mu = 1 / \sqrt{|c_\mu|^2 + \epsilon^2}$
+      (smooth even through $S_{\alpha\beta} = 0$) and monotone energy backtracking. When
+      `target_branches > init.n_branches`, grows rank $R \to R + 1$ every `grow_every`
+      steps by applying a small unitary/orthogonal rotation $Q$ ($\|Q - I\|_F \approx \mathrm{perturb\_scale}$)
+      to the highest-amplitude branch, followed by `max_steps` final refinement steps.
+
+    Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)`.
+    """
+    from .operator.contraction import (
+        _overlap_and_matrix_element,
+        hamiltonian_matrix,
+        row_matrix_elements,
+    )
+
+    c_dtype = init.coeffs.dtype
+
+    def _sh_matrix_fn(b):
+        m = int(jax.tree.leaves(b)[0].shape[0])
+        return hamiltonian_matrix(
+            H, GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b), chunk_size=chunk_size
+        )
+
+    def _row_sh_fn(prev_b, new_b):
+        k = int(jax.tree.leaves(prev_b)[0].shape[0])
+        ps = GaussianSum(coeffs=jnp.ones((k,), dtype=c_dtype), branches=prev_b)
+        s_vec, h_vec = row_matrix_elements(H, ps, new_b)
+        s_diag, h_diag = _overlap_and_matrix_element(H, new_b, new_b)
+        return s_vec, h_vec, s_diag, h_diag
+
+    return _minimize_lcgs_core(
+        _sh_matrix_fn,
+        _row_sh_fn,
+        H,
+        init,
+        strategy=strategy,
+        tol=tol,
+        max_steps=max_steps,
+        rtol=rtol,
+        lr=lr,
+        reorth_fn=reorth_fn,
+        target_branches=target_branches,
+        freeze_init=freeze_init,
+        seed=seed,
+        grow_every=grow_every,
+        perturb_scale=perturb_scale,
+        bb_eps=bb_eps,
+    )
+
+
+def minimize_projected_gaussian_sum(
+    H,
+    init: GaussianSum,
+    perms: Array,
+    *,
+    weights: Array | None = None,
+    spin_flip: bool = False,
+    strategy: str = "varpro",
+    tol: float = 1.0e-8,
+    max_steps: int = 200,
+    rtol: float = 1.0e-10,
+    lr: float = 0.05,
+    reorth_fn=None,
+    target_branches: int | None = None,
+    freeze_init: bool = False,
+    seed: int = 0,
+    grow_every: int = 20,
+    perturb_scale: float = 0.25,
+    bb_eps: float = 1.0e-6,
+    chunk_size: int | None = None,
+) -> Minimum:
+    r"""Symmetry-projected variation-after-projection (VAP) minimizer for $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$.
+
+    Optimizes both linear coefficients and Gaussian branches directly under the exact $O(M^2 Q)$
+    symmetry projector $\hat{P}_G = \sum_{q=1}^Q \tilde{w}_q \hat{U}(g_q)$ (with optional
+    spin-singlet inversion `spin_flip=True` for `SpinSlater` or $2N$-mode `SlaterKet`).
+    Supports all three LCGS strategies: `"varpro"`, `"greedy_fed"`, and `"boutin_bauer"`.
+
+    Returns `Minimum(x=GaussianSum, value=E_min, gradient, steps, converged)` where `x.coeffs`
+    is normalized in the projected Gram metric ($c^\dagger S^{\mathrm{proj}} c = 1$).
+    """
+    from .operator.contraction import (
+        projected_hamiltonian_matrix,
+        projected_row_matrix_elements,
+    )
+
+    p_arr = jnp.asarray(perms, dtype=jnp.int32)
+    c_dtype = init.coeffs.dtype
+
+    def _sh_matrix_fn(b):
+        m = int(jax.tree.leaves(b)[0].shape[0])
+        return projected_hamiltonian_matrix(
+            H,
+            GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b),
+            p_arr,
+            weights=weights,
+            spin_flip=spin_flip,
+            chunk_size=chunk_size,
+        )
+
+    def _row_sh_fn(prev_b, new_b):
+        k = int(jax.tree.leaves(prev_b)[0].shape[0])
+        ps = GaussianSum(coeffs=jnp.ones((k,), dtype=c_dtype), branches=prev_b)
+        return projected_row_matrix_elements(
+            H,
+            ps,
+            new_b,
+            p_arr,
+            weights=weights,
+            spin_flip=spin_flip,
+        )
+
+    return _minimize_lcgs_core(
+        _sh_matrix_fn,
+        _row_sh_fn,
+        H,
+        init,
+        strategy=strategy,
+        tol=tol,
+        max_steps=max_steps,
+        rtol=rtol,
+        lr=lr,
+        reorth_fn=reorth_fn,
+        target_branches=target_branches,
+        freeze_init=freeze_init,
+        seed=seed,
+        grow_every=grow_every,
+        perturb_scale=perturb_scale,
+        bb_eps=bb_eps,
+    )
+
+
+def minimize_gaussian_mixture(
+    H,
+    init: GaussianMixture,
+    T: float | Array,
+    *,
+    objective: str = "vn",
+    tol: float = 1.0e-8,
+    max_steps: int = 200,
+    lr: float = 0.25,
+    chunk_size: int | None = None,
+) -> Minimum:
+    r"""Variationally minimize canonical free energy $F(T) = E - T S(\rho)$ for a `GaussianMixture`.
+
+    Supports von Neumann entropy (`objective="vn"`) and Rényi-2 entropy (`objective="renyi2"`)
+    via monotone Riemannian Barzilai–Borwein descent over softmax logits and Gaussian branch
+    manifolds. Compatible with `jax.jit` and `jax.vmap` over temperatures `T`.
+    """
+    if objective not in ("vn", "renyi2"):
+        raise ValueError(f"Unsupported objective {objective!r}; expected 'vn' or 'renyi2'.")
+
+    T_val = jnp.asarray(T, dtype=init.logits.dtype)
+    branches0 = _prepare_lcgs_branches(H, init.logits, init.branches)
+    init_clean = GaussianMixture(logits=init.logits - jnp.max(init.logits), branches=branches0)
+
+    def obj_fn(m: GaussianMixture):
+        E = m.expect(H)
+        S = (
+            m.entropy(chunk_size=chunk_size)
+            if objective == "vn"
+            else m.renyi2_entropy(chunk_size=chunk_size)
+        )
+        return jnp.real(E - T_val * S)
+
+    def vg_fn(m: GaussianMixture):
+        val, g = jax.value_and_grad(obj_fn)(m)
+        v_logits = (-jnp.real(g.logits)).astype(m.logits.dtype)
+        v_logits = v_logits - jnp.mean(v_logits)
+        v_br, sl_br = _lcgs_descent_and_slope(m.branches, g.branches, None)
+        slope = jnp.real(jnp.sum(g.logits * v_logits)) + sl_br
+        return val, GaussianMixture(logits=v_logits, branches=v_br), slope
+
+    def ret_fn(m: GaussianMixture, v: GaussianMixture, step):
+        nl = m.logits + step * v.logits
+        nl = nl - jnp.max(nl)
+        nb = _lcgs_retract(m.branches, v.branches, step, None)
+        return GaussianMixture(logits=nl, branches=nb)
+
+    return _lcgs_bb_minimize(
+        obj_fn, vg_fn, ret_fn, init_clean, tol=tol, max_steps=max_steps, alpha0=lr
     )

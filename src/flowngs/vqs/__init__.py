@@ -17,8 +17,12 @@ from .gaussian_sum import (
     SymmetryProjectedState,
     branch_overlap,
     project_parity,
+    project_symmetry,
     project_translation,
     project_u1_number,
+    space_group_perms,
+    square_d4_perms,
+    translation_perms,
 )
 from .matter_backend import (
     EffectiveHubbardHamiltonian,
@@ -62,8 +66,12 @@ __all__ = [
     "branch_overlap",
     "fermion_field",
     "project_parity",
+    "project_symmetry",
     "project_translation",
     "project_u1_number",
+    "space_group_perms",
+    "square_d4_perms",
+    "translation_perms",
 ]
 
 

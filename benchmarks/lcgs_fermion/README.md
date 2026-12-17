@@ -85,3 +85,12 @@ Correlation-energy recovery is reported as $(E_{\mathrm{UHF}} - E_M)/(E_{\mathrm
 | $2\times 4$ | 8.0 | $-0.35427$ | $-0.43340$ | $-0.38594$ (40.0%, 0.0435) | $-0.40561$ (64.9%, 0.0698) | $-0.40836$ (68.4%, 0.0861) |
 | $4\times 4$ | 4.0 | $-0.78541$ | $-0.85137$ | $-0.80675$ (32.4%, 0.1772) | $-0.82800$ (64.6%, 0.0846) | $-0.82978$ (67.3%, 0.0799) |
 | $4\times 4$ | 8.0 | $-0.46185$ | $-0.52931$ | $-0.47565$ (20.5%, 0.1291) | $-0.49819$ (53.9%, 0.0724) | $-0.50041$ (57.2%, 0.0778) |
+
+### Full Space-Group & Spin-Flip Projected VAP on $4\times 4$ ($T_{\mathbf{r}} \times D_4 \times \mathbb{Z}_2$, $|G| = 256$, [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv))
+
+GPU-accelerated `project_symmetry` + `minimize_projected_gaussian_sum` (`strategy="boutin_bauer"`, verified commutator error $0.0$) on the periodic $4\times 4$ repulsive Hubbard torus ($E_{\mathrm{UHF}}/N = -0.78541, -0.46185$):
+
+| $U/t$ | $M=1$ (% $E_{\mathrm{corr}}$) | $M=2$ (% $E_{\mathrm{corr}}$) | $M=4$ (% $E_{\mathrm{corr}}$) | $M=8$ (% $E_{\mathrm{corr}}$) | $M=12$ (% $E_{\mathrm{corr}}$) | $M=16$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4.0 | 58.43% | 75.85% | 82.60% | 87.24% | 90.06% | $-0.84652$ (**92.65%**, 0.0426) |
+| 8.0 | 43.54% | 60.01% | 63.99% | 71.89% | 75.52% | $-0.51397$ (**77.27%**, 0.0344) |

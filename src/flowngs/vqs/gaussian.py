@@ -200,6 +200,34 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
         QQ = jnp.outer(q, q) + cd_c * c_cd - cd_cd * c_c
         return 0.5 * jnp.sum(V * QQ)
 
+    if kind == "fermion_spin_exchange":
+        J = jnp.asarray(word.coeff)
+        n_sites = J.shape[-1]
+        if N != 2 * n_sites:
+            raise ValueError(
+                f"fermion_spin_exchange expects 2*N={2 * n_sites} spin-orbitals, got {N}."
+            )
+        J_sym = 0.5 * (J + J.T)
+        c_cd = Gamma_f[:N, :N]
+        c_c = Gamma_f[:N, N:]
+        cd_cd = Gamma_f[N:, :N]
+        cd_c = Gamma_f[N:, N:]
+        n_vec = jnp.diagonal(cd_c)
+        V_zz = 0.25 * jnp.block([[J_sym, -J_sym], [-J_sym, J_sym]])
+        QQ = jnp.outer(n_vec, n_vec) + cd_c * c_cd - cd_cd * c_c
+        val_zz = 0.5 * jnp.sum(V_zz * QQ)
+        val_diag = 0.25 * jnp.sum(
+            jnp.diagonal(J_sym) * (n_vec[:n_sites] + n_vec[n_sites:])
+        )
+        ff_pair = cd_cd[n_sites:, :n_sites] * c_c[:n_sites, n_sites:]
+        ff_spin = -jnp.outer(
+            jnp.diagonal(cd_c[n_sites:, :n_sites]),
+            jnp.diagonal(cd_c[:n_sites, n_sites:]),
+        )
+        ff_exch = cd_c[n_sites:, n_sites:] * cd_c[:n_sites, :n_sites].T
+        val_ff = -0.5 * jnp.sum(J_sym * (ff_pair + ff_spin + ff_exch))
+        return val_zz + val_diag + val_ff
+
     raise ValueError(f"Unsupported fermionic OperatorWord kind {kind!r}.")
 
 
