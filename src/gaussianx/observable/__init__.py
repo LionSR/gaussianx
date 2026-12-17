@@ -1,8 +1,42 @@
-"""Stationary response, coexistence, spectral analysis, entanglement, and tangent excitations."""
+"""Stationary response, coexistence, spectral analysis, entanglement, tangent excitations, and Fock estimators."""
 
 from ..operator.contraction import spin_spin_correlations
-from . import coexistence, entanglement, linear_response, low_rank, response, spectra, tangent
+from . import (
+    coexistence,
+    entanglement,
+    fock_estimators,
+    linear_response,
+    low_rank,
+    pairing,
+    response,
+    spectra,
+    tangent,
+)
+from .fock_estimators import (
+    UNSUPPORTED_DERIVATIVE_REGIMES,
+    CollapsedKernelForceResult,
+    ConnectedKetForceResult,
+    CovarianceForceResult,
+    FockSamples,
+    ImportanceForceResult,
+    LiftGramResult,
+    NodeQualificationReport,
+    enumerate_fock_support,
+    fock_collapsed_kernel_force,
+    fock_connected_ket_force,
+    fock_covariance_force,
+    fock_importance_force,
+    fock_lift_gram,
+    qualify_node_support,
+)
 from .low_rank import MomentumSector
+from .pairing import (
+    PairingWitnessResult,
+    gaussian_pairing,
+    gaussian_pairing_per_particle,
+    pair_wavefunction_momentum,
+    pairing_witness,
+)
 from .response import (
     MomentumLinearization,
     branch_derivative,
@@ -12,16 +46,38 @@ from .response import (
 )
 
 __all__ = [
+    "CollapsedKernelForceResult",
+    "ConnectedKetForceResult",
+    "CovarianceForceResult",
+    "FockSamples",
+    "ImportanceForceResult",
+    "LiftGramResult",
     "MomentumLinearization",
     "MomentumSector",
+    "NodeQualificationReport",
+    "PairingWitnessResult",
+    "UNSUPPORTED_DERIVATIVE_REGIMES",
     "branch_derivative",
     "coexistence",
     "entanglement",
+    "enumerate_fock_support",
     "flow_susceptibility",
+    "fock_collapsed_kernel_force",
+    "fock_connected_ket_force",
+    "fock_covariance_force",
+    "fock_estimators",
+    "fock_importance_force",
+    "fock_lift_gram",
+    "gaussian_pairing",
+    "gaussian_pairing_per_particle",
     "implicit_jvp",
     "linear_response",
     "linearize",
     "low_rank",
+    "pair_wavefunction_momentum",
+    "pairing",
+    "pairing_witness",
+    "qualify_node_support",
     "response",
     "spectra",
     "spin_spin_correlations",

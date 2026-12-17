@@ -106,34 +106,11 @@ def ramsey_spectrum(
     omega_grid: Array | None = None,
     n_fft: int | None = None,
 ) -> tuple[Array, Array]:
-    r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
+    r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\mathrm{Re}\,\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
 
     Delegates directly to `gaussianx.observable.spectra.absorption`.
     """
     return spectra.absorption(S, dt, eta=eta, omega_grid=omega_grid, n_fft=n_fft, pi_norm=True)
-
-
-def _cayley_woodbury(
-    d_stat: Array, W: Array, weights: float | Array, dt: float, X: Array
-) -> Array:
-    r"""Apply exact coupled Cayley transform of $\operatorname{diag}(d_{\mathrm{stat}}) + W \operatorname{diag}(w) W^\dagger$ to $X$.
-
-    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in $O(N_{\mathrm{modes}} r^2 + r^3)$
-    via Sherman–Morrison–Woodbury without dividing by `weights`, preserving $X^\dagger X = I$
-    to machine precision for arbitrary stiffness in `d_stat` and `W`.
-    """
-    half_dt = 0.5 * dt
-    inv_a = 1.0 / (1.0 + 1j * half_dt * d_stat)
-    w = jnp.broadcast_to(jnp.asarray(weights, dtype=d_stat.dtype), (W.shape[1],))
-    c_vec = 1j * half_dt * w
-    WX = W.conj().T @ X
-    Y = (1.0 - 1j * half_dt * d_stat)[:, None] * X - W @ (c_vec[:, None] * WX)
-    Z = inv_a[:, None] * Y
-    AW = inv_a[:, None] * W
-    r = W.shape[1]
-    M = jnp.eye(r, dtype=W.dtype) + c_vec[:, None] * (W.conj().T @ AW)
-    sol = jnp.linalg.solve(M, c_vec[:, None] * (W.conj().T @ Z))
-    return Z - AW @ sol
 
 
 # ---------------------------------------------------------------------------
@@ -180,14 +157,10 @@ def _mcguire_att_residual(lam: Array, q: Array, c: Array) -> Array:
 def _mcguire_dispersion_rep(q_fold: Array, c: Array, E0: Array) -> Array:
     def _one(q: Array) -> Array:
         q_safe = jnp.clip(q, 1e-12, 1.0 - 1e-12)
-        hi = jax.lax.while_loop(
-            lambda h: (h < 1e15) & (_mcguire_rep_residual(h, q_safe, c) < 0.0),
-            lambda h: 2.0 * h,
-            jnp.asarray(1.0, dtype=jnp.float64),
+        lo, hi, _ = solvers.expand_bracket(
+            _mcguire_rep_residual, 0.0, 1.0, q_safe, c, max_expansions=32, direction="right"
         )
-        lam, _, _ = solvers.bracketed(
-            _mcguire_rep_residual, 0.0, hi, q_safe, c, xtol=1e-13, max_steps=100
-        )
+        lam, _, _ = solvers.bracketed(_mcguire_rep_residual, lo, hi, q_safe, c, xtol=1e-13, max_steps=100)
         val = (1.0 - _mcguire_I1_jax(lam, c)) - E0
         return jnp.where(q <= 1e-14, 0.0, jnp.where(q >= 1.0 - 1e-13, 1.0 - E0, val))
 
@@ -198,14 +171,8 @@ def _mcguire_dispersion_rep(q_fold: Array, c: Array, E0: Array) -> Array:
 def _mcguire_dispersion_att(q_fold: Array, c: Array, E0: Array) -> Array:
     def _one(q: Array) -> Array:
         q_safe = jnp.maximum(q, 1e-12)
-        hi = jax.lax.while_loop(
-            lambda h: _mcguire_att_residual(h, q_safe, c) < 0.0,
-            lambda h: 2.0 * h,
-            jnp.asarray(1.0, dtype=jnp.float64),
-        )
-        lam, _, _ = solvers.bracketed(
-            _mcguire_att_residual, 0.0, hi, q_safe, c, xtol=1e-13, max_steps=100
-        )
+        lo, hi, _ = solvers.expand_bracket(_mcguire_att_residual, 0.0, 1.0, q_safe, c, direction="right")
+        lam, _, _ = solvers.bracketed(_mcguire_att_residual, lo, hi, q_safe, c, xtol=1e-13, max_steps=100)
         E_lam = 2.0 * (lam * lam - c * c) - 1.0 + _mcguire_I1_jax(lam, c)
         return jnp.where(q <= 1e-14, 0.0, E_lam - E0)
 
@@ -582,7 +549,7 @@ def rpa_collective_modes_1d(
     r"""Exact linearized collective-mode RPA spectrum (`arXiv:2008.02416`, Eq. 9).
 
     Diagonalizes the mean-field Hamiltonian $h_Q$ and partitions its eigenbasis
-    strictly by the occupation eigenvalues of $\Gamma_Q$ ($\operatorname{diag}(U^\dagger \Gamma_Q U) > 0.5$),
+    strictly by the occupation eigenvalues of $\Gamma_Q$ ($\mathrm{diag}(U^\dagger \Gamma_Q U) > 0.5$),
     which properly handles exchange-inverted local minima at $M > m$.
     Returns ascending positive collective-mode frequencies $\omega_i$ (in energy units).
     """
@@ -766,7 +733,7 @@ def _evolve_1d_ramsey_kernel(
 
     def substep(X, th, h):
         if is_static:
-            return _cayley_woodbury(diag_stat_j, ones_j, g_over_L, h, X), th
+            return fermions.cayley_woodbury(diag_stat_j, ones_j, g_over_L, h, X), th
 
         na = jnp.sum(jnp.abs(X) ** 2, axis=1)
         Pf_a = jnp.dot(k_j, na)
@@ -777,7 +744,7 @@ def _evolve_1d_ramsey_kernel(
             Pf = 0.5 * (Pf_a + jnp.dot(k_j, nb))
             d = diag_stat_j + inv_M * Pf * k_j
             W = jnp.concatenate([ones_j, kX_a, k_j[:, None] * X_b], axis=1)
-            return _cayley_woodbury(d, W, weights, h, X)
+            return fermions.cayley_woodbury(d, W, weights, h, X)
 
         X_n = jax.lax.fori_loop(0, n_fp + 1, fp_body, X)
         _, dth_0 = energy_and_dth(X)
@@ -816,7 +783,7 @@ def evolve_1d_ramsey(
 ) -> Ramsey1DResult:
     r"""Real-time unitary Ramsey evolution for 1D LLP polaron (`arXiv:2008.02416`, Eqs. 5 & 11).
 
-    Evolves $i \partial_t X = h^*[\Gamma] X$ and $\partial_t \theta = E[\Gamma] - \operatorname{Tr}(h \Gamma)$ using
+    Evolves $i \partial_t X = h^*[\Gamma] X$ and $\partial_t \theta = E[\Gamma] - \mathrm{Tr}(h \Gamma)$ using
     average-density coupled Woodbury implicit midpoint (`order=2`) or Yoshida
     4th-order Woodbury composition (`order=4`). Preserves $X^\dagger X = I$ to
     $\sim 10^{-13}$ and conserves total energy to $< 10^{-10}$.
@@ -985,7 +952,7 @@ class FermiPolaron2DRadial:
         r"""Full active-channel energy functional $E_0$ (`arXiv:2209.10998`, Eq. 22).
 
         `Gammas` has shape `(2 * n_lam + 1, N_p, N_p)` indexed by `idx = n + n_lam`.
-        Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \operatorname{diag}(\mathbf{1}_{p < k_F})$.
+        Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \mathrm{diag}(\mathbf{1}_{p < k_F})$.
         """
         n_lam = self.n_lam
         diag_kin = self.p**2 / (2.0 * self.m_r)
@@ -1285,25 +1252,25 @@ def _evolve_2d_radial_ramsey_kernel(
             X0_b, Xr_b = pair
             pXr_b = p_j[None, :, None] * Xr_b
             Q1 = jnp.concatenate([Q1_a, U0_j.T @ pXr_b[0]], axis=1)
-            X0_new = _cayley_woodbury(eps0_j, Q1, -0.5 * inv_m_imp, h, X0)
+            X0_new = fermions.cayley_woodbury(eps0_j, Q1, -0.5 * inv_m_imp, h, X0)
             pX0_b = pU0_j @ X0_b
             if n_lam == 1:
                 W1 = jnp.concatenate([pX0_a, pX0_b], axis=1)
-                X1_new = _cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
+                X1_new = fermions.cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
                 return X0_new, X1_new[None]
             W1 = jnp.concatenate([pX0_a, pX0_b, pXr_a[1], pXr_b[1]], axis=1)
-            X1_new = _cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
+            X1_new = fermions.cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
             if n_lam > 2:
                 W_mid = jnp.concatenate(
                     [pXr_a[:-2], pXr_b[:-2], pXr_a[2:], pXr_b[2:]], axis=2
                 )
                 X_mid_new = jax.vmap(
-                    lambda d, W, X: _cayley_woodbury(d, W, -0.25 * inv_m_imp, h, X)
+                    lambda d, W, X: fermions.cayley_woodbury(d, W, -0.25 * inv_m_imp, h, X)
                 )(diag_r[1:-1], W_mid, Xr[1:-1])
             else:
                 X_mid_new = Xr[1:1]
             W_last = jnp.concatenate([pXr_a[-2], pXr_b[-2]], axis=1)
-            X_last_new = _cayley_woodbury(
+            X_last_new = fermions.cayley_woodbury(
                 diag_r[-1], W_last, -0.25 * inv_m_imp, h, Xr[-1]
             )
             Xr_new = jnp.concatenate([X1_new[None], X_mid_new, X_last_new[None]], axis=0)
@@ -1364,7 +1331,7 @@ def evolve_2d_radial_ramsey(
     r"""Unitary real-time 2D radial evolution via coupled Woodbury midpoint (order 2 or 4).
 
     Works in the exact eigenbasis of the static two-body $s$-wave operator
-    $H_0^{\mathrm{stat}} = \operatorname{diag}(p^2/(2 m_r)) + (g \delta_p / 2\pi) \sqrt{\mathbf{p}}\sqrt{\mathbf{p}}^{\mathsf{T}}$
+    $H_0^{\mathrm{stat}} = \mathrm{diag}(p^2/(2 m_r)) + (g \delta_p / 2\pi) \sqrt{\mathbf{p}}\sqrt{\mathbf{p}}^{\mathsf{T}}$
     so the tightly bound molecular pole at $-E_B$ and high-momentum kinetic tail
     $k_\Lambda^2 / (2 m_r)$ are treated simultaneously with the inter-channel exchange
     via exact low-rank Woodbury Cayley solves. Preserves unitarity to $\sim 10^{-13}$

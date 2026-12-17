@@ -24,6 +24,7 @@ from jax import Array
 
 from .. import dynamics, minimizers
 from ..geometry import spin_cartan
+from ..geometry.manifolds import retract_bloch
 from ..group import su2
 from ..vqs._base import _EnergyState
 
@@ -429,15 +430,6 @@ def optimize_product_spin(
 
     def step_dir(_m, g_tan):
         return g_tan, grad_norm_of(g_tan), zero_r
-
-    def retract_bloch(m, g_tan, step):
-        v = step * g_tan
-        theta = jnp.linalg.norm(v, axis=-1, keepdims=True)
-        small = theta < 1e-8
-        safe_t = jnp.where(small, 1.0, theta)
-        sinc = jnp.where(small, 1.0 - theta * theta / 6.0, jnp.sin(safe_t) / safe_t)
-        m_new = jnp.cos(theta) * m + sinc * v
-        return m_new / jnp.linalg.norm(m_new, axis=-1, keepdims=True)
 
     sol = minimizers.riemannian_armijo(
         obj_and_grad,

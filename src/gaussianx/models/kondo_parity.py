@@ -38,7 +38,7 @@ import numpy as np
 from jax import Array
 from jax.scipy.special import gammaln
 
-from .. import driver, dynamics, lattice, minimizers, quadrature
+from .. import driver, lattice, minimizers, quadrature, solvers
 from ..gaussian import fermion_twist, fermions
 from ..minimizers import project_pure_fermion
 from ..observable import spectra
@@ -74,7 +74,7 @@ class LeadProfiles(NamedTuple):
 def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
     r"""Matrix-free $O(n^2)$ projection $\frac{1}{2}(\Gamma_f + \tilde{W}\Gamma_f\tilde{W}^{\mathsf{T}})$ onto the spin-singlet submanifold.
 
-    Here $\tilde{W} = \operatorname{diag}((+1, -\gamma S_{\downarrow\leftrightarrow\uparrow}),\; (-1, +\gamma S_{\downarrow\leftrightarrow\uparrow}))$
+    Here $\tilde{W} = \mathrm{diag}((+1, -\gamma S_{\downarrow\leftrightarrow\uparrow}),\; (-1, +\gamma S_{\downarrow\leftrightarrow\uparrow}))$
     in Nambu order $(f, c_\downarrow, c_\uparrow, f^\dagger, c_\downarrow^\dagger, c_\uparrow^\dagger)$ ($n = 1 + 2L$).
     """
     n = Gamma_f.shape[-1] // 2
@@ -847,7 +847,7 @@ def lead_profiles(
 
     - `n_site[j]` $= \langle n_{j\downarrow} + n_{j\uparrow} \rangle$.
     - `sz_site[j]` $= \frac{1}{2}\langle n_{j\uparrow} - n_{j\downarrow} \rangle$.
-    - `bond_current[j]` $= 2 t_{\mathrm{h}} \operatorname{Im}\big(\langle c^\dagger_{j\downarrow} c_{j+1,\downarrow} \rangle + \langle c^\dagger_{j\uparrow} c_{j+1,\uparrow} \rangle\big)$
+    - `bond_current[j]` $= 2 t_{\mathrm{h}} \mathrm{Im}\big(\langle c^\dagger_{j\downarrow} c_{j+1,\downarrow} \rangle + \langle c^\dagger_{j\uparrow} c_{j+1,\uparrow} \rangle\big)$
       (particle current flowing from site $j$ to $j + 1$ on a $-t_{\mathrm{h}}$ bond).
     """
     Gf = Gamma_f.Gamma_f if isinstance(Gamma_f, FermionGaussian) else jnp.asarray(Gamma_f)
@@ -883,7 +883,7 @@ def junction_current(
     - When `H` is provided, evaluates the exact Heisenberg current $-i\langle [H, N_L] \rangle$
       (including both direct hopping `h_bath` and inter-lead Kondo exchange $J_x, J_y, J_z$).
     - When `H is None`, evaluates the direct tight-binding boundary bond current
-      $2 t_{\mathrm{h}} \operatorname{Im}\big(\langle c^\dagger_{L_{\mathrm{lead}}-1,\downarrow} c_{L_{\mathrm{lead}},\downarrow} \rangle + \langle c^\dagger_{L_{\mathrm{lead}}-1,\uparrow} c_{L_{\mathrm{lead}},\uparrow} \rangle\big)$.
+      $2 t_{\mathrm{h}} \mathrm{Im}\big(\langle c^\dagger_{L_{\mathrm{lead}}-1,\downarrow} c_{L_{\mathrm{lead}},\downarrow} \rangle + \langle c^\dagger_{L_{\mathrm{lead}}-1,\uparrow} c_{L_{\mathrm{lead}},\uparrow} \rangle\big)$.
     """
     if H is not None:
         st = Gamma_f if isinstance(Gamma_f, FermionGaussian) else FermionGaussian(jnp.asarray(Gamma_f))
@@ -1151,7 +1151,7 @@ class AndersonParityHamiltonian:
         t_max: float = 250.0,
         n_t: int = 2500,
     ) -> Array:
-        r"""Mean-field impurity spectral function $\mathcal{A}(\omega) = -\operatorname{Im} G_R(\omega) / \pi$ (`1904.00932` App. C).
+        r"""Mean-field impurity spectral function $\mathcal{A}(\omega) = -\mathrm{Im}\, G_R(\omega) / \pi$ (`1904.00932` App. C).
 
         Computes $G_R(t) = -i\theta(t)\big(\langle F(t) F^\dagger \rangle + \langle F^\dagger F(t) \rangle\big)$
         with $F = \frac{1}{2}\big[\gamma(f^\dagger - f) - P_z(f^\dagger + f)\big]$:
@@ -1392,28 +1392,22 @@ def _self_consistent_bcs_gap(
     h_eff = 0.5 * (h_eff + h_eff.T)
     U_arr = jnp.asarray(U, dtype=h_j.dtype)
 
-    # Analytical uniform BCS bulk gap initialization via dynamics.fixed_point:
+    # Analytical uniform BCS bulk gap initialization via solvers.fixed_point:
     eps_k = jnp.linalg.eigvalsh(h_eff)
-
-    def _bulk_corr(d_val, ek, u_val):
-        d_new = jnp.maximum(
-            0.5 * u_val * jnp.mean(d_val / jnp.sqrt(ek * ek + d_val * d_val)),
-            jnp.asarray(1e-5, dtype=d_val.dtype),
-        )
-        return d_new - d_val, jnp.abs(d_new - d_val), None
-
-    d0_init = jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype)
-    d0, _, _, _ = dynamics.fixed_point(_bulk_corr, d0_init, 1.0, 1e-12, 40, eps_k, U_arr)
+    d0, _, _ = solvers.fixed_point(
+        lambda d, ek, u: jnp.maximum(
+            0.5 * u * jnp.mean(d / jnp.sqrt(ek * ek + d * d)), jnp.asarray(1e-5, dtype=d.dtype)
+        ),
+        jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype),
+        eps_k, U_arr, mixing=1.0, tol=1e-12, max_steps=40,
+    )
 
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
     delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
-
-    def _bdg_corr(d_vec, he, u_val):
-        step = _bdg_gap_step(he, d_vec, u_val) - d_vec
-        return step, jnp.max(jnp.abs(step)), None
-
-    delta, _, _, _ = dynamics.fixed_point(_bdg_corr, delta0, 0.5, tol, max_it, h_eff, U_arr)
+    delta, _, _ = solvers.fixed_point(
+        lambda d, he, u: _bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
+    )
     return jnp.maximum(delta, 1e-3)
 
 
@@ -1600,7 +1594,7 @@ def anderson_seed(
         K[n_m + i_up, 0] = -mix_eps
         K[n_m, i_up] = mix_eps
         K[i_up, n_m] = -mix_eps
-        U_rot = minimizers._cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
+        U_rot = fermions.cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
         G_f_j = jnp.asarray(G_f, dtype=jnp.float64)
         return FermionGaussian(U_rot @ G_f_j @ U_rot.T)
 
@@ -1843,7 +1837,7 @@ def yosida_anisotropic_energy_and_m(
     r"""Exact Yosida single-particle variational ansatz (`1802.03861` Eqs. 43–45).
 
     Diagonalizes the effective single-particle Hamiltonian
-    $H_Y = \operatorname{diag}(\varepsilon_{n \ge n_F}) - \frac{1}{4} J_{\mathrm{eff}}\, \psi_0 \psi_0^{\mathsf{T}}$
+    $H_Y = \mathrm{diag}(\varepsilon_{n \ge n_F}) - \frac{1}{4} J_{\mathrm{eff}}\, \psi_0 \psi_0^{\mathsf{T}}$
     above and at the Fermi level, with $J_{\mathrm{eff}} = 2 J_\perp + J_\parallel$ ($m = 0$)
     for $-J_\parallel \le J_\perp$ and $J_{\mathrm{eff}} = -J_\parallel$ ($m = \tfrac{1}{2}$)
     in the ferromagnetic regime.

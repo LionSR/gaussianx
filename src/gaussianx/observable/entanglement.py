@@ -3,7 +3,7 @@ r"""Rényi-2 subsystem purity, entanglement entropy, and Eq. (6) profile fitting
 Provides exact $O(4^{|A|}|B|)$ partial-trace evaluation (`renyi2_purity_exact`,
 `renyi2_entropy`), exact $O(N)$ single-spin entropy (`renyi2_single_spin_exact`),
 scalable unbiased spin-1 Monte Carlo estimators (`renyi2_mc`, `renyi2_profile_mc`)
-using a single batched GEMM $\boldsymbol{\theta} = J M_{AB}$ per chunk, and pure-NumPy
+using a single batched GEMM $\boldsymbol{\theta} = J M_{AB}$ per chunk, and
 Eq. (6) entanglement-profile fitting (`eq6_entropy_model`, `fit_entropy_profile`).
 
 Default entropy unit is **nats** (matching `NOTATION.md`), with optional
@@ -42,7 +42,7 @@ def _unit_scale(units: Literal["nats", "bits"]) -> float:
 def renyi2_purity_exact(
     phi: Array, M: Array, subsystem_A: Array | tuple[int, ...] | list[int]
 ) -> Array:
-    r"""Exact Rényi-2 purity $q_A = \operatorname{Tr}(\rho_A^2)$ for spin-$1/2$ Cartan state $V(M) \bigotimes_n |\phi_n\rangle$.
+    r"""Exact Rényi-2 purity $q_A = \mathrm{Tr}(\rho_A^2)$ for spin-$1/2$ Cartan state $V(M) \bigotimes_n |\phi_n\rangle$.
 
     Outer local unitaries $U(w) = \bigotimes_n w_n$ leave subsystem entanglement invariant.
     Expanding $\rho_A$ in the computational basis of $A$ (complement $B$) gives
@@ -52,7 +52,7 @@ def renyi2_purity_exact(
           \prod_{j \in B} \left(1 - v_j \sin^2\!\left(\frac{1}{4}\sum_{i \in A} M_{ij} (z_i - z'_i)\right)\right).
     $$
 
-    Exact in $O(4^{|A|} |B|)$ time and $O(2^{|A|} |B|)$ memory (ideal for $|A| \le 8$;
+    Exact in $O(4^{|A|} |B|)$ time and $O(2^{|A|} |B|)$ memory (practical for $|A| \le 8$;
     use `renyi2_mc` / `renyi2_profile_mc` for larger subsystems).
     """
     N = phi.shape[0]
@@ -95,7 +95,7 @@ def renyi2_entropy(
     *,
     units: Literal["nats", "bits"] = "nats",
 ) -> Array:
-    r"""Exact Rényi-2 entanglement entropy $S_2(A) = -\log \operatorname{Tr}(\rho_A^2)$ in nats or bits."""
+    r"""Exact Rényi-2 entanglement entropy $S_2(A) = -\log \mathrm{Tr}(\rho_A^2)$ in nats or bits."""
     scale = _unit_scale(units)
     q_A = renyi2_purity_exact(phi, M, subsystem_A)
     return -scale * jnp.log(jnp.maximum(q_A, jnp.finfo(q_A.dtype).tiny))
@@ -363,14 +363,14 @@ def fit_entropy_profile(
     N: int,
     se_vals: Sequence[float] | np.ndarray | None = None,
 ) -> tuple[float, float, float, float, float]:
-    r"""Fit `2204.02923` Eq. (6) to $S_2(L; N)$ via pure-NumPy variable-projection least squares.
+    r"""Fit `2204.02923` Eq. (6) to $S_2(L; N)$ via variable-projection least squares.
 
-    Exploits linearity in $C$ to eliminate $C^*(B)$ analytically over $C \in [0, 5]$,
-    then globally minimizes the reduced weighted residual over $B \in [0, 10^4]$
-    via logarithmic grid search and golden-section refinement. Computes the
+    Eliminates the linear parameter $C^*(B)$ analytically over $C \in [0, 5]$,
+    then minimizes the reduced weighted residual over $B \in [0, 10^4]$ using a
+    logarithmic grid search and golden-section refinement. Computes the
     Gauss–Newton parameter standard error $\mathrm{se}_C$ with residual-variance
     scaling $s^2 = \chi^2 / (n - 2)$ (matching `scipy.optimize.curve_fit` with
-    `absolute_sigma=False` with zero SciPy dependency).
+    `absolute_sigma=False`).
 
     Parameters
     ----------
@@ -521,7 +521,7 @@ def gaussian_sum_renyi2_purity(
     state,
     subsystem_sites: Array | Sequence[int],
 ) -> Array:
-    r"""Exact division-free subsystem Rényi-2 purity $\operatorname{Tr}(\rho_A^2)$ for fermionic `GaussianSum`.
+    r"""Exact division-free subsystem Rényi-2 purity $\mathrm{Tr}(\rho_A^2)$ for fermionic `GaussianSum`.
 
     Supports `GaussianSum[SlaterKet]`, `GaussianSum[SpinSlater]`, and single `SlaterKet` /
     `SpinSlater` states without forming a Fock-space basis. Evaluates the exact two-copy
@@ -530,7 +530,7 @@ def gaussian_sum_renyi2_purity(
     are exact to machine precision):
 
     $$
-    \operatorname{Tr}(\rho_A^2)
+    \mathrm{Tr}(\rho_A^2)
     = \frac{1}{(c^\dagger S c)^2}
       \sum_{\alpha,\beta,\gamma,\delta=1}^{M}
       c_\alpha c_\beta^* c_\gamma c_\delta^* \,
@@ -633,12 +633,13 @@ def gaussian_sum_renyi2_entropy(
     *,
     units: Literal["nats", "bits"] = "nats",
 ) -> Array:
-    r"""Exact subsystem Rényi-2 entanglement entropy $S_2(A) = -\ln \operatorname{Tr}(\rho_A^2)$ for fermionic `GaussianSum`.
+    r"""Exact subsystem Rényi-2 entanglement entropy $S_2(A) = -\ln \mathrm{Tr}(\rho_A^2)$ for fermionic `GaussianSum`.
 
     Defaults to **nats** (matching `NOTATION.md`), with optional `units="bits"`.
-    Works on `GaussianSum[SlaterKet]`, `GaussianSum[SpinSlater]`, and single `SlaterKet` /
-    `SpinSlater` states with zero Fock-basis construction and exact division-free handling
-    of orthogonal branch pairs ($S_{\alpha\beta} = 0$).
+    Supports `GaussianSum[SlaterKet]`, `GaussianSum[SpinSlater]`, and single
+    `SlaterKet` / `SpinSlater` states directly in the orbital representation
+    (without forming a Fock basis), using a division-free formula that handles
+    orthogonal branch pairs ($S_{\alpha\beta} = 0$) exactly.
     """
     scale = _unit_scale(units)
     purity = gaussian_sum_renyi2_purity(state, subsystem_sites)

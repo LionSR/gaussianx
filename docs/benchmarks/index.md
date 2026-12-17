@@ -1,14 +1,67 @@
 # Benchmarks
 
-Strict 1-to-1 side-by-side comparisons of **all numerical figures and tables across all 29 cited papers** in the Gaussian and non-Gaussian variational literature against `gaussianx` reproductions. Pure schematics, conceptual/formula tables, and HPC core-scaling plots are explicitly cataloged and excluded; every genuine published erratum, unstated protocol, model discrepancy, or compute-scale limit is highlighted via structured **Reproducibility Protocol** admonitions.
+Strict 1-to-1 side-by-side comparisons of **all numerical figures and tables across the 29 cited variational papers** (plus the Fermi–Hubbard Kraus–Cirac–Osborne suite) against `gaussianx` reproductions. Each figure card includes a toolbar to switch between side-by-side and stacked full-width views, and clicking any panel opens a full-resolution zoom lightbox. Pure schematics, conceptual/formula tables, and HPC core-scaling plots are explicitly cataloged and excluded; every genuine published erratum, unstated protocol, model discrepancy, or compute-scale limit is highlighted via structured **Reproducibility Protocol** admonitions.
 
-To run any benchmark script locally, install the benchmark dependencies from the repository root:
+<div class="doc-gallery" markdown="1">
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![2D Hubbard-Holstein NGSED phase diagram](../assets/benchmarks/wang_2020_ngsed/repro_fig2_hh_phase_diagram.webp)](electron_phonon/wang_2020_ngsed.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Electron–phonon (NGSED & NGSMPS):** 2D Hubbard–Holstein CDW–AFM phase diagram, pairing peak, and screening on a 10-site cluster ($D_e = 63{,}504$). [View comparisons](electron_phonon/wang_2020_ngsed.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![Multi-Gaussian bosonic AD-TDVP](../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](lcgs/gaussian_superpositions.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Gaussian superpositions (LCGS):** Multi-Gaussian bosonic AD-TDVP for Kerr cat-state revivals and Bose–Hubbard dimer fidelity against Fock ED. [View comparisons](lcgs/gaussian_superpositions.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![1+1D U(1) lattice gauge theory string breaking](../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](lgt/sala_2018_lgt.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Lattice gauge theories:** 1+1D $\mathrm{U}(1)$ Schwinger string-breaking electric-flux dynamics after Gauss-law elimination. [View comparisons](lgt/sala_2018_lgt.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![3D Bose polaron phase map and quasiparticle weight](../assets/benchmarks/christianen_bose_polaron/repro_fig2_polaron_phase_map.webp)](polarons/christianen_bose_polaron.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Continuum polarons:** 3D Bose polaron quasiparticle weight $Z$, critical coupling contour $a^*(n_0)$, and beyond-mean-field energy shift. [View comparisons](polarons/christianen_bose_polaron.md)
+
+</div>
+</div>
+</div>
+
+## Running benchmarks locally
+
+Install the benchmark dependencies from the repository root before running scripts under `benchmarks/`:
 
 ```sh
 uv pip install -e '.[benchmarks]'
 ```
 
-Independent cross-checks that test individual components rather than complete paper reproductions live in the repository under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. The compact summary table is also available in [Full comparison table](table.md).
+Component-level cross-checks (verifying individual Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Ising chains) live under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. For a single-page summary of all datasets and quantitative metrics, see [Full comparison table](table.md).
 
 ---
 
@@ -107,3 +160,9 @@ Independent cross-checks that test individual components rather than complete pa
 | Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)) | SIAM & symmetric 2CK impurity LCGS variance extrapolation, Kondo cloud collapse, and Rényi-2 entropy | [View comparisons](lcgs/boutin_bauer_2021_impurity.md) |
 | Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)) | Bosonic GKP, cat & Fock qubits in phase space, CPTP channels, Algorithm 1 homodyne sampling, $T$-gate teleportation | [View comparisons](lcgs/bourassa_2021_bosonic.md) |
 | Tosca, Carnazza, Giacomelli & Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Wigner phase-space Variational Multi-Gaussian (VMG) Lindblad AD-TDVP for Kerr cats, nonlocal rings & 2D Bose–Hubbard | [View comparisons](lcgs/tosca_2025_vmg.md) |
+
+## Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
+
+| Paper | System and variational method | Page |
+|---|---|---|
+| Kraus & Cirac ([1005.5284](https://arxiv.org/abs/1005.5284)), Kraus, Lewenstein & Cirac ([1305.4577](https://arxiv.org/abs/1305.4577)), Kraus & Osborne ([1206.3102](https://arxiv.org/abs/1206.3102)) | $10\times 10$ 2D Hubbard gHFT (homogeneous, thermal, harmonic trap, BEC–BCS ramps), beyond-Gaussian `QuartetGaussian` ($\mathrm{FSBS}_4$) breaking the repulsive gHFT no-pairing barrier ($\mathcal{M} > 1$), and mixed-state Lindblad TDVP under spin-flip decoherence | [View comparisons](fermi_hubbard/kraus_hubbard.md) |

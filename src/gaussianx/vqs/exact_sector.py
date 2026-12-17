@@ -1,21 +1,15 @@
-r"""Spin-factorized exact matter sector (`ExactKet`) for NGSED and truncated 0/1/2-boson sector.
+r"""Spin-factorized exact matter sector (`ExactKet`) for NGSED.
 
-Implements:
-
-- `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with matrix-free
-  Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov` density-dependent
-  Peierls phases), two-pass $\mathcal{O}(D)$-memory Lanczos ground states and Krylov `expm`
-  real-time steps via `geometry.krylov`, and exact moving-frame gauge-connection dynamics
-  (1910.01792, 2101.03495, and the moving-phonon closed-orbit bond phase).
-- `truncated_boson_012_hamiltonian`: exact 0/1/2-excitation bosonic subspace
-  $\mathcal{H}_0 \oplus \mathcal{H}_1 \oplus \mathcal{H}_2$ sharing a finite continuum
-  mode basis with `BosonGaussian` (for 2306.09075 few-body vs. Gaussian TDVP vacuum
-  agreement $T_0 \mathcal{M}_{\mathrm{Gaussian}} = \mathcal{H}_1 \oplus \mathcal{H}_2$).
+Implements `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with
+matrix-free Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov`
+density-dependent Peierls phases), two-pass $\mathcal{O}(D)$-memory Lanczos ground
+states and Krylov `expm` real-time steps via `geometry.krylov`, and exact moving-frame
+gauge-connection dynamics (1910.01792, 2101.03495, and the moving-phonon closed-orbit
+bond phase).
 """
 
 from dataclasses import dataclass, field
 from itertools import combinations
-import math
 
 import jax
 import jax.numpy as jnp
@@ -306,7 +300,7 @@ def ngsed_effective_matvec(
     - Moving-frame gauge connection adds
       $-i U^\dagger \dot{U} = (p^T \dot{W}_x - x^T \dot{W}_p) n + n^T (W_x^T \dot{W}_p - W_p^T \dot{W}_x) n$,
       shifting `h_n` by $p^T \dot{W}_x - x^T \dot{W}_p$ and `V_nn` by
-      $2\operatorname{sym}(W_x^T \dot{W}_p - W_p^T \dot{W}_x)$.
+      $2\mathrm{sym}(W_x^T \dot{W}_p - W_p^T \dot{W}_x)$.
     """
     E_const, h_n, V_nn = weyl.partial_contract_boson(Delta_R, Gamma_b, K_x, K_p, B_x, B_p=B_p)
     if dW_x is not None and dW_p is not None:
@@ -326,71 +320,3 @@ def ngsed_effective_matvec(
         peierls_omega=omega,
         const_shift=E_const,
     )
-
-
-def truncated_boson_012_hamiltonian(
-    omega_k: Array,
-    V_1body: Array,
-    W_recoil: Array | None = None,
-) -> tuple[np.ndarray, list[tuple[int, ...]]]:
-    r"""Build exact few-body 0/1/2-excitation Hamiltonian $H$ on $\mathcal{H}_0 \oplus \mathcal{H}_1 \oplus \mathcal{H}_2$ (2306.09075).
-
-    The normal-ordered Hamiltonian is
-
-    $$
-    H = \sum_k \omega_k b_k^\dagger b_k
-      + \sum_{k,q} V_{kq} b_k^\dagger b_q
-      + \frac{1}{2} \sum_{k,q} W_{kq} b_k^\dagger b_q^\dagger b_q b_k,
-    $$
-
-    where `W_recoil[k, q]` is the symmetric quartic Lee–Low–Pines recoil coupling
-    $(k \cdot q) / m_{\mathrm{imp}}$ (normal-ordered so the one-boson recoil
-    $k^2 / (2 m_{\mathrm{imp}})$ is already absorbed into `omega_k`).
-
-    At zero condensate density, the tangent space of `BosonGaussian` at vacuum is
-    exact: $T_0 \mathcal{M}_{\mathrm{Gaussian}} = \mathcal{H}_1 \oplus \mathcal{H}_2$,
-    so linearized Gaussian TDVP frequencies and spectral weights match the exact
-    1- and 2-excitation blocks of this Hamiltonian.
-    """
-    omega_np = np.asarray(omega_k, dtype=np.float64)
-    V_np = np.asarray(V_1body, dtype=np.complex128)
-    M = omega_np.size
-    W_np = np.zeros((M, M), dtype=np.float64) if W_recoil is None else np.asarray(W_recoil, dtype=np.float64)
-    H1 = np.diag(omega_np).astype(np.complex128) + V_np
-
-    # Basis ordering: [(), (0,), ..., (M-1,), (0,0), (0,1), ..., (M-1, M-1)]
-    basis: list[tuple[int, ...]] = [()]
-    basis.extend((k,) for k in range(M))
-    pairs = [(p, q) for p in range(M) for q in range(p, M)]
-    basis.extend(pairs)
-    dim = len(basis)
-    H_mat = np.zeros((dim, dim), dtype=np.complex128)
-
-    # 1-excitation block (indices 1 .. M): H1
-    H_mat[1 : 1 + M, 1 : 1 + M] = H1
-
-    # 2-excitation block (indices 1+M .. dim):
-    # Normalized state |p, q> = (1 / sqrt(1 + delta_{pq})) b_p† b_q† |0>
-    off = 1 + M
-    for a, (p, q) in enumerate(pairs):
-        na = math.sqrt(2.0) if p == q else 1.0
-        for b, (r, s) in enumerate(pairs):
-            nb = math.sqrt(2.0) if r == s else 1.0
-            # <0| b_p b_q (sum H1_{ij} b_i† b_j) b_r† b_s† |0>
-            # = H1[p,r] d_{qs} + H1[p,s] d_{qr} + H1[q,r] d_{ps} + H1[q,s] d_{pr}
-            val = 0.0 + 0.0j
-            if q == s:
-                val += H1[p, r]
-            if q == r:
-                val += H1[p, s]
-            if p == s:
-                val += H1[q, r]
-            if p == r:
-                val += H1[q, s]
-            if (p, q) == (r, s):
-                # ½ ∑_{ij} W_{ij} b_i† b_j† b_j b_i |p, q> = W_{pq} |p, q> (times na*nb for unnormalized!)
-                val += W_np[p, q] * (na * nb)
-            H_mat[off + a, off + b] = val / (na * nb)
-
-    H_mat = 0.5 * (H_mat + H_mat.conj().T)
-    return H_mat, basis

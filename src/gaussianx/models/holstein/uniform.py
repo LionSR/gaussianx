@@ -1,8 +1,9 @@
-"""Half-filled spinful Holstein model, real homogeneous singlet branch.
+"""Half-filled spinful Holstein model on the real homogeneous singlet branch.
 
-Periodic even axes, one Einstein mode per site, inversion symmetry, no CDW.
-All lattice arrays use FFT order. Energies include the polaron shift, exclude
-phonon zero-point energy and do not subtract a chemical potential.
+Assumes periodic lattices with even axis lengths, one Einstein phonon mode
+per site, inversion symmetry, and no charge-density-wave order. All lattice
+arrays use FFT order. Energies include the polaron shift, exclude phonon
+zero-point energy, and omit any chemical-potential term.
 """
 
 from ..._compat import replace
@@ -36,7 +37,7 @@ class State(VariationalState):
     sector = "lang_firsov"
 
     def expect(self, H):
-        """Total physical energy (the benchmark reports per site)."""
+        """Total physical energy across the lattice (divide by lattice size for energy per site)."""
         _, r, _, _, X, P = _reference(self)
         return H.hopping.size * _energy_per_site(H, self.lam, r, X, P)[0]
 
@@ -74,7 +75,7 @@ def _unit(q):
 
 
 def initial_state(model: Model, T: float, pairing: float = 0.1) -> State:
-    r"""Seed pairing in the reference, not the Hamiltonian. Start at $\lambda_0 = g/\omega_b$."""
+    r"""Initialize a trial state with pairing seeded in the Gaussian reference (leaving the Hamiltonian unmodified) and $\lambda_0 = g/\omega_b$."""
     if T < 0 or (T == 0 and pairing == 0):
         raise ValueError(
             "Use T ≥ 0 and a nonzero pure-state seed to resolve zero modes."
@@ -185,11 +186,11 @@ def relax(
     tol: float | None = None,
     max_steps: int = 50_000,
 ) -> tuple[State, int, float]:
-    """Find a stationary point, returning state, steps and maximum speed.
+    """Relax to a stationary point, returning `(state, steps, speed)`.
 
-    Default tolerance is $10^{-9}$ in `float64`, $10^{-4}$ in `float32`. Use a smaller
-    step for stiff phonons or low temperatures. Repeat with a second seed
-    and a finer step before interpreting competing branches.
+    Uses a default tolerance of $10^{-9}$ in `float64` and $10^{-4}$ in
+    `float32`. Reduce `dt` for stiff phonons or low temperatures, and check
+    multiple seeds and step sizes when comparing competing branches.
     """
     state = initial_state(model, T, pairing)
     if tol is None:

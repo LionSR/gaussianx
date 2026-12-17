@@ -1,10 +1,10 @@
-/* Benchmark gallery layout: wide reading canvas, automatic stacked vs side-by-side
-   comparison for wide multi-panel figures, view toggle, and click-to-zoom lightbox. */
+/* Benchmark gallery layout: wide reading canvas, side-by-side default for two-pane
+   comparisons, optional full-width stacked toggle, highlight grids, and lightbox zoom. */
 
-/* Widen content grid on desktop so side-by-side and stacked scientific figures stay legible. */
+/* Widen content grid on desktop so side-by-side scientific figures stay legible. */
 @media screen and (min-width: 76.25em) {
   .md-grid {
-    max-width: 88rem;
+    max-width: 96rem;
   }
 }
 
@@ -64,7 +64,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .fig-pair-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -72,10 +72,10 @@
 
 .fig-pane {
   margin: 0;
-  padding: 0.75rem 0.9rem 0.85rem;
+  padding: 0.65rem 0.75rem 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.45rem;
 }
 
 .fig-pane + .fig-pane {
@@ -88,7 +88,7 @@
   border-top: 1px solid var(--md-default-fg-color--lightest);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .fig-pane + .fig-pane {
     border-left: none;
     border-top: 1px solid var(--md-default-fg-color--lightest);
@@ -110,12 +110,12 @@
 .fig-pane-canvas {
   background: #ffffff;
   border-radius: 5px;
-  padding: 0.6rem;
+  padding: 0.45rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   flex: 1 1 auto;
 }
 
@@ -125,7 +125,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.5rem;
 }
 
 .fig-pane-canvas a {
@@ -175,6 +175,15 @@
   margin-bottom: 0;
 }
 
+.fig-pair-caption ul {
+  margin: 0.35rem 0 0.2rem 1.1rem;
+  padding: 0;
+}
+
+.fig-pair-caption li {
+  margin: 0.25rem 0;
+}
+
 .bench-meta {
   font-size: 0.86rem;
   color: var(--md-default-fg-color--light);
@@ -187,6 +196,101 @@
 
 .bench-meta p {
   margin: 0.2rem 0;
+}
+
+/* Reader-facing figure showcase grid on docs home and benchmark overview */
+.doc-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 1.75rem;
+}
+
+@media (max-width: 760px) {
+  .doc-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.doc-card {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--md-default-bg-color);
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-card-img {
+  background: #ffffff;
+  padding: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.doc-card-img p {
+  margin: 0;
+  width: 100%;
+  text-align: center;
+  line-height: 0;
+}
+
+.doc-card-img img {
+  max-width: 100%;
+  max-height: 240px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.doc-card-body {
+  padding: 0.6rem 0.85rem 0.75rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  background: var(--md-code-bg-color);
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+  flex: 1 1 auto;
+}
+
+.doc-card-body p {
+  margin: 0;
+}
+
+.doc-figure {
+  margin: 1.25rem 0 1.5rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.doc-figure-canvas {
+  padding: 0.75rem;
+  text-align: center;
+}
+
+.doc-figure-canvas p {
+  margin: 0;
+}
+
+.doc-figure-canvas img {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+}
+
+.doc-figure-caption {
+  padding: 0.6rem 0.95rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+  background: var(--md-code-bg-color);
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.doc-figure-caption p {
+  margin: 0;
 }
 
 /* Full-screen figure lightbox */
@@ -223,4 +327,24 @@
   font-size: 0.85rem;
   text-align: center;
   max-width: 90vw;
+}
+
+/* Runnable Jupyter notebook polish (mkdocs-jupyter + Material light/dark) */
+.jupyter-wrapper .jp-OutputArea-output img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 0.35rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.jupyter-wrapper .jp-Cell {
+  margin-bottom: 0.6rem;
+}
+
+.jupyter-wrapper .jp-InputPrompt,
+.jupyter-wrapper .jp-OutputPrompt {
+  min-width: 3.2rem;
+  font-size: 0.72rem;
 }

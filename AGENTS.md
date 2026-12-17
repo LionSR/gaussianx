@@ -1,91 +1,92 @@
 # AGENTS.md
 
-Engineering and scientific conventions for contributors and coding agents working in gaussianx (`src/gaussianx/`).
+Engineering invariants, scientific conventions, and verification commands for contributors and coding agents working in gaussianx (`src/gaussianx/`).
 
 User-facing installation and examples live in [README.md](README.md). Mathematical symbols, basis orderings, and sign conventions live in [NOTATION.md](NOTATION.md).
 
 ## 1. Package layering and directory boundaries
 
-Packages form a five-layer directed acyclic graph verified by AST inspection in [test/variational/test_library_contracts.py](test/variational/test_library_contracts.py). Do not introduce upward or circular imports.
+Packages form a five-layer directed acyclic graph verified by AST inspection in [test/variational/test_library_contracts.py](test/variational/test_library_contracts.py). Keep all internal imports strictly downward and acyclic.
 
 | Layer | Packages | Permitted internal imports |
 |---|---|---|
-| Layer 0 (math engines) | `dynamics`, `geometry`, `group`, `lattice`, `quadrature`, `gaussian` | Standard library, JAX, NumPy, and Layer 0 siblings only. No imports from `vqs`, `transformations`, `operator`, `driver`, `observable`, or `models`. |
-| Layer 1 (variational states and pullbacks) | `_state`, `transformations`, `vqs` | Layer 0 and Layer 1 (`vqs` may import `transformations`; never `driver`, `observable`, or `models`). |
-| Layer 2 (operators and contractions) | `operator` | Layers 0–2 (`terms`, `contraction`, analytic Hamiltonians). |
-| Layer 3 (solvers, drivers, observables) | `solvers`, `minimizers`, `driver`, `observable`, `plotting` | Layers 0–3. `driver` must not import `observable` or `models`. |
-| Layer 4 (specialized models and workflows) | `models.*`, `experiment` | Layers 0–4. |
+| Layer 0 (math engines) | `dynamics`, `geometry` (including `manifolds`), `group`, `lattice`, `quadrature`, `gaussian` (including `canonical`, `fock_slater`) | Standard library, JAX, NumPy, `fermix`, and Layer 0 siblings only. Zero imports from `vqs`, `transformations`, `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`. |
+| Layer 1 (variational states and pullbacks) | `_state`, `transformations` (including `fock_unitary`), `vqs` (including `CanonicalSpinSlater`, `matter_backend`) | Layer 0 and Layer 1 (`vqs` may import `transformations`; zero top-level imports of `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`). |
+| Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
+| Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
+| Layer 4 (specialized models and workflows) | `models.*` (including `models/ising.py`), `experiment/` | Layers 0–4. |
+| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[ed]` NetKet, `[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
 
 Directory roles:
 
-- `src/gaussianx/`: reusable library code. When a physics kernel, solver, observable, or analysis helper written for a benchmark applies across models or papers, move it into `src/gaussianx/` and import it from the benchmark instead of duplicating it.
-- `benchmarks/`: paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are not public library APIs; neither `src/gaussianx/` nor `test/` may import from `benchmarks/`.
-- `examples/`: short teaching scripts that finish in seconds on CPU.
-- `test/`: deterministic unit and contract tests with no network downloads and no benchmark imports.
+- **`src/gaussianx/`:** Reusable library code. When a physics kernel, solver, observable, or analysis helper written for a benchmark applies across models or papers, move it into `src/gaussianx/` and import it from the benchmark to avoid duplication.
+- **`benchmarks/`:** Paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are internal reproduction code; neither `src/gaussianx/` nor `test/` may import from `benchmarks/`.
+- **`examples/`:** Short teaching scripts that finish in seconds on CPU.
+- **`test/`:** Deterministic unit and contract tests with no network downloads and no benchmark imports.
 
 ## 2. Scientific and notation invariants
 
 Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Changing ordering, normalization, units, or signs requires updating `NOTATION.md` and adding a numerical test checking both conventions.
 
-1. Units and basis ordering:
-   - Set $\hbar = k_B = 1$. Mode counts $N_b, N_f$ count physical modes, not doubled components.
+1. **Units and basis ordering:**
+   - Set $\hbar = k_B = 1$. Mode counts $N_b$ and $N_f$ count physical modes; doubled vectors have trailing length $2N_b$ and $2N_f$.
    - Use blocked doubled vectors: $R = (x, p)^T$ with $[R_i, R_j] = 2i\sigma_{ij}$, $C = (c, c^\dagger)^T$, and $A = (a_1, a_2)^T$ with $\{A_i, A_j\} = 2\delta_{ij}$.
    - For spinful fermions, order all $\downarrow$ orbitals before all $\uparrow$ orbitals before Nambu doubling.
    - Batch axes precede trailing mode axes.
-   - Entropy defaults to nats ($\mathcal{P} = \operatorname{tr}\rho^2$, $S_2 = -\ln\mathcal{P}$); support `units="bits"` when comparing with base-2 literature.
-2. Expectation values and sectors:
-   - `state.expect(H)` returns total energy, not energy per site. State explicitly in benchmark logs and tables whether reported values are total, per site, or shifted.
+   - Entropy defaults to nats ($\mathcal{P} = \mathrm{tr}\,\rho^2$, $S_2 = -\ln\mathcal{P}$); support `units="bits"` when comparing with base-2 literature.
+2. **Expectation values and sectors:**
+   - `state.expect(H)` returns the total energy of the system. State explicitly in benchmark logs and tables whether reported values are total, per site, or shifted.
    - Pure Gaussian states satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$; never impose purity on a thermal physical block. Pass pure inputs to ground-state flows and strictly mixed inputs to finite-temperature free-energy flows (`FreeEnergy`).
-   - Do not mix solvers across incompatible constraints: fixed-filling or doped fixed-point solutions (`filling.solve`, `cdw.solve`, `two_sublattice.solve`) must not be passed into half-filled imaginary-time flows.
-3. Phases and moving frames:
-   - Never infer a global phase from a covariance matrix alone. Phase-resolved overlaps use explicit ket states (`BosonKet`), oriented Slater orbitals, bipartite pair blocks, or exact metaplectic lifts (`gaussian.metaplectic`).
-   - A time-dependent unitary requires its moving-frame connection $O = U_S^{-1}\partial U_S$; differentiating the energy alone does not supply it. `operator.InFrame(H, U)` represents a fixed frame and is not a fallback for moving-frame real-time dynamics.
-   - `ConditionalWeyl` provides two-quadrature conditional displacement for Hamiltonian real time; do not fabricate missing conjugate coordinates for momentum-only gates (`LangFirsov`).
-4. Verification of claims:
+   - Do not mix solvers across incompatible constraints: fixed-filling or doped fixed-point solutions (`filling.solve`, `cdw.solve`, `two_sublattice.solve`) must never be passed into half-filled imaginary-time flows.
+3. **Phases and moving frames:**
+   - Never infer a global phase from a covariance matrix alone. Phase-resolved overlaps use explicit ket states (`BosonKet`, `SlaterKet`, `HFBKet`), oriented Slater orbitals, bipartite pair blocks, or exact metaplectic lifts (`gaussian.metaplectic`).
+   - A time-dependent unitary requires its moving-frame connection $O = U_S^{-1}\partial U_S$; differentiating the energy alone omits the connection term. `operator.InFrame(H, U)` represents a fixed frame and requires explicit connection handling for moving-frame real-time dynamics.
+   - `ConditionalWeyl` provides two-quadrature conditional displacement for Hamiltonian real time; never fabricate missing conjugate coordinates for momentum-only gates (`LangFirsov`).
+4. **Verification of claims:**
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
-   - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi optimum at the same inverse temperature are generally distinct states.
+   - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
 
 ## 3. JAX, PyTree, and numerical rules
 
-PyTrees and state contracts:
+### PyTrees and state contracts
 
 - Variational states, transformations, and Hamiltonians are immutable `@jax.tree_util.register_dataclass` frozen dataclasses (`slots=True, eq=False` where appropriate).
 - Dynamic numerical parameters are JAX array leaves; discrete configuration (`N`, `sector`, `kind`, flags) uses `field(metadata={"static": True})`.
-- Access and update fields by name using `copy.replace(state, **params)` to preserve unchanged buffers without copies; do not index states by flat offsets or tuple positions.
-- Pure and mixed charts may have different PyTree structures (for instance, `D_b=None` contributes no leaf on pure Lang–Firsov charts). `n_parameters` counts stored scalar entries (a complex entry counts once), not independent tangent directions.
-- Drivers return new states and do not mutate inputs.
+- Access and update fields by name using `copy.replace(state, **params)` to preserve unchanged buffers without copies; avoid indexing states by flat offsets or tuple positions.
+- Pure and mixed charts may have different PyTree structures (for instance, `D_b=None` contributes no leaf on pure Lang–Firsov charts). `n_parameters` counts stored scalar entries (a complex entry counts once) and may exceed the number of independent tangent directions.
+- Drivers return new states and never mutate inputs.
 
-Precision, devices, and existing dependencies:
+### Precision, devices, and dependencies
 
 - Never call `jax.config.update("jax_enable_x64", True)` or select a device at module import time. Scope 64-bit precision at call sites with `with jax.enable_x64():`.
-- Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` rather than hardcoding `"cuda"`, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
-- Never reinvent JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) or mature dependencies (`fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`); check existing libraries before implementing any numerical kernel. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
+- Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` so the same code runs across CUDA and ROCm, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
+- Reuse JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and core or optional dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new numerical kernel. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
 
-Smooth differentiation, compiled loops, and memory:
+### Smooth differentiation, compiled loops, and memory
 
 - Avoid $1/(s_i - s_j)$ and $\sqrt{0}$ gradient singularities by using `geometry.tangent.safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, polynomial `z.real**2 + z.imag**2`, and $O(n^2)$-memory reverse-AD `gaussian.pfaffian.pf_and_adjugate`.
-- Write core minimizers and evolution loops (`minimizers.lbfgs`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` without Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
-- Manifold updates must preserve physical symmetries (particle–hole symmetry $\tau_x \Omega^* \tau_x = +\Omega$ and $G + \tau_x G^* \tau_x = I$ for paired fermions; symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$ via closed-form geodesic retractions for bosons) and guard Armijo steps with `isfinite` checks so floating-point rounding on GPUs cannot break variational bounds.
-- `solver.run(..., donate=True)` is opt-in for exclusively owned states. Never donate leaves shared with another live state or Hamiltonian. Real imaginary-time trajectories should remain real for real inputs and couplings; complex dynamics may promote. Use `benchmarks/methods/memory.py` to audit staging and transfers, noting that XLA compiler byte counts are not allocator peaks or vendor-library traces.
+- Write core minimizers and evolution loops (`minimizers.LBFGS`, `minimizers.RiemannianBB`, `minimizers.RiemannianArmijo`, `minimizers.RiemannianCG`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` and zero Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
+- Manifold updates must preserve physical symmetries (particle–hole symmetry $\tau_x \Omega^* \tau_x = +\Omega$ and $G + \tau_x G^* \tau_x = I$ for paired fermions; symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$ via closed-form geodesic retractions for bosons) and guard Armijo steps with `isfinite` checks so GPU floating-point rounding cannot violate variational bounds.
+- `solver.run(..., donate=True)` is opt-in for exclusively owned states. Never donate leaves shared with another live state or Hamiltonian. Real imaginary-time trajectories should remain real for real inputs and couplings; complex dynamics may promote. Use `benchmarks/methods/memory.py` to audit staging and transfers, keeping in mind that XLA compiler byte counts report static buffer estimates and differ from runtime allocator peaks or vendor-library traces.
 - Inspect convergence flags returned by `observable.response.implicit_jvp(F, x, p, dp)`: a small linear residual does not bound derivative error near a singular root or phase transition.
 
 ## 4. Documentation, docstrings, and figures
 
-API docstrings (`mkdocstrings` + MathJax v3):
+### API docstrings (`mkdocstrings` and MathJax v3)
 
-- Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) rather than ASCII approximations.
+- Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) for mathematical expressions. Avoid `\operatorname{...}` and `\bm{...}` (use `\mathrm{...}` and `\mathbf{...}`), and keep `$...$` out of Markdown headings.
 - Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
-- Zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
+- Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
 - Update `docs/` and `benchmarks/README.md` when adding public modules or completed benchmarks.
 
-Figures (`gaussianx.plotting`):
+### Figures (`gaussianx.plotting`)
 
 - Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export timestamp-free PDFs with `ng.plotting.savepdf(fig, path)`.
 - Render every new or modified PDF to PNG (`pdftoppm -png -r 150`) and visually inspect legends, insets, axis limits, labels, and overlaps before committing.
 
-Experiments and HPC sweeps (`gaussianx.experiment`):
+### Experiments and HPC sweeps (`gaussianx.experiment`)
 
-- Write all new simulation drivers and HPC parameter sweeps with `gaussianx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) instead of ad-hoc `argparse` parsers or manual filename mangling.
+- Write new simulation drivers and HPC parameter sweeps with `gaussianx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) for typed parameter validation and deterministic directory naming.
 - Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
 
 ## 5. Verification commands
@@ -102,12 +103,9 @@ uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx 
 # 3. Full test suite (includes DAG, PyTree, and smooth-AD contracts)
 .venv/bin/python -m pytest -q
 
-# 4. Documentation site build (mkdocstrings + gen_ref_pages + MathJax)
-uvx --from 'mkdocs>=1.6,<2' --with 'mkdocs-material>=9.5' \
-    --with 'mkdocstrings[python]>=0.27' --with 'mkdocs-gen-files>=0.5' \
-    --with 'mkdocs-literate-nav>=0.6' \
-    --with jax --with numpy --with equinox --with msgspec --with optimistix --with lineax --with optax \
-    mkdocs build -d /tmp/gaussianx-docs-check
+# 4. Documentation site build (mkdocstrings + mkdocs-jupyter + gen_ref_pages + MathJax)
+uv run --no-project --python 3.14 --with-editable '.[docs]' \
+    mkdocs build --strict -d /tmp/gaussianx-docs-check
 
 # 5. Optional: memory staging and donation check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
@@ -116,16 +114,16 @@ JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 
 ## 6. Periodic architecture, unification, and HPC audits
 
-At the end of every major wave of new models or benchmarks, run a structured cleanup pass instead of accumulating ad-hoc code:
+At the end of every major wave of new models or benchmarks, run a structured cleanup pass to consolidate shared primitives:
 
-1. **Unify before adding:** inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
-2. **Do not reinvent wheels:** never reinvent JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) or mature dependencies (`fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`); check existing libraries before implementing any numerical kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree utilities with them or existing Layer 0–3 gaussianx primitives.
-3. **Compound the library:** promote reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation/conductance/entropy post-processors) out of `benchmarks/` into `src/gaussianx/`.
-4. **Profile and match HPC hardware:** benchmark actual wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (e.g., dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
-5. **Keep every page self-contained and free of mannered prose:** audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits directly without promotional language.
+1. **Unify before adding:** Inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
+2. **Avoid reinventing numerical libraries:** Check JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and mature dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree helpers with them or with existing Layer 0–3 gaussianx primitives.
+3. **Promote reusable benchmark code:** Move reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation, conductance, and entropy post-processors) out of `benchmarks/` into `src/gaussianx/`.
+4. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
+5. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
 
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network adapters (such as a future `gaussianx[tn]` adapter) must remain optional extras with no top-level imports in the core package.
-- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for historical module paths and the pre-migration archive.
+- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
+- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver,minimizers,fock,experiment,tn,ed}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for the complete module table.

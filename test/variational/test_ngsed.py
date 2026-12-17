@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSED,
     PeriodicLattice,
@@ -24,70 +25,10 @@ from gaussianx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
+from gaussianx.vqs import BosonGaussian
 from gaussianx.vqs.exact_sector import ExactKet, SpinSectorSpace
 
 jax.config.update("jax_enable_x64", True)
-
-
-def _expm_dense(M: np.ndarray) -> np.ndarray:
-    """Pure-NumPy matrix exponential for anti-Hermitian or Hermitian dense matrices."""
-    if np.allclose(M, M.conj().T, atol=1e-12):
-        w, V = np.linalg.eigh(0.5 * (M + M.conj().T))
-        return (V * np.exp(w)) @ V.conj().T
-    # Anti-Hermitian: M = i H with H Hermitian
-    H = -1j * M
-    assert np.allclose(H, H.conj().T, atol=1e-11)
-    w, V = np.linalg.eigh(0.5 * (H + H.conj().T))
-    return (V * np.exp(1j * w)) @ V.conj().T
-
-
-def _single_mode_pure_gaussian_fock(
-    n_cut: int, x0: float, p0: float, Gamma_2x2: np.ndarray
-) -> np.ndarray:
-    """Build exact 1-mode displaced squeezed vacuum |Δ_R, Γ⟩ in Fock basis {0, ..., n_cut-1}.
-
-    gaussianx convention: x = a + a†, p = i(a† - a), [x, p] = 2i, Γ = S S^T with det Γ = 1.
-    """
-    a = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.complex128)), 1)
-    ad = a.conj().T
-    x_op = a + ad
-    p_op = 1j * (ad - a)
-
-    # Polar/Euler decomposition of 2x2 symmetric det=1 Γ = R(θ) diag(e^{2r}, e^{-2r}) R(θ)^T
-    evals, evecs = np.linalg.eigh(0.5 * (Gamma_2x2 + Gamma_2x2.T))
-    # Largest eigenvalue e^{2r} along evecs[:, 1] = (cos θ, sin θ)
-    r = 0.5 * math.log(max(float(evals[1]), 1.0))
-    theta = math.atan2(float(evecs[1, 1]), float(evecs[0, 1]))
-    # Rotate by θ in (x, p) plane: R(θ) = exp(-i θ a† a) since e^{i θ a†a} x e^{-i θ a†a} = x cos θ - p sin θ
-    # Check: squeezing along x gives ⟨x^2⟩ = e^{2r}, ⟨p^2⟩ = e^{-2r}:
-    # S_x(r) = exp((r/2)(a†^2 - a^2)): S_x† a S_x = a cosh r + a† sinh r -> S_x† x S_x = e^{r} x -> ⟨x^2⟩ = e^{2r}!
-    U_sq = _expm_dense(0.5 * r * (ad @ ad - a @ a))
-    # Phase rotation U_rot(φ) = exp(+i φ a† a) rotates (x, p) -> R(+φ)(x, p):
-    # U_rot† a U_rot = e^{+i φ} a -> U_rot† x U_rot = x cos φ - p sin φ, U_rot† p U_rot = x sin φ + p cos φ
-    # Wait: ⟨x^2⟩ = e^{2r} cos^2 φ + e^{-2r} sin^2 φ, ⟨xp⟩ = (e^{2r} - e^{-2r}) cos φ sin φ -> eigenvector (cos φ, sin φ)!
-    U_rot = _expm_dense(+1j * theta * (ad @ a))
-    # Displacement D(α) = exp(α a† - α^* a) = exp((i/2)(p0 x - x0 p)) with α = (x0 + i p0)/2
-    alpha = 0.5 * (x0 + 1j * p0)
-    U_disp = _expm_dense(alpha * ad - np.conj(alpha) * a)
-
-    vac = np.zeros(n_cut, dtype=np.complex128)
-    vac[0] = 1.0
-    ket = U_disp @ U_rot @ U_sq @ vac
-    ket /= np.linalg.norm(ket)
-
-    # Self-verify moments to machine precision
-    dx = x_op - x0 * np.eye(n_cut)
-    dp = p_op - p0 * np.eye(n_cut)
-    G_chk = np.array(
-        [
-            [np.vdot(ket, dx @ dx @ ket).real, 0.5 * np.vdot(ket, (dx @ dp + dp @ dx) @ ket).real],
-            [0.5 * np.vdot(ket, (dx @ dp + dp @ dx) @ ket).real, np.vdot(ket, dp @ dp @ ket).real],
-        ]
-    )
-    np.testing.assert_allclose(np.vdot(ket, x_op @ ket).real, x0, atol=1e-13)
-    np.testing.assert_allclose(np.vdot(ket, p_op @ ket).real, p0, atol=1e-13)
-    np.testing.assert_allclose(G_chk, Gamma_2x2, atol=1e-12)
-    return ket
 
 
 def test_periodic_lattice_geometries():
@@ -219,10 +160,11 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
 
     # Build exact 4-mode momentum-space phonon Fock space (every q in 2x2 is self-conjugate: q = -q!)
     n_cut = 18
-    a1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.complex128)), 1)
-    ad1 = a1.conj().T
-    x1 = a1 + ad1
-    p1 = 1j * (ad1 - a1)
+    sp_1 = fock.BosonFock(1, n_cut)
+    (a1_j,), (ad1_j,) = sp_1.boson_ops()
+    (x1_j,), (p1_j,) = sp_1.quadrature_ops()
+    a1, ad1 = np.asarray(a1_j), np.asarray(ad1_j)
+    x1, p1 = np.asarray(x1_j), np.asarray(p1_j)
     n1 = ad1 @ a1
 
     # Single-mode Gaussian phonon kets |ψ_{ph, q}⟩ (note Δ_R0 enters ONLY q = 0 with factor √N!)
@@ -230,7 +172,13 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
     for q in range(N):
         xq = math.sqrt(N) * Delta_R0[0] if q == lat4.q_idx_zero else 0.0
         pq = math.sqrt(N) * Delta_R0[1] if q == lat4.q_idx_zero else 0.0
-        kets_q.append(_single_mode_pure_gaussian_fock(n_cut, xq, pq, Gamma_q[q]))
+        kets_q.append(
+            np.asarray(
+                fock.state_vector(
+                    BosonGaussian(jnp.array([xq, pq]), jnp.asarray(Gamma_q[q])), sp_1, normalize=True
+                )
+            )
+        )
 
     # Electronic eigenvalues of O_q = (1/√N) ∑_j e^{-i q·r_j} n_j (all real on 2x2!)
     F_real = np.real(np.asarray(lat4.F_qr))  # (4, 4) orthogonal
@@ -248,7 +196,7 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
         gen_q = u_q[q] * p1 - v_q[q] * x1  # Hermitian!
         # Unique eigenvalues of O_q_e[q] (only a handful of integers/half-integers)
         for e in range(36):
-            U_qe = _expm_dense(1j * O_q_e[q, e] * gen_q)
+            U_qe = np.asarray(fock.expm_herm(gen_q, 1j * O_q_e[q, e]))
             phi_eq[q, e] = U_qe @ kets_q[q]
 
     # Precompute 36 x 36 exact phonon overlap matrix S[e1, e2] = ∏_q ⟨φ_{e1, q} | φ_{e2, q}⟩

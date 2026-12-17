@@ -1,7 +1,7 @@
 r"""Content-addressed experiment configuration, storage, and typed CLI utilities.
 
 Define experiments as frozen :class:`Config` structs (with :class:`Choice`
-tagged unions for interchangeable models, ansatze, or solvers), store outputs
+tagged unions for interchangeable models, ansatzes, or solvers), store outputs
 in hash-addressed :class:`Run` directories with atomic writes and Equinox
 checkpoints, and aggregate sweeps via :func:`records` or :func:`table`.
 

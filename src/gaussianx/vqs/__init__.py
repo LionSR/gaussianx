@@ -34,13 +34,15 @@ from .matter_backend import (
     MatterMoments,
     PairCorrelations,
 )
-from .slater import SpinSlater
+from .quartet import QuartetGaussian
+from .slater import CanonicalSpinSlater, SpinSlater
 from .wigner_sum import WignerGaussianSum
 
 __all__ = [
     "BlochBosonGaussian",
     "BosonGaussian",
     "BosonKet",
+    "CanonicalSpinSlater",
     "ClusterState",
     "Coherent",
     "EffectiveHubbardHamiltonian",
@@ -57,6 +59,7 @@ __all__ = [
     "PairCorrelations",
     "ProductGaussian",
     "ProductState",
+    "QuartetGaussian",
     "SUnCoherent",
     "SlaterKet",
     "SpinCoherent",

@@ -9,11 +9,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx import fock
 from gaussianx.gaussian import bosons, overlap
 from gaussianx.models import bose_polaron as bp
 from gaussianx.operator import BosePolaronRecoil
 from gaussianx.vqs import BosonGaussian
-from gaussianx.vqs.exact_sector import truncated_boson_012_hamiltonian
 
 
 def test_no_forbidden_imports_in_bose_polaron():
@@ -62,7 +62,7 @@ def test_spherical_polaron_fields_match_jax_grad():
 
 
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
-    """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `truncated_boson_012_hamiltonian`."""
+    """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `fock.BosonFock(..., total_cutoff=True)`."""
     with jax.enable_x64():
         # 2 radial shells x 6 octahedral unit vectors = 12 3D momentum modes (exact spherical 3-design for l = 0, 1!)
         k_rad = np.array([0.35, 0.85], dtype=np.float64)
@@ -160,14 +160,22 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
         np.testing.assert_allclose(Z_sph_GF, Z_overlap, rtol=1e-13, atol=1e-13)
         np.testing.assert_allclose(Z_sph_xi, Z_overlap, rtol=1e-13, atol=1e-13)
 
-        # Cross-check exact 2-boson bound-state energy on 12-mode `truncated_boson_012_hamiltonian` vs `efimov_trimer_energy`!
+        # Cross-check exact 2-boson bound-state energy on 12-mode BosonFock(12, 2, total_cutoff=True) vs `efimov_trimer_energy`!
         # Project H_012 onto the exact l <= 1 spherical-wave L=0 2-boson subspace (6-vertex octahedron also contains
         # two l=2 e_g modes, so restricting to l=0,1 isolates the exact l_max=1 truncation!):
         a_strong = -12.0
         model_s = bp.SphericalBosePolaron.create(M_over_m, a=a_strong, n0=0.0, a_B=0.0, grid=grid, l_max=1, m=m)
         V_3d_s = (float(model_s.g) / (2.0 * np.pi**2)) * np.outer(u_3d, u_3d)
-        H_012, basis_012 = truncated_boson_012_hamiltonian(omega_3d, V_3d_s, W_3d)
-        pairs = basis_012[13:]
+        sp_012 = fock.BosonFock(12, 2, total_cutoff=True)
+        H_012 = np.asarray(
+            fock.to_dense(
+                BosePolaronRecoil(
+                    omega=jnp.asarray(omega_3d), V=jnp.asarray(V_3d_s), W=jnp.asarray(W_3d)
+                ),
+                sp_012,
+            )
+        )
+        pairs = sp_012.basis_tuples[13:]
         # Build orthonormal L=0 pair states |r1, r2; l> for l=0,1 (3 symmetric (r1,r2) pairs x 2 l-values = 6 states):
         pair_idx = {p: idx for idx, p in enumerate(pairs)}
         vecs_L0 = []
@@ -300,3 +308,25 @@ def test_landau_bose_polaron_2306_09075():
         cp = bp.LandauBosePolaron.critical_point(6.0 / 133.0, n0=2.5e-5, L_U=2.0, sigma_g=1.0)
         assert 0.83 < cp["aB_over_LU_crit"] < 0.89
         assert -0.105 < cp["inv_a_crit"] < -0.095
+
+
+def test_unified_numerov_scattering_length_consistency():
+    """Verify unified `_numerov.gaussian_scattering_length` matches Born limit and exact reciprocity."""
+    # Weak-coupling Born limit for u'' = alpha exp(-x^2) u: a / L = (sqrt(pi) / 4) * alpha + O(alpha^2).
+    mU_small = np.array([1e-5, 1e-4])
+    a_born = bp._aB_over_LU_numerov(mU_small)
+    np.testing.assert_allclose(a_born, (math.sqrt(math.pi) / 4.0) * (0.5 * mU_small), rtol=1e-4)
+
+    # Exact reciprocity between repulsive `a / L` and inverse `L / a` at matching parameters:
+    alphas = np.array([0.2, 1.5, 8.0])
+    a_over_L = bp._aB_over_LU_numerov(2.0 * alphas, xmax=7.0, nsteps=500)
+    L_over_a = bp._inv_a_over_Lg_numerov(alphas, xmax=7.0, nsteps=500)
+    np.testing.assert_allclose(a_over_L * L_over_a, 1.0, rtol=1e-14, atol=1e-14)
+
+    # Round-trip calibration for attractive `gaussian_attraction_mug` & repulsive `gaussian_repulsion_mU`:
+    for inv_a in (-1.5, 0.0, 0.8):
+        mug = bp.gaussian_attraction_mug(inv_a)
+        np.testing.assert_allclose(bp._inv_a_over_Lg_numerov(np.array([mug]))[0], inv_a, atol=1e-4)
+    for aB in (0.1, 0.5, 1.0):
+        mU = bp.gaussian_repulsion_mU(aB)
+        np.testing.assert_allclose(bp._aB_over_LU_numerov(np.array([mU]))[0], aB, atol=1e-4)

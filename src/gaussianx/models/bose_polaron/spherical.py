@@ -9,11 +9,9 @@ finite-density Bose polaron solvers for:
 - Christianen, Cirac & Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*,
   *Phys. Rev. A* **105**, 053302 (2022), [`arXiv:2108.03175`](https://arxiv.org/abs/2108.03175).
 
-All primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 import math
@@ -100,7 +98,7 @@ class SphericalBosePolaron:
 
     Operates on spherically symmetric real Gaussian states `(phi, G, F)` with
     `phi` of shape `(Nk,)` and symmetric `(G, F)` of shape `(l_max + 1, Nk, Nk)`.
-    All expectations and analytic fields are pure JAX and verified against `jax.grad`.
+    All expectations and analytic fields are implemented in JAX and match `jax.grad`.
     """
 
     grid: SphericalMomentumGrid
@@ -271,7 +269,7 @@ class SphericalBosePolaron:
         return self.mean_field_benchmark()["E_MF"]
 
     def excitation_number(self, phi: Array, G: Array) -> Array:
-        r"""Total number of Bogoliubov excitations $\langle N_{\mathrm{ex}}\rangle = \|\phi\|^2 + \sum_\ell (2\ell + 1)\operatorname{Tr}[G^{(\ell)}]$."""
+        r"""Total number of Bogoliubov excitations $\langle N_{\mathrm{ex}}\rangle = \|\phi\|^2 + \sum_\ell (2\ell + 1)\mathrm{Tr}[G^{(\ell)}]$."""
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
         return jnp.sum(phi * phi) + jnp.sum(mult * jnp.trace(G, axis1=1, axis2=2))
 
@@ -321,7 +319,7 @@ class SphericalBosePolaron:
 
     @staticmethod
     def xi_to_GF(xi: Array) -> tuple[Array, Array]:
-        r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ with zero purity drift."""
+        r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ without purity drift."""
         G, F, _, _ = SphericalBosePolaron.xi_to_GFX(xi)
         return G, F
 
@@ -378,28 +376,18 @@ def _efimov_kernels(l_max: int | None):
         evals, evecs = jnp.linalg.eigh(_stm_kernel(k, w, mu_r, M, E=0.0, l_max=l_max))
         return evals[-1], evecs[:, -1]
 
+    def _res(e, k_, w_, mu_r_, M_, tgt_):
+        return _lam_max(e, k_, w_, mu_r_, M_) - tgt_
+
     @jax.jit
     def binding_energy(k, w, mu_r, M, target):
         zero = jnp.asarray(0.0, dtype=jnp.float64)
 
         def _solve():
-            E_lo = jax.lax.while_loop(
-                lambda e: (_lam_max(e, k, w, mu_r, M) > target) & (e >= -1e6 / M),
-                lambda e: 2.0 * e,
-                -1e-4 / M,
+            E_lo, E_hi, _ = solvers.expand_bracket(
+                _res, -1e-4 / M, zero, k, w, mu_r, M, target, max_expansions=20, direction="left"
             )
-            return solvers.bracketed(
-                lambda e, *a: _lam_max(e, *a[:4]) - a[4],
-                E_lo,
-                zero,
-                k,
-                w,
-                mu_r,
-                M,
-                target,
-                xtol=1e-12,
-                max_steps=100,
-            )[0]
+            return solvers.bracketed(_res, E_lo, E_hi, k, w, mu_r, M, target, xtol=1e-12, max_steps=100)[0]
 
         return jax.lax.cond(_lam_max(zero, k, w, mu_r, M) <= target, lambda: zero, _solve)
 
@@ -462,31 +450,6 @@ def efimov_trimer_energy(
 
 
 # ---------------------------------------------------------------------------
-# Shared host-predicate bracket bisector via `solvers.zero`
-# ---------------------------------------------------------------------------
-
-
-def _bisect_host_sign(
-    eval_sign: Callable[[float], float],
-    lo: float,
-    hi: float,
-    lo_sign: float,
-    hi_sign: float,
-    *,
-    xtol: float,
-    max_steps: int,
-) -> float:
-    """Refine a bracket `[lo, hi]` with cached endpoint signs via `solvers.zero(solvers.host(...))`."""
-    endpoints = {float(lo): float(lo_sign), float(hi): float(hi_sign)}
-
-    def _wrapped(x: float) -> float:
-        return endpoints[x] if x in endpoints else eval_sign(x)
-
-    root, _, _ = solvers.zero(solvers.host(_wrapped), lo, hi, xtol=float(xtol), max_steps=max_steps)
-    return float(root)
-
-
-# ---------------------------------------------------------------------------
 # Vacuum fixed-<N> Efimov cluster solver (2108.03175 Sec. III.B, Figs. 2–4)
 # ---------------------------------------------------------------------------
 
@@ -497,7 +460,7 @@ def _n_residual_log(t: Array, r: Array, mult: Array, target_N: Array) -> Array:
 
 
 def _rescale_xi_to_N_jax(xi: Array, target_N: Array, mult: Array) -> Array:
-    r"""Pure-JAX scaling $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) so $\langle N \rangle = N_{\mathrm{target}}$ via `solvers.bracketed`."""
+    r"""Scale $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) in JAX so $\langle N \rangle = N_{\mathrm{target}}$ via `solvers.bracketed`."""
     lam2 = jnp.linalg.eigvalsh(xi) ** 2
     max_lam2 = jnp.max(lam2)
 
@@ -665,7 +628,7 @@ def vacuum_cluster_critical_a(
     tol: float = 1e-3,
     init_xi: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray | None]:
-    r"""Find critical scattering length $a_c(\langle N \rangle)$ where $E(\langle N \rangle)$ crosses zero via `solvers.zero`."""
+    r"""Find critical scattering length $a_c(\langle N \rangle)$ where $E(\langle N \rangle)$ crosses zero via `solvers.bisect`."""
     res_lo = solve_vacuum_cluster(M_over_m, a_lo, target_N, grid, l_max=l_max, m=m, init_xi=init_xi)
     if not res_lo["bound"]:
         return float("nan"), None
@@ -684,8 +647,16 @@ def vacuum_cluster_critical_a(
             return -1.0
         return 1.0
 
-    a_c = _bisect_host_sign(_bound_sign, float(a_lo), float(a_hi), -1.0, 1.0, xtol=tol, max_steps=32)
-    return a_c, seed_xi
+    a_c, _, _ = solvers.bisect(
+        solvers.host(_bound_sign),
+        float(a_lo),
+        float(a_hi),
+        xtol=float(tol),
+        max_steps=32,
+        f_lower=-1.0,
+        f_upper=1.0,
+    )
+    return float(a_c), seed_xi
 
 
 # ---------------------------------------------------------------------------
@@ -696,10 +667,10 @@ def vacuum_cluster_critical_a(
 def _batched_harmonic_xi_svd_jax(E_batch: Array, D_batch: Array) -> tuple[Array, Array]:
     r"""Condition-number-safe batched symplectic SVD returning `(xi, ok)` ($\|\xi\|_2 < 1$).
 
-    Retained over `gaussian.bosons.harmonic_modes` because continuum radial grids span
+    Used in place of `gaussian.bosons.harmonic_modes` because continuum radial grids span
     $\omega_{\max}/\omega_{\min} \sim 10^{11}$: forming $L_p^{\mathsf{T}} K_x L_p$ squares
     the condition number to $10^{22} > 1/\varepsilon_{\mathrm{mach}}$ and produces NaNs,
-    whereas $\operatorname{SVD}(L_x^{\mathsf{T}} L_p)$ preserves singular values $\omega_k$ unsquared.
+    whereas $\mathrm{SVD}(L_x^{\mathsf{T}} L_p)$ preserves singular values $\omega_k$ unsquared.
     """
     eye = jnp.eye(E_batch.shape[-1], dtype=jnp.float64)[None, :, :]
     Kx = 0.5 * ((E_batch + D_batch) + jnp.swapaxes(E_batch + D_batch, -1, -2))
@@ -977,7 +948,7 @@ def find_polaron_instability_a(
     coarse_step: float = 0.2,
     refine_steps: int = 6,
 ) -> dict[str, float | dict]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.zero` refinement."""
+    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bisect` refinement."""
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
@@ -1004,8 +975,14 @@ def find_polaron_instability_a(
             return 1.0
         return -1.0
 
-    _bisect_host_sign(
-        _stable_sign, lo, hi, -1.0, 1.0, xtol=max(1e-12, (hi - lo) * (0.5**refine_steps)), max_steps=refine_steps + 8
+    solvers.bisect(
+        solvers.host(_stable_sign),
+        lo,
+        hi,
+        xtol=max(1e-12, (hi - lo) * (0.5**refine_steps)),
+        max_steps=refine_steps + 8,
+        f_lower=-1.0,
+        f_upper=1.0,
     )
     return {"a_star": best_a, "last_stable": last_ok}
 

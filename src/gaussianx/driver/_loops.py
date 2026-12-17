@@ -8,6 +8,7 @@ from ..dynamics import (
     gl4_step_t,
     max_abs,
     midpoint_step,
+    midpoint_step_t,
     rk4_step,
     rk4_step_t,
 )
@@ -22,6 +23,7 @@ _VALID_INTEGRATORS = tuple(_STEPPERS)
 
 _STEPPERS_T = {
     "rk4": rk4_step_t,
+    "midpoint": midpoint_step_t,
     "gl4": gl4_step_t,
 }
 _VALID_INTEGRATORS_T = tuple(_STEPPERS_T)
@@ -61,13 +63,56 @@ def _step_t(rhs, state, t, dt, args, *, integrator: str = "rk4"):
     return z.retract() if _needs_retraction(z) else z
 
 
-def _integrate(state, rhs, H, dt, n_iter, *args, integrator: str = "rk4"):
-    return jax.lax.fori_loop(
-        0,
-        n_iter,
-        lambda _, y: _step(rhs, y, dt, (H, *args), integrator=integrator),
-        state,
-    )
+def _integrate(
+    state,
+    rhs,
+    H,
+    dt,
+    n_iter,
+    *args,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
+):
+    """Integrate an autonomous flow for `n_iter` steps with optional periodic retraction every `retract_every` steps."""
+    ret_fn = _resolve_retract_fn(state, retract_fn)
+    use_periodic = retract_every > 0 and ret_fn is not None
+
+    def body(i, y):
+        y = _step(rhs, y, dt, (H, *args), integrator=integrator)
+        if use_periodic:
+            y = jax.lax.cond(((i + 1) % retract_every) == 0, ret_fn, lambda x: x, y)
+        return y
+
+    return jax.lax.fori_loop(0, n_iter, body, state)
+
+
+def _integrate_t(
+    state,
+    rhs,
+    H,
+    t0,
+    dt,
+    n_iter,
+    *args,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
+):
+    """Integrate a non-autonomous flow `rhs(state, t, H, *args)` for `n_iter` steps from `t0`."""
+    ret_fn = _resolve_retract_fn(state, retract_fn)
+    use_periodic = retract_every > 0 and ret_fn is not None
+    rdtype = jnp.result_type(dt, t0)
+    dt_f = jnp.asarray(dt, dtype=rdtype)
+    t0_f = jnp.asarray(t0, dtype=rdtype)
+
+    def body(i, y):
+        y = _step_t(rhs, y, t0_f + i * dt_f, dt_f, (H, *args), integrator=integrator)
+        if use_periodic:
+            y = jax.lax.cond(((i + 1) % retract_every) == 0, ret_fn, lambda x: x, y)
+        return y
+
+    return jax.lax.fori_loop(0, n_iter, body, state)
 
 
 @jax.jit(static_argnames=("rhs", "observe", "count", "integrator", "retract_every", "retract_fn"))
@@ -84,6 +129,7 @@ def _sample_path(
     retract_every: int = 0,
     retract_fn=None,
 ):
+    """Compiled autonomous trajectory scan; `retract_every` retracts every `retract_every` macro-steps (`stride` steps each)."""
     # The first sample is at t=0. Only the current state and the values
     # returned by observe need to survive the scan, not all covariances.
     ret_fn = _resolve_retract_fn(state, retract_fn)
@@ -119,7 +165,11 @@ def _sample_path_t(
     retract_every: int = 0,
     retract_fn=None,
 ):
-    """Compiled non-autonomous trajectory scan for `rhs(state, t, H, *args)`."""
+    """Compiled non-autonomous trajectory scan for `rhs(state, t, H, *args)`.
+
+    `retract_every` applies `retract_fn` (or `state.retract()`) every `retract_every`
+    macro-steps (`retract_every * stride` elementary steps); `0` disables periodic retraction.
+    """
     ret_fn = _resolve_retract_fn(state, retract_fn)
     use_periodic = retract_every > 0 and ret_fn is not None
     rdtype = jnp.result_type(dt, t0)
@@ -162,6 +212,7 @@ def _stationary(
     retract_every: int = 0,
     retract_fn=None,
 ):
+    """Compiled imaginary-time / free-energy relaxation; `retract_every` retracts every `retract_every` steps."""
     ret_fn = _resolve_retract_fn(state, retract_fn)
     use_periodic = retract_every > 0 and ret_fn is not None
 
@@ -184,9 +235,21 @@ def _stationary(
     return state, i, max_abs(velocity)
 
 
-# Only the unbound tangent method and integrator name are static. A bound method would
-# capture the initial state, embedding arrays in the executable and defeating reuse.
-_run = jax.jit(_integrate, static_argnames=("rhs", "integrator"))
+# Only the unbound tangent method / hashable RHS descriptor and integrator options are static.
+# A bound method would capture the initial state, embedding arrays in the executable and defeating reuse.
+_run = jax.jit(
+    _integrate, static_argnames=("rhs", "integrator", "retract_every", "retract_fn")
+)
 _run_donating = jax.jit(
-    _integrate, static_argnames=("rhs", "integrator"), donate_argnums=0
+    _integrate,
+    static_argnames=("rhs", "integrator", "retract_every", "retract_fn"),
+    donate_argnums=0,
+)
+_run_t = jax.jit(
+    _integrate_t, static_argnames=("rhs", "integrator", "retract_every", "retract_fn")
+)
+_run_t_donating = jax.jit(
+    _integrate_t,
+    static_argnames=("rhs", "integrator", "retract_every", "retract_fn"),
+    donate_argnums=0,
 )

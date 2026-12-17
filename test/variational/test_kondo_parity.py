@@ -1,33 +1,26 @@
 """Exact ED and mathematical-contract tests for `gaussianx.models.kondo_parity`."""
 
 import math
-from itertools import combinations
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx import fock
 from gaussianx.models import kondo_parity as kp
-from gaussianx.operator.schwinger import _dense_fermion_ops, _expm_herm
-from gaussianx.vqs import FermionGaussian
+from gaussianx.operator import Hubbard, QuadraticFermion
+from gaussianx.vqs import FermionGaussian, SpinSectorSpace
 
 
-def _build_ed_gaussian(Omega_f: np.ndarray, c, cd, *, pure: bool, excite: bool = False):
-    n = len(c)
-    dim = 1 << n
+def _build_ed_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure: bool, excite: bool = False):
+    n = sp.n_modes
     C_ops = c + cd
-    K = np.zeros((dim, dim), dtype=np.complex128)
-    for a in range(2 * n):
-        for b in range(2 * n):
-            if Omega_f[a, b] != 0:
-                K += 0.5 * Omega_f[a, b] * (C_ops[a].conj().T @ C_ops[b])
-    evals, evecs = np.linalg.eigh(0.5 * (K + K.conj().T))
     if not pure:
-        w = np.exp(-(evals - evals[0]))
-        w /= np.sum(w)
-        rho = (evecs * w) @ evecs.conj().T
+        rho = np.asarray(fock.density_matrix(FermionGaussian.thermal(jnp.asarray(Omega_f)), sp))
     else:
+        K = np.asarray(fock.to_dense(QuadraticFermion(jnp.asarray(Omega_f)), sp))
+        _, evecs = np.linalg.eigh(0.5 * (K + K.conj().T))
         psi = evecs[:, 1 if excite else 0]
         rho = np.outer(psi, psi.conj())
     Gamma_f = np.zeros((2 * n, 2 * n), dtype=np.complex128)
@@ -48,7 +41,9 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
     SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
     I2 = np.eye(2, dtype=np.complex128)
 
-    c, cd = _dense_fermion_ops(n_modes)
+    sp_k = fock.FermionFock(n_modes)
+    c_j, cd_j = sp_k.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
     c_dn, cd_dn = c[:L], cd[:L]
     c_up, cd_up = c[L:], cd[L:]
     N_dn = sum(cd_dn[j] @ c_dn[j] for j in range(L))
@@ -87,11 +82,11 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
         + (np.kron(SZ, I_b) + np.kron(I2, Sz_b)) @ (np.kron(SZ, I_b) + np.kron(I2, Sz_b))
     )
 
-    P_spin_up = _expm_herm(N_up, 1j * np.pi)
-    P_global_sc = 0.5 * (1 + 1j) * _expm_herm(N_up - N_dn, 0.5j * np.pi) + 0.5 * (1 - 1j) * _expm_herm(
-        N_up - N_dn, -0.5j * np.pi
-    )
-    P_N_tot = _expm_herm(N_tot, 1j * np.pi)
+    P_spin_up = np.asarray(fock.expm_herm(N_up, 1j * np.pi))
+    P_global_sc = 0.5 * (1 + 1j) * np.asarray(fock.expm_herm(N_up - N_dn, 0.5j * np.pi)) + 0.5 * (
+        1 - 1j
+    ) * np.asarray(fock.expm_herm(N_up - N_dn, -0.5j * np.pi))
+    P_N_tot = np.asarray(fock.expm_herm(N_tot, 1j * np.pi))
 
     rng = np.random.default_rng(2026)
     A = rng.normal(size=(n_modes, n_modes)) + 1j * rng.normal(size=(n_modes, n_modes))
@@ -137,7 +132,7 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
                 ("real_odd", Om_r, True, True),
                 ("complex_thermal", Om_c, False, False),
             ]:
-                rho_b, Gf = _build_ed_gaussian(Om, c, cd, pure=pure, excite=exc)
+                rho_b, Gf = _build_ed_gaussian(Om, sp_k, c, cd, pure=pure, excite=exc)
                 rho_orig = U_P @ np.kron(np.outer(ket_imp, ket_imp.conj()), rho_b) @ U_P.conj().T
                 st = FermionGaussian(jnp.asarray(Gf.real if tag.startswith("real") else Gf))
 
@@ -164,7 +159,7 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
                 np.testing.assert_allclose(H_sparse.total_spin_squared(st), np.trace(rho_orig @ S2_full).real, atol=1e-12)
 
             # Verify sparse vs dense gradients match!
-            _, Gf_r = _build_ed_gaussian(Om_r, c, cd, pure=True, excite=False)
+            _, Gf_r = _build_ed_gaussian(Om_r, sp_k, c, cd, pure=True, excite=False)
             st_r = FermionGaussian(jnp.asarray(Gf_r.real))
             g_sp = jax.grad(H_sparse.energy)(st_r).Gamma_f
             g_dn = jax.grad(H_dense.energy)(st_r).Gamma_f
@@ -203,13 +198,15 @@ def test_anderson_parity_hamiltonian_observables_and_spectrum_vs_ed():
     """Verify AndersonParityHamiltonian energy, n_d, m_z, C_{x,y,z}, and A(omega) to <1e-12 vs ED (L=2)."""
     L = 2
     n_m = 1 + 2 * L
-    c, cd = _dense_fermion_ops(n_m)
+    sp_a = fock.FermionFock(n_m)
+    c_j, cd_j = sp_a.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
     f, fd = c[0], cd[0]
     b_dn, bd_dn = c[1 : 1 + L], cd[1 : 1 + L]
     b_up, bd_up = c[1 + L :], cd[1 + L :]
-    dim = 1 << n_m
+    dim = sp_a.dim
     I_t = np.eye(dim, dtype=np.complex128)
-    P_z = _expm_herm(sum(bd_up[j] @ b_up[j] for j in range(L)), 1j * np.pi)
+    P_z = np.asarray(fock.expm_herm(sum(bd_up[j] @ b_up[j] for j in range(L)), 1j * np.pi))
 
     eps_d, U, V, hz = -0.45, 1.1, 0.35, 0.18
     h_b = np.array([[0.05, -1.0], [-1.0, -0.05]], dtype=np.float64)
@@ -218,7 +215,7 @@ def test_anderson_parity_hamiltonian_observables_and_spectrum_vs_ed():
     A = rng.normal(size=(n_m, n_m))
     B = rng.normal(size=(n_m, n_m))
     Om_r = np.block([[0.5 * (A + A.T), 0.5 * (B - B.T)], [0.5 * (B - B.T).T, -0.5 * (A + A.T)]])
-    rho, Gf = _build_ed_gaussian(Om_r, c, cd, pure=True, excite=False)
+    rho, Gf = _build_ed_gaussian(Om_r, sp_a, c, cd, pure=True, excite=False)
     st = FermionGaussian(jnp.asarray(Gf.real))
 
     for gamma in (+1.0, -1.0):
@@ -305,41 +302,21 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
         # 2. Exact Fock ED comparison on N_bath = 5 (6-site Anderson chain, N_up = N_dn = 3 -> 400-dim sector):
         L_ed = 5
         n_sites = 1 + L_ed
-        basis = list(combinations(range(n_sites), 3))
-        idx_map = {occ: k for k, occ in enumerate(basis)}
-        dim1 = len(basis)  # 20
+        sp_and = SpinSectorSpace.create(n_sites, 3, 3)
+        occ_and = fock.FermionFock.from_spin_sector(sp_and).occupations
+        nd_diag = occ_and[:, 0] + occ_and[:, n_sites]
 
         def _anderson_ed_singlet(eps_d: float, U: float, V: float) -> tuple[float, float]:
-            H1 = np.zeros((dim1, dim1), dtype=np.float64)
-            n_d1 = np.zeros(dim1, dtype=np.float64)
             t_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
             t_mat[0, 0] = eps_d
             t_mat[0, 1] = t_mat[1, 0] = V
             for j in range(1, n_sites - 1):
                 t_mat[j, j + 1] = t_mat[j + 1, j] = -1.0
-            for col, occ in enumerate(basis):
-                occ_set = set(occ)
-                if 0 in occ_set:
-                    n_d1[col] = 1.0
-                H1[col, col] = sum(t_mat[s, s] for s in occ)
-                for pj, j in enumerate(occ):
-                    for i in range(n_sites):
-                        if i == j or i in occ_set or t_mat[i, j] == 0.0:
-                            continue
-                        rem = list(occ)
-                        rem.pop(pj)
-                        pi = 0
-                        while pi < len(rem) and rem[pi] < i:
-                            pi += 1
-                        rem.insert(pi, i)
-                        sign = -1.0 if ((pj + pi) % 2) else 1.0
-                        H1[idx_map[tuple(rem)], col] += sign * t_mat[i, j]
-            I1 = np.eye(dim1, dtype=np.float64)
-            H_ed = np.kron(H1, I1) + np.kron(I1, H1) + U * np.diag(np.kron(n_d1, n_d1))
-            evals, evecs = np.linalg.eigh(H_ed)
-            psi0 = evecs[:, 0]
-            nd_diag = np.kron(n_d1, np.ones(dim1)) + np.kron(np.ones(dim1), n_d1)
-            return float(evals[0]), float(np.dot(psi0 * psi0, nd_diag))
+            U_vec = jnp.zeros((n_sites,), dtype=jnp.float64).at[0].set(U)
+            H_ed = fock.compile_operator(Hubbard(jnp.asarray(t_mat), U_vec), sp_and)
+            e0, psi0 = fock.ground_state(H_ed)
+            nd_val = float(jnp.real(jnp.sum(jnp.abs(psi0) ** 2 * nd_diag)))
+            return float(e0), nd_val
 
         for eps_d, U, V in [(-0.5, 1.0, 0.2), (-0.35, 1.0, 0.3)]:
             E_ed, nd_ed = _anderson_ed_singlet(eps_d, U, V)

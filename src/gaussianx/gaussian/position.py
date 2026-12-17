@@ -8,11 +8,12 @@ from jax.scipy.linalg import solve_triangular
 
 
 class PositionKernel(NamedTuple):
-    """One fixed Gaussian factored once for many position pairs.
+    """Cholesky-factored Gaussian state for repeated position-basis kernel evaluations.
 
-    Use `from_moments` for a physical pure or mixed covariance. This is a
-    derived quantity, not another variational parameterization. Recompute
-    it inside the differentiated function if the moments change.
+    Construct via `from_moments` from a physical pure or mixed covariance.
+    Because `PositionKernel` caches a derived Cholesky factorization for fixed
+    moments, recompute it inside any differentiated function whenever the
+    variational moments change.
     """
 
     mean: Array

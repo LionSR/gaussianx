@@ -234,7 +234,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class Coherent(_EnergyState):
-    """Displacement-only pure manifold. Same quadratures, no squeezing."""
+    """Pure displacement-only bosonic Gaussian state with fixed identity covariance (no squeezing)."""
 
     sector = "boson"
     Delta_R: Array
@@ -259,9 +259,16 @@ class Coherent(_EnergyState):
 
     def _project(self, grad, *, real_time):
         if real_time:
-            x, p = jnp.split(grad.Delta_R, 2)
-            return Coherent(2 * jnp.concatenate((p, -x)))
+            x, p = jnp.split(grad.Delta_R, 2, axis=-1)
+            return Coherent(2 * jnp.concatenate((p, -x), axis=-1))
         return Coherent(-2 * grad.Delta_R)
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        return self._project(euc_grad, real_time=real_time)
+
+    def perturb(self, key, scale: float = 0.25):
+        noise = jax.random.normal(key, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
+        return Coherent(self.Delta_R + noise)
 
     def real_time_rhs(self, H):
         return self._energy_and_velocity(H)[1]
@@ -303,7 +310,7 @@ class BosonGaussian(_EnergyState):
 
     @classmethod
     def coherent(cls, alpha: Array):
-        r"""Pure coherent state $|\alpha\rangle$ with displacement $\Delta_R = (2\operatorname{Re}\alpha, 2\operatorname{Im}\alpha)$ and $\Gamma_b = I$."""
+        r"""Pure coherent state $|\alpha\rangle$ with displacement $\Delta_R = (2\mathrm{Re}\,\alpha, 2\mathrm{Im}\,\alpha)$ and $\Gamma_b = I$."""
         a = jnp.atleast_1d(jnp.asarray(alpha))
         Delta_R = jnp.concatenate([2.0 * a.real, 2.0 * a.imag])
         return cls(Delta_R, jnp.eye(2 * a.size, dtype=Delta_R.dtype))
@@ -342,13 +349,72 @@ class BosonGaussian(_EnergyState):
     def _project(self, grad, *, real_time):
         h_Delta, h_b = boson_fields(grad)
         if real_time:
-            x, p = jnp.split(h_Delta, 2)
+            x, p = jnp.split(h_Delta, 2, axis=-1)
             return BosonGaussian(
-                jnp.concatenate((p, -x)), bosons.real_time_rhs(self.Gamma_b, h_b)
+                jnp.concatenate((p, -x), axis=-1), bosons.real_time_rhs(self.Gamma_b, h_b)
             )
         return BosonGaussian(
-            -self.Gamma_b @ h_Delta, bosons.imaginary_time_rhs(self.Gamma_b, h_b)
+            -jnp.einsum("...ij,...j->...i", self.Gamma_b, h_Delta),
+            bosons.imaginary_time_rhs(self.Gamma_b, h_b),
         )
+
+    def retract(self):
+        """Pure-only symplectic polar retraction (preserves thermal states unchanged)."""
+        is_pure = jnp.all(bosons.purity_defect(self.Gamma_b) < 1.0e-3)
+        G_new = jax.lax.cond(
+            is_pure,
+            bosons.retract_pure_covariance,
+            lambda G: 0.5 * (G + G.mT),
+            self.Gamma_b,
+        )
+        return BosonGaussian(self.Delta_R, G_new.astype(self.Gamma_b.dtype))
+
+    def retract_step(self, tangent, step):
+        """Pure-only symplectic geodesic step + linear displacement (preserves thermal states)."""
+        dR_new = (self.Delta_R + step * tangent.Delta_R).astype(self.Delta_R.dtype)
+        is_pure = jnp.all(bosons.purity_defect(self.Gamma_b) < 1.0e-5)
+
+        def _pure_step(args):
+            G, dG, h = args
+            return bosons.symplectic_geodesic_retract(G, dG, h).astype(G.dtype)
+
+        def _mixed_step(args):
+            G, dG, h = args
+            Gn = G + h * dG
+            return (0.5 * (Gn + Gn.mT)).astype(G.dtype)
+
+        G_new = jax.lax.cond(
+            is_pure,
+            _pure_step,
+            _mixed_step,
+            (self.Gamma_b, tangent.Gamma_b, jnp.asarray(step, dtype=self.Gamma_b.dtype)),
+        )
+        return BosonGaussian(dR_new, G_new)
+
+    def riemannian_grad(self, euc_grad):
+        """Natural-gradient Riemannian gradient on pure or thermal bosonic Gaussian covariances."""
+        h_Delta, h_b = boson_fields(euc_grad)
+        g_Delta = jnp.einsum("...ij,...j->...i", self.Gamma_b, h_Delta)
+        g_Gamma = -bosons.imaginary_time_rhs(self.Gamma_b, h_b)
+        return BosonGaussian(
+            jnp.real(g_Delta).astype(self.Delta_R.dtype),
+            jnp.real(g_Gamma).astype(self.Gamma_b.dtype),
+        )
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        return self._project(euc_grad, real_time=real_time)
+
+    def transport(self, tangent, to_state):
+        dR = jnp.real(tangent.Delta_R).astype(to_state.Delta_R.dtype)
+        dG = 0.5 * (jnp.real(tangent.Gamma_b) + jnp.real(tangent.Gamma_b).mT)
+        return BosonGaussian(dR, dG.astype(to_state.Gamma_b.dtype))
+
+    def perturb(self, key, scale: float = 0.25):
+        kr, kg = jax.random.split(key)
+        dR = jax.random.normal(kr, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale
+        raw_G = jax.random.normal(kg, self.Gamma_b.shape, dtype=self.Gamma_b.dtype) * scale
+        dG = 0.5 * (raw_G + raw_G.mT)
+        return self.retract_step(BosonGaussian(dR, dG), jnp.asarray(1.0, dtype=self.Gamma_b.dtype))
 
     def real_time_rhs(self, H):
         h_Delta, h_b = self._energy_fields(H, None)
@@ -377,7 +443,7 @@ class FermionGaussian(_EnergyState):
 
     @classmethod
     def vacuum(cls, N_f: int, *, dtype=jnp.float64):
-        r"""Fermion vacuum $|0\rangle$ with $\Gamma_f = \operatorname{diag}(I, 0)$."""
+        r"""Fermion vacuum $|0\rangle$ with $\Gamma_f = \mathrm{diag}(I, 0)$."""
         return cls(fermions.normal_covariance(jnp.zeros((N_f, N_f), dtype=dtype)))
 
     @classmethod
@@ -454,6 +520,99 @@ class FermionGaussian(_EnergyState):
         rhs = fermions.real_time_rhs if real_time else fermions.imaginary_time_rhs
         return FermionGaussian(rhs(self.Gamma_f, h_f))
 
+    @staticmethod
+    def _sym_ph(G: Array) -> Array:
+        n = G.shape[-1] // 2
+        eye = jnp.eye(2 * n, dtype=G.dtype)
+        Gs = 0.5 * (G + G.conj().mT)
+        Gs = 0.5 * (Gs + (eye - jnp.roll(Gs.conj(), (n, n), axis=(-2, -1))))
+        return Gs.real if not jnp.iscomplexobj(G) else Gs
+
+    def retract(self):
+        """Pure-only spectral projector retraction (preserves thermal states unchanged)."""
+        G = self.Gamma_f
+        is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-3
+        G_new = jax.lax.cond(
+            is_pure,
+            fermions.project_pure,
+            self._sym_ph,
+            G,
+        )
+        return FermionGaussian(G_new.astype(G.dtype))
+
+    def retract_step(self, tangent, step):
+        """Connected SO(2N) Cayley retraction for pure states; linear PH-symmetric step for thermal."""
+        G = self.Gamma_f
+        is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
+
+        def _pure_step(args):
+            G0, dG, h = args
+            return fermions.paired_cayley_retract(G0, dG, h).astype(G0.dtype)
+
+        def _mixed_step(args):
+            G0, dG, h = args
+            return self._sym_ph((G0 + h * dG).astype(G0.dtype))
+
+        G_new = jax.lax.cond(
+            is_pure,
+            _pure_step,
+            _mixed_step,
+            (G, tangent.Gamma_f, jnp.asarray(step, dtype=G.real.dtype)),
+        )
+        return FermionGaussian(G_new)
+
+    def riemannian_grad(self, euc_grad):
+        """Riemannian gradient on the pure or thermal Nambu covariance manifold."""
+        h_f = fermion_field(euc_grad)
+        v_desc = fermions.imaginary_time_rhs(self.Gamma_f, h_f)
+        return FermionGaussian((-v_desc).astype(self.Gamma_f.dtype))
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        return self._project(euc_grad, real_time=real_time)
+
+    def transport(self, tangent, to_state):
+        G = to_state.Gamma_f
+        t = tangent.Gamma_f.astype(G.dtype)
+        # Project onto Hermitian PH-even tangent space (and off-diagonal block for pure states).
+        n = G.shape[-1] // 2
+        ts = 0.5 * (t + t.conj().mT)
+        ts = 0.5 * (ts - jnp.roll(ts.conj(), (n, n), axis=(-2, -1)))
+        is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
+        eye = jnp.eye(2 * n, dtype=G.dtype)
+        t_pure = G @ ts @ (eye - G) + (eye - G) @ ts @ G
+        t_out = jax.lax.cond(is_pure, lambda _: t_pure, lambda _: ts, None)
+        return FermionGaussian(t_out.real if not jnp.iscomplexobj(G) else t_out)
+
+    def perturb(self, key, scale: float = 0.25):
+        """Apply a random particle–hole even Bogoliubov Cayley rotation preserving purity/spectrum."""
+        G = self.Gamma_f
+        n2 = G.shape[-1]
+        n = n2 // 2
+        rdtype = G.real.dtype
+        if jnp.iscomplexobj(G):
+            kr, ki = jax.random.split(key)
+            raw = (
+                jax.random.normal(kr, G.shape, dtype=rdtype)
+                + 1j * jax.random.normal(ki, G.shape, dtype=rdtype)
+            ).astype(G.dtype)
+        else:
+            raw = jax.random.normal(key, G.shape, dtype=rdtype)
+        Om = 0.5 * (raw - raw.conj().mT)
+        Om = 0.5 * (Om + jnp.roll(Om.conj(), (n, n), axis=(-2, -1)))
+        norm_o = jnp.linalg.norm(Om, axis=(-2, -1), keepdims=True)
+        safe = jnp.where(norm_o > 0, norm_o, jnp.ones_like(norm_o))
+        Om = jnp.where(norm_o > 0, (jnp.asarray(scale, dtype=rdtype) / safe) * Om, Om)
+        U = fermions.cayley_unitary(Om, jnp.asarray(1.0, dtype=rdtype))
+        G_rot = self._sym_ph((U @ G @ U.conj().mT).astype(G.dtype))
+        is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
+        G_out = jax.lax.cond(
+            is_pure,
+            lambda x: fermions.apply_paired_cayley_generator(G, Om, jnp.asarray(1.0, dtype=rdtype)),
+            lambda x: x,
+            G_rot,
+        )
+        return FermionGaussian(G_out.astype(G.dtype))
+
     def real_time_rhs(self, H):
         state = self.evolution_state(H, real_time=True)
         return FermionGaussian(
@@ -477,12 +636,13 @@ class FermionGaussian(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BosonKet(VariationalState):
-    """Pure, fixed-frame real-time state with a separate wavefunction phase.
+    """Pure, fixed-frame real-time bosonic state paired with a global wavefunction phase.
 
-    This is evolution data, not an extra variational parameter. The phase
-    gauge and the normalized complex amplitude are defined in `overlap.py`.
-    A coherent trajectory needs only displacement and phase. A general pure
-    Gaussian also transports the covariance and the phase of its width.
+    Tracks the accumulated phase during evolution without adding a variational
+    parameter; the phase gauge and normalized complex amplitude are defined in
+    `overlap.py`. Coherent trajectories evolve only the displacement and phase,
+    whereas squeezed Gaussian trajectories also transport the covariance and
+    the phase of its width.
     """
 
     state: Coherent | BosonGaussian
@@ -491,6 +651,60 @@ class BosonKet(VariationalState):
 
     def is_pure(self):
         return self.state.is_pure()
+
+    def retract(self):
+        rdtype = self.state.Delta_R.dtype
+        phase = jnp.broadcast_to(
+            jnp.asarray(self.phase, dtype=rdtype), self.state.Delta_R.shape[:-1]
+        )
+        return BosonKet(self.state.retract(), phase)
+
+    def retract_step(self, tangent, step):
+        rdtype = self.state.Delta_R.dtype
+        phase_cur = jnp.asarray(self.phase, dtype=rdtype)
+        phase_new = (phase_cur + step * jnp.asarray(tangent.phase, dtype=rdtype)).astype(rdtype)
+        return BosonKet(self.state.retract_step(tangent.state, step), phase_new)
+
+    def riemannian_grad(self, euc_grad):
+        rdtype = self.state.Delta_R.dtype
+        return BosonKet(
+            self.state.riemannian_grad(euc_grad.state),
+            jnp.real(jnp.asarray(euc_grad.phase)).astype(rdtype),
+        )
+
+    def tangent_inner(self, u, v) -> Array:
+        return self.state.tangent_inner(u.state, v.state) + jnp.real(
+            jnp.sum(jnp.asarray(u.phase).conj() * jnp.asarray(v.phase))
+        )
+
+    def transport(self, tangent, to_state):
+        rdtype = to_state.state.Delta_R.dtype
+        return BosonKet(
+            self.state.transport(tangent.state, to_state.state),
+            jnp.real(jnp.asarray(tangent.phase)).astype(rdtype),
+        )
+
+    def perturb(self, key, scale: float = 0.25, *, unitary: bool = False):
+        if unitary:
+            leaves, treedef = jax.tree.flatten(self)
+            keys = jax.random.split(key, len(leaves))
+            raw = [
+                jax.random.normal(k, leaf.shape, dtype=leaf.dtype)
+                for leaf, k in zip(leaves, keys, strict=True)
+            ]
+            tot_norm = jnp.sqrt(sum(jnp.sum(r * r) for r in raw))
+            safe_norm = jnp.where(tot_norm > 0, tot_norm, jnp.ones_like(tot_norm))
+            deltas = [r * (scale / safe_norm) for r in raw]
+            tang = jax.tree.unflatten(treedef, deltas)
+            if isinstance(self.state, BosonGaussian):
+                dG = 0.5 * (tang.state.Gamma_b + tang.state.Gamma_b.mT)
+                tang = BosonKet(BosonGaussian(tang.state.Delta_R, dG), tang.phase)
+            return self.retract_step(tang, jnp.asarray(1.0, dtype=self.state.Delta_R.dtype))
+        ks, kp = jax.random.split(key)
+        rdtype = self.state.Delta_R.dtype
+        phase_arr = jnp.asarray(self.phase, dtype=rdtype)
+        dphase = jax.random.normal(kp, phase_arr.shape, dtype=rdtype) * scale
+        return BosonKet(self.state.perturb(ks, scale=scale), phase_arr + dphase)
 
     def real_time_rhs(self, H):
         b = self.state

@@ -15,13 +15,8 @@ Conventions match `NOTATION.md`:
   representing $|U\rangle = \prod_{k=0}^{N_{\mathrm{occ}}-1} (\sum_i U_{ik} c_i^\dagger) |0\rangle$.
 - **Paired HFB / Bogoliubov fermions:** unitary $W = \begin{pmatrix} U & V^* \\ V & U^* \end{pmatrix}$
   with quasiparticle annihilators $\beta = U^\dagger c + V^\dagger c^\dagger$ and
-  single-valued canonical Robledo ket on the Thouless chart ($\det U \neq 0$)
-
-  $$
-  |U, V\rangle = \frac{\det(U)^*}{|\det U|^{1/2}}
-  \exp\!\left(\tfrac{1}{2} c^\dagger (V U^{-1})^* c^\dagger\right) |0\rangle,
-  $$
-
+  single-valued canonical Robledo ket on the Thouless chart ($\det U \neq 0$):
+  $|U, V\rangle = \frac{\det(U)^*}{|\det U|^{1/2}} \exp\!\left(\tfrac{1}{2} c^\dagger (V U^{-1})^* c^\dagger\right) |0\rangle$,
   matching $|Z\rangle = \det(I + Z^\dagger Z)^{-1/4} \exp(\tfrac{1}{2} c^\dagger Z c^\dagger)|0\rangle$
   identically when $(U, V) = \mathrm{hfb\_from\_thouless}(Z)$ (since $U \succ 0$ has $\det U > 0$).
 """
@@ -101,7 +96,7 @@ def boson_transition_moments(
     where $\delta\mathbf{R} = \mathbf{R} - \Delta_{ab}$. With complex width matrices
     $A = X_a^{-1} - i K_a$ and $B = X_b^{-1} - i K_b$ from `overlap._width`,
     $M = \tfrac{1}{2}(A^* + B)$ has strictly positive-definite real part
-    $\operatorname{Re} M = \tfrac{1}{2}(X_a^{-1} + X_b^{-1}) \succ 0$, so $M^{-1}$
+    $\mathrm{Re}\, M = \tfrac{1}{2}(X_a^{-1} + X_b^{-1}) \succ 0$, so $M^{-1}$
     exists globally without singularities.
 
     Supports broadcastable leading batch axes `(...,)` on all arguments.
@@ -227,7 +222,7 @@ def boson_transition_quadratic(
     $$
     \frac{\langle a | H | b \rangle}{S_{ab}}
     = \frac{1}{4}\!\left(\Delta_{ab}^{\mathsf{T}} h_{\mathrm{quad}} \Delta_{ab}
-      + \operatorname{tr}(h_{\mathrm{quad}} \Gamma_{ab})\right)
+      + \mathrm{tr}(h_{\mathrm{quad}} \Gamma_{ab})\right)
       + \mathbf{d}_{\mathrm{lin}}^{\mathsf{T}} \Delta_{ab} + c
     $$
 
@@ -503,8 +498,8 @@ def slater_transition(U_a: Array, U_b: Array) -> SlaterTransition:
 
     Well-conditioned batches route via chunk-hoisted `jax.lax.cond` through a
     single `fermix.det(..., return_inv=True)` pass with recursive Jacobi AD
-    (zero SVD overhead on GPU). Near-singular or rank-deficient batches fall
-    back to the Löwdin biorthogonal SVD $U_a^\dagger U_b = L \operatorname{diag}(s) R^\dagger$
+    (avoiding SVD on GPU). Near-singular or rank-deficient batches fall
+    back to the Löwdin biorthogonal SVD $U_a^\dagger U_b = L \mathrm{diag}(s) R^\dagger$
     with hoisted diagonal-perturbation `custom_jvp` rules, giving NaN-free
     derivatives everywhere including degenerate singular values ($a = b$) and
     exact rank-1/rank-2 zero overlaps ($S_{ab} = 0$).
@@ -513,7 +508,7 @@ def slater_transition(U_a: Array, U_b: Array) -> SlaterTransition:
 
 
 def slater_1body(tr: SlaterTransition, h: Array) -> Array:
-    r"""Exact division-free 1-body Slater transition $\langle a | \sum_{ij} h_{ij} c_i^\dagger c_j | b \rangle = \operatorname{Tr}(h W^{(1)})$.
+    r"""Exact division-free 1-body Slater transition $\langle a | \sum_{ij} h_{ij} c_i^\dagger c_j | b \rangle = \mathrm{Tr}(h W^{(1)})$.
 
     Exact and smoothly differentiable even at rank-1 zero overlap ($S_{ab} = 0$).
     """
@@ -535,7 +530,7 @@ def _slater_density_primal_w2(Ua: Array, Ub: Array, V_sym: Array, w2: Array) -> 
 def _slater_2body_density_singular(
     M_hat: Array, Ua: Array, Ub: Array, V_sym: Array, s_const: Array, phase: Array
 ) -> Array:
-    r"""Exact division-free Slater density-density 2-body contraction at diagonal primal $\hat{M} = \operatorname{diag}(s)$."""
+    r"""Exact division-free Slater density-density 2-body contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
     _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_density_primal_w2(Ua, Ub, V_sym, w2)
@@ -650,7 +645,7 @@ def _slater_general_primal_w2(Ua: Array, Ub: Array, V_ijkl: Array, w2: Array) ->
 def _slater_2body_general_singular(
     M_hat: Array, Ua: Array, Ub: Array, V_ijkl: Array, s_const: Array, phase: Array
 ) -> Array:
-    r"""Exact division-free general two-body Slater contraction at diagonal primal $\hat{M} = \operatorname{diag}(s)$."""
+    r"""Exact division-free general two-body Slater contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
     _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_general_primal_w2(Ua, Ub, V_ijkl, w2)
@@ -780,7 +775,7 @@ def _slater_spin_exchange_ff_primal_w2(
 def _slater_spin_exchange_ff_singular(
     M_hat: Array, Ua: Array, Ub: Array, J_sym: Array, s_const: Array, phase: Array
 ) -> Array:
-    r"""Exact division-free $2N$-mode spin flip-flop contraction at diagonal primal $\hat{M} = \operatorname{diag}(s)$."""
+    r"""Exact division-free $2N$-mode spin flip-flop contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
     _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_spin_exchange_ff_primal_w2(Ua, Ub, J_sym, w2)
@@ -870,8 +865,8 @@ def slater_spin_exchange(tr: SlaterTransition, J: Array) -> Array:
     r"""Exact $O(N^2)$-memory division-free spin-exchange $\langle a | \frac{1}{2}\sum_{ij} J_{ij} \mathbf{S}_i \cdot \mathbf{S}_j | b \rangle$ for $2N$-mode `SlaterTransition`.
 
     Uses blocked gaussianx spin ordering $(\downarrow_0,\dots,\downarrow_{N-1},\uparrow_0,\dots,\uparrow_{N-1})$,
-    switching cleanly via batch-hoisted `jax.lax.cond` from the $O(N^2)$ transition-1RDM path
-    to exact division-free Löwdin cofactors without ever allocating an $O(N^4)$ tensor.
+    switching via batch-hoisted `jax.lax.cond` from the $O(N^2)$ transition-1RDM path
+    to exact division-free Löwdin cofactors without allocating an $O(N^4)$ tensor.
     """
     n_modes, n_occ = tr.U_a_bio.shape[-2:]
     J_arr = jnp.asarray(J)
@@ -1077,7 +1072,7 @@ def hfb_from_thouless(Z: Array) -> tuple[Array, Array]:
     $$
 
     Because $U \succ 0$ has $\det U = \det(I + Z^\dagger Z)^{-1/2} > 0$,
-    $|U, V\rangle = |Z\rangle$ with zero phase ambiguity. Uses a degeneracy-safe
+    $|U, V\rangle = |Z\rangle$ with no phase ambiguity. Uses a degeneracy-safe
     `custom_jvp` for $H^{-1/2}$ so `jax.grad` is exact and NaN-free even though
     $Z^{\mathsf{T}} Z^*$ always has Youla-degenerate eigenvalue pairs.
     """
@@ -1133,7 +1128,7 @@ def hfb_transition_covariance(tr: HFBTransition, *, tol: float | None = None) ->
 
 
 def hfb_transition(U_a: Array, V_a: Array, U_b: Array, V_b: Array) -> HFBTransition:
-    r"""Exact signed paired HFB transition `(S_ab, W^{(1)}_{ab}, ...)` via ONE `pfaffian.pf_and_adjugate` call.
+    r"""Exact signed paired HFB transition `(S_ab, W^{(1)}_{ab}, ...)` via a single `pfaffian.pf_and_adjugate` call.
 
     Forms the $2N \times 2N$ skew-symmetric Robledo matrix
 
@@ -1141,9 +1136,9 @@ def hfb_transition(U_a: Array, V_a: Array, U_b: Array, V_b: Array) -> HFBTransit
     \mathbb{M}_{ab} = \begin{pmatrix} U_b^\dagger V_b^* & -U_b^\dagger U_a \\ U_a^{\mathsf{T}} U_b^* & V_a^{\mathsf{T}} U_a \end{pmatrix},
     $$
 
-    evaluates $(\operatorname{Pf}(\mathbb{M}_{ab}), G(\mathbb{M}_{ab}))$ in a single
+    evaluates $(\mathrm{Pf}(\mathbb{M}_{ab}), G(\mathbb{M}_{ab}))$ in a single
     call to `pfaffian.pf_and_adjugate`, and returns exact signed
-    $S_{ab} = s_N |\det U_a|^{-1/2} |\det U_b|^{-1/2} \operatorname{Pf}(\mathbb{M}_{ab})$
+    $S_{ab} = s_N |\det U_a|^{-1/2} |\det U_b|^{-1/2} \mathrm{Pf}(\mathbb{M}_{ab})$
     with $s_N = (-1)^{N(N+1)/2}$, together with the exact division-free weighted
     Nambu contraction matrix $W^{(1)}_{ab} = \langle a | C C^\dagger | b \rangle$:
 
@@ -1151,7 +1146,7 @@ def hfb_transition(U_a: Array, V_a: Array, U_b: Array, V_b: Array) -> HFBTransit
     W^{(1)}_{ab} = \frac{s_N}{|\det U_a|^{1/2} |\det U_b|^{1/2}}
     \begin{pmatrix}
       -U_a G_{21} U_b^\dagger & -U_a G_{22} U_a^{\mathsf{T}} \\
-      -U_b^* G_{11} U_b^\dagger & \operatorname{Pf}(\mathbb{M}_{ab}) I_N - U_b^* G_{12} U_a^{\mathsf{T}}
+      -U_b^* G_{11} U_b^\dagger & \mathrm{Pf}(\mathbb{M}_{ab}) I_N - U_b^* G_{12} U_a^{\mathsf{T}}
     \end{pmatrix}.
     $$
 
@@ -1215,7 +1210,7 @@ def hfb_1body(tr: HFBTransition, H_bdg: Array) -> Array:
 
     $$
     \langle a | \tfrac{1}{2} C^\dagger H_{\mathrm{bdg}} C | b \rangle
-    = \tfrac{1}{2}\!\left(S_{ab} \operatorname{Tr}(H_{\mathrm{bdg}}) - \operatorname{Tr}(H_{\mathrm{bdg}} W^{(1)}_{ab})\right),
+    = \tfrac{1}{2}\!\left(S_{ab} \mathrm{Tr}(H_{\mathrm{bdg}}) - \mathrm{Tr}(H_{\mathrm{bdg}} W^{(1)}_{ab})\right),
     $$
 
     exact and smooth even at exact orthogonality ($S_{ab} = 0$).

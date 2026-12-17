@@ -7,7 +7,7 @@ Layer-1 variational state containers unifying bosonic (`BosonKet`) and fermionic
   with chunked/vectorized Hermitian Gram matrix $S_{ab} = \langle a | b \rangle$ and
   $O(M)$ incremental row overlaps.
 - **`GaussianMixture`**: convex density matrix $\rho = \sum_{a=1}^M p_a |\psi_a\rangle\langle\psi_a|$
-  with exact von Neumann entropy $-\operatorname{Tr}(G \log G)$ ($G_{ab} = \sqrt{p_a p_b} S_{ab}$)
+  with exact von Neumann entropy $-\mathrm{Tr}(G \log G)$ ($G_{ab} = \sqrt{p_a p_b} S_{ab}$)
   and exact Rényi-2 entropy $-\log \sum_{a,b} p_a p_b |S_{ab}|^2$.
 - **`SymmetryProjectedState`**: $O(Q)$ symmetry-projected pure state
   $\hat{P}_G |\psi\rangle = \sum_{q=1}^Q w_q \chi_q^* \hat{U}(g_q) |\psi\rangle$ with reusable
@@ -31,8 +31,10 @@ import jax.numpy as jnp
 from jax.scipy.linalg import solve_triangular
 import numpy as np
 
-from ..gaussian import fermions, overlap, transition
+from .._state import VariationalState
+from ..gaussian import bosons, fermions, overlap, transition
 from ..geometry import TangentGeometry, project_flow
+from ..geometry.manifolds import project_grassmann, project_hfb_uv, retract_hfb_uv
 from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
@@ -44,23 +46,39 @@ from .slater import SpinSlater
 # Internal PyTree & retraction utilities
 # ---------------------------------------------------------------------------
 
+_retract_hfb_uv = retract_hfb_uv
 
-def _retract_hfb_uv(U: Array, V: Array) -> tuple[Array, Array]:
-    r"""Polar retraction of `(U, V)` onto the unitary particle–hole symmetric Bogoliubov manifold.
 
-    Forms $W = \begin{pmatrix} U & V^* \\ V & U^* \end{pmatrix}$ and computes
-    $W_p = W (W^\dagger W)^{-1/2}$ via `transition._inv_sqrt_hermitian`, preserving
-    both unitarity $W_p^\dagger W_p = I_{2N}$ and $\tau_x W_p^* \tau_x = W_p$ on
-    arbitrary leading batch axes `(..., N, N)`.
-    """
-    n = U.shape[-1]
-    top = jnp.concatenate((U, V.conj()), axis=-1)
-    bot = jnp.concatenate((V, U.conj()), axis=-1)
-    W = jnp.concatenate((top, bot), axis=-2)
-    A = W.conj().mT @ W
-    A = 0.5 * (A + A.conj().mT)
-    Wp = W @ transition._inv_sqrt_hermitian(A)
-    return Wp[..., :n, :n], Wp[..., n:, :n]
+def _branch_riemannian_grad(branches: Any, grad: Any) -> Any:
+    """Delegate Riemannian gradient to `branches.riemannian_grad`, with SpinSlater Grassmann fallback."""
+    if (
+        isinstance(branches, SpinSlater)
+        and type(branches).riemannian_grad is VariationalState.riemannian_grad
+    ):
+        g_dn = (
+            grad.down.conj() if jnp.iscomplexobj(branches.down) else jnp.real(grad.down)
+        )
+        g_up = (
+            grad.up.conj() if jnp.iscomplexobj(branches.up) else jnp.real(grad.up)
+        )
+        return SpinSlater(
+            down=project_grassmann(branches.down, g_dn).astype(branches.down.dtype),
+            up=project_grassmann(branches.up, g_up).astype(branches.up.dtype),
+        )
+    return branches.riemannian_grad(grad)
+
+
+def _branch_transport(branches: Any, tangent: Any, to_branches: Any) -> Any:
+    """Delegate vector transport to `branches.transport`, with SpinSlater Grassmann fallback."""
+    if (
+        isinstance(branches, SpinSlater)
+        and type(branches).transport is VariationalState.transport
+    ):
+        return SpinSlater(
+            down=project_grassmann(to_branches.down, tangent.down).astype(to_branches.down.dtype),
+            up=project_grassmann(to_branches.up, tangent.up).astype(to_branches.up.dtype),
+        )
+    return branches.transport(tangent, to_branches)
 
 
 def _normalize_boson_ket(ket: BosonKet) -> BosonKet:
@@ -196,44 +214,8 @@ def _extract_pure_boson_lk(Gamma_b: Array) -> tuple[Array, Array, Array, Array]:
     return L, Linv, K, log_det_X
 
 
-def _pure_boson_cov_from_xk(X: Array, K: Array) -> Array:
-    r"""Construct exact pure bosonic covariance $\Gamma_b = \begin{pmatrix} X & X K \\ K X & X^{-1} + K X K \end{pmatrix}$."""
-    n = X.shape[-1]
-    X_sym = 0.5 * (X + X.mT)
-    K_sym = 0.5 * (K + K.mT)
-    L = jnp.linalg.cholesky(X_sym)
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
-    Linv = solve_triangular(L, eye, lower=True)
-    P = Linv.mT @ Linv
-    Y = X_sym @ K_sym
-    Z = P + K_sym @ Y
-    Z = 0.5 * (Z + Z.mT)
-    top = jnp.concatenate((X_sym, Y), axis=-1)
-    bot = jnp.concatenate((Y.mT, Z), axis=-1)
-    return jnp.concatenate((top, bot), axis=-2)
-
-
-def _retract_pure_boson_cov(Gamma_b: Array) -> Array:
-    r"""Project `(..., 2N, 2N)` covariance onto exact symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$.
-
-    Preserves the position-wavefunction width $A = X^{-1} - i K$ of `overlap._width` identically,
-    leaving all overlaps, matrix elements, and energies unchanged to machine precision.
-    """
-    n = Gamma_b.shape[-1] // 2
-    X = 0.5 * (Gamma_b[..., :n, :n] + Gamma_b[..., :n, :n].mT)
-    Y = Gamma_b[..., :n, n:]
-    L = jnp.linalg.cholesky(X)
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
-    Linv = solve_triangular(L, eye, lower=True)
-    P = Linv.mT @ Linv
-    K = P @ Y
-    K = 0.5 * (K + K.mT)
-    Y_p = X @ K
-    Z_p = P + K @ Y_p
-    Z_p = 0.5 * (Z_p + Z_p.mT)
-    top = jnp.concatenate((X, Y_p), axis=-1)
-    bot = jnp.concatenate((Y_p.mT, Z_p), axis=-1)
-    return jnp.concatenate((top, bot), axis=-2)
+_pure_boson_cov_from_xk = bosons.pure_covariance_from_xk
+_retract_pure_boson_cov = bosons.retract_pure_siegel
 
 
 def _fast_squeezed_overlap(
@@ -620,6 +602,7 @@ class SlaterKet(_EnergyState):
     orbitals: Array
     sector = "fermion"
     needs_retraction = True
+    _retract_ode_stages = False
     _uses_transition_contraction = True
 
     @property
@@ -655,6 +638,36 @@ class SlaterKet(_EnergyState):
         r"""Manifold retraction onto isometric orbital frames $U^\dagger U = I$."""
         return self.orthonormalize()
 
+    def retract_step(self, tangent: SlaterKet, step: float | Array) -> SlaterKet:
+        r"""QR retraction along tangent $U + \alpha\,\delta U$ onto isometric frames $U^\dagger U = I$."""
+        return SlaterKet(
+            orbitals=_qr_orthonormalize(self.orbitals + step * tangent.orbitals).astype(
+                self.orbitals.dtype
+            )
+        )
+
+    def riemannian_grad(self, euc_grad: SlaterKet) -> SlaterKet:
+        r"""Grassmann horizontal Riemannian gradient $G - U (U^\dagger G)$."""
+        U = self.orbitals
+        g_euc = euc_grad.orbitals.conj() if jnp.iscomplexobj(U) else jnp.real(euc_grad.orbitals)
+        return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
+
+    def transport(self, tangent: SlaterKet, to_state: SlaterKet) -> SlaterKet:
+        r"""Horizontal projection transport onto $T_{\mathrm{to\_state}}\mathrm{Gr}$."""
+        return SlaterKet(
+            orbitals=project_grassmann(to_state.orbitals, tangent.orbitals).astype(
+                to_state.orbitals.dtype
+            )
+        )
+
+    def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> SlaterKet:
+        r"""Manifold-retracted Gaussian or small Cayley unitary orbital perturbation."""
+        U = self.orbitals
+        if unitary:
+            Q = fermions.small_unitary_rotation(U.shape[-2], key, U.dtype, scale)
+            return SlaterKet(orbitals=_qr_orthonormalize((Q @ U).astype(U.dtype)))
+        return VariationalState.perturb(self, key, scale=scale)
+
     def overlap(self, other: SlaterKet) -> Array:
         r"""Exact signed overlap $\langle \mathrm{self} | \mathrm{other} \rangle = \det(U_a^\dagger U_b)$."""
         return transition.slater_transition(self.orbitals, other.orbitals).overlap
@@ -689,6 +702,7 @@ class HFBKet(_EnergyState):
     V: Array
     sector = "fermion"
     needs_retraction = True
+    _retract_ode_stages = False
     _uses_transition_contraction = True
 
     @property
@@ -720,8 +734,52 @@ class HFBKet(_EnergyState):
 
     def retract(self) -> HFBKet:
         r"""Polar retraction onto the unitary particle–hole symmetric Bogoliubov manifold."""
-        U_p, V_p = _retract_hfb_uv(self.U, self.V)
-        return HFBKet(U=U_p, V=V_p)
+        U_p, V_p = retract_hfb_uv(self.U, self.V)
+        return HFBKet(U=U_p.astype(self.U.dtype), V=V_p.astype(self.V.dtype))
+
+    def retract_step(self, tangent: HFBKet, step: float | Array) -> HFBKet:
+        r"""Polar retraction along $(U + \alpha\,\delta U, V + \alpha\,\delta V)$."""
+        U_p, V_p = retract_hfb_uv(self.U + step * tangent.U, self.V + step * tangent.V)
+        return HFBKet(U=U_p.astype(self.U.dtype), V=V_p.astype(self.V.dtype))
+
+    def riemannian_grad(self, euc_grad: HFBKet) -> HFBKet:
+        r"""Riemannian gradient projected onto the unitary particle–hole symmetric tangent space."""
+        gU = euc_grad.U.conj() if jnp.iscomplexobj(self.U) else jnp.real(euc_grad.U)
+        gV = euc_grad.V.conj() if jnp.iscomplexobj(self.V) else jnp.real(euc_grad.V)
+        pU, pV = project_hfb_uv(self.U, self.V, gU, gV)
+        return HFBKet(U=pU.astype(self.U.dtype), V=pV.astype(self.V.dtype))
+
+    def transport(self, tangent: HFBKet, to_state: HFBKet) -> HFBKet:
+        r"""Projective vector transport onto $T_{\mathrm{to\_state}} \mathcal{M}_{\mathrm{HFB}}$."""
+        pU, pV = project_hfb_uv(to_state.U, to_state.V, tangent.U, tangent.V)
+        return HFBKet(U=pU.astype(to_state.U.dtype), V=pV.astype(to_state.V.dtype))
+
+    def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> HFBKet:
+        r"""Manifold-retracted Gaussian or PH-even Bogoliubov Cayley rotation perturbation."""
+        if not unitary:
+            return VariationalState.perturb(self, key, scale=scale)
+        U, V = self.U, self.V
+        n = U.shape[-1]
+        dtype = U.dtype
+        rdtype = jnp.finfo(dtype).dtype
+        if jnp.iscomplexobj(U):
+            kr, ki = jax.random.split(key)
+            G = (
+                jax.random.normal(kr, (2 * n, 2 * n), dtype=rdtype)
+                + 1j * jax.random.normal(ki, (2 * n, 2 * n), dtype=rdtype)
+            ).astype(dtype)
+        else:
+            G = jax.random.normal(key, (2 * n, 2 * n), dtype=rdtype).astype(dtype)
+        Om = 0.5 * (G - G.conj().T)
+        Om = 0.5 * (Om + jnp.roll(Om.conj(), (n, n), axis=(-2, -1)))
+        norm_o = jnp.linalg.norm(Om)
+        safe_norm = jnp.where(norm_o > 0, norm_o, jnp.ones_like(norm_o))
+        Om = jnp.where(norm_o > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * Om, Om)
+        Q = fermions.cayley_unitary(Om, jnp.asarray(1.0, dtype=rdtype))
+        col = jnp.concatenate((U, V), axis=-2)
+        col_new = Q @ col
+        U_p, V_p = retract_hfb_uv(col_new[..., :n, :], col_new[..., n:, :])
+        return HFBKet(U=U_p.astype(U.dtype), V=V_p.astype(V.dtype))
 
     def overlap(self, other: HFBKet) -> Array:
         r"""Exact signed Robledo Pfaffian overlap $\langle \mathrm{self} | \mathrm{other} \rangle$."""
@@ -798,6 +856,7 @@ class GaussianSum(_EnergyState):
 
     coeffs: Array
     branches: Any
+    _retract_ode_stages = False
     _uses_transition_contraction = True
 
     @classmethod
@@ -829,7 +888,7 @@ class GaussianSum(_EnergyState):
         return branch_overlap(self.branches, jax.tree.map(lambda x: jnp.asarray(x)[None, ...], nb))
 
     def norm_squared(self, chunk_size: int | None = None) -> Array:
-        r"""Return squared norm $\langle \Psi | \Psi \rangle = \operatorname{Re}(c^\dagger S c)$."""
+        r"""Return squared norm $\langle \Psi | \Psi \rangle = \mathrm{Re}(c^\dagger S c)$."""
         S = self.gram_matrix(chunk_size=chunk_size)
         return jnp.real(jnp.vdot(self.coeffs, S @ self.coeffs))
 
@@ -895,17 +954,65 @@ class GaussianSum(_EnergyState):
         if isinstance(br, BosonGaussian):
             return GaussianSum(
                 coeffs=self.coeffs,
-                branches=BosonGaussian(br.Delta_R, _retract_pure_boson_cov(br.Gamma_b)),
+                branches=BosonGaussian(br.Delta_R, bosons.retract_pure_siegel(br.Gamma_b)),
             )
         if isinstance(br, BosonKet):
             if isinstance(br.state, Coherent):
                 return self
             if isinstance(br.state, BosonGaussian):
-                inner = BosonGaussian(br.state.Delta_R, _retract_pure_boson_cov(br.state.Gamma_b))
+                inner = BosonGaussian(
+                    br.state.Delta_R, bosons.retract_pure_siegel(br.state.Gamma_b)
+                )
                 return GaussianSum(coeffs=self.coeffs, branches=BosonKet(inner, br.phase))
         if hasattr(br, "retract"):
             return GaussianSum(coeffs=self.coeffs, branches=br.retract())
         return self
+
+    def retract_step(self, tangent: GaussianSum, step: float | Array) -> GaussianSum:
+        r"""Advance linear coefficients and retract branches along `tangent` by `step`."""
+        c_new = (self.coeffs + step * tangent.coeffs).astype(self.coeffs.dtype)
+        b_new = self.branches.retract_step(tangent.branches, step)
+        return GaussianSum(coeffs=c_new, branches=b_new)
+
+    def riemannian_grad(self, euc_grad: GaussianSum) -> GaussianSum:
+        r"""Product Riemannian gradient on linear coefficients and Gaussian branches."""
+        c_g = (
+            euc_grad.coeffs.conj()
+            if jnp.iscomplexobj(self.coeffs)
+            else jnp.real(euc_grad.coeffs)
+        ).astype(self.coeffs.dtype)
+        return GaussianSum(
+            coeffs=c_g, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
+        )
+
+    def transport(self, tangent: GaussianSum, to_state: GaussianSum) -> GaussianSum:
+        r"""Vector transport on linear coefficients and Gaussian branches."""
+        c_t = (
+            tangent.coeffs
+            if jnp.iscomplexobj(to_state.coeffs)
+            else jnp.real(tangent.coeffs)
+        ).astype(to_state.coeffs.dtype)
+        return GaussianSum(
+            coeffs=c_t,
+            branches=_branch_transport(self.branches, tangent.branches, to_state.branches),
+        )
+
+    def perturb(self, key: Array, scale: float = 0.25) -> GaussianSum:
+        r"""Perturb superposition coefficients and branches while staying on the branch manifold."""
+        kc, kb = jax.random.split(key)
+        if jnp.iscomplexobj(self.coeffs):
+            kr, ki = jax.random.split(kc)
+            rdtype = self.coeffs.real.dtype
+            dc = (
+                jax.random.normal(kr, self.coeffs.shape, dtype=rdtype)
+                + 1j * jax.random.normal(ki, self.coeffs.shape, dtype=rdtype)
+            ) * (scale / jnp.sqrt(2.0))
+        else:
+            dc = jax.random.normal(kc, self.coeffs.shape, dtype=self.coeffs.dtype) * scale
+        return GaussianSum(
+            coeffs=(self.coeffs + dc).astype(self.coeffs.dtype),
+            branches=self.branches.perturb(kb, scale=scale),
+        )
 
     def tangent_geometry(self) -> TangentGeometry:
         r"""Exact projective Kähler metric and symplectic form `(g, omega)` for bosonic `GaussianSum`.
@@ -919,7 +1026,7 @@ class GaussianSum(_EnergyState):
         return TangentGeometry(g=g_out, omega=w_out)
 
     def berry_connection(self) -> Array:
-        r"""Projective Berry connection $A_\mu = \operatorname{Im}\frac{\langle \Psi | \partial_\mu \Psi \rangle}{\langle \Psi | \Psi \rangle}$."""
+        r"""Projective Berry connection $A_\mu = \mathrm{Im}\,\frac{\langle \Psi | \partial_\mu \Psi \rangle}{\langle \Psi | \Psi \rangle}$."""
         O0, v, g, w, _, pb = _boson_gaussian_sum_qgt_and_chart(self)
         v_out, _, _ = _permute_to_real_chart(self, v, g, w, pb)
         return jnp.imag(v_out / O0)
@@ -964,12 +1071,13 @@ class GaussianMixture(_EnergyState):
     r"""Convex mixture of pure Gaussian states $\rho = \sum_{a=1}^M p_a |\psi_a\rangle\langle\psi_a|$.
 
     Stores unconstrained real `logits` of shape `(M,)` mapped to convex probabilities
-    $p = \operatorname{softmax}(\mathrm{logits})$, paired with a batched PyTree `branches`
+    $p = \mathrm{softmax}(\mathrm{logits})$, paired with a batched PyTree `branches`
     (leading axis `M`).
     """
 
     logits: Array
     branches: Any
+    _retract_ode_stages = False
     _uses_transition_contraction = True
 
     @classmethod
@@ -994,7 +1102,7 @@ class GaussianMixture(_EnergyState):
 
     @property
     def probabilities(self) -> Array:
-        r"""Normalized convex probabilities $p_a = \operatorname{softmax}(\mathrm{logits})_a$."""
+        r"""Normalized convex probabilities $p_a = \mathrm{softmax}(\mathrm{logits})_a$."""
         return jax.nn.softmax(self.logits)
 
     def branch(self, idx: int | Array) -> Any:
@@ -1007,11 +1115,11 @@ class GaussianMixture(_EnergyState):
         return 0.5 * (S + S.conj().mT)
 
     def entropy(self, chunk_size: int | None = None) -> Array:
-        r"""Exact von Neumann entropy $-\operatorname{Tr}(\rho \log \rho) = -\operatorname{Tr}(G \log G)$ in nats.
+        r"""Exact von Neumann entropy $-\mathrm{Tr}(\rho \log \rho) = -\mathrm{Tr}(G \log G)$ in nats.
 
         Uses the exact nonzero spectral equivalence between $\rho = A A^\dagger$ and
         the $M \times M$ weighted Gram matrix $G_{ab} = \sqrt{p_a p_b}\, S_{ab}$,
-        clipping eigenvalues cleanly at $10^{-15}$ for NaN-free autodiff.
+        clipping eigenvalues at $10^{-15}$ for NaN-free automatic differentiation.
         """
         p = self.probabilities
         sp = jnp.sqrt(p)
@@ -1024,7 +1132,7 @@ class GaussianMixture(_EnergyState):
         return -jnp.sum(jnp.where(evals > cut, evals * jnp.log(safe), jnp.zeros_like(evals)))
 
     def renyi2_entropy(self, chunk_size: int | None = None) -> Array:
-        r"""Exact Rényi-2 entropy $-\log \operatorname{Tr}(\rho^2) = -\log\sum_{a,b} p_a p_b |S_{ab}|^2$ in nats."""
+        r"""Exact Rényi-2 entropy $-\log \mathrm{Tr}(\rho^2) = -\log\sum_{a,b} p_a p_b |S_{ab}|^2$ in nats."""
         p = self.probabilities
         S = self.gram_matrix(chunk_size=chunk_size)
         abs2_S = S.real * S.real + S.imag * S.imag
@@ -1037,6 +1145,45 @@ class GaussianMixture(_EnergyState):
 
     def is_mixed_interior(self) -> Array:
         return jnp.asarray(self.n_branches > 1)
+
+    def retract(self) -> GaussianMixture:
+        r"""Shift-normalize softmax logits and retract branches onto their pure manifold."""
+        logits = (self.logits - jnp.max(self.logits)).astype(self.logits.dtype)
+        return GaussianMixture(logits=logits, branches=self.branches.retract())
+
+    def retract_step(self, tangent: GaussianMixture, step: float | Array) -> GaussianMixture:
+        r"""Advance shift-normalized logits and retract branches along `tangent` by `step`."""
+        nl = (self.logits + step * tangent.logits).astype(self.logits.dtype)
+        nl = nl - jnp.max(nl)
+        nb = self.branches.retract_step(tangent.branches, step)
+        return GaussianMixture(logits=nl, branches=nb)
+
+    def riemannian_grad(self, euc_grad: GaussianMixture) -> GaussianMixture:
+        r"""Sum-zero softmax logit gradient paired with branch Riemannian gradient."""
+        g_l = jnp.real(euc_grad.logits).astype(self.logits.dtype)
+        g_l = g_l - jnp.mean(g_l)
+        return GaussianMixture(
+            logits=g_l, branches=_branch_riemannian_grad(self.branches, euc_grad.branches)
+        )
+
+    def transport(self, tangent: GaussianMixture, to_state: GaussianMixture) -> GaussianMixture:
+        r"""Vector transport on centered logits and Gaussian branches."""
+        t_l = jnp.real(tangent.logits).astype(to_state.logits.dtype)
+        t_l = t_l - jnp.mean(t_l)
+        return GaussianMixture(
+            logits=t_l,
+            branches=_branch_transport(self.branches, tangent.branches, to_state.branches),
+        )
+
+    def perturb(self, key: Array, scale: float = 0.25) -> GaussianMixture:
+        r"""Perturb logits and branches while staying on the branch manifold."""
+        kl, kb = jax.random.split(key)
+        dl = jax.random.normal(kl, self.logits.shape, dtype=self.logits.dtype) * scale
+        nl = self.logits + dl
+        return GaussianMixture(
+            logits=(nl - jnp.max(nl)).astype(self.logits.dtype),
+            branches=self.branches.perturb(kb, scale=scale),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1092,7 +1239,7 @@ class SymmetryProjectedState(_EnergyState):
         )
 
     def norm_squared(self, chunk_size: int | None = None) -> Array:
-        r"""Return projected squared norm $\langle \psi | \hat{P}_G | \psi \rangle = \operatorname{Re}\sum_q \tilde{w}_q s_q$."""
+        r"""Return projected squared norm $\langle \psi | \hat{P}_G | \psi \rangle = \mathrm{Re}\,\sum_q \tilde{w}_q s_q$."""
         return jnp.real(jnp.sum(self.weights * self.overlaps(chunk_size=chunk_size)))
 
     def is_pure(self) -> Array:

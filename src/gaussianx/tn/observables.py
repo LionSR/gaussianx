@@ -4,7 +4,7 @@ Computes spin-resolved 1-RDMs ($\langle c_{i\sigma}^\dagger c_{j\sigma}\rangle$)
 density–density correlators ($\langle n_{i\sigma} n_{j\sigma'}\rangle$),
 bare $s$-wave and singlet-bond pairing matrices (`P_s_ij`, `P_bond`),
 exact MPO expectation values, and transition density–density time derivatives
-$2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$.
+$2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$.
 """
 
 from __future__ import annotations
@@ -386,7 +386,7 @@ def mps_density_density_time_derivative(
     mpo_cutoff: float = 1e-12,
     apply_max_bond: int = 256,
 ) -> Array:
-    r"""Compute exact real `(N, N)` matrix $2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$ via transition transfer sweep."""
+    r"""Compute exact real `(N, N)` matrix $2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$ via transition transfer sweep."""
     N = mps.L
     order = normalize_site_order(N, site_order)
 

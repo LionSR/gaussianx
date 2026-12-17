@@ -3,12 +3,12 @@ r"""Branch-cut-free bosonic number-twist and parity kernels (Bargmann–Husimi).
 Computes exact ordered twisted expectations
 
 $$
-\operatorname{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \beta_j n_j\right) L_1 \cdots L_k\right)
+\mathrm{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \beta_j n_j\right) L_1 \cdots L_k\right)
 $$
 
 for pure and thermal bosonic Gaussian states (gaussianx convention $[x, p] = 2i$,
 blocked $(x, p)$ order) via `overlap.continuous_logdet` on the complex symmetric
-Bargmann matrix with $\operatorname{Re}(K) \succ 0$. Avoids the $\mathrm{Sp}(2N)/\mathrm{Mp}(2N)$
+Bargmann matrix with $\mathrm{Re}(K) \succ 0$. Avoids the $\mathrm{Sp}(2N)/\mathrm{Mp}(2N)$
 polar branch cut completely, remains smooth through $\boldsymbol{\beta} = \mathbf{0}$
 (with `expm1` cancellation control), and provides a purely real Cholesky fast path for
 partial-mode parity $\beta_S = \pi$.
@@ -143,7 +143,7 @@ def boson_twisted_expect(
     active: Array | tuple[int, ...] | list[int] | None = None,
     metaplectic_zpe: bool = False,
 ) -> Array:
-    r"""Return $\operatorname{Tr}\!\big(\rho_G \exp(i \sum_j \beta_j n_j)\, L_1 \cdots L_k\big)$ for pure or thermal bosonic Gaussian $\rho_G$.
+    r"""Return $\mathrm{Tr}\!\big(\rho_G \exp(i \sum_j \beta_j n_j)\, L_1 \cdots L_k\big)$ for pure or thermal bosonic Gaussian $\rho_G$.
 
     Parameters
     ----------
@@ -177,7 +177,7 @@ def boson_parity_moments(
 ) -> Array:
     r"""Pure-real SPD Cholesky fast path for partial-mode boson parity $\beta_S = \pi$ (`1905.09615`).
 
-    Computes $\operatorname{Tr}\!\big(\rho_G \exp(i\pi \sum_{j \in S} n_j)\, L_1 \cdots L_k\big)$
+    Computes $\mathrm{Tr}\!\big(\rho_G \exp(i\pi \sum_{j \in S} n_j)\, L_1 \cdots L_k\big)$
     without complex Cholesky or determinants whenever `rows` is real or `None`.
     For $S$ equal to all modes, $\exp(i\pi \sum_j n_j) = (-1)^{N_{\mathrm{tot}}}$
     has real SPD kernel $\Gamma_b$, simplifying to the exact Wigner value at the origin.

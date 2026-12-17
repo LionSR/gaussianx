@@ -9,7 +9,7 @@ $$
 |3\rangle = c_\uparrow^\dagger c_\downarrow^\dagger|0\rangle,
 $$
 
-with local parity $F = (-1)^{n_\uparrow + n_\downarrow} = \operatorname{diag}(1, -1, -1, 1)$
+with local parity $F = (-1)^{n_\uparrow + n_\downarrow} = \mathrm{diag}(1, -1, -1, 1)$
 and exact Jordan–Wigner hopping endpoints $c_\sigma^\dagger F$ and $F c_\sigma$.
 `quimb` is imported lazily inside functions so importing `gaussianx` never loads
 optional tensor-network dependencies.
@@ -297,7 +297,7 @@ def build_effective_hubbard_mpo(
 
     Uses a 4-dimensional site basis and finite-state-automaton (FSM) construction:
 
-    1. All single-site diagonal terms ($E_0$, $\operatorname{Re} t_{aa}$, $h_{n,a}$,
+    1. All single-site diagonal terms ($E_0$, $\mathrm{Re}\, t_{aa}$, $h_{n,a}$,
        $U_a n_{a\downarrow} n_{a\uparrow}$, $\frac{1}{2} V_{aa} n_a^2$, and single-site
        penalty shifts) sit in the `start -> end` block at zero bond cost.
     2. Full symmetric $V_{nn}$ is eigendecomposed *without* zeroing its diagonal to

@@ -1,9 +1,10 @@
-"""Checked stationary roots of the checkerboard chart and their order labels.
+"""Verified stationary roots of the checkerboard chart and their order labels.
 
-Continuation for two_sublattice: a matrix-free Newton search with exact
-derivatives of the equations, then an independent test of the raw residual.
-A root is a stationary point. It is neither a minimum nor a selected phase.
-Use x64 on CPU. Fillings are per spin and energies per site.
+Provides branch continuation for `two_sublattice` using a matrix-free Newton
+search with exact derivatives, followed by an independent check of the raw
+residual. Returned roots are stationary points whose local stability and
+thermodynamic phase selection must be assessed separately. Use `x64` on CPU;
+fillings are per spin and energies are per site.
 """
 
 from fractions import Fraction
@@ -59,14 +60,16 @@ def root(
     raw_atol: float = 1e-9,
     max_steps: int = 35,
 ) -> tuple[Root, dict[str, float]]:
-    r"""Continue `(state, mu)` to a root with one scalar coordinate held at `target`.
+    r"""Continue `(state, mu)` to a stationary root with one scalar coordinate held at `target`.
 
-    The coordinate is `'filling'`, the signed staggered density `'rho_s'`, or
-    `'mu'`. All fields and $\mu$ are free; no external source is applied. Require
-    the preconditioned equations within `atol`, the raw Bloch field and
-    $\lambda$-gradient residual within `raw_atol`, the coordinate within `atol` and, at
-    $T = 0$, a nonzero gap. Return the root and its measurements, with the
-    number of Newton steps as `'steps'`. A failed search or check raises.
+    The constrained coordinate may be `'filling'`, the signed staggered density
+    `'rho_s'`, or `'mu'`. All fields and $\mu$ vary freely with no external
+    source applied. Convergence requires the preconditioned residual and the
+    coordinate error to lie within `atol`, the raw Bloch-field and
+    $\lambda$-gradient residual to lie within `raw_atol`, and (at $T = 0$) the
+    fermion gap to exceed `raw_atol`. Returns `(root, measurements)` with the
+    Newton iteration count stored under `'steps'`, and raises `RuntimeError` if
+    the search or any validity check fails.
     """
     x, steps = solvers.root(
         _EQUATIONS[coordinate], x, model, T, target, atol=atol, max_steps=max_steps
@@ -84,10 +87,11 @@ def root(
 
 
 def order(row: dict[str, float], tol: float = 1e-7) -> str:
-    r"""Label measurements `'normal'`, `'SC'`, `'CDW'`, or `'mixed'` by nonzero orders.
+    r"""Classify a stationary point as `'normal'`, `'SC'`, `'CDW'`, or `'mixed'` from its order parameters.
 
-    Charge order means $|\rho_s| > \text{tol}$ and pairing $|\Delta_0| > \text{tol}$. The label
-    describes one stationary point; it does not select a thermodynamic phase.
+    Charge order corresponds to $|\rho_s| > \text{tol}$ and pairing to
+    $|\Delta_0| > \text{tol}$. This classification applies to the given
+    stationary point independently of thermodynamic phase stability.
     """
     charge = abs(row["rho_s"]) > tol
     paired = abs(row["Delta_0"]) > tol
@@ -98,11 +102,11 @@ def order(row: dict[str, float], tol: float = 1e-7) -> str:
 def warm_start(
     state: two.State, model: Model, T: float, mu: float, steps: int = 100
 ) -> two.State:
-    r"""Apply damped field updates at fixed $\mu$, as a warm start only.
+    r"""Apply damped field updates at fixed $\mu$ to generate a warm start.
 
-    Unlike a root search this moves away from an unstable symmetric point,
-    so it also probes whether a small seeded order grows or decays. The
-    result is generally not stationary: follow it with `root`.
+    Because fixed-point iteration moves away from unstable symmetric points,
+    it also tests whether a small seeded order grows or decays. Pass the
+    returned state to `root` to converge to a stationary point.
     """
     return dynamics.fixed_point(two.correction, state, 0.6, 0.0, steps, model, T, mu)[0]
 
@@ -119,15 +123,16 @@ def follow(
     max_jump: float = 0.05,
     halvings: int = 6,
 ) -> tuple[Root, Model, dict[str, float]]:
-    r"""Continue a root along the straight segment to coupling and temperature `to`.
+    r"""Continue a stationary root along the straight segment to coupling and temperature `to`.
 
-    Start from a root of `model` at $T$ and take substeps no longer than
-    `step` in $(g, T)$. Shift the trial $\mu$ by the change of $-2g^2/\omega_b$. Halve a
-    substep when the search fails or an order in `ORDERS` moves by more than
-    `max_jump`, at most `halvings` times. At the smallest substep a failed
-    search raises, but a converged jump is accepted: the family has ended or
-    merged, and the returned measurements show which root was reached.
-    Return the root, the model at the final coupling, and its measurements.
+    Starting from a root of `model` at temperature $T$, advances in substeps of
+    at most `step` in $(g, T)$, shifting the trial $\mu$ by the change in
+    $-2g^2/\omega_b$. A substep is halved (up to `halvings` times) whenever
+    `root` fails or any order in `ORDERS` changes by more than `max_jump`. At
+    the minimum substep size, a failed solve raises `RuntimeError`, whereas a
+    converged jump is accepted (indicating that the branch has ended or merged,
+    with the returned measurements identifying the reached root). Returns the
+    final root, the updated `model`, and its measurements.
     """
     start = model.g, T
     pieces = max(

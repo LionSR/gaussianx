@@ -2,19 +2,19 @@ r"""$\mathcal{O}(N)$ 3-moment pure and thermal Woodbury resolvent and BdG Lanczo
 
 Linearizes the real-space Bose–Hubbard Gaussian TDVP equations around any homogeneous
 $d$-dimensional `BlochBosonGaussian` state (pure $T = 0$ or thermal $T > 0$, superfluid or
-normal phase) in a fixed momentum sector $k$ without ever forming an $N \times N$ matrix.
+normal phase) in a fixed momentum sector $k$ without forming an $N \times N$ matrix.
 
-Key unification:
+Formulation:
 
-- Symplectic diagonalization $S_p = \operatorname{diag}(s_p, s_p^{-1})$ ($s_p = u_p + v_p$)
+- Symplectic diagonalization $S_p = \mathrm{diag}(s_p, s_p^{-1})$ ($s_p = u_p + v_p$)
   and unitary rotation $W = \tfrac{1}{\sqrt{2}}\begin{pmatrix} 1 & 1 \\ -i & i \end{pmatrix}$
   decouple the four covariance channels at every momentum pair $(p, k - p)$ into both
   pair-creation poles $\pm(E_p + E_{k-p})$ (weight $\nu_p + \nu_{k-p}$) and thermal Landau
   scattering poles $\pm(E_p - E_{k-p})$ (weight $\nu_{k-p} - \nu_p$, vanishing identically
   at $T = 0$).
 - Eliminating the three local onsite interaction moments $(\bar{V}_{xx}, \bar{V}_{pp}, \bar{V}_{xp})$
-  together with the two condensate quadratures $(u_x, u_p)$ produces one $5 \times 5$ augmented
-  linear system with zero spurious bare-condensate poles and strictly $\mathcal{O}(N)$ time and memory.
+  together with the two condensate quadratures $(u_x, u_p)$ produces a $5 \times 5$ augmented
+  linear system free of spurious bare-condensate poles in $\mathcal{O}(N)$ time and memory.
 """
 
 from dataclasses import dataclass
@@ -379,7 +379,7 @@ def bh_secular_det(
     *,
     is_pure: bool | None = None,
 ) -> Array:
-    r"""Pure-JAX jitted real secular determinant $\operatorname{Re} \det M_k(\omega)$."""
+    r"""JIT-compiled real secular determinant $\mathrm{Re}\, \det M_k(\omega)$."""
     k_tuple = _normalize_k(k, state.shape)
     pure_flag = bool(state.is_pure()) if is_pure is None else bool(is_pure)
     sector_args = _prep_sector_args(state, U, k_tuple)
@@ -392,7 +392,7 @@ def bh_secular_det(
 def _refine_bracket(
     sector_args, lo: float, hi: float, flo: float, fhi: float, tol: float, *, is_pure: bool
 ) -> float:
-    r"""Pure-JAX Chandrupatla root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$."""
+    r"""JAX Chandrupatla root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$."""
     if flo == 0.0:
         return lo
     if fhi == 0.0:
@@ -452,9 +452,8 @@ def bh_isolated_modes(
 ) -> dict[str, float | None]:
     r"""Find isolated collective modes of $\det M_k(\omega) = 0$ below and above the two-particle continuum.
 
-    Uses the exact $5 \times 5$ augmented secular matrix (`bh_secular_matrix`, zero bare condensate
-    poles) via $\mathcal{O}(N)$ bracketed root search — millisecond runtime even in 3D at
-    $41^3 = 68{,}921$ sites.
+    Uses the $5 \times 5$ augmented secular matrix (`bh_secular_matrix`, free of
+    bare-condensate poles) with an $\mathcal{O}(N)$ bracketed root search.
 
     Returns a dict with:
 
@@ -882,7 +881,7 @@ def _krylov_eigh(K_op, h_op, v0: Array, max_iter: int) -> tuple[Array, Array, Ar
 
 
 def _krylov_time_coeffs(n0: Array, w: Array, Uv: Array, dts: Array) -> Array:
-    """Return real Krylov expansion coefficients $C(t) = n_0 \\operatorname{Re}[U e^{-i \\omega t} U_{0,:}^\\dagger]$."""
+    """Return real Krylov expansion coefficients $C(t) = n_0 \\mathrm{Re}[U e^{-i \\omega t} U_{0,:}^\\dagger]$."""
     phases = jnp.exp(-1j * jnp.outer(w, dts)) * jnp.conj(Uv[0, :])[:, None]
     return n0 * (Uv @ phases).real
 
@@ -898,8 +897,8 @@ def bh_bdg_lanczos(
 ) -> dict[str, Array]:
     r"""Matrix-free $\mathcal{O}(N)$ $g$-skew BdG Lanczos in momentum sector $k$ via `geometry.krylov.g_skew_tridiagonal`.
 
-    Computes the pure-state physical tangent-space action ($g = 2\operatorname{Re}\langle V \mid V \rangle$,
-    $\omega = 2\operatorname{Im}\langle V \mid V \rangle$, $h = -\omega K_k$) without assembling any
+    Computes the pure-state physical tangent-space action ($g = 2\mathrm{Re}\,\langle V \mid V \rangle$,
+    $\omega = 2\mathrm{Im}\,\langle V \mid V \rangle$, $h = -\omega K_k$) without assembling any
     $N \times N$ matrix, yielding Lanczos Ritz excitation frequencies (`frequencies`) and
     spectral weights (`weights`) for `probe` (for Beliaev damping / continuum spectral functions
     as in 1907.04837 Fig. 8).
@@ -958,9 +957,9 @@ def bh_beliaev_survival(
     $$
 
     in the exact $K_k$-invariant Hermitian Hessian inner product $h = -\omega K_k$ (Eq. (F16)).
-    Uses `geometry.krylov.g_skew_tridiagonal` in $\mathcal{O}(N)$ memory — single-shot when
-    `t_max` fits inside the Krylov horizon (or `steps` spans the sector), and automatic Krylov
-    substepping (`dt_safe`) for long times such as $t \in [0, 500]$ to maintain $< 10^{-12}$ accuracy.
+    Uses `geometry.krylov.g_skew_tridiagonal` in $\mathcal{O}(N)$ memory: single-shot
+    evaluation when `t_max` lies within the Krylov horizon (or `steps` spans the sector),
+    and automatic Krylov substepping (`dt_safe`) at longer times to maintain $< 10^{-12}$ accuracy.
     """
     if not bool(state.is_pure()):
         raise ValueError("bh_beliaev_survival requires a pure (T = 0) BlochBosonGaussian state.")

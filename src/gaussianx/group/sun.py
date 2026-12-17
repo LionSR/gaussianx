@@ -22,7 +22,7 @@ def sud_single_site_twisted(
     lam: Array | None = None,
     op_mat: Array | None = None,
 ) -> Array:
-    r"""Exact single-site expectation $\operatorname{Tr}\!\bigl(\rho_{\mathrm{ref}} \exp(i \sum_p \theta_p |p\rangle\langle p|)\, O\bigr)$ for $\mathrm{SU}(d)$.
+    r"""Exact single-site expectation $\mathrm{Tr}\!\bigl(\rho_{\mathrm{ref}} \exp(i \sum_p \theta_p |p\rangle\langle p|)\, O\bigr)$ for $\mathrm{SU}(d)$.
 
     Parameters
     ----------

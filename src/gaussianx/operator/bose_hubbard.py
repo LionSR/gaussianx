@@ -16,9 +16,9 @@ def hopping_to_h0(t_mat: Array) -> Array:
     In gaussianx conventions ($x = b + b^\dagger$, $p = i(b^\dagger - b)$, $R = (x, p)^T$),
 
     $$
-    \sum_{ij} t_{ij}\, b_i^\dagger b_j = \tfrac{1}{4} R^T h_0 R - \tfrac{1}{2} \operatorname{tr}(t),
+    \sum_{ij} t_{ij}\, b_i^\dagger b_j = \tfrac{1}{4} R^T h_0 R - \tfrac{1}{2} \mathrm{tr}(t),
     \qquad
-    h_0 = \begin{pmatrix} \operatorname{Re} t & -\operatorname{Im} t \\ \operatorname{Im} t & \operatorname{Re} t \end{pmatrix}.
+    h_0 = \begin{pmatrix} \mathrm{Re}\, t & -\mathrm{Im}\, t \\ \mathrm{Im}\, t & \mathrm{Re}\, t \end{pmatrix}.
     $$
     """
     t_R = jnp.real(t_mat)
@@ -27,7 +27,7 @@ def hopping_to_h0(t_mat: Array) -> Array:
 
 
 def local_moments(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array, Array, Array]:
-    r"""Return onsite Gaussian moments $(|\alpha_i|^2, n_i, \operatorname{Re}\kappa_i, \operatorname{Im}\kappa_i)$ in $\mathcal{O}(N)$.
+    r"""Return onsite Gaussian moments $(|\alpha_i|^2, n_i, \mathrm{Re}\,\kappa_i, \mathrm{Im}\,\kappa_i)$ in $\mathcal{O}(N)$.
 
     Here $\alpha_i = \langle b_i \rangle$, $n_i = \langle b_i^\dagger b_i \rangle$, and
     $\kappa_i = \langle b_i b_i \rangle$, valid for both pure and thermal states.
@@ -95,7 +95,7 @@ class BoseHubbard:
         return (E_quad + E_int).real
 
     def fields(self, state) -> tuple[Array, Array]:
-        r"""Exact AD-free analytic fields $(h_\Delta, h_b) = (2\,\partial E/\partial \Delta_R,\, 4\,\operatorname{sym}\,\partial E/\partial \Gamma_b)$."""
+        r"""Exact AD-free analytic fields $(h_\Delta, h_b) = (2\,\partial E/\partial \Delta_R,\, 4\,\mathrm{sym}\,\partial E/\partial \Gamma_b)$."""
         Delta_R, Gamma_b = state.Delta_R, state.Gamma_b
         N = self.t.shape[0]
         U_arr = jnp.broadcast_to(jnp.asarray(self.U), (N,))

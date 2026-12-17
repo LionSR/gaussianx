@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.geometry import spin_cartan
 from gaussianx.geometry.projection import entropy_velocity
 from gaussianx.geometry.tangent import masked_symplectic_solve
@@ -35,11 +36,6 @@ def _kron_all(mats):
     for m in mats:
         out = np.kron(out, m)
     return out
-
-
-def _expm_herm(H, scale=1.0):
-    w, V = np.linalg.eigh(0.5 * (H + H.conj().T))
-    return (V * np.exp(scale * w)[None, :]) @ V.conj().T
 
 
 def _rand_su_d(rng, N, d):
@@ -145,9 +141,15 @@ def test_group_su2_su3_cluster_and_study_b():
     # 1. SU(2)^N (S=1/2 AND S=1) pure + thermal + 1/S mobility check on SpinCoherent!
     for S in (0.5, 1.0):
         N = 3
-        d = int(round(2 * S + 1))
-        Sx, Sy, Sz, _, _ = [np.asarray(x) for x in su2.spin_matrices(S)]
-        op_map = {"x": Sx, "y": Sy, "z": Sz}
+        sp_s = fock.SpinFock(N, spin=S)
+        d = sp_s.local_dim
+        sx_s, sy_s, sz_s = sp_s.spin_ops(pauli=False)
+        op_map = {
+            "x": [np.asarray(x) for x in sx_s],
+            "y": [np.asarray(x) for x in sy_s],
+            "z": [np.asarray(x) for x in sz_s],
+        }
+        Sx, Sy, Sz = [np.asarray(x) for x in sp_s.local_spin_ops(pauli=False)]
         u1 = _rand_su_d(rng, N, 2)
         u2 = _rand_su_d(rng, N, 2)
         M_raw = rng.normal(scale=0.6, size=(N, N))
@@ -155,8 +157,8 @@ def test_group_su2_su3_cluster_and_study_b():
 
         U1_ed = _kron_all([np.asarray(su2.su2_to_spin_S(jnp.asarray(u1[k]), S)) for k in range(N)])
         U2_ed = _kron_all([np.asarray(su2.su2_to_spin_S(jnp.asarray(u2[k]), S)) for k in range(N)])
-        Sz_ed = [_kron_all([Sz if j == k else np.eye(d) for j in range(N)]) for k in range(N)]
-        V_ed = _expm_herm(sum(M[j, k] * (Sz_ed[j] @ Sz_ed[k]) for j in range(N) for k in range(N)), -0.5j)
+        Sz_ed = op_map["z"]
+        V_ed = np.asarray(fock.expm_herm(sum(M[j, k] * (Sz_ed[j] @ Sz_ed[k]) for j in range(N) for k in range(N)), -0.5j))
         U_tot = U1_ed @ V_ed @ U2_ed
 
         cartan = CartanPhase(jnp.asarray(M), outer=LocalRotation(jnp.asarray(u1), group="su2"))
@@ -167,19 +169,17 @@ def test_group_su2_su3_cluster_and_study_b():
                 psi = U_tot @ _kron_all([ket0[:, None] for _ in range(N)])[:, 0]
                 rho_ed = np.outer(psi, psi.conj())
             else:
-                r0 = [_expm_herm(Sz, lam[k]) for k in range(N)]
+                r0 = [np.asarray(fock.expm_herm(Sz, lam[k])) for k in range(N)]
                 r0 = [r / np.trace(r) for r in r0]
                 rho_ed = U_tot @ _kron_all(r0) @ U_tot.conj().T
                 # Check exact Cartan–Gibbs entropy
-                ev = np.linalg.eigvalsh(0.5 * (rho_ed + rho_ed.conj().T))
-                S_ed = float(-np.sum(ev[ev > 1e-15] * np.log(ev[ev > 1e-15])))
-                np.testing.assert_allclose(su2.su2_entropy(S, jnp.asarray(lam)), S_ed, rtol=1e-12)
+                np.testing.assert_allclose(su2.su2_entropy(S, jnp.asarray(lam)), fock.vn_entropy(rho_ed), rtol=1e-12)
 
             lam_j = None if lam is None else jnp.asarray(lam)
             for ops in (((0, "x"),), ((1, "y"), (2, "z")), ((0, "x"), (0, "y"))):
                 O_ed = np.eye(d**N, dtype=np.complex128)
                 for site, name in ops:
-                    O_ed = O_ed @ _kron_all([op_map[name] if j == site else np.eye(d) for j in range(N)])
+                    O_ed = O_ed @ op_map[name][site]
                 pred = cartan.expect_su2(jnp.asarray(u2), ops, S=S, lam=lam_j)
                 np.testing.assert_allclose(pred, np.trace(rho_ed @ O_ed), rtol=1e-12, atol=1e-12)
 
@@ -194,32 +194,24 @@ def test_group_su2_su3_cluster_and_study_b():
 
     # 2. SU(3)^N fundamental pure + thermal + exact entropy vs dense 9x9 ED.
     N_su3, d_su3 = 2, 3
+    sp_su3 = fock.SpinFock(N_su3, local_dim=d_su3)
     u1_3 = _rand_su_d(rng, N_su3, d_su3)
     u2_3 = _rand_su_d(rng, N_su3, d_su3)
     M3 = rng.normal(scale=0.5, size=(N_su3 * d_su3, N_su3 * d_su3))
     M3 = 0.5 * (M3 + M3.T)
     lam3 = rng.normal(scale=0.7, size=(N_su3, d_su3))
-    P_ed = []
-    for k in range(N_su3):
-        for p in range(d_su3):
-            Pp = np.zeros((d_su3, d_su3), dtype=np.complex128)
-            Pp[p, p] = 1.0
-            P_ed.append(_kron_all([Pp if j == k else np.eye(d_su3) for j in range(N_su3)]))
-    V3_ed = _expm_herm(sum(M3[a, b] * (P_ed[a] @ P_ed[b]) for a in range(6) for b in range(6)), -0.5j)
-    U3_tot = _kron_all(u1_3) @ V3_ed @ _kron_all(u2_3)
-    r0_3 = [np.diag(np.exp(lam3[k] - np.max(lam3[k])) / np.sum(np.exp(lam3[k] - np.max(lam3[k])))) for k in range(N_su3)]
-    rho3_ed = U3_tot @ _kron_all(r0_3) @ U3_tot.conj().T
-    b_op = np.array([[0, 1, 0], [0, 0, math.sqrt(2)], [0, 0, 0]], dtype=np.complex128)
     cartan_3 = CartanPhase(jnp.asarray(M3), outer=LocalRotation(jnp.asarray(u1_3), group="sun"))
+    st_su3 = NonGaussian(SUnCoherent(jnp.asarray(u2_3), jnp.asarray(lam3)), cartan_3)
+    rho3_ed = np.asarray(fock.density_matrix(st_su3, sp_su3))
+    b_op = np.array([[0, 1, 0], [0, 0, math.sqrt(2)], [0, 0, 0]], dtype=np.complex128)
     pred_3 = cartan_3.expect_sun(jnp.asarray(u2_3), (0, 1), (jnp.asarray(b_op.conj().T), jnp.asarray(b_op)), lam=jnp.asarray(lam3))
     np.testing.assert_allclose(pred_3, np.trace(rho3_ed @ np.kron(b_op.conj().T, b_op)), rtol=1e-12, atol=1e-13)
-    ev3 = np.linalg.eigvalsh(0.5 * (rho3_ed + rho3_ed.conj().T))
-    S3_ed = float(-np.sum(ev3[ev3 > 1e-15] * np.log(ev3[ev3 > 1e-15])))
-    np.testing.assert_allclose(SUnCoherent(jnp.asarray(u2_3), jnp.asarray(lam3)).entropy(), S3_ed, rtol=1e-12)
+    np.testing.assert_allclose(SUnCoherent(jnp.asarray(u2_3), jnp.asarray(lam3)).entropy(), fock.vn_entropy(rho3_ed), rtol=1e-12)
 
     # 3. PRD Study B: 2×2 matrix ({Local TFIM, Disordered QSK} × {Product, Cartan})
     #    PLUS entangled pair-product ClusterState with spectator rotation & cross-pair XXZ exchange!
     N_b = 4
+    sp_4 = fock.SpinFock(N_b, spin=0.5)
     H_local = SpinHamiltonian.tfim_chain(N_b, J=0.9, g=1.1, h_z=0.25)
     J_dis = rng.normal(scale=0.5, size=(N_b, N_b))
     J_dis = 0.5 * (J_dis + J_dis.T)
@@ -236,34 +228,13 @@ def test_group_su2_su3_cluster_and_study_b():
     st_prod = SpinCoherent(jnp.asarray(q_in), spin=0.5)
     st_cart = NonGaussian(st_prod, CartanPhase(jnp.asarray(M_b), outer=LocalRotation(jnp.asarray(q_out), group="su2")))
 
-    # Build exact dense 16x16 Hamiltonians and states for all 4 Study B cells:
-    def dense_H(H_op):
-        mat = np.zeros((1 << N_b, 1 << N_b), dtype=np.complex128)
-        for i in range(N_b):
-            for a in range(3):
-                mat -= float(H_op.h[i, a]) * _kron_all([PAULIS[a] if k == i else I2 for k in range(N_b)])
-            for j in range(i + 1, N_b):
-                for a in range(3):
-                    for b in range(3):
-                        c_ij = float(H_op.J[i, j, a, b])
-                        if c_ij != 0.0:
-                            mat -= c_ij * _kron_all(
-                                [PAULIS[a] if k == i else (PAULIS[b] if k == j else I2) for k in range(N_b)]
-                            )
-        return mat
-
-    u_in_ed = [np.asarray(su2.quat_to_su2(jnp.asarray(q_in[k]))) for k in range(N_b)]
-    u_out_ed = [np.asarray(su2.quat_to_su2(jnp.asarray(q_out[k]))) for k in range(N_b)]
-    ket_dn = np.array([0.0, 1.0], dtype=np.complex128)
-    psi_prod_ed = _kron_all([u_in_ed[k] @ ket_dn for k in range(N_b)]).ravel()
-    Z4 = _z_eigs(N_b)
-    V4_diag = np.exp(-0.125j * np.einsum("sp,pq,sq->s", Z4, M_b, Z4))
-    psi_cart_ed = _kron_all(u_out_ed) @ (V4_diag * psi_prod_ed)
+    psi_prod_ed = fock.state_vector(st_prod, sp_4)
+    psi_cart_ed = fock.state_vector(st_cart, sp_4)
 
     for H_op in (H_local, H_dis):
-        Hd = dense_H(H_op)
-        np.testing.assert_allclose(_eval_spin_energy(H_op, st_prod), np.vdot(psi_prod_ed, Hd @ psi_prod_ed).real, rtol=1e-12, atol=1e-13)
-        np.testing.assert_allclose(_eval_spin_energy(H_op, st_cart), np.vdot(psi_cart_ed, Hd @ psi_cart_ed).real, rtol=1e-12, atol=1e-13)
+        Hd = fock.compile_operator(H_op, sp_4)
+        np.testing.assert_allclose(_eval_spin_energy(H_op, st_prod), fock.expect(Hd, psi_prod_ed).real, rtol=1e-12, atol=1e-13)
+        np.testing.assert_allclose(_eval_spin_energy(H_op, st_cart), fock.expect(Hd, psi_cart_ed).real, rtol=1e-12, atol=1e-13)
 
     # Entangled pair-product ClusterState (2 pairs of 2 spins = 4 spins) + spectator rotation + cross-pair XXZ exchange!
     psi_pairs = rng.normal(size=(2, 4)) + 1j * rng.normal(size=(2, 4))
@@ -279,9 +250,10 @@ def test_group_su2_su3_cluster_and_study_b():
     J_xy = 0.5 * (J_xy + J_xy.T)
     np.fill_diagonal(J_xy, 0.0)
     H_xxz = SpinHamiltonian.xxz_exchange(jnp.asarray(J_xy), jnp.asarray(J_dis), h=jnp.asarray(rng.normal(scale=0.3, size=(N_b, 3))))
-    psi_cl_ed = _kron_all(u_outer_cl) @ (V4_diag * np.kron(psi_pairs[0], psi_pairs[1]))
+    sp_cl = fock.SpinFock(2, local_dim=4, charges=charges)
+    psi_cl_ed = fock.state_vector(cl_state, sp_cl)
     np.testing.assert_allclose(
-        H_xxz.energy(cl_state), np.vdot(psi_cl_ed, dense_H(H_xxz) @ psi_cl_ed).real, rtol=1e-12, atol=1e-13
+        H_xxz.energy(cl_state), fock.expect(fock.compile_operator(H_xxz, sp_4), psi_cl_ed).real, rtol=1e-12, atol=1e-13
     )
 
 
@@ -325,13 +297,7 @@ def test_qsk_chart_b_schur_presymplectic_near_cz_and_vjp():
 
         # 1. Energy & automatic Chart B gradient via _q_products custom_vjp vs exact dense ED!
         psi_ed, V_ed, g_ed, w_ed, (p_idx, q_idx) = _dense_chart_b_tangents(phi, w, M)
-        Z = _z_eigs(N)
-        diag_H = -0.5 * np.einsum("sp,pq,sq->s", Z, J, Z) - Z @ h_z
-        H_mat = np.diag(diag_H.astype(np.complex128))
-        for n in range(N):
-            stride = 1 << (N - 1 - n)
-            idx_s = np.arange(1 << N)
-            H_mat[idx_s, idx_s ^ stride] -= 0.9
+        H_mat = np.asarray(fock.to_dense(H_op, fock.SpinFock(N, spin=0.5)))
 
         E_ed = float(np.vdot(psi_ed, H_mat @ psi_ed).real)
         dE_ed = 2.0 * (V_ed.conj().T @ (H_mat @ psi_ed)).real
@@ -431,19 +397,17 @@ def test_renyi2_purity_nats_and_bits():
         ket = np.kron(ket, phi[n])
     psi = V_diag * ket
 
+    sp_5 = fock.SpinFock(N, spin=0.5)
     for subA in ((0, 1), (0, 2, 4)):
-        subB = tuple(j for j in range(N) if j not in subA)
-        t = psi.reshape((2,) * N)
-        t_perm = np.transpose(t, subA + subB).reshape(1 << len(subA), 1 << len(subB))
-        rho_A = t_perm @ t_perm.conj().T
-        qA_ed = float(np.trace(rho_A @ rho_A).real)
+        rho_A = fock.partial_trace(psi, sp_5, subA)
+        qA_ed = float(jnp.real(jnp.trace(rho_A @ rho_A)))
 
         qA_pred = entanglement.renyi2_purity_exact(jnp.asarray(phi), jnp.asarray(M), subA)
         s_nats = entanglement.renyi2_entropy(jnp.asarray(phi), jnp.asarray(M), subA)
         s_bits = entanglement.renyi2_entropy(jnp.asarray(phi), jnp.asarray(M), subA, units="bits")
         np.testing.assert_allclose(qA_pred, qA_ed, rtol=1e-13, atol=1e-14)
-        np.testing.assert_allclose(s_nats, -np.log(qA_ed), rtol=1e-13)
-        np.testing.assert_allclose(s_bits, s_nats / np.log(2.0), rtol=1e-13)
+        np.testing.assert_allclose(s_nats, fock.renyi2_entropy(rho_A), rtol=1e-13)
+        np.testing.assert_allclose(s_bits, fock.renyi2_entropy(rho_A, units="bits"), rtol=1e-13)
 
 
 def test_thermal_chart_b_schur_and_entropy_velocity():
@@ -477,12 +441,7 @@ def test_thermal_chart_b_schur_and_entropy_velocity():
         Psi_fix = U_w @ (V_diag[:, None] * (U_u @ sqrt_D))
         rho_ed = Psi_fix @ Psi_fix.conj().T
 
-        diag_H = -0.5 * np.einsum("sp,pq,sq->s", Z, J, Z) - Z @ h_z
-        H_dense = np.diag(diag_H.astype(np.complex128))
-        for n in range(N):
-            stride = 1 << (N - 1 - n)
-            idx_s = np.arange(1 << N)
-            H_dense[idx_s, idx_s ^ stride] -= 1.05
+        H_dense = np.asarray(fock.to_dense(H_op, fock.SpinFock(N, spin=0.5)))
 
         ev_r, U_r = np.linalg.eigh(0.5 * (rho_ed + rho_ed.conj().T))
         F_ed_val = float(np.trace(rho_ed @ H_dense).real + T_temp * np.sum(ev_r * np.log(ev_r)))

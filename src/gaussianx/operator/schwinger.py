@@ -21,7 +21,7 @@ from ..transformations.gauge_1d import (
 
 
 def _normal_parity_block_diag(C_rot: Array) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Exact $(\langle P_0 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_0 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_0 \rangle)$.
+    r"""Exact $(\langle P_0 \rangle,\, \mathrm{diag}\,\langle P_0 c_0^\dagger c_0 \rangle,\, \mathrm{diag}\,\langle P_0 c_1^\dagger c_1 \rangle,\, \mathrm{diag}\,\langle P_0 c_0^\dagger c_1 \rangle,\, \mathrm{diag}\,\langle P_0 c_1^\dagger c_0 \rangle)$.
 
     For a $2N \times 2N$ normal density matrix $C_{\mathrm{rot}} = \langle c^\dagger c \rangle$
     with block $0$ twisted by $\pi$, i.e. $P_0 = \exp\!\left(i\pi \sum_{j=0}^{N-1} n_j\right)$,
@@ -51,7 +51,7 @@ def _iN_Py_pfaffian(Gamma_m: Array) -> Array:
     i^{N_n} P_{y,n} = \tfrac{1}{2}(1 - a_{1,nr} a_{1,ng})(1 - a_{2,nr} a_{2,ng}),
     $$
 
-    evaluating $\operatorname{Pf}\!\bigl((J_{\mathrm{pair}} + i\Gamma_m)/\sqrt{2}\bigr)$
+    evaluating $\mathrm{Pf}\!\bigl((J_{\mathrm{pair}} + i\Gamma_m)/\sqrt{2}\bigr)$
     with zero $2^N$ overflow for arbitrary $N$.
     """
     N = Gamma_m.shape[-1] // 4
@@ -149,35 +149,36 @@ class Schwinger1D:
         Q_mean = n_vec + self._charge_offsets(rdtype)
         return electric_flux_obc(Q_mean, self.E0)
 
-    def to_dense_matrix(self) -> np.ndarray:
-        r"""Build exact $2^N \times 2^N$ Fock-space matrix for small-$N$ verification."""
-        N = self.N
-        dim = 1 << N
-        c_ops, cd_ops = _dense_fermion_ops(N)
-        n_ops = [cd_ops[j] @ c_ops[j] for j in range(N)]
-        I_m = np.eye(dim, dtype=np.complex128)
-        q_off = np.asarray(self._charge_offsets(jnp.float64))
-        Q_ops = [n_ops[j] + float(q_off[j]) * I_m for j in range(N)]
+    def to_operator_sum(self, *, dtype=jnp.float64):
+        r"""Convert this $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ Schwinger Hamiltonian into a Layer-2 `OperatorSum`."""
+        from .terms import (
+            OperatorSum,
+            fermion_density_density_word,
+            fermion_quadratic_word,
+        )
 
-        H = np.zeros((dim, dim), dtype=np.complex128)
-        eps_v = float(self.eps)
-        m_v = float(self.mass)
-        g_v = float(self.g)
-        E0_v = float(self.E0)
-        for j in range(N - 1):
-            H += eps_v * (cd_ops[j] @ c_ops[j + 1] + cd_ops[j + 1] @ c_ops[j])
-        for j in range(N):
-            H += m_v * ((-1) ** (j + 1)) * n_ops[j]
-        K = np.asarray(self.electric_kernel(jnp.float64))
-        for i in range(N):
-            for j in range(N):
-                if K[i, j] != 0.0:
-                    H += 0.5 * (g_v * g_v) * K[i, j] * (Q_ops[i] @ Q_ops[j])
-        lin_E0, const_E0 = obc_boundary_flux_terms(N, E0_v, g_v, dtype=jnp.float64)
-        for j in range(N):
-            H += float(lin_E0[j]) * Q_ops[j]
-        H += float(const_E0) * I_m
-        return H
+        N = self.N
+        rdtype = jnp.result_type(self.eps, self.mass, self.g, self.E0, dtype)
+        signs = ((-1.0) ** jnp.arange(1, N + 1)).astype(rdtype)
+        lin_E0, const_E0 = obc_boundary_flux_terms(N, self.E0, self.g, dtype=rdtype)
+        q_off = self._charge_offsets(rdtype)
+
+        h1 = jnp.diag(self.mass * signs + lin_E0)
+        if N > 1:
+            idx = jnp.arange(N - 1)
+            h1 = h1.at[idx, idx + 1].add(self.eps).at[idx + 1, idx].add(self.eps)
+
+        K = self.electric_kernel(dtype=rdtype)
+        V_coul = (self.g * self.g) * K
+        const = const_E0 + jnp.sum(lin_E0 * q_off)
+        return OperatorSum(
+            (
+                fermion_quadratic_word(h1, kind="fermion_hopping", sector="fermion"),
+                fermion_density_density_word(V_coul, offset=q_off, sector="fermion"),
+            ),
+            constant=const,
+            sector="fermion",
+        )
 
 
 @jax.tree_util.register_dataclass
@@ -488,138 +489,3 @@ class SU2Gauge1D:
         r12 = (links < jnp.minimum(self.n1, self.n2)).astype(flux_R.dtype)
         out_R = flux_R + 2.0 * (r1 * suf1 + r2 * suf2) + 0.75 * (r1 + r2) + 2.0 * r12 * c2
         return 0.5 * (out_L + out_R)
-
-
-def _dense_fermion_ops(n_modes: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    dim = 1 << n_modes
-    c_list, cd_list = [], []
-    for m in range(n_modes):
-        c = np.zeros((dim, dim), dtype=np.complex128)
-        bit = 1 << m
-        mask = bit - 1
-        for s in range(dim):
-            if s & bit:
-                sign = -1.0 if (bin(s & mask).count("1") % 2) else 1.0
-                c[s ^ bit, s] = sign
-        c_list.append(c)
-        cd_list.append(c.conj().T)
-    return c_list, cd_list
-
-
-def _expm_herm(H: np.ndarray, coeff: complex = 1.0) -> np.ndarray:
-    w, V = np.linalg.eigh(H)
-    return (V * np.exp(coeff * w)) @ V.conj().T
-
-
-def su2_two_charge_dense_check(
-    N: int,
-    K: np.ndarray,
-    *,
-    eps: float = 1.0,
-    mass: float = 0.7,
-    g: float = 1.15,
-    n1: int = 0,
-    n2: int = 1,
-) -> dict[str, np.ndarray]:
-    r"""Construct exact dense $(1+1)\mathrm{D}$ $\mathrm{SU}(2)$ LGT with two static charges at `(n1, n2)` and $V_2 V_1$ decoupled form.
-
-    Retains exact static self-energies $\frac{3 g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$ and exact
-    $i^N$ factor in the analytic decoupled Hamiltonian $H_2(\sigma_1^x, \sigma_2^z)$ on the
-    even-$N$ subspace.
-    """
-    c, cd = _dense_fermion_ops(2 * N)
-    c_r, cd_r = c[:N], cd[:N]
-    c_g, cd_g = c[N:], cd[N:]
-    dim_f = 1 << (2 * N)
-    I_f = np.eye(dim_f, dtype=np.complex128)
-
-    Qx = [0.5 * (cd_r[n] @ c_g[n] + cd_g[n] @ c_r[n]) for n in range(N)]
-    Qy = [0.5 * (-1j * cd_r[n] @ c_g[n] + 1j * cd_g[n] @ c_r[n]) for n in range(N)]
-    Qz = [0.5 * (cd_r[n] @ c_r[n] - cd_g[n] @ c_g[n]) for n in range(N)]
-    Q_vec = [Qx, Qy, Qz]
-
-    SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
-    SY = np.array([[0, -1j], [1j, 0]], dtype=np.complex128)
-    SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-    I2 = np.eye(2, dtype=np.complex128)
-    I4 = np.eye(4, dtype=np.complex128)
-    s1 = [np.kron(SX, I2), np.kron(SY, I2), np.kron(SZ, I2)]
-    s2 = [np.kron(I2, SX), np.kron(I2, SY), np.kron(I2, SZ)]
-
-    g2 = g * g
-    H_kin_mass = np.zeros((dim_f, dim_f), dtype=np.complex128)
-    for n in range(N - 1):
-        H_kin_mass += eps * (
-            cd_r[n] @ c_r[n + 1] + cd_r[n + 1] @ c_r[n] + cd_g[n] @ c_g[n + 1] + cd_g[n + 1] @ c_g[n]
-        )
-    for n in range(N):
-        H_kin_mass += mass * ((-1) ** (n + 1)) * (cd_r[n] @ c_r[n] + cd_g[n] @ c_g[n])
-
-    # Full H_Theta = H_kin_mass + ½ g² ∑_{a,n,m} K_{nm} (Q_n^a + q_n^a)(Q_m^a + q_m^a)
-    H_full = np.kron(I4, H_kin_mass)
-    for a in range(3):
-        Qtot = []
-        for n in range(N):
-            op = np.kron(I4, Q_vec[a][n])
-            if n == n1:
-                op = op + 0.5 * np.kron(s1[a], I_f)
-            if n == n2:
-                op = op + 0.5 * np.kron(s2[a], I_f)
-            Qtot.append(op)
-        for n in range(N):
-            for m in range(N):
-                if K[n, m] != 0.0:
-                    H_full += 0.5 * g2 * K[n, m] * (Qtot[n] @ Qtot[m])
-
-    # Exact parity decoupling U_dec = V_1 V_2 with V_1 = (I + i s1^y s2^z P_z)/sqrt(2),
-    # V_2 = (I + i s2^y P_x)/sqrt(2), giving U_dec^\dagger H_full U_dec = (V_2^\dagger V_1^\dagger) H_full (V_1 V_2).
-    N_op = sum(cd_r[n] @ c_r[n] + cd_g[n] @ c_g[n] for n in range(N))
-    Pz = _expm_herm(2.0 * sum(Qz) + N_op, 0.5j * np.pi)
-    Px = _expm_herm(2.0 * sum(Qx) + N_op, 0.5j * np.pi)
-    Py = _expm_herm(2.0 * sum(Qy) + N_op, 0.5j * np.pi)
-    iN_op = _expm_herm(N_op, 0.5j * np.pi)
-
-    W1_dag = (np.kron(I4, I_f) - 1j * np.kron(s1[1] @ s2[2], Pz)) / np.sqrt(2.0)
-    W2_dag = (np.kron(I4, I_f) - 1j * np.kron(s2[1], Px)) / np.sqrt(2.0)
-    U_dag = W2_dag @ W1_dag
-    H_transformed = U_dag @ H_full @ U_dag.conj().T
-
-    # Analytic decoupled formula H_dec(s1^x, s2^z) INCLUDING exact static self-energies (3g²/8)(K[n1,n1] + K[n2,n2])!
-    H_e_dyn = sum(
-        K[n, m] * (Q_vec[a][n] @ Q_vec[a][m])
-        for a in range(3)
-        for n in range(N)
-        for m in range(N)
-        if K[n, m] != 0.0
-    )
-    self_energy = float(su2_static_self_energy(jnp.asarray(K), g, n1, n2))
-    H_dec = np.kron(I4, H_kin_mass + 0.5 * g2 * H_e_dyn + self_energy * I_f)
-    H_dec += 0.25 * g2 * K[n1, n2] * (
-        -np.kron(s1[0] @ s2[2], Px)
-        + np.kron(s2[2], iN_op @ Py)
-        + np.kron(s1[0], Pz)
-    )
-    for m in range(N):
-        if K[n1, m] != 0.0:
-            H_dec += 0.5 * g2 * K[n1, m] * (
-                np.kron(s1[0], Qx[m])
-                - 1j * np.kron(s2[2], Pz @ Qy[m])
-                + np.kron(s1[0] @ s2[2], Pz @ Qz[m])
-            )
-        if K[n2, m] != 0.0:
-            H_dec += 0.5 * g2 * K[n2, m] * (
-                -np.kron(s2[2], Px @ Qx[m])
-                - 1j * np.kron(I4, Px @ Qy[m])
-                + np.kron(s2[2], Qz[m])
-            )
-
-    N_diag = np.round(np.diag(np.kron(I4, N_op)).real).astype(int)
-    even_mask = (N_diag % 2) == 0
-    return {
-        "H_transformed_even": H_transformed[np.ix_(even_mask, even_mask)],
-        "H_decoupled_even": H_dec[np.ix_(even_mask, even_mask)],
-        "self_energy": np.asarray(self_energy),
-        "Px": Px,
-        "Pz": Pz,
-        "iN": iN_op,
-    }

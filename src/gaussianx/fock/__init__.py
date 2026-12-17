@@ -1,0 +1,52 @@
+r"""Unified Layer-3 exact Fock-space and exact diagonalization package (`gaussianx.fock`).
+
+Provides canonical `NOTATION.md`-compliant Hilbert spaces (`FermionFock`, `BosonFock`,
+`SpinFock`, `ProductSpace`), dense and matrix-free operator compilation (`compile_operator`,
+`to_dense`, `FockOperator`), exact lifting of every `VariationalState` and `Transformation`
+(`state_vector`, `density_matrix`, `to_fock`, `apply_transformation`), and dense/Krylov
+solvers and entanglement utilities (`eigh`, `ground_state`, `expm_step`, `expm_herm`,
+`expect`, `variance`, `fidelity`, `partial_trace`, `vn_entropy`, `renyi2_entropy`).
+
+Pure JAX + NumPy only (zero optional dependencies).
+"""
+
+from .compile import FockOperator, compile_operator, to_dense
+from .lift import apply_transformation, density_matrix, state_vector, to_fock
+from .solve import (
+    eigh,
+    expect,
+    expm_herm,
+    expm_step,
+    fidelity,
+    ground_state,
+    partial_trace,
+    renyi2_entropy,
+    variance,
+    vn_entropy,
+)
+from .spaces import BosonFock, FermionFock, FockSpace, ProductSpace, SpinFock
+
+__all__ = [
+    "BosonFock",
+    "FermionFock",
+    "FockOperator",
+    "FockSpace",
+    "ProductSpace",
+    "SpinFock",
+    "apply_transformation",
+    "compile_operator",
+    "density_matrix",
+    "eigh",
+    "expect",
+    "expm_herm",
+    "expm_step",
+    "fidelity",
+    "ground_state",
+    "partial_trace",
+    "renyi2_entropy",
+    "state_vector",
+    "to_dense",
+    "to_fock",
+    "variance",
+    "vn_entropy",
+]

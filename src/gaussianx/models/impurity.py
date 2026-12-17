@@ -1,7 +1,8 @@
 r"""Even-parity Ohmic spin–boson model (`1707.05902v1`, Sec. IV).
 
-Single pure reference $(\Delta_R, \Gamma_b)$ in blocked $(x, p)$ order. Use `vmap`
-for batches. $\Delta \ge 0$; energies exclude the free oscillator vacuum.
+Represents a single pure bosonic reference $(\Delta_R, \Gamma_b)$ in blocked
+$(x, p)$ order (use `jax.vmap` for batches). Assumes $\Delta \ge 0$; energies
+exclude the free oscillator vacuum energy.
 """
 
 from functools import partial
@@ -11,8 +12,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
-from .. import dynamics
-from ..driver._loops import _sample_path
+from .. import driver, dynamics
 from ..gaussian import bosons
 
 State = tuple[Array, Array]
@@ -70,10 +70,12 @@ def _energy_terms(d, Gamma_b, k, g, Delta):
 
 
 def observables(state: State, k: Array, g: Array, Delta: float):
-    r"""Return $E$, $m_x = -\langle\sigma_x\rangle$, $N_\perp$, $S_X$ (Eqs. 99, 114–115, Fig. 9).
+    r"""Return $E$, $m_x = -\langle\sigma_x\rangle$, $N_\perp$, and $S_X$ (Eqs. 99, 114–115, Fig. 9).
 
-    $S_X$ is centered in one branch, not the variance of the two branches
-    combined. Uses $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$ for pure states and $s = 4y$.
+    Here $S_X = (\Gamma_b)_{xx} - 1$ is the single-branch squeezing variance
+    centered within one parity branch (excluding the inter-branch displacement
+    contribution). Uses $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$ for pure
+    states and $s = 4y$.
     """
     d, Gamma_b = state
     E, mx, s = _energy_terms(d, Gamma_b, k, g, Delta)
@@ -100,15 +102,17 @@ def imaginary_time_rhs(state: State, k: Array, g: Array, Delta: float) -> State:
 def stationary(
     k: Array, g: Array, Delta: float, seed: Array, *, tol=1e-12, maxiter=3000
 ):
-    r"""Solve time-reversal-invariant fixed points of Eqs. (30), (100).
+    r"""Solve time-reversal-invariant fixed points of Eqs. (30) and (100).
 
-    Pass `seed = 0 * k` or `g / k` for the $x$ displacement. Return `(state, steps)`;
-    check convergence and compare branch energies in the caller. Here $X = \Gamma_{xx}$
-    and $\Gamma_{pp} = X^{-1}$. At stationarity $X k X = k + D \mathbf{x}\mathbf{x}^{\mathsf{T}}$
-    with $D = \Delta m_x$. During iteration only $X^{-1}\mathbf{x}$ is needed. Integrates
-    the rank-one resolvent of $k^2 + D(\sqrt{k}\mathbf{x})(\sqrt{k}\mathbf{x})^{\mathsf{T}}$
-    on a log-frequency mesh (see benchmark). Reconstructs the full covariance independently
-    with one eigensolve.
+    Pass `seed = 0 * k` or `g / k` for the initial $x$ displacement. Returns
+    `(state, steps)`; check convergence and compare branch energies across seeds
+    in the caller. Here $X = \Gamma_{xx}$ and $\Gamma_{pp} = X^{-1}$, satisfying
+    $X k X = k + D \mathbf{x}\mathbf{x}^{\mathsf{T}}$ with $D = \Delta m_x$ at
+    stationarity. Each iteration evaluates $X^{-1}\mathbf{x}$ by integrating the
+    rank-one resolvent of
+    $k^2 + D(\sqrt{k}\mathbf{x})(\sqrt{k}\mathbf{x})^{\mathsf{T}}$ on a
+    log-frequency quadrature grid, and the full covariance is reconstructed
+    afterward by one eigensolve.
     """
     # (2/π) ∫₀^∞ k_i/(k_i²+t²) dt = 1; t in units of k_max.
     t = k[-1] * jnp.exp(jnp.arange(-40.0, 34.0, 0.25))
@@ -159,7 +163,7 @@ def rotating_step(
     r"""Fourth-order symmetric splitting of Eqs. (31), (100) in $O(N_b^2)$.
 
     Input and output are in the rotating frame $R_{\mathrm{rot}}(t) = \exp(-\sigma \varepsilon t) R(t)$.
-    Free evolution in this frame just translates $\Delta_R$; the parity term is
+    Free evolution in this frame translates $\Delta_R$, while the parity term is
     rotation invariant. Composes three symmetric second-order steps.
     """
 
@@ -261,13 +265,13 @@ def relax(
     rows $(E, m_x, N_\perp, \max|\text{rhs}|, \max S_X)$ at $\tau = 0,\, \mathrm{stride}\cdot\mathrm{d}t,\, \dots$.
     The linearized rates reach $2\max(k)$, so keep $\mathrm{d}t \max(k)$ below about $0.6$.
     """
-    return _sample_path(
-        initial,
+    return driver.sample_path(
         _relax_rhs,
+        initial,
         (k, g, Delta),
         dt,
-        samples,
-        stride,
+        samples * stride,
         _relax_observe,
+        stride=stride,
         integrator="rk4",
     )

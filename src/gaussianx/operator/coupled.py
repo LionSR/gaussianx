@@ -71,7 +71,7 @@ class DensityPhonon(NamedTuple):
 
 
 class InFrame(NamedTuple):
-    r"""Transformed operator $U^\dagger H U$; the transformation belongs to the operator, not the optimizer."""
+    r"""Operator $U^\dagger H U$ evaluated in a fixed transformed frame, holding $U$ static during optimization or evolution."""
 
     hamiltonian: object
     transformation: object

@@ -1,41 +1,27 @@
 # Helium-4: one frozen pair
 
-From the package root with gaussianx on the Python path:
+This benchmark verifies JAX first and second spatial derivatives for a two-atom three-dimensional McMillan–Jastrow helium-4 pair against the closed-form local energy ($E_{\mathrm{loc}} = -0.37574033\text{ meV}$). Run from the package root with `gaussianx` on the Python path:
 
-~~~sh
+```sh
 python benchmarks/helium/pair.py
-~~~
+```
 
-Two atoms in a 10 Å periodic cube straddle a face at the 12–6 minimum
-$r=2^{1/6}\sigma$. Take $b=2.5$ Å, $\sigma=2.556$ Å and, explicitly for
-this illustrative model, $\epsilon=0.85$ meV. With $q=(b/r)^5$ and
-$K=\hbar^2/(2m_4)=0.52218007$ meV Å², the script checks JAX derivatives
-against the **total** local energy in three dimensions:
+## Setup and analytic target
+
+Two helium-4 atoms sit in a $10\text{ \AA}$ periodic cube, straddling a face at the Lennard-Jones 12–6 minimum $r = 2^{1/6}\sigma$. The illustrative model uses $b = 2.5\text{ \AA}$, $\sigma = 2.556\text{ \AA}$, $\epsilon = 0.85\text{ meV}$, $q = (b/r)^5$, and kinetic constant $K = \hbar^2/(2m_4) = 0.52218007\text{ meV \AA}^2$.
+
+The script compares JAX automatic differentiation against the closed-form total local energy in three dimensions:
 
 $$
-E_{\mathrm{loc}}=V-K\left(\nabla^2\log\psi+|\nabla\log\psi|^2\right)
-=-\epsilon-2K(25q^2-20q)/r^2.
+E_{\mathrm{loc}} = V - K\left(\nabla^2\log\psi + |\nabla\log\psi|^2\right)
+= -\epsilon - 2K(25q^2 - 20q)/r^2.
 $$
 
-Expect $-0.37574033$ meV. The factor two counts both kinetic terms, not
-both pair orders. This is neither a ground-state estimate nor a fit.
+The analytic value is $-0.37574033\text{ meV}$, where the factor of 2 sums the equal kinetic contributions of both atoms. This script performs a deterministic derivative check on one frozen configuration.
 
 ## Conventions and archive review
 
-- The two McMillan notebooks use one nearest image per $i<j$. We keep
-  the pair axis last, summing only that axis, not batches as the notebook
-  potential would. No radial cutoff, smoothing or tail correction. Avoid
-  coincidences and half-box image ties when differentiating.
-- We freeze their variable exponent at five: $\log\psi=-\sum_{i<j}(b/r_{ij})^5$,
-  not $\log|\psi|^2$. For the convention with a prefactor $1/2$, use
-  $b_{1/2}=2^{1/5}b$. The potential is $4\epsilon\sum_{i<j}(s^{12}-s^6)$,
-  $s=\sigma/r_{ij}$. The notebook mass parameter 1.66039 with $\hbar=1$
-  does not give the above $K$ in these units.
-- The N108 notebook actually sets $N=64$. Its 3D histogram omits the
-  unordered-pair factor: divide counts per sample by $N\rho\,\Delta V/2$
-  for $\rho=N/V$ (uniform finite-system baseline $1-1/N$). The N32 notebook
-  includes that half but uses $u''+u'/r$ instead of $u''+2u'/r$ in its
-  3D radial kinetic estimate. Neither plot is a regression reference.
-- Despite the directory name, these are not dipolar interactions. Helium.py
-  instead sketches 1D Aziz helium in reduced lengths $r/r_m$; its parameters
-  are not interchangeable with these. HO.py is an unrelated oscillator.
+- **Minimum-image geometry:** Like the two archived McMillan notebooks, the potential uses one nearest image per unordered pair $i < j$ with zero radial cutoff, smoothing, or tail correction. The pair axis stays last and only that axis is summed, keeping leading batch axes intact (whereas the notebook potential summed across batches). Avoid particle coincidences and half-box image ties when differentiating.
+- **Wavefunction and potential conventions:** The Jastrow exponent is fixed at five for the amplitude logarithm, $\log\psi = -\sum_{i<j}(b/r_{ij})^5$ (for $\log|\psi|^2$ the prefactor doubles, and for conventions carrying an explicit $1/2$ prefactor in $\log\psi$, use $b_{1/2} = 2^{1/5}b$). The pair potential is $4\epsilon\sum_{i<j}(s^{12} - s^6)$ with $s = \sigma/r_{ij}$. In these units, the archived notebook mass parameter `1.66039` with $\hbar = 1$ yields a different kinetic prefactor than $K = 0.52218007\text{ meV \AA}^2$.
+- **Archived notebook discrepancies:** The N108 notebook sets $N = 64$, and its 3D pair-distribution histogram omits the unordered-pair factor $1/2$; dividing counts per sample by $N\rho\,\Delta V/2$ with $\rho = N/V$ recovers the uniform finite-system baseline $1 - 1/N$. The N32 notebook includes that factor of $1/2$, while its 3D radial kinetic estimate uses the 2D form $u'' + u'/r$ where 3D requires $u'' + 2u'/r$. Because of these bugs, both archived notebook plots are excluded as regression references.
+- **Archived scripts:** Despite the original directory name, these helium scripts model short-range Lennard-Jones interactions with zero dipolar coupling. `Helium.py` separately sketches 1D Aziz helium in reduced lengths $r/r_m$ with its own parameter set, and `HO.py` implements an unrelated harmonic oscillator.

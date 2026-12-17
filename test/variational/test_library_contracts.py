@@ -23,14 +23,17 @@ FORBIDDEN_TOP_LEVEL = {
     "pfapack",
     "quimb",
     "cotengra",
+    "quspin",
 }
 LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
-LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "models", "observable", "tn"}
+LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
-LAYER1_TOP_FORBIDDEN = {"operator", "driver", "observable", "models", "tn"}
-DRIVER_FORBIDDEN = {"observable", "models", "tn"}
-OBSERVABLE_FORBIDDEN = {"models", "tn"}
-TN_FORBIDDEN = {"driver", "models", "observable"}
+LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
+DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn", "ed"}
+FOCK_FORBIDDEN = {"driver", "observable", "models", "tn", "ed"}
+OBSERVABLE_FORBIDDEN = {"models", "tn", "ed"}
+TN_FORBIDDEN = {"driver", "models", "observable", "ed"}
+ED_FORBIDDEN = {"driver", "observable", "models", "tn"}
 
 
 def _imported_gaussianx_subpackages(tree: ast.AST, module_parts: tuple[str, ...], *, top_level_only: bool) -> set[str]:
@@ -106,6 +109,11 @@ def test_strict_dag_and_forbidden_imports():
             if bad:
                 violations.append(f"{rel} (driver): forbidden import {sorted(bad)}")
 
+        if subpkg == "fock":
+            bad = all_imports & FOCK_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (fock): forbidden import {sorted(bad)}")
+
         if subpkg == "observable":
             bad = all_imports & OBSERVABLE_FORBIDDEN
             if bad:
@@ -117,6 +125,13 @@ def test_strict_dag_and_forbidden_imports():
                 violations.append(f"{rel} (tn): forbidden import {sorted(bad)}")
         elif "tn" in all_imports:
             violations.append(f"{rel} (core): forbidden import of optional leaf package ['tn']")
+
+        if subpkg == "ed":
+            bad = all_imports & ED_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (ed): forbidden import {sorted(bad)}")
+        elif "ed" in all_imports:
+            violations.append(f"{rel} (core): forbidden import of optional leaf package ['ed']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
 
@@ -416,3 +431,84 @@ def test_lattice_and_quadrature_identities():
             ng.operator.Hubbard.square((4, 4), U=4.0).hopping,
             atol=1e-14,
         )
+
+
+FORBIDDEN_MODEL_PRIVATE_PREFIXES = (
+    "_bisect_",
+    "_cayley_woodbury",
+    "_lbfgs_",
+    "_rk4_step",
+)
+
+
+def test_models_do_not_reimplement_core_solvers_or_propagators():
+    """Guard against private reimplementations of shared solvers/propagators inside `models/`."""
+    models_root = SRC_ROOT / "models"
+    violations: list[str] = []
+    for py_path in sorted(models_root.rglob("*.py")):
+        rel = py_path.relative_to(SRC_ROOT)
+        tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name.startswith(FORBIDDEN_MODEL_PRIVATE_PREFIXES):
+                    violations.append(f"{rel}:{node.lineno}: forbidden private helper `{node.name}`")
+    assert not violations, "Unifying architecture violations in models/:\n" + "\n".join(violations)
+
+    # Verify hoisted Layer-0 & Layer-3 primitives remain in their strict DAG layers.
+    assert "cayley_woodbury" in ng.gaussian.fermions.__all__
+    fermions_tree = ast.parse(
+        (SRC_ROOT / "gaussian" / "fermions.py").read_text(encoding="utf-8")
+    )
+    assert not (
+        _imported_gaussianx_subpackages(fermions_tree, ("gaussian", "fermions"), top_level_only=False)
+        & LAYER0_FORBIDDEN
+    )
+    for fock_py in sorted((SRC_ROOT / "fock").rglob("*.py")):
+        rel = fock_py.relative_to(SRC_ROOT)
+        ftree = ast.parse(fock_py.read_text(encoding="utf-8"), filename=str(fock_py))
+        assert not (
+            _imported_gaussianx_subpackages(ftree, rel.with_suffix("").parts, top_level_only=False)
+            & FOCK_FORBIDDEN
+        )
+
+
+def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
+    """Layer-0 `gaussian.fermions.cayley_woodbury` matches dense Cayley to < 1e-13 and preserves X^H X = I."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(31415)
+        n, r, k = 18, 4, 5
+        # Stiff diagonal spanning 5 decades + mixed-sign and zero weights (no division by weights).
+        d_stat = jnp.asarray(np.geomspace(1e-2, 1e3, n) * rng.choice([-1.0, 1.0], size=n))
+        W = jnp.asarray(rng.normal(size=(n, r)) + 1j * rng.normal(size=(n, r)))
+        weights = jnp.array([1.7, -0.85, 0.0, 2.3], dtype=jnp.float64)
+        Q_raw = rng.normal(size=(n, k)) + 1j * rng.normal(size=(n, k))
+        X, _ = jnp.linalg.qr(jnp.asarray(Q_raw))
+        dt = 0.37
+
+        H_dense = jnp.diag(d_stat) + W @ (weights[:, None] * W.conj().T)
+        eye_n = jnp.eye(n, dtype=jnp.complex128)
+        X_ref = jnp.linalg.solve(eye_n + 0.5j * dt * H_dense, (eye_n - 0.5j * dt * H_dense) @ X)
+
+        X_wb = jax.jit(ng.gaussian.fermions.cayley_woodbury)(d_stat, W, weights, dt, X)
+        np.testing.assert_allclose(X_wb, X_ref, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(X_wb.conj().T @ X_wb, jnp.eye(k), atol=1e-13)
+
+        # Scalar weight + 1D vector input + r=0 empty low-rank factor + vmap over dt.
+        X_vec = ng.gaussian.fermions.cayley_woodbury(d_stat, W, -0.6, dt, X[:, 0])
+        H_sc = jnp.diag(d_stat) - 0.6 * (W @ W.conj().T)
+        X_vec_ref = jnp.linalg.solve(eye_n + 0.5j * dt * H_sc, (eye_n - 0.5j * dt * H_sc) @ X[:, 0])
+        np.testing.assert_allclose(X_vec, X_vec_ref, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(jnp.vdot(X_vec, X_vec).real, 1.0, atol=1e-13)
+
+        X_r0 = ng.gaussian.fermions.cayley_woodbury(
+            d_stat, jnp.zeros((n, 0), dtype=jnp.complex128), 0.0, dt, X
+        )
+        X_r0_ref = ((1.0 - 0.5j * dt * d_stat) / (1.0 + 0.5j * dt * d_stat))[:, None] * X
+        np.testing.assert_allclose(X_r0, X_r0_ref, rtol=1e-14, atol=1e-14)
+
+        dts = jnp.array([0.05, 0.2, 0.5])
+        batched = jax.jit(
+            jax.vmap(lambda h: ng.gaussian.fermions.cayley_woodbury(d_stat, W, weights, h, X))
+        )(dts)
+        gram = jnp.einsum("bji,bjk->bik", batched.conj(), batched)
+        np.testing.assert_allclose(gram, jnp.broadcast_to(jnp.eye(k), (3, k, k)), atol=1e-13)

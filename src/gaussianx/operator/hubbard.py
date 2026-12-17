@@ -7,11 +7,11 @@ from jax import Array
 
 from ..gaussian import fermions
 from ..lattice import PeriodicLattice, open_chain_hopping
-from ..vqs import SpinSlater
+from ..vqs import CanonicalSpinSlater, QuartetGaussian, SpinSlater
 
 
 class SlaterVariance(NamedTuple):
-    """Orthogonal excitation weights in energy squared, not per-site values."""
+    """Total single- and double-excitation contributions to the energy variance (in units of energy squared, summed over all sites)."""
 
     singles: Array
     doubles: Array
@@ -80,6 +80,20 @@ class Hubbard(NamedTuple):
             from .contraction import evaluate
 
             return evaluate(self, state)
+        if isinstance(state, QuartetGaussian):
+            return state.expect_hubbard(self.hopping, self.U)
+        if isinstance(state, CanonicalSpinSlater):
+            P_dn, P_up = state.one_body_density()
+            N = self.hopping.shape[0]
+            if P_dn.shape[-2:] != (N, N) or P_up.shape[-2:] != (N, N):
+                raise ValueError(
+                    f"Hubbard hopping shape {self.hopping.shape} does not match "
+                    f"CanonicalSpinSlater site count {state.n_sites}."
+                )
+            e_kin = jnp.sum(self.hopping * (P_dn + P_up).mT, axis=(-2, -1)).real
+            n_dn = jnp.diagonal(P_dn, axis1=-2, axis2=-1).real
+            n_up = jnp.diagonal(P_up, axis1=-2, axis2=-1).real
+            return e_kin + jnp.sum(self.U * n_dn * n_up, axis=-1)
         if isinstance(state, SpinSlater):
             down, up = state.down, state.up
 
@@ -108,11 +122,11 @@ class Hubbard(NamedTuple):
         )
 
     def slater_variance(self, state: SpinSlater) -> Array:
-        r"""Return the physical energy variance $\operatorname{Var}(H)$ of a spin-separated Slater ket."""
+        r"""Return the physical energy variance $\mathrm{Var}(H)$ of a spin-separated Slater ket."""
         return self.variance_components(state).total
 
     def variance_components(self, state: SpinSlater) -> SlaterVariance:
-        r"""Split $\operatorname{Var}(H)$ into single and double particle–hole weights.
+        r"""Split $\mathrm{Var}(H)$ into single and double particle–hole weights.
 
         The two single excitations have squared norms equal to the two
         occupied-space descent speeds. The residual is $\sum_i U_i\, \delta n_{i\downarrow}\, \delta n_{i\uparrow}$;

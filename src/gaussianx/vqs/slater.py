@@ -1,31 +1,98 @@
-"""Fixed-particle-number spin Slater states."""
+"""Fixed-particle-number spin Slater and canonical thermal spin-Slater states."""
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
+from typing import Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..gaussian import fermions
+from .._state import VariationalState
+from ..gaussian import canonical, fermions
+from ..geometry.manifolds import project_grassmann
 from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState
+
+
+def _wirtinger_to_euc(x: Array, g: Array) -> Array:
+    """Convert a JAX Wirtinger gradient leaf `g` to the Euclidean gradient w.r.t. Re<a, b>."""
+    return (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype)
+
+
+def _project_unitary(V: Array, Z: Array) -> Array:
+    r"""Orthogonal projection $\frac{1}{2}(Z - V Z^\dagger V)$ onto $T_V \mathrm{U}(N)$ (or $T_V \mathrm{O}(N)$)."""
+    if V.shape[-1] == 0:
+        return Z.astype(V.dtype)
+    z = Z.astype(V.dtype)
+    return (0.5 * (z - V @ z.conj().mT @ V)).astype(V.dtype)
+
+
+def _center_costs(x: Array) -> Array:
+    """Project mode-cost vectors onto the zero-mean hyperplane along the last axis."""
+    if x.shape[-1] == 0:
+        return x
+    return x - jnp.mean(x, axis=-1, keepdims=True)
+
+
+def _canonical_cost_metric_weights(x: Array, n_occ: int) -> Array:
+    r"""Smooth positive diagonal Fisher metric weights $m_j (1 - m_j) + \varepsilon$ on mode costs $x \in \mathbb{R}_0^N$."""
+    if x.shape[-1] == 0:
+        return x
+    m = canonical.canonical_marginals(x, n_occ)
+    reg = jnp.asarray(1.0e-3, dtype=x.dtype)
+    return m * (1.0 - m) + reg
+
+
+def _canonical_cost_rgrad(x: Array, n_occ: int, euc_grad: Array) -> Array:
+    r"""Fisher-metric Riemannian gradient on the zero-mean cost hyperplane $\mathbb{R}_0^N$."""
+    g = jnp.real(euc_grad).astype(x.dtype)
+    if x.shape[-1] == 0:
+        return g
+    inv_w = 1.0 / _canonical_cost_metric_weights(x, n_occ)
+    raw = inv_w * g
+    shift = jnp.sum(raw, axis=-1, keepdims=True) / jnp.sum(inv_w, axis=-1, keepdims=True)
+    return raw - shift * inv_w
+
+
+def _random_like(arr: Array, key: Array, scale: float) -> Array:
+    """Draw isotropic real or complex Gaussian noise matching `arr`'s shape and dtype."""
+    rdtype = arr.real.dtype
+    if jnp.iscomplexobj(arr):
+        kr, ki = jax.random.split(key)
+        noise = (
+            jax.random.normal(kr, arr.shape, dtype=rdtype)
+            + 1j * jax.random.normal(ki, arr.shape, dtype=rdtype)
+        ) * (scale / jnp.sqrt(2.0))
+        return noise.astype(arr.dtype)
+    return (jax.random.normal(key, arr.shape, dtype=rdtype) * scale).astype(arr.dtype)
+
+
+def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
+    """Apply a small Cayley unitary rotation to the leading orbital axis and re-orthonormalize."""
+    if X.shape[-1] == 0:
+        return X
+    Q = fermions.small_unitary_rotation(X.shape[-2], key, X.dtype, scale)
+    return qr_orthonormalize((Q @ X).astype(X.dtype)).astype(X.dtype)
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinSlater(_EnergyState):
-    r"""Two independent occupied frames at fixed $(N_\downarrow, N_\uparrow)$, without pairing.
+    r"""Two independent occupied orbital frames at fixed $(N_\downarrow, N_\uparrow)$ without pairing.
 
-    Each real or complex matrix has shape `(n_sites, n_spin)` and orthonormal
-    columns. Physical projectors are $X X^\dagger$. Occupied-space rotations do
-    not affect the energy. Dynamics is on rays, not ket phases. No
-    $4N \times 4N$ Nambu matrix is stored; use `Gamma_f` for a dense cross-check.
+    Each real or complex matrix has shape `(n_sites, n_spin)` with orthonormal
+    columns, giving physical one-body projectors $X X^\dagger$ whose energy is
+    invariant under occupied-space unitary rotations. Time evolution tracks the
+    projective ray; the global ket phase is omitted. No dense $4N \times 4N$
+    Nambu matrix is stored (call `Gamma_f` to construct it on request).
     """
 
     down: Array
     up: Array
     sector = "fermion"
     needs_retraction = True
+    _retract_ode_stages = False
 
     @property
     def Gamma_f(self):
@@ -52,17 +119,69 @@ class SpinSlater(_EnergyState):
         )
         return jax.tree.map(lambda x: x.astype(dtype, copy=False), self)
 
-    def retract(self):
+    def retract(self) -> "SpinSlater":
         """Orthonormalize the occupied frames after a full integration step."""
-        return jax.tree.map(qr_orthonormalize, self)
+        return jax.tree.map(lambda X: qr_orthonormalize(X).astype(X.dtype), self)
 
-    def _project(self, grad, *, real_time):
+    def retract_step(
+        self, tangent: "SpinSlater", step: float | Array
+    ) -> "SpinSlater":
+        r"""Advance both spin frames along `tangent` by `step` and QR-orthonormalize onto $X^\dagger X = I$."""
+        return jax.tree.map(
+            lambda X, dX: qr_orthonormalize(X + step * dX).astype(X.dtype),
+            self,
+            tangent,
+        )
+
+    def riemannian_grad(self, euc_grad: "SpinSlater") -> "SpinSlater":
+        r"""Grassmann horizontal Riemannian gradient $G_\sigma - X_\sigma (X_\sigma^\dagger G_\sigma)$."""
+        return jax.tree.map(
+            lambda X, g: project_grassmann(X, _wirtinger_to_euc(X, g)).astype(X.dtype),
+            self,
+            euc_grad,
+        )
+
+    def tangent_inner(self, u: "SpinSlater", v: "SpinSlater") -> Array:
+        r"""Real Frobenius Riemannian inner product $\mathrm{Re}\,\mathrm{tr}(u_\downarrow^\dagger v_\downarrow + u_\uparrow^\dagger v_\uparrow)$."""
+        return jnp.real(jnp.sum(u.down.conj() * v.down)) + jnp.real(
+            jnp.sum(u.up.conj() * v.up)
+        )
+
+    def transport(
+        self, tangent: "SpinSlater", to_state: "SpinSlater"
+    ) -> "SpinSlater":
+        r"""Horizontal projection vector transport onto $T_{\mathrm{to\_state}}(\mathrm{Gr} \times \mathrm{Gr})$."""
+        return jax.tree.map(
+            lambda X, dX: project_grassmann(X, dX.astype(X.dtype)).astype(X.dtype),
+            to_state,
+            tangent,
+        )
+
+    def _project(self, grad: "SpinSlater", *, real_time: bool) -> "SpinSlater":
         def descend(X, g):
-            hX = 0.5 * g.conj()
-            v = X @ (X.conj().T @ hX) - hX
-            return 1j * v if real_time else v
+            hX = 0.5 * _wirtinger_to_euc(X, g)
+            v = -project_grassmann(X, hX)
+            return (1j * v) if real_time else v.astype(X.dtype)
 
         return jax.tree.map(descend, self, grad)
+
+    def project_tangent(
+        self, euc_grad: "SpinSlater", *, real_time: bool = False
+    ) -> "SpinSlater":
+        """Project JAX gradient onto imaginary-time ITE or real-time TDHF tangent in parallel-transport gauge."""
+        return self._project(euc_grad, real_time=real_time)
+
+    def perturb(
+        self, key: Array, scale: float = 0.25, *, unitary: bool = False
+    ) -> "SpinSlater":
+        """Return a deterministic, manifold-retracted Gaussian or Cayley unitary perturbation."""
+        if unitary:
+            kd, ku = jax.random.split(key)
+            return SpinSlater(
+                down=_rotate_frame_unitary(self.down, kd, scale),
+                up=_rotate_frame_unitary(self.up, ku, scale),
+            )
+        return VariationalState.perturb(self, key, scale=scale)
 
     def imaginary_time_rhs(self, H, T=None):
         """Negative energy gradient orthogonal to the occupied columns."""
@@ -75,3 +194,337 @@ class SpinSlater(_EnergyState):
         """Time-dependent Hartree–Fock in the parallel transport gauge."""
         state = self.evolution_state(H, real_time=True)
         return state._project(jax.grad(H.energy)(state), real_time=True)
+
+
+def _complete_unitary(X: Array) -> Array:
+    """Complete an `(N, n)` orthonormal column frame into a full `(N, N)` unitary matrix."""
+    N, n = X.shape
+    if n == 0:
+        return jnp.eye(N, dtype=X.dtype)
+    if n == N:
+        return qr_orthonormalize(X)
+    Q, R = jnp.linalg.qr(X, mode="complete")
+    d = jnp.diagonal(R[:n, :n])
+    mag = jnp.abs(d)
+    safe_mag = jnp.where(mag > 0, mag, jnp.ones_like(mag))
+    phase = jnp.where(mag > 0, d / safe_mag, jnp.ones_like(d))
+    return Q.at[:, :n].set(Q[:, :n] * phase[None, :])
+
+
+class CanonicalSpinSample(NamedTuple):
+    r"""Independent canonical occupation sample for down and up spins (down-then-up ordering)."""
+
+    bits_dn: Array
+    bits_up: Array
+    indices_dn: Array
+    indices_up: Array
+    log_prob: Array
+
+    @property
+    def bits(self) -> Array:
+        """Concatenated occupation bitstring `(..., 2*N)` in down-then-up mode ordering."""
+        return jnp.concatenate((self.bits_dn, self.bits_up), axis=-1)
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class CanonicalSpinSlater(_EnergyState):
+    r"""Canonical (fixed-count) spin-separated fermionic thermal reference state.
+
+    Represents the product density operator $\rho_0 = \rho_{0,\downarrow} \otimes \rho_{0,\uparrow}$
+    in down-then-up mode ordering (`NOTATION.md`), where each spin sector $\sigma \in \{\downarrow, \uparrow\}$
+    carries an $N \times N$ unitary orbital frame $V_\sigma$, real mode costs $x_\sigma \in \mathbb{R}^N$,
+    and fixed particle number $n_\sigma \in \{0, \dots, N\}$:
+
+    $$
+    \rho_{0,\sigma} = \frac{1}{Z_{0,\sigma}(x_\sigma)}
+    \sum_{|a_\sigma| = n_\sigma} \exp\!\left(-\sum_{j \in a_\sigma} x_{\sigma, j}\right)
+    |V_\sigma, a_\sigma\rangle\langle V_\sigma, a_\sigma|.
+    $$
+
+    The exact canonical occupation marginals $m_\sigma$, one-body density matrices
+    $P_\sigma = V_\sigma \mathrm{diag}(m_\sigma) V_\sigma^\dagger$, and exact
+    von Neumann entropy $S = S_{\mathrm{can}}(x_\downarrow, n_\downarrow) + S_{\mathrm{can}}(x_\uparrow, n_\uparrow)$
+    are evaluated via shift-centered log-space DP without Gaussian covariance approximations.
+    """
+
+    V_dn: Array
+    V_up: Array
+    x_dn: Array
+    x_up: Array
+    n_dn: int = field(metadata={"static": True})
+    n_up: int = field(metadata={"static": True})
+    sector = "spin_fermion"
+    needs_retraction = True
+    _retract_ode_stages = False
+
+    @property
+    def n_sites(self) -> int:
+        """Number of spatial sites $N$ per spin species."""
+        return int(self.x_dn.shape[-1])
+
+    @property
+    def n_modes(self) -> int:
+        """Total number of spin orbitals $2 N$ (down block followed by up block)."""
+        return 2 * self.n_sites
+
+    def is_pure(self) -> bool:
+        """Return `True` iff both spin sectors are empty or completely full."""
+        N = self.n_sites
+        return self.n_dn in (0, N) and self.n_up in (0, N)
+
+    def is_mixed_interior(self) -> bool:
+        """Return `True` iff at least one spin sector has strictly intermediate filling."""
+        return not self.is_pure()
+
+    def occupations(self) -> tuple[Array, Array]:
+        r"""Return exact canonical orbital occupations `(m_dn, m_up)` summing to `(n_dn, n_up)`."""
+        return (
+            canonical.canonical_marginals(self.x_dn, self.n_dn),
+            canonical.canonical_marginals(self.x_up, self.n_up),
+        )
+
+    def one_body_density(self) -> tuple[Array, Array]:
+        r"""Return site-basis one-body density matrices `(P_dn, P_up)` with $P_\sigma = V_\sigma \mathrm{diag}(m_\sigma) V_\sigma^\dagger$.
+
+        Matches `SpinSlater`'s convention $P_{\sigma, ji} = \langle c_{i\sigma}^\dagger c_{j\sigma} \rangle$.
+        """
+        m_dn, m_up = self.occupations()
+        P_dn = (self.V_dn * m_dn[..., None, :]) @ self.V_dn.conj().mT
+        P_up = (self.V_up * m_up[..., None, :]) @ self.V_up.conj().mT
+        return P_dn, P_up
+
+    def entropy(self, units: Literal["nats", "bits"] = "nats") -> Array:
+        r"""Exact canonical von Neumann entropy $S_{\mathrm{can}}(x_\downarrow, n_\downarrow) + S_{\mathrm{can}}(x_\uparrow, n_\uparrow)$."""
+        S = canonical.canonical_entropy(self.x_dn, self.n_dn) + canonical.canonical_entropy(
+            self.x_up, self.n_up
+        )
+        if units == "nats":
+            return S
+        if units == "bits":
+            return S / jnp.asarray(math.log(2.0), dtype=S.dtype)
+        raise ValueError(f"Unknown entropy units {units!r}; expected 'nats' or 'bits'.")
+
+    def free_energy(self, H, T: float | Array) -> Array:
+        r"""Variational Helmholtz free energy $F = \langle H \rangle - T S$."""
+        return self.expect(H) - T * self.entropy()
+
+    def evolution_state(self, H, *, real_time: bool) -> "CanonicalSpinSlater":
+        """Promote unitary orbital frames to complex dtype when `H` requires complex frames."""
+        need_complex = (
+            real_time
+            or getattr(H, "complex_frame", False)
+            or any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
+        )
+        if not need_complex or (
+            jnp.iscomplexobj(self.V_dn) and jnp.iscomplexobj(self.V_up)
+        ):
+            return self
+        cdtype = jnp.result_type(self.V_dn, self.V_up, 1j)
+        return CanonicalSpinSlater(
+            V_dn=self.V_dn.astype(cdtype, copy=False),
+            V_up=self.V_up.astype(cdtype, copy=False),
+            x_dn=self.x_dn,
+            x_up=self.x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def retract(self) -> "CanonicalSpinSlater":
+        """QR-orthonormalize both orbital frames and zero-center both mode-cost vectors."""
+        return CanonicalSpinSlater(
+            V_dn=qr_orthonormalize(self.V_dn).astype(self.V_dn.dtype),
+            V_up=qr_orthonormalize(self.V_up).astype(self.V_up.dtype),
+            x_dn=_center_costs(jnp.real(self.x_dn)).astype(self.x_dn.dtype),
+            x_up=_center_costs(jnp.real(self.x_up)).astype(self.x_up.dtype),
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def retract_step(
+        self, tangent: "CanonicalSpinSlater", step: float | Array
+    ) -> "CanonicalSpinSlater":
+        r"""Retract along `tangent` on the product manifold $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$."""
+        V_dn = qr_orthonormalize(self.V_dn + step * tangent.V_dn).astype(self.V_dn.dtype)
+        V_up = qr_orthonormalize(self.V_up + step * tangent.V_up).astype(self.V_up.dtype)
+        x_dn = _center_costs(
+            (self.x_dn + step * jnp.real(tangent.x_dn)).astype(self.x_dn.dtype)
+        )
+        x_up = _center_costs(
+            (self.x_up + step * jnp.real(tangent.x_up)).astype(self.x_up.dtype)
+        )
+        return CanonicalSpinSlater(
+            V_dn=V_dn,
+            V_up=V_up,
+            x_dn=x_dn,
+            x_up=x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def riemannian_grad(
+        self, euc_grad: "CanonicalSpinSlater"
+    ) -> "CanonicalSpinSlater":
+        r"""Product-manifold Riemannian gradient on $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$ (diagonal Fisher metric on costs)."""
+        g_Vdn = _project_unitary(self.V_dn, _wirtinger_to_euc(self.V_dn, euc_grad.V_dn))
+        g_Vup = _project_unitary(self.V_up, _wirtinger_to_euc(self.V_up, euc_grad.V_up))
+        g_xdn = _canonical_cost_rgrad(self.x_dn, self.n_dn, euc_grad.x_dn)
+        g_xup = _canonical_cost_rgrad(self.x_up, self.n_up, euc_grad.x_up)
+        return CanonicalSpinSlater(
+            V_dn=g_Vdn,
+            V_up=g_Vup,
+            x_dn=g_xdn,
+            x_up=g_xup,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def tangent_inner(
+        self, u: "CanonicalSpinSlater", v: "CanonicalSpinSlater"
+    ) -> Array:
+        r"""Product-manifold Riemannian inner product on $T(\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2)$."""
+        w_dn = _canonical_cost_metric_weights(self.x_dn, self.n_dn)
+        w_up = _canonical_cost_metric_weights(self.x_up, self.n_up)
+        return (
+            jnp.real(jnp.sum(u.V_dn.conj() * v.V_dn))
+            + jnp.real(jnp.sum(u.V_up.conj() * v.V_up))
+            + jnp.real(jnp.sum(w_dn * u.x_dn.conj() * v.x_dn))
+            + jnp.real(jnp.sum(w_up * u.x_up.conj() * v.x_up))
+        )
+
+    def transport(
+        self, tangent: "CanonicalSpinSlater", to_state: "CanonicalSpinSlater"
+    ) -> "CanonicalSpinSlater":
+        r"""Projective vector transport onto $T_{\mathrm{to\_state}}(\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2)$."""
+        return CanonicalSpinSlater(
+            V_dn=_project_unitary(to_state.V_dn, tangent.V_dn),
+            V_up=_project_unitary(to_state.V_up, tangent.V_up),
+            x_dn=_center_costs(jnp.real(tangent.x_dn).astype(to_state.x_dn.dtype)),
+            x_up=_center_costs(jnp.real(tangent.x_up).astype(to_state.x_up.dtype)),
+            n_dn=to_state.n_dn,
+            n_up=to_state.n_up,
+        )
+
+    def project_tangent(
+        self, euc_grad: "CanonicalSpinSlater", *, real_time: bool = False
+    ) -> "CanonicalSpinSlater":
+        r"""Project JAX gradient onto imaginary-time descent tangent on $\mathrm{U}(N)^2 \times (\mathbb{R}_0^N)^2$."""
+        if real_time:
+            raise NotImplementedError(
+                "CanonicalSpinSlater does not implement real-time tangent projection."
+            )
+        g_r = self.riemannian_grad(euc_grad)
+        return CanonicalSpinSlater(
+            V_dn=-g_r.V_dn,
+            V_up=-g_r.V_up,
+            x_dn=-g_r.x_dn,
+            x_up=-g_r.x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def perturb(
+        self, key: Array, scale: float = 0.25, *, unitary: bool = False
+    ) -> "CanonicalSpinSlater":
+        """Return a deterministic, manifold-retracted perturbation of `(V_dn, V_up, x_dn, x_up)`."""
+        kv_dn, kv_up, kx_dn, kx_up = jax.random.split(key, 4)
+        if unitary:
+            V_dn = _rotate_frame_unitary(self.V_dn, kv_dn, scale)
+            V_up = _rotate_frame_unitary(self.V_up, kv_up, scale)
+        else:
+            V_dn = qr_orthonormalize(
+                self.V_dn + _random_like(self.V_dn, kv_dn, scale)
+            ).astype(self.V_dn.dtype)
+            V_up = qr_orthonormalize(
+                self.V_up + _random_like(self.V_up, kv_up, scale)
+            ).astype(self.V_up.dtype)
+        x_dn = _center_costs(self.x_dn + _random_like(self.x_dn, kx_dn, scale))
+        x_up = _center_costs(self.x_up + _random_like(self.x_up, kx_up, scale))
+        return CanonicalSpinSlater(
+            V_dn=V_dn,
+            V_up=V_up,
+            x_dn=x_dn,
+            x_up=x_up,
+            n_dn=self.n_dn,
+            n_up=self.n_up,
+        )
+
+    def sample_labels(
+        self, key: Array, n_samples: int | None = None
+    ) -> CanonicalSpinSample:
+        r"""Draw exact independent canonical occupation configurations for down and up spins."""
+        k_dn, k_up = jax.random.split(key)
+        s_dn = canonical.canonical_sample(k_dn, self.x_dn, self.n_dn, n_samples=n_samples)
+        s_up = canonical.canonical_sample(k_up, self.x_up, self.n_up, n_samples=n_samples)
+        return CanonicalSpinSample(
+            bits_dn=s_dn.bits,
+            bits_up=s_up.bits,
+            indices_dn=s_dn.sorted_indices,
+            indices_up=s_up.sorted_indices,
+            log_prob=s_dn.log_prob + s_up.log_prob,
+        )
+
+    @classmethod
+    def from_spin_slater(
+        cls, slater: SpinSlater, *, gap: float = 40.0
+    ) -> "CanonicalSpinSlater":
+        r"""Embed a pure `SpinSlater` into `CanonicalSpinSlater` by completing its orbital frames.
+
+        Occupied orbitals receive lower mode cost than virtual orbitals by `gap`,
+        so for `gap = 40` the one-body density matrices match $X_\sigma X_\sigma^\dagger$
+        to machine precision while staying finite for AD.
+        """
+        N, n_dn = slater.down.shape
+        N_up, n_up = slater.up.shape
+        if N != N_up:
+            raise ValueError(
+                f"SpinSlater down/up site counts mismatch: {N} vs {N_up}."
+            )
+        V_dn = _complete_unitary(slater.down)
+        V_up = _complete_unitary(slater.up)
+        rdtype = jnp.result_type(slater.down.real.dtype, slater.up.real.dtype)
+
+        def _costs(n: int) -> Array:
+            if n == 0 or n == N:
+                return jnp.zeros((N,), dtype=rdtype)
+            raw = jnp.where(
+                jnp.arange(N) < n,
+                jnp.asarray(-0.5 * gap, dtype=rdtype),
+                jnp.asarray(0.5 * gap, dtype=rdtype),
+            )
+            return raw - jnp.mean(raw)
+
+        return cls(
+            V_dn=V_dn,
+            V_up=V_up,
+            x_dn=_costs(n_dn),
+            x_up=_costs(n_up),
+            n_dn=int(n_dn),
+            n_up=int(n_up),
+        )
+
+    @classmethod
+    def thermal_fermi_sea(
+        cls,
+        h_mat: Array,
+        n_dn: int,
+        n_up: int,
+        beta: float | Array,
+    ) -> "CanonicalSpinSlater":
+        r"""Canonical thermal Fermi sea for a spin-independent one-body Hermitian matrix `h_mat`.
+
+        Diagonalizes $h = V \mathrm{diag}(\varepsilon) V^\dagger$ and sets
+        centered mode costs $x_\downarrow = x_\uparrow = \beta \varepsilon - \overline{\beta \varepsilon}$.
+        """
+        h = jnp.asarray(h_mat)
+        if h.ndim != 2 or h.shape[0] != h.shape[1]:
+            raise ValueError(f"Expected square 2D h_mat, got shape {h.shape}.")
+        N = h.shape[0]
+        nd = canonical._validate_count(n_dn, N, name="n_dn")
+        nu = canonical._validate_count(n_up, N, name="n_up")
+        h_sym = 0.5 * (h + h.conj().mT)
+        eps, V = jnp.linalg.eigh(h_sym)
+        x = beta * eps
+        if N > 0:
+            x = x - jnp.mean(x)
+        return cls(V_dn=V, V_up=V, x_dn=x, x_up=x, n_dn=nd, n_up=nu)

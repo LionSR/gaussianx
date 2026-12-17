@@ -6,6 +6,7 @@ gradients can be unstable at degeneracies, and entropy has singular slopes
 at occupations $0$ and $1$.
 """
 
+import jax
 import jax.numpy as jnp
 from jax import Array, nn
 from jax.scipy.special import xlogy
@@ -63,7 +64,7 @@ def mode_entropy(E_f: Array) -> Array:
 
 
 def entropy(Gamma_f: Array) -> Array:
-    r"""Total Gaussian entropy in nats per batch element, $-\operatorname{tr}(\Gamma_f \ln \Gamma_f)$, with $0 \ln 0 = 0$."""
+    r"""Total Gaussian entropy in nats per batch element, $-\mathrm{tr}(\Gamma_f \ln \Gamma_f)$, with $0 \ln 0 = 0$."""
     p = jnp.linalg.eigvalsh(Gamma_f)
     # Only roundoff-scale undershoots at a pure mode count as zero.
     # Larger negative eigenvalues reach the logarithm and expose an invalid state.
@@ -73,7 +74,7 @@ def entropy(Gamma_f: Array) -> Array:
 
 
 def log_purity(Gamma_f: Array) -> Array:
-    r"""Return $\ln\operatorname{tr}(\rho_G^2)$, counting each Nambu pair only once."""
+    r"""Return $\ln\mathrm{tr}(\rho_G^2)$, counting each Nambu pair only once."""
     p = jnp.linalg.eigvalsh(Gamma_f)
     return 0.5 * jnp.sum(jnp.log1p(-2 * p * (1 - p)), axis=-1)
 
@@ -107,3 +108,177 @@ def real_time_rhs(Gamma_f: Array, h_f: Array) -> Array:
     r"""Fixed-frame $\partial_t \Gamma_f = -i [h_f, \Gamma_f]$ (`1707.05902`, E31)."""
     product = h_f @ Gamma_f
     return -1j * (product - product.conj().mT)
+
+
+def project_pure(Gamma_f: Array) -> Array:
+    r"""Project a nearly pure Nambu covariance onto the exact projector manifold $\Gamma_f^2 = \Gamma_f$.
+
+    Enforces Hermiticity $\Gamma_f^\dagger = \Gamma_f$, particle–hole symmetry
+    $\Gamma_f + \tau_x \Gamma_f^* \tau_x = I$, and idempotency $\Gamma_f^2 = \Gamma_f$
+    by keeping the upper $N$ eigenvectors. Supports leading batch axes `(..., 2*N, 2*N)`
+    and preserves real dtype when `Gamma_f` is real.
+    """
+    n = Gamma_f.shape[-1] // 2
+    G = 0.5 * (Gamma_f + Gamma_f.conj().mT)
+    G_ph = jnp.eye(2 * n, dtype=G.dtype) - jnp.roll(G.conj(), (n, n), axis=(-2, -1))
+    G = 0.5 * (G + G_ph)
+    _, U = jnp.linalg.eigh(G)
+    U_top = U[..., :, n:]
+    G_proj = U_top @ U_top.conj().mT
+    return G_proj.real if not jnp.iscomplexobj(Gamma_f) else G_proj
+
+
+def cayley_unitary(K: Array, alpha: float | Array = 1.0) -> Array:
+    r"""Cayley transform $U(\alpha) = (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ for anti-Hermitian `K`."""
+    eye = jnp.eye(K.shape[-1], dtype=K.dtype)
+    a = jnp.asarray(alpha, dtype=K.real.dtype)
+    if a.ndim > 0:
+        a = a[..., None, None]
+    half = (0.5 * a) * K
+    return jnp.linalg.solve(eye - half, eye + half)
+
+
+def cayley_woodbury(
+    d_stat: Array, W: Array, weights: float | Array, dt: float | Array, X: Array
+) -> Array:
+    r"""Apply the exact Cayley propagator of $H = \mathrm{diag}(d_{\mathrm{stat}}) + W \mathrm{diag}(w) W^\dagger$ to $X$.
+
+    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in
+    $O(N r^2 + r^3)$ via Sherman–Morrison–Woodbury without dividing by `weights`, preserving
+    $X^\dagger X = I$ to machine precision for arbitrary stiffness in `d_stat` and `W`.
+
+    Parameters
+    ----------
+    d_stat : Array
+        Real diagonal entries of shape `(N,)`.
+    W : Array
+        Low-rank factor matrix of shape `(N, r)`.
+    weights : float or Array
+        Scalar or length-`r` real weight vector $w$.
+    dt : float or Array
+        Real time step $\mathrm{d}t$.
+    X : Array
+        Input state matrix of shape `(N, k)` (or vector of shape `(N,)`).
+    """
+    d_arr = jnp.asarray(d_stat)
+    W_arr = jnp.asarray(W)
+    X_arr = jnp.asarray(X)
+    is_1d = X_arr.ndim == 1
+    X_2d = X_arr[:, None] if is_1d else X_arr
+    cdtype = jnp.promote_types(
+        jnp.result_type(d_arr, W_arr, weights, dt, X_2d), jnp.complex64
+    )
+    rdtype = jnp.finfo(cdtype).dtype
+    half_dt = 0.5 * jnp.asarray(dt, dtype=rdtype)
+    inv_a = (1.0 / (1.0 + 1j * half_dt * d_arr)).astype(cdtype)
+    r = W_arr.shape[1]
+    if r == 0:
+        out = inv_a[:, None] * ((1.0 - 1j * half_dt * d_arr)[:, None] * X_2d)
+        return out[:, 0] if is_1d else out
+    w = jnp.broadcast_to(jnp.asarray(weights, dtype=rdtype), (r,))
+    c_vec = (1j * half_dt * w).astype(cdtype)
+    W_c = W_arr.astype(cdtype)
+    WX = W_c.conj().T @ X_2d
+    Y = (1.0 - 1j * half_dt * d_arr)[:, None] * X_2d - W_c @ (c_vec[:, None] * WX)
+    Z = inv_a[:, None] * Y
+    AW = inv_a[:, None] * W_c
+    M = jnp.eye(r, dtype=cdtype) + c_vec[:, None] * (W_c.conj().T @ AW)
+    sol = jnp.linalg.solve(M, c_vec[:, None] * (W_c.conj().T @ Z))
+    out = Z - AW @ sol
+    return out[:, 0] if is_1d else out
+
+
+def apply_paired_cayley_generator(
+    G: Array, Omega: Array, step: float | Array
+) -> Array:
+    r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` via Cayley geodesic with McWeeny polish."""
+    n2 = G.shape[-1]
+    n = n2 // 2
+    eye = jnp.eye(n2, dtype=G.dtype)
+    Omega_sym = 0.5 * (Omega - Omega.conj().mT)
+    Omega_sym = 0.5 * (Omega_sym + jnp.roll(Omega_sym.conj(), (n, n), axis=(-2, -1)))
+    U = cayley_unitary(Omega_sym, step)
+    G_new = U @ G @ U.conj().mT
+    G_new = 0.5 * (G_new + G_new.conj().mT)
+    G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
+    G2 = G_new @ G_new
+    G_new = 3.0 * G2 - 2.0 * (G2 @ G_new)
+    G_new = 0.5 * (G_new + G_new.conj().mT)
+    G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
+    return G_new.real if not jnp.iscomplexobj(G) else G_new
+
+
+def paired_cayley_retract(G: Array, dG: Array, step: float | Array) -> Array:
+    r"""Connected $\mathrm{SO}(2N)$ Cayley retraction on pure paired Nambu projectors $\Gamma_f$.
+
+    Maps a pure particle–hole symmetric projector $G$ ($G^\dagger = G$, $G^2 = G$,
+    $G + \tau_x G^* \tau_x = I$) and tangent $dG$ along the connected Bogoliubov
+    geodesic $G(\alpha) = U(\alpha) G U(\alpha)^\dagger$ with anti-Hermitian,
+    particle–hole even generator $\Omega = [dG, G]$ ($\tau_x \Omega^* \tau_x = +\Omega$)
+    and $U(\alpha) = (I - \tfrac{\alpha}{2}\Omega)^{-1}(I + \tfrac{\alpha}{2}\Omega)$,
+    followed by exact particle–hole symmetrization and one McWeeny purity polish
+    $3 G^2 - 2 G^3$.
+
+    Preserves purity, particle–hole symmetry, and fermion parity $(-1)^N$ at
+    arbitrary step sizes and supports leading batch axes `(..., 2*N, 2*N)`.
+    """
+    Omega = dG @ G - G @ dG
+    return apply_paired_cayley_generator(G, Omega, step)
+
+
+def normal_cayley_step(
+    C_mat: Array, K_mat: Array, alpha: float | Array, polish: bool = False
+) -> Array:
+    r"""Number-conserving unitary Cayley step $C(\alpha) = U(\alpha) C U(\alpha)^\dagger$ with optional McWeeny polish."""
+    U = cayley_unitary(K_mat, alpha)
+    Cn = U @ C_mat @ U.conj().mT
+    Cn = 0.5 * (Cn + Cn.conj().mT)
+    if polish:
+        C2 = Cn @ Cn
+        Cn = 3.0 * C2 - 2.0 * (C2 @ Cn)
+    return Cn.real if not jnp.iscomplexobj(C_mat) else Cn
+
+
+def small_unitary_rotation(
+    n: int, key: Array, dtype: jnp.dtype, scale: float
+) -> Array:
+    r"""Build a random unitary/orthogonal Cayley rotation $Q = (I - \frac{1}{2}A)^{-1}(I + \frac{1}{2}A)$ with $\|Q - I\|_F \approx \mathrm{scale}$."""
+    if n <= 1:
+        return jnp.eye(n, dtype=dtype)
+    rdtype = jnp.finfo(dtype).dtype
+    if jnp.iscomplexobj(jnp.zeros((), dtype=dtype)):
+        kr, ki = jax.random.split(key)
+        G = (
+            jax.random.normal(kr, (n, n), dtype=rdtype)
+            + 1j * jax.random.normal(ki, (n, n), dtype=rdtype)
+        ).astype(dtype)
+        A = G - G.conj().T
+    else:
+        G = jax.random.normal(key, (n, n), dtype=rdtype).astype(dtype)
+        A = G - G.T
+    norm_a = jnp.linalg.norm(A)
+    safe_norm = jnp.where(norm_a > 0, norm_a, jnp.ones_like(norm_a))
+    A_scaled = jnp.where(norm_a > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * A, A)
+    return cayley_unitary(A_scaled, jnp.asarray(1.0, dtype=rdtype)).astype(dtype)
+
+
+__all__ = [
+    "apply_paired_cayley_generator",
+    "bipartite_ground_state",
+    "cayley_unitary",
+    "cayley_woodbury",
+    "density_correlations",
+    "entropy",
+    "imaginary_time_rhs",
+    "log_purity",
+    "majorana_covariance",
+    "mode_entropy",
+    "nambu_covariance",
+    "normal_cayley_step",
+    "normal_covariance",
+    "paired_cayley_retract",
+    "project_pure",
+    "real_time_rhs",
+    "small_unitary_rotation",
+    "thermal_covariance",
+]

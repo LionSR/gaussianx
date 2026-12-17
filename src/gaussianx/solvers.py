@@ -1,4 +1,4 @@
-"""Roots and scalar minima of real JAX functions; not time integrators."""
+"""Root-finding and one-dimensional minimization solvers for real-valued JAX functions."""
 
 import equinox as eqx
 import jax
@@ -11,14 +11,16 @@ from . import dynamics
 
 
 class _SearchedNewton(optx.AbstractRootFinder):
-    """Newton steps, each backtracked until |fun|² decreases.
+    """Backtracked Newton root finder reducing |fun|² at each line search.
 
-    Gauss–Newton on a square system is Newton, and Optimistix searches only
-    its least-squares solvers; posed as a root finder, the implicit adjoint
-    solves with the Jacobian and not with its square. Stop on the residual,
-    not on the last step: at a singular root, such as a bifurcation of a
-    branch, the step shrinks only as its square root and GMRES does not
-    converge, but its last iterate is still searched as a step.
+    On a square system, Gauss–Newton coincides with Newton's method while
+    enabling Optimistix's line search (which is defined on least-squares
+    solvers). Posing it as an `AbstractRootFinder` ensures that the implicit
+    adjoint solves with the Jacobian directly instead of its normal-equations
+    square. Termination checks the residual norm directly: at a singular root
+    such as a branch bifurcation, the step shrinks only as the square root of
+    the residual and GMRES may not converge, yet its last iterate remains a
+    usable search direction.
     """
 
     steps: optx.GaussNewton
@@ -44,18 +46,23 @@ class _SearchedNewton(optx.AbstractRootFinder):
         return self.steps.postprocess(*args)
 
 
+@jax.jit(static_argnums=0, static_argnames=("max_steps", "restart"))
 def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
-    r"""Newton–GMRES for `fun(x, *args) = 0` on a real floating-point PyTree.
+    r"""Solve `fun(x, *args) = 0` on a real floating-point PyTree using compiled Newton–GMRES.
 
-    Return `(x, steps, max |fun(x)|)`. The Jacobian acts through exact forward
-    derivatives of `fun`, which must map the tree of `x` to itself; no matrix is formed.
-    Each step backtracks until $\|\mathrm{fun}\|^2$ decreases, and the search stops when
-    $\max|\mathrm{fun}| \le \mathrm{atol}$. Pure: usable under `jit`, `vmap`, and
-    `grad`, where the implicit adjoint reuses the same matrix-free solve. Nothing raises:
-    compare the returned residual with `atol`.
+    Returns `(x, steps, max |fun(x)|)`. The Jacobian acts through exact forward
+    derivatives of `fun` (which must map the PyTree of `x` to the same
+    structure) without forming an explicit matrix. Each step backtracks until
+    $\|\mathrm{fun}\|^2$ decreases, and iteration stops when
+    $\max|\mathrm{fun}| \le \mathrm{atol}$.
 
-    This is not a minimizer. Verify unscaled stationarity and the desired branch
-    separately when solving rescaled or preconditioned equations.
+    Directly JIT-compiled and composable with outer `jax.jit`, `jax.vmap`, and
+    `jax.grad` (including traced `atol`, with the implicit adjoint reusing the
+    same matrix-free GMRES solve). It does not raise on non-convergence; compare
+    the returned residual against `atol`. Because Newton's method finds arbitrary
+    roots (including saddle
+    points or unintended branches), verify unscaled stationarity and branch
+    selection separately when solving rescaled or preconditioned equations.
     """
     # At most ten restart cycles: an inexact step is still searched and corrected.
     gmres = lx.GMRES(rtol=1e-9, atol=atol / 10, restart=restart, max_steps=10)
@@ -75,13 +82,13 @@ def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
     )
 
 
-_newton = jax.jit(newton, static_argnums=0, static_argnames=("max_steps", "restart"))
+_newton = newton
 
 
 def root(fun, x0, *args, atol: float, max_steps: int):
-    """Compiled newton on the host: return (x, steps) or raise above atol.
+    """Run JIT-compiled `newton` on the host, returning `(x, steps)` or raising `RuntimeError` if the residual exceeds `atol`.
 
-    Pass a stable callable, so that repeated calls reuse one compilation.
+    Pass a stable callable for `fun` so that repeated calls reuse one compilation.
     """
     if atol < 1e-6 and not jax.config.jax_enable_x64:
         import warnings
@@ -100,19 +107,22 @@ def root(fun, x0, *args, atol: float, max_steps: int):
 def bracketed(
     fun, lower, upper, *args, xtol: float, max_steps: int = 100, has_aux: bool = False
 ):
-    r"""Chandrupatla's root of a scalar `fun(x, *args)` between `lower` and `upper`.
+    r"""Find a bracketed root of a scalar `fun(x, *args)` in `[lower, upper]` using Chandrupatla's method.
 
-    Return `(x, evaluations, fun(x))`, followed by the auxiliary output at `x` when
-    `fun` returns `(value, aux)`. The endpoints must have values of opposite sign; the
-    root is then enclosed in an interval no longer than $\mathrm{xtol} + 4\varepsilon |x|$
-    and `x` is its endpoint of smaller $|\mathrm{fun}|$. Inverse quadratic interpolation
-    is taken where safe and bisection elsewhere: a smooth function costs about as many
-    evaluations as Brent's method, a fifth of those of bisection.
+    Returns `(x, evaluations, fun(x))`, followed by the auxiliary output at `x`
+    when `has_aux=True` and `fun` returns `(value, aux)`. The endpoints must
+    have values of opposite sign; on convergence, the root is enclosed in an
+    interval of width at most $\mathrm{xtol} + 4\varepsilon |x|$, and `x` is the
+    endpoint of smaller $|\mathrm{fun}|$. Inverse quadratic interpolation is
+    used where safe and bisection elsewhere, requiring about as many
+    evaluations as Brent's method on smooth functions (roughly one fifth as many
+    as pure bisection).
 
-    Pure: usable under `jit` and `vmap`, and differentiable in `args` by the implicit
-    function theorem (`x` only; the other outputs carry no derivative). Nothing raises:
-    `x` is `NaN` if the endpoints do not enclose a sign change, if a value is `NaN`, or
-    if `max_steps` evaluations do not resolve the root.
+    This function is pure, compatible with `jax.jit` and `jax.vmap`, and
+    differentiable in `args` by the implicit function theorem (only `x` carries
+    a derivative). It does not raise on failure: `x` is `NaN` if the endpoints
+    do not enclose a sign change, if an evaluation yields `NaN`, or if
+    `max_steps` evaluations do not resolve the root.
     """
 
     def evaluate(x):
@@ -184,9 +194,9 @@ _bracketed = jax.jit(
 def zero(
     fun, lower, upper, *args, xtol: float, max_steps: int = 100, has_aux: bool = False
 ):
-    """Compiled bracketed on the host: return its outputs or raise without a root.
+    """Run JIT-compiled `bracketed` on the host, returning its outputs or raising `RuntimeError` if no root is resolved.
 
-    Pass a stable callable, so that repeated calls reuse one compilation.
+    Pass a stable callable for `fun` so that repeated calls reuse one compilation.
     """
     x, n, value, *aux = _bracketed(
         fun, lower, upper, *args, xtol=xtol, max_steps=max_steps, has_aux=has_aux
@@ -200,13 +210,14 @@ def zero(
 
 
 def host(fun, like=0.0):
-    """Make a host function of one scalar traceable, as a callback.
+    """Wrap a non-traceable scalar Python function as a JAX `pure_callback`.
 
-    For an inner routine that cannot be traced: it raises, caches or steps
-    adaptively in Python. fun receives a float and returns a PyTree of
-    floats with the structure of `like`. An exception in it ends the compiled
-    search as a RuntimeError that quotes the original one. The search around
-    it still compiles, but nothing is differentiable.
+    Use this for host-side routines that raise exceptions, maintain caches, or
+    step adaptively in Python. `fun` receives a Python `float` and returns a
+    PyTree of floats matching the structure and dtypes of `like`. An exception
+    raised inside `fun` aborts the compiled search with a `RuntimeError` quoting
+    the original error. The surrounding search still compiles, but the wrapped
+    callback is not differentiable.
     """
     shapes = jax.tree.map(lambda v: jax.ShapeDtypeStruct((), jnp.result_type(v)), like)
 
@@ -219,14 +230,16 @@ def host(fun, like=0.0):
 
 
 def minimum(fun, lower, upper, *args, xtol: float, max_steps: int = 100):
-    """Golden-section minimum of a scalar fun(x, *args) between lower and upper.
+    """Minimize a unimodal scalar `fun(x, *args)` on `[lower, upper]` using golden-section search.
 
-    Return (x, evaluations, fun(x)) at the lowest point evaluated, for a
-    function with one minimum in the interval. Stop when successive points
-    and their values both differ by less than xtol. Each step shortens the
-    interval by the golden ratio only, whatever the smoothness: about three
-    times the evaluations of a parabolic search. Pure, with no derivatives.
-    Nothing raises: x is NaN if max_steps do not resolve the minimum.
+    Returns `(x, evaluations, fun(x))` at the lowest point evaluated. Iteration
+    stops when successive points and their function values both differ by less
+    than `xtol`. Each step contracts the interval by the golden ratio regardless
+    of smoothness, requiring roughly three times as many evaluations as a
+    parabolic search without needing derivatives.
+
+    This function is pure and does not raise on failure: `x` is `NaN` if
+    `max_steps` iterations do not resolve the minimum.
     """
 
     # Optimistix 0.1 places the first interior point as if lower were zero.
@@ -245,3 +258,298 @@ def minimum(fun, lower, upper, *args, xtol: float, max_steps: int = 100):
         found.result == optx.RESULTS.successful, lower + found.state.middle, jnp.nan
     )
     return x, found.stats["num_steps"] + 1, found.state.f_middle
+
+
+def expand_bracket(
+    f,
+    a,
+    b,
+    *args,
+    factor: float = 2.0,
+    max_expansions: int = 40,
+    direction: str = "both",
+):
+    r"""Pure-JAX geometric bracket expansion for a scalar root of `f(x, *args)`.
+
+    Starts from `[min(a, b), max(a, b)]` and expands outward by `factor * width`
+    until `f(lo, *args) * f(hi, *args) <= 0` or `max_expansions` steps elapse.
+    Composable with `jax.jit` and `jax.vmap`.
+
+    Parameters
+    ----------
+    f : callable
+        Scalar function `f(x, *args)`.
+    a, b : float or Array
+        Initial bracket endpoints.
+    *args
+        Extra positional arguments forwarded to `f`.
+    factor : float, optional
+        Geometric expansion factor applied to the bracket width (default `2.0`).
+    max_expansions : int, optional
+        Maximum number of expansion steps (default `40`).
+    direction : {'both', 'right', 'left'}, optional
+        `'both'` (default) expands the endpoint with smaller `|f|`; `'right'`
+        expands only `hi`; `'left'` expands only `lo`.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        `(lo, hi, found)` where `found` is `True` iff finite values at `lo` and `hi`
+        enclose a sign change or exact root (`f(lo) * f(hi) <= 0`).
+    """
+    if direction not in ("both", "right", "left"):
+        raise ValueError(
+            f"Unknown expansion direction {direction!r}; expected 'both', 'right', or 'left'."
+        )
+    dtype = jnp.result_type(a, b, float)
+    a_arr = jnp.asarray(a, dtype=dtype)
+    b_arr = jnp.asarray(b, dtype=dtype)
+    lo0 = jnp.minimum(a_arr, b_arr)
+    hi0 = jnp.maximum(a_arr, b_arr)
+    fa0 = jnp.asarray(f(lo0, *args), dtype=dtype)
+    fb0 = jnp.asarray(f(hi0, *args), dtype=dtype)
+    fac = jnp.asarray(factor, dtype=dtype)
+    one = jnp.asarray(1.0, dtype=dtype)
+    zero_i = jnp.asarray(0, dtype=jnp.int32)
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+    max_i = jnp.asarray(max_expansions, dtype=jnp.int32)
+
+    def cond(carry):
+        _, _, fa, fb, i = carry
+        return (i < max_i) & (fa * fb > 0) & jnp.isfinite(fa) & jnp.isfinite(fb)
+
+    def body(carry):
+        lo, hi, fa, fb, i = carry
+        width = jnp.maximum(hi - lo, one)
+        if direction == "left":
+            lo_new = lo - fac * width
+            return lo_new, hi, jnp.asarray(f(lo_new, *args), dtype=dtype), fb, i + one_i
+        if direction == "right":
+            hi_new = hi + fac * width
+            return lo, hi_new, fa, jnp.asarray(f(hi_new, *args), dtype=dtype), i + one_i
+
+        def _expand_left(st):
+            l_cur, h_cur, _, fb_cur, w = st
+            l_new = l_cur - fac * w
+            return l_new, h_cur, jnp.asarray(f(l_new, *args), dtype=dtype), fb_cur
+
+        def _expand_right(st):
+            l_cur, h_cur, fa_cur, _, w = st
+            h_new = h_cur + fac * w
+            return l_cur, h_new, fa_cur, jnp.asarray(f(h_new, *args), dtype=dtype)
+
+        lo_n, hi_n, fa_n, fb_n = jax.lax.cond(
+            jnp.abs(fa) < jnp.abs(fb),
+            _expand_left,
+            _expand_right,
+            (lo, hi, fa, fb, width),
+        )
+        return lo_n, hi_n, fa_n, fb_n, i + one_i
+
+    lo_f, hi_f, fa_f, fb_f, _ = jax.lax.while_loop(cond, body, (lo0, hi0, fa0, fb0, zero_i))
+    found = (fa_f * fb_f <= 0) & jnp.isfinite(fa_f) & jnp.isfinite(fb_f)
+    return lo_f, hi_f, found
+
+
+def bisect(
+    fun,
+    lower,
+    upper,
+    *args,
+    xtol: float = 0.0,
+    max_steps: int | None = None,
+    f_lower=None,
+    f_upper=None,
+):
+    r"""Find a bracketed root of a scalar `fun(x, *args)` in `[lower, upper]` by bisection.
+
+    Returns `(x, evaluations, fun(x))`, resolving `[lower, upper]` down to width `<= xtol`
+    (or exact 1-ULP floating-point spacing when `xtol == 0.0`). Handles both increasing
+    and decreasing functions without sign-product underflow, accepts optional pre-evaluated
+    endpoint values `f_lower` / `f_upper` to avoid redundant callback evaluations, and
+    returns the endpoint of smaller `|fun|` (or `NaN` if the endpoints do not enclose a
+    sign change or `max_steps` is exhausted before resolution).
+
+    Pure JAX: compatible with `jax.jit`, `jax.vmap`, and implicit differentiation via
+    `jax.lax.custom_root`.
+    """
+    dtype = jnp.result_type(lower, upper, float)
+    a0 = jax.lax.stop_gradient(jnp.asarray(lower, dtype=dtype))
+    b0 = jax.lax.stop_gradient(jnp.asarray(upper, dtype=dtype))
+    swap = a0 > b0
+    lo0 = jnp.where(swap, b0, a0)
+    hi0 = jnp.where(swap, a0, b0)
+    xtol_arr = jnp.asarray(xtol, dtype=dtype)
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+    cap_steps = max_steps is not None
+    max_i = jnp.asarray(0 if max_steps is None else max_steps, dtype=jnp.int32)
+
+    def search(*_):
+        if f_lower is None:
+            fa_raw = jnp.asarray(fun(a0, *args), dtype=dtype)
+            n_init_a = 1
+        else:
+            fa_raw = jnp.asarray(f_lower, dtype=dtype)
+            n_init_a = 0
+        if f_upper is None:
+            fb_raw = jnp.asarray(fun(b0, *args), dtype=dtype)
+            n_init_b = 1
+        else:
+            fb_raw = jnp.asarray(f_upper, dtype=dtype)
+            n_init_b = 0
+        left0 = jnp.where(swap, fb_raw, fa_raw)
+        right0 = jnp.where(swap, fa_raw, fb_raw)
+        n0 = jnp.asarray(n_init_a + n_init_b, dtype=jnp.int32)
+
+        def unresolved(carry):
+            lo, hi, left, right, n = carry
+            mid = lo / 2 + hi / 2
+            opp_sign = ((left < 0) & (right > 0)) | ((left > 0) & (right < 0))
+            within_budget = (n < max_i) if cap_steps else True
+            return (
+                within_budget
+                & opp_sign
+                & jnp.isfinite(left)
+                & jnp.isfinite(right)
+                & (lo < mid)
+                & (mid < hi)
+                & ((hi - lo) > xtol_arr)
+            )
+
+        def step(carry):
+            lo, hi, left, right, n = carry
+            mid = lo / 2 + hi / 2
+            value = jnp.asarray(fun(mid, *args), dtype=dtype)
+            same_as_lo = ((value < 0) & (left < 0)) | ((value > 0) & (left > 0))
+            lo_n = jnp.where(same_as_lo, mid, lo)
+            hi_n = jnp.where(same_as_lo, hi, mid)
+            left_n = jnp.where(same_as_lo, value, left)
+            right_n = jnp.where(same_as_lo, right, value)
+            return lo_n, hi_n, left_n, right_n, n + one_i
+
+        lo, hi, left, right, n = jax.lax.while_loop(
+            unresolved, step, (lo0, hi0, left0, right0, n0)
+        )
+        mid = lo / 2 + hi / 2
+        best_lo = jnp.abs(left) <= jnp.abs(right)
+        x = jnp.where(best_lo, lo, hi)
+        val = jnp.where(best_lo, left, right)
+        bracketed_ok = (
+            (((left <= 0) & (right >= 0)) | ((left >= 0) & (right <= 0)))
+            & jnp.isfinite(left)
+            & jnp.isfinite(right)
+        )
+        resolved = ((hi - lo) <= xtol_arr) | (~((lo < mid) & (mid < hi))) | (val == 0)
+        return jnp.where(bracketed_ok & resolved, x, jnp.nan), (n, val)
+
+    x, (n, val) = jax.lax.custom_root(
+        lambda x: jnp.asarray(fun(x, *args), dtype=dtype),
+        lo0,
+        search,
+        lambda slope, y: y / slope(jnp.ones_like(y)),
+        has_aux=True,
+    )
+    return x, n, val
+
+
+def fixed_point(
+    fn,
+    x0,
+    *args,
+    mixing: float = 1.0,
+    tol: float = 1e-10,
+    max_steps: int = 200,
+    method: str = "damped",
+):
+    r"""Solve the fixed-point equation $x = \mathrm{fn}(x, *\mathrm{args})$ on a JAX PyTree.
+
+    Pure JAX, composable with `jax.jit` and `jax.vmap` (and implicitly differentiable
+    via `optx.ImplicitAdjoint` when `method="optimistix"`).
+
+    Parameters
+    ----------
+    fn : callable
+        Fixed-point map `fn(x, *args) -> x_next` returning a PyTree matching `x0`.
+    x0 : PyTree
+        Initial iterate.
+    *args
+        Extra positional arguments forwarded to `fn`.
+    mixing : float, optional
+        Damping / relaxation factor $\alpha \in (0, 1]$ ($x_{k+1} = (1 - \alpha) x_k + \alpha\,\mathrm{fn}(x_k)$).
+    tol : float, optional
+        Convergence tolerance on $\max|\mathrm{fn}(x) - x|$.
+    max_steps : int, optional
+        Maximum iteration budget.
+    method : {'damped', 'optimistix'}, optional
+        `'damped'` (default) delegates to `dynamics.fixed_point`; `'optimistix'`
+        delegates to `optimistix.fixed_point` with `optx.FixedPointIteration`.
+
+    Returns
+    -------
+    tuple[PyTree, Array, Array]
+        `(x, steps, max |fn(x) - x|)`.
+    """
+    if method == "damped":
+
+        def correction(y, *a):
+            y_next = fn(y, *a)
+            dx = jax.tree.map(lambda n, o: n - o, y_next, y)
+            return dx, dynamics.max_abs(dx), None
+
+        x_sol, steps, residual, _ = dynamics.fixed_point(
+            correction, x0, mixing, tol, max_steps, *args
+        )
+        return x_sol, steps, residual
+
+    if method == "optimistix":
+        solver = optx.FixedPointIteration(
+            rtol=0.0, atol=tol, norm=optx.max_norm, damp=1.0 - mixing
+        )
+        found = optx.fixed_point(
+            lambda y, a: fn(y, *a),
+            solver,
+            x0,
+            args,
+            max_steps=max_steps,
+            throw=False,
+        )
+        y_fin = found.value
+        res = dynamics.max_abs(jax.tree.map(lambda n, o: n - o, fn(y_fin, *args), y_fin))
+        return y_fin, found.stats["num_steps"], res
+
+    raise ValueError(
+        f"Unknown fixed_point method {method!r}; expected 'damped' or 'optimistix'."
+    )
+
+
+def least_squares(
+    fn,
+    x0,
+    *args,
+    rtol: float = 1e-8,
+    atol: float = 1e-8,
+    max_steps: int = 128,
+):
+    r"""Nonlinear least-squares solver minimizing $\frac{1}{2}\|\mathrm{fn}(x, *\mathrm{args})\|_2^2$ via Levenberg–Marquardt.
+
+    Wraps `optimistix.least_squares(..., optx.LevenbergMarquardt(rtol=rtol, atol=atol))`.
+    Pure JAX: composable with `jax.jit`, `jax.vmap`, and `jax.grad`.
+
+    Returns
+    -------
+    tuple[PyTree, Array, Array]
+        `(x, steps, residual_l2)` where `residual_l2` is $\|\mathrm{fn}(x, *\mathrm{args})\|_2$.
+    """
+    found = optx.least_squares(
+        lambda x, a: fn(x, *a),
+        optx.LevenbergMarquardt(rtol=rtol, atol=atol),
+        x0,
+        args,
+        max_steps=max_steps,
+        throw=False,
+    )
+    r = fn(found.value, *args)
+    r_l2 = jnp.sqrt(
+        sum(jnp.sum(jnp.abs(leaf) ** 2) for leaf in jax.tree.leaves(r))
+    )
+    return found.value, found.stats["num_steps"], r_l2

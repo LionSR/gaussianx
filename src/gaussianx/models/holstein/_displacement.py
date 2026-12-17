@@ -8,9 +8,9 @@ from ._blocks import _function
 def _displacement_step(gradient, metric, omega):
     """Right preconditioner on the supported density directions of ωD + L.
 
-    This is only an iteration step (frozen hopping, P≈I). Number-null
-    components do not move. The unprojected gradient, not this step,
-    determines stationarity. Works on dense real or batched Bloch blocks.
+    Computes an iteration step (at frozen hopping and P≈I) that leaves
+    number-null components unchanged; stationarity must be checked against
+    the unprojected gradient. Works on dense real or batched Bloch blocks.
     """
     return -gradient @ _function(_supported_inverse, metric, omega)[1]
 

@@ -9,7 +9,6 @@ instability, and second-order critical endpoint of:
 - Christianen, Cirac & Schmidt, *Phase diagram for strong-coupling Bose polarons*,
   *SciPost Phys.* **16**, 067 (2024), [`arXiv:2306.09075`](https://arxiv.org/abs/2306.09075).
 
-All primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
 Use `with jax.enable_x64():` for high-precision critical-point bisections.
 """
 
@@ -22,6 +21,7 @@ import numpy as np
 from jax import Array
 
 from ... import solvers
+from ._numerov import gaussian_scattering_length
 
 
 # ---------------------------------------------------------------------------
@@ -32,35 +32,9 @@ from ... import solvers
 _GAUSSIAN_REPULSION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
-def _gaussian_numerov_boundary(
-    alpha: np.ndarray, xmax: float, nsteps: int
-) -> tuple[float, np.ndarray, np.ndarray]:
-    r"""Integrate $u''(x) = \alpha e^{-x^2} u(x)$ on $[0, x_{\max}]$ via vectorized 4th-order Numerov.
-
-    Returns `(xmid, umid, up)` evaluated at the final midpoint $x_{\max} - h / 2$.
-    """
-    alpha_arr = np.asarray(alpha, dtype=np.float64)
-    h = xmax / nsteps
-    xs = np.linspace(0.0, xmax, nsteps + 1)
-    f = alpha_arr[:, None] * np.exp(-xs[None, :] ** 2)
-    u = np.zeros_like(f)
-    u[:, 1] = h + alpha_arr * (h**3) / 6.0 + alpha_arr * (alpha_arr - 2.0) * (h**5) / 120.0
-    h2_12 = h * h / 12.0
-    for i in range(1, nsteps):
-        u[:, i + 1] = (
-            (2.0 + 10.0 * h2_12 * f[:, i]) * u[:, i]
-            - (1.0 - h2_12 * f[:, i - 1]) * u[:, i - 1]
-        ) / (1.0 - h2_12 * f[:, i + 1])
-    up = (u[:, -1] - u[:, -2]) / h
-    xmid = xmax - 0.5 * h
-    umid = 0.5 * (u[:, -1] + u[:, -2])
-    return xmid, umid, up
-
-
 def _aB_over_LU_numerov(mU_arr: np.ndarray, xmax: float = 6.5, nsteps: int = 400) -> np.ndarray:
     r"""Solve $u''(x) = \tfrac{1}{2}(m U) e^{-x^2} u(x)$ via vectorized 4th-order Numerov to extract $a_B / L_U$."""
-    xmid, umid, up = _gaussian_numerov_boundary(0.5 * np.asarray(mU_arr, dtype=np.float64), xmax, nsteps)
-    return xmid - umid / up
+    return gaussian_scattering_length(0.5 * np.asarray(mU_arr, dtype=np.float64), xmax=xmax, nsteps=nsteps)
 
 
 def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
@@ -75,7 +49,7 @@ def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
 
 
 def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dict[str, Array]:
-    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) in pure JAX."""
+    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) in JAX."""
     mu_r = (m * M) / (m + M)
     s0, s1 = 5.0 * sg, 7.5 * sg
     sqrt_pi = jnp.sqrt(jnp.pi)
@@ -117,7 +91,7 @@ def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dic
 def _landau_energy_and_denom(
     c: dict[str, Array], phi_norm: Array, inv_a: Array, n0: Array, *, safe: bool = False
 ) -> tuple[Array, Array]:
-    r"""Pure-JAX repulsion-stabilized Landau energy `(E, denom)` supporting arbitrary broadcast shapes."""
+    r"""Repulsion-stabilized Landau energy `(E, denom)` in JAX, supporting arbitrary broadcast shapes."""
     phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
     phi2 = phi * phi
     B1 = c["Y1"] + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2

@@ -12,6 +12,12 @@ from .coordinates import (
     pullback_log_kernel,
 )
 from .displacement import LangFirsov, WeylLangFirsov, lang_firsov
+from .fock_unitary import (
+    FastPathCertificate,
+    JointFockSample,
+    SpinControlledRotation,
+    SpinSymmetricControlLayer,
+)
 from .gauge_1d import GaussLawElimination1D
 from .parity import (
     AndersonParity,
@@ -27,13 +33,17 @@ __all__ = [
     "CartanPhase",
     "ComposedTransformation",
     "ConditionalWeyl",
+    "FastPathCertificate",
     "Filter",
     "GaussLawElimination1D",
+    "JointFockSample",
     "LangFirsov",
     "LocalRotation",
     "NumberTwist",
     "ParityFilter",
+    "SpinControlledRotation",
     "SpinParityDecoupling",
+    "SpinSymmetricControlLayer",
     "Transformation",
     "TwoSpinParityDecoupling",
     "Unitary",

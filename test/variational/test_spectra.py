@@ -119,3 +119,56 @@ def test_lag_matrix_detects_returns_without_a_positive_measure():
     assert spectra.fejer(spectra.lag_matrix(C), 0.5, n_fft=64)[1].min() < -0.005
     kets = np.linalg.qr(np.random.default_rng(0).normal(size=(5, 3)))[0].T
     assert spectra.fejer(jnp.asarray(kets @ kets.T), 0.5, n_fft=64)[1].min() > -1e-15
+
+
+def test_absorption_spectrum_and_model_wrappers():
+    """Verify spectra.absorption on FFT, uniform, and non-uniform grids and exact model wrapper delegation."""
+    from gaussianx.models import boson_kondo, fermi_polaron
+
+    with jax.enable_x64():
+        dt, eta = 0.08, 0.15
+        t_u = np.arange(33, dtype=np.float64) * dt
+        S_u = 0.6 * np.exp(-1j * 1.1 * t_u) + 0.4 * np.exp(1j * 0.7 * t_u)
+        S_j = jnp.asarray(S_u)
+        t_j = jnp.asarray(t_u)
+
+        # 1. Default FFT grid matches -Im(G^R) / pi and -Im(G^R)
+        om_fft, A_pi = spectra.absorption(S_j, dt, eta=eta, n_fft=64, pi_norm=True)
+        om_ret, G_ret = spectra.retarded(S_j, dt, eta=eta, n_fft=64)
+        assert_allclose(om_fft, om_ret, atol=1e-15)
+        assert_allclose(A_pi, -G_ret.imag / np.pi, atol=1e-14)
+        om_t, A_t = spectra.absorption(S_j, t_j, eta=eta, n_fft=64, pi_norm=False)
+        assert_allclose(om_t, om_ret, atol=1e-15)
+        assert_allclose(A_t, -G_ret.imag, atol=1e-14)
+
+        # 2. Custom omega_grid under jax.jit on both uniform and non-uniform time grids
+        om_custom = jnp.linspace(-2.5, 2.5, 41)
+        _, A_cust = jax.jit(lambda s, om: spectra.absorption(s, dt, eta=eta, omega_grid=om, pi_norm=True))(
+            S_j, om_custom
+        )
+        ref_u = np.real(
+            np.trapezoid(np.exp((1j * np.asarray(om_custom)[:, None] - eta) * t_u[None, :]) * S_u[None, :], t_u, axis=1)
+        ) / np.pi
+        assert_allclose(A_cust, ref_u, atol=1e-13)
+
+        t_nu = np.cumsum(np.concatenate(([0.0], np.linspace(0.05, 0.14, 24))))
+        S_nu = 0.7 * np.exp(-1j * 0.9 * t_nu) + 0.3 * np.exp(-1j * (-1.3) * t_nu)
+        _, A_nu = jax.jit(
+            lambda s, tg, om: spectra.absorption(s, tg, eta=eta, omega_grid=om, pi_norm=False)
+        )(jnp.asarray(S_nu), jnp.asarray(t_nu), om_custom)
+        ref_nu = np.real(
+            np.trapezoid(
+                np.exp((1j * np.asarray(om_custom)[:, None] - eta) * t_nu[None, :]) * S_nu[None, :],
+                t_nu,
+                axis=1,
+            )
+        )
+        assert_allclose(A_nu, ref_nu, atol=1e-13)
+
+        # 3. Model thin wrappers match spectra.absorption identically
+        om_fp, A_fp = fermi_polaron.ramsey_spectrum(S_j, dt, eta=eta, omega_grid=om_custom)
+        assert_allclose(om_fp, om_custom, atol=0.0)
+        assert_allclose(A_fp, A_cust, atol=0.0)
+
+        A_bk = boson_kondo.absorption_spectrum(jnp.asarray(t_nu), jnp.asarray(S_nu), om_custom, gamma=eta)
+        assert_allclose(A_bk, A_nu, atol=0.0)

@@ -44,11 +44,18 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .. import dynamics
+from .. import dynamics, fock
 from ..gaussian import bosons
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
+from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
+from ..operator.terms import (
+    OperatorWord,
+    bose_fermi_density_word,
+    boson_quadratic_word,
+    factor_word,
+    fermion_quadratic_word,
+)
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis, ngsed_effective_matvec
 from ..vqs.gaussian import BosonGaussian
@@ -306,7 +313,7 @@ class HubbardHolsteinNGSState:
 
     @property
     def phi_q(self) -> Array:
-        r"""Polaron rotating-frame phase $\varphi_{\mathbf{q}} = \operatorname{atan2}(v_{\mathbf{q}}, u_{\mathbf{q}})$."""
+        r"""Polaron rotating-frame phase $\varphi_{\mathbf{q}} = \mathrm{atan2}(v_{\mathbf{q}}, u_{\mathbf{q}})$."""
         return _cartesian_to_polar_q(self.u_q, self.v_q)[1]
 
     def to_real_space_weyl_and_boson(self) -> tuple[WeylLangFirsov, Array, Array]:
@@ -528,7 +535,7 @@ def _density_and_spin_corrs(space: SpinSectorSpace, psi: Array) -> tuple[Array, 
 
 
 def _dN_q_dt(lattice: PeriodicLattice, ops: _SectorOps, psi: Array, T_psi: Array) -> Array:
-    r"""Exact time derivative $\mathrm{d}N(\mathbf{q})/\mathrm{d}t = 2\operatorname{Im}\langle\psi | N^{-1}\rho_{-\mathbf{q}} \rho_{\mathbf{q}} | T_{\mathrm{eff}} \psi\rangle$."""
+    r"""Exact time derivative $\mathrm{d}N(\mathbf{q})/\mathrm{d}t = 2\mathrm{Im}\,\langle\psi | N^{-1}\rho_{-\mathbf{q}} \rho_{\mathbf{q}} | T_{\mathrm{eff}} \psi\rangle$."""
     dC_ij = _weighted_density_corrs(ops.space, 2.0 * jnp.imag(jnp.conj(psi) * T_psi))[0]
     return lattice.symmetrize_q(lattice.real_to_momentum_corr(dC_ij))
 
@@ -575,72 +582,39 @@ def _optimize_phonons_equilibrium(
     max_inner: int = 80,
     tol: float = 1e-13,
 ) -> tuple[Array, Array, Array]:
-    r"""Minimize variational phonon energy $E(\lambda_{\mathbf{q}}, s_{\mathbf{q}})$ at fixed `(K_dirs, N_q)`."""
+    r"""Minimize variational phonon energy $E(\lambda_{\mathbf{q}}, s_{\mathbf{q}})$ at fixed `(K_dirs, N_q)` via `minimizers.lbfgs`."""
     N, q0 = lattice.n_sites, lattice.q_idx_zero
     omc = lattice.one_minus_cos_qd
-    N_q_safe = jnp.maximum(N_q, 1e-12)
     lam_0 = g / omega
 
-    def phonon_energy(lam: Array, s: Array) -> Array:
+    def _unpack(params: tuple[Array, Array]) -> tuple[Array, Array]:
+        lam_raw, log_s_raw = params
+        lam = lattice.symmetrize_q(lam_raw.at[q0].set(lam_0))
+        log_s = jnp.clip(lattice.symmetrize_q(log_s_raw.at[q0].set(0.0)), -9.2, 9.2)
+        return lam, jnp.exp(log_s)
+
+    def phonon_energy(params: tuple[Array, Array]) -> Array:
+        lam, s = _unpack(params)
         t_dirs = t * jnp.exp(-(omc @ (lam**2 * s)) / N)
         V_q = 4.0 * g * lam - 2.0 * omega * lam**2
-        return -jnp.sum(t_dirs * K_dirs) - 0.5 * jnp.sum(V_q * N_q) + 0.25 * omega * jnp.sum(s + 1.0 / s - 2.0)
+        return (
+            -jnp.sum(t_dirs * K_dirs)
+            - 0.5 * jnp.sum(V_q * N_q)
+            + 0.25 * omega * jnp.sum(s + 1.0 / s - 2.0)
+        )
 
-    def fixed_point_target(lam: Array, s: Array) -> tuple[Array, Array]:
-        t_dirs = t * jnp.exp(-(omc @ (lam**2 * s)) / N)
-        alpha_q = jnp.maximum((4.0 / N) * ((t_dirs * K_dirs) @ omc), 0.0)
-        lam_new = lattice.symmetrize_q((g / (omega + (alpha_q * s) / (4.0 * N_q_safe))).at[q0].set(lam_0))
-        s_new = lattice.symmetrize_q((1.0 / jnp.sqrt(1.0 + (alpha_q * lam_new**2) / omega)).at[q0].set(1.0))
-        return lam_new, s_new
-
-    lam = lattice.symmetrize_q(lam_init.at[q0].set(lam_0))
-    s = lattice.symmetrize_q(jnp.clip(s_init, 1e-4, 1.0).at[q0].set(1.0))
-
-    def body(carry, _):
-        lam_c, s_c, e_c, done = carry
-        lam_fp, s_fp = fixed_point_target(lam_c, s_c)
-        mixes = jnp.array([1.0, 0.5, 0.2, 0.05], dtype=jnp.float64)
-        l_try = (1.0 - mixes[:, None]) * lam_c[None] + mixes[:, None] * lam_fp[None]
-        s_try = jnp.exp((1.0 - mixes[:, None]) * jnp.log(s_c)[None] + mixes[:, None] * jnp.log(s_fp)[None])
-        e_try = jax.vmap(phonon_energy)(l_try, s_try)
-
-        es = jnp.concatenate([e_c[None], e_try])
-        ls = jnp.concatenate([lam_c[None], l_try], axis=0)
-        ss = jnp.concatenate([s_c[None], s_try], axis=0)
-        best = jnp.argmin(es)
-        lam_n = jnp.where(done, lam_c, ls[best])
-        s_n = jnp.where(done, s_c, ss[best])
-        e_n = jnp.where(done, e_c, es[best])
-        diff = jnp.maximum(jnp.max(jnp.abs(lam_n - lam_c)), jnp.max(jnp.abs(s_n - s_c)))
-        return (lam_n, s_n, e_n, done | ((diff < tol) & (jnp.abs(e_n - e_c) < tol))), None
-
-    (lam_f, s_f, _, _), _ = jax.lax.scan(body, (lam, s, phonon_energy(lam, s), jnp.asarray(False)), None, length=max_inner)
+    lam0 = lattice.symmetrize_q(lam_init.at[q0].set(lam_0))
+    log_s0 = jnp.log(lattice.symmetrize_q(jnp.clip(s_init, 1e-4, 1.0).at[q0].set(1.0)))
+    sol = _lbfgs(phonon_energy, (lam0, log_s0), gtol=tol, max_steps=max_inner)
+    lam_f, s_f = _unpack(sol.x)
     return lam_f, s_f, _diag_gamma_q(s_f)
-
-
-def _lanczos_solve_restarted(
-    matvec, psi_init: Array, *, m: int = 35, max_restarts: int = 3, tol: float = 1e-10
-) -> tuple[Array, Array]:
-    """Two-pass $O(D)$-memory restarted Hermitian Lanczos ground state."""
-    shape, m_eff = psi_init.shape, min(m, psi_init.size)
-    mv_flat = lambda v: matvec(v.reshape(shape)).ravel()  # noqa: E731
-    v = psi_init.ravel()
-    v = v / jnp.linalg.norm(v)
-    e0 = jnp.asarray(0.0, dtype=jnp.float64)
-    for _ in range(max_restarts):
-        _, v = lanczos_ground_state(mv_flat, v, m=m_eff)
-        hv = mv_flat(v)
-        e0 = jnp.real(jnp.vdot(v, hv))
-        if float(jnp.linalg.norm(hv - e0 * v)) < tol:
-            break
-    return e0, v.reshape(shape)
 
 
 @lru_cache(maxsize=32)
 def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lanczos_m: int):
-    """Compile and cache JIT equilibrium Lanczos + phonon relaxation kernels per sector."""
+    """Compile and cache JIT equilibrium restarted-Lanczos + phonon relaxation kernels per sector."""
     ops = _get_sector_ops(lattice, n_dn, n_up)
-    space, shape = ops.space, ops.space.shape
+    space = ops.space
     m_eff = min(lanczos_m, space.dim)
     N = lattice.n_sites
     v_zero = jnp.zeros((N,), dtype=jnp.float64)
@@ -655,18 +629,14 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
         )[0]
 
     @jax.jit
-    def lanczos_pass(lam_q, s_q, U, omega, g, t, A_vec, psi_in):
+    def lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi_in):
         mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
-        mv_flat = lambda v: mv(v.reshape(shape)).ravel()  # noqa: E731
-        v0 = psi_in.ravel()
-        _, v_out = lanczos_ground_state(mv_flat, v0 / jnp.linalg.norm(v0), m=m_eff)
-        hv = mv_flat(v_out)
-        e_ray = jnp.real(jnp.vdot(v_out, hv))
-        res = jnp.linalg.norm(hv - e_ray * v_out)
-        psi_out = v_out.reshape(shape)
+        e_ray, psi_out = lanczos_ground_state_restarted(
+            mv, psi_in, m=m_eff, max_restarts=3, tol=1e-12
+        )
         K_dirs = _directed_bond_kinetic(lattice, ops, psi_out, A_vec=A_vec)
         N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(_density_and_spin_corrs(space, psi_out)[0]))
-        return e_ray, psi_out, res, K_dirs, N_q
+        return e_ray, psi_out, K_dirs, N_q
 
     @jax.jit
     def phonon_opt(K_dirs, N_q, lam_q, s_q, omega, g, t):
@@ -675,19 +645,23 @@ def _get_equilibrium_kernels(lattice: PeriodicLattice, n_dn: int, n_up: int, lan
         )
 
     @jax.jit
-    def deflated_lanczos_pass(lam_q, s_q, U, omega, g, t, A_vec, psi0, shift, v_in):
+    def deflated_lanczos_solve(lam_q, s_q, U, omega, g, t, A_vec, psi0, shift, v_in):
         mv = _eq_matvec(lam_q, s_q, U, omega, g, t, A_vec)
-        mv_def = lambda v_f: (mv(v_m := v_f.reshape(shape)) + shift * jnp.vdot(psi0, v_m) * psi0).ravel()  # noqa: E731
+
+        def mv_def(v_m):
+            proj = v_m - jnp.vdot(psi0, v_m) * psi0
+            hv = mv(proj)
+            return (hv - jnp.vdot(psi0, hv) * psi0) + shift * jnp.vdot(psi0, v_m) * psi0
+
         v_orth = v_in - jnp.vdot(psi0, v_in) * psi0
-        _, v_out = lanczos_ground_state(mv_def, (v_orth / jnp.linalg.norm(v_orth)).ravel(), m=m_eff)
-        v_m = v_out.reshape(shape)
+        _, v_m = lanczos_ground_state_restarted(
+            mv_def, v_orth, m=m_eff, max_restarts=3, tol=1e-9
+        )
         v_m = v_m - jnp.vdot(psi0, v_m) * psi0
         v_m = v_m / jnp.linalg.norm(v_m)
-        hv = mv(v_m)
-        e1 = jnp.real(jnp.vdot(v_m, hv))
-        return e1, v_m, jnp.linalg.norm(hv - e1 * v_m - jnp.vdot(psi0, hv) * psi0)
+        return jnp.real(jnp.vdot(v_m, mv(v_m)))
 
-    return lanczos_pass, phonon_opt, deflated_lanczos_pass
+    return lanczos_solve, phonon_opt, deflated_lanczos_solve
 
 
 def _solve_ngsed_alternating(
@@ -722,18 +696,12 @@ def _solve_ngsed_alternating(
 
     if backend is None:
         ops = _get_sector_ops(lattice, n_dn, n_up)
-        lanczos_pass, phonon_opt_fn, _ = _get_equilibrium_kernels(lattice, n_dn, n_up, lanczos_m)
+        lanczos_solve, phonon_opt_fn, _ = _get_equilibrium_kernels(lattice, n_dn, n_up, lanczos_m)
         m_state = matter_init / jnp.linalg.norm(matter_init)
         param_tol = 1e-10
 
-        def solve_matter(lam_c, s_c, cur_m, first: bool):
-            e0 = jnp.asarray(0.0, dtype=jnp.float64)
-            K_d = jnp.zeros((lattice.bond_dirs.shape[0],), dtype=jnp.float64)
-            N_q_c = jnp.zeros((N,), dtype=jnp.float64)
-            for _ in range(3 if first else 2):
-                e0, cur_m, res, K_d, N_q_c = lanczos_pass(lam_c, s_c, U_j, om_j, g_j, t_j, A_j, cur_m)
-                if float(res) < 1e-12:
-                    break
+        def solve_matter(lam_c, s_c, cur_m):
+            e0, cur_m, K_d, N_q_c = lanczos_solve(lam_c, s_c, U_j, om_j, g_j, t_j, A_j, cur_m)
             return float(e0), cur_m, K_d, N_q_c
 
         opt_phonons = lambda K_d, N_q_c, lam_c, s_c: phonon_opt_fn(K_d, N_q_c, lam_c, s_c, om_j, g_j, t_j)  # noqa: E731
@@ -742,8 +710,7 @@ def _solve_ngsed_alternating(
         matter_tol = min(tol, 1e-10)
         param_tol = 1e-9
 
-        def solve_matter(lam_c, s_c, cur_m, first: bool):
-            del first
+        def solve_matter(lam_c, s_c, cur_m):
             params = effective_hamiltonian_params(
                 lattice, lam_c, v_zero, _diag_gamma_q(s_c), Delta_R0, U=U, omega=omega, g=g, t=t
             )
@@ -760,7 +727,7 @@ def _solve_ngsed_alternating(
     history: list[float] = []
     prev_e = float("inf")
     for it in range(max_iter):
-        e_val, m_state, K_dirs, N_q = solve_matter(lam_q, s_q, m_state, it == 0)
+        e_val, m_state, K_dirs, N_q = solve_matter(lam_q, s_q, m_state)
         history.append(e_val)
         if abs(g) < 1e-15:
             break
@@ -771,7 +738,7 @@ def _solve_ngsed_alternating(
         lam_q, s_q, Gamma_q, prev_e = lam_new, s_new, Gamma_new, e_val
 
         if it >= 1 and d_e < tol and d_lam < param_tol and d_s < param_tol:
-            e_fin, m_state, K_f, N_f = solve_matter(lam_q, s_q, m_state, False)
+            e_fin, m_state, K_f, N_f = solve_matter(lam_q, s_q, m_state)
             lam_q, s_q, Gamma_q = opt_phonons(K_f, N_f, lam_q, s_q)
             history[-1] = e_fin
             break
@@ -888,18 +855,16 @@ def ngsed_excitation_gap(
 ) -> float:
     r"""Compute exact first electronic excitation gap $\Delta E = E_1 - E_0$ of $H_{\mathrm{eff}}$ via deflated Lanczos."""
     space = state.psi_e.space
-    _, _, deflated_pass = _get_equilibrium_kernels(lattice, space.n_dn, space.n_up, lanczos_m)
+    _, _, deflated_solve = _get_equilibrium_kernels(lattice, space.n_dn, space.n_up, lanczos_m)
     s_q = jnp.clip(state.Gamma_q[:, 1, 1], 1e-4, 1.0)
     e0 = float(ngsed_observables(lattice, state, U=U, omega=omega, g=g, t=t, A_vec=A_vec)["E"])
-    shift = jnp.asarray(200.0 + 10.0 * abs(e0) + 10.0 * abs(U) + 10.0 * lattice.n_sites, dtype=jnp.float64)
+    shift = jnp.asarray(
+        e0 + 200.0 + 10.0 * abs(e0) + 10.0 * abs(U) + 10.0 * lattice.n_sites, dtype=jnp.float64
+    )
     v = jnp.asarray(np.random.default_rng(seed).normal(size=space.shape), dtype=jnp.complex128)
     U_j, om_j, g_j, t_j = (jnp.asarray(x, dtype=jnp.float64) for x in (U, omega, g, t))
     A_j = jnp.zeros((lattice.dim,), dtype=jnp.float64) if A_vec is None else jnp.asarray(A_vec, dtype=jnp.float64)
-    e1 = jnp.asarray(e0, dtype=jnp.float64)
-    for _ in range(3):
-        e1, v, res = deflated_pass(state.u_q, s_q, U_j, om_j, g_j, t_j, A_j, state.psi_e.psi, shift, v)
-        if float(res) < 1e-9:
-            break
+    e1 = deflated_solve(state.u_q, s_q, U_j, om_j, g_j, t_j, A_j, state.psi_e.psi, shift, v)
     return max(0.0, float(e1) - e0)
 
 
@@ -1087,8 +1052,9 @@ def _retract_boson_tuple(lattice: PeriodicLattice, bos: tuple[Array, Array, Arra
 
 def _cf4_matter_propagate(matter, H1, H2, dt, step_pair):
     """4th-order 2-exponential commutator-free Magnus step on Gauss–Legendre stages `(H1, H2)`."""
-    m_half = step_pair(matter, dynamics._GL4_A21, H1, dynamics._GL4_A12, H2, dt)
-    return step_pair(m_half, dynamics._GL4_A12, H1, dynamics._GL4_A21, H2, dt)
+    gl4 = dynamics.GL4_COEFFS
+    m_half = step_pair(matter, gl4.a21, H1, gl4.a12, H2, dt)
+    return step_pair(m_half, gl4.a12, H1, gl4.a21, H2, dt)
 
 
 def _cf4_gl4_coupled_step(
@@ -1104,8 +1070,9 @@ def _cf4_gl4_coupled_step(
     n_iters: int = 2,
 ):
     """Shared 2-stage 4th-order CF4-GL4 coupled matter–boson step (pure-JAX and `MatterBackend`)."""
-    c1, c2 = dynamics._GL4_C1, dynamics._GL4_C2
-    a11, a12, a21, a22 = dynamics._GL4_A11, dynamics._GL4_A12, dynamics._GL4_A21, dynamics._GL4_A22
+    gl4 = dynamics.GL4_COEFFS
+    c1, c2 = gl4.c1, gl4.c2
+    a11, a12, a21, a22 = gl4.a11, gl4.a12, gl4.a21, gl4.a22
     t1, t2 = t_n + c1 * dt, t_n + c2 * dt
 
     dbos0, H0 = eval_rhs(matter, bos, t_n)
@@ -1186,11 +1153,12 @@ def _evolve_td_ngsed_backend(
     def _boson_gl4_half_step(matter, bos_in, t_start, h_dt):
         """Symplectic 2-stage GL4 update of `(u_q, v_q, Gamma_q, Delta_R0)` via `dynamics.gl4_step_t`."""
         m_st, mom = matter
-        t1, t2 = t_start + dynamics._GL4_C1 * h_dt, t_start + dynamics._GL4_C2 * h_dt
+        gl4 = dynamics.GL4_COEFFS
+        t1, t2 = t_start + gl4.c1 * h_dt, t_start + gl4.c2 * h_dt
         A1, A2 = A_eval(t1), A_eval(t2)
         dbos0, _ = _eval_rhs(matter, bos_in, t_start)
-        bos1_p = jax.tree.map(lambda b, db: b + (dynamics._GL4_C1 * h_dt) * db, bos_in, dbos0)
-        bos2_p = jax.tree.map(lambda b, db: b + (dynamics._GL4_C2 * h_dt) * db, bos_in, dbos0)
+        bos1_p = jax.tree.map(lambda b, db: b + (gl4.c1 * h_dt) * db, bos_in, dbos0)
+        bos2_p = jax.tree.map(lambda b, db: b + (gl4.c2 * h_dt) * db, bos_in, dbos0)
 
         # Evaluate backend dC_ij once per stage and rescale analytically by t_dirs inside GL4 iterations
         dC1_ref = backend.density_density_time_derivative(m_st, _hop_ham(*bos1_p[:3], A1))
@@ -1517,24 +1485,6 @@ def ngsed_observables(
 # ---------------------------------------------------------------------------
 
 
-def _build_boson_total_cutoff_basis(n_modes: int, n_ph_max: int) -> tuple[np.ndarray, dict[tuple[int, ...], int]]:
-    r"""Enumerate all Fock states $(n_0, \dots, n_{M-1})$ with $\sum_k n_k \le n_{\mathrm{ph},\max}$."""
-    states: list[tuple[int, ...]] = []
-
-    def rec(mode: int, rem: int, cur: list[int]):
-        if mode == n_modes:
-            states.append(tuple(cur))
-            return
-        for k in range(rem + 1):
-            cur.append(k)
-            rec(mode + 1, rem - k, cur)
-            cur.pop()
-
-    rec(0, n_ph_max, [])
-    arr = np.asarray(states, dtype=np.int64)
-    return arr, {tuple(int(x) for x in row): i for i, row in enumerate(arr)}
-
-
 def exact_hubbard_holstein_ed(
     lattice: PeriodicLattice,
     n_up: int,
@@ -1566,55 +1516,49 @@ def exact_hubbard_holstein_ed(
 
     M_np = np.real(np.asarray(lattice.F_qr))[nz_modes, :]
     M_modes = len(nz_modes)
-    od_np, ou_np = np.asarray(space.occ_dn, dtype=np.float64), np.asarray(space.occ_up, dtype=np.float64)
-    O_flat = jnp.asarray(
-        np.stack([(od_np @ M_np[m])[:, None] + (ou_np @ M_np[m])[None, :] for m in range(M_modes)]).reshape(M_modes, D_e),
-        dtype=jnp.float64,
-    )
-    U_diag = jnp.asarray((U * (od_np @ ou_np.T)).ravel(), dtype=jnp.float64)
-
-    b_states, b_map = _build_boson_total_cutoff_basis(M_modes, n_ph_max)
-    D_b = b_states.shape[0]
-    b_energy = jnp.asarray(omega * np.sum(b_states, axis=1), dtype=jnp.float64)
-
-    b_src_list, b_dst_list, b_val_list = [], [], []
-    for m in range(M_modes):
-        s_l, d_l, v_l = [], [], []
-        for idx_b, occ in enumerate(b_states):
-            n_m = int(occ[m])
-            if int(np.sum(occ)) < n_ph_max:
-                occ_up = list(occ); occ_up[m] = n_m + 1
-                s_l.append(idx_b); d_l.append(b_map[tuple(occ_up)]); v_l.append(math.sqrt(n_m + 1.0))
-            if n_m > 0:
-                occ_dn = list(occ); occ_dn[m] = n_m - 1
-                s_l.append(idx_b); d_l.append(b_map[tuple(occ_dn)]); v_l.append(math.sqrt(float(n_m)))
-        b_src_list.append(jnp.asarray(s_l, dtype=jnp.int32))
-        b_dst_list.append(jnp.asarray(d_l, dtype=jnp.int32))
-        b_val_list.append(jnp.asarray(v_l, dtype=jnp.float64))
+    f_space = fock.FermionFock.from_spin_sector(space)
+    b_space = fock.BosonFock(M_modes, n_ph_max, total_cutoff=True)
+    D_b = b_space.dim
+    prod_space = fock.ProductSpace((f_space, b_space))
+    b_tot_occ = jnp.sum(b_space.occupations, axis=1)
 
     t_dirs_bare = jnp.full((lattice.bond_dirs.shape[0],), t, dtype=jnp.float64)
-    diag_full = U_diag[:, None] + b_energy[None, :] + E_q0
+    omega_eye = omega * jnp.eye(M_modes, dtype=jnp.float64)
+    G_ep = jnp.asarray(g * M_np, dtype=jnp.float64)
+    H_const_sum = (
+        factor_word(
+            0,
+            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=jnp.asarray(U, dtype=jnp.float64)),
+            sector=prod_space.sector,
+        )
+        + factor_word(
+            1,
+            boson_quadratic_word(omega_eye, kind="boson_hopping", sector="boson"),
+            sector=prod_space.sector,
+        )
+        + bose_fermi_density_word(G_ep)
+        + E_q0
+    )
 
-    def make_ed_matvec(A_vec: Array | None = None):
-        dir_amps = _directed_hop_amps(lattice, t_dirs_bare, A_vec)
+    def _make_ed_op(t_mat: Array, *, scale_const: float = 1.0) -> fock.FockOperator:
+        H_sum = (
+            factor_word(0, fermion_quadratic_word(t_mat, kind="fermion_hopping", sector="fermion"), sector=prod_space.sector)
+            + (H_const_sum if scale_const == 1.0 else scale_const * H_const_sum)
+        )
+        return fock.compile_operator(H_sum, prod_space, mode="matvec")
 
-        def mv_flat(v_flat: Array) -> Array:
-            psi_eb = v_flat.reshape(D_e, D_b)
-            out_eb = diag_full * psi_eb
-            for m in range(M_modes):
-                if b_src_list[m].shape[0] > 0:
-                    out_eb = out_eb.at[:, b_dst_list[m]].add(
-                        (g * O_flat[m])[:, None] * psi_eb[:, b_src_list[m]] * b_val_list[m][None, :]
-                    )
-            return _apply_nn_hopping(
-                ops, psi_eb.reshape(D_dn, D_up, D_b), dir_amps, out=out_eb.reshape(D_dn, D_up, D_b)
-            ).reshape(-1)
-
-        return mv_flat
-
-    v0 = jnp.asarray(np.random.default_rng(seed).normal(size=(D_e * D_b,)), dtype=jnp.complex128)
-    e0, v_gs = _lanczos_solve_restarted(
-        jax.jit(make_ed_matvec(None)), v0 / jnp.linalg.norm(v0), m=min(lanczos_m, D_e * D_b), max_restarts=4, tol=1e-11
+    t_mat0 = lattice.hopping_matrix(t_dirs_bare, A_vec=None)
+    H0_op = _make_ed_op(t_mat0)
+    H0_jit = fock.FockOperator(
+        prod_space, jax.jit(H0_op.matvec), _dense=None, dtype=jnp.complex128
+    )
+    e0, v_gs = fock.ground_state(
+        H0_jit,
+        m=min(lanczos_m, prod_space.dim),
+        max_restarts=4,
+        tol=1e-11,
+        seed=seed,
+        dense_threshold=0,
     )
 
     def measure_ed(v_flat: Array) -> dict[str, float]:
@@ -1645,7 +1589,7 @@ def exact_hubbard_holstein_ed(
             W_d = _d_wave_incidence(lattice)
             P_d = float(lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0])
 
-        n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * (b_energy / omega)))
+        n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ))
         return {
             "N_pi": float(N_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
             "S_pi": float(S_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
@@ -1660,26 +1604,37 @@ def exact_hubbard_holstein_ed(
     result: dict[str, object] = {"E": float(e0), "E_per_site": float(e0) / N, "psi_gs": v_gs, "dim": D_e * D_b, **gs_obs}
 
     if n_steps > 0:
-        v_cur, m_rt = v_gs, min(18, D_e * D_b)
-        times_l, traj_l = [0.0], [gs_obs]
+        m_rt = min(18, D_e * D_b)
+        gl4 = dynamics.GL4_COEFFS
+        zero_A = jnp.zeros((lattice.dim,), dtype=jnp.float64)
 
         @jax.jit
-        def step_ed(v_in, A1, A2):
-            mv1, mv2 = make_ed_matvec(A1), make_ed_matvec(A2)
+        def _step_ed(v_in: Array, A1: Array, A2: Array) -> Array:
+            t1 = lattice.hopping_matrix(t_dirs_bare, A_vec=A1)
+            t2 = lattice.hopping_matrix(t_dirs_bare, A_vec=A2)
             v_next = _cf4_matter_propagate(
-                v_in, mv1, mv2, dt,
-                lambda v, w1, h1, w2, h2, h_dt: krylov_expm_multiply(
-                    lambda x: w1 * h1(x) + w2 * h2(x), v, h_dt, m=m_rt, imag=True
+                v_in,
+                t1,
+                t2,
+                dt,
+                lambda v, w1, m1, w2, m2, h_dt: fock.expm_step(
+                    _make_ed_op(w1 * m1 + w2 * m2, scale_const=w1 + w2),
+                    v,
+                    h_dt,
+                    imag=True,
+                    m=m_rt,
+                    dense_threshold=0,
                 ),
             )
             return v_next / jnp.linalg.norm(v_next)
 
-        zero_A = jnp.zeros((lattice.dim,), dtype=jnp.float64)
+        v_cur = v_gs.astype(jnp.complex128)
+        times_l, traj_l = [0.0], [gs_obs]
         for step_i in range(n_steps):
             t_n = step_i * dt
-            A1 = zero_A if A_fn is None else A_fn(t_n + dynamics._GL4_C1 * dt)
-            A2 = zero_A if A_fn is None else A_fn(t_n + dynamics._GL4_C2 * dt)
-            v_cur = step_ed(v_cur, A1, A2)
+            A1 = zero_A if A_fn is None else A_fn(t_n + gl4.c1 * dt)
+            A2 = zero_A if A_fn is None else A_fn(t_n + gl4.c2 * dt)
+            v_cur = _step_ed(v_cur, A1, A2)
             if (step_i + 1) % stride == 0:
                 times_l.append((step_i + 1) * dt)
                 traj_l.append(measure_ed(v_cur))

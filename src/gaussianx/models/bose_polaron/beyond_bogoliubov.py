@@ -5,13 +5,12 @@ Lee–Low–Pines Bose polaron on a common spherical-wave continuum momentum bas
 (`BeyondBogoliubovBosePolaron`), side-by-side variational solvers for coherent states
 (`CS1` / `CS2` / `CS3`), correlated Gaussian states (`GS`), and 0/1/2-excitation correlated
 superpositions (`DE`), two-body Gaussian attraction calibration (`gaussian_attraction_mug`),
-pure-NumPy spherical Bessel kernels, and exact verification of the zero-density tangent-space
+spherical Bessel kernels, and exact verification of the zero-density tangent-space
 equivalence $T_0 \mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$ for:
 
 - Christianen, Cirac & Schmidt, *Phase diagram for strong-coupling Bose polarons*,
   *SciPost Phys.* **16**, 067 (2024), [`arXiv:2306.09075`](https://arxiv.org/abs/2306.09075).
 
-All primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
 Use `with jax.enable_x64():` for continuum radial quadratures and tangent-space checks.
 """
 
@@ -26,7 +25,8 @@ from jax import Array
 from ... import minimizers
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid
-from .landau import _gaussian_numerov_boundary, gaussian_repulsion_mU
+from ._numerov import gaussian_scattering_length
+from .landau import gaussian_repulsion_mU
 from .spherical import SphericalBosePolaron, SphericalMomentumGrid, _recoil_coeffs
 
 
@@ -41,8 +41,7 @@ _GAUSSIAN_ATTRACTION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 def _inv_a_over_Lg_numerov(mug_arr: np.ndarray, xmax: float = 7.0, nsteps: int = 500) -> np.ndarray:
     r"""Solve $u''(x) = (\mu_r g) e^{-x^2} u(x)$ via 4th-order Numerov to extract $L_g / a_{IB}$."""
-    xmid, umid, up = _gaussian_numerov_boundary(mug_arr, xmax, nsteps)
-    return up / (xmid * up - umid)
+    return gaussian_scattering_length(mug_arr, xmax=xmax, nsteps=nsteps, inverse=True)
 
 
 def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.ndarray:
@@ -60,7 +59,7 @@ def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.nda
 
 
 def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
-    r"""Compute overflow-free $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z \ge 0$ in pure NumPy."""
+    r"""Compute overflow-free $e^{-z} i_\ell(z)$ for $\ell = 0, \dots, \ell_{\max}$ and $z \ge 0$."""
     z_arr = np.asarray(z, dtype=np.float64)
     shape = z_arr.shape
     zf = z_arr.ravel()
@@ -122,7 +121,7 @@ def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
 
 
 def _sph_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
-    r"""Compute spherical Bessel $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$ in pure NumPy."""
+    r"""Compute spherical Bessel $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$."""
     x_arr = np.asarray(x, dtype=np.float64)
     shape = x_arr.shape
     xf = x_arr.ravel()
@@ -211,7 +210,7 @@ class _BBParams:
 
 
 def _gs_energy_jax(phi: Array, G: Array, F: Array, p: _BBParams) -> Array:
-    r"""Pure-JAX beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ (`2306.09075` Eq. 88)."""
+    r"""JAX beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ (`2306.09075` Eq. 88)."""
     E_1b = phi @ (p.h1[0] @ phi) + jnp.sum(p.mult[:, None, None] * p.h1 * G)
     diag_G = jnp.diagonal(G, axis1=1, axis2=2)
     E_U2 = 2.0 * p.n0 * jnp.sum(p.Vk2 * phi * phi) + p.n0 * jnp.sum(p.mult[:, None] * p.Vk2[None, :] * diag_G)
@@ -496,7 +495,7 @@ class BeyondBogoliubovBosePolaron:
     # --- Pure-JAX GS energy and compiled AD fields ---
 
     def gs_energy_jax(self, phi: Array, G: Array, F: Array) -> Array:
-        r"""Exact beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ in pure JAX (`2306.09075` Eq. 88)."""
+        r"""Exact beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ in JAX (`2306.09075` Eq. 88)."""
         return _gs_energy_jax(phi, G, F, self._params_jax())
 
     def gs_energy_and_fields(
@@ -734,9 +733,9 @@ class BeyondBogoliubovBosePolaron:
     ) -> dict[str, float | bool | int | np.ndarray]:
         r"""Solve the 0/1/2-excitation correlated superposition via diagonally preconditioned Davidson.
 
-        Diagonally-preconditioned Davidson is retained over unpreconditioned Lanczos/LOBPCG because
-        the continuum 2-boson kinetic diagonal $k_i^2/(2\mu_r) + k_j^2/(2\mu_r)$ spans $\sim 7$
-        decades while the polaron binding gap can be $O(10^{-4})$.
+        Uses diagonal preconditioning because the continuum 2-boson kinetic diagonal
+        $k_i^2/(2\mu_r) + k_j^2/(2\mu_r)$ spans $\sim 7$ decades while the polaron
+        binding gap can be $O(10^{-4})$.
         """
         Nk, L1 = self.Nk, self.l_max + 1
         q_fac = 2.0 if self.hybrid_born else 1.0
@@ -896,7 +895,7 @@ def solve_beyond_bogoliubov_de(
 
 
 # ---------------------------------------------------------------------------
-# Zero-density exact H_1 (+) H_2 tangent equivalence theorem (paper_coverage.md §5)
+# Zero-density exact H_1 (+) H_2 tangent equivalence theorem
 # ---------------------------------------------------------------------------
 
 
@@ -922,16 +921,16 @@ def verify_zero_density_tangent_equivalence(
     s2: np.ndarray | None = None,
 ) -> dict[str, float | int | np.ndarray]:
     r"""Verify the zero-density $T_0 \mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$ tangent equivalence theorem."""
+    from ... import fock
     from ...observable import tangent as obs_tangent
     from ...vqs import BosonGaussian, Coherent
-    from ...vqs.exact_sector import truncated_boson_012_hamiltonian
 
     M = int(H_vac.omega.shape[0])
     n_pairs = M * (M + 1) // 2
     times_arr = np.linspace(0.0, 8.0, 81, dtype=np.float64) if times is None else np.asarray(times, dtype=np.float64)
 
-    # 1. Exact diagonalization of (H - E_0) on H_1 (+) H_2:
-    H_012, _ = truncated_boson_012_hamiltonian(H_vac.omega, H_vac.V, H_vac.W)
+    # 1. Exact diagonalization of (H - E_0) on H_1 (+) H_2 via gaussianx.fock:
+    H_012 = np.asarray(fock.to_dense(H_vac, fock.BosonFock(M, 2, total_cutoff=True)))
     H_12 = H_012[1:, 1:] - float(np.real(H_012[0, 0])) * np.eye(M + n_pairs, dtype=np.complex128)
     evals_12, evecs_12 = np.linalg.eigh(0.5 * (H_12 + H_12.conj().T))
 
