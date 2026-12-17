@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "FlowNGS: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
+message: "If you use FlowNGS in your research, please cite this repository."
+type: software
+authors:
+  - family-names: Lu
+    given-names: Sirui
+    affiliation: "Max-Planck-Institut für Quantenoptik and Munich Center for Quantum Science and Technology"
+repository-code: "https://github.com/LionSR/FlowNGS"
+url: "https://sirui-lu.com/FlowNGS/"
+license: Apache-2.0
+date-released: "2026-12-17"
+keywords:
+  - JAX
+  - quantum many-body physics
+  - Gaussian states
+  - non-Gaussian states
+  - variational methods
+  - TDVP
+  - polarons
+  - lattice gauge theory
