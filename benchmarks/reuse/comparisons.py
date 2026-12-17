@@ -50,7 +50,7 @@ from matplotlib.figure import Figure
 from numpy.polynomial.hermite import hermgauss
 from numpy.polynomial.legendre import leggauss
 
-from gaussianx import minimizers, operator, plotting, transformations, vqs
+from gaussianx import fock, minimizers, operator, plotting, transformations, vqs
 from gaussianx.gaussian import bosons
 from gaussianx.observable import tangent
 from gaussianx.observable.linear_response import branch_derivative, flow_susceptibility
@@ -59,7 +59,6 @@ from gaussianx.vqs.exact_sector import (
     ExactKet,
     SpinSectorSpace,
     ngsed_effective_matvec,
-    truncated_boson_012_hamiltonian,
 )
 
 HERE = Path(__file__).parent
@@ -897,7 +896,9 @@ def run_part4_bose_polaron_vacuum():
     lin_c = tangent.linearize(H_bp, vqs.Coherent(jnp.zeros(2 * M)))
     modes_c = lin_c.modes()
 
-    H_012, basis = truncated_boson_012_hamiltonian(omega_k, V_1b, W_rec)
+    sp_012 = fock.BosonFock(M, 2, total_cutoff=True)
+    H_012 = np.asarray(fock.to_dense(H_bp, sp_012))
+    basis = list(sp_012.basis_tuples)
     eigs_012, evecs_012 = np.linalg.eigh(H_012)
     # 1 vacuum + 4 one-boson + 10 two-boson = 15 states -> 14 positive excitation frequencies!
     assert len(eigs_012) == 15 and modes_g.frequencies.shape == (14,) and modes_c.frequencies.shape == (4,)

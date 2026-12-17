@@ -39,10 +39,9 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import minimizers, plotting
+from gaussianx import fock, minimizers, plotting
 from gaussianx.gaussian import boson_twist, metaplectic as mp
 from gaussianx.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
-from gaussianx.operator.schwinger import _dense_fermion_ops
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
 from gaussianx.vqs import FermionGaussian
 
@@ -209,7 +208,10 @@ def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, 
     d0_b, G0_b = g0_b.ket_moments()
 
     # 2. Fermionic 2-mode paired BdG initial state rotated by H = n_0 - 1/2
-    c_ops, cd_ops = _dense_fermion_ops(2)
+    c_ops, cd_ops = (
+        [np.asarray(x) for x in lst]
+        for lst in fock.FermionFock(2).fermion_ops(bit_order="msb")
+    )
     vac_f = np.zeros(4, dtype=np.complex128)
     vac_f[0] = 1.0
     H_pair = np.array(

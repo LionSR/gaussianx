@@ -6,39 +6,20 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.gaussian import boson_twist, fermion_twist, fermions, overlap
 from gaussianx.group import su2
 from gaussianx.transformations import CartanPhase, LocalRotation
+from gaussianx.vqs import Coherent
 
 
-def _expm_herm(H: np.ndarray, scale: complex = 1.0) -> np.ndarray:
-    w, V = np.linalg.eigh(0.5 * (H + H.conj().T))
-    return (V * np.exp(scale * w)[None, :]) @ V.conj().T
-
-
-def _kron_all(mats):
-    out = np.array([[1.0 + 0.0j]])
-    for m in mats:
-        out = np.kron(out, m)
-    return out
-
-
-def _fermion_ed_ops(N: int):
-    sz = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-    sm = np.array([[0, 1], [0, 0]], dtype=np.complex128)
-    I2 = np.eye(2, dtype=np.complex128)
-    c_ops = [_kron_all([sz] * j + [sm] + [I2] * (N - 1 - j)) for j in range(N)]
-    return c_ops, [c.conj().T for c in c_ops]
-
-
-def _majorana_cov_ed(rho, c_ops, cd_ops):
-    N = len(c_ops)
-    A = [c_ops[j] + cd_ops[j] for j in range(N)] + [
-        1j * (cd_ops[j] - c_ops[j]) for j in range(N)
-    ]
-    Gm = np.zeros((2 * N, 2 * N), dtype=np.float64)
-    for p in range(2 * N):
-        for q in range(2 * N):
+def _majorana_cov_ed(rho, sp_f: fock.FermionFock):
+    a1_j, a2_j = sp_f.majorana_ops()
+    A = [np.asarray(x) for x in a1_j] + [np.asarray(x) for x in a2_j]
+    n2 = len(A)
+    Gm = np.zeros((n2, n2), dtype=np.float64)
+    for p in range(n2):
+        for q in range(n2):
             Gm[p, q] = (0.5j * np.trace(rho @ (A[p] @ A[q] - A[q] @ A[p]))).real
     return Gm
 
@@ -48,16 +29,14 @@ def test_bosonic_u2_bargmann_and_metaplectic():
     rng = np.random.default_rng(11)
     N = 2
     n_cut = 28
-    b1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), 1).astype(np.complex128)
-    bd1 = b1.conj().T
-    n1 = bd1 @ b1
-    Ic = np.eye(n_cut, dtype=np.complex128)
-    b_ops = [np.kron(b1, Ic), np.kron(Ic, b1)]
-    bd_ops = [np.kron(bd1, Ic), np.kron(Ic, bd1)]
-    n_ops = [np.kron(n1, Ic), np.kron(Ic, n1)]
-    R_ops = [b_ops[j] + bd_ops[j] for j in range(N)] + [
-        1j * (bd_ops[j] - b_ops[j]) for j in range(N)
-    ]
+    sp_b = fock.BosonFock(N, n_cut)
+    b_j, bd_j = sp_b.boson_ops()
+    x_j, p_j = sp_b.quadrature_ops()
+    b_ops, bd_ops = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
+    n_ops = [bd_ops[j] @ b_ops[j] for j in range(N)]
+    R_ops = [np.asarray(x) for x in x_j] + [np.asarray(x) for x in p_j]
+    b1_j, bd1_j, _, _ = sp_b.single_mode_ops()
+    b1, bd1 = np.asarray(b1_j), np.asarray(bd1_j)
     sigma = np.block([[np.zeros((N, N)), np.eye(N)], [-np.eye(N), np.zeros((N, N))]])
 
     # Squeezed + beam-split 2-mode symplectic S2 = exp(sigma h_sym)
@@ -69,19 +48,18 @@ def test_bosonic_u2_bargmann_and_metaplectic():
         for a in range(2 * N)
         for b in range(2 * N)
     )
-    U_sq = _expm_herm(H_sq, scale=-1j)
+    U_sq = np.asarray(fock.expm_herm(H_sq, -1j))
 
     Delta_R = np.array([0.24, -0.19, -0.17, 0.22])
     D_sites = []
     for j in range(N):
         alpha_j = 0.5 * (Delta_R[j] + 1j * Delta_R[N + j])
-        D_sites.append(_expm_herm(1j * (alpha_j * bd1 - alpha_j.conjugate() * b1), scale=-1j))
+        D_sites.append(np.asarray(fock.expm_herm(1j * (alpha_j * bd1 - alpha_j.conjugate() * b1), -1j)))
     D_ed = np.kron(D_sites[0], D_sites[1])
 
-    n0_grid = np.repeat(np.arange(n_cut), n_cut)
-    n1_grid = np.tile(np.arange(n_cut), n_cut)
-    vac = np.zeros(n_cut**2, dtype=np.complex128)
-    vac[0] = 1.0
+    occ_b = np.asarray(sp_b.occupations)
+    n0_grid, n1_grid = occ_b[:, 0], occ_b[:, 1]
+    vac = np.asarray(sp_b.vacuum())
     psi_sq = U_sq @ vac
     Gamma_b_pure = jnp.asarray(S2 @ S2.T)
 
@@ -184,18 +162,19 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     """Golden Test #12: U1 bordered Pfaffian, outer SO(2N), U5 composite, & singular Pf=0 AD."""
     rng = np.random.default_rng(12)
     N = 2
-    c_ops, cd_ops = _fermion_ed_ops(N)
-    n_ops = [cd_ops[j] @ c_ops[j] for j in range(N)]
-    A_ops = [c_ops[j] + cd_ops[j] for j in range(N)] + [
-        1j * (cd_ops[j] - c_ops[j]) for j in range(N)
-    ]
+    sp_f = fock.FermionFock(N)
+    c_j, cd_j = sp_f.fermion_ops()
+    c_ops, cd_ops = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
+    n_ops = [np.asarray(x) for x in sp_f.number_ops()]
+    a1_j, a2_j = sp_f.majorana_ops()
+    A_ops = [np.asarray(x) for x in a1_j] + [np.asarray(x) for x in a2_j]
 
     # Paired thermal Gaussian + outer SO(2N) rotation + non-Gaussian Cartan Jastrow M
     def rand_so2n_unitary(scale):
         K = rng.normal(scale=scale, size=(2 * N, 2 * N))
         K = 0.5 * (K - K.T)
         H = sum(0.25j * K[p, q] * (A_ops[p] @ A_ops[q]) for p in range(2 * N) for q in range(2 * N))
-        U = _expm_herm(H, scale=-1j)
+        U = np.asarray(fock.expm_herm(H, -1j))
         O = np.zeros((2 * N, 2 * N))
         for p in range(2 * N):
             rot = U.conj().T @ A_ops[p] @ U
@@ -205,16 +184,18 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
 
     U_G2, _ = rand_so2n_unitary(0.75)
     U_G1, O1 = rand_so2n_unitary(0.6)
-    rho0 = _expm_herm(0.55 * n_ops[0] - 0.75 * n_ops[1], scale=1.0)
-    rho0 /= np.trace(rho0)
+    rho0 = np.asarray(fock.expm_herm(0.55 * n_ops[0] - 0.75 * n_ops[1], 1.0))
+    rho0 = rho0 / np.trace(rho0)
     rho_G = U_G2 @ rho0 @ U_G2.conj().T
-    Gm = jnp.asarray(_majorana_cov_ed(rho_G, c_ops, cd_ops))
+    Gm = jnp.asarray(_majorana_cov_ed(rho_G, sp_f))
     Gf = fermions.nambu_covariance(Gm)
 
     M = np.array([[0.3, -0.8], [-0.8, 0.5]])
-    V_ed = _expm_herm(
-        sum(M[j, k] * (n_ops[j] @ n_ops[k]) for j in range(N) for k in range(N)),
-        scale=-0.5j,
+    V_ed = np.asarray(
+        fock.expm_herm(
+            sum(M[j, k] * (n_ops[j] @ n_ops[k]) for j in range(N) for k in range(N)),
+            -0.5j,
+        )
     )
     rho_u1_full = (U_G1 @ V_ed) @ rho_G @ (U_G1 @ V_ed).conj().T
 
@@ -224,7 +205,7 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     np.testing.assert_allclose(pred_hop, np.trace(rho_u1_full @ cd_ops[0] @ c_ops[1]), rtol=1e-12, atol=1e-13)
 
     # Check real-Householder parity fast path vs bordered Pfaffian and ED:
-    par_ed = np.trace(rho_G @ _expm_herm(math.pi * (n_ops[0] + n_ops[1]), scale=1j))
+    par_ed = np.trace(rho_G @ np.asarray(fock.expm_herm(math.pi * (n_ops[0] + n_ops[1]), 1j)))
     par_fast = fermion_twist.fermion_parity_expect(Gm, subset=(0, 1))
     par_tw = fermion_twist.fermion_twisted_expect(Gm, jnp.array([math.pi, math.pi]))
     np.testing.assert_allclose(par_fast, par_ed, rtol=1e-12, atol=1e-13)
@@ -240,14 +221,14 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     u2_s = jnp.asarray(su2.euler_to_su2(0.7, 1.1, -0.4))
     U2_s = np.asarray(su2.su2_to_spin_S(u2_s, 1.0))
     lam_s = 0.65
-    rho0_s = _expm_herm(np.asarray(Sz), scale=lam_s)
-    rho0_s /= np.trace(rho0_s)
+    rho0_s = np.asarray(fock.expm_herm(np.asarray(Sz), lam_s))
+    rho0_s = rho0_s / np.trace(rho0_s)
     rho_s_ref = U2_s @ rho0_s @ U2_s.conj().T
 
     M_sf = rng.normal(scale=0.7, size=(3, 3))
     M_sf = 0.5 * (M_sf + M_sf.T)
     Q_ed = [np.kron(np.asarray(Sz), np.eye(4)), np.kron(np.eye(3), n_ops[0]), np.kron(np.eye(3), n_ops[1])]
-    V_sf = _expm_herm(sum(M_sf[a, b] * (Q_ed[a] @ Q_ed[b]) for a in range(3) for b in range(3)), scale=-0.5j)
+    V_sf = np.asarray(fock.expm_herm(sum(M_sf[a, b] * (Q_ed[a] @ Q_ed[b]) for a in range(3) for b in range(3)), -0.5j))
     rho_sf = V_sf @ np.kron(rho_s_ref, rho_G) @ V_sf.conj().T
 
     cartan_sf = CartanPhase(jnp.asarray(M_sf))
@@ -264,18 +245,15 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
 
     # Also test composite U5 (1-mode squeezed boson x 2-mode paired fermion)!
     n_cut = 24
-    b1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), 1).astype(np.complex128)
-    bd1 = b1.conj().T
+    sp_b1 = fock.BosonFock(1, n_cut)
+    (b1_j,), (bd1_j,) = sp_b1.boson_ops()
+    b1, bd1 = np.asarray(b1_j), np.asarray(bd1_j)
     nb1 = bd1 @ b1
     Delta_b = np.array([0.22, -0.18])
-    alpha0 = 0.5 * (Delta_b[0] + 1j * Delta_b[1])
-    D_b_ed = _expm_herm(1j * (alpha0 * bd1 - alpha0.conjugate() * b1), scale=-1j)
-    vac_b = np.zeros(n_cut, dtype=np.complex128)
-    vac_b[0] = 1.0
-    psi_b = D_b_ed @ vac_b
+    psi_b = np.asarray(fock.state_vector(Coherent(jnp.asarray(Delta_b)), sp_b1))
     rho_b = np.outer(psi_b, psi_b.conj())
     Q_bf = [np.kron(nb1, np.eye(4)), np.kron(np.eye(n_cut), n_ops[0]), np.kron(np.eye(n_cut), n_ops[1])]
-    V_bf = _expm_herm(sum(M_sf[a, b] * (Q_bf[a] @ Q_bf[b]) for a in range(3) for b in range(3)), scale=-0.5j)
+    V_bf = np.asarray(fock.expm_herm(sum(M_sf[a, b] * (Q_bf[a] @ Q_bf[b]) for a in range(3) for b in range(3)), -0.5j))
     rho_u5 = V_bf @ np.kron(rho_b, rho_G) @ V_bf.conj().T
     row_b = boson_twist.boson_row_b(1, 0, dagger=False)[None, :]
     pred_u5 = cartan_sf.expect_product(
@@ -291,7 +269,7 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     # (c) Exact singular zero-overlap state |G> = (|00> + |11>)/sqrt(2), alpha = (pi, 0):
     # <e^{i pi n_0}> = 0 EXACTLY, yet <e^{i pi n_0} c_0 c_1> = -0.5 != 0 AND Hessian wrt alpha is NONZERO!
     psi_sing = np.array([1.0, 0.0, 0.0, 1.0], dtype=np.complex128) / math.sqrt(2.0)
-    Gm_sing = jnp.asarray(_majorana_cov_ed(np.outer(psi_sing, psi_sing.conj()), c_ops, cd_ops))
+    Gm_sing = jnp.asarray(_majorana_cov_ed(np.outer(psi_sing, psi_sing.conj()), sp_f))
     alpha_sing = jnp.array([math.pi, 0.0])
     r0 = fermion_twist.majorana_row_c(2, 0, dagger=False)
     r1 = fermion_twist.majorana_row_c(2, 1, dagger=False)
@@ -300,7 +278,7 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     p_bor = fermion_twist.fermion_twisted_expect(Gm_sing, alpha_sing, jnp.stack([r0, r1]))
     p_adj = fermion_twist.fermion_twisted_2pt(Gm_sing, alpha_sing, r0, r1)
     assert abs(complex(z0)) < 1e-14
-    exact_c0c1 = np.vdot(psi_sing, _expm_herm(math.pi * n_ops[0], scale=1j) @ c_ops[0] @ c_ops[1] @ psi_sing)
+    exact_c0c1 = np.vdot(psi_sing, np.asarray(fock.expm_herm(math.pi * n_ops[0], 1j)) @ c_ops[0] @ c_ops[1] @ psi_sing)
     np.testing.assert_allclose(p_bor, exact_c0c1, atol=1e-13)
     np.testing.assert_allclose(p_adj, p_bor, atol=1e-13)
 

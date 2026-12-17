@@ -23,12 +23,14 @@ FORBIDDEN_TOP_LEVEL = {
     "pfapack",
     "quimb",
     "cotengra",
+    "quspin",
 }
 LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
-LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "models", "observable", "tn"}
+LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
-LAYER1_TOP_FORBIDDEN = {"operator", "driver", "observable", "models", "tn"}
-DRIVER_FORBIDDEN = {"observable", "models", "tn"}
+LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn"}
+DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn"}
+FOCK_FORBIDDEN = {"driver", "observable", "models", "tn", "ed"}
 OBSERVABLE_FORBIDDEN = {"models", "tn"}
 TN_FORBIDDEN = {"driver", "models", "observable"}
 
@@ -105,6 +107,11 @@ def test_strict_dag_and_forbidden_imports():
             bad = all_imports & DRIVER_FORBIDDEN
             if bad:
                 violations.append(f"{rel} (driver): forbidden import {sorted(bad)}")
+
+        if subpkg == "fock":
+            bad = all_imports & FOCK_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (fock): forbidden import {sorted(bad)}")
 
         if subpkg == "observable":
             bad = all_imports & OBSERVABLE_FORBIDDEN

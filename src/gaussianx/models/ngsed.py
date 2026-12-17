@@ -44,11 +44,19 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .. import dynamics
+from .. import dynamics, fock
 from ..gaussian import bosons
 from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
+from ..operator.terms import (
+    OperatorSum,
+    OperatorWord,
+    bose_fermi_density_word,
+    boson_quadratic_word,
+    factor_word,
+    fermion_quadratic_word,
+)
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis, ngsed_effective_matvec
 from ..vqs.gaussian import BosonGaussian
@@ -1517,24 +1525,6 @@ def ngsed_observables(
 # ---------------------------------------------------------------------------
 
 
-def _build_boson_total_cutoff_basis(n_modes: int, n_ph_max: int) -> tuple[np.ndarray, dict[tuple[int, ...], int]]:
-    r"""Enumerate all Fock states $(n_0, \dots, n_{M-1})$ with $\sum_k n_k \le n_{\mathrm{ph},\max}$."""
-    states: list[tuple[int, ...]] = []
-
-    def rec(mode: int, rem: int, cur: list[int]):
-        if mode == n_modes:
-            states.append(tuple(cur))
-            return
-        for k in range(rem + 1):
-            cur.append(k)
-            rec(mode + 1, rem - k, cur)
-            cur.pop()
-
-    rec(0, n_ph_max, [])
-    arr = np.asarray(states, dtype=np.int64)
-    return arr, {tuple(int(x) for x in row): i for i, row in enumerate(arr)}
-
-
 def exact_hubbard_holstein_ed(
     lattice: PeriodicLattice,
     n_up: int,
@@ -1566,55 +1556,52 @@ def exact_hubbard_holstein_ed(
 
     M_np = np.real(np.asarray(lattice.F_qr))[nz_modes, :]
     M_modes = len(nz_modes)
-    od_np, ou_np = np.asarray(space.occ_dn, dtype=np.float64), np.asarray(space.occ_up, dtype=np.float64)
-    O_flat = jnp.asarray(
-        np.stack([(od_np @ M_np[m])[:, None] + (ou_np @ M_np[m])[None, :] for m in range(M_modes)]).reshape(M_modes, D_e),
-        dtype=jnp.float64,
-    )
-    U_diag = jnp.asarray((U * (od_np @ ou_np.T)).ravel(), dtype=jnp.float64)
-
-    b_states, b_map = _build_boson_total_cutoff_basis(M_modes, n_ph_max)
-    D_b = b_states.shape[0]
-    b_energy = jnp.asarray(omega * np.sum(b_states, axis=1), dtype=jnp.float64)
-
-    b_src_list, b_dst_list, b_val_list = [], [], []
-    for m in range(M_modes):
-        s_l, d_l, v_l = [], [], []
-        for idx_b, occ in enumerate(b_states):
-            n_m = int(occ[m])
-            if int(np.sum(occ)) < n_ph_max:
-                occ_up = list(occ); occ_up[m] = n_m + 1
-                s_l.append(idx_b); d_l.append(b_map[tuple(occ_up)]); v_l.append(math.sqrt(n_m + 1.0))
-            if n_m > 0:
-                occ_dn = list(occ); occ_dn[m] = n_m - 1
-                s_l.append(idx_b); d_l.append(b_map[tuple(occ_dn)]); v_l.append(math.sqrt(float(n_m)))
-        b_src_list.append(jnp.asarray(s_l, dtype=jnp.int32))
-        b_dst_list.append(jnp.asarray(d_l, dtype=jnp.int32))
-        b_val_list.append(jnp.asarray(v_l, dtype=jnp.float64))
+    b_space = fock.BosonFock(M_modes, n_ph_max, total_cutoff=True)
+    D_b = b_space.dim
+    prod_space = fock.ProductSpace((space, b_space))
+    b_tot_occ = jnp.sum(b_space.occupations, axis=1)
 
     t_dirs_bare = jnp.full((lattice.bond_dirs.shape[0],), t, dtype=jnp.float64)
-    diag_full = U_diag[:, None] + b_energy[None, :] + E_q0
+    omega_eye = omega * jnp.eye(M_modes, dtype=jnp.float64)
+    G_ep = jnp.asarray(g * M_np, dtype=jnp.float64)
 
-    def make_ed_matvec(A_vec: Array | None = None):
-        dir_amps = _directed_hop_amps(lattice, t_dirs_bare, A_vec)
+    def _make_ed_op(A_vec: Array | None = None) -> fock.FockOperator:
+        t_mat = lattice.hopping_matrix(t_dirs_bare, A_vec=A_vec)
+        H_el_sum = OperatorSum(
+            (
+                fermion_quadratic_word(t_mat, kind="fermion_hopping", sector="fermion"),
+                OperatorWord(
+                    kind="hubbard_onsite",
+                    sector="fermion",
+                    coeff=jnp.asarray(U, dtype=jnp.float64),
+                ),
+            ),
+            constant=0.0,
+            sector="fermion",
+        )
+        H_sum = (
+            factor_word(0, H_el_sum, sector=prod_space.sector)
+            + factor_word(
+                1,
+                boson_quadratic_word(omega_eye, kind="boson_hopping", sector="boson"),
+                sector=prod_space.sector,
+            )
+            + bose_fermi_density_word(G_ep)
+            + E_q0
+        )
+        return fock.compile_operator(H_sum, prod_space, mode="matvec")
 
-        def mv_flat(v_flat: Array) -> Array:
-            psi_eb = v_flat.reshape(D_e, D_b)
-            out_eb = diag_full * psi_eb
-            for m in range(M_modes):
-                if b_src_list[m].shape[0] > 0:
-                    out_eb = out_eb.at[:, b_dst_list[m]].add(
-                        (g * O_flat[m])[:, None] * psi_eb[:, b_src_list[m]] * b_val_list[m][None, :]
-                    )
-            return _apply_nn_hopping(
-                ops, psi_eb.reshape(D_dn, D_up, D_b), dir_amps, out=out_eb.reshape(D_dn, D_up, D_b)
-            ).reshape(-1)
-
-        return mv_flat
-
-    v0 = jnp.asarray(np.random.default_rng(seed).normal(size=(D_e * D_b,)), dtype=jnp.complex128)
-    e0, v_gs = _lanczos_solve_restarted(
-        jax.jit(make_ed_matvec(None)), v0 / jnp.linalg.norm(v0), m=min(lanczos_m, D_e * D_b), max_restarts=4, tol=1e-11
+    H0_op = _make_ed_op(None)
+    H0_jit = fock.FockOperator(
+        prod_space, jax.jit(H0_op.matvec), _dense=None, dtype=jnp.complex128
+    )
+    e0, v_gs = fock.ground_state(
+        H0_jit,
+        m=min(lanczos_m, prod_space.dim),
+        max_restarts=4,
+        tol=1e-11,
+        seed=seed,
+        dense_threshold=0,
     )
 
     def measure_ed(v_flat: Array) -> dict[str, float]:
@@ -1645,7 +1632,7 @@ def exact_hubbard_holstein_ed(
             W_d = _d_wave_incidence(lattice)
             P_d = float(lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0])
 
-        n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * (b_energy / omega)))
+        n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ))
         return {
             "N_pi": float(N_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
             "S_pi": float(S_q[lattice.q_idx_pi]) if lattice.q_idx_pi is not None else 0.0,
@@ -1665,11 +1652,21 @@ def exact_hubbard_holstein_ed(
 
         @jax.jit
         def step_ed(v_in, A1, A2):
-            mv1, mv2 = make_ed_matvec(A1), make_ed_matvec(A2)
+            op1, op2 = _make_ed_op(A1), _make_ed_op(A2)
             v_next = _cf4_matter_propagate(
-                v_in, mv1, mv2, dt,
-                lambda v, w1, h1, w2, h2, h_dt: krylov_expm_multiply(
-                    lambda x: w1 * h1(x) + w2 * h2(x), v, h_dt, m=m_rt, imag=True
+                v_in, op1.matvec, op2.matvec, dt,
+                lambda v, w1, h1, w2, h2, h_dt: fock.expm_step(
+                    fock.FockOperator(
+                        prod_space,
+                        lambda x: w1 * h1(x) + w2 * h2(x),
+                        _dense=None,
+                        dtype=jnp.complex128,
+                    ),
+                    v,
+                    h_dt,
+                    imag=True,
+                    m=m_rt,
+                    dense_threshold=0,
                 ),
             )
             return v_next / jnp.linalg.norm(v_next)

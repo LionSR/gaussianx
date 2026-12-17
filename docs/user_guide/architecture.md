@@ -23,9 +23,11 @@ Layer 2 — Structured Operators & Contraction Engine
   ├── gaussianx.operator.contraction    Pullback composition, partial contraction & universal evaluate()
   └── gaussianx.operator.*              Analytic Hamiltonians (Harmonic, Hubbard, BoseHubbard, Spin, Schwinger/SU2, ...)
 
-Layer 3 — Solvers, Drivers & Observables (driver never imports observable or models)
+Layer 3 — Solvers, Drivers, Exact Fock Reference & Observables (driver never imports observable, fock, or models; fock never imports driver, observable, models, or tn)
   ├── gaussianx.solvers / minimizers    Line-searched Newton, L-BFGS, pure-JAX fermion_cayley_bb & grassmann_rcg
   ├── gaussianx.driver                  RealTime, ImaginaryTime, GroundState, FreeEnergy (RK4 / midpoint / GL4)
+  ├── gaussianx.fock                    Exact Fock-space spaces, dense/matrix-free operator compilation, state lifting,
+  │                                     transformation application, Krylov/eigh solvers & fermionic partial traces
   └── gaussianx.observable              Response (implicit_jvp, branch_derivative, flow_susceptibility),
                                       tangent spectra, O(N) Woodbury low_rank, exact & MC Rényi-2 entanglement
 

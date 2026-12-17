@@ -922,16 +922,16 @@ def verify_zero_density_tangent_equivalence(
     s2: np.ndarray | None = None,
 ) -> dict[str, float | int | np.ndarray]:
     r"""Verify the zero-density $T_0 \mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$ tangent equivalence theorem."""
+    from ... import fock
     from ...observable import tangent as obs_tangent
     from ...vqs import BosonGaussian, Coherent
-    from ...vqs.exact_sector import truncated_boson_012_hamiltonian
 
     M = int(H_vac.omega.shape[0])
     n_pairs = M * (M + 1) // 2
     times_arr = np.linspace(0.0, 8.0, 81, dtype=np.float64) if times is None else np.asarray(times, dtype=np.float64)
 
-    # 1. Exact diagonalization of (H - E_0) on H_1 (+) H_2:
-    H_012, _ = truncated_boson_012_hamiltonian(H_vac.omega, H_vac.V, H_vac.W)
+    # 1. Exact diagonalization of (H - E_0) on H_1 (+) H_2 via gaussianx.fock:
+    H_012 = np.asarray(fock.to_dense(H_vac, fock.BosonFock(M, 2, total_cutoff=True)))
     H_12 = H_012[1:, 1:] - float(np.real(H_012[0, 0])) * np.eye(M + n_pairs, dtype=np.complex128)
     evals_12, evecs_12 = np.linalg.eigh(0.5 * (H_12 + H_12.conj().T))
 

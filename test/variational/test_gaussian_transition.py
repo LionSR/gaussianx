@@ -11,99 +11,15 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
+from gaussianx import fock
 from gaussianx.gaussian import overlap, transition
-
-
-# ---------------------------------------------------------------------------
-# Exact Fock-space helpers (NumPy reference ED)
-# ---------------------------------------------------------------------------
-
-
-def _kron_all(mats):
-    out = np.array([[1.0 + 0.0j]])
-    for m in mats:
-        out = np.kron(out, m)
-    return out
+from gaussianx.operator import Harmonic, OperatorWord, QuadraticFermion, fermion_quadratic_word
+from gaussianx.vqs import BosonGaussian, BosonKet, HFBKet, SlaterKet
 
 
 def _boson_cov(X, K):
     X, K = np.asarray(X, dtype=np.float64), np.asarray(K, dtype=np.float64)
     return np.block([[X, X @ K], [K @ X, np.linalg.inv(X) + K @ X @ K]])
-
-
-def _boson_fock_ops(n_max: int):
-    """Exact 2-mode bosonic Fock operators in gaussianx convention x = b + b†, p = i(b† - b)."""
-    b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
-    bd1 = b1.conj().T
-    I1 = np.eye(n_max, dtype=np.complex128)
-    b = [np.kron(b1, I1), np.kron(I1, b1)]
-    bd = [np.kron(bd1, I1), np.kron(I1, bd1)]
-    n_ops = [bd[i] @ b[i] for i in range(2)]
-    R = [b[i] + bd[i] for i in range(2)] + [1j * (bd[i] - b[i]) for i in range(2)]
-    return b, bd, n_ops, R
-
-
-def _boson_fock_ket(Delta_R, X, K, phase: float, n_max: int) -> np.ndarray:
-    """Project `overlap.py` position wavefunction onto 2-mode Fock basis via Gauss-Hermite quadrature."""
-    q, p = np.split(np.asarray(Delta_R, dtype=np.float64), 2)
-    X = np.asarray(X, dtype=np.float64)
-    K = np.asarray(K, dtype=np.float64)
-    width = np.linalg.inv(X) - 1j * K
-
-    y, w = np.polynomial.hermite.hermgauss(64)
-    x = np.sqrt(2.0) * y
-    phi = np.zeros((n_max, len(y)), dtype=np.float64)
-    phi[0] = (2.0 * np.pi) ** (-0.25) * np.exp(-0.5 * y**2)
-    if n_max > 1:
-        phi[1] = x * phi[0]
-    for n in range(1, n_max - 1):
-        phi[n + 1] = (x * phi[n] - np.sqrt(n) * phi[n - 1]) / np.sqrt(n + 1)
-
-    grid = np.stack(np.meshgrid(x, x, indexing="ij"), axis=-1)
-    z = grid - q
-    exponent = -0.25 * np.einsum("abi,ij,abj->ab", z, width, z) + 0.5j * np.einsum(
-        "abi,i->ab", grid - 0.5 * q, p
-    )
-    psi_x = np.linalg.det(2.0 * np.pi * X) ** (-0.25) * np.exp(exponent + 1j * phase)
-    w_x = np.sqrt(2.0) * w * np.exp(y**2)
-    phi_w = phi * w_x[None, :]
-    return (phi_w @ psi_x @ phi_w.T).reshape(-1)
-
-
-def _fermion_fock_ops(N: int):
-    sz = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-    sm = np.array([[0, 1], [0, 0]], dtype=np.complex128)
-    I2 = np.eye(2, dtype=np.complex128)
-    c = [_kron_all([sz] * j + [sm] + [I2] * (N - 1 - j)) for j in range(N)]
-    cd = [op.conj().T for op in c]
-    vac = np.zeros(2**N, dtype=np.complex128)
-    vac[0] = 1.0
-    return c, cd, vac
-
-
-def _slater_ket_ed(U: np.ndarray, cd, vac: np.ndarray) -> np.ndarray:
-    """Construct |U> = d_0† ... d_{K-1}† |0> with d_k† = sum_i U_{ik} c_i†."""
-    N, K = U.shape
-    psi = vac.copy()
-    for k in reversed(range(K)):
-        dk_dag = sum(U[i, k] * cd[i] for i in range(N))
-        psi = dk_dag @ psi
-    return psi
-
-
-def _hfb_ket_ed(U: np.ndarray, V: np.ndarray, cd, vac: np.ndarray) -> np.ndarray:
-    """Construct canonical Robledo ket (det U)^* / |det U|^{1/2} exp(1/2 c† (V U^{-1})^* c†) |0>."""
-    N = U.shape[0]
-    Z = (V @ np.linalg.inv(U)).conj()
-    Z = 0.5 * (Z - Z.T)
-    op = sum(0.5 * Z[i, j] * (cd[i] @ cd[j]) for i in range(N) for j in range(N))
-    psi = vac.copy()
-    term = vac.copy()
-    for k in range(1, N // 2 + 2):
-        term = (op @ term) / k
-        psi = psi + term
-    det_U = np.linalg.det(U)
-    return (det_U.conj() / np.sqrt(abs(det_U))) * psi
 
 
 def _fd_jacobian(vmap_fn, x: np.ndarray, *extra_args, eps: float = 1e-6) -> np.ndarray:
@@ -131,7 +47,12 @@ def _fd_jacobian(vmap_fn, x: np.ndarray, *extra_args, eps: float = 1e-6) -> np.n
 def test_boson_transition_moments_and_operators_vs_fock_ed():
     """Verify boson moments, quadratic & quartic operators, coherent fast path, and jax.grad vs Fock ED."""
     n_max = 18
-    b_ops, bd_ops, n_ops, R_ops = _boson_fock_ops(n_max)
+    sp_b = fock.BosonFock(2, n_max)
+    b_j, bd_j = sp_b.boson_ops()
+    x_j, p_j = sp_b.quadrature_ops()
+    b_ops, bd_ops = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
+    n_ops = [bd_ops[i] @ b_ops[i] for i in range(2)]
+    R_ops = [np.asarray(x) for x in x_j] + [np.asarray(x) for x in p_j]
 
     Delta_a = np.array([0.42, -0.31, 0.28, -0.37])
     X_a = np.array([[1.22, 0.19], [0.19, 0.88]])
@@ -145,13 +66,13 @@ def test_boson_transition_moments_and_operators_vs_fock_ed():
     Gamma_b = _boson_cov(X_b, K_b)
     phase_b = -1.12
 
-    psi_a = _boson_fock_ket(Delta_a, X_a, K_a, phase_a, n_max)
-    psi_b = _boson_fock_ket(Delta_b, X_b, K_b, phase_b, n_max)
-    assert abs(np.linalg.norm(psi_a) - 1.0) < 1e-12
-    assert abs(np.linalg.norm(psi_b) - 1.0) < 1e-12
-
     da_j, Ga_j = jnp.asarray(Delta_a), jnp.asarray(Gamma_a)
     db_j, Gb_j = jnp.asarray(Delta_b), jnp.asarray(Gamma_b)
+
+    psi_a = np.asarray(fock.state_vector(BosonKet(BosonGaussian(da_j, Ga_j), phase_a), sp_b))
+    psi_b = np.asarray(fock.state_vector(BosonKet(BosonGaussian(db_j, Gb_j), phase_b), sp_b))
+    assert abs(np.linalg.norm(psi_a) - 1.0) < 1e-12
+    assert abs(np.linalg.norm(psi_b) - 1.0) < 1e-12
 
     S_ab, Delta_ab, Gamma_ab = jax.jit(transition.boson_transition_moments)(
         da_j, Ga_j, db_j, Gb_j, phase_a, phase_b
@@ -191,10 +112,8 @@ def test_boson_transition_moments_and_operators_vs_fock_ed():
     h_quad = 0.5 * (h_raw + h_raw.T)
     d_lin = rng.normal(size=(4,))
     const = 0.63
-    H_quad_ed = (
-        sum(0.25 * h_quad[i, j] * (R_ops[i] @ R_ops[j]) for i in range(4) for j in range(4))
-        + sum(d_lin[i] * R_ops[i] for i in range(4))
-        + const * np.eye(n_max**2)
+    H_quad_ed = np.asarray(
+        fock.to_dense(Harmonic(jnp.asarray(h_quad), jnp.asarray(d_lin), const), sp_b)
     )
     quad_ed = np.vdot(psi_a, H_quad_ed @ psi_b) / S_ed
     quad_pred = transition.boson_transition_quadratic(
@@ -253,23 +172,19 @@ def _build_slater_operators(N: int, seed: int):
     V = rng.normal(size=(N, N))
     V = 0.5 * (V + V.T)
     V4 = rng.normal(size=(N, N, N, N)) + 0.3j * rng.normal(size=(N, N, N, N))
-    c, cd, vac = _fermion_fock_ops(N)
-    H1 = sum(h[i, j] * (cd[i] @ c[j]) for i in range(N) for j in range(N))
+    sp_f = fock.FermionFock(N)
+    c_j, cd_j = sp_f.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
+    H1 = np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(h)), sp_f))
     H2d = sum(0.5 * V[i, j] * (cd[i] @ cd[j] @ c[j] @ c[i]) for i in range(N) for j in range(N))
-    H2g = sum(
-        0.5 * V4[i, j, k, l] * (cd[i] @ cd[j] @ c[l] @ c[k])
-        for i in range(N)
-        for j in range(N)
-        for k in range(N)
-        for l in range(N)
-    )
-    return c, cd, vac, h, V, V4, H1, H2d, H2g
+    H2g = np.asarray(fock.to_dense(OperatorWord("fermion_2body_general", "fermion", jnp.asarray(V4)), sp_f))
+    return sp_f, h, V, V4, H1, H2d, H2g
 
 
 def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
     """Verify non-orthogonal, identical (a==b), rank-1 (1p-1h), and rank-2 (2p-2h) Slater transitions & grads vs Fock ED."""
     N, K = 4, 2
-    _, cd, vac, h, V, V4, H1, H2d, H2g = _build_slater_operators(N, seed=101)
+    sp_f, h, V, V4, H1, H2d, H2g = _build_slater_operators(N, seed=101)
     rng = np.random.default_rng(202)
     Q, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
     Qb, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
@@ -285,7 +200,7 @@ def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
 
     Ua_j = jnp.asarray(Ua)
     h_j, V_j, V4_j = jnp.asarray(h), jnp.asarray(V), jnp.asarray(V4)
-    pa = _slater_ket_ed(Ua, cd, vac)
+    pa = np.asarray(fock.state_vector(SlaterKet(Ua_j), sp_f))
 
     # Compile ONCE and reuse across all 4 regimes!
     def eval_all(ub_r, ub_i):
@@ -305,7 +220,7 @@ def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
     vmap_i = jax.jit(jax.vmap(lambda ui, ur: eval_re_vec(ur, ui), in_axes=(0, None)))
 
     for label, Ub, expect_S0, expect_1b0 in cases:
-        pb = _slater_ket_ed(Ub, cd, vac)
+        pb = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub)), sp_f))
         S_val, e1, e2d, e2g = eval_all_jit(jnp.asarray(Ub.real), jnp.asarray(Ub.imag))
         S_ed = np.vdot(pa, pb)
         ed_1b = np.vdot(pa, H1 @ pb)
@@ -370,8 +285,8 @@ def test_slater_k3_rank1_and_rank2_w3_gradient():
 def test_slater_hubbard_interaction_double_zero_overlap():
     """Verify spinful Hubbard interaction when BOTH spin overlaps vanish simultaneously."""
     N = 4
-    c, cd, vac = _fermion_fock_ops(N)
-    n_ops = [cd[i] @ c[i] for i in range(N)]
+    sp_f = fock.FermionFock(N)
+    n_ops = [np.asarray(x) for x in sp_f.number_ops()]
     rng = np.random.default_rng(606)
     Q_dn, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
     Q_up, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
@@ -380,8 +295,10 @@ def test_slater_hubbard_interaction_double_zero_overlap():
     Ua_up, Ub_up = Q_up[:, [0, 1]], Q_up[:, [1, 3]]
     U_site = np.array([1.2, -0.7, 2.3, 0.9])
 
-    pa_dn, pb_dn = _slater_ket_ed(Ua_dn, cd, vac), _slater_ket_ed(Ub_dn, cd, vac)
-    pa_up, pb_up = _slater_ket_ed(Ua_up, cd, vac), _slater_ket_ed(Ub_up, cd, vac)
+    pa_dn = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua_dn)), sp_f))
+    pb_dn = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub_dn)), sp_f))
+    pa_up = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua_up)), sp_f))
+    pb_up = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub_up)), sp_f))
     ed_hub = sum(
         U_site[i] * np.vdot(pa_dn, n_ops[i] @ pb_dn) * np.vdot(pa_up, n_ops[i] @ pb_up)
         for i in range(N)
@@ -404,7 +321,9 @@ def test_slater_hubbard_interaction_double_zero_overlap():
 def test_hfb_paired_general_and_singular_vs_fock_ed():
     """Verify paired HFB overlaps, 1-body BdG, 2-body density (normal + 2-QP + 4-QP singular) & grad vs Fock ED."""
     N = 4
-    c, cd, vac = _fermion_fock_ops(N)
+    sp_f = fock.FermionFock(N)
+    c_j, cd_j = sp_f.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
     C_ops = c + cd
     Cd_ops = cd + c
 
@@ -436,7 +355,7 @@ def test_hfb_paired_general_and_singular_vs_fock_ed():
     D_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
     Delta = 0.5 * (D_raw - D_raw.T)
     H_bdg = np.block([[t_mat, Delta], [Delta.conj().T, -t_mat.T]])
-    H1_ed = sum(0.5 * H_bdg[p, q] * (Cd_ops[p] @ C_ops[q]) for p in range(2 * N) for q in range(2 * N))
+    H1_ed = np.asarray(fock.to_dense(QuadraticFermion(jnp.asarray(H_bdg)), sp_f))
 
     V_mat = rng.normal(size=(N, N))
     V_mat = 0.5 * (V_mat + V_mat.T)
@@ -450,14 +369,14 @@ def test_hfb_paired_general_and_singular_vs_fock_ed():
         return tr, transition.hfb_1body(tr, H_bdg_j), transition.hfb_2body_density(tr, V_j)
 
     eval_hfb_jit = jax.jit(eval_hfb_all)
-    pa = _hfb_ket_ed(Ua, Va, cd, vac)
+    pa = np.asarray(fock.state_vector(HFBKet(Ua_j, Va_j), sp_f))
 
     for name, (Ub, Vb), expect_S_zero, expect_1b_zero in [
         ("general_paired", (Ub_gen, Vb_gen), False, False),
         ("exact_2qp_orth", (Ub_2qp, Vb_2qp), True, False),
         ("exact_4qp_orth", (Ub_4qp, Vb_4qp), True, True),
     ]:
-        pb = _hfb_ket_ed(Ub, Vb, cd, vac)
+        pb = np.asarray(fock.state_vector(HFBKet(jnp.asarray(Ub), jnp.asarray(Vb)), sp_f))
         tr, h1_pred, h2_pred = eval_hfb_jit(jnp.asarray(Ub), jnp.asarray(Vb))
 
         S_ed = np.vdot(pa, pb)

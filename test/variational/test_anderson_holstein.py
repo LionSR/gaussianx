@@ -11,10 +11,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import driver
+from gaussianx import driver, fock
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
-from gaussianx.operator.schwinger import _dense_fermion_ops, _expm_herm
+from gaussianx.vqs import BosonGaussian, FermionGaussian
 
 
 def test_g_zero_exact_reduction_to_anderson_parity():
@@ -54,21 +54,22 @@ def test_exact_fock_ed_observables_and_atomic_limit_moving_frame():
     with jax.enable_x64():
         L = 2
         N_ph = 24
-        b_mat = np.diag(np.sqrt(np.arange(1, N_ph, dtype=np.float64)), 1).astype(np.complex128)
-        bd_mat = b_mat.conj().T
-        x_mat = bd_mat + b_mat
-        p_mat = 1j * (bd_mat - b_mat)
+        sp_ph = fock.BosonFock(1, N_ph)
+        (b_j,), (bd_j,) = sp_ph.boson_ops()
+        (x_j,), (p_j,) = sp_ph.quadrature_ops()
+        b_mat, bd_mat = np.asarray(b_j), np.asarray(bd_j)
+        x_mat, p_mat = np.asarray(x_j), np.asarray(p_j)
         nb_mat = bd_mat @ b_mat
         I_ph = np.eye(N_ph, dtype=np.complex128)
-        R_vec = [x_mat, p_mat]
-        sigma_2 = np.array([[0.0, 1.0], [-1.0, 0.0]])
 
         n_full = 2 + 2 * L
-        cf, cfd = _dense_fermion_ops(n_full)
+        sp_full = fock.FermionFock(n_full)
+        cf_j, cfd_j = sp_full.fermion_ops()
+        cf, cfd = [np.asarray(x) for x in cf_j], [np.asarray(x) for x in cfd_j]
         d_dn, dd_dn, d_up, dd_up = cf[0], cfd[0], cf[1], cfd[1]
         c_dn, cd_dn = cf[2 : 2 + L], cfd[2 : 2 + L]
         c_up, cd_up = cf[2 + L :], cfd[2 + L :]
-        dim_f = 1 << n_full
+        dim_f = sp_full.dim
         I_f = np.eye(dim_f, dtype=np.complex128)
         n_d_op = dd_up @ d_up + dd_dn @ d_dn
         docc_op = (dd_up @ d_up) @ (dd_dn @ d_dn)
@@ -98,24 +99,23 @@ def test_exact_fock_ed_observables_and_atomic_limit_moving_frame():
 
         # Build exact parity embedding U_A @ W_gamma:
         n_red = 1 + 2 * L
-        cr, crd = _dense_fermion_ops(n_red)
+        sp_red = fock.FermionFock(n_red)
+        _, crd_j = sp_red.fermion_ops()
+        crd = [np.asarray(x) for x in crd_j]
         fd_r = crd[0]
-        dim_r = 1 << n_red
-        C_ops = cr + crd
-        vac_full = np.zeros(dim_f, dtype=np.complex128)
-        vac_full[0] = 1.0
+        dim_r = sp_red.dim
+        vac_full = np.asarray(sp_full.vacuum())
         Sigma_y = (
             1j * (d_dn @ d_up)
             - 1j * (dd_up @ dd_dn)
             - 1j * (dd_up @ d_dn)
             + 1j * (dd_dn @ d_up)
         )
-        U_A = (I_f + 1j * Sigma_y @ _expm_herm(N_up_bath, 1j * np.pi)) / math.sqrt(2.0)
+        U_A = (I_f + 1j * Sigma_y @ np.asarray(fock.expm_herm(N_up_bath, 1j * np.pi))) / math.sqrt(2.0)
         ket_gs = (dd_up + gamma * dd_dn) @ vac_full / math.sqrt(2.0)
         ket_gc = (I_f + gamma * (dd_up @ dd_dn)) @ vac_full / math.sqrt(2.0)
         W_g = np.zeros((dim_f, dim_r), dtype=np.complex128)
-        vac_r = np.zeros(dim_r, dtype=np.complex128)
-        vac_r[0] = 1.0
+        vac_r = np.asarray(sp_red.vacuum())
         for mask in range(1 << (2 * L)):
             v_r0, v_fs, v_fc, pop = vac_r.copy(), ket_gs.copy(), ket_gc.copy(), 0
             for k in range(2 * L - 1, -1, -1):
@@ -137,19 +137,9 @@ def test_exact_fock_ed_observables_and_atomic_limit_moving_frame():
         Bf = rng.normal(size=(n_red, n_red)) + 1j * rng.normal(size=(n_red, n_red))
         Bf = 0.5 * (Bf - Bf.T)
         Om_f = np.block([[Af, Bf], [Bf.conj().T, -Af.T]])
-        K_f = sum(
-            0.5 * Om_f[a, b] * (C_ops[a].conj().T @ C_ops[b])
-            for a in range(2 * n_red)
-            for b in range(2 * n_red)
-        )
-        _, evecs_f = np.linalg.eigh(0.5 * (K_f + K_f.conj().T))
-        ket_f = evecs_f[:, 0]
-        Gamma_f = np.array(
-            [
-                [np.vdot(ket_f, C_ops[a] @ C_ops[b].conj().T @ ket_f) for b in range(2 * n_red)]
-                for a in range(2 * n_red)
-            ]
-        )
+        fg_state = FermionGaussian.ground_state_bdg(jnp.asarray(Om_f))
+        ket_f = np.asarray(fock.state_vector(fg_state, sp_red))
+        Gamma_f = np.asarray(fg_state.Gamma_f)
 
         Delta_R = np.array([0.32, -0.21])
         r_sq, phi_sq = 0.18, 0.55
@@ -157,16 +147,14 @@ def test_exact_fock_ed_observables_and_atomic_limit_moving_frame():
         Rot = np.array([[cp, -sp], [sp, cp]])
         S_b = Rot @ np.diag([math.exp(r_sq), math.exp(-r_sq)]) @ Rot.T
         Gamma_b = S_b @ S_b.T
-        xi_b = -sigma_2 @ (Rot @ np.diag([r_sq, -r_sq]) @ Rot.T)
-        xi_b = 0.5 * (xi_b + xi_b.T)
-        gen_sq = sum(0.25 * xi_b[a, b] * (R_vec[a] @ R_vec[b]) for a in range(2) for b in range(2))
-        gen_disp = 0.5 * (Delta_R[1] * x_mat - Delta_R[0] * p_mat)
-        vac_b = np.zeros(N_ph, dtype=np.complex128)
-        vac_b[0] = 1.0
-        ket_b = _expm_herm(gen_disp, 1j) @ _expm_herm(gen_sq, -1j) @ vac_b
+        ket_b = np.asarray(
+            fock.state_vector(BosonGaussian(jnp.asarray(Delta_R), jnp.asarray(Gamma_b)), sp_ph)
+        )
 
         lam = np.array([0.19, 0.34])
-        U_ph = _expm_herm(np.kron(n_0 * I_f - n_d_op, lam[0] * x_mat + lam[1] * p_mat), 1j)
+        U_ph = np.asarray(
+            fock.expm_herm(np.kron(n_0 * I_f - n_d_op, lam[0] * x_mat + lam[1] * p_mat), 1j)
+        )
         ket_orig = U_ph @ np.kron(U_A @ W_g @ ket_f, ket_b)
 
         H_ah = ah.AndersonHolsteinHamiltonian.create(

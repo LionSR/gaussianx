@@ -13,65 +13,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
+from gaussianx.operator import Harmonic, QuadraticFermion
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
 
 SRC_METAPLECTIC = Path(__file__).resolve().parents[2] / "src" / "gaussianx" / "gaussian" / "metaplectic.py"
-
-
-# ---------------------------------------------------------------------------
-# Dense Fock-space helpers (small N exact reference)
-# ---------------------------------------------------------------------------
-
-
-def _dense_boson_1mode_ops(dim: int):
-    a = np.diag(np.sqrt(np.arange(1, dim)), 1).astype(np.complex128)
-    ad = a.conj().T
-    x = a + ad
-    p = 1j * (ad - a)
-    return a, ad, x, p
-
-
-def _dense_boson_U(R_ops: list[np.ndarray], h_q: np.ndarray, d_l: np.ndarray, t: float, c: float = 0.0):
-    dim = R_ops[0].shape[0]
-    n2 = len(R_ops)
-    H = c * np.eye(dim, dtype=np.complex128)
-    for i in range(n2):
-        for j in range(n2):
-            if h_q[i, j] != 0.0:
-                H += 0.25 * h_q[i, j] * (R_ops[i] @ R_ops[j])
-        if d_l[i] != 0.0:
-            H += d_l[i] * R_ops[i]
-    w, V = np.linalg.eigh(H)
-    return (V * np.exp(-1j * t * w)) @ V.conj().T
-
-
-def _dense_fermion_ops(n_modes: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    dim = 1 << n_modes
-    c_ops, cd_ops = [], []
-    for m in range(n_modes):
-        c = np.zeros((dim, dim), dtype=np.complex128)
-        bit = 1 << m
-        mask = bit - 1
-        for s in range(dim):
-            if s & bit:
-                sign = -1.0 if (bin(s & mask).count("1") % 2) else 1.0
-                c[s ^ bit, s] = sign
-        c_ops.append(c)
-        cd_ops.append(c.conj().T)
-    return c_ops, cd_ops
-
-
-def _dense_fermion_U(H_bdg: np.ndarray, t: float, c_ops, cd_ops, constant: float = 0.0):
-    C_vec = c_ops + cd_ops
-    dim = c_ops[0].shape[0]
-    H = constant * np.eye(dim, dtype=np.complex128)
-    for i in range(len(C_vec)):
-        for j in range(len(C_vec)):
-            if H_bdg[i, j] != 0.0:
-                H += 0.5 * H_bdg[i, j] * (C_vec[i].conj().T @ C_vec[j])
-    w, V = np.linalg.eigh(H)
-    return (V * np.exp(-1j * t * w)) @ V.conj().T
 
 
 def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
@@ -211,17 +158,11 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
         np.testing.assert_allclose(lam_zero, jnp.zeros(2), atol=1.0e-14)
 
         # Verify exact many-body Schmidt probabilities against 2^4 dense Fock ED reduced density matrix
-        c_ops, cd_ops = _dense_fermion_ops(n)
-        U_ed = _dense_fermion_U(H_bdg, 1.45, c_ops, cd_ops)
-        psi_ed = U_ed[:, 0]  # U |0>
-        # Reshape (2, 2, 2, 2) with mode 0 as least-significant bit -> index order (m3, m2, m1, m0).
-        # Reordering non-contiguous modes (m3, m2, m1, m0) -> (m0, m2 | m1, m3) crosses m2 past m1
-        # (and m0 past m1, m2, m3), which carries the exact fermionic parity sign (-1)^(n1*n2)
-        # between the A=(0,2) and B=(1,3) tensor factors!
-        tensor = psi_ed.reshape((2, 2, 2, 2)).copy()
-        tensor[:, 1, 1, :] *= -1.0  # swap m2 past m1
-        mat = np.transpose(tensor, (3, 1, 2, 0)).reshape((4, 4))
-        sv_sq = np.linalg.svd(mat, compute_uv=False) ** 2
+        sp_f = fock.FermionFock(n)
+        H_f = fock.to_dense(QuadraticFermion(jnp.asarray(H_bdg)), sp_f)
+        psi_ed = fock.expm_step(H_f, sp_f.vacuum(), 1.45, imag=True)
+        rho_A = fock.partial_trace(psi_ed, sp_f, sites_A)
+        sv_sq = np.sort(np.linalg.eigvalsh(np.asarray(rho_A)).real)[::-1]
         p_A = np.asarray(mp.many_body_schmidt_probabilities(spec_A, max_states=4))
         np.testing.assert_allclose(p_A, sv_sq, atol=1.0e-13)
 
@@ -257,9 +198,8 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
 
         # 1b. Elliptic, hyperbolic, nilpotent, displaced generators + 3-way composition vs 1-mode Fock ED
         dim = 70
-        _, _, x_op, p_op = _dense_boson_1mode_ops(dim)
-        vac = np.zeros(dim, dtype=np.complex128)
-        vac[0] = 1.0
+        sp_b1 = fock.BosonFock(1, dim)
+        vac = np.asarray(sp_b1.vacuum())
 
         cases = [
             (np.array([[1.7, 0.4], [0.4, 1.3]]), np.array([0.35, -0.25]), 1.9),
@@ -269,7 +209,8 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
         U_prod = np.eye(dim, dtype=np.complex128)
         g_prod = mp.MetaplecticElement.identity(1)
         for h_q, d_l, t_val in cases:
-            U_k = _dense_boson_U([x_op, p_op], h_q, d_l, t_val)
+            H_k = fock.to_dense(Harmonic(jnp.asarray(h_q), jnp.asarray(d_l)), sp_b1)
+            U_k = np.asarray(fock.expm_herm(H_k, -1j * t_val))
             g_k = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_val)
             np.testing.assert_allclose(
                 complex(mp.metaplectic_vacuum_amplitude(g_k)),
@@ -288,12 +229,8 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
         # 1c. Group associativity & 2-mode overlap vs Fock ED
         rng = np.random.default_rng(2409)
         d1 = 20
-        a1, _, _, _ = _dense_boson_1mode_ops(d1)
-        I1 = np.eye(d1, dtype=np.complex128)
-        b0, b1 = np.kron(a1, I1), np.kron(I1, a1)
-        R2 = [b0 + b0.conj().T, b1 + b1.conj().T, 1j * (b0.conj().T - b0), 1j * (b1.conj().T - b1)]
-        vac2 = np.zeros(d1 * d1, dtype=np.complex128)
-        vac2[0] = 1.0
+        sp_b2 = fock.BosonFock(2, d1)
+        vac2 = np.asarray(sp_b2.vacuum())
 
         A1 = rng.normal(scale=0.18, size=(4, 4))
         h1 = 0.5 * (A1 + A1.T) + np.eye(4)
@@ -302,8 +239,8 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
         dv1 = rng.normal(scale=0.12, size=4)
         dv2 = rng.normal(scale=0.12, size=4)
 
-        U1 = _dense_boson_U(R2, h1, dv1, 1.3)
-        U2 = _dense_boson_U(R2, h2, dv2, 2.5)
+        U1 = np.asarray(fock.expm_herm(fock.to_dense(Harmonic(jnp.asarray(h1), jnp.asarray(dv1)), sp_b2), -1j * 1.3))
+        U2 = np.asarray(fock.expm_herm(fock.to_dense(Harmonic(jnp.asarray(h2), jnp.asarray(dv2)), sp_b2), -1j * 2.5))
         g1 = mp.metaplectic_from_generator(jnp.asarray(h1), jnp.asarray(dv1), 1.3)
         g2 = mp.metaplectic_from_generator(jnp.asarray(h2), jnp.asarray(dv2), 2.5)
         np.testing.assert_allclose(
@@ -324,9 +261,8 @@ def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
     """Fermionic Spin(2N) lift: 2pi sign flip, multi-step cocycle, and det(C)=0 quasi-boundary match ED < 1e-12."""
     with jax.enable_x64():
         n = 3
-        c_ops, cd_ops = _dense_fermion_ops(n)
-        vac = np.zeros(1 << n, dtype=np.complex128)
-        vac[0] = 1.0
+        sp_f3 = fock.FermionFock(n)
+        vac = np.asarray(sp_f3.vacuum())
 
         # 2pi & 4pi fermion rotation on mode 0: H = n_0 - 1/2
         H_rot = np.zeros((2 * n, 2 * n), dtype=np.complex128)
@@ -346,7 +282,7 @@ def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
         for k in range(4):
             Hb = _random_bdg(n, rng)
             tk = 0.85 + 1.15 * k
-            Uk = _dense_fermion_U(Hb, tk, c_ops, cd_ops)
+            Uk = np.asarray(fock.expm_herm(fock.to_dense(QuadraticFermion(jnp.asarray(Hb)), sp_f3), -1j * tk))
             gk = mp.spin_from_generator(jnp.asarray(Hb), tk)
             np.testing.assert_allclose(
                 complex(mp.spin_vacuum_amplitude(gk)),
@@ -375,7 +311,9 @@ def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
         H_flip[1, n + 0] = -1.0
         H_flip[n + 1, 0] = 1.0
         H_flip[n + 0, 1] = -1.0
-        U_fl = _dense_fermion_U(H_flip, np.pi / 2.0, c_ops, cd_ops)
+        U_fl = np.asarray(
+            fock.expm_herm(fock.to_dense(QuadraticFermion(jnp.asarray(H_flip)), sp_f3), -0.5j * np.pi)
+        )
         g_fl = mp.spin_from_generator(jnp.asarray(H_flip), np.pi / 2.0)
         np.testing.assert_allclose(complex(mp.spin_vacuum_amplitude(g_fl)), 0.0, atol=1.0e-12)
         g_fl2 = mp.spin_compose(g_fl, g_fl)
@@ -395,19 +333,21 @@ def test_u3_parity_filter_superposition_interference_vs_ed():
     """Verify U_3 = cosh(alpha) + sinh(alpha) P norm & observable interference vs exact Fock ED."""
     with jax.enable_x64():
         dim = 70
-        a_op, ad_op, x_op, p_op = _dense_boson_1mode_ops(dim)
+        sp_b1 = fock.BosonFock(1, dim)
+        (a_j,), (ad_j,) = sp_b1.boson_ops()
+        (x_j,), _ = sp_b1.quadrature_ops()
+        a_op, ad_op, x_op = np.asarray(a_j), np.asarray(ad_j), np.asarray(x_j)
         n_op = ad_op @ a_op
-        P_op = np.diag([(-1.0) ** k for k in range(dim)]).astype(np.complex128)
-        vac = np.zeros(dim, dtype=np.complex128)
-        vac[0] = 1.0
+        P_op = np.asarray(sp_b1.parity_op())
+        vac = sp_b1.vacuum()
 
         # Prepare displaced + squeezed Gaussian state via metaplectic_from_generator
         h_q = np.array([[1.4, 0.35], [0.35, 0.85]])
         d_l = np.array([0.45, -0.25])
         t_prep = 0.9
         g_plus = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_prep)
-        U_prep = _dense_boson_U([x_op, p_op], h_q, d_l, t_prep)
-        psi_G = U_prep @ vac
+        H_prep = fock.to_dense(Harmonic(jnp.asarray(h_q), jnp.asarray(d_l)), sp_b1)
+        psi_G = np.asarray(fock.expm_step(H_prep, vac, t_prep, imag=True))
 
         Delta_R, Gamma_b = g_plus.ket_moments()
         # Parity-reflected Gaussian component P |psi_G> has (-Delta_R, Gamma_b)
@@ -449,23 +389,22 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
     with jax.enable_x64():
         L = 2
         n_modes = 2 * L  # gaussianx ordering: (dn_0, dn_1, up_0, up_1)
-        c_ops, cd_ops = _dense_fermion_ops(n_modes)
+        sp_k = fock.FermionFock(n_modes, spinful=True)
+        c_j, cd_j = sp_k.fermion_ops()
+        c_ops, cd_ops = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
         c_dn, cd_dn = c_ops[:L], cd_ops[:L]
         c_up, cd_up = c_ops[L:], cd_ops[L:]
-        dim_f = 1 << n_modes
+        dim_f = sp_k.dim
         I_f = np.eye(dim_f, dtype=np.complex128)
 
         # Bath spin operators s_j^a and global pi-rotations R_a = exp(i pi S_bath^a)
-        sx_j = [0.5 * (cd_up[j] @ c_dn[j] + cd_dn[j] @ c_up[j]) for j in range(L)]
-        sy_j = [0.5 * (-1j * cd_up[j] @ c_dn[j] + 1j * cd_dn[j] @ c_up[j]) for j in range(L)]
-        sz_j = [0.5 * (cd_up[j] @ c_up[j] - cd_dn[j] @ c_dn[j]) for j in range(L)]
+        sx_j_t, sy_j_t, sz_j_t = sp_k.spin_ops()
+        sx_j = [np.asarray(x) for x in sx_j_t]
+        sy_j = [np.asarray(x) for x in sy_j_t]
+        sz_j = [np.asarray(x) for x in sz_j_t]
         S_bath = [sum(sx_j), sum(sy_j), sum(sz_j)]
 
-        def _expm_h(H, coeff):
-            w, V = np.linalg.eigh(H)
-            return (V * np.exp(coeff * w)) @ V.conj().T
-
-        Rx, Ry, Rz = [_expm_h(S_bath[a], 1j * np.pi) for a in range(3)]
+        Rx, Ry, Rz = [np.asarray(fock.expm_herm(S_bath[a], 1j * np.pi)) for a in range(3)]
         N_tot = sum(cd_dn[j] @ c_dn[j] + cd_up[j] @ c_up[j] for j in range(L))
         even_mask = (np.round(np.diag(N_tot).real).astype(int) % 2) == 0
 
@@ -550,7 +489,9 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
         g_f = mp.spin_from_generator(jnp.asarray(Hb), 1.1)
         Gamma_f = g_f.nambu_covariance()
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        psi_f = _dense_fermion_U(Hb, 1.1, c_ops, cd_ops)[:, 0]
+        psi_f = np.asarray(
+            fock.expm_step(fock.to_dense(QuadraticFermion(jnp.asarray(Hb)), sp_k), sp_k.vacuum(), 1.1, imag=True)
+        )
 
         theta_z = jnp.concatenate([jnp.full(L, -0.5 * jnp.pi), jnp.full(L, 0.5 * jnp.pi)])
         rz_gauss = complex(fermion_twist.fermion_twisted_expect(Gamma_m, theta_z, is_majorana=True))

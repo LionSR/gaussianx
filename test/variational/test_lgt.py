@@ -4,11 +4,12 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
+from gaussianx import fock
 from gaussianx.models import lgt
-from gaussianx.operator import SU2Gauge1D, Schwinger1D
-from gaussianx.operator.schwinger import _dense_fermion_ops, su2_two_charge_dense_check
+from gaussianx.models.lgt import su2_two_charge_dense_check
+from gaussianx.operator import QuadraticFermion, SU2Gauge1D, Schwinger1D
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
-from gaussianx.vqs import FermionGaussian
+from gaussianx.vqs import FermionGaussian, SlaterKet
 
 
 @jax.jit
@@ -76,14 +77,13 @@ def _su2_nm_grad(H: SU2Gauge1D, C: jax.Array):
     return jax.grad(lambda C_: H.energy(FermionGaussian.from_density(C_)))(C)
 
 
-def _ed_fermion_state(Omega_f: np.ndarray, c, cd, *, pure_even: bool = True):
+def _ed_fermion_state(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure_even: bool = True):
     """Build exact density matrix and Nambu Γ_f for a paired Gaussian state."""
-    M = len(c)
+    M = sp.n_modes
     C_ops = c + cd
-    K = sum(0.5 * Omega_f[a, b] * (C_ops[a].conj().T @ C_ops[b]) for a in range(2 * M) for b in range(2 * M))
+    K = np.asarray(fock.to_dense(QuadraticFermion(jnp.asarray(Omega_f)), sp))
     ev, V = np.linalg.eigh(0.5 * (K + K.conj().T))
-    N_op = sum(cd[j] @ c[j] for j in range(M))
-    even_mask = (np.round(np.diag(N_op).real).astype(int) % 2) == 0
+    even_mask = (np.round(np.sum(np.asarray(sp.occupations), axis=1)).astype(int) % 2) == 0
     if pure_even:
         for idx in range(len(ev)):
             psi = V[:, idx]
@@ -91,9 +91,7 @@ def _ed_fermion_state(Omega_f: np.ndarray, c, cd, *, pure_even: bool = True):
                 rho = np.outer(psi, psi.conj())
                 break
     else:
-        w = np.exp(-(ev - ev[0]))
-        w /= w.sum()
-        rho = (V * w) @ V.conj().T
+        rho = np.asarray(fock.density_matrix(FermionGaussian.thermal(jnp.asarray(Omega_f)), sp))
         psi = None
     Gf = np.array(
         [[np.trace(rho @ C_ops[a] @ C_ops[b].conj().T) for b in range(2 * M)] for a in range(2 * M)]
@@ -101,18 +99,11 @@ def _ed_fermion_state(Omega_f: np.ndarray, c, cd, *, pure_even: bool = True):
     return psi, rho, Gf, even_mask
 
 
-def _ed_slater_state(H_sp: np.ndarray, n_occ: int, c, cd):
-    """Build exact Slater ket, density matrix, and Nambu Γ_f."""
-    M = len(c)
+def _ed_slater_state(H_sp: np.ndarray, n_occ: int, sp: fock.FermionFock):
+    """Build exact Slater ket, density matrix, and Nambu Γ_f via `gaussianx.fock`."""
     _, U = np.linalg.eigh(0.5 * (H_sp + H_sp.conj().T))
     occ = U[:, :n_occ]
-    vac = np.zeros(1 << M, dtype=np.complex128)
-    vac[0] = 1.0
-    psi = vac.copy()
-    for k in range(n_occ):
-        op = sum(occ[a, k] * cd[a] for a in range(M))
-        psi = op @ psi
-    psi /= np.linalg.norm(psi)
+    psi = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(occ)), sp, normalize=True))
     rho = np.outer(psi, psi.conj())
     C = occ.conj() @ occ.T
     st = FermionGaussian.from_density(jnp.asarray(C))
@@ -124,7 +115,9 @@ def test_su2_two_charge_energy_observables_and_grad_vs_ed():
     eps, mass, g_val = 1.0, 0.7, 1.15
     for N in (2, 3):
         M = 2 * N
-        c, cd = _dense_fermion_ops(M)
+        sp = fock.FermionFock(M)
+        c_j, cd_j = sp.fermion_ops()
+        c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
         K = np.asarray(obc_electric_kernel(N))
         n1, n2 = 0, N - 1
         ed = su2_two_charge_dense_check(N, K, eps=eps, mass=mass, g=g_val, n1=n1, n2=n2)
@@ -158,11 +151,11 @@ def test_su2_two_charge_energy_observables_and_grad_vs_ed():
         Omega_f = np.block([[H_sp, D_sp], [D_sp.conj().T, -H_sp.T]])
 
         # 1. Pure paired even-N state (tests general normal_only=False Pfaffian path)
-        psi_p, rho_p, Gf_p, even_mask = _ed_fermion_state(Omega_f, c, cd, pure_even=True)
+        psi_p, rho_p, Gf_p, even_mask = _ed_fermion_state(Omega_f, sp, c, cd, pure_even=True)
         st_p = FermionGaussian(jnp.asarray(Gf_p))
 
         # 2. Pure normal Slater state with even N_occ = 2 (tests BOTH normal_only=False and True!)
-        psi_n, rho_n, st_n = _ed_slater_state(H_sp, 2, c, cd)
+        psi_n, rho_n, st_n = _ed_slater_state(H_sp, 2, sp)
 
         # Vacuum check (both paired & normal)
         H_vac = SU2Gauge1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), kernel="obc")
@@ -324,10 +317,12 @@ def test_su2_iN_sign_n2_n4_and_singular_broken_string_seed():
 def test_u1_string_seed_and_solvers():
     """Verify exact u1_string_seed against Fock-space φ_{n1}† φ_{n2} |vac⟩ and LGT solvers/dynamics."""
     N = 6
-    c, cd = _dense_fermion_ops(N)
+    sp = fock.FermionFock(N)
+    c_j, cd_j = sp.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
     rng = np.random.default_rng(19)
     A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    psi_vac, _, st_vac = _ed_slater_state(0.5 * (A + A.conj().T), N // 2, c, cd)
+    psi_vac, _, st_vac = _ed_slater_state(0.5 * (A + A.conj().T), N // 2, sp)
 
     n1, n2 = 1, 4
     psi_str = cd[n1] @ c[n2] @ psi_vac

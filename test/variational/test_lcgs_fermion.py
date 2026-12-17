@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from itertools import combinations
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
 import gaussianx as ng
+from gaussianx import fock
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.operator import (
     Hubbard,
@@ -26,113 +25,6 @@ from gaussianx.vqs import (
     SpinSlater,
     project_translation,
 )
-
-
-# ---------------------------------------------------------------------------
-# Pure-NumPy exact Fock-space ED helpers (full Fock and fixed-N sector)
-# ---------------------------------------------------------------------------
-
-
-def _kron_all(mats: list[np.ndarray]) -> np.ndarray:
-    out = np.array([[1.0 + 0.0j]])
-    for m in mats:
-        out = np.kron(out, m)
-    return out
-
-
-def _fermion_fock_ops(n_modes: int):
-    sz = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-    sm = np.array([[0, 1], [0, 0]], dtype=np.complex128)
-    i2 = np.eye(2, dtype=np.complex128)
-    c = [_kron_all([sz] * j + [sm] + [i2] * (n_modes - 1 - j)) for j in range(n_modes)]
-    cd = [op.conj().T for op in c]
-    n_ops = [cd[j] @ c[j] for j in range(n_modes)]
-    vac = np.zeros(2**n_modes, dtype=np.complex128)
-    vac[0] = 1.0
-    return c, cd, n_ops, vac
-
-
-def _slater_ket_ed(U: np.ndarray, cd: list[np.ndarray], vac: np.ndarray) -> np.ndarray:
-    n_modes, n_occ = U.shape
-    psi = vac.copy()
-    for k in reversed(range(n_occ)):
-        dk_dag = sum(U[i, k] * cd[i] for i in range(n_modes))
-        psi = dk_dag @ psi
-    return psi
-
-
-def _hfb_ket_ed(
-    U: np.ndarray, V: np.ndarray, cd: list[np.ndarray], vac: np.ndarray
-) -> np.ndarray:
-    n = U.shape[0]
-    Z = (V @ np.linalg.inv(U)).conj()
-    Z = 0.5 * (Z - Z.T)
-    op = sum(0.5 * Z[i, j] * (cd[i] @ cd[j]) for i in range(n) for j in range(n))
-    psi = vac.copy()
-    term = vac.copy()
-    for k in range(1, n // 2 + 2):
-        term = (op @ term) / k
-        psi = psi + term
-    det_u = np.linalg.det(U)
-    return (det_u.conj() / np.sqrt(abs(det_u))) * psi
-
-
-def _sector_basis(n_modes: int, n_occ: int) -> list[tuple[int, ...]]:
-    return list(combinations(range(n_modes), n_occ))
-
-
-def _slater_sector_vec(U: np.ndarray, basis: list[tuple[int, ...]]) -> np.ndarray:
-    """Exact projection of Slater ket |U> onto the fixed-N basis |i_0 < ... < i_{K-1}>."""
-    out = np.empty(len(basis), dtype=np.complex128)
-    for idx, occ in enumerate(basis):
-        out[idx] = np.linalg.det(U[list(occ), :])
-    return out
-
-
-def _tv_sector_hamiltonian(
-    t_mat: np.ndarray,
-    V_mat: np.ndarray,
-    basis: list[tuple[int, ...]],
-    *,
-    offset: np.ndarray | None = None,
-    constant: float = 0.0,
-) -> np.ndarray:
-    """Exact dense spinless t-V Hamiltonian in the fixed-N sector basis."""
-    dim = len(basis)
-    idx_map = {occ: k for k, occ in enumerate(basis)}
-    n_modes = t_mat.shape[0]
-    off = np.zeros(n_modes, dtype=np.complex128) if offset is None else np.asarray(offset, dtype=np.complex128)
-    H = np.zeros((dim, dim), dtype=np.complex128)
-
-    for col, occ in enumerate(basis):
-        occ_set = set(occ)
-        n_vec = np.zeros(n_modes, dtype=np.complex128)
-        for site in occ:
-            n_vec[site] = 1.0
-        q_vec = n_vec + off
-        # Diagonal: density-density + diagonal hopping + constant
-        diag = constant + 0.5 * float(np.real(q_vec @ V_mat @ q_vec))
-        for site in occ:
-            diag += t_mat[site, site]
-        H[col, col] += diag
-
-        # Off-diagonal hopping t_{ij} c_i^\dagger c_j (i != j)
-        for pos_j, j in enumerate(occ):
-            for i in range(n_modes):
-                if i == j or i in occ_set or abs(t_mat[i, j]) == 0.0:
-                    continue
-                rem = list(occ)
-                rem.pop(pos_j)
-                # Sign of removing j from pos_j is (-1)^pos_j
-                # Insert i in sorted position pos_i -> sign (-1)^pos_i
-                pos_i = 0
-                while pos_i < len(rem) and rem[pos_i] < i:
-                    pos_i += 1
-                rem.insert(pos_i, i)
-                sign = -1.0 if ((pos_j + pos_i) % 2) else 1.0
-                row = idx_map[tuple(rem)]
-                H[row, col] += sign * t_mat[i, j]
-    return H
 
 
 def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:
@@ -196,8 +88,7 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
     """Verify SlaterKet t-V energy_variance (<1e-12 vs 16-dim Fock ED) for M=1, M=3, M=4, mixture, and translation."""
     with jax.enable_x64():
         N, K = 4, 2
-        c, cd, n_ops, vac = _fermion_fock_ops(N)
-        i16 = np.eye(2**N, dtype=np.complex128)
+        sp_f = fock.FermionFock(N)
         rng = np.random.default_rng(101)
 
         lat = ng.lattice.PeriodicLattice.chain(N)
@@ -215,15 +106,7 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
             + fermion_density_density_word(jnp.asarray(V_mat), offset=jnp.asarray(offset))
             + const
         )
-        H_ed = (
-            sum(t_mat[i, j] * (cd[i] @ c[j]) for i in range(N) for j in range(N))
-            + sum(
-                0.5 * V_mat[i, j] * ((n_ops[i] + offset[i] * i16) @ (n_ops[j] + offset[j] * i16))
-                for i in range(N)
-                for j in range(N)
-            )
-            + const * i16
-        )
+        H_ed = np.asarray(fock.to_dense(H_op, sp_f))
         H2_ed = H_ed @ H_ed
 
         Q = _random_unitary(rng, N, complex_val=True)
@@ -232,11 +115,11 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         U2 = Q[:, [2, 3]] @ _random_unitary(rng, K)  # rank-2 S_{02} = 0
         U3 = _random_unitary(rng, N)[:, :K]
         branches = [SlaterKet(jnp.asarray(U)) for U in (U0, U1, U2, U3)]
-        kets_ed = [_slater_ket_ed(U, cd, vac) for U in (U0, U1, U2, U3)]
+        kets_ed = [np.asarray(fock.state_vector(b, sp_f)) for b in branches]
 
         # M = 1 single SlaterKet
         psi0 = kets_ed[3]
-        var1_ed = float(np.real(np.vdot(psi0, H2_ed @ psi0) - np.vdot(psi0, H_ed @ psi0) ** 2))
+        var1_ed = float(fock.variance(H_ed, psi0))
         var1_ng = _JIT_ENERGY_VARIANCE(H_op, branches[3])
         var1_fn = contraction.slater_tv_variance(
             jnp.asarray(t_mat), jnp.asarray(V_mat), branches[3], offset=jnp.asarray(offset), constant=const
@@ -249,11 +132,8 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         for m_count in (3, 4):
             coeffs_np = np.array([0.7, -0.5 + 0.3j, 0.45j, -0.6 - 0.25j], dtype=np.complex128)[:m_count]
             gsum = GaussianSum.from_branches(jnp.asarray(coeffs_np), branches[:m_count])
-            psi = sum(coeffs_np[a] * kets_ed[a] for a in range(m_count))
-            n2 = np.real(np.vdot(psi, psi))
-            e_ed = np.real(np.vdot(psi, H_ed @ psi) / n2)
-            e2_ed = np.real(np.vdot(psi, H2_ed @ psi) / n2)
-            var_ed = float(e2_ed - e_ed**2)
+            psi = fock.state_vector(gsum, sp_f)
+            var_ed = float(fock.variance(H_ed, psi))
 
             (S_m, H_m, H2_m), var_ng, var_c = _JIT_H2_VAR_CHUNKED(H_op, gsum, 2)
             H2_mat_ed = np.array(
@@ -266,10 +146,8 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         # GaussianMixture of SlaterKet
         probs = np.array([0.45, 0.30, 0.15, 0.10])
         mix = GaussianMixture.from_weights(jnp.asarray(probs), branches)
-        rho_ed = sum(probs[a] * np.outer(kets_ed[a], kets_ed[a].conj()) for a in range(4))
-        var_mix_ed = float(
-            np.real(np.trace(rho_ed @ H2_ed) - np.trace(rho_ed @ H_ed) ** 2)
-        )
+        rho_ed = fock.density_matrix(mix, sp_f)
+        var_mix_ed = float(fock.variance(H_ed, rho_ed))
         assert_allclose(_JIT_ENERGY_VARIANCE(H_op, mix), var_mix_ed, atol=1e-12)
 
         # SymmetryProjectedState translation projection on translation-invariant t-V ring
@@ -278,17 +156,10 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         H_ring_op = fermion_quadratic_word(jnp.asarray(t_ring)) + fermion_density_density_word(
             jnp.asarray(V_ring)
         )
-        H_ring_ed = sum(t_ring[i, j] * (cd[i] @ c[j]) for i in range(N) for j in range(N)) + sum(
-            0.5 * V_ring[i, j] * (n_ops[i] @ n_ops[j]) for i in range(N) for j in range(N)
-        )
+        H_ring_ed = fock.to_dense(H_ring_op, sp_f)
         proj = project_translation(branches[3], lat, k_index=0)
-        psi_p = sum(
-            (1.0 / N) * _slater_ket_ed(np.roll(U3, shift=a, axis=0), cd, vac) for a in range(N)
-        )
-        n2_p = np.real(np.vdot(psi_p, psi_p))
-        e_p = np.real(np.vdot(psi_p, H_ring_ed @ psi_p) / n2_p)
-        e2_p = np.real(np.vdot(psi_p, (H_ring_ed @ H_ring_ed) @ psi_p) / n2_p)
-        assert_allclose(_JIT_ENERGY_VARIANCE(H_ring_op, proj), float(e2_p - e_p**2), atol=1e-12)
+        psi_p = fock.state_vector(proj, sp_f)
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_ring_op, proj), float(fock.variance(H_ring_ed, psi_p)), atol=1e-12)
 
 
 def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
@@ -296,7 +167,7 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
     with jax.enable_x64():
         N, K = 8, 4
         rng = np.random.default_rng(2026)
-        basis = _sector_basis(N, K)
+        sp_sec = fock.FermionFock(N, K)
 
         A_h = rng.normal(scale=0.5, size=(N, N)) + 1j * rng.normal(scale=0.3, size=(N, N))
         t_mat = 0.5 * (A_h + A_h.conj().T)
@@ -310,7 +181,7 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
             + fermion_density_density_word(jnp.asarray(V_mat), offset=jnp.asarray(offset))
             + const
         )
-        H_sec = _tv_sector_hamiltonian(t_mat, V_mat, basis, offset=offset, constant=const)
+        H_sec = np.asarray(fock.to_dense(H_op, sp_sec))
         H2_sec = H_sec @ H_sec
 
         Q = _random_unitary(rng, N, complex_val=True)
@@ -323,7 +194,7 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
 
         Us = [U_base, U_r1, U_r2, U_r3, U_r4, U_wc]
         branches = [SlaterKet(jnp.asarray(U)) for U in Us]
-        vecs_ed = [_slater_sector_vec(U, basis) for U in Us]
+        vecs_ed = [np.asarray(fock.state_vector(b, sp_sec)) for b in branches]
 
         tr_wc = ng.gaussian.transition.slater_transition(branches[0].orbitals, branches[5].orbitals)
         assert float(tr_wc.singular_vals[-1]) > 0.1
@@ -343,11 +214,8 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
         assert abs(complex(H2_ed_mat[0, 4])) > 1e-3
         assert abs(complex(S_ng[0, 4])) < 1e-14
 
-        psi = sum(complex(coeffs[a]) * vecs_ed[a] for a in range(6))
-        n2 = np.real(np.vdot(psi, psi))
-        var_ed = float(
-            np.real(np.vdot(psi, H2_sec @ psi) / n2) - np.real(np.vdot(psi, H_sec @ psi) / n2) ** 2
-        )
+        psi = fock.state_vector(gsum, sp_sec)
+        var_ed = float(fock.variance(H_sec, psi))
         assert_allclose(var_ng, var_ed, atol=1e-12)
 
 
@@ -356,7 +224,7 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
     with jax.enable_x64():
         N, K = 8, 4
         rng = np.random.default_rng(2027)
-        basis = _sector_basis(N, K)
+        sp_sec = fock.FermionFock(N, K)
 
         A_h = rng.normal(scale=0.5, size=(N, N))
         t_real = 0.5 * (A_h + A_h.T)
@@ -365,7 +233,7 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
         H_real_op = fermion_quadratic_word(jnp.asarray(t_real)) + fermion_density_density_word(
             jnp.asarray(V_mat)
         )
-        H_real_sec = _tv_sector_hamiltonian(t_real, V_mat, basis)
+        H_real_sec = np.asarray(fock.to_dense(H_real_op, sp_sec))
         H2_real_sec = H_real_sec @ H_real_sec
 
         Q_r = _random_unitary(rng, N, complex_val=False)
@@ -379,11 +247,12 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
             ]
         )
         Us_r = [U_r_base, U_r_near] + [_random_unitary(rng, N, complex_val=False)[:, :K] for _ in range(6)]
-        vecs_r = [_slater_sector_vec(U, basis) for U in Us_r]
+        branches_r = [SlaterKet(jnp.asarray(U)) for U in Us_r]
+        vecs_r = [np.asarray(fock.state_vector(b, sp_sec)) for b in branches_r]
         H2_r_ed = np.array([[np.vdot(vecs_r[a], H2_real_sec @ vecs_r[b]) for b in range(8)] for a in range(8)])
         gsum_r8 = GaussianSum.from_branches(
             jnp.asarray([0.5, -0.4, 0.3, -0.25, 0.35, -0.2, 0.45, -0.3]),
-            [SlaterKet(jnp.asarray(U)) for U in Us_r],
+            branches_r,
         )
         _, _, H2_r_eager = contraction.hamiltonian_squared_matrix(H_real_op, gsum_r8)
         _, _, H2_r_jit = _JIT_H2_MATRIX(H_real_op, gsum_r8)
@@ -392,15 +261,15 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
 
 
 # ---------------------------------------------------------------------------
-# 2. Spinful Hubbard Exact Variance vs 256-dim Fock ED (M=1, M=3, M=4)
+# 2. Spinful Hubbard Exact Variance vs Sector Fock ED (M=1, M=3, M=4)
 # ---------------------------------------------------------------------------
 
 
 def test_hubbard_spin_slater_variance_vs_fock_ed():
-    """Verify Hubbard SpinSlater energy_variance (<1e-12 vs 256-dim Fock ED) for M=1, M=3, M=4, and rank-deficient pairs."""
+    """Verify Hubbard SpinSlater energy_variance (<1e-12 vs exact Fock ED) for M=1, M=3, M=4, and rank-deficient pairs."""
     with jax.enable_x64():
         N, K_dn, K_up = 4, 2, 2
-        c8, cd8, n8, vac8 = _fermion_fock_ops(2 * N)
+        sp_hub = fock.FermionFock(2 * N, (K_dn, K_up))
         rng = np.random.default_rng(303)
 
         lat = ng.lattice.PeriodicLattice.chain(N)
@@ -418,11 +287,7 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
         H_hub_sum = fermion_quadratic_word(jnp.asarray(t_spin)) + fermion_density_density_word(
             jnp.asarray(V_hub)
         )
-        H_ed = sum(
-            t_mat[i, j] * (cd8[i] @ c8[j] + cd8[N + i] @ c8[N + j])
-            for i in range(N)
-            for j in range(N)
-        ) + sum(U_vec[i] * (n8[i] @ n8[N + i]) for i in range(N))
+        H_ed = np.asarray(fock.to_dense(H_hub, sp_hub))
         H2_ed = H_ed @ H_ed
 
         Qd = _random_unitary(rng, N, complex_val=True)
@@ -434,17 +299,10 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
             (_random_unitary(rng, N)[:, :K_dn], _random_unitary(rng, N)[:, :K_up]),
         ]
         branches = [SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)) for Ud, Uu in pairs_du]
-        kets_ed = [
-            _slater_ket_ed(
-                np.block([[Ud, np.zeros((N, K_up))], [np.zeros((N, K_dn)), Uu]]),
-                cd8,
-                vac8,
-            )
-            for Ud, Uu in pairs_du
-        ]
+        kets_ed = [np.asarray(fock.state_vector(b, sp_hub)) for b in branches]
 
         psi0 = kets_ed[3]
-        var1_ed = float(np.real(np.vdot(psi0, H2_ed @ psi0) - np.vdot(psi0, H_ed @ psi0) ** 2))
+        var1_ed = float(fock.variance(H_ed, psi0))
         assert_allclose(_JIT_ENERGY_VARIANCE(H_hub, branches[3]), var1_ed, atol=1e-12)
         assert_allclose(
             contraction.hubbard_variance(jnp.asarray(t_mat), jnp.asarray(U_vec), branches[3]),
@@ -457,11 +315,8 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
         for m_count in (3, 4):
             coeffs_np = np.array([0.8, -0.5 + 0.25j, 0.35 - 0.4j, -0.6 + 0.15j])[:m_count]
             gsum = GaussianSum.from_branches(jnp.asarray(coeffs_np), branches[:m_count])
-            psi = sum(coeffs_np[a] * kets_ed[a] for a in range(m_count))
-            n2 = np.real(np.vdot(psi, psi))
-            var_ed = float(
-                np.real(np.vdot(psi, H2_ed @ psi) / n2) - np.real(np.vdot(psi, H_ed @ psi) / n2) ** 2
-            )
+            psi = fock.state_vector(gsum, sp_hub)
+            var_ed = float(fock.variance(H_ed, psi))
             (_, _, H2_ng), var_hub, var_sum = _JIT_H2_AND_TWO_VARS(H_hub, H_hub_sum, gsum)
             H2_ed_mat = np.array(
                 [[np.vdot(kets_ed[a], H2_ed @ kets_ed[b]) for b in range(m_count)] for a in range(m_count)]
@@ -473,28 +328,10 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
         t_ring = np.asarray(lat.hopping_matrix(t=1.0), dtype=np.float64)
         U_const = 4.0
         H_ring = Hubbard(jnp.asarray(t_ring), U_const)
-        H_ring_ed = sum(
-            t_ring[i, j] * (cd8[i] @ c8[j] + cd8[N + i] @ c8[N + j])
-            for i in range(N)
-            for j in range(N)
-        ) + sum(U_const * (n8[i] @ n8[N + i]) for i in range(N))
-        Ud3, Uu3 = pairs_du[3]
+        H_ring_ed = fock.to_dense(H_ring, sp_hub)
         proj = project_translation(branches[3], lat, k_index=0)
-        psi_p = np.zeros(2 ** (2 * N), dtype=np.complex128)
-        for a in range(N):
-            U_full = np.block(
-                [
-                    [np.roll(Ud3, shift=a, axis=0), np.zeros((N, K_up))],
-                    [np.zeros((N, K_dn)), np.roll(Uu3, shift=a, axis=0)],
-                ]
-            )
-            psi_p += (1.0 / N) * _slater_ket_ed(U_full, cd8, vac8)
-        n2_p = np.real(np.vdot(psi_p, psi_p))
-        var_p_ed = float(
-            np.real(np.vdot(psi_p, (H_ring_ed @ H_ring_ed) @ psi_p) / n2_p)
-            - np.real(np.vdot(psi_p, H_ring_ed @ psi_p) / n2_p) ** 2
-        )
-        assert_allclose(_JIT_ENERGY_VARIANCE(H_ring, proj), var_p_ed, atol=1e-12)
+        psi_p = fock.state_vector(proj, sp_hub)
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_ring, proj), float(fock.variance(H_ring_ed, psi_p)), atol=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -506,7 +343,7 @@ def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
     """Verify HFBKet (H^{20} + H^{40}) and GaussianMixture[HFBKet] variance to <1e-12 vs Fock ED."""
     with jax.enable_x64():
         N = 4
-        c, cd, n_ops, vac = _fermion_fock_ops(N)
+        sp_f = fock.FermionFock(N)
         rng = np.random.default_rng(404)
 
         lat = ng.lattice.PeriodicLattice.chain(N)
@@ -528,52 +365,26 @@ def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
         )
         H_int_op = H_quad_op + fermion_density_density_word(jnp.asarray(V_mat))
 
-        i16 = np.eye(2**N, dtype=np.complex128)
-        H_quad_ed = (
-            sum(t_mat[i, j] * (cd[i] @ c[j]) for i in range(N) for j in range(N))
-            + 0.5
-            * sum(
-                Delta[i, j] * (cd[i] @ cd[j]) + np.conj(Delta[i, j]) * (c[j] @ c[i])
-                for i in range(N)
-                for j in range(N)
-            )
-            + 0.25 * i16
-        )
-        H_int_ed = H_quad_ed + sum(
-            0.5 * V_mat[i, j] * (n_ops[i] @ n_ops[j]) for i in range(N) for j in range(N)
-        )
+        H_quad_ed = fock.to_dense(H_quad_op, sp_f)
+        H_int_ed = fock.to_dense(H_int_op, sp_f)
 
         branches = []
-        kets_ed = []
         for _ in range(3):
             A = rng.normal(scale=0.6, size=(N, N)) + 1j * rng.normal(scale=0.4, size=(N, N))
-            ket = HFBKet.from_thouless(jnp.asarray(0.5 * (A - A.T)))
-            branches.append(ket)
-            kets_ed.append(_hfb_ket_ed(np.asarray(ket.U), np.asarray(ket.V), cd, vac))
+            branches.append(HFBKet.from_thouless(jnp.asarray(0.5 * (A - A.T))))
 
-        psi0 = kets_ed[0]
-        var_single_ed = float(
-            np.real(np.vdot(psi0, (H_int_ed @ H_int_ed) @ psi0) - np.vdot(psi0, H_int_ed @ psi0) ** 2)
-        )
-        assert_allclose(_JIT_ENERGY_VARIANCE(H_int_op, branches[0]), var_single_ed, atol=1e-12)
+        psi0 = fock.state_vector(branches[0], sp_f)
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_int_op, branches[0]), float(fock.variance(H_int_ed, psi0)), atol=1e-12)
 
         probs = np.array([0.5, 0.3, 0.2])
         mix = GaussianMixture.from_weights(jnp.asarray(probs), branches)
-        rho_ed = sum(probs[a] * np.outer(kets_ed[a], kets_ed[a].conj()) for a in range(3))
-        var_mix_ed = float(
-            np.real(np.trace(rho_ed @ (H_int_ed @ H_int_ed)) - np.trace(rho_ed @ H_int_ed) ** 2)
-        )
-        assert_allclose(_JIT_ENERGY_VARIANCE(H_int_op, mix), var_mix_ed, atol=1e-12)
+        rho_ed = fock.density_matrix(mix, sp_f)
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_int_op, mix), float(fock.variance(H_int_ed, rho_ed)), atol=1e-12)
 
         coeffs = np.array([0.7, -0.45 + 0.3j, 0.35 - 0.2j], dtype=np.complex128)
         gsum = GaussianSum.from_branches(jnp.asarray(coeffs), branches)
-        psi_sum = sum(coeffs[a] * kets_ed[a] for a in range(3))
-        n2_sum = np.real(np.vdot(psi_sum, psi_sum))
-        var_sum_ed = float(
-            np.real(np.vdot(psi_sum, (H_quad_ed @ H_quad_ed) @ psi_sum) / n2_sum)
-            - np.real(np.vdot(psi_sum, H_quad_ed @ psi_sum) / n2_sum) ** 2
-        )
-        assert_allclose(_JIT_ENERGY_VARIANCE(H_quad_op, gsum), var_sum_ed, atol=1e-12)
+        psi_sum = fock.state_vector(gsum, sp_f)
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_quad_op, gsum), float(fock.variance(H_quad_ed, psi_sum)), atol=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -592,9 +403,9 @@ def test_lcgs_tv_greedy_fed_and_varpro_reduces_energy_and_variance():
             jnp.asarray(V_mat)
         )
 
-        basis = _sector_basis(L, K)
-        H_sec = _tv_sector_hamiltonian(t_mat, V_mat, basis)
-        E_ed = float(np.linalg.eigvalsh(H_sec)[0])
+        sp_63 = fock.FermionFock(L, K)
+        E_ed_j, _ = fock.ground_state(fock.compile_operator(H_op, sp_63))
+        E_ed = float(E_ed_j)
 
         fs = SlaterKet.fermi_sea(jnp.asarray(t_mat), n_occ=K)
         sol1 = _JIT_VARPRO(
