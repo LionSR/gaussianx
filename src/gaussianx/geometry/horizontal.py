@@ -50,7 +50,7 @@ def horizontal_lift(
 ) -> HorizontalBlocks:
     r"""Compute the Ehresmann connection $C = -g_{rr}^{+} g_{ru}$ and lifted $(g', \omega')$ blocks.
 
-    By construction $g'_{ru} = 0$, so $g' = \operatorname{diag}(g_{rr}, g'_{uu})$,
+    By construction $g'_{ru} = 0$, so $g' = \mathrm{diag}(g_{rr}, g'_{uu})$,
     while $\omega'_{ru} = \omega_{ru} + \omega_{rr} C$ is retained exactly (essential for
     non-Kähler and real-time moving-frame flows).
     """

@@ -1,8 +1,10 @@
-r"""One electron in the Lee–Low–Pines (LLP) frame (`1707.05902v1`, Sec. III).
+r"""Single electron coupled to phonons in the Lee–Low–Pines (LLP) frame (`1707.05902v1`, Sec. III).
 
-Single sector; `vmap` over sectors if needed. Blocked $(x, p)$ of *momentum*
-oscillators, $q_m = 2\pi m / N$ ($m = 0, \dots, N-1$). Positive $t_0$ means hopping $-t_0$.
-Energies exclude phonon zero point. Use `x64` for variational work.
+Operates on a single total-momentum sector (use `jax.vmap` over sectors when
+needed) in blocked $(x, p)$ order for the momentum oscillators
+$q_m = 2\pi m / N$ ($m = 0, \dots, N-1$). Positive `t0` corresponds to
+hopping $-t_0$, and energies exclude the phonon zero-point contribution.
+Use `x64` for variational optimization.
 """
 
 from math import isqrt
@@ -21,7 +23,7 @@ def _logdet(G: Array, D: Array) -> Array:
     r"""Continuous $\ln\det[I + (G - I)D]$ via `overlap.continuous_logdet`.
 
     Drop $q = 0$ (identity column). On the active modes $D^{-1} = I + iB$, so
-    $\det[I + (G - I)D] = \det(G + iB) / \det(I + iB)$ with $\operatorname{Re}(G + iB) = G \succ 0$.
+    $\det[I + (G - I)D] = \det(G + iB) / \det(I + iB)$ with $\mathrm{Re}(G + iB) = G \succ 0$.
     """
     active = D != 0
     b = (1 / jnp.where(active, D, 1)).imag
@@ -93,7 +95,7 @@ def fields(Delta_R: Array, Gamma_b: Array, *args, **kwargs):
 
 
 def residue(Delta_R: Array, Gamma_b: Array) -> Array:
-    """Bare electron probability $Z_k$ (Eq. 61), not the amplitude."""
+    r"""Bare electron quasiparticle weight (squared overlap probability $Z_k$, Eq. 61)."""
     M = (Gamma_b + jnp.eye(Delta_R.size)) / 2
     return jnp.exp(
         -Delta_R @ jnp.linalg.solve(M, Delta_R) / 4 - jnp.linalg.slogdet(M)[1] / 2
@@ -124,8 +126,9 @@ def stationary_state(params: Array, ssh=False) -> tuple[Array, Array]:
     r"""Pure real wavefunction chart (SSH after a $\pi/2$ oscillator rotation).
 
     Pack $N$ means then the row-major lower triangle of $L$ (log diagonal).
-    The active covariance $C = L L^{\mathsf{T}}$ is dense, with conjugate $C^{-1}$. Active
-    quadrature is $x$ for Holstein and $p$ for SSH. No mixed $x\text{--}p$ block here.
+    The active covariance $C = L L^{\mathsf{T}}$ is dense with conjugate block
+    $C^{-1}$ and vanishing $x\text{--}p$ block; the active quadrature is $x$
+    for Holstein and $p$ for SSH.
     """
     n = (isqrt(9 + 8 * params.size) - 3) // 2
     if params.ndim != 1 or n < 1 or n * (n + 3) // 2 != params.size:
@@ -177,7 +180,7 @@ def weak_coupling(k, g, n: int, ssh=False, omega=0.5, t0=1.0) -> tuple[Array, Ar
 def strong_coupling(k, g, omega=0.5, t0=1.0) -> tuple[Array, Array, Array]:
     r"""Holstein expansion about $t_0 = 0$: `(first_order_E, second_order_E, Z)`.
 
-    With $S = (g/\omega)^2$ and $F(x) = \sum_{m \ge 1} x^m/(m \cdot m!) = \operatorname{Ei}(x) - \gamma - \ln x$,
+    With $S = (g/\omega)^2$ and $F(x) = \sum_{m \ge 1} x^m/(m \cdot m!) = \mathrm{Ei}(x) - \gamma - \ln x$,
     $E_1 = -S\omega - 2t_0 e^{-S} \cos k$ is the Lang–Firsov band (also the energy of the
     displaced on-site cloud inside the Gaussian LLP manifold), and
     $E_2 = E_1 - (2t_0^2/\omega) e^{-2S}[F(2S) + F(S)\cos 2k]$ adds the virtual hops that
@@ -208,11 +211,12 @@ class Diagnostics(NamedTuple):
 
 @jax.jit
 def diagnostics(state: BosonGaussian, H) -> Diagnostics:
-    """Test a pure Gaussian in the full LLP sector `H` (`operator.Polaron`).
+    r"""Evaluate unrestricted stationarity diagnostics for a pure `BosonGaussian` in LLP sector `H` (`operator.Polaron`).
 
-    Project *before* reducing either equation to a norm. In particular,
-    neither the conjugate mean nor the mixed covariance is fixed here.
-    Compile energy and velocity together to share the determinant phase.
+    Computes the projected imaginary-time velocity on the full manifold
+    (allowing both conjugate means and mixed $x\text{--}p$ covariances to vary)
+    before taking residual norms, compiling energy and velocity together to
+    share the determinant phase.
     """
     if not isinstance(state, BosonGaussian):
         raise TypeError("Unrestricted stationarity requires a BosonGaussian.")

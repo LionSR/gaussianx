@@ -11,7 +11,7 @@ Reproducible, content-addressed benchmark driver built on ``gaussianx.experiment
    - Ground-state ``GaussianSum`` of ``SlaterKet`` ($M = 1, 2, 4, 8$) via
      ``minimize_gaussian_sum(..., strategy="greedy_fed")`` + ``varpro`` polish,
      tracking both exact energy error $(E_M - E_{\mathrm{ED}})/L$ and exact
-     analytical energy variance $\operatorname{Var}_M(H)/L$ from
+     analytical energy variance $\mathrm{Var}_M(H)/L$ from
      ``gaussianx.operator.contraction.energy_variance``.
    - Finite-temperature canonical ensemble ``GaussianMixture`` of ``SlaterKet``
      ($M = 1, 2, 4, 8$, $T/t \in [0.2, 2.0]$) minimizing both von Neumann free

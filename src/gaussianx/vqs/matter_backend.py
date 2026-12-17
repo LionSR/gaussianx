@@ -159,7 +159,7 @@ class EffectiveHubbardHamiltonian:
         over the Gaussian phonon state $(\Delta_R, \Gamma_b)$ in the moving frame
         $U(t) = \exp\!\bigl(i (p^{\mathsf{T}} W_x - x^{\mathsf{T}} W_p) n\bigr)$.
         When `subtract_zpe=True` (default), subtracts the bare harmonic zero-point
-        energy $\tfrac{1}{4}(\operatorname{tr} K_x + \operatorname{tr} K_p)$ so
+        energy $\tfrac{1}{4}(\mathrm{tr}\, K_x + \mathrm{tr}\, K_p)$ so
         that Holstein phonons ($K_x = K_p = \omega_0 I$) match $\omega_0 \sum_i a_i^\dagger a_i$.
         """
         E_const, h_n, V_nn = weyl.partial_contract_boson(
@@ -754,7 +754,7 @@ class ExactMatterBackend:
         state: ExactKet,
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
-        r"""Return exact real `(N, N)` matrix $\mathrm{d}\langle n_i n_j \rangle/\mathrm{d}t = 2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
+        r"""Return exact real `(N, N)` matrix $\mathrm{d}\langle n_i n_j \rangle/\mathrm{d}t = 2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
         ket = self._as_ket(state)
         nrm = jnp.linalg.norm(ket.psi)
         psi = (ket.psi / jnp.where(nrm > 0.0, nrm, 1.0)).astype(jnp.complex128)

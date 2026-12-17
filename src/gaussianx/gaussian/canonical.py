@@ -94,7 +94,7 @@ def _run_batched_1d(fn, x: Array, *extra):
 
 
 def _binary_entropy_logit(delta: Array) -> Array:
-    r"""Binary entropy $H_2(\sigma(\Delta)) = \operatorname{softplus}(-|\Delta|) + |\Delta|\,\sigma(-|\Delta|)$.
+    r"""Binary entropy $H_2(\sigma(\Delta)) = \mathrm{softplus}(-|\Delta|) + |\Delta|\,\sigma(-|\Delta|)$.
 
     Matches `fermions.mode_entropy` everywhere while keeping exact second
     derivatives at $\Delta = 0$ (where `jnp.abs` has zero subgradient).
@@ -279,9 +279,9 @@ def canonical_stats(x: Array, n_occ: int) -> CanonicalStats:
 
 
 def canonical_covariance_hvp(x: Array, n_occ: int, v: Array) -> Array:
-    r"""Exact $O(M n)$ covariance-vector product $\Sigma v = -\operatorname{jvp}(m, (x,), (v,))$.
+    r"""Exact $O(M n)$ covariance-vector product $\Sigma v = -\mathrm{jvp}(m, (x,), (v,))$.
 
-    Satisfies $\Sigma_{ij} = \operatorname{Cov}(b_i, b_j) = -\partial_{x_j} m_i$,
+    Satisfies $\Sigma_{ij} = \mathrm{Cov}(b_i, b_j) = -\partial_{x_j} m_i$,
     $\Sigma \mathbf{1} = 0$, and $\nabla_x S = -\Sigma x$.
     """
     x = _as_real_float(x)
@@ -306,7 +306,7 @@ def canonical_covariance_hvp(x: Array, n_occ: int, v: Array) -> Array:
 
 
 def canonical_covariance(x: Array, n_occ: int) -> Array:
-    r"""Exact $M \times M$ canonical occupation covariance $\Sigma_{ij} = \operatorname{Cov}(b_i, b_j)$."""
+    r"""Exact $M \times M$ canonical occupation covariance $\Sigma_{ij} = \mathrm{Cov}(b_i, b_j)$."""
     x = _as_real_float(x)
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
@@ -332,7 +332,7 @@ def canonical_sample(
     Computes the shift-centered log-ESP table once in $O(M n)$ and scans
     backwards over $j = M - 1, \dots, 0$ using conditional Bernoulli logits
     $\Delta_{j, r} = -\tilde{x}_j + L_{j, r-1} - L_{j, r}$, handling forced
-    moves ($r = 0$ and $r = j + 1$) cleanly.
+    moves ($r = 0$ and $r = j + 1$) directly.
 
     Returns `CanonicalSample(bits, sorted_indices, log_prob)` with shapes:
     - `(M,)`, `(n_occ,)`, `()` when `n_samples is None`;
@@ -460,7 +460,7 @@ def exterior_trace_fourier(
     *,
     tilt: float | Array | None = None,
 ) -> Array:
-    r"""Exact tilted Fourier exterior-power trace $C_{n}(A) = \operatorname{tr}(\Lambda^{n} A)$.
+    r"""Exact tilted Fourier exterior-power trace $C_{n}(A) = \mathrm{tr}(\Lambda^{n} A)$.
 
     Evaluates
 
@@ -528,7 +528,7 @@ def atomic_hubbard_canonical(
 
     $$
     \ln Z_{\mathcal{C}} = \ln\binom{L}{N_\downarrow}
-    + \operatorname{logsumexp}_{k = k_{\min}}^{k_{\max}}
+    + \mathrm{logsumexp}_{k = k_{\min}}^{k_{\max}}
       \left[\ln\binom{N_\downarrow}{k} + \ln\binom{L - N_\downarrow}{N_\uparrow - k} - \beta U\, k\right],
     $$
 

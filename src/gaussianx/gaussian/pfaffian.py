@@ -11,10 +11,10 @@ decompositions:
 
 - **Pfaffians (`pf`, `pf_and_adjugate`):** pivoted $2\times 2$ skew congruence
   $L A L^{\mathsf{T}} = \bigoplus_j t_j \sigma_2$, exact through 3rd derivatives
-  of $\operatorname{Pf}(A)$ and 2nd derivatives of $G(A) = \operatorname{Pf}(A) A^{-1}$.
+  of $\mathrm{Pf}(A)$ and 2nd derivatives of $G(A) = \mathrm{Pf}(A) A^{-1}$.
 - **Determinants (`det_smooth`, `det_and_adjugate`):** hoisted SVD diagonal
-  perturbation $U^\dagger M V = \operatorname{diag}(s)$, exact through 3rd
-  derivatives of $\det M$ and 2nd derivatives of $\operatorname{adj} M$.
+  perturbation $U^\dagger M V = \mathrm{diag}(s)$, exact through 3rd
+  derivatives of $\det M$ and 2nd derivatives of $\mathrm{adj}\, M$.
 """
 
 from itertools import permutations as _itertools_permutations
@@ -392,11 +392,11 @@ def _pf_jvp(primals, tangents):
 
 
 def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Return $(\operatorname{Pf}(A), G(A))$ for skew matrix $A$ (upper triangle read), exact to order 2.
+    r"""Return $(\mathrm{Pf}(A), G(A))$ for skew matrix $A$ (upper triangle read), exact to order 2.
 
-    $G(A) = \operatorname{Pf}(A)\, A^{-1}$ satisfies $d\operatorname{Pf}(A) = \frac{1}{2}\operatorname{tr}(G(A)^{\mathsf{T}} dA)$
-    and stays exact and division-free at every rank, including $\operatorname{Pf}(A) = 0$.
-    Certified through 2nd derivatives (3rd derivatives of $\operatorname{Pf}$) for both
+    $G(A) = \mathrm{Pf}(A)\, A^{-1}$ satisfies $d\mathrm{Pf}(A) = \frac{1}{2}\mathrm{tr}(G(A)^{\mathsf{T}} dA)$
+    and stays exact and division-free at every rank, including $\mathrm{Pf}(A) = 0$.
+    Certified through 2nd derivatives (3rd derivatives of $\mathrm{Pf}$) for both
     forward and reverse JAX AD.
     """
     n = A.shape[-1]
@@ -409,7 +409,7 @@ def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
 
 
 def pf(A: Array) -> Array:
-    r"""Return $\operatorname{Pf}(A)$ of the skew matrix whose strict upper triangle is that of `A`.
+    r"""Return $\mathrm{Pf}(A)$ of the skew matrix whose strict upper triangle is that of `A`.
 
     `A` has shape `(..., n, n)`; the lower triangle and diagonal are not read, so
     derivatives are with respect to the upper entries. Odd $n$ gives zero and
@@ -446,14 +446,14 @@ def _det_inv_from_precomp_jvp(primals, tangents):
 
 
 def _det_adj_d1_eval(s: Array, F: Array) -> tuple[Array, Array]:
-    r"""Exact 1st differential `(d_det, d_adj)` of $(\det M, \operatorname{adj} M)$ at $M = \operatorname{diag}(s)$."""
+    r"""Exact 1st differential `(d_det, d_adj)` of $(\det M, \mathrm{adj}\, M)$ at $M = \mathrm{diag}(s)$."""
     c1, c2, _, _, _ = _excl_prods_1_2(s)
     f_diag = jnp.diagonal(F)
     return jnp.sum(c1 * f_diag), jnp.diag(c2 @ f_diag) - c2 * F
 
 
 def _det_adj_d2_eval(s: Array, F1: Array, F2: Array) -> tuple[Array, Array]:
-    r"""Exact 2nd differential `(d2_det, d2_adj)` at $M = \operatorname{diag}(s)$ via leave-3-out products."""
+    r"""Exact 2nd differential `(d2_det, d2_adj)` at $M = \mathrm{diag}(s)$ via leave-3-out products."""
     _, c2, c3 = excl_prods_1_2_3(s)
     f1_d = jnp.diagonal(F1)
     f2_d = jnp.diagonal(F2)
@@ -489,7 +489,7 @@ def _det_adj_d1_diag_jvp(primals, tangents):
 
 @jax.custom_jvp
 def _det_and_adj_from_diag(M_hat: Array, s_const: Array) -> tuple[Array, Array]:
-    r"""Division-free $(\det \hat{M}, \operatorname{adj} \hat{M})$ at diagonal primal $\hat{M} = \operatorname{diag}(s)$, exact to order 2."""
+    r"""Division-free $(\det \hat{M}, \mathrm{adj}\, \hat{M})$ at diagonal primal $\hat{M} = \mathrm{diag}(s)$, exact to order 2."""
     s = s_const.astype(M_hat.dtype)
     c1, _, _, _, _ = _excl_prods_1_2(s)
     return jnp.prod(s), jnp.diag(c1)
@@ -512,10 +512,10 @@ def _det_and_adj_svd_one(M: Array) -> tuple[Array, Array]:
 
 
 def det_and_adjugate(M: Array) -> tuple[Array, Array]:
-    r"""Return $(\det M, \operatorname{adj} M)$ via `fermix.det` with division-free SVD fallback (exact through order 2).
+    r"""Return $(\det M, \mathrm{adj}\, M)$ via `fermix.det` with division-free SVD fallback (exact through order 2).
 
-    Here $\operatorname{adj}(M) = \det(M)\, M^{-1}$ satisfies $M \operatorname{adj}(M) = (\det M) I$
-    and $d\det(M) = \operatorname{tr}(\operatorname{adj}(M)\, dM)$. Batched well-conditioned inputs
+    Here $\mathrm{adj}(M) = \det(M)\, M^{-1}$ satisfies $M \mathrm{adj}(M) = (\det M) I$
+    and $d\det(M) = \mathrm{tr}(\mathrm{adj}(M)\, dM)$. Batched well-conditioned inputs
     execute a single `fermix.det(..., return_inv=True)` call without touching SVD.
     """
     n = M.shape[-1]

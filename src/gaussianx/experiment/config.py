@@ -28,7 +28,7 @@ class Config(msgspec.Struct, frozen=True, kw_only=True):
 
 
 class Choice(Config, tag=True, tag_field="type"):
-    r"""Tagged configuration variant for union fields (models, ansatze, solvers).
+    r"""Tagged configuration variant for union fields (models, ansatzes, solvers).
 
     Encodes the concrete subclass name under the ``type`` key so ``msgspec``
     decodes and validates tagged unions from TOML or JSON files.

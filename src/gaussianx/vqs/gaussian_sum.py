@@ -7,7 +7,7 @@ Layer-1 variational state containers unifying bosonic (`BosonKet`) and fermionic
   with chunked/vectorized Hermitian Gram matrix $S_{ab} = \langle a | b \rangle$ and
   $O(M)$ incremental row overlaps.
 - **`GaussianMixture`**: convex density matrix $\rho = \sum_{a=1}^M p_a |\psi_a\rangle\langle\psi_a|$
-  with exact von Neumann entropy $-\operatorname{Tr}(G \log G)$ ($G_{ab} = \sqrt{p_a p_b} S_{ab}$)
+  with exact von Neumann entropy $-\mathrm{Tr}(G \log G)$ ($G_{ab} = \sqrt{p_a p_b} S_{ab}$)
   and exact Rényi-2 entropy $-\log \sum_{a,b} p_a p_b |S_{ab}|^2$.
 - **`SymmetryProjectedState`**: $O(Q)$ symmetry-projected pure state
   $\hat{P}_G |\psi\rangle = \sum_{q=1}^Q w_q \chi_q^* \hat{U}(g_q) |\psi\rangle$ with reusable
@@ -888,7 +888,7 @@ class GaussianSum(_EnergyState):
         return branch_overlap(self.branches, jax.tree.map(lambda x: jnp.asarray(x)[None, ...], nb))
 
     def norm_squared(self, chunk_size: int | None = None) -> Array:
-        r"""Return squared norm $\langle \Psi | \Psi \rangle = \operatorname{Re}(c^\dagger S c)$."""
+        r"""Return squared norm $\langle \Psi | \Psi \rangle = \mathrm{Re}(c^\dagger S c)$."""
         S = self.gram_matrix(chunk_size=chunk_size)
         return jnp.real(jnp.vdot(self.coeffs, S @ self.coeffs))
 
@@ -1026,7 +1026,7 @@ class GaussianSum(_EnergyState):
         return TangentGeometry(g=g_out, omega=w_out)
 
     def berry_connection(self) -> Array:
-        r"""Projective Berry connection $A_\mu = \operatorname{Im}\frac{\langle \Psi | \partial_\mu \Psi \rangle}{\langle \Psi | \Psi \rangle}$."""
+        r"""Projective Berry connection $A_\mu = \mathrm{Im}\,\frac{\langle \Psi | \partial_\mu \Psi \rangle}{\langle \Psi | \Psi \rangle}$."""
         O0, v, g, w, _, pb = _boson_gaussian_sum_qgt_and_chart(self)
         v_out, _, _ = _permute_to_real_chart(self, v, g, w, pb)
         return jnp.imag(v_out / O0)
@@ -1071,7 +1071,7 @@ class GaussianMixture(_EnergyState):
     r"""Convex mixture of pure Gaussian states $\rho = \sum_{a=1}^M p_a |\psi_a\rangle\langle\psi_a|$.
 
     Stores unconstrained real `logits` of shape `(M,)` mapped to convex probabilities
-    $p = \operatorname{softmax}(\mathrm{logits})$, paired with a batched PyTree `branches`
+    $p = \mathrm{softmax}(\mathrm{logits})$, paired with a batched PyTree `branches`
     (leading axis `M`).
     """
 
@@ -1102,7 +1102,7 @@ class GaussianMixture(_EnergyState):
 
     @property
     def probabilities(self) -> Array:
-        r"""Normalized convex probabilities $p_a = \operatorname{softmax}(\mathrm{logits})_a$."""
+        r"""Normalized convex probabilities $p_a = \mathrm{softmax}(\mathrm{logits})_a$."""
         return jax.nn.softmax(self.logits)
 
     def branch(self, idx: int | Array) -> Any:
@@ -1115,11 +1115,11 @@ class GaussianMixture(_EnergyState):
         return 0.5 * (S + S.conj().mT)
 
     def entropy(self, chunk_size: int | None = None) -> Array:
-        r"""Exact von Neumann entropy $-\operatorname{Tr}(\rho \log \rho) = -\operatorname{Tr}(G \log G)$ in nats.
+        r"""Exact von Neumann entropy $-\mathrm{Tr}(\rho \log \rho) = -\mathrm{Tr}(G \log G)$ in nats.
 
         Uses the exact nonzero spectral equivalence between $\rho = A A^\dagger$ and
         the $M \times M$ weighted Gram matrix $G_{ab} = \sqrt{p_a p_b}\, S_{ab}$,
-        clipping eigenvalues cleanly at $10^{-15}$ for NaN-free autodiff.
+        clipping eigenvalues at $10^{-15}$ for NaN-free automatic differentiation.
         """
         p = self.probabilities
         sp = jnp.sqrt(p)
@@ -1132,7 +1132,7 @@ class GaussianMixture(_EnergyState):
         return -jnp.sum(jnp.where(evals > cut, evals * jnp.log(safe), jnp.zeros_like(evals)))
 
     def renyi2_entropy(self, chunk_size: int | None = None) -> Array:
-        r"""Exact Rényi-2 entropy $-\log \operatorname{Tr}(\rho^2) = -\log\sum_{a,b} p_a p_b |S_{ab}|^2$ in nats."""
+        r"""Exact Rényi-2 entropy $-\log \mathrm{Tr}(\rho^2) = -\log\sum_{a,b} p_a p_b |S_{ab}|^2$ in nats."""
         p = self.probabilities
         S = self.gram_matrix(chunk_size=chunk_size)
         abs2_S = S.real * S.real + S.imag * S.imag
@@ -1239,7 +1239,7 @@ class SymmetryProjectedState(_EnergyState):
         )
 
     def norm_squared(self, chunk_size: int | None = None) -> Array:
-        r"""Return projected squared norm $\langle \psi | \hat{P}_G | \psi \rangle = \operatorname{Re}\sum_q \tilde{w}_q s_q$."""
+        r"""Return projected squared norm $\langle \psi | \hat{P}_G | \psi \rangle = \mathrm{Re}\,\sum_q \tilde{w}_q s_q$."""
         return jnp.real(jnp.sum(self.weights * self.overlaps(chunk_size=chunk_size)))
 
     def is_pure(self) -> Array:

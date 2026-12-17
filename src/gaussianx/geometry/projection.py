@@ -56,15 +56,15 @@ def project_flow(
 ) -> Array:
     r"""Compute projected variational velocity $\dot{x}$ for any principle and optional constraints.
 
-    - For `principle="mclachlan"`, Tier-2 `f_im` ($f_{\mathrm{Im},\mu} = 2\operatorname{Im}\langle V_\mu | H | \psi \rangle$)
-      must be provided; raises `TypeError` rather than silently falling back to Lagrangian TDVP.
+    - For `principle="mclachlan"`, Tier-2 `f_im` ($f_{\mathrm{Im},\mu} = 2\mathrm{Im}\,\langle V_\mu | H | \psi \rangle$)
+      must be provided; raises `TypeError` if omitted (does not fall back to Lagrangian TDVP).
     - When `constraints` (shape `(n,)` or `(n, m)`) is provided:
 
         - For `mclachlan` and `imaginary_time`: projects velocity via
           $\tilde{P} = I - X \tilde{g}^{+} A^{\mathsf{T}}$ so that
           $A_I^{\mathsf{T}} \dot{x} = 0$ while minimizing distance in the $g$-metric.
         - For `lagrangian` and `kahlerized`: restricts $(g, \omega, \mathrm{d}E)$ to the
-          constrained submanifold $\operatorname{im}(\tilde{P})$ with
+          constrained submanifold $\mathrm{im}(\tilde{P})$ with
           $g_c = \tilde{P}^{\mathsf{T}} g \tilde{P}$,
           $\omega_c = \tilde{P}^{\mathsf{T}} \omega \tilde{P}$, and
           $\mathrm{d}E_c = \tilde{P}^{\mathsf{T}} \mathrm{d}E$, guaranteeing both
@@ -135,7 +135,7 @@ def entropy_velocity(
     with no low-$T$ logarithmic singularity. When `conditional_delta`
     ($E_1 - E_0$) is supplied directly for binary occupations (where
     $\nabla_\lambda E = C(\lambda)(E_1 - E_0)$), returns
-    $-2(E_1 - E_0) - 2 T \lambda$ with zero $0/0$ cancellation even at arbitrarily
+    $-2(E_1 - E_0) - 2 T \lambda$, avoiding $0/0$ cancellation even at arbitrarily
     low temperature.
     """
     if conditional_delta is not None:

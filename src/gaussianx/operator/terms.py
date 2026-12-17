@@ -1,8 +1,8 @@
-"""Structured ordered-operator IR (`Observable` interface).
+"""Structured ordered-operator intermediate representation (`Observable` interface).
 
-Preserves lattice edge sums, local-operator batches, momentum symbols and
-coupling matrices through transformation pullbacks rather than expanding into
-Python-level scalar ASTs.
+Preserves lattice edge sums, local-operator batches, momentum symbols, and
+coupling matrices directly through transformation pullbacks, avoiding expansion
+into Python-level scalar ASTs.
 """
 
 from dataclasses import dataclass, field
@@ -319,7 +319,7 @@ def fermion_spin_exchange_word(
 ) -> OperatorWord:
     r"""Structured fermionic Heisenberg / Kondo spin-exchange interaction.
 
-    Represents the spin-rotational-invariant exchange operator
+    Represents the spin-rotationally invariant exchange operator
 
     $$
     \hat{O} = \frac{1}{2} \sum_{i, j = 0}^{N - 1} J_{ij}\, \mathbf{S}_i \cdot \mathbf{S}_j,
@@ -355,7 +355,7 @@ def boson_linear_word(
     r"""Structured linear bosonic drive.
 
     - `boson_quadrature_linear`: $f^T R$ (`linear` shape `(2*N,)`, matching `operator.Harmonic`).
-    - `boson_creation`: $\sum_i (g_i b_i^\dagger + g_i^* b_i) = \operatorname{Re}(g) \cdot x + \operatorname{Im}(g) \cdot p$ (`linear` shape `(N,)`).
+    - `boson_creation`: $\sum_i (g_i b_i^\dagger + g_i^* b_i) = \mathrm{Re}(g) \cdot x + \mathrm{Im}(g) \cdot p$ (`linear` shape `(N,)`).
     - Optional `twist` $\theta$ of shape `(N,)` inserts $\exp\!\left(i \sum_k \theta_k n_k\right)$ on the left.
     """
     if kind not in ("boson_quadrature_linear", "boson_creation"):

@@ -47,7 +47,7 @@ def _over(fun, c2, c4, t):
 
 
 class Asinh(NamedTuple):
-    r"""Odd elementwise bijection $x = \operatorname{asinh}(a z) / a$ of every coordinate.
+    r"""Odd elementwise bijection $x = \mathrm{asinh}(a z) / a$ of every coordinate.
 
     The scale `a` is a scalar real leaf or one value per coordinate. It compresses
     the tails; $a$ and $-a$ give the same map, and $a = 0$ is the identity with

@@ -1,8 +1,7 @@
 """Small JAX operations and retraction-aware PyTree steppers (Layer 0).
 
-For adaptive or stiff Euclidean ODEs without per-step manifold retractions,
-use `gaussianx.driver._Driver.diffeqsolve` (backed by Diffrax) rather than
-adding general-purpose ODE solvers here.
+For adaptive or stiff Euclidean ODEs that do not require per-step manifold
+retractions, use `gaussianx.driver._Driver.diffeqsolve` (backed by Diffrax).
 """
 
 import math
@@ -180,13 +179,13 @@ def gl4_step_t(
     Solves the coupled Gauss–Legendre stage equations at $t_{1,2} = t + c_{1,2}\Delta t$:
 
     $$
-    K_1 = \operatorname{rhs}\!\big(\operatorname{at}(a_{11} K_1 + a_{12} K_2, \Delta t),\, t_1\big),
+    K_1 = \mathrm{rhs}\!\big(\mathrm{at}(a_{11} K_1 + a_{12} K_2, \Delta t),\, t_1\big),
     \qquad
-    K_2 = \operatorname{rhs}\!\big(\operatorname{at}(a_{21} K_1 + a_{22} K_2, \Delta t),\, t_2\big),
+    K_2 = \mathrm{rhs}\!\big(\mathrm{at}(a_{21} K_1 + a_{22} K_2, \Delta t),\, t_2\big),
     $$
 
     initialized from explicit predictors at $c_{1,2} = \frac{1}{2} \mp \frac{\sqrt{3}}{6}$,
-    and returns $\operatorname{at}\!\big(\frac{1}{2}(K_1 + K_2), \Delta t\big)$. When
+    and returns $\mathrm{at}\!\big(\frac{1}{2}(K_1 + K_2), \Delta t\big)$. When
     `fixed_iters` is an integer, runs a fixed-count `lax.fori_loop` (reverse-AD friendly);
     otherwise iterates via `lax.while_loop` to `tol` with one final polish pass.
     """
@@ -260,11 +259,12 @@ def max_abs(tree) -> Array:
 
 
 def fixed_point(correction, state, mixing, tol, max_steps, *args):
-    """Damped iteration on a PyTree. JIT together with the caller.
+    """Run damped fixed-point iteration on a PyTree (intended to be JIT-compiled with its caller).
 
-    correction(state, *args) returns a step, a scalar convergence residual
-    (which may differ from the step norm) and a diagnostic. Keep the step
-    inside the loop, not in the returned device buffers.
+    `correction(state, *args)` returns `(step, residual, aux)`, where `residual`
+    is a scalar convergence criterion (which may differ from the step norm) and
+    `aux` is a diagnostic payload. The intermediate `step` buffer is discarded
+    when the loop terminates and is omitted from the returned tuple.
     """
 
     def running(carry):

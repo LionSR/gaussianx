@@ -92,7 +92,7 @@ def pairing(Gamma_f: Array) -> Array:
     r"""Return $\langle \sigma^-_i \sigma^-_j \rangle$, symmetric with zero diagonal.
 
     For $i < j$ this is $\langle P_{ij} c_j c_i \rangle = -\langle P_{ij} c_i c_j \rangle$,
-    which is S39 with its factor $\operatorname{sgn}(m - n)$ and without the phonon dressing.
+    which is S39 with its factor $\mathrm{sgn}(m - n)$ and without the phonon dressing.
     """
     upper = _upper(Gamma_f, ((_ANNIHILATE, True), (_ANNIHILATE, False)))
     return upper + upper.mT

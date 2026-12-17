@@ -22,8 +22,8 @@ def retarded(
     $$
 
     Frequencies ascend over one Nyquist interval. For particle addition,
-    $A(\omega) = -\operatorname{Im} G^R(\omega) / \pi$; its periodic grid sum
-    times $\Delta\omega$ equals $\operatorname{Re} C(0)$. No normalization,
+    $A(\omega) = -\mathrm{Im}\, G^R(\omega) / \pi$; its periodic grid sum
+    times $\Delta\omega$ equals $\mathrm{Re}\, C(0)$. No normalization,
     positivity correction, or extrapolation is applied.
 
     Keep `dt` (sample spacing $\Delta t$), `eta` (broadening $\eta$), and
@@ -64,7 +64,7 @@ def absorption(
     $S(t)$ (of shape `(..., M)`) starting at $t = 0$:
 
     $$
-    A(\omega) = c_\pi \operatorname{Re} \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, S(t),
+    A(\omega) = c_\pi \mathrm{Re}\, \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, S(t),
     $$
 
     where $c_\pi = 1/\pi$ when `pi_norm=True` and $c_\pi = 1$ when `pi_norm=False`.
@@ -81,13 +81,13 @@ def absorption(
         Nonnegative Lorentzian broadening $\eta \ge 0$.
     omega_grid : Array or None, optional
         Optional 1D array of angular frequencies $\omega$. When `None`, delegates
-        to `retarded` via $A(\omega) = -c_\pi \operatorname{Im} G^R(\omega)$
+        to `retarded` via $A(\omega) = -c_\pi \mathrm{Im}\, G^R(\omega)$
         (requiring a uniform grid starting at $t_0 = 0$).
     n_fft : int or None, optional
         FFT size forwarded to `retarded` when `omega_grid is None`.
     pi_norm : bool, optional
         If `True` (default), includes the $1/\pi$ spectral-function prefactor so
-        $\int \mathrm{d}\omega\, A(\omega) = \operatorname{Re} S(0)$. If `False`,
+        $\int \mathrm{d}\omega\, A(\omega) = \mathrm{Re}\, S(0)$. If `False`,
         omits $1/\pi$.
 
     Returns

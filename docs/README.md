@@ -1,18 +1,84 @@
 # gaussianx documentation
 
-gaussianx is a JAX library for deterministic Gaussian and non-Gaussian variational calculations in quantum many-body physics. It implements variational manifolds, unitary and filter pullbacks, non-Kähler TDVP geometry, compiled Riemannian and symplectic solvers, an exact Fock-space reference engine, and analytic contraction kernels for bosonic, fermionic, spin, lattice gauge, polaron, and impurity systems.
+gaussianx is a JAX library for deterministic Gaussian and non-Gaussian variational physics across bosonic, fermionic, spin, lattice gauge, polaron, and quantum impurity systems. Start with the runnable [Quickstart notebook](user_guide/quickstart.ipynb) to run a first calculation, or browse side-by-side literature reproductions under [Benchmarks](benchmarks/index.md).
+
+<div class="doc-gallery" markdown="1">
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![2D Hubbard-Holstein NGSED phase diagram](assets/benchmarks/wang_2020_ngsed/repro_fig2_hh_phase_diagram.webp)](benchmarks/electron_phonon/wang_2020_ngsed.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**2D Hubbard–Holstein NGSED:** CDW–AFM phase diagram, pairing peak, and momentum-resolved screening on a 10-site cluster ($D_e = 63{,}504$). [View benchmark](benchmarks/electron_phonon/wang_2020_ngsed.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![Multi-Gaussian bosonic AD-TDVP](assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](benchmarks/lcgs/gaussian_superpositions.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Multi-Gaussian bosonic AD-TDVP:** Kerr cat-state revivals and Bose–Hubbard dimer fidelity against Fock ED under symplectic GL4 evolution. [View benchmark](benchmarks/lcgs/gaussian_superpositions.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![1+1D U(1) lattice gauge theory string breaking](assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](benchmarks/lgt/sala_2018_lgt.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**1+1D $\mathrm{U}(1)$ lattice gauge theory:** Real-time electric-flux string breaking after exact Gauss-law elimination. [View benchmark](benchmarks/lgt/sala_2018_lgt.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![3D Bose polaron phase map and quasiparticle weight](assets/benchmarks/christianen_bose_polaron/repro_fig2_polaron_phase_map.webp)](benchmarks/polarons/christianen_bose_polaron.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**3D Bose polaron:** Quasiparticle weight $Z$, critical coupling contour $a^*(n_0)$, and beyond-mean-field energy shift. [View benchmark](benchmarks/polarons/christianen_bose_polaron.md)
+
+</div>
+</div>
+</div>
 
 ## Navigation
 
-- [Quickstart](user_guide/quickstart.md): installation, `OperatorSum` Hamiltonians, unified `driver.GroundState` / `FreeEnergy` / `RealTime`, `minimizers.RiemannianBB`, exact `gaussianx.fock` cross-checks, and Equinox checkpointing.
-- [Architecture](user_guide/architecture.md): five-layer dependency DAG from pure math kernels (Layer 0) to specialized physics models (Layer 4) and optional leaf adapters (`[tn]`, `[ed]`, `[quspin]`).
-- [Writing a New Model](user_guide/new_model.md): defining a Hamiltonian via `OperatorSum` or a custom PyTree, implementing the universal Riemannian manifold protocol or `tangent_geometry()`, and verifying small systems against `gaussianx.fock`.
-- [Gaussian Superpositions (LCGS)](user_guide/lcgs.md): linear combinations, symmetry projections, canonical mixtures, exact energy variance, and bosonic multi-Gaussian AD-TDVP.
-- [Non-Gaussian MPS (`[tn]`)](user_guide/ngsmps.md): two-layer `MatterBackend` contract, `ExactMatterBackend`, optional `QuimbMPSBackend` (DMRG2 and 2-site TDVP), optional `NetKetEDBackend`/`QuSpinEDBackend`, and custom tensor-network adapters.
-- [Reproducible Experiments](user_guide/experiments.md): typed `Config`/`Choice`/`Resources` specs, SHA-256 content-addressed `Run` directories, Equinox checkpointing, `cache_or_run`, and typed `tyro` CLIs.
-- [Notation](notation.md): basis definitions ($R=(x,p)^T$, $C=(c,c^\dagger)^T$, spin order $(\downarrow,\uparrow)$), covariance signs, and entropy units.
-- [Benchmarks](benchmarks/index.md): side-by-side comparisons of published figures and gaussianx reproductions, grouped by physical system and variational method.
-- [API Reference](reference/gaussianx/index.md): module documentation generated from `src/gaussianx/` docstrings.
+- **[Quickstart](user_guide/quickstart.ipynb)** *(notebook)*: Installation, `OperatorSum` Hamiltonians, unified `driver.GroundState` / `FreeEnergy` / `RealTime`, `minimizers.RiemannianBB`, exact `gaussianx.fock` cross-checks, and Equinox checkpointing.
+- **[Architecture](user_guide/architecture.md):** Five-layer dependency DAG from math kernels (Layer 0) to specialized physics models (Layer 4) and optional leaf adapters (`[tn]`, `[ed]`, `[quspin]`).
+- **[Writing a New Model](user_guide/new_model.ipynb)** *(notebook)*: Defining a Hamiltonian through `OperatorSum` or a custom PyTree, implementing the universal Riemannian manifold protocol or `tangent_geometry()`, and verifying small systems against `gaussianx.fock`.
+- **[Gaussian Superpositions (LCGS)](user_guide/lcgs.ipynb)** *(notebook)*: Linear combinations, symmetry projections, canonical mixtures, exact energy variance, and bosonic multi-Gaussian AD-TDVP.
+- **[Non-Gaussian MPS (`[tn]`)](user_guide/ngsmps.ipynb)** *(notebook)*: Two-layer `MatterBackend` contract, `ExactMatterBackend`, optional `QuimbMPSBackend` (DMRG2 and 2-site TDVP), optional `NetKetEDBackend`/`QuSpinEDBackend`, and custom tensor-network adapters.
+- **[Reproducible Experiments](user_guide/experiments.ipynb)** *(notebook)*: Typed `Config`/`Choice`/`Resources` specs, SHA-256 content-addressed `Run` directories, Equinox checkpointing, `cache_or_run`, and typed `tyro` CLIs.
+- **[Notation](notation.md):** Canonical basis definitions ($R=(x,p)^T$, $C=(c,c^\dagger)^T$, spin order $(\downarrow,\uparrow)$), covariance signs, and entropy units.
+- **[Benchmarks](benchmarks/index.md):** Side-by-side comparisons of published figures and gaussianx reproductions grouped by physical system and variational method.
+- **[API Reference](reference/gaussianx/index.md):** Module documentation generated directly from `src/gaussianx/` docstrings.
+
+## Package architecture
+
+<div class="doc-figure" markdown="1">
+<div class="doc-figure-canvas" markdown="1">
+
+![gaussianx five-layer dependency architecture](assets/overview/architecture_dag.svg)
+
+</div>
+<div class="doc-figure-caption" markdown="1">
+
+Five-layer directed acyclic architecture enforced by AST import tests. Core packages depend on JAX and `fermix>=0.2.0`; optional leaf adapters (`gaussianx.tn`, `gaussianx.ed`) isolate `quimb`, `netket`, and `quspin` behind deferred call-site imports. See [Architecture](user_guide/architecture.md) for layer rules and design invariants.
+
+</div>
+</div>
 
 ## Import guide
 
@@ -31,11 +97,11 @@ Short top-level names re-export the underlying modules directly with no wrapper 
 
 ## Building the documentation locally
 
-The API reference is generated from `src/gaussianx/` docstrings by `mkdocs`, `mkdocs-gen-files`, `mkdocstrings`, and MathJax v3:
+Generate and preview the documentation site (including `mkdocstrings` API pages and MathJax v3 equations) from the repository root:
 
 ```sh
 uv pip install -e '.[docs]'
 .venv/bin/mkdocs serve --watch src
 ```
 
-Contributors and coding agents should read [AGENTS.md](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md) for package-layering rules, PyTree contracts, differentiation guidelines, and verification commands.
+Contributors and coding agents should consult [AGENTS.md](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md) for package-layering rules, PyTree contracts, smooth-differentiation guidelines, and verification commands.

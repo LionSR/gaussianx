@@ -1,24 +1,19 @@
-# Fermionic LCGS: Exact Energy Variance and Landmark Benchmarks
+# Fermionic LCGS: Exact Energy Variance, 1D $t\text{--}V$ Chain, and 2D Hubbard
 
-Reproducible benchmarks of fermionic linear combinations (`GaussianSum`), canonical mixtures (`GaussianMixture`), momentum projection (`project_translation`), and exact analytical energy variance (`operator.contraction.energy_variance`) for two landmark interacting fermion problems:
+- **Target:** Fermionic `GaussianSum`, canonical thermal `GaussianMixture`, symmetry projection (`project_translation`, `project_symmetry`), and exact analytical energy variance (`operator.contraction.energy_variance`) on the 1D spinless $t\text{--}V$ chain (Cruz, Cirac & Wild, `arXiv:2611.19313`) and 2D repulsive Hubbard model (Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria, `arXiv:1408.2567`, PRB 90, 195110).
+- **Key result:** $M = 8$ reaches $1.40\times 10^{-6}\,t$ energy error on the gapped $L = 8$ $t\text{--}V$ chain; full $T_{\mathbf{r}} \times D_4 \times \mathbb{Z}_2$ projected VAP ($M = 16$) recovers 92.65% ($U/t = 4$) and 77.27% ($U/t = 8$) of the correlation energy on the $4\times 4$ Hubbard torus.
+- **Run all 96 cached points, export CSVs, and render the figure** from the repository root:
 
-1. **Cruz, Cirac & Wild (`arXiv:2611.19313`)** — Half-filled periodic 1D spinless $t\text{--}V$ chain ($L = 8, 10$; $V/t = 1.5, 2.5$): ground-state energy error and exact energy variance with $M = 1, 2, 4, 8$ `SlaterKet` branches, and finite-temperature canonical `GaussianMixture` free energies $F_{\mathrm{vN}}(T)$ and $F_2(T)$ across $T/t \in [0.2, 2.0]$.
-2. **Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria (`arXiv:1408.2567`, PRB 90, 195110)** — Half-filled periodic 2D repulsive Hubbard model ($2\times 4$ exact ED and $4\times 4$ torus; $U/t = 4.0, 8.0$): non-orthogonal `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) with and without $\mathbf{k} = 0$ momentum projection (`project_translation` VAP).
-
-Files in this directory:
-
-- [run_fermion_lcgs.py](run_fermion_lcgs.py): typed `gaussianx.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
-- [fig1_fermion_lcgs.pdf](fig1_fermion_lcgs.pdf): 2×2 summary figure generated with `gaussianx.plotting.style()`.
-- [tv_ground_state.csv](tv_ground_state.csv), [tv_thermal.csv](tv_thermal.csv), [hubbard_2d.csv](hubbard_2d.csv): summary tables exported from the 96 cached runs under `runs/`.
+```sh
+.venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py
+```
 
 ## Reproduction
 
-Run from the gaussianx repository root:
+- **Driver:** [run_fermion_lcgs.py](run_fermion_lcgs.py) (`gaussianx.experiment` typed CLI using `Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
+- **Outputs:** [fig1_fermion_lcgs.pdf](fig1_fermion_lcgs.pdf) (2×2 summary figure styled with `gaussianx.plotting.style()`), plus [tv_ground_state.csv](tv_ground_state.csv), [tv_thermal.csv](tv_thermal.csv), [hubbard_2d.csv](hubbard_2d.csv), and [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv) exported from cached runs under `runs/`.
 
 ```sh
-# Execute all 96 benchmark points (skips already-cached runs), export CSVs, and plot
-.venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py
-
 # Re-export CSVs and re-render fig1_fermion_lcgs.pdf from cached runs (~1.5 s)
 .venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py --suite plot
 
@@ -26,24 +21,24 @@ Run from the gaussianx repository root:
 .venv/bin/python -m gaussianx.experiment list --root benchmarks/lcgs_fermion/runs
 ```
 
-## Exact Energy Variance Without a Fock Basis
+## Analytical energy variance without a Fock basis
 
-All variances reported below are total variances divided by site count, $\operatorname{Var}_M(H)/N = (\langle H^2\rangle - \langle H\rangle^2)/N$ in units of $t^2$, computed analytically in `gaussianx.operator.contraction.energy_variance` without constructing any $2^N$-dimensional Fock space:
+All variances below are extensive energy variances per site, $\mathrm{Var}_M(H)/N = (\langle H^2\rangle - \langle H\rangle^2)/N$ in units of $t^2$, evaluated analytically by `gaussianx.operator.contraction.energy_variance` without forming a $2^N$-dimensional Fock space:
 
-- **Spinless $t\text{--}V$ (`SlaterKet`):** Reduces $H = c_0 + \sum_{ij} h_{ij} c_i^\dagger c_j + \frac{1}{2}\sum_{ij} W_{ij} c_i^\dagger c_j^\dagger c_j c_i$ ($W = W^{\mathsf{T}}, W_{ii} = 0$) into normal-ordered 1-, 2-, 3-, and 4-body terms of $H^2$, using an $O(N^3)$–$O(N^4)$ transition-1RDM path when well-conditioned ($s_{\min} \ge 0.1$) and exact division-free Löwdin cofactors $c^{(1..4)}$ when near-singular or orthogonal ($S_{ab} = 0$).
-- **Spinful Hubbard (`SpinSlater`):** Factorizes $H^2$ across spin sectors into at most 2-body per-spin contractions evaluated division-free in $O(N^2 K^2)$ per determinant pair, exact through simultaneous rank-1 and rank-2 zero overlaps in both spins.
+- **Spinless $t\text{--}V$ (`SlaterKet`):** The contraction engine expands $H = c_0 + \sum_{ij} h_{ij} c_i^\dagger c_j + \frac{1}{2}\sum_{ij} W_{ij} c_i^\dagger c_j^\dagger c_j c_i$ ($W = W^{\mathsf{T}}$, $W_{ii} = 0$) into normal-ordered 1-, 2-, 3-, and 4-body terms of $H^2$, using an $O(N^3)$–$O(N^4)$ transition-1RDM path when well-conditioned ($s_{\min} \ge 0.1$) and division-free Löwdin cofactors $c^{(1..4)}$ when near-singular or orthogonal ($S_{ab} = 0$).
+- **Spinful Hubbard (`SpinSlater`):** The contraction engine factorizes $H^2$ across spin sectors into at most 2-body per-spin contractions evaluated division-free in $O(N^2 K^2)$ per determinant pair, remaining exact through simultaneous rank-1 and rank-2 zero overlaps in both spins.
 
-Both engines are verified to $< 10^{-12}$ against dense Fock-space ED in [test/variational/test_lcgs_fermion.py](../../test/variational/test_lcgs_fermion.py).
+Both engines agree with dense Fock-space ED to $< 10^{-12}$ in [test/variational/test_lcgs_fermion.py](../../test/variational/test_lcgs_fermion.py).
 
-## 1. Interacting 1D Spinless $t\text{--}V$ Chain (Cruz–Cirac–Wild `arXiv:2611.19313`)
+## 1. Interacting 1D spinless $t\text{--}V$ chain (Cruz–Cirac–Wild `arXiv:2611.19313`)
 
-Hamiltonian on a periodic chain of $L$ sites at half filling ($N_{\mathrm{occ}} = L/2$, $t = 1$):
+On a periodic chain of $L$ sites at half filling ($N_{\mathrm{occ}} = L/2$, $t = 1$), the Hamiltonian is
 
 $$
 H = -t \sum_{i=0}^{L-1} \left(c_i^\dagger c_{i+1} + c_{i+1}^\dagger c_i\right) + V \sum_{i=0}^{L-1} n_i n_{i+1},
 $$
 
-straddling the Bethe-ansatz Luttinger-liquid ($V/t = 1.5$) to gapped CDW ($V/t = 2.5$) transition at $V_c/t = 2$. Exact canonical ED references are computed directly in the $\binom{L}{L/2}$-dimensional half-filled sector ($\dim = 70$ for $L=8$, $\dim = 252$ for $L=10$).
+which straddles the Bethe-ansatz transition at $V_c/t = 2$ between the Luttinger liquid ($V/t = 1.5$) and gapped CDW ($V/t = 2.5$). Exact canonical ED references are computed in the $\binom{L}{L/2}$-dimensional half-filled sector ($\dim = 70$ at $L = 8$, $\dim = 252$ at $L = 10$).
 
 ### Ground-state `GaussianSum` (`greedy_fed` + `varpro`, [tv_ground_state.csv](tv_ground_state.csv))
 
@@ -54,9 +49,9 @@ straddling the Bethe-ansatz Luttinger-liquid ($V/t = 1.5$) to gapped CDW ($V/t =
 | 10 | 1.5 | $-0.455647$ | $2.63\times 10^{-2}$ / $1.04\times 10^{-1}$ | $5.85\times 10^{-3}$ / $3.05\times 10^{-2}$ | $1.08\times 10^{-3}$ / $8.56\times 10^{-3}$ | $2.83\times 10^{-4}$ / $2.43\times 10^{-3}$ |
 | 10 | 2.5 | $-0.356184$ | $3.73\times 10^{-2}$ / $6.79\times 10^{-2}$ | $1.03\times 10^{-2}$ / $5.64\times 10^{-2}$ | $3.65\times 10^{-3}$ / $2.40\times 10^{-2}$ | $5.85\times 10^{-4}$ / $5.40\times 10^{-3}$ |
 
-### Canonical Finite-Temperature `GaussianMixture` ($L = 8, V/t = 1.5$, [tv_thermal.csv](tv_thermal.csv))
+### Canonical finite-temperature `GaussianMixture` ($L = 8, V/t = 1.5$, [tv_thermal.csv](tv_thermal.csv))
 
-A convex mixture $\rho = \sum_{a=1}^M p_a |\phi_a\rangle\langle\phi_a|$ of canonical `SlaterKet` branches has rank at most $M$ ($S(\rho) \le \ln M$) and obeys the strict hierarchy $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$. Note that the global Rényi-2 free-energy minimum $F_2^*(T)$ is generally distinct from the Gibbs Helmholtz free energy $F_{\mathrm{ED}}(T)$ at the same temperature. Selected $M = 8$ values (per site, in $t$):
+A convex mixture $\rho = \sum_{a=1}^M p_a |\phi_a\rangle\langle\phi_a|$ of canonical `SlaterKet` branches has rank at most $M$ ($S(\rho) \le \ln M$) and obeys $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$ across $T/t \in [0.2, 2.0]$. The global Rényi-2 free-energy minimum $F_2^*(T)$ differs in general from the Gibbs Helmholtz free energy $F_{\mathrm{ED}}(T)$ at the same temperature. Selected $M = 8$ values (per site, in $t$):
 
 | $T/t$ | Exact $F_{\mathrm{ED}}/L$ | Exact $F_2^*/L$ | $F_{\mathrm{vN}, M=1}/L$ | $F_{\mathrm{vN}, M=8}/L$ | $F_{2, M=8}/L$ |
 |---:|---:|---:|---:|---:|---:|
@@ -67,17 +62,17 @@ A convex mixture $\rho = \sum_{a=1}^M p_a |\phi_a\rangle\langle\phi_a|$ of canon
 | 1.5 | $-0.72285$ | $-0.65249$ | $-0.41066$ | $-0.62696$ | $-0.59541$ |
 | 2.0 | $-0.92890$ | $-0.85654$ | $-0.41066$ | $-0.74174$ | $-0.72202$ |
 
-## 2. Repulsive 2D Hubbard Model (Jiménez-Hoyos & Scuseria `arXiv:1408.2567`)
+## 2. Repulsive 2D Hubbard model (Jiménez-Hoyos & Scuseria `arXiv:1408.2567`)
 
-Unshifted Hamiltonian on periodic $L_x \times L_y$ clusters at half filling ($N_\downarrow = N_\uparrow = N/2$, $t = 1$, `operator.Hubbard.square(..., pbc=True)`; on $2\times 4$, the coincident periodic rung counts once):
+On periodic $L_x \times L_y$ clusters at half filling ($N_\downarrow = N_\uparrow = N/2$, $t = 1$, `operator.Hubbard.square(..., pbc=True)`, counting the coincident periodic rung once on $2\times 4$), the unshifted Hamiltonian is
 
 $$
 H = -t \sum_{\langle i, j\rangle, \sigma} \left(c_{i\sigma}^\dagger c_{j\sigma} + c_{j\sigma}^\dagger c_{i\sigma}\right) + U \sum_{i=0}^{N-1} n_{i\downarrow} n_{i\uparrow}.
 $$
 
-Exact $2\times 4$ energies are computed directly in the $4900$-dimensional $(4_\downarrow, 4_\uparrow)$ sector via sparse Lanczos ($E_{\mathrm{ED}}/N = -0.744280\,t$ at $U/t = 4$, $-0.433397\,t$ at $U/t = 8$). Published periodic $4\times 4$ exact ED benchmarks are $E_{\mathrm{ED}}/N = -0.85137\,t$ ($U/t = 4$) and $-0.52931\,t$ ($U/t = 8$) (Parola et al., PRB 42, 6877 (1990); Dagotto et al., PRB 45, 10741 (1992); Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria, PRB 90, 195110 (2014), `arXiv:1408.2567`).
+Sparse Lanczos in the $4900$-dimensional $(4_\downarrow, 4_\uparrow)$ sector yields exact $2\times 4$ energies $E_{\mathrm{ED}}/N = -0.744280\,t$ ($U/t = 4$) and $-0.433397\,t$ ($U/t = 8$). Published periodic $4\times 4$ exact ED references are $E_{\mathrm{ED}}/N = -0.85137\,t$ ($U/t = 4$) and $-0.52931\,t$ ($U/t = 8$) (Parola et al., PRB 42, 6877 (1990); Dagotto et al., PRB 45, 10741 (1992); Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria, PRB 90, 195110 (2014), `arXiv:1408.2567`).
 
-Correlation-energy recovery is reported as $(E_{\mathrm{UHF}} - E_M)/(E_{\mathrm{UHF}} - E_{\mathrm{ED}}) \times 100\%$ ([hubbard_2d.csv](hubbard_2d.csv)):
+Comparing unprojected `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) against $\mathbf{k} = 0$ momentum projection (`project_translation` VAP), correlation-energy recovery $(E_{\mathrm{UHF}} - E_M)/(E_{\mathrm{UHF}} - E_{\mathrm{ED}}) \times 100\%$ ([hubbard_2d.csv](hubbard_2d.csv)) is:
 
 | Cluster | $U/t$ | $E_{\mathrm{UHF}}/N$ | $E_{\mathrm{ED}}/N$ | Unproj $M=8$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) | $\hat{P}_{\mathbf{k}=0}$ VAP $M=4$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) | $\hat{P}_{\mathbf{k}=0}$ VAP $M=8$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) |
 |---|---:|---:|---:|---:|---:|---:|
@@ -86,9 +81,9 @@ Correlation-energy recovery is reported as $(E_{\mathrm{UHF}} - E_M)/(E_{\mathrm
 | $4\times 4$ | 4.0 | $-0.78541$ | $-0.85137$ | $-0.80675$ (32.4%, 0.1772) | $-0.82800$ (64.6%, 0.0846) | $-0.82978$ (67.3%, 0.0799) |
 | $4\times 4$ | 8.0 | $-0.46185$ | $-0.52931$ | $-0.47565$ (20.5%, 0.1291) | $-0.49819$ (53.9%, 0.0724) | $-0.50041$ (57.2%, 0.0778) |
 
-### Full Space-Group & Spin-Flip Projected VAP on $4\times 4$ ($T_{\mathbf{r}} \times D_4 \times \mathbb{Z}_2$, $|G| = 256$, [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv))
+### Full space-group and spin-flip projected VAP on $4\times 4$ ($T_{\mathbf{r}} \times D_4 \times \mathbb{Z}_2$, $|G| = 256$, [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv))
 
-GPU-accelerated `project_symmetry` + `minimize_projected_gaussian_sum` (`strategy="boutin_bauer"`, verified commutator error $0.0$) on the periodic $4\times 4$ repulsive Hubbard torus ($E_{\mathrm{UHF}}/N = -0.78541, -0.46185$):
+GPU runs apply `project_symmetry` and `minimize_projected_gaussian_sum` (`strategy="boutin_bauer"`, verified commutator error `0.0`) on the periodic $4\times 4$ Hubbard torus ($E_{\mathrm{UHF}}/N = -0.78541$ at $U/t = 4$ and $-0.46185$ at $U/t = 8$):
 
 | $U/t$ | $M=1$ (% $E_{\mathrm{corr}}$) | $M=2$ (% $E_{\mathrm{corr}}$) | $M=4$ (% $E_{\mathrm{corr}}$) | $M=8$ (% $E_{\mathrm{corr}}$) | $M=12$ (% $E_{\mathrm{corr}}$) | $M=16$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) |
 |---:|---:|---:|---:|---:|---:|---:|

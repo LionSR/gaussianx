@@ -731,7 +731,7 @@ def projected_energy_variance(
     spin_flip: bool = False,
     chunk_size: int | None = None,
 ) -> Array:
-    r"""Compute exact symmetry-projected total energy variance $\operatorname{Var}_{\hat{P}_G\Psi}(H)$ without a Fock basis."""
+    r"""Compute exact symmetry-projected total energy variance $\mathrm{Var}_{\hat{P}_G\Psi}(H)$ without a Fock basis."""
     if not isinstance(state, GaussianSum):
         proj = project_symmetry(state, perms, weights=weights, spin_flip=spin_flip)
         return energy_variance(operator, proj, chunk_size=chunk_size)
@@ -1646,13 +1646,13 @@ def energy_variance(
     *,
     chunk_size: int | None = None,
 ) -> Array:
-    r"""Compute the exact total energy variance $\operatorname{Var}(H) = \langle H^2 \rangle - \langle H \rangle^2$ without any Fock basis.
+    r"""Compute the exact total energy variance $\mathrm{Var}(H) = \langle H^2 \rangle - \langle H \rangle^2$ without any Fock basis.
 
     Supports:
 
     - `SlaterKet`, `SpinSlater`, and `HFBKet` single branches,
     - `GaussianSum` linear combinations ($M \times M$ exact transition $H^2$ matrices),
-    - `GaussianMixture` convex ensembles ($\operatorname{Tr}(\rho H^2) - (\operatorname{Tr}\rho H)^2$),
+    - `GaussianMixture` convex ensembles ($\mathrm{Tr}(\rho H^2) - (\mathrm{Tr}\,\rho H)^2$),
     - `SymmetryProjectedState` ($O(Q)$ single-row exact $H^2$ contractions).
 
     Division-free across rank-deficient overlaps ($S_{ab} = 0$) for `SlaterKet`
@@ -1725,7 +1725,7 @@ def slater_tv_variance(
     constant: Array | float = 0.0,
     chunk_size: int | None = None,
 ) -> Array:
-    r"""Compute exact energy variance $\operatorname{Var}(H)$ for a spinless $t\text{--}V$ model on `SlaterKet` states.
+    r"""Compute exact energy variance $\mathrm{Var}(H)$ for a spinless $t\text{--}V$ model on `SlaterKet` states.
 
     Evaluates the variance of
 
@@ -1752,7 +1752,7 @@ def hubbard_variance(
     *,
     chunk_size: int | None = None,
 ) -> Array:
-    r"""Compute exact energy variance $\operatorname{Var}(H)$ for the Hubbard model on `SpinSlater` states.
+    r"""Compute exact energy variance $\mathrm{Var}(H)$ for the Hubbard model on `SpinSlater` states.
 
     Evaluates the exact variance of
     $H = \sum_{ij,\sigma} t_{ij} c_{i\sigma}^\dagger c_{j\sigma} + \sum_i U_i n_{i\downarrow} n_{i\uparrow}$

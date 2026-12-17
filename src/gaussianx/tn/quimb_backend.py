@@ -62,7 +62,7 @@ class QuimbMPSConfig:
         Quadratic particle-number penalty $\Lambda [(\hat N_\uparrow - N_\uparrow)^2 + (\hat N_\downarrow - N_\downarrow)^2]$
         applied during DMRG2 ground-state solves (`0.0` is always used in real-time TDVP).
     max_number_var : float
-        Upper bound asserted on $\operatorname{Var}(\hat N_\downarrow) + \operatorname{Var}(\hat N_\uparrow)$
+        Upper bound asserted on $\mathrm{Var}(\hat N_\downarrow) + \mathrm{Var}(\hat N_\uparrow)$
         after every ground-state solve.
     tdvp_krylov_m : int
         Krylov subspace dimension for 2-site TDVP local matrix exponentials.
@@ -224,7 +224,7 @@ class QuimbMPSBackend:
         return n_dn_mean, n_up_mean, var_dn, var_up
 
     def number_variance(self, state: Any) -> tuple[float, float]:
-        r"""Return $(\operatorname{Var}(\hat N_\downarrow), \operatorname{Var}(\hat N_\uparrow))$ of an MPS."""
+        r"""Return $(\mathrm{Var}(\hat N_\downarrow), \mathrm{Var}(\hat N_\uparrow))$ of an MPS."""
         _, _, var_dn, var_up = self._number_stats_from_moments(self.moments(state))
         return var_dn, var_up
 
@@ -382,7 +382,7 @@ class QuimbMPSBackend:
         state: Any,
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
-        r"""Return exact real `(N, N)` matrix $2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
+        r"""Return exact real `(N, N)` matrix $2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
         apply_mb = (
             max(4 * self.config.max_bond, 256)
             if self.config.apply_max_bond is None

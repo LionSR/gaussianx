@@ -409,7 +409,7 @@ def relabel_fock_sign(indices: Array, perm: Array) -> Array:
 
     For ascending occupied indices $I = (i_0 < \dots < i_{n-1})$, sorting
     $(\pi(i_0), \dots, \pi(i_{n-1}))$ into ascending order multiplies the Fock ket
-    by $(-1)^{\operatorname{inv}(\pi(I))}$, where $\operatorname{inv}$ counts
+    by $(-1)^{\mathrm{inv}(\pi(I))}$, where $\mathrm{inv}$ counts
     inverted pairs $a < b$ with $\pi(i_a) > \pi(i_b)$. Under full spin-block
     exchange ($\pi(k) = (k + L) \bmod 2L$ on down-then-up indices), this yields
     $(-1)^{n_\downarrow n_\uparrow}$ identically.

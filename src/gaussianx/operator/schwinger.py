@@ -21,7 +21,7 @@ from ..transformations.gauge_1d import (
 
 
 def _normal_parity_block_diag(C_rot: Array) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Exact $(\langle P_0 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_0 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_0 \rangle)$.
+    r"""Exact $(\langle P_0 \rangle,\, \mathrm{diag}\,\langle P_0 c_0^\dagger c_0 \rangle,\, \mathrm{diag}\,\langle P_0 c_1^\dagger c_1 \rangle,\, \mathrm{diag}\,\langle P_0 c_0^\dagger c_1 \rangle,\, \mathrm{diag}\,\langle P_0 c_1^\dagger c_0 \rangle)$.
 
     For a $2N \times 2N$ normal density matrix $C_{\mathrm{rot}} = \langle c^\dagger c \rangle$
     with block $0$ twisted by $\pi$, i.e. $P_0 = \exp\!\left(i\pi \sum_{j=0}^{N-1} n_j\right)$,
@@ -51,7 +51,7 @@ def _iN_Py_pfaffian(Gamma_m: Array) -> Array:
     i^{N_n} P_{y,n} = \tfrac{1}{2}(1 - a_{1,nr} a_{1,ng})(1 - a_{2,nr} a_{2,ng}),
     $$
 
-    evaluating $\operatorname{Pf}\!\bigl((J_{\mathrm{pair}} + i\Gamma_m)/\sqrt{2}\bigr)$
+    evaluating $\mathrm{Pf}\!\bigl((J_{\mathrm{pair}} + i\Gamma_m)/\sqrt{2}\bigr)$
     with zero $2^N$ overflow for arbitrary $N$.
     """
     N = Gamma_m.shape[-1] // 4

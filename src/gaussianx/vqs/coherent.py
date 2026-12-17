@@ -116,7 +116,7 @@ def _contract_local_product_mixed(
     word,
     theta_diag: Array | None,
 ) -> Array:
-    r"""Contract a batched `local_product` word on product mixed states $\rho_i = u_i \operatorname{diag}(w_i) u_i^\dagger$."""
+    r"""Contract a batched `local_product` word on product mixed states $\rho_i = u_i \mathrm{diag}(w_i) u_i^\dagger$."""
     sites, ops, coeff = _prepare_local_word(word)
     B, k = sites.shape
     cdtype = jnp.result_type(u, weights, ops, coeff, 1j)
@@ -424,7 +424,7 @@ class SUnCoherent(_EnergyState):
     - **Pure** (`lam is None`): $|\psi\rangle = \bigotimes_k u_k |0\rangle$ with unitary
       `u` of shape `(N, d, d)`.
     - **Thermal** (`lam` of shape `(N, d)`):
-      $\rho = \bigotimes_k u_k \operatorname{diag}(\operatorname{softmax}(\lambda_k)) u_k^\dagger$.
+      $\rho = \bigotimes_k u_k \mathrm{diag}(\mathrm{softmax}(\lambda_k)) u_k^\dagger$.
     """
 
     u: Array

@@ -1,17 +1,19 @@
 r"""Normalized pure bosonic Gaussians in a fixed position-wavefunction gauge.
 
-Blocked $\Delta_R = (q, p)^{\mathsf{T}}$, $[x, p] = 2i$. Write $X = \Gamma_{xx}$,
-$Y = \Gamma_{xp}$, $K = X^{-1} Y$. For $z = x - q$ the ket is
+Uses blocked quadratures $\Delta_R = (q, p)^{\mathsf{T}}$ with $[x, p] = 2i$,
+writing $X = \Gamma_{xx}$, $Y = \Gamma_{xp}$, and $K = X^{-1} Y$. For
+$z = x - q$, the wavefunction is
 
 $$
 \psi(x) = \det(2\pi X)^{-1/4} \exp\!\left[-\frac{1}{4} z^{\mathsf{T}}(X^{-1} - i K) z + \frac{i}{2} p^{\mathsf{T}}\!\left(x - \frac{q}{2}\right) + i\theta\right].
 $$
 
-Thus an unsqueezed zero-phase ket is the usual coherent state. The independent
-phase $\theta$ is a real angle in radians, not determined by the moments. Inputs must be
-real, with $X \succ 0$ and $\Gamma_b$ pure ($K$ symmetric, $\Gamma_{pp} = X^{-1} + K X K$).
-Purity is assumed, not tested; $\Gamma_{pp}$ is redundant here. Use `x64` for dynamics.
-See `benchmarks/overlap` for the derivation and relation to `1707.05902`, Sec. III B.
+An unsqueezed zero-phase ket is the standard coherent state. The global phase
+$\theta \in \mathbb{R}$ (in radians) is tracked independently of the moments.
+Inputs must be real, with $X \succ 0$ and $\Gamma_b$ pure ($K$ symmetric,
+$\Gamma_{pp} = X^{-1} + K X K$). Purity is assumed without runtime
+verification, and $\Gamma_{pp}$ is unused here. Use `x64` for dynamics. See
+`benchmarks/overlap` for the derivation and relation to `1707.05902`, Sec. III B.
 """
 
 import jax
@@ -58,10 +60,10 @@ def _continuous_logdet_jvp(primals, tangents):
 
 
 def continuous_logdet(M: Array) -> Array:
-    r"""Continuous complex $\ln\det(M)$ for complex symmetric $M$ with $\operatorname{Re} M \succ 0$.
+    r"""Continuous complex $\ln\det(M)$ for complex symmetric $M$ with $\mathrm{Re}\, M \succ 0$.
 
-    Branches are continued continuously from $\operatorname{Im} M = 0$ before summing phases,
-    avoiding branch cuts across $\operatorname{Re}(\det M) < 0$. Smooth to all orders at $\operatorname{Im} M = 0$.
+    Branches are continued continuously from $\mathrm{Im}\, M = 0$ before summing phases,
+    avoiding branch cuts across $\mathrm{Re}(\det M) < 0$. Smooth to all orders at $\mathrm{Im}\, M = 0$.
     """
     return _continuous_logdet(jnp.asarray(M, jnp.result_type(M, 1j)))
 
@@ -118,7 +120,7 @@ def log_amplitude(
     phase_a=0.0,
     phase_b=0.0,
 ) -> Array:
-    r"""Continuous complex $\ln\langle a | b \rangle$, not reduced to a principal argument.
+    r"""Continuous complex log-overlap $\ln\langle a | b \rangle$ (unwrapped, without principal-branch reduction).
 
     Means `(..., 2*N)`, covariances `(..., 2*N, 2*N)`, and scalar phases `(...,)`
     may have broadcastable batch axes. The first state is the bra.
@@ -135,7 +137,7 @@ def coherent_amplitude(
 ) -> Array:
     r"""Return $\langle a | b \rangle$ in $O(N)$ from the two displacements and ket phases.
 
-    For $\alpha = (q + i p) / 2$, the phase includes $\operatorname{Im}(\alpha_a^\dagger \alpha_b)$.
+    For $\alpha = (q + i p) / 2$, the phase includes $\mathrm{Im}(\alpha_a^\dagger \alpha_b)$.
     The modulus is expressed through displacement differences to avoid cancellation.
     """
     qa, pa = jnp.split(Delta_R_a, 2, axis=-1)

@@ -47,7 +47,7 @@ def _is_traced(arr: Any) -> bool:
 
 @lru_cache(maxsize=32)
 def _prefix_parity(n_before: int) -> np.ndarray:
-    r"""Return $(-1)^{\operatorname{popcount}(a)}$ for $a = 0, \dots, 2^{n_{\mathrm{before}}} - 1$ as NumPy array."""
+    r"""Return $(-1)^{\mathrm{popcount}(a)}$ for $a = 0, \dots, 2^{n_{\mathrm{before}}} - 1$ as NumPy array."""
     a = np.arange(1 << n_before, dtype=np.int64)
     parity = np.zeros_like(a)
     tmp = a.copy()

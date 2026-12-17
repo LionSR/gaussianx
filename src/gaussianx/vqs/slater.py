@@ -79,12 +79,13 @@ def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinSlater(_EnergyState):
-    r"""Two independent occupied frames at fixed $(N_\downarrow, N_\uparrow)$, without pairing.
+    r"""Two independent occupied orbital frames at fixed $(N_\downarrow, N_\uparrow)$ without pairing.
 
-    Each real or complex matrix has shape `(n_sites, n_spin)` and orthonormal
-    columns. Physical projectors are $X X^\dagger$. Occupied-space rotations do
-    not affect the energy. Dynamics is on rays, not ket phases. No
-    $4N \times 4N$ Nambu matrix is stored; use `Gamma_f` for a dense cross-check.
+    Each real or complex matrix has shape `(n_sites, n_spin)` with orthonormal
+    columns, giving physical one-body projectors $X X^\dagger$ whose energy is
+    invariant under occupied-space unitary rotations. Time evolution tracks the
+    projective ray; the global ket phase is omitted. No dense $4N \times 4N$
+    Nambu matrix is stored (call `Gamma_f` to construct it on request).
     """
 
     down: Array
@@ -141,7 +142,7 @@ class SpinSlater(_EnergyState):
         )
 
     def tangent_inner(self, u: "SpinSlater", v: "SpinSlater") -> Array:
-        r"""Real Frobenius Riemannian inner product $\operatorname{Re}\operatorname{tr}(u_\downarrow^\dagger v_\downarrow + u_\uparrow^\dagger v_\uparrow)$."""
+        r"""Real Frobenius Riemannian inner product $\mathrm{Re}\,\mathrm{tr}(u_\downarrow^\dagger v_\downarrow + u_\uparrow^\dagger v_\uparrow)$."""
         return jnp.real(jnp.sum(u.down.conj() * v.down)) + jnp.real(
             jnp.sum(u.up.conj() * v.up)
         )
@@ -242,7 +243,7 @@ class CanonicalSpinSlater(_EnergyState):
     $$
 
     The exact canonical occupation marginals $m_\sigma$, one-body density matrices
-    $P_\sigma = V_\sigma \operatorname{diag}(m_\sigma) V_\sigma^\dagger$, and exact
+    $P_\sigma = V_\sigma \mathrm{diag}(m_\sigma) V_\sigma^\dagger$, and exact
     von Neumann entropy $S = S_{\mathrm{can}}(x_\downarrow, n_\downarrow) + S_{\mathrm{can}}(x_\uparrow, n_\uparrow)$
     are evaluated via shift-centered log-space DP without Gaussian covariance approximations.
     """
@@ -284,7 +285,7 @@ class CanonicalSpinSlater(_EnergyState):
         )
 
     def one_body_density(self) -> tuple[Array, Array]:
-        r"""Return site-basis one-body density matrices `(P_dn, P_up)` with $P_\sigma = V_\sigma \operatorname{diag}(m_\sigma) V_\sigma^\dagger$.
+        r"""Return site-basis one-body density matrices `(P_dn, P_up)` with $P_\sigma = V_\sigma \mathrm{diag}(m_\sigma) V_\sigma^\dagger$.
 
         Matches `SpinSlater`'s convention $P_{\sigma, ji} = \langle c_{i\sigma}^\dagger c_{j\sigma} \rangle$.
         """
@@ -512,7 +513,7 @@ class CanonicalSpinSlater(_EnergyState):
     ) -> "CanonicalSpinSlater":
         r"""Canonical thermal Fermi sea for a spin-independent one-body Hermitian matrix `h_mat`.
 
-        Diagonalizes $h = V \operatorname{diag}(\varepsilon) V^\dagger$ and sets
+        Diagonalizes $h = V \mathrm{diag}(\varepsilon) V^\dagger$ and sets
         centered mode costs $x_\downarrow = x_\uparrow = \beta \varepsilon - \overline{\beta \varepsilon}$.
         """
         h = jnp.asarray(h_mat)

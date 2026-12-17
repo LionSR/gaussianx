@@ -10,7 +10,7 @@ With Jordan–Wigner Majorana operators
 $a_{1,j} = \bigl(\prod_{l<j} X_l\bigr) Z_j$ and
 $a_{2,j} = -\bigl(\prod_{l<j} X_l\bigr) Y_j$, the Hamiltonian takes the bipartite form
 $H = i a_1^{\mathsf{T}} M a_2$ where $M = h I_L - J E_{-1}$ has diagonal $h$ and first
-subdiagonal $-J$. From the singular value decomposition $M = U \operatorname{diag}(s) V^{\mathsf{T}}$
+subdiagonal $-J$. From the singular value decomposition $M = U \mathrm{diag}(s) V^{\mathsf{T}}$
 with $s_k \ge 0$, the Hamiltonian diagonalizes into $L$ independent mode signs
 $\sigma_k \in \{-1, +1\}$:
 
@@ -76,7 +76,7 @@ class OpenIsingChain:
         )
 
     def svd(self) -> tuple[Array, Array, Array]:
-        r"""Return the SVD $(U, s, V^{\mathsf{T}})$ of $M = U \operatorname{diag}(s) V^{\mathsf{T}}$."""
+        r"""Return the SVD $(U, s, V^{\mathsf{T}})$ of $M = U \mathrm{diag}(s) V^{\mathsf{T}}$."""
         return jnp.linalg.svd(self.coupling_matrix())
 
     def singular_values(self) -> Array:
@@ -226,9 +226,9 @@ def gibbs_observables(
         - ``"energy"``: energy per site $e = E / L = -h m_x - J \frac{L-1}{L} C_{zz}$.
         - ``"mx"``: average transverse magnetization $m_x = \frac{1}{L}\sum_{i=0}^{L-1}\langle X_i\rangle$.
         - ``"zz"``: average open-bond correlation $C_{zz} = \frac{1}{L-1}\sum_{i=0}^{L-2}\langle Z_i Z_{i+1}\rangle$.
-        - ``"entropy"``: von Neumann entropy per site $s = -\operatorname{tr}(\rho\ln\rho)/L$ in nats.
+        - ``"entropy"``: von Neumann entropy per site $s = -\mathrm{tr}(\rho\ln\rho)/L$ in nats.
         - ``"free_energy"``: Helmholtz free energy per site $f = -\frac{1}{\beta L}\ln Z = e - s/\beta$ ($-\infty$ at $\beta = 0$, $e_0$ at $\beta = \infty$).
-        - ``"renyi2"``: Rényi-2 entropy per site $s_2 = -\frac{1}{L}\ln\operatorname{tr}(\rho^2)$ of the Gibbs state in nats.
+        - ``"renyi2"``: Rényi-2 entropy per site $s_2 = -\frac{1}{L}\ln\mathrm{tr}(\rho^2)$ of the Gibbs state in nats.
         - ``"heat_capacity"``: heat capacity per site $c_V = -\beta^2 \partial_\beta e(\beta)$ ($k_B = 1$).
     """
     u, s, vh = chain.svd()
@@ -350,7 +350,7 @@ def even_parity_energy(chain: OpenIsingChain, beta: Array | float) -> Array:
 
     $$
     Z_\pm(\beta) = \frac{1}{2}\left[\prod_{k=0}^{L-1} 2\cosh(\beta s_k)
-        \pm \operatorname{sgn}(\det M) \prod_{k=0}^{L-1} 2\sinh(\beta s_k)\right],
+        \pm \mathrm{sgn}(\det M) \prod_{k=0}^{L-1} 2\sinh(\beta s_k)\right],
     $$
 
     where $\det M = h^L$. Differentiating $-\frac{1}{L}\ln Z_+(\beta)$ analytically gives an
@@ -358,11 +358,11 @@ def even_parity_energy(chain: OpenIsingChain, beta: Array | float) -> Array:
 
     $$
     e_+(\beta) = -\frac{1}{L}\sum_{k=0}^{L-1} s_k \tanh(\beta s_k)
-        - \frac{\eta}{L\,(1 + \eta P)} \sum_{k=0}^{L-1} s_k \operatorname{sech}^2(\beta s_k)
+        - \frac{\eta}{L\,(1 + \eta P)} \sum_{k=0}^{L-1} s_k \mathrm{sech}^2(\beta s_k)
           \prod_{j \ne k} \tanh(\beta s_j),
     $$
 
-    with $\eta = \operatorname{sgn}(h)^L$ and $P = \prod_{k=0}^{L-1} \tanh(\beta s_k)$.
+    with $\eta = \mathrm{sgn}(h)^L$ and $P = \prod_{k=0}^{L-1} \tanh(\beta s_k)$.
 
     Parameters
     ----------
@@ -454,11 +454,11 @@ def mode_spectrum(chain: OpenIsingChain) -> tuple[Array, Array]:
 def renyi2_observables(
     chain: OpenIsingChain, beta_r: Array | float
 ) -> dict[str, Array]:
-    r"""Exact minimizer of the Rényi-2 free energy $\beta_R \operatorname{tr}(\rho H) - S_2(\rho)$ ($L \le 16$).
+    r"""Exact minimizer of the Rényi-2 free energy $\beta_R \mathrm{tr}(\rho H) - S_2(\rho)$ ($L \le 16$).
 
-    Here $S_2(\rho) = -\ln \operatorname{tr}(\rho^2)$ is the total Rényi-2 entropy. Stationarity
+    Here $S_2(\rho) = -\ln \mathrm{tr}(\rho^2)$ is the total Rényi-2 entropy. Stationarity
     yields the truncated linear spectrum $\rho \propto (E_c - H)_+$ with
-    $E_c - \operatorname{tr}(\rho H) = 2 / \beta_R$, which is **not** a Gibbs state. On the
+    $E_c - \mathrm{tr}(\rho H) = 2 / \beta_R$, which is **not** a Gibbs state. On the
     lowest $m$ eigenstates of mean $\mu_m$ and variance $v_m$, the cutoff solves a quadratic
     $E_c - \mu_m \in \{y, v_m / y\}$ with $y = T + \sqrt{T^2 - v_m}$ and $T = 1 / \beta_R$;
     every stationary point is among these $2 \cdot 2^L$ candidates, and the global minimizer

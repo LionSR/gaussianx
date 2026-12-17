@@ -1,12 +1,22 @@
 # Cross-benchmark: the same open Ising chain
 
-Two independent programs calculate observables of
+- **Target:** Open 8-site critical transverse-field Ising chain ($L = 8$, $J = h = 1$), cross-checking deterministic `gaussianx` Majorana ground states against an independent Backflow SBS VMC implementation, plus exact finite-temperature Gibbs and Rényi-2 tables.
+- **Key result:** At $T = 0$, the exact Gaussian energy ($E/L = -1.22974393$) agrees with the three-seed VMC mean ($-1.229660 \pm 0.000129$) within $8.36\times 10^{-5}$ per site.
+- **Generate deterministic finite-temperature tables** ([gibbs.csv](gibbs.csv), [renyi.csv](renyi.csv)) and run all internal checks (~5 s on CPU):
+
+```sh
+python -B -m benchmarks.ising.gaussian --write
+```
+
+## Model and observables
+
+Both programs evaluate the open-boundary Hamiltonian with Pauli matrices $X, Z$ and zero longitudinal field:
 
 $$
-H=-J\sum_{j=1}^{L-1} Z_j Z_{j+1}-h\sum_{j=1}^L X_j,\qquad L=8,\quad J=h=1.
+H = -J\sum_{j=1}^{L-1} Z_j Z_{j+1} - h\sum_{j=1}^L X_j,\qquad L = 8,\quad J = h = 1.
 $$
 
-Here $X,Z$ are Pauli matrices. The field average $m_x$ is per site; $C_{zz}$ is the average over **seven** bonds. No periodic term or longitudinal field is present. Both programs report $E/L=-h m_x-J(L-1)C_{zz}/L$. The ground state is compared between the two programs below. At finite temperature only the [deterministic half](#finite-temperature-deterministic-half) exists.
+Here $m_x$ is the per-site transverse magnetization, $C_{zz}$ is the average over the seven open bonds, and both codes satisfy $E/L = -h m_x - J(L - 1) C_{zz}/L$. Ground-state results from both implementations appear below; finite-temperature data currently cover the [deterministic reference tables](#finite-temperature-deterministic-tables).
 
 ## Ground state on CPU
 
@@ -18,29 +28,25 @@ Here $X,Z$ are Pauli matrices. The field average $m_x$ is per site; $C_{zz}$ is 
 | Backflow SBS, seed 44 | −1.229783 ± 0.000117 | 0.7453 ± 0.0042 | 0.5536 ± 0.0049 |
 | VMC mean ± sample SD across three seeds | −1.229660 ± 0.000129 | 0.7480 ± 0.0025 | 0.5505 ± 0.0030 |
 
-Individual uncertainties are standard errors from independent validation-chain means, not errors on the optimal variational energy. The last row shows run-to-run spread, not the uncertainty of the mean. The signed difference of the mean from the Gaussian result is $+8.36\times10^{-5}$ per site. The slightly lower point estimate for seed 44 is consistent with finite sampling error. This is a fixed-budget comparison, not a variational bound from sampled data. The magnetization uses the energy identity on the same draws; the three columns are not independent.
+Per-seed uncertainties are standard errors across independent validation-chain means, while the final row gives the sample standard deviation across the three seeds. The VMC mean lies $+8.36\times 10^{-5}$ per site above the deterministic Gaussian value, and seed 44's lower point estimate falls within finite sampling noise under this fixed training budget. Because $m_x$ is derived from the energy identity on the same samples, the three columns are correlated.
 
 ## Reproduction
 
-Run [gaussian.py](gaussian.py) in the gaussianx environment; the ground state is the last row of each table. Choose $a_{1,j}=(\prod_{l<j}X_l) Z_j$ and $a_{2,j}=-(\prod_{l<j} X_l) Y_j$. Then $H=i a_1^T M a_2$ with diagonal $h$ and subdiagonal $-J$. The upper-right block of $\Gamma_m$ is the negative orthogonal polar factor of $M$. The critical-chain formula $E_0=1-\csc[\pi/(4L+2)]$ in these units gives the same answer.
+- **Deterministic (`gaussianx`):** Run [gaussian.py](gaussian.py) in the `gaussianx` environment (the ground state is the final row of each table). With Majorana operators $a_{1,j} = (\prod_{l<j} X_l) Z_j$ and $a_{2,j} = -(\prod_{l<j} X_l) Y_j$, the Hamiltonian takes the form $H = i a_1^T M a_2$ where $M$ has diagonal $h$ and subdiagonal $-J$. The upper-right block of $\Gamma_m$ equals the negative orthogonal polar factor of $M$, matching the exact critical-chain ground energy $E_0 = 1 - \csc[\pi/(4L + 2)]$.
+- **VMC (`netketx`):** Run [spin.py](spin.py) separately with [the spin model at revision `8a837320`](https://github.com/LionSR/FeedforwardTNS/tree/8a837320b1796069699335023ab1edc1dffe8462) installed (it imports `netketx` independently of `gaussianx`, and is unneeded for deterministic runs). Recorded runs used Python 3.14, JAX 0.12.1, [NetKet development (`d9ade7da`)](https://github.com/netket/netket/tree/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e), and one CPU device.
+- **VMC architecture and budget:** One open string of bond dimension 2 with graph features (144 real parameters), trained using NetKet's parameter-space SR for 120 steps (256 draws/step, 32 chains, learning rate `0.02`, diagonal shift `0.05`). Evaluation freezes parameters on fresh chains (seed offset `100000`), discards 64 sweeps per chain, and retains 8192 total draws; energy $\hat R$ stayed in `1.002–1.004` across all three seeds.
 
-Run [spin.py](spin.py) separately with [the spin model at this revision](https://github.com/LionSR/FeedforwardTNS/tree/8a837320b1796069699335023ab1edc1dffe8462) installed. It imports `netketx`, not gaussianx. The private spin checkout is unnecessary for any deterministic calculation. The recorded runs used Python 3.14, JAX 0.12.1, [NetKet development](https://github.com/netket/netket/tree/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e) and one CPU device.
+## Finite temperature: deterministic tables
 
-The model is one open string of bond dimension two with graph features (144 real parameters). NetKet chose parameter-space SR. Train for 120 steps with 256 draws per step, 32 chains, learning rate 0.02 and diagonal shift 0.05. Freeze parameters and start fresh chains with seed offset 100000. Discard 64 sweeps per chain and retain 8192 draws in total. Energy R-hat was 1.002–1.004 across the three runs.
+Running `python -B -m benchmarks.ising.gaussian --write` writes [gibbs.csv](gibbs.csv) and [renyi.csv](renyi.csv) and executes the verification table below (~5 s total on a laptop CPU; evaluating the 88-point compiled table takes 0.6 ms for Gibbs and 1.8 ms for Rényi). Flags `--L`, `--J`, and `--h` override chain parameters (stored as columns in every record).
 
-## Finite temperature, deterministic half
+- **Units and grid:** All quantities are per site in nats with $k_B = 1$ (multiply energies and entropies by $L = 8$ for totals); $C_{zz}$ remains the seven-bond average. Both tables use the same grid in $\beta$ or $\beta_R$: `0` to `8` in steps of `0.1`, then $8\sqrt{2}, 16, \ldots, 64$, and $\infty$ (`inf`). Divergent endpoint entries are recorded as `-inf`.
+- **Full trace sector:** In Majorana eigenmodes, $H = -\sum_k s_k \sigma_k$ with singular values $s_k$ of $M$ and $\sigma_k = \pm 1$. Because the open chain lacks a boundary bond, no parity-dependent boundary sign arises and the $2^L$ sign patterns span the full spin spectrum ($Z = \prod_k 2\cosh(\beta s_k)$, preserving $\prod_j X_j$ symmetry and $\langle Z_j\rangle = 0$).
+- **Parity-projected warning:** Fixed-parity ensembles have $Z_\pm = \tfrac12[\prod_k 2\cosh(\beta s_k) \pm \prod_k 2\sinh(\beta s_k)]$, whose even-sector energy per site drops up to `0.0253` below the full trace (at $\beta = 1.5$); compare parity-projected runs only against $Z_\pm$.
 
-~~~sh
-python -B -m benchmarks.ising.gaussian --write
-~~~
+### Gibbs state
 
-This writes [gibbs.csv](gibbs.csv) and [renyi.csv](renyi.csv) and prints the checks below; 5 s in total on a laptop CPU, of which a compiled table of 88 temperatures takes 0.6 ms (Gibbs) or 1.8 ms (Rényi). `--L`, `--J` and `--h` change the chain; the three parameters are columns of each record. Nothing is imported from the spin package.
-
-**Conventions.** Every quantity is per site, in nats, with $k_B=1$: multiply energies and entropies by $L=8$ to compare with totals. $C_{zz}$ remains the average over the seven bonds. Both tables use the same grid for $\beta$ and $\beta_R$: 0 to 8 in steps of 0.1, then $8\sqrt2,16,\dots,64$, then $\infty$ (written `inf`). The two columns that diverge at an end of the grid are written as `-inf`.
-
-**Trace sector.** With the Majorana operators above, $H=-\sum_k s_k\sigma_k$, where $s_k$ are the singular values of $M$ and $\sigma_k=\pm1$. The open chain has no boundary bond, so no string closes and no parity-dependent boundary condition appears: the $2^L$ sign patterns are the complete spin spectrum. All numbers are therefore the **full spin trace**, which is the fermion trace over both parities, $Z=\prod_k 2\cosh\beta s_k$. The states are symmetric under $\prod_j X_j$, so $\langle Z_j\rangle=0$. A fixed parity is a different ensemble, $Z_\pm=\tfrac12[\prod_k2\cosh\beta s_k\pm\prod_k2\sinh\beta s_k]$: its even-sector energy per site lies up to 0.0253 below the full trace (at $\beta=1.5$). Do not compare a parity-projected calculation with these tables.
-
-**Gibbs state**, $\rho=e^{-\beta H}/Z$. Columns: `beta`, `energy`, `mx`, `zz`, `entropy` (von Neumann), `free_energy` $=e-s/\beta$, and `renyi2` $=-\ln\operatorname{tr}\rho^2/L$ of the same state, which is the entropy a sampled purity estimator returns.
+For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx`, `zz`, `entropy` (von Neumann $S/L$), `free_energy` ($e - s/\beta$), and `renyi2` ($-\ln\mathrm{tr}\,\rho^2 / L$, matching a sampled purity estimator on the Gibbs state):
 
 | $\beta$ | $E/L$ | $m_x$ | $C_{zz}$ | $S/L$ | $F/L$ | $S_2/L$ |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -52,13 +58,17 @@ This writes [gibbs.csv](gibbs.csv) and [renyi.csv](renyi.csv) and prints the che
 | 8 | −1.227433 | 0.738920 | 0.558301 | 0.024865 | −1.230542 | 0.012421 |
 | $\infty$ | −1.229744 | 0.747924 | 0.550652 | 0 | −1.229744 | 0 |
 
-**Rényi-2 ensemble.** The spin package (read at [46a208a4](https://github.com/LionSR/FeedforwardTNS/tree/46a208a4), `netketx.experiment.Renyi(beta)` and `examples/spin_sbs --beta-r`) minimizes $\beta_R\operatorname{tr}(\rho H)-S_2(\rho)$ over normalized $\rho$, with $S_2=-\ln\operatorname{tr}\rho^2$ and total energy and entropy. The exact minimizer is not a Gibbs state: stationarity gives
+### Rényi-2 ensemble
+
+In the spin package ([46a208a4](https://github.com/LionSR/FeedforwardTNS/tree/46a208a4), `netketx.experiment.Renyi(beta)` and `examples/spin_sbs --beta-r`), the objective minimizes $\beta_R\,\mathrm{tr}(\rho H) - S_2(\rho)$ over normalized density matrices, where $S_2 = -\ln\mathrm{tr}\,\rho^2$. Stationarity yields the truncated linear spectrum
 
 $$
-\rho=\frac{(E_c-H)_+}{\operatorname{tr}(E_c-H)_+},\qquad E_c-\operatorname{tr}(\rho H)=\frac{2}{\beta_R}.
+\rho = \frac{(E_c - H)_+}{\mathrm{tr}(E_c - H)_+},\qquad E_c - \mathrm{tr}(\rho H) = \frac{2}{\beta_R},
 $$
 
-It is **not** $\rho^2\propto e^{-\beta_R H}$; that state is the Gibbs state at $\beta=\beta_R/2$ and can be read from the Gibbs table. On the lowest $m$ levels the cutoff $E_c$ solves a quadratic, so every stationary point is one of $2\cdot2^L$ candidates and the one of lowest free energy is taken; no root search and no iteration is involved. Columns: `beta_r`, `energy`, `mx`, `zz`, `renyi2`, `free_energy` $=\beta_R e-s_2$ (the spin package's `FreeEnergy` divided by $L$), `support` (number of eigenstates of nonzero weight), then the Gibbs state **of the same energy density**: its `beta_gibbs`, `mx_gibbs`, `zz_gibbs` and `renyi2_gibbs`.
+distinct from both the Gibbs state at $\beta_R$ and the state $\rho^2 \propto e^{-\beta_R H}$ (which equals the Gibbs state at $\beta = \beta_R/2$ in `gibbs.csv`). On each prefix of the lowest $m$ eigenstates, $E_c$ satisfies a quadratic equation, yielding $2\cdot 2^L$ closed-form candidates from which the global minimum is chosen directly without root finding.
+
+[renyi.csv](renyi.csv) records `beta_r`, `energy`, `mx`, `zz`, `renyi2`, `free_energy` ($\beta_R e - s_2$, equal to the spin package's `FreeEnergy` divided by $L$), `support` (number of eigenstates with nonzero weight), and the equal-energy-density Gibbs columns `beta_gibbs`, `mx_gibbs`, `zz_gibbs`, and `renyi2_gibbs`:
 
 | $\beta_R$ | $E/L$ | $m_x$ | $C_{zz}$ | $S_2/L$ | support | Gibbs $\beta$ | Gibbs $m_x$ | Gibbs $C_{zz}$ | Gibbs $S_2/L$ |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -70,32 +80,31 @@ It is **not** $\rho^2\propto e^{-\beta_R H}$; that state is the Gibbs state at $
 | 5.4 | −1.227889 | 0.740644 | 0.556852 | 0.010038 | 2 | 8.613919 | 0.740678 | 0.556813 | 0.009998 |
 | ≥ 5.5 | −1.229744 | 0.747924 | 0.550652 | 0 | 1 | $\infty$ | 0.747924 | 0.550652 | 0 |
 
-Three properties of this ensemble matter for the comparison. First, it is exactly the ground state once $2/\beta_R$ is below the gap $2s_{\min}=0.369073$, that is for $\beta_R\ge5.418976$: a scan beyond that value tests only the ground state. Second, at equal energy density it differs from the Gibbs state by at most $-0.0206$ in $m_x$ and $+0.0235$ in $C_{zz}$ (both at $\beta_R=2.2$, $E/L=-1.211570$), and its $S_2/L$ is larger by up to 0.0440, as it must be. A sampled result has to resolve these differences before it can distinguish the ensembles. Third, with eight sites the support shrinks to a few levels quickly (nine at $\beta_R=1$), so the curve is only piecewise smooth: its functional form changes wherever a level leaves the support. On this grid the energy and the support decrease monotonically with $\beta_R$.
+Three features govern comparisons with sampled VMC data:
 
-**Checks**, largest absolute deviation over the grid, printed by the command:
+- **Finite-$\beta_R$ collapse to the ground state:** Once $2/\beta_R$ drops below the spectral gap $2s_{\min} = 0.369073$ ($\beta_R \ge 5.418976$), the Rényi-2 minimizer becomes the pure ground state, so larger $\beta_R$ values probe only $T = 0$.
+- **Size of ensemble differences:** At matched energy density, the Rényi-2 ensemble differs from the Gibbs state by at most $-0.0206$ in $m_x$ and $+0.0235$ in $C_{zz}$ (both at $\beta_R = 2.2$, $E/L = -1.211570$), with $S_2/L$ higher by up to `0.0440`. Sampled estimators must resolve these margins to separate the two ensembles.
+- **Piecewise smoothness:** At $L = 8$, the support contracts quickly (9 levels at $\beta_R = 1$), introducing kinks wherever an eigenstate leaves the support; on this grid, both energy and support decrease monotonically with $\beta_R$.
+
+### Internal checks
+
+Largest absolute deviations over the grid, printed by `--write`:
 
 | Check | Deviation |
 |---|---:|
 | Both ensembles at $\beta=0$ against the identity: $E=m_x=C_{zz}=0$, $S/L=S_2/L=\ln2$ | 0 |
-| Both ensembles at $\beta=\infty$ against the polar factor of $M$ (`gaussianx.gaussian.fermions.bipartite_ground_state`) | $6.7\times10^{-16}$ |
-| $E_0$ against $1-\csc[\pi/(4L+2)]$ | $2.2\times10^{-16}$ |
-| Gibbs: modes against the $2^8$ spin-matrix Gibbs state, 86 finite $\beta>0$, five observables | $2.1\times10^{-15}$ |
-| Rényi: modes against $(E_c-H)_+$ built from the spin matrices | $1.7\times10^{-15}$ |
-| Rényi: free energy per site against an L-BFGS minimization over all 256 spectral weights, $\beta_R=0.5,1,2,4$ (largest gradient $3.3\times10^{-10}$) | $8.9\times10^{-16}$ |
-| Energy of the matched Gibbs state against the Rényi energy | $5.6\times10^{-16}$ |
-| Even-parity energy: modes against the projected spin trace | $1.3\times10^{-15}$ |
+| Both ensembles at $\beta=\infty$ against the polar factor of $M$ (`gaussianx.gaussian.fermions.bipartite_ground_state`) | $6.7\times 10^{-16}$ |
+| $E_0$ against $1-\csc[\pi/(4L+2)]$ | $2.2\times 10^{-16}$ |
+| Gibbs: modes against the $2^8$ spin-matrix Gibbs state, 86 finite $\beta>0$, five observables | $2.1\times 10^{-15}$ |
+| Rényi: modes against $(E_c-H)_+$ built from the spin matrices | $1.7\times 10^{-15}$ |
+| Rényi: free energy per site against an L-BFGS minimization over all 256 spectral weights, $\beta_R=0.5,1,2,4$ (largest gradient $3.3\times 10^{-10}$) | $8.9\times 10^{-16}$ |
+| Energy of the matched Gibbs state against the Rényi energy | $5.6\times 10^{-16}$ |
+| Even-parity energy: modes against the projected spin trace | $1.3\times 10^{-15}$ |
 
-The first three use no many-body matrix. The spin matrices are $256\times256$ and serve only as a check; the same checks pass at $L=2$, 5 and 10 with $h=0.7$. The L-BFGS check assumes that the minimizer commutes with $H$ (dephasing in the eigenbasis keeps the energy and cannot lower $S_2$) and starts from the identity only.
+The first three checks use only mode matrices, while the remaining checks build $256\times 256$ spin matrices as an independent reference (and also pass at $L = 2, 5, 10$ with $h = 0.7$). The L-BFGS check assumes a minimizer commuting with $H$ (dephasing in the eigenbasis preserves energy without lowering $S_2$) and initializes from the identity.
 
-**Limitations.**
+### Limitations and open work
 
-- At $\beta_R=\infty$ a unique ground state is assumed. A degenerate ground level would need its multiplicity as the support.
-- `beta_gibbs` is poorly conditioned near the ground state, where the Gibbs energy is exponentially flat in $\beta$; the matched observables are not.
-- The spin package's `Ising` problem at 46a208a4 is $+J\sum ZZ-h\sum X$. Use $J=-1$ there, as [spin.py](spin.py) does, or flip the sign of $C_{zz}$; energies and $m_x$ of the open chain do not depend on that sign.
-- Its `ImaginaryTime` objective targets the Gibbs state, to be compared with `gibbs.csv`; its `Entropy` is $S_2$, the `renyi2` column.
-
-## Open, blocked on [FeedforwardTNS#13](https://github.com/LionSR/FeedforwardTNS/issues/13)
-
-- No finite-temperature record exists from the spin package for this chain; its recorded thermal runs are $3\times3$ and $4\times4$ squares. No VMC was run here.
-- Hence no matched-energy comparison with sampling errors, no interpolation uncertainty, no separation of variational and estimator errors, and no common figure. The exact ensemble difference above is the deterministic part of that separation. For a sampled energy between grid points, interpolate the stored columns in `energy`; the grid spacing of 0.1 is the only interpolation involved on this side.
-- [spin.py](spin.py) is still the ground-state script pinned to the revision above, which predates `netketx.experiment`. Re-pin it when the thermal half is added.
+- **Degeneracy and conditioning:** The $\beta_R = \infty$ row assumes a unique ground state (a degenerate ground level would set `support` to its multiplicity). Near the ground state, `beta_gibbs` becomes ill-conditioned where the Gibbs energy flattens exponentially in $\beta$, while the matched observables remain well-conditioned.
+- **Sign and objective mapping in `netketx` (commit `46a208a4`):** The spin package's `Ising` operator defines $+J\sum ZZ - h\sum X$, so pass $J = -1$ (as in [spin.py](spin.py)) or negate $C_{zz}$ (open-chain energies and $m_x$ are invariant under that sign flip). Its `ImaginaryTime` objective targets `gibbs.csv`, and its `Entropy` reports $S_2$ (`renyi2`).
+- **Blocked on [FeedforwardTNS#13](https://github.com/LionSR/FeedforwardTNS/issues/13):** The spin package currently records thermal VMC runs only for $3\times 3$ and $4\times 4$ lattices, and [spin.py](spin.py) remains pinned to the ground-state revision predating `netketx.experiment`. Matched-energy VMC comparisons with sampling errors, interpolation uncertainty, variational-versus-estimator error separation, and a joint figure await those runs (for sampled energies between grid points, interpolate the stored columns in `energy` at grid spacing `0.1`, and re-pin `spin.py`).

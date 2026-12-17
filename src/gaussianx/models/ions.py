@@ -1,9 +1,11 @@
-r"""Open spin–Holstein chain, Knörzer et al. (`2108.13730v2`). Use `x64`.
+r"""Open spin–Holstein chain following Knörzer et al. (`2108.13730v2`).
 
-Barred site quadratures, $[x, p] = 2i$. $\Gamma_f = \langle C C^\dagger\rangle$ is the full Nambu covariance
-of the Gaussian reference and may be paired, complex, or mixed; embed a
-number-conserving $C_{ij} = \langle c_i^\dagger c_j\rangle$ with `fermions.normal_covariance`. Leading batch
-axes broadcast. Trial states are dressed by $\exp(i \mathbf{p}^{\mathsf{T}} \lambda \mathbf{n})$.
+Uses barred site quadratures with $[x, p] = 2i$ and `x64` precision.
+$\Gamma_f = \langle C C^\dagger\rangle$ is the full Nambu covariance of the
+Gaussian reference (paired, complex, or mixed); embed a number-conserving
+$C_{ij} = \langle c_i^\dagger c_j\rangle$ with `fermions.normal_covariance`.
+Leading batch axes broadcast. Trial states are dressed by
+$\exp(i \mathbf{p}^{\mathsf{T}} \lambda \mathbf{n})$.
 """
 
 from typing import NamedTuple
@@ -18,14 +20,14 @@ from ..vqs import BosonGaussian, FermionGaussian, NonGaussian, ProductGaussian
 
 
 def dipolar(N: int) -> Array:
-    r"""Off-diagonal $1/r^3$. Multiply by $+4 J_{\mathrm{dd}}$ for the directed Jordan–Wigner hopping."""
+    r"""Off-diagonal $1/r^3$ interaction matrix (multiply by $+4 J_{\mathrm{dd}}$ for the directed Jordan–Wigner hopping)."""
     i = jnp.arange(N)
     r = abs(i[:, None] - i)
     return (r != 0) / jnp.maximum(r, 1).astype(float) ** 3
 
 
 def stiffness(N: int, beta_trap: Array, omega_z=1.0, *, coefficient=2.0) -> Array:
-    """S13 longitudinal by default; `coefficient=+1` for printed transverse S4."""
+    """Ion stiffness matrix: longitudinal S13 by default (`coefficient=2.0`), or transverse S4 with `coefficient=1.0`."""
     A = dipolar(N)
     L = jnp.diag(A.sum(-1)) - A
     return jnp.asarray(omega_z)[..., None, None] ** 2 * (
@@ -42,7 +44,7 @@ def modes(K: Array, mass=1.0) -> tuple[Array, Array, Array]:
 
 
 def exchange(K: Array, force=1.0, mass=1.0) -> Array:
-    """Signed S8 for transverse $K$; self terms removed, not normalized."""
+    """Compute the signed, unnormalized S8 exchange matrix for transverse $K$ with diagonal self-interaction terms removed."""
     return -(force**2 / mass) * jnp.linalg.inv(K) * (1 - jnp.eye(K.shape[-1]))
 
 
@@ -127,8 +129,8 @@ def slater(orbitals: Array) -> Array:
 def rotated(Gamma_f: Array, generator: Array) -> Array:
     r"""$\Gamma_f$ after the Majorana rotation $\exp(A - A^{\mathsf{T}})$ for a real $(2N, 2N)$ generator $A$.
 
-    Every pure Gaussian of the same parity, paired or not, is reached from a
-    pure reference; the spectrum of a mixed one is preserved.
+    Every pure Gaussian state of the same parity (paired or number-conserving)
+    is reachable from a pure reference; the spectrum of a mixed state is preserved.
     """
     O = expm(generator - generator.mT)
     return fermions.nambu_covariance(O @ fermions.majorana_covariance(Gamma_f) @ O.mT)
@@ -137,7 +139,7 @@ def rotated(Gamma_f: Array, generator: Array) -> Array:
 def trial_state(H: SpinHolstein, Gamma_f: Array, lam: Array, root: Array):
     r"""Pure state with $\Gamma_{pp} = L L^{\mathsf{T}}$, $\Gamma_{xx} = \Gamma_{pp}^{-1}$ (`root` $= L$), and the optimal mean.
 
-    The energy contains $\Gamma_{xx}$ only through $\operatorname{tr}(K \Gamma_{xx})$ with $K > 0$, so at fixed
+    The energy contains $\Gamma_{xx}$ only through $\mathrm{tr}(K \Gamma_{xx})$ with $K > 0$, so at fixed
     $\Gamma_{pp}$ its minimum over pure covariances has no $x\text{--}p$ block. The mean
     $\Delta_x = 2(2\bar{F} K^{-1} + \lambda)\langle n\rangle$ minimizes the quadratic form exactly; it gives
     $\langle x\rangle = 4\bar{F} K^{-1}\langle n\rangle$ for any $\lambda$. Unconstrained in `Gamma_f`, `lam`, and `root`.
@@ -217,5 +219,5 @@ def phonons(omega, M, Gamma_f, lam, Delta_x, Gamma_b):
 
 
 def domain_wall(n, positions, center):
-    """S46 for occupations $n$; return the weighted moment, not its square root."""
+    """Compute the S46 weighted second moment of the occupation profile $n$ around `center` (squared domain-wall width)."""
     return ((positions - center) ** 2 * (1 - abs(2 * n - 1))).sum(-1) / 2

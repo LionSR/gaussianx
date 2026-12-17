@@ -1,8 +1,10 @@
-r"""Small real-space Holstein fixed points at given $\mu$, with no spatial projection.
+r"""Real-space Holstein stationary equations at given $\mu$ without spatial symmetry reduction.
 
-Real spin-balanced singlet, Einstein phonons, and momentum-generated polaron.
-See `1707.05902` Sec. V and `1912.11907` SM35–47. All site axes are flattened
-in C order. Fields have energy units. Use `x64` for competing branches.
+Solves for real spin-balanced singlet states with Einstein phonons and a
+momentum-generated Lang–Firsov polaron transformation (see `1707.05902`
+Sec. V and `1912.11907` SM35–47). All site axes are flattened in C order,
+fields are in energy units, and `x64` is recommended when comparing
+competing branches.
 """
 
 from ..._compat import replace
@@ -29,7 +31,8 @@ class State(VariationalState):
 
     In $(c_\uparrow, c_\downarrow^\dagger)$ order, the BdG matrix is
     $\begin{pmatrix} h & \Delta \\ \Delta & -h^{\mathsf{T}} \end{pmatrix}$.
-    The harmonic blocks are $\omega_b I$ and $K_p$. Only $\lambda$ need not be symmetric.
+    The harmonic blocks are $\omega_b I$ and $K_p$. The matrices `h`, `Delta`,
+    and `K_p` are symmetric, whereas $\lambda$ is general.
     """
 
     h: Array
@@ -58,9 +61,11 @@ def _lattice(hopping):
 def initial_state(
     model: Model, mu: float | Array, *, pairing=0.1, staggered=0.0
 ) -> State:
-    r"""Seed onsite $\Delta$ and a staggered potential $-(-1)^i \text{staggered}$, not sources.
+    r"""Build an initial trial state seeded with onsite pairing $\Delta$ and staggered potential $-(-1)^i \text{staggered}$.
 
-    Both seeds may be scalars or flattened per-site arrays, e.g. for domains.
+    These parameters initialize the trial generator without adding external
+    source fields to the Hamiltonian. Both seeds may be scalars or flattened
+    per-site arrays (for example, to seed domain configurations).
     """
     _check_mu(mu, model.hopping.size)
     hopping, omega_b, g = model
@@ -166,7 +171,7 @@ def observables(
 
 
 def _fields(ref, lam, model, mu):
-    r"""Derivatives of total $E - \mu N_e$: $\tfrac{1}{2}\partial_\rho$, $\tfrac{1}{2}\partial_F$, $4\partial_P$, and $\partial_\lambda$; also preconditioner."""
+    r"""Derivatives of $E - \mu N_e$ ($\tfrac{1}{2}\partial_\rho$, $\tfrac{1}{2}\partial_F$, $4\partial_P$, $\partial_\lambda$) and the $\lambda$ preconditioner metric."""
     _check_mu(mu, model.hopping.size)
     omega_b, g = model.omega_b, model.g
     G, V, dressed, _, n, D = _contractions(ref, lam, model)
@@ -223,10 +228,12 @@ def solve(
     tol: float | None = None,
     max_steps: int = 2000,
 ) -> tuple[State, int, float]:
-    r"""Damped fixed point, not imaginary time or guaranteed minimization.
+    r"""Solve the stationary equations by damped fixed-point iteration.
 
-    Supply scalar or per-site seeds, or a full generator for continuation.
-    Return state, updates, and maximum field / $\lambda$-gradient residual.
+    Compare free energies across branches to select the global minimum. Supply
+    scalar or per-site seeds, or a full `start` state for continuation. Returns
+    `(state, steps, residual)` where `residual` is the maximum field and
+    $\lambda$-gradient residual.
     """
     if tol is None:
         tol = 1e-10 if model.hopping.dtype == jnp.float64 else 1e-5
@@ -270,16 +277,18 @@ def solve_at_filling(
     filling_atol: float = 1e-11,
     max_steps: int = 20000,
 ) -> tuple[State, float, int, float]:
-    r"""Damped fixed point at a prescribed mean filling per spin.
+    r"""Solve the stationary equations at a prescribed mean filling per spin by damped fixed-point iteration.
 
-    Each update also moves the uniform chemical potential by `gain` times the
-    filling error, so that a state with domains can settle where a fixed-$\mu$
-    iteration would convert the whole lattice to one phase. $\mu$ stays uniform:
-    no local source is applied. `start` and `mu` are seeds only. Return the
-    state, $\mu$, updates, and the raw residual of `correction` at that $\mu$.
+    Each iteration also shifts the uniform chemical potential by `gain` times the
+    filling error, allowing domain configurations to settle where a fixed-$\mu$
+    iteration would convert the entire lattice to one phase. The chemical
+    potential $\mu$ remains spatially uniform with no local source applied, and
+    `start` and `mu` serve as initial guesses. Returns `(state, mu, steps, residual)`
+    using the raw residual of `correction` at the converged $\mu$.
 
-    Require the raw residual within `tol` and the filling within `filling_atol`.
-    This is not a minimization. Compare free energies of different seeds.
+    Convergence requires `residual <= tol` and a filling error within
+    `filling_atol`. Compare free energies across different initial seeds to
+    select the lowest-free-energy branch.
     """
     if not (T >= 0 and 0 < mixing <= 1 and gain > 0 and 0 < filling < 1):
         raise ValueError("Require T ≥ 0, mixing in (0,1], gain > 0, 0 < filling < 1.")

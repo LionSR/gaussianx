@@ -237,9 +237,9 @@ def body_moments(c: Array, s_plus: Array, M: Array):
 def build_local_gram_blocks(phi: Array, M: Array, *, include_gxx: bool = True):
     r"""Build exact pure Chart B local complex Gram blocks `(G_XX, G_XY, G_YY, aux)`.
 
-    Uses the pole-safe variance $v_p = 4 |\alpha_p|^2 |\beta_p|^2$ with zero
-    cancellation near $\theta = 0$, and zero-scatter contiguous block interleaving
-    for optimal `jax.vmap` performance on CPU and GPU.
+    Uses the pole-safe variance $v_p = 4 |\alpha_p|^2 |\beta_p|^2$ to avoid
+    cancellation near $\theta = 0$, and contiguous block interleaving without
+    strided scatters for `jax.vmap` on CPU and GPU.
     """
     N = phi.shape[0]
     alpha, beta = phi[:, 0], phi[:, 1]
@@ -303,7 +303,7 @@ def _two_smallest_decomposition(c: Array, v: Array, s_plus: Array, A: Array, P_l
     r"""Static-shape division-free two-smallest-factors decomposition of $g_{Y^{\mathbb{C}}, H}$.
 
     For each row $m$, selects the two smallest-magnitude off-diagonal entries
-    $s_1(m), s_2(m)$ of `A[m, :]` without ever dividing by $A_{m, s_1}$ or
+    $s_1(m), s_2(m)$ of `A[m, :]` without dividing by $A_{m, s_1}$ or
     $A_{m, s_2}$, decomposing every pair entry $F_{m, \{p, q\}} = g_{Y_m^{\mathbb{C}}, H_{pq}}$
     into:
 
@@ -715,11 +715,11 @@ def solve_metric_schur(
 def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
     r"""Compute the exact $2N \times 2N$ matrix $F D^{+} L^{\mathsf{T}}$ in $O(N^3)$ without materializing $F$ or $L$.
 
-    Here $L = \omega_{YH}$ has entries $L_{2m, \{m, k\}} = \operatorname{Re}(c_{mk})$ and
-    $L_{2m+1, \{m, k\}} = \operatorname{Im}(c_{mk})$, where $c_{mk}$ is `coeff_L[m, k]`.
+    Here $L = \omega_{YH}$ has entries $L_{2m, \{m, k\}} = \mathrm{Re}(c_{mk})$ and
+    $L_{2m+1, \{m, k\}} = \mathrm{Im}(c_{mk})$, where $c_{mk}$ is `coeff_L[m, k]`.
     For each column $2n$ (or $2n + 1$) of $L^{\mathsf{T}}$, the symmetric pair vector has
-    support only on the star centered at site $n$, with entries $a_{x, nk} = \operatorname{Re}(c_{nk})$
-    and $a_{y, nk} = \operatorname{Im}(c_{nk})$.
+    support only on the star centered at site $n$, with entries $a_{x, nk} = \mathrm{Re}(c_{nk})$
+    and $a_{y, nk} = \mathrm{Im}(c_{nk})$.
     """
     N = coeff_L.shape[0]
     w = decomp["w"]
@@ -831,7 +831,7 @@ def solve_presymplectic_cubic(
     S_YY = 0.5 * (S_YY + S_YY.T)
     e_Yp = e_Y1 - apply_gYH_Dinv_rM(e_H, decomp)
 
-    # Ultra-sparse L = ω_{YH}: coeff_L[p, q] = -0.5 v_q sin(M_{pq}/2) s_plus_p P_{p\q}
+    # Sparse L = ω_{YH}: coeff_L[p, q] = -0.5 v_q sin(M_{pq}/2) s_plus_p P_{p\q}
     coeff_L = jnp.where(
         jnp.eye(N, dtype=bool), 0.0, -0.5 * v_eff[None, :] * sin_h * (s_plus[:, None] * P_loo)
     )
@@ -914,7 +914,7 @@ def solve_thermal_metric_schur(
     Solves $g_{\mathrm{purif}} [\mathrm{d}\lambda, \mathrm{d}X_t, \mathrm{d}X_s, \mathrm{d}Y, \mathrm{d}M] = -[\nabla_\lambda, \nabla_{X_t}, 0, \nabla_Y, \nabla_M]$
     in $O(N^3)$ time and $O(N^2)$ memory, with exact analytical $(1 - r_n^2)$ cancellation
     in $g_{X_s, Y} = (1 - r_n^2) g_{\mathrm{scaled}}$ so that the $T \to 0$, $T \to \infty$,
-    and $\theta_0 \to 0$ limits are completely smooth with no $0/0$ divisions.
+    and $\theta_0 \to 0$ limits remain smooth with no $0/0$ divisions.
     """
     N = lam.shape[0]
     cdtype = jnp.result_type(u, 1j)

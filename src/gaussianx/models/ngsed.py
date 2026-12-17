@@ -314,7 +314,7 @@ class HubbardHolsteinNGSState:
 
     @property
     def phi_q(self) -> Array:
-        r"""Polaron rotating-frame phase $\varphi_{\mathbf{q}} = \operatorname{atan2}(v_{\mathbf{q}}, u_{\mathbf{q}})$."""
+        r"""Polaron rotating-frame phase $\varphi_{\mathbf{q}} = \mathrm{atan2}(v_{\mathbf{q}}, u_{\mathbf{q}})$."""
         return _cartesian_to_polar_q(self.u_q, self.v_q)[1]
 
     def to_real_space_weyl_and_boson(self) -> tuple[WeylLangFirsov, Array, Array]:
@@ -536,7 +536,7 @@ def _density_and_spin_corrs(space: SpinSectorSpace, psi: Array) -> tuple[Array, 
 
 
 def _dN_q_dt(lattice: PeriodicLattice, ops: _SectorOps, psi: Array, T_psi: Array) -> Array:
-    r"""Exact time derivative $\mathrm{d}N(\mathbf{q})/\mathrm{d}t = 2\operatorname{Im}\langle\psi | N^{-1}\rho_{-\mathbf{q}} \rho_{\mathbf{q}} | T_{\mathrm{eff}} \psi\rangle$."""
+    r"""Exact time derivative $\mathrm{d}N(\mathbf{q})/\mathrm{d}t = 2\mathrm{Im}\,\langle\psi | N^{-1}\rho_{-\mathbf{q}} \rho_{\mathbf{q}} | T_{\mathrm{eff}} \psi\rangle$."""
     dC_ij = _weighted_density_corrs(ops.space, 2.0 * jnp.imag(jnp.conj(psi) * T_psi))[0]
     return lattice.symmetrize_q(lattice.real_to_momentum_corr(dC_ij))
 

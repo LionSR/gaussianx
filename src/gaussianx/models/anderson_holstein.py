@@ -47,12 +47,11 @@ manifold $(\Delta_R, \Gamma_b, \Gamma_f, \boldsymbol{\lambda})$:
   conserving total energy $dE/dt = 0$ identically for time-independent $H$ (both moving
   and static frames) and reducing exactly to the driven-oscillator solution at $V = 0$.
 - **Imaginary time:** Riemannian gradient descent with exact positive-definite Gram metric
-  $\operatorname{Re} G = \langle P_c^2 \rangle \Gamma_b + \langle P_h^2 \rangle \mathbf{r}_c \mathbf{r}_c^{\mathsf{T}}$
+  $\mathrm{Re}\, G = \langle P_c^2 \rangle \Gamma_b + \langle P_h^2 \rangle \mathbf{r}_c \mathbf{r}_c^{\mathsf{T}}$
   along exact $\mathrm{Sp}(2,\mathbb{R})/U(1)$ geodesic and PH-preserving $\mathrm{SO}(2N)$
   Cayley retractions, guaranteeing strictly monotonic descent $dE/d\tau \le 0$.
 
-Pure JAX + NumPy only (zero SciPy or third-party solver imports). Use
-`with jax.enable_x64():` for dynamics and high-precision checks.
+Use `with jax.enable_x64():` for dynamics and high-precision checks.
 """
 
 from __future__ import annotations
@@ -572,7 +571,7 @@ class AndersonHolsteinHamiltonian:
         return self.unitary.impurity_parity_moments(Gamma_f)[1]
 
     def _core_expectations(self, state: AndersonHolsteinState):
-        """Evaluate all parity-twisted contact contractions in ONE `fermion_parity_2pt` call."""
+        """Evaluate all parity-twisted contact contractions in a single `fermion_parity_2pt` call."""
         DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
         n_m = self.n_modes
         L = self.n_bath
@@ -937,7 +936,7 @@ def anderson_holstein_seed(
     mix_eps: float = 0.04,
     complex_state: bool = False,
 ) -> AndersonHolsteinState:
-    r"""Clean pure `AndersonHolsteinState` initial seed in the physical spin-singlet parity sector.
+    r"""Construct a pure `AndersonHolsteinState` initial seed in the physical spin-singlet parity sector.
 
     - For even-length leads (`n_left` even) or a single chain of even length, the
       doubly occupied ($n_d \approx 2$), empty ($n_d \approx 0$), and Kondo singlet ($n_d \approx 1$)
@@ -1083,8 +1082,8 @@ def solve_anderson_holstein_ground(
     - `"rk4"`: fixed-step RK4 imaginary-time TDVP flow with periodic retraction.
 
     When `H` and `init` are real time-reversal symmetric ($\Delta_p = 0$, $\lambda_x = 0$,
-    $(\Gamma_b)_{xp} = 0$, real $\Gamma_f$), automatically uses `real_equilibrium=True` to
-    unlock the $O(m^3)$ real SVD fast path in `fermion_parity_2pt`.
+    $(\Gamma_b)_{xp} = 0$, real $\Gamma_f$), automatically sets `real_equilibrium=True` to
+    use the $O(m^3)$ real SVD fast path in `fermion_parity_2pt`.
     """
     if real_equilibrium is None:
         is_real = (
@@ -1211,7 +1210,7 @@ def _observe_autonomous(
 
 @functools.lru_cache(maxsize=64)
 def _driven_callbacks(V_bias_fn: Callable[[Array], Array], bias_mode: str):
-    """Build cached pure-JAX `(rhs_t, observe_t)` callbacks for `driver.sample_path_t`."""
+    """Build cached JAX-traceable `(rhs_t, observe_t)` callbacks for `driver.sample_path_t`."""
 
     def _H_at(H_rt: AndersonHolsteinHamiltonian, t: Array, dtype):
         vb = jnp.asarray(V_bias_fn(t), dtype=dtype)
@@ -1262,7 +1261,7 @@ def evolve_anderson_holstein(
     n_steps : int
         Total number of integration steps ($t_{\max} = n_{\mathrm{steps}}\,\Delta t$).
     V_bias_fn : callable or None, optional
-        Pure-JAX callable $t \mapsto V_{\mathrm{bias}}(t)$. Pass a stable callable
+        JAX-traceable callable $t \mapsto V_{\mathrm{bias}}(t)$. Pass a stable callable
         (e.g. `functools.partial(thz_voltage_pulse, ...)`) to reuse compiled XLA kernels
         across parameter sweeps. If `None`, evolves under constant `H0`.
     bias_mode : str, optional
@@ -1339,7 +1338,7 @@ def evolve_anderson_holstein(
 
 
 # ---------------------------------------------------------------------------
-# Exact Small-System Fock-Space ED Reference (Pure NumPy, Zero SciPy)
+# Exact Small-System Fock-Space ED Reference
 # ---------------------------------------------------------------------------
 
 
@@ -1369,9 +1368,8 @@ def exact_anderson_holstein_fock_ed(
     r"""Exact full Fock-space ED ground state & optional real-time dynamics ($L_{\mathrm{lead}} = 1$ or $2$).
 
     Truncates the phonon Hilbert space to Fock states $|0\rangle, \dots, |n_{\mathrm{ph},\max} - 1\rangle$
-    and optionally restricts to fixed $(N_\uparrow, N_\downarrow)$ spin sectors for fast, exact
+    and optionally restricts to fixed $(N_\uparrow, N_\downarrow)$ spin sectors for exact
     benchmarking of `AndersonHolsteinState` (both ground state and driven dynamics).
-    Pure NumPy (zero SciPy imports).
     """
     if L_lead > 2:
         raise ValueError("Dense Fock ED is intended for small systems L_lead <= 2.")

@@ -21,7 +21,7 @@ def berry_phase_rhs(
 ) -> Array:
     r"""Exact global phase rate $\dot{\phi} = -A(x) \cdot \dot{x} - \langle -i U^{\dagger} \dot{U} \rangle - E$ (`2004.01015`).
 
-    With $A_\mu = \operatorname{Im}\langle \psi | \partial_\mu \psi \rangle$, under gauge
+    With $A_\mu = \mathrm{Im}\,\langle \psi | \partial_\mu \psi \rangle$, under gauge
     rephasing $|\psi(x)\rangle \mapsto e^{i \chi(x)} |\psi(x)\rangle$, the connection
     shifts as $A_\mu \mapsto A_\mu + \partial_\mu \chi$, leaving $\phi(t) + \chi(x(t))$
     strictly gauge-invariant.
@@ -34,8 +34,8 @@ def berry_phase_rhs(
 class PhasedState[S]:
     r"""Variational state augmented with a real global phase $\phi$, representing $e^{i \phi} |\psi(x)\rangle$.
 
-    The global phase is evolution data (not a variational parameter) and evolves
-    via `berry_phase_rhs` alongside the variational state `state`.
+    Tracks the accumulated phase alongside `state` via `berry_phase_rhs` during
+    evolution without adding a variational parameter.
     """
 
     state: S

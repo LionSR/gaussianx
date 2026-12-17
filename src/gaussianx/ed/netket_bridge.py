@@ -645,7 +645,7 @@ class NetKetEDBackend:
         state: Any,
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
-        r"""Return exact real `(N, N)` matrix $2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
+        r"""Return exact real `(N, N)` matrix $2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
         psi = self._normalize_vec(state)
         t_off = np.asarray(H_eff.t_mat).copy()
         np.fill_diagonal(t_off, 0.0)

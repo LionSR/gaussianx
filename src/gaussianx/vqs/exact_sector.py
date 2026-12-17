@@ -300,7 +300,7 @@ def ngsed_effective_matvec(
     - Moving-frame gauge connection adds
       $-i U^\dagger \dot{U} = (p^T \dot{W}_x - x^T \dot{W}_p) n + n^T (W_x^T \dot{W}_p - W_p^T \dot{W}_x) n$,
       shifting `h_n` by $p^T \dot{W}_x - x^T \dot{W}_p$ and `V_nn` by
-      $2\operatorname{sym}(W_x^T \dot{W}_p - W_p^T \dot{W}_x)$.
+      $2\mathrm{sym}(W_x^T \dot{W}_p - W_p^T \dot{W}_x)$.
     """
     E_const, h_n, V_nn = weyl.partial_contract_boson(Delta_R, Gamma_b, K_x, K_p, B_x, B_p=B_p)
     if dW_x is not None and dW_p is not None:

@@ -234,7 +234,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class Coherent(_EnergyState):
-    """Displacement-only pure manifold. Same quadratures, no squeezing."""
+    """Pure displacement-only bosonic Gaussian state with fixed identity covariance (no squeezing)."""
 
     sector = "boson"
     Delta_R: Array
@@ -310,7 +310,7 @@ class BosonGaussian(_EnergyState):
 
     @classmethod
     def coherent(cls, alpha: Array):
-        r"""Pure coherent state $|\alpha\rangle$ with displacement $\Delta_R = (2\operatorname{Re}\alpha, 2\operatorname{Im}\alpha)$ and $\Gamma_b = I$."""
+        r"""Pure coherent state $|\alpha\rangle$ with displacement $\Delta_R = (2\mathrm{Re}\,\alpha, 2\mathrm{Im}\,\alpha)$ and $\Gamma_b = I$."""
         a = jnp.atleast_1d(jnp.asarray(alpha))
         Delta_R = jnp.concatenate([2.0 * a.real, 2.0 * a.imag])
         return cls(Delta_R, jnp.eye(2 * a.size, dtype=Delta_R.dtype))
@@ -443,7 +443,7 @@ class FermionGaussian(_EnergyState):
 
     @classmethod
     def vacuum(cls, N_f: int, *, dtype=jnp.float64):
-        r"""Fermion vacuum $|0\rangle$ with $\Gamma_f = \operatorname{diag}(I, 0)$."""
+        r"""Fermion vacuum $|0\rangle$ with $\Gamma_f = \mathrm{diag}(I, 0)$."""
         return cls(fermions.normal_covariance(jnp.zeros((N_f, N_f), dtype=dtype)))
 
     @classmethod
@@ -636,12 +636,13 @@ class FermionGaussian(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BosonKet(VariationalState):
-    """Pure, fixed-frame real-time state with a separate wavefunction phase.
+    """Pure, fixed-frame real-time bosonic state paired with a global wavefunction phase.
 
-    This is evolution data, not an extra variational parameter. The phase
-    gauge and the normalized complex amplitude are defined in `overlap.py`.
-    A coherent trajectory needs only displacement and phase. A general pure
-    Gaussian also transports the covariance and the phase of its width.
+    Tracks the accumulated phase during evolution without adding a variational
+    parameter; the phase gauge and normalized complex amplitude are defined in
+    `overlap.py`. Coherent trajectories evolve only the displacement and phase,
+    whereas squeezed Gaussian trajectories also transport the covariance and
+    the phase of its width.
     """
 
     state: Coherent | BosonGaussian
