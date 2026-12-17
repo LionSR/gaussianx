@@ -116,6 +116,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | Knörzer et al. ([2108.13730](https://arxiv.org/abs/2108.13730)) | Trapped-ion spin–Holstein modes, paired Jordan–Wigner Pfaffian strings, 48-site ground states & domain walls | [View comparisons](electron_phonon/knoerzer_2021_ions.md) |
 | Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) | 2D Hubbard–Holstein NGSED ($D = 63{,}504$) and Kählerized TD-NGSED pump dynamics | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
 | Jiang & Shi ([2607.08176](https://arxiv.org/abs/2607.08176)) | Real-space Hubbard–Holstein NGSMPS on 1D chains, 2D cylinders, ladders, and tori (Figs. 1–11, Tables I–II) | [View comparisons](electron_phonon/jiang_2026_ngsmps.md) |
+| Mei et al. ([2110.03227](https://arxiv.org/abs/2110.03227)) | Trapped-ion $^{171}\mathrm{Yb}^+$ long-range Rabi–Hubbard QPT scaling ($N = 2\text{–}20$), exact `fock` & Holstein–Primakoff benchmarks, and zero-cutoff `gaussianx[tn]` moving-frame TD-NGSMPS real-time dynamics up to $N = 16$ ions and 16 unbounded phonon modes | [View comparisons](electron_phonon/mei_2022_rabi_hubbard.md) |
 
 ## Bosonic TDVP and variational geometry
 

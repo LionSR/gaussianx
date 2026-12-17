@@ -77,6 +77,17 @@ from .sites import (
     SpinfulFermionSite,
     SpinlessFermionSite,
 )
+from .spin_boson import (
+    SpinBosonNGSMPSState,
+    SpinBosonObservables,
+    SpinBosonTDResult,
+    evolve_spin_boson_td_ngsmps,
+    make_product_spin_boson_state,
+    pullback_spin_hamiltonian_mpo,
+    solve_spin_boson_ngsmps_ground,
+    spin_boson_observables,
+    z2_projected_observables,
+)
 from .tdvp import tdvp2_step
 
 __all__ = [
@@ -90,6 +101,9 @@ __all__ = [
     "NaturalGradientPhononResult",
     "QuimbMPSBackend",
     "QuimbMPSConfig",
+    "SpinBosonNGSMPSState",
+    "SpinBosonObservables",
+    "SpinBosonTDResult",
     "SpinSite",
     "SpinfulFermionSite",
     "SpinlessFermionSite",
@@ -102,9 +116,11 @@ __all__ = [
     "dressed_one_rdm",
     "dressed_pair_correlations",
     "effective_V_nn",
+    "evolve_spin_boson_td_ngsmps",
     "exact_ket_to_mps",
     "extract_mpo_arrays",
     "extract_mps_arrays",
+    "make_product_spin_boson_state",
     "mps_density_density_time_derivative",
     "mps_entanglement_entropy",
     "mps_expect_local",
@@ -120,6 +136,7 @@ __all__ = [
     "phonon_softening_matrix",
     "product_state_mps",
     "pullback_effective_hamiltonian",
+    "pullback_spin_hamiltonian_mpo",
     "random_mps",
     "random_sector_mps",
     "random_spinless_sector_mps",
@@ -127,8 +144,11 @@ __all__ = [
     "snake_order_2d",
     "solve_dmrg2",
     "solve_ngsmps_ground",
+    "solve_spin_boson_ngsmps_ground",
     "solve_spinless_holstein_ngsmps",
+    "spin_boson_observables",
     "spin_slater_to_mps",
     "tdvp2_step",
     "transpose_mpo_phys",
+    "z2_projected_observables",
 ]
