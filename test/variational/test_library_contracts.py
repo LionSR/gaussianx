@@ -3,6 +3,8 @@
 import ast
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 import equinox as eqx
@@ -134,6 +136,20 @@ def test_strict_dag_and_forbidden_imports():
             violations.append(f"{rel} (core): forbidden import of optional leaf package ['ed']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
+
+
+def test_tn_deferred_quimb_import_contract():
+    """`import gaussianx` never loads `gaussianx.tn`/`quimb`; `import gaussianx.tn` never loads `quimb`/`cotengra`."""
+    code = (
+        "import sys, gaussianx; "
+        "assert 'gaussianx.tn' not in sys.modules, 'core gaussianx imported gaussianx.tn'; "
+        "assert 'quimb' not in sys.modules and 'cotengra' not in sys.modules, 'core imported quimb/cotengra'; "
+        "import gaussianx.tn; "
+        "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
+        "assert not bad, f'gaussianx.tn eagerly imported optional deps: {sorted(bad)}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def _sample_states():
@@ -526,3 +542,11 @@ def test_layer0_gaussian_does_not_reimplement_dense_fock_builders():
                 if any(node.name.startswith(pref) for pref in forbidden_prefixes):
                     offenders.append(f"{rel}:{node.lineno} defines {node.name}")
     assert not offenders, f"Dense Fock helpers leaked into Layer-0 gaussian/: {offenders}"
+
+
+def test_tn_delegates_mps_and_dmrg_to_quimb():
+    """`gaussianx.tn` bridges to `quimb.tensor` and must not reimplement MPS/MPO containers or DMRG."""
+    for forbidden in ("mps.py", "dmrg.py"):
+        assert not (SRC_ROOT / "tn" / forbidden).exists(), (
+            f"src/gaussianx/tn/{forbidden} must not exist; delegate MPS/MPO/DMRG2 to quimb.tensor."
+        )
