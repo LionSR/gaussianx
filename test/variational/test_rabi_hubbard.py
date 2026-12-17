@@ -3,7 +3,7 @@
 Runs with ZERO `quimb` dependency in core CPU CI (< 15 s):
 - Verifies calibrated 171Yb+ Coulomb chain collective modes (SM Eqs. (S4)–(S9), Secs. V.B, V.C, VI.A);
 - Verifies exact `gaussianx.fock` local & collective ground states and Schrödinger dynamics on N=2;
-- Verifies exact 4N x 4N Holstein–Primakoff weak-coupling accuracy and strong-coupling parametric instability (SM Sec. VI.C, Fig. S8).
+- Verifies exact 4N x 4N Holstein–Primakoff weak-coupling accuracy and strong-coupling parametric instability (SM Sec. VI.C, Fig. S10).
 """
 
 import jax
@@ -112,7 +112,7 @@ def test_exact_fock_ground_and_dynamics_n2():
 
 
 def test_holstein_primakoff_weak_match_and_strong_instability():
-    """Holstein–Primakoff matches exact Fock at weak coupling and detects parametric instability at strong coupling (SM Fig. S8)."""
+    """Holstein–Primakoff matches exact Fock at weak coupling and detects parametric instability at strong coupling (SM Fig. S10)."""
     with jax.enable_x64():
         times = jnp.linspace(0.0, 0.2, 41)
 

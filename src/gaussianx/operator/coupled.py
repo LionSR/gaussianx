@@ -1,12 +1,161 @@
-"""Spin-boson and electron-phonon Hamiltonians and their transformed frames."""
+r"""Spin–boson, Holstein, and electron–phonon Hamiltonians and their transformed frames."""
+
+from __future__ import annotations
 
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..models import impurity, polaron
+from ..gaussian import bosons, overlap
 from ..vqs import Coherent, TransformedState
+
+
+# ---------------------------------------------------------------------------
+# Pure Layer-2 energy and field kernels (shared downward with Layer-4 models)
+# ---------------------------------------------------------------------------
+
+
+def _spin_boson_free(k: Array, g: Array) -> tuple[Array, Array]:
+    return jnp.tile(k, 2), jnp.concatenate((g, jnp.zeros_like(g)))
+
+
+def _spin_boson_energy_terms(
+    d: Array, Gamma_b: Array | None, k: Array, g: Array, Delta: float | Array
+) -> tuple[Array, Array, Array]:
+    w, force = _spin_boson_free(k, g)
+    if Gamma_b is None:
+        s, occupation = d @ d, d**2
+    else:
+        u = bosons._apply_sigma(d, axis=-1)
+        s, occupation = u @ Gamma_b @ u, d**2 + Gamma_b.diagonal() - 1
+    mx = jnp.exp(-s / 2)
+    E = w @ occupation / 4 - (force @ d + Delta * mx) / 2
+    return E, mx, s
+
+
+def _spin_boson_fields(
+    state: tuple[Array, Array], k: Array, g: Array, Delta: float | Array
+) -> tuple[Array, Array]:
+    r"""$h_\Delta$ and $h_b$ from the inverse-covariance extension of Eq. (99)."""
+    d, Gamma_b = state
+    w, force = _spin_boson_free(k, g)
+    v = jnp.linalg.solve(Gamma_b, d)
+    D = Delta * jnp.exp(-(d @ v) / 2)
+    return w * d - force + D * v, jnp.diag(w) - D * jnp.outer(v, v)
+
+
+def _polaron_logdet(G: Array, D: Array) -> Array:
+    r"""Continuous $\ln\det[I + (G - I)D]$ via `overlap.continuous_logdet`.
+
+    Drop $q = 0$ (identity column). On the active modes $D^{-1} = I + iB$, so
+    $\det[I + (G - I)D] = \det(G + iB) / \det(I + iB)$ with $\mathrm{Re}(G + iB) = G \succ 0$.
+    """
+    active = D != 0
+    b = (1 / jnp.where(active, D, 1)).imag
+    A = jnp.where(active[:, None] & active[None, :], G, jnp.eye(len(D), dtype=G.dtype))
+    return overlap.continuous_logdet(A + 1j * jnp.diag(b)) - jnp.log(1 + 1j * b).sum()
+
+
+def _polaron_energy(
+    Delta_R: Array,
+    Gamma_b: Array | None,
+    k,
+    g,
+    ssh,
+    omega,
+    t0,
+    *,
+    real_chart: bool = False,
+) -> Array:
+    n = Delta_R.size // 2
+    x, p = jnp.split(Delta_R, 2)
+    f = jnp.exp(2j * jnp.pi * jnp.arange(n) / n)
+    D = (1 - f) / 2
+    number = Delta_R @ Delta_R / 4
+    if Gamma_b is not None:
+        number += (jnp.trace(Gamma_b) - 2 * n) / 4
+    if Gamma_b is None:
+        # Coherent chart: M=I, so neither the covariance nor a solve is needed.
+        logdet, quad, y_p = 0.0, D @ (x**2 + p**2), p
+    elif real_chart:
+        # Two independent blocks, only the displaced one needs a solve.
+        C, C_inv = Gamma_b[:n, :n], Gamma_b[n:, n:]
+        eye = jnp.eye(n)
+        M = eye + (C - eye) * D
+        P = eye + (C_inv - eye) * D
+
+        # For a pure block pair det(MP) = positive factor times
+        # det(I-(Af)^2), A=(C-I)/(C+I). The log series bounds its
+        # absolute phase by sum a²/(1-a²) = squeezed occupation.
+        def principal():
+            s, u = jnp.linalg.slogdet(M)
+            r, v = jnp.linalg.slogdet(P)
+            return u + v + 1j * jnp.angle(s * r)
+
+        logdet = jax.lax.cond(
+            jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi,
+            principal,
+            lambda: _polaron_logdet(C, D) + _polaron_logdet(C_inv, D),
+        )
+        y = jnp.linalg.solve(M, (x + p).astype(M.dtype))
+        quad = y @ (D * (x + p))
+        y_p = y
+    else:
+        D2 = jnp.tile(D, 2)
+        eye = jnp.eye(2 * n)
+        M = eye + (Gamma_b - eye) * D2
+        logdet = _polaron_logdet(Gamma_b, D2)
+        y = jnp.linalg.solve(M, Delta_R.astype(M.dtype))
+        quad = y @ (D2 * Delta_R)
+        y_p = y[n:]
+    translation = jnp.exp(-1j * k - logdet / 2 - quad / 2)
+    # Combine l=±1 in Eq. (56): g_+ = g(f-1)/√N, g_-* = -g_+.
+    coupling = jnp.where(ssh, 2 * (translation * (1j * (f - 1) @ y_p)).real, x.sum())
+    return omega * number - 2 * t0 * translation.real + g * coupling / jnp.sqrt(n)
+
+
+def _polaron_energy_sym(
+    Delta_R: Array, Gamma_b: Array | None, k, g, ssh=False, omega=0.5, t0=1.0
+) -> Array:
+    """Holstein (Eq. 56) or SSH (Eq. 51). `Gamma_b=None` denotes the coherent chart."""
+    if Gamma_b is not None:
+        Gamma_b = (Gamma_b + Gamma_b.T) / 2
+    return _polaron_energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
+
+
+def _holstein_nearest_neighbor(
+    shape: tuple[int, ...], omega_b: float, g: float, t: float = 1.0
+) -> Holstein:
+    """Periodic hyperrectangle, counting a two-site direction as one bond."""
+    if not 1 <= len(shape) <= 3 or any(L < 2 or L % 2 for L in shape) or omega_b <= 0:
+        raise ValueError(
+            "Require positive ω_b and one to three even lattice lengths ≥ 2."
+        )
+    hopping = jnp.zeros(shape)
+    for axis in range(len(shape)):
+        idx = [0] * len(shape)
+        for offset in (-1, 1):
+            idx[axis] = offset
+            hopping = hopping.at[tuple(idx)].set(-t)
+    return Holstein(hopping, omega_b, g)
+
+
+# ---------------------------------------------------------------------------
+# Layer-2 Hamiltonian containers
+# ---------------------------------------------------------------------------
+
+
+class Holstein(NamedTuple):
+    r"""Real inversion-even bipartite hopping $t_r$, phonon frequency $\omega_b$, and coupling $g$."""
+
+    hopping: Array
+    omega_b: float
+    g: float
+    sector = "lang_firsov"
+
+    nearest_neighbor = staticmethod(_holstein_nearest_neighbor)
 
 
 class SpinBoson(NamedTuple):
@@ -21,10 +170,10 @@ class SpinBoson(NamedTuple):
 
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
-        return impurity._energy_terms(state.Delta_R, G, *self)[0]
+        return _spin_boson_energy_terms(state.Delta_R, G, *self)[0]
 
     def fields(self, state):
-        return impurity.fields((state.Delta_R, state.Gamma_b), *self)
+        return _spin_boson_fields((state.Delta_R, state.Gamma_b), *self)
 
 
 class Polaron(NamedTuple):
@@ -41,7 +190,7 @@ class Polaron(NamedTuple):
 
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
-        return polaron.energy(state.Delta_R, G, *self)
+        return _polaron_energy_sym(state.Delta_R, G, *self)
 
 
 class DensityPhonon(NamedTuple):

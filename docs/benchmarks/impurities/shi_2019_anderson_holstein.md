@@ -3,16 +3,26 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, J. I. Cirac & E. Demler, *Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson–Holstein model*, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932).
 
+<span class="scope">Shorter leads</span> Figures 7–11 use 48 or 60 sites per lead. Figure 12 uses the published length of 100.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.anderson_holstein` (`AndersonHolsteinState`, `AndersonHolsteinHamiltonian`), `gaussianx.models.kondo_parity` (`AndersonParityHamiltonian`), `gaussianx.transformations.parity` (`AndersonParity`) · **Benchmark scripts:** [benchmarks/parity_impurity/reproduce_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1904_00932.py), [benchmarks/parity_impurity/bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py)
+
+**Compute:** Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 101$ equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
+
+</details>
+
 </div>
 
-A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tight-binding metallic leads with hybridization $\Gamma = V^2$. It also couples to a vibrational mode of frequency $\omega_b$ through the Holstein interaction $g(2 - n_d)(b^\dagger + b)$. This junction displays Kondo screening, polaronic charge-state switching, phonon shake-off sidebands, and unitary linear conductance $2e^2/h$. Under single-cycle terahertz (THz) bias pulses, it also sustains long-lived coherent molecular vibrations. Using `AndersonParity` and the moving-polaron manifold `AndersonHolsteinState`, gaussianx reproduces every numerical figure of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E) 1-to-1 below.
+A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tight-binding metallic leads with hybridization $\Gamma = V^2$. It also couples to a vibrational mode of frequency $\omega_b$ through the Holstein interaction $g(2 - n_d)(b^\dagger + b)$. This junction displays Kondo screening, polaronic charge-state switching, phonon shake-off sidebands, and unitary linear conductance $2e^2/h$. Under single-cycle terahertz (THz) bias pulses, it also sustains long-lived coherent molecular vibrations. Using `AndersonParity` and the moving-polaron manifold `AndersonHolsteinState`, gaussianx compares every numerical figure of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E) below.
 
 ## Coverage Summary
 
 - **Total figures / tables in arXiv:1904.00932:** 12 figures, 0 tables.
 - **Schematics excluded:** 2 — Fig. 1 (`setup_fig.pdf`, THz-STM experimental schematic) and Fig. 2 (`Anderson_fig.pdf`, microscopic Anderson–Holstein model and light-assisted tunneling diagram).
-- **Numerical figures reproduced 1-to-1:** **10 / 10** (Figs. 3–12).
+- **Numerical figures compared:** **10 / 10** (Figs. 3–12).
 - **Documented protocol findings / errata:** 3 (text–figure coupling mismatch in Fig. 6; Appendix D operator-variance penalty & stationary preparation in Figs. 8–11; plot-axis index/label erratum in Fig. 12c, d).
 
 | Paper Figure | Regime / Content | System Size (Paper → Repro) | Status | Key Quantitative Match |
@@ -22,11 +32,11 @@ A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tigh
 | **Fig. 4** | Pure Anderson ($g = 0$) spectral function $\mathcal{A}(\omega)$ | $N = 100 \to 101$ | Reproduced | $\int\mathcal{A}\,d\omega = 0.9984$; Kondo peak $3.93$ (pub. $3.88$); DO peak at $-0.46$ |
 | **Fig. 5** | Anderson–Holstein equilibrium $n_d(g), x_0(g), C_\alpha(j)$ | $N = 100 \to 101/100$ | Reproduced | Sharp DO jump at $g \approx 0.505$; $C_{\mathrm{DO}}(1) = -4.66, -9.58, -0.55 \times 10^{-3}$ |
 | **Fig. 6** | Anderson–Holstein spectral function $\mathcal{A}(\omega)$ ($g = 0.3, 0.8$) | $N = 100 \to 101$ | Reproduced (see protocol note) | $\int\mathcal{A}\,d\omega \ge 0.9978$; empty-dot peak at $\omega = +1.80$ & 1-ph box at $+2.80$ |
-| **Fig. 7** | Pure Anderson ($g = 0$) DC conductance $\sigma_c$ & $n_d(V_e)$ | $L_{\mathrm{lead}} = 100 \to 48$ | Reproduced | Kondo $\sigma_c(0) = 1.995\,e^2/h$; DO peak $\sigma_c = 1.90$ at $V_e = 0.46$ |
-| **Fig. 8** | Pure Anderson ($g = 0$) THz-pulse $I(t)$ & $n_d(t)$ | $L_{\mathrm{lead}} = 100 \to 60$ | Reproduced | DO $I_{\min} = -4.49\times 10^{-3}$; Kondo $I = [-0.0210, +0.0114]$ |
-| **Fig. 9** | Pure Anderson ($g = 0$) net charge $N_{\mathrm{tran}}(V_{e,0})$ | $L_{\mathrm{lead}} = 100 \to 60$ | Reproduced | DO $16.97\times 10^{-3}$ (pub. $17.2\times 10^{-3}$); linear Kondo scaling |
-| **Fig. 10** | Anderson–Holstein ($g = 0.2$) THz-pulse $n_d, x_0, p_0, I(t)$ | $L_{\mathrm{lead}} = 100 \to 60$ | Reproduced | DO $x_0 \in [-0.083, -0.001]$; Kondo $I = [-0.0206, +0.0098]$, coherent $\omega_b = 1$ beats |
-| **Fig. 11** | Anderson–Holstein ($g = 0.2$) $N_{\mathrm{tran}}(t)$ & avg vs $V_{e,0}$ | $L_{\mathrm{lead}} = 100 \to 60$ | Reproduced | DO avg $16.1\times 10^{-3}$; Kondo peak $Q_{\max} = 0.0526$ (pub. $0.0525$), linear avg |
+| **Fig. 7** | Pure Anderson ($g = 0$) DC conductance $\sigma_c$ & $n_d(V_e)$ | $L_{\mathrm{lead}} = 100 \to 48$ | <span class="scope">Partial · 48 vs 100 sites per lead</span> | Kondo $\sigma_c(0) = 1.995\,e^2/h$; DO peak $\sigma_c = 1.90$ at $V_e = 0.46$ |
+| **Fig. 8** | Pure Anderson ($g = 0$) THz-pulse $I(t)$ & $n_d(t)$ | $L_{\mathrm{lead}} = 100 \to 60$ | <span class="scope">Partial · 60 vs 100 sites per lead</span> | DO $I_{\min} = -4.49\times 10^{-3}$; Kondo $I = [-0.0210, +0.0114]$ |
+| **Fig. 9** | Pure Anderson ($g = 0$) net charge $N_{\mathrm{tran}}(V_{e,0})$ | $L_{\mathrm{lead}} = 100 \to 60$ | <span class="scope">Partial · 60 vs 100 sites per lead</span> | DO $16.97\times 10^{-3}$ (pub. $17.2\times 10^{-3}$); linear Kondo scaling |
+| **Fig. 10** | Anderson–Holstein ($g = 0.2$) THz-pulse $n_d, x_0, p_0, I(t)$ | $L_{\mathrm{lead}} = 100 \to 60$ | <span class="scope">Partial · 60 vs 100 sites per lead</span> | DO $x_0 \in [-0.083, -0.001]$; Kondo $I = [-0.0206, +0.0098]$, coherent $\omega_b = 1$ beats |
+| **Fig. 11** | Anderson–Holstein ($g = 0.2$) $N_{\mathrm{tran}}(t)$ & avg vs $V_{e,0}$ | $L_{\mathrm{lead}} = 100 \to 60$ | <span class="scope">Partial · 60 vs 100 sites per lead</span> | DO avg $16.1\times 10^{-3}$; Kondo peak $Q_{\max} = 0.0526$ (pub. $0.0525$), linear avg |
 | **Fig. 12** | Appendix E tight-binding RLM pulse $I(t)$ & $N_{\mathrm{tran}}(V_0)$ | $L_{\mathrm{lead}} = 100 \to 100$ | Reproduced (axis fix) | $N_{\mathrm{tran}}(2) = 0.0320$ ($\varepsilon_d = -0.5$) and $3.41\times 10^{-3}$ ($\varepsilon_d = 0$) |
 
 ---
@@ -167,7 +177,7 @@ A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tigh
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L_{\mathrm{lead}} = 48$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 48 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 7](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig7_dc_g0.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig7_dc_g0.webp)
@@ -197,7 +207,7 @@ A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tigh
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L_{\mathrm{lead}} = 60$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 60 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 8](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig8_pulse_g0.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig8_pulse_g0.webp)
@@ -227,7 +237,7 @@ A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tigh
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L_{\mathrm{lead}} = 60$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 60 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 9](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig9_ntr_g0.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig9_ntr_g0.webp)
@@ -257,7 +267,7 @@ A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tigh
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L_{\mathrm{lead}} = 60$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 60 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 10](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig10_pulse_phonon.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig10_pulse_phonon.webp)
@@ -287,7 +297,7 @@ A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tigh
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L_{\mathrm{lead}} = 60$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 60 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 11](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig11_ntr_phonon.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig11_ntr_phonon.webp)

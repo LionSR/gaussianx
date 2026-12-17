@@ -3,14 +3,22 @@
 <div class="bench-meta" markdown="1">
 **Papers:** E. Cruz, J. I. Cirac, and D. S. Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)); S. Boutin and B. Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)); J. E. Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
+
+**Compute:** Single CPU workstation (float64) & GPU (float64) · CPU diagnostic suites: 128.3 s fermionic $t\text{--}V$ / 2D Hubbard (96 runs), ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suites: 1,122.5 s (18.7 min) for $4 \times 4$ Hubbard $|G| = 256$ VAP ($M \le 16$) and 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
+
+</details>
+
 </div>
 
-This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical figures + 3 / 3 numerical tables = 50 / 50 reproduced 1-to-1**). Below, three diagnostic suites test `GaussianSum`, `GaussianMixture`, `SymmetryProjectedState`, and `BosonKet` AD-TDVP against exact Fock-space diagonalization (ED).
+Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
 
 ---
 
-## Dedicated 1-to-1 Paper Reproductions
+## Paper comparisons { #dedicated-1-to-1-paper-reproductions }
 
 <div class="doc-gallery grid-3" markdown="1">
 <div class="doc-card" markdown="1">
@@ -21,7 +29,9 @@ This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical fig
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)) — 14 / 14 figures:** 2D $t\text{--}V$ variance-minimization flow, real-time TDVP Krylov subspaces, thermal MF, `iGasampling`, and `rGasampling`. [View 1-to-1 comparisons](cruz_2026_beyond_mf.md)
+[**Interacting fermions**](cruz_2026_beyond_mf.md) · [Cruz et al.](https://arxiv.org/abs/2611.19313)
+
+<span class="scope">Reduced sampling and basis</span>
 
 </div>
 </div>
@@ -33,7 +43,9 @@ This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical fig
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Rodríguez-Guzmán et al. ([1408.2567](https://arxiv.org/abs/1408.2567)) — 8 / 8 figures · 2 / 2 tables:** Symmetry-projected ($\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$) UHF/GHF-FED energies, structure factors, and pairing on the 2D Hubbard model. [View 1-to-1 comparisons](rodriguez_guzman_2014_fed.md)
+[**Symmetry projection**](rodriguez_guzman_2014_fed.md) · [Rodríguez-Guzmán et al.](https://arxiv.org/abs/1408.2567)
+
+<span class="scope">Fewer determinants</span>
 
 </div>
 </div>
@@ -45,7 +57,9 @@ This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical fig
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)) — 7 / 7 figures:** LCGS variance extrapolation, Kondo cloud collapse, and exact SWAP Rényi-2 entropy for SIAM and symmetric 2CK impurities. [View 1-to-1 comparisons](boutin_bauer_2021_impurity.md)
+[**Screening clouds**](boutin_bauer_2021_impurity.md) · [Boutin & Bauer](https://arxiv.org/abs/2105.01088)
+
+<span class="scope">Smaller systems</span>
 
 </div>
 </div>
@@ -57,7 +71,7 @@ This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical fig
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)) — 12 / 12 figures · 1 / 1 table:** Bosonic GKP, cat, and Fock qubits in phase space, CPTP channels, homodyne sampling, and $T$-gate teleportation. [View 1-to-1 comparisons](bourassa_2021_bosonic.md)
+[**Bosonic qubits**](bourassa_2021_bosonic.md) · [Bourassa et al.](https://arxiv.org/abs/2103.05530)
 
 </div>
 </div>
@@ -69,7 +83,9 @@ This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical fig
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Tosca, Carnazza, Giacomelli & Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) — 6 / 6 figures:** Variational Multi-Gaussian (VMG) Lindblad AD-TDVP in Wigner phase space for Kerr cats, nonlocal rings, and 2D Bose–Hubbard criticality. [View 1-to-1 comparisons](tosca_2025_vmg.md)
+[**Lossy cavities**](tosca_2025_vmg.md) · [Tosca et al.](https://arxiv.org/abs/2507.14076)
+
+<span class="scope">Smaller lattices and basis</span>
 
 </div>
 </div>
@@ -91,7 +107,7 @@ This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical fig
 
 ## Cross-Paper Diagnostics Against Exact Fock Diagonalization
 
-The three figures below test the shared `gaussianx` LCGS solvers directly against exact Fock-space diagonalization (ED). For 1-to-1 comparisons against individual published figures, see the five paper pages above.
+These three examples test the solvers against exact Fock-space diagonalization (ED).
 
 ### 1. Fermionic Superpositions, Exact Variance, and Repulsive 2D Hubbard
 
@@ -154,7 +170,7 @@ The three figures below test the shared `gaussianx` LCGS solvers directly agains
 
 - **Setup:** We run closed-system AD-TDVP (`driver.RealTime(..., integrator="gl4")`) on coherent and squeezed `BosonKet` superpositions (`GaussianSum`). Skew-symmetric Tikhonov Kähler regularization preserves energy identically ($\mathrm{d}E/\mathrm{d}t \equiv 0$). Benchmarks cover a single-mode Kerr revival ($\alpha_0 = 1.2, K = 0.5, t \in [0, 4\pi]$, ED $n_{\max} = 30$) and a two-mode Bose–Hubbard dimer ($J = 1, U = 0.8, Jt \in [0, 10]$, ED $n_{\max} = 12$).
 - **Verification:** In the Kerr oscillator, $M = 6$ coherent branches track the collapse, the $t = 2\pi$ cat state, and the $t = 4\pi$ revival. Minimum fidelity is $\min F(t) = 0.99949$ (vs. $\min F = 0.00396$ at $M = 1$), with GL4 energy drift $7.38\times 10^{-10}$. In the Bose–Hubbard dimer, $M = 4$ squeezed branches reach $\min F = 0.90694$ with symplectic purity defect $5.55\times 10^{-16}$. At $M = 8$, coherent branches reach $\min F = 0.93701$.
-- **Scope & limits:** Regularization at $\lambda_{\mathrm{reg}} = 10^{-6}$ prevents singular metric inversions when branches coalesce. This adds a small long-time phase bias in the dimer that shrinks as $M$ grows. Full 1-to-1 reproductions of bosonic phase-space qubits and open-system Lindblad VMG appear on [Bourassa et al. (2103.05530)](bourassa_2021_bosonic.md) and [Tosca et al. (2507.14076)](tosca_2025_vmg.md).
+- **Scope & limits:** Regularization at $\lambda_{\mathrm{reg}} = 10^{-6}$ prevents singular metric inversions when branches coalesce. This adds a small long-time phase bias in the dimer that shrinks as $M$ grows. Full reproductions of bosonic phase-space qubits and open-system Lindblad VMG appear on [Bourassa et al. (2103.05530)](bourassa_2021_bosonic.md) and [Tosca et al. (2507.14076)](tosca_2025_vmg.md).
 
 </div>
 </div>
