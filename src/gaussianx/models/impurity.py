@@ -11,8 +11,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
-from .. import dynamics
-from ..driver._loops import _sample_path
+from .. import driver, dynamics
 from ..gaussian import bosons
 
 State = tuple[Array, Array]
@@ -261,13 +260,13 @@ def relax(
     rows $(E, m_x, N_\perp, \max|\text{rhs}|, \max S_X)$ at $\tau = 0,\, \mathrm{stride}\cdot\mathrm{d}t,\, \dots$.
     The linearized rates reach $2\max(k)$, so keep $\mathrm{d}t \max(k)$ below about $0.6$.
     """
-    return _sample_path(
-        initial,
+    return driver.sample_path(
         _relax_rhs,
+        initial,
         (k, g, Delta),
         dt,
-        samples,
-        stride,
+        samples * stride,
         _relax_observe,
+        stride=stride,
         integrator="rk4",
     )

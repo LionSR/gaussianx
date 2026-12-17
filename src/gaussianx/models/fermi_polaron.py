@@ -180,14 +180,10 @@ def _mcguire_att_residual(lam: Array, q: Array, c: Array) -> Array:
 def _mcguire_dispersion_rep(q_fold: Array, c: Array, E0: Array) -> Array:
     def _one(q: Array) -> Array:
         q_safe = jnp.clip(q, 1e-12, 1.0 - 1e-12)
-        hi = jax.lax.while_loop(
-            lambda h: (h < 1e15) & (_mcguire_rep_residual(h, q_safe, c) < 0.0),
-            lambda h: 2.0 * h,
-            jnp.asarray(1.0, dtype=jnp.float64),
+        lo, hi, _ = solvers.expand_bracket(
+            _mcguire_rep_residual, 0.0, 1.0, q_safe, c, max_expansions=32, direction="right"
         )
-        lam, _, _ = solvers.bracketed(
-            _mcguire_rep_residual, 0.0, hi, q_safe, c, xtol=1e-13, max_steps=100
-        )
+        lam, _, _ = solvers.bracketed(_mcguire_rep_residual, lo, hi, q_safe, c, xtol=1e-13, max_steps=100)
         val = (1.0 - _mcguire_I1_jax(lam, c)) - E0
         return jnp.where(q <= 1e-14, 0.0, jnp.where(q >= 1.0 - 1e-13, 1.0 - E0, val))
 
@@ -198,14 +194,8 @@ def _mcguire_dispersion_rep(q_fold: Array, c: Array, E0: Array) -> Array:
 def _mcguire_dispersion_att(q_fold: Array, c: Array, E0: Array) -> Array:
     def _one(q: Array) -> Array:
         q_safe = jnp.maximum(q, 1e-12)
-        hi = jax.lax.while_loop(
-            lambda h: _mcguire_att_residual(h, q_safe, c) < 0.0,
-            lambda h: 2.0 * h,
-            jnp.asarray(1.0, dtype=jnp.float64),
-        )
-        lam, _, _ = solvers.bracketed(
-            _mcguire_att_residual, 0.0, hi, q_safe, c, xtol=1e-13, max_steps=100
-        )
+        lo, hi, _ = solvers.expand_bracket(_mcguire_att_residual, 0.0, 1.0, q_safe, c, direction="right")
+        lam, _, _ = solvers.bracketed(_mcguire_att_residual, lo, hi, q_safe, c, xtol=1e-13, max_steps=100)
         E_lam = 2.0 * (lam * lam - c * c) - 1.0 + _mcguire_I1_jax(lam, c)
         return jnp.where(q <= 1e-14, 0.0, E_lam - E0)
 

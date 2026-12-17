@@ -89,7 +89,7 @@ def _run_superfluid_newton(
     """Multi-start 2x2 damped-Newton solver via `solvers.newton`."""
     T = args[-1]
     for a0, b0 in inits:
-        x, _, res = solvers._newton(res_fn, jnp.array([a0, b0]), *args, atol=tol, max_steps=max_iter)
+        x, _, res = solvers.newton(res_fn, jnp.array([a0, b0]), *args, atol=tol, max_steps=max_iter)
         if float(res) < tol:
             n0, U_k, V_k = fields_fn(x, *args)
             _, valid, E_k, nu_k = _sf_eval_core(x[0], x[1], n0, U_k, V_k, T)
@@ -111,7 +111,7 @@ def _normal_gc_residual(b_val: Array, eps_k: Array, U: Array, T: Array) -> Array
 @jax.jit
 def _solve_normal_gc_B(eps_k: Array, U: Array, T: Array, tol: Array) -> Array:
     b_lo = jnp.maximum(0.0, -eps_k.size * eps_k[0] / (2.0 * U)) + 1e-12
-    b_hi = jax.lax.while_loop(lambda bh: _normal_gc_residual(bh, eps_k, U, T) < 0.0, lambda bh: 2.0 * bh, b_lo + 1.0)
+    b_lo, b_hi, _ = solvers.expand_bracket(_normal_gc_residual, b_lo, b_lo + 1.0, eps_k, U, T, direction="right")
     return solvers.bracketed(_normal_gc_residual, b_lo, b_hi, eps_k, U, T, xtol=tol, max_steps=100)[0]
 
 
@@ -119,20 +119,26 @@ def _normal_canonical_residual(u0: Array, delta_eps: Array, T: Array, target_B: 
     return jnp.sum(_bose_occ(delta_eps + u0, T)) - target_B
 
 
+def _normal_canonical_residual_log(s: Array, delta_eps: Array, T: Array, target_B: Array) -> Array:
+    return _normal_canonical_residual(jnp.exp(jnp.clip(s, -690.0, 700.0)), delta_eps, T, target_B)
+
+
 @jax.jit
 def _solve_normal_canonical_u0(delta_eps: Array, T: Array, n: Array, target_B: Array, tol: Array) -> Array:
-    u_lo = jax.lax.while_loop(
-        lambda u: (u >= 1e-300) & (_normal_canonical_residual(u, delta_eps, T, target_B) < 0.0),
-        lambda u: 0.5 * u,
-        T / (target_B + 1.0),
+    u_lo0 = T / (target_B + 1.0)
+    u_hi0 = jnp.maximum(2.0 * u_lo0, T * jnp.log1p(1.0 / jnp.maximum(n, 1e-12)) + 1.0)
+    s_lo, s_hi, found = solvers.expand_bracket(
+        _normal_canonical_residual_log, jnp.log(u_lo0), jnp.log(u_hi0), delta_eps, T, target_B, max_expansions=20
     )
-    u_hi = jax.lax.while_loop(
-        lambda u: _normal_canonical_residual(u, delta_eps, T, target_B) > 0.0,
-        lambda u: 2.0 * u,
-        jnp.maximum(u_lo * 2.0, T * jnp.log1p(1.0 / jnp.maximum(n, 1e-12)) + 1.0),
-    )
-    u0 = solvers.bracketed(_normal_canonical_residual, u_lo, u_hi, delta_eps, T, target_B, xtol=tol, max_steps=100)[0]
-    return jnp.where(u_lo < 1e-300, jnp.nan, u0)
+    s_sol = solvers.bracketed(
+        _normal_canonical_residual_log,
+        jnp.maximum(s_lo, -690.0),
+        jnp.minimum(s_hi, 700.0),
+        delta_eps, T, target_B,
+        xtol=jnp.minimum(tol, 1e-14),
+        max_steps=100,
+    )[0]
+    return jnp.where(found, jnp.exp(s_sol), jnp.nan)
 
 
 def _solve_superfluid_branch(

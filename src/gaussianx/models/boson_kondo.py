@@ -41,10 +41,10 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
-import optimistix as optx
 from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
+from .. import solvers
 from ..driver import GroundState, RealTime
 from ..observable import spectra
 from ..transformations.parity import BosonParityDecoupling
@@ -790,27 +790,23 @@ def spectral_autocorrelation(
             var = float(np.trapezoid(((om - mu) ** 2) * A_pos, om) / area)
             sig = max(np.sqrt(max(var, d_om * d_om)), d_om)
             amp = area / (np.sqrt(2.0 * np.pi) * sig)
-            # Refine Gaussian envelope (amp > 0, mu, sig > d_om) via Optimistix Levenberg–Marquardt
+            # Refine Gaussian envelope (amp > 0, mu, sig > d_om) via solvers.least_squares
             with jax.enable_x64():
                 om_j = jnp.asarray(om, dtype=jnp.float64)
                 A_j = jnp.asarray(A, dtype=jnp.float64)
                 p0 = jnp.array([math.log(max(amp, 1e-15)), mu, math.log(max(sig - d_om, 1e-12))], dtype=jnp.float64)
 
-                def _gauss_res(params, _args):
+                def _gauss_res(params, om_v, A_v):
                     a_p = jnp.exp(params[0])
                     m_p = params[1]
                     s_p = d_om + jnp.exp(params[2])
-                    z = (om_j - m_p) / s_p
-                    return a_p * jnp.exp(-0.5 * z * z) - A_j
+                    z = (om_v - m_p) / s_p
+                    return a_p * jnp.exp(-0.5 * z * z) - A_v
 
-                sol = optx.least_squares(
-                    _gauss_res,
-                    optx.LevenbergMarquardt(rtol=1e-8, atol=1e-8),
-                    p0,
-                    max_steps=64,
-                    throw=False,
+                p_fit_j, _, _ = solvers.least_squares(
+                    _gauss_res, p0, om_j, A_j, rtol=1e-8, atol=1e-8, max_steps=64
                 )
-                p_fit = np.asarray(sol.value, dtype=np.float64)
+                p_fit = np.asarray(p_fit_j, dtype=np.float64)
                 a_f, m_f, s_f = math.exp(float(p_fit[0])), float(p_fit[1]), d_om + math.exp(float(p_fit[2]))
             A_gauss = a_f * np.exp(-0.5 * ((om - m_f) / s_f) ** 2)
         else:

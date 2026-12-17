@@ -38,7 +38,7 @@ import numpy as np
 from jax import Array
 from jax.scipy.special import gammaln
 
-from .. import driver, dynamics, lattice, minimizers, quadrature
+from .. import driver, lattice, minimizers, quadrature, solvers
 from ..gaussian import fermion_twist, fermions
 from ..minimizers import project_pure_fermion
 from ..observable import spectra
@@ -1392,28 +1392,22 @@ def _self_consistent_bcs_gap(
     h_eff = 0.5 * (h_eff + h_eff.T)
     U_arr = jnp.asarray(U, dtype=h_j.dtype)
 
-    # Analytical uniform BCS bulk gap initialization via dynamics.fixed_point:
+    # Analytical uniform BCS bulk gap initialization via solvers.fixed_point:
     eps_k = jnp.linalg.eigvalsh(h_eff)
-
-    def _bulk_corr(d_val, ek, u_val):
-        d_new = jnp.maximum(
-            0.5 * u_val * jnp.mean(d_val / jnp.sqrt(ek * ek + d_val * d_val)),
-            jnp.asarray(1e-5, dtype=d_val.dtype),
-        )
-        return d_new - d_val, jnp.abs(d_new - d_val), None
-
-    d0_init = jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype)
-    d0, _, _, _ = dynamics.fixed_point(_bulk_corr, d0_init, 1.0, 1e-12, 40, eps_k, U_arr)
+    d0, _, _ = solvers.fixed_point(
+        lambda d, ek, u: jnp.maximum(
+            0.5 * u * jnp.mean(d / jnp.sqrt(ek * ek + d * d)), jnp.asarray(1e-5, dtype=d.dtype)
+        ),
+        jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype),
+        eps_k, U_arr, mixing=1.0, tol=1e-12, max_steps=40,
+    )
 
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
     delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
-
-    def _bdg_corr(d_vec, he, u_val):
-        step = _bdg_gap_step(he, d_vec, u_val) - d_vec
-        return step, jnp.max(jnp.abs(step)), None
-
-    delta, _, _, _ = dynamics.fixed_point(_bdg_corr, delta0, 0.5, tol, max_it, h_eff, U_arr)
+    delta, _, _ = solvers.fixed_point(
+        lambda d, he, u: _bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
+    )
     return jnp.maximum(delta, 1e-3)
 
 
@@ -1600,7 +1594,7 @@ def anderson_seed(
         K[n_m + i_up, 0] = -mix_eps
         K[n_m, i_up] = mix_eps
         K[i_up, n_m] = -mix_eps
-        U_rot = minimizers._cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
+        U_rot = fermions.cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
         G_f_j = jnp.asarray(G_f, dtype=jnp.float64)
         return FermionGaussian(U_rot @ G_f_j @ U_rot.T)
 

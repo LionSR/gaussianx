@@ -308,3 +308,25 @@ def test_landau_bose_polaron_2306_09075():
         cp = bp.LandauBosePolaron.critical_point(6.0 / 133.0, n0=2.5e-5, L_U=2.0, sigma_g=1.0)
         assert 0.83 < cp["aB_over_LU_crit"] < 0.89
         assert -0.105 < cp["inv_a_crit"] < -0.095
+
+
+def test_unified_numerov_scattering_length_consistency():
+    """Verify unified `_numerov.gaussian_scattering_length` matches Born limit and exact reciprocity."""
+    # Weak-coupling Born limit for u'' = alpha exp(-x^2) u: a / L = (sqrt(pi) / 4) * alpha + O(alpha^2).
+    mU_small = np.array([1e-5, 1e-4])
+    a_born = bp._aB_over_LU_numerov(mU_small)
+    np.testing.assert_allclose(a_born, (math.sqrt(math.pi) / 4.0) * (0.5 * mU_small), rtol=1e-4)
+
+    # Exact reciprocity between repulsive `a / L` and inverse `L / a` at matching parameters:
+    alphas = np.array([0.2, 1.5, 8.0])
+    a_over_L = bp._aB_over_LU_numerov(2.0 * alphas, xmax=7.0, nsteps=500)
+    L_over_a = bp._inv_a_over_Lg_numerov(alphas, xmax=7.0, nsteps=500)
+    np.testing.assert_allclose(a_over_L * L_over_a, 1.0, rtol=1e-14, atol=1e-14)
+
+    # Round-trip calibration for attractive `gaussian_attraction_mug` & repulsive `gaussian_repulsion_mU`:
+    for inv_a in (-1.5, 0.0, 0.8):
+        mug = bp.gaussian_attraction_mug(inv_a)
+        np.testing.assert_allclose(bp._inv_a_over_Lg_numerov(np.array([mug]))[0], inv_a, atol=1e-4)
+    for aB in (0.1, 0.5, 1.0):
+        mU = bp.gaussian_repulsion_mU(aB)
+        np.testing.assert_allclose(bp._aB_over_LU_numerov(np.array([mU]))[0], aB, atol=1e-4)
