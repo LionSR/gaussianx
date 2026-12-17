@@ -1,6 +1,6 @@
 # Benchmarks
 
-Strict 1-to-1 side-by-side comparisons of **all numerical figures and tables across the 29 cited variational papers** (plus the Fermi–Hubbard Kraus–Cirac–Osborne suite) against `gaussianx` reproductions. Each figure card includes a toolbar to switch between side-by-side and stacked full-width views, and clicking any panel opens a full-resolution zoom lightbox. Pure schematics, conceptual/formula tables, and HPC core-scaling plots are explicitly cataloged and excluded; every genuine published erratum, unstated protocol, model discrepancy, or compute-scale limit is highlighted via structured **Reproducibility Protocol** admonitions.
+One-to-one side-by-side comparisons of **published figures and tables** against `gaussianx` runs. Every card lets you toggle between side-by-side and stacked views, and clicking any panel opens a full-resolution lightbox. Schematics, formula tables, and hardware scaling plots are listed and excluded. Verified errata appear in red, protocol/convention notes in amber, and compute-scale notes in blue.
 
 <div class="doc-gallery" markdown="1">
 <div class="doc-card" markdown="1">
@@ -55,13 +55,13 @@ Strict 1-to-1 side-by-side comparisons of **all numerical figures and tables acr
 
 ## Running benchmarks locally
 
-Install the benchmark dependencies from the repository root before running scripts under `benchmarks/`:
+Install benchmark dependencies from the repo root before running scripts under `benchmarks/`:
 
 ```sh
 uv pip install -e '.[benchmarks]'
 ```
 
-Component-level cross-checks (verifying individual Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Ising chains) live under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. For a single-page summary of all datasets and quantitative metrics, see [Full comparison table](table.md).
+Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Ising chains) live under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. See [Full comparison table](table.md) for a single-page summary of all datasets.
 
 ---
 

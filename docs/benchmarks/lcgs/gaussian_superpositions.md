@@ -6,7 +6,7 @@
 **gaussianx modules:** `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
 </div>
 
-This overview links to the **five dedicated 1-to-1 figure-by-figure and table-by-table LCGS reproduction pages** (**47 / 47 numerical figures + 3 / 3 numerical tables = 50 / 50 reproduced 1-to-1**) and collects three independent **cross-paper diagnostic suites** verifying `GaussianSum`, `GaussianMixture`, `SymmetryProjectedState`, and `BosonKet` AD-TDVP directly against exact Fock-space diagonalization (ED).
+This page links to five 1-to-1 LCGS paper reproductions (**47 / 47 numerical figures + 3 / 3 numerical tables = 50 / 50 reproduced 1-to-1**). Below, three diagnostic suites test `GaussianSum`, `GaussianMixture`, `SymmetryProjectedState`, and `BosonKet` AD-TDVP against exact Fock-space diagonalization (ED).
 
 ---
 
@@ -33,7 +33,7 @@ This overview links to the **five dedicated 1-to-1 figure-by-figure and table-by
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Rodríguez-Guzmán et al. ([1408.2567](https://arxiv.org/abs/1408.2567)) — 8 / 8 figures · 2 / 2 tables:** 2D Hubbard $\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$ symmetry-projected UHF/GHF-FED energies, structure factors, and pairing. [View 1-to-1 comparisons](rodriguez_guzman_2014_fed.md)
+**Rodríguez-Guzmán et al. ([1408.2567](https://arxiv.org/abs/1408.2567)) — 8 / 8 figures · 2 / 2 tables:** Symmetry-projected ($\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$) UHF/GHF-FED energies, structure factors, and pairing on the 2D Hubbard model. [View 1-to-1 comparisons](rodriguez_guzman_2014_fed.md)
 
 </div>
 </div>
@@ -45,7 +45,7 @@ This overview links to the **five dedicated 1-to-1 figure-by-figure and table-by
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)) — 7 / 7 figures:** SIAM & symmetric 2CK impurity LCGS variance extrapolation, Kondo cloud collapse, and exact SWAP Rényi-2 entropy. [View 1-to-1 comparisons](boutin_bauer_2021_impurity.md)
+**Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)) — 7 / 7 figures:** LCGS variance extrapolation, Kondo cloud collapse, and exact SWAP Rényi-2 entropy for SIAM and symmetric 2CK impurities. [View 1-to-1 comparisons](boutin_bauer_2021_impurity.md)
 
 </div>
 </div>
@@ -69,7 +69,7 @@ This overview links to the **five dedicated 1-to-1 figure-by-figure and table-by
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Tosca, Carnazza, Giacomelli & Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) — 6 / 6 figures:** Wigner phase-space Variational Multi-Gaussian (VMG) Lindblad AD-TDVP for Kerr cats, nonlocal rings, and 2D Bose–Hubbard criticality. [View 1-to-1 comparisons](tosca_2025_vmg.md)
+**Tosca, Carnazza, Giacomelli & Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) — 6 / 6 figures:** Variational Multi-Gaussian (VMG) Lindblad AD-TDVP in Wigner phase space for Kerr cats, nonlocal rings, and 2D Bose–Hubbard criticality. [View 1-to-1 comparisons](tosca_2025_vmg.md)
 
 </div>
 </div>
@@ -91,7 +91,7 @@ This overview links to the **five dedicated 1-to-1 figure-by-figure and table-by
 
 ## Cross-Paper Diagnostics Against Exact Fock Diagonalization
 
-The three standalone figures below test `gaussianx`'s shared LCGS solvers directly against exact Fock-space diagonalization (ED) rather than individual published plots (see the five dedicated pages above for strict 1-to-1 side-by-side comparisons with every published figure).
+The three figures below test the shared `gaussianx` LCGS solvers directly against exact Fock-space diagonalization (ED). For 1-to-1 comparisons against individual published figures, see the five paper pages above.
 
 ### 1. Fermionic Superpositions, Exact Variance, and Repulsive 2D Hubbard
 
@@ -108,9 +108,9 @@ The three standalone figures below test `gaussianx`'s shared LCGS solvers direct
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-- **Setup:** (a) Half-filled periodic 1D spinless $t\text{--}V$ chains ($L = 8, 10$; $V/t = 1.5, 2.5$) with `SlaterKet` superpositions ($M = 1\text{–}8$) grown via `greedy_fed` + `varpro` and zero-Fock-basis `energy_variance`; (b) canonical finite-temperature `GaussianMixture` free energies $F_{\mathrm{vN}}(T)$ and $F_2(T)$ ($L = 8, V/t = 1.5$); (c, d) half-filled periodic $2\times 4$ and $4\times 4$ repulsive 2D Hubbard clusters ($U/t = 4, 8$) comparing unprojected and $\hat{P}_{\mathbf{k}=0}$ `project_translation` VAP `SpinSlater` superpositions.
-- **Verification:** On $L = 8, V/t = 2.5$, increasing $M = 1 \to 8$ lowers per-site energy error from $9.98\times 10^{-3}\,t$ to $1.40\times 10^{-6}\,t$ and variance from $4.85\times 10^{-2}\,t^2$ to $1.27\times 10^{-5}\,t^2$. Every canonical mixture obeys $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$. On $2\times 4$ Hubbard ($U/t = 4$), $\hat{P}_{\mathbf{k}=0}$ VAP ($M = 8$) recovers $94.8\%$ of the correlation energy; on $4\times 4$, GPU full-symmetry projection ($T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$, $|G| = 256$, $M = 16$) reaches $92.65\%$ at $U/t = 4$ and $77.27\%$ at $U/t = 8$.
-- **Scope & limits:** Fixed mixture rank $M = 8$ caps high-temperature entropy at $S(\rho) \le \ln M$ for $T/t \gtrsim 1.5$. Full $\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$ UHF/GHF-FED benchmarks up to $6\times 6$ appear on [Rodríguez-Guzmán et al. (1408.2567)](rodriguez_guzman_2014_fed.md), and 2D $t\text{--}V$ Krylov / `iGasampling` / `rGasampling` benchmarks appear on [Cruz, Cirac & Wild (2611.19313)](cruz_2026_beyond_mf.md).
+- **Setup:** Panel (a) tests half-filled periodic 1D spinless $t\text{--}V$ chains ($L = 8, 10$; $V/t = 1.5, 2.5$). We grow `SlaterKet` superpositions of rank $M = 1\text{–}8$ with `greedy_fed` + `varpro` and evaluate `energy_variance` without a Fock basis. Panel (b) computes canonical free energies $F_{\mathrm{vN}}(T)$ and $F_2(T)$ from `GaussianMixture` at $L = 8, V/t = 1.5$. Panels (c, d) compare unprojected and $\hat{P}_{\mathbf{k}=0}$ translation-projected (`project_translation`) VAP `SpinSlater` superpositions on half-filled periodic $2\times 4$ and $4\times 4$ repulsive 2D Hubbard clusters ($U/t = 4, 8$).
+- **Verification:** On $L = 8, V/t = 2.5$, raising the rank from $M = 1$ to $8$ cuts the per-site energy error from $9.98\times 10^{-3}\,t$ to $1.40\times 10^{-6}\,t$. The energy variance drops from $4.85\times 10^{-2}\,t^2$ to $1.27\times 10^{-5}\,t^2$. Every canonical mixture satisfies $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$. On the $2\times 4$ Hubbard cluster ($U/t = 4$), $\hat{P}_{\mathbf{k}=0}$ VAP at $M = 8$ recovers $94.8\%$ of the correlation energy. On $4\times 4$, GPU full-symmetry projection ($T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$, $|G| = 256$, $M = 16$) recovers $92.65\%$ at $U/t = 4$ and $77.27\%$ at $U/t = 8$.
+- **Scope & limits:** A fixed rank $M = 8$ caps the mixture entropy at $S(\rho) \le \ln M$ for $T/t \gtrsim 1.5$. Full $\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$ UHF/GHF-FED benchmarks up to $6\times 6$ appear on [Rodríguez-Guzmán et al. (1408.2567)](rodriguez_guzman_2014_fed.md). For 2D $t\text{--}V$ Krylov, `iGasampling`, and `rGasampling` benchmarks, see [Cruz, Cirac & Wild (2611.19313)](cruz_2026_beyond_mf.md).
 
 </div>
 </div>
@@ -130,9 +130,9 @@ The three standalone figures below test `gaussianx`'s shared LCGS solvers direct
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-- **Setup:** Benchmarks `minimize_gaussian_sum(..., strategy="boutin_bauer")`, division-free `fermion_spin_exchange_word`, and two-copy SWAP `gaussian_sum_renyi2_entropy` on particle–hole symmetric SIAM ($L = 16, U/\Gamma \in \{5, 10, 20\}$), symmetric 2CK ($2L = 16, M = 12, g \in [0.25, 1.5]$), and exact 6-site Fock ED ($\dim = 400$).
-- **Verification:** On $L = 16$ SIAM ($U/\Gamma = 5, M = 8$), `boutin_bauer` reaches $\delta_H^2 = 5.89\times 10^{-6}$ ($95\times$ below `greedy_fed` + `varpro`) and $\Sigma(L-1) = 3.67\times 10^{-7}$; impurity Rényi-2 entropy $S_{\mathrm{imp}}(1)$ rises monotonically toward $\ln 2$ ($0.3935 \to 0.5352 \to 0.6151$ nats). On 6-site ED, energy error reaches $2.98\times 10^{-7}$ (SIAM, $M = 12$) and $5.49\times 10^{-6}$ (2CK, $M = 16$). Symmetric 2CK uniform spin correlation $K_U(r)$ reverses sign across $g^* \approx 0.70$ at every tested bath size ($2L = 16, 60, 100$).
-- **Scope & limits:** Complete 1-to-1 reproductions of all 7 figures of Boutin & Bauer (including DMRG baselines, Kondo cloud collapse, and finite-size scaling) appear on [Boutin & Bauer (2105.01088)](boutin_bauer_2021_impurity.md).
+- **Setup:** We test `minimize_gaussian_sum(..., strategy="boutin_bauer")`, the division-free `fermion_spin_exchange_word`, and the two-copy SWAP entropy `gaussian_sum_renyi2_entropy`. Test systems are the particle–hole symmetric SIAM ($L = 16, U/\Gamma \in \{5, 10, 20\}$), the symmetric 2CK model ($2L = 16, M = 12, g \in [0.25, 1.5]$), and exact 6-site Fock ED ($\dim = 400$).
+- **Verification:** On the $L = 16$ SIAM ($U/\Gamma = 5, M = 8$), `boutin_bauer` reaches variance $\delta_H^2 = 5.89\times 10^{-6}$ ($95\times$ lower than `greedy_fed` + `varpro`) and screening residual $\Sigma(L-1) = 3.67\times 10^{-7}$. The impurity Rényi-2 entropy $S_{\mathrm{imp}}(1)$ rises toward $\ln 2$ across the three couplings ($0.3935 \to 0.5352 \to 0.6151$ nats). Against 6-site ED, the energy error drops to $2.98\times 10^{-7}$ for SIAM ($M = 12$) and $5.49\times 10^{-6}$ for 2CK ($M = 16$). In the symmetric 2CK model, the uniform spin correlation $K_U(r)$ changes sign near $g^* \approx 0.70$ at every tested bath size ($2L = 16, 60, 100$).
+- **Scope & limits:** All 7 reproduced figures of Boutin & Bauer—including DMRG baselines, Kondo cloud collapse, and finite-size scaling—appear on [Boutin & Bauer (2105.01088)](boutin_bauer_2021_impurity.md).
 
 </div>
 </div>
@@ -152,9 +152,9 @@ The three standalone figures below test `gaussianx`'s shared LCGS solvers direct
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-- **Setup:** Closed-system AD-TDVP (`driver.RealTime(..., integrator="gl4")`) on coherent and squeezed `BosonKet` superpositions (`GaussianSum`) with strictly skew-symmetric Tikhonov Kähler regularization ($\mathrm{d}E/\mathrm{d}t \equiv 0$) for a single-mode Kerr revival ($\alpha_0 = 1.2, K = 0.5, t \in [0, 4\pi]$, ED $n_{\max} = 30$) and a two-mode Bose–Hubbard dimer ($J = 1, U = 0.8, Jt \in [0, 10]$, ED $n_{\max} = 12$).
-- **Verification:** For the Kerr oscillator, $M = 6$ coherent branches track collapse, the $t = 2\pi$ cat state, and the $t = 4\pi$ revival with $\min F(t) = 0.99949$ and GL4 energy drift $7.38\times 10^{-10}$ (vs. $M = 1$ $\min F = 0.00396$). For the Bose–Hubbard dimer, $M = 4$ squeezed branches reach $\min F = 0.90694$ (symplectic purity defect $5.55\times 10^{-16}$) and $M = 8$ coherent branches reach $\min F = 0.93701$.
-- **Scope & limits:** Regularization $\lambda_{\mathrm{reg}} = 10^{-6}$ avoids singular metric inversions when branches coalesce at the cost of a small long-time dimer phase bias that decreases monotonically with $M$. Complete 1-to-1 bosonic phase-space qubit and open-system Lindblad VMG reproductions appear on [Bourassa et al. (2103.05530)](bourassa_2021_bosonic.md) and [Tosca et al. (2507.14076)](tosca_2025_vmg.md).
+- **Setup:** We run closed-system AD-TDVP (`driver.RealTime(..., integrator="gl4")`) on coherent and squeezed `BosonKet` superpositions (`GaussianSum`). Skew-symmetric Tikhonov Kähler regularization preserves energy identically ($\mathrm{d}E/\mathrm{d}t \equiv 0$). Benchmarks cover a single-mode Kerr revival ($\alpha_0 = 1.2, K = 0.5, t \in [0, 4\pi]$, ED $n_{\max} = 30$) and a two-mode Bose–Hubbard dimer ($J = 1, U = 0.8, Jt \in [0, 10]$, ED $n_{\max} = 12$).
+- **Verification:** In the Kerr oscillator, $M = 6$ coherent branches track the collapse, the $t = 2\pi$ cat state, and the $t = 4\pi$ revival. Minimum fidelity is $\min F(t) = 0.99949$ (vs. $\min F = 0.00396$ at $M = 1$), with GL4 energy drift $7.38\times 10^{-10}$. In the Bose–Hubbard dimer, $M = 4$ squeezed branches reach $\min F = 0.90694$ with symplectic purity defect $5.55\times 10^{-16}$. At $M = 8$, coherent branches reach $\min F = 0.93701$.
+- **Scope & limits:** Regularization at $\lambda_{\mathrm{reg}} = 10^{-6}$ prevents singular metric inversions when branches coalesce. This adds a small long-time phase bias in the dimer that shrinks as $M$ grows. Full 1-to-1 reproductions of bosonic phase-space qubits and open-system Lindblad VMG appear on [Bourassa et al. (2103.05530)](bourassa_2021_bosonic.md) and [Tosca et al. (2507.14076)](tosca_2025_vmg.md).
 
 </div>
 </div>

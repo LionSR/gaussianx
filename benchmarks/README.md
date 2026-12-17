@@ -1,12 +1,12 @@
 # Reproducing the papers
 
-This directory reproduces calculations across 15 benchmark families covering non-Gaussian variational dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein models, Gaussian foundations, and multi-Gaussian states.
+This folder reproduces 32 papers across 16 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein models, Gaussian foundations, multi-Gaussian states, and Fermi–Hubbard models.
 
-- **Setup:** Use Python 3.12 or newer and `uv pip install -e '.[benchmarks]'` at the repository root. The core library requires JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec; figure-digitization scripts (`digitize.py`) additionally require `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
-- **Comparison scope:** Each table row distinguishes direct comparisons against published data from calculations evaluated at published parameters. Small residuals certify local stationarity within the chosen variational family.
-- **Independent external benchmark:** [fixed-sector Hubbard trial states and a reconstruction of six NeuralHubbard measurements](hubbard/README.md).
-- **Cross-system reuse:** [Study A (Holstein), Study B (spins & cross-statistics), and three independent comparisons](reuse/README.md) ([Study A](reuse/study_a_holstein.pdf), [Study B](reuse/study_b_spins.pdf), [Comparisons](reuse/comparisons.pdf)).
-- **Component checks:** [moving conditional displacement](moving_frame/README.md), [Fermix versus PFAPACK](pfaffian/README.md), and [lrux local determinant and Pfaffian updates](pfaffian/UPDATES.md) validate individual library primitives.
+- **Setup:** Use Python 3.12+ and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
+- **Scope:** Each row separates direct checks against published data from runs at published parameters. A small residual shows local stationarity, not a global optimum.
+- **External benchmark:** [fixed-sector Hubbard trial states and six NeuralHubbard measurements](hubbard/README.md).
+- **Cross-system reuse:** [Study A (Holstein), Study B (spins & cross-statistics), and three comparisons](reuse/README.md) ([Study A](reuse/study_a_holstein.pdf), [Study B](reuse/study_b_spins.pdf), [Comparisons](reuse/comparisons.pdf)).
+- **Component checks:** [moving conditional displacement](moving_frame/README.md), [Fermix vs. PFAPACK](pfaffian/README.md), and [lrux local determinant and Pfaffian updates](pfaffian/UPDATES.md).
 
 ## Shi, Demler & Cirac, [non-Gaussian states](https://arxiv.org/abs/1707.05902v1)
 
@@ -35,7 +35,7 @@ This directory reproduces calculations across 15 benchmark families covering non
 | 1, S1–S2 | [48-site modes, exchange and couplings](ions/README.md), [panels](ions/free.pdf) | Diagnostic conventions are shown separately; the literal Eq. (S13) frequencies differ in scale from the plotted frequency axis. |
 | 2, S3 | [Paired Jordan–Wigner strings by one Pfaffian](ions/README.md#jordanwigner-strings-in-paired-states); [optimized Slater and paired states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv) | The stiff chain at strong coupling agrees within one pixel. At $F_z\le2.8$, our energy lies below both published curves. The soft chain lies $0.03$ above the published NGS energy (cause unidentified). Phase boundaries are located via single crossings at $N=24$, $48$, and $96$ (4.62 and 2.68 versus the quoted 4.5 and 2.6), stopping at $N=96$ (a 400-site scan remains open). |
 | 3, S4–S5 | [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf) | Three of four printed DMRG phonon numbers match; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) differ. DMRG reference values are quoted directly from the paper. |
-| S6 | — | Domain-wall widths and their finite-size scaling lie outside the current benchmark set. |
+| S6 | [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu = 1/2$)](ions/compute_figS6_and_fig2.py) ([CSV](ions/s6_domain_wall.csv), [Fig. S6](ions/figS6_2108_domain_wall.pdf)) | Reports both literal $W_{z,\mathrm{S46}}$ and $\sqrt{W_{z,\mathrm{S46}}}$ up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at $F_z = 8$). Reaching $N = 400$ needs nested Pfaffian updates below $O(N^5)$. |
 
 ## Guaita et al., [Gaussian TDVP for the Bose–Hubbard model](https://arxiv.org/abs/1907.04837)
 
@@ -129,4 +129,4 @@ This directory reproduces calculations across 15 benchmark families covering non
 
 ## Scaling and open work
 
-For $N$ lattice sites, periodic single-cell and folded updates require $O(N\log N)$ work and $O(N)$ storage, the dense real-space calculation requires $O(N^3)$ work per iteration, and the all-interval ion string calculation requires $O(N^5)$ work. These are asymptotic algorithmic complexities. Scaling the ion scan to 400 sites requires nested Pfaffian updates to lower the $O(N^5)$ complexity. The [open Ising cross-check](ising/README.md) is a standalone benchmark outside the papers listed above.
+For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time and $O(N)$ memory. Dense real-space steps take $O(N^3)$ time per iteration. All-interval ion string sweeps take $O(N^5)$ time; reaching $N = 400$ needs nested Pfaffian updates. The [open Ising check](ising/README.md) is a standalone benchmark outside the papers above.
