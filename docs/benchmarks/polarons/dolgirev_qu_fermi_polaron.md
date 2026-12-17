@@ -4,6 +4,8 @@
 **Papers:** P. E. Dolgirev, Y.-F. Qu, M. B. Zvonarev, T. Shi & E. Demler, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, Phys. Rev. X **11**, 041015 (2021), [arXiv:2008.02416](https://arxiv.org/abs/2008.02416); Y.-F. Qu, P. E. Dolgirev, E. Demler & T. Shi, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998).
 
 **gaussianx modules:** `gaussianx.models.fermi_polaron` (`FermiPolaron1D`, `FermiPolaron2DRadial`, `FermiPolaron2DCartesian`), `gaussianx.gaussian.fermions`, `gaussianx.observable.spectra` · **Benchmark scripts:** [benchmarks/fermi_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/fermi_polaron)
+
+**Compute:** Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
 </div>
 
 ## Coverage Summary

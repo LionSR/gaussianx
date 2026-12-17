@@ -1,0 +1,10 @@
+{
+  "hardware": "Apple M1 Ultra",
+  "backend": "cpu",
+  "table5_conjecture1_s": 20.11,
+  "table6_conjecture2_s": 49.58,
+  "notebook_cop_and_traces_s": 16.44,
+  "compute_total_s": 86.13,
+  "plotting_and_crops_s": 8.15,
+  "wall_total_s": 94.28
+}

@@ -4,6 +4,8 @@
 **Paper:** J. E. Bourassa, N. Quesada, I. Tzitrin, A. Száva, T. Isacsson, J. Izaac, K. K. Sabapathy, G. Dauphinais, and I. Dhand, *Fast simulation of bosonic qubits via Gaussian functions in phase space*, PRX Quantum **2**, 040315 (2021), [arXiv:2103.05530](https://arxiv.org/abs/2103.05530).
 
 **gaussianx modules:** `gaussianx.gaussian.wigner` (`wigner_eval`, `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`), `gaussianx.models.wigner_vmg` (`fock_wigner_1mode`) · **Benchmark script:** [reproduce_2103_05530.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2103_05530.py)
+
+**Compute:** Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
 </div>
 
 Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat, and photon-added Fock states have exact or controlled Wigner representations. Each is a linear combination of real- or complex-centered Gaussian functions in phase space. Gaussian completely positive trace-preserving (CPTP) maps and conditional homodyne updates (with per-peak reweighting) act directly on the Gaussian weights, means, and covariances. The same holds for Algorithm 1 rejection sampling and teleported non-Clifford gates. No Fock-space cutoff is needed. Below, `gaussianx.gaussian.wigner` reproduces every numerical figure and table of [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) 1-to-1, with data cached in `benchmarks/lcgs_boson/data_2103/`.

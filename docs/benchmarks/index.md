@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 33-Paper Coverage Rollup
+## Master 35-Paper Coverage Rollup
 
-**Grand total across all 33 papers:** **314** published items · **249 / 249** numerical figures + **9 / 9** numerical tables (**258 / 258 = 100%** reproduced 1-to-1) · **56** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 35 papers:** **330** published items · **251 / 251** numerical figures + **15 / 15** numerical tables (**266 / 266 = 100%** reproduced 1-to-1) · **64** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -80,6 +80,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [2110.03227](https://arxiv.org/abs/2110.03227) | Mei et al. (2022) | 13 | 9 | 0 | 4 | **9 / 9 figs** | [View](electron_phonon/mei_2022_rabi_hubbard.md) |
 | [1907.04837](https://arxiv.org/abs/1907.04837) | Guaita et al. (2019) | 13 | 10 | 0 | 3 | **10 / 10 figs** | [View](bosonic_geometry/guaita_2019_bose_hubbard.md) |
 | [2004.01015](https://arxiv.org/abs/2004.01015) | Hackl et al. (2020) | 11 | 1 | 0 | 10 | **1 / 1 fig** | [View](bosonic_geometry/hackl_2020_geometry.md) |
+| [2009.11884](https://arxiv.org/abs/2009.11884) | Windt, Jahn, Eisert & Hackl (2021) | 9 | 0 | 2 | 7 | **2 / 2 tabs** | [View](bosonic_geometry/windt_2021_gaussian_opt.md) |
 | [2010.15518](https://arxiv.org/abs/2010.15518) | Hackl & Bianchi (2021) | 2 | 0 | 0 | 2 | **Pure theory (0 / 0)** | [View](bosonic_geometry/foundations_u3.md) |
 | [2409.11628](https://arxiv.org/abs/2409.11628) | Guaita, Hackl & Quella (2024) | 10 | 3 | 0 | 7 | **3 / 3 figs** | [View](bosonic_geometry/foundations_u3.md) |
 | [2204.02923](https://arxiv.org/abs/2204.02923) | Schindler et al. (2022) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](spin_glasses/schindler_2022_qsk.md) |
@@ -104,7 +105,8 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| **Total** | **33 papers** | **314** | **249** | **9** | **56** | **258 / 258 (100%)** | — |
+| [1205.5113](https://arxiv.org/abs/1205.5113) | Kraus & Osborne (2013) | 7 | 2 | 4 | 1 | **2 / 2 figs · 4 / 4 tabs** | [View](fermi_hubbard/kraus_osborne_2012_dispersion.md) |
+| **Total** | **35 papers** | **330** | **251** | **15** | **64** | **266 / 266 (100%)** | — |
 
 ---
 
@@ -125,6 +127,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 |---|---|---|
 | Guaita et al. ([1907.04837](https://arxiv.org/abs/1907.04837)) | 1D–3D Bose–Hubbard Bloch Gaussian TDVP, Higgs and Goldstone spectra, Beliaev damping | [View comparisons](bosonic_geometry/guaita_2019_bose_hubbard.md) |
 | Hackl et al. ([2004.01015](https://arxiv.org/abs/2004.01015)) | Non-Kähler Lagrangian, McLachlan, energy-constrained, and Kählerized TDVP | [View comparisons](bosonic_geometry/hackl_2020_geometry.md) |
+| Windt, Jahn, Eisert & Hackl ([2009.11884](https://arxiv.org/abs/2009.11884)) | Lie-group Riemannian optimization on $\mathrm{Sp}(2N)$ & $\mathrm{O}(2N)$ purifications: Klein–Gordon & critical Ising EoP (Tables V–VI), exact Fock Conjecture 1, and CoP | [View comparisons](bosonic_geometry/windt_2021_gaussian_opt.md) |
 | Hackl–Bianchi ([2010.15518](https://arxiv.org/abs/2010.15518)), Guaita–Hackl–Quella ([2409.11628](https://arxiv.org/abs/2409.11628)) | Kähler Schmidt bipartitions, exact $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ lifts, $U_3$ filter, two-impurity Kondo | [View comparisons](bosonic_geometry/foundations_u3.md) |
 
 ## Spin glasses and generalized coherent states
@@ -171,3 +174,4 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | Paper | System and variational method | Page |
 |---|---|---|
 | Kraus & Cirac ([1005.5284](https://arxiv.org/abs/1005.5284)), Kraus, Lewenstein & Cirac ([1305.4577](https://arxiv.org/abs/1305.4577)), Kraus & Osborne ([1206.3102](https://arxiv.org/abs/1206.3102)) | $10\times 10$ 2D Hubbard gHFT (homogeneous, thermal, harmonic trap, BEC–BCS ramps), beyond-Gaussian `QuartetGaussian` ($\mathrm{FSBS}_4$) breaking the repulsive gHFT no-pairing barrier ($\mathcal{M} > 1$), and mixed-state Lindblad TDVP under spin-flip decoherence | [View comparisons](fermi_hubbard/kraus_hubbard.md) |
+| Kraus & Osborne ([1205.5113](https://arxiv.org/abs/1205.5113)) | $31\times 31$ 2D Hubbard gHFT dispersion relations ($\mathfrak{so}(8)$ per-$\mathbf{k}$ channels) and exact $\mathcal{O}(N)$ Woodbury generalized RPA (gapless Anderson–Bogoliubov sound and Néel AFM magnons, verified against `observable.tangent.linearize`) | [View comparisons](fermi_hubbard/kraus_osborne_2012_dispersion.md) |

@@ -7,7 +7,7 @@
 
 **Coverage (`arXiv:2110.03227`):** **13** total items (Main Figs. 1–3, SM Figs. S1–S10; 0 tables) · **9 / 9** numerical/theoretical figures reproduced 1-to-1 · **4** non-numerical/experimental-calibration figures excluded (`Fig. 1`, `SM Figs. S1, S3, S4`).
 
-**Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`): `--suite supplement` (SM Figs. S2, S5–S8 + Fig. 3(f), up to $N = 24$ NGSMPS and $D = 234{,}256$ exact Fock) `650.0 s`; $N = 16$ zero-cutoff TD-NGSMPS `66.8 s` ($\chi = 16, g/2\pi = 1\,\mathrm{kHz}$) and `174.5 s` ($\chi = 24, g/2\pi = 6\,\mathrm{kHz}$); `--suite plot` (all 9 PDFs + 240-DPI WebPs from cached CSVs) `14.7 s`.
+**Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, float64, `gaussianx[tn]`): `--suite supplement` (SM Figs. S2, S5–S8 + Fig. 3(f), up to $N = 24$ NGSMPS and $D = 234{,}256$ exact Fock) `650.0 s`; $400\,\mu\mathrm{s}$ real-time dynamics `5.3–11.8 s` ($N = 2, 4$ TD-NGSMPS), `66.8 s` ($N = 16, \chi = 16, g/2\pi = 1\,\mathrm{kHz}$), and `174.5 s` ($N = 16, \chi = 24, g/2\pi = 6\,\mathrm{kHz}$); `--suite plot` (all 9 PDFs + 240-DPI WebPs from cached CSVs) `14.7 s`.
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:2110.03227 (9 / 9 numerical figures reproduced)"
