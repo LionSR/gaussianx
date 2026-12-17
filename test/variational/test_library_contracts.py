@@ -26,13 +26,14 @@ FORBIDDEN_TOP_LEVEL = {
     "quspin",
 }
 LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
-LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn"}
+LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
-LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn"}
-DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn"}
+LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
+DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn", "ed"}
 FOCK_FORBIDDEN = {"driver", "observable", "models", "tn", "ed"}
-OBSERVABLE_FORBIDDEN = {"models", "tn"}
-TN_FORBIDDEN = {"driver", "models", "observable"}
+OBSERVABLE_FORBIDDEN = {"models", "tn", "ed"}
+TN_FORBIDDEN = {"driver", "models", "observable", "ed"}
+ED_FORBIDDEN = {"driver", "observable", "models", "tn"}
 
 
 def _imported_gaussianx_subpackages(tree: ast.AST, module_parts: tuple[str, ...], *, top_level_only: bool) -> set[str]:
@@ -124,6 +125,13 @@ def test_strict_dag_and_forbidden_imports():
                 violations.append(f"{rel} (tn): forbidden import {sorted(bad)}")
         elif "tn" in all_imports:
             violations.append(f"{rel} (core): forbidden import of optional leaf package ['tn']")
+
+        if subpkg == "ed":
+            bad = all_imports & ED_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (ed): forbidden import {sorted(bad)}")
+        elif "ed" in all_imports:
+            violations.append(f"{rel} (core): forbidden import of optional leaf package ['ed']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
 
