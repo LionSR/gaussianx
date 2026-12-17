@@ -39,15 +39,7 @@ from . import bosons, fermions, overlap, pfaffian
 
 def _sigma(n_modes: int, dtype) -> Array:
     r"""Standard symplectic / complex-structure matrix $J_0 = \sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$."""
-    eye = jnp.eye(n_modes, dtype=dtype)
-    zero = jnp.zeros((n_modes, n_modes), dtype=dtype)
-    return jnp.block([[zero, eye], [-eye, zero]])
-
-
-def _sigma_vec(v: Array) -> Array:
-    r"""Apply $\sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$ to a vector along its last axis."""
-    x, p = jnp.split(v, 2, axis=-1)
-    return jnp.concatenate((p, -x), axis=-1)
+    return bosons._apply_sigma(jnp.eye(2 * n_modes, dtype=dtype))
 
 
 def _symplectic_inv(M: Array) -> Array:
@@ -123,12 +115,8 @@ def restrict_boson_covariance(
     Gaussian state $\rho_A = \operatorname{Tr}_B |J, z\rangle\langle J, z|$ has moments
     $(\Delta_A, \Gamma_A)$ given by the $(x_A, p_A)$ subblocks. Leading batch axes are preserved.
     """
-    n_modes = Gamma_b.shape[-1] // 2
-    idx = jnp.asarray(sites, dtype=jnp.int32)
-    idx2 = jnp.concatenate((idx, idx + n_modes))
-    Delta_A = Delta_R[..., idx2]
-    Gamma_A = Gamma_b[..., idx2, :][..., :, idx2]
-    return Delta_A, Gamma_A
+    idx2 = bosons._blocked_indices(Gamma_b.shape[-1] // 2, sites)
+    return Delta_R[..., idx2], Gamma_b[..., idx2, :][..., :, idx2]
 
 
 def restrict_fermion_covariance(
@@ -140,10 +128,7 @@ def restrict_fermion_covariance(
     Extracts the blocked $(c_A, c_A^\dagger)$ submatrix of shape `(..., 2*|A|, 2*|A|)`
     (`arXiv:2010.15518`, Propositions 12–13). Leading batch axes are preserved.
     """
-    n_modes = Gamma_f.shape[-1] // 2
-    idx = jnp.asarray(sites, dtype=jnp.int32)
-    idx2 = jnp.concatenate((idx, idx + n_modes))
-    return Gamma_f[..., idx2, :][..., :, idx2]
+    return bosons._slice_blocked_matrix(Gamma_f, sites)
 
 
 def restrict_majorana_covariance(
@@ -151,10 +136,7 @@ def restrict_majorana_covariance(
     sites: tuple[int, ...] | list[int] | Array,
 ) -> Array:
     r"""Restrict real skew-symmetric Majorana covariance $\Gamma_m$ to subsystem `sites`."""
-    n_modes = Gamma_m.shape[-1] // 2
-    idx = jnp.asarray(sites, dtype=jnp.int32)
-    idx2 = jnp.concatenate((idx, idx + n_modes))
-    return Gamma_m[..., idx2, :][..., :, idx2]
+    return bosons._slice_blocked_matrix(Gamma_m, sites)
 
 
 def williamson_decomposition(Gamma_b: Array) -> tuple[Array, Array]:
@@ -269,11 +251,11 @@ def boson_schmidt_spectrum(Gamma_A: Array) -> BosonSchmidtSpectrum:
 
     occ = jnp.maximum(0.5 * (nu - 1.0), 0.0)
     q = jnp.maximum((nu - 1.0) / (nu + 1.0), 0.0)
-    r = 0.5 * jnp.log(nu + jnp.sqrt(jnp.maximum(nu * nu - 1.0, 0.0)))
+    nu_ge1 = jnp.maximum(nu, 1.0)
+    r = 0.5 * jnp.arccosh(nu_ge1)
 
-    safe_occ = jnp.where(occ == 0.0, 1.0, occ)
-    s1 = jnp.sum(jnp.log1p(occ) + occ * jnp.log1p(1.0 / safe_occ), axis=-1)
-    s2 = jnp.sum(jnp.log(jnp.maximum(nu, 1.0)), axis=-1)
+    s1 = jnp.sum(bosons.mode_entropy_from_nu(nu_ge1, tol=tol), axis=-1)
+    s2 = jnp.sum(jnp.log(nu_ge1), axis=-1)
     return BosonSchmidtSpectrum(
         symplectic_eigenvalues=nu,
         squeezing_parameters=r,
@@ -303,12 +285,10 @@ def fermion_schmidt_spectrum(Gamma_A: Array) -> FermionSchmidtSpectrum:
     mu = jnp.clip(1.0 - 2.0 * p, 0.0, 1.0)
     r = jnp.arcsin(jnp.sqrt(p))
 
-    safe_p = jnp.where(p == 0.0, 1.0, p)
     one_m_p = 1.0 - p
-    safe_1mp = jnp.where(one_m_p == 0.0, 1.0, one_m_p)
     s1 = -jnp.sum(
-        jnp.where(p == 0.0, 0.0, p * jnp.log(safe_p))
-        + jnp.where(one_m_p == 0.0, 0.0, one_m_p * jnp.log(safe_1mp)),
+        jax.scipy.special.xlogy(p, jnp.where(p == 0.0, 1.0, p))
+        + jax.scipy.special.xlogy(one_m_p, jnp.where(one_m_p == 0.0, 1.0, one_m_p)),
         axis=-1,
     )
     s2 = -jnp.sum(jnp.log(p * p + one_m_p * one_m_p), axis=-1)
@@ -514,7 +494,7 @@ def metaplectic_compose(g1: MetaplecticElement, g2: MetaplecticElement) -> Metap
     M12 = g1.M @ g2.M
     M1_d2 = g1.M @ g2.d
     d12 = g1.d + M1_d2
-    weyl_angle = -0.25 * jnp.dot(g1.d, _sigma_vec(M1_d2))
+    weyl_angle = -0.25 * jnp.dot(g1.d, bosons._apply_sigma(M1_d2, axis=-1))
     eta = boson_cocycle(g1.M, g2.M)
     phase12 = g1.phase * g2.phase * jnp.exp(1j * (weyl_angle - 0.5 * eta))
     phase12 = phase12 / jnp.abs(phase12)
@@ -569,7 +549,7 @@ def metaplectic_from_generator(
     A_aug = jnp.zeros((n2 + 2, n2 + 2), dtype=rdtype)
     A_aug = A_aug.at[0, 1 : n2 + 1].set(d_l)
     A_aug = A_aug.at[1 : n2 + 1, 1 : n2 + 1].set(K)
-    A_aug = A_aug.at[1 : n2 + 1, n2 + 1].set(2.0 * _sigma_vec(d_l))
+    A_aug = A_aug.at[1 : n2 + 1, n2 + 1].set(2.0 * bosons._apply_sigma(d_l, axis=-1))
     # Choose number of squarings k so ||(t / 2^k) K||_F <= 0.25 (strictly on identity sheet
     # and well inside Padé accuracy radius of jax.scipy.linalg.expm).
     if n_steps is not None:
@@ -737,8 +717,7 @@ class SpinGroupElement:
 
     def majorana_covariance(self) -> Array:
         r"""Majorana covariance $\Gamma_m = M (-\sigma) M^{\mathsf{T}}$ of $U |0\rangle$."""
-        n = self.n_modes
-        return self.M @ (-_sigma(n, self.M.dtype)) @ self.M.T
+        return self.M @ (-bosons._apply_sigma(jnp.eye(self.M.shape[-1], dtype=self.M.dtype))) @ self.M.T
 
     def nambu_covariance(self) -> Array:
         r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$ of $U |0\rangle$."""

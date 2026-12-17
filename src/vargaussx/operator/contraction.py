@@ -10,7 +10,6 @@ transition matrix elements $\langle a | \hat{O} | b \rangle$ for `GaussianSum`,
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import permutations as _itertools_permutations
 from typing import Any
 
 import jax
@@ -30,6 +29,7 @@ from ..vqs.gaussian_sum import (
     _extract_boson_moments,
     _normalize_boson_ket,
     _normalize_symmetry_weights,
+    _pairwise_batched,
     _pairwise_map,
     project_symmetry,
 )
@@ -98,21 +98,6 @@ def pull_back(
 # ---------------------------------------------------------------------------
 
 
-def _boson_2pt_N(Delta_ab: Array, Gamma_ab: Array) -> Array:
-    r"""Complex bosonic transition 1-RDM $N_{ij} = \langle a | b_i^\dagger b_j | b \rangle / S_{ab}$."""
-    dx, dp = jnp.split(Delta_ab, 2, axis=-1)
-    n_modes = dx.shape[-1]
-    gxx = Gamma_ab[..., :n_modes, :n_modes]
-    gxp = Gamma_ab[..., :n_modes, n_modes:]
-    gpx = Gamma_ab[..., n_modes:, :n_modes]
-    gpp = Gamma_ab[..., n_modes:, n_modes:]
-    beta = 0.5 * (dx + 1j * dp)
-    beta_bar = 0.5 * (dx - 1j * dp)
-    eye = jnp.eye(n_modes, dtype=Delta_ab.dtype)
-    g_bdb = 0.25 * (gxx + gpp + 1j * (gxp - gpx) - 2.0 * eye)
-    return beta_bar[..., :, None] * beta[..., None, :] + g_bdb
-
-
 def _boson_transition_moments_pair(branch_a: Any, branch_b: Any) -> tuple[Array, Array, Array]:
     r"""Compute `(S_ab, Delta_ab, Gamma_ab)` for a bosonic Gaussian branch pair."""
     da, Ga, pa, ca = _extract_boson_moments(branch_a)
@@ -148,7 +133,7 @@ def _contract_boson_word_transition(
         return S_ab * transition.boson_transition_quadratic(Delta_ab, Gamma_ab, word.coeff)
 
     if kind == "boson_hopping":
-        N_mat = _boson_2pt_N(Delta_ab, Gamma_ab)
+        N_mat = transition.boson_transition_1rdm(Delta_ab, Gamma_ab)
         return S_ab * jnp.sum(jnp.asarray(word.coeff) * N_mat)
 
     if kind == "boson_quartic_normal":
@@ -178,11 +163,11 @@ def _slater_density_density_transition(
     val = transition.slater_2body_density(tr, V_arr)
     n_vec = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1)
     v_diag = jnp.diagonal(V_arr, axis1=-2, axis2=-1)
-    val = val + 0.5 * jnp.sum(v_diag * n_vec)
+    val = val + 0.5 * jnp.sum(v_diag * n_vec, axis=-1)
     if offset is not None:
         o = jnp.asarray(offset)
         V_sym = 0.5 * (V_arr + V_arr.mT)
-        val = val + jnp.sum((V_sym @ o) * n_vec) + 0.5 * tr.overlap * jnp.sum(o * (V_arr @ o))
+        val = val + jnp.sum((V_sym @ o) * n_vec, axis=-1) + 0.5 * tr.overlap * jnp.sum(o * (V_arr @ o))
     return val
 
 
@@ -197,7 +182,7 @@ def _contract_slater_word_transition(tr: transition.SlaterTransition, word: Oper
         return transition.slater_1body(tr, word.coeff)
 
     if kind == "fermion_pairing":
-        return jnp.zeros((), dtype=jnp.result_type(tr.overlap, word.coeff))
+        return jnp.zeros(tr.overlap.shape, dtype=jnp.result_type(tr.overlap, word.coeff))
 
     if kind in ("fermion_nambu", "fermion_bdg"):
         h_f = jnp.asarray(word.coeff)
@@ -255,7 +240,7 @@ def _contract_spin_slater_word_transition(
         )
 
     if kind == "fermion_pairing":
-        return jnp.zeros((), dtype=jnp.result_type(S_ab, word.coeff))
+        return jnp.zeros(S_ab.shape, dtype=jnp.result_type(S_ab, word.coeff))
 
     if kind in ("fermion_nambu", "fermion_bdg"):
         h_f = jnp.asarray(word.coeff)
@@ -287,9 +272,9 @@ def _contract_spin_slater_word_transition(
         W_du = 0.5 * (V[:n_sites, n_sites:] + V[n_sites:, :n_sites].mT)
         n_d = jnp.diagonal(tr_dn.rho_weighted, axis1=-2, axis2=-1)
         n_u = jnp.diagonal(tr_up.rho_weighted, axis1=-2, axis2=-1)
-        q_d = n_d if o_d is None else (n_d + o_d * s_dn)
-        q_u = n_u if o_u is None else (n_u + o_u * s_up)
-        val_du = jnp.einsum("i,ij,j->", q_d, W_du, q_u)
+        q_d = n_d if o_d is None else (n_d + o_d * s_dn[..., None])
+        q_u = n_u if o_u is None else (n_u + o_u * s_up[..., None])
+        val_du = jnp.einsum("...i,ij,...j->...", q_d, W_du, q_u)
         return val_dd + val_uu + val_du
 
     if kind == "fermion_spin_exchange":
@@ -305,10 +290,12 @@ def _contract_spin_slater_word_transition(
         n_up = jnp.diagonal(W_up, axis1=-2, axis2=-1)
         val_dd = 0.25 * _slater_density_density_transition(tr_dn, J_sym, None) * s_up
         val_uu = 0.25 * s_dn * _slater_density_density_transition(tr_up, J_sym, None)
-        val_du = -0.25 * jnp.einsum("i,ij,j->", n_dn, J_sym, n_up)
+        val_du = -0.25 * jnp.einsum("...i,ij,...j->...", n_dn, J_sym, n_up)
         j_diag = jnp.diagonal(J_sym, axis1=-2, axis2=-1)
-        val_diag = 0.25 * jnp.sum(j_diag * (n_up * s_dn + n_dn * s_up))
-        val_ff = -0.5 * jnp.sum(J_sym * W_dn * W_up.mT)
+        val_diag = 0.25 * jnp.sum(
+            j_diag * (n_up * s_dn[..., None] + n_dn * s_up[..., None]), axis=-1
+        )
+        val_ff = -0.5 * jnp.sum(J_sym * W_dn * W_up.mT, axis=(-2, -1))
         return val_dd + val_uu + val_du + val_diag + val_ff
 
     raise ValueError(
@@ -412,15 +399,13 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 Delta_ab, Gamma_ab, operator.h_b, d_lin=lin, constant=operator.constant
             )
         if isinstance(operator, BoseHubbard):
-            N_mat = _boson_2pt_N(Delta_ab, Gamma_ab)
-            qdiag = transition.boson_transition_quartic_diag(Delta_ab, Gamma_ab)
+            N_mat, qdiag = transition._boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
             return S_ab, S_ab * (
                 jnp.sum(operator.t * N_mat) + 0.5 * jnp.sum(operator.U * qdiag.n_n_minus_1)
             )
         if isinstance(operator, BosePolaronRecoil):
             H1 = jnp.diag(operator.omega) + operator.V
-            N_mat = _boson_2pt_N(Delta_ab, Gamma_ab)
-            qdiag = transition.boson_transition_quartic_diag(Delta_ab, Gamma_ab)
+            N_mat, qdiag = transition._boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
             E2 = 0.5 * (
                 jnp.sum(operator.W * qdiag.nn)
                 - jnp.sum(jnp.diagonal(operator.W, axis1=-2, axis2=-1) * qdiag.n)
@@ -560,10 +545,12 @@ def hamiltonian_matrix(
 ) -> tuple[Array, Array]:
     r"""Compute the `(M, M)` overlap and operator matrices `(S_mat, H_mat)` for a `GaussianSum`.
 
-    Evaluates all $M \times M$ branch pairs in a single factorization pass via `jax.vmap`
-    (or chunked `jax.lax.map` when `chunk_size` is provided).
+    Evaluates all $M \times M$ branch pairs in a single factorization pass via batched
+    dispatch (for `SlaterKet`/`SpinSlater`, avoiding `vmap` over `lax.cond`) or `jax.vmap`
+    (with optional `chunk_size` chunking).
     """
-    S_mat, H_mat = _pairwise_map(
+    mapper = _pairwise_batched if isinstance(state.branches, (SlaterKet, SpinSlater)) else _pairwise_map
+    S_mat, H_mat = mapper(
         lambda a, b: _overlap_and_matrix_element(operator, a, b),
         state.branches,
         chunk_size=chunk_size,
@@ -583,6 +570,9 @@ def row_matrix_elements(
     enabling $O(M N^3)$ incremental subspace updates during greedy FED growth.
     """
     nb = _normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
+    if isinstance(state.branches, (SlaterKet, SpinSlater)):
+        nb_b = jax.tree.map(lambda x: x[None, ...], nb)
+        return _overlap_and_matrix_element(operator, state.branches, nb_b)
     return jax.vmap(lambda a: _overlap_and_matrix_element(operator, a, nb))(state.branches)
 
 
@@ -611,6 +601,50 @@ def projected_hamiltonian_matrix(
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(branches)))
     w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
     transformed = jax.vmap(lambda b: _apply_symmetry_perms(b, p_arr, spin_flip=spin_flip))(branches)
+
+    if isinstance(branches, (SlaterKet, SpinSlater)):
+        m = state.n_branches
+        q_n = int(w_q.shape[0])
+        idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
+        ia, ib = idx_a.ravel(), idx_b.ravel()
+        total = m * m
+
+        def _eval_chunk(ia_c, ib_c):
+            c_n = ia_c.shape[0]
+            a_c = jax.tree.map(
+                lambda x: jnp.broadcast_to(x[ia_c][:, None, ...], (c_n, q_n, *x.shape[1:])).reshape(
+                    (c_n * q_n, *x.shape[1:])
+                ),
+                branches,
+            )
+            b_c = jax.tree.map(lambda x: x[ib_c].reshape((c_n * q_n, *x.shape[2:])), transformed)
+            sq, hq = _overlap_and_matrix_element(operator, a_c, b_c)
+            return jnp.sum(w_q * sq.reshape((c_n, q_n)), axis=-1), jnp.sum(
+                w_q * hq.reshape((c_n, q_n)), axis=-1
+            )
+
+        if chunk_size is None or int(chunk_size) >= total:
+            s_flat, h_flat = _eval_chunk(ia, ib)
+        else:
+            cs = int(chunk_size)
+            if cs < 1:
+                raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
+            n_chunks = (total + cs - 1) // cs
+            pad = n_chunks * cs - total
+            if pad:
+                z = jnp.zeros((pad,), dtype=ia.dtype)
+                ia, ib = jnp.concatenate((ia, z)), jnp.concatenate((ib, z))
+            _, (s_ch, h_ch) = lax.scan(
+                lambda _, idx: (None, _eval_chunk(idx[0], idx[1])),
+                None,
+                (ia.reshape((n_chunks, cs)), ib.reshape((n_chunks, cs))),
+            )
+            s_flat = s_ch.reshape((n_chunks * cs,))[:total]
+            h_flat = h_ch.reshape((n_chunks * cs,))[:total]
+        S_p, H_p = s_flat.reshape((m, m)), h_flat.reshape((m, m))
+        S_p = 0.5 * (S_p + S_p.conj().mT)
+        H_p = 0.5 * (H_p + H_p.conj().mT)
+        return S_p, H_p
 
     def _pair_sh(a, b_imgs):
         sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(b_imgs)
@@ -655,6 +689,29 @@ def projected_row_matrix_elements(
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(state.branches)))
     w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
     nb_imgs = _apply_symmetry_perms(nb, p_arr, spin_flip=spin_flip)
+
+    if isinstance(state.branches, (SlaterKet, SpinSlater)):
+        m = state.n_branches
+        q_n = int(w_q.shape[0])
+        a_flat = jax.tree.map(
+            lambda x: jnp.broadcast_to(x[:, None, ...], (m, q_n, *x.shape[1:])).reshape(
+                (m * q_n, *x.shape[1:])
+            ),
+            state.branches,
+        )
+        b_flat = jax.tree.map(
+            lambda x: jnp.broadcast_to(x[None, ...], (m, q_n, *x.shape[1:])).reshape(
+                (m * q_n, *x.shape[1:])
+            ),
+            nb_imgs,
+        )
+        sq, hq = _overlap_and_matrix_element(operator, a_flat, b_flat)
+        s_vec = jnp.sum(w_q * sq.reshape((m, q_n)), axis=-1)
+        h_vec = jnp.sum(w_q * hq.reshape((m, q_n)), axis=-1)
+        sd_q, hd_q = _overlap_and_matrix_element(
+            operator, jax.tree.map(lambda x: x[None, ...], nb), nb_imgs
+        )
+        return s_vec, h_vec, jnp.sum(w_q * sd_q), jnp.sum(w_q * hd_q)
 
     def _pair_sh(a):
         sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(nb_imgs)
@@ -722,7 +779,7 @@ def projected_energy_variance(
 def _spin_slater_spin_corr_pair(
     branch_a: SpinSlater, branch_b: SpinSlater, source_site: int
 ) -> tuple[Array, Array]:
-    r"""Return `(S_ab, <a | S_source . S_r | b>_{r=0..N-1})` division-free in one pass."""
+    r"""Return `(S_ab, <a | S_source . S_r | b>_{r=0..N-1})` division-free in one pass (supports leading batch axes)."""
     tr_dn = transition.slater_transition(branch_a.down, branch_b.down)
     tr_up = transition.slater_transition(branch_a.up, branch_b.up)
     s_dn, s_up = tr_dn.overlap, tr_up.overlap
@@ -732,13 +789,15 @@ def _spin_slater_spin_corr_pair(
     n_up = jnp.diagonal(W_up, axis1=-2, axis2=-1)
     s = int(source_site)
     n_sites = branch_a.down.shape[-2]
-    nn_dn = transition.slater_density_row(tr_dn, s) * s_up
-    nn_up = s_dn * transition.slater_density_row(tr_up, s)
-    zz = 0.25 * (nn_dn + nn_up - n_dn[s] * n_up - n_up[s] * n_dn)
-    diag_term = jnp.zeros((n_sites,), dtype=zz.dtype).at[s].set(
-        0.5 * (n_up[s] * s_dn + n_dn[s] * s_up)
+    nn_dn = transition.slater_density_row(tr_dn, s) * s_up[..., None]
+    nn_up = s_dn[..., None] * transition.slater_density_row(tr_up, s)
+    zz = 0.25 * (
+        nn_dn + nn_up - n_dn[..., s : s + 1] * n_up - n_up[..., s : s + 1] * n_dn
     )
-    ff = -0.5 * (W_up[:, s] * W_dn[s, :] + W_dn[:, s] * W_up[s, :])
+    diag_term = jnp.zeros((*S_ab.shape, n_sites), dtype=zz.dtype).at[..., s].set(
+        0.5 * (n_up[..., s] * s_dn + n_dn[..., s] * s_up)
+    )
+    ff = -0.5 * (W_up[..., :, s] * W_dn[..., s, :] + W_dn[..., :, s] * W_up[..., s, :])
     return S_ab, zz + diag_term + ff
 
 
@@ -792,7 +851,7 @@ def spin_spin_correlations(
                 f"spin_spin_correlations supports SpinSlater or 2N-mode SlaterKet branches, "
                 f"got {type(br).__name__}."
             )
-        S_mat, C_mat = _pairwise_map(pair_fn, br, chunk_size=chunk_size)
+        S_mat, C_mat = _pairwise_batched(pair_fn, br, chunk_size=chunk_size)
         c = state.coeffs
         den = jnp.real(jnp.vdot(c, S_mat @ c))
         num = jnp.einsum("a,abr,b->r", c.conj(), C_mat, c)
@@ -863,9 +922,6 @@ def spin_spin_correlations(
 # Exact fermionic energy variance <H^2> - <H>^2 (division-free, zero Fock basis)
 # ---------------------------------------------------------------------------
 
-_PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(range(4)))
-
-
 def _perm_parity(perm: tuple[int, ...]) -> float:
     inv = 0
     for i in range(len(perm)):
@@ -876,38 +932,8 @@ def _perm_parity(perm: tuple[int, ...]) -> float:
 
 
 _SIGNED_PERMS4: tuple[tuple[float, tuple[int, int, int, int]], ...] = tuple(
-    (_perm_parity(p), p) for p in _PERMS4
+    (_perm_parity(p), p) for p in pfaffian._PERMS4
 )
-
-
-def _excl_prods_1_2_3_4(s: Array) -> tuple[Array, Array, Array, Array]:
-    r"""Exact division-free leave-1, leave-2, leave-3, and leave-4-out products for 1D `s`."""
-    c1, c2, before, between_u, after = pfaffian._excl_prods_1_2(s)
-    c3_u = (
-        before[:, None, None]
-        * between_u[:, :, None]
-        * between_u[None, :, :]
-        * after[None, None, :]
-    )
-    c3 = (
-        c3_u
-        + c3_u.transpose(0, 2, 1)
-        + c3_u.transpose(1, 0, 2)
-        + c3_u.transpose(1, 2, 0)
-        + c3_u.transpose(2, 0, 1)
-        + c3_u.transpose(2, 1, 0)
-    )
-    c4_u = (
-        before[:, None, None, None]
-        * between_u[:, :, None, None]
-        * between_u[None, :, :, None]
-        * between_u[None, None, :, :]
-        * after[None, None, None, :]
-    )
-    c4 = jnp.zeros_like(c4_u)
-    for perm in _PERMS4:
-        c4 = c4 + c4_u.transpose(perm)
-    return c1, c2, c3, c4
 
 
 def _extract_slater_canonical(
@@ -1051,6 +1077,7 @@ def _slater_htilde2_singular(tr: transition.SlaterTransition, h: Array, W: Array
     if n_occ == 0:
         return jnp.zeros((), dtype=dtype)
 
+    tr = transition._ensure_slater_svd(tr)
     Ua = tr.U_a_bio.astype(dtype)
     Ub = tr.U_b_bio.astype(dtype)
     s = tr.singular_vals.astype(dtype)
@@ -1061,7 +1088,7 @@ def _slater_htilde2_singular(tr: transition.SlaterTransition, h: Array, W: Array
     if n_occ < 2:
         return total
 
-    _, c2, c3, c4 = _excl_prods_1_2_3_4(s)
+    _, c2, c3, c4 = pfaffian.excl_prods_1_2_3_4(s)
     Ua_c = Ua.conj()
     T = Ua_c.T @ (h @ Ub)  # (K, K)
     t_diag = jnp.diagonal(T)
@@ -1161,7 +1188,12 @@ def _slater_h_h2_pair(
     branch_a: SlaterKet, branch_b: SlaterKet, const: Array, h: Array, W: Array
 ) -> tuple[Array, Array, Array]:
     r"""Return exact `(S_ab, <a|H|b>, <a|H^2|b>)` for two `SlaterKet` branches."""
-    tr = transition.slater_transition(branch_a.orbitals, branch_b.orbitals)
+    rdtype_in = jnp.finfo(jnp.result_type(branch_a.orbitals, branch_b.orbitals)).dtype
+    tr = transition._slater_transition_impl(
+        branch_a.orbitals,
+        branch_b.orbitals,
+        max_cond=5.0 if rdtype_in == jnp.float64 else 3.0,
+    )
     dtype = jnp.result_type(tr.overlap, const, h, W)
     S = tr.overlap.astype(dtype)
     c0 = jnp.asarray(const, dtype=dtype)
@@ -1215,27 +1247,47 @@ def _spin_sector_h2_moments(tr: transition.SlaterTransition, h: Array):
     if n_occ < 2:
         return s, t1, t2_1b, n1, tn_1b, n2_1b
 
-    Ua = tr.U_a_bio.astype(dtype)
-    Ub = tr.U_b_bio.astype(dtype)
-    Ua_c = Ua.conj()
-    phi = tr.phase.astype(dtype)
-    _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr.singular_vals.astype(dtype))
-    w2 = phi * c2
+    well_cond = transition._slater_transition_well_cond(tr)
 
-    h_tilde = Ua_c.T @ (h_arr @ Ub)  # (K, K)
-    ht_diag = jnp.diagonal(h_tilde)
-    t2_2b = jnp.sum(w2 * (jnp.outer(ht_diag, ht_diag) - h_tilde * h_tilde.T))
+    def _fast_2b(args):
+        tr_, h_ = args
+        S_ = tr_.overlap.astype(dtype)
+        safe_S = jnp.where(well_cond, S_, jnp.ones_like(S_))
+        R = tr_.rho_weighted.astype(dtype) / safe_S
+        r = jnp.diagonal(R)
+        hR = h_ @ R
+        e1 = jnp.trace(hR)
+        t2_2b = S_ * (e1 * e1 - jnp.einsum("ij,ji->", hR, hR))
+        tn_2b = 2.0 * S_ * (e1 * r - jnp.diagonal(R @ hR))
+        n2_2b = S_ * (jnp.outer(r, r) - R * R.T)
+        return t2_2b, tn_2b, n2_2b
 
-    D = Ua_c * Ub  # (N, K)
-    tn_dir = jnp.einsum("pq,p,iq->i", w2, ht_diag, D)
-    tn_exc = jnp.einsum("ip,pq,iq->i", Ub, w2 * h_tilde, Ua_c)
-    tn_2b = 2.0 * (tn_dir - tn_exc)
+    def _sing_2b(args):
+        tr_, h_ = args
+        tr_s = transition._ensure_slater_svd(tr_)
+        Ua = tr_s.U_a_bio.astype(dtype)
+        Ub = tr_s.U_b_bio.astype(dtype)
+        Ua_c = Ua.conj()
+        phi = tr_s.phase.astype(dtype)
+        _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr_s.singular_vals.astype(dtype))
+        w2 = phi * c2
 
-    X = Ua_c[:, :, None] * Ub[:, None, :]  # (N, K, K)
-    X_w2 = (X * w2[None, :, :]).reshape(n_sites, n_occ * n_occ)
-    X_t = X.transpose(0, 2, 1).reshape(n_sites, n_occ * n_occ)
-    n2_2b = (D @ w2) @ D.T - X_w2 @ X_t.T
+        h_tilde = Ua_c.T @ (h_ @ Ub)
+        ht_diag = jnp.diagonal(h_tilde)
+        t2_2b = jnp.sum(w2 * (jnp.outer(ht_diag, ht_diag) - h_tilde * h_tilde.T))
 
+        D = Ua_c * Ub
+        tn_dir = jnp.einsum("pq,p,iq->i", w2, ht_diag, D)
+        tn_exc = jnp.einsum("ip,pq,iq->i", Ub, w2 * h_tilde, Ua_c)
+        tn_2b = 2.0 * (tn_dir - tn_exc)
+
+        X = Ua_c[:, :, None] * Ub[:, None, :]
+        X_w2 = (X * w2[None, :, :]).reshape(n_sites, n_occ * n_occ)
+        X_t = X.transpose(0, 2, 1).reshape(n_sites, n_occ * n_occ)
+        n2_2b = (D @ w2) @ D.T - X_w2 @ X_t.T
+        return t2_2b, tn_2b, n2_2b
+
+    t2_2b, tn_2b, n2_2b = lax.cond(well_cond, _fast_2b, _sing_2b, (tr, h_arr))
     return s, t1, t2_1b + t2_2b, n1, tn_1b + tn_2b, n2_1b + n2_2b
 
 
@@ -1725,6 +1777,9 @@ def _evaluate_transition_state_raw(operator: Any, state: Any):
 
     if isinstance(state, GaussianMixture):
         p = state.probabilities
+        if isinstance(state.branches, (SlaterKet, SpinSlater)):
+            s_aa, h_aa = _overlap_and_matrix_element(operator, state.branches, state.branches)
+            return jnp.sum(p * (h_aa / s_aa))
 
         def _diag(b):
             s_aa, h_aa = _overlap_and_matrix_element(operator, b, b)
@@ -1733,9 +1788,13 @@ def _evaluate_transition_state_raw(operator: Any, state: Any):
         return jnp.sum(p * jax.vmap(_diag)(state.branches))
 
     if isinstance(state, SymmetryProjectedState):
-        s_vec, h_vec = jax.vmap(
-            lambda img: _overlap_and_matrix_element(operator, state.reference, img)
-        )(state.transformed)
+        if isinstance(state.reference, (SlaterKet, SpinSlater)):
+            ref_b = jax.tree.map(lambda x: x[None, ...], state.reference)
+            s_vec, h_vec = _overlap_and_matrix_element(operator, ref_b, state.transformed)
+        else:
+            s_vec, h_vec = jax.vmap(
+                lambda img: _overlap_and_matrix_element(operator, state.reference, img)
+            )(state.transformed)
         return jnp.sum(state.weights * h_vec) / jnp.sum(state.weights * s_vec)
 
     if isinstance(state, (SlaterKet, HFBKet, BosonKet)) or (

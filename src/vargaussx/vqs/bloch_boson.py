@@ -8,16 +8,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from .._state import VariationalState
+from ..gaussian.bosons import mode_entropy_from_nu
 from .gaussian import BosonGaussian
-
-
-def mode_entropy_from_nu(nu: Array) -> Array:
-    r"""Bosonic von Neumann entropy (nats) per mode from symplectic eigenvalue $\nu \ge 1$."""
-    occ = 0.5 * (nu - 1.0)
-    tol = 1e-13
-    occ = jnp.where((occ < 0.0) & (occ >= -tol), 0.0, occ)
-    safe = jnp.where(occ <= 0.0, 1.0, occ)
-    return jnp.where(occ <= 0.0, 0.0, jnp.log1p(occ) + occ * jnp.log1p(1.0 / safe))
 
 
 @jax.tree_util.register_dataclass

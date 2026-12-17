@@ -11,9 +11,21 @@ $\mathrm{SU}(2)$ matrices:
   and $O(S)$ per evaluation.
 """
 
+import math
+
 import jax
 import jax.numpy as jnp
 from jax import Array
+
+
+def _pow_int(x: Array, n: int) -> Array:
+    """AD-smooth integer power using pure multiplication (no $0^0$ or `pow` singularity)."""
+    if n == 0:
+        return jnp.ones_like(x)
+    out = x
+    for _ in range(n - 1):
+        out = out * x
+    return out
 
 
 def _paulis(dtype=jnp.complex128) -> tuple[Array, Array, Array]:
@@ -65,11 +77,9 @@ def quat_to_so3(q: Array) -> Array:
 
 def retract_su2(u: Array) -> Array:
     r"""QR retraction projecting `(..., 2, 2)` complex matrices onto $\mathrm{SU}(2)$ ($u^\dagger u = I$, $\det u = 1$)."""
-    q, r = jnp.linalg.qr(u)
-    d = jnp.diagonal(r, axis1=-2, axis2=-1)
-    abs_d = jnp.abs(d)
-    ph = jnp.where(abs_d > 0, d / jnp.where(abs_d > 0, abs_d, 1.0), 1.0)
-    u_unit = q * ph[..., None, :]
+    from ..geometry.tangent import qr_orthonormalize
+
+    u_unit = qr_orthonormalize(u)
     det = u_unit[..., 0, 0] * u_unit[..., 1, 1] - u_unit[..., 0, 1] * u_unit[..., 1, 0]
     return u_unit / jnp.sqrt(det)[..., None, None]
 
@@ -111,23 +121,39 @@ def spin_matrices(S: float) -> tuple[Array, Array, Array, Array, Array]:
 
 
 def su2_to_spin_S(u2: Array, S: float) -> Array:
-    r"""Lift a $2 \times 2$ $\mathrm{SU}(2)$ matrix to the $(2S + 1)$-dimensional spin-$S$ unitary representation."""
-    d = int(round(2 * S + 1))
-    if d == 2:
-        return jnp.asarray(u2, dtype=jnp.complex128)
-    q = su2_to_quat(u2)
-    a0, v = q[0], q[1:]
-    norm_v = jnp.linalg.norm(v)
-    small = norm_v < 1e-14
-    safe_n = jnp.where(small, 1.0, norm_v)
-    theta = 2.0 * jnp.arctan2(norm_v, a0)
-    axis = jnp.where(small, jnp.array([0.0, 0.0, 1.0]), v / safe_n)
-    Sx, Sy, Sz, _, _ = spin_matrices(S)
-    gen = axis[0] * Sx + axis[1] * Sy + axis[2] * Sz
-    w, V = jnp.linalg.eigh(gen)
-    unitary = (V * jnp.exp(1j * theta * w)[None, :]) @ V.conj().T
-    sign = jnp.where(a0 >= 0, 1.0, (-1.0) ** int(round(2 * S)))
-    return jnp.where(small, sign * jnp.eye(d, dtype=jnp.complex128), unitary)
+    r"""$C^\infty$ polynomial Wigner $D$-matrix lifting `(..., 2, 2)` $\mathrm{SU}(2)$ matrices to the $(2S + 1)$-dimensional spin-$S$ unitary representation."""
+    n2s = int(round(2 * S))
+    u2_c = jnp.asarray(u2, dtype=jnp.result_type(u2, 1j))
+    if n2s == 1:
+        return u2_c
+    u00, u01, u10, u11 = u2_c[..., 0, 0], u2_c[..., 0, 1], u2_c[..., 1, 0], u2_c[..., 1, 1]
+    rows = []
+    for p in range(n2s + 1):
+        row = []
+        for q in range(n2s + 1):
+            pref = math.sqrt(
+                math.factorial(n2s - p)
+                * math.factorial(p)
+                * math.factorial(n2s - q)
+                * math.factorial(q)
+            )
+            val = jnp.zeros_like(u00)
+            for j in range(max(0, q - p), min(n2s - p, q) + 1):
+                denom = (
+                    math.factorial(n2s - p - j)
+                    * math.factorial(j)
+                    * math.factorial(p - q + j)
+                    * math.factorial(q - j)
+                )
+                val = val + (pref / denom) * (
+                    _pow_int(u00, n2s - p - j)
+                    * _pow_int(u01, j)
+                    * _pow_int(u10, p - q + j)
+                    * _pow_int(u11, q - j)
+                )
+            row.append(val)
+        rows.append(jnp.stack(row, axis=-1))
+    return jnp.stack(rows, axis=-2)
 
 
 def chebyshev_U_and_derivs(n: int, x: Array) -> tuple[Array, Array, Array]:

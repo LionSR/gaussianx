@@ -40,6 +40,18 @@ def mode_entropy(D_b: Array) -> Array:
     return D_b * jnp.exp(-D_b) / norm - jnp.log(norm)
 
 
+def _blocked_indices(n_modes: int, sites) -> Array:
+    """Return blocked `(sites, sites + n_modes)` index vector for subsystem slicing."""
+    idx = jnp.asarray(sites, dtype=jnp.int32)
+    return jnp.concatenate((idx, idx + n_modes))
+
+
+def _slice_blocked_matrix(matrix: Array, sites) -> Array:
+    """Extract the `(..., 2*|sites|, 2*|sites|)` blocked submatrix for `sites`."""
+    idx2 = _blocked_indices(matrix.shape[-1] // 2, sites)
+    return matrix[..., idx2, :][..., :, idx2]
+
+
 def _apply_sigma(matrix: Array, axis: int = -2) -> Array:
     r"""Apply $\sigma$ to rows ($\sigma M$) or columns ($M \sigma^{\mathsf{T}}$) without a dense product."""
     x, p = jnp.split(matrix, 2, axis=axis)
@@ -81,18 +93,26 @@ def symplectic_eigenvalues(Gamma_b: Array) -> Array:
     return jnp.linalg.eigvalsh(H)[..., Gamma_b.shape[-1] // 2 :]
 
 
+def mode_entropy_from_nu(nu: Array, *, tol: float | None = None) -> Array:
+    r"""Bosonic von Neumann entropy (nats) per mode from symplectic eigenvalue $\nu \ge 1$."""
+    occ = 0.5 * (nu - 1.0)
+    if tol is None:
+        tol = 1e-13 if occ.dtype == jnp.float64 else 1e-6
+    occ = jnp.where((occ < 0.0) & (occ >= -tol), 0.0, occ)
+    # Avoid cancellation at large occupation and 0 log 0 in the vacuum.
+    safe = jnp.where(occ == 0.0, 1.0, occ)
+    return jnp.log1p(occ) + occ * jnp.log1p(1.0 / safe)
+
+
 def entropy(Gamma_b: Array) -> Array:
     r"""Total Gaussian entropy in nats per batch element.
 
     A pure mode ($\nu = 1$ to eigensolver precision) contributes zero, but
     the entropy derivative is singular there.
     """
-    occupation = (symplectic_eigenvalues(Gamma_b) - 1) / 2
-    tol = Gamma_b.shape[-1] * jnp.finfo(occupation.dtype).eps
-    occupation = jnp.where((occupation < 0) & (occupation >= -tol), 0, occupation)
-    # Avoid cancellation at large occupation and 0 log 0 in the vacuum.
-    safe = jnp.where(occupation == 0, 1, occupation)
-    return jnp.sum(jnp.log1p(occupation) + occupation * jnp.log1p(1 / safe), axis=-1)
+    nu = symplectic_eigenvalues(Gamma_b)
+    tol = Gamma_b.shape[-1] * jnp.finfo(nu.dtype).eps
+    return jnp.sum(mode_entropy_from_nu(nu, tol=tol), axis=-1)
 
 
 def purity_defect(Gamma_b: Array) -> Array:

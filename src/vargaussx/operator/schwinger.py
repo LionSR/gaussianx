@@ -8,7 +8,7 @@ import numpy as np
 from jax import Array
 
 from ..gaussian import fermion_twist, fermions
-from ..gaussian.pfaffian import pf
+from ..gaussian.pfaffian import det_and_adjugate, det_smooth, pf
 from ..transformations.gauge_1d import (
     bare_coulomb_kernel,
     electric_flux_obc,
@@ -20,127 +20,19 @@ from ..transformations.gauge_1d import (
 )
 
 
-def _excl_prods_1_2(s: Array) -> tuple[Array, Array]:
-    r"""Division-free complementary products $c_1[i] = \prod_{k \ne i} s_k$ and $c_2[i, j] = \prod_{k \ne i, j} s_k$."""
-    n = s.shape[0]
-    one = jnp.ones(1, dtype=s.dtype)
-    before = jnp.concatenate((one, jnp.cumprod(s)[:-1]))
-    after = jnp.concatenate((jnp.cumprod(s[::-1])[::-1][1:], one))
-    c1 = before * after
-    idx = jnp.arange(n)
-
-    def row_between(i):
-        vals = jnp.where(idx > i, s, 1)
-        cp = jnp.cumprod(vals)
-        shifted = jnp.concatenate((one, cp[:-1]))
-        return jnp.where(idx > i, shifted, 0)
-
-    c2_u = before[:, None] * jax.vmap(row_between)(idx) * after[None, :]
-    return c1, c2_u + c2_u.T
-
-
-def _lu_det_inv(M: Array) -> tuple[Array, Array, Array]:
-    r"""LU determinant, inverse, and $\min |\operatorname{diag}(U)|$ via pure-JAX `lax.linalg.lu`."""
-    n = M.shape[-1]
-    lu, pivots, perm = jax.lax.linalg.lu(M)
-    diag_u = jnp.diagonal(lu)
-    swaps = jnp.sum(pivots != jnp.arange(n))
-    sign = jnp.where((swaps % 2) == 0, 1.0, -1.0).astype(M.dtype)
-    det_M = sign * jnp.prod(diag_u)
-    P = jnp.eye(n, dtype=M.dtype)[perm]
-    Y = jax.lax.linalg.triangular_solve(lu, P, left_side=True, lower=True, unit_diagonal=True)
-    M_inv = jax.lax.linalg.triangular_solve(
-        lu, Y, left_side=True, lower=False, unit_diagonal=False
-    )
-    return det_M, M_inv, jnp.min(jnp.abs(diag_u))
-
-
-def _svd_det_adj_primal(M: Array) -> tuple[Array, Array]:
-    U, s, Vh = jnp.linalg.svd(M, full_matrices=True)
-    phase = jnp.linalg.det(U) * jnp.linalg.det(Vh)
-    s_c = s.astype(M.dtype)
-    c1, _ = _excl_prods_1_2(s_c)
-    det_M = phase * jnp.prod(s_c)
-    adj_M = phase * ((Vh.conj().T * c1[None, :]) @ U.conj().T)
-    return det_M, adj_M
-
-
-def _det_adj_primal(M: Array) -> tuple[Array, Array]:
-    det_lu, M_inv, min_u = _lu_det_inv(M)
-    return jax.lax.cond(
-        min_u > 1.0e-7,
-        lambda _: (det_lu, det_lu * M_inv),
-        _svd_det_adj_primal,
-        M,
-    )
-
-
-@jax.custom_jvp
-def _det_and_adjugate(M: Array) -> tuple[Array, Array]:
-    r"""Exact division-free $(\det M, \operatorname{adj} M)$ with fast LU path and smooth SVD fallback."""
-    return _det_adj_primal(M)
-
-
-@_det_and_adjugate.defjvp
-def _det_and_adjugate_jvp(primals, tangents):
-    (M,), (dM,) = primals, tangents
-    det_lu, M_inv, min_u = _lu_det_inv(M)
-
-    def _lu_branch(_):
-        adj_M = det_lu * M_inv
-        ddet = jnp.sum(adj_M.T * dM)
-        dadj = ddet * M_inv - adj_M @ dM @ M_inv
-        return (det_lu, adj_M), (ddet, dadj)
-
-    def _svd_branch(_):
-        U, s, Vh = jnp.linalg.svd(M, full_matrices=True)
-        phase = jnp.linalg.det(U) * jnp.linalg.det(Vh)
-        s_c = s.astype(M.dtype)
-        c1, c2 = _excl_prods_1_2(s_c)
-        det_M = phase * jnp.prod(s_c)
-        adj_M = phase * ((Vh.conj().T * c1[None, :]) @ U.conj().T)
-        F = U.conj().T @ dM @ Vh.conj().T
-        f_diag = jnp.diagonal(F)
-        ddet = phase * jnp.sum(c1 * f_diag)
-        d_inner = jnp.diag(c2 @ f_diag) - c2 * F
-        dadj = phase * (Vh.conj().T @ d_inner @ U.conj().T)
-        return (det_M, adj_M), (ddet, dadj)
-
-    return jax.lax.cond(min_u > 1.0e-7, _lu_branch, _svd_branch, None)
-
-
-@jax.custom_jvp
-def _det_smooth(M: Array) -> Array:
-    r"""Exact division-free $\det M$ with fast LU path and smooth SVD fallback."""
-    det_lu, _, min_u = _lu_det_inv(M)
-    return jax.lax.cond(
-        min_u > 1.0e-7,
-        lambda _: det_lu,
-        lambda m: _svd_det_adj_primal(m)[0],
-        M,
-    )
-
-
-@_det_smooth.defjvp
-def _det_smooth_jvp(primals, tangents):
-    (M,), (dM,) = primals, tangents
-    det_M, adj_M = _det_adj_primal(M)
-    return det_M, jnp.sum(adj_M.T * dM)
-
-
 def _normal_parity_block_diag(C_rot: Array) -> tuple[Array, Array, Array, Array, Array]:
     r"""Exact $(\langle P_0 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_0 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_0^\dagger c_1 \rangle,\, \operatorname{diag}\langle P_0 c_1^\dagger c_0 \rangle)$.
 
     For a $2N \times 2N$ normal density matrix $C_{\mathrm{rot}} = \langle c^\dagger c \rangle$
     with block $0$ twisted by $\pi$, i.e. $P_0 = \exp\!\left(i\pi \sum_{j=0}^{N-1} n_j\right)$,
     reduces the $2N \times 2N$ determinant and adjugate analytically to a single
-    $N \times N$ division-free SVD.
+    $N \times N$ division-free `det_and_adjugate`.
     """
     N = C_rot.shape[-1] // 2
     CT_rr = C_rot[:N, :N].T
     CT_gr = C_rot[:N, N:].T
     A = jnp.eye(N, dtype=C_rot.dtype) - 2.0 * CT_rr
-    det_A, adj_A = _det_and_adjugate(A)
+    det_A, adj_A = det_and_adjugate(A)
     rr = -jnp.sum(adj_A * C_rot[:N, :N], axis=1)
     gr = jnp.sum(adj_A * C_rot[N:, :N], axis=1)
     rg = -jnp.sum(CT_gr * adj_A.T, axis=1)
@@ -415,7 +307,7 @@ class SU2Gauge1D:
 
             CT = C.T
             M_iy = jnp.eye(M, dtype=C.dtype) - CT + jnp.block([[CT[:, N:], -CT[:, :N]]])
-            iN_py = _det_smooth(M_iy)
+            iN_py = det_smooth(M_iy)
             return px, iN_py, pz, Pz_Qy, Pz_Qz, Px_Qx, Px_Qy
 
         Gm = fermions.majorana_covariance(Gamma_f)
