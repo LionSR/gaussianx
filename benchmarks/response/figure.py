@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from vargaussx import plotting
+from gaussianx import plotting
 
 HERE = Path(__file__).parent
 

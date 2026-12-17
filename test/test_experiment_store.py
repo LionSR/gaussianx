@@ -1,4 +1,4 @@
-"""Tests for vargaussx.experiment: declarative Config, Run store, caching, and tyro CLI."""
+"""Tests for gaussianx.experiment: declarative Config, Run store, caching, and tyro CLI."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import msgspec
 import numpy as np
 import pytest
 
-import vargaussx as ng
-from vargaussx.experiment import (
+import gaussianx as ng
+from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
@@ -30,7 +30,7 @@ from vargaussx.experiment import (
     subcommand_cli,
     table,
 )
-from vargaussx.experiment.__main__ import main as cli_main
+from gaussianx.experiment.__main__ import main as cli_main
 
 
 class Solver(Choice):
@@ -73,13 +73,13 @@ class RequiredFieldConfig(Config):
 
 
 def test_bare_import_keeps_optional_deps_lazy():
-    """Importing vargaussx.experiment must not eagerly import tyro or pandas."""
+    """Importing gaussianx.experiment must not eagerly import tyro or pandas."""
     proc = subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                "import sys, vargaussx.experiment; "
+                "import sys, gaussianx.experiment; "
                 "assert 'tyro' not in sys.modules, 'tyro imported eagerly'; "
                 "assert 'pandas' not in sys.modules, 'pandas imported eagerly'"
             ),
@@ -200,7 +200,7 @@ def test_digest_stability_and_identity_exclusions():
 def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
     tmp_path: Path,
 ):
-    """Run.of/find/record/metrics/arrays/state work atomically with a real VarGaussX PyTree."""
+    """Run.of/find/record/metrics/arrays/state work atomically with a real gaussianx PyTree."""
     cfg = SweepConfig(N=6, J=1.25, steps=50)
     run = Run.of(cfg, root=tmp_path)
 
@@ -274,7 +274,7 @@ def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
         arr_out_raw = run.load_arrays()
         np.testing.assert_allclose(arr_out_raw["obs"], arr_in["obs"])
 
-        # Save & load a real VarGaussX PyTree (BosonGaussian) via Equinox
+        # Save & load a real gaussianx PyTree (BosonGaussian) via Equinox
         state = ng.vqs.BosonGaussian.coherent(
             jnp.array([0.4 + 0.1j, -0.3 + 0.2j])
         )
@@ -478,7 +478,7 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     )
     assert result == 12.0
 
-    # 5. python -m vargaussx.experiment {list,show,table}
+    # 5. python -m gaussianx.experiment {list,show,table}
     run = cache_or_run(
         SweepConfig(N=8, J=1.5),
         lambda _r: ({"energy": -12.0}, {"curve": np.array([1.0, 2.0])}),

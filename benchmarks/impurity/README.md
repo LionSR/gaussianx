@@ -2,7 +2,7 @@
 
 [Comparison figure](published.pdf) · [all deviations](comparison.csv) · [equilibrium grid](equilibrium.csv) · [imaginary-time histories](flow_points_summary.csv) · [quench traces](quench/traces.csv) · [step](quench/steps.csv), [bath-size](quench/sizes.csv), [crossover](quench/crossover.csv) and [recurrence](quench/recurrence.csv) tables · [digitized panels](published/)
 
-[Sec. IV of Shi, Demler & Cirac](https://arxiv.org/abs/1707.05902v1), Eqs. (77)–(117): spin–boson model with $\omega_c=1$, $k=n/N_b$, $g_k=\sqrt{2\alpha k/N_b}$, and the anisotropic Kondo model mapped onto it with $\alpha=(1-J_\parallel/4\pi)^2$. One Gaussian reference state $(\Delta_R,\Gamma_b)$ in the parity frame with transformed $\sigma_x=-1$ (even sector). [Library module](../../src/vargaussx/models/impurity.py), [tests](../../test/variational/test_impurity.py). All published numbers below are read from the bitmaps in the arXiv source; none enters a calculation.
+[Sec. IV of Shi, Demler & Cirac](https://arxiv.org/abs/1707.05902v1), Eqs. (77)–(117): spin–boson model with $\omega_c=1$, $k=n/N_b$, $g_k=\sqrt{2\alpha k/N_b}$, and the anisotropic Kondo model mapped onto it with $\alpha=(1-J_\parallel/4\pi)^2$. One Gaussian reference state $(\Delta_R,\Gamma_b)$ in the parity frame with transformed $\sigma_x=-1$ (even sector). [Library module](../../src/gaussianx/models/impurity.py), [tests](../../test/variational/test_impurity.py). All published numbers below are read from the bitmaps in the arXiv source; none enters a calculation.
 
 **What agrees with the paper, what does not, and what the source settles:**
 

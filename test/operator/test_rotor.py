@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
 
-from vargaussx.transformations.rotor import forward, inverse
+from gaussianx.transformations.rotor import forward, inverse
 
 
 def test_signed_lift():

@@ -8,9 +8,9 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 from numpy.testing import assert_allclose
 
-from vargaussx import holstein, solvers
-from vargaussx import two_sublattice as two
-from vargaussx.observable.response import implicit_jvp
+from gaussianx import holstein, solvers
+from gaussianx import two_sublattice as two
+from gaussianx.observable.response import implicit_jvp
 
 
 def test_implicit_jvp():

@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from vargaussx.gaussian import overlap, transition
+from gaussianx.gaussian import overlap, transition
 
 
 # ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ def _boson_cov(X, K):
 
 
 def _boson_fock_ops(n_max: int):
-    """Exact 2-mode bosonic Fock operators in VarGaussX convention x = b + b†, p = i(b† - b)."""
+    """Exact 2-mode bosonic Fock operators in gaussianx convention x = b + b†, p = i(b† - b)."""
     b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
     bd1 = b1.conj().T
     I1 = np.eye(n_max, dtype=np.complex128)
@@ -646,7 +646,7 @@ def test_float32_complex64_support():
 
 def test_batched_slater_fermix_fastpath_and_det_singular_ad():
     """Verify batched Slater fermix LU fast path + value_and_grad and det_and_adjugate/det_smooth singular 2nd/3rd AD."""
-    from vargaussx.gaussian import pfaffian
+    from gaussianx.gaussian import pfaffian
 
     with jax.enable_x64():
         rng = np.random.default_rng(909)

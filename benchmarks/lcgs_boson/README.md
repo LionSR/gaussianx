@@ -2,11 +2,11 @@
 
 Reproducible verification of exact automatic-differentiation time-dependent variational principle (AD-TDVP) for bosonic linear combinations of Gaussian states (`GaussianSum` of `Coherent` or pure squeezed `BosonGaussian` branches), following Bourassa *et al.* (`arXiv:2103.05530`) and Tosca–Ciuti (`arXiv:2507.14076`).
 
-All trajectories run directly through `vargaussx.driver.RealTime(H, state, dt=..., integrator="gl4")` using VarGaussX's 4th-order symplectic Gauss–Legendre integrator (`gl4`), exact blockwise projective quantum geometric tensor $(g, \omega)$, strictly skew-symmetric smooth Tikhonov Kähler regularization $\Omega_{\mathrm{reg}} = -F_2(g)\,\omega\,F_2(g)$ (guaranteeing $\mathrm{d}E/\mathrm{d}t \equiv 0$), and exact Schrödinger ray-gauge fixing $\langle\Psi|\dot\Psi\rangle = -i E \langle\Psi|\Psi\rangle$.
+All trajectories run directly through `gaussianx.driver.RealTime(H, state, dt=..., integrator="gl4")` using gaussianx's 4th-order symplectic Gauss–Legendre integrator (`gl4`), exact blockwise projective quantum geometric tensor $(g, \omega)$, strictly skew-symmetric smooth Tikhonov Kähler regularization $\Omega_{\mathrm{reg}} = -F_2(g)\,\omega\,F_2(g)$ (guaranteeing $\mathrm{d}E/\mathrm{d}t \equiv 0$), and exact Schrödinger ray-gauge fixing $\langle\Psi|\dot\Psi\rangle = -i E \langle\Psi|\Psi\rangle$.
 
 ## Benchmarks & Exact Results
 
-Results are cached in content-addressed run directories under `runs/` via `vargaussx.experiment` (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`, `records`, `run_cli`) and exported to [`summary.csv`](summary.csv), [`kerr_trajectories.csv`](kerr_trajectories.csv), [`bose_hubbard_trajectories.csv`](bose_hubbard_trajectories.csv), and [`fig1_boson_multi_gaussian_tdvp.pdf`](fig1_boson_multi_gaussian_tdvp.pdf).
+Results are cached in content-addressed run directories under `runs/` via `gaussianx.experiment` (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`, `records`, `run_cli`) and exported to [`summary.csv`](summary.csv), [`kerr_trajectories.csv`](kerr_trajectories.csv), [`bose_hubbard_trajectories.csv`](bose_hubbard_trajectories.csv), and [`fig1_boson_multi_gaussian_tdvp.pdf`](fig1_boson_multi_gaussian_tdvp.pdf).
 
 ### 1. Kerr Oscillator Cat-State Collapse & Full Revival
 
@@ -49,6 +49,6 @@ Single-Gaussian mean-field ($M = 1$) exhibits undamped Josephson oscillations ($
 .venv/bin/python benchmarks/lcgs_boson/run_boson_tdvp.py --force
 
 # Inspect cached runs from the terminal
-.venv/bin/python -m vargaussx.experiment list --root benchmarks/lcgs_boson/runs
-.venv/bin/python -m vargaussx.experiment table --root benchmarks/lcgs_boson/runs
+.venv/bin/python -m gaussianx.experiment list --root benchmarks/lcgs_boson/runs
+.venv/bin/python -m gaussianx.experiment table --root benchmarks/lcgs_boson/runs
 ```

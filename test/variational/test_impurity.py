@@ -8,8 +8,8 @@ import numpy as np
 from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose
 
-from vargaussx.gaussian import bosons
-from vargaussx.models import impurity as sb
+from gaussianx.gaussian import bosons
+from gaussianx.models import impurity as sb
 
 N = 5
 

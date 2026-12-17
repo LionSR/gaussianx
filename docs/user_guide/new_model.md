@@ -4,12 +4,12 @@ A physical Hamiltonian can be defined either as an algebraic `OperatorSum` or as
 
 ## Path 1: compose an `OperatorSum`
 
-When the Hamiltonian is a sum of one-body, density–density, spin, or cross-sector terms, construct it from the word builders in `vargaussx.operator`:
+When the Hamiltonian is a sum of one-body, density–density, spin, or cross-sector terms, construct it from the word builders in `gaussianx.operator`:
 
 ```python
 import jax
 import jax.numpy as jnp
-import vargaussx as ng
+import gaussianx as ng
 
 with jax.enable_x64():
     lat = ng.lattice.PeriodicLattice.square(4, 4)
@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 from jax import Array
-import vargaussx as ng
+import gaussianx as ng
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -72,7 +72,7 @@ JAX computes the projected energy fields for `RealTime`, `ImaginaryTime`, `Groun
 
 To run all four variational principles (`"lagrangian"`, `"mclachlan"`, `"kahlerized"`, `"imaginary_time"`), conserved-quantity projection, and Berry phase tracking on a new variational manifold, implement:
 
-- `tangent_geometry(self) -> vargaussx.geometry.TangentGeometry` returning `(g, omega)` with $2\langle V_\mu|V_\nu\rangle = g_{\mu\nu} + i\omega_{\mu\nu}$,
+- `tangent_geometry(self) -> gaussianx.geometry.TangentGeometry` returning `(g, omega)` with $2\langle V_\mu|V_\nu\rangle = g_{\mu\nu} + i\omega_{\mu\nu}$,
 - `imaginary_force(self, H)` (required when `principle="mclachlan"`),
 - `berry_connection(self)` (required when `track_phase=True`).
 

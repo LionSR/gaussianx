@@ -7,7 +7,7 @@ import pandas as pd
 import tyro
 
 from benchmarks.polaron.published.digitize import read_raster
-from vargaussx import plotting
+from gaussianx import plotting
 
 HERE = Path(__file__).parent
 STEP = 0.0025
@@ -127,7 +127,7 @@ def figure(rows, path):
         for ax, data, title in zip(
             pair,
             (published, ours * factor),
-            (f"Fig. {panel} read from the colour bar", f"VarGaussX × {factor:g}"),
+            (f"Fig. {panel} read from the colour bar", f"gaussianx × {factor:g}"),
             strict=True,
         ):
             image = ax.imshow(

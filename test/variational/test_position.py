@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import transformations, vqs
+from gaussianx import transformations, vqs
 
 
 def test_pure_chirped_position_kernel():

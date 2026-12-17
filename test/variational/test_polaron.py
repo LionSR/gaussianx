@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import operator, polaron, vqs
+from gaussianx import operator, polaron, vqs
 
 
 @pytest.mark.parametrize("ssh", [False, True])

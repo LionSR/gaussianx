@@ -1,6 +1,6 @@
 # Vacuum injection to $Tt_0=40$
 
-[Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/vargaussx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py)
+[Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/gaussianx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py)
 
 **The trajectories reach $T=40$; the spectra are not all positive.** At $N=8$ the squeezed SSH calculation has unit signed area but 0.145 negative weight. Refining the step, changing size and testing a window that preserves positivity for exact dynamics do not explain this away. The curves are signed variational estimates, not measured excitation probabilities.
 
@@ -25,7 +25,7 @@ $$
 
 ~~~python
 import jax.numpy as jnp
-from vargaussx import spectra
+from gaussianx import spectra
 
 # C includes t=0 and T, not the -i factor. Use x64.
 omega, G = spectra.retarded(C, 0.02, eta=0.15, n_fft=32768)
@@ -67,7 +67,7 @@ Compare the actual Gram matrix $G_{ij}=\langle\psi(t_i)|\psi(t_j)\rangle$ with t
 
 ## Reproduce
 
-From the VarGaussX root with the package and figure dependencies installed:
+From the gaussianx root with the package and figure dependencies installed:
 
 ~~~sh
 export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg

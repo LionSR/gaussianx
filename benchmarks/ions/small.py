@@ -10,7 +10,7 @@ import pandas as pd
 import tyro
 from jax.experimental.sparse.linalg import lobpcg_standard
 
-from vargaussx.models import ions
+from gaussianx.models import ions
 
 from . import solve
 from .ground import SEEDS, orbitals

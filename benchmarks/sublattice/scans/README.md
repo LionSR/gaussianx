@@ -21,7 +21,7 @@ Periodic $10\times10$ lattice, $t_0=1$, $\omega_0=10$, $T=0$, real inversion-eve
 
 ## The edges of the checkerboard window
 
-[edges.csv](edges.csv) locates $\Omega_{\mathrm{SC}}=\Omega_{\mathrm{CDW}}$ with [`coexistence.crossing`](../../../src/vargaussx/observable/coexistence.py) on the two symmetric seeds, whose checked solves stay on the host; $|\Delta\Omega|<10^{-10}$ at the root. The upper edge is the image of the lower one within $10^{-12}$.
+[edges.csv](edges.csv) locates $\Omega_{\mathrm{SC}}=\Omega_{\mathrm{CDW}}$ with [`coexistence.crossing`](../../../src/gaussianx/observable/coexistence.py) on the two symmetric seeds, whose checked solves stay on the host; $|\Delta\Omega|<10^{-10}$ at the root. The upper edge is the image of the lower one within $10^{-12}$.
 
 | $g$ | Lower edge $\mu$ | Upper edge $\mu$ | $n_\sigma$ jumps from | $\Delta$ jumps from | $\rho_s$ jumps to | Saddle excess $\Omega$ |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -111,7 +111,7 @@ The published samples up to the symmetric point on $20\times20$ and $50\times50$
 
 ## Reproduction
 
-From the VarGaussX root with the `benchmarks` extra.
+From the gaussianx root with the `benchmarks` extra.
 
 ~~~sh
 export PYTHONPATH=src JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1

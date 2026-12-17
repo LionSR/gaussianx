@@ -1,6 +1,6 @@
 r"""LCGS Phase 3 — Fermionic LCGS Variance & Landmark Benchmarks.
 
-Reproducible, content-addressed benchmark driver built on ``vargaussx.experiment``
+Reproducible, content-addressed benchmark driver built on ``gaussianx.experiment``
 (``Config`` / ``Choice`` / ``Resources`` / ``Run`` / ``cache_or_run`` / ``records`` /
 ``run_cli``; zero ``argparse``) implementing two landmark fermionic LCGS studies:
 
@@ -12,7 +12,7 @@ Reproducible, content-addressed benchmark driver built on ``vargaussx.experiment
      ``minimize_gaussian_sum(..., strategy="greedy_fed")`` + ``varpro`` polish,
      tracking both exact energy error $(E_M - E_{\mathrm{ED}})/L$ and exact
      analytical energy variance $\operatorname{Var}_M(H)/L$ from
-     ``vargaussx.operator.contraction.energy_variance``.
+     ``gaussianx.operator.contraction.energy_variance``.
    - Finite-temperature canonical ensemble ``GaussianMixture`` of ``SlaterKet``
      ($M = 1, 2, 4, 8$, $T/t \in [0.2, 2.0]$) minimizing both von Neumann free
      energy $F(T) = E - T S_{\mathrm{vN}}$ and Rényi-2 free energy
@@ -33,7 +33,7 @@ Run from the repository root::
 
     .venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py
     .venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py --suite plot
-    .venv/bin/python -m vargaussx.experiment list --root benchmarks/lcgs_fermion/runs
+    .venv/bin/python -m gaussianx.experiment list --root benchmarks/lcgs_fermion/runs
 """
 
 from __future__ import annotations
@@ -51,8 +51,8 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import eigsh
 
-import vargaussx as ng
-from vargaussx.experiment import (
+import gaussianx as ng
+from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
@@ -62,18 +62,18 @@ from vargaussx.experiment import (
     replace,
     run_cli,
 )
-from vargaussx.minimizers import (
+from gaussianx.minimizers import (
     minimize_gaussian_mixture,
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
 )
-from vargaussx.operator import (
+from gaussianx.operator import (
     Hubbard,
     contraction,
     fermion_density_density_word,
     fermion_quadratic_word,
 )
-from vargaussx.vqs import (
+from gaussianx.vqs import (
     GaussianMixture,
     GaussianSum,
     SlaterKet,
@@ -96,7 +96,7 @@ HUBBARD_4X4_PUBLISHED_ED_PER_SITE: dict[float, float] = {
 
 
 # ---------------------------------------------------------------------------
-# Typed experiment configurations (vargaussx.experiment)
+# Typed experiment configurations (gaussianx.experiment)
 # ---------------------------------------------------------------------------
 
 
@@ -817,7 +817,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> No
 
 
 def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[dict]]:
-    """Aggregate cached Run records via vargaussx.experiment.records and write summary CSVs."""
+    """Aggregate cached Run records via gaussianx.experiment.records and write summary CSVs."""
     all_rows = records(root=runs_root)
 
     tv_gs = sorted(
@@ -916,7 +916,7 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
 def render_figure(
     tv_gs: list[dict], tv_th: list[dict], hub_2d: list[dict], out_path: Path
 ) -> None:
-    """Render publication-grade 2x2 PDF using vargaussx.plotting.style()."""
+    """Render publication-grade 2x2 PDF using gaussianx.plotting.style()."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
         from matplotlib.lines import Line2D
@@ -1166,7 +1166,7 @@ def render_figure(
 
 
 # ---------------------------------------------------------------------------
-# Suite runner (CLI entrypoint via vargaussx.experiment.run_cli)
+# Suite runner (CLI entrypoint via gaussianx.experiment.run_cli)
 # ---------------------------------------------------------------------------
 
 

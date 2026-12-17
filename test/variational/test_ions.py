@@ -8,8 +8,8 @@ import numpy as np
 from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose
 
-from vargaussx.gaussian import fermions
-from vargaussx.models import ions
+from gaussianx.gaussian import fermions
+from gaussianx.models import ions
 
 N, LEVELS = 3, 9
 

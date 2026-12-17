@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Engineering and scientific conventions for contributors and coding agents working in VarGaussX (`src/vargaussx/`).
+Engineering and scientific conventions for contributors and coding agents working in gaussianx (`src/gaussianx/`).
 
 User-facing installation and examples live in [README.md](README.md). Mathematical symbols, basis orderings, and sign conventions live in [NOTATION.md](NOTATION.md).
 
@@ -18,8 +18,8 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 
 Directory roles:
 
-- `src/vargaussx/`: reusable library code. When a physics kernel, solver, observable, or analysis helper written for a benchmark applies across models or papers, move it into `src/vargaussx/` and import it from the benchmark instead of duplicating it.
-- `benchmarks/`: paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are not public library APIs; neither `src/vargaussx/` nor `test/` may import from `benchmarks/`.
+- `src/gaussianx/`: reusable library code. When a physics kernel, solver, observable, or analysis helper written for a benchmark applies across models or papers, move it into `src/gaussianx/` and import it from the benchmark instead of duplicating it.
+- `benchmarks/`: paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are not public library APIs; neither `src/gaussianx/` nor `test/` may import from `benchmarks/`.
 - `examples/`: short teaching scripts that finish in seconds on CPU.
 - `test/`: deterministic unit and contract tests with no network downloads and no benchmark imports.
 
@@ -73,20 +73,20 @@ Smooth differentiation, compiled loops, and memory:
 
 API docstrings (`mkdocstrings` + MathJax v3):
 
-- Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/vargaussx/` with LaTeX math (`$...$` inline, `$$...$$` display) rather than ASCII approximations.
+- Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) rather than ASCII approximations.
 - Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
 - Zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
 - Update `docs/` and `benchmarks/README.md` when adding public modules or completed benchmarks.
 
-Figures (`vargaussx.plotting`):
+Figures (`gaussianx.plotting`):
 
 - Wrap Matplotlib calls in `with ng.plotting.style():`, use `ng.plotting.signed_colors()` for signed fields, and export timestamp-free PDFs with `ng.plotting.savepdf(fig, path)`.
 - Render every new or modified PDF to PNG (`pdftoppm -png -r 150`) and visually inspect legends, insets, axis limits, labels, and overlaps before committing.
 
-Experiments and HPC sweeps (`vargaussx.experiment`):
+Experiments and HPC sweeps (`gaussianx.experiment`):
 
-- Write all new simulation drivers and HPC parameter sweeps with `vargaussx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) instead of ad-hoc `argparse` parsers or manual filename mangling.
-- Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m vargaussx.experiment {list,show,table}`.
+- Write all new simulation drivers and HPC parameter sweeps with `gaussianx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) instead of ad-hoc `argparse` parsers or manual filename mangling.
+- Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
 
 ## 5. Verification commands
 
@@ -94,10 +94,10 @@ Run these checks before committing or updating a pull request:
 
 ```sh
 # 1. Zero invalid escape sequences or SyntaxWarnings
-.venv/bin/python -W error -m py_compile $(find src/vargaussx -name '*.py')
+.venv/bin/python -W error -m py_compile $(find src/gaussianx -name '*.py')
 
 # 2. Lint (syntax, undefined names, unused variables; package re-exports allowed)
-uvx ruff check --target-version py312 --select E9,F --ignore F401 src/vargaussx test examples
+uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test examples
 
 # 3. Full test suite (includes DAG, PyTree, and smooth-AD contracts)
 .venv/bin/python -m pytest -q
@@ -107,7 +107,7 @@ uvx --from 'mkdocs>=1.6,<2' --with 'mkdocs-material>=9.5' \
     --with 'mkdocstrings[python]>=0.27' --with 'mkdocs-gen-files>=0.5' \
     --with 'mkdocs-literate-nav>=0.6' \
     --with jax --with numpy --with equinox --with msgspec --with optimistix --with lineax --with optax \
-    mkdocs build -d /tmp/vargaussx-docs-check
+    mkdocs build -d /tmp/gaussianx-docs-check
 
 # 5. Optional: memory staging and donation check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
@@ -118,14 +118,14 @@ JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 
 At the end of every major wave of new models or benchmarks, run a structured cleanup pass instead of accumulating ad-hoc code:
 
-1. **Unify before adding:** inspect `src/vargaussx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
-2. **Do not reinvent wheels:** never reinvent JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) or mature dependencies (`fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`); check existing libraries before implementing any numerical kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree utilities with them or existing Layer 0–3 VarGaussX primitives.
-3. **Compound the library:** promote reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation/conductance/entropy post-processors) out of `benchmarks/` into `src/vargaussx/`.
+1. **Unify before adding:** inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
+2. **Do not reinvent wheels:** never reinvent JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) or mature dependencies (`fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`); check existing libraries before implementing any numerical kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree utilities with them or existing Layer 0–3 gaussianx primitives.
+3. **Compound the library:** promote reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation/conductance/entropy post-processors) out of `benchmarks/` into `src/gaussianx/`.
 4. **Profile and match HPC hardware:** benchmark actual wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (e.g., dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
 5. **Keep every page self-contained and free of mannered prose:** audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits directly without promotional language.
 
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network adapters (such as a future `VarGaussX[tn]` adapter) must remain optional extras with no top-level imports in the core package.
-- The distribution name is `VarGaussX`, imported as `vargaussx`. Direct module paths live under `vargaussx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for historical module paths and the pre-migration archive.
+- Optional tensor-network adapters (such as a future `gaussianx[tn]` adapter) must remain optional extras with no top-level imports in the core package.
+- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for historical module paths and the pre-migration archive.

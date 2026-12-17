@@ -4,7 +4,7 @@
 
 [4D Kählerized & spectra script](kahlerized_and_modes.py) · [4D & Sec. IV.B–C figure](kahlerized_and_modes.pdf) · [Spectra table](modes_comparison.csv)
 
-[Geometry engine](../../src/vargaussx/geometry/__init__.py) · [Projection principles](../../src/vargaussx/geometry/projection.py) · [Global phase](../../src/vargaussx/geometry/phase.py) · [Driver](../../src/vargaussx/driver/evolution.py) · [Tangent spectra](../../src/vargaussx/observable/tangent.py) · [Linear response](../../src/vargaussx/observable/linear_response.py)
+[Geometry engine](../../src/gaussianx/geometry/__init__.py) · [Projection principles](../../src/gaussianx/geometry/projection.py) · [Global phase](../../src/gaussianx/geometry/phase.py) · [Driver](../../src/gaussianx/driver/evolution.py) · [Tangent spectra](../../src/gaussianx/observable/tangent.py) · [Linear response](../../src/gaussianx/observable/linear_response.py)
 
 Publication-grade reproduction and first-principles audit of [Hackl, Guaita, Shi, Haegeman & Demler, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), `2004.01015`](https://arxiv.org/abs/2004.01015):
 
@@ -13,7 +13,7 @@ Publication-grade reproduction and first-principles audit of [Hackl, Guaita, Shi
 
 ## Reproduce
 
-From the VarGaussX root (with x64 enabled inside both scripts):
+From the gaussianx root (with x64 enabled inside both scripts):
 
 ~~~sh
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/fig4_principles.py
@@ -33,7 +33,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/kahlerized_and_modes.p
 
 ### System and conventions bridge
 
-Example 20 of `2004.01015` considers two bosonic modes in blocked quadrature order $\hat\xi = (\hat q_1, \hat q_2, \hat p_1, \hat p_2)^T$ with $[\hat q_j, \hat p_k] = i\delta_{jk}$ and symplectic form $\Omega = \bigl(\begin{smallmatrix}0 & I_2 \\ -I_2 & 0\end{smallmatrix}\bigr)$. VarGaussX `BosonGaussian` uses $R = (x_1, x_2, p_1, p_2)^T = \sqrt{2}\,\hat\xi$ with $[R_a, R_b] = 2i\sigma_{ab}$ (`NOTATION.md`), so displacements scale as $\Delta_R = \sqrt{2}\,z$ while the vacuum covariance is $\Gamma_b = \Gamma = I_4$ in both conventions.
+Example 20 of `2004.01015` considers two bosonic modes in blocked quadrature order $\hat\xi = (\hat q_1, \hat q_2, \hat p_1, \hat p_2)^T$ with $[\hat q_j, \hat p_k] = i\delta_{jk}$ and symplectic form $\Omega = \bigl(\begin{smallmatrix}0 & I_2 \\ -I_2 & 0\end{smallmatrix}\bigr)$. gaussianx `BosonGaussian` uses $R = (x_1, x_2, p_1, p_2)^T = \sqrt{2}\,\hat\xi$ with $[R_a, R_b] = 2i\sigma_{ab}$ (`NOTATION.md`), so displacements scale as $\Delta_R = \sqrt{2}\,z$ while the vacuum covariance is $\Gamma_b = \Gamma = I_4$ in both conventions.
 
 The normal-ordered quadratic Hamiltonian of Eq. (272) with $\epsilon_1 = 1, \epsilon_2 = 2$ is
 $$\hat H = \tfrac{1}{2} h_{ab} \hat\xi^a \hat\xi^b - \tfrac{\epsilon_1 + \epsilon_2}{2} = \tfrac{1}{4} R^T h R - \tfrac{\epsilon_1 + \epsilon_2}{2}, \qquad h = \operatorname{blockdiag}(h_0, h_0),$$
@@ -58,7 +58,7 @@ Starting from $\tilde z(0) = (1, 0)$ over $t \in [0, 4.5]$ with RK4 step $dt = 1
 
 ### Independent 256-dim two-mode Fock-space verification
 
-At $(r, \phi) = (0.3, 0.3)$ and test point $\tilde z = (0.8, -0.5)$, `fig4_principles.py` builds the displaced ket $D(T\tilde z)|0,0\rangle$ directly in a truncated two-mode Fock space ($16 \times 16 = 256$ basis states, central-difference tangent step $10^{-6}$, zero shared formulas with `vargaussx.geometry`):
+At $(r, \phi) = (0.3, 0.3)$ and test point $\tilde z = (0.8, -0.5)$, `fig4_principles.py` builds the displaced ket $D(T\tilde z)|0,0\rangle$ directly in a truncated two-mode Fock space ($16 \times 16 = 256$ basis states, central-difference tangent step $10^{-6}$, zero shared formulas with `gaussianx.geometry`):
 
 | Check against independent Fock space | Max error |
 |---|---:|
@@ -79,7 +79,7 @@ At $(r, \phi) = (0.3, 0.3)$ and test point $\tilde z = (0.8, -0.5)$, `fig4_princ
 | **(c)** Kähler, coupled | $(0.0, 0.3)$ | $0.000000000000$ | $1.087332192545$ | $1.087332192545$ | $-1.087332192545$ | $1.087332192545$ | $1.000000000000$ | $0.543666096273$ | $0.543666096273$ | $0.500000000000$ |
 | **(d)** Kähler, uncoupled | $(0.0, 0.0)$ | $0.000000000000$ | $1.000000000000$ | $1.000000000000$ | $-1.000000000000$ | $1.000000000000$ | $1.000000000000$ | $0.500000000000$ | $0.500000000000$ | $0.500000000000$ |
 
-Endpoints at $t = 4.5$ and maximum `driver.RealTime` ($dt = 10^{-3}$) errors against exact closed-form $e^{t K_2}$, $e^{t K_1}$, and VarGaussX `BosonGaussian` + `Harmonic`:
+Endpoints at $t = 4.5$ and maximum `driver.RealTime` ($dt = 10^{-3}$) errors against exact closed-form $e^{t K_2}$, $e^{t K_1}$, and gaussianx `BosonGaussian` + `Harmonic`:
 
 | Panel | $\tilde z_{\mathrm{exact}}(4.5)$ | $\tilde z_{\mathrm{Lag}}(4.5)$ | $\tilde z_{\mathrm{McL}}(4.5)$ | Max err (Lag / McL / `BosonGaussian`) |
 |:--|:--|:--|:--|--:|
@@ -99,11 +99,11 @@ Endpoints at $t = 4.5$ and maximum `driver.RealTime` ($dt = 10^{-3}$) errors aga
 
 ## 2. Verified errata in `2004.01015` (Examples 7, 9, 20 & `figure4.pdf`)
 
-Direct comparison of the published LaTeX source (`Variational-geometry-closed.tex`), `figure4.pdf`, and first-principles Fock-space / `vargaussx.geometry` calculations identifies six concrete discrepancies:
+Direct comparison of the published LaTeX source (`Variational-geometry-closed.tex`), `figure4.pdf`, and first-principles Fock-space / `gaussianx.geometry` calculations identifies six concrete discrepancies:
 
 | # | Location in `2004.01015` | Printed in paper | Verified first-principles reality | Direct evidence |
 |:--|:--|:--|:--|:--|
-| **1** | Ex. 20 Eqs. (274)–(275) & `figure4.pdf` | Assigns $K_1 = P\mathcal X$ (blue dashed circle) to **Lagrangian** and $K_2 = \tilde J^{-1} P J \mathcal X$ (red solid ellipse) to **McLachlan** | **Swapped labels.** Compare Eqs. (99)–(100) and Props. 4, 5, 7: true **Lagrangian** is $\tilde J^{-1} P_{\mathrm{orth}} J \mathcal X = K_2$ (ellipse, conserves $E$, violates $\langle\hat N\rangle$); true **McLachlan** is $P_{\mathrm{orth}}\mathcal X = K_1$ (unit circle, minimizes $\|(\partial_t + i\hat H)|\psi\rangle\|$, conserves $\langle\hat N\rangle$, violates $E$) | Exact match to Fock space & `vargaussx.geometry.project_flow` to $10^{-14}$; red ellipse in `figure4.pdf` (a) has $b/a = 0.876$ (constant $E$), blue circle has radius $1$ (constant $\langle\hat N\rangle$) |
+| **1** | Ex. 20 Eqs. (274)–(275) & `figure4.pdf` | Assigns $K_1 = P\mathcal X$ (blue dashed circle) to **Lagrangian** and $K_2 = \tilde J^{-1} P J \mathcal X$ (red solid ellipse) to **McLachlan** | **Swapped labels.** Compare Eqs. (99)–(100) and Props. 4, 5, 7: true **Lagrangian** is $\tilde J^{-1} P_{\mathrm{orth}} J \mathcal X = K_2$ (ellipse, conserves $E$, violates $\langle\hat N\rangle$); true **McLachlan** is $P_{\mathrm{orth}}\mathcal X = K_1$ (unit circle, minimizes $\|(\partial_t + i\hat H)|\psi\rangle\|$, conserves $\langle\hat N\rangle$, violates $E$) | Exact match to Fock space & `gaussianx.geometry.project_flow` to $10^{-14}$; red ellipse in `figure4.pdf` (a) has $b/a = 0.876$ (constant $E$), blue circle has radius $1$ (constant $\langle\hat N\rangle$) |
 | **2** | Ex. 9 Eq. (101) vs Ex. 20 Eq. (272) | Eq. (101) writes $\cos\phi, \sin\phi$; Eq. (272) writes $c_1 = \epsilon_1\cos^2\phi + \epsilon_2\sin^2\phi$, $c_3 = \frac{\epsilon_1-\epsilon_2}{2}\sin(2\phi)$ (angle $2\phi$) | Factor-of-2 convention mismatch ($\phi \leftrightarrow 2\phi$); `figure4.pdf` was plotted using **Eq. (272)** ($2\phi$ convention at $\phi = 0.3$) | Endpoints in `figure4.pdf` (a), (c) match Eq. (272) to pixel precision (`(-0.218, 1.158)` and `(-0.272, 0.856)`), not Eq. (101) |
 | **3** | Ex. 7 Eq. (60) vs Ex. 20 Eq. (268) | Ex. 7 defines $\hat b = \cosh r\,\hat a_1 + \sinh r\,\hat a_2^\dagger$ (giving $q_2 = -\tilde q\sinh r,\ p_2 = +\tilde p\sinh r$); Ex. 20 Eq. (268) uses $T_{21} = +\sinh r,\ T_{42} = -\sinh r$ | Sign flip $r \to -r$ between Ex. 7 and Ex. 20 (Ex. 20 corresponds to $\hat b = \cosh r\,\hat a_1 - \sinh r\,\hat a_2^\dagger$); `figure4.pdf` uses Eq. (268) | Under Ex. 7's sign, the ellipse in panel (a) would be vertically elongated ($b/a = 1.142 > 1$), whereas `figure4.pdf` plots the horizontally elongated ellipse $b/a = 0.876 < 1$ from Eq. (268) |
 | **4** | Ex. 20 Eqs. (270)–(271) | Eq. (270) prints $\hat{\tilde p} = \hat p_1\cosh r - \hat p_2\sinh r$; Eq. (271) prints $P_{\mathrm{obs}} = \bigl(\begin{smallmatrix}\cosh r & -\sinh r & 0 & 0 \\ 0 & 0 & \cosh r & \sinh r\end{smallmatrix}\bigr)$ and calls it the orthogonal projector $\mathbb{P}_{(\Gamma, z)}^\alpha |V_b\rangle$ | Eq. (270) needs $+\hat p_2\sinh r$ for $[\hat{\tilde q}, \hat{\tilde p}] = i$ and $\langle\hat{\tilde p}\rangle = \tilde p$. Eq. (271) is the canonical readout / symplectic (Lagrangian) projector $P_{\mathrm{obs}} = \omega_{\mathrm{ind}}^{-1} T^T \Omega$ ($P_{\mathrm{obs}} K T = K_2$), **not** the $g$-orthogonal (McLachlan) projector $P_{\mathrm{orth}} = (T^T T)^{-1} T^T = \operatorname{sech}(2r) T^T$ ($P_{\mathrm{orth}} K T = K_1$) | Direct matrix products: $P_{\mathrm{orth}} J T = \tilde J$ (Eq. 276) and $P_{\mathrm{orth}} K T = K_1$, whereas $P_{\mathrm{obs}} K T = K_2$ and $P_{\mathrm{obs}} J T = \bigl(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\bigr) \neq \tilde J$ |
@@ -118,7 +118,7 @@ Direct comparison of the published LaTeX source (`Variational-geometry-closed.te
 
 In 2D (Fig. 4), $\operatorname{sech}(2r) < 1$ leaves no $c = 1$ subspace, so Kählerized evolution freezes completely. To exhibit all three variational principles diverging nontrivially, `kahlerized_and_modes.py` embeds 4 real parameters $\tilde z = (\tilde q_K, \tilde p_K, \tilde q_{NK}, \tilde p_{NK})$ into 3 bosonic modes: mode 1 spans a Kähler plane ($c = 1$), while modes 2–3 span the Example 20 non-Kähler plane with $r = 0.45$ ($c = \operatorname{sech}(0.9) = 0.69779464$, Kähler defect $\tanh^2(0.9) = 0.513082638852$), coupled by $h_0 = \bigl(\begin{smallmatrix} 1.0 & 0.45 & 0.15 \\ 0.45 & 1.5 & -0.40 \\ 0.15 & -0.40 & 2.2 \end{smallmatrix}\bigr)$ from $\tilde z(0) = (0.7, 0, 0.9, 0)$ over $t \in [0, 6.0]$:
 
-- **Intrinsic $\mathrm{GL}(4)$ coordinate invariance**: Under a dense invertible coordinate mixing $A \in \mathrm{GL}(4)$ entangling the Kähler and non-Kähler coordinates, `project_flow` reproduces $A^{-1} v$ to $2.22\times 10^{-16}$ (`lagrangian`), $1.78\times 10^{-15}$ (`mclachlan`), and $2.22\times 10^{-15}$ (`kahlerized`), confirming that `vargaussx.geometry` detects the $c = 1$ subplane purely from $(g, \omega)$.
+- **Intrinsic $\mathrm{GL}(4)$ coordinate invariance**: Under a dense invertible coordinate mixing $A \in \mathrm{GL}(4)$ entangling the Kähler and non-Kähler coordinates, `project_flow` reproduces $A^{-1} v$ to $2.22\times 10^{-16}$ (`lagrangian`), $1.78\times 10^{-15}$ (`mclachlan`), and $2.22\times 10^{-15}$ (`kahlerized`), confirming that `gaussianx.geometry` detects the $c = 1$ subplane purely from $(g, \omega)$.
 - **Three-way divergence**: Pairwise maximum Euclidean trajectory separations over $t \in [0, 6.0]$ are $2.235$ (Lag–McL), $2.244$ (Lag–Kah), and $2.208$ (McL–Kah).
 - **Conservation & freezing**: $E_0 = 1.367361128119$ is conserved to $7.23\times 10^{-13}$ (Lagrangian) and $1.78\times 10^{-15}$ (Kählerized), while McLachlan drifts over $[1.245597, 1.503056]$. Particle number $N_0 = 0.825399986107$ is conserved to $1.69\times 10^{-14}$ by McLachlan while Lagrangian oscillates over $[0.720338, 1.003561]$. Kählerized holds the $c < 1$ coordinates strictly frozen (drift $0.00$) while executing a displaced oscillation in the $c = 1$ Kähler plane.
 
@@ -147,7 +147,7 @@ At $g = 0.45$ ($\eta = 0.08$), retarded linear response $\chi_{xx}(\omega + i\et
 
 ---
 
-## 4. How `vargaussx.geometry` resolves all principles uniformly
+## 4. How `gaussianx.geometry` resolves all principles uniformly
 
 Given only the real-coordinate tangent geometry $(g, \omega)$ with $2\langle V_\mu|V_\nu\rangle = g_{\mu\nu} + i\omega_{\mu\nu}$ (`TangentGeometry`), `project_flow` unifies all four principles of `2004.01015` with degeneracy-safe AD (`safe_svd`, Golub–Pereyra `masked_symplectic_solve`, `masked_symmetric_solve`) and optional constraints:
 

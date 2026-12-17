@@ -10,7 +10,7 @@ import pandas as pd
 import tyro
 from numpy.testing import assert_allclose
 
-from vargaussx import driver, operator, vqs
+from gaussianx import driver, operator, vqs
 
 
 def start(model, shape, seed):

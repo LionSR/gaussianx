@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from vargaussx import cdw, holstein, operator, sublattice, vqs
+from gaussianx import cdw, holstein, operator, sublattice, vqs
 
 
 @pytest.fixture(
@@ -86,10 +86,10 @@ def test_static_metadata():
 
 
 def test_public_names_share_classes_and_charts():
-    import vargaussx as ng
-    from vargaussx.models.holstein import two_sublattice
-    from vargaussx.operator.hubbard import Hubbard
-    from vargaussx.vqs.slater import SpinSlater
+    import gaussianx as ng
+    from gaussianx.models.holstein import two_sublattice
+    from gaussianx.operator.hubbard import Hubbard
+    from gaussianx.vqs.slater import SpinSlater
 
     assert ng.operator.Hubbard is Hubbard
     assert ng.vqs.SpinSlater is SpinSlater

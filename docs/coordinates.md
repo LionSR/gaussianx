@@ -37,7 +37,7 @@ This is a deterministic harmonic check, not a reproduction of the quartic VMC or
 
 ## From a Gaussian covariance to a position kernel
 
-[JAX implementation](../src/vargaussx/gaussian/position.py) · [Nonlinear benchmark](../benchmarks/coordinates/README.md)
+[JAX implementation](../src/gaussianx/gaussian/position.py) · [Nonlinear benchmark](../benchmarks/coordinates/README.md)
 
 Use `kernel = state.position_kernel()` on a `BosonGaussian` and then
 `kernel.log_element(X, Y)` for each pair of one-dimensional arrays. Factor
@@ -69,7 +69,7 @@ $\psi(X)\psi(Y)^*$ independently of its global phase.
 
 For a smooth bijection $X=f(Z)$, let `inverse(X)` return
 $(u(X),\ell(X))$, with $u=f^{-1}$ and $\ell=\log|\det D u|$. It supplies
-one log determinant per configuration. The [pullbacks](../src/vargaussx/transformations/coordinates.py)
+one log determinant per configuration. The [pullbacks](../src/gaussianx/transformations/coordinates.py)
 implement
 
 $$

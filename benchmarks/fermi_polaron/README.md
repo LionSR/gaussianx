@@ -4,13 +4,13 @@ Reproduction of:
 1. **Dolgirev, Qu, Zvonarev, Shi & Demler**, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, [arXiv:2008.02416](https://arxiv.org/abs/2008.02416) (Figs. 1, 3, 4, 5, 6, 8) — benchmarked against the exact **McGuire (1965, 1966) Bethe ansatz** dispersion.
 2. **Qu, Dolgirev, Demler & Shi**, *Non-Gaussian variational approach to the two-dimensional Fermi polaron: polaron-to-molecule transition and Ramsey/RF spectroscopy*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998) (Figs. 1, 2, 3, 5, 6).
 
-[1D benchmark script](run_1d_benchmarks.py) · [2D benchmark script](run_2d_benchmarks.py) · [Reusable library](../../src/vargaussx/models/fermi_polaron.py) · [Unit tests](../../test/variational/test_fermi_polaron.py)
+[1D benchmark script](run_1d_benchmarks.py) · [2D benchmark script](run_2d_benchmarks.py) · [Reusable library](../../src/gaussianx/models/fermi_polaron.py) · [Unit tests](../../test/variational/test_fermi_polaron.py)
 
 Figures: [Fig. 1 (1D dispersion & RPA)](fig1_1d_dispersion_and_rpa.pdf) · [Fig. 2 (1D correlations & Ramsey)](fig2_1d_correlations_and_ramsey.pdf) · [Fig. 3 (2D polaron–molecule & heavy impurity)](fig3_2d_polaron_molecule.pdf) · [Fig. 4 (2D Ramsey & molecular RF)](fig4_2d_ramsey_rf.pdf)
 
 ## Run commands
 
-From the VarGaussX repository root (CPU, x64):
+From the gaussianx repository root (CPU, x64):
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -u -B benchmarks/fermi_polaron/run_1d_benchmarks.py
@@ -18,14 +18,14 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -u -B benchmarks/fermi_polaron
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_fermi_polaron.py -v
 ~~~
 
-## Reusable library (`vargaussx.models.fermi_polaron`)
+## Reusable library (`gaussianx.models.fermi_polaron`)
 
-All general-purpose models, solvers, RPA routines, and real-time propagators live in pure JAX + NumPy inside [`src/vargaussx/models/fermi_polaron.py`](../../src/vargaussx/models/fermi_polaron.py) (zero `scipy`, `netket`, `diffrax`, `fermix`, or `feedforwardtns` imports) and integrate directly with `FermionGaussian`, `vargaussx.gaussian.fermions`, `vargaussx.gaussian.fermion_overlap`, and `vargaussx.observable.spectra`:
+All general-purpose models, solvers, RPA routines, and real-time propagators live in pure JAX + NumPy inside [`src/gaussianx/models/fermi_polaron.py`](../../src/gaussianx/models/fermi_polaron.py) (zero `scipy`, `netket`, `diffrax`, `fermix`, or `feedforwardtns` imports) and integrate directly with `FermionGaussian`, `gaussianx.gaussian.fermions`, `gaussianx.gaussian.fermion_overlap`, and `gaussianx.observable.spectra`:
 
 - **1D LLP Fermi polaron (`FermiPolaron1D`):**
   - Exact Wick expectation `energy(state_or_Gamma)` (accepting `FermionGaussian` or dense $\Gamma_{kk'} = \langle c_k^\dagger c_{k'}\rangle$), $O(N_{\mathrm{sp}} N^2)$ orbital functional `energy_orbitals(X)`, mean-field Hamiltonian `hartree_fock(Gamma)`, and closed-form `imaginary_time_rhs` / `real_time_rhs`.
   - `solve_1d_polaron(H, ...)` — canonical-preconditioned Grassmannian Riemannian Conjugate Gradient (RCG) using BLAS-3 Cholesky retraction (`jax.lax.linalg.triangular_solve`) and an asymptotic gradient-secant step that drives residuals below $10^{-13}$.
-  - `rpa_collective_modes_1d(H, Gamma)` — exact linearized RPA spectrum (arXiv:2008.02416, Eq. 9), partitioning `h_Q` eigenstates strictly by $\mathrm{diag}(U^\dagger \Gamma_Q U) > 0.5$ to handle exchange-inverted local minima at $M > m$. Verified against `vargaussx.observable.tangent.linearize` to `< 1e-12`.
+  - `rpa_collective_modes_1d(H, Gamma)` — exact linearized RPA spectrum (arXiv:2008.02416, Eq. 9), partitioning `h_Q` eigenstates strictly by $\mathrm{diag}(U^\dagger \Gamma_Q U) > 0.5$ to handle exchange-inverted local minima at $M > m$. Verified against `gaussianx.observable.tangent.linearize` to `< 1e-12`.
   - `evolve_1d_ramsey(H, X0, dt, n_steps, ...)` — module-level JIT-compiled average-density coupled Woodbury implicit midpoint (`order=2`) / Yoshida 4th-order (`order=4`) propagator conserving unitarity to $\sim 10^{-13}$ and total energy to $< 10^{-10}$ (tight step).
   - `pair_correlator_1d`, `momentum_distribution_1d` (exact $O(N^3)$ Sylvester determinant + shifted-grid FFT satisfying $\sum_k n_k = 1$ and $\sum_k k\,n_k = Q - P_f$ to $< 10^{-10}$), `residue`, `broadened_dos`, `ramsey_spectrum`, `plasmon_1d_dispersion`, and exact Bethe ansatz `mcguire_1d_ground_energy` / `mcguire_1d_dispersion`.
 - **2D radial angular-momentum LLP polaron (`FermiPolaron2DRadial`):**

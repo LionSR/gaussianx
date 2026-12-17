@@ -9,10 +9,10 @@ import jax.numpy as jnp
 import tyro
 
 from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write, x64
-from vargaussx import solvers
-from vargaussx.models import holstein
-from vargaussx.models.holstein import branch
-from vargaussx.models.holstein import two_sublattice as two
+from gaussianx import solvers
+from gaussianx.models import holstein
+from gaussianx.models.holstein import branch
+from gaussianx.models.holstein import two_sublattice as two
 
 HERE = Path(__file__).parent
 T_START, DT, T_MAX = 0.05, 0.01, 2.0

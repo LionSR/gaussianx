@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
 
-from vargaussx import driver, operator, transformations, vqs
+from gaussianx import driver, operator, transformations, vqs
 
 
 def problem(T, *, rescaled=False):

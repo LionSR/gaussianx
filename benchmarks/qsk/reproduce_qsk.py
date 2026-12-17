@@ -62,12 +62,12 @@ if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
 import entanglement_mc as emc  # noqa: E402
-from vargaussx import plotting  # noqa: E402
-from vargaussx.geometry import spin_cartan  # noqa: E402
-from vargaussx.models import qsk  # noqa: E402
-from vargaussx.operator import SpinHamiltonian  # noqa: E402
+from gaussianx import plotting  # noqa: E402
+from gaussianx.geometry import spin_cartan  # noqa: E402
+from gaussianx.models import qsk  # noqa: E402
+from gaussianx.operator import SpinHamiltonian  # noqa: E402
 
-# Muted, colorblind-friendly palette extending VarGaussX plotting colors.
+# Muted, colorblind-friendly palette extending gaussianx plotting colors.
 TEAL = "#2A8C82"
 GOLD = "#C48B28"
 PLUM = "#7A4988"
@@ -122,7 +122,7 @@ def _make_sharded_executor(single_fn):
     def execute_vmap(*batch_args):
         B = batch_args[0].shape[0]
         max_b = (
-            int(os.environ.get("VARGAUSSX_GPU_BATCH", "64"))
+            int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
             if jax.default_backend() == "gpu"
             else B
         )
@@ -358,7 +358,7 @@ def eval_batch_entropy_profiles(
     B, N, _ = phi_batch.shape
     mc_exec = make_mc_profile_solver(N, Ls_half, n_samples=mc_samples)
     keys = jax.random.split(key, B)
-    _mc_env = int(os.environ.get("VARGAUSSX_MC_CHUNK", "0"))
+    _mc_env = int(os.environ.get("GAUSSIANX_MC_CHUNK", "0"))
     chunk = (
         _mc_env
         if (_mc_env > 0 and jax.default_backend() == "gpu")
@@ -1275,7 +1275,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 
 
 # ---------------------------------------------------------------------------
-# Publication-Grade Plotting (VarGaussX Style)
+# Publication-Grade Plotting (gaussianx Style)
 # ---------------------------------------------------------------------------
 
 
@@ -1831,7 +1831,7 @@ def main() -> None:
     args = parse_args()
     out = Path(args.outdir)
     print(
-        f"VarGaussX QSK reproduction | JAX {jax.__version__} | "
+        f"gaussianx QSK reproduction | JAX {jax.__version__} | "
         f"devices={jax.local_device_count()} ({jax.devices()[0].platform})"
     )
     with jax.enable_x64():

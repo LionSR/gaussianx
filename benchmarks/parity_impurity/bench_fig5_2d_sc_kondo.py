@@ -38,8 +38,8 @@ import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import kondo_parity as kp
+from gaussianx import plotting
+from gaussianx.models import kondo_parity as kp
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_J_LIST = [0.4, 0.8, 1.2, 1.6, 1.8, 2.0, 2.2, 2.6, 3.2, 4.0, 5.0]

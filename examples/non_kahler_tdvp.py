@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import vargaussx as ng
+import gaussianx as ng
 
 
 def main():

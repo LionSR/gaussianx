@@ -1,10 +1,10 @@
 # Coupled Holstein flow
 
-The [solver](../../src/vargaussx/models/holstein/) implements the **homogeneous, real singlet** reduction of [Shi, Demler & Cirac, SM43–46](https://arxiv.org/abs/1912.11907). The conditional displacement, fermion pairing, phonon squeezing and both thermal spectra relax together. The calculation uses one Einstein oscillator per site and half filling **in the mean**, not projection to fixed particle number. It is not a comparison of competing CDW and superconducting minima.
+The [solver](../../src/gaussianx/models/holstein/) implements the **homogeneous, real singlet** reduction of [Shi, Demler & Cirac, SM43–46](https://arxiv.org/abs/1912.11907). The conditional displacement, fermion pairing, phonon squeezing and both thermal spectra relax together. The calculation uses one Einstein oscillator per site and half filling **in the mean**, not projection to fixed particle number. It is not a comparison of competing CDW and superconducting minima.
 
 ~~~python
 import jax
-from vargaussx import holstein
+from gaussianx import holstein
 
 with jax.enable_x64():
     model = holstein.nearest_neighbor((50, 50), omega_b=10.0, g=5.0)

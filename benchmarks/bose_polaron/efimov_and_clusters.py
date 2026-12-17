@@ -11,8 +11,8 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import bose_polaron as bp
+from gaussianx import plotting
+from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
 
@@ -272,7 +272,7 @@ def render_fig1(table_rows, ratios_curve, a_minus_curve, N_grid, a_grid, E_per_N
 
         # Panel (a): Table I Efimov thresholds across all 6 species
         ax_a = fig.add_subplot(gs[0, 0])
-        ax_a.plot(ratios_curve, np.abs(a_minus_curve), color=plotting.BLUE, lw=1.5, label=r"VarGaussX STM ($l_{\max}\to\infty$)")
+        ax_a.plot(ratios_curve, np.abs(a_minus_curve), color=plotting.BLUE, lw=1.5, label=r"gaussianx STM ($l_{\max}\to\infty$)")
         r_pts = [r["M_over_m"] for r in table_rows]
         a_pts = [abs(r["a_minus_Lambda"]) for r in table_rows]
         ref_pts = [abs(r["table_I_ref"]) for r in table_rows]

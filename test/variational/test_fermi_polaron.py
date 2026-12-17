@@ -9,11 +9,11 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from vargaussx import driver
-from vargaussx.gaussian import wick
-from vargaussx.models import fermi_polaron as fp
-from vargaussx.observable import tangent
-from vargaussx.vqs import FermionGaussian
+from gaussianx import driver
+from gaussianx.gaussian import wick
+from gaussianx.models import fermi_polaron as fp
+from gaussianx.observable import tangent
+from gaussianx.vqs import FermionGaussian
 
 
 def _random_complex_orbitals(rng: np.random.Generator, n_modes: int, n_occ: int) -> jax.Array:
@@ -23,13 +23,13 @@ def _random_complex_orbitals(rng: np.random.Generator, n_modes: int, n_occ: int)
 
 
 def test_no_forbidden_top_level_imports():
-    """Importing vargaussx.models.fermi_polaron must not pull scipy/netket/diffrax/fermix."""
+    """Importing gaussianx.models.fermi_polaron must not pull scipy/netket/diffrax/fermix."""
     proc = subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                "import sys, vargaussx.models.fermi_polaron; "
+                "import sys, gaussianx.models.fermi_polaron; "
                 "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns'}; "
                 "bad = forbidden & set(sys.modules); "
                 "assert not bad, f'unexpected top-level imports: {bad}'"
@@ -113,7 +113,7 @@ def test_1d_wick_energy_grad_eoms_and_rpa():
     assert_allclose(rt_fg, rt_an, rtol=1e-13, atol=1e-13)
     assert_allclose(it_fg, it_an, rtol=1e-13, atol=1e-13)
 
-    # 4. Solve GS and verify exact RPA collective modes vs vargaussx.observable.tangent.linearize
+    # 4. Solve GS and verify exact RPA collective modes vs gaussianx.observable.tangent.linearize
     sol = fp.solve_1d_polaron(H, tol=1e-13, max_iter=2000)
     assert sol.residual < 1e-12
     assert_allclose(sol.X.T @ sol.X, jnp.eye(N), atol=1e-13)
@@ -136,7 +136,7 @@ def test_1d_ramsey_unitarity_energy_and_observables():
     assert res.energy_drift < 1e-10
     assert abs(res.S[0] - 1.0) < 1e-14
 
-    # Cross-check evolved density matrix against vargaussx.driver.RealTime(H, FermionGaussian)
+    # Cross-check evolved density matrix against gaussianx.driver.RealTime(H, FermionGaussian)
     st_fs = H.fermi_sea_state()
     st_rt = driver.RealTime(H, st_fs, dt / 2.0).run(2 * n_steps)
     G_orb = res.X_final.conj() @ res.X_final.T

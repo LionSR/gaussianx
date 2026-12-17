@@ -39,13 +39,13 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
-from vargaussx import minimizers, plotting
-from vargaussx.gaussian import boson_twist, fermion_twist, fermions
-from vargaussx.group import su2
-from vargaussx.observable.linear_response import branch_derivative
-from vargaussx.operator import SpinHamiltonian
-from vargaussx.transformations import CartanPhase, LocalRotation
-from vargaussx.vqs import ClusterState, NonGaussian, SpinCoherent
+from gaussianx import minimizers, plotting
+from gaussianx.gaussian import boson_twist, fermion_twist, fermions
+from gaussianx.group import su2
+from gaussianx.observable.linear_response import branch_derivative
+from gaussianx.operator import SpinHamiltonian
+from gaussianx.transformations import CartanPhase, LocalRotation
+from gaussianx.vqs import ClusterState, NonGaussian, SpinCoherent
 
 HERE = Path(__file__).parent
 

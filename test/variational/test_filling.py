@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import filling, holstein
+from gaussianx import filling, holstein
 
 
 @pytest.mark.parametrize("mixing", [0.6, 1.0])

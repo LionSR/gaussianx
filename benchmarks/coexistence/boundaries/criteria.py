@@ -12,11 +12,11 @@ import pandas as pd
 import tyro
 
 from benchmarks.temperature.cuts import T0, seeds
-from vargaussx import solvers
-from vargaussx.models import holstein
-from vargaussx.models.holstein import branch
-from vargaussx.models.holstein import two_sublattice as two
-from vargaussx.observable import coexistence
+from gaussianx import solvers
+from gaussianx.models import holstein
+from gaussianx.models.holstein import branch
+from gaussianx.models.holstein import two_sublattice as two
+from gaussianx.observable import coexistence
 
 HERE = Path(__file__).parent
 NU = 0.60

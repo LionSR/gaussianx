@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import bosons, fermions, wick
+from gaussianx import bosons, fermions, wick
 
 
 def _paired(theta):

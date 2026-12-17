@@ -17,8 +17,8 @@ import tyro
 from jax import Array, nn
 from jax.scipy.special import xlog1py, xlogy
 
-from vargaussx import minimizers, solvers
-from vargaussx.gaussian import fermions
+from gaussianx import minimizers, solvers
+from gaussianx.gaussian import fermions
 
 HERE = Path(__file__).parent
 CHECKED = (0.5, 1.0, 2.0, 4.0)  # β_R of the unconstrained minimizations

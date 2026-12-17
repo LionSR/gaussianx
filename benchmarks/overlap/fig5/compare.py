@@ -10,7 +10,7 @@ import tyro
 from numpy.testing import assert_allclose
 
 from benchmarks.overlap import spectrum
-from vargaussx import operator, plotting
+from gaussianx import operator, plotting
 
 HERE = Path(__file__).parent
 CASES = {
@@ -121,10 +121,10 @@ def write(runs):
         calc.plot(w[visible], A[visible], color=plotting.BLUE)
         calc.set(xlim=(-4.5, 0), xticks=[-4, -3, -2, -1, 0], xlabel=r"$\omega/t_0$")
     axes[0, 0].set_ylabel(r"Fig. 5    $t_0 A$")
-    axes[1, 0].set_ylabel(r"VarGaussX    $t_0 A$")
+    axes[1, 0].set_ylabel(r"gaussianx    $t_0 A$")
     fig.suptitle(
         r"Shi, Demler & Cirac (2017)     $N=50$     $t_0=1$     $\omega_0=0.5$"
-        rf"     VarGaussX: $T={spectrum.T}$, $\eta={spectrum.ETA}$",
+        rf"     gaussianx: $T={spectrum.T}$, $\eta={spectrum.ETA}$",
         fontsize=9,
     )
     plotting.savepdf(fig, HERE / "comparison.pdf")

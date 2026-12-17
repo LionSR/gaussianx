@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx.gaussian.pfaffian import pf
+from gaussianx.gaussian.pfaffian import pf
 
 
 def _delete(A, *rows):

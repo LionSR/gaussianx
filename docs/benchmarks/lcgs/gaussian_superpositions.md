@@ -3,20 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Papers:** E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313); S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188 (2021), [arXiv:2105.01088](https://arxiv.org/abs/2105.01088); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567); J. E. Bourassa, N. Quesada, I. Tzitrin, A. Száva, T. Isacsson, J. Izaac, K. K. Sabapathy, G. Dauphinais, and I. Dhand, *Fast simulation of bosonic qubits via Gaussian functions in phase space*, PRX Quantum **2**, 040315 (2021), [arXiv:2103.05530](https://arxiv.org/abs/2103.05530); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational Multi-Gaussian Phase-Space Bosonic Dynamics via Automatic Differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 
-**VarGaussX modules:** `vargaussx.gaussian.transition`, `vargaussx.vqs.gaussian_sum`, `vargaussx.operator.contraction`, `vargaussx.observable.entanglement`, `vargaussx.minimizers`, `vargaussx.driver`, `vargaussx.experiment` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/lcgs_boson)
+**gaussianx modules:** `gaussianx.gaussian.transition`, `gaussianx.vqs.gaussian_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.minimizers`, `gaussianx.driver`, `gaussianx.experiment` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
 </div>
 
-These benchmarks evaluate deterministic superpositions (`GaussianSum`), symmetry-projected states (`SymmetryProjectedState`), and canonical mixtures (`GaussianMixture`) of fermionic and bosonic Gaussian states against exact Fock-space diagonalization (ED) and published exact ground-state energies. Every run is managed through `vargaussx.experiment` with content-addressed parameter hashes.
+These benchmarks evaluate deterministic superpositions (`GaussianSum`), symmetry-projected states (`SymmetryProjectedState`), and canonical mixtures (`GaussianMixture`) of fermionic and bosonic Gaussian states against exact Fock-space diagonalization (ED) and published exact ground-state energies. Every run is managed through `gaussianx.experiment` with content-addressed parameter hashes.
 
 ## Fermionic superpositions, exact variance, and repulsive 2D Hubbard
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">VarGaussX — Fermionic LCGS vs Exact Diagonalization (arXiv:2611.19313 &amp; 1408.2567)</div>
+<div class="fig-pane-label repro">gaussianx — Fermionic LCGS vs Exact Diagonalization (arXiv:2611.19313 &amp; 1408.2567)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![VarGaussX Fermionic LCGS](../../assets/benchmarks/lcgs/repro_fig1_fermion_lcgs.webp)](../../assets/benchmarks/lcgs/repro_fig1_fermion_lcgs.webp)
+[![gaussianx Fermionic LCGS](../../assets/benchmarks/lcgs/repro_fig1_fermion_lcgs.webp)](../../assets/benchmarks/lcgs/repro_fig1_fermion_lcgs.webp)
 
 </div>
 </div>
@@ -35,10 +35,10 @@ These benchmarks evaluate deterministic superpositions (`GaussianSum`), symmetry
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">VarGaussX — SIAM &amp; Symmetric 2CK via Boutin–Bauer LCGS (arXiv:2105.01088)</div>
+<div class="fig-pane-label repro">gaussianx — SIAM &amp; Symmetric 2CK via Boutin–Bauer LCGS (arXiv:2105.01088)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![VarGaussX Boutin-Bauer Impurity](../../assets/benchmarks/lcgs/repro_fig_boutin_bauer_impurity.webp)](../../assets/benchmarks/lcgs/repro_fig_boutin_bauer_impurity.webp)
+[![gaussianx Boutin-Bauer Impurity](../../assets/benchmarks/lcgs/repro_fig_boutin_bauer_impurity.webp)](../../assets/benchmarks/lcgs/repro_fig_boutin_bauer_impurity.webp)
 
 </div>
 </div>
@@ -57,10 +57,10 @@ These benchmarks evaluate deterministic superpositions (`GaussianSum`), symmetry
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">VarGaussX — Bosonic Multi-Gaussian AD-TDVP vs Fock ED (arXiv:2103.05530 &amp; 2507.14076)</div>
+<div class="fig-pane-label repro">gaussianx — Bosonic Multi-Gaussian AD-TDVP vs Fock ED (arXiv:2103.05530 &amp; 2507.14076)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![VarGaussX Bosonic Multi-Gaussian TDVP](../../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](../../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)
+[![gaussianx Bosonic Multi-Gaussian TDVP](../../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](../../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)
 
 </div>
 </div>

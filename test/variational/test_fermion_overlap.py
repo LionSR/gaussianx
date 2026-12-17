@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx.gaussian.fermion_overlap import (
+from gaussianx.gaussian.fermion_overlap import (
     bipartite_thouless_overlap,
     slater_overlap,
     thouless_overlap,

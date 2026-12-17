@@ -17,9 +17,9 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import lgt
-from vargaussx.operator import SU2Gauge1D
+from gaussianx import plotting
+from gaussianx.models import lgt
+from gaussianx.operator import SU2Gauge1D
 
 OUT_DIR = pathlib.Path(__file__).resolve().parent
 

@@ -5,7 +5,7 @@ from math import isclose
 import jax
 import jax.numpy as jnp
 
-import vargaussx as ng
+import gaussianx as ng
 
 
 def main():

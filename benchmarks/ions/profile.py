@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from vargaussx.gaussian import fermions, strings
-from vargaussx.models import ions
+from gaussianx.gaussian import fermions, strings
+from gaussianx.models import ions
 
 HERE = Path(__file__).parent
 

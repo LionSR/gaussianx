@@ -11,9 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import vargaussx as ng
+import gaussianx as ng
 
-SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "vargaussx"
+SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "gaussianx"
 
 FORBIDDEN_TOP_LEVEL = {
     "scipy",
@@ -33,15 +33,15 @@ OBSERVABLE_FORBIDDEN = {"models", "tn"}
 TN_FORBIDDEN = {"driver", "models", "observable"}
 
 
-def _imported_vargaussx_subpackages(tree: ast.AST, module_parts: tuple[str, ...], *, top_level_only: bool) -> set[str]:
-    """Return top-level `vargaussx.<subpkg>` names imported by `tree`."""
+def _imported_gaussianx_subpackages(tree: ast.AST, module_parts: tuple[str, ...], *, top_level_only: bool) -> set[str]:
+    """Return top-level `gaussianx.<subpkg>` names imported by `tree`."""
     nodes = tree.body if top_level_only else ast.walk(tree)
     found: set[str] = set()
     for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split(".")
-                if parts[0] == "vargaussx" and len(parts) > 1:
+                if parts[0] == "gaussianx" and len(parts) > 1:
                     found.add(parts[1])
                 else:
                     found.add(parts[0])
@@ -49,7 +49,7 @@ def _imported_vargaussx_subpackages(tree: ast.AST, module_parts: tuple[str, ...]
             if node.level == 0:
                 if node.module:
                     parts = node.module.split(".")
-                    if parts[0] == "vargaussx":
+                    if parts[0] == "gaussianx":
                         if len(parts) > 1:
                             found.add(parts[1])
                         else:
@@ -58,7 +58,7 @@ def _imported_vargaussx_subpackages(tree: ast.AST, module_parts: tuple[str, ...]
                     else:
                         found.add(parts[0])
             else:
-                # Resolve relative import inside `src/vargaussx/`
+                # Resolve relative import inside `src/gaussianx/`
                 # module_parts is e.g. ('vqs', 'composite') or ('vqs', '__init__')
                 pkg = module_parts[:-1]
                 up = node.level - 1
@@ -76,7 +76,7 @@ def _imported_vargaussx_subpackages(tree: ast.AST, module_parts: tuple[str, ...]
 
 
 def test_strict_dag_and_forbidden_imports():
-    """Enforce VarGaussX package DAG and zero forbidden top-level imports via AST."""
+    """Enforce gaussianx package DAG and zero forbidden top-level imports via AST."""
     violations: list[str] = []
     for py_path in sorted(SRC_ROOT.rglob("*.py")):
         rel = py_path.relative_to(SRC_ROOT)
@@ -84,8 +84,8 @@ def test_strict_dag_and_forbidden_imports():
         subpkg = parts[0]
         tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
 
-        top_imports = _imported_vargaussx_subpackages(tree, parts, top_level_only=True)
-        all_imports = _imported_vargaussx_subpackages(tree, parts, top_level_only=False)
+        top_imports = _imported_gaussianx_subpackages(tree, parts, top_level_only=True)
+        all_imports = _imported_gaussianx_subpackages(tree, parts, top_level_only=False)
 
         bad_ext = top_imports & FORBIDDEN_TOP_LEVEL
         if bad_ext:

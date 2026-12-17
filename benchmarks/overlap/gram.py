@@ -17,8 +17,8 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from vargaussx import driver, operator, plotting, vqs
-from vargaussx.observable import spectra
+from gaussianx import driver, operator, plotting, vqs
+from gaussianx.observable import spectra
 
 HERE = Path(__file__).parent
 N_FFT = 16384

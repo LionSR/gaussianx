@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from vargaussx.gaussian import bosons
-from vargaussx.models import impurity as sb
+from gaussianx.gaussian import bosons
+from gaussianx.models import impurity as sb
 
 jax.config.update("jax_enable_x64", True)
 HERE = Path(__file__).parent

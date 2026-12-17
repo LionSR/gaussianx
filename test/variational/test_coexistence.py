@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import solvers
-from vargaussx.observable.coexistence import (
+from gaussianx import solvers
+from gaussianx.observable.coexistence import (
     PAIR,
     Tangent,
     crossing,

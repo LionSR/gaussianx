@@ -1,8 +1,8 @@
 # Open ion chain: free modes, paired strings and ground states
 
-[Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/vargaussx/models/ions.py) · [free-mode panels](free.pdf) · [ground-state panels](ground.pdf)
+[Knörzer et al., arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) · [JAX module](../../src/gaussianx/models/ions.py) · [free-mode panels](free.pdf) · [ground-state panels](ground.pdf)
 
-From the repository root with VarGaussX and its `benchmarks` extra installed:
+From the repository root with gaussianx and its `benchmarks` extra installed:
 
 ~~~sh
 MPLBACKEND=Agg .venv/bin/python -B benchmarks/ions/reproduce.py
@@ -28,7 +28,7 @@ Use the main Eq. 1 **ordered** Pauli sum: pass positive hopping $4J_{dd}$ times 
 
 ## Jordan–Wigner strings in paired states
 
-[strings.py](../../src/vargaussx/gaussian/strings.py) · [pfaffian.py](../../src/vargaussx/gaussian/pfaffian.py) · [tests](../../test/operator/test_strings.py) · [profile](profile.csv)
+[strings.py](../../src/gaussianx/gaussian/strings.py) · [pfaffian.py](../../src/gaussianx/gaussian/pfaffian.py) · [tests](../../test/operator/test_strings.py) · [profile](profile.csv)
 
 With S14, $\sigma_i^+\sigma_j^-=c_i^\dagger P_{ij}c_j$ for either order of $i\ne j$ and $\sigma_i^-\sigma_j^-=P_{ij}c_jc_i$ for $i<j$, where $P_{ij}$ is the parity of the sites strictly between. The second identity is S39 with its factor $\operatorname{sgn}(m-n)$. Each interior factor is $1-2n_l=(c_l^\dagger+c_l)(c_l^\dagger-c_l)$, so a string of length $d$ is one ordered product of $2d$ linear forms and its Gaussian average is **one Pfaffian** of the $2d\times2d$ table of ordered contractions. Nothing is divided by $\langle P_{ij}\rangle$, unlike S29–S33.
 
@@ -62,7 +62,7 @@ The earlier version took one complex Pfaffian per interval by column elimination
 
 [solve.py](solve.py) · [ground.py](ground.py) · [small.py](small.py) · [compare.py](compare.py) · [digitize.py](digitize.py) · [panels](ground.pdf)
 
-The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ and a product of a phonon Gaussian and a fermionic Gaussian of the Jordan–Wigner fermions. The energy is [`ions.energy`](../../src/vargaussx/models/ions.py): every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ carries its full string, evaluated as above. The fermionic reference is either a Slater determinant (orbitals through a QR factorization) or a paired state (a real Majorana rotation of a Slater covariance); $\Gamma_{pp}$ is the square of a free matrix, $\Gamma_{xx}=\Gamma_{pp}^{-1}$ and the displacement is eliminated exactly. L-BFGS minimizes the energy in this chart: [`minimizers.lbfgs`](../../src/vargaussx/minimizers.py), Optax updates with a zoom line search in one compiled loop, see [the minimizer](#the-minimizer). **The result is a stationary point of one variational family, not a certified ground state.**
+The trial state is $U_S|\mathrm{GS}\rangle$ with $U_S=\exp(i\,p^T\lambda\,n)$ and a product of a phonon Gaussian and a fermionic Gaussian of the Jordan–Wigner fermions. The energy is [`ions.energy`](../../src/gaussianx/models/ions.py): every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ carries its full string, evaluated as above. The fermionic reference is either a Slater determinant (orbitals through a QR factorization) or a paired state (a real Majorana rotation of a Slater covariance); $\Gamma_{pp}$ is the square of a free matrix, $\Gamma_{xx}=\Gamma_{pp}^{-1}$ and the displacement is eliminated exactly. L-BFGS minimizes the energy in this chart: [`minimizers.lbfgs`](../../src/gaussianx/minimizers.py), Optax updates with a zoom line search in one compiled loop, see [the minimizer](#the-minimizer). **The result is a stationary point of one variational family, not a certified ground state.**
 
 ~~~sh
 JAX_PLATFORMS=cpu .venv/bin/python -B -m benchmarks.ions.small                       # limits.csv, exact.csv, pairing.csv; 36 minutes on 16 cores with the earlier SciPy routines
@@ -75,7 +75,7 @@ One 48-site point with ten starts took one to seven hours on eight cores, so the
 
 ### The minimizer
 
-**Every stored table of this section was produced by the earlier driver**: SciPy L-BFGS-B on the host, one device round trip per energy, and ARPACK for the truncated diagonalization. The scripts now run [`minimizers.lbfgs`](../../src/vargaussx/minimizers.py) (30 curvature pairs) and the augmented-Lagrangian rounds of `solve.constrained` as compiled loops, and LOBPCG (`jax.experimental.sparse.linalg.lobpcg_standard`) on the matrix-free Hamiltonian. The tables of the short chains were **not** regenerated. Those at 24, 48 and 96 sites ([starts.csv](starts.csv) and the tables derived from it) were regenerated on 2026-12-16 with the same SciPy driver on the real-Pfaffian kernel and four times the iteration budget (10,000; 6,000 at 96 sites); they too predate the compiled loop. Against the earlier tables the lowest energy per point moved by at most $5\times10^{-5}$ per site (paired, downward) and no conclusion changed. Re-run of the compiled loop on a shared Apple M5 CPU, x64, same seeds:
+**Every stored table of this section was produced by the earlier driver**: SciPy L-BFGS-B on the host, one device round trip per energy, and ARPACK for the truncated diagonalization. The scripts now run [`minimizers.lbfgs`](../../src/gaussianx/minimizers.py) (30 curvature pairs) and the augmented-Lagrangian rounds of `solve.constrained` as compiled loops, and LOBPCG (`jax.experimental.sparse.linalg.lobpcg_standard`) on the matrix-free Hamiltonian. The tables of the short chains were **not** regenerated. Those at 24, 48 and 96 sites ([starts.csv](starts.csv) and the tables derived from it) were regenerated on 2026-12-16 with the same SciPy driver on the real-Pfaffian kernel and four times the iteration budget (10,000; 6,000 at 96 sites); they too predate the compiled loop. Against the earlier tables the lowest energy per point moved by at most $5\times10^{-5}$ per site (paired, downward) and no conclusion changed. Re-run of the compiled loop on a shared Apple M5 CPU, x64, same seeds:
 
 | Check | Stored (SciPy) | Compiled L-BFGS |
 |---|---|---|

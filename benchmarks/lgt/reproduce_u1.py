@@ -18,10 +18,10 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import lgt
-from vargaussx.operator import Schwinger1D
-from vargaussx.vqs import FermionGaussian
+from gaussianx import plotting
+from gaussianx.models import lgt
+from gaussianx.operator import Schwinger1D
+from gaussianx.vqs import FermionGaussian
 
 OUT_DIR = pathlib.Path(__file__).resolve().parent
 

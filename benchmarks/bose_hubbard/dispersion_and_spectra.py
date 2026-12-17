@@ -21,9 +21,9 @@ from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 
-from vargaussx import plotting
-from vargaussx.models import bose_hubbard as bh
-from vargaussx.observable import low_rank as lr
+from gaussianx import plotting
+from gaussianx.models import bose_hubbard as bh
+from gaussianx.observable import low_rank as lr
 
 HERE = Path(__file__).parent
 

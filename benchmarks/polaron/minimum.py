@@ -9,8 +9,8 @@ import tyro
 
 from benchmarks.polaron import ground
 from benchmarks.polaron.published.grid import LATTICE, random_seed, sweep
-from vargaussx import operator, solvers
-from vargaussx.models import polaron as llp
+from gaussianx import operator, solvers
+from gaussianx.models import polaron as llp
 
 HERE = Path(__file__).parent
 slope = jax.jit(jax.grad(llp.stationary_energy, argnums=1))

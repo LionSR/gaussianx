@@ -1,8 +1,8 @@
 # Phase-resolved pure boson overlaps
 
-[Implementation](../../src/vargaussx/gaussian/overlap.py) · [checks](../../test/variational/test_overlap.py) · [short trajectories](injection.csv) · [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. III B and App. G
+[Implementation](../../src/gaussianx/gaussian/overlap.py) · [checks](../../test/variational/test_overlap.py) · [short trajectories](injection.csv) · [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. III B and App. G
 
-From the VarGaussX root with the package installed:
+From the gaussianx root with the package installed:
 
 ```sh
 python -B -m pytest -q test/variational/test_overlap.py
@@ -11,7 +11,7 @@ python -B benchmarks/overlap/injection.py --write  # regenerate injection.csv
 ```
 
 ```python
-from vargaussx import overlap
+from gaussianx import overlap
 
 # a, b: pure BosonGaussian states; db: b's fixed-frame real-time tangent.
 # E: total expectation in b, including any energy offset.

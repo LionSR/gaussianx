@@ -6,9 +6,9 @@ import numpy as np
 from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose as close
 
-from vargaussx import dynamics
-from vargaussx.gaussian import bosons
-from vargaussx.models import polaron as llp
+from gaussianx import dynamics
+from gaussianx.gaussian import bosons
+from gaussianx.models import polaron as llp
 
 
 def site_energy(d, G, k, g, ssh):

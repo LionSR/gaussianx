@@ -6,9 +6,9 @@ import numpy as np
 from jax.scipy.linalg import block_diag
 from numpy.testing import assert_allclose
 
-from vargaussx.gaussian import bosons, fermions
-from vargaussx.models import holstein
-from vargaussx.models.holstein import sublattice as sub
+from gaussianx.gaussian import bosons, fermions
+from gaussianx.models import holstein
+from gaussianx.models.holstein import sublattice as sub
 
 
 def check():

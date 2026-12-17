@@ -3,8 +3,8 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "VarGaussX"
-version = "0.1.0.dev0"
+name = "gaussianx"
+version = "0.1.0"
 description = "Deterministic Gaussian and non-Gaussian variational physics with JAX"
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -22,14 +22,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "fermix>=0.2.0", "diffrax>=0.7.2,<0.8"]
+test = ["pytest>=8", "diffrax>=0.7.2,<0.8"]
 solvers = ["diffrax>=0.7.2,<0.8"]
-pfaffian = ["fermix>=0.2.0"]
 reference = ["pfapack==1.1.1"]
 tn = ["quimb>=1.10", "cotengra>=0.7"]
 figures = ["matplotlib>=3.9", "numpy>=2"]
-digitize = ["VarGaussX[figures]", "scipy>=1.14"]
-benchmarks = ["VarGaussX[figures,solvers]", "pandas>=3.1", "tyro>=1.0"]
+digitize = ["gaussianx[figures]", "scipy>=1.14"]
+benchmarks = ["gaussianx[figures,solvers]", "pandas>=3.1", "tyro>=1.0"]
 docs = [
     "mkdocs>=1.6,<2",
     "mkdocs-material>=9.5",
@@ -39,15 +38,15 @@ docs = [
 ]
 
 [project.urls]
-Homepage = "https://sirui-lu.com/VarGaussX/"
-Documentation = "https://sirui-lu.com/VarGaussX/"
-Repository = "https://github.com/LionSR/VarGaussX"
+Homepage = "https://sirui-lu.com/gaussianx/"
+Documentation = "https://sirui-lu.com/gaussianx/"
+Repository = "https://github.com/LionSR/gaussianx"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/vargaussx"]
+packages = ["src/gaussianx"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/vargaussx", "NOTATION.md", "README.md", "LICENSE", "CITATION.cff", "pyproject.toml"]
+include = ["src/gaussianx", "NOTATION.md", "README.md", "LICENSE", "CITATION.cff", "pyproject.toml"]
 
 [tool.ruff]
 target-version = "py312"

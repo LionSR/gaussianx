@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import vargaussx as ng
+import gaussianx as ng
 
 
 def _exact_qsk_ground_energy(J_zz: np.ndarray, g: float) -> float:

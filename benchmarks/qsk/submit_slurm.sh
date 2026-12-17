@@ -1,5 +1,5 @@
 #!/bin/bash -l
-#SBATCH --job-name=vargaussx-qsk-2204
+#SBATCH --job-name=gaussianx-qsk-2204
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
 #SBATCH --nodes=1

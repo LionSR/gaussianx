@@ -7,7 +7,7 @@
 .venv/bin/python benchmarks/filling/cuts.py --grid  # All 56 points
 ~~~
 
-[Solver](../../src/vargaussx/models/holstein/filling.py) · [Script](cuts.py) · [Three points](cuts.csv) · [Grid](grid.csv) · [Independent dense and CDW calculations](../sublattice/README.md)
+[Solver](../../src/gaussianx/models/holstein/filling.py) · [Script](cuts.py) · [Three points](cuts.csv) · [Grid](grid.csv) · [Independent dense and CDW calculations](../sublattice/README.md)
 
 ## What the numbers mean
 

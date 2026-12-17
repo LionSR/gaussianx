@@ -1,13 +1,13 @@
 # Gaussian Foundations (`2010.15518`, `2409.11628`, `1707.05902` $U_3$) & Two-Impurity Kondo Joint Experiment (`§4`)
 
-Completion of the final theoretical foundations and cross-paper joint experiment of VarGaussX's 23-paper deterministic programme:
+Completion of the final theoretical foundations and cross-paper joint experiment of gaussianx's 23-paper deterministic programme:
 
 - **Hackl & Bianchi**, *Bosonic and Fermionic Gaussian States from Kähler Structures* ([`arXiv:2010.15518`](https://arxiv.org/abs/2010.15518))
 - **Guaita, Hackl & Quella**, *Representation theory of Gaussian unitary transformations for bosonic and fermionic systems* ([`arXiv:2409.11628`](https://arxiv.org/abs/2409.11628))
 - **Shi, Demler & Cirac**, *Variational study of fermionic and bosonic systems with non-Gaussian states: Theory and applications* ([`arXiv:1707.05902`](https://arxiv.org/abs/1707.05902), $U_3$ parity-filter family)
 - **Cross-paper §4 joint experiment** combining **Sala et al.** ([`arXiv:1805.05190`](https://arxiv.org/abs/1805.05190), `TwoSpinParityDecoupling`) with normal 1D and attractive superconducting Kondo baths (**Ashida et al.** [`1801.05825`](https://arxiv.org/abs/1801.05825), **Wei et al.** [`2501.05562`](https://arxiv.org/abs/2501.05562)).
 
-[Reproduction script](reproduce_foundations_and_joint.py) · [Layer-0 module (`gaussian/metaplectic.py`)](../../src/vargaussx/gaussian/metaplectic.py) · [Unit tests (`test_foundations.py`)](../../test/variational/test_foundations.py)
+[Reproduction script](reproduce_foundations_and_joint.py) · [Layer-0 module (`gaussian/metaplectic.py`)](../../src/gaussianx/gaussian/metaplectic.py) · [Unit tests (`test_foundations.py`)](../../test/variational/test_foundations.py)
 
 ## Running the benchmarks
 
@@ -27,7 +27,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundatio
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundations_and_joint.py --plot-only
 ~~~
 
-Tested under scoped `with jax.enable_x64():` with JAX (CPU), NumPy, and Matplotlib using `vargaussx.plotting.style()` and `vargaussx.plotting.savepdf()`.
+Tested under scoped `with jax.enable_x64():` with JAX (CPU), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savepdf()`.
 
 ## Outputs & Verified Quantitative Benchmarks
 
@@ -38,7 +38,7 @@ Tested under scoped `with jax.enable_x64():` with JAX (CPU), NumPy, and Matplotl
 
 ## Algorithmic & Physical Highlights
 
-1. **Branch-cut-free Layer-0 `Mp(2N)` & `Spin(2N)` lifts (`src/vargaussx/gaussian/metaplectic.py`):**
+1. **Branch-cut-free Layer-0 `Mp(2N)` & `Spin(2N)` lifts (`src/gaussianx/gaussian/metaplectic.py`):**
    - **Bosons (`H(2N) ⋊ Mp(2N)`):** Combines a closed-form $(2N+2)\times(2N+2)$ scaled affine exponential (exact for elliptic, hyperbolic, singular, and nilpotent generators without large-norm Padé loss) with exact repeated squaring under the Siegel–Cayley cocycle $\det(I - Z_1 Z_2^*) = \det(I + Z_1)\det(\tfrac{1}{2}(S_1 + S_2^*))\det(I + Z_2^*)$ evaluated via sibling `overlap.continuous_logdet` (zero `eigvals`, zero branch cuts).
    - **Fermions (`Spin(2N)`):** Uses `majorana_schur_decomposition` (handling exact maximally mixed zero modes cleanly) for the exact spectral lift (`2409.11628`, Result 3b) and evaluates the fermionic cocycle $e^{i\eta(M_1,M_2)/2}$ through Robledo's global polynomial Pfaffian $(-1)^{N(N+1)/2}\mathrm{Pf}\!\begin{pmatrix}X & -I\\ I & -Y\end{pmatrix}$ via sibling `pfaffian.pf`, eliminating negative-real-eigenvalue splitting bugs while routing automatically around the measure-zero quasi-boundary $\det(C_M) = 0$ (Proposition 4).
 2. **Establishing the two symmetries afresh for normal & paired baths (§4 Two-Impurity Kondo):**

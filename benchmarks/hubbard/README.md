@@ -19,7 +19,7 @@ Arithmetic checks from printed measurements: 16×4 gives $E=-49.05312$ and $\mat
 For an independent sweep check, follow [data_projected](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/data/supplement/tableS4_energy_benchmarks/README.md) to e.g. [16×4 series](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/data/supplement/tableS4_energy_benchmarks/energy_series/tp0_16x4_nnfpeps.npz). Average total-energy sweep means `E_mean` and second moments `E_sqr` to obtain $m,q$; compute $m/N,(q-m^2)/N$ and recompute both after deleting each block as in [assemble.py](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/code/measure/assemble.py#L52-L100). [Independent replay](sweeps.py) matched **all 24 printed values** (six states × two observables × central value and standard error) after rounding to the precision of the table. These are measurements from the released sweep summaries, not newly generated chains or a rerun of their neural networks. For example, 64 sweeps for the 16×4 projected NN-fPEPS give $E/N=-0.766454674$ and $\mathrm{Var}(H)/N=0.005548062$, with respective errors 0.00001427 and 0.00009134. No model weights are required.
 
 ~~~sh
-# Run from the VarGaussX root. Fetch only six small numerical summaries into scratch.
+# Run from the gaussianx root. Fetch only six small numerical summaries into scratch.
 rev=f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef
 url="https://raw.githubusercontent.com/ChenAo-Phys/NeuralHubbard/$rev/data/supplement/tableS4_energy_benchmarks/energy_series"
 d=$(mktemp -d)

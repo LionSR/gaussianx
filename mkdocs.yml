@@ -1,7 +1,7 @@
-site_name: VarGaussX
+site_name: gaussianx
 site_description: Deterministic Gaussian and non-Gaussian variational physics in JAX
-repo_url: https://github.com/LionSR/VarGaussX
-repo_name: LionSR/VarGaussX
+repo_url: https://github.com/LionSR/gaussianx
+repo_name: LionSR/gaussianx
 docs_dir: docs
 exclude_docs: |
   /coordinates.md
