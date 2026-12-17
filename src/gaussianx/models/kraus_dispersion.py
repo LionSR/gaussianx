@@ -1,0 +1,507 @@
+r"""Kraus & Osborne (`1205.5113`, PRB 88, 195126, 2013) 2D Hubbard gHFT dispersion relations.
+
+Composes Layer-3 `observable.fermion_rpa` and `observable.tangent` to provide both:
+
+1. **Exact momentum-coupled generalized RPA (true linearized TDVP):**
+   Full $\mathcal{O}(N)$ Woodbury resolvent and collective-mode dispersion
+   $\omega_{\mathrm{coll}}(\mathbf{Q})$ (gapless Anderson–Bogoliubov sound mode in
+   the attractive superfluid and gapless magnon dispersion in the repulsive
+   half-filling Néel AFM) alongside the two-quasiparticle continuum edge
+   $\omega_{\mathrm{2QP}}(\mathbf{Q}) = \min_{\mathbf{k}}(E_{\mathbf{k}} + E_{\mathbf{k}+\mathbf{Q}})$.
+2. **Per-$\mathbf{k}$ $(\mathbf{k}, -\mathbf{k})$ $\mathfrak{so}(8)$ block analysis (`1205.5113` Tables I–IV & Figs. 2–3):**
+   Exact $28 \times 28$ Majorana superoperator diagonalization in the 4-mode
+   $(\mathbf{k}\uparrow, -\mathbf{k}\uparrow, \mathbf{k}\downarrow, -\mathbf{k}\downarrow)$
+   subspace with charge ($C$), spin ($S_z, S_T$), and pairing ($\Delta_{k=0}, \Delta_k, \Delta_S$)
+   channel weights, supporting both the paper's unscaled Eq. (2) (`factor4=False`,
+   giving $E_{\mathbf{k}}/2$) and physical TDVP scaling (`factor4=True`, giving $2E_{\mathbf{k}}$).
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from itertools import permutations
+from typing import NamedTuple
+
+import jax.numpy as jnp
+import numpy as np
+
+from .. import fock
+from ..observable.fermion_rpa import (
+    HubbardAFMState,
+    HubbardBCSState,
+    afm_rpa_woodbury,
+    afm_spinwave_mode,
+    bcs_rpa_collective_mode,
+    bcs_rpa_sector_spectrum,
+    bcs_rpa_susceptibility,
+    bcs_rpa_two_qp_edge,
+    bcs_rpa_woodbury,
+    fermion_majorana_tdvp_rhs,
+    solve_hubbard_afm,
+    solve_hubbard_bcs,
+)
+from ..observable.tangent import linearize
+from .kraus_hubbard import kraus_hubbard_hamiltonian, solve_ghft_ground_state
+
+
+class KBlockSpectrumResult(NamedTuple):
+    r"""Per-$\mathbf{k}$ $(\mathbf{k}, -\mathbf{k})$ $\mathfrak{so}(8)$ excitation spectrum and channel weights."""
+
+    kx: np.ndarray
+    ky: np.ndarray
+    omegas: np.ndarray  # shape (Lx, Ly, n_branches)
+    channel_weights: dict[str, np.ndarray]  # channel -> shape (Lx, Ly, n_branches)
+    n_per_spin: float
+    gap: float
+    pairing_full: float
+    pairing_onsite: float
+    u: float
+    mu: float
+    factor4: bool
+
+
+class RPAPathResult(NamedTuple):
+    """Exact momentum-coupled generalized RPA dispersion and spectral map along a 2D BZ path."""
+
+    q_indices: list[tuple[int, int]]
+    q_coords: np.ndarray  # (n_q, 2) in radians
+    path_s: np.ndarray  # (n_q,) cumulative path coordinate
+    tick_positions: list[float]
+    tick_labels: list[str]
+    omega_collective: np.ndarray  # (n_q,)
+    omega_2qp_edge: np.ndarray  # (n_q,)
+    omegas_grid: np.ndarray  # (n_w,)
+    spectral_phase: np.ndarray  # (n_q, n_w) phase/transverse-spin spectral weight
+    spectral_charge: np.ndarray  # (n_q, n_w) charge/Higgs spectral weight
+    state: HubbardBCSState | HubbardAFMState
+
+
+def _perm_sign(perm: tuple[int, ...]) -> float:
+    inv = sum(
+        1 for i in range(len(perm)) for j in range(i + 1, len(perm)) if perm[i] > perm[j]
+    )
+    return -1.0 if (inv % 2) else 1.0
+
+
+@lru_cache(maxsize=1)
+def _four_mode_majorana_tensors() -> tuple[np.ndarray, dict[str, np.ndarray], list[tuple[int, int]]]:
+    """Build exact 4-mode (k_up, -k_up, k_dn, -k_dn) Majorana interaction tensor & channel matrices."""
+    c_ops_f, cd_ops_f = fock.FermionFock(4).fermion_ops()
+    a = [np.asarray(op, dtype=np.complex128) for op in c_ops_f]
+    ad = [np.asarray(op, dtype=np.complex128) for op in cd_ops_f]
+    maj = [ad[j] + a[j] for j in range(4)] + [-1j * (ad[j] - a[j]) for j in range(4)]
+    n_op = [ad[j] @ a[j] for j in range(4)]
+
+    # On-site Hubbard interaction projected onto the {k, -k} 4-mode block (factor u/N applied per call).
+    H_int = (
+        (n_op[0] + n_op[1]) @ (n_op[2] + n_op[3])
+        + ad[0] @ a[1] @ ad[3] @ a[2]
+        + ad[1] @ a[0] @ ad[2] @ a[3]
+    )
+    U_unit = np.zeros((8, 8, 8, 8), dtype=np.float64)
+    for i in range(8):
+        for j in range(i + 1, 8):
+            for k in range(j + 1, 8):
+                for l_idx in range(k + 1, 8):
+                    op = maj[i] @ maj[j] @ maj[k] @ maj[l_idx]
+                    uval = float(np.real(np.trace(op @ H_int)) / (16.0 * 24.0))
+                    if abs(uval) > 1.0e-15:
+                        for p in permutations((i, j, k, l_idx)):
+                            U_unit[p] = _perm_sign(p) * uval
+
+    obs_ops = {
+        "Delta_k0": ad[0] @ ad[3],
+        "Delta_k": ad[0] @ ad[2],
+        "Delta_S": ad[0] @ ad[1],
+        "S_z": n_op[0] - n_op[2],
+        "S_T": ad[0] @ a[2] + ad[0] @ a[3],
+        "C": n_op[0] + n_op[2],
+    }
+    obs_mats: dict[str, np.ndarray] = {}
+    for name, op in obs_ops.items():
+        Om = np.zeros((8, 8), dtype=np.complex128)
+        for i in range(8):
+            for j in range(8):
+                if i != j:
+                    Om[i, j] = np.trace((maj[i] @ maj[j]).conj().T @ op) / 16.0
+        obs_mats[name] = Om
+
+    pairs = [(i, j) for i in range(8) for j in range(i + 1, 8)]
+    return U_unit, obs_mats, pairs
+
+
+def _bcs_4mode_majorana_G0_h6(
+    xi_up: float,
+    xi_dn: float,
+    gap: float,
+    occ_override: tuple[float, float] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exact 8×8 real antisymmetric Majorana `(G0, h6)` for modes `(k_up, -k_up, k_dn, -k_dn)`.
+
+    Uses Majorana ordering `c_j = a_j^dag + a_j` (j=0..3), `c_{j+4} = -i(a_j^dag - a_j)`.
+    For `H_mf = sum_j xi_j n_j - gap (ad0 ad3 + ad1 ad2 + h.c.)`:
+      - `h6[j, j+4] = -xi_j / 4` (since `n_j = (1 - i c_j c_{j+4})/2` and `2 h_{j,j+4} = -xi_j/2`)
+      - Pairing `-gap (ad0 ad3 + a3 a0) = -(gap/2) (i c0 c7 + i c4 c3)` ->
+        `h6[0, 7] = -gap/4`, `h6[3, 4] = +gap/4`, and identically for `(1, 2)`:
+        `h6[1, 6] = -gap/4`, `h6[2, 5] = +gap/4`.
+    """
+    h6 = np.zeros((8, 8), dtype=np.float64)
+    xis = (xi_up, xi_up, xi_dn, xi_dn)
+    for j, xj in enumerate(xis):
+        h6[j, j + 4] = -0.25 * xj
+        h6[j + 4, j] = 0.25 * xj
+    if gap != 0.0:
+        for a_i, b_i in ((0, 3), (1, 2)):
+            # -gap (ad_a ad_b + a_b a_a) = -(gap/2)(i c_a c_{b+4} + i c_{a+4} c_b)
+            # Check sign: ad_a ad_b + a_b a_a = (1/4)[(c_a + i c_{a+4})(c_b + i c_{b+4}) + (c_b - i c_{b+4})(c_a - i c_{a+4})]
+            #           = (i/2)(c_a c_{b+4} - c_b c_{a+4}) = (i/2)(c_a c_{b+4} + c_{a+4} c_b)
+            # Wait: check (c_b - i c_{b+4})(c_a - i c_{a+4}) = -c_a c_b + i c_a c_{b+4} + i c_{a+4} c_b + c_{a+4} c_{b+4}!
+            # Adding (c_a + i c_{a+4})(c_b + i c_{b+4}) = c_a c_b + i c_a c_{b+4} + i c_{a+4} c_b - c_{a+4} c_{b+4}
+            # gives (2i/4)(c_a c_{b+4} + c_{a+4} c_b) = (i/2)(c_a c_{b+4} + c_{a+4} c_b).
+            # So -gap (ad_a ad_b + a_b a_a) = i * (-gap/2) (c_a c_{b+4} + c_{a+4} c_b),
+            # hence 2 h6[a, b+4] = -gap/2 => h6[a, b+4] = -gap/4 and h6[a+4, b] = -gap/4 (h6[b, a+4] = +gap/4)!
+            h6[a_i, b_i + 4] = -0.25 * gap
+            h6[b_i + 4, a_i] = 0.25 * gap
+            h6[a_i + 4, b_i] = -0.25 * gap
+            h6[b_i, a_i + 4] = 0.25 * gap
+
+    G0 = np.zeros((8, 8), dtype=np.float64)
+    if occ_override is not None:
+        nu_k, nd_k = occ_override
+        for j, occ in enumerate((nu_k, nu_k, nd_k, nd_k)):
+            val = 1.0 - 2.0 * occ
+            G0[j, j + 4] = val
+            G0[j + 4, j] = -val
+        return G0, h6
+
+    if abs(gap) > 1.0e-15:
+        xi_avg = 0.5 * (xi_up + xi_dn)
+        E = float(np.hypot(xi_avg, gap))
+        # G0 = -h6_norm / (E / 4) -> wait: for H = xi n -> h6[j, j+4] = -xi/4;
+        # when xi > 0 (empty), G0[j, j+4] = +1 = -h6[j, j+4] / (xi/4)!
+        # Let's verify: [h6, G0] = 0 and G0 = -4 h6 / E!
+        G0 = -(4.0 / E) * h6
+    else:
+        for j, xj in enumerate(xis):
+            val = 1.0 if xj >= 0.0 else -1.0
+            G0[j, j + 4] = val
+            G0[j + 4, j] = -val
+    return G0, h6
+
+
+def kraus_osborne_k_block_modes(
+    shape: tuple[int, int] = (31, 31),
+    *,
+    u: float,
+    mu: float,
+    t: float = 1.0,
+    factor4: bool = False,
+    m_z: float = 0.0,
+    non_sc_t_sea: bool = False,
+    k_indices: list[tuple[int, int]] | None = None,
+) -> KBlockSpectrumResult:
+    r"""Compute the per-$\mathbf{k}$ $(\mathbf{k}, -\mathbf{k})$ $\mathfrak{so}(8)$ excitation spectrum (`1205.5113` Eq. 2–3).
+
+    Parameters
+    ----------
+    shape : tuple[int, int]
+        2D square lattice size `(Lx, Ly)` (default `(31, 31)` as in `1205.5113`).
+    u, mu, t : float
+        Hubbard interaction $u$, chemical potential $+\mu\sum n$ (paper convention),
+        and hopping $t = 1$.
+    factor4 : bool
+        If `False` (default), reproduces `1205.5113v1` Eq. (2) directly (omitting
+        the overall factor of $4$ from $\dot{\Gamma} = 4[h^{(6)}, \Gamma]$, giving
+        $\omega \approx E_{\mathbf{k}}/2$). If `True`, restores physical TDVP scaling
+        ($\omega \approx 2E_{\mathbf{k}}$).
+    m_z : float
+        Optional spin imbalance $m_z = \tfrac12(n_\uparrow - n_\downarrow)$ for $u > 0$.
+        Nonzero $m_z$ lifts 4 flat spin-flip branches $\omega_{7\text{–}10} \approx u|m_z|/2$
+        (or $2u|m_z|$ with `factor4=True`) as seen in `1205.5113` Fig. 3 and Table IV.
+    non_sc_t_sea : bool
+        Diagnostic mode for `1205.5113` Table III ($u > 0$): fills $\Gamma_0$ from the
+        bare Majorana quadratic sea $\varepsilon(\mathbf{k}) + \mu + u/2 < 0$
+        ($n = 0.184, 0.696, 0.804$ at $\mu = 0, -3, -4$) while evaluating $h^{(6)}(\Gamma_0)$
+        at $\mu + u n$. Default `False` uses the exact self-consistent gHFT ground state.
+    k_indices : list[tuple[int, int]], optional
+        Optional subset of `(ix, iy)` points to evaluate (e.g. a 1D slice); when
+        `None`, evaluates all `Lx * Ly` Brillouin-zone points.
+    """
+    lx, ly = shape
+    n_sites = lx * ly
+    kx = 2.0 * np.pi * np.arange(lx, dtype=np.float64) / lx
+    ky = 2.0 * np.pi * np.arange(ly, dtype=np.float64) / ly
+    eps2d = -2.0 * t * (np.cos(kx)[:, None] + np.cos(ky)[None, :])
+
+    state = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
+    if non_sc_t_sea and u > 0.0:
+        occ_map = (eps2d + mu + 0.5 * u < 0.0).astype(np.float64)
+        n_spin = float(np.mean(occ_map))
+        gap = 0.0
+    else:
+        n_spin = state.n_per_spin
+        gap = state.gap
+        occ_map = None
+
+    if gap > 1.0e-12:
+        E2d = np.sqrt((eps2d + mu + u * n_spin) ** 2 + gap * gap)
+        fk = 0.5 * gap / E2d
+        pairing_full = float(np.mean(fk * fk) / max(n_spin, 1.0e-15))
+        pairing_onsite = float((np.mean(fk) ** 2) / (2.0 * max(n_spin, 1.0e-15)))
+    else:
+        pairing_full = 0.0
+        pairing_onsite = 0.0
+
+    U_unit, obs_mats, pairs = _four_mode_majorana_tensors()
+    U_k = (float(u) / float(n_sites)) * U_unit
+    scale = 4.0 if factor4 else 1.0
+
+    # Precompute index maps and the linear map X_vec -> dH(X_vec) (28 -> 8x8) ONCE.
+    idx_i = np.array([p[0] for p in pairs], dtype=np.int32)
+    idx_j = np.array([p[1] for p in pairs], dtype=np.int32)
+    basis_X = np.zeros((28, 8, 8), dtype=np.float64)
+    for col, (i, j) in enumerate(pairs):
+        basis_X[col, i, j] = 1.0
+        basis_X[col, j, i] = -1.0
+    # dH_basis[col, k, l] = -6 sum_{mn} U_k[k, l, m, n] basis_X[col, m, n]
+    dH_basis = -6.0 * np.einsum("klmn,cmn->ckl", U_k, basis_X)
+    obs_vecs = {
+        name: np.array([Om[i, j] - Om[j, i] for i, j in pairs], dtype=np.complex128)
+        for name, Om in obs_mats.items()
+    }
+
+    n_branches = 10 if (abs(m_z) > 1.0e-9 and gap == 0.0) else 6
+    pts = (
+        [(ix, iy) for ix in range(lx) for iy in range(ly)]
+        if k_indices is None
+        else list(k_indices)
+    )
+    omegas_out = np.zeros((lx, ly, n_branches), dtype=np.float64)
+    weights_out = {
+        name: np.zeros((lx, ly, n_branches), dtype=np.float64) for name in obs_mats
+    }
+
+    n_up = n_spin + m_z
+    n_dn = n_spin - m_z
+
+    for ix, iy in pts:
+        xi_up = float(eps2d[ix, iy] + mu + u * n_dn)
+        xi_dn = float(eps2d[ix, iy] + mu + u * n_up)
+        occ_ov = (float(occ_map[ix, iy]), float(occ_map[ix, iy])) if occ_map is not None else None
+        G0, h6 = _bcs_4mode_majorana_G0_h6(xi_up, xi_dn, gap, occ_override=occ_ov)
+        # Vectorized action on all 28 basis matrices at once:
+        Y = scale * (
+            np.matmul(h6[None, :, :], basis_X)
+            - np.matmul(basis_X, h6[None, :, :])
+            + np.matmul(dH_basis, G0[None, :, :])
+            - np.matmul(G0[None, :, :], dH_basis)
+        )
+        M28 = Y[:, idx_i, idx_j].T  # (28, 28)
+        evals, evecs = np.linalg.eig(M28)
+        pos_idx = [i for i, ev in enumerate(evals) if np.imag(ev) > 1.0e-9]
+        pos_idx.sort(key=lambda i: np.imag(evals[i]))
+        m_take = min(len(pos_idx), n_branches)
+        for b in range(m_take):
+            ei = pos_idx[b]
+            omegas_out[ix, iy, b] = float(np.imag(evals[ei]))
+            v = evecs[:, ei]
+            v = v / max(float(np.linalg.norm(v)), 1.0e-15)
+            for name, ovec in obs_vecs.items():
+                weights_out[name][ix, iy, b] = float(np.abs(np.dot(ovec, v)))
+
+    return KBlockSpectrumResult(
+        kx=kx,
+        ky=ky,
+        omegas=omegas_out,
+        channel_weights=weights_out,
+        n_per_spin=n_spin,
+        gap=gap,
+        pairing_full=pairing_full,
+        pairing_onsite=pairing_onsite,
+        u=float(u),
+        mu=float(mu),
+        factor4=bool(factor4),
+    )
+
+
+def _high_symmetry_path_2d(shape: tuple[int, int]) -> tuple[list[tuple[int, int]], np.ndarray, np.ndarray, list[float], list[str]]:
+    """Discrete 2D BZ path Gamma(0,0) -> X(pi,0) -> M(pi,pi) -> Gamma(0,0)."""
+    lx, ly = shape
+    hx, hy = lx // 2, ly // 2
+    pts: list[tuple[int, int]] = []
+    # Gamma -> X
+    for ix in range(0, hx + 1):
+        pts.append((ix, 0))
+    # X -> M
+    for iy in range(1, hy + 1):
+        pts.append((hx, iy))
+    # M -> Gamma (along diagonal if square)
+    steps_diag = max(hx, hy)
+    for s in range(1, steps_diag + 1):
+        ix = int(round(hx * (1.0 - s / steps_diag)))
+        iy = int(round(hy * (1.0 - s / steps_diag)))
+        if (ix, iy) != pts[-1]:
+            pts.append((ix, iy))
+    q_coords = np.array([[2.0 * np.pi * ix / lx, 2.0 * np.pi * iy / ly] for ix, iy in pts])
+    diffs = np.diff(q_coords, axis=0)
+    path_s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(diffs, axis=1))])
+    idx_X = hx
+    idx_M = hx + hy
+    tick_pos = [float(path_s[0]), float(path_s[idx_X]), float(path_s[idx_M]), float(path_s[-1])]
+    tick_labels = [r"$\Gamma$", r"$X$", r"$M$", r"$\Gamma$"]
+    return pts, q_coords, path_s, tick_pos, tick_labels
+
+
+def hubbard_rpa_path(
+    shape: tuple[int, int],
+    *,
+    u: float,
+    mu: float = 0.0,
+    t: float = 1.0,
+    phase: str = "auto",
+    omegas_grid: np.ndarray | None = None,
+    eta: float = 0.04,
+) -> RPAPathResult:
+    r"""Compute full momentum-coupled generalized RPA dispersion & spectral map along $\Gamma \to X \to M \to \Gamma$.
+
+    Supports attractive BCS superfluids (`phase="bcs"`), repulsive paramagnetic
+    metals (`phase="paramagnetic"`), and half-filling Néel antiferromagnets
+    (`phase="afm"`, requiring even `shape` and $u > 0$).
+    """
+    pts, q_coords, path_s, tick_pos, tick_labels = _high_symmetry_path_2d(shape)
+    if phase == "auto":
+        if u < 0.0:
+            phase = "bcs"
+        elif abs(mu + 0.5 * u) < 1.0e-12 and all(L % 2 == 0 for L in shape):
+            phase = "afm"
+        else:
+            phase = "paramagnetic"
+
+    n_q = len(pts)
+    w_coll = np.full(n_q, np.nan, dtype=np.float64)
+    w_edge = np.zeros(n_q, dtype=np.float64)
+
+    if phase == "afm":
+        state_afm = solve_hubbard_afm(shape, u=u, t=t)
+        w_max = float(2.2 * np.max(state_afm.E_k))
+        w_grid = (
+            np.linspace(0.01, w_max, 220, dtype=np.float64)
+            if omegas_grid is None
+            else np.asarray(omegas_grid, dtype=np.float64)
+        )
+        z_grid = jnp.asarray(w_grid + 1j * eta)
+        spec_phase = np.zeros((n_q, w_grid.size), dtype=np.float64)
+        spec_charge = np.zeros((n_q, w_grid.size), dtype=np.float64)
+        for i, q in enumerate(pts):
+            E_q = np.roll(np.roll(np.asarray(state_afm.E_k), -q[0], axis=0), -q[1], axis=1)
+            w_edge[i] = float(np.min(np.asarray(state_afm.E_k) + E_q))
+            w_coll[i] = afm_spinwave_mode(state_afm, q)
+            K2, chi0 = afm_rpa_woodbury(state_afm, q, z_grid)
+            chi_rpa = jnp.linalg.solve(K2, chi0)
+            spec_phase[i] = np.maximum(np.asarray(chi_rpa[:, 0, 0].imag) / np.pi, 0.0)
+            spec_charge[i] = np.maximum(np.asarray(chi_rpa[:, 1, 1].imag) / np.pi, 0.0)
+        return RPAPathResult(
+            q_indices=pts,
+            q_coords=q_coords,
+            path_s=path_s,
+            tick_positions=tick_pos,
+            tick_labels=tick_labels,
+            omega_collective=w_coll,
+            omega_2qp_edge=w_edge,
+            omegas_grid=w_grid,
+            spectral_phase=spec_phase,
+            spectral_charge=spec_charge,
+            state=state_afm,
+        )
+
+    state_bcs = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
+    w_max = float(max(2.1 * np.max(state_bcs.E_k), 4.0))
+    w_grid = (
+        np.linspace(0.01, w_max, 220, dtype=np.float64)
+        if omegas_grid is None
+        else np.asarray(omegas_grid, dtype=np.float64)
+    )
+    z_grid = jnp.asarray(w_grid + 1j * eta)
+    spec_phase = np.zeros((n_q, w_grid.size), dtype=np.float64)
+    spec_charge = np.zeros((n_q, w_grid.size), dtype=np.float64)
+    for i, q in enumerate(pts):
+        w_edge[i] = bcs_rpa_two_qp_edge(state_bcs, q)
+        w_coll[i] = bcs_rpa_collective_mode(state_bcs, q)
+        chi_rpa = bcs_rpa_susceptibility(state_bcs, q, z_grid)
+        # Channel 1 = Goldstone phase, Channel 2 = Charge density (or Channel 3 = Spin-z for u > 0)
+        spec_phase[i] = np.maximum(np.asarray(chi_rpa[:, 1, 1].imag) / np.pi, 0.0)
+        ch_idx = 2 if u < 0.0 else 3
+        spec_charge[i] = np.maximum(np.asarray(chi_rpa[:, ch_idx, ch_idx].imag) / np.pi, 0.0)
+    return RPAPathResult(
+        q_indices=pts,
+        q_coords=q_coords,
+        path_s=path_s,
+        tick_positions=tick_pos,
+        tick_labels=tick_labels,
+        omega_collective=w_coll,
+        omega_2qp_edge=w_edge,
+        omegas_grid=w_grid,
+        spectral_phase=spec_phase,
+        spectral_charge=spec_charge,
+        state=state_bcs,
+    )
+
+
+def verify_tdvp_rpa_equivalence(
+    shape: tuple[int, int] = (2, 3),
+    *,
+    u: float = -4.0,
+    mu: float = 1.0,
+) -> dict[str, float]:
+    r"""Verify exact equivalence of `observable.tangent.linearize` and `observable.fermion_rpa` on small lattices."""
+    H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
+    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
+    lin = linearize(H, res.x)
+    modes = lin.modes(zero_rtol=1.0e-7)
+
+    lx, ly = shape
+    n_sites = lx * ly
+    eps_exact = np.fft.fft2(np.asarray(H.hopping[0]).reshape(shape)).real - mu
+    state = solve_hubbard_bcs(shape, u=u, mu=mu, eps_k=eps_exact, shifted_interaction=False)
+
+    all_rpa: list[float] = []
+    for qx in range(lx):
+        for qy in range(ly):
+            s_f, t_f = bcs_rpa_sector_spectrum(state, (qx, qy))
+            all_rpa.extend(np.asarray(s_f).tolist())
+            all_rpa.extend(np.asarray(t_f).tolist())
+    rpa_sorted = np.sort(np.asarray(all_rpa, dtype=np.float64))
+    n_expected = n_sites * (2 * n_sites - 1)
+    n_zero = n_expected - len(modes.frequencies)
+    exact_sorted = np.sort(
+        np.concatenate([np.zeros(n_zero, dtype=np.float64), np.asarray(modes.frequencies.real)])
+    )
+    K4_0, _ = bcs_rpa_woodbury(state, (0, 0), 0.0)
+    return {
+        "stationarity": float(lin.stationarity),
+        "kahler_defect": float(lin.kahler_defect),
+        "energy_diff": float(abs(float(res.value) - n_sites * state.energy_per_site)),
+        "max_freq_diff": float(np.max(np.abs(exact_sorted - rpa_sorted))),
+        "goldstone_det": float(abs(jnp.linalg.det(K4_0[:3, :3]))),
+    }
+
+
+__all__ = [
+    "HubbardAFMState",
+    "HubbardBCSState",
+    "KBlockSpectrumResult",
+    "RPAPathResult",
+    "afm_rpa_woodbury",
+    "afm_spinwave_mode",
+    "bcs_rpa_collective_mode",
+    "bcs_rpa_sector_spectrum",
+    "bcs_rpa_susceptibility",
+    "bcs_rpa_two_qp_edge",
+    "bcs_rpa_woodbury",
+    "fermion_majorana_tdvp_rhs",
+    "hubbard_rpa_path",
+    "kraus_osborne_k_block_modes",
+    "solve_hubbard_afm",
+    "solve_hubbard_bcs",
+    "verify_tdvp_rpa_equivalence",
+]
