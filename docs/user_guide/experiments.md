@@ -1,24 +1,26 @@
-# Experiments, checkpointing, and CLI sweeps
+# Reproducible experiments, checkpointing, and CLI sweeps
 
-Numerical sweeps on shared clusters require three properties: parameter specifications must be validated before execution, repeated submissions of the same parameter point must reuse completed results rather than recomputing them, and job preemption must not leave truncated JSON or checkpoint files on disk. The `vargaussx.experiment` package provides typed configurations (`Config`, `Choice`, `Resources`), content-addressed run storage (`Run`, `cache_or_run`), flat sweep aggregation (`records`, `table`), and typed command-line entry points (`run_cli`, `subcommand_cli`).
+Parameter sweeps on local workstations and shared compute clusters fail in three predictable ways when driven by ad-hoc scripts: untyped `argparse` flags admit invalid parameter combinations at runtime, manual filename templates collide or drift when new fields are added, and job preemption leaves truncated JSON or checkpoint files on disk. The `vargaussx.experiment` package replaces ad-hoc scripts with typed configurations (`Config`, `Choice`, `Resources`), deterministic SHA-256 content-addressed run directories (`Run`), atomic output writes and Equinox PyTree checkpoints (`save_state`/`load_state`), idempotent execution (`cache_or_run`), flat sweep aggregation (`records`, `table`), and typed command-line entry points (`run_cli`, `subcommand_cli`).
 
-## On-disk run layout
+## On-disk run layout and crash safety
 
-Each run occupies one directory named from a human-readable slug and a 10-character SHA-256 prefix of the canonical JSON encoding of its configuration identity:
+Each parameter point maps to one directory addressed by a human-readable slug and a 10-character SHA-256 prefix of the canonical JSON encoding of `identity(config)`:
 
 ```text
-runs/<slug>-<hash>/
+runs/<slug>-<hash10>/
     config.json      # canonical validated msgspec configuration
     metrics.json     # scalar observables, diagnostics, and runtime metadata
     state.eqx        # optional Equinox PyTree checkpoint
     arrays.npz       # optional NumPy array archive
 ```
 
-Every write targets a temporary sibling file, flushes and syncs it to disk, and atomically replaces the destination with `os.replace`. In `cache_or_run`, checkpoints and array archives are written before `metrics.json`, so `run.complete` (the presence of both `config.json` and `metrics.json`) marks a finished run without risking stale or partial outputs.
+Every write targets a temporary sibling file, flushes and calls `os.fsync`, and replaces the destination atomically via `os.replace`. Inside `cache_or_run`, checkpoints (`state.eqx`) and NumPy archives (`arrays.npz`) are written before `metrics.json`, so `run.complete` (the presence of both `config.json` and `metrics.json`) marks a finished run without exposing partial artifacts if a job is preempted.
 
-## Typed configurations and identity hashes
+## Typed configurations, idempotent sweeps, and checkpoint restore
 
-Define experiment parameters by subclassing `Config` (frozen, keyword-only `msgspec.Struct`). Use `Choice` for tagged union fields such as interchangeable models, ansatze, or solvers; each concrete subclass encodes its name under the `type` field in TOML and JSON. Hardware settings that alter runtime cost without changing the physical result belong in `Resources`, which `identity(config)` canonicalizes to its defaults before hashing. Define an `identity` property on a `Config` subclass to exclude continuation fields such as a target step count from the directory hash.
+Subclass `Config` (a frozen, keyword-only `msgspec.Struct`) to declare experiment parameters, and subclass `Choice` for tagged union fields such as interchangeable Hamiltonians, ansatze, or solvers (each variant serializes its class name under the `"type"` key in JSON and TOML). Hardware settings that change runtime cost without altering the physical calculation belong in `Resources`, which `identity(config)` resets to its defaults before hashing.
+
+The self-contained example below sweeps the interaction strength $V/t$ of a half-filled 8-site spinless $t\text{--}V$ chain with `cache_or_run`, verifies cache hits when re-run under different `Resources`, inspects the store through `runs()` and `records()`, and restores the saved `FermionGaussian` Equinox checkpoint:
 
 ```python
 from pathlib import Path
@@ -31,6 +33,8 @@ from vargaussx.experiment import (
     Run,
     cache_or_run,
     records,
+    replace,
+    runs,
 )
 
 
@@ -62,8 +66,13 @@ class ChainExperiment(Config):
         return f"chain-{type(self.solver).__name__}"
 
 
-def solve_chain(cfg: ChainExperiment, root: Path = Path("runs")) -> Run:
-    def compute(_run: Run):
+root = Path("runs")
+executed: list[str] = []
+
+
+def solve_chain(cfg: ChainExperiment, root: Path = root) -> Run:
+    def compute(run: Run):
+        executed.append(run.id)
         with jax.enable_x64():
             lat = ng.lattice.PeriodicLattice.chain(cfg.L)
             t_mat = lat.hopping_matrix(t=1.0)
@@ -95,50 +104,122 @@ def solve_chain(cfg: ChainExperiment, root: Path = Path("runs")) -> Run:
     return cache_or_run(cfg, compute, root=root)
 
 
-for V in (0.5, 1.0, 1.5):
-    run = solve_chain(ChainExperiment(L=8, V=V))
+# 1. Execute parameter sweep (each point runs once and writes state.eqx, arrays.npz, metrics.json)
+configs = [ChainExperiment(L=8, V=V) for V in (0.5, 1.0, 1.5)]
+completed = [solve_chain(cfg) for cfg in configs]
+assert len(executed) == 3
 
-# Flat records require no pandas; call table() when VarGaussX[benchmarks] is installed.
-for row in records():
-    print(row["run"], row["V"], row["energy_per_site"])
-```
+# 2. Re-run with altered hardware Resources: identical hash, zero recomputation
+reused = [
+    solve_chain(replace(cfg, resources=Resources(workers=8, batch_size=16)))
+    for cfg in configs
+]
+assert len(executed) == 3
+assert [r.id for r in reused] == [r.id for r in completed]
 
-Passing a second configuration with the same physics and a different `Resources` value (for example `replace(cfg, resources=Resources(workers=8))`) resolves to the same `Run` directory. Calling `solve_chain` a second time skips `compute` and returns the cached `Run`; pass `force=True` to `cache_or_run` to recompute and overwrite outputs.
+# 3. Inspect recorded runs and flat metrics without pandas
+print(f"Recorded runs: {[r.path.name for r in runs(root)]}")
+for row in records(root=root):
+    print(f"{row['run']}  V={row['V']:.1f}  E/L={row['energy_per_site']:.8f}")
 
-To restore a saved variational state from disk, pass a template PyTree of the same structure, shapes, and dtypes to `run.load_state(template)`:
-
-```python
+# 4. Restore NumPy arrays and Equinox PyTree checkpoint from disk
+last_run = completed[-1]
+saved_arrays = last_run.load_arrays()
 with jax.enable_x64():
-    template = ng.vqs.FermionGaussian.fermi_sea(
-        ng.lattice.PeriodicLattice.chain(8).hopping_matrix(t=1.0), n_occ=4
-    )
-    restored = run.load_state(template)
+    t_mat = ng.lattice.PeriodicLattice.chain(8).hopping_matrix(t=1.0)
+    template = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
+    restored = last_run.load_state(template)
+    assert restored.Gamma_f.shape == saved_arrays["gamma_f"].shape
+    print(f"Restored {last_run.id}: Gamma_f shape = {restored.Gamma_f.shape}")
 ```
 
-## Typed command-line scripts and inspection
+Pass `force=True` to `cache_or_run` to invalidate `metrics.json` and recompute a point from scratch. Pass `state_like=template` to require that `state.eqx` also exists and deserializes cleanly before accepting a cache hit.
 
-Install the optional `[benchmarks]` extra (`uv pip install -e '.[benchmarks]'`) to enable `tyro` command-line parsing and `pandas` table output; the core `vargaussx` package imports both lazily so bare installations work without them.
+## Typed CLI entry points, `identity` hashing, and HPC array sweeps
 
-Wrap a single-experiment entry point with `run_cli(config_type, fn)`:
+Install the optional `[benchmarks]` extra (`uv pip install -e '.[benchmarks]'`) to enable `tyro` command-line parsing (`run_cli`, `subcommand_cli`) and `pandas` table export (`table`). Both dependencies are imported lazily inside their functions so bare `vargaussx` installations work without them.
+
+To keep physical run directories invariant across heterogeneous hardware (such as CPU workstations, NVIDIA V100 GPUs, or AMD MI300A nodes) and continuation parameters (such as an increased `max_steps` ceiling), store runtime knobs in `Resources` and optionally define an `identity` property on the `Config` struct:
 
 ```python
-from vargaussx.experiment import run_cli
+from pathlib import Path
+from vargaussx.experiment import Config, Resources, digest, identity, replace, run_cli
+
+
+class SweepConfig(Config):
+    L: int = 8
+    V: float = 1.5
+    max_steps: int = 300
+    root: str = "runs"
+    resources: Resources = Resources()
+
+    @property
+    def identity(self) -> "SweepConfig":
+        # Exclude continuation budget and output path from the content hash;
+        # identity() also canonicalizes `resources` to defaults automatically.
+        return replace(self, max_steps=0, root="")
+
+    @property
+    def slug(self) -> str:
+        return f"tv-L{self.L}-V{self.V:.2f}"
+
+
+cpu_cfg = SweepConfig(L=12, V=2.0, max_steps=300, resources=Resources(workers=4))
+gpu_cfg = SweepConfig(L=12, V=2.0, max_steps=600, resources=Resources(batch_size=32, workers=1))
+assert digest(identity(cpu_cfg)) == digest(identity(gpu_cfg))
+print(f"Hardware-invariant hash for L=12, V=2.0: {digest(identity(cpu_cfg))}")
 
 if __name__ == "__main__":
-    run_cli(ChainExperiment, lambda cfg: print(solve_chain(cfg).path))
+    # Zero argparse: accepts flags, a .toml/.json file, or file + trailing overrides.
+    run_cli(
+        SweepConfig,
+        lambda cfg: print(f"{cfg.slug}-{digest(identity(cfg))} -> {Path(cfg.root)}"),
+    )
 ```
 
-The resulting script accepts pure flags, a `.toml` or `.json` configuration file, or a leading configuration file with trailing flag overrides:
+Save the script as `sweep.py` and invoke it either with pure flags, with a validated TOML/JSON base configuration file, or with a base file plus trailing overrides:
 
 ```sh
-python sweep.py --L 12 --V 2.0 solver:cayley-bb --solver.tol 1e-10
+python sweep.py --L 12 --V 2.0 --resources.batch-size 32
 python sweep.py base.toml --V 2.5
 ```
 
-Inspect any runs directory from the terminal with the module CLI:
+For multi-node or multi-GPU Slurm array jobs, index a deterministic parameter list with `SLURM_ARRAY_TASK_ID` and point every task at a shared output directory (`${WORK_ROOT:-./runs}`). Because each task writes into its own `<slug>-<hash10>/` directory via atomic sibling renames and `cache_or_run` skips completed hashes on resubmission, preempted array jobs resume safely without locking or manual bookkeeping:
+
+```bash
+#!/usr/bin/env bash
+#SBATCH --job-name=vargaussx-sweep
+#SBATCH --partition=gpu
+#SBATCH --gres=gpu:1
+#SBATCH --array=0-7
+
+VS=(0.25 0.50 0.75 1.00 1.25 1.50 2.00 2.50)
+V="${VS[$SLURM_ARRAY_TASK_ID]}"
+
+python sweep.py base.toml \
+  --V "$V" \
+  --root "${WORK_ROOT:-./runs}" \
+  --resources.batch-size 16
+```
+
+Inspect any runs directory directly from the terminal with the built-in module CLI:
 
 ```sh
 python -m vargaussx.experiment list --root runs
-python -m vargaussx.experiment show <hash> --root runs
+python -m vargaussx.experiment show <hash10> --root runs
 python -m vargaussx.experiment table --root runs --format csv
 ```
+
+## Tabular export and repository hygiene
+
+`records(root=...)` returns a list of flat Python dictionaries with dot-separated nested keys (for example `"solver.type"` and `"solver.tol"`) using only standard library and `msgspec` types. When `VarGaussX[benchmarks]` (`pandas`) is installed, `table(root=...)` wraps `records()` into a `pandas.DataFrame` for filtering, aggregation, and CSV export:
+
+```python
+from pathlib import Path
+from vargaussx.experiment import table
+
+df = table(root=Path("runs")).sort_values("V")
+print(df[["run", "L", "V", "energy_per_site"]].to_string(index=False))
+```
+
+Keep raw run directories out of version control. VarGaussX's `.gitignore` excludes both `runs/` and `benchmarks/*/runs/` so binary Equinox checkpoints (`state.eqx`) and NumPy archives (`arrays.npz`) stay on local or cluster scratch storage, while only compact derived summary tables (`*.csv`) and vector figures (`*.pdf`) are committed under `benchmarks/`.
