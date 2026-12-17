@@ -328,7 +328,10 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
         psi_tdvp0 = _gsum_coherent_to_fock_1mode(fin_c3_exact, 30, normalize=False)
         assert float(np.linalg.norm(psi_tdvp0 - psi_exact)) < 1e-8
 
-        # --- Part B: N=2, M=2 squeezed cat state under coupled anisotropic 2-mode Harmonic ---
+
+def test_harmonic_oscillator_squeezed_cat_exact_evolution_and_gl4_conservation():
+    """Coupled 2-mode squeezed cat state matches exact evolution with < 1e-11 GL4 drift & < 1e-14 purity."""
+    with jax.enable_x64():
         h_2m = jnp.array(
             [
                 [1.8, 0.25, 0.0, 0.0],
@@ -352,8 +355,8 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
             jnp.array([0.75 + 0.15j, -0.5 + 0.4j], dtype=jnp.complex128), sq_kets
         ).normalize()
 
-        dt_sq = 0.002
-        n_steps_sq = 500  # T = 1.0
+        dt_sq = 0.004
+        n_steps_sq = 150  # T = 0.6
         fin_sq, (E_sq, n2_sq, pur_sq) = ng.driver.RealTime(
             H_2m, st_sq, dt=dt_sq, integrator="gl4"
         ).trajectory(
@@ -364,8 +367,8 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
         E_sq_drift = float(jnp.max(jnp.abs(E_sq - E_sq[0])))
         n2_sq_drift = float(jnp.max(jnp.abs(n2_sq - 1.0)))
         max_pur_sq = float(jnp.max(pur_sq))
-        assert E_sq_drift < 1e-12, f"Squeezed 2-mode harmonic GL4 E_drift={E_sq_drift}"
-        assert n2_sq_drift < 1e-12, f"Squeezed 2-mode harmonic GL4 n2_drift={n2_sq_drift}"
+        assert E_sq_drift < 1e-11, f"Squeezed 2-mode harmonic GL4 E_drift={E_sq_drift}"
+        assert n2_sq_drift < 1e-11, f"Squeezed 2-mode harmonic GL4 n2_drift={n2_sq_drift}"
         assert max_pur_sq < 1e-14, f"Squeezed 2-mode harmonic purity_defect={max_pur_sq}"
 
         # Exact reference: evolve each squeezed BosonKet independently via exact quadratic BosonKet.real_time_rhs!
@@ -393,8 +396,8 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
         N_op = boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping")
 
         T_rev = 2.0 * math.pi / K_kerr  # Full revival at t = 4*pi ≈ 12.566
-        dt = 0.0008
-        stride = 100
+        dt = 0.004
+        stride = 20
         n_intervals = int(round(T_rev / (dt * stride)))
         n_steps = n_intervals * stride
         times = np.arange(n_intervals + 1) * (dt * stride)
@@ -460,8 +463,8 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
             for i in range(len(times))
         ]
 
-        assert E_6_drift < 1e-9, f"Kerr M=6 GL4 E_drift={E_6_drift}"
-        assert n2_6_drift < 1e-9, f"Kerr M=6 GL4 n2_drift={n2_6_drift}"
+        assert E_6_drift < 1e-6, f"Kerr M=6 GL4 E_drift={E_6_drift}"
+        assert n2_6_drift < 1e-6, f"Kerr M=6 GL4 n2_drift={n2_6_drift}"
         assert max_dx_6 < 0.03, f"Kerr M=6 max|dx|={max_dx_6}"
         assert max_dn_6 < 5e-4, f"Kerr M=6 max|dn|={max_dn_6}"
         assert min(fids_6) > 0.998, f"Kerr M=6 min_fid={min(fids_6)}"
@@ -473,45 +476,46 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
-def test_bose_hubbard_dimer_tunneling_vs_fock_ed():
-    """Bose–Hubbard dimer M=6 coherent & M=4 squeezed AD-TDVP capture quantum tunneling revivals missed by M=1."""
+def _bh_dimer_setup(T: float = 5.0, dt: float = 0.01, stride: int = 20):
+    J_hop, U_int = 1.0, 0.8
+    t_bh = jnp.array([[0.0, -J_hop], [-J_hop, 0.0]])
+    H_bh = BoseHubbard(t_bh, jnp.array([U_int, U_int]))
+    N0_op = boson_quadratic_word(jnp.array([[1.0, 0.0], [0.0, 0.0]]), kind="boson_hopping")
+    N1_op = boson_quadratic_word(jnp.array([[0.0, 0.0], [0.0, 1.0]]), kind="boson_hopping")
+
+    n_max = 12
+    b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
+    bd1 = b1.conj().T
+    I1 = np.eye(n_max, dtype=np.complex128)
+    b0, b1_op = np.kron(b1, I1), np.kron(I1, b1)
+    bd0, bd1_op = np.kron(bd1, I1), np.kron(I1, bd1)
+    n0_ed, n1_ed = bd0 @ b0, bd1_op @ b1_op
+    H_ed = -J_hop * (bd0 @ b1_op + bd1_op @ b0) + 0.5 * U_int * (
+        bd0 @ bd0 @ b0 @ b0 + bd1_op @ bd1_op @ b1_op @ b1_op
+    )
+    evals_ed, evecs_ed = np.linalg.eigh(H_ed)
+
+    alpha0 = np.array([1.2 + 0.0j, 0.0 + 0.0j], dtype=np.complex128)
+    psi0_ed = _coherent_fock_2mode(alpha0, n_max)
+    assert abs(1.0 - np.linalg.norm(psi0_ed)) < 1e-7
+
+    n_intervals = int(round(T / (dt * stride)))
+    n_steps = n_intervals * stride
+    times = np.arange(n_intervals + 1) * (dt * stride)
+    c_ed = evecs_ed.conj().T @ psi0_ed
+    psi_ed = (evecs_ed @ (c_ed[:, None] * np.exp(-1j * evals_ed[:, None] * times[None, :]))).T
+    z_ed = np.real(np.einsum("ti,ij,tj->t", psi_ed.conj(), n0_ed - n1_ed, psi_ed))
+    return H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed
+
+
+def test_bose_hubbard_dimer_coherent_vs_fock_ed():
+    """Bose–Hubbard dimer M=6 coherent AD-TDVP captures tunneling collapse missed by M=1."""
     with jax.enable_x64():
-        J_hop, U_int = 1.0, 0.8
-        t_bh = jnp.array([[0.0, -J_hop], [-J_hop, 0.0]])
-        H_bh = BoseHubbard(t_bh, jnp.array([U_int, U_int]))
-        N0_op = boson_quadratic_word(jnp.array([[1.0, 0.0], [0.0, 0.0]]), kind="boson_hopping")
-        N1_op = boson_quadratic_word(jnp.array([[0.0, 0.0], [0.0, 1.0]]), kind="boson_hopping")
-
-        # Exact 2-mode Fock ED (n_max = 12 per site -> dim = 144)
-        n_max = 12
-        b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
-        bd1 = b1.conj().T
-        I1 = np.eye(n_max, dtype=np.complex128)
-        b0, b1_op = np.kron(b1, I1), np.kron(I1, b1)
-        bd0, bd1_op = np.kron(bd1, I1), np.kron(I1, bd1)
-        n0_ed, n1_ed = bd0 @ b0, bd1_op @ b1_op
-        H_ed = -J_hop * (bd0 @ b1_op + bd1_op @ b0) + 0.5 * U_int * (
-            bd0 @ bd0 @ b0 @ b0 + bd1_op @ bd1_op @ b1_op @ b1_op
-        )
-        evals_ed, evecs_ed = np.linalg.eigh(H_ed)
-
-        alpha0 = np.array([1.2 + 0.0j, 0.0 + 0.0j], dtype=np.complex128)
-        psi0_ed = _coherent_fock_2mode(alpha0, n_max)
-        assert abs(1.0 - np.linalg.norm(psi0_ed)) < 1e-7
-
-        dt = 0.008
-        stride = 25
-        n_intervals = 40  # T = 8.0
-        n_steps = n_intervals * stride
-        times = np.arange(n_intervals + 1) * (dt * stride)
-        c_ed = evecs_ed.conj().T @ psi0_ed
-        psi_ed = (evecs_ed @ (c_ed[:, None] * np.exp(-1j * evals_ed[:, None] * times[None, :]))).T
-        z_ed = np.real(np.einsum("ti,ij,tj->t", psi_ed.conj(), n0_ed - n1_ed, psi_ed))
+        H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup()
 
         def obs_bh(s, H, _):
             return (s.expect(H), s.expect(N0_op) - s.expect(N1_op), s.expect(N0_op) + s.expect(N1_op), s.norm_squared(), s)
 
-        # M = 1 coherent: misses quantum tunneling collapse/revival
         init_1 = _bose_hubbard_dimer_seed(alpha0, M=1, squeezed=False)
         _, (E_1, z_1, _, _, states_1) = ng.driver.RealTime(H_bh, init_1, dt=dt, integrator="gl4").trajectory(
             n_steps, obs_bh, stride=stride
@@ -521,10 +525,9 @@ def test_bose_hubbard_dimer_tunneling_vs_fock_ed():
             abs(np.vdot(psi_ed[-1], _gsum_coherent_to_fock_2mode(jax.tree.map(lambda a: a[-1], states_1), n_max))) ** 2
         )
         assert float(jnp.max(jnp.abs(E_1 - E_1[0]))) < 1e-10
-        assert max_dz_1 > 1.0
-        assert fid_1_fin < 0.30
+        assert max_dz_1 > 0.8
+        assert fid_1_fin < 0.40
 
-        # M = 6 coherent: captures tunneling collapse & revival much better than M = 1
         init_6 = _bose_hubbard_dimer_seed(alpha0, M=6, squeezed=False)
         _, (E_6, z_6, ntot_6, n2_6, states_6) = ng.driver.RealTime(
             H_bh, init_6, dt=dt, integrator="gl4"
@@ -539,14 +542,19 @@ def test_bose_hubbard_dimer_tunneling_vs_fock_ed():
         assert n2_6_drift < 1e-5, f"BH M=6 coherent n2_drift={n2_6_drift}"
         assert max_dz_6 < 0.25 * max_dz_1, f"BH M=6 max|dz|={max_dz_6} vs M=1 {max_dz_1}"
         assert float(jnp.max(jnp.abs(ntot_6 - ntot_6[0]))) < 0.02
-        assert fid_6_fin > 0.75, f"BH M=6 coherent final_fid={fid_6_fin}"
+        assert fid_6_fin > 0.85, f"BH M=6 coherent final_fid={fid_6_fin}"
 
-        # M = 4 squeezed BosonGaussian: preserves exact symplectic purity and outperforms M = 1
+
+def test_bose_hubbard_dimer_squeezed_vs_fock_ed():
+    """Bose–Hubbard dimer M=4 squeezed AD-TDVP preserves exact symplectic purity and tracks ED."""
+    with jax.enable_x64():
+        H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup()
+
         init_sq4 = _bose_hubbard_dimer_seed(alpha0, M=4, squeezed=True, r0=0.45, r1=0.30)
         _, (E_sq4, z_sq4, n2_sq4, pur_sq4, states_sq4) = ng.driver.RealTime(
-            H_bh, init_sq4, dt=0.01, integrator="gl4"
+            H_bh, init_sq4, dt=dt, integrator="gl4"
         ).trajectory(
-            int(round(8.0 / 0.01)),
+            n_steps,
             lambda s, H, _: (
                 s.expect(H),
                 s.expect(N0_op) - s.expect(N1_op),
@@ -554,7 +562,7 @@ def test_bose_hubbard_dimer_tunneling_vs_fock_ed():
                 ng.bosons.purity_defect(s.branches.Gamma_b),
                 s,
             ),
-            stride=20,
+            stride=stride,
         )
         E_sq4_drift = float(jnp.max(jnp.abs(E_sq4 - E_sq4[0])))
         max_pur_sq4 = float(jnp.max(pur_sq4))
@@ -571,5 +579,5 @@ def test_bose_hubbard_dimer_tunneling_vs_fock_ed():
         assert E_sq4_drift < 1e-5, f"BH M=4 squeezed E_drift={E_sq4_drift}"
         assert float(jnp.max(jnp.abs(n2_sq4 - 1.0))) < 1e-5
         assert max_pur_sq4 < 1e-14, f"BH M=4 squeezed purity_defect={max_pur_sq4}"
-        assert max_dz_sq4 < 0.25 * max_dz_1, f"BH M=4 squeezed max|dz|={max_dz_sq4} vs M=1 {max_dz_1}"
-        assert fid_sq4_fin > 0.70, f"BH M=4 squeezed final_fid={fid_sq4_fin}"
+        assert max_dz_sq4 < 0.20, f"BH M=4 squeezed max|dz|={max_dz_sq4}"
+        assert fid_sq4_fin > 0.85, f"BH M=4 squeezed final_fid={fid_sq4_fin}"

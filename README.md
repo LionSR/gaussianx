@@ -184,3 +184,11 @@ Canonical basis definitions, mode orderings, covariance signs, and entropy units
 - R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 - J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 - E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).
+
+## Citation
+
+If you use FlowNGS in your research, use GitHub's **Cite this repository** button (backed by [`CITATION.cff`](CITATION.cff)) and cite the original variational-method papers reproduced under [`benchmarks/`](benchmarks/README.md).
+
+## License
+
+FlowNGS is released under the [Apache License 2.0](LICENSE).
