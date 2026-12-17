@@ -32,8 +32,7 @@ from PIL import Image
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from gaussianx import plotting
-from gaussianx.gaussian import lindblad
+from gaussianx import fock, plotting
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import pairing_witness
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
@@ -81,17 +80,7 @@ def verify_h4_limits() -> tuple[float, float]:
 def verify_2x2_exact() -> dict[str, float]:
     """Cross-check 2x2 PBC repulsive Hubbard: exact Fock ED vs gHFT vs FSBS_4."""
     H22, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False)
-    a_ops, ad_ops = lindblad._fock_fermion_ops_np(8)
-    h_np = np.asarray(H22.hopping)
-    dim = 256
-    H_fock = np.zeros((dim, dim), dtype=np.complex128)
-    for i in range(4):
-        for j in range(4):
-            if abs(h_np[i, j]) > 1e-15:
-                H_fock += h_np[i, j] * (ad_ops[i] @ a_ops[j] + ad_ops[4 + i] @ a_ops[4 + j])
-    for x in range(4):
-        H_fock += 6.0 * (ad_ops[4 + x] @ a_ops[4 + x] @ ad_ops[x] @ a_ops[x])
-    e_ed = float(np.linalg.eigvalsh(H_fock)[0])
+    e_ed = float(fock.ground_state(H22, fock.FermionFock(8)).energy)
 
     sol_g = kh.solve_ghft_ground_state(H22, (2, 2), u=6.0, tol=1e-11, max_steps=600)
     q0 = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)

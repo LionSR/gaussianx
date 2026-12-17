@@ -1,13 +1,16 @@
-r"""`quimb` Matrix Product State implementation of gaussianx's `MatterBackend` protocol.
+r"""`quimb` Matrix Product State implementation of gaussianx's `MatterBackend` protocol + multi-statistics `solve_dmrg2`.
 
-Provides `QuimbMPSConfig` and `QuimbMPSBackend`, connecting gaussianx's Gaussian
-partial-contraction and moving-frame pullback engine to `quimb.tensor.DMRG2`
-(ground states), symmetric 2-site TDVP (`tdvp.py`, real time), and canonical
-transfer-matrix sweeps (`observables.py`, 1-RDM, 2-RDM, pairing, and transition
-$\mathrm{d}\langle n_i n_j\rangle/\mathrm{d}t$).
+Connects gaussianx's Gaussian partial-contraction and moving-frame pullback
+engine directly to:
+
+- `quimb.tensor.DMRG2` (`QuimbMPSBackend.solve_ground` and multi-statistics
+  `solve_dmrg2` across fermions, bosons, spins, and heterogeneous chains),
+- symmetric 2-site TDVP (`tdvp.py`, real time and imaginary time),
+- canonical transfer-matrix sweeps (`observables.py`, 1-RDM, 2-RDM, spin–spin,
+  pairing, entanglement entropy, and transition $\mathrm{d}\langle n_i n_j\rangle/\mathrm{d}t$).
 
 All `quimb` imports are strictly lazy via `_require_quimb()`, keeping core
-`import gaussianx` 100% pure JAX.
+`import gaussianx` and `import gaussianx.tn` 100% pure JAX/NumPy until invoked.
 """
 
 from __future__ import annotations
@@ -28,7 +31,10 @@ from ..vqs.matter_backend import (
 from .mpo_builder import (
     _require_quimb,
     build_effective_hubbard_mpo,
+    build_mpo,
     normalize_site_order,
+    random_mps,
+    random_sector_mps,
     transpose_mpo_phys,
 )
 from .observables import (
@@ -36,8 +42,151 @@ from .observables import (
     mps_expect_mpo,
     mps_moments,
     mps_pair_correlations,
+    mps_spin_correlations,
 )
+from .sites import LocalSite
 from .tdvp import tdvp2_step
+
+
+@dataclass(frozen=True)
+class DMRGResult:
+    """Result container returned by `solve_dmrg2` (`quimb.tensor.DMRG2`)."""
+
+    energy: float
+    mps: Any
+    max_bond: int
+
+
+def solve_dmrg2(
+    op_or_mpo: Any,
+    sites: Sequence[LocalSite] | None = None,
+    *,
+    bond_dims: int | Sequence[int] | None = None,
+    max_bond: int = 64,
+    cutoffs: float | Sequence[float] = 1e-10,
+    mpo_cutoff: float = 1e-12,
+    tol: float = 1e-10,
+    max_sweeps: int = 12,
+    p0: Any = None,
+    penalty_terms: Sequence[tuple[Any, ...]] | None = None,
+    site_order: Sequence[int] | None = None,
+    local_eig_tol: float | None = None,
+    local_eig_ncv: int = 16,
+    seed: int = 42,
+    verbosity: int = 0,
+) -> DMRGResult:
+    r"""Solve the ground state of any gaussianx operator or `quimb` MPO via `quimb.tensor.DMRG2`.
+
+    Works uniformly for Bose–Hubbard, Spinless/Spinful Holstein, Spin chains,
+    Rabi–Hubbard, and arbitrary heterogeneous `OperatorSum` models.
+
+    Parameters
+    ----------
+    op_or_mpo : Operator, OperatorSum, or quimb.tensor.MatrixProductOperator
+        Either a compiled `quimb` MPO (when `sites is None`) or any operator
+        supported by `build_mpo(op_or_mpo, sites, ...)`.
+    sites : Sequence[LocalSite] or None, optional
+        Local site descriptors; if provided, `op_or_mpo` is compiled with `build_mpo`.
+    bond_dims : int, Sequence[int], or None, optional
+        Explicit DMRG2 bond-dimension schedule across sweeps (defaults to ramp up
+        to `max_bond`, or `[max_bond]` when warm-started with `p0`).
+    max_bond : int, optional
+        Target maximum MPS bond dimension when `bond_dims is None` (default `64`).
+    cutoffs : float or Sequence[float], optional
+        SVD truncation cutoff passed to `quimb.tensor.DMRG2` (default `1e-10`).
+    mpo_cutoff : float, optional
+        MPO SVD compression cutoff when compiling `op_or_mpo` (default `1e-12`).
+    tol : float, optional
+        DMRG2 energy convergence tolerance (default `1e-10`).
+    max_sweeps : int, optional
+        Maximum DMRG2 sweeps (default `12`).
+    p0 : quimb.tensor.MatrixProductState or None, optional
+        Optional initial trial MPS.
+    penalty_terms : Sequence[tuple], optional
+        Optional quadratic conservation penalties forwarded to `build_mpo`.
+    site_order : Sequence[int] or None, optional
+        Optional site permutation forwarded to `build_mpo`.
+    """
+    qtn = _require_quimb()
+
+    if sites is not None:
+        H_mpo = build_mpo(
+            op_or_mpo,
+            sites,
+            site_order=site_order,
+            mpo_cutoff=mpo_cutoff,
+            penalty_terms=penalty_terms,
+        )
+    else:
+        H_mpo = op_or_mpo
+
+    N = H_mpo.L
+    if N == 1:
+        H_mat = np.asarray(H_mpo.to_dense())
+        H_mat = 0.5 * (H_mat + H_mat.conj().T)
+        evals, evecs = np.linalg.eigh(H_mat)
+        psi1 = qtn.MatrixProductState([evecs[:, 0]], shape="lrp")
+        return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1)
+
+    is_cplx = any(np.iscomplexobj(t.data) for t in H_mpo.tensors)
+    H_T = transpose_mpo_phys(H_mpo)
+
+    if bond_dims is not None:
+        bond_dims_use = [int(bond_dims)] if isinstance(bond_dims, (int, np.integer)) else [
+            int(b) for b in bond_dims
+        ]
+    elif p0 is not None:
+        bond_dims_use = [int(max_bond)]
+    else:
+        mb = int(max_bond)
+        bond_dims_use = list(dict.fromkeys([min(16, mb), min(32, mb), mb]))
+
+    if p0 is not None:
+        p0_use = p0.copy()
+        if is_cplx:
+            p0_use.astype_("complex128")
+    else:
+        dims = [int(H_mpo.phys_dim(i)) for i in range(N)]
+        p0_use = random_mps(
+            dims,
+            bond_dim=min(8, bond_dims_use[0]),
+            is_complex=is_cplx,
+            seed=seed,
+        )
+
+    dmrg = qtn.DMRG2(
+        H_T,
+        bond_dims=bond_dims_use,
+        cutoffs=cutoffs,
+        p0=p0_use,
+    )
+    loc_tol = (
+        float(local_eig_tol)
+        if local_eig_tol is not None
+        else min(max(float(tol) * 1e-1, 1e-10), 1e-7)
+    )
+    dmrg.opts["local_eig_tol"] = loc_tol
+    dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
+    dmrg.opts["default_sweep_sequence"] = "RL"
+    dmrg.solve(
+        tol=float(tol),
+        max_sweeps=int(max_sweeps),
+        sweep_sequence="RL",
+        verbosity=int(verbosity),
+        suppress_warnings=True,
+    )
+
+    psi = dmrg.state.copy()
+    psi.canonicalize(0, inplace=True)
+    nrm = float(np.real(psi.norm()))
+    if nrm > 0.0:
+        psi[0].modify(data=psi[0].data / nrm)
+
+    return DMRGResult(
+        energy=float(np.real(dmrg.energy)),
+        mps=psi,
+        max_bond=int(psi.max_bond()),
+    )
 
 
 @dataclass(frozen=True)
@@ -60,7 +209,7 @@ class QuimbMPSConfig:
         Energy convergence tolerance for DMRG2.
     penalty : float
         Quadratic particle-number penalty $\Lambda [(\hat N_\uparrow - N_\uparrow)^2 + (\hat N_\downarrow - N_\downarrow)^2]$
-        applied during DMRG2 ground-state solves (`0.0` is always used in real-time TDVP).
+        applied during DMRG2 ground-state solves (`0.0` is always used in TDVP).
     max_number_var : float
         Upper bound asserted on $\mathrm{Var}(\hat N_\downarrow) + \mathrm{Var}(\hat N_\uparrow)$
         after every ground-state solve.
@@ -97,88 +246,6 @@ class QuimbMPSConfig:
     site_order: tuple[int, ...] | None = None
     seed: int = 42
     verbosity: int = 0
-
-
-def _build_initial_sector_mps(
-    n_sites: int,
-    n_dn: int,
-    n_up: int,
-    *,
-    is_complex: bool,
-    seed: int,
-) -> Any:
-    r"""Build a small-bond normalized trial MPS strictly inside the $(N_\downarrow, N_\uparrow)$ sector.
-
-    Combines staggered AFM/Néel, checkerboard CDW/doublon, and deterministic random
-    configurations in the target $(N_\downarrow, N_\uparrow)$ sector so initial
-    particle-number variance is identically zero and both AFM and CDW basins have
-    nonzero initial overlap.
-    """
-    qtn = _require_quimb()
-    N = n_sites
-    rng = np.random.default_rng(seed)
-
-    def _encode(dn_sites: Sequence[int], up_sites: Sequence[int]) -> tuple[int, ...]:
-        code = [0] * N
-        for s in up_sites:
-            code[int(s)] += 1
-        for s in dn_sites:
-            code[int(s)] += 2
-        return tuple(code)
-
-    configs_set: list[tuple[int, ...]] = []
-
-    def _add(cfg: tuple[int, ...]) -> None:
-        if cfg not in configs_set:
-            configs_set.append(cfg)
-
-    even = list(range(0, N, 2))
-    odd = list(range(1, N, 2))
-    even_first = even + odd
-    odd_first = odd + even
-
-    # AFM / Néel-like states
-    _add(_encode(odd_first[:n_dn], even_first[:n_up]))
-    _add(_encode(even_first[:n_dn], odd_first[:n_up]))
-    # CDW / bipolaronic states (doublons on even or odd sublattice)
-    _add(_encode(even_first[:n_dn], even_first[:n_up]))
-    _add(_encode(odd_first[:n_dn], odd_first[:n_up]))
-    # Deterministic random sector states for full symmetry coverage
-    for _ in range(4):
-        dn_r = rng.choice(N, size=n_dn, replace=False) if n_dn > 0 else []
-        up_r = rng.choice(N, size=n_up, replace=False) if n_up > 0 else []
-        _add(_encode(dn_r, up_r))
-
-    M = len(configs_set)
-    dtype = np.complex128 if is_complex else np.float64
-    if is_complex:
-        weights = rng.normal(size=M) + 1j * rng.normal(size=M)
-    else:
-        weights = rng.normal(size=M)
-    weights = weights / np.linalg.norm(weights)
-
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        if k == 0:
-            W = np.zeros((M, 4), dtype=dtype)
-            for m, cfg in enumerate(configs_set):
-                W[m, cfg[0]] = weights[m]
-        elif k == N - 1:
-            W = np.zeros((M, 4), dtype=dtype)
-            for m, cfg in enumerate(configs_set):
-                W[m, cfg[k]] = 1.0
-        else:
-            W = np.zeros((M, M, 4), dtype=dtype)
-            for m, cfg in enumerate(configs_set):
-                W[m, m, cfg[k]] = 1.0
-        arrays.append(W)
-
-    mps = qtn.MatrixProductState(arrays, shape="lrp")
-    mps.canonicalize(0, inplace=True)
-    nrm = float(np.real(mps.norm()))
-    if nrm > 0.0:
-        mps[0].modify(data=mps[0].data / nrm)
-    return mps
 
 
 @dataclass
@@ -264,7 +331,6 @@ class QuimbMPSBackend:
         init_state: Any = None,
     ) -> tuple[Any, MatterMoments]:
         r"""Find ground state of `H_eff` via `quimb.tensor.DMRG2` and return `(mps, unpenalized_moments)`."""
-        qtn = _require_quimb()
         is_cplx = self._is_hamiltonian_complex(H_eff)
 
         H_pen = build_effective_hubbard_mpo(
@@ -275,23 +341,27 @@ class QuimbMPSBackend:
             penalty=self.config.penalty,
             mpo_cutoff=self.config.mpo_cutoff,
         )
-        H_pen_T = transpose_mpo_phys(H_pen)
 
         if init_state is not None:
             p0 = init_state.copy()
             if is_cplx:
                 p0.astype_("complex128")
         else:
-            p0 = _build_initial_sector_mps(
+            p0 = random_sector_mps(
                 self.n_sites,
                 self.n_dn,
                 self.n_up,
+                bond_dim=8,
                 is_complex=is_cplx,
                 seed=self.config.seed,
             )
 
         if self.config.bond_dims is not None:
-            bond_dims = list(self.config.bond_dims)
+            bond_dims = (
+                [max(self.config.bond_dims)]
+                if init_state is not None
+                else list(self.config.bond_dims)
+            )
         elif init_state is not None:
             bond_dims = [self.config.max_bond]
         else:
@@ -301,33 +371,18 @@ class QuimbMPSBackend:
         eff_tol = self.config.dmrg_tol if tol is None else float(tol)
         eff_sweeps = self.config.max_sweeps if max_sweeps is None else int(max_sweeps)
 
-        dmrg = qtn.DMRG2(
-            H_pen_T,
+        res = solve_dmrg2(
+            H_pen,
             bond_dims=bond_dims,
             cutoffs=self.config.cutoff,
-            p0=p0,
-        )
-        loc_tol = (
-            self.config.local_eig_tol
-            if self.config.local_eig_tol is not None
-            else min(max(eff_tol * 1e-1, 1e-9), 1e-7)
-        )
-        dmrg.opts["local_eig_tol"] = loc_tol
-        dmrg.opts["local_eig_ncv"] = self.config.local_eig_ncv
-        dmrg.opts["default_sweep_sequence"] = "RL"
-        dmrg.solve(
             tol=eff_tol,
             max_sweeps=eff_sweeps,
-            sweep_sequence="RL",
+            p0=p0,
+            local_eig_tol=self.config.local_eig_tol,
+            local_eig_ncv=self.config.local_eig_ncv,
             verbosity=self.config.verbosity,
-            suppress_warnings=True,
         )
-
-        psi = dmrg.state.copy()
-        psi.canonicalize(0, inplace=True)
-        nrm = float(np.real(psi.norm()))
-        if nrm > 0.0:
-            psi[0].modify(data=psi[0].data / nrm)
+        psi = res.mps
 
         # Always compute UNPENALIZED <H_eff> and assert particle-number conservation!
         mom = self.moments(psi, H_eff=H_eff)
@@ -374,6 +429,49 @@ class QuimbMPSBackend:
             max_bond=max_bond,
             cutoff=self.config.tdvp_cutoff,
             krylov_m=self.config.tdvp_krylov_m,
+            imag_time=False,
+        )
+        return next_mps, self.moments(next_mps, H_eff=H_eff)
+
+    def step_imag_time(
+        self,
+        state: Any,
+        H_eff: EffectiveHubbardHamiltonian,
+        dtau: float,
+    ) -> tuple[Any, MatterMoments]:
+        r"""Advance MPS by renormalized $\exp(-\mathrm{d}\tau\,H_{\mathrm{eff}}^{\mathrm{el}})$ via unpenalized 2-site TDVP."""
+        is_cplx = self._is_hamiltonian_complex(H_eff)
+        cur = (
+            random_sector_mps(
+                self.n_sites,
+                self.n_dn,
+                self.n_up,
+                bond_dim=8,
+                is_complex=is_cplx,
+                seed=self.config.seed,
+            )
+            if state is None
+            else state
+        )
+        H_mpo = build_effective_hubbard_mpo(
+            H_eff,
+            site_order=self._site_order,
+            penalty=0.0,
+            mpo_cutoff=self.config.mpo_cutoff,
+        )
+        max_bond = (
+            self.config.max_bond
+            if self.config.tdvp_max_bond is None
+            else self.config.tdvp_max_bond
+        )
+        next_mps = tdvp2_step(
+            cur,
+            H_mpo,
+            dtau,
+            max_bond=max_bond,
+            cutoff=self.config.tdvp_cutoff,
+            krylov_m=self.config.tdvp_krylov_m,
+            imag_time=True,
         )
         return next_mps, self.moments(next_mps, H_eff=H_eff)
 
@@ -382,7 +480,7 @@ class QuimbMPSBackend:
         state: Any,
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
-        r"""Return exact real `(N, N)` matrix $2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
+        r"""Return exact real `(N, N)` matrix $2\operatorname{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
         apply_mb = (
             max(4 * self.config.max_bond, 256)
             if self.config.apply_max_bond is None
@@ -404,8 +502,14 @@ class QuimbMPSBackend:
         """Compute bare $s$-wave `P_s_ij` and singlet-bond `P_bond` correlation matrices."""
         return mps_pair_correlations(state, site_order=self._site_order, bonds=bonds)
 
+    def spin_correlations(self, state: Any) -> Array:
+        r"""Compute exact vector spin–spin correlation matrix $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$."""
+        return mps_spin_correlations(state, site_order=self._site_order)
+
 
 __all__ = [
+    "DMRGResult",
     "QuimbMPSBackend",
     "QuimbMPSConfig",
+    "solve_dmrg2",
 ]

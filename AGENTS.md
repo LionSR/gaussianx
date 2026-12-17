@@ -61,6 +61,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Never call `jax.config.update("jax_enable_x64", True)` or select a device at module import time. Scope 64-bit precision at call sites with `with jax.enable_x64():`.
 - Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` so the same code runs across CUDA and ROCm, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
 - Reuse JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and core or optional dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new numerical kernel. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
+- Tensor-network workflows (`gaussianx.tn`, `[tn]` extra) bridge directly to `quimb.tensor` (`MatrixProductState`, `MatrixProductOperator`, `DMRG2`, `compress`, `gate_split`); never reimplement generic MPS/MPO containers or DMRG solvers inside `gaussianx`. Only keep `gaussianx`-specific bridge layers (`sites`, `OperatorSum -> quimb MPO`, long-range `tdvp2_step`, Fishman–White Gaussian-to-MPS initialization, and non-Gaussian pullback/NGSMPS engines).
 
 ### Smooth differentiation, compiled loops, and memory
 

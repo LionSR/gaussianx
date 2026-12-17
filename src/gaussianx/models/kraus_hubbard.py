@@ -28,7 +28,7 @@ import numpy as np
 from jax import Array
 from jax.scipy.linalg import expm
 
-from .. import dynamics
+from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
 from ..minimizers import (
     fermion_cayley_bb_jit,
@@ -588,7 +588,9 @@ def verify_alpha_metric_independence(
     r"""Numerically verify Theorem 1 of `1206.3102`: mixed-state FGS TDVP under any $\alpha$-metric equals Gaussification."""
     m_modes = 2 * L
     dim = 1 << m_modes
-    a_ops, ad_ops = lindblad._fock_fermion_ops_np(m_modes)
+    c_jax, cd_jax = fock.FermionFock(m_modes).fermion_ops()
+    a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
+    ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
     c_ops = [
         op
         for r in range(m_modes)
@@ -640,8 +642,13 @@ def verify_alpha_metric_independence(
     return errs
 
 
-# Re-export Layer-0/Layer-3 helpers cleanly for backward-compatible model callers
-gaussian_density_matrix_fock = lindblad.fock_gaussian_density_matrix
+def gaussian_density_matrix_fock(Gamma_f: Array) -> np.ndarray:
+    r"""Reconstruct the exact $2^M \times 2^M$ Fock density matrix $\rho_G$ via `gaussianx.fock`."""
+    m_modes = int(Gamma_f.shape[-1]) // 2
+    return np.asarray(fock.density_matrix(FermionGaussian(Gamma_f), fock.FermionFock(m_modes)))
+
+
+# Re-export Layer-3 pairing helpers cleanly for backward-compatible model callers
 gaussian_pairing_measure = gaussian_pairing
 pairing_witness_M = pairing_witness
 

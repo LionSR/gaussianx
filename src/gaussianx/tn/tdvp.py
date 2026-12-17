@@ -1,9 +1,15 @@
-r"""Symmetric 2-site TDVP integrator on `quimb.tensor.MovingEnvironment` + `gaussianx.geometry.krylov`.
+r"""Thin symmetric 2-site TDVP integrator directly on `quimb` MPS/MPO + `gaussianx.geometry.krylov`.
 
-Advances an MPS under an arbitrary long-range compressed MPO via Haegeman et al.'s
-symmetric 2-site TDVP splitting (`L -> R` half-step $\mathrm{d}t / 2$, `R -> L`
-half-step $\mathrm{d}t / 2$) using `gaussianx.geometry.krylov.krylov_expm_multiply`
-for exact Krylov matrix-exponential actions with zero extra dependencies.
+Advances a `quimb.tensor.MatrixProductState` under an arbitrary long-range
+compressed `quimb.tensor.MatrixProductOperator` (homogeneous or heterogeneous
+local physical dimensions) in real time ($\exp(-i H_{\mathrm{eff}} \mathrm{d}t)$,
+`imag_time=False`) or imaginary time ($\exp(-H_{\mathrm{eff}} \mathrm{d}\tau)$,
+`imag_time=True`) via Haegeman et al.'s symmetric 2-site TDVP splitting (`L -> R`
+half-step $\mathrm{d}t / 2$, `R -> L` half-step $\mathrm{d}t / 2$).
+
+Uses bucket-padded `@jax.jit` local Krylov exponentials backed by
+`gaussianx.geometry.krylov.krylov_expm_multiply(..., reorth=True)` and
+`quimb.tensor.tensor_split` for SVD bond truncation.
 """
 
 from __future__ import annotations
@@ -16,36 +22,39 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..geometry.krylov import krylov_expm_multiply
-from .mpo_builder import _require_quimb, transpose_mpo_phys
+from .mpo_builder import _require_quimb
+from .observables import extract_mpo_arrays, extract_mps_arrays
+
+# Discrete bond buckets avoid XLA recompilation thrashing as adaptive SVD ranks vary.
+_BOND_BUCKETS: tuple[int, ...] = (8, 16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024)
+_MPO_BUCKETS: tuple[int, ...] = (8, 12, 16, 24, 32, 48, 64, 128, 256)
 
 
-def _extract_env_3(
-    env_t: Any,
-    b_ind: str | None,
-    h_ind: str | None,
-    k_ind: str | None,
-) -> np.ndarray:
-    """Return environment tensor of canonical shape `(chi_bra, D_mpo, chi_ket)`."""
-    if b_ind is None or h_ind is None or k_ind is None:
-        return np.ones((1, 1, 1), dtype=np.complex128)
-    return np.asarray(env_t.transpose(b_ind, h_ind, k_ind).data, dtype=np.complex128)
+def _bucket(n: int, table: tuple[int, ...]) -> int:
+    for b in table:
+        if n <= b:
+            return b
+    b = table[-1]
+    while b < n:
+        b *= 2
+    return b
 
 
-def _extract_w_4(
-    w_t: Any,
-    h_l: str | None,
-    h_r: str | None,
-    b_p: str,
-    k_p: str,
-) -> np.ndarray:
-    """Return MPO site tensor of canonical shape `(D_L, D_R, d_bra, d_ket)`."""
-    perm = [ind for ind in (h_l, h_r, b_p, k_p) if ind is not None]
-    arr = np.asarray(w_t.transpose(*perm).data, dtype=np.complex128)
-    if h_l is None:
-        arr = arr[None, :, :, :]
-    if h_r is None:
-        arr = arr[:, None, :, :]
-    return arr
+def _bond_pair_buckets(chi_L: int, chi_R: int) -> tuple[int, int]:
+    hi = max(chi_L, chi_R)
+    if hi <= 32:
+        p = _bucket(hi, _BOND_BUCKETS)
+        return p, p
+    return _bucket(chi_L, _BOND_BUCKETS), _bucket(chi_R, _BOND_BUCKETS)
+
+
+def _pad_np(arr: np.ndarray, target_shape: tuple[int, ...]) -> np.ndarray:
+    if arr.shape == target_shape:
+        return arr
+    out = np.zeros(target_shape, dtype=arr.dtype)
+    slices = tuple(slice(0, s) for s in arr.shape)
+    out[slices] = arr
+    return out
 
 
 def _apply_h2_jax(L, W1, W2, R, theta_flat, shape):
@@ -67,61 +76,100 @@ def _apply_h1_jax(L, W, R, c_flat, shape):
     return out.reshape(-1)
 
 
-@partial(jax.jit, static_argnums=(6,))
-def _expm_h2_jit(L, W1, W2, R, theta, tau, m_eff: int):
+@partial(jax.jit, static_argnums=(6, 7))
+def _expm_h2_jit(L, W1, W2, R, theta, tau, m_eff: int, imag_time: bool):
     shape = theta.shape
-    out = krylov_expm_multiply(
-        lambda v: _apply_h2_jax(L, W1, W2, R, v, shape),
-        theta.reshape(-1),
-        tau,
-        m=m_eff,
-        imag=True,
-    )
+    v0 = theta.reshape(-1)
+    if imag_time:
+        hv0 = _apply_h2_jax(L, W1, W2, R, v0, shape)
+        nrm2 = jnp.real(jnp.vdot(v0, v0))
+        e_shift = jnp.real(jnp.vdot(v0, hv0)) / jnp.where(nrm2 > 0.0, nrm2, 1.0)
+        mv = lambda v: _apply_h2_jax(L, W1, W2, R, v, shape) - e_shift * v  # noqa: E731
+        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=False, reorth=True)
+        nrm = jnp.linalg.norm(out).real
+        out = out / jnp.where(nrm > 0.0, nrm, 1.0)
+    else:
+        mv = lambda v: _apply_h2_jax(L, W1, W2, R, v, shape)  # noqa: E731
+        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=True, reorth=True)
     return out.reshape(shape)
 
 
-@partial(jax.jit, static_argnums=(5,))
-def _expm_h1_jit(L, W, R, c, tau, m_eff: int):
+@partial(jax.jit, static_argnums=(5, 6))
+def _expm_h1_jit(L, W, R, c, tau, m_eff: int, imag_time: bool):
     shape = c.shape
-    out = krylov_expm_multiply(
-        lambda v: _apply_h1_jax(L, W, R, v, shape),
-        c.reshape(-1),
-        tau,
-        m=m_eff,
-        imag=True,
-    )
+    v0 = c.reshape(-1)
+    if imag_time:
+        hv0 = _apply_h1_jax(L, W, R, v0, shape)
+        nrm2 = jnp.real(jnp.vdot(v0, v0))
+        e_shift = jnp.real(jnp.vdot(v0, hv0)) / jnp.where(nrm2 > 0.0, nrm2, 1.0)
+        mv = lambda v: _apply_h1_jax(L, W, R, v, shape) - e_shift * v  # noqa: E731
+        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=False, reorth=True)
+        nrm = jnp.linalg.norm(out).real
+        out = out / jnp.where(nrm > 0.0, nrm, 1.0)
+    else:
+        mv = lambda v: _apply_h1_jax(L, W, R, v, shape)  # noqa: E731
+        out = krylov_expm_multiply(mv, v0, tau, m=m_eff, imag=True, reorth=True)
     return out.reshape(shape)
 
 
-def _expm_h2(L_np, W1_np, W2_np, R_np, theta_np, tau: float, krylov_m: int) -> np.ndarray:
-    """Apply `exp(-i * tau * H_2site)` via compiled `gaussianx.geometry.krylov.krylov_expm_multiply`."""
-    m_eff = min(int(krylov_m), int(theta_np.size))
+def _expm_h2(
+    L_np: np.ndarray,
+    W1_np: np.ndarray,
+    W2_np: np.ndarray,
+    R_np: np.ndarray,
+    theta_np: np.ndarray,
+    tau: float,
+    krylov_m: int,
+    imag_time: bool,
+) -> np.ndarray:
+    """Apply local 2-site real- or imaginary-time exponential via bucket-padded JAX Krylov."""
+    chi_L, d1, d2, chi_R = theta_np.shape
+    D_L, D_M, D_R = W1_np.shape[0], W1_np.shape[1], W2_np.shape[1]
+    pL, pR = _bond_pair_buckets(chi_L, chi_R)
+    pD = _bucket(max(D_L, D_M, D_R), _MPO_BUCKETS)
+    m_eff = min(int(krylov_m), pL * d1 * d2 * pR)
+    np_dtype = theta_np.dtype
     with jax.enable_x64():
         out = _expm_h2_jit(
-            jnp.asarray(L_np, dtype=jnp.complex128),
-            jnp.asarray(W1_np, dtype=jnp.complex128),
-            jnp.asarray(W2_np, dtype=jnp.complex128),
-            jnp.asarray(R_np, dtype=jnp.complex128),
-            jnp.asarray(theta_np, dtype=jnp.complex128),
+            jnp.asarray(_pad_np(L_np, (pL, pD, pL))),
+            jnp.asarray(_pad_np(W1_np, (pD, pD, d1, d1))),
+            jnp.asarray(_pad_np(W2_np, (pD, pD, d2, d2))),
+            jnp.asarray(_pad_np(R_np, (pR, pD, pR))),
+            jnp.asarray(_pad_np(theta_np, (pL, d1, d2, pR))),
             jnp.asarray(tau, dtype=jnp.float64),
             m_eff,
+            imag_time,
         )
-    return np.asarray(out, dtype=np.complex128)
+    return np.asarray(out[:chi_L, :, :, :chi_R], dtype=np_dtype)
 
 
-def _expm_h1(L_np, W_np, R_np, c_np, tau: float, krylov_m: int) -> np.ndarray:
-    """Apply `exp(-i * tau * H_1site)` via compiled `gaussianx.geometry.krylov.krylov_expm_multiply`."""
-    m_eff = min(int(krylov_m), int(c_np.size))
+def _expm_h1(
+    L_np: np.ndarray,
+    W_np: np.ndarray,
+    R_np: np.ndarray,
+    c_np: np.ndarray,
+    tau: float,
+    krylov_m: int,
+    imag_time: bool,
+) -> np.ndarray:
+    """Apply local 1-site real- or imaginary-time exponential via bucket-padded JAX Krylov."""
+    chi_L, d, chi_R = c_np.shape
+    D_L, D_R = W_np.shape[0], W_np.shape[1]
+    pL, pR = _bond_pair_buckets(chi_L, chi_R)
+    pD = _bucket(max(D_L, D_R), _MPO_BUCKETS)
+    m_eff = min(int(krylov_m), pL * d * pR)
+    np_dtype = c_np.dtype
     with jax.enable_x64():
         out = _expm_h1_jit(
-            jnp.asarray(L_np, dtype=jnp.complex128),
-            jnp.asarray(W_np, dtype=jnp.complex128),
-            jnp.asarray(R_np, dtype=jnp.complex128),
-            jnp.asarray(c_np, dtype=jnp.complex128),
+            jnp.asarray(_pad_np(L_np, (pL, pD, pL))),
+            jnp.asarray(_pad_np(W_np, (pD, pD, d, d))),
+            jnp.asarray(_pad_np(R_np, (pR, pD, pR))),
+            jnp.asarray(_pad_np(c_np, (pL, d, pR))),
             jnp.asarray(tau, dtype=jnp.float64),
             m_eff,
+            imag_time,
         )
-    return np.asarray(out, dtype=np.complex128)
+    return np.asarray(out[:chi_L, :, :chi_R], dtype=np_dtype)
 
 
 def _advance_left_env(L_np: np.ndarray, A_np: np.ndarray, W_np: np.ndarray) -> np.ndarray:
@@ -152,8 +200,8 @@ def _svd_split_2site(
         t,
         ("l", "d1"),
         absorb=absorb,
-        max_bond=max_bond,
-        cutoff=cutoff * cutoff if cutoff > 0.0 else 0.0,
+        max_bond=int(max_bond),
+        cutoff=float(cutoff) * float(cutoff) if cutoff > 0.0 else 0.0,
         cutoff_mode="rsum2",
         bond_ind="m",
     )
@@ -161,90 +209,6 @@ def _svd_split_2site(
         np.asarray(t_l.transpose("l", "d1", "m").data),
         np.asarray(t_r.transpose("m", "d2", "r").data),
     )
-
-
-def _bond_ind(tn: Any, i: int, j: int) -> str:
-    return next(iter(set(tn[i].inds) & set(tn[j].inds)))
-
-
-def _tdvp2_half_sweep(
-    k: Any,
-    b: Any,
-    ham_T: Any,
-    tau: float,
-    *,
-    direction: str,
-    max_bond: int,
-    cutoff: float,
-    krylov_m: int,
-) -> None:
-    """Perform one 2-site TDVP half-sweep (`direction='right'` or `'left'`) in place on `(k, b)`."""
-    qtn = _require_quimb()
-    N = k.L
-    begin = "left" if direction == "right" else "right"
-    me = qtn.MovingEnvironment(b | ham_T | k, begin=begin, bsz=2)
-    sites = range(N - 1) if direction == "right" else range(N - 2, -1, -1)
-
-    for i in sites:
-        me.move_to(i)
-        eff = me()
-
-        k_l = _bond_ind(k, i - 1, i) if i > 0 else None
-        b_l = _bond_ind(b, i - 1, i) if i > 0 else None
-        h_l = _bond_ind(ham_T, i - 1, i) if i > 0 else None
-
-        k_r = _bond_ind(k, i + 1, i + 2) if i < N - 2 else None
-        b_r = _bond_ind(b, i + 1, i + 2) if i < N - 2 else None
-        h_r = _bond_ind(ham_T, i + 1, i + 2) if i < N - 2 else None
-
-        k_m = _bond_ind(k, i, i + 1)
-        b_m = _bond_ind(b, i, i + 1)
-        h_m = _bond_ind(ham_T, i, i + 1)
-
-        k_p1, k_p2 = k.site_ind(i), k.site_ind(i + 1)
-        b_p1, b_p2 = b.site_ind(i), b.site_ind(i + 1)
-
-        L_env = _extract_env_3(eff["_LEFT"], b_l, h_l, k_l)
-        R_env = _extract_env_3(eff["_RIGHT"], b_r, h_r, k_r)
-        W1 = _extract_w_4(ham_T[i], h_l, h_m, b_p1, k_p1)
-        W2 = _extract_w_4(ham_T[i + 1], h_m, h_r, b_p2, k_p2)
-
-        # Extract current 2-site tensor theta of shape (chi_L, d1, d2, chi_R)
-        t12 = k[i] @ k[i + 1]
-        k_inds_2 = [ind for ind in (k_l, k_p1, k_p2, k_r) if ind is not None]
-        theta = np.asarray(t12.transpose(*k_inds_2).data, dtype=np.complex128)
-        if k_l is None:
-            theta = theta[None, :, :, :]
-        if k_r is None:
-            theta = theta[:, :, :, None]
-
-        # 1. Forward 2-site evolution by +tau
-        theta_evolved = _expm_h2(L_env, W1, W2, R_env, theta, +tau, krylov_m)
-        A_new, B_new = _svd_split_2site(
-            theta_evolved, absorb=direction, max_bond=max_bond, cutoff=cutoff
-        )
-
-        # 2. Backward 1-site evolution by -tau on shared interior site
-        if direction == "right" and i < N - 2:
-            L_next = _advance_left_env(L_env, A_new, W1)
-            B_new = _expm_h1(L_next, W2, R_env, B_new, -tau, krylov_m)
-        elif direction == "left" and i > 0:
-            R_next = _advance_right_env(R_env, B_new, W2)
-            A_new = _expm_h1(L_env, W1, R_next, A_new, -tau, krylov_m)
-
-        # 3. Write updated site tensors back into k and b (updating MovingEnvironment's virtual TN)
-        k_inds_i = [ind for ind in (k_l, k_p1, k_m) if ind is not None]
-        b_inds_i = [ind for ind in (b_l, b_p1, b_m) if ind is not None]
-        A_store = A_new[0] if k_l is None else A_new
-
-        k_inds_ip1 = [ind for ind in (k_m, k_p2, k_r) if ind is not None]
-        b_inds_ip1 = [ind for ind in (b_m, b_p2, b_r) if ind is not None]
-        B_store = B_new[:, :, 0] if k_r is None else B_new
-
-        k[i].modify(data=A_store, inds=tuple(k_inds_i))
-        b[i].modify(data=A_store.conj(), inds=tuple(b_inds_i))
-        k[i + 1].modify(data=B_store, inds=tuple(k_inds_ip1))
-        b[i + 1].modify(data=B_store.conj(), inds=tuple(b_inds_ip1))
 
 
 def tdvp2_step(
@@ -255,42 +219,102 @@ def tdvp2_step(
     max_bond: int = 128,
     cutoff: float = 1e-12,
     krylov_m: int = 20,
+    krylov_dim: int | None = None,
+    imag_time: bool = False,
 ) -> Any:
-    r"""Perform one symmetric 2-site TDVP step $\exp(-i\,\mathrm{d}t\,H_{\mathrm{MPO}})|\psi\rangle$.
+    r"""Perform one symmetric 2-site TDVP step directly on a `quimb` MPS and MPO.
 
-    Executes an `L -> R` half-step of $\mathrm{d}t / 2$ followed by an `R -> L`
-    half-step of $\mathrm{d}t / 2$, returning a new right-canonical normalized
-    `quimb.tensor.MatrixProductState` without mutating the input.
+    Computes $\exp(-i\,\mathrm{d}t\,H_{\mathrm{MPO}})|\psi\rangle$ when
+    `imag_time=False` (real time) or renormalized
+    $\exp(-\mathrm{d}\tau\,H_{\mathrm{MPO}})|\psi\rangle$ when `imag_time=True`
+    (imaginary time), executing an `L -> R` half-step of $\mathrm{d}t / 2$
+    followed by an `R -> L` half-step of $\mathrm{d}t / 2$. Supports arbitrary
+    homogeneous or heterogeneous local physical dimensions without mutating inputs.
     """
-    k = mps.copy()
-    k.astype_("complex128")
-    k.canonicalize(0, inplace=True)
-    nrm0 = float(np.real(k.norm()))
-    if nrm0 > 0.0:
-        k[0].modify(data=k[0].data / nrm0)
+    qtn = _require_quimb()
+    N = mps.L
+    if H_mpo.L != N:
+        raise ValueError(f"MPS ({N}) and MPO ({H_mpo.L}) length mismatch.")
 
-    b = k.H
-    ham_T = transpose_mpo_phys(H_mpo)
-    ham_T.astype_("complex128")
-    k.add_tag("_KET")
-    b.add_tag("_BRA")
-    ham_T.add_tag("_HAM")
-    k.align_(ham_T, b)
+    m_krylov = int(krylov_m if krylov_dim is None else krylov_dim)
+    A_raw = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
+    W_raw = extract_mpo_arrays(H_mpo)
+
+    if imag_time:
+        use_cplx = any(np.iscomplexobj(a) for a in A_raw) or any(
+            np.iscomplexobj(w) for w in W_raw
+        )
+        np_dtype = np.complex128 if use_cplx else np.float64
+    else:
+        np_dtype = np.complex128
+
+    A = [a.astype(np_dtype, copy=True) for a in A_raw]
+    W = [w.astype(np_dtype, copy=False) for w in W_raw]
+
+    if N == 1:
+        L0 = np.ones((1, 1, 1), dtype=np_dtype)
+        R0 = np.ones((1, 1, 1), dtype=np_dtype)
+        A0 = _expm_h1(L0, W[0], R0, A[0], float(dt), m_krylov, imag_time)
+        v0 = A0[0, :, 0]
+        nrm = float(np.linalg.norm(v0))
+        if nrm > 0.0:
+            v0 = v0 / nrm
+        return qtn.MatrixProductState([v0], shape="lrp")
 
     tau = 0.5 * float(dt)
-    _tdvp2_half_sweep(
-        k, b, ham_T, tau, direction="right", max_bond=max_bond, cutoff=cutoff, krylov_m=krylov_m
-    )
-    _tdvp2_half_sweep(
-        k, b, ham_T, tau, direction="left", max_bond=max_bond, cutoff=cutoff, krylov_m=krylov_m
-    )
 
-    # Strip temporary TDVP tags and normalize
-    out = k.copy()
-    out.drop_tags("_KET")
-    nrm_out = float(np.real(out.norm()))
-    if nrm_out > 0.0:
-        out[0].modify(data=out[0].data / nrm_out)
+    # Precompute right environments R_envs[k] covering sites k+1 .. N-1 (center starts at 0)
+    R_envs: list[np.ndarray] = [np.ones((1, 1, 1), dtype=np_dtype)] * N
+    for k in range(N - 1, 0, -1):
+        R_envs[k - 1] = _advance_right_env(R_envs[k], A[k], W[k])
+    L_envs: list[np.ndarray] = [np.ones((1, 1, 1), dtype=np_dtype)] * N
+
+    # 1. Left-to-right half-sweep (+tau on 2-site, -tau on interior 1-site)
+    for i in range(N - 1):
+        theta = np.einsum("lsa,atr->lstr", A[i], A[i + 1])
+        theta = _expm_h2(
+            L_envs[i], W[i], W[i + 1], R_envs[i + 1], theta, +tau, m_krylov, imag_time
+        )
+        A_new, B_new = _svd_split_2site(
+            theta, absorb="right", max_bond=max_bond, cutoff=cutoff
+        )
+        A[i] = A_new
+        L_envs[i + 1] = _advance_left_env(L_envs[i], A_new, W[i])
+        if i < N - 2:
+            B_new = _expm_h1(
+                L_envs[i + 1], W[i + 1], R_envs[i + 1], B_new, -tau, m_krylov, imag_time
+            )
+        A[i + 1] = B_new
+
+    # 2. Right-to-left half-sweep (+tau on 2-site, -tau on interior 1-site)
+    for i in range(N - 2, -1, -1):
+        theta = np.einsum("lsa,atr->lstr", A[i], A[i + 1])
+        theta = _expm_h2(
+            L_envs[i], W[i], W[i + 1], R_envs[i + 1], theta, +tau, m_krylov, imag_time
+        )
+        A_new, B_new = _svd_split_2site(
+            theta, absorb="left", max_bond=max_bond, cutoff=cutoff
+        )
+        A[i + 1] = B_new
+        R_envs[i] = _advance_right_env(R_envs[i + 1], B_new, W[i + 1])
+        if i > 0:
+            A_new = _expm_h1(
+                L_envs[i], W[i], R_envs[i], A_new, -tau, m_krylov, imag_time
+            )
+        A[i] = A_new
+
+    # Normalize at orthogonality center 0 and wrap directly as quimb MatrixProductState
+    nrm0 = float(np.linalg.norm(A[0]))
+    if nrm0 > 0.0:
+        A[0] = A[0] / nrm0
+
+    q_arrays = [A[0][0].transpose(1, 0)]  # (chi_R, d_0) for shape='lrp'
+    for k in range(1, N - 1):
+        q_arrays.append(A[k].transpose(0, 2, 1))  # (chi_L, chi_R, d_k) for shape='lrp'
+    q_arrays.append(A[N - 1][:, :, 0])  # (chi_L, d_{N-1}) for shape='lrp'
+
+    out = qtn.MatrixProductState(q_arrays, shape="lrp")
+    out.canonicalize(0, inplace=True)
     return out
 
 

@@ -11,7 +11,7 @@ One-to-one side-by-side comparisons of **published figures and tables** against 
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Electron–phonon (NGSED & NGSMPS):** 2D Hubbard–Holstein CDW–AFM phase diagram, pairing peak, and screening on a 10-site cluster ($D_e = 63{,}504$). [View comparisons](electron_phonon/wang_2020_ngsed.md)
+**Electron–phonon (NGSED & NGSMPS):** 2D Hubbard–Holstein CDW–AFM phase diagram, pairing peak, and excitation gap on a 10-site cluster ($D_e = 63{,}504$). [View comparisons](electron_phonon/wang_2020_ngsed.md)
 
 </div>
 </div>
@@ -23,7 +23,7 @@ One-to-one side-by-side comparisons of **published figures and tables** against 
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Gaussian superpositions (LCGS):** Multi-Gaussian bosonic AD-TDVP for Kerr cat-state revivals and Bose–Hubbard dimer fidelity against Fock ED. [View comparisons](lcgs/gaussian_superpositions.md)
+**Gaussian superpositions (LCGS):** Multi-Gaussian bosonic AD-TDVP for Kerr cat-state revivals and Bose–Hubbard dimer fidelity against exact Fock ED. [View comparisons](lcgs/gaussian_superpositions.md)
 
 </div>
 </div>
@@ -47,7 +47,7 @@ One-to-one side-by-side comparisons of **published figures and tables** against 
 </div>
 <div class="doc-card-body" markdown="1">
 
-**Continuum polarons:** 3D Bose polaron quasiparticle weight $Z$, critical coupling contour $a^*(n_0)$, and beyond-mean-field energy shift. [View comparisons](polarons/christianen_bose_polaron.md)
+**Continuum polarons:** 3D Bose polaron Li–Cs quasiparticle weight $Z$ phase maps and critical coupling contour $a^*(n_0)$. [View comparisons](polarons/christianen_bose_polaron.md)
 
 </div>
 </div>
