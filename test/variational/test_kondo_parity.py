@@ -378,12 +378,14 @@ def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
     # 2. Verify zero forbidden top-level imports in touched src/ files:
     forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
     repo_root = Path(__file__).resolve().parents[2]
-    for rel in (
-        "src/gaussianx/models/kondo_parity.py",
-        "src/gaussianx/transformations/parity.py",
-        "src/gaussianx/gaussian/fermion_twist.py",
-    ):
-        tree = ast.parse((repo_root / rel).read_text())
+    paths = [
+        *sorted((repo_root / "src/gaussianx/models/kondo_parity").glob("*.py")),
+        repo_root / "src/gaussianx/transformations/parity.py",
+        repo_root / "src/gaussianx/gaussian/fermion_twist.py",
+    ]
+    for path in paths:
+        rel = path.relative_to(repo_root)
+        tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
