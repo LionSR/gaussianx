@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-This folder reproduces 33 papers across 17 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein and trapped-ion Rabi–Hubbard models, Gaussian foundations, multi-Gaussian states, and Fermi–Hubbard models.
+This folder reproduces 34 papers across 18 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein and trapped-ion Rabi–Hubbard models, Gaussian foundations and purification optimization, multi-Gaussian states, and Fermi–Hubbard models.
 
 - **Setup:** Use Python 3.12+ and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
 - **Scope:** Each row separates direct checks against published data from runs at published parameters. A small residual shows local stationarity, not a global optimum.
@@ -50,6 +50,12 @@ This folder reproduces 33 papers across 17 benchmark families: non-Gaussian dyna
 |---|---|---|
 | 4 (Ex. 20) | [Non-Kähler Lagrangian, McLachlan, and energy-constrained McLachlan dynamics](geometry/README.md) ([phase portraits](geometry/fig4_principles.pdf), [diagnostics & Berry phase](geometry/fig4_diagnostics.pdf)) with independent 256-dim Fock-space audit | `gaussianx.geometry.project_flow` matches exact closed-form $e^{t K_1}, e^{t K_2}$ to $1.5\times 10^{-13}$ and Fock space to $10^{-10}$–$10^{-16}$. Documents six verified errata in `2004.01015` (including swapped Lagrangian/McLachlan labels in Eqs. (274)–(275) and `figure4.pdf`, $\phi\leftrightarrow 2\phi$, $r\to -r$, $P_{\mathrm{obs}}$ vs $P_{\mathrm{orth}}$, and $\sinh(2\phi)\to\sinh(2r)$ in Eq. (277)). |
 | Sec. IV.B–C | [4D partially Kähler 3-way divergence (`lagrangian` vs `mclachlan` vs `kahlerized`) and tangent/projected/quasiparticle spectra + $\chi_{xx}(z)$](geometry/kahlerized_and_modes.pdf) | Independent extension illustrating nontrivial `kahlerized` dynamics (which freezes on 2D Fig. 4), $\mathrm{GL}(4)$ coordinate invariance, and weak-kick real-time verification of `flow_susceptibility`. |
+
+## Windt, Jahn, Eisert & Hackl, [local optimization on pure Gaussian state manifolds](https://arxiv.org/abs/2009.11884)
+
+| Tables / Benchmarks | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Tables V–VI & `GaussianOptimizationExamples.nb` | [Conjecture 1 exact Fock vs. Gaussian EoP, all 90 Table VI Klein–Gordon & critical Ising entries, CoP, and Cayley GD vs. `RiemannianCG` traces](gaussian_purification/README.md) ([Table V](gaussian_purification/repro_2009_table5_conjecture1.pdf), [Table VI](gaussian_purification/repro_2009_table6_conjecture2.pdf), [CoP & convergence](gaussian_purification/repro_2009_cop_and_convergence.pdf)) via `observable.purification` and `models.gaussian_purification` | Runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`) in `94.3 s` total (`86.1 s` compute). Matches all 5 Table V Gaussian entries to `4.93e-9` and exact Fock non-Gaussian EoP to `5.95e-15` (flagging the `XYoddcmRes` phase-factor erratum in Table V and verifying Conjecture 1 on the true even-parity critical Ising ground state to `7.60e-15`). Matches all 90 Table VI entries to `4.76e-8` (Klein–Gordon) and `8.68e-7` (Ising, strictly equal or lower on all 45 cells). Matches all 4 ancillary notebook EoP/CoP benchmarks and documents the Table IV / `GOCoPFerm` factor-of-$1/\sqrt{2}$ typo. |
 
 ## Schindler et al., [Quantum Sherrington–Kirkpatrick model](https://arxiv.org/abs/2204.02923) & Guaita et al., [generalized coherent states](https://arxiv.org/abs/2012.12162)
 
