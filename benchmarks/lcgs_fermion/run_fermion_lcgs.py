@@ -63,11 +63,9 @@ from flowngs.experiment import (
     run_cli,
 )
 from flowngs.minimizers import (
-    _lcgs_bb_minimize,
-    _lcgs_descent_and_slope,
-    _lcgs_retract,
+    minimize_gaussian_mixture,
     minimize_gaussian_sum,
-    solve_generalized_eigen,
+    minimize_projected_gaussian_sum,
 )
 from flowngs.operator import (
     Hubbard,
@@ -81,8 +79,8 @@ from flowngs.vqs import (
     SlaterKet,
     SpinSlater,
     project_translation,
+    translation_perms,
 )
-from flowngs.vqs.gaussian_sum import _translation_inverse_perms
 
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -439,47 +437,12 @@ def _get_thermal_opt_fn(L: int, V: float, M: int, objective: str, tol: float, ma
 
         @jax.jit
         def _opt(init_mix: GaussianMixture, T_arr: jax.Array):
-            return _optimize_slater_mixture(
-                H, init_mix, T_arr, objective, tol=tol, max_steps=max_steps
+            return minimize_gaussian_mixture(
+                H, init_mix, T_arr, objective=objective, tol=tol, max_steps=max_steps, lr=0.25
             )
 
         _THERMAL_OPT_CACHE[key] = _opt
     return _THERMAL_OPT_CACHE[key]
-
-
-def _optimize_slater_mixture(
-    H,
-    init_mix: GaussianMixture,
-    T_arr: jax.Array,
-    objective: str,
-    *,
-    tol: float,
-    max_steps: int,
-):
-    T_val = jnp.asarray(T_arr, dtype=init_mix.logits.dtype)
-
-    def obj_fn(m: GaussianMixture):
-        E = m.expect(H)
-        S = m.entropy() if objective == "vn" else m.renyi2_entropy()
-        return jnp.real(E - T_val * S)
-
-    def vg_fn(m: GaussianMixture):
-        val, g = jax.value_and_grad(obj_fn)(m)
-        v_logits = (-jnp.real(g.logits)).astype(m.logits.dtype)
-        v_logits = v_logits - jnp.mean(v_logits)
-        v_br, sl_br = _lcgs_descent_and_slope(m.branches, g.branches, None)
-        slope = jnp.real(jnp.sum(g.logits * v_logits)) + sl_br
-        return val, GaussianMixture(logits=v_logits, branches=v_br), slope
-
-    def ret_fn(m: GaussianMixture, v: GaussianMixture, step):
-        nl = m.logits + step * v.logits
-        nl = nl - jnp.max(nl)
-        nb = _lcgs_retract(m.branches, v.branches, step, None)
-        return GaussianMixture(logits=nl, branches=nb)
-
-    return _lcgs_bb_minimize(
-        obj_fn, vg_fn, ret_fn, init_mix, tol=tol, max_steps=max_steps, alpha0=0.25
-    )
 
 
 def _tv_seed_kets(L: int, K: int, t_mat: jax.Array, count: int) -> list[SlaterKet]:
@@ -625,52 +588,6 @@ def _bond_excitation_seed(
     return SpinSlater(down=jnp.asarray(Ud, dtype=jnp.float64), up=jnp.asarray(Uu, dtype=jnp.float64))
 
 
-def _make_projected_hubbard_kernels(H: Hubbard, lat: ng.lattice.PeriodicLattice, k_index: int = 0):
-    """Build O(M^2 Q) momentum-projected (S, H, H^2) kernels for SpinSlater GaussianSum."""
-    N = lat.n_sites
-    inv_perm = jnp.asarray(_translation_inverse_perms(lat), dtype=jnp.int32)
-    w_q = jnp.real(jnp.conj(lat.F_qr[k_index]) / math.sqrt(N))  # real for k = 0
-
-    def _shift_branch(b: SpinSlater) -> SpinSlater:
-        return SpinSlater(
-            down=jax.vmap(lambda idx: b.down[idx, :])(inv_perm),
-            up=jax.vmap(lambda idx: b.up[idx, :])(inv_perm),
-        )
-
-    def sh_mats(branches: SpinSlater) -> tuple[jax.Array, jax.Array]:
-        shifted = jax.vmap(_shift_branch)(branches)
-
-        def pair_sh(a: SpinSlater, b_sh: SpinSlater):
-            sq, hq = jax.vmap(
-                lambda bs: contraction._overlap_and_matrix_element(H, a, bs)
-            )(b_sh)
-            return jnp.sum(w_q * sq), jnp.sum(w_q * hq)
-
-        S_p, H_p = jax.vmap(lambda a: jax.vmap(lambda b_sh: pair_sh(a, b_sh))(shifted))(branches)
-        return 0.5 * (S_p + S_p.conj().mT), 0.5 * (H_p + H_p.conj().mT)
-
-    def sh2_eval(branches: SpinSlater) -> tuple[jax.Array, jax.Array, jax.Array]:
-        shifted = jax.vmap(_shift_branch)(branches)
-
-        def pair_all(a: SpinSlater, b_sh: SpinSlater):
-            sq, hq, h2q = jax.vmap(
-                lambda bs: contraction._overlap_h_h2_pair(H, a, bs)
-            )(b_sh)
-            return jnp.sum(w_q * sq), jnp.sum(w_q * hq), jnp.sum(w_q * h2q)
-
-        S_p, H_p, H2_p = jax.vmap(
-            lambda a: jax.vmap(lambda b_sh: pair_all(a, b_sh))(shifted)
-        )(branches)
-        S_p = 0.5 * (S_p + S_p.conj().mT)
-        H_p = 0.5 * (H_p + H_p.conj().mT)
-        H2_p = 0.5 * (H2_p + H2_p.conj().mT)
-        E_p, c_p = solve_generalized_eigen(H_p, S_p, rtol=1.0e-10)
-        E2_p = jnp.real(jnp.vdot(c_p, H2_p @ c_p))
-        return E_p, E2_p - E_p * E_p, c_p
-
-    return sh_mats, sh2_eval
-
-
 def _hubbard_bonds(Lx: int, Ly: int) -> list[tuple[int, int]]:
     """Return a diverse list of nearest-neighbor and short-range pairs on an Lx x Ly torus."""
     def site(x: int, y: int) -> int:
@@ -780,40 +697,35 @@ def _run_hubbard_2d(
             )
             steps = int(sol.steps)
         else:
-            # Momentum-projected VAP (k = 0) using O(Q) project_translation (M=1) and O(M^2 Q) (M>1)
+            # Momentum-projected VAP (k = 0) via public minimize_projected_gaussian_sum
             assert uhf_branch is not None
+            perms_t = translation_perms(lat)
+            w_k0 = jnp.real(jnp.conj(lat.F_qr[0]) / math.sqrt(N))
             if M == 1:
-                def vap1_e(b: SpinSlater):
-                    return jnp.real(project_translation(b, lat, k_index=0).expect(H))
-
-                def vap1_vg(b: SpinSlater):
-                    val, g = jax.value_and_grad(vap1_e)(b)
-                    v, sl = _lcgs_descent_and_slope(b, g, None)
-                    return val, v, sl
-
+                init_p = GaussianSum.from_branches(
+                    jnp.array([1.0], dtype=jnp.float64), [uhf_branch]
+                )
                 sol1 = jax.jit(
-                    lambda b: _lcgs_bb_minimize(
-                        vap1_e,
-                        vap1_vg,
-                        lambda x, v, a: _lcgs_retract(x, v, a, None),
-                        b,
+                    lambda st: minimize_projected_gaussian_sum(
+                        H,
+                        st,
+                        perms_t,
+                        weights=w_k0,
+                        strategy="varpro",
                         tol=spec.tol,
                         max_steps=min(spec.max_steps, 120),
-                        alpha0=0.2,
+                        lr=0.2,
                     )
-                )(uhf_branch)
-                proj_opt = project_translation(sol1.x, lat, k_index=0)
+                )(init_p)
+                proj_opt = project_translation(sol1.x.branch(0), lat, k_index=0)
                 E_opt = float(sol1.value)
                 var_tot = max(
                     float(jax.jit(lambda p: contraction.energy_variance(H, p))(proj_opt)), 0.0
                 )
-                state_opt = GaussianSum.from_branches(
-                    jnp.array([1.0], dtype=jnp.float64), [sol1.x]
-                )
+                state_opt = GaussianSum(coeffs=jnp.real(sol1.x.coeffs), branches=sol1.x.branches)
                 steps = int(sol1.steps)
             else:
                 assert prev_state is not None
-                sh_mats, sh2_eval = _make_projected_hubbard_kernels(H, lat, k_index=0)
                 existing = [prev_state.branch(i) for i in range(prev_state.n_branches)]
                 extra = []
                 # Distinct translation-inequivalent bond excitations for k=0 VAP!
@@ -829,40 +741,33 @@ def _run_hubbard_2d(
                             uhf_branch, H, si, sj, strengths[idx_b % len(strengths)], rng
                         )
                     )
-                b_init = GaussianSum.from_branches(
+                init_p = GaussianSum.from_branches(
                     jnp.ones((M,), dtype=jnp.float64), existing + extra
-                ).branches
-
-                def e_fn(b: SpinSlater):
-                    Sp, Hp = sh_mats(b)
-                    return solve_generalized_eigen(Hp, Sp, rtol=1.0e-10)[0]
-
-                def vg_fn(b: SpinSlater):
-                    def fwd(bb: SpinSlater):
-                        Sp, Hp = sh_mats(bb)
-                        _, c_opt = solve_generalized_eigen(Hp, Sp, rtol=1.0e-10)
-                        cf = jax.lax.stop_gradient(c_opt)
-                        return jnp.real(jnp.vdot(cf, Hp @ cf)) / jnp.real(jnp.vdot(cf, Sp @ cf))
-
-                    val, g = jax.value_and_grad(fwd)(b)
-                    v, sl = _lcgs_descent_and_slope(b, g, None)
-                    return val, v, sl
-
+                )
                 sol_v = jax.jit(
-                    lambda b: _lcgs_bb_minimize(
-                        e_fn,
-                        vg_fn,
-                        lambda x, v, a: _lcgs_retract(x, v, a, None),
-                        b,
+                    lambda st: minimize_projected_gaussian_sum(
+                        H,
+                        st,
+                        perms_t,
+                        weights=w_k0,
+                        strategy="varpro",
                         tol=max(spec.tol, 1.0e-6),
                         max_steps=min(spec.max_steps, 100),
-                        alpha0=0.2,
+                        lr=0.2,
                     )
-                )(b_init)
-                E_p, var_p, c_p = jax.jit(sh2_eval)(sol_v.x)
-                E_opt = float(E_p)
-                var_tot = max(float(var_p), 0.0)
-                state_opt = GaussianSum(coeffs=jnp.real(c_p), branches=sol_v.x)
+                )(init_p)
+                state_opt = GaussianSum(coeffs=jnp.real(sol_v.x.coeffs), branches=sol_v.x.branches)
+                E_opt = float(sol_v.value)
+                var_tot = max(
+                    float(
+                        jax.jit(
+                            lambda st: contraction.projected_energy_variance(
+                                H, st, perms_t, weights=w_k0
+                            )
+                        )(state_opt)
+                    ),
+                    0.0,
+                )
                 steps = int(sol_v.steps)
 
         E_site = E_opt / N
