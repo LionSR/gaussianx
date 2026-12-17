@@ -512,3 +512,17 @@ def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
         )(dts)
         gram = jnp.einsum("bji,bjk->bik", batched.conj(), batched)
         np.testing.assert_allclose(gram, jnp.broadcast_to(jnp.eye(k), (3, k, k)), atol=1e-13)
+
+
+def test_layer0_gaussian_does_not_reimplement_dense_fock_builders():
+    """Layer-0 `gaussian/` must stay covariance-native; dense Fock builders belong in `gaussianx.fock`."""
+    forbidden_prefixes = ("_fock_fermion_ops", "fock_gaussian_density_matrix")
+    offenders: list[str] = []
+    for path in sorted((SRC_ROOT / "gaussian").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(SRC_ROOT)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if any(node.name.startswith(pref) for pref in forbidden_prefixes):
+                    offenders.append(f"{rel}:{node.lineno} defines {node.name}")
+    assert not offenders, f"Dense Fock helpers leaked into Layer-0 gaussian/: {offenders}"

@@ -28,8 +28,7 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from gaussianx import plotting
-from gaussianx.gaussian import lindblad
+from gaussianx import fock, plotting
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.operator.hubbard import Hubbard
 
@@ -53,7 +52,9 @@ def main() -> None:
         # settles completely by t=20; integrate with dt=0.05 up to t=20 (400 steps) and dt=0.25? No,
         # let's JIT-compile the 256x256 exact Lindblad RK4 in JAX so 8000 steps take ~2 seconds!!)
 
-        a_ops, ad_ops = lindblad._fock_fermion_ops_np(2 * L)
+        c_jax, cd_jax = fock.FermionFock(2 * L).fermion_ops()
+        a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
+        ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
         n_ops = [ad_ops[k] @ a_ops[k] for k in range(2 * L)]
         dim = 1 << (2 * L)
         H_fock = np.zeros((dim, dim), dtype=np.complex128)

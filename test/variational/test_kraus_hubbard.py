@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.linalg import expm
 
+from gaussianx import fock
 from gaussianx.gaussian import lindblad
 from gaussianx.minimizers import fermion_gibbs_fixed_point, minimize
 from gaussianx.models import kraus_hubbard as kh
@@ -21,7 +22,9 @@ from gaussianx.vqs import QuartetGaussian
 
 def _random_mixed_gaussian_fock(m_modes: int, seed: int):
     """Build a random mixed paired Gaussian density matrix and its exact Nambu covariance."""
-    a_ops, ad_ops = lindblad._fock_fermion_ops_np(m_modes)
+    c_jax, cd_jax = fock.FermionFock(m_modes).fermion_ops()
+    a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
+    ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
     rng = np.random.default_rng(seed)
     R = rng.normal(size=(m_modes, m_modes)) + 1j * rng.normal(size=(m_modes, m_modes))
     h_r = 0.5 * (R + R.conj().T)
@@ -95,8 +98,8 @@ def test_lindblad_dissipators_match_exact_fock():
         )
         assert np.max(np.abs(dG_q - _nambu_deriv(drho_q))) < 1e-14
 
-        # 4) Exact Fock Gaussian density reconstruction roundtrip
-        rho_rec = lindblad.fock_gaussian_density_matrix(Gf)
+        # 4) Exact Fock Gaussian density reconstruction roundtrip via `gaussianx.fock`
+        rho_rec = kh.gaussian_density_matrix_fock(Gf)
         assert np.max(np.abs(rho_rec - rho)) < 1e-13
 
 
@@ -114,7 +117,9 @@ def test_quartet_gaussian_exact_fock_and_h4_limits():
         n_sites = 4
         m_modes = 2 * n_sites
         m_q = 2
-        a_ops, ad_ops = lindblad._fock_fermion_ops_np(m_modes)
+        c_jax, cd_jax = fock.FermionFock(m_modes).fermion_ops()
+        a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
+        ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
         c_ops = [op for r in range(m_modes) for op in (ad_ops[r] + a_ops[r], -1j * (ad_ops[r] - a_ops[r]))]
 
         rng = np.random.default_rng(42)
