@@ -3,7 +3,7 @@
 Reproduces the three Kraus–Cirac–Osborne fermionic Gaussian, beyond-Gaussian quartet ($\mathrm{FSBS}_4$), and open-system dissipative Lindblad TDVP benchmarks on the 1D and 2D spin-$1/2$ Fermi–Hubbard model using reusable `gaussianx` Layers 0–4 primitives.
 
 - **Library contributions:**
-  - `gaussianx.gaussian.lindblad` (Layer 0): linear, dephasing, and quadratic-jump Lindblad dissipators on Nambu covariances $\Gamma_f$, plus singularity-free small-$M$ Fock density reconstruction `fock_gaussian_density_matrix`.
+  - `gaussianx.gaussian.lindblad` (Layer 0): linear, dephasing, and quadratic-jump Lindblad dissipators on Nambu covariances $\Gamma_f$ (with small-$M$ Fock density checks delegating to Layer-3 `gaussianx.fock`).
   - `gaussianx.vqs.QuartetGaussian` (Layer 1): deterministic beyond-Gaussian $\mathrm{FSBS}_4$ variational state (`VariationalState` on $\mathrm{O}(2M) \times \mathbb{R}^m$ with Cayley retractions, Plücker $4\times 4$ cumulant evaluation, `dimer_tiling`, and $O(m \cdot 8^4)$ passive pair condensate).
   - `gaussianx.operator.Hubbard` (Layer 2): native `Hubbard.energy(QuartetGaussian)` dispatch.
   - `gaussianx.observable.pairing` & `gaussianx.minimizers.fermion_gibbs_fixed_point` (Layer 3): Kraus–Wolf–Cirac–Giedke (`0810.4772`) basis-independent pairing $P$ and optimized witness $\mathcal{M}(\rho)$, plus general finite-temperature gHFT Gibbs fixed-point solver.

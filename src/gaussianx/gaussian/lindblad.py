@@ -13,7 +13,6 @@ evaluated via Wick's theorem.
 from __future__ import annotations
 
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
 
 
@@ -163,75 +162,8 @@ def quadratic_jump_dissipator_rhs(
     return jnp.block([[-dC.T, dF], [-dF.conj(), dC]])
 
 
-def _fock_fermion_ops_np(m_modes: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    """Build dense $2^M \\times 2^M$ annihilation/creation operators for small-$M$ Fock checks."""
-    dim = 1 << m_modes
-    a_ops: list[np.ndarray] = []
-    for k in range(m_modes):
-        mat = np.zeros((dim, dim), dtype=np.complex128)
-        for s in range(dim):
-            if (s >> k) & 1:
-                parity = bin(s & ((1 << k) - 1)).count("1")
-                mat[s ^ (1 << k), s] = -1.0 if (parity % 2) else 1.0
-        a_ops.append(mat)
-    return a_ops, [a.conj().T for a in a_ops]
-
-
-def fock_gaussian_density_matrix(Gamma_f: Array) -> np.ndarray:
-    r"""Reconstruct the exact $2^M \times 2^M$ Fock density matrix $\rho_G$ from Nambu covariance $\Gamma_f$ (small $M \le 8$).
-
-    Uses the singularity-free product factorization
-    $\rho_G = 2^{-M} \prod_{k=0}^{M-1} (I + \lambda_k\, i \tilde{c}_{2k} \tilde{c}_{2k+1})$,
-    which remains exact on both mixed and pure states ($\lambda_k = 1$).
-    """
-    Gf = np.asarray(Gamma_f, dtype=np.complex128)
-    m_modes = Gf.shape[-1] // 2
-    c_cd = Gf[:m_modes, :m_modes]
-    c_c = Gf[:m_modes, m_modes:]
-    cd_cd = Gf[m_modes:, :m_modes]
-    cd_c = Gf[m_modes:, m_modes:]
-
-    m00 = c_cd + cd_c + c_c + cd_cd
-    m01 = -1j * (cd_cd - cd_c + c_cd - c_c)
-    m10 = -1j * (cd_cd + cd_c - c_cd - c_c)
-    m11 = -(cd_cd - cd_c - c_cd + c_c)
-
-    m2 = 2 * m_modes
-    G = np.zeros((m2, m2), dtype=np.float64)
-    G[0::2, 0::2] = -np.imag(m00)
-    G[0::2, 1::2] = -np.imag(m01)
-    G[1::2, 0::2] = -np.imag(m10)
-    G[1::2, 1::2] = -np.imag(m11)
-    G = 0.5 * (G - G.T)
-
-    evals, vecs = np.linalg.eigh(1j * G)
-    lams = np.clip(evals[m_modes:].real, 0.0, 1.0)
-    v_pos = vecs[:, m_modes:]
-    O_mat = np.zeros((m2, m2), dtype=np.float64)
-    O_mat[:, 0::2] = np.sqrt(2.0) * v_pos.real
-    O_mat[:, 1::2] = -np.sqrt(2.0) * v_pos.imag
-    u_o, _, vh_o = np.linalg.svd(O_mat, full_matrices=False)
-    O_mat = u_o @ vh_o
-
-    a_ops, ad_ops = _fock_fermion_ops_np(m_modes)
-    c_ops = [
-        op
-        for r in range(m_modes)
-        for op in (ad_ops[r] + a_ops[r], -1j * (ad_ops[r] - a_ops[r]))
-    ]
-    dim = 1 << m_modes
-    rho = np.eye(dim, dtype=np.complex128) / float(dim)
-    for k in range(m_modes):
-        c_even = sum(O_mat[b, 2 * k] * c_ops[b] for b in range(m2))
-        c_odd = sum(O_mat[b, 2 * k + 1] * c_ops[b] for b in range(m2))
-        rho = rho @ (np.eye(dim, dtype=np.complex128) + lams[k] * (1j * (c_even @ c_odd)))
-    rho = 0.5 * (rho + rho.conj().T)
-    return rho / np.real(np.trace(rho))
-
-
 __all__ = [
     "dephasing_dissipator_rhs",
-    "fock_gaussian_density_matrix",
     "linear_dissipator_rhs",
     "quadratic_jump_dissipator_rhs",
 ]
