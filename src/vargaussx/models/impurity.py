@@ -12,6 +12,7 @@ from jax import Array
 from jax.scipy.special import gammainc
 
 from .. import dynamics
+from ..driver._loops import _sample_path
 from ..gaussian import bosons
 
 State = tuple[Array, Array]
@@ -52,11 +53,6 @@ def spin_density(Delta_R: Array, k: Array, radius: Array) -> Array:
     )
 
 
-def _sigma(v):
-    x, p = jnp.split(v, 2)
-    return jnp.concatenate((p, -x))
-
-
 def _free(k, g):
     return jnp.tile(k, 2), jnp.concatenate((g, jnp.zeros_like(g)))
 
@@ -66,7 +62,7 @@ def _energy_terms(d, Gamma_b, k, g, Delta):
     if Gamma_b is None:
         s, occupation = d @ d, d**2
     else:
-        u = _sigma(d)
+        u = bosons._apply_sigma(d, axis=-1)
         s, occupation = u @ Gamma_b @ u, d**2 + Gamma_b.diagonal() - 1
     mx = jnp.exp(-s / 2)
     E = w @ occupation / 4 - (force @ d + Delta * mx) / 2
@@ -119,18 +115,21 @@ def stationary(
     kernel = k[:, None] / (k[:, None] ** 2 + t**2)
     weights = (0.5 / jnp.pi) * t
 
-    def update(carry):
-        x, D, _, steps = carry
+    def correction(state):
+        x, D = state
         r = kernel @ (weights / (1 + D * (x**2 @ kernel)))
         new_x = g / (k + D * r)
         new_D = Delta * jnp.exp(-0.5 * (new_x**2 @ r))
-        error = jnp.maximum(jnp.max(jnp.abs(new_x - x)), jnp.abs(new_D - D) / k[-1])
-        return new_x, new_D, error, steps + 1
+        dx, dD = new_x - x, new_D - D
+        error = jnp.maximum(jnp.max(jnp.abs(dx)), jnp.abs(dD) / k[-1])
+        return (dx, dD), error, None
 
-    x, D, _, steps = jax.lax.while_loop(
-        lambda c: (c[2] > tol) & (c[3] < maxiter),
-        update,
-        (seed, Delta * jnp.exp(-0.5 * (seed @ seed)), jnp.inf, 0),
+    (x, D), steps, _, _ = dynamics.fixed_point(
+        correction,
+        (seed, Delta * jnp.exp(-0.5 * (seed @ seed))),
+        1.0,
+        tol,
+        maxiter,
     )
     u = jnp.sqrt(k) * x
     eig, V = jnp.linalg.eigh(jnp.diag(k**2) + D * jnp.outer(u, u))
@@ -145,7 +144,7 @@ def _tunnel(state, Delta, dt):
     # Exact parity subflow. M=Γ+ddᵀ and s=dᵀΓ⁻¹d are constant,
     # d' = D M σ d and (M σ)² d = −(1+s)d.
     d, Gamma_b = state
-    u = _sigma(d)
+    u = bosons._apply_sigma(d, axis=-1)
     v = Gamma_b @ u
     s = u @ v
     freq = jnp.sqrt(1 + s)
@@ -237,7 +236,16 @@ def quench(
     return final, *series
 
 
-@partial(jax.jit, static_argnames=("samples", "stride"))
+def _relax_rhs(state: State, H) -> State:
+    return imaginary_time_rhs(state, *H)
+
+
+def _relax_observe(state: State, H, _initial: State) -> Array:
+    E, mx, N_perp, squeezing = observables(state, *H)
+    rhs = dynamics.max_abs(imaginary_time_rhs(state, *H))
+    return jnp.stack([E, mx, N_perp, rhs, squeezing.max()])
+
+
 def relax(
     initial: State,
     k: Array,
@@ -253,20 +261,13 @@ def relax(
     rows $(E, m_x, N_\perp, \max|\text{rhs}|, \max S_X)$ at $\tau = 0,\, \mathrm{stride}\cdot\mathrm{d}t,\, \dots$.
     The linearized rates reach $2\max(k)$, so keep $\mathrm{d}t \max(k)$ below about $0.6$.
     """
-
-    def sample(state):
-        E, mx, N_perp, squeezing = observables(state, k, g, Delta)
-        rhs = dynamics.max_abs(imaginary_time_rhs(state, k, g, Delta))
-        return jnp.stack([E, mx, N_perp, rhs, squeezing.max()])
-
-    def advance(state, _):
-        state = jax.lax.fori_loop(
-            0,
-            stride,
-            lambda _, y: dynamics.rk4_step(imaginary_time_rhs, y, dt, k, g, Delta),
-            state,
-        )
-        return state, sample(state)
-
-    final, history = jax.lax.scan(advance, initial, None, length=samples)
-    return final, jnp.concatenate((sample(initial)[None], history))
+    return _sample_path(
+        initial,
+        _relax_rhs,
+        (k, g, Delta),
+        dt,
+        samples,
+        stride,
+        _relax_observe,
+        integrator="rk4",
+    )

@@ -29,13 +29,9 @@ from .mpo_builder import (
     C_UP,
     C_UP_DAG_F,
     C_UP_F,
-    F_PARITY,
-    N_DBL,
-    N_DN,
-    N_TOT,
-    N_UP,
     PAIR_S,
     PAIR_S_DAG,
+    _require_quimb,
     build_effective_hubbard_mpo,
     normalize_site_order,
 )
@@ -145,18 +141,12 @@ def _unpermute_matrix(mat_mps: np.ndarray, order: tuple[int, ...]) -> np.ndarray
 
 def mps_expect_mpo(mps: Any, mpo: Any) -> float:
     r"""Compute exact real expectation value $\langle\psi | H_{\mathrm{mpo}} | \psi\rangle / \langle\psi|\psi\rangle$."""
-    As = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    Ws = extract_mpo_arrays(mpo)
-    dtype = np.result_type(*(a.dtype for a in As), *(w.dtype for w in Ws))
-    E = np.ones((1, 1, 1), dtype=dtype)  # (bra_L, mpo_L, ket_L)
-    for A, W in zip(As, Ws, strict=True):
-        # T[a, w, s, r] = sum_k E[a, w, k] A[k, s, r]
-        T = np.einsum("awk,ksr->awsr", E, A)
-        # T2[a, v, u, r] = sum_{w, s} T[a, w, s, r] W[w, v, u, s]
-        T2 = np.einsum("awsr,wvus->avur", T, W)
-        # E_next[b, v, r] = sum_{a, u} A[a, u, b]^* T2[a, v, u, r]
-        E = np.einsum("aub,avur->bvr", A.conj(), T2)
-    return float(np.real(E[0, 0, 0]))
+    qtn = _require_quimb()
+    k = mps.copy()
+    nrm = float(np.real(k.norm()))
+    if nrm > 0.0:
+        k[0].modify(data=k[0].data / nrm)
+    return float(np.real(qtn.expec_TN_1D(k.H, mpo, k)))
 
 
 def mps_moments(

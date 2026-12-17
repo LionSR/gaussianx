@@ -14,17 +14,16 @@ from .cli import subcommand_cli
 from .store import ROOT, Run, records, runs
 
 
+def _ordered_columns(rows: list[dict]) -> list[str]:
+    """Return deduplicated column names in first-seen order across `rows`."""
+    return list(dict.fromkeys(key for row in rows for key in row))
+
+
 def _format_plain_table(rows: list[dict]) -> str:
     """Format flat record dictionaries into an aligned plain-text table."""
     if not rows:
         return ""
-    columns: list[str] = []
-    seen: set[str] = set()
-    for row in rows:
-        for key in row:
-            if key not in seen:
-                seen.add(key)
-                columns.append(key)
+    columns = _ordered_columns(rows)
 
     def _cell(value: object) -> str:
         return "" if value is None else str(value)
@@ -101,13 +100,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
             return
         if format == "csv":
-            columns: list[str] = []
-            seen: set[str] = set()
-            for row in rows:
-                for key in row:
-                    if key not in seen:
-                        seen.add(key)
-                        columns.append(key)
+            columns = _ordered_columns(rows)
             buf = io.StringIO()
             writer = csv.DictWriter(buf, fieldnames=columns)
             writer.writeheader()

@@ -267,7 +267,6 @@ def _build_peierls_bond_mpo(
             elif k == b:
                 loc = D_k[:, None] * op_b
             elif a < k < b:
-                loc = np.diag(D_k) * np.diag(op_mid)[None, :]  # diagonal * diagonal
                 loc = np.diag(D_k * np.diag(op_mid))
             else:
                 loc = np.diag(D_k)

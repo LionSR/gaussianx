@@ -212,6 +212,44 @@ class AndersonParity(Unitary):
     reference_sector: str = field(default="fermion", metadata={"static": True})
     complex_frame = True
 
+    def parity_moments_rows(
+        self,
+        Gamma_f: Array,
+        bath_up_indices: Array | tuple[int, ...],
+        rows_left: Array,
+        rows_right: Array,
+        *,
+        is_majorana: bool = False,
+    ) -> tuple[Array, Array]:
+        r"""Return $\left(\langle P_z \rangle_G,\, \langle P_z L_a R_b \rangle_G\right)$ for bath spin-up indices and Majorana rows."""
+        Gamma_m = Gamma_f if is_majorana else fermions.majorana_covariance(Gamma_f)
+        up_idx = jnp.asarray(bath_up_indices, dtype=jnp.int32)
+        return fermion_twist.fermion_parity_2pt(
+            Gamma_m, up_idx, rows_left, rows_right, is_majorana=True
+        )
+
+    def impurity_parity_moments(self, Gamma_f: Array) -> tuple[Array, Array]:
+        r"""Return $(\langle P_z \rangle_G, \langle P_z f^\dagger f \rangle_G)$ for ordering $(f, \downarrow_0\dots\downarrow_{L-1}, \uparrow_0\dots\uparrow_{L-1})$."""
+        n_m = Gamma_f.shape[-1] // 2
+        L = (n_m - 1) // 2
+        cdtype = jnp.result_type(Gamma_f, 1j)
+        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
+        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
+        p_z, M_p = self.parity_moments_rows(
+            Gamma_f, jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), r_fd, r_f
+        )
+        return jnp.real(p_z), jnp.real(M_p[0, 0])
+
+    def impurity_charge(self, Gamma_f: Array) -> Array:
+        r"""Exact lab-frame impurity electron number $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle$."""
+        _, p_f = self.impurity_parity_moments(Gamma_f)
+        return 1.0 + self.sector_sign * p_f
+
+    def impurity_mz(self, Gamma_f: Array) -> Array:
+        r"""Exact lab-frame impurity spin polarization $\langle n_{d\uparrow} - n_{d\downarrow} \rangle = \gamma \langle P_z (1 - f^\dagger f) \rangle$."""
+        p_z, p_f = self.impurity_parity_moments(Gamma_f)
+        return self.sector_sign * (p_z - p_f)
+
     def bath_parity_moments(self, Gamma_f: Array, bath_up_indices: tuple[int, ...]) -> tuple[Array, Array]:
         r"""Return $\left(\langle \exp(i \theta_f N_{\uparrow,\mathrm{bath}}) \rangle_G,\, \langle \exp(i \theta_f N_{\uparrow,\mathrm{bath}})\, C C^\dagger \rangle_G\right)$ smoothly for all $\theta_f$."""
         n_modes = Gamma_f.shape[-1] // 2

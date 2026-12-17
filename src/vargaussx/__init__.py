@@ -30,7 +30,7 @@ from .gaussian import (
     strings,
     wick,
 )
-from .models import anderson_holstein, bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk
+from .models import anderson_holstein, bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, helium, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
 from .observable import (
     coexistence,
@@ -64,6 +64,7 @@ __all__ = [
     "gaussian",
     "geometry",
     "group",
+    "helium",
     "holstein",
     "impurity",
     "ions",

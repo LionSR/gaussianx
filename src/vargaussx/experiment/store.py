@@ -55,27 +55,21 @@ def _derive_slug(config: Any, slug: str | None) -> str:
     return _clean_slug(fallback, "run")
 
 
+def _json_enc_hook(obj: Any) -> Any:
+    if hasattr(obj, "ndim") and hasattr(obj, "item"):
+        return obj.item() if obj.ndim == 0 else obj.tolist()
+    if isinstance(obj, complex):
+        return {"real": float(obj.real), "imag": float(obj.imag)}
+    if isinstance(obj, Path):
+        return str(obj)
+    if isinstance(obj, Mapping):
+        return dict(obj)
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable.")
+
+
 def _to_jsonable(value: Any) -> Any:
     """Recursively convert NumPy/JAX scalars and containers to JSON-safe Python values."""
-    if value is None or type(value) in (bool, int, float, str):
-        return value
-    if hasattr(value, "ndim") and hasattr(value, "item"):
-        if value.ndim == 0:
-            return _to_jsonable(value.item())
-        return _to_jsonable(value.tolist())
-    if isinstance(value, complex):
-        return {"real": float(value.real), "imag": float(value.imag)}
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, msgspec.Struct):
-        return _to_jsonable(msgspec.to_builtins(value))
-    if isinstance(value, Mapping):
-        return {str(k): _to_jsonable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_to_jsonable(item) for item in value]
-    if isinstance(value, (bool, int, float, str)):
-        return value
-    return value
+    return msgspec.to_builtins(value, str_keys=True, enc_hook=_json_enc_hook)
 
 
 def _flatten(mapping: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:

@@ -22,10 +22,40 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import minimizers
+from .. import dynamics, minimizers
 from ..geometry import spin_cartan
 from ..group import su2
 from ..vqs._base import _EnergyState
+
+
+def _su2_tangent(w: Array, omega: Array) -> Array:
+    r"""Map `(N, 2)` or `(N, 3)` Lie-algebra vector $\omega$ to tangent $w (-i/2\,\omega\cdot\sigma)$."""
+    paulis = jnp.stack(su2._paulis(w.dtype), axis=0)[: omega.shape[-1]]
+    gen = -0.5j * jnp.einsum("na,aij->nij", omega, paulis)
+    return w @ gen
+
+
+def _su2_omega(w: Array, dw: Array, *, components: int = 3) -> Array:
+    r"""Extract `(N, components)` Lie-algebra vector $\omega$ from $w^\dagger \mathrm{d}w = -i/2\,\omega\cdot\sigma$."""
+    paulis = jnp.stack(su2._paulis(w.dtype), axis=0)[:components]
+    gen = jnp.swapaxes(w.conj(), -1, -2) @ dw
+    return (1j * jnp.einsum("nij,aji->na", gen, paulis)).real
+
+
+def _rotate_cartan_moments(c: Array, s_plus: Array, M: Array, w: Array) -> tuple[Array, Array]:
+    m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, M)
+    R = spin_cartan.su2_to_so3(w)
+    m_lab = jnp.einsum("nab,nb->na", R, m_vec)
+    C_lab = jnp.einsum("iac,ijcd,jbd->ijab", R, C, R)
+    return m_lab, C_lab
+
+
+def _spin_energy(state, H) -> Array:
+    m_lab, C_lab = state.moments()
+    scale = 1.0 if H.pauli else 0.5
+    E1 = -scale * jnp.sum(H.h * m_lab)
+    E2 = -0.5 * (scale * scale) * jnp.einsum("ijab,ijab->", H.J, C_lab)
+    return (E1 + E2).real
 
 
 @jax.tree_util.register_dataclass
@@ -63,18 +93,10 @@ class ChartBState(_EnergyState):
         alpha, beta = self.phi[:, 0], self.phi[:, 1]
         c = (alpha.real**2 + alpha.imag**2) - (beta.real**2 + beta.imag**2)
         s_plus = alpha.conj() * beta
-        m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, self.M)
-        R = spin_cartan.su2_to_so3(self.w)
-        m_lab = jnp.einsum("nab,nb->na", R, m_vec)
-        C_lab = jnp.einsum("iac,ijcd,jbd->ijab", R, C, R)
-        return m_lab, C_lab
+        return _rotate_cartan_moments(c, s_plus, self.M, self.w)
 
     def _spin_energy(self, H) -> Array:
-        m_lab, C_lab = self.moments()
-        scale = 1.0 if H.pauli else 0.5
-        E1 = -scale * jnp.sum(H.h * m_lab)
-        E2 = -0.5 * (scale * scale) * jnp.einsum("ijab,ijab->", H.J, C_lab)
-        return (E1 + E2).real
+        return _spin_energy(self, H)
 
     def energy_and_chart_b_grad(self, H) -> tuple[Array, Array, Array, Array]:
         r"""Automatic `jax.value_and_grad` in Chart B intrinsic tangent coordinates $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$.
@@ -109,10 +131,7 @@ class ChartBState(_EnergyState):
         dz = du[:, 0] + 1j * du[:, 1]
         phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
         dphi = 0.5 * dz[:, None] * phi_perp
-        sx, sy, _ = su2._paulis(self.w.dtype)
-        gen = -0.5j * (domega[:, 0, None, None] * sx + domega[:, 1, None, None] * sy)
-        dw = self.w @ gen
-        return ChartBState(dphi, dw, dM, self.eps_v, self.lam_local)
+        return ChartBState(dphi, _su2_tangent(self.w, domega), dM, self.eps_v, self.lam_local)
 
     def imaginary_time_rhs(self, H, T=None) -> "ChartBState":
         _, g_u, g_omega, g_M = self.energy_and_chart_b_grad(H)
@@ -147,12 +166,7 @@ class ChartBState(_EnergyState):
         phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
         dz = 2.0 * jnp.sum(phi_perp.conj() * tangent.phi, axis=-1)
         du = jnp.stack([dz.real, dz.imag], axis=-1)
-        # w† dw = -i/2 (domega_x σ_x + domega_y σ_y)
-        gen = jnp.swapaxes(self.w.conj(), -1, -2) @ tangent.w
-        sx, sy, _ = su2._paulis(self.w.dtype)
-        dox = (1j * jnp.einsum("nij,ji->n", gen, sx)).real
-        doy = (1j * jnp.einsum("nij,ji->n", gen, sy)).real
-        domega = jnp.stack([dox, doy], axis=-1)
+        domega = _su2_omega(self.w, tangent.w, components=2)
         phi_n, w_n, M_n = spin_cartan.retract_chart_b(
             self.phi, self.w, self.M, du, domega, tangent.M, h
         )
@@ -188,18 +202,10 @@ class ThermalChartBState(_EnergyState):
         r_vec = r_mag[:, None] * R_u[:, :, 2]
         c = r_vec[:, 2]
         s_plus = 0.5 * (r_vec[:, 0] + 1j * r_vec[:, 1])
-        m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, self.M)
-        R_w = spin_cartan.su2_to_so3(self.w)
-        m_lab = jnp.einsum("nab,nb->na", R_w, m_vec)
-        C_lab = jnp.einsum("iac,ijcd,jbd->ijab", R_w, C, R_w)
-        return m_lab, C_lab
+        return _rotate_cartan_moments(c, s_plus, self.M, self.w)
 
     def _spin_energy(self, H) -> Array:
-        m_lab, C_lab = self.moments()
-        scale = 1.0 if H.pauli else 0.5
-        E1 = -scale * jnp.sum(H.h * m_lab)
-        E2 = -0.5 * (scale * scale) * jnp.einsum("ijab,ijab->", H.J, C_lab)
-        return (E1 + E2).real
+        return _spin_energy(self, H)
 
     def free_energy_and_grad(self, H, T: float | Array = 0.0):
         """Automatic `jax.value_and_grad` of $F = E - T S$ in Thermal Chart B tangent coordinates."""
@@ -229,6 +235,19 @@ class ThermalChartBState(_EnergyState):
         g_M = jnp.where(jnp.eye(N, dtype=bool), 0.0, g_M_raw + g_M_raw.T)
         return F_val, g_lam, g_Xt, g_Y, g_M
 
+    def _thermal_tangent_to_state(
+        self, dlam: Array, dXt: Array, dXs: Array, dY: Array, dM: Array
+    ) -> "ThermalChartBState":
+        omega_u = jnp.concatenate([dXt, dXs[:, None]], axis=-1)
+        return ThermalChartBState(
+            _su2_tangent(self.u, omega_u),
+            dlam,
+            _su2_tangent(self.w, dY),
+            dM,
+            self.eps_v,
+            self.lam_local,
+        )
+
     def imaginary_time_rhs(self, H, T=None) -> "ThermalChartBState":
         T_val = 0.0 if T is None else T
         _, g_lam, g_Xt, g_Y, g_M = self.free_energy_and_grad(H, T_val)
@@ -243,16 +262,7 @@ class ThermalChartBState(_EnergyState):
             eps_v=self.eps_v,
             lam_local=self.lam_local,
         )
-        sx, sy, sz = su2._paulis(self.u.dtype)
-        gen_u = -0.5j * (
-            dXt[:, 0, None, None] * sx
-            + dXt[:, 1, None, None] * sy
-            + dXs[:, None, None] * sz
-        )
-        gen_w = -0.5j * (dY[:, 0, None, None] * sx + dY[:, 1, None, None] * sy)
-        return ThermalChartBState(
-            self.u @ gen_u, dlam, self.w @ gen_w, dM, self.eps_v, self.lam_local
-        )
+        return self._thermal_tangent_to_state(dlam, dXt, dXs, dY, dM)
 
     def retract(self) -> "ThermalChartBState":
         M_r = jnp.where(jnp.eye(self.lam.shape[0], dtype=bool), 0.0, 0.5 * (self.M + self.M.T))
@@ -263,17 +273,9 @@ class ThermalChartBState(_EnergyState):
     def retract_step(self, tangent: "ThermalChartBState", h) -> "ThermalChartBState":
         """Exact Lie-group step extraction from PyTree leaf tangent `(du, dlam, dw, dM)`."""
         N = self.lam.shape[0]
-        sx, sy, sz = su2._paulis(self.u.dtype)
-        gen_u = jnp.swapaxes(self.u.conj(), -1, -2) @ tangent.u
-        dXt_x = (1j * jnp.einsum("nij,ji->n", gen_u, sx)).real
-        dXt_y = (1j * jnp.einsum("nij,ji->n", gen_u, sy)).real
-        dXs = (1j * jnp.einsum("nij,ji->n", gen_u, sz)).real
-        omega_u = jnp.stack([dXt_x, dXt_y, dXs], axis=-1)
-
-        gen_w = jnp.swapaxes(self.w.conj(), -1, -2) @ tangent.w
-        dY_x = (1j * jnp.einsum("nij,ji->n", gen_w, sx)).real
-        dY_y = (1j * jnp.einsum("nij,ji->n", gen_w, sy)).real
-        omega_w = jnp.stack([dY_x, dY_y, jnp.zeros(N, dtype=dY_x.dtype)], axis=-1)
+        omega_u = _su2_omega(self.u, tangent.u, components=3)
+        dY = _su2_omega(self.w, tangent.w, components=2)
+        omega_w = jnp.concatenate([dY, jnp.zeros((N, 1), dtype=dY.dtype)], axis=-1)
 
         u_new = self.u @ spin_cartan.exp_su2(h * omega_u)
         w_new = self.w @ spin_cartan.exp_su2(h * omega_w)
@@ -515,13 +517,6 @@ def optimize_chart_b(
     """
     st0 = ChartBState(state0.phi, state0.w, state0.M, eps_v, lam_local)
 
-    def grad_norm_of(grads):
-        gu, gw, gM = grads
-        return jnp.maximum(
-            jnp.maximum(jnp.max(jnp.abs(gu)), jnp.max(jnp.abs(gw))),
-            jnp.max(jnp.abs(gM)),
-        )
-
     def obj_and_grad(st):
         E, gu, gw, gM = st.energy_and_chart_b_grad(H)
         return E, (gu, gw, gM)
@@ -538,10 +533,7 @@ def optimize_chart_b(
             lam_local=lam_local,
         )
         tangent = st._chart_b_tangent_to_state(du, dw, dM)
-        max_dir = jnp.maximum(
-            jnp.maximum(jnp.max(jnp.abs(du)), jnp.max(jnp.abs(dw))),
-            jnp.max(jnp.abs(dM)),
-        )
+        max_dir = dynamics.max_abs((du, dw, dM))
         slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
         return tangent, max_dir, slope
 
@@ -550,7 +542,7 @@ def optimize_chart_b(
         lambda st: st._spin_energy(H),
         obj_and_grad,
         step_dir,
-        grad_norm_of,
+        dynamics.max_abs,
         max_steps=max_steps,
         tol=tol,
         dt=dt,
@@ -584,14 +576,6 @@ def optimize_thermal_chart_b(
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
     T_arr = jnp.asarray(T, dtype=st0.M.dtype)
-    sx, sy, sz = su2._paulis(st0.u.dtype)
-
-    def grad_norm_of(grads):
-        gl, gx, gy, gM = grads
-        return jnp.maximum(
-            jnp.maximum(jnp.max(jnp.abs(gl)), jnp.max(jnp.abs(gx))),
-            jnp.maximum(jnp.max(jnp.abs(gy)), jnp.max(jnp.abs(gM))),
-        )
 
     def eval_F(st):
         return st._spin_energy(H) - T_arr * st.entropy()
@@ -613,22 +597,8 @@ def optimize_thermal_chart_b(
             eps_v=eps_v,
             lam_local=lam_local,
         )
-        gen_u = -0.5j * (
-            dXt[:, 0, None, None] * sx
-            + dXt[:, 1, None, None] * sy
-            + dXs[:, None, None] * sz
-        )
-        gen_w = -0.5j * (dY[:, 0, None, None] * sx + dY[:, 1, None, None] * sy)
-        tangent = ThermalChartBState(
-            st.u @ gen_u, dlam, st.w @ gen_w, dM, eps_v, lam_local
-        )
-        max_dir = jnp.maximum(
-            jnp.maximum(jnp.max(jnp.abs(dlam)), jnp.max(jnp.abs(dXt))),
-            jnp.maximum(
-                jnp.maximum(jnp.max(jnp.abs(dXs)), jnp.max(jnp.abs(dY))),
-                jnp.max(jnp.abs(dM)),
-            ),
-        )
+        tangent = st._thermal_tangent_to_state(dlam, dXt, dXs, dY, dM)
+        max_dir = dynamics.max_abs((dlam, dXt, dXs, dY, dM))
         slope = (
             jnp.sum(gl * dlam)
             + jnp.sum(gx * dXt)
@@ -642,7 +612,7 @@ def optimize_thermal_chart_b(
         eval_F,
         obj_and_grad,
         step_dir,
-        grad_norm_of,
+        dynamics.max_abs,
         max_steps=max_steps,
         tol=tol,
         dt=dt,

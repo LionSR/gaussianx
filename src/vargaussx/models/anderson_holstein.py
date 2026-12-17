@@ -259,32 +259,17 @@ class AndersonHolsteinState(_EnergyState):
 
         if H.static_frame:
             grad = jax.grad(H._effective_energy)(state)
-            g_DR, g_Gb, g_Gf = grad.Delta_R, grad.Gamma_b, grad.Gamma_f
-            h_b = 2.0 * (g_Gb + g_Gb.T)
-            h_f = fermion_field(FermionGaussian(g_Gf))
-            if real_time:
-                dDR = 2.0 * bosons._apply_sigma(g_DR, axis=0)
-                dGb = bosons.real_time_rhs(Gb, h_b)
-                dGf = fermions.real_time_rhs(Gf, h_f)
-            else:
-                dDR = -2.0 * (Gb @ g_DR)
-                dGb = bosons.imaginary_time_rhs(Gb, h_b)
-                dGf = fermions.imaginary_time_rhs(Gf, h_f)
-                if not is_complex_f:
-                    dGf = jnp.real(dGf)
-            return AndersonHolsteinState(
-                Delta_R=dDR, Gamma_b=dGb, Gamma_f=dGf, lam=jnp.zeros_like(lm)
-            )
+            p_f = g_pf = None
+        else:
+            # Single forward pass through `fermion_parity_2pt` via VJP for both E and <P_z f† f>:
+            (_, p_f), vjp_fn = jax.vjp(H._effective_energy_and_pf, state)
+            one = jnp.asarray(1.0, dtype=DR.dtype)
+            zero = jnp.asarray(0.0, dtype=DR.dtype)
+            (grad,) = vjp_fn((one, zero))
+            (grad_pf_state,) = vjp_fn((zero, one))
+            g_pf = grad_pf_state.Gamma_f
 
-        # Single forward pass through `fermion_parity_2pt` via VJP for both E and <P_z f† f>:
-        (_, p_f), vjp_fn = jax.vjp(H._effective_energy_and_pf, state)
-        one = jnp.asarray(1.0, dtype=DR.dtype)
-        zero = jnp.asarray(0.0, dtype=DR.dtype)
-        (grad,) = vjp_fn((one, zero))
-        (grad_pf_state,) = vjp_fn((zero, one))
         g_DR, g_Gb, g_Gf, g_lm = grad.Delta_R, grad.Gamma_b, grad.Gamma_f, grad.lam
-        g_pf = grad_pf_state.Gamma_f
-
         h_b = 2.0 * (g_Gb + g_Gb.T)
         h_f = fermion_field(FermionGaussian(g_Gf))
 
@@ -298,6 +283,11 @@ class AndersonHolsteinState(_EnergyState):
             dGf = fermions.imaginary_time_rhs(Gf, h_f)
             if not is_complex_f:
                 dGf = jnp.real(dGf)
+
+        if H.static_frame:
+            return AndersonHolsteinState(
+                Delta_R=dDR, Gamma_b=dGb, Gamma_f=dGf, lam=jnp.zeros_like(lm)
+            )
 
         O_P = fermion_field(FermionGaussian(g_pf))
         n_f = jnp.real(Gf[n_m, n_m])
@@ -326,16 +316,8 @@ class AndersonHolsteinState(_EnergyState):
                 dGf_l = 1j * (K_conn @ Gf - Gf @ K_conn)
                 return dDR_l, dGf_l
 
-            e0 = jnp.array([1.0, 0.0], dtype=DR.dtype)
-            e1 = jnp.array([0.0, 1.0], dtype=DR.dtype)
-            l0_R, l0_G = _lift(e0)
-            l1_R, l1_G = _lift(e1)
-            f_perp = jnp.stack(
-                [
-                    g_lm[0] + jnp.dot(g_DR, l0_R) + jnp.real(jnp.sum(g_Gf * l0_G)),
-                    g_lm[1] + jnp.dot(g_DR, l1_R) + jnp.real(jnp.sum(g_Gf * l1_G)),
-                ]
-            )
+            (lift_pullback,) = jax.linear_transpose(_lift, jnp.zeros_like(lm))((g_DR, g_Gf))
+            f_perp = g_lm + lift_pullback
         else:
             # Real equilibrium frame: dGf_lift is identically zero on (Delta_p = 0, lam_x = 0).
             # Pullback of dDR_lift = +2 q0 sigma dlm is (-2 q0 sigma g_DR).
@@ -558,20 +540,13 @@ class AndersonHolsteinHamiltonian:
         self, Gamma_m: Array, rows_left: Array, rows_right: Array
     ) -> tuple[Array, Array]:
         L = self.n_bath
-        up_idx = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-        return fermion_twist.fermion_parity_2pt(
-            Gamma_m, up_idx, rows_left, rows_right, is_majorana=True
+        return self.unitary.parity_moments_rows(
+            Gamma_m, jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), rows_left, rows_right, is_majorana=True
         )
 
     def _pf_expect_from_gamma(self, Gamma_f: Array) -> Array:
         r"""Exact $\langle P_z f^\dagger f \rangle_{\mathrm{GS}}$ for horizontal tangent projection $O_P$."""
-        n_m = self.n_modes
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
-        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
-        _, M_p = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
-        return jnp.real(M_p[0, 0])
+        return self.unitary.impurity_parity_moments(Gamma_f)[1]
 
     def _core_expectations(self, state: AndersonHolsteinState):
         """Evaluate all parity-twisted contact contractions in ONE `fermion_parity_2pt` call."""
@@ -685,7 +660,7 @@ class AndersonHolsteinHamiltonian:
 
     def impurity_occupancy(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame impurity electron number $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle$."""
-        return 1.0 + self.gamma * self._pf_expect_from_gamma(state.Gamma_f)
+        return self.unitary.impurity_charge(state.Gamma_f)
 
     def double_occupancy(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame impurity double occupancy $\langle n_{d\uparrow} n_{d\downarrow} \rangle = \frac{1}{2}\big(\langle f^\dagger f \rangle + \gamma \langle P_z f^\dagger f \rangle\big)$."""
@@ -696,13 +671,7 @@ class AndersonHolsteinHamiltonian:
 
     def impurity_mz(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame impurity spin polarization $\langle n_{d\uparrow} - n_{d\downarrow} \rangle = \gamma \langle P_z (1 - f^\dagger f) \rangle$."""
-        n_m = self.n_modes
-        cdtype = jnp.result_type(state.Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(state.Gamma_f)
-        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
-        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
-        p_z, M_p = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
-        return self.gamma * jnp.real(p_z - M_p[0, 0])
+        return self.unitary.impurity_mz(state.Gamma_f)
 
     def phonon_quadratures(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame phonon quadratures $(\langle x \rangle, \langle p \rangle)^{\mathsf{T}} = \Delta_R - 2(n_0 - \langle n_d \rangle)\sigma\boldsymbol{\lambda}$."""
@@ -747,12 +716,7 @@ class AndersonHolsteinHamiltonian:
         n_m = self.n_modes
         L = self.n_bath
         rho = state.Gamma_f[n_m:, n_m:]
-        cdtype = jnp.result_type(state.Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(state.Gamma_f)
-        r_fd = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype)
-        r_f = fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype)
-        p_z, M_p = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
-        p_z_re, p_f_re = jnp.real(p_z), jnp.real(M_p[0, 0])
+        p_z_re, p_f_re = self.unitary.impurity_parity_moments(state.Gamma_f)
         n_bath_dn = jnp.real(jnp.trace(rho[1 : 1 + L, 1 : 1 + L]))
         n_bath_up = jnp.real(jnp.trace(rho[1 + L :, 1 + L :]))
         n_up = 0.5 * (1.0 + self.gamma * p_z_re) + n_bath_up

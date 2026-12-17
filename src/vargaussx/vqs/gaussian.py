@@ -454,10 +454,6 @@ class FermionGaussian(_EnergyState):
         rhs = fermions.real_time_rhs if real_time else fermions.imaginary_time_rhs
         return FermionGaussian(rhs(self.Gamma_f, h_f))
 
-    def _field(self, H, T, *, real_time: bool = False):
-        state = self.evolution_state(H, real_time=real_time)
-        return fermion_field(_gradient(state, H, T))
-
     def real_time_rhs(self, H):
         state = self.evolution_state(H, real_time=True)
         return FermionGaussian(

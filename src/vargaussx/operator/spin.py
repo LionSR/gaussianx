@@ -219,13 +219,6 @@ class SpinHamiltonian:
                 return jnp.vdot(psi_c, O @ psi_c).real
             return tr.expect_cluster(ref.psi, ref.charges, (c_idx,), (O,)).real
 
-        def eval_2(c1, O1, c2, O2):
-            if c1 == c2:
-                return eval_1(c1, O1 @ O2)
-            if tr is None:
-                return eval_1(c1, O1) * eval_1(c2, O2)
-            return tr.expect_cluster(ref.psi, ref.charges, (c1, c2), (O1, O2)).real
-
         # Accumulate exact 1-body + intra-cluster 2-body + cross-cluster 2-body:
         total = jnp.zeros((), dtype=jnp.float64)
         for c_idx in range(N_c):

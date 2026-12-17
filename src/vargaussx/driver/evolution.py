@@ -97,16 +97,6 @@ def relax_stationary(
     )
 
 
-def _hamiltonian_flow(t, state, args):
-    H, _ = args
-    return state.real_time_rhs(H)
-
-
-def _descent(t, state, args):
-    H, _, *params = args
-    return state.imaginary_time_rhs(H, *params)
-
-
 class StationaryPoint[S](NamedTuple):
     """Projected stationary point, not a certificate of a global minimum."""
 

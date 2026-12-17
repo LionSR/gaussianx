@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..gaussian import bosons
+from ..lattice import PeriodicLattice
 from ..vqs import BosonKet
 
 
@@ -64,11 +64,13 @@ class BoseHubbard:
     @classmethod
     def ring_1d(cls, N: int, J: float = 1.0, U: float = 1.0, mu: float = 0.0) -> "BoseHubbard":
         r"""Periodic 1D ring with dispersion $\varepsilon_k = -2J \cos(2\pi k / N) - \mu$."""
-        idx = jnp.arange(N)
-        t_mat = jnp.zeros((N, N), dtype=jnp.float64)
-        t_mat = t_mat.at[idx, idx].set(-mu)
-        t_mat = t_mat.at[idx, (idx + 1) % N].add(-J)
-        t_mat = t_mat.at[idx, (idx - 1) % N].add(-J)
+        if N == 1:
+            t_mat = jnp.array([[-mu - 2.0 * J]], dtype=jnp.float64)
+        else:
+            t_mat = (
+                PeriodicLattice.hypercube((N,)).hopping_matrix(t=J, dtype=jnp.float64)
+                - mu * jnp.eye(N, dtype=jnp.float64)
+            )
         return cls(t_mat, jnp.full((N,), U, dtype=jnp.float64))
 
     def energy(self, state) -> Array:

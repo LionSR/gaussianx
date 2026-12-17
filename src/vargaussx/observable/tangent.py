@@ -203,6 +203,49 @@ class Linearization[S]:
         norms = jnp.einsum("ik,ij,jk->k", v.conj(), g, v).real
         return jnp.abs(overlap) ** 2 / (norms * (d @ g @ d) / 2)
 
+    def _as_tangent_covector(self, covector) -> jax.Array:
+        if (
+            isinstance(covector, jax.Array)
+            and covector.ndim == 1
+            and covector.shape[0] == self.basis.shape[1]
+        ):
+            return covector
+        return self.basis.T @ real_chart(covector)[0]
+
+    def _omega_orthogonalize_clusters(
+        self,
+        w: jax.Array,
+        v: jax.Array,
+        *,
+        rtol: float,
+        by_real: bool = False,
+        real_only: bool = False,
+    ) -> tuple[jax.Array, jax.Array]:
+        """Diagonalize $i V_c^\\dagger \\omega V_c$ inside each degenerate frequency cluster."""
+        omega = self.symplectic_form
+        n_modes = v.shape[1]
+        key_w = w.real if by_real else w
+        scale = float(jnp.max(jnp.abs(key_w), initial=1.0))
+        g_diag = jnp.zeros(n_modes, dtype=v.real.dtype)
+        i = 0
+        while i < n_modes:
+            j = i + 1
+            while j < n_modes and float(jnp.abs(key_w[j] - key_w[i])) <= rtol * scale:
+                j += 1
+            if j - i == 1:
+                if not real_only:
+                    vi = v[:, i : i + 1]
+                    g_diag = g_diag.at[i].set((1j * (vi.conj().T @ omega @ vi))[0, 0].real)
+            elif not real_only or float(jnp.max(jnp.abs(w[i:j].imag))) <= rtol * scale:
+                Vc = v[:, i:j]
+                G = 1j * (Vc.conj().T @ omega @ Vc)
+                G = 0.5 * (G + G.conj().T)
+                evals, evecs = jnp.linalg.eigh(G)
+                v = v.at[:, i:j].set(Vc @ evecs)
+                g_diag = g_diag.at[i:j].set(evals)
+            i = j
+        return v, g_diag
+
     def response_weights(self, modes: Modes, covector, *, cluster_rtol: float = 1e-8) -> jax.Array:
         r"""Symplectic retarded response residues $W_n(V) = |v_n^\dagger\,\mathrm{d}V|^2 / (i v_n^\dagger \omega v_n)$.
 
@@ -211,58 +254,22 @@ class Linearization[S]:
         distributed over the cluster. `covector` may be a tangent-coordinate
         vector or a state-shaped PyTree.
         """
-        if isinstance(covector, jax.Array) and covector.ndim == 1 and covector.shape[0] == self.basis.shape[1]:
-            dV = covector
-        else:
-            dV = self.basis.T @ real_chart(covector)[0]
-        omega = self.symplectic_form
-        w = modes.frequencies
+        dV = self._as_tangent_covector(covector)
         v = modes.vectors
-        n_modes = v.shape[1]
-        if n_modes == 0:
+        if v.shape[1] == 0:
             return jnp.empty((0,), dtype=dV.real.dtype)
-        # Cluster-wise ω-orthogonalization for degenerate frequencies.
-        out = jnp.zeros(n_modes, dtype=dV.real.dtype)
-        w_real = w.real
-        scale = jnp.max(jnp.abs(w_real), initial=1.0)
-        i = 0
-        while i < n_modes:
-            j = i + 1
-            while j < n_modes and float(jnp.abs(w_real[j] - w_real[i])) <= cluster_rtol * float(scale):
-                j += 1
-            Vc = v[:, i:j]
-            G = 1j * (Vc.conj().T @ omega @ Vc)
-            G = 0.5 * (G + G.conj().T)
-            proj = Vc.conj().T @ dV
-            if j - i == 1:
-                val = (jnp.abs(proj[0]) ** 2 / G[0, 0]).real
-                out = out.at[i].set(val)
-            else:
-                evals, evecs = jnp.linalg.eigh(G)
-                Vt = Vc @ evecs
-                projs = Vt.conj().T @ dV
-                safe = jnp.where(jnp.abs(evals) > 1e-14, evals, 1.0)
-                vals = jnp.where(jnp.abs(evals) > 1e-14, (jnp.abs(projs) ** 2 / safe).real, 0.0)
-                out = out.at[i:j].set(vals)
-            i = j
-        return out
+        v_orth, g_diag = self._omega_orthogonalize_clusters(
+            modes.frequencies, v, rtol=cluster_rtol, by_real=True
+        )
+        projs = v_orth.conj().T @ dV
+        nonzero = jnp.abs(g_diag) > 1e-14
+        safe = jnp.where(nonzero, g_diag, 1.0)
+        return jnp.where(nonzero, (jnp.abs(projs) ** 2 / safe).real, 0.0)
 
     def susceptibility(self, covector_A, covector_B, z: jax.Array) -> jax.Array:
         r"""Retarded linear response $\chi_{AB}(z) = \mathrm{d}A^T (-i z I - K)^{-1} P\,\mathrm{d}B$."""
-        dA = (
-            covector_A
-            if isinstance(covector_A, jax.Array)
-            and covector_A.ndim == 1
-            and covector_A.shape[0] == self.basis.shape[1]
-            else self.basis.T @ real_chart(covector_A)[0]
-        )
-        dB = (
-            covector_B
-            if isinstance(covector_B, jax.Array)
-            and covector_B.ndim == 1
-            and covector_B.shape[0] == self.basis.shape[1]
-            else self.basis.T @ real_chart(covector_B)[0]
-        )
+        dA = self._as_tangent_covector(covector_A)
+        dB = self._as_tangent_covector(covector_B)
         K = self.generator
         b = self.poisson @ dB
         eye = jnp.eye(K.shape[0], dtype=jnp.result_type(K, z, 1j))
@@ -299,25 +306,7 @@ class Linearization[S]:
         order = jnp.argsort(w[keep].real, stable=True)
         w, v = w[keep][order], v[:, keep][:, order]
         if not definite and v.shape[1] > 1:
-            # Cluster-wise ω-orthogonalization for degenerate real-frequency eigenspaces.
-            omega = self.symplectic_form
-            scale = float(jnp.max(jnp.abs(w), initial=1.0))
-            i = 0
-            n_modes = v.shape[1]
-            while i < n_modes:
-                j = i + 1
-                while (
-                    j < n_modes
-                    and float(jnp.abs(w[j] - w[i])) <= 1e-10 * scale
-                ):
-                    j += 1
-                if j - i > 1 and float(jnp.max(jnp.abs(w[i:j].imag))) <= 1e-10 * scale:
-                    Vc = v[:, i:j]
-                    G = 1j * (Vc.conj().T @ omega @ Vc)
-                    G = 0.5 * (G + G.conj().T)
-                    _, evecs = jnp.linalg.eigh(G)
-                    v = v.at[:, i:j].set(Vc @ evecs)
-                i = j
+            v, _ = self._omega_orthogonalize_clusters(w, v, rtol=1e-10, real_only=True)
         full = self.basis @ v
         defect = full_action @ v + 1j * full * w
         residual = jnp.max(

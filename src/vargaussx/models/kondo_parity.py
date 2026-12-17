@@ -36,8 +36,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.scipy.special import gammaln
 
-from .. import driver, lattice, minimizers, quadrature
+from .. import driver, dynamics, lattice, minimizers, quadrature
 from ..gaussian import fermion_twist, fermions
 from ..minimizers import project_pure_fermion
 from ..observable import spectra
@@ -255,6 +256,26 @@ class ParityKondoHamiltonian:
     def unitary(self) -> SpinParityDecoupling:
         return SpinParityDecoupling(sector_sign=self.sigma_x_imp, mode=self.mode)
 
+    def _kondo_parity_subblocks(
+        self, Gamma_f: Array
+    ) -> tuple[Array, Array, Array, Array, Array, Array | None]:
+        """Evaluate parity expectation and spin blocks on `kondo_sites` (or all sites)."""
+        n_modes = Gamma_f.shape[-1] // 2
+        L = n_modes // 2
+        cdtype = jnp.result_type(Gamma_f, 1j)
+        if self.kondo_sites is not None:
+            sites = jnp.asarray(self.kondo_sites, dtype=jnp.int32)
+            m = sites.shape[0]
+            mode_idx = jnp.concatenate([sites, sites + L])
+        else:
+            sites = None
+            m = L
+            mode_idx = jnp.arange(n_modes, dtype=jnp.int32)
+        rows_cdag = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
+        rows_c = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
+        p_val, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
+        return p_val, rho_P[:m, :m], rho_P[m:, m:], rho_P[m:, :m], rho_P[:m, m:], sites
+
     def energy(self, state: FermionGaussian) -> Array:
         r"""Exact variational energy $\langle U_P^\dagger H U_P \rangle_G$ in sector $\sigma_{\mathrm{imp}}^x$."""
         Gamma_f = state.Gamma_f
@@ -283,31 +304,11 @@ class ParityKondoHamiltonian:
 
         E_Sx = 0.25 * s * jnp.sum(self.Jx * (rho_up_dn + rho_dn_up))
 
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        if self.kondo_sites is not None:
-            sites = jnp.asarray(self.kondo_sites, dtype=jnp.int32)
-            m = sites.shape[0]
-            mode_idx = jnp.concatenate([sites, sites + L])
-            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
-            rows_c = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
-            p_val, rho_P_sub = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
-            rho_P_dn = rho_P_sub[:m, :m]
-            rho_P_up = rho_P_sub[m:, m:]
-            rho_P_up_dn = rho_P_sub[m:, :m]
-            rho_P_dn_up = rho_P_sub[:m, m:]
-            Jy_sub = self.Jy[sites][:, sites]
-            Jz_sub = self.Jz[sites][:, sites]
-        else:
-            all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-            rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
-            p_val, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
-            rho_P_dn = rho_P[:L, :L]
-            rho_P_up = rho_P[L:, L:]
-            rho_P_up_dn = rho_P[L:, :L]
-            rho_P_dn_up = rho_P[:L, L:]
-            Jy_sub = self.Jy
-            Jz_sub = self.Jz
+        p_val, rho_P_dn, rho_P_up, rho_P_up_dn, rho_P_dn_up, sites = self._kondo_parity_subblocks(
+            Gamma_f
+        )
+        Jy_sub = self.Jy[sites][:, sites] if sites is not None else self.Jy
+        Jz_sub = self.Jz[sites][:, sites] if sites is not None else self.Jz
 
         E_PSy = 0.25 * jnp.sum(Jy_sub * (-rho_P_up_dn + rho_P_dn_up))
         E_PSz = 0.25 * s * jnp.sum(Jz_sub * (rho_P_up - rho_P_dn))
@@ -407,7 +408,6 @@ class ParityKondoHamiltonian:
         N = n_modes // 2
         s = self.sigma_x_imp
         rdtype = Gamma_f.real.dtype
-        cdtype = jnp.result_type(Gamma_f, 1j)
 
         rho = Gamma_f[n_modes:, n_modes:]
         rho_dn = rho[:N, :N]
@@ -422,17 +422,10 @@ class ParityKondoHamiltonian:
             )
         )
 
-        if self.kondo_sites is not None:
-            sites = jnp.asarray(self.kondo_sites, dtype=jnp.int32)
-            m = sites.shape[0]
-            mode_idx = jnp.concatenate([sites, sites + N])
-            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
-            rows_c = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
-            _, rho_P_sub = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
-            rho_P_dn = rho_P_sub[:m, :m]
-            rho_P_up = rho_P_sub[m:, m:]
-            rho_P_up_dn = rho_P_sub[m:, :m]
-            rho_P_dn_up = rho_P_sub[:m, m:]
+        _, rho_P_dn, rho_P_up, rho_P_up_dn, rho_P_dn_up, sites = self._kondo_parity_subblocks(
+            Gamma_f
+        )
+        if sites is not None:
             rho_ud_sub = rho_up_dn[sites][:, sites]
             rho_du_sub = rho_dn_up[sites][:, sites]
             Jx_sub = self.Jx[sites][:, sites]
@@ -440,14 +433,6 @@ class ParityKondoHamiltonian:
             Jz_sub = self.Jz[sites][:, sites]
             in_L = sites < L_lead
         else:
-            all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-            rows_cdag = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-            rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
-            _, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
-            rho_P_dn = rho_P[:N, :N]
-            rho_P_up = rho_P[N:, N:]
-            rho_P_up_dn = rho_P[N:, :N]
-            rho_P_dn_up = rho_P[:N, N:]
             rho_ud_sub = rho_up_dn
             rho_du_sub = rho_dn_up
             Jx_sub, Jy_sub, Jz_sub = self.Jx, self.Jy, self.Jz
@@ -718,30 +703,18 @@ def sc_kondo_two_leads(
     Left lead occupies sites `0 .. L_lead-1` (chemical bias $V_- = -V/2$, contact at `L_lead-1`);
     right lead occupies sites `L_lead .. 2*L_lead-1` (bias $V_+ = +V/2$, contact at `L_lead`).
     """
-    mu_val = -0.5 * U if mu is None else mu
-    N = 2 * L_lead
-    h = lattice.two_lead_hopping(
-        L_lead, t=t_h, mu_L=mu_val + 0.5 * V, mu_R=mu_val - 0.5 * V, dtype=jnp.float64
-    )
-
-    j_L, j_R = L_lead - 1, L_lead
-    W = np.zeros((N, N), dtype=np.float64)
-    W[j_L, j_L] = 1.0
-    W[j_L, j_R] = 1.0
-    W[j_R, j_L] = 1.0
-    W[j_R, j_R] = 1.0
-    return ParityKondoHamiltonian.create(
-        h,
-        Jx=J,
-        Jy=J,
-        Jz=J,
-        kondo_weights=jnp.asarray(W),
-        hz=hz,
+    return two_lead_kondo_chain(
+        L_lead,
+        J,
+        J,
+        t_h=t_h,
+        V_bias=-V,
         U_attr=U,
-        Delta_bcs=0.0,
-        sigma_x_imp=sigma_x_imp,
+        t_link=1.0,
         mode="global_sc",
-        kondo_sites=(j_L, j_R),
+        sigma_x_imp=sigma_x_imp,
+        hz=hz,
+        mu=mu,
     )
 
 
@@ -942,10 +915,8 @@ def two_lead_fermi_sea_seed(
         h_R = lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64)
         h_L = h_R
     n_occ_lead = L_lead // 2
-    _, U_L = jnp.linalg.eigh(0.5 * (h_L + h_L.T))
-    _, U_R = jnp.linalg.eigh(0.5 * (h_R + h_R.T))
-    C_L = U_L[:, :n_occ_lead] @ U_L[:, :n_occ_lead].T
-    C_R = U_R[:, :n_occ_lead] @ U_R[:, :n_occ_lead].T
+    C_L = FermionGaussian.fermi_sea(h_L, n_occ_lead).density_matrix
+    C_R = FermionGaussian.fermi_sea(h_R, n_occ_lead).density_matrix
     z_L = jnp.zeros((L_lead, L_lead), dtype=jnp.float64)
     C_1 = jnp.block([[C_L, z_L], [z_L, C_R]])
     z_N = jnp.zeros((2 * L_lead, 2 * L_lead), dtype=jnp.float64)
@@ -1042,9 +1013,8 @@ class AndersonParityHamiltonian:
         self, Gamma_m: Array, rows_left: Array, rows_right: Array
     ) -> tuple[Array, Array]:
         L = self.n_bath
-        up_idx = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-        return fermion_twist.fermion_parity_2pt(
-            Gamma_m, up_idx, rows_left, rows_right, is_majorana=True
+        return self.unitary.parity_moments_rows(
+            Gamma_m, jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), rows_left, rows_right, is_majorana=True
         )
 
     def energy(self, state: FermionGaussian) -> Array:
@@ -1107,25 +1077,11 @@ class AndersonParityHamiltonian:
 
     def impurity_occupancy(self, state: FermionGaussian) -> Array:
         r"""Exact impurity occupancy $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle$."""
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        r_fd = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
-        r_f = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype)
-        _, p_z_nf = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
-        return 1.0 + jnp.real(self.gamma * p_z_nf[0, 0])
+        return self.unitary.impurity_charge(state.Gamma_f)
 
     def impurity_mz(self, state: FermionGaussian) -> Array:
         r"""Exact impurity spin polarization $m_z = \langle n_{d\uparrow} - n_{d\downarrow} \rangle = \gamma \langle P_z (1 - f^\dagger f) \rangle$."""
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        r_fd = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
-        r_f = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=False, dtype=cdtype)
-        p_z, p_z_nf = self._bath_parity_2pt(Gamma_m, r_fd, r_f)
-        return jnp.real(self.gamma * (p_z - p_z_nf[0, 0]))
+        return self.unitary.impurity_mz(state.Gamma_f)
 
     def spin_correlations(self, state: FermionGaussian) -> SpinCorrelations:
         r"""Exact $\mathrm{SU}(2)$-symmetric $C_\alpha(j) = \langle (d^\dagger \sigma^\alpha d)(c_j^\dagger \sigma^\alpha c_j) \rangle / 4$.
@@ -1241,14 +1197,11 @@ class AndersonParityHamiltonian:
         Vu_m = V_f.conj().T @ u_m
         V_Gf_um = V_f.conj().T @ (Gamma_f @ u_m)
         V_GCPC_up = V_f.conj().T @ (G_CPC @ u_p)
-        V_GPt_up = V_f.conj().T @ (GP.T @ u_p)
 
         # g1(t) = u_m^T exp(-i H_f t) Gamma_f u_m = sum_k (Vu_m[k]^* V_Gf_um[k]) e^{-i w_k t}
         c_g1 = np.conj(Vu_m) * V_Gf_um
         c_g2 = np.conj(Vu_m) * V_GCPC_up
-        c_g3 = V_GPt_up * Vu_m  # u_p^T GP V_k (V_k† u_m) = (GP^T u_p)^T V_k * (V_k† u_m)? Check:
-        # u_p^T GP exp(-i H_f t) u_m = sum_k ((GP^T u_p)^T V_k) (V_k† u_m) e^{-i w_k t}
-        # Since GP^T u_p is complex, (GP^T u_p)^T V_k = (V_k^T GP^T u_p) = np.conj(V_k† conj(GP^T u_p)).
+        # u_p^T GP exp(-i H_f t) u_m = sum_k ((u_p^T GP) V_k) (V_k† u_m) e^{-i w_k t}
         v_gp_left = (u_p @ GP) @ V_f
         c_g3 = v_gp_left * Vu_m
         c_gt = 0.25 * (c_g1 + g * c_g2 + g * c_g3)
@@ -1390,16 +1343,14 @@ def kondo_fermi_sea_seed(
     $U_P |\sigma_x\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle = |\uparrow\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle$
     with exact $\langle \sigma^z_{\mathrm{imp}}(0) \rangle = +1$.
     """
-    h_np = np.asarray(h_bath, dtype=np.float64)
-    N_s = h_np.shape[0]
-    _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
+    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
+    N_s = h_j.shape[0]
     n_occ = N_s // 2 if n_occ_per_spin is None else n_occ_per_spin
-    C_1 = U[:, :n_occ] @ U[:, :n_occ].T
-    C_full = np.zeros((2 * N_s, 2 * N_s), dtype=np.float64)
-    C_full[:N_s, :N_s] = C_1
-    C_full[N_s:, N_s:] = C_1
+    C_1 = FermionGaussian.fermi_sea(h_j, n_occ).density_matrix
+    z_s = jnp.zeros((N_s, N_s), dtype=C_1.dtype)
+    C_full = jnp.block([[C_1, z_s], [z_s, C_1]])
     sigma_x = 1.0 if (n_occ % 2 == 0) else -1.0
-    return FermionGaussian.from_density(jnp.asarray(C_full)), sigma_x
+    return FermionGaussian.from_density(C_full), sigma_x
 
 
 def two_impurity_kondo_seed(
@@ -1416,7 +1367,7 @@ def two_impurity_kondo_seed(
     impurity-aligned pinning fields $\pm h_{\mathrm{pin}}$ (`zeeman`) along $s^x$ at
     site `j1` and $s^z$ at site `j2` in VarGaussX $(\downarrow, \uparrow)$ Nambu ordering.
     """
-    h0 = -np.eye(L, k=1) - np.eye(L, k=-1)
+    h0 = np.asarray(lattice.open_chain_hopping(L, t=1.0), dtype=np.float64)
     h_full = np.block([[h0, np.zeros((L, L))], [np.zeros((L, L)), h0]])
     h_full[j1, L + j1] = -zeeman
     h_full[L + j1, j1] = -zeeman
@@ -1428,44 +1379,7 @@ def two_impurity_kondo_seed(
         D_mat[L + j, j] = delta0
         D_mat[j, L + j] = -delta0
     H_bdg = np.block([[h_full, D_mat], [D_mat.T, -h_full.T]])
-    _, evecs = np.linalg.eigh(H_bdg)
-    # Filled negative-energy quasiparticles -> Gamma_f = <C C^dagger> = V_+ V_+^T
-    G_f = evecs[:, 2 * L :] @ evecs[:, 2 * L :].T
-    return FermionGaussian(jnp.asarray(G_f, dtype=jnp.float64))
-
-
-def _build_bcs_bdg(
-    h_bath: np.ndarray,
-    delta_profile: np.ndarray,
-    *,
-    kondo_x_site: int | tuple[int, ...] | None = None,
-    kondo_x_eps: float = 0.0,
-) -> np.ndarray:
-    r"""Build $4N \times 4N$ BdG matrix $h_f$ for $H_{\mathrm{MF}} = \frac{1}{2} C^\dagger h_f C$ in VarGaussX $(\downarrow, \uparrow)$ order.
-
-    Pairing term $-\sum_j \Delta_j (c^\dagger_{j\uparrow} c^\dagger_{j\downarrow} + c_{j\downarrow} c_{j\uparrow})$
-    yields $\langle c_{j\downarrow} c_{j\uparrow} \rangle > 0$ when $\Delta_j > 0$.
-    """
-    N = h_bath.shape[0]
-    n_m = 2 * N
-    H_sp = np.zeros((n_m, n_m), dtype=np.float64)
-    H_sp[:N, :N] = h_bath
-    H_sp[N:, N:] = h_bath
-    if kondo_x_site is not None and kondo_x_eps != 0.0:
-        sites = (kondo_x_site,) if isinstance(kondo_x_site, int) else tuple(kondo_x_site)
-        for a in sites:
-            for b in sites:
-                H_sp[a, N + b] += kondo_x_eps
-                H_sp[N + b, a] += kondo_x_eps
-    # Note: H_pair = 1/2 (c† Delta c† + c Delta† c) with Delta skew-symmetric:
-    # For -sum_j Delta_j c†_{j,up} c†_{j,dn}:
-    #   (c†_{j,up} Delta_{up,dn} c†_{j,dn} + c†_{j,dn} Delta_{dn,up} c†_{j,up}) / 2
-    #   = Delta_{up,dn} c†_{j,up} c†_{j,dn}, so Delta[N+j, j] = -Delta_j, Delta[j, N+j] = +Delta_j!
-    D = np.zeros((n_m, n_m), dtype=np.float64)
-    idx = np.arange(N)
-    D[N + idx, idx] = -delta_profile
-    D[idx, N + idx] = +delta_profile
-    return np.block([[H_sp, D], [D.T, -H_sp.T]])
+    return FermionGaussian.ground_state_bdg(jnp.asarray(H_bdg, dtype=jnp.float64))
 
 
 def _self_consistent_bcs_gap(
@@ -1476,28 +1390,30 @@ def _self_consistent_bcs_gap(
     N = h_j.shape[0]
     h_eff = h_j - 0.5 * U * jnp.eye(N, dtype=h_j.dtype)
     h_eff = 0.5 * (h_eff + h_eff.T)
+    U_arr = jnp.asarray(U, dtype=h_j.dtype)
 
-    # Analytical uniform BCS bulk gap initialization (1 ms even for 41x41):
+    # Analytical uniform BCS bulk gap initialization via dynamics.fixed_point:
     eps_k = jnp.linalg.eigvalsh(h_eff)
-    d0 = max(0.25 * U, 0.05)
-    for _ in range(40):
-        d_new = float(0.5 * U * jnp.mean(d0 / jnp.sqrt(eps_k * eps_k + d0 * d0)))
-        if abs(d_new - d0) < 1e-12:
-            d0 = d_new
-            break
-        d0 = max(d_new, 1e-5)
+
+    def _bulk_corr(d_val, ek, u_val):
+        d_new = jnp.maximum(
+            0.5 * u_val * jnp.mean(d_val / jnp.sqrt(ek * ek + d_val * d_val)),
+            jnp.asarray(1e-5, dtype=d_val.dtype),
+        )
+        return d_new - d_val, jnp.abs(d_new - d_val), None
+
+    d0_init = jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype)
+    d0, _, _, _ = dynamics.fixed_point(_bulk_corr, d0_init, 1.0, 1e-12, 40, eps_k, U_arr)
 
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
-    delta = jnp.full((N,), max(d0, 1e-3), dtype=h_j.dtype)
-    U_arr = jnp.asarray(U, dtype=h_j.dtype)
+    delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
 
-    for _ in range(max_it):
-        new_delta = _bdg_gap_step(h_eff, delta, U_arr)
-        if float(jnp.max(jnp.abs(new_delta - delta))) < tol:
-            delta = new_delta
-            break
-        delta = 0.5 * delta + 0.5 * new_delta
+    def _bdg_corr(d_vec, he, u_val):
+        step = _bdg_gap_step(he, d_vec, u_val) - d_vec
+        return step, jnp.max(jnp.abs(step)), None
+
+    delta, _, _, _ = dynamics.fixed_point(_bdg_corr, delta0, 0.5, tol, max_it, h_eff, U_arr)
     return jnp.maximum(delta, 1e-3)
 
 
@@ -1684,9 +1600,9 @@ def anderson_seed(
         K[n_m + i_up, 0] = -mix_eps
         K[n_m, i_up] = mix_eps
         K[i_up, n_m] = -mix_eps
-        I2 = np.eye(2 * n_m, dtype=np.float64)
-        U_rot = np.linalg.solve(I2 - 0.5 * K, I2 + 0.5 * K)
-        return FermionGaussian(jnp.asarray(U_rot @ G_f @ U_rot.T))
+        U_rot = minimizers._cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
+        G_f_j = jnp.asarray(G_f, dtype=jnp.float64)
+        return FermionGaussian(U_rot @ G_f_j @ U_rot.T)
 
     H_sp = np.zeros((n_m, n_m), dtype=np.float64)
     H_sp[0, 0] = -0.5 if f_occ >= 0.5 else 0.5
@@ -1822,28 +1738,9 @@ def evolve_parity_quench[O](
 
 
 def _lgamma_real(z: np.ndarray) -> np.ndarray:
-    r"""Exact real $\ln \Gamma(z)$ for $z > 0$ via 15-digit Lanczos approximation (pure NumPy)."""
-    z_arr = np.asarray(z, dtype=np.float64)
-    flat = z_arr.ravel()
-    p = np.array(
-        [
-            0.99999999999980993,
-            676.5203681218851,
-            -1259.1392167224028,
-            771.32342877765313,
-            -176.61502916214059,
-            12.507343278686905,
-            -0.13857109526572012,
-            9.9843695780195716e-6,
-            1.5056327351493116e-7,
-        ],
-        dtype=np.float64,
-    )
-    z_m1 = flat - 1.0
-    x = p[0] + np.sum(p[1:, None] / (z_m1[None, :] + np.arange(1, 9)[:, None]), axis=0)
-    t = z_m1 + 7.5
-    out = 0.5 * math.log(2.0 * math.pi) + (z_m1 + 0.5) * np.log(t) - t + np.log(x)
-    return out.reshape(z_arr.shape)
+    r"""Real $\ln \Gamma(z)$ for $z > 0$ via `jax.scipy.special.gammaln` in float64."""
+    with jax.enable_x64():
+        return np.asarray(gammaln(jnp.asarray(z, dtype=jnp.float64)), dtype=np.float64)
 
 
 def _euler_sum_alternating(terms: np.ndarray) -> np.ndarray:
@@ -1991,20 +1888,8 @@ def extract_kondo_length(chi_folded: Array | np.ndarray, f: float = 0.05) -> flo
     chi = np.asarray(chi_folded, dtype=np.float64)
     even_sites = np.arange(0, len(chi), 2, dtype=np.float64)
     cum = np.cumsum(chi[0::2])
-    total = cum[-1]
-    frac_rem = 1.0 - cum / total
-    if frac_rem[0] <= f:
-        return 0.0
-    idx = int(np.searchsorted(-frac_rem, -f))
-    if idx <= 0:
-        return float(even_sites[0])
-    if idx >= len(even_sites):
-        return float(even_sites[-1])
-    y0, y1 = frac_rem[idx - 1], frac_rem[idx]
-    x0, x1 = even_sites[idx - 1], even_sites[idx]
-    if abs(y1 - y0) < 1e-15:
-        return float(x0)
-    return float(x0 + (f - y0) / (y1 - y0) * (x1 - x0))
+    frac_rem = 1.0 - cum / cum[-1]
+    return float(np.interp(-f, -frac_rem, even_sites))
 
 
 def harmonic_dc_ac(

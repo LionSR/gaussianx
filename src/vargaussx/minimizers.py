@@ -245,15 +245,40 @@ def symplectic_boson_retract(
     return 0.5 * (G_pol + G_pol.mT)
 
 
-def _tree_where(cond, a, b):
-    return jax.tree.map(lambda x, y: jnp.where(cond, x, y), a, b)
-
-
 def _tree_all_finite(tree) -> Array:
     acc = jnp.asarray(True)
     for leaf in jax.tree.leaves(tree):
         acc = acc & jnp.all(jnp.isfinite(leaf))
     return acc
+
+
+def _armijo_backtrack(
+    init_carry,
+    retract_step,
+    eval_obj,
+    accept_fn,
+    next_step_fn,
+    max_tries: int,
+    *,
+    skip=False,
+):
+    """Shared `jax.lax.while_loop` Armijo backtracking search returning `(step, x, val, ok, tries)`."""
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+    skip_flag = jnp.asarray(skip)
+
+    def cond(carry):
+        _, _, _, ok, tries = carry
+        return (~ok) & (~skip_flag) & (tries < max_tries)
+
+    def body(carry):
+        step_cur, _, _, _, tries = carry
+        step_eval = next_step_fn(step_cur, tries)
+        x_try = retract_step(step_eval)
+        val_try = eval_obj(x_try)
+        ok_try = accept_fn(step_eval, val_try, tries)
+        return (step_eval, x_try, val_try, ok_try, tries + one_i)
+
+    return jax.lax.while_loop(cond, body, init_carry)
 
 
 def _riemannian_bb_core(
@@ -302,10 +327,7 @@ def _riemannian_bb_core(
     if inner_fn is None:
 
         def _inner(a, b) -> Array:
-            acc = zero_r
-            for la, lb in zip(jax.tree.leaves(a), jax.tree.leaves(b), strict=True):
-                acc = acc + jnp.asarray(jnp.real(jnp.sum(la.conj() * lb)), dtype=rdtype)
-            return acc
+            return jnp.asarray(jnp.real(optax.tree.vdot(a, b)), dtype=rdtype)
 
     else:
 
@@ -347,44 +369,34 @@ def _riemannian_bb_core(
         slope_v = jnp.where(slope < zero_r, slope, -v_norm_sq)
 
         # Single-graph energy-only Armijo backtracking (plus optional small-step fallback)
-        def ls_cond(ls):
-            _, _, _, ok, tries = ls
-            return (~ok) & (tries < total_tries)
-
-        def ls_body(ls):
-            a_cur, _, _, _, tries = ls
+        def _bb_next_step(a_cur, tries):
             if fallback:
-                in_fb = tries >= max_ls_tries
-                a_eval = jnp.where(
+                step_fb = jnp.where(
                     tries == max_ls_tries,
                     jnp.asarray(1.0e-4, dtype=rdtype),
-                    a_cur,
+                    a_cur * jnp.where(tries > max_ls_tries, jnp.asarray(0.5, dtype=rdtype), jnp.asarray(0.45, dtype=rdtype)),
                 )
-            else:
-                a_eval = a_cur
-            xn = retract_fn(x, v, a_eval)
-            En = jnp.asarray(jnp.real(energy_fn(xn)), dtype=rdtype)
+                return jnp.where(tries == zero_i, alpha_try, step_fb)
+            return jnp.where(tries == zero_i, alpha_try, a_cur * jnp.asarray(0.45, dtype=rdtype))
+
+        def _bb_accept(a_eval, En, tries):
             armijo_ok = (En <= ref_E + c1 * a_eval * slope_v) | (En < E)
             if fallback:
-                ok_n = jnp.isfinite(En) & jnp.where(in_fb, En < E, armijo_ok)
-                shrink = jnp.where(
-                    in_fb,
-                    jnp.asarray(0.5, dtype=rdtype),
-                    jnp.asarray(0.45, dtype=rdtype),
-                )
-            else:
-                ok_n = jnp.isfinite(En) & armijo_ok
-                shrink = jnp.asarray(0.45, dtype=rdtype)
-            a_next = jnp.where(ok_n, a_eval, a_eval * shrink)
-            return (a_next, xn, En, ok_n, tries + one_i)
+                return jnp.isfinite(En) & jnp.where(tries >= max_ls_tries, En < E, armijo_ok)
+            return jnp.isfinite(En) & armijo_ok
 
-        a_acc, xn, En, ok_ls, tries_used = jax.lax.while_loop(
-            ls_cond, ls_body, (alpha_try, x, E, jnp.asarray(False), zero_i)
+        a_acc, xn, En, ok_ls, tries_used = _armijo_backtrack(
+            (alpha_try, x, E, jnp.asarray(False), zero_i),
+            lambda a_eval: retract_fn(x, v, a_eval),
+            lambda x_try: jnp.asarray(jnp.real(energy_fn(x_try)), dtype=rdtype),
+            _bb_accept,
+            _bb_next_step,
+            total_tries,
         )
         ok_main = (ok_ls & (tries_used <= max_ls_tries)) if fallback else ok_ls
 
         # Evaluate tangent once on a finite candidate; guard commit on finite tangent
-        x_eval = _tree_where(ok_ls, xn, x)
+        x_eval = optax.tree.where(ok_ls, xn, x)
         if returns_value:
             En_vg, vn, sn_raw = eval_fn(x_eval)
             En_use = jnp.where(ok_ls, jnp.asarray(jnp.real(En_vg), dtype=rdtype), E)
@@ -405,12 +417,12 @@ def _riemannian_bb_core(
             alpha_try,
         )
         return (
-            _tree_where(ok_all, x_eval, x),
+            optax.tree.where(ok_all, x_eval, x),
             jnp.where(ok_all, En_use, E),
-            _tree_where(ok_all, vn, v),
+            optax.tree.where(ok_all, vn, v),
             jnp.where(ok_all, sn, slope),
-            _tree_where(ok_all, x, prev_x),
-            _tree_where(ok_all, v, prev_v),
+            optax.tree.where(ok_all, x, prev_x),
+            optax.tree.where(ok_all, v, prev_v),
             jnp.where(ok_all, jnp.asarray(True), has_prev),
             jnp.where(ok_all, e_hist_cand, e_hist),
             jnp.where(ok_all, alpha_next_cand, alpha),
@@ -715,9 +727,9 @@ def riemannian_armijo(
             obj_try, grads_try = obj_and_grad_fn(x_try)
             gn_try = jnp.asarray(gn_fn(grads_try), dtype=rdtype)
             ok = accept_test(obj, obj_try, dt_eff, slope)
-            x_next = _tree_where(ok, x_try, x)
+            x_next = optax.tree.where(ok, x_try, x)
             obj_next = jnp.where(ok, obj_try, obj)
-            grads_next = _tree_where(ok, grads_try, grads)
+            grads_next = optax.tree.where(ok, grads_try, grads)
             gn_next = jnp.where(ok, gn_try, gn)
             if adaptive:
                 uncapped = dt_eff >= cur_dt - 1.0e-15
@@ -740,22 +752,16 @@ def riemannian_armijo(
             obj_tr0 = obj_only(tr0)
             ok0 = accept_test(obj, obj_tr0, dt_start, slope)
 
-            def bt_cond(bt_carry):
-                _, _, _, ok, bt_i = bt_carry
-                return (~ok) & (bt_i < max_backtracks)
-
-            def bt_body(bt_carry):
-                _, _, dt_try, _, bt_i = bt_carry
-                dt_next = shrink_arr * dt_try
-                tr = retract_fn(x, tangent, dt_next)
-                obj_tr = obj_only(tr)
-                return (tr, obj_tr, dt_next, accept_test(obj, obj_tr, dt_next, slope), bt_i + one_i)
-
-            tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
-                bt_cond, bt_body, (tr0, obj_tr0, dt_start, ok0, zero_i)
+            dt_acc, tr_fin, _, ok_fin, bt_cnt = _armijo_backtrack(
+                (dt_start, tr0, obj_tr0, ok0, zero_i),
+                lambda dt_next: retract_fn(x, tangent, dt_next),
+                obj_only,
+                lambda dt_next, obj_tr, _: accept_test(obj, obj_tr, dt_next, slope),
+                lambda dt_try, _: shrink_arr * dt_try,
+                max_backtracks,
             )
 
-            x_cand = _tree_where(ok_fin, tr_fin, x)
+            x_cand = optax.tree.where(ok_fin, tr_fin, x)
             obj_new, grads_new = obj_and_grad_fn(x_cand)
             gn_new = jnp.asarray(gn_fn(grads_new), dtype=rdtype)
 
@@ -771,9 +777,9 @@ def riemannian_armijo(
                 next_dt = jnp.where(ok_fin, dt_init, shrink_arr * dt_acc)
 
             return (
-                _tree_where(ok_fin, x_cand, x),
+                optax.tree.where(ok_fin, x_cand, x),
                 jnp.where(ok_fin, obj_new, obj),
-                _tree_where(ok_fin, grads_new, grads),
+                optax.tree.where(ok_fin, grads_new, grads),
                 jnp.where(ok_fin, gn_new, gn),
                 next_dt,
                 it + one_i,
@@ -945,7 +951,7 @@ def grassmann_rcg(
             U,
             raw,
         )
-        return _tree_where(_inner(G_R, PG) > zero_r, PG, G_R)
+        return optax.tree.where(_inner(G_R, PG) > zero_r, PG, G_R)
 
     E0, G0 = _eval(U_init)
     PG0 = _apply_precond(U_init, G0)
@@ -973,7 +979,7 @@ def grassmann_rcg(
         g0 = _inner(G_R, D)
         neg_pg_g = -_inner(G_R, PG)
         is_descent = g0 < zero_r
-        D = _tree_where(is_descent, D, neg_PG)
+        D = optax.tree.where(is_descent, D, neg_PG)
         g0 = jnp.where(is_descent, g0, neg_pg_g)
 
         # Trial 0 evaluation (value + Riemannian gradient, reused when accepted)
@@ -1007,36 +1013,29 @@ def grassmann_rcg(
         a_sec = jnp.clip(a1 * sec_ratio, jnp.asarray(1.0e-12, dtype=rdtype), alpha_max_arr)
 
         # Scalar-only Armijo backtracking (skipped in 0 iterations whenever ok1 or use_secant)
-        def bt_cond(bt):
-            _, _, _, ok, tries = bt
-            return (~ok) & (~use_secant) & (tries < 24)
-
-        def bt_body(bt):
-            a_cur, _, _, _, tries = bt
-            a_next = a_cur * jnp.asarray(0.5, dtype=rdtype)
-            U_try = _retract_tree(U, a_next, D)
-            E_try = _loss(U_try)
-            ok_try = jnp.isfinite(E_try) & (
-                E_try <= E + jnp.asarray(1.0e-4, dtype=rdtype) * a_next * g0
-            )
-            return (a_next, U_try, E_try, ok_try, tries + one_i)
-
-        a_bt, U_bt, E_bt, ok_bt, _ = jax.lax.while_loop(
-            bt_cond, bt_body, (a1, U1, E1, ok1, zero_i)
+        a_bt, U_bt, E_bt, ok_bt, _ = _armijo_backtrack(
+            (a1, U1, E1, ok1, zero_i),
+            lambda a_next: _retract_tree(U, a_next, D),
+            _loss,
+            lambda a_next, E_try, _: jnp.isfinite(E_try)
+            & (E_try <= E + jnp.asarray(1.0e-4, dtype=rdtype) * a_next * g0),
+            lambda a_cur, _: a_cur * jnp.asarray(0.5, dtype=rdtype),
+            24,
+            skip=use_secant,
         )
 
         # Evaluate (E, G_R) once at the final accepted point if we didn't accept trial 0 directly
         need_eval = (~ok1) & (use_secant | ok_bt)
         a_sel = jnp.where(use_secant, a_sec, a_bt)
         U_sec_pre = jax.tree.map(lambda u_l, d_l: u_l + a_sec * d_l, U, D)
-        U_pre = _tree_where(use_secant, U_sec_pre, U_bt)
+        U_pre = optax.tree.where(use_secant, U_sec_pre, U_bt)
 
         def re_cond(st):
             return st[3]
 
         def re_body(st):
             U_in, _, _, _ = st
-            U_eval = _tree_where(
+            U_eval = optax.tree.where(
                 use_secant, jax.tree.map(retract_orthonormal, U_in), U_in
             )
             E_eval, G_eval = _eval(U_eval)
@@ -1045,7 +1044,7 @@ def grassmann_rcg(
         U_fin, E_fin, G_fin, _ = jax.lax.while_loop(
             re_cond,
             re_body,
-            (_tree_where(need_eval, U_pre, U1), E1, G1, need_eval),
+            (optax.tree.where(need_eval, U_pre, U1), E1, G1, need_eval),
         )
 
         ok_all = (
@@ -1084,13 +1083,13 @@ def grassmann_rcg(
 
         PG_fin = _apply_precond(U_fin, G_fin)
         return (
-            _tree_where(ok_all, U_fin, U),
+            optax.tree.where(ok_all, U_fin, U),
             jnp.where(ok_all, E_fin, E),
-            _tree_where(ok_all, G_fin, G_R),
-            _tree_where(ok_all, PG_fin, PG),
-            _tree_where(ok_all, G_R, G_prev),
-            _tree_where(ok_all, PG, PG_prev),
-            _tree_where(ok_all, D, D_prev),
+            optax.tree.where(ok_all, G_fin, G_R),
+            optax.tree.where(ok_all, PG_fin, PG),
+            optax.tree.where(ok_all, G_R, G_prev),
+            optax.tree.where(ok_all, PG, PG_prev),
+            optax.tree.where(ok_all, D, D_prev),
             jnp.where(ok_all, alpha_next_cand, alpha),
             jnp.where(ok_all, step + one_i, step),
             ok_all,
@@ -1478,6 +1477,25 @@ def _unitary_perturb_branch(branch, key: Array, scale: float = 0.25):
     return _perturb_branch(branch, key, scale=scale)
 
 
+def _varpro_rayleigh_objective(sh_fn, rtol: float):
+    """Return `(energy_fn, value_and_grad_fn)` using the VarPro Rayleigh envelope theorem."""
+
+    def _energy_fn(b):
+        S_b, H_b = sh_fn(b)
+        E_b, _ = solve_generalized_eigen(H_b, S_b, rtol=rtol)
+        return E_b
+
+    def _fwd(bb):
+        S_b, H_b = sh_fn(bb)
+        _, c_opt = solve_generalized_eigen(H_b, S_b, rtol=rtol)
+        c_fixed = jax.lax.stop_gradient(c_opt)
+        num = jnp.real(jnp.vdot(c_fixed, H_b @ c_fixed))
+        den = jnp.real(jnp.vdot(c_fixed, S_b @ c_fixed))
+        return num / den, c_fixed
+
+    return _energy_fn, jax.value_and_grad(_fwd, has_aux=True)
+
+
 def _boutin_bauer_phase(
     sh_matrix_fn,
     branches,
@@ -1490,21 +1508,10 @@ def _boutin_bauer_phase(
     bb_eps: float,
 ) -> Minimum:
     r"""Fixed-rank Boutin–Bauer decoupled orthogonal imaginary-time descent with amplitude preconditioning."""
-    def _energy_fn(b):
-        S_b, H_b = sh_matrix_fn(b)
-        E_b, _ = solve_generalized_eigen(H_b, S_b, rtol=rtol)
-        return E_b
+    _energy_fn, _vg = _varpro_rayleigh_objective(sh_matrix_fn, rtol)
 
     def _val_grad_fn(b):
-        def _fwd(bb):
-            S_b, H_b = sh_matrix_fn(bb)
-            _, c_opt = solve_generalized_eigen(H_b, S_b, rtol=rtol)
-            c_fixed = jax.lax.stop_gradient(c_opt)
-            num = jnp.real(jnp.vdot(c_fixed, H_b @ c_fixed))
-            den = jnp.real(jnp.vdot(c_fixed, S_b @ c_fixed))
-            return num / den, c_fixed
-
-        (val, c_fixed), grad = jax.value_and_grad(_fwd, has_aux=True)(b)
+        (val, c_fixed), grad = _vg(b)
         v_raw, _ = _lcgs_descent_and_slope(b, grad, reorth_fn)
         c_abs2 = c_fixed.real * c_fixed.real + c_fixed.imag * c_fixed.imag
         c_scale = jnp.maximum(jnp.max(jnp.abs(c_fixed)), jnp.asarray(1.0, dtype=c_abs2.dtype))
@@ -1562,22 +1569,10 @@ def _minimize_lcgs_core(
     branches0 = _prepare_lcgs_branches(H, init.coeffs, init.branches)
 
     if strategy == "varpro":
-
-        def _energy_fn(b):
-            S_b, H_b = sh_matrix_fn(b)
-            E_b, _ = solve_generalized_eigen(H_b, S_b, rtol=rtol)
-            return E_b
+        _energy_fn, _vg = _varpro_rayleigh_objective(sh_matrix_fn, rtol)
 
         def _val_grad_fn(b):
-            def _fwd(bb):
-                S_b, H_b = sh_matrix_fn(bb)
-                _, c_opt = solve_generalized_eigen(H_b, S_b, rtol=rtol)
-                c_fixed = jax.lax.stop_gradient(c_opt)
-                num = jnp.real(jnp.vdot(c_fixed, H_b @ c_fixed))
-                den = jnp.real(jnp.vdot(c_fixed, S_b @ c_fixed))
-                return num / den
-
-            val, grad = jax.value_and_grad(_fwd)(b)
+            (val, _), grad = _vg(b)
             v, slope = _lcgs_descent_and_slope(b, grad, reorth_fn)
             return val, v, slope
 
@@ -1741,21 +1736,10 @@ def _minimize_lcgs_core(
             s_vec, h_vec, s_diag, h_diag = row_sh_fn(pb, b_new)
             return _border_hermitian(sp, s_vec, s_diag), _border_hermitian(hp, h_vec, h_diag)
 
-        def _aug_energy(b_new, aug=_aug_matrices):
-            S_a, H_a = aug(b_new)
-            E_a, _ = solve_generalized_eigen(H_a, S_a, rtol=rtol)
-            return E_a
+        _aug_energy, _aug_rayleigh_vg = _varpro_rayleigh_objective(_aug_matrices, rtol)
 
-        def _aug_vg(b_new, aug=_aug_matrices):
-            def _fwd(bn):
-                S_a, H_a = aug(bn)
-                _, c_opt = solve_generalized_eigen(H_a, S_a, rtol=rtol)
-                c_fixed = jax.lax.stop_gradient(c_opt)
-                num = jnp.real(jnp.vdot(c_fixed, H_a @ c_fixed))
-                den = jnp.real(jnp.vdot(c_fixed, S_a @ c_fixed))
-                return num / den
-
-            val, grad = jax.value_and_grad(_fwd)(b_new)
+        def _aug_vg(b_new, vg=_aug_rayleigh_vg):
+            (val, _), grad = vg(b_new)
             v, slope = _lcgs_descent_and_slope(b_new, grad, reorth_fn)
             return val, v, slope
 

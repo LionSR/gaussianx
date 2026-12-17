@@ -21,6 +21,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ... import solvers
+
 
 # ---------------------------------------------------------------------------
 # Model B: Beyond-Bogoliubov Analytical Landau Model (2306.09075 Sec. 6)
@@ -66,91 +68,183 @@ def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
     global _GAUSSIAN_REPULSION_CACHE
     if _GAUSSIAN_REPULSION_CACHE is None:
         mU_grid = np.concatenate([[0.0], np.geomspace(1e-5, 2500.0, 2500)])
-        ratio_grid = _aB_over_LU_numerov(mU_grid)
-        _GAUSSIAN_REPULSION_CACHE = (ratio_grid, mU_grid)
+        _GAUSSIAN_REPULSION_CACHE = (_aB_over_LU_numerov(mU_grid), mU_grid)
     ratio_grid, mU_grid = _GAUSSIAN_REPULSION_CACHE
     val = np.interp(aB_over_LU, ratio_grid, mU_grid)
-    if np.ndim(aB_over_LU) == 0:
-        return float(val)
-    return val
+    return float(val) if np.ndim(aB_over_LU) == 0 else val
 
 
-def _compute_landau_constants(m, M, sg, LU, U, *, sqrt_fn, pi_val):
-    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) on JAX or float scalars."""
+def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dict[str, Array]:
+    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) in pure JAX."""
     mu_r = (m * M) / (m + M)
-    s0 = 5.0 * sg
-    s1 = 7.5 * sg
-    sqrt_pi = sqrt_fn(pi_val)
+    s0, s1 = 5.0 * sg, 7.5 * sg
+    sqrt_pi = jnp.sqrt(jnp.pi)
     S0 = sqrt_pi / (4.0 * (2.0 * s0) ** 1.5)
     S1 = 3.0 * sqrt_pi / (8.0 * (2.0 * s1) ** 2.5)
     T0 = 3.0 * sqrt_pi / (16.0 * mu_r * (2.0 * s0) ** 2.5)
     T1 = 15.0 * sqrt_pi / (32.0 * mu_r * (2.0 * s1) ** 3.5)
-    V0 = 1.0 / (4.0 * sqrt_fn(2.0 * pi_val * (sg + s0) ** 3))
-    TL = 3.0 * pi_val / (64.0 * M * (s0 + s1) ** 5)
-    U00 = (U * pi_val * LU / (256.0 * s0**3)) * (LU * LU + 4.0 * s0) ** (-1.5)
-    U10 = (3.0 * U * pi_val * LU * s0 * s0 / 16.0) * (
+    V0 = 1.0 / (4.0 * jnp.sqrt(2.0 * jnp.pi * (sg + s0) ** 3))
+    TL = 3.0 * jnp.pi / (64.0 * M * (s0 + s1) ** 5)
+    U00 = (U * jnp.pi * LU / (256.0 * s0**3)) * (LU * LU + 4.0 * s0) ** (-1.5)
+    U10 = (3.0 * U * jnp.pi * LU * s0 * s0 / 16.0) * (
         LU * LU * (s0 + s1) ** 2 + 8.0 * s0 * s1 * s1 + 8.0 * s1 * s0 * s0
     ) ** (-2.5)
     U10p = (
-        (3.0 * U * pi_val * LU / (1024.0 * (s0**1.5) * (s1**2.5)))
+        (3.0 * U * jnp.pi * LU / (1024.0 * (s0**1.5) * (s1**2.5)))
         * (LU * LU + 2.0 * s0)
         * (LU * LU + 2.0 * s0 + 2.0 * s1) ** (-2.5)
     )
     U11 = (
-        (3.0 * U * pi_val * LU / (256.0 * s1**5))
+        (3.0 * U * jnp.pi * LU / (256.0 * s1**5))
         * (LU * LU + 4.0 * s1) ** (-3.5)
         * (s1 * s1 + (LU * LU + 2.0 * s1) ** 2 / 16.0)
     )
+    Y1, YL = 2.0 * S1 * T1 + 3.0 * U11, TL - U10
+    denom_am = 3.0 * YL * YL - Y1 * U00
+    a_m = jnp.where(
+        denom_am > 0.0,
+        (T0 * mu_r / (2.0 * jnp.pi * V0 * V0)) * (1.0 - 2.0 * S0 * T0 * Y1 / jnp.where(denom_am > 0.0, denom_am, 1.0)),
+        jnp.inf,
+    )
     return {
-        "mu_r": mu_r,
-        "s0": s0,
-        "s1": s1,
-        "S0": S0,
-        "S1": S1,
-        "T0": T0,
-        "T1": T1,
-        "V0": V0,
-        "TL": TL,
-        "U00": U00,
-        "U10": U10,
-        "U10p": U10p,
-        "U11": U11,
+        "mu_r": mu_r, "s0": s0, "s1": s1, "S0": S0, "S1": S1,
+        "T0": T0, "T1": T1, "V0": V0, "TL": TL,
+        "U00": U00, "U10": U10, "U10p": U10p, "U11": U11,
+        "Y1": Y1, "YL": YL, "a_m": a_m,
     }
 
 
-def _landau_energy_np(
-    c: dict[str, float],
-    phi_norm: np.ndarray,
-    inv_a: float | np.ndarray,
-    n0: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    r"""Pure-NumPy repulsion-stabilized Landau energy `(E, denom)` for 1D or broadcast 2D `(inv_a, phi_norm)`."""
-    phi = phi_norm / math.sqrt(c["S0"])
+def _landau_energy_and_denom(
+    c: dict[str, Array], phi_norm: Array, inv_a: Array, n0: Array, *, safe: bool = False
+) -> tuple[Array, Array]:
+    r"""Pure-JAX repulsion-stabilized Landau energy `(E, denom)` supporting arbitrary broadcast shapes."""
+    phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
     phi2 = phi * phi
     B1 = c["Y1"] + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2
-    inv_a_arr = np.asarray(inv_a, dtype=np.float64)
-    g = 1.0 / (c["mu_r"] * inv_a_arr / (2.0 * math.pi) - c["V0"] * c["V0"] / c["T0"])
+    g = 1.0 / (c["mu_r"] * inv_a / (2.0 * jnp.pi) - c["V0"] * c["V0"] / c["T0"])
     T_gV2 = c["T0"] + g * c["V0"] * c["V0"]
-    Y0 = 2.0 * c["S0"] * T_gV2 + c["U00"]
-    if inv_a_arr.ndim > 0:
-        g = g[:, None]
-        T_gV2 = T_gV2[:, None]
-        Y0 = Y0[:, None]
-        phi = phi[None, :]
-        phi2 = phi2[None, :]
-        B1 = B1[None, :]
-    A0 = Y0 + 4.0 * c["S0"] * c["U00"] * phi2
+    A0 = 2.0 * c["S0"] * T_gV2 + c["U00"] + 4.0 * c["S0"] * c["U00"] * phi2
     YL2_3 = 3.0 * c["YL"] * c["YL"]
     denom = A0 * B1 - YL2_3
-    safe_denom = np.where(denom > 0.0, denom, 1.0)
-    xi0 = (YL2_3 - B1 * c["U00"]) * phi2 / safe_denom
+    xi0 = (YL2_3 - B1 * c["U00"]) * phi2 / (jnp.where(denom > 0.0, denom, 1.0) if safe else denom)
     E = (
-        g * float(n0)
-        + 2.0 * g * c["V0"] * math.sqrt(float(n0)) * phi
+        g * n0
+        + 2.0 * g * c["V0"] * jnp.sqrt(n0) * phi
         + T_gV2 * phi2
         - c["S0"] * (T_gV2 + 2.0 * c["U00"] * phi2) * xi0 * phi2
     )
     return E, denom
+
+
+def _refine_min_bracket(c: dict[str, Array], lo: Array, hi: Array, inv_a: Array, n0: Array) -> tuple[Array, Array]:
+    r"""Refine a bracketed local minimum of $E(\tilde{\phi})$ on any grid via `solvers.bracketed` on $\mathrm{d}E/\mathrm{d}\tilde{\phi}$."""
+
+    def e_fn(phi):
+        return _landau_energy_and_denom(c, phi, inv_a, n0, safe=True)[0]
+
+    x_root = solvers.bracketed(jax.grad(e_fn), lo, hi, xtol=1e-12, max_steps=64)[0]
+
+    def _fallback():
+        x_m = solvers.minimum(e_fn, lo, hi, xtol=1e-12, max_steps=64)[0]
+        return jnp.where(jnp.isfinite(x_m), x_m, 0.5 * (lo + hi))
+
+    x_star = jax.lax.cond(jnp.isfinite(x_root), lambda: x_root, _fallback)
+    return x_star, e_fn(x_star)
+
+
+@jax.jit
+def _analyze_landscape_jax(c: dict[str, Array], xs: Array, inv_a: Array, n0: Array):
+    a_m = c["a_m"]
+    a_m_bad = jnp.isfinite(a_m) & (a_m < 0.0) & (1.0 / inv_a <= a_m)
+    E, denom = _landau_energy_and_denom(c, xs, inv_a, n0, safe=True)
+    valid = (~a_m_bad) & jnp.all(denom > 0.0)
+    dE = jnp.diff(E)
+    is_min = (dE[:-1] < 0.0) & (dE[1:] > 0.0)
+    n_mins = jnp.sum(is_min)
+    idx_first = jnp.argmax(is_min) + 1
+    idx_last = (is_min.shape[0] - 1 - jnp.argmax(is_min[::-1])) + 1
+
+    def _refine_pair():
+        xp, Ep = _refine_min_bracket(c, xs[idx_first - 1], xs[idx_first + 1], inv_a, n0)
+        xc, Ec = jax.lax.cond(
+            n_mins >= 2,
+            lambda: _refine_min_bracket(c, xs[idx_last - 1], xs[idx_last + 1], inv_a, n0),
+            lambda: (xp, Ep),
+        )
+        return xp, Ep, xc, Ec
+
+    nan = jnp.asarray(jnp.nan)
+    xp, Ep, xc, Ec = jax.lax.cond(valid & (n_mins >= 1), _refine_pair, lambda: (nan, nan, nan, nan))
+    return valid, n_mins, xp, Ep, xc, Ec, E[-1]
+
+
+@jax.jit
+def _scan_2d_landscape(c: dict[str, Array], xs: Array, grid_inva: Array, n0: Array):
+    E_2d, denom = _landau_energy_and_denom(c, xs[None, :], grid_inva[:, None], n0, safe=True)
+    dE = jnp.diff(E_2d, axis=1)
+    is_min = (dE[:, :-1] < 0.0) & (dE[:, 1:] > 0.0)
+    return E_2d, jnp.all(denom > 0.0, axis=1), is_min, jnp.sum(is_min, axis=1)
+
+
+def _instability_indicator(inv_a: Array, c: dict[str, Array], xs: Array, n0: Array) -> Array:
+    valid, n_mins, *_ = _analyze_landscape_jax(c, xs, inv_a, n0)
+    return jnp.where(valid & (n_mins >= 2), 1.0, -1.0)
+
+
+def _first_order_residual(inv_a: Array, c: dict[str, Array], xs: Array, n0: Array) -> Array:
+    valid, n_mins, _, Ep, _, Ec, _ = _analyze_landscape_jax(c, xs, inv_a, n0)
+    return jnp.where(valid & (n_mins >= 2), Ec - Ep, -1.0)
+
+
+@jax.jit
+def _refine_instability_jax(c: dict[str, Array], xs: Array, lo: Array, hi: Array, n0: Array, xtol: Array) -> Array:
+    root = solvers.bracketed(_instability_indicator, lo, hi, c, xs, n0, xtol=xtol, max_steps=64)[0]
+    return jnp.where((hi <= lo) | (_instability_indicator(hi, c, xs, n0) > 0.0), hi, root)
+
+
+@jax.jit
+def _refine_first_order_jax(c: dict[str, Array], xs: Array, lo: Array, hi: Array, n0: Array, xtol: Array) -> Array:
+    return solvers.bracketed(_first_order_residual, lo, hi, c, xs, n0, xtol=xtol, max_steps=64)[0]
+
+
+def _phi_grid(phi_norm_max: float, n_grid: int) -> Array:
+    phi_max = float(phi_norm_max)
+    xs_fine = jnp.linspace(0.0, min(4.0, phi_max), int(0.65 * n_grid) + 1)
+    if phi_max > 4.0:
+        xs_tail = jnp.geomspace(4.0, max(25.0, phi_max), int(0.35 * n_grid) + 1)[1:]
+        return jnp.concatenate([xs_fine, xs_tail])
+    return xs_fine
+
+
+def _landscape_dict(
+    valid: bool,
+    is_double_well: bool,
+    phase: str,
+    xp: float = float("nan"),
+    Ep: float = float("nan"),
+    xc: float = float("nan"),
+    Ec: float = float("nan"),
+    Eg: float = float("nan"),
+) -> dict[str, float | bool | str]:
+    return {
+        "valid": valid,
+        "is_double_well": is_double_well,
+        "ground_phase": phase,
+        "phi_polaron": xp,
+        "E_polaron": Ep,
+        "phi_cluster": xc,
+        "E_cluster": Ec,
+        "E_ground": Eg,
+    }
+
+
+def _no_first_order(inv_a_m: float) -> dict[str, float | bool]:
+    return {
+        "has_first_order": False,
+        "inv_a_first_order": float("nan"),
+        "inv_a_instability": float("nan"),
+        "inv_a_minus": inv_a_m,
+    }
 
 
 @jax.tree_util.register_dataclass
@@ -196,9 +290,7 @@ class LandauBosePolaron:
         )
 
     def _constants(self) -> dict[str, Array]:
-        return _compute_landau_constants(
-            self.m, self.M, self.sigma_g, self.L_U, self.U, sqrt_fn=jnp.sqrt, pi_val=jnp.pi
-        )
+        return _landau_constants(self.m, self.M, self.sigma_g, self.L_U, self.U)
 
     @property
     def mu_r(self) -> Array:
@@ -219,14 +311,7 @@ class LandauBosePolaron:
     @property
     def a_eff_minus(self) -> Array:
         r"""Repulsion-shifted Efimov breakdown threshold $a_{\mathrm{eff},-}(U)$ (`2306.09075` Eq. 28)."""
-        c = self._constants()
-        Y1 = 2.0 * c["S1"] * c["T1"] + 3.0 * c["U11"]
-        YL = c["TL"] - c["U10"]
-        denom = 3.0 * YL * YL - Y1 * c["U00"]
-        val = (c["T0"] * c["mu_r"] / (2.0 * jnp.pi * c["V0"] ** 2)) * (
-            1.0 - 2.0 * c["S0"] * c["T0"] * Y1 / denom
-        )
-        return jnp.where(denom > 0.0, val, jnp.inf)
+        return self._constants()["a_m"]
 
     def coupling_g(self, a_eff: float | Array) -> Array:
         r"""Effective separable coupling $g(a_{\mathrm{eff}})$ from Eq. (16)."""
@@ -266,138 +351,25 @@ class LandauBosePolaron:
 
         Here $\tilde{\phi} = \phi \sqrt{S_0}$ (`phi_norm`) is the dimensionless normalized order parameter.
         """
-        c = self._constants()
-        phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
-        phi2 = phi * phi
-        g = self.coupling_g(a_eff)
-        Y0 = 2.0 * c["S0"] * (c["T0"] + g * c["V0"] ** 2) + c["U00"]
-        Y1 = 2.0 * c["S1"] * c["T1"] + 3.0 * c["U11"]
-        YL = c["TL"] - c["U10"]
-        B1 = Y1 + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2
-        A0 = Y0 + 4.0 * c["S0"] * c["U00"] * phi2
-        xi0 = (3.0 * YL * YL - B1 * c["U00"]) * phi2 / (A0 * B1 - 3.0 * YL * YL)
-        return (
-            g * n0
-            + 2.0 * g * c["V0"] * jnp.sqrt(n0) * phi
-            + (c["T0"] + g * c["V0"] ** 2) * phi2
-            - c["S0"] * (c["T0"] + g * c["V0"] ** 2 + 2.0 * c["U00"] * phi2) * xi0 * phi2
-        )
-
-    def _constants_float(self) -> dict[str, float]:
-        """Pure-Python float constants for fast CPU landscape & phase-boundary sweeps (zero JAX dispatch overhead)."""
-        c = _compute_landau_constants(
-            float(self.m),
-            float(self.M),
-            float(self.sigma_g),
-            float(self.L_U),
-            float(self.U),
-            sqrt_fn=math.sqrt,
-            pi_val=math.pi,
-        )
-        Y1 = 2.0 * c["S1"] * c["T1"] + 3.0 * c["U11"]
-        YL = c["TL"] - c["U10"]
-        denom_am = 3.0 * YL * YL - Y1 * c["U00"]
-        a_m = (
-            (c["T0"] * c["mu_r"] / (2.0 * math.pi * c["V0"] * c["V0"]))
-            * (1.0 - 2.0 * c["S0"] * c["T0"] * Y1 / denom_am)
-            if denom_am > 0.0
-            else float("inf")
-        )
-        c["Y1"] = Y1
-        c["YL"] = YL
-        c["a_m"] = a_m
-        return c
+        return _landau_energy_and_denom(self._constants(), phi_norm, 1.0 / jnp.asarray(a_eff, dtype=jnp.float64), n0)[0]
 
     def analyze_landscape(
-        self,
-        a_eff: float,
-        n0: float,
-        *,
-        phi_norm_max: float = 8.0,
-        n_grid: int = 1600,
-        _c: dict[str, float] | None = None,
+        self, a_eff: float, n0: float, *, phi_norm_max: float = 8.0, n_grid: int = 1600
     ) -> dict[str, float | bool | str]:
         r"""Classify stationary minima of $E(\tilde{\phi})$ at $(a_{\mathrm{eff}}, n_0)$ into polaron / double-well / cluster."""
-        c = self._constants_float() if _c is None else _c
-        a_m = c["a_m"]
-        if math.isfinite(a_m) and a_m < 0.0 and float(a_eff) <= a_m:
-            return {
-                "valid": False,
-                "is_double_well": False,
-                "ground_phase": "invalid",
-                "phi_polaron": float("nan"),
-                "E_polaron": float("nan"),
-                "phi_cluster": float("nan"),
-                "E_cluster": float("nan"),
-                "E_ground": float("nan"),
-            }
-        xs_fine = np.linspace(0.0, min(4.0, float(phi_norm_max)), int(0.65 * n_grid) + 1)
-        if float(phi_norm_max) > 4.0:
-            xs_tail = np.geomspace(4.0, max(25.0, float(phi_norm_max)), int(0.35 * n_grid) + 1)[1:]
-            xs = np.concatenate([xs_fine, xs_tail])
-        else:
-            xs = xs_fine
-        E, denom = _landau_energy_np(c, xs, 1.0 / float(a_eff), n0)
-        if np.any(denom <= 0.0):
-            return {
-                "valid": False,
-                "is_double_well": False,
-                "ground_phase": "invalid",
-                "phi_polaron": float("nan"),
-                "E_polaron": float("nan"),
-                "phi_cluster": float("nan"),
-                "E_cluster": float("nan"),
-                "E_ground": float("nan"),
-            }
-        dE = np.diff(E)
-        mins = np.where((dE[:-1] < 0.0) & (dE[1:] > 0.0))[0] + 1
-        if mins.size == 0:
-            return {
-                "valid": True,
-                "is_double_well": False,
-                "ground_phase": "unstable",
-                "phi_polaron": float("nan"),
-                "E_polaron": float("nan"),
-                "phi_cluster": float("nan"),
-                "E_cluster": float("nan"),
-                "E_ground": float(E[-1]),
-            }
-
-        def refine_min(idx: int) -> tuple[float, float]:
-            x0, x1 = xs[idx - 1], xs[idx]
-            y0, y1, y2 = E[idx - 1], E[idx], E[idx + 1]
-            denom_p = y0 - 2.0 * y1 + y2
-            dx = x1 - x0
-            x_star = x1 + 0.5 * dx * (y0 - y2) / denom_p if abs(denom_p) > 1e-30 else x1
-            y_star = y1 - 0.125 * (y0 - y2) ** 2 / denom_p if abs(denom_p) > 1e-30 else y1
-            return float(x_star), float(y_star)
-
-        if mins.size >= 2:
-            xp, Ep = refine_min(int(mins[0]))
-            xc, Ec = refine_min(int(mins[-1]))
-            phase = "polaron" if Ep <= Ec else "cluster"
-            return {
-                "valid": True,
-                "is_double_well": True,
-                "ground_phase": phase,
-                "phi_polaron": xp,
-                "E_polaron": Ep,
-                "phi_cluster": xc,
-                "E_cluster": Ec,
-                "E_ground": min(Ep, Ec),
-            }
-
-        x0, E0 = refine_min(int(mins[0]))
-        return {
-            "valid": True,
-            "is_double_well": False,
-            "ground_phase": "polaron" if x0 < 0.5 else "cluster",
-            "phi_polaron": x0,
-            "E_polaron": E0,
-            "phi_cluster": x0,
-            "E_cluster": E0,
-            "E_ground": E0,
-        }
+        with jax.enable_x64():
+            valid, n_mins, xp, Ep, xc, Ec, E_end = _analyze_landscape_jax(
+                self._constants(), _phi_grid(phi_norm_max, n_grid), jnp.asarray(1.0 / float(a_eff)), jnp.asarray(float(n0))
+            )
+            if not bool(valid):
+                return _landscape_dict(False, False, "invalid")
+            n_m = int(n_mins)
+            if n_m == 0:
+                return _landscape_dict(True, False, "unstable", Eg=float(E_end))
+            xp_f, Ep_f, xc_f, Ec_f = float(xp), float(Ep), float(xc), float(Ec)
+            if n_m >= 2:
+                return _landscape_dict(True, True, "polaron" if Ep_f <= Ec_f else "cluster", xp_f, Ep_f, xc_f, Ec_f, min(Ep_f, Ec_f))
+            return _landscape_dict(True, False, "polaron" if xp_f < 0.5 else "cluster", xp_f, Ep_f, xp_f, Ep_f, Ep_f)
 
     def phase_boundaries(
         self,
@@ -409,78 +381,59 @@ class LandauBosePolaron:
         phi_norm_max: float = 8.0,
     ) -> dict[str, float | bool]:
         r"""Locate the first-order transition and polaronic instability $1 / a_{\mathrm{eff}}$ at fixed $(U, n_0)$."""
-        c = self._constants_float()
-        a_m = c["a_m"]
-        inv_a_m = (1.0 / a_m) if (math.isfinite(a_m) and a_m < 0.0) else float("nan")
-        hi_lim = min(inv_a_max, inv_a_m - 1e-4) if math.isfinite(inv_a_m) else inv_a_max
-        if hi_lim <= inv_a_min:
+        with jax.enable_x64():
+            c = self._constants()
+            a_m = float(c["a_m"])
+            inv_a_m = (1.0 / a_m) if (math.isfinite(a_m) and a_m < 0.0) else float("nan")
+            hi_lim = min(inv_a_max, inv_a_m - 1e-4) if math.isfinite(inv_a_m) else inv_a_max
+            if hi_lim <= inv_a_min:
+                return _no_first_order(inv_a_m)
+
+            # Vectorized 2D scan over (inv_a, phi_norm) with dense core [0, 4] + geometric tail [4, 30] for small U!
+            grid_inva = jnp.linspace(inv_a_min, hi_lim, int(n_scan))
+            xs_scan = jnp.concatenate([jnp.linspace(0.0, 4.0, 481), jnp.geomspace(4.0, max(30.0, float(phi_norm_max)), 241)[1:]])
+            n0_j = jnp.asarray(float(n0))
+            E_2d_j, valid_row_j, is_min_j, n_mins_j = _scan_2d_landscape(c, xs_scan, grid_inva, n0_j)
+            dw_idx = np.where(np.asarray(valid_row_j) & (np.asarray(n_mins_j) >= 2))[0]
+            if dw_idx.size == 0:
+                return _no_first_order(inv_a_m)
+
+            xs_ref = _phi_grid(phi_norm_max, 1200)
+            grid_inva_np = np.asarray(grid_inva)
+            inva_inst_lo = float(grid_inva_np[int(dw_idx[-1])])
+            step = float(grid_inva_np[1] - grid_inva_np[0])
+            inv_a_instab = float(
+                _refine_instability_jax(
+                    c, xs_ref, jnp.asarray(inva_inst_lo), jnp.asarray(min(hi_lim, inva_inst_lo + step)), n0_j, jnp.asarray(step * 2.0**-14)
+                )
+            )
+
+            # First-order transition = where E_cluster - E_polaron crosses 0 inside dw_idx
+            E_2d, is_min = np.asarray(E_2d_j), np.asarray(is_min_j)
+            diffs = [float(E_2d[i, m[-1]] - E_2d[i, m[0]]) for i in dw_idx for m in [np.where(is_min[i])[0] + 1]]
+            inv_a_1st = float("nan")
+            for k_i in range(len(dw_idx) - 1):
+                if diffs[k_i] >= 0.0 and diffs[k_i + 1] <= 0.0:
+                    inv_a_1st = float(
+                        _refine_first_order_jax(
+                            c,
+                            xs_ref,
+                            jnp.asarray(float(grid_inva_np[dw_idx[k_i]])),
+                            jnp.asarray(float(grid_inva_np[dw_idx[k_i + 1]])),
+                            n0_j,
+                            jnp.asarray(1e-10),
+                        )
+                    )
+                    break
+            if math.isnan(inv_a_1st) and diffs[0] <= 0.0:
+                inv_a_1st = float(grid_inva_np[dw_idx[0]])
+
             return {
-                "has_first_order": False,
-                "inv_a_first_order": float("nan"),
-                "inv_a_instability": float("nan"),
+                "has_first_order": True,
+                "inv_a_first_order": inv_a_1st,
+                "inv_a_instability": inv_a_instab,
                 "inv_a_minus": inv_a_m,
             }
-
-        # Vectorized 2D scan over (inv_a, phi_norm) with dense core [0, 4] + geometric tail [4, 30] for small U!
-        grid_inva = np.linspace(inv_a_min, hi_lim, int(n_scan))
-        xs = np.concatenate([np.linspace(0.0, 4.0, 481), np.geomspace(4.0, max(30.0, float(phi_norm_max)), 241)[1:]])
-        E_2d, denom = _landau_energy_np(c, xs, grid_inva, n0)
-        valid_row = np.all(denom > 0.0, axis=1)
-        dE = np.diff(E_2d, axis=1)
-        is_min = (dE[:, :-1] < 0.0) & (dE[:, 1:] > 0.0)  # (Na, Nx-2)
-        n_mins = np.sum(is_min, axis=1)
-        dw_idx = np.where(valid_row & (n_mins >= 2))[0]
-
-        if dw_idx.size == 0:
-            return {
-                "has_first_order": False,
-                "inv_a_first_order": float("nan"),
-                "inv_a_instability": float("nan"),
-                "inv_a_minus": inv_a_m,
-            }
-
-        # Instability = last double-well inv_a, refined by bisection
-        last_i = int(dw_idx[-1])
-        inva_inst_lo = float(grid_inva[last_i])
-        step = float(grid_inva[1] - grid_inva[0])
-        inva_inst_hi = min(hi_lim, inva_inst_lo + step)
-        for _ in range(14):
-            mid = 0.5 * (inva_inst_lo + inva_inst_hi)
-            info = self.analyze_landscape(1.0 / mid, n0, phi_norm_max=phi_norm_max, n_grid=1200, _c=c)
-            if info["valid"] and info["is_double_well"]:
-                inva_inst_lo = mid
-            else:
-                inva_inst_hi = mid
-        inv_a_instab = 0.5 * (inva_inst_lo + inva_inst_hi)
-
-        # First-order transition = where E_cluster - E_polaron crosses 0 inside dw_idx
-        diffs = []
-        for idx_row in dw_idx:
-            m_pos = np.where(is_min[idx_row])[0] + 1
-            diffs.append(float(E_2d[idx_row, m_pos[-1]] - E_2d[idx_row, m_pos[0]]))
-        inv_a_1st = float("nan")
-        for k_i in range(len(dw_idx) - 1):
-            if diffs[k_i] >= 0.0 and diffs[k_i + 1] <= 0.0:
-                lo_1 = float(grid_inva[dw_idx[k_i]])
-                hi_1 = float(grid_inva[dw_idx[k_i + 1]])
-                for _ in range(14):
-                    mid = 0.5 * (lo_1 + hi_1)
-                    info = self.analyze_landscape(1.0 / mid, n0, phi_norm_max=phi_norm_max, n_grid=1200, _c=c)
-                    if info["valid"] and info["is_double_well"] and (info["E_cluster"] - info["E_polaron"]) > 0.0:
-                        lo_1 = mid
-                    else:
-                        hi_1 = mid
-                inv_a_1st = 0.5 * (lo_1 + hi_1)
-                break
-        if math.isnan(inv_a_1st) and diffs[0] <= 0.0:
-            inv_a_1st = float(grid_inva[dw_idx[0]])
-
-        return {
-            "has_first_order": True,
-            "inv_a_first_order": inv_a_1st,
-            "inv_a_instability": inv_a_instab,
-            "inv_a_minus": inv_a_m,
-        }
 
     @classmethod
     def critical_point(
@@ -497,27 +450,22 @@ class LandauBosePolaron:
     ) -> dict[str, float]:
         r"""Locate the second-order critical endpoint $(a_B / L_U,\, \sqrt{\sigma_g} / a_{\mathrm{eff}})$ (`2306.09075` Figs. 11–12)."""
         lo, hi = float(aB_lo), float(aB_hi)
-        model_lo = cls.create(M_over_m, lo, L_U=L_U, sigma_g=sigma_g, m=m)
-        b_lo = model_lo.phase_boundaries(n0)
-        if not b_lo["has_first_order"]:
+        if not cls.create(M_over_m, lo, L_U=L_U, sigma_g=sigma_g, m=m).phase_boundaries(n0)["has_first_order"]:
             return {"aB_over_LU_crit": 0.0, "inv_a_crit": float("nan")}
+        b_hi = cls.create(M_over_m, hi, L_U=L_U, sigma_g=sigma_g, m=m).phase_boundaries(n0, n_scan=100)
+        if b_hi["has_first_order"]:
+            return {"aB_over_LU_crit": hi, "inv_a_crit": float(b_hi["inv_a_instability"]) * math.sqrt(float(sigma_g))}
 
-        last_inva = float(b_lo["inv_a_instability"])
-        for _ in range(18):
-            mid = 0.5 * (lo + hi)
-            mod = cls.create(M_over_m, mid, L_U=L_U, sigma_g=sigma_g, m=m)
-            b = mod.phase_boundaries(n0, n_scan=100)
-            if b["has_first_order"]:
-                lo = mid
-                last_inva = float(b["inv_a_instability"])
-            else:
-                hi = mid
-            if hi - lo <= tol:
-                break
-        return {
-            "aB_over_LU_crit": 0.5 * (lo + hi),
-            "inv_a_crit": last_inva * math.sqrt(float(sigma_g)),
-        }
+        def _crit_indicator(aB_val: float) -> tuple[float, float]:
+            b = cls.create(M_over_m, aB_val, L_U=L_U, sigma_g=sigma_g, m=m).phase_boundaries(n0, n_scan=100)
+            # +1 vs -2 ensures `solvers.zero` always selects the `has_first_order` endpoint.
+            return (1.0, float(b["inv_a_instability"])) if b["has_first_order"] else (-2.0, float("nan"))
+
+        with jax.enable_x64():
+            aB_crit, _, _, last_inva = solvers.zero(
+                solvers.host(_crit_indicator, like=(0.0, 0.0)), lo, hi, xtol=tol, max_steps=30, has_aux=True
+            )
+        return {"aB_over_LU_crit": float(aB_crit), "inv_a_crit": float(last_inva) * math.sqrt(float(sigma_g))}
 
 
 __all__ = [
