@@ -54,3 +54,9 @@ Independent cross-checks that test individual components rather than complete pa
 | Christianen, Cirac & Schmidt ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075)) | 3D LLP Bose polaron, Efimov clusters, Landau model, and finite-range beyond-Bogoliubov CS/GS/DE | [View comparisons](polarons/christianen_bose_polaron.md) |
 | Ashida et al. ([1905.08523](https://arxiv.org/abs/1905.08523), [1905.09615](https://arxiv.org/abs/1905.09615)) | Bosonic Kondo / Rydberg $^{87}\mathrm{Rb}(87s)$ impurity ($N_b = 80$, $N_{\mathrm{grid}} = 1600$), Ramsey spectra, $m\to\infty$ MC | [View comparisons](polarons/ashida_2019_boson_kondo.md) |
 | Dolgirev et al. ([2008.02416](https://arxiv.org/abs/2008.02416)), Qu et al. ([2209.10998](https://arxiv.org/abs/2209.10998)) | 1D McGuire and RPA Fermi polaron, 2D equal-mass and heavy-impurity polaron–molecule crossing and RF spectra | [View comparisons](polarons/dolgirev_qu_fermi_polaron.md) |
+
+## Linear combinations and mixtures of Gaussian states
+
+| Paper | System and variational method | Page |
+|---|---|---|
+| Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)), Jiménez-Hoyos & Scuseria ([1408.2567](https://arxiv.org/abs/1408.2567)), Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)), Tosca–Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Fermionic `GaussianSum` & `GaussianMixture` (1D $t\text{--}V$ exact variance, 2D repulsive Hubbard VAP), bosonic multi-Gaussian AD-TDVP (Kerr revivals, Bose–Hubbard dimer) | [View comparisons](lcgs/gaussian_superpositions.md) |
