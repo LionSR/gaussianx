@@ -816,6 +816,58 @@ def spectral_autocorrelation(
     return jnp.asarray(nu), jnp.asarray(C_norm), jnp.asarray(A_gauss)
 
 
+@jax.jit
+def _static_central_spin_batch(
+    r_vecs: Array,
+    n_actives: Array,
+    r_arr: Array,
+    V0_arr: Array,
+    gpar_arr: Array,
+    gperp_arr: Array,
+    t_arr: Array,
+    om_arr: Array,
+    hz: Array,
+    gamma: Array,
+) -> tuple[Array, Array, Array]:
+    r"""Compiled batched arrowhead diagonalizer for $m \to \infty$ static central-spin MC."""
+    max_atoms = r_vecs.shape[-1]
+    atom_idx = jnp.arange(max_atoms)
+
+    def _single_realization(r_vec: Array, n_active: Array) -> tuple[Array, Array, Array]:
+        mask = (atom_idx < n_active).astype(jnp.float64)
+        v0 = jnp.interp(r_vec, r_arr, V0_arr, left=0.0, right=0.0) * mask
+        gp = jnp.interp(r_vec, r_arr, gpar_arr, left=0.0, right=0.0) * mask
+        gperp = jnp.interp(r_vec, r_arr, gperp_arr, left=0.0, right=0.0) * mask
+
+        V_tot = jnp.sum(v0)
+        G_tot = jnp.sum(gp)
+        # Exact (max_atoms + 1) x (max_atoms + 1) arrowhead matrix (1905.09615 Eqs. 33-34):
+        # Inactive slots have g_perp = 0 so they decouple identically with zero weight |V[0, l]|^2 = 0!
+        diag = jnp.concatenate(
+            [
+                jnp.array([V_tot - 0.25 * G_tot + 0.5 * hz]),
+                V_tot + 0.25 * (G_tot - 2.0 * gp) - 0.5 * hz,
+            ]
+        )
+        H = jnp.diag(diag)
+        H = H.at[0, 1:].set(0.5 * gperp).at[1:, 0].set(0.5 * gperp)
+        evals, evecs = jnp.linalg.eigh(H)
+        weights = evecs[0, :] ** 2  # exact residues w_l!
+
+        # Exact xi_0(t) = sum_l w_l exp(-i E_l t) and m_z(t) = 2 |xi_0(t)|^2 - 1
+        phases = jnp.exp(-1j * jnp.outer(evals, t_arr))
+        xi0 = weights @ phases
+        mz = 2.0 * (xi0.real**2 + xi0.imag**2) - 1.0
+
+        # Lorentzian-broadened spectrum (exact causal Re int_0^inf dt e^{(i om - gamma)t} xi0(t))
+        diff = om_arr[:, None] - evals[None, :]
+        A_om = (gamma / (diff * diff + gamma * gamma)) @ weights
+        mean_e = jnp.sum(weights * evals)
+        return A_om, mz, mean_e
+
+    return jax.vmap(_single_realization)(r_vecs, n_actives)
+
+
 def static_central_spin_mc(
     key: Array,
     r_grid: Array,
@@ -869,39 +921,8 @@ def static_central_spin_mc(
     u_rand = jax.random.uniform(k_r, shape=(n_samples, max_atoms), dtype=jnp.float64)
     radii = (float(r_min) ** 3 + u_rand * (float(r_max) ** 3 - float(r_min) ** 3)) ** (1.0 / 3.0)
 
-    def _single_realization(r_vec, n_active):
-        mask = (jnp.arange(max_atoms) < n_active).astype(jnp.float64)
-        v0 = jnp.interp(r_vec, r_arr, V0_arr, left=0.0, right=0.0) * mask
-        gp = jnp.interp(r_vec, r_arr, gpar_arr, left=0.0, right=0.0) * mask
-        gperp = jnp.interp(r_vec, r_arr, gperp_arr, left=0.0, right=0.0) * mask
-
-        V_tot = jnp.sum(v0)
-        G_tot = jnp.sum(gp)
-        # Exact (max_atoms + 1) x (max_atoms + 1) arrowhead matrix (1905.09615 Eqs. 33-34):
-        # Inactive slots have g_perp = 0 so they decouple identically with zero weight |V[0, l]|^2 = 0!
-        diag = jnp.concatenate(
-            [
-                jnp.array([V_tot - 0.25 * G_tot + 0.5 * hz]),
-                V_tot + 0.25 * (G_tot - 2.0 * gp) - 0.5 * hz,
-            ]
-        )
-        H = jnp.diag(diag)
-        H = H.at[0, 1:].set(0.5 * gperp).at[1:, 0].set(0.5 * gperp)
-        evals, evecs = jnp.linalg.eigh(H)
-        weights = evecs[0, :] ** 2  # exact residues w_l!
-
-        # Exact xi_0(t) = sum_l w_l exp(-i E_l t) and m_z(t) = 2 |xi_0(t)|^2 - 1
-        phases = jnp.exp(-1j * jnp.outer(evals, t_arr))
-        xi0 = weights @ phases
-        mz = 2.0 * (xi0.real**2 + xi0.imag**2) - 1.0
-
-        # Lorentzian-broadened spectrum (exact causal Re int_0^inf dt e^{(i om - gamma)t} xi0(t))
-        diff = om_arr[:, None] - evals[None, :]
-        A_om = (gamma / (diff * diff + gamma * gamma)) @ weights
-        mean_e = jnp.sum(weights * evals)
-        return A_om, mz, mean_e
-
-    batched_fn = jax.jit(jax.vmap(_single_realization))
+    hz_arr = jnp.asarray(hz, dtype=jnp.float64)
+    gamma_arr = jnp.asarray(gamma, dtype=jnp.float64)
     A_sum = jnp.zeros_like(om_arr)
     mz_sum = jnp.zeros_like(t_arr)
     mean_e_sum = jnp.zeros((), dtype=jnp.float64)
@@ -909,7 +930,18 @@ def static_central_spin_mc(
 
     for start in range(0, n_samples, batch_size):
         end = min(start + batch_size, n_samples)
-        A_b, mz_b, me_b = batched_fn(radii[start:end], counts[start:end])
+        A_b, mz_b, me_b = _static_central_spin_batch(
+            radii[start:end],
+            counts[start:end],
+            r_arr,
+            V0_arr,
+            gpar_arr,
+            gperp_arr,
+            t_arr,
+            om_arr,
+            hz_arr,
+            gamma_arr,
+        )
         A_sum = A_sum + jnp.sum(A_b, axis=0)
         mz_sum = mz_sum + jnp.sum(mz_b, axis=0)
         mean_e_sum = mean_e_sum + jnp.sum(me_b)

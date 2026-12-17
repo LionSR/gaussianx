@@ -16,8 +16,10 @@ from ._loops import (
     _run,
     _run_donating,
     _sample_path,
+    _sample_path_t,
     _stationary,
     _validate_integrator,
+    _validate_integrator_t,
 )
 
 
@@ -27,12 +29,72 @@ def evolve(rhs, state, H, dt, n_iter: int, *args, integrator: str = "rk4"):
     return _run(state, rhs, H, dt, n_iter, *args, integrator=integrator)
 
 
+def sample_path_t(
+    rhs,
+    state,
+    H,
+    dt,
+    n_iter: int,
+    observe,
+    *args,
+    stride: int = 1,
+    t0: float = 0.0,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
+):
+    """Pure vmap/jit-safe non-autonomous trajectory scan for `rhs(state, t, H, *args)`.
+
+    Evaluates `observe(state, t, H, initial)` at `n_iter // stride + 1` sample
+    times `t0, t0 + stride * dt, ..., t0 + n_iter * dt`.
+    """
+    if stride < 1 or n_iter < 0 or n_iter % stride:
+        raise ValueError(
+            "n_iter must be a nonnegative multiple of positive stride."
+        )
+    _validate_integrator_t(integrator)
+    return _sample_path_t(
+        state,
+        rhs,
+        H,
+        t0,
+        dt,
+        n_iter // stride,
+        stride,
+        observe,
+        *args,
+        integrator=integrator,
+        retract_every=retract_every,
+        retract_fn=retract_fn,
+    )
+
+
 def relax_stationary(
-    rhs, state, H, dt, tol: float, max_steps: int, *args, integrator: str = "rk4"
+    rhs,
+    state,
+    H,
+    dt,
+    tol: float,
+    max_steps: int,
+    *args,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
 ):
     """Pure vmap/jit-safe relaxation returning (state, steps, residual)."""
     _validate_integrator(integrator)
-    return _stationary(state, rhs, H, dt, tol, max_steps, *args, integrator=integrator)
+    return _stationary(
+        state,
+        rhs,
+        H,
+        dt,
+        tol,
+        max_steps,
+        *args,
+        integrator=integrator,
+        retract_every=retract_every,
+        retract_fn=retract_fn,
+    )
 
 
 def _hamiltonian_flow(t, state, args):
@@ -120,7 +182,13 @@ class _Driver[S]:
         )
 
     def trajectory[O](
-        self, n_iter: int, observe: Callable[[S, object, S], O], *, stride: int = 1
+        self,
+        n_iter: int,
+        observe: Callable[[S, object, S], O],
+        *,
+        stride: int = 1,
+        retract_every: int = 0,
+        retract_fn=None,
     ) -> tuple[S, O]:
         """Return the last state and a PyTree of observables at steps 0, stride, …, n_iter.
 
@@ -145,6 +213,8 @@ class _Driver[S]:
             observe,
             *self._args(),
             integrator=self.integrator,
+            retract_every=retract_every,
+            retract_fn=retract_fn,
         )
 
     def diffeqsolve(self, solver, *, t1, **options):
