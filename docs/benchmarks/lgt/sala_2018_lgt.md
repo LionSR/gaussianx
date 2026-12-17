@@ -8,6 +8,27 @@
 
 In 1+1 dimensions with open boundary conditions, Gauss's law eliminates the gauge links in favor of long-range density-density and color-charge-color-charge interactions acting solely on staggered Kogut–Susskind fermions. gaussianx treats the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states and the $\mathrm{SU}(2)$ theory with two external static charges via parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$. Ground states are computed with Riemannian Barzilai–Borwein descent using unitary Cayley retractions and positive-semidefinite Gauss-law electric kernels (`obc` and reflection-symmetric `neutral_sym`), while real-time string breaking is integrated with fourth-order Runge–Kutta dynamics and a division-free LU+SVD hybrid parity evaluator.
 
+## Coverage Ledger
+
+### arXiv:1805.05190 (Phys. Rev. D 98, 034505) — 6/6 numerical figures, 1/1 table
+
+| Published item | Type | Status | Benchmark section |
+|---|---|---|---|
+| Table I | Numerical ($\mathrm{SU}(2)$ vacuum energies) | Reproduced (6/6 rows) | [Table I](#table-i-mathrmsu2-interacting-vacuum-energies-n-40-varepsilon-1) |
+| Fig. 1(a–c) | Numerical ($\mathrm{U}(1)$ static potential & partial breaking) | Reproduced (1-to-1) | [Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking) |
+| Fig. 2(a–c) | Numerical ($\mathrm{U}(1)$ static-string dynamics) | Reproduced (1-to-1) | [Figure 2](#figure-2-mathrmu1-real-time-evolution-of-a-static-electric-flux-string) |
+| Fig. 3(a–f) | Numerical ($\mathrm{U}(1)$ free-string dynamics) | Reproduced (1-to-1) | [Figure 3](#figure-3-mathrmu1-real-time-evolution-of-a-free-electric-flux-string) |
+| Fig. 4(a–l) | Numerical ($\mathrm{SU}(2)$ static potential, flux, $C_2$) | Reproduced (1-to-1) | [Figure 4](#figure-4-mathrmsu2-static-potential-color-flux-and-charge-correlations) |
+| Fig. 5(a, b) | Numerical ($\mathrm{SU}(2)$ static–dynamical correlations) | Reproduced (1-to-1) | [Figure 5](#figure-5-mathrmsu2-staticdynamical-screening-correlations) |
+| Fig. 6(a–f) | Numerical ($\mathrm{SU}(2)$ real-time string breaking) | Reproduced (1-to-1) | [Figure 6](#figure-6-mathrmsu2-real-time-color-flux-string-breaking) |
+
+### arXiv:1811.04899 (PoS LATTICE2018) — 2/2 numerical figures, 0 tables
+
+| Published item | Type | Status | Benchmark section |
+|---|---|---|---|
+| Fig. 1(a–d) | Numerical ($\mathrm{U}(1)$ static potential & free-string dynamics) | Reproduced (1-to-1) | [arXiv:1811.04899 Figure 1](#arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics) |
+| Fig. 2(a, c, d) | Numerical ($\mathrm{SU}(2)$ static potential & real-time breaking) | Reproduced (1-to-1) | [arXiv:1811.04899 Figure 2](#arxiv181104899-figure-2-mathrmsu2-static-potential-and-real-time-string-breaking) |
+
 ## Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
 
 All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/abs/1805.05190) match the published four-digit Gaussian energies, with gaussianx converging $4\times 10^{-5}$ to $1.5\times 10^{-4}$ lower (residual $\le 1.8\times 10^{-6}$). Starting from general paired Gaussian states confirms that pairing amplitudes decay to $|F| < 10^{-9}$ in every row.
@@ -51,16 +72,15 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 
-## Figures 2 & 3 — $\mathrm{U}(1)$ Real-Time Electric Flux Evolution
+## Figure 2 — $\mathrm{U}(1)$ Real-Time Evolution of a Static Electric-Flux String
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1805.05190 Figs. 2 &amp; 3</div>
+<div class="fig-pane-label">Published — arXiv:1805.05190 Fig. 2</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 2](../../assets/benchmarks/sala_2018_lgt/orig_fig2.webp)](../../assets/benchmarks/sala_2018_lgt/orig_fig2.webp)
-[![Published Fig. 3](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)
 
 </div>
 </div>
@@ -68,7 +88,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 <div class="fig-pane-label repro">gaussianx — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![gaussianx Figs. 2 and 3](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)
+[![gaussianx Fig. 2](../../assets/benchmarks/sala_2018_lgt/repro_fig2_u1_static.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig2_u1_static.webp)
 
 </div>
 </div>
@@ -77,9 +97,37 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 2):** Evolution of the electric flux distribution $\langle L_n \rangle$ for an initial static string of length $L/a = 19$ and $Q/g = 1$ imposed on top of the interacting vacuum. (a) The non-interacting case $m = g = 0$. (b) The appearance of string and anti-string configurations for $m = 0.1$, $g = 1$. (c) The strong coupling limit $m = 3$, $g = 3.5$.
 
+**gaussianx reproduction & limits:** Integrated at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$ with static external charges placed on sites $n_1 = 40, n_2 = 59$ over the interacting vacuum. Reproduces the stationary flux profile at $m = g = 0$ (panel a), damped string/anti-string Schwinger oscillations at $m = 0.1, g = 1$ (panel b), and persistent confinement at $m = 3, g = 3.5$ (panel c), with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$.
+
+</div>
+</div>
+
+## Figure 3 — $\mathrm{U}(1)$ Real-Time Evolution of a Free Electric-Flux String
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1805.05190 Fig. 3</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published Fig. 3](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)](../../assets/benchmarks/sala_2018_lgt/orig_fig3.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 3](../../assets/benchmarks/sala_2018_lgt/repro_fig3_u1_free.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig3_u1_free.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
 **Original caption (arXiv:1805.05190 Fig. 3):** Evolution of the electric flux distribution $\langle L_n \rangle$ for an initial free string of length $L/a = 19$ and $Q/g = 1$; the columns correspond to $m = g = 0$ (first column), $m = 0.1$, $g = 1$ (second column), and $m = 3$, $g = 3.5$ (third column). Panels (a)–(c) show the evolution of a string imposed on top of the interacting vacuum, where no waves are coming from the boundaries. Panels (d)–(f) show the evolution of the string imposed on top of the bare vacuum, leading to waves propagating from the boundaries and destructively interfering with the propagating string. The parameter regime $m = g = 0$ used in panels (a) and (d) can be exactly solved with the Gaussian ansatz. Moreover, panels (b) and (e) show the Schwinger mechanism.
 
-**gaussianx reproduction & limits:** All nine trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, constructing the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$ via exact rank-1 Slater projector updates. The evolution reproduces light-cone propagation at $m = g = 0$, damped string-breaking oscillations at $(0.1, 1)$, and persistent flux confinement at $(3, 3.5)$. In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ against the printed $1.35$ near $t \approx 1$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all nine runs. The companion proceedings arXiv:1811.04899 Fig. 1(c) misprints $g = 0.1$ instead of $g = 1$ (and prints $g = g_0^2 a$ instead of $g^2 = g_0^2 a$).
+**gaussianx reproduction & limits:** All six trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, constructing the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$ via exact rank-1 Slater projector updates. Reproduces light-cone propagation at $m = g = 0$ (a, d), damped string-breaking Schwinger oscillations at $(0.1, 1)$ (b, e), and persistent flux confinement at $(3, 3.5)$ (c, f). In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ against the printed $1.35$ near $t \approx 1$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all six runs. The companion proceedings arXiv:1811.04899 Fig. 1(c) misprints $g = 0.1$ instead of $g = 1$ (and prints $g = g_0^2 a$ instead of $g^2 = g_0^2 a$).
 
 </div>
 </div>
@@ -170,6 +218,72 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 **Original caption (arXiv:1805.05190 Fig. 6):** Evolution of a color-flux string for an initial spin-singlet state between the static charges. Panels (a)–(c) show the evolution of the flux profile, panels (d)–(f) the evolution of the correlation function $C_2(t)$. The different columns correspond to the parameters $m = 0.5$, $g = 1$, $L/a = 25$ (first column), $m = 0.75$, $g = 1.5$, $L/a = 25$ (second column) and $m = 0.75$, $g = 1.5$, $L/a = 15$ (third column).
 
 **gaussianx reproduction & limits:** Integrated at full system size $N = 100$, $\varepsilon = 1$, $t\varepsilon \in [0, 30]$ using the reflection-symmetric positive-semidefinite kernel `neutral_sym`, which preserves exact spatial reflection symmetry across the string while the division-free LU+SVD parity path remains smooth across singular $\langle P_c \rangle = 0$ surfaces. String-breaking times where $C_2(t)$ rises above $-0.1$ occur at $t_{\mathrm{SB}} = 5.30, 9.30, 2.90$ against the printed $\approx 5, 9, 3$, and panel (d) reproduces the revival dip at $t\varepsilon = 11.0$ to $C_2 = -0.130$ (printed $\approx -0.14$ at $t \approx 11$).
+
+</div>
+</div>
+
+## arXiv:1811.04899 Figure 1 — $\mathrm{U}(1)$ Static Potential, Partial Breaking, and Flux Dynamics
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1811.04899 Fig. 1</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published 1811.04899 Fig. 1](../../assets/benchmarks/sala_2018_lgt/orig_1811_fig1.webp)](../../assets/benchmarks/sala_2018_lgt/orig_1811_fig1.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx 1811.04899 Fig. 1](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig1.webp)](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig1.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1811.04899 Fig. 1):** (a) Static potential for integer external charges $q/g = 1$, $1/(ag_0)^2 = 100$ and various masses. (b) Static potential for various noninteger external charges $1/(ag_0)^2 = 100$ and $m/g = 1$. The solid lines represent the results from our variational ansatz, the black crosses the results from the MPS calculation from Ref. [18]. (c) Evolution of the electric flux distribution $\langle L_n \rangle$ for a string of length $L/a = 19$ imposed on top of the interacting vacuum with $Q/g = 1$, $m = 0.1$ and $g = 0.1$. (d) Same evolution as in (c), but with the string imposed on the strong-coupling vacuum.
+
+**gaussianx reproduction & limits:** Standalone 1-to-1 layout (`benchmarks/lgt/reproduce_1811.py`) combining the massive $\mathrm{U}(1)$ static potential ($x = 100, m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$), partial string breaking ($x = 100, m/g = 1, q/g \in \{1.75, 2.5, 3.25\}$), and $N = 100$ real-time free-string evolutions on the interacting and bare strong-coupling vacua ($L/a = 19, Q/g = 1, m = 0.1, g = 1$). All plateaus, screening kinks, Schwinger oscillation periods, and boundary-wave interference patterns agree quantitatively with the published panels; MPS reference crosses from Buyens et al. are not recomputed.
+
+!!! warning "Reproducibility Protocol — Source Erratum"
+    The printed caption of arXiv:1811.04899 Fig. 1(c) states $g = 0.1$ (and the text writes $g = g_0^2 a$ instead of $g^2 = g_0^2 a$). The actual plotted panels (c) and (d) correspond to $m = 0.1, g = 1$, identical to arXiv:1805.05190 Fig. 3(b, e); gaussianx plots $m = 0.1, g = 1$.
+
+</div>
+</div>
+
+## arXiv:1811.04899 Figure 2 — $\mathrm{SU}(2)$ Static Potential and Real-Time String Breaking
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1811.04899 Fig. 2</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published 1811.04899 Fig. 2](../../assets/benchmarks/sala_2018_lgt/orig_1811_fig2.webp)](../../assets/benchmarks/sala_2018_lgt/orig_1811_fig2.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx 1811.04899 Fig. 2](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig2.webp)](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig2.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1811.04899 Fig. 2):** (a) Static potential for $\varepsilon = 1$, $m = 0.5$, $g = 1$ in the sectors $s_1 = s_2 = -1$ (blue asterisks) and $-s_1 = s_2 = -1$ (red triangles) as well as the MPS results (black circles). The right $y$-axis shows the expectation values for $s_1$ (green squares) and $s_2$ (magenta crosses) computed from the MPS ground state. Inset: Correlation function for the global ground state. (c) Spatially resolved color-flux profile as a function of time for a string between static external charges with length $L/a = 25$ and $m = 0.75$, $g = 1.5$. (d) Corresponding correlation function between the external charges.
+
+**gaussianx reproduction & limits:** Standalone 1-to-1 layout (`benchmarks/lgt/reproduce_1811.py`). Panel (a) reproduces the $N = 40$ static potential ($V_{\mathrm{plat}} = 2.7609$, sharp breaking at $L_c/a = 8$), the exact even/odd parity-sector alternation of $s_1 \in \{\pm 1\}$ for $L/a \ge 8$ (plotted from the variational ground-state sector signs), and the $C_2(L)$ inset jumping from $-0.6722$ at $L/a = 7$ to $-0.00022$ at $L/a = 8$. Panels (c) and (d) reproduce the $N = 100, m = 0.75, g = 1.5, L/a = 25$ color-flux string breaking ($t_{\mathrm{SB}} = 9.30$ vs. printed $\approx 9$). MPS reference circles are not recomputed.
+
+!!! warning "Reproducibility Protocol — Source Erratum"
+    The printed caption of arXiv:1811.04899 Fig. 2(a) misprints $m = 0.5, g = 1$ (and omits panel label `(b)`, jumping from `(a)` to `(c)` and `(d)`). The plotted static potential plateau at $V_q/\varepsilon \approx 2.76$, the sharp breaking transition at $L/a = 8$, the discontinuous $C_2(L)$ jump in the inset, and the alternating $s_1$ signs match $m = 1, g = 1$ (arXiv:1805.05190 Fig. 4(a, j)), whereas $m = 0.5, g = 1$ has a lower plateau at $1.863$ and a smooth crossover across $L/a = 4\text{--}7$. gaussianx plots the matching $m = 1, g = 1$ dataset in panel (a).
 
 </div>
 </div>

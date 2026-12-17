@@ -4,7 +4,18 @@
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Approach for Many-Body Systems at Finite Temperature*, Phys. Rev. Lett. **125**, 180602 (2020), [arXiv:1912.11907](https://arxiv.org/abs/1912.11907).
 
 **gaussianx modules:** `gaussianx.models.holstein.two_sublattice`, `gaussianx.models.holstein.sublattice`, `gaussianx.models.holstein.branch`, `gaussianx.observable.coexistence`, `gaussianx.observable.response`, `gaussianx.dynamics` · **Benchmark scripts:** [benchmarks/coexistence](https://github.com/LionSR/gaussianx/tree/main/benchmarks/coexistence), [benchmarks/shi_bcs](https://github.com/LionSR/gaussianx/tree/main/benchmarks/shi_bcs), [benchmarks/temperature](https://github.com/LionSR/gaussianx/tree/main/benchmarks/temperature), [benchmarks/domains](https://github.com/LionSR/gaussianx/tree/main/benchmarks/domains), [benchmarks/response](https://github.com/LionSR/gaussianx/tree/main/benchmarks/response)
+
+**Coverage (`arXiv:1912.11907`):** **3 / 3** numerical figures (5 dedicated 1-to-1 panel cards covering Figs. 1(a,b), 2, 3(a–d)) · **0** numerical tables · **0** schematics · **0** substantive discrepancies.
 </div>
+
+??? info "Figure & Table Coverage Ledger — arXiv:1912.11907 (3 / 3 numerical figures reproduced)"
+
+    | Item | Description | Status |
+    |---|---|---|
+    | Fig. 1(a) | Finite-temperature 2D Holstein phase diagram ($\omega_b/t = 10$, $50\times 50$) | Reproduced (1-to-1) |
+    | Fig. 1(b) | Free-energy branches & first-order SC–CDW coexistence | Reproduced (1-to-1) |
+    | Fig. 2 | Half-filled $50\times 50$ attractive Hubbard ($U/t = -2$) BCS transition & $\Delta(T)$ | Reproduced (1-to-1) |
+    | Fig. 3(a–d) | Real-space domain-wall coexistence & temperature response susceptibilities | Reproduced (1-to-1) |
 
 This benchmark reproduces the fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) for two systems on periodic square lattices: the half-filled attractive Hubbard model at interaction $U/t = -2$ ($50 \times 50$ sites) and the finite-temperature spinful Holstein model at phonon frequency $\omega_b/t = 10$ ($50 \times 50$ two-sublattice Bloch states and $8 \times 8$ to $32 \times 32$ unrestricted real-space states). All comparisons check digitized vector curves from the arXiv source figures (`fig0.pdf`, `fig1.pdf`, `fig2.pdf`, corresponding to Figs. 1, 2, and 3 in the published Letter) against converged gaussianx roots and real-space fixed points.
 

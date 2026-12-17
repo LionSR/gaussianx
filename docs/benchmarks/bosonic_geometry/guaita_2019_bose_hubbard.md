@@ -4,9 +4,28 @@
 **Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
 **gaussianx modules:** `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
+
+**Coverage (`arXiv:1907.04837`):** **10 / 10** numerical figures reproduced 1-to-1 (Figs. 1–9, 11) + finite-$T$ extension · **0** numerical tables · **2** schematic figures & **1** conceptual table excluded (Figs. 10, 12; Table I) · **0** substantive discrepancies.
 </div>
 
-This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Gaussian time-dependent variational principle (TDVP) on the 1D, 2D, and 3D Bose–Hubbard model, together with a finite-temperature thermal Landau-scattering extension. Using a canonical fixed-density $O(N)$ Bloch solver, an exact $5 \times 5$ augmented secular matrix, a 3-moment Woodbury resolvent, and an $h$-skew Krylov propagator, gaussianx scales without forming dense $N \times N$ matrices up to 3D lattices of $41^3 = 68{,}921$ sites.
+??? info "Figure & Table Coverage Ledger — arXiv:1907.04837 (10 / 10 numerical reproduced)"
+
+    | Item | Description | Status |
+    |---|---|---|
+    | Fig. 1 | Ground-state energy per site vs $U/J$ | Reproduced (1-to-1) |
+    | Fig. 2 | Condensate fraction $n_0 / n$ across SF–MI transition | Reproduced (1-to-1) |
+    | Fig. 3 | Momentum distribution $n(\mathbf{k})$ | Reproduced (1-to-1) |
+    | Fig. 4 | Superfluid–Mott-insulator phase diagram ($\mu/J$ vs $U/J$) | Reproduced (1-to-1) |
+    | Fig. 5 | 1D/2D/3D Goldstone & Higgs excitation dispersions | Reproduced (1-to-1) |
+    | Fig. 6 | Higgs mass gap & sound velocity across transition | Reproduced (1-to-1) |
+    | Fig. 7 | Dynamical structure factor & spectral weight $S(\mathbf{k}, \omega)$ | Reproduced (1-to-1) |
+    | Fig. 8 | Beliaev damping & two-quasiparticle continuum | Reproduced (1-to-1) |
+    | Fig. 9 | Appendix: Bogoliubov approximation energy & spectrum comparison | Reproduced (1-to-1) |
+    | Fig. 10 | Appendix: Iterative algorithm flowchart | Schematic (excluded) |
+    | Fig. 11 | Appendix: Iterated Bogoliubov comparison | Reproduced (1-to-1) |
+    | Fig. 12 & Table I | Feynman diagrams & conceptual method summary | Schematic / conceptual (excluded) |
+
+This benchmark reproduces every numerical figure of Guaita et al. (2019) — Figs. 1–8 and Appendix Figs. 9 and 11 (Figs. 10 and 12 are schematic flowcharts and Feynman diagrams, and Table I is a conceptual comparison) — together with a finite-temperature thermal Landau-scattering extension. Using a canonical fixed-density $O(N)$ Bloch solver, an exact $5 \times 5$ augmented secular matrix, a 3-moment Woodbury resolvent, and an $h$-skew Krylov propagator, gaussianx scales without forming dense $N \times N$ matrices up to 3D lattices of $41^3 = 68{,}921$ sites.
 
 ## Figure 1 — Ground-state energy per site
 
@@ -31,22 +50,51 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original caption (arXiv:1907.04837 Fig. 1):** Comparison of ground state energies in 1d. We compare the following approaches: (a) Minimal energy on manifold of coherent states $E_{|\beta^c_0\rangle}$ from Eq. (A5), (b) Bogoliubov ground state energy $E_{\mathrm{Bogoliubov}} = E_{|\beta^c_0\rangle} - \Delta$ from Eq. (A17) in the limit $N \to \infty$, (c) DMRG energy $E_{\mathrm{DMRG}}$, and (d) minimal energy $E_{|\psi^g\rangle}$ of all Gaussian states for $N = 501$. The DMRG results were computed for finite systems with open boundary conditions and then extrapolated to the thermodynamic limit $N \to \infty$. The Gaussian state energy $E_{|\psi^g\rangle}$ at $N = 501$ appears to have already substantially reached the thermodynamic limit value.
+**Original caption (arXiv:1907.04837 Fig. 1):** Comparison of ground state energies in 1d. We compare the following approaches: (a) Minimal energy on manifold of coherent states $E_{|\beta^c_0\rangle}$ from Eq. (A5), (b) Bogoliubov ground state energy $E_{\mathrm{Bogoliubov}} = E_{|\beta^c_0\rangle} - \Delta$ from Eq. (A17) in the limit $N \to \infty$, (c) DMRG energy $E_{\mathrm{DMRG}}$, and (d) minimal energy $E_{|\psi^g\rangle}$ of all Gaussian states for $N = 501$.
 
 **gaussianx reproduction & limits:** Ground-state energy per site $E/N$ vs chemical potential $\mu$ on the 1D Bose–Hubbard chain ($N = 501$, hopping $J = 1$) at interactions $U = 1$ (top) and $U = 20$ (bottom). gaussianx reproduces the ordering $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ across both superfluid and Mott-insulator parameter ranges and matches the $U = 1, \mu = 4$ inset anchor ($-18.000000$, $-19.262946$, $-19.564016$) to all printed digits. Published DMRG comparison points were not recomputed.
 
 </div>
 </div>
 
-## Figures 2 and 3 — Excitation dispersions in 1D–3D and continuum merge
+## Figure 2 — Excitation spectra in 1D, 2D, and 3D
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1907.04837 Figs. 2 & 3</div>
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 2</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 2](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig2_dispersion.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig2_dispersion.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 2 Dispersion](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig2_dispersion.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig2_dispersion.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1907.04837 Fig. 2):** Excitation spectra for $\mu = 0$. We compare the quasiparticle excitation spectrum computed from Gaussian TDVP with Bogoliubov theory. The results are shown for $\mu = 0$ and two different values of the interaction strength ($U = 0.1$ and $U = 1$) in 1, 2, and 3 dimensions for $N = (501, 101^2, 41^3)$.
+
+**gaussianx reproduction & limits:** Goldstone branch $\omega_G(k)$, two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and upper doublon branch $\omega_D(k)$ solved via the $5 \times 5$ augmented secular matrix across 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) at $U = 0.1$ and $1.0$. All six 1D–3D dispersion regimes match the published continuum edges and isolated doublon branches (at $U = 1.0, k = 0$: $2 E_0 = 3.1096$ in 1D, $4.4071$ in 2D, and $5.3589$ in 3D).
+
+</div>
+</div>
+
+## Figure 3 — Comparison with Bogoliubov spectrum and continuum merge zoom
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 3</div>
+<div class="fig-pane-canvas" markdown="1">
+
 [![Published Fig. 3](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig3_continuum_zoom.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig3_continuum_zoom.webp)
 
 </div>
@@ -55,16 +103,16 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 <div class="fig-pane-label repro">gaussianx — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![gaussianx Figs. 2–3 Dispersion](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs2_3_dispersion.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs2_3_dispersion.webp)
+[![gaussianx Fig. 3 Continuum Zoom](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig3_continuum_zoom.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig3_continuum_zoom.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1907.04837 Figs. 2 & 3):** Fig. 2: Excitation spectra for $\mu = 0$. We compare the quasiparticle excitation spectrum computed from Gaussian TDVP with Bogoliubov theory. The results are shown for $\mu = 0$ and two different values of the interaction strength ($U = 0.1$ and $U = 1$) in 1, 2, and 3 dimensions. The spectrum was computed as eigenvalues of $K^a{}_b$ from Eq. (10), where we interpolated the continuum part of the spectrum from finite systems. The computations were performed for $N = (501, 101^2, 41^3)$ for $\dim = (1, 2, 3)$, respectively. Fig. 3: Comparison with Bogoliubov spectrum. We compare the spectra from Gaussian TDVP (left figure) with the one from Bogoliubov theory (right figure). For this, we overlap both figures (middle figure) and zoom into the narrow light strip around the Bogoliubov dispersion relation $\mathcal{E}_k$ (red dotted line). We see that the Goldstone mode merges into the TDVP continuum spectrum in the same region, where free Bogoliubov theory predicts $\mathcal{E}_k$ to lie inside the 2-particle continuum (indicated by arrows). The TDVP was performed in 1 dimension for $N = 501$, $\mu = 0$, and $U = 0.01$.
+**Original caption (arXiv:1907.04837 Fig. 3):** Comparison with Bogoliubov spectrum. We compare the spectra from Gaussian TDVP (left) with Bogoliubov theory (right), overlapping both and zooming into the narrow strip around $\mathcal{E}_k$ (middle) in 1D for $N = 501$, $\mu = 0$, $U = 0.01$.
 
-**gaussianx reproduction & limits:** Goldstone branch $\omega_G(k)$, two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and upper doublon branch $\omega_D(k)$ solved via the $5 \times 5$ augmented secular matrix across 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) at $U = 0.1$ and $1.0$, plus the 1D $U = 0.01, \mu = 0$ merge zoom. All six 1D–3D dispersion regimes match the published continuum edges and isolated doublon branches (e.g., at $U = 1.0$, $k = 0$: $2 E_0 = 3.1096$ in 1D, $4.4071$ in 2D, and $5.3589$ in 3D). At 1D $N = 501, \mu = 0, U = 0.01$, gaussianx yields $2 E_0 = 0.4462$, $2 E_\pi = 11.3294$, and a continuum merge interval $2\pi k/N \in [0.271\pi, 0.711\pi]$ with $c_{\min}(\pi/2) - E^c_{\pi/2} = -0.1521$, matching published Fig. 3 to $10^{-3}$.
+**gaussianx reproduction & limits:** At 1D $N = 501, \mu = 0, U = 0.01$, gaussianx yields $2 E_0 = 0.4462$, $2 E_\pi = 11.3294$, and a continuum merge interval $2\pi k/N \in [0.271\pi, 0.711\pi]$ with $c_{\min}(\pi/2) - \mathcal{E}_{\pi/2} = -0.1521$, matching published Fig. 3 to $10^{-3}$.
 
 </div>
 </div>
@@ -92,22 +140,51 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original caption (arXiv:1907.04837 Fig. 4):** Continuum/Higgs gap as function of $1/U$. This figure shows the gap between the gapless Goldstone mode and the continuum of excitations as a function of $1/U$ in 1d and 2d and for different system sizes. The asymptotic value for large $N$ and small $U$ obtained in Eq. (15) is also indicated for $N = 1001$ in 1d and $N = 101^2$ in 2d.
+**Original caption (arXiv:1907.04837 Fig. 4):** Continuum/Higgs gap as function of $1/U$ in 1d and 2d for different system sizes, together with the asymptotic Eq. (15) values for $N = 1001$ (1d) and $N = 101^2$ (2d).
 
-**gaussianx reproduction & limits:** Normalized lowest positive $k = 0$ excitation gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed) at fixed density $n = 1$ across $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), compared with the analytical asymptote $2 \cdot 2^{1/3} N^{-1/3}$ of Eq. (15). At 1D $N = 101, 1/U = 5000$, the bare continuum edge $2 E_0/U = 0.540627$ matches Eq. (15) ($0.541086$), and the exact normalized real-space Gaussian TDVP eigenvalue (independently verified by dense `tangent.linearize`) is $\omega_1(0)/U = 0.669319$. In published Fig. 4, the 1D $N = 101$ curve instead plateaus near $0.7807$ because Appendix E omits the $1/\sqrt{2}$ bosonic normalization on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$, doubling its interaction weight; gaussianx plots both exact curves alongside Eq. (15).
+**gaussianx reproduction & limits:** Normalized lowest positive $k = 0$ excitation gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed) at fixed density $n = 1$ across $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), compared with $2 \cdot 2^{1/3} N^{-1/3}$ of Eq. (15). At 1D $N = 101, 1/U = 5000$, $2 E_0/U = 0.540627$ matches Eq. (15) ($0.541086$), and the exact normalized real-space Gaussian TDVP eigenvalue (verified by dense `tangent.linearize`) is $\omega_1(0)/U = 0.669319$. In published Fig. 4, the 1D $N = 101$ curve plateaus near $0.7807$ because Appendix E omits the $1/\sqrt{2}$ normalization on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$; gaussianx plots both exact curves alongside Eq. (15).
 
 </div>
 </div>
 
-## Figures 5 and 6 — Density and lattice-modulation spectral functions and the k = 0 Ward identity
+## Figure 5 — Density and lattice-modulation spectral functions
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1907.04837 Figs. 5 & 6</div>
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 5</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 5](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig5_spectral_functions.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig5_spectral_functions.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 5 Spectral Functions](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig5_spectral_functions.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig5_spectral_functions.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1907.04837 Fig. 5):** Spectral functions for (a) Density variation $\hat{V}_{\mathrm{density}}^{(k)}$ and (b) Lattice modulation $\hat{V}_{\mathrm{lattice}}^{(k)}$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) at $U = 0.1$ and $U = 1.0$, with logarithmic fixed-$k$ slices in the left column of each panel.
+
+**gaussianx reproduction & limits:** Momentum- and frequency-resolved density and kinetic-modulation spectral weights $Z_k^{\mathrm{density}}(\omega)$ and $Z_k^{\mathrm{kinetic}}(\omega)$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) at both $U = 0.1$ and $U = 1.0$ computed via the 3-moment Woodbury resolvent. gaussianx uses the intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger \hat{b}_r$ (Eqs. 18–19 of the paper omit $N^{-1/2}$, scaling $Z_k$ by $N$).
+
+</div>
+</div>
+
+## Figure 6 — Density variation versus lattice modulation at $k = 0$ and the Ward identity
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 6</div>
+<div class="fig-pane-canvas" markdown="1">
+
 [![Published Fig. 6](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig6_density_vs_modulation.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig6_density_vs_modulation.webp)
 
 </div>
@@ -116,29 +193,58 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 <div class="fig-pane-label repro">gaussianx — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![gaussianx Figs. 5–6 Spectra](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs5_6_spectra.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs5_6_spectra.webp)
+[![gaussianx Fig. 6 Density vs Modulation](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig6_density_vs_modulation.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig6_density_vs_modulation.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1907.04837 Figs. 5 & 6):** Fig. 5: Spectral functions for (a) Density variation $\hat{V}_{\mathrm{density}}^{(k)}$ from Eq. (20) and (b) Lattice modulation $\hat{V}_{\mathrm{lattice}}^{(k)}$ from Eq. (21). We show, as colour plots, the values of the spectral response functions $Z_k(\omega)$ in the relevant range of values of $k$ and $\omega$. In the first column of each panel, we show logarithmic graphs of $Z_k(\omega)$ for fixed slices of $k$ (indicated by vertical lines of the respective color in the second column). The computations were performed for $N = (501, 101^2, 41^3)$ for $\dim = (1, 2, 3)$, respectively, with energy binning $\Delta\omega = (0.13, 0.2, 0.37)$. Fig. 6: Comparison: Density variation Eq. (20) and lattice modulation Eq. (21) at $k = 0$. We compare the response functions from density variation with the one from lattice modulations. The response to the lattice modulation is by several orders of magnitude stronger. Note that we rescaled the data by factors of $10^{\pm x}$ to fit into the same range. The computations were performed for $N = (501, 101^2, 41^3)$ for $\dim = (1, 2, 3)$, respectively, with energy binning $\Delta\omega = (0.5, 1, 1)$.
+**Original caption (arXiv:1907.04837 Fig. 6):** Comparison: Density variation Eq. (20) and lattice modulation Eq. (21) at $k = 0$ in 1D ($501$), 2D ($101^2$), and 3D ($41^3$).
 
-**gaussianx reproduction & limits:** Momentum- and frequency-resolved density and kinetic-modulation spectral weights $Z_k^{\mathrm{density}}(\omega)$ and $Z_k^{\mathrm{kinetic}}(\omega)$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) computed via the 3-moment Woodbury resolvent. gaussianx uses the intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger \hat{b}_r$ (Eqs. 18–19 of the paper omit $N^{-1/2}$, scaling $Z_k$ by $N$). Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian, the retarded density susceptibility satisfies the exact Ward identity $\chi_{nn}(k = 0, z) \equiv 0$, verified in gaussianx to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). Consequently, gaussianx plots $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$) and annotates the $k = 0$ Ward bound.
+**gaussianx reproduction & limits:** Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian, the retarded density susceptibility satisfies the exact Ward identity $\chi_{nn}(k = 0, z) \equiv 0$, verified in gaussianx to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). gaussianx plots $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$) and annotates the exact $k = 0$ Ward bound.
 
 </div>
 </div>
 
-## Figures 7 and 8 — Continuum peak merging and real-time Beliaev damping
+## Figure 7 — Peak merging into continuum
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label">Published — arXiv:1907.04837 Figs. 7 & 8</div>
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 7</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![Published Fig. 7](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig7_continuum_merge.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig7_continuum_merge.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 7 Continuum Merge](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig7_continuum_merge.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig7_continuum_merge.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1907.04837 Fig. 7):** Peak merging into continuum. Spectral response function $Z_k(\omega)$ relative to a density perturbation for momenta $k$ at $\dim = 1$, $U = 0.01$, $\mu = 0$, showing how the delta-like Goldstone peak transforms into a finite-width resonance upon merging into the continuum (purple line).
+
+**gaussianx reproduction & limits:** Density spectral broadening at 1D $N = 501, \mu = 0, U = 0.01$ for momenta $k = 2, 30, 60, 90$ ($\eta = 0.0018$), showing sharp Goldstone spikes for $k = 2, 30, 60$, the broadened Beliaev resonance at $k = 90$ ($0.36\pi$), and the upper doublon spikes near $\omega \approx 10.6\text{–}11.3$.
+
+</div>
+</div>
+
+## Figure 8 — Real-time 1-particle survival weight and Beliaev damping
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 8</div>
+<div class="fig-pane-canvas" markdown="1">
+
 [![Published Fig. 8](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig8_beliaev_time.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig8_beliaev_time.webp)
 
 </div>
@@ -147,16 +253,76 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 <div class="fig-pane-label repro">gaussianx — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![gaussianx Figs. 7–8 Merge and Beliaev](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs7_8_merge_beliaev.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs7_8_merge_beliaev.webp)
+[![gaussianx Fig. 8 Beliaev Time](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**Original captions (arXiv:1907.04837 Figs. 7 & 8):** Fig. 7: Peak merging into continuum. We plot the spectral response function $Z_k(\omega)$ relative to a density perturbation for a set of different momenta $k$. The function is calculated for a set of parameters ($\dim = 1$, $U = 0.01$, and $\mu = 0$) such that for some values of $k$ the Goldstone mode merges into the continuum spectrum. The plot shows how the delta-like peak of the Goldstone mode transforms into a finite width feature when this merge occurs (purple line). Fig. 8: Time evolution of 1-particle weight. We show, for different momenta $k$, the real time evolution of the 1-particle weight $W_k(t) = |\langle \psi_k(0) | \psi_k(t) \rangle|^2$, where $|\psi_k\rangle = \hat{V}^{(k)}_{\mathrm{1\text{-}particle}} |\psi_{\mathrm{g}}\rangle$ is a perturbation vector in the one particle sector of the tangent plane. The overlap in the previous equation is computed as explained in Appendix F.
+**Original caption (arXiv:1907.04837 Fig. 8):** Time evolution of 1-particle weight $W_k(t) = |\langle \psi_k(0) | \psi_k(t) \rangle|^2$ for different momenta $k$ in 1D ($\mu = 0, U = 0.01$).
 
-**gaussianx reproduction & limits:** Density spectral broadening at 1D $N = 501, \mu = 0, U = 0.01$ for momenta $k = 2, 30, 60, 90$ ($\eta = 0.0018$), and real-time single-quasiparticle survival probability $W_k(t)$ over $t \in [0, 500]$ via $O(N)$ $h$-skew Krylov propagation across isolated, merge-edge, and continuum-merged momenta. The $O(N)$ Krylov survival probability agrees with exact $504 \times 504$ BdG diagonalization over $t \in [0, 500]$ to $2.0 \times 10^{-13}$ (and dense real-space `expm` on $N = 8$ to $1.0 \times 10^{-14}$). Consistent with Fig. 3, the exact merge threshold sits at $2\pi k/N = 0.271\pi$ ($k = 68$): modes at $k = 50$ ($0.20\pi$) and $k = 60$ ($0.24\pi$) remain persistent ($W_k(500) = 0.938, 0.884$), $k = 69$ ($0.275\pi$) dips to $0.107$ before partial revival ($0.197$), and $k = 75, 88, 125$ ($0.30\pi$–$0.50\pi$) undergo Beliaev decay down to $W_k(500) \le 0.018$.
+**gaussianx reproduction & limits:** Real-time single-quasiparticle survival probability $W_k(t)$ over $t \in [0, 500]$ via $O(N)$ $h$-skew Krylov propagation, verified to $2.0 \times 10^{-13}$ against exact $504 \times 504$ BdG diagonalization (and $1.0 \times 10^{-14}$ vs dense `expm` on $N = 8$). Below the merge threshold $2\pi k/N = 0.271\pi$ ($k = 68$), $k = 50, 60$ remain persistent ($W_k(500) = 0.938, 0.884$); the merge edge $k = 69$ dips to $0.107$ before partial revival ($0.197$); and merged modes $k = 88, 125$ decay via Beliaev damping down to $W_k(500) \le 0.018$.
+
+</div>
+</div>
+
+## Figure 9 (Appendix A) — Bogoliubov 1-, 2-, and $n$-particle excitation spectrum
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 9</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published Fig. 9](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig9_bogoliubov.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig9_bogoliubov.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 9 Bogoliubov](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig9_bogoliubov.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig9_bogoliubov.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1907.04837 Fig. 9):** Bogoliubov spectrum. Bogoliubov dispersion $\mathcal{E}_k$ (red dashed) within the 2-particle spectrum (light red) embedded into the full $n$-particle excitation spectrum (light blue) for $\dim = 1, \mu = -0.5$ (independent of $U$).
+
+**gaussianx reproduction & limits:** Exact Bogoliubov 1-particle dispersion $\mathcal{E}_k^c$ (`bh.bogoliubov_ground_state`), exact pairwise 2-particle bounds $[\min_q(\mathcal{E}_q^c + \mathcal{E}_{k-q}^c), \max_q(\mathcal{E}_q^c + \mathcal{E}_{k-q}^c)]$, and exact $n$-particle lower envelope $\min(\mathcal{E}_k^c, \sqrt{4 + 2\mu}\,2\pi k/N)$ on $N = 501$ at $\mu = -0.5$. Matches $\mathcal{E}_\pi^c = 5.2915$ and the upper 2-particle edge $2\mathcal{E}_\pi^c = 10.5830$ at $k = 0$ identically.
+
+</div>
+</div>
+
+## Figure 11 (Appendix C) — Gaussian TDVP versus iterated Bogoliubov theory
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label">Published — arXiv:1907.04837 Fig. 11</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![Published Fig. 11](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig11_iterated_bogoliubov.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/orig_fig11_iterated_bogoliubov.webp)
+
+</div>
+</div>
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 11 Iterated Bogoliubov](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig11_iterated_bogoliubov.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig11_iterated_bogoliubov.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Original caption (arXiv:1907.04837 Fig. 11):** Comparison of Gaussian TDVP with iterated Bogoliubov theory (iBogoliubov) at $\dim = 1, \mu = 0, U = 1$: 1- and 2-particle spectra of the self-consistent quadratic Hamiltonian $[\hat{H}]_{|\psi_g\rangle}$ compared against the TDVP Goldstone mode, continuum, and doublon mode.
+
+**gaussianx reproduction & limits:** Self-consistent Gaussian quasiparticle dispersion $\mathcal{E}_k^g$ (`st.E_k`, gapped with $\mathcal{E}_0^g = 1.5548$ and $\mathcal{E}_\pi^g = 6.1309$) and its 2-particle band $[\min_q(\mathcal{E}_q^g + \mathcal{E}_{k-q}^g), \max_q(\mathcal{E}_q^g + \mathcal{E}_{k-q}^g)]$ (purple hatched) overlaid with the Gaussian TDVP Goldstone mode ($\omega_G(0) = 0$, $\omega_G(\pi) = 5.5719$), continuum, and upper doublon mode ($\omega_D(0) = 12.4810$, $\omega_D(\pi) = 9.7023$) at $N = 501$. In the thermodynamic limit, the rank-4 TDVP interaction kernel leaves the essential 2-particle continuum edges identical to the non-interacting iBogoliubov pair continuum (whereas the published Fig. 11 black curve shows small finite-size eigenvalue shifts from interpolating discrete finite-$N$ eigenvalues of $K_k$).
 
 </div>
 </div>

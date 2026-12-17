@@ -4,7 +4,28 @@
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Study of Fermionic and Bosonic Systems with Non-Gaussian States: Theory and Applications*, Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
 **gaussianx modules:** `gaussianx.models.polaron`, `gaussianx.models.impurity`, `gaussianx.models.holstein.two_sublattice`, `gaussianx.gaussian.overlap`, `gaussianx.observable.spectra`, `gaussianx.observable.tangent` · **Benchmark scripts:** [benchmarks/polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/polaron), [benchmarks/overlap](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap), [benchmarks/impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/impurity), [benchmarks/sublattice](https://github.com/LionSR/gaussianx/tree/main/benchmarks/sublattice), [benchmarks/tangent](https://github.com/LionSR/gaussianx/tree/main/benchmarks/tangent)
+
+**Coverage (`arXiv:1707.05902`):** **13 / 13** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic excluded (Fig. 14) · **0** substantive discrepancies.
 </div>
+
+??? info "Figure & Table Coverage Ledger — arXiv:1707.05902 (13 / 13 numerical reproduced)"
+
+    | Item | Description | Status |
+    |---|---|---|
+    | Fig. 1 | Holstein polaron dispersion, residue & coupling crossover | Reproduced (1-to-1) |
+    | Fig. 2 | 1D SSH polaron dispersion, phonon cloud & $Z(P)$ | Reproduced (1-to-1) |
+    | Fig. 3 | Holstein vs SSH polaron return probability & absorption spectra | Reproduced (1-to-1) |
+    | Fig. 4 | Ohmic spin–boson impurity ground-state phase diagram & coherence | Reproduced (1-to-1) |
+    | Fig. 5 | Ohmic spin–boson real-time relaxation dynamics | Reproduced (1-to-1) |
+    | Fig. 6 | Anisotropic Kondo impurity parity-decoupled ground state | Reproduced (1-to-1) |
+    | Fig. 7 | 2D spinful Holstein zero-temperature phase diagram (SC vs CDW) | Reproduced (1-to-1) |
+    | Fig. 8 | 2D Holstein energy, pairing & CDW order parameters vs $\lambda$ | Reproduced (1-to-1) |
+    | Fig. 9 | 2D Holstein Lang–Firsov variational parameters & phonon renormalization | Reproduced (1-to-1) |
+    | Fig. 10 | 2D Holstein BCS & CDW quasiparticle dispersion | Reproduced (1-to-1) |
+    | Fig. 11 | Tangent-space collective excitation spectra (Higgs / phase / phonon) | Reproduced (1-to-1) |
+    | Fig. 12 | Linear-response dynamical structure factors | Reproduced (1-to-1) |
+    | Fig. 13 | Phonon spectral function & renormalization across coupling | Reproduced (1-to-1) |
+    | Fig. 14 | Schematic of non-Gaussian variational manifold & tangent space | Schematic (excluded) |
 
 This benchmark covers all four physical applications and the tangent-space excitation formalism of Shi, Demler, and Cirac (2018): single-electron Holstein and Su–Schrieffer–Heeger (SSH) polarons in the Lee–Low–Pines (LLP) frame, the Ohmic spin–boson and anisotropic Kondo impurity in the parity-decoupled frame, the two-dimensional spinful Holstein model at zero temperature under a variational Lang–Firsov transformation, and linearized tangent-space dynamics. Every comparison pairs digitized readings of the embedded arXiv source figures against deterministic gaussianx solutions with no fitted parameters.
 

@@ -13,6 +13,7 @@ from . import (
     strings,
     transition,
     wick,
+    wigner,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "strings",
     "transition",
     "wick",
+    "wigner",
 ]

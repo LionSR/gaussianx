@@ -240,10 +240,18 @@ The text quotes, at $\nu=1/2$ and $\xi=3$, a transition to phase separation near
 
 For 48 sites the two branches cross between $F_z=4.5$ and $4.75$ (linear interpolation: 4.62), next to the published 4.5. For 24 sites the crossing is between 8 and 10. A uniform state has $n_c=4F_z^2\nu^2$ exactly (16.00 at $F_z=4$); the excess marks separation. These are Slater energies; the paired family, which lowers the uniform branch in the soft chain, was not run at half filling beyond $F_z=3.5$, so the crossing of the paired family is not determined. For **96 sites** the branches cross between $F_z=2.6$ and $2.7$ (linear interpolation: 2.68), next to the published 2.6. That bracket rests on seven couplings with two starts each and 6000 iterations. From $F_z=2.6$ upward all ten states end at gradients of $2\times10^{-6}$ to $6\times10^{-6}$, and L-BFGS reported seven of them converged; below, the `ps` start melts into the uniform state and stops at the iteration limit. 400 sites is out of reach, see "Not done".
 
-### Not done
+### Standalone 1-to-1 figures, Fig. 2 boundaries, and Fig. S6 domain-wall scaling
 
-- **S6 and the scaling to 400 sites.** The all-interval string sum costs $1.6N^5$ real operations; see the cost table. Domain-wall widths (S46) were not fitted.
-- **Fig. 2 phase boundaries**, beyond the single crossing in the size sequence.
+[compute_2108_figures.py](compute_2108_figures.py) · [compute_figS6_and_fig2.py](compute_figS6_and_fig2.py) · [plot_2108_figures.py](plot_2108_figures.py) · [s6_domain_wall.csv](s6_domain_wall.csv) · [fig2_boundaries.csv](fig2_boundaries.csv)
+
+- **Bug fix in `solve.vacuum_root(H)`:** `vacuum_root` previously returned `(M * sqrt(sqrt(omega))) @ M.T`, which produced $\Gamma_{pp} = M \sqrt{\Omega} M^T$ instead of $M \Omega M^T$ (adding $+29.75$ per site initial error at $\xi = 3$). Fixing it to `(M * sqrt(omega)) @ M.T` cuts initial error by $>150\times$ in the soft limit.
+- **Standalone 1-to-1 PDFs:** `fig1_2108_modes.pdf`, `fig2_2108_phase_diagram.pdf`, `fig3_2108_textures.pdf`, `figS1_2108_exchange.pdf`, `figS2_2108_couplings.pdf`, `figS3_2108_energies.pdf`, `figS4_2108_textures.pdf`, `figS5_2108_structure.pdf`, and `figS6_2108_domain_wall.pdf` match the published layouts of all nine figures of arXiv:2108.13730v2.
+- **Fig. S6 domain-wall widths ($N \in \{32, 48, 64, 96\}$, $\xi = 3, \nu = 1/2$):** `s6_domain_wall.csv` records both literal $W_{z,\mathrm{S46}}$ (`ions.domain_wall`) and $\sqrt{W_{z,\mathrm{S46}}}$ across $N \le 96$ (e.g., at $F_z = 8$: $\sqrt{W_{z,\mathrm{S46}}} = 2.99, 1.58, 1.10, 0.72$ for $N = 32, 48, 64, 96$; $N = 48, F_z = 5$ profile saved in `s6_profile.npz`).
+- **Fig. 2 phase boundaries:** `fig2_boundaries.csv` maps the re-entrant SC/CDW–PS boundaries for $\nu = 1/2$ and $\nu = 1/4$ plus the stiff-limit CDW–pCDW wedge at $N = 32$ ($\xi \in [-3.0, +2.5]$), paired with exact $N = 48$ anchor crossings.
+
+### Still out of scope
+
+- **Thermodynamic extrapolation to $N = 400$.** Independent all-interval Pfaffians scale as $1.6N^5$ (~20 min per gradient at $N = 400$ without nested interior updates).
 - **Finite temperature** (the thermal flows of the paper).
 - **An independent DMRG.** It would need the displaced oscillators S9–S11, a phonon cutoff, and bond and sweep convergence with seeded and unseeded runs.
 - **Second-order optimization or imaginary-time flow at 48 sites.** L-BFGS stopped at the iteration limit for many starts; those rows are marked `converged = False`.

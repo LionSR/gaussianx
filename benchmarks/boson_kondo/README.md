@@ -2,19 +2,22 @@
 
 Reproduction of **Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler**, *Quantum Rydberg Central Spin Model*, [arXiv:1905.08523](https://arxiv.org/abs/1905.08523) (PRL **123**, 183001) and *Efficient Variational Approach to Dynamics of a Spatially Extended Bosonic Kondo Model*, [arXiv:1905.09615](https://arxiv.org/abs/1905.09615) (PRA **100**, 043618), using gaussianx's parity-decoupled bosonic Gaussian variational solver, `BosonKet` phase-tracked overlap, `driver.RealTime`, `driver.GroundState`, and vectorized exact $m \to \infty$ arrowhead Monte Carlo.
 
-[Benchmark script](reproduce_boson_kondo.py) · [Library module](../../src/gaussianx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
+[Legacy bundled script](reproduce_boson_kondo.py) · [Strict 1-to-1 script](reproduce_figures.py) · [Library module](../../src/gaussianx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
 
-Figures: [Fig. 1 — Bath & Ramsey](fig1_rydberg_bath_and_ramsey.pdf) · [Fig. 2 — Mobile vs. Static](fig2_mobile_vs_static.pdf) · [Fig. 3 — Autocorrelation & Scaling](fig3_autocorr_and_scaling.pdf) · [Fig. 4 — Fock ED & Ground State](fig4_validation_and_ground.pdf)
+Strict 1-to-1 figures:
+- **arXiv:1905.08523** (Figs. 2–5; Fig. 1 schematic): [Fig. 2](repro_1905_08523_fig2_mobile_vs_static.pdf) · [Fig. 3](repro_1905_08523_fig3_autocorr.pdf) · [Fig. 4](repro_1905_08523_fig4_mz_spectrum.pdf) · [Fig. 5](repro_1905_08523_fig5_aniso_scaling.pdf)
+- **arXiv:1905.09615** (Figs. 1–5 & App. Fig. 1): [Fig. 1](repro_1905_09615_fig1_ramsey_spectra.pdf) · [Fig. 2](repro_1905_09615_fig2_rev_compare.pdf) · [Fig. 3](repro_1905_09615_fig3_spin_density.pdf) · [Fig. 4](repro_1905_09615_fig4_zeeman.pdf) · [Fig. 5](repro_1905_09615_fig5_static_mc.pdf) · [App. Fig. 1](repro_1905_09615_appfig1_bath.pdf)
+- **Independent validation:** [Fig. 4 — Fock ED & App. A Ground State](fig4_validation_and_ground.pdf)
 
-Data: [`fig1_ramsey.csv`](fig1_ramsey.csv) · [`fig2_mobile_vs_static.csv`](fig2_mobile_vs_static.csv) · [`fig3_scaling.csv`](fig3_scaling.csv) · [`fig4_validation.csv`](fig4_validation.csv)
+Data: [`fig1_ramsey.csv`](fig1_ramsey.csv) · [`fig2_mobile_vs_static.csv`](fig2_mobile_vs_static.csv) · [`fig3_scaling.csv`](fig3_scaling.csv) · [`fig4_validation.csv`](fig4_validation.csv) · [`boson_kondo_extra.npz`](boson_kondo_extra.npz)
 
 ## Run commands
 
 From the gaussianx repository root (CPU, x64):
 
 ~~~sh
-PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_boson_kondo.py
-PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_boson_kondo.py --plot-only
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_figures.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_figures.py --plot-only
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_boson_kondo.py -v
 ~~~
 

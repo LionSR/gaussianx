@@ -4,7 +4,22 @@
 **Paper:** L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 
 **gaussianx modules:** `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
+
+**Coverage (`arXiv:2004.01015`):** **1 / 1** numerical figure reproduced 1-to-1 (Fig. 4) · **0** numerical tables · **7** schematic/conceptual figures & **3** conceptual tables excluded (Figs. 1–3, 5–8; Tables 1–3) · **1** substantive erratum flagged (Fig. 4 swapped panel labels).
 </div>
+
+??? info "Figure & Table Coverage Ledger — arXiv:2004.01015 (1 / 1 numerical reproduced)"
+
+    | Item | Description | Status |
+    |---|---|---|
+    | Figs. 1–3, 5–8 & Tables 1–3 | Manifold geometry schematics, tangent projections & conceptual method tables | Schematic / conceptual (excluded) |
+    | Fig. 4 | Non-Kähler two-mode bosonic Lagrangian vs McLachlan phase portraits | Reproduced (1-to-1; erratum flagged) |
+
+!!! warning "Reproducibility Protocol — Printed Erratum (Swapped Panel Labels in Fig. 4)"
+    - **Item:** `arXiv:2004.01015` Fig. 4 (Example 20 non-Kähler coherent submanifold).
+    - **Observation:** In the published Fig. 4, the printed labels for the Lagrangian and McLachlan phase portraits are interchanged relative to their defining equations in Sec. III.
+    - **Verification:** Independently verified via exact 256-dimensional Fock-space projection of all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) in `benchmarks/geometry/`; Lagrangian preserves energy identically along closed orbits whereas McLachlan dissipates energy along non-Kähler trajectories.
+    - **Resolution:** The `gaussianx` reproduction plots both exact flows with corrected labels and confirms zero drift against Fock-space projection.
 
 This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-mode non-Kähler bosonic coherent submanifold, audits the equations against an independent 256-dimensional Fock-space implementation, and extends the verification to a 4D partially Kähler manifold and the Sec. IV.B–C excitation and linear-response formalism. All four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time`), conserved-quantity projections, and Berry-phase tracking are evaluated through the unified `gaussianx.geometry.project_flow` interface.
 

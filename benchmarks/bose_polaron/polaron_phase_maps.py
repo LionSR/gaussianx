@@ -333,8 +333,15 @@ def main() -> None:
             writer.writeheader()
             writer.writerows(fig3_rows)
 
-    render_figs_2_and_3(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, nc_a_arr, nc_N_arr, r_n_lina, a_lina, map_lina)
-    print(f"Saved fig2_polaron_phase_map.pdf, fig3_polaron_cuts_and_lina.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
+    render_standalone_figs(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, nc_a_arr, nc_N_arr, r_n_lina, a_lina, map_lina)
+    print(f"Saved fig_2108_{{6,7,8,9}}_*.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
+
+
+def _box_spines(ax) -> None:
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(True)
+        ax.spines[sp].set_color("#202C35")
+        ax.spines[sp].set_linewidth(0.75)
 
 
 def _fill_below_a_star_for_gouraud(arr: np.ndarray, stable: np.ndarray) -> np.ndarray:
@@ -350,146 +357,203 @@ def _fill_below_a_star_for_gouraud(arr: np.ndarray, stable: np.ndarray) -> np.nd
     return out
 
 
-def render_figs_2_and_3(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, nc_a_arr, nc_N_arr, r_n_lina, a_lina, map_lina) -> None:
+def render_standalone_figs(
+    r_n_lics,
+    a_lics,
+    map_001,
+    map_010,
+    cut_densities,
+    cuts_data,
+    nc_a_arr,
+    nc_N_arr,
+    r_n_lina,
+    a_lina,
+    map_lina,
+) -> None:
+    """Render strict 1-to-1 standalone PDFs for arXiv:2108.03175 Figs. 6, 7, 8, and 9."""
     yellow_zero = plt.cm.viridis_r(0.0)
-    with plotting.style():
-        fig2 = plt.figure(figsize=(9.2, 7.2))
-        gs2 = GridSpec(2, 2, figure=fig2, wspace=0.16, hspace=0.28)
-        RR, AA = np.meshgrid(r_n_lics, a_lics)
 
-        axes_z = [fig2.add_subplot(gs2[0, 0]), fig2.add_subplot(gs2[0, 1])]
+    def _pad_a0(a_arr, arr, fill_val):
+        """Prepend exact non-interacting boundary a=0 row so pcolormesh fills cleanly to y=0."""
+        return np.concatenate([[0.0], a_arr]), np.vstack([np.full((1, arr.shape[1]), fill_val), arr])
+
+    a_lics_0 = np.concatenate([[0.0], a_lics])
+    RR, AA = np.meshgrid(r_n_lics, a_lics_0)
+
+    with plotting.style():
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 6: Li-Cs quasiparticle weight Z (1x2)
+        # ------------------------------------------------------------------
+        fig6 = plt.figure(figsize=(7.5, 3.85), constrained_layout=False)
+        gs6 = GridSpec(1, 3, figure=fig6, width_ratios=[1.0, 1.0, 0.06], wspace=0.10, left=0.10, right=0.91, top=0.95, bottom=0.16)
+        ax6a = fig6.add_subplot(gs6[0, 0])
+        ax6b = fig6.add_subplot(gs6[0, 1], sharey=ax6a)
+        cax6 = fig6.add_subplot(gs6[0, 2])
         specs_z = [
-            (axes_z[0], map_001, r"(a) Quasiparticle weight $Z$, $a_B\Lambda = 0.01$", [0.1, 0.8], False),
-            (axes_z[1], map_010, r"(b) Quasiparticle weight $Z$, $a_B\Lambda = 0.1$", [0.2, 0.9], True),
+            (ax6a, map_001, "a)\n" + r"$a_B\Lambda = 0.01$", [0.1, 0.8], False),
+            (ax6b, map_010, "b)\n" + r"$a_B\Lambda = 0.1$", [0.2, 0.9], True),
         ]
-        for ax, mp, title, mf_lvls, show_ref in specs_z:
-            Z_smooth = _fill_below_a_star_for_gouraud(mp["Z"], mp["stable"])
-            pcm = ax.pcolormesh(RR, AA, Z_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0)
+        for ax, mp, lbl, mf_lvls, show_ref in specs_z:
+            _box_spines(ax)
+            _, Z_smooth = _pad_a0(a_lics, _fill_below_a_star_for_gouraud(mp["Z"], mp["stable"]), 1.0)
+            _, Z_mf_0 = _pad_a0(a_lics, mp["Z_MF"], 1.0)
+            pcm = ax.pcolormesh(RR, AA, Z_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0, rasterized=True)
             ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
-            ax.plot(r_n_lics, mp["a_star"], color="black", lw=2.0, zorder=5, label=r"$a^*(n_0)$")
+            ax.plot(r_n_lics, mp["a_star"], color="black", lw=2.3, zorder=5)
             if show_ref:
-                ax.plot(r_n_lics, map_001["a_star"], color="black", ls=":", lw=1.2, zorder=5, label=r"$a^*$ ($a_B\Lambda=0.01$)")
-            c_lo = ax.contour(RR, AA, mp["Z_MF"], levels=[mf_lvls[0]], colors="black", linestyles="--", linewidths=1.1, zorder=4)
-            c_hi = ax.contour(RR, AA, mp["Z_MF"], levels=[mf_lvls[1]], colors="white", linestyles="--", linewidths=1.1, zorder=4)
-            ax.clabel(c_lo, fmt={mf_lvls[0]: f"$Z_{{MF}}={mf_lvls[0]:g}$"}, fontsize=7.2, inline=True)
-            ax.clabel(c_hi, fmt={mf_lvls[1]: f"$Z_{{MF}}={mf_lvls[1]:g}$"}, fontsize=7.2, inline=True)
+                ax.plot(r_n_lics, map_001["a_star"], color="black", ls=":", lw=1.3, zorder=5)
+            c_lo = ax.contour(RR, AA, Z_mf_0, levels=[mf_lvls[0]], colors="black", linestyles="--", linewidths=1.3, zorder=4)
+            c_hi = ax.contour(RR, AA, Z_mf_0, levels=[mf_lvls[1]], colors="white", linestyles="--", linewidths=1.3, zorder=4)
+            ax.clabel(c_lo, fmt={mf_lvls[0]: f".{int(round(mf_lvls[0]*10))}"}, fontsize=9.0, inline=True)
+            ax.clabel(c_hi, fmt={mf_lvls[1]: f".{int(round(mf_lvls[1]*10))}"}, fontsize=9.0, inline=True)
+            ax.text(13.0 if not show_ref else 8.5, -3.25 if not show_ref else -3.45, r"$Z_{\mathrm{MF}}$", color="black", fontsize=9.5, zorder=5)
+            ax.text(0.55, 0.94, lbl, transform=ax.transAxes, ha="left", va="top", color="white", fontsize=9.8, zorder=6)
             ax.set_xscale("log")
             ax.set_xlim(2.0, 400.0)
             ax.set_ylim(-6.0, 0.0)
-            ax.set_title(title)
-            if ax is axes_z[0]:
-                ax.set_ylabel(r"$a\Lambda$")
-            else:
-                plt.setp(ax.get_yticklabels(), visible=False)
-                ax.legend(loc="lower left", fontsize=7.2, facecolor="white", framealpha=0.88)
-        cbar_z = fig2.colorbar(pcm, ax=axes_z, pad=0.02, aspect=24)
-        cbar_z.set_label(r"$Z$", fontsize=9)
-        cbar_z.set_ticks([0.0, 0.5, 1.0])
+            ax.set_xlabel(r"$n_0^{-1/3}\Lambda$", fontsize=10)
+        ax6a.set_ylabel(r"$a\Lambda$", fontsize=10)
+        plt.setp(ax6b.get_yticklabels(), visible=False)
+        cbar6 = fig6.colorbar(pcm, cax=cax6)
+        cbar6.set_ticks([0.0, 0.5, 1.0])
+        cbar6.ax.set_xlabel(r"$Z$", fontsize=10, labelpad=6)
+        plotting.savepdf(fig6, OUT / "fig_2108_6_lics_z.pdf")
+        plt.close(fig6)
 
-        axes_e = [fig2.add_subplot(gs2[1, 0]), fig2.add_subplot(gs2[1, 1])]
-        specs_e = [
-            (axes_e[0], map_001, r"(c) Energy shift $\Delta E / E_{\mathrm{MF}}$, $a_B\Lambda = 0.01$", False),
-            (axes_e[1], map_010, r"(d) Energy shift $\Delta E / E_{\mathrm{MF}}$, $a_B\Lambda = 0.1$", True),
-        ]
-        norm_e = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.085)
-        for ax, mp, title, show_ref in specs_e:
-            dE_smooth = np.clip(_fill_below_a_star_for_gouraud(mp["rel_dE"], mp["stable"]), 0.0, 0.085)
-            pcm_e = ax.pcolormesh(RR, AA, dE_smooth, shading="gouraud", cmap="PuBu", norm=norm_e)
-            ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor="white", hatch="/", edgecolor="#9AA3AC", lw=0.0, zorder=3)
-            ax.plot(r_n_lics, mp["a_star"], color="black", lw=2.0, zorder=5)
-            if show_ref:
-                ax.plot(r_n_lics, map_001["a_star"], color="black", ls=":", lw=1.2, zorder=5)
-            ax.set_xscale("log")
-            ax.set_xlim(2.0, 400.0)
-            ax.set_ylim(-6.0, 0.0)
-            ax.set_xlabel(r"$n_0^{-1/3}\Lambda$")
-            ax.set_title(title)
-            if ax is axes_e[0]:
-                ax.set_ylabel(r"$a\Lambda$")
-            else:
-                plt.setp(ax.get_yticklabels(), visible=False)
-        cbar_e = fig2.colorbar(pcm_e, ax=axes_e, pad=0.02, aspect=24)
-        cbar_e.set_label(r"$(E_p - E_{\mathrm{MF}}) / E_{\mathrm{MF}}$", fontsize=8.5)
-        cbar_e.set_ticks([0.0, 0.001, 0.01, 0.05])
-        cbar_e.set_ticklabels(["0", "0.1%", "1%", "5%"])
-
-        plotting.savepdf(fig2, OUT / "fig2_polaron_phase_map.pdf")
-        plt.close(fig2)
-
-    with plotting.style():
-        fig3 = plt.figure(figsize=(9.6, 7.2))
-        gs3 = GridSpec(2, 2, figure=fig3, wspace=0.28, hspace=0.28)
-
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 7: Cloud excitations <N_ex> cuts (2x1)
+        # ------------------------------------------------------------------
+        fig7, (ax7a, ax7b) = plt.subplots(2, 1, figsize=(5.5, 6.2), sharex=True, gridspec_kw={"hspace": 0.11})
         cut_colors = ["#38A169", "#2C9AB7", "#2B6CB0", "#6B46C1", "#D53F8C"]
-        for row_idx, (a_B_val, panel_lbl) in enumerate([(0.01, "(a)"), (0.1, "(c)")]):
-            ax = fig3.add_subplot(gs3[row_idx, 0])
+        for ax, a_B_val, panel_lbl in [(ax7a, 0.01, "a)"), (ax7b, 0.1, "b)")]:
+            _box_spines(ax)
             for col, r_n in zip(cut_colors, cut_densities):
                 d = cuts_data[(a_B_val, r_n)]
-                ax.plot(d["a_all"], d["N_mf"], color=col, ls=":", lw=1.0, alpha=0.9)
-                ax.plot(d["a_gs"], d["N_gs"], color=col, ls="--", lw=1.35, label=rf"$n_0^{{-1/3}}\Lambda = {int(r_n)}$")
-                ax.scatter([d["a_star"]], [d["N_star"]], color=col, marker="x", s=36, linewidths=1.4, zorder=5)
+                ax.plot(d["a_all"], d["N_mf"], color=col, ls=":", lw=1.15, alpha=0.95)
+                ax.plot(d["a_gs"], d["N_gs"], color=col, ls="--", lw=1.55, label=rf"${int(r_n)}$")
+                ax.scatter([d["a_star"]], [d["N_star"]], color=col, marker="x", s=44, linewidths=1.6, zorder=5)
             if nc_a_arr.size > 0:
-                ax.plot(nc_a_arr, nc_N_arr, color="black", lw=2.0, label=r"vacuum $N_c(a)$")
+                ax.plot(nc_a_arr, nc_N_arr, color="black", lw=2.3, label=r"$\infty$")
             ax.set_yscale("log")
             ax.set_xlim(0.0, -6.0)
-            ax.set_ylim(1e-2, 250.0)
-            ax.set_ylabel(r"$\langle \hat{N}_{\mathrm{ex}} \rangle$")
-            ax.set_title(rf"{panel_lbl} Cloud excitations (Li–Cs, $a_B\Lambda = {a_B_val:g}$)")
-            if row_idx == 1:
-                ax.set_xlabel(r"$a\Lambda$")
-                ax.legend(loc="upper right", ncol=2, fontsize=6.9, columnspacing=0.8, frameon=True, facecolor="white", framealpha=0.9, edgecolor="none")
-            else:
-                ax.text(
-                    0.97,
-                    0.06,
-                    "dashed: GS   dotted: CS (MF)\n" + r"$\times$: breakdown $a^*$",
-                    transform=ax.transAxes,
-                    ha="right",
-                    va="bottom",
-                    fontsize=7.2,
-                    color=plotting.GRAY,
-                )
+            ax.set_ylim(1e-2, 220.0)
+            ax.set_ylabel(r"$\langle N_{\mathrm{ex}} \rangle$", fontsize=10)
+            ax.text(0.50, 0.06, f"{panel_lbl}\n" + rf"$a_B\Lambda = {a_B_val:g}$", transform=ax.transAxes, ha="left", va="bottom", fontsize=9.8)
+        ax7b.set_xlabel(r"$a\Lambda$", fontsize=10)
+        ax7b.legend(
+            title=r"$n_0^{-1/3}\Lambda =$",
+            title_fontsize=9.0,
+            loc="upper right",
+            ncol=3,
+            fontsize=8.5,
+            columnspacing=0.9,
+            frameon=True,
+            facecolor="white",
+            edgecolor="#CBD2D9",
+        )
+        ax7a.text(
+            0.97,
+            0.06,
+            "dashed: GS   dotted: CS\n" + r"$\times$: breakdown $a^*$",
+            transform=ax7a.transAxes,
+            ha="right",
+            va="bottom",
+            fontsize=8.0,
+            color=plotting.GRAY,
+        )
+        plotting.savepdf(fig7, OUT / "fig_2108_7_colmech.pdf")
+        plt.close(fig7)
 
-        RR_na, AA_na = np.meshgrid(r_n_lina, a_lina)
-        ax_na_z = fig3.add_subplot(gs3[0, 1])
-        Z_na_smooth = _fill_below_a_star_for_gouraud(map_lina["Z"], map_lina["stable"])
-        pcm_nz = ax_na_z.pcolormesh(RR_na, AA_na, Z_na_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0)
-        ax_na_z.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
-        ax_na_z.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.0, zorder=5)
-        ax_na_z.hlines(-18.948, 220.0, 1000.0, colors=plotting.INK, linestyles="--", lw=1.0, zorder=4)
-        ax_na_z.text(200.0, -18.5, r"$a_- = -19.0$", color=plotting.INK, fontsize=7.5, ha="right", zorder=5)
-        ax_na_z.set_xscale("log")
-        ax_na_z.set_xlim(5.0, 1000.0)
-        ax_na_z.set_ylim(-20.0, 0.0)
-        ax_na_z.set_ylabel(r"$a\Lambda$")
-        ax_na_z.set_title(r"(b) Li–Na residue $Z$ ($M/m=6/23,\ a_B\Lambda=0.1$)")
-        cb_nz = fig3.colorbar(pcm_nz, ax=ax_na_z, pad=0.02, aspect=20)
-        cb_nz.set_label(r"$Z$", fontsize=8.5)
-        cb_nz.set_ticks([0.0, 0.5, 1.0])
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 8: Li-Cs fractional energy difference (1x2, cubic scale)
+        # ------------------------------------------------------------------
+        fig8 = plt.figure(figsize=(7.5, 3.85), constrained_layout=False)
+        gs8 = GridSpec(1, 3, figure=fig8, width_ratios=[1.0, 1.0, 0.06], wspace=0.10, left=0.10, right=0.89, top=0.95, bottom=0.16)
+        ax8a = fig8.add_subplot(gs8[0, 0])
+        ax8b = fig8.add_subplot(gs8[0, 1], sharey=ax8a)
+        cax8 = fig8.add_subplot(gs8[0, 2])
+        norm_e = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.085)
+        specs_e = [
+            (ax8a, map_001, "a)\n" + r"$a_B\Lambda = 0.01$", False),
+            (ax8b, map_010, "b)\n" + r"$a_B\Lambda = 0.1$", True),
+        ]
+        for ax, mp, lbl, show_ref in specs_e:
+            _box_spines(ax)
+            _, dE_smooth = _pad_a0(a_lics, np.clip(_fill_below_a_star_for_gouraud(mp["rel_dE"], mp["stable"]), 0.0, 0.085), 0.0)
+            pcm_e = ax.pcolormesh(RR, AA, dE_smooth, shading="gouraud", cmap="PuBu", norm=norm_e, rasterized=True)
+            ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor="white", hatch="/", edgecolor="#7B8794", lw=0.0, zorder=3)
+            ax.plot(r_n_lics, mp["a_star"], color="black", lw=2.3, zorder=5)
+            if show_ref:
+                ax.plot(r_n_lics, map_001["a_star"], color="black", ls=":", lw=1.3, zorder=5)
+            ax.text(0.55, 0.94, lbl, transform=ax.transAxes, ha="left", va="top", color="black", fontsize=9.8, zorder=6)
+            ax.set_xscale("log")
+            ax.set_xlim(2.0, 400.0)
+            ax.set_ylim(-6.0, 0.0)
+            ax.set_xlabel(r"$n_0^{-1/3}\Lambda$", fontsize=10)
+        ax8a.set_ylabel(r"$a\Lambda$", fontsize=10)
+        plt.setp(ax8b.get_yticklabels(), visible=False)
+        cbar8 = fig8.colorbar(pcm_e, cax=cax8)
+        cbar8.set_ticks([0.0, 0.001, 0.01, 0.05])
+        cbar8.set_ticklabels(["0", "0.1%", "1%", "5%"])
+        cbar8.ax.set_xlabel(r"$\Delta E/E_{\mathrm{MF}}$", fontsize=9.2, labelpad=6)
+        plotting.savepdf(fig8, OUT / "fig_2108_8_lics_e.pdf")
+        plt.close(fig8)
 
-        ax_na_e = fig3.add_subplot(gs3[1, 1])
-        norm_na = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.18)
-        dE_na_smooth = np.clip(_fill_below_a_star_for_gouraud(map_lina["rel_dE"], map_lina["stable"]), 0.0, 0.18)
-        pcm_ne = ax_na_e.pcolormesh(RR_na, AA_na, dE_na_smooth, shading="gouraud", cmap="PuBu", norm=norm_na)
-        ax_na_e.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor="white", hatch="/", edgecolor="#9AA3AC", lw=0.0, zorder=3)
-        ax_na_e.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.0, zorder=5)
-        ax_na_e.set_xscale("log")
-        ax_na_e.set_xlim(5.0, 1000.0)
-        ax_na_e.set_ylim(-20.0, 0.0)
-        ax_na_e.set_xlabel(r"$n_0^{-1/3}\Lambda$")
-        ax_na_e.set_ylabel(r"$a\Lambda$")
-        ax_na_e.set_title(r"(d) Li–Na energy shift $\Delta E / E_{\mathrm{MF}}$")
-        cb_ne = fig3.colorbar(pcm_ne, ax=ax_na_e, pad=0.02, aspect=20)
-        cb_ne.set_label(r"$\Delta E / E_{\mathrm{MF}}$", fontsize=8.5)
-        cb_ne.set_ticks([0.0, 0.001, 0.01, 0.10])
-        cb_ne.set_ticklabels(["0", "0.1%", "1%", "10%"])
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 9: Li-Na (M/m = 6/23, a_B*Lambda = 0.1) Z and dE/E_MF (1x2)
+        # ------------------------------------------------------------------
+        a_lina_0 = np.concatenate([[0.0], a_lina])
+        RR_na, AA_na = np.meshgrid(r_n_lina, a_lina_0)
+        fig9 = plt.figure(figsize=(7.9, 3.85), constrained_layout=False)
+        gs9 = GridSpec(
+            1, 4, figure=fig9,
+            width_ratios=[1.0, 0.06, 1.0, 0.06],
+            wspace=0.22,
+            left=0.10, right=0.90, top=0.95, bottom=0.16,
+        )
+        ax9a = fig9.add_subplot(gs9[0, 0])
+        cax9a = fig9.add_subplot(gs9[0, 1])
+        ax9b = fig9.add_subplot(gs9[0, 2], sharey=ax9a)
+        cax9b = fig9.add_subplot(gs9[0, 3])
+        _box_spines(ax9a)
+        _box_spines(ax9b)
 
-        plotting.savepdf(fig3, OUT / "fig3_polaron_cuts_and_lina.pdf")
-        plt.close(fig3)
+        _, Z_na_smooth = _pad_a0(a_lina, _fill_below_a_star_for_gouraud(map_lina["Z"], map_lina["stable"]), 1.0)
+        pcm_nz = ax9a.pcolormesh(RR_na, AA_na, Z_na_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0, rasterized=True)
+        ax9a.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
+        ax9a.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.3, zorder=5)
+        ax9a.text(0.62, 0.92, "a)", transform=ax9a.transAxes, ha="left", va="top", color="white", fontsize=10.5, zorder=6)
+        ax9a.set_xscale("log")
+        ax9a.set_xlim(5.0, 1000.0)
+        ax9a.set_ylim(-20.0, 0.0)
+        ax9a.set_xlabel(r"$n_0^{-1/3}\Lambda$", fontsize=10)
+        ax9a.set_ylabel(r"$a\Lambda$", fontsize=10)
+        cb9a = fig9.colorbar(pcm_nz, cax=cax9a)
+        cb9a.set_ticks([0.0, 0.5, 1.0])
+        cb9a.ax.set_xlabel(r"$Z$", fontsize=10, labelpad=6)
+
+        norm_na = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.20)
+        _, dE_na_smooth = _pad_a0(a_lina, np.clip(_fill_below_a_star_for_gouraud(map_lina["rel_dE"], map_lina["stable"]), 0.0, 0.20), 0.0)
+        pcm_ne = ax9b.pcolormesh(RR_na, AA_na, dE_na_smooth, shading="gouraud", cmap="PuBu", norm=norm_na, rasterized=True)
+        ax9b.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor="white", hatch="/", edgecolor="#7B8794", lw=0.0, zorder=3)
+        ax9b.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.3, zorder=5)
+        ax9b.text(0.62, 0.92, "b)", transform=ax9b.transAxes, ha="left", va="top", color="black", fontsize=10.5, zorder=6)
+        ax9b.set_xscale("log")
+        ax9b.set_xlim(5.0, 1000.0)
+        ax9b.set_ylim(-20.0, 0.0)
+        ax9b.set_xlabel(r"$n_0^{-1/3}\Lambda$", fontsize=10)
+        plt.setp(ax9b.get_yticklabels(), visible=False)
+        cb9b = fig9.colorbar(pcm_ne, cax=cax9b)
+        cb9b.set_ticks([0.0, 0.001, 0.01, 0.10])
+        cb9b.set_ticklabels(["0", "0.1%", "1%", "10%"])
+        cb9b.ax.set_xlabel(r"$\Delta E/E_{\mathrm{MF}}$", fontsize=9.2, labelpad=6)
+
+        plotting.savepdf(fig9, OUT / "fig_2108_9_lina.pdf")
+        plt.close(fig9)
 
 
 def plot_from_csv() -> None:
-    """Re-render fig2_polaron_phase_map.pdf and fig3_polaron_cuts_and_lina.pdf directly from saved CSVs."""
+    """Re-render standalone 2108.03175 Figs. 6, 7, 8, and 9 directly from saved CSVs."""
     # Reconstruct Fig. 2 maps:
     r_set, a_set = set(), set()
     rows2 = []
@@ -584,8 +648,8 @@ def plot_from_csv() -> None:
             if row["panel"] == "a_c_curve":
                 nc_a.append(float(row["a_Lambda"]))
                 nc_N.append(float(row["N"]))
-    render_figs_2_and_3(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, np.array(nc_a), np.array(nc_N), r_n_lina, a_lina, map_lina)
-    print("Re-rendered fig2_polaron_phase_map.pdf and fig3_polaron_cuts_and_lina.pdf from CSV.")
+    render_standalone_figs(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, np.array(nc_a), np.array(nc_N), r_n_lina, a_lina, map_lina)
+    print("Re-rendered fig_2108_{6,7,8,9}_*.pdf from CSV.")
 
 
 if __name__ == "__main__":

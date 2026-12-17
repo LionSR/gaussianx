@@ -464,6 +464,76 @@ def plot_figs2_3() -> None:
         plotting.savepdf(fig, OUT_DIR / "fig2_3_u1_dynamics.pdf")
         plt.close(fig)
 
+        # Standalone Fig. 2 (1x3 static string on interacting vacuum)
+        fig2, axes2 = plt.subplots(1, 3, figsize=(10.5, 3.15), sharex=True, sharey=True)
+        im2 = None
+        for ci, (tag, col_title) in enumerate(regimes):
+            sub = [r for r in rows if r["regime"] == tag]
+            ts = sorted({float(r["t"]) for r in sub})
+            links = sorted({int(r["link"]) for r in sub})
+            t_idx = {t: i for i, t in enumerate(ts)}
+            l_idx = {lk: i for i, lk in enumerate(links)}
+            mat = np.zeros((len(links), len(ts)))
+            for r in sub:
+                mat[l_idx[int(r["link"])], t_idx[float(r["t"])]] = float(r["flux_static"])
+            ax = axes2[ci]
+            im2 = ax.imshow(
+                np.clip(mat, -1.0, 1.0),
+                aspect="auto",
+                origin="upper",
+                extent=[ts[0], ts[-1], links[-1], links[0]],
+                cmap=cmap,
+                vmin=-1.0,
+                vmax=1.0,
+            )
+            ax.set_title(f"({chr(ord('a') + ci)}) {col_title}", fontsize=9.5)
+            ax.set_xlabel(r"$t\varepsilon$")
+            if ci == 0:
+                ax.set_ylabel(r"link $n$")
+        cbar2 = fig2.colorbar(im2, ax=axes2.ravel().tolist(), shrink=0.85, pad=0.015)
+        cbar2.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
+        plotting.savepdf(fig2, OUT_DIR / "fig2_u1_static_string.pdf")
+        plt.close(fig2)
+
+        # Standalone Fig. 3 (2x3 free string on interacting vs bare vacuum)
+        fig3, axes3 = plt.subplots(2, 3, figsize=(10.5, 5.75), sharex=True, sharey=True)
+        im3 = None
+        fig3_rows = [
+            ("flux_free_int", "Interacting vac.\nlink $n$", ["(a)", "(b)", "(c)"]),
+            ("flux_free_bare", "Bare vac.\nlink $n$", ["(d)", "(e)", "(f)"]),
+        ]
+        for ci, (tag, col_title) in enumerate(regimes):
+            sub = [r for r in rows if r["regime"] == tag]
+            ts = sorted({float(r["t"]) for r in sub})
+            links = sorted({int(r["link"]) for r in sub})
+            t_idx = {t: i for i, t in enumerate(ts)}
+            l_idx = {lk: i for i, lk in enumerate(links)}
+            for ri, (field_key, ylabel_txt, row_labels) in enumerate(fig3_rows):
+                mat = np.zeros((len(links), len(ts)))
+                for r in sub:
+                    mat[l_idx[int(r["link"])], t_idx[float(r["t"])]] = float(r[field_key])
+                ax = axes3[ri, ci]
+                im3 = ax.imshow(
+                    np.clip(mat, -1.0, 1.0),
+                    aspect="auto",
+                    origin="upper",
+                    extent=[ts[0], ts[-1], links[-1], links[0]],
+                    cmap=cmap,
+                    vmin=-1.0,
+                    vmax=1.0,
+                )
+                ax.set_title(
+                    f"{row_labels[ci]} {col_title}" if ri == 0 else row_labels[ci], fontsize=9.5
+                )
+                if ci == 0:
+                    ax.set_ylabel(ylabel_txt, fontsize=8.5)
+                if ri == 1:
+                    ax.set_xlabel(r"$t\varepsilon$")
+        cbar3 = fig3.colorbar(im3, ax=axes3.ravel().tolist(), shrink=0.72, pad=0.015)
+        cbar3.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
+        plotting.savepdf(fig3, OUT_DIR / "fig3_u1_free_string.pdf")
+        plt.close(fig3)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()

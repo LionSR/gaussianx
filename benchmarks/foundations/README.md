@@ -25,6 +25,9 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundatio
 
 # 4. Re-render both PDFs from saved CSVs (~2 s)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundations_and_joint.py --plot-only
+
+# 5. Reproduce all three numerical figures of arXiv:2409.11628 (Figs. 4, 6, 8, ~60 s)
+JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_2409_figs.py
 ~~~
 
 Tested under scoped `with jax.enable_x64():` with JAX (CPU), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savepdf()`.

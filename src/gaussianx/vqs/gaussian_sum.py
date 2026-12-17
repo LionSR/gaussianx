@@ -1506,6 +1506,255 @@ def project_translation(
     return project_symmetry(ref, inv_perm, weights=w_base.astype(cdtype), spin_flip=False)
 
 
+def wigner_small_d(S: float, M: float, K: float, beta: np.ndarray | float) -> np.ndarray:
+    r"""Evaluate Wigner small-$d$ matrix element $d^S_{M K}(\beta)$ for spin $S$ and projections $M, K$.
+
+    Uses the exact finite Wigner polynomial expansion with zero external dependencies.
+    """
+    two_s = int(round(2.0 * S))
+    two_m = int(round(2.0 * M))
+    two_k = int(round(2.0 * K))
+    if abs(two_m) > two_s or abs(two_k) > two_s or (two_s - two_m) % 2 != 0 or (two_s - two_k) % 2 != 0:
+        raise ValueError(f"Invalid spin quantum numbers S={S}, M={M}, K={K}.")
+    sp_m = (two_s + two_m) // 2
+    sm_m = (two_s - two_m) // 2
+    sp_k = (two_s + two_k) // 2
+    sm_k = (two_s - two_k) // 2
+    m_minus_k = (two_m - two_k) // 2
+
+    beta_arr = np.asarray(beta, dtype=np.float64)
+    cb = np.cos(0.5 * beta_arr)
+    sb = np.sin(0.5 * beta_arr)
+    pref = math.sqrt(math.factorial(sp_m) * math.factorial(sm_m) * math.factorial(sp_k) * math.factorial(sm_k))
+
+    t_min = max(0, -m_minus_k)
+    t_max = min(sp_k, sm_m)
+    out = np.zeros_like(beta_arr, dtype=np.float64)
+    for t in range(t_min, t_max + 1):
+        denom = (
+            math.factorial(sp_k - t)
+            * math.factorial(t)
+            * math.factorial(m_minus_k + t)
+            * math.factorial(sm_m - t)
+        )
+        sgn = -1.0 if ((m_minus_k + t) % 2 != 0) else 1.0
+        p_c = sp_k + sm_m - 2 * t
+        p_s = m_minus_k + 2 * t
+        out = out + (sgn * pref / denom) * (cb**p_c) * (sb**p_s)
+    return out
+
+
+def space_group_irrep(
+    Lx: int,
+    Ly: int,
+    *,
+    irrep: str = "A1",
+    kx: int = 0,
+    ky: int = 0,
+    point_group: bool = True,
+) -> tuple[Array, Array]:
+    r"""Build `(perms, weights)` for a 2D periodic lattice space-group irrep $(T_{\mathbf{r}} \times D_4 \text{ or } D_2)$.
+
+    Supports $D_4$ 1D irreps (`"A1"`, `"A2"`, `"B1"`, `"B2"`) when `Lx == Ly` and
+    $D_2$ 1D irreps (`"A1"`, `"A2"`, `"B1"`, `"B2"`) when `Lx != Ly` (with
+    $k_x, k_y \in \{0, L/2\}$ for non-trivial point-group stars).
+    """
+    N = Lx * Ly
+    if point_group and Lx == Ly:
+        pg_ops = [
+            (lambda x, y: (x, y), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0}),
+            (lambda x, y: ((-y) % Lx, x), {"A1": 1.0, "A2": 1.0, "B1": -1.0, "B2": -1.0}),
+            (lambda x, y: ((-x) % Lx, (-y) % Ly), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0}),
+            (lambda x, y: (y, (-x) % Ly), {"A1": 1.0, "A2": 1.0, "B1": -1.0, "B2": -1.0}),
+            (lambda x, y: (x, (-y) % Ly), {"A1": 1.0, "A2": -1.0, "B1": 1.0, "B2": -1.0}),
+            (lambda x, y: ((-x) % Lx, y), {"A1": 1.0, "A2": -1.0, "B1": 1.0, "B2": -1.0}),
+            (lambda x, y: (y, x), {"A1": 1.0, "A2": -1.0, "B1": -1.0, "B2": 1.0}),
+            (lambda x, y: ((-y) % Lx, (-x) % Ly), {"A1": 1.0, "A2": -1.0, "B1": -1.0, "B2": 1.0}),
+        ]
+    elif point_group:
+        pg_ops = [
+            (lambda x, y: (x, y), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0}),
+            (lambda x, y: ((-x) % Lx, (-y) % Ly), {"A1": 1.0, "A2": 1.0, "B1": -1.0, "B2": -1.0}),
+            (lambda x, y: (x, (-y) % Ly), {"A1": 1.0, "A2": -1.0, "B1": 1.0, "B2": -1.0}),
+            (lambda x, y: ((-x) % Lx, y), {"A1": 1.0, "A2": -1.0, "B1": -1.0, "B2": 1.0}),
+        ]
+    else:
+        pg_ops = [(lambda x, y: (x, y), {"A1": 1.0, "A2": 1.0, "B1": 1.0, "B2": 1.0})]
+
+    if irrep not in pg_ops[0][1]:
+        raise ValueError(f"Unknown irrep {irrep!r}; expected one of 'A1', 'A2', 'B1', 'B2'.")
+
+    # Deduplicate permutations while accumulating their character weights
+    perm_map: dict[tuple[int, ...], complex] = {}
+    total_g = Lx * Ly * len(pg_ops)
+    for rx in range(Lx):
+        for ry in range(Ly):
+            t_char = complex(
+                math.cos(2.0 * math.pi * (kx * rx / Lx + ky * ry / Ly)),
+                math.sin(2.0 * math.pi * (kx * rx / Lx + ky * ry / Ly)),
+            )
+            for pg_fn, chars in pg_ops:
+                chi_pg = chars[irrep]
+                # Inverse permutation inv_p[dst] = src so U_rot[dst] = U[inv_p[dst]] represents g |U>
+                inv_p = [0] * N
+                for x in range(Lx):
+                    for y in range(Ly):
+                        gx, gy = pg_fn(x, y)
+                        dx, dy = (gx + rx) % Lx, (gy + ry) % Ly
+                        inv_p[dx * Ly + dy] = x * Ly + y
+                key = tuple(inv_p)
+                perm_map[key] = perm_map.get(key, 0.0 + 0.0j) + (t_char * chi_pg) / float(total_g)
+
+    perms_arr = np.asarray(list(perm_map.keys()), dtype=np.int32)
+    weights_raw = np.asarray(list(perm_map.values()), dtype=np.complex128)
+    if np.max(np.abs(weights_raw.imag)) < 1e-13:
+        weights_out = jnp.asarray(weights_raw.real, dtype=jnp.float64)
+    else:
+        weights_out = jnp.asarray(weights_raw, dtype=jnp.complex128)
+    return jnp.asarray(perms_arr, dtype=jnp.int32), weights_out
+
+
+def project_su2_spin(
+    ket: SlaterKet | SpinSlater,
+    *,
+    S: float = 0.0,
+    M: float = 0.0,
+    K: float | None = None,
+    n_beta: int = 8,
+    n_alpha: int | None = None,
+    n_gamma: int | None = None,
+    perms: Array | None = None,
+    perm_weights: Array | None = None,
+) -> SymmetryProjectedState:
+    r"""Build continuous $\mathrm{SU}(2)$ spin-projected state $\hat{P}^S_{M K} \hat{P}_{\mathrm{space}} |\Phi\rangle$ (`arXiv:1408.2567`).
+
+    Uses exact Gauss–Legendre integration over $\cos\beta \in [-1, 1]$ and uniform
+    midpoint quadrature over Euler angles $\alpha, \gamma \in [0, 2\pi)$ for
+    $\hat{R}(\alpha, \beta, \gamma) = e^{-i\alpha \hat{S}_z} e^{-i\beta \hat{S}_y} e^{-i\gamma \hat{S}_z}$
+    in gaussianx's canonical $(\downarrow, \uparrow)$ spin-block ordering:
+
+    - For `SpinSlater` (UHF, exact $\hat{S}_z$ eigenstate with $M = K = (K_\uparrow - K_\downarrow)/2$):
+      embeds into a $2N$-mode `SlaterKet` and performs 1D $\beta$-only quadrature
+      ($Q_{\mathrm{spin}} = n_\beta$, exact to machine precision for $n_\beta > N_e / 2$).
+    - For $2N$-mode `SlaterKet` (GHF, general non-collinear spinor orbitals):
+      performs full 3D $(\alpha, \beta, \gamma)$ quadrature (defaulting `n_alpha = n_gamma = n_beta`).
+    - When `perms` (shape `(Q_space, N)`) is provided, forms the exact tensor-product
+      projector $\hat{P}^S_{M K} \hat{P}_{\mathrm{space}}$ with $Q = Q_{\mathrm{spin}} \cdot Q_{\mathrm{space}}$
+      images, returning a Layer-1 `SymmetryProjectedState` compatible with
+      `operator.contraction.evaluate` and `projected_hamiltonian_matrix`.
+    """
+    is_uhf = isinstance(ket, SpinSlater)
+    if is_uhf:
+        n_sites = int(ket.down.shape[-2])
+        k_dn, k_up = int(ket.down.shape[-1]), int(ket.up.shape[-1])
+        cdtype = jnp.result_type(ket.down, ket.up, jnp.complex64)
+        z_du = jnp.zeros((n_sites, k_up), dtype=cdtype)
+        z_ud = jnp.zeros((n_sites, k_dn), dtype=cdtype)
+        U_ref = jnp.concatenate(
+            [
+                jnp.concatenate([ket.down.astype(cdtype), z_du], axis=-1),
+                jnp.concatenate([z_ud, ket.up.astype(cdtype)], axis=-1),
+            ],
+            axis=-2,
+        )
+        ref_ket = SlaterKet(orbitals=U_ref)
+        sz_uhf = 0.5 * (k_up - k_dn)
+        if K is None:
+            K = sz_uhf
+        if abs(M - sz_uhf) > 1e-9 or abs(K - sz_uhf) > 1e-9:
+            raise ValueError(
+                f"SpinSlater has fixed S_z = {sz_uhf}; continuous beta-only projection requires M == K == S_z "
+                f"(got M={M}, K={K}). Convert to a 2N-mode SlaterKet for general M != K."
+            )
+        na = 1 if n_alpha is None else int(n_alpha)
+        ng = 1 if n_gamma is None else int(n_gamma)
+    elif isinstance(ket, SlaterKet):
+        if ket.n_modes % 2 != 0:
+            raise ValueError(f"project_su2_spin requires an even number of spin-orbitals 2*N, got {ket.n_modes}.")
+        n_sites = ket.n_modes // 2
+        cdtype = jnp.result_type(ket.orbitals, jnp.complex64)
+        ref_ket = SlaterKet(orbitals=ket.orbitals.astype(cdtype))
+        if K is None:
+            K = M
+        na = int(n_beta) if n_alpha is None else int(n_alpha)
+        ng = int(n_beta) if n_gamma is None else int(n_gamma)
+    else:
+        raise TypeError(f"project_su2_spin expects SpinSlater or 2N-mode SlaterKet, got {type(ket).__name__}.")
+
+    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
+    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
+    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
+    d_mk = wigner_small_d(float(S), float(M), float(K), betas)
+    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
+
+    if na == 1:
+        alphas = np.array([0.0], dtype=np.float64)
+        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        ga = QuadratureGrid.uniform_midpoint(na, 0.0, 2.0 * math.pi)
+        alphas = ga.nodes
+        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
+
+    if ng == 1:
+        gammas = np.array([0.0], dtype=np.float64)
+        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        gg = QuadratureGrid.uniform_midpoint(ng, 0.0, 2.0 * math.pi)
+        gammas = gg.nodes
+        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
+
+    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
+    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
+    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
+    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
+    w_spin = (wa_g * wb_g * wg_g).ravel()
+
+    cb = np.cos(0.5 * b_flat)
+    sb = np.sin(0.5 * b_flat)
+    r_dd = np.exp(0.5j * (a_flat + g_flat)) * cb
+    r_du = np.exp(0.5j * (a_flat - g_flat)) * sb
+    r_ud = -np.exp(-0.5j * (a_flat - g_flat)) * sb
+    r_uu = np.exp(-0.5j * (a_flat + g_flat)) * cb
+
+    r_dd_j = jnp.asarray(r_dd, dtype=cdtype)
+    r_du_j = jnp.asarray(r_du, dtype=cdtype)
+    r_ud_j = jnp.asarray(r_ud, dtype=cdtype)
+    r_uu_j = jnp.asarray(r_uu, dtype=cdtype)
+    w_spin_j = jnp.asarray(w_spin, dtype=cdtype)
+
+    U_dn = ref_ket.orbitals[:n_sites, :]
+    U_up = ref_ket.orbitals[n_sites:, :]
+    # Apply spin rotations: shape (Q_spin, 2*N, N_occ)
+    U_spin_dn = r_dd_j[:, None, None] * U_dn[None, :, :] + r_du_j[:, None, None] * U_up[None, :, :]
+    U_spin_up = r_ud_j[:, None, None] * U_dn[None, :, :] + r_uu_j[:, None, None] * U_up[None, :, :]
+
+    if perms is None:
+        U_all = jnp.concatenate([U_spin_dn, U_spin_up], axis=-2)
+        return SymmetryProjectedState(
+            reference=ref_ket,
+            transformed=SlaterKet(orbitals=U_all),
+            weights=w_spin_j,
+        )
+
+    p_arr = jnp.asarray(perms, dtype=jnp.int32)
+    if p_arr.ndim != 2 or int(p_arr.shape[1]) != n_sites:
+        raise ValueError(f"perms must have shape (Q_space, {n_sites}), got {p_arr.shape}.")
+    q_space = int(p_arr.shape[0])
+    w_sp = _normalize_symmetry_weights(p_arr, perm_weights, spin_flip=False, ref_dtype=cdtype).astype(cdtype)
+
+    # Compose spin rotations with spatial permutations (they commute!): (Q_spin, Q_space, 2*N, N_occ)
+    U_dn_sp = jax.vmap(lambda idx: U_spin_dn[:, idx, :], out_axes=1)(p_arr)
+    U_up_sp = jax.vmap(lambda idx: U_spin_up[:, idx, :], out_axes=1)(p_arr)
+    q_tot = int(w_spin_j.shape[0]) * q_space
+    U_all = jnp.concatenate([U_dn_sp, U_up_sp], axis=-2).reshape((q_tot, 2 * n_sites, ref_ket.orbitals.shape[-1]))
+    w_all = (w_spin_j[:, None] * w_sp[None, :]).reshape((q_tot,))
+    return SymmetryProjectedState(
+        reference=ref_ket,
+        transformed=SlaterKet(orbitals=U_all),
+        weights=w_all,
+    )
+
+
 __all__ = [
     "GaussianMixture",
     "GaussianSum",
@@ -1515,10 +1764,13 @@ __all__ = [
     "branch_overlap",
     "gaussian_sum_tdvp_rhs",
     "project_parity",
+    "project_su2_spin",
     "project_symmetry",
     "project_translation",
     "project_u1_number",
+    "space_group_irrep",
     "space_group_perms",
     "square_d4_perms",
     "translation_perms",
+    "wigner_small_d",
 ]

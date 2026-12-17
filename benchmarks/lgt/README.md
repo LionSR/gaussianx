@@ -23,6 +23,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_dynamics.py
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_u1.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_static.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_dynamics.py --plot-only
+MPLBACKEND=Agg .venv/bin/python -B benchmarks/lgt/reproduce_1811.py
 ~~~
 
 Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savepdf()`.
@@ -37,6 +38,7 @@ Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib us
 | [fig4_su2_static.pdf](fig4_su2_static.pdf) | [fig4_su2_static.csv](fig4_su2_static.csv), [fig4_su2_flux.csv](fig4_su2_flux.csv) | Fig. 4 (all 12 panels): $N=40, \varepsilon=1, n_1=8$ for $(m,g)=(1,1), (0.5,1), (0.75,1.5)$ — $V_Q(L)/\varepsilon$ (with both $(s_1, s_2)=(-1,-1)$ and $(+1,-1)$ parity sectors in col 1), string & broken-string $\langle \mathbf{L}_n^2\rangle$, and $C_2(L)$ |
 | [fig5_su2_correlations.pdf](fig5_su2_correlations.pdf) | [fig5_su2_correlations.csv](fig5_su2_correlations.csv) | Fig. 5: $N=40, m=1, g=1, n_1=8$ static-dynamical correlations $C_{\mathrm{dyn}}^\alpha(n_1, n)$ ($\alpha\in\{x,y,z\}$) at $L/a=5$ (string) and $L/a=23$ (broken string) |
 | [fig6_su2_dynamics.pdf](fig6_su2_dynamics.pdf) | [fig6_su2_dynamics.csv](fig6_su2_dynamics.csv), [fig6_su2_flux.csv](fig6_su2_flux.csv) | Fig. 6: Full $N=100, \varepsilon=1, t\in[0,30]$ real-time SU(2) static string breaking $\langle \mathbf{L}_n^2\rangle(t)$ and $C_2(t)$ for $(m,g,L/a)=(0.5,1,25), (0.75,1.5,25), (0.75,1.5,15)$ |
+| [fig1_1811_u1.pdf](fig1_1811_u1.pdf), [fig2_1811_su2.pdf](fig2_1811_su2.pdf) | Existing U(1) & SU(2) CSVs | Companion proceedings `arXiv:1811.04899` Figs. 1(a–d) and 2(a, c, d) in strict 1-to-1 panel layouts |
 
 ## Table I — Exact SU(2) Interacting Vacuum Comparison ($N=40, \varepsilon=1$)
 

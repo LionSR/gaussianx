@@ -1,0 +1,853 @@
+"""Reproduce all 14 numerical figures of Cruz, Cirac & Wild (arXiv:2611.19313).
+
+Uses `gaussianx.models.tv_beyond_mf` (constrained Riemannian variance flow,
+real-time TDVP Krylov subspace |mu_Psi>, thermal Gaussian mean-field,
+vectorized iGasampling / rGasampling, and momentum-blocked 4x4 Fock ED).
+
+Run locally (M1 Ultra CPU, ~3-5 min total, cached under data_2611/):
+    OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
+
+Run cluster-scale sweep (MPCDF GPU / multi-node):
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --cluster
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import time
+
+import jax
+import jax.numpy as jnp
+import matplotlib.gridspec as gridspec
+import matplotlib.pyplot as plt
+import numpy as np
+
+from gaussianx.models.tv_beyond_mf import (
+    TVLatticeSpec,
+    build_krylov_gram_matrices,
+    exact_tv_ed,
+    igasampling_tv,
+    krylov_m2_expectation,
+    krylov_m2_matrix,
+    krylov_subspace_dimension,
+    minimize_variance_flow,
+    orbitals_from_1rdm,
+    random_half_filled_slater,
+    rgasampling_tv_exact_or_mcmc,
+    select_krylov_orbitals,
+    slater_fock_amplitudes,
+    solve_krylov_from_matrices,
+    solve_krylov_min_variance,
+    state_ldos_and_sub_entropy_ed,
+    tdvp_imag_time_1rdm,
+    tdvp_real_time_orbitals,
+    thermal_mf_tv,
+    tv_energy_and_mf,
+    tv_staggered_moments,
+    tv_subsystem_entropy,
+    tv_variance_pure,
+)
+from gaussianx.plotting import savepdf, style
+
+HERE = Path(__file__).resolve().parent
+DATA_DIR = HERE / "data_2611"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_beyond_mf"
+
+
+def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):
+    """Generate Slater 1-RDMs spanning the energy spectrum via imaginary-time TDVP from random half-filled states."""
+    adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
+    edges = jnp.asarray(spec.edges_np(), dtype=jnp.int32)
+    N = spec.n_sites
+    P_list, E_list, V_list = [], [], []
+    # Also compute lowest-energy Gaussian state E_G0 via long IT evolution from checkerboard-perturbed seed
+    eta = spec.staggered_eta_np()
+    P_gs = jnp.diag(0.5 + 0.45 * eta).astype(jnp.complex128)
+    U_gs = orbitals_from_1rdm(P_gs, spec.n_occ)
+    P_gs = U_gs @ U_gs.conj().T
+    P_gs, _ = tdvp_imag_time_1rdm(P_gs, adj, tau_final=6.0, n_steps=120, J=spec.J, V=spec.V)
+    E_G0, _ = tv_energy_and_mf(P_gs, adj, J=spec.J, V=spec.V)
+
+    for s in range(n_seeds):
+        U0 = random_half_filled_slater(N, seed=seed0 + 17 * s)
+        P_cur = U0 @ U0.conj().T
+        tau_prev = 0.0
+        for tau in taus:
+            dtau = float(tau - tau_prev)
+            if dtau > 1e-12:
+                n_st = max(4, int(round(dtau / 0.04)))
+                P_cur, _ = tdvp_imag_time_1rdm(P_cur, adj, tau_final=dtau, n_steps=n_st, J=spec.J, V=spec.V)
+                tau_prev = float(tau)
+            E_c, _ = tv_energy_and_mf(P_cur, adj, J=spec.J, V=spec.V)
+            v_c = tv_variance_pure(P_cur, adj, edges, J=spec.J, V=spec.V)
+            P_list.append(np.asarray(P_cur))
+            E_list.append(float(E_c))
+            V_list.append(float(v_c))
+    return np.asarray(P_list), np.asarray(E_list), np.asarray(V_list), float(E_G0), np.asarray(P_gs)
+
+
+def compute_ed_and_minvar(force: bool = False):
+    """Compute exact 4x4 ED and constrained variance-flow data for Figs. 1 & 2."""
+    ed_path = DATA_DIR / "ed_4x4_V1.npz"
+    spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
+    ed = exact_tv_ed(spec4, compute_sub_entropy=True)
+    if force or not ed_path.exists():
+        np.savez(
+            ed_path,
+            evals=ed["evals"],
+            m2=ed["m2"],
+            sub_entropy=ed["sub_entropy"],
+        )
+
+    mv_path = DATA_DIR / "minvar_figs1_2.npz"
+    if not force and mv_path.exists():
+        return ed, dict(np.load(mv_path, allow_pickle=True))
+
+    print("[2611] Computing Figs. 1-2: constrained Riemannian variance flow (L=4,6,8,10)...")
+    t0 = time.perf_counter()
+    # L=4 dense sweep for Fig. 1(a) & Fig. 2
+    taus4 = np.array([0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5])
+    P4_init, E4_init, V4_init, EG0_4, P4_gs = _sample_it_states(spec4, n_seeds=14, taus=taus4, seed0=10)
+    eta4 = jnp.asarray(spec4.staggered_eta_np(), dtype=jnp.float64)
+    sub4 = jnp.asarray(ed["sub_sites"], dtype=jnp.int32)
+
+    E4_opt, V4_opt, M2_4, SA_4 = [], [], [], []
+    P4_opt_mid = None
+    best_mid_dist = 1e9
+    for idx in range(len(P4_init)):
+        P_o, v_o, e_o = minimize_variance_flow(jnp.asarray(P4_init[idx]), spec4, max_steps=160, grad_tol=1e-5)
+        E4_opt.append(float(e_o))
+        V4_opt.append(float(v_o))
+        m2_o, _ = tv_staggered_moments(P_o, eta4)
+        M2_4.append(float(m2_o))
+        SA_4.append(float(tv_subsystem_entropy(P_o, sub4)))
+        if abs(float(e_o) - (-0.5)) < best_mid_dist:
+            best_mid_dist = abs(float(e_o) - (-0.5))
+            P4_opt_mid = np.asarray(P_o)
+
+    # Compute real-space Fock overlaps + IPR for Fig. 2(b) insets
+    U_mid = orbitals_from_1rdm(jnp.asarray(P4_opt_mid), 8)
+    psi_g_mid = slater_fock_amplitudes(U_mid, ed["states"])
+    g_proj = state_ldos_and_sub_entropy_ed(psi_g_mid, ed, e_grid=np.linspace(-16, 16, 10))
+    # Find exact ED eigenstate closest to E_mid = -0.5
+    e_mid_target = float(tv_energy_and_mf(jnp.asarray(P4_opt_mid), jnp.asarray(spec4.adjacency_np()), J=1.0, V=1.0)[0])
+    best_ed_dist = 1e9
+    psi_ed_mid = None
+    for B_k, ev_k, vec_k in ed["basis_blocks"]:
+        j_b = int(np.argmin(np.abs(ev_k - e_mid_target)))
+        if abs(float(ev_k[j_b]) - e_mid_target) < best_ed_dist:
+            best_ed_dist = abs(float(ev_k[j_b]) - e_mid_target)
+            psi_ed_mid = np.asarray(B_k @ vec_k[:, j_b])
+    ed_probs = np.abs(psi_ed_mid) ** 2
+    ed_ipr = float(np.sum(ed_probs**2))
+
+    # System sizes L = 6, 8, 10 for Fig. 1(b)
+    out = {
+        "E4_init": E4_init,
+        "V4_init": V4_init,
+        "E4_opt": np.asarray(E4_opt),
+        "V4_opt": np.asarray(V4_opt),
+        "M2_4": np.asarray(M2_4),
+        "SA_4": np.asarray(SA_4),
+        "EG0_4": EG0_4,
+        "E_mid": e_mid_target,
+        "SA_mid_g": float(tv_subsystem_entropy(jnp.asarray(P4_opt_mid), sub4)),
+        "g_fock_probs": g_proj["fock_probs"],
+        "g_ipr": g_proj["ipr"],
+        "ed_fock_probs": ed_probs,
+        "ed_ipr": ed_ipr,
+    }
+    for L, n_s, m_it in [(6, 5, 100), (8, 4, 80), (10, 3, 60)]:
+        sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
+        taus_l = np.array([0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2])
+        Pi, Ei, Vi, eg0, _ = _sample_it_states(sp, n_seeds=n_s, taus=taus_l, seed0=100 * L)
+        eo_l, vo_l = [], []
+        for idx in range(len(Pi)):
+            _, vo, eo = minimize_variance_flow(jnp.asarray(Pi[idx]), sp, max_steps=m_it, grad_tol=2e-5)
+            eo_l.append(float(eo))
+            vo_l.append(float(vo))
+        out[f"E{L}_opt"] = np.asarray(eo_l)
+        out[f"V{L}_opt"] = np.asarray(vo_l)
+        out[f"EG0_{L}"] = eg0
+
+    np.savez(mv_path, **out)
+    print(f"[2611] Figs. 1-2 finished in {time.perf_counter() - t0:.1f}s")
+    return ed, out
+
+
+def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
+    """Compute Krylov Gaussian subspace data for Figs. 3, 4, 8, 9, 10."""
+    k_path = DATA_DIR / "krylov_figs3_4_8_9_10.npz"
+    if not force and k_path.exists():
+        return dict(np.load(k_path, allow_pickle=True))
+
+    print("[2611] Computing Figs. 3, 4, 8, 9, 10: real-time TDVP Krylov subspaces...")
+    t0 = time.perf_counter()
+    spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
+    adj4 = jnp.asarray(spec4.adjacency_np(), dtype=jnp.float64)
+    eta4 = jnp.asarray(spec4.staggered_eta_np(), dtype=jnp.float64)
+    e_grid = np.linspace(-16.0, 12.0, 400)
+
+    # Sample 4 representative states across the spectrum for Fig. 3 (LDOS) and Fig. 9 (long-time L=4)
+    U_rand4 = random_half_filled_slater(16, seed=21)
+    P_cur = U_rand4 @ U_rand4.conj().T
+    P_gs4, _ = tdvp_imag_time_1rdm(
+        jnp.diag(0.5 + 0.45 * spec4.staggered_eta_np()).astype(jnp.complex128),
+        adj4, tau_final=6.0, n_steps=120, J=1.0, V=1.0,
+    )
+    EG0_4 = float(tv_energy_and_mf(P_gs4, adj4, J=1.0, V=1.0)[0])
+    E_max4 = float(tv_energy_and_mf(P_cur, adj4, J=1.0, V=1.0)[0])
+
+    # Evolve along imaginary time to pick target q_E = [0.8, 0.6, 0.2, 0.05]
+    tau_grid = np.linspace(0.0, 3.0, 61)
+    P_hist = [P_cur]
+    E_hist = [E_max4]
+    for k in range(1, len(tau_grid)):
+        P_cur, _ = tdvp_imag_time_1rdm(P_cur, adj4, tau_final=tau_grid[k] - tau_grid[k - 1], n_steps=6, J=1.0, V=1.0)
+        P_hist.append(P_cur)
+        E_hist.append(float(tv_energy_and_mf(P_cur, adj4, J=1.0, V=1.0)[0]))
+    E_hist = np.asarray(E_hist)
+    q_hist = (E_hist - EG0_4) / max(E_max4 - EG0_4, 1e-9)
+
+    q_targets_fig3 = [0.80, 0.60, 0.25, 0.06]
+    t_max_ldos = [0.8, 2.0, 4.0, 20.0 if not cluster else 40.0]
+    t_max_inset = [0.1, 0.3, 0.8, 1.5, 2.5, 4.0, 6.0, 8.0, 10.0]
+    dt4 = 0.05
+    fig3_ldos = np.zeros((4, len(t_max_ldos), len(e_grid)))
+    fig3_var_in = np.zeros((4, len(t_max_inset)))
+    fig3_E0 = np.zeros(4)
+
+    # Fig. 9 long-time L=4 up to J t_max = 80 locally (320 on cluster)
+    t_max_fig9 = [0.1, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0, 40.0, 80.0] if not cluster else [
+        0.1, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0
+    ]
+    fig9_var = np.zeros((3, len(t_max_fig9)))
+    fig9_dim = np.zeros((3, len(t_max_fig9)))
+
+    max_dim_l4 = 160 if cluster else 64
+    max_dim_l6 = 80 if cluster else 40
+    max_dim_l8 = 64 if cluster else 32
+
+    for si, qt in enumerate(q_targets_fig3):
+        idx_q = int(np.argmin(np.abs(q_hist - qt)))
+        U_s = orbitals_from_1rdm(P_hist[idx_q], 8)
+        fig3_E0[si] = E_hist[idx_q]
+        t_needed = max(max(t_max_ldos), max(t_max_fig9) if si < 3 else 10.0)
+        U_traj = tdvp_real_time_orbitals(U_s, spec4, dt=dt4, n_steps=int(round(t_needed / dt4)), sub_steps=2)
+        U_sel_all, idx_all = select_krylov_orbitals(U_traj, eta_tol=2e-2, max_dim=max_dim_l4)
+        m_cap = int(U_sel_all.shape[0])
+        U_use = U_sel_all
+        idx_use = idx_all
+        S_full, H_full, H2_full = build_krylov_gram_matrices(U_use, spec4, chunk_size=32)
+        # Precompute Fock vectors of the selected basis ONCE for Fig. 3 LDOS
+        fock_basis = np.stack([slater_fock_amplitudes(U_use[b_i], ed["states"]) for b_i in range(m_cap)], axis=0)
+
+        for ti, tm in enumerate(t_max_ldos):
+            nk = max(1, int(round(tm / dt4)))
+            m_k = max(1, int(np.searchsorted(idx_use, nk, side="right")))
+            res = solve_krylov_from_matrices(S_full[:m_k, :m_k], H_full[:m_k, :m_k], H2_full[:m_k, :m_k])
+            c_np = np.asarray(res["coeffs"])
+            psi_mu = c_np @ fock_basis[:m_k]
+            pr = state_ldos_and_sub_entropy_ed(psi_mu, ed, e_grid=e_grid, sigma=0.4)
+            fig3_ldos[si, ti] = pr["ldos"]
+
+        for ti, tm in enumerate(t_max_inset):
+            nk = max(1, int(round(tm / dt4)))
+            m_k = max(1, int(np.searchsorted(idx_use, nk, side="right")))
+            res = solve_krylov_from_matrices(S_full[:m_k, :m_k], H_full[:m_k, :m_k], H2_full[:m_k, :m_k])
+            fig3_var_in[si, ti] = res["variance"]
+
+        if si < 3:
+            snaps9 = [max(1, int(round(tm / dt4))) for tm in t_max_fig9]
+            fig9_dim[si] = krylov_subspace_dimension(U_traj, snaps9, tol=1e-10)
+            for ti, nk in enumerate(snaps9):
+                m_k = max(1, int(np.searchsorted(idx_use, nk, side="right")))
+                res = solve_krylov_from_matrices(S_full[:m_k, :m_k], H_full[:m_k, :m_k], H2_full[:m_k, :m_k])
+                fig9_var[si, ti] = res["variance"]
+        print(f"  [2611] Fig. 3/9 seed {si+1}/4 (q={qt:.2f}, m={m_cap}) done ({time.perf_counter()-t0:.1f}s)")
+
+    # Fig. 4: L=4 sweep across energies for J t_max = 0.1, 0.5, 2.0, 10.0, 20.0 (M2, S_A, Var/N)
+    taus_f4 = np.array([0.0, 0.04, 0.10, 0.18, 0.30, 0.45, 0.65, 0.95, 1.4, 2.2, 3.5])
+    P4_s, E4_s, _, _, _ = _sample_it_states(spec4, n_seeds=4 if cluster else 2, taus=taus_f4, seed0=77)
+    t_f4_list = [0.1, 0.5, 2.0, 10.0, 20.0]
+    f4_E = np.zeros((len(t_f4_list), len(P4_s)))
+    f4_Var = np.zeros((len(t_f4_list), len(P4_s)))
+    f4_M2 = np.zeros((len(t_f4_list), len(P4_s)))
+    f4_SA = np.zeros((len(t_f4_list), len(P4_s)))
+    for si in range(len(P4_s)):
+        U_s = orbitals_from_1rdm(jnp.asarray(P4_s[si]), 8)
+        U_traj = tdvp_real_time_orbitals(U_s, spec4, dt=dt4, n_steps=int(round(20.0 / dt4)), sub_steps=2)
+        U_sel, idx_sel = select_krylov_orbitals(U_traj, eta_tol=2e-2, max_dim=max_dim_l4)
+        m_cap = int(U_sel.shape[0])
+        S_f, H_f, H2_f = build_krylov_gram_matrices(U_sel, spec4, chunk_size=32)
+        M_f = krylov_m2_matrix(U_sel, eta4)
+        fock_b = np.stack([slater_fock_amplitudes(U_sel[b_i], ed["states"]) for b_i in range(m_cap)], axis=0)
+        for ti, tm in enumerate(t_f4_list):
+            nk = max(1, int(round(tm / dt4)))
+            m_k = max(1, int(np.searchsorted(idx_sel, nk, side="right")))
+            res = solve_krylov_from_matrices(S_f[:m_k, :m_k], H_f[:m_k, :m_k], H2_f[:m_k, :m_k])
+            c_np = np.asarray(res["coeffs"])
+            f4_E[ti, si] = res["E"]
+            f4_Var[ti, si] = res["variance"]
+            f4_M2[ti, si] = float(np.real(np.vdot(c_np, M_f[:m_k, :m_k] @ c_np))) / float(16 * 16)
+            psi_mu = c_np @ fock_b[:m_k]
+            pr = state_ldos_and_sub_entropy_ed(psi_mu, ed, e_grid=np.array([0.0]), sigma=0.4)
+            f4_SA[ti, si] = pr["sub_entropy"]
+    print(f"  [2611] Fig. 4 L=4 sweep ({len(P4_s)} states) done ({time.perf_counter()-t0:.1f}s)")
+
+    # Figs. 4(a), 8, 10: larger sizes L = 6, 8
+    out = {
+        "e_grid": e_grid,
+        "t_max_ldos": np.asarray(t_max_ldos),
+        "t_max_inset": np.asarray(t_max_inset),
+        "fig3_ldos": fig3_ldos,
+        "fig3_var_in": fig3_var_in,
+        "fig3_E0": fig3_E0,
+        "EG0_4": EG0_4,
+        "t_f4_list": np.asarray(t_f4_list),
+        "f4_E": f4_E,
+        "f4_Var": f4_Var,
+        "f4_M2": f4_M2,
+        "f4_SA": f4_SA,
+        "t_max_fig9": np.asarray(t_max_fig9),
+        "fig9_var": fig9_var,
+        "fig9_dim": fig9_dim,
+    }
+
+    t_fig8 = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0])
+    out["t_fig8"] = t_fig8
+    q_fig8 = [0.8, 0.6, 0.2, 0.0]
+
+    for L, dt_l, t_long, m_lim in [(4, 0.05, 5.0, max_dim_l4), (6, 0.04, 20.0, max_dim_l6), (8, 0.04, 15.0, max_dim_l8)]:
+        sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
+        adj_l = jnp.asarray(sp.adjacency_np(), dtype=jnp.float64)
+        U_r = random_half_filled_slater(sp.n_sites, seed=300 + L)
+        P_c = U_r @ U_r.conj().T
+        P_gs_l, _ = tdvp_imag_time_1rdm(
+            jnp.diag(0.5 + 0.45 * sp.staggered_eta_np()).astype(jnp.complex128),
+            adj_l, tau_final=6.0, n_steps=100, J=1.0, V=1.0,
+        )
+        eg0_l = float(tv_energy_and_mf(P_gs_l, adj_l, J=1.0, V=1.0)[0])
+        emax_l = float(tv_energy_and_mf(P_c, adj_l, J=1.0, V=1.0)[0])
+        P_h = [P_c]
+        E_h = [emax_l]
+        for _ in range(50):
+            P_c, _ = tdvp_imag_time_1rdm(P_c, adj_l, tau_final=0.06, n_steps=4, J=1.0, V=1.0)
+            P_h.append(P_c)
+            E_h.append(float(tv_energy_and_mf(P_c, adj_l, J=1.0, V=1.0)[0]))
+        P_h.append(P_gs_l)
+        E_h.append(eg0_l)
+        E_h = np.asarray(E_h)
+        q_h = (E_h - eg0_l) / max(emax_l - eg0_l, 1e-9)
+
+        # Share ONE trajectory and ONE Gram matrix build per (L, q) for BOTH Fig. 8 and Fig. 10!
+        var8 = np.zeros((4, len(t_fig8)))
+        t10 = np.array([0.1, 0.3, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0]) if L == 8 else np.array(
+            [0.1, 0.3, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0]
+        )
+        var10 = np.zeros((3, len(t10)))
+        dim10 = np.zeros((3, len(t10)))
+
+        for qi, qv in enumerate(q_fig8):
+            idx_q = int(np.argmin(np.abs(q_h - qv)))
+            U_s = orbitals_from_1rdm(P_h[idx_q], sp.n_occ)
+            if qv == 0.0:
+                v0 = float(tv_variance_pure(P_h[idx_q], adj_l, jnp.asarray(sp.edges_np()), J=1.0, V=1.0))
+                var8[qi, :] = v0 / sp.n_sites
+                continue
+            U_tr = tdvp_real_time_orbitals(U_s, sp, dt=dt_l, n_steps=int(round(t_long / dt_l)), sub_steps=2)
+            U_sel_all, idx_all = select_krylov_orbitals(U_tr, eta_tol=2e-2, max_dim=m_lim)
+            m_cap = int(U_sel_all.shape[0])
+            S_f, H_f, H2_f = build_krylov_gram_matrices(U_sel_all[:m_cap], sp, chunk_size=16)
+            idx_use = idx_all[:m_cap]
+            for ti, tm in enumerate(t_fig8):
+                nk = max(1, int(round(tm / dt_l)))
+                m_k = max(1, int(np.searchsorted(idx_use, nk, side="right")))
+                res = solve_krylov_from_matrices(S_f[:m_k, :m_k], H_f[:m_k, :m_k], H2_f[:m_k, :m_k])
+                var8[qi, ti] = res["variance"] / sp.n_sites
+            if L in (6, 8) and qi < 3:
+                snaps10 = [max(1, int(round(tm / dt_l))) for tm in t10]
+                dim10[qi] = krylov_subspace_dimension(U_tr, snaps10, tol=1e-10)
+                for ti, nk in enumerate(snaps10):
+                    m_k = max(1, int(np.searchsorted(idx_use, nk, side="right")))
+                    res = solve_krylov_from_matrices(S_f[:m_k, :m_k], H_f[:m_k, :m_k], H2_f[:m_k, :m_k])
+                    var10[qi, ti] = res["variance"]
+        out[f"var8_L{L}"] = var8
+        if L in (6, 8):
+            out[f"t10_L{L}"] = t10
+            out[f"var10_L{L}"] = var10
+            out[f"dim10_L{L}"] = dim10
+
+            # Energy density sweep for Fig. 4(a)
+            f4_e_l, f4_v_l = [], []
+            for qv in np.linspace(0.0, 0.95, 8):
+                idx_q = int(np.argmin(np.abs(q_h - qv)))
+                U_s = orbitals_from_1rdm(P_h[idx_q], sp.n_occ)
+                U_tr = tdvp_real_time_orbitals(U_s, sp, dt=dt_l, n_steps=int(round(4.0 / dt_l)), sub_steps=2)
+                U_sel, _ = select_krylov_orbitals(U_tr, eta_tol=2e-2, max_dim=min(32, m_lim))
+                res = solve_krylov_min_variance(U_sel, sp, chunk_size=16)
+                f4_e_l.append((res["E"] - eg0_l) / sp.n_sites)
+                f4_v_l.append(res["variance"] / sp.n_sites)
+            out[f"f4_edens_L{L}"] = np.asarray(f4_e_l)
+            out[f"f4_vdens_L{L}"] = np.asarray(f4_v_l)
+        print(f"  [2611] Figs. 8/10/4(a) L={L} done ({time.perf_counter()-t0:.1f}s)")
+
+    np.savez(k_path, **out)
+    print(f"[2611] Krylov figs finished in {time.perf_counter() - t0:.1f}s")
+    return out
+
+
+def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False):
+    """Compute thermal MF, iGasampling, and rGasampling data for Figs. 5, 6, 7, 11, 12, 13, 14."""
+    c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
+    if not force and c_path.exists():
+        return dict(np.load(c_path, allow_pickle=True))
+
+    print("[2611] Computing Figs. 5-7 & 11-14: thermal MF (L=4..18) + iGasampling + rGasampling...")
+    t0 = time.perf_counter()
+    out: dict[str, np.ndarray] = {}
+
+    # 1. Thermal mean-field up to FULL L=18 for BOTH V/J=1 and V/J=2 (super fast: ~10s total!)
+    L_mf_list = [4, 6, 8, 10, 12, 14, 16, 18]
+    T_v1_wide = np.array([0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.64, 0.66, 0.67, 0.68, 0.72, 0.80, 0.90, 1.05, 1.25])
+    T_v1_crit_mf = np.linspace(0.52, 0.74, 23)
+    T_v2_wide = np.array([0.50, 0.65, 0.80, 0.95, 1.10, 1.25, 1.40, 1.55, 1.65, 1.72, 1.76, 1.80, 1.90, 2.05])
+    T_v2_crit_mf = np.linspace(1.25, 2.00, 21)
+
+    for tag, V_val, T_w, T_c in [("V1", 1.0, T_v1_wide, T_v1_crit_mf), ("V2", 2.0, T_v2_wide, T_v2_crit_mf)]:
+        out[f"T_mf_wide_{tag}"] = T_w
+        out[f"T_mf_crit_{tag}"] = T_c
+        for L in L_mf_list:
+            sp = TVLatticeSpec(L, L, J=1.0, V=V_val)
+            m2_w = [thermal_mf_tv(sp, 1.0 / float(T))["M2"] for T in T_w]
+            out[f"mf_M2_wide_{tag}_L{L}"] = np.asarray(m2_w)
+            if L >= 8:
+                m2_c, u4_c = [], []
+                for T in T_c:
+                    r = thermal_mf_tv(sp, 1.0 / float(T))
+                    m2_c.append(r["M2"])
+                    u4_c.append(r["U4"])
+                out[f"mf_M2_crit_{tag}_L{L}"] = np.asarray(m2_c)
+                out[f"mf_U4_crit_{tag}_L{L}"] = np.asarray(u4_c)
+
+    # 2. Vectorized iGasampling for V/J=1 and V/J=2
+    L_mc_list = [4, 6, 8, 10, 12, 14, 16, 18] if cluster else [4, 6, 8, 10]
+    n_ch = 32 if cluster else 12
+    n_burn = 400 if cluster else 120
+    n_samp = 2000 if cluster else 320
+    out["L_mc_list"] = np.asarray(L_mc_list)
+
+    T_mc_v1_wide = np.array([0.20, 0.26, 0.32, 0.36, 0.40, 0.45, 0.52, 0.62, 0.78, 1.00, 1.25])
+    T_mc_v1_crit = np.array([0.28, 0.31, 0.34, 0.36, 0.38, 0.40, 0.43])
+    T_mc_v2_wide = np.array([0.50, 0.65, 0.80, 0.90, 0.96, 1.05, 1.15, 1.30, 1.50, 1.75])
+    T_mc_v2_crit = np.array([0.65, 0.78, 0.88, 0.94, 1.00, 1.08, 1.20, 1.35])
+
+    for tag, V_val, T_w, T_c in [("V1", 1.0, T_mc_v1_wide, T_mc_v1_crit), ("V2", 2.0, T_mc_v2_wide, T_mc_v2_crit)]:
+        out[f"T_mc_wide_{tag}"] = T_w
+        out[f"T_mc_crit_{tag}"] = T_c
+        for L in L_mc_list:
+            sp = TVLatticeSpec(L, L, J=1.0, V=V_val)
+            m2_w, m2e_w = [], []
+            for ti, T in enumerate(T_w):
+                r = igasampling_tv(sp, 1.0 / float(T), n_chains=n_ch, n_burnin=n_burn, n_samples=n_samp, n_it_steps=14, seed=10 * L + ti)
+                m2_w.append(r["M2"])
+                m2e_w.append(r["M2_err"])
+            out[f"mc_M2_wide_{tag}_L{L}"] = np.asarray(m2_w)
+            out[f"mc_M2e_wide_{tag}_L{L}"] = np.asarray(m2e_w)
+
+            m2_c, m2e_c, u4_c, u4e_c = [], [], [], []
+            for ti, T in enumerate(T_c):
+                r = igasampling_tv(
+                    sp, 1.0 / float(T), n_chains=n_ch, n_burnin=n_burn + 40, n_samples=n_samp + 100, n_it_steps=16, seed=500 + 10 * L + ti
+                )
+                m2_c.append(r["M2"])
+                m2e_c.append(r["M2_err"])
+                u4_c.append(r["U4"])
+                u4e_c.append(r["U4_err"])
+            out[f"mc_M2_crit_{tag}_L{L}"] = np.asarray(m2_c)
+            out[f"mc_M2e_crit_{tag}_L{L}"] = np.asarray(m2e_c)
+            out[f"mc_U4_crit_{tag}_L{L}"] = np.asarray(u4_c)
+            out[f"mc_U4e_crit_{tag}_L{L}"] = np.asarray(u4e_c)
+            print(f"  [2611] iGasampling {tag} L={L} done ({time.perf_counter()-t0:.1f}s)")
+
+    # 3. Fig. 7: 4x4 4-method comparison (ED, iGasampling, rGasampling t_max=4,8,16,32, MF)
+    T_fig7 = np.array([0.20, 0.25, 0.33, 0.40, 0.50, 0.60, 0.70, 0.85, 1.00, 1.20, 1.50])
+    betas7 = 1.0 / T_fig7
+    ev = ed["evals"]
+    m2_ed = np.zeros_like(T_fig7)
+    for bi, beta in enumerate(betas7):
+        lw = -beta * (ev - ev[0])
+        w = np.exp(lw)
+        m2_ed[bi] = float(np.sum(w * ed["m2"]) / np.sum(w))
+    spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
+    m2_mf7 = np.asarray([thermal_mf_tv(spec4, float(b))["M2"] for b in betas7])
+    m2_iga7 = np.asarray(
+        [igasampling_tv(spec4, float(b), n_chains=16, n_burnin=150, n_samples=400, n_it_steps=18, seed=900 + bi)["M2"] for bi, b in enumerate(betas7)]
+    )
+    t_rga_list = (2.0, 4.0, 8.0, 16.0) if not cluster else (4.0, 8.0, 16.0, 32.0)
+    rga_res = rgasampling_tv_exact_or_mcmc(
+        spec4, betas7, dt=0.05, t_max_list=t_rga_list, n_fock_samples=48 if not cluster else 200, seed=42
+    )
+    out["T_fig7"] = T_fig7
+    out["fig7_ed"] = m2_ed
+    out["fig7_mf"] = m2_mf7
+    out["fig7_iga"] = m2_iga7
+    out["t_rga_list"] = np.asarray(t_rga_list)
+    for tm in t_rga_list:
+        out[f"fig7_rga_{tm}"] = rga_res[tm]
+
+    np.savez(c_path, **out)
+    print(f"[2611] Canonical figs finished in {time.perf_counter() - t0:.1f}s")
+    return out
+
+
+def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
+    """Render all 14 standalone 1-to-1 PDFs matching published arXiv:2611.19313 layouts."""
+    style()
+    cmap_mag = plt.cm.magma_r
+
+    # --- Fig. 1: Variance flow before/after (a) and system-size collapse (b) ---
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
+    E_ed0, E_ed1 = float(ed["evals"][0]), float(ed["evals"][1])
+    ax1.axvspan(E_ed0, E_ed1, color="0.90", zorder=0)
+    ax1.scatter(mv["E4_init"], mv["V4_init"], s=10, color="#1f77b4", label="Initial Gaussian states", alpha=0.85)
+    ax1.scatter(mv["E4_opt"], mv["V4_opt"], s=10, color="#1b9e77", label="Min. variance Gaussian states", alpha=0.9)
+    ax1.annotate("", xy=(-7.0, 1.5), xytext=(-7.0, 11.5), arrowprops=dict(arrowstyle="->", color="k", lw=1.2))
+    ax1.set_xlabel(r"$E$")
+    ax1.set_ylabel(r"$\mathrm{Var}(H)$")
+    ax1.set_xlim(-15.8, 1.5)
+    ax1.set_ylim(-0.5, 24.0)
+    ax1.legend(frameon=False, loc="upper left", fontsize=8.5)
+    ax1.text(-0.14, 0.96, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
+
+    colors_L = {4: "#f4a582", 6: "#e66101", 8: "#ca0020", 10: "#5e175b"}
+    for L in (4, 6, 8, 10):
+        E_arr = mv[f"E{L}_opt"]
+        V_arr = mv[f"V{L}_opt"]
+        eg0 = float(mv[f"EG0_{L}"])
+        x = (E_arr - eg0) / (L * L)
+        y = V_arr / (L * L)
+        ax2.scatter(x, y, s=6, color=colors_L[L], alpha=0.22)
+        bins = np.linspace(0.0, 0.95, 22)
+        bx, by = [], []
+        for b0, b1 in zip(bins[:-1], bins[1:]):
+            m = (x >= b0) & (x < b1)
+            if np.any(m):
+                bx.append(0.5 * (b0 + b1))
+                by.append(float(np.min(y[m])))
+        ax2.plot(bx, by, lw=1.5, color=colors_L[L], label=rf"$L={L}$")
+    ax2.set_xlabel(r"$(E - E_{\mathrm{G0}})/N$")
+    ax2.set_ylabel(r"$\mathrm{Var}(H)/N$")
+    ax2.set_xlim(-0.03, 1.05)
+    ax2.set_ylim(0.015, 0.135)
+    ax2.legend(frameon=False, loc="upper right", fontsize=8.5)
+    ax2.text(-0.16, 0.96, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_2611_1_minvar.pdf")
+    plt.close(fig)
+
+    # --- Fig. 2: M2 and 2x2 subsystem entropy vs 4x4 ED + IPR insets ---
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
+    m_neg = ed["evals"] <= 0.2
+    ax1.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=55, cmap="Greys", mincnt=1, alpha=0.85)
+    ax1.scatter(mv["E4_opt"], mv["M2_4"], s=14, facecolors="none", edgecolors="#1b9e77", lw=1.0, label="Min. variance Gaussian")
+    ax1.scatter([], [], s=14, color="0.4", label="Eigenstates (ED)")
+    ax1.set_xlabel(r"$E$")
+    ax1.set_ylabel(r"$M_2$")
+    ax1.set_xlim(-15.5, 0.2)
+    ax1.set_ylim(0.0, 0.15)
+    ax1.legend(frameon=False, loc="upper right", fontsize=8.5)
+    ax1.text(-0.15, 0.96, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
+
+    ax2.hexbin(ed["evals"], ed["sub_entropy"], gridsize=60, cmap="Greys", mincnt=1, alpha=0.85)
+    ax2.scatter(mv["E4_opt"], mv["SA_4"], s=14, facecolors="none", edgecolors="#1b9e77", lw=1.0)
+    ax2.set_xlabel(r"$E$")
+    ax2.set_ylabel(r"$S_A$")
+    ax2.set_xlim(-16.5, 13.0)
+    ax2.set_ylim(0.3, 2.95)
+    ax2.text(-0.14, 0.96, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
+
+    # IPR insets (eigenstate vs min-var Gaussian at E_mid)
+    ins1 = ax2.inset_axes([0.66, 0.48, 0.31, 0.22])
+    ins1.plot(mv["ed_fock_probs"][::4], lw=0.4, color="0.15")
+    ins1.text(0.04, 0.78, f"IPR={float(mv['ed_ipr']):.1e}", transform=ins1.transAxes, fontsize=6.5)
+    ins1.set_xticks([]); ins1.tick_params(labelsize=6)
+    ins1.ticklabel_format(axis="y", style="sci", scilimits=(-2, 2))
+    ins1.yaxis.get_offset_text().set_fontsize(5.5)
+
+    ins2 = ax2.inset_axes([0.66, 0.12, 0.31, 0.22])
+    ins2.plot(mv["g_fock_probs"][::4], lw=0.4, color="#1b9e77")
+    ins2.text(0.04, 0.78, f"IPR={float(mv['g_ipr']):.1e}", transform=ins2.transAxes, fontsize=6.5)
+    ins2.set_xticks([]); ins2.tick_params(labelsize=6)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_2611_2_obs_entropy.pdf")
+    plt.close(fig)
+
+    # --- Fig. 3: LDOS for 4 initial states + variance insets ---
+    fig, axes = plt.subplots(1, 4, figsize=(11.2, 3.0), sharey=True)
+    ldos_cols = ["#f69c25", "#c93b52", "#6d1b9c", "#110a7a"]
+    t_ld = kr["t_max_ldos"]
+    t_in = kr["t_max_inset"]
+    for i, ax in enumerate(axes):
+        ax.axvline(E_ed0, ls=":", color="0.3", lw=1.0, label="Ground state" if i == 0 else None)
+        for ti, tm in enumerate(t_ld):
+            ax.plot(kr["e_grid"], kr["fig3_ldos"][i, ti], color=ldos_cols[ti], lw=1.2, label=rf"$Jt_{{\max}}={tm:g}$" if i == 0 else None)
+        ax.set_xlabel(r"$E$")
+        ax.set_xlim(-17.0, 11.0)
+        ax.set_ylim(-0.04, 1.05)
+        ins = ax.inset_axes([0.52, 0.50, 0.44, 0.44])
+        ins.plot(t_in, kr["fig3_var_in"][i], "-o", ms=2.2, lw=1.0, color="k")
+        ins.set_xlabel(r"$Jt_{\max}$", fontsize=6.5, labelpad=1)
+        ins.set_ylabel(r"$\mathrm{Var}(H)$", fontsize=6.5, labelpad=1)
+        ins.tick_params(labelsize=6)
+    axes[0].set_ylabel("LDOS")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=5, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, 1.03))
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
+    savepdf(fig, HERE / "fig_2611_3_ldos.pdf")
+    plt.close(fig)
+
+    # --- Fig. 4: Combined Krylov panel (a) Var/N vs E/N, (b,c) M2 at Jt=0.1, 20, (d) S_A ---
+    fig = plt.figure(figsize=(11.4, 4.0))
+    gs = gridspec.GridSpec(2, 3, width_ratios=[1.15, 0.9, 1.25], hspace=0.42, wspace=0.36, left=0.07, right=0.98, top=0.91, bottom=0.14)
+    ax_a = fig.add_subplot(gs[:, 0])
+    ax_b = fig.add_subplot(gs[0, 1])
+    ax_c = fig.add_subplot(gs[1, 1])
+    ax_d = fig.add_subplot(gs[:, 2])
+
+    x4 = (kr["f4_E"][-1] - float(kr["EG0_4"])) / 16.0
+    y4 = kr["f4_Var"][-1] / 16.0
+    ord4 = np.argsort(x4)
+    ax_a.plot(x4[ord4], y4[ord4], "-o", ms=3, lw=1.2, color=colors_L[4], label=r"$L=4$")
+    ymax_a = float(np.max(y4))
+    for L in (6, 8):
+        ax_a.plot(kr[f"f4_edens_L{L}"], kr[f"f4_vdens_L{L}"], "-o", ms=3.2, lw=1.4, color=colors_L[L], label=rf"$L={L}$")
+        ymax_a = max(ymax_a, float(np.max(kr[f"f4_vdens_L{L}"])))
+    ax_a.set_xlabel(r"$(E - E_{\mathrm{G0}})/N$")
+    ax_a.set_ylabel(r"$\mathrm{Var}(H)/N$")
+    ax_a.set_xlim(-0.03, 1.0)
+    ax_a.set_ylim(0.01, max(0.16, 1.08 * ymax_a))
+    ax_a.legend(frameon=False, loc="lower right", fontsize=8)
+    ax_a.text(-0.14, 1.03, "(a)", transform=ax_a.transAxes, fontsize=11, fontweight="bold")
+
+    ax_b.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_b.scatter(kr["f4_E"][0], kr["f4_M2"][0], s=14, marker="+", color="#f69c25")
+    ax_b.set_ylabel(r"$M_2$")
+    ax_b.set_xlim(-15.5, 0.2); ax_b.set_ylim(0.0, 0.13)
+    ax_b.text(0.42, 0.80, r"$Jt_{\max}=0.1$", transform=ax_b.transAxes, fontsize=8)
+    ax_b.text(-0.22, 1.05, "(b)", transform=ax_b.transAxes, fontsize=11, fontweight="bold")
+
+    ax_c.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_c.scatter(kr["f4_E"][-1], kr["f4_M2"][-1], s=14, marker="+", color="#110a7a")
+    ax_c.set_xlabel(r"$E$"); ax_c.set_ylabel(r"$M_2$")
+    ax_c.set_xlim(-15.5, 0.2); ax_c.set_ylim(0.0, 0.13)
+    ax_c.text(0.45, 0.80, r"$Jt_{\max}=20$", transform=ax_c.transAxes, fontsize=8)
+    ax_c.text(-0.22, 1.05, "(c)", transform=ax_c.transAxes, fontsize=11, fontweight="bold")
+
+    ax_d.hexbin(ed["evals"], ed["sub_entropy"], gridsize=55, cmap="Greys", mincnt=1, alpha=0.8)
+    t_cols = ["#f69c25", "#d95f3c", "#982568", "#51127c", "#110a7a"]
+    for ti, tm in enumerate(kr["t_f4_list"]):
+        ax_d.scatter(kr["f4_E"][ti], kr["f4_SA"][ti], s=12, marker="+", color=t_cols[ti], label=rf"$Jt_{{\max}}={tm:g}$")
+    ax_d.set_xlabel(r"$E$"); ax_d.set_ylabel(r"$S_A$")
+    ax_d.set_xlim(-16.0, 12.0); ax_d.set_ylim(1.1, 2.85)
+    ax_d.legend(frameon=False, loc="lower right", fontsize=7.5)
+    ax_d.text(-0.12, 1.03, "(d)", transform=ax_d.transAxes, fontsize=11, fontweight="bold")
+    savepdf(fig, HERE / "fig_2611_4_krylov.pdf")
+    plt.close(fig)
+
+    # --- Helper for Figs. 5 & 12 (MF vs iGasampling M2(T)) ---
+    L_mf_all = [4, 6, 8, 10, 12, 14, 16, 18]
+    L_mc_all = [int(x) for x in cn["L_mc_list"]]
+    col_L = {L: cmap_mag(0.15 + 0.78 * (i / (len(L_mf_all) - 1))) for i, L in enumerate(L_mf_all)}
+
+    def _plot_mf_vs_mc(tag: str, tc_qmc: list[float], tc_mf: float, tc_mc: float, xlim: tuple, ylim: tuple, fname: str):
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.7), sharey=True)
+        for L in L_mf_all:
+            ax1.plot(cn[f"T_mf_wide_{tag}"], cn[f"mf_M2_wide_{tag}_L{L}"], "-s", ms=3, lw=1.2, color=col_L[L], label=rf"$L={L}$")
+        for tq in tc_qmc:
+            ax1.axvline(tq, ls="--", color="0.2", lw=1.0)
+            ax2.axvline(tq, ls="--", color="0.2", lw=1.0)
+        ax1.axvline(tc_mf, ls=":", color="k", lw=1.2, label=rf"MF: $T_c/J={tc_mf:.2f}$")
+        ax1.set_xlabel(r"$T/J$"); ax1.set_ylabel(r"$M_2$")
+        ax1.set_xlim(*xlim); ax1.set_ylim(*ylim)
+        ax1.text(0.55, 0.84, f"Mean-field:\n$T_c/J = {tc_mf:.2f}$", transform=ax1.transAxes, fontsize=8.5)
+        ax1.text(-0.14, 1.03, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
+
+        for L in L_mc_all:
+            ax2.errorbar(
+                cn[f"T_mc_wide_{tag}"], cn[f"mc_M2_wide_{tag}_L{L}"], yerr=cn[f"mc_M2e_wide_{tag}_L{L}"],
+                fmt="-o", ms=3.2, lw=1.2, capsize=2, color=col_L[L],
+            )
+        ax2.axvline(tc_mc, ls=":", color="k", lw=1.2)
+        ax2.set_xlabel(r"$T/J$")
+        ax2.set_xlim(*xlim)
+        ax2.text(0.55, 0.84, f"iGasampling:\n$T_c/J \\approx {tc_mc:.2f}$", transform=ax2.transAxes, fontsize=8.5)
+        ax2.text(-0.08, 1.03, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
+
+        handles, labels = ax1.get_legend_handles_labels()
+        fig.legend(handles[: len(L_mf_all)], labels[: len(L_mf_all)], loc="upper center", ncol=8, frameon=False, fontsize=7.8, bbox_to_anchor=(0.5, 1.02))
+        fig.tight_layout(rect=[0, 0, 1, 0.91])
+        savepdf(fig, HERE / fname)
+        plt.close(fig)
+
+    _plot_mf_vs_mc("V1", [0.42], 0.67, 0.36, (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
+    _plot_mf_vs_mc("V2", [1.05, 1.11], 1.76, 0.96, (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
+
+    # --- Helper for Figs. 6, 11, 13, 14 (Crossings & scaling collapse) ---
+    def _plot_crossing(
+        tag: str, mode: str, L_list: list[int], tc_est: float, beta_over_nu: float, inv_nu: float, y1_label: str, fname: str
+    ):
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.8, 3.8))
+        T_arr = cn[f"T_{mode}_crit_{tag}"]
+        ins1 = ax1.inset_axes([0.46, 0.34, 0.50, 0.46] if mode == "mf" else [0.12, 0.14, 0.48, 0.44])
+        ins2 = ax2.inset_axes([0.14, 0.16, 0.48, 0.44])
+        for L in L_list:
+            m2 = cn[f"{mode}_M2_crit_{tag}_L{L}"]
+            u4 = cn[f"{mode}_U4_crit_{tag}_L{L}"]
+            scale = L ** (2.0 * beta_over_nu)
+            x_col = (L**inv_nu) * (T_arr - tc_est) / tc_est
+            if mode == "mc":
+                m2e = cn[f"mc_M2e_crit_{tag}_L{L}"]
+                u4e = cn[f"mc_U4e_crit_{tag}_L{L}"]
+                ax1.errorbar(T_arr, scale * m2, yerr=scale * m2e, fmt="-o", ms=3, lw=1.2, capsize=2, color=col_L[L], label=rf"$L={L}$")
+                ax2.errorbar(T_arr, u4, yerr=u4e, fmt="-o", ms=3, lw=1.2, capsize=2, color=col_L[L])
+            else:
+                ax1.plot(T_arr, scale * m2, "-o", ms=2.5, lw=1.2, color=col_L[L], label=rf"$L={L}$")
+                ax2.plot(T_arr, u4, "-o", ms=2.5, lw=1.2, color=col_L[L])
+            ins1.plot(x_col, scale * m2, "o", ms=2.2, color=col_L[L])
+            ins2.plot(x_col, u4, "o", ms=2.2, color=col_L[L])
+        ax1.axvline(tc_est, ls=":", color="0.4", lw=1.0)
+        ax2.axvline(tc_est, ls=":", color="0.4", lw=1.0)
+        ax1.set_xlabel(r"$T/J$"); ax1.set_ylabel(y1_label)
+        ax2.set_xlabel(r"$T/J$"); ax2.set_ylabel(r"$U_4$")
+        x_ins_lbl = r"$L^2(T-T_c)/T_c$" if inv_nu == 2.0 else r"$L(T-T_c)/T_c$"
+        ins1.set_xlabel(x_ins_lbl, fontsize=6.5, labelpad=1); ins1.tick_params(labelsize=6)
+        ins2.set_xlabel(x_ins_lbl, fontsize=6.5, labelpad=1); ins2.tick_params(labelsize=6)
+        ax1.text(-0.15, 0.96, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
+        ax2.text(-0.15, 0.96, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
+        handles, labels = ax1.get_legend_handles_labels()
+        fig.legend(handles, labels, loc="upper center", ncol=len(L_list), frameon=False, fontsize=8, bbox_to_anchor=(0.5, 1.02))
+        fig.tight_layout(rect=[0, 0, 1, 0.91])
+        savepdf(fig, HERE / fname)
+        plt.close(fig)
+
+    L_mc_cross = [L for L in L_mc_all if L >= 4]
+    _plot_crossing("V1", "mc", L_mc_cross, 0.36, 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_6_collapse_v1.pdf")
+    _plot_crossing("V1", "mf", [8, 10, 12, 14, 16, 18], 0.67, 1.0, 2.0, r"$L^2 M_2$", "fig_2611_11_mf_collapse_v1.pdf")
+    _plot_crossing("V2", "mf", [8, 10, 12, 14, 16, 18], 1.76, 1.0, 2.0, r"$L^2 M_2$", "fig_2611_13_mf_collapse_v2.pdf")
+    _plot_crossing("V2", "mc", L_mc_cross, 0.96, 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_14_collapse_v2.pdf")
+
+    # --- Fig. 7: 4x4 4-method comparison vs ED ---
+    fig, ax = plt.subplots(figsize=(6.4, 4.4))
+    T7 = cn["T_fig7"]
+    ax.plot(T7, cn["fig7_ed"], "k-", lw=1.8, label="ED")
+    ax.plot(T7, cn["fig7_iga"], "-.", color="#5c7080", lw=1.4, label="Imaginary-time TDVP sampling (iGasampling)")
+    r_cols = ["#f69c25", "#c93b52", "#8e119b", "#110a7a"]
+    for i, tm in enumerate(cn["t_rga_list"]):
+        ax.plot(T7, cn[f"fig7_rga_{float(tm)}"], color=r_cols[i], lw=1.4, label=rf"TDVP-subspace sampling $Jt_{{\max}}={float(tm):g}$")
+    ax.plot(T7, cn["fig7_mf"], "k--", lw=1.3, label="Mean-field")
+    ax.set_xlabel(r"$T/J$")
+    ax.set_ylabel(r"$M_2$")
+    ax.set_xlim(0.20, 1.50)
+    ax.set_ylim(0.015, 0.13)
+    ax.legend(frameon=False, loc="upper right", fontsize=8)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_2611_7_methods_ed.pdf")
+    plt.close(fig)
+
+    # --- Fig. 8: Short-time variance saturation 2x2 ---
+    fig, axes = plt.subplots(2, 2, figsize=(9.2, 6.2))
+    q_labels = [r"$q_E = 0.8$", r"$q_E = 0.6$", r"$q_E = 0.2$", r"$q_E = 0$"]
+    p_tags = ["(a)", "(b)", "(c)", "(d)"]
+    for qi, ax in enumerate(axes.ravel()):
+        for L in (4, 6, 8):
+            ax.plot(kr["t_fig8"], kr[f"var8_L{L}"][qi], "-o", ms=3, lw=1.3, color=colors_L[L], label=rf"$L={L}$")
+        ax.set_xlabel(r"$Jt_{\max}$")
+        ax.set_ylabel(r"$\mathrm{Var}(H)/N$")
+        ax.set_xlim(0.0, 5.1)
+        ax.text(0.76, 0.86, q_labels[qi], transform=ax.transAxes, fontsize=9.5)
+        ax.text(-0.16, 0.96, p_tags[qi], transform=ax.transAxes, fontsize=11, fontweight="bold")
+    axes[0, 0].legend(frameon=False, loc="upper center", ncol=2, fontsize=8.5)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_2611_8_shorttime.pdf")
+    plt.close(fig)
+
+    # --- Fig. 9: L=4 long-time Var(H) and dim(V_Psi) ---
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.5))
+    q_cols = ["#f69c25", "#b63679", "#110a7a"]
+    q_mk = ["o", "s", "^"]
+    q_names = [r"$q_E = 0.8$", r"$q_E = 0.6$", r"$q_E = 0.2$"]
+    for i in range(3):
+        ax1.loglog(kr["t_max_fig9"], kr["fig9_var"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i], label=q_names[i])
+        ax2.loglog(kr["t_max_fig9"], kr["fig9_dim"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i])
+    ax1.set_xlabel(r"$Jt_{\max}$"); ax1.set_ylabel(r"$\mathrm{Var}(H)$")
+    ax2.set_xlabel(r"$Jt_{\max}$"); ax2.set_ylabel(r"$\dim V_\Psi$")
+    ax1.legend(frameon=False, loc="upper right", fontsize=8.5)
+    ax1.text(-0.14, 1.03, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
+    ax2.text(-0.14, 1.03, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_2611_9_l4_vardim.pdf")
+    plt.close(fig)
+
+    # --- Fig. 10: L=6 and L=8 Var(H) and dim(V_Psi) (2x2) ---
+    fig, axes = plt.subplots(2, 2, figsize=(9.4, 6.4))
+    for row, L in enumerate((6, 8)):
+        ax_v, ax_d = axes[row, 0], axes[row, 1]
+        t_arr = kr[f"t10_L{L}"]
+        for i in range(3):
+            ax_v.loglog(t_arr, kr[f"var10_L{L}"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i], label=q_names[i])
+            ax_d.loglog(t_arr, kr[f"dim10_L{L}"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i])
+        ax_v.set_xlabel(r"$Jt_{\max}$"); ax_v.set_ylabel(r"$\mathrm{Var}(H)$")
+        ax_d.set_xlabel(r"$Jt_{\max}$"); ax_d.set_ylabel(r"$\dim V_\Psi$")
+        ax_v.legend(frameon=False, loc="upper right", fontsize=8)
+        ax_d.text(0.06, 0.88, rf"$L={L}$", transform=ax_d.transAxes, fontsize=10)
+        ax_v.text(-0.15, 1.03, f"({chr(97 + 2 * row)})", transform=ax_v.transAxes, fontsize=11, fontweight="bold")
+        ax_d.text(-0.15, 1.03, f"({chr(98 + 2 * row)})", transform=ax_d.transAxes, fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_2611_10_l6l8_vardim.pdf")
+    plt.close(fig)
+    print("[2611] All 14 standalone PDFs saved under benchmarks/lcgs_fermion/fig_2611_*.pdf")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Reproduce all 14 figures of arXiv:2611.19313.")
+    parser.add_argument("--force", action="store_true", help="Recompute cached NPZ datasets.")
+    parser.add_argument("--cluster", action="store_true", help="Run full MPCDF-scale sizes (L up to 18, 64k samples).")
+    parser.add_argument("--plot-only", action="store_true", help="Plot from cached NPZ files only.")
+    parser.add_argument("--refresh-krylov-rga", action="store_true", help="Recompute only Krylov figs and Fig. 7 rGasampling while preserving cached iGasampling.")
+    args = parser.parse_args()
+
+    with jax.enable_x64():
+        if args.plot_only:
+            ed = exact_tv_ed(TVLatticeSpec(4, 4, J=1.0, V=1.0), compute_sub_entropy=True)
+            mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
+            kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
+            cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
+        elif args.refresh_krylov_rga:
+            ed = exact_tv_ed(TVLatticeSpec(4, 4, J=1.0, V=1.0), compute_sub_entropy=True)
+            mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
+            kr = compute_krylov_figs(ed, force=True, cluster=args.cluster)
+            c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
+            cn = dict(np.load(c_path, allow_pickle=True))
+            spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
+            betas7 = 1.0 / cn["T_fig7"]
+            t_rga_list = tuple(float(x) for x in cn["t_rga_list"])
+            print("[2611] Recomputing stratified Fig. 7 rGasampling...")
+            rga_res = rgasampling_tv_exact_or_mcmc(
+                spec4, betas7, dt=0.05, t_max_list=t_rga_list, n_fock_samples=72 if not args.cluster else 200, seed=42
+            )
+            for tm in t_rga_list:
+                cn[f"fig7_rga_{tm}"] = rga_res[tm]
+            np.savez(c_path, **cn)
+        else:
+            ed, mv = compute_ed_and_minvar(force=args.force)
+            kr = compute_krylov_figs(ed, force=args.force, cluster=args.cluster)
+            cn = compute_canonical_figs(ed, force=args.force, cluster=args.cluster)
+        plot_all_figures(ed, mv, kr, cn)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,20 +1,22 @@
 # 1D & 2D Lee–Low–Pines Fermi Polaron Benchmarks
 
 Reproduction of:
-1. **Dolgirev, Qu, Zvonarev, Shi & Demler**, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, [arXiv:2008.02416](https://arxiv.org/abs/2008.02416) (Figs. 1, 3, 4, 5, 6, 8) — benchmarked against the exact **McGuire (1965, 1966) Bethe ansatz** dispersion.
-2. **Qu, Dolgirev, Demler & Shi**, *Non-Gaussian variational approach to the two-dimensional Fermi polaron: polaron-to-molecule transition and Ramsey/RF spectroscopy*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998) (Figs. 1, 2, 3, 5, 6).
+1. **Dolgirev, Qu, Zvonarev, Shi & Demler**, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, [arXiv:2008.02416](https://arxiv.org/abs/2008.02416) — **ALL 10 numerical figures (Figs. 1–10)** reproduced 1-to-1 and benchmarked against the exact **McGuire (1965, 1966) Bethe ansatz** dispersion.
+2. **Qu, Dolgirev, Demler & Shi**, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998) — **ALL 6 numerical figures (Figs. 1, 2a, 3, 5, 6, 7)** reproduced 1-to-1 (Fig. 4 is a pure schematic).
 
-[1D benchmark script](run_1d_benchmarks.py) · [2D benchmark script](run_2d_benchmarks.py) · [Reusable library](../../src/gaussianx/models/fermi_polaron.py) · [Unit tests](../../test/variational/test_fermi_polaron.py)
+[1D 1-to-1 script](reproduce_1d_figures.py) · [2D 1-to-1 script](reproduce_2d_figures.py) · [Legacy 1D compact script](run_1d_benchmarks.py) · [Legacy 2D compact script](run_2d_benchmarks.py) · [Reusable library](../../src/gaussianx/models/fermi_polaron.py) · [Unit tests](../../test/variational/test_fermi_polaron.py)
 
-Figures: [Fig. 1 (1D dispersion & RPA)](fig1_1d_dispersion_and_rpa.pdf) · [Fig. 2 (1D correlations & Ramsey)](fig2_1d_correlations_and_ramsey.pdf) · [Fig. 3 (2D polaron–molecule & heavy impurity)](fig3_2d_polaron_molecule.pdf) · [Fig. 4 (2D Ramsey & molecular RF)](fig4_2d_ramsey_rf.pdf)
+Standalone 1-to-1 PDFs (`2008.02416`): `repro_2008_fig{1_main,2_soft_quench,3_ramsey,4_attr,5_g2,6_nk,7_dynamics,8_residue,9_dos_masses,10_dos_mass_map}.pdf` (cached in `fermi_polaron_1d_cache.npz`).
+
+Standalone 1-to-1 PDFs (`2209.10998`): `repro_2209_fig{1_heavy,2_crossing,3_residues,5_pol_ramsey,6_mol_rf,7_cm_dos}.pdf` (cached in `fermi_polaron_2d_cache.npz`).
 
 ## Run commands
 
 From the gaussianx repository root (CPU, x64):
 
 ~~~sh
-PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -u -B benchmarks/fermi_polaron/run_1d_benchmarks.py
-PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -u -B benchmarks/fermi_polaron/run_2d_benchmarks.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -u -B benchmarks/fermi_polaron/reproduce_1d_figures.py          # full compute + all 10 PDFs/WebPs (--plot-only to re-render from NPZ)
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -u -B benchmarks/fermi_polaron/reproduce_2d_figures.py          # full compute + all 6 PDFs/WebPs (--plot-only to re-render from NPZ)
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_fermi_polaron.py -v
 ~~~
 

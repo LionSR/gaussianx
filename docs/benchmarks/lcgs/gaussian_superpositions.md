@@ -6,7 +6,17 @@
 **gaussianx modules:** `gaussianx.gaussian.transition`, `gaussianx.vqs.gaussian_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.minimizers`, `gaussianx.driver`, `gaussianx.experiment` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
 </div>
 
-These benchmarks evaluate deterministic superpositions (`GaussianSum`), symmetry-projected states (`SymmetryProjectedState`), and canonical mixtures (`GaussianMixture`) of fermionic and bosonic Gaussian states against exact Fock-space diagonalization (ED) and published exact ground-state energies. Every run is managed through `gaussianx.experiment` with content-addressed parameter hashes.
+These cross-paper diagnostic summaries benchmark deterministic superpositions (`GaussianSum`), symmetry-projected states (`SymmetryProjectedState`), and canonical mixtures (`GaussianMixture`) of fermionic and bosonic Gaussian states against exact Fock-space diagonalization (ED) and published exact ground-state energies. Every run is managed through `gaussianx.experiment` with content-addressed parameter hashes.
+
+For **complete 1-to-1 figure-by-figure and table-by-table reproductions** of all five LCGS papers, visit their dedicated benchmark pages:
+
+| Paper | Coverage (Numerical 1-to-1) | Dedicated Page |
+|---|---|---|
+| Cruz, Cirac & Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) | 14 / 14 figures (3 diagrams excluded) | [2D $t\text{--}V$ Beyond Mean-Field](cruz_2026_beyond_mf.md) |
+| Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)) | 8 / 8 physics figures + 2 / 2 tables (1 HPC plot excluded) | [2D Hubbard Symmetry-Projected FED](rodriguez_guzman_2014_fed.md) |
+| Boutin & Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)) | 7 / 7 figures (0 schematics) | [SIAM & 2CK Impurity LCGS](boutin_bauer_2021_impurity.md) |
+| Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)) | 12 / 12 figures + 1 / 1 table (6 schematics, 2 formula tables excluded) | [Bosonic Qubits in Phase Space](bourassa_2021_bosonic.md) |
+| Tosca, Carnazza, Giacomelli & Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) | 6 / 6 figures (2 schematics excluded) | [Bosonic Multi-Gaussian Lindblad VMG](tosca_2025_vmg.md) |
 
 ## Fermionic superpositions, exact variance, and repulsive 2D Hubbard
 
