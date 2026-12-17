@@ -103,6 +103,7 @@ nav:
           - Trapped-Ion Spin–Holstein (2108.13730): benchmarks/electron_phonon/knoerzer_2021_ions.md
           - Hubbard–Holstein NGSED (1910.01792, 2101.03495): benchmarks/electron_phonon/wang_2020_ngsed.md
           - Scalable Hubbard–Holstein NGSMPS (2607.08176): benchmarks/electron_phonon/jiang_2026_ngsmps.md
+          - Trapped-Ion Rabi–Hubbard (2110.03227): benchmarks/electron_phonon/mei_2022_rabi_hubbard.md
       - Bosonic TDVP & Variational Geometry:
           - Bose–Hubbard TDVP (1907.04837): benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
           - Non-Kähler Geometry (2004.01015): benchmarks/bosonic_geometry/hackl_2020_geometry.md

@@ -18,6 +18,7 @@ from . import (
     ngsed,
     polaron,
     qsk,
+    rabi_hubbard,
     tv_beyond_mf,
     wigner_vmg,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "ngsed",
     "polaron",
     "qsk",
+    "rabi_hubbard",
     "tv_beyond_mf",
     "wigner_vmg",
 ]

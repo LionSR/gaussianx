@@ -127,6 +127,23 @@ def solve_dmrg2(
         evals, evecs = np.linalg.eigh(H_mat)
         psi1 = qtn.MatrixProductState([evecs[:, 0]], shape="lrp")
         return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1)
+    if N == 2:
+        dims = [int(H_mpo.phys_dim(i)) for i in range(2)]
+        H_mat = np.asarray(H_mpo.to_dense())
+        H_mat = 0.5 * (H_mat + H_mat.conj().T)
+        evals, evecs = np.linalg.eigh(H_mat)
+        psi2 = qtn.MatrixProductState.from_dense(
+            evecs[:, 0], dims=dims, max_bond=int(max_bond), cutoff=1e-14
+        )
+        psi2.canonicalize(0, inplace=True)
+        nrm = float(np.real(psi2.norm()))
+        if nrm > 0.0:
+            psi2[0].modify(data=psi2[0].data / nrm)
+        return DMRGResult(
+            energy=float(np.real(evals[0])),
+            mps=psi2,
+            max_bond=int(psi2.max_bond()),
+        )
 
     is_cplx = any(np.iscomplexobj(t.data) for t in H_mpo.tensors)
     H_T = transpose_mpo_phys(H_mpo)
