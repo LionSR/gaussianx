@@ -36,7 +36,7 @@ def _find_bose_fermi_indices(sub_states: tuple) -> tuple[int, int]:
         if st.sector == "boson" or hasattr(st, "Delta_R"):
             if b_idx is None:
                 b_idx = i
-        if st.sector == "fermion" or hasattr(st, "Gamma_f"):
+        if st.sector in ("fermion", "exact_fermion") or hasattr(st, "Gamma_f"):
             if f_idx is None:
                 f_idx = i
     if b_idx is None or f_idx is None:
@@ -44,6 +44,21 @@ def _find_bose_fermi_indices(sub_states: tuple) -> tuple[int, int]:
             "bose_fermi_density word requires both a boson factor and a fermion factor."
         )
     return b_idx, f_idx
+
+
+def _fermion_factor_density(fer, n_cols: int) -> Array:
+    """Extract site or spin-orbital densities from a Gaussian or exact fermion factor."""
+    if hasattr(fer, "Gamma_f"):
+        N_f = fer.Gamma_f.shape[-1] // 2
+        return jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+    if hasattr(fer, "site_densities"):
+        n_dn, n_up = fer.site_densities()
+        if n_cols == 2 * n_dn.shape[-1]:
+            return jnp.concatenate([n_dn, n_up], axis=-1)
+        return n_dn + n_up
+    raise TypeError(
+        f"Cannot extract densities from matter factor {type(fer).__name__} (sector={fer.sector!r})."
+    )
 
 
 def _contract_product_word(sub_states: tuple, word):
@@ -87,8 +102,7 @@ def _contract_product_word(sub_states: tuple, word):
         bos, fer = sub_states[b_idx], sub_states[f_idx]
         N_b = bos.Delta_R.shape[-1] // 2
         x = bos.Delta_R[:N_b]
-        N_f = fer.Gamma_f.shape[-1] // 2
-        n = jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+        n = _fermion_factor_density(fer, word.coeff.shape[-1])
         return jnp.einsum("a,ai,i->", x, word.coeff, n)
 
     matches = [i for i, st in enumerate(sub_states) if st.sector == word.sector]
@@ -177,14 +191,17 @@ def _partial_contract_product(
             b_idx, f_idx = _find_bose_fermi_indices(sub_states)
             bos, fer = sub_states[b_idx], sub_states[f_idx]
             N_b = bos.Delta_R.shape[-1] // 2
-            N_f = fer.Gamma_f.shape[-1] // 2
             if keep_index == f_idx:
                 x = bos.Delta_R[:N_b]
                 kept_terms.append(
-                    fermion_quadratic_word(jnp.diag(x @ word.coeff), kind="fermion_hopping")
+                    fermion_quadratic_word(
+                        jnp.diag(x @ word.coeff),
+                        kind="fermion_hopping",
+                        sector=fer.sector,
+                    )
                 )
             elif keep_index == b_idx:
-                n = jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+                n = _fermion_factor_density(fer, word.coeff.shape[-1])
                 f_x = word.coeff @ n
                 f_vec = jnp.concatenate([f_x, jnp.zeros_like(f_x)])
                 kept_terms.append(
@@ -192,7 +209,7 @@ def _partial_contract_product(
                 )
             else:
                 x = bos.Delta_R[:N_b]
-                n = jnp.diagonal(fer.Gamma_f[N_f:, N_f:])
+                n = _fermion_factor_density(fer, word.coeff.shape[-1])
                 constant = constant + jnp.einsum("a,ai,i->", x, word.coeff, n)
             continue
 

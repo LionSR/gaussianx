@@ -507,14 +507,14 @@ def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
 
 
 def test_no_forbidden_imports():
-    """Ensure importing flowngs.models.ngsed never loads scipy/netket/diffrax/fermix/feedforwardtns."""
+    """Ensure importing flowngs.models.ngsed never loads scipy/netket/diffrax/fermix/feedforwardtns/quimb/cotengra."""
     proc = subprocess.run(
         [
             sys.executable,
             "-c",
             (
                 "import sys, flowngs, flowngs.models.ngsed; "
-                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns'}; "
+                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
                 "bad = forbidden & set(sys.modules); "
                 "assert not bad, f'forbidden top-level imports: {bad}'"
             ),
