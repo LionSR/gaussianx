@@ -351,6 +351,107 @@ def expand_bracket(
     return lo_f, hi_f, found
 
 
+def bisect(
+    fun,
+    lower,
+    upper,
+    *args,
+    xtol: float = 0.0,
+    max_steps: int | None = None,
+    f_lower=None,
+    f_upper=None,
+):
+    r"""Find a bracketed root of a scalar `fun(x, *args)` in `[lower, upper]` by bisection.
+
+    Returns `(x, evaluations, fun(x))`, resolving `[lower, upper]` down to width `<= xtol`
+    (or exact 1-ULP floating-point spacing when `xtol == 0.0`). Handles both increasing
+    and decreasing functions without sign-product underflow, accepts optional pre-evaluated
+    endpoint values `f_lower` / `f_upper` to avoid redundant callback evaluations, and
+    returns the endpoint of smaller `|fun|` (or `NaN` if the endpoints do not enclose a
+    sign change or `max_steps` is exhausted before resolution).
+
+    Pure JAX: compatible with `jax.jit`, `jax.vmap`, and implicit differentiation via
+    `jax.lax.custom_root`.
+    """
+    dtype = jnp.result_type(lower, upper, float)
+    a0 = jax.lax.stop_gradient(jnp.asarray(lower, dtype=dtype))
+    b0 = jax.lax.stop_gradient(jnp.asarray(upper, dtype=dtype))
+    swap = a0 > b0
+    lo0 = jnp.where(swap, b0, a0)
+    hi0 = jnp.where(swap, a0, b0)
+    xtol_arr = jnp.asarray(xtol, dtype=dtype)
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+    cap_steps = max_steps is not None
+    max_i = jnp.asarray(0 if max_steps is None else max_steps, dtype=jnp.int32)
+
+    def search(*_):
+        if f_lower is None:
+            fa_raw = jnp.asarray(fun(a0, *args), dtype=dtype)
+            n_init_a = 1
+        else:
+            fa_raw = jnp.asarray(f_lower, dtype=dtype)
+            n_init_a = 0
+        if f_upper is None:
+            fb_raw = jnp.asarray(fun(b0, *args), dtype=dtype)
+            n_init_b = 1
+        else:
+            fb_raw = jnp.asarray(f_upper, dtype=dtype)
+            n_init_b = 0
+        left0 = jnp.where(swap, fb_raw, fa_raw)
+        right0 = jnp.where(swap, fa_raw, fb_raw)
+        n0 = jnp.asarray(n_init_a + n_init_b, dtype=jnp.int32)
+
+        def unresolved(carry):
+            lo, hi, left, right, n = carry
+            mid = lo / 2 + hi / 2
+            opp_sign = ((left < 0) & (right > 0)) | ((left > 0) & (right < 0))
+            within_budget = (n < max_i) if cap_steps else True
+            return (
+                within_budget
+                & opp_sign
+                & jnp.isfinite(left)
+                & jnp.isfinite(right)
+                & (lo < mid)
+                & (mid < hi)
+                & ((hi - lo) > xtol_arr)
+            )
+
+        def step(carry):
+            lo, hi, left, right, n = carry
+            mid = lo / 2 + hi / 2
+            value = jnp.asarray(fun(mid, *args), dtype=dtype)
+            same_as_lo = ((value < 0) & (left < 0)) | ((value > 0) & (left > 0))
+            lo_n = jnp.where(same_as_lo, mid, lo)
+            hi_n = jnp.where(same_as_lo, hi, mid)
+            left_n = jnp.where(same_as_lo, value, left)
+            right_n = jnp.where(same_as_lo, right, value)
+            return lo_n, hi_n, left_n, right_n, n + one_i
+
+        lo, hi, left, right, n = jax.lax.while_loop(
+            unresolved, step, (lo0, hi0, left0, right0, n0)
+        )
+        mid = lo / 2 + hi / 2
+        best_lo = jnp.abs(left) <= jnp.abs(right)
+        x = jnp.where(best_lo, lo, hi)
+        val = jnp.where(best_lo, left, right)
+        bracketed_ok = (
+            (((left <= 0) & (right >= 0)) | ((left >= 0) & (right <= 0)))
+            & jnp.isfinite(left)
+            & jnp.isfinite(right)
+        )
+        resolved = ((hi - lo) <= xtol_arr) | (~((lo < mid) & (mid < hi))) | (val == 0)
+        return jnp.where(bracketed_ok & resolved, x, jnp.nan), (n, val)
+
+    x, (n, val) = jax.lax.custom_root(
+        lambda x: jnp.asarray(fun(x, *args), dtype=dtype),
+        lo0,
+        search,
+        lambda slope, y: y / slope(jnp.ones_like(y)),
+        has_aux=True,
+    )
+    return x, n, val
+
+
 def fixed_point(
     fn,
     x0,

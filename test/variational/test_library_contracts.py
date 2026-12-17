@@ -431,3 +431,98 @@ def test_lattice_and_quadrature_identities():
             ng.operator.Hubbard.square((4, 4), U=4.0).hopping,
             atol=1e-14,
         )
+
+
+FORBIDDEN_MODEL_PRIVATE_PREFIXES = (
+    "_bisect_",
+    "_cayley_woodbury",
+    "_lbfgs_",
+    "_rk4_step",
+)
+
+
+def test_models_do_not_reimplement_core_solvers_or_propagators():
+    """Guard against private reimplementations of shared solvers/propagators inside `models/`."""
+    models_root = SRC_ROOT / "models"
+    violations: list[str] = []
+    for py_path in sorted(models_root.rglob("*.py")):
+        rel = py_path.relative_to(SRC_ROOT)
+        tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name.startswith(FORBIDDEN_MODEL_PRIVATE_PREFIXES):
+                    violations.append(f"{rel}:{node.lineno}: forbidden private helper `{node.name}`")
+    assert not violations, "Unifying architecture violations in models/:\n" + "\n".join(violations)
+
+    # Verify hoisted Layer-0 & Layer-3 primitives remain in their strict DAG layers.
+    assert "cayley_woodbury" in ng.gaussian.fermions.__all__
+    fermions_tree = ast.parse(
+        (SRC_ROOT / "gaussian" / "fermions.py").read_text(encoding="utf-8")
+    )
+    assert not (
+        _imported_gaussianx_subpackages(fermions_tree, ("gaussian", "fermions"), top_level_only=False)
+        & LAYER0_FORBIDDEN
+    )
+    for fock_py in sorted((SRC_ROOT / "fock").rglob("*.py")):
+        rel = fock_py.relative_to(SRC_ROOT)
+        ftree = ast.parse(fock_py.read_text(encoding="utf-8"), filename=str(fock_py))
+        assert not (
+            _imported_gaussianx_subpackages(ftree, rel.with_suffix("").parts, top_level_only=False)
+            & FOCK_FORBIDDEN
+        )
+
+
+def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
+    """Layer-0 `gaussian.fermions.cayley_woodbury` matches dense Cayley to < 1e-13 and preserves X^H X = I."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(31415)
+        n, r, k = 18, 4, 5
+        # Stiff diagonal spanning 5 decades + mixed-sign and zero weights (no division by weights).
+        d_stat = jnp.asarray(np.geomspace(1e-2, 1e3, n) * rng.choice([-1.0, 1.0], size=n))
+        W = jnp.asarray(rng.normal(size=(n, r)) + 1j * rng.normal(size=(n, r)))
+        weights = jnp.array([1.7, -0.85, 0.0, 2.3], dtype=jnp.float64)
+        Q_raw = rng.normal(size=(n, k)) + 1j * rng.normal(size=(n, k))
+        X, _ = jnp.linalg.qr(jnp.asarray(Q_raw))
+        dt = 0.37
+
+        H_dense = jnp.diag(d_stat) + W @ (weights[:, None] * W.conj().T)
+        eye_n = jnp.eye(n, dtype=jnp.complex128)
+        X_ref = jnp.linalg.solve(eye_n + 0.5j * dt * H_dense, (eye_n - 0.5j * dt * H_dense) @ X)
+
+        X_wb = jax.jit(ng.gaussian.fermions.cayley_woodbury)(d_stat, W, weights, dt, X)
+        np.testing.assert_allclose(X_wb, X_ref, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(X_wb.conj().T @ X_wb, jnp.eye(k), atol=1e-13)
+
+        # Scalar weight + 1D vector input + r=0 empty low-rank factor + vmap over dt.
+        X_vec = ng.gaussian.fermions.cayley_woodbury(d_stat, W, -0.6, dt, X[:, 0])
+        H_sc = jnp.diag(d_stat) - 0.6 * (W @ W.conj().T)
+        X_vec_ref = jnp.linalg.solve(eye_n + 0.5j * dt * H_sc, (eye_n - 0.5j * dt * H_sc) @ X[:, 0])
+        np.testing.assert_allclose(X_vec, X_vec_ref, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(jnp.vdot(X_vec, X_vec).real, 1.0, atol=1e-13)
+
+        X_r0 = ng.gaussian.fermions.cayley_woodbury(
+            d_stat, jnp.zeros((n, 0), dtype=jnp.complex128), 0.0, dt, X
+        )
+        X_r0_ref = ((1.0 - 0.5j * dt * d_stat) / (1.0 + 0.5j * dt * d_stat))[:, None] * X
+        np.testing.assert_allclose(X_r0, X_r0_ref, rtol=1e-14, atol=1e-14)
+
+        dts = jnp.array([0.05, 0.2, 0.5])
+        batched = jax.jit(
+            jax.vmap(lambda h: ng.gaussian.fermions.cayley_woodbury(d_stat, W, weights, h, X))
+        )(dts)
+        gram = jnp.einsum("bji,bjk->bik", batched.conj(), batched)
+        np.testing.assert_allclose(gram, jnp.broadcast_to(jnp.eye(k), (3, k, k)), atol=1e-13)
+
+
+def test_layer0_gaussian_does_not_reimplement_dense_fock_builders():
+    """Layer-0 `gaussian/` must stay covariance-native; dense Fock builders belong in `gaussianx.fock`."""
+    forbidden_prefixes = ("_fock_fermion_ops", "fock_gaussian_density_matrix")
+    offenders: list[str] = []
+    for path in sorted((SRC_ROOT / "gaussian").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(SRC_ROOT)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if any(node.name.startswith(pref) for pref in forbidden_prefixes):
+                    offenders.append(f"{rel}:{node.lineno} defines {node.name}")
+    assert not offenders, f"Dense Fock helpers leaked into Layer-0 gaussian/: {offenders}"

@@ -50,7 +50,6 @@ from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restart
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
-    OperatorSum,
     OperatorWord,
     bose_fermi_density_word,
     boson_quadratic_word,
@@ -1517,42 +1516,39 @@ def exact_hubbard_holstein_ed(
 
     M_np = np.real(np.asarray(lattice.F_qr))[nz_modes, :]
     M_modes = len(nz_modes)
+    f_space = fock.FermionFock.from_spin_sector(space)
     b_space = fock.BosonFock(M_modes, n_ph_max, total_cutoff=True)
     D_b = b_space.dim
-    prod_space = fock.ProductSpace((space, b_space))
+    prod_space = fock.ProductSpace((f_space, b_space))
     b_tot_occ = jnp.sum(b_space.occupations, axis=1)
 
     t_dirs_bare = jnp.full((lattice.bond_dirs.shape[0],), t, dtype=jnp.float64)
     omega_eye = omega * jnp.eye(M_modes, dtype=jnp.float64)
     G_ep = jnp.asarray(g * M_np, dtype=jnp.float64)
-
-    def _make_ed_op(A_vec: Array | None = None) -> fock.FockOperator:
-        t_mat = lattice.hopping_matrix(t_dirs_bare, A_vec=A_vec)
-        H_el_sum = OperatorSum(
-            (
-                fermion_quadratic_word(t_mat, kind="fermion_hopping", sector="fermion"),
-                OperatorWord(
-                    kind="hubbard_onsite",
-                    sector="fermion",
-                    coeff=jnp.asarray(U, dtype=jnp.float64),
-                ),
-            ),
-            constant=0.0,
-            sector="fermion",
+    H_const_sum = (
+        factor_word(
+            0,
+            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=jnp.asarray(U, dtype=jnp.float64)),
+            sector=prod_space.sector,
         )
+        + factor_word(
+            1,
+            boson_quadratic_word(omega_eye, kind="boson_hopping", sector="boson"),
+            sector=prod_space.sector,
+        )
+        + bose_fermi_density_word(G_ep)
+        + E_q0
+    )
+
+    def _make_ed_op(t_mat: Array, *, scale_const: float = 1.0) -> fock.FockOperator:
         H_sum = (
-            factor_word(0, H_el_sum, sector=prod_space.sector)
-            + factor_word(
-                1,
-                boson_quadratic_word(omega_eye, kind="boson_hopping", sector="boson"),
-                sector=prod_space.sector,
-            )
-            + bose_fermi_density_word(G_ep)
-            + E_q0
+            factor_word(0, fermion_quadratic_word(t_mat, kind="fermion_hopping", sector="fermion"), sector=prod_space.sector)
+            + (H_const_sum if scale_const == 1.0 else scale_const * H_const_sum)
         )
         return fock.compile_operator(H_sum, prod_space, mode="matvec")
 
-    H0_op = _make_ed_op(None)
+    t_mat0 = lattice.hopping_matrix(t_dirs_bare, A_vec=None)
+    H0_op = _make_ed_op(t_mat0)
     H0_jit = fock.FockOperator(
         prod_space, jax.jit(H0_op.matvec), _dense=None, dtype=jnp.complex128
     )
@@ -1608,21 +1604,21 @@ def exact_hubbard_holstein_ed(
     result: dict[str, object] = {"E": float(e0), "E_per_site": float(e0) / N, "psi_gs": v_gs, "dim": D_e * D_b, **gs_obs}
 
     if n_steps > 0:
-        v_cur, m_rt = v_gs, min(18, D_e * D_b)
-        times_l, traj_l = [0.0], [gs_obs]
+        m_rt = min(18, D_e * D_b)
+        gl4 = dynamics.GL4_COEFFS
+        zero_A = jnp.zeros((lattice.dim,), dtype=jnp.float64)
 
         @jax.jit
-        def step_ed(v_in, A1, A2):
-            op1, op2 = _make_ed_op(A1), _make_ed_op(A2)
+        def _step_ed(v_in: Array, A1: Array, A2: Array) -> Array:
+            t1 = lattice.hopping_matrix(t_dirs_bare, A_vec=A1)
+            t2 = lattice.hopping_matrix(t_dirs_bare, A_vec=A2)
             v_next = _cf4_matter_propagate(
-                v_in, op1.matvec, op2.matvec, dt,
-                lambda v, w1, h1, w2, h2, h_dt: fock.expm_step(
-                    fock.FockOperator(
-                        prod_space,
-                        lambda x: w1 * h1(x) + w2 * h2(x),
-                        _dense=None,
-                        dtype=jnp.complex128,
-                    ),
+                v_in,
+                t1,
+                t2,
+                dt,
+                lambda v, w1, m1, w2, m2, h_dt: fock.expm_step(
+                    _make_ed_op(w1 * m1 + w2 * m2, scale_const=w1 + w2),
                     v,
                     h_dt,
                     imag=True,
@@ -1632,13 +1628,13 @@ def exact_hubbard_holstein_ed(
             )
             return v_next / jnp.linalg.norm(v_next)
 
-        gl4 = dynamics.GL4_COEFFS
-        zero_A = jnp.zeros((lattice.dim,), dtype=jnp.float64)
+        v_cur = v_gs.astype(jnp.complex128)
+        times_l, traj_l = [0.0], [gs_obs]
         for step_i in range(n_steps):
             t_n = step_i * dt
             A1 = zero_A if A_fn is None else A_fn(t_n + gl4.c1 * dt)
             A2 = zero_A if A_fn is None else A_fn(t_n + gl4.c2 * dt)
-            v_cur = step_ed(v_cur, A1, A2)
+            v_cur = _step_ed(v_cur, A1, A2)
             if (step_i + 1) % stride == 0:
                 times_l.append((step_i + 1) * dt)
                 traj_l.append(measure_ed(v_cur))
