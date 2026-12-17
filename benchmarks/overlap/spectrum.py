@@ -11,9 +11,9 @@ import pandas as pd
 import tyro
 from numpy.testing import assert_allclose
 
-from vargaussx import driver, operator, plotting, vqs
-from vargaussx.gaussian import bosons
-from vargaussx.observable import spectra
+from gaussianx import driver, operator, plotting, vqs
+from gaussianx.gaussian import bosons
+from gaussianx.observable import spectra
 
 T, DT, ETA = 40, 0.02, 0.15  # observation time, sample spacing, damping
 N_FFT = 32768

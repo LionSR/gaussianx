@@ -7,10 +7,10 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from vargaussx import minimizers
-from vargaussx.dynamics import max_abs
-from vargaussx.gaussian import fermions
-from vargaussx.models import ions
+from gaussianx import minimizers
+from gaussianx.dynamics import max_abs
+from gaussianx.gaussian import fermions
+from gaussianx.models import ions
 
 # Calibration of the published panels; see README.md.
 HOPPING, COEFFICIENT = 2.0, 1.0

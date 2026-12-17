@@ -5,7 +5,7 @@ Reusable equilibrium Non-Gaussian Exact Diagonalization (NGSED) and real-time K�
 - **Y. Wang, I. Esterlis, T. Shi, J. I. Cirac & E. Demler**, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, [arXiv:1910.01792](https://arxiv.org/abs/1910.01792) (*Phys. Rev. Research* **2**, 043258, 2020) — Figs. 2, 3, 5, 6, 8, 9.
 - **Y. Wang, T. Shi & C.-C. Chen**, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, [arXiv:2101.03495](https://arxiv.org/abs/2101.03495) (*Phys. Rev. X* **11**, 041028, 2021) — Figs. 2, 3, 4, 5.
 
-[Reusable NGSED library](../../src/vargaussx/models/ngsed.py) · [Verification tests](../../test/variational/test_ngsed.py) · [Fig. 1 script](fig1_validation_holstein.py) · [Fig. 2 script](fig2_hh_phase_diagram.py) · [Fig. 3 script](fig3_td_ngsed_pump.py)
+[Reusable NGSED library](../../src/gaussianx/models/ngsed.py) · [Verification tests](../../test/variational/test_ngsed.py) · [Fig. 1 script](fig1_validation_holstein.py) · [Fig. 2 script](fig2_hh_phase_diagram.py) · [Fig. 3 script](fig3_td_ngsed_pump.py)
 
 Figures & data:
 - [Fig. 1 (`fig1_validation_and_holstein.pdf`)](fig1_validation_and_holstein.pdf) · [`fig1_holstein.csv`](fig1_holstein.csv)
@@ -25,15 +25,15 @@ Full $4\times 4$ exact diagonalization at half filling ($N = 16, N_\uparrow = N_
 | **8-site tilted** ($2\sqrt{2}\times 2\sqrt{2}$) | $(2,2), (2,-2)$ | $(4, 4)$ half-filled; $(3, 3)$ doped | `4,900` / `3,136` | Exact benchmark cluster of **2101.03495 Fig. 5** (contains $\Gamma, M=(\pi,\pi), X=(\pi,0),(0,\pi)$, and all 4 nodal points $(\pm\frac{\pi}{2},\pm\frac{\pi}{2})$) |
 | **10-site tilted** ($\sqrt{10}\times\sqrt{10}$) | $(3,1), (-1,3)$ | $(5, 5)$ half-filled | `63,504` | Closed-shell finite-size control (unique non-degenerate Fermi sea under PBC) |
 
-All three benchmark scripts accept `--lattice tilted_8|tilted_10|square_2x2|square_4x4` (and `--only-plot` to redraw from CSV), so the exact same `vargaussx.models.ngsed` solver scales without code changes to $4\times 4$ on GPU.
+All three benchmark scripts accept `--lattice tilted_8|tilted_10|square_2x2|square_4x4` (and `--only-plot` to redraw from CSV), so the exact same `gaussianx.models.ngsed` solver scales without code changes to $4\times 4$ on GPU.
 
 **Note on closed-shell boundary conditions in Fig. 2:** Under PBC, the half-filled 8-site tilted cluster has a 6-fold degenerate $\varepsilon = 0$ non-interacting shell, which collapses the metallic crossover into an abrupt first-order jump. Applying exact time-reversal-symmetric anti-periodic boundary conditions $\mathbf{A}_{\mathrm{APBC}} = (\frac{\pi}{2}, 0)$ (satisfying $\mathbf{A}\cdot\mathbf{T}_1 = \mathbf{A}\cdot\mathbf{T}_2 = \pi$, with $-\mathbf{A} \equiv \mathbf{A} \pmod{\mathbf{G}}$) lifts the open-shell artifact identically to the closed-shell 10-site PBC cluster while preserving exact particle-hole symmetry, $C_4$ symmetry, and zero-momentum Cooper pairing (located at lattice momentum $\mathbf{q} = -2\mathbf{A}_{\mathrm{APBC}} \equiv (\pi, 0)$ in Peierls gauge). Pass `--bc pbc` to `fig2_hh_phase_diagram.py` to inspect the open-shell PBC cut.
 
 ---
 
-## Reusable library routines (`src/vargaussx/models/ngsed.py`)
+## Reusable library routines (`src/gaussianx/models/ngsed.py`)
 
-Built strictly in pure JAX + NumPy on top of VarGaussX primitives (`vqs.ExactKet`, `vqs.SpinSectorSpace`, `transformations.WeylLangFirsov`, `vqs.exact_sector.ngsed_effective_matvec`, `geometry.krylov`):
+Built strictly in pure JAX + NumPy on top of gaussianx primitives (`vqs.ExactKet`, `vqs.SpinSectorSpace`, `transformations.WeylLangFirsov`, `vqs.exact_sector.ngsed_effective_matvec`, `geometry.krylov`):
 
 - `PeriodicLattice`: arbitrary 1D/2D rectangular or Betts-tilted periodic Bravais lattice with exact integer supercell arithmetic, unitary DFT matrix, inversion-symmetry map $\mathbf{q} \mapsto -\mathbf{q}$, and Peierls phase factors.
 - `HubbardHolsteinNGSED`: PyTree state `(psi_e: ExactKet, lam_q, phi_q, Gamma_q, Delta_R0)` with pole-free Cartesian accessors `(u_q, v_q)` and exact `to_real_space_weyl_and_boson()` bridge to `WeylLangFirsov`.
@@ -47,7 +47,7 @@ Built strictly in pure JAX + NumPy on top of VarGaussX primitives (`vqs.ExactKet
 
 ## Run commands
 
-From the VarGaussX repository root (CPU, x64):
+From the gaussianx repository root (CPU, x64):
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_ngsed.py test/variational/test_extensions.py -v

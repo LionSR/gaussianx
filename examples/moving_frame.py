@@ -5,7 +5,7 @@ from math import isclose, log
 import jax
 import jax.numpy as jnp
 
-import vargaussx as ng
+import gaussianx as ng
 
 
 def connected_xn(state):

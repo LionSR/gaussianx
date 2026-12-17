@@ -1,4 +1,4 @@
-N,m,g,E_vargaussx,E_paper_gauss,diff_vs_paper_gauss,E_paper_mps,Delta_vs_mps_pct,steps,residual
+N,m,g,E_gaussianx,E_paper_gauss,diff_vs_paper_gauss,E_paper_mps,Delta_vs_mps_pct,steps,residual
 40,1.0,1.0,-64.255949,-64.2559,-0.000049,-64.2760,0.031,37,8.01e-11
 40,0.5,1.0,-51.957836,-51.9578,-0.000036,-52.0270,0.133,34,1.06e-07
 40,0.75,1.5,-54.664210,-54.6641,-0.000110,-54.7920,0.233,43,1.85e-08

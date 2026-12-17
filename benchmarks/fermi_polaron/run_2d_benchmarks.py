@@ -17,8 +17,8 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import fermi_polaron as fp
+from gaussianx import plotting
+from gaussianx.models import fermi_polaron as fp
 
 OUT_DIR = Path(__file__).resolve().parent
 

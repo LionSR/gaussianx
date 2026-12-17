@@ -7,8 +7,8 @@ import pandas as pd
 from numpy.testing import assert_allclose
 
 from benchmarks.coexistence.tangent import TOL, branches
-from vargaussx.models import holstein
-from vargaussx.observable import coexistence
+from gaussianx.models import holstein
+from gaussianx.observable import coexistence
 
 HERE = Path(__file__).parent
 NU = 0.60

@@ -1,4 +1,4 @@
-# VarGaussX notation
+# gaussianx notation
 
 **The equations define the API.** Use the same symbols in derivations, docstrings, examples and tests. The identifiers below are the naming convention for the package, not a list of implemented functions. Preserve case: write the array $\Gamma_f$ as `Gamma_f`, not as a bare correlation matrix whose basis must be inferred. Give public operations descriptive Python names. Define any local reduction at its point of use.
 

@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import driver, fermions, operator, transformations, vqs
-from vargaussx.observable import tangent
+from gaussianx import driver, fermions, operator, transformations, vqs
+from gaussianx.observable import tangent
 
 
 def _dressed(orbital, w=(0.0, 0.0), a=1.0):

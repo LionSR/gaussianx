@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import spectra
+from gaussianx import spectra
 
 
 @pytest.mark.parametrize("n_fft", [None, 32, 45])
@@ -71,7 +71,7 @@ def test_invalid_grid(m, dt, eta, n_fft):
 
 def test_coherent_ket_agrees_with_unsqueezed_gaussian():
     """A complex displacement and its phase follow a passive two-mode rotation."""
-    from vargaussx import driver, operator, vqs
+    from gaussianx import driver, operator, vqs
 
     K = jnp.array([[1.0, 0.4], [0.4, 1.0]])
     H = operator.Harmonic(

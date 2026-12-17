@@ -7,9 +7,9 @@ import numpy as np
 import pandas as pd
 from numpy.testing import assert_allclose
 
-from vargaussx.models import holstein
-from vargaussx.models.holstein import two_sublattice
-from vargaussx.models.holstein.branch import root as solve
+from gaussianx.models import holstein
+from gaussianx.models.holstein import two_sublattice
+from gaussianx.models.holstein.branch import root as solve
 
 
 def trace():

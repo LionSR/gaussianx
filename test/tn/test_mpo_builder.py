@@ -1,4 +1,4 @@
-"""Tests for Layer-1 `MatterBackend` contract (pure JAX) and `vargaussx.tn` MPO/observable accuracy."""
+"""Tests for Layer-1 `MatterBackend` contract (pure JAX) and `gaussianx.tn` MPO/observable accuracy."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from vargaussx.lattice import PeriodicLattice
-from vargaussx.models.ngsed import (
+from gaussianx.lattice import PeriodicLattice
+from gaussianx.models.ngsed import (
     HubbardHolsteinNGSED,
     HubbardHolsteinNGSState,
     effective_hamiltonian_params,
@@ -20,15 +20,15 @@ from vargaussx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
-from vargaussx.operator.terms import (
+from gaussianx.operator.terms import (
     OperatorSum,
     OperatorWord,
     bose_fermi_density_word,
     fermion_density_density_word,
     fermion_quadratic_word,
 )
-from vargaussx.transformations.displacement import WeylLangFirsov
-from vargaussx.vqs import (
+from gaussianx.transformations.displacement import WeylLangFirsov
+from gaussianx.vqs import (
     BosonGaussian,
     EffectiveHubbardHamiltonian,
     ExactKet,
@@ -37,7 +37,7 @@ from vargaussx.vqs import (
     ProductState,
     SpinSectorSpace,
 )
-from vargaussx.vqs.exact_sector import ngsed_effective_matvec
+from gaussianx.vqs.exact_sector import ngsed_effective_matvec
 
 
 def _random_squeezed_gamma_q(
@@ -209,13 +209,13 @@ def test_effective_hamiltonian_from_operator_sum_and_composite_guard():
 
 
 def test_tn_import_is_lazy_without_quimb_loaded():
-    """Importing vargaussx and vargaussx.tn must NOT import quimb or cotengra at import time."""
+    """Importing gaussianx and gaussianx.tn must NOT import quimb or cotengra at import time."""
     proc = subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                "import sys, vargaussx, vargaussx.tn; "
+                "import sys, gaussianx, gaussianx.tn; "
                 "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
                 "assert not bad, f'unexpected top-level imports: {bad}'"
             ),
@@ -243,7 +243,7 @@ def test_tn_import_is_lazy_without_quimb_loaded():
 def test_mpo_action_and_observables_match_exact_ket(shape, sector, use_snake):
     """MPO action (pre- and post-compression) and all MPS observables match ExactKet to < 1e-12."""
     pytest.importorskip("quimb")
-    from vargaussx.tn import (
+    from gaussianx.tn import (
         QuimbMPSBackend,
         QuimbMPSConfig,
         build_effective_hubbard_mpo,
@@ -336,7 +336,7 @@ def test_mpo_action_and_observables_match_exact_ket(shape, sector, use_snake):
 def test_mpo_noncommuting_weyl_peierls_omega_and_penalty():
     """Exact rank-1 Peierls-omega MPO and quadratic particle-number penalty match ExactKet to < 1e-12."""
     pytest.importorskip("quimb")
-    from vargaussx.tn import (
+    from gaussianx.tn import (
         QuimbMPSBackend,
         QuimbMPSConfig,
         build_effective_hubbard_mpo,
@@ -407,7 +407,7 @@ def test_mpo_noncommuting_weyl_peierls_omega_and_penalty():
             H_eff, site_order=site_order, n_dn=1, n_up=3, penalty=lam_pen, mpo_cutoff=1e-13
         )
         e0 = float(ed_be.expect_operator(ket, H_eff))
-        from vargaussx.tn.observables import mps_expect_mpo
+        from gaussianx.tn.observables import mps_expect_mpo
 
         np.testing.assert_allclose(mps_expect_mpo(mps, H_pen_same), e0, atol=1e-12)
         np.testing.assert_allclose(mps_expect_mpo(mps, H_pen_shift), e0 + 2.0 * lam_pen, atol=1e-12)

@@ -8,8 +8,8 @@ import pandas as pd
 import tyro
 
 from benchmarks.polaron import ground
-from vargaussx import operator
-from vargaussx.models import polaron as llp
+from gaussianx import operator
+from gaussianx.models import polaron as llp
 
 SITES = 50  # the published ring; its momenta 2πj/50 are also used at other sizes
 LATTICE = 2 * np.pi * np.arange(SITES // 2 + 1) / SITES

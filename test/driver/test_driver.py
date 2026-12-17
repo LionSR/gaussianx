@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from vargaussx import driver, holstein, operator, vqs
+from gaussianx import driver, holstein, operator, vqs
 
 
 def test_invalid_inputs():

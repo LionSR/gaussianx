@@ -16,9 +16,9 @@ import jax
 import numpy as np
 from matplotlib.figure import Figure
 
-from vargaussx import plotting
-from vargaussx.models import bose_hubbard as bh
-from vargaussx.observable import low_rank as lr
+from gaussianx import plotting
+from gaussianx.models import bose_hubbard as bh
+from gaussianx.observable import low_rank as lr
 
 HERE = Path(__file__).parent
 

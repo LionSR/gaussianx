@@ -1,6 +1,6 @@
-r"""Hubbard–Holstein 2-leg cylinder Non-Gaussian MPS (`VarGaussX[tn]` $\times$ `quimb`) benchmark.
+r"""Hubbard–Holstein 2-leg cylinder Non-Gaussian MPS (`gaussianx[tn]` $\times$ `quimb`) benchmark.
 
-Reproducible, content-addressed benchmark driver built on ``vargaussx.experiment``
+Reproducible, content-addressed benchmark driver built on ``gaussianx.experiment``
 (``Config`` / ``Choice`` / ``Resources`` / ``cache_or_run`` / ``records`` / ``run_cli``;
 zero ``argparse``) targeting the real-space NGSMPS methodology of Jiang & Shi
 (arXiv:2607.08176) on open 2-leg Hubbard–Holstein cylinders:
@@ -27,7 +27,7 @@ Run from the repository root::
 
     .venv_tn/bin/python benchmarks/ngsmps/run_ngsmps.py
     .venv_tn/bin/python benchmarks/ngsmps/run_ngsmps.py --suite plot
-    .venv_tn/bin/python -m vargaussx.experiment list --root benchmarks/ngsmps/runs
+    .venv_tn/bin/python -m gaussianx.experiment list --root benchmarks/ngsmps/runs
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import vargaussx as ng
-from vargaussx.experiment import (
+import gaussianx as ng
+from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
@@ -51,15 +51,15 @@ from vargaussx.experiment import (
     records,
     run_cli,
 )
-from vargaussx.models.ngsed import solve_ngsmps_realspace_ground
-from vargaussx.transformations.displacement import WeylLangFirsov
-from vargaussx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
+from gaussianx.models.ngsed import solve_ngsmps_realspace_ground
+from gaussianx.transformations.displacement import WeylLangFirsov
+from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
 
 BENCH_DIR = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
-# Typed experiment configurations (vargaussx.experiment)
+# Typed experiment configurations (gaussianx.experiment)
 # ---------------------------------------------------------------------------
 
 
@@ -232,7 +232,7 @@ def measure_realspace_observables(
 
 
 def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
-    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
+    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
 
     with jax.enable_x64():
         N = cfg.Lx * cfg.Ly
@@ -305,7 +305,7 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
 
 
 def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
-    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
+    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
 
     with jax.enable_x64():
         N = cfg.Lx * cfg.Ly
@@ -365,7 +365,7 @@ def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
 
 
 def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
-    from vargaussx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
+    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
 
     with jax.enable_x64():
         N = cfg.Lx * cfg.Ly
@@ -469,7 +469,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def export_csvs(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Aggregate cached Run records via `vargaussx.experiment.records` into clean CSV tables."""
+    """Aggregate cached Run records via `gaussianx.experiment.records` into clean CSV tables."""
     all_recs = list(records(root=root))
     exact_rows: list[dict[str, Any]] = []
     cross_rows: list[dict[str, Any]] = []
@@ -557,9 +557,9 @@ def plot_figure(
     cross_rows: list[dict[str, Any]],
     conv_rows: list[dict[str, Any]],
 ) -> Path:
-    """Render publication 2x2 figure `fig1_ngsmps_cylinder.pdf` using `vargaussx.plotting.style()`."""
+    """Render publication 2x2 figure `fig1_ngsmps_cylinder.pdf` using `gaussianx.plotting.style()`."""
     import matplotlib.pyplot as plt
-    from vargaussx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL, savepdf, style
+    from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL, savepdf, style
 
     out_pdf = BENCH_DIR / "fig1_ngsmps_cylinder.pdf"
     with style():
@@ -709,7 +709,7 @@ def plot_figure(
 
 
 # ---------------------------------------------------------------------------
-# Suite runner (CLI entrypoint via vargaussx.experiment.run_cli — ZERO argparse!)
+# Suite runner (CLI entrypoint via gaussianx.experiment.run_cli — ZERO argparse!)
 # ---------------------------------------------------------------------------
 
 

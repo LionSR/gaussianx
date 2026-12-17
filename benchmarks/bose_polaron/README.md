@@ -4,13 +4,13 @@ Reproduction of:
 1. **Christianen, Cirac & Schmidt**, *From Efimov physics to the Bose polaron using Gaussian states*, Phys. Rev. A **105**, 053302 (2022), [arXiv:2108.03175](https://arxiv.org/abs/2108.03175) (Table I and Figs. 2, 3, 4, 6, 7, 8, 9).
 2. **Christianen, Cirac & Schmidt**, *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075) (both Figs. 1–8 finite-range $V_{IB}+V_{BB}$ beyond-Bogoliubov CS/GS/DE comparison and Sec. 6 Figs. 9–12 analytical Landau model, plus the `paper_coverage.md §5` zero-density tangent-space equivalence proof).
 
-[Efimov & clusters script](efimov_and_clusters.py) · [Polaron phase maps & cuts script](polaron_phase_maps.py) · [Beyond-Bogoliubov phase script](beyond_bogoliubov_phase.py) · [Full beyond-Bogoliubov CS/GS/DE script](bench_fig5_beyond_bogoliubov_full.py) · [Reusable library](../../src/vargaussx/models/bose_polaron/) · [Unit tests](../../test/variational/test_bose_polaron.py)
+[Efimov & clusters script](efimov_and_clusters.py) · [Polaron phase maps & cuts script](polaron_phase_maps.py) · [Beyond-Bogoliubov phase script](beyond_bogoliubov_phase.py) · [Full beyond-Bogoliubov CS/GS/DE script](bench_fig5_beyond_bogoliubov_full.py) · [Reusable library](../../src/gaussianx/models/bose_polaron/) · [Unit tests](../../test/variational/test_bose_polaron.py)
 
 Figures: [Fig. 1 — Efimov & Clusters](fig1_efimov_and_clusters.pdf) · [Fig. 2 — Li–Cs Polaron Phase Map](fig2_polaron_phase_map.pdf) · [Fig. 3 — Cloud Cuts & Li–Na](fig3_polaron_cuts_and_lina.pdf) · [Fig. 4 — Beyond-Bogoliubov Phase Diagram](fig4_beyond_bogoliubov_phase.pdf) · [Fig. 5 — Full Beyond-Bogoliubov CS/GS/DE & Zero-Density Proof](fig5_beyond_bogoliubov_full.pdf)
 
 ## Run commands
 
-From the VarGaussX repository root (CPU, x64):
+From the gaussianx repository root (CPU, x64):
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_polaron/efimov_and_clusters.py
@@ -21,9 +21,9 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/
 
 Each plotting script also accepts `--plot-only` (for `efimov_and_clusters.py` and `polaron_phase_maps.py`) to re-render PDFs directly from the saved CSVs in `< 2 s`.
 
-## Reusable library primitives (`vargaussx.models.bose_polaron`)
+## Reusable library primitives (`gaussianx.models.bose_polaron`)
 
-All continuum physics and solvers live in pure JAX + NumPy inside [`src/vargaussx/models/bose_polaron/`](../../src/vargaussx/models/bose_polaron/) (zero SciPy/external solver dependencies):
+All continuum physics and solvers live in pure JAX + NumPy inside [`src/gaussianx/models/bose_polaron/`](../../src/gaussianx/models/bose_polaron/) (zero SciPy/external solver dependencies):
 
 - `SphericalMomentumGrid`: Gauss–Legendre, exponential log-mapped, and composite piecewise Gauss–Legendre radial grids on $[0, \Lambda]$ satisfying $\sum_i w_i = \Lambda$ to machine precision while resolving both IR healing-length ($k \sim 10^{-5}\Lambda$) and UV cutoff ($k \sim \Lambda$) scales.
 - `SphericalBosePolaron`: spherical-wave block-diagonal Bogoliubov + quartic Lee–Low–Pines recoil Hamiltonian (`2108.03175` Eq. (5) & Apps. A–C) with exact `energy`, `energy_components`, AD-verified analytic `fields` ($\eta, \mathcal{E}^{(l)}, \Delta^{(l)}$), `mean_field_benchmark`, `excitation_number`, `cluster_radius`, and overflow-free `quasiparticle_residue` / `quasiparticle_residue_from_xi`.
@@ -35,7 +35,7 @@ All continuum physics and solvers live in pure JAX + NumPy inside [`src/vargauss
 ### Cross-checks verified in [`test/variational/test_bose_polaron.py`](../../test/variational/test_bose_polaron.py)
 
 - **Automatic differentiation:** `jax.grad(model.energy)` matches analytic `(2 eta, (2l+1) E_l, (2l+1) D_l)` to $\le 4\times 10^{-15}$ for both $n_0 = 0$ and finite $n_0, a_B > 0$.
-- **Exact 3D plane-wave cross-check:** on a 12-mode octahedral spherical 3-design ($2$ radial shells $\times$ $6$ directions, exact for $l \le 1$), `SphericalBosePolaron.energy` agrees with VarGaussX's 3D `operator.BosePolaronRecoil.energy(BosonGaussian)` to $< 10^{-13}$, `quasiparticle_residue` agrees with `gaussian.overlap.amplitude` to $< 10^{-13}$, and `efimov_trimer_energy(..., l_max=1)` agrees with the exact $L=0$ 2-boson subspace of `vqs.exact_sector.truncated_boson_012_hamiltonian` to $< 10^{-12}$.
+- **Exact 3D plane-wave cross-check:** on a 12-mode octahedral spherical 3-design ($2$ radial shells $\times$ $6$ directions, exact for $l \le 1$), `SphericalBosePolaron.energy` agrees with gaussianx's 3D `operator.BosePolaronRecoil.energy(BosonGaussian)` to $< 10^{-13}$, `quasiparticle_residue` agrees with `gaussian.overlap.amplitude` to $< 10^{-13}$, and `efimov_trimer_energy(..., l_max=1)` agrees with the exact $L=0$ 2-boson subspace of `vqs.exact_sector.truncated_boson_012_hamiltonian` to $< 10^{-12}$.
 
 ---
 
@@ -45,7 +45,7 @@ All continuum physics and solvers live in pure JAX + NumPy inside [`src/vargauss
 
 Data: [`fig1_efimov_table.csv`](fig1_efimov_table.csv), [`fig1_clusters.csv`](fig1_clusters.csv) · Figure: [`fig1_efimov_and_clusters.pdf`](fig1_efimov_and_clusters.pdf) · Wall time: `85.9 s`.
 
-| Boson species ($^6$Li impurity) | $M/m$ | VarGaussX $a_-\Lambda$ | `2108.03175` Table I | Rel. error | Fundamental bound $a_{c,\mathrm{lim}}\Lambda$ |
+| Boson species ($^6$Li impurity) | $M/m$ | gaussianx $a_-\Lambda$ | `2108.03175` Table I | Rel. error | Fundamental bound $a_{c,\mathrm{lim}}\Lambda$ |
 |:--|--:|--:|--:|--:|--:|
 | $^{168}\mathrm{Er}$ | `0.03571` | `-5.197` | `-5.20` | `0.07%` | `-0.05610` |
 | $^{133}\mathrm{Cs}$ | `0.04511` | `-5.685` | `-5.69` | `0.09%` | `-0.07086` |

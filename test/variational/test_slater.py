@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import driver, operator, vqs
+from gaussianx import driver, operator, vqs
 
 
 @pytest.mark.parametrize("complex_orbitals", [False, True])

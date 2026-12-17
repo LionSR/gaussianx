@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
-from vargaussx import plotting, solvers
+from gaussianx import plotting, solvers
 
 HERE = Path(__file__).parent
 CRITERIA = ("g_increment", "g_tangent", "g_checkerboard")

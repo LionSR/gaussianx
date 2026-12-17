@@ -12,7 +12,7 @@ Here $X,Z$ are Pauli matrices. The field average $m_x$ is per site; $C_{zz}$ is 
 
 | Method | $E/L$ | $m_x$ | $C_{zz}$ |
 |---|---:|---:|---:|
-| VarGaussX, deterministic | −1.22974393 | 0.747924 | 0.550652 |
+| gaussianx, deterministic | −1.22974393 | 0.747924 | 0.550652 |
 | Backflow SBS, seed 42 | −1.229525 ± 0.000119 | 0.7483 ± 0.0044 | 0.5500 ± 0.0050 |
 | Backflow SBS, seed 43 | −1.229673 ± 0.000183 | 0.7504 ± 0.0054 | 0.5477 ± 0.0062 |
 | Backflow SBS, seed 44 | −1.229783 ± 0.000117 | 0.7453 ± 0.0042 | 0.5536 ± 0.0049 |
@@ -22,9 +22,9 @@ Individual uncertainties are standard errors from independent validation-chain m
 
 ## Reproduction
 
-Run [gaussian.py](gaussian.py) in the VarGaussX environment; the ground state is the last row of each table. Choose $a_{1,j}=(\prod_{l<j}X_l) Z_j$ and $a_{2,j}=-(\prod_{l<j} X_l) Y_j$. Then $H=i a_1^T M a_2$ with diagonal $h$ and subdiagonal $-J$. The upper-right block of $\Gamma_m$ is the negative orthogonal polar factor of $M$. The critical-chain formula $E_0=1-\csc[\pi/(4L+2)]$ in these units gives the same answer.
+Run [gaussian.py](gaussian.py) in the gaussianx environment; the ground state is the last row of each table. Choose $a_{1,j}=(\prod_{l<j}X_l) Z_j$ and $a_{2,j}=-(\prod_{l<j} X_l) Y_j$. Then $H=i a_1^T M a_2$ with diagonal $h$ and subdiagonal $-J$. The upper-right block of $\Gamma_m$ is the negative orthogonal polar factor of $M$. The critical-chain formula $E_0=1-\csc[\pi/(4L+2)]$ in these units gives the same answer.
 
-Run [spin.py](spin.py) separately with [the spin model at this revision](https://github.com/LionSR/FeedforwardTNS/tree/8a837320b1796069699335023ab1edc1dffe8462) installed. It imports `netketx`, not VarGaussX. The private spin checkout is unnecessary for any deterministic calculation. The recorded runs used Python 3.14, JAX 0.12.1, [NetKet development](https://github.com/netket/netket/tree/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e) and one CPU device.
+Run [spin.py](spin.py) separately with [the spin model at this revision](https://github.com/LionSR/FeedforwardTNS/tree/8a837320b1796069699335023ab1edc1dffe8462) installed. It imports `netketx`, not gaussianx. The private spin checkout is unnecessary for any deterministic calculation. The recorded runs used Python 3.14, JAX 0.12.1, [NetKet development](https://github.com/netket/netket/tree/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e) and one CPU device.
 
 The model is one open string of bond dimension two with graph features (144 real parameters). NetKet chose parameter-space SR. Train for 120 steps with 256 draws per step, 32 chains, learning rate 0.02 and diagonal shift 0.05. Freeze parameters and start fresh chains with seed offset 100000. Discard 64 sweeps per chain and retain 8192 draws in total. Energy R-hat was 1.002–1.004 across the three runs.
 
@@ -77,7 +77,7 @@ Three properties of this ensemble matter for the comparison. First, it is exactl
 | Check | Deviation |
 |---|---:|
 | Both ensembles at $\beta=0$ against the identity: $E=m_x=C_{zz}=0$, $S/L=S_2/L=\ln2$ | 0 |
-| Both ensembles at $\beta=\infty$ against the polar factor of $M$ (`vargaussx.gaussian.fermions.bipartite_ground_state`) | $6.7\times10^{-16}$ |
+| Both ensembles at $\beta=\infty$ against the polar factor of $M$ (`gaussianx.gaussian.fermions.bipartite_ground_state`) | $6.7\times10^{-16}$ |
 | $E_0$ against $1-\csc[\pi/(4L+2)]$ | $2.2\times10^{-16}$ |
 | Gibbs: modes against the $2^8$ spin-matrix Gibbs state, 86 finite $\beta>0$, five observables | $2.1\times10^{-15}$ |
 | Rényi: modes against $(E_c-H)_+$ built from the spin matrices | $1.7\times10^{-15}$ |

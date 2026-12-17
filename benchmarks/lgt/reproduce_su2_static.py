@@ -17,10 +17,10 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import lgt
-from vargaussx.operator import SU2Gauge1D
-from vargaussx.vqs import FermionGaussian
+from gaussianx import plotting
+from gaussianx.models import lgt
+from gaussianx.operator import SU2Gauge1D
+from gaussianx.vqs import FermionGaussian
 
 OUT_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -83,7 +83,7 @@ def compute_table1() -> dict[tuple[float, float], tuple[float, FermionGaussian]]
                 "N": N,
                 "m": m_val,
                 "g": g_val,
-                "E_vargaussx": f"{e_flow:.6f}",
+                "E_gaussianx": f"{e_flow:.6f}",
                 "E_paper_gauss": f"{paper_g:.4f}",
                 "diff_vs_paper_gauss": f"{diff_paper_g:+.6f}",
                 "E_paper_mps": f"{paper_mps:.4f}",
@@ -93,7 +93,7 @@ def compute_table1() -> dict[tuple[float, float], tuple[float, FermionGaussian]]
             }
         )
         print(
-            f"  m={m_val:4.2f}, g={g_val:3.1f} | VarGaussX={e_flow:.6f} | PaperG={paper_g:.4f} "
+            f"  m={m_val:4.2f}, g={g_val:3.1f} | gaussianx={e_flow:.6f} | PaperG={paper_g:.4f} "
             f"(diff={diff_paper_g:+.6f}) | MPS={paper_mps:.4f} (Delta={delta_mps_pct:.2f}%) "
             f"| steps={res.steps} ({time.perf_counter()-t0:.2f}s)",
             flush=True,

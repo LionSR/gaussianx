@@ -12,8 +12,8 @@ import optimistix as optx
 import pandas as pd
 import tyro
 
-from vargaussx import minimizers, operator, plotting
-from vargaussx.models import polaron as llp
+from gaussianx import minimizers, operator, plotting
+from gaussianx.models import polaron as llp
 
 GTOL = 1e-8
 MAXITER = 1000

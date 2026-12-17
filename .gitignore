@@ -159,7 +159,7 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-# Content-addressed local experiment store caches (vargaussx.experiment)
+# Content-addressed local experiment store caches (gaussianx.experiment)
 runs/
 benchmarks/*/runs/
 

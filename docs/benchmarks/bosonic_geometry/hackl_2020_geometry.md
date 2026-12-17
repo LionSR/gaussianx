@@ -3,10 +3,10 @@
 <div class="bench-meta" markdown="1">
 **Paper:** L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 
-**VarGaussX modules:** `vargaussx.geometry.projection`, `vargaussx.geometry.phase`, `vargaussx.driver.evolution`, `vargaussx.observable.tangent`, `vargaussx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/geometry)
+**gaussianx modules:** `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
 </div>
 
-This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-mode non-Kähler bosonic coherent submanifold, audits the equations against an independent 256-dimensional Fock-space implementation, and extends the verification to a 4D partially Kähler manifold and the Sec. IV.B–C excitation and linear-response formalism. All four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time`), conserved-quantity projections, and Berry-phase tracking are evaluated through the unified `vargaussx.geometry.project_flow` interface.
+This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-mode non-Kähler bosonic coherent submanifold, audits the equations against an independent 256-dimensional Fock-space implementation, and extends the verification to a 4D partially Kähler manifold and the Sec. IV.B–C excitation and linear-response formalism. All four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time`), conserved-quantity projections, and Berry-phase tracking are evaluated through the unified `gaussianx.geometry.project_flow` interface.
 
 ## Figure 4 — Non-Kähler Lagrangian vs McLachlan phase portraits
 
@@ -21,10 +21,10 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">VarGaussX — Reproduced (corrected labels)</div>
+<div class="fig-pane-label repro">gaussianx — Reproduced (corrected labels)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![VarGaussX Fig. 4 Phase Portraits](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_principles.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_principles.webp)
+[![gaussianx Fig. 4 Phase Portraits](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_principles.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_principles.webp)
 
 </div>
 </div>
@@ -33,7 +33,7 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 
 **Original caption (arXiv:2004.01015 Fig. 4):** Comparison of variational principles. We illustrate how exact, Lagrangian, and McLachlan evolution differ in Example 9. We choose $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial conditions $\tilde{z} \equiv (1, 0)$, and $r = 0.3$ for non-Kähler, $r = 0$ for Kähler, $\phi = 0.3$ for coupled, and $\phi = 0$ for uncoupled. To indicate speed, we place an arrow at $t \in \{1.5, 3, 4.5\}$. (a) All trajectories differ, (b) Lagrangian and McLachlan give the same trajectories with different speed, (c) Lagrangian and McLachlan agree, (d) Lagrangian and McLachlan become exact.
 
-**VarGaussX reproduction & limits:** `driver.RealTime` ($dt = 10^{-3}$) matches exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$ and independent 256-dim Fock space to $10^{-10}$–$10^{-16}$. The audit identifies six errata in arXiv:2004.01015, most notably that Eqs. (274)–(275) and the legend of `figure4.pdf` swap the Lagrangian and McLachlan labels: true Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid) while true McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other documented errata cover $\phi \leftrightarrow 2\phi$ between Eqs. (101) and (272), the $r \to -r$ sign flip between Ex. 7 and Ex. 20, the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), and $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
+**gaussianx reproduction & limits:** `driver.RealTime` ($dt = 10^{-3}$) matches exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$ and independent 256-dim Fock space to $10^{-10}$–$10^{-16}$. The audit identifies six errata in arXiv:2004.01015, most notably that Eqs. (274)–(275) and the legend of `figure4.pdf` swap the Lagrangian and McLachlan labels: true Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid) while true McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other documented errata cover $\phi \leftrightarrow 2\phi$ between Eqs. (101) and (272), the $r \to -r$ sign flip between Ex. 7 and Ex. 20, the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), and $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
 
 </div>
 </div>
@@ -43,10 +43,10 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">VarGaussX — Diagnostic audit of Fig. 4(a)</div>
+<div class="fig-pane-label repro">gaussianx — Diagnostic audit of Fig. 4(a)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![VarGaussX Fig. 4 Diagnostics](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_diagnostics.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_diagnostics.webp)
+[![gaussianx Fig. 4 Diagnostics](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_diagnostics.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_fig4_diagnostics.webp)
 
 </div>
 </div>
@@ -63,10 +63,10 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">VarGaussX — Extension (arXiv:2004.01015 Sec. IV.B–C)</div>
+<div class="fig-pane-label repro">gaussianx — Extension (arXiv:2004.01015 Sec. IV.B–C)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![VarGaussX Kahlerized and Modes](../../assets/benchmarks/hackl_2020_geometry/repro_kahlerized_and_modes.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_kahlerized_and_modes.webp)
+[![gaussianx Kahlerized and Modes](../../assets/benchmarks/hackl_2020_geometry/repro_kahlerized_and_modes.webp)](../../assets/benchmarks/hackl_2020_geometry/repro_kahlerized_and_modes.webp)
 
 </div>
 </div>

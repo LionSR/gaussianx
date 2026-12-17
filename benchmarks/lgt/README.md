@@ -2,7 +2,7 @@
 
 [Sala, Shi, Kühn, Bañuls, Demler & Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions* (`arXiv:1805.05190`)](https://arxiv.org/abs/1805.05190) · [Sala, Shi, Kühn, Bañuls, Demler & Cirac, *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models* (`arXiv:1811.04899`)](https://arxiv.org/abs/1811.04899)
 
-[U(1) script](reproduce_u1.py) · [SU(2) static script](reproduce_su2_static.py) · [SU(2) dynamics script](reproduce_su2_dynamics.py) · [Hamiltonians (`Schwinger1D`, `SU2Gauge1D`)](../../src/vargaussx/operator/schwinger.py) · [Gauss-law kernels](../../src/vargaussx/transformations/gauge_1d.py) · [LGT solvers & seeds](../../src/vargaussx/models/lgt.py) · [ED unit tests](../../test/variational/test_lgt.py)
+[U(1) script](reproduce_u1.py) · [SU(2) static script](reproduce_su2_static.py) · [SU(2) dynamics script](reproduce_su2_dynamics.py) · [Hamiltonians (`Schwinger1D`, `SU2Gauge1D`)](../../src/gaussianx/operator/schwinger.py) · [Gauss-law kernels](../../src/gaussianx/transformations/gauge_1d.py) · [LGT solvers & seeds](../../src/gaussianx/models/lgt.py) · [ED unit tests](../../test/variational/test_lgt.py)
 
 From the repository root with `.[benchmarks]` installed:
 
@@ -25,7 +25,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_static.py --p
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_dynamics.py --plot-only
 ~~~
 
-Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib using `vargaussx.plotting.style()` and `vargaussx.plotting.savepdf()`.
+Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib using `gaussianx.plotting.style()` and `gaussianx.plotting.savepdf()`.
 
 ## Outputs
 
@@ -40,7 +40,7 @@ Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib us
 
 ## Table I — Exact SU(2) Interacting Vacuum Comparison ($N=40, \varepsilon=1$)
 
-| $m$ | $g$ | VarGaussX Gaussian | Paper Table I Gaussian | Diff vs Paper Gauss | Paper MPS ($\chi=200$) | $\Delta$ vs MPS (%) | Paper $\Delta$ (%) | Steps |
+| $m$ | $g$ | gaussianx Gaussian | Paper Table I Gaussian | Diff vs Paper Gauss | Paper MPS ($\chi=200$) | $\Delta$ vs MPS (%) | Paper $\Delta$ (%) | Steps |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1.00 | 1.0 | `-64.255949` | `-64.2559` | `-0.000049` | `-64.2760` | `0.031` | `0.03` | 37 |
 | 0.50 | 1.0 | `-51.957836` | `-51.9578` | `-0.000036` | `-52.0270` | `0.133` | `0.13` | 34 |
@@ -53,7 +53,7 @@ All 6 rows reproduce Table I of `1805.05190` to 4 decimal places (and sit `0.000
 
 ## Quantitative Verification Across Figs. 1–6
 
-| Figure & quantity | Published target (`1805.05190`) | VarGaussX reproduction | Notes |
+| Figure & quantity | Published target (`1805.05190`) | gaussianx reproduction | Notes |
 |---|---|---|---|
 | Fig. 1(a) massless dip & plateau ($x=100$) | Dip near $Lg \approx 5.1$; plateau $\Delta \approx 0.044$ | $N=320$: dip at $Lg=5.10$ ($\Delta=3.14\times 10^{-5}$); plateau $\Delta=0.0442$ ($Lg\ge 10$) | Generous OBC margin ($\ge 4.8\xi$) eliminates edge bending |
 | Fig. 1(a) massless dip & plateau ($x=400$) | Dip near $Lg \approx 6.5$; plateau $\Delta \approx 0.022$ | $N=640$: dip at $Lg=6.35$ ($\Delta=5.78\times 10^{-5}$); plateau $\Delta=0.0196$ ($Lg\ge 10$) | Converged toward continuum $V_Q(\infty)/g = \sqrt{\pi}/2$ |

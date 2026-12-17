@@ -17,8 +17,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models.ngsed import (
+from gaussianx import plotting
+from gaussianx.models.ngsed import (
     PeriodicLattice,
     evolve_td_ngsed,
     exact_hubbard_holstein_ed,

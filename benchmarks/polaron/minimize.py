@@ -8,8 +8,8 @@ import tyro
 
 from benchmarks.polaron import ground
 from benchmarks.timing import timed
-from vargaussx import operator
-from vargaussx.models import polaron as llp
+from gaussianx import operator
+from gaussianx.models import polaron as llp
 
 # Model, g, k. The last sector has two chart minima.
 PROBES = (

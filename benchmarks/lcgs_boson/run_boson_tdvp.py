@@ -1,4 +1,4 @@
-"""Reproducible Bosonic Multi-Gaussian AD-TDVP benchmark using `vargaussx.experiment`.
+"""Reproducible Bosonic Multi-Gaussian AD-TDVP benchmark using `gaussianx.experiment`.
 
 Sweeps branch count M across:
   1. Kerr oscillator cat-state collapse & full revival (`Bourassa 2103.05530`, `Tosca-Ciuti 2507.14076`)
@@ -6,7 +6,7 @@ Sweeps branch count M across:
   2. Bose-Hubbard dimer double-well tunneling (`Tosca-Ciuti 2507.14076`)
      against exact 2-mode Fock ED (`n_max = 12` per site), comparing coherent and squeezed branches.
 
-Uses `vargaussx.experiment` (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`,
+Uses `gaussianx.experiment` (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`,
 `records`, `run_cli`) for content-addressed hash caching and typed CLI dispatch
 with zero `argparse`.
 
@@ -14,7 +14,7 @@ Usage
 -----
     .venv/bin/python benchmarks/lcgs_boson/run_boson_tdvp.py
     .venv/bin/python benchmarks/lcgs_boson/run_boson_tdvp.py --force
-    .venv/bin/python -m vargaussx.experiment table --root benchmarks/lcgs_boson/runs
+    .venv/bin/python -m gaussianx.experiment table --root benchmarks/lcgs_boson/runs
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import vargaussx as ng
-from vargaussx.experiment import (
+import gaussianx as ng
+from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
@@ -38,14 +38,14 @@ from vargaussx.experiment import (
     records,
     run_cli,
 )
-from vargaussx.operator import BoseHubbard, boson_linear_word, boson_quadratic_word
-from vargaussx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum
+from gaussianx.operator import BoseHubbard, boson_linear_word, boson_quadratic_word
+from gaussianx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum
 
 HERE = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
-# Declarative experiment configurations (`vargaussx.experiment`)
+# Declarative experiment configurations (`gaussianx.experiment`)
 # ---------------------------------------------------------------------------
 
 
@@ -99,7 +99,7 @@ class SingleRunConfig(Config):
 
 
 class SweepConfig(Config):
-    """Top-level sweep configuration parsed via `vargaussx.experiment.run_cli`."""
+    """Top-level sweep configuration parsed via `gaussianx.experiment.run_cli`."""
 
     kerr_branches: tuple[int, ...] = (1, 4, 6, 8)
     bh_branches: tuple[int, ...] = (1, 4, 8)
@@ -456,7 +456,7 @@ def _plot_figure(
     out_pdf: Path,
 ):
     import matplotlib.pyplot as plt
-    from vargaussx import plotting
+    from gaussianx import plotting
 
     color_map = {
         (1, False): plotting.GRAY,

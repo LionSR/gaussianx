@@ -15,8 +15,8 @@ import pandas as pd
 import tyro
 from jax.scipy.linalg import expm
 
-from vargaussx import driver, operator, plotting, transformations, vqs
-from vargaussx.observable import tangent
+from gaussianx import driver, operator, plotting, transformations, vqs
+from gaussianx.observable import tangent
 
 HERE = Path(__file__).parent
 LEVELS = 6

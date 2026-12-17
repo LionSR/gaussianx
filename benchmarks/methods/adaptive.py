@@ -9,7 +9,7 @@ import numpy as np
 
 from benchmarks.overlap.spectrum import measure
 from benchmarks.timing import timed
-from vargaussx import driver, operator, vqs
+from gaussianx import driver, operator, vqs
 
 
 def observe(t, ket, args):

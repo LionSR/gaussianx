@@ -30,8 +30,8 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import kondo_parity as kp
+from gaussianx import plotting
+from gaussianx.models import kondo_parity as kp
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig2_kondo_quench.csv"

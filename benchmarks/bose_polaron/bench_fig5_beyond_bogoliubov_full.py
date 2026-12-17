@@ -1,7 +1,7 @@
 """Reproduce 2306.09075 Figs. 1–8 & verify zero-density H_1 (+) H_2 tangent equivalence (paper_coverage.md §5).
 
 Side-by-side comparison on the EXACT same continuum spherical-wave momentum quadrature basis
-and finite-range V_IB / V_BB Hamiltonian (`vargaussx.models.bose_polaron.BeyondBogoliubovBosePolaron`):
+and finite-range V_IB / V_BB Hamiltonian (`gaussianx.models.bose_polaron.BeyondBogoliubovBosePolaron`):
   (i)   Coherent-state (mean-field Gross–Pitaevskii, CS1),
   (ii)  Correlated Gaussian state (displaced + squeezed BosonGaussian, polaron & cluster branches),
   (iii) 0/1/2-excitation correlated superposition (Chevy-2 / truncated-Fock + coherent shift, DE),
@@ -30,9 +30,9 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import bose_polaron as bp
-from vargaussx.operator import BosePolaronRecoil
+from gaussianx import plotting
+from gaussianx.models import bose_polaron as bp
+from gaussianx.operator import BosePolaronRecoil
 
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent

@@ -6,9 +6,9 @@ import jax
 import numpy as np
 import pandas as pd
 
-from vargaussx.models import holstein
-from vargaussx.models.holstein import branch
-from vargaussx.models.holstein import two_sublattice as two
+from gaussianx.models import holstein
+from gaussianx.models.holstein import branch
+from gaussianx.models.holstein import two_sublattice as two
 
 T0 = 0.2
 NU = 0.60

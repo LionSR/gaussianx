@@ -18,7 +18,7 @@ from jax.scipy.special import entr
 from numpy.polynomial.hermite_e import hermegauss
 from numpy.polynomial.legendre import leggauss
 
-from vargaussx import minimizers, transformations, vqs
+from gaussianx import minimizers, transformations, vqs
 
 HERE = Path(__file__).parent
 # Three starts in (log occupation, squeezing, map scale). The middle one is the

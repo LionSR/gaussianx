@@ -1,4 +1,4 @@
-"""Run separately with the spin package installed; no VarGaussX dependency."""
+"""Run separately with the spin package installed; no gaussianx dependency."""
 
 import netket as nk
 import numpy as np

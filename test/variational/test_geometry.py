@@ -6,8 +6,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from vargaussx import driver, geometry
-from vargaussx.geometry import (
+from gaussianx import driver, geometry
+from gaussianx.geometry import (
     PhasedState,
     TangentGeometry,
     berry_phase_rhs,
@@ -22,9 +22,9 @@ from vargaussx.geometry import (
     symmetric_function,
     whitened_decompose,
 )
-from vargaussx.observable import tangent as obs_tangent
-from vargaussx.operator import Harmonic
-from vargaussx.vqs import BosonGaussian
+from gaussianx.observable import tangent as obs_tangent
+from gaussianx.operator import Harmonic
+from gaussianx.vqs import BosonGaussian
 
 
 def test_non_kahler_signs_example6_constraints_and_berry():

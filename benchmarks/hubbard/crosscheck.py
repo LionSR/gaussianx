@@ -2,7 +2,7 @@
 
 Run the two commands in separate environments if desired. Neither package
 needs to import the other. The signed hopping stencil below is independent
-of the Nambu/Slater operator builders in VarGaussX.
+of the Nambu/Slater operator builders in gaussianx.
 """
 
 from pathlib import Path
@@ -19,7 +19,7 @@ def export(path):
     """Write occupied orbitals for the first 16×4 row, not a pickle or weights."""
     from slater import check, evolve, start
 
-    from vargaussx import operator
+    from gaussianx import operator
 
     shape = (16, 4)
     H = operator.Hubbard.square(shape, U=8.0)
@@ -61,7 +61,7 @@ def verify(path):
 
 
 def main(action: Literal["export", "verify"], path: Path, /):
-    """Export the orbitals from VarGaussX, or verify their energy in NetKet.
+    """Export the orbitals from gaussianx, or verify their energy in NetKet.
 
     Args:
         action: Which side of the transfer to run.

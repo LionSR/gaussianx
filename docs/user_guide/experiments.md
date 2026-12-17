@@ -1,6 +1,6 @@
 # Reproducible experiments, checkpointing, and CLI sweeps
 
-Parameter sweeps on local workstations and shared compute clusters fail in three predictable ways when driven by ad-hoc scripts: untyped `argparse` flags admit invalid parameter combinations at runtime, manual filename templates collide or drift when new fields are added, and job preemption leaves truncated JSON or checkpoint files on disk. The `vargaussx.experiment` package replaces ad-hoc scripts with typed configurations (`Config`, `Choice`, `Resources`), deterministic SHA-256 content-addressed run directories (`Run`), atomic output writes and Equinox PyTree checkpoints (`save_state`/`load_state`), idempotent execution (`cache_or_run`), flat sweep aggregation (`records`, `table`), and typed command-line entry points (`run_cli`, `subcommand_cli`).
+Parameter sweeps on local workstations and shared compute clusters fail in three predictable ways when driven by ad-hoc scripts: untyped `argparse` flags admit invalid parameter combinations at runtime, manual filename templates collide or drift when new fields are added, and job preemption leaves truncated JSON or checkpoint files on disk. The `gaussianx.experiment` package replaces ad-hoc scripts with typed configurations (`Config`, `Choice`, `Resources`), deterministic SHA-256 content-addressed run directories (`Run`), atomic output writes and Equinox PyTree checkpoints (`save_state`/`load_state`), idempotent execution (`cache_or_run`), flat sweep aggregation (`records`, `table`), and typed command-line entry points (`run_cli`, `subcommand_cli`).
 
 ## On-disk run layout and crash safety
 
@@ -25,8 +25,8 @@ The self-contained example below sweeps the interaction strength $V/t$ of a half
 ```python
 from pathlib import Path
 import jax
-import vargaussx as ng
-from vargaussx.experiment import (
+import gaussianx as ng
+from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
@@ -137,13 +137,13 @@ Pass `force=True` to `cache_or_run` to invalidate `metrics.json` and recompute a
 
 ## Typed CLI entry points, `identity` hashing, and HPC array sweeps
 
-Install the optional `[benchmarks]` extra (`uv pip install -e '.[benchmarks]'`) to enable `tyro` command-line parsing (`run_cli`, `subcommand_cli`) and `pandas` table export (`table`). Both dependencies are imported lazily inside their functions so bare `vargaussx` installations work without them.
+Install the optional `[benchmarks]` extra (`uv pip install -e '.[benchmarks]'`) to enable `tyro` command-line parsing (`run_cli`, `subcommand_cli`) and `pandas` table export (`table`). Both dependencies are imported lazily inside their functions so bare `gaussianx` installations work without them.
 
 To keep physical run directories invariant across heterogeneous hardware (such as CPU workstations, NVIDIA V100 GPUs, or AMD MI300A nodes) and continuation parameters (such as an increased `max_steps` ceiling), store runtime knobs in `Resources` and optionally define an `identity` property on the `Config` struct:
 
 ```python
 from pathlib import Path
-from vargaussx.experiment import Config, Resources, digest, identity, replace, run_cli
+from gaussianx.experiment import Config, Resources, digest, identity, replace, run_cli
 
 
 class SweepConfig(Config):
@@ -188,7 +188,7 @@ For multi-node or multi-GPU Slurm array jobs, index a deterministic parameter li
 
 ```bash
 #!/usr/bin/env bash
-#SBATCH --job-name=vargaussx-sweep
+#SBATCH --job-name=gaussianx-sweep
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
 #SBATCH --array=0-7
@@ -205,21 +205,21 @@ python sweep.py base.toml \
 Inspect any runs directory directly from the terminal with the built-in module CLI:
 
 ```sh
-python -m vargaussx.experiment list --root runs
-python -m vargaussx.experiment show <hash10> --root runs
-python -m vargaussx.experiment table --root runs --format csv
+python -m gaussianx.experiment list --root runs
+python -m gaussianx.experiment show <hash10> --root runs
+python -m gaussianx.experiment table --root runs --format csv
 ```
 
 ## Tabular export and repository hygiene
 
-`records(root=...)` returns a list of flat Python dictionaries with dot-separated nested keys (for example `"solver.type"` and `"solver.tol"`) using only standard library and `msgspec` types. When `VarGaussX[benchmarks]` (`pandas`) is installed, `table(root=...)` wraps `records()` into a `pandas.DataFrame` for filtering, aggregation, and CSV export:
+`records(root=...)` returns a list of flat Python dictionaries with dot-separated nested keys (for example `"solver.type"` and `"solver.tol"`) using only standard library and `msgspec` types. When `gaussianx[benchmarks]` (`pandas`) is installed, `table(root=...)` wraps `records()` into a `pandas.DataFrame` for filtering, aggregation, and CSV export:
 
 ```python
 from pathlib import Path
-from vargaussx.experiment import table
+from gaussianx.experiment import table
 
 df = table(root=Path("runs")).sort_values("V")
 print(df[["run", "L", "V", "energy_per_site"]].to_string(index=False))
 ```
 
-Keep raw run directories out of version control. VarGaussX's `.gitignore` excludes both `runs/` and `benchmarks/*/runs/` so binary Equinox checkpoints (`state.eqx`) and NumPy archives (`arrays.npz`) stay on local or cluster scratch storage, while only compact derived summary tables (`*.csv`) and vector figures (`*.pdf`) are committed under `benchmarks/`.
+Keep raw run directories out of version control. gaussianx's `.gitignore` excludes both `runs/` and `benchmarks/*/runs/` so binary Equinox checkpoints (`state.eqx`) and NumPy archives (`arrays.npz`) stay on local or cluster scratch storage, while only compact derived summary tables (`*.csv`) and vector figures (`*.pdf`) are committed under `benchmarks/`.

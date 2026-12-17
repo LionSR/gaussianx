@@ -28,10 +28,10 @@ $$
 
 where the Hermitian hopping matrix $t_{ij}$ carries the Franck–Condon renormalization, the scalar or site-resolved repulsion $U_i$ is the bare Hubbard interaction, the linear site potential $h_{n,i}$ encodes density shifts from the phonon displacement $\Delta_R$, the real symmetric matrix $V_{nn}$ encodes the phonon-mediated attraction (and moving-frame gauge connection in real time), the scalar $E_0$ holds the pure-phonon energy, and the optional real skew-symmetric matrix $\omega$ captures density-dependent Peierls phases generated when $W_x$ and $W_p$ do not commute.
 
-VarGaussX decouples phonon frame optimization from the correlated electronic solver through a two-layer contract:
+gaussianx decouples phonon frame optimization from the correlated electronic solver through a two-layer contract:
 
-1. **Layer 1 (`vargaussx.vqs.matter_backend`, pure JAX):** Defines the immutable PyTree `EffectiveHubbardHamiltonian`, the canonical observable containers `MatterMoments` and `PairCorrelations`, the runtime-checkable protocol `MatterBackend`, and the exact spin-factorized solver `ExactMatterBackend` (restarted two-pass $O(D)$-memory Lanczos and Krylov propagation). Core `vargaussx` imports zero tensor-network packages.
-2. **Optional leaf adapter (`vargaussx.tn`, installed via `uv pip install -e '.[tn]'`):** Provides `QuimbMPSBackend` and `QuimbMPSConfig`, which compile `EffectiveHubbardHamiltonian` into an SVD-compressed matrix product operator (`build_effective_hubbard_mpo`), solve ground states with `quimb.tensor.DMRG2`, evaluate canonical $O(N^2 \chi^3 d)$ Jordan–Wigner observables, and step real-time trajectories with symmetric two-site TDVP (`tdvp2_step`) backed by `vargaussx.geometry.krylov.krylov_expm_multiply`. All `quimb` imports are deferred to call sites so importing `vargaussx` or `vargaussx.tn` remains pure JAX until a tensor-network routine executes.
+1. **Layer 1 (`gaussianx.vqs.matter_backend`, pure JAX):** Defines the immutable PyTree `EffectiveHubbardHamiltonian`, the canonical observable containers `MatterMoments` and `PairCorrelations`, the runtime-checkable protocol `MatterBackend`, and the exact spin-factorized solver `ExactMatterBackend` (restarted two-pass $O(D)$-memory Lanczos and Krylov propagation). Core `gaussianx` imports zero tensor-network packages.
+2. **Optional leaf adapter (`gaussianx.tn`, installed via `uv pip install -e '.[tn]'`):** Provides `QuimbMPSBackend` and `QuimbMPSConfig`, which compile `EffectiveHubbardHamiltonian` into an SVD-compressed matrix product operator (`build_effective_hubbard_mpo`), solve ground states with `quimb.tensor.DMRG2`, evaluate canonical $O(N^2 \chi^3 d)$ Jordan–Wigner observables, and step real-time trajectories with symmetric two-site TDVP (`tdvp2_step`) backed by `gaussianx.geometry.krylov.krylov_expm_multiply`. All `quimb` imports are deferred to call sites so importing `gaussianx` or `gaussianx.tn` remains pure JAX until a tensor-network routine executes.
 
 ## Pure-JAX workflow with `ExactMatterBackend`
 
@@ -39,7 +39,7 @@ Because `solve_ngsed_ground`, `ngsed_observables`, and `evolve_td_ngsed` dispatc
 
 ```python
 import jax
-import vargaussx as ng
+import gaussianx as ng
 
 with jax.enable_x64():
     lat = ng.lattice.PeriodicLattice.square(2, 2)
@@ -80,7 +80,7 @@ with jax.enable_x64():
 
 When `backend` is passed to `evolve_td_ngsed`, `integrator="strang"` performs a time-symmetric Strang splitting between a 4th-order symplectic Gauss–Legendre phonon update and a midpoint-corrected `backend.step_real_time` step (two matter propagations per $\mathrm{d}t$), whereas `integrator="gl4"` (default) or `integrator="krylov"` executes a 2-stage 4th-order commutator-free CF4–GL4 step (eight matter propagations per $\mathrm{d}t$).
 
-## Non-Gaussian MPS with `VarGaussX[tn]` and `QuimbMPSBackend`
+## Non-Gaussian MPS with `gaussianx[tn]` and `QuimbMPSBackend`
 
 Install the optional tensor-network extra (`uv pip install -e '.[tn]'`) to replace `ExactMatterBackend` with `QuimbMPSBackend`. The example below compiles an effective Hubbard–Holstein MPO on an open $2 \times 4$ ladder ($N = 8$, half-filled $(4, 4)$, $U = 3t$, $\omega_0 = 2t$, $\lambda = g^2 / (t\omega_0) = 1.6$), solves the inhomogeneous real-space ground state via `solve_ngsmps_realspace_ground` (alternating `DMRG2` with compiled L-BFGS updates of the unrestricted real-space polaron matrix $W_x \in \mathbb{R}^{N \times N}$ and diagonal phonon squeezing $\Gamma_b$), and verifies symmetric 2-site TDVP real-time evolution on a periodic $2 \times 2$ cluster:
 
@@ -89,8 +89,8 @@ import math
 import jax
 import jax.numpy as jnp
 import numpy as np
-import vargaussx as ng
-from vargaussx.tn import (
+import gaussianx as ng
+from gaussianx.tn import (
     QuimbMPSBackend,
     QuimbMPSConfig,
     build_effective_hubbard_mpo,
@@ -182,14 +182,14 @@ with jax.enable_x64():
 
 ## Writing a custom `MatterBackend` adapter
 
-External tensor-network libraries such as TeNPy, ITensor, or GPU cuTensorNet solvers integrate with `solve_ngsed_ground`, `solve_ngsmps_realspace_ground`, `ngsed_observables`, and `evolve_td_ngsed` by implementing the six methods and three sector properties of `vargaussx.vqs.MatterBackend` without modifying core `vargaussx`:
+External tensor-network libraries such as TeNPy, ITensor, or GPU cuTensorNet solvers integrate with `solve_ngsed_ground`, `solve_ngsmps_realspace_ground`, `ngsed_observables`, and `evolve_td_ngsed` by implementing the six methods and three sector properties of `gaussianx.vqs.MatterBackend` without modifying core `gaussianx`:
 
 ```python
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from jax import Array
-from vargaussx.vqs import (
+from gaussianx.vqs import (
     EffectiveHubbardHamiltonian,
     MatterBackend,
     MatterMoments,
@@ -258,7 +258,7 @@ assert isinstance(ExternalDMRGBackend(n_sites=12, n_dn=6, n_up=6), MatterBackend
 
 Every custom adapter must uphold five invariants so phonon optimization and real-time Kähler TDVP remain exact:
 
-1. **Physical site and spin ordering:** Every array inside `MatterMoments`, `PairCorrelations`, and `density_density_time_derivative` must be unpermuted from any internal 1D MPS ordering back to physical lattice indices `0 .. N - 1`, following VarGaussX's spin convention $(\downarrow, \uparrow)$ ([Notation](../notation.md)).
+1. **Physical site and spin ordering:** Every array inside `MatterMoments`, `PairCorrelations`, and `density_density_time_derivative` must be unpermuted from any internal 1D MPS ordering back to physical lattice indices `0 .. N - 1`, following gaussianx's spin convention $(\downarrow, \uparrow)$ ([Notation](../notation.md)).
 2. **Unpenalized energies:** If `solve_ground` adds a particle-number penalty during sweeping, `moments.energy` and `expect_operator` must still evaluate the unpenalized expectation value $\langle\psi | H_{\mathrm{eff}}^{\mathrm{el}} | \psi\rangle$. In `step_real_time`, the propagator must use zero penalty because $[H_{\mathrm{eff}}^{\mathrm{el}}, \hat{N}_\sigma] = 0$.
 3. **Hopping-only density–density derivative:** `density_density_time_derivative` must act only with the off-diagonal hopping part $T_{\mathrm{eff}}$ of `H_eff` (zeroing diagonal potentials, $U$, and $V_{nn}$) to return the real symmetric `(N, N)` matrix $\mathrm{d}\langle n_i n_j\rangle / \mathrm{d}t = 2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$ used by the moving-frame phonon equations of motion.
 4. **Bare electronic pairing:** `pair_correlations` returns the bare electronic $s$-wave matrix $P_{s,ij} = \langle c_{i\uparrow}^\dagger c_{i\downarrow}^\dagger c_{j\downarrow} c_{j\uparrow}\rangle$ and singlet-bond matrix $\langle b_\alpha^\dagger b_\beta\rangle$ with $b_{(i,j)} = (c_{i\downarrow} c_{j\uparrow} - c_{i\uparrow} c_{j\downarrow})/\sqrt{2}$; `ngsed_observables` applies the analytical Gaussian phonon dressing factor afterward.
@@ -271,4 +271,4 @@ Every custom adapter must uphold five invariants so phonon optimization and real
 - **Particle-number penalty (`penalty` vs. `max_number_var`):** Because `quimb.tensor.DMRG2` operates on dense 4-dimensional site tensors without explicit $U(1)$ quantum-number blocks, `QuimbMPSBackend` appends the quadratic penalty $\Lambda\bigl[(\hat{N}_\uparrow - N_\uparrow)^2 + (\hat{N}_\downarrow - N_\downarrow)^2\bigr]$ (two additional MPO channels) during ground-state sweeps, strips it before computing `moments.energy`, and raises `RuntimeError` if $|\langle\hat{N}_\sigma\rangle - N_\sigma| > 10^{-3}$ or if the particle-number variance $\operatorname{Var}(\hat{N}_\downarrow) + \operatorname{Var}(\hat{N}_\uparrow)$ reaches or exceeds `max_number_var` (default $10^{-6}$). Values $\Lambda \in [10t, 20t]$ suppress sector leakage without ill-conditioning the local Lanczos eigensolver; increase `penalty`, `max_bond`, or `max_sweeps` if the sector check triggers.
 - **MPO compression (`mpo_cutoff`):** `build_effective_hubbard_mpo` eigendecomposes the full symmetric phonon-mediated matrix $V_{nn}$ without zeroing its diagonal so low-rank structure is preserved, then compresses the assembled MPO with SVD cutoff `mpo_cutoff` (default $10^{-12}$). Keep `mpo_cutoff <= 1e-10` to maintain variational upper-bound accuracy and real-time energy conservation.
 
-For exact $2 \times 4$ cross-checks against `ExactMatterBackend`, beyond-ED $2 \times 6$ cylinder crossover curves, and bond-dimension convergence tables, see [Hubbard–Holstein NGSED and NGSMPS](../benchmarks/electron_phonon/wang_2020_ngsed.md) and [`benchmarks/ngsmps`](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/ngsmps).
+For exact $2 \times 4$ cross-checks against `ExactMatterBackend`, beyond-ED $2 \times 6$ cylinder crossover curves, and bond-dimension convergence tables, see [Hubbard–Holstein NGSED and NGSMPS](../benchmarks/electron_phonon/wang_2020_ngsed.md) and [`benchmarks/ngsmps`](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ngsmps).

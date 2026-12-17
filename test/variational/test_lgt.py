@@ -4,11 +4,11 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from vargaussx.models import lgt
-from vargaussx.operator import SU2Gauge1D, Schwinger1D
-from vargaussx.operator.schwinger import _dense_fermion_ops, su2_two_charge_dense_check
-from vargaussx.transformations.gauge_1d import obc_electric_kernel
-from vargaussx.vqs import FermionGaussian
+from gaussianx.models import lgt
+from gaussianx.operator import SU2Gauge1D, Schwinger1D
+from gaussianx.operator.schwinger import _dense_fermion_ops, su2_two_charge_dense_check
+from gaussianx.transformations.gauge_1d import obc_electric_kernel
+from gaussianx.vqs import FermionGaussian
 
 
 @jax.jit

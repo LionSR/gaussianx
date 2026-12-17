@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from vargaussx import driver, operator, vqs
+from gaussianx import driver, operator, vqs
 
 
 def main():

@@ -1,13 +1,13 @@
 cff-version: 1.2.0
-title: "VarGaussX: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
-message: "If you use VarGaussX in your research, please cite this repository."
+title: "gaussianx: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
+message: "If you use gaussianx in your research, please cite this repository."
 type: software
 authors:
   - family-names: Lu
     given-names: Sirui
     affiliation: "Max-Planck-Institut für Quantenoptik and Munich Center for Quantum Science and Technology"
-repository-code: "https://github.com/LionSR/VarGaussX"
-url: "https://sirui-lu.com/VarGaussX/"
+repository-code: "https://github.com/LionSR/gaussianx"
+url: "https://sirui-lu.com/gaussianx/"
 license: Apache-2.0
 date-released: "2026-12-17"
 keywords:

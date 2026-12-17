@@ -1,10 +1,10 @@
 # One electron in the Lee–Low–Pines frame
 
-[Shi, Demler & Cirac, Sec. III](https://arxiv.org/abs/1707.05902v1) · [JAX functional](../../src/vargaussx/models/polaron.py) · [summary plot](ground.pdf) · [energies and weights](bands.csv) · [conditional clouds](clouds.csv)
+[Shi, Demler & Cirac, Sec. III](https://arxiv.org/abs/1707.05902v1) · [JAX functional](../../src/gaussianx/models/polaron.py) · [summary plot](ground.pdf) · [energies and weights](bands.csv) · [conditional clouds](clouds.csv)
 
 **Compared with the paper:** [Figs. 1–4 point by point](published/README.md) · [Figs. 6–7 maps](quench/README.md) · [Fig. 5 and the two-time analysis](../overlap/GRAM.md). **Controls:** [SSH band minimum](#where-is-the-ssh-minimum-at-g1) · [perturbative limits](#weak-coupling-and-the-atomic-limit) · [minimizer](MINIMIZE.md).
 
-From the repository root with VarGaussX and its figures dependencies installed:
+From the repository root with gaussianx and its figures dependencies installed:
 
 ```sh
 e=benchmarks/polaron
@@ -47,7 +47,7 @@ These 52 sectors are a coarse sample; the [comparison with the digitized figures
 | 0.880000 | caption | $-3.688858$ | 0.336193 |
 | 1.005310 | ring, $j=8$ | $-3.666513$ | 0.325587 |
 
-The scan covers $0.60\le k\le1.05$ in steps of $0.01$ and ring momenta $j=4,\ldots,9$, continued in both directions; $k^*$ is the zero of the Hellmann–Feynman slope $\partial E/\partial k$ along the reoptimized branch ([`solvers.zero`](../../src/vargaussx/solvers.py), $10^{-10}$). The ring minimum $j=7$ lies $7.5\times10^{-4}$ below $j=6$ and $2.4\times10^{-3}$ above $E(k^*)$. The printed curve cannot decide this: one pixel of Fig. 3(a) is $0.028$ in energy.
+The scan covers $0.60\le k\le1.05$ in steps of $0.01$ and ring momenta $j=4,\ldots,9$, continued in both directions; $k^*$ is the zero of the Hellmann–Feynman slope $\partial E/\partial k$ along the reoptimized branch ([`solvers.zero`](../../src/gaussianx/solvers.py), $10^{-10}$). The ring minimum $j=7$ lies $7.5\times10^{-4}$ below $j=6$ and $2.4\times10^{-3}$ above $E(k^*)$. The printed curve cannot decide this: one pixel of Fig. 3(a) is $0.028$ in energy.
 
 - **Independent starts.** Six random displaced and squeezed chart points (displacements of scale 0.5, Cholesky entries 0.15) at each of $j=6$, $k^*$ and $j=7$ all reach the continued energy within $1.2\times10^{-14}$. Every end point has a positive-definite chart Hessian (lowest eigenvalue $0.25$).
 - **Another machine.** $k^*$, $E$ and $Z$ agree to all printed digits ($0.82191509$, $-3.691266158288$, $0.3392487316$) between an Apple M5 and a cluster node.
@@ -101,7 +101,7 @@ Instead of integrating imaginary time, [compiled L-BFGS](MINIMIZE.md) minimizes 
 
 ```python
 import jax
-from vargaussx import operator, polaron as llp
+from gaussianx import operator, polaron as llp
 
 with jax.enable_x64():
     H = operator.Polaron(k=0.88, g=1.0, ssh=True)

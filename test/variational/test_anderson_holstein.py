@@ -1,4 +1,4 @@
-"""Fast exact-ED, conservation, reduction, and PyTree tests for `vargaussx.models.anderson_holstein`."""
+"""Fast exact-ED, conservation, reduction, and PyTree tests for `gaussianx.models.anderson_holstein`."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from vargaussx import driver
-from vargaussx.models import anderson_holstein as ah
-from vargaussx.models import kondo_parity as kp
-from vargaussx.operator.schwinger import _dense_fermion_ops, _expm_herm
+from gaussianx import driver
+from gaussianx.models import anderson_holstein as ah
+from gaussianx.models import kondo_parity as kp
+from gaussianx.operator.schwinger import _dense_fermion_ops, _expm_herm
 
 
 def test_g_zero_exact_reduction_to_anderson_parity():
@@ -274,7 +274,7 @@ def test_ground_state_conservation_and_pulse_vs_fock_ed_L1():
         np.testing.assert_allclose(tr_stat.lam_x, float(res_bb.state.lam[0]), atol=1e-15)
         np.testing.assert_allclose(tr_stat.lam_p, float(res_bb.state.lam[1]), atol=1e-15)
 
-        # Direct VarGaussX driver.RealTime contract check (no extra scan compilation):
+        # Direct gaussianx driver.RealTime contract check (no extra scan compilation):
         rt_driver = driver.RealTime(H_const, res_bb.state, dt=0.02, integrator="rk4")
         assert rt_driver.hamiltonian is H_const
 
@@ -347,9 +347,9 @@ def test_pytree_jit_vmap_and_zero_forbidden_imports():
         assert energies.shape == (3,)
         assert bool(jnp.all(jnp.isfinite(energies)))
 
-        # Zero forbidden top-level imports in src/vargaussx/models/anderson_holstein.py
+        # Zero forbidden top-level imports in src/gaussianx/models/anderson_holstein.py
         forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix", "pfapack"}
-        mod_path = Path(__file__).resolve().parents[2] / "src/vargaussx/models/anderson_holstein.py"
+        mod_path = Path(__file__).resolve().parents[2] / "src/gaussianx/models/anderson_holstein.py"
         tree = ast.parse(mod_path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

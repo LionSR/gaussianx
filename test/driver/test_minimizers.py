@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
 
-from vargaussx import minimizers
+from gaussianx import minimizers
 
 
 def _valley(x, scale):

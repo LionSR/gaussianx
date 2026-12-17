@@ -4,9 +4,9 @@ import jax
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import holstein
-from vargaussx import two_sublattice as two
-from vargaussx.models.holstein import branch
+from gaussianx import holstein
+from gaussianx import two_sublattice as two
+from gaussianx.models.holstein import branch
 
 SHAPE, OMEGA, NU = (8, 8), 10.0, 0.6
 

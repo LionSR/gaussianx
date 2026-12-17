@@ -1,23 +1,23 @@
 # Quickstart
 
-VarGaussX is a JAX library for deterministic Gaussian and non-Gaussian variational calculations. Each calculation separates five components:
+gaussianx is a JAX library for deterministic Gaussian and non-Gaussian variational calculations. Each calculation separates five components:
 
-1. Physical system (`vargaussx.lattice`, `vargaussx.quadrature`, `vargaussx.operator`)
-2. Variational manifold (`vargaussx.vqs`, `vargaussx.transformations`)
-3. Physical question (`vargaussx.driver`, `vargaussx.observable`)
-4. Evaluation kernel (`vargaussx.gaussian`, `vargaussx.group`, `vargaussx.operator.contraction`)
-5. Numerical solver (`vargaussx.dynamics`, `vargaussx.minimizers`, `vargaussx.solvers`, `vargaussx.geometry`)
+1. Physical system (`gaussianx.lattice`, `gaussianx.quadrature`, `gaussianx.operator`)
+2. Variational manifold (`gaussianx.vqs`, `gaussianx.transformations`)
+3. Physical question (`gaussianx.driver`, `gaussianx.observable`)
+4. Evaluation kernel (`gaussianx.gaussian`, `gaussianx.group`, `gaussianx.operator.contraction`)
+5. Numerical solver (`gaussianx.dynamics`, `gaussianx.minimizers`, `gaussianx.solvers`, `gaussianx.geometry`)
 
 ## Installation
 
-VarGaussX requires Python 3.12 or newer. The core package requires no SciPy, C++ compiler, or MPI installation:
+gaussianx requires Python 3.12 or newer. The core package requires no SciPy, C++ compiler, or MPI installation:
 
 ```sh
 uv venv --python 3.12
 uv pip install -e .
 ```
 
-Optional extras: `.[test]`, `.[solvers]` (Diffrax), `.[pfaffian]` (Fermix), `.[figures]`, `.[benchmarks]`, `.[docs]`.
+Optional extras: `.[test]`, `.[solvers]` (Diffrax), `.[tn]` (quimb/cotengra), `.[figures]`, `.[benchmarks]`, `.[docs]`.
 
 ## First calculation: ground state, quench, and checkpointing
 
@@ -25,7 +25,7 @@ Enable 64-bit precision with `with jax.enable_x64():` for variational optimizati
 
 ```python
 import jax
-import vargaussx as ng
+import gaussianx as ng
 
 with jax.enable_x64():
     # 1. Periodic lattice and structured OperatorSum Hamiltonian
@@ -50,7 +50,7 @@ with jax.enable_x64():
         H_quench, sol.x, dt=0.05, integrator="gl4"
     ).trajectory(100, lambda st, op, _: st.expect(op), stride=5)
 
-    # 5. Checkpoint any VarGaussX PyTree directly with Equinox
+    # 5. Checkpoint any gaussianx PyTree directly with Equinox
     import equinox as eqx
     eqx.tree_serialise_leaves("ground_state.eqx", sol.x)
     restored = eqx.tree_deserialise_leaves("ground_state.eqx", init)
@@ -58,7 +58,7 @@ with jax.enable_x64():
 
 ## Choosing a variational state and solver
 
-| Problem | State (`vargaussx.vqs`, `vargaussx.transformations`) | Solver |
+| Problem | State (`gaussianx.vqs`, `gaussianx.transformations`) | Solver |
 |---|---|---|
 | Pure or thermal bosons | `Coherent`, `BosonGaussian`, `BlochBosonGaussian` | `driver.GroundState`, `driver.FreeEnergy`, `models.bose_hubbard` |
 | Pure or thermal fermions | `FermionGaussian`, `SpinSlater` | `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `driver.FreeEnergy` |

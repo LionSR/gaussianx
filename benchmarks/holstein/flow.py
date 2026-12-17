@@ -5,7 +5,7 @@ import sys
 import jax
 import pandas as pd
 
-from vargaussx.models import holstein
+from gaussianx.models import holstein
 
 
 def main():

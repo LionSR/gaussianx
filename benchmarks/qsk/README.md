@@ -2,7 +2,7 @@
 
 [Schindler, Guaita, Shi, Demler & Cirac, *Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model* (`arXiv:2204.02923`)](https://arxiv.org/abs/2204.02923) · [Guaita, Hackl, Shi, Hubig, Demler & Cirac, *Generalization of group-theoretic coherent states for variational calculations* (`arXiv:2012.12162`)](https://arxiv.org/abs/2012.12162)
 
-[Reproduction script](reproduce_qsk.py) · [Spin-1 MC Rényi-2 estimator](entanglement_mc.py) · [GPU Slurm template](submit_slurm.sh) · [Library model](../../src/vargaussx/models/qsk.py) · [Chart B geometry](../../src/vargaussx/geometry/spin_cartan.py)
+[Reproduction script](reproduce_qsk.py) · [Spin-1 MC Rényi-2 estimator](entanglement_mc.py) · [GPU Slurm template](submit_slurm.sh) · [Library model](../../src/gaussianx/models/qsk.py) · [Chart B geometry](../../src/gaussianx/geometry/spin_cartan.py)
 
 From the repository root with `.[benchmarks]` installed:
 
@@ -69,7 +69,7 @@ with symmetric zero-diagonal couplings $J_{nm} \sim \mathcal{N}(0, J^2/N)$ for $
 
 ## Quantitative results vs `2204.02923` (full-scale MI300A `QSK-1000` run)
 
-| Quantity | Published / Analytic target | VarGaussX reproduction | Notes |
+| Quantity | Published / Analytic target | gaussianx reproduction | Notes |
 |---|---|---|---|
 | Fig. 1 peak $\epsilon_{\mathrm{CS}}$ ($N=8,12$) | $\approx 0.025\text{--}0.030$ near $g \approx 1.2J$ | $0.02802\pm0.00053$ ($N=8, g=1.00$), $0.02724\pm0.00035$ ($N=12, g=1.15$) | `200` disorder realizations |
 | Fig. 1 peak $\epsilon_{\mathrm{GCS}}$ ($N=8,12$) | $\approx 0.004\text{--}0.006$ near $g \approx 0.8J$ | $0.00445\pm0.00016$ ($N=8$), $0.00414\pm0.00013$ ($N=12$) at $g=0.75J$ | $6.3\times\text{--}6.6\times$ error reduction vs CS |
@@ -90,5 +90,5 @@ Note on $g = 0, N = 12$ in [fig1_energy.csv](fig1_energy.csv): with 8 continuous
 
 ## Scaling notes
 
-- **Algorithmic complexity:** Product CS optimization costs $O(N^2)$ per step; pure and thermal Chart B natural-gradient steps cost $O(N^3)$ time and $O(N^2)$ RAM via the spatial-tiled `_q_products` `custom_vjp`, zero-scatter `_interleave_2x2` Gram assembly, and division-free Schur complement in [`spin_cartan.py`](../../src/vargaussx/geometry/spin_cartan.py). Spin-1 Monte Carlo purity estimation costs one batched GEMM `(batch_size, nA) @ (nA, nB)` per chunk.
-- **Full-scale GPU/APU production timing (single AMD Instinct MI300A APU, `VARGAUSSX_GPU_BATCH=256`, `1000` realizations up to `N = 200`, `16,384` MC samples):** entire 6-stage paper reproduction completed in **`6,426.9 s` (`1 h 47 m`)** (`N=8,12` ED+CS+GCS `200` samples: `155.4 s`; `N=16,32,64` inset `1000` samples: `168.6 s`; large-$N$ sweeps `N=20..200 × 1000` samples: `40.9 s / 79.5 s / 231.0 s / 724.8 s / 4637.0 s`; Random WGS `N=50..200`: `7.9 s`; finite-$h$ `N=50 × 1000`: `351.1 s`; Thermal Chart B `N=8 × 64`: `29.2 s`). Replacing strided 2D scatter ops in `build_local_gram_blocks` with contiguous `stack + reshape` delivered a `69.4×` kernel speedup and `18.0×` end-to-end MI300A speedup.
+- **Algorithmic complexity:** Product CS optimization costs $O(N^2)$ per step; pure and thermal Chart B natural-gradient steps cost $O(N^3)$ time and $O(N^2)$ RAM via the spatial-tiled `_q_products` `custom_vjp`, zero-scatter `_interleave_2x2` Gram assembly, and division-free Schur complement in [`spin_cartan.py`](../../src/gaussianx/geometry/spin_cartan.py). Spin-1 Monte Carlo purity estimation costs one batched GEMM `(batch_size, nA) @ (nA, nB)` per chunk.
+- **Full-scale GPU/APU production timing (single AMD Instinct MI300A APU, `GAUSSIANX_GPU_BATCH=256`, `1000` realizations up to `N = 200`, `16,384` MC samples):** entire 6-stage paper reproduction completed in **`6,426.9 s` (`1 h 47 m`)** (`N=8,12` ED+CS+GCS `200` samples: `155.4 s`; `N=16,32,64` inset `1000` samples: `168.6 s`; large-$N$ sweeps `N=20..200 × 1000` samples: `40.9 s / 79.5 s / 231.0 s / 724.8 s / 4637.0 s`; Random WGS `N=50..200`: `7.9 s`; finite-$h$ `N=50 × 1000`: `351.1 s`; Thermal Chart B `N=8 × 64`: `29.2 s`). Replacing strided 2D scatter ops in `build_local_gram_blocks` with contiguous `stack + reshape` delivered a `69.4×` kernel speedup and `18.0×` end-to-end MI300A speedup.

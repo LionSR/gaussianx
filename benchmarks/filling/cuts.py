@@ -7,9 +7,9 @@ import jax
 import pandas as pd
 import tyro
 
-from vargaussx import solvers
-from vargaussx.models import holstein
-from vargaussx.models.holstein import cdw, filling
+from gaussianx import solvers
+from gaussianx.models import holstein
+from gaussianx.models.holstein import cdw, filling
 
 
 @lru_cache(maxsize=3)

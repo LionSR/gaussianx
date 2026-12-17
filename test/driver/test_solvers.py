@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import driver, operator, solvers, vqs
+from gaussianx import driver, operator, solvers, vqs
 
 
 def test_newton_pytree():

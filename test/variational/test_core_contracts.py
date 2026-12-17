@@ -7,12 +7,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import vargaussx as ng
-from vargaussx import dynamics, solvers
-from vargaussx.gaussian import overlap, pfaffian
-from vargaussx.operator import InFrame, contraction, terms
-from vargaussx.transformations import Filter, LangFirsov
-from vargaussx.vqs import (
+import gaussianx as ng
+from gaussianx import dynamics, solvers
+from gaussianx.gaussian import overlap, pfaffian
+from gaussianx.operator import InFrame, contraction, terms
+from gaussianx.transformations import Filter, LangFirsov
+from gaussianx.vqs import (
     BosonGaussian,
     BosonKet,
     Coherent,
@@ -76,12 +76,12 @@ def test_core_contracts():
             sys.executable,
             "-c",
             (
-                "import sys, vargaussx; "
-                "import vargaussx.vqs, vargaussx.driver, vargaussx.operator, vargaussx.observable.tangent; "
+                "import sys, gaussianx; "
+                "import gaussianx.vqs, gaussianx.driver, gaussianx.operator, gaussianx.observable.tangent; "
                 "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
                 "bad = forbidden & set(sys.modules); "
                 "assert not bad, f'unexpected top-level imports: {bad}'; "
-                "assert vargaussx.vqs.LangFirsov is vargaussx.holstein.uniform.State"
+                "assert gaussianx.vqs.LangFirsov is gaussianx.holstein.uniform.State"
             ),
         ],
         check=True,

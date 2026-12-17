@@ -1,0 +1,41 @@
+name: gaussianx-tn
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  tn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_COMPILATION_CACHE_DIR: /tmp/jax_cache
+      JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.25"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            src/gaussianx
+            test
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/jax_cache
+          key: jax-tn-${{ runner.os }}-py314-${{ hashFiles('src/gaussianx/**/*.py', 'pyproject.toml') }}
+          restore-keys: |
+            jax-tn-${{ runner.os }}-py314-
+      - run: |
+          if [ -d "$JAX_COMPILATION_CACHE_DIR" ] && [ "$(du -sm "$JAX_COMPILATION_CACHE_DIR" | cut -f1)" -gt 256 ]; then
+            rm -rf "$JAX_COMPILATION_CACHE_DIR"
+          fi
+      - run: uv venv --python 3.14
+      - run: uv pip install -e '.[test,tn]' pytest-xdist
+      - run: .venv/bin/python -m pytest -n auto -q --tb=short test/tn/

@@ -1,6 +1,6 @@
-# VarGaussX
+# gaussianx
 
-**VarGaussX** is a JAX library for deterministic Gaussian and non-Gaussian variational methods in quantum many-body physics.
+**gaussianx** is a JAX library for deterministic Gaussian and non-Gaussian variational methods in quantum many-body physics.
 
 Analytic contractions and deterministic quadrature provide the main energy and free-energy calculations.
 
@@ -29,7 +29,7 @@ All variational states, operators, and transformations are immutable JAX PyTrees
 
 ## Installation
 
-VarGaussX requires Python 3.12 or newer. The core package depends on `jax`, `equinox`, `numpy`, `optimistix`, `lineax`, `optax`, and `msgspec`:
+gaussianx requires Python 3.12 or newer. The core package depends on `jax`, `equinox`, `numpy`, `optimistix`, `lineax`, `optax`, `fermix`, and `msgspec`:
 
 ```sh
 uv venv --python 3.12
@@ -41,13 +41,12 @@ Optional extras:
 | Extra | Packages | Purpose |
 |---|---|---|
 | `.[solvers]` | `diffrax` | Adaptive ODE integration via `driver.diffeqsolve` |
-| `.[pfaffian]` | `fermix` | General paired fermionic overlaps (long strings use the built-in Pfaffian) |
 | `.[reference]` | `pfapack` | Independent CPU Pfaffian cross-checks |
-| `.[tn]` | `quimb`, `cotengra` | Non-Gaussian MPS (`vargaussx.tn.QuimbMPSBackend`, DMRG2, and 2-site TDVP) |
-| `.[figures]` | `matplotlib` | Publication figure styling (`vargaussx.plotting`) |
+| `.[tn]` | `quimb`, `cotengra` | Non-Gaussian MPS (`gaussianx.tn.QuimbMPSBackend`, DMRG2, and 2-site TDVP) |
+| `.[figures]` | `matplotlib` | Publication figure styling (`gaussianx.plotting`) |
 | `.[benchmarks]` | `figures`, `solvers`, `pandas`, `tyro` | Reproduction scripts under `benchmarks/` |
 | `.[docs]` | `mkdocs`, `mkdocs-material`, `mkdocstrings`, `mkdocs-gen-files` | Local API documentation site |
-| `.[test]` | `pytest`, `fermix`, `diffrax` | Unit and contract test suite |
+| `.[test]` | `pytest`, `diffrax` | Unit and contract test suite |
 
 Short introductory scripts are located in [`examples/`](examples/README.md):
 
@@ -65,7 +64,7 @@ Enable 64-bit precision with `with jax.enable_x64():` for variational optimizati
 
 ```python
 import jax
-import vargaussx as ng
+import gaussianx as ng
 
 with jax.enable_x64():
     lat = ng.lattice.PeriodicLattice.chain(8)
@@ -93,7 +92,7 @@ with jax.enable_x64():
 ```python
 import jax
 import jax.numpy as jnp
-import vargaussx as ng
+import gaussianx as ng
 
 with jax.enable_x64():
     I = jnp.eye(2)
@@ -126,20 +125,20 @@ Short public aliases (such as `ng.operator.Hubbard`, `ng.vqs.SpinSlater`, `ng.dr
 
 | Package | Contents |
 |---|---|
-| [`dynamics`](src/vargaussx/dynamics.py), [`lattice`](src/vargaussx/lattice.py), [`quadrature`](src/vargaussx/quadrature.py) | Retraction-aware PyTree steppers (`rk4_step`, `rk4_step_t`, `midpoint_step`, `gl4_step`, `gl4_step_t`, `fixed_point`); periodic, tilted, hypercubic, open, and folded lattices (`PeriodicLattice`, Peierls hopping, dispersions); Gauss–Legendre, log-mapped, composite, and Gauss–Hermite quadrature grids. |
-| [`operator`](src/vargaussx/operator/) | Algebraic `OperatorWord`/`OperatorSum` [IR](src/vargaussx/operator/terms.py), [contraction engine](src/vargaussx/operator/contraction.py) (including zero-Fock-basis `energy_variance` and off-diagonal `matrix_element`), and specialized Hamiltonians ([quadratic](src/vargaussx/operator/quadratic.py), [Hubbard](src/vargaussx/operator/hubbard.py), [Bose–Hubbard and recoil](src/vargaussx/operator/bose_hubbard.py), [spin](src/vargaussx/operator/spin.py), [1+1D gauge models](src/vargaussx/operator/schwinger.py), [coupled systems and `InFrame`](src/vargaussx/operator/coupled.py)). |
-| [`vqs`](src/vargaussx/vqs/) | Variational PyTrees: [Gaussian states and phased kets](src/vargaussx/vqs/gaussian.py), [Bloch bosons](src/vargaussx/vqs/bloch_boson.py), [spin Slaters](src/vargaussx/vqs/slater.py), [linear combinations, mixtures, and symmetry projections](src/vargaussx/vqs/gaussian_sum.py) (`SlaterKet`, `HFBKet`, `GaussianSum`, `GaussianMixture`, `SymmetryProjectedState`), [$\mathrm{SU}(2)/\mathrm{SU}(d)$ coherent and cluster states](src/vargaussx/vqs/coherent.py), [exact factorized sectors](src/vargaussx/vqs/exact_sector.py), [matter-backend protocol](src/vargaussx/vqs/matter_backend.py) (`MatterBackend`, `ExactMatterBackend`), [product and transformed states](src/vargaussx/vqs/composite.py). |
-| [`transformations`](src/vargaussx/transformations/) | Unitary and filter pullbacks: [Cartan entanglers and parity filters](src/vargaussx/transformations/cartan.py), [parity decoupling](src/vargaussx/transformations/parity.py), [1+1D Gauss-law elimination](src/vargaussx/transformations/gauge_1d.py), Lang–Firsov / Weyl / conditional Weyl displacements, [composition](src/vargaussx/transformations/composition.py), [coordinate maps](src/vargaussx/transformations/coordinates.py), and [rotor maps](src/vargaussx/transformations/rotor.py). |
-| [`geometry`](src/vargaussx/geometry/) | Non-Kähler variational geometry: [tangent $(g, \omega)$, `real_chart`, `safe_svd`, Daleckii–Krein](src/vargaussx/geometry/tangent.py), [Lagrangian, McLachlan, Kählerized, and conserved flows](src/vargaussx/geometry/projection.py), [horizontal lifts](src/vargaussx/geometry/horizontal.py), [Berry phase](src/vargaussx/geometry/phase.py), [Krylov/Lanczos](src/vargaussx/geometry/krylov.py), and [Chart B Schur QSK](src/vargaussx/geometry/spin_cartan.py). |
-| [`group`](src/vargaussx/group/) | Compact Lie-group primitives: [$\mathrm{SU}(2)$ quaternions and twisted moments](src/vargaussx/group/su2.py) and [$\mathrm{SU}(d)$ coherent states](src/vargaussx/group/sun.py). |
-| [`gaussian`](src/vargaussx/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, [bi-Gaussian transition moments and Löwdin/Robledo cofactors](src/vargaussx/gaussian/transition.py), [Bargmann–Husimi bosonic twists](src/vargaussx/gaussian/boson_twist.py), [root-free fermionic twists](src/vargaussx/gaussian/fermion_twist.py), $O(n^2)$-AD [Pfaffian](src/vargaussx/gaussian/pfaffian.py), [Kähler Schmidt and $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ lifts](src/vargaussx/gaussian/metaplectic.py), [Jordan–Wigner strings](src/vargaussx/gaussian/strings.py), overlaps, and [position kernels](src/vargaussx/gaussian/position.py). |
-| [`driver`](src/vargaussx/driver/) | [Evolution and relaxation drivers](src/vargaussx/driver/evolution.py) (`RealTime`, `ImaginaryTime`, `GroundState`, `FreeEnergy`, `diffeqsolve`) with `rk4`, `midpoint`, and `gl4` integrators over [compiled scans](src/vargaussx/driver/_loops.py). |
-| [`minimizers`](src/vargaussx/minimizers.py), [`solvers`](src/vargaussx/solvers.py) | Compiled pure-JAX L-BFGS (`optax`), Riemannian Cayley–BB (`fermion_cayley_bb`), Grassmann RCG (`grassmann_rcg`), LCGS Golub–Pereyra `varpro`, `greedy_fed`, and amplitude-preconditioned `boutin_bauer` (`minimize_gaussian_sum`, `minimize_projected_gaussian_sum`, `minimize_gaussian_mixture`), and line-searched Newton / root finding (`optimistix`/`lineax`). |
-| [`observable`](src/vargaussx/observable/) | [Implicit and dynamical linear response](src/vargaussx/observable/response.py) (with [`linear_response`](src/vargaussx/observable/linear_response.py) alias), [$O(N)$ Woodbury and Krylov spectra](src/vargaussx/observable/low_rank.py), [exact and spin-1 MC Rényi-2 entanglement](src/vargaussx/observable/entanglement.py), [retarded spectra](src/vargaussx/observable/spectra.py), [coexistence tangents](src/vargaussx/observable/coexistence.py), and [tangent-space excitations](src/vargaussx/observable/tangent.py). |
-| [`models`](src/vargaussx/models/) | Specialized reductions and solvers: [Holstein](src/vargaussx/models/holstein/), [Bose–Hubbard](src/vargaussx/models/bose_hubbard.py), [QSK](src/vargaussx/models/qsk.py), [1+1D LGT](src/vargaussx/models/lgt.py), [parity Kondo, SC, and Anderson](src/vargaussx/models/kondo_parity.py), [Anderson–Holstein moving polaron](src/vargaussx/models/anderson_holstein.py), [Bose polaron](src/vargaussx/models/bose_polaron/), [bosonic Kondo](src/vargaussx/models/boson_kondo.py), [1D/2D Fermi polaron](src/vargaussx/models/fermi_polaron.py), [Hubbard–Holstein NGSED](src/vargaussx/models/ngsed.py), [LLP polaron](src/vargaussx/models/polaron.py), [impurity](src/vargaussx/models/impurity.py), [ions](src/vargaussx/models/ions.py), [helium](src/vargaussx/models/helium.py). |
-| [`experiment`](src/vargaussx/experiment/) | Content-addressed experiment store (`Config`, `Choice`, `Resources`, deterministic parameter-hash `Run` directories, atomic `metrics`/`arrays`/Equinox checkpoints, `cache_or_run`, `records`/`table`, and lazy `tyro` TOML/JSON CLI). |
-| [`tn`](src/vargaussx/tn/) | Optional `quimb` Non-Gaussian MPS leaf adapter (`VarGaussX[tn]`): compressed effective Hubbard–Holstein MPO builder, exact Jordan–Wigner observables, DMRG2 ground-state solver, and symmetric 2-site TDVP (`QuimbMPSBackend`). |
-| [`plotting`](src/vargaussx/plotting.py) | Matplotlib style context (`style()`), zero-centered diverging colormap (`signed_colors()`), and deterministic timestamp-free PDF export (`savepdf()`). |
+| [`dynamics`](src/gaussianx/dynamics.py), [`lattice`](src/gaussianx/lattice.py), [`quadrature`](src/gaussianx/quadrature.py) | Retraction-aware PyTree steppers (`rk4_step`, `rk4_step_t`, `midpoint_step`, `gl4_step`, `gl4_step_t`, `fixed_point`); periodic, tilted, hypercubic, open, and folded lattices (`PeriodicLattice`, Peierls hopping, dispersions); Gauss–Legendre, log-mapped, composite, and Gauss–Hermite quadrature grids. |
+| [`operator`](src/gaussianx/operator/) | Algebraic `OperatorWord`/`OperatorSum` [IR](src/gaussianx/operator/terms.py), [contraction engine](src/gaussianx/operator/contraction.py) (including zero-Fock-basis `energy_variance` and off-diagonal `matrix_element`), and specialized Hamiltonians ([quadratic](src/gaussianx/operator/quadratic.py), [Hubbard](src/gaussianx/operator/hubbard.py), [Bose–Hubbard and recoil](src/gaussianx/operator/bose_hubbard.py), [spin](src/gaussianx/operator/spin.py), [1+1D gauge models](src/gaussianx/operator/schwinger.py), [coupled systems and `InFrame`](src/gaussianx/operator/coupled.py)). |
+| [`vqs`](src/gaussianx/vqs/) | Variational PyTrees: [Gaussian states and phased kets](src/gaussianx/vqs/gaussian.py), [Bloch bosons](src/gaussianx/vqs/bloch_boson.py), [spin Slaters](src/gaussianx/vqs/slater.py), [linear combinations, mixtures, and symmetry projections](src/gaussianx/vqs/gaussian_sum.py) (`SlaterKet`, `HFBKet`, `GaussianSum`, `GaussianMixture`, `SymmetryProjectedState`), [$\mathrm{SU}(2)/\mathrm{SU}(d)$ coherent and cluster states](src/gaussianx/vqs/coherent.py), [exact factorized sectors](src/gaussianx/vqs/exact_sector.py), [matter-backend protocol](src/gaussianx/vqs/matter_backend.py) (`MatterBackend`, `ExactMatterBackend`), [product and transformed states](src/gaussianx/vqs/composite.py). |
+| [`transformations`](src/gaussianx/transformations/) | Unitary and filter pullbacks: [Cartan entanglers and parity filters](src/gaussianx/transformations/cartan.py), [parity decoupling](src/gaussianx/transformations/parity.py), [1+1D Gauss-law elimination](src/gaussianx/transformations/gauge_1d.py), Lang–Firsov / Weyl / conditional Weyl displacements, [composition](src/gaussianx/transformations/composition.py), [coordinate maps](src/gaussianx/transformations/coordinates.py), and [rotor maps](src/gaussianx/transformations/rotor.py). |
+| [`geometry`](src/gaussianx/geometry/) | Non-Kähler variational geometry: [tangent $(g, \omega)$, `real_chart`, `safe_svd`, Daleckii–Krein](src/gaussianx/geometry/tangent.py), [Lagrangian, McLachlan, Kählerized, and conserved flows](src/gaussianx/geometry/projection.py), [horizontal lifts](src/gaussianx/geometry/horizontal.py), [Berry phase](src/gaussianx/geometry/phase.py), [Krylov/Lanczos](src/gaussianx/geometry/krylov.py), and [Chart B Schur QSK](src/gaussianx/geometry/spin_cartan.py). |
+| [`group`](src/gaussianx/group/) | Compact Lie-group primitives: [$\mathrm{SU}(2)$ quaternions and twisted moments](src/gaussianx/group/su2.py) and [$\mathrm{SU}(d)$ coherent states](src/gaussianx/group/sun.py). |
+| [`gaussian`](src/gaussianx/gaussian/) | Bosonic and fermionic covariances, ordered Wick contractions, [bi-Gaussian transition moments and Löwdin/Robledo cofactors](src/gaussianx/gaussian/transition.py), [Bargmann–Husimi bosonic twists](src/gaussianx/gaussian/boson_twist.py), [root-free fermionic twists](src/gaussianx/gaussian/fermion_twist.py), $O(n^2)$-AD [Pfaffian](src/gaussianx/gaussian/pfaffian.py), [Kähler Schmidt and $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ lifts](src/gaussianx/gaussian/metaplectic.py), [Jordan–Wigner strings](src/gaussianx/gaussian/strings.py), overlaps, and [position kernels](src/gaussianx/gaussian/position.py). |
+| [`driver`](src/gaussianx/driver/) | [Evolution and relaxation drivers](src/gaussianx/driver/evolution.py) (`RealTime`, `ImaginaryTime`, `GroundState`, `FreeEnergy`, `diffeqsolve`) with `rk4`, `midpoint`, and `gl4` integrators over [compiled scans](src/gaussianx/driver/_loops.py). |
+| [`minimizers`](src/gaussianx/minimizers.py), [`solvers`](src/gaussianx/solvers.py) | Compiled pure-JAX L-BFGS (`optax`), Riemannian Cayley–BB (`fermion_cayley_bb`), Grassmann RCG (`grassmann_rcg`), LCGS Golub–Pereyra `varpro`, `greedy_fed`, and amplitude-preconditioned `boutin_bauer` (`minimize_gaussian_sum`, `minimize_projected_gaussian_sum`, `minimize_gaussian_mixture`), and line-searched Newton / root finding (`optimistix`/`lineax`). |
+| [`observable`](src/gaussianx/observable/) | [Implicit and dynamical linear response](src/gaussianx/observable/response.py) (with [`linear_response`](src/gaussianx/observable/linear_response.py) alias), [$O(N)$ Woodbury and Krylov spectra](src/gaussianx/observable/low_rank.py), [exact and spin-1 MC Rényi-2 entanglement](src/gaussianx/observable/entanglement.py), [retarded spectra](src/gaussianx/observable/spectra.py), [coexistence tangents](src/gaussianx/observable/coexistence.py), and [tangent-space excitations](src/gaussianx/observable/tangent.py). |
+| [`models`](src/gaussianx/models/) | Specialized reductions and solvers: [Holstein](src/gaussianx/models/holstein/), [Bose–Hubbard](src/gaussianx/models/bose_hubbard.py), [QSK](src/gaussianx/models/qsk.py), [1+1D LGT](src/gaussianx/models/lgt.py), [parity Kondo, SC, and Anderson](src/gaussianx/models/kondo_parity.py), [Anderson–Holstein moving polaron](src/gaussianx/models/anderson_holstein.py), [Bose polaron](src/gaussianx/models/bose_polaron/), [bosonic Kondo](src/gaussianx/models/boson_kondo.py), [1D/2D Fermi polaron](src/gaussianx/models/fermi_polaron.py), [Hubbard–Holstein NGSED](src/gaussianx/models/ngsed.py), [LLP polaron](src/gaussianx/models/polaron.py), [impurity](src/gaussianx/models/impurity.py), [ions](src/gaussianx/models/ions.py), [helium](src/gaussianx/models/helium.py). |
+| [`experiment`](src/gaussianx/experiment/) | Content-addressed experiment store (`Config`, `Choice`, `Resources`, deterministic parameter-hash `Run` directories, atomic `metrics`/`arrays`/Equinox checkpoints, `cache_or_run`, `records`/`table`, and lazy `tyro` TOML/JSON CLI). |
+| [`tn`](src/gaussianx/tn/) | Optional `quimb` Non-Gaussian MPS leaf adapter (`gaussianx[tn]`): compressed effective Hubbard–Holstein MPO builder, exact Jordan–Wigner observables, DMRG2 ground-state solver, and symmetric 2-site TDVP (`QuimbMPSBackend`). |
+| [`plotting`](src/gaussianx/plotting.py) | Matplotlib style context (`style()`), zero-centered diverging colormap (`signed_colors()`), and deterministic timestamp-free PDF export (`savepdf()`). |
 
 ## Benchmarks and literature reproductions
 
@@ -154,7 +153,7 @@ The `benchmarks/` directory contains reproducible calculations against published
 | 1+1D lattice gauge theories | Gauss-law-eliminated $\mathrm{U}(1)$ Schwinger and $\mathrm{SU}(2)$ ground states, string tension, and string-breaking dynamics (Sala et al. 1805.05190) | [lgt](benchmarks/lgt/README.md) |
 | Parity-decoupled impurities | 1D Kondo QPT ($L = 200$), Kondo quench ($L = 151$), 1D ($N = 151$) and 2D ($41\times 41$) SC-Kondo YSR and $\pi$-shift, Anderson–Holstein THz-STM junction ($L_{\mathrm{lead}} = 80$), and two-lead DC/AC Josephson transport ($L_{\mathrm{lead}} = 100$) | [parity_impurity](benchmarks/parity_impurity/README.md) |
 | Polarons and bosonic Kondo | 3D LLP and beyond-Bogoliubov Bose polaron, 1D and 2D Fermi polaron, and Rydberg / bosonic Kondo impurity ($N_b = 80$) | [bose_polaron](benchmarks/bose_polaron/README.md), [fermi_polaron](benchmarks/fermi_polaron/README.md), [boson_kondo](benchmarks/boson_kondo/README.md) |
-| Hubbard–Holstein NGSED & NGSMPS | Ground-state phase diagram and pump-probe dynamics on 8- and 10-site tilted clusters ($D = 63{,}504$; Wang et al. 1910.01792, 2101.03495) and beyond-ED $2 \times 6$ cylinders via `VarGaussX[tn]` × `quimb` ($D = 8.5 \times 10^5$) | [ngsed](benchmarks/ngsed/README.md), [ngsmps](benchmarks/ngsmps/README.md) |
+| Hubbard–Holstein NGSED & NGSMPS | Ground-state phase diagram and pump-probe dynamics on 8- and 10-site tilted clusters ($D = 63{,}504$; Wang et al. 1910.01792, 2101.03495) and beyond-ED $2 \times 6$ cylinders via `gaussianx[tn]` × `quimb` ($D = 8.5 \times 10^5$) | [ngsed](benchmarks/ngsed/README.md), [ngsmps](benchmarks/ngsmps/README.md) |
 | Linear combinations of Gaussian states | Fermionic `GaussianSum`/`GaussianMixture` (1D $t\text{--}V$ exact variance, $4\times 4$ repulsive Hubbard $T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$ VAP to $92.65\%$), Boutin–Bauer SIAM & 2CK impurity Rényi-2/sign reversal, and bosonic multi-Gaussian AD-TDVP | [lcgs_fermion](benchmarks/lcgs_fermion/README.md), [lcgs_impurity](benchmarks/lcgs_impurity/README.md), [lcgs_boson](benchmarks/lcgs_boson/README.md) |
 
 ## Documentation, testing, and conventions
@@ -191,8 +190,8 @@ Canonical basis definitions, mode orderings, covariance signs, and entropy units
 
 ## Citation
 
-If you use VarGaussX in your research, use GitHub's **Cite this repository** button (backed by [`CITATION.cff`](CITATION.cff)) and cite the original variational-method papers reproduced under [`benchmarks/`](benchmarks/README.md).
+If you use gaussianx in your research, use GitHub's **Cite this repository** button (backed by [`CITATION.cff`](CITATION.cff)) and cite the original variational-method papers reproduced under [`benchmarks/`](benchmarks/README.md).
 
 ## License
 
-VarGaussX is released under the [Apache License 2.0](LICENSE).
+gaussianx is released under the [Apache License 2.0](LICENSE).

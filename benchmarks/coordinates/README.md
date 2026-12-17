@@ -1,6 +1,6 @@
 # Quartic oscillator under an optimized point transformation
 
-[Kernel derivation](../../docs/coordinates.md) · [Calculation](quartic.py) · [Table](quartic.csv) · [Map](../../src/vargaussx/transformations/coordinates.py)
+[Kernel derivation](../../docs/coordinates.md) · [Calculation](quartic.py) · [Table](quartic.csv) · [Map](../../src/gaussianx/transformations/coordinates.py)
 
 ~~~sh
 python -B -m benchmarks.coordinates.quartic          # print both tables
@@ -18,7 +18,7 @@ $$
 ## Trial state and objective
 
 The reference is a centered Gaussian with $\Gamma_b=\nu\,\mathrm{diag}(e^{2r},e^{-2r})$.
-The unitary [`Asinh`](../../src/vargaussx/transformations/coordinates.py) map
+The unitary [`Asinh`](../../src/gaussianx/transformations/coordinates.py) map
 $X=\mathrm{asinh}(aZ)/a$ acts on its position kernel. It is odd and
 bijective, compresses the tails, and is the identity at $a=0$. The chart is
 $(\log n, r, a)$ with $\nu=1+2n$. A separate scale of the map would repeat

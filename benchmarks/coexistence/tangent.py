@@ -7,10 +7,10 @@ import jax.numpy as jnp
 import pandas as pd
 from numpy.testing import assert_allclose
 
-from vargaussx import dynamics, solvers
-from vargaussx.models import holstein
-from vargaussx.models.holstein import two_sublattice as two
-from vargaussx.observable import coexistence
+from gaussianx import dynamics, solvers
+from gaussianx.models import holstein
+from gaussianx.models.holstein import two_sublattice as two
+from gaussianx.observable import coexistence
 
 T = 0.2
 TOL = 1e-11

@@ -29,7 +29,7 @@ U^\dagger x U=x-2\lambda n,\qquad
 \quad D=\langle\delta n\,\delta n^T\rangle_G.
 $$
 
-The hopping phase is essential for complex orbitals. Do **not** close Wick on the output covariance. In the Gaussian reference [wick.py](../../src/vargaussx/gaussian/wick.py) handles ordered products of up to eight linear forms, including a left or right boson Weyl insertion. It uses $\Gamma_b+i\sigma$ and $\Gamma_f\tau_x$ with bilinear (not conjugated) coefficient rows. Use the structured matrix formulas for whole lattices; the short recurrence is exponential in the insertion count. Longer fermion products use the [Fermix Pfaffian](../pfaffian/README.md); the boson expansion is bounded at eight.
+The hopping phase is essential for complex orbitals. Do **not** close Wick on the output covariance. In the Gaussian reference [wick.py](../../src/gaussianx/gaussian/wick.py) handles ordered products of up to eight linear forms, including a left or right boson Weyl insertion. It uses $\Gamma_b+i\sigma$ and $\Gamma_f\tau_x$ with bilinear (not conjugated) coefficient rows. Use the structured matrix formulas for whole lattices; the short recurrence is exponential in the insertion count. Longer fermion products use the [Fermix Pfaffian](../pfaffian/README.md); the boson expansion is bounded at eight.
 
 ## Moving frame
 

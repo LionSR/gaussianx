@@ -46,9 +46,9 @@ import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 
-from vargaussx import plotting
-from vargaussx.models import kondo_parity as kp
-from vargaussx.models.kondo_parity import differential_conductance, harmonic_dc_ac
+from gaussianx import plotting
+from gaussianx.models import kondo_parity as kp
+from gaussianx.models.kondo_parity import differential_conductance, harmonic_dc_ac
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_V_GRID = [0.20, 0.35, 0.50, 0.60, 0.80, 1.05, 1.35]

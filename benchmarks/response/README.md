@@ -2,9 +2,9 @@
 
 [Checkerboard response and six common tangents](CHARGE.md) · [Comparison figure](charge.pdf)
 
-[Replay](matched.py) · [Implicit JVP](../../src/vargaussx/observable/response.py) · [Bloch equations](../../src/vargaussx/models/holstein/two_sublattice.py)
+[Replay](matched.py) · [Implicit JVP](../../src/gaussianx/observable/response.py) · [Bloch equations](../../src/gaussianx/models/holstein/two_sublattice.py)
 
-From the VarGaussX root:
+From the gaussianx root:
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B -m benchmarks.response.matched

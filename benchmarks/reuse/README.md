@@ -2,9 +2,9 @@
 
 [Study A: Holstein](study_a_holstein.py) ([figure](study_a_holstein.pdf), [data](study_a_holstein.csv)) · [Study B: Spins](study_b_spins.py) ([figure](study_b_spins.pdf), [data](study_b_spins.csv)) · [Three comparisons](comparisons.py) ([figure](comparisons.pdf), [data](comparisons.csv))
 
-Reproducible benchmark suite for the PRD §4 first demonstrations of reuse, exercising the unified VarGaussX interfaces without model-specific re-derivations or duplicated library math. All scripts run in double precision (`jax.enable_x64()`) on CPU.
+Reproducible benchmark suite for the PRD §4 first demonstrations of reuse, exercising the unified gaussianx interfaces without model-specific re-derivations or duplicated library math. All scripts run in double precision (`jax.enable_x64()`) on CPU.
 
-From the VarGaussX repository root:
+From the gaussianx repository root:
 
 ~~~sh
 JAX_PLATFORMS=cpu python -B benchmarks/reuse/study_a_holstein.py
@@ -18,7 +18,7 @@ JAX_PLATFORMS=cpu python -B benchmarks/reuse/comparisons.py
 
 ### 1. Saved-root single-tangent reuse ($50\times50$, $t=1$, $g=5$, $\omega_b=10$, $T=0.2$, $\nu=0.60$)
 
-Both roots are recovered from [`benchmarks.temperature.cuts.anchors()`](../temperature/cuts.py) (restoring $A/B$ exchange symmetry on the uniform SC root only and re-checking raw stationarity). One call to [`vargaussx.observable.linear_response.branch_derivative`](../../src/vargaussx/observable/linear_response.py) (`method="gmres"`, restart 24, up to 4 cycles, 20,001 unknowns) solves for the tangent $\delta x$ once and differentiates $\mu$, reconstructed signed staggered density $\rho_s = (n_A - n_B)/4$, and free energy $f$ ($df/d\nu = 2\mu$) in the same joint direction. Both slopes are verified against refined independent finite-difference solves at $h = 2\times 10^{-5}$ and $h/2 = 10^{-5}$ (Richardson extrapolation) and against the constrained stiffness matrix $K = \partial(\mu,b)/\partial(\nu,\rho_s)$ via `two_sublattice.density_stiffness`.
+Both roots are recovered from [`benchmarks.temperature.cuts.anchors()`](../temperature/cuts.py) (restoring $A/B$ exchange symmetry on the uniform SC root only and re-checking raw stationarity). One call to [`gaussianx.observable.linear_response.branch_derivative`](../../src/gaussianx/observable/linear_response.py) (`method="gmres"`, restart 24, up to 4 cycles, 20,001 unknowns) solves for the tangent $\delta x$ once and differentiates $\mu$, reconstructed signed staggered density $\rho_s = (n_A - n_B)/4$, and free energy $f$ ($df/d\nu = 2\mu$) in the same joint direction. Both slopes are verified against refined independent finite-difference solves at $h = 2\times 10^{-5}$ and $h/2 = 10^{-5}$ (Richardson extrapolation) and against the constrained stiffness matrix $K = \partial(\mu,b)/\partial(\nu,\rho_s)$ via `two_sublattice.density_stiffness`.
 
 | Branch | $\mu$ | $f$ | $\rho_s$ | $\Delta_0$ | $\Delta_\pi$ | Raw residual | $\min(\omega_b D+L)$ | $\min K_p$ |
 |:--|:--:|--:|--:|--:|--:|--:|--:|--:|
@@ -150,16 +150,16 @@ At zero condensate density ($M=4$ modes, quartic LLP recoil $W_{kq} = k q / m_{\
 
 ---
 
-## Reusable VarGaussX abstractions exercised
+## Reusable gaussianx abstractions exercised
 
 | Abstraction | Module | Reused across |
 |:--|:--|:--|
-| `branch_derivative` (GMRES & dense) | `vargaussx.observable.linear_response` | 50×50 Holstein ($\mu, \rho_s, f$), 4-spin cluster (field & constrained), 2-site thermal bond (full & 2-bit), phase-twisted hopping bond |
-| `flow_susceptibility` | `vargaussx.observable.linear_response` | Forced harmonic oscillator linear response $\chi(z)$ |
-| `tangent.linearize` & `response_weights` | `vargaussx.observable.tangent` | 4-mode Bose-polaron vacuum 1-boson & 2-boson spectra |
-| `SpinHamiltonian` + `CartanPhase` + `LocalRotation` | `vargaussx.operator.spin`, `vargaussx.transformations.cartan` | Local TFIM, disordered QSK, `SpinCoherent`, `ClusterState`, and cross-statistics `expect_product` |
-| `su2_single_site_twisted`, `fermion_twisted_expect`, `boson_twisted_expect` | `vargaussx.group.su2`, `vargaussx.gaussian.{fermion,boson}_twist` | Single conjugation rule across spin, fermion, and boson statistics through $\varphi=\pi$ |
-| `DensityPhonon`, `InFrame`, `LangFirsov`, `WeylLangFirsov` | `vargaussx.operator.coupled`, `vargaussx.transformations.displacement` | 4×4 Holstein inclusion & quench, dressed bond (`SpinSlater` vs. `ExactKet`), moving-phonon closed orbit |
-| `ExactKet`, `SpinSectorSpace`, `ngsed_effective_matvec`, `truncated_boson_012_hamiltonian` | `vargaussx.vqs.exact_sector` | Dressed bond, moving-phonon closed orbit, phase-twisted hopping, Bose-polaron vacuum |
-| `pullback_log_kernel`, `BosonGaussian.position_kernel` | `vargaussx.transformations.coordinates`, `vargaussx.vqs.gaussian` | Mapped quartic oscillator 4-combo cross-table & quadrature refinement |
-| `driver.RealTime`, `solvers.newton`, `minimizers.lbfgs` | `vargaussx.driver`, `vargaussx.solvers`, `vargaussx.minimizers` | 4×4 Holstein quench, 50×50 branch-loss continuation, 2×2 spin optimization, quartic oscillator optimization |
+| `branch_derivative` (GMRES & dense) | `gaussianx.observable.linear_response` | 50×50 Holstein ($\mu, \rho_s, f$), 4-spin cluster (field & constrained), 2-site thermal bond (full & 2-bit), phase-twisted hopping bond |
+| `flow_susceptibility` | `gaussianx.observable.linear_response` | Forced harmonic oscillator linear response $\chi(z)$ |
+| `tangent.linearize` & `response_weights` | `gaussianx.observable.tangent` | 4-mode Bose-polaron vacuum 1-boson & 2-boson spectra |
+| `SpinHamiltonian` + `CartanPhase` + `LocalRotation` | `gaussianx.operator.spin`, `gaussianx.transformations.cartan` | Local TFIM, disordered QSK, `SpinCoherent`, `ClusterState`, and cross-statistics `expect_product` |
+| `su2_single_site_twisted`, `fermion_twisted_expect`, `boson_twisted_expect` | `gaussianx.group.su2`, `gaussianx.gaussian.{fermion,boson}_twist` | Single conjugation rule across spin, fermion, and boson statistics through $\varphi=\pi$ |
+| `DensityPhonon`, `InFrame`, `LangFirsov`, `WeylLangFirsov` | `gaussianx.operator.coupled`, `gaussianx.transformations.displacement` | 4×4 Holstein inclusion & quench, dressed bond (`SpinSlater` vs. `ExactKet`), moving-phonon closed orbit |
+| `ExactKet`, `SpinSectorSpace`, `ngsed_effective_matvec`, `truncated_boson_012_hamiltonian` | `gaussianx.vqs.exact_sector` | Dressed bond, moving-phonon closed orbit, phase-twisted hopping, Bose-polaron vacuum |
+| `pullback_log_kernel`, `BosonGaussian.position_kernel` | `gaussianx.transformations.coordinates`, `gaussianx.vqs.gaussian` | Mapped quartic oscillator 4-combo cross-table & quadrature refinement |
+| `driver.RealTime`, `solvers.newton`, `minimizers.lbfgs` | `gaussianx.driver`, `gaussianx.solvers`, `gaussianx.minimizers` | 4×4 Holstein quench, 50×50 branch-loss continuation, 2×2 spin optimization, quartic oscillator optimization |

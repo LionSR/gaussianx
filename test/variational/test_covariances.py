@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from vargaussx import bosons, fermions
+from gaussianx import bosons, fermions
 
 
 @pytest.mark.parametrize("occupation", [0.0, 0.3, 0.5, 1.0])

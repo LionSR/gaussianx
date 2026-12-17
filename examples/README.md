@@ -1,4 +1,4 @@
-# VarGaussX examples
+# gaussianx examples
 
 From the repository root with Python 3.12+ and the core package installed:
 
@@ -20,7 +20,7 @@ uv pip install -e .
 - [Moving frame](moving_frame.py): Conditional Lang–Firsov displacement creating position–occupation correlations at fixed entropy.
 
 ### Composable Library Workflows
-- [OperatorSum & Drivers](operator_sum_and_drivers.py): Compose interacting fermionic and bosonic Hamiltonians from `vargaussx.lattice` + `vargaussx.operator` words, solve with `GroundState(method="cayley_bb")` / imaginary time, linearize tangent excitations, and quench with symplectic GL4.
+- [OperatorSum & Drivers](operator_sum_and_drivers.py): Compose interacting fermionic and bosonic Hamiltonians from `gaussianx.lattice` + `gaussianx.operator` words, solve with `GroundState(method="cayley_bb")` / imaginary time, linearize tangent excitations, and quench with symplectic GL4.
 - [Non-Kähler TDVP & Symplectic GL4](non_kahler_tdvp.py): Compare symplectic GL4 vs RK4 energy conservation, and evolve a spin chain with Lagrangian TDVP, conserved-energy projection, and Berry phase tracking.
 - [Spin Cartan & QSK](spin_cartan_qsk.py): Optimize product and Cartan-entangled GCS states (`ChartBState` Schur solver) on a 6-spin QSK sample against exact diagonalization, and compute exact Rényi-2 entanglement.
 - [Bose–Hubbard Spectra](bose_hubbard_spectra.py): Solve a fixed-density 1D Bose–Hubbard ring via both $O(N)$ Bloch Gaussian and real-space `BosonGaussian`, then extract the Bogoliubov excitation spectrum.

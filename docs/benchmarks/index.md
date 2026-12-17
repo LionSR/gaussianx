@@ -1,6 +1,6 @@
 # Benchmarks
 
-Side-by-side comparisons of published figures from the Gaussian and non-Gaussian variational literature against VarGaussX reproductions. Entries are grouped by physical system and variational method. Each page lists the arXiv source, the VarGaussX modules used, quantitative comparison metrics, and documented limits or errata.
+Side-by-side comparisons of published figures from the Gaussian and non-Gaussian variational literature against gaussianx reproductions. Entries are grouped by physical system and variational method. Each page lists the arXiv source, the gaussianx modules used, quantitative comparison metrics, and documented limits or errata.
 
 To run any benchmark script locally, install the benchmark dependencies from the repository root:
 
@@ -17,7 +17,7 @@ Independent cross-checks that test individual components rather than complete pa
 | Shi, Demler & Cirac ([1707.05902](https://arxiv.org/abs/1707.05902)) | Holstein and SSH polarons, return spectra, spin-boson impurity, two-sublattice Holstein, tangent excitations | [View comparisons](electron_phonon/shi_2018_ngs.md) |
 | Shi, Demler & Cirac ([1912.11907](https://arxiv.org/abs/1912.11907)) | Finite-temperature Holstein coexistence, $50\times 50$ attractive Hubbard BCS, temperature response | [View comparisons](electron_phonon/shi_2020_thermal.md) |
 | Knörzer et al. ([2108.13730](https://arxiv.org/abs/2108.13730)) | Trapped-ion spin–Holstein modes, paired Jordan–Wigner Pfaffian strings, 48-site ground states | [View comparisons](electron_phonon/knoerzer_2021_ions.md) |
-| Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) & NGSMPS | 2D Hubbard–Holstein NGSED ($D = 63{,}504$), Kählerized TD-NGSED pump dynamics, and `VarGaussX[tn]` × `quimb` NGSMPS on $2 \times 6$ cylinders ($D = 8.5 \times 10^5$) | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
+| Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) & NGSMPS | 2D Hubbard–Holstein NGSED ($D = 63{,}504$), Kählerized TD-NGSED pump dynamics, and `gaussianx[tn]` × `quimb` NGSMPS on $2 \times 6$ cylinders ($D = 8.5 \times 10^5$) | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
 
 ## Bosonic TDVP and variational geometry
 
