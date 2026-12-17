@@ -26,16 +26,17 @@ from ..vqs.matter_backend import (
     PairCorrelations,
 )
 from .mpo_builder import (
-    _require_quimb,
     build_effective_hubbard_mpo,
     normalize_site_order,
     transpose_mpo_phys,
 )
+from .mps import MPS, _require_quimb
 from .observables import (
     mps_density_density_time_derivative,
     mps_expect_mpo,
     mps_moments,
     mps_pair_correlations,
+    mps_spin_correlations,
 )
 from .tdvp import tdvp2_step
 
@@ -107,78 +108,12 @@ def _build_initial_sector_mps(
     is_complex: bool,
     seed: int,
 ) -> Any:
-    r"""Build a small-bond normalized trial MPS strictly inside the $(N_\downarrow, N_\uparrow)$ sector.
-
-    Combines staggered AFM/Néel, checkerboard CDW/doublon, and deterministic random
-    configurations in the target $(N_\downarrow, N_\uparrow)$ sector so initial
-    particle-number variance is identically zero and both AFM and CDW basins have
-    nonzero initial overlap.
-    """
-    qtn = _require_quimb()
-    N = n_sites
-    rng = np.random.default_rng(seed)
-
-    def _encode(dn_sites: Sequence[int], up_sites: Sequence[int]) -> tuple[int, ...]:
-        code = [0] * N
-        for s in up_sites:
-            code[int(s)] += 1
-        for s in dn_sites:
-            code[int(s)] += 2
-        return tuple(code)
-
-    configs_set: list[tuple[int, ...]] = []
-
-    def _add(cfg: tuple[int, ...]) -> None:
-        if cfg not in configs_set:
-            configs_set.append(cfg)
-
-    even = list(range(0, N, 2))
-    odd = list(range(1, N, 2))
-    even_first = even + odd
-    odd_first = odd + even
-
-    # AFM / Néel-like states
-    _add(_encode(odd_first[:n_dn], even_first[:n_up]))
-    _add(_encode(even_first[:n_dn], odd_first[:n_up]))
-    # CDW / bipolaronic states (doublons on even or odd sublattice)
-    _add(_encode(even_first[:n_dn], even_first[:n_up]))
-    _add(_encode(odd_first[:n_dn], odd_first[:n_up]))
-    # Deterministic random sector states for full symmetry coverage
-    for _ in range(4):
-        dn_r = rng.choice(N, size=n_dn, replace=False) if n_dn > 0 else []
-        up_r = rng.choice(N, size=n_up, replace=False) if n_up > 0 else []
-        _add(_encode(dn_r, up_r))
-
-    M = len(configs_set)
-    dtype = np.complex128 if is_complex else np.float64
-    if is_complex:
-        weights = rng.normal(size=M) + 1j * rng.normal(size=M)
-    else:
-        weights = rng.normal(size=M)
-    weights = weights / np.linalg.norm(weights)
-
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        if k == 0:
-            W = np.zeros((M, 4), dtype=dtype)
-            for m, cfg in enumerate(configs_set):
-                W[m, cfg[0]] = weights[m]
-        elif k == N - 1:
-            W = np.zeros((M, 4), dtype=dtype)
-            for m, cfg in enumerate(configs_set):
-                W[m, cfg[k]] = 1.0
-        else:
-            W = np.zeros((M, M, 4), dtype=dtype)
-            for m, cfg in enumerate(configs_set):
-                W[m, m, cfg[k]] = 1.0
-        arrays.append(W)
-
-    mps = qtn.MatrixProductState(arrays, shape="lrp")
-    mps.canonicalize(0, inplace=True)
-    nrm = float(np.real(mps.norm()))
-    if nrm > 0.0:
-        mps[0].modify(data=mps[0].data / nrm)
-    return mps
+    """Build a small-bond normalized `quimb` trial MPS strictly inside the `(n_dn, n_up)` sector."""
+    q_mps = MPS.random_sector_fermion(
+        n_sites, n_dn, n_up, is_complex=is_complex, seed=seed
+    ).to_quimb()
+    q_mps.canonicalize(0, inplace=True)
+    return q_mps
 
 
 @dataclass
@@ -403,6 +338,10 @@ class QuimbMPSBackend:
     ) -> PairCorrelations:
         """Compute bare $s$-wave `P_s_ij` and singlet-bond `P_bond` correlation matrices."""
         return mps_pair_correlations(state, site_order=self._site_order, bonds=bonds)
+
+    def spin_correlations(self, state: Any) -> Array:
+        r"""Compute exact `(N, N)` vector spin–spin correlation matrix $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$."""
+        return mps_spin_correlations(state, site_order=self._site_order)
 
 
 __all__ = [
