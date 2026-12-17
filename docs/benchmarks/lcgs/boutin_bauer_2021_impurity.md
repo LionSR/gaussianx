@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.vqs.GaussianSum`, `gaussianx.vqs.SpinSlater`, `gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`, `gaussianx.operator.Hubbard`, `gaussianx.operator.fermion_quadratic_word`, `gaussianx.operator.fermion_spin_exchange_word`, `gaussianx.operator.contraction` (`energy_variance`, `spin_spin_correlations`), `gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy` · **Benchmark script:** [benchmarks/lcgs_impurity/reproduce_2105_01088.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_impurity/reproduce_2105_01088.py)
 
 **Coverage (`arXiv:2105.01088`):** **7 / 7** numerical figures reproduced 1-to-1 · **0** numerical tables · **0** schematics excluded · **0** appendix figures/tables.
+
+**Compute:** Single CPU workstation (float64) & GPU (float64) · ~5 min parallel (~14 min sequential) on CPU for all 7 gallery figures ($L \le 60 + 20$, $2L = 32$, $R \le 16$) · ~60 s for 26-point quick CPU suite · 14,853 s (4 h 8 m) on GPU for 21 large-bath runs ($L \le 100$ SIAM, $2L \le 100$ 2CK, $M \le 24$; pass `--cluster` for $L \le 1000$).
 </div>
 
 ## Coverage Ledger

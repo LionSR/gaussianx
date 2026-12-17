@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.models.holstein.two_sublattice`, `gaussianx.models.holstein.sublattice`, `gaussianx.models.holstein.branch`, `gaussianx.observable.coexistence`, `gaussianx.observable.response`, `gaussianx.dynamics` · **Benchmark scripts:** [benchmarks/coexistence](https://github.com/LionSR/gaussianx/tree/main/benchmarks/coexistence), [benchmarks/shi_bcs](https://github.com/LionSR/gaussianx/tree/main/benchmarks/shi_bcs), [benchmarks/temperature](https://github.com/LionSR/gaussianx/tree/main/benchmarks/temperature), [benchmarks/domains](https://github.com/LionSR/gaussianx/tree/main/benchmarks/domains), [benchmarks/response](https://github.com/LionSR/gaussianx/tree/main/benchmarks/response)
 
 **Coverage (`arXiv:1912.11907`):** **3 / 3** numerical figures (5 dedicated 1-to-1 panel cards covering Figs. 1(a,b), 2, 3(a–d)) · **0** numerical tables · **0** schematics · **4** protocol/convention findings highlighted below.
+
+**Compute:** Single CPU workstation & 16-core CPU node (float64) · $50 \times 50$ $O(N \log N)$ Bloch sweeps: 6.4 CPU-h for 68 Fig. 1(a) boundary cuts, 228–262 s/cut for Fig. 3 temperature cuts ($\le 448\,\text{MiB}$ peak RAM), 66–85 ms implicit GMRES slopes · unrestricted real-space domains (16 cores): 0.134 s/step ($20 \times 20$) to 1.59 s/step ($32 \times 32$, up to ~6 h).
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:1912.11907 (3 / 3 numerical figures reproduced)"

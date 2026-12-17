@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.models.hubbard_fed` (`optimize_hubbard_fed`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
 **Coverage (`arXiv:1408.2567`):** **11** total items · **8 / 8** numerical physics figures + **2 / 2** numerical tables reproduced 1-to-1 · **1** HPC core-scaling plot excluded (Fig. 1: Titan supercomputer 1,024–65,536 core parallel speedup).
+
+**Compute:** Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:1408.2567 (10 / 10 numerical physics items reproduced)"

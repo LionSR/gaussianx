@@ -4,6 +4,8 @@
 **Paper:** J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
 
 **gaussianx modules:** `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
+
+**Compute:** Multi-core CPU nodes (8–16 cores, float64) & single CPU workstation (float64) · $O(N^5)$ Majorana-Pfaffian value + gradient: 45 ms / 1.4 GiB RAM ($N = 48$) and 0.96 s / 5.7 GiB ($N = 96$) · 1–7 h per 48-site 10-start point on 8 CPU cores (Slurm array jobs); $N = 32$ Fig. 2 boundary sweeps (~4× faster than $N = 48$).
 </div>
 
 This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Material Figs. S1–S6) of Knörzer et al. ([arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2)) side by side. In this trapped-ion spin–Holstein chain, long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonons. `gaussianx` applies a variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ to Slater or paired Jordan–Wigner Gaussian states. It evaluates each Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ with one pivoted Parlett–Reid Pfaffian, never dividing by $\langle P_{ij} \rangle$.
