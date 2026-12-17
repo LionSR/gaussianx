@@ -47,10 +47,11 @@ uv pip install -e '.[benchmarks]'
 <a id="master-33-paper-coverage-rollup"></a>
 <a id="master-34-paper-coverage-rollup"></a>
 <a id="master-35-paper-coverage-rollup"></a>
+<a id="master-36-paper-coverage-rollup"></a>
 
 ## Paper coverage { #paper-coverage }
 
-The 35 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 36 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -96,6 +97,7 @@ The 35 papers include two theory papers. Figure numbers link to the calculations
 | [Ashida et al. (2018 PRB)](https://arxiv.org/abs/1802.03861) | [Figs. 2–5, 7–10](impurities/ashida_2018_kondo.md) | <span class="scope">Shorter leads</span> 32–48 vs 100 sites in transport. Published MPS references |
 | [Shi, Cirac & Demler (2019)](https://arxiv.org/abs/1904.00932) | [Figs. 3–12](impurities/shi_2019_anderson_holstein.md) | <span class="scope">Shorter leads</span> 48–60 vs 100 sites per lead in Figs. 7–11 |
 | [Wei, Shi et al. (2025)](https://arxiv.org/abs/2501.05562) | [Figs. 1–10, A1–A3](impurities/wei_2025_sc_kondo.md) | <span class="scope">Mixed sizes</span> 41 × 41 in selected panels, smaller baths and leads elsewhere |
+| [Mochida & Ashida (2024)](https://arxiv.org/abs/2404.14148) | [Figs. 2–4](impurities/mochida_2024_cavity_kondo.md) | Cavity-enhanced Kondo temperature, screening length, virtual photons, and entanglement (`3 / 3` figs; 3 errata flagged) |
 
 ### Continuum polarons and bosonic Kondo
 

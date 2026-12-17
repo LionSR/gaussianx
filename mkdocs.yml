@@ -132,6 +132,7 @@ nav:
           - Kondo QPT, Quench & Anderson (1801.05825, 1802.03861): benchmarks/impurities/ashida_2018_kondo.md
           - Anderson–Holstein THz-STM (1904.00932): benchmarks/impurities/shi_2019_anderson_holstein.md
           - 1D/2D SC-Kondo & Transport (2501.05562): benchmarks/impurities/wei_2025_sc_kondo.md
+          - Cavity-Enhanced Kondo (2404.14148): benchmarks/impurities/mochida_2024_cavity_kondo.md
       - Continuum Polarons & Bosonic Kondo:
           - 3D Bose Polaron & Beyond-Bogoliubov (2108.03175, 2306.09075): benchmarks/polarons/christianen_bose_polaron.md
           - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
