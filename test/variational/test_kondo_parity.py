@@ -1,11 +1,12 @@
 """Exact ED and mathematical-contract tests for `flowngs.models.kondo_parity`."""
 
-from itertools import combinations
 import math
-import numpy as np
-import pytest
+from itertools import combinations
+
 import jax
 import jax.numpy as jnp
+import numpy as np
+import pytest
 
 from flowngs.models import kondo_parity as kp
 from flowngs.operator.schwinger import _dense_fermion_ops, _expm_herm
@@ -368,6 +369,19 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
         np.testing.assert_allclose(H_41.impurity_occupancy(res_41.state), 1.0, atol=1e-6)
         sc_41 = H_41.spin_correlations(res_41.state)
         np.testing.assert_allclose(sc_41.chi_y, sc_41.chi_z, atol=1e-10)
+
+        # 4. Odd-length bath double-occupancy regime (f_occ=1.0, off particle-hole symmetry):
+        #    stays in exact P_tot = -1 singlet sector with n_d > 1.8 and |m_z| < 1e-12.
+        H_docc = kp.anderson_chain(
+            21, eps_d=-0.5, U=0.05, V=0.2, gamma=1.0, two_leads=True, spin_symmetric=True
+        )
+        seed_docc = kp.anderson_seed(H_docc.h_bath, f_occ=1.0, gamma=1.0, mix_eps=0.03)
+        np.testing.assert_allclose(
+            seed_docc.Gamma_f, kp._symmetrize_anderson_spin(seed_docc.Gamma_f, H_docc.gamma), atol=1e-14
+        )
+        res_docc = kp.solve_parity_ground(H_docc, seed_docc, dt=0.05, tol=1e-8, max_steps=400)
+        assert float(H_docc.impurity_occupancy(res_docc.state)) > 1.8
+        assert abs(float(H_docc.impurity_mz(res_docc.state))) < 1e-12
 
 
 def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
