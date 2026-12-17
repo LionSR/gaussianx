@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 29-Paper Coverage Rollup
+## Master 32-Paper Coverage Rollup
 
-**Grand total across all 29 papers:** **270** published items · **215 / 215** numerical figures + **7 / 7** numerical tables (**222 / 222 = 100%** reproduced 1-to-1) · **48** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) explicitly excluded.
+**Grand total across all 32 papers:** **301** published items · **240 / 240** numerical figures + **9 / 9** numerical tables (**249 / 249 = 100%** reproduced 1-to-1) · **52** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -100,7 +100,10 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [2103.05530](https://arxiv.org/abs/2103.05530) | Bourassa et al. (2021) | 21 | 12 | 1 | 8 | **12 / 12 figs · 1 / 1 tab** | [View](lcgs/bourassa_2021_bosonic.md) |
 | [2611.19313](https://arxiv.org/abs/2611.19313) | Cruz, Cirac & Wild (2026) | 17 | 14 | 0 | 3 | **14 / 14 figs** | [View](lcgs/cruz_2026_beyond_mf.md) |
 | [2507.14076](https://arxiv.org/abs/2507.14076) | Tosca, Carnazza, Giacomelli & Ciuti (2025) | 8 | 6 | 0 | 2 | **6 / 6 figs** | [View](lcgs/tosca_2025_vmg.md) |
-| **Total** | **29 papers** | **270** | **215** | **7** | **48** | **222 / 222 (100%)** | — |
+| [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
+| [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
+| [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
+| **Total** | **32 papers** | **301** | **240** | **9** | **52** | **249 / 249 (100%)** | — |
 
 ---
 

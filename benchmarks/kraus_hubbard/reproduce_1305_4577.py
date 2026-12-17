@@ -1,17 +1,24 @@
 """Reproduce Kraus, Lewenstein & Cirac (arXiv:1305.4577, PRA 88, 022335, 2013): FSBS_4 on 2D repulsive Hubbard.
 
-1. Exact H_4 control test (Eq. 12): verifies exact ground-state recovery in both
-   the Gaussian U=0 and non-Gaussian quartet t=0 limits.
-2. Exact 2x2 Fock ED vs gHFT vs FSBS_4 check at (U, mu) = (6, -1.5).
-3. Full 10x10 PBC doped repulsive 2D Fermi-Hubbard Table I & Fig. 2 reproduction
-   at (U, mu) in {(3, -0.5), (5, -1.0), (6, -1.5)} using QuartetGaussian.dimer_tiling,
-   unified minimizers.minimize (RiemannianBB on O(400) x R^50), and observable.pairing_witness.
-   Plots the exact 1D correlation paths of published Fig. 2(a-c) for side-by-side comparison.
+Strict 1-to-1 reproduction of Table I and Fig. 2(a-c) (excluding schematics Figs. 1 & 3):
+  1. Exact H_4 control test (Eq. 12): verifies exact ground-state recovery in both
+     the Gaussian U=0 and non-Gaussian quartet t=0 limits.
+  2. Exact 2x2 Fock ED vs gHFT vs FSBS_4 check at (U, mu) = (6, -1.5).
+  3. Full 10x10 PBC doped repulsive 2D Fermi-Hubbard Table I (saved to `1305_4577_table1.csv`)
+     and standalone 3-panel Fig. 2(a-c) (`repro_1305_fig2.pdf` / `repro_1305_fig2.webp`)
+     matching `deFinetti_numerics.pdf`'s exact layout without jamming Table I into Fig. 2.
+
+Usage:
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py              # compute missing & plot Fig. 2
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --force      # recompute all 3 Table I pts
+  python -B benchmarks/kraus_hubbard/reproduce_1305_4577.py --plot-only  # instant re-plot from cache
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
+import io
 import time
 from pathlib import Path
 
@@ -19,6 +26,8 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
+from matplotlib.gridspec import GridSpec
+from PIL import Image
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -30,7 +39,10 @@ from gaussianx.observable import pairing_witness
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
 
 OUT_DIR = Path(__file__).resolve().parent
+WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
 SHAPE = (10, 10)
+CORR_CACHE = OUT_DIR / "1305_4577_corr6.npz"
+TABLE1_CSV = OUT_DIR / "1305_4577_table1.csv"
 
 # Published Table I targets of arXiv:1305.4577 (10x10 PBC repulsive Hubbard)
 TABLE1_REF = [
@@ -113,6 +125,33 @@ def _best_pairing_witness(state: QuartetGaussian | FermionGaussian, seeds: tuple
     return best
 
 
+def compute_corr6_only() -> dict[str, np.ndarray]:
+    """Compute and cache the (U, mu) = (6, -1.5), N=98 FSBS_4 correlation functions for Fig. 2."""
+    t0 = time.perf_counter()
+    U, mu, ref_N = 6.0, -1.5, 98
+    H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=U, mu=mu, pbc=True, shifted_interaction=False)
+    beta_init = float(-0.5 * np.arctan(U / 4.0))
+    q_fixed = QuartetGaussian.dimer_tiling(
+        SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
+    )
+    sol_q_fixed = kh.optimize_quartet_hubbard(
+        H, q_fixed, tol=1e-7, max_steps=2200, alpha0=0.25, history=10, alpha_max=10.0
+    )
+    C_y, A_y, S_k = sol_q_fixed.x.spin_correlations_from_origin(SHAPE, origin=0)
+    corr_6 = {
+        "C_y": np.asarray(C_y),
+        "A_y": np.asarray(A_y),
+        "S_k": np.asarray(S_k),
+        "E_FSBS4_doped": np.asarray(float(sol_q_fixed.value)),
+    }
+    np.savez_compressed(CORR_CACHE, **corr_6)
+    print(
+        f"[1305.4577 Fig. 2 corr6] Done in {time.perf_counter()-t0:.1f}s: "
+        f"E={float(sol_q_fixed.value):.4f}, C(0,0)={float(C_y[0,0]):.4f}, S(pi,pi)={float(S_k[5,5]):.2f}"
+    )
+    return corr_6
+
+
 def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
     """Run all three Table I (U, mu) points on 10x10 PBC repulsive Hubbard."""
     t0 = time.perf_counter()
@@ -127,7 +166,6 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
         pt_t0 = time.perf_counter()
         H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=U, mu=mu, pbc=True, shifted_interaction=False)
 
-        # 1) Matched-filling gHFT (N = ref_N) and global grand-canonical gHFT
         n_each = ref_N // 2
         h_mat = H.hopping
         h_dn = h_mat + 0.3 * U * jnp.diag(stag)
@@ -145,7 +183,6 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
         E_ghft_gc = float(sol_g_gc.value)
         N_ghft_gc = float(jnp.real(jnp.trace(sol_g_gc.x.density_matrix)))
 
-        # 2) QuartetGaussian (FSBS_4) via doped real-space dimer tiling (fixed-N & Bogoliubov-perturbed)
         beta_init = float(-0.5 * np.arctan(U / 4.0))
         q_fixed = QuartetGaussian.dimer_tiling(
             SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05, bog_scale=0.0
@@ -155,13 +192,12 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
         )
         q_bog = QuartetGaussian.dimer_tiling(
             SHAPE, n_occ_dimers=ref_N // 2, beta=beta_init, empty_beta=0.05,
-            bog_scale=0.35, key=jax.random.PRNGKey(100 + idx_pt)
+            bog_scale=0.35, key=jax.random.PRNGKey(100 + idx_pt),
         )
         sol_q_bog = kh.optimize_quartet_hubbard(
             H, q_bog, tol=1e-7, max_steps=2200, alpha0=0.25, history=10, alpha_max=10.0
         )
 
-        # Keep the matched-filling doped state for Fig. 2 AFM+doping comparison (and also log GC best)
         best_sol = sol_q_bog if float(sol_q_bog.value) < float(sol_q_fixed.value) else sol_q_fixed
         q_opt: QuartetGaussian = best_sol.x
         q_doped: QuartetGaussian = sol_q_fixed.x
@@ -170,7 +206,6 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
         M_doped = _best_pairing_witness(q_doped, seeds=(0, 1))
         M_best = _best_pairing_witness(q_opt, seeds=(0, 1))
 
-        # Correlations on the matched-filling doped state (N=98 for (6, -1.5) matches Fig. 2!)
         C_y, A_y, S_k = q_doped.spin_correlations_from_origin(SHAPE, origin=0)
         S_pipi = float(S_k[5, 5])
         C00 = float(C_y[0, 0])
@@ -210,10 +245,11 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
                 "C_y": np.asarray(C_y),
                 "A_y": np.asarray(A_y),
                 "S_k": np.asarray(S_k),
+                "E_FSBS4_doped": np.asarray(float(sol_q_fixed.value)),
             }
+            np.savez_compressed(CORR_CACHE, **corr_6)
 
-    csv_path = OUT_DIR / "1305_4577_table1.csv"
-    with csv_path.open("w", newline="", encoding="utf-8") as f:
+    with TABLE1_CSV.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(results[0].keys()))
         w.writeheader()
         w.writerows(results)
@@ -221,13 +257,16 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
     return results, corr_6
 
 
-def make_figure(results: list[dict[str, float]], corr_6: dict[str, np.ndarray]) -> None:
-    """Plot 1-to-1 reproduction of 1305.4577 Fig. 2(a-c) 1D paths + Table I summary."""
+def make_figure(corr_6: dict[str, np.ndarray]) -> None:
+    """Strict 1-to-1 3-panel reproduction of arXiv:1305.4577 Fig. 2(a-c)."""
     with plotting.style():
-        fig, axes = plt.subplots(2, 2, figsize=(9.6, 7.2))
+        fig = plt.figure(figsize=(8.2, 4.8), layout="none")
+        gs = GridSpec(2, 4, figure=fig, hspace=0.40, wspace=0.52)
+        ax_a = fig.add_subplot(gs[0, 0:2])
+        ax_b = fig.add_subplot(gs[0, 2:4])
+        ax_c = fig.add_subplot(gs[1, 1:3])
 
-        # (a) Exact 1D path of published Fig. 2(a): C(y) along (0,0)->(5,0)->(5,5)->(0,0)
-        ax = axes[0, 0]
+        # (a) Equal-time spin-spin correlation C(y) along (0,0)->(5,0)->(5,5)->(0,0)
         C_y = corr_6["C_y"]
         path_y = (
             [(i, 0) for i in range(6)]
@@ -235,77 +274,69 @@ def make_figure(results: list[dict[str, float]], corr_6: dict[str, np.ndarray]) 
             + [(5 - i, 5 - i) for i in range(1, 6)]
         )
         c_vals = [C_y[ix % 10, iy % 10] for ix, iy in path_y]
-        ax.plot(range(len(c_vals)), c_vals, "s:", color="#1f4e79", ms=4.5, lw=1.4)
-        ax.axhline(0.0, ls=":", color="0.5", lw=0.8)
-        ax.set_xticks([0, 5, 10, 15])
-        ax.set_xticklabels(["(0,0)", "(5,0)", "(5,5)", "(0,0)"])
-        ax.set_xlabel("Displacement $\\mathbf{y}$")
-        ax.set_ylabel("$C(\\mathbf{y})$")
-        ax.set_title("(a) Spin–spin correlation $C(\\mathbf{y})$ at $(6,-1.5)$ (Fig. 2a)")
+        ax_a.plot(range(len(c_vals)), c_vals, "s:", color="#111111", mfc="none", mec="#111111", ms=5.2, mew=1.4, lw=1.4)
+        ax_a.axhline(0.0, ls=":", color="0.65", lw=0.8)
+        ax_a.set_xlim(-0.4, 15.4)
+        ax_a.set_ylim(-0.85, 1.0)
+        ax_a.set_xticks([0, 5, 10, 15])
+        ax_a.set_xticklabels(["(0,0)", "(5,0)", "(5,5)", "(0,0)"])
+        ax_a.set_yticks([-0.5, 0.0, 0.5, 1.0])
+        ax_a.set_xlabel("$\\vec{y}$")
+        ax_a.set_ylabel("$C(\\vec{y})$")
+        ax_a.text(-0.18, 1.02, "a)", transform=ax_a.transAxes, fontsize=11, fontweight="bold", va="top")
 
-        # (b) Exact 1D path of published Fig. 2(b): S(k) along (0,0)->(pi,0)->(pi,pi)->(0,0)
-        ax = axes[0, 1]
+        # (b) Magnetic structure factor S(k) along (0,0)->(pi,0)->(pi,pi)->(0,0)
         S_k = corr_6["S_k"]
-        path_k = (
-            [(i, 0) for i in range(6)]
-            + [(5, j) for j in range(1, 6)]
-            + [(5 - i, 5 - i) for i in range(1, 6)]
-        )
-        s_vals = [S_k[ix % 10, iy % 10] for ix, iy in path_k]
-        ax.plot(range(len(s_vals)), s_vals, "s:", color="#c0392b", ms=4.5, lw=1.4)
-        ax.set_xticks([0, 5, 10, 15])
-        ax.set_xticklabels(["(0,0)", "$(\\pi,0)$", "$(\\pi,\\pi)$", "(0,0)"])
-        ax.set_xlabel("Momentum $\\mathbf{k}$")
-        ax.set_ylabel("$S(\\mathbf{k})$")
-        ax.set_title(f"(b) Structure factor $S(\\mathbf{{k}})$ ($S(\\pi,\\pi)={S_k[5,5]:.1f}$, Fig. 2b)")
+        s_vals = [S_k[ix % 10, iy % 10] for ix, iy in path_y]
+        ax_b.plot(range(len(s_vals)), s_vals, "s:", color="#111111", mfc="none", mec="#111111", ms=5.2, mew=1.4, lw=1.4)
+        ax_b.set_xlim(-0.4, 15.4)
+        ax_b.set_ylim(0, max(65.0, float(np.max(s_vals)) * 1.08))
+        ax_b.set_xticks([0, 5, 10, 15])
+        ax_b.set_xticklabels(["(0,0)", "$(\\pi,0)$", "$(\\pi,\\pi)$", "(0,0)"])
+        ax_b.set_xlabel("$\\vec{k}$")
+        ax_b.set_ylabel("$S(\\vec{k})$")
+        ax_b.text(-0.18, 1.02, "b)", transform=ax_b.transAxes, fontsize=11, fontweight="bold", va="top")
 
-        # (c) Exact 1D path of published Fig. 2(c): A(y) = <n_{0,up} n_{y,dn}> along (0,1)..(0,9)
-        ax = axes[1, 0]
+        # (c) Antiferromagnetic order A(y) = <n_{0,up} n_{y,dn}> along (1,2)..(1,10)
         A_y = corr_6["A_y"]
         ys = np.arange(1, 10)
         a_vals = [A_y[0, j] for j in ys]
-        ax.plot(ys + 1, a_vals, "s:", color="#1f4e79", ms=5, lw=1.4)
-        ax.set_xticks([2, 6, 10])
-        ax.set_xticklabels(["(1,2)", "(1,6)", "(1,10)"])
-        ax.set_xlabel("Site $(1, y)$")
-        ax.set_ylabel("$A(\\mathbf{y}) = \\langle n_{0\\uparrow} n_{\\mathbf{y}\\downarrow} \\rangle$")
-        ax.set_title("(c) Antiferromagnetic order $A(\\mathbf{y})$ (Fig. 2c)")
+        ax_c.plot(ys + 1, a_vals, "s:", color="#111111", mfc="none", mec="#111111", ms=5.2, mew=1.4, lw=1.4)
+        ax_c.set_xlim(1.7, 10.3)
+        ax_c.set_xticks([2, 6, 10])
+        ax_c.set_xticklabels(["(1,2)", "(1,6)", "(1,10)"])
+        ax_c.set_ylabel("$A(\\vec{y})$")
+        ax_c.text(-0.18, 1.02, "c)", transform=ax_c.transAxes, fontsize=11, fontweight="bold", va="top")
 
-        # (d) Table I summary: energy lowering below gHFT + pairing witness M(rho) > 1
-        ax = axes[1, 1]
-        labels = [f"$({r['U']:.0f}, {r['mu']:.1f})$" for r in results]
-        x = np.arange(len(results))
-        w = 0.28
-        ref_gain = [r["ref_E_gHFT"] - r["ref_E_FSBS4"] for r in results]
-        gx_doped_gain = [r["E_gHFT_matchedN"] - r["E_FSBS4_doped"] for r in results]
-        gx_best_gain = [r["E_gHFT_matchedN"] - r["E_FSBS4_best"] for r in results]
-        ax.bar(x - w, ref_gain, width=w, color="#7f8c8d", label="Paper Table I")
-        ax.bar(x, gx_doped_gain, width=w, color="#1f4e79", label="gaussianx (matched $N$)")
-        ax.bar(x + w, gx_best_gain, width=w, color="#c0392b", label="gaussianx (best GC)")
-        for i, r in enumerate(results):
-            top = max(ref_gain[i], gx_doped_gain[i], gx_best_gain[i])
-            ax.text(i, top + 0.15, f"$\\mathcal{{M}}={r['M_FSBS4_doped']:.2f}$",
-                    ha="center", va="bottom", fontsize=8.5, fontweight="bold")
-        ax.set_xticks(x)
-        ax.set_xticklabels(labels)
-        ax.set_ylim(0.0, max(max(ref_gain), max(gx_doped_gain), max(gx_best_gain)) * 1.22)
-        ax.set_xlabel("$(U, \\mu)$ on $10\\times 10$ PBC")
-        ax.set_ylabel("$E_{\\mathrm{gHFT}} - E_{\\mathrm{FSBS}_4}$ ($t$)")
-        ax.set_title("(d) Table I energy gain & pairing $\\mathcal{M}(\\rho) > 1$")
-        ax.legend(frameon=False, fontsize=7.8, loc="upper right")
-
-        fig.savefig(OUT_DIR / "fig3_fsbs4_repulsive_1305_4577.pdf", bbox_inches="tight")
-        fig.savefig(OUT_DIR / "fig3_fsbs4_repulsive_1305_4577.png", dpi=180, bbox_inches="tight")
+        WEB_DIR.mkdir(parents=True, exist_ok=True)
+        fig.savefig(OUT_DIR / "repro_1305_fig2.pdf", bbox_inches="tight")
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=200, bbox_inches="tight", facecolor="white")
+        buf.seek(0)
+        Image.open(buf).convert("RGB").save(WEB_DIR / "repro_1305_fig2.webp", "WEBP", quality=92, method=6)
         plt.close(fig)
+        print("Saved 1-to-1 1305.4577 Fig. 2 PDF & WebP")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus, Lewenstein & Cirac (arXiv:1305.4577)")
+    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1305_4577_corr6.npz")
+    parser.add_argument("--force", action="store_true", help="Force full Table I + Fig. 2 recomputation")
+    args = parser.parse_args()
+
     with jax.enable_x64():
-        verify_h4_limits()
-        verify_2x2_exact()
-        results, corr_6 = run_table1_10x10()
-        make_figure(results, corr_6)
-        print("Saved 1305.4577 CSV and figure to", OUT_DIR)
+        if args.plot_only and CORR_CACHE.exists():
+            corr_6 = dict(np.load(CORR_CACHE, allow_pickle=False))
+        elif not args.force and TABLE1_CSV.exists() and CORR_CACHE.exists():
+            corr_6 = dict(np.load(CORR_CACHE, allow_pickle=False))
+        elif not args.force and TABLE1_CSV.exists():
+            verify_h4_limits()
+            corr_6 = compute_corr6_only()
+        else:
+            verify_h4_limits()
+            verify_2x2_exact()
+            _, corr_6 = run_table1_10x10()
+        make_figure(corr_6)
 
 
 if __name__ == "__main__":
