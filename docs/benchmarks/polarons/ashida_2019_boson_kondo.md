@@ -45,7 +45,7 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
     - At fixed $\lambda$, the quartic barrier shifts the density scaling to $\omega_{\mathrm{mag}} \propto \lambda^{1/3}\rho^{1/3}$; scaling $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$) holds conservation drift uniformly $\le 0.02$ and recovers exact $\omega_{\mathrm{mag}} \propto (g^\perp/g^\parallel)\sqrt{\rho}$ with $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414 = \sqrt{2}$.
     - Because the quartic barrier dominates over the quadratic Zeeman energy $\frac{h_z}{2}\sigma_e^x\hat P_{\mathrm{env}}$, the Gaussian TDVP Zeeman shift exhibits the correct sign and amplitude modulation (enhanced oscillation for $h_z > 0$, suppressed for $h_z < 0$) but a stiffened frequency slope $|d\omega/dh_z| \approx 0.13\text{–}0.23 < 1$ relative to the bare line $\delta\omega = -h_z$ in `1905.08523` Figs. 4(b), 5(b) and `1905.09615` Fig. 4(a).
 
-!!! warning "Reproducibility Protocol — Published Equation Typo"
+!!! danger "Published Erratum — Equation Typo"
     Equation (7) of `arXiv:1905.09615` misprints the transformed transverse exchange prefactor as $\frac{1}{4}\sigma_e^x \hat S_{\mathrm{env}}^x$ instead of $\frac{1}{2}\sigma_e^x \hat S_{\mathrm{env}}^x$. Equation (18) of the same paper gives the correct matrix $\tilde h_0 = \mathrm{diag}(\epsilon_{n\alpha}) + \frac{\sigma_e^x}{4}\sigma^x \otimes g^x$, which gaussianx implements and verifies against exact $N_b = 2$ multi-mode Fock ED to $< 10^{-12}$.
 
 ---

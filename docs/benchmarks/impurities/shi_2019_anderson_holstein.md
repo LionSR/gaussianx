@@ -151,7 +151,7 @@ A single molecular orbital (HOMO) coupled simultaneously to two tight-binding me
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Text–Figure Parameter Mismatch (Fig. 6)"
+!!! danger "Published Erratum — Text–Figure Parameter Mismatch (Fig. 6)"
     The main text in Section III.C of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) describes two panels (6a and 6b) evaluated at electron–phonon couplings **$g = 0.2$ and $g = 0.4$** (quoting $\tilde{\varepsilon}_d \approx -0.40, -0.06$ and $\alpha \approx 0.02, 0.08$). However, the actual published figure `SFwithphonon.pdf` displays **four panels (a)–(d)** explicitly labeled **$g = 0.3$** (a, b) and **$g = 0.8$** (c, d). Evaluating Eq. (33) at $g = 0.3$ and $g = 0.8$ matches every published peak height, asymmetric Hubbard sideband, lifted empty-dot resonance ($\omega \approx +1.80$ from $\tilde{\varepsilon}_d - \Delta_R^{\mathsf{T}} G_\lambda$), and 1-phonon shake-off box position in `SFwithphonon.pdf`.
 
 ## Figure 7 — Pure Anderson Nonlinear DC Differential Conductance ($g = 0$)
@@ -338,7 +338,7 @@ A single molecular orbital (HOMO) coupled simultaneously to two tight-binding me
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Plot-Axis Erratum (Fig. 12c, d)"
+!!! danger "Published Erratum — Plot-Axis Erratum (Fig. 12c, d)"
     In published `RTMtb.pdf`, panels (c) and (d) display horizontal ticks `0, 50, 100` labeled **`t`**, whereas Appendix E states *"The transport electron number $N_{\mathrm{tran}}$ as a function of $V_0$ is shown in Figs. 12c and 12d."* Direct evaluation confirms that the published curves are $N_{\mathrm{tran}}(V_0)$ sampled on a 100-point grid over $V_0 \in [0, 2]$ plotted against array index `1..100` with a copied `t` axis label. Our reproduction restores the physical horizontal axis $V_0 \in [0, 2]$.
 
 ---

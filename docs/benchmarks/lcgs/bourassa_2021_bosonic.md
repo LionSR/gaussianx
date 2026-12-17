@@ -46,7 +46,7 @@ All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.0553
 | $r_{\mathrm{anc}} = 14\text{ dB}$, $\eta = 1.00$ | `99.9%` | `99.89%` | `92.2%` | `92.24%` | $\hat{P}(1)$ shear narrows $q-p$, broadens $q+p$ |
 | $r_{\mathrm{anc}} = 6\text{ dB}$, $\eta = 0.95$ | `95.2%` | `95.16%` | `87.2%` | `87.17%` | Printed as $\sqrt{\eta} = 0.95$ (see protocol note below) |
 
-!!! warning "Reproducibility Protocol — Printed Erratum (Homodyne Efficiency Label $\sqrt{\eta}$ vs $\eta$ in Figs. 12–13 & Table I)"
+!!! danger "Published Erratum (Homodyne Efficiency Label $\sqrt{\eta}$ vs $\eta$ in Figs. 12–13 & Table I)"
     - **Item:** Figs. 12(c–d), 13(a–b), and Table I row 3 (`r_anc = 6 dB, sqrt(eta) = 0.95`).
     - **Observation:** The printed labels read $\sqrt{\eta} = 0.98$ and $\sqrt{\eta} = 0.95$, whereas Eq. (66) and Table II define the average measurement-based squeezing noise matrix using the detector efficiency $\eta$ directly: $Y_{pp} = \frac{\hbar}{2}\tan^2\theta\,\frac{1-\eta}{\eta}$.
     - **Verification:** Evaluating Eq. (66) at $\eta = 0.95$ yields $95.16\%$ ($q-p$) and $87.17\%$ ($q+p$), matching Table I (`95.2%`, `87.2%`) to every printed digit and matching the published Fig. 13 peak heights (`0.561` in $q-p$, `0.182` in $q+p$). Interpreting $\sqrt{\eta} = 0.95$ literally ($\eta = 0.9025$) shifts row 3 to $94.90\%$ ($q-p$) and $82.63\%$ ($q+p$, off by $4.6$ percentage points) and lowers the $q+p$ peak to `0.163`.
@@ -388,7 +388,7 @@ All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.0553
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Printed Erratum (Pauli-$Y$ Binning Parity in Figs. 16 & 17 vs Figs. 13 & 15)"
+!!! danger "Published Erratum (Pauli-$Y$ Binning Parity in Figs. 16 & 17 vs Figs. 13 & 15)"
     - **Item:** Pauli-$Y$ curves $Y(q-p)$ and $Y(q+p)$ and ideal dashed reference line $\sin^2(\pi/8)$ in Figs. 16 and 17.
     - **Observation:** For the magic state $\lvert M\rangle = \frac{1}{\sqrt{2}}(e^{-i\pi/8}\lvert 0\rangle + e^{i\pi/8}\lvert 1\rangle) = e^{-i\pi/8}\frac{1}{\sqrt{2}}(\lvert 0\rangle + e^{i\pi/4}\lvert 1\rangle)$ teleported onto $\lvert +\rangle$ with feedforward $\hat{P}(+1)$ (confirmed pixel-by-pixel in Fig. 15(a–c), where $(+\frac{1}{2}, +\frac{1}{2})\sqrt{\pi\hbar}$ is positive and $(+\frac{1}{2}, -\frac{1}{2})\sqrt{\pi\hbar}$ is negative, matching $\lvert +i\rangle$ in Fig. 12(a)), both $\langle X\rangle = +1/\sqrt{2}$ and $\langle Y\rangle = +1/\sqrt{2}$ have ideal $+1$-eigenstate probability $\cos^2(\pi/8) \approx 0.8536$.
     - **Verification:** Under the Fig. 13 / Table I Pauli-$Y$ readout rule (even $n$ on $q-p$, odd $n$ on $q+p$), $P(Y=+1)$ converges to $\cos^2(\pi/8) \approx 0.8536$ directly on top of the $X$ series, whereas the complementary parity $P(Y=-1) = 1 - P(Y=+1)$ (odd $n$ on $q-p$, even $n$ on $q+p$) converges to $\sin^2(\pi/8) \approx 0.1464$ and reproduces every single mean and error bar of published Figs. 16 and 17 to $\lesssim 0.005$ while preserving the exact $q-p$ readout advantage over $q+p$.

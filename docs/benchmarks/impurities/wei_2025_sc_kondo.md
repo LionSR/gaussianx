@@ -304,7 +304,7 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Source Erratum (Fig. 9a Caption)"
+!!! danger "Published Erratum (Fig. 9a Caption)"
     The TeX caption of arXiv:2501.05562 Fig. 9(a) states "non-interacting ($U = 0$, red curves) and attractively interacting ($U = 2$, blue curves)", which swaps the colors relative to the published plot `ksc_regIV_DC.pdf` (where both panel a's legend and panel b plot $U = 0$ in blue and $U = 2$ in red). Our reproduction follows the published figure's actual color mapping ($U = 0$ blue, $U = 2$ red).
 
 ## Fig. 10 — Regime IV Superconducting Phase Ramp and Collapse of AC Josephson Current
@@ -337,7 +337,7 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Source Erratum (Fig. 10a Text)"
+!!! danger "Published Erratum (Fig. 10a Text)"
     Section IV.C of arXiv:2501.05562 writes that the bulk SC phase winds as $\phi_\pm(t) = \phi_\pm(0) \pm Vt/2$. Because Cooper pairs carry charge $2e$, the exact Heisenberg evolution of $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle$ under $V_\pm = \pm V/2$ winds twice as fast, $\phi_\pm(t) = \mp Vt$, giving $\phi_{\mp}(3.6)/\pi = \pm 0.36/\pi = \pm 0.1146$ and $\phi_{\mp}(7.2)/\pi = \pm 0.72/\pi = \pm 0.2292$ — matching both our simulation and the published curves in `ksc_regIV_AC.pdf` panel (a) verbatim.
 
 ## Fig. A1 — Kondo and Pairing Scales and 1D Order Parameter Scans

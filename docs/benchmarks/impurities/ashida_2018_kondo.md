@@ -271,7 +271,7 @@ A unitary parity transformation entangling the impurity spin with the bath fermi
 
 **gaussianx reproduction & limits:** All four published couplings reproduced: $j = 0.35$ ($L = 200$, $T_K = 0.1993\,t_{\mathrm{h}}$, $m(3) = 0.3540$), $j = 0.40$ ($L = 100$, $T_K = 0.3508$, $m(3) = 0.3743$), $j = 0.45$ ($L = 200$, $T_K = 0.5028$, $m(3) = 0.3849$), and $j = 0.50$ ($L = 100$, $T_K = 0.6820$, $m(3) = 0.3938$), against the exact infinite-bandwidth Bethe ansatz curve ($m_{\mathrm{BA}}(3) = 0.3173$). All four curves agree quantitatively with the printed endpoints ($\approx 0.353, 0.373, 0.384, 0.394$) and collapse onto $m_{\mathrm{BA}}$ for $h_z / T_K \lesssim 1$.
 
-!!! warning "Reproducibility Protocol — Source Erratum"
+!!! danger "Published Erratum"
     Eq. (48) of arXiv:1802.03861 omits the exponent $t$ on the bracket $\big[\frac{8}{\pi e}(T_{\mathrm{K}}/h_z)^2\big]^t$ in the high-field ($h_z / T_{\mathrm{K}} > \sqrt{8/(\pi e)}$) Bethe ansatz integral. Restoring the exact Andrei–Lowenstein exponent in `gaussianx.models.kondo_parity.bethe_ansatz_magnetization` yields 14-digit continuity across $x_c = \sqrt{8/(\pi e)}$ and matches the plotted dashed curve.
 
 </div>
@@ -364,7 +364,7 @@ A unitary parity transformation entangling the impurity spin with the bath fermi
 
 **gaussianx reproduction & limits:** Two-lead quenches at $j = 0.35$ on $L = 32$ per lead ($\Delta t = 0.08$, steady-state average over $t \in [13.4, 26.9]$, centered finite difference $\Delta V = 0.04\,t_{\mathrm{h}}$). Panel (a) reproduces monotonic zero-bias suppression ($G(0) = 2.038 \to 0.544\,e^2/h$ at $h_z = 2.0\,t_{\mathrm{h}}$) and the split Kondo conductance peaks at finite bias: $G(V = 0.6)$ rises from $1.665$ to a peak of $1.831\,e^2/h$ at $h_z = 0.4\,t_{\mathrm{h}}$ (printed $\approx 1.81$), while $G(V = 0.8)$ rises from $1.149$ to a peak of $1.780\,e^2/h$ at $h_z = 0.7\,t_{\mathrm{h}}$ (printed $\approx 1.78$). Panel (b) matches all four magnetization curves over $t T_{\mathrm{K}} \in [0, 9]$ ($T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}}$), relaxing to steady plateaus $0.00, 0.27, 0.54, 0.70$ at $h_z = 0, 0.5, 1.0, 1.5\,t_{\mathrm{h}}$.
 
-!!! warning "Reproducibility Protocol — Source Erratum"
+!!! danger "Published Erratum"
     In arXiv:1802.03861 Eq. (59) (and Eq. 2), the Zeeman coupling is written as $H_Z = -h_z \hat{s}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{\sigma}_{\mathrm{imp}}^z$. Exact dense-ED-verified evaluation of that Hamiltonian (verified to $4.95\times 10^{-10}$ in real time) yields equilibrium $T_{\mathrm{K}} = 1/(4\chi_0) = 0.2087\,t_{\mathrm{h}}$ at $j = 0.35$ ($L = 100$; $0.1993\,t_{\mathrm{h}}$ at $L = 200$). However, the caption of Fig. 10 reports $T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}} \approx 2 \times 0.21\,t_{\mathrm{h}}$, Fig. 8's $t T_{\mathrm{K}}$ axis uses $2 T_{\mathrm{K}}(j = 0.4) \approx 0.70\,t_{\mathrm{h}}$, and all curves of Figs. 9(a, b) and 10 match quantitatively (to $\sim 1\text{–}3\%$) only with $h_z^{\mathrm{eff}} = h_z / 2$, i.e. $H_Z^{\mathrm{plotted}} = -\frac{h_z}{4}\hat{\sigma}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{s}_{\mathrm{imp}}^z$ (consistent with double-counting the spin-$1/2$ factor in the two-lead Zeeman term; in Fig. 5 and arXiv:1801.05825 Fig. 4a, plotting against the ratio $h_z / T_{\mathrm{K}}$ cancels this factor identically). Figures 9 and 10 above use $h_z^{\mathrm{eff}} = h_z / 2$ to match the published axes verbatim.
 
 </div>

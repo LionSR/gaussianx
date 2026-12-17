@@ -499,7 +499,7 @@ Linearizing the zero-density ($n_0 = 0$) Gaussian equations of motion yields the
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Published TeX Caption Typo (arXiv:2306.09075 Fig. 7)"
+!!! danger "Published Erratum — TeX Caption Typo (arXiv:2306.09075 Fig. 7)"
     In `results.tex` of arXiv:2306.09075, the printed caption of Fig. 7 inadvertently writes `a) n_0 L_g^3 = 10^{-6} and b) n_0 L_g^3 = 10^{-6}`, whereas both the label inside published panel (b) and Section 5.3 explicitly state $n_0 L_g^3 = 10^{-4}$ for panel (b). Our reproduction uses the true densities $10^{-6}$ and $10^{-4}$.
 
 ## arXiv:2306.09075 Fig. 8 — Systematic GS vs. DE Energy Comparison Across $(M/m, a_B/L_U)$
@@ -652,7 +652,7 @@ Linearizing the zero-density ($n_0 = 0$) Gaussian equations of motion yields the
 </div>
 </div>
 
-!!! warning "Reproducibility Protocol — Published TeX Errata in Analytical Landau Equations (arXiv:2306.09075 Sec. 6 & App. C, Figs. 9–12)"
+!!! danger "Published Errata — TeX in Analytical Landau Equations (arXiv:2306.09075 Sec. 6 & App. C, Figs. 9–12)"
     Dimensional analysis of `analytics.tex` and `appendix.tex` identifies three typographical errors in the printed arXiv TeX that must be corrected to recover Figs. 9–12: (i) $T_L^2 \to T_L$ in $Y_L = T_L - U_{10}$ and in the $3 S_1(U'_{10} + U_{10} + T_L)\phi^2\xi_1^2$ coefficient (dimension $[E L^{-8}]$), (ii) $\sigma_0^2$ in the numerator rather than denominator of $U_{10}$ (verified against the exact 3D Gaussian integral), and (iii) the missing factor $S_0$ in Eq. (29) ($-S_0(T_0 + g V_0^2 + 2 U_{00}\phi^2)\xi_0\phi^2$), together with exact two-body Numerov calibration of the bare Gaussian coupling $U(a_B/L_U)$ and both $G_1$ contractions ($U'_{10} + U_{10}$).
 
 ## arXiv:2306.09075 Fig. 13 (Appendix C) — Infinite-Mass Wave Functions: GS, GSU, CS1, CS3, and DE

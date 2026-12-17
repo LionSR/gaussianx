@@ -84,7 +84,7 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 
 **gaussianx reproduction & limits:** Reproduces the complete re-entrant C-shaped SC/CDW–PS phase boundary at $\nu = 1/2$ and $\nu = 1/4$, together with the stiff-limit ($\xi \lesssim -1$) polarized charge-density wave (pCDW) wedge separating CDW from PS at $\nu = 1/4$, via 1D branch-crossing minimization (`benchmarks/ions/compute_figS6_and_fig2.py`) across $\xi \in [-3.0, +2.5]$ at $N = 32$ ($\nu = 1/2$: $F_z^c = 2.49 \to 1.00 \to 3.79$; $\nu = 1/4$: PS boundary $2.23 \to 0.99 \to 3.71$, CDW–pCDW boundary $1.30 \to 1.15$ pinching off near $\xi \approx -1.1$). Exact $N = 48$ crossing anchors from `families.csv` / `sizes.csv` are overlaid ($F_z^c = 2.85$ at $\nu = 1/4, \xi = -3$; $F_z^c = 4.62$ at $\nu = 1/2, \xi = 3$, vs. published $4.5$; and $F_z^c = 2.68$ at $N = 96, \xi = 3$, vs. published $2.6$).
 
-!!! warning "Reproducibility Protocol — Finite-Size & Method Scope"
+!!! info "Compute Scale — Finite-Size & Method Scope"
     Full 2D boundary curves are computed at $N = 32$ using fixed-number Slater NGS (about $4\times$ faster per evaluation than $N = 48$ under the $O(N^5)$ all-interval Pfaffian kernel) with exact $N = 48$ crossing anchors overlaid; DMRG reference stars are not recomputed. Because the soft-limit PS boundary shifts toward smaller $F_z$ as $N$ grows while the stiff-limit pCDW–PS crossing shifts toward larger $F_z$ ($2.23$ at $N = 32$, $2.85$ at $N = 48$, vs. published $\approx 3.25$ at $\xi = -3$), finite-size offsets appear near the extreme $\xi = \pm 3$ edges while the re-entrant topology and intermediate-$\xi$ nose ($F_z \approx 1.0\text{–}1.2$) agree closely.
 
 </div>
@@ -220,7 +220,7 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 
 **gaussianx reproduction & limits:** Full $N = 48, \nu = 1/4$ Slater and fixed-mean-number paired NGS energies $E/(2N)$ (including phonon zero-point energy, `benchmarks/ions/energies.csv`) across $F_z \in [1.9, 3.5]$ overlaid against digitized published NGS and DMRG markers (`s3.csv`; DMRG is digitized, not recomputed). For the stiff chain ($\xi = -3$) at $F_z \ge 2.9$, the phase-separated Slater state matches published NGS to $\le 0.001$ (within one pixel of digitization).
 
-!!! warning "Reproducibility Protocol — Caption Misprint & Residual Offsets"
+!!! danger "Published Erratum — Caption Misprint & Residual Offsets"
     The published caption prints $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$. Two unadjusted residuals remain against the digitized published points: (1) for the stiff chain ($\xi = -3$) at $F_z \le 2.8$, the polarized staggered Slater branch lies $0.008\text{–}0.018$ below published NGS and $0.005\text{–}0.008$ below published DMRG (consistent with a $0.4\%$ exchange-calibration difference or unconverged DMRG); (2) for the soft chain ($\xi = 3$), fixed-mean-number paired states reproduce the slope across all 17 couplings but sit $0.027\text{–}0.038$ ($0.3\%$ of the zero-point-dominated energy near $10$) above published NGS, with the lowering relative to Slater driven by grand-canonical number variance ($\operatorname{Var} N = 2.95 \to 9.54$).
 
 </div>

@@ -15,9 +15,9 @@
     | Figs. 1–3, 5–8 & Tables 1–3 | Manifold geometry schematics, tangent projections & conceptual method tables | Schematic / conceptual (excluded) |
     | Fig. 4 | Non-Kähler two-mode bosonic Lagrangian vs McLachlan phase portraits | Reproduced (1-to-1; erratum flagged) |
 
-!!! warning "Reproducibility Protocol — Printed Erratum (Swapped Panel Labels in Fig. 4)"
-    - **Item:** `arXiv:2004.01015` Fig. 4 (Example 20 non-Kähler coherent submanifold).
-    - **Observation:** In the published Fig. 4, the printed labels for the Lagrangian and McLachlan phase portraits are interchanged relative to their defining equations in Sec. III.
+!!! danger "Published Erratum — Six Verified Errata in arXiv:2004.01015 (Including Swapped Fig. 4 Labels)"
+    - **Item:** `arXiv:2004.01015` Fig. 4 & Example 20 (non-Kähler coherent submanifold, Eqs. (101), (271)–(277)).
+    - **Observation:** Eqs. (274)–(275) and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels: true Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid), whereas true McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Additional verified errata cover $\phi \leftrightarrow 2\phi$ between Eqs. (101) and (272), the $r \to -r$ sign flip between Ex. 7 and Ex. 20, the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), and $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
     - **Verification:** Independently verified via exact 256-dimensional Fock-space projection of all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) in `benchmarks/geometry/`; Lagrangian preserves energy identically along closed orbits whereas McLachlan dissipates energy along non-Kähler trajectories.
     - **Resolution:** The `gaussianx` reproduction plots both exact flows with corrected labels and confirms zero drift against Fock-space projection.
 
@@ -52,7 +52,7 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 
 - **Setup:** `driver.RealTime` ($dt = 10^{-3}$) integrates the two-mode non-Kähler bosonic coherent submanifold of Example 20 ($\epsilon_1 = 1, \epsilon_2 = 2$, initial condition $\tilde{z} = (1, 0)$, $r \in \{0, 0.3\}$, $\phi \in \{0, 0.3\}$) through `gaussianx.geometry.project_flow`.
 - **Agreement:** The integrator matches exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$ and an independent 256-dimensional Fock-space implementation to $10^{-10}$–$10^{-16}$.
-- **Limits & errata:** The audit identifies six errata in arXiv:2004.01015, most notably that Eqs. (274)–(275) and the legend of `figure4.pdf` swap the Lagrangian and McLachlan labels: true Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid) while true McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Additional documented errata cover $\phi \leftrightarrow 2\phi$ between Eqs. (101) and (272), the $r \to -r$ sign flip between Ex. 7 and Ex. 20, the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), and $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
+- **Scope & limits:** See the red **Published Erratum** banner above for all six verified errata in Eqs. (101), (271)–(277), and `figure4.pdf`.
 
 </div>
 </div>
@@ -76,7 +76,7 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 
 - **Setup:** gaussianx records time traces along panel (a) ($r = 0.3, \phi = 0.3$, Kähler defect $\tanh^2 2r = 0.2884$) of energy $E(t)$, particle number $\langle \hat N(t) \rangle$, instantaneous Schrödinger residual $\|(\partial_t + i\hat H)|\psi\rangle\|$, and geometric/total phase (`PhasedState`, `berry_phase_rhs`) for Exact, Lagrangian, McLachlan, and energy-constrained McLachlan (`conserve=(H,)`) flows.
 - **Agreement:** Lagrangian evolution holds $E_0 = 0.592895$ constant and cancels the dynamic phase identically ($\varphi_{\mathrm{tot,Lag}}(4.5) = 2.13 \times 10^{-18}\text{ rad}$), whereas McLachlan holds $N_0 = \frac{1}{2}\cosh(0.6) = 0.592733$ constant while $E(t)$ oscillates up to $0.772635$ and total phase drifts to $-1.1021\text{ rad}$. Energy-constrained McLachlan restores $E$ conservation to $1.89 \times 10^{-15}$ while maintaining the pointwise residual ordering $\text{McLachlan} \le \text{McLachlan (conserve } E\text{)} < \text{Lagrangian}$ (time means $0.5854 \le 0.5884 < 0.6940$).
-- **Limits & errata:** No published diagnostic figure appears in arXiv:2004.01015; these conservation and residual traces directly verify the swapped Lagrangian and McLachlan legend documented in Fig. 4.
+- **Scope & limits:** No published diagnostic figure appears in arXiv:2004.01015; these conservation and residual traces directly verify the swapped Lagrangian and McLachlan legend documented in Fig. 4.
 
 </div>
 </div>
@@ -100,7 +100,7 @@ This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-
 
 - **Setup:** Panels (a,b) embed a 4D partially Kähler submanifold (one $c = 1$ Kähler plane coupled to one $c = \mathrm{sech}(0.9) = 0.6978$ non-Kähler plane across 3 modes) to separate all three variational principles (`lagrangian`, `mclachlan`, `kahlerized`), because Kählerized dynamics freezes identically in 2D Fig. 4. Panels (c,d) compare linearized TDVP modes, projected Ritz eigenvalues, frozen quasiparticles, and exact Fock diagonalization across the self-trapping transition ($g_c = \sqrt{\omega_b t/2} = 0.5477$) of the $\mathbb{Z}_2$-symmetric Holstein dimer ($t = 0.6, \omega_b = 1.0$), plus retarded susceptibility $\chi_{xx}(\omega + i\eta)$ at $g = 0.45, \eta = 0.08$.
 - **Agreement:** Under dense $\mathrm{GL}(4)$ coordinate mixing, `project_flow` preserves intrinsic coordinate invariance to $\le 2.22 \times 10^{-15}$ for all three principles; Kählerized dynamics freezes the $c < 1$ sector to zero drift while conserving $E_0 = 1.367361$ to $1.78 \times 10^{-15}$. On the Holstein dimer, TDVP softens continuously at $g_c$ while Ritz levels remain gapped and satisfy $E_{\mathrm{var}} + \mu_k \ge E_k^{\mathrm{exact}}$ everywhere. The tangent resolvent matches the Proposition 11 spectral sum to $3.90 \times 10^{-14}$, obeys the $f$-sum rule $\sum_n \omega_n W_n = \omega_b$ to $10^{-14}$, and matches a real-time weak-kick simulation ($\epsilon = 10^{-6}, T = 160$) to $3.87 \times 10^{-6}$ relative error.
-- **Limits & errata:** No numerical figures appear in Sec. IV.B–C of arXiv:2004.01015, so all panels are verified directly against Fock diagonalization, coordinate-invariance tests, and sum rules.
+- **Scope & limits:** No numerical figures appear in Sec. IV.B–C of arXiv:2004.01015, so all panels are verified directly against Fock diagonalization, coordinate-invariance tests, and sum rules.
 
 </div>
 </div>

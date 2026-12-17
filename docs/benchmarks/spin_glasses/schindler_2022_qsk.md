@@ -5,7 +5,7 @@
 
 **gaussianx modules:** `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk)
 
-**Coverage (`arXiv:2204.02923` & `2012.12162`):** **6 / 6** numerical figures of `2204.02923` reproduced 1-to-1 at full $N = 200$ scale (Figs. 1–5, S1) + finite-$T$ extension · `2012.12162` is purely analytical (**0 / 0** numerical figures/tables) · **0** schematics · **0** substantive discrepancies.
+**Coverage (`arXiv:2204.02923` & `2012.12162`):** **6 / 6** numerical figures of `2204.02923` reproduced 1-to-1 at full $N = 200$ scale (Figs. 1–5, S1) + finite-$T$ extension · `2012.12162` is purely analytical (**0 / 0** numerical figures/tables) · **0** schematics · **1** published erratum flagged (Fig. 3 random WGS variance factor of 2 vs. Eq. (534)).
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:2204.02923 & 2012.12162 (6 / 6 numerical reproduced)"
@@ -107,10 +107,15 @@ This benchmark reproduces Figs. 1–5 and Fig. S1 of Schindler et al. (2022) for
 
 **Original caption (arXiv:2204.02923 Fig. 3):** Average Rényi-2 entanglement entropy as a function of the subsystem size $L$ for the QSK ground state at $g = 1\,J$, $h = 0$ (top panel in blue) and for an ensemble of weighted graph states Eq. (7) (bottom panel in green). Data is plotted for total system sizes $N = 50, 100, 150, 200$ (from light to dark markers). In all cases, including ground state data for other values of the fields $g$ and $h$, the entropy is well fitted by the function Eq. (6) (orange dashed lines).
 
-**gaussianx reproduction & limits:** Subsystem Rényi-2 entanglement entropy $S_2(L; N) = -\log_2 \operatorname{Tr}(\rho_A^2)$ in bits at full published scale (`1000` disorder realizations, `16,384` spin-1 MC samples per realization) for QSK ($N = 30, 50, 100, 200$) and random weighted graph states (WGS) $V(M)|{+}\cdots{+}\rangle$ ($N = 50, 100, 150, 200$). Spin-1 Monte Carlo purity matches exact partial trace at $N = 10, 12$ to $< 6.3 \times 10^{-4}$. At $g = J, h = 0$, QSK half-system peaks reach $S_2(N/2; N) = 0.536, 0.730, 1.310, 2.489$ bits ($C = 0.0723, 0.0591, 0.0533, 0.0503$ bits/spin for $N = 30, 50, 100, 200$). For random WGS, gaussianx documents a factor-of-2 variance discrepancy in arXiv:2204.02923: the plotted Fig. 3 bottom panel peaks ($1.07, 2.15, 3.23, 4.30$ bits) match the GOE off-diagonal variance $\sigma^2 = 1/(2N)$ (gaussianx $1.097, 2.187, 3.280, 4.373$ bits, fitted $C = 0.0869\text{--}0.0875$ vs analytic $0.0874$ bits/spin), whereas the text's Eq. (534) variance $\sigma^2 = 1/N$ gives double the slope ($C = 0.1679\text{--}0.1686$ vs analytic $0.1691$ bits/spin, peaks $2.121\text{--}8.496$ bits); both ensembles are plotted.
+**gaussianx reproduction:** Subsystem Rényi-2 entanglement entropy $S_2(L; N) = -\log_2 \operatorname{Tr}(\rho_A^2)$ in bits at full published scale (`1000` disorder realizations, `16,384` spin-1 MC samples per realization) for QSK ($N = 30, 50, 100, 200$) and random weighted graph states (WGS) $V(M)|{+}\cdots{+}\rangle$ ($N = 50, 100, 150, 200$). Spin-1 Monte Carlo purity matches exact partial trace at $N = 10, 12$ to $< 6.3 \times 10^{-4}$. At $g = J, h = 0$, QSK half-system peaks reach $S_2(N/2; N) = 0.536, 0.730, 1.310, 2.489$ bits ($C = 0.0723, 0.0591, 0.0533, 0.0503$ bits/spin for $N = 30, 50, 100, 200$).
 
 </div>
 </div>
+
+!!! danger "Published Erratum — Factor-of-2 Random WGS Variance Discrepancy in Fig. 3 vs. Eq. (534)"
+    - **Item:** `arXiv:2204.02923` Fig. 3 (bottom panel) vs. Eq. (534) random weighted graph state (WGS) coupling variance.
+    - **Observation:** The plotted Fig. 3 bottom-panel peaks (`1.07, 2.15, 3.23, 4.30` bits) match the GOE off-diagonal variance $\sigma^2 = 1/(2N)$ (`gaussianx`: `1.097, 2.187, 3.280, 4.373` bits; fitted $C = 0.0869\text{–}0.0875$ vs. analytic $0.0874$ bits/spin), whereas the text's Eq. (534) variance $\sigma^2 = 1/N$ yields double the slope ($C = 0.1679\text{–}0.1686$ vs. analytic $0.1691$ bits/spin, peaks `2.121–8.496` bits).
+    - **Resolution:** Both ensembles are plotted explicitly in the `gaussianx` panel.
 
 ## Figure 4 — Volume-law entanglement slope $C(N)$ across the spin-glass transition
 

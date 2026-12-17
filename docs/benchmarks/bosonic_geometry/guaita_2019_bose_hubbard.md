@@ -5,7 +5,7 @@
 
 **gaussianx modules:** `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
-**Coverage (`arXiv:1907.04837`):** **10 / 10** numerical figures reproduced 1-to-1 (Figs. 1–9, 11) + finite-$T$ extension · **0** numerical tables · **2** schematic figures & **1** conceptual table excluded (Figs. 10, 12; Table I) · **0** substantive discrepancies.
+**Coverage (`arXiv:1907.04837`):** **10 / 10** numerical figures reproduced 1-to-1 (Figs. 1–9, 11) + finite-$T$ extension · **0** numerical tables · **2** schematic figures & **1** conceptual table excluded (Figs. 10, 12; Table I) · **1** published erratum (App. E $q = 0$ normalization in Fig. 4) & **1** Ward-identity protocol note (Fig. 6).
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:1907.04837 (10 / 10 numerical reproduced)"
@@ -142,10 +142,13 @@ This benchmark reproduces every numerical figure of Guaita et al. (2019) — Fig
 
 **Original caption (arXiv:1907.04837 Fig. 4):** Continuum/Higgs gap as function of $1/U$ in 1d and 2d for different system sizes, together with the asymptotic Eq. (15) values for $N = 1001$ (1d) and $N = 101^2$ (2d).
 
-**gaussianx reproduction & limits:** Normalized lowest positive $k = 0$ excitation gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed) at fixed density $n = 1$ across $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), compared with $2 \cdot 2^{1/3} N^{-1/3}$ of Eq. (15). At 1D $N = 101, 1/U = 5000$, $2 E_0/U = 0.540627$ matches Eq. (15) ($0.541086$), and the exact normalized real-space Gaussian TDVP eigenvalue (verified by dense `tangent.linearize`) is $\omega_1(0)/U = 0.669319$. In published Fig. 4, the 1D $N = 101$ curve plateaus near $0.7807$ because Appendix E omits the $1/\sqrt{2}$ normalization on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$; gaussianx plots both exact curves alongside Eq. (15).
+**gaussianx reproduction:** Normalized lowest positive $k = 0$ excitation gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed) at fixed density $n = 1$ across $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), compared with $2 \cdot 2^{1/3} N^{-1/3}$ of Eq. (15). At 1D $N = 101, 1/U = 5000$, $2 E_0/U = 0.540627$ matches Eq. (15) ($0.541086$), and the exact normalized real-space Gaussian TDVP eigenvalue (verified by dense `tangent.linearize`) is $\omega_1(0)/U = 0.669319$.
 
 </div>
 </div>
+
+!!! danger "Published Erratum — Missing $1/\sqrt{2}$ Normalization in Appendix E (Fig. 4)"
+    In published Fig. 4, the 1D $N = 101$ curve plateaus near $0.7807$ because Appendix E omits the $1/\sqrt{2}$ normalization factor on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$. Exact normalized real-space Gaussian TDVP (verified against dense `tangent.linearize`) yields $\omega_1(0)/U = 0.669319$; `gaussianx` plots both exact curves alongside Eq. (15).
 
 ## Figure 5 — Density and lattice-modulation spectral functions
 
@@ -202,10 +205,13 @@ This benchmark reproduces every numerical figure of Guaita et al. (2019) — Fig
 
 **Original caption (arXiv:1907.04837 Fig. 6):** Comparison: Density variation Eq. (20) and lattice modulation Eq. (21) at $k = 0$ in 1D ($501$), 2D ($101^2$), and 3D ($41^3$).
 
-**gaussianx reproduction & limits:** Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian, the retarded density susceptibility satisfies the exact Ward identity $\chi_{nn}(k = 0, z) \equiv 0$, verified in gaussianx to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). gaussianx plots $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$) and annotates the exact $k = 0$ Ward bound.
+**gaussianx reproduction:** `gaussianx` plots $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$) and annotates the exact $k = 0$ Ward bound across 1D, 2D, and 3D lattices.
 
 </div>
 </div>
+
+!!! warning "Reproducibility Protocol — Exact $k = 0$ $\mathrm{U}(1)$ Ward Identity (Fig. 6)"
+    Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian, the retarded density susceptibility vanishes identically: $\chi_{nn}(k = 0, z) \equiv 0$, verified in `gaussianx` to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). Plotting the kinetic lattice-modulation channel $Z_0^{\mathrm{kinetic}}(\omega)$ and lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ isolates the finite Higgs peak cleanly.
 
 ## Figure 7 — Peak merging into continuum
 

@@ -249,7 +249,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **gaussianx reproduction & limits:** Standalone 1-to-1 layout (`benchmarks/lgt/reproduce_1811.py`) combining the massive $\mathrm{U}(1)$ static potential ($x = 100, m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$), partial string breaking ($x = 100, m/g = 1, q/g \in \{1.75, 2.5, 3.25\}$), and $N = 100$ real-time free-string evolutions on the interacting and bare strong-coupling vacua ($L/a = 19, Q/g = 1, m = 0.1, g = 1$). All plateaus, screening kinks, Schwinger oscillation periods, and boundary-wave interference patterns agree quantitatively with the published panels; MPS reference crosses from Buyens et al. are not recomputed.
 
-!!! warning "Reproducibility Protocol — Source Erratum"
+!!! danger "Published Erratum"
     The printed caption of arXiv:1811.04899 Fig. 1(c) states $g = 0.1$ (and the text writes $g = g_0^2 a$ instead of $g^2 = g_0^2 a$). The actual plotted panels (c) and (d) correspond to $m = 0.1, g = 1$, identical to arXiv:1805.05190 Fig. 3(b, e); gaussianx plots $m = 0.1, g = 1$.
 
 </div>
@@ -282,7 +282,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **gaussianx reproduction & limits:** Standalone 1-to-1 layout (`benchmarks/lgt/reproduce_1811.py`). Panel (a) reproduces the $N = 40$ static potential ($V_{\mathrm{plat}} = 2.7609$, sharp breaking at $L_c/a = 8$), the exact even/odd parity-sector alternation of $s_1 \in \{\pm 1\}$ for $L/a \ge 8$ (plotted from the variational ground-state sector signs), and the $C_2(L)$ inset jumping from $-0.6722$ at $L/a = 7$ to $-0.00022$ at $L/a = 8$. Panels (c) and (d) reproduce the $N = 100, m = 0.75, g = 1.5, L/a = 25$ color-flux string breaking ($t_{\mathrm{SB}} = 9.30$ vs. printed $\approx 9$). MPS reference circles are not recomputed.
 
-!!! warning "Reproducibility Protocol — Source Erratum"
+!!! danger "Published Erratum"
     The printed caption of arXiv:1811.04899 Fig. 2(a) misprints $m = 0.5, g = 1$ (and omits panel label `(b)`, jumping from `(a)` to `(c)` and `(d)`). The plotted static potential plateau at $V_q/\varepsilon \approx 2.76$, the sharp breaking transition at $L/a = 8$, the discontinuous $C_2(L)$ jump in the inset, and the alternating $s_1$ signs match $m = 1, g = 1$ (arXiv:1805.05190 Fig. 4(a, j)), whereas $m = 0.5, g = 1$ has a lower plateau at $1.863$ and a smooth crossover across $L/a = 4\text{--}7$. gaussianx plots the matching $m = 1, g = 1$ dataset in panel (a).
 
 </div>

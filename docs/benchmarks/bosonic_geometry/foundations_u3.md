@@ -84,7 +84,7 @@ This benchmark reproduces all three numerical figures of Guaita, Hackl, and Quel
 
 **gaussianx reproduction & limits:** Evaluated across a $181 \times 181$ ($32{,}761$-point) grid on $(a, c) \in [0, 5\pi]^2$ via batched `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$ ($2.8\,\text{s}$ total on CPU). Reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, the spacelike ($a > c$) exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$, and all four white modulus contours ($0.2, 0.4, 0.6, 0.8$). Across all $32{,}761$ grid points, `metaplectic_from_generator` agrees with the corrected closed-form expression (and truncated Fock ED) to $\max|\Delta| = 2.73 \times 10^{-14}$.
 
-!!! warning "Reproducibility Protocol — Source Errata"
+!!! danger "Published Errata"
     Direct Fock-space and metaplectic verification of Section V.A of arXiv:2409.11628 identifies four typographical errors in the printed equations (while published Fig. 6 itself plots the **correct** modulus and phase):
 
     1. **Eq. (189):** Prints $\widehat{X} = -i(\hat{p}^2 - \hat{q}^2)/2 = \frac{i}{2}(\hat{a}^{\dagger 2} - \hat{a}^2)$, whereas substituting $\hat{q} = (\hat{a}+\hat{a}^\dagger)/\sqrt{2}, \hat{p} = -i(\hat{a}-\hat{a}^\dagger)/\sqrt{2}$ yields the anti-Hermitian generator $\widehat{X} = +\frac{i}{2}(\hat{a}^{\dagger 2} + \hat{a}^2)$.
@@ -122,7 +122,7 @@ This benchmark reproduces all three numerical figures of Guaita, Hackl, and Quel
 
 **gaussianx reproduction & limits:** Evaluated across a $91 \times 91$ ($8{,}281$-point) grid on $(n_1, n_3) \in [0, 5\pi]^2$ via `spin_from_generator` and `spin_vacuum_amplitude` on the 2-mode BdG generator $H_{\mathrm{even}} = \frac{1}{2}(n_1 \sigma_x + n_3 \sigma_z)$. Reproduces the exact zeros on the quasi-boundary $\mathcal{B}_G$ at $(n_1, n_3) = (\pi, 0), (3\pi, 0), (5\pi, 0)$ (where `SpinGroupElement` automatically routes through a non-singular reference frame $T_{\mathrm{ref}}$ per Proposition 4), every modulus contour lobe ($0.2, 0.4, 0.6, 0.8$), and the continuous phase winding across the entire plane. Across all $8{,}281$ grid points, `spin_from_generator` agrees with Eq. (222) to $\max|\Delta| = 5.29 \times 10^{-15}$ and with $4 \times 4$ Fock ED to $\max|\Delta| = 1.45 \times 10^{-15}$.
 
-!!! warning "Reproducibility Protocol — Source Erratum"
+!!! danger "Published Erratum"
     In Section V.B of arXiv:2409.11628, Eq. (220) writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$ (and prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$), whereas Eqs. (221)–(222) and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which corresponds to $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). gaussianx uses the $\frac{1}{2}$ generator matching Eq. (222) and published Fig. 8.
 
 </div>
