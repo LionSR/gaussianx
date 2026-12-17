@@ -7,6 +7,9 @@ VarGaussX is a JAX library for deterministic Gaussian and non-Gaussian variation
 - [Quickstart](user_guide/quickstart.md): installation, `OperatorSum` Hamiltonians, `fermion_cayley_bb` ground states, symplectic `gl4` dynamics, and Equinox checkpointing.
 - [Architecture](user_guide/architecture.md): five-layer dependency DAG from pure math kernels (Layer 0) to specialized physics models (Layer 4).
 - [Writing a New Model](user_guide/new_model.md): defining a Hamiltonian via `OperatorSum` or a custom PyTree, and registering a non-Kähler manifold via `tangent_geometry()`.
+- [Gaussian Superpositions (LCGS)](user_guide/lcgs.md): linear combinations, symmetry projections, canonical mixtures, exact energy variance, and bosonic multi-Gaussian AD-TDVP.
+- [Non-Gaussian MPS (`[tn]`)](user_guide/ngsmps.md): two-layer `MatterBackend` contract, `ExactMatterBackend` and optional `QuimbMPSBackend` (DMRG2 and 2-site TDVP), and custom tensor-network adapters.
+- [Reproducible Experiments](user_guide/experiments.md): typed `Config`/`Choice`/`Resources` specs, SHA-256 content-addressed `Run` directories, Equinox checkpointing, `cache_or_run`, and typed `tyro` CLIs.
 - [Notation](notation.md): basis definitions ($R=(x,p)^T$, $C=(c,c^\dagger)^T$, spin order $(\downarrow,\uparrow)$), covariance signs, and entropy units.
 - [Benchmarks](benchmarks/index.md): side-by-side comparisons of published figures and VarGaussX reproductions, grouped by physical system and variational method.
 - [API Reference](reference/): module documentation generated from `src/vargaussx/` docstrings.
