@@ -7,7 +7,7 @@ Lindblad AD-TDVP with exact trace-retracted RK4 and cached parameter sweeps).
 Run locally (M1 Ultra CPU, cached under data_2507/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_boson/reproduce_2507_14076.py
 
-Run cluster-scale 2D Bose-Hubbard sizes up to 12x12 & 64-pair 3-mode nonlocal (MPCDF GPU):
+Run cluster-scale 2D Bose-Hubbard sizes up to 12x12 & 64-pair 3-mode nonlocal (GPU / HPC):
     PYTHONPATH=src python benchmarks/lcgs_boson/reproduce_2507_14076.py --cluster
 """
 
