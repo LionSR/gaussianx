@@ -18,7 +18,7 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/repr
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_boson_kondo.py -v
 ~~~
 
-Total end-to-end wall time: **`4196.4 s`** (`70m24s` on `tqog01` `7991636`) at full paper resolution **`N_b = 80` radial modes, `N_grid = 1600`** (`~163 s` locally at `--n-modes 28 --n-grid 900`, 4000 MC samples per density).
+Total end-to-end wall time: **`4196.4 s`** (`70m24s` on a cluster node) at full paper resolution **`N_b = 80` radial modes, `N_grid = 1600`** (`~163 s` locally at `--n-modes 28 --n-grid 900`, 4000 MC samples per density).
 
 ---
 
