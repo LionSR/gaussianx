@@ -24,6 +24,13 @@ from .gaussian_sum import (
     square_d4_perms,
     translation_perms,
 )
+from .matter_backend import (
+    EffectiveHubbardHamiltonian,
+    ExactMatterBackend,
+    MatterBackend,
+    MatterMoments,
+    PairCorrelations,
+)
 from .slater import SpinSlater
 
 __all__ = [
@@ -32,13 +39,18 @@ __all__ = [
     "BosonKet",
     "ClusterState",
     "Coherent",
+    "EffectiveHubbardHamiltonian",
     "ExactKet",
+    "ExactMatterBackend",
     "FermionGaussian",
     "GaussianMixture",
     "GaussianSum",
     "HFBKet",
     "LangFirsov",
+    "MatterBackend",
+    "MatterMoments",
     "NonGaussian",
+    "PairCorrelations",
     "ProductGaussian",
     "ProductState",
     "SUnCoherent",

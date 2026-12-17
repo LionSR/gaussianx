@@ -3,7 +3,7 @@
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
 
-**FlowNGS modules:** `flowngs.models.ngsed`, `flowngs.vqs.ExactKet`, `flowngs.transformations.WeylLangFirsov`, `flowngs.geometry.krylov` · **Benchmark scripts:** [benchmarks/ngsed](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ngsed)
+**FlowNGS modules:** `flowngs.models.ngsed`, `flowngs.vqs.ExactKet`, `flowngs.vqs.MatterBackend`, `flowngs.tn.QuimbMPSBackend` (optional `[tn]`), `flowngs.transformations.WeylLangFirsov`, `flowngs.geometry.krylov` · **Benchmark scripts:** [benchmarks/ngsed](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ngsed), [benchmarks/ngsmps](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ngsmps)
 </div>
 
 This benchmark implements alternating Lanczos–phonon non-Gaussian exact diagonalization (NGSED) and pole-free Cartesian Kählerized real-time TD-NGSED for the two-dimensional Hubbard–Holstein model. Exact electronic states in a fixed-spin sector couple to Gaussian phonon modes through a momentum-resolved conditional Weyl–Lang–Firsov transformation. Whereas the original papers used multi-node parallel Arnoldi runs on $4 \times 4$ clusters (electronic dimension $D_e = 1.66 \times 10^8$), FlowNGS benchmarks exact Fock ED on 2-site and $2 \times 2$ clusters and runs full equilibrium and light-driven dynamics on 8-site ($D_e = 4{,}900$) and closed-shell 10-site tilted periodic clusters ($D_e = 63{,}504$).
@@ -97,6 +97,28 @@ This benchmark implements alternating Lanczos–phonon non-Gaussian exact diagon
 **Original captions (arXiv:2101.03495 Figs. 5 & 2):** Fig. 5: Time evolution of the charge structure factor (blue curve), spin structure factor (red curve), $d$-wave pairing susceptibility (green curve), and $s$-wave pairing susceptibility (orange curve), for a pump pulse with $A_0 = 0.4$ and frequency $\Omega = 5 t_h$. The solid and dotted lines denote the results obtained by NGSED and the standard ED (with maximal phonon number $M = 10$), respectively. The inset guides the eye for the pump pulse. Fig. 2: Light-driven dynamics of charge, spin, and pairing correlations. (a) The square of local moment $\langle m_z^2 \rangle$ for different model parameters, subtracting off that for noninteracting electrons $\langle m_z^2 \rangle_0$. (b) The square of local moment $\langle m_z^2 \rangle$ (red) and the double occupation $\langle n_d \rangle$ as a function of $u$ for a fixed $\lambda = 4$, where $\langle m_z^2 \rangle_0$ is indicated by a horizontal dotted line. (c1–c2) The evolution of charge correlation $N(\pi, \pi)$ after a linear pump of various strengths $A_0$ ranging from $0.1$ to $1$ with $\lambda = 4$ and (c1) $u = 6.6$ and (c2) $u = 7$, respectively. (d1–e2) The same as (c1–c2) but for (d1–d2) the spin correlation $S(\pi, \pi)$ and (e1–e2) the $d$-wave pairing susceptibility $P^{(d)}$.
 
 **FlowNGS reproduction & limits:** Panel (a) reproduces the Fig. 5 pump benchmark ($U = 8t$, $\omega_0 = 5t$, $g = t$, pump $A_0 = 0.4$, $\Omega = 5t$, $\sigma = 2.5$) on a half-filled 10-site cluster, with a $2 \times 2$ inset comparing TD-NGSED against coupled electron–phonon Fock ED. Panels (b–d) evolve a doped 10-site cluster ($N_\uparrow = N_\downarrow = 4$, $U = 2t$, $\omega_0 = t$, $\lambda = 2.60$, $\sigma = 2.5$) across five pump strengths and frequencies, tracking $N(\pi,\pi)(t)$, dressed $d$-wave pairing $P^{(d)}(t)$, and correlation length $\xi_d(t)$. On $2 \times 2$ at the exact Fig. 5 parameters, Kählerized TD-NGSED agrees with full Fock ED across the pulse to $\max|\Delta S(\pi,\pi)| = 1.74 \times 10^{-4}$, and an undriven quench conserves energy to $\max|\Delta E|/N = 5.4 \times 10^{-10}$. On the 10-site benchmark, $S(\pi,\pi)$ starts at $3.86$ and drops by $-1.582$ during the pulse while $P^{(d)}$ oscillates from $1.193$. In the doped cluster, resonant pumping ($A_0 = 0.5, \Omega = 4t$) reduces $N(\pi,\pi)$ from $4.134$ to $1.530$ ($-63.0\%$) and enhances dressed $P^{(d)}$ from $0.112$ to $0.253$ ($+126\%$), while finite-momentum pair fluctuations grow equally fast and reduce $\xi_d$ from $0.370$ to $0.339$ ($0.319$ at $\Omega = 2t$), reproducing the fluctuating-pairing mechanism of arXiv:2101.03495 on 10 sites rather than $4 \times 4$.
+
+</div>
+</div>
+
+## Non-Gaussian MPS (`FlowNGS[tn]` × `quimb`) — beyond-ED $2 \times 6$ Hubbard–Holstein cylinder
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid single" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">FlowNGS[tn] — Non-Gaussian MPS (DMRG2 &amp; Real-Space Weyl–Lang–Firsov)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![FlowNGS NGSMPS 2x6 Cylinder](../../assets/benchmarks/wang_2020_ngsed/repro_fig_ngsmps_cylinder.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_fig_ngsmps_cylinder.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**Systems and methods:** Replaces the exact electronic Lanczos solver in `flowngs.models.ngsed` with the optional `FlowNGS[tn]` × `quimb` backend (`QuimbMPSBackend`, implementing the pure-JAX `MatterBackend` protocol via SVD-compressed effective Hubbard–Holstein MPOs, DMRG2, and symmetric 2-site TDVP). Panel (a) validates open-boundary real-space `WeylLangFirsov` NGSMPS ($\chi = 192$) against `ExactMatterBackend` on a half-filled $2 \times 4$ ladder ($N = 8$, $D_e = 4{,}900$, $U = 3t$, $\omega_0 = 2t$). Panels (b–d) extend to a beyond-ED half-filled $2 \times 6$ open cylinder ($N = 12$, $D_e = 853{,}776$, $U = 3t$, $\omega_0 = 2t$) across $\lambda = g^2 / (t\omega_0) \in [0, 2.8]$ and bond dimensions $\chi \in \{16, 24, 32, 48, 64, 96\}$.
+
+**Quantitative results and limits:** Across all seven couplings on $2 \times 4$, NGSMPS agrees with exact Lanczos NGSED to $|\Delta E|/N \in [5.87 \times 10^{-12}, 3.24 \times 10^{-8}]\,t$ with total particle-number variance $\operatorname{Var}(N_\downarrow) + \operatorname{Var}(N_\uparrow) \le 8.37 \times 10^{-10}$. On the $2 \times 6$ cylinder, finite phonon retardation shifts the AFM $\leftrightarrow$ CDW transition to $\lambda_c \approx 2.0$ above the anti-adiabatic line $\lambda = U/(2t) = 1.5$ ($N(\pi,\pi)$ jumps from $0.898$ at $\lambda = 1.9$ to $4.905$ at $\lambda = 2.1$ and $9.528$ at $\lambda = 2.8$, while $S(\pi,\pi)$ drops from $2.385$ to $0.213$), and the inhomogeneous `WeylLangFirsov` matrix resolves enhanced edge vs. bulk polaron dressing ($\langle W_{ii}\rangle_{\mathrm{edge}}/(g/\omega_0) = 0.664$ vs. $0.565$ in the bulk at $\lambda = 1.9$). At $\chi = 96$, variational polaron dressing lowers the energy by $0.246\,t$/site (AFM, $\lambda = 0.8$) and $0.313\,t$/site (CDW, $\lambda = 2.4$) relative to static full Lang–Firsov MPS, with $\chi = 64 \to 96$ convergence reaching $1.32 \times 10^{-3}\,t$/site (AFM) and $1.16 \times 10^{-6}\,t$/site (CDW).
 
 </div>
 </div>

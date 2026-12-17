@@ -78,7 +78,7 @@ def test_core_contracts():
             (
                 "import sys, flowngs; "
                 "import flowngs.vqs, flowngs.driver, flowngs.operator, flowngs.observable.tangent; "
-                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns'}; "
+                "forbidden = {'scipy', 'netket', 'diffrax', 'fermix', 'feedforwardtns', 'quimb', 'cotengra'}; "
                 "bad = forbidden & set(sys.modules); "
                 "assert not bad, f'unexpected top-level imports: {bad}'; "
                 "assert flowngs.vqs.LangFirsov is flowngs.holstein.uniform.State"
