@@ -315,21 +315,9 @@ class SpinCoherent(_EnergyState):
         - **Imaginary time:** $\frac{dq}{d\tau} = -\frac{1}{S}(g_x R_x + g_y R_y)$, equivalent to
           $\partial_\tau \mathbf{n} = -\frac{1}{S}(I - \mathbf{n}\mathbf{n}^T)\,\partial E / \partial \mathbf{n}$.
         """
-        # Right multiplication of quaternion q = (w, x, y, z) by (0, 1, 0, 0)/2 and (0, 0, 1, 0)/2:
-        # q · (0, 1, 0, 0) = (-x, w, z, -y)   (since q_1 i = w i - x + y k - z j? Check su2!)
-        # Verify directly via u(q) @ (i σ_a / 2) -> su2_to_quat!
+        # Right-invariant SU(2) tangent generators R_a = d/d_eps [u(q) exp(-i eps sigma_a / 2)].
         u = su2.quat_to_su2(self.q)
         sx, sy, _ = su2._paulis(u.dtype)
-        # Right-invariant generators: d/dε [u exp(-i ε σ_a / 2)] = u (-i σ_a / 2)
-        # Check commutator: [-i S_x, -i S_y] = -i S_z.
-        # On |-S⟩: (-i S_x)|-S⟩ = -i √(S/2) |-S+1⟩; (-i S_y)|-S⟩ = √(S/2) |-S+1⟩.
-        # Inner product ⟨V_x|V_y⟩ = (+i √(S/2))(√(S/2)) = +i S/2!
-        # Therefore g = 2 Re⟨V|V⟩ = S I_2, ω = 2 Im⟨V|V⟩ = [[0, S], [-S, 0]].
-        # TDVP: ω ẋ = -∂E => [S ẏ, -S ẋ] = [-g_x, -g_y] => ẋ = +g_y / S, ẏ = -g_x / S.
-        # ITE:  g ẋ = -∂E => ẋ = -g_x / S, ẏ = -g_y / S.
-        # Wait: verify physical precession for H = h S_z (E = h S n_z):
-        # At n = (1, 0, 0), ∂E/∂n = (0, 0, h S), so ṅ = (1/S) n × (∂E/∂n) = (0, -h, 0).
-        # Let's check with u(q) @ (-i σ_a / 2)!
         Rx = su2.su2_to_quat(u @ (-0.5j * sx))  # (N, 4)
         Ry = su2.su2_to_quat(u @ (-0.5j * sy))  # (N, 4)
         gx = jnp.sum(grad.q * Rx, axis=-1, keepdims=True)
@@ -520,16 +508,8 @@ class ClusterState(_EnergyState):
 
     def _project(self, grad: "ClusterState", *, real_time: bool) -> "ClusterState":
         r"""Exact Kähler TDVP / ITE on the product of projective spaces $\prod_c \mathbb{C}P^{d_c - 1}$."""
-        # For |ψ_c⟩ with ⟨ψ_c|ψ_c⟩ = 1 and E(ψ, ψ*), the Wirtinger gradient is
-        # ∂E/∂ψ* = (∂E/∂Re + i ∂E/∂Im)/2 = ½ conj(grad_jax) since JAX returns ∂E/∂Re - i ∂E/∂Im!
-        # Wait: check FlowNGS vqs/_base.py convention! JAX grad(f)(z) returns ∂f/∂x - i ∂f/∂y
-        # so dE = Re⟨grad.conj(), dψ⟩! Wait: let's verify:
-        # If E(z) = z* H z = (x - iy) H (x + iy), then ∂E/∂x = 2 Re(H z), ∂E/∂y = 2 Im(H z).
-        # JAX grad(E)(z) returns ∂E/∂x - i ∂E/∂y = 2 (H z)*!
-        # Wait: therefore (grad.psi).conj() = 2 H ψ!
-        # So H ψ = 0.5 * grad.psi.conj()!
-        # Projected Schrödinger eq: i ∂_t ψ = (I - |ψ⟩⟨ψ|) H ψ => ∂_t ψ = -i (I - |ψ⟩⟨ψ|) (0.5 grad*).
-        # Projected ITE: ∂_τ ψ = -(I - |ψ⟩⟨ψ|) H ψ = -(I - |ψ⟩⟨ψ|) (0.5 grad*).
+        # JAX grad(E)(psi) returns dE/dRe - i dE/dIm = 2 (H psi)*, so H psi = 0.5 * grad.psi.conj().
+        # Project onto the tangent space orthogonal to |psi_c> for CP^{d_c - 1} TDVP / ITE.
         h_psi = 0.5 * grad.psi.conj()
         overlap = jnp.sum(self.psi.conj() * h_psi, axis=-1, keepdims=True)
         proj = h_psi - overlap * self.psi
