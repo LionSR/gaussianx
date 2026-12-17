@@ -17,6 +17,7 @@ from gaussianx.minimizers import (
 )
 from gaussianx.observable.entanglement import (
     gaussian_sum_renyi2_entropy,
+    gaussian_sum_renyi2_profile,
     gaussian_sum_renyi2_purity,
 )
 from gaussianx.operator import (
@@ -775,3 +776,137 @@ def test_symmetry_perms_and_projected_vap_hubbard_2x2():
             )(sol_bb_a1.x)
         )
         assert var_a1 < 5e-3
+
+
+def test_sparse_spin_exchange_matches_dense_across_ansatze():
+    """Verify sparse-support fermion_spin_exchange matches dense contraction to < 1e-14 under JIT."""
+    from gaussianx.gaussian import transition
+
+    with jax.enable_x64():
+        rng = np.random.default_rng(7709)
+        N = 12
+        # Sparse 2-bond Kondo coupling (only 3 active sites out of 12):
+        J_np = np.zeros((N, N), dtype=np.float64)
+        J_np[0, 1] = J_np[1, 0] = 1.35
+        J_np[0, 6] = J_np[6, 0] = -0.85
+        J_np[0, 0] = 0.4
+        J_j = jnp.asarray(J_np)
+        w_sparse = fermion_spin_exchange_word(J_j)
+        w_dense = OperatorWord("fermion_spin_exchange", "fermion", J_j)  # no sparse sites support
+        assert tuple(int(i) for i in np.asarray(w_sparse.sites)) == (0, 1, 6)
+
+        # (a) SlaterKet: well-conditioned, rank-1 zero overlap, rank-2 zero overlap, plus jax.grad:
+        Q2 = _random_unitary(rng, 2 * N, complex_val=True)
+        K = 6
+        sl_a = SlaterKet(jnp.asarray(Q2[:, :K]))
+        sl_b_wc = SlaterKet(jnp.asarray(_random_unitary(rng, 2 * N, complex_val=True)[:, :K]))
+        sl_b_r1 = SlaterKet(jnp.asarray(Q2[:, [0, 1, 2, 3, 4, K]] @ _random_unitary(rng, K)))
+        sl_b_r2 = SlaterKet(jnp.asarray(Q2[:, [0, 1, 2, 3, K, K + 1]] @ _random_unitary(rng, K)))
+
+        jit_me = jax.jit(lambda w, a, b: contraction.matrix_element(w, a, b))
+        for sl_b in (sl_b_wc, sl_b_r1, sl_b_r2):
+            v_sp = jit_me(w_sparse, sl_a, sl_b)
+            v_dn = jit_me(w_dense, sl_a, sl_b)
+            assert_allclose(v_sp, v_dn, atol=1e-14)
+            # Also verify direct transition.slater_spin_exchange sparse vs dense:
+            tr_ab = transition.slater_transition(sl_a.orbitals, sl_b.orbitals)
+            t_sp = transition.slater_spin_exchange(tr_ab, J_j, active_sites=jnp.array([0, 1, 6]))
+            t_dn = transition.slater_spin_exchange(tr_ab, J_j, active_sites=None)
+            assert_allclose(t_sp, t_dn, atol=1e-14)
+
+        g_sp = jax.jit(jax.grad(lambda U: jnp.real(contraction.matrix_element(w_sparse, sl_a, SlaterKet(U)))))(
+            sl_b_r2.orbitals
+        )
+        g_dn = jax.jit(jax.grad(lambda U: jnp.real(contraction.matrix_element(w_dense, sl_a, SlaterKet(U)))))(
+            sl_b_r2.orbitals
+        )
+        assert_allclose(g_sp, g_dn, atol=1e-13)
+
+        # (b) SpinSlater (well-conditioned + simultaneous rank-1 zero overlap + grad):
+        Qd = _random_unitary(rng, N, complex_val=True)
+        Qu = _random_unitary(rng, N, complex_val=True)
+        sp_a = SpinSlater(down=jnp.asarray(Qd[:, :4]), up=jnp.asarray(Qu[:, :4]))
+        sp_b_wc = SpinSlater(
+            down=jnp.asarray(_random_unitary(rng, N, complex_val=True)[:, :4]),
+            up=jnp.asarray(_random_unitary(rng, N, complex_val=True)[:, :4]),
+        )
+        sp_b_r1 = SpinSlater(
+            down=jnp.asarray(Qd[:, [0, 1, 2, 5]] @ _random_unitary(rng, 4)),
+            up=jnp.asarray(Qu[:, [0, 1, 2, 5]] @ _random_unitary(rng, 4)),
+        )
+        for sp_b in (sp_b_wc, sp_b_r1):
+            assert_allclose(jit_me(w_sparse, sp_a, sp_b), jit_me(w_dense, sp_a, sp_b), atol=1e-14)
+
+        # (c) HFBKet & FermionGaussian:
+        Z1 = rng.normal(scale=0.15, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.15, size=(2 * N, 2 * N))
+        Z1 = 0.5 * (Z1 - Z1.T)
+        Z2 = rng.normal(scale=0.15, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.15, size=(2 * N, 2 * N))
+        Z2 = 0.5 * (Z2 - Z2.T)
+        hfb_a, hfb_b = HFBKet.from_thouless(jnp.asarray(Z1)), HFBKet.from_thouless(jnp.asarray(Z2))
+        assert_allclose(jit_me(w_sparse, hfb_a, hfb_b), jit_me(w_dense, hfb_a, hfb_b), atol=1e-13)
+
+        Mh = rng.normal(scale=0.3, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.2, size=(2 * N, 2 * N))
+        h1 = 0.5 * (Mh + Mh.conj().T)
+        Md = rng.normal(scale=0.2, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.15, size=(2 * N, 2 * N))
+        D1 = 0.5 * (Md - Md.T)
+        fg = FermionGaussian.thermal(jnp.asarray(np.block([[h1, D1], [D1.conj().T, -h1.T]])))
+        assert_allclose(_jit_expect(w_sparse, fg), _jit_expect(w_dense, fg), atol=1e-14)
+
+
+def test_gaussian_sum_renyi2_profile_compiled_scan():
+    """Verify compiled lax.scan gaussian_sum_renyi2_profile matches per-cut evaluator to < 1e-13."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(7710)
+        coeffs = jnp.array([0.6 + 0.1j, -0.45 + 0.3j, 0.35 - 0.25j], dtype=jnp.complex128)
+
+        # (a) SlaterKet with exact orthogonal pair S_{01} = 0:
+        N_sl, K_sl = 8, 4
+        Q = _random_unitary(rng, N_sl, complex_val=True)
+        gsum_sl = GaussianSum.from_branches(
+            coeffs,
+            [
+                SlaterKet(jnp.asarray(Q[:, :K_sl])),
+                SlaterKet(jnp.asarray(Q[:, K_sl:] @ _random_unitary(rng, K_sl))),
+                SlaterKet(jnp.asarray(_random_unitary(rng, N_sl, complex_val=True)[:, :K_sl])),
+            ],
+        )
+        prof_sl = jax.jit(gaussian_sum_renyi2_profile)(gsum_sl)
+        ref_sl = jnp.array([gaussian_sum_renyi2_entropy(gsum_sl, range(k)) for k in range(1, N_sl)])
+        assert_allclose(prof_sl, ref_sl, atol=1e-13)
+
+        # Custom cut_sizes, site_order, units="bits", and return_purity=True:
+        order = (0, 4, 2, 6, 1, 5, 3, 7)
+        cuts = (0, 2, 5, N_sl)
+        s2_bits, pur = jax.jit(
+            lambda st: gaussian_sum_renyi2_profile(
+                st, cut_sizes=cuts, site_order=order, units="bits", return_purity=True
+            )
+        )(gsum_sl)
+        ref_bits = jnp.array(
+            [gaussian_sum_renyi2_entropy(gsum_sl, order[:k], units="bits") for k in cuts]
+        )
+        ref_pur = jnp.array([gaussian_sum_renyi2_purity(gsum_sl, order[:k]) for k in cuts])
+        assert_allclose(s2_bits, ref_bits, atol=1e-13)
+        assert_allclose(pur, ref_pur, atol=1e-13)
+
+        # (b) SpinSlater all-cuts profile:
+        N_sp, K_sp = 6, 3
+        Qd = _random_unitary(rng, N_sp, complex_val=True)
+        Qu = _random_unitary(rng, N_sp, complex_val=True)
+        gsum_sp = GaussianSum.from_branches(
+            coeffs,
+            [
+                SpinSlater(down=jnp.asarray(Qd[:, :K_sp]), up=jnp.asarray(Qu[:, :K_sp])),
+                SpinSlater(
+                    down=jnp.asarray(Qd[:, K_sp:] @ _random_unitary(rng, K_sp)),
+                    up=jnp.asarray(Qu[:, [0, 2, 4]] @ _random_unitary(rng, K_sp)),
+                ),
+                SpinSlater(
+                    down=jnp.asarray(_random_unitary(rng, N_sp, complex_val=True)[:, :K_sp]),
+                    up=jnp.asarray(_random_unitary(rng, N_sp, complex_val=True)[:, :K_sp]),
+                ),
+            ],
+        )
+        prof_sp = jax.jit(gaussian_sum_renyi2_profile)(gsum_sp)
+        ref_sp = jnp.array([gaussian_sum_renyi2_entropy(gsum_sp, range(k)) for k in range(1, N_sp)])
+        assert_allclose(prof_sp, ref_sp, atol=1e-13)
