@@ -93,6 +93,12 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 |---|---|---|
 | 2–3, 5–6, 8–9 (`1910`); 2–5 (`2101`) | [Alternating Lanczos–phonon NGSED & Kählerized TD-NGSED](ngsed/README.md) ([Fock ED & Holstein](ngsed/fig1_validation_and_holstein.pdf), [HH phase diagram](ngsed/fig2_hh_phase_diagram.pdf), [Fig. 5 benchmark & pump dynamics](ngsed/fig3_td_ngsed_pump.pdf)) via `ExactKet`, `WeylLangFirsov`, `geometry.krylov`, and `models.ngsed` | Full 10-site tilted PBC cluster ($D = 63{,}504$, `tqog01` V100) reproduces exact 4-mode Fock ED to `< 1e-13`, AFM–CDW boundary shift strictly below $u=2\lambda$ (`u_cross = 3.592` at $\omega=5t,\lambda=2$ and `3.000` at $\omega=t,\lambda=2$), `2101.03495` Fig. 5 benchmark ($S_0=3.86$), and doped light-driven CDW melting ($N(\pi,\pi): 4.134 \to 1.530$) + resonant dressed $d$-wave pairing enhancement ($P^{(d)}: 0.112 \to 0.253$) with suppressed coherence length ($\xi_d: 0.370 \to 0.319$). Supercomputer $4\times 4$ ($D > 10^8$) is out of scope for exact-sector Lanczos. |
 
+## Jiang & Shi, real-space NGSMPS on Hubbard–Holstein cylinders ([2607.08176](https://arxiv.org/abs/2607.08176))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Cylinder benchmark | [Real-space `WeylLangFirsov` + `BosonGaussian` NGSMPS on open 2-leg Hubbard–Holstein cylinders](ngsmps/README.md) ([2×4 exact cross-check, 2×6 AFM–CDW crossover & bond convergence](ngsmps/fig1_ngsmps_cylinder.pdf)) via `MatterBackend`, `models.ngsed.solve_ngsmps_realspace_ground`, and optional `flowngs.tn.QuimbMPSBackend` | On $2\times 4$ ($N=8, D=4{,}900$), NGSMPS ($\chi=192$) reproduces exact NGSED to $|\Delta E|/N \in [5.9\times 10^{-12}, 3.2\times 10^{-8}]$ ($\operatorname{Var}(N)\le 8.4\times 10^{-10}$). On beyond-ED $2\times 6$ ($N=12, D=853{,}776$, $U=3t, \omega_0=2t$), resolves the retarded AFM–CDW transition at $\lambda_c\approx 2.0$ ($N(\pi,\pi): 0.898\to 4.905\to 9.528$), edge-vs-bulk polaron dressing, and $0.246\text{–}0.313\,t$/site variational gain over static full Lang–Firsov (CDW convergence `1.16e-6` at $\chi=64$). Wider 4-leg/6-leg doped cylinders at $\chi\gtrsim 1000$ require block-sparse $U(1)_\uparrow\times U(1)_\downarrow$ DMRG on HPC nodes. |
+
 ## Hackl / Bianchi / Guaita / Shi et al., Gaussian foundations & two-impurity joint benchmark ([2010.15518](https://arxiv.org/abs/2010.15518), [2409.11628](https://arxiv.org/abs/2409.11628), [1707.05902](https://arxiv.org/abs/1707.05902) $U_3$)
 
 | Figures | Reproducible calculations | Limit of the comparison |

@@ -15,12 +15,22 @@ import flowngs as ng
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "flowngs"
 
-FORBIDDEN_TOP_LEVEL = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix", "pfapack"}
+FORBIDDEN_TOP_LEVEL = {
+    "scipy",
+    "netket",
+    "feedforwardtns",
+    "diffrax",
+    "fermix",
+    "pfapack",
+    "quimb",
+    "cotengra",
+}
 LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
-LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "models", "observable"}
+LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "models", "observable", "tn"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
-LAYER1_TOP_FORBIDDEN = {"operator", "driver", "observable", "models"}
-DRIVER_FORBIDDEN = {"observable", "models"}
+LAYER1_TOP_FORBIDDEN = {"operator", "driver", "observable", "models", "tn"}
+DRIVER_FORBIDDEN = {"observable", "models", "tn"}
+TN_FORBIDDEN = {"driver", "models", "observable"}
 
 
 def _imported_flowngs_subpackages(tree: ast.AST, module_parts: tuple[str, ...], *, top_level_only: bool) -> set[str]:
@@ -95,6 +105,13 @@ def test_strict_dag_and_forbidden_imports():
             bad = all_imports & DRIVER_FORBIDDEN
             if bad:
                 violations.append(f"{rel} (driver): forbidden import {sorted(bad)}")
+
+        if subpkg == "tn":
+            bad = all_imports & TN_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (tn): forbidden import {sorted(bad)}")
+        elif "tn" in all_imports:
+            violations.append(f"{rel} (core): forbidden import of optional leaf package ['tn']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
 
