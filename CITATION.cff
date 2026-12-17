@@ -6,8 +6,8 @@ authors:
   - family-names: Lu
     given-names: Sirui
     affiliation: "Max-Planck-Institut für Quantenoptik and Munich Center for Quantum Science and Technology"
-repository-code: "https://github.com/LionSR/FlowNGS"
-url: "https://sirui-lu.com/FlowNGS/"
+repository-code: "https://github.com/LionSR/VarGaussX"
+url: "https://sirui-lu.com/VarGaussX/"
 license: Apache-2.0
 date-released: "2026-12-17"
 keywords:

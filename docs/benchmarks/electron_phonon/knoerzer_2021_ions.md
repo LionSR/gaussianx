@@ -3,7 +3,7 @@
 <div class="bench-meta" markdown="1">
 **Paper:** J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
 
-**VarGaussX modules:** `vargaussx.models.ions`, `vargaussx.gaussian.strings`, `vargaussx.gaussian.pfaffian`, `vargaussx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ions)
+**VarGaussX modules:** `vargaussx.models.ions`, `vargaussx.gaussian.strings`, `vargaussx.gaussian.pfaffian`, `vargaussx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/ions)
 </div>
 
 This benchmark reproduces the open 48-site trapped-ion spin–Holstein chain of Knörzer et al. (arXiv:2108.13730v2), where long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonon modes through a variational Lang–Firsov transformation $U_S = \exp(i\,p^T\lambda n)$ acting on Slater or paired Jordan–Wigner Gaussian states. Every Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ is evaluated directly by a single pivoted Parlett–Reid Pfaffian without dividing by $\langle P_{ij} \rangle$. The original arXiv PDF and source figures of arXiv:2108.13730v2 are external to this workspace, so the VarGaussX figures are displayed in single-pane layout with digitized published curves overlaid directly where available.

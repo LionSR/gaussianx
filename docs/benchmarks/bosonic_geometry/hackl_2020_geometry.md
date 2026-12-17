@@ -3,7 +3,7 @@
 <div class="bench-meta" markdown="1">
 **Paper:** L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 
-**VarGaussX modules:** `vargaussx.geometry.projection`, `vargaussx.geometry.phase`, `vargaussx.driver.evolution`, `vargaussx.observable.tangent`, `vargaussx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/geometry)
+**VarGaussX modules:** `vargaussx.geometry.projection`, `vargaussx.geometry.phase`, `vargaussx.driver.evolution`, `vargaussx.observable.tangent`, `vargaussx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/geometry)
 </div>
 
 This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-mode non-Kähler bosonic coherent submanifold, audits the equations against an independent 256-dimensional Fock-space implementation, and extends the verification to a 4D partially Kähler manifold and the Sec. IV.B–C excitation and linear-response formalism. All four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time`), conserved-quantity projections, and Berry-phase tracking are evaluated through the unified `vargaussx.geometry.project_flow` interface.

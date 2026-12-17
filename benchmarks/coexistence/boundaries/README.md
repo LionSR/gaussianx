@@ -100,7 +100,7 @@ Rerunning the cuts at $T=0.5$ and $0.863$ with the committed code reproduced eve
 
 ## Limits
 
-- One variational family: real, inversion-even, spin-balanced two-sublattice fields. No unrestricted real-space domains, incommensurate order or interface energy; see the [open real-space task](https://github.com/LionSR/FlowNGS/issues/23).
+- One variational family: real, inversion-even, spin-balanced two-sublattice fields. No unrestricted real-space domains, incommensurate order or interface energy; see the [open real-space task](https://github.com/LionSR/VarGaussX/issues/23).
 - "Lower-$f$ tracked root" selects between two continued families at each filling. Disconnected stationary families are not excluded.
 - The tangent is between a pure CDW and a uniform phase. A tangent that ends on a mixed-order state was not searched for.
 - The cuts stop at $g=5$ and $T=1.02$. Beyond that only the uniform root was followed.
