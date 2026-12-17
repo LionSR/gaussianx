@@ -18,6 +18,7 @@ from .terms import (
     factor_word,
     fermion_density_density_word,
     fermion_quadratic_word,
+    fermion_spin_exchange_word,
     local_spin_word,
     product_word,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "factor_word",
     "fermion_density_density_word",
     "fermion_quadratic_word",
+    "fermion_spin_exchange_word",
     "local_spin_word",
     "product_word",
     "terms",

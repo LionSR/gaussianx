@@ -477,9 +477,200 @@ def fit_entropy_profile(
     return C_hat, se_C, A_hat, B_hat, rmse
 
 
+# ---------------------------------------------------------------------------
+# Exact subsystem Rényi-2 purity & entropy for fermionic GaussianSum states
+# ---------------------------------------------------------------------------
+
+
+def _slater_block_overlaps(
+    orbitals: Array, a_idx: Array, b_idx: Array
+) -> tuple[Array, Array, Array]:
+    r"""Return `(A_ov, B_ov, S_ov)` of shapes `(M, M, K, K)`, `(M, M, K, K)`, `(M, M)` via BLAS-3 GEMMs.
+
+    For batched orthonormal orbital frames `orbitals` of shape `(M, N, K)`:
+    $A_{\beta\alpha} = U_{\beta, A}^\dagger U_{\alpha, A}$,
+    $B_{\beta\alpha} = U_{\beta, B}^\dagger U_{\alpha, B}$, and
+    $S_{\beta\alpha} = \det(A_{\beta\alpha} + B_{\beta\alpha}) = \langle \beta | \alpha \rangle$.
+    """
+    m, _, k = orbitals.shape
+    U_A = orbitals[:, a_idx, :]  # (M, N_A, K)
+    U_B = orbitals[:, b_idx, :]  # (M, N_B, K)
+    nA = U_A.shape[1]
+    nB = U_B.shape[1]
+
+    UA_f = U_A.transpose(1, 0, 2).reshape(nA, m * k)
+    UB_f = U_B.transpose(1, 0, 2).reshape(nB, m * k)
+    A_ov = (UA_f.conj().T @ UA_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    B_ov = (UB_f.conj().T @ UB_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    S_ov = jnp.ones((m, m), dtype=orbitals.dtype) if k == 0 else jnp.linalg.det(A_ov + B_ov)
+    return A_ov, B_ov, S_ov
+
+
+def _slater_swap_det_block(
+    A_ov: Array, B_ov: Array, alpha: Array, gamma: Array
+) -> Array:
+    r"""Evaluate $T_{\alpha\beta\gamma\delta}(A) = \det \begin{pmatrix} B_{\beta\alpha} & A_{\beta\gamma} \\ -A_{\delta\alpha} & B_{\delta\gamma} \end{pmatrix}$ for all $(\beta, \delta) \in \{0,\dots,M-1\}^2$."""
+    m = A_ov.shape[0]
+    k = A_ov.shape[2]
+    if k == 0:
+        return jnp.ones((m, m), dtype=A_ov.dtype)
+    B_ba = B_ov[:, alpha, :, :]  # (M, K, K) indexed by beta
+    A_bg = A_ov[:, gamma, :, :]  # (M, K, K) indexed by beta
+    A_da = A_ov[:, alpha, :, :]  # (M, K, K) indexed by delta
+    B_dg = B_ov[:, gamma, :, :]  # (M, K, K) indexed by delta
+
+    top = jnp.concatenate(
+        (
+            jnp.broadcast_to(B_ba[:, None, :, :], (m, m, k, k)),
+            jnp.broadcast_to(A_bg[:, None, :, :], (m, m, k, k)),
+        ),
+        axis=-1,
+    )
+    bot = jnp.concatenate(
+        (
+            jnp.broadcast_to(-A_da[None, :, :, :], (m, m, k, k)),
+            jnp.broadcast_to(B_dg[None, :, :, :], (m, m, k, k)),
+        ),
+        axis=-1,
+    )
+    M_mat = jnp.concatenate((top, bot), axis=-2)  # (M, M, 2K, 2K)
+    return jnp.linalg.det(M_mat)
+
+
+def gaussian_sum_renyi2_purity(
+    state,
+    subsystem_sites: Array | Sequence[int],
+) -> Array:
+    r"""Exact division-free subsystem Rényi-2 purity $\operatorname{Tr}(\rho_A^2)$ for fermionic `GaussianSum`.
+
+    Supports `GaussianSum[SlaterKet]`, `GaussianSum[SpinSlater]`, and single `SlaterKet` /
+    `SpinSlater` states without forming a Fock-space basis. Evaluates the exact two-copy
+    fermionic SWAP determinant identity (avoiding all $1 / G_{\alpha\beta}$ singularities
+    in Boutin & Bauer `2105.01088` Appendix B, so orthogonal branch pairs $S_{\alpha\beta} = 0$
+    are exact to machine precision):
+
+    $$
+    \operatorname{Tr}(\rho_A^2)
+    = \frac{1}{(c^\dagger S c)^2}
+      \sum_{\alpha,\beta,\gamma,\delta=1}^{M}
+      c_\alpha c_\beta^* c_\gamma c_\delta^* \,
+      T_{\alpha\beta\gamma\delta}(A),
+    \qquad
+    T_{\alpha\beta\gamma\delta}(A)
+    = \det\!\begin{pmatrix}
+        U_\beta^\dagger P_B U_\alpha & U_\beta^\dagger P_A U_\gamma \\
+        -U_\delta^\dagger P_A U_\alpha & U_\delta^\dagger P_B U_\gamma
+      \end{pmatrix},
+    $$
+
+    factorized across spin sectors as $T^{\mathrm{spin}} = T^\downarrow T^\uparrow$ for
+    `SpinSlater`, and accumulated via a memory-bounded `jax.lax.scan` over the
+    $M(M+1)/2$ symmetric $(\alpha \le \gamma)$ pairs ($O(M^2 K^2)$ peak memory).
+    """
+    from ..vqs.gaussian_sum import GaussianSum, SlaterKet
+    from ..vqs.slater import SpinSlater
+
+    if isinstance(state, (SlaterKet, SpinSlater)):
+        rdtype = jax.tree.leaves(state)[0].real.dtype
+        state = GaussianSum.from_branches(jnp.ones((1,), dtype=rdtype), [state])
+    if not isinstance(state, GaussianSum):
+        raise TypeError(
+            f"gaussian_sum_renyi2_purity expects GaussianSum[SlaterKet|SpinSlater] "
+            f"(or single SlaterKet/SpinSlater), got {type(state).__name__}."
+        )
+
+    br = state.branches
+    if isinstance(br, SlaterKet):
+        n_total = int(br.orbitals.shape[-2])
+        is_spin = False
+    elif isinstance(br, SpinSlater):
+        n_total = int(br.down.shape[-2])
+        is_spin = True
+    else:
+        raise TypeError(
+            f"gaussian_sum_renyi2_purity supports SlaterKet or SpinSlater branches, "
+            f"got {type(br).__name__}."
+        )
+
+    a_list = sorted({int(i) for i in np.asarray(subsystem_sites).ravel().tolist()})
+    if any(i < 0 or i >= n_total for i in a_list):
+        raise ValueError(
+            f"subsystem_sites entries must lie in [0, {n_total - 1}], got {a_list}."
+        )
+    a_set = set(a_list)
+    b_list = [i for i in range(n_total) if i not in a_set]
+    rdtype = state.coeffs.real.dtype
+    if len(a_list) == 0 or len(b_list) == 0:
+        return jnp.ones((), dtype=rdtype)
+
+    a_idx = jnp.asarray(a_list, dtype=jnp.int32)
+    b_idx = jnp.asarray(b_list, dtype=jnp.int32)
+    m = state.n_branches
+
+    if not is_spin:
+        A_ov, B_ov, S_ov = _slater_block_overlaps(br.orbitals, a_idx, b_idx)
+        A_dn = B_dn = A_up = B_up = None
+    else:
+        A_dn, B_dn, S_dn = _slater_block_overlaps(br.down, a_idx, b_idx)
+        A_up, B_up, S_up = _slater_block_overlaps(br.up, a_idx, b_idx)
+        S_ov = S_dn * S_up
+        A_ov = B_ov = None
+
+    dtype = jnp.result_type(state.coeffs, S_ov)
+    c = jnp.asarray(state.coeffs, dtype=dtype)
+    c_conj = c.conj()
+    # S_ov[beta, alpha] = <beta | alpha>
+    norm2 = jnp.real(jnp.vdot(c, S_ov @ c))
+    w_bd = jnp.outer(c_conj, c_conj)  # (M, M) indexed by (beta, delta)
+
+    # Enumerate unique (alpha <= gamma) pairs exploiting T_{a,b,g,d} = T_{g,d,a,b}.
+    tri_a, tri_g = np.triu_indices(m)
+    a_pairs = jnp.asarray(tri_a, dtype=jnp.int32)
+    g_pairs = jnp.asarray(tri_g, dtype=jnp.int32)
+    mult = jnp.asarray(np.where(tri_a == tri_g, 1.0, 2.0), dtype=rdtype)
+
+    def _scan_step(acc, pair_data):
+        alpha, gamma, factor = pair_data
+        if not is_spin:
+            T_bd = _slater_swap_det_block(A_ov, B_ov, alpha, gamma)
+        else:
+            T_dn = _slater_swap_det_block(A_dn, B_dn, alpha, gamma)
+            T_up = _slater_swap_det_block(A_up, B_up, alpha, gamma)
+            T_bd = T_dn * T_up
+        contrib = factor * c[alpha] * c[gamma] * jnp.sum(w_bd * T_bd)
+        return acc + jnp.real(contrib).astype(rdtype), None
+
+    num, _ = jax.lax.scan(
+        _scan_step, jnp.zeros((), dtype=rdtype), (a_pairs, g_pairs, mult)
+    )
+    tiny = jnp.asarray(1.0e-300 if rdtype == jnp.float64 else 1.0e-30, dtype=rdtype)
+    return num / jnp.maximum(norm2 * norm2, tiny)
+
+
+def gaussian_sum_renyi2_entropy(
+    state,
+    subsystem_sites: Array | Sequence[int],
+    *,
+    units: Literal["nats", "bits"] = "nats",
+) -> Array:
+    r"""Exact subsystem Rényi-2 entanglement entropy $S_2(A) = -\ln \operatorname{Tr}(\rho_A^2)$ for fermionic `GaussianSum`.
+
+    Defaults to **nats** (matching `NOTATION.md`), with optional `units="bits"`.
+    Works on `GaussianSum[SlaterKet]`, `GaussianSum[SpinSlater]`, and single `SlaterKet` /
+    `SpinSlater` states with zero Fock-basis construction and exact division-free handling
+    of orthogonal branch pairs ($S_{\alpha\beta} = 0$).
+    """
+    scale = _unit_scale(units)
+    purity = gaussian_sum_renyi2_purity(state, subsystem_sites)
+    tiny = jnp.finfo(purity.dtype).tiny
+    return -scale * jnp.log(jnp.maximum(purity, tiny))
+
+
 __all__ = [
     "eq6_entropy_model",
     "fit_entropy_profile",
+    "gaussian_sum_renyi2_entropy",
+    "gaussian_sum_renyi2_purity",
     "renyi2_entropy",
     "renyi2_mc",
     "renyi2_profile_mc",

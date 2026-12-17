@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import permutations as _itertools_permutations
+from itertools import product as _itertools_product
 import math
 from typing import Any
 
@@ -1183,6 +1185,284 @@ def _translation_inverse_perms(lattice: PeriodicLattice) -> np.ndarray:
     return inv_perm
 
 
+def _deduplicate_perms(perms_list: list[np.ndarray]) -> np.ndarray:
+    """Return unique permutation rows in order, keeping the identity row first if present."""
+    seen: set[tuple[int, ...]] = set()
+    unique: list[np.ndarray] = []
+    n = int(perms_list[0].shape[0])
+    ident = tuple(range(n))
+    for p in perms_list:
+        key = tuple(int(x) for x in p)
+        if key not in seen:
+            seen.add(key)
+            unique.append(np.asarray(p, dtype=np.int32))
+    # Place identity first if present
+    for idx, p in enumerate(unique):
+        if tuple(int(x) for x in p) == ident:
+            if idx != 0:
+                unique[0], unique[idx] = unique[idx], unique[0]
+            break
+    return np.stack(unique, axis=0)
+
+
+def translation_perms(lattice: PeriodicLattice) -> Array:
+    r"""Return the `(N, N)` translation inverse-permutation table for `lattice`.
+
+    Row `a` satisfies $(P_a v)_i = v_{\mathrm{perms}[a, i]}$ for lattice shift $\mathbf{r}_a$.
+    """
+    return jnp.asarray(_translation_inverse_perms(lattice), dtype=jnp.int32)
+
+
+def square_d4_perms(Lx: int, Ly: int, *, unique: bool = True) -> Array:
+    r"""Return point-group site inverse-permutations for a periodic $L_x \times L_y$ lattice.
+
+    Uses row-major site indexing `site(x, y) = (x % Lx) * Ly + (y % Ly)` matching
+    `PeriodicLattice.hypercube((Lx, Ly))` and `operator.Hubbard.square((Lx, Ly))`.
+
+    - When `Lx == Ly`: generates the full 8-element dihedral group $D_4$
+      ($E, C_4, C_2, C_4^3, \sigma_x, \sigma_y, \sigma_d, \sigma_{d'}$).
+    - When `Lx != Ly`: generates the 4-element rectangular point group $D_2$
+      ($E, C_2, \sigma_x, \sigma_y$).
+    - When `unique=True` (default), removes redundant permutations that act identically on
+      small periodic grids (e.g. $-x \equiv x \pmod 2$ when $L_x = 2$), keeping the identity
+      at row 0.
+    """
+    lx, ly = int(Lx), int(Ly)
+    if lx < 1 or ly < 1:
+        raise ValueError(f"Expected positive grid dimensions (Lx, Ly), got ({Lx}, {Ly}).")
+    n = lx * ly
+
+    def _make_inv_perm(fn) -> np.ndarray:
+        inv_p = np.empty(n, dtype=np.int32)
+        for x in range(lx):
+            for y in range(ly):
+                nx, ny = fn(x, y)
+                src = x * ly + y
+                dst = (nx % lx) * ly + (ny % ly)
+                inv_p[dst] = src
+        return inv_p
+
+    if lx == ly:
+        ops = [
+            lambda x, y: (x, y),
+            lambda x, y: (-y, x),
+            lambda x, y: (-x, -y),
+            lambda x, y: (y, -x),
+            lambda x, y: (-x, y),
+            lambda x, y: (x, -y),
+            lambda x, y: (y, x),
+            lambda x, y: (-y, -x),
+        ]
+    else:
+        ops = [
+            lambda x, y: (x, y),
+            lambda x, y: (-x, -y),
+            lambda x, y: (-x, y),
+            lambda x, y: (x, -y),
+        ]
+
+    raw = [_make_inv_perm(op) for op in ops]
+    arr = _deduplicate_perms(raw) if unique else np.stack(raw, axis=0)
+    return jnp.asarray(arr, dtype=jnp.int32)
+
+
+def _point_group_inverse_perms(lattice: PeriodicLattice) -> np.ndarray:
+    r"""Enumerate all exact orthogonal integer point-group inverse permutations of `lattice`."""
+    n = lattice.n_sites
+    d = lattice.dim
+    coords = np.asarray(lattice.coords, dtype=np.float64)
+    q_grid = np.asarray(lattice.q_grid, dtype=np.float64)
+    adj = np.asarray(lattice.adjacency_matrix(), dtype=np.float64)
+
+    # Precompute E[j, q] = exp(-i q · r_j) / sqrt(N); E @ E^\dagger = I_N.
+    E = np.exp(-1j * (coords @ q_grid.T)) / math.sqrt(n)  # (N, N)
+    E_H = E.conj().T  # (N, N)
+
+    pg_perms: list[np.ndarray] = [np.arange(n, dtype=np.int32)]
+    if d <= 3:
+        for perm in _itertools_permutations(range(d)):
+            for signs in _itertools_product((-1, 1), repeat=d):
+                R = np.zeros((d, d), dtype=np.float64)
+                for row_i, (col_j, sgn) in enumerate(zip(perm, signs, strict=True)):
+                    R[row_i, col_j] = float(sgn)
+                r_rot = coords @ R.T  # (N, d)
+                E_rot = np.exp(-1j * (r_rot @ q_grid.T)) / math.sqrt(n)
+                # Overlap M[j, i] = (1/N) sum_q exp(-i q · (R r_j - r_i))
+                M = (E_rot @ E_H).real
+                dst = np.argmax(M, axis=1)
+                scores = M[np.arange(n), dst]
+                if not np.all(scores > 1.0 - 1.0e-7):
+                    continue
+                if len(set(int(x) for x in dst)) != n:
+                    continue
+                inv_p = np.empty(n, dtype=np.int32)
+                inv_p[dst] = np.arange(n, dtype=np.int32)
+                # Verify exact lattice bond preservation P_R A P_R^T == A
+                if not np.allclose(adj[inv_p[:, None], inv_p[None, :]], adj, atol=1.0e-8):
+                    continue
+                pg_perms.append(inv_p)
+    return _deduplicate_perms(pg_perms)
+
+
+def space_group_perms(
+    lattice: PeriodicLattice,
+    *,
+    point_group: bool = True,
+) -> Array:
+    r"""Return the faithful space-group site inverse-permutation table `(Q, N)` for `lattice`.
+
+    Combines all $N$ lattice translations $T_{\mathbf{r}}$ with all exact lattice-preserving
+    point-group operations ($D_1$ in 1D, $D_4$/$D_2$ in 2D, $O_h$ subgroups in 3D, including
+    Betts-tilted supercells such as `tilted_8` and `tilted_10`). Set `point_group=False`
+    to return translations only.
+    """
+    trans = _translation_inverse_perms(lattice)
+    if not point_group:
+        return jnp.asarray(_deduplicate_perms(list(trans)), dtype=jnp.int32)
+    pg = _point_group_inverse_perms(lattice)
+    composed = [p[t] for t in trans for p in pg]
+    return jnp.asarray(_deduplicate_perms(composed), dtype=jnp.int32)
+
+
+def _apply_symmetry_perms(
+    ket: SlaterKet | SpinSlater | HFBKet | BosonKet,
+    perms: Array,
+    *,
+    spin_flip: bool = False,
+) -> Any:
+    r"""Apply site inverse-permutations `(Q, N)` and optional spin flip to a single Gaussian branch."""
+    p_arr = jnp.asarray(perms, dtype=jnp.int32)
+    if p_arr.ndim != 2:
+        raise ValueError(f"perms must have shape (Q, N), got {p_arr.shape}.")
+    q_count, n = int(p_arr.shape[0]), int(p_arr.shape[1])
+
+    if isinstance(ket, SpinSlater):
+        if ket.down.shape[-2] != n or ket.up.shape[-2] != n:
+            raise ValueError(
+                f"SpinSlater site counts ({ket.down.shape[-2]}, {ket.up.shape[-2]}) "
+                f"must match perms width N={n}."
+            )
+        dn_rot = jax.vmap(lambda idx: ket.down[idx, :])(p_arr)
+        up_rot = jax.vmap(lambda idx: ket.up[idx, :])(p_arr)
+        if not spin_flip:
+            return SpinSlater(down=dn_rot, up=up_rot)
+        if ket.down.shape[-1] != ket.up.shape[-1]:
+            raise ValueError(
+                f"spin_flip=True requires equal spin occupations K_dn == K_up, "
+                f"got ({ket.down.shape[-1]}, {ket.up.shape[-1]})."
+            )
+        return SpinSlater(
+            down=jnp.concatenate((dn_rot, up_rot), axis=0),
+            up=jnp.concatenate((up_rot, dn_rot), axis=0),
+        )
+
+    if isinstance(ket, SlaterKet):
+        if ket.n_modes == n:
+            if spin_flip:
+                raise ValueError(
+                    "spin_flip=True on SlaterKet requires 2*N spin-orbitals (got N)."
+                )
+            U_rot = jax.vmap(lambda idx: ket.orbitals[idx, :])(p_arr)
+            return SlaterKet(orbitals=U_rot)
+        if ket.n_modes == 2 * n:
+            idx_same = jnp.concatenate((p_arr, p_arr + n), axis=-1)
+            U_same = jax.vmap(lambda idx: ket.orbitals[idx, :])(idx_same)
+            if not spin_flip:
+                return SlaterKet(orbitals=U_same)
+            idx_flip = jnp.concatenate((p_arr + n, p_arr), axis=-1)
+            U_flip = jax.vmap(lambda idx: ket.orbitals[idx, :])(idx_flip)
+            return SlaterKet(orbitals=jnp.concatenate((U_same, U_flip), axis=0))
+        raise ValueError(
+            f"SlaterKet has {ket.n_modes} modes, expected N={n} or 2*N={2 * n}."
+        )
+
+    if isinstance(ket, HFBKet):
+        if spin_flip:
+            raise ValueError("spin_flip=True is not supported on HFBKet.")
+        if ket.n_modes != n:
+            raise ValueError(f"HFBKet has {ket.n_modes} modes, expected N={n}.")
+        U_rot = jax.vmap(lambda idx: ket.U[idx[:, None], idx[None, :]])(p_arr)
+        V_rot = jax.vmap(lambda idx: ket.V[idx[:, None], idx[None, :]])(p_arr)
+        return HFBKet(U=U_rot, V=V_rot)
+
+    if isinstance(ket, BosonKet):
+        if spin_flip:
+            raise ValueError("spin_flip=True is not supported on BosonKet.")
+        ref = _normalize_boson_ket(ket)
+        st = ref.state
+        if st.Delta_R.shape[-1] != 2 * n:
+            raise ValueError(
+                f"BosonKet has {st.Delta_R.shape[-1] // 2} modes, expected N={n}."
+            )
+        inv_2n = jnp.concatenate((p_arr, p_arr + n), axis=-1)
+        d_rot = jax.vmap(lambda idx: st.Delta_R[idx])(inv_2n)
+        phases = jnp.broadcast_to(ref.phase[None], (q_count,))
+        if isinstance(st, Coherent):
+            return BosonKet(state=Coherent(d_rot), phase=phases)
+        if isinstance(st, BosonGaussian):
+            g_rot = jax.vmap(lambda idx: st.Gamma_b[idx[:, None], idx[None, :]])(inv_2n)
+            return BosonKet(state=BosonGaussian(d_rot, g_rot), phase=phases)
+        raise TypeError(f"Unsupported BosonKet inner state {type(st).__name__}.")
+
+    raise TypeError(
+        f"Symmetry permutation projection expects SlaterKet, SpinSlater, HFBKet, or BosonKet, "
+        f"got {type(ket).__name__}."
+    )
+
+
+def _normalize_symmetry_weights(
+    perms: Array,
+    weights: Array | None,
+    *,
+    spin_flip: bool,
+    ref_dtype: jnp.dtype,
+) -> Array:
+    r"""Build normalized projector weights `(Q,)` or `(2*Q,)` for spatial permutations and optional spin flip."""
+    q = int(jnp.asarray(perms).shape[0])
+    if weights is None:
+        w = jnp.full((q,), 1.0 / float(q), dtype=ref_dtype)
+    else:
+        w = jnp.asarray(weights)
+        if w.shape != (q,):
+            raise ValueError(f"weights must have shape ({q},), got {w.shape}.")
+        w = w.astype(jnp.result_type(w, ref_dtype))
+    if spin_flip:
+        w = jnp.concatenate((0.5 * w, 0.5 * w), axis=0)
+    return w
+
+
+def project_symmetry(
+    ket: SlaterKet | SpinSlater | HFBKet | BosonKet,
+    perms: Array,
+    *,
+    weights: Array | None = None,
+    spin_flip: bool = False,
+) -> SymmetryProjectedState:
+    r"""Build exact $O(Q)$ symmetry projector $\hat{P}_G |\psi\rangle$ from site permutations `perms` and optional spin flip.
+
+    Parameters
+    ----------
+    ket : SlaterKet, SpinSlater, HFBKet, or BosonKet
+        Reference pure Gaussian ket.
+    perms : Array
+        Integer inverse-permutation table of shape `(Q, N)` (e.g. from `translation_perms`,
+        `square_d4_perms`, or `space_group_perms`).
+    weights : Array or None, optional
+        Optional real or complex character weights $\tilde{w}_q = \frac{1}{Q} \chi^*(g_q)$
+        of shape `(Q,)`. Defaults to uniform trivial-irrep weights $1 / Q$.
+    spin_flip : bool, optional
+        For `SpinSlater` (with $K_\downarrow = K_\uparrow$) or $2N$-mode `SlaterKet`,
+        composes spatial projection with the spin-singlet inversion projector
+        $(U_\downarrow, U_\uparrow) \leftrightarrow (U_\uparrow, U_\downarrow)$
+        representing $\frac{1}{2}(I + (-1)^K \hat{\mathcal{S}})$.
+    """
+    ref = _normalize_boson_ket(ket) if isinstance(ket, BosonKet) else ket
+    transformed = _apply_symmetry_perms(ref, perms, spin_flip=spin_flip)
+    ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(ref)))
+    w = _normalize_symmetry_weights(perms, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
+    return SymmetryProjectedState(reference=ref, transformed=transformed, weights=w)
+
+
 def project_translation(
     ket: SlaterKet | SpinSlater | HFBKet | BosonKet,
     lattice: PeriodicLattice,
@@ -1201,76 +1481,12 @@ def project_translation(
     if not (0 <= k_idx < N):
         raise ValueError(f"k_index must be in [0, {N - 1}], got {k_index}.")
 
-    inv_perm = jnp.asarray(_translation_inverse_perms(lattice), dtype=jnp.int32)  # (N, N)
+    inv_perm = translation_perms(lattice)
     # F_qr[k, a] = exp(-i k · r_a) / sqrt(N) -> exp(+i k · r_a) / N = conj(F_qr[k, a]) / sqrt(N).
     w_base = jnp.conj(lattice.F_qr[k_idx]) / math.sqrt(N)
-
-    if isinstance(ket, SlaterKet):
-        if ket.n_modes != N:
-            raise ValueError(f"SlaterKet has {ket.n_modes} modes, expected lattice.n_sites={N}.")
-        cdtype = jnp.result_type(ket.orbitals, jnp.complex64)
-        U_rot = jax.vmap(lambda idx: ket.orbitals[idx, :])(inv_perm)
-        return SymmetryProjectedState(
-            reference=ket,
-            transformed=SlaterKet(orbitals=U_rot),
-            weights=w_base.astype(cdtype),
-        )
-
-    if isinstance(ket, SpinSlater):
-        if ket.down.shape[-2] != N or ket.up.shape[-2] != N:
-            raise ValueError(
-                f"SpinSlater site counts ({ket.down.shape[-2]}, {ket.up.shape[-2]}) "
-                f"must match lattice.n_sites={N}."
-            )
-        cdtype = jnp.result_type(ket.down, ket.up, jnp.complex64)
-        dn_rot = jax.vmap(lambda idx: ket.down[idx, :])(inv_perm)
-        up_rot = jax.vmap(lambda idx: ket.up[idx, :])(inv_perm)
-        return SymmetryProjectedState(
-            reference=ket,
-            transformed=SpinSlater(down=dn_rot, up=up_rot),
-            weights=w_base.astype(cdtype),
-        )
-
-    if isinstance(ket, HFBKet):
-        if ket.n_modes != N:
-            raise ValueError(f"HFBKet has {ket.n_modes} modes, expected lattice.n_sites={N}.")
-        cdtype = jnp.result_type(ket.U, ket.V, jnp.complex64)
-        U_rot = jax.vmap(lambda idx: ket.U[idx[:, None], idx[None, :]])(inv_perm)
-        V_rot = jax.vmap(lambda idx: ket.V[idx[:, None], idx[None, :]])(inv_perm)
-        return SymmetryProjectedState(
-            reference=ket,
-            transformed=HFBKet(U=U_rot, V=V_rot),
-            weights=w_base.astype(cdtype),
-        )
-
-    if isinstance(ket, BosonKet):
-        ref = _normalize_boson_ket(ket)
-        st = ref.state
-        if st.Delta_R.shape[-1] != 2 * N:
-            raise ValueError(
-                f"BosonKet has {st.Delta_R.shape[-1] // 2} modes, expected lattice.n_sites={N}."
-            )
-        cdtype = jnp.result_type(st.Delta_R, jnp.complex64)
-        inv_2n = jnp.concatenate((inv_perm, inv_perm + N), axis=-1)  # (N, 2*N)
-        d_rot = jax.vmap(lambda idx: st.Delta_R[idx])(inv_2n)
-        phases = jnp.broadcast_to(ref.phase[None], (N,))
-        if isinstance(st, Coherent):
-            trans = BosonKet(state=Coherent(d_rot), phase=phases)
-        elif isinstance(st, BosonGaussian):
-            g_rot = jax.vmap(lambda idx: st.Gamma_b[idx[:, None], idx[None, :]])(inv_2n)
-            trans = BosonKet(state=BosonGaussian(d_rot, g_rot), phase=phases)
-        else:
-            raise TypeError(f"Unsupported BosonKet inner state {type(st).__name__}.")
-        return SymmetryProjectedState(
-            reference=ref,
-            transformed=trans,
-            weights=w_base.astype(cdtype),
-        )
-
-    raise TypeError(
-        f"project_translation expects SlaterKet, SpinSlater, HFBKet, or BosonKet, "
-        f"got {type(ket).__name__}."
-    )
+    ref = _normalize_boson_ket(ket) if isinstance(ket, BosonKet) else ket
+    cdtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(ref)), jnp.complex64)
+    return project_symmetry(ref, inv_perm, weights=w_base.astype(cdtype), spin_flip=False)
 
 
 __all__ = [
@@ -1282,6 +1498,10 @@ __all__ = [
     "branch_overlap",
     "gaussian_sum_tdvp_rhs",
     "project_parity",
+    "project_symmetry",
     "project_translation",
     "project_u1_number",
+    "space_group_perms",
+    "square_d4_perms",
+    "translation_perms",
 ]
