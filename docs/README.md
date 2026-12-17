@@ -42,7 +42,7 @@ gaussianx is a JAX library for deterministic Gaussian and non-Gaussian variation
 <div class="doc-card" markdown="1">
 <div class="doc-card-img" markdown="1">
 
-[![3D Bose polaron phase map and quasiparticle weight](assets/benchmarks/christianen_bose_polaron/repro_fig2_polaron_phase_map.webp)](benchmarks/polarons/christianen_bose_polaron.md)
+[![3D Bose polaron phase map and quasiparticle weight](assets/benchmarks/christianen_bose_polaron/repro_2108_fig6_lics_z.webp)](benchmarks/polarons/christianen_bose_polaron.md)
 
 </div>
 <div class="doc-card-body" markdown="1">
