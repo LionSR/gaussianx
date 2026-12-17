@@ -10,11 +10,12 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 
 | Layer | Packages | Permitted internal imports |
 |---|---|---|
-| Layer 0 (math engines) | `dynamics`, `geometry`, `group`, `lattice`, `quadrature`, `gaussian` | Standard library, JAX, NumPy, and Layer 0 siblings only. No imports from `vqs`, `transformations`, `operator`, `driver`, `observable`, or `models`. |
-| Layer 1 (variational states and pullbacks) | `_state`, `transformations`, `vqs` | Layer 0 and Layer 1 (`vqs` may import `transformations`; never `driver`, `observable`, or `models`). |
-| Layer 2 (operators and contractions) | `operator` | Layers 0–2 (`terms`, `contraction`, analytic Hamiltonians). |
-| Layer 3 (solvers, drivers, observables) | `solvers`, `minimizers`, `driver`, `observable`, `plotting` | Layers 0–3. `driver` must not import `observable` or `models`. |
-| Layer 4 (specialized models and workflows) | `models.*`, `experiment` | Layers 0–4. |
+| Layer 0 (math engines) | `dynamics`, `geometry` (including `manifolds`), `group`, `lattice`, `quadrature`, `gaussian` (including `canonical`, `fock_slater`) | Standard library, JAX, NumPy, and Layer 0 siblings only. No imports from `vqs`, `transformations`, `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`. |
+| Layer 1 (variational states and pullbacks) | `_state`, `transformations` (including `fock_unitary`), `vqs` (including `CanonicalSpinSlater`, `matter_backend`) | Layer 0 and Layer 1 (`vqs` may import `transformations`; never top-level imports of `operator`, `driver`, `fock`, `observable`, `models`, `tn`, or `ed`). |
+| Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
+| Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must not import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must not import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must not import `models`, `tn`, or `ed`. |
+| Layer 4 (specialized models and workflows) | `models.*` (including `models/ising.py`), `experiment/` | Layers 0–4. |
+| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[ed]` NetKet, `[quspin]` QuSpin) | Explicit import only; never imported by core `gaussianx`. `tn` must not import `driver`, `models`, `observable`, or `ed`; `ed` must not import `driver`, `observable`, `models`, or `tn`. |
 
 Directory roles:
 
@@ -64,7 +65,7 @@ Precision, devices, and existing dependencies:
 Smooth differentiation, compiled loops, and memory:
 
 - Avoid $1/(s_i - s_j)$ and $\sqrt{0}$ gradient singularities by using `geometry.tangent.safe_svd`, Daleckii–Krein `symmetric_function`, Golub–Pereyra masked solves, polynomial `z.real**2 + z.imag**2`, and $O(n^2)$-memory reverse-AD `gaussian.pfaffian.pf_and_adjugate`.
-- Write core minimizers and evolution loops (`minimizers.lbfgs`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` without Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
+- Write core minimizers and evolution loops (`minimizers.LBFGS`, `minimizers.RiemannianBB`, `minimizers.RiemannianArmijo`, `minimizers.RiemannianCG`, `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `models.qsk.optimize_chart_b`, `driver._loops`) with `jax.lax.while_loop` or `jax.lax.scan` without Python host-sync loops so callers can compose `jax.jit` and `jax.vmap`.
 - Manifold updates must preserve physical symmetries (particle–hole symmetry $\tau_x \Omega^* \tau_x = +\Omega$ and $G + \tau_x G^* \tau_x = I$ for paired fermions; symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$ via closed-form geodesic retractions for bosons) and guard Armijo steps with `isfinite` checks so floating-point rounding on GPUs cannot break variational bounds.
 - `solver.run(..., donate=True)` is opt-in for exclusively owned states. Never donate leaves shared with another live state or Hamiltonian. Real imaginary-time trajectories should remain real for real inputs and couplings; complex dynamics may promote. Use `benchmarks/methods/memory.py` to audit staging and transfers, noting that XLA compiler byte counts are not allocator peaks or vendor-library traces.
 - Inspect convergence flags returned by `observable.response.implicit_jvp(F, x, p, dp)`: a small linear residual does not bound derivative error near a singular root or phase transition.
@@ -103,11 +104,8 @@ uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx 
 .venv/bin/python -m pytest -q
 
 # 4. Documentation site build (mkdocstrings + gen_ref_pages + MathJax)
-uvx --from 'mkdocs>=1.6,<2' --with 'mkdocs-material>=9.5' \
-    --with 'mkdocstrings[python]>=0.27' --with 'mkdocs-gen-files>=0.5' \
-    --with 'mkdocs-literate-nav>=0.6' \
-    --with jax --with numpy --with equinox --with msgspec --with optimistix --with lineax --with optax \
-    mkdocs build -d /tmp/gaussianx-docs-check
+uv run --no-project --python 3.14 --with-editable '.[docs]' \
+    mkdocs build --strict -d /tmp/gaussianx-docs-check
 
 # 5. Optional: memory staging and donation check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
@@ -127,5 +125,5 @@ At the end of every major wave of new models or benchmarks, run a structured cle
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network adapters (such as a future `gaussianx[tn]` adapter) must remain optional extras with no top-level imports in the core package.
-- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for historical module paths and the pre-migration archive.
+- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with no top-level imports in the core package.
+- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver,minimizers,fock,experiment,tn,ed}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for the complete module table.

@@ -19,9 +19,9 @@ def main():
         L=8, J_perp=1.2, J_par=1.2, sigma_x_imp=sigma_x
     )
 
-    # 2. Pure-JAX Riemannian Cayley-BB solver via the unified GroundState driver
+    # 2. Pure-JAX Riemannian Barzilai-Borwein solver via the unified GroundState driver
     gs = ng.driver.GroundState(
-        H, seed, dt=0.25, method="cayley_bb", normal_only=False
+        H, seed, dt=0.25, solver="riemannian_bb"
     ).solve(tol=1e-9, max_steps=400)
     E0 = float(gs.state.expect(H))
     chi = H.spin_correlations(gs.state)
@@ -43,7 +43,7 @@ def main():
     print(f"GL4 quench (80 steps): |ΔE| = {drift:.2e}, max|Γ²-Γ| = {purity_err:.2e}")
     assert drift < 1e-10 and purity_err < 1e-8
 
-    # 4. Zero-boilerplate checkpointing with Equinox (template matches complex128 dtype)
+    # 4. Direct PyTree checkpointing with Equinox (template matches complex128 dtype)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "kondo_gs.eqx")
         eqx.tree_serialise_leaves(path, gs.state)

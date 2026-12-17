@@ -64,23 +64,43 @@ with jax.enable_x64():
     thermal = ng.driver.FreeEnergy(
         H, ng.vqs.BosonGaussian.thermal(2.0 * jnp.eye(8)), dt=0.05, T=0.5
     ).solve(tol=1e-9, max_steps=3000)
+
+    # Time-dependent Hamiltonian H(t) with non-autonomous RealTime
+    def H_drive(t):
+        return QuarticAnharmonicChain(omega=jnp.ones(4), lam=0.05 + 0.02 * jnp.sin(t))
+
+    _, energies = ng.driver.RealTime(H_drive, gs.state, dt=0.05, integrator="gl4").trajectory(
+        40, lambda st, t, op, _: st.expect(op), stride=10
+    )
+    print(f"E_gs = {float(gs.state.expect(H)):.6f}, E_drive(2.0) = {float(energies[-1]):.6f}")
 ```
 
 JAX computes the projected energy fields for `RealTime`, `ImaginaryTime`, `GroundState`, `FreeEnergy`, `observable.tangent.linearize`, and `observable.response.flow_susceptibility`. Supply an optional `fields(self, state)` method only when an analytic derivative avoids forming a large intermediate array.
 
-## Registering a non-Kähler manifold
+## Registering a custom variational manifold
 
-To run all four variational principles (`"lagrangian"`, `"mclachlan"`, `"kahlerized"`, `"imaginary_time"`), conserved-quantity projection, and Berry phase tracking on a new variational manifold, implement:
+Every subclass of `gaussianx._state.VariationalState` inherits the universal Layer-1 Riemannian manifold protocol with Euclidean defaults:
 
-- `tangent_geometry(self) -> gaussianx.geometry.TangentGeometry` returning `(g, omega)` with $2\langle V_\mu|V_\nu\rangle = g_{\mu\nu} + i\omega_{\mu\nu}$,
+- `retract(self)` and `retract_step(self, tangent, step)` (retracting an update onto the manifold, e.g., via `geometry.manifolds.retract_orthonormal`, `retract_hfb_uv`, or `retract_bloch`),
+- `riemannian_grad(self, euc_grad)` (mapping a JAX Wirtinger gradient to the tangent space $T_x\mathcal{M}$),
+- `tangent_inner(self, u, v)` (real Riemannian inner product on $T_x\mathcal{M}$),
+- `transport(self, tangent, to_state)` (vector transport between tangent spaces),
+- `project_tangent(self, euc_grad, *, real_time=False)` (projected flow tangent),
+- `perturb(self, key, scale=0.25)` (deterministic manifold-retracted perturbation).
+
+Overriding these methods makes a custom variational state compatible with `minimizers.minimize(...)`, `RiemannianBB`, `RiemannianArmijo`, `RiemannianCG`, `LBFGS`, `driver.GroundState(..., solver=...)`, and `driver.FreeEnergy(..., solver=...)`.
+
+To also support all four non-Kähler TDVP principles (`"lagrangian"`, `"mclachlan"`, `"kahlerized"`, `"imaginary_time"`), conserved-quantity projection, and Berry phase tracking, implement:
+
+- `tangent_geometry(self) -> gaussianx.geometry.TangentGeometry` returning the metric and symplectic form $(g, \omega)$ defined by $2\langle V_\mu|V_\nu\rangle = g_{\mu\nu} + i\omega_{\mu\nu}$,
 - `imaginary_force(self, H)` (required when `principle="mclachlan"`),
 - `berry_connection(self)` (required when `track_phase=True`).
 
 The manifold then supports `driver.RealTime(H, state, dt=..., principle="mclachlan", conserve=(H,), track_phase=True)`.
 
-## Verifying a new model with exact Fock ED (`gaussianx.fock`)
+## Verifying a new model with exact Fock ED (`gaussianx.fock` and `gaussianx.ed`)
 
-Before scaling to large system sizes, cross-check any `OperatorSum`, custom Hamiltonian, variational state, or non-Gaussian transformation on a small Hilbert space using the unified Layer-3 exact Fock engine `gaussianx.fock` (pure JAX + NumPy, zero optional dependencies):
+Before scaling to large system sizes, cross-check any `OperatorSum`, custom Hamiltonian, variational state, or non-Gaussian transformation on a small Hilbert space using the unified Layer-3 exact Fock engine `gaussianx.fock` (pure JAX and NumPy, zero optional dependencies):
 
 ```python
 import jax
@@ -104,4 +124,4 @@ with jax.enable_x64():
     assert float(jnp.real(ket.expect(H))) >= float(e_exact) - 1e-12
 ```
 
-`gaussianx.fock` provides canonical `FermionFock` (full $2^N$, fixed-$K$, and spin-factorized `(n_dn, n_up)` wrapping `SpinSectorSpace`), `BosonFock` (per-mode and graded total-excitation cutoff), `SpinFock` (spin-$S$, $\mathrm{SU}(d)$, and cluster charges), and `ProductSpace`, together with dense/matrix-free `compile_operator`, `to_fock` / `state_vector` / `density_matrix`, `apply_transformation`, Krylov/dense `ground_state` & `expm_step`, and exact fermionic `partial_trace`, `vn_entropy`, and `renyi2_entropy`.
+`gaussianx.fock` provides canonical `FermionFock` (full $2^N$, fixed-$K$, and spin-factorized `(n_dn, n_up)` wrapping `SpinSectorSpace`), `BosonFock` (per-mode and graded total-excitation cutoff), `SpinFock` (spin-$S$, $\mathrm{SU}(d)$, and cluster charges), and `ProductSpace`, together with dense/matrix-free `compile_operator`, `to_fock` / `state_vector` / `density_matrix`, `apply_transformation`, Krylov/dense `ground_state` and `expm_step`, and exact fermionic `partial_trace`, `vn_entropy`, and `renyi2_entropy`. For larger Hilbert spaces or explicit spatial and spin symmetry blocks (`kblock`, `pblock`, `zblock`), import the optional sparse-ED bridges in `gaussianx.ed` (`NetKetEDBackend` via `.[ed]` and `QuSpinEDBackend` via `.[quspin]`, both implementing `MatterBackend`).
