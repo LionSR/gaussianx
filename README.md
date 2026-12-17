@@ -140,7 +140,7 @@ For runnable notebooks on custom Hamiltonians, non-Kähler manifolds, Berry phas
 
 ## Architecture and package map
 
-Packages form a five-layer DAG checked by AST tests (see [Architecture](docs/user_guide/architecture.md)). Short public aliases (`ng.operator.Hubbard`, `ng.vqs.SpinSlater`, `ng.driver.GroundState`, `ng.minimizers.RiemannianBB`) point straight to the underlying modules.
+Packages form a five-layer DAG checked by AST tests (see [Architecture](docs/user_guide/architecture.md)).
 
 ![gaussianx five-layer dependency architecture](docs/assets/architecture/layers_dag.svg)
 
