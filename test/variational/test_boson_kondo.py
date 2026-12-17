@@ -23,48 +23,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import fock
 from gaussianx.gaussian import bosons
 from gaussianx.models import boson_kondo as bk
 from gaussianx.vqs import BosonGaussian, BosonKet
-
-
-def _expm_herm(H: np.ndarray, scale: complex = 1.0) -> np.ndarray:
-    w, V = np.linalg.eigh(0.5 * (H + H.conj().T))
-    return (V * np.exp(scale * w)[None, :]) @ V.conj().T
-
-
-def _kron_all(mats):
-    out = np.array([[1.0 + 0.0j]])
-    for m in mats:
-        out = np.kron(out, m)
-    return out
-
-
-def _total_number_fock_ops(n_modes: int, n_max: int):
-    """Exact bosonic annihilation/creation operators on the total-number subspace sum(n_k) <= n_max."""
-    states = []
-
-    def _gen(idx, rem, cur):
-        if idx == n_modes - 1:
-            for k in range(rem + 1):
-                states.append(cur + (k,))
-            return
-        for k in range(rem + 1):
-            _gen(idx + 1, rem - k, cur + (k,))
-
-    _gen(0, n_max, ())
-    index_of = {st: i for i, st in enumerate(states)}
-    dim = len(states)
-    b_ops = [np.zeros((dim, dim), dtype=np.complex128) for _ in range(n_modes)]
-    for col, st in enumerate(states):
-        for m in range(n_modes):
-            if st[m] > 0:
-                nxt = list(st)
-                nxt[m] -= 1
-                row = index_of[tuple(nxt)]
-                b_ops[m][row, col] = np.sqrt(st[m])
-    bd_ops = [op.conj().T for op in b_ops]
-    return b_ops, bd_ops
 
 
 def test_no_forbidden_imports():
@@ -94,8 +56,10 @@ def test_energy_and_fields_against_fock_ed_nb2_and_paper_eqs():
         nb = 2
         M = 2 * nb  # 4 bosonic modes: (up_0, up_1, dn_0, dn_1)
         # Total-number Fock basis sum(n) <= 10 has C(14, 4) = 1001 states and reaches n=10 per mode!
-        b_ops, bd_ops = _total_number_fock_ops(M, n_max=10)
-        dim_b = b_ops[0].shape[0]
+        sp_b = fock.BosonFock(M, 10, total_cutoff=True)
+        b_j, bd_j = sp_b.boson_ops()
+        b_ops, bd_ops = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
+        dim_b = sp_b.dim
         I_b = np.eye(dim_b, dtype=np.complex128)
 
         SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
@@ -148,17 +112,17 @@ def test_energy_and_fields_against_fock_ed_nb2_and_paper_eqs():
             return np.concatenate([out_up, out_dn])
 
         # Build a generic displaced + multi-mode-squeezed pure Gaussian state in Fock space
-        R_ops = [b_ops[k] + bd_ops[k] for k in range(M)] + [1j * (bd_ops[k] - b_ops[k]) for k in range(M)]
+        x_j, p_j = sp_b.quadrature_ops()
+        R_ops = [np.asarray(x) for x in x_j] + [np.asarray(x) for x in p_j]
         h_sq = rng.normal(scale=0.02, size=(2 * M, 2 * M))
         h_sq = 0.5 * (h_sq + h_sq.T)
         H_sq = sum(0.25 * h_sq[i, j] * (R_ops[i] @ R_ops[j]) for i in range(2 * M) for j in range(2 * M))
-        U_sq = _expm_herm(H_sq, -1j)
+        U_sq = np.asarray(fock.expm_herm(H_sq, -1j))
         d_target = rng.normal(scale=0.04, size=2 * M)
         sigma = np.block([[np.zeros((M, M)), np.eye(M)], [-np.eye(M), np.zeros((M, M))]])
         G_disp = sum(0.5 * (sigma @ d_target)[i] * R_ops[i] for i in range(2 * M))
-        U_d = _expm_herm(G_disp, 1j)
-        vac = np.zeros(dim_b, dtype=np.complex128)
-        vac[0] = 1.0
+        U_d = np.asarray(fock.expm_herm(G_disp, 1j))
+        vac = np.asarray(sp_b.vacuum())
         psi_G = U_d @ U_sq @ vac
         psi_G /= np.linalg.norm(psi_G)
 
@@ -401,8 +365,10 @@ def test_ground_state_imaginary_time_vs_fock_ed():
     """Verify `solve_ground_state` (`1905.09615` App. A) respects exact Fock variational bound."""
     with jax.enable_x64():
         # Single spatial mode (2 spin modes) x 1 spin-1/2 impurity in Fock space (N_tot <= 14)
-        b_ops, bd_ops = _total_number_fock_ops(2, n_max=14)
-        I_b = np.eye(b_ops[0].shape[0], dtype=np.complex128)
+        sp_b2 = fock.BosonFock(2, 14, total_cutoff=True)
+        b2_j, bd2_j = sp_b2.boson_ops()
+        b_ops, bd_ops = [np.asarray(x) for x in b2_j], [np.asarray(x) for x in bd2_j]
+        I_b = np.eye(sp_b2.dim, dtype=np.complex128)
         SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
         SY = np.array([[0, -1j], [1j, 0]], dtype=np.complex128)
         SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
@@ -425,7 +391,7 @@ def test_ground_state_imaginary_time_vs_fock_ed():
             + 0.5 * hz * np.kron(SZ, I_b)
         )
         # Project onto parity sector P = sigma_e^z exp(i pi N_up) = -1 (where |dn>_e |0,0> lives -> E = -hz/2!)
-        P_tot = np.kron(SZ, np.diag(np.exp(1j * np.pi * np.diag(bd_ops[0] @ b_ops[0]).real)))
+        P_tot = np.kron(SZ, np.asarray(sp_b2.parity_op((0,))))
         # Verify lowest eigenvalue in s = -1 sector is exact -hz/2 (vacuum!) and in s = +1 sector
         eigs_full, vecs_full = np.linalg.eigh(0.5 * (H_phys + H_phys.conj().T))
         p_vals = np.real(np.sum(vecs_full.conj() * (P_tot @ vecs_full), axis=0))

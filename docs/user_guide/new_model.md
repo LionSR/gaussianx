@@ -77,3 +77,31 @@ To run all four variational principles (`"lagrangian"`, `"mclachlan"`, `"kahleri
 - `berry_connection(self)` (required when `track_phase=True`).
 
 The manifold then supports `driver.RealTime(H, state, dt=..., principle="mclachlan", conserve=(H,), track_phase=True)`.
+
+## Verifying a new model with exact Fock ED (`gaussianx.fock`)
+
+Before scaling to large system sizes, cross-check any `OperatorSum`, custom Hamiltonian, variational state, or non-Gaussian transformation on a small Hilbert space using the unified Layer-3 exact Fock engine `gaussianx.fock` (pure JAX + NumPy, zero optional dependencies):
+
+```python
+import jax
+import jax.numpy as jnp
+import gaussianx as ng
+
+with jax.enable_x64():
+    lat = ng.lattice.PeriodicLattice.chain(4)
+    H = (
+        ng.operator.fermion_quadratic_word(lat.hopping_matrix(t=1.0))
+        + ng.operator.fermion_density_density_word(1.5 * lat.adjacency_matrix())
+    )
+    space = ng.fock.FermionFock(4, n_particles=2)  # fixed-N sector (dim = 6)
+
+    H_ed = ng.fock.compile_operator(H, space)
+    e_exact, psi_exact = ng.fock.ground_state(H_ed)
+
+    ket = ng.vqs.SlaterKet.fermi_sea(lat.hopping_matrix(t=1.0), n_occ=2)
+    psi_var = ng.fock.state_vector(ket, space)
+    assert float(jnp.abs(ket.expect(H) - ng.fock.expect(H_ed, psi_var))) < 1e-13
+    assert float(jnp.real(ket.expect(H))) >= float(e_exact) - 1e-12
+```
+
+`gaussianx.fock` provides canonical `FermionFock` (full $2^N$, fixed-$K$, and spin-factorized `(n_dn, n_up)` wrapping `SpinSectorSpace`), `BosonFock` (per-mode and graded total-excitation cutoff), `SpinFock` (spin-$S$, $\mathrm{SU}(d)$, and cluster charges), and `ProductSpace`, together with dense/matrix-free `compile_operator`, `to_fock` / `state_vector` / `density_matrix`, `apply_transformation`, Krylov/dense `ground_state` & `expm_step`, and exact fermionic `partial_trace`, `vn_entropy`, and `renyi2_entropy`.

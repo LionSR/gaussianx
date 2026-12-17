@@ -5,10 +5,12 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
+from gaussianx import fock
 from gaussianx.gaussian import boson_twist, bosons, fermions, wick
+from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.observable import tangent
-from gaussianx.operator import BosePolaronRecoil
-from gaussianx.operator.schwinger import Schwinger1D, _dense_fermion_ops, _expm_herm, su2_two_charge_dense_check
+from gaussianx.operator import BosePolaronRecoil, QuadraticFermion
+from gaussianx.operator.schwinger import Schwinger1D
 from gaussianx.transformations.displacement import WeylLangFirsov
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
 from gaussianx.transformations.parity import (
@@ -19,24 +21,17 @@ from gaussianx.transformations.parity import (
     combine_sector_free_energies,
 )
 from gaussianx.vqs import BosonGaussian, ExactKet, FermionGaussian, SpinSectorSpace
-from gaussianx.vqs.exact_sector import ngsed_effective_matvec, truncated_boson_012_hamiltonian
+from gaussianx.vqs.exact_sector import ngsed_effective_matvec
 
 
-def _build_ed_fermion_gaussian(Omega_f: np.ndarray, c, cd, *, pure_ground: bool, excite_qp: bool = False):
-    n = len(c)
-    dim = 1 << n
+def _build_ed_fermion_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure_ground: bool, excite_qp: bool = False):
+    n = sp.n_modes
     C_ops = c + cd
-    K = np.zeros((dim, dim), dtype=np.complex128)
-    for a in range(2 * n):
-        for b in range(2 * n):
-            if Omega_f[a, b] != 0:
-                K += 0.5 * Omega_f[a, b] * (C_ops[a].conj().T @ C_ops[b])
-    evals, evecs = np.linalg.eigh(0.5 * (K + K.conj().T))
     if not pure_ground:
-        w = np.exp(-(evals - evals[0]))
-        w /= np.sum(w)
-        rho = (evecs * w) @ evecs.conj().T
+        rho = np.asarray(fock.density_matrix(FermionGaussian.thermal(jnp.asarray(Omega_f)), sp))
     else:
+        K = np.asarray(fock.to_dense(QuadraticFermion(jnp.asarray(Omega_f)), sp))
+        _, evecs = np.linalg.eigh(0.5 * (K + K.conj().T))
         psi = evecs[:, 1 if excite_qp else 0]
         rho = np.outer(psi, psi.conj())
     Gamma_f = np.zeros((2 * n, 2 * n), dtype=np.complex128)
@@ -57,7 +52,9 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
     I2 = np.eye(2, dtype=np.complex128)
 
-    c, cd = _dense_fermion_ops(n_modes)
+    sp_f = fock.FermionFock(n_modes)
+    c_j, cd_j = sp_f.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
     c_dn, cd_dn = c[:L], cd[:L]
     c_up, cd_up = c[L:], cd[L:]
     n_dn = [cd_dn[j] @ c_dn[j] for j in range(L)]
@@ -91,7 +88,7 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
         + 0.5 * np.kron(SZ, Sz_b)
         - 0.5 * h_z * np.kron(SZ, I_b)
     )
-    P_sc = 0.5 * (1 + 1j) * _expm_herm(N_up - N_dn, 0.5j * np.pi) + 0.5 * (1 - 1j) * _expm_herm(N_up - N_dn, -0.5j * np.pi)
+    P_sc = 0.5 * (1 + 1j) * np.asarray(fock.expm_herm(N_up - N_dn, 0.5j * np.pi)) + 0.5 * (1 - 1j) * np.asarray(fock.expm_herm(N_up - N_dn, -0.5j * np.pi))
     H_plus_sc = (H_bath + H_pair) + 0.5 * Sx_b + P_sc @ (-0.5j * Sy_b + 0.5 * Sz_b - 0.5 * h_z * I_b)
     H_minus_sc = (H_bath + H_pair) - 0.5 * Sx_b + P_sc @ (-0.5j * Sy_b - 0.5 * Sz_b + 0.5 * h_z * I_b)
 
@@ -112,7 +109,7 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     D_sp = 0.5 * (B - B.T)
     Omega_f = np.block([[H_sp, D_sp], [D_sp.conj().T, -H_sp.T]])
 
-    P_18 = _expm_herm(N_up, 1j * np.pi)
+    P_18 = np.asarray(fock.expm_herm(N_up, 1j * np.pi))
     H_plus_18 = H_bath + 0.5 * Sx_b + P_18 @ (-0.5j * Sy_b + 0.5 * Sz_b - 0.5 * h_z * I_b)
 
     u18 = SpinParityDecoupling(sector_sign=1.0, mode="spin_up")
@@ -127,7 +124,7 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
         return e18, e25
 
     for label, pure_flag, exc_flag in [("pure_even", True, False), ("pure_odd", True, True), ("thermal", False, False)]:
-        rho, Gf = _build_ed_fermion_gaussian(Omega_f, c, cd, pure_ground=pure_flag, excite_qp=exc_flag)
+        rho, Gf = _build_ed_fermion_gaussian(Omega_f, sp_f, c, cd, pure_ground=pure_flag, excite_qp=exc_flag)
         e18, e25 = _eval_kondo_both(jnp.asarray(Gf))
         # 1801 spin_up (Delta_sc = 0)
         np.testing.assert_allclose(e18, np.trace(rho @ H_plus_18).real, rtol=1e-12, atol=1e-12, err_msg=f"1801 {label}")
@@ -182,12 +179,12 @@ def test_bosonic_partial_parity_and_anderson_smooth_jvp():
     #    AND displaced squeezed thermal state vs truncated Fock-space ED!
     nb = 2
     n_cut = 28
-    a1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.complex128)), 1)
-    I_c = np.eye(n_cut, dtype=np.complex128)
-    b = [np.kron(a1, I_c), np.kron(I_c, a1)]
-    bd = [op.conj().T for op in b]
-    R_ops = [b[k] + bd[k] for k in range(nb)] + [1j * (bd[k] - b[k]) for k in range(nb)]
-    P_ed = _expm_herm(bd[0] @ b[0], 1j * np.pi)
+    sp_b = fock.BosonFock(nb, n_cut)
+    b_j, bd_j = sp_b.boson_ops()
+    b, bd = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
+    x_j, p_j = sp_b.quadrature_ops()
+    R_ops = [np.asarray(x) for x in x_j] + [np.asarray(x) for x in p_j]
+    P_ed = np.asarray(sp_b.parity_op((0,)))
 
     # (a) Thermal displaced + two-mode-squeezed state
     Omega_b = np.array([[3.2, 0.45, 0.25, -0.20], [0.45, 2.9, -0.15, 0.30], [0.25, -0.15, 3.0, 0.35], [-0.20, 0.30, 0.35, 3.3]])
@@ -255,12 +252,14 @@ def test_bosonic_partial_parity_and_anderson_smooth_jvp():
 
     # 2. Anderson U_A (1904.00932): exact operator decoupling & SMOOTH jax.jvp at theta_f = 0 (NO sqrt(sin) NaN!)
     n_modes = 6
-    c, cd = _dense_fermion_ops(n_modes)
+    sp_a = fock.FermionFock(n_modes)
+    c_j, cd_j = sp_a.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
     rng = np.random.default_rng(14)
     A = rng.normal(size=(n_modes, n_modes)) + 1j * rng.normal(size=(n_modes, n_modes))
     B = rng.normal(size=(n_modes, n_modes)) + 1j * rng.normal(size=(n_modes, n_modes))
     Omega_f = np.block([[0.5 * (A + A.conj().T), 0.5 * (B - B.T)], [0.5 * (B - B.T).conj().T, -0.5 * (A + A.conj().T).T]])
-    rho_a, Gf_a = _build_ed_fermion_gaussian(Omega_f, c, cd, pure_ground=False)
+    rho_a, Gf_a = _build_ed_fermion_gaussian(Omega_f, sp_a, c, cd, pure_ground=False)
     bath_up = (2, 3)
 
     def eval_at_theta(theta_val):
@@ -289,9 +288,12 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
     q_ext = jnp.array([0.0, 1.0, 0.0, -1.0])
 
     # 1. Exact explicit gauge-link + matter Kogut–Susskind check WITH nonzero boundary flux E_0 = 0.7!
-    c, cd = _dense_fermion_ops(N)
+    sp_sw = fock.FermionFock(N)
+    c_j, cd_j = sp_sw.fermion_ops()
+    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
+    occ_sw = np.asarray(sp_sw.occupations)
     n_ops = [cd[j] @ c[j] for j in range(N)]
-    dim_m = 1 << N
+    dim_m = sp_sw.dim
     I_m = np.eye(dim_m, dtype=np.complex128)
     Q_ops = [n_ops[j] + (float(q_ext[j]) - 0.5 * (1 - (-1) ** (j + 1))) * I_m for j in range(N)]
 
@@ -299,7 +301,7 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
     phys_states = []
     phys_links = []
     for s in range(dim_m):
-        qs = [((s >> j) & 1) - 0.5 * (1 - (-1) ** (j + 1)) + float(q_ext[j]) for j in range(N)]
+        qs = [float(occ_sw[s, j]) - 0.5 * (1 - (-1) ** (j + 1)) + float(q_ext[j]) for j in range(N)]
         if abs(sum(qs)) < 1e-12:
             phys_states.append(s)
             phys_links.append(E0 + np.cumsum(qs[:-1]))
@@ -309,7 +311,7 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
     # Explicit KS matrix on physical subspace with E_l = E0 + sum_{j<=l} Q_j:
     H_ks = np.zeros((n_phys, n_phys), dtype=np.complex128)
     for col, (s, ls) in enumerate(zip(phys_states, phys_links)):
-        H_ks[col, col] += sum(mass * ((-1) ** (j + 1)) * ((s >> j) & 1) for j in range(N))
+        H_ks[col, col] += sum(mass * ((-1) ** (j + 1)) * float(occ_sw[s, j]) for j in range(N))
         H_ks[col, col] += 0.5 * (g_val**2) * float(np.sum(ls * ls))
         for j in range(N - 1):
             for op in (cd[j] @ c[j + 1], cd[j + 1] @ c[j]):
@@ -318,14 +320,15 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
                         H_ks[row, col] += eps * op[s_new, s]
 
     H_obc_op = Schwinger1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), E0=jnp.asarray(E0), q_ext=q_ext, kernel="obc")
-    H_obc_mat = H_obc_op.to_dense_matrix()
+    H_obc_mat = np.asarray(fock.to_dense(H_obc_op, sp_sw))
     np.testing.assert_allclose(H_obc_mat[sub], H_ks, atol=1e-12)
 
     # Real-time electric flux <E_l(t)> match vs explicit gauge-link ED!
+    # Néel state |1, 0, 1, 0> (modes 0 and 2 occupied = 0b1010 in canonical MSB)
     psi0 = np.zeros(n_phys, dtype=np.complex128)
-    psi0[phys_states.index(0b0101)] = 1.0
-    psi_t_ks = _expm_herm(H_ks, -1j * 1.2) @ psi0
-    psi_t_obc = _expm_herm(H_obc_mat[sub], -1j * 1.2) @ psi0
+    psi0[phys_states.index(0b1010)] = 1.0
+    psi_t_ks = np.asarray(fock.expm_herm(H_ks, -1j * 1.2)) @ psi0
+    psi_t_obc = np.asarray(fock.expm_herm(H_obc_mat[sub], -1j * 1.2)) @ psi0
     for link in range(N - 1):
         E_ks = np.array([ls[link] for ls in phys_links])
         E_elim = (E0 * I_m + sum(Q_ops[j] for j in range(link + 1)))[sub]
@@ -345,13 +348,13 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
     A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
     B = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
     Omega_f = np.block([[0.5 * (A + A.conj().T), 0.5 * (B - B.T)], [0.5 * (B - B.T).conj().T, -0.5 * (A + A.conj().T).T]])
-    rho_g, Gf_g = _build_ed_fermion_gaussian(Omega_f, c, cd, pure_ground=False)
+    rho_g, Gf_g = _build_ed_fermion_gaussian(Omega_f, sp_sw, c, cd, pure_ground=False)
     st_f = FermionGaussian(jnp.asarray(Gf_g))
     # Paired thermal Gaussian has <Q_tot^2> > 0, so obc and neutral_sym genuinely differ while BOTH match dense trace!
     e_obc_g = H_obc_op.energy(st_f)
     e_sym_g = H_sym_op.energy(st_f)
     np.testing.assert_allclose(e_obc_g, np.trace(rho_g @ H_obc_mat).real, rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(e_sym_g, np.trace(rho_g @ H_sym_op.to_dense_matrix()).real, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(e_sym_g, np.trace(rho_g @ np.asarray(fock.to_dense(H_sym_op, sp_sw))).real, rtol=1e-12, atol=1e-12)
     flux_g = H_obc_op.electric_flux(st_f)
     for link in range(N - 1):
         E_op_full = E0 * I_m + sum(Q_ops[j] for j in range(link + 1))
@@ -420,7 +423,7 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     np.testing.assert_allclose(overlap_gs, 1.0, atol=1e-11)
 
     dt = 0.75
-    psi_t_ed = _expm_herm(H_dense, -1j * dt) @ np.asarray(ket0.psi).ravel()
+    psi_t_ed = np.asarray(fock.expm_step(H_dense, ket0.psi.ravel(), dt, imag=True))
     np.testing.assert_allclose(np.asarray(ket_t.psi).ravel(), psi_t_ed, rtol=1e-11, atol=1e-11)
 
     # Smoothness of WeylLangFirsov at W_x = W_p = 0 under jax.grad:
@@ -484,12 +487,13 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
 
     # Independent check against coupled electron-phonon Fock ED (4 electronic states x 18 boson Fock levels)!
     n_fock = 18
-    b_op = np.diag(np.sqrt(np.arange(1, n_fock, dtype=np.complex128)), 1)
-    bd_op = b_op.conj().T
+    sp_b1 = fock.BosonFock(1, n_fock)
+    (b_j,), (bd_j,) = sp_b1.boson_ops()
+    b_op, bd_op = np.asarray(b_j), np.asarray(bd_j)
     D_diag = np.diag([1.0, 0.0, 0.0, -1.0])  # LL, LR, RL, RR
     H_ep = omega_ph * np.kron(np.eye(4), bd_op @ b_op) + g_ph * np.kron(D_diag, b_op + bd_op)
-    psi_ep0 = np.kron(np.full(4, 0.5, dtype=np.complex128), np.eye(n_fock, dtype=np.complex128)[0])
-    psi_ep_T = _expm_herm(H_ep, -1j * T_orb) @ psi_ep0
+    psi_ep0 = np.kron(np.full(4, 0.5, dtype=np.complex128), np.asarray(sp_b1.vacuum()))
+    psi_ep_T = np.asarray(fock.expm_step(H_ep, psi_ep0, T_orb, imag=True))
     psi_ep_mat = psi_ep_T.reshape(4, n_fock)
     # Phonon must return to vacuum (norm in n=0 is 1!):
     np.testing.assert_allclose(np.linalg.norm(psi_ep_mat[:, 0]), 1.0, atol=1e-10)
@@ -509,7 +513,8 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     lin_bp = tangent.linearize(H_bp, vac_g)
     modes_g = lin_bp.modes()
 
-    H_012, _ = truncated_boson_012_hamiltonian(omega_m, V_1b, W_rec)
+    sp_012 = fock.BosonFock(M_modes, 2, total_cutoff=True)
+    H_012 = np.asarray(fock.to_dense(H_bp, sp_012))
     eigs_012, evecs_012 = np.linalg.eigh(H_012)
     # H_0 has 1 zero eigenvalue (|0>); H_1 (+) H_2 has M + M(M+1)/2 = 3 + 6 = 9 positive eigenvalues!
     np.testing.assert_allclose(modes_g.frequencies, eigs_012[1:], rtol=1e-12, atol=1e-12)

@@ -69,9 +69,17 @@ from jax import Array
 import numpy as np
 
 from .._compat import replace
-from .. import driver, dynamics, lattice, minimizers
+from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
-from ..operator.schwinger import _dense_fermion_ops
+from ..operator.terms import (
+    OperatorSum,
+    OperatorWord,
+    bose_fermi_density_word,
+    boson_linear_word,
+    boson_quadratic_word,
+    factor_word,
+    fermion_quadratic_word,
+)
 from ..transformations.parity import AndersonParity
 from ..vqs import BosonGaussian, FermionGaussian
 from ..vqs._base import _EnergyState, fermion_field
@@ -1371,77 +1379,125 @@ def exact_anderson_holstein_fock_ed(
         raise ValueError("Dense Fock ED is intended for small systems L_lead <= 2.")
     v_right = V_L if V_R is None else V_R
     L = 2 * L_lead
-    n_full = 2 + 2 * L  # (d_dn, d_up, c_{0..L-1,dn}, c_{0..L-1,up})
-    cf, cfd = _dense_fermion_ops(n_full)
-    d_dn, dd_dn, d_up, dd_up = cf[0], cfd[0], cf[1], cfd[1]
-    c_dn, cd_dn = cf[2 : 2 + L], cfd[2 : 2 + L]
-    c_up, cd_up = cf[2 + L :], cfd[2 + L :]
-    dim_f = 1 << n_full
+    n_sites = 1 + L  # site 0 = impurity d; 1..L_lead = left lead; 1+L_lead..L = right lead
+    n_full = 2 * n_sites  # canonical down-then-up: (d_dn, c_dn..., d_up, c_up...)
 
-    # Build fermion number operators
-    n_d_dn = dd_dn @ d_dn
-    n_d_up = dd_up @ d_up
-    n_d_op = n_d_up + n_d_dn
-    docc_op = n_d_up @ n_d_dn
-    mz_op = n_d_up - n_d_dn
-    N_L_op = sum(cd_dn[j] @ c_dn[j] + cd_up[j] @ c_up[j] for j in range(L_lead))
-    N_R_op = sum(cd_dn[j] @ c_dn[j] + cd_up[j] @ c_up[j] for j in range(L_lead, L))
-    N_up_op = n_d_up + sum(cd_up[j] @ c_up[j] for j in range(L))
-    N_dn_op = n_d_dn + sum(cd_dn[j] @ c_dn[j] for j in range(L))
+    # Build spin-resolved one-body hopping matrices (site 0 = d, 1..L = bath)
+    h_dn = np.zeros((n_sites, n_sites), dtype=np.float64)
+    h_up = np.zeros((n_sites, n_sites), dtype=np.float64)
+    h_dn[0, 0] = eps_d + hz
+    h_up[0, 0] = eps_d - hz
+    for j in range(1, 1 + L_lead):
+        h_dn[j, j] = -mu_L
+        h_up[j, j] = -mu_L
+    for j in range(1 + L_lead, n_sites):
+        h_dn[j, j] = -mu_R
+        h_up[j, j] = -mu_R
+    for j in range(1, L_lead):
+        h_dn[j, j + 1] = h_dn[j + 1, j] = -t_0
+        h_up[j, j + 1] = h_up[j + 1, j] = -t_0
+    for j in range(1 + L_lead, n_sites - 1):
+        h_dn[j, j + 1] = h_dn[j + 1, j] = -t_0
+        h_up[j, j + 1] = h_up[j + 1, j] = -t_0
+    j_L_site, j_R_site = L_lead, 1 + L_lead
+    h_dn[0, j_L_site] = h_dn[j_L_site, 0] = V_L
+    h_up[0, j_L_site] = h_up[j_L_site, 0] = V_L
+    h_dn[0, j_R_site] = h_dn[j_R_site, 0] = v_right
+    h_up[0, j_R_site] = h_up[j_R_site, 0] = v_right
 
-    j_L, j_R = L_lead - 1, L_lead
-    H_f = (
-        eps_d * n_d_op
-        + U * docc_op
-        - hz * mz_op
-        - mu_L * N_L_op
-        - mu_R * N_R_op
-        + V_L * (cd_dn[j_L] @ d_dn + dd_dn @ c_dn[j_L] + cd_up[j_L] @ d_up + dd_up @ c_up[j_L])
-        + v_right * (cd_dn[j_R] @ d_dn + dd_dn @ c_dn[j_R] + cd_up[j_R] @ d_up + dd_up @ c_up[j_R])
+    h_full = np.block([[h_dn, np.zeros_like(h_dn)], [np.zeros_like(h_dn), h_up]])
+    u_vec = np.zeros((n_sites,), dtype=np.float64)
+    u_vec[0] = U
+    H_f_sum = OperatorSum(
+        (
+            fermion_quadratic_word(jnp.asarray(h_full), kind="fermion_hopping", sector="fermion"),
+            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=jnp.asarray(u_vec)),
+        ),
+        constant=0.0,
+        sector="fermion",
     )
-    for j in range(L_lead - 1):
-        H_f -= t_0 * (cd_dn[j] @ c_dn[j + 1] + cd_dn[j + 1] @ c_dn[j])
-        H_f -= t_0 * (cd_up[j] @ c_up[j + 1] + cd_up[j + 1] @ c_up[j])
-    for j in range(L_lead, L - 1):
-        H_f -= t_0 * (cd_dn[j] @ c_dn[j + 1] + cd_dn[j + 1] @ c_dn[j])
-        H_f -= t_0 * (cd_up[j] @ c_up[j + 1] + cd_up[j + 1] @ c_up[j])
 
-    # Optionally project fermion space onto fixed (N_up, N_dn) sector
-    if sector_N_up is not None or sector_N_dn is not None:
-        nup_diag = np.rint(np.real(np.diag(N_up_op))).astype(int)
-        ndn_diag = np.rint(np.real(np.diag(N_dn_op))).astype(int)
-        mask = np.ones(dim_f, dtype=bool)
-        if sector_N_up is not None:
-            mask &= nup_diag == sector_N_up
-        if sector_N_dn is not None:
-            mask &= ndn_diag == sector_N_dn
-        idx = np.nonzero(mask)[0]
-        H_f = H_f[np.ix_(idx, idx)]
-        n_d_op = n_d_op[np.ix_(idx, idx)]
-        docc_op = docc_op[np.ix_(idx, idx)]
-        mz_op = mz_op[np.ix_(idx, idx)]
-        N_L_op = N_L_op[np.ix_(idx, idx)]
-        N_R_op = N_R_op[np.ix_(idx, idx)]
-        dim_f = len(idx)
+    # Select canonical FermionFock sector (direct SpinSectorSpace when both spin counts are fixed)
+    b_space = fock.BosonFock(1, n_ph_max)
+    if sector_N_dn is not None and sector_N_up is not None:
+        f_space = fock.FermionFock(n_full, (int(sector_N_dn), int(sector_N_up)))
+        occ_f = np.asarray(f_space.occupations, dtype=np.float64)
+        H_f = np.asarray(fock.to_dense(H_f_sum, f_space), dtype=np.complex128)
+        prod_space = fock.ProductSpace((f_space, b_space))
+        use_prod_compiler = True
+    else:
+        f_full = fock.FermionFock(n_full, spinful=True)
+        occ_all = np.asarray(f_full.occupations, dtype=np.float64)
+        H_f_all = np.asarray(fock.to_dense(H_f_sum, f_full), dtype=np.complex128)
+        if sector_N_up is None and sector_N_dn is None:
+            f_space = f_full
+            occ_f = occ_all
+            H_f = H_f_all
+            prod_space = fock.ProductSpace((f_space, b_space))
+            use_prod_compiler = True
+        else:
+            ndn_diag = np.rint(np.sum(occ_all[:, :n_sites], axis=1)).astype(int)
+            nup_diag = np.rint(np.sum(occ_all[:, n_sites:], axis=1)).astype(int)
+            mask = np.ones(f_full.dim, dtype=bool)
+            if sector_N_up is not None:
+                mask &= nup_diag == int(sector_N_up)
+            if sector_N_dn is not None:
+                mask &= ndn_diag == int(sector_N_dn)
+            idx = np.nonzero(mask)[0]
+            occ_f = occ_all[idx]
+            H_f = H_f_all[np.ix_(idx, idx)]
+            prod_space = None
+            use_prod_compiler = False
 
-    I_f = np.eye(dim_f, dtype=np.complex128)
-    b_mat = np.diag(np.sqrt(np.arange(1, n_ph_max, dtype=np.float64)), 1).astype(np.complex128)
-    bd_mat = b_mat.conj().T
-    x_mat = bd_mat + b_mat
-    p_mat = 1j * (bd_mat - b_mat)
-    nb_mat = bd_mat @ b_mat
-    I_ph = np.eye(n_ph_max, dtype=np.complex128)
+    dim_f = int(occ_f.shape[0])
+    n_d_dn_diag = occ_f[:, 0]
+    n_d_up_diag = occ_f[:, n_sites]
+    n_d_diag_f = n_d_up_diag + n_d_dn_diag
+    docc_diag_f = n_d_up_diag * n_d_dn_diag
+    mz_diag_f = n_d_up_diag - n_d_dn_diag
+    NL_diag_f = np.sum(occ_f[:, 1 : 1 + L_lead] + occ_f[:, n_sites + 1 : n_sites + 1 + L_lead], axis=1)
+    NR_diag_f = np.sum(occ_f[:, 1 + L_lead : n_sites] + occ_f[:, n_sites + 1 + L_lead :], axis=1)
 
-    H0 = (
-        np.kron(H_f, I_ph)
-        + np.kron(I_f, omega_b * nb_mat)
-        + g * np.kron(n_0 * I_f - n_d_op, x_mat)
-    )
-    evals, evecs = np.linalg.eigh(0.5 * (H0 + H0.conj().T))
-    psi = evecs[:, 0]
+    _, _, x_ops, p_ops = b_space.single_mode_ops(dtype=jnp.complex128)
+    x_mat = np.asarray(x_ops, dtype=np.complex128)
+    p_mat = np.asarray(p_ops, dtype=np.complex128)
+    nb_diag = np.asarray(b_space.occupations[:, 0], dtype=np.float64)
+    wb_nb_diag = omega_b * nb_diag
 
-    # Operators in tensor space (avoid building full Kronecker products for fast matvecs)
-    def _exp_f(op_f: np.ndarray, ket: np.ndarray) -> float:
+    if use_prod_compiler and prod_space is not None:
+        G_ep = np.zeros((1, n_sites), dtype=np.float64)
+        G_ep[0, 0] = -g
+        H0_sum = (
+            factor_word(0, H_f_sum, sector=prod_space.sector)
+            + factor_word(
+                1,
+                boson_quadratic_word(jnp.asarray([[omega_b]]), kind="boson_hopping")
+                + boson_linear_word(jnp.asarray([g * n_0, 0.0]), kind="boson_quadrature_linear"),
+                sector=prod_space.sector,
+            )
+            + bose_fermi_density_word(jnp.asarray(G_ep))
+        )
+        H0_op = fock.compile_operator(H0_sum, prod_space, mode="auto")
+        E0_j, psi_j = fock.ground_state(H0_op)
+        E0 = float(E0_j)
+        psi = np.asarray(psi_j, dtype=np.complex128)
+    else:
+        I_f = np.eye(dim_f, dtype=np.complex128)
+        I_ph = np.eye(n_ph_max, dtype=np.complex128)
+        H0 = (
+            np.kron(H_f, I_ph)
+            + np.kron(I_f, np.diag(wb_nb_diag))
+            + g * np.kron(np.diag(n_0 - n_d_diag_f), x_mat)
+        )
+        E0_j, psi_j = fock.ground_state(jnp.asarray(H0))
+        E0 = float(E0_j)
+        psi = np.asarray(psi_j, dtype=np.complex128)
+
+    def _exp_f_diag(diag_f: np.ndarray, ket: np.ndarray) -> float:
+        p_f = np.sum(np.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
+        return float(np.dot(p_f, diag_f))
+
+    def _exp_f_mat(op_f: np.ndarray, ket: np.ndarray) -> float:
         M = ket.reshape(dim_f, n_ph_max)
         return float(np.real(np.vdot(M, op_f @ M)))
 
@@ -1450,19 +1506,18 @@ def exact_anderson_holstein_fock_ed(
         return float(np.real(np.vdot(M, M @ op_b.T)))
 
     if n_steps <= 0:
-        E0 = float(evals[0])
-        nd0 = _exp_f(n_d_op, psi)
-        NL0 = _exp_f(N_L_op, psi)
-        NR0 = _exp_f(N_R_op, psi)
+        nd0 = _exp_f_diag(n_d_diag_f, psi)
+        NL0 = _exp_f_diag(NL_diag_f, psi)
+        NR0 = _exp_f_diag(NR_diag_f, psi)
         return FockEDResult(
             t=None,
             energy=jnp.asarray(E0),
             n_d=jnp.asarray(nd0),
-            docc=jnp.asarray(_exp_f(docc_op, psi)),
-            m_z=jnp.asarray(_exp_f(mz_op, psi)),
+            docc=jnp.asarray(_exp_f_diag(docc_diag_f, psi)),
+            m_z=jnp.asarray(_exp_f_diag(mz_diag_f, psi)),
             x=jnp.asarray(_exp_b(x_mat, psi)),
             p=jnp.asarray(_exp_b(p_mat, psi)),
-            n_b=jnp.asarray(_exp_b(nb_mat, psi)),
+            n_b=jnp.asarray(float(np.dot(np.sum(np.abs(psi.reshape(dim_f, n_ph_max)) ** 2, axis=0), nb_diag))),
             I_L=None,
             I_R=None,
             Q_L=None,
@@ -1472,14 +1527,10 @@ def exact_anderson_holstein_fock_ed(
             N_tot=jnp.asarray(nd0 + NL0 + NR0),
         )
 
-    # Exact current operators I_L = -i [H, N_L], I_R = +i [H, N_R] (only H_f enters!)
-    IL_op_f = -1j * (H_f @ N_L_op - N_L_op @ H_f)
-    IR_op_f = +1j * (H_f @ N_R_op - N_R_op @ H_f)
-    n_d_diag_f = np.real(np.diag(n_d_op))
-    Q_f = n_0 - n_d_diag_f  # n_d_op is diagonal in occupation basis!
-    NL_diag_f = np.real(np.diag(N_L_op))
-    NR_diag_f = np.real(np.diag(N_R_op))
-    wb_nb_diag = omega_b * np.arange(n_ph_max, dtype=np.float64)
+    # Exact current operators I_L = -i [H, N_L], I_R = +i [H, N_R] (only H_f enters)
+    IL_op_f = -1j * (H_f * NL_diag_f[None, :] - NL_diag_f[:, None] * H_f)
+    IR_op_f = +1j * (H_f * NR_diag_f[None, :] - NR_diag_f[:, None] * H_f)
+    Q_f = n_0 - n_d_diag_f
 
     def _apply_H(ket: np.ndarray, vb: float) -> np.ndarray:
         M = ket.reshape(dim_f, n_ph_max)
@@ -1511,16 +1562,16 @@ def exact_anderson_holstein_fock_ed(
         vb = _vb(tv)
         t_arr[idx_s] = tv
         E_arr[idx_s] = float(np.real(np.vdot(ket, _apply_H(ket, vb))))
-        nd_arr[idx_s] = _exp_f(n_d_op, ket)
-        docc_arr[idx_s] = _exp_f(docc_op, ket)
-        mz_arr[idx_s] = _exp_f(mz_op, ket)
+        nd_arr[idx_s] = _exp_f_diag(n_d_diag_f, ket)
+        docc_arr[idx_s] = _exp_f_diag(docc_diag_f, ket)
+        mz_arr[idx_s] = _exp_f_diag(mz_diag_f, ket)
         x_arr[idx_s] = _exp_b(x_mat, ket)
         p_arr[idx_s] = _exp_b(p_mat, ket)
-        nb_arr[idx_s] = _exp_b(nb_mat, ket)
-        IL_arr[idx_s] = _exp_f(IL_op_f, ket)
-        IR_arr[idx_s] = _exp_f(IR_op_f, ket)
-        NL_arr[idx_s] = _exp_f(N_L_op, ket)
-        NR_arr[idx_s] = _exp_f(N_R_op, ket)
+        nb_arr[idx_s] = float(np.dot(np.sum(np.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=0), nb_diag))
+        IL_arr[idx_s] = _exp_f_mat(IL_op_f, ket)
+        IR_arr[idx_s] = _exp_f_mat(IR_op_f, ket)
+        NL_arr[idx_s] = _exp_f_diag(NL_diag_f, ket)
+        NR_arr[idx_s] = _exp_f_diag(NR_diag_f, ket)
 
     def _schrodinger_rhs(ket: np.ndarray, tv: float) -> np.ndarray:
         return -1j * _apply_H(ket, _vb(tv))

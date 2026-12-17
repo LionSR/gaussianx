@@ -23,6 +23,7 @@ import numpy as np
 from numpy.testing import assert_allclose
 
 import gaussianx as ng
+from gaussianx import fock
 from gaussianx.operator import (
     BoseHubbard,
     Harmonic,
@@ -37,108 +38,20 @@ from gaussianx.vqs.gaussian_sum import (
 )
 
 
-# ---------------------------------------------------------------------------
-# Pure-NumPy exact Fock-space ED helpers
-# ---------------------------------------------------------------------------
-
-
-def _coherent_fock_1mode(alpha: complex, n_max: int) -> np.ndarray:
-    n = np.arange(n_max, dtype=np.float64)
-    lsf = 0.5 * np.array([math.lgamma(k + 1.0) for k in range(n_max)])
-    return np.exp(-0.5 * abs(alpha) ** 2 - lsf) * (alpha**n)
-
-
-def _coherent_fock_2mode(alpha: np.ndarray, n_max: int) -> np.ndarray:
-    return np.kron(_coherent_fock_1mode(alpha[0], n_max), _coherent_fock_1mode(alpha[1], n_max))
-
-
-def _gsum_coherent_to_fock_1mode(state: GaussianSum, n_max: int, *, normalize: bool = True) -> np.ndarray:
-    st = state.branches.state if isinstance(state.branches, BosonKet) else state.branches
-    phases = (
-        np.asarray(state.branches.phase, dtype=np.float64)
-        if isinstance(state.branches, BosonKet)
-        else np.zeros(state.n_branches, dtype=np.float64)
-    )
-    coeffs = np.asarray(state.coeffs, dtype=np.complex128)
-    dR = np.asarray(st.Delta_R, dtype=np.float64)
-    psi = np.zeros(n_max, dtype=np.complex128)
-    for a in range(state.n_branches):
-        al = 0.5 * (dR[a, 0] + 1j * dR[a, 1])
-        psi = psi + coeffs[a] * np.exp(1j * phases[a]) * _coherent_fock_1mode(al, n_max)
-    return psi / np.linalg.norm(psi) if normalize else psi
-
-
-def _gsum_coherent_to_fock_2mode(state: GaussianSum, n_max: int) -> np.ndarray:
-    st = state.branches.state if isinstance(state.branches, BosonKet) else state.branches
-    phases = (
-        np.asarray(state.branches.phase, dtype=np.float64)
-        if isinstance(state.branches, BosonKet)
-        else np.zeros(state.n_branches, dtype=np.float64)
-    )
-    coeffs = np.asarray(state.coeffs, dtype=np.complex128)
-    dR = np.asarray(st.Delta_R, dtype=np.float64)
-    psi = np.zeros(n_max * n_max, dtype=np.complex128)
-    for a in range(state.n_branches):
-        al = 0.5 * (dR[a, :2] + 1j * dR[a, 2:])
-        psi = psi + coeffs[a] * np.exp(1j * phases[a]) * _coherent_fock_2mode(al, n_max)
-    return psi / np.linalg.norm(psi)
-
-
-def _boson_squeezed_fock_2mode(Delta_R: np.ndarray, Gamma_b: np.ndarray, phase: float, n_max: int) -> np.ndarray:
-    """Project pure 2-mode bosonic Gaussian wavefunction in `overlap.py` gauge onto Fock basis."""
-    q, p = np.split(np.asarray(Delta_R, dtype=np.float64), 2)
-    X = 0.5 * (Gamma_b[:2, :2] + Gamma_b[:2, :2].T)
-    Y = Gamma_b[:2, 2:]
-    X_inv = np.linalg.inv(X)
-    K = 0.5 * (X_inv @ Y + (X_inv @ Y).T)
-    width = X_inv - 1j * K
-
-    y, w = np.polynomial.hermite.hermgauss(64)
-    x = np.sqrt(2.0) * y
-    phi = np.zeros((n_max, len(y)), dtype=np.float64)
-    phi[0] = (2.0 * np.pi) ** (-0.25) * np.exp(-0.5 * y**2)
-    if n_max > 1:
-        phi[1] = x * phi[0]
-    for n in range(1, n_max - 1):
-        phi[n + 1] = (x * phi[n] - np.sqrt(n) * phi[n - 1]) / np.sqrt(n + 1)
-
-    grid = np.stack(np.meshgrid(x, x, indexing="ij"), axis=-1)
-    z = grid - q
-    exponent = -0.25 * np.einsum("abi,ij,abj->ab", z, width, z) + 0.5j * np.einsum(
-        "abi,i->ab", grid - 0.5 * q, p
-    )
-    psi_x = np.linalg.det(2.0 * np.pi * X) ** (-0.25) * np.exp(exponent + 1j * phase)
-    w_x = np.sqrt(2.0) * w * np.exp(y**2)
-    phi_w = phi * w_x[None, :]
-    return (phi_w @ psi_x @ phi_w.T).reshape(-1)
-
-
-def _gsum_squeezed_to_fock_2mode(state: GaussianSum, n_max: int) -> np.ndarray:
-    st = state.branches.state if isinstance(state.branches, BosonKet) else state.branches
-    phases = (
-        np.asarray(state.branches.phase, dtype=np.float64)
-        if isinstance(state.branches, BosonKet)
-        else np.zeros(state.n_branches, dtype=np.float64)
-    )
-    coeffs = np.asarray(state.coeffs, dtype=np.complex128)
-    dR = np.asarray(st.Delta_R, dtype=np.float64)
-    Gb = np.asarray(st.Gamma_b, dtype=np.float64)
-    psi = np.zeros(n_max * n_max, dtype=np.complex128)
-    for a in range(state.n_branches):
-        psi = psi + coeffs[a] * _boson_squeezed_fock_2mode(dR[a], Gb[a], float(phases[a]), n_max)
-    return psi / np.linalg.norm(psi)
+def _coherent_state_1mode(alpha: complex) -> Coherent:
+    return Coherent(jnp.array([2.0 * alpha.real, 2.0 * alpha.imag], dtype=jnp.float64))
 
 
 def _kerr_ed(omega: float, K: float, alpha0: complex, times: np.ndarray, n_max: int = 30):
-    n = np.arange(n_max, dtype=np.float64)
+    sp = fock.BosonFock(1, n_max)
+    n = np.asarray(sp.occupations[:, 0], dtype=np.float64)
     E_n = omega * n + 0.5 * K * n * (n - 1.0)
-    psi0 = _coherent_fock_1mode(alpha0, n_max)
+    psi0 = np.asarray(fock.state_vector(_coherent_state_1mode(alpha0), sp))
     psi_t = psi0[None, :] * np.exp(-1j * times[:, None] * E_n[None, :])
-    b = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
-    x_op = b + b.conj().T
-    n_op = np.diag(n).astype(np.complex128)
+    (x_j,), _ = sp.quadrature_ops()
+    x_op = np.asarray(x_j)
     x_t = np.real(np.einsum("ti,ij,tj->t", psi_t.conj(), x_op, psi_t))
-    n_t = np.real(np.einsum("ti,ij,tj->t", psi_t.conj(), n_op, psi_t))
+    n_t = np.real(np.sum(np.abs(psi_t) ** 2 * n[None, :], axis=1))
     return psi_t, x_t, n_t
 
 
@@ -275,9 +188,10 @@ def test_bosonic_gaussian_sum_driver_contracts():
         end_geom = ng.driver.RealTime(
             H_harm, st_coh, dt=0.02, principle="lagrangian", track_phase=True, integrator="gl4"
         ).run(25)
-        psi_auto = _gsum_coherent_to_fock_1mode(end_auto, 25, normalize=False)
-        psi_geom = np.exp(1j * float(end_geom.phase)) * _gsum_coherent_to_fock_1mode(
-            end_geom.state, 25, normalize=False
+        sp_25 = fock.BosonFock(1, 25)
+        psi_auto = np.asarray(fock.state_vector(end_auto, sp_25, normalize=False))
+        psi_geom = np.exp(1j * float(end_geom.phase)) * np.asarray(
+            fock.state_vector(end_geom.state, sp_25, normalize=False)
         )
         # Physical rays match to < 1e-9 (and global Schrödinger phase matches!)
         assert abs(np.vdot(psi_auto, psi_geom) / (np.linalg.norm(psi_auto) * np.linalg.norm(psi_geom))) > 1.0 - 1e-12
@@ -329,11 +243,13 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
         assert n2_c3_drift < 1e-13, f"Coherent harmonic GL4 n2_drift={n2_c3_drift}"
 
         # Compare exact wavefunction (including global phase e^{-i E0_shift T}!)
+        sp_30 = fock.BosonFock(1, 30)
         alphas3_exact = alphas3 * np.exp(-1j * omega * T_c)
         c3_exact = np.asarray(st_c3.coeffs) * np.exp(-1j * E0_shift * T_c)
-        psi_tdvp = _gsum_coherent_to_fock_1mode(fin_c3, 30, normalize=False)
+        psi_tdvp = np.asarray(fock.state_vector(fin_c3, sp_30, normalize=False))
         psi_exact = sum(
-            c3_exact[a] * _coherent_fock_1mode(alphas3_exact[a], 30) for a in range(3)
+            c3_exact[a] * np.asarray(fock.state_vector(_coherent_state_1mode(alphas3_exact[a]), sp_30))
+            for a in range(3)
         )
         assert float(np.linalg.norm(psi_tdvp - psi_exact)) < 1e-6
 
@@ -346,7 +262,7 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
             n_steps_c,
             integrator="gl4",
         )
-        psi_tdvp0 = _gsum_coherent_to_fock_1mode(fin_c3_exact, 30, normalize=False)
+        psi_tdvp0 = np.asarray(fock.state_vector(fin_c3_exact, sp_30, normalize=False))
         assert float(np.linalg.norm(psi_tdvp0 - psi_exact)) < 1e-8
 
 
@@ -397,9 +313,10 @@ def test_harmonic_oscillator_squeezed_cat_exact_evolution_and_gl4_conservation()
             ng.driver.RealTime(H_2m, k, dt=dt_sq, integrator="gl4").run(n_steps_sq) for k in sq_kets
         ]
         st_ref = GaussianSum.from_branches(st_sq.coeffs, ref_kets)
-        psi_sq_tdvp = _gsum_squeezed_to_fock_2mode(fin_sq, n_max=14)
-        psi_sq_ref = _gsum_squeezed_to_fock_2mode(st_ref, n_max=14)
-        fid_sq = float(abs(np.vdot(psi_sq_ref, psi_sq_tdvp)) ** 2)
+        sp_sq = fock.BosonFock(2, 14)
+        psi_sq_tdvp = fock.state_vector(fin_sq, sp_sq, normalize=True)
+        psi_sq_ref = fock.state_vector(st_ref, sp_sq, normalize=True)
+        fid_sq = float(fock.fidelity(psi_sq_ref, psi_sq_tdvp))
         assert fid_sq > 1.0 - 1e-10, f"Squeezed 2-mode harmonic fidelity={fid_sq}"
 
 
@@ -439,18 +356,14 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
         t_1 = np.arange(n_int_1 + 1) * (dt_1 * stride_1)
         psi_ed_1, x_ed_1, _ = _kerr_ed(omega, K_kerr, alpha0, t_1, n_max=30)
         max_dx_1 = float(np.max(np.abs(np.asarray(x_1) - x_ed_1)))
+        sp_30 = fock.BosonFock(1, 30)
         states_1_np = jax.device_get(states_1)
         fids_1 = [
             float(
-                abs(
-                    np.vdot(
-                        psi_ed_1[i],
-                        _gsum_coherent_to_fock_1mode(
-                            jax.tree.map(lambda a, k=i: a[k], states_1_np), n_max=30
-                        ),
-                    )
+                fock.fidelity(
+                    psi_ed_1[i],
+                    fock.state_vector(jax.tree.map(lambda a, k=i: a[k], states_1_np), sp_30, normalize=True),
                 )
-                ** 2
             )
             for i in range(len(t_1))
         ]
@@ -474,15 +387,10 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
         states_6_np = jax.device_get(states_6)
         fids_6 = [
             float(
-                abs(
-                    np.vdot(
-                        psi_ed[i],
-                        _gsum_coherent_to_fock_1mode(
-                            jax.tree.map(lambda a, k=i: a[k], states_6_np), n_max=30
-                        ),
-                    )
+                fock.fidelity(
+                    psi_ed[i],
+                    fock.state_vector(jax.tree.map(lambda a, k=i: a[k], states_6_np), sp_30, normalize=True),
                 )
-                ** 2
             )
             for i in range(len(times))
         ]
@@ -508,19 +416,14 @@ def _bh_dimer_setup(T: float = 5.0, dt: float = 0.01, stride: int = 20):
     N1_op = boson_quadratic_word(jnp.array([[0.0, 0.0], [0.0, 1.0]]), kind="boson_hopping")
 
     n_max = 12
-    b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
-    bd1 = b1.conj().T
-    I1 = np.eye(n_max, dtype=np.complex128)
-    b0, b1_op = np.kron(b1, I1), np.kron(I1, b1)
-    bd0, bd1_op = np.kron(bd1, I1), np.kron(I1, bd1)
-    n0_ed, n1_ed = bd0 @ b0, bd1_op @ b1_op
-    H_ed = -J_hop * (bd0 @ b1_op + bd1_op @ b0) + 0.5 * U_int * (
-        bd0 @ bd0 @ b0 @ b0 + bd1_op @ bd1_op @ b1_op @ b1_op
-    )
-    evals_ed, evecs_ed = np.linalg.eigh(H_ed)
+    sp_bh = fock.BosonFock(2, n_max)
+    H_ed = fock.compile_operator(H_bh, sp_bh)
+    evals_ed_j, evecs_ed_j = fock.eigh(H_ed)
+    evals_ed, evecs_ed = np.asarray(evals_ed_j), np.asarray(evecs_ed_j)
 
     alpha0 = np.array([1.2 + 0.0j, 0.0 + 0.0j], dtype=np.complex128)
-    psi0_ed = _coherent_fock_2mode(alpha0, n_max)
+    dR0 = jnp.array([2.0 * alpha0[0].real, 2.0 * alpha0[1].real, 2.0 * alpha0[0].imag, 2.0 * alpha0[1].imag])
+    psi0_ed = np.asarray(fock.state_vector(Coherent(dR0), sp_bh))
     assert abs(1.0 - np.linalg.norm(psi0_ed)) < 1e-7
 
     n_intervals = int(round(T / (dt * stride)))
@@ -528,14 +431,16 @@ def _bh_dimer_setup(T: float = 5.0, dt: float = 0.01, stride: int = 20):
     times = np.arange(n_intervals + 1) * (dt * stride)
     c_ed = evecs_ed.conj().T @ psi0_ed
     psi_ed = (evecs_ed @ (c_ed[:, None] * np.exp(-1j * evals_ed[:, None] * times[None, :]))).T
-    z_ed = np.real(np.einsum("ti,ij,tj->t", psi_ed.conj(), n0_ed - n1_ed, psi_ed))
-    return H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed
+    occ_bh = np.asarray(sp_bh.occupations)
+    z_diag = occ_bh[:, 0] - occ_bh[:, 1]
+    z_ed = np.real(np.sum(np.abs(psi_ed) ** 2 * z_diag[None, :], axis=1))
+    return H_bh, N0_op, N1_op, alpha0, sp_bh, dt, stride, n_steps, psi_ed, z_ed
 
 
 def test_bose_hubbard_dimer_coherent_vs_fock_ed():
     """Bose–Hubbard dimer M=6 coherent AD-TDVP captures tunneling collapse missed by M=1."""
     with jax.enable_x64():
-        H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup()
+        H_bh, N0_op, N1_op, alpha0, sp_bh, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup()
 
         def obs_bh(s, H, _):
             return (s.expect(H), s.expect(N0_op) - s.expect(N1_op), s.expect(N0_op) + s.expect(N1_op), s.norm_squared(), s)
@@ -546,7 +451,7 @@ def test_bose_hubbard_dimer_coherent_vs_fock_ed():
         )
         max_dz_1 = float(np.max(np.abs(np.asarray(z_1) - z_ed)))
         fid_1_fin = float(
-            abs(np.vdot(psi_ed[-1], _gsum_coherent_to_fock_2mode(jax.tree.map(lambda a: a[-1], states_1), n_max))) ** 2
+            fock.fidelity(psi_ed[-1], fock.state_vector(jax.tree.map(lambda a: a[-1], states_1), sp_bh, normalize=True))
         )
         assert float(jnp.max(jnp.abs(E_1 - E_1[0]))) < 1e-10
         assert max_dz_1 > 0.8
@@ -560,7 +465,7 @@ def test_bose_hubbard_dimer_coherent_vs_fock_ed():
         n2_6_drift = float(jnp.max(jnp.abs(n2_6 - 1.0)))
         max_dz_6 = float(np.max(np.abs(np.asarray(z_6) - z_ed)))
         fid_6_fin = float(
-            abs(np.vdot(psi_ed[-1], _gsum_coherent_to_fock_2mode(jax.tree.map(lambda a: a[-1], states_6), n_max))) ** 2
+            fock.fidelity(psi_ed[-1], fock.state_vector(jax.tree.map(lambda a: a[-1], states_6), sp_bh, normalize=True))
         )
         assert E_6_drift < 1e-5, f"BH M=6 coherent E_drift={E_6_drift}"
         assert n2_6_drift < 1e-5, f"BH M=6 coherent n2_drift={n2_6_drift}"
@@ -572,7 +477,7 @@ def test_bose_hubbard_dimer_coherent_vs_fock_ed():
 def test_bose_hubbard_dimer_squeezed_vs_fock_ed():
     """Bose–Hubbard dimer M=4 squeezed AD-TDVP preserves exact symplectic purity and tracks ED."""
     with jax.enable_x64():
-        H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup(
+        H_bh, N0_op, N1_op, alpha0, sp_bh, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup(
             T=4.0, dt=0.0125, stride=20
         )
 
@@ -594,13 +499,10 @@ def test_bose_hubbard_dimer_squeezed_vs_fock_ed():
         max_pur_sq4 = float(jnp.max(pur_sq4))
         max_dz_sq4 = float(np.max(np.abs(np.asarray(z_sq4) - z_ed)))
         fid_sq4_fin = float(
-            abs(
-                np.vdot(
-                    psi_ed[-1],
-                    _gsum_squeezed_to_fock_2mode(jax.tree.map(lambda a: a[-1], states_sq4), n_max),
-                )
+            fock.fidelity(
+                psi_ed[-1],
+                fock.state_vector(jax.tree.map(lambda a: a[-1], states_sq4), sp_bh, normalize=True),
             )
-            ** 2
         )
         assert E_sq4_drift < 1e-5, f"BH M=4 squeezed E_drift={E_sq4_drift}"
         assert float(jnp.max(jnp.abs(n2_sq4 - 1.0))) < 1e-5
