@@ -1,4 +1,4 @@
-name: FlowNGS
+name: VarGaussX
 on:
   pull_request:
   push:
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       JAX_PLATFORMS: cpu
       OMP_NUM_THREADS: "1"
@@ -23,13 +23,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            src/flowngs
+            src/vargaussx
             test
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv venv --python 3.14
       # The bare wheel must import without the optional backends.
       - run: uv pip install .
-      - run: .venv/bin/python -c 'import flowngs, flowngs.solvers, flowngs.minimizers'
+      - run: .venv/bin/python -c 'import vargaussx, vargaussx.solvers, vargaussx.minimizers'
       - run: uv pip install '.[test]' pytest-xdist
-      - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/flowngs test
+      - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/vargaussx test
       - run: .venv/bin/python -m pytest -n auto -q --tb=short

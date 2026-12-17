@@ -22,15 +22,15 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-import flowngs as ng
-from flowngs.operator import (
+import vargaussx as ng
+from vargaussx.operator import (
     BoseHubbard,
     Harmonic,
     boson_linear_word,
     boson_quadratic_word,
 )
-from flowngs.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum, branch_overlap
-from flowngs.vqs.gaussian_sum import (
+from vargaussx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum, branch_overlap
+from vargaussx.vqs.gaussian_sum import (
     _boson_gaussian_sum_qgt_and_chart,
     _pure_boson_cov_from_xk,
     gaussian_sum_tdvp_rhs,
@@ -286,7 +286,7 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
     """Harmonic N=1,2 coherent & squeezed cat states match exact evolution with < 1e-12 GL4 drift."""
     with jax.enable_x64():
         # --- Part A: N=1, M=3 coherent cat state under H = omega n + E0 ---
-        # In FlowNGS convention [x, p] = 2i => (x^2 + p^2)/4 = n + 1/2, so H = omega n + E0 uses h_b = omega I_2.
+        # In VarGaussX convention [x, p] = 2i => (x^2 + p^2)/4 = n + 1/2, so H = omega n + E0 uses h_b = omega I_2.
         omega, E0_shift = 1.25, 0.37
         H_1m = Harmonic(jnp.diag(jnp.array([omega, omega])), constant=E0_shift - 0.5 * omega)
         alphas3 = np.array([1.2 + 0.3j, -0.9 + 0.6j, 0.2 - 1.1j], dtype=np.complex128)

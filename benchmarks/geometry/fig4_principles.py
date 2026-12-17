@@ -2,13 +2,13 @@
 
 Compares Exact, Lagrangian, McLachlan, and energy-constrained McLachlan real-time
 evolution on the 2-mode non-Kähler bosonic coherent submanifold of Example 20
-(Eqs. 267–277), using `flowngs.geometry` (`TangentGeometry`, `project_flow`,
+(Eqs. 267–277), using `vargaussx.geometry` (`TangentGeometry`, `project_flow`,
 `kahler_defect`, `conserve_projector`, `PhasedState`, `berry_phase_rhs`) and
-`flowngs.driver.RealTime`.
+`vargaussx.driver.RealTime`.
 
 Conventions bridge:
   - 2004.01015 uses [q_j, p_k] = i δ_jk with ξ = (q_1, q_2, p_1, p_2), Γ = I_4.
-  - FlowNGS `BosonGaussian` uses [x_j, p_k] = 2i δ_jk with R = √2 ξ, so
+  - VarGaussX `BosonGaussian` uses [x_j, p_k] = 2i δ_jk with R = √2 ξ, so
     Δ_R = √2 z and Γ_b = I_4. Exact evolution is cross-checked against BOTH
     expm(t K) and `BosonGaussian` + `Harmonic` as well as an independent
     256-dimensional two-mode Fock-space calculation.
@@ -34,8 +34,8 @@ import tyro
 from jax import Array
 from scipy.linalg import expm as scipy_expm
 
-from flowngs import driver, operator, plotting, vqs
-from flowngs.geometry import (
+from vargaussx import driver, operator, plotting, vqs
+from vargaussx.geometry import (
     PhasedState,
     TangentGeometry,
     berry_phase_rhs,
@@ -136,7 +136,7 @@ class Ex20State:
         return embedding_matrix(self.r) @ self.zt
 
     def to_boson_gaussian(self) -> vqs.BosonGaussian:
-        """Convert to FlowNGS BosonGaussian (R = √2 ξ, so Δ_R = √2 z, Γ_b = I_4)."""
+        """Convert to VarGaussX BosonGaussian (R = √2 ξ, so Δ_R = √2 z, Γ_b = I_4)."""
         return vqs.BosonGaussian(jnp.sqrt(2.0) * self.displacement(), jnp.eye(4))
 
     def particle_number(self) -> Array:
@@ -178,7 +178,7 @@ class Ex20Hamiltonian:
         return 0.5 * (z @ self.h4 @ z)
 
     def to_harmonic(self) -> operator.Harmonic:
-        """Equivalent FlowNGS Harmonic operator on R = √2 ξ (H = ¼ Rᵀ h R − (ε₁+ε₂)/2)."""
+        """Equivalent VarGaussX Harmonic operator on R = √2 ξ (H = ¼ Rᵀ h R − (ε₁+ε₂)/2)."""
         return operator.Harmonic(self.h4, constant=-0.5 * (self.eps1 + self.eps2))
 
 
@@ -310,7 +310,7 @@ def simulate_panel(
     dt: float = 0.001,
     stride: int = 10,
 ) -> tuple[dict, pd.DataFrame]:
-    """Run Exact, Lagrangian, McLachlan (and Panel a constrained McLachlan) via FlowNGS."""
+    """Run Exact, Lagrangian, McLachlan (and Panel a constrained McLachlan) via VarGaussX."""
     n_iter = round(T_END / dt)
     assert abs(n_iter * dt - T_END) < 1e-12 and n_iter % stride == 0
     times = np.arange(0, n_iter + 1, stride, dtype=np.float64) * dt
@@ -346,7 +346,7 @@ def simulate_panel(
     np.testing.assert_allclose(defect, np.tanh(2.0 * r) ** 2, atol=1e-14)
 
     # 2. Exact evolution via exact skew-symmetric eigendecomposition of K_exact
-    #    (cross-checked against FlowNGS BosonGaussian + Harmonic!)
+    #    (cross-checked against VarGaussX BosonGaussian + Harmonic!)
     z0 = st0.displacement()
     e_k, U_k = jnp.linalg.eigh(-1j * K_exact)
     z_exact = jax.vmap(

@@ -11,9 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-import flowngs as ng
-from flowngs.minimizers import _border_hermitian, minimize_gaussian_sum, solve_generalized_eigen
-from flowngs.operator import (
+import vargaussx as ng
+from vargaussx.minimizers import _border_hermitian, minimize_gaussian_sum, solve_generalized_eigen
+from vargaussx.operator import (
     BoseHubbard,
     Harmonic,
     Hubbard,
@@ -25,7 +25,7 @@ from flowngs.operator import (
     fermion_density_density_word,
     fermion_quadratic_word,
 )
-from flowngs.vqs import (
+from vargaussx.vqs import (
     BosonGaussian,
     BosonKet,
     Coherent,
@@ -61,7 +61,7 @@ def _boson_cov(X, K):
 
 
 def _boson_fock_ops(n_max: int):
-    """Exact 2-mode bosonic Fock operators in FlowNGS convention x = b + b†, p = i(b† - b)."""
+    """Exact 2-mode bosonic Fock operators in VarGaussX convention x = b + b†, p = i(b† - b)."""
     b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
     bd1 = b1.conj().T
     I1 = np.eye(n_max, dtype=np.complex128)

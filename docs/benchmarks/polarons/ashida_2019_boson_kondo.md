@@ -3,10 +3,10 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Y. Ashida, T. Shi, R. Schmidt, H. R. Sadeghpour, J. I. Cirac & E. Demler, *Quantum Rydberg Central Spin Model*, Phys. Rev. Lett. **123**, 183001 (2019), [arXiv:1905.08523](https://arxiv.org/abs/1905.08523); *Efficient variational approach to dynamics of a spatially extended bosonic Kondo model*, Phys. Rev. A **100**, 043618 (2019), [arXiv:1905.09615](https://arxiv.org/abs/1905.09615).
 
-**FlowNGS modules:** `flowngs.models.boson_kondo` (`BosonicKondoHamiltonian`, `build_rydberg_bath`, `static_central_spin_mc`), `flowngs.transformations.parity` (`BosonParityDecoupling`), `flowngs.vqs.gaussian` (`BosonKet`) · **Benchmark scripts:** [benchmarks/boson_kondo](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/boson_kondo)
+**VarGaussX modules:** `vargaussx.models.boson_kondo` (`BosonicKondoHamiltonian`, `build_rydberg_bath`, `static_central_spin_mc`), `vargaussx.transformations.parity` (`BosonParityDecoupling`), `vargaussx.vqs.gaussian` (`BosonKet`) · **Benchmark scripts:** [benchmarks/boson_kondo](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/boson_kondo)
 </div>
 
-A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultracold bosonic gas through spin-dependent triplet and singlet $s$-wave pseudopotentials $V_{T,S}(r)$, realizing a spatially extended central-spin (bosonic Kondo) model combining orbital atomic motion with spin-exchange collisions. Applying the bosonic parity transformation $\hat U = \frac{1}{\sqrt{2}}(1 + i\hat\sigma_e^y \hat P_{\mathrm{env}})$ maps the central spin onto a bosonic Gaussian manifold dressed by the environment parity $\hat P_{\mathrm{env}} = e^{i\pi \hat N_\Uparrow}$. FlowNGS constructs the $^{87}\mathrm{Rb}(87s)$ radial bath via inward Numerov integration and O'Malley scattering lengths, integrates phase-tracked `BosonKet` real-time overlaps at full paper resolution ($N_b = 80$ radial modes, $N_{\mathrm{grid}} = 1600$), and evaluates the exact immobile-bath limit ($m \to \infty$) using vectorized single-spin-flip arrowhead Monte Carlo (4000 realizations per density).
+A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultracold bosonic gas through spin-dependent triplet and singlet $s$-wave pseudopotentials $V_{T,S}(r)$, realizing a spatially extended central-spin (bosonic Kondo) model combining orbital atomic motion with spin-exchange collisions. Applying the bosonic parity transformation $\hat U = \frac{1}{\sqrt{2}}(1 + i\hat\sigma_e^y \hat P_{\mathrm{env}})$ maps the central spin onto a bosonic Gaussian manifold dressed by the environment parity $\hat P_{\mathrm{env}} = e^{i\pi \hat N_\Uparrow}$. VarGaussX constructs the $^{87}\mathrm{Rb}(87s)$ radial bath via inward Numerov integration and O'Malley scattering lengths, integrates phase-tracked `BosonKet` real-time overlaps at full paper resolution ($N_b = 80$ radial modes, $N_{\mathrm{grid}} = 1600$), and evaluates the exact immobile-bath limit ($m \to \infty$) using vectorized single-spin-flip arrowhead Monte Carlo (4000 realizations per density).
 
 ## Figure 1 — $^{87}\mathrm{Rb}(87s)$ Rydberg Bath, XXZ Ramsey Revivals, and $\hat H$ versus $\hat H_\parallel$
 
@@ -23,10 +23,10 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 1](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig1_rydberg_bath_and_ramsey.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig1_rydberg_bath_and_ramsey.webp)
+[![VarGaussX Fig. 1](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig1_rydberg_bath_and_ramsey.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig1_rydberg_bath_and_ramsey.webp)
 
 </div>
 </div>
@@ -39,7 +39,7 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 
 **Original caption (arXiv:1905.09615 Fig. 2):** Comparison between absorption spectra obtained from the variational approach for the full interacting Hamiltonian $\hat{H}$ (blue) and the noninteracting quadratic Hamiltonian $\hat{H}_\parallel$ (red) at density $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$ with isotropic interaction, rescaling overall $A(\omega)$ factors for comparison.
 
-**FlowNGS reproduction & limits:** Full-resolution ($N_b = 80$, $N_{\mathrm{grid}} = 1600$) Rydberg bath on $r \in [2200, 10^5]\,a_0$ and XXZ ($g^\perp = \sqrt{2}\,g^\parallel$, $h_z = 0$) Ramsey interferometry. The outermost potential well sits at $r_{\mathrm{outer}} = 13{,}588\,a_0$ with depth $-61.2\,\mathrm{kHz}$ (printed $\approx 13{,}700\,a_0$, $-61\,\mathrm{kHz}$), and bound-state energies $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ match printed $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$. Panels (b–d) reproduce the periodic Ramsey revivals near $t \approx 0.23, 0.46\,\mathrm{ms}$, the multi-peak molecular comb, and the spin-exchange broadening and frequency shift of $\hat H$ relative to $\hat H_\parallel$. Because FlowNGS builds $V_{T,S}(r)$ from the analytical three-term O'Malley expansion rather than external tabulated $e$–Rb phase shifts, the inner region ($r < 8000\,a_0$) is slightly deeper; this produces $\Delta_{\mathrm{MF}} = -20.4\,\mathrm{kHz}$ per $6\times 10^{11}\,\mathrm{cm}^{-3}$ versus $-27.6\,\mathrm{kHz}$ in published Fig. 1. Documented paper erratum: Eq. (7) of arXiv:1905.09615 misprints the transverse exchange prefactor as $\frac{1}{4}\hat\sigma_e^x\hat S_{\mathrm{env}}^x$ instead of $\frac{1}{2}\hat\sigma_e^x\hat S_{\mathrm{env}}^x$; Eq. (18) of the same paper has the exact coefficient, verified in FlowNGS against Fock ED to $< 10^{-12}$.
+**VarGaussX reproduction & limits:** Full-resolution ($N_b = 80$, $N_{\mathrm{grid}} = 1600$) Rydberg bath on $r \in [2200, 10^5]\,a_0$ and XXZ ($g^\perp = \sqrt{2}\,g^\parallel$, $h_z = 0$) Ramsey interferometry. The outermost potential well sits at $r_{\mathrm{outer}} = 13{,}588\,a_0$ with depth $-61.2\,\mathrm{kHz}$ (printed $\approx 13{,}700\,a_0$, $-61\,\mathrm{kHz}$), and bound-state energies $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ match printed $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$. Panels (b–d) reproduce the periodic Ramsey revivals near $t \approx 0.23, 0.46\,\mathrm{ms}$, the multi-peak molecular comb, and the spin-exchange broadening and frequency shift of $\hat H$ relative to $\hat H_\parallel$. Because VarGaussX builds $V_{T,S}(r)$ from the analytical three-term O'Malley expansion rather than external tabulated $e$–Rb phase shifts, the inner region ($r < 8000\,a_0$) is slightly deeper; this produces $\Delta_{\mathrm{MF}} = -20.4\,\mathrm{kHz}$ per $6\times 10^{11}\,\mathrm{cm}^{-3}$ versus $-27.6\,\mathrm{kHz}$ in published Fig. 1. Documented paper erratum: Eq. (7) of arXiv:1905.09615 misprints the transverse exchange prefactor as $\frac{1}{4}\hat\sigma_e^x\hat S_{\mathrm{env}}^x$ instead of $\frac{1}{2}\hat\sigma_e^x\hat S_{\mathrm{env}}^x$; Eq. (18) of the same paper has the exact coefficient, verified in VarGaussX against Fock ED to $< 10^{-12}$.
 
 </div>
 </div>
@@ -57,10 +57,10 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 2](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig2_mobile_vs_static.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig2_mobile_vs_static.webp)
+[![VarGaussX Fig. 2](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig2_mobile_vs_static.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig2_mobile_vs_static.webp)
 
 </div>
 </div>
@@ -69,7 +69,7 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 
 **Original caption (arXiv:1905.08523 Fig. 2):** (a, c) Absorption spectra $A(\omega)$ at different densities $\rho$ of (a) mobile and (c) immobile environmental atoms. Dashed lines indicate the mean-field shifts $\Delta_{\mathrm{MF}}$ of the spectra. (b, d) Central spin dynamics $m_z(t) = \langle\hat{\sigma}_e^z(t)\rangle$ after a quench with (b) mobile and (d) immobile environmental spins. The magnetic field is set to zero ($h_z = 0$).
 
-**FlowNGS reproduction & limits:** Isotropic $\mathrm{SU}(2)$ interaction ($g^\perp = g^\parallel$, $h_z = 0$) at $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$ over $t \in [0, 0.32]\,\mathrm{ms}$, contrasting mobile Gaussian TDVP ($N_b = 80$) against 4000-sample exact $m \to \infty$ arrowhead Monte Carlo (verified to $< 10^{-12}$ against Eq. (40) Bethe roots). Mobile atoms preserve sharp molecular absorption combs and sustained central-spin oscillations ($m_z$ minima $0.671, 0.637, 0.615$). Freezing orbital motion washes out the molecular peaks into a broadened profile and dephases $m_z(t)$ within $t \lesssim 0.03\,\mathrm{ms}$ onto stationary late-time plateaus ($t > 0.1\,\mathrm{ms}$) of $0.130, 0.252, 0.521$, matching printed Fig. 2(d) values $\approx 0.11, 0.25, 0.52$. The slightly deeper analytical O'Malley inner potential shifts the static Monte Carlo spectral mean to $-150\,\mathrm{kHz}$ at $\rho = 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ (versus $\approx -80\,\mathrm{kHz}$ in the paper).
+**VarGaussX reproduction & limits:** Isotropic $\mathrm{SU}(2)$ interaction ($g^\perp = g^\parallel$, $h_z = 0$) at $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$ over $t \in [0, 0.32]\,\mathrm{ms}$, contrasting mobile Gaussian TDVP ($N_b = 80$) against 4000-sample exact $m \to \infty$ arrowhead Monte Carlo (verified to $< 10^{-12}$ against Eq. (40) Bethe roots). Mobile atoms preserve sharp molecular absorption combs and sustained central-spin oscillations ($m_z$ minima $0.671, 0.637, 0.615$). Freezing orbital motion washes out the molecular peaks into a broadened profile and dephases $m_z(t)$ within $t \lesssim 0.03\,\mathrm{ms}$ onto stationary late-time plateaus ($t > 0.1\,\mathrm{ms}$) of $0.130, 0.252, 0.521$, matching printed Fig. 2(d) values $\approx 0.11, 0.25, 0.52$. The slightly deeper analytical O'Malley inner potential shifts the static Monte Carlo spectral mean to $-150\,\mathrm{kHz}$ at $\rho = 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ (versus $\approx -80\,\mathrm{kHz}$ in the paper).
 
 </div>
 </div>
@@ -89,10 +89,10 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 3](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig3_autocorr_and_scaling.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig3_autocorr_and_scaling.webp)
+[![VarGaussX Fig. 3](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig3_autocorr_and_scaling.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig3_autocorr_and_scaling.webp)
 
 </div>
 </div>
@@ -105,7 +105,7 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 
 **Original caption (arXiv:1905.09615 Fig. 4):** (a) Fourier spectra $\tilde{m}_z(\omega)$ of the Rydberg electron spin time evolution with anisotropic central spin coupling at different magnetic fields $h_z$ (dashed lines indicate $\delta\omega = -h_z$). (b) Corresponding real-time dynamics of the Rydberg spin at $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$.
 
-**FlowNGS reproduction & limits:** Full-resolution ($N_b = 80$, $N_{\mathrm{grid}} = 1600$) frequency shifts and precession scaling. In panel (a), the molecular peak shift $\omega_s - \omega_b = +6.00, +4.50, +3.50, +2.50\,\mathrm{kHz}$ ($\omega_b = 22.0\,\mathrm{kHz}$) at $\rho = 1.2, 1.8, 3.0, 6.0\times 10^{12}\,\mathrm{cm}^{-3}$ tracks the published inset ($+4.7, +3.8, +3.4, +2.8\,\mathrm{kHz}$). In panel (b), scaling the App. C spin-conservation penalty as $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$) holds conservation drift uniformly $\lesssim 0.02$ and produces least-squares $\sqrt{\rho}$ slopes $a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$ and $a_{\mathrm{SU}(2)} = 273\,\mathrm{kHz}$, with an anisotropy slope ratio of $1.414$ against $\sqrt{2} = 1.414$. Documented App. C subtlety: because $\hat P_{\mathrm{env}}$ is non-quadratic, the exact Gaussian TDVP flow drifts in total spin at $\lambda = 0$; at fixed $\lambda$, the quartic penalty barrier $\sim 8\lambda|\alpha_\Uparrow|^4$ alters the density exponent to $\rho^{1/3}$ and stiffens the Zeeman slope $|d\omega/dh_z| < 1$ relative to the bare linear line $\delta\omega = -h_z$ in panel (c).
+**VarGaussX reproduction & limits:** Full-resolution ($N_b = 80$, $N_{\mathrm{grid}} = 1600$) frequency shifts and precession scaling. In panel (a), the molecular peak shift $\omega_s - \omega_b = +6.00, +4.50, +3.50, +2.50\,\mathrm{kHz}$ ($\omega_b = 22.0\,\mathrm{kHz}$) at $\rho = 1.2, 1.8, 3.0, 6.0\times 10^{12}\,\mathrm{cm}^{-3}$ tracks the published inset ($+4.7, +3.8, +3.4, +2.8\,\mathrm{kHz}$). In panel (b), scaling the App. C spin-conservation penalty as $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$) holds conservation drift uniformly $\lesssim 0.02$ and produces least-squares $\sqrt{\rho}$ slopes $a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$ and $a_{\mathrm{SU}(2)} = 273\,\mathrm{kHz}$, with an anisotropy slope ratio of $1.414$ against $\sqrt{2} = 1.414$. Documented App. C subtlety: because $\hat P_{\mathrm{env}}$ is non-quadratic, the exact Gaussian TDVP flow drifts in total spin at $\lambda = 0$; at fixed $\lambda$, the quartic penalty barrier $\sim 8\lambda|\alpha_\Uparrow|^4$ alters the density exponent to $\rho^{1/3}$ and stiffens the Zeeman slope $|d\omega/dh_z| < 1$ relative to the bare linear line $\delta\omega = -h_z$ in panel (c).
 
 </div>
 </div>
@@ -115,17 +115,17 @@ A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron interacts with an ultrac
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Independent Validation &amp; App. A Ground State</div>
+<div class="fig-pane-label repro">VarGaussX — Independent Validation &amp; App. A Ground State</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 4](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig4_validation_and_ground.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig4_validation_and_ground.webp)
+[![VarGaussX Fig. 4](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig4_validation_and_ground.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_fig4_validation_and_ground.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**What is compared:** Independent FlowNGS verification against exact Fock-space diagonalization (no published counterpart in arXiv:1905.08523 or arXiv:1905.09615): (a) real-time $N_b = 2$ coherent quench comparing `BosonKet` Gaussian TDVP against exact Fock ED ($n_{\max} = 7$) for return amplitude $|S(t)|$ and magnetization $m_z(t)$; (b) two-sector imaginary-time ground-state energy $E_{\mathrm{GS}}(h_z)$ and spin expectation $\langle\sigma_e^z\rangle_{\mathrm{GS}}$ (arXiv:1905.09615 App. A) versus exact Fock ED across $g^\perp/g^\parallel \in \{0, 1, \sqrt{2}\}$. **Agreement & limits:** Real-time RK4 conserves total energy to $\max_t|\Delta E(t)| = 1.81\times 10^{-9}$, tracks exact Fock ED closely at early times, and reproduces all multi-mode revivals across $t \in [0, 12]$ ($\max|\Delta S| = 0.0767$, $\max|\Delta m_z| = 0.1131$). Every imaginary-time ground state satisfies the Rayleigh–Ritz bound $E_{\mathrm{var}} \ge E_{\mathrm{ED}}$, matching exact ED to $< 10^{-10}$ for $h_z \le 0$. For $h_z \in [0.4, 1.4]$, exact ED accesses the single-boson Fock singlet $|\downarrow\rangle_e|1_\Uparrow\rangle$ ($\langle\hat P_{\mathrm{env}}\rangle = -1$), which lies outside the parity-positive bosonic Gaussian manifold in sector $s = +1$.
+**What is compared:** Independent VarGaussX verification against exact Fock-space diagonalization (no published counterpart in arXiv:1905.08523 or arXiv:1905.09615): (a) real-time $N_b = 2$ coherent quench comparing `BosonKet` Gaussian TDVP against exact Fock ED ($n_{\max} = 7$) for return amplitude $|S(t)|$ and magnetization $m_z(t)$; (b) two-sector imaginary-time ground-state energy $E_{\mathrm{GS}}(h_z)$ and spin expectation $\langle\sigma_e^z\rangle_{\mathrm{GS}}$ (arXiv:1905.09615 App. A) versus exact Fock ED across $g^\perp/g^\parallel \in \{0, 1, \sqrt{2}\}$. **Agreement & limits:** Real-time RK4 conserves total energy to $\max_t|\Delta E(t)| = 1.81\times 10^{-9}$, tracks exact Fock ED closely at early times, and reproduces all multi-mode revivals across $t \in [0, 12]$ ($\max|\Delta S| = 0.0767$, $\max|\Delta m_z| = 0.1131$). Every imaginary-time ground state satisfies the Rayleigh–Ritz bound $E_{\mathrm{var}} \ge E_{\mathrm{ED}}$, matching exact ED to $< 10^{-10}$ for $h_z \le 0$. For $h_z \in [0.4, 1.4]$, exact ED accesses the single-boson Fock singlet $|\downarrow\rangle_e|1_\Uparrow\rangle$ ($\langle\hat P_{\mathrm{env}}\rangle = -1$), which lies outside the parity-positive bosonic Gaussian manifold in sector $s = +1$.
 
 </div>
 </div>

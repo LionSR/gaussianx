@@ -13,10 +13,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
-from flowngs.transformations import ParityFilter, TwoSpinParityDecoupling
+from vargaussx.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
+from vargaussx.transformations import ParityFilter, TwoSpinParityDecoupling
 
-SRC_METAPLECTIC = Path(__file__).resolve().parents[2] / "src" / "flowngs" / "gaussian" / "metaplectic.py"
+SRC_METAPLECTIC = Path(__file__).resolve().parents[2] / "src" / "vargaussx" / "gaussian" / "metaplectic.py"
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +88,7 @@ def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
 
 
 def test_metaplectic_strict_layer0_ast_purity():
-    """`gaussian/metaplectic.py` must import ONLY stdlib, jax, numpy, and sibling `flowngs.gaussian.*`."""
+    """`gaussian/metaplectic.py` must import ONLY stdlib, jax, numpy, and sibling `vargaussx.gaussian.*`."""
     tree = ast.parse(SRC_METAPLECTIC.read_text(encoding="utf-8"), filename=str(SRC_METAPLECTIC))
     allowed_top = {"__future__", "dataclasses", "heapq", "math", "typing", "functools", "jax", "numpy"}
     forbidden_pkgs = {"vqs", "operator", "driver", "models", "observable", "transformations", "scipy", "fermix", "diffrax"}
@@ -103,16 +103,16 @@ def test_metaplectic_strict_layer0_ast_purity():
             if node.level == 0:
                 assert node.module is not None
                 root = node.module.split(".")[0]
-                if root == "flowngs":
+                if root == "vargaussx":
                     parts = node.module.split(".")
                     assert len(parts) >= 2 and parts[1] == "gaussian", (
-                        f"Layer-0 metaplectic.py may only import sibling flowngs.gaussian.*, got {node.module}"
+                        f"Layer-0 metaplectic.py may only import sibling vargaussx.gaussian.*, got {node.module}"
                     )
                 else:
                     assert root in allowed_top, f"Disallowed from-import `{node.module}`"
                     assert root not in forbidden_pkgs
             else:
-                assert node.level == 1, f"Relative import escapes `flowngs.gaussian`: level={node.level}"
+                assert node.level == 1, f"Relative import escapes `vargaussx.gaussian`: level={node.level}"
 
 
 # ---------------------------------------------------------------------------
@@ -448,7 +448,7 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
     """Verify R_x/R_y/R_z TwoSpinParityDecoupling on BOTH normal & BCS-paired states against dense ED."""
     with jax.enable_x64():
         L = 2
-        n_modes = 2 * L  # FlowNGS ordering: (dn_0, dn_1, up_0, up_1)
+        n_modes = 2 * L  # VarGaussX ordering: (dn_0, dn_1, up_0, up_1)
         c_ops, cd_ops = _dense_fermion_ops(n_modes)
         c_dn, cd_dn = c_ops[:L], cd_ops[:L]
         c_up, cd_up = c_ops[L:], cd_ops[L:]
@@ -544,7 +544,7 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
         val_1b = float(np.vdot(gs_full, S1sb_op @ gs_full).real)
         np.testing.assert_allclose(val_12 + val_1b, -0.75, atol=1.0e-13)
 
-        # Also verify our FlowNGS fermion_twist Gaussian evaluator matches dense ED on a random paired Gaussian state!
+        # Also verify our VarGaussX fermion_twist Gaussian evaluator matches dense ED on a random paired Gaussian state!
         rng = np.random.default_rng(777)
         Hb = _random_bdg(n_modes, rng)
         g_f = mp.spin_from_generator(jnp.asarray(Hb), 1.1)

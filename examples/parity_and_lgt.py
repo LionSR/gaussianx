@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import flowngs as ng
+import vargaussx as ng
 
 
 def main():

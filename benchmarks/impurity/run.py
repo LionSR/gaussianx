@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from flowngs import dynamics, plotting
-from flowngs.gaussian import bosons
-from flowngs.models import impurity as sb
+from vargaussx import dynamics, plotting
+from vargaussx.gaussian import bosons
+from vargaussx.models import impurity as sb
 
 jax.config.update("jax_enable_x64", True)
 OUT = Path(__file__).parent

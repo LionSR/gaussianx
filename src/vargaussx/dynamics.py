@@ -1,0 +1,212 @@
+"""Small JAX operations and retraction-aware PyTree steppers (Layer 0).
+
+For adaptive or stiff Euclidean ODEs without per-step manifold retractions,
+use `vargaussx.driver._Driver.diffeqsolve` (backed by Diffrax) rather than
+adding general-purpose ODE solvers here.
+"""
+
+import math
+
+import jax
+import jax.numpy as jnp
+from jax import Array
+
+
+def singlet_covariance(q: Array) -> tuple[Array, Array]:
+    r"""Return $|q|$ and $r$ in $\Omega_f = 2 q \cdot \sigma$, $\Gamma_f = \frac{1}{2}(I + r \cdot \sigma)$ with a leading $(x, z)$ axis."""
+    s2 = jnp.sum(q * q, axis=0)
+    small = s2 < 1e-6
+    # Mask before sqrt: the singular derivative would leak into the pullback.
+    safe_s2 = jnp.where(small, 1.0, s2)
+    safe = jnp.sqrt(safe_s2)
+    taylor = 1.0 - s2 / 3.0 + (2.0 / 15.0) * s2 * s2
+    scale = jnp.where(small, taylor, jnp.tanh(safe) / safe)
+    return jnp.where(s2 == 0, 0.0, jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))), scale * q
+
+
+def singlet_rhs(q: Array, s: Array, Delta: Array, xi: Array, T: Array) -> Array:
+    r"""SM45 free-energy flow in real logit coordinates with $s = |q|$ and $\mathcal{H}_f = \Delta \sigma_x + \xi \sigma_z$."""
+    # Extra transverse mobility (2s coth(2s) - 1) / s², times q_perp q_perp^T.
+    # Maclaurin: 4/3 - 16/45 s² + 128/945 s⁴ - 256/4725 s⁶ + O(s⁸).
+    small = jnp.abs(s) < 1e-3
+    a = jnp.where(small, 1.0, s)
+    s2 = s * s
+    taylor = (4.0 / 3.0) - (16.0 / 45.0) * s2 + (128.0 / 945.0) * s2 * s2
+    transverse = jnp.where(small, taylor, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
+    cross = transverse * (Delta * q[1] - xi * q[0])
+    return jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
+
+
+def _advance_from(state, k, h):
+    if hasattr(state, "retract_step"):
+        return state.retract_step(k, h)
+    return jax.tree.map(lambda y, dy: y + h * dy, state, k)
+
+
+def rk4_step_t(rhs, state, t, dt, *args, k1=None):
+    """Fixed 4th-order explicit Runge–Kutta step for non-autonomous `rhs(state, t, *args)`."""
+    half_dt = 0.5 * dt
+    if k1 is None:
+        k1 = rhs(state, t, *args)
+    t_mid = t + half_dt
+    k2 = rhs(_advance_from(state, k1, half_dt), t_mid, *args)
+    k3 = rhs(_advance_from(state, k2, half_dt), t_mid, *args)
+    k4 = rhs(_advance_from(state, k3, dt), t + dt, *args)
+    return _advance_from(
+        state,
+        jax.tree.map(lambda a, b, c, d: a + 2 * b + 2 * c + d, k1, k2, k3, k4),
+        dt / 6,
+    )
+
+
+def rk4_step(rhs, state, dt, *args, k1=None):
+    """Fixed 4th-order explicit Runge–Kutta step on an array PyTree; JIT the outer loop."""
+    return rk4_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
+
+
+def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
+    """2nd-order symplectic implicit midpoint step via fixed-point iteration in `lax.while_loop`.
+
+    Solves `k = rhs(at(k, dt / 2), *args)` and returns `at(k, dt)`, where `at` uses
+    `state.retract_step(k, h)` on manifold states and `state + h * k` on vector PyTrees.
+    Preserves quadratic invariants (e.g. harmonic energies and symplectic/projector purities)
+    to solver tolerance. Fully `jit` and `vmap` compatible.
+    """
+    k0 = rhs(state, *args) if k1 is None else k1
+    half_dt = 0.5 * dt
+    k_first = rhs(_advance_from(state, k0, half_dt), *args)
+    err0 = max_abs(jax.tree.map(lambda a, b: a - b, k_first, k0))
+
+    def cond(carry):
+        _, i, err = carry
+        return (i < max_iter) & (err > tol)
+
+    def body(carry):
+        k, i, _ = carry
+        k_new = rhs(_advance_from(state, k, half_dt), *args)
+        err = max_abs(jax.tree.map(lambda a, b: a - b, k_new, k))
+        return k_new, i + 1, err
+
+    k_sol, _, _ = jax.lax.while_loop(cond, body, (k_first, 1, err0))
+    # One final fixed-point polish drives iteration truncation below float64 rounding
+    # so long-time symplectic energy conservation holds to ~1e-15 without secular drift.
+    k_sol = rhs(_advance_from(state, k_sol, half_dt), *args)
+    return _advance_from(state, k_sol, dt)
+
+
+_GL4_S3_6 = math.sqrt(3.0) / 6.0
+_GL4_A11 = 0.25
+_GL4_A12 = 0.25 - _GL4_S3_6
+_GL4_A21 = 0.25 + _GL4_S3_6
+_GL4_A22 = 0.25
+_GL4_C1 = 0.5 - _GL4_S3_6
+_GL4_C2 = 0.5 + _GL4_S3_6
+
+
+def gl4_step_t(
+    rhs, state, t, dt, *args, k1=None, tol=1e-12, max_iter=12, fixed_iters=None
+):
+    r"""4th-order symplectic 2-stage Gauss–Legendre RK step for non-autonomous `rhs(state, t, *args)`.
+
+    Solves the coupled Gauss–Legendre stage equations at $t_{1,2} = t + c_{1,2}\Delta t$:
+
+    $$
+    K_1 = \operatorname{rhs}\!\big(\operatorname{at}(a_{11} K_1 + a_{12} K_2, \Delta t),\, t_1\big),
+    \qquad
+    K_2 = \operatorname{rhs}\!\big(\operatorname{at}(a_{21} K_1 + a_{22} K_2, \Delta t),\, t_2\big),
+    $$
+
+    initialized from explicit predictors at $c_{1,2} = \frac{1}{2} \mp \frac{\sqrt{3}}{6}$,
+    and returns $\operatorname{at}\!\big(\frac{1}{2}(K_1 + K_2), \Delta t\big)$. When
+    `fixed_iters` is an integer, runs a fixed-count `lax.fori_loop` (reverse-AD friendly);
+    otherwise iterates via `lax.while_loop` to `tol` with one final polish pass.
+    """
+    t1 = t + _GL4_C1 * dt
+    t2 = t + _GL4_C2 * dt
+    k0 = rhs(state, t, *args) if k1 is None else k1
+    K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), t1, *args)
+    K2_0 = rhs(_advance_from(state, k0, _GL4_C2 * dt), t2, *args)
+
+    def eval_stages(K1, K2):
+        d1 = jax.tree.map(lambda u, v: _GL4_A11 * u + _GL4_A12 * v, K1, K2)
+        d2 = jax.tree.map(lambda u, v: _GL4_A21 * u + _GL4_A22 * v, K1, K2)
+        return (
+            rhs(_advance_from(state, d1, dt), t1, *args),
+            rhs(_advance_from(state, d2, dt), t2, *args),
+        )
+
+    if fixed_iters is not None:
+        K1_sol, K2_sol = jax.lax.fori_loop(
+            0, fixed_iters, lambda _, pair: eval_stages(pair[0], pair[1]), (K1_0, K2_0)
+        )
+    else:
+        K1_1, K2_1 = eval_stages(K1_0, K2_0)
+        err0 = jnp.maximum(
+            max_abs(jax.tree.map(lambda a, b: a - b, K1_1, K1_0)),
+            max_abs(jax.tree.map(lambda a, b: a - b, K2_1, K2_0)),
+        )
+
+        def cond(carry):
+            _, _, i, err = carry
+            return (i < max_iter) & (err > tol)
+
+        def body(carry):
+            K1, K2, i, _ = carry
+            K1_new, K2_new = eval_stages(K1, K2)
+            err = jnp.maximum(
+                max_abs(jax.tree.map(lambda a, b: a - b, K1_new, K1)),
+                max_abs(jax.tree.map(lambda a, b: a - b, K2_new, K2)),
+            )
+            return K1_new, K2_new, i + 1, err
+
+        K1_sol, K2_sol, _, _ = jax.lax.while_loop(cond, body, (K1_1, K2_1, 1, err0))
+        K1_sol, K2_sol = eval_stages(K1_sol, K2_sol)
+
+    return _advance_from(
+        state,
+        jax.tree.map(lambda u, v: 0.5 * (u + v), K1_sol, K2_sol),
+        dt,
+    )
+
+
+def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
+    r"""4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`."""
+    return gl4_step_t(
+        lambda y, _t, *a: rhs(y, *a),
+        state,
+        0.0,
+        dt,
+        *args,
+        k1=k1,
+        tol=tol,
+        max_iter=max_iter,
+    )
+
+
+def max_abs(tree) -> Array:
+    """Infinity norm by leaf; an empty spin sector contributes zero."""
+    return jax.tree.reduce(
+        jnp.maximum, jax.tree.map(lambda x: jnp.max(jnp.abs(x), initial=0), tree)
+    )
+
+
+def fixed_point(correction, state, mixing, tol, max_steps, *args):
+    """Damped iteration on a PyTree. JIT together with the caller.
+
+    correction(state, *args) returns a step, a scalar convergence residual
+    (which may differ from the step norm) and a diagnostic. Keep the step
+    inside the loop, not in the returned device buffers.
+    """
+
+    def running(carry):
+        _, i, _, residual, _ = carry
+        return (i < max_steps) & (residual > tol)
+
+    def advance(carry):
+        y, i, step, _, _ = carry
+        y = jax.tree.map(lambda a, b: a + mixing * b, y, step)
+        return y, i + 1, *correction(y, *args)
+
+    initial = (state, 0, *correction(state, *args))
+    state, steps, _, residual, aux = jax.lax.while_loop(running, advance, initial)
+    return state, steps, residual, aux

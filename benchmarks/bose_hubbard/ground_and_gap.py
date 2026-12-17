@@ -16,9 +16,9 @@ import jax
 import numpy as np
 from matplotlib.figure import Figure
 
-from flowngs import plotting
-from flowngs.models import bose_hubbard as bh
-from flowngs.observable import low_rank as lr
+from vargaussx import plotting
+from vargaussx.models import bose_hubbard as bh
+from vargaussx.observable import low_rank as lr
 
 HERE = Path(__file__).parent
 

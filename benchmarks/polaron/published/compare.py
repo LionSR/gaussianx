@@ -7,7 +7,7 @@ import pandas as pd
 import tyro
 
 from benchmarks.polaron.published.grid import LATTICE
-from flowngs import plotting
+from vargaussx import plotting
 
 HERE = Path(__file__).parent
 KEY = ["model", "g", "k"]
@@ -131,7 +131,7 @@ def figure(table, path):
         0,
         0.5,
         "Markers: digitized arXiv rasters with reading allowances.\n"
-        "Lines: FlowNGS, $N=50$, lowest stationary Gaussian\n"
+        "Lines: VarGaussX, $N=50$, lowest stationary Gaussian\n"
         "LLP sector found from all starts. No fit.",
         va="center",
         linespacing=1.5,

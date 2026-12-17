@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs import transformations, vqs
+from vargaussx import transformations, vqs
 
 
 def test_pure_chirped_position_kernel():

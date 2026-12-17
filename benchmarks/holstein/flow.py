@@ -5,7 +5,7 @@ import sys
 import jax
 import pandas as pd
 
-from flowngs.models import holstein
+from vargaussx.models import holstein
 
 
 def main():

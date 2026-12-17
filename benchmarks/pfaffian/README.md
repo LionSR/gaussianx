@@ -1,6 +1,6 @@
 # Batched Pfaffians: Fermix vs CPU PFAPACK
 
-[compare.py](compare.py) checks the installed libraries directly, not a FlowNGS wrapper.
+[compare.py](compare.py) checks the installed libraries directly, not a VarGaussX wrapper.
 **Dense values, signs, phases and first derivatives agreed in double precision.
 At one exact zero the Fermix CPU derivative of the raw Pfaffian was wrong.**
 PFAPACK is an optional external oracle for this experiment only, not a runtime
@@ -8,13 +8,13 @@ dependency, JAX callback or fallback.
 
 ## Using the library
 
-Use `uv pip install -e '.[pfaffian,reference]'`. [Full even Thouless overlaps](../../src/flowngs/gaussian/fermion_overlap.py) use one Fermix `slogpf` for the complex cross amplitude and two JAX QR factorizations for the positive norms. If $[F;I]=QR$, $\log\|F\|_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$. This avoids the branch ambiguity of taking a square root of the overlap determinant. In a separate interleaved CPU x64 comparison of four complex pairs of order 64, median time was 14.1 ms vs 38.2 ms for three Pfaffians; compiler temporary estimates were 3.15 vs 4.20 MB. The largest change in signed phase or log magnitude across orders 16, 32, 64 was below $8\times10^{-15}$. These are not GPU timings.
+Use `uv pip install -e '.[pfaffian,reference]'`. [Full even Thouless overlaps](../../src/vargaussx/gaussian/fermion_overlap.py) use one Fermix `slogpf` for the complex cross amplitude and two JAX QR factorizations for the positive norms. If $[F;I]=QR$, $\log\|F\|_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$. This avoids the branch ambiguity of taking a square root of the overlap determinant. In a separate interleaved CPU x64 comparison of four complex pairs of order 64, median time was 14.1 ms vs 38.2 ms for three Pfaffians; compiler temporary estimates were 3.15 vs 4.20 MB. The largest change in signed phase or log magnitude across orders 16, 32, 64 was below $8\times10^{-15}$. These are not GPU timings.
 
 For repeatedly replacing one occupied orbital in a **fixed** pairing table see the separate [lrux benchmark](UPDATES.md). A global encoder change is not generally low rank. The update benchmark is not the algorithm used for normalized overlaps.
 
 ## Replay
 
-From the FlowNGS root, with the benchmark environment active (Python 3.14.10,
+From the VarGaussX root, with the benchmark environment active (Python 3.14.10,
 JAX 0.12.1, NumPy 2.5.5, Fermix 0.2.0, PFAPACK 1.1.1 here):
 
 ~~~sh

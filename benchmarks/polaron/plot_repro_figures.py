@@ -1,8 +1,8 @@
-"""Plot clean standalone 1-to-1 FlowNGS reproductions of Shi, Demler & Cirac (1707.05902) Figs. 1–4.
+"""Plot clean standalone 1-to-1 VarGaussX reproductions of Shi, Demler & Cirac (1707.05902) Figs. 1–4.
 
 Reads the already computed N=50 LLP polaron CSV datasets in ``benchmarks/polaron/published/``
 and ``benchmarks/polaron/clouds.csv`` and renders standalone figures in
-``flowngs.plotting.style()`` matching the panel structure and axis ranges of
+``vargaussx.plotting.style()`` matching the panel structure and axis ranges of
 Figs. 1, 2, 3, and 4 of arXiv:1707.05902 (no digitized overlay markers).
 """
 
@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from flowngs import plotting
+from vargaussx import plotting
 
 ROOT = Path(__file__).resolve().parent
 PUB = ROOT / "published"

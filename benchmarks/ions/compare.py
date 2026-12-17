@@ -7,7 +7,7 @@ import pandas as pd
 import tyro
 from matplotlib.figure import Figure
 
-from flowngs import plotting
+from vargaussx import plotting
 
 from .ground import tag
 from .solve import COEFFICIENT, HOPPING

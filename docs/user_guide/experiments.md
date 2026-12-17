@@ -1,6 +1,6 @@
 # Experiments, checkpointing, and CLI sweeps
 
-Numerical sweeps on shared clusters require three properties: parameter specifications must be validated before execution, repeated submissions of the same parameter point must reuse completed results rather than recomputing them, and job preemption must not leave truncated JSON or checkpoint files on disk. The `flowngs.experiment` package provides typed configurations (`Config`, `Choice`, `Resources`), content-addressed run storage (`Run`, `cache_or_run`), flat sweep aggregation (`records`, `table`), and typed command-line entry points (`run_cli`, `subcommand_cli`).
+Numerical sweeps on shared clusters require three properties: parameter specifications must be validated before execution, repeated submissions of the same parameter point must reuse completed results rather than recomputing them, and job preemption must not leave truncated JSON or checkpoint files on disk. The `vargaussx.experiment` package provides typed configurations (`Config`, `Choice`, `Resources`), content-addressed run storage (`Run`, `cache_or_run`), flat sweep aggregation (`records`, `table`), and typed command-line entry points (`run_cli`, `subcommand_cli`).
 
 ## On-disk run layout
 
@@ -23,8 +23,8 @@ Define experiment parameters by subclassing `Config` (frozen, keyword-only `msgs
 ```python
 from pathlib import Path
 import jax
-import flowngs as ng
-from flowngs.experiment import (
+import vargaussx as ng
+from vargaussx.experiment import (
     Choice,
     Config,
     Resources,
@@ -98,7 +98,7 @@ def solve_chain(cfg: ChainExperiment, root: Path = Path("runs")) -> Run:
 for V in (0.5, 1.0, 1.5):
     run = solve_chain(ChainExperiment(L=8, V=V))
 
-# Flat records require no pandas; call table() when FlowNGS[benchmarks] is installed.
+# Flat records require no pandas; call table() when VarGaussX[benchmarks] is installed.
 for row in records():
     print(row["run"], row["V"], row["energy_per_site"])
 ```
@@ -117,12 +117,12 @@ with jax.enable_x64():
 
 ## Typed command-line scripts and inspection
 
-Install the optional `[benchmarks]` extra (`uv pip install -e '.[benchmarks]'`) to enable `tyro` command-line parsing and `pandas` table output; the core `flowngs` package imports both lazily so bare installations work without them.
+Install the optional `[benchmarks]` extra (`uv pip install -e '.[benchmarks]'`) to enable `tyro` command-line parsing and `pandas` table output; the core `vargaussx` package imports both lazily so bare installations work without them.
 
 Wrap a single-experiment entry point with `run_cli(config_type, fn)`:
 
 ```python
-from flowngs.experiment import run_cli
+from vargaussx.experiment import run_cli
 
 if __name__ == "__main__":
     run_cli(ChainExperiment, lambda cfg: print(solve_chain(cfg).path))
@@ -138,7 +138,7 @@ python sweep.py base.toml --V 2.5
 Inspect any runs directory from the terminal with the module CLI:
 
 ```sh
-python -m flowngs.experiment list --root runs
-python -m flowngs.experiment show <hash> --root runs
-python -m flowngs.experiment table --root runs --format csv
+python -m vargaussx.experiment list --root runs
+python -m vargaussx.experiment show <hash> --root runs
+python -m vargaussx.experiment table --root runs --format csv
 ```

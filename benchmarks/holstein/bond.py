@@ -3,8 +3,8 @@
 import jax
 import jax.numpy as jnp
 
-from flowngs import transformations
-from flowngs.gaussian import bosons
+from vargaussx import transformations
+from vargaussx.gaussian import bosons
 
 
 def bond(K_x, B_x, Gamma_b_p, lam):

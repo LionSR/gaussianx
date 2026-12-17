@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 
 from benchmarks.coexistence.tangent import T, endpoints, measure, mixed_solver
-from flowngs import plotting, solvers
-from flowngs.models import holstein
-from flowngs.models.holstein import two_sublattice as two
+from vargaussx import plotting, solvers
+from vargaussx.models import holstein
+from vargaussx.models.holstein import two_sublattice as two
 
 HERE = Path(__file__).parent
 

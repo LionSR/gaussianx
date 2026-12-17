@@ -1,8 +1,8 @@
 # Tangent-space excitations of a stationary variational state
 
-[Library module](../../src/flowngs/observable/tangent.py) · [Tests](../../test/variational/test_tangent.py) · [Dressed bond against exact levels](bond.py) · [Figure, $t=0.6$](hop0.6/bond.pdf) · [table](hop0.6/bond.csv) · [Figure, $t=0.2$](hop0.2/bond.pdf) · [table](hop0.2/bond.csv)
+[Library module](../../src/vargaussx/observable/tangent.py) · [Tests](../../test/variational/test_tangent.py) · [Dressed bond against exact levels](bond.py) · [Figure, $t=0.6$](hop0.6/bond.pdf) · [table](hop0.6/bond.csv) · [Figure, $t=0.2$](hop0.2/bond.pdf) · [table](hop0.2/bond.csv)
 
-[Shi, Demler & Cirac, 1707.05902](https://arxiv.org/abs/1707.05902v1), Sec. II A 3 and App. A, describe excitations in the tangent plane of the variational ground state. Their Fig. 14 is a schematic of that plane, not data, so there is nothing to digitize. This directory implements the construction for any FlowNGS state with real- and imaginary-time equations of motion, and compares it with exact levels in one interacting model.
+[Shi, Demler & Cirac, 1707.05902](https://arxiv.org/abs/1707.05902v1), Sec. II A 3 and App. A, describe excitations in the tangent plane of the variational ground state. Their Fig. 14 is a schematic of that plane, not data, so there is nothing to digitize. This directory implements the construction for any VarGaussX state with real- and imaginary-time equations of motion, and compares it with exact levels in one interacting model.
 
 **Four different objects are easy to confuse.** They agree for a quadratic Hamiltonian in its Gaussian ground state and differ otherwise.
 

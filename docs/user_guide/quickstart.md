@@ -1,16 +1,16 @@
 # Quickstart
 
-FlowNGS is a JAX library for deterministic Gaussian and non-Gaussian variational calculations. Each calculation separates five components:
+VarGaussX is a JAX library for deterministic Gaussian and non-Gaussian variational calculations. Each calculation separates five components:
 
-1. Physical system (`flowngs.lattice`, `flowngs.quadrature`, `flowngs.operator`)
-2. Variational manifold (`flowngs.vqs`, `flowngs.transformations`)
-3. Physical question (`flowngs.driver`, `flowngs.observable`)
-4. Evaluation kernel (`flowngs.gaussian`, `flowngs.group`, `flowngs.operator.contraction`)
-5. Numerical solver (`flowngs.dynamics`, `flowngs.minimizers`, `flowngs.solvers`, `flowngs.geometry`)
+1. Physical system (`vargaussx.lattice`, `vargaussx.quadrature`, `vargaussx.operator`)
+2. Variational manifold (`vargaussx.vqs`, `vargaussx.transformations`)
+3. Physical question (`vargaussx.driver`, `vargaussx.observable`)
+4. Evaluation kernel (`vargaussx.gaussian`, `vargaussx.group`, `vargaussx.operator.contraction`)
+5. Numerical solver (`vargaussx.dynamics`, `vargaussx.minimizers`, `vargaussx.solvers`, `vargaussx.geometry`)
 
 ## Installation
 
-FlowNGS requires Python 3.12 or newer. The core package requires no SciPy, C++ compiler, or MPI installation:
+VarGaussX requires Python 3.12 or newer. The core package requires no SciPy, C++ compiler, or MPI installation:
 
 ```sh
 uv venv --python 3.12
@@ -25,7 +25,7 @@ Enable 64-bit precision with `with jax.enable_x64():` for variational optimizati
 
 ```python
 import jax
-import flowngs as ng
+import vargaussx as ng
 
 with jax.enable_x64():
     # 1. Periodic lattice and structured OperatorSum Hamiltonian
@@ -50,7 +50,7 @@ with jax.enable_x64():
         H_quench, sol.x, dt=0.05, integrator="gl4"
     ).trajectory(100, lambda st, op, _: st.expect(op), stride=5)
 
-    # 5. Checkpoint any FlowNGS PyTree directly with Equinox
+    # 5. Checkpoint any VarGaussX PyTree directly with Equinox
     import equinox as eqx
     eqx.tree_serialise_leaves("ground_state.eqx", sol.x)
     restored = eqx.tree_deserialise_leaves("ground_state.eqx", init)
@@ -58,7 +58,7 @@ with jax.enable_x64():
 
 ## Choosing a variational state and solver
 
-| Problem | State (`flowngs.vqs`, `flowngs.transformations`) | Solver |
+| Problem | State (`vargaussx.vqs`, `vargaussx.transformations`) | Solver |
 |---|---|---|
 | Pure or thermal bosons | `Coherent`, `BosonGaussian`, `BlochBosonGaussian` | `driver.GroundState`, `driver.FreeEnergy`, `models.bose_hubbard` |
 | Pure or thermal fermions | `FermionGaussian`, `SpinSlater` | `minimizers.fermion_cayley_bb`, `minimizers.grassmann_rcg`, `driver.FreeEnergy` |

@@ -1,10 +1,10 @@
-"""Plot clean standalone 1-to-1 FlowNGS reproductions of Shi, Demler & Cirac (1707.05902) Figs. 6 & 7.
+"""Plot clean standalone 1-to-1 VarGaussX reproductions of Shi, Demler & Cirac (1707.05902) Figs. 6 & 7.
 
 Evolves the four N=50 LLP vacuum-injection trajectories (Holstein k=0, pi/2;
 SSH k=0, 0.88 at g=1, omega_0=0.5, t_0=1) to t=100 via ``maps.evolve`` (or loads
 precomputed archives when ``--maps`` points to a directory containing them) and
 renders standalone 2x3 figures ``fig6_holstein_quench.pdf`` and
-``fig7_ssh_quench.pdf`` in ``flowngs.plotting.style()``.
+``fig7_ssh_quench.pdf`` in ``vargaussx.plotting.style()``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import tyro
 
-from flowngs import plotting
+from vargaussx import plotting
 
 ROOT = Path(__file__).resolve().parent
 

@@ -37,9 +37,9 @@ import pandas as pd
 import tyro
 from jax import Array
 
-from flowngs import driver, operator, plotting, vqs
-from flowngs.geometry import TangentGeometry, kahler_defect, project_flow
-from flowngs.observable import linear_response, tangent
+from vargaussx import driver, operator, plotting, vqs
+from vargaussx.geometry import TangentGeometry, kahler_defect, project_flow
+from vargaussx.observable import linear_response, tangent
 
 HERE = Path(__file__).parent
 

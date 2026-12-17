@@ -1,6 +1,6 @@
 # Helium-4: one frozen pair
 
-From the package root with FlowNGS on the Python path:
+From the package root with VarGaussX on the Python path:
 
 ~~~sh
 python benchmarks/helium/pair.py

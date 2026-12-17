@@ -1,4 +1,4 @@
-"""Thin QSK bits-unit re-export and validation CLI wrapping `flowngs.observable.entanglement`."""
+"""Thin QSK bits-unit re-export and validation CLI wrapping `vargaussx.observable.entanglement`."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from flowngs.observable.entanglement import (
+from vargaussx.observable.entanglement import (
     eq6_entropy_model,
     fit_entropy_profile,
     renyi2_entropy,
@@ -43,7 +43,7 @@ def renyi2_mc(
     batch_size: int = 4096,
     warn_rel_se: float = 0.05,
 ) -> tuple[float, float, float, float]:
-    """Spin-1 MC Rényi-2 entropy in bits (delegates to `flowngs.observable.entanglement.renyi2_mc`)."""
+    """Spin-1 MC Rényi-2 entropy in bits (delegates to `vargaussx.observable.entanglement.renyi2_mc`)."""
     return _lib_renyi2_mc(
         key,
         phi,
@@ -72,7 +72,7 @@ def renyi2_profile_mc(
     batch_size: int = 4096,
     warn_rel_se: float = 0.05,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Contiguous subsystem Rényi-2 profile in bits (delegates to `flowngs.observable.entanglement`)."""
+    """Contiguous subsystem Rényi-2 profile in bits (delegates to `vargaussx.observable.entanglement`)."""
     return _lib_renyi2_profile_mc(
         key,
         phi,
@@ -86,7 +86,7 @@ def renyi2_profile_mc(
 
 
 def validate_against_exact() -> None:
-    """Validate spin-1 MC against `flowngs.observable.entanglement.renyi2_purity_exact` at N=10, 12."""
+    """Validate spin-1 MC against `vargaussx.observable.entanglement.renyi2_purity_exact` at N=10, 12."""
     print("Validating spin-1 MC estimator against exact partial-trace purity (N=10, 12)...")
     with jax.enable_x64():
         key = jax.random.PRNGKey(2026)
