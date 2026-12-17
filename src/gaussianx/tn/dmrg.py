@@ -542,6 +542,59 @@ class JaxMPSBackend:
         )
         return next_mps, self.moments(next_mps, H_eff=H_eff)
 
+    def step_imag_time(
+        self,
+        state: MPS | None,
+        H_eff: EffectiveHubbardHamiltonian,
+        dtau: float,
+        *,
+        n_steps: int = 1,
+        penalty: float | None = None,
+    ) -> tuple[MPS, MatterMoments]:
+        r"""Advance `MPS` in imaginary time $\exp(-\mathrm{d}\tau\,H_{\mathrm{eff}}^{\mathrm{el}})$ via pure-JAX `tdvp2_step(..., imag_time=True)`.
+
+        Uses the configured particle-number penalty during imaginary-time propagation
+        to suppress sector leakage from SVD truncation, and returns unpenalized
+        `MatterMoments`.
+        """
+        is_cplx = self._is_hamiltonian_complex(H_eff)
+        eff_pen = self.config.penalty if penalty is None else float(penalty)
+        H_mpo = build_effective_hubbard_jax_mpo(
+            H_eff,
+            site_order=self._site_order,
+            n_dn=self.n_dn if eff_pen > 0.0 else None,
+            n_up=self.n_up if eff_pen > 0.0 else None,
+            penalty=eff_pen,
+            mpo_cutoff=self.config.mpo_cutoff,
+        )
+        if state is None:
+            psi = MPS.random_sector_fermion(
+                self.n_sites,
+                self.n_dn,
+                self.n_up,
+                is_complex=is_cplx,
+                seed=self.config.seed,
+            )
+        else:
+            psi = state.astype(jnp.complex128) if is_cplx else state
+
+        max_bond = (
+            self.config.max_bond
+            if self.config.tdvp_max_bond is None
+            else self.config.tdvp_max_bond
+        )
+        for _ in range(int(n_steps)):
+            psi = tdvp2_step(
+                psi,
+                H_mpo,
+                dtau,
+                max_bond=max_bond,
+                cutoff=self.config.tdvp_cutoff,
+                krylov_m=self.config.tdvp_krylov_m,
+                imag_time=True,
+            )
+        return psi, self.moments(psi, H_eff=H_eff)
+
     def density_density_time_derivative(
         self,
         state: MPS,
