@@ -86,7 +86,7 @@ A new run should store $F_{ii}$ (`anomalous` of `sublattice.observables`) for ev
 
 ## Cost
 
-Time per iteration on 16 cores of one TQO node, and iterations to convergence:
+Time per iteration on a 16-core CPU node, and iterations to convergence:
 
 | $L$ | Seconds per step | Steps |
 |---:|---:|---:|

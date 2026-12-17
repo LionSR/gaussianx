@@ -10,7 +10,7 @@ plus the exact zero-density `T_0 M_Gaussian = H_1 (+) H_2` tangent-vs-ED surviva
 CLI usage:
   Fast local test:
     PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_polaron/bench_fig5_beyond_bogoliubov_full.py --n-grid 24
-  Cluster full-scale run (tqog01):
+  Full-scale cluster run:
     PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_polaron/bench_fig5_beyond_bogoliubov_full.py --n-grid 64
   Re-plot from CSVs:
     PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_polaron/bench_fig5_beyond_bogoliubov_full.py --plot-only
