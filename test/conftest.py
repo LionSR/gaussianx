@@ -1,5 +1,7 @@
 """High precision for scientific references, scoped to each pytest case."""
 
+import gc
+
 import jax
 import pytest
 
@@ -8,3 +10,11 @@ import pytest
 def _x64():
     with jax.enable_x64():
         yield
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _release_jax_memory_after_module():
+    """Keep per-worker RSS bounded across large pytest-xdist suites on 7 GB CI runners."""
+    yield
+    jax.clear_caches()
+    gc.collect()
