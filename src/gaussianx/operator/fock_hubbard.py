@@ -9,6 +9,7 @@ on control-changing spin-$\downarrow$ hops $d \to d'$.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from ..gaussian import canonical, fock_slater, pfaffian
@@ -68,11 +69,14 @@ def _extract_hubbard_parts(
         )
     U_int = jnp.asarray(H.U)
     if edges is None:
-        edges_arr, t_edge, onsite = fock_slater.hopping_matrix_to_edges(h)
-        if not isinstance(t_edge, jax.core.Tracer) and edges_arr.shape[0] > 0:
-            nz = t_edge != 0
-            edges_arr = edges_arr[nz]
-            t_edge = t_edge[nz]
+        if not isinstance(H.hopping, jax.core.Tracer):
+            h_np = np.asarray(H.hopping)
+            nz_i, nz_j = np.nonzero(np.triu(h_np, k=1) != 0)
+            edges_arr = jnp.asarray(np.stack((nz_i, nz_j), axis=-1), dtype=jnp.int32)
+            t_edge = jnp.asarray(h_np[nz_i, nz_j], dtype=h.dtype)
+            onsite = jnp.diagonal(h).real
+        else:
+            edges_arr, t_edge, onsite = fock_slater.hopping_matrix_to_edges(h)
     else:
         edges_arr = jnp.asarray(edges, dtype=jnp.int32)
         if edges_arr.ndim != 2 or edges_arr.shape[1] != 2:
