@@ -386,20 +386,10 @@ def _two_smallest_decomposition(c: Array, v: Array, s_plus: Array, A: Array, P_l
     inc_sites = jnp.stack([idx, s1, s2], axis=1)  # (N, 3)
     inc_vecs = jnp.stack([star0, star1, star2], axis=1)  # (N, 3, N)
 
-    # Pole-safe unit phase for diagonal coincident term (when v_m -> 0):
-    # Note for mixed thermal states, |s_plus_m|^2 / v_m <= 1/4 smoothly without dividing by v_m!
-    # Wait: for star0 = v_q * s_plus_m * C_hat[m, q], when contracting with 8 w_m w_q:
-    # 8 w_m |s_plus_m|^2 = 8 (|s_plus_m|^2 / (v_m + eps_v)).
-    # For pure state, |s_plus_m|^2 = v_m / 4, so 8 w_m |s_plus_m|^2 = 2 eta_m (pole-safe!).
-    # General formula: use sp2_over_v = (|s_plus|^2) * w and sp_sq_over_v = (s_plus^2) * w,
-    # with exact pure limit |s_plus|^2 = v/4 handled smoothly via:
+    # Magnitude |s_plus| for pole-safe coincident contractions: 4 |s_plus|^2 <= v always
+    # (equality on pure states gives 8 w |s_plus|^2 = 2 eta without 0/0 near theta -> 0;
+    # thermal states satisfy v >= sech^2(lam/2) > 0 so w = 1 / v is strictly bounded).
     abs_sp = jnp.abs(s_plus)
-    # Wait: for general pure OR thermal, 4 |s_plus|^2 <= v ALWAYS!
-    # Compute 8 * w_m * (s_plus_m * s_plus_m^*) safely: if v_tilde > 0, w = 1/v_tilde,
-    # and if v_m == 0 & eps_v == 0, s_plus_m == 0 too! Only near theta = 1e-8 (v ~ 1e-16),
-    # 4 |s_plus|^2 = 4 |alpha|^2 |beta|^2 = v EXACTLY, so |s_plus|^2 / v = 1/4 with zero underflow!
-    # For pure states (when v == 4|s_plus|^2), use ratio = 0.25 * eta; for thermal states
-    # v_m = sech^2(lam/2) + r^2 * 4|alpha|^2|beta|^2 >= sech^2(lam/2) > 0, so w = 1/v is NEVER tiny!
     return {
         "w": w,
         "eta": eta,

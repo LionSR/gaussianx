@@ -243,95 +243,11 @@ def _masked_symplectic_solve_jvp(rtol_g, rtol_w, primals, tangents):
     w_skew = 0.5 * (omega - omega.T)
     dw_skew = 0.5 * (domega - domega.T)
 
-    # Constant-rank metric-weighted pseudoinverse differentiation!
-    # In metric-weighted form, Ω = W ω̃⁺ Wᵀ satisfies:
-    #   (1) Ω ω Ω = Ω,   (2) ω Ω ω = ω,   (3) (Ω ω)ᵀ g = g (Ω ω),   (4) (ω Ω) g⁺ = g⁺ (ω Ω)ᵀ.
-    # Let P_R = Ω ω (g-orthogonal projector onto T_bar = (ker ω)^{⊥_g})
-    # and P_L = ω Ω (g⁺-orthogonal projector onto im(ω)).
-    # Differentiating Ω ω Ω = Ω and the g-orthogonality constraints gives the exact
-    # eigenvalue-gap-free Golub–Pereyra differential:
-    #   d(Ω b) = Ω (db - dω x) + (I - P_R) (dP_R_g) x + Ω (dP_L_g) r
-    # where x = Ω b, r = b - ω x ∈ ker(Ω), and:
-    #   - From g (I - P_R) = (I - P_R)ᵀ g and ω (I - P_R) = 0,
-    #     for a vector x ∈ im(P_R):
-    #       Q_R := I - P_R satisfies Q_R = g⁺ (I - P_L)ᵀ g (Wait: P_R = Ω ω, P_R^T = -ω Ω = -P_L!).
-    #     Verify: since Ωᵀ = -Ω and ωᵀ = -ω, P_Rᵀ = (Ω ω)ᵀ = ωᵀ Ωᵀ = ω Ω = P_L!!
-    #     Check: P_R = Ω ω; P_Rᵀ = (-ω)(-Ω) = +ω Ω = P_L!
-    #     And since Ω = W ω̃⁺ Wᵀ and ω = W^{-T} ω̃ W^{-1} (on im(g)),
-    #     W^{-1} P_R W = ω̃⁺ ω̃ is ORTHOGONAL symmetric!
-    # Let's differentiate directly via the whitened equation (safe_svd handles paired SVs!):
-    # Wait: `safe_svd` ALREADY has an exact linear-in-tangent JVP for paired SVs,
-    # AND for exact constant-rank Golub–Pereyra when g is invertible on im(g):
-    #   dx = Ω (drhs - dw_skew @ x) + G @ (I - P_L) @ (dw_skew.T @ (G @ (g_sym @ x))?)
-    # Check exact Golub–Pereyra in whitened coordinates y = W⁻¹ x, b̃ = Wᵀ rhs!
-    # Since ω̃⁺ = (Wᵀ ω W)⁺ has standard Euclidean Golub–Pereyra:
-    #   d(ω̃⁺ b̃) = ω̃⁺ (db̃ - dω̃ y) + (ω̃⁺)(ω̃⁺)ᵀ dω̃ᵀ r̃ + (I - ω̃⁺ ω̃) dω̃ᵀ (ω̃⁺)ᵀ y
-    # Notice ω̃ᵀ = -ω̃ and (ω̃⁺)ᵀ = -ω̃⁺!
-    # Substituting back W into physical coordinates (with G = W Wᵀ = g⁺, Ω = W ω̃⁺ Wᵀ):
-    #   1) Ω (drhs - dw_skew @ x)
-    #   2) -Ω @ g_sym @ Ω @ (dw_skew @ (G @ r)) ? Check: W (ω̃⁺)(ω̃⁺)ᵀ dω̃ᵀ Wᵀ r
-    #      = W (ω̃⁺)(-ω̃⁺)(-Wᵀ dw_skew W) Wᵀ r = + W ω̃⁺ ω̃⁺ Wᵀ dw_skew G r
-    #      = + Ω g_sym Ω dw_skew (G r)!
-    #   3) (I - P_R) G (-dw_skew) (-Ω) g_sym x? Check:
-    #      W (I - ω̃⁺ ω̃) dω̃ᵀ (ω̃⁺)ᵀ y = (I - Ω ω) W (-Wᵀ dw_skew W) (-ω̃⁺) W⁻¹ x
-    #      = (I - Ω ω) G dw_skew Ω g_sym x!
-    # Wait: what about dg (variations of the metric g itself)?
-    # Since P_R is g-orthogonal, changing g tilts (ker ω)^{⊥_g} ONLY when ker ω ≠ 0!
-    # Specifically, differentiating g_sym @ x ⊥ ker(ω) <=> (I - P_R)ᵀ g_sym x = 0:
-    #   (I - P_L) (dg_sym x + g_sym dx) - dP_L (g_sym x) = 0
-    #   => (I - P_R) dx = - (I - P_R) G (dg_sym x - dw_skewᵀ (Ωᵀ g_sym x))?
-    # Let's include BOTH dg and dw_skew cleanly via the exact (I - P_R) constraint:
-    #   0 = d[ (I - P_L) g x ] = (I - P_L) (dg x + g dx) - (dP_L) g x
-    #   where dP_L on im(ω)⊥ satisfies: for u ∈ ker(Ω) = (im ω)⊥, uᵀ ω = 0 =>
-    #   (dP_L)ᵀ u = (I - P_R)ᵀ dwᵀ (Ωᵀ u) -> so for v = g x:
-    #   uᵀ (dP_L) v = uᵀ dw (Ω v) = -uᵀ dw (Ω g x)  (since Ωᵀ = -Ω, check:
-    #     ω x' = b => d(ω Ω) = dw Ω + ω dΩ; left-multiply by uᵀ ∈ ker(Ω) where uᵀ ω = 0:
-    #     uᵀ dP_L = uᵀ dw Ω!!).
-    #   OH! THAT'S ONE LINE!! Look at how clean that proof is:
-    #   For any u ∈ ker(P_L) = (im ω)⊥, uᵀ ω = 0 and uᵀ (I - P_L) = uᵀ, so:
-    #     uᵀ (dg x + g dx) = uᵀ (dP_L) (g x) = uᵀ dw Ω (g x)
-    #   => (I - P_L) g dx = (I - P_L) (dw Ω g x - dg x)!
-    #   Multiply on left by (I - P_R) G (which is the g-orthogonal projector onto ker(ω)!):
-    #   Wait: check that G (I - P_L) = (I - P_R) G!
-    #     G P_L = G ω Ω = (W Wᵀ) ω (W ω̃⁺ Wᵀ) = W (ω̃ ω̃⁺) Wᵀ = W (ω̃⁺ ω̃) Wᵀ = (W ω̃⁺ Wᵀ) ω (W Wᵀ) = P_R G!
-    #   YES!! Because ω̃ is skew-symmetric (normal!), ω̃ ω̃⁺ = ω̃⁺ ω̃ IDENTICALLY!!
-    #   So Q_R := I - P_R = I - Ω ω satisfies Q_R G = G Q_L and:
-    #     Q_R dx = Q_R G (dw_skew @ (Ω @ (g_sym @ x)) - dg_sym @ x)!!
-    #   AND what about the P_R dx component (in im(Ω))?
-    #   From ω x = P_L rhs, differentiate and left-multiply by Ω (using Ω ω = P_R, Ω P_L = Ω):
-    #     P_R dx = Ω (drhs - dw_skew @ x) + Ω (dP_L) r!
-    #   What is Ω (dP_L) r for r = Q_L rhs ∈ ker(Ω)?
-    #   Since P_L = I - Q_L and Q_L is g⁺-orthogonal onto ker(ωᵀ) = ker(ω),
-    #   for any z = P_L z ∈ im(ω), zᵀ G r = 0!
-    #   Wait: differentiate (ω v)ᵀ G r = 0 for all v:
-    #     vᵀ (dwᵀ G r + ωᵀ dG r + ωᵀ G dr_Q) = 0, where dr_Q = - (dP_L) r (up to ker(ωᵀ))!
-    #   Actually even simpler: (I - P_L) r = r => (dP_L) r = -d(I - P_L) r.
-    #   For w_vec = Ωᵀ u = -Ω u, w_vecᵀ ω = -uᵀ Ω ω = -uᵀ P_R, wait:
-    #   Since r ∈ ker(Ω), Ω r = 0, so Ω d(ω Ω) r = Ω ω dΩ r = P_R dΩ r!
-    #   And differentiating Ωᵀ g (I - P_L) = 0 (since Ωᵀ = -Ω, Ω g Q_L = Ω Q_Rᵀ g = 0!):
-    #     dΩ (g Q_L) + Ω dg Q_L - Ω g dP_L = 0
-    #   Right-multiply by G r (noting g Q_L G r = Q_Lᵀ g G r = Q_Lᵀ r? Wait: Q_L G = G Q_R, so g Q_L G = g G Q_R = Q_R on im(g)):
-    #   Let's check directly with the adjoint identity!
-    #   Since Ω is skew-symmetric and P_L = ω Ω, let's compute uᵀ (dP_L) r for any u = Ωᵀ z = -Ω z:
-    #     Wait: (Ω (dP_L) r)ᵀ g v = rᵀ (dP_L)ᵀ Ωᵀ g v = -rᵀ (dP_L)ᵀ (g Ω v)  (if Ωᵀ g = -g Ω? No, g Ω ≠ Ω g!).
-    #   Instead, use the direct identity: for ANY z,
-    #     zᵀ P_Rᵀ g = zᵀ g P_R  and  P_R = Ω ω = -Ω ωᵀ!
-    #   Even better: Q_L = I - ω Ω satisfies Q_Lᵀ G = G Q_L, and ωᵀ G Q_L = 0 => (G Q_L) ω = 0!
-    #   Differentiate ωᵀ (G Q_L r) = 0 (holding r fixed):
-    #     dwᵀ (G r) + ωᵀ (dG r + G (dQ_L) r) = 0  (since Q_L r = r, dQ_L = -dP_L!)
-    #   => ωᵀ G (dP_L) r = dwᵀ G r + ωᵀ dG r = -dw G r - ω dG r!
-    #   Left-multiply by Ωᵀ = -Ω (wait: (-Ω) ωᵀ = +Ω ω = P_R, and P_R G = G P_L):
-    #     G P_L (dP_L) r = Ω (dw G r + ω dG r) = Ω dw G r + P_R dG r!
-    #   Left-multiply by Ω g (using Ω g G P_L = Ω P_L = Ω!!):
-    #     Ω (dP_L) r = Ω g (Ω dw G r + P_R dG r) = Ω g Ω dw G r + Ω g P_R dG r!
-    #   Check dG r = -G dg G r (on im(g)), so Ω g P_R (-G dg G r) = -Ω (P_L dg G r) = -Ω dg G r!!
-    #   WAIT A SECOND!! CHECK THAT!!
-    #     Ω (dP_L) r = Ω g Ω dw G r - Ω dg G r!!
-    #   Verify sign when dg = 0: +Ω g Ω dw G r — MATCHES term (2) ABOVE IDENTICALLY!!
-    #   Verify when dw = 0, dg ≠ 0: -Ω dg G r!!
-    #   Check! Combine P_R dx + Q_R dx:
-    #     dx = Ω (drhs - dw x) + Ω g Ω dw G r - Ω dg G r + Q_R G (dw Ω g x - dg x)!
-    #   Let's also check if ker(g) ≠ 0 (G = g⁺): all terms act strictly inside im(g)!
+    # Constant-rank metric-weighted Golub-Pereyra differential of x = Omega b,
+    # where Omega = W tilde_omega^+ W^T, G = g^+, P_R = Omega omega, Q_R = I - P_R,
+    # and r = b - omega x in ker(Omega). Using P_R^T = omega Omega = P_L and Q_R G = G Q_L:
+    #   P_R dx = Omega (db - domega x) + Omega g Omega domega G r - Omega dg G r,
+    #   Q_R dx = Q_R G (domega Omega g x - dg x).
     G = _sym_pinv(g_sym, rtol_g)
     Omega, _, _ = _whitened_symplectic_pinv(g_sym, w_skew, rtol_g=rtol_g, rtol_w=rtol_w)
     x = Omega @ rhs

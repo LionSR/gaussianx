@@ -17,13 +17,14 @@ Short top-level names re-export the underlying modules directly with no wrapper 
 
 | Subpackage | Direct module paths |
 |---|---|
-| Gaussian kernels | `flowngs.gaussian.{bosons,fermions,wick,overlap,fermion_overlap,boson_twist,fermion_twist,pfaffian,metaplectic,strings,position}` |
-| Non-Kähler geometry and Lie groups | `flowngs.geometry.{tangent,projection,horizontal,phase,krylov,spin_cartan}`, `flowngs.group.{su2,sun}` |
-| Lattices and quadrature | `flowngs.lattice`, `flowngs.quadrature` |
-| Variational states and pullbacks | `flowngs.vqs.*`, `flowngs.transformations.*` |
-| Operators and contractions | `flowngs.operator.{terms,contraction,quadratic,hubbard,bose_hubbard,spin,schwinger,coupled}` |
-| Solvers, drivers, and observables | `flowngs.minimizers`, `flowngs.solvers`, `flowngs.driver.*`, `flowngs.observable.{response,low_rank,entanglement,spectra,coexistence,tangent}` |
-| Specialized models | `flowngs.models.{holstein,bose_hubbard,qsk,lgt,kondo_parity,anderson_holstein,bose_polaron,boson_kondo,fermi_polaron,ngsed,polaron,impurity,ions,helium}` |
+| Dynamics, lattices, and quadrature | [`flowngs.dynamics`](reference/flowngs/dynamics.md), [`flowngs.lattice`](reference/flowngs/lattice.md), [`flowngs.quadrature`](reference/flowngs/quadrature.md) |
+| Gaussian kernels | [`flowngs.gaussian`](reference/flowngs/gaussian/index.md)`.{bosons,fermions,wick,overlap,fermion_overlap,`[`transition`](reference/flowngs/gaussian/transition.md)`,boson_twist,fermion_twist,pfaffian,metaplectic,strings,position}` |
+| Non-Kähler geometry and Lie groups | [`flowngs.geometry`](reference/flowngs/geometry/index.md)`.{tangent,projection,horizontal,phase,krylov,spin_cartan}`, [`flowngs.group`](reference/flowngs/group/index.md)`.{su2,sun}` |
+| Variational states and pullbacks | [`flowngs.vqs`](reference/flowngs/vqs/index.md)`.{gaussian,bloch_boson,slater,`[`gaussian_sum`](reference/flowngs/vqs/gaussian_sum.md)`,coherent,exact_sector,`[`matter_backend`](reference/flowngs/vqs/matter_backend.md)`,composite}`, [`flowngs.transformations`](reference/flowngs/transformations/index.md)`.{base,cartan,composition,conditional_weyl,coordinates,displacement,gauge_1d,parity,rotor}` |
+| Operators and contractions | [`flowngs.operator`](reference/flowngs/operator/index.md)`.{terms,contraction,quadratic,hubbard,bose_hubbard,spin,schwinger,coupled}` |
+| Solvers, drivers, and observables | [`flowngs.minimizers`](reference/flowngs/minimizers.md), [`flowngs.solvers`](reference/flowngs/solvers.md), [`flowngs.driver`](reference/flowngs/driver/index.md)`.evolution`, [`flowngs.observable`](reference/flowngs/observable/index.md)`.{response,`[`linear_response`](reference/flowngs/observable/linear_response.md)`,low_rank,entanglement,spectra,coexistence,tangent}` |
+| Specialized models | [`flowngs.models`](reference/flowngs/models/index.md)`.{holstein,bose_hubbard,qsk,lgt,kondo_parity,anderson_holstein,bose_polaron,boson_kondo,fermi_polaron,ngsed,polaron,impurity,ions,helium}` |
+| Optional TN adapter, experiments, and plotting | [`flowngs.tn`](reference/flowngs/tn/index.md)`.{mpo_builder,observables,quimb_backend,tdvp}`, [`flowngs.experiment`](reference/flowngs/experiment/index.md)`.{config,store,cli}`, [`flowngs.plotting`](reference/flowngs/plotting.md) |
 
 ## Building the documentation locally
 

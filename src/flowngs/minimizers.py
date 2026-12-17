@@ -256,6 +256,194 @@ def _tree_all_finite(tree) -> Array:
     return acc
 
 
+def _riemannian_bb_core(
+    energy_fn,
+    eval_fn,
+    retract_fn,
+    x0,
+    *,
+    returns_value: bool,
+    tol: float,
+    max_steps: int,
+    alpha0: float,
+    alpha_min: float,
+    alpha_max: float,
+    history: int,
+    inner_fn,
+    fallback: bool,
+) -> Minimum:
+    r"""Shared pure-JAX BB1/BB2 + (non-)monotone Armijo backtracking `lax.while_loop` core."""
+    if history < 1:
+        raise ValueError(f"history must be >= 1, got {history}.")
+
+    if returns_value:
+        E0_raw, v0, slope0_raw = eval_fn(x0)
+        E0_raw = jnp.asarray(E0_raw)
+    else:
+        E0_raw = jnp.asarray(energy_fn(x0))
+        v0, slope0_raw = eval_fn(x0)
+    rdtype = E0_raw.real.dtype
+    E0 = jnp.asarray(jnp.real(E0_raw), dtype=rdtype)
+    slope0 = jnp.asarray(jnp.real(slope0_raw), dtype=rdtype)
+
+    tol_arr = jnp.asarray(tol, dtype=rdtype)
+    max_steps_arr = jnp.asarray(max_steps, dtype=jnp.int32)
+    alpha0_arr = jnp.asarray(alpha0, dtype=rdtype)
+    alpha_min_arr = jnp.asarray(alpha_min, dtype=rdtype)
+    alpha_max_arr = jnp.asarray(alpha_max, dtype=rdtype)
+    zero_r = jnp.asarray(0.0, dtype=rdtype)
+    one_r = jnp.asarray(1.0, dtype=rdtype)
+    zero_i = jnp.asarray(0, dtype=jnp.int32)
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+    c1 = jnp.asarray(1.0e-4, dtype=rdtype)
+    max_ls_tries = 25 if fallback else 24
+    total_tries = max_ls_tries + (12 if fallback else 0)
+
+    if inner_fn is None:
+
+        def _inner(a, b) -> Array:
+            acc = zero_r
+            for la, lb in zip(jax.tree.leaves(a), jax.tree.leaves(b), strict=True):
+                acc = acc + jnp.asarray(jnp.real(jnp.sum(la.conj() * lb)), dtype=rdtype)
+            return acc
+
+    else:
+
+        def _inner(a, b) -> Array:
+            return jnp.asarray(jnp.real(inner_fn(a, b)), dtype=rdtype)
+
+    e_hist0 = jnp.full((history,), E0, dtype=rdtype)
+
+    def outer_cond(carry):
+        _, _, v, _, _, _, _, _, _, step, active = carry
+        res = jnp.asarray(dynamics.max_abs(v), dtype=rdtype)
+        return active & (step < max_steps_arr) & (res > tol_arr) & jnp.isfinite(res)
+
+    def outer_body(carry):
+        x, E, v, slope, prev_x, prev_v, has_prev, e_hist, alpha, step, _ = carry
+
+        # Alternating BB1 / BB2 step estimate from s = x - prev_x, y = prev_v - v
+        s = jax.tree.map(lambda a, b: a - b, x, prev_x)
+        y = jax.tree.map(lambda a, b: a - b, prev_v, v)
+        sy = _inner(s, y)
+        ss = _inner(s, s)
+        yy = _inner(y, y)
+        pos_sy = sy > jnp.asarray(1.0e-18, dtype=rdtype)
+        safe_sy = jnp.where(pos_sy, sy, one_r)
+        bb1 = ss / safe_sy
+        bb2 = sy / jnp.maximum(yy, jnp.asarray(1.0e-30, dtype=rdtype))
+        bb_raw = jnp.where((step % 2) == 1, bb1, bb2)
+        bb_clipped = jnp.clip(bb_raw, alpha_min_arr, alpha_max_arr)
+        alpha_grow = jnp.minimum(
+            alpha * jnp.asarray(1.25, dtype=rdtype),
+            jnp.minimum(jnp.asarray(2.0, dtype=rdtype), alpha_max_arr),
+        )
+        alpha_bb = jnp.where(pos_sy, bb_clipped, alpha_grow)
+        alpha_try = jnp.where(has_prev, alpha_bb, alpha)
+
+        # GLL non-monotone (or monotone when history == 1) reference energy and slope
+        ref_E = E if history == 1 else jnp.max(e_hist)
+        v_norm_sq = _inner(v, v)
+        slope_v = jnp.where(slope < zero_r, slope, -v_norm_sq)
+
+        # Single-graph energy-only Armijo backtracking (plus optional small-step fallback)
+        def ls_cond(ls):
+            _, _, _, ok, tries = ls
+            return (~ok) & (tries < total_tries)
+
+        def ls_body(ls):
+            a_cur, _, _, _, tries = ls
+            if fallback:
+                in_fb = tries >= max_ls_tries
+                a_eval = jnp.where(
+                    tries == max_ls_tries,
+                    jnp.asarray(1.0e-4, dtype=rdtype),
+                    a_cur,
+                )
+            else:
+                a_eval = a_cur
+            xn = retract_fn(x, v, a_eval)
+            En = jnp.asarray(jnp.real(energy_fn(xn)), dtype=rdtype)
+            armijo_ok = (En <= ref_E + c1 * a_eval * slope_v) | (En < E)
+            if fallback:
+                ok_n = jnp.isfinite(En) & jnp.where(in_fb, En < E, armijo_ok)
+                shrink = jnp.where(
+                    in_fb,
+                    jnp.asarray(0.5, dtype=rdtype),
+                    jnp.asarray(0.45, dtype=rdtype),
+                )
+            else:
+                ok_n = jnp.isfinite(En) & armijo_ok
+                shrink = jnp.asarray(0.45, dtype=rdtype)
+            a_next = jnp.where(ok_n, a_eval, a_eval * shrink)
+            return (a_next, xn, En, ok_n, tries + one_i)
+
+        a_acc, xn, En, ok_ls, tries_used = jax.lax.while_loop(
+            ls_cond, ls_body, (alpha_try, x, E, jnp.asarray(False), zero_i)
+        )
+        ok_main = (ok_ls & (tries_used <= max_ls_tries)) if fallback else ok_ls
+
+        # Evaluate tangent once on a finite candidate; guard commit on finite tangent
+        x_eval = _tree_where(ok_ls, xn, x)
+        if returns_value:
+            En_vg, vn, sn_raw = eval_fn(x_eval)
+            En_use = jnp.where(ok_ls, jnp.asarray(jnp.real(En_vg), dtype=rdtype), E)
+        else:
+            vn, sn_raw = eval_fn(x_eval)
+            En_use = En
+        sn = jnp.asarray(jnp.real(sn_raw), dtype=rdtype)
+        ok_all = ok_ls & _tree_all_finite(vn) & jnp.isfinite(sn) & jnp.isfinite(En_use)
+
+        e_hist_cand = (
+            En_use[None]
+            if history == 1
+            else jnp.concatenate([e_hist[1:], En_use[None]])
+        )
+        alpha_next_cand = jnp.where(
+            ok_main,
+            jnp.minimum(a_acc * jnp.asarray(1.25, dtype=rdtype), alpha_max_arr),
+            alpha_try,
+        )
+        return (
+            _tree_where(ok_all, x_eval, x),
+            jnp.where(ok_all, En_use, E),
+            _tree_where(ok_all, vn, v),
+            jnp.where(ok_all, sn, slope),
+            _tree_where(ok_all, x, prev_x),
+            _tree_where(ok_all, v, prev_v),
+            jnp.where(ok_all, jnp.asarray(True), has_prev),
+            jnp.where(ok_all, e_hist_cand, e_hist),
+            jnp.where(ok_all, alpha_next_cand, alpha),
+            jnp.where(ok_all, step + one_i, step),
+            ok_all,
+        )
+
+    init_carry = (
+        x0,
+        E0,
+        v0,
+        slope0,
+        x0,
+        v0,
+        jnp.asarray(False),
+        e_hist0,
+        alpha0_arr,
+        zero_i,
+        jnp.asarray(True),
+    )
+    x_out, E_out, v_out, _, _, _, _, _, _, step_out, _ = jax.lax.while_loop(
+        outer_cond, outer_body, init_carry
+    )
+    res = jnp.asarray(dynamics.max_abs(v_out), dtype=rdtype)
+    return Minimum(
+        x=x_out,
+        value=E_out,
+        gradient=res,
+        steps=step_out,
+        converged=res <= tol_arr,
+    )
+
+
 def riemannian_bb(
     energy_fn,
     tangent_and_slope_fn,
@@ -310,167 +498,20 @@ def riemannian_bb(
     Minimum
         `Minimum(x=x_opt, value=E_opt, gradient=max|v|, steps, converged)`.
     """
-    if history < 1:
-        raise ValueError(f"history must be >= 1, got {history}.")
-
-    E0_raw = jnp.asarray(energy_fn(x0))
-    rdtype = E0_raw.real.dtype
-    E0 = jnp.asarray(E0_raw.real, dtype=rdtype)
-    v0, slope0_raw = tangent_and_slope_fn(x0)
-    slope0 = jnp.asarray(jnp.real(slope0_raw), dtype=rdtype)
-
-    tol_arr = jnp.asarray(tol, dtype=rdtype)
-    max_steps_arr = jnp.asarray(max_steps, dtype=jnp.int32)
-    alpha0_arr = jnp.asarray(alpha0, dtype=rdtype)
-    alpha_min_arr = jnp.asarray(alpha_min, dtype=rdtype)
-    alpha_max_arr = jnp.asarray(alpha_max, dtype=rdtype)
-    zero_r = jnp.asarray(0.0, dtype=rdtype)
-    one_r = jnp.asarray(1.0, dtype=rdtype)
-    zero_i = jnp.asarray(0, dtype=jnp.int32)
-    one_i = jnp.asarray(1, dtype=jnp.int32)
-    c1 = jnp.asarray(1.0e-4, dtype=rdtype)
-
-    if inner_fn is None:
-
-        def _inner(a, b) -> Array:
-            acc = zero_r
-            for la, lb in zip(jax.tree.leaves(a), jax.tree.leaves(b), strict=True):
-                acc = acc + jnp.asarray(jnp.real(jnp.sum(la.conj() * lb)), dtype=rdtype)
-            return acc
-
-    else:
-
-        def _inner(a, b) -> Array:
-            return jnp.asarray(jnp.real(inner_fn(a, b)), dtype=rdtype)
-
-    e_hist0 = jnp.full((history,), E0, dtype=rdtype)
-
-    def outer_cond(carry):
-        _, _, v, _, _, _, _, _, _, step, active = carry
-        res = jnp.asarray(dynamics.max_abs(v), dtype=rdtype)
-        return active & (step < max_steps_arr) & (res > tol_arr) & jnp.isfinite(res)
-
-    def outer_body(carry):
-        x, E, v, slope, prev_x, prev_v, has_prev, e_hist, alpha, step, _ = carry
-
-        # Alternating BB1 / BB2 step estimate from s = x - prev_x, y = prev_v - v
-        s = jax.tree.map(lambda a, b: a - b, x, prev_x)
-        y = jax.tree.map(lambda a, b: a - b, prev_v, v)
-        sy = _inner(s, y)
-        ss = _inner(s, s)
-        yy = _inner(y, y)
-        pos_sy = sy > jnp.asarray(1.0e-18, dtype=rdtype)
-        safe_sy = jnp.where(pos_sy, sy, one_r)
-        bb1 = ss / safe_sy
-        bb2 = sy / jnp.maximum(yy, jnp.asarray(1.0e-30, dtype=rdtype))
-        bb_raw = jnp.where((step % 2) == 1, bb1, bb2)
-        bb_clipped = jnp.clip(bb_raw, alpha_min_arr, alpha_max_arr)
-        alpha_grow = jnp.minimum(
-            alpha * jnp.asarray(1.25, dtype=rdtype),
-            jnp.minimum(jnp.asarray(2.0, dtype=rdtype), alpha_max_arr),
-        )
-        alpha_bb = jnp.where(pos_sy, bb_clipped, alpha_grow)
-        alpha_try = jnp.where(has_prev, alpha_bb, alpha)
-
-        # Non-monotone GLL reference energy and safeguarded descent slope
-        ref_E = jnp.max(e_hist)
-        v_norm_sq = _inner(v, v)
-        slope_v = jnp.where(slope < zero_r, slope, -v_norm_sq)
-
-        # Energy-only Armijo backtracking along retract_fn (guarded by isfinite)
-        x1 = retract_fn(x, v, alpha_try)
-        E1 = jnp.asarray(jnp.real(energy_fn(x1)), dtype=rdtype)
-        ok1 = jnp.isfinite(E1) & ((E1 <= ref_E + c1 * alpha_try * slope_v) | (E1 < E))
-
-        def ls_cond(ls):
-            _, _, _, ok, tries = ls
-            return (~ok) & (tries < 24)
-
-        def ls_body(ls):
-            a_cur, _, _, _, tries = ls
-            a_next = a_cur * jnp.asarray(0.45, dtype=rdtype)
-            xn = retract_fn(x, v, a_next)
-            En = jnp.asarray(jnp.real(energy_fn(xn)), dtype=rdtype)
-            ok_n = jnp.isfinite(En) & ((En <= ref_E + c1 * a_next * slope_v) | (En < E))
-            return (a_next, xn, En, ok_n, tries + one_i)
-
-        a_acc, xn, En, ok_main, _ = jax.lax.while_loop(
-            ls_cond, ls_body, (alpha_try, x1, E1, ok1, zero_i)
-        )
-
-        # Small-step fallback probe (0 iterations whenever primary search succeeded)
-        def fb_cond(fb):
-            _, _, _, ok, tries = fb
-            return (~ok) & (tries < 12)
-
-        def fb_body(fb):
-            a_cur, _, _, _, tries = fb
-            xn_f = retract_fn(x, v, a_cur)
-            En_f = jnp.asarray(jnp.real(energy_fn(xn_f)), dtype=rdtype)
-            ok_f = jnp.isfinite(En_f) & (En_f < E)
-            return (
-                a_cur * jnp.asarray(0.5, dtype=rdtype),
-                xn_f,
-                En_f,
-                ok_f,
-                tries + one_i,
-            )
-
-        _, xn, En, ok_ls, _ = jax.lax.while_loop(
-            fb_cond,
-            fb_body,
-            (jnp.asarray(1.0e-4, dtype=rdtype), xn, En, ok_main, zero_i),
-        )
-
-        # Evaluate tangent once on a finite candidate; guard commit on finite tangent
-        x_eval = _tree_where(ok_ls, xn, x)
-        vn, sn_raw = tangent_and_slope_fn(x_eval)
-        sn = jnp.asarray(jnp.real(sn_raw), dtype=rdtype)
-        ok_all = ok_ls & _tree_all_finite(vn) & jnp.isfinite(sn)
-
-        e_hist_cand = jnp.concatenate([e_hist[1:], En[None]])
-        alpha_next_cand = jnp.where(
-            ok_main,
-            jnp.minimum(a_acc * jnp.asarray(1.25, dtype=rdtype), alpha_max_arr),
-            alpha_try,
-        )
-        return (
-            _tree_where(ok_all, x_eval, x),
-            jnp.where(ok_all, En, E),
-            _tree_where(ok_all, vn, v),
-            jnp.where(ok_all, sn, slope),
-            _tree_where(ok_all, x, prev_x),
-            _tree_where(ok_all, v, prev_v),
-            jnp.where(ok_all, jnp.asarray(True), has_prev),
-            jnp.where(ok_all, e_hist_cand, e_hist),
-            jnp.where(ok_all, alpha_next_cand, alpha),
-            jnp.where(ok_all, step + one_i, step),
-            ok_all,
-        )
-
-    init_carry = (
+    return _riemannian_bb_core(
+        energy_fn,
+        tangent_and_slope_fn,
+        retract_fn,
         x0,
-        E0,
-        v0,
-        slope0,
-        x0,
-        v0,
-        jnp.asarray(False),
-        e_hist0,
-        alpha0_arr,
-        zero_i,
-        jnp.asarray(True),
-    )
-    x_out, E_out, v_out, _, _, _, _, _, _, step_out, _ = jax.lax.while_loop(
-        outer_cond, outer_body, init_carry
-    )
-    res = jnp.asarray(dynamics.max_abs(v_out), dtype=rdtype)
-    return Minimum(
-        x=x_out,
-        value=E_out,
-        gradient=res,
-        steps=step_out,
-        converged=res <= tol_arr,
+        returns_value=False,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        alpha_min=alpha_min,
+        alpha_max=alpha_max,
+        history=history,
+        inner_fn=inner_fn,
+        fallback=True,
     )
 
 
@@ -1337,113 +1378,21 @@ def _lcgs_bb_minimize(
     max_steps: int,
     alpha0: float,
 ) -> Minimum:
-    r"""Compact monotone Riemannian Barzilai–Borwein loop with minimal XLA graph duplication."""
-    E0_raw, v0, slope0_raw = val_grad_fn(x0)
-    rdtype = E0_raw.real.dtype
-    E0 = jnp.asarray(jnp.real(E0_raw), dtype=rdtype)
-    slope0 = jnp.asarray(jnp.real(slope0_raw), dtype=rdtype)
-    tol_arr = jnp.asarray(tol, dtype=rdtype)
-    max_steps_arr = jnp.asarray(max_steps, dtype=jnp.int32)
-    alpha0_arr = jnp.asarray(alpha0, dtype=rdtype)
-    alpha_min_arr = jnp.asarray(1.0e-5, dtype=rdtype)
-    alpha_max_arr = jnp.asarray(8.0, dtype=rdtype)
-    zero_r = jnp.asarray(0.0, dtype=rdtype)
-    one_r = jnp.asarray(1.0, dtype=rdtype)
-    zero_i = jnp.asarray(0, dtype=jnp.int32)
-    one_i = jnp.asarray(1, dtype=jnp.int32)
-    c1 = jnp.asarray(1.0e-4, dtype=rdtype)
-
-    def _inner(a, b) -> Array:
-        acc = zero_r
-        for la, lb in zip(jax.tree.leaves(a), jax.tree.leaves(b), strict=True):
-            acc = acc + jnp.asarray(jnp.real(jnp.sum(la.conj() * lb)), dtype=rdtype)
-        return acc
-
-    def outer_cond(carry):
-        _, _, v, _, _, _, _, _, step, active = carry
-        res = jnp.asarray(dynamics.max_abs(v), dtype=rdtype)
-        return active & (step < max_steps_arr) & (res > tol_arr) & jnp.isfinite(res)
-
-    def outer_body(carry):
-        x, E, v, slope, prev_x, prev_v, has_prev, alpha, step, _ = carry
-        s = jax.tree.map(lambda a, b: a - b, x, prev_x)
-        y = jax.tree.map(lambda a, b: a - b, prev_v, v)
-        sy = _inner(s, y)
-        ss = _inner(s, s)
-        yy = _inner(y, y)
-        pos_sy = sy > jnp.asarray(1.0e-18, dtype=rdtype)
-        safe_sy = jnp.where(pos_sy, sy, one_r)
-        bb1 = ss / safe_sy
-        bb2 = sy / jnp.maximum(yy, jnp.asarray(1.0e-30, dtype=rdtype))
-        bb_raw = jnp.where((step % 2) == 1, bb1, bb2)
-        bb_clipped = jnp.clip(bb_raw, alpha_min_arr, alpha_max_arr)
-        alpha_grow = jnp.minimum(
-            alpha * jnp.asarray(1.25, dtype=rdtype),
-            jnp.minimum(jnp.asarray(2.0, dtype=rdtype), alpha_max_arr),
-        )
-        alpha_try = jnp.where(has_prev, jnp.where(pos_sy, bb_clipped, alpha_grow), alpha)
-
-        v_norm_sq = _inner(v, v)
-        slope_v = jnp.where(slope < zero_r, slope, -v_norm_sq)
-
-        def ls_cond(ls):
-            _, _, _, ok, tries = ls
-            return (~ok) & (tries < 24)
-
-        def ls_body(ls):
-            a_cur, _, _, _, tries = ls
-            xn = retract_fn(x, v, a_cur)
-            En = jnp.asarray(jnp.real(energy_fn(xn)), dtype=rdtype)
-            ok_n = jnp.isfinite(En) & ((En <= E + c1 * a_cur * slope_v) | (En < E))
-            a_next = jnp.where(ok_n, a_cur, a_cur * jnp.asarray(0.45, dtype=rdtype))
-            return (a_next, xn, En, ok_n, tries + one_i)
-
-        a_acc, xn, En, ok_ls, _ = jax.lax.while_loop(
-            ls_cond, ls_body, (alpha_try, x, E, jnp.asarray(False), zero_i)
-        )
-
-        x_eval = _tree_where(ok_ls, xn, x)
-        En_vg, vn, sn_raw = val_grad_fn(x_eval)
-        En_use = jnp.where(ok_ls, jnp.asarray(jnp.real(En_vg), dtype=rdtype), E)
-        sn = jnp.asarray(jnp.real(sn_raw), dtype=rdtype)
-        ok_all = ok_ls & _tree_all_finite(vn) & jnp.isfinite(sn) & jnp.isfinite(En_use)
-        alpha_next = jnp.minimum(a_acc * jnp.asarray(1.25, dtype=rdtype), alpha_max_arr)
-
-        return (
-            _tree_where(ok_all, x_eval, x),
-            jnp.where(ok_all, En_use, E),
-            _tree_where(ok_all, vn, v),
-            jnp.where(ok_all, sn, slope),
-            _tree_where(ok_all, x, prev_x),
-            _tree_where(ok_all, v, prev_v),
-            jnp.where(ok_all, jnp.asarray(True), has_prev),
-            jnp.where(ok_all, alpha_next, alpha),
-            jnp.where(ok_all, step + one_i, step),
-            ok_all,
-        )
-
-    init_carry = (
+    r"""Compact monotone (`history=1`) Riemannian Barzilai–Borwein wrapper over `_riemannian_bb_core`."""
+    return _riemannian_bb_core(
+        energy_fn,
+        val_grad_fn,
+        retract_fn,
         x0,
-        E0,
-        v0,
-        slope0,
-        x0,
-        v0,
-        jnp.asarray(False),
-        alpha0_arr,
-        zero_i,
-        jnp.asarray(True),
-    )
-    x_out, E_out, v_out, _, _, _, _, _, step_out, _ = jax.lax.while_loop(
-        outer_cond, outer_body, init_carry
-    )
-    res = jnp.asarray(dynamics.max_abs(v_out), dtype=rdtype)
-    return Minimum(
-        x=x_out,
-        value=E_out,
-        gradient=res,
-        steps=step_out,
-        converged=res <= tol_arr,
+        returns_value=True,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        alpha_min=1.0e-5,
+        alpha_max=8.0,
+        history=1,
+        inner_fn=None,
+        fallback=False,
     )
 
 

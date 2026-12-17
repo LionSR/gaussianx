@@ -46,6 +46,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from .. import dynamics
 from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
 from ..lattice import PeriodicLattice
 from ..minimizers import lbfgs as _lbfgs
@@ -1988,14 +1989,6 @@ def evolve_td_ngsed(
     else:
         A_eval = A_fn
 
-    s3_6 = math.sqrt(3.0) / 6.0
-    c1 = 0.5 - s3_6
-    c2 = 0.5 + s3_6
-    a11 = 0.25
-    a12 = 0.25 - s3_6
-    a21 = 0.25 + s3_6
-    a22 = 0.25
-
     if integrator == "gl4":
         def full_rhs(carry, t_val):
             psi, u_q, v_q, Gamma_q, Delta_R0 = carry
@@ -2008,22 +2001,11 @@ def evolve_td_ngsed(
             dpsi = -1j * (hpsi - e_bar * psi)
             return (dpsi, du, dv, dG, dR)
 
+        n_gl4_inner = max(gl4_iters - 1, 0)
+
         def single_step(carry, step_idx):
-            t_n = t0 + step_idx * dt
-            t1 = t_n + c1 * dt
-            t2 = t_n + c2 * dt
-            k0 = full_rhs(carry, t_n)
-            y1 = tuple(a + c1 * dt * b for a, b in zip(carry, k0))
-            y2 = tuple(a + c2 * dt * b for a, b in zip(carry, k0))
-            k1 = full_rhs(y1, t1)
-            k2 = full_rhs(y2, t2)
-            for _ in range(gl4_iters - 1):
-                y1 = tuple(a + dt * (a11 * b1 + a12 * b2) for a, b1, b2 in zip(carry, k1, k2))
-                y2 = tuple(a + dt * (a21 * b1 + a22 * b2) for a, b1, b2 in zip(carry, k1, k2))
-                k1 = full_rhs(y1, t1)
-                k2 = full_rhs(y2, t2)
-            psi_n, u_n, v_n, G_n, R_n = tuple(
-                a + 0.5 * dt * (b1 + b2) for a, b1, b2 in zip(carry, k1, k2)
+            psi_n, u_n, v_n, G_n, R_n = dynamics.gl4_step_t(
+                full_rhs, carry, t0 + step_idx * dt, dt, fixed_iters=n_gl4_inner
             )
             psi_n = psi_n / jnp.linalg.norm(psi_n)
             u_n = lattice.symmetrize_q(u_n)
@@ -2031,6 +2013,14 @@ def evolve_td_ngsed(
             G_n = _retract_gamma_q(lattice, G_n)
             return (psi_n, u_n, v_n, G_n, R_n), None
     else:
+        s3_6 = math.sqrt(3.0) / 6.0
+        c1 = 0.5 - s3_6
+        c2 = 0.5 + s3_6
+        a11 = 0.25
+        a12 = 0.25 - s3_6
+        a21 = 0.25 + s3_6
+        a22 = 0.25
+
         def _apply_expm(psi_in, t_dirs, V_nn, h_n, E_const, A_vec, step_dt):
             mv, _ = _build_fast_matvec(
                 lattice, ops, t_dirs, V_nn, h_n, E_const, U=U, A_vec=A_vec

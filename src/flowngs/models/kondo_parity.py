@@ -149,14 +149,11 @@ def _bath_spin_squared(Gamma_f: Array) -> Array:
     G21 = Gamma_f[n_modes:, :n_modes]
 
     def _op_sq(A: Array) -> Array:
-        # <c† A c> = sum_{ab} A_{ab} rho_{ab}
+        # Wick expansion of <(c† A c)^2>: disconnected + normal exchange + anomalous pairing.
         m1 = jnp.sum(A * rho)
-        # sum A_{ab} A_{cd} <c_a† c_d><c_b c_c†> = sum (A @ G11) * (rho @ A)
-        # Wait: A_{ab} G11_{bc} A_{cd} rho_{ad} = Tr(A G11 A rho^T) = sum((A @ G11) * (rho @ A.T))?
-        # Check index contraction directly: (A @ G11)_{ac} * (rho @ A^T)_{ac} = sum_{a,c} (sum_b A_{ab} G11_{bc}) (sum_d rho_{ad} A_{cd})!
+        # Normal exchange: sum_{a,b,c,d} A_{ab} G11_{bc} A_{cd} rho_{ad} = sum((A @ G11) * (rho @ A^T)).
         t2 = jnp.sum((A @ G11) * (rho @ A.T))
-        # - sum A_{ab} A_{cd} G21_{ac} G12_{bd} = - sum (A^T @ G21)_{bc} * (G12 @ A^T)_{bc}
-        # Check: (A^T @ G21)_{bc} = sum_a A_{ab} G21_{ac}; (G12 @ A^T)_{bc} = sum_d G12_{bd} A_{cd}!
+        # Anomalous pairing: -sum_{a,b,c,d} A_{ab} A_{cd} G21_{ac} G12_{bd} = -sum((A^T @ G21) * (G12 @ A^T)).
         t3 = -jnp.sum((A.T @ G21) * (G12 @ A.T))
         return m1 * m1 + t2 + t3
 

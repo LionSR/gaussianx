@@ -69,7 +69,7 @@ from jax import Array
 import numpy as np
 
 from .._compat import replace
-from .. import driver, lattice, minimizers
+from .. import driver, dynamics, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..operator.schwinger import _dense_fermion_ops
 from ..transformations.parity import AndersonParity
@@ -1558,15 +1558,14 @@ def exact_anderson_holstein_fock_ed(
         NL_arr[idx_s] = _exp_f(N_L_op, ket)
         NR_arr[idx_s] = _exp_f(N_R_op, ket)
 
+    def _schrodinger_rhs(ket: np.ndarray, tv: float) -> np.ndarray:
+        return -1j * _apply_H(ket, _vb(tv))
+
     _record(0, 0.0, psi)
     for s in range(n_samples):
         for i in range(stride):
             tk = (s * stride + i) * dt
-            k1 = -1j * _apply_H(psi, _vb(tk))
-            k2 = -1j * _apply_H(psi + 0.5 * dt * k1, _vb(tk + 0.5 * dt))
-            k3 = -1j * _apply_H(psi + 0.5 * dt * k2, _vb(tk + 0.5 * dt))
-            k4 = -1j * _apply_H(psi + dt * k3, _vb(tk + dt))
-            psi = psi + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            psi = dynamics.rk4_step_t(_schrodinger_rhs, psi, tk, dt)
         _record(s + 1, (s + 1) * stride * dt, psi)
 
     dt_s = stride * dt
