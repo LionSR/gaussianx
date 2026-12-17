@@ -303,7 +303,7 @@ def _contract_word_via_density_moments(m, word):
 
 
 class DensityMoments(NamedTuple):
-    """Physical contractions for density-coupled models; no normal ordering."""
+    """Physical expectation values for density-coupled models (without normal ordering)."""
 
     rho: Array  # <c†_i c_j>
     nn: Array  # <n_i n_j>
@@ -779,7 +779,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
         return self._project(H, T, real_time=False)
 
     def real_time_rhs(self, H):
-        """Symplectic evolution of both gate and reference; not fixed-frame dynamics."""
+        """Symplectic evolution jointly updating both the transformation and the reference state (for fixed-frame dynamics, use `operator.InFrame`)."""
         return self._project(H, None, real_time=True)
 
     def _can_pull_back(self) -> bool:
@@ -832,11 +832,12 @@ class TransformedState[R, U: Transformation](_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class NonGaussian[U: Unitary](TransformedState):
-    """A variational reference and a unitary transformation, not a nonunitary filter.
+    """Variational reference state dressed by a unitary transformation.
 
-    Transformations provide their own contraction and horizontal lift.
-    Moving real time requires a gate with its own symplectic projection.
-    For dynamics at fixed $U$, use `operator.InFrame`.
+    Enforces unitarity of the transformation and rejects nonunitary filters.
+    Each transformation supplies its own operator contraction and horizontal
+    lift; moving-frame real-time evolution requires a transformation with a
+    symplectic projection. For dynamics at fixed $U$, use `operator.InFrame`.
     """
 
     def __post_init__(self):

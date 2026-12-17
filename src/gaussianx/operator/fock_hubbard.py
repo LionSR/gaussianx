@@ -34,7 +34,7 @@ from .hubbard import Hubbard
 
 
 class PrelayerHubbardBreakdown(NamedTuple):
-    r"""Term-by-term Hubbard expectation in the pre-layer frame $\operatorname{Tr}(\rho_0 U^\dagger H U)$."""
+    r"""Term-by-term Hubbard expectation in the pre-layer frame $\mathrm{Tr}(\rho_0 U^\dagger H U)$."""
 
     total: Array
     onsite_control: Array
@@ -508,7 +508,7 @@ def down_marginal_energy(
       evaluated exactly from $P_\uparrow(d) = R_\uparrow(d)\, P_{0\uparrow}\, R_\uparrow(d)^\dagger$.
     - Control-changing spin-$\downarrow$ hops $d \to d'$ are weighted by the
       exact spin-$\uparrow$ trace overlap factor
-      $\operatorname{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d)^\dagger R_\uparrow(d'))]$
+      $\mathrm{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d)^\dagger R_\uparrow(d'))]$
       via `U.down_hop_trace_factor` (using `canonical.exterior_trace_fourier`)
       times $e^{i(\chi(d') - \chi(d))}$.
     """
@@ -591,16 +591,16 @@ def down_marginal_energy(
 def exact_density_correlations_down(
     state: NonGaussian | SpinSlater | CanonicalSpinSlater,
 ) -> Array:
-    r"""Analytic spin-$\downarrow$ density covariance $\operatorname{Cov}(n_{i\downarrow}, n_{j\downarrow})$ of `state`.
+    r"""Analytic spin-$\downarrow$ density covariance $\mathrm{Cov}(n_{i\downarrow}, n_{j\downarrow})$ of `state`.
 
     Because every `SpinControlledRotation` commutes with all $n_{i\downarrow}$,
     the spin-$\downarrow$ density correlations depend solely on $\rho_{0\downarrow}$:
 
     - Pure `SpinSlater` ($P = W_\downarrow W_\downarrow^\dagger$):
-      $\operatorname{Cov}(n_{i\downarrow}, n_{j\downarrow}) = \delta_{ij} P_{ii} - |P_{ij}|^2$.
-    - Thermal `CanonicalSpinSlater` ($V = V_\downarrow$, orbital covariance $\Sigma = \operatorname{Cov}(a_\downarrow)$):
+      $\mathrm{Cov}(n_{i\downarrow}, n_{j\downarrow}) = \delta_{ij} P_{ii} - |P_{ij}|^2$.
+    - Thermal `CanonicalSpinSlater` ($V = V_\downarrow$, orbital covariance $\Sigma = \mathrm{Cov}(a_\downarrow)$):
       $$
-      \operatorname{Cov}(n_{i\downarrow}, n_{j\downarrow})
+      \mathrm{Cov}(n_{i\downarrow}, n_{j\downarrow})
       = \delta_{ij} P_{ii} - |P_{ij}|^2
       + \frac{1}{2} \sum_{k \neq l} \bigl|V_{ik} V_{jl} - V_{il} V_{jk}\bigr|^2 \Sigma_{kl}.
       $$
@@ -608,7 +608,7 @@ def exact_density_correlations_down(
     Since $\Sigma_{kl} \le 0$ for all $k \neq l$ (Rayleigh negative association
     of canonical elementary symmetric ensembles), every off-diagonal covariance
     satisfies the directed same-spin correlation obstruction
-    $\operatorname{Cov}(n_{i\downarrow}, n_{j\downarrow}) \le 0$ for all $i \neq j$,
+    $\mathrm{Cov}(n_{i\downarrow}, n_{j\downarrow}) \le 0$ for all $i \neq j$,
     for every possible choice of $R_\uparrow(d)$ and $\chi(d)$.
     """
     ref, _, L, n_dn, _ = _unwrap_fock_state(state, allow_symmetric=False)
@@ -669,7 +669,7 @@ def _unconditioned_unitary_trace_jit(kind: str, obj: Array, n: int, L: int, M: A
 
 
 def _unconditioned_unitary_trace(spin_rep: tuple[str, Array, int, int], M: Array) -> Array:
-    r"""Exact $\operatorname{Tr}_\sigma[\rho_{0\sigma} \mathcal{D}(M)]$ without control conditioning."""
+    r"""Exact $\mathrm{Tr}_\sigma[\rho_{0\sigma} \mathcal{D}(M)]$ without control conditioning."""
     kind, obj, n, L = spin_rep
     return _unconditioned_unitary_trace_jit(kind, obj, n, L, M)
 
@@ -775,7 +775,7 @@ def _conditional_prob_and_1rdm(
     non_ctrl_sites: tuple[int, ...],
     bits_ctrl: tuple[int, ...],
 ) -> tuple[Array, Array]:
-    r"""Exact unnormalized $(p_0(b_A),\; G(b_A)_{\bar{A}\bar{A}})$ with $[G(b_A)]_{sr} = \operatorname{Tr}(\rho_0 P_{b_A} c_r^\dagger c_s)$."""
+    r"""Exact unnormalized $(p_0(b_A),\; G(b_A)_{\bar{A}\bar{A}})$ with $[G(b_A)]_{sr} = \mathrm{Tr}(\rho_0 P_{b_A} c_r^\dagger c_s)$."""
     kind, obj, n, _ = spin_rep
     a1 = tuple(site for site, bit in zip(ctrl_sites, bits_ctrl, strict=True) if bit == 1)
     a1_idx = jnp.asarray(a1, dtype=jnp.int32)
@@ -1329,13 +1329,13 @@ def prelayer_hubbard_expectation(
     edges: Array | None = None,
     max_exact_control_sites: int = 6,
 ) -> Array | PrelayerHubbardBreakdown:
-    r"""Exact pre-layer Hubbard energy $\operatorname{Tr}(\rho_0 U_{\mathrm{sym}}^\dagger H U_{\mathrm{sym}})$ without dense Fock space.
+    r"""Exact pre-layer Hubbard energy $\mathrm{Tr}(\rho_0 U_{\mathrm{sym}}^\dagger H U_{\mathrm{sym}})$ without dense Fock space.
 
     Evaluates transformed target/spectator hops, control-changing hops (carrying
     exact control-change overlap unitaries $R_\sigma(n_A')^\dagger R_\sigma(n_A)$
     and control phase differences $e^{i(\chi - \chi')}$), and transformed control
     & target doublons directly in the pre-layer frame for both `SpinSlater` and
-    `CanonicalSpinSlater`. Scales as $O(4^{|A|} \operatorname{poly}(L))$ with
+    `CanonicalSpinSlater`. Scales as $O(4^{|A|} \mathrm{poly}(L))$ with
     zero dense Fock allocation on the target block $B$.
     """
     cond_bd, _ = _prelayer_hubbard_core(
@@ -1537,7 +1537,7 @@ def _conditional_same_spin_nn_bar(
     p0: Array,
     G_bar: Array,
 ) -> Array:
-    r"""Exact unnormalized $\operatorname{Tr}(\rho_0 P_{b_A} \mathcal{D}(R)^\dagger n_{\bar{A}[a]} n_{\bar{A}[b]} \mathcal{D}(R))$."""
+    r"""Exact unnormalized $\mathrm{Tr}(\rho_0 P_{b_A} \mathcal{D}(R)^\dagger n_{\bar{A}[a]} n_{\bar{A}[b]} \mathcal{D}(R))$."""
     kind, _, n, L = spin_rep
     m_bar = len(non_ctrl_sites)
     rdtype = p0.dtype
@@ -1599,9 +1599,9 @@ def prelayer_density_correlations(
     r"""Exact post-layer density covariances `(cov_dn, cov_up, cov_dn_up)` in the pre-layer frame.
 
     Returns three `(L, L)` real arrays:
-    - `cov_dn[i, j]` $= \operatorname{Cov}(n_{i\downarrow}, n_{j\downarrow})$,
-    - `cov_up[i, j]` $= \operatorname{Cov}(n_{i\uparrow}, n_{j\uparrow})$,
-    - `cov_dn_up[i, j]` $= \operatorname{Cov}(n_{i\downarrow}, n_{j\uparrow})$,
+    - `cov_dn[i, j]` $= \mathrm{Cov}(n_{i\downarrow}, n_{j\downarrow})$,
+    - `cov_up[i, j]` $= \mathrm{Cov}(n_{i\uparrow}, n_{j\uparrow})$,
+    - `cov_dn_up[i, j]` $= \mathrm{Cov}(n_{i\downarrow}, n_{j\uparrow})$,
     computed without constructing any dense Fock space on the target block $B$.
     """
     ref, U, L, n_dn, n_up = _unwrap_symmetric_state(state)

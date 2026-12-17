@@ -110,7 +110,7 @@ def retract_bloch(
     - When `tangent` is given: projects `tangent` orthogonally onto $T_n S^{d-1}$ and
       advances along the exact great-circle geodesic
       $\cos(\theta)\,\hat{n} + \frac{\sin(\theta)}{\theta}\,(\alpha v)$
-      with Taylor-safe small-angle $\operatorname{sinc}$ and final normalization.
+      with Taylor-safe small-angle $\mathrm{sinc}$ and final normalization.
     """
     nrm = jnp.linalg.norm(n, axis=-1, keepdims=True)
     safe_nrm = jnp.where(nrm > 0, nrm, jnp.ones_like(nrm))
@@ -200,7 +200,7 @@ class GrassmannManifold:
     Parameters
     ----------
     weights : float, Array, PyTree, or None, optional
-        Positive leaf weights $w_k$ for the metric $\sum_k w_k \operatorname{Re}\operatorname{tr}(A_k^\dagger B_k)$.
+        Positive leaf weights $w_k$ for the metric $\sum_k w_k \mathrm{Re}\,\mathrm{tr}(A_k^\dagger B_k)$.
         Defaults to unit weight $w_k = 1$ on every leaf.
     retraction : {'cholesky', 'qr'}, optional
         Frame orthonormalization kernel: BLAS-3 Cholesky polar (`retract_orthonormal`, default)

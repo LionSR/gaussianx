@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 365" width="920" height="365" role="img" aria-label="Two-layer MatterBackend alternating loop for NGSED and NGSMPS">
+  <defs>
+    <style>
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 400; fill: #475569; }
+      .layer-tag { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+      .layer-name { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+      .mod { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.2px; font-weight: 600; fill: #0f172a; }
+      .desc { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #475569; }
+      .small-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.2px; fill: #334155; }
+      .badge { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 600; }
+      .edge-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10.5px; font-weight: 600; fill: #334155; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569" />
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1d4ed8" />
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0f766e" />
+    </marker>
+  </defs>
+  <rect x="2" y="2" width="916" height="361" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <text x="28" y="34" class="title">Non-Gaussian Electron–Phonon Loop via MatterBackend</text>
+  <text x="28" y="53" class="subtitle">Weyl–Lang–Firsov frame decoupling lets exact Lanczos (NGSED) and quimb MPS (NGSMPS) share one solver loop.</text>
+
+  <!-- Box 1: Frame & Phonons (pure JAX) -->
+  <rect x="28" y="88" width="238" height="148" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4"/>
+  <text x="44" y="111" class="layer-tag" fill="#1d4ed8">Pure JAX · Phonon Frame</text>
+  <text x="44" y="131" class="layer-name">Weyl–Lang–Firsov Pullback</text>
+  <text x="44" y="153" class="small-mono">U_WLF(W_x, W_p)</text>
+  <text x="44" y="170" class="small-mono">|ψ_GS(Δ_R, Γ_b)⟩_ph</text>
+  <line x1="44" y1="183" x2="250" y2="183" stroke="#bfdbfe" stroke-width="1"/>
+  <text x="44" y="201" class="desc">Partially contract phonons analytically</text>
+  <text x="44" y="218" class="desc">→ Franck–Condon t_ij &amp; V_nn</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="266" y1="146" x2="342" y2="146" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <text x="304" y="137" class="edge-label" text-anchor="middle">H_eff</text>
+
+  <!-- Box 2: EffectiveHubbardHamiltonian contract -->
+  <rect x="346" y="102" width="212" height="120" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.3"/>
+  <text x="362" y="125" class="layer-tag" fill="#334155">Layer 1 Contract</text>
+  <text x="362" y="144" class="mod">EffectiveHubbard</text>
+  <text x="362" y="160" class="mod">Hamiltonian</text>
+  <text x="362" y="182" class="desc">t_ij, U_i, h_n, V_nn, ω</text>
+  <text x="362" y="201" class="desc">Zero phonon Fock cutoff</text>
+
+  <!-- Arrow 2 -> Backends -->
+  <path d="M 558 140 L 598 140 L 598 118 L 626 118" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M 558 178 L 598 178 L 598 206 L 626 206" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <!-- Backend A: ExactMatterBackend -->
+  <rect x="630" y="76" width="262" height="80" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.3"/>
+  <text x="646" y="98" class="layer-tag" fill="#b45309">Core JAX · Exact Sector</text>
+  <text x="646" y="117" class="mod">ExactMatterBackend</text>
+  <text x="646" y="137" class="desc">Spin-factorized Lanczos &amp; Krylov (≤ 10 sites)</text>
+
+  <!-- Backend B: QuimbMPSBackend -->
+  <rect x="630" y="168" width="262" height="82" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 2"/>
+  <text x="646" y="190" class="layer-tag" fill="#0f766e">Optional [tn] · Tensor Network</text>
+  <text x="646" y="209" class="mod">QuimbMPSBackend</text>
+  <text x="646" y="229" class="desc">Compressed MPO, DMRG2 &amp; TDVP2 (2×6+)</text>
+
+  <!-- Feedback loop along bottom -->
+  <path d="M 761 250 L 761 292 L 147 292 L 147 240" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+  <rect x="278" y="268" width="368" height="46" rx="8" fill="#ffffff" stroke="#5eead4" stroke-width="1.2"/>
+  <text x="462" y="287" class="mod" text-anchor="middle">MatterMoments  +  d⟨n_i n_j⟩/dt</text>
+  <text x="462" y="304" class="desc" text-anchor="middle">Update (W_x, W_p, Δ_R, Γ_b) via L-BFGS (ground) or GL4 / Strang (real time)</text>
+
+  <!-- Footer note -->
+  <text x="28" y="344" class="subtitle">Any external U(1)×U(1) DMRG/TDVP library (TeNPy, ITensor, cuTensorNet) plugs in by implementing the 6-method MatterBackend protocol.</text>
+</svg>

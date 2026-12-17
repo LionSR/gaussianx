@@ -18,7 +18,6 @@ Submodules:
 - `beyond_bogoliubov`: finite-range `BeyondBogoliubovBosePolaron` (`CS` / `GS` / `DE`) and
   zero-density tangent-space equivalence (`2306.09075`).
 
-All `src/` primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 

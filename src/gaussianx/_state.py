@@ -1,4 +1,4 @@
-"""Shared parameter and Riemannian manifold interface. States themselves are native JAX PyTrees."""
+"""Shared parameter and Riemannian manifold interface for variational states stored as native JAX PyTrees."""
 
 from dataclasses import fields
 
@@ -8,14 +8,15 @@ from jax import Array
 
 
 class VariationalState:
-    """Immutable state with named array leaves, no duplicate parameter storage.
+    """Base class for immutable variational states with named array leaves.
 
-    Concrete states are registered dataclasses. Class constants and static
-    metadata are not variational parameters. Neither are absent modes (None).
-    Provides the universal Layer-1 Riemannian manifold protocol (`retract`,
-    `retract_step`, `riemannian_grad`, `tangent_inner`, `transport`,
-    `project_tangent`, `perturb`) with clean Euclidean defaults so every
-    variational state works directly with generic Layer-3 solvers and drivers.
+    Concrete states are registered JAX dataclasses without duplicate parameter
+    storage. Class constants, static metadata fields, and absent optional modes
+    (`None`) are excluded from the variational parameters. Provides the
+    Layer-1 Riemannian manifold protocol (`retract`, `retract_step`,
+    `riemannian_grad`, `tangent_inner`, `transport`, `project_tangent`,
+    `perturb`) with Euclidean defaults so every variational state works
+    directly with Layer-3 solvers and drivers.
     """
 
     __slots__ = ()
@@ -23,7 +24,7 @@ class VariationalState:
 
     @property
     def parameters(self) -> dict[str, object]:
-        """Shallow optimizer view. Unlike dataclasses.asdict, never copies arrays."""
+        """Return a shallow mapping of variational parameter names to array leaves without copying arrays (unlike `dataclasses.asdict`)."""
         return {
             f.name: value
             for f in fields(self)
@@ -33,7 +34,7 @@ class VariationalState:
 
     @property
     def n_parameters(self) -> int:
-        """Stored scalar entries, not the number of independent tangent directions."""
+        """Total number of stored scalar entries across all array leaves (which may exceed the number of independent tangent directions)."""
         return sum(x.size for x in jax.tree.leaves(self))
 
     def retract(self):
@@ -60,7 +61,7 @@ class VariationalState:
         )
 
     def tangent_inner(self, u, v) -> Array:
-        """Real Riemannian inner product $\\operatorname{Re}\\langle u, v \\rangle$ on $T_x M$."""
+        """Real Riemannian inner product $\\mathrm{Re}\\langle u, v \\rangle$ on $T_x M$."""
         lu = jax.tree.leaves(u)
         lv = jax.tree.leaves(v)
         if not lu:

@@ -617,7 +617,7 @@ class BosonFock:
         *,
         dtype=jnp.float64,
     ) -> Array:
-        r"""Return dense parity matrix $P_S = \operatorname{diag}((-1)^{\sum_{m \in S} n_m})$."""
+        r"""Return dense parity matrix $P_S = \mathrm{diag}((-1)^{\sum_{m \in S} n_m})$."""
         occ = self.occupations
         if subset is None:
             n_sum = jnp.sum(occ, axis=-1)

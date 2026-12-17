@@ -18,7 +18,7 @@ def harmonic_modes(K_x: Array, K_p: Array) -> tuple[Array, Array, Array]:
     Both blocks have shape `(..., N, N)` with broadcastable batch axes.
     With $x = S_x x_{\mathrm{normal}}$ and $p = S_p p_{\mathrm{normal}}$,
     $S_x S_p^{\mathsf{T}} = I$ and both transformed blocks equal
-    $\operatorname{diag}(\omega)$ in ascending frequency order.
+    $\mathrm{diag}(\omega)$ in ascending frequency order.
     """
     # K_p = L Lᵀ. Diagonalize in the N-dimensional mass-normalized basis.
     L = jnp.linalg.cholesky(K_p)
@@ -123,7 +123,7 @@ def purity_defect(Gamma_b: Array) -> Array:
 
 
 def log_purity(Gamma_b: Array) -> Array:
-    r"""Return $\ln\operatorname{tr}(\rho_G^2) = -\frac{1}{2}\ln\det \Gamma_b$ per batch element."""
+    r"""Return $\ln\mathrm{tr}(\rho_G^2) = -\frac{1}{2}\ln\det \Gamma_b$ per batch element."""
     L = jnp.linalg.cholesky(Gamma_b)
     return -jnp.sum(jnp.log(jnp.linalg.diagonal(L)), axis=-1)
 
@@ -216,8 +216,8 @@ def symplectic_geodesic_retract(
     at arbitrary step sizes. Supports leading batch axes `(..., 2*N_b, 2*N_b)`.
 
     - For single-mode bosons ($2 N_b = 2$), evaluates the closed-form $\mathrm{Sp}(2, \mathbb{R}) / \mathrm{U}(1)$
-      formula via $\Gamma_b^{1/2} = (\Gamma_b + I) / \sqrt{\operatorname{tr}\Gamma_b + 2}$ and
-      $\cosh(\theta)\,I + \operatorname{sinhc}(\theta)\,(\alpha M_{\mathrm{tr}=0})$ with zero
+      formula via $\Gamma_b^{1/2} = (\Gamma_b + I) / \sqrt{\mathrm{tr}\,\Gamma_b + 2}$ and
+      $\cosh(\theta)\,I + \mathrm{sinhc}(\theta)\,(\alpha M_{\mathrm{tr}=0})$ with zero
       eigendecomposition or matrix exponential overhead.
     - For general multi-mode bosons ($N_b > 1$), projects $\dot\Gamma_b$ onto $\mathfrak{sp}(2 N_b, \mathbb{R})$
       via $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$, forms $S(\alpha) = \exp(\alpha K)$ with

@@ -46,7 +46,7 @@ DEFAULT_SVD_EPS = 1e-12
 
 
 def _safe_inverse(x: Array, eps: float = DEFAULT_SVD_EPS) -> Array:
-    r"""Smooth safe reciprocal $x / (x^2 + \varepsilon)$ vanishing cleanly at $x = 0$."""
+    r"""Regularized reciprocal $x / (x^2 + \varepsilon)$ that vanishes smoothly at $x = 0$."""
     return x / (x * x + eps)
 
 
@@ -194,7 +194,7 @@ def masked_symmetric_solve(g: Array, rhs: Array, rtol: float = 1e-12) -> Array:
     + (I - A^{+} A)\,\mathrm{d}A^{\mathsf{T}} (A^{+})^{\mathsf{T}} x,
     $$
 
-    where $x = A^{+} b$ and $r = b - A x$, remaining completely immune to degenerate eigenvalues.
+    where $x = A^{+} b$ and $r = b - A x$, remaining well-defined at degenerate eigenvalues.
     """
     return _sym_pinv(g, rtol) @ rhs
 
@@ -318,7 +318,7 @@ def whitened_decompose(
 
 
 def kahler_defect(g: Array, omega: Array, *, rtol_g: float = 1e-12) -> Array:
-    r"""Coordinate-invariant Kähler defect $\max_{k \in \operatorname{im}(g)} |1 - c_k^2|$."""
+    r"""Coordinate-invariant Kähler defect $\max_{k \in \mathrm{im}(g)} |1 - c_k^2|$."""
     _, _, _, c, _, rank = _whitened_core(g, omega, rtol_g=rtol_g)
     active = jnp.arange(c.shape[0]) < rank
     return jnp.max(jnp.where(active, jnp.abs(1.0 - c * c), 0.0), initial=0.0)
@@ -389,7 +389,7 @@ class TangentGeometry:
            to obtain the $g$-projection of $b$ onto $\ker\omega$.
         2. Solve $S \begin{pmatrix} x \\ \lambda \end{pmatrix} = \begin{pmatrix} 0 \\ b + g r \end{pmatrix}$.
 
-        Matches `solve_symplectic(rhs)` to machine precision even when $b \notin \operatorname{im}(\omega)$.
+        Matches `solve_symplectic(rhs)` to machine precision even when $b \notin \mathrm{im}(\omega)$.
         """
         g_s = self.metric
         w_s = self.symplectic

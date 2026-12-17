@@ -85,7 +85,7 @@ def g_skew_lanczos(
 ) -> Array:
     r"""Solve $J x = b$ in the $g$-inner product $\langle u, v \rangle_g = u^{\mathsf{T}} g v$ for $g$-skew-adjoint $J$.
 
-    Builds a $g$-orthonormal Krylov basis starting from $r_0 = J b \in \operatorname{im}(J) = \bar{T}$,
+    Builds a $g$-orthonormal Krylov basis starting from $r_0 = J b \in \mathrm{im}(J) = \bar{T}$,
     keeping every iterate $g$-orthogonal to $\ker(\omega)$ without squaring $\kappa(J)$.
     """
     r0 = apply_J(b)

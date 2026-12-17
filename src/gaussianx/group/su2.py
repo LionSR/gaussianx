@@ -7,7 +7,7 @@ $\mathrm{SU}(2)$ matrices:
   $\big((g\, e^{\varepsilon_1 P_1/2} e^{\varepsilon_2 P_2/2})_{11}\big)^{2S}$.
 - **Cartan–Gibbs thermal states** $\rho_0(\lambda) \propto \exp(\lambda S_z)$ use the
   branch-cut-free Chebyshev recurrence $U_{2S}(x), U'_{2S}(x), U''_{2S}(x)$ at
-  $x = \frac{1}{2}\operatorname{Tr}(e^{\lambda \sigma_z/2} g)$, exact even at $x = \pm 1$
+  $x = \frac{1}{2}\mathrm{Tr}(e^{\lambda \sigma_z/2} g)$, exact even at $x = \pm 1$
   and $O(S)$ per evaluation.
 """
 
@@ -201,7 +201,7 @@ def su2_single_site_twisted(
     lam: Array | None = None,
     ops: tuple[str | Array, ...] = (),
 ) -> Array:
-    r"""Exact single-site expectation $\operatorname{Tr}(\rho_{\mathrm{ref}} e^{i \theta S_z} O_1 \cdots O_k)$ using $2 \times 2$ matrices.
+    r"""Exact single-site expectation $\mathrm{Tr}(\rho_{\mathrm{ref}} e^{i \theta S_z} O_1 \cdots O_k)$ using $2 \times 2$ matrices.
 
     Here $\rho_{\mathrm{ref}} = u_2 \rho_0(\lambda) u_2^{\dagger}$, where
     $\rho_0 = |S, -S\rangle\langle S, -S|$ when `lam is None` (pure lowest-weight

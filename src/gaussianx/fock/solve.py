@@ -212,7 +212,7 @@ def _is_density_matrix(state: Array, dim: int) -> bool:
 
 
 def expect(op: FockOperator | Array, state: Array) -> Array:
-    r"""Compute exact expectation value $\langle \psi | O | \psi \rangle / \langle \psi | \psi \rangle$ or $\operatorname{Tr}(\rho O) / \operatorname{Tr}(\rho)$.
+    r"""Compute exact expectation value $\langle \psi | O | \psi \rangle / \langle \psi | \psi \rangle$ or $\mathrm{Tr}(\rho O) / \mathrm{Tr}(\rho)$.
 
     Preserves complex results for non-Hermitian (e.g. twisted) operators.
     """
@@ -264,8 +264,8 @@ def fidelity(a: Array, b: Array) -> Array:
     r"""Exact quantum state fidelity $F(a, b) \in [0, 1]$ for kets and/or density matrices.
 
     - Ket vs ket: $|\langle a | b \rangle|^2 / (\|a\|^2 \|b\|^2)$.
-    - Ket vs density matrix: $\operatorname{Re}(\langle \psi | \rho | \psi \rangle) / (\|\psi\|^2 \operatorname{Tr}\rho)$.
-    - Density matrix vs density matrix: Uhlmann fidelity $\left(\operatorname{Tr}\sqrt{\sqrt{\rho}\,\sigma\,\sqrt{\rho}}\right)^2$.
+    - Ket vs density matrix: $\mathrm{Re}(\langle \psi | \rho | \psi \rangle) / (\|\psi\|^2 \mathrm{Tr}\,\rho)$.
+    - Density matrix vs density matrix: Uhlmann fidelity $\left(\mathrm{Tr}\,\sqrt{\sqrt{\rho}\,\sigma\,\sqrt{\rho}}\right)^2$.
     """
     A = jnp.asarray(a)
     B = jnp.asarray(b)
@@ -350,7 +350,7 @@ def partial_trace(
     space: FockSpace | SpinSectorSpace,
     keep: Sequence[int],
 ) -> Array:
-    r"""Compute the exact reduced density matrix $\rho_A = \operatorname{Tr}_B(\rho)$ keeping `keep`.
+    r"""Compute the exact reduced density matrix $\rho_A = \mathrm{Tr}_B(\rho)$ keeping `keep`.
 
     - On full `FermionFock(N)`: `keep` indexes individual modes $0, \dots, N - 1$ and applies
       the exact fermionic swap sign $(-1)^{\sum_{a \in A,\, b \in B,\, a > b} n_a n_b}$
@@ -443,7 +443,7 @@ def _entropy_scale(units: str) -> float:
 
 
 def vn_entropy(rho: Array, *, units: str = "nats") -> Array:
-    r"""Exact von Neumann entropy $S(\rho) = -\operatorname{Tr}(\rho \ln \rho)$ (`"nats"` or `"bits"`)."""
+    r"""Exact von Neumann entropy $S(\rho) = -\mathrm{Tr}(\rho \ln \rho)$ (`"nats"` or `"bits"`)."""
     scale = _entropy_scale(units)
     M = jnp.asarray(rho)
     tr = jnp.trace(M)
@@ -457,7 +457,7 @@ def vn_entropy(rho: Array, *, units: str = "nats") -> Array:
 
 
 def renyi2_entropy(rho: Array, *, units: str = "nats") -> Array:
-    r"""Exact Rényi-2 entropy $S_2(\rho) = -\ln \operatorname{Tr}(\rho^2)$ (`"nats"` or `"bits"`)."""
+    r"""Exact Rényi-2 entropy $S_2(\rho) = -\ln \mathrm{Tr}(\rho^2)$ (`"nats"` or `"bits"`)."""
     scale = _entropy_scale(units)
     M = jnp.asarray(rho)
     tr = jnp.trace(M)

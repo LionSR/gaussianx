@@ -38,7 +38,7 @@ def solve_generalized_eigen(
     the physical spectrum, so the function is 100% `jax.jit` and `jax.vmap`
     compatible for both negative and positive ground-state energies.
 
-    Returns `(E_min, c_opt)` normalized so $\operatorname{Re}(c_{\mathrm{opt}}^\dagger S c_{\mathrm{opt}}) = 1$.
+    Returns `(E_min, c_opt)` normalized so $\mathrm{Re}(c_{\mathrm{opt}}^\dagger S c_{\mathrm{opt}}) = 1$.
     """
     dtype = jnp.result_type(H_mat, S_mat, jnp.float32)
     rdtype = jnp.finfo(dtype).dtype

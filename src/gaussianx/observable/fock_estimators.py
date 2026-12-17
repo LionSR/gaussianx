@@ -4,7 +4,7 @@ Layer-3 pure-JAX estimators for `NonGaussian(ref, SpinControlledRotation)`,
 `SpinSlater`, and `CanonicalSpinSlater` states under `Hubbard` Hamiltonians:
 
 - `fock_covariance_force`: standard score-function / covariance force estimator
-  $g_{\mathrm{cov}} = 2 \operatorname{Re} \operatorname{Cov}(\tilde{O}, E_{\mathrm{loc}})$
+  $g_{\mathrm{cov}} = 2 \mathrm{Re}\,\mathrm{Cov}(\tilde{O}, E_{\mathrm{loc}})$
   with explicit per-sample `E_loc`, `score`, `second_moment`, `force_var`, and
   `min_abs_amp` diagnostics.
 - `fock_connected_ket_force`: division-free connected-ket force estimator using
@@ -29,13 +29,13 @@ Unsupported derivative regimes
    unsupported at exact singular matrices ($\ln|\det M| = -\infty$ diverges).
    Use `pfaffian.det_smooth` or `fock_slater.slater_fock_amplitude`.
 2. `fermix.slogpf` / `fermion_overlap.thouless_slog_overlap`: derivatives are
-   unsupported at exact zero overlaps ($\ln|\operatorname{Pf} A| = -\infty$
+   unsupported at exact zero overlaps ($\ln|\mathrm{Pf}\,A| = -\infty$
    diverges). Use `pfaffian.pf` or `fermion_overlap.thouless_overlap`.
 3. `log|psi(x)|` / score-function (`fock_covariance_force`): derivatives are
    unsupported at exact moving Fock nodes ($\psi(x_0) = 0$,
    $\partial_\theta \psi(x_0) \neq 0$), where $O_k = \partial_k \psi / \psi$
    diverges and Born sampling omits the nodal force contribution
-   $-2 \operatorname{Re}[(\partial_k \psi(x_0))^* (H\psi)(x_0)]$. Use
+   $-2 \mathrm{Re}[(\partial_k \psi(x_0))^* (H\psi)(x_0)]$. Use
    `fock_connected_ket_force` or full-support `fock_importance_force`.
 """
 
@@ -501,7 +501,7 @@ def fock_covariance_force(
     stale_control: bool = False,
     edges: Array | None = None,
 ) -> CovarianceForceResult:
-    r"""Standard score-function / covariance force estimator $g_{\mathrm{cov}} = 2 \operatorname{Re}\operatorname{Cov}(\tilde{O}, E_{\mathrm{loc}})$.
+    r"""Standard score-function / covariance force estimator $g_{\mathrm{cov}} = 2 \mathrm{Re}\,\mathrm{Cov}(\tilde{O}, E_{\mathrm{loc}})$.
 
     For pure states (`SpinSlater` or `NonGaussian(SpinSlater, SpinControlledRotation)`),
     $\tilde{O}_k(x) = \partial_k \psi(x) / \psi(x)$. For mixed `CanonicalSpinSlater`
@@ -512,7 +512,7 @@ def fock_covariance_force(
        Requires $|\psi(x)| > 0$ on all active configurations and no moving Fock
        nodes ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$). At an exact
        moving node, Born sampling omits the nodal contribution
-       $-2 \operatorname{Re}[(\partial_k \psi(x_0))^* (H\psi)(x_0)]$, and near a
+       $-2 \mathrm{Re}[(\partial_k \psi(x_0))^* (H\psi)(x_0)]$, and near a
        node the force variance diverges as $|\psi(x_0)|^{-2}$.
     """
     theta, restore = _prepare_real_chart(params)
@@ -638,8 +638,8 @@ def fock_connected_ket_force(
       precision even when an exact moving Fock node ($\psi(x_0) = 0,
       \partial_\theta \psi(x_0) \neq 0$) lies inside the support.
     - `mode="sampled"`: unbiased Born-sampled connected-ket estimator
-      $2 \operatorname{Re}\bigl[\bigl(\partial_\theta(H\psi)(x) - \hat{E}\partial_\theta \psi(x)\bigr)/\psi(x)\bigr]$
-      (+ $\partial_\theta \ln p_0(a)(\operatorname{Re} E_{\mathrm{loc}} - \hat{E})$
+      $2 \mathrm{Re}\,\bigl[\bigl(\partial_\theta(H\psi)(x) - \hat{E}\partial_\theta \psi(x)\bigr)/\psi(x)\bigr]$
+      (+ $\partial_\theta \ln p_0(a)(\mathrm{Re}\,E_{\mathrm{loc}} - \hat{E})$
       for canonical states). Because $(H\psi)(x)$ differentiates connected nodal
       neighbors through `det_smooth`, this estimator remains unbiased and
       finite-variance even across moving Fock nodes!
@@ -1143,7 +1143,7 @@ def fock_lift_gram(
     coordinates of `params`:
 
     - Pure states (`SpinSlater` + `SpinControlledRotation`): Fubini–Study metric
-      $G_{ab} = \operatorname{Re}\bigl(\langle \partial_a \psi | \partial_b \psi \rangle / \|\psi\|^2
+      $G_{ab} = \mathrm{Re}\,\bigl(\langle \partial_a \psi | \partial_b \psi \rangle / \|\psi\|^2
       - \langle \partial_a \psi | \psi \rangle \langle \psi | \partial_b \psi \rangle / \|\psi\|^4\bigr)$.
     - Mixed lifted canonical states (`CanonicalSpinSlater` + `SpinControlledRotation`):
       - `lift="purified"` (default when eigenlabels are present): Fubini–Study
@@ -1153,7 +1153,7 @@ def fock_lift_gram(
         and to the pure Fubini–Study metric at rank 1.
       - `lift="hilbert_schmidt"` (default when eigenlabels are omitted):
         two-copy Hilbert–Schmidt density-operator Gram
-        $G_{ab}^{\mathrm{HS}} = \tfrac{1}{2} \operatorname{Tr}\bigl((\partial_a \hat{\rho})^\dagger (\partial_b \hat{\rho})\bigr)$
+        $G_{ab}^{\mathrm{HS}} = \tfrac{1}{2} \mathrm{Tr}\,\bigl((\partial_a \hat{\rho})^\dagger (\partial_b \hat{\rho})\bigr)$
         via `collapsed_density_element`, which also reduces identically to the
         Fubini–Study metric on pure states.
     """

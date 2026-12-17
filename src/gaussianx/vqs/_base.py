@@ -22,7 +22,7 @@ def _gradient(state, H, T):
 
 
 def boson_fields(grad):
-    r"""Mean and covariance fields $(2\,\partial E/\partial \Delta_R,\, 4\operatorname{sym}(\partial E/\partial \Gamma_b))$ from an energy gradient."""
+    r"""Mean and covariance fields $(2\,\partial E/\partial \Delta_R,\, 4\mathrm{sym}(\partial E/\partial \Gamma_b))$ from an energy gradient."""
     G = grad.Gamma_b
     return 2 * grad.Delta_R, 2 * (G + G.mT)
 

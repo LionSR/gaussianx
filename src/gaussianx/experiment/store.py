@@ -44,7 +44,7 @@ def _clean_slug(raw: str, fallback: str) -> str:
 
 
 def _derive_slug(config: Any, slug: str | None) -> str:
-    """Derive a clean run directory slug from ``slug``, ``config.slug``, or class name."""
+    """Derive a filesystem-safe run directory slug from ``slug``, ``config.slug``, or the class name."""
     fallback = type(config).__name__
     if slug is not None:
         return _clean_slug(str(slug), fallback)
@@ -373,7 +373,7 @@ def cache_or_run(
         Recompute even if ``run.complete`` is already ``True``.
     state_like : Any, optional
         Optional template PyTree. When provided, a cached run is reused only if
-        ``state.eqx`` also exists and deserializes cleanly against ``state_like``.
+        ``state.eqx`` also exists and deserializes against ``state_like``.
 
     Returns
     -------

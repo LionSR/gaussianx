@@ -37,6 +37,16 @@ plugins:
         - docs/gen_ref_pages.py
   - literate-nav:
       nav_file: SUMMARY.md
+  - mkdocs-jupyter:
+      include: ["*.ipynb"]
+      ignore: ["*.md", "*.py"]
+      execute: false
+      include_source: true
+      ignore_h1_titles: true
+      include_requirejs: false
+      markdown_cell_processor: mkdocs
+      mathjax_version: 3
+      custom_mathjax_url: https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
   - mkdocstrings:
       default_handler: python
       handlers:
@@ -76,12 +86,12 @@ extra_javascript:
 nav:
   - Home: README.md
   - User Guide:
-      - Quickstart: user_guide/quickstart.md
+      - Quickstart: user_guide/quickstart.ipynb
       - Architecture: user_guide/architecture.md
-      - Writing a New Model: user_guide/new_model.md
-      - Gaussian Superpositions (LCGS): user_guide/lcgs.md
-      - Non-Gaussian MPS ([tn]): user_guide/ngsmps.md
-      - Reproducible Experiments: user_guide/experiments.md
+      - Writing a New Model: user_guide/new_model.ipynb
+      - Gaussian Superpositions (LCGS): user_guide/lcgs.ipynb
+      - Non-Gaussian MPS ([tn]): user_guide/ngsmps.ipynb
+      - Reproducible Experiments: user_guide/experiments.ipynb
   - Notation: notation.md
   - Benchmarks:
       - Overview: benchmarks/index.md

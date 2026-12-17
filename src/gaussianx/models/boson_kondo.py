@@ -26,12 +26,12 @@ $$
 + \lambda\, (s P_{\mathrm{env}} + 2 N_\uparrow - 1)^2,
 $$
 
-with $\tilde{h}_0 = \operatorname{diag}(\boldsymbol{\varepsilon}) + \frac{s}{4}(\sigma^x \otimes g^x)$
+with $\tilde{h}_0 = \mathrm{diag}(\boldsymbol{\varepsilon}) + \frac{s}{4}(\sigma^x \otimes g^x)$
 and $\Sigma_g = s (\sigma^z \otimes g^z) - i (\sigma^y \otimes g^y)$.
 *(Note: `1905.09615` Eq. (7) has a factor-of-2 typo writing $\frac{1}{4}\sigma_e^x S_{\mathrm{env}}^x$
 instead of $\frac{1}{2}\sigma_e^x S_{\mathrm{env}}^x$; Eq. (18) for $\tilde{h}_0$ is exact and verified against Fock ED.)*
 
-Pure JAX + NumPy only (zero SciPy/NetKet/Diffrax/Fermix imports). Use `with jax.enable_x64():` for dynamics.
+Use `with jax.enable_x64():` for dynamics.
 """
 
 from dataclasses import dataclass, field
@@ -176,8 +176,8 @@ def build_rydberg_bath(
     r"""Construct the $\ell = 0$ radial single-particle basis for ${}^{87}\mathrm{Rb}(87s)$ in a spherical BEC box.
 
     Solves $\big[-\frac{1}{2m}\frac{\mathrm{d}^2}{\mathrm{d}r^2} + V(r)\big] u_n(r) = \varepsilon_n u_n(r)$
-    with $u_n(r_0) = u_n(R) = 0$ on a smooth cubically stretched mesh (pure NumPy variational
-    tridiagonal discretization, zero SciPy dependency).
+    with $u_n(r_0) = u_n(R) = 0$ on a smooth cubically stretched mesh using a variational
+    tridiagonal discretization.
 
     Parameters
     ----------
@@ -601,7 +601,7 @@ class BosonicKondoHamiltonian:
         return E_tot, H_phi, H_Gam
 
     def fields(self, state: BosonGaussian) -> tuple[Array, Array]:
-        r"""Return $(h_\Delta, h_b) = \big(2\,\partial E/\partial\Delta_R,\, 4\,\operatorname{sym}(\partial E/\partial\Gamma_b)\big)$ for TDVP / ITE."""
+        r"""Return $(h_\Delta, h_b) = \big(2\,\partial E/\partial\Delta_R,\, 4\,\mathrm{sym}(\partial E/\partial\Gamma_b)\big)$ for TDVP / ITE."""
         if self.use_analytic_fields:
             _, h_d, h_b = self._analytic_energy_and_fields(state)
             return h_d, h_b
@@ -655,7 +655,7 @@ def evolve_bosonic_kondo(
     """Real-time TDVP evolution via `BosonKet` (or `BosonGaussian`) + `driver.RealTime.trajectory`.
 
     Uses module-level static observer callbacks so repeated calls with the same `(n_modes,
-    n_steps, stride)` reuse a single compiled XLA kernel with zero recompilation.
+    n_steps, stride)` reuse a single compiled XLA kernel without recompilation.
     Returns `BosonicKondoTrajectory(t, mz, S, E, S_tot_z, N_up, final_ket)`.
     """
     if track_overlap:
@@ -711,7 +711,7 @@ def mean_field_ramsey(
     r"""Exact quadratic $H_\parallel$ Ramsey return amplitude $S_{\mathrm{MF}}(t)$ and mean-field shift $\Delta_{\mathrm{MF}}$.
 
     For $S_e^z = +1/2$ and $|\mathrm{BEC}_\downarrow\rangle$, $H_\parallel$ reduces to free bosons
-    in $h_{\mathrm{MF}} = \operatorname{diag}(\boldsymbol{\varepsilon}) - g / 4$ plus scalar $+h_z / 2$,
+    in $h_{\mathrm{MF}} = \mathrm{diag}(\boldsymbol{\varepsilon}) - g / 4$ plus scalar $+h_z / 2$,
     yielding the exact coherent-state overlap:
 
     $$
@@ -737,7 +737,7 @@ def absorption_spectrum(
     *,
     gamma: float = 0.0,
 ) -> Array:
-    r"""Compute absorption spectrum $A(\omega) = \operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \gamma) t} S(t)$."""
+    r"""Compute absorption spectrum $A(\omega) = \mathrm{Re}\,\int_0^T \mathrm{d}t\, e^{(i\omega - \gamma) t} S(t)$."""
     _, A = spectra.absorption(S_t, t, eta=gamma, omega_grid=omega_grid, pi_norm=False)
     return A
 
@@ -898,7 +898,7 @@ def static_central_spin_mc(
 ) -> StaticCentralSpinResult:
     r"""Vectorized JAX exact $m \to \infty$ static central-spin Monte Carlo (`1905.09615` Sec. III.B).
 
-    Samples $N_i \sim \operatorname{Poisson}\!\big(\rho \operatorname{Vol}(r_{\min}, r_{\max})\big)$
+    Samples $N_i \sim \mathrm{Poisson}\!\big(\rho \mathrm{Vol}(r_{\min}, r_{\max})\big)$
     uniform 3D atomic positions inside the Rydberg shell $[r_{\min}, r_{\max}]$, builds the exact
     $(N_{\max} + 1) \times (N_{\max} + 1)$ single-spin-flip arrowhead Hamiltonian in the conserved
     $S_{\mathrm{tot}}^z = \tfrac{1}{2} - \tfrac{N}{2}$ sector, and computes exact eigenvalues/weights

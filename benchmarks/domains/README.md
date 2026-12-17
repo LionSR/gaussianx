@@ -1,16 +1,18 @@
 # Fig. 1(b): real-space states at fixed mean filling
 
-[Figure](domains.pdf) · [64 converged states](states.csv) · [site-resolved fields](sites.csv) · [lowest state of each case](lowest.csv) · [pair-map candidates](gaps.csv) · [estimates for stored states](estimates.csv) · [published colour bars](fig1b_bars.csv)
+Reproduces unrestricted site-resolved domain states at point P ($g=5$, $T=0.2$, $t=1$, $\omega_b=10$, fillings $\nu=0.56$ and $0.60$ **per spin**, energies per site in units of $t$) of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(b) across periodic $L\times L$ lattices ($L=8\text{–}32$; published panels use $20\times20$).
 
-**At the point P of [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907) Fig. 1(a), every non-uniform seed converges to a state with a checkerboard domain and a superconducting domain, as in the published panels.** On $20\times20$ the lowest states found lie $0.0223$ ($\nu=0.56$) and $0.0080$ ($\nu=0.60$) per site below the uniform superconductor and $0.0044$ and $0.0046$ above the bulk common tangent. That excess falls as $1/L$, which is the cost of a domain wall of about $0.046\,t$ per lattice spacing. **The shape of the domain is not determined**: states with different shapes differ by $10^{-3}$ or less and the lowest one changes with lattice size. **The published pair map is the anomalous density $F_{ii}$ of the Gaussian factor, without the polaron factor.** The contour levels of the $\nu=0.60$ panel imply a maximum of $0.4225\pm0.0011$; ours is $0.416$ to $0.428$ depending on the shape of the domain. The dressed $\langle c_\downarrow c_\uparrow\rangle$ reported before never exceeds $0.281$, below the top level $0.362$ that $38\%$ of the published panel exceeds.
+- **Domain formation & wall tension:** Every non-uniform seed converges to coexisting checkerboard and superconducting domains. On $20\times20$, the lowest found states lie $0.0223$ ($\nu=0.56$) and $0.0080$ ($\nu=0.60$) below the uniform superconductor and $0.0044$ and $0.0046$ above the bulk common tangent; this excess scales as $1/L$, giving a domain-wall tension of $\sigma \approx 0.046\,t$ per lattice spacing. Candidate domain shapes differ by $\le10^{-3}$ and swap ordering across lattice sizes.
+- **Pair-map identification:** The published pair map plots the bare Gaussian anomalous density $F_{ii}$ (without the polaron dressing factor). Contour levels of the $\nu=0.60$ panel imply a maximum of $0.4225\pm0.0011$, matching our $F_{ii}$ range ($0.416\text{–}0.428$ across shapes), whereas the dressed $\lvert\langle c_\downarrow c_\uparrow\rangle\rvert$ stays at or below $0.281$ (well beneath the top contour level $0.362$ exceeded by $38\%$ of the published panel).
+- **Run command:** `PYTHONPATH=src JAX_PLATFORMS=cpu python -B -m benchmarks.domains.snapshots --sizes 20` (see [Reproduction](#reproduction) for figure, gap, and digitization commands).
 
-Periodic $L\times L$ Holstein model, $t=1$, $\omega_b=10$, $g=5$, $T=0.2$, fillings $\nu=0.56$ and $0.60$ **per spin**. These values are stated in the caption of Fig. 1 in the arXiv source; the published panels are $20\times20$. Energies are per site in units of $t$.
+[Figure](domains.pdf) · [64 converged states](states.csv) · [site-resolved fields](sites.csv) · [lowest state of each case](lowest.csv) · [pair-map candidates](gaps.csv) · [estimates for stored states](estimates.csv) · [published color bars](fig1b_bars.csv)
 
 ## Method
 
-[`sublattice.solve_at_filling`](../../src/gaussianx/models/holstein/sublattice.py) iterates the real-space mean-field equations with one independent density, pair field and displacement per site. A single chemical potential is moved after each step by half of the filling error, so the mean filling is fixed and nothing else is constrained. A state is accepted when the residual of the fields is below $10^{-10}$ and the filling error below $10^{-11}$; the largest stored residual is $1.0\times10^{-10}$.
+[`sublattice.solve_at_filling`](../../src/gaussianx/models/holstein/sublattice.py) iterates the real-space mean-field equations with an independent density, pair field, and displacement on every site. A single chemical potential shifts after each step by half the filling error, fixing the mean filling while leaving all site-resolved fields unconstrained. States are accepted once field residuals fall below $10^{-10}$ and filling error below $10^{-11}$ (largest stored residual: $1.0\times10^{-10}$).
 
-Each case starts from six seeds and no field is kept after the first step:
+Each case starts from six initial seeds, with all site fields updated freely after the first step:
 
 | Seed | Start |
 |---|---|
@@ -19,19 +21,17 @@ Each case starts from six seeds and no field is kept after the first step:
 | diamond | Superconducting diamond of the lever-rule area, with diagonal walls |
 | random 0–2 | Independent pair and staggered values on every site |
 
-**Limits.** On $8\times8$ the solver agrees with the two-sublattice Bloch solution within $2\times10^{-9}$ for the uniform superconductor and for the checkerboard. The [test](../../test/variational/test_two_sublattice.py) repeats this on $4\times4$ at $T=0.5$. The uniform seed gives $f=-6.0562225448$ at $\nu=0.56$ on every lattice from $20\times20$.
+- **Bloch cross-checks:** On $8\times8$, the solver agrees with the two-sublattice Bloch solution within $2\times10^{-9}$ for both the uniform superconductor and the checkerboard (repeated on $4\times4$ at $T=0.5$ in [`test_two_sublattice.py`](../../test/variational/test_two_sublattice.py)). The uniform seed yields $f=-6.0562225448$ at $\nu=0.56$ on every lattice from $20\times20$ upward.
+- **Grand-potential gradient checks:** A separate JAX-differentiation test evaluates a nonstationary random $4\times4$ state (residual $>0.5$, distinct site sources, asymmetric $\lambda$) at $T=0.7$, $T=0$, and the benchmark parameters:
+  - Mean fields equal derivatives of $E-\sum_i\mu_in_i$ with respect to the density matrix, anomalous matrix, phonon covariance, and $\lambda$ (signs included) to $2\times10^{-15}$.
+  - The gradient of $\Omega$ with respect to stored generators equals the residual (field minus generator) contracted with the covariance response at both $T>0$ and $T=0$ to $2\times10^{-15}$; for $\lambda$, the residual is the gradient directly.
+  - $\Omega$ decreases to first order along the electronic, phonon, and $\lambda$ step components (central differences match each slope to relative $1.4\times10^{-9}$), and post-step filling increases with $\mu$, fixing the sign of the $\mu$ update.
 
-**The residual is the gradient of the grand potential.** A second test takes a random $4\times4$ state far from stationarity (residual above $0.5$, a different source on every site, non-symmetric $\lambda$) at $T=0.7$, $T=0$ and at the parameters of this page. It checks three statements with JAX derivatives of the same functional that `observables` reports:
-
-- The mean fields are the derivatives of $E-\sum_i\mu_in_i$ with respect to the density matrix, the anomalous matrix, the phonon covariance and $\lambda$, with their signs: largest deviation $2\times10^{-15}$.
-- The gradient of $\Omega$ with respect to the stored generators equals the residual (field minus generator) contracted with the response of the covariances, at $T>0$ and at $T=0$: $2\times10^{-15}$. For $\lambda$ the residual is the gradient itself.
-- $\Omega$ decreases to first order along the electronic, the phonon and the $\lambda$ part of the step, and central differences of $\Omega$ reproduce each slope within a relative $1.4\times10^{-9}$. The filling after a step grows with $\mu$, which fixes the sign of the $\mu$ update.
-
-No disagreement was found. The test is local: it does not show that the damped iteration lowers $\Omega$ at a finite step, and the $\lambda$ step leaves the directions that its preconditioner does not support unchanged.
+All three derivative checks pass within these tolerances. Because this test is local, it verifies first-order descent directions at infinitesimal steps (finite-step monotonicity is separate), and the $\lambda$ update acts exclusively within the support of its preconditioner.
 
 ## Free energies
 
-The bulk reference is the $50\times50$ [common tangent](../coexistence/README.md) at the same $g$, $\omega_b$ and $T$, which joins a checkerboard at $\nu=0.500005$ to a superconductor at $0.686336$. It has no walls.
+The bulk reference is the wall-free $50\times50$ [common tangent](../coexistence/README.md) at the same $g$, $\omega_b$, and $T$, connecting a checkerboard at $\nu=0.500005$ to a superconductor at $\nu=0.686336$.
 
 | $L$ | $\nu$ | Lowest seed | $f$ | Below uniform | Above tangent | $\times L$ |
 |---:|---:|---|---:|---:|---:|---:|
@@ -47,27 +47,29 @@ The bulk reference is the $50\times50$ [common tangent](../coexistence/README.md
 | 20 | 0.60 | stripe | −6.454388 | 0.008039 | 0.004603 | 0.0921 |
 | 24 | 0.60 | stripe | −6.455141 | 0.008792 | 0.003850 | 0.0924 |
 
-- **Phase separation is confirmed beyond the two-sublattice family.** The domain states lie below the uniform superconductor at every size, and the gain grows with $L$.
-- **The excess is a wall cost.** A stripe has two straight walls of length $L$, so its excess per site is $2\sigma/L$. At $\nu=0.60$ the product is $0.0918$ to $0.0936$ from $L=8$ to $24$, giving $\sigma\approx0.046$. The $\nu=0.56$ stripes give $0.0921$ to $0.0941$ from $L=16$ to $32$.
-- **A droplet is slightly lower than a stripe at $\nu=0.56$**, where the superconducting fraction is $0.32$: $0.087$ against $0.094$ in the same units. At $\nu=0.60$ (fraction $0.54$) the stripe is lower.
-- **Seed dependence.** Excluding the uniform seed, the converged free energies of one case span $2\times10^{-4}$ to $1.5\times10^{-3}$. One random seed ($L=24$, $\nu=0.56$) stops $0.0049$ above the others. The reported minimum is the lowest of six seeds, not a proven global minimum.
+- **Phase separation beyond two sublattices:** Domain states beat the uniform superconductor at every size, with a gain that increases with $L$.
+- **Domain-wall cost:** A stripe carries two straight walls of length $L$, giving excess free energy $2\sigma/L$ per site. At $\nu=0.60$, $L\,\Delta f$ spans $0.0918\text{–}0.0936$ across $L=8\text{–}24$ ($\sigma \approx 0.046$); $\nu=0.56$ stripes give $0.0921\text{–}0.0941$ across $L=16\text{–}32$.
+- **Droplet vs. stripe geometry:** At $\nu=0.56$ (superconducting fraction $0.32$), a droplet sits slightly below a stripe ($0.087$ vs. $0.094$ in the same units); at $\nu=0.60$ (fraction $0.54$), the stripe is lower.
+- **Seed spread:** Excluding the uniform seed, converged free energies per case span $2\times10^{-4}\text{–}1.5\times10^{-3}$ (one random seed at $L=24$, $\nu=0.56$ stops $0.0049$ above the rest). Each table row reports the lowest converged energy among the six seeds.
 
 ## Comparison with the published panels
 
-The published panels are images without a data table, so the comparison is qualitative: a checkerboard region with densities between $0.08$ and $0.92$ per spin next to a superconducting region of nearly uniform density, with the pair field confined to the latter. We reproduce that structure at both fillings.
+Because the published panels are raster images without accompanying tables, the spatial comparison is qualitative: a checkerboard region with densities spanning $0.08\text{–}0.92$ per spin adjacent to a nearly uniform superconducting region that confines the pair field. Our converged states reproduce this structure at both fillings.
 
 ## Which quantity is the pair map
 
-The Letter calls the lower panels "the SC order parameter" and defines $\Delta=V_{nn}\langle c_{n\downarrow}c_{n\uparrow}\rangle$ only for Fig. 3. [gaps.py](gaps.py) evaluates the candidates of the [zero-temperature comparison](../sublattice/scans/README.md) on domain states. [sites.csv](sites.csv) holds the onsite gap and the dressed pair amplitude but not $F_{ii}$, so twelve states were converged again: the stripe and diamond seeds on $8\times8$, $12\times12$ and $20\times20$ at both fillings. They reproduce the stored site fields to the six digits kept.
+The Letter calls the lower panels "the SC order parameter" and defines $\Delta=V_{nn}\langle c_{n\downarrow}c_{n\uparrow}\rangle$ only for Fig. 3. [gaps.py](gaps.py) evaluates the candidates from the [zero-temperature comparison](../sublattice/scans/README.md) on domain states. Because [sites.csv](sites.csv) stores the onsite gap and dressed pair amplitude without $F_{ii}$, twelve states (stripe and diamond seeds on $8\times8$, $12\times12$, and $20\times20$ at both fillings) were re-converged directly, reproducing the stored site fields to all six saved digits.
 
-**Reading the figure.** [digitize.py](digitize.py) reads the figure rendered at 600 dpi. The bars are calibrated on the centres of their tick labels, with an error of 2 pixels. The panels are filled contour plots: each has a few flat colours, one per level and one below the lowest, and the bar runs from the minimum to the highest level. Counting the colours gives the level spacing. **These are pixel readings, not author-supplied values.**
+**Reading the figure:** [digitize.py](digitize.py) reads the figure rendered at 600 dpi, calibrating color bars on tick-label centers ($\pm 2$ pixel error). Each filled contour panel uses flat colors—one per level plus one below the lowest—with the bar running from the minimum to the highest level, so counting colors yields the level spacing. **These numbers are calibrated pixel readings from the rendered figure.**
 
-| Bar | Bottom | Top | Colours, left and right panel | Level spacing | Implied maximum |
+| Bar | Bottom | Top | Colors, left and right panel | Level spacing | Implied maximum |
 |---|---:|---:|---:|---:|---:|
 | Density | 0.0831 | $0.7817\pm0.0016$ | 6, 6 | 0.1397 | $0.9215\pm0.0020$ |
 | Pair | 0.0015 | $0.3624\pm0.0009$ | 9, 7 | 0.0601 | $0.4225\pm0.0011$ |
 
-The implied maximum is one spacing above the bar. It assumes that the levels divide the range from the minimum to the maximum equally and that the bar belongs to the right panel ($\nu=0.60$), next to which it is printed. **The density panel confirms the rule**: the checkerboard density of our states reaches $0.9193$ to $0.9221$ ($0.9200$ and $0.9214$ for the two $20\times20$ states at $\nu=0.60$), against $0.9215$ implied, while the bar itself ends at $0.78$. The colours of the right panels sit within $0.009$ (density) and $0.0034$ (pair) of their equally spaced places on the bar. The left pair panel has more levels and no bar of its own, so it gives no number.
+The implied maximum lies one spacing above the bar top, assuming equally spaced levels from minimum to maximum and that each bar belongs to the adjacent right panel ($\nu=0.60$). **The density panel confirms this rule:** our checkerboard density reaches $0.9193\text{–}0.9221$ ($0.9200$ and $0.9214$ for the two $20\times20$ states at $\nu=0.60$) against $0.9215$ implied, even though the printed bar ends at $0.78$.
+
+Colors on the right panels sit within $0.009$ (density) and $0.0034$ (pair) of equally spaced bar positions. Because the left pair panel uses more contour levels and omits a separate bar, numerical extraction applies only to the right ($\nu=0.60$) panel.
 
 | Candidate | Largest value, twelve domain states | At $\nu=0.60$, $L=20$: stripe, diamond | Published |
 |---|---:|---:|---:|
@@ -77,16 +79,16 @@ The implied maximum is one spacing above the bar. It assumes that the levels div
 | Onsite gap $\lvert V_{ii}F_{ii}\rvert$ | 2.0646–2.1284 | 2.0646, 2.1284 | $0.4225\pm0.0011$ |
 | Smallest quasiparticle energy (one number per state) | 1.7234–1.8475 | 1.8104, 1.7360 | |
 
-- **The map is $F_{ii}$.** Its maximum is the only one in the published range. It sits on the wall of the domain and depends on the shape: the published value lies between our stripe and our diamond, $0.007$ from the first and $0.006$ from the second, five to six times the reading error. The shape of the published domain is not reproduced, so this is agreement within our spread and not a comparison of one state with another.
-- **The dressed pair amplitude is excluded without the rule.** The top colour of the right panel covers $38\%$ of it, so the plotted quantity exceeds the top level $0.3624$ there. The dressed amplitude reaches $0.2806$ at most. It is smaller than $F_{ii}$ by the polaron factor $e^{-2a_i}$, $1/1.514$ to $1/1.527$ at the maximum. The gap is five times too large.
-- **The stored states agree.** $F_{ii}$ is the gap divided by $\lvert V_{ii}\rvert$, and the ratio of the two maxima is $4.967$ to $4.974$ on the twelve states. With its median, the stored gaps of the ten $20\times20$ domain states give maxima of $0.4152$ to $0.4281$ ([estimates.csv](estimates.csv)), within $0.0005$ of the four computed directly. The three random seeds at $\nu=0.60$ give $0.4213$, $0.4213$ and $0.4245$. Between $34\%$ and $40\%$ of the sites of the five $\nu=0.60$ states exceed $0.3624$, against $38\%$ of the published area. These are estimates.
-- **The uniform superconductor** has $F_{ii}=0.4106$ at $\nu=0.56$ and $0.4041$ at $\nu=0.60$ on $12\times12$, below the published maximum.
+- **Bare anomalous density $F_{ii}$ matches the range:** Its maximum sits on the domain wall and brackets the published reading between stripe ($0.4157$, offset $0.007$) and diamond ($0.4280$, offset $0.006$)—five to six times the reading error. Because the published domain shape differs from both seeds, this agreement holds across our shape spread.
+- **Dressed pair amplitude and gap are excluded directly:** The top color covers $38\%$ of the right panel, so the plotted observable exceeds $0.3624$ over $38\%$ of the lattice. The dressed pair amplitude peaks at $0.2806$ (reduced from $F_{ii}$ by the polaron factor $e^{-2a_i}$, $1/1.514$ to $1/1.527$ at the maximum), while the onsite gap is five times too large.
+- **Stored-state consistency:** Across the twelve directly recomputed states, $\lvert V_{ii}\rvert = \mathrm{gap}/F_{ii}$ spans $4.967\text{–}4.974$. Dividing stored gaps by the median ratio gives estimated $F_{ii}$ maxima of $0.4152\text{–}0.4281$ across all ten $20\times20$ domain states ([estimates.csv](estimates.csv)), matching the four directly computed values within $0.0005$ (random seeds at $\nu=0.60$ give $0.4213$, $0.4213$, and $0.4245$). Between $34\%$ and $40\%$ of sites in the five $\nu=0.60$ states exceed $0.3624$, matching the $38\%$ published area.
+- **Uniform reference:** On $12\times12$, the uniform superconductor has $F_{ii}=0.4106$ ($\nu=0.56$) and $0.4041$ ($\nu=0.60$), below the published maximum.
 
-A new run should store $F_{ii}$ (`anomalous` of `sublattice.observables`) for every site and the smallest quasiparticle energy for every state; neither can be recovered exactly from the stored tables.
+Future runs should save $F_{ii}$ (`anomalous` from `sublattice.observables`) per site and the smallest quasiparticle energy per state, as existing CSV tables omit both quantities.
 
 ## Cost
 
-Time per iteration on a 16-core CPU node, and iterations to convergence:
+Wall time per iteration on a 16-core CPU node and iteration counts to convergence:
 
 | $L$ | Seconds per step | Steps |
 |---:|---:|---:|
@@ -97,19 +99,19 @@ Time per iteration on a 16-core CPU node, and iterations to convergence:
 | 24 | 0.34 | 512–15575 |
 | 32 | 1.59 | 534–8231 |
 
-The step is a dense $2L^2\times2L^2$ diagonalization. The uniform seed needs about 500 steps and a random seed up to 16000, which is six hours at $L=32$.
+Each step performs a dense $2L^2\times2L^2$ diagonalization; uniform seeds converge in ~500 steps while random seeds require up to 16000 steps (~6 hours at $L=32$).
 
 ## Limits
 
-- **Incomplete cases.** Random seeds 1–2 at $L=32$, $\nu=0.56$ had not finished when these tables were written. $L=32$, $\nu=0.60$ is omitted because only its diamond seed had finished.
-- **Small lattices.** On $4\times4$ at $\nu=0.56$ a random seed does not converge in 40000 steps. The script reports such a case and omits it.
-- **Method.** A damped fixed-point iteration finds stationary states that are stable under the iteration. It does not enumerate stationary states and cannot rank shapes that differ by less than the seed spread.
-- **Pair map.** $F_{ii}$ was computed for the stripe and diamond seeds up to $20\times20$ and estimated from the stored gap for the random seeds, which give the lowest state in four cases. The level rule of the published contour plots is inferred from the density panel, and the plotting program was not reproduced.
-- **Scope.** One point $(g,T)$ and two fillings. The $10\times10$ zero-temperature panels of [1707.05902](https://arxiv.org/abs/1707.05902) Figs. 12–13 were not run with this solver.
+- **Incomplete $L=32$ seeds:** Random seeds 1–2 at $L=32$, $\nu=0.56$ are pending completion; $L=32$, $\nu=0.60$ is omitted because only its diamond seed completed.
+- **Small lattices:** On $4\times4$ at $\nu=0.56$, a random seed failed to converge within 40000 steps and is reported and omitted by the script.
+- **Fixed-point scope:** Damped fixed-point iteration locates locally stable stationary states; exhaustive enumeration of stationary points and ranking shapes separated by less than the seed spread lie outside this method.
+- **Pair-map estimates:** $F_{ii}$ was computed directly for stripe and diamond seeds up to $20\times20$ and estimated from the stored gap ratio for random seeds (which give the lowest energy in four cases). The published contour-level rule is inferred from the density panel geometry.
+- **Parameter scope:** Covers one coupling–temperature point $(g,T)=(5, 0.2)$ at two fillings ($\nu=0.56, 0.60$); the $10\times10$ zero-temperature panels of [1707.05902](https://arxiv.org/abs/1707.05902) Figs. 12–13 are evaluated separately in [sublattice/scans](../sublattice/scans/README.md).
 
 ## Reproduction
 
-From the gaussianx root with the `benchmarks` extra:
+From the `gaussianx` root with the `benchmarks` extra:
 
 ~~~sh
 export PYTHONPATH=src JAX_PLATFORMS=cpu
@@ -121,6 +123,6 @@ python -B -m benchmarks.domains.gaps --sizes 20 --fillings 0.6 --kinds stripe di
 pdftoppm -r 600 -png fig0.pdf fig0 && python -B -m benchmarks.domains.digitize fig0-1.png
 ~~~
 
-`gaps` replaces the rows of the given sizes and fillings in [gaps.csv](gaps.csv) and rewrites [estimates.csv](estimates.csv) from it and [fig1b_bars.csv](fig1b_bars.csv), so `digitize` runs first when the bars change. On an Apple M1 Ultra the first call took 64 s and each $20\times20$ call 4.5 minutes (9.5 CPU-minutes). `fig0.pdf` is in the arXiv source of the Letter; `digitize` needs the `digitize` extra.
+`gaps` updates matching rows in [gaps.csv](gaps.csv) and rewrites [estimates.csv](estimates.csv) from it and [fig1b_bars.csv](fig1b_bars.csv), so run `digitize` first whenever the bars change. On an Apple M1 Ultra, the first `gaps` call took 64 s and each $20\times20$ call took 4.5 minutes (9.5 CPU-minutes). `fig0.pdf` comes from the arXiv source of the Letter, and `digitize` requires the `digitize` extra.
 
-Without `--sizes` the script runs every lattice in sequence. The stored tables were produced one size per cluster task with `--output`, and merged in the order a single run writes. An $8\times8$ rerun on another machine reproduced the stored site fields to the six digits kept.
+Omitting `--sizes` runs every lattice in sequence. The stored tables were generated one lattice size per batch job with `--output` and merged in single-run order; an $8\times8$ rerun on a separate machine reproduced the stored site fields to all six kept digits.

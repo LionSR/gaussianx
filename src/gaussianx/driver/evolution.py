@@ -1,4 +1,8 @@
-"""Deterministic drivers. Variational geometry belongs to the state, not the loop."""
+"""Deterministic time-evolution and relaxation drivers.
+
+Each variational state defines its own tangent geometry and retraction, which
+the integration loop queries.
+"""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -167,7 +171,7 @@ def relax_stationary(
 
 
 class StationaryPoint[S](NamedTuple):
-    """Projected stationary point, not a certificate of a global minimum."""
+    """Stationary point of the projected flow (local stationarity only; does not certify a global minimum)."""
 
     state: S
     steps: int
@@ -507,15 +511,18 @@ class _Driver[S]:
         )
 
     def diffeqsolve(self, solver, *, t1, **options):
-        """Integrate from `t0` (default `0.0`) to `t1` with Diffrax, returning its native Solution.
+        """Integrate from `t0` (default `0.0`) to `t1` with Diffrax, returning its native `Solution`.
 
-        Use the driver's dt as dt0. Supply the Diffrax solver, step-size
-        controller, SaveAt and other options directly. For SaveAt.fn the
-        arguments are (H, initial_state[, T]); use this dynamic initial
-        state for overlaps rather than capturing large arrays in closures.
+        Uses the driver's `dt` as `dt0`. Supply the Diffrax solver, step-size
+        controller, `SaveAt`, and other options directly. For `SaveAt.fn`, the
+        dynamic `args` tuple is `(H, initial_state[, T])`; use `initial_state`
+        from `args` for overlap calculations instead of capturing large arrays
+        in closures.
 
-        Requires the solvers extra. Charts requiring a retraction after
-        every accepted step are unsupported: dense output is not a retraction.
+        Requires the `solvers` optional dependency. Variational charts that
+        require a per-step manifold retraction are unsupported because Diffrax
+        dense output interpolates in ambient Euclidean coordinates without
+        applying retractions.
         """
         try:
             import diffrax

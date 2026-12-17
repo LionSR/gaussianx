@@ -73,7 +73,7 @@ class _Probe(NamedTuple):
 
 
 class Modes(NamedTuple):
-    r"""Normal modes $x(t) = \operatorname{Re}\bigl[v \exp(-i\omega t)\bigr]$, one of each $\pm\omega$ pair, ascending.
+    r"""Normal modes $x(t) = \mathrm{Re}\bigl[v \exp(-i\omega t)\bigr]$, one of each $\pm\omega$ pair, ascending.
 
     Columns of `vectors` are tangent coordinates in `Linearization.basis`.
     `residual` is $\max \|K v + i\omega v\| / \|v\|$ in the full stored
@@ -122,12 +122,12 @@ class Linearization[S]:
 
     @cached_property
     def metric(self):
-        r"""Riemannian metric $g = 2\operatorname{Re}\langle V_\mu \mid V_\nu \rangle$, the inverse mobility $N^{-1}$."""
+        r"""Riemannian metric $g = 2\mathrm{Re}\,\langle V_\mu \mid V_\nu \rangle$, the inverse mobility $N^{-1}$."""
         return jnp.linalg.inv(self.mobility)
 
     @cached_property
     def symplectic_form(self):
-        r"""Symplectic form $\omega = 2\operatorname{Im}\langle V_\mu \mid V_\nu \rangle = -P^{-1}$."""
+        r"""Symplectic form $\omega = 2\mathrm{Im}\,\langle V_\mu \mid V_\nu \rangle = -P^{-1}$."""
         return -jnp.linalg.inv(self.poisson)
 
     @cached_property

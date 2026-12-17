@@ -1,14 +1,67 @@
 # Benchmarks
 
-Side-by-side comparisons of published figures from the Gaussian and non-Gaussian variational literature against gaussianx reproductions. Entries are grouped by physical system and variational method. Each page lists the arXiv source, the gaussianx modules used, quantitative comparison metrics, and documented limits or errata.
+Every paper-backed benchmark below compares the published figure and the gaussianx reproduction side by side. Each figure card includes a toolbar to switch between side-by-side and stacked full-width views, and clicking any panel opens a full-resolution zoom lightbox. Each page documents the arXiv source, the gaussianx modules used, quantitative comparison metrics, and known regime limits or errata.
 
-To run any benchmark script locally, install the benchmark dependencies from the repository root:
+<div class="doc-gallery" markdown="1">
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![2D Hubbard-Holstein NGSED phase diagram](../assets/benchmarks/wang_2020_ngsed/repro_fig2_hh_phase_diagram.webp)](electron_phonon/wang_2020_ngsed.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Electron–phonon (NGSED & NGSMPS):** 2D Hubbard–Holstein CDW–AFM phase diagram, pairing peak, and screening on a 10-site cluster ($D_e = 63{,}504$). [View comparisons](electron_phonon/wang_2020_ngsed.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![Multi-Gaussian bosonic AD-TDVP](../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](lcgs/gaussian_superpositions.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Gaussian superpositions (LCGS):** Multi-Gaussian bosonic AD-TDVP for Kerr cat-state revivals and Bose–Hubbard dimer fidelity against Fock ED. [View comparisons](lcgs/gaussian_superpositions.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![1+1D U(1) lattice gauge theory string breaking](../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](lgt/sala_2018_lgt.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Lattice gauge theories:** 1+1D $\mathrm{U}(1)$ Schwinger string-breaking electric-flux dynamics after Gauss-law elimination. [View comparisons](lgt/sala_2018_lgt.md)
+
+</div>
+</div>
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![3D Bose polaron phase map and quasiparticle weight](../assets/benchmarks/christianen_bose_polaron/repro_fig2_polaron_phase_map.webp)](polarons/christianen_bose_polaron.md)
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+**Continuum polarons:** 3D Bose polaron quasiparticle weight $Z$, critical coupling contour $a^*(n_0)$, and beyond-mean-field energy shift. [View comparisons](polarons/christianen_bose_polaron.md)
+
+</div>
+</div>
+</div>
+
+## Running benchmarks locally
+
+Install the benchmark dependencies from the repository root before running scripts under `benchmarks/`:
 
 ```sh
 uv pip install -e '.[benchmarks]'
 ```
 
-Independent cross-checks that test individual components rather than complete paper reproductions live in the repository under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. The compact text table is also available in [Full comparison table](table.md).
+Component-level cross-checks (verifying individual Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Ising chains) live under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. For a single-page summary of all datasets and quantitative metrics, see [Full comparison table](table.md).
 
 ## Electron–phonon and superconductivity
 
@@ -17,7 +70,7 @@ Independent cross-checks that test individual components rather than complete pa
 | Shi, Demler & Cirac ([1707.05902](https://arxiv.org/abs/1707.05902)) | Holstein and SSH polarons, return spectra, spin-boson impurity, two-sublattice Holstein, tangent excitations | [View comparisons](electron_phonon/shi_2018_ngs.md) |
 | Shi, Demler & Cirac ([1912.11907](https://arxiv.org/abs/1912.11907)) | Finite-temperature Holstein coexistence, $50\times 50$ attractive Hubbard BCS, temperature response | [View comparisons](electron_phonon/shi_2020_thermal.md) |
 | Knörzer et al. ([2108.13730](https://arxiv.org/abs/2108.13730)) | Trapped-ion spin–Holstein modes, paired Jordan–Wigner Pfaffian strings, 48-site ground states | [View comparisons](electron_phonon/knoerzer_2021_ions.md) |
-| Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) & NGSMPS | 2D Hubbard–Holstein NGSED ($D = 63{,}504$), Kählerized TD-NGSED pump dynamics, and `gaussianx[tn]` × `quimb` NGSMPS on $2 \times 6$ cylinders ($D = 8.5 \times 10^5$) | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
+| Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) & NGSMPS | 2D Hubbard–Holstein NGSED ($D = 63{,}504$), Kählerized TD-NGSED pump dynamics, and `gaussianx[tn]` with `quimb` NGSMPS on $2 \times 6$ cylinders ($D = 8.5 \times 10^5$) | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
 
 ## Bosonic TDVP and variational geometry
 
@@ -59,4 +112,4 @@ Independent cross-checks that test individual components rather than complete pa
 
 | Paper | System and variational method | Page |
 |---|---|---|
-| Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)), Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)), Jiménez-Hoyos & Scuseria ([1408.2567](https://arxiv.org/abs/1408.2567)), Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)), Tosca–Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Fermionic `GaussianSum` & `GaussianMixture` (1D $t\text{--}V$ variance, $4\times 4$ Hubbard $T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$ VAP to $92.65\%$), Boutin–Bauer SIAM & 2CK impurity Rényi-2/sign reversal, bosonic multi-Gaussian AD-TDVP | [View comparisons](lcgs/gaussian_superpositions.md) |
+| Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)), Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)), Jiménez-Hoyos & Scuseria ([1408.2567](https://arxiv.org/abs/1408.2567)), Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)), Tosca–Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Fermionic `GaussianSum` and `GaussianMixture` (1D $t\text{--}V$ variance, $4\times 4$ Hubbard $T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$ VAP to $92.65\%$), Boutin–Bauer SIAM and 2CK impurity Rényi-2/sign reversal, bosonic multi-Gaussian AD-TDVP | [View comparisons](lcgs/gaussian_superpositions.md) |

@@ -64,7 +64,7 @@ def mode_entropy(E_f: Array) -> Array:
 
 
 def entropy(Gamma_f: Array) -> Array:
-    r"""Total Gaussian entropy in nats per batch element, $-\operatorname{tr}(\Gamma_f \ln \Gamma_f)$, with $0 \ln 0 = 0$."""
+    r"""Total Gaussian entropy in nats per batch element, $-\mathrm{tr}(\Gamma_f \ln \Gamma_f)$, with $0 \ln 0 = 0$."""
     p = jnp.linalg.eigvalsh(Gamma_f)
     # Only roundoff-scale undershoots at a pure mode count as zero.
     # Larger negative eigenvalues reach the logarithm and expose an invalid state.
@@ -74,7 +74,7 @@ def entropy(Gamma_f: Array) -> Array:
 
 
 def log_purity(Gamma_f: Array) -> Array:
-    r"""Return $\ln\operatorname{tr}(\rho_G^2)$, counting each Nambu pair only once."""
+    r"""Return $\ln\mathrm{tr}(\rho_G^2)$, counting each Nambu pair only once."""
     p = jnp.linalg.eigvalsh(Gamma_f)
     return 0.5 * jnp.sum(jnp.log1p(-2 * p * (1 - p)), axis=-1)
 

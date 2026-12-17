@@ -74,7 +74,7 @@ class LeadProfiles(NamedTuple):
 def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
     r"""Matrix-free $O(n^2)$ projection $\frac{1}{2}(\Gamma_f + \tilde{W}\Gamma_f\tilde{W}^{\mathsf{T}})$ onto the spin-singlet submanifold.
 
-    Here $\tilde{W} = \operatorname{diag}((+1, -\gamma S_{\downarrow\leftrightarrow\uparrow}),\; (-1, +\gamma S_{\downarrow\leftrightarrow\uparrow}))$
+    Here $\tilde{W} = \mathrm{diag}((+1, -\gamma S_{\downarrow\leftrightarrow\uparrow}),\; (-1, +\gamma S_{\downarrow\leftrightarrow\uparrow}))$
     in Nambu order $(f, c_\downarrow, c_\uparrow, f^\dagger, c_\downarrow^\dagger, c_\uparrow^\dagger)$ ($n = 1 + 2L$).
     """
     n = Gamma_f.shape[-1] // 2
@@ -847,7 +847,7 @@ def lead_profiles(
 
     - `n_site[j]` $= \langle n_{j\downarrow} + n_{j\uparrow} \rangle$.
     - `sz_site[j]` $= \frac{1}{2}\langle n_{j\uparrow} - n_{j\downarrow} \rangle$.
-    - `bond_current[j]` $= 2 t_{\mathrm{h}} \operatorname{Im}\big(\langle c^\dagger_{j\downarrow} c_{j+1,\downarrow} \rangle + \langle c^\dagger_{j\uparrow} c_{j+1,\uparrow} \rangle\big)$
+    - `bond_current[j]` $= 2 t_{\mathrm{h}} \mathrm{Im}\big(\langle c^\dagger_{j\downarrow} c_{j+1,\downarrow} \rangle + \langle c^\dagger_{j\uparrow} c_{j+1,\uparrow} \rangle\big)$
       (particle current flowing from site $j$ to $j + 1$ on a $-t_{\mathrm{h}}$ bond).
     """
     Gf = Gamma_f.Gamma_f if isinstance(Gamma_f, FermionGaussian) else jnp.asarray(Gamma_f)
@@ -883,7 +883,7 @@ def junction_current(
     - When `H` is provided, evaluates the exact Heisenberg current $-i\langle [H, N_L] \rangle$
       (including both direct hopping `h_bath` and inter-lead Kondo exchange $J_x, J_y, J_z$).
     - When `H is None`, evaluates the direct tight-binding boundary bond current
-      $2 t_{\mathrm{h}} \operatorname{Im}\big(\langle c^\dagger_{L_{\mathrm{lead}}-1,\downarrow} c_{L_{\mathrm{lead}},\downarrow} \rangle + \langle c^\dagger_{L_{\mathrm{lead}}-1,\uparrow} c_{L_{\mathrm{lead}},\uparrow} \rangle\big)$.
+      $2 t_{\mathrm{h}} \mathrm{Im}\big(\langle c^\dagger_{L_{\mathrm{lead}}-1,\downarrow} c_{L_{\mathrm{lead}},\downarrow} \rangle + \langle c^\dagger_{L_{\mathrm{lead}}-1,\uparrow} c_{L_{\mathrm{lead}},\uparrow} \rangle\big)$.
     """
     if H is not None:
         st = Gamma_f if isinstance(Gamma_f, FermionGaussian) else FermionGaussian(jnp.asarray(Gamma_f))
@@ -1151,7 +1151,7 @@ class AndersonParityHamiltonian:
         t_max: float = 250.0,
         n_t: int = 2500,
     ) -> Array:
-        r"""Mean-field impurity spectral function $\mathcal{A}(\omega) = -\operatorname{Im} G_R(\omega) / \pi$ (`1904.00932` App. C).
+        r"""Mean-field impurity spectral function $\mathcal{A}(\omega) = -\mathrm{Im}\, G_R(\omega) / \pi$ (`1904.00932` App. C).
 
         Computes $G_R(t) = -i\theta(t)\big(\langle F(t) F^\dagger \rangle + \langle F^\dagger F(t) \rangle\big)$
         with $F = \frac{1}{2}\big[\gamma(f^\dagger - f) - P_z(f^\dagger + f)\big]$:
@@ -1837,7 +1837,7 @@ def yosida_anisotropic_energy_and_m(
     r"""Exact Yosida single-particle variational ansatz (`1802.03861` Eqs. 43–45).
 
     Diagonalizes the effective single-particle Hamiltonian
-    $H_Y = \operatorname{diag}(\varepsilon_{n \ge n_F}) - \frac{1}{4} J_{\mathrm{eff}}\, \psi_0 \psi_0^{\mathsf{T}}$
+    $H_Y = \mathrm{diag}(\varepsilon_{n \ge n_F}) - \frac{1}{4} J_{\mathrm{eff}}\, \psi_0 \psi_0^{\mathsf{T}}$
     above and at the Fermi level, with $J_{\mathrm{eff}} = 2 J_\perp + J_\parallel$ ($m = 0$)
     for $-J_\parallel \le J_\perp$ and $J_{\mathrm{eff}} = -J_\parallel$ ($m = \tfrac{1}{2}$)
     in the ferromagnetic regime.

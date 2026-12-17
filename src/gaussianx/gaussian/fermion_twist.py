@@ -3,13 +3,13 @@ r"""Root-free, division-free fermionic number-twist and parity kernels.
 Computes exact ordered twisted expectations
 
 $$
-\operatorname{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \alpha_j n_j\right) L_1 \cdots L_k\right)
+\mathrm{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \alpha_j n_j\right) L_1 \cdots L_k\right)
 $$
 
 for pure and thermal paired fermionic Gaussian states via the asymmetric bordered
 Pfaffian (`2012.12162` / `1707.05902`), backed by `pfaffian.pf` and
 `pfaffian.pf_and_adjugate` (division-free, $O(n^2)$-memory reverse AD, certified
-through 3rd derivatives even at exact zero overlap $\operatorname{Pf}(B) = 0$).
+through 3rd derivatives even at exact zero overlap $\mathrm{Pf}(B) = 0$).
 """
 
 import jax
@@ -29,7 +29,7 @@ from .pfaffian import (
 
 
 def _block_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\operatorname{Pf}(A), G(A))$ for block-off-diagonal $A$: $m\times m$ `fermix.det` fast path with congruence fallback."""
+    r"""Exact $(\mathrm{Pf}(A), G(A))$ for block-off-diagonal $A$: $m\times m$ `fermix.det` fast path with congruence fallback."""
     m = A.shape[-1] // 2
     K = A[:m, m:]
     det_K, K_inv = jax.lax.stop_gradient(_fermix_det(K, return_inv=True))
@@ -58,7 +58,7 @@ def _is_block_offdiag(A: Array) -> Array:
 
 
 def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\operatorname{Pf}(A), G(A))$ using $m \times m$ `fermix.det` if block-off-diagonal, else `pf_and_adjugate`."""
+    r"""Exact $(\mathrm{Pf}(A), G(A))$ using $m \times m$ `fermix.det` if block-off-diagonal, else `pf_and_adjugate`."""
     n = A.shape[-1]
     if n == 0 or n % 2 != 0:
         return pf_and_adjugate(A)
@@ -152,7 +152,7 @@ def fermion_twisted_expect(
     is_majorana: bool = True,
     active: Array | tuple[int, ...] | list[int] | None = None,
 ) -> Array:
-    r"""Return $\operatorname{Tr}\!\big(\rho_G \exp(i \sum_j \alpha_j n_j)\, L_1 \cdots L_k\big)$ via exact bordered Pfaffian.
+    r"""Return $\mathrm{Tr}\!\big(\rho_G \exp(i \sum_j \alpha_j n_j)\, L_1 \cdots L_k\big)$ via exact bordered Pfaffian.
 
     Works identically for pure and thermal paired Gaussian states, even at
     exact zero overlap $\langle \exp(i \boldsymbol{\alpha} \cdot \mathbf{n}) \rangle_G = 0$,
@@ -192,10 +192,10 @@ def fermion_twisted_2pt(
     is_majorana: bool = True,
     active: Array | tuple[int, ...] | list[int] | None = None,
 ) -> Array:
-    r"""Batched division-free 2-point table $\operatorname{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
+    r"""Batched division-free 2-point table $\mathrm{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
 
-    Uses `pfaffian.pf_and_adjugate` (division-free even when $\operatorname{Pf}(B) = 0$ with
-    $\operatorname{corank} \le 2$, and certified through 2nd derivatives).
+    Uses `pfaffian.pf_and_adjugate` (division-free even when $\mathrm{Pf}(B) = 0$ with
+    $\mathrm{corank}\, \le 2$, and certified through 2nd derivatives).
     `rows_left` has shape `(..., m1, 2*N)` or `(2*N,)`;
     `rows_right` has shape `(..., m2, 2*N)` or `(2*N,)`.
     """
@@ -278,8 +278,8 @@ def fermion_twisted_2pt_pair(
     r"""Evaluate both $+\boldsymbol{\alpha}$ and $-\boldsymbol{\alpha}$ twisted $(\langle e^{\pm i \boldsymbol{\alpha}\cdot\mathbf{n}} \rangle_G, \langle e^{\pm i \boldsymbol{\alpha}\cdot\mathbf{n}} L_a R_b \rangle_G)$ in one Pfaffian pass.
 
     Uses the exact symmetry $B(-\boldsymbol{\alpha}) = -D B(\boldsymbol{\alpha})^* D$
-    with $D = \operatorname{diag}(-I_N, +I_N)$ for real $\Gamma_m$ and real $\boldsymbol{\alpha}$,
-    so $\operatorname{Pf}(B(-\boldsymbol{\alpha})) = \operatorname{Pf}(B(\boldsymbol{\alpha}))^*$
+    with $D = \mathrm{diag}(-I_N, +I_N)$ for real $\Gamma_m$ and real $\boldsymbol{\alpha}$,
+    so $\mathrm{Pf}(B(-\boldsymbol{\alpha})) = \mathrm{Pf}(B(\boldsymbol{\alpha}))^*$
     and $G(B(-\boldsymbol{\alpha})) = -D G(B(\boldsymbol{\alpha}))^* D$.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
@@ -330,7 +330,7 @@ def fermion_parity_expect(
 
     Since $\exp(i\pi n_j) = 1 - 2 n_j = -i a_{1j} a_{2j}$, the parity expectation on subset
     $S$ (with $s = |S|$) reduces directly to the real skew Pfaffian
-    $(-1)^{s(s+1)/2} \operatorname{Pf}(\Gamma_{m, SS})$ when there are no extra insertions
+    $(-1)^{s(s+1)/2} \mathrm{Pf}(\Gamma_{m, SS})$ when there are no extra insertions
     (using LAPACK real Householder on CPU).
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)

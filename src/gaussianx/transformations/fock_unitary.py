@@ -90,7 +90,7 @@ def _classify_ref(ref) -> Literal["slater", "canonical"]:
 
 
 def _scaled_canonical_matrix(V: Array, x: Array, n_occ: int) -> Array:
-    r"""Normalized one-body weight matrix $\tilde{A} = V \operatorname{diag}(e^{-(x + \ln Z_0 / n)}) V^\dagger$ with $Z_0(\tilde{A}) = 1$."""
+    r"""Normalized one-body weight matrix $\tilde{A} = V \mathrm{diag}(e^{-(x + \ln Z_0 / n)}) V^\dagger$ with $Z_0(\tilde{A}) = 1$."""
     log_Z = canonical.canonical_log_partition(x, n_occ)
     shift = log_Z / jnp.asarray(n_occ, dtype=x.dtype)
     w = jnp.exp(-(x + shift))
@@ -214,7 +214,7 @@ class SpinControlledRotation(Unitary):
         $$
 
         (when `phase = 0`), with doublon density $\cos^2\alpha$ and exact ground
-        state $E_0 = (U - \sqrt{U^2 + 16 t^2})/2$ at $\alpha^* = \frac{1}{2}\operatorname{atan2}(4t, -U)$.
+        state $E_0 = (U - \sqrt{U^2 + 16 t^2})/2$ at $\alpha^* = \frac{1}{2}\mathrm{atan2}(4t, -U)$.
         """
         a = jnp.asarray(alpha)
         if not jnp.issubdtype(a.dtype, jnp.floating):
@@ -420,7 +420,7 @@ class SpinControlledRotation(Unitary):
         d_bra_bits: Array,
         d_ket_bits: Array,
     ) -> Array:
-        r"""Exact spin-$\uparrow$ trace overlap factor $\operatorname{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d_{\text{bra}})^\dagger R_\uparrow(d_{\text{ket}}))]$.
+        r"""Exact spin-$\uparrow$ trace overlap factor $\mathrm{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d_{\text{bra}})^\dagger R_\uparrow(d_{\text{ket}}))]$.
 
         Uses $\det_{\mathrm{smooth}}(W_\uparrow^\dagger M W_\uparrow)$ for pure
         `SpinSlater` and `canonical.exterior_trace_fourier` on the normalized
@@ -780,7 +780,7 @@ class SpinSymmetricControlLayer(Unitary):
         $W_\downarrow = W_\uparrow = \frac{1}{\sqrt{2}}\bigl[(1,1,0,0)^{\mathsf{T}},\, (0,0,1,1)^{\mathsf{T}}\bigr]$
         with `control_mode='charge'`, it preserves $\langle S^2 \rangle = 0$
         identically and yields
-        $\operatorname{Cov}(n_{a_0,\sigma}, n_{b_0,\sigma}) = -\tfrac{1}{8}\sin(4\theta)$
+        $\mathrm{Cov}(n_{a_0,\sigma}, n_{b_0,\sigma}) = -\tfrac{1}{8}\sin(4\theta)$
         for both $\sigma \in \{\downarrow, \uparrow\}$, attaining $+1/8$ at
         $\theta = -\pi/8$.
         """

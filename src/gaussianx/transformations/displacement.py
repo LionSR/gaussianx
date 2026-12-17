@@ -28,11 +28,12 @@ def lang_firsov(K_x: Array, B_x: Array, lam: Array) -> tuple[Array, Array]:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class LangFirsov(Unitary):
-    r"""Lang–Firsov unitary $U = \exp(i p^T \lambda n)$; one real column per fermion orbital, not per site.
+    r"""Lang–Firsov unitary $U = \exp(i p^T \lambda n)$, where `lam` has one real column per fermion orbital (including spin).
 
-    With `fixed_number=True`, the input is a fixed-total-number Slater state.
-    Hold the final column fixed to eliminate the uniform density gauge.
-    The remaining density metric must have full rank. No spectral shift.
+    When `fixed_number=True`, the reference is a fixed-particle-number Slater
+    state and the final column of `lam` is held fixed to remove the uniform
+    density gauge freedom; the reduced density metric must have full rank.
+    Because $U$ is unitary, the reference spectrum is unchanged.
     """
 
     lam: Array
@@ -40,7 +41,7 @@ class LangFirsov(Unitary):
     complex_frame = True
 
     def density_moments(self, reference):
-        """Physical moments; the transformed state need not obey Gaussian Wick."""
+        """Return physical expectation values of the transformed state (which is generally non-Gaussian)."""
         moments = reference.density_moments()
         lam = self.lam
         if jnp.iscomplexobj(lam):

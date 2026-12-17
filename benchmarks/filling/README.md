@@ -1,6 +1,11 @@
 # Filling and temperature cuts on the periodic 50 × 50 lattice
 
-[Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), Figs. 1 and 3. Run from the repository root with the `benchmarks` extra installed:
+Computes 56 uniform superconducting (SC) filling and temperature points plus a pinned-CDW common tangent on the periodic $50\times50$ Holstein lattice ($t=1$, $\omega_b=10$) for [Shi, Demler & Cirac](https://arxiv.org/abs/1912.11907), Figs. 1 and 3.
+
+- **Numerical accuracy:** Across all 56 grid points, density errors stay below $3\times10^{-15}$ and $|\mu-\mu_{\mathrm{fd}}|$ stays below $8.1\times10^{-7}$; dense real-space checks on $4\times4$ and $6\times6$ match energy per site to $6.6\times10^{-10}$ and all other observables to $10^{-10}$.
+- **Pinned-CDW tangent ($g=5$, $T=0.2$):** Closes to $4\times10^{-15}$ with SC endpoints $\nu_*=0.6863342$ ($\mu=-4.7010238$) and $0.3136658$, lowering the $\nu=0.60$ free energy to $-6.45898988$ versus $-6.44634834$ uniform (SC fraction `0.53667`).
+
+Run from the repository root with the `benchmarks` extra installed:
 
 ~~~sh
 .venv/bin/python benchmarks/filling/cuts.py         # Three points + common tangent
@@ -11,18 +16,21 @@
 
 ## What the numbers mean
 
-The nearest-neighbour hopping is $-t$, with $t=1$ and $\omega_b=10$. The spin-balanced density per site is $n=2\nu=1-\overline{r_z}$. **This is a fixed mean density, not a canonical projection.** Model energies are per site, exclude the oscillator vacuum and include the disconnected term $-g^2n^2/\omega_b$. After solving the frozen-field number equation by bisection we restore the physical Hartree shift $-2g^2n/\omega_b$ to the chemical potential. Fixed-point mixing updates the pairing field, dispersion, phonon squeezing and displacement kernel together. This is not a time trajectory. No translation breaking is allowed on the SC branch.
+The nearest-neighbor hopping is $-t$ with $t=1$ and $\omega_b=10$, and the spin-balanced density per site is $n=2\nu=1-\overline{r_z}$. **The solver fixes the mean density $\langle\hat n\rangle=2\nu$ via a chemical potential (grand-canonical ensemble).**
 
-As in [the dense calculation](../sublattice/README.md), `Delta_0` is $V_{ii}F_{ii}$ with the reference pair $F_{ii}$; `pair` is the physical pair after dressing. `Delta_dressed` multiplies this last value by $V_{ii}$. The shifted free energy is $f_s=f+4g^2\nu/\omega_b$. `kappa` follows the paper's $\partial_\nu\mu$, **not** its reciprocal. The central derivative `mu_fd` is $\tfrac12\partial_\nu f$ with spacing 0.001. The 56 output points include 21 densities and three 12-temperature cuts with one shared point. Maximum density error is below $3\times10^{-15}$ and the largest $|\mu-\mu_{\mathrm{fd}}|$ is below $8.1\times10^{-7}$. On three doped $4\times4$ and $6\times6$ cases, independently solving the dense equations at the fitted chemical potential reproduced the energy per site to $6.6\times10^{-10}$ and the filling, pair, gap, doublon and entropy to $10^{-10}$. These are internal checks, not discrepancies from digitized data.
+Model energies are per site, exclude the oscillator zero point, and include the disconnected term $-g^2n^2/\omega_b$. After solving the frozen-field number equation by bisection, we restore the physical Hartree shift $-2g^2n/\omega_b$ to $\mu$. Fixed-point mixing updates the pairing field, dispersion, phonon squeezing, and displacement kernel jointly to locate translationally invariant stationary SC states directly.
+
+- **Column conventions:** As in the [dense calculation](../sublattice/README.md), `Delta_0` is $V_{ii}F_{ii}$ using the bare reference pair $F_{ii}$, `pair` is the dressed physical pair amplitude, and `Delta_dressed` multiplies `pair` by $V_{ii}$. The shifted free energy is $f_s=f+4g^2\nu/\omega_b$, `kappa` reports the paper's convention $\partial_\nu\mu$ (inverse compressibility), and `mu_fd` is the central difference $\tfrac12\partial_\nu f$ with spacing `0.001`.
+- **Grid coverage & consistency checks:** The 56 points comprise 21 densities and three 12-temperature cuts sharing one overlap point. Maximum density error is below $3\times10^{-15}$ and largest $|\mu-\mu_{\mathrm{fd}}|$ is below $8.1\times10^{-7}$. On three doped $4\times4$ and $6\times6$ test points, independently solving the dense real-space equations at the fitted $\mu$ reproduced energy per site to $6.6\times10^{-10}$ and filling, pair, gap, doublon, and entropy to $10^{-10}$, confirming internal consistency between the periodic Bloch and dense solvers.
 
 ## Restricted common tangent
 
-At $g=5$, $T=0.2$ use the separately converged, half-filled folded checkerboard as a fixed endpoint. Solve
+At $g=5$, $T=0.2$, holding the separately converged half-filled folded checkerboard fixed at $f_{\mathrm{CDW}}(1/2)=-5.51878511466$, we solve
 
 $$
 f_{\mathrm{SC}}(\nu_*) - f_{\mathrm{CDW}}(1/2) = (2\nu_*-1)\mu_{\mathrm{SC}}(\nu_*).
 $$
 
-The CDW value is −5.51878511466. The SC endpoint is **0.6863342** with $\mu=-4.7010238$. Particle–hole symmetry gives the reflected endpoint 0.3136658. For $\nu=0.60$ the resulting line gives $f=-6.45898988$, below the uniform $-6.44634834$; the corresponding SC fraction is 0.53667. The tangent equation closes to $4\times10^{-15}$.
+The tangent equation closes to $4\times10^{-15}$, giving SC endpoint **0.6863342** ($\mu=-4.7010238$) and particle–hole reflected endpoint `0.3136658`. At $\nu=0.60$, the tangent free energy is `-6.45898988` (below the uniform `-6.44634834`) with SC fraction `0.53667`.
 
-This restricted estimate differs from the approximate interval in the text. [Reoptimizing both endpoints and digitizing Fig. 3(d)](../coexistence/README.md) gives agreement with the plotted tangent. The CDW is pinned at half filling, not reoptimized at the tangent chemical potential. A one-cell SC solution cannot display the mixed-order instability in Fig. 3. The [small two-sublattice calculation](../sublattice/README.md) probes that instability separately. Neither result reproduces the unrestricted spatial domain images or the complete phase diagram.
+**Scope:** Because the CDW endpoint is pinned at half filling ($\nu=1/2$) here, full reoptimization of both endpoints at the tangent chemical potential—along with comparison to the digitized Fig. 3(d) tangent and the approximate textual interval—is performed in [coexistence](../coexistence/README.md). Because the one-cell SC ansatz enforces translational invariance, the mixed-order instability of Fig. 3 is probed in the [two-sublattice calculation](../sublattice/README.md), and unrestricted spatial domains are computed in [domains](../domains/README.md).

@@ -1,7 +1,6 @@
 r"""Finite-temperature stationarity at fixed mean density per spin, $0 < \nu < 1$.
 
-One-site homogeneous real singlets, not the staggered ansatz. This is a
-fixed-point solver for the stationary equations, not a time integrator.
+Fixed-point solver for the stationary equations of one-site homogeneous real singlet states.
 """
 
 import math
@@ -101,15 +100,18 @@ def solve(
     filling_atol: float = 1e-8,
     max_steps: int = 10_000,
 ) -> tuple[h.State, Array, int, float]:
-    r"""Return state, physical $\mu$, steps and maximum fixed-point residual.
+    r"""Solve the fixed-filling stationary equations by damped fixed-point iteration.
 
-    Require an undamped map residual $\le \text{tol}$ and an absolute error in the
-    returned state's per-spin filling $\le \text{filling\_atol}$. Use `x64` for these
-    defaults. At low $T$ even adjacent $\mu$ values may straddle the requested
-    filling too coarsely; failure to meet either tolerance raises `RuntimeError`.
+    Returns `(state, mu, steps, residual)`, where `mu` is the physical chemical
+    potential conjugate to the total site density $n = 2\nu$ and `residual` is
+    the maximum undamped fixed-point residual. Convergence requires
+    `residual <= tol` and an absolute per-spin filling error within
+    `filling_atol` (use `x64` for the default tolerances). At low $T$,
+    floating-point spacing in $\mu$ may straddle the target filling too
+    coarsely; failure to meet either tolerance raises `RuntimeError`.
 
-    An exactly normal seed stays normal; to compare branches, also supply a
-    symmetry-breaking seed. The physical $\mu$ is conjugate to $2\nu$, not $\nu$.
+    A strictly normal seed remains normal; supply a symmetry-breaking `pairing`
+    seed to probe paired branches.
     """
     if not (0 < filling < 1 and 0 < T < math.inf and 0 < mixing <= 1):
         raise ValueError("Require 0 < filling < 1, finite T > 0 and 0 < mixing ≤ 1.")

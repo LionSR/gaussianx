@@ -86,7 +86,7 @@ def fermion_moment(Gamma_f: Array, rows: Array) -> Array:
 
     $\Gamma_f = \langle C C^\dagger \rangle_G$ has shape `(..., 2*N, 2*N)` and includes
     anomalous blocks. Rows of shape `(..., k, 2*N)` act left to right without conjugation.
-    Odd products vanish. For even $k$ the result is $\operatorname{Pf}(A)$ with
+    Odd products vanish. For even $k$ the result is $\mathrm{Pf}(A)$ with
     $A_{ij} = \langle L_i L_j \rangle_G$ for $i < j$ and $A^{\mathsf{T}} = -A$.
     """
     return fermion_product(fermion_pairs(Gamma_f, rows))

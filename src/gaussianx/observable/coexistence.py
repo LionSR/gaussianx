@@ -1,13 +1,14 @@
-r"""Two stationary branches at fixed temperature and physical chemical potential.
+r"""Two-branch grand-potential crossings at fixed temperature and physical chemical potential.
 
-Use per-site energies and filling $\nu$ per spin (particle density $n = 2\nu$).
-An equal-$\Omega$ crossing is a candidate for coexistence, not a spinodal or a
-proof of local or global stability. Branch selection is the caller's job.
+Uses per-site energies and per-spin filling $\nu$ (total particle density
+$n = 2\nu$). Locates equal-$\Omega$ (common-tangent) crossings between
+branches as candidate coexistence points; local stability, global stability,
+and branch selection must be verified separately by the caller.
 
-The searches compile together with the branches they are given: pass
-traceable functions of the control and further array arguments, which
-return NaN where a branch is lost. Wrap a routine that must stay on the
-host in `solvers.host`, with `like` set to the structure of its output (`PAIR`).
+Searches compile together with the supplied branch callbacks: pass
+JAX-traceable functions of the control parameter and array arguments that
+return NaN where a branch terminates. Routines that execute on the host can
+be wrapped with `solvers.host` using `like=PAIR`.
 """
 
 from collections.abc import Callable
@@ -52,9 +53,10 @@ class Tangent:
             raise ValueError("Coexistence requires distinct fillings.")
 
     def free_energy(self, filling):
-        r"""Common-tangent line $\Omega + 2\mu\nu$ for scalar or array $\nu$, preserving shape.
+        r"""Evaluate the common-tangent line $\Omega + 2\mu\nu$ for scalar or array $\nu$, preserving shape.
 
-        Outside the endpoints this is a line extension, not a mixture.
+        Represents a two-phase mixture only on the interval between `filling_a` and
+        `filling_b` and continues linearly outside those endpoints.
         """
         return self.grand_potential + 2 * self.mu * filling
 
@@ -129,8 +131,8 @@ def crossing(
 
     For each scalar $\mu$, `branches(mu, *args)` must reoptimize both phases
     and return $\bigl((\nu_A, f_A), (\nu_B, f_B)\bigr)$ in consistent phase order,
-    with NaN on loss of either branch. Use physical free energies, not shifted
-    plot ordinates. Assumes continuous stationary branches with distinct fillings
+    with NaN on loss of either branch. Free energies must be unshifted physical
+    free energies per site. Assumes continuous stationary branches with distinct fillings
     throughout the finite interval $\text{lo} < \text{hi}$. Since
     $\mathrm{d}\Omega/\mathrm{d}\mu = -2\nu$, the denser phase wins on the
     high-$\mu$ side: a bracket with the opposite order at either end is rejected.
@@ -184,8 +186,9 @@ def responses(
     the higher $\Omega$ below, that the centered $\partial\Omega/\partial\mu$
     equals $-2\nu$ within `atol` on each branch, and that neither density
     response is negative. The responses are centered differences in the order
-    $(A, B)$. They test the two supplied branches, not stability against any
-    other state.
+    $(A, B)$. These checks verify local thermodynamic consistency of the two
+    supplied branches; stability against other candidate phases must be assessed
+    separately.
     """
     if not (isfinite(h) and h > 0):
         raise ValueError("Require a positive finite μ step.")

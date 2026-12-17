@@ -9,7 +9,6 @@ finite-density Bose polaron solvers for:
 - Christianen, Cirac & Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*,
   *Phys. Rev. A* **105**, 053302 (2022), [`arXiv:2108.03175`](https://arxiv.org/abs/2108.03175).
 
-All primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
@@ -100,7 +99,7 @@ class SphericalBosePolaron:
 
     Operates on spherically symmetric real Gaussian states `(phi, G, F)` with
     `phi` of shape `(Nk,)` and symmetric `(G, F)` of shape `(l_max + 1, Nk, Nk)`.
-    All expectations and analytic fields are pure JAX and verified against `jax.grad`.
+    All expectations and analytic fields are implemented in JAX and match `jax.grad`.
     """
 
     grid: SphericalMomentumGrid
@@ -271,7 +270,7 @@ class SphericalBosePolaron:
         return self.mean_field_benchmark()["E_MF"]
 
     def excitation_number(self, phi: Array, G: Array) -> Array:
-        r"""Total number of Bogoliubov excitations $\langle N_{\mathrm{ex}}\rangle = \|\phi\|^2 + \sum_\ell (2\ell + 1)\operatorname{Tr}[G^{(\ell)}]$."""
+        r"""Total number of Bogoliubov excitations $\langle N_{\mathrm{ex}}\rangle = \|\phi\|^2 + \sum_\ell (2\ell + 1)\mathrm{Tr}[G^{(\ell)}]$."""
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
         return jnp.sum(phi * phi) + jnp.sum(mult * jnp.trace(G, axis1=1, axis2=2))
 
@@ -321,7 +320,7 @@ class SphericalBosePolaron:
 
     @staticmethod
     def xi_to_GF(xi: Array) -> tuple[Array, Array]:
-        r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ with zero purity drift."""
+        r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ without purity drift."""
         G, F, _, _ = SphericalBosePolaron.xi_to_GFX(xi)
         return G, F
 
@@ -487,7 +486,7 @@ def _n_residual_log(t: Array, r: Array, mult: Array, target_N: Array) -> Array:
 
 
 def _rescale_xi_to_N_jax(xi: Array, target_N: Array, mult: Array) -> Array:
-    r"""Pure-JAX scaling $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) so $\langle N \rangle = N_{\mathrm{target}}$ via `solvers.bracketed`."""
+    r"""Scale $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) in JAX so $\langle N \rangle = N_{\mathrm{target}}$ via `solvers.bracketed`."""
     lam2 = jnp.linalg.eigvalsh(xi) ** 2
     max_lam2 = jnp.max(lam2)
 
@@ -686,10 +685,10 @@ def vacuum_cluster_critical_a(
 def _batched_harmonic_xi_svd_jax(E_batch: Array, D_batch: Array) -> tuple[Array, Array]:
     r"""Condition-number-safe batched symplectic SVD returning `(xi, ok)` ($\|\xi\|_2 < 1$).
 
-    Retained over `gaussian.bosons.harmonic_modes` because continuum radial grids span
+    Used in place of `gaussian.bosons.harmonic_modes` because continuum radial grids span
     $\omega_{\max}/\omega_{\min} \sim 10^{11}$: forming $L_p^{\mathsf{T}} K_x L_p$ squares
     the condition number to $10^{22} > 1/\varepsilon_{\mathrm{mach}}$ and produces NaNs,
-    whereas $\operatorname{SVD}(L_x^{\mathsf{T}} L_p)$ preserves singular values $\omega_k$ unsquared.
+    whereas $\mathrm{SVD}(L_x^{\mathsf{T}} L_p)$ preserves singular values $\omega_k$ unsquared.
     """
     eye = jnp.eye(E_batch.shape[-1], dtype=jnp.float64)[None, :, :]
     Kx = 0.5 * ((E_batch + D_batch) + jnp.swapaxes(E_batch + D_batch, -1, -2))

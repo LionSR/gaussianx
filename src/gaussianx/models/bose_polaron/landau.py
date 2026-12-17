@@ -9,7 +9,6 @@ instability, and second-order critical endpoint of:
 - Christianen, Cirac & Schmidt, *Phase diagram for strong-coupling Bose polarons*,
   *SciPost Phys.* **16**, 067 (2024), [`arXiv:2306.09075`](https://arxiv.org/abs/2306.09075).
 
-All primitives use pure JAX + NumPy (zero SciPy/external solver dependencies).
 Use `with jax.enable_x64():` for high-precision critical-point bisections.
 """
 
@@ -50,7 +49,7 @@ def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
 
 
 def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dict[str, Array]:
-    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) in pure JAX."""
+    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) in JAX."""
     mu_r = (m * M) / (m + M)
     s0, s1 = 5.0 * sg, 7.5 * sg
     sqrt_pi = jnp.sqrt(jnp.pi)
@@ -92,7 +91,7 @@ def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dic
 def _landau_energy_and_denom(
     c: dict[str, Array], phi_norm: Array, inv_a: Array, n0: Array, *, safe: bool = False
 ) -> tuple[Array, Array]:
-    r"""Pure-JAX repulsion-stabilized Landau energy `(E, denom)` supporting arbitrary broadcast shapes."""
+    r"""Repulsion-stabilized Landau energy `(E, denom)` in JAX, supporting arbitrary broadcast shapes."""
     phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
     phi2 = phi * phi
     B1 = c["Y1"] + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2

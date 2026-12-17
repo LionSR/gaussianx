@@ -13,7 +13,7 @@ Strictly Layer-0 pure module (stdlib + JAX + sibling `gaussianx.gaussian.*` only
 - **Fermions:** blocked Nambu $C = (c, c^\dagger)^{\mathsf{T}}$ and Majorana
   $A = (a_1, a_2)^{\mathsf{T}} = W_m C$ with $\{A_a, A_b\} = 2\delta_{ab}$,
   quadratic BdG Hamiltonian $H = \frac{1}{2} C^\dagger H_{\mathrm{bdg}} C + c$,
-  vacuum $\Gamma_f = \operatorname{diag}(I, 0)$, and $\Gamma_m = -\sigma$.
+  vacuum $\Gamma_f = \mathrm{diag}(I, 0)$, and $\Gamma_m = -\sigma$.
 - **Reference complex structure:** $J_0 = \sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$
   for both bosons and fermions (Guaita, Hackl & Quella, `arXiv:2409.11628` Eq. 24).
 """
@@ -112,7 +112,7 @@ def restrict_boson_covariance(
     r"""Restrict bosonic $(\Delta_R, \Gamma_b)$ in blocked $(x, p)$ order to subsystem `sites`.
 
     Implements Proposition 13 of Hackl & Bianchi (`arXiv:2010.15518`): the reduced
-    Gaussian state $\rho_A = \operatorname{Tr}_B |J, z\rangle\langle J, z|$ has moments
+    Gaussian state $\rho_A = \mathrm{Tr}_B |J, z\rangle\langle J, z|$ has moments
     $(\Delta_A, \Gamma_A)$ given by the $(x_A, p_A)$ subblocks. Leading batch axes are preserved.
     """
     idx2 = bosons._blocked_indices(Gamma_b.shape[-1] // 2, sites)
@@ -140,7 +140,7 @@ def restrict_majorana_covariance(
 
 
 def williamson_decomposition(Gamma_b: Array) -> tuple[Array, Array]:
-    r"""Return $(S, \nu)$ with symplectic $S$ and ascending $\nu \ge 1$ satisfying $\Gamma_b = S \operatorname{diag}(\nu, \nu) S^{\mathsf{T}}$.
+    r"""Return $(S, \nu)$ with symplectic $S$ and ascending $\nu \ge 1$ satisfying $\Gamma_b = S \mathrm{diag}(\nu, \nu) S^{\mathsf{T}}$.
 
     Uses Cholesky factorization $\Gamma_b = L L^{\mathsf{T}}$ and Hermitian diagonalization
     of $i L^{\mathsf{T}} \sigma L$ (exact even at degenerate symplectic eigenvalues such as vacuum).
@@ -169,11 +169,11 @@ def majorana_schur_decomposition(
     special_orthogonal: bool = False,
     zero_tol: float = 1.0e-12,
 ) -> tuple[Array, Array]:
-    r"""Real orthogonal normal form $\Gamma_m = O \big(-\sigma \operatorname{diag}(\lambda, \lambda)\big) O^{\mathsf{T}}$.
+    r"""Real orthogonal normal form $\Gamma_m = O \big(-\sigma \mathrm{diag}(\lambda, \lambda)\big) O^{\mathsf{T}}$.
 
     For real skew-symmetric $\Gamma_m$ of shape `(2*N, 2*N)`, returns $(O, \lambda)$ with
     real orthogonal $O$ ($O O^{\mathsf{T}} = I$) and ascending $\lambda$ of shape `(N,)`.
-    At $\lambda = 1$, $-\sigma \operatorname{diag}(\lambda, \lambda) = -\sigma$ matches the
+    At $\lambda = 1$, $-\sigma \mathrm{diag}(\lambda, \lambda) = -\sigma$ matches the
     gaussianx vacuum $\Gamma_m$.
 
     Handles exact zero eigenvalues (maximally mixed fermionic modes) without
@@ -614,7 +614,7 @@ def fermion_cocycle_factor(M1: Array, M2: Array) -> Array:
     Robledo's skew-symmetric Pfaffian identity
 
     $$
-    P(X, Y) = (-1)^{N(N+1)/2} \operatorname{Pf}\!\begin{pmatrix} X & -I \\ I & -Y \end{pmatrix},
+    P(X, Y) = (-1)^{N(N+1)/2} \mathrm{Pf}\!\begin{pmatrix} X & -I \\ I & -Y \end{pmatrix},
     \qquad P(X, Y)^2 = \det(I - X Y),
     $$
 
@@ -823,7 +823,7 @@ def spin_from_generator(
     r"""Exact $\mathrm{Spin}(2N)$ lift of $U(t) = \exp\!\big(-i t (\frac{1}{2} C^\dagger H_{\mathrm{bdg}} C + c)\big)$ (`2409.11628`, Result 3b).
 
     Block-diagonalizes the real skew Majorana generator $K = -\frac{i}{2} W_m H_{\mathrm{bdg}} W_m^\dagger$
-    as $K = O \big(\sigma \operatorname{diag}(\omega)\big) O^{\mathsf{T}}$ with $O \in \mathrm{SO}(2N, \mathbb{R})$.
+    as $K = O \big(\sigma \mathrm{diag}(\omega)\big) O^{\mathsf{T}}$ with $O \in \mathrm{SO}(2N, \mathbb{R})$.
     In the eigenframe $T_{\mathrm{ref}} = O$, $O^{\mathsf{T}} \exp(t K) O$ commutes with
     $J_0 = \sigma$ for all $t$, so $|\det C| = 1$ globally and
     $\psi_O(t) = \exp\!\big(-i c t + \frac{i}{2} t \sum_k \omega_k\big)$ is exact in closed form.

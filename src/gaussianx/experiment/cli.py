@@ -1,7 +1,7 @@
 r"""Lazy ``tyro`` command-line wrappers for typed experiment configurations.
 
 ``tyro`` is imported lazily inside the public functions so ``gaussianx`` and
-``gaussianx.experiment`` import cleanly in bare environments without the
+``gaussianx.experiment`` can be imported in environments without the
 ``[benchmarks]`` extra.
 """
 

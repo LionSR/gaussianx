@@ -1054,7 +1054,7 @@ class QuSpinEDBackend:
         state: Any,
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
-        r"""Return exact real `(N, N)` matrix $2\operatorname{Im}\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
+        r"""Return exact real `(N, N)` matrix $2\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
         obs_basis, psi = self._obs_basis_and_vec(state)
         L = self._n_sites
         t_off = np.asarray(H_eff.t_mat).copy()

@@ -1,15 +1,16 @@
 r"""Signed overlaps $\langle \mathrm{bra} | \mathrm{ket} \rangle$ in fixed phase charts for pure fermionic Gaussians.
 
-A covariance fixes a ray, not its phase. No phase is inferred from $\Gamma_f$ or $\Gamma_m$.
-For additional ket phases $\theta_1, \theta_2$ multiply the result by $\exp\!\big(i(\theta_2 - \theta_1)\big)$.
+A covariance matrix determines a Gaussian state up to a global phase; no phase
+is inferred from $\Gamma_f$ or $\Gamma_m$. For additional ket phases
+$\theta_1, \theta_2$, multiply the result by $\exp\!\big(i(\theta_2 - \theta_1)\big)$.
 Leading batch axes broadcast.
 
 Raw signed overlaps (`slater_overlap`, `bipartite_thouless_overlap`, `thouless_overlap`)
 route through `pfaffian.det_smooth` and `pfaffian.pf` (`fermix` on well-conditioned
 matrices with exact division-free fallbacks at singular cross matrices), keeping
-0th, 1st, and 2nd derivatives smooth and exact through exact nodal zeros. By
-contrast, `thouless_slog_overlap` targets extreme scales via `_fermix_slogpf`
-and does not support derivatives at exact zero where $\ln|\langle F | G \rangle|$ diverges.
+0th, 1st, and 2nd derivatives smooth and exact through exact nodal zeros.
+`thouless_slog_overlap` targets extreme scales via `_fermix_slogpf` and does not
+support derivatives at exact zero where $\ln|\langle F | G \rangle|$ diverges.
 """
 
 import jax.numpy as jnp
@@ -61,8 +62,9 @@ def bipartite_thouless_overlap(F: Array, G: Array) -> Array:
     r"""Return $\langle F | G \rangle$ for normalized pair states with positive vacuum amplitude.
 
     $|F\rangle \propto \exp\!\big(\sum_{ij} F_{ij} c^\dagger_{\downarrow i} c^\dagger_{\uparrow j}\big) |0\rangle$.
-    Pass the finite cross block `F` of shape `(..., N_down, N_up)`, not a full skew
-    matrix. Both states must pair across the same two disjoint blocks.
+    Pass the finite `(..., N_down, N_up)` cross block `F` for states paired
+    across the same two disjoint blocks (for full skew-symmetric pair matrices,
+    use `thouless_overlap`).
 
     By Cauchy–Binet the unnormalized overlap is $\det(I + F^\dagger G)$: the signs of
     reordering paired creators cancel between matching minors. This is the Slater
@@ -118,7 +120,7 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
        through exact nodal zeros.
 
     Robledo's unnormalized overlap is
-    $(-1)^{n(n+1)/2} \operatorname{Pf}\!\begin{pmatrix} G & -I \\ I & -F^* \end{pmatrix}$,
+    $(-1)^{n(n+1)/2} \mathrm{Pf}\!\begin{pmatrix} G & -I \\ I & -F^* \end{pmatrix}$,
     with $*$ denoting elementwise conjugation. The prefactor is the vacuum Pfaffian
     itself. Use one Pfaffian and subtract the two log norms from QR before
     exponentiating, without forming large norms or choosing a square-root branch.
@@ -133,8 +135,8 @@ def thouless_overlap(F: Array, G: Array) -> Array:
     r"""Return the signed, normalized even Thouless overlap $\langle F | G \rangle$.
 
     $|F\rangle = \det(I + F^\dagger F)^{-1/4} \exp\!\big(\tfrac{1}{2} \sum_{ij} F_{ij} c_i^\dagger c_j^\dagger\big) |0\rangle$,
-    with positive vacuum amplitude. `F` and `G` are finite real or complex skew matrices
-    ($F^{\mathsf{T}} = -F$, not $F^\dagger = -F$) of shape `(..., n, n)` in the same
+    with positive vacuum amplitude. `F` and `G` are finite real or complex skew-symmetric
+    matrices ($F^{\mathsf{T}} = -F$; transpose without conjugation) of shape `(..., n, n)` in the same
     mode order. Only the strict upper triangles are read. Batch axes broadcast; $n$
     need not be even.
 

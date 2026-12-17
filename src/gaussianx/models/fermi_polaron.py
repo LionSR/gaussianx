@@ -106,7 +106,7 @@ def ramsey_spectrum(
     omega_grid: Array | None = None,
     n_fft: int | None = None,
 ) -> tuple[Array, Array]:
-    r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\operatorname{Re}\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
+    r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\mathrm{Re}\,\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
 
     Delegates directly to `gaussianx.observable.spectra.absorption`.
     """
@@ -116,7 +116,7 @@ def ramsey_spectrum(
 def _cayley_woodbury(
     d_stat: Array, W: Array, weights: float | Array, dt: float, X: Array
 ) -> Array:
-    r"""Apply exact coupled Cayley transform of $\operatorname{diag}(d_{\mathrm{stat}}) + W \operatorname{diag}(w) W^\dagger$ to $X$.
+    r"""Apply exact coupled Cayley transform of $\mathrm{diag}(d_{\mathrm{stat}}) + W \mathrm{diag}(w) W^\dagger$ to $X$.
 
     Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in $O(N_{\mathrm{modes}} r^2 + r^3)$
     via Sherman–Morrison–Woodbury without dividing by `weights`, preserving $X^\dagger X = I$
@@ -572,7 +572,7 @@ def rpa_collective_modes_1d(
     r"""Exact linearized collective-mode RPA spectrum (`arXiv:2008.02416`, Eq. 9).
 
     Diagonalizes the mean-field Hamiltonian $h_Q$ and partitions its eigenbasis
-    strictly by the occupation eigenvalues of $\Gamma_Q$ ($\operatorname{diag}(U^\dagger \Gamma_Q U) > 0.5$),
+    strictly by the occupation eigenvalues of $\Gamma_Q$ ($\mathrm{diag}(U^\dagger \Gamma_Q U) > 0.5$),
     which properly handles exchange-inverted local minima at $M > m$.
     Returns ascending positive collective-mode frequencies $\omega_i$ (in energy units).
     """
@@ -806,7 +806,7 @@ def evolve_1d_ramsey(
 ) -> Ramsey1DResult:
     r"""Real-time unitary Ramsey evolution for 1D LLP polaron (`arXiv:2008.02416`, Eqs. 5 & 11).
 
-    Evolves $i \partial_t X = h^*[\Gamma] X$ and $\partial_t \theta = E[\Gamma] - \operatorname{Tr}(h \Gamma)$ using
+    Evolves $i \partial_t X = h^*[\Gamma] X$ and $\partial_t \theta = E[\Gamma] - \mathrm{Tr}(h \Gamma)$ using
     average-density coupled Woodbury implicit midpoint (`order=2`) or Yoshida
     4th-order Woodbury composition (`order=4`). Preserves $X^\dagger X = I$ to
     $\sim 10^{-13}$ and conserves total energy to $< 10^{-10}$.
@@ -975,7 +975,7 @@ class FermiPolaron2DRadial:
         r"""Full active-channel energy functional $E_0$ (`arXiv:2209.10998`, Eq. 22).
 
         `Gammas` has shape `(2 * n_lam + 1, N_p, N_p)` indexed by `idx = n + n_lam`.
-        Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \operatorname{diag}(\mathbf{1}_{p < k_F})$.
+        Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \mathrm{diag}(\mathbf{1}_{p < k_F})$.
         """
         n_lam = self.n_lam
         diag_kin = self.p**2 / (2.0 * self.m_r)
@@ -1354,7 +1354,7 @@ def evolve_2d_radial_ramsey(
     r"""Unitary real-time 2D radial evolution via coupled Woodbury midpoint (order 2 or 4).
 
     Works in the exact eigenbasis of the static two-body $s$-wave operator
-    $H_0^{\mathrm{stat}} = \operatorname{diag}(p^2/(2 m_r)) + (g \delta_p / 2\pi) \sqrt{\mathbf{p}}\sqrt{\mathbf{p}}^{\mathsf{T}}$
+    $H_0^{\mathrm{stat}} = \mathrm{diag}(p^2/(2 m_r)) + (g \delta_p / 2\pi) \sqrt{\mathbf{p}}\sqrt{\mathbf{p}}^{\mathsf{T}}$
     so the tightly bound molecular pole at $-E_B$ and high-momentum kinetic tail
     $k_\Lambda^2 / (2 m_r)$ are treated simultaneously with the inter-channel exchange
     via exact low-rank Woodbury Cayley solves. Preserves unitarity to $\sim 10^{-13}$

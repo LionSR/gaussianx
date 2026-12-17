@@ -25,9 +25,10 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Mini
     the Hager–Zhang slope test, which resolves a minimum below the rounding
     of fun. It fails when both are lost in rounding; the trial step is then
     discarded. Pure: usable under jit and vmap, where a batch runs until its
-    slowest member stops. Nothing raises: read `converged`, and certify the
-    end point separately. A small gradient is a stationary point of this
-    chart, not a global minimum.
+    slowest member stops. It does not raise on non-convergence: check
+    `converged` and certify the endpoint separately. A small gradient certifies
+    local stationarity in this chart (global optimality must be verified
+    separately).
     """
     return _lbfgs_impl(
         fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory, zoom_steps=53
