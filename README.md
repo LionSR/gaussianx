@@ -2,6 +2,8 @@
 
 **VarGaussX** is a JAX library for deterministic Gaussian and non-Gaussian variational methods in quantum many-body physics.
 
+Analytic contractions and deterministic quadrature provide the main energy and free-energy calculations.
+
 [Quickstart](docs/user_guide/quickstart.md) · [Architecture](docs/user_guide/architecture.md) · [Writing a New Model](docs/user_guide/new_model.md) · [LCGS](docs/user_guide/lcgs.md) · [NGSMPS](docs/user_guide/ngsmps.md) · [Experiments](docs/user_guide/experiments.md) · [Notation](NOTATION.md) · [Benchmarks](benchmarks/README.md) · [Examples](examples/README.md) · [Documentation](docs/README.md) · [Contributor & Agent Guide](AGENTS.md)
 
 ## Variational formulation

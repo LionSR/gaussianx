@@ -22,7 +22,6 @@ Directory roles:
 - `benchmarks/`: paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are not public library APIs; neither `src/vargaussx/` nor `test/` may import from `benchmarks/`.
 - `examples/`: short teaching scripts that finish in seconds on CPU.
 - `test/`: deterministic unit and contract tests with no network downloads and no benchmark imports.
-- `research/legacy/`: archived historical prototypes (`NetKetF` era), excluded from the wheel and never imported by `src/` or `test/`.
 
 ## 2. Scientific and notation invariants
 

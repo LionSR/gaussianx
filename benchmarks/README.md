@@ -112,9 +112,9 @@ Other numerical checks: [moving conditional displacement](moving_frame/README.md
 | Fermionic `GaussianSum`, `GaussianMixture` & VAP | [1D spinless $t\text{--}V$ variance & canonical mixture, 2D repulsive Hubbard ($2\times 4, 4\times 4$)](lcgs_fermion/README.md) ([Fig. 1](lcgs_fermion/fig1_fermion_lcgs.pdf)) via `gaussian.transition`, `vqs.gaussian_sum`, `operator.contraction.energy_variance`, `minimizers.minimize_gaussian_sum`, and `vargaussx.experiment` | Zero-Fock-basis `energy_variance` matches dense Fock ED to $10^{-15}$ through rank-1..4 orthogonal pairs. On $L=8, V/t=2.5$ $t\text{--}V$, $M=8$ reaches $\Delta E/L = 1.40\times 10^{-6}\,t$, $\operatorname{Var}(H)/L = 1.27\times 10^{-5}\,t^2$; canonical `GaussianMixture` obeys $F_{\mathrm{ED}} \le F_{\mathrm{vN}} \le F_2$. On repulsive 2D Hubbard ($U/t=4$, $\hat{P}_{\mathbf{k}=0}$ VAP, $M=8$), recovers $94.8\%$ of correlation energy on $2\times 4$ and $67.3\%$ on $4\times 4$ with zero sign problem. |
 | Bosonic multi-Gaussian AD-TDVP | [Kerr oscillator cat collapse/revival & Bose–Hubbard dimer tunneling](lcgs_boson/README.md) ([Fig. 1](lcgs_boson/fig1_boson_multi_gaussian_tdvp.pdf)) via `GaussianSum` (`BosonKet`), `driver.RealTime(..., integrator="gl4")`, and `vargaussx.experiment` | Kerr ($K=0.5, \alpha_0=1.2, t\in[0,4\pi]$): $M=6$ coherent branches achieve $\min F = 0.99949$, $F(4\pi)=0.99982$, GL4 drift $7.38\times 10^{-10}$ (vs $M=1$ $\min F = 0.00396$). Bose–Hubbard dimer ($J=1, U=0.8, Jt\in[0,10]$): $M=4$ squeezed branches reach $\min F = 0.90694$ (symplectic purity defect $5.55\times 10^{-16}$) and $M=8$ coherent branches reach $\min F = 0.93701$ (vs $M=1$ $0.06397$). |
 
-## From the original VarGaussX research
+## Coordinate transformations
 
-[Nonlinear mixed oscillator](coordinates/README.md) · [U(1) plaquette](rotor/README.md) · [Helium-4 pair](helium/README.md). These are independent deterministic checks of specific physical ingredients in the [archive](../research/legacy/README.md), not reruns of legacy neural training.
+[Nonlinear mixed oscillator](coordinates/README.md) · [U(1) plaquette](rotor/README.md) · [Helium-4 pair](helium/README.md). These benchmarks evaluate the observables by deterministic calculations at specified input parameters.
 
 ## Scaling and open work
 
