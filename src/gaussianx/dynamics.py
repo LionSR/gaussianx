@@ -6,6 +6,7 @@ adding general-purpose ODE solvers here.
 """
 
 import math
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -38,8 +39,14 @@ def singlet_rhs(q: Array, s: Array, Delta: Array, xi: Array, T: Array) -> Array:
 
 
 def _advance_from(state, k, h):
-    if hasattr(state, "retract_step"):
-        return state.retract_step(k, h)
+    if getattr(state, "needs_retraction", False) and getattr(
+        state, "_retract_ode_stages", True
+    ):
+        retract_step = getattr(state, "retract_step", None)
+        if retract_step is not None and not getattr(
+            retract_step, "_is_default_retract_step", False
+        ):
+            return retract_step(k, h)
     return jax.tree.map(lambda y, dy: y + h * dy, state, k)
 
 
@@ -64,34 +71,87 @@ def rk4_step(rhs, state, dt, *args, k1=None):
     return rk4_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
 
 
+def midpoint_step_t(
+    rhs,
+    y,
+    t,
+    dt,
+    *args,
+    k1=None,
+    tol: float = 1e-12,
+    max_iter: int = 12,
+    fixed_iters: int | None = 8,
+):
+    """2nd-order symplectic implicit midpoint step for non-autonomous `rhs(y, t, *args)`.
+
+    Solves `k = rhs(at(k, dt / 2), t + dt / 2, *args)` and returns `at(k, dt)`.
+    When `fixed_iters` is an integer (default `8`), runs a fixed-count `lax.fori_loop`
+    (reverse-AD friendly); when `fixed_iters is None`, iterates via `lax.while_loop` to
+    `tol` with one final fixed-point polish pass.
+    """
+    half_dt = 0.5 * dt
+    t_mid = t + half_dt
+    k0 = rhs(y, t, *args) if k1 is None else k1
+    k_first = rhs(_advance_from(y, k0, half_dt), t_mid, *args)
+
+    if fixed_iters is not None:
+        k_sol = jax.lax.fori_loop(
+            0,
+            fixed_iters,
+            lambda _, k: rhs(_advance_from(y, k, half_dt), t_mid, *args),
+            k_first,
+        )
+    else:
+        err0 = max_abs(jax.tree.map(lambda a, b: a - b, k_first, k0))
+
+        def cond(carry):
+            _, i, err = carry
+            return (i < max_iter) & (err > tol)
+
+        def body(carry):
+            k, i, _ = carry
+            k_new = rhs(_advance_from(y, k, half_dt), t_mid, *args)
+            err = max_abs(jax.tree.map(lambda a, b: a - b, k_new, k))
+            return k_new, i + 1, err
+
+        k_sol, _, _ = jax.lax.while_loop(cond, body, (k_first, 1, err0))
+        # One final fixed-point polish drives iteration truncation below float64 rounding
+        # so long-time symplectic energy conservation holds to ~1e-15 without secular drift.
+        k_sol = rhs(_advance_from(y, k_sol, half_dt), t_mid, *args)
+
+    return _advance_from(y, k_sol, dt)
+
+
 def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
     """2nd-order symplectic implicit midpoint step via fixed-point iteration in `lax.while_loop`.
 
     Solves `k = rhs(at(k, dt / 2), *args)` and returns `at(k, dt)`, where `at` uses
-    `state.retract_step(k, h)` on manifold states and `state + h * k` on vector PyTrees.
+    `state.retract_step(k, h)` on stage-retracting manifolds and `state + h * k` on vector PyTrees.
     Preserves quadratic invariants (e.g. harmonic energies and symplectic/projector purities)
     to solver tolerance. Fully `jit` and `vmap` compatible.
     """
-    k0 = rhs(state, *args) if k1 is None else k1
-    half_dt = 0.5 * dt
-    k_first = rhs(_advance_from(state, k0, half_dt), *args)
-    err0 = max_abs(jax.tree.map(lambda a, b: a - b, k_first, k0))
+    return midpoint_step_t(
+        lambda y, _t, *a: rhs(y, *a),
+        state,
+        0.0,
+        dt,
+        *args,
+        k1=k1,
+        tol=tol,
+        max_iter=max_iter,
+        fixed_iters=None,
+    )
 
-    def cond(carry):
-        _, i, err = carry
-        return (i < max_iter) & (err > tol)
 
-    def body(carry):
-        k, i, _ = carry
-        k_new = rhs(_advance_from(state, k, half_dt), *args)
-        err = max_abs(jax.tree.map(lambda a, b: a - b, k_new, k))
-        return k_new, i + 1, err
+class GL4Coeffs(NamedTuple):
+    """Butcher tableau coefficients for the 2-stage 4th-order Gauss–Legendre RK method."""
 
-    k_sol, _, _ = jax.lax.while_loop(cond, body, (k_first, 1, err0))
-    # One final fixed-point polish drives iteration truncation below float64 rounding
-    # so long-time symplectic energy conservation holds to ~1e-15 without secular drift.
-    k_sol = rhs(_advance_from(state, k_sol, half_dt), *args)
-    return _advance_from(state, k_sol, dt)
+    a11: float
+    a12: float
+    a21: float
+    a22: float
+    c1: float
+    c2: float
 
 
 _GL4_S3_6 = math.sqrt(3.0) / 6.0
@@ -101,6 +161,15 @@ _GL4_A21 = 0.25 + _GL4_S3_6
 _GL4_A22 = 0.25
 _GL4_C1 = 0.5 - _GL4_S3_6
 _GL4_C2 = 0.5 + _GL4_S3_6
+
+GL4_COEFFS = GL4Coeffs(
+    a11=_GL4_A11,
+    a12=_GL4_A12,
+    a21=_GL4_A21,
+    a22=_GL4_A22,
+    c1=_GL4_C1,
+    c2=_GL4_C2,
+)
 
 
 def gl4_step_t(

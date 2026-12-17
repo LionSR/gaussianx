@@ -1,0 +1,177 @@
+"""Compiled L-BFGS minimizer backed by Optax zoom line search."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+import optax
+
+from .. import dynamics
+from ..geometry.tangent import real_chart
+from ._base import AbstractMinimizer, ManifoldProblem, Minimum, SolveResult
+
+
+def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Minimum:
+    """L-BFGS with a zoom line search for fun(x, *args) on a real PyTree.
+
+    One `lax.while_loop` of Optax updates; each search reuses the value and
+    gradient of its accepted point. The loop ends when the largest gradient
+    component is at most gtol, after max_steps searches, on a non-finite
+    gradient, or when a search fails. A search accepts a step on sufficient
+    decrease of the value or, where the values agree to a relative 1e-6, on
+    the Hager–Zhang slope test, which resolves a minimum below the rounding
+    of fun. It fails when both are lost in rounding; the trial step is then
+    discarded. Pure: usable under jit and vmap, where a batch runs until its
+    slowest member stops. Nothing raises: read `converged`, and certify the
+    end point separately. A small gradient is a stationary point of this
+    chart, not a global minimum.
+    """
+    return _lbfgs_impl(
+        fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory, zoom_steps=53
+    )
+
+
+def _lbfgs_impl(
+    fun,
+    x0,
+    *args,
+    gtol: float,
+    max_steps: int,
+    memory: int = 10,
+    zoom_steps: int = 53,
+) -> Minimum:
+    # A search may halve a unit step down to its rounding: Optax's default of
+    # 20 trials gives up where a chart needs steps near 1e-6.
+    search = optax.scale_by_zoom_linesearch(zoom_steps, initial_guess_strategy="one")
+    optimizer = optax.lbfgs(memory_size=memory, linesearch=search)
+
+    def loss(x):
+        return fun(x, *args)
+
+    evaluate = optax.value_and_grad_from_state(loss)
+
+    def running(carry):
+        steps, _, _, _, grad, searched = carry
+        return searched & (steps < max_steps) & (dynamics.max_abs(grad) > gtol)
+
+    def step(carry):
+        steps, x, state, value, grad, _ = carry
+        updates, moved = optimizer.update(
+            grad, state, x, value=value, grad=grad, value_fn=loss
+        )
+        searched = optax.tree.get(moved, "info").decrease_error == 0
+        trial = optax.apply_updates(x, updates)
+        accepted = steps + 1, trial, moved, *evaluate(trial, state=moved), searched
+        return optax.tree.where(
+            searched, accepted, (steps, x, state, value, grad, searched)
+        )
+
+    start = optimizer.init(x0)
+    steps, x, _, value, grad, _ = jax.lax.while_loop(
+        running, step, (0, x0, start, *evaluate(x0, state=start), True)
+    )
+    gradient = dynamics.max_abs(grad)
+    return Minimum(x, value, gradient, steps, gradient <= gtol)
+
+
+@dataclass(frozen=True, slots=True)
+class LBFGS(AbstractMinimizer):
+    """Compiled Optax L-BFGS with zoom line search and optional diagonal preconditioning.
+
+    Works on unconstrained real or complex PyTrees (transparently charting complex
+    leaves through `geometry.tangent.real_chart`) as well as `ManifoldProblem` instances.
+
+    Parameters
+    ----------
+    gtol : float, optional
+        Stopping tolerance on `max |grad|`.
+    max_steps : int, optional
+        Maximum accepted L-BFGS updates.
+    memory : int, optional
+        L-BFGS history size.
+    zoom_steps : int, optional
+        Maximum zoom line-search trials per update (default `53`).
+    preconditioner : PyTree, Array, callable, or None, optional
+        Optional positive diagonal scaling `d` (or callable `preconditioner(x0) -> d`)
+        so L-BFGS optimizes in scaled coordinates `z = d * x`.
+    """
+
+    gtol: float = 1.0e-8
+    max_steps: int = 500
+    memory: int = 10
+    zoom_steps: int = 53
+    preconditioner: Any = None
+
+    def minimize(self, problem: ManifoldProblem | Any, x0: Any, *args) -> SolveResult:
+        if isinstance(problem, ManifoldProblem):
+            base_loss = problem.energy_fn
+        else:
+
+            def base_loss(x):
+                return jnp.real(problem(x, *args))
+
+        has_complex = any(jnp.iscomplexobj(leaf) for leaf in jax.tree.leaves(x0))
+        needs_ret = bool(getattr(x0, "needs_retraction", False)) and hasattr(x0, "retract")
+
+        if has_complex:
+            z0, restore = real_chart(x0)
+
+            def from_z(z):
+                st = restore(z)
+                return st.retract() if needs_ret else st
+
+        else:
+            z0 = x0
+
+            def from_z(z):
+                return z.retract() if needs_ret else z
+
+        precond = self.preconditioner
+        if precond is not None:
+            d = precond(x0) if callable(precond) else precond
+            if has_complex and not isinstance(d, jax.Array):
+                d, _ = real_chart(d)
+            z_scaled0 = jax.tree.map(lambda scale, z: scale * z, d, z0)
+
+            def loss_fn(z_s):
+                z_raw = jax.tree.map(lambda z, scale: z / scale, z_s, d)
+                return jnp.real(base_loss(from_z(z_raw)))
+
+            sol = _lbfgs_impl(
+                loss_fn,
+                z_scaled0,
+                gtol=self.gtol,
+                max_steps=self.max_steps,
+                memory=self.memory,
+                zoom_steps=self.zoom_steps,
+            )
+            z_opt = jax.tree.map(lambda z, scale: z / scale, sol.x, d)
+        else:
+
+            def loss_fn(z):
+                return jnp.real(base_loss(from_z(z)))
+
+            sol = _lbfgs_impl(
+                loss_fn,
+                z0,
+                gtol=self.gtol,
+                max_steps=self.max_steps,
+                memory=self.memory,
+                zoom_steps=self.zoom_steps,
+            )
+            z_opt = sol.x
+
+        x_opt = from_z(z_opt)
+        return SolveResult(
+            value=x_opt,
+            objective=sol.value,
+            residual=sol.gradient,
+            steps=sol.steps,
+            converged=sol.converged,
+        )
+
+
+__all__ = ["LBFGS", "lbfgs"]

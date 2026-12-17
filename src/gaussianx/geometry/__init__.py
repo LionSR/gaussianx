@@ -5,7 +5,17 @@ This package depends only on JAX/NumPy and NEVER imports `gaussianx.vqs` or
 specific variational state representations.
 """
 
-from . import horizontal, krylov, phase, projection, spin_cartan, tangent
+from . import horizontal, krylov, manifolds, phase, projection, spin_cartan, tangent
+from .manifolds import (
+    EuclideanManifold,
+    GrassmannManifold,
+    Manifold,
+    project_grassmann,
+    project_hfb_uv,
+    retract_bloch,
+    retract_hfb_uv,
+    retract_orthonormal,
+)
 from .phase import PhasedState, berry_phase_rhs
 from .projection import conserve_projector, entropy_velocity, project_flow
 from .tangent import (
@@ -20,6 +30,9 @@ from .tangent import (
 )
 
 __all__ = [
+    "EuclideanManifold",
+    "GrassmannManifold",
+    "Manifold",
     "PhasedState",
     "TangentGeometry",
     "berry_phase_rhs",
@@ -28,12 +41,18 @@ __all__ = [
     "horizontal",
     "kahler_defect",
     "krylov",
+    "manifolds",
     "masked_symmetric_solve",
     "masked_symplectic_solve",
     "phase",
     "project_flow",
+    "project_grassmann",
+    "project_hfb_uv",
     "projection",
     "real_chart",
+    "retract_bloch",
+    "retract_hfb_uv",
+    "retract_orthonormal",
     "safe_svd",
     "spin_cartan",
     "symmetric_function",
