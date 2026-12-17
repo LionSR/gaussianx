@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 32-Paper Coverage Rollup
+## Master 33-Paper Coverage Rollup
 
-**Grand total across all 32 papers:** **301** published items · **240 / 240** numerical figures + **9 / 9** numerical tables (**249 / 249 = 100%** reproduced 1-to-1) · **52** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 33 papers:** **314** published items · **249 / 249** numerical figures + **9 / 9** numerical tables (**258 / 258 = 100%** reproduced 1-to-1) · **56** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -77,6 +77,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1910.01792](https://arxiv.org/abs/1910.01792) | Wang et al. (2020) | 17 | 16 | 0 | 1 | **16 / 16 figs** | [View](electron_phonon/wang_2020_ngsed.md) |
 | [2101.03495](https://arxiv.org/abs/2101.03495) | Wang et al. (2021) | 8 | 7 | 0 | 1 | **7 / 7 figs** | [View](electron_phonon/wang_2020_ngsed.md) |
 | [2607.08176](https://arxiv.org/abs/2607.08176) | Jiang & Shi (2026) | 13 | 11 | 2 | 0 | **11 / 11 figs · 2 / 2 tabs** | [View](electron_phonon/jiang_2026_ngsmps.md) |
+| [2110.03227](https://arxiv.org/abs/2110.03227) | Mei et al. (2022) | 13 | 9 | 0 | 4 | **9 / 9 figs** | [View](electron_phonon/mei_2022_rabi_hubbard.md) |
 | [1907.04837](https://arxiv.org/abs/1907.04837) | Guaita et al. (2019) | 13 | 10 | 0 | 3 | **10 / 10 figs** | [View](bosonic_geometry/guaita_2019_bose_hubbard.md) |
 | [2004.01015](https://arxiv.org/abs/2004.01015) | Hackl et al. (2020) | 11 | 1 | 0 | 10 | **1 / 1 fig** | [View](bosonic_geometry/hackl_2020_geometry.md) |
 | [2010.15518](https://arxiv.org/abs/2010.15518) | Hackl & Bianchi (2021) | 2 | 0 | 0 | 2 | **Pure theory (0 / 0)** | [View](bosonic_geometry/foundations_u3.md) |
@@ -103,7 +104,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| **Total** | **32 papers** | **301** | **240** | **9** | **52** | **249 / 249 (100%)** | — |
+| **Total** | **33 papers** | **314** | **249** | **9** | **56** | **258 / 258 (100%)** | — |
 
 ---
 
