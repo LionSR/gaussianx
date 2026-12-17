@@ -349,6 +349,42 @@ class ProductGaussian(_EnergyState):
     def needs_retraction(self) -> bool:
         return bool(self.bosons.needs_retraction or self.fermions.needs_retraction)
 
+    def retract(self):
+        return ProductGaussian(self.bosons.retract(), self.fermions.retract())
+
+    def retract_step(self, tangent, step):
+        return ProductGaussian(
+            self.bosons.retract_step(tangent.bosons, step),
+            self.fermions.retract_step(tangent.fermions, step),
+        )
+
+    def riemannian_grad(self, euc_grad):
+        return ProductGaussian(
+            self.bosons.riemannian_grad(euc_grad.bosons),
+            self.fermions.riemannian_grad(euc_grad.fermions),
+        )
+
+    def tangent_inner(self, u, v) -> Array:
+        return self.bosons.tangent_inner(u.bosons, v.bosons) + self.fermions.tangent_inner(
+            u.fermions, v.fermions
+        )
+
+    def transport(self, tangent, to_state):
+        return ProductGaussian(
+            self.bosons.transport(tangent.bosons, to_state.bosons),
+            self.fermions.transport(tangent.fermions, to_state.fermions),
+        )
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        return self._project(euc_grad, real_time=real_time)
+
+    def perturb(self, key, scale: float = 0.25):
+        kb, kf = jax.random.split(key)
+        return ProductGaussian(
+            self.bosons.perturb(kb, scale=scale),
+            self.fermions.perturb(kf, scale=scale),
+        )
+
     def evolution_state(self, H, *, real_time):
         if jnp.iscomplexobj(self.fermions.Gamma_f):
             return self
@@ -422,6 +458,13 @@ class ProductState(_EnergyState):
             res = res & f.is_mixed_interior()
         return res
 
+    @property
+    def _retract_ode_stages(self) -> bool:
+        return any(
+            getattr(f, "needs_retraction", False) and getattr(f, "_retract_ode_stages", True)
+            for f in self.factors
+        )
+
     def retract(self):
         return ProductState(
             tuple(f.retract() if hasattr(f, "retract") else f for f in self.factors)
@@ -434,6 +477,55 @@ class ProductState(_EnergyState):
                 if hasattr(f, "retract_step")
                 else jax.tree.map(lambda y, dy: y + h * dy, f, df)
                 for f, df in zip(self.factors, tangent.factors, strict=True)
+            )
+        )
+
+    def riemannian_grad(self, euc_grad):
+        return ProductState(
+            tuple(
+                f.riemannian_grad(g)
+                if hasattr(f, "riemannian_grad")
+                else jax.tree.map(
+                    lambda x, gx: (gx.conj() if jnp.iscomplexobj(x) else jnp.real(gx)).astype(
+                        x.dtype
+                    ),
+                    f,
+                    g,
+                )
+                for f, g in zip(self.factors, euc_grad.factors, strict=True)
+            )
+        )
+
+    def tangent_inner(self, u, v) -> Array:
+        return sum(
+            f.tangent_inner(uf, vf)
+            for f, uf, vf in zip(self.factors, u.factors, v.factors, strict=True)
+        )
+
+    def transport(self, tangent, to_state):
+        return ProductState(
+            tuple(
+                f.transport(tf, to_f)
+                for f, tf, to_f in zip(
+                    self.factors, tangent.factors, to_state.factors, strict=True
+                )
+            )
+        )
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        return ProductState(
+            tuple(
+                f.project_tangent(g, real_time=real_time)
+                for f, g in zip(self.factors, euc_grad.factors, strict=True)
+            )
+        )
+
+    def perturb(self, key, scale: float = 0.25):
+        keys = jax.random.split(key, len(self.factors))
+        return ProductState(
+            tuple(
+                f.perturb(k, scale=scale)
+                for f, k in zip(self.factors, keys, strict=True)
             )
         )
 
@@ -515,6 +607,16 @@ class TransformedState[R, U: Transformation](_EnergyState):
             return False
         return self.reference.is_mixed_interior()
 
+    @property
+    def _retract_ode_stages(self) -> bool:
+        ref_s = getattr(self.reference, "needs_retraction", False) and getattr(
+            self.reference, "_retract_ode_stages", True
+        )
+        u_s = getattr(self.transformation, "needs_retraction", False) and getattr(
+            self.transformation, "_retract_ode_stages", True
+        )
+        return bool(ref_s or u_s)
+
     def retract(self):
         ref = (
             self.reference.retract()
@@ -538,9 +640,110 @@ class TransformedState[R, U: Transformation](_EnergyState):
             self.transformation.retract_step(tangent.transformation, h)
             if hasattr(self.transformation, "retract_step")
             else jax.tree.map(
-                lambda y, dy: y + h * dy, self.transformation, tangent.transformation
+                lambda y, dy: (y + h * dy).astype(y.dtype),
+                self.transformation,
+                tangent.transformation,
             )
         )
+        return type(self)(ref, U)
+
+    def riemannian_grad(self, euc_grad):
+        def _euc_default(obj, g):
+            return jax.tree.map(
+                lambda x, gx: (gx.conj() if jnp.iscomplexobj(x) else jnp.real(gx)).astype(
+                    x.dtype
+                ),
+                obj,
+                g,
+            )
+
+        ref_g = (
+            self.reference.riemannian_grad(euc_grad.reference)
+            if hasattr(self.reference, "riemannian_grad")
+            else _euc_default(self.reference, euc_grad.reference)
+        )
+        u_g = (
+            self.transformation.riemannian_grad(euc_grad.transformation)
+            if hasattr(self.transformation, "riemannian_grad")
+            else _euc_default(self.transformation, euc_grad.transformation)
+        )
+        return type(self)(ref_g, u_g)
+
+    def tangent_inner(self, u, v) -> Array:
+        ref_ip = (
+            self.reference.tangent_inner(u.reference, v.reference)
+            if hasattr(self.reference, "tangent_inner")
+            else sum(
+                jnp.real(jnp.sum(a.conj() * b))
+                for a, b in zip(
+                    jax.tree.leaves(u.reference), jax.tree.leaves(v.reference), strict=True
+                )
+            )
+        )
+        u_leaves_u = jax.tree.leaves(u.transformation)
+        u_leaves_v = jax.tree.leaves(v.transformation)
+        if hasattr(self.transformation, "tangent_inner"):
+            u_ip = self.transformation.tangent_inner(u.transformation, v.transformation)
+        elif u_leaves_u:
+            u_ip = sum(
+                jnp.real(jnp.sum(a.conj() * b))
+                for a, b in zip(u_leaves_u, u_leaves_v, strict=True)
+            )
+        else:
+            u_ip = jnp.asarray(0.0, dtype=ref_ip.dtype)
+        return ref_ip + u_ip
+
+    def transport(self, tangent, to_state):
+        ref_t = (
+            self.reference.transport(tangent.reference, to_state.reference)
+            if hasattr(self.reference, "transport")
+            else tangent.reference
+        )
+        u_t = (
+            self.transformation.transport(tangent.transformation, to_state.transformation)
+            if hasattr(self.transformation, "transport")
+            else tangent.transformation
+        )
+        return type(self)(ref_t, u_t)
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        U = self.transformation
+        ref = self.reference
+        hook = U.real_time_tangent if real_time else getattr(U, "imaginary_time_tangent", None)
+        if real_time:
+            if not hasattr(U, "real_time_tangent") or not hasattr(ref, "_project"):
+                raise NotImplementedError(
+                    f"{type(self).__name__} does not implement real-time tangent projection."
+                )
+            v = ref._project(euc_grad.reference, real_time=True)
+            return type(self)(*U.real_time_tangent(ref, v, euc_grad.reference, euc_grad.transformation))
+        if hook is not None and hasattr(ref, "_project"):
+            v = ref._project(euc_grad.reference, real_time=False)
+            return type(self)(*hook(ref, v, euc_grad.reference, euc_grad.transformation))
+        return jax.tree.map(lambda g: -g, self.riemannian_grad(euc_grad))
+
+    def perturb(self, key, scale: float = 0.25):
+        k_ref, k_u = jax.random.split(key)
+        ref = (
+            self.reference.perturb(k_ref, scale=scale)
+            if hasattr(self.reference, "perturb")
+            else self.reference
+        )
+        if hasattr(self.transformation, "perturb"):
+            U = self.transformation.perturb(k_u, scale=scale)
+        else:
+            leaves, treedef = jax.tree.flatten(self.transformation)
+            if leaves:
+                keys = jax.random.split(k_u, len(leaves))
+                pert = [
+                    leaf + jax.random.normal(k, leaf.shape, dtype=leaf.real.dtype).astype(leaf.dtype) * scale
+                    for leaf, k in zip(leaves, keys, strict=True)
+                ]
+                U = jax.tree.unflatten(treedef, pert)
+                if hasattr(U, "retract"):
+                    U = U.retract()
+            else:
+                U = self.transformation
         return type(self)(ref, U)
 
     def evolution_state(self, H, *, real_time):

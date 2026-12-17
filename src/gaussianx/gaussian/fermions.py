@@ -6,6 +6,7 @@ gradients can be unstable at degeneracies, and entropy has singular slopes
 at occupations $0$ and $1$.
 """
 
+import jax
 import jax.numpy as jnp
 from jax import Array, nn
 from jax.scipy.special import xlogy
@@ -107,3 +108,105 @@ def real_time_rhs(Gamma_f: Array, h_f: Array) -> Array:
     r"""Fixed-frame $\partial_t \Gamma_f = -i [h_f, \Gamma_f]$ (`1707.05902`, E31)."""
     product = h_f @ Gamma_f
     return -1j * (product - product.conj().mT)
+
+
+def project_pure(Gamma_f: Array) -> Array:
+    r"""Project a nearly pure Nambu covariance onto the exact projector manifold $\Gamma_f^2 = \Gamma_f$.
+
+    Enforces Hermiticity $\Gamma_f^\dagger = \Gamma_f$, particle–hole symmetry
+    $\Gamma_f + \tau_x \Gamma_f^* \tau_x = I$, and idempotency $\Gamma_f^2 = \Gamma_f$
+    by keeping the upper $N$ eigenvectors. Supports leading batch axes `(..., 2*N, 2*N)`
+    and preserves real dtype when `Gamma_f` is real.
+    """
+    n = Gamma_f.shape[-1] // 2
+    G = 0.5 * (Gamma_f + Gamma_f.conj().mT)
+    G_ph = jnp.eye(2 * n, dtype=G.dtype) - jnp.roll(G.conj(), (n, n), axis=(-2, -1))
+    G = 0.5 * (G + G_ph)
+    _, U = jnp.linalg.eigh(G)
+    U_top = U[..., :, n:]
+    G_proj = U_top @ U_top.conj().mT
+    return G_proj.real if not jnp.iscomplexobj(Gamma_f) else G_proj
+
+
+def cayley_unitary(K: Array, alpha: float | Array = 1.0) -> Array:
+    r"""Cayley transform $U(\alpha) = (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ for anti-Hermitian `K`."""
+    eye = jnp.eye(K.shape[-1], dtype=K.dtype)
+    a = jnp.asarray(alpha, dtype=K.real.dtype)
+    if a.ndim > 0:
+        a = a[..., None, None]
+    half = (0.5 * a) * K
+    return jnp.linalg.solve(eye - half, eye + half)
+
+
+def apply_paired_cayley_generator(
+    G: Array, Omega: Array, step: float | Array
+) -> Array:
+    r"""Apply a particle–hole even anti-Hermitian Bogoliubov generator `Omega` via Cayley geodesic with McWeeny polish."""
+    n2 = G.shape[-1]
+    n = n2 // 2
+    eye = jnp.eye(n2, dtype=G.dtype)
+    Omega_sym = 0.5 * (Omega - Omega.conj().mT)
+    Omega_sym = 0.5 * (Omega_sym + jnp.roll(Omega_sym.conj(), (n, n), axis=(-2, -1)))
+    U = cayley_unitary(Omega_sym, step)
+    G_new = U @ G @ U.conj().mT
+    G_new = 0.5 * (G_new + G_new.conj().mT)
+    G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
+    G2 = G_new @ G_new
+    G_new = 3.0 * G2 - 2.0 * (G2 @ G_new)
+    G_new = 0.5 * (G_new + G_new.conj().mT)
+    G_new = 0.5 * (G_new + (eye - jnp.roll(G_new.conj(), (n, n), axis=(-2, -1))))
+    return G_new.real if not jnp.iscomplexobj(G) else G_new
+
+
+def paired_cayley_retract(G: Array, dG: Array, step: float | Array) -> Array:
+    r"""Connected $\mathrm{SO}(2N)$ Cayley retraction on pure paired Nambu projectors $\Gamma_f$.
+
+    Maps a pure particle–hole symmetric projector $G$ ($G^\dagger = G$, $G^2 = G$,
+    $G + \tau_x G^* \tau_x = I$) and tangent $dG$ along the connected Bogoliubov
+    geodesic $G(\alpha) = U(\alpha) G U(\alpha)^\dagger$ with anti-Hermitian,
+    particle–hole even generator $\Omega = [dG, G]$ ($\tau_x \Omega^* \tau_x = +\Omega$)
+    and $U(\alpha) = (I - \tfrac{\alpha}{2}\Omega)^{-1}(I + \tfrac{\alpha}{2}\Omega)$,
+    followed by exact particle–hole symmetrization and one McWeeny purity polish
+    $3 G^2 - 2 G^3$.
+
+    Preserves purity, particle–hole symmetry, and fermion parity $(-1)^N$ at
+    arbitrary step sizes and supports leading batch axes `(..., 2*N, 2*N)`.
+    """
+    Omega = dG @ G - G @ dG
+    return apply_paired_cayley_generator(G, Omega, step)
+
+
+def normal_cayley_step(
+    C_mat: Array, K_mat: Array, alpha: float | Array, polish: bool = False
+) -> Array:
+    r"""Number-conserving unitary Cayley step $C(\alpha) = U(\alpha) C U(\alpha)^\dagger$ with optional McWeeny polish."""
+    U = cayley_unitary(K_mat, alpha)
+    Cn = U @ C_mat @ U.conj().mT
+    Cn = 0.5 * (Cn + Cn.conj().mT)
+    if polish:
+        C2 = Cn @ Cn
+        Cn = 3.0 * C2 - 2.0 * (C2 @ Cn)
+    return Cn.real if not jnp.iscomplexobj(C_mat) else Cn
+
+
+def small_unitary_rotation(
+    n: int, key: Array, dtype: jnp.dtype, scale: float
+) -> Array:
+    r"""Build a random unitary/orthogonal Cayley rotation $Q = (I - \frac{1}{2}A)^{-1}(I + \frac{1}{2}A)$ with $\|Q - I\|_F \approx \mathrm{scale}$."""
+    if n <= 1:
+        return jnp.eye(n, dtype=dtype)
+    rdtype = jnp.finfo(dtype).dtype
+    if jnp.iscomplexobj(jnp.zeros((), dtype=dtype)):
+        kr, ki = jax.random.split(key)
+        G = (
+            jax.random.normal(kr, (n, n), dtype=rdtype)
+            + 1j * jax.random.normal(ki, (n, n), dtype=rdtype)
+        ).astype(dtype)
+        A = G - G.conj().T
+    else:
+        G = jax.random.normal(key, (n, n), dtype=rdtype).astype(dtype)
+        A = G - G.T
+    norm_a = jnp.linalg.norm(A)
+    safe_norm = jnp.where(norm_a > 0, norm_a, jnp.ones_like(norm_a))
+    A_scaled = jnp.where(norm_a > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * A, A)
+    return cayley_unitary(A_scaled, jnp.asarray(1.0, dtype=rdtype)).astype(dtype)

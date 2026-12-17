@@ -276,6 +276,26 @@ class SpinCoherent(_EnergyState):
             dq = -inv_S * (gx * Rx + gy * Ry)
         return SpinCoherent(dq, spin=self.spin)
 
+    def project_tangent(self, euc_grad: "SpinCoherent", *, real_time: bool = False) -> "SpinCoherent":
+        return self._project(euc_grad, real_time=real_time)
+
+    def riemannian_grad(self, euc_grad: "SpinCoherent") -> "SpinCoherent":
+        desc = self._project(euc_grad, real_time=False)
+        return SpinCoherent(-desc.q, spin=self.spin)
+
+    def transport(self, tangent: "SpinCoherent", to_state: "SpinCoherent") -> "SpinCoherent":
+        u = su2.quat_to_su2(to_state.q)
+        sx, sy, _ = su2._paulis(u.dtype)
+        Rx = su2.su2_to_quat(u @ (-0.5j * sx))
+        Ry = su2.su2_to_quat(u @ (-0.5j * sy))
+        tx = 4.0 * jnp.sum(tangent.q * Rx, axis=-1, keepdims=True)
+        ty = 4.0 * jnp.sum(tangent.q * Ry, axis=-1, keepdims=True)
+        return SpinCoherent((tx * Rx + ty * Ry).astype(to_state.q.dtype), spin=to_state.spin)
+
+    def perturb(self, key, scale: float = 0.25) -> "SpinCoherent":
+        noise = jax.random.normal(key, self.q.shape, dtype=self.q.dtype) * scale
+        return SpinCoherent(_normalize_quats(self.q + noise), spin=self.spin)
+
     def real_time_rhs(self, H) -> "SpinCoherent":
         return self._project(jax.grad(H.energy)(self), real_time=True)
 
@@ -349,6 +369,38 @@ class ThermalSpinCoherent(_EnergyState):
         dq = -(gx * Rx + gy * Ry) / safe_var[..., None]
         return ThermalSpinCoherent(dq, dlam, spin=self.spin)
 
+    def project_tangent(
+        self, euc_grad: "ThermalSpinCoherent", *, real_time: bool = False
+    ) -> "ThermalSpinCoherent":
+        return self._project(euc_grad, real_time=real_time)
+
+    def riemannian_grad(self, euc_grad: "ThermalSpinCoherent") -> "ThermalSpinCoherent":
+        desc = self._project(euc_grad, real_time=False)
+        return ThermalSpinCoherent(-desc.q, -desc.lam, spin=self.spin)
+
+    def transport(
+        self, tangent: "ThermalSpinCoherent", to_state: "ThermalSpinCoherent"
+    ) -> "ThermalSpinCoherent":
+        u = su2.quat_to_su2(to_state.q)
+        sx, sy, _ = su2._paulis(u.dtype)
+        Rx = su2.su2_to_quat(u @ (-0.5j * sx))
+        Ry = su2.su2_to_quat(u @ (-0.5j * sy))
+        tx = 4.0 * jnp.sum(tangent.q * Rx, axis=-1, keepdims=True)
+        ty = 4.0 * jnp.sum(tangent.q * Ry, axis=-1, keepdims=True)
+        return ThermalSpinCoherent(
+            (tx * Rx + ty * Ry).astype(to_state.q.dtype),
+            jnp.real(tangent.lam).astype(to_state.lam.dtype),
+            spin=to_state.spin,
+        )
+
+    def perturb(self, key, scale: float = 0.25) -> "ThermalSpinCoherent":
+        kq, kl = jax.random.split(key)
+        dq = jax.random.normal(kq, self.q.shape, dtype=self.q.dtype) * scale
+        dlam = jax.random.normal(kl, self.lam.shape, dtype=self.lam.dtype) * scale
+        return ThermalSpinCoherent(
+            _normalize_quats(self.q + dq), self.lam + dlam, spin=self.spin
+        )
+
     def real_time_rhs(self, H) -> "ThermalSpinCoherent":
         return self._project(jax.grad(H.energy)(self), real_time=True)
 
@@ -395,8 +447,48 @@ class SUnCoherent(_EnergyState):
         return SUnCoherent(_retract_unitary(self.u), self.lam)
 
     def retract_step(self, tangent: "SUnCoherent", h) -> "SUnCoherent":
-        lam_new = None if self.lam is None else self.lam + h * tangent.lam
-        return SUnCoherent(_retract_unitary(self.u + h * tangent.u), lam_new)
+        lam_new = None if self.lam is None else (self.lam + h * tangent.lam).astype(self.lam.dtype)
+        return SUnCoherent(_retract_unitary(self.u + h * tangent.u).astype(self.u.dtype), lam_new)
+
+    def riemannian_grad(self, euc_grad: "SUnCoherent") -> "SUnCoherent":
+        g_u = (
+            euc_grad.u.conj() if jnp.iscomplexobj(self.u) else jnp.real(euc_grad.u)
+        ).astype(self.u.dtype)
+        g_u_tan = 0.5 * (g_u - self.u @ g_u.conj().mT @ self.u)
+        if self.lam is None:
+            g_lam = None
+        else:
+            g_l = jnp.real(euc_grad.lam).astype(self.lam.dtype)
+            g_lam = g_l - jnp.mean(g_l, axis=-1, keepdims=True)
+        return SUnCoherent(g_u_tan.astype(self.u.dtype), g_lam)
+
+    def transport(self, tangent: "SUnCoherent", to_state: "SUnCoherent") -> "SUnCoherent":
+        t_u = tangent.u.astype(to_state.u.dtype)
+        t_u_proj = 0.5 * (t_u - to_state.u @ t_u.conj().mT @ to_state.u)
+        if to_state.lam is None:
+            t_lam = None
+        else:
+            t_l = jnp.real(tangent.lam).astype(to_state.lam.dtype)
+            t_lam = t_l - jnp.mean(t_l, axis=-1, keepdims=True)
+        return SUnCoherent(t_u_proj.astype(to_state.u.dtype), t_lam)
+
+    def perturb(self, key, scale: float = 0.25) -> "SUnCoherent":
+        ku, kl = jax.random.split(key)
+        if jnp.iscomplexobj(self.u):
+            kr, ki = jax.random.split(ku)
+            rdtype = self.u.real.dtype
+            du = (
+                jax.random.normal(kr, self.u.shape, dtype=rdtype)
+                + 1j * jax.random.normal(ki, self.u.shape, dtype=rdtype)
+            ) * (scale / jnp.sqrt(2.0))
+        else:
+            du = jax.random.normal(ku, self.u.shape, dtype=self.u.dtype) * scale
+        lam_new = (
+            None
+            if self.lam is None
+            else self.lam + jax.random.normal(kl, self.lam.shape, dtype=self.lam.dtype) * scale
+        )
+        return SUnCoherent(_retract_unitary((self.u + du).astype(self.u.dtype)), lam_new)
 
     def contract_terms(self, word):
         N, d, _ = self.u.shape
@@ -462,6 +554,32 @@ class ClusterState(_EnergyState):
         proj = h_psi - overlap * self.psi
         dpsi = (-1j * proj) if real_time else (-proj)
         return ClusterState(dpsi, jnp.zeros_like(self.charges))
+
+    def project_tangent(self, euc_grad: "ClusterState", *, real_time: bool = False) -> "ClusterState":
+        return self._project(euc_grad, real_time=real_time)
+
+    def riemannian_grad(self, euc_grad: "ClusterState") -> "ClusterState":
+        desc = self._project(euc_grad, real_time=False)
+        return ClusterState(-desc.psi, jnp.zeros_like(self.charges))
+
+    def transport(self, tangent: "ClusterState", to_state: "ClusterState") -> "ClusterState":
+        ov = jnp.sum(to_state.psi.conj() * tangent.psi, axis=-1, keepdims=True)
+        return ClusterState(
+            (tangent.psi - ov * to_state.psi).astype(to_state.psi.dtype),
+            jnp.zeros_like(to_state.charges),
+        )
+
+    def perturb(self, key, scale: float = 0.25) -> "ClusterState":
+        if jnp.iscomplexobj(self.psi):
+            kr, ki = jax.random.split(key)
+            rdtype = self.psi.real.dtype
+            dpsi = (
+                jax.random.normal(kr, self.psi.shape, dtype=rdtype)
+                + 1j * jax.random.normal(ki, self.psi.shape, dtype=rdtype)
+            ) * (scale / jnp.sqrt(2.0))
+        else:
+            dpsi = jax.random.normal(key, self.psi.shape, dtype=self.psi.dtype) * scale
+        return ClusterState((self.psi + dpsi).astype(self.psi.dtype), self.charges).retract()
 
     def real_time_rhs(self, H) -> "ClusterState":
         return self._project(jax.grad(H.energy)(self), real_time=True)

@@ -6,6 +6,7 @@ Differentiating through eigenvectors in `harmonic_modes` or `thermal_covariance`
 requires separated frequencies, even when the covariance itself is smooth.
 """
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
@@ -153,6 +154,138 @@ def retract_pure_covariance(Gamma_b: Array, *, min_eig: float = 1e-6) -> Array:
     factor = L @ jnp.concatenate((U.real, U.imag), axis=-1)
     G_pure = factor @ factor.mT
     return 0.5 * (G_pure + G_pure.mT)
+
+
+def pure_covariance_from_xk(X: Array, K: Array) -> Array:
+    r"""Construct exact pure bosonic covariance $\Gamma_b = \begin{pmatrix} X & X K \\ K X & X^{-1} + K X K \end{pmatrix}$."""
+    n = X.shape[-1]
+    X_sym = 0.5 * (X + X.mT)
+    K_sym = 0.5 * (K + K.mT)
+    L = jnp.linalg.cholesky(X_sym)
+    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
+    Linv = solve_triangular(L, eye, lower=True)
+    P = Linv.mT @ Linv
+    Y = X_sym @ K_sym
+    Z = P + K_sym @ Y
+    Z = 0.5 * (Z + Z.mT)
+    top = jnp.concatenate((X_sym, Y), axis=-1)
+    bot = jnp.concatenate((Y.mT, Z), axis=-1)
+    return jnp.concatenate((top, bot), axis=-2)
+
+
+def retract_pure_siegel(Gamma_b: Array) -> Array:
+    r"""Siegel/Cholesky projection onto exact symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$.
+
+    Preserves the position-wavefunction width $A = X^{-1} - i K$ identically, leaving
+    position-gauge overlaps, matrix elements, and energies unchanged to machine precision.
+    Supports arbitrary leading batch axes `(..., 2*N_b, 2*N_b)`.
+    """
+    n = Gamma_b.shape[-1] // 2
+    X = 0.5 * (Gamma_b[..., :n, :n] + Gamma_b[..., :n, :n].mT)
+    Y = Gamma_b[..., :n, n:]
+    L = jnp.linalg.cholesky(X)
+    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
+    Linv = solve_triangular(L, eye, lower=True)
+    P = Linv.mT @ Linv
+    K = P @ Y
+    K = 0.5 * (K + K.mT)
+    Y_p = X @ K
+    Z_p = P + K @ Y_p
+    Z_p = 0.5 * (Z_p + Z_p.mT)
+    top = jnp.concatenate((X, Y_p), axis=-1)
+    bot = jnp.concatenate((Y_p.mT, Z_p), axis=-1)
+    return jnp.concatenate((top, bot), axis=-2)
+
+
+def symplectic_geodesic_retract(
+    Gamma_b: Array, dGamma_b: Array, step: float | Array
+) -> Array:
+    r"""Exact geodesic retraction on pure bosonic Gaussian covariances $\mathrm{Sp}(2 N_b, \mathbb{R}) / \mathrm{U}(N_b)$.
+
+    Maps a pure symmetric positive-definite covariance $\Gamma_b$ ($\Gamma_b^{\mathsf{T}} = \Gamma_b > 0$,
+    $\Gamma_b \sigma \Gamma_b = \sigma$) and symmetric tangent $\dot\Gamma_b$ along the exact
+    Riemannian geodesic
+
+    $$
+    \Gamma_b(\alpha) = \Gamma_b \exp\!\big(\alpha \Gamma_b^{-1} \dot\Gamma_b\big)
+    = S(\alpha)\,\Gamma_b\, S(\alpha)^{\mathsf{T}},
+    \qquad S(\alpha) = \exp\!\big(\tfrac{\alpha}{2} \dot\Gamma_b \Gamma_b^{-1}\big) \in \mathrm{Sp}(2 N_b, \mathbb{R}),
+    $$
+
+    preserving strict positive-definiteness and symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$
+    at arbitrary step sizes. Supports leading batch axes `(..., 2*N_b, 2*N_b)`.
+
+    - For single-mode bosons ($2 N_b = 2$), evaluates the closed-form $\mathrm{Sp}(2, \mathbb{R}) / \mathrm{U}(1)$
+      formula via $\Gamma_b^{1/2} = (\Gamma_b + I) / \sqrt{\operatorname{tr}\Gamma_b + 2}$ and
+      $\cosh(\theta)\,I + \operatorname{sinhc}(\theta)\,(\alpha M_{\mathrm{tr}=0})$ with zero
+      eigendecomposition or matrix exponential overhead.
+    - For general multi-mode bosons ($N_b > 1$), projects $\dot\Gamma_b$ onto $\mathfrak{sp}(2 N_b, \mathbb{R})$
+      via $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$, forms $S(\alpha) = \exp(\alpha K)$ with
+      `jax.scipy.linalg.expm`, applies $S \Gamma_b S^{\mathsf{T}}$, and runs one Cholesky–Newton
+      symplectic purity polish $\frac{1}{2}(\Gamma - \sigma \Gamma^{-1} \sigma)$.
+    """
+    G = 0.5 * (Gamma_b + Gamma_b.mT)
+    dG = 0.5 * (dGamma_b + dGamma_b.mT)
+    dtype = G.dtype
+    step_arr = jnp.asarray(step, dtype=dtype)
+    n2 = G.shape[-1]
+
+    if n2 == 2:
+        eye = jnp.eye(2, dtype=dtype)
+        det = G[..., 0, 0] * G[..., 1, 1] - G[..., 0, 1] * G[..., 1, 0]
+        G = G / jnp.sqrt(jnp.maximum(det, jnp.asarray(1.0e-30, dtype=dtype)))[..., None, None]
+        tr = G[..., 0, 0] + G[..., 1, 1]
+        s = jnp.sqrt(jnp.maximum(tr + 2.0, jnp.asarray(4.0, dtype=dtype)))
+        G_half = (G + eye) / s[..., None, None]
+        G_inv = _apply_sigma(_apply_sigma(G, axis=-2), axis=-1)
+        G_mhalf = (G_inv + eye) / s[..., None, None]
+
+        M = G_mhalf @ dG @ G_mhalf
+        M_tr0 = M - 0.5 * (M[..., 0, 0] + M[..., 1, 1])[..., None, None] * eye
+        r_sq = M_tr0[..., 0, 0] ** 2 + M_tr0[..., 0, 1] ** 2
+        theta_sq = (step_arr * step_arr) * r_sq
+        small = theta_sq <= jnp.asarray(1.0e-12, dtype=dtype)
+        safe_theta = jnp.sqrt(jnp.where(small, jnp.asarray(1.0, dtype=dtype), theta_sq))
+        cap = jnp.asarray(8.0, dtype=dtype)
+        theta_cap = jnp.minimum(safe_theta, cap)
+        scale_cap = jnp.where(
+            (~small) & (safe_theta > cap),
+            cap / safe_theta,
+            jnp.asarray(1.0, dtype=dtype),
+        )
+        cosh_t = jnp.where(
+            small,
+            1.0 + 0.5 * theta_sq + (theta_sq * theta_sq) / 24.0,
+            jnp.cosh(theta_cap),
+        )
+        sinhc_t = jnp.where(
+            small,
+            1.0 + theta_sq / 6.0 + (theta_sq * theta_sq) / 120.0,
+            jnp.sinh(theta_cap) / theta_cap,
+        )
+        exp_M = (
+            cosh_t[..., None, None] * eye
+            + (sinhc_t * step_arr * scale_cap)[..., None, None] * M_tr0
+        )
+        G_new = G_half @ exp_M @ G_half
+        G_new = 0.5 * (G_new + G_new.mT)
+        det_new = G_new[..., 0, 0] * G_new[..., 1, 1] - G_new[..., 0, 1] * G_new[..., 1, 0]
+        return G_new / jnp.sqrt(jnp.maximum(det_new, jnp.asarray(1.0e-30, dtype=dtype)))[..., None, None]
+
+    # General N_b > 1: exact symplectic congruence S Gamma_b S^T with K in sp(2 N_b, R).
+    dG_sig_G = dG @ _apply_sigma(G, axis=-2)
+    A = 0.5 * (dG_sig_G + dG_sig_G.mT)
+    K = 0.5 * _apply_sigma(A, axis=-1)
+    a_mat = step_arr[..., None, None] if step_arr.ndim > 0 else step_arr
+    S = jax.scipy.linalg.expm(a_mat * K)
+    G_new = S @ G @ S.mT
+    G_new = 0.5 * (G_new + G_new.mT)
+    L = jnp.linalg.cholesky(G_new)
+    eye_n2 = jnp.broadcast_to(jnp.eye(n2, dtype=dtype), G_new.shape)
+    inv_L = jax.lax.linalg.triangular_solve(L, eye_n2, left_side=True, lower=True)
+    sig_inv_LT = _apply_sigma(inv_L.mT, axis=-2)
+    G_pol = 0.5 * (G_new + sig_inv_LT @ sig_inv_LT.mT)
+    return 0.5 * (G_pol + G_pol.mT)
 
 
 def imaginary_time_rhs(Gamma_b: Array, Omega_MF: Array) -> Array:
