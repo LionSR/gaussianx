@@ -144,7 +144,7 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 
-## Figure 5 — Polaron injection spectral functions and Gram spectra
+## Figure 5 — Polaron injection spectral functions
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid" markdown="1">
@@ -157,11 +157,10 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (T = 40 damped & T = 100 undamped / Gram)</div>
+<div class="fig-pane-label repro">gaussianx — Reproduced (T = 40 damped window)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 5 Damped](../../assets/benchmarks/shi_2018_ngs/repro_fig5_spectral.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig5_spectral.webp)
-[![gaussianx Fig. 5 Gram](../../assets/benchmarks/shi_2018_ngs/repro_fig5_gram.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig5_gram.webp)
 
 </div>
 </div>
@@ -172,9 +171,33 @@ This benchmark covers all four physical applications and the tangent-space excit
 
 **gaussianx reproduction & limits:**
 
-- **Setup:** gaussianx computes the single-electron addition spectral function $A_k(\omega) = \pi^{-1} \mathrm{Re}\,\int_0^T e^{(i\omega - \eta)t} C(t)\,dt$ from the phase-resolved Gaussian return amplitude $C(t) = \langle \Psi(0) | \Psi(t) \rangle$ on $N = 50$ sites ($\omega_0 = 0.5\,t_0$), shown for a $T t_0 = 40$ damped window and an undamped $T t_0 = 100$ / Gram-matrix analysis.
-- **Agreement:** Using an undamped window of length $T t_0 = 100$ (lower right panel), all 14 published peak frequencies fall within their reading allowances (for example, Holstein $g = 0.5$ at $-2.171$ vs $-2.168 \pm 0.012$; Holstein $g = 1$ at $-2.754$ vs $-2.747 \pm 0.015$).
-- **Limits & errata:** Peak heights and widths cannot be matched quantitatively because the paper leaves the window, damping, and normalization conventions unspecified. Because projected Gaussian evolution is non-unitary, the two-time overlap matrix has negative eigenvalues in all four cases (reaching $-0.20$ per sample for strong SSH, where the signed injection spectrum goes negative); gaussianx leaves the signed spectrum unclipped and reports the non-negative Gram-matrix spectrum separately.
+- **Setup:** gaussianx computes the single-electron addition spectral function $A_k(\omega) = \pi^{-1} \mathrm{Re}\,\int_0^T e^{(i\omega - \eta)t} C(t)\,dt$ from the phase-resolved Gaussian return amplitude $C(t) = \langle \Psi(0) | \Psi(t) \rangle$ on $N = 50$ sites ($\omega_0 = 0.5\,t_0$), shown here for a $T t_0 = 40$ damped window.
+- **Agreement:** Peak positions track the Holstein ($g = 0.5, 1.0$) and SSH ($g = 0.5, k = 0$; $g = 1.0, k = 0.88$) polaron bands and phonon sidebands; quantitative peak-frequency matching on an undamped $T t_0 = 100$ window is shown in the diagnostic below.
+- **Limits & errata:** Peak heights and widths cannot be matched quantitatively because the paper leaves the window, damping, and normalization conventions unspecified.
+
+</div>
+</div>
+
+### Figure 5 diagnostic — Undamped T = 100 windows and non-negative Gram spectra
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid single" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Diagnostic (T = 100 undamped injection vs. Gram matrix)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Fig. 5 Gram](../../assets/benchmarks/shi_2018_ngs/repro_fig5_gram.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig5_gram.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**gaussianx diagnostic & limits:**
+
+- **Setup:** Compares undamped $T t_0 = 100$ rectangular and triangular Fourier windows of the signed injection amplitude $C(t)$ against the non-negative two-time Gram-matrix spectrum across all four Fig. 5 parameter sets, with vertical dotted lines marking all 14 published Fig. 5 peak frequencies.
+- **Agreement:** Using the undamped $T t_0 = 100$ window, all 14 published peak frequencies fall within their reading allowances (for example, Holstein $g = 0.5$ at $-2.171$ vs $-2.168 \pm 0.012$; Holstein $g = 1$ at $-2.754$ vs $-2.747 \pm 0.015$).
+- **Limits & errata:** Because projected Gaussian evolution is non-unitary, the two-time overlap matrix has negative eigenvalues in all four cases (reaching $-0.20$ per sample for strong SSH, where the signed injection spectrum goes negative); gaussianx leaves the signed spectrum unclipped and reports the non-negative Gram-matrix spectrum separately.
 
 </div>
 </div>
@@ -464,11 +487,10 @@ This benchmark covers all four physical applications and the tangent-space excit
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Validation (t = 0.6 & t = 0.2 vs Fock ED)</div>
+<div class="fig-pane-label repro">gaussianx — Validation (t = 0.6 vs. Fock ED)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Tangent t=0.6](../../assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop06.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop06.webp)
-[![gaussianx Tangent t=0.2](../../assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop02.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop02.webp)
 
 </div>
 </div>
@@ -479,9 +501,33 @@ This benchmark covers all four physical applications and the tangent-space excit
 
 **gaussianx reproduction & limits:**
 
-- **Setup:** Published Fig. 14 is a schematic of the variational manifold and tangent plane with no numerical data. gaussianx implements the general tangent-space operator from real- and imaginary-time flows and validates it on one electron hopping ($t = 0.6, 0.2$) across a bond coupled to one oscillator ($\omega_b = 1$, $g \le 2$) dressed by a moving `ConditionalWeyl` gate against 80-level exact diagonalization.
-- **Agreement:** Across 21 couplings, the Kähler defect stays below $1.5 \times 10^{-12}$, and Fock-space finite differences match the metric, symplectic form, and projected Hamiltonian eigenvalues to $6.4 \times 10^{-10}$ with zero Ritz-bound violations. The linearized flow captures the lowest gap within $0.42\%$ ($t = 0.6$) and $1.8\%$ ($t = 0.2$).
+- **Setup:** Published Fig. 14 is a schematic of the variational manifold and tangent plane with no numerical data. gaussianx implements the general tangent-space operator from real- and imaginary-time flows and validates it here at hopping $t = 0.6$ on one electron across a bond coupled to one oscillator ($\omega_b = 1$, $g \le 2$) dressed by a moving `ConditionalWeyl` gate against 80-level exact diagonalization.
+- **Agreement:** Across 21 couplings, the Kähler defect stays below $1.5 \times 10^{-12}$, and Fock-space finite differences match the metric, symplectic form, and projected Hamiltonian eigenvalues to $6.4 \times 10^{-10}$ with zero Ritz-bound violations. At $t = 0.6$, the linearized flow captures the lowest gap within $0.42\%$.
 - **Limits & errata:** The third and fourth tangent modes depart from exact levels 3 and 4 for $g \gtrsim 0.5$ because multi-phonon states lie outside the 4-mode tangent plane. As documented in the benchmark, Eq. (14) of arXiv:1707.05902 evaluates the projected Hamiltonian $h_+$ while the full linearized flow uses $h_+ + h_-$.
+
+</div>
+</div>
+
+### Figure 14 validation — Strong-coupling bond (t = 0.2 vs. Fock ED)
+
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid single" markdown="1">
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label repro">gaussianx — Validation (t = 0.2 vs. Fock ED)</div>
+<div class="fig-pane-canvas" markdown="1">
+
+[![gaussianx Tangent t=0.2](../../assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop02.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop02.webp)
+
+</div>
+</div>
+</div>
+<div class="fig-pair-caption" markdown="1">
+
+**gaussianx validation & limits:**
+
+- **Setup:** Companion tangent-space validation in the stronger-coupling, smaller-hopping regime ($t = 0.2$, $\omega_b = 1$, $g \le 2$) against 80-level exact diagonalization on the same moving `ConditionalWeyl` bond model.
+- **Agreement:** Across all 21 couplings, the Kähler defect stays below $1.5 \times 10^{-12}$ with zero Ritz-bound violations, and the linearized flow captures the lowest excitation gap within $1.8\%$ while tracking the exact levels 1–2 capture weight near unity.
+- **Limits & errata:** As at $t = 0.6$, higher multi-phonon states (levels 3–6) move outside the 4-mode tangent plane once $g \gtrsim 0.5$.
 
 </div>
 </div>
