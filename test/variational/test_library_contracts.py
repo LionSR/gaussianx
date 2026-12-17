@@ -26,6 +26,7 @@ FORBIDDEN_TOP_LEVEL = {
     "quimb",
     "cotengra",
     "quspin",
+    "lrux",
 }
 LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
 LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
@@ -147,6 +148,17 @@ def test_tn_deferred_quimb_import_contract():
         "import gaussianx.tn; "
         "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
         "assert not bad, f'gaussianx.tn eagerly imported optional deps: {sorted(bad)}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_lrux_deferred_import_contract():
+    """`import gaussianx` and `import gaussianx.gaussian.low_rank` never eagerly load `lrux`."""
+    code = (
+        "import sys, gaussianx; "
+        "import gaussianx.gaussian.low_rank; "
+        "assert 'lrux' not in sys.modules, 'core eagerly imported optional dependency lrux'"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr or proc.stdout

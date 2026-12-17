@@ -1,0 +1,3 @@
+n,batch,naive_rank1_rel_err,fullrank_lrux_rel_err,direct_fermix_ms,fullrank_lrux_ms,fullrank_slowdown_x
+16,16,10.8495,4.05e-14,0.1691,0.1517,0.9
+32,16,1.6664,1.71e-14,0.3254,0.4362,1.34
