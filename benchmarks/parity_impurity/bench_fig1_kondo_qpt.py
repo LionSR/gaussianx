@@ -23,9 +23,9 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-from flowngs import plotting
-from flowngs.models import kondo_parity as kp
-from flowngs.models.kondo_parity import extract_kondo_length, yosida_anisotropic_energy_and_m
+from vargaussx import plotting
+from vargaussx.models import kondo_parity as kp
+from vargaussx.models.kondo_parity import extract_kondo_length, yosida_anisotropic_energy_and_m
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig1_kondo_qpt.csv"

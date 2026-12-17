@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs import holstein, sublattice
-from flowngs import two_sublattice as two
+from vargaussx import holstein, sublattice
+from vargaussx import two_sublattice as two
 
 
 def _dense(state, shape):
@@ -114,7 +114,7 @@ def test_local_sources_and_grand_potential():
 
 
 def test_density_stiffness():
-    from flowngs import solvers
+    from vargaussx import solvers
 
     model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=4.3)
     T = 0.5
@@ -326,7 +326,7 @@ def test_zone_unfolding():
 
 
 def test_closed_form_blocks_match_lapack():
-    from flowngs.models.holstein._blocks import _eigh
+    from vargaussx.models.holstein._blocks import _eigh
 
     A = np.random.default_rng(5).normal(size=(7, 2, 2))
     A = jnp.array(A + A.swapaxes(-1, -2)).at[0].set(2 * jnp.eye(2))

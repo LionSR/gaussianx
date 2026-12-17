@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
 
-from flowngs.transformations.rotor import inverse
+from vargaussx.transformations.rotor import inverse
 
 
 def amplitude(theta, s):

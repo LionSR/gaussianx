@@ -6,9 +6,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs.gaussian import boson_twist, fermion_twist, fermions, overlap
-from flowngs.group import su2
-from flowngs.transformations import CartanPhase, LocalRotation
+from vargaussx.gaussian import boson_twist, fermion_twist, fermions, overlap
+from vargaussx.group import su2
+from vargaussx.transformations import CartanPhase, LocalRotation
 
 
 def _expm_herm(H: np.ndarray, scale: complex = 1.0) -> np.ndarray:

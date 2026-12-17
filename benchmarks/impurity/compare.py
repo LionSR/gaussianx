@@ -8,7 +8,7 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from benchmarks.impurity.digitize import FIELDS
-from flowngs import plotting
+from vargaussx import plotting
 
 HERE = Path(__file__).parent
 KONDO = {

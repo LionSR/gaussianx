@@ -1,8 +1,8 @@
 # Quantum Rydberg Central Spin & Spatially Extended Bosonic Kondo Model
 
-Reproduction of **Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler**, *Quantum Rydberg Central Spin Model*, [arXiv:1905.08523](https://arxiv.org/abs/1905.08523) (PRL **123**, 183001) and *Efficient Variational Approach to Dynamics of a Spatially Extended Bosonic Kondo Model*, [arXiv:1905.09615](https://arxiv.org/abs/1905.09615) (PRA **100**, 043618), using FlowNGS's parity-decoupled bosonic Gaussian variational solver, `BosonKet` phase-tracked overlap, `driver.RealTime`, `driver.GroundState`, and vectorized exact $m \to \infty$ arrowhead Monte Carlo.
+Reproduction of **Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler**, *Quantum Rydberg Central Spin Model*, [arXiv:1905.08523](https://arxiv.org/abs/1905.08523) (PRL **123**, 183001) and *Efficient Variational Approach to Dynamics of a Spatially Extended Bosonic Kondo Model*, [arXiv:1905.09615](https://arxiv.org/abs/1905.09615) (PRA **100**, 043618), using VarGaussX's parity-decoupled bosonic Gaussian variational solver, `BosonKet` phase-tracked overlap, `driver.RealTime`, `driver.GroundState`, and vectorized exact $m \to \infty$ arrowhead Monte Carlo.
 
-[Benchmark script](reproduce_boson_kondo.py) · [Library module](../../src/flowngs/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
+[Benchmark script](reproduce_boson_kondo.py) · [Library module](../../src/vargaussx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
 
 Figures: [Fig. 1 — Bath & Ramsey](fig1_rydberg_bath_and_ramsey.pdf) · [Fig. 2 — Mobile vs. Static](fig2_mobile_vs_static.pdf) · [Fig. 3 — Autocorrelation & Scaling](fig3_autocorr_and_scaling.pdf) · [Fig. 4 — Fock ED & Ground State](fig4_validation_and_ground.pdf)
 
@@ -10,7 +10,7 @@ Data: [`fig1_ramsey.csv`](fig1_ramsey.csv) · [`fig2_mobile_vs_static.csv`](fig2
 
 ## Run commands
 
-From the FlowNGS repository root (CPU, x64):
+From the VarGaussX repository root (CPU, x64):
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_boson_kondo.py
@@ -24,7 +24,7 @@ Total end-to-end wall time: **`4196.4 s`** (`70m24s` on `tqog01` `7991636`) at f
 
 ## Reusable library routines
 
-All calculations call pure-JAX/NumPy primitives in `flowngs.models.boson_kondo` (zero `scipy` imports):
+All calculations call pure-JAX/NumPy primitives in `vargaussx.models.boson_kondo` (zero `scipy` imports):
 
 - `rydberg_s_wavefunction(r_grid, n_star=83.86882)` & `build_rydberg_bath(n_modes, ...)` — inward Numerov solver for the $^{87}\mathrm{Rb}(87s)$ Coulomb radial wavefunction ($\delta_s = 3.1311804$), O'Malley energy-dependent $s$-wave pseudopotentials $V_{T,S}(r)$, and pure-NumPy stretched-grid variational tridiagonal eigensolver on $r \in [r_0, R] = [2200, 10^5]\,a_0$ (dropping the 2 cutoff-dependent inner states per `1905.09615` App. B).
 - `BosonicKondoHamiltonian` (`@jax.tree_util.register_dataclass`, `sector = "boson"`) — parity-decoupled Hamiltonian $\hat{\tilde H} = \hat{\mathbf b}^\dagger \tilde h_0 \hat{\mathbf b} + \frac{1}{4}\hat P_{\rm env}\hat{\mathbf b}^\dagger \Sigma_g \hat{\mathbf b} + \frac{h_z}{2}\sigma_e^x\hat P_{\rm env} + \lambda(\sigma_e^x\hat P_{\rm env} + 2\hat N_\Uparrow - 1)^2$ with mode ordering $(\Uparrow_1,\dots,\Uparrow_{N_b},\Downarrow_1,\dots,\Downarrow_{N_b})$. Computes `energy(state)` via `BosonParityDecoupling.parity_moments` (real Cholesky `boson_twist`) and `fields(state)` via fast block-$2N_b$ analytic gradients of `1905.09615` Eqs. (20)–(21) & App. C (verified to `< 1e-12` against exact $N_b = 2$ multi-mode Fock ED and to `< 1e-13` against `jax.grad`).
@@ -41,7 +41,7 @@ All calculations call pure-JAX/NumPy primitives in `flowngs.models.boson_kondo` 
 
 Data: [`fig1_ramsey.csv`](fig1_ramsey.csv) · Figure: [`fig1_rydberg_bath_and_ramsey.pdf`](fig1_rydberg_bath_and_ramsey.pdf).
 
-| Quantity | FlowNGS (`build_rydberg_bath`) | `1905.09615` App. Fig. 1 |
+| Quantity | VarGaussX (`build_rydberg_bath`) | `1905.09615` App. Fig. 1 |
 |:--|--:|--:|
 | Outermost antinode radius $r_{\rm outer}$ | `13,588 a0` | `~13,700 a0` |
 | Outermost $V_{\rm mean}$ well depth | `-61.2 kHz` | `~ -61 kHz` |
@@ -83,7 +83,7 @@ Data: [`fig3_scaling.csv`](fig3_scaling.csv) · Figure: [`fig3_autocorr_and_scal
 
 #### (a) Many-body molecular peak shift $\omega_s(\rho) - \omega_b$ (`1905.08523` Fig. 3; `N_b = 80, N_grid = 1600`, $\omega_b = 22.00\,\mathrm{kHz}$)
 
-| Density $\rho$ [cm$^{-3}$] | FlowNGS (`N_b = 80`) $\omega_s$ [kHz] | FlowNGS $\omega_s - \omega_b$ [kHz] | `1905.08523` Fig. 3 inset [kHz] |
+| Density $\rho$ [cm$^{-3}$] | VarGaussX (`N_b = 80`) $\omega_s$ [kHz] | VarGaussX $\omega_s - \omega_b$ [kHz] | `1905.08523` Fig. 3 inset [kHz] |
 |--:|--:|--:|--:|
 | `1.2e12` | `28.00` | `+6.00` | `+4.7` |
 | `1.8e12` | `26.50` | `+4.50` | `+3.8` |

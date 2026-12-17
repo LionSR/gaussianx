@@ -1,4 +1,4 @@
-"""Exact ED and mathematical-contract tests for `flowngs.models.kondo_parity`."""
+"""Exact ED and mathematical-contract tests for `vargaussx.models.kondo_parity`."""
 
 import math
 from itertools import combinations
@@ -8,9 +8,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from flowngs.models import kondo_parity as kp
-from flowngs.operator.schwinger import _dense_fermion_ops, _expm_herm
-from flowngs.vqs import FermionGaussian
+from vargaussx.models import kondo_parity as kp
+from vargaussx.operator.schwinger import _dense_fermion_ops, _expm_herm
+from vargaussx.vqs import FermionGaussian
 
 
 def _build_ed_gaussian(Omega_f: np.ndarray, c, cd, *, pure: bool, excite: bool = False):
@@ -402,9 +402,9 @@ def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
     forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
     repo_root = Path(__file__).resolve().parents[2]
     for rel in (
-        "src/flowngs/models/kondo_parity.py",
-        "src/flowngs/transformations/parity.py",
-        "src/flowngs/gaussian/fermion_twist.py",
+        "src/vargaussx/models/kondo_parity.py",
+        "src/vargaussx/transformations/parity.py",
+        "src/vargaussx/gaussian/fermion_twist.py",
     ):
         tree = ast.parse((repo_root / rel).read_text())
         for node in ast.walk(tree):

@@ -8,7 +8,7 @@ Periodic $L\times L$ Holstein model, $t=1$, $\omega_b=10$, $g=5$, $T=0.2$, filli
 
 ## Method
 
-[`sublattice.solve_at_filling`](../../src/flowngs/models/holstein/sublattice.py) iterates the real-space mean-field equations with one independent density, pair field and displacement per site. A single chemical potential is moved after each step by half of the filling error, so the mean filling is fixed and nothing else is constrained. A state is accepted when the residual of the fields is below $10^{-10}$ and the filling error below $10^{-11}$; the largest stored residual is $1.0\times10^{-10}$.
+[`sublattice.solve_at_filling`](../../src/vargaussx/models/holstein/sublattice.py) iterates the real-space mean-field equations with one independent density, pair field and displacement per site. A single chemical potential is moved after each step by half of the filling error, so the mean filling is fixed and nothing else is constrained. A state is accepted when the residual of the fields is below $10^{-10}$ and the filling error below $10^{-11}$; the largest stored residual is $1.0\times10^{-10}$.
 
 Each case starts from six seeds and no field is kept after the first step:
 
@@ -109,7 +109,7 @@ The step is a dense $2L^2\times2L^2$ diagonalization. The uniform seed needs abo
 
 ## Reproduction
 
-From the FlowNGS root with the `benchmarks` extra:
+From the VarGaussX root with the `benchmarks` extra:
 
 ~~~sh
 export PYTHONPATH=src JAX_PLATFORMS=cpu

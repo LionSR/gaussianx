@@ -1,14 +1,14 @@
 # Gaussian TDVP for the Bose–Hubbard Model & Thermal Landau Extension
 
-Reproduction of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837) (Figs. 1–8), together with a **finite-temperature thermal Landau-scattering extension** using FlowNGS's matrix-free $O(N)$ Bloch equilibrium solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
+Reproduction of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837) (Figs. 1–8), together with a **finite-temperature thermal Landau-scattering extension** using VarGaussX's matrix-free $O(N)$ Bloch equilibrium solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
 
-[Ground & Higgs gap script](ground_and_gap.py) · [Dispersion, spectra & thermal script](dispersion_and_spectra.py) · [Bloch solver](../../src/flowngs/models/bose_hubbard.py) · [O(N) Woodbury & Krylov](../../src/flowngs/observable/low_rank.py)
+[Ground & Higgs gap script](ground_and_gap.py) · [Dispersion, spectra & thermal script](dispersion_and_spectra.py) · [Bloch solver](../../src/vargaussx/models/bose_hubbard.py) · [O(N) Woodbury & Krylov](../../src/vargaussx/observable/low_rank.py)
 
 Figures: [Fig. 1](fig1_ground_energy.pdf) · [Figs. 2–3](fig2_3_dispersion.pdf) · [Fig. 4](fig4_higgs_gap.pdf) · [Figs. 5–6](fig5_6_spectra.pdf) · [Figs. 7–8](fig7_8_merge_beliaev.pdf) · [Thermal extension](fig_thermal_extension.pdf)
 
 ## Run commands
 
-From the FlowNGS repository root (CPU, x64):
+From the VarGaussX repository root (CPU, x64):
 
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/ground_and_gap.py
@@ -18,12 +18,12 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/
 
 ## Reusable library routines
 
-All benchmark calculations call reusable $O(N)$ primitives in `flowngs`:
+All benchmark calculations call reusable $O(N)$ primitives in `vargaussx`:
 
-- `flowngs.models.bose_hubbard.solve_bloch_fixed_density(shape, U, n=1.0, T=0.0, J=1.0, tol=1e-13)` — solves the canonical fixed-density equations directly in $(a, b)$ with zero $\varepsilon_0$-cancellation down to $U = 2\times 10^{-4}$ (and evaluates both superfluid and normal branches at $T > 0$, selecting the lower Helmholtz free energy $F_H = E(\mu=0) - T S$), returning `(state, mu)` with $|\text{density} - n| < 10^{-13}$.
-- `flowngs.models.bose_hubbard.bogoliubov_ground_state(eps_k, U)` — coherent variational energy $E_{\mathrm{coh}}/N = -\varepsilon_0^2/(2U)$, gapless Bogoliubov dispersion $E_k^c = \sqrt{(\varepsilon_k - 2\varepsilon_0)^2 - \varepsilon_0^2}$, and non-variational Bogoliubov energy $E_{\mathrm{Bog}}/N = E_{\mathrm{coh}}/N - \frac{1}{2}\langle (\varepsilon_k - 2\varepsilon_0) - E_k^c \rangle_k$.
-- `flowngs.observable.low_rank.bh_isolated_modes(state, U, k, *, is_pure=True)` — bracketed root finder on the exact $5\times 5$ augmented secular matrix `bh_secular_matrix` ($\det M_k(\omega) = 0$, free of bare condensate poles at $\pm E_k$) returning `omega_G`, `omega_D`, `continuum_min`, `continuum_max`, and `omega_lowest_positive` in milliseconds even at 3D $41^3 = 68{,}921$ sites.
-- `flowngs.observable.low_rank.bh_beliaev_survival(state, U, k, t_grid, *, steps=160)` — matrix-free $O(N)$ real-time 1-quasiparticle survival probability $W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h / \langle \psi_k(0) | \psi_k(0) \rangle_h|^2$ for $|\psi_k(0)\rangle = \delta B_k^{g\dagger}|\psi_g\rangle$ ($u_{1\mathrm{p}} = (s_k, -i/s_k)$, $V_p = 0$) in the $K_k$-invariant Hessian metric $h = -\omega K_k$ via `geometry.krylov.g_skew_tridiagonal`, automatically using safe Krylov substepping for long times ($t \in [0, 500]$). Verified against dense real-space `expm(t K)` on $N = 8$ to $1.94\times 10^{-14}$ (single-shot) and $1.03\times 10^{-14}$ (substepped), and to $2.0\times 10^{-13}$ against exact $504\times 504$ BdG diagonalization on $N = 501, t \in [0, 500]$.
+- `vargaussx.models.bose_hubbard.solve_bloch_fixed_density(shape, U, n=1.0, T=0.0, J=1.0, tol=1e-13)` — solves the canonical fixed-density equations directly in $(a, b)$ with zero $\varepsilon_0$-cancellation down to $U = 2\times 10^{-4}$ (and evaluates both superfluid and normal branches at $T > 0$, selecting the lower Helmholtz free energy $F_H = E(\mu=0) - T S$), returning `(state, mu)` with $|\text{density} - n| < 10^{-13}$.
+- `vargaussx.models.bose_hubbard.bogoliubov_ground_state(eps_k, U)` — coherent variational energy $E_{\mathrm{coh}}/N = -\varepsilon_0^2/(2U)$, gapless Bogoliubov dispersion $E_k^c = \sqrt{(\varepsilon_k - 2\varepsilon_0)^2 - \varepsilon_0^2}$, and non-variational Bogoliubov energy $E_{\mathrm{Bog}}/N = E_{\mathrm{coh}}/N - \frac{1}{2}\langle (\varepsilon_k - 2\varepsilon_0) - E_k^c \rangle_k$.
+- `vargaussx.observable.low_rank.bh_isolated_modes(state, U, k, *, is_pure=True)` — bracketed root finder on the exact $5\times 5$ augmented secular matrix `bh_secular_matrix` ($\det M_k(\omega) = 0$, free of bare condensate poles at $\pm E_k$) returning `omega_G`, `omega_D`, `continuum_min`, `continuum_max`, and `omega_lowest_positive` in milliseconds even at 3D $41^3 = 68{,}921$ sites.
+- `vargaussx.observable.low_rank.bh_beliaev_survival(state, U, k, t_grid, *, steps=160)` — matrix-free $O(N)$ real-time 1-quasiparticle survival probability $W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h / \langle \psi_k(0) | \psi_k(0) \rangle_h|^2$ for $|\psi_k(0)\rangle = \delta B_k^{g\dagger}|\psi_g\rangle$ ($u_{1\mathrm{p}} = (s_k, -i/s_k)$, $V_p = 0$) in the $K_k$-invariant Hessian metric $h = -\omega K_k$ via `geometry.krylov.g_skew_tridiagonal`, automatically using safe Krylov substepping for long times ($t \in [0, 500]$). Verified against dense real-space `expm(t K)` on $N = 8$ to $1.94\times 10^{-14}$ (single-shot) and $1.03\times 10^{-14}$ (substepped), and to $2.0\times 10^{-13}$ against exact $504\times 504$ BdG diagonalization on $N = 501, t \in [0, 500]$.
 
 ---
 
@@ -85,7 +85,7 @@ Evaluated at fixed filling $n = 1$ across $1/U \in [1.2, 5000]$ (all 8 system si
 
 Data: [`fig5_slices.csv`](fig5_slices.csv), [`fig6_k0_ward.csv`](fig6_k0_ward.csv) · Figure: [`fig5_6_spectra.pdf`](fig5_6_spectra.pdf).
 
-All probes use FlowNGS's intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$ (1907.04837 Eqs. (18)–(19) omit $N^{-1/2}$, rescaling $Z_k$ by $N$).
+All probes use VarGaussX's intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$ (1907.04837 Eqs. (18)–(19) omit $N^{-1/2}$, rescaling $Z_k$ by $N$).
 
 | Dimension | Lattice | $N$ | Ward ID $\max_\omega |\chi_{nn}(k=0, \omega+i\eta)|$ | $\max Z_0^{\mathrm{kinetic}}$ | $\max Z_{k_1}^{\mathrm{density}}$ ($k_1 = 2\pi/L$) | Wall time (heatmaps + slices + Fig. 6) |
 |:--|--:|--:|--:|--:|--:|--:|

@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from flowngs import operator, vqs
+from vargaussx import operator, vqs
 
 
 @pytest.mark.parametrize("p, U", [(1.0, -1.5), (0.35, [1.2, -0.7])])

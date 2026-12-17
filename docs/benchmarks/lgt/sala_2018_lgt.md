@@ -3,16 +3,16 @@
 <div class="bench-meta" markdown="1">
 **Paper:** P. Sala, T. Shi, S. Kühn, M. C. Bañuls, E. Demler & J. I. Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions*, Phys. Rev. D **98**, 034505 (2018), [arXiv:1805.05190](https://arxiv.org/abs/1805.05190); companion proceedings *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models*, PoS LATTICE2018 (2018), [arXiv:1811.04899](https://arxiv.org/abs/1811.04899).
 
-**FlowNGS modules:** `flowngs.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `flowngs.transformations.gauge_1d`, `flowngs.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/lgt)
+**VarGaussX modules:** `vargaussx.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `vargaussx.transformations.gauge_1d`, `vargaussx.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/lgt)
 </div>
 
-In 1+1 dimensions with open boundary conditions, Gauss's law eliminates the gauge links in favor of long-range density-density and color-charge-color-charge interactions acting solely on staggered Kogut–Susskind fermions. FlowNGS treats the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states and the $\mathrm{SU}(2)$ theory with two external static charges via parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$. Ground states are computed with Riemannian Barzilai–Borwein descent using unitary Cayley retractions and positive-semidefinite Gauss-law electric kernels (`obc` and reflection-symmetric `neutral_sym`), while real-time string breaking is integrated with fourth-order Runge–Kutta dynamics and a division-free LU+SVD hybrid parity evaluator.
+In 1+1 dimensions with open boundary conditions, Gauss's law eliminates the gauge links in favor of long-range density-density and color-charge-color-charge interactions acting solely on staggered Kogut–Susskind fermions. VarGaussX treats the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states and the $\mathrm{SU}(2)$ theory with two external static charges via parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$. Ground states are computed with Riemannian Barzilai–Borwein descent using unitary Cayley retractions and positive-semidefinite Gauss-law electric kernels (`obc` and reflection-symmetric `neutral_sym`), while real-time string breaking is integrated with fourth-order Runge–Kutta dynamics and a division-free LU+SVD hybrid parity evaluator.
 
 ## Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
 
-All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/abs/1805.05190) match the published four-digit Gaussian energies, with FlowNGS converging $4\times 10^{-5}$ to $1.5\times 10^{-4}$ lower (residual $\le 1.8\times 10^{-6}$). Starting from general paired Gaussian states confirms that pairing amplitudes decay to $|F| < 10^{-9}$ in every row.
+All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/abs/1805.05190) match the published four-digit Gaussian energies, with VarGaussX converging $4\times 10^{-5}$ to $1.5\times 10^{-4}$ lower (residual $\le 1.8\times 10^{-6}$). Starting from general paired Gaussian states confirms that pairing amplitudes decay to $|F| < 10^{-9}$ in every row.
 
-| Mass $m$ | Coupling $g$ | FlowNGS Gaussian | Published Gaussian | Published MPS ($\chi = 200$) | FlowNGS $\Delta$ vs MPS (%) | Published $\Delta$ (%) |
+| Mass $m$ | Coupling $g$ | VarGaussX Gaussian | Published Gaussian | Published MPS ($\chi = 200$) | VarGaussX $\Delta$ vs MPS (%) | Published $\Delta$ (%) |
 |---:|---:|---:|---:|---:|---:|---:|
 | 1.00 | 1.0 | `-64.255949` | `-64.2559` | `-64.2760` | 0.031 | 0.03 |
 | 0.50 | 1.0 | `-51.957836` | `-51.9578` | `-52.0270` | 0.133 | 0.13 |
@@ -34,10 +34,10 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 1](../../assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp)
+[![VarGaussX Fig. 1](../../assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp)
 
 </div>
 </div>
@@ -46,7 +46,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 1):** Comparison between the static potential $V_Q(L)/g$ obtained from the Gaussian method and the MPS calculation from Buyens et al. (a) Deviation from the continuum analytical result for the massless case $m/g = 0$ (black solid line) for $x = 100$ (red solid line for the Gaussian ansatz and green crosses for the MPS) and $x = 400$ (blue solid line for the Gaussian ansatz and cyan asterisks for the MPS). (b) Static potential for the massive case with $Q/g = 1$ and $x = 100$ from the Gaussian ansatz (solid lines) and the MPS results (crosses). (c) Partial string breaking for noninteger values of $Q/g$ and $m/g = 1$, $x = 400$. Solid lines again represent the result from the Gaussian ansatz, crosses the MPS results from Buyens et al.
 
-**FlowNGS reproduction & limits:** Static potential $V_Q(L)/g$ within fermionic Gaussian states at $N = 320$ ($x = 100$) and $N = 640$ ($x = 400$) in panel (a), $N = 220\text{–}300$ ($x = 100$, $m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$) in panel (b), and $N = 200$ ($x = 100$, $Q/g \in \{1.75, 2.5, 3.25\}$) in panel (c). Panel (a) reproduces the zero-crossing dips at $Lg = 5.10$ ($x = 100$, plateau $\Delta = 0.0442$ vs printed $\approx 0.044$) and $Lg = 6.35$ ($x = 400$, plateau $\Delta = 0.0196$ vs printed $\approx 0.022$). Panel (b) plateaus match at $1.1649, 1.3968, 1.8450, 2.3181, 2.7902, 4.7014$ (printed $\approx 1.16, 1.40, 1.85, 2.32, 2.79, 4.70$), and panel (c) endpoints match at $V(10.3)/g = 5.9039, 8.8365, 13.3970$ with $1, 2, 3$ screening kinks and residual slopes $\frac{1}{2}(Q_{\mathrm{rem}}/g)^2$. MPS curves from the original figure are not recomputed. The printed caption of Fig. 1(c) in arXiv:1805.05190 misstates $x = 400$; both Section III.A and arXiv:1811.04899 Fig. 1(b) confirm $x = 100$. Matching the sublattice convention requires odd separations $L/a$ with $+Q$ on an even 1-based site and $-Q$ on an odd 1-based site.
+**VarGaussX reproduction & limits:** Static potential $V_Q(L)/g$ within fermionic Gaussian states at $N = 320$ ($x = 100$) and $N = 640$ ($x = 400$) in panel (a), $N = 220\text{–}300$ ($x = 100$, $m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$) in panel (b), and $N = 200$ ($x = 100$, $Q/g \in \{1.75, 2.5, 3.25\}$) in panel (c). Panel (a) reproduces the zero-crossing dips at $Lg = 5.10$ ($x = 100$, plateau $\Delta = 0.0442$ vs printed $\approx 0.044$) and $Lg = 6.35$ ($x = 400$, plateau $\Delta = 0.0196$ vs printed $\approx 0.022$). Panel (b) plateaus match at $1.1649, 1.3968, 1.8450, 2.3181, 2.7902, 4.7014$ (printed $\approx 1.16, 1.40, 1.85, 2.32, 2.79, 4.70$), and panel (c) endpoints match at $V(10.3)/g = 5.9039, 8.8365, 13.3970$ with $1, 2, 3$ screening kinks and residual slopes $\frac{1}{2}(Q_{\mathrm{rem}}/g)^2$. MPS curves from the original figure are not recomputed. The printed caption of Fig. 1(c) in arXiv:1805.05190 misstates $x = 400$; both Section III.A and arXiv:1811.04899 Fig. 1(b) confirm $x = 100$. Matching the sublattice convention requires odd separations $L/a$ with $+Q$ on an even 1-based site and $-Q$ on an odd 1-based site.
 
 </div>
 </div>
@@ -65,10 +65,10 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 2 and 3](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)
+[![VarGaussX Figs. 2 and 3](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)
 
 </div>
 </div>
@@ -79,7 +79,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 3):** Evolution of the electric flux distribution $\langle L_n \rangle$ for an initial free string of length $L/a = 19$ and $Q/g = 1$; the columns correspond to $m = g = 0$ (first column), $m = 0.1$, $g = 1$ (second column), and $m = 3$, $g = 3.5$ (third column). Panels (a)–(c) show the evolution of a string imposed on top of the interacting vacuum, where no waves are coming from the boundaries. Panels (d)–(f) show the evolution of the string imposed on top of the bare vacuum, leading to waves propagating from the boundaries and destructively interfering with the propagating string. The parameter regime $m = g = 0$ used in panels (a) and (d) can be exactly solved with the Gaussian ansatz. Moreover, panels (b) and (e) show the Schwinger mechanism.
 
-**FlowNGS reproduction & limits:** All nine trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, constructing the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$ via exact rank-1 Slater projector updates. The evolution reproduces light-cone propagation at $m = g = 0$, damped string-breaking oscillations at $(0.1, 1)$, and persistent flux confinement at $(3, 3.5)$. In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ against the printed $1.35$ near $t \approx 1$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all nine runs. The companion proceedings arXiv:1811.04899 Fig. 1(c) misprints $g = 0.1$ instead of $g = 1$ (and prints $g = g_0^2 a$ instead of $g^2 = g_0^2 a$).
+**VarGaussX reproduction & limits:** All nine trajectories run at full system size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$, constructing the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$ via exact rank-1 Slater projector updates. The evolution reproduces light-cone propagation at $m = g = 0$, damped string-breaking oscillations at $(0.1, 1)$, and persistent flux confinement at $(3, 3.5)$. In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ against the printed $1.35$ near $t \approx 1$, with energy drift $\max|\Delta E| \le 3.3\times 10^{-4}$ across all nine runs. The companion proceedings arXiv:1811.04899 Fig. 1(c) misprints $g = 0.1$ instead of $g = 1$ (and prints $g = g_0^2 a$ instead of $g^2 = g_0^2 a$).
 
 </div>
 </div>
@@ -97,10 +97,10 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 4](../../assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp)
+[![VarGaussX Fig. 4](../../assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp)
 
 </div>
 </div>
@@ -109,7 +109,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 4):** Comparison between the equilibrium properties of the $\mathrm{SU}(2)$ LGT from the non-Gaussian ansatz and the MPS simulations. The columns correspond to parameters $m = 1, g = 1$ (first column), $m = 0.5, g = 1$ (second column), and $m = 0.75, g = 1.5$ (third column). Panels (a)–(c) in the first row show the static potential $V_Q(L)/\varepsilon$. Additionally, in panel (a) we compare the results for different choices of $s_1$ and $s_2$ for the non-Gaussian ansatz and verify the result computing the expectation values for the parity operators $P_1$ and $P_2$ in the global ground state determined via a MPS simulation. Panels (d)–(f) show the color-electric flux profiles at various separations $L/a$ between the external charges yielding a string ground state. Analogously, panels (g)–(i) show the flux profiles for separations where the flux string is broken. Finally, panels (j)–(l) in the last row show the correlation function $C_2(L)$ between static charges in the ground state as a function of the distance.
 
-**FlowNGS reproduction & limits:** All twelve equilibrium panels computed at $N = 40$, $\varepsilon = 1$, $n_1 = 8$, retaining the positive-semidefinite Gauss-law kernel together with the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$ and exact operator evaluation of $i^{\mathcal{N}} P_y$ (verified to $< 10^{-12}$ against dense exact diagonalization at $N = 2, 3$). Plateau potentials match at $V_{\mathrm{plat}} = 2.7609$ (printed $\approx 2.76$, sharp breaking at $L_c/a = 8$ with exact even/odd parity flip $s_1 = -1 \to +1$), $1.8630$ (printed $\approx 1.86$, smooth crossover over $L/a = 4\text{–}7$ with $C_2 = -0.4446, -0.3422, -0.0228$ at $L/a = 5, 6, 7$), and $2.4594$ (printed $\approx 2.46$, break at $L_c/a = 4$). Flux peaks agree quantitatively: $0.80$ and $0.202$ in (d, g), double-horn $0.625/0.555$ and $0.290$ in (e, h), and $0.585$ and $0.164/0.080$ in (f, i). MPS reference points shown in the published panels are not recomputed.
+**VarGaussX reproduction & limits:** All twelve equilibrium panels computed at $N = 40$, $\varepsilon = 1$, $n_1 = 8$, retaining the positive-semidefinite Gauss-law kernel together with the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$ and exact operator evaluation of $i^{\mathcal{N}} P_y$ (verified to $< 10^{-12}$ against dense exact diagonalization at $N = 2, 3$). Plateau potentials match at $V_{\mathrm{plat}} = 2.7609$ (printed $\approx 2.76$, sharp breaking at $L_c/a = 8$ with exact even/odd parity flip $s_1 = -1 \to +1$), $1.8630$ (printed $\approx 1.86$, smooth crossover over $L/a = 4\text{–}7$ with $C_2 = -0.4446, -0.3422, -0.0228$ at $L/a = 5, 6, 7$), and $2.4594$ (printed $\approx 2.46$, break at $L_c/a = 4$). Flux peaks agree quantitatively: $0.80$ and $0.202$ in (d, g), double-horn $0.625/0.555$ and $0.290$ in (e, h), and $0.585$ and $0.164/0.080$ in (f, i). MPS reference points shown in the published panels are not recomputed.
 
 </div>
 </div>
@@ -127,10 +127,10 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 5](../../assets/benchmarks/sala_2018_lgt/repro_fig5_su2_correlations.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig5_su2_correlations.webp)
+[![VarGaussX Fig. 5](../../assets/benchmarks/sala_2018_lgt/repro_fig5_su2_correlations.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig5_su2_correlations.webp)
 
 </div>
 </div>
@@ -139,7 +139,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 5):** Correlation function $C_{\mathrm{dyn}}^{\alpha}(n_1, n)$ between the first static charge and dynamical fermions for $m = 1$, $g = 1$ and distances $L/a = 5$ (a) and $L/a = 23$ (b) between static charges.
 
-**FlowNGS reproduction & limits:** Evaluated at $N = 40$, $m = 1$, $g = 1$, $n_1 = 8$ across $\alpha \in \{x, y, z\}$. All three spin components agree to $\max|\Delta| \le 9.1\times 10^{-5}$, which verifies $\mathrm{SU}(2)$ isotropy of the parity-decoupled variational state. At $L/a = 5$, the correlation peaks at $-0.008257$ at $n = 8$ (printed $\approx -8.3\times 10^{-3}$) and $+0.005205$ at $n = 13$. At $L/a = 23$, dynamical fermions form a localized screening meson with peak $-0.172108$ (printed $\approx -0.172$) and exact total singlet sum $\sum_{n,\alpha} C_{\mathrm{dyn}}^\alpha(n_1, n) = -0.750000$.
+**VarGaussX reproduction & limits:** Evaluated at $N = 40$, $m = 1$, $g = 1$, $n_1 = 8$ across $\alpha \in \{x, y, z\}$. All three spin components agree to $\max|\Delta| \le 9.1\times 10^{-5}$, which verifies $\mathrm{SU}(2)$ isotropy of the parity-decoupled variational state. At $L/a = 5$, the correlation peaks at $-0.008257$ at $n = 8$ (printed $\approx -8.3\times 10^{-3}$) and $+0.005205$ at $n = 13$. At $L/a = 23$, dynamical fermions form a localized screening meson with peak $-0.172108$ (printed $\approx -0.172$) and exact total singlet sum $\sum_{n,\alpha} C_{\mathrm{dyn}}^\alpha(n_1, n) = -0.750000$.
 
 </div>
 </div>
@@ -157,10 +157,10 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 6](../../assets/benchmarks/sala_2018_lgt/repro_fig6_su2_dynamics.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig6_su2_dynamics.webp)
+[![VarGaussX Fig. 6](../../assets/benchmarks/sala_2018_lgt/repro_fig6_su2_dynamics.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig6_su2_dynamics.webp)
 
 </div>
 </div>
@@ -169,7 +169,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1805.05190 Fig. 6):** Evolution of a color-flux string for an initial spin-singlet state between the static charges. Panels (a)–(c) show the evolution of the flux profile, panels (d)–(f) the evolution of the correlation function $C_2(t)$. The different columns correspond to the parameters $m = 0.5$, $g = 1$, $L/a = 25$ (first column), $m = 0.75$, $g = 1.5$, $L/a = 25$ (second column) and $m = 0.75$, $g = 1.5$, $L/a = 15$ (third column).
 
-**FlowNGS reproduction & limits:** Integrated at full system size $N = 100$, $\varepsilon = 1$, $t\varepsilon \in [0, 30]$ using the reflection-symmetric positive-semidefinite kernel `neutral_sym`, which preserves exact spatial reflection symmetry across the string while the division-free LU+SVD parity path remains smooth across singular $\langle P_c \rangle = 0$ surfaces. String-breaking times where $C_2(t)$ rises above $-0.1$ occur at $t_{\mathrm{SB}} = 5.30, 9.30, 2.90$ against the printed $\approx 5, 9, 3$, and panel (d) reproduces the revival dip at $t\varepsilon = 11.0$ to $C_2 = -0.130$ (printed $\approx -0.14$ at $t \approx 11$).
+**VarGaussX reproduction & limits:** Integrated at full system size $N = 100$, $\varepsilon = 1$, $t\varepsilon \in [0, 30]$ using the reflection-symmetric positive-semidefinite kernel `neutral_sym`, which preserves exact spatial reflection symmetry across the string while the division-free LU+SVD parity path remains smooth across singular $\langle P_c \rangle = 0$ surfaces. String-breaking times where $C_2(t)$ rises above $-0.1$ occur at $t_{\mathrm{SB}} = 5.30, 9.30, 2.90$ against the printed $\approx 5, 9, 3$, and panel (d) reproduces the revival dip at $t\varepsilon = 11.0$ to $C_2 = -0.130$ (printed $\approx -0.14$ at $t \approx 11$).
 
 </div>
 </div>

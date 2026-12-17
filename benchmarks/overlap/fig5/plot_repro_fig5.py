@@ -1,8 +1,8 @@
-"""Plot a clean standalone 1-to-1 FlowNGS reproduction of Shi, Demler & Cirac (1707.05902) Fig. 5.
+"""Plot a clean standalone 1-to-1 VarGaussX reproduction of Shi, Demler & Cirac (1707.05902) Fig. 5.
 
 Computes the four N = 50 LLP vacuum-injection polaron spectral functions (Holstein g = 0.5, 1.0
 at k = 0; SSH g = 0.5 at k = 0 and g = 1.0 at k = 0.88) using ``benchmarks.overlap.spectrum``
-and renders a standalone 1x2 figure in ``flowngs.plotting.style()`` matching Fig. 5(a–b).
+and renders a standalone 1x2 figure in ``vargaussx.plotting.style()`` matching Fig. 5(a–b).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import jax
 import matplotlib.pyplot as plt
 
 from benchmarks.overlap import spectrum
-from flowngs import operator, plotting, vqs
+from vargaussx import operator, plotting, vqs
 
 HERE = Path(__file__).resolve().parent
 

@@ -1,36 +1,36 @@
 # Architecture and dependency layering
 
-FlowNGS organizes its packages as a five-layer directed acyclic graph so low-level mathematical engines remain reusable, testable in isolation, and independent of specific physics models. AST inspection in `test/variational/test_library_contracts.py` checks these import boundaries automatically.
+VarGaussX organizes its packages as a five-layer directed acyclic graph so low-level mathematical engines remain reusable, testable in isolation, and independent of specific physics models. AST inspection in `test/variational/test_library_contracts.py` checks these import boundaries automatically.
 
 ```
 Layer 0 — Pure Mathematical Engines (std + JAX + NumPy only; zero vqs/operator/models imports)
-  ├── flowngs.dynamics     RK4, symplectic implicit midpoint, 4th-order Gauss-Legendre (GL4)
-  ├── flowngs.geometry     Non-Kähler (g, ω), safe_svd, Daleckii-Krein, Golub-Pereyra,
+  ├── vargaussx.dynamics     RK4, symplectic implicit midpoint, 4th-order Gauss-Legendre (GL4)
+  ├── vargaussx.geometry     Non-Kähler (g, ω), safe_svd, Daleckii-Krein, Golub-Pereyra,
   │                        project_flow, horizontal lifts, Berry phase, Krylov/Lanczos, Chart B Schur
-  ├── flowngs.group        SU(2) quaternions & SU(d) coherent-state primitives
-  ├── flowngs.lattice      Periodic / tilted / hypercubic / open / folded lattices & Peierls phases
-  ├── flowngs.quadrature   Gauss-Legendre, log-mapped, composite, midpoint & Gauss-Hermite grids
-  └── flowngs.gaussian     Boson/fermion covariances, Wick, O(n^2)-AD Pfaffian, overlaps,
+  ├── vargaussx.group        SU(2) quaternions & SU(d) coherent-state primitives
+  ├── vargaussx.lattice      Periodic / tilted / hypercubic / open / folded lattices & Peierls phases
+  ├── vargaussx.quadrature   Gauss-Legendre, log-mapped, composite, midpoint & Gauss-Hermite grids
+  └── vargaussx.gaussian     Boson/fermion covariances, Wick, O(n^2)-AD Pfaffian, overlaps,
                            Kähler Schmidt & Mp(2N)/Spin(2N) lifts, Bargmann-Husimi & fermion twists
 
 Layer 1 — Variational Manifolds & Transformations
-  ├── flowngs._state                  Immutable PyTree contracts (checkpoint directly via `equinox.tree_serialise_leaves`)
-  ├── flowngs.transformations         Unitary/Filter pullbacks, CartanPhase, ParityDecoupling, LGT, WeylLangFirsov
-  └── flowngs.vqs                     Gaussian, BlochBoson, Slater, SpinCoherent, Cluster, ExactKet, Product, Transformed
+  ├── vargaussx._state                  Immutable PyTree contracts (checkpoint directly via `equinox.tree_serialise_leaves`)
+  ├── vargaussx.transformations         Unitary/Filter pullbacks, CartanPhase, ParityDecoupling, LGT, WeylLangFirsov
+  └── vargaussx.vqs                     Gaussian, BlochBoson, Slater, SpinCoherent, Cluster, ExactKet, Product, Transformed
 
 Layer 2 — Structured Operators & Contraction Engine
-  ├── flowngs.operator.terms          OperatorWord / OperatorSum algebraic IR
-  ├── flowngs.operator.contraction    Pullback composition, partial contraction & universal evaluate()
-  └── flowngs.operator.*              Analytic Hamiltonians (Harmonic, Hubbard, BoseHubbard, Spin, Schwinger/SU2, ...)
+  ├── vargaussx.operator.terms          OperatorWord / OperatorSum algebraic IR
+  ├── vargaussx.operator.contraction    Pullback composition, partial contraction & universal evaluate()
+  └── vargaussx.operator.*              Analytic Hamiltonians (Harmonic, Hubbard, BoseHubbard, Spin, Schwinger/SU2, ...)
 
 Layer 3 — Solvers, Drivers & Observables (driver never imports observable or models)
-  ├── flowngs.solvers / minimizers    Line-searched Newton, L-BFGS, pure-JAX fermion_cayley_bb & grassmann_rcg
-  ├── flowngs.driver                  RealTime, ImaginaryTime, GroundState, FreeEnergy (RK4 / midpoint / GL4)
-  └── flowngs.observable              Response (implicit_jvp, branch_derivative, flow_susceptibility),
+  ├── vargaussx.solvers / minimizers    Line-searched Newton, L-BFGS, pure-JAX fermion_cayley_bb & grassmann_rcg
+  ├── vargaussx.driver                  RealTime, ImaginaryTime, GroundState, FreeEnergy (RK4 / midpoint / GL4)
+  └── vargaussx.observable              Response (implicit_jvp, branch_derivative, flow_susceptibility),
                                       tangent spectra, O(N) Woodbury low_rank, exact & MC Rényi-2 entanglement
 
 Layer 4 — Specialized Physics Reductions
-  └── flowngs.models.*                Holstein, Bose-Hubbard, QSK, 1+1D LGT, parity Kondo/SC/Anderson,
+  └── vargaussx.models.*                Holstein, Bose-Hubbard, QSK, 1+1D LGT, parity Kondo/SC/Anderson,
                                       Anderson-Holstein moving polaron, Bose/Fermi polarons, bosonic Kondo,
                                       NGSED, polaron, impurity, ions
 ```

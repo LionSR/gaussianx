@@ -1,8 +1,8 @@
-"""Plot clean standalone 1-to-1 FlowNGS reproductions of Shi, Demler & Cirac (1707.05902) Figs. 12 & 13.
+"""Plot clean standalone 1-to-1 VarGaussX reproductions of Shi, Demler & Cirac (1707.05902) Figs. 12 & 13.
 
 Reads the already computed 10x10 2D Holstein CSV tables (``scan.csv`` and ``maps.csv``)
 in ``benchmarks/sublattice/scans/`` and renders standalone 2x2 figures
-``fig12_holstein_mu.pdf`` and ``fig13_holstein_maps.pdf`` in ``flowngs.plotting.style()``.
+``fig12_holstein_mu.pdf`` and ``fig13_holstein_maps.pdf`` in ``vargaussx.plotting.style()``.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.ticker import FormatStrFormatter
 
-from flowngs import plotting
+from vargaussx import plotting
 
 ROOT = Path(__file__).resolve().parent
 

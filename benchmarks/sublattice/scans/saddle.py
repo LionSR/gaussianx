@@ -11,10 +11,10 @@ import jax
 import pandas as pd
 
 from benchmarks.sublattice.scans.scan import OMEGA, SYMMETRIC, T
-from flowngs.models import holstein
-from flowngs.models.holstein import branch
-from flowngs.models.holstein import two_sublattice as two
-from flowngs.observable import coexistence
+from vargaussx.models import holstein
+from vargaussx.models.holstein import branch
+from vargaussx.models.holstein import two_sublattice as two
+from vargaussx.observable import coexistence
 
 HERE = Path(__file__).parent
 # Share of the checkerboard generators in the starting guess.

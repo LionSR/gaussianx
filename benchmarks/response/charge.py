@@ -7,9 +7,9 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from flowngs import solvers
-from flowngs.models import holstein
-from flowngs.models.holstein import two_sublattice as two
+from vargaussx import solvers
+from vargaussx.models import holstein
+from vargaussx.models.holstein import two_sublattice as two
 
 T = 0.5
 NU = 0.60

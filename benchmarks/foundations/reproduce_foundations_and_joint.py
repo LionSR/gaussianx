@@ -1,4 +1,4 @@
-"""Reproduce FlowNGS theoretical foundations (2010.15518, 2409.11628, 1707.05902 U_3)
+"""Reproduce VarGaussX theoretical foundations (2010.15518, 2409.11628, 1707.05902 U_3)
 and the cross-paper Two-Impurity Kondo joint experiment (paper_coverage.md §4).
 
 Generates two publication-grade figures + CSV datasets:
@@ -39,12 +39,12 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from flowngs import minimizers, plotting
-from flowngs.gaussian import boson_twist, metaplectic as mp
-from flowngs.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
-from flowngs.operator.schwinger import _dense_fermion_ops
-from flowngs.transformations import ParityFilter, TwoSpinParityDecoupling
-from flowngs.vqs import FermionGaussian
+from vargaussx import minimizers, plotting
+from vargaussx.gaussian import boson_twist, metaplectic as mp
+from vargaussx.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
+from vargaussx.operator.schwinger import _dense_fermion_ops
+from vargaussx.transformations import ParityFilter, TwoSpinParityDecoupling
+from vargaussx.vqs import FermionGaussian
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent
 
@@ -815,7 +815,7 @@ def plot_fig2(outdir: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Reproduce FlowNGS foundations (2010.15518, 2409.11628, 1707.05902 U_3) & §4 Two-Impurity Kondo."
+        description="Reproduce VarGaussX foundations (2010.15518, 2409.11628, 1707.05902 U_3) & §4 Two-Impurity Kondo."
     )
     parser.add_argument("--L-kondo", type=int, default=20, help="Even bath length L for two-impurity Kondo (default: 20; 60 on tqog01).")
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUTDIR, help="Output directory for CSVs and PDFs.")

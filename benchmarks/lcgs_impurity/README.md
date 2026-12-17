@@ -8,13 +8,13 @@ Reproducible benchmarks of Boutin & Bauer's (`arXiv:2105.01088`, PRR 3, 033188 (
 
 Files in this directory:
 
-- [run_boutin_bauer.py](run_boutin_bauer.py): typed `flowngs.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
-- [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf): 2×2 summary figure generated with `flowngs.plotting.style()` and `savepdf()`.
+- [run_boutin_bauer.py](run_boutin_bauer.py): typed `vargaussx.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
+- [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf): 2×2 summary figure generated with `vargaussx.plotting.style()` and `savepdf()`.
 - [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv), [hpc_summary.csv](hpc_summary.csv): summary tables exported from the quick CPU suite and large-bath GPU (`L = 60` SIAM, `2L = 60` 2CK) runs.
 
 ## Reproduction
 
-Run from the FlowNGS repository root:
+Run from the VarGaussX repository root:
 
 ```sh
 # Execute all 26 quick CPU benchmark points (skips already-cached runs), export CSVs, and plot (~60 s)
@@ -27,7 +27,7 @@ Run from the FlowNGS repository root:
 .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite hpc
 
 # Inspect cached content-addressed runs from the terminal
-.venv/bin/python -m flowngs.experiment list --root benchmarks/lcgs_impurity/runs
+.venv/bin/python -m vargaussx.experiment list --root benchmarks/lcgs_impurity/runs
 ```
 
 ## 1. Single-Impurity Anderson Model (SIAM)

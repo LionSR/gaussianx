@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs import driver, operator, transformations, vqs
+from vargaussx import driver, operator, transformations, vqs
 
 
 def _ket(params, grid):

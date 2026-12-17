@@ -4,7 +4,7 @@
 
 **Three tallest-bin frequencies fall inside the reading allowances; none of the four peak heights or widths do.** At strong SSH coupling the spectrum also has substantial negative weight. This is a comparison at the published parameters, not a reproduction of the line shapes. With an [undamped window of $T=100$](#an-undamped-long-window) all 14 printed features are found within their frequency allowances and the widths come out at the printed scale for the narrow peaks; heights remain unexplained.
 
-| Fig. 5 series | $g$, $k$ | Printed $\omega$ | FlowNGS bin | Bin − printed | Printed FWHM | FlowNGS FWHM |
+| Fig. 5 series | $g$, $k$ | Printed $\omega$ | VarGaussX bin | Bin − printed | Printed FWHM | VarGaussX FWHM |
 |---|---|---:|---:|---:|---:|---:|
 | HB · Holstein | 0.5, 0 | −2.1684 ± .012 | −2.1667 | +.0016 | .059 ± .016 | .305 |
 | HR · Holstein | 1, 0 | −2.7470 ± .015 | −2.7516 | −.0046 | .061 ± .019 | .356 |
@@ -56,7 +56,7 @@ $$
 
 ## Reproduce
 
-Use Python 3.14 with FlowNGS and its benchmark dependencies installed (e.g. `uv pip install -e '.[benchmarks]'` or `uv pip install '.[benchmarks]'`). Run from the FlowNGS checkout root in either case: the benchmark modules are not part of the wheel.
+Use Python 3.14 with VarGaussX and its benchmark dependencies installed (e.g. `uv pip install -e '.[benchmarks]'` or `uv pip install '.[benchmarks]'`). Run from the VarGaussX checkout root in either case: the benchmark modules are not part of the wheel.
 
 ~~~sh
 export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg

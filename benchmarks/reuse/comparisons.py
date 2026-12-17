@@ -50,12 +50,12 @@ from matplotlib.figure import Figure
 from numpy.polynomial.hermite import hermgauss
 from numpy.polynomial.legendre import leggauss
 
-from flowngs import minimizers, operator, plotting, transformations, vqs
-from flowngs.gaussian import bosons
-from flowngs.observable import tangent
-from flowngs.observable.linear_response import branch_derivative, flow_susceptibility
-from flowngs.transformations.displacement import WeylLangFirsov
-from flowngs.vqs.exact_sector import (
+from vargaussx import minimizers, operator, plotting, transformations, vqs
+from vargaussx.gaussian import bosons
+from vargaussx.observable import tangent
+from vargaussx.observable.linear_response import branch_derivative, flow_susceptibility
+from vargaussx.transformations.displacement import WeylLangFirsov
+from vargaussx.vqs.exact_sector import (
     ExactKet,
     SpinSectorSpace,
     ngsed_effective_matvec,
@@ -333,7 +333,7 @@ def run_part1b_quartic_oscillator():
         S = bosons.entropy(jnp.diag(jnp.array([vx, vp])))
         return e_kin, e_pot, e_kin + e_pot, S, (e_kin + e_pot) - T * S, x6_phys
 
-    # Physical-space Gauss-Legendre evaluator using FlowNGS `transformations.pullback_log_kernel`:
+    # Physical-space Gauss-Legendre evaluator using VarGaussX `transformations.pullback_log_kernel`:
     def make_legendre_evaluator(order: int, bound: float = 9.0):
         xi, wi = leggauss(order)
         x_nodes = jnp.asarray(bound * xi)

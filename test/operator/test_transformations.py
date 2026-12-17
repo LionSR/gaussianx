@@ -3,7 +3,7 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from flowngs import polaron, transformations
+from vargaussx import polaron, transformations
 
 
 def test_displacement_conjugation():

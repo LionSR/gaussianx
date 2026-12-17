@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs import driver, operator, vqs
+from vargaussx import driver, operator, vqs
 
 
 @pytest.fixture(params=[driver.RealTime, driver.ImaginaryTime])

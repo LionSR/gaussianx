@@ -5,7 +5,7 @@ from math import isclose
 import jax
 import jax.numpy as jnp
 
-import flowngs as ng
+import vargaussx as ng
 
 
 def main():

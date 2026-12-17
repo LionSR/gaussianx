@@ -91,7 +91,7 @@ energy, not a derivative of the absolute gap at its cusp.
 
 **Independent BCS.** For $E=\sqrt{\xi^2+d^2}$ solve
 $|U|\overline{\tanh(E/2T)/(2E)}=1$ by the bracketed search
-[`solvers.bracketed`](../../src/flowngs/solvers.py), compiled for all
+[`solvers.bracketed`](../../src/vargaussx/solvers.py), compiled for all
 temperatures at once, using $d=0$ if the left side
 at zero gap is at most one; equality there defines $T_c$. Compute
 $f=U/4-d^2/U-\bar E-2T\overline{\log(1+e^{-E/T})}$. Bulk averages use the

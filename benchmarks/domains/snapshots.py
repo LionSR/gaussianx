@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from flowngs.models import holstein
-from flowngs.models.holstein import sublattice as sub
+from vargaussx.models import holstein
+from vargaussx.models.holstein import sublattice as sub
 
 HERE = Path(__file__).parent
 G, OMEGA, T = 5.0, 10.0, 0.2  # The point P of Fig. 1(a).
