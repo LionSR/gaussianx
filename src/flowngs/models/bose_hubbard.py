@@ -14,6 +14,106 @@ from ..lattice import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian, mode_entropy_from_nu
 
 
+def _sf_residual_and_jacobian(
+    U_k: np.ndarray,
+    V_k: np.ndarray,
+    n0: float,
+    N: int,
+    T: float,
+    a: float,
+    b: float,
+    dU_da: float,
+    dV_da: float,
+    dU_db: float,
+    dV_db: float,
+):
+    """Evaluate 2x2 superfluid self-consistency residual, analytic Jacobian, and Bloch auxiliaries."""
+    disc = U_k * U_k - V_k * V_k
+    if np.any(disc <= 0.0) or np.any(U_k <= 0.0):
+        return None
+    E_k = np.sqrt(disc)
+    if T > 0.0:
+        nu_k = 1.0 / np.tanh(0.5 * E_k / T)
+        dnu_dE = -0.5 * (nu_k * nu_k - 1.0) / T
+    else:
+        nu_k = np.ones_like(E_k)
+        dnu_dE = np.zeros_like(E_k)
+
+    r1 = a + 0.5 * float(np.mean(nu_k * V_k / E_k))
+    r2 = b - 0.5 * float(np.mean(nu_k * U_k / E_k - 1.0))
+
+    inv_E3 = 1.0 / (E_k * disc)
+    dE_da = (U_k * dU_da - V_k * dV_da) / E_k
+    dE_db = (U_k * dU_db - V_k * dV_db) / E_k
+    d_VoE_da = U_k * (U_k * dV_da - V_k * dU_da) * inv_E3
+    d_UoE_da = V_k * (U_k * dV_da - V_k * dU_da) * inv_E3
+    d_VoE_db = U_k * (U_k * dV_db - V_k * dU_db) * inv_E3
+    d_UoE_db = V_k * (U_k * dV_db - V_k * dU_db) * inv_E3
+
+    J11 = 1.0 + 0.5 * float(np.mean(nu_k * d_VoE_da + dnu_dE * dE_da * (V_k / E_k)))
+    J12 = 0.5 * float(np.mean(nu_k * d_VoE_db + dnu_dE * dE_db * (V_k / E_k)))
+    J21 = -0.5 * float(np.mean(nu_k * d_UoE_da + dnu_dE * dE_da * (U_k / E_k)))
+    J22 = 1.0 - 0.5 * float(np.mean(nu_k * d_UoE_db + dnu_dE * dE_db * (U_k / E_k)))
+    return np.array([r1, r2]), np.array([[J11, J12], [J21, J22]]), (n0 * N, U_k, V_k, E_k, nu_k)
+
+
+def _run_superfluid_newton(
+    eval_fn,
+    inits: list[tuple[float, float]],
+    N: int,
+    shape: tuple[int, ...],
+    tol: float,
+    max_iter: int,
+) -> tuple[BlochBosonGaussian, float, float] | None:
+    """Multi-start 2x2 damped-Newton solver for grand-canonical and fixed-density superfluid branches."""
+    for a0, b0 in inits:
+        x = np.array([a0, b0], dtype=np.float64)
+        for _ in range(max_iter):
+            out = eval_fn(x[0], x[1])
+            if out is None:
+                break
+            r, J_mat, aux = out
+            nr = float(np.linalg.norm(r))
+            if nr < tol:
+                a, b = float(x[0]), float(x[1])
+                beta0_sq, U_k, V_k, E_k, nu_k = aux
+                T_k = -V_k / U_k
+                inv_sqrt = 1.0 / np.sqrt(1.0 - T_k * T_k)
+                u_k = np.sqrt(0.5 * (inv_sqrt + 1.0))
+                v_k = np.sign(T_k) * np.sqrt(0.5 * np.maximum(inv_sqrt - 1.0, 0.0))
+                st = BlochBosonGaussian(
+                    beta0=jnp.asarray(math.sqrt(beta0_sq)),
+                    u_k=jnp.asarray(u_k),
+                    v_k=jnp.asarray(v_k),
+                    U_k=jnp.asarray(U_k),
+                    V_k=jnp.asarray(V_k),
+                    E_k=jnp.asarray(E_k),
+                    nu_k=jnp.asarray(nu_k),
+                    A=jnp.asarray(a * N),
+                    B=jnp.asarray(b * N),
+                    shape=shape,
+                    phase="superfluid",
+                )
+                return st, a, b
+            try:
+                step = np.linalg.solve(J_mat, r)
+            except np.linalg.LinAlgError:
+                break
+            alpha = 1.0
+            accepted = False
+            while alpha >= 1e-8:
+                cand = x - alpha * step
+                out_c = eval_fn(cand[0], cand[1])
+                if out_c is not None and float(np.linalg.norm(out_c[0])) < nr:
+                    x = cand
+                    accepted = True
+                    break
+                alpha *= 0.5
+            if not accepted:
+                break
+    return None
+
+
 def _solve_superfluid_branch(
     eps_np: np.ndarray, shape: tuple[int, ...], U: float, T: float, tol: float, max_iter: int
 ) -> BlochBosonGaussian | None:
@@ -29,33 +129,9 @@ def _solve_superfluid_branch(
             return None
         U_k = eps_np - 2.0 * eps0 - 2.0 * U * (a + b)
         V_k = np.full_like(eps_np, -eps0 - 2.0 * U * b)
-        disc = U_k * U_k - V_k * V_k
-        if np.any(disc <= 0.0) or np.any(U_k <= 0.0):
-            return None
-        E_k = np.sqrt(disc)
-        if T > 0.0:
-            nu_k = 1.0 / np.tanh(0.5 * E_k / T)
-            dnu_dE = -0.5 * (nu_k * nu_k - 1.0) / T
-        else:
-            nu_k = np.ones_like(E_k)
-            dnu_dE = np.zeros_like(E_k)
-
-        r1 = a + 0.5 * float(np.mean(nu_k * V_k / E_k))
-        r2 = b - 0.5 * float(np.mean(nu_k * U_k / E_k - 1.0))
-
-        inv_E3 = 1.0 / (E_k * disc)
-        dE_da = -2.0 * U * U_k / E_k
-        dE_db = -2.0 * U * (U_k - V_k) / E_k
-        d_VoE_da = 2.0 * U * U_k * V_k * inv_E3
-        d_UoE_da = 2.0 * U * V_k * V_k * inv_E3
-        d_VoE_db = -2.0 * U * U_k * (U_k - V_k) * inv_E3
-        d_UoE_db = -2.0 * U * V_k * (U_k - V_k) * inv_E3
-
-        J11 = 1.0 + 0.5 * float(np.mean(nu_k * d_VoE_da + dnu_dE * dE_da * (V_k / E_k)))
-        J12 = 0.5 * float(np.mean(nu_k * d_VoE_db + dnu_dE * dE_db * (V_k / E_k)))
-        J21 = -0.5 * float(np.mean(nu_k * d_UoE_da + dnu_dE * dE_da * (U_k / E_k)))
-        J22 = 1.0 - 0.5 * float(np.mean(nu_k * d_UoE_db + dnu_dE * dE_db * (U_k / E_k)))
-        return np.array([r1, r2]), np.array([[J11, J12], [J21, J22]]), (n0 * N, U_k, V_k, E_k, nu_k)
+        return _sf_residual_and_jacobian(
+            U_k, V_k, n0, N, T, a, b, -2.0 * U, 0.0, -2.0 * U, -2.0 * U
+        )
 
     inits = [
         (-0.05 * n_coh, 0.05 * n_coh),
@@ -67,51 +143,8 @@ def _solve_superfluid_branch(
         (-2.0 * n_coh, 0.05 * n_coh),
         (-8.0 * n_coh, 0.02 * n_coh),
     ]
-    for a0, b0 in inits:
-        x = np.array([a0, b0], dtype=np.float64)
-        for _ in range(max_iter):
-            out = eval_sf(x[0], x[1])
-            if out is None:
-                break
-            r, J_mat, aux = out
-            nr = float(np.linalg.norm(r))
-            if nr < tol:
-                a, b = float(x[0]), float(x[1])
-                beta0_sq, U_k, V_k, E_k, nu_k = aux
-                T_k = -V_k / U_k
-                inv_sqrt = 1.0 / np.sqrt(1.0 - T_k * T_k)
-                u_k = np.sqrt(0.5 * (inv_sqrt + 1.0))
-                v_k = np.sign(T_k) * np.sqrt(0.5 * np.maximum(inv_sqrt - 1.0, 0.0))
-                return BlochBosonGaussian(
-                    beta0=jnp.asarray(math.sqrt(beta0_sq)),
-                    u_k=jnp.asarray(u_k),
-                    v_k=jnp.asarray(v_k),
-                    U_k=jnp.asarray(U_k),
-                    V_k=jnp.asarray(V_k),
-                    E_k=jnp.asarray(E_k),
-                    nu_k=jnp.asarray(nu_k),
-                    A=jnp.asarray(a * N),
-                    B=jnp.asarray(b * N),
-                    shape=shape,
-                    phase="superfluid",
-                )
-            try:
-                step = np.linalg.solve(J_mat, r)
-            except np.linalg.LinAlgError:
-                break
-            alpha = 1.0
-            accepted = False
-            while alpha >= 1e-8:
-                cand = x - alpha * step
-                out_c = eval_sf(cand[0], cand[1])
-                if out_c is not None and float(np.linalg.norm(out_c[0])) < nr:
-                    x = cand
-                    accepted = True
-                    break
-                alpha *= 0.5
-            if not accepted:
-                break
-    return None
+    res = _run_superfluid_newton(eval_sf, inits, N, shape, tol, max_iter)
+    return None if res is None else res[0]
 
 
 def _solve_normal_branch(
@@ -221,33 +254,7 @@ def _solve_sf_fixed_density(
             return None
         U_k = delta_eps + U * (n - a - b)
         V_k = np.full_like(delta_eps, U * (n + a - b))
-        disc = U_k * U_k - V_k * V_k
-        if np.any(disc <= 0.0) or np.any(U_k <= 0.0):
-            return None
-        E_k = np.sqrt(disc)
-        if T > 0.0:
-            nu_k = 1.0 / np.tanh(0.5 * E_k / T)
-            dnu_dE = -0.5 * (nu_k * nu_k - 1.0) / T
-        else:
-            nu_k = np.ones_like(E_k)
-            dnu_dE = np.zeros_like(E_k)
-
-        r1 = a + 0.5 * float(np.mean(nu_k * V_k / E_k))
-        r2 = b - 0.5 * float(np.mean(nu_k * U_k / E_k - 1.0))
-
-        inv_E3 = 1.0 / (E_k * disc)
-        dE_da = -U * (U_k + V_k) / E_k
-        dE_db = -U * (U_k - V_k) / E_k
-        d_VoE_da = U * U_k * (U_k + V_k) * inv_E3
-        d_UoE_da = U * V_k * (U_k + V_k) * inv_E3
-        d_VoE_db = -U * U_k * (U_k - V_k) * inv_E3
-        d_UoE_db = -U * V_k * (U_k - V_k) * inv_E3
-
-        J11 = 1.0 + 0.5 * float(np.mean(nu_k * d_VoE_da + dnu_dE * dE_da * (V_k / E_k)))
-        J12 = 0.5 * float(np.mean(nu_k * d_VoE_db + dnu_dE * dE_db * (V_k / E_k)))
-        J21 = -0.5 * float(np.mean(nu_k * d_UoE_da + dnu_dE * dE_da * (U_k / E_k)))
-        J22 = 1.0 - 0.5 * float(np.mean(nu_k * d_UoE_db + dnu_dE * dE_db * (U_k / E_k)))
-        return np.array([r1, r2]), np.array([[J11, J12], [J21, J22]]), (n0 * N, U_k, V_k, E_k, nu_k)
+        return _sf_residual_and_jacobian(U_k, V_k, n0, N, T, a, b, -U, U, -U, -U)
 
     # Multi-start seeds covering weak-coupling (a, b ~ n^{1/3} N^{-2/3}), moderate, and dilute strong coupling:
     scale_asym = 0.4 * (n ** (1.0 / 3.0)) * (N ** (-2.0 / 3.0))
@@ -255,53 +262,11 @@ def _solve_sf_fixed_density(
     inits = [(-min(s, 0.45 * n), min(s, 0.45 * n)) for s in scales if s > 0.0]
     inits.extend([(-1.0 * n, 0.1 * n), (-3.0 * n, 0.05 * n)])
 
-    for a0, b0 in inits:
-        x = np.array([a0, b0], dtype=np.float64)
-        for _ in range(max_iter):
-            out = eval_sf_n(x[0], x[1])
-            if out is None:
-                break
-            r, J_mat, aux = out
-            nr = float(np.linalg.norm(r))
-            if nr < tol:
-                a, b = float(x[0]), float(x[1])
-                beta0_sq, U_k, V_k, E_k, nu_k = aux
-                T_k = -V_k / U_k
-                inv_sqrt = 1.0 / np.sqrt(1.0 - T_k * T_k)
-                u_k = np.sqrt(0.5 * (inv_sqrt + 1.0))
-                v_k = np.sign(T_k) * np.sqrt(0.5 * np.maximum(inv_sqrt - 1.0, 0.0))
-                mu = eps0_bare + U * (n + a + b)
-                st = BlochBosonGaussian(
-                    beta0=jnp.asarray(math.sqrt(beta0_sq)),
-                    u_k=jnp.asarray(u_k),
-                    v_k=jnp.asarray(v_k),
-                    U_k=jnp.asarray(U_k),
-                    V_k=jnp.asarray(V_k),
-                    E_k=jnp.asarray(E_k),
-                    nu_k=jnp.asarray(nu_k),
-                    A=jnp.asarray(a * N),
-                    B=jnp.asarray(b * N),
-                    shape=shape,
-                    phase="superfluid",
-                )
-                return st, float(mu)
-            try:
-                step = np.linalg.solve(J_mat, r)
-            except np.linalg.LinAlgError:
-                break
-            alpha = 1.0
-            accepted = False
-            while alpha >= 1e-8:
-                cand = x - alpha * step
-                out_c = eval_sf_n(cand[0], cand[1])
-                if out_c is not None and float(np.linalg.norm(out_c[0])) < nr:
-                    x = cand
-                    accepted = True
-                    break
-                alpha *= 0.5
-            if not accepted:
-                break
-    return None
+    res = _run_superfluid_newton(eval_sf_n, inits, N, shape, tol, max_iter)
+    if res is None:
+        return None
+    st, a, b = res
+    return st, float(eps0_bare + U * (n + a + b))
 
 
 def _solve_normal_fixed_density(

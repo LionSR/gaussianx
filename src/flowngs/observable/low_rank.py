@@ -25,6 +25,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .. import solvers
 from ..geometry.krylov import g_skew_tridiagonal
 from ..models.bose_hubbard import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian
@@ -454,31 +455,21 @@ def _fast_secular_det_fn(
 
 
 def _refine_bracket(fn, lo: float, hi: float, flo: float, fhi: float, tol: float) -> float:
-    r"""Robust Brent/bisection root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$."""
-    a, b, fa, fb = lo, hi, flo, fhi
-    if fa == 0.0:
-        return a
-    if fb == 0.0:
-        return b
-    for _ in range(100):
-        mid = 0.5 * (a + b)
-        if b - a <= tol * (1.0 + abs(mid)) or b - a <= 4e-15 * max(1.0, abs(mid)):
-            return mid
-        # Try secant step inside (a, b) with safety margin; fall back to bisection:
-        if abs(fb - fa) > 0.0:
-            sec = b - fb * (b - a) / (fb - fa)
-            margin = 0.1 * (b - a)
-            cand = sec if (a + margin < sec < b - margin) else mid
-        else:
-            cand = mid
-        fc = float(fn(np.array([cand]))[0])
-        if fc == 0.0:
-            return cand
-        if (fa > 0.0) != (fc > 0.0):
-            b, fb = cand, fc
-        else:
-            a, fa = cand, fc
-    return 0.5 * (a + b)
+    r"""Chandrupatla root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$ via `solvers.bracketed`."""
+    if flo == 0.0:
+        return lo
+    if fhi == 0.0:
+        return hi
+    xtol = tol * (1.0 + 0.5 * abs(lo + hi))
+    with jax.enable_x64():
+        x, _, _ = solvers.bracketed(
+            solvers.host(lambda w: float(fn(np.array([w]))[0])),
+            lo,
+            hi,
+            xtol=xtol,
+            max_steps=100,
+        )
+    return float(x) if bool(jnp.isfinite(x)) else 0.5 * (lo + hi)
 
 
 def _find_bracket_root(fn, lo: float, hi: float, tol: float, *, pick: str = "first") -> float | None:

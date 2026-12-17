@@ -6,7 +6,7 @@ User-facing installation and examples live in [README.md](README.md). Mathematic
 
 ## 1. Package layering and directory boundaries
 
-Packages form a five-layer directed acyclic graph verified by AST inspection in [test/test_library_contracts.py](test/test_library_contracts.py). Do not introduce upward or circular imports.
+Packages form a five-layer directed acyclic graph verified by AST inspection in [test/variational/test_library_contracts.py](test/variational/test_library_contracts.py). Do not introduce upward or circular imports.
 
 | Layer | Packages | Permitted internal imports |
 |---|---|---|
