@@ -79,6 +79,7 @@ nav:
       - Quickstart: user_guide/quickstart.md
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.md
+      - Gaussian Superpositions (LCGS): user_guide/lcgs.md
       - Experiments & Sweeps: user_guide/experiments.md
   - Notation: notation.md
   - Benchmarks:
@@ -104,5 +105,7 @@ nav:
           - 3D Bose Polaron & Beyond-Bogoliubov (2108.03175, 2306.09075): benchmarks/polarons/christianen_bose_polaron.md
           - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
           - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
+      - Linear Combinations of Gaussian States:
+          - Fermionic & Bosonic LCGS (2611.19313, 1408.2567, 2507.14076): benchmarks/lcgs/gaussian_superpositions.md
       - Full Comparison Table: benchmarks/table.md
   - API Reference: reference/
