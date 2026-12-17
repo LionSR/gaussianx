@@ -474,20 +474,6 @@ def riemannian_bb(
     )
 
 
-def _normal_val_and_tangent(C_mat: Array, H) -> tuple[Array, Array, Array, Array]:
-    E, grad_mat = jax.value_and_grad(
-        lambda c: H.energy(FermionGaussian.from_density(c))
-    )(C_mat)
-    g = grad_mat.conj()
-    g = 0.5 * (g + g.conj().mT)
-    h = -g
-    K = h @ C_mat - C_mat @ h
-    K = 0.5 * (K - K.conj().mT)
-    V = K @ C_mat - C_mat @ K
-    slope = jnp.real(jnp.sum(grad_mat * V))
-    return E, V, K, slope
-
-
 def _normal_cayley_step(
     C_mat: Array, K_mat: Array, alpha: Array, polish: bool = False
 ) -> Array:
@@ -498,22 +484,6 @@ def _normal_cayley_step(
         C2 = Cn @ Cn
         Cn = 3.0 * C2 - 2.0 * (C2 @ Cn)
     return Cn.real if not jnp.iscomplexobj(C_mat) else Cn
-
-
-def _paired_val_and_tangent(G: Array, H) -> tuple[Array, Array, Array, Array]:
-    def _loss(G_):
-        return H.energy(FermionGaussian(G_))
-
-    E, g = jax.value_and_grad(_loss)(G)
-    h_f = fermion_field(FermionGaussian(g))
-    V = fermions.imaginary_time_rhs(G, h_f)
-    K = h_f @ G - G @ h_f
-    slope = jnp.real(jnp.sum(g * V))
-    return E, V, K, slope
-
-
-def _paired_cayley_step(G: Array, K: Array, alpha: Array) -> Array:
-    return _apply_paired_cayley_generator(G, K, alpha)
 
 
 def fermion_cayley_bb(
@@ -529,10 +499,9 @@ def fermion_cayley_bb(
 ) -> Minimum:
     r"""Riemannian Barzilai–Borwein descent along connected Cayley geodesics on `FermionGaussian`.
 
-    Pure `jax.lax.while_loop` implementation usable eagerly, under
-    `jax.jit(..., static_argnames=("normal_only", "max_steps", "history"))`
-    (`max_steps` may also be traced), and under `jax.vmap` over batched
-    Hamiltonians and initial states.
+    Delegates its alternating BB1/BB2 + GLL non-monotone Armijo `jax.lax.while_loop`
+    to `riemannian_bb`. Usable eagerly, under `jax.jit` (or `fermion_cayley_bb_jit`),
+    and under `jax.vmap` over batched Hamiltonians and initial states.
 
     Strictly preserves purity $\Gamma_f^2 = \Gamma_f$, particle–hole symmetry, and fermion
     parity $(-1)^N$ (plus exact particle number when `normal_only=True`) at arbitrary step
@@ -541,9 +510,6 @@ def fermion_cayley_bb(
 
     Returns `Minimum(x=FermionGaussian, value=E, gradient=max|V|, steps, converged)`.
     """
-    if history < 1:
-        raise ValueError(f"history must be >= 1, got {history}.")
-
     is_real = (
         not jnp.iscomplexobj(init.Gamma_f)
         and not getattr(H, "complex_frame", False)
@@ -552,188 +518,235 @@ def fermion_cayley_bb(
     if normal_only:
         C0 = init.density_matrix
         X0 = C0 if is_real or jnp.iscomplexobj(C0) else C0.astype(jnp.result_type(C0, 1j))
+        xdtype = X0.dtype
+
+        def _energy_fn(C_mat: Array) -> Array:
+            return H.energy(FermionGaussian.from_density(C_mat))
+
+        def _tangent_and_slope(C_mat: Array) -> tuple[Array, Array]:
+            grad_mat = jax.grad(_energy_fn)(C_mat)
+            g = grad_mat.conj()
+            g = 0.5 * (g + g.conj().mT)
+            h = -g
+            K = h @ C_mat - C_mat @ h
+            K = 0.5 * (K - K.conj().mT)
+            V = K @ C_mat - C_mat @ K
+            slope = jnp.real(jnp.sum(grad_mat * V))
+            return V.astype(xdtype), slope
+
+        def _retract(C_mat: Array, V: Array, step: Array) -> Array:
+            K = V @ C_mat - C_mat @ V
+            K = 0.5 * (K - K.conj().mT)
+            return _normal_cayley_step(C_mat, K, step)
+
     else:
         G0 = init.Gamma_f
         X0 = G0 if is_real or jnp.iscomplexobj(G0) else G0.astype(jnp.result_type(G0, 1j))
+        xdtype = X0.dtype
 
-    xdtype = X0.dtype
-    rdtype = X0.real.dtype
-    tol_arr = jnp.asarray(tol, dtype=rdtype)
-    max_steps_arr = jnp.asarray(max_steps, dtype=jnp.int32)
-    alpha0_arr = jnp.asarray(alpha0, dtype=rdtype)
-    alpha_max_arr = jnp.asarray(alpha_max, dtype=rdtype)
-    alpha_min_arr = jnp.asarray(1.0e-5, dtype=rdtype)
-    zero_r = jnp.asarray(0.0, dtype=rdtype)
-    one_r = jnp.asarray(1.0, dtype=rdtype)
-    one_i = jnp.asarray(1, dtype=jnp.int32)
-    zero_i = jnp.asarray(0, dtype=jnp.int32)
+        def _energy_fn(G: Array) -> Array:
+            return H.energy(FermionGaussian(G))
 
-    def _eval(X_cand: Array) -> tuple[Array, Array, Array, Array]:
-        if normal_only:
-            En, Vn, Kn, sn = _normal_val_and_tangent(X_cand, H)
-        else:
-            En, Vn, Kn, sn = _paired_val_and_tangent(X_cand, H)
-        return (
-            jnp.asarray(En, dtype=rdtype),
-            jnp.asarray(Vn, dtype=xdtype),
-            jnp.asarray(Kn, dtype=xdtype),
-            jnp.asarray(sn, dtype=rdtype),
-        )
+        def _tangent_and_slope(G: Array) -> tuple[Array, Array]:
+            g = jax.grad(_energy_fn)(G)
+            h_f = fermion_field(FermionGaussian(g))
+            V = fermions.imaginary_time_rhs(G, h_f)
+            slope = jnp.real(jnp.sum(g * V))
+            return V.astype(xdtype), slope
 
-    def _step(X_cur: Array, K_cur: Array, a_val: Array) -> Array:
-        if normal_only:
-            return _normal_cayley_step(X_cur, K_cur, a_val)
-        return _paired_cayley_step(X_cur, K_cur, a_val)
+        def _retract(G: Array, V: Array, step: Array) -> Array:
+            return fermion_paired_cayley_retract(G, V, step)
 
-    def _try_step(X_cur: Array, K_cur: Array, a_val: Array):
-        Xn = _step(X_cur, K_cur, a_val)
-        En, Vn, Kn, sn = _eval(Xn)
-        return Xn, En, Vn, Kn, sn
-
-    E0, V0, K0, slope0 = _eval(X0)
-    e_hist0 = jnp.full((history,), E0, dtype=rdtype)
-
-    def outer_cond(carry):
-        _, _, V, _, _, _, _, _, _, _, step, active = carry
-        res = jnp.max(jnp.abs(V))
-        return active & (step < max_steps_arr) & (res > tol_arr) & jnp.isfinite(res)
-
-    def outer_body(carry):
-        X, E, V, K, slope, prev_X, prev_V, has_prev, e_hist, alpha, step, _ = carry
-
-        # Alternating BB1 / BB2 Barzilai–Borwein step size
-        S = X - prev_X
-        Y = prev_V - V
-        sy = jnp.asarray(jnp.real(jnp.sum(S.conj() * Y)), dtype=rdtype)
-        ss = jnp.asarray(jnp.real(jnp.sum(S.conj() * S)), dtype=rdtype)
-        yy = jnp.asarray(jnp.real(jnp.sum(Y.conj() * Y)), dtype=rdtype)
-        pos_sy = sy > 1.0e-18
-        safe_sy = jnp.where(pos_sy, sy, one_r)
-        bb1 = ss / safe_sy
-        bb2 = sy / jnp.maximum(yy, jnp.asarray(1.0e-30, dtype=rdtype))
-        bb_raw = jnp.where((step % 2) == 1, bb1, bb2)
-        bb_clipped = jnp.clip(bb_raw, alpha_min_arr, alpha_max_arr)
-        alpha_grow = jnp.minimum(
-            alpha * jnp.asarray(1.25, dtype=rdtype),
-            jnp.minimum(jnp.asarray(2.0, dtype=rdtype), alpha_max_arr),
-        )
-        alpha_bb = jnp.where(pos_sy, bb_clipped, alpha_grow)
-        alpha_try = jnp.where(has_prev, alpha_bb, alpha)
-
-        # Non-monotone GLL reference energy and safeguarded descent slope
-        ref_E = jnp.max(e_hist)
-        v_norm_sq = jnp.asarray(jnp.real(jnp.sum(V.conj() * V)), dtype=rdtype)
-        slope_v = jnp.where(slope > zero_r, -v_norm_sq, slope)
-
-        # Primary non-monotone Armijo backtracking (trial 0 + up to 24 halvings)
-        X1, E1, V1, K1, s1 = _try_step(X, K, alpha_try)
-        ok1 = jnp.isfinite(E1) & (
-            (E1 <= ref_E + jnp.asarray(1.0e-4, dtype=rdtype) * alpha_try * slope_v)
-            | (E1 < E)
-        )
-
-        def ls_cond(ls):
-            _, _, _, _, _, _, ok, tries = ls
-            return (~ok) & (tries < 24)
-
-        def ls_body(ls):
-            a_cur, _, _, _, _, _, _, tries = ls
-            a_next = a_cur * jnp.asarray(0.45, dtype=rdtype)
-            Xn, En, Vn, Kn, sn = _try_step(X, K, a_next)
-            ok_n = jnp.isfinite(En) & (
-                (En <= ref_E + jnp.asarray(1.0e-4, dtype=rdtype) * a_next * slope_v)
-                | (En < E)
-            )
-            return (a_next, Xn, En, Vn, Kn, sn, ok_n, tries + one_i)
-
-        a_acc, Xn, En, Vn, Kn, sn, ok_main, _ = jax.lax.while_loop(
-            ls_cond, ls_body, (alpha_try, X1, E1, V1, K1, s1, ok1, zero_i)
-        )
-
-        # Small-step fallback probe (skipped in 0 iterations whenever primary search succeeded)
-        def fb_cond(fb):
-            _, _, _, _, _, _, ok, tries = fb
-            return (~ok) & (tries < 12)
-
-        def fb_body(fb):
-            a_cur, _, _, _, _, _, _, tries = fb
-            Xn_f, En_f, Vn_f, Kn_f, sn_f = _try_step(X, K, a_cur)
-            ok_f = jnp.isfinite(En_f) & (En_f < E)
-            return (
-                a_cur * jnp.asarray(0.5, dtype=rdtype),
-                Xn_f,
-                En_f,
-                Vn_f,
-                Kn_f,
-                sn_f,
-                ok_f,
-                tries + one_i,
-            )
-
-        _, Xn, En, Vn, Kn, sn, ok_all, _ = jax.lax.while_loop(
-            fb_cond,
-            fb_body,
-            (
-                jnp.asarray(1.0e-4, dtype=rdtype),
-                Xn,
-                En,
-                Vn,
-                Kn,
-                sn,
-                ok_main,
-                zero_i,
-            ),
-        )
-
-        # Commit step if accepted; otherwise terminate cleanly at current iterate
-        e_hist_cand = jnp.concatenate([e_hist[1:], En[None]])
-        alpha_next_cand = jnp.where(
-            ok_main,
-            jnp.minimum(a_acc * jnp.asarray(1.25, dtype=rdtype), alpha_max_arr),
-            alpha_try,
-        )
-        return (
-            jnp.where(ok_all, Xn, X),
-            jnp.where(ok_all, En, E),
-            jnp.where(ok_all, Vn, V),
-            jnp.where(ok_all, Kn, K),
-            jnp.where(ok_all, sn, slope),
-            jnp.where(ok_all, X, prev_X),
-            jnp.where(ok_all, V, prev_V),
-            jnp.where(ok_all, jnp.asarray(True), has_prev),
-            jnp.where(ok_all, e_hist_cand, e_hist),
-            jnp.where(ok_all, alpha_next_cand, alpha),
-            jnp.where(ok_all, step + one_i, step),
-            ok_all,
-        )
-
-    init_carry = (
+    sol = riemannian_bb(
+        _energy_fn,
+        _tangent_and_slope,
+        _retract,
         X0,
-        E0,
-        V0,
-        K0,
-        slope0,
-        X0,
-        V0,
-        jnp.asarray(False),
-        e_hist0,
-        alpha0_arr,
-        zero_i,
-        jnp.asarray(True),
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        alpha_min=1.0e-5,
+        alpha_max=alpha_max,
+        history=history,
     )
-    X_out, E_out, V_out, _, _, _, _, _, _, _, step_out, _ = jax.lax.while_loop(
-        outer_cond, outer_body, init_carry
-    )
-    res = jnp.max(jnp.abs(V_out))
     state_out = (
-        FermionGaussian.from_density(X_out) if normal_only else FermionGaussian(X_out)
+        FermionGaussian.from_density(sol.x) if normal_only else FermionGaussian(sol.x)
     )
+    return sol._replace(x=state_out)
+
+
+@jax.jit(static_argnames=("normal_only", "history"))
+def fermion_cayley_bb_jit(
+    H,
+    init: FermionGaussian,
+    *,
+    normal_only: bool = False,
+    tol: float = 1.0e-8,
+    max_steps: int = 800,
+    alpha0: float = 0.25,
+    history: int = 8,
+    alpha_max: float = 12.0,
+) -> Minimum:
+    """Compiled `fermion_cayley_bb` entry point sharing one XLA executable cache across models."""
+    return fermion_cayley_bb(
+        H,
+        init,
+        normal_only=normal_only,
+        tol=tol,
+        max_steps=max_steps,
+        alpha0=alpha0,
+        history=history,
+        alpha_max=alpha_max,
+    )
+
+
+def riemannian_armijo(
+    obj_and_grad_fn,
+    step_dir_fn,
+    retract_fn,
+    x0,
+    *,
+    eval_obj_fn=None,
+    grad_norm_fn=None,
+    tol: float = 1.0e-7,
+    max_steps: int = 200,
+    dt: float = 0.25,
+    dt_max: float = 2.0,
+    dt_min: float = 1.0e-11,
+    dt_grow: float = 1.25,
+    dt_shrink: float = 0.5,
+    c1: float = 1.0e-4,
+    max_backtracks: int = 6,
+    adaptive: bool = True,
+) -> Minimum:
+    r"""Monotone adaptive-step Riemannian Armijo backtracking minimizer with tangent-step cap.
+
+    Pure `jax.lax.while_loop` implementation composable with `jax.jit` and `jax.vmap`.
+    At each outer iteration, computes `(tangent, max_dir, slope) = step_dir_fn(x, grads)`,
+    caps the initial trial step by $1 / \max(\text{max\_dir}, 10^{-12})$, and enforces
+    monotone finite decrease via `retract_fn(x, tangent, step)`:
+
+    - When `max_backtracks > 0`, runs an inner Armijo backtracking loop using
+      `eval_obj_fn` (or `obj_and_grad_fn(x)[0]` if `eval_obj_fn is None`) and calls
+      `obj_and_grad_fn` once on the accepted candidate.
+    - When `max_backtracks == 0`, evaluates `obj_and_grad_fn` once per outer step (zero
+      extra forward passes for analytic single-matvec manifolds) and halves `dt` on
+      rejection without terminating until `dt <= dt_min`.
+    """
+    obj0, grads0 = obj_and_grad_fn(x0)
+    rdtype = jnp.asarray(obj0).real.dtype
+    gn_fn = dynamics.max_abs if grad_norm_fn is None else grad_norm_fn
+    gn0 = jnp.asarray(gn_fn(grads0), dtype=rdtype)
+
+    tol_arr = jnp.asarray(tol, dtype=rdtype)
+    dt_init = jnp.asarray(dt, dtype=rdtype)
+    dt_max_arr = jnp.asarray(dt_max, dtype=rdtype)
+    dt_min_arr = jnp.asarray(dt_min, dtype=rdtype)
+    grow_arr = jnp.asarray(dt_grow, dtype=rdtype)
+    shrink_arr = jnp.asarray(dt_shrink, dtype=rdtype)
+    c1_arr = jnp.asarray(c1, dtype=rdtype)
+    zero_i = jnp.asarray(0, dtype=jnp.int32)
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+
+    def cond(carry):
+        _, _, _, gn, cur_dt, it, alive = carry
+        return alive & (it < max_steps) & (gn > tol_arr) & (cur_dt > dt_min_arr)
+
+    def accept_test(obj, obj_try, dt_try, slope):
+        if c1 > 0.0:
+            armijo = jnp.where(
+                -dt_try * slope > 1.0e-12 * (1.0 + jnp.abs(obj)),
+                obj_try <= obj + c1_arr * dt_try * slope,
+                obj_try <= obj,
+            )
+        else:
+            armijo = obj_try <= obj
+        return jnp.isfinite(obj_try) & armijo
+
+    if max_backtracks == 0:
+
+        def body(carry):
+            x, obj, grads, gn, cur_dt, it, _ = carry
+            tangent, max_dir, slope = step_dir_fn(x, grads)
+            dt_cap = jnp.where(max_dir > 1.0e-12, 1.0 / max_dir, cur_dt)
+            dt_eff = jnp.minimum(cur_dt, dt_cap)
+            x_try = retract_fn(x, tangent, dt_eff)
+            obj_try, grads_try = obj_and_grad_fn(x_try)
+            gn_try = jnp.asarray(gn_fn(grads_try), dtype=rdtype)
+            ok = accept_test(obj, obj_try, dt_eff, slope)
+            x_next = _tree_where(ok, x_try, x)
+            obj_next = jnp.where(ok, obj_try, obj)
+            grads_next = _tree_where(ok, grads_try, grads)
+            gn_next = jnp.where(ok, gn_try, gn)
+            if adaptive:
+                uncapped = dt_eff >= cur_dt - 1.0e-15
+                dt_grown = jnp.where(uncapped, jnp.minimum(cur_dt * grow_arr, dt_max_arr), cur_dt)
+                next_dt = jnp.where(ok, dt_grown, cur_dt * shrink_arr)
+            else:
+                next_dt = jnp.where(ok, dt_init, cur_dt * shrink_arr)
+            return (x_next, obj_next, grads_next, gn_next, next_dt, it + one_i, jnp.asarray(True))
+
+    else:
+        obj_only = (lambda x: obj_and_grad_fn(x)[0]) if eval_obj_fn is None else eval_obj_fn
+
+        def body(carry):
+            x, obj, grads, gn, cur_dt, it, _ = carry
+            tangent, max_dir, slope = step_dir_fn(x, grads)
+            dt_cap = jnp.where(max_dir > 1.0e-12, 1.0 / max_dir, cur_dt)
+            dt_start = jnp.minimum(cur_dt, dt_cap)
+
+            tr0 = retract_fn(x, tangent, dt_start)
+            obj_tr0 = obj_only(tr0)
+            ok0 = accept_test(obj, obj_tr0, dt_start, slope)
+
+            def bt_cond(bt_carry):
+                _, _, _, ok, bt_i = bt_carry
+                return (~ok) & (bt_i < max_backtracks)
+
+            def bt_body(bt_carry):
+                _, _, dt_try, _, bt_i = bt_carry
+                dt_next = shrink_arr * dt_try
+                tr = retract_fn(x, tangent, dt_next)
+                obj_tr = obj_only(tr)
+                return (tr, obj_tr, dt_next, accept_test(obj, obj_tr, dt_next, slope), bt_i + one_i)
+
+            tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
+                bt_cond, bt_body, (tr0, obj_tr0, dt_start, ok0, zero_i)
+            )
+
+            x_cand = _tree_where(ok_fin, tr_fin, x)
+            obj_new, grads_new = obj_and_grad_fn(x_cand)
+            gn_new = jnp.asarray(gn_fn(grads_new), dtype=rdtype)
+
+            if adaptive:
+                uncapped = dt_start >= cur_dt - 1.0e-15
+                dt_grown = jnp.where(
+                    (bt_cnt == 0) & uncapped,
+                    jnp.minimum(cur_dt * grow_arr, dt_max_arr),
+                    dt_acc,
+                )
+                next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
+            else:
+                next_dt = jnp.where(ok_fin, dt_init, shrink_arr * dt_acc)
+
+            return (
+                _tree_where(ok_fin, x_cand, x),
+                jnp.where(ok_fin, obj_new, obj),
+                _tree_where(ok_fin, grads_new, grads),
+                jnp.where(ok_fin, gn_new, gn),
+                next_dt,
+                it + one_i,
+                ok_fin,
+            )
+
+    init_carry = (x0, obj0, grads0, gn0, dt_init, zero_i, jnp.asarray(True))
+    x_fin, obj_fin, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(cond, body, init_carry)
     return Minimum(
-        x=state_out,
-        value=E_out,
-        gradient=res,
-        steps=step_out,
-        converged=res <= tol_arr,
+        x=x_fin,
+        value=obj_fin,
+        gradient=gn_fin,
+        steps=it_fin,
+        converged=gn_fin <= tol_arr,
     )
 
 

@@ -648,6 +648,18 @@ def pair_correlator_1d(
     return jnp.einsum("xk,kl,xl->x", phase.conj(), G, phase).real / float(N)
 
 
+@jax.jit
+def _sylvester_det_curve_1d(k_j: Array, X_j: Array, x_arr: Array) -> Array:
+    r"""Vectorized $O(N^3)$ Sylvester determinant $\det(X^{\mathsf{T}} e^{i K x} X^*)$ over `x_arr`."""
+
+    def one(x: Array) -> Array:
+        eikx = jnp.exp(1j * k_j * x)
+        M = X_j.T @ (eikx[:, None] * X_j.conj())
+        return jnp.linalg.det(M)
+
+    return jax.vmap(one)(x_arr)
+
+
 def momentum_distribution_1d(
     Gamma_or_X,
     k: Array,
@@ -678,21 +690,12 @@ def momentum_distribution_1d(
         n_quad = max(256, 2 * n_modes)
     xs = np.linspace(0.0, L, n_quad, endpoint=False)
 
-    # Vectorized O(N^3) Sylvester determinant over x_j via JAX vmap
+    # Vectorized O(N^3) Sylvester determinant over x_j via hoisted module-level JIT
     k_j = jnp.asarray(k_np)
     X_j = jnp.asarray(X_np, dtype=jnp.complex128)
     xs_j = jnp.asarray(xs)
 
-    @jax.jit
-    def det_curve(x_arr):
-        def one(x):
-            eikx = jnp.exp(1j * k_j * x)
-            M = X_j.T @ (eikx[:, None] * X_j.conj())
-            return jnp.linalg.det(M)
-
-        return jax.vmap(one)(x_arr)
-
-    char_fn = np.asarray(det_curve(xs_j))  # C(x) = <exp(i P_f x)>, strictly L-periodic!
+    char_fn = np.asarray(_sylvester_det_curve_1d(k_j, X_j, xs_j))  # C(x) = <exp(i P_f x)>, strictly L-periodic!
     # Evaluating on the exact shifted lab-frame grid k_m = Q + (2π/L) m avoids
     # Gibbs aliasing whenever Q is not an integer multiple of 2π/L:
     #   n_{k_m}(Q) = (1/M) ∑_j exp(i (k_m - Q) x_j) C(x_j) = ifft(C)[m] = <δ_{P_f, -2π m / L}>.

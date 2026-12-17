@@ -8,6 +8,7 @@ from .evolution import (
     StationaryPoint,
     evolve,
     relax_stationary,
+    sample_path_t,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "StationaryPoint",
     "evolve",
     "relax_stationary",
+    "sample_path_t",
 ]

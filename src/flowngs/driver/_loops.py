@@ -1,9 +1,16 @@
-"""Compiled autonomous evolution kernels, independent of the variational chart."""
+"""Compiled autonomous and non-autonomous evolution kernels, independent of the variational chart."""
 
 import jax
 import jax.numpy as jnp
 
-from ..dynamics import gl4_step, max_abs, midpoint_step, rk4_step
+from ..dynamics import (
+    gl4_step,
+    gl4_step_t,
+    max_abs,
+    midpoint_step,
+    rk4_step,
+    rk4_step_t,
+)
 
 _STEPPERS = {
     "rk4": rk4_step,
@@ -11,6 +18,12 @@ _STEPPERS = {
     "gl4": gl4_step,
 }
 _VALID_INTEGRATORS = tuple(_STEPPERS)
+
+_STEPPERS_T = {
+    "rk4": rk4_step_t,
+    "gl4": gl4_step_t,
+}
+_VALID_INTEGRATORS_T = tuple(_STEPPERS_T)
 
 
 def _validate_integrator(integrator: str) -> str:
@@ -21,13 +34,33 @@ def _validate_integrator(integrator: str) -> str:
     return integrator
 
 
+def _validate_integrator_t(integrator: str) -> str:
+    if integrator not in _STEPPERS_T:
+        raise ValueError(
+            f"Unknown non-autonomous integrator {integrator!r}; expected one of {_VALID_INTEGRATORS_T}."
+        )
+    return integrator
+
+
 def _needs_retraction(state) -> bool:
     return bool(getattr(state, "needs_retraction", hasattr(state, "retract")))
+
+
+def _resolve_retract_fn(state, retract_fn):
+    if retract_fn is not None:
+        return retract_fn
+    return (lambda x: x.retract()) if hasattr(state, "retract") else None
 
 
 def _step(rhs, state, dt, args, *, velocity=None, integrator: str = "rk4"):
     stepper = _STEPPERS[integrator]
     z = stepper(rhs, state, dt, *args, k1=velocity)
+    return z.retract() if _needs_retraction(z) else z
+
+
+def _step_t(rhs, state, t, dt, args, *, integrator: str = "rk4"):
+    stepper = _STEPPERS_T[integrator]
+    z = stepper(rhs, state, t, dt, *args)
     return z.retract() if _needs_retraction(z) else z
 
 
@@ -40,26 +73,101 @@ def _integrate(state, rhs, H, dt, n_iter, *args, integrator: str = "rk4"):
     )
 
 
-@jax.jit(static_argnames=("rhs", "observe", "count", "integrator"))
+@jax.jit(static_argnames=("rhs", "observe", "count", "integrator", "retract_every", "retract_fn"))
 def _sample_path(
-    state, rhs, H, dt, count, stride, observe, *args, integrator: str = "rk4"
+    state,
+    rhs,
+    H,
+    dt,
+    count,
+    stride,
+    observe,
+    *args,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
 ):
     # The first sample is at t=0. Only the current state and the values
     # returned by observe need to survive the scan, not all covariances.
-    def record(y, _):
+    ret_fn = _resolve_retract_fn(state, retract_fn)
+    use_periodic = retract_every > 0 and ret_fn is not None
+
+    def record(y, idx):
         y = _integrate(y, rhs, H, dt, stride, *args, integrator=integrator)
+        if use_periodic:
+            y = jax.lax.cond(((idx + 1) % retract_every) == 0, ret_fn, lambda x: x, y)
         return y, observe(y, H, state)
 
     first = observe(state, H, state)
-    last, samples = jax.lax.scan(record, state, length=count)
+    xs = jnp.arange(count, dtype=jnp.int32) if use_periodic else None
+    last, samples = jax.lax.scan(record, state, xs, length=count)
     series = jax.tree.map(
         lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, samples
     )
     return last, series
 
 
-@jax.jit(static_argnames=("rhs", "integrator"))
-def _stationary(state, rhs, H, dt, tol, max_steps, *args, integrator: str = "rk4"):
+@jax.jit(static_argnames=("rhs", "observe", "count", "integrator", "retract_every", "retract_fn"))
+def _sample_path_t(
+    state,
+    rhs,
+    H,
+    t0,
+    dt,
+    count,
+    stride,
+    observe,
+    *args,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
+):
+    """Compiled non-autonomous trajectory scan for `rhs(state, t, H, *args)`."""
+    ret_fn = _resolve_retract_fn(state, retract_fn)
+    use_periodic = retract_every > 0 and ret_fn is not None
+    rdtype = jnp.result_type(dt, t0)
+    dt_f = jnp.asarray(dt, dtype=rdtype)
+    t0_f = jnp.asarray(t0, dtype=rdtype)
+
+    def record(y, idx):
+        t_start = t0_f + idx * (stride * dt_f)
+        y = jax.lax.fori_loop(
+            0,
+            stride,
+            lambda i, cur: _step_t(
+                rhs, cur, t_start + i * dt_f, dt_f, (H, *args), integrator=integrator
+            ),
+            y,
+        )
+        if use_periodic:
+            y = jax.lax.cond(((idx + 1) % retract_every) == 0, ret_fn, lambda x: x, y)
+        t_end = t0_f + (idx + 1) * (stride * dt_f)
+        return y, observe(y, t_end, H, state)
+
+    first = observe(state, t0_f, H, state)
+    last, samples = jax.lax.scan(record, state, jnp.arange(count, dtype=jnp.int32))
+    series = jax.tree.map(
+        lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, samples
+    )
+    return last, series
+
+
+@jax.jit(static_argnames=("rhs", "integrator", "retract_every", "retract_fn"))
+def _stationary(
+    state,
+    rhs,
+    H,
+    dt,
+    tol,
+    max_steps,
+    *args,
+    integrator: str = "rk4",
+    retract_every: int = 0,
+    retract_fn=None,
+):
+    ret_fn = _resolve_retract_fn(state, retract_fn)
+    use_periodic = retract_every > 0 and ret_fn is not None
+
     def running(carry):
         _, i, v = carry
         return (i < max_steps) & (max_abs(v) > tol)
@@ -67,10 +175,15 @@ def _stationary(state, rhs, H, dt, tol, max_steps, *args, integrator: str = "rk4
     def advance(carry):
         y, i, v = carry
         y = _step(rhs, y, dt, (H, *args), velocity=v, integrator=integrator)
-        return y, i + 1, rhs(y, H, *args)
+        next_i = i + 1
+        if use_periodic:
+            y = jax.lax.cond((next_i % retract_every) == 0, ret_fn, lambda x: x, y)
+        return y, next_i, rhs(y, H, *args)
 
     init = (state, 0, rhs(state, H, *args))
     state, i, velocity = jax.lax.while_loop(running, advance, init)
+    if use_periodic:
+        state = ret_fn(state)
     return state, i, max_abs(velocity)
 
 
