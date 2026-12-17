@@ -141,15 +141,20 @@ class SpinSectorSpace:
         h_eff = t_diag if h_n is None else (t_diag + h_n)
 
         # Diagonal energy (D_dn, D_up) with ZERO (D_dn, D_up, N) allocations!
+        u_arr = jnp.asarray(U, dtype=h_eff.dtype)
+        if u_arr.ndim == 0:
+            u_vec = jnp.full((N,), u_arr, dtype=h_eff.dtype)
+        else:
+            u_vec = jnp.broadcast_to(u_arr, (N,))
         if V_nn is None:
             e_dn = self.occ_dn @ h_eff
             e_up = self.occ_up @ h_eff
-            diag = e_dn[:, None] + e_up[None, :] + U * (self.occ_dn @ self.occ_up.T)
+            diag = e_dn[:, None] + e_up[None, :] + (self.occ_dn * u_vec[None, :]) @ self.occ_up.T
         else:
             V_sym = 0.5 * (V_nn + V_nn.T)
             e_dn = self.occ_dn @ h_eff + 0.5 * jnp.sum((self.occ_dn @ V_sym) * self.occ_dn, axis=1)
             e_up = self.occ_up @ h_eff + 0.5 * jnp.sum((self.occ_up @ V_sym) * self.occ_up, axis=1)
-            cross_mat = V_sym + U * jnp.eye(N, dtype=V_sym.dtype)
+            cross_mat = V_sym + jnp.diag(u_vec.astype(V_sym.dtype))
             diag = e_dn[:, None] + e_up[None, :] + (self.occ_dn @ cross_mat @ self.occ_up.T)
         diag = diag + const_shift
 

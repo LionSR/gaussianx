@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 import math
-from typing import Callable
+from typing import Any, Callable
 
 import jax
 import jax.numpy as jnp
@@ -48,8 +48,16 @@ from jax import Array
 
 from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
 from ..lattice import PeriodicLattice
+from ..minimizers import lbfgs as _lbfgs
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.exact_sector import ExactKet, SpinSectorSpace, _spin_sector_basis, ngsed_effective_matvec
+from ..vqs.gaussian import BosonGaussian
+from ..vqs.matter_backend import (
+    EffectiveHubbardHamiltonian,
+    ExactMatterBackend,
+    MatterBackend,
+    MatterMoments,
+)
 
 
 def gaussian_peierls_pulse(
@@ -320,6 +328,89 @@ class HubbardHolsteinNGSED:
         return WeylLangFirsov(W_x, W_p), Delta_R, Gamma_b
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class HubbardHolsteinNGSState:
+    r"""Backend-agnostic momentum-space Hubbard–Holstein non-Gaussian state.
+
+    Sibling container to the pure-JAX PyTree `HubbardHolsteinNGSED` that holds an
+    arbitrary `MatterBackend` state (such as `ExactKet` or a `quimb` MPS) together
+    with the momentum-space polaron and Gaussian phonon parameters
+    $(u_{\mathbf{q}}, v_{\mathbf{q}}, \Gamma_{\mathbf{q}}, \Delta_{R,0})$.
+    """
+
+    matter_state: Any
+    u_q: Array  # (N,) real
+    v_q: Array  # (N,) real
+    Gamma_q: Array  # (N, 2, 2) real symmetric, det = 1
+    Delta_R0: Array  # (2,) real (x_0, p_0)
+    lattice: PeriodicLattice
+    n_dn: int
+    n_up: int
+
+    @property
+    def lam_q(self) -> Array:
+        r"""Polaron displacement amplitude $\lambda_{\mathbf{q}}$ ($u_{\mathbf{q}}$ when $v_{\mathbf{q}} = 0$)."""
+        r2 = self.u_q * self.u_q + self.v_q * self.v_q
+        nz = r2 > 0.0
+        safe_r2 = jnp.where(nz, r2, 1.0)
+        is_eq = jnp.all(self.v_q == 0.0)
+        return jnp.where(is_eq, self.u_q, jnp.where(nz, jnp.sqrt(safe_r2), 0.0))
+
+    @property
+    def phi_q(self) -> Array:
+        r"""Polaron rotating-frame phase $\varphi_{\mathbf{q}} = \operatorname{atan2}(v_{\mathbf{q}}, u_{\mathbf{q}})$."""
+        r2 = self.u_q * self.u_q + self.v_q * self.v_q
+        nz = r2 > 0.0
+        safe_u = jnp.where(nz, self.u_q, 1.0)
+        safe_v = jnp.where(nz, self.v_q, 0.0)
+        is_eq = jnp.all(self.v_q == 0.0)
+        return jnp.where(
+            is_eq,
+            jnp.zeros_like(self.u_q),
+            jnp.where(nz, jnp.arctan2(safe_v, safe_u), 0.0),
+        )
+
+    def to_real_space_weyl_and_boson(self) -> tuple[WeylLangFirsov, Array, Array]:
+        """Convert momentum-space parameters into real-space `(WeylLangFirsov, Delta_R, Gamma_b)`."""
+        N = self.lattice.n_sites
+        W_x = self.lattice.momentum_to_real_matrix(self.u_q)
+        W_p = self.lattice.momentum_to_real_matrix(self.v_q)
+        G_xx = self.lattice.momentum_to_real_matrix(self.Gamma_q[:, 0, 0])
+        G_xp = self.lattice.momentum_to_real_matrix(self.Gamma_q[:, 0, 1])
+        G_pp = self.lattice.momentum_to_real_matrix(self.Gamma_q[:, 1, 1])
+        Gamma_b = jnp.block([[G_xx, G_xp], [G_xp.T, G_pp]])
+        Delta_R = jnp.concatenate(
+            [jnp.full((N,), self.Delta_R0[0]), jnp.full((N,), self.Delta_R0[1])]
+        )
+        return WeylLangFirsov(W_x, W_p), Delta_R, Gamma_b
+
+    def to_ngsed(self) -> HubbardHolsteinNGSED:
+        """Convert to a pure-JAX `HubbardHolsteinNGSED` when `matter_state` is an `ExactKet`."""
+        if not isinstance(self.matter_state, ExactKet):
+            raise TypeError(
+                f"to_ngsed requires matter_state to be ExactKet, got {type(self.matter_state).__name__}."
+            )
+        return HubbardHolsteinNGSED.from_cartesian(
+            self.matter_state, self.u_q, self.v_q, self.Gamma_q, self.Delta_R0
+        )
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class RealSpaceNGSState:
+    r"""General real-space non-Gaussian state (`WeylLangFirsov` + `BosonGaussian` + matter state).
+
+    Targets inhomogeneous open-boundary 1D chains and 2D cylinders (`arXiv:2607.08176`)
+    where polaron dressing $W_x$ and phonon squeezing $\Gamma_b$ vary across sites.
+    """
+
+    matter_state: Any
+    weyl: WeylLangFirsov
+    bosons: BosonGaussian
+    moments: MatterMoments
+    energy: float
+    history: tuple[float, ...]
+
+
 def _retract_gamma_q(lattice: PeriodicLattice, Gamma_q: Array) -> Array:
     r"""Project each $2\times 2$ phonon covariance onto real symmetric, inversion-even, $\det \Gamma_{\mathbf{q}} = 1$."""
     G = 0.5 * (Gamma_q + jnp.swapaxes(Gamma_q, -1, -2))
@@ -489,6 +580,24 @@ def build_weyl_effective_matvec(
     )
     zpe = 0.5 * N * omega
     return lambda psi: raw_mv(psi) - zpe * psi
+
+
+def _directed_bond_kinetic_from_rdm(
+    lattice: PeriodicLattice,
+    one_rdm: Array,
+    A_vec: Array | None = None,
+) -> Array:
+    r"""Return real directed bond kinetic energies $K_{\mathbf{d}}$ from spin-summed 1-RDM $\rho_{ij} = \sum_\sigma \langle c_{i\sigma}^\dagger c_{j\sigma} \rangle$."""
+    pf = lattice.peierls_factors(A_vec)
+    if lattice.is_dimer:
+        return jnp.array([2.0 * jnp.real(pf[0] * one_rdm[1, 0])], dtype=jnp.float64)
+    N = lattice.n_sites
+    src = jnp.arange(N, dtype=jnp.int32)
+    vals = []
+    for d_idx in range(lattice.bond_dirs.shape[0]):
+        dst = jnp.asarray(lattice.neighbors[:, d_idx], dtype=jnp.int32)
+        vals.append(jnp.real(pf[d_idx] * jnp.sum(one_rdm[dst, src])))
+    return jnp.stack(vals)
 
 
 def _directed_bond_kinetic(
@@ -866,6 +975,99 @@ def _solve_ngsed_single_branch(
     return state, history
 
 
+def _solve_ngsed_backend_single_branch(
+    lattice: PeriodicLattice,
+    backend: MatterBackend,
+    *,
+    n_dn: int,
+    n_up: int,
+    U: float,
+    omega: float,
+    g: float,
+    t: float,
+    A_vec: Array | None,
+    lam_init: Array,
+    s_init: Array,
+    matter_init: Any,
+    max_iter: int,
+    tol: float,
+) -> tuple[HubbardHolsteinNGSState, list[float]]:
+    r"""Alternating `MatterBackend.solve_ground` $\leftrightarrow$ exact equilibrium phonon solver."""
+    N = lattice.n_sites
+    q0 = lattice.q_idx_zero
+    lam_lf = g / omega if omega > 0 else 0.0
+    lam_q = lattice.symmetrize_q(lam_init.at[q0].set(lam_lf))
+    s_q = lattice.symmetrize_q(s_init.at[q0].set(1.0))
+    Gamma_q = jnp.zeros((N, 2, 2), dtype=jnp.float64)
+    Gamma_q = Gamma_q.at[:, 0, 0].set(1.0 / s_q).at[:, 1, 1].set(s_q)
+    Delta_R0 = jnp.zeros((2,), dtype=jnp.float64)
+    v_zero = jnp.zeros((N,), dtype=jnp.float64)
+
+    matter_state = matter_init
+    history: list[float] = []
+    prev_e = float("inf")
+    matter_tol = min(tol, 1e-10)
+
+    for it in range(max_iter):
+        params = effective_hamiltonian_params(
+            lattice, lam_q, v_zero, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t
+        )
+        H_eff = EffectiveHubbardHamiltonian.from_ngsed_params(
+            lattice, params, U=U, A_vec=A_vec
+        )
+        matter_state, mom = backend.solve_ground(
+            H_eff, tol=matter_tol, init_state=matter_state
+        )
+        e_val = float(mom.energy)
+        history.append(e_val)
+
+        if abs(g) < 1e-15:
+            break
+
+        K_dirs = _directed_bond_kinetic_from_rdm(lattice, mom.one_rdm, A_vec=A_vec)
+        N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(mom.density_density))
+        lam_new, s_new, Gamma_new = _optimize_phonons_equilibrium(
+            lattice, K_dirs, N_q, lam_q, s_q, omega=omega, g=g, t=t, max_inner=100, tol=1e-14
+        )
+
+        d_lam = float(jnp.max(jnp.abs(lam_new - lam_q)))
+        d_s = float(jnp.max(jnp.abs(s_new - s_q)))
+        d_e = abs(e_val - prev_e)
+
+        lam_q, s_q, Gamma_q = lam_new, s_new, Gamma_new
+        prev_e = e_val
+
+        if it >= 1 and d_e < tol and d_lam < 1e-9 and d_s < 1e-9:
+            params_f = effective_hamiltonian_params(
+                lattice, lam_q, v_zero, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t
+            )
+            H_eff_f = EffectiveHubbardHamiltonian.from_ngsed_params(
+                lattice, params_f, U=U, A_vec=A_vec
+            )
+            matter_state, mom_f = backend.solve_ground(
+                H_eff_f, tol=matter_tol, init_state=matter_state
+            )
+            K_f = _directed_bond_kinetic_from_rdm(lattice, mom_f.one_rdm, A_vec=A_vec)
+            N_f = lattice.symmetrize_q(lattice.real_to_momentum_corr(mom_f.density_density))
+            lam_q, s_q, Gamma_q = _optimize_phonons_equilibrium(
+                lattice, K_f, N_f, lam_q, s_q, omega=omega, g=g, t=t, max_inner=100, tol=1e-14
+            )
+            history[-1] = float(mom_f.energy)
+            break
+
+    state = HubbardHolsteinNGSState(
+        matter_state=matter_state,
+        u_q=lam_q,
+        v_q=v_zero,
+        Gamma_q=Gamma_q,
+        Delta_R0=Delta_R0,
+        lattice=lattice,
+        n_dn=n_dn,
+        n_up=n_up,
+    )
+    return state, history
+
+
 def solve_ngsed_ground(
     lattice: PeriodicLattice,
     n_up: int,
@@ -879,21 +1081,126 @@ def solve_ngsed_ground(
     max_iter: int = 120,
     tol: float = 1e-11,
     lanczos_m: int = 38,
-    init_state: HubbardHolsteinNGSED | None = None,
+    init_state: HubbardHolsteinNGSED | HubbardHolsteinNGSState | None = None,
     init_lam_frac: float | None = None,
     multi_start: bool = True,
     seed: int = 42,
     return_history: bool = False,
+    backend: MatterBackend | None = None,
 ):
-    """Solve equilibrium Hubbard–Holstein NGSED ground state (1910.01792 Eqs. 11–22).
+    r"""Solve equilibrium Hubbard–Holstein NGSED / NGSMPS ground state (`1910.01792` Eqs. 11–22).
 
-    Uses alternating two-pass Lanczos electronic minimization and exact monotone
-    momentum-space phonon relaxation. Optional `A_vec` applies a static Peierls
-    boundary twist (e.g. closed-shell anti-periodic boundary conditions).
-    When `multi_start=True` (default) and no explicit `init_state` / `init_lam_frac`
-    is supplied, checks both weak-polaron (AFM/metallic) and full-Lang–Firsov
-    (CDW/bipolaron) basins and returns the strictly lower-energy variational ground state.
+    When `backend is None` (default), runs the pure-JAX JIT two-pass Lanczos
+    path and returns `HubbardHolsteinNGSED`. When a `MatterBackend` is provided
+    (e.g. `ExactMatterBackend` or `flowngs.tn.QuimbMPSBackend`), alternates
+    `backend.solve_ground(H_eff)` with FlowNGS's monotone phonon optimizer and
+    returns `HubbardHolsteinNGSState`.
     """
+    if backend is not None:
+        N = lattice.n_sites
+        lam_lf = g / omega if omega > 0 else 0.0
+        if abs(g) < 1e-15:
+            lam_q = jnp.zeros((N,), dtype=jnp.float64)
+            s_q = jnp.ones((N,), dtype=jnp.float64)
+            m_init = None
+            if isinstance(init_state, HubbardHolsteinNGSState):
+                m_init = init_state.matter_state
+            elif isinstance(init_state, HubbardHolsteinNGSED):
+                m_init = init_state.psi_e
+            st, hist = _solve_ngsed_backend_single_branch(
+                lattice,
+                backend,
+                n_dn=n_dn,
+                n_up=n_up,
+                U=U,
+                omega=omega,
+                g=0.0,
+                t=t,
+                A_vec=A_vec,
+                lam_init=lam_q,
+                s_init=s_q,
+                matter_init=m_init,
+                max_iter=2,
+                tol=tol,
+            )
+            return (st, hist) if return_history else st
+
+        if init_state is not None:
+            s0 = jnp.clip(init_state.Gamma_q[:, 1, 1], 1e-4, 1.0)
+            m_init = (
+                init_state.matter_state
+                if isinstance(init_state, HubbardHolsteinNGSState)
+                else init_state.psi_e
+            )
+            st, hist = _solve_ngsed_backend_single_branch(
+                lattice,
+                backend,
+                n_dn=n_dn,
+                n_up=n_up,
+                U=U,
+                omega=omega,
+                g=g,
+                t=t,
+                A_vec=A_vec,
+                lam_init=init_state.u_q,
+                s_init=s0,
+                matter_init=m_init,
+                max_iter=max_iter,
+                tol=tol,
+            )
+            return (st, hist) if return_history else st
+
+        if init_lam_frac is not None or not multi_start:
+            frac = 0.5 if init_lam_frac is None else float(init_lam_frac)
+            lam0 = jnp.full((N,), frac * lam_lf, dtype=jnp.float64)
+            s0 = jnp.ones((N,), dtype=jnp.float64)
+            st, hist = _solve_ngsed_backend_single_branch(
+                lattice,
+                backend,
+                n_dn=n_dn,
+                n_up=n_up,
+                U=U,
+                omega=omega,
+                g=g,
+                t=t,
+                A_vec=A_vec,
+                lam_init=lam0,
+                s_init=s0,
+                matter_init=None,
+                max_iter=max_iter,
+                tol=tol,
+            )
+            return (st, hist) if return_history else st
+
+        best_st: HubbardHolsteinNGSState | None = None
+        best_hist: list[float] = []
+        best_e = float("inf")
+        for frac in (0.05, 0.95):
+            lam0 = jnp.full((N,), frac * lam_lf, dtype=jnp.float64)
+            s0 = jnp.ones((N,), dtype=jnp.float64)
+            st_b, hist_b = _solve_ngsed_backend_single_branch(
+                lattice,
+                backend,
+                n_dn=n_dn,
+                n_up=n_up,
+                U=U,
+                omega=omega,
+                g=g,
+                t=t,
+                A_vec=A_vec,
+                lam_init=lam0,
+                s_init=s0,
+                matter_init=None,
+                max_iter=max_iter,
+                tol=tol,
+            )
+            if hist_b[-1] < best_e:
+                best_e = hist_b[-1]
+                best_st = st_b
+                best_hist = hist_b
+        assert best_st is not None
+        return (best_st, best_hist) if return_history else best_st
+
     ops = _get_sector_ops(lattice, n_dn, n_up)
     N = lattice.n_sites
     rng = np.random.default_rng(seed)
@@ -1182,9 +1489,431 @@ def _td_ngsed_rhs(
     return du_q, dv_q, dGamma_q, dDelta_R0, params_rot
 
 
+@lru_cache(maxsize=32)
+def _get_boson_wlf_rhs_kernel(lattice: PeriodicLattice, n_dn: int, n_up: int):
+    """Compile and cache pure-JAX Kählerized TD-NGSED boson/WLF RHS from `MatterMoments`."""
+    N = lattice.n_sites
+    q0 = lattice.q_idx_zero
+    omc = lattice.one_minus_cos_qd
+    n_bar = (n_dn + n_up) / N
+    q_idx = jnp.arange(N)
+
+    @jax.jit
+    def kernel(one_rdm, density_density, dC_ij, u_q, v_q, Gamma_q, Delta_R0, U, omega, g, t_hop, A_vec):
+        wgw = _w_gamma_w(u_q, v_q, Gamma_q)
+        t_dirs = t_hop * jnp.exp(-(omc @ wgw) / N)
+
+        K_dirs = _directed_bond_kinetic_from_rdm(lattice, one_rdm, A_vec=A_vec)
+        N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(density_density))
+        N_q_safe = jnp.maximum(N_q, 1e-12)
+        dN_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(dC_ij))
+
+        alpha_q = lattice.symmetrize_q((4.0 / N) * ((t_dirs * K_dirs) @ omc))
+
+        w0, w1 = v_q, -u_q
+        h00 = omega + alpha_q * w0 * w0
+        h01 = alpha_q * w0 * w1
+        h11 = omega + alpha_q * w1 * w1
+        G00, G01, G11 = Gamma_q[:, 0, 0], Gamma_q[:, 0, 1], Gamma_q[:, 1, 1]
+        M00 = h01 * G00 + h11 * G01
+        M01 = h01 * G01 + h11 * G11
+        M10 = -h00 * G00 - h01 * G01
+        M11 = -h00 * G01 - h01 * G11
+        dGamma_q = jnp.zeros_like(Gamma_q)
+        dGamma_q = (
+            dGamma_q.at[:, 0, 0]
+            .set(2.0 * M00)
+            .at[:, 0, 1]
+            .set(M01 + M10)
+            .at[:, 1, 0]
+            .set(M01 + M10)
+            .at[:, 1, 1]
+            .set(2.0 * M11)
+        )
+        dGamma_q = lattice.symmetrize_q(dGamma_q)
+
+        du_q = (
+            omega * v_q
+            + (alpha_q / (4.0 * N_q_safe)) * (G00 * v_q - G01 * u_q)
+            - (dN_q / (2.0 * N_q_safe)) * u_q
+        )
+        dv_q = (
+            g
+            - omega * u_q
+            - (alpha_q / (4.0 * N_q_safe)) * (G11 * u_q - G01 * v_q)
+            - (dN_q / (2.0 * N_q_safe)) * v_q
+        )
+        active = (q_idx != q0) & (N_q > 1e-12)
+        du_q = lattice.symmetrize_q(jnp.where(active, du_q, 0.0))
+        dv_q = lattice.symmetrize_q(jnp.where(active, dv_q, 0.0))
+
+        x0, p0 = Delta_R0[0], Delta_R0[1]
+        dx0 = omega * (p0 - 2.0 * n_bar * v_q[q0])
+        dp0 = -omega * (x0 - 2.0 * n_bar * u_q[q0]) - 2.0 * g * n_bar
+        dDelta_R0 = jnp.array([dx0, dp0], dtype=jnp.float64)
+
+        params_rot = effective_hamiltonian_params(
+            lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t_hop, du_q=du_q, dv_q=dv_q
+        )
+        h_conn_shift = p0 * du_q[q0] - x0 * dv_q[q0]
+        t_mat = lattice.hopping_matrix(params_rot["t_dirs"], A_vec=A_vec)
+        V_nn = 0.5 * (params_rot["V_nn"] + params_rot["V_nn"].T)
+        h_n = params_rot["h_n"] + h_conn_shift
+        E_const = params_rot["E_const"]
+        return du_q, dv_q, dGamma_q, dDelta_R0, t_mat, h_n, V_nn, E_const
+
+    return kernel
+
+
+def _boson_wlf_rhs_from_moments(
+    lattice: PeriodicLattice,
+    n_dn: int,
+    n_up: int,
+    mom: MatterMoments,
+    dC_ij: Array,
+    u_q: Array,
+    v_q: Array,
+    Gamma_q: Array,
+    Delta_R0: Array,
+    *,
+    U: float,
+    omega: float,
+    g: float,
+    t_hop: float,
+    A_vec: Array | None,
+) -> tuple[Array, Array, Array, Array, EffectiveHubbardHamiltonian]:
+    r"""Evaluate exact Kählerized TD-NGSED boson/WLF derivatives and rotating-frame `EffectiveHubbardHamiltonian` from `MatterMoments`."""
+    kernel = _get_boson_wlf_rhs_kernel(lattice, n_dn, n_up)
+    A_j = (
+        jnp.zeros((lattice.dim,), dtype=jnp.float64)
+        if A_vec is None
+        else jnp.asarray(A_vec, dtype=jnp.float64)
+    )
+    U_j = jnp.asarray(U, dtype=jnp.float64)
+    du_q, dv_q, dGamma_q, dDelta_R0, t_mat, h_n, V_nn, E_const = kernel(
+        jnp.asarray(mom.one_rdm, dtype=jnp.complex128),
+        jnp.asarray(mom.density_density, dtype=jnp.float64),
+        jnp.asarray(dC_ij, dtype=jnp.float64),
+        u_q,
+        v_q,
+        Gamma_q,
+        Delta_R0,
+        U_j,
+        jnp.asarray(omega, dtype=jnp.float64),
+        jnp.asarray(g, dtype=jnp.float64),
+        jnp.asarray(t_hop, dtype=jnp.float64),
+        A_j,
+    )
+    H_rot = EffectiveHubbardHamiltonian(
+        t_mat=t_mat,
+        U=U_j,
+        h_n=h_n,
+        V_nn=V_nn,
+        const_shift=E_const,
+        peierls_omega=None,
+    )
+    return du_q, dv_q, dGamma_q, dDelta_R0, H_rot
+
+
+def _combine_effective_hamiltonians(
+    w1: float,
+    H1: EffectiveHubbardHamiltonian,
+    w2: float,
+    H2: EffectiveHubbardHamiltonian,
+) -> EffectiveHubbardHamiltonian:
+    """Form linear combination `w1 * H1 + w2 * H2` for CF4 Magnus stages."""
+    return EffectiveHubbardHamiltonian(
+        t_mat=w1 * H1.t_mat + w2 * H2.t_mat,
+        U=w1 * H1.U + w2 * H2.U,
+        h_n=w1 * H1.h_n + w2 * H2.h_n,
+        V_nn=w1 * H1.V_nn + w2 * H2.V_nn,
+        const_shift=w1 * H1.const_shift + w2 * H2.const_shift,
+        peierls_omega=None,
+    )
+
+
+def _evolve_td_ngsed_backend(
+    lattice: PeriodicLattice,
+    state0: HubbardHolsteinNGSState | HubbardHolsteinNGSED,
+    backend: MatterBackend,
+    *,
+    U: float,
+    omega: float,
+    g: float,
+    A_fn: Callable[[Array | float], Array] | None,
+    t: float,
+    t0: float,
+    dt: float,
+    n_steps: int,
+    observe: Callable[[Array, HubbardHolsteinNGSState], object] | None,
+    stride: int,
+    integrator: str,
+    gl4_iters: int,
+):
+    r"""Backend-agnostic real-time TD-NGSED / TD-NGSMPS propagator (`strang` or `krylov` CF4-GL4)."""
+    N = lattice.n_sites
+    if isinstance(state0, HubbardHolsteinNGSState):
+        m_cur = state0.matter_state
+        n_dn, n_up = state0.n_dn, state0.n_up
+    else:
+        m_cur = state0.psi_e
+        n_dn, n_up = state0.psi_e.space.n_dn, state0.psi_e.space.n_up
+
+    u_cur = jnp.asarray(state0.u_q, dtype=jnp.float64)
+    v_cur = jnp.asarray(state0.v_q, dtype=jnp.float64)
+    G_cur = jnp.asarray(state0.Gamma_q, dtype=jnp.float64)
+    R_cur = jnp.asarray(state0.Delta_R0, dtype=jnp.float64)
+
+    if A_fn is None:
+        def A_eval(_t):
+            return jnp.zeros((lattice.dim,), dtype=jnp.float64)
+    else:
+        A_eval = A_fn
+
+    def _pack(m_st, u_q, v_q, Gamma_q, Delta_R0) -> HubbardHolsteinNGSState:
+        return HubbardHolsteinNGSState(
+            matter_state=m_st,
+            u_q=u_q,
+            v_q=v_q,
+            Gamma_q=Gamma_q,
+            Delta_R0=Delta_R0,
+            lattice=lattice,
+            n_dn=n_dn,
+            n_up=n_up,
+        )
+
+    def _hop_ham(u_q, v_q, Gamma_q, A_vec) -> EffectiveHubbardHamiltonian:
+        wgw = _w_gamma_w(u_q, v_q, Gamma_q)
+        t_dirs = jnp.asarray(t, dtype=jnp.float64) * jnp.exp(
+            -(lattice.one_minus_cos_qd @ wgw) / N
+        )
+        t_mat = lattice.hopping_matrix(t_dirs, A_vec=A_vec)
+        return EffectiveHubbardHamiltonian(
+            t_mat=t_mat,
+            U=jnp.asarray(0.0, dtype=jnp.float64),
+            h_n=jnp.zeros((N,), dtype=jnp.float64),
+            V_nn=jnp.zeros((N, N), dtype=jnp.float64),
+            const_shift=jnp.asarray(0.0, dtype=jnp.float64),
+            peierls_omega=None,
+        )
+
+    def _eval_rhs(m_st, mom, u_q, v_q, Gamma_q, Delta_R0, A_vec):
+        dC_ij = backend.density_density_time_derivative(
+            m_st, _hop_ham(u_q, v_q, Gamma_q, A_vec)
+        )
+        return _boson_wlf_rhs_from_moments(
+            lattice,
+            n_dn,
+            n_up,
+            mom,
+            dC_ij,
+            u_q,
+            v_q,
+            Gamma_q,
+            Delta_R0,
+            U=U,
+            omega=omega,
+            g=g,
+            t_hop=t,
+            A_vec=A_vec,
+        )
+
+    s3_6 = math.sqrt(3.0) / 6.0
+    c1 = 0.5 - s3_6
+    c2 = 0.5 + s3_6
+    a11 = 0.25
+    a12 = 0.25 - s3_6
+    a21 = 0.25 + s3_6
+    a22 = 0.25
+
+    def _boson_gl4_half_step(m_st, mom, u_in, v_in, G_in, R_in, t_start, h_dt):
+        """Symplectic 2-stage GL4 update of `(u_q, v_q, Gamma_q, Delta_R0)` at fixed matter state."""
+        t1 = t_start + c1 * h_dt
+        t2 = t_start + c2 * h_dt
+        A0, A1, A2 = A_eval(t_start), A_eval(t1), A_eval(t2)
+
+        # Compute dC_ij at t1 and t2 via hopping reference (exact for frozen m_st!)
+        # Note: for isotropic lattices dC_ij scales linearly with t_dirs; evaluating
+        # directly at the stage parameters keeps it exact for anisotropic/driven lattices too.
+        du0, dv0, dG0, dR0, _ = _eval_rhs(m_st, mom, u_in, v_in, G_in, R_in, A0)
+        u1 = u_in + c1 * h_dt * du0
+        v1 = v_in + c1 * h_dt * dv0
+        G1 = G_in + c1 * h_dt * dG0
+        R1 = R_in + c1 * h_dt * dR0
+        u2 = u_in + c2 * h_dt * du0
+        v2 = v_in + c2 * h_dt * dv0
+        G2 = G_in + c2 * h_dt * dG0
+        R2 = R_in + c2 * h_dt * dR0
+
+        # Evaluate dC_ij once per stage using midpoint hopping (rescaled only by t_dirs)
+        dC1_ref = backend.density_density_time_derivative(
+            m_st, _hop_ham(u1, v1, G1, A1)
+        )
+        dC2_ref = backend.density_density_time_derivative(
+            m_st, _hop_ham(u2, v2, G2, A2)
+        )
+        t_ref1 = jnp.asarray(t, dtype=jnp.float64) * jnp.exp(
+            -(lattice.one_minus_cos_qd @ _w_gamma_w(u1, v1, G1)) / N
+        )
+        t_ref2 = jnp.asarray(t, dtype=jnp.float64) * jnp.exp(
+            -(lattice.one_minus_cos_qd @ _w_gamma_w(u2, v2, G2)) / N
+        )
+
+        def stage_rhs(u_s, v_s, G_s, R_s, A_s, dC_ref, t_ref):
+            t_s = jnp.asarray(t, dtype=jnp.float64) * jnp.exp(
+                -(lattice.one_minus_cos_qd @ _w_gamma_w(u_s, v_s, G_s)) / N
+            )
+            scale = jnp.mean(t_s / jnp.where(jnp.abs(t_ref) > 1e-15, t_ref, 1.0))
+            return _boson_wlf_rhs_from_moments(
+                lattice,
+                n_dn,
+                n_up,
+                mom,
+                scale * dC_ref,
+                u_s,
+                v_s,
+                G_s,
+                R_s,
+                U=U,
+                omega=omega,
+                g=g,
+                t_hop=t,
+                A_vec=A_s,
+            )
+
+        n_inner = max(gl4_iters, 4)
+        for _ in range(n_inner):
+            du1, dv1, dG1, dR1, _ = stage_rhs(u1, v1, G1, R1, A1, dC1_ref, t_ref1)
+            du2, dv2, dG2, dR2, _ = stage_rhs(u2, v2, G2, R2, A2, dC2_ref, t_ref2)
+            u1 = u_in + h_dt * (a11 * du1 + a12 * du2)
+            v1 = v_in + h_dt * (a11 * dv1 + a12 * dv2)
+            G1 = G_in + h_dt * (a11 * dG1 + a12 * dG2)
+            R1 = R_in + h_dt * (a11 * dR1 + a12 * dR2)
+            u2 = u_in + h_dt * (a21 * du1 + a22 * du2)
+            v2 = v_in + h_dt * (a21 * dv1 + a22 * dv2)
+            G2 = G_in + h_dt * (a21 * dG1 + a22 * dG2)
+            R2 = R_in + h_dt * (a21 * dR1 + a22 * dR2)
+
+        du1, dv1, dG1, dR1, _ = stage_rhs(u1, v1, G1, R1, A1, dC1_ref, t_ref1)
+        du2, dv2, dG2, dR2, _ = stage_rhs(u2, v2, G2, R2, A2, dC2_ref, t_ref2)
+        u_out = lattice.symmetrize_q(u_in + 0.5 * h_dt * (du1 + du2))
+        v_out = lattice.symmetrize_q(v_in + 0.5 * h_dt * (dv1 + dv2))
+        G_out = _retract_gamma_q(lattice, G_in + 0.5 * h_dt * (dG1 + dG2))
+        R_out = R_in + 0.5 * h_dt * (dR1 + dR2)
+        return u_out, v_out, G_out, R_out
+
+    st_init = _pack(m_cur, u_cur, v_cur, G_cur, R_cur)
+    times_list = [float(t0)]
+    obs_list = (
+        [observe(jnp.asarray(t0, dtype=jnp.float64), st_init)]
+        if observe is not None
+        else []
+    )
+    mom_cur = backend.moments(m_cur)
+
+    for step_idx in range(n_steps):
+        t_n = t0 + step_idx * dt
+        if integrator == "strang":
+            # Symmetric Strang splitting: B(dt/2) -> M(dt) -> B(dt/2)
+            t_mid = t_n + 0.5 * dt
+            A_mid = A_eval(t_mid)
+
+            # 1. Boson/WLF half-step dt/2 at fixed m_n
+            u_mid, v_mid, G_mid, R_mid = _boson_gl4_half_step(
+                m_cur, mom_cur, u_cur, v_cur, G_cur, R_cur, t_n, 0.5 * dt
+            )
+
+            # 2. Midpoint-corrected matter step dt via backend.step_real_time
+            _, _, _, _, H_rot_pred = _eval_rhs(
+                m_cur, mom_cur, u_mid, v_mid, G_mid, R_mid, A_mid
+            )
+            m_half, mom_half = backend.step_real_time(m_cur, H_rot_pred, 0.5 * dt)
+            _, _, _, _, H_rot_mid = _eval_rhs(
+                m_half, mom_half, u_mid, v_mid, G_mid, R_mid, A_mid
+            )
+            m_cur, mom_cur = backend.step_real_time(m_cur, H_rot_mid, dt)
+
+            # 3. Boson/WLF half-step dt/2 at updated m_{n+1}
+            u_cur, v_cur, G_cur, R_cur = _boson_gl4_half_step(
+                m_cur, mom_cur, u_mid, v_mid, G_mid, R_mid, t_mid, 0.5 * dt
+            )
+        else:
+            # 2-stage 4th-order CF4-GL4 through MatterBackend.step_real_time
+            t1 = t_n + c1 * dt
+            t2 = t_n + c2 * dt
+            A0, A1, A2 = A_eval(t_n), A_eval(t1), A_eval(t2)
+
+            du0, dv0, dG0, dR0, H0 = _eval_rhs(
+                m_cur, mom_cur, u_cur, v_cur, G_cur, R_cur, A0
+            )
+            u1 = u_cur + c1 * dt * du0
+            v1 = v_cur + c1 * dt * dv0
+            G1 = G_cur + c1 * dt * dG0
+            R1 = R_cur + c1 * dt * dR0
+            u2 = u_cur + c2 * dt * du0
+            v2 = v_cur + c2 * dt * dv0
+            G2 = G_cur + c2 * dt * dG0
+            R2 = R_cur + c2 * dt * dR0
+            m1, mom1 = backend.step_real_time(m_cur, H0, c1 * dt)
+            m2, mom2 = backend.step_real_time(m_cur, H0, c2 * dt)
+
+            for _ in range(2):
+                du1, dv1, dG1, dR1, H1 = _eval_rhs(m1, mom1, u1, v1, G1, R1, A1)
+                du2, dv2, dG2, dR2, H2 = _eval_rhs(m2, mom2, u2, v2, G2, R2, A2)
+                u1 = u_cur + dt * (a11 * du1 + a12 * du2)
+                v1 = v_cur + dt * (a11 * dv1 + a12 * dv2)
+                G1 = G_cur + dt * (a11 * dG1 + a12 * dG2)
+                R1 = R_cur + dt * (a11 * dR1 + a12 * dR2)
+                u2 = u_cur + dt * (a21 * du1 + a22 * du2)
+                v2 = v_cur + dt * (a21 * dv1 + a22 * dv2)
+                G2 = G_cur + dt * (a21 * dG1 + a22 * dG2)
+                R2 = R_cur + dt * (a21 * dR1 + a22 * dR2)
+                m1, mom1 = backend.step_real_time(
+                    m_cur, _combine_effective_hamiltonians(a11, H1, a12, H2), dt
+                )
+                m2, mom2 = backend.step_real_time(
+                    m_cur, _combine_effective_hamiltonians(a21, H1, a22, H2), dt
+                )
+
+            du1, dv1, dG1, dR1, H1 = _eval_rhs(m1, mom1, u1, v1, G1, R1, A1)
+            du2, dv2, dG2, dR2, H2 = _eval_rhs(m2, mom2, u2, v2, G2, R2, A2)
+            u_cur = lattice.symmetrize_q(u_cur + 0.5 * dt * (du1 + du2))
+            v_cur = lattice.symmetrize_q(v_cur + 0.5 * dt * (dv1 + dv2))
+            G_cur = _retract_gamma_q(lattice, G_cur + 0.5 * dt * (dG1 + dG2))
+            R_cur = R_cur + 0.5 * dt * (dR1 + dR2)
+            m_half, _ = backend.step_real_time(
+                m_cur, _combine_effective_hamiltonians(a21, H1, a12, H2), dt
+            )
+            m_cur, mom_cur = backend.step_real_time(
+                m_half, _combine_effective_hamiltonians(a12, H1, a21, H2), dt
+            )
+
+        if (step_idx + 1) % stride == 0:
+            t_now = t0 + (step_idx + 1) * dt
+            times_list.append(float(t_now))
+            if observe is not None:
+                obs_list.append(
+                    observe(
+                        jnp.asarray(t_now, dtype=jnp.float64),
+                        _pack(m_cur, u_cur, v_cur, G_cur, R_cur),
+                    )
+                )
+
+    final_state = _pack(m_cur, u_cur, v_cur, G_cur, R_cur)
+    times = jnp.asarray(times_list, dtype=jnp.float64)
+    if observe is not None:
+        obs_traj = jax.tree_util.tree_map(
+            lambda *xs: jnp.stack([jnp.asarray(x) for x in xs], axis=0),
+            *obs_list,
+        )
+    else:
+        obs_traj = None
+    return final_state, times, obs_traj
+
+
 def evolve_td_ngsed(
     lattice: PeriodicLattice,
-    state0: HubbardHolsteinNGSED,
+    state0: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
     *,
     U: float,
     omega: float,
@@ -1194,32 +1923,58 @@ def evolve_td_ngsed(
     t0: float = 0.0,
     dt: float = 0.02,
     n_steps: int = 200,
-    observe: Callable[[Array, HubbardHolsteinNGSED], object] | None = None,
+    observe: Callable[[Array, Any], object] | None = None,
     stride: int = 1,
     krylov_m: int = 14,
     integrator: str = "gl4",
     gl4_iters: int = 6,
+    backend: MatterBackend | None = None,
 ):
-    r"""Propagate Hubbard–Holstein NGSED state in real time via Kählerized TD-NGSED (`2101.03495`).
+    r"""Propagate Hubbard–Holstein NGSED / TD-NGSMPS state in real time (`2101.03495`).
 
-    Supports two pole-free Cartesian $(u_{\mathbf{q}}, v_{\mathbf{q}})$ integrators:
-
-    - `integrator="gl4"` (default): 2-stage 4th-order symplectic Gauss–Legendre integrator
-      on phase-shifted $H_{\mathrm{rot}} - \langle H_{\mathrm{rot}}\rangle I$. Preserves all
-      quadratic invariants ($\|\psi_e\| = 1$ and $\det \Gamma_{\mathbf{q}} = 1$) to machine
-      precision with zero secular energy drift and exact $O(\mathrm{d}t^4)$ energy conservation
-      ($< 10^{-9}$ at $\mathrm{d}t \le 0.01$).
-    - `integrator="krylov"`: unconditionally unitary coupled Krylov exponential (CF4) for
-      $|\psi_e\rangle$ via `geometry.krylov.krylov_expm_multiply` with GL4 phonon updates (for
-      very large bandwidth / stiff $U$ regimes).
+    When `backend is None` (default), runs the pure-JAX JIT Kählerized TD-NGSED
+    propagator (`integrator="gl4"` or `"krylov"`). When a `MatterBackend` is
+    provided, propagates via Strang-split symplectic boson/WLF updates
+    (`integrator="strang"` or default `"gl4"`) or 4th-order CF4-GL4
+    (`integrator="krylov"`) coupled to `backend.step_real_time`.
 
     Returns `(final_state, times, obs_traj)` when `observe` is provided, or
     `(final_state, times, None)` when `observe is None`.
     """
-    if integrator not in ("gl4", "krylov"):
-        raise ValueError(f"Unknown integrator {integrator!r}; expected 'gl4' or 'krylov'.")
     if stride < 1:
         raise ValueError("stride must be >= 1.")
+
+    if backend is not None:
+        if integrator not in ("gl4", "krylov", "strang"):
+            raise ValueError(
+                f"Unknown integrator {integrator!r}; expected 'strang', 'krylov', or 'gl4'."
+            )
+        backend_int = "strang" if integrator == "strang" else "krylov"
+        return _evolve_td_ngsed_backend(
+            lattice,
+            state0,
+            backend,
+            U=U,
+            omega=omega,
+            g=g,
+            A_fn=A_fn,
+            t=t,
+            t0=t0,
+            dt=dt,
+            n_steps=n_steps,
+            observe=observe,
+            stride=stride,
+            integrator=backend_int,
+            gl4_iters=gl4_iters,
+        )
+
+    if integrator not in ("gl4", "krylov"):
+        raise ValueError(f"Unknown integrator {integrator!r}; expected 'gl4' or 'krylov'.")
+    if not isinstance(state0, HubbardHolsteinNGSED):
+        raise TypeError(
+            "evolve_td_ngsed with backend=None requires a HubbardHolsteinNGSED state; "
+            "pass backend=<MatterBackend> for HubbardHolsteinNGSState."
+        )
 
     space = state0.psi_e.space
     ops = _get_sector_ops(lattice, space.n_dn, space.n_up)
@@ -1528,15 +2283,16 @@ def _bond_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamm
 
 def ngsed_observables(
     lattice: PeriodicLattice,
-    state: HubbardHolsteinNGSED,
+    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
     *,
     U: float = 0.0,
     omega: float = 1.0,
     g: float = 0.0,
     t: float = 1.0,
     A_vec: Array | None = None,
+    backend: MatterBackend | None = None,
 ) -> dict[str, Array]:
-    r"""Compute exact physical NGSED observables (`1910.01792` Eqs. 24–26 & `2101.03495` Eqs. A26–A28).
+    r"""Compute exact physical NGSED / NGSMPS observables (`1910.01792` Eqs. 24–26 & `2101.03495` Eqs. A26–A28).
 
     Returns a dictionary of JAX arrays:
 
@@ -1554,23 +2310,57 @@ def ngsed_observables(
     - `t_dirs`, `U_eff_q`, `lam_q`, `phi_q`
     """
     N = lattice.n_sites
-    space = state.psi_e.space
-    ops = _get_sector_ops(lattice, space.n_dn, space.n_up)
-    psi = state.psi_e.psi
     u_q, v_q, Gamma_q, Delta_R0 = state.u_q, state.v_q, state.Gamma_q, state.Delta_R0
 
     params = effective_hamiltonian_params(
         lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t
     )
     t_dirs = params["t_dirs"]
-    K_dirs = _directed_bond_kinetic(lattice, ops, psi, A_vec=A_vec)
-    nn_ij, ss_ij, n_d, m_z2 = _density_and_spin_corrs(space, psi)
+
+    use_backend = backend is not None or isinstance(state, HubbardHolsteinNGSState)
+    if use_backend:
+        if isinstance(state, HubbardHolsteinNGSState):
+            m_state = state.matter_state
+            n_dn, n_up = state.n_dn, state.n_up
+        else:
+            m_state = state.psi_e
+            n_dn, n_up = state.psi_e.space.n_dn, state.psi_e.space.n_up
+        if backend is None:
+            if isinstance(m_state, ExactKet):
+                backend = ExactMatterBackend(m_state.space)
+            else:
+                raise ValueError(
+                    "ngsed_observables requires `backend` for non-ExactKet HubbardHolsteinNGSState."
+                )
+        mom = backend.moments(m_state)
+        K_dirs = _directed_bond_kinetic_from_rdm(lattice, mom.one_rdm, A_vec=A_vec)
+        nn_ij = mom.density_density
+        ss_ij = mom.spin_spin
+        n_d = mom.double_occ
+        N_e = float(n_dn + n_up)
+        m_z2 = (N_e / N) - 2.0 * n_d
+        n_pos = lattice.pos_bond_dirs.shape[0]
+        bonds = [
+            (i, int(lattice.pos_neighbors[i, alpha]))
+            for alpha in range(n_pos)
+            for i in range(N)
+        ]
+        pairs = backend.pair_correlations(m_state, bonds=bonds)
+        P_s_ij_bare, P_bond_bare = pairs.P_s_ij, pairs.P_bond
+    else:
+        space = state.psi_e.space
+        ops = _get_sector_ops(lattice, space.n_dn, space.n_up)
+        psi = state.psi_e.psi
+        K_dirs = _directed_bond_kinetic(lattice, ops, psi, A_vec=A_vec)
+        nn_ij, ss_ij, n_d, m_z2 = _density_and_spin_corrs(space, psi)
+        N_e = float(space.n_dn + space.n_up)
+        P_s_ij_bare, P_bond_bare = _pair_correlation_matrices(lattice, ops, psi)
+
     N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(nn_ij))
     S_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(ss_ij))
 
     # Exact energy decomposition
     q0 = lattice.q_idx_zero
-    N_e = float(space.n_dn + space.n_up)
     x0, p0 = Delta_R0[0], Delta_R0[1]
     E_kin = -jnp.sum(t_dirs * K_dirs)
     E_U = U * N * n_d
@@ -1589,7 +2379,6 @@ def ngsed_observables(
     ) / N
 
     # Phonon-dressed s-wave and d-wave pairing
-    P_s_ij_bare, P_bond_bare = _pair_correlation_matrices(lattice, ops, psi)
     zeta_s = _s_wave_phonon_dressing(lattice, u_q, v_q, Gamma_q)
     P_s_ij_dressed = zeta_s * P_s_ij_bare
     P_s_q = lattice.real_to_momentum_corr(P_s_ij_dressed)
@@ -1927,9 +2716,263 @@ def exact_hubbard_holstein_ed(
     return result
 
 
+# ---------------------------------------------------------------------------
+# General real-space NGSMPS ground-state solver (open chains & 2D cylinders)
+# ---------------------------------------------------------------------------
+
+
+def _normalize_realspace_couplings(
+    n_sites: int,
+    g_eph: float | Array,
+    omega_0: float | Array,
+) -> tuple[Array, Array, Array]:
+    """Normalize `(g_eph, omega_0)` into `(B_x, K_x, K_p)` of shapes `(N_b, N)` and `(N_b, N_b)`."""
+    g_arr = jnp.asarray(g_eph, dtype=jnp.float64)
+    if g_arr.ndim == 0:
+        B_x = g_arr * jnp.eye(n_sites, dtype=jnp.float64)
+    elif g_arr.ndim == 1:
+        B_x = jnp.diag(g_arr)
+    elif g_arr.ndim == 2:
+        B_x = g_arr
+    else:
+        raise ValueError(f"Expected g_eph scalar, 1D, or 2D array, got shape {g_arr.shape}.")
+
+    n_bosons = int(B_x.shape[0])
+    om_arr = jnp.asarray(omega_0, dtype=jnp.float64)
+    if om_arr.ndim == 0:
+        K = om_arr * jnp.eye(n_bosons, dtype=jnp.float64)
+    elif om_arr.ndim == 1:
+        K = jnp.diag(om_arr)
+    elif om_arr.ndim == 2:
+        K = 0.5 * (om_arr + om_arr.T)
+    else:
+        raise ValueError(f"Expected omega_0 scalar, 1D, or 2D array, got shape {om_arr.shape}.")
+    return B_x, K, K
+
+
+def solve_ngsmps_realspace_ground(
+    t_bare: Array,
+    U: float | Array,
+    g_eph: float | Array,
+    omega_0: float | Array,
+    backend: MatterBackend,
+    *,
+    max_iter: int = 40,
+    tol: float = 1e-9,
+    lbfgs_steps: int = 80,
+    lbfgs_gtol: float = 1e-11,
+    squeezing: str = "diagonal",
+    init_W_x: Array | None = None,
+    init_matter: Any = None,
+    multi_start: bool = True,
+) -> RealSpaceNGSState:
+    r"""Solve inhomogeneous real-space NGSMPS ground state (`arXiv:2607.08176`) on open chains or 2D cylinders.
+
+    Minimizes the variational energy of
+    $|\Psi\rangle = U_{\mathrm{WLF}}(W_x, 0)\,(|\psi_{\mathrm{matter}}\rangle \otimes |\psi_{\mathrm{GS}}(\Delta_R, \Gamma_b)\rangle)$
+    for the general inhomogeneous Hubbard–Holstein Hamiltonian
+
+    $$
+    H = \sum_{i,j,\sigma} t_{\mathrm{bare},ij} c_{i\sigma}^\dagger c_{j\sigma}
+      + \sum_i U_i n_{i\downarrow} n_{i\uparrow}
+      + \frac{1}{4}\bigl(x^{\mathsf{T}} K_x x + p^{\mathsf{T}} K_p p - \operatorname{tr} K_x - \operatorname{tr} K_p\bigr)
+      + x^{\mathsf{T}} B_x n
+    $$
+
+    by alternating `backend.solve_ground(H_eff)` with compiled `minimizers.lbfgs`
+    updates of the real-space polaron matrix $W_x \in \mathbb{R}^{N_b \times N}$
+    and pure squeezed covariance $\Gamma_b = \operatorname{block\_diag}(G_{pp}^{-1}, G_{pp})$,
+    using the exact analytical stationary shift $x_0^*(W_x) = 2(W_x \langle n\rangle - K_x^{-1} B_x \langle n\rangle)$.
+
+    Parameters
+    ----------
+    t_bare : Array
+        Hermitian `(N, N)` bare hopping matrix (arbitrary geometry / boundary conditions).
+    U : float or Array
+        Onsite Hubbard interaction (scalar or `(N,)`).
+    g_eph : float or Array
+        Electron–phonon coupling: scalar $g$, site vector `(N,)`, or matrix $B_x$ `(N_b, N)`.
+    omega_0 : float or Array
+        Phonon frequency: scalar $\omega_0$, mode vector `(N_b,)`, or matrix $K$ `(N_b, N_b)`.
+    backend : MatterBackend
+        Correlated matter solver (`ExactMatterBackend` or `flowngs.tn.QuimbMPSBackend`).
+    squeezing : {"diagonal", "full", "none"}, optional
+        Phonon squeezing parameterization (`"diagonal"` for site-local squeezing,
+        `"full"` for general nonlocal symmetric $\Gamma_b$, `"none"` for coherent phonons).
+    """
+    if squeezing not in ("diagonal", "full", "none"):
+        raise ValueError(
+            f"Unknown squeezing {squeezing!r}; expected 'diagonal', 'full', or 'none'."
+        )
+
+    t_mat = jnp.asarray(t_bare)
+    N = int(t_mat.shape[0])
+    if N != backend.n_sites:
+        raise ValueError(f"t_bare has {N} sites, but backend has {backend.n_sites}.")
+
+    U_arr = jnp.asarray(U, dtype=jnp.float64)
+    B_x, K_x, K_p = _normalize_realspace_couplings(N, g_eph, omega_0)
+    N_b = int(B_x.shape[0])
+    K_x_inv = jnp.linalg.inv(K_x)
+    W_lf = K_x_inv @ B_x  # exact full Lang–Firsov matrix
+    W_p_zero = jnp.zeros((N_b, N), dtype=jnp.float64)
+    p_zero = jnp.zeros((N_b,), dtype=jnp.float64)
+    lf_row_mean = jnp.mean(W_lf, axis=1, keepdims=True)
+    z_zeros_bb = jnp.zeros((N_b, N_b), dtype=jnp.float64)
+
+    def _unpack_gamma(sq_param: Array) -> tuple[Array, Array]:
+        if squeezing == "none":
+            eye = jnp.eye(N_b, dtype=jnp.float64)
+            return eye, eye
+        if squeezing == "diagonal":
+            eta = jnp.clip(sq_param, -6.0, 6.0)
+            s = jnp.exp(eta)
+            return jnp.diag(1.0 / s), jnp.diag(s)
+        S = 0.5 * (sq_param + sq_param.T)
+        evals, evecs = jnp.linalg.eigh(S)
+        evals = jnp.clip(evals, -6.0, 6.0)
+        G_pp = (evecs * jnp.exp(evals)[None, :]) @ evecs.T
+        G_xx = (evecs * jnp.exp(-evals)[None, :]) @ evecs.T
+        return 0.5 * (G_xx + G_xx.T), 0.5 * (G_pp + G_pp.T)
+
+    def _build_frame(W_x: Array, sq_param: Array, n_vec: Array):
+        G_xx, G_pp = _unpack_gamma(sq_param)
+        x0 = 2.0 * (W_x @ n_vec - W_lf @ n_vec)
+        Delta_R = jnp.concatenate([x0, p_zero], axis=0)
+        Gamma_b = jnp.block([[G_xx, z_zeros_bb], [z_zeros_bb, G_pp]])
+        weyl = WeylLangFirsov(W_x, W_p_zero)
+        H_eff = EffectiveHubbardHamiltonian.from_weyl(
+            weyl, Delta_R, Gamma_b, t_mat, K_x, K_p, B_x, U=U_arr, subtract_zpe=True
+        )
+        # W_p == 0 so symplectic area peierls_omega is identically zero
+        H_eff = EffectiveHubbardHamiltonian(
+            t_mat=H_eff.t_mat,
+            U=H_eff.U,
+            h_n=H_eff.h_n,
+            V_nn=H_eff.V_nn,
+            const_shift=H_eff.const_shift,
+            peierls_omega=None,
+        )
+        return weyl, BosonGaussian(Delta_R, Gamma_b), H_eff
+
+    @jax.jit
+    def _opt_phonons(W_init, sq_init, one_rdm, density, nn_du, density_density):
+        def loss(params):
+            W_x, sq = params
+            _, _, H_eff = _build_frame(W_x, sq, density)
+            e_kin = jnp.real(jnp.sum(H_eff.t_mat * one_rdm))
+            e_u = jnp.sum(H_eff.U_vec * jnp.diag(nn_du))
+            e_h = jnp.sum(H_eff.h_n * density)
+            e_v = 0.5 * jnp.sum(H_eff.V_nn * density_density)
+            return jnp.real(H_eff.const_shift + e_kin + e_u + e_h + e_v)
+
+        sol = _lbfgs(loss, (W_init, sq_init), gtol=lbfgs_gtol, max_steps=lbfgs_steps)
+        W_opt, sq_opt = sol.x
+        # Pin flat uniform row-mean gauge (invariant on fixed-N_e sectors)
+        W_opt = W_opt - jnp.mean(W_opt, axis=1, keepdims=True) + lf_row_mean
+        return W_opt, sq_opt, sol.value
+
+    def _init_sq() -> Array:
+        if squeezing == "none":
+            return jnp.zeros((1,), dtype=jnp.float64)
+        if squeezing == "diagonal":
+            return jnp.zeros((N_b,), dtype=jnp.float64)
+        return jnp.zeros((N_b, N_b), dtype=jnp.float64)
+
+    # Pure Hubbard limit (g == 0)
+    if float(jnp.max(jnp.abs(B_x))) < 1e-15:
+        W0 = jnp.zeros((N_b, N), dtype=jnp.float64)
+        sq0 = _init_sq()
+        weyl0, bos0, H0 = _build_frame(W0, sq0, jnp.zeros((N,), dtype=jnp.float64))
+        m_st, mom = backend.solve_ground(H0, tol=min(tol, 1e-10), init_state=init_matter)
+        return RealSpaceNGSState(
+            matter_state=m_st,
+            weyl=weyl0,
+            bosons=bos0,
+            moments=mom,
+            energy=float(mom.energy),
+            history=(float(mom.energy),),
+        )
+
+    def _run_branch(W_start: Array, m_start: Any) -> RealSpaceNGSState:
+        W_x = jnp.asarray(W_start, dtype=jnp.float64)
+        sq = _init_sq()
+        m_st = m_start
+        n_est = jnp.full((N,), (backend.n_dn + backend.n_up) / N, dtype=jnp.float64)
+        history: list[float] = []
+        prev_e = float("inf")
+        matter_tol = tol
+        param_tol = max(1e-7, 10.0 * tol)
+        mom: MatterMoments | None = None
+        weyl_cur = WeylLangFirsov(W_x, W_p_zero)
+        bos_cur = BosonGaussian.vacuum(N_b)
+
+        for it in range(max_iter):
+            weyl_cur, bos_cur, H_eff = _build_frame(W_x, sq, n_est)
+            m_st, mom = backend.solve_ground(H_eff, tol=matter_tol, init_state=m_st)
+            e_val = float(mom.energy)
+            history.append(e_val)
+            n_est = mom.density
+
+            W_new, sq_new, _ = _opt_phonons(
+                W_x, sq, mom.one_rdm, mom.density, mom.nn_du, mom.density_density
+            )
+            d_w = float(jnp.max(jnp.abs(W_new - W_x)))
+            d_sq = float(jnp.max(jnp.abs(sq_new - sq)))
+            d_e = abs(e_val - prev_e)
+            W_x, sq = W_new, sq_new
+            prev_e = e_val
+
+            if it >= 1 and d_e < tol and d_w < param_tol and d_sq < param_tol:
+                weyl_cur, bos_cur, H_f = _build_frame(W_x, sq, n_est)
+                m_st, mom = backend.solve_ground(H_f, tol=matter_tol, init_state=m_st)
+                W_x, sq, _ = _opt_phonons(
+                    W_x, sq, mom.one_rdm, mom.density, mom.nn_du, mom.density_density
+                )
+                weyl_cur, bos_cur, H_f = _build_frame(W_x, sq, mom.density)
+                e_fin = float(H_f.expect_from_moments(mom))
+                history[-1] = e_fin
+                return RealSpaceNGSState(
+                    matter_state=m_st,
+                    weyl=weyl_cur,
+                    bosons=bos_cur,
+                    moments=mom,
+                    energy=e_fin,
+                    history=tuple(history),
+                )
+
+        assert mom is not None
+        weyl_cur, bos_cur, H_f = _build_frame(W_x, sq, mom.density)
+        e_fin = float(H_f.expect_from_moments(mom))
+        history[-1] = e_fin
+        return RealSpaceNGSState(
+            matter_state=m_st,
+            weyl=weyl_cur,
+            bosons=bos_cur,
+            moments=mom,
+            energy=e_fin,
+            history=tuple(history),
+        )
+
+    if init_W_x is not None:
+        return _run_branch(init_W_x, init_matter)
+    if not multi_start:
+        return _run_branch(0.5 * W_lf, init_matter)
+
+    best: RealSpaceNGSState | None = None
+    for frac in (0.05, 0.95):
+        cand = _run_branch(frac * W_lf, init_matter)
+        if best is None or cand.energy < best.energy:
+            best = cand
+    assert best is not None
+    return best
+
+
 __all__ = [
     "HubbardHolsteinNGSED",
+    "HubbardHolsteinNGSState",
     "PeriodicLattice",
+    "RealSpaceNGSState",
     "build_weyl_effective_matvec",
     "effective_hamiltonian_params",
     "evolve_td_ngsed",
@@ -1938,4 +2981,5 @@ __all__ = [
     "ngsed_excitation_gap",
     "ngsed_observables",
     "solve_ngsed_ground",
+    "solve_ngsmps_realspace_ground",
 ]
