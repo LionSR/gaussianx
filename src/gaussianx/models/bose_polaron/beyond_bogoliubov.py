@@ -26,7 +26,8 @@ from jax import Array
 from ... import minimizers
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid
-from .landau import _gaussian_numerov_boundary, gaussian_repulsion_mU
+from ._numerov import gaussian_scattering_length
+from .landau import gaussian_repulsion_mU
 from .spherical import SphericalBosePolaron, SphericalMomentumGrid, _recoil_coeffs
 
 
@@ -41,8 +42,7 @@ _GAUSSIAN_ATTRACTION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 def _inv_a_over_Lg_numerov(mug_arr: np.ndarray, xmax: float = 7.0, nsteps: int = 500) -> np.ndarray:
     r"""Solve $u''(x) = (\mu_r g) e^{-x^2} u(x)$ via 4th-order Numerov to extract $L_g / a_{IB}$."""
-    xmid, umid, up = _gaussian_numerov_boundary(mug_arr, xmax, nsteps)
-    return up / (xmid * up - umid)
+    return gaussian_scattering_length(mug_arr, xmax=xmax, nsteps=nsteps, inverse=True)
 
 
 def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.ndarray:

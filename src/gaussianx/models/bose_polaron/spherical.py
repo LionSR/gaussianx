@@ -378,28 +378,18 @@ def _efimov_kernels(l_max: int | None):
         evals, evecs = jnp.linalg.eigh(_stm_kernel(k, w, mu_r, M, E=0.0, l_max=l_max))
         return evals[-1], evecs[:, -1]
 
+    def _res(e, k_, w_, mu_r_, M_, tgt_):
+        return _lam_max(e, k_, w_, mu_r_, M_) - tgt_
+
     @jax.jit
     def binding_energy(k, w, mu_r, M, target):
         zero = jnp.asarray(0.0, dtype=jnp.float64)
 
         def _solve():
-            E_lo = jax.lax.while_loop(
-                lambda e: (_lam_max(e, k, w, mu_r, M) > target) & (e >= -1e6 / M),
-                lambda e: 2.0 * e,
-                -1e-4 / M,
+            E_lo, E_hi, _ = solvers.expand_bracket(
+                _res, -1e-4 / M, zero, k, w, mu_r, M, target, max_expansions=20, direction="left"
             )
-            return solvers.bracketed(
-                lambda e, *a: _lam_max(e, *a[:4]) - a[4],
-                E_lo,
-                zero,
-                k,
-                w,
-                mu_r,
-                M,
-                target,
-                xtol=1e-12,
-                max_steps=100,
-            )[0]
+            return solvers.bracketed(_res, E_lo, E_hi, k, w, mu_r, M, target, xtol=1e-12, max_steps=100)[0]
 
         return jax.lax.cond(_lam_max(zero, k, w, mu_r, M) <= target, lambda: zero, _solve)
 

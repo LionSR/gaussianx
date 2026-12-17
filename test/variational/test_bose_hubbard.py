@@ -209,6 +209,22 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
                 break
     assert coex_checked, "Expected a finite-T coexistence point where metastable SF has higher F than normal!"
 
+    # 4. Canonical fixed-density Bloch solver (exercises `_solve_normal_canonical_u0` via `solvers.expand_bracket`)
+    for shape_c, U_c, n_c, T_c, exp_phase in [
+        ((8,), 1.0, 1.0, 0.0, "superfluid"),
+        ((8,), 1.0, 1.0, 5.0, "normal"),
+        ((8,), 1.5, 1e-4, 2.0, "normal"),
+        ((8,), 0.5, 8.0, 6.0, "superfluid"),
+        ((8,), 0.5, 8.0, 40.0, "normal"),
+    ]:
+        st_c, mu_c = bh_model.solve_bloch_fixed_density(shape_c, U=U_c, n=n_c, T=T_c)
+        assert st_c.phase == exp_phase
+        np.testing.assert_allclose(float(st_c.density), n_c, rtol=1e-11, atol=1e-12)
+        eps_c = bh_model.dispersion_cubic(shape_c, mu=mu_c, J=1.0)
+        branches_c = bh_model.solve_bloch_branches(eps_c, shape_c, U=U_c, T=T_c)
+        assert exp_phase in branches_c
+        np.testing.assert_allclose(float(branches_c[exp_phase].density), n_c, rtol=1e-10, atol=1e-11)
+
 
 def _verify_woodbury_ring_cases(cases, z_grid):
     """Compare O(N) 3-moment Woodbury susceptibility, Goldstone, Ward ID & secular det vs dense real space."""

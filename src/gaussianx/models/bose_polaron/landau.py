@@ -22,6 +22,7 @@ import numpy as np
 from jax import Array
 
 from ... import solvers
+from ._numerov import gaussian_scattering_length
 
 
 # ---------------------------------------------------------------------------
@@ -32,35 +33,9 @@ from ... import solvers
 _GAUSSIAN_REPULSION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
-def _gaussian_numerov_boundary(
-    alpha: np.ndarray, xmax: float, nsteps: int
-) -> tuple[float, np.ndarray, np.ndarray]:
-    r"""Integrate $u''(x) = \alpha e^{-x^2} u(x)$ on $[0, x_{\max}]$ via vectorized 4th-order Numerov.
-
-    Returns `(xmid, umid, up)` evaluated at the final midpoint $x_{\max} - h / 2$.
-    """
-    alpha_arr = np.asarray(alpha, dtype=np.float64)
-    h = xmax / nsteps
-    xs = np.linspace(0.0, xmax, nsteps + 1)
-    f = alpha_arr[:, None] * np.exp(-xs[None, :] ** 2)
-    u = np.zeros_like(f)
-    u[:, 1] = h + alpha_arr * (h**3) / 6.0 + alpha_arr * (alpha_arr - 2.0) * (h**5) / 120.0
-    h2_12 = h * h / 12.0
-    for i in range(1, nsteps):
-        u[:, i + 1] = (
-            (2.0 + 10.0 * h2_12 * f[:, i]) * u[:, i]
-            - (1.0 - h2_12 * f[:, i - 1]) * u[:, i - 1]
-        ) / (1.0 - h2_12 * f[:, i + 1])
-    up = (u[:, -1] - u[:, -2]) / h
-    xmid = xmax - 0.5 * h
-    umid = 0.5 * (u[:, -1] + u[:, -2])
-    return xmid, umid, up
-
-
 def _aB_over_LU_numerov(mU_arr: np.ndarray, xmax: float = 6.5, nsteps: int = 400) -> np.ndarray:
     r"""Solve $u''(x) = \tfrac{1}{2}(m U) e^{-x^2} u(x)$ via vectorized 4th-order Numerov to extract $a_B / L_U$."""
-    xmid, umid, up = _gaussian_numerov_boundary(0.5 * np.asarray(mU_arr, dtype=np.float64), xmax, nsteps)
-    return xmid - umid / up
+    return gaussian_scattering_length(0.5 * np.asarray(mU_arr, dtype=np.float64), xmax=xmax, nsteps=nsteps)
 
 
 def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:

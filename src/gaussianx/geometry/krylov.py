@@ -3,7 +3,7 @@ r"""Shared matrix-free Krylov and two-pass Lanczos routines.
 Used across three modules with zero duplication:
 
 1. `g_skew_lanczos`: matrix-free $g$-metric skew-Lanczos for $J x = b$ without squaring $\kappa(J)$.
-2. `lanczos_ground_state`: two-pass Lanczos ground state in $O(D)$ memory (`ExactKet` NGSED).
+2. `lanczos_ground_state` / `lanczos_ground_state_restarted`: two-pass (and pure-JAX restarted) Lanczos ground state in $O(D)$ memory (`ExactKet` NGSED).
 3. `krylov_expm_multiply`: two-pass Krylov $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`ExactKet` and BdG).
 """
 
@@ -110,11 +110,16 @@ def g_skew_lanczos(
 
 
 def _lanczos_tridiag(matvec, v0: Array, m: int):
-    """Pass 1: three-term Hermitian Lanczos recurrence in $O(D)$ memory, returning `(alphas, betas, norm0)`."""
-    norm0 = jnp.linalg.norm(v0)
-    q0 = v0 / jnp.where(norm0 > 0, norm0, 1.0)
+    """Pass 1: three-term Hermitian Lanczos recurrence in $O(D)$ memory, returning `(alphas, betas, active_mask, norm0)`."""
+    v_arr = jnp.asarray(v0)
+    rdtype = v_arr.real.dtype
+    v_dtype = jnp.result_type(v_arr.dtype, jax.eval_shape(matvec, v_arr).dtype)
+    v_cast = v_arr.astype(v_dtype)
+    one = jnp.asarray(1.0, dtype=rdtype)
+    zero = jnp.asarray(0.0, dtype=rdtype)
+    norm0 = jnp.linalg.norm(v_cast).real
+    q0 = v_cast / jnp.where(norm0 > 0, norm0, one)
     q_prev0 = jnp.zeros_like(q0)
-    beta_prev0 = jnp.zeros((), dtype=v0.real.dtype)
 
     def step(carry, _):
         q, q_prev, beta_prev, active = carry
@@ -123,22 +128,28 @@ def _lanczos_tridiag(matvec, v0: Array, m: int):
         w = w - alpha * q
         beta = jnp.linalg.norm(w).real
         ok = active & (beta > 1e-14)
-        q_next = jnp.where(ok, w / jnp.where(ok, beta, 1.0), jnp.zeros_like(w))
-        return (q_next, q, jnp.where(ok, beta, 0.0), ok), (
-            jnp.where(active, alpha, 0.0),
-            jnp.where(ok, beta, 0.0),
+        q_next = jnp.where(ok, w / jnp.where(ok, beta, one), jnp.zeros_like(w))
+        return (q_next, q, jnp.where(ok, beta, zero), ok), (
+            jnp.where(active, alpha, zero),
+            jnp.where(ok, beta, zero),
+            active,
         )
 
-    _, (alphas, betas) = jax.lax.scan(
-        step, (q0, q_prev0, beta_prev0, jnp.asarray(True)), jnp.arange(m)
+    _, (alphas, betas, active_mask) = jax.lax.scan(
+        step, (q0, q_prev0, zero, jnp.asarray(True)), jnp.arange(m)
     )
-    return alphas, betas[:-1], norm0
+    return alphas, betas[:-1], active_mask, norm0
 
 
 def _lanczos_reconstruct(matvec, v0: Array, coeffs: Array, alphas: Array, betas: Array):
     r"""Pass 2: reconstruct $\sum_j c_j q_j$ (`coeffs[j]`) using only 3 state vectors in $O(D)$ memory."""
-    norm0 = jnp.linalg.norm(v0)
-    q0 = v0 / jnp.where(norm0 > 0, norm0, 1.0)
+    v_arr = jnp.asarray(v0)
+    rdtype = v_arr.real.dtype
+    v_dtype = jnp.result_type(v_arr.dtype, jax.eval_shape(matvec, v_arr).dtype)
+    v_cast = v_arr.astype(v_dtype)
+    one = jnp.asarray(1.0, dtype=rdtype)
+    norm0 = jnp.linalg.norm(v_cast).real
+    q0 = v_cast / jnp.where(norm0 > 0, norm0, one)
     q_prev0 = jnp.zeros_like(q0)
     acc0 = jnp.zeros_like(q0, dtype=jnp.result_type(q0, coeffs))
     betas_pad = jnp.concatenate([betas, jnp.zeros((1,), dtype=betas.dtype)])
@@ -149,7 +160,7 @@ def _lanczos_reconstruct(matvec, v0: Array, coeffs: Array, alphas: Array, betas:
         acc = acc + c_j * q
         w = matvec(q) - alpha_j * q - beta_prev * q_prev
         ok = beta_j > 1e-14
-        q_next = jnp.where(ok, w / jnp.where(ok, beta_j, 1.0), jnp.zeros_like(w))
+        q_next = jnp.where(ok, w / jnp.where(ok, beta_j, one), jnp.zeros_like(w))
         return (q_next, q, beta_j, acc), None
 
     (_, _, _, acc), _ = jax.lax.scan(
@@ -167,21 +178,84 @@ def _build_tridiag(alphas: Array, betas: Array) -> Array:
 
 def lanczos_ground_state(matvec, v0: Array, *, m: int = 40) -> tuple[Array, Array]:
     """Two-pass Hermitian Lanczos ground state `(E0, psi0)` in $O(D)$ memory."""
-    alphas, betas, _ = _lanczos_tridiag(matvec, v0, m)
-    T = _build_tridiag(alphas, betas)
+    alphas, betas, active_mask, _ = _lanczos_tridiag(matvec, v0, m)
+    rdtype = alphas.dtype
+    # Push post-breakdown inactive slots strictly above the active Krylov spectrum via
+    # Gershgorin's bound so positive-definite operators never select a padded 0.0 slot.
+    upper = (
+        jnp.max(jnp.where(active_mask, alphas, -jnp.inf))
+        + 2.0 * jnp.sum(jnp.abs(betas))
+        + jnp.asarray(1.0, dtype=rdtype)
+    )
+    T = _build_tridiag(jnp.where(active_mask, alphas, upper), betas)
     evals, evecs = jnp.linalg.eigh(T)
     e0 = evals[0]
-    y0 = evecs[:, 0]
+    y0 = jnp.where(active_mask, evecs[:, 0], jnp.asarray(0.0, dtype=rdtype))
     psi0 = _lanczos_reconstruct(matvec, v0, y0, alphas, betas)
-    nrm = jnp.linalg.norm(psi0)
-    return e0, psi0 / jnp.where(nrm > 0, nrm, 1.0)
+    nrm = jnp.linalg.norm(psi0).real
+    return e0, psi0 / jnp.where(nrm > 0, nrm, jnp.asarray(1.0, dtype=rdtype))
+
+
+def lanczos_ground_state_restarted(
+    matvec,
+    v0: Array,
+    *,
+    m: int = 35,
+    max_restarts: int = 5,
+    tol: float = 1e-10,
+) -> tuple[Array, Array]:
+    r"""Pure-JAX two-pass $O(D)$-memory restarted Hermitian Lanczos ground state `(E0, psi0)`.
+
+    Runs up to `max_restarts` Lanczos cycles of Krylov dimension `min(m, v0.size)`
+    inside `jax.lax.while_loop`, terminating early once $\|H\psi - E_0\psi\|_2 \le \mathrm{tol}$.
+    Supports arbitrary array shapes, real symmetric and complex Hermitian operators,
+    and composes cleanly with `jax.jit` and `jax.vmap`.
+    """
+    v_arr = jnp.asarray(v0)
+    shape = v_arr.shape
+    m_eff = min(int(m), int(v_arr.size))
+    if m_eff < 1:
+        raise ValueError(f"Expected non-empty v0 and m >= 1, got shape={shape}, m={m}.")
+    if max_restarts < 1:
+        raise ValueError(f"Expected max_restarts >= 1, got {max_restarts}.")
+
+    def mv_flat(vec: Array) -> Array:
+        return matvec(vec.reshape(shape)).ravel()
+
+    v_flat = v_arr.ravel()
+    v_dtype = jnp.result_type(v_flat.dtype, jax.eval_shape(mv_flat, v_flat).dtype)
+    v_cast = v_flat.astype(v_dtype)
+    rdtype = v_cast.real.dtype
+    one = jnp.asarray(1.0, dtype=rdtype)
+    nrm0 = jnp.linalg.norm(v_cast).real
+    v_init = v_cast / jnp.where(nrm0 > 0, nrm0, one)
+    tol_arr = jnp.asarray(tol, dtype=rdtype)
+    max_i = jnp.asarray(max_restarts, dtype=jnp.int32)
+    zero_i = jnp.asarray(0, dtype=jnp.int32)
+    one_i = jnp.asarray(1, dtype=jnp.int32)
+
+    def cond(carry):
+        _, _, res, k = carry
+        return (k < max_i) & (res > tol_arr)
+
+    def body(carry):
+        v, _, _, k = carry
+        _, v_next = lanczos_ground_state(mv_flat, v, m=m_eff)
+        hv = mv_flat(v_next)
+        e_next = jnp.real(jnp.vdot(v_next, hv))
+        res_next = jnp.linalg.norm(hv - e_next * v_next).real
+        return v_next, e_next, res_next, k + one_i
+
+    init_carry = (v_init, jnp.zeros((), dtype=rdtype), jnp.asarray(jnp.inf, dtype=rdtype), zero_i)
+    v_fin, e_fin, _, _ = jax.lax.while_loop(cond, body, init_carry)
+    return e_fin, v_fin.reshape(shape)
 
 
 def krylov_expm_multiply(
     matvec, v0: Array, dt: Array | float, *, m: int = 25, imag: bool = True
 ) -> Array:
     r"""Two-pass Krylov action of $\exp(-i\,\mathrm{d}t\,H) v_0$ (`imag=True`) or $\exp(-\mathrm{d}t\,H) v_0$ (`imag=False`) in $O(D)$ memory."""
-    alphas, betas, norm0 = _lanczos_tridiag(matvec, v0, m)
+    alphas, betas, _, norm0 = _lanczos_tridiag(matvec, v0, m)
     T = _build_tridiag(alphas, betas)
     evals, evecs = jnp.linalg.eigh(T)
     factor = (-1j * dt) if imag else (-dt)
