@@ -22,48 +22,40 @@ def _matrix_exp_herm_or_anti(A: np.ndarray) -> np.ndarray:
     return (V * np.exp(-1j * w)[None, :]) @ V.conj().T
 
 
-def _real_space_momentum_covector(N: int, k_idx: int, kind: str, state_rs: BosonGaussian, J: float = 1.0):
-    """Exact real-space gradient covector dB in `real_chart(state_rs)` coords for momentum-k probe."""
+def _real_space_site_jacobians(N: int, state_rs: BosonGaussian, probes: list[str], J: float = 1.0) -> dict[str, jax.Array]:
+    """Exact site-resolved Jacobians in `real_chart(state_rs)` coords so momentum-k covectors are `phase @ J`."""
     x0, restore = tangent.real_chart(state_rs)
-    r = jnp.arange(N, dtype=jnp.float64)
-    phase = jnp.exp(1j * 2.0 * jnp.pi * k_idx * r / N) / math.sqrt(N)
-
-    if kind == "density":
-        def exp_fn(x):
+    out: dict[str, jax.Array] = {}
+    if "density" in probes:
+        def n_vec(x):
             st = restore(x)
             dx, dp = st.Delta_R[:N], st.Delta_R[N:]
             gxx = jnp.diagonal(st.Gamma_b[:N, :N])
             gpp = jnp.diagonal(st.Gamma_b[N:, N:])
-            n_r = 0.25 * (dx * dx + dp * dp + gxx + gpp - 2.0)
-            return jnp.sum(phase * n_r)
-    elif kind == "kinetic":
-        # T_k = (-J / (2 sqrt(N))) sum_r e^{i k r} sum_{delta = +-1} (b_r^dag b_{r+delta} + b_{r+delta}^dag b_r)
-        # = N^{-1/2} sum_p 0.5*(eps0(p) + eps0(k-p)) b_{p-k}^dag b_p!
-        # In real space: M_{r, r+1} = -J/2 * (phase[r] + phase[r+1]), M_{r+1, r} = -J/2 * (phase[r+1] + phase[r])
-        M = jnp.zeros((N, N), dtype=jnp.complex128)
+            return 0.25 * (dx * dx + dp * dp + gxx + gpp - 2.0)
+
+        out["density"] = jax.jit(jax.jacrev(n_vec))(x0)
+    if "kinetic" in probes:
         idx = jnp.arange(N)
         nxt = (idx + 1) % N
-        w_bond = -0.5 * J * (phase[idx] + phase[nxt])
-        M = M.at[idx, nxt].add(w_bond)
-        M = M.at[nxt, idx].add(w_bond)
-        # Note: sum_{ij} M_{ij} b_i^dag b_j = 0.25 (Delta^T hM Delta + tr(hM Gamma)) - 0.5 tr(M)
-        # For symmetric complex M, hM = diag(M, M)!
-        Z = jnp.zeros((N, N), dtype=jnp.complex128)
-        hM = jnp.block([[M, Z], [Z, M]])
+        prv = (idx - 1) % N
 
-        def exp_fn(x):
+        def kin_vec(x):
             st = restore(x)
-            return 0.25 * (st.Delta_R @ (hM @ st.Delta_R) + jnp.sum(hM * st.Gamma_b))
-    elif kind == "x":
-        def exp_fn(x):
-            st = restore(x)
-            return jnp.sum(phase * st.Delta_R[:N])
-    else:
-        raise ValueError(kind)
+            dx, dp = st.Delta_R[:N], st.Delta_R[N:]
+            Gxx, Gpp = st.Gamma_b[:N, :N], st.Gamma_b[N:, N:]
+            bond = -0.25 * J * (
+                dx[idx] * dx[nxt]
+                + dp[idx] * dp[nxt]
+                + 0.5 * (Gxx[idx, nxt] + Gxx[nxt, idx])
+                + 0.5 * (Gpp[idx, nxt] + Gpp[nxt, idx])
+            )
+            return bond + bond[prv]
 
-    g_re = jax.grad(lambda x: jnp.real(exp_fn(x)))(x0)
-    g_im = jax.grad(lambda x: jnp.imag(exp_fn(x)))(x0)
-    return g_re + 1j * g_im
+        out["kinetic"] = jax.jit(jax.jacrev(kin_vec))(x0)
+    if "x" in probes:
+        out["x"] = jax.jit(jax.jacrev(lambda x: restore(x).Delta_R[:N]))(x0)
+    return out
 
 
 def test_bose_hubbard_wick_fields_and_bloch_branches():
@@ -94,9 +86,16 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
     U_vec = jnp.array([1.3, 0.7, 2.1])
     H = BoseHubbard(t_mat, U_vec)
 
+    @jax.jit
+    def _eval_bh_energy_fields_grad(H_op, st):
+        E = H_op.energy(st)
+        h_D, h_b = H_op.fields(st)
+        g_st = jax.grad(H_op.energy)(st)
+        return E, h_D, h_b, g_st
+
     for label, Gb in [("pure", Gamma_pure), ("thermal", Gamma_th)]:
         st = BosonGaussian(Delta_R, Gb)
-        E_fast = H.energy(st)
+        E_fast, h_D, h_b, g_st = _eval_bh_energy_fields_grad(H, st)
         E_wick = 0.0 + 0.0j
         for i in range(N):
             row_bi = np.zeros(2 * N, dtype=np.complex128)
@@ -112,8 +111,6 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
                 E_wick = E_wick + t_mat[i, j] * wick.boson_moment(Delta_R, Gb, jnp.asarray(np.vstack([row_bdi, row_bj])))
         np.testing.assert_allclose(E_fast, E_wick.real, rtol=1e-13, atol=1e-13, err_msg=label)
 
-        h_D, h_b = H.fields(st)
-        g_st = jax.grad(H.energy)(st)
         np.testing.assert_allclose(h_D, 2.0 * g_st.Delta_R, rtol=1e-13, atol=1e-13, err_msg=label)
         np.testing.assert_allclose(h_b, 2.0 * (g_st.Gamma_b + g_st.Gamma_b.T), rtol=1e-13, atol=1e-13, err_msg=label)
 
@@ -147,13 +144,14 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
     vac[0] = 1.0
     psi = _matrix_exp_herm_or_anti(G_disp) @ (_matrix_exp_herm_or_anti(G_sq) @ vac)
     psi /= np.linalg.norm(psi)
-    Delta_fock = np.array([np.vdot(psi, op @ psi).real for op in R_ops])
+    R_psi = [op @ psi for op in R_ops]
+    Delta_fock = np.array([np.vdot(psi, R_psi[a]).real for a in range(4)])
+    dR_psi = [R_psi[a] - Delta_fock[a] * psi for a in range(4)]
     Gamma_fock = np.zeros((4, 4))
     for a in range(4):
-        for b in range(4):
-            Ra = R_ops[a] - Delta_fock[a] * np.eye(d1 * d1)
-            Rb = R_ops[b] - Delta_fock[b] * np.eye(d1 * d1)
-            Gamma_fock[a, b] = 0.5 * np.vdot(psi, (Ra @ Rb + Rb @ Ra) @ psi).real
+        for b in range(a, 4):
+            val = np.vdot(dR_psi[a], dR_psi[b]).real
+            Gamma_fock[a, b] = Gamma_fock[b, a] = val
     E_ed_pure = float(np.vdot(psi, H_fock @ psi).real)
     np.testing.assert_allclose(H2.energy(BosonGaussian(jnp.asarray(Delta_fock), jnp.asarray(Gamma_fock))), E_ed_pure, atol=1e-10)
 
@@ -212,32 +210,25 @@ def test_bose_hubbard_wick_fields_and_bloch_branches():
     assert coex_checked, "Expected a finite-T coexistence point where metastable SF has higher F than normal!"
 
 
-def test_bose_hubbard_woodbury_pure_thermal_goldstone_and_lanczos():
-    """Golden Test #6: Pure & thermal 3-moment Woodbury vs dense real-space, Ward ID, Goldstone & Lanczos."""
-    z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
-
-    # 1. Periodic odd & even rings (N = 5, 6, 7, 8), ALL momenta, BOTH pure (T=0) AND thermal (T=0.5 SF & T=6.0 normal)!
-    #    Check onsite density, p-dependent kinetic modulation, AND single-particle x probes to < 1e-12!
-    cases = [
-        (5, 1.0, 0.2, 0.0, ["density", "kinetic", "x"]),
-        (6, 1.0, 0.0, 0.0, ["density", "kinetic"]),
-        (6, 1.0, 0.0, 0.5, ["density", "kinetic"]),  # Thermal SF (includes Landau scattering E_p - E_q!)
-        (6, 1.0, 0.0, 6.0, ["density", "kinetic"]),  # Thermal normal phase
-        (7, 0.9, 0.1, 0.0, ["density"]),
-        (8, 1.1, 0.0, 0.0, ["density"]),
-    ]
+def _verify_woodbury_ring_cases(cases, z_grid):
+    """Compare O(N) 3-moment Woodbury susceptibility, Goldstone, Ward ID & secular det vs dense real space."""
+    sols = {}
     for N, U, mu, T, probes in cases:
         eps_k = bh_model.dispersion_cubic((N,), mu=mu, J=1.0)
         sol = bh_model.solve_bloch(eps_k, (N,), U=U, T=T)
+        sols[(N, U, mu, T)] = sol
         H_r = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=mu)
         st_rs = sol.to_real_space_1d()
         lin_dense = linear_response.linearize(H_r, st_rs)
+        J_map = _real_space_site_jacobians(N, st_rs, probes, J=1.0)
+        r = jnp.arange(N, dtype=jnp.float64)
 
         for k_idx in range(N):
             lin_k = linear_response.linearize(H_r, sol, tangent=MomentumSector(k_idx), J=1.0)
+            phase = jnp.exp(1j * 2.0 * jnp.pi * k_idx * r / N) / math.sqrt(N)
             for kind in probes:
                 chi_wb = lin_k.susceptibility(kind, z=z_grid)
-                dB_full = _real_space_momentum_covector(N, k_idx, kind, st_rs, J=1.0)
+                dB_full = phase @ J_map[kind]
                 dB_t = lin_dense.basis.T @ dB_full
                 dA_t = jnp.conj(dB_t)
                 chi_dense = lin_dense.susceptibility(dA_t, dB_t, z_grid)
@@ -265,6 +256,33 @@ def test_bose_hubbard_woodbury_pure_thermal_goldstone_and_lanczos():
                 # Evaluate min singular value of M_1(w) across dense modes; at least 2 distinct k=1 modes exist!
                 sv_mins = [float(jnp.min(jnp.linalg.svd(lin_1.secular_matrix(w), compute_uv=False))) for w in modes.frequencies]
                 assert sum(s < 1e-9 for s in sv_mins) >= 2, f"Expected k=1 collective modes in secular det, got {sv_mins}"
+    return sols
+
+
+def test_bose_hubbard_woodbury_pure_thermal_goldstone():
+    """Golden Test #6a: Pure & thermal (T=0, 0.5 SF, 6.0 normal) 3-moment Woodbury, Ward ID & Goldstone on N=5, 6."""
+    z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
+    cases = [
+        (5, 1.0, 0.2, 0.0, ["density", "kinetic", "x"]),
+        (6, 1.0, 0.0, 0.0, ["density", "kinetic"]),
+        (6, 1.0, 0.0, 0.5, ["density", "kinetic"]),  # Thermal SF (includes Landau scattering E_p - E_q!)
+        (6, 1.0, 0.0, 6.0, ["density", "kinetic"]),  # Thermal normal phase
+    ]
+    _verify_woodbury_ring_cases(cases, z_grid)
+
+
+def test_bose_hubbard_woodbury_larger_rings_3d_lanczos_and_response():
+    """Golden Test #6b: N=7, 8 rings, 3D 15^3 O(N) Ward ID, BdG Lanczos, flow_susceptibility & branch_derivative."""
+    z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
+
+    # 1. Odd & even rings N = 7, 8 (reusing N=7 solution for Lanczos below!)
+    sols = _verify_woodbury_ring_cases(
+        [
+            (7, 0.9, 0.1, 0.0, ["density"]),
+            (8, 1.1, 0.0, 0.0, ["density"]),
+        ],
+        z_grid,
+    )
 
     # 2. 3D 15^3 = 3,375 sites O(N) Ward identity & pure/thermal Woodbury check (zero N^2 memory!)
     shape_3d = (15, 15, 15)
@@ -279,8 +297,7 @@ def test_bose_hubbard_woodbury_pure_thermal_goldstone_and_lanczos():
     assert jnp.all(jnp.isfinite(chi_3d_k1)) and float(jnp.max(jnp.abs(chi_3d_k1))) > 1e-3
 
     # 3. Matrix-free BdG Lanczos (`geometry.krylov.g_skew_lanczos`) vs exact Woodbury on N = 7, k = 1!
-    eps_7 = bh_model.dispersion_cubic((7,), mu=0.1, J=1.0)
-    sol_7 = bh_model.solve_bloch(eps_7, (7,), U=0.9, T=0.0)
+    sol_7 = sols[(7, 0.9, 0.1, 0.0)]
     lin_7_1 = linear_response.linearize(0.9, sol_7, tangent=MomentumSector(1))
     lanc = lin_7_1.lanczos_spectrum(probe="density", steps=20)
     w_L, W_L = lanc["frequencies"], lanc["weights"]
