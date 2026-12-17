@@ -3,6 +3,8 @@
 import ast
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 import equinox as eqx
@@ -134,6 +136,20 @@ def test_strict_dag_and_forbidden_imports():
             violations.append(f"{rel} (core): forbidden import of optional leaf package ['ed']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
+
+
+def test_tn_deferred_quimb_import_contract():
+    """`import gaussianx` never loads `gaussianx.tn`/`quimb`; `import gaussianx.tn` never loads `quimb`/`cotengra`."""
+    code = (
+        "import sys, gaussianx; "
+        "assert 'gaussianx.tn' not in sys.modules, 'core gaussianx imported gaussianx.tn'; "
+        "assert 'quimb' not in sys.modules and 'cotengra' not in sys.modules, 'core imported quimb/cotengra'; "
+        "import gaussianx.tn; "
+        "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
+        "assert not bad, f'gaussianx.tn eagerly imported optional deps: {sorted(bad)}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def _sample_states():
