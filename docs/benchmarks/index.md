@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 32-Paper Coverage Rollup
+## Master 33-Paper Coverage Rollup
 
-**Grand total across all 32 papers:** **301** published items · **240 / 240** numerical figures + **9 / 9** numerical tables (**249 / 249 = 100%** reproduced 1-to-1) · **52** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 33 papers:** **310** published items · **240 / 240** numerical figures + **11 / 11** numerical tables (**251 / 251 = 100%** reproduced 1-to-1) · **59** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -79,6 +79,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [2607.08176](https://arxiv.org/abs/2607.08176) | Jiang & Shi (2026) | 13 | 11 | 2 | 0 | **11 / 11 figs · 2 / 2 tabs** | [View](electron_phonon/jiang_2026_ngsmps.md) |
 | [1907.04837](https://arxiv.org/abs/1907.04837) | Guaita et al. (2019) | 13 | 10 | 0 | 3 | **10 / 10 figs** | [View](bosonic_geometry/guaita_2019_bose_hubbard.md) |
 | [2004.01015](https://arxiv.org/abs/2004.01015) | Hackl et al. (2020) | 11 | 1 | 0 | 10 | **1 / 1 fig** | [View](bosonic_geometry/hackl_2020_geometry.md) |
+| [2009.11884](https://arxiv.org/abs/2009.11884) | Windt, Jahn, Eisert & Hackl (2021) | 9 | 0 | 2 | 7 | **2 / 2 tabs** | [View](bosonic_geometry/windt_2021_gaussian_opt.md) |
 | [2010.15518](https://arxiv.org/abs/2010.15518) | Hackl & Bianchi (2021) | 2 | 0 | 0 | 2 | **Pure theory (0 / 0)** | [View](bosonic_geometry/foundations_u3.md) |
 | [2409.11628](https://arxiv.org/abs/2409.11628) | Guaita, Hackl & Quella (2024) | 10 | 3 | 0 | 7 | **3 / 3 figs** | [View](bosonic_geometry/foundations_u3.md) |
 | [2204.02923](https://arxiv.org/abs/2204.02923) | Schindler et al. (2022) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](spin_glasses/schindler_2022_qsk.md) |
@@ -103,7 +104,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| **Total** | **32 papers** | **301** | **240** | **9** | **52** | **249 / 249 (100%)** | — |
+| **Total** | **33 papers** | **310** | **240** | **11** | **59** | **251 / 251 (100%)** | — |
 
 ---
 
@@ -124,6 +125,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 |---|---|---|
 | Guaita et al. ([1907.04837](https://arxiv.org/abs/1907.04837)) | 1D–3D Bose–Hubbard Bloch Gaussian TDVP, Higgs and Goldstone spectra, Beliaev damping | [View comparisons](bosonic_geometry/guaita_2019_bose_hubbard.md) |
 | Hackl et al. ([2004.01015](https://arxiv.org/abs/2004.01015)) | Non-Kähler Lagrangian, McLachlan, energy-constrained, and Kählerized TDVP | [View comparisons](bosonic_geometry/hackl_2020_geometry.md) |
+| Windt, Jahn, Eisert & Hackl ([2009.11884](https://arxiv.org/abs/2009.11884)) | Lie-group Riemannian optimization on $\mathrm{Sp}(2N)$ & $\mathrm{O}(2N)$ purifications: Klein–Gordon & critical Ising EoP (Tables V–VI), exact Fock Conjecture 1, and CoP | [View comparisons](bosonic_geometry/windt_2021_gaussian_opt.md) |
 | Hackl–Bianchi ([2010.15518](https://arxiv.org/abs/2010.15518)), Guaita–Hackl–Quella ([2409.11628](https://arxiv.org/abs/2409.11628)) | Kähler Schmidt bipartitions, exact $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ lifts, $U_3$ filter, two-impurity Kondo | [View comparisons](bosonic_geometry/foundations_u3.md) |
 
 ## Spin glasses and generalized coherent states

@@ -107,6 +107,7 @@ nav:
       - Bosonic TDVP & Variational Geometry:
           - Bose–Hubbard TDVP (1907.04837): benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
           - Non-Kähler Geometry (2004.01015): benchmarks/bosonic_geometry/hackl_2020_geometry.md
+          - Gaussian Purification Opt. (2009.11884): benchmarks/bosonic_geometry/windt_2021_gaussian_opt.md
           - Kähler Schmidt, Metaplectic & U3 (2010.15518, 2409.11628): benchmarks/bosonic_geometry/foundations_u3.md
       - Spin Glasses & Generalized Coherent States:
           - QSK & Chart B GCS (2204.02923, 2012.12162): benchmarks/spin_glasses/schindler_2022_qsk.md
