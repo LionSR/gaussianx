@@ -1558,8 +1558,9 @@ def _boutin_bauer_phase(
         (val, c_fixed), grad = jax.value_and_grad(_fwd, has_aux=True)(b)
         v_raw, _ = _lcgs_descent_and_slope(b, grad, reorth_fn)
         c_abs2 = c_fixed.real * c_fixed.real + c_fixed.imag * c_fixed.imag
-        eps_sq = jnp.asarray(bb_eps * bb_eps, dtype=c_abs2.dtype)
-        w_mu = jax.lax.rsqrt(c_abs2 + eps_sq)
+        c_scale = jnp.maximum(jnp.max(jnp.abs(c_fixed)), jnp.asarray(1.0, dtype=c_abs2.dtype))
+        eps_eff = jnp.asarray(bb_eps, dtype=c_abs2.dtype) * c_scale
+        w_mu = jax.lax.rsqrt(c_abs2 + eps_eff * eps_eff)
         v = jax.tree.map(
             lambda leaf: (
                 leaf * w_mu.reshape((w_mu.shape[0],) + (1,) * (leaf.ndim - 1))
@@ -1600,7 +1601,7 @@ def _minimize_lcgs_core(
     seed: int = 0,
     grow_every: int = 20,
     perturb_scale: float = 0.25,
-    bb_eps: float = 1.0e-3,
+    bb_eps: float = 1.0e-6,
 ) -> Minimum:
     r"""Shared LCGS optimization engine for unprojected and symmetry-projected `GaussianSum` states."""
     if strategy not in ("varpro", "greedy_fed", "boutin_bauer"):
@@ -1850,7 +1851,7 @@ def minimize_gaussian_sum(
     seed: int = 0,
     grow_every: int = 20,
     perturb_scale: float = 0.25,
-    bb_eps: float = 1.0e-3,
+    bb_eps: float = 1.0e-6,
     chunk_size: int | None = None,
 ) -> Minimum:
     r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
@@ -1939,7 +1940,7 @@ def minimize_projected_gaussian_sum(
     seed: int = 0,
     grow_every: int = 20,
     perturb_scale: float = 0.25,
-    bb_eps: float = 1.0e-3,
+    bb_eps: float = 1.0e-6,
     chunk_size: int | None = None,
 ) -> Minimum:
     r"""Symmetry-projected variation-after-projection (VAP) minimizer for $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$.

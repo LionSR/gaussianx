@@ -10,7 +10,7 @@ Files in this directory:
 
 - [run_boutin_bauer.py](run_boutin_bauer.py): typed `flowngs.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
 - [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf): 2×2 summary figure generated with `flowngs.plotting.style()` and `savepdf()`.
-- [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv): summary tables exported from the 26 cached runs under `runs/`.
+- [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv), [hpc_summary.csv](hpc_summary.csv): summary tables exported from the quick CPU suite and large-bath GPU (`L = 60` SIAM, `2L = 60` 2CK) runs.
 
 ## Reproduction
 
