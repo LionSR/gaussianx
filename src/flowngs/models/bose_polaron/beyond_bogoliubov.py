@@ -23,7 +23,13 @@ from jax import Array
 
 from ...quadrature import QuadratureGrid
 from .landau import _gaussian_numerov_boundary, gaussian_repulsion_mU
-from .spherical import SphericalMomentumGrid, _xi_to_GFX_np
+from .spherical import (
+    SphericalMomentumGrid,
+    _add_recoil_fields_np,
+    _recoil_coeffs,
+    _residue_from_xi_np,
+    _xi_to_GFX_np,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +265,7 @@ class BeyondBogoliubovBosePolaron:
         self.k = np.asarray(grid.k, dtype=np.float64)
         self.w = np.asarray(grid.w, dtype=np.float64)
         self.Nk = int(self.k.size)
-        self.mult = 2.0 * np.arange(self.l_max + 1, dtype=np.float64) + 1.0
+        self.mult, self._ls, self._c_up, self._c_dn = _recoil_coeffs(self.l_max)
 
         # Exact momentum-space spherical-wave matrix elements of V_IB(r) = (g/(2 L_g^2)) exp(-r^2/L_g^2):
         self.E0 = 0.5 * (math.pi**1.5) * self.g * self.L_g * self.n0
@@ -392,71 +398,71 @@ class BeyondBogoliubovBosePolaron:
         kn = self.k_n
         return float(kn * kn / (2.0 * self.m)) if kn > 0.0 else 0.0
 
-    # --- Pure-JAX differentiable GS energy (AD cross-check) ---
+    # --- Shared array-API-neutral GS energy assembly (xp = jnp | np) ---
 
-    def gs_energy_jax(self, phi: Array, G: Array, F: Array) -> Array:
-        r"""Exact beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ in pure JAX (`2306.09075` Eq. 88)."""
+    def _gs_energy_core(self, phi, G, F, *, xp):
+        """Assemble beyond-Bogoliubov Gaussian energy and real-space intermediates using `xp` (`np` or `jnp`)."""
+        is_jax = xp is jnp
+        arr = jnp.asarray if is_jax else (lambda x: x)
         U3 = self.U_B if self.hybrid_born else self.U
         U4 = self.U
-        Vk2 = jnp.asarray(self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U)
-        h1 = jnp.asarray(self.h1)
-        f_vec = jnp.asarray(self.f_vec)
-        mult = jnp.asarray(self.mult)
-        T = jnp.asarray(self.T)
-        T_phi = jnp.asarray(self.T_phi)
-        K_unit = jnp.asarray(self.K_unit)
-        W_pair = jnp.asarray(self.W_pair_unit)
-        kk_M = jnp.asarray(self.kk_M)
+        Vk2 = arr(self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U)
+        h1, f_vec, mult = arr(self.h1), arr(self.f_vec), arr(self.mult)
+        T, T_phi, K_unit = arr(self.T), arr(self.T_phi), arr(self.K_unit)
+        W_pair, kk_M, ls = arr(self.W_pair_unit), arr(self.kk_M), arr(self._ls)
 
-        diag_G = jnp.diagonal(G, axis1=1, axis2=2)
-        E_1b = phi @ (h1[0] @ phi) + jnp.sum(mult[:, None, None] * h1 * G)
-        E_U2 = 2.0 * self.n0 * jnp.sum(Vk2 * phi * phi) + self.n0 * jnp.sum(
+        diag_G = xp.diagonal(G, axis1=1, axis2=2)
+        E_1b = phi @ (h1[0] @ phi) + xp.sum(mult[:, None, None] * h1 * G)
+        E_U2 = 2.0 * self.n0 * xp.sum(Vk2 * phi * phi) + self.n0 * xp.sum(
             mult[:, None] * Vk2[None, :] * diag_G
         )
         if not self.hybrid_born:
-            diag_F = jnp.diagonal(F, axis1=1, axis2=2)
-            E_U2 = E_U2 + self.n0 * jnp.sum(mult[:, None] * Vk2[None, :] * diag_F)
+            E_U2 = E_U2 + self.n0 * xp.sum(mult[:, None] * Vk2[None, :] * xp.diagonal(F, axis1=1, axis2=2))
 
-        po = jnp.outer(phi, phi)
-        G_tilde = G.at[0].add(po)
-        F_tilde = F.at[0].add(po)
+        po = xp.outer(phi, phi)
+        if is_jax:
+            G_tilde, F_tilde = G.at[0].add(po), F.at[0].add(po)
+        else:
+            G_tilde, F_tilde = G.copy(), F.copy()
+            G_tilde[0] += po
+            F_tilde[0] += po
+
         if self.l_max >= 1:
-            ls = jnp.arange(self.l_max, dtype=jnp.float64) + 1.0
-            E_llp = jnp.sum(
-                ls[:, None, None]
-                * kk_M[None, :, :]
-                * (G_tilde[:-1] * G[1:] - F_tilde[:-1] * F[1:])
+            E_llp = xp.sum(
+                ls[:, None, None] * kk_M[None, :, :] * (G_tilde[:-1] * G[1:] - F_tilde[:-1] * F[1:])
             )
         else:
-            E_llp = jnp.asarray(0.0, dtype=jnp.float64)
+            E_llp = jnp.asarray(0.0, dtype=jnp.float64) if is_jax else 0.0
 
         phi_r = T_phi @ phi
-        G_r = jnp.einsum("lai,lij,lbj->lab", T, G, T)
-        F_r = jnp.einsum("lai,lij,lbj->lab", T, F, T)
-        g_diag = jnp.diagonal(G_r, axis1=1, axis2=2)
-        n_ex = phi_r * phi_r + jnp.sum((mult[:, None] / (4.0 * jnp.pi)) * g_diag, axis=0)
+        Tt = xp.swapaxes(T, -1, -2)
+        G_r = xp.matmul(xp.matmul(T, G), Tt)
+        F_r = xp.matmul(xp.matmul(T, F), Tt)
+        n_ex = phi_r * phi_r + xp.sum((mult[:, None] / (4.0 * math.pi)) * xp.diagonal(G_r, axis1=1, axis2=2), axis=0)
 
-        K0 = K_unit[0]
-        Kl = K_unit[: self.l_max + 1]
-        sn0 = math.sqrt(self.n0)
-        phi_sum = 0.5 * (phi_r[None, :, None] + phi_r[None, None, :])
+        K0, Kl, sn0 = K_unit[0], K_unit[: self.l_max + 1], math.sqrt(self.n0)
+        K0_phi, K0_nex = K0 @ phi_r, K0 @ n_ex
+        phi_sum = phi_r[None, :, None] + phi_r[None, None, :]
+        GF_u3 = G_r if self.hybrid_born else (G_r + F_r)
         E_U3 = (
-            16.0 * (jnp.pi**2) * sn0 * U3 * (n_ex @ (K0 @ phi_r))
-            + 4.0 * jnp.pi * sn0 * U3 * jnp.sum(mult[:, None, None] * Kl * G_r * phi_sum)
+            16.0 * (math.pi**2) * sn0 * U3 * xp.dot(n_ex, K0_phi)
+            + 2.0 * math.pi * sn0 * U3 * xp.sum(mult[:, None, None] * Kl * GF_u3 * phi_sum)
         )
-        if not self.hybrid_born:
-            E_U3 = E_U3 + 4.0 * jnp.pi * sn0 * U3 * jnp.sum(
-                mult[:, None, None] * Kl * F_r * phi_sum
-            )
 
-        phi_r_out = jnp.outer(phi_r, phi_r)
+        phi_r_out = xp.outer(phi_r, phi_r)
+        WG = xp.einsum("lmab,mab->lab", W_pair, G_r)
+        WF = xp.einsum("lmab,mab->lab", W_pair, F_r)
         E_U4 = (
-            4.0 * (jnp.pi**2) * U4 * (n_ex @ (K0 @ n_ex))
-            + 2.0 * jnp.pi * U4 * jnp.sum(mult[:, None, None] * Kl * (G_r + F_r) * phi_r_out[None, :, :])
-            + U4 * jnp.einsum("lmab,lab,mab->", W_pair, G_r, G_r)
-            + U4 * jnp.einsum("lmab,lab,mab->", W_pair, F_r, F_r)
+            4.0 * (math.pi**2) * U4 * xp.dot(n_ex, K0_nex)
+            + 2.0 * math.pi * U4 * xp.sum(mult[:, None, None] * Kl * (G_r + F_r) * phi_r_out[None, :, :])
+            + U4 * xp.sum(WG * G_r + WF * F_r)
         )
-        return self.E0 + 2.0 * jnp.dot(f_vec, phi) + E_1b + E_llp + E_U2 + E_U3 + E_U4
+        E_tot = self.E0 + 2.0 * xp.dot(f_vec, phi) + E_1b + E_llp + E_U2 + E_U3 + E_U4
+        return E_tot, (U3, U4, Vk2, sn0, Tt, Kl, G_tilde, F_tilde, phi_r, phi_sum, phi_r_out, G_r, F_r, K0_phi, K0_nex, WG, WF)
+
+    def gs_energy_jax(self, phi: Array, G: Array, F: Array) -> Array:
+        r"""Exact beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ in pure JAX (`2306.09075` Eq. 88)."""
+        return self._gs_energy_core(phi, G, F, xp=jnp)[0]
 
     # --- Fast NumPy GS energy + exact analytic fields (AD-verified to < 1e-13) ---
 
@@ -464,67 +470,10 @@ class BeyondBogoliubovBosePolaron:
         self, phi: np.ndarray, G: np.ndarray, F: np.ndarray
     ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
         r"""Return `(E_tot, eta, E_mat, D_mat)` matching $\big(E,\, \tfrac{1}{2}\partial E/\partial\phi,\, (\partial E/\partial G^{(\ell)})/(2\ell+1),\, (\partial E/\partial F^{(\ell)})/(2\ell+1)\big)$."""
-        U3 = self.U_B if self.hybrid_born else self.U
-        U4 = self.U
-        Vk2 = self.V_BB_k_UB if self.hybrid_born else self.V_BB_k_U
-        diag_G = np.diagonal(G, axis1=1, axis2=2)
-        E_1b = float(phi @ (self.h1[0] @ phi) + np.sum(self.mult[:, None, None] * self.h1 * G))
-        E_U2 = float(
-            2.0 * self.n0 * np.sum(Vk2 * phi * phi)
-            + self.n0 * np.sum(self.mult[:, None] * Vk2[None, :] * diag_G)
+        E_tot_raw, (U3, U4, Vk2, sn0, Tt, Kl, G_tilde, F_tilde, phi_r, phi_sum, phi_r_out, G_r, F_r, K0_phi, K0_nex, WG, WF) = (
+            self._gs_energy_core(phi, G, F, xp=np)
         )
-        if not self.hybrid_born:
-            diag_F = np.diagonal(F, axis1=1, axis2=2)
-            E_U2 += float(self.n0 * np.sum(self.mult[:, None] * Vk2[None, :] * diag_F))
-
-        po = np.outer(phi, phi)
-        G_tilde = G.copy()
-        G_tilde[0] += po
-        F_tilde = F.copy()
-        F_tilde[0] += po
-        if self.l_max >= 1:
-            ls = np.arange(self.l_max, dtype=np.float64) + 1.0
-            E_llp = float(
-                np.sum(
-                    ls[:, None, None]
-                    * self.kk_M[None, :, :]
-                    * (G_tilde[:-1] * G[1:] - F_tilde[:-1] * F[1:])
-                )
-            )
-        else:
-            E_llp = 0.0
-
-        phi_r = self.T_phi @ phi
-        Tt = np.swapaxes(self.T, -1, -2)
-        G_r = np.matmul(np.matmul(self.T, G), Tt)
-        F_r = np.matmul(np.matmul(self.T, F), Tt)
-        g_diag = np.diagonal(G_r, axis1=1, axis2=2)
-        n_ex = phi_r * phi_r + np.sum((self.mult[:, None] / (4.0 * math.pi)) * g_diag, axis=0)
-
-        K0 = self.K_unit[0]
-        K0_phi = K0 @ phi_r
-        K0_nex = K0 @ n_ex
-        Kl = self.K_unit[: self.l_max + 1]
-        sn0 = math.sqrt(self.n0)
-
-        E_U3 = (
-            16.0 * (math.pi**2) * sn0 * U3 * float(np.dot(n_ex, K0_phi))
-            + 4.0 * math.pi * sn0 * U3 * float(np.sum(self.mult[:, None, None] * Kl * G_r * phi_r[None, :, None]))
-        )
-        if not self.hybrid_born:
-            E_U3 += 4.0 * math.pi * sn0 * U3 * float(
-                np.sum(self.mult[:, None, None] * Kl * F_r * phi_r[None, :, None])
-            )
-
-        phi_r_out = np.outer(phi_r, phi_r)
-        WG = np.einsum("lmab,mab->lab", self.W_pair_unit, G_r)
-        WF = np.einsum("lmab,mab->lab", self.W_pair_unit, F_r)
-        E_U4 = (
-            4.0 * (math.pi**2) * U4 * float(np.dot(n_ex, K0_nex))
-            + 2.0 * math.pi * U4 * float(np.sum(self.mult[:, None, None] * Kl * (G_r + F_r) * phi_r_out[None, :, :]))
-            + U4 * float(np.sum(WG * G_r + WF * F_r))
-        )
-        E_tot = self.E0 + 2.0 * float(np.dot(self.f_vec, phi)) + E_1b + E_llp + E_U2 + E_U3 + E_U4
+        E_tot = float(E_tot_raw)
 
         v_H = 16.0 * (math.pi**2) * sn0 * U3 * K0_phi + 8.0 * (math.pi**2) * U4 * K0_nex
         GF_u3 = G_r if self.hybrid_born else (G_r + F_r)
@@ -538,7 +487,6 @@ class BeyondBogoliubovBosePolaron:
         if self.l_max >= 1:
             eta = eta + (self.kk_M * (G[1] - F[1])) @ phi
 
-        phi_sum = phi_r[None, :, None] + phi_r[None, None, :]
         E_r = (
             2.0 * math.pi * sn0 * U3 * Kl * phi_sum
             + 2.0 * math.pi * U4 * Kl * phi_r_out[None, :, :]
@@ -558,17 +506,9 @@ class BeyondBogoliubovBosePolaron:
         D_mat = np.matmul(np.matmul(Tt, D_r), self.T)
         if not self.hybrid_born:
             D_mat = D_mat + diag_n0Vk
-        if self.l_max >= 1:
-            c_up = (np.arange(self.l_max, dtype=np.float64) + 1.0) / (
-                2.0 * np.arange(self.l_max, dtype=np.float64) + 1.0
-            )
-            c_dn = np.arange(1, self.l_max + 1, dtype=np.float64) / (
-                2.0 * np.arange(1, self.l_max + 1, dtype=np.float64) + 1.0
-            )
-            E_mat[:-1] += c_up[:, None, None] * self.kk_M[None, :, :] * G[1:]
-            D_mat[:-1] -= c_up[:, None, None] * self.kk_M[None, :, :] * F[1:]
-            E_mat[1:] += c_dn[:, None, None] * self.kk_M[None, :, :] * G_tilde[:-1]
-            D_mat[1:] -= c_dn[:, None, None] * self.kk_M[None, :, :] * F_tilde[:-1]
+        _add_recoil_fields_np(
+            E_mat, D_mat, G, F, self.kk_M, self._c_up, self._c_dn, G_tilde=G_tilde, F_tilde=F_tilde
+        )
         E_mat = 0.5 * (E_mat + np.swapaxes(E_mat, -1, -2))
         D_mat = 0.5 * (D_mat + np.swapaxes(D_mat, -1, -2))
         return E_tot, eta, E_mat, D_mat
@@ -903,10 +843,7 @@ class BeyondBogoliubovBosePolaron:
                 break
 
         dens = self.radial_density_gaussian(phi, G)
-        logZ = -float(phi @ ((eye - xi[0]) @ phi))
-        _, ld = np.linalg.slogdet(eye[None, :, :] - np.matmul(xi, xi))
-        logZ += 0.5 * float(np.sum(mult * ld))
-        Z = math.exp(max(logZ, -700.0))
+        Z = _residue_from_xi_np(phi, xi, mult, eye)
         return {
             "E": E_cur,
             "Z": Z,

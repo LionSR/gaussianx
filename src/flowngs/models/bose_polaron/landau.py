@@ -75,6 +75,84 @@ def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
     return val
 
 
+def _compute_landau_constants(m, M, sg, LU, U, *, sqrt_fn, pi_val):
+    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) on JAX or float scalars."""
+    mu_r = (m * M) / (m + M)
+    s0 = 5.0 * sg
+    s1 = 7.5 * sg
+    sqrt_pi = sqrt_fn(pi_val)
+    S0 = sqrt_pi / (4.0 * (2.0 * s0) ** 1.5)
+    S1 = 3.0 * sqrt_pi / (8.0 * (2.0 * s1) ** 2.5)
+    T0 = 3.0 * sqrt_pi / (16.0 * mu_r * (2.0 * s0) ** 2.5)
+    T1 = 15.0 * sqrt_pi / (32.0 * mu_r * (2.0 * s1) ** 3.5)
+    V0 = 1.0 / (4.0 * sqrt_fn(2.0 * pi_val * (sg + s0) ** 3))
+    TL = 3.0 * pi_val / (64.0 * M * (s0 + s1) ** 5)
+    U00 = (U * pi_val * LU / (256.0 * s0**3)) * (LU * LU + 4.0 * s0) ** (-1.5)
+    U10 = (3.0 * U * pi_val * LU * s0 * s0 / 16.0) * (
+        LU * LU * (s0 + s1) ** 2 + 8.0 * s0 * s1 * s1 + 8.0 * s1 * s0 * s0
+    ) ** (-2.5)
+    U10p = (
+        (3.0 * U * pi_val * LU / (1024.0 * (s0**1.5) * (s1**2.5)))
+        * (LU * LU + 2.0 * s0)
+        * (LU * LU + 2.0 * s0 + 2.0 * s1) ** (-2.5)
+    )
+    U11 = (
+        (3.0 * U * pi_val * LU / (256.0 * s1**5))
+        * (LU * LU + 4.0 * s1) ** (-3.5)
+        * (s1 * s1 + (LU * LU + 2.0 * s1) ** 2 / 16.0)
+    )
+    return {
+        "mu_r": mu_r,
+        "s0": s0,
+        "s1": s1,
+        "S0": S0,
+        "S1": S1,
+        "T0": T0,
+        "T1": T1,
+        "V0": V0,
+        "TL": TL,
+        "U00": U00,
+        "U10": U10,
+        "U10p": U10p,
+        "U11": U11,
+    }
+
+
+def _landau_energy_np(
+    c: dict[str, float],
+    phi_norm: np.ndarray,
+    inv_a: float | np.ndarray,
+    n0: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Pure-NumPy repulsion-stabilized Landau energy `(E, denom)` for 1D or broadcast 2D `(inv_a, phi_norm)`."""
+    phi = phi_norm / math.sqrt(c["S0"])
+    phi2 = phi * phi
+    B1 = c["Y1"] + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2
+    inv_a_arr = np.asarray(inv_a, dtype=np.float64)
+    g = 1.0 / (c["mu_r"] * inv_a_arr / (2.0 * math.pi) - c["V0"] * c["V0"] / c["T0"])
+    T_gV2 = c["T0"] + g * c["V0"] * c["V0"]
+    Y0 = 2.0 * c["S0"] * T_gV2 + c["U00"]
+    if inv_a_arr.ndim > 0:
+        g = g[:, None]
+        T_gV2 = T_gV2[:, None]
+        Y0 = Y0[:, None]
+        phi = phi[None, :]
+        phi2 = phi2[None, :]
+        B1 = B1[None, :]
+    A0 = Y0 + 4.0 * c["S0"] * c["U00"] * phi2
+    YL2_3 = 3.0 * c["YL"] * c["YL"]
+    denom = A0 * B1 - YL2_3
+    safe_denom = np.where(denom > 0.0, denom, 1.0)
+    xi0 = (YL2_3 - B1 * c["U00"]) * phi2 / safe_denom
+    E = (
+        g * float(n0)
+        + 2.0 * g * c["V0"] * math.sqrt(float(n0)) * phi
+        + T_gV2 * phi2
+        - c["S0"] * (T_gV2 + 2.0 * c["U00"] * phi2) * xi0 * phi2
+    )
+    return E, denom
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class LandauBosePolaron:
@@ -118,49 +196,9 @@ class LandauBosePolaron:
         )
 
     def _constants(self) -> dict[str, Array]:
-        mu_r = (self.m * self.M) / (self.m + self.M)
-        sg = self.sigma_g
-        s0 = 5.0 * sg
-        s1 = 7.5 * sg
-        LU = self.L_U
-        U = self.U
-
-        S0 = jnp.sqrt(jnp.pi) / (4.0 * (2.0 * s0) ** 1.5)
-        S1 = 3.0 * jnp.sqrt(jnp.pi) / (8.0 * (2.0 * s1) ** 2.5)
-        T0 = 3.0 * jnp.sqrt(jnp.pi) / (16.0 * mu_r * (2.0 * s0) ** 2.5)
-        T1 = 15.0 * jnp.sqrt(jnp.pi) / (32.0 * mu_r * (2.0 * s1) ** 3.5)
-        V0 = 1.0 / (4.0 * jnp.sqrt(2.0 * jnp.pi * (sg + s0) ** 3))
-        TL = 3.0 * jnp.pi / (64.0 * self.M * (s0 + s1) ** 5)
-
-        U00 = (U * jnp.pi * LU / (256.0 * s0**3)) * (LU * LU + 4.0 * s0) ** (-1.5)
-        U10 = (3.0 * U * jnp.pi * LU * s0 * s0 / 16.0) * (
-            LU * LU * (s0 + s1) ** 2 + 8.0 * s0 * s1 * s1 + 8.0 * s1 * s0 * s0
-        ) ** (-2.5)
-        U10p = (
-            (3.0 * U * jnp.pi * LU / (1024.0 * (s0**1.5) * (s1**2.5)))
-            * (LU * LU + 2.0 * s0)
-            * (LU * LU + 2.0 * s0 + 2.0 * s1) ** (-2.5)
+        return _compute_landau_constants(
+            self.m, self.M, self.sigma_g, self.L_U, self.U, sqrt_fn=jnp.sqrt, pi_val=jnp.pi
         )
-        U11 = (
-            (3.0 * U * jnp.pi * LU / (256.0 * s1**5))
-            * (LU * LU + 4.0 * s1) ** (-3.5)
-            * (s1 * s1 + (LU * LU + 2.0 * s1) ** 2 / 16.0)
-        )
-        return {
-            "mu_r": mu_r,
-            "s0": s0,
-            "s1": s1,
-            "S0": S0,
-            "S1": S1,
-            "T0": T0,
-            "T1": T1,
-            "V0": V0,
-            "TL": TL,
-            "U00": U00,
-            "U10": U10,
-            "U10p": U10p,
-            "U11": U11,
-        }
 
     @property
     def mu_r(self) -> Array:
@@ -247,55 +285,28 @@ class LandauBosePolaron:
 
     def _constants_float(self) -> dict[str, float]:
         """Pure-Python float constants for fast CPU landscape & phase-boundary sweeps (zero JAX dispatch overhead)."""
-        m = float(self.m)
-        M = float(self.M)
-        mu_r = (m * M) / (m + M)
-        sg = float(self.sigma_g)
-        s0 = 5.0 * sg
-        s1 = 7.5 * sg
-        LU = float(self.L_U)
-        U = float(self.U)
-        sqrt_pi = math.sqrt(math.pi)
-        S0 = sqrt_pi / (4.0 * (2.0 * s0) ** 1.5)
-        S1 = 3.0 * sqrt_pi / (8.0 * (2.0 * s1) ** 2.5)
-        T0 = 3.0 * sqrt_pi / (16.0 * mu_r * (2.0 * s0) ** 2.5)
-        T1 = 15.0 * sqrt_pi / (32.0 * mu_r * (2.0 * s1) ** 3.5)
-        V0 = 1.0 / (4.0 * math.sqrt(2.0 * math.pi * (sg + s0) ** 3))
-        TL = 3.0 * math.pi / (64.0 * M * (s0 + s1) ** 5)
-        U00 = (U * math.pi * LU / (256.0 * s0**3)) * (LU * LU + 4.0 * s0) ** (-1.5)
-        U10 = (3.0 * U * math.pi * LU * s0 * s0 / 16.0) * (
-            LU * LU * (s0 + s1) ** 2 + 8.0 * s0 * s1 * s1 + 8.0 * s1 * s0 * s0
-        ) ** (-2.5)
-        U10p = (
-            (3.0 * U * math.pi * LU / (1024.0 * (s0**1.5) * (s1**2.5)))
-            * (LU * LU + 2.0 * s0)
-            * (LU * LU + 2.0 * s0 + 2.0 * s1) ** (-2.5)
+        c = _compute_landau_constants(
+            float(self.m),
+            float(self.M),
+            float(self.sigma_g),
+            float(self.L_U),
+            float(self.U),
+            sqrt_fn=math.sqrt,
+            pi_val=math.pi,
         )
-        U11 = (
-            (3.0 * U * math.pi * LU / (256.0 * s1**5))
-            * (LU * LU + 4.0 * s1) ** (-3.5)
-            * (s1 * s1 + (LU * LU + 2.0 * s1) ** 2 / 16.0)
+        Y1 = 2.0 * c["S1"] * c["T1"] + 3.0 * c["U11"]
+        YL = c["TL"] - c["U10"]
+        denom_am = 3.0 * YL * YL - Y1 * c["U00"]
+        a_m = (
+            (c["T0"] * c["mu_r"] / (2.0 * math.pi * c["V0"] * c["V0"]))
+            * (1.0 - 2.0 * c["S0"] * c["T0"] * Y1 / denom_am)
+            if denom_am > 0.0
+            else float("inf")
         )
-        Y1 = 2.0 * S1 * T1 + 3.0 * U11
-        YL = TL - U10
-        denom_am = 3.0 * YL * YL - Y1 * U00
-        a_m = (T0 * mu_r / (2.0 * math.pi * V0 * V0)) * (1.0 - 2.0 * S0 * T0 * Y1 / denom_am) if denom_am > 0.0 else float("inf")
-        return {
-            "mu_r": mu_r,
-            "S0": S0,
-            "S1": S1,
-            "T0": T0,
-            "T1": T1,
-            "V0": V0,
-            "TL": TL,
-            "U00": U00,
-            "U10": U10,
-            "U10p": U10p,
-            "U11": U11,
-            "Y1": Y1,
-            "YL": YL,
-            "a_m": a_m,
-        }
+        c["Y1"] = Y1
+        c["YL"] = YL
+        c["a_m"] = a_m
+        return c
 
     def analyze_landscape(
         self,
@@ -320,22 +331,13 @@ class LandauBosePolaron:
                 "E_cluster": float("nan"),
                 "E_ground": float("nan"),
             }
-        g = 1.0 / (c["mu_r"] / (2.0 * math.pi * float(a_eff)) - c["V0"] * c["V0"] / c["T0"])
-        Y0 = 2.0 * c["S0"] * (c["T0"] + g * c["V0"] * c["V0"]) + c["U00"]
-        Y1 = c["Y1"]
-        YL = c["YL"]
-
         xs_fine = np.linspace(0.0, min(4.0, float(phi_norm_max)), int(0.65 * n_grid) + 1)
         if float(phi_norm_max) > 4.0:
             xs_tail = np.geomspace(4.0, max(25.0, float(phi_norm_max)), int(0.35 * n_grid) + 1)[1:]
             xs = np.concatenate([xs_fine, xs_tail])
         else:
             xs = xs_fine
-        phi = xs / math.sqrt(c["S0"])
-        phi2 = phi * phi
-        B1 = Y1 + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2
-        A0 = Y0 + 4.0 * c["S0"] * c["U00"] * phi2
-        denom = A0 * B1 - 3.0 * YL * YL
+        E, denom = _landau_energy_np(c, xs, 1.0 / float(a_eff), n0)
         if np.any(denom <= 0.0):
             return {
                 "valid": False,
@@ -347,13 +349,6 @@ class LandauBosePolaron:
                 "E_cluster": float("nan"),
                 "E_ground": float("nan"),
             }
-        xi0 = (3.0 * YL * YL - B1 * c["U00"]) * phi2 / denom
-        E = (
-            g * float(n0)
-            + 2.0 * g * c["V0"] * math.sqrt(float(n0)) * phi
-            + (c["T0"] + g * c["V0"] * c["V0"]) * phi2
-            - c["S0"] * (c["T0"] + g * c["V0"] * c["V0"] + 2.0 * c["U00"] * phi2) * xi0 * phi2
-        )
         dE = np.diff(E)
         mins = np.where((dE[:-1] < 0.0) & (dE[1:] > 0.0))[0] + 1
         if mins.size == 0:
@@ -429,24 +424,8 @@ class LandauBosePolaron:
         # Vectorized 2D scan over (inv_a, phi_norm) with dense core [0, 4] + geometric tail [4, 30] for small U!
         grid_inva = np.linspace(inv_a_min, hi_lim, int(n_scan))
         xs = np.concatenate([np.linspace(0.0, 4.0, 481), np.geomspace(4.0, max(30.0, float(phi_norm_max)), 241)[1:]])
-        phi = xs / math.sqrt(c["S0"])
-        phi2 = phi * phi
-        B1 = c["Y1"] + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2  # (Nx,)
-        g_vec = 1.0 / (c["mu_r"] * grid_inva / (2.0 * math.pi) - c["V0"] * c["V0"] / c["T0"])  # (Na,)
-        Y0_vec = 2.0 * c["S0"] * (c["T0"] + g_vec * c["V0"] * c["V0"]) + c["U00"]  # (Na,)
-        A0 = Y0_vec[:, None] + 4.0 * c["S0"] * c["U00"] * phi2[None, :]  # (Na, Nx)
-        YL2_3 = 3.0 * c["YL"] * c["YL"]
-        denom = A0 * B1[None, :] - YL2_3
+        E_2d, denom = _landau_energy_np(c, xs, grid_inva, n0)
         valid_row = np.all(denom > 0.0, axis=1)
-        safe_denom = np.where(valid_row[:, None], denom, 1.0)
-        xi0 = (YL2_3 - B1[None, :] * c["U00"]) * phi2[None, :] / safe_denom
-        T_gV2 = c["T0"] + g_vec * c["V0"] * c["V0"]
-        E_2d = (
-            g_vec[:, None] * float(n0)
-            + 2.0 * g_vec[:, None] * c["V0"] * math.sqrt(float(n0)) * phi[None, :]
-            + T_gV2[:, None] * phi2[None, :]
-            - c["S0"] * (T_gV2[:, None] + 2.0 * c["U00"] * phi2[None, :]) * xi0 * phi2[None, :]
-        )
         dE = np.diff(E_2d, axis=1)
         is_min = (dE[:, :-1] < 0.0) & (dE[:, 1:] > 0.0)  # (Na, Nx-2)
         n_mins = np.sum(is_min, axis=1)

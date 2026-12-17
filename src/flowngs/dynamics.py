@@ -43,18 +43,25 @@ def _advance_from(state, k, h):
     return jax.tree.map(lambda y, dy: y + h * dy, state, k)
 
 
-def rk4_step(rhs, state, dt, *args, k1=None):
-    """Fixed 4th-order explicit Runge–Kutta step on an array PyTree; JIT the outer loop."""
+def rk4_step_t(rhs, state, t, dt, *args, k1=None):
+    """Fixed 4th-order explicit Runge–Kutta step for non-autonomous `rhs(state, t, *args)`."""
+    half_dt = 0.5 * dt
     if k1 is None:
-        k1 = rhs(state, *args)
-    k2 = rhs(_advance_from(state, k1, dt / 2), *args)
-    k3 = rhs(_advance_from(state, k2, dt / 2), *args)
-    k4 = rhs(_advance_from(state, k3, dt), *args)
+        k1 = rhs(state, t, *args)
+    t_mid = t + half_dt
+    k2 = rhs(_advance_from(state, k1, half_dt), t_mid, *args)
+    k3 = rhs(_advance_from(state, k2, half_dt), t_mid, *args)
+    k4 = rhs(_advance_from(state, k3, dt), t + dt, *args)
     return _advance_from(
         state,
         jax.tree.map(lambda a, b, c, d: a + 2 * b + 2 * c + d, k1, k2, k3, k4),
         dt / 6,
     )
+
+
+def rk4_step(rhs, state, dt, *args, k1=None):
+    """Fixed 4th-order explicit Runge–Kutta step on an array PyTree; JIT the outer loop."""
+    return rk4_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
 
 
 def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
@@ -96,58 +103,83 @@ _GL4_C1 = 0.5 - _GL4_S3_6
 _GL4_C2 = 0.5 + _GL4_S3_6
 
 
-def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
-    r"""4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`.
+def gl4_step_t(
+    rhs, state, t, dt, *args, k1=None, tol=1e-12, max_iter=12, fixed_iters=None
+):
+    r"""4th-order symplectic 2-stage Gauss–Legendre RK step for non-autonomous `rhs(state, t, *args)`.
 
-    Solves the coupled Gauss–Legendre stage equations
+    Solves the coupled Gauss–Legendre stage equations at $t_{1,2} = t + c_{1,2}\Delta t$:
 
     $$
-    K_1 = \operatorname{rhs}\!\big(\operatorname{at}(a_{11} K_1 + a_{12} K_2, \Delta t)\big),
+    K_1 = \operatorname{rhs}\!\big(\operatorname{at}(a_{11} K_1 + a_{12} K_2, \Delta t),\, t_1\big),
     \qquad
-    K_2 = \operatorname{rhs}\!\big(\operatorname{at}(a_{21} K_1 + a_{22} K_2, \Delta t)\big),
+    K_2 = \operatorname{rhs}\!\big(\operatorname{at}(a_{21} K_1 + a_{22} K_2, \Delta t),\, t_2\big),
     $$
 
-    initialized from explicit predictors at $c_{1,2} = \frac{1}{2} \mp \frac{\sqrt{3}}{6}$, and
-    returns $\operatorname{at}\!\big(\frac{1}{2}(K_1 + K_2), \Delta t\big)$. Retraction-aware,
-    `jit` and `vmap` compatible.
+    initialized from explicit predictors at $c_{1,2} = \frac{1}{2} \mp \frac{\sqrt{3}}{6}$,
+    and returns $\operatorname{at}\!\big(\frac{1}{2}(K_1 + K_2), \Delta t\big)$. When
+    `fixed_iters` is an integer, runs a fixed-count `lax.fori_loop` (reverse-AD friendly);
+    otherwise iterates via `lax.while_loop` to `tol` with one final polish pass.
     """
-    k0 = rhs(state, *args) if k1 is None else k1
-    K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), *args)
-    K2_0 = rhs(_advance_from(state, k0, _GL4_C2 * dt), *args)
+    t1 = t + _GL4_C1 * dt
+    t2 = t + _GL4_C2 * dt
+    k0 = rhs(state, t, *args) if k1 is None else k1
+    K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), t1, *args)
+    K2_0 = rhs(_advance_from(state, k0, _GL4_C2 * dt), t2, *args)
 
     def eval_stages(K1, K2):
         d1 = jax.tree.map(lambda u, v: _GL4_A11 * u + _GL4_A12 * v, K1, K2)
         d2 = jax.tree.map(lambda u, v: _GL4_A21 * u + _GL4_A22 * v, K1, K2)
         return (
-            rhs(_advance_from(state, d1, dt), *args),
-            rhs(_advance_from(state, d2, dt), *args),
+            rhs(_advance_from(state, d1, dt), t1, *args),
+            rhs(_advance_from(state, d2, dt), t2, *args),
         )
 
-    K1_1, K2_1 = eval_stages(K1_0, K2_0)
-    err0 = jnp.maximum(
-        max_abs(jax.tree.map(lambda a, b: a - b, K1_1, K1_0)),
-        max_abs(jax.tree.map(lambda a, b: a - b, K2_1, K2_0)),
-    )
-
-    def cond(carry):
-        _, _, i, err = carry
-        return (i < max_iter) & (err > tol)
-
-    def body(carry):
-        K1, K2, i, _ = carry
-        K1_new, K2_new = eval_stages(K1, K2)
-        err = jnp.maximum(
-            max_abs(jax.tree.map(lambda a, b: a - b, K1_new, K1)),
-            max_abs(jax.tree.map(lambda a, b: a - b, K2_new, K2)),
+    if fixed_iters is not None:
+        K1_sol, K2_sol = jax.lax.fori_loop(
+            0, fixed_iters, lambda _, pair: eval_stages(pair[0], pair[1]), (K1_0, K2_0)
         )
-        return K1_new, K2_new, i + 1, err
+    else:
+        K1_1, K2_1 = eval_stages(K1_0, K2_0)
+        err0 = jnp.maximum(
+            max_abs(jax.tree.map(lambda a, b: a - b, K1_1, K1_0)),
+            max_abs(jax.tree.map(lambda a, b: a - b, K2_1, K2_0)),
+        )
 
-    K1_sol, K2_sol, _, _ = jax.lax.while_loop(cond, body, (K1_1, K2_1, 1, err0))
-    K1_sol, K2_sol = eval_stages(K1_sol, K2_sol)
+        def cond(carry):
+            _, _, i, err = carry
+            return (i < max_iter) & (err > tol)
+
+        def body(carry):
+            K1, K2, i, _ = carry
+            K1_new, K2_new = eval_stages(K1, K2)
+            err = jnp.maximum(
+                max_abs(jax.tree.map(lambda a, b: a - b, K1_new, K1)),
+                max_abs(jax.tree.map(lambda a, b: a - b, K2_new, K2)),
+            )
+            return K1_new, K2_new, i + 1, err
+
+        K1_sol, K2_sol, _, _ = jax.lax.while_loop(cond, body, (K1_1, K2_1, 1, err0))
+        K1_sol, K2_sol = eval_stages(K1_sol, K2_sol)
+
     return _advance_from(
         state,
         jax.tree.map(lambda u, v: 0.5 * (u + v), K1_sol, K2_sol),
         dt,
+    )
+
+
+def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
+    r"""4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`."""
+    return gl4_step_t(
+        lambda y, _t, *a: rhs(y, *a),
+        state,
+        0.0,
+        dt,
+        *args,
+        k1=k1,
+        tol=tol,
+        max_iter=max_iter,
     )
 
 
