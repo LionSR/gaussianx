@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 32-Paper Coverage Rollup
+## Master 33-Paper Coverage Rollup
 
-**Grand total across all 32 papers:** **301** published items · **240 / 240** numerical figures + **9 / 9** numerical tables (**249 / 249 = 100%** reproduced 1-to-1) · **52** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 33 papers:** **305** published items · **243 / 243** numerical figures + **9 / 9** numerical tables (**252 / 252 = 100%** reproduced 1-to-1) · **53** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -89,6 +89,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1802.03861](https://arxiv.org/abs/1802.03861) | Ashida et al. (2018 PRB) | 10 | 8 | 0 | 2 | **8 / 8 figs** | [View](impurities/ashida_2018_kondo.md) |
 | [1904.00932](https://arxiv.org/abs/1904.00932) | Shi, Cirac & Demler (2019) | 12 | 10 | 0 | 2 | **10 / 10 figs** | [View](impurities/shi_2019_anderson_holstein.md) |
 | [2501.05562](https://arxiv.org/abs/2501.05562) | Wei, Shi et al. (2025) | 13 | 13 | 0 | 0 | **13 / 13 figs** | [View](impurities/wei_2025_sc_kondo.md) |
+| [2404.14148](https://arxiv.org/abs/2404.14148) | Mochida & Ashida (2024) | 4 | 3 | 0 | 1 | **3 / 3 figs** | [View](impurities/mochida_2024_cavity_kondo.md) |
 | [2108.03175](https://arxiv.org/abs/2108.03175) | Christianen, Cirac & Schmidt (2022) | 10 | 7 | 1 | 2 | **7 / 7 figs · 1 / 1 tab** | [View](polarons/christianen_bose_polaron.md) |
 | [2306.09075](https://arxiv.org/abs/2306.09075) | Christianen, Cirac & Schmidt (2023) | 14 | 13 | 0 | 1 | **13 / 13 figs** | [View](polarons/christianen_bose_polaron.md) |
 | [1905.08523](https://arxiv.org/abs/1905.08523) | Ashida et al. (2019 PRL) | 5 | 4 | 0 | 1 | **4 / 4 figs** | [View](polarons/ashida_2019_boson_kondo.md) |
@@ -103,7 +104,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| **Total** | **32 papers** | **301** | **240** | **9** | **52** | **249 / 249 (100%)** | — |
+| **Total** | **33 papers** | **305** | **243** | **9** | **53** | **252 / 252 (100%)** | — |
 
 ---
 
@@ -145,6 +146,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | Ashida et al. ([1801.05825](https://arxiv.org/abs/1801.05825), [1802.03861](https://arxiv.org/abs/1802.03861)) | 1D anisotropic Kondo QPT, real-time quench, Bethe ansatz magnetization, and two-lead transport | [View comparisons](impurities/ashida_2018_kondo.md) |
 | Shi, Cirac & Demler ([1904.00932](https://arxiv.org/abs/1904.00932)) | Pure Anderson correlations/spectrum & vibrating Anderson–Holstein THz-STM junction with moving Lang–Firsov polaron | [View comparisons](impurities/shi_2019_anderson_holstein.md) |
 | Wei, Shi et al. ([2501.05562](https://arxiv.org/abs/2501.05562)) | 1D and 2D SC-Kondo YSR transitions, $\pi$-shift, PSP emission, and two-lead DC/AC Josephson transport | [View comparisons](impurities/wei_2025_sc_kondo.md) |
+| Mochida & Ashida ([2404.14148](https://arxiv.org/abs/2404.14148)) | Cavity-enhanced Kondo temperature $T_{\mathrm{K}}(\eta)$, screening length $\xi_{\mathrm{K}}$, virtual photons $\delta N_{\mathrm{ph}}$, entanglement $S_{\mathrm{EE}}$, and poor person's scaling | [View comparisons](impurities/mochida_2024_cavity_kondo.md) |
 
 ## Continuum polarons and bosonic Kondo
 

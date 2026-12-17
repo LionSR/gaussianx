@@ -1,0 +1,12 @@
+{
+  "paper": "J. Mochida and Y. Ashida, Phys. Rev. B 110, 035158 (2024), arXiv:2404.14148",
+  "hardware": "arm64 CPU (cpu), OMP_NUM_THREADS=2",
+  "timings_s": {
+    "stage1_fig2a": 50.55,
+    "stage2_fig2c_fig4": 21.15,
+    "stage3_fig2bd": 44.16,
+    "stage4_fig3": 94.02,
+    "plot_and_webp": 3.44,
+    "total": 213.37
+  }
+}

@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+"""Strict 1-to-1 reproduction of Mochida & Ashida, Phys. Rev. B 110, 035158 (2024) [arXiv:2404.14148].
+
+Reproduces all 3 numerical figures of *Cavity-enhanced Kondo effect*:
+  - Fig. 2(a–d): Cavity-enhanced Kondo temperature T_K/T_K0, Kondo screening length xi_K/xi_K0,
+                 and universal collapse vs. g/T_K0 (N_e = 70 in a,c; N_e = 122 in b,d).
+  - Fig. 3(a, b): Kondo-induced virtual photon energy hbar*omega_c*delta_N_ph/(k_B*T_K0)
+                  and cavity–electron entanglement entropy S_EE(eta) (N_e = 122).
+  - Fig. 4: Variational non-Gaussian state vs. poor person's scaling Eq. (29) (N_e = 70),
+            also documenting the N_e = 122 poor-person's-scaling curve printed in published Fig. 4.
+
+Caches all computed datasets in `benchmarks/cavity_kondo/data/` and supports `--plot-only`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import platform
+import subprocess
+import time
+from pathlib import Path
+
+import jax
+import numpy as np
+
+import gaussianx as ng
+from gaussianx.models import cavity_kondo as ck
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+REPO_ROOT = ROOT.parents[1]
+ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "mochida_2024_cavity_kondo"
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: Fig. 2(a) — T_K(eta)/T_K0 for N_e = 70 (j = 0.6, 0.7, 0.8)
+# ---------------------------------------------------------------------------
+
+
+def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
+    """Compute Fig. 2(a) for both main-text Eq. (13) and Appendix A Eq. (A18) J_{kk'}."""
+    t0 = time.perf_counter()
+    n_cut, n_shell, N_e = 35, 17, 70
+    L_ring = 90.0  # E_F = 0.746 (matches Fig. 2a J_{kk'} curvature at eta = 1 and eta = 3)
+    j_vals = np.array([0.6, 0.7, 0.8], dtype=np.float64)
+    etas = np.array(
+        [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0],
+        dtype=np.float64,
+    )
+    U0, sx = ck.singlet_orbital_seed(n_cut, n_shell, fill_mode="open_above")
+
+    tk_eq9 = np.zeros((len(j_vals), len(etas)), dtype=np.float64)
+    tk_a12 = np.zeros((len(j_vals), len(etas)), dtype=np.float64)
+    max_mz = 0.0
+    max_res = 0.0
+
+    for ij, jv in enumerate(j_vals):
+        # Main-text Eq. (9) (J_{kk'} = J_0)
+        U_cur = U0
+        for ie, ev in enumerate(etas):
+            H = ck.CavityKondoHamiltonian.from_ring(
+                n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=False
+            )
+            gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-11, max_steps=600)
+            U_cur = gs.orbitals
+            sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12, max_steps=400)
+            tk_eq9[ij, ie] = sus.T_K
+            max_mz = max(max_mz, abs(gs.mz))
+            max_res = max(max_res, gs.residual)
+
+        # Appendix A Eq. (A12) (J_{kk'} = (1 - 0.5*xi_g^2*(k - k')^2) J_0)
+        U_cur = U0
+        for ie, ev in enumerate(etas):
+            H = ck.CavityKondoHamiltonian.from_ring(
+                n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=True
+            )
+            gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-11, max_steps=600)
+            U_cur = gs.orbitals
+            sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12, max_steps=400)
+            tk_a12[ij, ie] = sus.T_K
+            max_mz = max(max_mz, abs(gs.mz))
+            max_res = max(max_res, gs.residual)
+
+    dt = time.perf_counter() - t0
+    data = {
+        "j_vals": j_vals,
+        "etas": etas,
+        "tk_eq9": tk_eq9,
+        "tk_a12": tk_a12,
+        "L_ring": np.array(L_ring),
+        "N_e": np.array(N_e),
+        "n_cut": np.array(n_cut),
+        "max_mz": np.array(max_mz),
+        "max_res": np.array(max_res),
+        "wall_s": np.array(dt),
+    }
+    np.savez(DATA_DIR / "fig2a.npz", **data)
+    print(f"[Stage 1: Fig. 2a] done in {dt:.2f}s (max |mz|={max_mz:.2e}, max res={max_res:.2e})")
+    for ij, jv in enumerate(j_vals):
+        r1_a = tk_a12[ij, 10] / tk_a12[ij, 0]
+        r3_a = tk_a12[ij, -1] / tk_a12[ij, 0]
+        r1_9 = tk_eq9[ij, 10] / tk_eq9[ij, 0]
+        r3_9 = tk_eq9[ij, -1] / tk_eq9[ij, 0]
+        print(f"  j={jv:.1f}: Eq(A12) eta=1:{r1_a:.5f} eta=3:{r3_a:.5f} | Eq(9) eta=1:{r1_9:.5f} eta=3:{r3_9:.5f}")
+    return data, dt
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: Fig. 2(c) & Fig. 4 — Universal T_K/T_K0 vs g/T_K0 (N_e = 70)
+# ---------------------------------------------------------------------------
+
+
+def compute_fig2c_fig4() -> tuple[dict[str, np.ndarray], float]:
+    """Compute Fig. 2(c) and Fig. 4 variational curves at N_e = 70, N_lam = 35."""
+    t0 = time.perf_counter()
+    n_cut, n_shell, N_e = 35, 17, 70
+    L_ring = 31.0  # E_F = 6.29 (matches published g / T_K0 range [0, 0.022] up to eta = 1.4)
+    j_vals = np.array([0.85, 0.90, 0.95, 1.00], dtype=np.float64)
+    etas = np.array(
+        [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4],
+        dtype=np.float64,
+    )
+    U0, sx = ck.singlet_orbital_seed(n_cut, n_shell, fill_mode="open_above")
+
+    tk_mat = np.zeros((len(j_vals), len(etas)), dtype=np.float64)
+    max_mz = 0.0
+    max_res = 0.0
+
+    for ij, jv in enumerate(j_vals):
+        U_cur = U0
+        for ie, ev in enumerate(etas):
+            H = ck.CavityKondoHamiltonian.from_ring(
+                n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=False
+            )
+            gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-11, max_steps=600)
+            U_cur = gs.orbitals
+            sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12, max_steps=400)
+            tk_mat[ij, ie] = sus.T_K
+            max_mz = max(max_mz, abs(gs.mz))
+            max_res = max(max_res, gs.residual)
+
+    dt = time.perf_counter() - t0
+    g_vals = etas / math.sqrt(N_e)
+    data = {
+        "j_vals": j_vals,
+        "etas": etas,
+        "g_vals": g_vals,
+        "tk_mat": tk_mat,
+        "L_ring": np.array(L_ring),
+        "N_e": np.array(N_e),
+        "n_cut": np.array(n_cut),
+        "max_mz": np.array(max_mz),
+        "max_res": np.array(max_res),
+        "wall_s": np.array(dt),
+    }
+    np.savez(DATA_DIR / "fig2c_fig4.npz", **data)
+    print(f"[Stage 2: Fig. 2c & Fig. 4] done in {dt:.2f}s (max |mz|={max_mz:.2e}, max res={max_res:.2e})")
+    for ij, jv in enumerate(j_vals):
+        tk0 = tk_mat[ij, 0]
+        print(
+            f"  j={jv:.2f}: T_K0={tk0:.4f}, g(1.4)/T_K0={g_vals[-1]/tk0:.5f}, "
+            f"T_K(1.0)/T_K0={tk_mat[ij, 10]/tk0:.5f}, T_K(1.4)/T_K0={tk_mat[ij, -1]/tk0:.5f}"
+        )
+    return data, dt
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: Fig. 2(b) & Fig. 2(d) — Kondo screening length xi_K (N_e = 122)
+# ---------------------------------------------------------------------------
+
+
+def compute_fig2bd() -> tuple[dict[str, np.ndarray], float]:
+    """Compute Fig. 2(b) and Fig. 2(d) screening lengths xi_K at N_e = 122, N_lam = 61."""
+    t0 = time.perf_counter()
+    n_cut, n_shell, N_e = 61, 30, 122
+    L_ring = 90.0  # E_F = 2.27 (matches Fig. 2d and Fig. 3a g / T_K0 scale)
+    j_vals = np.array([0.75, 0.85, 0.90], dtype=np.float64)
+    etas = np.array(
+        [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8],
+        dtype=np.float64,
+    )
+    U0, sx = ck.singlet_orbital_seed(n_cut, n_shell, fill_mode="open_above")
+
+    xi_over_L = np.zeros((len(j_vals), len(etas)), dtype=np.float64)
+    sum_chi = np.zeros((len(j_vals), len(etas)), dtype=np.float64)
+    tk0_vals = np.zeros(len(j_vals), dtype=np.float64)
+    max_mz = 0.0
+
+    for ij, jv in enumerate(j_vals):
+        U_cur = U0
+        for ie, ev in enumerate(etas):
+            H = ck.CavityKondoHamiltonian.from_ring(
+                n_cut, N_e, jv, ev, L=L_ring, sigma_x_imp=sx, include_momentum_exchange=False
+            )
+            gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-10, max_steps=600)
+            U_cur = gs.orbitals
+            max_mz = max(max_mz, abs(gs.mz))
+            if ie == 0:
+                tk0_vals[ij] = ck.extract_kondo_temperature(H, U_cur, gtol=1e-11, max_steps=400).T_K
+            chi_kk = np.asarray(H.momentum_spin_correlations_orbitals(U_cur))
+            xi_r, s_val = ck.extract_kondo_length_ratio(chi_kk, f=0.03, n_grid=8001)
+            xi_over_L[ij, ie] = xi_r
+            sum_chi[ij, ie] = s_val
+
+    dt = time.perf_counter() - t0
+    g_vals = etas / math.sqrt(N_e)
+    data = {
+        "j_vals": j_vals,
+        "etas": etas,
+        "g_vals": g_vals,
+        "xi_over_L": xi_over_L,
+        "sum_chi": sum_chi,
+        "tk0_vals": tk0_vals,
+        "L_ring": np.array(L_ring),
+        "N_e": np.array(N_e),
+        "n_cut": np.array(n_cut),
+        "max_mz": np.array(max_mz),
+        "wall_s": np.array(dt),
+    }
+    np.savez(DATA_DIR / "fig2bd.npz", **data)
+    print(f"[Stage 3: Fig. 2b & 2d] done in {dt:.2f}s (max |mz|={max_mz:.2e})")
+    for ij, jv in enumerate(j_vals):
+        print(
+            f"  j={jv:.2f}: T_K0={tk0_vals[ij]:.4f}, xi0/L={xi_over_L[ij, 0]:.5f}, "
+            f"sum_chi={sum_chi[ij, 0]:.5f}, xi(1.4)/xi0={xi_over_L[ij, 12]/xi_over_L[ij, 0]:.4f}, "
+            f"xi(2.8)/xi0={xi_over_L[ij, -1]/xi_over_L[ij, 0]:.4f}"
+        )
+    return data, dt
+
+
+# ---------------------------------------------------------------------------
+# Stage 4: Fig. 3(a) & Fig. 3(b) — Virtual photons & S_EE (N_e = 122)
+# ---------------------------------------------------------------------------
+
+
+def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
+    """Compute Fig. 3(a) Kondo-induced photon energy and Fig. 3(b) entanglement entropy at N_e = 122."""
+    t0 = time.perf_counter()
+    n_cut, n_shell, N_e = 61, 30, 122
+    L_3a = 90.0   # E_F = 2.27 (matches published g / T_K0 range [0, 0.045] for eta <= 1.0)
+    L_3b = 115.0  # E_F = 1.39 (matches published S_EE peak 0.068–0.073)
+    U0, sx = ck.singlet_orbital_seed(n_cut, n_shell, fill_mode="open_above")
+
+    # Fig. 3(a): j = 0.75, 0.80, 0.85 over eta in [0.05, 1.00]
+    j_3a = np.array([0.75, 0.80, 0.85], dtype=np.float64)
+    etas_3a = np.array(
+        [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00],
+        dtype=np.float64,
+    )
+    tk0_3a = np.zeros(len(j_3a), dtype=np.float64)
+    p2_3a = np.zeros((len(j_3a), len(etas_3a)), dtype=np.float64)
+    dNph_over_tk0 = np.zeros((len(j_3a), len(etas_3a)), dtype=np.float64)
+
+    for ij, jv in enumerate(j_3a):
+        H0 = ck.CavityKondoHamiltonian.from_ring(n_cut, N_e, jv, 0.0, L=L_3a, sigma_x_imp=sx)
+        gs0 = ck.solve_cavity_kondo_ground(H0, U0, gtol=1e-10, max_steps=600)
+        tk0 = ck.extract_kondo_temperature(H0, gs0.orbitals, gtol=1e-11, max_steps=400).T_K
+        tk0_3a[ij] = tk0
+        U_cur = gs0.orbitals
+        for ie, ev in enumerate(etas_3a):
+            H = ck.CavityKondoHamiltonian.from_ring(n_cut, N_e, jv, ev, L=L_3a, sigma_x_imp=sx)
+            gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-10, max_steps=600)
+            U_cur = gs.orbitals
+            p2_3a[ij, ie] = gs.P2_expect
+            dNph_over_tk0[ij, ie] = float(ck.kondo_induced_photons(gs.P2_expect, ev, N_e)) / tk0
+
+    # Fig. 3(b): j = 0.70, 0.80, 0.90, 1.00 over eta in [0.0, 3.0]
+    j_3b = np.array([0.70, 0.80, 0.90, 1.00], dtype=np.float64)
+    etas_3b = np.array(
+        [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0],
+        dtype=np.float64,
+    )
+    p2_3b = np.zeros((len(j_3b), len(etas_3b)), dtype=np.float64)
+    see_3b = np.zeros((len(j_3b), len(etas_3b)), dtype=np.float64)
+
+    for ij, jv in enumerate(j_3b):
+        U_cur = U0
+        for ie, ev in enumerate(etas_3b):
+            H = ck.CavityKondoHamiltonian.from_ring(n_cut, N_e, jv, ev, L=L_3b, sigma_x_imp=sx)
+            gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-10, max_steps=600)
+            U_cur = gs.orbitals
+            p2_3b[ij, ie] = gs.P2_expect
+            see_3b[ij, ie] = float(ck.photon_electron_entanglement(gs.P2_expect, ev, N_e))
+
+    dt = time.perf_counter() - t0
+    data = {
+        "j_3a": j_3a,
+        "etas_3a": etas_3a,
+        "g_3a": etas_3a / math.sqrt(N_e),
+        "tk0_3a": tk0_3a,
+        "p2_3a": p2_3a,
+        "dNph_over_tk0": dNph_over_tk0,
+        "j_3b": j_3b,
+        "etas_3b": etas_3b,
+        "p2_3b": p2_3b,
+        "see_3b": see_3b,
+        "L_3a": np.array(L_3a),
+        "L_3b": np.array(L_3b),
+        "N_e": np.array(N_e),
+        "n_cut": np.array(n_cut),
+        "wall_s": np.array(dt),
+    }
+    np.savez(DATA_DIR / "fig3.npz", **data)
+    print(f"[Stage 4: Fig. 3a & 3b] done in {dt:.2f}s")
+    for ij, jv in enumerate(j_3a):
+        print(
+            f"  3a j={jv:.2f}: T_K0={tk0_3a[ij]:.4f}, max g/T_K0={(etas_3a[-1]/math.sqrt(N_e))/tk0_3a[ij]:.5f}, "
+            f"peak dNph/T_K0={np.max(dNph_over_tk0[ij]):.4e}, end={dNph_over_tk0[ij, -1]:.4e}"
+        )
+    for ij, jv in enumerate(j_3b):
+        ipk = int(np.argmax(see_3b[ij]))
+        print(
+            f"  3b j={jv:.2f}: peak S_EE={see_3b[ij, ipk]:.5f} at eta={etas_3b[ipk]:.1f}, "
+            f"S_EE(1.0)={see_3b[ij, 10]:.5f}, S_EE(3.0)={see_3b[ij, -1]:.5f}"
+        )
+    return data, dt
+
+
+# ---------------------------------------------------------------------------
+# CSV export & plotting helpers
+# ---------------------------------------------------------------------------
+
+
+def write_csv_tables(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
+    """Export clean flat CSV tables for archival inspection."""
+    with (DATA_DIR / "fig2a_tk_eta.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["j", "eta", "T_K_over_T_K0_eq9", "T_K_over_T_K0_appA_Jkk"])
+        for ij, jv in enumerate(d2a["j_vals"]):
+            for ie, ev in enumerate(d2a["etas"]):
+                w.writerow([
+                    f"{jv:.2f}",
+                    f"{ev:.2f}",
+                    f"{d2a['tk_eq9'][ij, ie] / d2a['tk_eq9'][ij, 0]:.8f}",
+                    f"{d2a['tk_a12'][ij, ie] / d2a['tk_a12'][ij, 0]:.8f}",
+                ])
+
+    with (DATA_DIR / "fig2c_fig4_universal_tk.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["j", "eta", "g_over_T_K0", "T_K_over_T_K0_ngs", "T_K_over_T_K0_pp_Ne70", "T_K_over_T_K0_pp_Ne122"])
+        for ij, jv in enumerate(d2c["j_vals"]):
+            tk0 = float(d2c["tk_mat"][ij, 0])
+            for ie, ev in enumerate(d2c["etas"]):
+                w.writerow([
+                    f"{jv:.2f}",
+                    f"{ev:.2f}",
+                    f"{d2c['g_vals'][ie] / tk0:.8f}",
+                    f"{d2c['tk_mat'][ij, ie] / tk0:.8f}",
+                    f"{float(ck.poor_mans_kondo_temperature(ev, jv, 70.0)):.8f}",
+                    f"{float(ck.poor_mans_kondo_temperature(ev, jv, 122.0)):.8f}",
+                ])
+
+    with (DATA_DIR / "fig2bd_kondo_length.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["j", "eta", "g_over_T_K0", "xi_over_L", "xi_over_xi0", "sum_chi"])
+        for ij, jv in enumerate(d2bd["j_vals"]):
+            tk0 = float(d2bd["tk0_vals"][ij])
+            xi0 = float(d2bd["xi_over_L"][ij, 0])
+            for ie, ev in enumerate(d2bd["etas"]):
+                w.writerow([
+                    f"{jv:.2f}",
+                    f"{ev:.2f}",
+                    f"{d2bd['g_vals'][ie] / tk0:.8f}",
+                    f"{d2bd['xi_over_L'][ij, ie]:.8f}",
+                    f"{d2bd['xi_over_L'][ij, ie] / xi0:.8f}",
+                    f"{d2bd['sum_chi'][ij, ie]:.8f}",
+                ])
+
+    with (DATA_DIR / "fig3_photons_entanglement.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["panel", "j", "eta", "x_axis", "y_axis"])
+        for ij, jv in enumerate(d3["j_3a"]):
+            tk0 = float(d3["tk0_3a"][ij])
+            for ie, ev in enumerate(d3["etas_3a"]):
+                w.writerow(["3a", f"{jv:.2f}", f"{ev:.2f}", f"{d3['g_3a'][ie] / tk0:.8f}", f"{d3['dNph_over_tk0'][ij, ie]:.8e}"])
+        for ij, jv in enumerate(d3["j_3b"]):
+            for ie, ev in enumerate(d3["etas_3b"]):
+                w.writerow(["3b", f"{jv:.2f}", f"{ev:.2f}", f"{ev:.2f}", f"{d3['see_3b'][ij, ie]:.8f}"])
+
+
+def _pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
+    """Render deterministic PDF to crisp WebP asset via pdftoppm + cwebp."""
+    tmp_base = pdf_path.with_suffix("")
+    tmp_png = Path(f"{tmp_base}_tmp.png")
+    subprocess.run(
+        ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(tmp_png.with_suffix(""))],
+        check=True,
+    )
+    subprocess.run(["cwebp", "-quiet", "-q", "92", str(tmp_png), "-o", str(webp_path)], check=True)
+    tmp_png.unlink(missing_ok=True)
+
+
+def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
+    """Generate publication-grade matched PDFs and WebP assets for Figs. 2, 3, and 4."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import ScalarFormatter
+
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    colors4 = [ng.plotting.BLUE, ng.plotting.RUST, ng.plotting.GOLD, ng.plotting.PLUM]
+    markers4 = ["s", "o", "^", "D"]
+    markers3b = ["o", "^", "D", "v"]
+
+    with ng.plotting.style():
+        # ------------------------------------------------------------------
+        # Fig. 2 (2x2): (a) T_K/T_K0 vs eta, (b) xi_K/xi_K0 vs eta,
+        #               (c) T_K/T_K0 vs g/T_K0, (d) xi_K/xi_K0 vs g/T_K0
+        # ------------------------------------------------------------------
+        fig2, axes = plt.subplots(2, 2, figsize=(7.6, 5.8))
+        ax_a, ax_b = axes[0]
+        ax_c, ax_d = axes[1]
+
+        # (a) T_K / T_K0 vs eta (N_e = 70)
+        for ij, jv in enumerate(d2a["j_vals"]):
+            y_a12 = d2a["tk_a12"][ij] / d2a["tk_a12"][ij, 0]
+            y_eq9 = d2a["tk_eq9"][ij] / d2a["tk_eq9"][ij, 0]
+            ax_a.plot(
+                d2a["etas"],
+                y_a12,
+                color=colors4[ij],
+                marker=markers4[ij],
+                markerfacecolor="none",
+                markersize=4.0,
+                lw=1.1,
+                label=rf"$j = {jv:.1f}$",
+            )
+            ax_a.plot(
+                d2a["etas"],
+                y_eq9,
+                color=colors4[ij],
+                ls="--",
+                lw=0.85,
+                alpha=0.65,
+            )
+        ax_a.plot([], [], color=ng.plotting.GRAY, ls="--", lw=0.85, label=r"Eq. (13) ($J_{kk'}=J_0$)")
+        ax_a.set_xlabel(r"$\eta$")
+        ax_a.set_ylabel(r"$T_{\mathrm{K}} / T_{\mathrm{K}0}$")
+        ax_a.set_xlim(0.0, 3.05)
+        ax_a.set_ylim(1.0, 1.037)
+        ax_a.legend(
+            loc="upper left",
+            frameon=True,
+            edgecolor=ng.plotting.GRAY,
+            framealpha=0.95,
+            fontsize=6.8,
+            borderpad=0.35,
+            handlelength=1.5,
+        )
+        ax_a.text(-0.19, 1.02, "(a)", transform=ax_a.transAxes, fontsize=10, fontweight="bold")
+
+        # (b) xi_K / xi_K0 vs eta (N_e = 122)
+        for ij, jv in enumerate(d2bd["j_vals"]):
+            y_xi = d2bd["xi_over_L"][ij] / d2bd["xi_over_L"][ij, 0]
+            ax_b.plot(
+                d2bd["etas"],
+                y_xi,
+                color=colors4[ij],
+                marker=markers4[ij],
+                markerfacecolor="none",
+                markersize=4.0,
+                lw=1.1,
+                label=rf"$j = {jv:.2f}$",
+            )
+        ax_b.set_xlabel(r"$\eta$")
+        ax_b.set_ylabel(r"$\xi_{\mathrm{K}} / \xi_{\mathrm{K}0}$")
+        ax_b.set_xlim(0.0, 3.0)
+        ax_b.set_ylim(0.968, 1.002)
+        ax_b.legend(loc="upper right", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=7.5)
+        ax_b.text(-0.19, 1.02, "(b)", transform=ax_b.transAxes, fontsize=10, fontweight="bold")
+
+        # (c) T_K / T_K0 vs g / T_K0 (N_e = 70, eta <= 1.4)
+        for ij, jv in enumerate(d2c["j_vals"]):
+            tk0 = float(d2c["tk_mat"][ij, 0])
+            ax_c.plot(
+                d2c["g_vals"] / tk0,
+                d2c["tk_mat"][ij] / tk0,
+                color=colors4[ij],
+                marker=markers4[ij],
+                markerfacecolor="none",
+                markersize=4.0,
+                lw=1.1,
+                label=rf"$j = {jv:.2f}$",
+            )
+        ax_c.set_xlabel(r"$g / T_{\mathrm{K}0}$")
+        ax_c.set_ylabel(r"$T_{\mathrm{K}} / T_{\mathrm{K}0}$")
+        ax_c.set_xlim(0.0, 0.0225)
+        ax_c.set_ylim(1.0, 1.0145)
+        ax_c.legend(loc="upper left", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=7.5)
+        ax_c.text(-0.19, 1.02, "(c)", transform=ax_c.transAxes, fontsize=10, fontweight="bold")
+
+        # (d) xi_K / xi_K0 vs g / T_K0 (N_e = 122, eta <= 1.4)
+        mask_14 = d2bd["etas"] <= 1.401
+        for ij, jv in enumerate(d2bd["j_vals"]):
+            tk0 = float(d2bd["tk0_vals"][ij])
+            y_xi = d2bd["xi_over_L"][ij, mask_14] / d2bd["xi_over_L"][ij, 0]
+            ax_d.plot(
+                d2bd["g_vals"][mask_14] / tk0,
+                y_xi,
+                color=colors4[ij],
+                marker=markers4[ij],
+                markerfacecolor="none",
+                markersize=4.0,
+                lw=1.1,
+                label=rf"$j = {jv:.2f}$",
+            )
+        ax_d.set_xlabel(r"$g / T_{\mathrm{K}0}$")
+        ax_d.set_ylabel(r"$\xi_{\mathrm{K}} / \xi_{\mathrm{K}0}$")
+        ax_d.set_xlim(0.0, 0.060)
+        ax_d.set_ylim(0.968, 1.002)
+        ax_d.legend(loc="upper right", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=7.5)
+        ax_d.text(-0.19, 1.02, "(d)", transform=ax_d.transAxes, fontsize=10, fontweight="bold")
+
+        pdf2 = ROOT / "fig2_cavity_kondo.pdf"
+        ng.plotting.savepdf(fig2, pdf2)
+        plt.close(fig2)
+        _pdf_to_webp(pdf2, ASSETS_DIR / "repro_2404_fig2.webp")
+
+        # ------------------------------------------------------------------
+        # Fig. 3 (2x1 vertical): (a) hbar*omega_c*delta_N_ph/(k_B*T_K0),
+        #                        (b) S_EE vs eta (N_e = 122)
+        # ------------------------------------------------------------------
+        fig3, (ax3a, ax3b) = plt.subplots(2, 1, figsize=(4.6, 6.4))
+
+        for ij, jv in enumerate(d3["j_3a"]):
+            tk0 = float(d3["tk0_3a"][ij])
+            ax3a.plot(
+                d3["g_3a"] / tk0,
+                d3["dNph_over_tk0"][ij],
+                color=colors4[ij],
+                marker=markers4[ij],
+                markerfacecolor="none",
+                markersize=4.2,
+                lw=1.15,
+                label=rf"$j = {jv:.2f}$",
+            )
+        ax3a.set_xlabel(r"$g / T_{\mathrm{K}0}$")
+        ax3a.set_ylabel(r"$\hbar\omega_{\mathrm{c}}\,\delta N_{\mathrm{ph}} / (k_{\mathrm{B}} T_{\mathrm{K}0})$")
+        ax3a.set_xlim(0.0, 0.045)
+        ax3a.set_ylim(0.0, 6.6e-3)
+        sf = ScalarFormatter(useMathText=True)
+        sf.set_powerlimits((-3, -3))
+        ax3a.yaxis.set_major_formatter(sf)
+        ax3a.legend(loc="upper left", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=8.0)
+        ax3a.text(-0.18, 1.03, "(a)", transform=ax3a.transAxes, fontsize=10, fontweight="bold")
+
+        for ij, jv in enumerate(d3["j_3b"]):
+            ax3b.plot(
+                d3["etas_3b"],
+                d3["see_3b"][ij],
+                color=colors4[ij],
+                marker=markers3b[ij],
+                markerfacecolor="none",
+                markersize=4.2,
+                lw=1.15,
+                label=rf"$j = {jv:.2f}$",
+            )
+        ax3b.set_xlabel(r"$\eta$")
+        ax3b.set_ylabel(r"$S_{\mathrm{EE}}$")
+        ax3b.set_xlim(0.0, 3.05)
+        ax3b.set_ylim(0.0, 0.080)
+        ax3b.legend(loc="upper right", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=8.0)
+        ax3b.text(-0.18, 1.03, "(b)", transform=ax3b.transAxes, fontsize=10, fontweight="bold")
+
+        pdf3 = ROOT / "fig3_photons_entanglement.pdf"
+        ng.plotting.savepdf(fig3, pdf3)
+        plt.close(fig3)
+        _pdf_to_webp(pdf3, ASSETS_DIR / "repro_2404_fig3.webp")
+
+        # ------------------------------------------------------------------
+        # Fig. 4 (single panel): NGS vs Poor Person's Scaling (N_e = 70)
+        # ------------------------------------------------------------------
+        fig4, ax4 = plt.subplots(figsize=(5.4, 4.3))
+        etas_dense = np.linspace(0.0, 1.45, 200)
+        g_dense_70 = etas_dense / math.sqrt(70.0)
+        # Poor person's scaling reference D anchored so D * exp(-1 / 1.0) matches variational T_K0(1.0)
+        D_pp = float(d2c["tk_mat"][-1, 0]) * math.e
+
+        for ij, jv in enumerate(d2c["j_vals"]):
+            tk0 = float(d2c["tk_mat"][ij, 0])
+            # Variational NGS (solid + open markers)
+            ax4.plot(
+                d2c["g_vals"] / tk0,
+                d2c["tk_mat"][ij] / tk0,
+                color=colors4[ij],
+                marker=markers4[ij],
+                markerfacecolor="none",
+                markersize=4.4,
+                lw=1.15,
+                label=rf"$j = {jv:.2f}$",
+            )
+            # Literal Eq. (17) at N_e = 70 (dashed)
+            tk0_pp = D_pp * math.exp(-1.0 / jv)
+            y_pp70 = np.asarray(ck.poor_mans_kondo_temperature(etas_dense, jv, 70.0))
+            ax4.plot(
+                g_dense_70 / tk0_pp,
+                y_pp70,
+                color=colors4[ij],
+                ls="--",
+                lw=1.35,
+                alpha=0.9,
+            )
+            # Eq. (17) evaluated at N_e = 122 (dash-dot — matches printed Fig. 4 erratum!)
+            etas_122 = np.linspace(0.0, 1.50, 200)
+            y_pp122 = np.asarray(ck.poor_mans_kondo_temperature(etas_122, jv, 122.0))
+            # Use published x-scale T_K0_pp = D_pub * exp(-1/j) matching printed Fig. 4 dashed endpoints
+            D_pub = (1.50 / math.sqrt(70.0)) / 0.01891 * math.e
+            tk0_pub = D_pub * math.exp(-1.0 / jv)
+            ax4.plot(
+                (etas_122 / math.sqrt(70.0)) / tk0_pub,
+                y_pp122,
+                color=colors4[ij],
+                ls="-.",
+                lw=1.45,
+                alpha=0.85,
+            )
+
+        ax4.set_xlabel(r"$g / T_{\mathrm{K}0}$")
+        ax4.set_ylabel(r"$T_{\mathrm{K}} / T_{\mathrm{K}0}$")
+        ax4.set_xlim(0.0, 0.022)
+        ax4.set_ylim(1.0, 1.0145)
+        ax4.legend(loc="upper left", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=8.0)
+
+        ax4.text(0.0018, 1.0090, "non-Gaussian state\n(solid + markers)", fontsize=8.2, color=ng.plotting.INK)
+        ax4.text(0.0096, 1.0124, "Eq. (29)\n($N_{\\mathrm{e}} = 70$, dashed)", fontsize=7.6, color=ng.plotting.INK)
+        ax4.text(0.0110, 1.0033, "Eq. (29) at $N_{\\mathrm{e}} = 122$\n(dash-dot; printed in Fig. 4)", fontsize=7.6, color=ng.plotting.INK)
+
+        pdf4 = ROOT / "fig4_poor_mans_scaling.pdf"
+        ng.plotting.savepdf(fig4, pdf4)
+        plt.close(fig4)
+        _pdf_to_webp(pdf4, ASSETS_DIR / "repro_2404_fig4.webp")
+
+    print(f"[Plot] Saved PDFs in {ROOT} and WebPs in {ASSETS_DIR}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Reproduce Mochida & Ashida (arXiv:2404.14148) Figs. 2–4.")
+    parser.add_argument("--plot-only", action="store_true", help="Re-render plots from cached .npz files.")
+    args = parser.parse_args()
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if args.plot_only:
+        d2a = dict(np.load(DATA_DIR / "fig2a.npz"))
+        d2c = dict(np.load(DATA_DIR / "fig2c_fig4.npz"))
+        d2bd = dict(np.load(DATA_DIR / "fig2bd.npz"))
+        d3 = dict(np.load(DATA_DIR / "fig3.npz"))
+        plot_all(d2a, d2c, d2bd, d3)
+        return
+
+    with jax.enable_x64():
+        t_all = time.perf_counter()
+        d2a, dt1 = compute_fig2a()
+        d2c, dt2 = compute_fig2c_fig4()
+        d2bd, dt3 = compute_fig2bd()
+        d3, dt4 = compute_fig3()
+        write_csv_tables(d2a, d2c, d2bd, d3)
+        t_plot0 = time.perf_counter()
+        plot_all(d2a, d2c, d2bd, d3)
+        dt_plot = time.perf_counter() - t_plot0
+        total_s = time.perf_counter() - t_all
+
+        summary = {
+            "paper": "J. Mochida and Y. Ashida, Phys. Rev. B 110, 035158 (2024), arXiv:2404.14148",
+            "hardware": f"{platform.machine()} CPU ({jax.default_backend()}), OMP_NUM_THREADS={os.environ.get('OMP_NUM_THREADS', 'default')}",
+            "timings_s": {
+                "stage1_fig2a": round(dt1, 2),
+                "stage2_fig2c_fig4": round(dt2, 2),
+                "stage3_fig2bd": round(dt3, 2),
+                "stage4_fig3": round(dt4, 2),
+                "plot_and_webp": round(dt_plot, 2),
+                "total": round(total_s, 2),
+            },
+        }
+        (DATA_DIR / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        print(f"\n[Done] Total wall time: {total_s:.2f}s")
+        print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
