@@ -3,7 +3,7 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
-**VarGaussX modules:** `vargaussx.models.bose_hubbard`, `vargaussx.observable.low_rank`, `vargaussx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/bose_hubbard)
+**VarGaussX modules:** `vargaussx.models.bose_hubbard`, `vargaussx.observable.low_rank`, `vargaussx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/bose_hubbard)
 </div>
 
 This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Gaussian time-dependent variational principle (TDVP) on the 1D, 2D, and 3D Bose–Hubbard model, together with a finite-temperature thermal Landau-scattering extension. Using a canonical fixed-density $O(N)$ Bloch solver, an exact $5 \times 5$ augmented secular matrix, a 3-moment Woodbury resolvent, and an $h$-skew Krylov propagator, VarGaussX scales without forming dense $N \times N$ matrices up to 3D lattices of $41^3 = 68{,}921$ sites.

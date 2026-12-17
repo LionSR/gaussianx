@@ -38,9 +38,9 @@ docs = [
 ]
 
 [project.urls]
-Homepage = "https://sirui-lu.com/FlowNGS/"
-Documentation = "https://sirui-lu.com/FlowNGS/"
-Repository = "https://github.com/LionSR/FlowNGS"
+Homepage = "https://sirui-lu.com/VarGaussX/"
+Documentation = "https://sirui-lu.com/VarGaussX/"
+Repository = "https://github.com/LionSR/VarGaussX"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vargaussx"]

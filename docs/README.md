@@ -38,4 +38,4 @@ uv pip install -e '.[docs]'
 .venv/bin/mkdocs serve --watch src
 ```
 
-Contributors and coding agents should read [AGENTS.md](https://github.com/LionSR/FlowNGS/blob/main/AGENTS.md) for package-layering rules, PyTree contracts, differentiation guidelines, and verification commands.
+Contributors and coding agents should read [AGENTS.md](https://github.com/LionSR/VarGaussX/blob/main/AGENTS.md) for package-layering rules, PyTree contracts, differentiation guidelines, and verification commands.

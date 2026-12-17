@@ -3,7 +3,7 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562); two-lead normal-metal transport comparisons also reference Y. Ashida et al., Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10.
 
-**VarGaussX modules:** `vargaussx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `vargaussx.gaussian.fermion_twist`, `vargaussx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/parity_impurity](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/parity_impurity)
+**VarGaussX modules:** `vargaussx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `vargaussx.gaussian.fermion_twist`, `vargaussx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/parity_impurity](https://github.com/LionSR/VarGaussX/tree/main/benchmarks/parity_impurity)
 </div>
 
 Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U > 0$) creates a competition between $s$-wave superconducting pairing ($\Delta$) and Kondo screening ($T_K$), driving a first-order Yu–Shiba–Rusinov (YSR) transition between an unscreened spin-doublet ground state (even bath fermion parity) and a screened spin-singlet ground state (odd bath fermion parity). VarGaussX applies `SpinParityDecoupling(mode="global_sc")` with simultaneous evaluation of the $\pm\frac{\pi}{2}(N_\uparrow - N_\downarrow)$ fermion twists, treating 1D chains, 2D square lattices, and two-lead Josephson junctions within a single parity-projected paired Gaussian manifold.
