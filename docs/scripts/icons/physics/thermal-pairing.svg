@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path class="warm" d="M18 45Q72 -24 126 45" stroke-dasharray="3 4"/>
+  <path d="M7 56 Q24 40 41 56T75 56T109 56T143 56" stroke-opacity=".32" stroke-width="1.3"/>
+  <circle cx="12" cy="58" r="4" fill="var(--paper)"/>
+  <circle cx="32" cy="58" r="4" fill="var(--paper)"/>
+  <circle cx="52" cy="58" r="4" fill="var(--paper)"/>
+  <circle cx="72" cy="58" r="4" fill="var(--paper)"/>
+  <circle cx="92" cy="58" r="4" fill="var(--paper)"/>
+  <circle cx="112" cy="58" r="4" fill="var(--paper)"/>
+  <circle cx="132" cy="58" r="4" fill="var(--paper)"/>
+  <ellipse class="warm" cx="72" cy="31" rx="34" ry="19" fill="currentColor" fill-opacity=".08"/>
+  <g class="warm" transform="translate(60 31) rotate(0)" stroke-width="2.3">
+    <path d="M0 10V-10m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g class="warm" transform="translate(84 31) rotate(180)" stroke-width="2.3">
+    <path d="M0 10V-10m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <path d="M57 71H87m-6 -4 6 4-6 4"/>
+</svg>

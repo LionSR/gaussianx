@@ -3,14 +3,18 @@
 <div class="bench-meta" markdown="1">
 **Paper:** B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.RiemannianCG`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
 
-**Coverage (`arXiv:2009.11884`):** **0 / 0** numerical figures · **2 / 2** numerical tables reproduced 1-to-1 (Tables V–VI; 100 published entries) · **3** schematic TikZ figures & **4** notation/formula tables excluded (Figs. 1–3; Tables I–IV) · **4 / 4** ancillary `GaussianOptimizationExamples.nb` EoP/CoP runs verified · **3** substantive errata flagged.
-
 **Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2009.11884 (0 / 0 numerical figures + 2 / 2 numerical tables reproduced)"
+??? info "Figure and table guide · arXiv:2009.11884"
 
     | Item | Description | Status |
     |---|---|---|
@@ -21,8 +25,8 @@
     | Table II (`tab:Gaussian-reps`) | Dictionary of Gaussian-state representations and conversions | Reference table (excluded) |
     | Table III (`tab:thermal-standard`) | Standard forms of $J, G, \Omega, q, c_0$ for mixed Gaussian states | Reference table (excluded) |
     | Table IV (`tab:applications`) | Summary of EoP, CoP, and energy functionals and gradients (3 formula typos flagged below) | Formula table (excluded; errata flagged) |
-    | Table V (`tab:conjecture1`) | Conjecture 1: Gaussian vs. non-Gaussian EoP ($N_A = N_B = N_{A'} = N_{B'} = 1$, $d \in \{10, 30, 50, 70, 90\}$) | Reproduced (1-to-1; erratum flagged) |
-    | Table VI (`tab:conjecture2`) | Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries) | Reproduced (1-to-1) |
+    | Table V (`tab:conjecture1`) | Conjecture 1: Gaussian vs. non-Gaussian EoP ($N_A = N_B = N_{A'} = N_{B'} = 1$, $d \in \{10, 30, 50, 70, 90\}$) | Compared (see erratum) |
+    | Table VI (`tab:conjecture2`) | Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries) | Compared |
     | Ancillary `GaussianOptimizationExamples.nb` | 4 reference optimizations: Bosonic EoP (`0.07776658`), Bosonic CoP (`0.98047207`), Fermionic EoP (`0.10020517`), Fermionic CoP (`1.04339540`) | Verified (erratum flagged on Fermionic CoP) |
 
 !!! danger "Published Errata — Three Verified Errata in arXiv:2009.11884 and Ancillary Mathematica Code"

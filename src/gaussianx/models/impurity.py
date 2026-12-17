@@ -14,6 +14,11 @@ from jax.scipy.special import gammainc
 
 from .. import driver, dynamics
 from ..gaussian import bosons
+from ..operator.coupled import (
+    _spin_boson_energy_terms as _energy_terms,
+    _spin_boson_fields as fields,
+    _spin_boson_free as _free,
+)
 
 State = tuple[Array, Array]
 
@@ -53,22 +58,6 @@ def spin_density(Delta_R: Array, k: Array, radius: Array) -> Array:
     )
 
 
-def _free(k, g):
-    return jnp.tile(k, 2), jnp.concatenate((g, jnp.zeros_like(g)))
-
-
-def _energy_terms(d, Gamma_b, k, g, Delta):
-    w, force = _free(k, g)
-    if Gamma_b is None:
-        s, occupation = d @ d, d**2
-    else:
-        u = bosons._apply_sigma(d, axis=-1)
-        s, occupation = u @ Gamma_b @ u, d**2 + Gamma_b.diagonal() - 1
-    mx = jnp.exp(-s / 2)
-    E = w @ occupation / 4 - (force @ d + Delta * mx) / 2
-    return E, mx, s
-
-
 def observables(state: State, k: Array, g: Array, Delta: float):
     r"""Return $E$, $m_x = -\langle\sigma_x\rangle$, $N_\perp$, and $S_X$ (Eqs. 99, 114–115, Fig. 9).
 
@@ -81,15 +70,6 @@ def observables(state: State, k: Array, g: Array, Delta: float):
     E, mx, s = _energy_terms(d, Gamma_b, k, g, Delta)
     N_perp = Delta**2 / 4 * gammainc(3.0, s)
     return E, mx, N_perp, Gamma_b.diagonal()[: k.size] - 1
-
-
-def fields(state: State, k: Array, g: Array, Delta: float) -> tuple[Array, Array]:
-    r"""$h_\Delta$ and $h_b$ from the inverse-covariance extension of Eq. (99)."""
-    d, Gamma_b = state
-    w, force = _free(k, g)
-    v = jnp.linalg.solve(Gamma_b, d)
-    D = Delta * jnp.exp(-(d @ v) / 2)
-    return w * d - force + D * v, jnp.diag(w) - D * jnp.outer(v, v)
 
 
 def imaginary_time_rhs(state: State, k: Array, g: Array, Delta: float) -> State:

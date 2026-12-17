@@ -3,50 +3,56 @@
 <div class="bench-meta" markdown="1">
 **Papers:** C. V. Kraus and J. I. Cirac, *Generalized Hartree–Fock theory for interacting fermions in lattices: numerical methods*, New J. Phys. **12**, 113004 (2010), [arXiv:1005.5284](https://arxiv.org/abs/1005.5284); C. V. Kraus, M. Lewenstein, and J. I. Cirac, *Ground states of fermionic lattice Hamiltonians with permutation symmetry*, Phys. Rev. A **88**, 022335 (2013), [arXiv:1305.4577](https://arxiv.org/abs/1305.4577); C. V. Kraus and T. J. Osborne, *Time-dependent variational principle for dissipative dynamics*, Phys. Rev. A **86**, 062115 (2012), [arXiv:1206.3102](https://arxiv.org/abs/1206.3102).
 
+<span class="scope">Smaller lattice</span> The spin correlations in Fig. 10 of the 2010 study use a 10 × 10 lattice. The paper uses 24 × 24.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.QuartetGaussian`, `gaussianx.gaussian.lindblad`, `gaussianx.observable.pairing`, `gaussianx.minimizers.fermion_gibbs_fixed_point`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [reproduce_1005_5284.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1005_5284.py), [reproduce_1305_4577.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1305_4577.py), [reproduce_1206_3102.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1206_3102.py)
 
-**Grand Total Coverage (3 papers):** **31** total items · **25 / 25** numerical figures and **2 / 2** numerical tables = **27 / 27** reproduced 1-to-1 · **4** schematic figures excluded (`1005.5284` Fig. 1; `1305.4577` Figs. 1 & 3; `1206.3102` Fig. 1).
-
 **Compute:** Single CPU workstation (float64) · full published lattice sizes throughout: $10 \times 10$ PBC/OBC (plus $8 \times 8$, $12 \times 12$, and $21 \times 21$ grids) for `1005.5284` gHFT, $10 \times 10$ PBC + $2 \times 2$ Fock ED for `1305.4577` $\mathrm{FSBS}_4$, and $L = 4$ ($2^8$-dim Lindblad, $t \in [0, 400]$) for `1206.3102` · cached arrays re-render in ~10 s (`--plot-only`).
+
+</details>
+
 </div>
 
-This benchmark reproduces all 25 numerical figures and both numerical tables from three Kraus–Cirac–Osborne studies of the spin-$1/2$ Fermi–Hubbard model. Paper 1 (`1005.5284`) solves homogeneous, thermal, trapped, and ramped $10\times 10$ lattices within generalized Hartree–Fock theory (gHFT). Paper 2 (`1305.4577`) applies deterministic quartet states (`QuartetGaussian` / $\mathrm{FSBS}_4$) to the doped repulsive $10\times 10$ lattice. Paper 3 (`1206.3102`) tests mixed-state Lindblad TDVP under spin-flip dissipation on the 1D $L = 4$ chain.
+This benchmark compares all 25 numerical figures and both numerical tables from three Kraus–Cirac–Osborne studies of the spin-$1/2$ Fermi–Hubbard model. Paper 1 (`1005.5284`) solves homogeneous, thermal, trapped, and ramped $10\times 10$ lattices within generalized Hartree–Fock theory (gHFT). Paper 2 (`1305.4577`) applies deterministic quartet states (`QuartetGaussian` / $\mathrm{FSBS}_4$) to the doped repulsive $10\times 10$ lattice. Paper 3 (`1206.3102`) tests mixed-state Lindblad TDVP under spin-flip dissipation on the 1D $L = 4$ chain.
 
 ---
 
 # Part I — Kraus & Cirac (arXiv:1005.5284): 2D Hubbard gHFT
 
-**Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) reproduced 1-to-1 · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
+**Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
 
-??? info "Figure & Table Coverage Ledger — arXiv:1005.5284 (23 / 23 figures + 1 / 1 table reproduced)"
+??? info "Figure and table guide · arXiv:1005.5284"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Schematic workflow for real-time, imaginary-time, and thermal fixed-point gHFT | Schematic (excluded) |
-    | Fig. 2 | Half-filled ground-state energy $E_0(u)$ for $u \in [-10, 10]$ on $10\times 10$ PBC | Reproduced (1-to-1) |
-    | Fig. 3 | Doped attractive energy $E(\mu)$ for $u \in \{-2, -6, -10\}$ over $\mu \in [0, 5]$ | Reproduced (1-to-1) |
-    | Fig. 4 | Half-filled thermal free energy $F(\beta)$ for $u = -1, \dots, -10$ over $\beta \in [0.4, 1.6]$ | Reproduced (1-to-1) |
-    | Fig. 5 | Thermal pairing $P(\beta)$ and critical points $\beta_c$ for $u = -5, \dots, -10$ | Reproduced (1-to-1) |
-    | Table I | Pairing critical exponent $\gamma$ in $P = a(T_c - T)^\gamma$ across $u = -5, \dots, -10$ | Reproduced (1-to-1) |
-    | Fig. 6 | Ground-state pairing map $P(u, \mu)$ with contours $N = 50, 100, 150$ | Reproduced (1-to-1) |
-    | Fig. 7 | Relative energy error $e(u)$ vs. QMC on $8\times 8$, $10\times 10$, $12\times 12$ ($u = 2, 4, 8, 10$) | Reproduced (1-to-1) |
-    | Fig. 8 | Repulsive half-filled momentum distribution $n(\mathbf{k})$ for $u = 1, \dots, 10$ | Reproduced (1-to-1) |
-    | Fig. 9 | Repulsive local moment $C(0,0)$ for $u = 0, \dots, 10$ vs. QMC | Reproduced (1-to-1) |
-    | Fig. 10 | Equal-time spin–spin correlation $C(\mathbf{y})$ along $(0,0)\to(5,0)\to(5,5)\to(0,0)$ | Reproduced (1-to-1) |
-    | Fig. 11 | Magnetic structure factor $S(\mathbf{k})$ along $(0,0)\to(\pi,0)\to(\pi,\pi)\to(0,0)$ | Reproduced (1-to-1) |
-    | Fig. 12 | Local density $n(\mu)$ for repulsive $u = 6$ over $\mu \in [-2, 2]$ | Reproduced (1-to-1) |
-    | Fig. 13 | 3D thermal antiferromagnetic correlation $A(d, \beta)$ at $u = 10$ ($d = 1\dots 10$, $\beta \in [0, 1]$) | Reproduced (1-to-1) |
-    | Fig. 14 | Nearest-neighbor AFM order $A_{1,2}$ and Mott fluctuation $O_M$ at $u = 25, 50, 75, 100$ | Reproduced (1-to-1) |
-    | Fig. 15 | Trap-center density maps $n_{\mathrm{center}}(u, \mu)$ for $V_t = 0, 0.05, 0.1, 0.25$ | Reproduced (1-to-1) |
-    | Fig. 16 | 3D trapped density profiles $n(h, v)$ at $u = -5$ for $V_t = 0.01, 0.05, 0.1, 0.25$ | Reproduced (1-to-1) |
-    | Fig. 17 | Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours | Reproduced (1-to-1) |
-    | Fig. 18 | Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling | Reproduced (1-to-1) |
-    | Fig. 19 | Finite-temperature trapped pairing vs. $\beta \in [0, 2]$ at $u = -10$ and $u = -5$ | Reproduced (1-to-1) |
-    | Fig. 20 | Momentum-space pair wavefunction $|\phi(k_x, k_y)|^2$ at $u = -6$ for $V_t = 0, 0.05, 0.1, 0.25$ | Reproduced (1-to-1) |
-    | Fig. 21 | BEC–BCS linear ramp energy $E(u)$ ($u = -7 \to +7$) with insets $u = -2 \leftrightarrow +2$ | Reproduced (1-to-1) |
-    | Fig. 22 | Pairing survival during linear ramps $u = -2 \to +2$ and $u = +2 \to -2$ ($T_f = 100, 250$) | Reproduced (1-to-1) |
-    | Fig. 23 | Reversible harmonic-trap squeeze energy $E(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$) | Reproduced (1-to-1) |
-    | Fig. 24 | Reversible harmonic-trap squeeze pairing $P(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$) | Reproduced (1-to-1) |
+    | Fig. 2 | Half-filled ground-state energy $E_0(u)$ for $u \in [-10, 10]$ on $10\times 10$ PBC | Compared |
+    | Fig. 3 | Doped attractive energy $E(\mu)$ for $u \in \{-2, -6, -10\}$ over $\mu \in [0, 5]$ | Compared |
+    | Fig. 4 | Half-filled thermal free energy $F(\beta)$ for $u = -1, \dots, -10$ over $\beta \in [0.4, 1.6]$ | Compared |
+    | Fig. 5 | Thermal pairing $P(\beta)$ and critical points $\beta_c$ for $u = -5, \dots, -10$ | Compared |
+    | Table I | Pairing critical exponent $\gamma$ in $P = a(T_c - T)^\gamma$ across $u = -5, \dots, -10$ | Compared |
+    | Fig. 6 | Ground-state pairing map $P(u, \mu)$ with contours $N = 50, 100, 150$ | Compared |
+    | Fig. 7 | Relative energy error $e(u)$ vs. QMC on $8\times 8$, $10\times 10$, $12\times 12$ ($u = 2, 4, 8, 10$) | Compared |
+    | Fig. 8 | Repulsive half-filled momentum distribution $n(\mathbf{k})$ for $u = 1, \dots, 10$ | Compared |
+    | Fig. 9 | Repulsive local moment $C(0,0)$ for $u = 0, \dots, 10$ vs. QMC | Compared |
+    | Fig. 10 | Equal-time spin–spin correlation $C(\mathbf{y})$ along $(0,0)\to(5,0)\to(5,5)\to(0,0)$ | <span class="scope">Partial · 10 × 10 vs 24 × 24</span> |
+    | Fig. 11 | Magnetic structure factor $S(\mathbf{k})$ along $(0,0)\to(\pi,0)\to(\pi,\pi)\to(0,0)$ | Compared |
+    | Fig. 12 | Local density $n(\mu)$ for repulsive $u = 6$ over $\mu \in [-2, 2]$ | Compared |
+    | Fig. 13 | 3D thermal antiferromagnetic correlation $A(d, \beta)$ at $u = 10$ ($d = 1\dots 10$, $\beta \in [0, 1]$) | Compared |
+    | Fig. 14 | Nearest-neighbor AFM order $A_{1,2}$ and Mott fluctuation $O_M$ at $u = 25, 50, 75, 100$ | Compared |
+    | Fig. 15 | Trap-center density maps $n_{\mathrm{center}}(u, \mu)$ for $V_t = 0, 0.05, 0.1, 0.25$ | Compared |
+    | Fig. 16 | 3D trapped density profiles $n(h, v)$ at $u = -5$ for $V_t = 0.01, 0.05, 0.1, 0.25$ | Compared |
+    | Fig. 17 | Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours | Compared |
+    | Fig. 18 | Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling | Compared |
+    | Fig. 19 | Finite-temperature trapped pairing vs. $\beta \in [0, 2]$ at $u = -10$ and $u = -5$ | Compared |
+    | Fig. 20 | Momentum-space pair wavefunction $|\phi(k_x, k_y)|^2$ at $u = -6$ for $V_t = 0, 0.05, 0.1, 0.25$ | Compared |
+    | Fig. 21 | BEC–BCS linear ramp energy $E(u)$ ($u = -7 \to +7$) with insets $u = -2 \leftrightarrow +2$ | Compared |
+    | Fig. 22 | Pairing survival during linear ramps $u = -2 \to +2$ and $u = +2 \to -2$ ($T_f = 100, 250$) | Compared |
+    | Fig. 23 | Reversible harmonic-trap squeeze energy $E(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$) | Compared |
+    | Fig. 24 | Reversible harmonic-trap squeeze pairing $P(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$) | Compared |
 
 !!! danger "Published Erratum — Fig. 4 Shift, Fig. 14 Sign, Fig. 17 Contours, and Text Typos (`arXiv:1005.5284`)"
     - **Fig. 4 free-energy offset:** Published Fig. 4 omits the constant term $+u N_{\mathrm{sites}} / 4$ from Eq. (20). That omission places $u = -10$ above $u = -1$ inside $[-400, 0]$. Plotting $F(\beta) - 25u$ matches the published curves to $1.04\times 10^{-9}$.
@@ -57,7 +63,7 @@ This benchmark reproduces all 25 numerical figures and both numerical tables fro
 !!! warning "Reproducibility Protocol — Hamiltonians, Off-Grid Momenta, Pairing Normalization, and Gauge Freedom (`arXiv:1005.5284`)"
     - **Chemical-potential conventions:** Eq. (20) uses the shifted interaction with half-filling at $\mu = 0$. Figs. 3 and 6 use the unshifted chemical potential (half-filling at $\mu = -u/2$), while Fig. 3 retains $+25u$. Fig. 12 flips the sign to $-\mu\sum_x n_x$ to match Trivedi Fig. 2a. Fig. 23 evaluates the traceless Majorana energy $E_{\mathrm{unsh}} - (150 + 1650 V_t)$.
     - **Fig. 7 and Fig. 9 QMC anchors:** Fig. 7 compares unshifted gHFT energy per site on $8\times 8$, $10\times 10$, and $12\times 12$ lattices against Hirsch (1985) and Giamarchi–Lhuillier (1991). Their QMC anchor energies are `-1.170`, `-0.880`, `-0.480`, and `-0.401` at $u = 2, 4, 8, 10$. Fig. 9 overlays Varney–Scalettar (2009) QMC local moments (`0.57` to `0.91` for $u = 1\dots 8$).
-    - **Fig. 8 off-grid Fourier evaluation:** The sum $n(\mathbf{k}) = \frac{1}{N}\sum_{\mathbf{x},\mathbf{y}} e^{i\mathbf{k}\cdot(\mathbf{x}-\mathbf{y})} C_{\mathbf{x},\mathbf{y}}$ uses 10 steps per Brillouin-zone segment ($\Delta k = \pi/10$). Even steps hit exact $10\times 10$ lattice momenta, while odd steps hit off-grid half-integer momenta. Dirichlet leakage at the odd steps reproduces all 31 published points per curve to $10^{-4}$.
+    - **Fig. 8 off-grid Fourier evaluation:** The sum $n(\mathbf{k}) = \frac{1}{N}\sum_{\mathbf{x},\mathbf{y}} e^{i\mathbf{k}\cdot(\mathbf{x}-\mathbf{y})} C_{\mathbf{x},\mathbf{y}}$ uses 10 steps per Brillouin-zone segment ($\Delta k = \pi/10$). Even steps hit exact $10\times 10$ lattice momenta, while odd steps hit off-grid half-integer momenta. Dirichlet leakage at the odd steps compares all 31 published points per curve to $10^{-4}$.
     - **Fig. 12 metastable doped basin:** At $u = 6$, the global gHFT minimum remains the half-filled antiferromagnet ($n = 1$) up to $|\mu| = 2$ ($E = -9.27$ at $\mu = -2$). Random Gaussian seeds instead enter a metastable doped basin ($E = -7.96$ at $\mu = -2$). That basin reproduces published densities `[0.73, 0.93, 1.00, ..., 1.06, 1.26]`.
     - **Figs. 13 vs. 14 origin averaging:** Fig. 13 evaluates $A(d, \beta) = \langle n_{x_0\uparrow} n_{x_0+d,\downarrow}\rangle$ from one spin-$\uparrow$ origin site. At low temperature, $A$ approaches `0.95` at odd $d$ and `0.05` at even $d$. Fig. 14 averages $A_{1,2}$ over both sublattices, so $A_{1,2} \to 0.50$.
     - **Figs. 17–19, 22, 24 pairing normalization and pseudospin gauge:** Trapped figures plot pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. At half-filling ($N_{\mathrm{tot}} = 100$), $P_{\mathrm{pp}}$ equals $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. For $V_t = 0$ at half-filling, pseudospin $\mathrm{SU}(2)$ symmetry mixes BCS pairing with CDW order at constant energy. Our pure-BCS seed reaches the upper envelope $P_{\max}$ (`0.1348` at $u = -2$). Published Figs. 18 and 22 sample a rotated gauge (`0.0093`, factor $\cos^2\theta \approx 0.069$) with the same ramp ratio ($P(0)/P(-2) = 0.67$ vs. `0.68`).
@@ -351,7 +357,7 @@ In mean-field BCS theory, the gap scales as $\Delta(T) \propto (T_c - T)^{1/2}$.
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 10 × 10 vs 24 × 24</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1005.5284 Fig. 10](../../assets/benchmarks/kraus_hubbard/repro_1005_fig10.webp)](../../assets/benchmarks/kraus_hubbard/repro_1005_fig10.webp)
@@ -820,15 +826,15 @@ In mean-field BCS theory, the gap scales as $\Delta(T) \propto (T_c - T)^{1/2}$.
 
 # Part II — Kraus, Lewenstein & Cirac (arXiv:1305.4577): Beyond-Gaussian $\mathrm{FSBS}_4$
 
-**Coverage (`arXiv:1305.4577`):** **4** total items · **1 / 1** numerical figure (Fig. 2) + **1 / 1** numerical table (Table I) reproduced 1-to-1 · **2** schematic figures excluded (Fig. 1: operator diagram $\bar{A}_{\vec{\mu}}^{(k)}$; Fig. 3: mean-energy derivation sketch for $H_d$).
+**Coverage (`arXiv:1305.4577`):** **4** total items · **1 / 1** numerical figure (Fig. 2) + **1 / 1** numerical table (Table I) compared · **2** schematic figures excluded (Fig. 1: operator diagram $\bar{A}_{\vec{\mu}}^{(k)}$; Fig. 3: mean-energy derivation sketch for $H_d$).
 
-??? info "Figure & Table Coverage Ledger — arXiv:1305.4577 (1 / 1 figure + 1 / 1 table reproduced)"
+??? info "Figure and table guide · arXiv:1305.4577"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Diagram of permutation-symmetric fermionic operators $\bar{A}_{\vec{\mu}}^{(k)}$ | Schematic (excluded) |
-    | Table I | Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC | Reproduced (1-to-1) |
-    | Fig. 2 | Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$ | Reproduced (1-to-1) |
+    | Table I | Variational energies ($E_{\mathrm{gHFT}}$, $E_{\mathrm{FSBS}_4}$) and pairing witness $\mathcal{M}(\rho)$ on $10\times 10$ PBC | Compared |
+    | Fig. 2 | Correlation functions $C(\vec{y})$, $S(\vec{k})$, and $A(\vec{y})$ at $(U, \mu) = (6, -1.5)$ | Compared |
     | Fig. 3 | Sketch illustrating minimal mean energy of symmetric Hamiltonian $H_d$ | Schematic (excluded) |
 
 !!! danger "Published Erratum — Eq. (16) Shifted Interaction vs. Unshifted Table I Hamiltonian (`arXiv:1305.4577`)"
@@ -887,14 +893,14 @@ Control checks also pass. The exact $H_4$ limit (Eq. 12) matches to `0.00e+00` (
 
 # Part III — Kraus & Osborne (arXiv:1206.3102): Dissipative Lindblad TDVP
 
-**Coverage (`arXiv:1206.3102`):** **2** total items · **1 / 1** numerical figure (Fig. 2) reproduced 1-to-1 · **0** numerical tables · **1** schematic figure excluded (Fig. 1: mixed-state TDVP projection cone).
+**Coverage (`arXiv:1206.3102`):** **2** total items · **1 / 1** numerical figure (Fig. 2) compared · **0** numerical tables · **1** schematic figure excluded (Fig. 1: mixed-state TDVP projection cone).
 
-??? info "Figure & Table Coverage Ledger — arXiv:1206.3102 (1 / 1 figure reproduced)"
+??? info "Figure and table guide · arXiv:1206.3102"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Geometric schematic of mixed-state TDVP projection onto variational manifold $\mathcal{V}$ | Schematic (excluded) |
-    | Fig. 2 | Exact vs. Gaussified Lindblad dynamics on 1D $L = 4$ PBC Hubbard chain ($t \in [0, 400]$) | Reproduced (1-to-1) |
+    | Fig. 2 | Exact vs. Gaussified Lindblad dynamics on 1D $L = 4$ PBC Hubbard chain ($t \in [0, 400]$) | Compared |
 
 !!! warning "Reproducibility Protocol — Initial Gaussian State in Fig. 2 (`arXiv:1206.3102`)"
     - **Observation:** The exact trajectory starts from the pure interacting ground state $\rho_0$. In published Fig. 2(b)–(c), the Gaussified curve starts at $p_{\rho_G}(0) \approx 0$, $d\Gamma(0) \approx 2.30$, and $d\rho(0) \approx 1.00$.

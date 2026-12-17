@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <title>gaussianx</title>
+  <rect width="48" height="48" fill="#133d55" rx="10"/>
+  <g transform="rotate(-32 24 24)" stroke="#fff" stroke-width="2.4">
+    <ellipse cx="24" cy="24" rx="21" ry="12"/>
+    <ellipse cx="24" cy="24" rx="13" ry="7.5"/>
+  </g>
+  <circle cx="24" cy="24" r="3.6" fill="#ffb084"/>
+</svg>

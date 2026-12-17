@@ -1,0 +1,38 @@
+# Cavity-Enhanced Kondo Effect (arXiv:2404.14148)
+
+Reproduces all three numerical figures (Figs. 2–4) of J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024) ([arXiv:2404.14148](https://arxiv.org/abs/2404.14148)), using `gaussianx.models.cavity_kondo`.
+
+## Running
+
+Full regeneration (computes all variational ground states, susceptibilities, screening lengths, virtual photon numbers, entanglement entropies, CSV tables, PDFs, and WebP assets):
+
+```sh
+OMP_NUM_THREADS=2 .venv/bin/python benchmarks/cavity_kondo/reproduce_2404_14148.py
+```
+
+Re-render figures only from cached `.npz` datasets in `data/`:
+
+```sh
+OMP_NUM_THREADS=2 .venv/bin/python benchmarks/cavity_kondo/reproduce_2404_14148.py --plot-only
+```
+
+## Measured compute & per-stage timings
+
+Measured on Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`, JAX `0.12.1`, float64):
+
+| Stage | Scope | Wall time |
+|---|---|---:|
+| Stage 1 — Fig. 2(a) | $N_{\mathrm{e}} = 70$, $N_\Lambda = 35$ ($M = 71$), $j \in \{0.6, 0.7, 0.8\}$, 21 $\eta$ points, both Eq. (13) and Eq. (A18) + susceptibility solves | `50.55 s` |
+| Stage 2 — Fig. 2(c) & Fig. 4 | $N_{\mathrm{e}} = 70$, $N_\Lambda = 35$, $j \in \{0.85, 0.90, 0.95, 1.00\}$, 13 $\eta$ points + susceptibility solves | `21.15 s` |
+| Stage 3 — Fig. 2(b) & Fig. 2(d) | $N_{\mathrm{e}} = 122$, $N_\Lambda = 61$ ($M = 123$), $j \in \{0.75, 0.85, 0.90\}$, 20 $\eta$ points + full $\chi_{kk'}$ screening integrals | `44.16 s` |
+| Stage 4 — Fig. 3(a) & Fig. 3(b) | $N_{\mathrm{e}} = 122$, $N_\Lambda = 61$, Fig. 3(a) ($3 \times 15$ solves) + Fig. 3(b) ($4 \times 21$ solves) | `94.02 s` |
+| Plotting & WebP export | 3 PDFs (`ng.plotting.savepdf`) + 220 DPI WebP assets | `3.44 s` |
+| **Total** | **All 3 numerical figures + CSV/NPZ caches** | **`213.37 s`** |
+
+Re-rendering via `--plot-only` takes `~3.4 s`.
+
+## Outputs
+
+- **Cached datasets:** `data/fig2a.npz`, `data/fig2c_fig4.npz`, `data/fig2bd.npz`, `data/fig3.npz`, `data/summary.json`, and CSV tables (`data/fig2a_tk_eta.csv`, `data/fig2c_fig4_universal_tk.csv`, `data/fig2bd_kondo_length.csv`, `data/fig3_photons_entanglement.csv`).
+- **Figures:** [fig2_cavity_kondo.pdf](fig2_cavity_kondo.pdf), [fig3_photons_entanglement.pdf](fig3_photons_entanglement.pdf), [fig4_poor_mans_scaling.pdf](fig4_poor_mans_scaling.pdf).
+- **Side-by-side comparison page:** [docs/benchmarks/impurities/mochida_2024_cavity_kondo.md](../../docs/benchmarks/impurities/mochida_2024_cavity_kondo.md).

@@ -53,8 +53,16 @@ class ParityKondoHamiltonian:
     sigma_x_imp: Array
     mode: str = field(default="spin_up", metadata={"static": True})
     kondo_sites: tuple[int, ...] | None = field(default=None, metadata={"static": True})
+    fixed_parity: int | None = field(default=None, metadata={"static": True})
+    bcs_only: bool = field(default=False, metadata={"static": True})
     sector = "fermion"
     complex_frame = True
+
+    def __post_init__(self):
+        if self.fixed_parity not in (None, 1, -1):
+            raise ValueError(
+                f"fixed_parity must be None, +1, or -1, got {self.fixed_parity!r}."
+            )
 
     @classmethod
     def create(
@@ -71,6 +79,8 @@ class ParityKondoHamiltonian:
         sigma_x_imp: float | Array = 1.0,
         mode: str = "spin_up",
         kondo_sites: tuple[int, ...] | None = None,
+        fixed_parity: int | None = None,
+        bcs_only: bool = False,
     ) -> "ParityKondoHamiltonian":
         r"""Build from an $L \times L$ bath matrix `h_bath` and scalar or matrix $(J_x, J_y, J_z)$."""
         h = jnp.asarray(h_bath)
@@ -99,6 +109,8 @@ class ParityKondoHamiltonian:
             sigma_x_imp=jnp.asarray(sigma_x_imp, dtype=rdtype),
             mode=mode,
             kondo_sites=kondo_sites,
+            fixed_parity=fixed_parity,
+            bcs_only=bcs_only,
         )
 
     @property
@@ -107,7 +119,9 @@ class ParityKondoHamiltonian:
 
     @property
     def unitary(self) -> SpinParityDecoupling:
-        return SpinParityDecoupling(sector_sign=self.sigma_x_imp, mode=self.mode)
+        return SpinParityDecoupling(
+            sector_sign=self.sigma_x_imp, mode=self.mode, fixed_parity=self.fixed_parity
+        )
 
     def _kondo_parity_subblocks(
         self, Gamma_f: Array
@@ -144,15 +158,19 @@ class ParityKondoHamiltonian:
 
         E_kin = jnp.sum(self.h_bath * (rho_dn + rho_up))
 
-        n_dn = jnp.diagonal(rho_dn)
-        n_up = jnp.diagonal(rho_up)
-        cross_ex = jnp.diagonal(rho_up_dn)
         pair_up_dn = jnp.diagonal(Gamma_f[n_modes + L :, :L])  # <c†_{j,up} c†_{j,dn}>
-        E_hubb = -self.U_attr * jnp.sum(
-            n_up * n_dn
-            - (cross_ex.real**2 + cross_ex.imag**2)
-            + (pair_up_dn.real**2 + pair_up_dn.imag**2)
-        )
+        pair_sq = pair_up_dn.real**2 + pair_up_dn.imag**2
+        if self.bcs_only:
+            E_hubb = -self.U_attr * jnp.sum(pair_sq)
+        else:
+            n_dn = jnp.diagonal(rho_dn)
+            n_up = jnp.diagonal(rho_up)
+            cross_ex = jnp.diagonal(rho_up_dn)
+            E_hubb = -self.U_attr * jnp.sum(
+                n_up * n_dn
+                - (cross_ex.real**2 + cross_ex.imag**2)
+                + pair_sq
+            )
         E_pair = jnp.sum(self.Delta_bcs * pair_up_dn + jnp.conj(self.Delta_bcs * pair_up_dn))
 
         E_Sx = 0.25 * s * jnp.sum(self.Jx * (rho_up_dn + rho_dn_up))
@@ -170,19 +188,7 @@ class ParityKondoHamiltonian:
 
     def impurity_mz(self, state: FermionGaussian) -> Array:
         r"""Impurity magnetization $\langle \sigma^z_{\mathrm{imp}} \rangle = \sigma^x_{\mathrm{imp}} \langle P_{\mathrm{bath}} \rangle \in [-1, 1]$."""
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        L = n_modes // 2
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        if self.mode == "spin_up":
-            up_idx = jnp.arange(L, 2 * L, dtype=jnp.int32)
-            p_val = fermion_twist.fermion_parity_expect(Gamma_m, up_idx, is_majorana=True)
-        else:
-            # Reuse the single-row fast path with dummy 1-row empty? Better: direct parity_moments_rows on site 0!
-            cdtype = jnp.result_type(Gamma_f, 1j)
-            r0 = fermion_twist.mode_majorana_rows(n_modes, (0,), dagger=True, dtype=cdtype)
-            p_val, _ = self.unitary.parity_moments_rows(Gamma_f, r0, r0)
-        return jnp.real(self.sigma_x_imp * p_val)
+        return jnp.real(self.sigma_x_imp * self.unitary.parity_expect(state.Gamma_f))
 
     def impurity_sz(self, state: FermionGaussian) -> Array:
         r"""Impurity spin $\langle s^z_{\mathrm{imp}} \rangle = \langle \sigma^z_{\mathrm{imp}} \rangle / 2 \in [-\tfrac{1}{2}, \tfrac{1}{2}]$."""
@@ -515,12 +521,15 @@ def sc_kondo_chain(
     mu: float | None = None,
     hz: float = 0.0,
     sigma_x_imp: float = 1.0,
+    fixed_parity: int | None = None,
+    bcs_only: bool = False,
 ) -> ParityKondoHamiltonian:
     r"""1D OBC $N$-site attractive Fermi–Hubbard bath with Kondo impurity at center $\lfloor N/2 \rfloor$ (`2501.05562` Eq. 2).
 
-    At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ (so $h_{jj} = -\mu = +U / 2$).
+    At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ (so $h_{jj} = -\mu = +U / 2$),
+    or $\mu = 0$ when `bcs_only=True` (Bogoliubov pairing channel only, dropping Hartree–Fock terms).
     """
-    mu_val = -0.5 * U if mu is None else mu
+    mu_val = (0.0 if bcs_only else -0.5 * U) if mu is None else mu
     h = lattice.open_chain_hopping(N, t=t_h) - mu_val * jnp.eye(N, dtype=jnp.float64)
     center = N // 2
     W = np.zeros((N, N), dtype=np.float64)
@@ -537,6 +546,8 @@ def sc_kondo_chain(
         sigma_x_imp=sigma_x_imp,
         mode="global_sc",
         kondo_sites=(center,),
+        fixed_parity=fixed_parity,
+        bcs_only=bcs_only,
     )
 
 
@@ -550,6 +561,8 @@ def sc_kondo_two_leads(
     mu: float | None = None,
     hz: float = 0.0,
     sigma_x_imp: float = 1.0,
+    fixed_parity: int | None = None,
+    bcs_only: bool = False,
 ) -> ParityKondoHamiltonian:
     r"""Two 1D OBC attractive SC leads of length `L_lead` coupled via a Kondo impurity (`2501.05562` Eq. 4).
 
@@ -568,6 +581,8 @@ def sc_kondo_two_leads(
         sigma_x_imp=sigma_x_imp,
         hz=hz,
         mu=mu,
+        fixed_parity=fixed_parity,
+        bcs_only=bcs_only,
     )
 
 
@@ -582,12 +597,15 @@ def sc_kondo_square_2d(
     hz: float = 0.0,
     sigma_x_imp: float = 1.0,
     periodic: bool = False,
+    fixed_parity: int | None = None,
+    bcs_only: bool = False,
 ) -> ParityKondoHamiltonian:
     r"""2D $L_x \times L_y$ attractive Fermi–Hubbard SC bath with Kondo impurity at center $(\lfloor L_x/2 \rfloor, \lfloor L_y/2 \rfloor)$ (`2501.05562` Eq. 13).
 
     Uses row-major site indexing `idx(ix, iy) = ix * Ly + iy`, built via `gaussianx.lattice`
     (`open_chain_hopping` Kronecker sum for OBC or `PeriodicLattice.hypercube` for PBC).
-    At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ ($h_{jj} = +U / 2$).
+    At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ ($h_{jj} = +U / 2$), or
+    $\mu = 0$ when `bcs_only=True`.
     """
     if Lx < 1 or Ly < 1:
         raise ValueError(f"Require Lx >= 1 and Ly >= 1, got ({Lx}, {Ly}).")
@@ -606,7 +624,7 @@ def sc_kondo_square_2d(
             jnp.eye(Lx, dtype=jnp.float64), hy
         )
 
-    mu_val = -0.5 * U if mu is None else mu
+    mu_val = (0.0 if bcs_only else -0.5 * U) if mu is None else mu
     h = h_hop - mu_val * jnp.eye(N, dtype=jnp.float64)
     center = (Lx // 2) * Ly + (Ly // 2)
     W = jnp.zeros((N, N), dtype=jnp.float64).at[center, center].set(1.0)
@@ -622,6 +640,8 @@ def sc_kondo_square_2d(
         sigma_x_imp=sigma_x_imp,
         mode="global_sc",
         kondo_sites=(center,),
+        fixed_parity=fixed_parity,
+        bcs_only=bcs_only,
     )
 
 
@@ -640,6 +660,8 @@ def two_lead_kondo_chain(
     mu: float | None = None,
     folded: bool = False,
     t_direct: float = 0.0,
+    fixed_parity: int | None = None,
+    bcs_only: bool = False,
 ) -> ParityKondoHamiltonian:
     r"""Two-lead (Left `0..L_lead-1`, Right `L_lead..2*L_lead-1`) Kondo / SC-Kondo junction.
 
@@ -654,7 +676,7 @@ def two_lead_kondo_chain(
     """
     N = 2 * L_lead
     j_L, j_R = L_lead - 1, L_lead
-    mu_val = -0.5 * U_attr if mu is None else mu
+    mu_val = (0.0 if bcs_only else -0.5 * U_attr) if mu is None else mu
     h = lattice.two_lead_hopping(
         L_lead,
         t=t_h,
@@ -688,6 +710,8 @@ def two_lead_kondo_chain(
         sigma_x_imp=sigma_x_imp,
         mode=mode,
         kondo_sites=(j_L, j_R),
+        fixed_parity=fixed_parity,
+        bcs_only=bcs_only,
     )
 
 

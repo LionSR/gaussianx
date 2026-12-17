@@ -31,7 +31,7 @@ from .gaussian import (
     strings,
     wick,
 )
-from .models import anderson_holstein, bose_hubbard, bose_polaron, boson_kondo, fermi_polaron, helium, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk, rabi_hubbard
+from .models import anderson_holstein, bose_hubbard, bose_polaron, boson_kondo, cavity_kondo, fermi_polaron, helium, holstein, impurity, ions, kondo_parity, lgt, ngsed, polaron, qsk, rabi_hubbard
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
 from .observable import (
     coexistence,
@@ -51,6 +51,7 @@ __all__ = [
     "boson_twist",
     "bosons",
     "branch",
+    "cavity_kondo",
     "cdw",
     "coexistence",
     "driver",
