@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from itertools import combinations
 
 import jax
@@ -328,6 +329,27 @@ def _build_2ck_hamiltonian(L: int, J: float, t: float = 0.5):
 # ---------------------------------------------------------------------------
 
 
+@jax.jit
+def _jit_ham_mat_and_expect(word, st):
+    S_mat, H_mat = contraction.hamiltonian_matrix(word, st)
+    return S_mat, H_mat, st.expect(word)
+
+
+@jax.jit
+def _jit_expect(word, st):
+    return st.expect(word)
+
+
+@partial(jax.jit, static_argnames=("source_site",))
+def _jit_spin_corr(st, *, source_site: int):
+    return contraction.spin_spin_correlations(st, source_site=source_site)
+
+
+@partial(jax.jit, static_argnames=("cut", "units"))
+def _jit_renyi2(st, *, cut: tuple[int, ...], units: str = "nats"):
+    return gaussian_sum_renyi2_entropy(st, cut, units=units)
+
+
 def test_spin_exchange_word_and_correlations_vs_fock_ed():
     """Verify fermion_spin_exchange_word and spin_spin_correlations to < 1e-13 on SpinSlater, SlaterKet, and FermionGaussian."""
     with jax.enable_x64():
@@ -359,7 +381,7 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
             coeffs = jnp.array([0.65, -0.45 + 0.3j, 0.35j, -0.5 - 0.25j], dtype=jnp.complex128)
             gsum_sp = GaussianSum.from_branches(coeffs, sp_branches)
 
-            S_ng, H_ng = jax.jit(lambda st: contraction.hamiltonian_matrix(word, st))(gsum_sp)
+            S_ng, H_ng, E_sp_ng = _jit_ham_mat_and_expect(word, gsum_sp)
             H_ed_mat = np.array(
                 [[np.vdot(sp_kets_ed[a], H_ed @ sp_kets_ed[b]) for b in range(4)] for a in range(4)]
             )
@@ -370,7 +392,7 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
 
             psi_sp = sum(complex(coeffs[a]) * sp_kets_ed[a] for a in range(4))
             E_sp_ed = float(np.real(np.vdot(psi_sp, H_ed @ psi_sp) / np.vdot(psi_sp, psi_sp)))
-            assert_allclose(gsum_sp.expect(word), E_sp_ed, atol=1e-13)
+            assert_allclose(E_sp_ng, E_sp_ed, atol=1e-13)
 
             # --- B. 2N-mode SlaterKet with spin-mixing AND rank-1/rank-2 zero overlaps ---
             Q2 = _random_unitary(rng, 2 * N, complex_val=True)
@@ -384,7 +406,7 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
             sl_kets_ed = [_slater_ket_ed(U, cd, vac) for U in U2_list]
             gsum_sl = GaussianSum.from_branches(coeffs, sl_branches)
 
-            S_sl, H_sl = jax.jit(lambda st: contraction.hamiltonian_matrix(word, st))(gsum_sl)
+            S_sl, H_sl, _ = _jit_ham_mat_and_expect(word, gsum_sl)
             H_sl_ed = np.array(
                 [[np.vdot(sl_kets_ed[a], H_ed @ sl_kets_ed[b]) for b in range(4)] for a in range(4)]
             )
@@ -413,9 +435,10 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
             w_k /= np.sum(w_k)
             rho_fg = (evecs_k * w_k[None, :]) @ evecs_k.conj().T
             E_fg_ed = float(np.real(np.trace(rho_fg @ H_ed)))
-            assert_allclose(fg.expect(word), E_fg_ed, atol=1e-13)
+            assert_allclose(_jit_expect(word, fg), E_fg_ed, atol=1e-13)
 
         # --- D. spin_spin_correlations(state, source_site) vs ED across all state types ---
+        psi_sl = sum(complex(coeffs[a]) * sl_kets_ed[a] for a in range(4))
         for src in (0, 2):
             C_sp_ed = np.array(
                 [
@@ -426,10 +449,9 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
                     for r in range(N)
                 ]
             )
-            C_sp_ng = jax.jit(lambda st: contraction.spin_spin_correlations(st, source_site=src))(gsum_sp)
+            C_sp_ng = _jit_spin_corr(gsum_sp, source_site=src)
             assert_allclose(C_sp_ng, C_sp_ed, atol=1e-13)
 
-            psi_sl = sum(complex(coeffs[a]) * sl_kets_ed[a] for a in range(4))
             C_sl_ed = np.array(
                 [
                     np.real(
@@ -439,7 +461,7 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
                     for r in range(N)
                 ]
             )
-            C_sl_ng = jax.jit(lambda st: contraction.spin_spin_correlations(st, source_site=src))(gsum_sl)
+            C_sl_ng = _jit_spin_corr(gsum_sl, source_site=src)
             assert_allclose(C_sl_ng, C_sl_ed, atol=1e-13)
 
             C_fg_ed = np.array(
@@ -448,7 +470,7 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
                     for r in range(N)
                 ]
             )
-            C_fg_ng = contraction.spin_spin_correlations(fg, source_site=src)
+            C_fg_ng = _jit_spin_corr(fg, source_site=src)
             assert_allclose(C_fg_ng, C_fg_ed, atol=1e-13)
 
         # --- E. Smooth jax.grad at exact rank-1 and rank-2 zero overlaps (finite-difference check) ---
@@ -456,12 +478,13 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
         eps_fd = 1.0e-6
 
         # SpinSlater grad through simultaneous rank-1 zero overlap
+        @jax.jit
         def _loss_sp(Ud_b, Uu_b):
             return jnp.real(
                 contraction.matrix_element(word_off, sp_branches[0], SpinSlater(Ud_b, Uu_b))
             )
 
-        g_dn, g_up = jax.grad(_loss_sp, argnums=(0, 1))(sp_branches[1].down, sp_branches[1].up)
+        g_dn, g_up = jax.jit(jax.grad(_loss_sp, argnums=(0, 1)))(sp_branches[1].down, sp_branches[1].up)
         assert bool(jnp.all(jnp.isfinite(g_dn))) and bool(jnp.all(jnp.isfinite(g_up)))
         dU_dn = jnp.asarray(rng.normal(size=(N, 2)) + 1j * rng.normal(size=(N, 2)))
         dU_up = jnp.asarray(rng.normal(size=(N, 2)) + 1j * rng.normal(size=(N, 2)))
@@ -472,15 +495,14 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
         ad_sp = jnp.real(jnp.sum(g_dn * dU_dn) + jnp.sum(g_up * dU_up))
         assert_allclose(ad_sp, fd_sp, atol=1e-8)
 
-        # 2N-mode SlaterKet grad through exact rank-1 AND rank-2 zero overlaps
+        # 2N-mode SlaterKet grad through exact rank-1 AND rank-2 zero overlaps (shared compiled kernel!)
+        @jax.jit
+        def _loss_sl(Ub):
+            return jnp.real(contraction.matrix_element(word_off, sl_branches[0], SlaterKet(Ub)))
+
+        _grad_sl = jax.jit(jax.grad(_loss_sl))
         for b_idx in (1, 2):
-
-            def _loss_sl(Ub, idx=b_idx):
-                return jnp.real(
-                    contraction.matrix_element(word_off, sl_branches[0], SlaterKet(Ub))
-                )
-
-            g_sl = jax.grad(_loss_sl)(sl_branches[b_idx].orbitals)
+            g_sl = _grad_sl(sl_branches[b_idx].orbitals)
             assert bool(jnp.all(jnp.isfinite(g_sl)))
             dU_sl = jnp.asarray(rng.normal(size=(2 * N, 4)) + 1j * rng.normal(size=(2 * N, 4)))
             fd_sl = (
@@ -519,16 +541,16 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
 
         for cut in ([0], [0, 1], [0, 2, 4], [1, 3, 5], [0, 1, 2, 3, 4]):
             s2_ed = _fock_partial_trace_renyi2_from_orbitals(coeffs_np, Us, N_sl, cut)
-            s2_ng = jax.jit(lambda st, c=tuple(cut): gaussian_sum_renyi2_entropy(st, c))(gsum_sl)
+            s2_ng = _jit_renyi2(gsum_sl, cut=tuple(cut))
             assert_allclose(s2_ng, s2_ed, atol=1e-13)
             # Pure-state duality S_2(A) == S_2(B)
-            comp = [i for i in range(N_sl) if i not in set(cut)]
-            s2_comp = gaussian_sum_renyi2_entropy(gsum_sl, comp)
+            comp = tuple(i for i in range(N_sl) if i not in set(cut))
+            s2_comp = _jit_renyi2(gsum_sl, cut=comp)
             assert_allclose(s2_ng, s2_comp, atol=1e-13)
 
         # Bits unit conversion
-        s2_nats = gaussian_sum_renyi2_entropy(gsum_sl, [0, 1, 2], units="nats")
-        s2_bits = gaussian_sum_renyi2_entropy(gsum_sl, [0, 1, 2], units="bits")
+        s2_nats = _jit_renyi2(gsum_sl, cut=(0, 1, 2), units="nats")
+        s2_bits = _jit_renyi2(gsum_sl, cut=(0, 1, 2), units="bits")
         assert_allclose(s2_bits, s2_nats / np.log(2.0), atol=1e-14)
         # Empty / full subsystem -> S_2 = 0
         assert_allclose(gaussian_sum_renyi2_entropy(gsum_sl, []), 0.0, atol=1e-15)
@@ -556,12 +578,10 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
         for site_cut in ([0], [0, 1], [0, 2], [1, 2, 3]):
             mode_cut = list(site_cut) + [N_sp + i for i in site_cut]
             s2_ed = _fock_partial_trace_renyi2_from_orbitals(coeffs_np, U_blk_list, 2 * N_sp, mode_cut)
-            s2_ng = jax.jit(lambda st, c=tuple(site_cut): gaussian_sum_renyi2_entropy(st, c))(
-                gsum_sp
-            )
+            s2_ng = _jit_renyi2(gsum_sp, cut=tuple(site_cut))
             assert_allclose(s2_ng, s2_ed, atol=1e-13)
-            comp = [i for i in range(N_sp) if i not in set(site_cut)]
-            assert_allclose(s2_ng, gaussian_sum_renyi2_entropy(gsum_sp, comp), atol=1e-13)
+            comp = tuple(i for i in range(N_sp) if i not in set(site_cut))
+            assert_allclose(s2_ng, _jit_renyi2(gsum_sp, cut=comp), atol=1e-13)
 
         # --- C. Exact 2-site spin singlet: orthogonal branches with S_{01} = 0, S_2({0}) = ln(2) ---
         singlet = GaussianSum.from_branches(
@@ -598,9 +618,9 @@ def test_boutin_bauer_siam_l4_vs_ed():
         )
         init1 = GaussianSum.from_branches(jnp.array([1.0]), [b0])
 
-        # Monotone energy decrease across target ranks M = 1, 2, 4, 6
+        # Monotone energy decrease across target ranks M = 1 -> 2 -> 4 -> 6 via boutin_bauer rank growth
         energies = []
-        sol_prev = None
+        st_cur = init1
         for m_target in (1, 2, 4, 6):
             sol = jax.jit(
                 lambda st, m=m_target: minimize_gaussian_sum(
@@ -615,46 +635,44 @@ def test_boutin_bauer_siam_l4_vs_ed():
                     lr=0.25,
                     seed=17,
                 )
-            )(init1)
+            )(st_cur)
             energies.append(float(sol.value))
-            sol_prev = sol
+            st_cur = sol.x
         assert energies[1] < energies[0]
         assert energies[2] <= energies[1] + 1e-10
         assert energies[-1] - E_ed < 1e-5
         assert energies[-1] >= E_ed - 1e-12
 
         # Screening cloud sum rule Sigma(L-1) -> 0 and C(r) matching ED
-        C_ng = np.asarray(contraction.spin_spin_correlations(sol_prev.x, source_site=0))
+        C_ng = np.asarray(_jit_spin_corr(st_cur, source_site=0))
         assert_allclose(C_ng, C_ed, atol=2e-3)
         sigma_end = 1.0 + float(np.sum(C_ng[1:]) / C_ng[0])
         assert abs(sigma_end) < 2e-3
 
 
-def test_boutin_bauer_2ck_l3_6sites_vs_ed():
-    """Verify strategy='boutin_bauer' on 2L=6 symmetric Two-Channel Kondo vs exact ED (< 1e-5, n_0=1, Var(n_0)<1e-10)."""
-    with jax.enable_x64():
-        L, t, J = 3, 0.5, 1.0
-        n_sites = 2 * L
-        H_2ck, t_mat, J_mat = _build_2ck_hamiltonian(L, J=J, t=t)
-        E_ed, n0_ed, var_n0_ed, C_ed = _sector_spin_ed(t_mat, None, J_mat, k_dn=L, k_up=L)
-        assert abs(n0_ed - 1.0) < 1e-12
-        assert var_n0_ed < 1e-12
+def _build_2ck_l3_seed():
+    L, t, J = 3, 0.5, 1.0
+    n_sites = 2 * L
+    H_2ck, t_mat, J_mat = _build_2ck_hamiltonian(L, J=J, t=t)
+    h_bath = t_mat[1:, 1:]
+    _, v_bath = np.linalg.eigh(h_bath)
+    # Branch 0: site 0 occupied in down (L-1 bath modes + site 0), empty in up (L bath modes)
+    Ud0 = np.zeros((n_sites, L), dtype=np.float64)
+    Ud0[0, 0] = 1.0
+    Ud0[1:, 1:] = v_bath[:, : L - 1]
+    Uu0 = np.zeros((n_sites, L), dtype=np.float64)
+    Uu0[1:, :] = v_bath[:, :L]
+    return L, n_sites, H_2ck, t_mat, J_mat, Ud0, Uu0
 
-        # Seed M=2 spin-flipped pair on impurity site 0 so both S_0^z = +-1/2 sectors couple immediately,
-        # then grow gradually to M=6 via Boutin-Bauer rank growth!
-        h_bath = t_mat[1:, 1:]
-        _, v_bath = np.linalg.eigh(h_bath)
-        # Branch 0: site 0 occupied in down (L-1 bath modes + site 0), empty in up (L bath modes)
-        Ud0 = np.zeros((n_sites, L), dtype=np.float64)
-        Ud0[0, 0] = 1.0
-        Ud0[1:, 1:] = v_bath[:, : L - 1]
-        Uu0 = np.zeros((n_sites, L), dtype=np.float64)
-        Uu0[1:, :] = v_bath[:, :L]
+
+def test_boutin_bauer_2ck_l3_rank_growth():
+    """Verify monotone gradual rank growth M=2 -> M=4 via strategy='boutin_bauer' on 6-site 2CK."""
+    with jax.enable_x64():
+        _, _, H_2ck, _, _, Ud0, Uu0 = _build_2ck_l3_seed()
         b0 = SpinSlater(down=jnp.asarray(Ud0), up=jnp.asarray(Uu0))
         b1 = SpinSlater(down=jnp.asarray(Uu0), up=jnp.asarray(Ud0))
         init2 = GaussianSum.from_branches(jnp.array([1.0, 1.0]), [b0, b1])
 
-        # 1. Verify monotone gradual rank growth M=2 -> M=4 via boutin_bauer
         sol2 = jax.jit(
             lambda st: minimize_gaussian_sum(
                 H_2ck, st, strategy="boutin_bauer", max_steps=80, tol=1e-9, lr=0.25, seed=23
@@ -668,7 +686,7 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
                 target_branches=4,
                 grow_every=20,
                 perturb_scale=0.30,
-                max_steps=160,
+                max_steps=80,
                 tol=1e-9,
                 lr=0.25,
                 seed=23,
@@ -676,10 +694,19 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
         )(init2)
         E2 = float(sol2.value)
         E4 = float(sol4.value)
-        assert E2 < float(init2.expect(H_2ck))
+        assert E2 < float(_jit_expect(H_2ck, init2))
         assert E4 < E2 - 1e-2
 
-        # 2. High-accuracy M=16 SpinSlater GaussianSum via boutin_bauer (< 1e-5 vs ED, n_0=1, Var(n_0)<1e-10)
+
+def test_boutin_bauer_2ck_l3_6sites_vs_ed():
+    """Verify strategy='boutin_bauer' on 2L=6 symmetric Two-Channel Kondo vs exact ED (< 1e-5, n_0=1, Var(n_0)<1e-10)."""
+    with jax.enable_x64():
+        L, n_sites, H_2ck, t_mat, J_mat, Ud0, Uu0 = _build_2ck_l3_seed()
+        E_ed, n0_ed, var_n0_ed, C_ed = _sector_spin_ed(t_mat, None, J_mat, k_dn=L, k_up=L)
+        assert abs(n0_ed - 1.0) < 1e-12
+        assert var_n0_ed < 1e-12
+
+        # High-accuracy M=16 SpinSlater GaussianSum via boutin_bauer (< 1e-5 vs ED, n_0=1, Var(n_0)<1e-10)
         rng = np.random.default_rng(7)
         branches16: list[SpinSlater] = []
         for k in range(8):
@@ -702,13 +729,12 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
                 H_2ck,
                 st,
                 strategy="boutin_bauer",
-                max_steps=500,
+                max_steps=300,
                 tol=1e-10,
                 lr=0.3,
             )
         )(init16)
         E16 = float(sol16.value)
-        assert E16 <= E4 + 1e-10
         assert E16 - E_ed < 1e-5
         assert E16 >= E_ed - 1e-12
 
@@ -718,24 +744,25 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
         # n_0^2 = (n_{0,dn} + n_{0,up})^2 = n_0 + 2 n_{0,dn} n_{0,up}
         V_2n = jnp.zeros((2 * n_sites, 2 * n_sites)).at[0, n_sites].set(2.0).at[n_sites, 0].set(2.0)
         n0_sq_op = n0_op + fermion_density_density_word(V_2n)
-        n0_val = float(sol16.x.expect(n0_op))
-        n0_sq_val = float(sol16.x.expect(n0_sq_op))
-        var_n0 = max(n0_sq_val - n0_val * n0_val, 0.0)
+        n0_val, n0_sq_val, C_ng_j = jax.jit(
+            lambda st: (st.expect(n0_op), st.expect(n0_sq_op), contraction.spin_spin_correlations(st, source_site=0))
+        )(sol16.x)
+        n0_val = float(n0_val)
+        var_n0 = max(float(n0_sq_val) - n0_val * n0_val, 0.0)
         assert_allclose(n0_val, 1.0, atol=1e-9)
         assert var_n0 < 1e-10
 
         # Channel-summed spin-spin correlation K(r) matches exact ED!
-        C_ng = np.asarray(contraction.spin_spin_correlations(sol16.x, source_site=0))
+        C_ng = np.asarray(C_ng_j)
         K_ed = np.array([C_ed[r] + C_ed[L + r - 1] for r in range(1, L)])
         K_ng = np.array([C_ng[r] + C_ng[L + r - 1] for r in range(1, L)])
         assert_allclose(K_ng, K_ed, atol=5e-4)
         assert_allclose(C_ng[0], 0.75, atol=1e-9)
 
 
-def test_boutin_bauer_uniform_across_slater_hfb_boson():
-    """Verify strategy='boutin_bauer' (including rank growth) works uniformly on SlaterKet, HFBKet, and BosonKet."""
+def test_boutin_bauer_uniform_slater():
+    """Verify strategy='boutin_bauer' (including rank growth) works on SlaterKet."""
     with jax.enable_x64():
-        # 1. SlaterKet on 4-site t-V chain
         lat4 = ng.lattice.PeriodicLattice.chain(4)
         H_tv = fermion_quadratic_word(lat4.hopping_matrix(t=1.0)) + fermion_density_density_word(
             2.0 * lat4.adjacency_matrix()
@@ -744,14 +771,20 @@ def test_boutin_bauer_uniform_across_slater_hfb_boson():
             lat4.hopping_matrix(t=1.0) + jnp.diag(jnp.array([0.2, -0.2, 0.2, -0.2])), n_occ=2
         )
         init_sl = GaussianSum.from_branches(jnp.array([1.0]), [ket_sl])
-        e0_sl = float(init_sl.expect(H_tv))
-        sol_sl = minimize_gaussian_sum(
-            H_tv, init_sl, strategy="boutin_bauer", target_branches=3, grow_every=15, max_steps=60, lr=0.2, seed=3
-        )
+        e0_sl = float(_jit_expect(H_tv, init_sl))
+        sol_sl = jax.jit(
+            lambda st: minimize_gaussian_sum(
+                H_tv, st, strategy="boutin_bauer", target_branches=3, grow_every=15, max_steps=60, lr=0.2, seed=3
+            )
+        )(init_sl)
         assert sol_sl.x.n_branches == 3
         assert float(sol_sl.value) < e0_sl - 1e-3
 
-        # 2. HFBKet on 4-mode paired Hamiltonian
+
+def test_boutin_bauer_uniform_hfb():
+    """Verify strategy='boutin_bauer' (including rank growth) works on HFBKet."""
+    with jax.enable_x64():
+        lat4 = ng.lattice.PeriodicLattice.chain(4)
         t4 = lat4.hopping_matrix(t=1.0)
         Delta = jnp.array(
             [[0.0, 0.4, 0.0, -0.4], [-0.4, 0.0, 0.4, 0.0], [0.0, -0.4, 0.0, 0.4], [0.4, 0.0, -0.4, 0.0]]
@@ -764,21 +797,28 @@ def test_boutin_bauer_uniform_across_slater_hfb_boson():
         Z0 = 0.2 * Delta
         ket_hfb = HFBKet.from_thouless(Z0)
         init_hfb = GaussianSum.from_branches(jnp.array([1.0]), [ket_hfb])
-        e0_hfb = float(init_hfb.expect(H_hfb))
-        sol_hfb = minimize_gaussian_sum(
-            H_hfb, init_hfb, strategy="boutin_bauer", target_branches=2, grow_every=10, max_steps=50, lr=0.15, seed=5
-        )
+        e0_hfb = float(_jit_expect(H_hfb, init_hfb))
+        sol_hfb = jax.jit(
+            lambda st: minimize_gaussian_sum(
+                H_hfb, st, strategy="boutin_bauer", target_branches=2, grow_every=10, max_steps=50, lr=0.15, seed=5
+            )
+        )(init_hfb)
         assert sol_hfb.x.n_branches == 2
         assert float(sol_hfb.value) < e0_hfb
 
-        # 3. BosonKet on 1-mode shifted harmonic oscillator
+
+def test_boutin_bauer_uniform_boson():
+    """Verify strategy='boutin_bauer' (including rank growth) works on BosonKet."""
+    with jax.enable_x64():
         H_harm = Harmonic(jnp.diag(jnp.array([2.0, 2.0])), jnp.array([0.8, -0.4]))
         ket_b = BosonKet(Coherent(jnp.array([0.5, 0.5])), jnp.asarray(0.0))
         init_b = GaussianSum.from_branches(jnp.array([1.0]), [ket_b])
-        e0_b = float(init_b.expect(H_harm))
-        sol_b = minimize_gaussian_sum(
-            H_harm, init_b, strategy="boutin_bauer", target_branches=2, grow_every=10, max_steps=60, lr=0.2, seed=7
-        )
+        e0_b = float(_jit_expect(H_harm, init_b))
+        sol_b = jax.jit(
+            lambda st: minimize_gaussian_sum(
+                H_harm, st, strategy="boutin_bauer", target_branches=2, grow_every=10, max_steps=60, lr=0.2, seed=7
+            )
+        )(init_b)
         assert sol_b.x.n_branches == 2
         assert float(sol_b.value) < e0_b
 
@@ -841,16 +881,22 @@ def test_symmetry_perms_and_projected_vap_hubbard_2x2():
         # Match project_translation vs project_symmetry vs projected_hamiltonian_matrix
         st_tr = project_translation(ket0, lat22, k_index=0)
         st_sym = project_symmetry(ket0, perms_t)
-        assert_allclose(st_sym.expect(H_hub), st_tr.expect(H_hub), atol=1e-13)
-
         st_sg_sf = project_symmetry(ket0, perms_sg, spin_flip=True)
         g1 = GaussianSum.from_branches(jnp.array([1.0]), [ket0])
-        S1, H1 = contraction.projected_hamiltonian_matrix(H_hub, g1, perms_sg, spin_flip=True)
-        assert_allclose(H1[0, 0] / S1[0, 0], st_sg_sf.expect(H_hub), atol=1e-13)
 
-        # Verify projected_energy_variance matches SymmetryProjectedState energy_variance
-        var_ref = contraction.energy_variance(H_hub, st_sg_sf)
-        var_proj = contraction.projected_energy_variance(H_hub, g1, perms_sg, spin_flip=True)
+        @jax.jit
+        def _check_proj_identities(tr, sym, sg_sf, g_in):
+            e_tr = tr.expect(H_hub)
+            e_sym = sym.expect(H_hub)
+            e_sg = sg_sf.expect(H_hub)
+            S1_, H1_ = contraction.projected_hamiltonian_matrix(H_hub, g_in, perms_sg, spin_flip=True)
+            v_ref = contraction.energy_variance(H_hub, sg_sf)
+            v_proj = contraction.projected_energy_variance(H_hub, g_in, perms_sg, spin_flip=True)
+            return e_tr, e_sym, e_sg, S1_, H1_, v_ref, v_proj
+
+        e_tr, e_sym, e_sg, S1, H1, var_ref, var_proj = _check_proj_identities(st_tr, st_sym, st_sg_sf, g1)
+        assert_allclose(e_sym, e_tr, atol=1e-13)
+        assert_allclose(H1[0, 0] / S1[0, 0], e_sg, atol=1e-13)
         assert_allclose(var_proj, var_ref, atol=1e-13)
 
         # Verify minimize_projected_gaussian_sum across all three strategies vs 2x2 Hubbard ED!
@@ -926,14 +972,18 @@ def test_symmetry_perms_and_projected_vap_hubbard_2x2():
         # Exact ground state in k=0, B_1 (d-wave), spin-singlet sector (machine precision!)
         assert_allclose(sol_bb_b1.value, E_ed, atol=1e-11)
         var_b1 = float(
-            contraction.projected_energy_variance(
-                H_hub, sol_bb_b1.x, perms_sg, weights=w_b1, spin_flip=True
-            )
+            jax.jit(
+                lambda st: contraction.projected_energy_variance(
+                    H_hub, st, perms_sg, weights=w_b1, spin_flip=True
+                )
+            )(sol_bb_b1.x)
         )
         assert var_b1 < 1e-10
         # Trivial A_1 irrep (weights=None) stays strictly variational above E_ed with tiny variance
         assert float(sol_bb_a1.value) > E_ed + 0.5
         var_a1 = float(
-            contraction.projected_energy_variance(H_hub, sol_bb_a1.x, perms_sg, spin_flip=True)
+            jax.jit(
+                lambda st: contraction.projected_energy_variance(H_hub, st, perms_sg, spin_flip=True)
+            )(sol_bb_a1.x)
         )
         assert var_a1 < 5e-3

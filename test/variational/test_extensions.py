@@ -115,16 +115,23 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     P_18 = _expm_herm(N_up, 1j * np.pi)
     H_plus_18 = H_bath + 0.5 * Sx_b + P_18 @ (-0.5j * Sy_b + 0.5 * Sz_b - 0.5 * h_z * I_b)
 
+    u18 = SpinParityDecoupling(sector_sign=1.0, mode="spin_up")
+    u25 = SpinParityDecoupling(sector_sign=1.0, mode="global_sc")
+    h_bath_j = jnp.asarray(h_bath)
+    weights_j = jnp.asarray(weights)
+
+    @jax.jit
+    def _eval_kondo_both(Gf_j):
+        e18 = u18.kondo_energy(Gf_j, h_bath_j, U_attr=U_attr, J_vec=J_vec, kondo_weights=weights_j, h_z=h_z, Delta_sc=0.0)
+        e25 = u25.kondo_energy(Gf_j, h_bath_j, U_attr=U_attr, J_vec=J_vec, kondo_weights=weights_j, h_z=h_z, Delta_sc=Delta_sc)
+        return e18, e25
+
     for label, pure_flag, exc_flag in [("pure_even", True, False), ("pure_odd", True, True), ("thermal", False, False)]:
         rho, Gf = _build_ed_fermion_gaussian(Omega_f, c, cd, pure_ground=pure_flag, excite_qp=exc_flag)
-        Gf_j = jnp.asarray(Gf)
+        e18, e25 = _eval_kondo_both(jnp.asarray(Gf))
         # 1801 spin_up (Delta_sc = 0)
-        u18 = SpinParityDecoupling(sector_sign=1.0, mode="spin_up")
-        e18 = u18.kondo_energy(Gf_j, jnp.asarray(h_bath), U_attr=U_attr, J_vec=J_vec, kondo_weights=jnp.asarray(weights), h_z=h_z, Delta_sc=0.0)
         np.testing.assert_allclose(e18, np.trace(rho @ H_plus_18).real, rtol=1e-12, atol=1e-12, err_msg=f"1801 {label}")
         # 2501 global_sc (Delta_sc != 0)
-        u25 = SpinParityDecoupling(sector_sign=1.0, mode="global_sc")
-        e25 = u25.kondo_energy(Gf_j, jnp.asarray(h_bath), U_attr=U_attr, J_vec=J_vec, kondo_weights=jnp.asarray(weights), h_z=h_z, Delta_sc=Delta_sc)
         np.testing.assert_allclose(e25, np.trace(rho @ H_plus_sc).real, rtol=1e-12, atol=1e-12, err_msg=f"2501 {label}")
 
     # 3. Exact singular Yosida singlet state where <P_z>_G == 0 identically:
@@ -136,23 +143,24 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     rho_yos = np.outer(psi_yos, psi_yos.conj())
     C_ops = c + cd
     G_yos = np.array([[np.trace(rho_yos @ C_ops[a] @ C_ops[b].conj().T) for b in range(2 * n_modes)] for a in range(2 * n_modes)])
-    u18 = SpinParityDecoupling(sector_sign=1.0, mode="spin_up")
-    p_yos, _ = u18.parity_moments(jnp.asarray(G_yos))
+    p_yos, _ = jax.jit(u18.parity_moments)(jnp.asarray(G_yos))
     assert float(jnp.abs(p_yos)) < 1e-14, f"Expected exact singular <P_z> == 0, got {p_yos}"
 
+    @jax.jit
     def loss_yos(Gf_real, Gf_imag):
         return u18.kondo_energy(
             Gf_real + 1j * Gf_imag,
-            jnp.asarray(h_bath),
+            h_bath_j,
             U_attr=U_attr,
             J_vec=J_vec,
-            kondo_weights=jnp.asarray(weights),
+            kondo_weights=weights_j,
             h_z=h_z,
         )
 
-    e_yos = loss_yos(jnp.asarray(G_yos.real), jnp.asarray(G_yos.imag))
+    e_yos, (g_re, g_im) = jax.jit(jax.value_and_grad(loss_yos, argnums=(0, 1)))(
+        jnp.asarray(G_yos.real), jnp.asarray(G_yos.imag)
+    )
     np.testing.assert_allclose(e_yos, np.trace(rho_yos @ H_plus_18).real, rtol=1e-12, atol=1e-12)
-    g_re, g_im = jax.grad(loss_yos, argnums=(0, 1))(jnp.asarray(G_yos.real), jnp.asarray(G_yos.imag))
     assert jnp.all(jnp.isfinite(g_re)) and jnp.all(jnp.isfinite(g_im))
     # Directional finite-difference check of jax.grad right at the singular point <P_z> == 0!
     d_re = rng.normal(size=G_yos.shape)
@@ -189,7 +197,6 @@ def test_bosonic_partial_parity_and_anderson_smooth_jvp():
     ev, V = np.linalg.eigh(0.5 * (K_b + K_b.conj().T))
     w = np.exp(-(ev - ev[0]))
     w /= np.sum(w)
-    rho_th = (V * w) @ V.conj().T
 
     # (b) Pure strongly squeezed state where Gamma_{b, SS} has eigenvalue < 1 (NOT >= I, only > 0!)
     vac = np.zeros(n_cut * n_cut, dtype=np.complex128)
@@ -203,28 +210,47 @@ def test_bosonic_partial_parity_and_anderson_smooth_jvp():
     U_d = (V_d * np.exp(-1j * w_d)) @ V_d.conj().T
     psi_sq = U_d @ U_sq @ vac
     psi_sq /= np.linalg.norm(psi_sq)
-    rho_sq = np.outer(psi_sq, psi_sq.conj())
 
     u_bp = BosonParityDecoupling(subset=(0,), sector_sign=1.0)
-    for label, rho in [("thermal", rho_th), ("squeezed_pure", rho_sq)]:
-        Delta_R = np.array([np.trace(rho @ R_ops[i]).real for i in range(2 * nb)])
+    beta_pi0 = jnp.array([jnp.pi, 0.0])
+
+    @jax.jit
+    def _eval_boson_parity(dR, Gb):
+        p_an, Om_an = u_bp.parity_moments(dR, Gb)
+        p_tw = boson_twist.boson_twisted_expect(dR, Gb, beta_pi0)
+        return p_an, Om_an, p_tw
+
+    # Avoid O(D^3) dense matrix products for moments using spectral/pure-state decompositions.
+    states_ed = [
+        ("thermal", V, w),
+        ("squeezed_pure", psi_sq[:, None], np.array([1.0])),
+    ]
+    for label, vecs, probs in states_ed:
+        RV = [op @ vecs for op in R_ops]
+        Delta_R = np.array([np.sum(probs * np.sum(vecs.conj() * RV[i], axis=0)).real for i in range(2 * nb)])
+        dRV = [RV[i] - Delta_R[i] * vecs for i in range(2 * nb)]
         Gamma_b = np.zeros((2 * nb, 2 * nb))
         for i in range(2 * nb):
-            for j in range(2 * nb):
-                dRi = R_ops[i] - Delta_R[i] * np.eye(n_cut * n_cut)
-                dRj = R_ops[j] - Delta_R[j] * np.eye(n_cut * n_cut)
-                Gamma_b[i, j] = 0.5 * np.trace(rho @ (dRi @ dRj + dRj @ dRi)).real
+            for j in range(i, 2 * nb):
+                val = np.sum(probs * np.sum(dRV[i].conj() * dRV[j], axis=0)).real
+                Gamma_b[i, j] = Gamma_b[j, i] = val
         if label == "squeezed_pure":
             # Confirm Gamma_{b, SS} has eigenvalue strictly < 1 (testing Γ_{b,SS} ≻ 0 without Γ_{b,SS} ⪰ I!)
             G_SS = Gamma_b[np.ix_([0, 2], [0, 2])]
             assert float(np.min(np.linalg.eigvalsh(G_SS))) < 0.7
-        p_ed = np.trace(rho @ P_ed).real
-        Om_ed = np.array([[np.trace(rho @ P_ed @ bd[i] @ b[j]) for j in range(nb)] for i in range(nb)])
-        p_an, Om_an = u_bp.parity_moments(jnp.asarray(Delta_R), jnp.asarray(Gamma_b))
+        PV = P_ed @ vecs
+        p_ed = np.sum(probs * np.sum(vecs.conj() * PV, axis=0)).real
+        bV = [b[j] @ vecs for j in range(nb)]
+        Om_ed = np.array(
+            [
+                [np.sum(probs * np.sum((b[i] @ (P_ed.conj().T @ vecs)).conj() * bV[j], axis=0)) for j in range(nb)]
+                for i in range(nb)
+            ]
+        )
+        p_an, Om_an, p_tw = _eval_boson_parity(jnp.asarray(Delta_R), jnp.asarray(Gamma_b))
         np.testing.assert_allclose(p_an, p_ed, rtol=1e-10, atol=1e-10, err_msg=label)
         np.testing.assert_allclose(Om_an, Om_ed, rtol=1e-10, atol=1e-10, err_msg=label)
         # Cross-check against general Bargmann boson_twisted_expect at beta = (pi, 0)!
-        p_tw = boson_twist.boson_twisted_expect(jnp.asarray(Delta_R), jnp.asarray(Gamma_b), jnp.array([jnp.pi, 0.0]))
         np.testing.assert_allclose(p_tw, p_an, rtol=1e-12, atol=1e-12, err_msg=label)
 
     # 2. Anderson U_A (1904.00932): exact operator decoupling & SMOOTH jax.jvp at theta_f = 0 (NO sqrt(sin) NaN!)
@@ -242,7 +268,7 @@ def test_bosonic_partial_parity_and_anderson_smooth_jvp():
         return u_a.bath_parity_moments(jnp.asarray(Gf_a), bath_up)
 
     # Forward-mode JVP right at theta_f = 0.0 (would NaN under sqrt(sin(theta_f))!)
-    (p0, G0), (dp0, dG0) = jax.jvp(eval_at_theta, (jnp.asarray(0.0),), (jnp.asarray(1.0),))
+    (p0, G0), (dp0, dG0) = jax.jit(lambda th: jax.jvp(eval_at_theta, (th,), (jnp.asarray(1.0),)))(jnp.asarray(0.0))
     assert jnp.isfinite(dp0) and jnp.all(jnp.isfinite(dG0))
     # Exact derivatives at theta = 0: d/dtheta <e^{i theta N_up_bath}> = i <N_up_bath>,
     # and d/dtheta <e^{i theta N_up_bath} C C†> = i <N_up_bath C C†>!
@@ -373,24 +399,27 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     matvec = ngsed_effective_matvec(space, Delta_R, Gamma_b, weyl, t_bare, K_x, K_p, B_x, U=1.5)
 
     # Materialize dense 36x36 matrix by probing basis vectors and check Hermiticity + Lanczos + Krylov!
-    H_dense = np.zeros((36, 36), dtype=np.complex128)
-    for col in range(36):
-        e = jnp.zeros((6, 6), dtype=jnp.complex128).at[col // 6, col % 6].set(1.0)
-        H_dense[:, col] = np.asarray(matvec(e)).ravel()
+    basis_36 = jnp.eye(36, dtype=jnp.complex128).reshape(36, 6, 6)
+    H_dense = np.asarray(jax.jit(jax.vmap(matvec))(basis_36)).reshape(36, 36).T
     np.testing.assert_allclose(H_dense, H_dense.conj().T, atol=1e-13)
 
     psi0_arr = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
     ket0 = ExactKet(jnp.asarray(psi0_arr), space).retract()
     # Two-pass Lanczos ground state (2 short cycles of m=25 reaches machine precision in O(D) RAM!):
-    _, ket_gs = ket0.ground_state(matvec, m=25)
-    e_lanc, ket_gs = ket_gs.ground_state(matvec, m=25)
+    @jax.jit
+    def _solve_lanczos_and_krylov(k0):
+        _, k1 = k0.ground_state(matvec, m=25)
+        e_l, k_gs = k1.ground_state(matvec, m=25)
+        k_t = k0.krylov_step(matvec, 0.75, m=22)
+        return e_l, k_gs, k_t
+
+    e_lanc, ket_gs, ket_t = _solve_lanczos_and_krylov(ket0)
     evals_ed, evecs_ed = np.linalg.eigh(H_dense)
     np.testing.assert_allclose(e_lanc, evals_ed[0], rtol=1e-12, atol=1e-12)
     overlap_gs = abs(np.vdot(evecs_ed[:, 0], np.asarray(ket_gs.psi).ravel()))
     np.testing.assert_allclose(overlap_gs, 1.0, atol=1e-11)
 
     dt = 0.75
-    ket_t = ket0.krylov_step(matvec, dt, m=22)
     psi_t_ed = _expm_herm(H_dense, -1j * dt) @ np.asarray(ket0.psi).ravel()
     np.testing.assert_allclose(np.asarray(ket_t.psi).ravel(), psi_t_ed, rtol=1e-11, atol=1e-11)
 
@@ -399,7 +428,7 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
         w0 = WeylLangFirsov(wx, wp)
         return jnp.sum(jnp.real(w0.hopping_dressing(Delta_R, Gamma_b)))
 
-    gwx, gwp = jax.grad(smooth_fn, argnums=(0, 1))(jnp.zeros_like(W_x), jnp.zeros_like(W_p))
+    gwx, gwp = jax.jit(jax.grad(smooth_fn, argnums=(0, 1)))(jnp.zeros_like(W_x), jnp.zeros_like(W_p))
     assert jnp.all(jnp.isfinite(gwx)) and jnp.all(jnp.isfinite(gwp))
 
     # 2. Exact moving-phonon closed-orbit bond phase (library_architecture.md §5):
@@ -426,17 +455,24 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     dt_orb = T_orb / n_steps
     psi_bond = jnp.full((2, 2), 0.5, dtype=jnp.complex128)
     ket_bond = ExactKet(psi_bond, bond_space)
-    for step_idx in range(n_steps):
-        t_mid = (step_idx + 0.5) * dt_orb
-        wx_t = alpha * (1.0 - math.cos(omega_ph * t_mid)) * d_vec
-        wp_t = alpha * math.sin(omega_ph * t_mid) * d_vec
-        dwx_t = alpha * omega_ph * math.sin(omega_ph * t_mid) * d_vec
-        dwp_t = alpha * omega_ph * math.cos(omega_ph * t_mid) * d_vec
-        mv_t = ngsed_effective_matvec(
-            bond_space, Delta_vac, Gamma_vac, WeylLangFirsov(wx_t, wp_t), t_zero, K_b1, K_b1, B_x1,
-            dW_x=dwx_t, dW_p=dwp_t,
-        )
-        ket_bond = ket_bond.krylov_step(mv_t, dt_orb, m=4)
+
+    @jax.jit
+    def _evolve_moving_bond_orbit(k0):
+        def _step(step_idx, ket):
+            t_mid = (step_idx + 0.5) * dt_orb
+            wx_t = alpha * (1.0 - jnp.cos(omega_ph * t_mid)) * d_vec
+            wp_t = alpha * jnp.sin(omega_ph * t_mid) * d_vec
+            dwx_t = alpha * omega_ph * jnp.sin(omega_ph * t_mid) * d_vec
+            dwp_t = alpha * omega_ph * jnp.cos(omega_ph * t_mid) * d_vec
+            mv_t = ngsed_effective_matvec(
+                bond_space, Delta_vac, Gamma_vac, WeylLangFirsov(wx_t, wp_t), t_zero, K_b1, K_b1, B_x1,
+                dW_x=dwx_t, dW_p=dwp_t,
+            )
+            return ket.krylov_step(mv_t, dt_orb, m=4)
+
+        return jax.lax.fori_loop(0, n_steps, _step, k0)
+
+    ket_bond = _evolve_moving_bond_orbit(ket_bond)
 
     # Remove scalar zero-point phase exp(-i * 0.5 * omega * T_orb) from K_x/K_p without -omega/2 subtraction:
     C_final = np.asarray(ket_bond.psi) * np.exp(1j * 0.5 * omega_ph * T_orb)

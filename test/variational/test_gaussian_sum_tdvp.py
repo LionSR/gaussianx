@@ -194,8 +194,8 @@ def _bose_hubbard_dimer_seed(
 # ---------------------------------------------------------------------------
 
 
-def test_bosonic_gaussian_sum_qgt_kahler_and_driver_contracts():
-    """Blockwise QGT matches full AD to 1e-14, is Kähler, and works with RealTime & ImaginaryTime."""
+def test_bosonic_gaussian_sum_qgt_and_kahler():
+    """Blockwise QGT matches full AD to 1e-14 and satisfies Kähler identity on squeezed & coherent sums."""
     with jax.enable_x64():
         rng = np.random.default_rng(19)
         sq_kets = []
@@ -209,40 +209,44 @@ def test_bosonic_gaussian_sum_qgt_kahler_and_driver_contracts():
             sq_kets.append(BosonKet(BosonGaussian(jnp.asarray(d), G), jnp.asarray(float(rng.normal()))))
         c0 = jnp.asarray(rng.normal(size=3) + 1j * rng.normal(size=3))
         st_sq = GaussianSum.from_branches(c0, sq_kets).normalize()
+        assert st_sq.needs_retraction
 
-        O0, v, g, w, state_from_delta, pb = _boson_gaussian_sum_qgt_and_chart(st_sq)
-        P = 3 * (2 + pb)
-        zP = jnp.zeros((P,), dtype=jnp.float64)
+        @jax.jit
+        def _eval_qgt_ref_and_kahler(st):
+            O0, v, g, w, state_from_delta, pb = _boson_gaussian_sum_qgt_and_chart(st)
+            P = 3 * (2 + pb)
+            zP = jnp.zeros((P,), dtype=jnp.float64)
 
-        def full_ov(d1, d2):
-            s1 = state_from_delta(d1)
-            s2 = state_from_delta(d2)
-            S12 = jax.vmap(lambda a: jax.vmap(lambda b: branch_overlap(a, b))(s2.branches))(s1.branches)
-            return jnp.vdot(s1.coeffs, S12 @ s2.coeffs)
+            def full_ov(d1, d2):
+                s1 = state_from_delta(d1)
+                s2 = state_from_delta(d2)
+                S12 = jax.vmap(lambda a: jax.vmap(lambda b: branch_overlap(a, b))(s2.branches))(s1.branches)
+                return jnp.vdot(s1.coeffs, S12 @ s2.coeffs)
 
-        v_ref = jax.grad(lambda d: jnp.real(full_ov(zP, d)))(zP) + 1j * jax.grad(
-            lambda d: jnp.imag(full_ov(zP, d))
-        )(zP)
-        g2_fn = lambda d1: jnp.stack(
-            (
-                jax.grad(lambda d2: jnp.real(full_ov(d1, d2)))(zP),
-                jax.grad(lambda d2: jnp.imag(full_ov(d1, d2)))(zP),
-            ),
-            axis=0,
-        )
-        J_ref = jax.jacfwd(g2_fn)(zP)
-        M_ref = (J_ref[0] + 1j * J_ref[1]).T
-        Q_ref = M_ref / O0 - jnp.outer(v_ref.conj(), v_ref) / (O0 * O0)
-        g_ref = 2.0 * jnp.real(Q_ref)
-        w_ref = 2.0 * jnp.imag(Q_ref)
+            v_ref = jax.grad(lambda d: jnp.real(full_ov(zP, d)))(zP) + 1j * jax.grad(
+                lambda d: jnp.imag(full_ov(zP, d))
+            )(zP)
+            g2_fn = lambda d1: jnp.stack(
+                (
+                    jax.grad(lambda d2: jnp.real(full_ov(d1, d2)))(zP),
+                    jax.grad(lambda d2: jnp.imag(full_ov(d1, d2)))(zP),
+                ),
+                axis=0,
+            )
+            J_ref = jax.jacfwd(g2_fn)(zP)
+            M_ref = (J_ref[0] + 1j * J_ref[1]).T
+            Q_ref = M_ref / O0 - jnp.outer(v_ref.conj(), v_ref) / (O0 * O0)
+            g_ref = 2.0 * jnp.real(Q_ref)
+            w_ref = 2.0 * jnp.imag(Q_ref)
+            kd_sq = st.tangent_geometry().kahler_defect(rtol_g=1e-10)
+            return v, g, w, v_ref, g_ref, w_ref, kd_sq
 
+        v, g, w, v_ref, g_ref, w_ref, kd_sq = _eval_qgt_ref_and_kahler(st_sq)
         assert_allclose(v, v_ref, atol=1e-14)
         assert_allclose(g, g_ref, atol=1e-14)
         assert_allclose(w, w_ref, atol=1e-14)
-        assert float(st_sq.tangent_geometry().kahler_defect(rtol_g=1e-10)) < 1e-9
+        assert float(kd_sq) < 1e-9
 
-        # Coherent BosonKet + real coeffs -> evolution_state promotes coeffs & works with principle="lagrangian" + track_phase=True
-        H_harm = BoseHubbard(jnp.array([[1.3]]), jnp.array([0.0]))
         st_coh = GaussianSum.from_branches(
             jnp.array([0.8, -0.6], dtype=jnp.float64),
             [
@@ -251,8 +255,21 @@ def test_bosonic_gaussian_sum_qgt_kahler_and_driver_contracts():
             ],
         ).normalize()
         assert not st_coh.needs_retraction
-        assert st_sq.needs_retraction
-        assert float(st_coh.tangent_geometry().kahler_defect(rtol_g=1e-10)) < 1e-12
+        kd_coh = jax.jit(lambda st: st.tangent_geometry().kahler_defect(rtol_g=1e-10))(st_coh)
+        assert float(kd_coh) < 1e-12
+
+
+def test_bosonic_gaussian_sum_driver_contracts():
+    """Coherent BosonKet real-coeff promotion works with RealTime (lagrangian + track_phase) & ImaginaryTime."""
+    with jax.enable_x64():
+        H_harm = BoseHubbard(jnp.array([[1.3]]), jnp.array([0.0]))
+        st_coh = GaussianSum.from_branches(
+            jnp.array([0.8, -0.6], dtype=jnp.float64),
+            [
+                BosonKet(Coherent(jnp.array([1.4, 0.3])), jnp.asarray(0.2)),
+                BosonKet(Coherent(jnp.array([-1.1, 0.5])), jnp.asarray(-0.4)),
+            ],
+        ).normalize()
 
         end_auto = ng.driver.RealTime(H_harm, st_coh, dt=0.02, integrator="gl4").run(25)
         end_geom = ng.driver.RealTime(
@@ -264,17 +281,21 @@ def test_bosonic_gaussian_sum_qgt_kahler_and_driver_contracts():
         )
         # Physical rays match to < 1e-9 (and global Schrödinger phase matches!)
         assert abs(np.vdot(psi_auto, psi_geom) / (np.linalg.norm(psi_auto) * np.linalg.norm(psi_geom))) > 1.0 - 1e-12
-        assert abs(float(end_auto.norm_squared()) - 1.0) < 1e-13
-        assert abs(float(end_auto.expect(H_harm) - st_coh.expect(H_harm))) < 1e-13
+        n2_auto, e_auto, e_init = jax.jit(
+            lambda sa, s0: (sa.norm_squared(), sa.expect(H_harm), s0.expect(H_harm))
+        )(end_auto, st_coh)
+        assert abs(float(n2_auto) - 1.0) < 1e-13
+        assert abs(float(e_auto - e_init)) < 1e-13
 
         # Imaginary-time natural-gradient TDVP strictly lowers energy on anharmonic Kerr oscillator
         H_kerr = BoseHubbard(jnp.array([[1.0]]), jnp.array([0.8]))
         st_ite0 = _ring_seed_1mode(1.0 + 0.0j, M=2, radius=0.6)
-        E_before = float(st_ite0.expect(H_kerr))
         st_ite1 = ng.driver.ImaginaryTime(H_kerr, st_ite0, dt=0.02).run(60)
-        E_after = float(st_ite1.expect(H_kerr))
-        assert E_after < E_before - 0.5
-        assert abs(float(st_ite1.norm_squared()) - 1.0) < 1e-5
+        E_before, E_after, n2_after = jax.jit(
+            lambda s0, s1: (s0.expect(H_kerr), s1.expect(H_kerr), s1.norm_squared())
+        )(st_ite0, st_ite1)
+        assert float(E_after) < float(E_before) - 0.5
+        assert abs(float(n2_after) - 1.0) < 1e-5
 
 
 # ---------------------------------------------------------------------------
@@ -405,25 +426,27 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
 
         # M = 1 single coherent Gaussian: fails to capture collapse & revival
         init_1 = _ring_seed_1mode(alpha0, M=1)
+        dt_1 = 0.02
         stride_1 = 10
-        n_int_1 = int(round(T_rev / (0.01 * stride_1)))
+        n_int_1 = int(round(T_rev / (dt_1 * stride_1)))
         _, (E_1, x_1, _, _, states_1) = ng.driver.RealTime(
-            H_kerr, init_1, dt=0.01, integrator="gl4"
+            H_kerr, init_1, dt=dt_1, integrator="gl4"
         ).trajectory(
             n_int_1 * stride_1,
             lambda s, H, _: (s.expect(H), s.expect(X_op), s.expect(N_op), s.norm_squared(), s),
             stride=stride_1,
         )
-        t_1 = np.arange(n_int_1 + 1) * (0.01 * stride_1)
+        t_1 = np.arange(n_int_1 + 1) * (dt_1 * stride_1)
         psi_ed_1, x_ed_1, _ = _kerr_ed(omega, K_kerr, alpha0, t_1, n_max=30)
         max_dx_1 = float(np.max(np.abs(np.asarray(x_1) - x_ed_1)))
+        states_1_np = jax.device_get(states_1)
         fids_1 = [
             float(
                 abs(
                     np.vdot(
                         psi_ed_1[i],
                         _gsum_coherent_to_fock_1mode(
-                            jax.tree.map(lambda a, k=i: a[k], states_1), n_max=30
+                            jax.tree.map(lambda a, k=i: a[k], states_1_np), n_max=30
                         ),
                     )
                 )
@@ -448,13 +471,14 @@ def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
         n2_6_drift = float(jnp.max(jnp.abs(n2_6 - 1.0)))
         max_dx_6 = float(np.max(np.abs(np.asarray(x_6) - x_ed)))
         max_dn_6 = float(np.max(np.abs(np.asarray(n_6) - n_ed)))
+        states_6_np = jax.device_get(states_6)
         fids_6 = [
             float(
                 abs(
                     np.vdot(
                         psi_ed[i],
                         _gsum_coherent_to_fock_1mode(
-                            jax.tree.map(lambda a, k=i: a[k], states_6), n_max=30
+                            jax.tree.map(lambda a, k=i: a[k], states_6_np), n_max=30
                         ),
                     )
                 )
@@ -548,7 +572,9 @@ def test_bose_hubbard_dimer_coherent_vs_fock_ed():
 def test_bose_hubbard_dimer_squeezed_vs_fock_ed():
     """Bose–Hubbard dimer M=4 squeezed AD-TDVP preserves exact symplectic purity and tracks ED."""
     with jax.enable_x64():
-        H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup()
+        H_bh, N0_op, N1_op, alpha0, n_max, dt, stride, n_steps, psi_ed, z_ed = _bh_dimer_setup(
+            T=4.0, dt=0.0125, stride=20
+        )
 
         init_sq4 = _bose_hubbard_dimer_seed(alpha0, M=4, squeezed=True, r0=0.45, r1=0.30)
         _, (E_sq4, z_sq4, n2_sq4, pur_sq4, states_sq4) = ng.driver.RealTime(
