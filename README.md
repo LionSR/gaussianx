@@ -2,7 +2,7 @@
 
 **VarGaussX** is a JAX library for deterministic Gaussian and non-Gaussian variational methods in quantum many-body physics.
 
-[Quickstart](docs/user_guide/quickstart.md) · [Architecture](docs/user_guide/architecture.md) · [Writing a New Model](docs/user_guide/new_model.md) · [Notation](NOTATION.md) · [Benchmarks](benchmarks/README.md) · [Examples](examples/README.md) · [Documentation](docs/README.md) · [Contributor & Agent Guide](AGENTS.md)
+[Quickstart](docs/user_guide/quickstart.md) · [Architecture](docs/user_guide/architecture.md) · [Writing a New Model](docs/user_guide/new_model.md) · [LCGS](docs/user_guide/lcgs.md) · [NGSMPS](docs/user_guide/ngsmps.md) · [Experiments](docs/user_guide/experiments.md) · [Notation](NOTATION.md) · [Benchmarks](benchmarks/README.md) · [Examples](examples/README.md) · [Documentation](docs/README.md) · [Contributor & Agent Guide](AGENTS.md)
 
 ## Variational formulation
 
@@ -116,7 +116,7 @@ with jax.enable_x64():
     )
 ```
 
-For custom Hamiltonians, non-Kähler manifolds (`tangent_geometry()`), conserved-quantity projection, Berry phases, and Equinox checkpointing, see [Quickstart](docs/user_guide/quickstart.md) and [Writing a New Model](docs/user_guide/new_model.md).
+For custom Hamiltonians, non-Kähler manifolds (`tangent_geometry()`), conserved-quantity projection, Berry phases, Gaussian superpositions, Non-Gaussian MPS, and content-addressed sweeps, see [Quickstart](docs/user_guide/quickstart.md), [Writing a New Model](docs/user_guide/new_model.md), [Gaussian Superpositions (LCGS)](docs/user_guide/lcgs.md), [Non-Gaussian MPS (`[tn]`)](docs/user_guide/ngsmps.md), and [Reproducible Experiments](docs/user_guide/experiments.md).
 
 ## Package map
 

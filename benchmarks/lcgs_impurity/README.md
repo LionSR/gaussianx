@@ -10,7 +10,7 @@ Files in this directory:
 
 - [run_boutin_bauer.py](run_boutin_bauer.py): typed `vargaussx.experiment` driver (`Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
 - [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf): 2×2 summary figure generated with `vargaussx.plotting.style()` and `savepdf()`.
-- [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv), [hpc_summary.csv](hpc_summary.csv): summary tables exported from the quick CPU suite and large-bath GPU (`L = 60` SIAM, `2L = 60` 2CK) runs.
+- [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv), [hpc_summary.csv](hpc_summary.csv): summary tables exported from the quick CPU suite and large-bath GPU (`L = 60, 100` SIAM, `2L = 60, 100` 2CK) runs.
 
 ## Reproduction
 
@@ -100,3 +100,35 @@ Direct validation against exact diagonalization in the $(3_\downarrow, 3_\uparro
 | 2CK ($2L=6$) | 8 | $-3.40267793$ | $6.05\times 10^{-5}$ | $4.35\times 10^{-4}$ |
 | 2CK ($2L=6$) | 12 | $-3.40271201$ | $2.64\times 10^{-5}$ | $6.92\times 10^{-5}$ |
 | 2CK ($2L=6$) | 16 | $-3.40273293$ | $5.49\times 10^{-6}$ | $3.54\times 10^{-5}$ |
+
+## 4. Large-Bath GPU Scaling ($L = 60, 100$ SIAM and $2L = 60, 100$ 2CK, [hpc_summary.csv](hpc_summary.csv))
+
+GPU runs extend the Boutin–Bauer `GaussianSum[SpinSlater]` solver to $L = 60$ and $L = 100$ sites in the SIAM and to $2L = 60$ and $2L = 100$ sites in the symmetric 2CK model (21 points in [hpc_summary.csv](hpc_summary.csv)). During staged SIAM rank expansion ($M = 1 \to 4 \to 8 \to 16$), restricting orthogonal branch perturbations to an impurity-localized window of $\min(L, 16)$ sites keeps bath orbitals near the far boundary unchanged, which prevents branch-overlap collapse at $L = 100$.
+
+### SIAM GPU Convergence ($U = t = 1$)
+
+| $L$ | $U/\Gamma$ | $M$ | $E_{\mathrm{total}}$ | $\delta_H^2$ | $\Sigma(L-1)$ | $S_{\mathrm{imp}}(l=1)$ (nats) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 60 | 5 | 1 | $-75.0864649$ | $1.76\times 10^{-2}$ | $5.04\times 10^{-1}$ | — |
+| 60 | 5 | 4 | $-75.1279789$ | $1.09\times 10^{-3}$ | $4.86\times 10^{-4}$ | — |
+| 60 | 5 | 8 | $-75.1287593$ | $1.52\times 10^{-4}$ | $2.25\times 10^{-5}$ | — |
+| 60 | 5 | 16 | $-75.1288824$ | $4.81\times 10^{-5}$ | $7.90\times 10^{-6}$ | $0.4611$ |
+| 60 | 10 | 1 | $-74.9769254$ | $3.61\times 10^{-3}$ | $6.26\times 10^{-1}$ | — |
+| 60 | 10 | 4 | $-74.9975142$ | $7.89\times 10^{-4}$ | $7.81\times 10^{-4}$ | — |
+| 60 | 10 | 8 | $-74.9982543$ | $1.42\times 10^{-4}$ | $2.52\times 10^{-5}$ | — |
+| 60 | 10 | 16 | $-74.9983519$ | $3.70\times 10^{-5}$ | $9.10\times 10^{-6}$ | $0.6301$ |
+| 100 | 5 | 1 | $-126.0171712$ | $1.59\times 10^{-2}$ | $5.31\times 10^{-1}$ | — |
+| 100 | 5 | 4 | $-126.0561529$ | $2.52\times 10^{-4}$ | $8.01\times 10^{-5}$ | — |
+| 100 | 5 | 8 | $-126.0563692$ | $1.00\times 10^{-4}$ | $2.23\times 10^{-5}$ | — |
+
+### Symmetric 2CK GPU Scaling ($t = 0.5$, $M = 24$)
+
+Across $2L = 60$ and $2L = 100$ sites, the uniform spin–spin correlator $K_U(r = 3)$ changes sign between $g = 0.50$ and $g = 0.70$, locating the intermediate-coupling non-Fermi-liquid fixed point near $g^* \approx 0.70$ independent of bath size:
+
+| $g = J/(4t)$ | $E_{\mathrm{total}}$ ($2L = 60$) | $K_U(r=3)$ ($2L = 60$) | $E_{\mathrm{total}}$ ($2L = 100$) | $K_U(r=3)$ ($2L = 100$) |
+|---:|---:|---:|---:|---:|
+| 0.25 | $-37.335247$ | $+0.0305$ | $-62.795832$ | $+0.0288$ |
+| 0.50 | $-37.665494$ | $+0.0097$ | $-63.124477$ | $+0.0096$ |
+| 0.70 | $-37.978437$ | $-0.0024$ | $-63.437098$ | $-0.0023$ |
+| 1.00 | $-38.485008$ | $-0.0131$ | $-63.943371$ | $-0.0128$ |
+| 1.50 | $-39.373986$ | $-0.0217$ | $-64.832351$ | $-0.0212$ |

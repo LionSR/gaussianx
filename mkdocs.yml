@@ -80,7 +80,8 @@ nav:
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.md
       - Gaussian Superpositions (LCGS): user_guide/lcgs.md
-      - Experiments & Sweeps: user_guide/experiments.md
+      - Non-Gaussian MPS ([tn]): user_guide/ngsmps.md
+      - Reproducible Experiments: user_guide/experiments.md
   - Notation: notation.md
   - Benchmarks:
       - Overview: benchmarks/index.md
