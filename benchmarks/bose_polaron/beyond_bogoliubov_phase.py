@@ -1,23 +1,44 @@
-"""Reproduce 2306.09075 Figs. 9–12: Beyond-Bogoliubov analytical Landau phase diagram."""
+"""Reproduce arXiv:2306.09075 Figs. 9–12: Beyond-Bogoliubov analytical Landau phase diagram.
+
+Saves cached NPZ (`fig_2306_9_12_landau.npz`) and CSV (`fig4_beyond_bogoliubov.csv`),
+and renders strict 1-to-1 standalone PDFs matching the published subplot layouts:
+  - fig_2306_9_landau_noU.pdf
+  - fig_2306_10_landau_U.pdf
+  - fig_2306_11_phasediag.pdf
+  - fig_2306_12_massdiag.pdf
+
+Pass `--plot-only` to re-render all four PDFs instantly from the cached NPZ.
+"""
+
+from __future__ import annotations
 
 import csv
 from pathlib import Path
+import sys
 import time
 
 import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm
-from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
+from matplotlib.colors import BoundaryNorm, LogNorm
+from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
+CACHE_NPZ = OUT / "fig_2306_9_12_landau.npz"
 
 
-def main() -> None:
+def _box_spines(ax) -> None:
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(True)
+        ax.spines[sp].set_color("#202C35")
+        ax.spines[sp].set_linewidth(0.75)
+
+
+def compute_all() -> dict[str, np.ndarray]:
     t0 = time.perf_counter()
     rows = []
 
@@ -30,21 +51,21 @@ def main() -> None:
         n0_9 = 1.25e-5
         mod0 = bp.LandauBosePolaron.create(M_over_m_lics, aB_over_LU=0.0, L_U=2.0, sigma_g=1.0)
         scale_9 = float(mod0.mu_r) * (n0_9 ** (-2.0 / 3.0))
-        x_9 = np.linspace(0.0, 0.85, 341)
-        a_list_9 = [-6.0, -7.0, -8.0, -9.0, -10.0]
-        fig9_curves = {}
-        for aeff in a_list_9:
-            E_coh = np.asarray(mod0.energy_coherent(jnp.asarray(x_9), aeff, n0_9)) * scale_9
-            E_g = np.asarray(mod0.energy_zero_repulsion(jnp.asarray(x_9), aeff, n0_9)) * scale_9
-            fig9_curves[aeff] = (E_coh, E_g)
-            for xi, ec, eg in zip(x_9[::10], E_coh[::10], E_g[::10]):
+        x_9 = np.linspace(0.0, 1.0, 401)
+        a_list_9 = np.array([-6.0, -7.0, -8.0, -9.0, -10.0], dtype=np.float64)
+        E_coh_9 = np.zeros((a_list_9.size, x_9.size), dtype=np.float64)
+        E_g_9 = np.zeros((a_list_9.size, x_9.size), dtype=np.float64)
+        for idx, aeff in enumerate(a_list_9):
+            E_coh_9[idx] = np.asarray(mod0.energy_coherent(jnp.asarray(x_9), float(aeff), n0_9)) * scale_9
+            E_g_9[idx] = np.asarray(mod0.energy_zero_repulsion(jnp.asarray(x_9), float(aeff), n0_9)) * scale_9
+            for xi, ec, eg in zip(x_9[::10], E_coh_9[idx, ::10], E_g_9[idx, ::10]):
                 rows.append(
                     {
                         "panel": "fig9_U0_landscape",
                         "M_over_m": M_over_m_lics,
                         "aB_over_LU": 0.0,
-                        "a_eff": aeff,
-                        "inv_a_eff": 1.0 / aeff,
+                        "a_eff": float(aeff),
+                        "inv_a_eff": 1.0 / float(aeff),
                         "phi_norm": float(xi),
                         "E_scaled": float(eg),
                         "E_aux": float(ec),
@@ -57,33 +78,31 @@ def main() -> None:
         # ------------------------------------------------------------------
         n0_10 = 1.25e-5
         LU_10 = 4.5
-        a_list_10 = np.linspace(-8.0, -15.5, 16)
-        ab_list_10 = [
-            (0.7, r"1st-order ($a_B/L_U=0.7$)", 3.2),
-            (0.9, r"critical ($a_B/L_U=0.9$)", 2.3),
-            (1.1, r"crossover ($a_B/L_U=1.1$)", 1.5),
-        ]
-        fig10_data = {}
-        for ab_val, title, xmax in ab_list_10:
-            mod = bp.LandauBosePolaron.create(M_over_m_lics, aB_over_LU=ab_val, L_U=LU_10, sigma_g=1.0)
+        a_list_10 = np.linspace(-17.0, -8.0, 19)  # 0.5 spacing matching published colorbar [-17, -8]
+        ab_vals_10 = np.array([0.7, 0.9, 1.1], dtype=np.float64)
+        xmax_10 = np.array([3.5, 2.5, 1.5], dtype=np.float64)
+        xs_10 = np.zeros((3, 451), dtype=np.float64)
+        E_10 = np.full((3, a_list_10.size, 451), np.nan, dtype=np.float64)
+        for p_idx, (ab_val, xm) in enumerate(zip(ab_vals_10, xmax_10)):
+            mod = bp.LandauBosePolaron.create(M_over_m_lics, aB_over_LU=float(ab_val), L_U=LU_10, sigma_g=1.0)
             a_m = float(mod.a_eff_minus)
-            xs = np.linspace(0.0, xmax, 401)
-            curves = []
-            for aeff in a_list_10:
+            xs = np.linspace(0.0, float(xm), 451)
+            xs_10[p_idx] = xs
+            n_plotted = 0
+            for k_idx, aeff in enumerate(a_list_10):
                 if np.isfinite(a_m) and a_m < 0.0 and aeff <= a_m + 0.05:
                     continue
-                E_val = np.asarray(mod.energy(jnp.asarray(xs), float(aeff), n0_10)) * scale_9
-                curves.append((float(aeff), E_val))
-            fig10_data[ab_val] = (title, xmax, xs, curves, a_m)
-            print(f"  Fig. 10 a_B/L_U={ab_val}: a_eff,-(U) = {a_m:.3f}, plotted {len(curves)} curves")
+                E_10[p_idx, k_idx] = np.asarray(mod.energy(jnp.asarray(xs), float(aeff), n0_10)) * scale_9
+                n_plotted += 1
+            print(f"  Fig. 10 a_B/L_U={ab_val}: a_eff,-(U) = {a_m:.3f}, plotted {n_plotted} curves")
 
         # ------------------------------------------------------------------
         # 3. Fig. 11: (a_B/L_U, sqrt(sigma_g)/a_eff) phase diagram (n0 = 2.5e-5, LU = 2.0)
         # ------------------------------------------------------------------
         n0_11 = 2.5e-5
         LU_11 = 2.0
-        ab_grid_11 = np.linspace(0.02, 1.50, 95)
-        inva_grid_11 = np.linspace(-0.22, -0.05, 110)
+        ab_grid_11 = np.linspace(0.02, 1.50, 110)
+        inva_grid_11 = np.linspace(-0.22, -0.05, 130)
         E_map_11 = np.full((inva_grid_11.size, ab_grid_11.size), np.nan, dtype=np.float64)
         inv_a_1st = np.full(ab_grid_11.size, np.nan, dtype=np.float64)
         inv_a_inst = np.full(ab_grid_11.size, np.nan, dtype=np.float64)
@@ -91,7 +110,7 @@ def main() -> None:
 
         for j, ab_val in enumerate(ab_grid_11):
             mod = bp.LandauBosePolaron.create(M_over_m_lics, aB_over_LU=float(ab_val), L_U=LU_11, sigma_g=1.0)
-            b = mod.phase_boundaries(n0_11, inv_a_min=-0.22, inv_a_max=-0.05, n_scan=90)
+            b = mod.phase_boundaries(n0_11, inv_a_min=-0.22, inv_a_max=-0.05, n_scan=100)
             inv_a_minus_11[j] = b["inv_a_minus"]
             if b["has_first_order"]:
                 inv_a_1st[j] = b["inv_a_first_order"]
@@ -101,12 +120,8 @@ def main() -> None:
                 info = mod.analyze_landscape(1.0 / float(inva), n0_11, phi_norm_max=7.0, n_grid=800)
                 if not info["valid"]:
                     continue
-                # In Fig. 11, polaron energy is shown until the instability line (metastable polaron), then cluster energy below!
-                if info["is_double_well"]:
-                    E_show = info["E_polaron"]
-                else:
-                    E_show = info["E_ground"]
-                E_map_11[i, j] = abs(E_show) * M_val  # in units of M^{-1} sigma_g^{-1}
+                E_show = info["E_polaron"] if info["is_double_well"] else info["E_ground"]
+                E_map_11[i, j] = abs(E_show) * M_val  # units of M^{-1} sigma_g^{-1}
 
             rows.append(
                 {
@@ -133,14 +148,14 @@ def main() -> None:
         # ------------------------------------------------------------------
         n0_12 = 1.25e-5
         LU_12 = 2.0
-        mass_grid = np.geomspace(0.016, 1.8, 44)
-        ab_grid_12 = np.linspace(0.04, 1.70, 64)
+        mass_grid = np.geomspace(0.016, 1.9, 52)
+        ab_grid_12 = np.linspace(0.04, 1.70, 72)
         inva_c_map = np.full((mass_grid.size, ab_grid_12.size), np.nan, dtype=np.float64)
         ab_crit_boundary = np.zeros(mass_grid.size, dtype=np.float64)
 
         for i, mass_r in enumerate(mass_grid):
             cp_m = bp.LandauBosePolaron.critical_point(
-                float(mass_r), n0_12, L_U=LU_12, sigma_g=1.0, aB_lo=0.01, aB_hi=1.6, tol=5e-3
+                float(mass_r), n0_12, L_U=LU_12, sigma_g=1.0, aB_lo=0.01, aB_hi=1.6, tol=4e-3
             )
             ab_crit_boundary[i] = cp_m["aB_over_LU_crit"]
             rows.append(
@@ -160,7 +175,7 @@ def main() -> None:
                 if ab_val > ab_crit_boundary[i]:
                     continue
                 mod = bp.LandauBosePolaron.create(float(mass_r), aB_over_LU=float(ab_val), L_U=LU_12, sigma_g=1.0)
-                b = mod.phase_boundaries(n0_12, inv_a_min=-0.22, inv_a_max=-0.01, n_scan=75)
+                b = mod.phase_boundaries(n0_12, inv_a_min=-0.22, inv_a_max=-0.01, n_scan=80)
                 if b["has_first_order"]:
                     inva_c_map[i, j] = b["inv_a_instability"]
 
@@ -169,117 +184,224 @@ def main() -> None:
             idx = int(np.argmin(np.abs(mass_grid - target_m)))
             print(f"  M/m = {mass_grid[idx]:.4f}: (a_B/L_U)_crit = {ab_crit_boundary[idx]:.4f}")
 
-        with open(OUT / "fig4_beyond_bogoliubov.csv", "w", newline="") as fh:
-            writer = csv.DictWriter(
-                fh,
-                fieldnames=[
-                    "panel",
-                    "M_over_m",
-                    "aB_over_LU",
-                    "a_eff",
-                    "inv_a_eff",
-                    "phi_norm",
-                    "E_scaled",
-                    "E_aux",
-                    "aux_flag",
-                ],
-            )
-            writer.writeheader()
-            writer.writerows(rows)
+    with open(OUT / "fig4_beyond_bogoliubov.csv", "w", newline="") as fh:
+        writer = csv.DictWriter(
+            fh,
+            fieldnames=[
+                "panel",
+                "M_over_m",
+                "aB_over_LU",
+                "a_eff",
+                "inv_a_eff",
+                "phi_norm",
+                "E_scaled",
+                "E_aux",
+                "aux_flag",
+            ],
+        )
+        writer.writeheader()
+        writer.writerows(rows)
 
-    # ----------------------------------------------------------------------
-    # 5. Render 2x2 publication figure (with nested 1x3 in panel (b))
-    # ----------------------------------------------------------------------
+    data = {
+        "x_9": x_9,
+        "a_list_9": a_list_9,
+        "E_coh_9": E_coh_9,
+        "E_g_9": E_g_9,
+        "a_list_10": a_list_10,
+        "ab_vals_10": ab_vals_10,
+        "xmax_10": xmax_10,
+        "xs_10": xs_10,
+        "E_10": E_10,
+        "ab_grid_11": ab_grid_11,
+        "inva_grid_11": inva_grid_11,
+        "E_map_11": E_map_11,
+        "inv_a_1st": inv_a_1st,
+        "inv_a_inst": inv_a_inst,
+        "inv_a_minus_11": inv_a_minus_11,
+        "cp_11_aB": np.array(cp_11["aB_over_LU_crit"]),
+        "cp_11_inva": np.array(cp_11["inv_a_crit"]),
+        "mass_grid": mass_grid,
+        "ab_grid_12": ab_grid_12,
+        "inva_c_map": inva_c_map,
+        "ab_crit_boundary": ab_crit_boundary,
+    }
+    np.savez(CACHE_NPZ, **data)
+    print(f"Computed and cached {CACHE_NPZ.name} in {time.perf_counter() - t0:.2f} s.")
+    return data
+
+
+def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
+    """Render strict 1-to-1 standalone PDFs for arXiv:2306.09075 Figs. 9, 10, 11, and 12."""
     with plotting.style():
-        fig = plt.figure(figsize=(10.2, 7.6))
-        gs = GridSpec(2, 2, figure=fig, wspace=0.28, hspace=0.32)
+        # ------------------------------------------------------------------
+        # 2306.09075 Fig. 9: U = 0 Landau landscape (single panel)
+        # ------------------------------------------------------------------
+        x_9 = data["x_9"]
+        a_list_9 = data["a_list_9"]
+        E_coh_9 = data["E_coh_9"]
+        E_g_9 = data["E_g_9"]
+        fig9, ax9 = plt.subplots(figsize=(5.9, 3.45))
+        _box_spines(ax9)
+        cmap_9 = plt.cm.cool(np.linspace(0.05, 0.92, a_list_9.size))
+        for idx, (col, aeff) in enumerate(zip(cmap_9, a_list_9)):
+            ax9.plot(x_9, E_coh_9[idx], color=col, ls="--", lw=1.25)
+            ax9.plot(x_9, E_g_9[idx], color=col, ls="-", lw=1.75, label=rf"${int(aeff)}$")
+        ax9.set_xlim(0.0, 1.0)
+        ax9.set_ylim(-3.0, 3.0)
+        ax9.set_xlabel(r"$\phi\sqrt{S_0}$", fontsize=10)
+        ax9.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$", fontsize=10)
+        ax9.legend(
+            title=r"$a_{\mathrm{eff}}\sigma_g^{-1/2}=$",
+            title_fontsize=9.2,
+            loc="upper right",
+            fontsize=9.0,
+            frameon=False,
+        )
+        plotting.savepdf(fig9, OUT / "fig_2306_9_landau_noU.pdf")
+        plt.close(fig9)
 
-        # Panel (a): Fig. 9 U=0 Landau landscape
-        ax_a = fig.add_subplot(gs[0, 0])
-        cmap_9 = plt.cm.cool(np.linspace(0.05, 0.95, len(a_list_9)))
-        for col, aeff in zip(cmap_9, a_list_9):
-            E_coh, E_g = fig9_curves[aeff]
-            ax_a.plot(x_9, E_coh, color=col, ls="--", lw=1.0, alpha=0.8)
-            ax_a.plot(x_9, E_g, color=col, ls="-", lw=1.4, label=rf"$a_{{\mathrm{{eff}}}}\sigma_g^{{-1/2}} = {int(aeff)}$")
-        ax_a.set_xlim(0.0, 0.85)
-        ax_a.set_ylim(-3.0, 3.0)
-        ax_a.set_xlabel(r"$\phi \sqrt{S_0}$")
-        ax_a.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$")
-        ax_a.set_title(r"(a) $U = 0$ Landau landscape (2306 Fig. 9)")
-        ax_a.legend(loc="upper right", fontsize=7.2)
-
-        # Panel (b): Fig. 10 nested 1x3 repulsion-stabilized landscapes with clean header & colorbar
-        gs_b_outer = GridSpecFromSubplotSpec(2, 1, subplot_spec=gs[0, 1], height_ratios=[0.10, 0.90], hspace=0.42)
-        ax_cb10 = fig.add_subplot(gs_b_outer[0, 0])
-        gs_b = GridSpecFromSubplotSpec(1, 3, subplot_spec=gs_b_outer[1, 0], wspace=0.14)
-        cmap_10 = plt.cm.cool_r
-        norm_10 = plt.Normalize(vmin=-15.5, vmax=-8.0)
+        # ------------------------------------------------------------------
+        # 2306.09075 Fig. 10: Finite-U Landau landscapes (1x3 + top colorbar)
+        # ------------------------------------------------------------------
+        a_list_10 = data["a_list_10"]
+        xmax_10 = data["xmax_10"]
+        xs_10 = data["xs_10"]
+        E_10 = data["E_10"]
+        fig10 = plt.figure(figsize=(8.6, 3.8), constrained_layout=False)
+        gs10 = GridSpec(2, 3, figure=fig10, height_ratios=[0.11, 1.0], hspace=0.38, wspace=0.18, left=0.08, right=0.98, top=0.88, bottom=0.15)
+        cax10 = fig10.add_subplot(gs10[0, :])
+        # Build discrete cyan -> blue -> purple -> magenta -> crimson palette matching published Fig. 10
+        cmap_10 = plt.cm.turbo_r
+        # Use a clean perceptual cool-to-crimson map: cyan (-8) -> blue (-11) -> magenta (-14) -> crimson (-17)
+        from matplotlib.colors import LinearSegmentedColormap
+        cmap_10 = LinearSegmentedColormap.from_list(
+            "landau10",
+            ["#C62828", "#C2185B", "#AB19B5", "#512DA8", "#1E40AF", "#0284C7", "#14B8A6"],
+            N=256,
+        )
+        bounds = np.linspace(-17.0, -8.0, 19)
+        norm_10 = BoundaryNorm(bounds, cmap_10.N)
         sm_10 = plt.cm.ScalarMappable(cmap=cmap_10, norm=norm_10)
         sm_10.set_array([])
-        cb_10 = fig.colorbar(sm_10, cax=ax_cb10, orientation="horizontal")
-        cb_10.ax.xaxis.set_ticks_position("bottom")
-        cb_10.set_ticks([-15, -13, -11, -9])
-        cb_10.ax.tick_params(labelsize=7.2, pad=1)
-        ax_cb10.set_title(r"(b) Finite-repulsion Landau landscapes ($L_U = 4.5\sqrt{\sigma_g}$, color: $a_{\mathrm{eff}}\sigma_g^{-1/2}$)", fontsize=9.2, loc="left", pad=4)
+        cb10 = fig10.colorbar(sm_10, cax=cax10, orientation="horizontal", ticks=np.arange(-17, -7, 1))
+        cb10.ax.xaxis.set_ticks_position("top")
+        cb10.ax.xaxis.set_label_position("top")
+        cb10.set_label(r"$a_{\mathrm{eff}}\sigma_g^{-1/2}$", fontsize=10, labelpad=5)
+        cb10.ax.tick_params(labelsize=8.5, length=3.5)
 
-        sub_titles = [r"$a_B/L_U=0.7$ (1st-order)", r"$a_B/L_U=0.9$ (critical)", r"$a_B/L_U=1.1$ (crossover)"]
-        for idx_p, ((ab_val, _, xmax), stitle) in enumerate(zip(ab_list_10, sub_titles)):
-            ax_p = fig.add_subplot(gs_b[0, idx_p])
-            _, _, xs, curves, _ = fig10_data[ab_val]
-            for aeff, Eval in curves:
-                ax_p.plot(xs, Eval, color=cmap_10(norm_10(aeff)), lw=0.95)
-            ax_p.set_xlim(0.0, xmax)
-            ax_p.set_ylim(-5.2, 3.2)
-            ax_p.set_xlabel(r"$\phi\sqrt{S_0}$", fontsize=8)
-            ax_p.set_title(stitle, fontsize=7.4, loc="left", pad=3)
-            if idx_p == 0:
-                ax_p.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$", fontsize=8.5)
+        titles_10 = ["1st order transition", "critical point", "crossover"]
+        pan_10 = ["a)", "b)", "c)"]
+        axes10 = []
+        for p_idx in range(3):
+            ax = fig10.add_subplot(gs10[1, p_idx], sharey=axes10[0] if axes10 else None)
+            axes10.append(ax)
+            _box_spines(ax)
+            xs = xs_10[p_idx]
+            for k_idx, aeff in enumerate(a_list_10):
+                ev = E_10[p_idx, k_idx]
+                if not np.all(np.isfinite(ev)):
+                    continue
+                ax.plot(xs, ev, color=cmap_10((float(aeff) + 17.0) / 9.0), lw=1.15)
+            ax.set_xlim(0.0, float(xmax_10[p_idx]))
+            ax.set_ylim(-5.5, 3.5)
+            ax.set_xlabel(r"$\phi\sqrt{S_0}$", fontsize=10)
+            ax.set_title(titles_10[p_idx], fontsize=10, loc="center", pad=5)
+            ax.text(0.05, 0.94, pan_10[p_idx], transform=ax.transAxes, ha="left", va="top", fontsize=9.8)
+            if p_idx == 0:
+                ax.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$", fontsize=10)
             else:
-                plt.setp(ax_p.get_yticklabels(), visible=False)
+                plt.setp(ax.get_yticklabels(), visible=False)
+        plotting.savepdf(fig10, OUT / "fig_2306_10_landau_U.pdf")
+        plt.close(fig10)
 
-        # Panel (c): Fig. 11 (a_B/L_U, sqrt(sigma_g)/a_eff) phase diagram
-        ax_c = fig.add_subplot(gs[1, 0])
-        ax_c.set_facecolor("#D6D9DC")
+        # ------------------------------------------------------------------
+        # 2306.09075 Fig. 11: Analytical strong-coupling phase diagram
+        # ------------------------------------------------------------------
+        ab_grid_11 = data["ab_grid_11"]
+        inva_grid_11 = data["inva_grid_11"]
+        E_map_11 = data["E_map_11"]
+        inv_a_1st = data["inv_a_1st"]
+        inv_a_inst = data["inv_a_inst"]
+        cp_aB = float(data["cp_11_aB"])
+        cp_inva = float(data["cp_11_inva"])
+
+        fig11, ax11 = plt.subplots(figsize=(5.7, 3.9))
+        _box_spines(ax11)
+        ax11.set_facecolor("#D3D3D3")
         AB11, IA11 = np.meshgrid(ab_grid_11, inva_grid_11)
         valid_mask = np.isfinite(E_map_11) & (E_map_11 > 0.0)
         E_plot = np.where(valid_mask, np.clip(E_map_11, 2e-4, 2.0), np.nan)
-        pcm = ax_c.pcolormesh(AB11, IA11, E_plot, shading="auto", cmap="viridis", norm=LogNorm(vmin=3e-4, vmax=1.5))
+        pcm11 = ax11.pcolormesh(
+            AB11, IA11, E_plot, shading="auto", cmap="viridis", norm=LogNorm(vmin=3e-4, vmax=1.6), rasterized=True
+        )
+        inv_a_minus_11 = data["inv_a_minus_11"]
+        m_inv = np.isfinite(inv_a_minus_11)
+        if np.any(m_inv):
+            ax11.fill_between(ab_grid_11[m_inv], inv_a_minus_11[m_inv], -0.05, facecolor="#D3D3D3", edgecolor="none", zorder=3)
         fo_mask = np.isfinite(inv_a_inst)
-        ax_c.plot(ab_grid_11[fo_mask], inv_a_1st[fo_mask], color="white", ls=":", lw=1.7, label="1st-order transition")
-        ax_c.plot(ab_grid_11[fo_mask], inv_a_inst[fo_mask], color="#E11D48", ls="-", lw=1.7, label="polaronic instability")
-        ax_c.scatter([cp_11["aB_over_LU_crit"]], [cp_11["inv_a_crit"]], color="white", edgecolor=plotting.INK, marker="s", s=44, zorder=6)
-        ax_c.text(cp_11["aB_over_LU_crit"] + 0.05, cp_11["inv_a_crit"] + 0.006, "crit. point", color="white", fontsize=8)
-        ax_c.text(0.88, -0.185, "polaron", color="white", fontsize=9)
-        ax_c.text(0.22, -0.095, "cluster", color=plotting.INK, fontsize=9)
-        ax_c.set_xlim(0.02, 1.50)
-        ax_c.set_ylim(-0.05, -0.22)  # Inverted y-axis matching 2306 Fig. 11!
-        ax_c.set_xlabel(r"$a_B / L_U$")
-        ax_c.set_ylabel(r"$\sigma_g^{1/2} a_{\mathrm{eff}}^{-1}$")
-        ax_c.set_title(r"(c) Strong-coupling phase diagram (2306 Fig. 11)")
-        cbar_c = fig.colorbar(pcm, ax=ax_c, pad=0.02, aspect=22)
-        cbar_c.set_label(r"$|E|\ (M^{-1}\sigma_g^{-1})$", fontsize=8)
-        ax_c.legend(loc="upper right", fontsize=7.2, labelcolor="white", facecolor="none")
+        ax11.plot(ab_grid_11[fo_mask], inv_a_1st[fo_mask], color="white", ls=":", lw=1.9, zorder=5)
+        ax11.plot(ab_grid_11[fo_mask], inv_a_inst[fo_mask], color="#E11D48", ls="-", lw=2.0, zorder=5)
+        ax11.scatter([cp_aB], [cp_inva], color="white", edgecolor="none", marker="s", s=46, zorder=6)
+        ax11.text(cp_aB + 0.05, cp_inva + 0.008, "crit. point", color="white", fontsize=9.8, zorder=6)
+        ax11.text(0.80, -0.185, "polaron", color="white", fontsize=10.5, zorder=6)
+        ax11.text(0.20, -0.092, "cluster", color="black", fontsize=10.5, zorder=6)
+        ax11.text(0.14, -0.130, "instability", color="#E11D48", fontsize=10.0, rotation=-10, zorder=6)
+        ax11.text(0.19, -0.165, "1st order transition", color="white", fontsize=9.5, rotation=-47, zorder=6)
+        ax11.set_xlim(0.02, 1.50)
+        ax11.set_ylim(-0.05, -0.22)  # Inverted y-axis matching published Fig. 11
+        ax11.set_xlabel(r"$a_B / L_U$", fontsize=10)
+        ax11.set_ylabel(r"$\sigma_g^{1/2} a_{\mathrm{eff}}^{-1}$", fontsize=10)
+        cbar11 = fig11.colorbar(pcm11, ax=ax11, pad=0.03, aspect=22)
+        cbar11.set_label(r"Energy ($M^{-1}\sigma_g^{-1}$)", fontsize=9.5)
+        plotting.savepdf(fig11, OUT / "fig_2306_11_phasediag.pdf")
+        plt.close(fig11)
 
-        # Panel (d): Fig. 12 (a_B/L_U, M/m) stability diagram
-        ax_d = fig.add_subplot(gs[1, 1])
+        # ------------------------------------------------------------------
+        # 2306.09075 Fig. 12: Analytical impurity-mass stability diagram
+        # ------------------------------------------------------------------
+        mass_grid = data["mass_grid"]
+        ab_grid_12 = data["ab_grid_12"]
+        inva_c_map = data["inva_c_map"]
+        ab_crit_boundary = data["ab_crit_boundary"]
+
+        fig12, ax12 = plt.subplots(figsize=(5.7, 3.9))
+        _box_spines(ax12)
+        # Fill each row rightward so Gouraud shading has zero jagged stair-step along the dashed boundary:
+        inva_fill = inva_c_map.copy()
+        for i in range(inva_fill.shape[0]):
+            ok = np.where(np.isfinite(inva_fill[i]))[0]
+            if ok.size > 0:
+                inva_fill[i, ok[-1] + 1 :] = inva_fill[i, ok[-1]]
+            else:
+                inva_fill[i, :] = -0.025
         AB12, MM12 = np.meshgrid(ab_grid_12, mass_grid)
-        pcm_d = ax_d.pcolormesh(AB12, MM12, inva_c_map, shading="auto", cmap="Reds_r", vmin=-0.12, vmax=-0.035)
-        ax_d.plot(ab_crit_boundary, mass_grid, color=plotting.INK, ls="--", lw=1.7, label="critical boundary (2nd order)")
-        ax_d.set_yscale("log")
-        ax_d.set_xlim(0.04, 1.65)
-        ax_d.set_ylim(0.017, 1.8)
-        ax_d.set_xlabel(r"$a_B / L_U$")
-        ax_d.set_ylabel(r"$M / m$")
-        ax_d.set_title(r"(d) Impurity-mass stability diagram (2306 Fig. 12)")
-        ax_d.text(0.82, 0.45, "crossover regime", fontsize=9, color=plotting.INK)
-        ax_d.text(0.10, 0.030, "instability regime\n(first order)", fontsize=8.5, color="white")
-        cbar_d = fig.colorbar(pcm_d, ax=ax_d, pad=0.02, aspect=22)
-        cbar_d.set_label(r"$\sigma_g^{1/2} / a_c$", fontsize=8)
+        pcm12 = ax12.pcolormesh(
+            AB12, MM12, inva_fill, shading="gouraud", cmap="Reds_r", vmin=-0.125, vmax=-0.025, rasterized=True
+        )
+        ax12.fill_betweenx(mass_grid, ab_crit_boundary, 1.75, facecolor="white", edgecolor="none", zorder=3)
+        ax12.plot(ab_crit_boundary, mass_grid, color="black", ls="--", lw=2.0, zorder=5)
+        ax12.set_yscale("log")
+        ax12.set_xlim(0.04, 1.70)
+        ax12.set_ylim(0.017, 1.9)
+        ax12.set_xlabel(r"$a_B / L_U$", fontsize=10)
+        ax12.set_ylabel(r"$M / m$", fontsize=10)
+        ax12.text(0.80, 0.50, "crossover regime", fontsize=10.5, color="black")
+        ax12.text(0.10, 0.026, "instability regime\n(first order)", fontsize=10.0, color="white")
+        ax12.text(0.24, 0.070, "critical boundary (second order)", fontsize=9.2, color="black", rotation=-42)
+        cbar12 = fig12.colorbar(pcm12, ax=ax12, pad=0.03, aspect=22)
+        cbar12.set_ticks([-0.10, -0.05])
+        cbar12.ax.set_xlabel(r"$\sigma_g^{1/2}/a_c$", fontsize=9.8, labelpad=6)
+        plotting.savepdf(fig12, OUT / "fig_2306_12_massdiag.pdf")
+        plt.close(fig12)
 
-        plotting.savepdf(fig, OUT / "fig4_beyond_bogoliubov_phase.pdf")
-        plt.close(fig)
 
-    print(f"Saved fig4_beyond_bogoliubov_phase.pdf + CSV in {time.perf_counter() - t0:.2f} s total.")
+def main() -> None:
+    if "--plot-only" in sys.argv and CACHE_NPZ.exists():
+        data = dict(np.load(CACHE_NPZ))
+    else:
+        data = compute_all()
+    render_standalone_figs(data)
+    print("Rendered fig_2306_{9,10,11,12}_*.pdf.")
 
 
 if __name__ == "__main__":

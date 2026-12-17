@@ -5,19 +5,22 @@ Reproduces **Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler**, *Quantum Rydber
 - **Key results (`N_b = 80, N_grid = 1600`):** $^{87}\mathrm{Rb}(87s)$ bound states `(-21.41, -13.70, -3.77)` kHz match `(-21.5, -13.1, -3.8)` kHz; static $m\to\infty$ plateaus (`0.128, 0.254, 0.524`) match `(~0.11, ~0.25, ~0.52)`; XXZ/SU(2) precession slope ratio `1.414` matches $\sqrt{2}$ to 4 significant digits; $N_b=2$ RK4 real-time drift is `1.81e-9` and static energy/fields match Fock ED to `< 1e-12`.
 - **Audit notes:** Documents the `1905.09615` Eq. (7) factor-of-2 typo, linear-kHz evolution units, analytical O'Malley $a_{T,S}(k)$ scattering lengths, and the exact role and density scaling of the Appendix C spin-conservation penalty $\lambda$.
 
-[Benchmark script](reproduce_boson_kondo.py) · [Library module](../../src/gaussianx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
+[Legacy bundled script](reproduce_boson_kondo.py) · [Strict 1-to-1 script](reproduce_figures.py) · [Library module](../../src/gaussianx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
 
-Figures: [Fig. 1 — Bath & Ramsey](fig1_rydberg_bath_and_ramsey.pdf) · [Fig. 2 — Mobile vs. Static](fig2_mobile_vs_static.pdf) · [Fig. 3 — Autocorrelation & Scaling](fig3_autocorr_and_scaling.pdf) · [Fig. 4 — Fock ED & Ground State](fig4_validation_and_ground.pdf)
+Strict 1-to-1 figures:
+- **arXiv:1905.08523** (Figs. 2–5; Fig. 1 schematic): [Fig. 2](repro_1905_08523_fig2_mobile_vs_static.pdf) · [Fig. 3](repro_1905_08523_fig3_autocorr.pdf) · [Fig. 4](repro_1905_08523_fig4_mz_spectrum.pdf) · [Fig. 5](repro_1905_08523_fig5_aniso_scaling.pdf)
+- **arXiv:1905.09615** (Figs. 1–5 & App. Fig. 1): [Fig. 1](repro_1905_09615_fig1_ramsey_spectra.pdf) · [Fig. 2](repro_1905_09615_fig2_rev_compare.pdf) · [Fig. 3](repro_1905_09615_fig3_spin_density.pdf) · [Fig. 4](repro_1905_09615_fig4_zeeman.pdf) · [Fig. 5](repro_1905_09615_fig5_static_mc.pdf) · [App. Fig. 1](repro_1905_09615_appfig1_bath.pdf)
+- **Independent validation:** [Fig. 4 — Fock ED & App. A Ground State](fig4_validation_and_ground.pdf)
 
-Data: [`fig1_ramsey.csv`](fig1_ramsey.csv) · [`fig2_mobile_vs_static.csv`](fig2_mobile_vs_static.csv) · [`fig3_scaling.csv`](fig3_scaling.csv) · [`fig4_validation.csv`](fig4_validation.csv)
+Data: [`fig1_ramsey.csv`](fig1_ramsey.csv) · [`fig2_mobile_vs_static.csv`](fig2_mobile_vs_static.csv) · [`fig3_scaling.csv`](fig3_scaling.csv) · [`fig4_validation.csv`](fig4_validation.csv) · [`boson_kondo_extra.npz`](boson_kondo_extra.npz)
 
 ## Run commands
 
 From the `gaussianx` repository root (CPU, x64):
 
 ~~~sh
-PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_boson_kondo.py
-PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_boson_kondo.py --plot-only
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_figures.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/reproduce_figures.py --plot-only
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_boson_kondo.py -v
 ~~~
 

@@ -25,7 +25,7 @@ def model(N, xi, F_z, *, hopping=HOPPING, coefficient=COEFFICIENT, B=0.0):
 def vacuum_root(H):
     """Symmetric square root of the uncoupled Γ_pp = M Ω Mᵀ."""
     omega, M, _ = ions.modes(H.K)
-    return (M * jnp.sqrt(jnp.sqrt(omega))) @ M.T
+    return (M * jnp.sqrt(omega)) @ M.T
 
 
 def polaron(H, fraction=1.0):

@@ -248,10 +248,7 @@ def main() -> None:
             writer.writerows(cluster_rows)
         print(f"=== Fig. 4 energy ratios done in {time.perf_counter() - t2:.2f} s ===")
 
-    render_fig1(
-        table_rows,
-        ratios_curve,
-        a_minus_curve,
+    render_standalone_figs(
         N_grid,
         a_grid,
         E_per_N_map,
@@ -262,139 +259,120 @@ def main() -> None:
         N_fig4,
         fig4_data,
     )
-    print(f"Saved fig1_efimov_and_clusters.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
+    print(f"Saved fig_2108_{{2,3,4}}_*.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
 
 
-def render_fig1(table_rows, ratios_curve, a_minus_curve, N_grid, a_grid, E_per_N_map, a_c_vals, a_minus_cs, a_fig3_list, R_fig3, N_fig4, fig4_data) -> None:
+def _box_spines(ax) -> None:
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(True)
+        ax.spines[sp].set_color("#202C35")
+        ax.spines[sp].set_linewidth(0.75)
+
+
+def render_standalone_figs(
+    N_grid,
+    a_grid,
+    E_per_N_map,
+    a_c_vals,
+    a_minus_cs,
+    a_fig3_list,
+    R_fig3,
+    N_fig4,
+    fig4_data,
+) -> None:
+    """Render strict 1-to-1 standalone PDFs for arXiv:2108.03175 Figs. 2, 3, and 4."""
     with plotting.style():
-        fig = plt.figure(figsize=(9.2, 7.2))
-        gs = GridSpec(2, 2, figure=fig, wspace=0.28, hspace=0.30)
-
-        # Panel (a): Table I Efimov thresholds across all 6 species
-        ax_a = fig.add_subplot(gs[0, 0])
-        ax_a.plot(ratios_curve, np.abs(a_minus_curve), color=plotting.BLUE, lw=1.5, label=r"gaussianx STM ($l_{\max}\to\infty$)")
-        r_pts = [r["M_over_m"] for r in table_rows]
-        a_pts = [abs(r["a_minus_Lambda"]) for r in table_rows]
-        ref_pts = [abs(r["table_I_ref"]) for r in table_rows]
-        ax_a.scatter(r_pts, a_pts, color=plotting.BLUE, s=28, zorder=4)
-        ax_a.scatter(r_pts, ref_pts, facecolors="none", edgecolors=plotting.RUST, s=52, lw=1.1, zorder=5, label=r"2108.03175 Table I")
-        offsets = [(-4, 14), (-2, -16), (6, -12), (8, -6), (-50, 6), (-56, -4)]
-        for row, (dx, dy) in zip(table_rows, offsets):
-            ax_a.annotate(
-                f"{row['label_tex']} ({row['a_minus_Lambda']:.2f})" if abs(row["a_minus_Lambda"]) < 10 else f"{row['label_tex']} ({row['a_minus_Lambda']:.1f})",
-                (row["M_over_m"], abs(row["a_minus_Lambda"])),
-                xytext=(dx, dy),
-                textcoords="offset points",
-                fontsize=7.2,
-                color=plotting.INK,
-            )
-        ax_a.set_xscale("log")
-        ax_a.set_yscale("log")
-        ax_a.set_xlim(0.026, 1.15)
-        ax_a.set_ylim(3.0, 220.0)
-        ax_a.set_xlabel(r"Mass ratio $M / m$ ($^6\mathrm{Li}$ impurity)")
-        ax_a.set_ylabel(r"$|a_-|\,\Lambda$")
-        ax_a.set_title(r"(a) Three-body Efimov thresholds (Table I)")
-        ax_a.legend(loc="upper left", fontsize=7.5)
-        ax_a.text(
-            0.97,
-            0.05,
-            r"Li–Cs bound: $a_{c,\mathrm{lim}}\Lambda = -\frac{\pi M}{2m} = -0.0709$",
-            transform=ax_a.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=7.1,
-            color=plotting.GRAY,
-        )
-
-        # Panel (b): Fig. 2 cooperative binding contours E/<N>
-        ax_b = fig.add_subplot(gs[0, 1])
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 2: Cooperative binding contour map E/<N>
+        # ------------------------------------------------------------------
+        fig2, ax2 = plt.subplots(figsize=(5.6, 3.85))
+        _box_spines(ax2)
         NN, AA = np.meshgrid(N_grid, a_grid)
-        ax_b.set_facecolor("#F6F7F8")
-        levels = np.linspace(-0.075, -0.002, 26)
-        cs = ax_b.contour(NN, AA, E_per_N_map, levels=levels, cmap="viridis_r", linewidths=0.9)
-        ax_b.plot(N_grid, a_c_vals, color="#3A0CA3", lw=2.1, label=r"$a_c(\langle N\rangle)$")
-        ax_b.hlines(a_minus_cs, 0.1, 0.30, colors=plotting.INK, linestyles="--", lw=1.1)
-        ax_b.text(0.11, a_minus_cs - 0.50, r"$a_- = -5.69$", fontsize=7.4, color=plotting.INK)
-        ax_b.text(0.28, -1.6, "free particles", fontsize=8.5, color=plotting.INK)
-        ax_b.text(3.8, -5.6, "bound states", fontsize=8.5, color=plotting.INK, bbox=dict(boxstyle="square,pad=0.22", fc="white", ec=plotting.GRAY, lw=0.6))
-        ax_b.set_xscale("log")
-        ax_b.set_xlim(0.1, 50.0)
-        ax_b.set_ylim(-7.0, 0.0)
-        ax_b.set_xlabel(r"$\langle \hat{N} \rangle$")
-        ax_b.set_ylabel(r"$a\Lambda$")
-        ax_b.set_title(r"(b) Cooperative binding $E/\langle\hat{N}\rangle$ (Li–Cs)")
-        cbar = fig.colorbar(cs, ax=ax_b, pad=0.02, aspect=22)
-        cbar.set_label(r"$E / \langle\hat{N}\rangle\ (\Lambda^2/M)$", fontsize=8)
+        ax2.set_facecolor("#F6F7F8")
+        E_masked = np.where(E_per_N_map < -1e-6, E_per_N_map, np.nan)
+        levels = np.linspace(-0.072, 0.0, 31)
+        cs = ax2.contour(NN, AA, E_masked, levels=levels, cmap="viridis_r", vmin=-0.072, vmax=0.0, linewidths=1.0)
+        ax2.plot(N_grid, a_c_vals, color="#3A0CA3", lw=2.3)
+        ax2.hlines(a_minus_cs, 0.1, 0.35, colors="black", linestyles="--", lw=1.2)
+        ax2.text(0.40, a_minus_cs - 0.10, r"$a_-$", fontsize=10, color="black", va="center")
+        ax2.text(1.50, -3.15, r"$a_c$", fontsize=10.5, color="#3A0CA3")
+        ax2.text(0.30, -1.45, "free particles", fontsize=10, color="black")
+        ax2.text(
+            3.0,
+            -5.35,
+            "bound states",
+            fontsize=10,
+            color="black",
+            bbox=dict(boxstyle="square,pad=0.28", fc="white", ec="black", lw=0.75),
+        )
+        ax2.set_xscale("log")
+        ax2.set_xlim(0.1, 50.0)
+        ax2.set_ylim(-7.0, 0.0)
+        ax2.set_xlabel(r"$\langle N \rangle$", fontsize=10)
+        ax2.set_ylabel(r"$a\Lambda$", fontsize=10)
+        cbar = fig2.colorbar(cs, ax=ax2, pad=0.03, aspect=24, spacing="proportional")
         cbar.set_ticks([-0.06, -0.03, 0.0])
+        cbar.ax.set_xlabel(r"$E/\langle N\rangle$", fontsize=9.5, labelpad=6)
+        cbar.ax.set_ylabel(r"$\Lambda^2/M$", fontsize=8.5, labelpad=4)
+        plotting.savepdf(fig2, OUT / "fig_2108_2_coopbind.pdf")
+        plt.close(fig2)
 
-        # Panel (c): Fig. 3 cluster radius R*Lambda
-        ax_c = fig.add_subplot(gs[1, 0])
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 3: Cluster spatial extent R*Lambda vs <N>
+        # ------------------------------------------------------------------
+        fig3, ax3 = plt.subplots(figsize=(5.9, 3.35))
+        _box_spines(ax3)
         cmap_c = plt.cm.cool(np.linspace(0.05, 0.95, len(a_fig3_list)))
         for col, a_val in zip(cmap_c, a_fig3_list):
             Ns_b, Rs_b = R_fig3[a_val]
-            ax_c.plot(Ns_b, Rs_b, color=col, lw=1.35, label=rf"$a\Lambda = {int(a_val)}$")
-        ax_c.set_xscale("log")
-        ax_c.set_xlim(0.1, 50.0)
-        ax_c.set_ylim(1.32, 2.48)
-        ax_c.set_xlabel(r"$\langle \hat{N} \rangle$")
-        ax_c.set_ylabel(r"$R\Lambda$")
-        ax_c.set_title(r"(c) Efimov cluster size $R\Lambda$ (Li–Cs)")
-        ax_c.legend(loc="upper right", ncol=2, fontsize=7.3, columnspacing=0.9)
+            ax3.plot(Ns_b, Rs_b, color=col, lw=1.6, label=rf"$a\Lambda = {int(a_val)}$")
+        ax3.set_xscale("log")
+        ax3.set_xlim(0.1, 50.0)
+        ax3.set_ylim(1.33, 2.46)
+        ax3.set_xlabel(r"$\langle N \rangle$", fontsize=10)
+        ax3.set_ylabel(r"$R\Lambda$", fontsize=10)
+        ax3.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#CBD2D9", fontsize=8.8)
+        plotting.savepdf(fig3, OUT / "fig_2108_3_clustersize.pdf")
+        plt.close(fig3)
 
-        # Panel (d): Fig. 4 nested 2x1 kinetic-to-interaction energy ratios
-        gs_d = GridSpecFromSubplotSpec(2, 1, subplot_spec=gs[1, 1], hspace=0.14)
-        ax_d1 = fig.add_subplot(gs_d[0])
-        ax_d2 = fig.add_subplot(gs_d[1], sharex=ax_d1)
+        # ------------------------------------------------------------------
+        # 2108.03175 Fig. 4: 2x1 kinetic-to-interaction energy ratios
+        # ------------------------------------------------------------------
+        fig4, (ax4a, ax4b) = plt.subplots(2, 1, figsize=(5.3, 5.2), sharex=True, gridspec_kw={"hspace": 0.10})
+        _box_spines(ax4a)
+        _box_spines(ax4b)
         cmap_d = plt.cm.cool(np.linspace(0.05, 0.95, len(N_fig4)))
         for col, N_val in zip(cmap_d, N_fig4):
             a_ok, r_bos, r_imp = fig4_data[N_val]
-            ax_d1.plot(a_ok, r_bos, color=col, lw=1.2, label=rf"$\langle N\rangle={N_val:g}$")
-            ax_d2.plot(a_ok, r_imp, color=col, lw=1.2)
-        ax_d1.set_xlim(-8.0, -0.4)
-        ax_d1.set_ylim(0.09, 0.28)
-        ax_d2.set_ylim(0.30, 0.91)
-        ax_d1.set_ylabel(r"$E_{\mathrm{kin}}^{(\mathrm{bos})} / |E_{\mathrm{int}}|$", fontsize=8)
-        ax_d2.set_ylabel(r"$E_{\mathrm{kin}}^{(\mathrm{imp})} / |E_{\mathrm{int}}|$", fontsize=8)
-        ax_d2.set_xlabel(r"$a\Lambda$")
-        ax_d1.set_title(r"(d) Kinetic/interaction ratios (Li–Cs)")
-        ax_d1.legend(loc="upper left", ncol=2, fontsize=6.6, handlelength=1.2, columnspacing=0.7)
-        plt.setp(ax_d1.get_xticklabels(), visible=False)
-
-        plotting.savepdf(fig, OUT / "fig1_efimov_and_clusters.pdf")
-        plt.close(fig)
+            ax4a.plot(a_ok, r_bos, color=col, lw=1.55, label=rf"$\langle N\rangle={N_val:.2f}$")
+            ax4b.plot(a_ok, r_imp, color=col, lw=1.55)
+        ax4a.set_xlim(-8.35, -0.30)
+        ax4a.set_ylim(0.088, 0.278)
+        ax4b.set_ylim(0.31, 0.90)
+        ax4a.set_ylabel(r"$E_{\mathrm{kin}}^{(\mathrm{bos})} / |E_{\mathrm{int}}|$", fontsize=10)
+        ax4b.set_ylabel(r"$E_{\mathrm{kin}}^{(\mathrm{imp})} / |E_{\mathrm{int}}|$", fontsize=10)
+        ax4b.set_xlabel(r"$a\Lambda$", fontsize=10)
+        ax4a.text(0.93, 0.16, "(a)", transform=ax4a.transAxes, ha="right", va="bottom", fontsize=10)
+        ax4b.text(0.93, 0.16, "(b)", transform=ax4b.transAxes, ha="right", va="bottom", fontsize=10)
+        ax4a.legend(
+            loc="upper left",
+            ncol=2,
+            frameon=True,
+            facecolor="white",
+            edgecolor="#CBD2D9",
+            fontsize=8.2,
+            columnspacing=1.0,
+        )
+        plotting.savepdf(fig4, OUT / "fig_2108_4_coopekin.pdf")
+        plt.close(fig4)
 
 
 def plot_from_csv() -> None:
-    """Re-render fig1_efimov_and_clusters.pdf directly from saved CSVs."""
-    tex_map = {
-        "168Er": r"$^{168}\mathrm{Er}$",
-        "133Cs": r"$^{133}\mathrm{Cs}$",
-        "87Rb": r"$^{87}\mathrm{Rb}$",
-        "41K": r"$^{41}\mathrm{K}$",
-        "23Na": r"$^{23}\mathrm{Na}$",
-        "7Li": r"$^{7}\mathrm{Li}$",
-    }
+    """Re-render standalone 2108.03175 Figs. 2, 3, and 4 directly from saved CSVs."""
     table_rows = []
     with open(OUT / "fig1_efimov_table.csv") as fh:
         for row in csv.DictReader(fh):
-            table_rows.append(
-                {
-                    "species": row["species"],
-                    "label_tex": tex_map[row["species"]],
-                    "M_over_m": float(row["M_over_m"]),
-                    "a_minus_Lambda": float(row["a_minus_Lambda"]),
-                    "table_I_ref": float(row["table_I_ref"]),
-                }
-            )
-    with jax.enable_x64():
-        grid_stm = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0, breakpoints=(0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=14
-        )
-        ratios_curve = np.geomspace(0.03, 0.90, 35)
-        a_minus_curve = np.array(
-            [bp.efimov_trimer_threshold(float(r), grid_stm, l_max=None)["a_minus_Lambda"] for r in ratios_curve]
-        )
+            table_rows.append({"species": row["species"], "a_minus_Lambda": float(row["a_minus_Lambda"])})
     a_c_pairs = []
     grid_entries = []
     fig4_entries: dict[float, list[tuple[float, float, float]]] = {}
@@ -434,8 +412,18 @@ def plot_from_csv() -> None:
         n_v: (np.array([x[0] for x in pts]), np.array([x[1] for x in pts]), np.array([x[2] for x in pts]))
         for n_v, pts in fig4_entries.items()
     }
-    render_fig1(table_rows, ratios_curve, a_minus_curve, N_grid, a_grid, E_per_N_map, a_c_vals, float(table_rows[1]["a_minus_Lambda"]), a_fig3_list, R_fig3, N_fig4, fig4_data)
-    print("Re-rendered fig1_efimov_and_clusters.pdf from CSV.")
+    render_standalone_figs(
+        N_grid,
+        a_grid,
+        E_per_N_map,
+        a_c_vals,
+        float(table_rows[1]["a_minus_Lambda"]),
+        a_fig3_list,
+        R_fig3,
+        N_fig4,
+        fig4_data,
+    )
+    print("Re-rendered fig_2108_2_coopbind.pdf, fig_2108_3_clustersize.pdf, fig_2108_4_coopekin.pdf from CSV.")
 
 
 if __name__ == "__main__":

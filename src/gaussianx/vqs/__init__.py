@@ -17,12 +17,15 @@ from .gaussian_sum import (
     SymmetryProjectedState,
     branch_overlap,
     project_parity,
+    project_su2_spin,
     project_symmetry,
     project_translation,
     project_u1_number,
+    space_group_irrep,
     space_group_perms,
     square_d4_perms,
     translation_perms,
+    wigner_small_d,
 )
 from .matter_backend import (
     EffectiveHubbardHamiltonian,
@@ -33,6 +36,7 @@ from .matter_backend import (
 )
 from .quartet import QuartetGaussian
 from .slater import CanonicalSpinSlater, SpinSlater
+from .wigner_sum import WignerGaussianSum
 
 __all__ = [
     "BlochBosonGaussian",
@@ -65,16 +69,20 @@ __all__ = [
     "ThermalSpinCoherent",
     "TransformedState",
     "VariationalState",
+    "WignerGaussianSum",
     "boson_fields",
     "branch_overlap",
     "fermion_field",
     "project_parity",
+    "project_su2_spin",
     "project_symmetry",
     "project_translation",
     "project_u1_number",
+    "space_group_irrep",
     "space_group_perms",
     "square_d4_perms",
     "translation_perms",
+    "wigner_small_d",
 ]
 
 

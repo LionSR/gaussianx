@@ -1,0 +1,442 @@
+"""Reproduce Tables I-II and Figs. 2-9 of Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria (arXiv:1408.2567).
+
+Uses `gaussianx.vqs.project_su2_spin`, `gaussianx.vqs.space_group_irrep`, and
+`gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `fed_intrinsic_densities`,
+`fed_projected_observables`).
+
+Run locally (M1 Ultra CPU, cached under data_1408/):
+    OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py
+
+Run full cluster-scale n (MPCDF GPU / HPC):
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --cluster
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from pathlib import Path
+import time
+
+import jax
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+import numpy as np
+
+from gaussianx.models.hubbard_fed import (
+    HubbardFEDSpec,
+    fed_intrinsic_densities,
+    fed_projected_observables,
+    greedy_fed_hubbard,
+)
+from gaussianx.plotting import savepdf, style
+
+HERE = Path(__file__).resolve().parent
+DATA_DIR = HERE / "data_1408"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Exact published Table I benchmarks (arXiv:1408.2567, energies per site in t units)
+TABLE1_SPEC = [
+    # (U, Ne, irrep, cpqmc, rcqmc, pub_ghf_fed, pub_n, ed)
+    (4, 4, "B1", "-0.72094(1)", "-0.72063(1)", -0.72064, 1, -0.72064),
+    (8, 4, "B1", "-0.7082(1)", "-0.7075(2)", -0.7076, 1, -0.7076),
+    (12, 4, "B1", "-0.7010(1)", "-0.7002(3)", -0.7003, 1, -0.7003),
+    (4, 8, "B1", "-1.09693(2)", "-1.09597(6)", -1.09591, 10, -1.09593),
+    (8, 8, "B1", "-1.0307(1)", "-1.0282(2)", -1.0288, 20, -1.0288),
+    (12, 8, "B1", "-0.9962(1)", "-0.9940(3)", -0.9939, 10, -0.9941),
+    (4, 10, "A1", "-1.22368(2)", "-1.22380(4)", -1.22380, 20, -1.22381),
+    (8, 10, "A1", "-1.0948(1)", "-1.0942(2)", -1.0942, 10, -1.0944),
+    (12, 10, "A1", "-1.0292(1)", "-1.0278(4)", -1.0283, 40, -1.0284),
+    (4, 12, "B1", "-1.1104(1)", "-1.1084(2)", -1.1081, 30, -1.1081),
+    (8, 12, "A1", "-0.9376(1)", "-0.9329(5)", -0.9327, 35, -0.9328),
+    (12, 12, "A1", "-0.8557(1)", "-0.8507(6)", -0.8509, 30, -0.8512),
+    (4, 14, "B1", "-0.9863(1)", "-0.9840(1)", -0.9840, 20, -0.9840),
+    (8, 14, "B1", "-0.7461(1)", "-0.7417(8)", -0.7417, 40, -0.7418),
+    (12, 14, "B1", "-0.6296(2)", "-0.627(4)", -0.6281, 30, -0.6282),
+    (4, 16, "A1", "-0.85140(6)", "-0.85133(6)", -0.85134, 10, -0.85137),
+    (8, 16, "A1", "-0.5293(2)", "-0.5291(2)", -0.5293, 10, -0.5293),
+    (12, 16, "A1", "-0.3741(2)", "-0.3739(4)", -0.3745, 10, -0.3745),
+]
+
+# Exact published Fig. 2 half-filled 4x4 ED energies per site (Dagotto/Fano/Neuscamman)
+FIG2_ED_PER_SITE = {2: -1.1684, 4: -0.85137, 8: -0.5293, 12: -0.3745, 16: -0.2877}
+FIG2_VMC_ERR_PCT = {2: 0.24, 4: 0.69, 8: 0.93, 12: 0.45, 16: 0.41}
+
+
+def _rhf_energy(Lx: int, Ly: int, Ne: int, U: float) -> float:
+    """Standard symmetry-preserving RHF ground-state energy on Lx x Ly periodic Hubbard."""
+    spec = HubbardFEDSpec(Lx, Ly, Ne, t=1.0, U=U)
+    evals = np.linalg.eigvalsh(spec.hopping_matrix_np())
+    k = Ne // 2
+    e_kin = 2.0 * float(np.sum(evals[:k]))
+    n_fill = Ne / float(Lx * Ly)
+    e_u = float(U) * (Lx * Ly) * (0.5 * n_fill) ** 2
+    return e_kin + e_u
+
+
+def compute_table1_and_fig2_fig6_fig7(force: bool = False, cluster: bool = False):
+    """Compute 4x4 UHF-FED (and GHF-FED for half-filled/key rows) for Tables I-II and Figs. 2, 6, 7."""
+    p_path = DATA_DIR / "hubbard_4x4_tables_figs267.npz"
+    if not force and p_path.exists():
+        return dict(np.load(p_path, allow_pickle=True))
+
+    print("[1408] Computing 4x4 Hubbard SU(2)+D4 UHF-FED/GHF-FED (Tables I-II, Figs. 2, 6, 7)...")
+    t0 = time.perf_counter()
+    n_det_t1 = 12 if cluster else 4
+    n_det_f2 = 10 if cluster else 6
+
+    t1_rows = []
+    obs_ne14 = {}
+    for U, Ne, irrep, cpqmc, rcqmc, pub_ghf, pub_n, ed in TABLE1_SPEC:
+        spec = HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U))
+        nd = 1 if Ne == 4 else (n_det_f2 if Ne == 16 else n_det_t1)
+        # UHF-FED with exact SU(2) spin projection + full T_r x D4 space-group irrep!
+        res = greedy_fed_hubbard(
+            spec, n_det=nd, ansatz="uhf", S=0.0, M=0.0, irrep=irrep,
+            n_beta=6, max_opt_iter=45 if not cluster else 120, chunk_size=128, seed=100 * U + Ne,
+        )
+        e_per_site = float(res["energies"][-1]) / 16.0
+        e_sr_per_site = float(res["energies"][0]) / 16.0
+        t1_rows.append((U, Ne, irrep, e_sr_per_site, e_per_site, nd, ed))
+        print(f"  4x4 U={U:2d} Ne={Ne:2d} ({irrep}): SR={e_sr_per_site:.5f}, FED[n={nd}]={e_per_site:.5f} (ED={ed:.5f})")
+
+        if Ne == 14:
+            obs = fed_projected_observables(
+                res["orbitals"], res["coeffs"], res["table"], 4, 4, compute_pairing=False, chunk_size=128
+            )
+            obs_ne14[f"nk_U{U}"] = obs["nk"]
+            obs_ne14[f"Sq_U{U}"] = obs["S_q"]
+
+    # Also compute U=2 and U=16 half-filled 4x4 for Fig. 2!
+    fig2_U = np.array([2, 4, 8, 12, 16], dtype=np.int32)
+    fig2_sr_err = np.zeros(5)
+    fig2_fed_err = np.zeros(5)
+    t1_map = {(r[0], r[1]): r for r in t1_rows}
+    for i, U in enumerate(fig2_U):
+        ed = FIG2_ED_PER_SITE[int(U)]
+        if (int(U), 16) in t1_map:
+            _, _, _, e_sr, e_fed, _, _ = t1_map[(int(U), 16)]
+        else:
+            spec = HubbardFEDSpec(4, 4, 16, t=1.0, U=float(U))
+            res = greedy_fed_hubbard(
+                spec, n_det=n_det_f2, ansatz="uhf", S=0.0, M=0.0, irrep="A1",
+                n_beta=6, max_opt_iter=45 if not cluster else 120, chunk_size=128, seed=500 + int(U),
+            )
+            e_sr = float(res["energies"][0]) / 16.0
+            e_fed = float(res["energies"][-1]) / 16.0
+        fig2_sr_err[i] = 100.0 * (ed - e_sr) / ed
+        fig2_fed_err[i] = 100.0 * (ed - e_fed) / ed
+        print(f"  Fig2 U={U:2d}: SR err={fig2_sr_err[i]:.4f}%, FED err={fig2_fed_err[i]:.4f}%")
+
+    # Save CSV summary of Table I
+    with (DATA_DIR / "table1_4x4.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["U", "Ne", "irrep", "E_SR_per_site", "E_FED_per_site", "n_det", "E_ED_per_site"])
+        for row in t1_rows:
+            w.writerow(row)
+
+    out = {
+        "t1_U": np.array([r[0] for r in t1_rows]),
+        "t1_Ne": np.array([r[1] for r in t1_rows]),
+        "t1_E_sr": np.array([r[3] for r in t1_rows]),
+        "t1_E_fed": np.array([r[4] for r in t1_rows]),
+        "t1_nd": np.array([r[5] for r in t1_rows]),
+        "t1_ed": np.array([r[6] for r in t1_rows]),
+        "fig2_U": fig2_U,
+        "fig2_sr_err": fig2_sr_err,
+        "fig2_fed_err": fig2_fed_err,
+        **obs_ne14,
+    }
+    np.savez(p_path, **out)
+    print(f"[1408] 4x4 Tables & Figs 2,6,7 done in {time.perf_counter() - t0:.1f}s")
+    return out
+
+
+def compute_fig3_kappa_6x6_8x8(force: bool = False, cluster: bool = False):
+    """Compute Fig. 3 correlation-energy recovery kappa(1/n) on half-filled 6x6 and 8x8 at U=4t."""
+    p_path = DATA_DIR / "fig3_kappa_6x6_8x8.npz"
+    if not force and p_path.exists():
+        return dict(np.load(p_path, allow_pickle=True))
+
+    print("[1408] Computing Fig. 3: correlation energy kappa(1/n) on 6x6 (^1B1) and 8x8 (^1A1) at U=4t...")
+    t0 = time.perf_counter()
+    n6 = 20 if cluster else 4
+    n8 = 16 if cluster else 3
+
+    out = {}
+    for L, irrep, e_exact, nd in [(6, "B1", -30.89, n6), (8, "A1", -55.09, n8)]:
+        spec = HubbardFEDSpec(L, L, L * L, t=1.0, U=4.0)
+        e_rhf = _rhf_energy(L, L, L * L, 4.0)
+        res = greedy_fed_hubbard(
+            spec, n_det=nd, ansatz="uhf", S=0.0, M=0.0, irrep=irrep,
+            use_space_group=True, n_beta=6, max_opt_iter=35 if not cluster else 90,
+            chunk_size=64, seed=800 + L,
+        )
+        kappa = 100.0 * (e_rhf - res["energies"]) / (e_rhf - e_exact)
+        out[f"E_L{L}"] = res["energies"]
+        out[f"kappa_L{L}"] = kappa
+        out[f"e_rhf_L{L}"] = e_rhf
+        print(f"  {L}x{L} U=4t: E_RHF={e_rhf:.3f}, E_FED(1..{nd})={np.round(res['energies'], 4)}, kappa={np.round(kappa, 2)}%")
+
+    np.savez(p_path, **out)
+    print(f"[1408] Fig. 3 done in {time.perf_counter() - t0:.1f}s")
+    return out
+
+
+def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
+    """Compute 16x4 (Ne=56, delta=1/8) UHF-FED stripes & correlations for Figs. 4, 5, 8, 9."""
+    p_path = DATA_DIR / "hubbard_16x4_figs4589.npz"
+    if not force and p_path.exists():
+        return dict(np.load(p_path, allow_pickle=True))
+
+    print("[1408] Computing 16x4 (Ne=56) UHF-FED at U=2, 4, 8, 12t (Figs. 4, 5, 8, 9)...")
+    t0 = time.perf_counter()
+    nd = 12 if cluster else 3
+    out = {}
+    for U in (2, 4, 8, 12):
+        spec = HubbardFEDSpec(16, 4, 56, t=1.0, U=float(U))
+        # Full T_r x D_2 space-group + SU(2) n_beta=8 spin projection for Ne=56 electrons
+        res = greedy_fed_hubbard(
+            spec, n_det=nd, ansatz="uhf", S=0.0, M=0.0, irrep="A1",
+            use_space_group=True, n_beta=8, max_opt_iter=35 if not cluster else 80,
+            chunk_size=64, seed=1600 + U,
+        )
+        print(f"  16x4 U={U:2d}t: E_FED[n={nd}] = {res['energies'][-1]:.4f}t")
+        out[f"E_U{U}"] = res["energies"]
+
+        # Store intrinsic spin & charge densities for 3 determinants (Figs. 4 & 5)
+        if U in (2, 8):
+            sd_list, cd_list = [], []
+            for r_idx in range(min(3, nd)):
+                sd, cd = fed_intrinsic_densities(res["orbitals"][r_idx])
+                sd_list.append(sd.reshape((16, 4)))
+                cd_list.append(cd.reshape((16, 4)))
+            out[f"sd_U{U}"] = np.asarray(sd_list)
+            out[f"cd_U{U}"] = np.asarray(cd_list)
+
+        # Projected n(q), S(q), D(q) (and pairing for U=12t Fig. 9)
+        obs = fed_projected_observables(
+            res["orbitals"], res["coeffs"], res["table"], 16, 4,
+            compute_pairing=(U == 12), chunk_size=64,
+        )
+        out[f"nk_U{U}"] = obs["nk"]
+        out[f"Sq_U{U}"] = obs["S_q"]
+        out[f"Dq_U{U}"] = obs["D_q"]
+        if U == 12:
+            out["M2s_q"] = obs["M2s_q"]
+            out["M2d_q"] = obs["M2d_q"]
+            out["M2s_vc_q"] = obs["M2s_vc_q"]
+            out["M2d_vc_q"] = obs["M2d_vc_q"]
+
+    np.savez(p_path, **out)
+    print(f"[1408] 16x4 Figs 4,5,8,9 done in {time.perf_counter() - t0:.1f}s")
+    return out
+
+
+def _plot_3d_bars(ax, Z_blocks: list[tuple[str, np.ndarray]], zlabel: str, zmax: float, cmap_name: str = "jet"):
+    """Draw multi-block 3D bar histogram matching Figs. 8 and 9 of arXiv:1408.2567."""
+    cmap = plt.get_cmap(cmap_name)
+    norm = plt.Normalize(vmin=0.0, vmax=zmax)
+    nx = Z_blocks[0][1].shape[0]  # 9 (qx = 0..pi)
+    ny = Z_blocks[0][1].shape[1]  # 3 (qy = 0..pi)
+    gap = 1.6
+    yticks, ylabels = [], []
+    for b_idx, (title, Z) in enumerate(Z_blocks):
+        y0 = b_idx * (ny + gap)
+        yticks.extend([y0 + 0.4, y0 + 2.4])
+        ylabels.extend(["0", "2"])
+        xs, ys, dzs = [], [], []
+        for ix in range(nx):
+            for iy in range(ny):
+                xs.append(ix)
+                ys.append(y0 + iy)
+                dzs.append(min(zmax, max(0.0, float(Z[ix, iy]))))
+        xs = np.asarray(xs, dtype=float)
+        ys = np.asarray(ys, dtype=float)
+        dzs = np.asarray(dzs, dtype=float)
+        cols = cmap(norm(dzs))
+        ax.bar3d(xs, ys, np.zeros_like(dzs), 0.85, 0.85, dzs, color=cols, edgecolor="0.15", linewidth=0.35, shade=True)
+        ax.text(nx * 0.42, y0 + 1.2, zmax * 1.08, title, fontsize=8.5, ha="center", va="bottom")
+    ax.set_xlabel(r"$8 q_x / \pi$", labelpad=4, fontsize=8.5)
+    ax.set_ylabel(r"$2 q_y / \pi$", labelpad=6, fontsize=8.5)
+    ax.set_yticks(yticks)
+    ax.set_yticklabels(ylabels, fontsize=7.5)
+    ax.set_zlabel(zlabel, labelpad=4, fontsize=8.5)
+    ax.set_zlim(0.0, zmax * 1.14)
+    ax.view_init(elev=25, azim=-46)
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    sm.set_array([])
+    return sm
+
+
+def plot_all_figures(d4: dict, d3: dict, d16: dict):
+    """Render all 8 standalone 1-to-1 PDFs matching published arXiv:1408.2567 Figs. 2-9."""
+    style()
+
+    # --- Fig. 2: 4x4 half-filled relative error (%) vs U/t ---
+    fig, ax = plt.subplots(figsize=(5.4, 4.4))
+    U2 = d4["fig2_U"]
+    vmc_y = [FIG2_VMC_ERR_PCT[int(u)] for u in U2]
+    ax.plot(U2, vmc_y, "-D", color="k", ms=7, lw=1.2, label="VMC (CPS-Pfaffian, ref.)")
+    ax.plot(U2, d4["fig2_sr_err"], "-D", color="#1f4fff", ms=7, lw=1.3, label=r"UHF-SR ($n=1$, gaussianx)")
+    ax.plot(U2, d4["fig2_fed_err"], "-D", color="#d62728", ms=7, lw=1.3, label=rf"UHF-FED ($n={int(d4['t1_nd'][-1])}$, gaussianx)")
+    ax.axhline(0.0, color="0.4", lw=0.7)
+    ax.set_xlabel(r"$U$ (in $t$ units)")
+    ax.set_ylabel(r"$100 \times (E_{\mathrm{exact}} - E) / E_{\mathrm{exact}}$")
+    ymax2 = max(1.05, float(np.max(d4["fig2_sr_err"])) * 1.12)
+    ax.set_xlim(1.2, 16.8); ax.set_ylim(-0.04 * ymax2, ymax2)
+    ax.legend(frameon=False, loc="upper left", fontsize=8.5)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_1408_2_4x4_err.pdf")
+    plt.close(fig)
+
+    # --- Fig. 3: Correlation energy kappa(%) vs 1/n for 6x6 and 8x8 at U=4t ---
+    fig, ax = plt.subplots(figsize=(5.4, 4.6))
+    for L, col, lbl in [(6, "#e31a1c", r"$6 \times 6$ UHF-FED ($^1B_1$)"), (8, "#1f4fff", r"$8 \times 8$ UHF-FED ($^1A_1$)")]:
+        kap = d3[f"kappa_L{L}"]
+        inv_n = 1.0 / np.arange(1, len(kap) + 1)
+        ax.plot(inv_n, kap, "-o", color=col, lw=2.0, ms=4.5, label=lbl)
+    ax.set_xlabel(r"$1/n$")
+    ax.set_ylabel(r"$\kappa\,(\%)$")
+    ax.set_xlim(0.0, 1.02)
+    ax.text(0.08, 0.12, r"$U = 4t$", transform=ax.transAxes, bbox=dict(facecolor="white", edgecolor="k", lw=0.8), fontsize=9.5)
+    ax.legend(frameon=False, loc="center right", fontsize=8.5)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_1408_3_kappa.pdf")
+    plt.close(fig)
+
+    # --- Figs. 4 & 5: 16x4 intrinsic determinant spin (a-c) and charge (d-f) densities ---
+    def _plot_stripes(U_val: int, fname: str):
+        sd = d16[f"sd_U{U_val}"]
+        cd = d16[f"cd_U{U_val}"]
+        n_show = sd.shape[0]
+        fig, axes = plt.subplots(n_show, 2, figsize=(10.4, 2.2 * n_show))
+        if n_show == 1:
+            axes = axes[None, :]
+        xs, ys = np.meshgrid(np.arange(1, 17), np.arange(1, 5), indexing="ij")
+        sd_scale = 260.0 / max(float(np.max(np.abs(sd))), 1e-6)
+        cd_scale = 260.0 / max(float(np.max(np.abs(cd))), 1e-6)
+        for r in range(n_show):
+            # Spin density (left column: a, b, c)
+            ax_s = axes[r, 0]
+            vals = sd[r]
+            cols = np.where(vals >= 0, "#1f4fff", "#e31a1c")
+            ax_s.scatter(xs.ravel(), ys.ravel(), s=np.abs(vals).ravel() * sd_scale + 3.0, c=cols.ravel(), edgecolors="none")
+            ax_s.set_xlim(0.4, 16.6); ax_s.set_ylim(0.4, 4.6)
+            ax_s.set_xticks(range(2, 17, 2)); ax_s.set_yticks([1, 2, 3, 4])
+            ax_s.set_ylabel(r"$i_y$"); ax_s.set_xlabel(r"$i_x$")
+            ax_s.text(0.02, -0.34, f"({chr(97 + r)})", transform=ax_s.transAxes, fontsize=9.5)
+            # Charge density (right column: d, e, f)
+            ax_c = axes[r, 1]
+            cvals = cd[r]
+            ccols = np.where(cvals >= 0, "#1f4fff", "#e31a1c")
+            ax_c.scatter(xs.ravel(), ys.ravel(), s=np.abs(cvals).ravel() * cd_scale + 3.0, c=ccols.ravel(), edgecolors="none")
+            ax_c.set_xlim(0.4, 16.6); ax_c.set_ylim(0.4, 4.6)
+            ax_c.set_xticks(range(2, 17, 2)); ax_c.set_yticks([1, 2, 3, 4])
+            ax_c.set_ylabel(r"$i_y$"); ax_c.set_xlabel(r"$i_x$")
+            ax_c.text(0.02, -0.34, f"({chr(100 + r)})", transform=ax_c.transAxes, fontsize=9.5)
+        fig.tight_layout()
+        savepdf(fig, HERE / fname)
+        plt.close(fig)
+
+    _plot_stripes(8, "fig_1408_4_stripes_u8.pdf")
+    _plot_stripes(2, "fig_1408_5_stripes_u2.pdf")
+
+    # --- Fig. 6: 4x4 (Ne=14, U=8t) momentum distribution n(qx, qy) ---
+    path6 = [(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (1, 1), (0, 0)]
+    lbls6 = ["(0,0)", "(0,1)", "(0,2)", "(1,2)", "(2,2)", "(1,1)", "(0,0)"]
+    nk8 = d4["nk_U8"]
+    y6 = [float(nk8[qx, qy]) for qx, qy in path6]
+    fig, ax = plt.subplots(figsize=(5.2, 4.8))
+    ax.plot(range(len(path6)), y6, "-D", color="k", ms=7.5, lw=1.3, label="UHF-FED (gaussianx)")
+    ax.set_xticks(range(len(path6))); ax.set_xticklabels(lbls6)
+    ax.set_xlabel(r"$q_x, q_y$ (in $\pi/2$ units)")
+    ax.set_ylabel(r"$n(q_x, q_y)$")
+    ax.set_ylim(0.0, 2.02)
+    ax.text(0.60, 0.88, r"$U = 8t$", transform=ax.transAxes, bbox=dict(facecolor="white", edgecolor="k", lw=0.8), fontsize=10)
+    ax.legend(frameon=False, loc="center", fontsize=9)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_1408_6_nk_4x4.pdf")
+    plt.close(fig)
+
+    # --- Fig. 7: 4x4 (Ne=14, U=4, 8, 12t) spin structure factor S(qx, qy) (3-panel stack: c, b, a) ---
+    path7 = [(0, 0), (1, 1), (2, 2), (3, 3), (2, 3), (1, 3), (0, 3), (0, 2), (0, 1)]
+    lbls7 = [f"({qx},{qy})" for qx, qy in path7]
+    fig, axes = plt.subplots(3, 1, figsize=(5.8, 9.2), sharex=True)
+    for row, (U_val, tag) in enumerate([(12, "(c)"), (8, "(b)"), (4, "(a)")]):
+        ax = axes[row]
+        sq = d4[f"Sq_U{U_val}"]
+        y7 = [float(sq[qx % 4, qy % 4]) for qx, qy in path7]
+        ax.plot(range(len(path7)), y7, "-D", color="k", ms=7, lw=1.3, label="UHF-FED (gaussianx)")
+        ax.set_ylabel(r"$S(q_x, q_y)$")
+        ax.set_ylim(0.0, 3.35)
+        ax.text(0.04, 0.86, tag, transform=ax.transAxes, fontsize=11)
+        ax.text(0.62, 0.72 if row < 2 else 0.34, rf"$U = {U_val}t$", transform=ax.transAxes, bbox=dict(facecolor="white", edgecolor="k", lw=0.8), fontsize=10)
+        if row == 2:
+            ax.legend(frameon=False, loc="upper center", fontsize=9)
+    axes[-1].set_xticks(range(len(path7))); axes[-1].set_xticklabels(lbls7)
+    axes[-1].set_xlabel(r"$q_x, q_y$ (in $\pi/2$ units)")
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_1408_7_sq_4x4.pdf")
+    plt.close(fig)
+
+    # --- Fig. 8: 16x4 (Ne=56) 3-panel 3D bar plot of n(q), S(q), D(q) for U=2, 4, 8, 12t ---
+    fig = plt.figure(figsize=(6.8, 12.2))
+    sq_max = max(8.0, max(float(np.max(d16[f"Sq_U{u}"][:9, :3])) for u in [2, 4, 8, 12]) * 1.02)
+    dq_max = max(0.75, max(float(np.max(d16[f"Dq_U{u}"][:9, :3])) for u in [2, 4, 8, 12]) * 1.04)
+    panels8 = [
+        ("nk", r"$n(q_x, q_y)$", 2.0, [12, 8, 4, 2]),
+        ("Sq", r"$S(q_x, q_y)$", sq_max, [2, 4, 8, 12]),
+        ("Dq", r"$D(q_x, q_y)$", dq_max, [2, 4, 8, 12]),
+    ]
+    for p_idx, (key, zlbl, zmax, u_ord) in enumerate(panels8):
+        ax = fig.add_subplot(3, 1, p_idx + 1, projection="3d")
+        blocks = [(rf"$U={u}t$", d16[f"{key}_U{u}"][:9, :3]) for u in u_ord]
+        sm = _plot_3d_bars(ax, blocks, zlbl, zmax)
+        fig.colorbar(sm, ax=ax, shrink=0.65, pad=0.08)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_1408_8_16x4_corr.pdf")
+    plt.close(fig)
+
+    # --- Fig. 9: 16x4 (Ne=56, U=12t) 2-panel 3D bar plot of M_2s and M_2d (v.c. vs non v.c.) ---
+    fig = plt.figure(figsize=(6.8, 8.6))
+    for p_idx, (k_vc, k_raw, zlbl) in enumerate([
+        ("M2s_vc_q", "M2s_q", r"$M_{2s}(q_x, q_y)$"),
+        ("M2d_vc_q", "M2d_q", r"$M_{2d}(q_x, q_y)$"),
+    ]):
+        ax = fig.add_subplot(2, 1, p_idx + 1, projection="3d")
+        blocks = [
+            ("v.c.", np.maximum(0.0, d16[k_vc][:9, :3])),
+            ("non v.c.", np.maximum(0.0, d16[k_raw][:9, :3])),
+        ]
+        zmax = max(9.5, float(np.max(d16[k_raw][:9, :3])) * 1.05)
+        sm = _plot_3d_bars(ax, blocks, zlbl, zmax)
+        ax.text2D(0.08, 0.88, r"$U = 12t$", transform=ax.transAxes, fontsize=10)
+        fig.colorbar(sm, ax=ax, shrink=0.68, pad=0.08)
+    fig.tight_layout()
+    savepdf(fig, HERE / "fig_1408_9_16x4_pair.pdf")
+    plt.close(fig)
+    print("[1408] All 8 standalone PDFs saved under benchmarks/lcgs_fermion/fig_1408_*.pdf")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Reproduce Tables I-II and Figs. 2-9 of arXiv:1408.2567.")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--cluster", action="store_true")
+    parser.add_argument("--plot-only", action="store_true")
+    args = parser.parse_args()
+
+    with jax.enable_x64():
+        if args.plot_only:
+            d4 = dict(np.load(DATA_DIR / "hubbard_4x4_tables_figs267.npz", allow_pickle=True))
+            d3 = dict(np.load(DATA_DIR / "fig3_kappa_6x6_8x8.npz", allow_pickle=True))
+            d16 = dict(np.load(DATA_DIR / "hubbard_16x4_figs4589.npz", allow_pickle=True))
+        else:
+            d4 = compute_table1_and_fig2_fig6_fig7(force=args.force, cluster=args.cluster)
+            d3 = compute_fig3_kappa_6x6_8x8(force=args.force, cluster=args.cluster)
+            d16 = compute_16x4_figs4_5_8_9(force=args.force, cluster=args.cluster)
+        plot_all_figures(d4, d3, d16)
+
+
+if __name__ == "__main__":
+    main()

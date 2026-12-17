@@ -1750,7 +1750,129 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax5d.legend(h_d, lbl_d, loc="upper right", fontsize=7.0, ncol=1)
 
     plotting.savepdf(fig5, outdir / "fig5_finite_h_and_thermal.pdf")
-    print(f"Saved all 4 PDFs in {outdir}")
+
+    # Standalone 1-to-1 figures matching arXiv:2204.02923 Figs. 3, 4, 5, S1 + Thermal Extension
+    fig3_s = Figure(figsize=(6.4, 5.4))
+    gs3_s = fig3_s.add_gridspec(2, 1, hspace=0.28)
+    ax3s_t = fig3_s.add_subplot(gs3_s[0, 0])
+    ax3s_b = fig3_s.add_subplot(gs3_s[1, 0])
+    for i_n, N_val in enumerate(qsk_Ns):
+        s = sub_qsk[sub_qsk["N"] == N_val].sort_values("L")
+        col = qsk_cols[i_n % len(qsk_cols)]
+        C_fit, B_fit = float(s["C_fit"].iloc[0]), float(s["B_fit"].iloc[0])
+        L_dense = np.linspace(0, N_val, 200)
+        ax3s_t.plot(L_dense, emc.eq6_entropy_model(L_dense, C_fit, B_fit, int(N_val)), "--", color=plotting.RUST, lw=1.05, alpha=0.9)
+        ax3s_t.errorbar(s["L"], s["S2_bits"], yerr=s["S2_se"], fmt="s", color=col, mfc="white", ms=3.2, capsize=1.2, elinewidth=0.55, label=f"$N={int(N_val)}$ ($C={C_fit:.3f}$)")
+    ax3s_t.set(ylabel=r"$\overline{S}_2(L; N)$ [bits]", title=r"(a) QSK GCS ($g = J, h = 0$) + Eq. (6) fit", xlim=(-1, max(qsk_Ns) + 2), ylim=(-0.05, float(sub_qsk["S2_bits"].max()) * 1.16))
+    ax3s_t.legend(loc="upper right", fontsize=7.6)
+
+    for i_n, N_val in enumerate(wgs_Ns):
+        col = wgs_cols[i_n % len(wgs_cols)]
+        sg = sub_goe[sub_goe["N"] == N_val].sort_values("L")
+        st = sub_txt[sub_txt["N"] == N_val].sort_values("L")
+        L_d = np.linspace(0, N_val, 200)
+        if not sg.empty:
+            Cg, Bg = float(sg["C_fit"].iloc[0]), float(sg["B_fit"].iloc[0])
+            ax3s_b.plot(L_d, emc.eq6_entropy_model(L_d, Cg, Bg, int(N_val)), "-", color=col, lw=1.2)
+            ax3s_b.plot(sg["L"], sg["S2_bits"], "o", color=col, mfc="white", ms=3.0, label=f"$N={int(N_val)}$ (GOE: {sg['S2_bits'].max():.2f})")
+        if not st.empty:
+            Ct, Bt = float(st["C_fit"].iloc[0]), float(st["B_fit"].iloc[0])
+            ax3s_b.plot(L_d, emc.eq6_entropy_model(L_d, Ct, Bt, int(N_val)), "--", color=col, lw=0.95, alpha=0.8)
+    ax3s_b.plot([], [], "-", color=plotting.INK, lw=1.2, label=r"Solid: $\mathrm{Var}=1/(2N)$ ($C=0.087$)")
+    ax3s_b.plot([], [], "--", color=plotting.INK, lw=0.95, label=r"Dashed: $\mathrm{Var}=1/N$ ($C=0.169$)")
+    ax3s_b.set(xlabel=r"Subsystem size $L$", ylabel=r"$\overline{S}_2(L; N)$ [bits]", title=r"(b) Random WGS $V(M)|+\cdots+\rangle$: GOE $1/(2N)$ vs text $1/N$", xlim=(-2, max(wgs_Ns) + 4), ylim=(-0.2, float(sub_txt["S2_bits"].max()) * 1.48))
+    ax3s_b.legend(loc="upper left", fontsize=7.0, ncol=2, columnspacing=0.8)
+    plotting.savepdf(fig3_s, outdir / "fig3_entropy.pdf")
+
+    fig4_s = Figure(figsize=(7.0, 3.6))
+    ax4s = fig4_s.add_subplot(111)
+    for i_n, N_val in enumerate(c_Ns):
+        s = df4[df4["N"] == N_val].sort_values("g")
+        col = qsk_cols[i_n % len(qsk_cols)]
+        ax4s.errorbar(s["g"], s["C_bits"], yerr=s["C_se"], color=col, marker=size_markers[i_n % len(size_markers)], ms=3.8, lw=1.25, capsize=1.6, elinewidth=0.6, label=f"$N={int(N_val)}$")
+    ax4s.plot(g_pt, C_pt, "--", color=plotting.INK, lw=1.0, label=r"Large-$g$ PT")
+    ax4s.axvline(1.5, color=plotting.RUST, ls=":", lw=0.95)
+    ax4s.text(1.54, c_ymax * 0.88, r"$g_c^{\mathrm{GCS}}\!\approx\!1.5\,J$", fontsize=8.5, ha="left", color=plotting.RUST)
+    ax4s.set(xlabel=r"Transverse field $g / J$", ylabel=r"Volume-law slope $C(N)$ [bits/spin]", xlim=(-0.06, 3.06), ylim=(-0.004, c_ymax))
+    ax4s.legend(loc="upper left", fontsize=8.0)
+    plotting.savepdf(fig4_s, outdir / "fig4_C_vs_g.pdf")
+
+    fig5_s = Figure(figsize=(7.0, 3.8))
+    ax5s = fig5_s.add_subplot(111)
+    ax5s_r = ax5s.twinx()
+    ax5s_r.spines["right"].set_visible(True)
+    ax5s_r.spines["right"].set_color(plotting.GRAY)
+    ax5s_r.spines["top"].set_visible(False)
+    l5s, lbl5s = [], []
+    for ih, hv in enumerate(h_vals):
+        sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
+        col = h_cols[ih % len(h_cols)]
+        (l1,) = ax5s.plot(sh["g"], sh["chi_sg_per_N"], "-", color=col, lw=1.3, marker="s", ms=3.0)
+        ax5s_r.plot(sh["g"], sh["C_bits"], "--", color=col, lw=1.15, marker="o", mfc="white", ms=3.0)
+        l5s.append(l1)
+        lbl5s.append(f"$h/J={hv:g}$")
+    (l_sol,) = ax5s.plot([], [], "-", color=plotting.INK, lw=1.2)
+    (l_das,) = ax5s.plot([], [], "--", color=plotting.INK, lw=1.1)
+    ax5s.set(xlabel=r"Transverse field $g / J$", ylabel=r"$\chi_{\mathrm{sg}} / N$ (solid, squares)", xlim=(-0.06, 3.06), ylim=(-0.03, 1.06), title=r"Longitudinal disorder crossover ($N = 50$, $1000$ realizations)")
+    ax5s_r.set(ylabel=r"Slope $C(N)$ [bits/spin] (dashed, circles)", ylim=(-0.005, max(0.115, float(sub_h["C_bits"].max()) * 1.22)))
+    ax5s.legend(l5s + [l_sol, l_das], lbl5s + [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C$ (right)"], loc="upper right", fontsize=7.6, ncol=2, columnspacing=0.9)
+    plotting.savepdf(fig5_s, outdir / "fig5_finite_h.pdf")
+
+    figS1_s = Figure(figsize=(7.0, 3.6))
+    axS1 = figS1_s.add_subplot(111)
+    hs1, lbls1 = [], []
+    for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
+        s_ed = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "ED")].sort_values("g")
+        s_g = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "GCS")].sort_values("g")
+        s_c = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "CS")].sort_values("g")
+        (l_ed,) = axS1.plot(s_ed["g"], s_ed["M_x"], "-", color=col, lw=1.4)
+        l_g = axS1.errorbar(s_g["g"], s_g["M_x"], yerr=s_g["M_x_se"], fmt="s", color=col, mfc="white", ms=3.6, capsize=1.4, elinewidth=0.6)
+        (l_c,) = axS1.plot(s_c["g"], s_c["M_x"], ":", color=col, lw=1.0, alpha=0.85)
+        hs1.extend([l_ed, l_g, l_c])
+        lbls1.extend([f"ED ($N={N_val}$)", f"GCS ($N={N_val}$)", f"CS ($N={N_val}$)"])
+    axS1.set(xlabel=r"Transverse field $g / J$", ylabel=r"Total transverse magnetization $M_x$", xlim=(-0.06, 3.06), ylim=(-0.3, 12.6))
+    axS1.legend(hs1, lbls1, loc="lower right", ncol=2, fontsize=7.8, columnspacing=1.0)
+    plotting.savepdf(figS1_s, outdir / "figS1_magnetization.pdf")
+
+    fig_th = Figure(figsize=(10.2, 3.6))
+    ax_th_l, ax_th_r = fig_th.subplots(1, 2)
+    ax_th_l2 = ax_th_l.twinx()
+    ax_th_l2.spines["right"].set_visible(True)
+    ax_th_l2.spines["right"].set_color(plotting.GRAY)
+    ax_th_l2.spines["top"].set_visible(False)
+    htl, lbltl = [], []
+    for g_th, col in g_th_cols.items():
+        s_ed = df_th[(np.isclose(df_th["g"], g_th)) & (df_th["method"] == "ThermalED")].sort_values("T")
+        s_tb = df_th[(np.isclose(df_th["g"], g_th)) & (df_th["method"] == "ThermalChartB")].sort_values("T")
+        s_cs = df_th[(np.isclose(df_th["g"], g_th)) & (df_th["method"] == "ThermalCS")].sort_values("T")
+        (l_ed,) = ax_th_l.plot(s_ed["T"], s_ed["F_per_spin"], "-", color=col, lw=1.35)
+        (l_tb,) = ax_th_l.plot(s_tb["T"], s_tb["F_per_spin"], "o", color=col, mfc="white", ms=3.8)
+        (l_cs,) = ax_th_l.plot(s_cs["T"], s_cs["F_per_spin"], ":", color=col, lw=1.0)
+        htl.extend([l_ed, l_tb, l_cs])
+        lbltl.extend([f"ED ($g={g_th:g}$)", f"Chart B ($g={g_th:g}$)", f"CS ($g={g_th:g}$)"])
+        ax_th_l2.plot(s_ed["T"], s_ed["S_per_spin"], "--", color=col, lw=1.0, alpha=0.8)
+        ax_th_l2.plot(s_tb["T"], s_tb["S_per_spin"], "^", color=col, ms=3.1, alpha=0.85)
+    ax_th_l2.axhline(math.log(2.0), color=plotting.GRAY, ls=":", lw=0.65)
+    ax_th_l2.text(3.04, math.log(2.0) + 0.015, r"$\ln 2$", fontsize=7.5, ha="right", color=plotting.GRAY)
+    ax_th_l.set(xlabel=r"Temperature $T / J$", ylabel=r"Free energy per spin $F / N$ (solid / $\circ$)", xlim=(0.05, 3.12), ylim=(-2.58, -0.62), title=r"(a) Thermal Chart B free energy & entropy ($N=8$)")
+    ax_th_l2.set(ylabel=r"Entropy $S / N$ [nats] (dashed / $\triangle$)", ylim=(-0.03, 0.80))
+    ax_th_l2.legend(htl, lbltl, loc="lower center", bbox_to_anchor=(0.48, 0.01), fontsize=6.7, ncol=2, columnspacing=0.8, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
+    htr, lbltr = [], []
+    for g_th, col in g_th_cols.items():
+        s_ed = df_th[(np.isclose(df_th["g"], g_th)) & (df_th["method"] == "ThermalED")].sort_values("T")
+        s_tb = df_th[(np.isclose(df_th["g"], g_th)) & (df_th["method"] == "ThermalChartB")].sort_values("T")
+        s_cs = df_th[(np.isclose(df_th["g"], g_th)) & (df_th["method"] == "ThermalCS")].sort_values("T")
+        (l_ed,) = ax_th_r.plot(s_ed["T"], s_ed["chi_sg"], "-", color=col, lw=1.35)
+        l_tb = ax_th_r.errorbar(s_tb["T"], s_tb["chi_sg"], yerr=s_tb["chi_sg_se"], fmt="o", color=col, mfc="white", ms=3.8, capsize=1.5, elinewidth=0.6)
+        (l_cs,) = ax_th_r.plot(s_cs["T"], s_cs["chi_sg"], ":", color=col, lw=1.0)
+        htr.extend([l_ed, l_tb, l_cs])
+        lbltr.extend([f"Thermal ED ($g={g_th:g}$)", f"Thermal Chart B ($g={g_th:g}$)", f"Thermal CS ($g={g_th:g}$)"])
+    ax_th_r.axhline(1.0, color=plotting.GRAY, lw=0.65, ls="--")
+    ax_th_r.set(xlabel=r"Temperature $T / J$", ylabel=r"Thermal susceptibility $\chi_{\mathrm{sg}}(T, g)$", xlim=(0.05, 3.12), ylim=(0.8, max(4.5, float(df_th["chi_sg"].max()) * 1.12)), title=r"(b) Finite-temperature spin-glass melting ($N=8$)")
+    ax_th_r.legend(htr, lbltr, loc="upper right", fontsize=7.0, ncol=1)
+    plotting.savepdf(fig_th, outdir / "fig_thermal_chart_b.pdf")
+
+    print(f"Saved all standalone and combined PDFs in {outdir}")
 
 
 # ---------------------------------------------------------------------------

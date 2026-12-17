@@ -64,6 +64,7 @@ plugins:
 
 markdown_extensions:
   - admonition
+  - attr_list
   - md_in_html
   - pymdownx.arithmatex:
       generic: true
@@ -86,6 +87,7 @@ extra_javascript:
 nav:
   - Home: README.md
   - User Guide:
+      - Introduction to Methods: user_guide/introduction.md
       - Quickstart: user_guide/quickstart.ipynb
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.ipynb
@@ -100,6 +102,7 @@ nav:
           - Finite-T Holstein & BCS (1912.11907): benchmarks/electron_phonon/shi_2020_thermal.md
           - Trapped-Ion Spin–Holstein (2108.13730): benchmarks/electron_phonon/knoerzer_2021_ions.md
           - Hubbard–Holstein NGSED (1910.01792, 2101.03495): benchmarks/electron_phonon/wang_2020_ngsed.md
+          - Scalable Hubbard–Holstein NGSMPS (2607.08176): benchmarks/electron_phonon/jiang_2026_ngsmps.md
       - Bosonic TDVP & Variational Geometry:
           - Bose–Hubbard TDVP (1907.04837): benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
           - Non-Kähler Geometry (2004.01015): benchmarks/bosonic_geometry/hackl_2020_geometry.md
@@ -117,7 +120,12 @@ nav:
           - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
           - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
       - Linear Combinations of Gaussian States:
-          - Fermionic & Bosonic LCGS (2611.19313, 1408.2567, 2507.14076): benchmarks/lcgs/gaussian_superpositions.md
+          - Overview (Cross-Paper Diagnostics): benchmarks/lcgs/gaussian_superpositions.md
+          - Cruz–Cirac–Wild Beyond-MF (2611.19313): benchmarks/lcgs/cruz_2026_beyond_mf.md
+          - Rodríguez-Guzmán Hubbard FED (1408.2567): benchmarks/lcgs/rodriguez_guzman_2014_fed.md
+          - Boutin–Bauer Impurity LCGS (2105.01088): benchmarks/lcgs/boutin_bauer_2021_impurity.md
+          - Bourassa Bosonic Qubits (2103.05530): benchmarks/lcgs/bourassa_2021_bosonic.md
+          - Tosca–Ciuti Bosonic VMG (2507.14076): benchmarks/lcgs/tosca_2025_vmg.md
       - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
           - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
       - Full Comparison Table: benchmarks/table.md
