@@ -1,6 +1,6 @@
 """Automatic API reference & root-doc generator for MkDocs (`mkdocs-gen-files`).
 
-Discovers every public module under ``src/flowngs/`` and writes a corresponding
+Discovers every public module under ``src/vargaussx/`` and writes a corresponding
 ``mkdocstrings`` page under ``reference/``, plus mirrors root ``NOTATION.md`` and
 ``benchmarks/README.md`` into the built site with repo-relative links rewritten
 to GitHub URLs so every benchmark PDF/CSV/script link resolves cleanly.
@@ -52,8 +52,8 @@ for src_rel, dst_rel, base_dir in (
             fd.write(_rewrite_links(src_path.read_text(encoding="utf-8"), base_dir))
         mkdocs_gen_files.set_edit_path(dst_rel, src_path.relative_to(ROOT))
 
-# Auto-generate API reference pages for every public Python module in src/flowngs/.
-for path in sorted((SRC / "flowngs").rglob("*.py")):
+# Auto-generate API reference pages for every public Python module in src/vargaussx/.
+for path in sorted((SRC / "vargaussx").rglob("*.py")):
     module_path = path.relative_to(SRC).with_suffix("")
     doc_path = path.relative_to(SRC).with_suffix(".md")
     full_doc_path = Path("reference", doc_path)

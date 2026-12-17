@@ -1,6 +1,6 @@
 """Benchmark Fig. 7: Vibrating Anderson–Holstein molecular junction under a THz voltage cycle (arXiv:1904.00932).
 
-Reproduces Shi, Cirac & Demler (`arXiv:1904.00932`) using FlowNGS's parity-decoupled
+Reproduces Shi, Cirac & Demler (`arXiv:1904.00932`) using VarGaussX's parity-decoupled
 moving-polaron variational manifold `AndersonHolsteinState`:
 
   - Panel (a): Equilibrium charge-state crossover `<n_d(g)>` and polaron shift `<X(g)>`
@@ -46,9 +46,9 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from flowngs import plotting
-from flowngs.models import anderson_holstein as ah
-from flowngs.models.anderson_holstein import solve_anderson_holstein_best_ground
+from vargaussx import plotting
+from vargaussx.models import anderson_holstein as ah
+from vargaussx.models.anderson_holstein import solve_anderson_holstein_best_ground
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 

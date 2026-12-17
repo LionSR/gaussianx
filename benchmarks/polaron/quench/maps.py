@@ -8,9 +8,9 @@ import jax.numpy as jnp
 import numpy as np
 import tyro
 
-from flowngs import driver, operator, vqs
-from flowngs.gaussian import bosons
-from flowngs.models import polaron as llp
+from vargaussx import driver, operator, vqs
+from vargaussx.gaussian import bosons
+from vargaussx.models import polaron as llp
 
 CASES = {
     "fig6_k0": operator.Polaron(0.0, 1.0),

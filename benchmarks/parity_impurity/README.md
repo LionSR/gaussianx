@@ -1,6 +1,6 @@
 # Parity-Decoupled Quantum Impurity Models — Kondo, SC-Kondo & Anderson
 
-Reproductions of four parity-decoupled non-Gaussian variational quantum impurity papers using FlowNGS's reusable [`kondo_parity`](../../src/flowngs/models/kondo_parity.py) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/flowngs/transformations/parity.py) kernels:
+Reproductions of four parity-decoupled non-Gaussian variational quantum impurity papers using VarGaussX's reusable [`kondo_parity`](../../src/vargaussx/models/kondo_parity.py) library and root-free [`SpinParityDecoupling` / `AndersonParity`](../../src/vargaussx/transformations/parity.py) kernels:
 
 - **Ashida, Shi, Bañuls, Cirac & Demler**, *Solving quantum impurity problems in and out of equilibrium with variational approach* ([`arXiv:1801.05825`](https://arxiv.org/abs/1801.05825), PRL 121, 026805)
 - **Ashida, Shi, Bañuls, Cirac & Demler**, *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems* ([`arXiv:1802.03861`](https://arxiv.org/abs/1802.03861), PRB 98, 024103)
@@ -12,7 +12,7 @@ Reproductions of four parity-decoupled non-Gaussian variational quantum impurity
 From the repository root with `.[test,benchmarks]` installed:
 
 ~~~sh
-# 0. Exact dense Fock-space ED verification (< 1e-12) and FlowNGS extension tests
+# 0. Exact dense Fock-space ED verification (< 1e-12) and VarGaussX extension tests
 .venv/bin/pytest -v test/variational/test_kondo_parity.py test/variational/test_extensions.py
 
 # 1. Fig. 1 — Anisotropic Kondo QPT, Kondo cloud collapse, and Bethe Ansatz (~183 s)
@@ -34,7 +34,7 @@ JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig3_sc_kond
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig4_anderson_parity.py --plot-only
 ~~~
 
-Tested on Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers live in [`src/flowngs/models/kondo_parity.py`](../../src/flowngs/models/kondo_parity.py), [`src/flowngs/transformations/parity.py`](../../src/flowngs/transformations/parity.py), and [`src/flowngs/gaussian/fermion_twist.py`](../../src/flowngs/gaussian/fermion_twist.py) with zero SciPy/Diffrax/Fermix dependencies.
+Tested on Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers live in [`src/vargaussx/models/kondo_parity.py`](../../src/vargaussx/models/kondo_parity.py), [`src/vargaussx/transformations/parity.py`](../../src/vargaussx/transformations/parity.py), and [`src/vargaussx/gaussian/fermion_twist.py`](../../src/vargaussx/gaussian/fermion_twist.py) with zero SciPy/Diffrax/Fermix dependencies.
 
 ## Outputs
 
@@ -51,7 +51,7 @@ Tested on Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and M
 ## Conventions, algorithmic design, and literature audit notes
 
 1. **Mode ordering & Nambu conventions:**
-   - FlowNGS `SpinParityDecoupling` orders modes as `(dn_0..dn_{L-1}, up_0..up_{L-1})` (whereas `1801`/`1802`/`2501` write `(up, down)`), with Nambu spinor $C = (c, c^\dagger)^T$ and covariance $\Gamma_f = \langle C C^\dagger \rangle$ ($\rho_{ab} = \langle c_a^\dagger c_b\rangle = \Gamma_f[n+a, n+b]$, $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle = U\Gamma_f[j, n+L+j]$).
+   - VarGaussX `SpinParityDecoupling` orders modes as `(dn_0..dn_{L-1}, up_0..up_{L-1})` (whereas `1801`/`1802`/`2501` write `(up, down)`), with Nambu spinor $C = (c, c^\dagger)^T$ and covariance $\Gamma_f = \langle C C^\dagger \rangle$ ($\rho_{ab} = \langle c_a^\dagger c_b\rangle = \Gamma_f[n+a, n+b]$, $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle = U\Gamma_f[j, n+L+j]$).
    - `AndersonParityHamiltonian` orders modes as `(f, dn_0..dn_{L-1}, up_0..up_{L-1})`.
    - Every Hamiltonian, observable, and gradient is verified against dense Fock-space ED at $L = 2, 3$ to `< 1e-12` in [`test_kondo_parity.py`](../../test/variational/test_kondo_parity.py).
 2. **Magnetization conventions across papers:**
@@ -69,7 +69,7 @@ Tested on Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and M
 
 ## Quantitative verification against published anchors
 
-| Benchmark / Observable | Published anchor | FlowNGS result | Notes |
+| Benchmark / Observable | Published anchor | VarGaussX result | Notes |
 |---|---|---|---|
 | `1802` Fig. 3(a) $E_{\rm var}-E_f$ at $j_\parallel = -1, -0.4, 0, +1$ ($j_\perp=0.5$) | $\approx -0.55,\,-0.22,\,-0.42,\,-1.66$ | $-0.5443,\,-0.2168,\,-0.4511,\,-1.6693$ | $L=80$ (161 unfolded sites), beats Yosida across full scan |
 | `1802` Fig. 3(b) $m=\langle s^z_{\rm imp}\rangle$ at $j_\parallel=-1, -0.25, +1$ | $\approx 0.495,\,0.25,\,0$ | $0.4950,\,0.2498,\,0.0000$ | Captures exact NGS residual magnetization drop near $j_\parallel \approx -0.2$ |

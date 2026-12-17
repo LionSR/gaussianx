@@ -9,16 +9,16 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-import flowngs as ng
-from flowngs.minimizers import minimize_gaussian_sum
-from flowngs.operator import (
+import vargaussx as ng
+from vargaussx.minimizers import minimize_gaussian_sum
+from vargaussx.operator import (
     Hubbard,
     QuadraticFermion,
     contraction,
     fermion_density_density_word,
     fermion_quadratic_word,
 )
-from flowngs.vqs import (
+from vargaussx.vqs import (
     GaussianMixture,
     GaussianSum,
     HFBKet,

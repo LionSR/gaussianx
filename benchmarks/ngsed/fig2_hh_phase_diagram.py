@@ -23,8 +23,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs import plotting
-from flowngs.models.ngsed import (
+from vargaussx import plotting
+from vargaussx.models.ngsed import (
     PeriodicLattice,
     ngsed_excitation_gap,
     ngsed_observables,

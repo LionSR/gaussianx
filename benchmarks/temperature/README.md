@@ -2,9 +2,9 @@
 
 [Checkerboard response and six common tangents](../response/CHARGE.md) · [Comparison figure](../response/charge.pdf)
 
-[Shi, Demler & Cirac, Fig. 3(a,b)](https://arxiv.org/abs/1912.11907) · [Script](cuts.py) · [Numerical roots](cuts.csv) · [Bloch equations](../../src/flowngs/models/holstein/two_sublattice.py)
+[Shi, Demler & Cirac, Fig. 3(a,b)](https://arxiv.org/abs/1912.11907) · [Script](cuts.py) · [Numerical roots](cuts.csv) · [Bloch equations](../../src/vargaussx/models/holstein/two_sublattice.py)
 
-Periodic $50\times50$, $t=1$, $\omega_b=10$, $\nu=0.60$ **per spin**. The chemical potential couples to $n=2\nu$. This is the real, inversion-even, spin-balanced singlet implementation of ansatz (ii), with independent A and B onsite fields, all separations and a generally nonsymmetric displacement kernel. There is no number projection, staggered source or unrestricted real-space texture. Run from the FlowNGS root with `.[benchmarks]` installed:
+Periodic $50\times50$, $t=1$, $\omega_b=10$, $\nu=0.60$ **per spin**. The chemical potential couples to $n=2\nu$. This is the real, inversion-even, spin-balanced singlet implementation of ansatz (ii), with independent A and B onsite fields, all separations and a generally nonsymmetric displacement kernel. There is no number projection, staggered source or unrestricted real-space texture. Run from the VarGaussX root with `.[benchmarks]` installed:
 
 ~~~sh
 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 python -B benchmarks/temperature/cuts.py

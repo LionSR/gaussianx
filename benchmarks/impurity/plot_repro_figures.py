@@ -1,8 +1,8 @@
-"""Plot clean standalone 1-to-1 FlowNGS reproductions of Shi, Demler & Cirac (1707.05902) Figs. 8–11.
+"""Plot clean standalone 1-to-1 VarGaussX reproductions of Shi, Demler & Cirac (1707.05902) Figs. 8–11.
 
 Reads the computed ``N_b = 200`` CSVs in ``benchmarks/impurity/`` (and evaluates the two 1D
 ``Delta`` slices for Fig. 9 squeezing $S_X(k, \alpha)$) to render standalone figures in
-``flowngs.plotting.style()`` matching Figs. 8, 9, 10(b–d), and 11(a–f) of arXiv:1707.05902.
+``vargaussx.plotting.style()`` matching Figs. 8, 9, 10(b–d), and 11(a–f) of arXiv:1707.05902.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from flowngs import plotting
-from flowngs.models import impurity as sb
+from vargaussx import plotting
+from vargaussx.models import impurity as sb
 
 ROOT = Path(__file__).resolve().parent
 

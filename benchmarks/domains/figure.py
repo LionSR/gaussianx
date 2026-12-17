@@ -5,8 +5,8 @@ from pathlib import Path
 import pandas as pd
 from matplotlib.figure import Figure
 
-from flowngs import plotting
-from flowngs.observable.coexistence import Tangent
+from vargaussx import plotting
+from vargaussx.observable.coexistence import Tangent
 
 HERE = Path(__file__).parent
 CASE = ["size", "filling"]

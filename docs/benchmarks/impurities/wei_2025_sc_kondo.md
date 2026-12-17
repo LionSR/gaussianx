@@ -3,10 +3,10 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562); two-lead normal-metal transport comparisons also reference Y. Ashida et al., Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10.
 
-**FlowNGS modules:** `flowngs.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `flowngs.gaussian.fermion_twist`, `flowngs.models.kondo_parity` · **Benchmark scripts:** [benchmarks/parity_impurity](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/parity_impurity)
+**VarGaussX modules:** `vargaussx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `vargaussx.gaussian.fermion_twist`, `vargaussx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/parity_impurity](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/parity_impurity)
 </div>
 
-Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U > 0$) creates a competition between $s$-wave superconducting pairing ($\Delta$) and Kondo screening ($T_K$), driving a first-order Yu–Shiba–Rusinov (YSR) transition between an unscreened spin-doublet ground state (even bath fermion parity) and a screened spin-singlet ground state (odd bath fermion parity). FlowNGS applies `SpinParityDecoupling(mode="global_sc")` with simultaneous evaluation of the $\pm\frac{\pi}{2}(N_\uparrow - N_\downarrow)$ fermion twists, treating 1D chains, 2D square lattices, and two-lead Josephson junctions within a single parity-projected paired Gaussian manifold.
+Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U > 0$) creates a competition between $s$-wave superconducting pairing ($\Delta$) and Kondo screening ($T_K$), driving a first-order Yu–Shiba–Rusinov (YSR) transition between an unscreened spin-doublet ground state (even bath fermion parity) and a screened spin-singlet ground state (odd bath fermion parity). VarGaussX applies `SpinParityDecoupling(mode="global_sc")` with simultaneous evaluation of the $\pm\frac{\pi}{2}(N_\uparrow - N_\downarrow)$ fermion twists, treating 1D chains, 2D square lattices, and two-lead Josephson junctions within a single parity-projected paired Gaussian manifold.
 
 ## Figure 1 — 1D YSR Transition, $\pi$-Phase Shift, and Two-Lead Dual Junction
 
@@ -23,10 +23,10 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 3](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig3_sc_kondo_ysr.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig3_sc_kondo_ysr.webp)
+[![VarGaussX Fig. 3](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig3_sc_kondo_ysr.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig3_sc_kondo_ysr.webp)
 
 </div>
 </div>
@@ -39,7 +39,7 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 
 **Original caption (arXiv:2501.05562 Fig. 5):** (a) The singlet–doublet transition point $J_c$ as a function of $U$ for the two-lead bath with system size $N = 2L = 400$. (b) The SC order parameter $\Delta_j$ in the doublet phase $(U = 2.0, J = 0.6)$ and the singlet phase $(U = 2.0, J = 1.2)$ near the impurity location $j = 0$ (indicated by the dashed vertical line). The inset shows the spatial distribution of the impurity–bath spin correlation $\chi_j$.
 
-**FlowNGS reproduction & limits:** Equilibrium YSR physics in 1D ($N = 151$ sites, half-filling $\mu = -U/2$, panels a–b) and in a two-lead superconducting junction ($L_{\mathrm{lead}} = 60$, $N = 120$ sites, panel c). At $U = 1.6, 2.0, 2.4$, critical couplings $J_c = 1.704, 1.911, 2.129$ match the printed transition curve ($\approx 1.80, 1.90, 2.15$, where the published $N = 401$ chain has a slightly larger gap at $U = 1.6$). In panel (b), the 1D singlet exhibits the global $\pi$-shift ($\Delta_0 = 0.0000$, $\Delta_{\mp 5} = \pm 0.350$) and screening sum $\Sigma_\chi = -0.7499$ versus $-0.0475$ in the doublet. In panel (c), the doublet stabilizes the $\pi$-junction ($\Delta_{\pm 1} = \mp 0.481$, published $\approx \mp 0.48$) while the singlet stabilizes the $0$-junction ($\Delta_{\pm 1} = +0.147$, published $\approx +0.15$). Documented branch finding at strong coupling $U = 3.2$: initializing the odd-parity sector in the reflection-even $0$-phase state ($\Delta_{j\ne 0} > 0, \Delta_0 < 0$) reproduces the printed curve ($(E_s - E_d)/\Delta = +0.834$ at $J = 0.4$, $J_c = 2.726$ vs printed $2.73$), whereas the global $\pi$-kink soliton singlet plotted in panel (a) has strictly lower variational energy by $0.07\text{–}0.16\,\Delta$ across all $J$, shifting the variational crossing to $J_c(3.2) = 2.551$.
+**VarGaussX reproduction & limits:** Equilibrium YSR physics in 1D ($N = 151$ sites, half-filling $\mu = -U/2$, panels a–b) and in a two-lead superconducting junction ($L_{\mathrm{lead}} = 60$, $N = 120$ sites, panel c). At $U = 1.6, 2.0, 2.4$, critical couplings $J_c = 1.704, 1.911, 2.129$ match the printed transition curve ($\approx 1.80, 1.90, 2.15$, where the published $N = 401$ chain has a slightly larger gap at $U = 1.6$). In panel (b), the 1D singlet exhibits the global $\pi$-shift ($\Delta_0 = 0.0000$, $\Delta_{\mp 5} = \pm 0.350$) and screening sum $\Sigma_\chi = -0.7499$ versus $-0.0475$ in the doublet. In panel (c), the doublet stabilizes the $\pi$-junction ($\Delta_{\pm 1} = \mp 0.481$, published $\approx \mp 0.48$) while the singlet stabilizes the $0$-junction ($\Delta_{\pm 1} = +0.147$, published $\approx +0.15$). Documented branch finding at strong coupling $U = 3.2$: initializing the odd-parity sector in the reflection-even $0$-phase state ($\Delta_{j\ne 0} > 0, \Delta_0 < 0$) reproduces the printed curve ($(E_s - E_d)/\Delta = +0.834$ at $J = 0.4$, $J_c = 2.726$ vs printed $2.73$), whereas the global $\pi$-kink soliton singlet plotted in panel (a) has strictly lower variational energy by $0.07\text{–}0.16\,\Delta$ across all $J$, shifting the variational crossing to $J_c(3.2) = 2.551$.
 
 </div>
 </div>
@@ -58,10 +58,10 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 5](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig5_2d_sc_kondo.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig5_2d_sc_kondo.webp)
+[![VarGaussX Fig. 5](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig5_2d_sc_kondo.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig5_2d_sc_kondo.webp)
 
 </div>
 </div>
@@ -70,7 +70,7 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 
 **Original caption (arXiv:2501.05562 Fig. 1e &amp; Fig. 2b–d):** Fig. 1(e): Singlet–doublet energy difference $(E_s - E_d)/\Delta$ versus $J$ on a 2D square lattice ($N = 41 \times 41$) with inset $J_c(U)$. Fig. 2(b): The gap and impurity–bath spin correlation near the Kondo impurity coupled to the center $\mathbf{j} = (0, 0)$ of the 2D bath ($N = 41 \times 41$) for both the doublet phase $(U = 2.0, J = 1.6)$ and the singlet phase $(U = 2.0, J = 3.2)$. Fig. 2(c): Sum of the impurity–bath spin correlation $\Sigma_\chi = \sum_{\mathbf{j}} \chi_{\mathbf{j}}$ and size of the (partial) Kondo cloud $\xi$ as a function of $J$ for the 2D bath at $U = 2.0$; the vertical line marks the singlet–doublet transition, and the inset shows the SC order parameter $\Delta_{\mathbf{0}}$ at the impurity site $\mathbf{0} = (0, 0)$. Fig. 2(d): Same as (c) as a function of $U$ at fixed $J = 3.0$.
 
-**FlowNGS reproduction & limits:** Ground-state YSR transition at the published $41 \times 41$ square attractive Fermi–Hubbard lattice size ($N = 1681$ sites, $4N = 6724$ Nambu–Majorana dimension, $U = 2.0$, $\Delta_{\mathrm{bulk}} = 0.37615$, run on `tqog03` V100 in 6782 s). The YSR singlet–doublet crossing occurs at $J_c = 1.9314$ (printed $41 \times 41$ value $\approx 1.97$), accompanied by the discontinuous sign reversal of the on-site pairing from $\Delta_{(0,0)} = +0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$) and the jump in the Kondo screening sum rule from $\Sigma_\chi = -0.0427$ ($S^2 = 0.751$) in the doublet to $\Sigma_\chi = -0.7499$ ($\max|\Sigma_\chi + 3/4| = 2.5 \times 10^{-4}$, $S^2 = 0.0003$) in the singlet, with cloud radius decaying smoothly from $\xi = 2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$).
+**VarGaussX reproduction & limits:** Ground-state YSR transition at the published $41 \times 41$ square attractive Fermi–Hubbard lattice size ($N = 1681$ sites, $4N = 6724$ Nambu–Majorana dimension, $U = 2.0$, $\Delta_{\mathrm{bulk}} = 0.37615$, run on `tqog03` V100 in 6782 s). The YSR singlet–doublet crossing occurs at $J_c = 1.9314$ (printed $41 \times 41$ value $\approx 1.97$), accompanied by the discontinuous sign reversal of the on-site pairing from $\Delta_{(0,0)} = +0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$) and the jump in the Kondo screening sum rule from $\Sigma_\chi = -0.0427$ ($S^2 = 0.751$) in the doublet to $\Sigma_\chi = -0.7499$ ($\max|\Sigma_\chi + 3/4| = 2.5 \times 10^{-4}$, $S^2 = 0.0003$) in the singlet, with cloud radius decaying smoothly from $\xi = 2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$).
 
 </div>
 </div>
@@ -90,10 +90,10 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 6](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig6_two_lead_transport.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig6_two_lead_transport.webp)
+[![VarGaussX Fig. 6](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig6_two_lead_transport.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_fig6_two_lead_transport.webp)
 
 </div>
 </div>
@@ -106,7 +106,7 @@ Coupling a spin-$1/2$ Kondo impurity to an attractive Fermi–Hubbard bath ($U >
 
 **Original caption (arXiv:2501.05562 Fig. 9):** Two-lead transport dynamics in the singlet phase (regime IV, $N = 2L = 400$). (a) Current $I(t)$ for bias voltages $V = 0.1, 0.4, 0.8$ (light to dark) for both non-interacting ($U = 0$, red) and attractively interacting ($U = 2$, blue) baths at $J = 2$. (b) Steady-state DC conductance $G(V)$ versus $V$; inset shows the deviation from $2e^2/h$. (c) Small-bias conductance $G(V = 0.01)$ in the singlet phase ($J = 2.5$) versus $U$ for Hubbard, BCS, and chemical-potential-corrected Hubbard baths.
 
-**FlowNGS reproduction & limits:** Real-time finite-bias transport at the published two-lead length $L_{\mathrm{lead}} = 100$ ($N = 200$ sites, $\Delta t = 0.08\,t_h^{-1}$, bias $\pm V/2$, pre-reflection steady-state window $t \in [34, 84]\,t_h^{-1}$, reflection time $t_{\mathrm{ref}} \approx L_{\mathrm{lead}} = 100$; sharded across three `tqog01` GPUs). Panel (a, b): normal-metal quench at $V = 0.60$ locks onto the unitary conductance plateau $G = 1.998\,e^2/h$ while $\langle\sigma_{\mathrm{imp}}^z(t)\rangle \to 0.000$ before reversing sharply at $t_{\mathrm{ref}} \approx 100$ upon return of the ballistic density fronts. Panel (c): across the $2 \times 2$ lead-type $\times$ preparation protocol matrix ($V \in [0.15, 1.35]$), normal leads ($U = 0$) reproduce near-unitary chord conductance $G = 1.985\text{–}1.998\,e^2/h$ (Prep A) and $1.939\text{–}2.001\,e^2/h$ (Prep B, $\max|\Delta N| \le 2.3 \times 10^{-13}$), while superconducting leads ($U = 2.0$, $\Delta_{\mathrm{bulk}} = 0.3404$) display Andreev subgap enhancement above $2\,e^2/h$ ($G_{\mathrm{diff}}$ peaking at $2.586\,e^2/h$ near $V \approx 2\Delta$ in Prep A; $G_{\mathrm{chord}} = 2.389\,e^2/h$ at $V = 0.15$ in Prep B) followed by a sharp drop above $2\Delta$ as in Fig. 9(b). Panel (d) ($U = 2.0$, $V = 0.60$): Regime I ($J = 0.25$) oscillates at the AC Josephson frequency $\omega_I = 1.179 \approx 2V = 1.200$ with $I_{\mathrm{DC}} = +3.5 \times 10^{-4}$, Regime III ($J = 0.65$) exhibits coexisting DC ($I_{\mathrm{DC}} = 0.0282$) and shifted AC oscillation ($\omega_{\mathrm{III}} = 0.863$), and Regime IV ($J = 2.0$) sustains strong DC Kondo transport ($\max|\Delta E| \le 1.0 \times 10^{-5}$ in Josephson traces).
+**VarGaussX reproduction & limits:** Real-time finite-bias transport at the published two-lead length $L_{\mathrm{lead}} = 100$ ($N = 200$ sites, $\Delta t = 0.08\,t_h^{-1}$, bias $\pm V/2$, pre-reflection steady-state window $t \in [34, 84]\,t_h^{-1}$, reflection time $t_{\mathrm{ref}} \approx L_{\mathrm{lead}} = 100$; sharded across three `tqog01` GPUs). Panel (a, b): normal-metal quench at $V = 0.60$ locks onto the unitary conductance plateau $G = 1.998\,e^2/h$ while $\langle\sigma_{\mathrm{imp}}^z(t)\rangle \to 0.000$ before reversing sharply at $t_{\mathrm{ref}} \approx 100$ upon return of the ballistic density fronts. Panel (c): across the $2 \times 2$ lead-type $\times$ preparation protocol matrix ($V \in [0.15, 1.35]$), normal leads ($U = 0$) reproduce near-unitary chord conductance $G = 1.985\text{–}1.998\,e^2/h$ (Prep A) and $1.939\text{–}2.001\,e^2/h$ (Prep B, $\max|\Delta N| \le 2.3 \times 10^{-13}$), while superconducting leads ($U = 2.0$, $\Delta_{\mathrm{bulk}} = 0.3404$) display Andreev subgap enhancement above $2\,e^2/h$ ($G_{\mathrm{diff}}$ peaking at $2.586\,e^2/h$ near $V \approx 2\Delta$ in Prep A; $G_{\mathrm{chord}} = 2.389\,e^2/h$ at $V = 0.15$ in Prep B) followed by a sharp drop above $2\Delta$ as in Fig. 9(b). Panel (d) ($U = 2.0$, $V = 0.60$): Regime I ($J = 0.25$) oscillates at the AC Josephson frequency $\omega_I = 1.179 \approx 2V = 1.200$ with $I_{\mathrm{DC}} = +3.5 \times 10^{-4}$, Regime III ($J = 0.65$) exhibits coexisting DC ($I_{\mathrm{DC}} = 0.0282$) and shifted AC oscillation ($\omega_{\mathrm{III}} = 0.863$), and Regime IV ($J = 2.0$) sustains strong DC Kondo transport ($\max|\Delta E| \le 1.0 \times 10^{-5}$ in Josephson traces).
 
 </div>
 </div>

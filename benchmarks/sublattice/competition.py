@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 from numpy.testing import assert_allclose
 
-from flowngs import dynamics, solvers
-from flowngs.models import holstein
-from flowngs.models.holstein import cdw
-from flowngs.models.holstein import sublattice as sub
+from vargaussx import dynamics, solvers
+from vargaussx.models import holstein
+from vargaussx.models.holstein import cdw
+from vargaussx.models.holstein import sublattice as sub
 
 measure = jax.jit(sub.observables)
 SEEDS = {"pairing": 1.0}, {"pairing": 0.0, "staggered": 1.0}

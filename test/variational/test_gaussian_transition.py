@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-from flowngs.gaussian import overlap, transition
+from vargaussx.gaussian import overlap, transition
 
 
 # ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ def _boson_cov(X, K):
 
 
 def _boson_fock_ops(n_max: int):
-    """Exact 2-mode bosonic Fock operators in FlowNGS convention x = b + b†, p = i(b† - b)."""
+    """Exact 2-mode bosonic Fock operators in VarGaussX convention x = b + b†, p = i(b† - b)."""
     b1 = np.diag(np.sqrt(np.arange(1, n_max, dtype=np.float64)), 1).astype(np.complex128)
     bd1 = b1.conj().T
     I1 = np.eye(n_max, dtype=np.complex128)

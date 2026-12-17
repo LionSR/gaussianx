@@ -8,9 +8,9 @@ import numpy as np
 from jax.scipy.linalg import block_diag
 from numpy.testing import assert_allclose
 
-from flowngs import plotting
-from flowngs.gaussian import fermions
-from flowngs.models import ions
+from vargaussx import plotting
+from vargaussx.gaussian import fermions
+from vargaussx.models import ions
 
 
 def check_states():

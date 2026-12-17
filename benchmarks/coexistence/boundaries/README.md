@@ -78,7 +78,7 @@ From $L=40$ on, every zero including the soft point changes by less than $10^{-7
 
 ## Reproduction
 
-From the FlowNGS root with the `benchmarks` extra. `--jobs` sets the number of worker processes; each cut is independent once its starting roots at $g=5$ are known.
+From the VarGaussX root with the `benchmarks` extra. `--jobs` sets the number of worker processes; each cut is independent once its starting roots at $g=5$ are known.
 
 ~~~sh
 export PYTHONPATH=src JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
@@ -90,7 +90,7 @@ python -B -m benchmarks.coexistence.boundaries.compare
 
 Rerunning the cuts at $T=0.5$ and $0.863$ with the committed code reproduced every stored zero within $2\times10^{-12}$ in $g$; results are not byte-identical between runs. The 68 cuts took 6.4 CPU-hours in total on a shared Apple M1 Ultra, about 3 to 12 minutes each depending on load. The cost is dominated by small continuation steps where an order vanishes with a square-root onset.
 
-**Method.** [`holstein.branch`](../../../src/flowngs/models/holstein/branch.py) supplies the checked roots and the adaptive continuation; [`coexistence.endpoint` and `responses`](../../../src/flowngs/observable/coexistence.py) the tangent end and its neighbor checks. Scalar zeros use the bracketed search [`solvers.zero`](../../../src/flowngs/solvers.py) inside one grid cell, continuing only the families that the criterion needs; the continuation itself runs on the host as a callback.
+**Method.** [`holstein.branch`](../../../src/vargaussx/models/holstein/branch.py) supplies the checked roots and the adaptive continuation; [`coexistence.endpoint` and `responses`](../../../src/vargaussx/observable/coexistence.py) the tangent end and its neighbor checks. Scalar zeros use the bracketed search [`solvers.zero`](../../../src/vargaussx/solvers.py) inside one grid cell, continuing only the families that the criterion needs; the continuation itself runs on the host as a callback.
 
 **Where the solver gives up.** Newton–Krylov stalls within about $0.01$ in $g$ of the point where an ordered family merges into the uniform one. The scan then uses the uniform root for that family and records the coupling in the `lost` column. A cut aborts if this happens in the cell that contains the increment zero; it never did. The affected cells lie near the soft line or at $g\le4.15$, away from the reported increment zeros.
 

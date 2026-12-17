@@ -11,8 +11,8 @@ from matplotlib.colors import LogNorm
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import numpy as np
 
-from flowngs import plotting
-from flowngs.models import bose_polaron as bp
+from vargaussx import plotting
+from vargaussx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
 

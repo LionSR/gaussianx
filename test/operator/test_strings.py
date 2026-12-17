@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs.gaussian import fermions, strings
+from vargaussx.gaussian import fermions, strings
 
 N = 6
 _LOWER = np.array([[0, 0], [1, 0.0]])

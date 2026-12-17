@@ -1,6 +1,6 @@
 # The LLP minimizer at N=50
 
-**One compiled loop of Optax L-BFGS with a zoom line search, then Cholesky Newton steps.** [`minimizers.lbfgs`](../../src/flowngs/minimizers.py) runs the whole minimization as one `lax.while_loop`; [`ground.polish`](ground.py) certifies the end point with the dense chart Hessian. No SciPy and no host callback remain in the scan.
+**One compiled loop of Optax L-BFGS with a zoom line search, then Cholesky Newton steps.** [`minimizers.lbfgs`](../../src/vargaussx/minimizers.py) runs the whole minimization as one `lax.while_loop`; [`ground.polish`](ground.py) certifies the end point with the dense chart Hessian. No SciPy and no host callback remain in the scan.
 
 ## Why this method
 
@@ -27,7 +27,7 @@ A small gradient is not a minimum, and neither stopping reason selects a branch.
 
 ## Reproduce the six vacuum probes
 
-From the FlowNGS root with the `benchmarks` extra installed:
+From the VarGaussX root with the `benchmarks` extra installed:
 
 ```sh
 export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 JAX_PLATFORMS=cpu MPLBACKEND=Agg

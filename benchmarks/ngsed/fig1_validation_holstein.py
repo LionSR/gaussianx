@@ -16,8 +16,8 @@ import time
 import jax
 import numpy as np
 
-from flowngs import plotting
-from flowngs.models.ngsed import (
+from vargaussx import plotting
+from vargaussx.models.ngsed import (
     PeriodicLattice,
     exact_hubbard_holstein_ed,
     ngsed_observables,

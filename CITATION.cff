@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-title: "FlowNGS: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
-message: "If you use FlowNGS in your research, please cite this repository."
+title: "VarGaussX: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
+message: "If you use VarGaussX in your research, please cite this repository."
 type: software
 authors:
   - family-names: Lu

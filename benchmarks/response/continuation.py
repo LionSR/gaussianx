@@ -5,9 +5,9 @@ import numpy as np
 
 from benchmarks.temperature import cuts
 from benchmarks.timing import timed
-from flowngs import dynamics, solvers
-from flowngs.models.holstein import two_sublattice as two
-from flowngs.models.holstein.branch import measure
+from vargaussx import dynamics, solvers
+from vargaussx.models.holstein import two_sublattice as two
+from vargaussx.models.holstein.branch import measure
 
 
 def equations(x, model, T, nu):

@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs.models.helium import (
+from vargaussx.models.helium import (
     lennard_jones,
     mcmillan_log_psi,
     minimum_image_distances,

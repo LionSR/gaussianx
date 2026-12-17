@@ -3,10 +3,10 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
-**FlowNGS modules:** `flowngs.models.bose_hubbard`, `flowngs.observable.low_rank`, `flowngs.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/bose_hubbard)
+**VarGaussX modules:** `vargaussx.models.bose_hubbard`, `vargaussx.observable.low_rank`, `vargaussx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/bose_hubbard)
 </div>
 
-This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Gaussian time-dependent variational principle (TDVP) on the 1D, 2D, and 3D Bose–Hubbard model, together with a finite-temperature thermal Landau-scattering extension. Using a canonical fixed-density $O(N)$ Bloch solver, an exact $5 \times 5$ augmented secular matrix, a 3-moment Woodbury resolvent, and an $h$-skew Krylov propagator, FlowNGS scales without forming dense $N \times N$ matrices up to 3D lattices of $41^3 = 68{,}921$ sites.
+This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Gaussian time-dependent variational principle (TDVP) on the 1D, 2D, and 3D Bose–Hubbard model, together with a finite-temperature thermal Landau-scattering extension. Using a canonical fixed-density $O(N)$ Bloch solver, an exact $5 \times 5$ augmented secular matrix, a 3-moment Woodbury resolvent, and an $h$-skew Krylov propagator, VarGaussX scales without forming dense $N \times N$ matrices up to 3D lattices of $41^3 = 68{,}921$ sites.
 
 ## Figure 1 — Ground-state energy per site
 
@@ -21,10 +21,10 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 1](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp)
+[![VarGaussX Fig. 1](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp)
 
 </div>
 </div>
@@ -33,7 +33,7 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 
 **Original caption (arXiv:1907.04837 Fig. 1):** Comparison of ground state energies in 1d. We compare the following approaches: (a) Minimal energy on manifold of coherent states $E_{|\beta^c_0\rangle}$ from Eq. (A5), (b) Bogoliubov ground state energy $E_{\mathrm{Bogoliubov}} = E_{|\beta^c_0\rangle} - \Delta$ from Eq. (A17) in the limit $N \to \infty$, (c) DMRG energy $E_{\mathrm{DMRG}}$, and (d) minimal energy $E_{|\psi^g\rangle}$ of all Gaussian states for $N = 501$. The DMRG results were computed for finite systems with open boundary conditions and then extrapolated to the thermodynamic limit $N \to \infty$. The Gaussian state energy $E_{|\psi^g\rangle}$ at $N = 501$ appears to have already substantially reached the thermodynamic limit value.
 
-**FlowNGS reproduction & limits:** Ground-state energy per site $E/N$ vs chemical potential $\mu$ on the 1D Bose–Hubbard chain ($N = 501$, hopping $J = 1$) at interactions $U = 1$ (top) and $U = 20$ (bottom). FlowNGS reproduces the ordering $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ across both superfluid and Mott-insulator parameter ranges and matches the $U = 1, \mu = 4$ inset anchor ($-18.000000$, $-19.262946$, $-19.564016$) to all printed digits. Published DMRG comparison points were not recomputed.
+**VarGaussX reproduction & limits:** Ground-state energy per site $E/N$ vs chemical potential $\mu$ on the 1D Bose–Hubbard chain ($N = 501$, hopping $J = 1$) at interactions $U = 1$ (top) and $U = 20$ (bottom). VarGaussX reproduces the ordering $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ across both superfluid and Mott-insulator parameter ranges and matches the $U = 1, \mu = 4$ inset anchor ($-18.000000$, $-19.262946$, $-19.564016$) to all printed digits. Published DMRG comparison points were not recomputed.
 
 </div>
 </div>
@@ -52,10 +52,10 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 2–3 Dispersion](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs2_3_dispersion.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs2_3_dispersion.webp)
+[![VarGaussX Figs. 2–3 Dispersion](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs2_3_dispersion.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs2_3_dispersion.webp)
 
 </div>
 </div>
@@ -64,7 +64,7 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 
 **Original captions (arXiv:1907.04837 Figs. 2 & 3):** Fig. 2: Excitation spectra for $\mu = 0$. We compare the quasiparticle excitation spectrum computed from Gaussian TDVP with Bogoliubov theory. The results are shown for $\mu = 0$ and two different values of the interaction strength ($U = 0.1$ and $U = 1$) in 1, 2, and 3 dimensions. The spectrum was computed as eigenvalues of $K^a{}_b$ from Eq. (10), where we interpolated the continuum part of the spectrum from finite systems. The computations were performed for $N = (501, 101^2, 41^3)$ for $\dim = (1, 2, 3)$, respectively. Fig. 3: Comparison with Bogoliubov spectrum. We compare the spectra from Gaussian TDVP (left figure) with the one from Bogoliubov theory (right figure). For this, we overlap both figures (middle figure) and zoom into the narrow light strip around the Bogoliubov dispersion relation $\mathcal{E}_k$ (red dotted line). We see that the Goldstone mode merges into the TDVP continuum spectrum in the same region, where free Bogoliubov theory predicts $\mathcal{E}_k$ to lie inside the 2-particle continuum (indicated by arrows). The TDVP was performed in 1 dimension for $N = 501$, $\mu = 0$, and $U = 0.01$.
 
-**FlowNGS reproduction & limits:** Goldstone branch $\omega_G(k)$, two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and upper doublon branch $\omega_D(k)$ solved via the $5 \times 5$ augmented secular matrix across 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) at $U = 0.1$ and $1.0$, plus the 1D $U = 0.01, \mu = 0$ merge zoom. All six 1D–3D dispersion regimes match the published continuum edges and isolated doublon branches (e.g., at $U = 1.0$, $k = 0$: $2 E_0 = 3.1096$ in 1D, $4.4071$ in 2D, and $5.3589$ in 3D). At 1D $N = 501, \mu = 0, U = 0.01$, FlowNGS yields $2 E_0 = 0.4462$, $2 E_\pi = 11.3294$, and a continuum merge interval $2\pi k/N \in [0.271\pi, 0.711\pi]$ with $c_{\min}(\pi/2) - E^c_{\pi/2} = -0.1521$, matching published Fig. 3 to $10^{-3}$.
+**VarGaussX reproduction & limits:** Goldstone branch $\omega_G(k)$, two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and upper doublon branch $\omega_D(k)$ solved via the $5 \times 5$ augmented secular matrix across 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) at $U = 0.1$ and $1.0$, plus the 1D $U = 0.01, \mu = 0$ merge zoom. All six 1D–3D dispersion regimes match the published continuum edges and isolated doublon branches (e.g., at $U = 1.0$, $k = 0$: $2 E_0 = 3.1096$ in 1D, $4.4071$ in 2D, and $5.3589$ in 3D). At 1D $N = 501, \mu = 0, U = 0.01$, VarGaussX yields $2 E_0 = 0.4462$, $2 E_\pi = 11.3294$, and a continuum merge interval $2\pi k/N \in [0.271\pi, 0.711\pi]$ with $c_{\min}(\pi/2) - E^c_{\pi/2} = -0.1521$, matching published Fig. 3 to $10^{-3}$.
 
 </div>
 </div>
@@ -82,10 +82,10 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Fig. 4 Higgs Gap](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig4_higgs_gap.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig4_higgs_gap.webp)
+[![VarGaussX Fig. 4 Higgs Gap](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig4_higgs_gap.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_fig4_higgs_gap.webp)
 
 </div>
 </div>
@@ -94,7 +94,7 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 
 **Original caption (arXiv:1907.04837 Fig. 4):** Continuum/Higgs gap as function of $1/U$. This figure shows the gap between the gapless Goldstone mode and the continuum of excitations as a function of $1/U$ in 1d and 2d and for different system sizes. The asymptotic value for large $N$ and small $U$ obtained in Eq. (15) is also indicated for $N = 1001$ in 1d and $N = 101^2$ in 2d.
 
-**FlowNGS reproduction & limits:** Normalized lowest positive $k = 0$ excitation gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed) at fixed density $n = 1$ across $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), compared with the analytical asymptote $2 \cdot 2^{1/3} N^{-1/3}$ of Eq. (15). At 1D $N = 101, 1/U = 5000$, the bare continuum edge $2 E_0/U = 0.540627$ matches Eq. (15) ($0.541086$), and the exact normalized real-space Gaussian TDVP eigenvalue (independently verified by dense `tangent.linearize`) is $\omega_1(0)/U = 0.669319$. In published Fig. 4, the 1D $N = 101$ curve instead plateaus near $0.7807$ because Appendix E omits the $1/\sqrt{2}$ bosonic normalization on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$, doubling its interaction weight; FlowNGS plots both exact curves alongside Eq. (15).
+**VarGaussX reproduction & limits:** Normalized lowest positive $k = 0$ excitation gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed) at fixed density $n = 1$ across $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), compared with the analytical asymptote $2 \cdot 2^{1/3} N^{-1/3}$ of Eq. (15). At 1D $N = 101, 1/U = 5000$, the bare continuum edge $2 E_0/U = 0.540627$ matches Eq. (15) ($0.541086$), and the exact normalized real-space Gaussian TDVP eigenvalue (independently verified by dense `tangent.linearize`) is $\omega_1(0)/U = 0.669319$. In published Fig. 4, the 1D $N = 101$ curve instead plateaus near $0.7807$ because Appendix E omits the $1/\sqrt{2}$ bosonic normalization on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$, doubling its interaction weight; VarGaussX plots both exact curves alongside Eq. (15).
 
 </div>
 </div>
@@ -113,10 +113,10 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 5–6 Spectra](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs5_6_spectra.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs5_6_spectra.webp)
+[![VarGaussX Figs. 5–6 Spectra](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs5_6_spectra.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs5_6_spectra.webp)
 
 </div>
 </div>
@@ -125,7 +125,7 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 
 **Original captions (arXiv:1907.04837 Figs. 5 & 6):** Fig. 5: Spectral functions for (a) Density variation $\hat{V}_{\mathrm{density}}^{(k)}$ from Eq. (20) and (b) Lattice modulation $\hat{V}_{\mathrm{lattice}}^{(k)}$ from Eq. (21). We show, as colour plots, the values of the spectral response functions $Z_k(\omega)$ in the relevant range of values of $k$ and $\omega$. In the first column of each panel, we show logarithmic graphs of $Z_k(\omega)$ for fixed slices of $k$ (indicated by vertical lines of the respective color in the second column). The computations were performed for $N = (501, 101^2, 41^3)$ for $\dim = (1, 2, 3)$, respectively, with energy binning $\Delta\omega = (0.13, 0.2, 0.37)$. Fig. 6: Comparison: Density variation Eq. (20) and lattice modulation Eq. (21) at $k = 0$. We compare the response functions from density variation with the one from lattice modulations. The response to the lattice modulation is by several orders of magnitude stronger. Note that we rescaled the data by factors of $10^{\pm x}$ to fit into the same range. The computations were performed for $N = (501, 101^2, 41^3)$ for $\dim = (1, 2, 3)$, respectively, with energy binning $\Delta\omega = (0.5, 1, 1)$.
 
-**FlowNGS reproduction & limits:** Momentum- and frequency-resolved density and kinetic-modulation spectral weights $Z_k^{\mathrm{density}}(\omega)$ and $Z_k^{\mathrm{kinetic}}(\omega)$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) computed via the 3-moment Woodbury resolvent. FlowNGS uses the intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger \hat{b}_r$ (Eqs. 18–19 of the paper omit $N^{-1/2}$, scaling $Z_k$ by $N$). Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian, the retarded density susceptibility satisfies the exact Ward identity $\chi_{nn}(k = 0, z) \equiv 0$, verified in FlowNGS to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). Consequently, FlowNGS plots $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$) and annotates the $k = 0$ Ward bound.
+**VarGaussX reproduction & limits:** Momentum- and frequency-resolved density and kinetic-modulation spectral weights $Z_k^{\mathrm{density}}(\omega)$ and $Z_k^{\mathrm{kinetic}}(\omega)$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) computed via the 3-moment Woodbury resolvent. VarGaussX uses the intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger \hat{b}_r$ (Eqs. 18–19 of the paper omit $N^{-1/2}$, scaling $Z_k$ by $N$). Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian, the retarded density susceptibility satisfies the exact Ward identity $\chi_{nn}(k = 0, z) \equiv 0$, verified in VarGaussX to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). Consequently, VarGaussX plots $Z_0^{\mathrm{kinetic}}(\omega)$ alongside the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$) and annotates the $k = 0$ Ward bound.
 
 </div>
 </div>
@@ -144,10 +144,10 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Figs. 7–8 Merge and Beliaev](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs7_8_merge_beliaev.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs7_8_merge_beliaev.webp)
+[![VarGaussX Figs. 7–8 Merge and Beliaev](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs7_8_merge_beliaev.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_figs7_8_merge_beliaev.webp)
 
 </div>
 </div>
@@ -156,7 +156,7 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 
 **Original captions (arXiv:1907.04837 Figs. 7 & 8):** Fig. 7: Peak merging into continuum. We plot the spectral response function $Z_k(\omega)$ relative to a density perturbation for a set of different momenta $k$. The function is calculated for a set of parameters ($\dim = 1$, $U = 0.01$, and $\mu = 0$) such that for some values of $k$ the Goldstone mode merges into the continuum spectrum. The plot shows how the delta-like peak of the Goldstone mode transforms into a finite width feature when this merge occurs (purple line). Fig. 8: Time evolution of 1-particle weight. We show, for different momenta $k$, the real time evolution of the 1-particle weight $W_k(t) = |\langle \psi_k(0) | \psi_k(t) \rangle|^2$, where $|\psi_k\rangle = \hat{V}^{(k)}_{\mathrm{1\text{-}particle}} |\psi_{\mathrm{g}}\rangle$ is a perturbation vector in the one particle sector of the tangent plane. The overlap in the previous equation is computed as explained in Appendix F.
 
-**FlowNGS reproduction & limits:** Density spectral broadening at 1D $N = 501, \mu = 0, U = 0.01$ for momenta $k = 2, 30, 60, 90$ ($\eta = 0.0018$), and real-time single-quasiparticle survival probability $W_k(t)$ over $t \in [0, 500]$ via $O(N)$ $h$-skew Krylov propagation across isolated, merge-edge, and continuum-merged momenta. The $O(N)$ Krylov survival probability agrees with exact $504 \times 504$ BdG diagonalization over $t \in [0, 500]$ to $2.0 \times 10^{-13}$ (and dense real-space `expm` on $N = 8$ to $1.0 \times 10^{-14}$). Consistent with Fig. 3, the exact merge threshold sits at $2\pi k/N = 0.271\pi$ ($k = 68$): modes at $k = 50$ ($0.20\pi$) and $k = 60$ ($0.24\pi$) remain persistent ($W_k(500) = 0.938, 0.884$), $k = 69$ ($0.275\pi$) dips to $0.107$ before partial revival ($0.197$), and $k = 75, 88, 125$ ($0.30\pi$–$0.50\pi$) undergo Beliaev decay down to $W_k(500) \le 0.018$.
+**VarGaussX reproduction & limits:** Density spectral broadening at 1D $N = 501, \mu = 0, U = 0.01$ for momenta $k = 2, 30, 60, 90$ ($\eta = 0.0018$), and real-time single-quasiparticle survival probability $W_k(t)$ over $t \in [0, 500]$ via $O(N)$ $h$-skew Krylov propagation across isolated, merge-edge, and continuum-merged momenta. The $O(N)$ Krylov survival probability agrees with exact $504 \times 504$ BdG diagonalization over $t \in [0, 500]$ to $2.0 \times 10^{-13}$ (and dense real-space `expm` on $N = 8$ to $1.0 \times 10^{-14}$). Consistent with Fig. 3, the exact merge threshold sits at $2\pi k/N = 0.271\pi$ ($k = 68$): modes at $k = 50$ ($0.20\pi$) and $k = 60$ ($0.24\pi$) remain persistent ($W_k(500) = 0.938, 0.884$), $k = 69$ ($0.275\pi$) dips to $0.107$ before partial revival ($0.197$), and $k = 75, 88, 125$ ($0.30\pi$–$0.50\pi$) undergo Beliaev decay down to $W_k(500) \le 0.018$.
 
 </div>
 </div>
@@ -166,10 +166,10 @@ This benchmark reproduces Figs. 1–8 of Guaita et al. (2019) for the bosonic Ga
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Extension</div>
+<div class="fig-pane-label repro">VarGaussX — Extension</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Thermal Landau Extension](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_thermal_extension.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_thermal_extension.webp)
+[![VarGaussX Thermal Landau Extension](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_thermal_extension.webp)](../../assets/benchmarks/guaita_2019_bose_hubbard/repro_thermal_extension.webp)
 
 </div>
 </div>

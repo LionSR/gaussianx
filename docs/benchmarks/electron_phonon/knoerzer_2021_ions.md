@@ -3,27 +3,27 @@
 <div class="bench-meta" markdown="1">
 **Paper:** J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
 
-**FlowNGS modules:** `flowngs.models.ions`, `flowngs.gaussian.strings`, `flowngs.gaussian.pfaffian`, `flowngs.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ions)
+**VarGaussX modules:** `vargaussx.models.ions`, `vargaussx.gaussian.strings`, `vargaussx.gaussian.pfaffian`, `vargaussx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/FlowNGS/tree/main/benchmarks/ions)
 </div>
 
-This benchmark reproduces the open 48-site trapped-ion spin–Holstein chain of Knörzer et al. (arXiv:2108.13730v2), where long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonon modes through a variational Lang–Firsov transformation $U_S = \exp(i\,p^T\lambda n)$ acting on Slater or paired Jordan–Wigner Gaussian states. Every Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ is evaluated directly by a single pivoted Parlett–Reid Pfaffian without dividing by $\langle P_{ij} \rangle$. The original arXiv PDF and source figures of arXiv:2108.13730v2 are external to this workspace, so the FlowNGS figures are displayed in single-pane layout with digitized published curves overlaid directly where available.
+This benchmark reproduces the open 48-site trapped-ion spin–Holstein chain of Knörzer et al. (arXiv:2108.13730v2), where long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonon modes through a variational Lang–Firsov transformation $U_S = \exp(i\,p^T\lambda n)$ acting on Slater or paired Jordan–Wigner Gaussian states. Every Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ is evaluated directly by a single pivoted Parlett–Reid Pfaffian without dividing by $\langle P_{ij} \rangle$. The original arXiv PDF and source figures of arXiv:2108.13730v2 are external to this workspace, so the VarGaussX figures are displayed in single-pane layout with digitized published curves overlaid directly where available.
 
 ## Figures 1, S1, and S2 — Free phonon modes, dipolar exchange, and spin–phonon couplings
 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced (external paper PDF: arXiv:2108.13730v2 Figs. 1, S1–S2)</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced (external paper PDF: arXiv:2108.13730v2 Figs. 1, S1–S2)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Ions Free Modes](../../assets/benchmarks/knoerzer_2021_ions/repro_figs1_s1_s2_free.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_figs1_s1_s2_free.webp)
+[![VarGaussX Ions Free Modes](../../assets/benchmarks/knoerzer_2021_ions/repro_figs1_s1_s2_free.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_figs1_s1_s2_free.webp)
 
 </div>
 </div>
 </div>
 <div class="fig-pair-caption" markdown="1">
 
-**What is compared:** Normal-mode spectrum $\Omega_n/\omega_z$ (Fig. 1(b)), diagnostic eigenvalues of $I + \beta L$, normalized transverse exchange decay $J(r)/J(1)$ from site 24 (Fig. S1), and real-space spin–phonon coupling matrices $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ (Fig. 1(c), Fig. S2) on a 48-site open chain across trap stiffness $\beta = 10^\xi$ ($\xi = -3, 0, 3$) with $\omega_z = 1$, $2m = 1$. **Agreement & limits:** Eigenequation residuals stay below $4.55 \times 10^{-12}$, and $2m\,g\operatorname{diag}(\Omega)g^T = I$ holds identically. FlowNGS plots both S13 frequencies ($\max \Omega = 91.67$ at $\xi = 3$) and raw eigenvalues of $I + \beta L$ ($\max = 4201.6$ at $\xi = 3$) separately because the published Fig. 1(b) soft-branch scale near $4000$ is not accounted for by literal S13 frequencies. At transverse $\beta_\perp = 0.1, 0.01, 0.001$, $J(2)/J(1) = 0.211, 0.135, 0.126$ approaches the dipolar limit $1/8$. The original paper PDF is external and not embedded side by side.
+**What is compared:** Normal-mode spectrum $\Omega_n/\omega_z$ (Fig. 1(b)), diagnostic eigenvalues of $I + \beta L$, normalized transverse exchange decay $J(r)/J(1)$ from site 24 (Fig. S1), and real-space spin–phonon coupling matrices $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ (Fig. 1(c), Fig. S2) on a 48-site open chain across trap stiffness $\beta = 10^\xi$ ($\xi = -3, 0, 3$) with $\omega_z = 1$, $2m = 1$. **Agreement & limits:** Eigenequation residuals stay below $4.55 \times 10^{-12}$, and $2m\,g\operatorname{diag}(\Omega)g^T = I$ holds identically. VarGaussX plots both S13 frequencies ($\max \Omega = 91.67$ at $\xi = 3$) and raw eigenvalues of $I + \beta L$ ($\max = 4201.6$ at $\xi = 3$) separately because the published Fig. 1(b) soft-branch scale near $4000$ is not accounted for by literal S13 frequencies. At transverse $\beta_\perp = 0.1, 0.01, 0.001$, $J(2)/J(1) = 0.211, 0.135, 0.126$ approaches the dipolar limit $1/8$. The original paper PDF is external and not embedded side by side.
 
 </div>
 </div>
@@ -33,10 +33,10 @@ This benchmark reproduces the open 48-site trapped-ion spin–Holstein chain of 
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid single" markdown="1">
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">FlowNGS — Reproduced with digitized S3 overlay (external paper PDF: arXiv:2108.13730v2 Figs. 2–3, S3–S5)</div>
+<div class="fig-pane-label repro">VarGaussX — Reproduced with digitized S3 overlay (external paper PDF: arXiv:2108.13730v2 Figs. 2–3, S3–S5)</div>
 <div class="fig-pane-canvas" markdown="1">
 
-[![FlowNGS Ions Ground States](../../assets/benchmarks/knoerzer_2021_ions/repro_figs2_3_s3_s5_ground.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_figs2_3_s3_s5_ground.webp)
+[![VarGaussX Ions Ground States](../../assets/benchmarks/knoerzer_2021_ions/repro_figs2_3_s3_s5_ground.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_figs2_3_s3_s5_ground.webp)
 
 </div>
 </div>

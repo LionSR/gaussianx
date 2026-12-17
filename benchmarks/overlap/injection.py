@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from flowngs import driver, operator, vqs
-from flowngs.gaussian import bosons
+from vargaussx import driver, operator, vqs
+from vargaussx.gaussian import bosons
 
 
 def measure(ket, H, start):

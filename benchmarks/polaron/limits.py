@@ -9,8 +9,8 @@ import tyro
 
 from benchmarks.polaron import ground
 from benchmarks.polaron.published.grid import LATTICE
-from flowngs import operator
-from flowngs.models import polaron as llp
+from vargaussx import operator
+from vargaussx.models import polaron as llp
 
 HERE = Path(__file__).parent
 

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from flowngs import bosons, overlap, polaron
+from vargaussx import bosons, overlap, polaron
 
 
 def covariance(X, K):

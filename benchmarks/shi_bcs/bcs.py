@@ -8,9 +8,9 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from flowngs import plotting, solvers
-from flowngs.dynamics import rk4_step, singlet_covariance, singlet_rhs
-from flowngs.gaussian.fermions import mode_entropy
+from vargaussx import plotting, solvers
+from vargaussx.dynamics import rk4_step, singlet_covariance, singlet_rhs
+from vargaussx.gaussian.fermions import mode_entropy
 
 OUT = Path(__file__).resolve().parent
 U = -2.0

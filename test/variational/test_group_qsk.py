@@ -6,15 +6,15 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from flowngs.geometry import spin_cartan
-from flowngs.geometry.projection import entropy_velocity
-from flowngs.geometry.tangent import masked_symplectic_solve
-from flowngs.group import su2, sun
-from flowngs.models import qsk
-from flowngs.observable import entanglement
-from flowngs.operator import SpinHamiltonian
-from flowngs.transformations import CartanPhase, LocalRotation
-from flowngs.vqs import (
+from vargaussx.geometry import spin_cartan
+from vargaussx.geometry.projection import entropy_velocity
+from vargaussx.geometry.tangent import masked_symplectic_solve
+from vargaussx.group import su2, sun
+from vargaussx.models import qsk
+from vargaussx.observable import entanglement
+from vargaussx.operator import SpinHamiltonian
+from vargaussx.transformations import CartanPhase, LocalRotation
+from vargaussx.vqs import (
     ClusterState,
     NonGaussian,
     SpinCoherent,

@@ -9,16 +9,16 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
 
-import flowngs as ng
-from flowngs.minimizers import (
+import vargaussx as ng
+from vargaussx.minimizers import (
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
 )
-from flowngs.observable.entanglement import (
+from vargaussx.observable.entanglement import (
     gaussian_sum_renyi2_entropy,
     gaussian_sum_renyi2_purity,
 )
-from flowngs.operator import (
+from vargaussx.operator import (
     Harmonic,
     Hubbard,
     contraction,
@@ -26,7 +26,7 @@ from flowngs.operator import (
     fermion_quadratic_word,
     fermion_spin_exchange_word,
 )
-from flowngs.vqs import (
+from vargaussx.vqs import (
     BosonKet,
     Coherent,
     FermionGaussian,
@@ -87,7 +87,7 @@ def _spin_slater_ket_ed(
 
 
 def _spin_ops_ed(n_sites: int, c: list[np.ndarray], cd: list[np.ndarray]):
-    """Build exact (Sx, Sy, Sz) spin operators in FlowNGS (dn_0..dn_{N-1}, up_0..up_{N-1}) order."""
+    """Build exact (Sx, Sy, Sz) spin operators in VarGaussX (dn_0..dn_{N-1}, up_0..up_{N-1}) order."""
     sx, sy, sz = [], [], []
     for i in range(n_sites):
         d, u = i, n_sites + i

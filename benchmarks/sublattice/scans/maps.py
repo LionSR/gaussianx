@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import tyro
 
-from flowngs.models import holstein
-from flowngs.models.holstein import two_sublattice as two
+from vargaussx.models import holstein
+from vargaussx.models.holstein import two_sublattice as two
 
 HERE = Path(__file__).parent
 OMEGA, G, T = 10.0, 5.0, 0.0

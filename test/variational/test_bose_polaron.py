@@ -1,4 +1,4 @@
-"""Unit and physics verification tests for `flowngs.models.bose_polaron` (2108.03175 & 2306.09075)."""
+"""Unit and physics verification tests for `vargaussx.models.bose_polaron` (2108.03175 & 2306.09075)."""
 
 import ast
 import math
@@ -9,16 +9,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from flowngs.gaussian import bosons, overlap
-from flowngs.models import bose_polaron as bp
-from flowngs.operator import BosePolaronRecoil
-from flowngs.vqs import BosonGaussian
-from flowngs.vqs.exact_sector import truncated_boson_012_hamiltonian
+from vargaussx.gaussian import bosons, overlap
+from vargaussx.models import bose_polaron as bp
+from vargaussx.operator import BosePolaronRecoil
+from vargaussx.vqs import BosonGaussian
+from vargaussx.vqs.exact_sector import truncated_boson_012_hamiltonian
 
 
 def test_no_forbidden_imports_in_bose_polaron():
-    """Ensure `src/flowngs/models/bose_polaron/` stays pure JAX + NumPy."""
-    pkg_dir = Path(__file__).resolve().parents[2] / "src" / "flowngs" / "models" / "bose_polaron"
+    """Ensure `src/vargaussx/models/bose_polaron/` stays pure JAX + NumPy."""
+    pkg_dir = Path(__file__).resolve().parents[2] / "src" / "vargaussx" / "models" / "bose_polaron"
     py_files = sorted(pkg_dir.glob("*.py"))
     assert py_files, f"No Python modules found under {pkg_dir}"
     forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
@@ -152,7 +152,7 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
         E_sph = float(model.energy(jnp.asarray(phi_s), G_s, F_s))
         np.testing.assert_allclose(E_sph, E_3d, rtol=1e-13, atol=1e-13)
 
-        # Cross-check quasiparticle residue Z against FlowNGS `gaussian.overlap.amplitude`!
+        # Cross-check quasiparticle residue Z against VarGaussX `gaussian.overlap.amplitude`!
         vac_3d = BosonGaussian.vacuum(12)
         Z_overlap = float(jnp.abs(overlap.amplitude(vac_3d.Delta_R, vac_3d.Gamma_b, st_3d.Delta_R, st_3d.Gamma_b)) ** 2)
         Z_sph_GF = float(model.quasiparticle_residue(jnp.asarray(phi_s), G_s, F_s))
