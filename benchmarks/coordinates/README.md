@@ -1,6 +1,6 @@
 # Quartic oscillator under an optimized point transformation
 
-[Kernel derivation](../../docs/coordinates.md) · [Calculation](quartic.py) · [Table](quartic.csv) · [Map](../../src/vargaussx/transformations/coordinates.py) · [Original anharmonic example](../../research/legacy/Boson/gaussian_test.py)
+[Kernel derivation](../../docs/coordinates.md) · [Calculation](quartic.py) · [Table](quartic.csv) · [Map](../../src/vargaussx/transformations/coordinates.py)
 
 ~~~sh
 python -B -m benchmarks.coordinates.quartic          # print both tables

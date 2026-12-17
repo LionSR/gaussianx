@@ -1,16 +1,14 @@
 # Physical positions and SDC quadratures
 
-[The archived Gaussian](../research/legacy/netketf/models/gaussian.py) returns
-**log amplitude**, not log density: $\log\psi(x)=\tfrac12\log\mathcal N(x;\mu,\Sigma)$.
-For $n$ physical positions and positive definite covariance $\Sigma$,
+For $n$ physical positions with Gaussian probability density
+$\mathcal N(x;\mu,\Sigma)$ and positive definite covariance $\Sigma$, the real
+positive wavefunction satisfies $\log\psi(x)=\tfrac12\log\mathcal N(x;\mu,\Sigma)$.
+Explicitly,
 
 $$
 \psi(x)=\frac{\exp[-(x-\mu)^T\Sigma^{-1}(x-\mu)/4]}
 {[(2\pi)^n\det\Sigma]^{1/4}},\qquad |\psi(x)|^2=\mathcal N(x;\mu,\Sigma).
 $$
-
-Thus `scale_diag` contains variances, not standard deviations. The full branch
-passes `cov + I` as the covariance.
 
 With $\hbar=1$ and unit reference length, the Shi–Demler–Cirac (SDC) variables
 are $R=(X,P)^T$ in blocked order, $X=b+b^\dagger=\sqrt2\,x$ and
@@ -39,7 +37,7 @@ This is a deterministic harmonic check, not a reproduction of the quartic VMC or
 
 ## From a Gaussian covariance to a position kernel
 
-[Original research note](notes/FlowNGS.pdf) · [JAX implementation](../src/vargaussx/gaussian/position.py) · [Nonlinear benchmark](../benchmarks/coordinates/README.md)
+[JAX implementation](../src/vargaussx/gaussian/position.py) · [Nonlinear benchmark](../benchmarks/coordinates/README.md)
 
 Use `kernel = state.position_kernel()` on a `BosonGaussian` and then
 `kernel.log_element(X, Y)` for each pair of one-dimensional arrays. Factor
@@ -84,10 +82,7 @@ $$
 Thus the diagonal gets **one** Jacobian, not two. This unitary preserves
 the entire spectrum, including entropy and purity. The transformed state
 need not be Gaussian. These functions evaluate amplitudes and kernels;
-they do not supply a moving-frame TDVP for arbitrary neural maps. In the
-[archived normalizing flow](../research/legacy/netketf/models/normalizing_flow.py)
-`__call__` returns a log probability; that is not interchangeable with
-`log_psi`, even when the wavefunction is real positive.
+they do not supply a moving-frame TDVP for arbitrary neural maps.
 
 `transformations.Asinh(a)` is one such bijection, $X=\mathrm{asinh}(aZ)/a$ for
 every coordinate, with `forward`, this `inverse` and the identity at $a=0$.
