@@ -3,6 +3,7 @@
 from . import (
     boson_twist,
     bosons,
+    canonical,
     fermion_overlap,
     fermion_twist,
     fermions,
@@ -18,6 +19,7 @@ from . import (
 __all__ = [
     "boson_twist",
     "bosons",
+    "canonical",
     "fermion_overlap",
     "fermion_twist",
     "fermions",

@@ -7,7 +7,7 @@ from jax import Array
 
 from ..gaussian import fermions
 from ..lattice import PeriodicLattice, open_chain_hopping
-from ..vqs import SpinSlater
+from ..vqs import CanonicalSpinSlater, SpinSlater
 
 
 class SlaterVariance(NamedTuple):
@@ -80,6 +80,18 @@ class Hubbard(NamedTuple):
             from .contraction import evaluate
 
             return evaluate(self, state)
+        if isinstance(state, CanonicalSpinSlater):
+            P_dn, P_up = state.one_body_density()
+            N = self.hopping.shape[0]
+            if P_dn.shape[-2:] != (N, N) or P_up.shape[-2:] != (N, N):
+                raise ValueError(
+                    f"Hubbard hopping shape {self.hopping.shape} does not match "
+                    f"CanonicalSpinSlater site count {state.n_sites}."
+                )
+            e_kin = jnp.sum(self.hopping * (P_dn + P_up).mT, axis=(-2, -1)).real
+            n_dn = jnp.diagonal(P_dn, axis1=-2, axis2=-1).real
+            n_up = jnp.diagonal(P_up, axis1=-2, axis2=-1).real
+            return e_kin + jnp.sum(self.U * n_dn * n_up, axis=-1)
         if isinstance(state, SpinSlater):
             down, up = state.down, state.up
 
