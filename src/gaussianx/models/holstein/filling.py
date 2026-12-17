@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ... import dynamics
+from ... import dynamics, solvers
 from . import uniform as h
 from ._displacement import _stationary_displacement
 
@@ -32,26 +32,11 @@ def _chemical_potential(Delta, xi, T, filling):
     width = T * jnp.log(2 / a) + jnp.max(jnp.abs(Delta)) / jnp.sqrt(a)
     lo, hi = jnp.min(xi) - width, jnp.max(xi) + width
 
-    def unresolved(bracket):
-        lo, hi, left, right = bracket
-        mid = lo / 2 + hi / 2
-        return (left < 0) & (right > 0) & (lo < mid) & (mid < hi)
-
-    def bisect(bracket):
-        lo, hi, left, right = bracket
-        mid = lo / 2 + hi / 2
-        value = residual(mid)
-        return jax.lax.cond(
-            value < 0, lambda: (mid, hi, value, right), lambda: (lo, mid, left, value)
-        )
-
     # Stop on the number itself or when no distinct midpoint remains.
     # Near a partially filled shell even one ulp of μ can matter.
-    lo, hi, left, right = jax.lax.while_loop(
-        unresolved, bisect, (lo, hi, residual(lo), residual(hi))
-    )
-    mu = jnp.where(-left <= right, lo, hi)
-    return jnp.where((left <= 0) & (right >= 0), mu, jnp.nan)
+    lo, hi, ok = solvers.expand_bracket(residual, lo, hi, max_expansions=16)
+    mu, _, _ = solvers.bisect(residual, lo, hi, xtol=0.0)
+    return jnp.where(ok, mu, jnp.nan)
 
 
 def _correction(state, model, T, filling):

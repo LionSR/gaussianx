@@ -12,7 +12,6 @@ finite-density Bose polaron solvers for:
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 import math
@@ -451,31 +450,6 @@ def efimov_trimer_energy(
 
 
 # ---------------------------------------------------------------------------
-# Shared host-predicate bracket bisector via `solvers.zero`
-# ---------------------------------------------------------------------------
-
-
-def _bisect_host_sign(
-    eval_sign: Callable[[float], float],
-    lo: float,
-    hi: float,
-    lo_sign: float,
-    hi_sign: float,
-    *,
-    xtol: float,
-    max_steps: int,
-) -> float:
-    """Refine a bracket `[lo, hi]` with cached endpoint signs via `solvers.zero(solvers.host(...))`."""
-    endpoints = {float(lo): float(lo_sign), float(hi): float(hi_sign)}
-
-    def _wrapped(x: float) -> float:
-        return endpoints[x] if x in endpoints else eval_sign(x)
-
-    root, _, _ = solvers.zero(solvers.host(_wrapped), lo, hi, xtol=float(xtol), max_steps=max_steps)
-    return float(root)
-
-
-# ---------------------------------------------------------------------------
 # Vacuum fixed-<N> Efimov cluster solver (2108.03175 Sec. III.B, Figs. 2–4)
 # ---------------------------------------------------------------------------
 
@@ -654,7 +628,7 @@ def vacuum_cluster_critical_a(
     tol: float = 1e-3,
     init_xi: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray | None]:
-    r"""Find critical scattering length $a_c(\langle N \rangle)$ where $E(\langle N \rangle)$ crosses zero via `solvers.zero`."""
+    r"""Find critical scattering length $a_c(\langle N \rangle)$ where $E(\langle N \rangle)$ crosses zero via `solvers.bisect`."""
     res_lo = solve_vacuum_cluster(M_over_m, a_lo, target_N, grid, l_max=l_max, m=m, init_xi=init_xi)
     if not res_lo["bound"]:
         return float("nan"), None
@@ -673,8 +647,16 @@ def vacuum_cluster_critical_a(
             return -1.0
         return 1.0
 
-    a_c = _bisect_host_sign(_bound_sign, float(a_lo), float(a_hi), -1.0, 1.0, xtol=tol, max_steps=32)
-    return a_c, seed_xi
+    a_c, _, _ = solvers.bisect(
+        solvers.host(_bound_sign),
+        float(a_lo),
+        float(a_hi),
+        xtol=float(tol),
+        max_steps=32,
+        f_lower=-1.0,
+        f_upper=1.0,
+    )
+    return float(a_c), seed_xi
 
 
 # ---------------------------------------------------------------------------
@@ -966,7 +948,7 @@ def find_polaron_instability_a(
     coarse_step: float = 0.2,
     refine_steps: int = 6,
 ) -> dict[str, float | dict]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.zero` refinement."""
+    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bisect` refinement."""
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
@@ -993,8 +975,14 @@ def find_polaron_instability_a(
             return 1.0
         return -1.0
 
-    _bisect_host_sign(
-        _stable_sign, lo, hi, -1.0, 1.0, xtol=max(1e-12, (hi - lo) * (0.5**refine_steps)), max_steps=refine_steps + 8
+    solvers.bisect(
+        solvers.host(_stable_sign),
+        lo,
+        hi,
+        xtol=max(1e-12, (hi - lo) * (0.5**refine_steps)),
+        max_steps=refine_steps + 8,
+        f_lower=-1.0,
+        f_upper=1.0,
     )
     return {"a_star": best_a, "last_stable": last_ok}
 

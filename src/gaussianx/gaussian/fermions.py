@@ -138,6 +138,56 @@ def cayley_unitary(K: Array, alpha: float | Array = 1.0) -> Array:
     return jnp.linalg.solve(eye - half, eye + half)
 
 
+def cayley_woodbury(
+    d_stat: Array, W: Array, weights: float | Array, dt: float | Array, X: Array
+) -> Array:
+    r"""Apply the exact Cayley propagator of $H = \mathrm{diag}(d_{\mathrm{stat}}) + W \mathrm{diag}(w) W^\dagger$ to $X$.
+
+    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in
+    $O(N r^2 + r^3)$ via Sherman–Morrison–Woodbury without dividing by `weights`, preserving
+    $X^\dagger X = I$ to machine precision for arbitrary stiffness in `d_stat` and `W`.
+
+    Parameters
+    ----------
+    d_stat : Array
+        Real diagonal entries of shape `(N,)`.
+    W : Array
+        Low-rank factor matrix of shape `(N, r)`.
+    weights : float or Array
+        Scalar or length-`r` real weight vector $w$.
+    dt : float or Array
+        Real time step $\mathrm{d}t$.
+    X : Array
+        Input state matrix of shape `(N, k)` (or vector of shape `(N,)`).
+    """
+    d_arr = jnp.asarray(d_stat)
+    W_arr = jnp.asarray(W)
+    X_arr = jnp.asarray(X)
+    is_1d = X_arr.ndim == 1
+    X_2d = X_arr[:, None] if is_1d else X_arr
+    cdtype = jnp.promote_types(
+        jnp.result_type(d_arr, W_arr, weights, dt, X_2d), jnp.complex64
+    )
+    rdtype = jnp.finfo(cdtype).dtype
+    half_dt = 0.5 * jnp.asarray(dt, dtype=rdtype)
+    inv_a = (1.0 / (1.0 + 1j * half_dt * d_arr)).astype(cdtype)
+    r = W_arr.shape[1]
+    if r == 0:
+        out = inv_a[:, None] * ((1.0 - 1j * half_dt * d_arr)[:, None] * X_2d)
+        return out[:, 0] if is_1d else out
+    w = jnp.broadcast_to(jnp.asarray(weights, dtype=rdtype), (r,))
+    c_vec = (1j * half_dt * w).astype(cdtype)
+    W_c = W_arr.astype(cdtype)
+    WX = W_c.conj().T @ X_2d
+    Y = (1.0 - 1j * half_dt * d_arr)[:, None] * X_2d - W_c @ (c_vec[:, None] * WX)
+    Z = inv_a[:, None] * Y
+    AW = inv_a[:, None] * W_c
+    M = jnp.eye(r, dtype=cdtype) + c_vec[:, None] * (W_c.conj().T @ AW)
+    sol = jnp.linalg.solve(M, c_vec[:, None] * (W_c.conj().T @ Z))
+    out = Z - AW @ sol
+    return out[:, 0] if is_1d else out
+
+
 def apply_paired_cayley_generator(
     G: Array, Omega: Array, step: float | Array
 ) -> Array:
@@ -210,3 +260,25 @@ def small_unitary_rotation(
     safe_norm = jnp.where(norm_a > 0, norm_a, jnp.ones_like(norm_a))
     A_scaled = jnp.where(norm_a > 0, (jnp.asarray(scale, dtype=rdtype) / safe_norm) * A, A)
     return cayley_unitary(A_scaled, jnp.asarray(1.0, dtype=rdtype)).astype(dtype)
+
+
+__all__ = [
+    "apply_paired_cayley_generator",
+    "bipartite_ground_state",
+    "cayley_unitary",
+    "cayley_woodbury",
+    "density_correlations",
+    "entropy",
+    "imaginary_time_rhs",
+    "log_purity",
+    "majorana_covariance",
+    "mode_entropy",
+    "nambu_covariance",
+    "normal_cayley_step",
+    "normal_covariance",
+    "paired_cayley_retract",
+    "project_pure",
+    "real_time_rhs",
+    "small_unitary_rotation",
+    "thermal_covariance",
+]

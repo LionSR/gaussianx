@@ -113,29 +113,6 @@ def ramsey_spectrum(
     return spectra.absorption(S, dt, eta=eta, omega_grid=omega_grid, n_fft=n_fft, pi_norm=True)
 
 
-def _cayley_woodbury(
-    d_stat: Array, W: Array, weights: float | Array, dt: float, X: Array
-) -> Array:
-    r"""Apply exact coupled Cayley transform of $\mathrm{diag}(d_{\mathrm{stat}}) + W \mathrm{diag}(w) W^\dagger$ to $X$.
-
-    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in $O(N_{\mathrm{modes}} r^2 + r^3)$
-    via Sherman–Morrison–Woodbury without dividing by `weights`, preserving $X^\dagger X = I$
-    to machine precision for arbitrary stiffness in `d_stat` and `W`.
-    """
-    half_dt = 0.5 * dt
-    inv_a = 1.0 / (1.0 + 1j * half_dt * d_stat)
-    w = jnp.broadcast_to(jnp.asarray(weights, dtype=d_stat.dtype), (W.shape[1],))
-    c_vec = 1j * half_dt * w
-    WX = W.conj().T @ X
-    Y = (1.0 - 1j * half_dt * d_stat)[:, None] * X - W @ (c_vec[:, None] * WX)
-    Z = inv_a[:, None] * Y
-    AW = inv_a[:, None] * W
-    r = W.shape[1]
-    M = jnp.eye(r, dtype=W.dtype) + c_vec[:, None] * (W.conj().T @ AW)
-    sol = jnp.linalg.solve(M, c_vec[:, None] * (W.conj().T @ Z))
-    return Z - AW @ sol
-
-
 # ---------------------------------------------------------------------------
 # 1. 1D LLP Fermi Polaron (arXiv:2008.02416) & Exact McGuire Bethe Ansatz
 # ---------------------------------------------------------------------------
@@ -756,7 +733,7 @@ def _evolve_1d_ramsey_kernel(
 
     def substep(X, th, h):
         if is_static:
-            return _cayley_woodbury(diag_stat_j, ones_j, g_over_L, h, X), th
+            return fermions.cayley_woodbury(diag_stat_j, ones_j, g_over_L, h, X), th
 
         na = jnp.sum(jnp.abs(X) ** 2, axis=1)
         Pf_a = jnp.dot(k_j, na)
@@ -767,7 +744,7 @@ def _evolve_1d_ramsey_kernel(
             Pf = 0.5 * (Pf_a + jnp.dot(k_j, nb))
             d = diag_stat_j + inv_M * Pf * k_j
             W = jnp.concatenate([ones_j, kX_a, k_j[:, None] * X_b], axis=1)
-            return _cayley_woodbury(d, W, weights, h, X)
+            return fermions.cayley_woodbury(d, W, weights, h, X)
 
         X_n = jax.lax.fori_loop(0, n_fp + 1, fp_body, X)
         _, dth_0 = energy_and_dth(X)
@@ -1275,25 +1252,25 @@ def _evolve_2d_radial_ramsey_kernel(
             X0_b, Xr_b = pair
             pXr_b = p_j[None, :, None] * Xr_b
             Q1 = jnp.concatenate([Q1_a, U0_j.T @ pXr_b[0]], axis=1)
-            X0_new = _cayley_woodbury(eps0_j, Q1, -0.5 * inv_m_imp, h, X0)
+            X0_new = fermions.cayley_woodbury(eps0_j, Q1, -0.5 * inv_m_imp, h, X0)
             pX0_b = pU0_j @ X0_b
             if n_lam == 1:
                 W1 = jnp.concatenate([pX0_a, pX0_b], axis=1)
-                X1_new = _cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
+                X1_new = fermions.cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
                 return X0_new, X1_new[None]
             W1 = jnp.concatenate([pX0_a, pX0_b, pXr_a[1], pXr_b[1]], axis=1)
-            X1_new = _cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
+            X1_new = fermions.cayley_woodbury(diag_r[0], W1, -0.25 * inv_m_imp, h, Xr[0])
             if n_lam > 2:
                 W_mid = jnp.concatenate(
                     [pXr_a[:-2], pXr_b[:-2], pXr_a[2:], pXr_b[2:]], axis=2
                 )
                 X_mid_new = jax.vmap(
-                    lambda d, W, X: _cayley_woodbury(d, W, -0.25 * inv_m_imp, h, X)
+                    lambda d, W, X: fermions.cayley_woodbury(d, W, -0.25 * inv_m_imp, h, X)
                 )(diag_r[1:-1], W_mid, Xr[1:-1])
             else:
                 X_mid_new = Xr[1:1]
             W_last = jnp.concatenate([pXr_a[-2], pXr_b[-2]], axis=1)
-            X_last_new = _cayley_woodbury(
+            X_last_new = fermions.cayley_woodbury(
                 diag_r[-1], W_last, -0.25 * inv_m_imp, h, Xr[-1]
             )
             Xr_new = jnp.concatenate([X1_new[None], X_mid_new, X_last_new[None]], axis=0)
