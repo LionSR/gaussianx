@@ -817,7 +817,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Reproduce VarGaussX foundations (2010.15518, 2409.11628, 1707.05902 U_3) & §4 Two-Impurity Kondo."
     )
-    parser.add_argument("--L-kondo", type=int, default=20, help="Even bath length L for two-impurity Kondo (default: 20; 60 on tqog01).")
+    parser.add_argument("--L-kondo", type=int, default=20, help="Even bath length L for two-impurity Kondo (default: 20; 60 for full-scale cluster run).")
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUTDIR, help="Output directory for CSVs and PDFs.")
     parser.add_argument("--plot-only", action="store_true", help="Re-render PDFs from saved CSVs without recomputing.")
     args = parser.parse_args()

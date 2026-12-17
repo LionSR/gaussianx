@@ -20,7 +20,7 @@ JAX_PLATFORMS=cpu .venv/bin/pytest -q test/variational/test_foundations.py test/
 # 2. Local default run (Fig. 1 foundations + Fig. 2 Two-Impurity Kondo at L = 20, ~96 s on Apple Silicon CPU)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundations_and_joint.py
 
-# 3. Full-scale cluster run on tqog01 (L = 60, R = 1..16)
+# 3. Full-scale cluster CPU run (L = 60, R = 1..16)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundations_and_joint.py --L-kondo 60 --outdir benchmarks/foundations
 
 # 4. Re-render both PDFs from saved CSVs (~2 s)

@@ -1,27 +1,27 @@
 #!/bin/bash -l
 #SBATCH --job-name=vargaussx-qsk-2204
-#SBATCH --partition=s.gpu
-#SBATCH --gres=gpu:v100:1
+#SBATCH --partition=gpu
+#SBATCH --gres=gpu:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=40000
 #SBATCH --time=08:00:00
-#SBATCH --output=logs-unif/%x_%j.out
+#SBATCH --output=logs/%x_%j.out
 
-# MPCDF TQO V100 GPU production run for Schindler et al. (2204.02923) QSK reproduction
-# Scales to full N = 200 and n_samples = 1000 disorder realizations on a V100 GPU.
+# Generic Slurm GPU template for Schindler et al. (2204.02923) QSK reproduction.
+# Scales to full N = 200 and n_samples = 1000 disorder realizations on a single GPU/APU.
+# Adjust --partition, --gres, and optional environment modules for your cluster.
 
 set -euo pipefail
 
-ROOT="${ROOT:-/ptmp/mpq/${USER}/vargaussx}"
-SRC="${SRC:-${ROOT}/src-unification}"
-VENV="${VENV:-${ROOT}/venv-unif-gpu}"
-OUTDIR="${OUTDIR:-${ROOT}/results-unif/qsk}"
+SRC="${SRC:-$(pwd)}"
+VENV="${VENV:-${SRC}/.venv}"
+OUTDIR="${OUTDIR:-${SRC}/benchmarks/qsk}"
 
-source /etc/profile.d/modules.sh
-module purge
-module load python-waterboa/2026.07
+# Optional: load site-specific Python / CUDA / ROCm modules if required by your cluster.
+# module purge
+# module load python cuda
 
 export JAX_PLATFORMS="${JAX_PLATFORMS:-cuda}"
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
