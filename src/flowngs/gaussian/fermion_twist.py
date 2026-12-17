@@ -183,6 +183,23 @@ def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128
     return row
 
 
+def mode_majorana_rows(
+    n_modes: int,
+    indices: Array | tuple[int, ...] | list[int],
+    *,
+    dagger: bool = False,
+    dtype=jnp.complex128,
+) -> Array:
+    r"""Build Majorana linear-form rows of shape `(m, 2 * n_modes)` for $c_a$ (`dagger=False`) or $c_a^\dagger$ (`dagger=True`)."""
+    idx = jnp.asarray(indices, dtype=jnp.int32)
+    m = idx.shape[0]
+    rows = jnp.zeros((m, 2 * n_modes), dtype=dtype)
+    ar = jnp.arange(m, dtype=jnp.int32)
+    rows = rows.at[ar, idx].set(0.5)
+    rows = rows.at[ar, n_modes + idx].set(-0.5j if dagger else 0.5j)
+    return rows
+
+
 def nambu_rows_to_majorana(rows_nambu: Array) -> Array:
     r"""Convert Nambu rows $L = r^{\mathsf{T}} C$ with $C = (c, c^\dagger)^{\mathsf{T}}$ to Majorana rows $L = \ell^{\mathsf{T}} A$."""
     c_part, cd_part = jnp.split(jnp.asarray(rows_nambu), 2, axis=-1)
