@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk)
 
 **Coverage (`arXiv:2204.02923` & `2012.12162`):** **6 / 6** numerical figures of `2204.02923` reproduced 1-to-1 at full $N = 200$ scale (Figs. 1–5, S1) + finite-$T$ extension · `2012.12162` is purely analytical (**0 / 0** numerical figures/tables) · **0** schematics · **1** published erratum flagged (Fig. 3 random WGS variance factor of 2 vs. Eq. (534)).
+
+**Compute:** 1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:2204.02923 & 2012.12162 (6 / 6 numerical reproduced)"

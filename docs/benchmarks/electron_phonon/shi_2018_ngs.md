@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.models.polaron`, `gaussianx.models.impurity`, `gaussianx.models.holstein.two_sublattice`, `gaussianx.gaussian.overlap`, `gaussianx.observable.spectra`, `gaussianx.observable.tangent` · **Benchmark scripts:** [benchmarks/polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/polaron), [benchmarks/overlap](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap), [benchmarks/impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/impurity), [benchmarks/sublattice](https://github.com/LionSR/gaussianx/tree/main/benchmarks/sublattice), [benchmarks/tangent](https://github.com/LionSR/gaussianx/tree/main/benchmarks/tangent)
 
 **Coverage (`arXiv:1707.05902`):** **13 / 13** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic excluded (Fig. 14) · **2** published errata & **4** protocol/convention findings highlighted below.
+
+**Compute:** Single CPU workstation & 16-core CPU node (float64) · polarons ($N = 50$): ~12 min Fig. 5 spectra, ~5–9 min/case Figs. 6–7 quenches on 4 cores · Ohmic impurity ($N_b = 200$): 35 s equilibrium grid (550 pts), 15 s reference quenches, 20.7 core-h for 176 dense imaginary-time histories · $10 \times 10$ Holstein scan (6,268 solves): 13.3 CPU-min · tangent ED: ~1 min/hopping.
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:1707.05902 (13 / 13 numerical reproduced)"

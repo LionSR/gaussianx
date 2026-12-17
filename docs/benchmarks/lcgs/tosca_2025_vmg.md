@@ -6,6 +6,8 @@
 **gaussianx modules:** `gaussianx.gaussian.wigner` (`WignerPhaseSpace`, `WignerGaussianPair`, `wigner_expectation_n`, `wigner_expectation_parity`, `wigner_two_mode_coherence`, `wigner_eval_1mode`, `wigner_lindblad_rhs`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`, `exact_kerr_1mode_ed`, `fock_wigner_1mode`) · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
 
 **Coverage (`arXiv:2507.14076`):** **8** total items · **6 / 6** numerical figures reproduced 1-to-1 (Figs. 2, 3, 4, 6, 7, 8) · **0** numerical tables · **2** schematic figures excluded (Fig. 1: VMG ansatz and Dirac–Frenkel workflow schematic; Fig. 5: $12\times 12$ driven-dissipative Bose–Hubbard lattice schematic).
+
+**Compute:** Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
 </div>
 
 ??? info "Figure & Table Coverage Ledger — arXiv:2507.14076 (6 / 6 numerical figures reproduced)"

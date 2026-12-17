@@ -4,6 +4,8 @@
 **Papers:** Y. Ashida, T. Shi, R. Schmidt, H. R. Sadeghpour, J. I. Cirac & E. Demler, *Quantum Rydberg Central Spin Model*, Phys. Rev. Lett. **123**, 183001 (2019), [arXiv:1905.08523](https://arxiv.org/abs/1905.08523); *Efficient variational approach to dynamics of a spatially extended bosonic Kondo model*, Phys. Rev. A **100**, 043618 (2019), [arXiv:1905.09615](https://arxiv.org/abs/1905.09615).
 
 **gaussianx modules:** `gaussianx.models.boson_kondo` (`BosonicKondoHamiltonian`, `build_rydberg_bath`, `static_central_spin_mc`), `gaussianx.transformations.parity` (`BosonParityDecoupling`), `gaussianx.vqs.gaussian` (`BosonKet`) · **Benchmark scripts:** [benchmarks/boson_kondo](https://github.com/LionSR/gaussianx/tree/main/benchmarks/boson_kondo)
+
+**Compute:** CPU node (float64) · 4,196.4 s (70 m 24 s) end-to-end at full published resolution ($N_b = 80$ radial modes, $N_{\mathrm{grid}} = 1{,}600$; 3.98 s for $3 \times 4{,}000$ exact $m \to \infty$ MC samples) · reduced local run ($N_b = 28$, $N_{\mathrm{grid}} = 900$) finishes in ~163 s on a single CPU workstation.
 </div>
 
 ## Coverage Summary
