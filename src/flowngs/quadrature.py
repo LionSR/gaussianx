@@ -1,13 +1,14 @@
 """Layer-0 numerical quadrature rules for continuum radial/momentum discretizations.
 
 Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
-  - `gauss_legendre(n, a, b)`
-  - `log_gauss_legendre(n, k_min, k_max, *, shift=0.0)`
-  - `composite_gauss_legendre(breakpoints, counts)`
-  - `uniform_midpoint(n, a, b)`
-  - `gauss_hermite(n, *, normalized=False)`
 
-Layer-0 purity: imports ONLY stdlib and `numpy`.
+- `gauss_legendre(n, a, b)`
+- `log_gauss_legendre(n, k_min, k_max, *, shift=0.0)`
+- `composite_gauss_legendre(breakpoints, counts)`
+- `uniform_midpoint(n, a, b)`
+- `gauss_hermite(n, *, normalized=False)`
+
+Layer-0 purity: imports only stdlib and `numpy`.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ class QuadratureGrid:
 
     @classmethod
     def gauss_legendre(cls, n: int, a: float = 0.0, b: float = 1.0) -> "QuadratureGrid":
-        """Single-panel `n`-point Gauss–Legendre quadrature on `[a, b]`."""
+        """Single-panel $n$-point Gauss–Legendre quadrature on $[a, b]$."""
         n_int = int(n)
         a_f, b_f = float(a), float(b)
         if n_int < 1:
@@ -61,13 +62,23 @@ class QuadratureGrid:
         *,
         shift: float = 0.0,
     ) -> "QuadratureGrid":
-        """Exponentially graded Gauss–Legendre quadrature on `[k_min, k_max]`.
+        r"""Exponentially graded Gauss–Legendre quadrature on $[k_{\min}, k_{\max}]$.
 
         Uses the smooth exponential coordinate map
-            k(t) = shift + (k_min - shift) * exp(alpha * t),   t ∈ [0, 1],
-        with `alpha = log((k_max - shift) / (k_min - shift))` and `shift < k_min < k_max`.
-        Setting `k_min = 0.0, k_max = cutoff, shift = -k_scale` yields the infrared-resolving
-        map `k(t) = cutoff * (exp(alpha * t) - 1) / (exp(alpha) - 1)` on `[0, cutoff]`.
+
+        $$
+        k(t) = s + (k_{\min} - s) e^{\alpha t}, \qquad t \in [0, 1],
+        $$
+
+        with $\alpha = \ln\!\bigl((k_{\max} - s)/(k_{\min} - s)\bigr)$ and
+        $s < k_{\min} < k_{\max}$, where $s$ is `shift`. Setting `k_min=0.0`,
+        `k_max=cutoff`, and `shift=-k_scale` yields the infrared-resolving map
+
+        $$
+        k(t) = \Lambda\,\frac{e^{\alpha t} - 1}{e^{\alpha} - 1}, \qquad t \in [0, 1],
+        $$
+
+        on $[0, \Lambda]$, where $\Lambda$ is the cutoff.
         """
         n_int = int(n)
         lo, hi, sh = float(k_min), float(k_max), float(shift)
@@ -139,7 +150,7 @@ class QuadratureGrid:
 
     @classmethod
     def uniform_midpoint(cls, n: int, a: float = 0.0, b: float = 1.0) -> "QuadratureGrid":
-        """Uniform `n`-point midpoint rule on `[a, b]`."""
+        """Uniform $n$-point midpoint rule on $[a, b]$."""
         n_int = int(n)
         a_f, b_f = float(a), float(b)
         if n_int < 1:
@@ -153,11 +164,11 @@ class QuadratureGrid:
 
     @classmethod
     def gauss_hermite(cls, n: int, *, normalized: bool = False) -> "QuadratureGrid":
-        """Physicists' `n`-point Gauss–Hermite quadrature on `(-∞, ∞)`.
+        r"""Physicists' $n$-point Gauss–Hermite quadrature on $(-\infty, \infty)$.
 
-        With `normalized=False` (default), weights integrate against `exp(-x²)` with
-        `sum(weights) == sqrt(π)`. With `normalized=True`, weights are divided by `sqrt(π)`
-        so `sum(weights) == 1`.
+        With `normalized=False` (default), weights integrate against $e^{-x^2}$
+        with $\sum_i w_i = \sqrt{\pi}$. With `normalized=True`, weights are divided
+        by $\sqrt{\pi}$ so that $\sum_i w_i = 1$.
         """
         n_int = int(n)
         if n_int < 1:

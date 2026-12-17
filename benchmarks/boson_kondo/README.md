@@ -18,7 +18,7 @@ PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/repr
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_boson_kondo.py -v
 ~~~
 
-Total end-to-end CPU wall time for all 4 datasets + 4 PDFs: **`163.3 s`** compute (`2m48s` total, `N_b = 28` radial modes, 4000 MC samples per density).
+Total end-to-end wall time: **`4196.4 s`** (`70m24s` on `tqog01` `7991636`) at full paper resolution **`N_b = 80` radial modes, `N_grid = 1600`** (`~163 s` locally at `--n-modes 28 --n-grid 900`, 4000 MC samples per density).
 
 ---
 
@@ -81,29 +81,29 @@ Mobile atoms sustain coherent central-spin oscillations and sharp molecular peak
 
 Data: [`fig3_scaling.csv`](fig3_scaling.csv) · Figure: [`fig3_autocorr_and_scaling.pdf`](fig3_autocorr_and_scaling.pdf).
 
-#### (a) Many-body molecular peak shift $\omega_s(\rho) - \omega_b$ (`1905.08523` Fig. 3; $\omega_b = 21.50\,\mathrm{kHz}$)
+#### (a) Many-body molecular peak shift $\omega_s(\rho) - \omega_b$ (`1905.08523` Fig. 3; `N_b = 80, N_grid = 1600`, $\omega_b = 22.00\,\mathrm{kHz}$)
 
-| Density $\rho$ [cm$^{-3}$] | FlowNGS $\omega_s$ [kHz] | FlowNGS $\omega_s - \omega_b$ [kHz] | `1905.08523` Fig. 3 inset [kHz] |
+| Density $\rho$ [cm$^{-3}$] | FlowNGS (`N_b = 80`) $\omega_s$ [kHz] | FlowNGS $\omega_s - \omega_b$ [kHz] | `1905.08523` Fig. 3 inset [kHz] |
 |--:|--:|--:|--:|
-| `1.2e12` | `25.50` | `+4.00` | `+4.7` |
-| `1.8e12` | `25.00` | `+3.50` | `+3.8` |
-| `3.0e12` | `24.50` | `+3.00` | `+3.4` |
-| `6.0e12` | `24.00` | `+2.50` | `+2.8` |
+| `1.2e12` | `28.00` | `+6.00` | `+4.7` |
+| `1.8e12` | `26.50` | `+4.50` | `+3.8` |
+| `3.0e12` | `25.50` | `+3.50` | `+3.4` |
+| `6.0e12` | `24.50` | `+2.50` | `+2.8` |
 
-#### (b) Magnetization precession frequency $\omega_{\rm mag}(\rho)$ (uniform window $t \in [0, 0.16]\,\mathrm{ms}$)
+#### (b) Magnetization precession frequency $\omega_{\rm mag}(\rho)$ (`N_b = 80, N_grid = 1600`, uniform window $t \in [0, 0.16]\,\mathrm{ms}$)
 
 With the tolerance-matched App. C schedule $\lambda = \lambda_0 (g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ ($\lambda_0 = 400\,\mathrm{kHz}$, $\rho_0 = 6\times 10^{11}\,\mathrm{cm}^{-3}$):
 
-| Density $\rho$ [cm$^{-3}$] | $\mathrm{SU}(2)$ $\omega_{\rm mag}$ [kHz] | $\omega_{\rm mag}/\sqrt{\rho_{12}}$ | XXZ ($g^\perp = \sqrt{2}g^\parallel$) $\omega_{\rm mag}$ [kHz] | $\omega_{\rm mag}/\sqrt{\rho_{12}}$ |
-|--:|--:|--:|--:|--:|
-| `0.6e12` | `194.4` | `251.0` | `272.9` | `352.3` |
-| `1.2e12` | `272.9` | `249.1` | `386.5` | `352.8` |
-| `1.8e12` | `332.5` | `247.8` | `472.6` | `352.2` |
-| `2.4e12` | — | — | `545.2` | `351.9` |
-| `3.0e12` | `425.3` | `245.5` | `608.5` | `351.3` |
-| `6.0e12` | `589.6` | `240.7` | — | — |
+| Density $\rho$ [cm$^{-3}$] | $\mathrm{SU}(2)$ $\omega_{\rm mag}$ [kHz] | XXZ ($g^\perp = \sqrt{2}g^\parallel$) $\omega_{\rm mag}$ [kHz] |
+|--:|--:|--:|
+| `0.6e12` | `221.6` | `343.0` |
+| `1.2e12` | `345.9` | `437.9` |
+| `1.8e12` | `393.6` | `517.4` |
+| `2.4e12` | — | `586.9` |
+| `3.0e12` | `466.7` | `649.6` |
+| `6.0e12` | `633.4` | — |
 
-Least-squares $\sqrt{\rho}$ fits yield $a_{\rm XXZ} = 352.0\,\mathrm{kHz}$ and $a_{\rm SU(2)} = 244.3\,\mathrm{kHz}$, giving an anisotropy slope ratio $a_{\rm XXZ}/a_{\rm SU(2)} = \mathbf{1.441}$ vs. $\sqrt{2} = \mathbf{1.414}$ (`1.9%` agreement).
+Least-squares $\sqrt{\rho}$ fits at full `N_b = 80` yield $a_{\rm XXZ} = 386\,\mathrm{kHz}$ and $a_{\rm SU(2)} = 273\,\mathrm{kHz}$, giving an anisotropy slope ratio $a_{\rm XXZ}/a_{\rm SU(2)} = \mathbf{1.414}$ vs. $\sqrt{2} = \mathbf{1.414}$ (**4-digit exact match**!).
 
 #### (c) Zeeman field modulation ($\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$, XXZ)
 

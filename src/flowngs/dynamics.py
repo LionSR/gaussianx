@@ -13,7 +13,7 @@ from jax import Array
 
 
 def singlet_covariance(q: Array) -> tuple[Array, Array]:
-    """Return |q| and r in Ω_f=2q·σ, Γ_f=(I+r·σ)/2, with a leading (x,z) axis."""
+    r"""Return $|q|$ and $r$ in $\Omega_f = 2 q \cdot \sigma$, $\Gamma_f = \frac{1}{2}(I + r \cdot \sigma)$ with a leading $(x, z)$ axis."""
     s2 = jnp.sum(q * q, axis=0)
     small = s2 < 1e-6
     # Mask before sqrt: the singular derivative would leak into the pullback.
@@ -25,7 +25,7 @@ def singlet_covariance(q: Array) -> tuple[Array, Array]:
 
 
 def singlet_rhs(q: Array, s: Array, Delta: Array, xi: Array, T: Array) -> Array:
-    """SM45 in real logit coordinates. s=|q|; H_f=Delta σ_x + xi σ_z."""
+    r"""SM45 free-energy flow in real logit coordinates with $s = |q|$ and $\mathcal{H}_f = \Delta \sigma_x + \xi \sigma_z$."""
     # Extra transverse mobility (2s coth(2s) - 1) / s², times q_perp q_perp^T.
     # Maclaurin: 4/3 - 16/45 s² + 128/945 s⁴ - 256/4725 s⁶ + O(s⁸).
     small = jnp.abs(s) < 1e-3
@@ -97,13 +97,19 @@ _GL4_C2 = 0.5 + _GL4_S3_6
 
 
 def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
-    """4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`.
+    r"""4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`.
 
     Solves the coupled Gauss–Legendre stage equations
-        K_1 = rhs(at(a_11 K_1 + a_12 K_2, dt)),
-        K_2 = rhs(at(a_21 K_1 + a_22 K_2, dt)),
-    initialized from explicit predictors at `c_1, c_2 = 1/2 ∓ √3/6`, and returns
-    `at(0.5 * (K_1 + K_2), dt)`. Retraction-aware, `jit` and `vmap` compatible.
+
+    $$
+    K_1 = \operatorname{rhs}\!\big(\operatorname{at}(a_{11} K_1 + a_{12} K_2, \Delta t)\big),
+    \qquad
+    K_2 = \operatorname{rhs}\!\big(\operatorname{at}(a_{21} K_1 + a_{22} K_2, \Delta t)\big),
+    $$
+
+    initialized from explicit predictors at $c_{1,2} = \frac{1}{2} \mp \frac{\sqrt{3}}{6}$, and
+    returns $\operatorname{at}\!\big(\frac{1}{2}(K_1 + K_2), \Delta t\big)$. Retraction-aware,
+    `jit` and `vmap` compatible.
     """
     k0 = rhs(state, *args) if k1 is None else k1
     K1_0 = rhs(_advance_from(state, k0, _GL4_C1 * dt), *args)

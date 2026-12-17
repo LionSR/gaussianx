@@ -218,7 +218,7 @@ def _partial_contract_product(
 
 
 def _contract_word_via_density_moments(m, word):
-    """Evaluate density-phonon structured words on `DensityMoments` (for LangFirsov/ConditionalWeyl)."""
+    """Evaluate density-phonon structured words on `DensityMoments` (for `LangFirsov` / `ConditionalWeyl`)."""
     from ..operator.terms import OperatorSum, OperatorWord
 
     kind = word.kind
@@ -555,7 +555,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
         return type(self)(*project(ref, v, grad.reference, grad.transformation))
 
     def imaginary_time_rhs(self, H, T=None):
-        """Projected descent of E or E−TS, including U†∂U."""
+        r"""Projected descent of $E$ or $E - TS$, including $U^\dagger \partial U$."""
         return self._project(H, T, real_time=False)
 
     def real_time_rhs(self, H):
@@ -616,7 +616,7 @@ class NonGaussian[U: Unitary](TransformedState):
 
     Transformations provide their own contraction and horizontal lift.
     Moving real time requires a gate with its own symplectic projection.
-    For dynamics at fixed U use operator.InFrame.
+    For dynamics at fixed $U$, use `operator.InFrame`.
     """
 
     def __post_init__(self):

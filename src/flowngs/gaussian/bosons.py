@@ -1,8 +1,8 @@
-"""Blocked R = (x, p) with [x, p] = 2i and unit vacuum variance.
+r"""Blocked bosonic quadratures $R = (x, p)^{\mathsf{T}}$ with $[x, p] = 2i$ and unit vacuum variance.
 
 Matrix inputs are real symmetric with leading batch axes. Covariances,
-Ω_b, K_x and K_p must be positive definite; the flow fields need not be.
-Differentiating through eigenvectors in harmonic_modes or thermal_covariance
+$\Omega_b$, $K_x$, and $K_p$ must be positive definite; the flow fields need not be.
+Differentiating through eigenvectors in `harmonic_modes` or `thermal_covariance`
 requires separated frequencies, even when the covariance itself is smooth.
 """
 
@@ -12,11 +12,12 @@ from jax.scipy.linalg import solve_triangular
 
 
 def harmonic_modes(K_x: Array, K_p: Array) -> tuple[Array, Array, Array]:
-    """Return (omega, S_x, S_p) for (xᵀ K_x x + pᵀ K_p p)/4.
+    r"""Return $(\omega, S_x, S_p)$ diagonalizing $\frac{1}{4}(x^{\mathsf{T}} K_x x + p^{\mathsf{T}} K_p p)$.
 
-    Both blocks have shape (..., N, N) with broadcastable batch axes.
-    With x = S_x x_normal and p = S_p p_normal, S_x S_pᵀ = I and both
-    transformed blocks equal diag(omega) in ascending frequency order.
+    Both blocks have shape `(..., N, N)` with broadcastable batch axes.
+    With $x = S_x x_{\mathrm{normal}}$ and $p = S_p p_{\mathrm{normal}}$,
+    $S_x S_p^{\mathsf{T}} = I$ and both transformed blocks equal
+    $\operatorname{diag}(\omega)$ in ascending frequency order.
     """
     # K_p = L Lᵀ. Diagonalize in the N-dimensional mass-normalized basis.
     L = jnp.linalg.cholesky(K_p)
@@ -29,34 +30,34 @@ def harmonic_modes(K_x: Array, K_p: Array) -> tuple[Array, Array, Array]:
 
 
 def thermal_variance(D_b: Array) -> Array:
-    """Normal-mode variances coth(D_b/2) for positive Ω_b energies (SM8)."""
+    r"""Normal-mode variances $\coth(D_b / 2)$ for positive $\Omega_b$ energies (SM8)."""
     return 1 / jnp.tanh(D_b / 2)
 
 
 def mode_entropy(D_b: Array) -> Array:
-    """Entropy in nats per oscillator, directly from finite positive Ω_b energies."""
+    r"""Entropy in nats per oscillator, directly from finite positive $\Omega_b$ energies."""
     norm = -jnp.expm1(-D_b)
     return D_b * jnp.exp(-D_b) / norm - jnp.log(norm)
 
 
 def _apply_sigma(matrix: Array, axis: int = -2) -> Array:
-    """Apply σ to rows (σ M) or columns (M σᵀ) without a dense product."""
+    r"""Apply $\sigma$ to rows ($\sigma M$) or columns ($M \sigma^{\mathsf{T}}$) without a dense product."""
     x, p = jnp.split(matrix, 2, axis=axis)
     return jnp.concatenate((p, -x), axis=axis)
 
 
 def _symplectic_problem(matrix: Array) -> tuple[Array, Array]:
-    """For M = L Lᵀ return σ L and Hermitian i Lᵀ σ L, similar to i σ M."""
+    r"""For $M = L L^{\mathsf{T}}$, return $\sigma L$ and Hermitian $i L^{\mathsf{T}} \sigma L$, similar to $i \sigma M$."""
     L = jnp.linalg.cholesky(matrix)
     sigma_L = _apply_sigma(L)
     return sigma_L, 1j * (L.mT @ sigma_L)
 
 
 def thermal_covariance(Omega_b: Array) -> Array:
-    """Return Γ_b for the dimensionless generator Rᵀ Ω_b R/4 (SM8).
+    r"""Return $\Gamma_b$ for the dimensionless generator $\frac{1}{4} R^{\mathsf{T}} \Omega_b R$ (SM8).
 
-    Ω_b has shape (..., 2N, 2N) and may couple x and p. For separated
-    blocks use harmonic_modes and weight each normal mode by coth(βω/2).
+    $\Omega_b$ has shape `(..., 2*N, 2*N)` and may couple $x$ and $p$. For separated
+    blocks use `harmonic_modes` and weight each normal mode by $\coth(\beta\omega / 2)$.
     """
     sigma_L, H = _symplectic_problem(Omega_b)
     energies, vectors = jnp.linalg.eigh(H)
@@ -71,9 +72,9 @@ def thermal_covariance(Omega_b: Array) -> Array:
 
 
 def symplectic_eigenvalues(Gamma_b: Array) -> Array:
-    """Return the N positive eigenvalues of i σ Γ_b, in ascending order.
+    r"""Return the $N$ positive eigenvalues of $i \sigma \Gamma_b$, in ascending order.
 
-    Physical covariances have ν ≥ 1. Individual ordered eigenvalues need
+    Physical covariances satisfy $\nu \ge 1$. Individual ordered eigenvalues need
     not be differentiable at crossings.
     """
     _, H = _symplectic_problem(Gamma_b)
@@ -81,9 +82,9 @@ def symplectic_eigenvalues(Gamma_b: Array) -> Array:
 
 
 def entropy(Gamma_b: Array) -> Array:
-    """Total Gaussian entropy in nats per batch element.
+    r"""Total Gaussian entropy in nats per batch element.
 
-    A pure mode (ν = 1 to eigensolver precision) contributes zero but
+    A pure mode ($\nu = 1$ to eigensolver precision) contributes zero, but
     the entropy derivative is singular there.
     """
     occupation = (symplectic_eigenvalues(Gamma_b) - 1) / 2
@@ -95,37 +96,37 @@ def entropy(Gamma_b: Array) -> Array:
 
 
 def purity_defect(Gamma_b: Array) -> Array:
-    """Return max |Γ_b σ Γ_b − σ|, zero exactly for a pure state."""
+    r"""Return $\max |\Gamma_b \sigma \Gamma_b - \sigma|$, vanishing identically for a pure state."""
     sigma = _apply_sigma(jnp.eye(Gamma_b.shape[-1], dtype=Gamma_b.dtype))
     return jnp.max(abs(-_apply_sigma(Gamma_b, axis=-1) @ Gamma_b - sigma), (-2, -1))
 
 
 def log_purity(Gamma_b: Array) -> Array:
-    """Return ln tr(ρ_G²) = −½ ln det Γ_b per batch element."""
+    r"""Return $\ln\operatorname{tr}(\rho_G^2) = -\frac{1}{2}\ln\det \Gamma_b$ per batch element."""
     L = jnp.linalg.cholesky(Gamma_b)
     return -jnp.sum(jnp.log(jnp.linalg.diagonal(L)), axis=-1)
 
 
 def imaginary_time_rhs(Gamma_b: Array, Omega_MF: Array) -> Array:
-    """Fixed-frame ∂τΓ_b = σᵀ Ω_MF σ − Γ_b Ω_MF Γ_b (1912.11907, SM44).
+    r"""Fixed-frame $\partial_\tau \Gamma_b = \sigma^{\mathsf{T}} \Omega_{\mathrm{MF}} \sigma - \Gamma_b \Omega_{\mathrm{MF}} \Gamma_b$ (`1912.11907`, SM44).
 
-    Pass Ω_MF = Ω₀ − T Ω_b at fixed temperature, or the energy field h_b
-    for pure states. No thermal logarithm is needed on a pure covariance.
+    Pass $\Omega_{\mathrm{MF}} = \Omega_0 - T \Omega_b$ at fixed temperature, or the
+    energy field $h_b$ for pure states. No thermal logarithm is needed on a pure covariance.
     """
     rotated = _apply_sigma(_apply_sigma(Omega_MF), axis=-1)
     return rotated - Gamma_b @ Omega_MF @ Gamma_b
 
 
 def real_time_rhs(Gamma_b: Array, h_b: Array) -> Array:
-    """Fixed-frame ∂tΓ_b = σ h_b Γ_b − Γ_b h_b σ (1707.05902, E29)."""
+    r"""Fixed-frame $\partial_t \Gamma_b = \sigma h_b \Gamma_b - \Gamma_b h_b \sigma$ (`1707.05902`, E29)."""
     term = _apply_sigma(h_b @ Gamma_b)
     return term + term.mT
 
 
 def momentum_dressing(Gamma_b_p: Array, w: Array) -> Array:
-    """⟨exp(−i pᵀw)⟩ for a Gaussian with zero mean momentum (SM36).
+    r"""Return $\langle \exp(-i p^{\mathsf{T}} w) \rangle_G$ for a Gaussian with zero mean momentum (SM36).
 
-    The final axis of w runs over modes. Use column differences of λ for
+    The final axis of `w` runs over modes. Use column differences of $\lambda$ for
     hopping and column sums for pairing. Leading batch axes broadcast.
     """
     return jnp.exp(-0.5 * jnp.einsum("...i,...ij,...j->...", w, Gamma_b_p, w))

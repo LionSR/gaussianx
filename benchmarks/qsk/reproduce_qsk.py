@@ -33,7 +33,7 @@ from __future__ import annotations
 import os
 
 # Configure multi-device host CPU parallelism BEFORE importing JAX unless GPU/TPU requested.
-if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "gpu", "tpu"):
+if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "rocm", "gpu", "tpu"):
     os.environ.setdefault("JAX_PLATFORMS", "cpu")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -120,7 +120,28 @@ def _make_sharded_executor(single_fn):
     _run_vmap = jax.jit(jax.vmap(single_fn))
 
     def execute_vmap(*batch_args):
-        return _run_vmap(*batch_args)
+        B = batch_args[0].shape[0]
+        max_b = (
+            int(os.environ.get("FLOWNGS_GPU_BATCH", "64"))
+            if jax.default_backend() == "gpu"
+            else B
+        )
+        if B <= max_b:
+            return _run_vmap(*batch_args)
+        parts = []
+        for start in range(0, B, max_b):
+            end = min(start + max_b, B)
+            n_cur = end - start
+            sliced = jax.tree.map(lambda a: a[start:end], batch_args)
+            if n_cur < max_b:
+                pad = max_b - n_cur
+                sliced = jax.tree.map(
+                    lambda a: jnp.concatenate([a, jnp.repeat(a[:1], pad, axis=0)], axis=0),
+                    sliced,
+                )
+            out = _run_vmap(*sliced)
+            parts.append(jax.tree.map(lambda a: np.asarray(a)[:n_cur], out))
+        return jax.tree.map(lambda *xs: jnp.asarray(np.concatenate(xs, axis=0)), *parts)
 
     return execute_vmap
 
@@ -336,7 +357,28 @@ def eval_batch_entropy_profiles(
     """Evaluate S_2(L) (bits) in parallel across all realizations for L in Ls_half."""
     B, N, _ = phi_batch.shape
     mc_exec = make_mc_profile_solver(N, Ls_half, n_samples=mc_samples)
-    q_means = np.asarray(mc_exec(jax.random.split(key, B), phi_batch, M_batch), dtype=np.float64)
+    keys = jax.random.split(key, B)
+    _mc_env = int(os.environ.get("FLOWNGS_MC_CHUNK", "0"))
+    chunk = (
+        _mc_env
+        if (_mc_env > 0 and jax.default_backend() == "gpu")
+        else (16 if (jax.default_backend() == "gpu" and N >= 120) else (32 if jax.default_backend() == "gpu" and N >= 60 else B))
+    )
+    if B <= chunk:
+        q_means = np.asarray(mc_exec(keys, phi_batch, M_batch), dtype=np.float64)
+    else:
+        parts = []
+        for start in range(0, B, chunk):
+            end = min(start + chunk, B)
+            n_cur = end - start
+            k_c, p_c, m_c = keys[start:end], phi_batch[start:end], M_batch[start:end]
+            if n_cur < chunk:
+                pad = chunk - n_cur
+                k_c = jnp.concatenate([k_c, jnp.repeat(k_c[:1], pad, axis=0)], axis=0)
+                p_c = jnp.concatenate([p_c, jnp.repeat(p_c[:1], pad, axis=0)], axis=0)
+                m_c = jnp.concatenate([m_c, jnp.repeat(m_c[:1], pad, axis=0)], axis=0)
+            parts.append(np.asarray(mc_exec(k_c, p_c, m_c)[:n_cur], dtype=np.float64))
+        q_means = np.concatenate(parts, axis=0)
     tiny = float(np.finfo(np.float64).tiny)
     trivial = (Ls_half <= 0) | (Ls_half >= N)
     q_safe = np.where(trivial[None, :], 1.0, np.maximum(q_means, tiny))

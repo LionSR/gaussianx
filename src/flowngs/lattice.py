@@ -1,15 +1,16 @@
 """Layer-0 lattice geometries, Bravais reciprocal grids, and tight-binding hoppings.
 
 Provides:
-  - `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
-    arbitrary d-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
-    inversion symmetry tables, adjacency matrices, Peierls-dressed hopping matrices,
-    and tight-binding dispersions.
-  - `dispersion_cubic`: d-dimensional hypercubic tight-binding dispersion.
-  - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
-  - `even_folded_chain_hopping`: even-parity folded (L+1)-site impurity-bath hopping.
 
-Layer-0 purity: imports ONLY stdlib, `numpy`, and `jax`.
+- `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
+  arbitrary $d$-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
+  inversion symmetry tables, adjacency matrices, Peierls-dressed hopping matrices,
+  and tight-binding dispersions.
+- `dispersion_cubic`: $d$-dimensional hypercubic tight-binding dispersion.
+- `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
+- `even_folded_chain_hopping`: even-parity folded $(L + 1)$-site impurity-bath hopping.
+
+Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from jax import Array
 
 
 def _wrap_angle_pi(q: np.ndarray) -> np.ndarray:
-    """Wrap momentum components into (-π, π]."""
+    r"""Wrap momentum components into $(-\pi, \pi]$."""
     out = (q + np.pi) % (2.0 * np.pi) - np.pi
     out = np.where(np.isclose(out, -np.pi, atol=1e-12), np.pi, out)
     out = np.where(np.isclose(out, 0.0, atol=1e-12), 0.0, out)
@@ -32,7 +33,7 @@ def _wrap_angle_pi(q: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True, eq=False)
 class PeriodicLattice:
-    """Periodic 1D, 2D (rectangular or Betts-tilted), or d-D Bravais lattice with exact BZ grid."""
+    """Periodic 1D, 2D (rectangular or Betts-tilted), or $d$-dimensional Bravais lattice with exact BZ grid."""
 
     name: str
     n_sites: int
@@ -54,7 +55,7 @@ class PeriodicLattice:
 
     @classmethod
     def dimer(cls) -> "PeriodicLattice":
-        """2-site 1D single-bond dimer (1 undirected bond, q ∈ {0, π})."""
+        r"""2-site 1D single-bond dimer (1 undirected bond, $q \in \{0, \pi\}$)."""
         coords = np.array([[0], [1]], dtype=np.int64)
         q_grid = np.array([[0.0], [np.pi]], dtype=np.float64)
         pos_bond_dirs = np.array([[1]], dtype=np.int64)
@@ -78,7 +79,7 @@ class PeriodicLattice:
 
     @classmethod
     def chain(cls, n_sites: int) -> "PeriodicLattice":
-        """1D periodic chain of `n_sites` sites (n_sites >= 2; n_sites=2 is a 1-bond dimer)."""
+        r"""1D periodic chain of $N$ sites (`n_sites` $\ge 2$; `n_sites=2` is a 1-bond dimer)."""
         if n_sites == 2:
             return cls.dimer()
         if n_sites < 2:
@@ -207,7 +208,7 @@ class PeriodicLattice:
 
     @classmethod
     def square(cls, lx: int, ly: int) -> "PeriodicLattice":
-        """2D rectangular periodic lattice L_x × L_y."""
+        r"""2D rectangular periodic lattice $L_x \times L_y$."""
         return cls.from_supercell((lx, 0), (0, ly), name=f"square_{lx}x{ly}")
 
     @classmethod
@@ -217,7 +218,7 @@ class PeriodicLattice:
         *,
         name: str | None = None,
     ) -> "PeriodicLattice":
-        """Arbitrary d-dimensional periodic hypercubic lattice (1D, 2D, 3D, ...).
+        """Arbitrary $d$-dimensional periodic hypercubic lattice (1D, 2D, 3D, ...).
 
         Orders both real-space sites and reciprocal momenta in row-major (`C`) order
         so `hypercube(shape).dispersion(J, mu)` matches `dispersion_cubic(shape, mu, J)`
@@ -277,12 +278,12 @@ class PeriodicLattice:
 
     @classmethod
     def tilted_8(cls) -> "PeriodicLattice":
-        """8-site tilted 2√2 × 2√2 Betts square cluster (T1=(2,2), T2=(2,-2); 2101.03495 Fig. 5)."""
+        r"""8-site tilted $2\sqrt{2} \times 2\sqrt{2}$ Betts square cluster ($T_1 = (2, 2)$, $T_2 = (2, -2)$; `2101.03495` Fig. 5)."""
         return cls.from_supercell((2, 2), (2, -2), name="tilted_8")
 
     @classmethod
     def tilted_10(cls) -> "PeriodicLattice":
-        """10-site tilted √10 × √10 Betts square cluster (T1=(3,1), T2=(-1,3); closed shell at half filling)."""
+        r"""10-site tilted $\sqrt{10} \times \sqrt{10}$ Betts square cluster ($T_1 = (3, 1)$, $T_2 = (-1, 3)$; closed shell at half filling)."""
         return cls.from_supercell((3, 1), (-1, 3), name="tilted_10")
 
     @classmethod
@@ -359,7 +360,7 @@ class PeriodicLattice:
         )
 
     def peierls_factors(self, A_vec: Array | None = None) -> Array:
-        """Return exp(i A · d) for each directed bond d of shape `(n_dirs,)`."""
+        r"""Return $\exp(i A \cdot d)$ for each directed bond $d$, with shape `(n_dirs,)`."""
         n_dirs = self.bond_dirs.shape[0]
         if A_vec is None:
             return jnp.ones((n_dirs,), dtype=jnp.complex128)
@@ -388,7 +389,7 @@ class PeriodicLattice:
         A_vec: Array | None = None,
         dtype=None,
     ) -> Array:
-        """Build Hermitian `(N, N)` nearest-neighbor hopping matrix `t_{dst, src} = -∑_d t_d e^{i A·d}`.
+        r"""Build the Hermitian `(N, N)` nearest-neighbor hopping matrix $t_{\mathrm{dst}, \mathrm{src}} = -\sum_d t_d e^{i A \cdot d}$.
 
         Accepts either a scalar hopping `t` or a per-direction array of shape `(n_dirs,)`.
         Returns a real symmetric matrix when `A_vec is None` (and `t` is real), and a complex
@@ -426,9 +427,9 @@ class PeriodicLattice:
         return t_mat
 
     def dispersion(self, J: float | Array = 1.0, mu: float | Array = 0.0) -> Array:
-        """Tight-binding dispersion ε(q) = -2 J ∑_α cos(q · d_α) - μ on `self.q_grid`.
+        r"""Tight-binding dispersion $\varepsilon(q) = -2 J \sum_\alpha \cos(q \cdot d_\alpha) - \mu$ on `self.q_grid`.
 
-        For the single-bond 2-site dimer (`is_dimer=True`), returns `-J cos(q) - μ`,
+        For the single-bond 2-site dimer (`is_dimer=True`), returns $-J \cos(q) - \mu$,
         matching the eigenvalues of `hopping_matrix(J) - mu * I`.
         """
         qd = self.bond_dirs.astype(np.float64) @ self.q_grid.T  # (n_dirs, N)
@@ -436,17 +437,17 @@ class PeriodicLattice:
         return -jnp.asarray(J) * cos_sum - jnp.asarray(mu)
 
     def momentum_to_real_matrix(self, v_q: Array) -> Array:
-        """Convert inversion-even momentum spectrum v_q to real symmetric `(N, N)` matrix."""
+        """Convert an inversion-even momentum spectrum $v_q$ to a real symmetric `(N, N)` matrix."""
         F = jnp.asarray(self.F_qr, dtype=jnp.complex128)
         return jnp.real(jnp.einsum("qi,q,qj->ij", F.conj(), v_q, F))
 
     def real_to_momentum_corr(self, C_ij: Array) -> Array:
-        """Return structure factor (1/N) ∑_{i,j} exp(i q·(r_i - r_j)) C_{ij} of shape `(N,)`."""
+        r"""Return the structure factor $\frac{1}{N} \sum_{i, j} \exp\bigl(i q \cdot (r_i - r_j)\bigr) C_{ij}$ of shape `(N,)`."""
         F = jnp.asarray(self.F_qr, dtype=jnp.complex128)
         return jnp.real(jnp.einsum("qi,ij,qj->q", F.conj(), C_ij, F))
 
     def symmetrize_q(self, arr_q: Array) -> Array:
-        """Enforce exact inversion symmetry f_q = f_{-q} along axis 0."""
+        """Enforce exact inversion symmetry $f_q = f_{-q}$ along axis 0."""
         idx = jnp.asarray(self.q_neg_idx, dtype=jnp.int32)
         return 0.5 * (arr_q + arr_q[idx])
 
@@ -458,7 +459,7 @@ def dispersion_cubic(
     *,
     dtype=jnp.float64,
 ) -> Array:
-    """Non-interacting d-dimensional hypercubic dispersion ε_k = -2 J ∑_d cos(2π k_d / N_d) - μ."""
+    r"""Non-interacting $d$-dimensional hypercubic dispersion $\varepsilon_k = -2 J \sum_{\alpha=1}^{d} \cos(2\pi k_\alpha / N_\alpha) - \mu$."""
     eps = np.full(shape, -mu, dtype=np.float64)
     for axis, L in enumerate(shape):
         k_axis = 2.0 * np.pi * np.arange(L) / L
@@ -469,7 +470,7 @@ def dispersion_cubic(
 
 
 def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
-    """Build `(N, N)` open-boundary tridiagonal nearest-neighbor hopping matrix with `-t` on ±1 diagonals."""
+    r"""Build the `(N, N)` open-boundary tridiagonal nearest-neighbor hopping matrix with $-t$ on the $\pm 1$ diagonals."""
     if N < 1:
         raise ValueError(f"Require N >= 1, got {N}.")
     if N == 1:
@@ -479,7 +480,7 @@ def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> 
 
 
 def even_folded_chain_hopping(L: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
-    """Build `(L + 1, L + 1)` even-parity folded bath hopping (`h[0,1] = -√2 t`, `h[l,l+1] = -t`)."""
+    r"""Build the `(L + 1, L + 1)` even-parity folded bath hopping matrix ($h_{0, 1} = -\sqrt{2}\,t$, $h_{l, l+1} = -t$)."""
     if L < 0:
         raise ValueError(f"Require L >= 0, got {L}.")
     if L == 0:

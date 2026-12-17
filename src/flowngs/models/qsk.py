@@ -1,17 +1,18 @@
-"""Quantum Sherrington–Kirkpatrick (QSK) Chart B variational states (2204.02923).
+r"""Quantum Sherrington–Kirkpatrick (QSK) Chart B variational states (`2204.02923`).
 
 Provides:
-  - `ChartBState(phi, w, M)`: pole-free pure spin-1/2 GCS with O(N³)/O(N²)
-    natural gradient (`imaginary_time_rhs`) and metric-weighted projected
-    Lagrangian TDVP (`real_time_rhs`), using full automatic `jax.value_and_grad`
-    over `_q_products` `custom_vjp`!
-  - `ThermalChartBState(u, lam, w, M)`: complete Fixed-Ancilla Thermal Chart B
-    with O(N³)/O(N²) 2N×2N Schur free-energy descent and exact Cartan–Gibbs entropy.
-  - `sample_qsk_couplings`, `spin_glass_susceptibility`, `product_spin_moments`:
-    reusable QSK disorder sampling and observable helpers matching `2204.02923`.
-  - `optimize_product_spin`, `optimize_chart_b`, `optimize_thermal_chart_b`:
-    JIT/vmap-compatible Riemannian / Schur natural-gradient ground-state and
-    finite-temperature solvers with energy/free-energy monotone step acceptance.
+
+- `ChartBState(phi, w, M)`: pole-free pure spin-$1/2$ generalized coherent state with
+  $O(N^3)/O(N^2)$ natural gradient (`imaginary_time_rhs`) and metric-weighted projected
+  Lagrangian TDVP (`real_time_rhs`), using full automatic `jax.value_and_grad` over
+  `_q_products` `custom_vjp`.
+- `ThermalChartBState(u, lam, w, M)`: complete Fixed-Ancilla Thermal Chart B with
+  $O(N^3)/O(N^2)$ $2N\times 2N$ Schur free-energy descent and exact Cartan–Gibbs entropy.
+- `sample_qsk_couplings`, `spin_glass_susceptibility`, `product_spin_moments`: reusable
+  QSK disorder sampling and observable helpers matching `2204.02923`.
+- `optimize_product_spin`, `optimize_chart_b`, `optimize_thermal_chart_b`: `jit`/`vmap`-compatible
+  Riemannian / Schur natural-gradient ground-state and finite-temperature solvers with
+  monotone energy/free-energy step acceptance.
 """
 
 from dataclasses import dataclass, field
@@ -29,14 +30,17 @@ from ..vqs._base import _EnergyState
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ChartBState(_EnergyState):
-    """Pole-free Chart B pure spin-1/2 Cartan state |Ψ⟩ = U(w) V(M) ⨂_n |φ_n⟩.
+    r"""Pole-free Chart B pure spin-$1/2$ Cartan state $|\Psi\rangle = U(w)\, V(M)\, \bigotimes_n |\phi_n\rangle$.
 
     Parameters
     ----------
-    phi : (N, 2) complex unit spinors |φ_n⟩ = (α_n, β_n)ᵀ.
-    w : (N, 2, 2) complex outer SU(2) unitaries.
-    M : (N, N) real symmetric zero-diagonal pair phase matrix
-        V(M) = exp(-i/4 ∑_{p<q} M_{pq} σ_p^z σ_q^z).
+    phi : Array
+        Shape `(N, 2)` complex unit spinors $|\phi_n\rangle = (\alpha_n, \beta_n)^{\mathsf{T}}$.
+    w : Array
+        Shape `(N, 2, 2)` complex outer $\mathrm{SU}(2)$ unitaries.
+    M : Array
+        Shape `(N, N)` real symmetric zero-diagonal pair phase matrix
+        $V(M) = \exp\!\big(-\tfrac{i}{4} \sum_{p < q} M_{pq} \sigma_p^z \sigma_q^z\big)$.
     """
 
     phi: Array
@@ -54,7 +58,7 @@ class ChartBState(_EnergyState):
         return jnp.zeros((), dtype=self.M.dtype)
 
     def moments(self) -> tuple[Array, Array]:
-        """Return lab-frame 1-body ⟨σ_i^a⟩ (N, 3) and 2-body ⟨σ_i^a σ_j^b⟩ (N, N, 3, 3)."""
+        r"""Return lab-frame 1-body $\langle\sigma_i^a\rangle$ `(N, 3)` and 2-body $\langle\sigma_i^a \sigma_j^b\rangle$ `(N, N, 3, 3)`."""
         alpha, beta = self.phi[:, 0], self.phi[:, 1]
         c = (alpha.real**2 + alpha.imag**2) - (beta.real**2 + beta.imag**2)
         s_plus = alpha.conj() * beta
@@ -72,9 +76,9 @@ class ChartBState(_EnergyState):
         return (E1 + E2).real
 
     def energy_and_chart_b_grad(self, H) -> tuple[Array, Array, Array, Array]:
-        """Automatic `jax.value_and_grad` in Chart B intrinsic tangent coordinates (du, domega, dM).
+        r"""Automatic `jax.value_and_grad` in Chart B intrinsic tangent coordinates $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$.
 
-        Uses `_q_products` `custom_vjp` so peak storage stays O(N²) even at N = 500!
+        Uses `_q_products` `custom_vjp` so peak storage stays $O(N^2)$ even at $N = 500$.
         """
         N = self.phi.shape[0]
         zero_u = jnp.zeros((N, 2), dtype=self.M.dtype)
@@ -100,7 +104,7 @@ class ChartBState(_EnergyState):
         return E, g_u, g_omega, g_M
 
     def _chart_b_tangent_to_state(self, du: Array, domega: Array, dM: Array) -> "ChartBState":
-        """Map intrinsic Chart B velocity (du, domega, dM) to PyTree leaf derivatives."""
+        r"""Map intrinsic Chart B velocity $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$ to PyTree leaf derivatives."""
         dz = du[:, 0] + 1j * du[:, 1]
         phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
         dphi = 0.5 * dz[:, None] * phi_perp
@@ -163,7 +167,7 @@ class ChartBState(_EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ThermalChartBState(_EnergyState):
-    """Complete Fixed-Ancilla Thermal Chart B state ρ = U(w) V(M) U(u) ρ₀(λ) U†."""
+    r"""Complete Fixed-Ancilla Thermal Chart B state $\rho = U(w)\, V(M)\, U(u)\, \rho_0(\boldsymbol{\lambda})\, U^\dagger$."""
 
     u: Array  # (N, 2, 2) inner SU(2)
     lam: Array  # (N,) real Cartan–Gibbs fields: ρ₀ ∝ exp(λ S_z) = exp(λ σ_z / 2)
@@ -203,7 +207,7 @@ class ThermalChartBState(_EnergyState):
         return (E1 + E2).real
 
     def free_energy_and_grad(self, H, T: float | Array = 0.0):
-        """Automatic `jax.value_and_grad` of F = E - T S in Thermal Chart B tangent coords."""
+        """Automatic `jax.value_and_grad` of $F = E - T S$ in Thermal Chart B tangent coordinates."""
         N = self.lam.shape[0]
         z_lam = jnp.zeros(N, dtype=self.lam.dtype)
         z_Xt = jnp.zeros((N, 2), dtype=self.lam.dtype)
@@ -293,7 +297,7 @@ class ThermalChartBState(_EnergyState):
 
 
 class ProductSpinResult(NamedTuple):
-    """Result of product coherent-state (CS) optimization on (S²)ᴺ."""
+    """Result of product coherent-state (CS) optimization on $(S^2)^N$."""
 
     phi: Array  # (N, 2) complex unit spinors
     energy: Array  # scalar variational energy
@@ -329,10 +333,11 @@ def sample_qsk_couplings(
     J: float | Array = 1.0,
     h: float | Array = 0.0,
 ) -> tuple[Array, Array]:
-    """Sample QSK disorder realization `(J_mat, h_z)` per `2204.02923` Eq. (1).
+    r"""Sample QSK disorder realization `(J_mat, h_z)` per `2204.02923` Eq. (1).
 
-    Returns symmetric zero-diagonal `J_mat` (N, N) with upper-triangular entries
-    `J_{nm} ~ N(0, J² / N)` for `n < m`, and longitudinal fields `h_n ~ N(0, h²)` (N,).
+    Returns symmetric zero-diagonal `J_mat` of shape `(N, N)` with upper-triangular entries
+    $J_{nm} \sim \mathcal{N}(0, J^2 / N)$ for $n < m$, and longitudinal fields
+    $h_n \sim \mathcal{N}(0, h^2)$ of shape `(N,)`.
     """
     dtype = jnp.result_type(1.0)
     k_j, k_h = jax.random.split(key)
@@ -345,12 +350,12 @@ def sample_qsk_couplings(
 
 
 def spin_glass_susceptibility(C_lab: Array, *, include_diagonal: bool = True) -> Array:
-    """Spin-glass susceptibility χ_sg = (1/N) ∑_{n,m} ⟨σ_n^z σ_m^z⟩² (`2204.02923` Eq. 5).
+    r"""Spin-glass susceptibility $\chi_{\mathrm{sg}} = \frac{1}{N} \sum_{n,m} \langle\sigma_n^z \sigma_m^z\rangle^2$ (`2204.02923` Eq. 5).
 
     Accepts either lab-frame 2-body Pauli correlator `C_lab` of shape `(..., N, N, 3, 3)`
-    (extracting the zz component `[..., :, :, 2, 2]`) or a zz matrix of shape `(..., N, N)`.
-    When `include_diagonal=True` (default), includes `n = m` where `⟨(σ_n^z)²⟩ = 1`,
-    so `χ_sg(g=0) = N` and `χ_sg(g→∞) = 1`.
+    (extracting the $zz$ component `[..., :, :, 2, 2]`) or a $zz$ matrix of shape `(..., N, N)`.
+    When `include_diagonal=True` (default), includes $n = m$ where $\langle(\sigma_n^z)^2\rangle = 1$,
+    so $\chi_{\mathrm{sg}}(g=0) = N$ and $\chi_{\mathrm{sg}}(g\to\infty) = 1$.
     """
     if C_lab.ndim >= 4 and C_lab.shape[-2:] == (3, 3):
         C_zz = C_lab[..., :, :, 2, 2]
@@ -364,7 +369,7 @@ def spin_glass_susceptibility(C_lab: Array, *, include_diagonal: bool = True) ->
 
 
 def spinors_to_bloch(phi: Array) -> Array:
-    """Convert `(..., N, 2)` unit spinors `(α, β)` to `(..., N, 3)` unit Bloch vectors."""
+    r"""Convert `(..., N, 2)` unit spinors $(\alpha, \beta)$ to `(..., N, 3)` unit Bloch vectors."""
     alpha, beta = phi[..., 0], phi[..., 1]
     s_plus = alpha.conj() * beta
     mx = 2.0 * s_plus.real
@@ -391,7 +396,7 @@ def bloch_to_spinors(m: Array) -> Array:
 
 
 def product_spin_moments(phi: Array) -> tuple[Array, Array]:
-    """Exact lab-frame 1-body `m_lab` (N, 3) and 2-body `C_lab` (N, N, 3, 3) for product spinors."""
+    """Exact lab-frame 1-body `m_lab` `(N, 3)` and 2-body `C_lab` `(N, N, 3, 3)` for product spinors."""
     m_lab = spinors_to_bloch(phi)
     N = m_lab.shape[0]
     C_lab = jnp.einsum("ia,jb->ijab", m_lab, m_lab)
@@ -409,7 +414,7 @@ def optimize_product_spin(
     tol: float = 1e-9,
     lr: float = 0.25,
 ) -> ProductSpinResult:
-    """Fast O(N²)-per-step Riemannian natural-GD solver for product CS states on (S²)ᴺ.
+    """Fast $O(N^2)$-per-step Riemannian natural-GD solver for product CS states on $(S^2)^N$.
 
     Uses exact geodesic retraction on the Bloch sphere with adaptive energy-monotone
     step acceptance. Fully compatible with `jax.jit` and `jax.vmap`.
@@ -476,6 +481,92 @@ def optimize_product_spin(
     )
 
 
+def _natural_gradient_armijo(
+    st0,
+    eval_obj_fn,
+    obj_and_grad_fn,
+    step_dir_fn,
+    grad_norm_fn,
+    *,
+    max_steps: int,
+    tol: float,
+    dt: float,
+    adaptive: bool,
+):
+    r"""Shared JIT/vmap-compatible natural-gradient Armijo backtracking solver for Chart B manifolds."""
+    obj0, grads0 = obj_and_grad_fn(st0)
+    rdtype = jnp.asarray(obj0).dtype
+    gn0 = grad_norm_fn(grads0)
+
+    def cond(carry):
+        _, _, _, gn, cur_dt, it, alive = carry
+        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
+
+    def body(carry):
+        st, obj, grads, gn, cur_dt, it, _ = carry
+        tangent, max_dir, slope = step_dir_fn(st, grads)
+        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
+        dt_start = jnp.minimum(cur_dt, dt_cap)
+
+        def accept_test(obj_try, dt_try):
+            armijo = jnp.where(
+                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(obj)),
+                obj_try <= obj + 1e-4 * dt_try * slope,
+                obj_try <= obj,
+            )
+            return jnp.isfinite(obj_try) & armijo
+
+        tr0 = st.retract_step(tangent, dt_start)
+        obj_tr0 = eval_obj_fn(tr0)
+        ok0 = accept_test(obj_tr0, dt_start)
+
+        def bt_cond(bt_carry):
+            _, _, _, ok, bt_i = bt_carry
+            return (~ok) & (bt_i < 6)
+
+        def bt_body(bt_carry):
+            _, _, dt_try, _, bt_i = bt_carry
+            dt_next = 0.5 * dt_try
+            tr = st.retract_step(tangent, dt_next)
+            obj_tr = eval_obj_fn(tr)
+            return (tr, obj_tr, dt_next, accept_test(obj_tr, dt_next), bt_i + 1)
+
+        tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
+            bt_cond,
+            bt_body,
+            (tr0, obj_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
+        )
+
+        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
+        obj_new, grads_new = obj_and_grad_fn(st_cand)
+        gn_new = grad_norm_fn(grads_new)
+
+        if adaptive:
+            uncapped = dt_start >= cur_dt - 1e-15
+            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
+            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
+        else:
+            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
+
+        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
+        obj_out = jnp.where(ok_fin, obj_new, obj)
+        grads_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), grads_new, grads)
+        gn_out = jnp.where(ok_fin, gn_new, gn)
+        return (st_out, obj_out, grads_out, gn_out, next_dt, it + 1, ok_fin)
+
+    init_carry = (
+        st0,
+        obj0,
+        grads0,
+        gn0,
+        jnp.asarray(dt, dtype=rdtype),
+        jnp.asarray(0, dtype=jnp.int32),
+        jnp.asarray(True),
+    )
+    st_fin, obj_fin, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(cond, body, init_carry)
+    return st_fin, obj_fin, gn_fin, it_fin
+
+
 def optimize_chart_b(
     H,
     state0: ChartBState,
@@ -493,23 +584,20 @@ def optimize_chart_b(
     JIT/vmap-compatible loop with backtracking / energy-monotone step acceptance.
     """
     st0 = ChartBState(state0.phi, state0.w, state0.M, eps_v, lam_local)
-    rdtype = st0.M.dtype
 
-    def grad_norm_of(gu, gw, gM):
+    def grad_norm_of(grads):
+        gu, gw, gM = grads
         return jnp.maximum(
             jnp.maximum(jnp.max(jnp.abs(gu)), jnp.max(jnp.abs(gw))),
             jnp.max(jnp.abs(gM)),
         )
 
-    E0, gu0, gw0, gM0 = st0.energy_and_chart_b_grad(H)
-    gn0 = grad_norm_of(gu0, gw0, gM0)
+    def obj_and_grad(st):
+        E, gu, gw, gM = st.energy_and_chart_b_grad(H)
+        return E, (gu, gw, gM)
 
-    def cond(carry):
-        _, _, _, _, _, gn, cur_dt, it, alive = carry
-        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
-
-    def body(carry):
-        st, E, gu, gw, gM, gn, cur_dt, it, _ = carry
+    def step_dir(st, grads):
+        gu, gw, gM = grads
         du, dw, dM = spin_cartan.solve_metric_schur(
             st.phi,
             st.M,
@@ -524,76 +612,19 @@ def optimize_chart_b(
             jnp.maximum(jnp.max(jnp.abs(du)), jnp.max(jnp.abs(dw))),
             jnp.max(jnp.abs(dM)),
         )
-        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
-        dt_start = jnp.minimum(cur_dt, dt_cap)
-
         slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
+        return tangent, max_dir, slope
 
-        def accept_test(E_try, dt_try):
-            armijo = jnp.where(
-                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(E)),
-                E_try <= E + 1e-4 * dt_try * slope,
-                E_try <= E,
-            )
-            return jnp.isfinite(E_try) & armijo
-
-        # First trial
-        tr0 = st.retract_step(tangent, dt_start)
-        E_tr0 = tr0._spin_energy(H)
-        ok0 = accept_test(E_tr0, dt_start)
-
-        # Backtracking loop (runs 0 iterations when first trial succeeds)
-        def bt_cond(bt_carry):
-            _, _, _, ok, bt_i = bt_carry
-            return (~ok) & (bt_i < 6)
-
-        def bt_body(bt_carry):
-            _, _, dt_try, _, bt_i = bt_carry
-            dt_next = 0.5 * dt_try
-            tr = st.retract_step(tangent, dt_next)
-            E_tr = tr._spin_energy(H)
-            return (tr, E_tr, dt_next, accept_test(E_tr, dt_next), bt_i + 1)
-
-        tr_fin, E_tr_fin, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
-            bt_cond,
-            bt_body,
-            (tr0, E_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
-        )
-
-        # Only accept if energy did not increase (strictly monotone!)
-        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
-        E_new, gu_new, gw_new, gM_new = st_cand.energy_and_chart_b_grad(H)
-        gn_new = grad_norm_of(gu_new, gw_new, gM_new)
-
-        if adaptive:
-            # Grow dt gently if accepted on first try without trust-region cap
-            uncapped = dt_start >= cur_dt - 1e-15
-            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
-            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
-        else:
-            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
-
-        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
-        E_out = jnp.where(ok_fin, E_new, E)
-        gu_out = jnp.where(ok_fin, gu_new, gu)
-        gw_out = jnp.where(ok_fin, gw_new, gw)
-        gM_out = jnp.where(ok_fin, gM_new, gM)
-        gn_out = jnp.where(ok_fin, gn_new, gn)
-        return (st_out, E_out, gu_out, gw_out, gM_out, gn_out, next_dt, it + 1, ok_fin)
-
-    init_carry = (
+    st_fin, E_fin, gn_fin, it_fin = _natural_gradient_armijo(
         st0,
-        E0,
-        gu0,
-        gw0,
-        gM0,
-        gn0,
-        jnp.asarray(dt, dtype=rdtype),
-        jnp.asarray(0, dtype=jnp.int32),
-        jnp.asarray(True),
-    )
-    st_fin, E_fin, _, _, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(
-        cond, body, init_carry
+        lambda st: st._spin_energy(H),
+        obj_and_grad,
+        step_dir,
+        grad_norm_of,
+        max_steps=max_steps,
+        tol=tol,
+        dt=dt,
+        adaptive=adaptive,
     )
     return ChartBResult(
         state=st_fin,
@@ -618,14 +649,15 @@ def optimize_thermal_chart_b(
 ) -> ThermalChartBResult:
     """Compiled Schur natural-gradient free-energy solver for Fixed-Ancilla Thermal Chart B.
 
-    Minimizes `F(T) = E - T S` via `spin_cartan.solve_thermal_metric_schur` and
+    Minimizes $F(T) = E - T S$ via `spin_cartan.solve_thermal_metric_schur` and
     `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
     """
     st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
-    rdtype = st0.M.dtype
-    T_arr = jnp.asarray(T, dtype=rdtype)
+    T_arr = jnp.asarray(T, dtype=st0.M.dtype)
+    sx, sy, sz = su2._paulis(st0.u.dtype)
 
-    def grad_norm_of(gl, gx, gy, gM):
+    def grad_norm_of(grads):
+        gl, gx, gy, gM = grads
         return jnp.maximum(
             jnp.maximum(jnp.max(jnp.abs(gl)), jnp.max(jnp.abs(gx))),
             jnp.maximum(jnp.max(jnp.abs(gy)), jnp.max(jnp.abs(gM))),
@@ -634,16 +666,12 @@ def optimize_thermal_chart_b(
     def eval_F(st):
         return st._spin_energy(H) - T_arr * st.entropy()
 
-    F0, gl0, gx0, gy0, gM0 = st0.free_energy_and_grad(H, T_arr)
-    gn0 = grad_norm_of(gl0, gx0, gy0, gM0)
-    sx, sy, sz = su2._paulis(st0.u.dtype)
+    def obj_and_grad(st):
+        F, gl, gx, gy, gM = st.free_energy_and_grad(H, T_arr)
+        return F, (gl, gx, gy, gM)
 
-    def cond(carry):
-        _, _, _, _, _, _, gn, cur_dt, it, alive = carry
-        return alive & (it < max_steps) & (gn > tol) & (cur_dt > 1e-11)
-
-    def body(carry):
-        st, F, gl, gx, gy, gM, gn, cur_dt, it, _ = carry
+    def step_dir(st, grads):
+        gl, gx, gy, gM = grads
         dlam, dXt, dXs, dY, dM = spin_cartan.solve_thermal_metric_schur(
             st.u,
             st.lam,
@@ -671,79 +699,24 @@ def optimize_thermal_chart_b(
                 jnp.max(jnp.abs(dM)),
             ),
         )
-        dt_cap = jnp.where(max_dir > 1e-12, 1.0 / max_dir, cur_dt)
-        dt_start = jnp.minimum(cur_dt, dt_cap)
-
         slope = (
             jnp.sum(gl * dlam)
             + jnp.sum(gx * dXt)
             + jnp.sum(gy * dY)
             + 0.5 * jnp.sum(gM * dM)
         )
+        return tangent, max_dir, slope
 
-        def accept_test(F_try, dt_try):
-            armijo = jnp.where(
-                -dt_try * slope > 1e-12 * (1.0 + jnp.abs(F)),
-                F_try <= F + 1e-4 * dt_try * slope,
-                F_try <= F,
-            )
-            return jnp.isfinite(F_try) & armijo
-
-        tr0 = st.retract_step(tangent, dt_start)
-        F_tr0 = eval_F(tr0)
-        ok0 = accept_test(F_tr0, dt_start)
-
-        def bt_cond(bt_carry):
-            _, _, _, ok, bt_i = bt_carry
-            return (~ok) & (bt_i < 6)
-
-        def bt_body(bt_carry):
-            _, _, dt_try, _, bt_i = bt_carry
-            dt_next = 0.5 * dt_try
-            tr = st.retract_step(tangent, dt_next)
-            F_tr = eval_F(tr)
-            return (tr, F_tr, dt_next, accept_test(F_tr, dt_next), bt_i + 1)
-
-        tr_fin, _, dt_acc, ok_fin, bt_cnt = jax.lax.while_loop(
-            bt_cond,
-            bt_body,
-            (tr0, F_tr0, dt_start, ok0, jnp.asarray(0, dtype=jnp.int32)),
-        )
-
-        st_cand = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), tr_fin, st)
-        F_new, gl_new, gx_new, gy_new, gM_new = st_cand.free_energy_and_grad(H, T_arr)
-        gn_new = grad_norm_of(gl_new, gx_new, gy_new, gM_new)
-
-        if adaptive:
-            uncapped = dt_start >= cur_dt - 1e-15
-            dt_grown = jnp.where((bt_cnt == 0) & uncapped, jnp.minimum(cur_dt * 1.25, 2.0), dt_acc)
-            next_dt = jnp.where(ok_fin, dt_grown, 0.25 * dt_acc)
-        else:
-            next_dt = jnp.where(ok_fin, jnp.asarray(dt, dtype=rdtype), 0.5 * dt_acc)
-
-        st_out = jax.tree.map(lambda a, b: jnp.where(ok_fin, a, b), st_cand, st)
-        F_out = jnp.where(ok_fin, F_new, F)
-        gl_out = jnp.where(ok_fin, gl_new, gl)
-        gx_out = jnp.where(ok_fin, gx_new, gx)
-        gy_out = jnp.where(ok_fin, gy_new, gy)
-        gM_out = jnp.where(ok_fin, gM_new, gM)
-        gn_out = jnp.where(ok_fin, gn_new, gn)
-        return (st_out, F_out, gl_out, gx_out, gy_out, gM_out, gn_out, next_dt, it + 1, ok_fin)
-
-    init_carry = (
+    st_fin, F_fin, gn_fin, it_fin = _natural_gradient_armijo(
         st0,
-        F0,
-        gl0,
-        gx0,
-        gy0,
-        gM0,
-        gn0,
-        jnp.asarray(dt, dtype=rdtype),
-        jnp.asarray(0, dtype=jnp.int32),
-        jnp.asarray(True),
-    )
-    st_fin, F_fin, _, _, _, _, gn_fin, _, it_fin, _ = jax.lax.while_loop(
-        cond, body, init_carry
+        eval_F,
+        obj_and_grad,
+        step_dir,
+        grad_norm_of,
+        max_steps=max_steps,
+        tol=tol,
+        dt=dt,
+        adaptive=adaptive,
     )
     return ThermalChartBResult(
         state=st_fin,

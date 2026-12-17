@@ -17,17 +17,20 @@ from flowngs.vqs.exact_sector import truncated_boson_012_hamiltonian
 
 
 def test_no_forbidden_imports_in_bose_polaron():
-    """Ensure `src/flowngs/models/bose_polaron.py` stays pure JAX + NumPy."""
-    path = Path(__file__).resolve().parents[2] / "src" / "flowngs" / "models" / "bose_polaron.py"
-    tree = ast.parse(path.read_text())
+    """Ensure `src/flowngs/models/bose_polaron/` stays pure JAX + NumPy."""
+    pkg_dir = Path(__file__).resolve().parents[2] / "src" / "flowngs" / "models" / "bose_polaron"
+    py_files = sorted(pkg_dir.glob("*.py"))
+    assert py_files, f"No Python modules found under {pkg_dir}"
     forbidden = {"scipy", "netket", "feedforwardtns", "diffrax", "fermix"}
     found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                found.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            found.add(node.module.split(".")[0])
+    for path in py_files:
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    found.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                found.add(node.module.split(".")[0])
     assert not (found & forbidden), f"Forbidden imports detected: {found & forbidden}"
 
 

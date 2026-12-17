@@ -5,12 +5,19 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       JAX_PLATFORMS: cpu
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,6 +30,6 @@ jobs:
       # The bare wheel must import without the optional backends.
       - run: uv pip install .
       - run: .venv/bin/python -c 'import flowngs, flowngs.solvers, flowngs.minimizers'
-      - run: uv pip install '.[test]'
+      - run: uv pip install '.[test]' pytest-xdist
       - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/flowngs test
-      - run: .venv/bin/python -m pytest -q --tb=short
+      - run: .venv/bin/python -m pytest -n auto -q --tb=short

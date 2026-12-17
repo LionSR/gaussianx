@@ -1,16 +1,19 @@
-"""Small oscillations of a stationary variational state (1707.05902, Sec. II A 3).
+r"""Small oscillations of a stationary variational state (1707.05902, Sec. II A 3).
 
 Every state already supplies its projected equations of motion. Because the
 projected velocity is linear in the energy differential,
 
-    ∂t x = P(x) dE,        ∂τ x = −N(x) dE,
+$$
+\partial_t x = P(x)\,\mathrm{d}E, \qquad \partial_\tau x = -N(x)\,\mathrm{d}E,
+$$
 
-a linear probe Hamiltonian recovers the Poisson tensor P and the mobility N
+a linear probe Hamiltonian recovers the Poisson tensor $P$ and the mobility $N$
 by automatic differentiation, with no model-specific Hessian. In real
-coordinates on the tangent space the Gram matrix of the centered tangent
-vectors is ⟨V_μ|V_ν⟩ = (g + iω)/2 with g = N⁻¹ and ω = −P⁻¹.
+coordinates on the tangent space, the Gram matrix of the centered tangent
+vectors is $\langle V_\mu \mid V_\nu \rangle = \tfrac{1}{2}(g + i\omega)$ with
+$g = N^{-1}$ and $\omega = -P^{-1}$.
 
-Stored parameters are redundant (symmetric, pure covariances). The range of P
+Stored parameters are redundant (symmetric, pure covariances). The range of $P$
 is the physical tangent space; its complement holds constraint directions and
 is discarded before any eigenproblem is formed. Dense JAX linear algebra on
 the full Jacobian: use for small and moderate parameter counts. The matrix
@@ -36,23 +39,24 @@ def _rank(s, rtol):
 
 
 def column_space(A, rtol: float):
-    """Orthonormal columns spanning the range of A: singular values above rtol · σ_max."""
+    r"""Orthonormal columns spanning the range of $A$: singular values above $\text{rtol} \cdot \sigma_{\max}$."""
     U, s, _ = jnp.linalg.svd(A, full_matrices=False)
     return U[:, : _rank(s, rtol)]
 
 
 def null_space(A, rtol: float):
-    """Orthonormal columns spanning the null space of A, with the same threshold."""
+    r"""Orthonormal columns spanning the null space of $A$, with the same threshold."""
     _, s, Vh = jnp.linalg.svd(A)
     return Vh[_rank(s, rtol) :].conj().T
 
 
 def definite_pencil(P, h):
-    """Solve (iP) h v = ω v for antisymmetric P and positive definite h.
+    r"""Solve $(iP) h v = \omega v$ for antisymmetric $P$ and positive definite $h$.
 
-    With h = L Lᵀ this is the Hermitian problem Lᵀ (iP) L y = ω y, v = L⁻ᵀ y.
-    Return ascending real ω, in ± pairs, and columns v with v† h v = 1. Pure;
-    every entry is NaN when h is not positive definite.
+    With $h = L L^T$, this becomes the Hermitian eigenproblem
+    $L^T (iP) L y = \omega y$ with $v = L^{-T} y$. Returns ascending real
+    $\omega$ in $\pm$ pairs and columns $v$ normalized to $v^\dagger h v = 1$.
+    Pure; every entry is NaN when $h$ is not positive definite.
     """
     L = jnp.linalg.cholesky(h)
     w, y = jnp.linalg.eigh(1j * (L.T @ P @ L))
@@ -60,7 +64,7 @@ def definite_pencil(P, h):
 
 
 class _Probe(NamedTuple):
-    """E(y) = covector · x(y): its projected velocity is one column of P or −N."""
+    r"""Linear probe $E(y) = c \cdot x(y)$ (`covector` $c$): its projected velocity is one column of $P$ or $-N$."""
 
     covector: jax.Array
 
@@ -69,19 +73,19 @@ class _Probe(NamedTuple):
 
 
 class Modes(NamedTuple):
-    """Normal modes x(t) = Re[v exp(−iωt)], one of each ±ω pair, ascending.
+    r"""Normal modes $x(t) = \operatorname{Re}\bigl[v \exp(-i\omega t)\bigr]$, one of each $\pm\omega$ pair, ascending.
 
     Columns of `vectors` are tangent coordinates in `Linearization.basis`.
-    `residual` is max ‖K v + iω v‖/‖v‖ in the full stored coordinates, so it
-    also bounds leakage out of the tangent space.
+    `residual` is $\max \|K v + i\omega v\| / \|v\|$ in the full stored
+    coordinates, so it also bounds leakage out of the tangent space.
 
     `definite` means a positive definite Hessian: a strict local minimum with
-    real positive frequencies from `definite_pencil`. Otherwise K is solved
+    real positive frequencies from `definite_pencil`. Otherwise $K$ is solved
     as a general matrix (CPU only in JAX): frequencies are stored as complex and
-    may have an imaginary part (instability). Eigenvalues below `zero_rtol` times the
-    largest are omitted and reported as the null space `zero_modes` of K
+    may have an imaginary part (instability). Eigenvalues below `zero_rtol` times
+    the largest are omitted and reported as the null space `zero_modes` of $K$
     (orthonormal columns). A symmetry mode with a nilpotent block has one
-    null vector, a flat conjugate pair has two.
+    null vector; a flat conjugate pair has two.
     """
 
     frequencies: jax.Array
@@ -93,13 +97,14 @@ class Modes(NamedTuple):
 
 @dataclass(frozen=True, eq=False)
 class Linearization[S]:
-    """Tangent geometry and linearized flow at a stationary state.
+    r"""Tangent geometry and linearized flow at a stationary state.
 
-    basis: orthonormal columns spanning the tangent space in `real_chart`
-    coordinates, shape (n, r). All square matrices below are r × r in this
-    basis. `full_generator` is K = ∂(∂t x)/∂x in stored coordinates,
-    `generator` its restriction. `stationarity` is max |∂t x| and
-    `leakage` the largest component of P or K·basis outside the basis.
+    `basis` holds orthonormal columns spanning the tangent space in `real_chart`
+    coordinates, of shape `(n, r)`. All square matrices below are $r \times r$ in
+    this basis. `full_generator` is $K = \partial(\partial_t x)/\partial x$ in
+    stored coordinates, and `generator` is its restriction. `stationarity` is
+    $\max |\partial_t x|$ and `leakage` is the largest component of $P$ or
+    $K Q$ outside the column space of `basis` ($Q$).
     """
 
     state: S
@@ -112,32 +117,32 @@ class Linearization[S]:
 
     @cached_property
     def generator(self):
-        """K restricted to the tangent space."""
+        r"""Generator $K$ restricted to the tangent space."""
         return self.basis.T @ self.full_generator @ self.basis
 
     @cached_property
     def metric(self):
-        """g = 2 Re⟨V_μ|V_ν⟩, the inverse mobility."""
+        r"""Riemannian metric $g = 2\operatorname{Re}\langle V_\mu \mid V_\nu \rangle$, the inverse mobility $N^{-1}$."""
         return jnp.linalg.inv(self.mobility)
 
     @cached_property
     def symplectic_form(self):
-        """ω = 2 Im⟨V_μ|V_ν⟩ = −P⁻¹."""
+        r"""Symplectic form $\omega = 2\operatorname{Im}\langle V_\mu \mid V_\nu \rangle = -P^{-1}$."""
         return -jnp.linalg.inv(self.poisson)
 
     @cached_property
     def complex_structure(self):
-        """J = −N ω, multiplication of a tangent vector by i on a Kähler manifold."""
+        r"""Complex structure $J = -N\omega$, corresponding to multiplication by $i$ on a Kähler manifold."""
         return -self.mobility @ self.symplectic_form
 
     @cached_property
     def geometry(self) -> TangentGeometry:
-        """Intrinsic non-Kähler tangent geometry ``(g, ω)`` on the physical tangent space."""
+        r"""Intrinsic non-Kähler tangent geometry $(g, \omega)$ on the physical tangent space."""
         return TangentGeometry(self.metric, self.symplectic_form)
 
     @cached_property
     def kahler_defect(self):
-        """Coordinate-invariant max |1 − c_k²| from singular values c_k of g^{-1/2} ω g^{-1/2}."""
+        r"""Coordinate-invariant $\max |1 - c_k^2|$ from singular values $c_k$ of $g^{-1/2} \omega g^{-1/2}$."""
         if self.metric.shape[0] == 0:
             return 0.0
         return float(self.geometry.kahler_defect(rtol_g=1e-14))
@@ -148,7 +153,7 @@ class Linearization[S]:
 
     @cached_property
     def hessian(self):
-        """Intrinsic second derivative of the energy, h = −ω K, symmetrized.
+        r"""Intrinsic second derivative of the energy, $h = -\omega K$, symmetrized.
 
         `hessian_asymmetry` reports what the symmetrization removed.
         """
@@ -162,10 +167,10 @@ class Linearization[S]:
 
     @cached_property
     def projected_hessian(self):
-        """J-invariant part of h: the quadratic form 2⟨V|(H − E)|V⟩.
+        r"""$J$-invariant part of $h$: the quadratic form $2\langle V \mid (H - E) \mid V \rangle$.
 
-        Only on a Kähler manifold, where the second fundamental form is
-        J-antilinear and so drops out of this average.
+        Valid only on a Kähler manifold, where the second fundamental form is
+        $J$-antilinear and therefore drops out of this average.
         """
         if self.kahler_defect > 1e-6:
             raise ValueError(
@@ -175,22 +180,22 @@ class Linearization[S]:
         return (self.hessian + J.T @ self.hessian @ J) / 2
 
     def modes(self, *, zero_rtol: float = 1e-6) -> Modes:
-        """Linearized real-time flow, ∂t δx = P h δx (generalized RPA)."""
+        r"""Linearized real-time flow, $\partial_t \delta x = P h\,\delta x$ (generalized RPA)."""
         return self._solve(self.hessian, self.full_generator @ self.basis, zero_rtol)
 
     def projected_modes(self, *, zero_rtol: float = 1e-6) -> Modes:
-        """Hamiltonian projected on the tangent space, Eqs. (15)–(17) of the paper.
+        r"""Hamiltonian projected onto the tangent space (1707.05902, Eqs. (15)–(17)).
 
-        The frequencies are the eigenvalues of L = G^{-1/2} (M − E G) G^{-1/2}.
+        The frequencies are the eigenvalues of $L = G^{-1/2}(M - E G)G^{-1/2}$.
         """
         h = self.projected_hessian
         return self._solve(h, self.basis @ self.poisson @ h, zero_rtol)
 
     def weights(self, modes: Modes, direction) -> jax.Array:
-        """|⟨mode|V⟩|² / ⟨V|V⟩ for the tangent vector along a state-shaped direction.
+        r"""Normalized overlap $|\langle \text{mode} \mid V \rangle|^2 / \langle V \mid V \rangle$ for the tangent vector along a state-shaped direction.
 
-        For projected modes these are the weights of Z_k(ω), Eq. (17), and sum
-        to one. `direction` is a PyTree like the state, e.g. a velocity.
+        For projected modes these are the weights of $Z_k(\omega)$ (Eq. (17)) and
+        sum to one. `direction` is a PyTree like the state, e.g. a velocity.
         """
         d = self.basis.T @ real_chart(direction)[0]
         g, v = self.metric, modes.vectors
@@ -199,11 +204,12 @@ class Linearization[S]:
         return jnp.abs(overlap) ** 2 / (norms * (d @ g @ d) / 2)
 
     def response_weights(self, modes: Modes, covector, *, cluster_rtol: float = 1e-8) -> jax.Array:
-        """Symplectic retarded response residues W_n(V) = |v_n† dV|² / (i v_n† ω v_n).
+        r"""Symplectic retarded response residues $W_n(V) = |v_n^\dagger\,\mathrm{d}V|^2 / (i v_n^\dagger \omega v_n)$.
 
         For a cluster of degenerate frequencies, uses the basis-invariant block
-        residue dVᵀ V_c (i V_c† ω V_c)⁻¹ V_c† dV distributed over the cluster.
-        `covector` may be a tangent-coordinate vector or a state-shaped PyTree.
+        residue $\mathrm{d}V^T V_c (i V_c^\dagger \omega V_c)^{-1} V_c^\dagger\,\mathrm{d}V$
+        distributed over the cluster. `covector` may be a tangent-coordinate
+        vector or a state-shaped PyTree.
         """
         if isinstance(covector, jax.Array) and covector.ndim == 1 and covector.shape[0] == self.basis.shape[1]:
             dV = covector
@@ -242,7 +248,7 @@ class Linearization[S]:
         return out
 
     def susceptibility(self, covector_A, covector_B, z: jax.Array) -> jax.Array:
-        """Retarded linear response χ_AB(z) = dAᵀ (−iz I − K)⁻¹ P dB."""
+        r"""Retarded linear response $\chi_{AB}(z) = \mathrm{d}A^T (-i z I - K)^{-1} P\,\mathrm{d}B$."""
         dA = (
             covector_A
             if isinstance(covector_A, jax.Array)
@@ -321,13 +327,13 @@ class Linearization[S]:
 
 
 def linearize[S](H, state: S, *, rtol: float = 1e-10) -> Linearization[S]:
-    """Linearize the projected real-time flow of H at a stationary state.
+    r"""Linearize the projected real-time flow of $H$ at a stationary state.
 
-    The state must implement `real_time_rhs` and `imaginary_time_rhs`. rtol
-    sets the rank of P relative to its largest singular value. A stationary
+    The state must implement `real_time_rhs` and `imaginary_time_rhs`. `rtol`
+    sets the rank of $P$ relative to its largest singular value. A stationary
     point is not verified to be a minimum; check `Modes.definite`.
 
-    For a mixed state the range of P is the isospectral orbit. `modes` then
+    For a mixed state the range of $P$ is the isospectral orbit. `modes` then
     gives the frequencies of the projected von Neumann equation on that
     orbit. The pure-state mobility is not tangent to it, so the metric and
     `projected_modes` do not apply; `kahler_defect` is of order one.
@@ -365,12 +371,12 @@ def linearize[S](H, state: S, *, rtol: float = 1e-10) -> Linearization[S]:
 
 
 def quasiparticle_energies(H, reference) -> tuple[jax.Array, jax.Array]:
-    """Normal-mode energies of the quadratic mean-field Hamiltonian at a product state.
+    r"""Normal-mode energies of the quadratic mean-field Hamiltonian at a product state.
 
-    Returns the N_b symplectic eigenvalues of h_b and the N_f nonnegative
-    eigenvalues of h_f, both ascending. These are single-quasiparticle
+    Returns the $N_b$ symplectic eigenvalues of $h_b$ and the $N_f$ nonnegative
+    eigenvalues of $h_f$, both ascending. These are single-quasiparticle
     energies at frozen fields. Use `operator.InFrame` for a transformed
-    state. The Gaussian tangent space holds one boson, two bosons or two
+    state. The Gaussian tangent space holds one boson, two bosons, or two
     fermions; with frozen fields its frequencies would be sums of these.
     """
     grad = jax.grad(H.energy)(reference.evolution_state(H, real_time=True))

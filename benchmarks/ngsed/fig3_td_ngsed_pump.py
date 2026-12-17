@@ -33,6 +33,8 @@ OUT_DIR = Path(__file__).resolve().parent
 def _build_lattice(name: str) -> PeriodicLattice:
     if name == "tilted_8":
         return PeriodicLattice.tilted_8()
+    if name == "tilted_10":
+        return PeriodicLattice.tilted_10()
     if name == "square_2x2":
         return PeriodicLattice.square(2, 2)
     if name == "square_4x4":
@@ -366,30 +368,38 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         fig, axes = plt.subplots(2, 2, figsize=(8.6, 6.4))
         ax_a, ax_b, ax_c, ax_d = axes.ravel()
 
-        # --- Panel (a): Exact 2101.03495 Fig. 5 benchmark (8-site tilted, U=8, ω=5, g=1, A0=0.4, Ω=5) ---
+        # --- Panel (a): Exact 2101.03495 Fig. 5 benchmark (U=8, ω=5, g=1, A0=0.4, Ω=5) ---
         sub_a = [r for r in rows if r["panel"] == "a_fig5_benchmark"]
+        N_a = int(sub_a[0]["N"])
         ts_a = np.array([r["t"] for r in sub_a])
         S_a = np.array([r["S_pi"] for r in sub_a])
         Pd_a = np.array([r["P_d"] for r in sub_a])
         Ps_a = np.array([r["P_s"] for r in sub_a])
+        dS_a, dPd_a, dPs_a = S_a - S_a[0], Pd_a - Pd_a[0], Ps_a - Ps_a[0]
+        ya_min = min(float(np.min(dS_a)), float(np.min(dPd_a)), float(np.min(dPs_a)), -0.60)
+        ya_max = max(float(np.max(dS_a)), float(np.max(dPd_a)), float(np.max(dPs_a)), 0.12)
+        ya_span = max(ya_max - ya_min, 0.5)
+        ya_lo = ya_min - 0.18 * ya_span
+        ya_hi = ya_max + 0.32 * ya_span
 
         # Shaded Gaussian pump envelope in background
         env_a = np.exp(-0.5 * (ts_a / 2.5) ** 2)
-        ax_a.fill_between(ts_a, -0.68, -0.68 + 0.96 * env_a, color=plotting.GRAY, alpha=0.10, lw=0)
+        ax_a.fill_between(ts_a, ya_lo, ya_lo + (ya_hi - ya_lo) * env_a, color=plotting.GRAY, alpha=0.10, lw=0)
 
-        ax_a.plot(ts_a, S_a - S_a[0], "-", color=plotting.BLUE, label=rf"$\Delta S(\pi,\pi)$ ($S_0={S_a[0]:.2f}$)")
-        ax_a.plot(ts_a, Pd_a - Pd_a[0], "-", color=plotting.RUST, label=rf"$\Delta P^{{(d)}}$ ($P^{{(d)}}_0={Pd_a[0]:.3f}$)")
-        ax_a.plot(ts_a, Ps_a - Ps_a[0], "--", color="#047857", label=rf"$\Delta P^{{(s)}}$ ($P^{{(s)}}_0={Ps_a[0]:.3f}$)")
+        ax_a.plot(ts_a, dS_a, "-", color=plotting.BLUE, label=rf"$\Delta S(\pi,\pi)$ ($S_0={S_a[0]:.2f}$)")
+        ax_a.plot(ts_a, dPd_a, "-", color=plotting.RUST, label=rf"$\Delta P^{{(d)}}$ ($P^{{(d)}}_0={Pd_a[0]:.3f}$)")
+        ax_a.plot(ts_a, dPs_a, "--", color="#047857", label=rf"$\Delta P^{{(s)}}$ ($P^{{(s)}}_0={Ps_a[0]:.3f}$)")
         ax_a.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.7)
         ax_a.set_xlim(ts_a[0], ts_a[-1])
-        ax_a.set_ylim(-0.68, 0.28)
+        ax_a.set_ylim(ya_lo, ya_hi)
         ax_a.set_xlabel(r"Time $t \, [t_h^{-1}]$")
         ax_a.set_ylabel(r"Change from equilibrium $\Delta O(t)$")
-        ax_a.set_title(r"(a) 2101.03495 Fig. 5 benchmark ($8$-site, $U=8, \omega_0=5, g=1$)")
-        ax_a.legend(loc="upper right", fontsize=6.7, ncol=1)
+        ax_a.set_title(rf"(a) 2101.03495 Fig. 5 (${N_a}$-site, $U=8, \omega_0=5, g=1$)")
+        ax_a.legend(loc="upper right", fontsize=6.7, ncol=1, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
-        # Inset: 2x2 exact Fock ED vs TD-NGSED + undriven energy conservation bound (in clean lower-right!)
-        ins_a = ax_a.inset_axes([0.52, 0.13, 0.45, 0.40])
+        # Inset: 2x2 exact Fock ED vs TD-NGSED + undriven energy conservation bound (clean lower-right!)
+        ins_box = [0.51, 0.08, 0.46, 0.29] if ya_min < -0.9 else [0.52, 0.13, 0.45, 0.40]
+        ins_a = ax_a.inset_axes(ins_box)
         sub_4 = [r for r in rows if r["panel"] == "a_2x2_ed_vs_tdngsed"]
         sub_c = [r for r in rows if r["panel"] == "a_energy_conservation"]
         t4 = np.array([r["t"] for r in sub_4])
@@ -402,13 +412,13 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         mant_c = max_de_c / (10.0**exp_c)
         ins_a.set_title(
             rf"$2\times 2\ S(\pi,\pi)$ ($\Delta E_{{A=0}}/N={mant_c:.1f}\!\times\!10^{{{exp_c}}}$)",
-            fontsize=6.2,
+            fontsize=5.9,
             loc="left",
             pad=2,
         )
-        ins_a.tick_params(labelsize=6.3)
-        ins_a.set_xlabel(r"$t$", fontsize=6.3, labelpad=1)
-        ins_a.legend(fontsize=6.1, loc="lower left", handlelength=1.1)
+        ins_a.tick_params(labelsize=6.1)
+        ins_a.set_xlabel(r"$t$", fontsize=6.1, labelpad=1)
+        ins_a.legend(fontsize=5.9, loc="lower left", handlelength=1.0, frameon=True, facecolor="white", framealpha=0.90, edgecolor="none")
 
         # Helper to select doped trajectories
         def _get_doped(A0_v, Om_v):
@@ -431,48 +441,68 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ]
 
         # --- Panel (b): Light-driven CDW melting N(π,π)(t) ---
-        t_ref, _ = _get_doped(0.5, 4.0)
+        t_ref, sub_ref = _get_doped(0.5, 4.0)
+        N_d = int(sub_ref[0]["N"])
         env_p = np.exp(-0.5 * (t_ref / 2.5) ** 2)
-        ax_b.fill_between(t_ref, 1.55, 1.55 + 1.65 * env_p, color=plotting.GRAY, alpha=0.10, lw=0)
+        all_Npi = []
         for A0_v, Om_v, col, ls, lbl in curves:
             ts, sub = _get_doped(A0_v, Om_v)
-            ax_b.plot(ts, [r["N_pi"] for r in sub], ls, color=col, label=lbl)
+            vals = [r["N_pi"] for r in sub]
+            all_Npi.extend(vals)
+            ax_b.plot(ts, vals, ls, color=col, label=lbl)
+        yb_lo = min(all_Npi) - 0.08 * (max(all_Npi) - min(all_Npi))
+        yb_hi = max(all_Npi) + 0.08 * (max(all_Npi) - min(all_Npi))
+        ax_b.fill_between(t_ref, yb_lo, yb_lo + (yb_hi - yb_lo) * env_p, color=plotting.GRAY, alpha=0.10, lw=0)
         ax_b.set_xlim(t_ref[0], t_ref[-1])
-        ax_b.set_ylim(1.55, 3.22)
+        ax_b.set_ylim(yb_lo, yb_hi)
         ax_b.set_xlabel(r"Time $t \, [t_h^{-1}]$")
         ax_b.set_ylabel(r"CDW structure factor $N(\pi,\pi)(t)$")
-        ax_b.set_title(r"(b) Light-induced CDW melting (doped $8$-site, $\omega_0=t$)")
-        ax_b.legend(loc="lower left", fontsize=6.9)
+        ax_b.set_title(rf"(b) Light-induced CDW melting (doped ${N_d}$-site, $\omega_0=t$)")
+        ax_b.legend(loc="lower left", fontsize=6.9, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
         # --- Panel (c): Light-enhanced dressed d-wave pairing P^{(d)}(t) ---
-        ax_c.fill_between(t_ref, 0.03, 0.03 + 0.175 * env_p, color=plotting.GRAY, alpha=0.10, lw=0)
+        all_Pd = []
         for A0_v, Om_v, col, ls, lbl in curves:
             ts, sub = _get_doped(A0_v, Om_v)
-            ax_c.plot(ts, [r["P_d"] for r in sub], ls, color=col, label=lbl)
+            vals = [r["P_d"] for r in sub]
+            all_Pd.extend(vals)
+            ax_c.plot(ts, vals, ls, color=col, label=lbl)
         # Overlay bare P_d for the resonant A0=0.5, Om=4t case to highlight phonon dressing
         ts_opt, sub_opt = _get_doped(0.5, 4.0)
-        ax_c.plot(ts_opt, [r["P_d_bare"] for r in sub_opt], "-.", color=plotting.RUST, alpha=0.65, lw=0.95, label=r"Bare $P^{(d)}$ ($A_0=0.5, \Omega=4t$)")
+        bare_opt = [r["P_d_bare"] for r in sub_opt]
+        all_Pd.extend(bare_opt)
+        ax_c.plot(ts_opt, bare_opt, "-.", color=plotting.RUST, alpha=0.65, lw=0.95, label=r"Bare $P^{(d)}$ ($A_0=0.5, \Omega=4t$)")
+        yc_span = max(all_Pd) - min(all_Pd)
+        yc_lo = max(0.0, min(all_Pd) - 0.12 * yc_span)
+        yc_hi = max(all_Pd) + 0.12 * yc_span
+        ax_c.fill_between(t_ref, yc_lo, yc_lo + (yc_hi - yc_lo) * env_p, color=plotting.GRAY, alpha=0.10, lw=0)
         ax_c.set_xlim(t_ref[0], t_ref[-1])
-        ax_c.set_ylim(0.032, 0.205)
+        ax_c.set_ylim(yc_lo, yc_hi)
         ax_c.set_xlabel(r"Time $t \, [t_h^{-1}]$")
         ax_c.set_ylabel(r"Dressed $d$-wave pairing $P^{(d)}(t)$")
         ax_c.set_title(r"(c) Resonant enhancement of $P^{(d)}(t)$ ($U=2t, \lambda=2.6$)")
-        ax_c.legend(loc="upper left", fontsize=6.7)
+        ax_c.legend(loc="upper left", fontsize=6.5, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
         # --- Panel (d): Fluctuating nature: correlation length ξ_d(t) suppression + P_d(k=0) vs P_d(δk) inset ---
-        ax_d.fill_between(t_ref, 0.412, 0.412 + 0.048 * env_p, color=plotting.GRAY, alpha=0.10, lw=0)
+        all_xi = []
         for A0_v, Om_v, col, ls, lbl in curves:
             ts, sub = _get_doped(A0_v, Om_v)
-            ax_d.plot(ts, [r["xi_d"] for r in sub], ls, color=col, label=lbl)
+            vals = [r["xi_d"] for r in sub]
+            all_xi.extend(vals)
+            ax_d.plot(ts, vals, ls, color=col, label=lbl)
+        yd_span = max(max(all_xi) - min(all_xi), 0.02)
+        yd_lo = min(all_xi) - 0.42 * yd_span
+        yd_hi = max(all_xi) + 0.12 * yd_span
+        ax_d.fill_between(t_ref, yd_lo, yd_lo + (yd_hi - yd_lo) * env_p, color=plotting.GRAY, alpha=0.10, lw=0)
         ax_d.set_xlim(t_ref[0], t_ref[-1])
-        ax_d.set_ylim(0.412, 0.460)
+        ax_d.set_ylim(yd_lo, yd_hi)
         ax_d.set_xlabel(r"Time $t \, [t_h^{-1}]$")
         ax_d.set_ylabel(r"Pairing correlation length $\xi_d(t)$")
         ax_d.set_title(r"(d) Coherence suppression: fluctuating $d$-wave pairs")
-        ax_d.legend(loc="lower right", fontsize=6.6)
+        ax_d.legend(loc="lower right", fontsize=6.5, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
         # Inset: P^{(d)}(k=0) vs finite-momentum P^{(d)}(δk) for A0=0.5, Ω=4t
-        ins_d = ax_d.inset_axes([0.10, 0.10, 0.36, 0.27])
+        ins_d = ax_d.inset_axes([0.08, 0.09, 0.38, 0.30])
         pd0 = np.array([r["P_d"] for r in sub_opt])
         pddq = np.array([r["P_d_dq"] for r in sub_opt])
         ins_d.plot(ts_opt, pd0 / pd0[0], "-", color=plotting.RUST, lw=1.0, label=r"$P^{(d)}(0)/P_0$")
@@ -486,12 +516,15 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGSED Fig. 3 Kählerized TD-NGSED pump benchmark.")
-    parser.add_argument("--lattice", default="tilted_8", choices=["tilted_8", "square_2x2", "square_4x4"])
+    parser.add_argument("--lattice", default="tilted_8", choices=["tilted_8", "tilted_10", "square_2x2", "square_4x4"])
     parser.add_argument("--only-plot", action="store_true")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
 
-    csv_path = OUT_DIR / "fig3_td_ngsed_pump.csv"
-    pdf_path = OUT_DIR / "fig3_td_ngsed_pump.pdf"
+    out_dir = Path(args.outdir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = out_dir / "fig3_td_ngsed_pump.csv"
+    pdf_path = out_dir / "fig3_td_ngsed_pump.pdf"
 
     with jax.enable_x64():
         if args.only_plot:

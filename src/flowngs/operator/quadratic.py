@@ -5,11 +5,14 @@ from typing import NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from ..vqs import Coherent
+from ..vqs import BosonKet, Coherent
 
 
 class Harmonic(NamedTuple):
-    """H = Rᵀ h_b R / 4 + linearᵀ R + constant, including zero point by default."""
+    r"""Quadratic boson Hamiltonian $H = \tfrac{1}{4} R^T h_b R + f^T R + c$, including zero point by default.
+
+    Fields `h_b`, `linear` ($f$), and `constant` ($c$) follow FlowNGS quadrature conventions.
+    """
 
     h_b: Array
     linear: Array | float = 0.0
@@ -18,6 +21,12 @@ class Harmonic(NamedTuple):
     sector = "boson"
 
     def energy(self, state):
+        if getattr(state, "_uses_transition_contraction", False) or isinstance(
+            state, BosonKet
+        ):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         d = state.Delta_R
         trace = (
             jnp.trace(self.h_b)
@@ -28,7 +37,7 @@ class Harmonic(NamedTuple):
 
 
 class QuadraticFermion(NamedTuple):
-    """H = C† H_f C / 2 + constant; H_f must have BdG particle–hole symmetry."""
+    r"""Quadratic fermion Hamiltonian $H = \tfrac{1}{2} C^\dagger H_f C + c$; `H_f` must have BdG particle–hole symmetry."""
 
     H_f: Array
     constant: float = 0.0
@@ -36,6 +45,10 @@ class QuadraticFermion(NamedTuple):
     sector = "fermion"
 
     def energy(self, state):
+        if getattr(state, "_uses_transition_contraction", False):
+            from .contraction import evaluate
+
+            return evaluate(self, state)
         # Γ_f = ⟨C C†⟩, not the one-particle density matrix.
         return (
             jnp.trace(self.H_f) - jnp.vdot(self.H_f, state.Gamma_f)

@@ -2,7 +2,9 @@
 
 from math import isfinite
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.scipy.linalg import toeplitz
 
@@ -10,17 +12,24 @@ from jax.scipy.linalg import toeplitz
 def retarded(
     correlation: Array, dt: float, *, eta: float = 0.0, n_fft: int | None = None
 ) -> tuple[Array, Array]:
-    """Return angular frequencies and the complex retarded Green function.
+    r"""Return angular frequencies and the complex retarded Green function.
 
-    Input (..., M) is C(0), C(dt), ..., C(T), *without* the -i step
-    function. Use the trapezoid rule for -i ∫₀ᵀ dt exp[(iω-η)t] C(t).
+    Input of shape `(..., M)` holds $C(0), C(\Delta t), \dots, C(T)$, *without*
+    the $-i$ step-function prefactor. Applies the trapezoid rule to
+
+    $$
+    G^R(\omega) = -i \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, C(t).
+    $$
+
     Frequencies ascend over one Nyquist interval. For particle addition,
-    A = -G.imag / π; its periodic grid sum times Δω equals Re C(0).
-    No normalization, positivity correction or extrapolation is applied.
+    $A(\omega) = -\operatorname{Im} G^R(\omega) / \pi$; its periodic grid sum
+    times $\Delta\omega$ equals $\operatorname{Re} C(0)$. No normalization,
+    positivity correction, or extrapolation is applied.
 
-    Keep dt (sample spacing), eta (inverse time) and n_fft static under jit.
-    n_fft defaults to M. Padding samples the same finite-time integral more
-    densely; it does not improve the physical resolution.
+    Keep `dt` (sample spacing $\Delta t$), `eta` (broadening $\eta$), and
+    `n_fft` static under `jax.jit`. `n_fft` defaults to $M$. Padding samples
+    the same finite-time integral more densely; it does not improve the
+    physical resolution.
     """
     if not isfinite(dt) or dt <= 0 or not isfinite(eta) or eta < 0:
         raise ValueError("Require finite dt > 0 and eta >= 0.")
@@ -40,26 +49,143 @@ def retarded(
     return jnp.fft.fftshift(omega), -1j * dt * jnp.fft.fftshift(integral, axes=-1)
 
 
-def lag_matrix(correlation: Array) -> Array:
-    """Hermitian Toeplitz matrix L[i, j] = C(t_j − t_i) with C(−t) = C(t)*.
+def absorption(
+    correlation: Array,
+    t_or_dt: float | Array,
+    *,
+    eta: float = 0.0,
+    omega_grid: Array | None = None,
+    n_fft: int | None = None,
+    pi_norm: bool = True,
+) -> tuple[Array, Array]:
+    r"""Return angular frequencies and causal Ramsey absorption spectrum $A(\omega)$.
 
-    This is the Gram matrix ⟨ψ(t_i)|ψ(t_j)⟩ that the returns to the initial
-    state alone would imply for one time-independent Hamiltonian. A negative
-    eigenvalue shows, before any window or Fourier transform, that no
-    nonnegative spectral measure reproduces the sampled returns.
+    Evaluates the one-sided trapezoid integral of a phase-resolved return amplitude
+    $S(t)$ (of shape `(..., M)`) starting at $t = 0$:
+
+    $$
+    A(\omega) = c_\pi \operatorname{Re} \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, S(t),
+    $$
+
+    where $c_\pi = 1/\pi$ when `pi_norm=True` and $c_\pi = 1$ when `pi_norm=False`.
+
+    Parameters
+    ----------
+    correlation : Array
+        Complex or real return amplitude samples $S(t_0), \dots, S(t_{M-1})$ of
+        shape `(..., M)` with $M \ge 2$.
+    t_or_dt : float or Array
+        Either a uniform positive sample spacing $\Delta t$ (scalar) or a 1D array
+        of sample times $t_0, \dots, t_{M-1}$ (uniform or non-uniform).
+    eta : float, optional
+        Nonnegative Lorentzian broadening $\eta \ge 0$.
+    omega_grid : Array or None, optional
+        Optional 1D array of angular frequencies $\omega$. When `None`, delegates
+        to `retarded` via $A(\omega) = -c_\pi \operatorname{Im} G^R(\omega)$
+        (requiring a uniform grid starting at $t_0 = 0$).
+    n_fft : int or None, optional
+        FFT size forwarded to `retarded` when `omega_grid is None`.
+    pi_norm : bool, optional
+        If `True` (default), includes the $1/\pi$ spectral-function prefactor so
+        $\int \mathrm{d}\omega\, A(\omega) = \operatorname{Re} S(0)$. If `False`,
+        omits $1/\pi$.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        `(omega, A)` where `omega` has shape `(N_omega,)` and `A` has shape
+        `(..., N_omega)`.
+    """
+    corr = jnp.asarray(correlation)
+    if corr.ndim < 1 or corr.shape[-1] < 2:
+        raise ValueError("Need at least two time samples, including t=0.")
+    if not isinstance(eta, jax.core.Tracer):
+        eta_f = float(eta)
+        if not isfinite(eta_f) or eta_f < 0.0:
+            raise ValueError("Require finite eta >= 0.")
+
+    is_scalar = isinstance(t_or_dt, (int, float)) or jnp.ndim(t_or_dt) == 0
+    if is_scalar:
+        if not isinstance(t_or_dt, jax.core.Tracer):
+            dt_f = float(t_or_dt)
+            if not isfinite(dt_f) or dt_f <= 0.0:
+                raise ValueError("Require finite dt > 0.")
+        if omega_grid is None:
+            omega, G_R = retarded(corr, float(t_or_dt), eta=eta, n_fft=n_fft)
+            A = (-G_R.imag / jnp.pi) if pi_norm else (-G_R.imag)
+            return omega, A
+        om = jnp.asarray(omega_grid)
+        if om.ndim != 1:
+            raise ValueError("omega_grid must be a 1D array of angular frequencies.")
+        rdtype = jnp.result_type(corr.real, om, t_or_dt, eta)
+        om = om.astype(rdtype)
+        dt_arr = jnp.asarray(t_or_dt, dtype=rdtype)
+        m = corr.shape[-1]
+        t_arr = dt_arr * jnp.arange(m, dtype=rdtype)
+        trap_w = jnp.full((m,), dt_arr, dtype=rdtype).at[0].multiply(0.5).at[-1].multiply(0.5)
+    else:
+        t_raw = jnp.asarray(t_or_dt)
+        if t_raw.ndim != 1 or t_raw.shape[0] != corr.shape[-1]:
+            raise ValueError(
+                "t_or_dt must be a positive scalar dt or a 1D time grid matching correlation."
+            )
+        if omega_grid is None:
+            if isinstance(t_raw, jax.core.Tracer):
+                raise ValueError("Pass scalar dt or an explicit omega_grid under jax.jit.")
+            t_np = np.asarray(t_raw, dtype=np.float64)
+            diffs = np.diff(t_np)
+            dt_f = float(diffs[0])
+            if (
+                not isfinite(dt_f)
+                or dt_f <= 0.0
+                or abs(float(t_np[0])) > 1.0e-12
+                or not np.allclose(diffs, dt_f, rtol=1.0e-9, atol=1.0e-12)
+            ):
+                raise ValueError(
+                    "Pass an explicit omega_grid for non-uniform or shifted time grids."
+                )
+            omega, G_R = retarded(corr, dt_f, eta=eta, n_fft=n_fft)
+            A = (-G_R.imag / jnp.pi) if pi_norm else (-G_R.imag)
+            return omega, A
+        om = jnp.asarray(omega_grid)
+        if om.ndim != 1:
+            raise ValueError("omega_grid must be a 1D array of angular frequencies.")
+        rdtype = jnp.result_type(corr.real, t_raw, om, eta)
+        t_arr = t_raw.astype(rdtype)
+        om = om.astype(rdtype)
+        dt_steps = t_arr[1:] - t_arr[:-1]
+        trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt_steps).at[1:].add(0.5 * dt_steps)
+
+    weights = jnp.exp(-jnp.asarray(eta, dtype=rdtype) * t_arr) * trap_w
+    integrand = corr * weights
+    kernel_T = jnp.exp(1j * jnp.outer(t_arr, om))
+    A = jnp.real(integrand @ kernel_T)
+    if pi_norm:
+        A = A / jnp.pi
+    return om, A
+
+
+def lag_matrix(correlation: Array) -> Array:
+    r"""Hermitian Toeplitz matrix $L_{ij} = C(t_j - t_i)$ with $C(-t) = C(t)^*$.
+
+    This is the Gram matrix $\langle \psi(t_i) \mid \psi(t_j) \rangle$ that the
+    returns to the initial state alone would imply for one time-independent
+    Hamiltonian. A negative eigenvalue shows, before any window or Fourier
+    transform, that no nonnegative spectral measure reproduces the sampled returns.
     """
     return toeplitz(correlation.conj(), correlation)
 
 
 def fejer(matrix: Array, dt: float, *, n_fft: int | None = None) -> tuple[Array, Array]:
-    """Return angular frequencies and (dt/2πM) Σᵢⱼ exp[iω(t_j − t_i)] matrix[i, j].
+    r"""Return angular frequencies and $\frac{\Delta t}{2\pi M} \sum_{i,j} \exp\bigl[i\omega(t_j - t_i)\bigr]\, L_{ij}$.
 
-    For an actual Gram matrix of M uniformly spaced kets this is
-    ‖Σⱼ exp(iω t_j)|ψ(t_j)⟩‖² dt/(2πM): nonnegative, with periodic grid sum
-    times Δω equal to the mean diagonal. Exact dynamics gives the spectral
-    measure convolved with the Fejér kernel, which is also what `lag_matrix`
-    of the returns gives (a triangular window). For projected dynamics the
-    two differ; only the latter is the injection definition.
+    For an actual Gram matrix $L$ (`matrix`) of $M$ uniformly spaced kets, this is
+    $\bigl\|\sum_j e^{i\omega t_j} |\psi(t_j)\rangle\bigr\|^2 \frac{\Delta t}{2\pi M}$:
+    nonnegative, with periodic grid sum times $\Delta\omega$ equal to the mean
+    diagonal. Exact dynamics gives the spectral measure convolved with the Fejér
+    kernel, which is also what `lag_matrix` of the returns gives (a triangular
+    window). For projected dynamics the two differ; only the latter is the
+    injection definition.
     """
     if not isfinite(dt) or dt <= 0:
         raise ValueError("Require finite dt > 0.")

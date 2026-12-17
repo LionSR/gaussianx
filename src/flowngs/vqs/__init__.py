@@ -1,4 +1,4 @@
-"""JAX variational states. One sector per state; vmap over independent states."""
+"""JAX variational states. One sector per state; `vmap` over independent states."""
 
 from .._state import VariationalState
 from ..transformations import Unitary as Unitary
@@ -9,6 +9,17 @@ from .composite import DensityMoments as DensityMoments
 from .composite import NonGaussian, ProductGaussian, ProductState, TransformedState
 from .exact_sector import ExactKet, SpinSectorSpace
 from .gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
+from .gaussian_sum import (
+    GaussianMixture,
+    GaussianSum,
+    HFBKet,
+    SlaterKet,
+    SymmetryProjectedState,
+    branch_overlap,
+    project_parity,
+    project_translation,
+    project_u1_number,
+)
 from .slater import SpinSlater
 
 __all__ = [
@@ -19,19 +30,28 @@ __all__ = [
     "Coherent",
     "ExactKet",
     "FermionGaussian",
+    "GaussianMixture",
+    "GaussianSum",
+    "HFBKet",
     "LangFirsov",
     "NonGaussian",
     "ProductGaussian",
     "ProductState",
     "SUnCoherent",
+    "SlaterKet",
     "SpinCoherent",
     "SpinSectorSpace",
     "SpinSlater",
+    "SymmetryProjectedState",
     "ThermalSpinCoherent",
     "TransformedState",
     "VariationalState",
     "boson_fields",
+    "branch_overlap",
     "fermion_field",
+    "project_parity",
+    "project_translation",
+    "project_u1_number",
 ]
 
 

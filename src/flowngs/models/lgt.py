@@ -1,4 +1,4 @@
-"""1+1D U(1) Schwinger & SU(2) Lattice Gauge Theory states, solvers, and dynamics (1805.05190, 1811.04899)."""
+r"""$(1+1)\mathrm{D}$ $\mathrm{U}(1)$ Schwinger and $\mathrm{SU}(2)$ Lattice Gauge Theory states, solvers, and dynamics (`1805.05190`, `1811.04899`)."""
 
 from collections.abc import Callable
 from typing import NamedTuple
@@ -15,7 +15,7 @@ from ..vqs import FermionGaussian
 
 
 class LGTGroundState(NamedTuple):
-    """Converged pure Gaussian ground state and diagnostics for 1+1D U(1)/SU(2) LGT."""
+    r"""Converged pure Gaussian ground state and diagnostics for $(1+1)\mathrm{D}$ $\mathrm{U}(1)$/$\mathrm{SU}(2)$ LGT."""
 
     state: FermionGaussian
     energy: float
@@ -25,24 +25,24 @@ class LGTGroundState(NamedTuple):
 
 
 def u1_bare_vacuum(N: int, *, dtype=jnp.float64) -> FermionGaussian:
-    """Bare strong-coupling U(1) Dirac sea |1; 0; 1; 0; …⟩ (odd 1-based sites occupied)."""
+    r"""Bare strong-coupling $\mathrm{U}(1)$ Dirac sea $|1; 0; 1; 0; \dots\rangle$ (odd 1-based sites occupied)."""
     occ = jnp.zeros(N, dtype=dtype).at[0::2].set(1.0)
     return FermionGaussian.from_density(jnp.diag(occ))
 
 
 def su2_bare_vacuum(N: int, *, dtype=jnp.float64) -> FermionGaussian:
-    """Bare strong-coupling SU(2) Dirac sea |1,1; 0,0; 1,1; …⟩ in blocked (r, g) order."""
+    r"""Bare strong-coupling $\mathrm{SU}(2)$ Dirac sea $|1,1; 0,0; 1,1; \dots\rangle$ in blocked $(r, g)$ order."""
     occ = jnp.zeros(N, dtype=dtype).at[0::2].set(1.0)
     return FermionGaussian.from_density(jnp.diag(jnp.concatenate([occ, occ])))
 
 
 def u1_string_seed(vac_state: FermionGaussian, n1: int, n2: int) -> FermionGaussian:
-    """Exact Gaussian state for normalized free string φ_{n1}† φ_{n2} |vac⟩ / ‖·‖.
+    r"""Exact Gaussian state for normalized free string $\phi_{n_1}^\dagger \phi_{n_2} |\mathrm{vac}\rangle / \|\cdot\|$.
 
-    Valid for ANY pure number-conserving `FermionGaussian` state `vac_state` (bare or
-    interacting vacuum). Updates the occupied projector P = Cᵀ via exact rank-1 removal
-    of P e_{n2} followed by rank-1 insertion of (I − P_1) e_{n1}, yielding exact
-    ⟨n_{n1}⟩ = 1, ⟨n_{n2}⟩ = 0, and P_2² = P_2.
+    Valid for any pure number-conserving `FermionGaussian` state `vac_state` (bare or
+    interacting vacuum). Updates the occupied projector $P = C^{\mathsf{T}}$ via exact rank-1 removal
+    of $P \mathbf{e}_{n_2}$ followed by rank-1 insertion of $(I - P_1) \mathbf{e}_{n_1}$, yielding exact
+    $\langle n_{n_1}\rangle = 1$, $\langle n_{n_2}\rangle = 0$, and $P_2^2 = P_2$.
     """
     C = jnp.asarray(vac_state.density_matrix)
     N = C.shape[-1]
@@ -76,15 +76,15 @@ def su2_broken_string_seed(
     s2: float = -1.0,
     dtype=jnp.complex128,
 ) -> FermionGaussian:
-    """Exact strong-coupling screened broken-string seed in the H_2(s_1, s_2) frame.
+    r"""Exact strong-coupling screened broken-string seed in the $H_2(s_1, s_2)$ frame.
 
-    Places 1 dynamical fermion on n1 in the exact screening eigenstate |σ^x = −s1⟩ and
-    1 dynamical fermion on n2 in |σ^z = −s2⟩, with all remaining sites in the bare
-    strong-coupling Dirac sea. Produces exact ⟨q_{n1}·Q_{n1}⟩ = ⟨q_{n2}·Q_{n2}⟩ = −3/4,
-    C_2 = 0, and vanishing color-electric flux on all links at the strong-coupling limit.
+    Places 1 dynamical fermion on $n_1$ in the exact screening eigenstate $|\sigma^x = -s_1\rangle$ and
+    1 dynamical fermion on $n_2$ in $|\sigma^z = -s_2\rangle$, with all remaining sites in the bare
+    strong-coupling Dirac sea. Produces exact $\langle \mathbf{q}_{n_1}\cdot\mathbf{Q}_{n_1}\rangle = \langle \mathbf{q}_{n_2}\cdot\mathbf{Q}_{n_2}\rangle = -3/4$,
+    $C_2 = 0$, and vanishing color-electric flux on all links in the strong-coupling limit.
 
-    Note: total fermion number N_tot is N (odd L), N + 2 (even L, both n1, n2 even 1-based),
-    or N − 2 (even L, both n1, n2 odd 1-based).
+    Note: total fermion number $N_{\mathrm{tot}}$ is $N$ (odd $L$), $N + 2$ (even $L$, both $n_1, n_2$ even 1-based),
+    or $N - 2$ (even $L$, both $n_1, n_2$ odd 1-based).
     """
     if not (0 <= n1 < N and 0 <= n2 < N) or n1 == n2:
         raise ValueError(f"Invalid static charge sites (n1={n1}, n2={n2}) for N={N}.")
@@ -172,7 +172,7 @@ def solve_u1_ground(
     max_steps: int = 800,
     alpha0: float = 0.25,
 ) -> LGTGroundState:
-    """Solve for the pure Gaussian ground state of 1+1D U(1) `Schwinger1D`."""
+    r"""Solve for the pure Gaussian ground state of $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ `Schwinger1D`."""
     st0 = u1_bare_vacuum(H.N) if init is None else init
     normal_only = float(jnp.max(jnp.abs(st0.pairing_matrix))) <= 1.0e-12
     return _solve_geodesic(
@@ -190,13 +190,13 @@ def solve_su2_ground(
     try_both_branches: bool = False,
     seed: int = 0,
 ) -> LGTGroundState:
-    """Solve for the pure Gaussian ground state of 1+1D SU(2) `SU2Gauge1D`.
+    r"""Solve for the pure Gaussian ground state of $(1+1)\mathrm{D}$ $\mathrm{SU}(2)$ `SU2Gauge1D`.
 
     - For vacuum (`not H.has_static_charges`), starts from `su2_bare_vacuum(H.N)` unless `init`
       is provided.
     - For two static charges (`H.has_static_charges`) with `init is None`:
-      if `try_both_branches=True`, evaluates BOTH a color-perturbed string seed (half-filled
-      N_tot = N) AND the exact strong-coupling screened broken-string seed
+      if `try_both_branches=True`, evaluates both a color-perturbed string seed (half-filled
+      $N_{\mathrm{tot}} = N$) and the exact strong-coupling screened broken-string seed
       (`su2_broken_string_seed`) when compatible with the requested sector, returning the
       strictly lower-energy converged state.
     """
@@ -247,7 +247,7 @@ def evolve_lgt[O](
     *,
     stride: int = 1,
 ) -> tuple[FermionGaussian, O]:
-    """Real-time Gaussian TDVP trajectory for 1+1D U(1)/SU(2) LGT via `driver.RealTime`."""
+    r"""Real-time Gaussian TDVP trajectory for $(1+1)\mathrm{D}$ $\mathrm{U}(1)$/$\mathrm{SU}(2)$ LGT via `driver.RealTime`."""
     return RealTime(H, state0, dt=dt).trajectory(n_steps, observe, stride=stride)
 
 

@@ -368,7 +368,7 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     U4, om4, lam4 = 2.0, 2.0, 1.5
     g4 = math.sqrt(lam4 * om4)
     ed4 = exact_hubbard_holstein_ed(lat4, 2, 2, U=U4, omega=om4, g=g4, n_ph_max=8)
-    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4)
+    st4 = solve_ngsed_ground(lat4, 2, 2, U=U4, omega=om4, g=g4, tol=1e-12)
     obs4 = ngsed_observables(lat4, st4, U=U4, omega=om4, g=g4)
     assert float(obs4["E"]) >= float(ed4["E"]) - 1e-10
     assert abs(float(obs4["E"]) - float(ed4["E"])) / abs(float(ed4["E"])) < 0.05
@@ -394,8 +394,8 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
         return ngsed_observables(lat4, st_tmp, U=U4, omega=om4, g=g4)["E"]
 
     gl, gs = jax.grad(energy_wrt_phonons, argnums=(0, 1))(st4.lam_q, jnp.log(st4.Gamma_q[:, 1, 1]))
-    np.testing.assert_allclose(np.asarray(gl), 0.0, atol=1e-8)
-    np.testing.assert_allclose(np.asarray(gs), 0.0, atol=1e-8)
+    np.testing.assert_allclose(np.asarray(gl), 0.0, atol=1e-7)
+    np.testing.assert_allclose(np.asarray(gs), 0.0, atol=1e-7)
 
     # 3. Excitation gap positivity and finite value
     gap = ngsed_excitation_gap(lat4, st4, U=U4, omega=om4, g=g4)

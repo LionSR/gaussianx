@@ -1,12 +1,15 @@
-"""Unified variational projection principles, conserved-quantity projectors, and entropy velocity.
+r"""Unified variational projection principles, conserved-quantity projectors, and entropy velocity.
 
-Implements all 4 variational evolution principles of `2004.01015` from `(g, ω)`:
-  - `lagrangian` (Dirac–Frenkel / symplectic): ω ẋ = -dE (projected g-orthogonally onto T_bar)
-  - `mclachlan` (minimum Hilbert-space distance): g ẋ = f_Im  (requires Tier-2 `f_im`!)
-  - `kahlerized`: symplectic projection restricted to the Kähler subspace c_k = 1
-  - `imaginary_time` (natural gradient): g ẋ = -dE
-plus conserved-quantity projection P̃ = I − X g̃⁺ Aᵀ (`2004.01015` Eqs. 1196/1820)
-and singularity-free thermal spectral flow `entropy_velocity` (`1912.11907`).
+Implements all four variational evolution principles of `2004.01015` from $(g, \omega)$:
+
+- `lagrangian` (Dirac–Frenkel / symplectic): $\omega \dot{x} = -\mathrm{d}E$, projected $g$-orthogonally onto $\bar{T}$.
+- `mclachlan` (minimum Hilbert-space distance): $g \dot{x} = f_{\mathrm{Im}}$ (requires Tier-2 `f_im`).
+- `kahlerized`: symplectic projection restricted to the Kähler subspace $c_k = 1$.
+- `imaginary_time` (natural gradient): $g \dot{x} = -\mathrm{d}E$.
+
+Also provides the conserved-quantity projector $\tilde{P} = I - X \tilde{g}^{+} A^{\mathsf{T}}$
+(`2004.01015` Eqs. 1196/1820) and the singularity-free thermal spectral flow
+`entropy_velocity` (`1912.11907`).
 """
 
 from typing import Literal
@@ -22,11 +25,13 @@ Principle = Literal["lagrangian", "mclachlan", "kahlerized", "imaginary_time"]
 def conserve_projector(
     g: Array, constraint_grads: Array, *, rtol: float = 1e-12
 ) -> Array:
-    """Build g-orthogonal tangent projector P̃ = I − g⁺ A (Aᵀ g⁺ A)⁺ Aᵀ onto ker(Aᵀ).
+    r"""Build the $g$-orthogonal tangent projector $\tilde{P} = I - g^{+} A (A^{\mathsf{T}} g^{+} A)^{+} A^{\mathsf{T}}$ onto $\ker(A^{\mathsf{T}})$.
 
     `constraint_grads` has shape `(n, m)` (or `(n,)` for a single conserved scalar),
-    where columns are covectors dA_I = ∂⟨A_I⟩/∂x. Every velocity ṽ = P̃ v obeys
-    dA_Iᵀ ṽ = 0 to machine precision while minimizing ||ṽ − v||_g!
+    whose columns are covectors $\mathrm{d}A_I = \partial \langle A_I \rangle / \partial x$.
+    Every projected velocity $\tilde{v} = \tilde{P} v$ obeys
+    $\mathrm{d}A_I^{\mathsf{T}} \tilde{v} = 0$ to machine precision while minimizing
+    $\|\tilde{v} - v\|_g$.
     """
     A = jnp.asarray(constraint_grads)
     if A.ndim == 1:
@@ -49,16 +54,22 @@ def project_flow(
     rtol_w: float = 1e-12,
     kahler_tol: float = 1e-6,
 ) -> Array:
-    """Compute projected variational velocity ẋ for any principle & optional constraints.
+    r"""Compute projected variational velocity $\dot{x}$ for any principle and optional constraints.
 
-    - For `principle="mclachlan"`, Tier-2 `f_im = 2 Im⟨V_μ|H|ψ⟩` MUST be provided;
-      raises `TypeError` rather than silently falling back to Lagrangian TDVP!
+    - For `principle="mclachlan"`, Tier-2 `f_im` ($f_{\mathrm{Im},\mu} = 2\operatorname{Im}\langle V_\mu | H | \psi \rangle$)
+      must be provided; raises `TypeError` rather than silently falling back to Lagrangian TDVP.
     - When `constraints` (shape `(n,)` or `(n, m)`) is provided:
-        * For `mclachlan` and `imaginary_time`: projects velocity via P̃ = I − X g̃⁺ Aᵀ
-          so A_Iᵀ ẋ = 0 while minimizing distance in the g-metric.
-        * For `lagrangian` and `kahlerized`: restricts `(g, ω, dE)` to the constrained
-          submanifold `im(P̃)` (g_c = P̃ᵀ g P̃, ω_c = P̃ᵀ ω P̃, dE_c = P̃ᵀ dE), guaranteeing
-          BOTH A_Iᵀ ẋ = 0 AND exact energy conservation dEᵀ ẋ = 0!
+
+        - For `mclachlan` and `imaginary_time`: projects velocity via
+          $\tilde{P} = I - X \tilde{g}^{+} A^{\mathsf{T}}$ so that
+          $A_I^{\mathsf{T}} \dot{x} = 0$ while minimizing distance in the $g$-metric.
+        - For `lagrangian` and `kahlerized`: restricts $(g, \omega, \mathrm{d}E)$ to the
+          constrained submanifold $\operatorname{im}(\tilde{P})$ with
+          $g_c = \tilde{P}^{\mathsf{T}} g \tilde{P}$,
+          $\omega_c = \tilde{P}^{\mathsf{T}} \omega \tilde{P}$, and
+          $\mathrm{d}E_c = \tilde{P}^{\mathsf{T}} \mathrm{d}E$, guaranteeing both
+          $A_I^{\mathsf{T}} \dot{x} = 0$ and exact energy conservation
+          $\mathrm{d}E^{\mathsf{T}} \dot{x} = 0$.
     """
     if principle == "mclachlan":
         if f_im is None:
@@ -117,13 +128,15 @@ def entropy_velocity(
     conditional_delta: Array | None = None,
     eps: float = 1e-14,
 ) -> Array:
-    """Singularity-free thermal spectral velocity dλ/dτ = -2 C(λ)⁻¹ ∇_λ E − 2 T λ.
+    r"""Singularity-free thermal spectral velocity $\mathrm{d}\lambda/\mathrm{d}\tau = -2 C(\lambda)^{-1} \nabla_\lambda E - 2 T \lambda$.
 
-    Because ∇_λ S(λ) = -C(λ) λ, the metric C(λ)⁻¹ cancels the entropy derivative
-    analytically to `-2 T λ` with zero low-T log singularity!
-    When `conditional_delta = E_1 - E_0` is supplied directly for binary occupations
-    (where ∇_λ E = C(λ)(E_1 - E_0)), returns `-2 * conditional_delta - 2 * T * lam`
-    with zero 0/0 cancellation even at arbitrarily low temperature!
+    Because $\nabla_\lambda S(\lambda) = -C(\lambda)\lambda$, the inverse metric
+    $C(\lambda)^{-1}$ cancels the entropy derivative analytically to $-2 T \lambda$
+    with no low-$T$ logarithmic singularity. When `conditional_delta`
+    ($E_1 - E_0$) is supplied directly for binary occupations (where
+    $\nabla_\lambda E = C(\lambda)(E_1 - E_0)$), returns
+    $-2(E_1 - E_0) - 2 T \lambda$ with zero $0/0$ cancellation even at arbitrarily
+    low temperature.
     """
     if conditional_delta is not None:
         return -2.0 * conditional_delta - 2.0 * T * lam

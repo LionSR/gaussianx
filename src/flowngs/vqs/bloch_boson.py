@@ -1,4 +1,4 @@
-"""Translation-invariant Bloch bosonic Gaussian state in O(N) storage (1907.04837)."""
+r"""Translation-invariant Bloch bosonic Gaussian state in $\mathcal{O}(N)$ storage (1907.04837)."""
 
 from dataclasses import dataclass, field
 import math
@@ -12,7 +12,7 @@ from .gaussian import BosonGaussian
 
 
 def mode_entropy_from_nu(nu: Array) -> Array:
-    """Bosonic von Neumann entropy (nats) per mode from symplectic eigenvalue ν ≥ 1."""
+    r"""Bosonic von Neumann entropy (nats) per mode from symplectic eigenvalue $\nu \ge 1$."""
     occ = 0.5 * (nu - 1.0)
     tol = 1e-13
     occ = jnp.where((occ < 0.0) & (occ >= -tol), 0.0, occ)
@@ -23,13 +23,14 @@ def mode_entropy_from_nu(nu: Array) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class BlochBosonGaussian(VariationalState):
-    """Homogeneous d-dimensional bosonic Gaussian state stored in momentum space (O(N)).
+    r"""Homogeneous $d$-dimensional bosonic Gaussian state stored in momentum space ($\mathcal{O}(N)$).
 
-    Stores intensive condensate amplitude `beta0` (with local ⟨b_i⟩ = β₀ / √N,
-    so condensate density is n₀ = β₀² / N and real-space displacement is Δ_x = 2 β₀ / √N),
-    Bogoliubov coefficients `(u_k, v_k)` (obeying u_k² − v_k² = 1), quasiparticle
-    energies `E_k`, mean-field parameters `(U_k, V_k)`, and thermal symplectic
-    eigenvalues `nu_k ≥ 1` (all flattened length-N arrays on lattice `shape`).
+    Stores the condensate amplitude `beta0` (with local $\langle b_i \rangle = \beta_0 / \sqrt{N}$,
+    condensate density $n_0 = \beta_0^2 / N$, and real-space displacement
+    $\Delta_x = 2 \beta_0 / \sqrt{N}$), Bogoliubov coefficients `(u_k, v_k)` obeying
+    $u_k^2 - v_k^2 = 1$, quasiparticle energies `E_k`, mean-field parameters `(U_k, V_k)`,
+    and thermal symplectic eigenvalues `nu_k` ($\nu_k \ge 1$), all as flattened
+    length-$N$ arrays on lattice `shape`.
     """
 
     beta0: Array  # scalar real condensate amplitude √(N n₀)
@@ -69,7 +70,7 @@ class BlochBosonGaussian(VariationalState):
         return jnp.sum(mode_entropy_from_nu(self.nu_k))
 
     def energy_from_dispersion(self, eps_k: Array, U: float | Array) -> Array:
-        """Total energy E for homogeneous Bose–Hubbard dispersion `eps_k` and onsite `U`."""
+        """Total energy $E$ for homogeneous Bose–Hubbard dispersion `eps_k` and onsite `U`."""
         N = self.n_sites
         b0_sq = self.beta0 * self.beta0
         n_fl_k = 0.25 * (self.gamma_xx + self.gamma_pp - 2.0)
@@ -91,7 +92,7 @@ class BlochBosonGaussian(VariationalState):
         return self.energy_from_dispersion(eps_k, U) - T * self.entropy()
 
     def to_real_space_1d(self) -> BosonGaussian:
-        """Embed a 1D BlochBosonGaussian into real-space `BosonGaussian(Delta_R, Gamma_b)`."""
+        """Embed a 1D `BlochBosonGaussian` into real-space `BosonGaussian(Delta_R, Gamma_b)`."""
         if len(self.shape) != 1:
             raise ValueError(f"to_real_space_1d requires 1D shape, got {self.shape}.")
         N = self.shape[0]

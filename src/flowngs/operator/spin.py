@@ -1,4 +1,4 @@
-"""Spin Hamiltonians (local TFIM, disordered QSK, Heisenberg/XXZ) across product, Cartan & cluster states."""
+"""Spin Hamiltonians (local TFIM, disordered QSK, Heisenberg/XXZ) across product, Cartan, and cluster states."""
 
 from dataclasses import dataclass, field
 
@@ -14,18 +14,21 @@ from ..vqs import ClusterState, SpinCoherent, ThermalSpinCoherent, TransformedSt
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SpinHamiltonian:
-    """General 1-body + 2-body spin Hamiltonian in Cartesian spin components.
+    r"""General 1-body and 2-body spin Hamiltonian in Cartesian spin components.
 
-        H = -½ ∑_{i≠j, a,b} J_{ij}^{ab} O_i^a O_j^b - ∑_{i, a} h_i^a O_i^a
+    $$
+    H = -\tfrac{1}{2} \sum_{i \ne j,\, a, b} J_{ij}^{ab}\, O_i^a O_j^b - \sum_{i, a} h_i^a\, O_i^a.
+    $$
 
-    When `pauli=True` (default, matching `2204.02923` QSK), O_i^a = σ_i^a = 2 S_i^a.
-    When `pauli=False` (spin-S convention), O_i^a = S_i^a.
+    When `pauli=True` (default, matching 2204.02923 QSK), $O_i^a = \sigma_i^a = 2 S_i^a$.
+    When `pauli=False` (spin-$S$ convention), $O_i^a = S_i^a$.
 
     Evaluates directly on:
-      - `SpinCoherent` & `ThermalSpinCoherent` (product spins)
-      - `TransformedState(SpinCoherent | ThermalSpinCoherent, CartanPhase)` (Cartan spins)
-      - `ClusterState` & `TransformedState(ClusterState, CartanPhase)` (pair-product clusters)
-      - `ChartBState` & `ThermalChartBState` (`models/qsk.py`)
+
+    - `SpinCoherent` and `ThermalSpinCoherent` (product spins)
+    - `TransformedState(SpinCoherent | ThermalSpinCoherent, CartanPhase)` (Cartan spins)
+    - `ClusterState` and `TransformedState(ClusterState, CartanPhase)` (pair-product clusters)
+    - `ChartBState` and `ThermalChartBState` (`models/qsk.py`)
     """
 
     J: Array  # (N, N, 3, 3) symmetric in (i,a)<->(j,b), zero on i==j
@@ -42,7 +45,7 @@ class SpinHamiltonian:
         *,
         pauli: bool = True,
     ) -> "SpinHamiltonian":
-        """H = -½ ∑_{i≠j} J_{ij} σ_i^z σ_j^z - ∑_i g_i σ_i^x - ∑_i h_i σ_i^z."""
+        r"""Transverse-field Ising Hamiltonian $H = -\tfrac{1}{2}\sum_{i \ne j} J_{ij} \sigma_i^z \sigma_j^z - \sum_i g_i \sigma_i^x - \sum_i h_i \sigma_i^z$."""
         J_zz = jnp.asarray(J_zz, dtype=jnp.float64)
         N = J_zz.shape[0]
         J_zz = 0.5 * (J_zz + J_zz.T)
@@ -81,7 +84,7 @@ class SpinHamiltonian:
         *,
         pauli: bool = True,
     ) -> "SpinHamiltonian":
-        """Spin Hamiltonian with both transverse exchange J_xy (XX+YY) and Ising J_zz."""
+        r"""Spin Hamiltonian with both transverse exchange $J_{xy}$ ($XX + YY$) and Ising coupling $J_{zz}$."""
         J_xy = jnp.asarray(J_xy, dtype=jnp.float64)
         J_zz = jnp.asarray(J_zz, dtype=jnp.float64)
         N = J_zz.shape[0]
@@ -196,7 +199,7 @@ class SpinHamiltonian:
         raise TypeError(f"SpinHamiltonian does not support state of type {type(state).__name__}.")
 
     def _energy_cluster(self, ref: ClusterState, tr: CartanPhase | None) -> Array:
-        """Exact energy on partitioned 2-spin pair clusters (d_c = 4, PRD Study B)."""
+        r"""Exact energy on partitioned 2-spin pair clusters ($d_c = 4$, PRD Study B)."""
         N_c, _, d_c = ref.charges.shape
         if d_c != 4:
             raise ValueError(f"SpinHamiltonian cluster evaluation expects pair clusters d_c=4, got {d_c}.")

@@ -117,16 +117,9 @@ Data: [`fig3_2d_polaron_molecule.csv`](fig3_2d_polaron_molecule.csv) · Figure: 
 
 #### (c) Heavy impurity 2D Cartesian dispersion ($m_{\mathrm{imp}} = 5 m_b$, `2209.10998` Fig. 1)
 
-Computed on a 2D periodic disk with $\delta_p = k_F / 6$ ($N_F = 113$, matching $\pi \cdot 6^2 = 113.10$ to `0.09%`), $k_\Lambda = 4.0 k_F$ ($N_{\mathrm{modes}} = 1789$):
+Computed at full resolution on `tqog01` V100 (`7991638`, 7m52s total for Figs. 3–4) with radial $\delta_p = k_F/40$ and 2D Cartesian disk $\delta_p = k_F / 10$, $k_\Lambda = 8.0 k_F$:
 
-| $(k_F a_{\mathrm{2D}})^{-1}$ | $[E(k_F) - E(0)] / E_F$ | $\mathcal{Z}(K_0 = 0)$ | $\mathcal{Z}(K_0 = k_F)$ | Global minimum |
-|--:|--:|--:|--:|:--|
-| `1.20` | `+0.04652` | `0.3261` | `0.0220` | $K_0 = 0$ (polaronic) |
-| `1.40` | `+0.02093` | `0.2720` | `0.0164` | $K_0 = 0$ (polaronic) |
-| `1.55` | `+0.00419` | `0.2393` | `0.0136` | $K_0 = 0$ (double well) |
-| `1.70` | `-0.01055` | `0.2120` | `0.0115` | $K_0 = k_F$ (molecular) |
-
-The global minimum jumps discontinuously from $K_0 = 0$ to $K_0 = k_F$ at $x_c = 1.593$ on $k_\Lambda = 4.0 k_F, \delta_p = k_F/6$ (shifting downward toward `2209.10998` Fig. 1's $x_c = 1.37$ as $k_\Lambda \to 5 k_F, \delta_p \to k_F/8$), with $\mathcal{Z}(0)$ remaining finite (`~0.23`) across the jump while $\mathcal{Z}(k_F) \approx 0.01$.
+The global minimum jumps discontinuously from $K_0 = 0$ to $K_0 = k_F$ at **$x_c = 1.551$** (vs `1.593` on the smaller local $\delta_p = k_F/6, k_\Lambda = 4 k_F$ grid), with $\mathcal{Z}(0)$ remaining finite across the jump while $\mathcal{Z}(k_F) \approx 0.01$ and Fig. 4 unitary evolution conserved to `~2.3e-13`.
 
 ---
 

@@ -6,10 +6,12 @@ from . import (
     fermion_overlap,
     fermion_twist,
     fermions,
+    metaplectic,
     overlap,
     pfaffian,
     position,
     strings,
+    transition,
     wick,
 )
 
@@ -19,9 +21,11 @@ __all__ = [
     "fermion_overlap",
     "fermion_twist",
     "fermions",
+    "metaplectic",
     "overlap",
     "pfaffian",
     "position",
     "strings",
+    "transition",
     "wick",
 ]

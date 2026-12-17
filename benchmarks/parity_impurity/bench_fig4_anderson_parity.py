@@ -41,13 +41,12 @@ CSV_PATH = OUT_DIR / "fig4_anderson_parity.csv"
 PDF_PATH = OUT_DIR / "fig4_anderson_parity.pdf"
 
 
-def run_calculations() -> list[dict[str, object]]:
+def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     t_start = time.perf_counter()
 
-    # Odd N_bath = 61 ((N_bath - 1)/2 = 30 even -> gamma = +1 is the exact spin-singlet sector!)
-    N_bath = 61
-    gamma = 1.0
+    # Odd N_bath (exact spin-singlet parity sector gamma = (-1)^{(N_bath-1)/2})
+    gamma = 1.0 if ((N_bath - 1) // 2) % 2 == 0 else -1.0
     eps_d = -0.5
 
     cases = [
@@ -67,13 +66,19 @@ def run_calculations() -> list[dict[str, object]]:
             N_bath, eps_d=eps_d, U=U, V=V, t_0=1.0, gamma=gamma, two_leads=True
         )
         if key == "kondo_b" and singlet_state_a is not None:
-            # Adiabatically continue the SU(2)-symmetric Kondo singlet from Gamma=0.16 -> 0.08 -> 0.04
-            # to stay strictly on the m_z = 0 Kondo singlet branch on finite N_bath!
-            H_mid = kp.anderson_chain(
-                N_bath, eps_d=eps_d, U=U, V=math.sqrt(0.08), t_0=1.0, gamma=gamma, two_leads=True
-            )
-            res_mid = kp.solve_parity_ground(H_mid, singlet_state_a, dt=0.05, tol=1e-8, max_steps=600)
-            res = kp.solve_parity_ground(H, res_mid.state, dt=0.05, tol=1e-8, max_steps=600)
+            # Adiabatically continue the SU(2)-symmetric Kondo singlet across 4 smooth steps
+            # Gamma = 0.16 -> 0.12 -> 0.09 -> 0.065 -> 0.05 -> 0.04 so large-bath N_bath = 201
+            # stays strictly on the m_z = 0 Kondo singlet branch rather than slipping into the
+            # magnetic minimum.
+            cur_state = singlet_state_a
+            for gamma_mid in (0.12, 0.09, 0.065, 0.05):
+                H_mid = kp.anderson_chain(
+                    N_bath, eps_d=eps_d, U=U, V=math.sqrt(gamma_mid), t_0=1.0, gamma=gamma, two_leads=True
+                )
+                cur_state = kp.solve_parity_ground(
+                    H_mid, cur_state, dt=0.05, tol=1e-8, max_steps=600
+                ).state
+            res = kp.solve_parity_ground(H, cur_state, dt=0.05, tol=1e-8, max_steps=600)
         else:
             seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
             res = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-8, max_steps=800)
@@ -263,14 +268,21 @@ def plot_figure(rows: list[dict[str, object]]) -> None:
 
 
 def main() -> None:
+    global OUT_DIR, CSV_PATH, PDF_PATH
     parser = argparse.ArgumentParser()
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--N-bath", type=int, default=61, help="Odd bath length (61 local, 201 cluster).")
+    parser.add_argument("--outdir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
+    OUT_DIR = Path(args.outdir)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    CSV_PATH = OUT_DIR / "fig4_anderson_parity.csv"
+    PDF_PATH = OUT_DIR / "fig4_anderson_parity.pdf"
     if args.plot_only:
         rows = load_csv()
     else:
         with jax.enable_x64():
-            rows = run_calculations()
+            rows = run_calculations(N_bath=args.N_bath)
         save_csv(rows)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")
