@@ -118,5 +118,7 @@ nav:
           - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
       - Linear Combinations of Gaussian States:
           - Fermionic & Bosonic LCGS (2611.19313, 1408.2567, 2507.14076): benchmarks/lcgs/gaussian_superpositions.md
+      - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
+          - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
       - Full Comparison Table: benchmarks/table.md
   - API Reference: reference/

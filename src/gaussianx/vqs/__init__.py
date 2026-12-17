@@ -31,6 +31,7 @@ from .matter_backend import (
     MatterMoments,
     PairCorrelations,
 )
+from .quartet import QuartetGaussian
 from .slater import CanonicalSpinSlater, SpinSlater
 
 __all__ = [
@@ -54,6 +55,7 @@ __all__ = [
     "PairCorrelations",
     "ProductGaussian",
     "ProductState",
+    "QuartetGaussian",
     "SUnCoherent",
     "SlaterKet",
     "SpinCoherent",

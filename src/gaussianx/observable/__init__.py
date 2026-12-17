@@ -7,6 +7,7 @@ from . import (
     fock_estimators,
     linear_response,
     low_rank,
+    pairing,
     response,
     spectra,
     tangent,
@@ -29,6 +30,13 @@ from .fock_estimators import (
     qualify_node_support,
 )
 from .low_rank import MomentumSector
+from .pairing import (
+    PairingWitnessResult,
+    gaussian_pairing,
+    gaussian_pairing_per_particle,
+    pair_wavefunction_momentum,
+    pairing_witness,
+)
 from .response import (
     MomentumLinearization,
     branch_derivative,
@@ -47,6 +55,7 @@ __all__ = [
     "MomentumLinearization",
     "MomentumSector",
     "NodeQualificationReport",
+    "PairingWitnessResult",
     "UNSUPPORTED_DERIVATIVE_REGIMES",
     "branch_derivative",
     "coexistence",
@@ -59,10 +68,15 @@ __all__ = [
     "fock_estimators",
     "fock_importance_force",
     "fock_lift_gram",
+    "gaussian_pairing",
+    "gaussian_pairing_per_particle",
     "implicit_jvp",
     "linear_response",
     "linearize",
     "low_rank",
+    "pair_wavefunction_momentum",
+    "pairing",
+    "pairing_witness",
     "qualify_node_support",
     "response",
     "spectra",
