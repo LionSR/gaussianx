@@ -249,17 +249,29 @@ def _matched_beta_from_s(
 
     e_min = _energy_from_s(s, jnp.asarray(jnp.inf, dtype=s.dtype))
     e_max = _energy_from_s(s, jnp.asarray(0.0, dtype=s.dtype))
-    if clip:
-        flat = jnp.clip(flat, e_min, e_max)
 
     def excess(q: Array, e: Array) -> Array:
         beta = (1.0 - q) / q
         return _energy_from_s(s, beta) - e
 
+    at_min = flat <= e_min
+    at_max = flat >= e_max
+    # Guard exact/clipped endpoints so the float64 plateau tanh(beta * s) == 1
+    # near q -> 0 returns exact beta = +inf deterministically across architectures.
+    e_interior = jnp.where(at_min | at_max, 0.5 * (e_min + e_max), flat)
     q, _, _ = jax.vmap(
         lambda e: solvers.bracketed(excess, 0.0, 1.0, e, xtol=xtol)
-    )(flat)
-    beta = (1.0 - q) / q
+    )(e_interior)
+    beta_int = (1.0 - q) / q
+    if clip:
+        beta = jnp.where(at_min, jnp.inf, jnp.where(at_max, 0.0, beta_int))
+    else:
+        out_of_range = (flat < e_min) | (flat > e_max)
+        beta = jnp.where(
+            out_of_range,
+            jnp.nan,
+            jnp.where(flat == e_min, jnp.inf, jnp.where(flat == e_max, 0.0, beta_int)),
+        )
     return beta.reshape(orig_shape)
 
 
