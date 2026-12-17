@@ -3,30 +3,36 @@
 <div class="bench-meta" markdown="1">
 **Paper:** R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 
+<span class="scope">Reduced basis</span> The lattice sizes match. The local calculation uses 1–6 collinear determinants, compared with 10–160 determinants in the paper.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.hubbard_fed` (`optimize_hubbard_fed`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
-**Coverage (`arXiv:1408.2567`):** **11** total items · **8 / 8** numerical physics figures + **2 / 2** numerical tables reproduced 1-to-1 · **1** HPC core-scaling plot excluded (Fig. 1: Titan supercomputer 1,024–65,536 core parallel speedup).
-
 **Compute:** Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1408.2567 (10 / 10 numerical physics items reproduced)"
+??? info "Figure and table guide · arXiv:1408.2567"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Titan ORNL supercomputer parallel speedup ($1024 \to 65{,}536$ cores on $12\times 12$) | Hardware scaling (excluded) |
-    | Table I | Ground-state energies per site ($E/N$) on $4\times 4$ for $N_e = 4, 8, 10, 12, 14, 16$ at $U = 4, 8, 12t$ | Reproduced (1-to-1, all 18 rows) |
-    | Table II | Total ground-state energies ($E/t$) on $4\times 4$ for $N_e = 12, 14$ at $U = 4, 8t$ (UHF vs. GHF FED) | Reproduced (1-to-1, all 4 rows) |
-    | Fig. 2 | Half-filled $4\times 4$ relative energy errors vs. $U = 2, 4, 8, 12, 16t$ (VMC vs. SR vs. FED) | Reproduced (1-to-1) |
-    | Fig. 3 | Correlation energy recovery $\kappa(1/n)$ on half-filled $6\times 6$ ($^1B_1$) and $8\times 8$ ($^1A_1$) at $U = 4t$ | Reproduced (1-to-1) |
-    | Fig. 4 | Intrinsic UHF-FED spin & charge stripe densities on $16\times 4$ ($N_e = 56, U = 8t$) | Reproduced (1-to-1) |
-    | Fig. 5 | Intrinsic UHF-FED spin & charge densities on $16\times 4$ ($N_e = 56, U = 2t$) | Reproduced (1-to-1) |
-    | Fig. 6 | Symmetry-projected momentum distribution $n(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 8t$) | Reproduced (1-to-1) |
-    | Fig. 7 | Symmetry-projected spin structure factor $S(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 4, 8, 12t$) | Reproduced (1-to-1) |
-    | Fig. 8 | Projected $n(\mathbf{q})$, $S(\mathbf{q})$, $D(\mathbf{q})$ on $16\times 4$ ($N_e = 56, U = 2, 4, 8, 12t$) | Reproduced (1-to-1) |
-    | Fig. 9 | Projected extended-$s$ $M_{2s}(\mathbf{q})$ and $d_{x^2-y^2}$ $M_{2d}(\mathbf{q})$ pair correlations (v.c. vs. non v.c., $U = 12t$) | Reproduced (1-to-1) |
+    | Table I | Ground-state energies per site ($E/N$) on $4\times 4$ for $N_e = 4, 8, 10, 12, 14, 16$ at $U = 4, 8, 12t$ | <span class="scope">Partial · reduced basis</span> |
+    | Table II | Total ground-state energies ($E/t$) on $4\times 4$ for $N_e = 12, 14$ at $U = 4, 8t$ (UHF vs. GHF FED) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 2 | Half-filled $4\times 4$ relative energy errors vs. $U = 2, 4, 8, 12, 16t$ (VMC vs. SR vs. FED) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 3 | Correlation energy recovery $\kappa(1/n)$ on half-filled $6\times 6$ ($^1B_1$) and $8\times 8$ ($^1A_1$) at $U = 4t$ | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 4 | Intrinsic UHF-FED spin & charge stripe densities on $16\times 4$ ($N_e = 56, U = 8t$) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 5 | Intrinsic UHF-FED spin & charge densities on $16\times 4$ ($N_e = 56, U = 2t$) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 6 | Symmetry-projected momentum distribution $n(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 8t$) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 7 | Symmetry-projected spin structure factor $S(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 4, 8, 12t$) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 8 | Projected $n(\mathbf{q})$, $S(\mathbf{q})$, $D(\mathbf{q})$ on $16\times 4$ ($N_e = 56, U = 2, 4, 8, 12t$) | <span class="scope">Partial · reduced basis</span> |
+    | Fig. 9 | Projected extended-$s$ $M_{2s}(\mathbf{q})$ and $d_{x^2-y^2}$ $M_{2d}(\mathbf{q})$ pair correlations (v.c. vs. non v.c., $U = 12t$) | <span class="scope">Partial · reduced basis</span> |
 
-This page reproduces all 8 physics figures (Figs. 2–9) and both numerical tables (Tables I–II) of Rodríguez-Guzmán, Jiménez-Hoyos, and Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)) with `gaussianx.models.hubbard_fed`. Each Few-Determinant (FED) state is projected onto spin singlet ($S = 0$) and the full lattice space group. Spin projection uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature; space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times 4$ cylinders. Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ bi-orthogonal or division-free SVD cofactors. The function `fed_projected_observables` computes exact translation-averaged all-pairs observables in $O(N^2)$ time.
+This page compares all 8 physics figures (Figs. 2–9) and both numerical tables (Tables I–II) of Rodríguez-Guzmán, Jiménez-Hoyos, and Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)) with `gaussianx.models.hubbard_fed`. Each Few-Determinant (FED) state is projected onto spin singlet ($S = 0$) and the full lattice space group. Spin projection uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature; space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times 4$ cylinders. Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ bi-orthogonal or division-free SVD cofactors. The function `fed_projected_observables` computes exact translation-averaged all-pairs observables in $O(N^2)$ time.
 
 !!! info "Compute Scale"
     - **Item:** arXiv:1408.2567 Tables I–II and Figs. 2–9. The published calculations ran on ORNL Titan (up to 65,536 cores) using $n = 10\text{–}160$ symmetry-projected GHF/UHF determinants and full 3-angle $(\alpha, \beta, \gamma)$ $\mathrm{SU}(2)$ quadrature.
@@ -37,6 +43,8 @@ This page reproduces all 8 physics figures (Figs. 2–9) and both numerical tabl
 ---
 
 ## arXiv:1408.2567 Table I — $4\times 4$ Ground-State Energies per Site ($E/N$ in $t$ units)
+
+<span class="scope">Partial</span> The local basis has at most six determinants.
 
 All 18 $(U/t, N_e, \Theta)$ sectors of Table I are compared below at momentum $\mathbf{k} = (0, 0)$. Published GHF-FED[$n$], CPQMC, RCQMC, and ED energies come verbatim from `arXiv:1408.2567` Table I. The last two columns report local CPU symmetry-projected `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 1, 4, 6$) from `gaussianx`.
 
@@ -63,6 +71,8 @@ All 18 $(U/t, N_e, \Theta)$ sectors of Table I are compared below at momentum $\
 
 ## arXiv:1408.2567 Table II — Total Energies ($E$ in $t$ units) on $4\times 4$ ($N_e = 12, 14$)
 
+<span class="scope">Partial</span> The local basis has at most six determinants.
+
 Total ground-state energies $E = 16 \times (E/N)$ are compared against published UHF-CPQMC, UHF-FED[$n$], GHF-CPQMC, GHF-FED[$n$], and ED from `arXiv:1408.2567` Table II:
 
 | $U/t$ | $N_e$ | $\Theta$ | Published UHF-CPQMC | Published UHF-FED[$n$] | Published GHF-CPQMC | Published GHF-FED[$n$] | Exact ED | `gaussianx` UHF-FED[$n=4$] |
@@ -87,7 +97,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (UHF-SR &amp; UHF-FED $n=6$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 1 and 6 determinants</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 2](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp)
@@ -117,7 +127,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (UHF-FED $n=1\text{–}4$ / $1\text{–}3$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · up to 4 determinants</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 3](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig3_kappa.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig3_kappa.webp)
@@ -147,7 +157,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($16\times 4, N_e = 56, U = 8t$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · reduced basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 4](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig4_stripes_u8.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig4_stripes_u8.webp)
@@ -177,7 +187,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($16\times 4, N_e = 56, U = 2t$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · reduced basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 5](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig5_stripes_u2.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig5_stripes_u2.webp)
@@ -207,7 +217,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($4\times 4, N_e = 14, U = 8t$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 4 determinants</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 6](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig6_nk_4x4.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig6_nk_4x4.webp)
@@ -237,7 +247,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($4\times 4, N_e = 14, U = 4, 8, 12t$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · reduced basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 7](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig7_sq_4x4.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig7_sq_4x4.webp)
@@ -267,7 +277,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($16\times 4, N_e = 56$, UHF-FED $n=3$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 3 determinants</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 8](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig8_16x4_corr.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig8_16x4_corr.webp)
@@ -297,7 +307,7 @@ Total ground-state energies $E = 16 \times (E/N)$ are compared against published
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($16\times 4, N_e = 56, U = 12t$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · reduced basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1408.2567 Fig. 9](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp)](../../assets/benchmarks/rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp)

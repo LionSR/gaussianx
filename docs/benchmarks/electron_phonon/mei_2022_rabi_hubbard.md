@@ -3,32 +3,38 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Q.-X. Mei, B.-W. Li, Y.-K. Wu, M.-L. Cai, Y. Wang, L. Yao, Z.-C. Zhou, and L.-M. Duan, *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022), [arXiv:2110.03227](https://arxiv.org/abs/2110.03227).
 
+<span class="scope">Shorter chains</span> Figure S5 reaches 24 ions here and 30 in the paper. Figure S7 compares theory with experimental measurements.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.rabi_hubbard`, `gaussianx.tn.spin_boson` (optional `[tn]`), `gaussianx.tn.quimb_backend`, `gaussianx.tn.tdvp`, `gaussianx.fock`, `gaussianx.gaussian.bosons` · **Benchmark scripts:** [reproduce_2110_03227.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/reproduce_2110_03227.py)
 
-**Coverage (`arXiv:2110.03227`):** **13** total items (Main Figs. 1–3, SM Figs. S1–S10; 0 tables) · **9 / 9** numerical/theoretical figures reproduced 1-to-1 · **4** non-numerical/experimental-calibration figures excluded (`Fig. 1`, `SM Figs. S1, S3, S4`).
-
 **Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, float64, `gaussianx[tn]`): `--suite supplement` (SM Figs. S2, S5–S8 + Fig. 3(f), up to $N = 24$ NGSMPS and $D = 234{,}256$ exact Fock) `650.0 s`; $400\,\mu\mathrm{s}$ real-time dynamics `5.3–11.8 s` ($N = 2, 4$ TD-NGSMPS), `66.8 s` ($N = 16, \chi = 16, g/2\pi = 1\,\mathrm{kHz}$), and `174.5 s` ($N = 16, \chi = 24, g/2\pi = 6\,\mathrm{kHz}$); `--suite plot` (all 9 PDFs + 240-DPI WebPs from cached CSVs) `14.7 s`.
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2110.03227 (9 / 9 numerical figures reproduced)"
+??? info "Figure and table guide · arXiv:2110.03227"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Experimental setup schematic and $^{171}\mathrm{Yb}^+$ 355 nm Raman frequency-comb level diagram | Schematic (excluded) |
-    | Fig. 2 | Equilibrium QPT under slow quench: (a–e) $N = 10$ ion pairs ($d = 1\text{–}5$, $\pm 300\,\mathrm{Hz}$ bands); (f) $N = 2\text{–}16$ scaled central correlations | Reproduced (1-to-1) |
-    | Fig. 3 | Real-time spin–phonon dynamics from $|\uparrow, 0\rangle^{\otimes N}$: (a–c) $N = 2$; (d–g) $N = 4$ (including $S(t)$); (h–i) $N = 16$ predictions | Reproduced (1-to-1) |
+    | Fig. 2 | Equilibrium QPT under slow quench: (a–e) $N = 10$ ion pairs ($d = 1\text{–}5$, $\pm 300\,\mathrm{Hz}$ bands); (f) $N = 2\text{–}16$ scaled central correlations | Compared |
+    | Fig. 3 | Real-time spin–phonon dynamics from $|\uparrow, 0\rangle^{\otimes N}$: (a–c) $N = 2$; (d–g) $N = 4$ (including $S(t)$); (h–i) $N = 16$ predictions | Compared |
     | SM Fig. S1 | Experimental red-sideband cooling spectroscopy for 16 ions (before vs. after cooling) | Experimental calibration (excluded) |
-    | SM Fig. S2 | Collective $x$-mode spectrum for $N = 6$ from fitted ion spacings $\Delta z$ (Eq. S3) and lowest/highest mode zooms | Reproduced (1-to-1) |
+    | SM Fig. S2 | Collective $x$-mode spectrum for $N = 6$ from fitted ion spacings $\Delta z$ (Eq. S3) and lowest/highest mode zooms | Compared |
     | SM Fig. S3 | Experimental 16-ion carrier Raman Rabi oscillations and Gaussian beam profile | Experimental calibration (excluded) |
     | SM Fig. S4 | Experimental microwave carrier AC Stark shift spectrum (270 Hz) | Experimental calibration (excluded) |
-    | SM Fig. S5 | Uniform inverse-cube chain DMRG/NGSMPS QPT finite-size scaling and collapse (a–e) | Reproduced (1-to-1) |
-    | SM Fig. S6 | Individual Fig. 2(f) curves with $\pm 300\,\mathrm{Hz}$ trap-frequency shift bands ($N = 2, 6, 10, 14, 16$) | Reproduced (1-to-1) |
-    | SM Fig. S7 | Forward-and-reverse slow-quench adiabaticity test $\langle\overline{\sigma_z}(t)\rangle$ ($N = 2, 6, 10, 16$) | Reproduced (1-to-1) |
-    | SM Fig. S8 | Local phonon cutoff convergence ($n_{\mathrm{cut}} = 6, 8, 10$) for $N = 4$ edge and central spins over $t \in [0, 500]\,\mu\mathrm{s}$ | Reproduced (1-to-1) |
-    | SM Fig. S9 | Collective phonon mode occupations $\langle b_k^\dagger b_k(t)\rangle$ for $N = 4$ at $g/2\pi = 6\,\mathrm{kHz}$ | Reproduced (1-to-1) |
-    | SM Fig. S10 | Holstein–Primakoff approximation vs. exact Schrödinger dynamics for $N = 4$ ($g/2\pi = 1, 6\,\mathrm{kHz}$) | Reproduced (1-to-1) |
+    | SM Fig. S5 | Uniform inverse-cube chain DMRG/NGSMPS QPT finite-size scaling and collapse (a–e) | <span class="scope">Partial · up to 24 vs 30 ions</span> |
+    | SM Fig. S6 | Individual Fig. 2(f) curves with $\pm 300\,\mathrm{Hz}$ trap-frequency shift bands ($N = 2, 6, 10, 14, 16$) | Compared |
+    | SM Fig. S7 | Forward-and-reverse slow-quench adiabaticity test $\langle\overline{\sigma_z}(t)\rangle$ ($N = 2, 6, 10, 16$) | Theory vs experiment |
+    | SM Fig. S8 | Local phonon cutoff convergence ($n_{\mathrm{cut}} = 6, 8, 10$) for $N = 4$ edge and central spins over $t \in [0, 500]\,\mu\mathrm{s}$ | Compared |
+    | SM Fig. S9 | Collective phonon mode occupations $\langle b_k^\dagger b_k(t)\rangle$ for $N = 4$ at $g/2\pi = 6\,\mathrm{kHz}$ | Compared |
+    | SM Fig. S10 | Holstein–Primakoff approximation vs. exact Schrödinger dynamics for $N = 4$ ($g/2\pi = 1, 6\,\mathrm{kHz}$) | Compared |
 
-This benchmark reproduces all 9 numerical and theoretical figures of Mei et al. ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)) for the long-range $^{171}\mathrm{Yb}^+$ trapped-ion Rabi–Hubbard Hamiltonian
+This benchmark compares all 9 numerical and theoretical figures of Mei et al. ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)) for the long-range $^{171}\mathrm{Yb}^+$ trapped-ion Rabi–Hubbard Hamiltonian
 $$H_{\mathrm{RH}} = \sum_{i=1}^N \frac{\omega_0}{2}\sigma_i^z + \sum_{i,j=1}^N \Omega_{ij}\, a_i^\dagger a_j + \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).$$
 Using the optional `gaussianx[tn]` bridge (`gaussianx.tn.spin_boson`), a nonlocal conditional-Weyl transformation $U_S(\lambda_x, \lambda_p)$ disentangles the continuous Gaussian phonon manifold from a $d_{\mathrm{loc}} = 2$ `quimb` spin MPS with zero phonon Fock truncation. The solver handles negative collective mode detunings ($\delta_k < 0$), large coherent displacements ($\bar{n}_k > 10$), and the full $N = 16$ chain (16 spins + 16 unbounded phonon modes) where exact Fock truncation exceeds $2^{57}$ states.
 
@@ -156,7 +162,7 @@ Using the optional `gaussianx[tn]` bridge (`gaussianx.tn.spin_boson`), a nonloca
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx[tn] — Reproduced ($\mathbb{Z}_2$-symmetric NGSMPS, $N = 2\text{–}24$)</div>
+<div class="fig-pane-label repro">gaussianx[tn] <span class="scope">Partial · up to 24 vs 30 ions</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2110.03227 SM Fig. S5](../../assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS5.webp)](../../assets/benchmarks/mei_2022_rabi_hubbard/repro_2110_figS5.webp)

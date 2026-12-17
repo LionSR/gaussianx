@@ -6,9 +6,16 @@ docs_dir: docs
 exclude_docs: |
   /coordinates.md
   /notes/
+  /scripts/
+
+hooks:
+  - docs/scripts/render_diagrams.py
 
 theme:
   name: material
+  font: false
+  logo: assets/overview/mark.svg
+  favicon: assets/overview/mark.svg
   features:
     - navigation.tabs
     - navigation.sections
@@ -66,6 +73,12 @@ markdown_extensions:
   - admonition
   - attr_list
   - md_in_html
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      options:
+        custom_icons:
+          - docs/scripts/icons
   - pymdownx.arithmatex:
       generic: true
   - pymdownx.details
@@ -77,6 +90,7 @@ markdown_extensions:
       permalink: true
 
 extra_css:
+  - stylesheets/guide.css
   - stylesheets/benchmarks.css
 
 extra_javascript:
@@ -91,6 +105,7 @@ nav:
       - Quickstart: user_guide/quickstart.ipynb
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.ipynb
+      - Non-Gaussian States: user_guide/non_gaussian.ipynb
       - Gaussian Superpositions (LCGS): user_guide/lcgs.ipynb
       - Non-Gaussian MPS ([tn]): user_guide/ngsmps.ipynb
       - Reproducible Experiments: user_guide/experiments.ipynb

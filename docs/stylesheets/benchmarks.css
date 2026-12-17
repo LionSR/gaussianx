@@ -1,5 +1,4 @@
-/* Benchmark gallery layout: wide reading canvas, side-by-side default for two-pane
-   comparisons, optional full-width stacked toggle, highlight grids, and lightbox zoom. */
+/* Use the space available for comparisons. Preserve the chosen layout on rotation. */
 
 /* Widen content grid on desktop so side-by-side scientific figures stay legible. */
 @media screen and (min-width: 76.25em) {
@@ -11,7 +10,7 @@
 .fig-pair {
   margin: 1.5rem 0 2.25rem;
   border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: 8px;
+  border-radius: 0.25rem;
   overflow: hidden;
   background: var(--md-default-bg-color);
 }
@@ -38,18 +37,21 @@
   font-size: 0.72rem;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 
 .fig-layout-btn:hover {
-  border-color: var(--md-primary-fg-color);
-  color: var(--md-primary-fg-color);
+  border-color: var(--blue);
+  color: var(--blue);
 }
 
 .fig-layout-btn[aria-pressed="true"] {
-  background: var(--md-primary-fg-color);
-  border-color: var(--md-primary-fg-color);
-  color: var(--md-primary-bg-color);
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--paper);
 }
 
 .fig-pair-grid {
@@ -65,8 +67,27 @@
 }
 
 @media (max-width: 900px) {
-  .fig-pair-grid {
+  .fig-pair-grid:not(.side) {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fig-pair-toolbar span {
+    display: none;
+  }
+  .fig-pair-toolbar {
+    justify-content: center;
+    padding-inline: 0.25rem;
+  }
+  .fig-layout-btn {
+    min-height: 2rem;
+    padding-inline: 0.4rem;
+  }
+  .fig-pair-grid.side .fig-pane {
+    padding: 0.4rem;
+    overflow-wrap: anywhere;
+  }
+  .fig-pair-grid.side .fig-pane-canvas {
+    padding: 0.1rem;
   }
 }
 
@@ -89,7 +110,7 @@
 }
 
 @media (max-width: 900px) {
-  .fig-pane + .fig-pane {
+  .fig-pair-grid:not(.side) .fig-pane + .fig-pane {
     border-left: none;
     border-top: 1px solid var(--md-default-fg-color--lightest);
   }
@@ -98,13 +119,37 @@
 .fig-pane-label {
   font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  line-height: 1.4;
   color: var(--md-default-fg-color--light);
 }
 
 .fig-pane-label.repro {
-  color: var(--md-primary-fg-color);
+  color: var(--blue);
+}
+
+.md-typeset .scope {
+  color: var(--rust);
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.scope::before {
+  content: "◐\00a0";
+  font-family: system-ui, sans-serif;
+}
+
+.fig-pane-label .scope {
+  margin-left: 0.35em;
+}
+
+.md-typeset .bench-meta details {
+  margin: 0.55rem 0 0;
+  border-bottom: 0;
+}
+
+.md-typeset .bench-meta details:not([open]) summary {
+  padding-bottom: 0;
+  margin-bottom: 0;
 }
 
 .fig-pane-canvas {
@@ -185,13 +230,10 @@
 }
 
 .bench-meta {
-  font-size: 0.86rem;
+  font-size: 0.74rem;
   color: var(--md-default-fg-color--light);
   margin: 0.25rem 0 1.25rem;
-  padding: 0.65rem 0.9rem;
-  border-left: 3px solid var(--md-primary-fg-color);
-  background: var(--md-code-bg-color);
-  border-radius: 0 6px 6px 0;
+  overflow-wrap: anywhere;
 }
 
 .bench-meta p {
@@ -268,63 +310,79 @@
   margin: 0;
 }
 
-.doc-figure {
-  margin: 1.25rem 0 1.5rem;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: 8px;
-  overflow: hidden;
-  background: #ffffff;
+/* The guide uses the same SVGs as the notebooks and GitHub README. */
+.md-typeset .doc-figure {
+  width: 100%;
+  margin: 1.5rem auto;
+  padding: 1rem 0;
+  border-block: 1px solid var(--md-default-fg-color--lightest);
+  break-inside: avoid;
 }
 
-.doc-figure-canvas {
-  padding: 0.75rem;
-  text-align: center;
-}
-
-.doc-figure-canvas p {
+.md-typeset .doc-figure p {
   margin: 0;
 }
 
-.doc-figure-canvas img {
-  max-width: 100%;
+.doc-figure picture,
+.doc-figure img {
+  display: block;
+  width: 100%;
+  max-width: 840px;
   height: auto;
-  display: inline-block;
+  margin: auto;
 }
 
-.doc-figure-caption {
-  padding: 0.6rem 0.95rem;
-  font-size: 0.82rem;
-  line-height: 1.5;
+.doc-figure a:has(img) {
+  display: block;
+  cursor: zoom-in;
+}
+
+@media (max-width: 700px) {
+  .doc-figure picture {
+    max-width: 400px;
+  }
+}
+
+.md-typeset .doc-figure figcaption {
+  max-width: 840px;
+  margin: 0.8rem auto 0;
   color: var(--md-default-fg-color--light);
-  background: var(--md-code-bg-color);
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-}
-
-.doc-figure-caption p {
-  margin: 0;
+  font-size: 0.75rem;
+  font-style: normal;
+  line-height: 1.55;
+  text-align: start;
 }
 
 /* Full-screen figure lightbox */
 .fig-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: none;
   background: rgba(15, 20, 26, 0.86);
   display: none;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: 0;
   cursor: zoom-out;
 }
 
-.fig-lightbox.open {
+.fig-lightbox[open] {
   display: flex;
+}
+
+html:has(.fig-lightbox[open]) {
+  overflow: hidden;
 }
 
 .fig-lightbox img {
   max-width: 95vw;
   max-height: 86vh;
+  max-height: calc(100dvh - 5rem);
   background: #ffffff;
   border-radius: 6px;
   padding: 0.75rem;
@@ -332,12 +390,37 @@
   object-fit: contain;
 }
 
+.fig-lightbox.diagram img {
+  display: block;
+  width: min(1200px, 98vw);
+  max-width: 98vw;
+  max-height: calc(100dvh - 3.8rem);
+  padding: min(1.25rem, 1.5vw);
+  background: var(--md-default-bg-color);
+}
+
 .fig-lightbox-label {
-  margin-top: 0.75rem;
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 0.5rem;
   color: #f1f5f9;
   font-size: 0.85rem;
   text-align: center;
   max-width: 90vw;
+}
+
+.fig-lightbox-label button {
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  padding: 0.5rem 1rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.fig-lightbox-label button:is(:hover, :focus-visible) {
+  background: #f1f5f9;
+  color: #202c35;
 }
 
 /* Runnable Jupyter notebook polish (mkdocs-jupyter + Material light/dark) */
@@ -410,7 +493,7 @@
 
 .md-typeset .info > .admonition-title,
 .md-typeset .info > summary {
-  background-color: rgba(29, 78, 216, 0.10);
+  background-color: rgba(29, 78, 216, 0.1);
   color: #1e3a8a;
   font-weight: 600;
 }
@@ -440,12 +523,12 @@
 [data-md-color-scheme="slate"] .md-typeset .admonition.warning,
 [data-md-color-scheme="slate"] .md-typeset details.warning {
   border-color: #f59e0b;
-  background-color: rgba(245, 158, 11, 0.10);
+  background-color: rgba(245, 158, 11, 0.1);
 }
 
 [data-md-color-scheme="slate"] .md-typeset .warning > .admonition-title,
 [data-md-color-scheme="slate"] .md-typeset .warning > summary {
-  background-color: rgba(245, 158, 11, 0.20);
+  background-color: rgba(245, 158, 11, 0.2);
   color: #fde68a;
 }
 

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M10 70H135m-5-4 5 4-5 4M10 70V14" stroke-opacity=".32" stroke-width="1.3"/>
+  <path d="M12 68Q30 68 35 67C44 66 40 14 46 14S47 66 57 66Q69 66 72 60C76 55 75 34 79 34S81 64 91 65S98 48 104 48S108 66 130 68" fill="currentColor" fill-opacity=".08" stroke-width="2.4"/>
+  <circle class="warm" cx="46" cy="14" r="4" fill="currentColor" stroke="none"/>
+  <circle class="warm" cx="79" cy="34" r="3" fill="currentColor" stroke="none"/>
+</svg>

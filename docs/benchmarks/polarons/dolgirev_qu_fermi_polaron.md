@@ -3,39 +3,47 @@
 <div class="bench-meta" markdown="1">
 **Papers:** P. E. Dolgirev, Y.-F. Qu, M. B. Zvonarev, T. Shi & E. Demler, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, Phys. Rev. X **11**, 041015 (2021), [arXiv:2008.02416](https://arxiv.org/abs/2008.02416); Y.-F. Qu, P. E. Dolgirev, E. Demler & T. Shi, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998).
 
+<span class="scope">Smaller system</span> In the 1D Ramsey calculation (Fig. 3), the bath has 151 fermions here and 251 in the paper.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.fermi_polaron` (`FermiPolaron1D`, `FermiPolaron2DRadial`, `FermiPolaron2DCartesian`), `gaussianx.gaussian.fermions`, `gaussianx.observable.spectra` · **Benchmark scripts:** [benchmarks/fermi_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/fermi_polaron)
 
 **Compute:** Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · 1D benchmarks (`2008.02416`, $N \le 201$): 218.9 s (104.8 s + 114.1 s) on CPU · 2D benchmarks (`2209.10998`): 175.4 s on CPU ($\delta_p = k_F/20$) and 7 m 52 s on 1× V100 GPU at full resolution (radial $\delta_p = k_F/40$, Cartesian $k_\Lambda = 8 k_F, \delta_p = k_F/10$).
+
+</details>
+
 </div>
 
 ## Coverage Summary
 
-| Paper | Total Figures (Tables) | Numerical Figures | Schematics | Reproduced 1-to-1 |
+| Paper | Total Figures (Tables) | Numerical Figures | Schematics | Compared |
 |:--|:--:|:--:|:--:|:--:|
-| **arXiv:2008.02416** (PRX **11**, 041015) | 10 (0 tables) | 10 (Figs. 1–10; Fig. 3a–b schematic) | 0 pure schematics | **10 / 10 (100%)** |
-| **arXiv:2209.10998** | 7 (0 tables) | 6 (Figs. 1, 2a, 3, 5, 6, 7; Fig. 2b–c schematic) | 1 (Fig. 4) | **6 / 6 (100%)** |
+| **arXiv:2008.02416** (PRX **11**, 041015) | 10 (0 tables) | 10 (Figs. 1–10; Fig. 3a–b schematic) | 0 pure schematics | **10 / 10** |
+| **arXiv:2209.10998** | 7 (0 tables) | 6 (Figs. 1, 2a, 3, 5, 6, 7; Fig. 2b–c schematic) | 1 (Fig. 4) | **6 / 6** |
 
 ### Figure-by-Figure Status
 
 | Paper | Figure | Type | Status | Reproduction Summary |
 |:--|:--|:--|:--|:--|
-| `2008.02416` | [Fig. 1](#2008-fig1) | Numerical | Reproduced 1-to-1 | 5 panels: repulsive $\gamma=+5$ magnon/plasmon dispersion ($N=51,101$ vs. BA), 2D RPA DOS $\nu(\omega,Q)$, $Q=0$ & $Q^*$ cuts ($\omega_{k_F}t_F = 0.720$), and mass-ratio scan $M/m \in [0.5, 2.25]$. |
-| `2008.02416` | [Fig. 2](#2008-fig2) | Numerical | Reproduced 1-to-1 | Soft quench $\gamma = 6 \to 5$ at $Q^* \approx 1.06 k_F$: $\delta G_2(x,t)$ dipole map and $x_0 k_F = -1.5$ oscillation $(-0.647, +0.545)\times 10^{-2}$ with Fourier peak at $\omega_{k_F}$. |
-| `2008.02416` | [Fig. 3](#2008-fig3) | Mixed (a–b schematic, c–f numerical) | Reproduced 1-to-1 (c–f) | Ramsey $\mathcal{S}(t)$ and RF $\mathcal{A}_\omega$ at $N=151$, $T=140\,t_F$ for $Q=0$ ($R_0 = 0.6336$) and $Q=k_F$ ($R_{k_F} = 7.81\times 10^{-3}$), resolving the double-peak cusp + collective peak at $\omega_{\mathrm{pm}}$. |
-| `2008.02416` | [Fig. 4](#2008-fig4) | Numerical | Reproduced 1-to-1 | Attractive $\gamma = -5$ dispersion ($N=51,101$, $\Lambda=10k_F$) vs. exact McGuire BA cusp ($0.8420$ vs. $0.8339$ at $Q=k_F$). |
-| `2008.02416` | [Fig. 5](#2008-fig5) | Numerical | Reproduced 1-to-1 | Static pair correlator $G_2(x)$ for $\gamma = +10$ ($Q=0, k_F$) and $\gamma = -10$ ($Q=0$) at $N=51, \Lambda=15k_F$ with exact Hellmann–Feynman BA $G_2(0)$. |
-| `2008.02416` | [Fig. 6](#2008-fig6) | Numerical | Reproduced 1-to-1 | Sylvester-determinant impurity momentum distribution $n_k(Q)$ for $\gamma = \pm 10$, $Q = 0, 0.8 k_F$ ($\sum_k n_k = 1.000000$). |
-| `2008.02416` | [Fig. 7](#2008-fig7) | Numerical | Reproduced 1-to-1 | Quantum flutter $P_{\mathrm{imp}}(t)$ ($\gamma=10, N=51$) and host-gas $\Delta n_k(t)$ at $t = 5 t_F$ and $25 t_F$ ($\gamma=5, N=31, Q=1.35k_F$). |
-| `2008.02416` | [Fig. 8](#2008-fig8) | Numerical | Reproduced 1-to-1 | All 3 panels: orthogonality catastrophe $\log R$ vs. $\log L$ ($\alpha(M=m)=0.1050 < \alpha(M=\infty)=0.1250$), plus $E_0/E_F$ and $m_{\mathrm{eff}}/m$ vs. $\gamma \in [-10,10]$ ($\Lambda=5,10k_F$ vs. BA). |
-| `2008.02416` | [Fig. 9](#2008-fig9) | Numerical | Reproduced 1-to-1 | 6-panel 2D RPA DOS maps and $Q=0, Q^*$ cuts for light ($M=0.5m$, $\omega_{k_F}t_F = 0.535$) and heavy ($M=2m$, $\omega_{k_F}t_F = 0.835$) impurities. |
-| `2008.02416` | [Fig. 10](#2008-fig10) | Numerical | Reproduced 1-to-1 | 2D collective-mode DOS map $\nu_\omega(Q^* \approx k_F)$ vs. $(M/m, \omega t_F)$ across $M/m \in [0.5, 2.0]$. |
-| `2209.10998` | [Fig. 1](#2209-fig1) | Numerical | Reproduced 1-to-1 | Heavy impurity $m_{\mathrm{imp}} = 5 m_b$ on exact paper Cartesian grid ($k_\Lambda = 5k_F, \delta_p = k_F/8$, 5013 modes): first-order jump $K_0 = 0 \to k_F$ at $x_c = 1.375$ (paper: $1.37$). |
-| `2209.10998` | [Fig. 2](#2209-fig2) | Mixed (a numerical, b–c schematic) | Reproduced 1-to-1 (a) | Equal-mass radial polaron vs. molecule energy on exact grid ($k_\Lambda = 20k_F, \delta_p = k_F/40, n_\Lambda=8$): polaron min $-0.7260\,E_F$, crossing $x_c = 2.232$ (paper: $\approx 2.2$). |
-| `2209.10998` | [Fig. 3](#2209-fig3) | Numerical | Reproduced 1-to-1 | Residues $\mathcal{Z}$ (molecular & polaronic inset), $\mathcal{Z}_B$, and Yosida $\mathcal{Z}_M$ across all 3 grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40,20),(20,40),(40,40)\}$ + continuum extrapolation. |
+| `2008.02416` | [Fig. 1](#2008-fig1) | Numerical | Compared | 5 panels: repulsive $\gamma=+5$ magnon/plasmon dispersion ($N=51,101$ vs. BA), 2D RPA DOS $\nu(\omega,Q)$, $Q=0$ & $Q^*$ cuts ($\omega_{k_F}t_F = 0.720$), and mass-ratio scan $M/m \in [0.5, 2.25]$. |
+| `2008.02416` | [Fig. 2](#2008-fig2) | Numerical | Compared | Soft quench $\gamma = 6 \to 5$ at $Q^* \approx 1.06 k_F$: $\delta G_2(x,t)$ dipole map and $x_0 k_F = -1.5$ oscillation $(-0.647, +0.545)\times 10^{-2}$ with Fourier peak at $\omega_{k_F}$. |
+| `2008.02416` | [Fig. 3](#2008-fig3) | Mixed (a–b schematic, c–f numerical) | <span class="scope">Partial · 151 vs 251 fermions</span> | Ramsey $\mathcal{S}(t)$ and RF $\mathcal{A}_\omega$ at $N=151$, $T=140\,t_F$ for $Q=0$ ($R_0 = 0.6336$) and $Q=k_F$ ($R_{k_F} = 7.81\times 10^{-3}$), resolving the double-peak cusp + collective peak at $\omega_{\mathrm{pm}}$. |
+| `2008.02416` | [Fig. 4](#2008-fig4) | Numerical | Compared | Attractive $\gamma = -5$ dispersion ($N=51,101$, $\Lambda=10k_F$) vs. exact McGuire BA cusp ($0.8420$ vs. $0.8339$ at $Q=k_F$). |
+| `2008.02416` | [Fig. 5](#2008-fig5) | Numerical | Compared | Static pair correlator $G_2(x)$ for $\gamma = +10$ ($Q=0, k_F$) and $\gamma = -10$ ($Q=0$) at $N=51, \Lambda=15k_F$ with exact Hellmann–Feynman BA $G_2(0)$. |
+| `2008.02416` | [Fig. 6](#2008-fig6) | Numerical | Compared | Sylvester-determinant impurity momentum distribution $n_k(Q)$ for $\gamma = \pm 10$, $Q = 0, 0.8 k_F$ ($\sum_k n_k = 1.000000$). |
+| `2008.02416` | [Fig. 7](#2008-fig7) | Numerical | Compared | Quantum flutter $P_{\mathrm{imp}}(t)$ ($\gamma=10, N=51$) and host-gas $\Delta n_k(t)$ at $t = 5 t_F$ and $25 t_F$ ($\gamma=5, N=31, Q=1.35k_F$). |
+| `2008.02416` | [Fig. 8](#2008-fig8) | Numerical | Compared | All 3 panels: orthogonality catastrophe $\log R$ vs. $\log L$ ($\alpha(M=m)=0.1050 < \alpha(M=\infty)=0.1250$), plus $E_0/E_F$ and $m_{\mathrm{eff}}/m$ vs. $\gamma \in [-10,10]$ ($\Lambda=5,10k_F$ vs. BA). |
+| `2008.02416` | [Fig. 9](#2008-fig9) | Numerical | Compared | 6-panel 2D RPA DOS maps and $Q=0, Q^*$ cuts for light ($M=0.5m$, $\omega_{k_F}t_F = 0.535$) and heavy ($M=2m$, $\omega_{k_F}t_F = 0.835$) impurities. |
+| `2008.02416` | [Fig. 10](#2008-fig10) | Numerical | Compared | 2D collective-mode DOS map $\nu_\omega(Q^* \approx k_F)$ vs. $(M/m, \omega t_F)$ across $M/m \in [0.5, 2.0]$. |
+| `2209.10998` | [Fig. 1](#2209-fig1) | Numerical | Compared | Heavy impurity $m_{\mathrm{imp}} = 5 m_b$ on exact paper Cartesian grid ($k_\Lambda = 5k_F, \delta_p = k_F/8$, 5013 modes): first-order jump $K_0 = 0 \to k_F$ at $x_c = 1.375$ (paper: $1.37$). |
+| `2209.10998` | [Fig. 2](#2209-fig2) | Mixed (a numerical, b–c schematic) | Compared (a) | Equal-mass radial polaron vs. molecule energy on exact grid ($k_\Lambda = 20k_F, \delta_p = k_F/40, n_\Lambda=8$): polaron min $-0.7260\,E_F$, crossing $x_c = 2.232$ (paper: $\approx 2.2$). |
+| `2209.10998` | [Fig. 3](#2209-fig3) | Numerical | Compared | Residues $\mathcal{Z}$ (molecular & polaronic inset), $\mathcal{Z}_B$, and Yosida $\mathcal{Z}_M$ across all 3 grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40,20),(20,40),(40,40)\}$ + continuum extrapolation. |
 | `2209.10998` | Fig. 4 | Schematic | Excluded (schematic) | Conceptual diagram of the polaronic Ramsey and molecular RF experimental protocols. |
-| `2209.10998` | [Fig. 5](#2209-fig5) | Numerical | Reproduced 1-to-1 | 3×2 polaronic Ramsey $S(t)$, $\mathcal{A}(\omega)$, and real-space density heatmaps $\delta\rho(r,t)$ at $(k_F a_{\mathrm{2D}})^{-1} = 1$ ($\max\delta\rho = 2.90\,k_F^2$) and $4$ ($\max\delta\rho = 1.70\,k_F^2$). |
-| `2209.10998` | [Fig. 6](#2209-fig6) | Numerical | Reproduced 1-to-1 | 3×2 molecular RF $S_B(t)$, $\mathcal{A}_B(\omega)$, and real-space density heatmaps $\delta\rho(r,t)$ at $x = 1$ ($\min\delta\rho = -12.45\,k_F^2$) and $4$ ($\min\delta\rho = -0.404\,k_F^2$). |
-| `2209.10998` | [Fig. 7](#2209-fig7) | Numerical | Reproduced 1-to-1 | 2D radial $K_0=0$ collective-mode RPA DOS $\nu(\omega)$ for $g=0$ and $(k_F a_{\mathrm{2D}})^{-1} = 1, 4$, confirming smooth collapse onto the free continuum peaking at $\omega/E_F \approx 3.4$. |
+| `2209.10998` | [Fig. 5](#2209-fig5) | Numerical | Compared | 3×2 polaronic Ramsey $S(t)$, $\mathcal{A}(\omega)$, and real-space density heatmaps $\delta\rho(r,t)$ at $(k_F a_{\mathrm{2D}})^{-1} = 1$ ($\max\delta\rho = 2.90\,k_F^2$) and $4$ ($\max\delta\rho = 1.70\,k_F^2$). |
+| `2209.10998` | [Fig. 6](#2209-fig6) | Numerical | Compared | 3×2 molecular RF $S_B(t)$, $\mathcal{A}_B(\omega)$, and real-space density heatmaps $\delta\rho(r,t)$ at $x = 1$ ($\min\delta\rho = -12.45\,k_F^2$) and $4$ ($\min\delta\rho = -0.404\,k_F^2$). |
+| `2209.10998` | [Fig. 7](#2209-fig7) | Numerical | Compared | 2D radial $K_0=0$ collective-mode RPA DOS $\nu(\omega)$ for $g=0$ and $(k_F a_{\mathrm{2D}})^{-1} = 1, 4$, confirming smooth collapse onto the free continuum peaking at $\omega/E_F \approx 3.4$. |
 
 A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
@@ -67,7 +75,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 1](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig1_main.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig1_main.webp)
@@ -97,7 +105,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 2](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig2_soft_quench.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig2_soft_quench.webp)
@@ -127,7 +135,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1 (c–f)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 151 vs 251 fermions</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 3(c-f)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp)
@@ -157,7 +165,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 4](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig4_attr.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig4_attr.webp)
@@ -187,7 +195,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 5](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig5_g2.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig5_g2.webp)
@@ -217,7 +225,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 6](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig6_nk.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig6_nk.webp)
@@ -247,7 +255,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 7](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig7_dynamics.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig7_dynamics.webp)
@@ -277,7 +285,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 8](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig8_residue.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig8_residue.webp)
@@ -307,7 +315,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 9](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig9_dos_masses.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig9_dos_masses.webp)
@@ -337,7 +345,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2008.02416 Fig. 10](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig10_dos_mass_map.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2008_fig10_dos_mass_map.webp)
@@ -371,7 +379,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2209.10998 Fig. 1](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig1_heavy.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig1_heavy.webp)
@@ -383,7 +391,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 
 **Original caption (arXiv:2209.10998 Fig. 1):** Polaron-to-molecule phase transition within non-Gaussian variational states for $m_{\mathrm{imp}} = 5 m_b$, $k_\Lambda = 5 k_F$, $\delta_p = k_F / 8$. (a) Polaron dispersion shifting its global minimum from $K_0 = 0$ to $K_0 = k_F$ as $(k_F a_{\mathrm{2D}})^{-1}$ increases; (b) predicted first-order transition near $(k_F a_{\mathrm{2D}})^{-1} = 1.37$; (c) quasiparticle residue $\mathcal{Z}$ remaining finite at $K_0 = 0$ while staying near zero at $K_0 = k_F$.
 
-**gaussianx reproduction:** `FermiPolaron2DCartesian.box` uses the exact paper grid resolution ($k_\Lambda = 5 k_F, \delta_p = k_F / 8$, 5013 modes, $N_F = 197$). It reproduces all five dispersion curves in (a). In (b), the linear energy difference $(E_{k_F} - E_0)/E_F$ runs from $+3.795\times 10^{-2}$ ($x = 1.1$) to $-1.483\times 10^{-2}$ ($x = 1.5$). The first-order crossing occurs at $(k_F a_{\mathrm{2D}})^{-1}_c = 1.375$ (paper: $1.37$). Panel (c) matches the residue contrast: $\mathcal{Z}(0)$ drops from $0.314$ to $0.209$, while $\mathcal{Z}(k_F)$ stays near zero ($0.0115 \to 0.0066$).
+**gaussianx reproduction:** `FermiPolaron2DCartesian.box` uses the exact paper grid resolution ($k_\Lambda = 5 k_F, \delta_p = k_F / 8$, 5013 modes, $N_F = 197$). It compares all five dispersion curves in (a). In (b), the linear energy difference $(E_{k_F} - E_0)/E_F$ runs from $+3.795\times 10^{-2}$ ($x = 1.1$) to $-1.483\times 10^{-2}$ ($x = 1.5$). The first-order crossing occurs at $(k_F a_{\mathrm{2D}})^{-1}_c = 1.375$ (paper: $1.37$). Panel (c) matches the residue contrast: $\mathcal{Z}(0)$ drops from $0.314$ to $0.209$, while $\mathcal{Z}(k_F)$ stays near zero ($0.0115 \to 0.0066$).
 
 </div>
 </div>
@@ -401,7 +409,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1 (a)</div>
+<div class="fig-pane-label repro">gaussianx — Compared (a)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2209.10998 Fig. 2(a)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig2_crossing.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig2_crossing.webp)
@@ -431,7 +439,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2209.10998 Fig. 3](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig3_residues.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig3_residues.webp)
@@ -461,7 +469,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2209.10998 Fig. 5](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig5_pol_ramsey.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig5_pol_ramsey.webp)
@@ -491,7 +499,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2209.10998 Fig. 6](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig6_mol_rf.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig6_mol_rf.webp)
@@ -521,7 +529,7 @@ gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum chann
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2209.10998 Fig. 7](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig7_cm_dos.webp)](../../assets/benchmarks/dolgirev_qu_fermi_polaron/repro_2209_fig7_cm_dos.webp)

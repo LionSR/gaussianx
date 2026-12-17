@@ -3,19 +3,23 @@
 <div class="bench-meta" markdown="1">
 **Paper:** L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
 
-**Coverage (`arXiv:2004.01015`):** **1 / 1** numerical figure reproduced 1-to-1 (Fig. 4) · **0** numerical tables · **7** schematic/conceptual figures & **3** conceptual tables excluded (Figs. 1–3, 5–8; Tables 1–3) · **1** substantive erratum flagged (Fig. 4 swapped panel labels).
-
 **Compute:** Single CPU workstation (float64) · 2-mode Fig. 4 (4,500 RK4 steps + 256-dim Fock audit), 3-mode 4D partially Kähler trajectories, and 26-point Holstein-dimer spectra with real-time linear response ($T = 160$, 40–60-level Fock reference).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2004.01015 (1 / 1 numerical reproduced)"
+??? info "Figure and table guide · arXiv:2004.01015"
 
     | Item | Description | Status |
     |---|---|---|
     | Figs. 1–3, 5–8 & Tables 1–3 | Manifold geometry schematics, tangent projections & conceptual method tables | Schematic / conceptual (excluded) |
-    | Fig. 4 | Non-Kähler two-mode bosonic Lagrangian vs McLachlan phase portraits | Reproduced (1-to-1; erratum flagged) |
+    | Fig. 4 | Non-Kähler two-mode bosonic Lagrangian vs McLachlan phase portraits | Reproduced (erratum flagged) |
 
 !!! danger "Published Erratum — Six Verified Errata in arXiv:2004.01015 (Including Swapped Fig. 4 Labels)"
     - **Item:** `arXiv:2004.01015` Fig. 4 and Example 20 (non-Kähler coherent submanifold, Eqs. (101) and (271)–(277)).
