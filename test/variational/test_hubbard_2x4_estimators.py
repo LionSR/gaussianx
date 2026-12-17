@@ -28,6 +28,7 @@ import sys
 import jax
 import jax.numpy as jnp
 from numpy.testing import assert_allclose
+import pytest
 
 from gaussianx.experiment import cache_or_run
 
@@ -42,6 +43,11 @@ def _load_benchmark_module():
         / "hubbard_2x4"
         / "benchmark_estimators.py"
     )
+    if not script_path.exists():
+        pytest.skip(
+            f"Benchmark script not present in checkout: {script_path}",
+            allow_module_level=True,
+        )
     spec = importlib.util.spec_from_file_location(mod_name, script_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
