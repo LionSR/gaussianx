@@ -7,18 +7,9 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..geometry.tangent import qr_orthonormalize as _retract_unitary
 from ..group import su2, sun
 from ._base import _EnergyState, _gradient
-
-
-def _pow_int(x: Array, n: int) -> Array:
-    """AD-smooth integer power using pure multiplication (no $0^0$ or `pow` singularity)."""
-    if n == 0:
-        return jnp.ones_like(x)
-    out = x
-    for _ in range(n - 1):
-        out = out * x
-    return out
 
 
 def _su2_coherent_ket(u2: Array, S: float) -> Array:
@@ -28,45 +19,10 @@ def _su2_coherent_ket(u2: Array, S: float) -> Array:
         return u2[..., :, 1]
     u01, u11 = u2[..., 0, 1], u2[..., 1, 1]
     comps = [
-        math.sqrt(math.comb(n2s, p)) * _pow_int(u01, n2s - p) * _pow_int(u11, p)
+        math.sqrt(math.comb(n2s, p)) * su2._pow_int(u01, n2s - p) * su2._pow_int(u11, p)
         for p in range(n2s + 1)
     ]
     return jnp.stack(comps, axis=-1)
-
-
-def _su2_wigner_matrix(u2: Array, S: float) -> Array:
-    r"""$C^\infty$ polynomial Wigner $D$-matrix lifting $2 \times 2$ $\mathrm{SU}(2)$ matrices to the $(2S + 1) \times (2S + 1)$ representation."""
-    n2s = int(round(2 * S))
-    if n2s == 1:
-        return u2
-    u00, u01, u10, u11 = u2[..., 0, 0], u2[..., 0, 1], u2[..., 1, 0], u2[..., 1, 1]
-    rows = []
-    for p in range(n2s + 1):
-        row = []
-        for q in range(n2s + 1):
-            pref = math.sqrt(
-                math.factorial(n2s - p)
-                * math.factorial(p)
-                * math.factorial(n2s - q)
-                * math.factorial(q)
-            )
-            val = jnp.zeros_like(u00)
-            for j in range(max(0, q - p), min(n2s - p, q) + 1):
-                denom = (
-                    math.factorial(n2s - p - j)
-                    * math.factorial(j)
-                    * math.factorial(p - q + j)
-                    * math.factorial(q - j)
-                )
-                val = val + (pref / denom) * (
-                    _pow_int(u00, n2s - p - j)
-                    * _pow_int(u01, j)
-                    * _pow_int(u10, p - q + j)
-                    * _pow_int(u11, q - j)
-                )
-            row.append(val)
-        rows.append(jnp.stack(row, axis=-1))
-    return jnp.stack(rows, axis=-2)
 
 
 def _fold_same_site_ops(sites_b: Array, ops_b: Array) -> tuple[Array, Array]:
@@ -214,15 +170,6 @@ def _normalize_quats(q: Array) -> Array:
     nrm = jnp.linalg.norm(q, axis=-1, keepdims=True)
     safe = jnp.where(nrm > 0, nrm, 1.0)
     return q / safe
-
-
-def _retract_unitary(u: Array) -> Array:
-    q, r = jnp.linalg.qr(u)
-    d = jnp.diagonal(r, axis1=-2, axis2=-1)
-    mag = jnp.abs(d)
-    safe = jnp.where(mag > 0, mag, 1.0)
-    phase = jnp.where(mag > 0, d / safe, 1.0)
-    return q * phase[..., None, :]
 
 
 @jax.tree_util.register_dataclass
@@ -411,7 +358,7 @@ class ThermalSpinCoherent(_EnergyState):
     def contract_terms(self, word):
         d = int(round(2 * self.spin + 1))
         ms = jnp.array([self.spin - m for m in range(d)], dtype=self.q.dtype)
-        u = _su2_wigner_matrix(self.su2_matrices(), self.spin)
+        u = su2.su2_to_spin_S(self.su2_matrices(), self.spin)
         weights = jax.nn.softmax(self.lam[:, None] * ms[None, :], axis=-1)
         theta_diag = None if word.twist is None else word.twist[..., None] * ms
         return _contract_local_product_mixed(u, weights, word, theta_diag)

@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
+from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState
 
 
@@ -53,15 +54,7 @@ class SpinSlater(_EnergyState):
 
     def retract(self):
         """Orthonormalize the occupied frames after a full integration step."""
-
-        def orthogonal(X):
-            Q, R = jnp.linalg.qr(X, mode="reduced")
-            d = jnp.linalg.diagonal(R)
-            mag = jnp.abs(d)
-            phase = jnp.where(mag > 0, d / jnp.where(mag > 0, mag, 1.0), 1.0)
-            return Q * phase
-
-        return jax.tree.map(orthogonal, self)
+        return jax.tree.map(qr_orthonormalize, self)
 
     def _project(self, grad, *, real_time):
         def descend(X, g):

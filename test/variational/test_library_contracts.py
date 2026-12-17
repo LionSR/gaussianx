@@ -20,7 +20,6 @@ FORBIDDEN_TOP_LEVEL = {
     "netket",
     "feedforwardtns",
     "diffrax",
-    "fermix",
     "pfapack",
     "quimb",
     "cotengra",

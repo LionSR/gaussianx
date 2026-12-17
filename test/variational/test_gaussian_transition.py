@@ -642,3 +642,55 @@ def test_float32_complex64_support():
 
         val_h, grad_h = jax.jit(jax.value_and_grad(h_loss))(Ub_h.real)
         assert val_h.dtype == jnp.float32 and bool(jnp.all(jnp.isfinite(grad_h)))
+
+
+def test_batched_slater_fermix_fastpath_and_det_singular_ad():
+    """Verify batched Slater fermix LU fast path + value_and_grad and det_and_adjugate/det_smooth singular 2nd/3rd AD."""
+    from vargaussx.gaussian import pfaffian
+
+    with jax.enable_x64():
+        rng = np.random.default_rng(909)
+        B, N, K = 8, 24, 12
+        Q0, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
+        U0 = Q0[:, :K]
+        Ua = jnp.asarray(
+            np.stack([np.linalg.qr(U0 + 0.05 * (rng.normal(size=(N, K)) + 1j * rng.normal(size=(N, K))))[0] for _ in range(B)])
+        )
+        Ub = jnp.asarray(
+            np.stack([np.linalg.qr(U0 + 0.05 * (rng.normal(size=(N, K)) + 1j * rng.normal(size=(N, K))))[0] for _ in range(B)])
+        )
+        V = jnp.asarray(0.5 * (rng.normal(size=(N, N)) + rng.normal(size=(N, N)).T))
+        tr = jax.jit(transition.slater_transition)(Ua, Ub)
+        assert_allclose(tr.singular_vals, jnp.ones((B, K)), atol=1e-14)
+        tr0_svd = transition._slater_transition_svd_one(Ua[0], Ub[0])
+        assert_allclose(tr.overlap[0], tr0_svd.overlap, rtol=1e-12)
+        assert_allclose(tr.rho_weighted[0], tr0_svd.rho_weighted, rtol=1e-12)
+
+        def loss(ub_r, ub_i):
+            t = transition.slater_transition(Ua, ub_r + 1j * ub_i)
+            return jnp.sum(jnp.real(t.overlap + transition.slater_2body_density(t, V)))
+
+        val, (gr, gi) = jax.jit(jax.value_and_grad(loss, argnums=(0, 1)))(Ub.real, Ub.imag)
+        assert jnp.isfinite(val) and bool(jnp.all(jnp.isfinite(gr))) and bool(jnp.all(jnp.isfinite(gi)))
+
+        # Shared det_and_adjugate / det_smooth exact 1st/2nd/3rd derivs at rank n-1 and n-2
+        n_d = 4
+        Ud, _ = np.linalg.qr(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
+        Vd, _ = np.linalg.qr(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
+        Xd = jnp.asarray(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
+        Wd = jnp.asarray(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
+        ts = np.array([0.0, 1.0, -1.0, 2.0, -2.0])
+        V5 = np.vander(ts, 5, increasing=True)
+        for s_vals in ([1.4, 0.9, 0.0, 0.7], [1.4, 0.0, 0.0, 0.7]):
+            M0 = jnp.asarray(Ud @ np.diag(s_vals) @ Vd.conj().T)
+            g_det = lambda t, _M=M0: pfaffian.det_smooth(_M + t * Xd)
+            g_adj = lambda t, _M=M0: (lambda d, a: d + jnp.sum(Wd * a))(*pfaffian.det_and_adjugate(_M + t * Xd))
+            d1 = jax.jvp(g_det, (0.0,), (1.0,))[1]
+            d2 = jax.jvp(lambda s: jax.jvp(g_det, (s,), (1.0,))[1], (0.0,), (1.0,))[1]
+            d3 = jax.jvp(lambda u: jax.jvp(lambda s: jax.jvp(g_det, (s,), (1.0,))[1], (u,), (1.0,))[1], (0.0,), (1.0,))[1]
+            _, c1, c2, c3, _ = np.linalg.solve(V5, np.array([complex(jnp.linalg.det(M0 + float(t) * Xd)) for t in ts]))
+            assert_allclose([d1, d2, d3], [c1, 2.0 * c2, 6.0 * c3], rtol=1e-10, atol=1e-11)
+            ad1 = jax.jvp(g_adj, (0.0,), (1.0,))[1]
+            ad2 = jax.jvp(lambda s: jax.jvp(g_adj, (s,), (1.0,))[1], (0.0,), (1.0,))[1]
+            _, ac1, ac2, _, _ = np.linalg.solve(V5, np.array([complex(g_adj(float(t))) for t in ts]))
+            assert_allclose([ad1, ad2], [ac1, 2.0 * ac2], rtol=1e-10, atol=1e-11)

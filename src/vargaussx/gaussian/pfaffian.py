@@ -1,63 +1,169 @@
-r"""Pfaffians and adjugates with exact division-free derivatives through order 3.
+r"""Pfaffians, determinants, and adjugates backed by `fermix` with exact singular AD.
 
-For well-conditioned skew matrices of order $n > 64$, primal Pfaffians use a
-blocked Parlett–Reid / $2\times 2$ skew-Gaussian elimination (Wimmer, ACM TOMS
-2012, Algorithm 923) with 1-column partial pivoting, lazy row/column
-permutations, and Level-3 BLAS GEMM trailing updates, while adjugates pair that
-exact scalar Pfaffian with `lu_factor`/`lu_solve` and a closed-form recursive
-Jacobi `@jax.custom_jvp` ($O(n^2)$ reverse-AD storage, exact to all derivative
-orders).
+Well-conditioned skew Pfaffians and general determinants route through `fermix`
+(Pallas/Triton GPU kernels on CUDA, JAX fallback on CPU with `FermixFallbackWarning`
+suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
+($O(n^2)$ reverse-AD storage, exact to all derivative orders, single factorization).
 
-For $n \le 64$ or whenever the LU conditioning guard detects a singular or
-near-singular matrix, execution routes cleanly via `jax.lax.cond` to a pivoted
-$2\times 2$ skew congruence $L A L^{\mathsf{T}} = \bigoplus_j t_j \sigma_2$
-($\det L = \pm 1$), which reduces any real or complex skew matrix — of any rank,
-including exact zero pivots — to decoupled $2\times 2$ blocks. Holding
-$(t, L, s)$ frozen outside the linearized `custom_jvp` body gives exact,
-division-free Taylor differentials of $\operatorname{Pf}(A)$ through degree 3
-(and of the adjugate $G(A) = \operatorname{Pf}(A) A^{-1}$ through degree 2)
-using pure prefix/suffix products, with $O(n^3)$ work and strict $O(n^2)$
-reverse-AD storage (no scan tape).
+Whenever the $O(n^2)$ conditioning guard detects a singular or near-singular
+matrix, execution branches via batch-hoisted `jax.lax.cond` to exact division-free
+decompositions:
+
+- **Pfaffians (`pf`, `pf_and_adjugate`):** pivoted $2\times 2$ skew congruence
+  $L A L^{\mathsf{T}} = \bigoplus_j t_j \sigma_2$, exact through 3rd derivatives
+  of $\operatorname{Pf}(A)$ and 2nd derivatives of $G(A) = \operatorname{Pf}(A) A^{-1}$.
+- **Determinants (`det_smooth`, `det_and_adjugate`):** hoisted SVD diagonal
+  perturbation $U^\dagger M V = \operatorname{diag}(s)$, exact through 3rd
+  derivatives of $\det M$ and 2nd derivatives of $\operatorname{adj} M$.
 """
+
+from itertools import permutations as _itertools_permutations
+import warnings
 
 import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
-_FAST_LU_MIN_N = 64
-_PF_BLOCK_SIZE = 32
+_PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(range(4)))
 
 
-def _reflect(A: Array) -> tuple[Array, Array, Array]:
-    """Tridiagonal Householder reduction for a real skew matrix on CPU."""
-    H, taus = lax.linalg.hessenberg(A)
-    Q = lax.linalg.householder_product(H[1:, :-1], taus)
-    M = jnp.eye(A.shape[-1], dtype=A.dtype).at[1:, 1:].set(Q.T)
-    return jnp.diagonal(H, 1), M, jnp.prod(jnp.where(taus == 0, 1, -1)).astype(A.dtype)
+# ---------------------------------------------------------------------------
+# Fermix wrappers (lazy import, CPU fallback warning suppressed)
+# ---------------------------------------------------------------------------
 
 
-def _tridiagonal_adjugate(t: Array) -> Array:
-    r"""Return $\operatorname{Pf}(T)\, T^{-1}$ for skew tridiagonal $T$ with superdiagonal `t`, division-free."""
-    n = t.size + 1
-    k = jnp.arange(n - 1)
-    one = jnp.ones(1, t.dtype)
-    even = jnp.where(k % 2 == 0, t, 1)
-    odd = jnp.where(k % 2 == 1, t, 1)
-    before = jnp.concatenate((one, jnp.cumprod(even)))
-    after = jnp.concatenate((jnp.cumprod(even[::-1])[::-1][1:], one, one))
-    a = jnp.arange(n)[:, None]
-    between = jnp.cumprod(jnp.where(k > a, odd, 1), axis=1)
-    between = jnp.concatenate((jnp.ones((n, 1), t.dtype), between), axis=1)
-    b = a.T
-    minors = jnp.where(
-        (a % 2 == 0) & (b % 2 == 1) & (a < b), before[:, None] * between * after, 0
+def _fermix_call(name: str, *args, **kwargs):
+    import fermix
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", fermix.FermixFallbackWarning)
+        return getattr(fermix, name)(*args, **kwargs)
+
+
+def _fermix_det(a: Array, *, return_inv: bool = False):
+    return _fermix_call("det", a, return_inv=return_inv)
+
+
+def _fermix_pf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
+    return _fermix_call("pf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
+
+
+def _fermix_slogpf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
+    return _fermix_call("slogpf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
+
+
+def _max_row_norm(A: Array) -> Array:
+    abs2 = A.real * A.real + A.imag * A.imag if jnp.iscomplexobj(A) else A * A
+    return jnp.sqrt(jnp.max(jnp.sum(abs2, axis=-1), axis=-1))
+
+
+def _is_well_cond(
+    M: Array,
+    val: Array,
+    inv: Array,
+    *,
+    max_cond: float | None = None,
+    min_val: float | None = None,
+    min_scale: Array | None = None,
+) -> Array:
+    r"""Dimension-invariant $O(n^2)$ conditioning and magnitude guard for `fermix.{det,pf}` outputs."""
+    rdtype = M.real.dtype
+    if max_cond is None:
+        max_cond = 1.0e5 if rdtype == jnp.float64 else 1.0e3
+    if min_val is None:
+        min_val = 1.0e-250 if rdtype == jnp.float64 else 1.0e-30
+    r_m = _max_row_norm(M)
+    if min_scale is not None:
+        r_m = jnp.maximum(r_m, min_scale)
+    r_inv = _max_row_norm(inv)
+    return (
+        jnp.isfinite(val)
+        & (jnp.abs(val) > min_val)
+        & jnp.all(jnp.isfinite(inv), axis=(-2, -1))
+        & (r_inv > 0.0)
+        & (r_m * r_inv < max_cond)
     )
-    return minors.T - minors
 
 
-def _parts_reflect_one(A: Array) -> tuple[Array, Array]:
-    t, M, sign = _reflect(A)
-    return sign * jnp.prod(t[::2]), sign * (M.T @ _tridiagonal_adjugate(t) @ M)
+def _run_batched(fn, *args, ndim_base: tuple[int, ...]):
+    """Apply `fn` across arbitrary leading batch axes (0-overhead fast path when unbatched)."""
+    batch = args[0].shape[: args[0].ndim - ndim_base[0]]
+    if not batch:
+        return fn(*args)
+    flat = [a.reshape((-1,) + a.shape[len(batch) :]) for a in args]
+    out = jax.vmap(fn)(*flat)
+    return jax.tree.map(lambda x: x.reshape(batch + x.shape[1:]), out)
+
+
+# ---------------------------------------------------------------------------
+# Leave-k-out complementary products (single Layer-0 source of truth)
+# ---------------------------------------------------------------------------
+
+
+def _excl_prods_1_2(t: Array):
+    r"""Division-free complementary products `c1[i]` and `c2[i, j]` (zero on diagonal)."""
+    m = t.shape[0]
+    one = jnp.ones(1, dtype=t.dtype)
+    before = jnp.concatenate((one, jnp.cumprod(t)[:-1]))
+    after = jnp.concatenate((jnp.cumprod(t[::-1])[::-1][1:], one))
+    c1 = before * after
+    idx = jnp.arange(m)
+
+    def row_between(i):
+        vals = jnp.where(idx > i, t, 1)
+        cp = jnp.cumprod(vals)
+        shifted = jnp.concatenate((one, cp[:-1]))
+        return jnp.where(idx > i, shifted, 0)
+
+    between_u = jax.vmap(row_between)(idx)
+    c2_u = before[:, None] * between_u * after[None, :]
+    c2 = c2_u + c2_u.T
+    return c1, c2, before, between_u, after
+
+
+def _c3_from_parts(before: Array, between_u: Array, after: Array) -> Array:
+    c3_u = (
+        before[:, None, None]
+        * between_u[:, :, None]
+        * between_u[None, :, :]
+        * after[None, None, :]
+    )
+    return (
+        c3_u
+        + c3_u.transpose(0, 2, 1)
+        + c3_u.transpose(1, 0, 2)
+        + c3_u.transpose(1, 2, 0)
+        + c3_u.transpose(2, 0, 1)
+        + c3_u.transpose(2, 1, 0)
+    )
+
+
+def excl_prods_1_2_3(t: Array) -> tuple[Array, Array, Array]:
+    r"""Division-free leave-1, leave-2, and leave-3-out products `(c1, c2, c3)` for 1D `t`."""
+    c1, c2, before, between_u, after = _excl_prods_1_2(t)
+    return c1, c2, _c3_from_parts(before, between_u, after)
+
+
+def excl_prods_1_2_3_4(t: Array) -> tuple[Array, Array, Array, Array]:
+    r"""Division-free leave-1, leave-2, leave-3, and leave-4-out products `(c1, c2, c3, c4)` for 1D `t`."""
+    c1, c2, before, between_u, after = _excl_prods_1_2(t)
+    c3 = _c3_from_parts(before, between_u, after)
+    c4_u = (
+        before[:, None, None, None]
+        * between_u[:, :, None, None]
+        * between_u[None, :, :, None]
+        * between_u[None, None, :, :]
+        * after[None, None, None, :]
+    )
+    c4 = jnp.zeros_like(c4_u)
+    for perm in _PERMS4:
+        c4 = c4 + c4_u.transpose(perm)
+    return c1, c2, c3, c4
+
+
+# ---------------------------------------------------------------------------
+# Singular skew congruence fallback (exact Pf=0 AD through order 3)
+# ---------------------------------------------------------------------------
 
 
 def _skew_block_diag_one(A: Array) -> tuple[Array, Array, Array]:
@@ -108,27 +214,6 @@ def _skew_block_diag_one(A: Array) -> tuple[Array, Array, Array]:
     return t, L, sign
 
 
-def _excl_prods_1_2(t: Array):
-    r"""Division-free complementary products `c1[i]` and `c2[i, j]` (zero on diagonal)."""
-    m = t.shape[0]
-    one = jnp.ones(1, dtype=t.dtype)
-    before = jnp.concatenate((one, jnp.cumprod(t)[:-1]))
-    after = jnp.concatenate((jnp.cumprod(t[::-1])[::-1][1:], one))
-    c1 = before * after
-    idx = jnp.arange(m)
-
-    def row_between(i):
-        vals = jnp.where(idx > i, t, 1)
-        cp = jnp.cumprod(vals)
-        shifted = jnp.concatenate((one, cp[:-1]))
-        return jnp.where(idx > i, shifted, 0)
-
-    between_u = jax.vmap(row_between)(idx)
-    c2_u = before[:, None] * between_u * after[None, :]
-    c2 = c2_u + c2_u.T
-    return c1, c2, before, between_u, after
-
-
 def _diag_blocks(diag_val: Array, dtype) -> Array:
     r"""Embed $2\times 2$ diagonal blocks $\begin{pmatrix} 0 & -d_i \\ d_i & 0 \end{pmatrix}$ without scatter ops."""
     m = diag_val.shape[0]
@@ -165,21 +250,7 @@ def _d2G_T0(t: Array, F1: Array, F2: Array) -> Array:
     r"""Exact division-free 2nd differential $d^2 G(T_0)[F_1, F_2]$ (order-3 Pfaffian)."""
     m = t.shape[0]
     n = 2 * m
-    _, _, before, between_u, after = _excl_prods_1_2(t)
-    c3_u = (
-        before[:, None, None]
-        * between_u[:, :, None]
-        * between_u[None, :, :]
-        * after[None, None, :]
-    )
-    c3 = (
-        c3_u
-        + c3_u.transpose(0, 2, 1)
-        + c3_u.transpose(1, 0, 2)
-        + c3_u.transpose(1, 2, 0)
-        + c3_u.transpose(2, 0, 1)
-        + c3_u.transpose(2, 1, 0)
-    )
+    _, _, c3 = excl_prods_1_2_3(t)
     J2 = jnp.array([[0.0, 1.0], [-1.0, 0.0]], dtype=t.dtype)
     F1b, F2b = F1.reshape(m, 2, m, 2), F2.reshape(m, 2, m, 2)
     f1d, f2d = jnp.diagonal(F1b[:, 0, :, 1]), jnp.diagonal(F2b[:, 0, :, 1])
@@ -210,19 +281,6 @@ def _d2G_T0(t: Array, F1: Array, F2: Array) -> Array:
     return (d2G_off + _diag_blocks(diag_val, t.dtype)).reshape(n, n)
 
 
-def _parts_block_one(A: Array) -> tuple[Array, Array]:
-    t, L, s = _skew_block_diag_one(A)
-    return _adj_from_congruence(t, L, s)
-
-
-_SIG_1 = "(n,n)->(),(n,n)"
-_SIG_2 = "(n,n),(n,n)->(),(n,n)"
-_SIG_4 = "(n,n),(n,n),(n,n),(n,n)->(),(n,n),(),(n,n)"
-
-_batched_reflect = jnp.vectorize(_parts_reflect_one, signature=_SIG_1)
-_batched_block = jnp.vectorize(_parts_block_one, signature=_SIG_1)
-
-
 def _d1_from_tls_one(
     _A: Array, t: Array, L: Array, s: Array, G: Array, dA: Array
 ) -> tuple[Array, Array]:
@@ -243,18 +301,6 @@ def _d1_jvp_one(A: Array, dA1: Array, dA2: Array, ddA1: Array):
     return dval1, dG1, ddval, ddG
 
 
-def _run_batched(fn, *args, ndim_base: tuple[int, ...]):
-    """Apply `fn` across arbitrary leading batch axes (0-overhead fast path when unbatched)."""
-    batch = args[0].shape[: args[0].ndim - ndim_base[0]]
-    if not batch:
-        return fn(*args)
-    flat = [
-        a.reshape((-1,) + a.shape[len(batch) :]) for a in args
-    ]
-    out = jax.vmap(fn)(*flat)
-    return jax.tree.map(lambda x: x.reshape(batch + x.shape[1:]), out)
-
-
 def _batched_factor_and_parts(A: Array):
     def _one(X):
         t, L, s = _skew_block_diag_one(X)
@@ -264,24 +310,14 @@ def _batched_factor_and_parts(A: Array):
     return _run_batched(_one, A, ndim_base=(2,))
 
 
-_batched_d1_jvp = jnp.vectorize(_d1_jvp_one, signature=_SIG_4)
-
-
-def _primal_parts(A: Array) -> tuple[Array, Array]:
-    if jnp.isrealobj(A):
-        return lax.platform_dependent(
-            A, cpu=_batched_reflect, default=_batched_block
-        )
-    return _batched_block(A)
+_batched_d1_jvp = jnp.vectorize(_d1_jvp_one, signature="(n,n),(n,n),(n,n),(n,n)->(),(n,n),(),(n,n)")
 
 
 @jax.custom_jvp
 def _pf_adj_d1(
     A: Array, t: Array, L: Array, s: Array, G: Array, dA: Array
 ) -> tuple[Array, Array]:
-    return _run_batched(
-        _d1_from_tls_one, A, t, L, s, G, dA, ndim_base=(2, 1, 2, 0, 2, 2)
-    )
+    return _run_batched(_d1_from_tls_one, A, t, L, s, G, dA, ndim_base=(2, 1, 2, 0, 2, 2))
 
 
 @_pf_adj_d1.defjvp
@@ -294,7 +330,8 @@ def _pf_adj_d1_jvp(primals, tangents):
 
 @jax.custom_jvp
 def _batched_parts_congruence(A: Array) -> tuple[Array, Array]:
-    return _primal_parts(A)
+    val, G, _, _, _ = _batched_factor_and_parts(A)
+    return val, G
 
 
 @_batched_parts_congruence.defjvp
@@ -304,164 +341,53 @@ def _batched_parts_congruence_jvp(primals, tangents):
     return (val, G), _pf_adj_d1(A, t, L, s, G, dA)
 
 
-def _pf_parlett_reid_blocked(A: Array, block_size: int = _PF_BLOCK_SIZE) -> Array:
-    r"""Exact scalar $\operatorname{Pf}(A)$ for even skew $A$ via blocked Parlett–Reid / $2\times 2$ elimination.
-
-    Implements Wimmer (ACM TOMS 2012, Algorithm 923) with 1-column partial pivoting
-    ($|v_r| \le 1$), lazy permutation tracking (read-only $A$ inside each panel scan),
-    Level-3 BLAS GEMM trailing updates, and log-domain overflow/underflow protection.
-    """
-    n = A.shape[-1]
-    if n == 0:
-        return jnp.ones((), dtype=A.dtype)
-    if n % 2 != 0:
-        return jnp.zeros((), dtype=A.dtype)
-    bp_max = max(1, block_size // 2)
-    rdtype = A.real.dtype
-    one = jnp.ones((), dtype=A.dtype)
-    zero = jnp.zeros((), dtype=A.dtype)
-    neg_one_r = jnp.asarray(-1.0, dtype=rdtype)
-    one_r = jnp.ones((), dtype=rdtype)
-
-    A_cur = A
-    sign = one_r
-    t_parts: list[Array] = []
-    rem = n
-    while rem > 0:
-        bp = min(bp_max, rem // 2)
-        p_dim = 2 * bp
-        idx = jnp.arange(rem)
-        V0 = jnp.zeros((rem, bp), dtype=A.dtype)
-        W0 = jnp.zeros((rem, bp), dtype=A.dtype)
-
-        def step(carry, j, _Ac=A_cur, _idx=idx):
-            perm, V, W, s = carry
-            k = 2 * j
-            r = k + 1
-            a = _Ac[perm[k]][perm] + V @ W[k] - W @ V[k]
-            mags = jnp.where(_idx > k, jnp.abs(a), neg_one_r)
-            q = jnp.argmax(mags)
-            has_piv = mags[q] > 0
-            do_sw = has_piv & (q != r)
-            q_eff = jnp.where(do_sw, q, r)
-            s = jnp.where(do_sw, -s, s)
-            pr, pq = perm[r], perm[q_eff]
-            perm = perm.at[r].set(pq).at[q_eff].set(pr)
-            vr, vq = V[r], V[q_eff]
-            V = V.at[r].set(vq).at[q_eff].set(vr)
-            wr, wq = W[r], W[q_eff]
-            W = W.at[r].set(wq).at[q_eff].set(wr)
-            ar, aq = a[r], a[q_eff]
-            a = a.at[r].set(aq).at[q_eff].set(ar)
-
-            b = _Ac[perm[r]][perm] + V @ W[r] - W @ V[r]
-            d = a[r]
-            safe_d = jnp.where(has_piv, d, one)
-            after = (_idx > r) & has_piv
-            v_col = jnp.where(after, a / safe_d, zero)
-            w_col = jnp.where(after, b, zero)
-            V = V.at[:, j].set(v_col)
-            W = W.at[:, j].set(w_col)
-            return (perm, V, W, s), d
-
-        (perm, V, W, sign), t_panel = lax.scan(
-            step, (idx, V0, W0, sign), jnp.arange(bp)
-        )
-        t_parts.append(t_panel)
-        if rem > p_dim:
-            p_tr = perm[p_dim:]
-            V_tr = V[p_dim:, :]
-            W_tr = W[p_dim:, :]
-            U = W_tr @ V_tr.T
-            A_cur = A_cur[p_tr][:, p_tr] + U - U.T
-        rem -= p_dim
-
-    t = jnp.concatenate(t_parts)
-    abs_t = jnp.abs(t)
-    has_zero = jnp.any(abs_t == 0)
-    safe_abs = jnp.where(abs_t > 0, abs_t, one_r)
-    phase = jnp.prod(t / safe_abs)
-    val = (sign * phase * jnp.exp(jnp.sum(jnp.log(safe_abs)))).astype(A.dtype)
-    return jnp.where(has_zero, zero, val)
-
-
-def _lu_check_one(A: Array) -> tuple[Array, Array, Array]:
-    r"""Factor `A` via LU and return `(lu, piv, lu_ok)` with conditioning and magnitude guards."""
-    lu, piv = jax.scipy.linalg.lu_factor(A)
-    diag_u = jnp.diag(lu)
-    abs_u = jnp.abs(diag_u)
-    max_u = jnp.max(abs_u)
-    min_u = jnp.min(abs_u)
-    one_r = jnp.ones((), dtype=abs_u.dtype)
-    safe_abs = jnp.where(abs_u > 0, abs_u, one_r)
-    abs_pf = jnp.exp(0.5 * jnp.sum(jnp.log(safe_abs)))
-    min_pf = 1.0e-250 if abs_u.dtype == jnp.float64 else 1.0e-30
-    lu_ok = (
-        (max_u > 0)
-        & (min_u > 1.0e-5 * max_u)
-        & jnp.all(jnp.isfinite(diag_u))
-        & jnp.isfinite(abs_pf)
-        & (abs_pf > min_pf)
-    )
-    return lu, piv, lu_ok
+# ---------------------------------------------------------------------------
+# Fast well-conditioned Pfaffian & Determinant (single fermix pass + recursive Jacobi AD)
+# ---------------------------------------------------------------------------
 
 
 @jax.custom_jvp
-def _lu_pf_and_inv_one(A: Array, lu: Array, piv: Array) -> tuple[Array, Array]:
-    r"""Return $(\operatorname{Pf}(A), A^{-1})$ from prefactored LU with recursive Jacobi AD."""
-    n = A.shape[-1]
-    val = _pf_parlett_reid_blocked(A)
-    A_inv = jax.scipy.linalg.lu_solve((lu, piv), jnp.eye(n, dtype=A.dtype))
-    A_inv = 0.5 * (A_inv - A_inv.T)
-    return val, A_inv
+def _pf_inv_from_precomp(A: Array, pf_val: Array, A_inv: Array) -> tuple[Array, Array]:
+    return pf_val, A_inv
 
 
-@_lu_pf_and_inv_one.defjvp
-def _lu_pf_and_inv_one_jvp(primals, tangents):
-    A, lu, piv = primals
+@_pf_inv_from_precomp.defjvp
+def _pf_inv_from_precomp_jvp(primals, tangents):
+    A, pf_val, A_inv = primals
     dA, _, _ = tangents
-    val, A_inv = _lu_pf_and_inv_one(A, lu, piv)
-    dval = 0.5 * val * jnp.sum(A_inv.mT * dA)
-    dA_inv = -(A_inv @ dA @ A_inv)
-    return (val, A_inv), (dval, dA_inv)
-
-
-def _parts_fast_one(A: Array) -> tuple[Array, Array]:
-    r"""Fast well-conditioned LU+blocked-Parlett–Reid $(\operatorname{Pf}(A), G(A))$ with congruence fallback."""
-    n = A.shape[-1]
-    lu, piv, lu_ok = lax.stop_gradient(_lu_check_one(A))
-    lu_safe = jnp.where(lu_ok, lu, jnp.eye(n, dtype=lu.dtype))
-    piv_safe = jnp.where(lu_ok, piv, jnp.arange(n, dtype=piv.dtype))
-
-    def _lu_branch(args):
-        a, lu_, piv_ = args
-        val, A_inv = _lu_pf_and_inv_one(a, lu_, piv_)
-        return val, val * A_inv
-
-    def _fallback_branch(args):
-        return _batched_parts_congruence(args[0])
-
-    return lax.cond(lu_ok, _lu_branch, _fallback_branch, (A, lu_safe, piv_safe))
+    val, inv = _pf_inv_from_precomp(A, pf_val, A_inv)
+    dval = 0.5 * val * jnp.sum(inv.mT * dA, axis=(-2, -1))
+    dinv = -(inv @ dA @ inv)
+    return (val, inv), (dval, dinv)
 
 
 def _batched_parts(A: Array) -> tuple[Array, Array]:
-    if A.shape[-1] > _FAST_LU_MIN_N:
-        return _run_batched(_parts_fast_one, A, ndim_base=(2,))
-    return _batched_parts_congruence(A)
+    val0, inv0 = lax.stop_gradient(_fermix_pf(A, skew_symmetrize=False, return_inv=True))
+    ok = lax.stop_gradient(_is_well_cond(A, val0, inv0))
+    all_ok = jnp.all(ok)
+
+    def _fast(args):
+        a, v0, i0 = args
+        v_s = jnp.where(all_ok, v0, jnp.zeros_like(v0))
+        i_s = jnp.where(all_ok, i0, jnp.zeros_like(i0))
+        val, inv = _pf_inv_from_precomp(a, v_s, i_s)
+        return val, val[..., None, None] * inv
+
+    return lax.cond(
+        all_ok, _fast, lambda args: _batched_parts_congruence(args[0]), (A, val0, inv0)
+    )
 
 
 @jax.custom_jvp
 def _pf(A: Array) -> Array:
-    if A.shape[-1] > _FAST_LU_MIN_N:
-        return _run_batched(_pf_parlett_reid_blocked, A, ndim_base=(2,))
-    return _batched_parts_congruence(A)[0]
+    return _fermix_pf(A, skew_symmetrize=False)
 
 
 @_pf.defjvp
 def _pf_jvp(primals, tangents):
     (A,), (dA,) = primals, tangents
     value, G = _batched_parts(A)
-    # d Pf = ½ tr(G dA): each independent entry appears twice in a skew dA.
+    # d Pf = ½ tr(G^T dA): each independent entry appears twice in a skew dA.
     return value, jnp.sum(G.mT * dA, axis=(-2, -1)) / 2
 
 
@@ -475,15 +401,9 @@ def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     """
     n = A.shape[-1]
     if n % 2:
-        return (
-            jnp.zeros(A.shape[:-2], A.dtype),
-            jnp.zeros(A.shape, A.dtype),
-        )
+        return jnp.zeros(A.shape[:-2], A.dtype), jnp.zeros(A.shape, A.dtype)
     if n == 0:
-        return (
-            jnp.ones(A.shape[:-2], A.dtype),
-            jnp.zeros(A.shape, A.dtype),
-        )
+        return jnp.ones(A.shape[:-2], A.dtype), jnp.zeros(A.shape, A.dtype)
     upper = jnp.triu(A, 1)
     return _batched_parts(upper - upper.mT)
 
@@ -503,3 +423,132 @@ def pf(A: Array) -> Array:
         return jnp.ones(A.shape[:-2], A.dtype)
     upper = jnp.triu(A, 1)
     return _pf(upper - upper.mT)
+
+
+# ---------------------------------------------------------------------------
+# Shared Layer-0 determinant & adjugate (fermix.det + division-free SVD fallback)
+# ---------------------------------------------------------------------------
+
+
+@jax.custom_jvp
+def _det_inv_from_precomp(M: Array, det_val: Array, M_inv: Array) -> tuple[Array, Array]:
+    return det_val, M_inv
+
+
+@_det_inv_from_precomp.defjvp
+def _det_inv_from_precomp_jvp(primals, tangents):
+    M, det_val, M_inv = primals
+    dM, _, _ = tangents
+    val, inv = _det_inv_from_precomp(M, det_val, M_inv)
+    dval = val * jnp.sum(inv.mT * dM, axis=(-2, -1))
+    dinv = -(inv @ dM @ inv)
+    return (val, inv), (dval, dinv)
+
+
+def _det_adj_d1_eval(s: Array, F: Array) -> tuple[Array, Array]:
+    r"""Exact 1st differential `(d_det, d_adj)` of $(\det M, \operatorname{adj} M)$ at $M = \operatorname{diag}(s)$."""
+    c1, c2, _, _, _ = _excl_prods_1_2(s)
+    f_diag = jnp.diagonal(F)
+    return jnp.sum(c1 * f_diag), jnp.diag(c2 @ f_diag) - c2 * F
+
+
+def _det_adj_d2_eval(s: Array, F1: Array, F2: Array) -> tuple[Array, Array]:
+    r"""Exact 2nd differential `(d2_det, d2_adj)` at $M = \operatorname{diag}(s)$ via leave-3-out products."""
+    _, c2, c3 = excl_prods_1_2_3(s)
+    f1_d = jnp.diagonal(F1)
+    f2_d = jnp.diagonal(F2)
+    pair = jnp.outer(f1_d, f2_d) - F1 * F2.T
+    d2_det = jnp.sum(c2 * pair)
+    diag_p = jnp.einsum("pqr,qr->p", c3, pair)
+    c3_f2 = jnp.einsum("pqr,r->pq", c3, f2_d)
+    c3_f1 = jnp.einsum("pqr,r->pq", c3, f1_d)
+    off = (
+        -F1 * c3_f2
+        - F2 * c3_f1
+        + jnp.einsum("pqr,pr,rq->pq", c3, F1, F2)
+        + jnp.einsum("pqr,pr,rq->pq", c3, F2, F1)
+    )
+    return d2_det, off + jnp.diag(diag_p)
+
+
+@jax.custom_jvp
+def _det_adj_d1_diag(M_hat: Array, s_const: Array, dM: Array) -> tuple[Array, Array]:
+    return _det_adj_d1_eval(s_const.astype(M_hat.dtype), dM)
+
+
+@_det_adj_d1_diag.defjvp
+def _det_adj_d1_diag_jvp(primals, tangents):
+    M_hat, s_const, F1 = primals
+    F2, _, Fd = tangents
+    s = s_const.astype(M_hat.dtype)
+    d_det1, d_adj1 = _det_adj_d1_eval(s, F1)
+    d_det_fd, d_adj_fd = _det_adj_d1_eval(s, Fd)
+    d2_det, d2_adj = _det_adj_d2_eval(s, F1, F2)
+    return (d_det1, d_adj1), (d2_det + d_det_fd, d2_adj + d_adj_fd)
+
+
+@jax.custom_jvp
+def _det_and_adj_from_diag(M_hat: Array, s_const: Array) -> tuple[Array, Array]:
+    r"""Division-free $(\det \hat{M}, \operatorname{adj} \hat{M})$ at diagonal primal $\hat{M} = \operatorname{diag}(s)$, exact to order 2."""
+    s = s_const.astype(M_hat.dtype)
+    c1, _, _, _, _ = _excl_prods_1_2(s)
+    return jnp.prod(s), jnp.diag(c1)
+
+
+@_det_and_adj_from_diag.defjvp
+def _det_and_adj_from_diag_jvp(primals, tangents):
+    M_hat, s_const = primals
+    dM, _ = tangents
+    return _det_and_adj_from_diag(M_hat, s_const), _det_adj_d1_diag(M_hat, s_const, dM)
+
+
+def _det_and_adj_svd_one(M: Array) -> tuple[Array, Array]:
+    U, s_const, Vh = lax.stop_gradient(jnp.linalg.svd(M, full_matrices=True))
+    V = Vh.conj().T
+    phase = lax.stop_gradient(jnp.linalg.det(U) * jnp.linalg.det(Vh)).astype(M.dtype)
+    M_hat = U.conj().T @ M @ V
+    det_hat, adj_hat = _det_and_adj_from_diag(M_hat, s_const)
+    return phase * det_hat, phase * (V @ adj_hat @ U.conj().T)
+
+
+def det_and_adjugate(M: Array) -> tuple[Array, Array]:
+    r"""Return $(\det M, \operatorname{adj} M)$ via `fermix.det` with division-free SVD fallback (exact through order 2).
+
+    Here $\operatorname{adj}(M) = \det(M)\, M^{-1}$ satisfies $M \operatorname{adj}(M) = (\det M) I$
+    and $d\det(M) = \operatorname{tr}(\operatorname{adj}(M)\, dM)$. Batched well-conditioned inputs
+    execute a single `fermix.det(..., return_inv=True)` call without touching SVD.
+    """
+    n = M.shape[-1]
+    if n == 0:
+        return jnp.ones(M.shape[:-2], M.dtype), jnp.zeros(M.shape, M.dtype)
+    val0, inv0 = lax.stop_gradient(_fermix_det(M, return_inv=True))
+    ok = lax.stop_gradient(_is_well_cond(M, val0, inv0))
+    all_ok = jnp.all(ok)
+
+    def _fast(args):
+        m, v0, i0 = args
+        v_s = jnp.where(all_ok, v0, jnp.zeros_like(v0))
+        i_s = jnp.where(all_ok, i0, jnp.zeros_like(i0))
+        val, inv = _det_inv_from_precomp(m, v_s, i_s)
+        return val, val[..., None, None] * inv
+
+    return lax.cond(
+        all_ok, _fast, lambda args: _run_batched(_det_and_adj_svd_one, args[0], ndim_base=(2,)), (M, val0, inv0)
+    )
+
+
+@jax.custom_jvp
+def det_smooth(M: Array) -> Array:
+    r"""Smooth determinant via `fermix.det` with division-free derivatives through order 3."""
+    if M.shape[-1] == 0:
+        return jnp.ones(M.shape[:-2], dtype=M.dtype)
+    return _fermix_det(M)
+
+
+@det_smooth.defjvp
+def _det_smooth_jvp(primals, tangents):
+    (M,), (dM,) = primals, tangents
+    if M.shape[-1] == 0:
+        return jnp.ones(M.shape[:-2], dtype=M.dtype), jnp.zeros(M.shape[:-2], dtype=M.dtype)
+    det_M, adj_M = det_and_adjugate(M)
+    return det_M, jnp.sum(adj_M.mT * dM, axis=(-2, -1))

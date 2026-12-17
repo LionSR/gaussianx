@@ -96,6 +96,39 @@ def _safe_svd_jvp(epsilon, primals, tangents):
     return factors, svd_tangent(A, dA, factors, epsilon)
 
 
+def qr_orthonormalize(X: Array) -> Array:
+    r"""Phase-stabilized reduced QR orthonormalization supporting leading batch axes `(..., N, K)`."""
+    if X.shape[-1] == 0:
+        return X
+    Q, R = jnp.linalg.qr(X, mode="reduced")
+    d = jnp.linalg.diagonal(R)
+    mag = jnp.abs(d)
+    safe_mag = jnp.where(mag > 0, mag, jnp.ones_like(mag))
+    phase = jnp.where(mag > 0, d / safe_mag, jnp.ones_like(d))
+    return Q * phase[..., None, :]
+
+
+@jax.custom_jvp
+def _rotation_2x2(A: Array) -> tuple[Array, Array]:
+    """Eigenvalues and Jacobi rotation of real symmetric 2×2 blocks, elementwise."""
+    a, b, d = A[..., 0, 0], (A[..., 1, 0] + A[..., 0, 1]) / 2, A[..., 1, 1]
+    mean, radius = (a + d) / 2, jnp.hypot((a - d) / 2, b)
+    theta = jnp.arctan2(2 * b, a - d) / 2
+    c, s = jnp.cos(theta), jnp.sin(theta)
+    vectors = jnp.stack((jnp.stack((-s, c), -1), jnp.stack((c, s), -1)), -2)
+    return jnp.stack((mean - radius, mean + radius), -1), vectors
+
+
+@_rotation_2x2.defjvp
+def _rotation_2x2_jvp(primals, tangents):
+    return tuple(map(tuple, jax.jvp(jnp.linalg.eigh, primals, tangents)))
+
+
+def _eigh_fast(A: Array) -> tuple[Array, Array]:
+    """`jnp.linalg.eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
+    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else jnp.linalg.eigh)(A)
+
+
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def symmetric_function(f, A: Array, *params):
     r"""Daleckii–Krein divided-difference `custom_jvp` for $f(A)$ on symmetric/Hermitian $A$.
@@ -106,7 +139,7 @@ def symmetric_function(f, A: Array, *params):
     elementwise on `e`.
     """
     A_sym = 0.5 * (A + A.conj().mT)
-    e, U = jnp.linalg.eigh(A_sym)
+    e, U = _eigh_fast(A_sym)
     return e, jax.tree.map(lambda y: (U * y[..., None, :]) @ U.conj().mT, f(e, *params))
 
 
@@ -116,11 +149,11 @@ def _symmetric_function_jvp(f, primals, tangents):
     dA, *dparams = tangents
     A_sym = 0.5 * (A + A.conj().mT)
     dA_sym = 0.5 * (dA + dA.conj().mT)
-    e, U = jnp.linalg.eigh(A_sym)
+    e, U = _eigh_fast(A_sym)
     y, dy = jax.jvp(lambda *p: f(e, *p), tuple(params), tuple(dparams))
 
     a, b = e[..., :, None], e[..., None, :]
-    scale = jnp.maximum(jnp.maximum(jnp.abs(a), jnp.abs(b)), 1.0)
+    scale = jnp.maximum(jnp.abs(a), jnp.abs(b))
     near = jnp.abs(a - b) <= (jnp.finfo(e.dtype).eps ** (1.0 / 3.0)) * scale
     mid = 0.5 * (a + b)
     _, limit = jax.jvp(lambda x: f(x, *params), (mid,), (jnp.ones_like(mid),))
@@ -180,6 +213,22 @@ def _masked_symmetric_solve_jvp(rtol, primals, tangents):
     return x, dx
 
 
+def _whitened_core(
+    g: Array, omega: Array, rtol_g: float = 1e-12
+) -> tuple[Array, Array, Array, Array, Array, Array]:
+    g_sym = 0.5 * (g + g.T)
+    w_skew = 0.5 * (omega - omega.T)
+    evals, evecs = jnp.linalg.eigh(g_sym)
+    g_max = jnp.max(evals, initial=0.0)
+    keep = evals > rtol_g * jnp.maximum(g_max, 1.0)
+    inv_sqrt = jnp.where(keep, 1.0 / jnp.sqrt(jnp.where(keep, evals, 1.0)), 0.0)
+    W = evecs * inv_sqrt[None, :]
+    tilde_w = W.T @ w_skew @ W
+    tilde_w = 0.5 * (tilde_w - tilde_w.T)
+    U, c, Vh = safe_svd(tilde_w)
+    return W, tilde_w, U, c, Vh, jnp.sum(keep)
+
+
 def _whitened_symplectic_pinv(
     g: Array,
     omega: Array,
@@ -192,16 +241,7 @@ def _whitened_symplectic_pinv(
     Returns `(Omega, s_kahler, W)` where `W` has full shape `(n, n)` with zeroed
     null columns (static shape compatible with `jit` and `vmap`).
     """
-    g_sym = 0.5 * (g + g.T)
-    w_skew = 0.5 * (omega - omega.T)
-    evals, evecs = jnp.linalg.eigh(g_sym)
-    g_max = jnp.max(evals, initial=0.0)
-    keep_g = evals > rtol_g * jnp.maximum(g_max, 1.0)
-    inv_sqrt = jnp.where(keep_g, 1.0 / jnp.sqrt(jnp.where(keep_g, evals, 1.0)), 0.0)
-    W = evecs * inv_sqrt[None, :]  # (n, n), zero columns for ker(g)
-    tilde_w = W.T @ w_skew @ W
-    tilde_w = 0.5 * (tilde_w - tilde_w.T)
-    U, s, Vh = safe_svd(tilde_w)
+    W, _, U, s, Vh, _ = _whitened_core(g, omega, rtol_g=rtol_g)
     if kahler_tol is None:
         s_max = jnp.max(s, initial=0.0)
         keep_w = s > rtol_w * jnp.maximum(s_max, 1.0)
@@ -274,28 +314,13 @@ def whitened_decompose(
     values in $[0, 1]$ (nonzero values occur in degenerate pairs). Uses static
     shape `(n, n)` with zeroed null columns for `jit`/`vmap` compatibility.
     """
-    g_sym = 0.5 * (g + g.T)
-    w_skew = 0.5 * (omega - omega.T)
-    evals, evecs = jnp.linalg.eigh(g_sym)
-    g_max = jnp.max(evals, initial=0.0)
-    keep = evals > rtol_g * jnp.maximum(g_max, 1.0)
-    inv_sqrt = jnp.where(keep, 1.0 / jnp.sqrt(jnp.where(keep, evals, 1.0)), 0.0)
-    W = evecs * inv_sqrt[None, :]
-    tilde_w = W.T @ w_skew @ W
-    tilde_w = 0.5 * (tilde_w - tilde_w.T)
-    U, c, Vh = safe_svd(tilde_w)
-    return W, tilde_w, U, c, Vh
+    return _whitened_core(g, omega, rtol_g=rtol_g)[:5]
 
 
 def kahler_defect(g: Array, omega: Array, *, rtol_g: float = 1e-12) -> Array:
     r"""Coordinate-invariant Kähler defect $\max_{k \in \operatorname{im}(g)} |1 - c_k^2|$."""
-    g_sym = 0.5 * (g + g.T)
-    evals, _ = jnp.linalg.eigh(g_sym)
-    g_max = jnp.max(evals, initial=0.0)
-    rank = jnp.sum(evals > rtol_g * jnp.maximum(g_max, 1.0))
-    _, _, _, c, _ = whitened_decompose(g, omega, rtol_g=rtol_g)
-    idx = jnp.arange(c.shape[0])
-    active = idx < rank
+    _, _, _, c, _, rank = _whitened_core(g, omega, rtol_g=rtol_g)
+    active = jnp.arange(c.shape[0]) < rank
     return jnp.max(jnp.where(active, jnp.abs(1.0 - c * c), 0.0), initial=0.0)
 
 

@@ -73,6 +73,43 @@ def _dot(a, b):
     return (a * b).sum(axis=-1)  # Bilinear, no conjugation.
 
 
+def _log_amplitude_from_widths(
+    qa: Array,
+    pa: Array,
+    A: Array,
+    log_Xa: Array,
+    qb: Array,
+    pb: Array,
+    B: Array,
+    log_Xb: Array,
+    phase_a=0.0,
+    phase_b=0.0,
+    *,
+    M: Array | None = None,
+    d: Array | None = None,
+    u: Array | None = None,
+    shift: Array | None = None,
+) -> Array:
+    r"""Shared position-gauge $\ln\langle a | b \rangle$ from complex widths $(A, \ln|X_a|)$ and $(B, \ln|X_b|)$."""
+    Ac = A.conj()
+    if M is None:
+        M = (Ac + B) / 2
+    if d is None:
+        d = qb - qa
+    if u is None:
+        u = jnp.matvec(B - Ac, d) / 4 + 0.5j * (pb - pa)
+    if shift is None:
+        shift = jnp.linalg.solve(M, u[..., None])[..., 0]
+    angle = phase_b - phase_a + (_dot(qa, pb - pa) - _dot(pa, d)) / 4
+    return (
+        1j * angle
+        - (log_Xa + log_Xb) / 4
+        - _logdet(M) / 2
+        - _dot(d, jnp.matvec(M, d)) / 8
+        + _dot(u, shift) / 2
+    )
+
+
 def log_amplitude(
     Delta_R_a: Array,
     Gamma_b_a: Array,
@@ -90,19 +127,7 @@ def log_amplitude(
     qb, pb = jnp.split(Delta_R_b, 2, axis=-1)
     A, log_Xa = _width(Gamma_b_a)
     B, log_Xb = _width(Gamma_b_b)
-    M = (A.conj() + B) / 2
-    # Integrate about the midpoint of the two means, not the origin.
-    d = qb - qa
-    u = jnp.matvec(B - A.conj(), d) / 4 + 0.5j * (pb - pa)
-    shift = jnp.linalg.solve(M, u[..., None])[..., 0]
-    angle = phase_b - phase_a + (_dot(qa, pb - pa) - _dot(pa, d)) / 4
-    return (
-        1j * angle
-        - (log_Xa + log_Xb) / 4
-        - _logdet(M) / 2
-        - _dot(d, jnp.matvec(M, d)) / 8
-        + _dot(u, shift) / 2
-    )
+    return _log_amplitude_from_widths(qa, pa, A, log_Xa, qb, pb, B, log_Xb, phase_a, phase_b)
 
 
 def coherent_amplitude(

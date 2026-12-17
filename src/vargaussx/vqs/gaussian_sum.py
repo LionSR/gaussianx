@@ -33,6 +33,7 @@ import numpy as np
 
 from ..gaussian import fermions, overlap, transition
 from ..geometry import TangentGeometry, project_flow
+from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
 from ._base import _EnergyState
@@ -42,18 +43,6 @@ from .slater import SpinSlater
 # ---------------------------------------------------------------------------
 # Internal PyTree & retraction utilities
 # ---------------------------------------------------------------------------
-
-
-def _qr_orthonormalize(X: Array) -> Array:
-    r"""Phase-stabilized reduced QR orthonormalization supporting leading batch axes `(..., N, K)`."""
-    if X.shape[-1] == 0:
-        return X
-    Q, R = jnp.linalg.qr(X, mode="reduced")
-    d = jnp.linalg.diagonal(R)
-    mag = jnp.abs(d)
-    safe_mag = jnp.where(mag > 0, mag, jnp.ones_like(mag))
-    phase = jnp.where(mag > 0, d / safe_mag, jnp.ones_like(d))
-    return Q * phase[..., None, :]
 
 
 def _retract_hfb_uv(U: Array, V: Array) -> tuple[Array, Array]:
@@ -88,6 +77,44 @@ def _stack_branches(branches: Sequence[Any]) -> Any:
         raise ValueError("Cannot stack an empty sequence of branches.")
     normed = [_normalize_boson_ket(b) if isinstance(b, BosonKet) else b for b in items]
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *normed)
+
+
+def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None):
+    r"""Evaluate batch-capable `fn(a_batch, b_batch)` over all $M \times M$ pairs without wrapping `lax.cond` in `vmap`."""
+    leaves = jax.tree.leaves(branches)
+    if not leaves:
+        raise ValueError("branches PyTree has no array leaves.")
+    m = int(leaves[0].shape[0])
+    idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
+    ia, ib = idx_a.ravel(), idx_b.ravel()
+    total = m * m
+    if chunk_size is None or int(chunk_size) >= total:
+        a_all = jax.tree.map(lambda x: x[ia], branches)
+        b_all = jax.tree.map(lambda x: x[ib], branches)
+        out = fn(a_all, b_all)
+        return jax.tree.map(lambda arr: arr.reshape((m, m, *arr.shape[1:])), out)
+    cs = int(chunk_size)
+    if cs < 1:
+        raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
+    n_chunks = (total + cs - 1) // cs
+    pad = n_chunks * cs - total
+    if pad:
+        z = jnp.zeros((pad,), dtype=ia.dtype)
+        ia = jnp.concatenate((ia, z))
+        ib = jnp.concatenate((ib, z))
+    ia_c = ia.reshape((n_chunks, cs))
+    ib_c = ib.reshape((n_chunks, cs))
+
+    def _step(_, pair_idx):
+        a_c = jax.tree.map(lambda x: x[pair_idx[0]], branches)
+        b_c = jax.tree.map(lambda x: x[pair_idx[1]], branches)
+        return None, fn(a_c, b_c)
+
+    _, chunks = jax.lax.scan(_step, None, (ia_c, ib_c))
+    return jax.tree.map(
+        lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total].reshape((m, m, *arr.shape[2:])),
+        chunks,
+    )
 
 
 def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None):
@@ -224,22 +251,11 @@ def _fast_squeezed_overlap(
     r"""Exact position-gauge overlap $\langle a | b \rangle$ directly from `(P = X^{-1}, log|X|, K)`."""
     qa, pa_m = jnp.split(da, 2, axis=-1)
     qb, pb_m = jnp.split(db, 2, axis=-1)
-    A = Pa - 1j * Ka
-    B = Pb - 1j * Kb
-    M = 0.5 * (A.conj() + B)
-    M = 0.5 * (M + M.mT)
-    d = qb - qa
-    u = 0.25 * jnp.matvec(B - A.conj(), d) + 0.5j * (pb_m - pa_m)
-    shift = jnp.linalg.solve(M, u[..., None])[..., 0]
-    angle = pb - pa + (jnp.sum(qa * (pb_m - pa_m), axis=-1) - jnp.sum(pa_m * d, axis=-1)) / 4.0
-    log_amp = (
-        1j * angle
-        - 0.25 * (log_Xa + log_Xb)
-        - 0.5 * overlap.continuous_logdet(M)
-        - 0.125 * jnp.sum(d * jnp.matvec(M, d), axis=-1)
-        + 0.5 * jnp.sum(u * shift, axis=-1)
+    return jnp.exp(
+        overlap._log_amplitude_from_widths(
+            qa, pa_m, Pa - 1j * Ka, log_Xa, qb, pb_m, Pb - 1j * Kb, log_Xb, pa, pb
+        )
     )
-    return jnp.exp(log_amp)
 
 
 def _is_boson_branches(branches: Any) -> bool:
@@ -804,13 +820,13 @@ class GaussianSum(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_map(branch_overlap, self.branches, chunk_size=chunk_size)
+        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size)
         return 0.5 * (S + S.conj().mT)
 
     def row_overlap(self, new_branch: Any) -> Array:
         r"""Return the `(M,)` overlap vector $\langle a | b_{\mathrm{new}} \rangle$ in $O(M)$ evaluations."""
         nb = _normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
-        return jax.vmap(lambda a: branch_overlap(a, nb))(self.branches)
+        return branch_overlap(self.branches, jax.tree.map(lambda x: jnp.asarray(x)[None, ...], nb))
 
     def norm_squared(self, chunk_size: int | None = None) -> Array:
         r"""Return squared norm $\langle \Psi | \Psi \rangle = \operatorname{Re}(c^\dagger S c)$."""
@@ -987,7 +1003,7 @@ class GaussianMixture(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_map(branch_overlap, self.branches, chunk_size=chunk_size)
+        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size)
         return 0.5 * (S + S.conj().mT)
 
     def entropy(self, chunk_size: int | None = None) -> Array:
@@ -1064,7 +1080,8 @@ class SymmetryProjectedState(_EnergyState):
     def overlaps(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(Q,)` overlap vector $s_q = \langle \psi | \hat{U}(g_q) | \psi \rangle$."""
         if chunk_size is None:
-            return jax.vmap(lambda img: branch_overlap(self.reference, img))(self.transformed)
+            ref_b = jax.tree.map(lambda x: jnp.asarray(x)[None, ...], self.reference)
+            return branch_overlap(ref_b, self.transformed)
         cs = int(chunk_size)
         if cs < 1:
             raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")

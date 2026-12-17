@@ -20,6 +20,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..group.su2 import su2_to_so3
 from .tangent import masked_symmetric_solve, masked_symplectic_solve
 
 _ZERO_TOL = 1e-13
@@ -37,18 +38,6 @@ def _interleave_2x2(m00: Array, m01: Array, m10: Array, m11: Array) -> Array:
 def _interleave_1d(a: Array, b: Array) -> Array:
     r"""Interleave two `(N,)` vectors into `(2*N,)` with `out[0::2] = a`, `out[1::2] = b` without scatter."""
     return jnp.stack([a, b], axis=-1).reshape(-1)
-
-
-def su2_to_so3(w: Array) -> Array:
-    r"""Return $R \in \mathrm{SO}(3)$ of shape `(..., 3, 3)` satisfying $w^{\dagger} \sigma_a w = \sum_b R_{ab} \sigma_b$."""
-    cdtype = jnp.result_type(w, 1j)
-    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=cdtype)
-    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=cdtype)
-    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=cdtype)
-    paulis = jnp.stack([sx, sy, sz], axis=0)
-    wh = jnp.swapaxes(w.conj(), -1, -2)
-    rot = jnp.einsum("...ij,ajk,...kl->...ail", wh, paulis, w)
-    return 0.5 * jnp.einsum("...aij,bji->...ab", rot, paulis).real
 
 
 def exp_su2(omega: Array) -> Array:

@@ -18,7 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
-from .bosons import _apply_sigma
+from .bosons import _apply_sigma, _blocked_indices
 from .overlap import continuous_logdet
 from .wick import boson_moment
 
@@ -39,9 +39,8 @@ def _slice_boson_state(
     active: Array | tuple[int, ...] | list[int],
 ):
     """Exact Gaussian marginalization onto active bosonic mode indices."""
-    N = Gamma_b.shape[-1] // 2
     idx_m = jnp.asarray(active, dtype=jnp.int32)
-    idx_2 = jnp.concatenate([idx_m, idx_m + N])
+    idx_2 = _blocked_indices(Gamma_b.shape[-1] // 2, idx_m)
     Delta_s = Delta_R[..., idx_2]
     Gamma_s = Gamma_b[..., idx_2, :][..., :, idx_2]
     beta_s = beta[..., idx_m]
@@ -187,7 +186,7 @@ def boson_parity_moments(
     if subset is None:
         subset = tuple(range(N))
     idx_m = jnp.asarray(subset, dtype=jnp.int32)
-    idx_2 = jnp.concatenate([idx_m, idx_m + N])
+    idx_2 = _blocked_indices(N, idx_m)
     # Exact marginalization onto S if rows is None (or supported only on S):
     # Check directly: if rows is None, only the S-marginal enters!
     if rows is None:

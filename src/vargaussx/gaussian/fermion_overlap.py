@@ -9,6 +9,9 @@ cross matrices are not guaranteed.
 import jax.numpy as jnp
 from jax import Array
 
+from ..geometry.tangent import qr_orthonormalize
+from .pfaffian import _fermix_slogpf
+
 
 def slater_overlap(X: Array, Y: Array) -> Array:
     r"""Return $\langle X | Y \rangle$ for ordered orbital columns of shape `(..., modes, occupied)`.
@@ -31,9 +34,7 @@ def _pair_frame(F: Array) -> Array:
     # so the identity minor (vacuum amplitude) stays positive.
     n = F.shape[-1]
     eye = jnp.broadcast_to(jnp.eye(n, dtype=F.dtype), (*F.shape[:-2], n, n))
-    Q, R = jnp.linalg.qr(jnp.concatenate((F, eye), axis=-2))
-    d = jnp.linalg.diagonal(R)
-    return Q * (d / jnp.abs(d))[..., None, :]
+    return qr_orthonormalize(jnp.concatenate((F, eye), axis=-2))
 
 
 def bipartite_thouless_overlap(F: Array, G: Array) -> Array:
@@ -81,19 +82,11 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
     # Mirror one triangle so even roundoff in the other cannot break skewness.
     F, G = jnp.triu(F.astype(dtype), 1), jnp.triu(G.astype(dtype), 1)
     F, G = F - F.mT, G - G.mT
-    try:
-        from fermix import slogpf
-    except ImportError as exc:
-        raise ImportError(
-            "thouless_slog_overlap requires Fermix; install with "
-            "`pip install 'VarGaussX[pfaffian]'`."
-        ) from exc
-
     # Normalize each input batch before broadcasting across its partner.
     log_norm = _log_norm(F) + _log_norm(G)
     F, G, eye = jnp.broadcast_arrays(F, G, jnp.eye(n, dtype=dtype))
     matrix = jnp.block([[G, -eye], [eye, -F.conj()]])
-    phase, logabs = slogpf(matrix, skew_symmetrize=False)
+    phase, logabs = _fermix_slogpf(matrix, skew_symmetrize=False)
     return (-1) ** (n * (n + 1) // 2) * phase, logabs - log_norm
 
 

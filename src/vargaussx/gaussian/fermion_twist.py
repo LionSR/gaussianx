@@ -16,140 +16,38 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .bosons import _blocked_indices
 from .fermions import majorana_covariance
-from .pfaffian import _adj_from_congruence, _d2G_T0, _dG_T0, pf, pf_and_adjugate
-
-
-def _svd_block_congruence(K: Array) -> tuple[Array, Array, Array]:
-    r"""For $2m \times 2m$ block-off-diagonal skew $A = \begin{pmatrix} 0 & K \\ -K^{\mathsf{T}} & 0 \end{pmatrix}$, return `(t, L, inv_det_L)`."""
-    m = K.shape[-1]
-    U, s, Vh = jnp.linalg.svd(K, full_matrices=False)
-    n = 2 * m
-    L = jnp.zeros((n, n), dtype=K.dtype)
-    L = L.at[0::2, :m].set(U.conj().T)
-    L = L.at[1::2, m:].set(jnp.conj(Vh))
-    perm_sign = -1.0 if ((m * (m - 1)) // 2) % 2 else 1.0
-    inv_det_L = perm_sign * jnp.linalg.det(U @ Vh)
-    return s.astype(K.dtype), L, inv_det_L
-
-
-def _block_skew_parts(A: Array) -> tuple[Array, Array]:
-    m = A.shape[-1] // 2
-    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
-    return _adj_from_congruence(t, L, inv_det_L)
-
-
-@jax.custom_jvp
-def _block_skew_d1(
-    _A: Array, t: Array, L: Array, inv_det_L: Array, G: Array, dA: Array
-) -> tuple[Array, Array]:
-    F = L @ dA @ L.T
-    dG = inv_det_L * (L.T @ _dG_T0(t, F) @ L)
-    return 0.5 * jnp.sum(G.mT * dA), dG
-
-
-@_block_skew_d1.defjvp
-def _block_skew_d1_jvp(primals, tangents):
-    A, _t, _L, _inv_det_L, _G, dA1 = primals
-    dA2, _, _, _, _, ddA1 = tangents
-    m = A.shape[-1] // 2
-    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
-    F1, F2, Fd = L @ dA1 @ L.T, L @ dA2 @ L.T, L @ ddA1 @ L.T
-    dG1 = inv_det_L * (L.T @ _dG_T0(t, F1) @ L)
-    dG2 = inv_det_L * (L.T @ _dG_T0(t, F2) @ L)
-    _, G = _adj_from_congruence(t, L, inv_det_L)
-    dval1 = 0.5 * jnp.sum(G.mT * dA1)
-    ddval = 0.5 * jnp.sum(dG2.mT * dA1) + 0.5 * jnp.sum(G.mT * ddA1)
-    ddG = inv_det_L * (L.T @ (_d2G_T0(t, F1, F2) + _dG_T0(t, Fd)) @ L)
-    return (dval1, dG1), (ddval, ddG)
-
-
-def _block_skew_jvp_pair(A: Array, dA: Array):
-    m = A.shape[-1] // 2
-    t, L, inv_det_L = _svd_block_congruence(A[:m, m:])
-    val, G = _adj_from_congruence(t, L, inv_det_L)
-    return (val, G), _block_skew_d1(A, t, L, inv_det_L, G, dA)
-
-
-@jax.custom_jvp
-def _block_svd_pf_and_adj(A: Array) -> tuple[Array, Array]:
-    return _block_skew_parts(A)
-
-
-@_block_svd_pf_and_adj.defjvp
-def _block_svd_pf_and_adj_jvp(primals, tangents):
-    (A,), (dA,) = primals, tangents
-    return _block_skew_jvp_pair(A, dA)
-
-
-def _block_lu_check(A: Array) -> tuple[Array, Array, Array, Array]:
-    r"""Factor the $m \times m$ off-diagonal block $K = A_{:m, m:}$ via LU with conditioning guard."""
-    m = A.shape[-1] // 2
-    K = A[:m, m:]
-    lu, piv = jax.scipy.linalg.lu_factor(K)
-    diag_u = jnp.diag(lu)
-    abs_u = jnp.abs(diag_u)
-    one_r = jnp.ones((), dtype=abs_u.dtype)
-    safe_abs = jnp.where(abs_u > 0, abs_u, one_r)
-    n_swaps = jnp.sum(piv != jnp.arange(m, dtype=piv.dtype))
-    piv_sign = jnp.where(n_swaps % 2 == 0, one_r, -one_r)
-    phase = jnp.prod(diag_u / safe_abs)
-    log_abs = jnp.sum(jnp.log(safe_abs))
-    det_K = (piv_sign * phase * jnp.exp(log_abs)).astype(K.dtype)
-    max_u = jnp.max(abs_u)
-    min_u = jnp.min(abs_u)
-    min_det = 1.0e-250 if abs_u.dtype == jnp.float64 else 1.0e-30
-    lu_ok = (
-        (max_u > 0)
-        & (min_u > 1.0e-5 * max_u)
-        & jnp.all(jnp.isfinite(diag_u))
-        & jnp.isfinite(det_K)
-        & (jnp.abs(det_K) > min_det)
-    )
-    return lu, piv, det_K, lu_ok
-
-
-@jax.custom_jvp
-def _block_lu_pf_and_inv(
-    _A: Array, lu: Array, piv: Array, det_K: Array
-) -> tuple[Array, Array]:
-    r"""Return $(\operatorname{Pf}(A), A^{-1})$ for block-off-diagonal $A$ from prefactored LU of $K$."""
-    m = lu.shape[-1]
-    perm_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=lu.real.dtype)
-    val = (perm_sign * det_K).astype(lu.dtype)
-    M = jax.scipy.linalg.lu_solve((lu, piv), jnp.eye(m, dtype=lu.dtype))
-    z = jnp.zeros((m, m), dtype=lu.dtype)
-    A_inv = jnp.block([[z, -M.T], [M, z]])
-    return val, A_inv
-
-
-@_block_lu_pf_and_inv.defjvp
-def _block_lu_pf_and_inv_jvp(primals, tangents):
-    A, lu, piv, det_K = primals
-    dA, _, _, _ = tangents
-    val, A_inv = _block_lu_pf_and_inv(A, lu, piv, det_K)
-    dval = 0.5 * val * jnp.sum(A_inv.mT * dA)
-    dA_inv = -(A_inv @ dA @ A_inv)
-    return (val, A_inv), (dval, dA_inv)
+from .pfaffian import (
+    _batched_parts_congruence,
+    _fermix_det,
+    _is_well_cond,
+    _pf_inv_from_precomp,
+    pf,
+    pf_and_adjugate,
+)
 
 
 def _block_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\operatorname{Pf}(A), G(A))$ for block-off-diagonal $A$: $m\times m$ LU fast path with SVD fallback."""
+    r"""Exact $(\operatorname{Pf}(A), G(A))$ for block-off-diagonal $A$: $m\times m$ `fermix.det` fast path with congruence fallback."""
     m = A.shape[-1] // 2
-    lu, piv, det_K, lu_ok = jax.lax.stop_gradient(_block_lu_check(A))
-    lu_safe = jnp.where(lu_ok, lu, jnp.eye(m, dtype=lu.dtype))
-    piv_safe = jnp.where(lu_ok, piv, jnp.arange(m, dtype=piv.dtype))
-    det_safe = jnp.where(lu_ok, det_K, jnp.ones((), dtype=det_K.dtype))
+    K = A[:m, m:]
+    det_K, K_inv = jax.lax.stop_gradient(_fermix_det(K, return_inv=True))
+    ok = jax.lax.stop_gradient(_is_well_cond(K, det_K, K_inv))
 
-    def _lu_branch(args):
-        a, lu_, piv_, det_ = args
-        val, A_inv = _block_lu_pf_and_inv(a, lu_, piv_, det_)
+    def _fast(args):
+        a, dk, ki = args
+        perm_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=a.real.dtype)
+        val0 = jnp.where(ok, (perm_sign * dk).astype(a.dtype), jnp.zeros((), dtype=a.dtype))
+        ki_s = jnp.where(ok, ki, jnp.zeros_like(ki))
+        z = jnp.zeros((m, m), dtype=a.dtype)
+        A_inv0 = jnp.block([[z, -ki_s.T], [ki_s, z]])
+        val, A_inv = _pf_inv_from_precomp(a, val0, A_inv0)
         return val, val * A_inv
 
-    def _svd_branch(args):
-        return _block_svd_pf_and_adj(args[0])
-
-    return jax.lax.cond(lu_ok, _lu_branch, _svd_branch, (A, lu_safe, piv_safe, det_safe))
+    return jax.lax.cond(
+        ok, _fast, lambda args: _batched_parts_congruence(args[0]), (A, det_K, K_inv)
+    )
 
 
 def _is_block_offdiag(A: Array) -> Array:
@@ -160,7 +58,7 @@ def _is_block_offdiag(A: Array) -> Array:
 
 
 def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\operatorname{Pf}(A), G(A))$ using $m \times m$ LU (SVD fallback when singular) if block-off-diagonal, else `pf_and_adjugate`."""
+    r"""Exact $(\operatorname{Pf}(A), G(A))$ using $m \times m$ `fermix.det` if block-off-diagonal, else `pf_and_adjugate`."""
     n = A.shape[-1]
     if n == 0 or n % 2 != 0:
         return pf_and_adjugate(A)
@@ -220,9 +118,8 @@ def _slice_fermion_majorana(
     rows: Array | None,
     active: Array | tuple[int, ...] | list[int],
 ):
-    N = Gamma_m.shape[-1] // 2
     idx_m = jnp.asarray(active, dtype=jnp.int32)
-    idx_2 = jnp.concatenate([idx_m, idx_m + N])
+    idx_2 = _blocked_indices(Gamma_m.shape[-1] // 2, idx_m)
     Gm_s = Gamma_m[..., idx_2, :][..., :, idx_2]
     alpha_s = alpha[..., idx_m]
     rows_s = None if rows is None else rows[..., idx_2]
@@ -304,12 +201,8 @@ def fermion_twisted_2pt(
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
-        N = Gamma_m.shape[-1] // 2
-        idx_m = jnp.asarray(active, dtype=jnp.int32)
-        idx_2 = jnp.concatenate([idx_m, idx_m + N])
-        Gamma_m = Gamma_m[idx_2][:, idx_2]
-        alpha = alpha[idx_m]
-        rows_left = rows_left[..., idx_2]
+        idx_2 = _blocked_indices(Gamma_m.shape[-1] // 2, active)
+        Gamma_m, alpha, rows_left = _slice_fermion_majorana(Gamma_m, alpha, rows_left, active)
         rows_right = rows_right[..., idx_2]
 
     N = Gamma_m.shape[-1] // 2
