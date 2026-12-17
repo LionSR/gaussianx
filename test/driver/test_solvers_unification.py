@@ -32,7 +32,7 @@ from numpy.testing import assert_allclose
 import gaussianx as ng
 from gaussianx import driver, dynamics, geometry, minimizers, operator, solvers, vqs
 from gaussianx.driver import _loops
-from gaussianx.gaussian import bosons, fermions
+from gaussianx.gaussian import bosons, canonical, fermions
 from gaussianx.geometry.manifolds import (
     EuclideanManifold,
     GrassmannManifold,
@@ -652,3 +652,213 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         p_fit, steps_ls, res_ls = fit_exp(ys)
         assert_allclose(p_fit, true_p, atol=1e-9)
         assert int(steps_ls) > 0 and float(res_ls) < 1e-9
+
+
+# ---------------------------------------------------------------------------
+# 8. Wave 2B: SpinSlater & CanonicalSpinSlater Manifold Protocols & Drivers
+# ---------------------------------------------------------------------------
+
+
+def test_spin_slater_manifold_protocol_and_hubbard_ground_state():
+    """SpinSlater Manifold protocol preserves orthonormal frames and converges on Hubbard with BB/RCG/LBFGS/GroundState."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(101)
+        N = 4
+        h_raw = rng.normal(size=(N, N))
+        h_real = jnp.asarray(0.5 * (h_raw + h_raw.T))
+        h_c_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        h_cplx = jnp.asarray(0.5 * (h_c_raw + h_c_raw.conj().T))
+
+        # Protocol checks on both real and complex frames (including directional derivative & transport).
+        for h_mat, key_seed in ((h_real, 11), (h_cplx, 12)):
+            H = operator.Hubbard(h_mat, 2.5)
+            _, U = jnp.linalg.eigh(h_mat)
+            base = vqs.SpinSlater(down=U[:, :2], up=U[:, :1])
+            st = base.perturb(jax.random.PRNGKey(key_seed), scale=0.35)
+            st_u = base.perturb(jax.random.PRNGKey(key_seed + 100), scale=0.35, unitary=True)
+            for cand in (st, st_u):
+                assert_allclose(cand.down.conj().T @ cand.down, jnp.eye(2), atol=1e-13)
+                assert_allclose(cand.up.conj().T @ cand.up, jnp.eye(1), atol=1e-13)
+
+            g_euc = jax.grad(H.energy)(st)
+            g_r = st.riemannian_grad(g_euc)
+            assert_allclose(st.down.conj().T @ g_r.down, jnp.zeros((2, 2)), atol=1e-13)
+            assert_allclose(st.up.conj().T @ g_r.up, jnp.zeros((1, 1)), atol=1e-13)
+
+            _, jvp_val = jax.jvp(H.energy, (st,), (g_r,))
+            assert_allclose(st.tangent_inner(g_r, g_r), jvp_val, atol=1e-12)
+
+            v_desc = st.project_tangent(g_euc, real_time=False)
+            assert_allclose(v_desc.down, st.imaginary_time_rhs(H).down, atol=1e-14)
+            assert_allclose(v_desc.up, st.imaginary_time_rhs(H).up, atol=1e-14)
+
+            if jnp.iscomplexobj(st.down):
+                v_rt = st.project_tangent(g_euc, real_time=True)
+                assert_allclose(v_rt.down, st.real_time_rhs(H).down, atol=1e-14)
+                assert_allclose(v_rt.up, st.real_time_rhs(H).up, atol=1e-14)
+
+            st_next = st.retract_step(jax.tree.map(lambda a: -a, g_r), 0.15)
+            assert_allclose(st_next.down.conj().T @ st_next.down, jnp.eye(2), atol=1e-13)
+            assert_allclose(st_next.up.conj().T @ st_next.up, jnp.eye(1), atol=1e-13)
+
+            g_tr = st.transport(g_r, st_next)
+            assert_allclose(st_next.down.conj().T @ g_tr.down, jnp.zeros((2, 2)), atol=1e-13)
+            assert_allclose(st_next.up.conj().T @ g_tr.up, jnp.zeros((1, 1)), atol=1e-13)
+
+        # Empty opposite spin block edge case stays clean across all protocol methods.
+        empty_sl = vqs.SpinSlater(down=jnp.eye(N)[:, :2], up=jnp.empty((N, 0)))
+        empty_p = empty_sl.perturb(jax.random.PRNGKey(13), scale=0.2, unitary=True)
+        assert empty_p.up.shape == (N, 0)
+        assert_allclose(empty_p.down.T @ empty_p.down, jnp.eye(2), atol=1e-13)
+
+        # Convergence on a 4-site Hubbard model via BB, RCG, LBFGS, and driver.GroundState.
+        H_hub = operator.Hubbard(h_real, 2.5)
+        _, U_r = jnp.linalg.eigh(h_real)
+        sl0 = vqs.SpinSlater(down=U_r[:, :2], up=U_r[:, :2]).perturb(
+            jax.random.PRNGKey(21), scale=0.4
+        )
+        E_init = float(sl0.expect(H_hub))
+
+        res_bb = minimizers.minimize(
+            H_hub, sl0, solver=minimizers.RiemannianBB(tol=1e-9, max_steps=400)
+        )
+        res_rcg = minimizers.minimize(
+            H_hub, sl0, solver=minimizers.RiemannianCG(gtol=1e-9, max_steps=400)
+        )
+        res_lbfgs = minimizers.minimize(
+            H_hub, sl0, solver=minimizers.LBFGS(gtol=1e-9, max_steps=400)
+        )
+        gs_bb = driver.GroundState(
+            H_hub, sl0, solver=minimizers.RiemannianBB(tol=1e-9, max_steps=400)
+        ).solve(tol=1e-9, max_steps=400)
+
+        for res in (res_bb, res_rcg, res_lbfgs):
+            assert bool(res.converged), f"SpinSlater solver failed: res={res.residual}"
+            assert float(res.objective) < E_init - 0.1
+            assert_allclose(res.objective, res_bb.objective, atol=1e-8)
+            assert_allclose(res.value.down.T @ res.value.down, jnp.eye(2), atol=1e-12)
+            assert_allclose(res.value.up.T @ res.value.up, jnp.eye(2), atol=1e-12)
+
+        assert_allclose(gs_bb.state.expect(H_hub), res_bb.objective, atol=1e-10)
+        assert_allclose(gs_bb.state.down.T @ gs_bb.state.down, jnp.eye(2), atol=1e-12)
+        assert_allclose(gs_bb.state.up.T @ gs_bb.state.up, jnp.eye(2), atol=1e-12)
+        assert float(H_hub.variance_components(gs_bb.state).singles) < 1e-14
+
+
+def test_canonical_spin_slater_manifold_protocol_and_hubbard_free_energy():
+    """CanonicalSpinSlater Manifold protocol preserves U(N) frames & centered costs and converges on finite-T Hubbard."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(202)
+        N = 4
+        T = 0.8
+        beta = 1.0 / T
+        h_raw = rng.normal(size=(N, N))
+        h_real = jnp.asarray(0.5 * (h_raw + h_raw.T))
+        h_c_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        h_cplx = jnp.asarray(0.5 * (h_c_raw + h_c_raw.conj().T))
+
+        # 1. Product-manifold U(N)^2 x (R_0^N)^2 protocol checks on real & complex frames.
+        for h_mat, key_seed in ((h_real, 31), (h_cplx, 32)):
+            H = operator.Hubbard(h_mat, 2.0)
+            base = vqs.CanonicalSpinSlater.thermal_fermi_sea(h_mat, n_dn=2, n_up=1, beta=0.4)
+            st = base.perturb(jax.random.PRNGKey(key_seed), scale=0.45)
+            st_u = base.perturb(jax.random.PRNGKey(key_seed + 100), scale=0.45, unitary=True)
+            for cand in (st, st_u):
+                assert_allclose(cand.V_dn.conj().T @ cand.V_dn, jnp.eye(N), atol=1e-13)
+                assert_allclose(cand.V_up.conj().T @ cand.V_up, jnp.eye(N), atol=1e-13)
+                assert abs(float(jnp.mean(cand.x_dn))) < 1e-14
+                assert abs(float(jnp.mean(cand.x_up))) < 1e-14
+
+            def free_e(s):
+                return s.free_energy(H, T)
+
+            g_euc = jax.grad(free_e)(st)
+            g_r = st.riemannian_grad(g_euc)
+            for V, gV in ((st.V_dn, g_r.V_dn), (st.V_up, g_r.V_up)):
+                vh_g = V.conj().T @ gV
+                assert_allclose(vh_g + vh_g.conj().T, jnp.zeros((N, N)), atol=1e-13)
+            assert abs(float(jnp.mean(g_r.x_dn))) < 1e-14
+            assert abs(float(jnp.mean(g_r.x_up))) < 1e-14
+
+            _, jvp_val = jax.jvp(free_e, (st,), (g_r,))
+            assert_allclose(st.tangent_inner(g_r, g_r), jvp_val, atol=1e-12)
+
+            v_desc = st.project_tangent(g_euc, real_time=False)
+            assert_allclose(v_desc.V_dn, -g_r.V_dn, atol=1e-14)
+            assert_allclose(v_desc.x_dn, -g_r.x_dn, atol=1e-14)
+            with pytest.raises(NotImplementedError):
+                st.project_tangent(g_euc, real_time=True)
+
+            st_next = st.retract_step(v_desc, 0.15)
+            assert_allclose(st_next.V_dn.conj().T @ st_next.V_dn, jnp.eye(N), atol=1e-13)
+            assert_allclose(st_next.V_up.conj().T @ st_next.V_up, jnp.eye(N), atol=1e-13)
+            assert abs(float(jnp.mean(st_next.x_dn))) < 1e-14
+            assert abs(float(jnp.mean(st_next.x_up))) < 1e-14
+
+            g_tr = st.transport(g_r, st_next)
+            for V, tV in ((st_next.V_dn, g_tr.V_dn), (st_next.V_up, g_tr.V_up)):
+                vh_t = V.conj().T @ tV
+                assert_allclose(vh_t + vh_t.conj().T, jnp.zeros((N, N)), atol=1e-13)
+            assert abs(float(jnp.mean(g_tr.x_dn))) < 1e-14
+            assert abs(float(jnp.mean(g_tr.x_up))) < 1e-14
+
+        # 2. Exact non-interacting canonical free-energy benchmark (U = 0) across BB, RCG, LBFGS, and driver.FreeEnergy.
+        H0 = operator.Hubbard(h_real, 0.0)
+        eps = jnp.linalg.eigvalsh(h_real)
+        F_exact = float(
+            -T
+            * (
+                canonical.canonical_log_partition(beta * eps, 2)
+                + canonical.canonical_log_partition(beta * eps, 1)
+            )
+        )
+        cs0 = vqs.CanonicalSpinSlater.thermal_fermi_sea(h_real, n_dn=2, n_up=1, beta=0.3).perturb(
+            jax.random.PRNGKey(41), scale=0.5
+        )
+        assert float(cs0.free_energy(H0, T)) > F_exact + 0.1
+
+        for solver in (
+            minimizers.RiemannianBB(tol=1e-8, max_steps=600),
+            minimizers.RiemannianCG(gtol=1e-8, max_steps=600),
+            minimizers.LBFGS(gtol=1e-8, max_steps=600),
+        ):
+            res = minimizers.minimize(H0, cs0, solver=solver, T=T)
+            assert bool(res.converged), f"{type(solver).__name__} residual={res.residual}"
+            assert_allclose(res.objective, F_exact, atol=1e-9)
+            assert_allclose(res.value.V_dn.T @ res.value.V_dn, jnp.eye(N), atol=1e-12)
+            assert_allclose(res.value.V_up.T @ res.value.V_up, jnp.eye(N), atol=1e-12)
+            assert abs(float(jnp.mean(res.value.x_dn))) < 1e-13
+            assert abs(float(jnp.mean(res.value.x_up))) < 1e-13
+
+        fe0 = driver.FreeEnergy(
+            H0, cs0, T=T, solver=minimizers.RiemannianBB(tol=1e-8, max_steps=600)
+        ).solve(tol=1e-8, max_steps=600)
+        assert_allclose(fe0.state.free_energy(H0, T), F_exact, atol=1e-9)
+        assert_allclose(fe0.state.V_dn.T @ fe0.state.V_dn, jnp.eye(N), atol=1e-12)
+        assert_allclose(fe0.state.V_up.T @ fe0.state.V_up, jnp.eye(N), atol=1e-12)
+
+        # 3. Interacting finite-T Hubbard free energy (U = 2.5, complex hopping) via driver.FreeEnergy & RCG.
+        H_int = operator.Hubbard(h_cplx, 2.5)
+        cs_c0 = vqs.CanonicalSpinSlater.thermal_fermi_sea(
+            h_cplx, n_dn=2, n_up=1, beta=0.3
+        ).perturb(jax.random.PRNGKey(42), scale=0.5, unitary=True)
+        F_init = float(cs_c0.free_energy(H_int, T))
+
+        fe_bb = driver.FreeEnergy(
+            H_int, cs_c0, T=T, solver=minimizers.RiemannianBB(tol=1e-8, max_steps=600)
+        ).solve(tol=1e-8, max_steps=600)
+        res_rcg = minimizers.minimize(
+            H_int, cs_c0, solver=minimizers.RiemannianCG(gtol=1e-8, max_steps=600), T=T
+        )
+        assert bool(res_rcg.converged)
+        F_bb = float(fe_bb.state.free_energy(H_int, T))
+        assert F_bb < F_init - 0.1
+        assert_allclose(F_bb, res_rcg.objective, atol=1e-8)
+        assert_allclose(fe_bb.state.V_dn.conj().T @ fe_bb.state.V_dn, jnp.eye(N), atol=1e-12)
+        assert_allclose(fe_bb.state.V_up.conj().T @ fe_bb.state.V_up, jnp.eye(N), atol=1e-12)
+
+        # Incompatible bosonic Hamiltonian still raises TypeError.
+        with pytest.raises(TypeError):
+            driver.FreeEnergy(
+                operator.Harmonic(jnp.eye(2)), cs0, T=T, solver="riemannian_bb"
+            )

@@ -244,8 +244,23 @@ class AndersonHolsteinState(_EnergyState):
         return AndersonHolsteinState(
             Delta_R=self.Delta_R,
             Gamma_b=bosons.retract_pure_covariance(self.Gamma_b),
-            Gamma_f=minimizers.project_pure_fermion(FermionGaussian(self.Gamma_f)).Gamma_f,
+            Gamma_f=fermions.project_pure(self.Gamma_f),
             lam=self.lam,
+        )
+
+    def retract_step(
+        self, tangent: AndersonHolsteinState, step: float | Array
+    ) -> AndersonHolsteinState:
+        r"""Exact manifold-preserving retraction step along `tangent` by step size `step`."""
+        return AndersonHolsteinState(
+            Delta_R=(self.Delta_R + step * tangent.Delta_R).astype(self.Delta_R.dtype),
+            Gamma_b=bosons.symplectic_geodesic_retract(
+                self.Gamma_b, tangent.Gamma_b, step
+            ).astype(self.Gamma_b.dtype),
+            Gamma_f=fermions.paired_cayley_retract(
+                self.Gamma_f, tangent.Gamma_f, step
+            ).astype(self.Gamma_f.dtype),
+            lam=(self.lam + step * tangent.lam).astype(self.lam.dtype),
         )
 
     def evolution_state(self, H: AndersonHolsteinHamiltonian, *, real_time: bool) -> AndersonHolsteinState:
@@ -1017,18 +1032,6 @@ def anderson_holstein_empty_seed(
 # ---------------------------------------------------------------------------
 
 
-def _state_retract_step(
-    state: AndersonHolsteinState, tangent: AndersonHolsteinState, alpha: Array
-) -> AndersonHolsteinState:
-    r"""Exact manifold-preserving retraction step along `tangent` by step size $\alpha$."""
-    return AndersonHolsteinState(
-        Delta_R=state.Delta_R + alpha * tangent.Delta_R,
-        Gamma_b=minimizers.symplectic_boson_retract(state.Gamma_b, tangent.Gamma_b, alpha),
-        Gamma_f=minimizers.fermion_paired_cayley_retract(state.Gamma_f, tangent.Gamma_f, alpha),
-        lam=state.lam + alpha * tangent.lam,
-    )
-
-
 @jax.jit
 def _run_riemannian_bb(
     H: AndersonHolsteinHamiltonian,
@@ -1041,15 +1044,12 @@ def _run_riemannian_bb(
 
     def _tangent_and_slope(st: AndersonHolsteinState) -> tuple[AndersonHolsteinState, Array]:
         v = st.imaginary_time_rhs(H)
-        v_norm2 = sum(
-            jnp.real(jnp.sum(leaf.conj() * leaf)) for leaf in jax.tree.leaves(v)
-        )
-        return v, -v_norm2
+        return v, -st.tangent_inner(v, v)
 
     sol = minimizers.riemannian_bb(
         H._effective_energy,
         _tangent_and_slope,
-        _state_retract_step,
+        AndersonHolsteinState.retract_step,
         state0,
         tol=tol,
         max_steps=max_steps,
@@ -1273,14 +1273,12 @@ def evolve_anderson_holstein(
     retract_every : int, optional
         Optional manifold re-projection period in macro-steps (`0` disables).
     integrator : str, optional
-        `"rk4"` or `"gl4"` (both autonomous and driven), or `"midpoint"` (autonomous `H0`).
+        `"rk4"`, `"midpoint"`, or `"gl4"` (both autonomous and driven).
     """
     if stride < 1 or n_steps < 0 or (n_steps % stride) != 0:
         raise ValueError("n_steps must be a nonnegative multiple of positive stride.")
     if bias_mode not in ("right", "symmetric"):
         raise ValueError(f"Unknown bias_mode {bias_mode!r}; expected 'right' or 'symmetric'.")
-    if V_bias_fn is not None and integrator not in ("rk4", "gl4"):
-        raise ValueError("Time-dependent V_bias_fn requires integrator='rk4' or 'gl4'.")
     if integrator not in ("rk4", "midpoint", "gl4"):
         raise ValueError(f"Unknown integrator {integrator!r}; expected 'rk4', 'midpoint', or 'gl4'.")
 
