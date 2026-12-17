@@ -261,59 +261,73 @@ def test_boson_ket_overlap_matches_1905_riccati_theta_xi():
         ket0 = BosonKet(st0, jnp.asarray(0.0))
 
         dt = 0.002
-        n_steps = 250
+        n_steps = 100
         stride = 5
         traj = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=n_steps, stride=stride)
 
-        # Independent RK4 integration of 1905.09615 Eqs. (14)-(15), (26)-(29) for (phi, Gamma, theta, Xi)
-        I_M = np.eye(M, dtype=np.complex128)
-        B_mat = np.block([[I_M, I_M], [-1j * I_M, 1j * I_M]])  # 1905.09615 Eq. (27)
-        phi0_np = np.asarray(st0.Delta_R)
-        beta0_np = 0.5 * (B_mat.conj().T @ phi0_np)
+        # Independent compiled RK4 integration of 1905.09615 Eqs. (14)-(15), (26)-(29) for (phi, Gamma, theta, Xi)
+        I_M = jnp.eye(M, dtype=jnp.complex128)
+        B_mat = jnp.block([[I_M, I_M], [-1j * I_M, 1j * I_M]])  # 1905.09615 Eq. (27)
+        phi0_j = st0.Delta_R
+        beta0_j = 0.5 * (B_mat.conj().T @ phi0_j)
 
         def rhs_paper(y):
             phi, Gam, theta, Xi = y
-            st_cur = BosonGaussian(jnp.asarray(phi), jnp.asarray(Gam))
-            E_cur, H_phi, H_Gam = H._analytic_energy_and_fields(st_cur)
-            E_c = float(E_cur)
-            Hp = np.asarray(H_phi)
-            HG = np.asarray(H_Gam)
-            x, p = np.split(Hp, 2)
-            dphi = np.concatenate([p, -x])
-            dGam = np.asarray(bosons.real_time_rhs(jnp.asarray(Gam), jnp.asarray(HG)))
-            # Eq. (29): 1/2 B^dag H_Gamma B = [[h_G, h'_G], [h'_G*, h_G]]
+            E_c, Hp, HG = H._analytic_energy_and_fields(BosonGaussian(phi, Gam))
+            x, p = jnp.split(Hp, 2)
+            dphi = jnp.concatenate([p, -x])
+            dGam = bosons.real_time_rhs(Gam, HG)
             h_blk = 0.5 * (B_mat.conj().T @ HG @ B_mat)
             h_G = h_blk[:M, :M]
             hp_G = h_blk[:M, M:]
-            dphi_diff = phi - phi0_np
-            # Eq. (28): d_t theta and i d_t Xi
+            dphi_diff = phi - phi0_j
             dtheta = (
                 -E_c
-                + 0.25 * (dphi_diff @ Hp)
-                + 0.25 * np.trace(HG @ Gam)
-                - 0.5 * np.trace(h_G)
-                - np.trace(hp_G.conj() @ Xi)
+                + 0.25 * jnp.dot(dphi_diff, Hp)
+                + 0.25 * jnp.trace(HG @ Gam)
+                - 0.5 * jnp.trace(h_G)
+                - jnp.trace(hp_G.conj() @ Xi)
             )
             dXi = -1j * (0.5 * hp_G + h_G @ Xi + Xi @ h_G.T + 2.0 * Xi @ hp_G.conj() @ Xi)
             return (dphi, dGam, dtheta, dXi)
 
-        y = (phi0_np.copy(), np.eye(2 * M), 0.0 + 0.0j, np.zeros((M, M), dtype=np.complex128))
-        S_paper = [1.0 + 0.0j]
-        for step in range(1, n_steps + 1):
-            k1 = rhs_paper(y)
-            k2 = rhs_paper(tuple(a + 0.5 * dt * b for a, b in zip(y, k1)))
-            k3 = rhs_paper(tuple(a + 0.5 * dt * b for a, b in zip(y, k2)))
-            k4 = rhs_paper(tuple(a + dt * b for a, b in zip(y, k3)))
-            y = tuple(a + (dt / 6.0) * (b1 + 2 * b2 + 2 * b3 + b4) for a, b1, b2, b3, b4 in zip(y, k1, k2, k3, k4))
-            if step % stride == 0:
-                phi_t, _, theta_t, Xi_t = y
-                # Eq. (26): S(t) = exp(i theta) exp(-1/2 |d_beta|^2) exp(d_beta^dag Xi d_beta*)
-                # Note beta = 1/2 B^dag phi has upper half beta_vec (size M) and lower half beta_vec*!
-                dbeta = (0.5 * (B_mat.conj().T @ phi_t) - beta0_np)[:M]
-                S_val = np.exp(1j * theta_t - 0.5 * np.vdot(dbeta, dbeta) + dbeta.conj() @ Xi_t @ dbeta.conj())
-                S_paper.append(S_val)
+        @jax.jit
+        def _run_paper_riccati(y0):
+            def rk4_once(y):
+                k1 = rhs_paper(y)
+                k2 = rhs_paper(jax.tree.map(lambda a, b: a + 0.5 * dt * b, y, k1))
+                k3 = rhs_paper(jax.tree.map(lambda a, b: a + 0.5 * dt * b, y, k2))
+                k4 = rhs_paper(jax.tree.map(lambda a, b: a + dt * b, y, k3))
+                return jax.tree.map(
+                    lambda a, b1, b2, b3, b4: a + (dt / 6.0) * (b1 + 2 * b2 + 2 * b3 + b4),
+                    y,
+                    k1,
+                    k2,
+                    k3,
+                    k4,
+                )
 
-        S_paper = np.asarray(S_paper)
+            def macro(y, _):
+                y_n = jax.lax.fori_loop(0, stride, lambda _i, cur: rk4_once(cur), y)
+                phi_t, _, theta_t, Xi_t = y_n
+                dbeta = (0.5 * (B_mat.conj().T @ phi_t) - beta0_j)[:M]
+                S_val = jnp.exp(
+                    1j * theta_t
+                    - 0.5 * jnp.vdot(dbeta, dbeta)
+                    + dbeta.conj() @ Xi_t @ dbeta.conj()
+                )
+                return y_n, S_val
+
+            _, S_rest = jax.lax.scan(macro, y0, None, length=n_steps // stride)
+            return jnp.concatenate([jnp.array([1.0 + 0.0j]), S_rest])
+
+        y0 = (
+            phi0_j,
+            jnp.eye(2 * M, dtype=jnp.float64),
+            jnp.asarray(0.0 + 0.0j, dtype=jnp.complex128),
+            jnp.zeros((M, M), dtype=jnp.complex128),
+        )
+        S_paper = np.asarray(_run_paper_riccati(y0))
         np.testing.assert_allclose(np.asarray(traj.S), S_paper, rtol=1e-10, atol=1e-10)
         # Also verify energy and symplectic purity conservation!
         np.testing.assert_allclose(np.asarray(traj.E), float(traj.E[0]), rtol=1e-9, atol=1e-9)

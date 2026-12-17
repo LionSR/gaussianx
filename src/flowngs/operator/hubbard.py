@@ -6,6 +6,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
+from ..lattice import PeriodicLattice
 from ..vqs import SpinSlater
 
 
@@ -60,6 +61,17 @@ class Hubbard(NamedTuple):
             + jnp.kron(jnp.eye(Lx, dtype=A.dtype), B)
         )
         return cls(H - t_prime * jnp.kron(A, B), U)
+
+    @classmethod
+    def from_lattice(
+        cls,
+        lattice: PeriodicLattice,
+        *,
+        U: float | Array,
+        t: float | Array = 1.0,
+    ) -> "Hubbard":
+        r"""Build a `Hubbard` model matching `lattice`'s exact site ordering via `lattice.hopping_matrix(t=t)`."""
+        return cls(lattice.hopping_matrix(t=t), U)
 
     def energy(self, state):
         if getattr(state, "_uses_transition_contraction", False):
