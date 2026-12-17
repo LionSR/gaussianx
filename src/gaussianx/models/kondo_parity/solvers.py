@@ -11,6 +11,7 @@ from ... import driver, minimizers
 from ...minimizers import project_pure_fermion
 from ...vqs import FermionGaussian
 from .anderson import AndersonParityHamiltonian
+from .d4 import D4BlockFermionState, D4SCKondoHamiltonian, solve_d4_ground
 from .kondo import ParityKondoHamiltonian, TwoImpurityKondoHamiltonian
 
 
@@ -31,8 +32,8 @@ class _RealFrameProxy:
 
 
 def solve_parity_ground(
-    H: ParityKondoHamiltonian | AndersonParityHamiltonian | TwoImpurityKondoHamiltonian,
-    init: FermionGaussian,
+    H: ParityKondoHamiltonian | AndersonParityHamiltonian | TwoImpurityKondoHamiltonian | D4SCKondoHamiltonian,
+    init: FermionGaussian | D4BlockFermionState,
     *,
     dt: float = 0.05,
     tol: float = 1e-8,
@@ -40,7 +41,7 @@ def solve_parity_ground(
     retract_every: int = 200,
     method: str = "cayley_bb",
     raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[FermionGaussian]:
+) -> driver.StationaryPoint:
     r"""Relax `init` to a variational ground state of `H` via gaussianx imaginary-time TDVP.
 
     **Methods:**
@@ -55,6 +56,16 @@ def solve_parity_ground(
     every step stays strictly block-off-diagonal in Majorana coordinates, unlocking
     the exact $O(m^3)$ SVD fast path and real BLAS GEMMs.
     """
+    if isinstance(H, D4SCKondoHamiltonian):
+        return solve_d4_ground(
+            H,
+            init,
+            dt=dt,
+            tol=tol,
+            max_steps=max_steps,
+            raise_on_unconverged=raise_on_unconverged,
+        )
+
     is_real_problem = not jnp.iscomplexobj(init.Gamma_f) and not any(
         jnp.iscomplexobj(x) for x in jax.tree.leaves(H)
     )

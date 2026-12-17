@@ -14,7 +14,9 @@ from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
     exact_kerr_1mode_ed,
+    exact_kerr_multimode_ed,
     fock_wigner_1mode,
+    kerr_fock_lindblad_rhs,
     vmg_metric_and_force,
     vmg_tdvp_rhs,
 )
@@ -179,3 +181,147 @@ def test_vmg_1mode_kerr_matches_fock_ed():
         xi = jnp.asarray(np.stack([Q, P], axis=-1))
         W_vmg = np.asarray(st_fin.eval(xi))
         assert float(np.max(np.abs(W_vmg - W_ed))) < 5e-3
+
+
+def test_vmg_relative_reg_multimode_and_tensor_shift_fock_ed():
+    """Verify scale-invariant relative_reg on M=4 peak_normalized VMG and O(M n_c^{2M}) Lindblad RHS."""
+    with jax.enable_x64():
+        # (a) Tensor-shift kerr_fock_lindblad_rhs vs explicit dense Kronecker Lindbladian on 1, 2, 3 modes:
+        rng = np.random.default_rng(250714)
+
+        def _kron_ops(n_modes: int, n_cut: int):
+            a1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), k=1).astype(np.complex128)
+            I1 = np.eye(n_cut, dtype=np.complex128)
+            ops = []
+            for m in range(n_modes):
+                mat = np.array([[1.0 + 0.0j]])
+                for k in range(n_modes):
+                    mat = np.kron(mat, a1 if k == m else I1)
+                ops.append(mat)
+            return ops
+
+        def _dense_lindblad_rhs(rho: np.ndarray, spec: KerrLatticeSpec, n_cut: int) -> np.ndarray:
+            a_list = _kron_ops(spec.n_modes, n_cut)
+            ad_list = [a.conj().T for a in a_list]
+            D = n_cut**spec.n_modes
+            H = np.zeros((D, D), dtype=np.complex128)
+            out = np.zeros((D, D), dtype=np.complex128)
+            for m in range(spec.n_modes):
+                a, ad = a_list[m], ad_list[m]
+                n_op = ad @ a
+                a2, ad2 = a @ a, ad @ ad
+                H += (
+                    0.5 * spec.U * (ad2 @ a2)
+                    - spec.Delta * n_op
+                    + 0.5 * spec.G * ad2
+                    + 0.5 * np.conj(spec.G) * a2
+                )
+                if spec.gamma != 0.0:
+                    out += spec.gamma * (a @ rho @ ad - 0.5 * (n_op @ rho + rho @ n_op))
+                if spec.eta != 0.0:
+                    ad2a2 = ad2 @ a2
+                    out += spec.eta * (a2 @ rho @ ad2 - 0.5 * (ad2a2 @ rho + rho @ ad2a2))
+            for i, j in spec.hop_edges:
+                H += -spec.J_hop * (ad_list[i] @ a_list[j] + ad_list[j] @ a_list[i])
+            for i, j in spec.nonlocal_edges:
+                L = math.sqrt(spec.kappa) * (a_list[i] + a_list[j])
+                LdL = L.conj().T @ L
+                out += L @ rho @ L.conj().T - 0.5 * (LdL @ rho + rho @ LdL)
+            return out - 1j * (H @ rho - rho @ H)
+
+        cases = [
+            (
+                KerrLatticeSpec(n_modes=1, U=0.7, Delta=0.25, G=0.4 - 0.3j, gamma=0.9, eta=0.35),
+                7,
+            ),
+            (
+                KerrLatticeSpec(
+                    n_modes=2,
+                    U=0.6,
+                    Delta=-0.2,
+                    G=0.3 + 0.25j,
+                    gamma=0.8,
+                    eta=0.25,
+                    hop_edges=((0, 1),),
+                    J_hop=0.55,
+                    nonlocal_edges=((0, 1),),
+                    kappa=0.4,
+                ),
+                5,
+            ),
+            (
+                KerrLatticeSpec(
+                    n_modes=3,
+                    U=0.5,
+                    Delta=0.1,
+                    G=0.25 + 0.2j,
+                    gamma=0.7,
+                    eta=0.2,
+                    hop_edges=((0, 1), (1, 2), (2, 0)),
+                    J_hop=0.45,
+                    nonlocal_edges=((0, 1), (1, 2), (2, 0)),
+                    kappa=0.35,
+                ),
+                4,
+            ),
+        ]
+        for spec, n_cut in cases:
+            D = n_cut**spec.n_modes
+            A_r = rng.normal(size=(D, D)) + 1j * rng.normal(size=(D, D))
+            rho = A_r @ A_r.conj().T
+            rho /= np.trace(rho)
+            rhs_ref = _dense_lindblad_rhs(rho, spec, n_cut)
+            rhs_ts = np.asarray(jax.jit(kerr_fock_lindblad_rhs, static_argnames=("spec",))(jnp.asarray(rho), spec))
+            np.testing.assert_allclose(rhs_ts, rhs_ref, atol=1e-13)
+
+        # (b) exact_kerr_multimode_ed matches exact_kerr_1mode_ed on 1-mode & preserves trace on 2-mode:
+        spec1 = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.1)
+        ed1_ref = exact_kerr_1mode_ed(spec1, n_cutoff=14, t_final=0.4, n_save=5, dt=0.01)
+        ed1_mm = exact_kerr_multimode_ed(spec1, n_cutoff=14, t_final=0.4, n_save=5, dt=0.01)
+        np.testing.assert_allclose(ed1_mm["n_t"], ed1_ref["n_t"], atol=1e-13)
+        np.testing.assert_allclose(ed1_mm["parity_t"], ed1_ref["parity_t"], atol=1e-13)
+        np.testing.assert_allclose(ed1_mm["rho_final"], ed1_ref["rho_final"], atol=1e-13)
+
+        spec2 = KerrLatticeSpec(
+            n_modes=2, U=0.4, Delta=0.0, G=0.25 + 0.1j, gamma=0.8, hop_edges=((0, 1),), J_hop=0.4,
+            nonlocal_edges=((0, 1),), kappa=0.3,
+        )
+        ed2 = exact_kerr_multimode_ed(spec2, n_cutoff=6, t_final=0.2, n_save=4, dt=0.01)
+        rho2_mat = np.asarray(ed2["rho_final"]).reshape((36, 36))
+        np.testing.assert_allclose(np.trace(rho2_mat), 1.0, atol=1e-13)
+        np.testing.assert_allclose(rho2_mat, rho2_mat.conj().T, atol=1e-13)
+        assert ed2["n_t"].shape == (5,) and ed2["parity_t"].shape == (5,)
+
+        # (c) Scale-invariant relative_reg=True on M=4 with peak_normalized=True:
+        M4 = 4
+        ring4 = tuple((i, (i + 1) % M4) for i in range(M4))
+        spec4 = KerrLatticeSpec(
+            n_modes=M4, U=0.2, Delta=0.0, G=0.5 + 0.5j, gamma=1.0, hop_edges=ring4, J_hop=0.3
+        )
+        st4 = WignerGaussianSum.from_vacuum_spectators(
+            M4, 4, cov_kind="squeezed_cartesian", even_parity=True, spectator_weight=1e-3, seed=11
+        )
+        # Verify vmg_tdvp_rhs with relative_reg=True equals relative_reg=False at matched absolute scale:
+        T4, _ = vmg_metric_and_force(st4, spec4)
+        scale4 = float(jnp.maximum(jnp.trace(T4) / T4.shape[0], 1e-30))
+        rhs_rel = vmg_tdvp_rhs(st4, spec4, reg=1e-8, relative_reg=True)
+        rhs_abs = vmg_tdvp_rhs(st4, spec4, reg=1e-8 * scale4, relative_reg=False)
+        for a, b in zip(jax.tree.leaves(rhs_rel), jax.tree.leaves(rhs_abs)):
+            np.testing.assert_allclose(a, b, atol=1e-12)
+
+        # Short M=4 evolution with peak_normalized=True & relative_reg=True stays finite with trace = 1:
+        st4_fin, _, obs4 = evolve_wigner_vmg(
+            st4,
+            spec4,
+            t_final=0.3,
+            dt=0.01,
+            n_save=5,
+            reg=1e-9,
+            peak_normalized=True,
+            relative_reg=True,
+            observe=lambda s: (s.observables()["trace"], s.observables()["n_mean"]),
+        )
+        tr4, n4 = obs4
+        assert bool(jnp.all(jnp.isfinite(tr4))) and bool(jnp.all(jnp.isfinite(n4)))
+        assert float(jnp.max(jnp.abs(tr4 - 1.0))) < 1e-13
+        assert float(n4[-1]) > 0.01

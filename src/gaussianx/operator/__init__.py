@@ -1,9 +1,8 @@
 """Hamiltonians in physical units. No optimizer, initial state or timestep."""
 
-from ..models.holstein import Model as Holstein
 from . import contraction, fock_hubbard, terms
 from .bose_hubbard import BoseHubbard, BosePolaronRecoil
-from .coupled import DensityPhonon, InFrame, Polaron, SpinBoson
+from .coupled import DensityPhonon, Holstein, InFrame, Polaron, SpinBoson
 from .fock_hubbard import (
     ContractionComparison,
     PrelayerHubbardBreakdown,

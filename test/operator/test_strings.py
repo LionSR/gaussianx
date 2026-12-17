@@ -192,3 +192,25 @@ def test_number_conserving_limit():
     v = jnp.array([0.5, jnp.sqrt(0.5), 0.5])
     slater = fermions.normal_covariance(jnp.outer(v, v))
     assert_allclose(strings.hopping(slater)[0, 2], 0.25, atol=1e-15)
+
+
+def test_pairing_fixed_number_fast_path():
+    """Verify strings.pairing(..., fixed_number=True) fast path is exact on normal & paired states under JIT."""
+    rng = np.random.default_rng(202607)
+    Q = np.linalg.qr(rng.normal(size=(7, 7)))[0]
+    C = (Q * np.linspace(0.1, 0.85, 7)) @ Q.T
+    G_norm = fermions.normal_covariance(jnp.asarray(C))
+
+    jit_pair = jax.jit(lambda g: strings.pairing(g, fixed_number=True))
+    assert_allclose(jit_pair(G_norm), jnp.zeros((7, 7)), atol=1e-15)
+
+    # Batched number-conserving covariances:
+    G_norm_batch = jnp.stack([G_norm, G_norm.conj()])
+    assert_allclose(jit_pair(G_norm_batch), jnp.zeros((2, 7, 7)), atol=1e-15)
+
+    # Safe fallback on genuinely paired state (single & batched):
+    G_paired = _rotated(0.35)
+    assert float(jnp.max(jnp.abs(G_paired[:N, N:]))) > 1e-2
+    assert_allclose(jit_pair(G_paired), strings.pairing(G_paired), atol=1e-14)
+    G_mix_batch = jnp.stack([G_paired, G_paired.conj()])
+    assert_allclose(jit_pair(G_mix_batch), strings.pairing(G_mix_batch), atol=1e-14)

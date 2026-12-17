@@ -338,10 +338,17 @@ def fermion_spin_exchange_word(
         raise ValueError(
             f"fermion_spin_exchange_word expects a square (N, N) matrix J, got shape {J_arr.shape}."
         )
+    active_sites = None
+    if not isinstance(J_arr, jax.core.Tracer):
+        J_np = jax.device_get(J_arr)
+        nz = (J_np != 0).any(axis=1) | (J_np != 0).any(axis=0)
+        if not bool(nz.all()):
+            active_sites = jnp.asarray(nz.nonzero()[0], dtype=jnp.int32)
     return OperatorWord(
         kind="fermion_spin_exchange",
         sector=sector,
         coeff=J_arr,
+        sites=active_sites,
     )
 
 
