@@ -21,7 +21,7 @@ Submodules:
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
-from . import beyond_bogoliubov, landau, spherical
+from . import beyond_bogoliubov, landau, quench_dynamics, spherical
 from .beyond_bogoliubov import (
     BeyondBogoliubovBosePolaron,
     _cluster_spectral_weights,
@@ -40,6 +40,16 @@ from .landau import (
     _aB_over_LU_numerov,
     gaussian_repulsion_mU,
 )
+from .quench_dynamics import (
+    BosePolaronQuenchModel,
+    QuenchTrajectory,
+    chevy_hamiltonian,
+    chevy_quench,
+    chevy_rf_spectrum,
+    coherent_quench,
+    rf_spectrum_from_overlap,
+    sct_rf_spectrum_ideal_bec,
+)
 from .spherical import (
     SphericalBosePolaron,
     SphericalMomentumGrid,
@@ -56,16 +66,25 @@ from .spherical import (
 
 __all__ = [
     "BeyondBogoliubovBosePolaron",
+    "BosePolaronQuenchModel",
     "LandauBosePolaron",
+    "QuenchTrajectory",
     "SphericalBosePolaron",
     "SphericalMomentumGrid",
     "beyond_bogoliubov",
+    "chevy_hamiltonian",
+    "chevy_quench",
+    "chevy_rf_spectrum",
+    "coherent_quench",
     "efimov_trimer_energy",
     "efimov_trimer_threshold",
     "find_polaron_instability_a",
     "gaussian_attraction_mug",
     "gaussian_repulsion_mU",
     "landau",
+    "quench_dynamics",
+    "rf_spectrum_from_overlap",
+    "sct_rf_spectrum_ideal_bec",
     "solve_beyond_bogoliubov_coherent",
     "solve_beyond_bogoliubov_de",
     "solve_beyond_bogoliubov_gaussian",

@@ -14,6 +14,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-hubbard: **Fermi–Hubbard** <span class="scope">Smaller lattice</span>](fermi_hubbard/kraus_hubbard.md)
 - [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
 - [:physics-bose-polaron: **Bose polarons** Impurity in a gas](polarons/christianen_bose_polaron.md)
+- [:physics-quench: **Bose polaron dynamics** Coherent-state RF & quenches](polarons/shchadilova_2016_bose_polaron_dynamics.md)
 - [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
 - [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
 - [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
@@ -48,10 +49,11 @@ uv pip install -e '.[benchmarks]'
 <a id="master-34-paper-coverage-rollup"></a>
 <a id="master-35-paper-coverage-rollup"></a>
 <a id="master-36-paper-coverage-rollup"></a>
+<a id="master-37-paper-coverage-rollup"></a>
 
 ## Paper coverage { #paper-coverage }
 
-The 36 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 37 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -105,6 +107,7 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 |---|---|---|
 | [Christianen et al. (2022)](https://arxiv.org/abs/2108.03175) | [Figs. 2–4, 6–9, Table I](polarons/christianen_bose_polaron.md) | Bose polarons and three-body thresholds for six atomic species |
 | [Christianen et al. (2023)](https://arxiv.org/abs/2306.09075) | [Figs. 1–13](polarons/christianen_bose_polaron.md) | Impurity clusters on finite momentum grids |
+| [Shchadilova et al. (2016)](https://arxiv.org/abs/1604.06469) | [Figs. 1–3, S1](polarons/shchadilova_2016_bose_polaron_dynamics.md) | Implicit-midpoint coherent-state RF spectra, multi-phonon bound states, Chevy & SCT (`4 / 4` figs) |
 | [Ashida et al. (2019 PRL)](https://arxiv.org/abs/1905.08523) | [Figs. 2–5](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Fig. 4, 80 in the high-resolution runs |
 | [Ashida et al. (2019 PRA)](https://arxiv.org/abs/1905.09615) | [Figs. 1–5, App. Fig. 1](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Figs. 1 and 3 |
 | [Dolgirev et al. (2021)](https://arxiv.org/abs/2008.02416) | [Figs. 1–10](polarons/dolgirev_qu_fermi_polaron.md) | <span class="scope">Smaller system</span> 151 vs 251 fermions in the 1D Ramsey calculation |
