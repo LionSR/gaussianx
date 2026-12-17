@@ -125,7 +125,7 @@ $$
 
 The state is a product Gaussian dressed by a moving `ConditionalWeyl` gate on orbital 0: eight real tangent directions, four complex modes. They are $U b^\dagger|\mathrm{GS}\rangle$, $U b^\dagger b^\dagger|\mathrm{GS}\rangle$, the orbital flip, and the flip with one oscillator quantum.
 
-The control is exact diagonalization on 80 oscillator levels, run on the TQO cluster (job 7989503, 2 min, CPU). The stored tables predate the move of the library and of this script from SciPy to JAX linear algebra; a rerun of either version on an Apple M5 differs from them by at most $3.9\times10^{-9}$ (weights) and the two versions from each other by $10^{-10}$, the last stored digit. The six lowest gaps change by less than $10^{-13}$ at 160 levels. The same job builds the variational ket and its tangent vectors in Fock space by central differences, using only the optimized parameters. This shares no Wick contraction, connection or gradient with the library.
+The control is exact diagonalization on 80 oscillator levels, run on a cluster CPU node (2 min). The stored tables predate the move of the library and of this script from SciPy to JAX linear algebra; a rerun of either version on an Apple M5 differs from them by at most $3.9\times10^{-9}$ (weights) and the two versions from each other by $10^{-10}$, the last stored digit. The six lowest gaps change by less than $10^{-13}$ at 160 levels. The same job builds the variational ket and its tangent vectors in Fock space by central differences, using only the optimized parameters. This shares no Wick contraction, connection or gradient with the library.
 
 | Quantity, over 21 couplings $g\le2$ and both hoppings | Largest value |
 |---|---|

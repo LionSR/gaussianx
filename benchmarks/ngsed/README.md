@@ -95,7 +95,7 @@ At $\omega = \infty$, exact $\mathrm{SO}(4)$ pseudospin symmetry locks $N(\pi,\p
 
 Data: [`fig2_hh_phase_diagram.csv`](fig2_hh_phase_diagram.csv) · Figure: [`fig2_hh_phase_diagram.pdf`](fig2_hh_phase_diagram.pdf).
 
-Evaluated on the closed-shell **10-site tilted PBC cluster** ($D_e = 63{,}504$, `tqog01` V100; `--lattice tilted_10 --bc pbc`):
+Evaluated on the closed-shell **10-site tilted PBC cluster** ($D_e = 63{,}504$, NVIDIA V100 GPU; `--lattice tilted_10 --bc pbc`):
 
 | Cut $(\omega, \lambda)$ | Anti-adiabatic $2\lambda$ | Actual crossing $u_c$ | Shift $u_c - 2\lambda$ | Non-local pairing peak $P_s - \langle n_d\rangle$ | Metallic gap peak $\Delta E/(Nt)$ |
 |:--|:--:|--:|--:|--:|--:|
@@ -110,7 +110,7 @@ Panel (d) shows that finite-$\mathbf{q}$ screening drops well below the anti-adi
 
 Data: [`fig3_td_ngsed_pump.csv`](fig3_td_ngsed_pump.csv) · Figure: [`fig3_td_ngsed_pump.pdf`](fig3_td_ngsed_pump.pdf).
 
-- **Panel (a) `2101.03495` Fig. 5 benchmark (10-site tilted half-filled, $D_e = 63{,}504$, `tqog01` V100, $U = 8t, \omega_0 = 5t, g = t, A_0 = 0.4, \Omega = 5t, \sigma = 2.5$):**
+- **Panel (a) `2101.03495` Fig. 5 benchmark (10-site tilted half-filled, $D_e = 63{,}504$, NVIDIA V100 GPU, $U = 8t, \omega_0 = 5t, g = t, A_0 = 0.4, \Omega = 5t, \sigma = 2.5$):**
   - Spin order $S(\pi,\pi)$ starts at `3.86` and transiently drops by $\Delta S_{\min} = -1.582$ during the pulse while $P^{(d)}$ oscillates from `1.193` ($\Delta P^{(d)}_{\min} = -0.358$) and $P^{(s)}$ rises slightly from `0.091` ($+0.042$).
   - Undriven ($A_0 = 0$) $U = 6 \to 8$ quench conserves energy to **`max |ΔE|/N = 5.4e-10`**.
   - On $2\times 2$ at the exact same Fig. 5 parameters, TD-NGSED matches exact coupled electron–phonon Fock ED across the full pulse to **`max |ΔS(π,π)| = 1.74e-4`**.

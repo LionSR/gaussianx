@@ -117,7 +117,7 @@ Data: [`fig3_2d_polaron_molecule.csv`](fig3_2d_polaron_molecule.csv) · Figure: 
 
 #### (c) Heavy impurity 2D Cartesian dispersion ($m_{\mathrm{imp}} = 5 m_b$, `2209.10998` Fig. 1)
 
-Computed at full resolution on `tqog01` V100 (`7991638`, 7m52s total for Figs. 3–4) with radial $\delta_p = k_F/40$ and 2D Cartesian disk $\delta_p = k_F / 10$, $k_\Lambda = 8.0 k_F$:
+Computed at full resolution on an NVIDIA V100 GPU (7m52s total for Figs. 3–4) with radial $\delta_p = k_F/40$ and 2D Cartesian disk $\delta_p = k_F / 10$, $k_\Lambda = 8.0 k_F$:
 
 The global minimum jumps discontinuously from $K_0 = 0$ to $K_0 = k_F$ at **$x_c = 1.551$** (vs `1.593` on the smaller local $\delta_p = k_F/6, k_\Lambda = 4 k_F$ grid), with $\mathcal{Z}(0)$ remaining finite across the jump while $\mathcal{Z}(k_F) \approx 0.01$ and Fig. 4 unitary evolution conserved to `~2.3e-13`.
 

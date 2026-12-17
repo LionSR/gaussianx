@@ -22,7 +22,7 @@ moving-polaron variational manifold `AndersonHolsteinState`:
 CLI usage:
   Fast local test:
     python benchmarks/parity_impurity/bench_fig7_anderson_holstein.py --L-lead 20 --t-max 20.0 --dt 0.05
-  Full-scale cluster run (`tqog01`):
+  Full-scale cluster run:
     python benchmarks/parity_impurity/bench_fig7_anderson_holstein.py --L-lead 80 --t-max 40.0 --dt 0.05
   Replot from saved CSV without recomputing:
     python benchmarks/parity_impurity/bench_fig7_anderson_holstein.py --plot-only
@@ -566,7 +566,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Anderson–Holstein THz voltage-cycle benchmark (arXiv:1904.00932)."
     )
-    parser.add_argument("--L-lead", type=int, default=24, help="Sites per lead (default: 24; 80 for tqog01).")
+    parser.add_argument("--L-lead", type=int, default=24, help="Sites per lead (default: 24; 80 for full-scale cluster run).")
     parser.add_argument("--t-max", type=float, default=20.0, help="Final evolution time (default: 20.0).")
     parser.add_argument("--dt", type=float, default=0.05, help="Real-time RK4 step size (default: 0.05).")
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUT_DIR, help="Output directory for CSV and PDF.")
