@@ -31,12 +31,13 @@ from .matter_backend import (
     MatterMoments,
     PairCorrelations,
 )
-from .slater import SpinSlater
+from .slater import CanonicalSpinSlater, SpinSlater
 
 __all__ = [
     "BlochBosonGaussian",
     "BosonGaussian",
     "BosonKet",
+    "CanonicalSpinSlater",
     "ClusterState",
     "Coherent",
     "EffectiveHubbardHamiltonian",
