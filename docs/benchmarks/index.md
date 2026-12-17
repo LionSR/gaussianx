@@ -30,6 +30,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
+- [:physics-cavity: **Waveguide QED** <span class="scope">SCHA / smaller cutoff</span>](cavity_qed/ashida_2022_waveguide_qed.md)
 
 </div>
 
@@ -51,7 +52,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 36 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 37 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -130,3 +131,9 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus, Lewenstein & Cirac (2013)](https://arxiv.org/abs/1305.4577) | [Fig. 2, Table I](fermi_hubbard/kraus_hubbard.md) | Beyond-Gaussian states on a 10 × 10 lattice |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
+
+### Cavity and waveguide QED
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [Ashida, Yokota, İmamoğlu & Demler (2022)](https://arxiv.org/abs/2105.08833) | [Figs. 2–7, 9–10](cavity_qed/ashida_2022_waveguide_qed.md) | <span class="scope">Partial · SCHA / smaller cutoff</span> Full AD waveguide spectrum ($L=19$), quenches ($L=41$), two-emitter $\mu_{21}, m_{\mathrm{eff}}$; Fig. 9 uses Dyson–SCHA vs FRG-LPA and Fig. 10 uses $L=13, N_c \le 4$ |

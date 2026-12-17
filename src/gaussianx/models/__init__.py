@@ -23,6 +23,7 @@ from . import (
     qsk,
     rabi_hubbard,
     tv_beyond_mf,
+    waveguide_qed,
     wigner_vmg,
 )
 
@@ -49,5 +50,6 @@ __all__ = [
     "qsk",
     "rabi_hubbard",
     "tv_beyond_mf",
+    "waveguide_qed",
     "wigner_vmg",
 ]
