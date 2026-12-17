@@ -27,21 +27,25 @@ parity seeds, and TDVP ground-state / quench drivers built on FlowNGS's root-fre
   $F_{ab} = \langle c_a c_b \rangle = (\Gamma_f)_{a,\,n+b}$.
 """
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-import math
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from jax import Array
 import numpy as np
+from jax import Array
 
 from .. import driver, lattice, minimizers, quadrature
 from ..gaussian import fermion_twist, fermions
 from ..minimizers import project_pure_fermion
 from ..observable import spectra
-from ..transformations.parity import AndersonParity, SpinParityDecoupling, TwoSpinParityDecoupling
+from ..transformations.parity import (
+    AndersonParity,
+    SpinParityDecoupling,
+    TwoSpinParityDecoupling,
+)
 from ..vqs import FermionGaussian
 from ..vqs._base import _gradient, fermion_field
 
@@ -1629,30 +1633,41 @@ def anderson_seed(
 ) -> FermionGaussian:
     r"""Clean pure `FermionGaussian` initial state for `AndersonParityHamiltonian` and `AndersonHolsteinHamiltonian`.
 
-    - For `f_occ < 0.5` on a single-contact odd-length half-filled bath (Kondo singlet
-      regime): populates the zero-energy bath mode in the spin-singlet superposition
-      $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$ with $n_f = 0$
-      and applies a small particle–hole-symmetric, $\tilde{W}$-invariant Bogoliubov tilt
-      so $\langle P_z \rangle = 0$ and $m_z = 0$ identically.
-    - For `f_occ >= 0.5`, even bath length, or two-lead contacts: diagonalizes a
-      weakly hybridized $\tilde{W}$-invariant BdG matrix with $n_f \approx 1$ (or $0$).
+    - On a single-contact odd-length half-filled bath: constructs an exact
+      odd-reduced-parity ($P_{\mathrm{tot}} = -1$) spin-singlet Slater seed — with
+      $n_f = 0$ plus the zero-energy bath mode in the spin-singlet superposition
+      $(c^\dagger_{k_F\downarrow} - c^\dagger_{k_F\uparrow}) / \sqrt{2}$ for
+      `f_occ < 0.5` (Kondo regime, $n_d \approx 1$), or $n_f = 1$ with both
+      zero-energy bath modes empty for `f_occ >= 0.5` (double-occupancy regime,
+      $n_d \approx 2$) — tilted by a small particle–hole-symmetric,
+      $\tilde{W}$-invariant Bogoliubov rotation so $m_z = 0$ identically.
+    - For even bath length or two-lead contacts: diagonalizes a weakly hybridized
+      $\tilde{W}$-invariant BdG matrix with $n_f \approx 1$ (or $0$).
     """
     h_np = np.asarray(h_bath, dtype=np.float64)
     L = h_np.shape[0]
     n_m = 1 + 2 * L
-    if f_occ < 0.5 and len(contacts) == 1 and (L % 2 == 1):
-        # Exact spin-singlet Slater seed on odd-length bath (matching kondo_singlet_seed)
-        # with impurity mode f empty (n_f = 0 -> spin sector |gamma_s>):
+    if len(contacts) == 1 and (L % 2 == 1):
+        # Exact odd-reduced-parity (P_tot = -1) spin-singlet Slater seed on an odd-length bath:
+        # - f_occ < 0.5 (Kondo regime, n_d ~ 1): n_f = 0 plus (L - 1) paired bath electrons
+        #   plus 1 zero-mode spin singlet (N_tot = L, odd).
+        # - f_occ >= 0.5 (double-occupancy regime, n_d ~ 2): n_f = 1 plus (L - 1) paired
+        #   bath electrons with both zero-energy bath modes empty (N_tot = L, odd).
         _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
         n_pair = L // 2
         C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-        v_f = U[:, n_pair]
-        P_f = np.outer(v_f, v_f)
         C_full = np.zeros((n_m, n_m), dtype=np.float64)
-        C_full[1 : 1 + L, 1 : 1 + L] = C_pair + 0.5 * P_f
-        C_full[1 + L :, 1 + L :] = C_pair + 0.5 * P_f
-        C_full[1 : 1 + L, 1 + L :] = -0.5 * P_f
-        C_full[1 + L :, 1 : 1 + L] = -0.5 * P_f
+        if f_occ < 0.5:
+            v_f = U[:, n_pair]
+            P_f = np.outer(v_f, v_f)
+            C_full[1 : 1 + L, 1 : 1 + L] = C_pair + 0.5 * P_f
+            C_full[1 + L :, 1 + L :] = C_pair + 0.5 * P_f
+            C_full[1 : 1 + L, 1 + L :] = -0.5 * P_f
+            C_full[1 + L :, 1 : 1 + L] = -0.5 * P_f
+        else:
+            C_full[0, 0] = 1.0
+            C_full[1 : 1 + L, 1 : 1 + L] = C_pair
+            C_full[1 + L :, 1 + L :] = C_pair
         # Small PH-symmetric and W-invariant Bogoliubov rotation mixing f with contact c_{j0, sigma}:
         G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
         K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
