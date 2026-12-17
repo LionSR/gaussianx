@@ -449,14 +449,9 @@ def fermion_parity_expect(
         s = idx_m.shape[0]
         idx_2 = jnp.concatenate([idx_m, idx_m + N])
         Gm_s = jnp.asarray(Gamma_m)[idx_2][:, idx_2]
-        # Check sign: exp(i pi n_j) = -i a_{1j} a_{2j}. In blocked order A_S = (a_{1,S}, a_{2,S}),
-        # ordering a_{1,0} a_{2,0} ... a_{1,s-1} a_{2,s-1} vs a_{1,0}...a_{1,s-1} a_{2,0}...a_{2,s-1}
-        # costs s(s-1)/2 swaps, and each contraction <a_p a_q> = -i Gamma_m[p, q] contributes (-i)^s,
-        # which combined with (-i)^s from the operator gives (-1)^s * (-1)^{s(s-1)/2}!
-        # Wait: verify at vacuum (n_j = 0 => exp(i pi n_j) = +1):
-        # Vacuum has <a1 a2> = +i => Gamma_m = [[0, -I], [I, 0]].
-        # Pf([[0, -I], [I, 0]]) = (-1)^{s(s-1)/2} * (-1)^s!
-        # Multiply by (-1)^{s(s-1)/2} * (-1)^s => +1!
+        # Blocked Majorana ordering A_S = (a_{1,S}, a_{2,S}) incurs (-1)^{s(s-1)/2} swaps and
+        # (-i)^s (-i)^s = (-1)^s from exp(i pi n_j) = -i a_{1j} a_{2j} and <a_p a_q> = -i Gamma_m[p, q],
+        # giving overall sign (-1)^{s(s+1)/2} (equals +1 at vacuum where Gamma_m = [[0, -I], [I, 0]]).
         sign = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
         return sign * pf(Gm_s)
 

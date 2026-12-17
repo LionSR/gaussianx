@@ -1,6 +1,6 @@
 # Architecture and dependency layering
 
-FlowNGS organizes its packages as a five-layer directed acyclic graph so low-level mathematical engines remain reusable, testable in isolation, and independent of specific physics models. AST inspection in `test/test_library_contracts.py` checks these import boundaries automatically.
+FlowNGS organizes its packages as a five-layer directed acyclic graph so low-level mathematical engines remain reusable, testable in isolation, and independent of specific physics models. AST inspection in `test/variational/test_library_contracts.py` checks these import boundaries automatically.
 
 ```
 Layer 0 — Pure Mathematical Engines (std + JAX + NumPy only; zero vqs/operator/models imports)

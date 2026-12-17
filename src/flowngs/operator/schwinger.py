@@ -679,9 +679,8 @@ def su2_two_charge_dense_check(
                 if K[n, m] != 0.0:
                     H_full += 0.5 * g2 * K[n, m] * (Qtot[n] @ Qtot[m])
 
-    # Exact parity decoupling unitaries: V1† V2† order (V_1 = (I + i s1^y s2^z P_z)/√2, V_2 = (I + i s2^y P_x)/√2)
-    # Wait: U_dec = V_1^\dagger V_2^\dagger with V_2^\dagger = (I - i s2^y P_x)/√2, V_1^\dagger = (I - i s1^y s2^z P_z)/√2
-    # applies V_2^\dagger AFTER V_1^\dagger: (V_2^\dagger V_1^\dagger) H_full (V_1 V_2)!
+    # Exact parity decoupling U_dec = V_1 V_2 with V_1 = (I + i s1^y s2^z P_z)/sqrt(2),
+    # V_2 = (I + i s2^y P_x)/sqrt(2), giving U_dec^\dagger H_full U_dec = (V_2^\dagger V_1^\dagger) H_full (V_1 V_2).
     N_op = sum(cd_r[n] @ c_r[n] + cd_g[n] @ c_g[n] for n in range(N))
     Pz = _expm_herm(2.0 * sum(Qz) + N_op, 0.5j * np.pi)
     Px = _expm_herm(2.0 * sum(Qx) + N_op, 0.5j * np.pi)
