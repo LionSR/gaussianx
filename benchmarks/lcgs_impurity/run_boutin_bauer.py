@@ -345,9 +345,10 @@ def _frob_orth_rotation(n: int, rng: np.random.Generator, scale: float) -> np.nd
 
 
 def _siam_expand_state(prev: GaussianSum, M_target: int, seed: int, scale: float = 0.35) -> GaussianSum:
-    """Expand a converged SpinSlater GaussianSum to M_target branches via Frobenius-normalized rotations."""
+    """Expand a converged SpinSlater GaussianSum to M_target branches via impurity-localized rotations."""
     m_cur = prev.n_branches
     L = int(prev.branches.down.shape[-2])
+    win = min(L, 16)
     branches = [prev.branch(i) for i in range(m_cur)]
     if m_cur == 1 and M_target >= 2:
         b0 = branches[0]
@@ -355,12 +356,13 @@ def _siam_expand_state(prev: GaussianSum, M_target: int, seed: int, scale: float
     rng = np.random.default_rng(seed)
     while len(branches) < M_target:
         parent = branches[len(branches) % max(len(branches), 1)]
-        Qd = _frob_orth_rotation(L, rng, scale)
-        Qu = _frob_orth_rotation(L, rng, scale)
-        nb = SpinSlater(
-            down=jnp.asarray(Qd @ np.asarray(parent.down)),
-            up=jnp.asarray(Qu @ np.asarray(parent.up)),
-        )
+        Qd_w = _frob_orth_rotation(win, rng, scale)
+        Qu_w = _frob_orth_rotation(win, rng, scale)
+        down_np = np.asarray(parent.down).copy()
+        up_np = np.asarray(parent.up).copy()
+        down_np[:win, :] = Qd_w @ down_np[:win, :]
+        up_np[:win, :] = Qu_w @ up_np[:win, :]
+        nb = SpinSlater(down=jnp.asarray(down_np), up=jnp.asarray(up_np))
         branches.append(nb)
         if len(branches) < M_target:
             branches.append(SpinSlater(down=nb.up, up=nb.down))
