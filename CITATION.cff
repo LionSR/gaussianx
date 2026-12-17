@@ -2,6 +2,7 @@ cff-version: 1.2.0
 title: "gaussianx: Deterministic Gaussian and Non-Gaussian Variational Many-Body Physics in JAX"
 message: "If you use gaussianx in your research, please cite this repository."
 type: software
+version: "0.1.0"
 authors:
   - family-names: Lu
     given-names: Sirui

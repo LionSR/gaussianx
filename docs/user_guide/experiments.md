@@ -84,10 +84,10 @@ def solve_chain(cfg: ChainExperiment, root: Path = root) -> Run:
             init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=cfg.L // 2)
             match cfg.solver:
                 case CayleyBB(tol=tol, max_steps=max_steps):
-                    sol = ng.minimizers.fermion_cayley_bb(
-                        H, init, normal_only=True, tol=tol, max_steps=max_steps
-                    )
-                    state, energy, converged = sol.x, sol.value, sol.converged
+                    gs = ng.driver.GroundState(
+                        H, init, dt=0.25, solver="riemannian_bb", normal_only=True
+                    ).solve(tol=tol, max_steps=max_steps)
+                    state, energy, converged = gs.state, gs.state.expect(H), True
                 case ImaginaryTime(dt=dt, max_steps=max_steps):
                     gs = ng.driver.GroundState(H, init, dt=dt).solve(
                         tol=1e-8, max_steps=max_steps
@@ -133,7 +133,7 @@ with jax.enable_x64():
     print(f"Restored {last_run.id}: Gamma_f shape = {restored.Gamma_f.shape}")
 ```
 
-Pass `force=True` to `cache_or_run` to invalidate `metrics.json` and recompute a point from scratch. Pass `state_like=template` to require that `state.eqx` also exists and deserializes cleanly before accepting a cache hit.
+Pass `force=True` to `cache_or_run` to invalidate `metrics.json` and recompute a point from scratch. Pass `state_like=template` to require that `state.eqx` also exists and deserializes without error before accepting a cache hit.
 
 ## Typed CLI entry points, `identity` hashing, and HPC array sweeps
 

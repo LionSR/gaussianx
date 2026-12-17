@@ -30,8 +30,11 @@ where the Hermitian hopping matrix $t_{ij}$ carries the Franck–Condon renormal
 
 gaussianx decouples phonon frame optimization from the correlated electronic solver through a two-layer contract:
 
-1. **Layer 1 (`gaussianx.vqs.matter_backend`, pure JAX):** Defines the immutable PyTree `EffectiveHubbardHamiltonian`, the canonical observable containers `MatterMoments` and `PairCorrelations`, the runtime-checkable protocol `MatterBackend`, and the exact spin-factorized solver `ExactMatterBackend` (restarted two-pass $O(D)$-memory Lanczos and Krylov propagation). Core `gaussianx` imports zero tensor-network packages.
-2. **Optional leaf adapter (`gaussianx.tn`, installed via `uv pip install -e '.[tn]'`):** Provides `QuimbMPSBackend` and `QuimbMPSConfig`, which compile `EffectiveHubbardHamiltonian` into an SVD-compressed matrix product operator (`build_effective_hubbard_mpo`), solve ground states with `quimb.tensor.DMRG2`, evaluate canonical $O(N^2 \chi^3 d)$ Jordan–Wigner observables, and step real-time trajectories with symmetric two-site TDVP (`tdvp2_step`) backed by `gaussianx.geometry.krylov.krylov_expm_multiply`. All `quimb` imports are deferred to call sites so importing `gaussianx` or `gaussianx.tn` remains pure JAX until a tensor-network routine executes.
+1. Layer 1 (`gaussianx.vqs.matter_backend`, pure JAX): Defines the immutable PyTree `EffectiveHubbardHamiltonian`, the canonical observable containers `MatterMoments` and `PairCorrelations`, the runtime-checkable protocol `MatterBackend`, and the exact spin-factorized solver `ExactMatterBackend` (restarted two-pass $O(D)$-memory Lanczos and Krylov propagation). Core `gaussianx` imports zero tensor-network or external ED packages.
+2. Optional leaf adapters (`gaussianx.tn` via `.[tn]`, and `gaussianx.ed` via `.[ed]` / `.[quspin]`):
+   - `gaussianx.tn` provides `QuimbMPSBackend` and `QuimbMPSConfig`, which compile `EffectiveHubbardHamiltonian` into an SVD-compressed matrix product operator (`build_effective_hubbard_mpo`), solve ground states with `quimb.tensor.DMRG2`, evaluate canonical $O(N^2 \chi^3 d)$ Jordan–Wigner observables, and step real-time trajectories with symmetric two-site TDVP (`tdvp2_step`) backed by `gaussianx.geometry.krylov.krylov_expm_multiply`.
+   - `gaussianx.ed` provides `NetKetEDBackend` (`[ed]`) and `QuSpinEDBackend` (`[quspin]`), which implement the same `MatterBackend` protocol over external sparse Lanczos and symmetry-sector ED engines.
+   - All `quimb`, `netket`, and `quspin` imports are deferred to call sites so importing `gaussianx`, `gaussianx.tn`, or `gaussianx.ed` remains pure JAX until an adapter routine executes.
 
 ## Pure-JAX workflow with `ExactMatterBackend`
 
@@ -182,7 +185,7 @@ with jax.enable_x64():
 
 ## Writing a custom `MatterBackend` adapter
 
-External tensor-network libraries such as TeNPy, ITensor, or GPU cuTensorNet solvers integrate with `solve_ngsed_ground`, `solve_ngsmps_realspace_ground`, `ngsed_observables`, and `evolve_td_ngsed` by implementing the six methods and three sector properties of `gaussianx.vqs.MatterBackend` without modifying core `gaussianx`:
+External tensor-network or exact-diagonalization libraries such as TeNPy, ITensor, NetKet, QuSpin, or GPU cuTensorNet solvers integrate with `solve_ngsed_ground`, `solve_ngsmps_realspace_ground`, `ngsed_observables`, and `evolve_td_ngsed` by implementing the six methods and three sector properties of `gaussianx.vqs.MatterBackend` without modifying core `gaussianx`:
 
 ```python
 from collections.abc import Sequence

@@ -19,7 +19,7 @@ def main():
 
     init_f = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
     sol = ng.driver.GroundState(
-        H_ferm, init_f, dt=0.25, method="cayley_bb", normal_only=True
+        H_ferm, init_f, dt=0.25, solver="riemannian_bb", normal_only=True
     ).solve(tol=1e-10, max_steps=400)
     print(f"Interacting fermion ring (OperatorSum): E0 = {float(sol.state.expect(H_ferm)):.8f}")
 
