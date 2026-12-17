@@ -735,6 +735,282 @@ def slater_hubbard_interaction(
     return jnp.sum(jnp.asarray(U) * n_dn * n_up, axis=-1)
 
 
+def _slater_spin_exchange_ff_primal_w2(
+    Ua: Array, Ub: Array, J_sym: Array, w2: Array
+) -> Array:
+    r"""Evaluate $-\frac{1}{2} \sum_{p \neq q} w^{(2)}_{pq} (H_{ppqq} - H_{pqqp})$ for $2N$-mode spin flip-flop."""
+    n_sites = J_sym.shape[-1]
+    n_occ = Ua.shape[-1]
+    Ad, Au = Ua[:n_sites].conj(), Ua[n_sites:].conj()
+    Bd, Bu = Ub[:n_sites], Ub[n_sites:]
+    X_ud = Au[:, :, None] * Bd[:, None, :]  # (N, K, K)
+    X_du = Ad[:, :, None] * Bu[:, None, :]  # (N, K, K)
+    Y_du = (J_sym @ X_du.reshape(n_sites, n_occ * n_occ)).reshape(n_sites, n_occ, n_occ)
+    D_ud = Au * Bd  # (N, K)
+    D_du = Ad * Bu  # (N, K)
+    Y_du_diag = J_sym @ D_du  # (N, K)
+    H_dir = jnp.einsum("ipq,iqp->pq", X_ud, Y_du)
+    H_exc = D_ud.T @ Y_du_diag
+    return -0.5 * jnp.sum(w2 * (H_dir - H_exc))
+
+
+@jax.custom_jvp
+def _slater_spin_exchange_ff_singular(
+    M_hat: Array, Ua: Array, Ub: Array, J_sym: Array, s_const: Array, phase: Array
+) -> Array:
+    r"""Exact division-free $2N$-mode spin flip-flop contraction at diagonal primal $\hat{M} = \operatorname{diag}(s)$."""
+    _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
+    w2 = phase * c2
+    return _slater_spin_exchange_ff_primal_w2(Ua, Ub, J_sym, w2)
+
+
+@_slater_spin_exchange_ff_singular.defjvp
+def _slater_spin_exchange_ff_singular_jvp(primals, tangents):
+    M_hat, Ua, Ub, J_sym, s_const, phase = primals
+    F, dUa, dUb, dJ, _, _ = tangents
+    s = s_const.astype(M_hat.dtype)
+    _, c2, c3 = _excl_prods_1_2_3(s)
+    w2 = phase * c2
+    w3 = phase * c3
+
+    val, d_orb_J = jax.jvp(
+        lambda ua, ub, jmat: _slater_spin_exchange_ff_primal_w2(ua, ub, jmat, w2),
+        (Ua, Ub, J_sym),
+        (dUa, dUb, dJ),
+    )
+
+    n_sites = J_sym.shape[-1]
+    n_occ = Ua.shape[-1]
+    Ad, Au = Ua[:n_sites].conj(), Ua[n_sites:].conj()
+    Bd, Bu = Ub[:n_sites], Ub[n_sites:]
+    X_ud = Au[:, :, None] * Bd[:, None, :]
+    X_du = Ad[:, :, None] * Bu[:, None, :]
+    Y_du = (J_sym @ X_du.reshape(n_sites, n_occ * n_occ)).reshape(n_sites, n_occ, n_occ)
+    D_ud = Au * Bd
+    D_du = Ad * Bu
+    Y_du_diag = J_sym @ D_du
+
+    H_dir = jnp.einsum("ipq,iqp->pq", X_ud, Y_du)
+    H_exc = D_ud.T @ Y_du_diag
+    H_prqq = jnp.einsum("ipq,iqr->prq", X_ud, Y_du)
+    H_ppqr = jnp.einsum("ipr,iqp->qrp", X_ud, Y_du)
+    H_pqqr = jnp.einsum("ipr,iq->prq", X_ud, Y_du_diag)
+    H_prqp = jnp.einsum("ip,iqr->rqp", D_ud, Y_du)
+
+    term12 = jnp.einsum("pqr,pq,r->", w3, H_dir - H_exc, jnp.diagonal(F))
+    term3 = -jnp.einsum("pqr,prq,rp->", w3, H_prqq, F)
+    term4 = -jnp.einsum("pqr,qrp,rq->", w3, H_ppqr, F)
+    term5 = jnp.einsum("pqr,prq,rp->", w3, H_pqqr, F)
+    term6 = jnp.einsum("pqr,rqp,rq->", w3, H_prqp, F)
+    return val, d_orb_J - 0.5 * (term12 + term3 + term4 + term5 + term6)
+
+
+def _slater_spin_exchange_one(tr: SlaterTransition, J: Array) -> Array:
+    r"""Single unbatched $2N$-mode Slater spin-exchange contraction $\langle a | \frac{1}{2}\sum_{ij} J_{ij} \mathbf{S}_i \cdot \mathbf{S}_j | b \rangle$."""
+    n_modes, n_occ = tr.U_a_bio.shape
+    n_sites = J.shape[-1]
+    if n_modes != 2 * n_sites:
+        raise ValueError(
+            f"fermion_spin_exchange expects 2*N={2 * n_sites} spin-orbitals, got {n_modes}."
+        )
+    dtype = jnp.result_type(tr.overlap, J)
+    J_arr = jnp.asarray(J, dtype=dtype)
+    J_sym = 0.5 * (J_arr + J_arr.T)
+
+    # Diagonal 1-body part from [c_{i,dn}, c^\dagger_{j,dn}] = delta_{ij}
+    j_diag = jnp.diagonal(J_sym)
+    n_all = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1).astype(dtype)
+    n_dn_diag = n_all[:n_sites]
+    n_up_diag = n_all[n_sites:]
+    val_diag = 0.25 * jnp.sum(j_diag * (n_dn_diag + n_up_diag))
+
+    # S^z S^z part: (1/4) * (1/2) sum_{p,q} V^zz_{pq} n_p n_q
+    V_zz = 0.25 * jnp.block([[J_sym, -J_sym], [-J_sym, J_sym]])
+    val_zz = _slater_2body_density_one(tr, V_zz).astype(dtype) + 0.5 * jnp.sum(
+        jnp.diagonal(V_zz) * n_all
+    )
+
+    if n_occ < 2:
+        return val_zz + val_diag
+
+    # Flip-flop part: -(1/2) sum_{ij} J_sym[i, j] <a | c^\dagger_{N+i} c^\dagger_j c_i c_{N+j} | b>
+    rdtype = tr.singular_vals.dtype
+    cond_tol = 1.0e-3 if rdtype == jnp.float64 else 1.0e-2
+    min_S = 1.0e-120 if rdtype == jnp.float64 else 1.0e-18
+    s = tr.singular_vals
+    m_scale = jnp.maximum(
+        s[0],
+        jnp.linalg.norm(tr.U_a_bio) * jnp.linalg.norm(tr.U_b_bio) / n_occ,
+    )
+    well_cond = lax.stop_gradient(
+        (m_scale > 0.0) & (s[-1] > cond_tol * m_scale) & (jnp.abs(tr.overlap) > min_S)
+    )
+
+    def _fast_ff(args):
+        tr_, Js = args
+        S = tr_.overlap.astype(dtype)
+        safe_S = jnp.where(well_cond, S, jnp.ones_like(S))
+        R = tr_.rho_weighted.astype(dtype) / safe_S
+        R_dd = R[:n_sites, :n_sites]
+        R_du = R[:n_sites, n_sites:]
+        R_ud = R[n_sites:, :n_sites]
+        R_uu = R[n_sites:, n_sites:]
+        d_du = jnp.diagonal(R_du)
+        d_ud = jnp.diagonal(R_ud)
+        return -0.5 * S * (
+            jnp.sum(Js * (R_dd * R_uu.T)) - jnp.sum(d_du * (Js @ d_ud))
+        )
+
+    def _sing_ff(args):
+        tr_, Js = args
+        Ua = tr_.U_a_bio.astype(dtype)
+        Ub = tr_.U_b_bio.astype(dtype)
+        M_hat = Ua.conj().T @ Ub
+        return _slater_spin_exchange_ff_singular(
+            M_hat, Ua, Ub, Js, tr_.singular_vals, tr_.phase.astype(dtype)
+        )
+
+    val_ff = lax.cond(well_cond, _fast_ff, _sing_ff, (tr, J_sym))
+    return val_zz + val_diag + val_ff
+
+
+def slater_spin_exchange(tr: SlaterTransition, J: Array) -> Array:
+    r"""Exact $O(N^2)$-memory division-free spin-exchange $\langle a | \frac{1}{2}\sum_{ij} J_{ij} \mathbf{S}_i \cdot \mathbf{S}_j | b \rangle$ for $2N$-mode `SlaterTransition`.
+
+    Uses blocked FlowNGS spin ordering $(\downarrow_0,\dots,\downarrow_{N-1},\uparrow_0,\dots,\uparrow_{N-1})$,
+    switching cleanly via `jax.lax.cond` from the $O(N^2)$ transition-1RDM path to exact
+    division-free Löwdin cofactors without ever allocating an $O(N^4)$ tensor.
+    """
+    J_arr = jnp.asarray(J)
+    batch = jnp.broadcast_shapes(tr.overlap.shape, J_arr.shape[:-2])
+    if not batch:
+        return _slater_spin_exchange_one(tr, J_arr)
+    tr_b = jax.tree.map(
+        lambda x, nd: jnp.broadcast_to(x, (*batch, *x.shape[x.ndim - nd :])) if nd > 0 else jnp.broadcast_to(x, batch),
+        tr,
+        SlaterTransition(0, 2, 2, 2, 1, 0),
+    )
+    J_b = jnp.broadcast_to(J_arr, (*batch, *J_arr.shape[-2:]))
+    tr_flat = jax.tree.map(
+        lambda x, nd: x.reshape((-1, *x.shape[len(batch) :])) if nd > 0 else x.reshape((-1,)),
+        tr_b,
+        SlaterTransition(0, 2, 2, 2, 1, 0),
+    )
+    J_flat = J_b.reshape((-1, *J_b.shape[len(batch) :]))
+    out = jax.vmap(_slater_spin_exchange_one)(tr_flat, J_flat)
+    return out.reshape(batch)
+
+
+def slater_density_row(tr: SlaterTransition, site: int) -> Array:
+    r"""Exact division-free vector $\langle a | n_{\mathrm{site}} n_r | b \rangle$ for all $r = 0, \dots, N-1$ in one pass."""
+    n_modes, n_occ = tr.U_a_bio.shape
+    dtype = tr.overlap.dtype
+    s_idx = int(site)
+    W1 = tr.rho_weighted
+    n_s = W1[s_idx, s_idx]
+    if n_occ == 0:
+        return jnp.zeros((n_modes,), dtype=dtype)
+    if n_occ == 1:
+        return jnp.zeros((n_modes,), dtype=dtype).at[s_idx].set(n_s)
+
+    rdtype = tr.singular_vals.dtype
+    cond_tol = 1.0e-3 if rdtype == jnp.float64 else 1.0e-2
+    min_S = 1.0e-120 if rdtype == jnp.float64 else 1.0e-18
+    s = tr.singular_vals
+    m_scale = jnp.maximum(
+        s[0],
+        jnp.linalg.norm(tr.U_a_bio) * jnp.linalg.norm(tr.U_b_bio) / n_occ,
+    )
+    well_cond = lax.stop_gradient(
+        (m_scale > 0.0) & (s[-1] > cond_tol * m_scale) & (jnp.abs(tr.overlap) > min_S)
+    )
+
+    def _fast(tr_):
+        S = tr_.overlap
+        safe_S = jnp.where(well_cond, S, jnp.ones_like(S))
+        R = tr_.rho_weighted / safe_S
+        r_diag = jnp.diagonal(R)
+        v2 = S * (r_diag[s_idx] * r_diag - R[s_idx, :] * R[:, s_idx])
+        return v2.at[s_idx].add(tr_.rho_weighted[s_idx, s_idx])
+
+    def _singular(tr_):
+        Ua_c = tr_.U_a_bio.conj()
+        Ub = tr_.U_b_bio
+        _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr_.singular_vals.astype(dtype))
+        w2 = tr_.phase * c2
+        D = Ua_c * Ub  # (N, K)
+        dir_r = D @ (w2 @ D[s_idx])
+        Ws = w2 * (Ua_c[s_idx, :, None] * Ub[s_idx, None, :])  # (K, K)
+        exc_r = jnp.sum(Ub * (Ua_c @ Ws.T), axis=-1)
+        return (dir_r - exc_r).at[s_idx].add(tr_.rho_weighted[s_idx, s_idx])
+
+    return lax.cond(well_cond, _fast, _singular, tr)
+
+
+def slater_spin_exchange_row(tr: SlaterTransition, source_site: int) -> Array:
+    r"""Exact division-free vector $\langle a | \mathbf{S}_{\mathrm{source}} \cdot \mathbf{S}_r | b \rangle$ for $r = 0, \dots, N-1$ on $2N$-mode `SlaterTransition`."""
+    n_modes, n_occ = tr.U_a_bio.shape
+    if n_modes % 2 != 0:
+        raise ValueError(f"Expected even number of spin-orbitals 2*N, got {n_modes}.")
+    n_sites = n_modes // 2
+    s_idx = int(source_site)
+    dtype = tr.overlap.dtype
+    W1 = tr.rho_weighted
+
+    row_dn = slater_density_row(tr, s_idx)
+    row_up = slater_density_row(tr, n_sites + s_idx)
+    zz = 0.25 * (row_dn[:n_sites] + row_up[n_sites:] - row_dn[n_sites:] - row_up[:n_sites])
+    diag_term = jnp.zeros((n_sites,), dtype=dtype).at[s_idx].set(
+        0.5 * (W1[s_idx, s_idx] + W1[n_sites + s_idx, n_sites + s_idx])
+    )
+    if n_occ < 2:
+        return zz + diag_term
+
+    rdtype = tr.singular_vals.dtype
+    cond_tol = 1.0e-3 if rdtype == jnp.float64 else 1.0e-2
+    min_S = 1.0e-120 if rdtype == jnp.float64 else 1.0e-18
+    s = tr.singular_vals
+    m_scale = jnp.maximum(
+        s[0],
+        jnp.linalg.norm(tr.U_a_bio) * jnp.linalg.norm(tr.U_b_bio) / n_occ,
+    )
+    well_cond = lax.stop_gradient(
+        (m_scale > 0.0) & (s[-1] > cond_tol * m_scale) & (jnp.abs(tr.overlap) > min_S)
+    )
+
+    def _fast_ff(tr_):
+        S = tr_.overlap
+        safe_S = jnp.where(well_cond, S, jnp.ones_like(S))
+        R = tr_.rho_weighted / safe_S
+        R_dd = R[:n_sites, :n_sites]
+        R_du = R[:n_sites, n_sites:]
+        R_ud = R[n_sites:, :n_sites]
+        R_uu = R[n_sites:, n_sites:]
+        d_du = jnp.diagonal(R_du)
+        d_ud = jnp.diagonal(R_ud)
+        t1 = R_uu[:, s_idx] * R_dd[s_idx, :] - d_du[s_idx] * d_ud
+        t2 = R_uu[s_idx, :] * R_dd[:, s_idx] - d_du * d_ud[s_idx]
+        return -0.5 * S * (t1 + t2)
+
+    def _sing_ff(tr_):
+        Ad, Au = tr_.U_a_bio[:n_sites].conj(), tr_.U_a_bio[n_sites:].conj()
+        Bd, Bu = tr_.U_b_bio[:n_sites], tr_.U_b_bio[n_sites:]
+        _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr_.singular_vals.astype(dtype))
+        w2 = tr_.phase * c2
+        D_ud = Au * Bd
+        D_du = Ad * Bu
+        W_ud_s = w2 * (Au[s_idx, :, None] * Bd[s_idx, None, :])
+        t1_dir = jnp.sum(Bu * (Ad @ W_ud_s.T), axis=-1)
+        t1_exc = D_du @ (w2 @ D_ud[s_idx])
+        W_du_s = w2 * (Ad[s_idx, :, None] * Bu[s_idx, None, :])
+        t2_dir = jnp.sum(Bd * (Au @ W_du_s.T), axis=-1)
+        t2_exc = D_ud @ (w2 @ D_du[s_idx])
+        return -0.5 * ((t1_dir - t1_exc) + (t2_dir - t2_exc))
+
+    ff = lax.cond(well_cond, _fast_ff, _sing_ff, tr)
+    return zz + diag_term + ff
+
+
 # ---------------------------------------------------------------------------
 # Part 3: General Paired Fermionic HFB / Bogoliubov Pfaffian Engine
 # ---------------------------------------------------------------------------
@@ -1038,6 +1314,9 @@ __all__ = [
     "slater_1body",
     "slater_2body_density",
     "slater_2body_general",
+    "slater_density_row",
     "slater_hubbard_interaction",
+    "slater_spin_exchange",
+    "slater_spin_exchange_row",
     "slater_transition",
 ]

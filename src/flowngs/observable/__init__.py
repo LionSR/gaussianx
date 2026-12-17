@@ -1,5 +1,6 @@
 """Stationary response, coexistence, spectral analysis, entanglement, and tangent excitations."""
 
+from ..operator.contraction import spin_spin_correlations
 from . import coexistence, entanglement, linear_response, low_rank, response, spectra, tangent
 from .low_rank import MomentumSector
 from .response import (
@@ -23,5 +24,6 @@ __all__ = [
     "low_rank",
     "response",
     "spectra",
+    "spin_spin_correlations",
     "tangent",
 ]

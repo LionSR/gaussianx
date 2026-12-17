@@ -312,6 +312,39 @@ def fermion_density_density_word(
     )
 
 
+def fermion_spin_exchange_word(
+    J: Array,
+    *,
+    sector: str = "fermion",
+) -> OperatorWord:
+    r"""Structured fermionic Heisenberg / Kondo spin-exchange interaction.
+
+    Represents the spin-rotational-invariant exchange operator
+
+    $$
+    \hat{O} = \frac{1}{2} \sum_{i, j = 0}^{N - 1} J_{ij}\, \mathbf{S}_i \cdot \mathbf{S}_j,
+    \qquad
+    \mathbf{S}_i = \frac{1}{2} \sum_{\alpha, \beta \in \{\downarrow, \uparrow\}}
+    c_{i\alpha}^\dagger \boldsymbol{\sigma}_{\alpha\beta} c_{i\beta},
+    $$
+
+    for a symmetric exchange matrix `J` of shape `(N, N)` (for a single bond
+    $J_k\, \mathbf{S}_0 \cdot \mathbf{S}_1$, set `J[0, 1] = J[1, 0] = J_k` with
+    zero diagonal). Uses FlowNGS blocked spin-orbital ordering
+    $(\downarrow_0, \dots, \downarrow_{N-1}, \uparrow_0, \dots, \uparrow_{N-1})$.
+    """
+    J_arr = jnp.asarray(J)
+    if J_arr.ndim != 2 or J_arr.shape[0] != J_arr.shape[1]:
+        raise ValueError(
+            f"fermion_spin_exchange_word expects a square (N, N) matrix J, got shape {J_arr.shape}."
+        )
+    return OperatorWord(
+        kind="fermion_spin_exchange",
+        sector=sector,
+        coeff=J_arr,
+    )
+
+
 def boson_linear_word(
     linear: Array,
     *,
