@@ -113,3 +113,9 @@ Component-level cross-checks (verifying individual Hubbard dimers, buffer reuse,
 | Paper | System and variational method | Page |
 |---|---|---|
 | Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)), Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)), Jiménez-Hoyos & Scuseria ([1408.2567](https://arxiv.org/abs/1408.2567)), Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)), Tosca–Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Fermionic `GaussianSum` and `GaussianMixture` (1D $t\text{--}V$ variance, $4\times 4$ Hubbard $T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$ VAP to $92.65\%$), Boutin–Bauer SIAM and 2CK impurity Rényi-2/sign reversal, bosonic multi-Gaussian AD-TDVP | [View comparisons](lcgs/gaussian_superpositions.md) |
+
+## Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
+
+| Paper | System and variational method | Page |
+|---|---|---|
+| Kraus & Cirac ([1005.5284](https://arxiv.org/abs/1005.5284)), Kraus, Lewenstein & Cirac ([1305.4577](https://arxiv.org/abs/1305.4577)), Kraus & Osborne ([1206.3102](https://arxiv.org/abs/1206.3102)) | $10\times 10$ 2D Hubbard gHFT (homogeneous, thermal, harmonic trap, BEC–BCS ramps), beyond-Gaussian `QuartetGaussian` ($\mathrm{FSBS}_4$) breaking the repulsive gHFT no-pairing barrier ($\mathcal{M} > 1$), and mixed-state Lindblad TDVP under spin-flip decoherence | [View comparisons](fermi_hubbard/kraus_hubbard.md) |

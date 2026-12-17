@@ -849,12 +849,74 @@ def grassmann_rcg(
     return solver.minimize(problem, U_init).to_minimum()
 
 
+def fermion_gibbs_fixed_point(
+    H: Any,
+    beta: float | Array,
+    init: FermionGaussian,
+    *,
+    e_const: float | Array = 0.0,
+    mixing: float = 0.5,
+    tol: float = 1.0e-10,
+    max_steps: int = 400,
+) -> SolveResult:
+    r"""Solve the finite-temperature fermionic gHFT Gibbs fixed-point equation (Kraus & Cirac `1005.5284`, Eq. 16).
+
+    Iterates the damped self-consistent map
+    $\Gamma_f^{\mathrm{new}} = (I + e^{-\beta h_f(\Gamma_f)})^{-1}$ via a pure
+    `jax.lax.while_loop` (`jit` and `vmap` safe), returning a `SolveResult` whose
+    `value` is the thermal `FermionGaussian`, `objective` is the free energy
+    $F = E - \beta^{-1} S$, and `aux` holds `{"energy": E, "entropy": S}`.
+    """
+    G0 = init.Gamma_f
+    rdtype = G0.real.dtype
+    beta_arr = jnp.asarray(beta, dtype=rdtype)
+    mix_arr = jnp.asarray(mixing, dtype=rdtype)
+    tol_arr = jnp.asarray(tol, dtype=rdtype)
+    e_const_arr = jnp.asarray(e_const, dtype=rdtype)
+
+    grad_E = jax.grad(lambda G: jnp.real(H.energy(FermionGaussian(G))))
+
+    def _gibbs_target(G: Array) -> Array:
+        h_f = fermion_field(FermionGaussian(grad_E(G)))
+        return fermions.thermal_covariance(beta_arr * h_f)
+
+    def cond(carry):
+        _, res, step = carry
+        return (step < max_steps) & (res > tol_arr) & jnp.isfinite(res)
+
+    def body(carry):
+        G, _, step = carry
+        G_tgt = _gibbs_target(G)
+        G_next = (1.0 - mix_arr) * G + mix_arr * G_tgt
+        G_next = 0.5 * (G_next + G_next.conj().mT)
+        res = jnp.max(jnp.abs(G_tgt - G))
+        return G_next, res, step + 1
+
+    res0 = jnp.max(jnp.abs(_gibbs_target(G0) - G0))
+    G_fin, res_fin, steps = jax.lax.while_loop(
+        cond, body, (G0, res0, jnp.asarray(0, dtype=jnp.int32))
+    )
+    st = FermionGaussian(G_fin)
+    E = jnp.real(H.energy(st)) + e_const_arr
+    S = st.entropy()
+    F = E - S / beta_arr
+    return SolveResult(
+        value=st,
+        objective=F,
+        residual=res_fin,
+        steps=steps,
+        converged=res_fin <= tol_arr,
+        aux={"energy": E, "entropy": S},
+    )
+
+
 __all__ = [
     "RiemannianArmijo",
     "RiemannianBB",
     "RiemannianCG",
     "fermion_cayley_bb",
     "fermion_cayley_bb_jit",
+    "fermion_gibbs_fixed_point",
     "grassmann_rcg",
     "project_pure_fermion",
     "riemannian_armijo",

@@ -7,7 +7,7 @@ from jax import Array
 
 from ..gaussian import fermions
 from ..lattice import PeriodicLattice, open_chain_hopping
-from ..vqs import CanonicalSpinSlater, SpinSlater
+from ..vqs import CanonicalSpinSlater, QuartetGaussian, SpinSlater
 
 
 class SlaterVariance(NamedTuple):
@@ -80,6 +80,8 @@ class Hubbard(NamedTuple):
             from .contraction import evaluate
 
             return evaluate(self, state)
+        if isinstance(state, QuartetGaussian):
+            return state.expect_hubbard(self.hopping, self.U)
         if isinstance(state, CanonicalSpinSlater):
             P_dn, P_up = state.one_body_density()
             N = self.hopping.shape[0]
