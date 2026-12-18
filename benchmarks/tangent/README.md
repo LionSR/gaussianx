@@ -9,11 +9,8 @@
 ~~~sh
 uv pip install -e '.[benchmarks]'
 JAX_PLATFORMS=cpu .venv/bin/python -m pytest -q test/variational/test_tangent.py
-# Exact diagonalization: about one minute per hopping on CPU.
-JAX_PLATFORMS=cpu python -B -m benchmarks.tangent.bond --hop 0.6 --output benchmarks/tangent/hop0.6
-JAX_PLATFORMS=cpu python -B -m benchmarks.tangent.bond --hop 0.2 --output benchmarks/tangent/hop0.2
-# Redraw a figure from its stored table without diagonalizing:
-JAX_PLATFORMS=cpu python -B -m benchmarks.tangent.bond --hop 0.6 --output benchmarks/tangent/hop0.6 --no-exact
+# Exact diagonalization: about one minute per hopping on CPU. Only what is out of date runs.
+(cd benchmarks && snakemake -c8 tangent_all)
 ~~~
 
 **Four distinct excitation objects** coincide for a quadratic Hamiltonian in its Gaussian ground state and differ for interacting systems:

@@ -1,0 +1,38 @@
+import json
+
+GALLERY = "../docs/assets/benchmarks/shi_2018_ngs/repro_fig14_tangent_hop{hop}.webp"
+HOPS = {str(hop).replace(".", ""): hop for hop in config["hops"]}
+
+
+rule all:
+    input:
+        expand("hop{hop}/bond.pdf", hop=config["hops"]),
+        expand(GALLERY, hop=HOPS),
+
+
+rule spectra:
+    input: script="bond.py"
+    output: "hop{hop}/bond.csv"
+    params: json.dumps(config["bond"])
+    benchmark: "parts/hop{hop}.tsv"
+    threads: 4
+    resources: runtime=10, mem_mb=4000
+    shell: "python {input.script} {wildcards.hop} {params:q} {output}"
+
+
+rule figure:
+    input: script="figures.py", data="hop{hop}/bond.csv"
+    output: "hop{hop}/bond.pdf"
+    localrule: True
+    shell: "python {input.script} {input.data} {output}"
+
+
+# Needs pdftoppm, as every rule that writes to docs/assets.
+rule gallery:
+    input:
+        script="gallery.py",
+        data=lambda w: f"hop{HOPS[w.hop]}/bond.csv",
+    output: GALLERY
+    params: hop=lambda w: HOPS[w.hop]
+    localrule: True
+    shell: "python {input.script} {input.data} {params.hop} {output}"
