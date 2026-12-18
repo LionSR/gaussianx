@@ -1,0 +1,53 @@
+{% extends "figure.svg.j2" %}
+{% set height = 411 if compact else 215 %}
+{% block title %}One variational energy minimization step{% endblock %}
+{% block description %}Transform the Hamiltonian into the frame of the trial state. Contract it against the reference, differentiate the energy and retract the step onto the state manifold. Repeat with the updated state.{% endblock %}
+{% block drawing %}
+  {% import "symbols.svg.j2" as art %}
+  {% set stages = [
+    ('state', 'Choose a state'),
+    ('pullback', 'Change frame'),
+    ('energy', 'Evaluate energy'),
+    ('step', 'Update the state'),
+  ] %}
+  <defs>
+    {{ art.surface() }}
+    <text class="math blue" id="state" text-anchor="middle" y="7" style="font-size:29px">U<tspan font-style="normal">|Φ⟩</tspan></text>
+    <text class="math blue" id="pullback" text-anchor="middle" y="7" style="font-size:29px">U<tspan dy="-10" font-size="18">†</tspan><tspan dy="10">HU</tspan></text>
+    <g class="math blue" id="energy">
+      <text text-anchor="middle" y="7" style="font-size:25px"><tspan font-style="normal">⟨Φ|</tspan>H<tspan font-style="normal">|Φ⟩</tspan></text>
+      <path d="M-5 -14q3 -3 7 -1t7 -1" class="line"/>
+    </g>
+    <g id="step">
+      <use href="#chart"/>
+      <g class="rust">
+        <path class="line" d="M-46.4 .32Q-23.2 -12.8 0 -8" style="stroke-width:4"/>
+        <circle cx="-46.4" cy=".32" r="6" fill="currentColor"/>
+        <circle r="6" cy="-8" fill="currentColor"/>
+        <path class="line" d="M-46.4 .32L0 -25.92m-10 -1 10 1-4 9" style="stroke-width:2.5"/>
+        <path class="line" d="M0 -25.92V-8" stroke-dasharray="2 4"/>
+      </g>
+    </g>
+  </defs>
+  {% for symbol, title in stages %}
+  {% set x = 70 if compact else 95 + loop.index0*216 %}
+  {% set y = 44 + loop.index0*91 if compact else 71 %}
+  <g transform="translate({{ x }} {{ y }})">
+    <use href="#{{ symbol }}"{% if loop.last %} transform="translate(0 -5) scale({{ 0.53 if compact else 0.77 }})"{% endif %}/>
+    <g transform="translate({{ '63 6' if compact else '0 65' }})" text-anchor="{{ 'start' if compact else 'middle' }}">
+      <text class="heading">{{ title }}</text>
+    </g>
+    {% if not loop.last %}
+    <path class="line blue" d="{{ 'M0 24V60m-5 -7 5 7 5 -7' if compact else 'M62 0H130m-7 -5 7 5-7 5' }}"/>
+    {% endif %}
+  </g>
+  {% endfor %}
+  {% if compact %}
+  <path class="line rust" d="M70 357V383Q70 397 56 397H22Q8 397 8 383V58Q8 44 22 44H31m-7 -5 7 5-7 5"/>
+  <text class="rust" x="85" y="403">Next step</text>
+  {% else %}
+  <path class="line rust" d="M743 152V171Q743 188 726 188H114Q95 188 95 171V152m-5 7 5 -7 5 7"/>
+  <rect x="366" y="176" width="108" height="24" class="paper"/>
+  <text class="rust" text-anchor="middle" x="420" y="193">Next step</text>
+  {% endif %}
+{% endblock %}

@@ -3,28 +3,32 @@
 <div class="bench-meta" markdown="1">
 **Paper:** S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188 (2021), [arXiv:2105.01088](https://arxiv.org/abs/2105.01088).
 
+<span class="scope">Smaller systems</span> In Figs. 1–3 the impurity chain has 40 sites here and 500 in the paper. The table gives the sizes for each comparison.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.vqs.GaussianSum`, `gaussianx.vqs.SpinSlater`, `gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`, `gaussianx.operator.Hubbard`, `gaussianx.operator.fermion_quadratic_word`, `gaussianx.operator.fermion_spin_exchange_word`, `gaussianx.operator.contraction` (`energy_variance`, `spin_spin_correlations`), `gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy` · **Benchmark script:** [benchmarks/lcgs_impurity/reproduce_2105_01088.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_impurity/reproduce_2105_01088.py)
 
-**Coverage (`arXiv:2105.01088`):** **7 / 7** numerical figures reproduced 1-to-1 · **0** numerical tables · **0** schematics excluded · **0** appendix figures/tables.
-
 **Compute:** Single CPU workstation (float64) & GPU (float64) · ~5 min parallel (~14 min sequential) on CPU for all 7 gallery figures ($L \le 60 + 20$, $2L = 32$, $R \le 16$) · ~60 s for 26-point quick CPU suite · 14,853 s (4 h 8 m) on GPU for 21 large-bath runs ($L \le 100$ SIAM, $2L \le 100$ 2CK, $M \le 24$; pass `--cluster` for $L \le 1000$).
+
+</details>
+
 </div>
 
 ## Coverage Ledger
 
-**Totals for `arXiv:2105.01088`:** 7 numerical figures reproduced 1-to-1 (out of 7 published numerical figures), 0 numerical tables, 0 schematics excluded, 0 appendix figures or tables.
-
 | Published item | Type | Local CPU scale (default) | Published / `--cluster` scale | Status | Benchmark section |
 |---|---|---|---|---|---|
-| Fig. 1(a, b) | Numerical (SIAM variance convergence & $E^*$ extrapolation) | $L = 40$, $R = 1\text{–}16$, $n \in [10, 100]$ | $L = 500$, $R = 1\text{–}16$, $n \in [50, 250]$ | Reproduced (1-to-1) | [Figure 1](#figure-1-siam-variance-convergence-and-ground-state-energy-extrapolation) |
-| Fig. 2(a, b) | Numerical (DMRG vs. SGS ground-state energy benchmark) | $L = 40$, DMRG $m = 8\text{–}32$, SGS $R = 1\text{–}16$ | $L = 500$, DMRG $m = 600\text{–}3000$, SGS $R = 1\text{–}16$ | Reproduced (1-to-1) | [Figure 2](#figure-2-siam-energy-convergence-dmrg-versus-sgs) |
-| Fig. 3(a–c) | Numerical (SIAM $C^o$, $C^e$, $\Sigma(j)$: SGS vs. DMRG) | $L = 40$, $R \in \{1,4,8,16\}$, $m \in \{16,24,32\}$ | $L = 500$, $R \in \{1,4,8,16\}$, $m \in \{1000,2000,3000\}$ | Reproduced (1-to-1) | [Figure 3](#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud) |
-| Fig. 4(a–c) | Numerical (SIAM Kondo cloud collapse & $\xi_K(\Gamma)$ scaling) | $L = 60 + L_W = 20$ ($\Lambda = 1.2$), $R = 10$ | $L = 1000 + L_W = 20$ ($\Lambda = 1.2$), $R = 14$ | Reproduced (1-to-1) | [Figure 4](#figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling) |
-| Fig. 5(a–c) | Numerical (SIAM Rényi-2 entropy $S_2$, $S_{\mathrm{imp}}/\ln 2$ & collapse) | $L = 40$, $R = 8$, $1/\Gamma = 1\text{–}12$ | $L = 400$, $R = 8$, $1/\Gamma = 1\text{–}12$ | Reproduced (1-to-1) | [Figure 5](#figure-5-siam-renyi-2-entanglement-entropy-and-impurity-scaling-collapse) |
-| Fig. 6 | Numerical (Symmetric 2CK $K_U(r)$ fixed-point sign reversal) | $2L = 32$, $R = 14$, 15 values $g \in [0.15, 1.5]$ | $2L = 400$, $R \ge 25$, 15 values $g \in [0.15, 1.5]$ | Reproduced (1-to-1) | [Figure 6](#figure-6-symmetric-two-channel-kondo-uniform-correlation-sign-reversal) |
-| Fig. 7(a, b) | Numerical (Symmetric 2CK $K_{2k_F}(r)$ collapse & $\xi_{2CK}(g)$) | $2L = 32$, $R = 14$, $g \in [0.15, 0.75]$ | $2L = 400$, $R \ge 25$, $g \in [0.15, 0.75]$ | Reproduced (1-to-1) | [Figure 7](#figure-7-symmetric-two-channel-kondo-staggered-collapse-and-screening-length) |
+| Fig. 1(a, b) | Numerical (SIAM variance convergence & $E^*$ extrapolation) | $L = 40$, $R = 1\text{–}16$, $n \in [10, 100]$ | $L = 500$, $R = 1\text{–}16$, $n \in [50, 250]$ | <span class="scope">Partial · smaller system</span> | [Figure 1](#figure-1-siam-variance-convergence-and-ground-state-energy-extrapolation) |
+| Fig. 2(a, b) | Numerical (DMRG vs. SGS ground-state energy benchmark) | $L = 40$, DMRG $m = 8\text{–}32$, SGS $R = 1\text{–}16$ | $L = 500$, DMRG $m = 600\text{–}3000$, SGS $R = 1\text{–}16$ | <span class="scope">Partial · smaller system</span> | [Figure 2](#figure-2-siam-energy-convergence-dmrg-versus-sgs) |
+| Fig. 3(a–c) | Numerical (SIAM $C^o$, $C^e$, $\Sigma(j)$: SGS vs. DMRG) | $L = 40$, $R \in \{1,4,8,16\}$, $m \in \{16,24,32\}$ | $L = 500$, $R \in \{1,4,8,16\}$, $m \in \{1000,2000,3000\}$ | <span class="scope">Partial · smaller system</span> | [Figure 3](#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud) |
+| Fig. 4(a–c) | Numerical (SIAM Kondo cloud collapse & $\xi_K(\Gamma)$ scaling) | $L = 60 + L_W = 20$ ($\Lambda = 1.2$), $R = 10$ | $L = 1000 + L_W = 20$ ($\Lambda = 1.2$), $R = 14$ | <span class="scope">Partial · smaller system</span> | [Figure 4](#figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling) |
+| Fig. 5(a–c) | Numerical (SIAM Rényi-2 entropy $S_2$, $S_{\mathrm{imp}}/\ln 2$ & collapse) | $L = 40$, $R = 8$, $1/\Gamma = 1\text{–}12$ | $L = 400$, $R = 8$, $1/\Gamma = 1\text{–}12$ | <span class="scope">Partial · smaller system</span> | [Figure 5](#figure-5-siam-renyi-2-entanglement-entropy-and-impurity-scaling-collapse) |
+| Fig. 6 | Numerical (Symmetric 2CK $K_U(r)$ fixed-point sign reversal) | $2L = 32$, $R = 14$, 15 values $g \in [0.15, 1.5]$ | $2L = 400$, $R \ge 25$, 15 values $g \in [0.15, 1.5]$ | <span class="scope">Partial · smaller system</span> | [Figure 6](#figure-6-symmetric-two-channel-kondo-uniform-correlation-sign-reversal) |
+| Fig. 7(a, b) | Numerical (Symmetric 2CK $K_{2k_F}(r)$ collapse & $\xi_{2CK}(g)$) | $2L = 32$, $R = 14$, $g \in [0.15, 0.75]$ | $2L = 400$, $R \ge 25$, $g \in [0.15, 0.75]$ | <span class="scope">Partial · smaller system</span> | [Figure 7](#figure-7-symmetric-two-channel-kondo-staggered-collapse-and-screening-length) |
 
-Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussian states (SGS / LCGS) for ground states of quantum impurities. Their solver alternates generalized subspace diagonalization ($H c = E S c$) with decoupled orthogonal imaginary-time updates of each covariance matrix. They apply this method to the particle–hole symmetric Single-Impurity Anderson Model (SIAM) and the symmetric Two-Channel Kondo (2CK) model. Here `gaussianx` reproduces all seven numerical figures with `GaussianSum[SpinSlater]`. Optimization uses Riemannian Barzilai–Borwein steps with amplitude preconditioning (`minimize_gaussian_sum(..., strategy="boutin_bauer")`). Observables use division-free `contraction.energy_variance`, `contraction.spin_spin_correlations`, and the exact two-copy fermionic SWAP Rényi-2 entropy (`gaussian_sum_renyi2_entropy`). For Figs. 2–3, we add a lightweight unfolded 2-site DMRG reference, verified against $L = 6$ exact Fock diagonalization to $\Delta E = 1.60 \times 10^{-14}$ and $\max|\Delta C| = 1.61 \times 10^{-15}$.
+Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussian states (SGS / LCGS) for ground states of quantum impurities. Their solver alternates generalized subspace diagonalization ($H c = E S c$) with decoupled orthogonal imaginary-time updates of each covariance matrix. They apply this method to the particle–hole symmetric Single-Impurity Anderson Model (SIAM) and the symmetric Two-Channel Kondo (2CK) model. Here `gaussianx` compares all seven numerical figures with `GaussianSum[SpinSlater]`. Optimization uses Riemannian Barzilai–Borwein steps with amplitude preconditioning (`minimize_gaussian_sum(..., strategy="boutin_bauer")`). Observables use division-free `contraction.energy_variance`, `contraction.spin_spin_correlations`, and the exact two-copy fermionic SWAP Rényi-2 entropy (`gaussian_sum_renyi2_entropy`). For Figs. 2–3, we add a lightweight unfolded 2-site DMRG reference, verified against $L = 6$ exact Fock diagonalization to $\Delta E = 1.60 \times 10^{-14}$ and $\max|\Delta C| = 1.61 \times 10^{-15}$.
 
 !!! info "Compute Scale"
     - **Item:** Bath lengths $L$ and superposition rank $R$ across Figs. 1–7.
@@ -36,7 +40,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
     - **Item:** Rank-1 mean-field stationary point ($R = 1$ in Figs. 1–3) and per-rank iteration budget $n$.
     - **Observation:** At $U = t = 1$ and $U/\Gamma = 5$ ($U/(\pi\Gamma) \approx 1.59 > 1$), the spin-restricted paramagnetic Hartree–Fock state (RHF, $U_\downarrow = U_\uparrow$) is a *saddle point* on the single-Gaussian manifold. It gives $E_{\mathrm{RHF}} = -49.601238$, exact variance $\delta_H^2 = U^2/16 = 0.062500$, $\max|C^e| = 7.98 \times 10^{-32}$, and $\Sigma(L-1) = 0$. The spin-broken UHF minimum lies $0.0192\,t$ lower ($E_{\mathrm{UHF}} = -49.620429$, $\delta_H^2 = 1.995 \times 10^{-2}$, $\max|C^e| = 1.25 \times 10^{-2}$, $\Sigma(L-1) = 0.471$). In addition, the paper omits the step size $\delta s$ and rank-growth perturbation norm $\|Q - I\|_F$. In `gaussianx`, `boutin_bauer` uses accelerated Riemannian Barzilai–Borwein steps instead of fixed first-order steps.
     - **Verification:** Evaluating both states on $L = 40$ shows that the published $R = 1$ data sit on the paramagnetic RHF branch. This matches Fig. 1(a) ($\delta_H^2(1) \approx 0.0625$), Fig. 2(b) ($E_0 - E^* \approx 0.065$), and Fig. 3(b–c) ($C^e(r) \equiv 0$, flat even-step plateaus in $\Sigma(j)$, and $\Sigma(L-1) = 0$). Starting from the noninteracting ground state preserves spin symmetry until random rotations break it at $R \ge 2$.
-    - **Resolution:** Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper 1-to-1. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ BB steps per rank (covering the same variance decades as $50\text{–}250$ fixed steps); `--cluster` uses $n \in \{50, 75, 100, 150, 200, 250\}$.
+    - **Resolution:** Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ BB steps per rank (covering the same variance decades as $50\text{–}250$ fixed steps); `--cluster` uses $n \in \{50, 75, 100, 150, 200, 250\}$.
 
 !!! danger "Published Erratum"
     - **Item:** Subsystem-size indexing in Sec. IV.C / Fig. 5(a) and staggered sign convention in Eq. (24) / Fig. 7(a).
@@ -59,7 +63,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 40 vs 500 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 1](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig1_convergence.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig1_convergence.webp)
@@ -89,7 +93,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 40 vs 500 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 2](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig2_benchmark.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig2_benchmark.webp)
@@ -119,7 +123,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 40 vs 500 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 3](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig3_spinspin.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig3_spinspin.webp)
@@ -149,7 +153,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 60 vs 1,000 bath sites, plus 20 each</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 4](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig4_k1_collapse.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig4_k1_collapse.webp)
@@ -179,7 +183,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 40 vs 400 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 5](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig5_entropy.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig5_entropy.webp)
@@ -209,7 +213,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 vs 400 sites, rank 14</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 6](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig6_2ck_ku.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig6_2ck_ku.webp)
@@ -239,7 +243,7 @@ Boutin and Bauer optimize linear combinations of non-orthogonal fermionic Gaussi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 vs 400 sites, rank 14</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2105.01088 Fig. 7](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig7_2ck_xi.webp)](../../assets/benchmarks/boutin_bauer_2021_impurity/repro_2105_fig7_2ck_xi.webp)

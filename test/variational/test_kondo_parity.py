@@ -392,3 +392,138 @@ def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
                     assert alias.name.split(".")[0] not in forbidden, f"Forbidden import {alias.name} in {rel}"
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert node.module.split(".")[0] not in forbidden, f"Forbidden import {node.module} in {rel}"
+
+
+def test_d4_2d_sc_kondo_matches_unreduced_square_2d():
+    """Verify native 5-irrep D4 reduction matches unreduced sc_kondo_square_2d on 5x5 & 3x3 lattices."""
+    from gaussianx import driver
+
+    with jax.enable_x64():
+        # (a) 3x3 edge case (A2 irrep has 0 modes and is filtered out cleanly):
+        H_d4_3 = kp.sc_kondo_square_2d_d4(3, U=2.0, J=2.5)
+        H_full_3 = kp.sc_kondo_square_2d(3, 3, U=2.0, J=2.5)
+        g3 = H_d4_3.geometry
+        assert "A2" not in g3.irrep_names
+        assert sum(m * int(d) for m, d in zip(g3.block_sizes, g3.multiplicities)) == 9
+        d3, s3 = kp.d4_bcs_parity_seeds(H_d4_3)
+        np.testing.assert_allclose(H_d4_3.energy(d3), H_full_3.energy(g3.expand_state(d3)), atol=1e-13)
+        np.testing.assert_allclose(H_d4_3.energy(s3), H_full_3.energy(g3.expand_state(s3)), atol=1e-13)
+
+        # (b) 5x5 full 5-irrep reduction (A1, A2, B1, B2, Ex):
+        H_d4 = kp.sc_kondo_square_2d_d4(5, U=2.0, J=3.0)
+        H_full = kp.sc_kondo_square_2d(5, 5, U=2.0, J=3.0)
+        g5 = H_d4.geometry
+        assert g5.irrep_names == ("A1", "A2", "B1", "B2", "Ex")
+        assert sum(m * int(d) for m, d in zip(g5.block_sizes, g5.multiplicities)) == 25
+
+        d_seed, s_seed = kp.d4_bcs_parity_seeds(H_d4)
+        for st_d4 in (d_seed, s_seed):
+            st_full = g5.expand_state(st_d4)
+            # Round-trip project_state(expand_state(st_d4)) == st_d4:
+            st_rt = g5.project_state(st_full)
+            for b1, b2 in zip(st_rt.blocks, st_d4.blocks, strict=True):
+                np.testing.assert_allclose(b1, b2, atol=1e-14)
+            np.testing.assert_allclose(H_d4.energy(st_d4), H_full.energy(st_full), atol=1e-13)
+            np.testing.assert_allclose(H_d4.impurity_mz(st_d4), H_full.impurity_mz(st_full), atol=1e-13)
+            np.testing.assert_allclose(H_d4.bath_number(st_d4), H_full.bath_number(st_full), atol=1e-13)
+            np.testing.assert_allclose(H_d4.bath_parity(st_d4), H_full.bath_parity(st_full), atol=1e-13)
+            np.testing.assert_allclose(
+                g5.orbit_to_grid(H_d4.pairing_profile(st_d4)),
+                H_full.pairing_profile(st_full).reshape(5, 5),
+                atol=1e-13,
+            )
+            sc_d4 = H_d4.spin_correlations(st_d4)
+            sc_full = H_full.spin_correlations(st_full)
+            np.testing.assert_allclose(g5.orbit_to_grid(sc_d4.chi_x), sc_full.chi_x.reshape(5, 5), atol=1e-13)
+            np.testing.assert_allclose(g5.orbit_to_grid(sc_d4.chi_y), sc_full.chi_y.reshape(5, 5), atol=1e-13)
+            np.testing.assert_allclose(g5.orbit_to_grid(sc_d4.chi_z), sc_full.chi_z.reshape(5, 5), atol=1e-13)
+            np.testing.assert_allclose(sc_d4.sum_chi, sc_full.sum_chi, atol=1e-12)
+
+        # (c) Ground-state minimization via unified solve_parity_ground matches unreduced to < 1e-12:
+        res_d4 = kp.solve_parity_ground(H_d4, d_seed, dt=0.05, tol=1e-9, max_steps=600)
+        res_full = kp.solve_parity_ground(H_full, g5.expand_state(d_seed), dt=0.05, tol=1e-9, max_steps=600)
+        np.testing.assert_allclose(H_d4.energy(res_d4.state), H_full.energy(res_full.state), atol=1e-12)
+        np.testing.assert_allclose(
+            g5.orbit_to_grid(H_d4.pairing_profile(res_d4.state)),
+            H_full.pairing_profile(res_full.state).reshape(5, 5),
+            atol=1e-9,
+        )
+
+        # (d) Real-time quench via driver.RealTime matches unreduced to < 1e-11:
+        H_d4_q = kp.sc_kondo_square_2d_d4(5, U=2.0, J=1.5, hz=0.4)
+        H_full_q = kp.sc_kondo_square_2d(5, 5, U=2.0, J=1.5, hz=0.4)
+        rt_d4 = driver.RealTime(H_d4_q, res_d4.state, dt=0.02, integrator="rk4")
+        rt_full = driver.RealTime(H_full_q, g5.expand_state(res_d4.state), dt=0.02, integrator="rk4")
+        rt_d4.run(10)
+        rt_full.run(10)
+        np.testing.assert_allclose(
+            H_d4_q.energy(rt_d4.variational_state), H_full_q.energy(rt_full.variational_state), atol=1e-11
+        )
+        np.testing.assert_allclose(
+            H_d4_q.impurity_mz(rt_d4.variational_state), H_full_q.impurity_mz(rt_full.variational_state), atol=1e-11
+        )
+
+
+def test_fixed_parity_bcs_only_and_two_lead_singlet_seed():
+    """Verify fixed_parity single-twist mode, bcs_only Wick selector, and two_lead_singlet_seed."""
+    with jax.enable_x64():
+        # (a) fixed_parity=+1/-1 matches fixed_parity=None on even/odd pure complex states (energy, obs, grad):
+        N = 5
+        H_both = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25)
+        H_even = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25, fixed_parity=+1)
+        H_odd = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25, fixed_parity=-1)
+        d_seed, s_seed = kp.bcs_parity_seeds(H_both.h_bath, 2.0, N // 2)
+
+        # Apply a small complex unitary rotation preserving exact parity (complex paired state!):
+        rng = np.random.default_rng(202605)
+        K_c = rng.normal(scale=0.12, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.12, size=(2 * N, 2 * N))
+        K_c = 0.5 * (K_c + K_c.conj().T)
+        # BdG-symmetric generator preserves FermionGaussian manifold and exact parity!
+        H_rot = np.block([[K_c, np.zeros((2 * N, 2 * N))], [np.zeros((2 * N, 2 * N)), -K_c.T]])
+        U_rot = np.asarray(jax.scipy.linalg.expm(jnp.asarray(-1j * H_rot)))
+
+        for H_fp, seed in ((H_even, d_seed), (H_odd, s_seed)):
+            Gf_c = jnp.asarray(U_rot @ np.asarray(seed.Gamma_f) @ U_rot.conj().T)
+            st_c = FermionGaussian(Gf_c)
+            np.testing.assert_allclose(H_fp.energy(st_c), H_both.energy(st_c), atol=1e-13)
+            np.testing.assert_allclose(H_fp.impurity_mz(st_c), H_both.impurity_mz(st_c), atol=1e-13)
+            sc_fp = H_fp.spin_correlations(st_c)
+            sc_bo = H_both.spin_correlations(st_c)
+            np.testing.assert_allclose(sc_fp.chi_x, sc_bo.chi_x, atol=1e-13)
+            np.testing.assert_allclose(sc_fp.chi_y, sc_bo.chi_y, atol=1e-13)
+            np.testing.assert_allclose(sc_fp.chi_z, sc_bo.chi_z, atol=1e-13)
+            # Riemannian / TDVP tangent flows on the pure fixed-parity manifold match identically!
+            np.testing.assert_allclose(
+                st_c.real_time_rhs(H_fp).Gamma_f, st_c.real_time_rhs(H_both).Gamma_f, atol=1e-12
+            )
+            np.testing.assert_allclose(
+                st_c.imaginary_time_rhs(H_fp).Gamma_f, st_c.imaginary_time_rhs(H_both).Gamma_f, atol=1e-12
+            )
+
+        # (b) bcs_only=True drops Hartree-Fock terms (and sets default mu=0 instead of -U/2):
+        H_bcs = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25, bcs_only=True)
+        H_full_mu0 = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25, mu=0.0, bcs_only=False)
+        st_b = d_seed
+        n_m = 2 * N
+        rho_dn = jnp.diag(st_b.Gamma_f[n_m : n_m + N, n_m : n_m + N]).real
+        rho_up = jnp.diag(st_b.Gamma_f[n_m + N :, n_m + N :]).real
+        rho_du = jnp.diag(st_b.Gamma_f[n_m : n_m + N, n_m + N :])
+        hf_term = -2.0 * float(jnp.sum(rho_dn * rho_up - jnp.abs(rho_du) ** 2))
+        np.testing.assert_allclose(H_full_mu0.energy(st_b) - H_bcs.energy(st_b), hf_term, atol=1e-13)
+        mu_shift = 0.5 * 2.0 * float(jnp.sum(rho_dn + rho_up))
+        np.testing.assert_allclose(H_both.energy(st_b) - H_bcs.energy(st_b), mu_shift + hf_term, atol=1e-13)
+
+        # (c) two_lead_singlet_seed (both unfolded and folded, exact odd-electron singlet S^2 = 0):
+        for L_lead in (4, 5):
+            expected_n = float(4 * (L_lead // 2) + 1)
+            st_2l, sx_2l = kp.two_lead_singlet_seed(L_lead, folded=False)
+            H_2l = kp.two_lead_kondo_chain(L_lead, 1.5, 1.5, sigma_x_imp=sx_2l)
+            assert bool(st_2l.is_pure())
+            np.testing.assert_allclose(H_2l.bath_number(st_2l), expected_n, atol=1e-12)
+            np.testing.assert_allclose(H_2l.total_spin_squared(st_2l), 0.0, atol=1e-10)
+
+            st_fold, sx_fold = kp.two_lead_singlet_seed(L_lead, folded=True)
+            H_fold = kp.two_lead_kondo_chain(L_lead, 1.5, 1.5, folded=True, sigma_x_imp=sx_fold)
+            assert bool(st_fold.is_pure())
+            np.testing.assert_allclose(H_fold.bath_number(st_fold), expected_n, atol=1e-12)
+            np.testing.assert_allclose(H_fold.total_spin_squared(st_fold), 0.0, atol=1e-10)

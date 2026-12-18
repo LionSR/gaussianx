@@ -647,10 +647,152 @@ def gaussian_sum_renyi2_entropy(
     return -scale * jnp.log(jnp.maximum(purity, tiny))
 
 
+def _masked_slater_block_overlaps(
+    orbitals: Array, mask_a: Array
+) -> tuple[Array, Array]:
+    r"""Return `(A_ov, B_ov)` of shape `(M, M, K, K)` for static-shape boolean site mask `mask_a`."""
+    m, n_tot, k = orbitals.shape
+    ma = mask_a.astype(orbitals.real.dtype)
+    mb = (~mask_a).astype(orbitals.real.dtype)
+    UA_f = (orbitals * ma[None, :, None]).transpose(1, 0, 2).reshape(n_tot, m * k)
+    UB_f = (orbitals * mb[None, :, None]).transpose(1, 0, 2).reshape(n_tot, m * k)
+    A_ov = (UA_f.conj().T @ UA_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    B_ov = (UB_f.conj().T @ UB_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    return A_ov, B_ov
+
+
+def _slater_total_overlap(orbitals: Array) -> Array:
+    m, n_tot, k = orbitals.shape
+    if k == 0:
+        return jnp.ones((m, m), dtype=orbitals.dtype)
+    U_f = orbitals.transpose(1, 0, 2).reshape(n_tot, m * k)
+    S_mat = (U_f.conj().T @ U_f).reshape(m, k, m, k).transpose(0, 2, 1, 3)
+    return jnp.linalg.det(S_mat)
+
+
+def gaussian_sum_renyi2_profile(
+    state,
+    cut_sizes: Sequence[int] | Array | None = None,
+    *,
+    site_order: Sequence[int] | Array | None = None,
+    units: Literal["nats", "bits"] = "nats",
+    return_purity: bool = False,
+) -> Array | tuple[Array, Array]:
+    r"""Compiled `lax.scan` all-cuts Rényi-2 entanglement profile for fermionic `GaussianSum`.
+
+    Evaluates exact division-free $S_2(A_\ell) = -\ln \mathrm{Tr}(\rho_{A_\ell}^2)$
+    for every contiguous bipartition $A_\ell = \{\pi_0, \dots, \pi_{\ell-1}\}$
+    ($\ell \in$ `cut_sizes`, defaulting to $\ell = 1, \dots, N - 1$) inside a single
+    static-shape `jax.lax.scan`, eliminating $O(L)$ Python dispatches and XLA
+    recompilations. Works inside `jax.jit` and `jax.vmap` for `GaussianSum[SlaterKet]`,
+    `GaussianSum[SpinSlater]`, and single `SlaterKet` / `SpinSlater` states.
+    """
+    from ..vqs.gaussian_sum import GaussianSum, SlaterKet
+    from ..vqs.slater import SpinSlater
+
+    scale = _unit_scale(units)
+    if isinstance(state, (SlaterKet, SpinSlater)):
+        rdtype = jax.tree.leaves(state)[0].real.dtype
+        state = GaussianSum.from_branches(jnp.ones((1,), dtype=rdtype), [state])
+    if not isinstance(state, GaussianSum):
+        raise TypeError(
+            f"gaussian_sum_renyi2_profile expects GaussianSum[SlaterKet|SpinSlater] "
+            f"(or single SlaterKet/SpinSlater), got {type(state).__name__}."
+        )
+
+    br = state.branches
+    if isinstance(br, SlaterKet):
+        orb = br.orbitals
+        if site_order is not None:
+            orb = orb[:, jnp.asarray(site_order, dtype=jnp.int32), :]
+        n_total = int(orb.shape[-2])
+        is_spin = False
+        S_ov = _slater_total_overlap(orb)
+        orb_dn = orb_up = None
+    elif isinstance(br, SpinSlater):
+        orb_dn, orb_up = br.down, br.up
+        if site_order is not None:
+            perm = jnp.asarray(site_order, dtype=jnp.int32)
+            orb_dn = orb_dn[:, perm, :]
+            orb_up = orb_up[:, perm, :]
+        n_total = int(orb_dn.shape[-2])
+        is_spin = True
+        S_ov = _slater_total_overlap(orb_dn) * _slater_total_overlap(orb_up)
+        orb = None
+    else:
+        raise TypeError(
+            f"gaussian_sum_renyi2_profile supports SlaterKet or SpinSlater branches, "
+            f"got {type(br).__name__}."
+        )
+
+    cut_arr = (
+        jnp.arange(1, n_total, dtype=jnp.int32)
+        if cut_sizes is None
+        else jnp.asarray(cut_sizes, dtype=jnp.int32).ravel()
+    )
+    rdtype = state.coeffs.real.dtype
+    if cut_arr.shape[0] == 0:
+        empty = jnp.zeros((0,), dtype=rdtype)
+        return (empty, empty) if return_purity else empty
+
+    masks = jnp.arange(n_total, dtype=jnp.int32)[None, :] < cut_arr[:, None]
+    trivial = (cut_arr <= 0) | (cut_arr >= n_total)
+
+    m = state.n_branches
+    dtype = jnp.result_type(state.coeffs, S_ov)
+    c = jnp.asarray(state.coeffs, dtype=dtype)
+    c_conj = c.conj()
+    norm2 = jnp.real(jnp.vdot(c, S_ov @ c))
+    w_bd = jnp.outer(c_conj, c_conj)
+    tiny_norm = jnp.asarray(1.0e-300 if rdtype == jnp.float64 else 1.0e-30, dtype=rdtype)
+    denom = jnp.maximum(norm2 * norm2, tiny_norm)
+
+    tri_a, tri_g = np.triu_indices(m)
+    a_pairs = jnp.asarray(tri_a, dtype=jnp.int32)
+    g_pairs = jnp.asarray(tri_g, dtype=jnp.int32)
+    mult = jnp.asarray(np.where(tri_a == tri_g, 1.0, 2.0), dtype=rdtype)
+
+    def _eval_cut(_carry, cut_item):
+        mask_a, is_triv = cut_item
+        if not is_spin:
+            A_ov, B_ov = _masked_slater_block_overlaps(orb, mask_a)
+            A_dn = B_dn = A_up = B_up = None
+        else:
+            A_dn, B_dn = _masked_slater_block_overlaps(orb_dn, mask_a)
+            A_up, B_up = _masked_slater_block_overlaps(orb_up, mask_a)
+            A_ov = B_ov = None
+
+        def _pair_step(acc, pair_data):
+            alpha, gamma, factor = pair_data
+            if not is_spin:
+                T_bd = _slater_swap_det_block(A_ov, B_ov, alpha, gamma)
+            else:
+                T_bd = _slater_swap_det_block(A_dn, B_dn, alpha, gamma) * _slater_swap_det_block(
+                    A_up, B_up, alpha, gamma
+                )
+            contrib = factor * c[alpha] * c[gamma] * jnp.sum(w_bd * T_bd)
+            return acc + jnp.real(contrib).astype(rdtype), None
+
+        num, _ = jax.lax.scan(
+            _pair_step, jnp.zeros((), dtype=rdtype), (a_pairs, g_pairs, mult)
+        )
+        q = jnp.where(is_triv, jnp.ones((), dtype=rdtype), num / denom)
+        return None, q
+
+    _, purities = jax.lax.scan(_eval_cut, None, (masks, trivial))
+    tiny = jnp.finfo(rdtype).tiny
+    s2 = -scale * jnp.log(jnp.maximum(purities, tiny))
+    s2 = jnp.where(trivial, jnp.zeros_like(s2), s2)
+    if return_purity:
+        return s2, purities
+    return s2
+
+
 __all__ = [
     "eq6_entropy_model",
     "fit_entropy_profile",
     "gaussian_sum_renyi2_entropy",
+    "gaussian_sum_renyi2_profile",
     "gaussian_sum_renyi2_purity",
     "renyi2_entropy",
     "renyi2_mc",

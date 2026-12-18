@@ -1,5 +1,5 @@
-/* Benchmark gallery controls:
-   1. Displays all two-pane benchmark comparisons side-by-side by default.
+/* Guide diagrams and benchmark gallery controls:
+   1. Stacks comparisons initially on narrow screens.
    2. Provides a Side-by-side / Stacked (full width) toggle on every two-pane card.
    3. Opens a full-resolution lightbox on image click (Esc or click to close). */
 
@@ -7,48 +7,66 @@
   function ensureLightbox() {
     let box = document.getElementById("fig-lightbox");
     if (box) return box;
-    box = document.createElement("div");
+    box = document.createElement("dialog");
     box.id = "fig-lightbox";
     box.className = "fig-lightbox";
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-modal", "true");
-    box.innerHTML = '<img alt=""><div class="fig-lightbox-label"></div>';
-    box.addEventListener("click", () => box.classList.remove("open"));
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") box.classList.remove("open");
-    });
+    box.setAttribute("aria-label", "Enlarged figure");
+    box.addEventListener("click", () => box.close());
     document.body.appendChild(box);
     return box;
   }
 
-  function enhancePair(pair) {
+  function showFigure(img, anchor, diagram) {
+    const box = ensureLightbox();
+    box.classList.toggle("diagram", diagram);
+
+    // Keep the palette and respond to rotation while a diagram is enlarged.
+    const picture = img.closest("picture");
+    const enlarged = picture ? picture.cloneNode(true) : new Image();
+    if (!picture) {
+      enlarged.src = anchor.href || img.src;
+      enlarged.alt = img.alt;
+    }
+
+    const footer = document.createElement("div");
+    footer.className = "fig-lightbox-label";
+    if (!diagram) {
+      const label = anchor
+        .closest(".fig-pane")
+        ?.querySelector(".fig-pane-label");
+      footer.textContent = [label?.textContent, img.alt]
+        .filter(Boolean)
+        .join(" — ");
+    }
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "Close";
+    footer.append(close);
+    box.replaceChildren(enlarged, footer);
+    box.showModal();
+  }
+
+  function enhanceFigure(pair) {
     if (pair.dataset.galleryEnhanced === "1") return;
     pair.dataset.galleryEnhanced = "1";
 
-    const grid = pair.querySelector(".fig-pair-grid");
-    if (!grid) return;
-
-    const box = ensureLightbox();
-    pair.querySelectorAll(".fig-pane-canvas a").forEach((anchor) => {
-      const img = anchor.querySelector("img");
-      if (!img) return;
+    const diagram = pair.classList.contains("doc-figure");
+    const links = pair.querySelectorAll(diagram ? "a" : ".fig-pane-canvas a");
+    links.forEach((anchor) => {
+      const images = Array.from(anchor.querySelectorAll("img"));
+      if (!images.length) return;
+      anchor.setAttribute("aria-haspopup", "dialog");
       anchor.addEventListener("click", (ev) => {
-        if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        const img = images.find((image) => image.getClientRects().length);
+        if (!img) return;
         ev.preventDefault();
-        const paneLabel =
-          anchor.closest(".fig-pane")?.querySelector(".fig-pane-label")?.textContent || "";
-        const lbImg = box.querySelector("img");
-        const lbLabel = box.querySelector(".fig-lightbox-label");
-        lbImg.src = anchor.getAttribute("href") || img.src;
-        lbImg.alt = img.alt || "";
-        lbLabel.textContent = paneLabel
-          ? `${paneLabel} — ${img.alt || ""} (click or press Esc to close)`
-          : `${img.alt || ""} (click or press Esc to close)`;
-        box.classList.add("open");
+        showFigure(img, anchor, diagram);
       });
     });
 
-    if (grid.classList.contains("single")) return;
+    const grid = pair.querySelector(".fig-pair-grid");
+    if (!grid || grid.classList.contains("single")) return;
 
     const toolbar = document.createElement("div");
     toolbar.className = "fig-pair-toolbar";
@@ -62,10 +80,11 @@
     const btnStack = document.createElement("button");
     btnStack.type = "button";
     btnStack.className = "fig-layout-btn";
-    btnStack.textContent = "Stacked (full width)";
+    btnStack.textContent = "Stacked";
 
     function setMode(stacked) {
       grid.classList.toggle("stacked", stacked);
+      grid.classList.toggle("side", !stacked);
       btnSide.setAttribute("aria-pressed", stacked ? "false" : "true");
       btnStack.setAttribute("aria-pressed", stacked ? "true" : "false");
     }
@@ -78,12 +97,14 @@
     toolbar.appendChild(btnStack);
     pair.insertBefore(toolbar, grid);
 
-    // Default every two-pane benchmark card to side-by-side layout.
-    setMode(grid.classList.contains("stacked"));
+    setMode(
+      grid.classList.contains("stacked") ||
+        matchMedia("(max-width: 900px)").matches,
+    );
   }
 
   function enhanceAll() {
-    document.querySelectorAll(".fig-pair").forEach(enhancePair);
+    document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
   }
 
   if (typeof document$ !== "undefined") {

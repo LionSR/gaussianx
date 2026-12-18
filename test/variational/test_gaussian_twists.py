@@ -303,3 +303,113 @@ def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     Hn_re = jax.hessian(lambda a: f_n0(a).real)(alpha_sing)
     np.testing.assert_allclose(gn_im, np.array([-0.5, -0.5]), rtol=1e-11, atol=1e-12)
     np.testing.assert_allclose(Hn_re, np.full((2, 2), 0.5), rtol=1e-10, atol=1e-11)
+
+
+def test_fermion_twisted_expect_block_offdiag_fast_path_and_speedup():
+    """Verify block-off-diagonal det fast path in fermion_twisted_expect (k=0,2,4), parity, 2pt, and AD."""
+    import time
+
+    with jax.enable_x64():
+        rng = np.random.default_rng(202604)
+        N = 12
+        # Build a genuine real paired BCS Majorana covariance (exact block-off-diagonal: Gamma_m[:N, :N] == 0):
+        A_r = rng.normal(scale=0.5, size=(N, N))
+        h_r = 0.5 * (A_r + A_r.T)
+        B_r = rng.normal(scale=0.4, size=(N, N))
+        D_r = 0.5 * (B_r - B_r.T)
+        H_bdg = np.block([[h_r, D_r], [D_r.T, -h_r]])
+        _, vecs = np.linalg.eigh(H_bdg)
+        W = vecs[:, :N]
+        Gamma_f = jnp.asarray(W @ W.T)
+        Gamma_m = fermions.majorana_covariance(Gamma_f)
+        # Confirm exact block-off-diagonal structure:
+        assert float(jnp.max(jnp.abs(Gamma_m[:N, :N]))) < 1e-14
+        assert float(jnp.max(jnp.abs(Gamma_m[N:, N:]))) < 1e-14
+
+        alpha = jnp.asarray(rng.uniform(-2.5, 2.5, size=(N,)))
+
+        # Reference via explicit general skew-symmetric Pfaffian on B = _twist_kernel(Gm, alpha):
+        def _general_expect(Gm_in, al_in, rows_in=None):
+            B, s_vec, perm_sign = fermion_twist._twist_kernel(Gm_in, al_in)
+            if rows_in is None:
+                return perm_sign * fermion_twist.pf(B)
+            N_in = Gm_in.shape[-1] // 2
+            L = jnp.asarray(rows_in, dtype=B.dtype)
+            I_m_iG = jnp.eye(2 * N_in, dtype=B.dtype) - 1j * jnp.asarray(Gm_in, dtype=B.dtype)
+            P = s_vec[:, None] * (I_m_iG @ L.T)
+            W_full = L @ I_m_iG @ L.T
+            W_u = jnp.triu(W_full, 1)
+            W = W_u - W_u.T
+            M_bor = jnp.block([[B, P], [-P.T, W]])
+            return perm_sign * fermion_twist.pf(M_bor)
+
+        # (a) k = 0 value and jax.grad wrt BOTH alpha and Gamma_m:
+        v_fast = fermion_twist.fermion_twisted_expect(Gamma_m, alpha)
+        v_gen = _general_expect(Gamma_m, alpha)
+        np.testing.assert_allclose(v_fast, v_gen, rtol=1e-13, atol=1e-13)
+
+        g_fast_al = jax.grad(lambda a: fermion_twist.fermion_twisted_expect(Gamma_m, a).real)(alpha)
+        g_gen_al = jax.grad(lambda a: _general_expect(Gamma_m, a).real)(alpha)
+        np.testing.assert_allclose(g_fast_al, g_gen_al, rtol=1e-13, atol=1e-13)
+
+        g_fast_gm = jax.grad(lambda G: fermion_twist.fermion_twisted_expect(G, alpha).real)(Gamma_m)
+        g_gen_gm = jax.grad(lambda G: _general_expect(G, alpha).real)(Gamma_m)
+        np.testing.assert_allclose(g_fast_gm, g_gen_gm, rtol=1e-13, atol=1e-13)
+
+        # (b) k = 2 and k = 4 bordered insertions (value + grad):
+        rows_2 = jnp.stack([
+            fermion_twist.majorana_row_c(N, 0, dagger=True),
+            fermion_twist.majorana_row_c(N, 3, dagger=False),
+        ])
+        rows_4 = jnp.stack([
+            fermion_twist.majorana_row_c(N, 0, dagger=True),
+            fermion_twist.majorana_row_c(N, 1, dagger=False),
+            fermion_twist.majorana_row_c(N, 2, dagger=True),
+            fermion_twist.majorana_row_c(N, 4, dagger=False),
+        ])
+        for rows in (rows_2, rows_4):
+            val_f = fermion_twist.fermion_twisted_expect(Gamma_m, alpha, rows)
+            val_g = _general_expect(Gamma_m, alpha, rows)
+            np.testing.assert_allclose(val_f, val_g, rtol=1e-13, atol=1e-13)
+            gf = jax.grad(lambda a: fermion_twist.fermion_twisted_expect(Gamma_m, a, rows).real)(alpha)
+            gg = jax.grad(lambda a: _general_expect(Gamma_m, a, rows).real)(alpha)
+            np.testing.assert_allclose(gf, gg, rtol=1e-13, atol=1e-13)
+
+        # (c) fermion_parity_expect and fermion_twisted_2pt(..., return_expect=True):
+        par_fast = fermion_twist.fermion_parity_expect(Gamma_m)
+        par_gen = _general_expect(Gamma_m, jnp.full(N, math.pi)).real
+        np.testing.assert_allclose(par_fast, par_gen, rtol=1e-13, atol=1e-13)
+
+        tw_exp, tw_mat = fermion_twist.fermion_twisted_2pt(
+            Gamma_m, alpha, rows_2, rows_2, return_expect=True
+        )
+        tw_mat_only = fermion_twist.fermion_twisted_2pt(Gamma_m, alpha, rows_2, rows_2)
+        np.testing.assert_allclose(tw_exp, v_fast, rtol=1e-14, atol=1e-14)
+        np.testing.assert_allclose(tw_mat, tw_mat_only, rtol=1e-14, atol=1e-14)
+
+        # (d) Speedup check on N = 64 block-off-diagonal state (fast det vs general skew Pfaffian):
+        N_big = 64
+        A_b = rng.normal(scale=0.3, size=(N_big, N_big))
+        h_b = 0.5 * (A_b + A_b.T)
+        B_b = rng.normal(scale=0.25, size=(N_big, N_big))
+        D_b = 0.5 * (B_b - B_b.T)
+        _, vecs_b = np.linalg.eigh(np.block([[h_b, D_b], [D_b.T, -h_b]]))
+        Gm_big = fermions.majorana_covariance(jnp.asarray(vecs_b[:, :N_big] @ vecs_b[:, :N_big].T))
+        al_big = jnp.asarray(rng.uniform(-2.0, 2.0, size=(N_big,)))
+
+        f_fast = jax.jit(lambda G, a: fermion_twist.fermion_twisted_expect(G, a))
+        f_gen = jax.jit(lambda G, a: _general_expect(G, a))
+        val_fast_b = f_fast(Gm_big, al_big).block_until_ready()
+        val_gen_b = f_gen(Gm_big, al_big).block_until_ready()
+        np.testing.assert_allclose(val_fast_b, val_gen_b, rtol=1e-12, atol=1e-12)
+
+        t0 = time.perf_counter()
+        for _ in range(10):
+            f_fast(Gm_big, al_big).block_until_ready()
+        dt_fast = (time.perf_counter() - t0) / 10.0
+
+        t0 = time.perf_counter()
+        for _ in range(3):
+            f_gen(Gm_big, al_big).block_until_ready()
+        dt_gen = (time.perf_counter() - t0) / 3.0
+        assert dt_gen / dt_fast > 5.0, f"Expected >5x speedup at N=64, got {dt_gen / dt_fast:.1f}x"

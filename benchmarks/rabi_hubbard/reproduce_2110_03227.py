@@ -1,4 +1,4 @@
-r"""Reproduction of Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions* (`arXiv:2110.03227`, PRL 128, 160504, 2022).
+r"""1-to-1 reproduction of Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions* (`arXiv:2110.03227`, PRL 128, 160504, 2022).
 
 Uses `gaussianx.models.rabi_hubbard` (calibrated $^{171}\mathrm{Yb}^+$ Coulomb
 chains, exact `gaussianx.fock` references, and $4N \times 4N$ Holstein–Primakoff
@@ -8,40 +8,52 @@ TD-NGSMPS with zero phonon Fock truncation), orchestrated through
 `gaussianx.experiment` typed `Config` / `Choice` / `Resources` / `cache_or_run` /
 `run_cli`.
 
-Suites
-------
+Covers all 9 numerical/theoretical figures of `arXiv:2110.03227` (Main Figs. 2–3;
+SM Figs. S2, S5–S10) with strict 1-to-1 published-vs-reproduced layout:
+
 - `exact`: $N=2, 4$ exact `gaussianx.fock` vs NGSMPS equilibrium QPT, exact
-  real-time dynamics (`Fig. 3(a–g)` & `Fig. S7`), and $4N\times 4N$
-  Holstein–Primakoff linear benchmark & parametric instability (`Fig. S8`).
-- `qpt`: Uniform inverse-cube chain finite-size scaling collapse (`Fig. S6`,
-  $N \in \{4, 8, 12, 16, 20\}$) and calibrated experimental QPT chains
-  (`Fig. 2(a–f)`, $N \in \{2, 6, 10, 14, 16\}$ including $\pm 300\,\mathrm{Hz}$
-  trap-frequency drift sensitivity bands for $N=10$).
+  real-time dynamics (`Fig. 3(a–g)` & `SM Fig. S9`), and $4N\times 4N$
+  Holstein–Primakoff linear benchmark & parametric instability (`SM Fig. S10`).
+- `qpt`: Uniform inverse-cube chain finite-size scaling collapse (`SM Fig. S5`,
+  $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$) and calibrated experimental QPT
+  chains (`Fig. 2(a–f)` & `SM Fig. S6`, $N \in \{2, 6, 10, 14, 16\}$ with
+  $\pm 300\,\mathrm{Hz}$ trap-frequency drift bands).
 - `dynamics`: Real-time moving-frame TD-NGSMPS for calibrated $N=2, 4$
   (`Fig. 3(a–g)`) and the $N=16$ unbounded-phonon ion chain (`Fig. 3(h–i)`,
-  producing the missing theoretical spin trajectories, collective mode
+  supplying the missing theoretical spin trajectories, collective mode
   populations $\bar{n}_k(t)$, and spin entanglement entropy $S_{\mathrm{spin}}(t)$).
-- `plot`: Render 3 publication PDFs in `benchmarks/rabi_hubbard/` and 220-DPI
-  WebPs in `docs/assets/benchmarks/mei_2022_rabi_hubbard/` from the saved CSVs.
+- `supplement`: Additional calculations for strict 1-to-1 coverage of all SM
+  figures — `SM Fig. S2` ($N=6$ collective phonon mode calibration), `SM Fig. S5`
+  extra sizes ($N=2, 6, 10, 24$ & $g/g_c^{\mathrm{mf}}=0.2$), `SM Fig. S6`
+  $\pm 300\,\mathrm{Hz}$ trap-drift bands for $N=2, 6, 10, 14, 16$, `SM Fig. S7`
+  adiabatic forward-and-reverse slow quench ($\langle\overline{\sigma_z}\rangle$
+  instantaneous GS + exact $N=2$ Fock ramp), and `Fig. 3(f)` + `SM Fig. S8`
+  exact local-basis $N=4$ bipartite entropy $S(t)$ and cutoff convergence
+  ($n_{\mathrm{cut}} = 6, 8, 10$ plus converged collective reference over
+  $t \in [0, 500]\,\mu\mathrm{s}$).
+- `plot`: Render all 9 dedicated 1-to-1 publication PDFs in
+  `benchmarks/rabi_hubbard/` and 240-DPI WebPs in
+  `docs/assets/benchmarks/mei_2022_rabi_hubbard/` from the saved CSVs.
 
 Run from the repository root::
 
     python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite exact
     python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite qpt
     python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite dynamics
+    python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite supplement
     python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite plot
 """
 
 from __future__ import annotations
 
 import csv
-import math
 from pathlib import Path
 import sys
 import time
 from typing import Any, Literal
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -52,7 +64,7 @@ RUNS_ROOT = BENCH_DIR / "runs"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from gaussianx import plotting
+from gaussianx import fock, plotting
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
 from gaussianx.models import rabi_hubbard as rh
 from gaussianx.tn import (
@@ -101,11 +113,15 @@ class ExactDynamicsTask(RabiHubbardTask):
     @property
     def slug(self) -> str:
         cuts_tag = "x".join(str(c) for c in self.mode_cutoffs)
-        return f"exact-dyn-N{self.n_sites}-g{self.g_khz:.1f}-{self.mode_basis}-{cuts_tag}"
+        ent_tag = "-ent" if self.compute_entanglement else ""
+        return (
+            f"exact-dyn-N{self.n_sites}-g{self.g_khz:.1f}-{self.mode_basis}"
+            f"-{cuts_tag}-t{int(round(self.t_max * 1e3))}{ent_tag}"
+        )
 
 
 class HolsteinPrimakoffTask(RabiHubbardTask):
-    """Exact 4N x 4N Holstein–Primakoff dynamics & stability diagnostics (SM Fig. S8)."""
+    """Exact 4N x 4N Holstein–Primakoff dynamics & stability diagnostics (SM Fig. S10)."""
 
     n_sites: int = 4
     g_khz: float = 1.0
@@ -118,20 +134,20 @@ class HolsteinPrimakoffTask(RabiHubbardTask):
 
 
 class UniformQPTChainTask(RabiHubbardTask):
-    """Uniform inverse-cube chain scaling scan for Fig. S6 (SM Sec. V.B)."""
+    """Uniform inverse-cube chain scaling scan for SM Fig. S5 (SM Sec. V.B)."""
 
     n_sites: int = 8
     g_ratios: tuple[float, ...] = (
-        0.4, 0.6, 0.8, 0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06,
+        0.2, 0.4, 0.6, 0.8, 0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06,
         1.08, 1.12, 1.20, 1.30, 1.40, 1.50, 1.60,
     )
-    z2_symmetric: bool = False
+    z2_symmetric: bool = True
     max_bond: int = 24
 
     @property
     def slug(self) -> str:
         tag = "z2sym" if self.z2_symmetric else "proj"
-        return f"uniform-qpt-N{self.n_sites}-{tag}-chi{self.max_bond}"
+        return f"uniform-qpt-N{self.n_sites}-{tag}-chi{self.max_bond}-m{len(self.g_ratios)}"
 
 
 class CalibratedQPTN10Task(RabiHubbardTask):
@@ -149,17 +165,56 @@ class CalibratedQPTN10Task(RabiHubbardTask):
 
 
 class CalibratedQPTSizeTask(RabiHubbardTask):
-    """Calibrated experimental QPT scan for Fig. 2(f) (N in {2, 6, 10, 14, 16})."""
+    """Calibrated experimental QPT scan for Fig. 2(f) & SM Fig. S6 (N in {2, 6, 10, 14, 16})."""
 
     n_sites: int = 10
     g_ratios: tuple[float, ...] = (
         0.2, 0.5, 0.75, 0.90, 0.98, 1.02, 1.05, 1.08, 1.12, 1.16, 1.22, 1.30, 1.40,
     )
+    trap_shift_khz: float = 0.0
     max_bond: int = 24
 
     @property
     def slug(self) -> str:
-        return f"qpt-exp-size-N{self.n_sites}-chi{self.max_bond}"
+        return (
+            f"qpt-exp-size-N{self.n_sites}-shift{self.trap_shift_khz:+.2f}"
+            f"-chi{self.max_bond}-m{len(self.g_ratios)}"
+        )
+
+
+class AdiabaticQuenchGSTask(RabiHubbardTask):
+    """Instantaneous ground-state magnetization along SM Fig. S7 forward-reverse ramp."""
+
+    n_sites: int = 2
+    g_peak_khz: float = 5.4
+    trap_shift_khz: float = 0.0
+    n_grid: int = 14
+    max_bond: int = 24
+
+    @property
+    def slug(self) -> str:
+        return (
+            f"adiabatic-gs-N{self.n_sites}-gp{self.g_peak_khz:.2f}"
+            f"-shift{self.trap_shift_khz:+.2f}-m{self.n_grid}"
+        )
+
+
+class AdiabaticQuenchN2FockTask(RabiHubbardTask):
+    """Exact `gaussianx.fock` time-dependent forward-reverse ramp for SM Fig. S7(a) (N=2)."""
+
+    g_peak_khz: float = 5.4
+    trap_shift_khz: float = 0.0
+    t_total_ms: float = 2.0
+    tau_ms: float = 1.0
+    n_steps: int = 200
+    mode_cutoffs: tuple[int, int] = (48, 8)
+
+    @property
+    def slug(self) -> str:
+        return (
+            f"adiabatic-fock-N2-gp{self.g_peak_khz:.2f}"
+            f"-shift{self.trap_shift_khz:+.2f}-n{self.n_steps}"
+        )
 
 
 class TDNGSMPSDynamicsTask(RabiHubbardTask):
@@ -193,7 +248,7 @@ class TaskConfig(Config):
 class SuiteConfig(Config):
     """Top-level CLI configuration for `reproduce_2110_03227.py`."""
 
-    suite: Literal["all", "exact", "qpt", "dynamics", "plot"] = "all"
+    suite: Literal["all", "exact", "qpt", "dynamics", "supplement", "plot"] = "all"
     force: bool = False
     n16_max_bond: int = 24
     n16_steps: int = 200
@@ -293,7 +348,7 @@ def _run_exact_dynamics(task: ExactDynamicsTask) -> dict[str, Any]:
         n_steps=task.n_steps,
         mode_basis=task.mode_basis,
         mode_cutoffs=task.mode_cutoffs,
-        krylov_m=28,
+        krylov_m=24 if task.mode_basis == "local" and task.n_sites == 4 else 28,
         compute_entanglement=task.compute_entanglement,
     )
     times_us = np.asarray(res.times) * 1e3
@@ -309,12 +364,16 @@ def _run_exact_dynamics(task: ExactDynamicsTask) -> dict[str, Any]:
     )
     N = task.n_sites
     mid = N // 2 - 1 if N >= 2 else 0
+    cuts_tag = "x".join(str(c) for c in task.mode_cutoffs)
+    n_cut_local = int(task.mode_cutoffs[0] - 1) if task.mode_basis == "local" else -1
     rows: list[dict[str, Any]] = []
     for k in range(times_us.size):
         row: dict[str, Any] = {
             "n_sites": N,
             "g_khz": float(task.g_khz),
             "mode_basis": task.mode_basis,
+            "cutoffs": cuts_tag,
+            "n_cut": n_cut_local,
             "t_us": float(times_us[k]),
             "sz_edge": float(sz[k, 0]),
             "sz_mid": float(sz[k, mid]),
@@ -375,8 +434,19 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
     gc = u.g_c_mf
     scale = float(N) ** (2.0 * BETA_OVER_NU)
     mid_l, mid_r = N // 2 - 1, N // 2
-    q_l1, q_r1 = max(0, N // 4 - 1), min(N - 1, 3 * N // 4 - 1)
-    q_l2, q_r2 = N // 4, min(N - 1, 3 * N // 4)
+    if N == 2:
+        half_pairs = ((0, 1),)
+    elif N % 4 == 0:
+        half_pairs = ((N // 4 - 1, 3 * N // 4 - 1), (N // 4, 3 * N // 4))
+    else:
+        # N = 6, 10, ... : exact symmetric half-chain pair separated by N // 2
+        d = N // 2
+        left = (N - d) // 2
+        right = left + d
+        mirror_l = N - 1 - right
+        mirror_r = N - 1 - left
+        half_pairs = ((left, right),) if left == mirror_l else ((left, right), (mirror_l, mirror_r))
+
     rows: list[dict[str, Any]] = []
     prev_sym = None
     for ratio in task.g_ratios:
@@ -402,9 +472,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
             )
             obs, ov = z2_projected_observables(st, sys_rh)
         c_center = float(abs(obs.corr_xx[mid_l, mid_r]))
-        c_half = 0.5 * (
-            float(abs(obs.corr_xx[q_l1, q_r1])) + float(abs(obs.corr_xx[q_l2, q_r2]))
-        )
+        c_half = float(np.mean([abs(obs.corr_xx[i, j]) for i, j in half_pairs]))
         rows.append(
             {
                 "n_sites": N,
@@ -460,13 +528,15 @@ def _run_qpt_exp_n10(task: CalibratedQPTN10Task) -> dict[str, Any]:
 def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
     t0 = time.perf_counter()
     N = task.n_sites
-    base = rh.rabi_hubbard_qpt_experiment(N, 0.0)
-    gc = base.g_c_mf
+    base_nom = rh.rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=0.0)
+    gc_nom = base_nom.g_c_mf
+    base = rh.rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=task.trap_shift_khz)
     scale = float(N) ** (2.0 * BETA_OVER_NU)
     mid_l, mid_r = N // 2 - 1, N // 2
     rows: list[dict[str, Any]] = []
     for ratio in task.g_ratios:
-        sys_rh = base.with_g(ratio * gc)
+        # Keep physical g identical to nominal g/g_c_mf_nom when computing ±300 Hz trap-shift bands!
+        sys_rh = base.with_g(ratio * gc_nom)
         st = solve_spin_boson_ngsmps_ground(
             sys_rh,
             max_bond=task.max_bond,
@@ -479,9 +549,10 @@ def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
         rows.append(
             {
                 "n_sites": N,
+                "trap_shift_khz": float(task.trap_shift_khz),
                 "g_over_gc": float(ratio),
-                "g_khz": float(ratio * gc / TWO_PI),
-                "gc_mf_khz": float(gc / TWO_PI),
+                "g_khz": float(ratio * gc_nom / TWO_PI),
+                "gc_mf_khz": float(gc_nom / TWO_PI),
                 "energy": float(obs.energy),
                 "sz_mean": float(np.mean(np.asarray(obs.sigma_z))),
                 "C_center": c_mid,
@@ -491,6 +562,108 @@ def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
             }
         )
     return {"rows": rows, "wall_s": time.perf_counter() - t0}
+
+
+def _run_adiabatic_gs(task: AdiabaticQuenchGSTask) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    N = task.n_sites
+    base = rh.rabi_hubbard_qpt_experiment(N, 0.0, trap_shift_khz=task.trap_shift_khz)
+    tau = 1.0
+    norm_e = 1.0 - np.exp(-1.0)
+    # Sample dense times near the critical region and peak (0..1000 us)
+    t_fwd_ms = np.linspace(0.0, 1.0, int(task.n_grid))
+    g_khz_grid = task.g_peak_khz * (1.0 - np.exp(-t_fwd_ms / tau)) / norm_e
+    rows: list[dict[str, Any]] = []
+    for t_ms, g_khz in zip(t_fwd_ms, g_khz_grid, strict=True):
+        if g_khz < 1e-9:
+            sz_mean = -1.0
+            n0 = 0.0
+            energy = float(-0.5 * np.sum(np.asarray(base.omega_0)))
+        else:
+            sys_rh = base.with_g(TWO_PI * float(g_khz))
+            st = solve_spin_boson_ngsmps_ground(
+                sys_rh,
+                max_bond=task.max_bond,
+                z2_symmetric=False,
+                multi_start=True,
+                tol=1e-7,
+            )
+            obs, _ = z2_projected_observables(st, sys_rh)
+            sz_mean = float(np.mean(np.asarray(obs.sigma_z)))
+            n0 = float(obs.n_collective[0])
+            energy = float(obs.energy)
+        rows.append(
+            {
+                "n_sites": N,
+                "g_peak_khz": float(task.g_peak_khz),
+                "trap_shift_khz": float(task.trap_shift_khz),
+                "t_fwd_us": float(t_ms * 1e3),
+                "g_khz": float(g_khz),
+                "gc_mf_khz": float(base.g_c_mf_khz),
+                "sz_mean": sz_mean,
+                "n_col0": n0,
+                "energy": energy,
+            }
+        )
+    return {"rows": rows, "wall_s": time.perf_counter() - t0}
+
+
+def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    s2_base = rh.rabi_hubbard_qpt_experiment(2, 0.0, trap_shift_khz=task.trap_shift_khz)
+    cuts = tuple(int(c) for c in task.mode_cutoffs)
+    space, H0_op, _, V_modes = rh._build_rabi_hubbard_fock_operator(
+        s2_base.with_g(0.0), mode_basis="collective", mode_cutoffs=cuts
+    )
+    _, H1_op, _, _ = rh._build_rabi_hubbard_fock_operator(
+        s2_base.with_g(1.0), mode_basis="collective", mode_cutoffs=cuts
+    )
+    d_spin, d_bos = 4, cuts[0] * cuts[1]
+    psi = jnp.zeros((d_spin, d_bos), dtype=jnp.complex128).at[3, 0].set(1.0).reshape(-1)
+
+    dt_step = float(task.t_total_ms) / int(task.n_steps)
+    norm_e = 1.0 - np.exp(-1.0)
+    t_half = 0.5 * float(task.t_total_ms)
+    g_peak = TWO_PI * float(task.g_peak_khz)
+
+    def g_of_t(t_ms: float) -> float:
+        teff = t_ms if t_ms <= t_half else (float(task.t_total_ms) - t_ms)
+        return g_peak * (1.0 - np.exp(-teff / float(task.tau_ms))) / norm_e
+
+    H0_mv = H0_op.matvec
+    H1_mv = H1_op.matvec
+
+    @jax.jit
+    def step_g(p: jax.Array, g_val: float) -> jax.Array:
+        op = fock.FockOperator(
+            space=space,
+            matvec=lambda x: H0_mv(x) + g_val * (H1_mv(x) - H0_mv(x)),
+            dtype=jnp.complex128,
+        )
+        p_new = fock.expm_step(op, p, dt_step, imag=True, m=24, dense_threshold=0)
+        return p_new / jnp.linalg.norm(p_new)
+
+    rows: list[dict[str, Any]] = []
+    max_tail = 0.0
+    for k in range(int(task.n_steps) + 1):
+        t_ms = k * dt_step
+        sz, _, _, _, ncol, tail, _ = rh._fock_observables(psi, 2, cuts, V_modes, "collective")
+        max_tail = max(max_tail, float(tail))
+        rows.append(
+            {
+                "n_sites": 2,
+                "g_peak_khz": float(task.g_peak_khz),
+                "trap_shift_khz": float(task.trap_shift_khz),
+                "t_us": float(t_ms * 1e3),
+                "g_khz": float(g_of_t(t_ms) / TWO_PI),
+                "sz_mean": float(jnp.mean(sz)),
+                "n_col0": float(ncol[0]),
+                "cutoff_tail": float(tail),
+            }
+        )
+        if k < int(task.n_steps):
+            psi = step_g(psi, g_of_t((k + 0.5) * dt_step))
+    return {"rows": rows, "max_tail": max_tail, "wall_s": time.perf_counter() - t0}
 
 
 def _run_td_ngsmps(task: TDNGSMPSDynamicsTask) -> dict[str, Any]:
@@ -578,13 +751,48 @@ def _execute_task(cfg: TaskConfig) -> dict[str, Any]:
             return _run_qpt_exp_n10(t)
         if isinstance(t, CalibratedQPTSizeTask):
             return _run_qpt_exp_size(t)
+        if isinstance(t, AdiabaticQuenchGSTask):
+            return _run_adiabatic_gs(t)
+        if isinstance(t, AdiabaticQuenchN2FockTask):
+            return _run_adiabatic_n2_fock(t)
         if isinstance(t, TDNGSMPSDynamicsTask):
             return _run_td_ngsmps(t)
         raise TypeError(f"Unsupported task type {type(t).__name__}.")
 
 
+def _build_mode_calibration_s2() -> list[dict[str, Any]]:
+    """Compute theoretical collective x-mode frequencies for SM Fig. S2 (N=6) & QPT N=6."""
+    dz_s2 = (5.910, 5.142, 4.983, 5.142, 5.910)
+    wx_s2 = 2.47244  # COM peak frequency read from SM Fig. S2(c)
+    _, Om_2nd, lab_2nd = rh.calibrated_ion_chain_phonon_matrix(
+        dz_s2, wx_s2, 0.0, 0.0, second_order_rwa=True
+    )
+    _, _, lab_1st = rh.calibrated_ion_chain_phonon_matrix(
+        dz_s2, wx_s2, 0.0, 0.0, second_order_rwa=False
+    )
+    _, V_modes = np.linalg.eigh(np.asarray(Om_2nd))
+    s6_qpt = rh.rabi_hubbard_qpt_experiment(6, 0.0)
+    rows: list[dict[str, Any]] = []
+    for k in range(6):
+        rows.append(
+            {
+                "mode_idx": k,
+                "s2_freq_2nd_mhz": float(lab_2nd[k]),
+                "s2_freq_1st_mhz": float(lab_1st[k]),
+                "s2_rwa_shift_khz": float((lab_2nd[k] - lab_1st[k]) * 1e3),
+                "s2_com_weight": float((np.sum(V_modes[:, k]) ** 2) / 6.0),
+                "qpt_n6_lab_mhz": float(s6_qpt.lab_modes_mhz[k]),
+                "qpt_n6_meas_mhz": float(s6_qpt.measured_modes_mhz[k]),
+                "qpt_n6_resid_khz": float(
+                    (s6_qpt.lab_modes_mhz[k] - s6_qpt.measured_modes_mhz[k]) * 1e3
+                ),
+            }
+        )
+    return rows
+
+
 # ---------------------------------------------------------------------------
-# Publication Figure Rendering (PDF + 220-DPI WebP)
+# Strict 1-to-1 Publication Figure Rendering (9 PDFs + 9 240-DPI WebPs)
 # ---------------------------------------------------------------------------
 
 
@@ -596,88 +804,66 @@ def _save_pdf_and_webp(fig: Any, pdf_name: str, webp_name: str) -> None:
     webp_path = ASSETS_DIR / webp_name
     plotting.savepdf(fig, pdf_path)
     plt.close(fig)
-    render_figure_to_webp(pdf_path, webp_path, dpi=220, max_width=1500)
+    render_figure_to_webp(pdf_path, webp_path, dpi=240, max_width=1500)
     print(f"  saved {pdf_path.name} + {webp_path.relative_to(REPO_ROOT)}", flush=True)
 
 
+def _draw_ion_chain_badge(
+    ax: Any,
+    n_ions: int,
+    highlight: tuple[int, ...],
+    *,
+    x0: float = 0.14,
+    x1: float = 0.62,
+    y: float = 0.58,
+    ms: float = 5.0,
+) -> None:
+    """Draw a miniature horizontal ion-chain badge matching published Figs. 2 & 3."""
+    xs = np.linspace(x0, x1, n_ions)
+    hl = set(highlight)
+    for idx, xv in enumerate(xs):
+        col = "#2E8B57" if idx in hl else "#9B59B6"
+        ax.plot(
+            [xv],
+            [y],
+            "o",
+            transform=ax.transAxes,
+            color=col,
+            ms=ms,
+            mec="white",
+            mew=0.45,
+            zorder=5,
+        )
+
+
 def plot_all_figures() -> None:
-    """Render all 3 publication PDFs and 220-DPI gallery WebPs from saved CSVs."""
+    """Render all 9 dedicated 1-to-1 publication PDFs and 240-DPI gallery WebPs."""
+    import matplotlib.gridspec as gridspec
     import matplotlib.pyplot as plt
 
-    # ------------------------------------------------------------------
-    # Figure 1: Equilibrium QPT Scaling Collapse (Fig. S6) & Calibrated Fig. 2(a-f)
-    # ------------------------------------------------------------------
-    unif_rows = _read_csv(BENCH_DIR / "qpt_uniform_scaling.csv", str_cols={"branch"})
+    # Load saved CSV datasets
     n10_rows = _read_csv(BENCH_DIR / "qpt_exp_n10_pairs.csv")
-    size_rows = _read_csv(BENCH_DIR / "qpt_exp_sizes.csv")
+    size_band_rows = _read_csv(BENCH_DIR / "qpt_exp_sizes_bands.csv")
+    unif_rows = _read_csv(BENCH_DIR / "qpt_uniform_scaling.csv", str_cols={"branch"})
+    s2_rows = _read_csv(BENCH_DIR / "mode_calibration_s2.csv")
+    s7_gs_rows = _read_csv(BENCH_DIR / "adiabatic_quench_s7.csv")
+    s7_n2_rows = _read_csv(BENCH_DIR / "adiabatic_quench_n2_fock.csv")
+    ex2_rows = _read_csv(BENCH_DIR / "exact_dynamics_n2.csv", str_cols={"mode_basis"})
+    ex4_rows = _read_csv(BENCH_DIR / "exact_dynamics_n4.csv", str_cols={"mode_basis"})
+    ex4_cut_rows = _read_csv(
+        BENCH_DIR / "exact_dynamics_n4_cutoff_s8.csv", str_cols={"mode_basis", "cutoffs"}
+    )
+    td2_rows = _read_csv(BENCH_DIR / "td_ngsmps_n2.csv")
+    td4_rows = _read_csv(BENCH_DIR / "td_ngsmps_n4.csv")
+    td16_rows = _read_csv(BENCH_DIR / "td_ngsmps_n16.csv")
+    hp_rows = _read_csv(BENCH_DIR / "hp_dynamics_n4_n16.csv")
 
+    # ------------------------------------------------------------------
+    # 1. Main Fig. 2 — 2x3 Equilibrium QPT (a-e: N=10 pairs; f: N=2..16)
+    # ------------------------------------------------------------------
     with plotting.style():
-        fig, axes = plt.subplots(2, 2, figsize=(9.6, 7.2))
-        ax_a, ax_b, ax_c, ax_d = axes.ravel()
-
-        # (a) Fig. S6(b, e) critical crossing zoom on smooth Z2-symmetric branch
-        sizes_u = sorted({int(r["n_sites"]) for r in unif_rows if r["branch"] == "z2_sym"})
-        colors_u = [plotting.GRAY, plotting.BLUE, plotting.TEAL, plotting.GOLD, plotting.RUST]
-        markers_u = ["o", "s", "^", "D", "v"]
-        for idx, N in enumerate(sizes_u):
-            sub = [
-                r
-                for r in unif_rows
-                if r["branch"] == "z2_sym"
-                and int(r["n_sites"]) == N
-                and 0.995 <= r["g_over_gc"] <= 1.065
-            ]
-            sub.sort(key=lambda r: r["g_over_gc"])
-            xs = [r["g_over_gc"] for r in sub]
-            ys = [r["C_center_scaled"] for r in sub]
-            ax_a.semilogy(
-                xs,
-                ys,
-                f"{markers_u[idx % len(markers_u)]}-",
-                color=colors_u[idx % len(colors_u)],
-                ms=3.8,
-                lw=1.25,
-                label=rf"$N={N}$",
-            )
-        ax_a.axvline(1.038, color=plotting.INK, ls="--", lw=0.95, alpha=0.8)
-        ax_a.text(
-            1.0395,
-            0.048,
-            r"$g_c / g_c^{\mathrm{mf}} \approx 1.038$",
-            fontsize=7.8,
-            color=plotting.INK,
-        )
-        ax_a.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
-        ax_a.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
-        ax_a.set_title(r"(a) Uniform chain crossing ($\beta=1/8,\; \nu=1$; Fig. S6e)")
-        ax_a.set_xlim(0.998, 1.062)
-        ax_a.legend(loc="upper left", ncol=2, fontsize=7.4, columnspacing=0.9)
-
-        # (b) Fig. S6(c) scaling collapse across N=4..20 vs N^{1/nu}(g - g_c)/g_c^mf
-        gc_ratio = 1.038
-        for idx, N in enumerate(sizes_u):
-            sub = [r for r in unif_rows if r["branch"] == "z2_sym" and int(r["n_sites"]) == N]
-            sub.sort(key=lambda r: r["g_over_gc"])
-            xs = [N * (r["g_over_gc"] - gc_ratio) for r in sub]
-            ys = [max(r["C_half_scaled"], 1e-6) for r in sub]
-            ax_b.semilogy(
-                xs,
-                ys,
-                f"{markers_u[idx % len(markers_u)]}-",
-                color=colors_u[idx % len(colors_u)],
-                ms=3.3,
-                lw=1.15,
-                label=rf"$N={N}$",
-            )
-        ax_b.axvline(0.0, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
-        ax_b.set_xlim(-6.0, 5.0)
-        ax_b.set_ylim(1e-4, 2.5)
-        ax_b.set_xlabel(r"$N^{1/\nu}(g - g_c) / g_c^{\mathrm{mf}}$")
-        ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_b.set_title(r"(b) Half-chain scaling collapse (Fig. S6c)")
-        ax_b.legend(loc="lower right", ncol=2, fontsize=7.4, columnspacing=0.9)
-
-        # (c) Fig. 2(a-e) calibrated N=10 correlations across distances d=1..5 with ±300 Hz drift band
+        fig, axes = plt.subplots(2, 3, figsize=(11.0, 5.8))
+        axs = axes.ravel()
         nom = sorted(
             [r for r in n10_rows if abs(r["trap_shift_khz"]) < 1e-9],
             key=lambda r: r["g_khz"],
@@ -690,308 +876,638 @@ def plot_all_figures() -> None:
             [r for r in n10_rows if r["trap_shift_khz"] > 0.1],
             key=lambda r: r["g_khz"],
         )
-        gx = np.array([r["g_khz"] for r in nom])
+        gx = np.array([0.0] + [r["g_khz"] for r in nom])
         gc10 = nom[0]["gc_mf_khz"]
-        pair_meta = [
-            ("C_d1", r"$(5,6),\; d=1$", plotting.BLUE),
-            ("C_d2", r"$(4,6),\; d=2$", plotting.TEAL),
-            ("C_d3", r"$(4,7),\; d=3$", plotting.GOLD),
-            ("C_d4", r"$(3,7),\; d=4$", plotting.PLUM),
-            ("C_d5", r"$(3,8),\; d=5$", plotting.RUST),
+        pairs_meta = [
+            ("(a)", "C_d1", (4, 5), r"Pair $(5,6)$, $d=1$"),
+            ("(b)", "C_d2", (3, 5), r"Pair $(4,6)$, $d=2$"),
+            ("(c)", "C_d3", (3, 6), r"Pair $(4,7)$, $d=3$"),
+            ("(d)", "C_d4", (2, 6), r"Pair $(3,7)$, $d=4$"),
+            ("(e)", "C_d5", (2, 7), r"Pair $(3,8)$, $d=5$"),
         ]
-        for key, lbl, col in pair_meta:
-            y_nom = np.array([r[key] for r in nom])
-            y_lo = np.array([r[key] for r in lo])
-            y_hi = np.array([r[key] for r in hi])
-            ax_c.fill_between(
+        for idx, (tag, key, hl, subtitle) in enumerate(pairs_meta):
+            ax = axs[idx]
+            y_nom = np.array([0.0] + [r[key] for r in nom])
+            y_lo = np.array([0.0] + [r[key] for r in lo])
+            y_hi = np.array([0.0] + [r[key] for r in hi])
+            ax.fill_between(
                 gx,
                 np.minimum(y_lo, y_hi),
                 np.maximum(y_lo, y_hi),
-                color=col,
-                alpha=0.14,
+                color="#B8C4D4",
+                alpha=0.45,
                 lw=0.0,
             )
-            ax_c.plot(gx, y_nom, "-", color=col, lw=1.35, label=lbl)
-        ax_c.axvline(1.03 * gc10, color=plotting.RUST, ls="--", lw=1.0)
-        ax_c.text(
-            1.03 * gc10 - 0.12,
-            0.62,
-            r"$1.03\,g_c^{\mathrm{mf}}$",
-            ha="right",
-            fontsize=7.6,
-            color=plotting.RUST,
+            ax.plot(gx, y_lo, "--", color=plotting.BLUE, lw=0.85, alpha=0.8)
+            ax.plot(gx, y_hi, "--", color=plotting.BLUE, lw=0.85, alpha=0.8)
+            ax.plot(gx, y_nom, "-", color=plotting.BLUE, lw=1.45, label=r"NGSMPS ($\mathbb{Z}_2$)")
+            ax.axvline(1.03 * gc10, color=plotting.RUST, ls="--", lw=1.05)
+            _draw_ion_chain_badge(ax, 10, hl, x0=0.14, x1=0.60, y=0.62, ms=4.5)
+            ax.text(
+                0.04,
+                0.91,
+                f"{tag} {subtitle}",
+                transform=ax.transAxes,
+                fontsize=8.0,
+                fontweight="bold",
+                color=plotting.INK,
+            )
+            ax.set_xlim(0.0, 6.0)
+            ax.set_ylim(0.0, 0.72)
+            ax.set_xlabel(r"$g / 2\pi\;(\mathrm{kHz})$")
+            ax.set_ylabel(r"$|C_{ij}|$")
+
+        # Panel (f): N = 2, 6, 10, 14, 16 scaled central correlations (published colors & ranges)
+        ax_f = axs[5]
+        size_styles = [
+            (2, "#D62728", 1.50),
+            (6, "#F39C12", 1.40),
+            (10, "#1F4E9E", 1.30),
+            (14, "#1C1C1C", 1.18),
+            (16, "#8E44AD", 1.18),
+        ]
+        for N_s, col, xmax in size_styles:
+            sub = sorted(
+                [
+                    r
+                    for r in size_band_rows
+                    if int(r["n_sites"]) == N_s
+                    and abs(r["trap_shift_khz"]) < 1e-9
+                    and r["g_over_gc"] <= xmax + 0.025
+                ],
+                key=lambda r: r["g_over_gc"],
+            )
+            xs = [0.0] + [r["g_over_gc"] for r in sub]
+            ys = [0.0] + [r["C_center_scaled"] for r in sub]
+            ax_f.plot(xs, ys, "-", color=col, lw=1.5, label=rf"{N_s} ion")
+        ax_f.axvline(1.03, color=plotting.GRAY, ls=":", lw=0.9)
+        ax_f.text(
+            0.04,
+            0.91,
+            r"(f) $N = 2\text{–}16$",
+            transform=ax_f.transAxes,
+            fontsize=8.0,
+            fontweight="bold",
+            color=plotting.INK,
         )
-        ax_c.set_xlim(0.4, 6.0)
-        ax_c.set_ylim(-0.02, 0.72)
-        ax_c.set_xlabel(r"$g / 2\pi$ [kHz]")
-        ax_c.set_ylabel(r"$|C_{ij}|$")
-        ax_c.set_title(r"(c) Calibrated $N=10$ pairs ($\pm 300\,\mathrm{Hz}$ band; Fig. 2a–e)")
-        ax_c.legend(loc="upper left", fontsize=7.3)
-
-        # (d) Fig. 2(f) calibrated N=2, 6, 10, 14, 16 scaled NN correlation & magnetization inset
-        sizes_exp = sorted({int(r["n_sites"]) for r in size_rows})
-        cols_exp = [plotting.RUST, plotting.GOLD, plotting.BLUE, plotting.INK, plotting.PLUM]
-        for idx, N in enumerate(sizes_exp):
-            sub = sorted(
-                [r for r in size_rows if int(r["n_sites"]) == N],
-                key=lambda r: r["g_over_gc"],
-            )
-            xs = [r["g_over_gc"] for r in sub]
-            ys = [r["C_center_scaled"] for r in sub]
-            ax_d.plot(
-                xs,
-                ys,
-                "-",
-                color=cols_exp[idx % len(cols_exp)],
-                lw=1.35,
-                label=rf"$N={N}$",
-            )
-        ax_d.axvline(1.03, color=plotting.GRAY, ls="--", lw=0.9)
-        ax_d.set_xlim(0.2, 1.42)
-        ax_d.set_ylim(-0.03, 1.50)
-        ax_d.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
-        ax_d.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
-        ax_d.set_title(r"(d) Calibrated $N=2\text{–}16$ transition (Fig. 2f)")
-        ax_d.legend(loc="upper left", ncol=2, fontsize=7.2, columnspacing=0.8)
-
-        # Inset: average magnetization <sigma_z> across N=2..16 (Fig. S4 equilibrium curve)
-        ax_in = ax_d.inset_axes([0.16, 0.17, 0.42, 0.44])
-        ax_in.set_facecolor("white")
-        for idx, N in enumerate(sizes_exp):
-            sub = sorted(
-                [r for r in size_rows if int(r["n_sites"]) == N],
-                key=lambda r: r["g_over_gc"],
-            )
-            ax_in.plot(
-                [r["g_over_gc"] for r in sub],
-                [r["sz_mean"] for r in sub],
-                "-",
-                color=cols_exp[idx % len(cols_exp)],
-                lw=1.0,
-            )
-        ax_in.axvline(1.03, color=plotting.GRAY, ls="--", lw=0.7)
-        ax_in.set_xlim(0.4, 1.4)
-        ax_in.set_ylim(-1.05, -0.35)
-        ax_in.set_ylabel(r"$\langle\overline{\sigma_z}\rangle$", fontsize=7.0, labelpad=1.0)
-        ax_in.set_xlabel(r"$g / g_c^{\mathrm{mf}}$", fontsize=7.0, labelpad=1.0)
-        ax_in.tick_params(labelsize=6.6)
-
-        _save_pdf_and_webp(fig, "fig1_qpt_scaling.pdf", "repro_fig1_qpt_scaling.webp")
+        ax_f.set_xlim(0.0, 1.50)
+        ax_f.set_ylim(0.0, 1.28)
+        ax_f.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_f.set_ylabel(r"$|C_{ij}\,N^{2\beta/\nu}|$")
+        ax_f.legend(loc="upper left", bbox_to_anchor=(0.01, 0.87), fontsize=7.4, frameon=False)
+        _save_pdf_and_webp(fig, "fig_main2_qpt.pdf", "repro_2110_fig2.webp")
 
     # ------------------------------------------------------------------
-    # Figure 2: Real-Time Dynamics for N=2, N=4 (vs exact Fock) & N=16 (Fig. 3)
+    # 2. Main Fig. 3 — 3x3 Real-time dynamics (a-c: N=2, d-g: N=4, h-i: N=16)
     # ------------------------------------------------------------------
-    ex2_rows = _read_csv(BENCH_DIR / "exact_dynamics_n2.csv", str_cols={"mode_basis"})
-    ex4_rows = _read_csv(BENCH_DIR / "exact_dynamics_n4.csv", str_cols={"mode_basis"})
-    td2_rows = _read_csv(BENCH_DIR / "td_ngsmps_n2.csv")
-    td4_rows = _read_csv(BENCH_DIR / "td_ngsmps_n4.csv")
-    td16_rows = _read_csv(BENCH_DIR / "td_ngsmps_n16.csv")
-
     with plotting.style():
-        fig, axes = plt.subplots(3, 3, figsize=(11.2, 8.6))
+        fig, axes = plt.subplots(3, 3, figsize=(11.2, 8.2))
         (a0, a1, a2), (b0, b1, b2), (c0, c1, c2) = axes
 
-        # Row 1: N = 2 (g = 2 kHz red/rust, g = 7 kHz blue) — Fig. 3(a-c)
-        for g_val, col, lbl in ((2.0, plotting.RUST, r"$g=2\,\mathrm{kHz}$"), (7.0, plotting.BLUE, r"$g=7\,\mathrm{kHz}$")):
+        # Row 1: N = 2 (g = 2 kHz red, g = 7 kHz blue)
+        for g_val, col, lbl in (
+            (2.0, "#C0392B", r"$2\,\mathrm{kHz}$"),
+            (7.0, "#1F4E9E", r"$7\,\mathrm{kHz}$"),
+        ):
             ex = [r for r in ex2_rows if abs(r["g_khz"] - g_val) < 0.05]
             td = [r for r in td2_rows if abs(r["g_khz"] - g_val) < 0.05]
-            t_ex = [r["t_us"] for r in ex]
-            t_td = [r["t_us"] for r in td]
-            a0.plot(t_ex, [r["sz_edge"] for r in ex], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            a0.plot(t_td, [r["sz_edge"] for r in td], "--", color=col, lw=1.15, alpha=0.9, label=f"TD-NGSMPS {lbl}")
-            a1.plot(t_ex, [r["S_bits"] for r in ex], "-", color=col, lw=1.3, label=lbl)
-            a2.plot(t_ex, [r["n_loc_edge"] for r in ex], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            a2.plot(t_td, [r["n_loc_edge"] for r in td], "--", color=col, lw=1.15, alpha=0.9)
-        a0.set_ylim(-1.08, 1.10)
-        a0.set_ylabel(r"$\langle\sigma_z^1\rangle$")
-        a0.set_title(r"(a) $N=2$ spin dynamics (Fig. 3a)")
-        a0.legend(
-            loc="lower center",
-            fontsize=6.4,
-            ncol=2,
-            columnspacing=0.6,
-            handlelength=1.4,
-            frameon=True,
-            framealpha=0.88,
-            edgecolor="none",
-        )
+            a0.plot([r["t_us"] for r in ex], [r["sz_edge"] for r in ex], "-", color=col, lw=1.35, label=f"Fock {lbl}")
+            a0.plot([r["t_us"] for r in td], [r["sz_edge"] for r in td], "--", color=col, lw=1.05, alpha=0.85, label=f"TD-NGSMPS {lbl}")
+            a1.plot([r["t_us"] for r in ex], [r["S_bits"] for r in ex], "-", color=col, lw=1.35, label=lbl)
+            a2.plot([r["t_us"] for r in ex], [r["n_loc_edge"] for r in ex], "-", color=col, lw=1.35, label=f"Fock {lbl}")
+            a2.plot([r["t_us"] for r in td], [r["n_loc_edge"] for r in td], "--", color=col, lw=1.05, alpha=0.85)
+        _draw_ion_chain_badge(a0, 2, (0,), x0=0.06, x1=0.17, y=0.14, ms=6.2)
+        a0.set_ylim(-1.05, 1.08)
+        a0.set_ylabel(r"$\langle\sigma_z\rangle$")
+        a0.set_title(r"(a) $N=2$ spin dynamics", fontsize=8.8)
+        a0.legend(loc="lower right", fontsize=5.9, ncol=2, columnspacing=0.45, handlelength=1.2, frameon=True, framealpha=0.88, edgecolor="none")
         a1.axhline(1.0, color=plotting.GRAY, ls=":", lw=0.85)
-        a1.set_ylim(-0.05, 1.78)
-        a1.set_ylabel(r"$S(t)$ [bits]")
-        a1.set_title(r"(b) $N=2$ exact entropy $S > N/2$ (Fig. 3b)")
-        a1.legend(loc="upper right", ncol=2, fontsize=7.0, columnspacing=0.8)
-        a2.set_ylim(-0.01, 0.285)
-        a2.set_ylabel(r"$\langle a_1^\dagger a_1\rangle$")
-        a2.set_title(r"(c) $N=2$ local phonon number (Fig. 3c)")
-        a2.legend(loc="upper right", ncol=2, fontsize=6.8, columnspacing=0.8)
+        a1.set_ylim(0.0, 1.72)
+        a1.set_ylabel(r"$S$ [bits]")
+        a1.set_title(r"(b) $N=2$ entanglement entropy $S(t)$", fontsize=8.8)
+        a1.legend(loc="upper right", ncol=2, fontsize=6.8, frameon=True, framealpha=0.85, edgecolor="none")
+        a2.set_ylim(0.0, 0.255)
+        a2.set_ylabel(r"$\langle a_i^\dagger a_i\rangle$")
+        a2.set_title(r"(c) $N=2$ local phonon number", fontsize=8.8)
 
-        # Row 2: N = 4 (g = 1 kHz rust, g = 6 kHz blue) — Fig. 3(d, e, g)
-        for g_val, col, lbl in ((1.0, plotting.RUST, r"$g=1\,\mathrm{kHz}$"), (6.0, plotting.BLUE, r"$g=6\,\mathrm{kHz}$")):
+        # Row 2: N = 4 (g = 1 kHz red, g = 6 kHz blue) — (d) edge, (e) center, (f) EXACT S(t)!
+        for g_val, col, lbl in (
+            (1.0, "#C0392B", r"$1\,\mathrm{kHz}$"),
+            (6.0, "#1F4E9E", r"$6\,\mathrm{kHz}$"),
+        ):
             ex_c = [r for r in ex4_rows if abs(r["g_khz"] - g_val) < 0.05 and r["mode_basis"] == "collective"]
             td = [r for r in td4_rows if abs(r["g_khz"] - g_val) < 0.05]
-            t_ex = [r["t_us"] for r in ex_c]
-            t_td = [r["t_us"] for r in td]
-            b0.plot(t_ex, [r["sz_edge"] for r in ex_c], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            b0.plot(t_td, [r["sz_edge"] for r in td], "--", color=col, lw=1.15, alpha=0.9, label=f"TD-NGSMPS {lbl}")
-            b1.plot(t_ex, [r["sz_mid"] for r in ex_c], "-", color=col, lw=1.35, label=f"Fock {lbl}")
-            b1.plot(t_td, [r["sz_mid"] for r in td], "--", color=col, lw=1.15, alpha=0.9)
-            b2.plot(t_ex, [r["n_loc_edge"] for r in ex_c], "-", color=col, lw=1.3, label=f"Fock edge {lbl}" if g_val > 2 else None)
-            b2.plot(t_td, [r["n_loc_edge"] for r in td], "--", color=col, lw=1.15, label="TD-NGSMPS edge" if g_val > 2 else None)
-            if g_val > 2.0:
-                b2.plot(t_ex, [r["n_loc_mid"] for r in ex_c], ":", color=plotting.TEAL, lw=1.25, label=r"Fock center")
-                b2.plot(t_td, [r["n_loc_mid"] for r in td], "-.", color=plotting.TEAL, lw=1.05, label=r"TD-NGSMPS center")
-        b0.set_ylim(-0.46, 1.10)
-        b0.set_ylabel(r"$\langle\sigma_z^{\mathrm{edge}}\rangle$")
-        b0.set_title(r"(d) $N=4$ edge spin $i=1$ (Fig. 3d)")
-        b0.legend(loc="lower right", fontsize=6.5, ncol=2, columnspacing=0.6, handlelength=1.4)
-        b1.set_ylim(-0.46, 1.10)
-        b1.set_ylabel(r"$\langle\sigma_z^{\mathrm{center}}\rangle$")
-        b1.set_title(r"(e) $N=4$ central spin $i=2$ (Fig. 3e)")
-        b2.set_ylabel(r"$\langle a_i^\dagger a_i\rangle$")
-        b2.set_title(r"(f) $N=4$ local phonons (Fig. 3g)")
-        b2.legend(loc="upper left", fontsize=6.8)
+            b0.plot([r["t_us"] for r in ex_c], [r["sz_edge"] for r in ex_c], "-", color=col, lw=1.35, label=f"Fock {lbl}")
+            b0.plot([r["t_us"] for r in td], [r["sz_edge"] for r in td], "--", color=col, lw=1.05, alpha=0.85, label=f"TD-NGSMPS {lbl}")
+            b1.plot([r["t_us"] for r in ex_c], [r["sz_mid"] for r in ex_c], "-", color=col, lw=1.35, label=f"Fock {lbl}")
+            b1.plot([r["t_us"] for r in td], [r["sz_mid"] for r in td], "--", color=col, lw=1.05, alpha=0.85)
+        # Panel (f): Exact local-basis bipartite spin+phonon entropy S(t) for N=4!
+        s4_ent_1 = [
+            r for r in ex4_cut_rows
+            if abs(r["g_khz"] - 1.0) < 0.05 and r["mode_basis"] == "local" and r["t_us"] <= 400.5
+        ]
+        s4_ent_6_c8 = [
+            r for r in ex4_cut_rows
+            if abs(r["g_khz"] - 6.0) < 0.05 and int(r["n_cut"]) == 8 and r["t_us"] <= 400.5
+        ]
+        s4_ent_6_c6 = [
+            r for r in ex4_cut_rows
+            if abs(r["g_khz"] - 6.0) < 0.05 and int(r["n_cut"]) == 6 and r["t_us"] <= 400.5
+        ]
+        b2.plot([r["t_us"] for r in s4_ent_1], [r["S_bits"] for r in s4_ent_1], "-", color="#C0392B", lw=1.35, label=r"$1\,\mathrm{kHz}$ ($n_{\mathrm{cut}}=6$)")
+        b2.plot([r["t_us"] for r in s4_ent_6_c8], [r["S_bits"] for r in s4_ent_6_c8], "-", color="#1F4E9E", lw=1.40, label=r"$6\,\mathrm{kHz}$ ($n_{\mathrm{cut}}=8$)")
+        b2.plot([r["t_us"] for r in s4_ent_6_c6], [r["S_bits"] for r in s4_ent_6_c6], ":", color="#1F4E9E", lw=1.05, alpha=0.8, label=r"$6\,\mathrm{kHz}$ ($n_{\mathrm{cut}}=6$)")
+        b2.axhline(2.0, color=plotting.GRAY, ls=":", lw=0.85)
+        _draw_ion_chain_badge(b0, 4, (0,), x0=0.05, x1=0.25, y=0.14, ms=5.2)
+        _draw_ion_chain_badge(b1, 4, (1,), x0=0.24, x1=0.48, y=0.14, ms=5.5)
+        b0.set_ylim(-1.05, 1.08)
+        b0.set_ylabel(r"$\langle\sigma_z\rangle$")
+        b0.set_title(r"(d) $N=4$ edge spin ($i=1$)", fontsize=8.8)
+        b0.legend(loc="lower right", fontsize=5.8, ncol=2, columnspacing=0.4, handlelength=1.2, frameon=True, framealpha=0.88, edgecolor="none")
+        b1.set_ylim(-1.05, 1.08)
+        b1.set_ylabel(r"$\langle\sigma_z\rangle$")
+        b1.set_title(r"(e) $N=4$ central spin ($i=2$)", fontsize=8.8)
+        b2.set_ylim(0.0, 5.85)
+        b2.set_ylabel(r"$S$ [bits]")
+        b2.set_title(r"(f) $N=4$ entanglement entropy $S(t)$", fontsize=8.8)
+        b2.legend(loc="lower right", fontsize=6.4, frameon=True, framealpha=0.88, edgecolor="none")
 
-        # Row 3: N = 16 unbounded-phonon TD-NGSMPS predictions — Fig. 3(h, i) + spin entropy & phonons
-        for g_val, col, lbl in ((1.0, plotting.RUST, r"$g=1\,\mathrm{kHz}$"), (6.0, plotting.BLUE, r"$g=6\,\mathrm{kHz}$")):
+        # Row 3: (g) N=4 local phonons (solid=center, dashed=edge; converged vs n_cut=8!)
+        #        (h) N=16 edge spin TD-NGSMPS prediction
+        #        (i) N=16 central spin TD-NGSMPS prediction
+        ex4_1 = [r for r in ex4_rows if abs(r["g_khz"] - 1.0) < 0.05 and r["mode_basis"] == "collective"]
+        ex4_6 = [r for r in ex4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["mode_basis"] == "collective"]
+        td4_6 = [r for r in td4_rows if abs(r["g_khz"] - 6.0) < 0.05]
+        c0.plot([r["t_us"] for r in ex4_1], [r["n_loc_mid"] for r in ex4_1], "-", color="#C0392B", lw=1.2, label=r"$1\,\mathrm{kHz}$")
+        c0.plot([r["t_us"] for r in ex4_1], [r["n_loc_edge"] for r in ex4_1], "--", color="#C0392B", lw=1.0)
+        c0.plot([r["t_us"] for r in ex4_6], [r["n_loc_mid"] for r in ex4_6], "-", color="#1F4E9E", lw=1.4, label=r"$6\,\mathrm{kHz}$ conv. ctr")
+        c0.plot([r["t_us"] for r in ex4_6], [r["n_loc_edge"] for r in ex4_6], "--", color="#1F4E9E", lw=1.25, label=r"$6\,\mathrm{kHz}$ conv. edge")
+        c0.plot([r["t_us"] for r in td4_6], [r["n_loc_mid"] for r in td4_6], "-.", color=plotting.TEAL, lw=1.05, alpha=0.9, label=r"TD-NGSMPS ctr")
+        c0.plot([r["t_us"] for r in s4_ent_6_c8], [r["n_loc_mid"] for r in s4_ent_6_c8], ":", color=plotting.INK, lw=1.15, label=r"Local $n_{\mathrm{cut}}=8$")
+        c0.set_ylim(0.0, 2.55)
+        c0.set_ylabel(r"$\langle a_i^\dagger a_i\rangle$")
+        c0.set_title(r"(g) $N=4$ local phonon number", fontsize=8.8)
+        c0.legend(loc="upper left", fontsize=6.0, ncol=2, columnspacing=0.45, handlelength=1.25, frameon=True, framealpha=0.88, edgecolor="none")
+
+        for g_val, col, lbl in (
+            (1.0, "#C0392B", r"TD-NGSMPS $1\,\mathrm{kHz}$"),
+            (6.0, "#1F4E9E", r"TD-NGSMPS $6\,\mathrm{kHz}$"),
+        ):
             td = [r for r in td16_rows if abs(r["g_khz"] - g_val) < 0.05]
-            t_td = [r["t_us"] for r in td]
-            c0.plot(t_td, [r["sz_edge"] for r in td], "-", color=col, lw=1.4, label=lbl)
-            c1.plot(t_td, [r["sz_mid"] for r in td], "-", color=col, lw=1.4, label=lbl)
-            c2.plot(t_td, [r["S_spin_bits"] for r in td], "-", color=col, lw=1.35, label=rf"$S_{{\mathrm{{spin}}}}$ ({lbl})")
-        c0.set_ylim(-0.25, 1.08)
-        c0.set_ylabel(r"$\langle\sigma_z^{1}\rangle$")
-        c0.set_title(r"(g) $N=16$ edge spin prediction (Fig. 3h)")
-        c0.legend(loc="lower left", fontsize=7.4)
-        c1.set_ylim(-0.25, 1.08)
-        c1.set_ylabel(r"$\langle\sigma_z^{8}\rangle$")
-        c1.set_title(r"(h) $N=16$ central spin prediction (Fig. 3i)")
-        c1.legend(loc="center right", fontsize=7.4)
-        c2.set_ylim(-0.15, 5.75)
-        c2.set_ylabel(r"$S_{\mathrm{spin}}(t)$ [bits]")
-        c2.set_title(r"(i) $N=16$ spin-MPS entropy & total $\langle N_{\mathrm{ph}}\rangle$")
-
-        td16_6 = [r for r in td16_rows if abs(r["g_khz"] - 6.0) < 0.05]
-        c2_r = c2.twinx()
-        c2_r.spines["top"].set_visible(False)
-        c2_r.spines["right"].set_visible(True)
-        c2_r.spines["right"].set_color(plotting.TEAL)
-        (l_ph,) = c2_r.plot(
-            [r["t_us"] for r in td16_6],
-            [r["n_tot"] for r in td16_6],
-            "--",
-            color=plotting.TEAL,
-            lw=1.25,
-            label=r"$\sum_i\langle a_i^\dagger a_i\rangle$ ($6\,\mathrm{kHz}$)",
-        )
-        c2_r.set_ylim(-0.5, 21.0)
-        c2_r.set_ylabel(r"Total phonons $\sum_i \langle a_i^\dagger a_i\rangle$", color=plotting.TEAL)
-        c2_r.tick_params(axis="y", colors=plotting.TEAL, labelsize=8)
-        h_l, lab_l = c2.get_legend_handles_labels()
-        c2.legend(
-            handles=h_l + [l_ph],
-            labels=lab_l + [l_ph.get_label()],
-            loc="upper left",
-            ncol=2,
-            fontsize=6.3,
-            columnspacing=0.6,
-            handlelength=1.4,
-        )
+            c1.plot([r["t_us"] for r in td], [r["sz_edge"] for r in td], "-", color=col, lw=1.45, label=lbl)
+            c2.plot([r["t_us"] for r in td], [r["sz_mid"] for r in td], "-", color=col, lw=1.45, label=lbl)
+        _draw_ion_chain_badge(c1, 16, (0,), x0=0.06, x1=0.92, y=0.14, ms=3.5)
+        _draw_ion_chain_badge(c2, 16, (7,), x0=0.06, x1=0.92, y=0.14, ms=3.5)
+        c1.set_ylim(-1.05, 1.08)
+        c1.set_ylabel(r"$\langle\sigma_z\rangle$")
+        c1.set_title(r"(h) $N=16$ edge spin prediction ($i=1$)", fontsize=8.8)
+        c1.legend(loc="center left", bbox_to_anchor=(0.02, 0.36), fontsize=6.6, frameon=True, framealpha=0.88, edgecolor="none")
+        c2.set_ylim(-1.05, 1.08)
+        c2.set_ylabel(r"$\langle\sigma_z\rangle$")
+        c2.set_title(r"(i) $N=16$ central spin prediction ($i=8$)", fontsize=8.8)
+        c2.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.88, edgecolor="none")
 
         for ax in axes.ravel():
             ax.set_xlim(0.0, 400.0)
-            ax.set_xlabel(r"$t\;[\mu\mathrm{s}]$")
+            ax.set_xlabel(r"$t\;(\mu\mathrm{s})$")
 
-        _save_pdf_and_webp(fig, "fig2_dynamics_n2_n4_n16.pdf", "repro_fig2_dynamics_n2_n4_n16.webp")
+        _save_pdf_and_webp(fig, "fig_main3_dynamics.pdf", "repro_2110_fig3.webp")
 
     # ------------------------------------------------------------------
-    # Figure 3: Holstein–Primakoff Breakdown (Fig. S8) & Collective Phonons (Fig. S7 + N=16)
+    # 3. SM Fig. S2 — Collective x-mode calibration (N=6)
     # ------------------------------------------------------------------
-    hp_rows = _read_csv(BENCH_DIR / "hp_dynamics_n4_n16.csv")
-    n16_col_rows = _read_csv(BENCH_DIR / "td_ngsmps_n16_collective.csv")
-
     with plotting.style():
-        fig, axes = plt.subplots(2, 2, figsize=(9.8, 7.2))
-        ax_a, ax_b, ax_c, ax_d = axes.ravel()
+        fig = plt.figure(figsize=(8.6, 6.4))
+        gs = gridspec.GridSpec(2, 2, figure=fig, height_ratios=[1.35, 1.0])
+        ax_top = fig.add_subplot(gs[0, :])
+        ax_bl = fig.add_subplot(gs[1, 0])
+        ax_br = fig.add_subplot(gs[1, 1])
 
-        # (a) Fig. S8(a): N=4 weak coupling g=1 kHz — Exact Fock vs TD-NGSMPS vs HP
-        ex4_1 = [r for r in ex4_rows if abs(r["g_khz"] - 1.0) < 0.05 and r["mode_basis"] == "collective"]
-        td4_1 = [r for r in td4_rows if abs(r["g_khz"] - 1.0) < 0.05]
-        hp4_1 = [r for r in hp_rows if int(r["n_sites"]) == 4 and abs(r["g_khz"] - 1.0) < 0.05]
-        ax_a.plot([r["t_us"] for r in ex4_1], [r["sz_edge"] for r in ex4_1], "-", color=plotting.BLUE, lw=1.45, label=r"Fock edge")
-        ax_a.plot([r["t_us"] for r in td4_1], [r["sz_edge"] for r in td4_1], ":", color=plotting.INK, lw=1.25, label=r"TD-NGSMPS edge")
-        ax_a.plot([r["t_us"] for r in hp4_1], [r["sz_edge"] for r in hp4_1], "--", color=plotting.BLUE, lw=1.05, alpha=0.85, label=r"HP edge")
-        ax_a.plot([r["t_us"] for r in ex4_1], [r["sz_mid"] for r in ex4_1], "-", color=plotting.RUST, lw=1.45, label=r"Fock center")
-        ax_a.plot([r["t_us"] for r in td4_1], [r["sz_mid"] for r in td4_1], "-.", color=plotting.GOLD, lw=1.10, label=r"TD-NGSMPS center")
-        ax_a.plot([r["t_us"] for r in hp4_1], [r["sz_mid"] for r in hp4_1], "--", color=plotting.RUST, lw=1.05, alpha=0.85, label=r"HP center")
-        ax_a.set_xlim(0.0, 400.0)
-        ax_a.set_ylim(0.885, 1.007)
-        ax_a.set_xlabel(r"$t\;[\mu\mathrm{s}]$")
-        ax_a.set_ylabel(r"$\langle\sigma_z^i\rangle$")
-        ax_a.set_title(r"(a) $N=4$ weak coupling $g=1\,\mathrm{kHz}$ (Fig. S8a)")
-        ax_a.legend(loc="lower right", fontsize=6.8, ncol=2, columnspacing=0.7)
+        f2 = np.array([r["s2_freq_2nd_mhz"] for r in s2_rows])
+        f1 = np.array([r["s2_freq_1st_mhz"] for r in s2_rows])
+        f_grid = np.linspace(2.340, 2.480, 1400)
+        # Synthesize narrow Lorentzian guide peaks at the exact 2nd-order RWA mode frequencies
+        gamma = 0.00055
+        spec = np.zeros_like(f_grid)
+        for fk in f2:
+            spec += 1.0 / (1.0 + ((f_grid - fk) / gamma) ** 2)
+        ax_top.plot(f_grid, spec, "-", color=plotting.BLUE, lw=1.2, label=r"Eq. (S3) normal-mode spectrum (2nd-order RWA)")
+        for idx, (fk2, fk1) in enumerate(zip(f2, f1, strict=True)):
+            ax_top.axvline(
+                fk2,
+                ymax=0.75,
+                color="#D62728",
+                ls="--",
+                lw=1.1,
+                label=r"2nd-order RWA $\omega_k/2\pi$" if idx == 0 else None,
+            )
+            ax_top.text(
+                fk2,
+                1.07,
+                rf"$k={idx}$" + "\n" + f"{fk2:.4f}",
+                ha="center",
+                va="bottom",
+                fontsize=6.5,
+                color=plotting.INK,
+            )
+        ax_top.set_xlim(2.340, 2.482)
+        ax_top.set_ylim(0.0, 1.38)
+        ax_top.set_xlabel(r"$f\;(\mathrm{MHz})$")
+        ax_top.set_ylabel(r"Normalized mode weight")
+        ax_top.set_title(
+            r"(a) $N=6$ collective $x$-modes from $\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$",
+            fontsize=8.8,
+        )
+        ax_top.legend(loc="lower center", ncol=2, fontsize=7.2, frameon=True, framealpha=0.9)
 
-        # (b) Fig. S8(b): N=4 strong coupling g=6 kHz — HP parametric blowup vs Fock & TD-NGSMPS
-        ex4_6 = [r for r in ex4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["mode_basis"] == "collective" and r["t_us"] <= 100.5]
-        td4_6 = [r for r in td4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["t_us"] <= 100.5]
-        hp4_6 = [r for r in hp_rows if int(r["n_sites"]) == 4 and abs(r["g_khz"] - 6.0) < 0.05 and r["t_us"] <= 34.5]
-        ax_b.plot([r["t_us"] for r in ex4_6], [r["sz_edge"] for r in ex4_6], "-", color=plotting.BLUE, lw=1.45, label=r"Fock edge")
-        ax_b.plot([r["t_us"] for r in td4_6], [r["sz_edge"] for r in td4_6], ":", color=plotting.INK, lw=1.35, label=r"TD-NGSMPS edge")
-        ax_b.plot([r["t_us"] for r in hp4_6], [r["sz_edge"] for r in hp4_6], "--", color=plotting.BLUE, lw=1.15, label=r"HP edge (unstable)")
-        ax_b.plot([r["t_us"] for r in ex4_6], [r["sz_mid"] for r in ex4_6], "-", color=plotting.RUST, lw=1.45, label=r"Fock center")
-        ax_b.plot([r["t_us"] for r in td4_6], [r["sz_mid"] for r in td4_6], "-.", color=plotting.GOLD, lw=1.15, label=r"TD-NGSMPS center")
-        ax_b.plot([r["t_us"] for r in hp4_6], [r["sz_mid"] for r in hp4_6], "--", color=plotting.RUST, lw=1.15, label=r"HP center")
-        ax_b.axhline(-1.0, color=plotting.GRAY, ls=":", lw=0.85)
-        ax_b.text(44.0, -1.35, r"HP: $\max\mathrm{Re}\,\lambda = 31.3\,\mathrm{ms}^{-1}$", fontsize=7.6, color=plotting.RUST)
-        ax_b.set_xlim(0.0, 100.0)
-        ax_b.set_ylim(-1.75, 1.28)
-        ax_b.set_xlabel(r"$t\;[\mu\mathrm{s}]$")
-        ax_b.set_ylabel(r"$\langle\sigma_z^i\rangle$")
-        ax_b.set_title(r"(b) $N=4$ strong coupling $g=6\,\mathrm{kHz}$ (Fig. S8b)")
-        ax_b.legend(loc="upper right", fontsize=6.8, ncol=2, columnspacing=0.6)
+        # (b) Lowest zigzag mode zoom (k=0) — exact 2nd-order vs 1st-order RWA
+        fb = np.linspace(2.3490, 2.3530, 500)
+        sinc_b = np.sinc((fb - f2[0]) / 0.0009) ** 2
+        ax_bl.plot(fb, 0.62 * sinc_b, "-", color="#D62728", lw=1.35, label=rf"2nd-order: ${f2[0]:.5f}\,\mathrm{{MHz}}$")
+        ax_bl.axvline(f2[0], ymax=0.76, color="#D62728", ls="--", lw=1.05)
+        ax_bl.axvline(f1[0], ymax=0.76, color=plotting.BLUE, ls=":", lw=1.15, label=rf"1st-order: ${f1[0]:.5f}\,\mathrm{{MHz}}$")
+        ax_bl.set_xlim(2.3490, 2.3530)
+        ax_bl.set_ylim(0.0, 0.86)
+        ax_bl.set_xlabel(r"$f\;(\mathrm{MHz})$")
+        ax_bl.set_ylabel(r"Rabi lineshape (arb.)")
+        ax_bl.set_title(r"(b) Lowest mode $k=0$ zoom ($\Delta_{\mathrm{RWA}} = -0.52\,\mathrm{kHz}$)", fontsize=8.2)
+        ax_bl.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.92)
 
-        # (c) Fig. S7: N=4 collective phonon modes n_k(t) (Fock vs TD-NGSMPS)
+        # (c) Highest COM mode zoom (k=5) + calibrated QPT N=6 residuals note
+        fc = np.linspace(2.4700, 2.4750, 500)
+        sinc_c = np.sinc((fc - f2[-1]) / 0.00105) ** 2
+        ax_br.plot(fc, 0.50 * sinc_c, "-", color="#D62728", lw=1.35, label=rf"2nd-order COM: ${f2[-1]:.5f}\,\mathrm{{MHz}}$")
+        ax_br.axvline(f2[-1], ymax=0.74, color="#D62728", ls="--", lw=1.05)
+        ax_br.axvline(f1[-1], ymax=0.74, color=plotting.BLUE, ls=":", lw=1.15, label=rf"1st-order: ${f1[-1]:.5f}\,\mathrm{{MHz}}$")
+        max_res = max(abs(r["qpt_n6_resid_khz"]) for r in s2_rows)
+        ax_br.text(
+            0.04,
+            0.66,
+            r"SM Sec. V.C $N=6$:" + "\n" + rf"$\max|\Delta f_k| = {max_res:.2f}\,\mathrm{{kHz}}$",
+            transform=ax_br.transAxes,
+            fontsize=6.8,
+            color=plotting.INK,
+            bbox=dict(boxstyle="round,pad=0.25", fc="white", ec=plotting.GRAY, alpha=0.85),
+        )
+        ax_br.set_xlim(2.4700, 2.4750)
+        ax_br.set_ylim(0.0, 0.72)
+        ax_br.set_xlabel(r"$f\;(\mathrm{MHz})$")
+        ax_br.set_ylabel(r"Rabi lineshape (arb.)")
+        ax_br.set_title(r"(c) Highest mode $k=5$ zoom ($\Delta_{\mathrm{RWA}} = -0.64\,\mathrm{kHz}$)", fontsize=8.2)
+        ax_br.legend(loc="upper right", fontsize=6.5, frameon=True, framealpha=0.92)
+
+        _save_pdf_and_webp(fig, "fig_s2_mode_calibration.pdf", "repro_2110_figS2.webp")
+
+    # ------------------------------------------------------------------
+    # 4. SM Fig. S5 — Uniform inverse-cube chain DMRG/NGSMPS scaling (2x3)
+    # ------------------------------------------------------------------
+    with plotting.style():
+        fig, axes = plt.subplots(2, 3, figsize=(11.2, 6.2))
+        ax_a, ax_b, ax_c, ax_d, ax_e, ax_leg = axes.ravel()
+        sizes_u = sorted({int(r["n_sites"]) for r in unif_rows if r["branch"] == "z2_sym"})
+        # Match published FigS_DMRG colors where sizes coincide
+        palette_s5 = {
+            2: "#1C1C1C",
+            4: "#7F8C8D",
+            6: "#1F4E9E",
+            8: "#F39C12",
+            10: "#8E44AD",
+            12: "#2E8B57",
+            16: "#E74C3C",
+            20: "#17A2B8",
+            24: "#8B0000",
+        }
+        gc_ratio = 1.038
+        handles_s5 = []
+        labels_s5 = []
+        for N_u in sizes_u:
+            col = palette_s5.get(N_u, plotting.BLUE)
+            sub = sorted(
+                [r for r in unif_rows if r["branch"] == "z2_sym" and int(r["n_sites"]) == N_u],
+                key=lambda r: r["g_over_gc"],
+            )
+            xs = [r["g_over_gc"] for r in sub]
+            yh = [r["C_half_scaled"] for r in sub]
+            yc = [r["C_center_scaled"] for r in sub]
+
+            (line_h,) = ax_a.plot(xs, yh, "o-", color=col, ms=2.6, lw=1.15, label=rf"$N={N_u}$")
+            handles_s5.append(line_h)
+            labels_s5.append(rf"$N={N_u}$")
+            ax_d.plot(xs, yc, "o-", color=col, ms=2.6, lw=1.15)
+
+            sub_z = [r for r in sub if 0.995 <= r["g_over_gc"] <= 1.065]
+            ax_b.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_half_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
+            ax_e.semilogy([r["g_over_gc"] for r in sub_z], [max(r["C_center_scaled"], 1e-6) for r in sub_z], "o-", color=col, ms=2.8, lw=1.2)
+
+            x_col = [N_u * (r["g_over_gc"] - gc_ratio) for r in sub]
+            ax_c.semilogy(x_col, [max(r["C_half_scaled"], 1e-7) for r in sub], "o-", color=col, ms=2.5, lw=1.1)
+
+        ax_a.set_xlim(0.18, 1.62)
+        ax_a.set_ylim(-0.04, 1.85)
+        ax_a.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_a.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
+        ax_a.set_title(r"(a) Half-chain correlation", fontsize=8.6)
+
+        ax_b.axvline(gc_ratio, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
+        ax_b.set_xlim(0.998, 1.062)
+        ax_b.set_ylim(0.005, 0.28)
+        ax_b.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
+        ax_b.set_title(r"(b) Semi-log crossing ($g_c \approx 1.038\,g_c^{\mathrm{mf}}$)", fontsize=8.6)
+
+        ax_c.axvline(0.0, color=plotting.INK, ls="--", lw=0.8, alpha=0.7)
+        ax_c.set_xlim(-22.0, 14.0)
+        ax_c.set_ylim(1e-7, 3.0)
+        ax_c.set_xlabel(r"$N^{1/\nu}(g - g_c) / g_c^{\mathrm{mf}}$")
+        ax_c.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
+        ax_c.set_title(r"(c) Scaling collapse ($\beta=1/8,\;\nu=1$)", fontsize=8.6)
+
+        ax_d.set_xlim(0.18, 1.62)
+        ax_d.set_ylim(-0.04, 2.05)
+        ax_d.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_d.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
+        ax_d.set_title(r"(d) Central NN correlation", fontsize=8.6)
+
+        ax_e.axvline(gc_ratio, color=plotting.INK, ls="--", lw=0.85, alpha=0.75)
+        ax_e.set_xlim(0.998, 1.062)
+        ax_e.set_ylim(0.04, 0.55)
+        ax_e.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+        ax_e.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
+        ax_e.set_title(r"(e) Semi-log central crossing", fontsize=8.6)
+
+        ax_leg.axis("off")
+        leg = ax_leg.legend(
+            handles_s5,
+            labels_s5,
+            loc="center",
+            ncol=3,
+            fontsize=8.2,
+            frameon=True,
+            fancybox=True,
+            edgecolor=plotting.INK,
+            facecolor="white",
+            title=r"Uniform chain size $N$" + "\n" + r"($\mathbb{Z}_2$-sym. NGSMPS, $\chi=24$)",
+            title_fontsize=8.4,
+            columnspacing=1.0,
+            handlelength=1.8,
+        )
+        leg.get_frame().set_linewidth(1.1)
+
+        _save_pdf_and_webp(fig, "fig_s5_dmrg_scaling.pdf", "repro_2110_figS5.webp")
+
+    # ------------------------------------------------------------------
+    # 5. SM Fig. S6 — Individual Fig. 2(f) curves with ±300 Hz bands (3+2)
+    # ------------------------------------------------------------------
+    with plotting.style():
+        fig = plt.figure(figsize=(10.6, 5.8))
+        gs = gridspec.GridSpec(2, 6, figure=fig)
+        ax_slots = [
+            fig.add_subplot(gs[0, 0:2]),
+            fig.add_subplot(gs[0, 2:4]),
+            fig.add_subplot(gs[0, 4:6]),
+            fig.add_subplot(gs[1, 1:3]),
+            fig.add_subplot(gs[1, 3:5]),
+        ]
+        s6_meta = [
+            ("(a)", 2, "#D62728", 1.50, 1.05),
+            ("(b)", 6, "#F39C12", 1.40, 1.38),
+            ("(c)", 10, "#1F4E9E", 1.30, 1.44),
+            ("(d)", 14, "#1C1C1C", 1.18, 1.36),
+            ("(e)", 16, "#8E44AD", 1.18, 1.36),
+        ]
+        for ax, (tag, N_s, col, xmax, ymax) in zip(ax_slots, s6_meta, strict=True):
+            nom_s = sorted(
+                [r for r in size_band_rows if int(r["n_sites"]) == N_s and abs(r["trap_shift_khz"]) < 1e-9],
+                key=lambda r: r["g_over_gc"],
+            )
+            lo_s = sorted(
+                [r for r in size_band_rows if int(r["n_sites"]) == N_s and r["trap_shift_khz"] < -0.1],
+                key=lambda r: r["g_over_gc"],
+            )
+            hi_s = sorted(
+                [r for r in size_band_rows if int(r["n_sites"]) == N_s and r["trap_shift_khz"] > 0.1],
+                key=lambda r: r["g_over_gc"],
+            )
+            xs = np.array([0.0] + [r["g_over_gc"] for r in nom_s])
+            y_n = np.array([0.0] + [r["C_center_scaled"] for r in nom_s])
+            y_l = np.array([0.0] + [r["C_center_scaled"] for r in lo_s])
+            y_h = np.array([0.0] + [r["C_center_scaled"] for r in hi_s])
+            ax.fill_between(xs, np.minimum(y_l, y_h), np.maximum(y_l, y_h), color=col, alpha=0.14, lw=0.0)
+            ax.plot(xs, y_l, "--", color=col, lw=0.85, alpha=0.85)
+            ax.plot(xs, y_h, "--", color=col, lw=0.85, alpha=0.85)
+            ax.plot(xs, y_n, "-", color=col, lw=1.55)
+            ax.text(
+                0.06,
+                0.86,
+                rf"{tag}  $N = {N_s}$",
+                transform=ax.transAxes,
+                fontsize=9.5,
+                fontweight="bold",
+                color=plotting.INK,
+            )
+            ax.set_xlim(0.0, xmax)
+            ax.set_ylim(0.0, ymax)
+            ax.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
+            ax.set_ylabel(r"$|C_{ij}\,N^{2\beta/\nu}|$")
+        _save_pdf_and_webp(fig, "fig_s6_individual_sizes.pdf", "repro_2110_figS6.webp")
+
+    # ------------------------------------------------------------------
+    # 6. SM Fig. S7 — Adiabaticity test under forward-reverse slow quench
+    # ------------------------------------------------------------------
+    with plotting.style():
+        fig, axes = plt.subplots(2, 2, figsize=(10.2, 6.8))
+        s7_meta = [
+            ("(a)", 2, 5.40, (-1.03, -0.35)),
+            ("(b)", 6, 5.20, (-1.005, -0.92)),
+            ("(c)", 10, 5.18, (-1.005, -0.88)),
+            ("(d)", 16, 5.06, (-1.003, -0.978)),
+        ]
+        tau = 1.0
+        norm_e = 1.0 - np.exp(-1.0)
+        for ax, (tag, N_s, gp, ylims) in zip(axes.ravel(), s7_meta, strict=True):
+            # Build symmetric forward (0..1000 us) + reverse (1000..2000 us) ground-state curves
+            def _sym_curve(shift_val: float) -> tuple[np.ndarray, np.ndarray]:
+                sub = sorted(
+                    [
+                        r
+                        for r in s7_gs_rows
+                        if int(r["n_sites"]) == N_s and abs(r["trap_shift_khz"] - shift_val) < 0.05
+                    ],
+                    key=lambda r: r["t_fwd_us"],
+                )
+                tf = np.array([r["t_fwd_us"] for r in sub])
+                zf = np.array([r["sz_mean"] for r in sub])
+                t_full = np.concatenate([tf, 2000.0 - tf[-2::-1]])
+                z_full = np.concatenate([zf, zf[-2::-1]])
+                return t_full, z_full
+
+            t_nom, z_nom = _sym_curve(0.0)
+            _, z_lo = _sym_curve(-0.3)
+            _, z_hi = _sym_curve(+0.3)
+            ax.fill_between(
+                t_nom,
+                np.minimum(z_lo, z_hi),
+                np.maximum(z_lo, z_hi),
+                color=plotting.BLUE,
+                alpha=0.16,
+                lw=0.0,
+                label=r"Inst. GS ($\pm 300\,\mathrm{Hz}$)" if N_s == 2 else r"$\pm 300\,\mathrm{Hz}$ band",
+            )
+            ax.plot(t_nom, z_nom, "-", color=plotting.BLUE, lw=1.45, label=r"Inst. GS (NGSMPS)")
+            if N_s == 2:
+                fock_nom = sorted(
+                    [r for r in s7_n2_rows if abs(r["trap_shift_khz"]) < 0.05],
+                    key=lambda r: r["t_us"],
+                )
+                ax.plot(
+                    [r["t_us"] for r in fock_nom],
+                    [r["sz_mean"] for r in fock_nom],
+                    "--",
+                    color=plotting.RUST,
+                    lw=1.35,
+                    label=r"Exact Fock ramp",
+                )
+            ax.axvline(1000.0, color=plotting.BLUE, ls="--", lw=0.95, alpha=0.8)
+            ax.set_xlim(0.0, 2000.0)
+            ax.set_ylim(*ylims)
+            ax.set_ylabel(r"$\langle\overline{\sigma_z}\rangle$")
+            # Bottom axis displays g(t)/2pi at t = 0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000 us
+            tick_t = np.array([0.0, 250.0, 500.0, 750.0, 1000.0, 1250.0, 1500.0, 1750.0, 2000.0])
+            tick_lbls = []
+            for tv in tick_t:
+                teff = tv / 1e3 if tv <= 1000.0 else (2000.0 - tv) / 1e3
+                gv = gp * (1.0 - np.exp(-teff / tau)) / norm_e
+                tick_lbls.append("0" if gv < 1e-6 else f"{gv:.2f}")
+            ax.set_xticks(tick_t)
+            ax.set_xticklabels(tick_lbls, fontsize=7.2)
+            ax.set_xlabel(r"$g / 2\pi\;(\mathrm{kHz})$")
+
+            ax_top = ax.twiny()
+            ax_top.spines["right"].set_visible(False)
+            ax_top.set_xlim(0.0, 2000.0)
+            ax_top.set_xticks([0, 500, 1000, 1500, 2000])
+            ax_top.tick_params(labelsize=7.5)
+            ax_top.set_xlabel(r"$t\;(\mu\mathrm{s})$", fontsize=8.0, labelpad=3.0)
+
+            ax.text(
+                0.03,
+                0.88,
+                rf"{tag} $N={N_s}$ ($g_{{\mathrm{{peak}}}}={gp:.2f}\,\mathrm{{kHz}}$)",
+                transform=ax.transAxes,
+                fontsize=8.2,
+                fontweight="bold",
+                color=plotting.INK,
+            )
+            ax.legend(loc="upper right", fontsize=6.8, frameon=True, framealpha=0.88)
+
+        _save_pdf_and_webp(fig, "fig_s7_adiabatic_quench.pdf", "repro_2110_figS7.webp")
+
+    # ------------------------------------------------------------------
+    # 7. SM Fig. S8 — Local phonon cutoff convergence for N=4 (t=0..500 us)
+    # ------------------------------------------------------------------
+    with plotting.style():
+        fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(10.2, 3.8))
+        cut_styles = [
+            ("local", 6, "#1F4E9E", "-", 1.30, r"Local $n_{\mathrm{cut}}=6$ ($d_b=7$)"),
+            ("local", 8, "#D62728", "-", 1.35, r"Local $n_{\mathrm{cut}}=8$ ($d_b=9$)"),
+            ("local", 10, "#1C1C1C", "-", 1.40, r"Local $n_{\mathrm{cut}}=10$ ($d_b=11$)"),
+            ("collective", -1, plotting.TEAL, "--", 1.25, r"Conv. collective $(5,28,7,5)$"),
+        ]
+        for basis, ncut, col, ls, lw, lbl in cut_styles:
+            sub = [
+                r
+                for r in ex4_cut_rows
+                if abs(r["g_khz"] - 6.0) < 0.05
+                and r["mode_basis"] == basis
+                and int(r["n_cut"]) == ncut
+            ]
+            sub.sort(key=lambda r: r["t_us"])
+            if not sub:
+                continue
+            ts = [r["t_us"] for r in sub]
+            ax_a.plot(ts, [r["sz_edge"] for r in sub], ls=ls, color=col, lw=lw, label=lbl)
+            ax_b.plot(ts, [r["sz_mid"] for r in sub], ls=ls, color=col, lw=lw, label=lbl)
+
+        for ax, tag, ylab in (
+            (ax_a, r"(a) Edge ion ($i=1$)", r"$\langle\sigma_z^1\rangle$"),
+            (ax_b, r"(b) Central ion ($i=2$)", r"$\langle\sigma_z^2\rangle$"),
+        ):
+            ax.set_xlim(0.0, 500.0)
+            ax.set_ylim(-0.22, 1.05)
+            ax.set_xlabel(r"$t\;(\mu\mathrm{s})$")
+            ax.set_ylabel(ylab)
+            ax.set_title(tag, fontsize=9.0)
+        ax_a.legend(loc="upper right", fontsize=7.0, frameon=True, framealpha=0.9)
+        ax_b.legend(loc="upper right", fontsize=7.0, frameon=True, framealpha=0.9)
+        _save_pdf_and_webp(fig, "fig_s8_cutoff_convergence.pdf", "repro_2110_figS8.webp")
+
+    # ------------------------------------------------------------------
+    # 8. SM Fig. S9 — Collective phonon occupations for N=4 (single panel)
+    # ------------------------------------------------------------------
+    with plotting.style():
+        fig, ax = plt.subplots(1, 1, figsize=(6.4, 4.4))
         ex4_full = [r for r in ex4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["mode_basis"] == "collective"]
         td4_full = [r for r in td4_rows if abs(r["g_khz"] - 6.0) < 0.05]
         s4_ref = rh.rabi_hubbard_dynamics_experiment(4, TWO_PI * 6.0)
         dk4 = np.asarray(s4_ref.delta_k_khz)
-        mode_cols4 = [plotting.BLUE, plotting.RUST, plotting.TEAL, plotting.GOLD]
+        # Exact published FigS_collective color order: blue, orange, green, red (ascending frequency)
+        cols_s9 = ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728"]
         for k in range(4):
-            lbl = rf"$k={k}$ ($\delta_k={dk4[k]:+.1f}\,\mathrm{{kHz}}$)"
-            ax_c.plot([r["t_us"] for r in ex4_full], [r[f"n_col_{k}"] for r in ex4_full], "-", color=mode_cols4[k], lw=1.4, label=lbl)
-            ax_c.plot([r["t_us"] for r in td4_full], [r[f"n_col_{k}"] for r in td4_full], "--", color=mode_cols4[k], lw=1.1, alpha=0.85)
-        ax_c.set_xlim(0.0, 400.0)
-        ax_c.set_ylim(-0.3, 9.2)
-        ax_c.set_xlabel(r"$t\;[\mu\mathrm{s}]$")
-        ax_c.set_ylabel(r"$\langle b_k^\dagger b_k\rangle$")
-        ax_c.set_title(r"(c) $N=4$ collective modes: Fock vs TD-NGSMPS (Fig. S7)")
-        ax_c.legend(loc="upper left", fontsize=7.0)
+            lbl = rf"$k={k}$ ($\delta_k/2\pi = {dk4[k]:+.1f}\,\mathrm{{kHz}}$)"
+            ax.plot([r["t_us"] for r in ex4_full], [r[f"n_col_{k}"] for r in ex4_full], "-", color=cols_s9[k], lw=1.7, label=lbl)
+            ax.plot([r["t_us"] for r in td4_full], [r[f"n_col_{k}"] for r in td4_full], "--", color=cols_s9[k], lw=1.2, alpha=0.85)
+        ax.plot([], [], "-", color=plotting.INK, lw=1.5, label="Exact Fock (5,28,7,5)")
+        ax.plot([], [], "--", color=plotting.INK, lw=1.15, label=r"Zero-cutoff TD-NGSMPS ($\chi=16$)")
+        ax.set_xlim(0.0, 400.0)
+        ax.set_ylim(-0.25, 8.8)
+        ax.set_xlabel(r"$t\;(\mu\mathrm{s})$")
+        ax.set_ylabel(r"$\langle b_k^\dagger b_k\rangle$")
+        ax.set_title(r"$N=4$ collective phonon occupations ($g/2\pi = 6\,\mathrm{kHz}$)", fontsize=9.2)
+        ax.legend(loc="upper left", fontsize=7.2, frameon=True, framealpha=0.9)
+        _save_pdf_and_webp(fig, "fig_s9_collective_modes.pdf", "repro_2110_figS9.webp")
 
-        # (d) N=16 collective phonon modes n_k(t) at g=6 kHz (unbounded TD-NGSMPS!)
-        n16_6 = [r for r in n16_col_rows if abs(r["g_khz"] - 6.0) < 0.05]
-        s16_ref = rh.rabi_hubbard_dynamics_experiment(16, TWO_PI * 6.0)
-        dk16 = np.asarray(s16_ref.delta_k_khz)
-        t16 = [r["t_us"] for r in n16_6]
-        highlight = [
-            (5, plotting.RUST, 1.65, rf"$k=5$ ($\delta_5={dk16[5]:+.1f}\,\mathrm{{kHz}}$)"),
-            (6, plotting.BLUE, 1.45, rf"$k=6$ ($\delta_6={dk16[6]:+.1f}\,\mathrm{{kHz}}$)"),
-            (4, plotting.TEAL, 1.25, rf"$k=4$ ($\delta_4={dk16[4]:+.1f}\,\mathrm{{kHz}}$)"),
-            (7, plotting.GOLD, 1.20, rf"$k=7$ ($\delta_7={dk16[7]:+.1f}\,\mathrm{{kHz}}$)"),
-        ]
-        # Background non-resonant modes in light gray
-        hl_set = {m for m, *_ in highlight}
-        for k in range(16):
-            if k not in hl_set:
-                ax_d.plot(t16, [r[f"n_col_{k}"] for r in n16_6], "-", color=plotting.GRAY, lw=0.65, alpha=0.35)
-        for k, col, lw_v, lbl in highlight:
-            ax_d.plot(t16, [r[f"n_col_{k}"] for r in n16_6], "-", color=col, lw=lw_v, label=lbl)
-        ax_d.set_xlim(0.0, 400.0)
-        ax_d.set_ylim(-0.4, 12.6)
-        ax_d.set_xlabel(r"$t\;[\mu\mathrm{s}]$")
-        ax_d.set_ylabel(r"$\langle b_k^\dagger b_k\rangle$")
-        ax_d.set_title(r"(d) $N=16$ collective modes ($g=6\,\mathrm{kHz}$, TD-NGSMPS)")
-        ax_d.legend(loc="upper left", fontsize=7.0)
+    # ------------------------------------------------------------------
+    # 9. SM Fig. S10 — Holstein–Primakoff approximation vs exact (N=4)
+    # ------------------------------------------------------------------
+    with plotting.style():
+        fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(10.2, 4.0))
+        ex4_1 = [r for r in ex4_rows if abs(r["g_khz"] - 1.0) < 0.05 and r["mode_basis"] == "collective"]
+        td4_1 = [r for r in td4_rows if abs(r["g_khz"] - 1.0) < 0.05]
+        hp4_1 = [r for r in hp_rows if int(r["n_sites"]) == 4 and abs(r["g_khz"] - 1.0) < 0.05]
 
-        _save_pdf_and_webp(fig, "fig3_hp_and_collective.pdf", "repro_fig3_hp_and_collective.webp")
+        ax_a.plot([r["t_us"] for r in ex4_1], [r["sz_edge"] for r in ex4_1], "-", color="#0000FF", lw=1.65, label=r"Exact edge")
+        ax_a.plot([r["t_us"] for r in hp4_1], [r["sz_edge"] for r in hp4_1], "--", color="#0000FF", lw=1.25, label=r"HP edge")
+        ax_a.plot([r["t_us"] for r in td4_1], [r["sz_edge"] for r in td4_1], ":", color=plotting.INK, lw=1.15, label=r"TD-NGSMPS edge")
+        ax_a.plot([r["t_us"] for r in ex4_1], [r["sz_mid"] for r in ex4_1], "-", color="#E31A1C", lw=1.65, label=r"Exact center")
+        ax_a.plot([r["t_us"] for r in hp4_1], [r["sz_mid"] for r in hp4_1], "--", color="#E31A1C", lw=1.25, label=r"HP center")
+        ax_a.plot([r["t_us"] for r in td4_1], [r["sz_mid"] for r in td4_1], "-.", color=plotting.GOLD, lw=1.05, label=r"TD-NGSMPS center")
+        ax_a.set_xlim(0.0, 400.0)
+        ax_a.set_ylim(0.890, 1.006)
+        ax_a.set_xlabel(r"$t\;(\mu\mathrm{s})$")
+        ax_a.set_ylabel(r"$\langle\sigma_z^i\rangle$")
+        ax_a.set_title(r"(a) Weak coupling $g/2\pi = 1\,\mathrm{kHz}$ (HP stable)", fontsize=9.0)
+        ax_a.legend(loc="lower right", fontsize=6.6, ncol=2, columnspacing=0.6, frameon=True, framealpha=0.9)
+
+        ex4_6 = [r for r in ex4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["mode_basis"] == "collective" and r["t_us"] <= 100.5]
+        td4_6 = [r for r in td4_rows if abs(r["g_khz"] - 6.0) < 0.05 and r["t_us"] <= 100.5]
+        hp4_6 = [r for r in hp_rows if int(r["n_sites"]) == 4 and abs(r["g_khz"] - 6.0) < 0.05 and r["t_us"] <= 34.5]
+
+        ax_b.plot([r["t_us"] for r in ex4_6], [r["sz_edge"] for r in ex4_6], "-", color="#0000FF", lw=1.65, label=r"Exact edge")
+        ax_b.plot([r["t_us"] for r in hp4_6], [r["sz_edge"] for r in hp4_6], "--", color="#0000FF", lw=1.30, label=r"HP edge (unstable)")
+        ax_b.plot([r["t_us"] for r in td4_6], [r["sz_edge"] for r in td4_6], ":", color=plotting.INK, lw=1.20, label=r"TD-NGSMPS edge")
+        ax_b.plot([r["t_us"] for r in ex4_6], [r["sz_mid"] for r in ex4_6], "-", color="#E31A1C", lw=1.65, label=r"Exact center")
+        ax_b.plot([r["t_us"] for r in hp4_6], [r["sz_mid"] for r in hp4_6], "--", color="#E31A1C", lw=1.30, label=r"HP center")
+        ax_b.plot([r["t_us"] for r in td4_6], [r["sz_mid"] for r in td4_6], "-.", color=plotting.GOLD, lw=1.10, label=r"TD-NGSMPS center")
+        ax_b.axhline(-1.0, color=plotting.GRAY, ls=":", lw=0.85)
+        ax_b.text(42.0, -1.35, r"HP: $\max\mathrm{Re}\,\lambda = 31.34\,\mathrm{ms}^{-1}$", fontsize=7.6, color="#E31A1C")
+        ax_b.set_xlim(0.0, 100.0)
+        ax_b.set_ylim(-1.75, 1.18)
+        ax_b.set_xlabel(r"$t\;(\mu\mathrm{s})$")
+        ax_b.set_ylabel(r"$\langle\sigma_z^i\rangle$")
+        ax_b.set_title(r"(b) Strong coupling $g/2\pi = 6\,\mathrm{kHz}$ (HP unstable)", fontsize=9.0)
+        ax_b.legend(loc="upper right", fontsize=6.5, ncol=2, columnspacing=0.6, frameon=True, framealpha=0.9)
+
+        _save_pdf_and_webp(fig, "fig_s10_holstein_primakoff.pdf", "repro_2110_figS10.webp")
 
 
 # ---------------------------------------------------------------------------
@@ -1016,6 +1532,7 @@ def run_suite(cfg: SuiteConfig) -> None:
     do_exact = cfg.suite in ("all", "exact")
     do_qpt = cfg.suite in ("all", "qpt")
     do_dyn = cfg.suite in ("all", "dynamics")
+    do_supp = cfg.suite in ("all", "supplement")
     do_plot = cfg.suite in ("all", "plot")
 
     if do_exact:
@@ -1067,8 +1584,7 @@ def run_suite(cfg: SuiteConfig) -> None:
     if do_qpt:
         print("=== Running Suite: qpt ===", flush=True)
         unif_rows: list[dict[str, Any]] = []
-        for N in (4, 8, 12, 16, 20):
-            # Smooth Z2-symmetric branch for exact Fig. S6 crossing & scaling collapse
+        for N in (2, 4, 6, 8, 10, 12, 16, 20, 24):
             t_sym = UniformQPTChainTask(n_sites=N, z2_symmetric=True, max_bond=24)
             res_s = _run_cached(t_sym, cfg)
             unif_rows.extend(res_s["rows"])
@@ -1085,7 +1601,12 @@ def run_suite(cfg: SuiteConfig) -> None:
 
         size_rows: list[dict[str, Any]] = []
         for N in (2, 6, 10, 14, 16):
-            t_sz = CalibratedQPTSizeTask(n_sites=N, max_bond=24)
+            g_grid = (
+                (0.2, 0.5, 0.75, 0.90, 0.98, 1.02, 1.05, 1.08, 1.12, 1.16, 1.22, 1.30, 1.40, 1.50)
+                if N == 2
+                else (0.2, 0.5, 0.75, 0.90, 0.98, 1.02, 1.05, 1.08, 1.12, 1.16, 1.22, 1.30, 1.40)
+            )
+            t_sz = CalibratedQPTSizeTask(n_sites=N, g_ratios=g_grid, trap_shift_khz=0.0, max_bond=24)
             res = _run_cached(t_sz, cfg)
             size_rows.extend(res["rows"])
             print(f"  {t_sz.slug} done ({res['wall_s']:.2f}s)", flush=True)
@@ -1144,6 +1665,124 @@ def run_suite(cfg: SuiteConfig) -> None:
             )
         _write_csv(BENCH_DIR / "td_ngsmps_n16.csv", td16_rows)
         _write_csv(BENCH_DIR / "td_ngsmps_n16_collective.csv", td16_col_rows)
+
+    if do_supp:
+        print("=== Running Suite: supplement ===", flush=True)
+        # 1. SM Fig. S2 mode calibration (< 0.1 s)
+        with jax.enable_x64():
+            s2_rows = _build_mode_calibration_s2()
+        _write_csv(BENCH_DIR / "mode_calibration_s2.csv", s2_rows)
+        print("  mode_calibration_s2.csv written", flush=True)
+
+        # 2. SM Fig. S5: merge existing uniform sizes with N=2, 6, 10, 24 (+ g/gc=0.2)
+        existing_unif = (
+            _read_csv(BENCH_DIR / "qpt_uniform_scaling.csv", str_cols={"branch"})
+            if (BENCH_DIR / "qpt_uniform_scaling.csv").exists()
+            else []
+        )
+        have_pairs = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) for r in existing_unif}
+        all_unif_rows = list(existing_unif)
+        full_ratios = (
+            0.2, 0.4, 0.6, 0.8, 0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06,
+            1.08, 1.12, 1.20, 1.30, 1.40, 1.50, 1.60,
+        )
+        for N in (2, 4, 6, 8, 10, 12, 16, 20, 24):
+            missing = tuple(r for r in full_ratios if (N, round(r, 6)) not in have_pairs)
+            if not missing:
+                continue
+            t_sym = UniformQPTChainTask(n_sites=N, g_ratios=missing, z2_symmetric=True, max_bond=24)
+            res_s = _run_cached(t_sym, cfg)
+            all_unif_rows.extend(res_s["rows"])
+            print(f"  {t_sym.slug} done ({res_s['wall_s']:.2f}s)", flush=True)
+        all_unif_rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"])))
+        _write_csv(BENCH_DIR / "qpt_uniform_scaling.csv", all_unif_rows)
+
+        # 3. SM Fig. S6 & Fig. 2(f): ±300 Hz trap-shift bands for N in {2, 6, 10, 14, 16}
+        existing_sizes = (
+            _read_csv(BENCH_DIR / "qpt_exp_sizes.csv")
+            if (BENCH_DIR / "qpt_exp_sizes.csv").exists()
+            else []
+        )
+        band_rows: list[dict[str, Any]] = []
+        have_nom: set[tuple[int, float]] = set()
+        for r in existing_sizes:
+            r_copy = dict(r)
+            r_copy["trap_shift_khz"] = 0.0
+            band_rows.append(r_copy)
+            have_nom.add((int(r["n_sites"]), round(float(r["g_over_gc"]), 6)))
+
+        for N in (2, 6, 10, 14, 16):
+            g_grid = (
+                (0.2, 0.5, 0.75, 0.90, 0.98, 1.02, 1.05, 1.08, 1.12, 1.16, 1.22, 1.30, 1.40, 1.50)
+                if N == 2
+                else (0.2, 0.5, 0.75, 0.90, 0.98, 1.02, 1.05, 1.08, 1.12, 1.16, 1.22, 1.30, 1.40)
+            )
+            missing_nom = tuple(g for g in g_grid if (N, round(g, 6)) not in have_nom)
+            if missing_nom:
+                t_nom = CalibratedQPTSizeTask(n_sites=N, g_ratios=missing_nom, trap_shift_khz=0.0, max_bond=24)
+                res_n = _run_cached(t_nom, cfg)
+                band_rows.extend(res_n["rows"])
+                print(f"  {t_nom.slug} done ({res_n['wall_s']:.2f}s)", flush=True)
+            for shift in (-0.3, +0.3):
+                t_b = CalibratedQPTSizeTask(n_sites=N, g_ratios=g_grid, trap_shift_khz=shift, max_bond=24)
+                res_b = _run_cached(t_b, cfg)
+                band_rows.extend(res_b["rows"])
+                print(f"  {t_b.slug} done ({res_b['wall_s']:.2f}s)", flush=True)
+        band_rows.sort(key=lambda r: (int(r["n_sites"]), float(r["trap_shift_khz"]), float(r["g_over_gc"])))
+        _write_csv(BENCH_DIR / "qpt_exp_sizes_bands.csv", band_rows)
+
+        # 4. SM Fig. S7: adiabatic forward-reverse quench GS (±300 Hz) + exact N=2 Fock ramp
+        s7_gs_rows: list[dict[str, Any]] = []
+        for N, gp in ((2, 5.40), (6, 5.20), (10, 5.18), (16, 5.06)):
+            for shift in (-0.3, 0.0, +0.3):
+                t_ad = AdiabaticQuenchGSTask(
+                    n_sites=N, g_peak_khz=gp, trap_shift_khz=shift, n_grid=14, max_bond=24
+                )
+                res_ad = _run_cached(t_ad, cfg)
+                s7_gs_rows.extend(res_ad["rows"])
+                print(f"  {t_ad.slug} done ({res_ad['wall_s']:.2f}s)", flush=True)
+        _write_csv(BENCH_DIR / "adiabatic_quench_s7.csv", s7_gs_rows)
+
+        s7_n2_rows: list[dict[str, Any]] = []
+        for shift in (-0.3, 0.0, +0.3):
+            t_f = AdiabaticQuenchN2FockTask(g_peak_khz=5.40, trap_shift_khz=shift, n_steps=200)
+            res_f = _run_cached(t_f, cfg)
+            s7_n2_rows.extend(res_f["rows"])
+            print(f"  {t_f.slug} done ({res_f['wall_s']:.2f}s, tail={res_f['max_tail']:.1e})", flush=True)
+        _write_csv(BENCH_DIR / "adiabatic_quench_n2_fock.csv", s7_n2_rows)
+
+        # 5. Fig. 3(f) + SM Fig. S8: N=4 local cutoff convergence (n_cut=6, 8, 10) & exact S(t)
+        s8_rows: list[dict[str, Any]] = []
+        s8_tasks = [
+            ExactDynamicsTask(
+                n_sites=4, g_khz=1.0, t_max=0.4, n_steps=200,
+                mode_basis="local", mode_cutoffs=(7, 7, 7, 7), compute_entanglement=True,
+            ),
+            ExactDynamicsTask(
+                n_sites=4, g_khz=6.0, t_max=0.5, n_steps=250,
+                mode_basis="local", mode_cutoffs=(7, 7, 7, 7), compute_entanglement=True,
+            ),
+            ExactDynamicsTask(
+                n_sites=4, g_khz=6.0, t_max=0.5, n_steps=250,
+                mode_basis="local", mode_cutoffs=(9, 9, 9, 9), compute_entanglement=True,
+            ),
+            ExactDynamicsTask(
+                n_sites=4, g_khz=6.0, t_max=0.5, n_steps=250,
+                mode_basis="local", mode_cutoffs=(11, 11, 11, 11), compute_entanglement=False,
+            ),
+            ExactDynamicsTask(
+                n_sites=4, g_khz=6.0, t_max=0.5, n_steps=250,
+                mode_basis="collective", mode_cutoffs=(5, 28, 7, 5), compute_entanglement=False,
+            ),
+        ]
+        for task in s8_tasks:
+            res = _run_cached(task, cfg)
+            s8_rows.extend(res["rows"])
+            print(
+                f"  {task.slug} done ({res['wall_s']:.2f}s, dim={res['dim']}, tail={res['max_tail']:.1e})",
+                flush=True,
+            )
+        _write_csv(BENCH_DIR / "exact_dynamics_n4_cutoff_s8.csv", s8_rows)
 
     if do_plot:
         print("=== Running Suite: plot ===", flush=True)

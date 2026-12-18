@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M9 26H47V64H9Z M97 26H135V64H97Z" stroke-opacity=".32" stroke-width="1.3"/>
+  <g transform="translate(9 26) rotate(0)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g class="warm" transform="translate(47 26) rotate(180)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g class="warm" transform="translate(9 64) rotate(180)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(47 64) rotate(0)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g class="warm" transform="translate(97 26) rotate(180)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(135 26) rotate(0)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(97 64) rotate(0)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g class="warm" transform="translate(135 64) rotate(180)" stroke-width="2.3">
+    <path d="M0 8V-8m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <path d="M59 37Q72 20 85 37m-7-1 7 1 1-7M65 53H79M72 46V60"/>
+</svg>

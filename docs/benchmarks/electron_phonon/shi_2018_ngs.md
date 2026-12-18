@@ -3,30 +3,34 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Study of Fermionic and Bosonic Systems with Non-Gaussian States: Theory and Applications*, Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.polaron`, `gaussianx.models.impurity`, `gaussianx.models.holstein.two_sublattice`, `gaussianx.gaussian.overlap`, `gaussianx.observable.spectra`, `gaussianx.observable.tangent` · **Benchmark scripts:** [benchmarks/polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/polaron), [benchmarks/overlap](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap), [benchmarks/impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/impurity), [benchmarks/sublattice](https://github.com/LionSR/gaussianx/tree/main/benchmarks/sublattice), [benchmarks/tangent](https://github.com/LionSR/gaussianx/tree/main/benchmarks/tangent)
 
-**Coverage (`arXiv:1707.05902`):** **13 / 13** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic excluded (Fig. 14) · **2** published errata & **4** protocol/convention findings highlighted below.
-
 **Compute:** Single CPU workstation & 16-core CPU node (float64) · polarons ($N = 50$): ~12 min Fig. 5 spectra, ~5–9 min/case Figs. 6–7 quenches on 4 cores · Ohmic impurity ($N_b = 200$): 35 s equilibrium grid (550 pts), 15 s reference quenches, 20.7 core-h for 176 dense imaginary-time histories · $10 \times 10$ Holstein scan (6,268 solves): 13.3 CPU-min · tangent ED: ~1 min/hopping.
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1707.05902 (13 / 13 numerical reproduced)"
+??? info "Figure and table guide · arXiv:1707.05902"
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1 | Holstein polaron dispersion, residue & coupling crossover | Reproduced (1-to-1) |
-    | Fig. 2 | 1D SSH polaron dispersion, phonon cloud & $Z(P)$ | Reproduced (1-to-1) |
-    | Fig. 3 | Holstein vs SSH polaron return probability & absorption spectra | Reproduced (1-to-1) |
-    | Fig. 4 | Ohmic spin–boson impurity ground-state phase diagram & coherence | Reproduced (1-to-1) |
-    | Fig. 5 | Ohmic spin–boson real-time relaxation dynamics | Reproduced (1-to-1) |
-    | Fig. 6 | Anisotropic Kondo impurity parity-decoupled ground state | Reproduced (1-to-1) |
-    | Fig. 7 | 2D spinful Holstein zero-temperature phase diagram (SC vs CDW) | Reproduced (1-to-1) |
-    | Fig. 8 | 2D Holstein energy, pairing & CDW order parameters vs $\lambda$ | Reproduced (1-to-1) |
-    | Fig. 9 | 2D Holstein Lang–Firsov variational parameters & phonon renormalization | Reproduced (1-to-1) |
-    | Fig. 10 | 2D Holstein BCS & CDW quasiparticle dispersion | Reproduced (1-to-1) |
-    | Fig. 11 | Tangent-space collective excitation spectra (Higgs / phase / phonon) | Reproduced (1-to-1) |
-    | Fig. 12 | Linear-response dynamical structure factors | Reproduced (1-to-1) |
-    | Fig. 13 | Phonon spectral function & renormalization across coupling | Reproduced (1-to-1) |
+    | Fig. 1 | Holstein dispersion and residue | Compared |
+    | Fig. 2 | Holstein phonon profiles and squeezing | Compared |
+    | Fig. 3 | SSH dispersion and residue | Compared |
+    | Fig. 4 | SSH phonon profiles and squeezing | Compared |
+    | Fig. 5 | Polaron injection spectra | Compared |
+    | Fig. 6 | Holstein dynamics after injection | Compared |
+    | Fig. 7 | SSH dynamics after injection | Compared |
+    | Fig. 8 | Spin–boson phase diagram | Compared |
+    | Fig. 9 | Phonon squeezing and localization | Compared |
+    | Fig. 10 | Conditional Kondo clouds | Compared |
+    | Fig. 11 | Spin–boson and Kondo quenches | Compared |
+    | Fig. 12 | Holstein chemical-potential scans | Compared |
+    | Fig. 13 | Pairing fields and charge order | Compared |
     | Fig. 14 | Schematic of non-Gaussian variational manifold & tangent space | Schematic (excluded) |
 
 This benchmark covers all four models and the tangent-space method of Shi, Demler, and Cirac (2018). First, it covers single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons in the Lee–Low–Pines (LLP) frame. Second, it covers the Ohmic spin–boson and anisotropic Kondo impurities in the parity-decoupled frame. Third, it covers the 2D spinful Holstein model at zero temperature with a variational Lang–Firsov transform, plus linearized tangent-space dynamics. Every plot compares digitized readings from the arXiv source figures against deterministic `gaussianx` results with no fitted parameters.

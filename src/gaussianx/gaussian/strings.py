@@ -27,6 +27,7 @@ costs $O(N^5)$ work and its largest batch holds about $2.4\, N^3$ real entries, 
 half of that for real $\Gamma_f$.
 """
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
@@ -88,12 +89,26 @@ def hopping(Gamma_f: Array) -> Array:
     return (upper + upper.conj().mT).at[..., i, i].set(n)
 
 
-def pairing(Gamma_f: Array) -> Array:
+def pairing(Gamma_f: Array, *, fixed_number: bool = False) -> Array:
     r"""Return $\langle \sigma^-_i \sigma^-_j \rangle$, symmetric with zero diagonal.
 
     For $i < j$ this is $\langle P_{ij} c_j c_i \rangle = -\langle P_{ij} c_i c_j \rangle$,
     which is S39 with its factor $\mathrm{sgn}(m - n)$ and without the phonon dressing.
+    When `fixed_number=True`, performs a fast $O(N^2)$ zero-anomalous check and skips
+    the redundant $O(N^5)$ Pfaffian tables whenever the anomalous block vanishes.
     """
+    N = Gamma_f.shape[-1] // 2
+    if fixed_number:
+        anom = Gamma_f[..., :N, N:]
+        is_zero = jax.lax.stop_gradient(jnp.max(jnp.abs(anom)) <= 1.0e-14)
+        return jax.lax.cond(
+            is_zero,
+            lambda G: jnp.zeros((*G.shape[:-2], N, N), G.dtype),
+            lambda G: (lambda u: u + u.mT)(
+                _upper(G, ((_ANNIHILATE, True), (_ANNIHILATE, False)))
+            ),
+            Gamma_f,
+        )
     upper = _upper(Gamma_f, ((_ANNIHILATE, True), (_ANNIHILATE, False)))
     return upper + upper.mT
 

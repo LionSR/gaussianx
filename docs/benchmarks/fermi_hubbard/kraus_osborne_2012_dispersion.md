@@ -3,16 +3,24 @@
 <div class="bench-meta" markdown="1">
 **Paper:** C. V. Kraus & T. J. Osborne, *Generalized Hartree–Fock theory for the dispersion relations of interacting fermionic lattice systems*, Phys. Rev. B **88**, 195126 (2013), [arXiv:1205.5113](https://arxiv.org/abs/1205.5113) (tracking issue [#123](https://github.com/LionSR/gaussianx/issues/123); verified `1205.5113v1` errata audit [#124](https://github.com/LionSR/gaussianx/issues/124)).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
+
+**Compute:** Single Apple Silicon CPU workstation (`arm64`, `float64`) — `84.36 s` total end-to-end wall time for `benchmarks/kraus_dispersion/reproduce_1205_5113.py` (TDVP vs. $\mathcal{O}(N)$ Woodbury RPA validation, $31\times 31$ attractive & repulsive gHFT dispersions, $32\times 32$ Néel AFM spin-wave RPA path, CSV/NPZ export, and all 4 PDF/WebP figures).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1205.5113 (2 / 2 numerical figures & 4 / 4 tables reproduced)"
+??? info "Figure and table guide · arXiv:1205.5113"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Variational TDVP manifold schematic (`TDVP.pdf`) | Schematic (paired with exact TDVP $\equiv$ RPA validation) |
-    | Fig. 2 & Tables I–II | Attractive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, pairing, and $\mathfrak{so}(8)$ channel classification | Reproduced (1-to-1; errata flagged in #124) |
-    | Fig. 3 & Tables III–IV | Repulsive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, and channel classification | Audited (1-to-1; SC gHFT vs. bare-$T$ sea erratum in #124) |
+    | Fig. 2 & Tables I–II | Attractive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, pairing, and $\mathfrak{so}(8)$ channel classification | Reproduced (errata flagged in #124) |
+    | Fig. 3 & Tables III–IV | Repulsive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, and channel classification | Audited (SC gHFT vs. bare-$T$ sea erratum in #124) |
     | Extension (Fig. 4) | Full momentum-coupled $\mathcal{O}(N)$ Woodbury generalized RPA (Anderson–Bogoliubov sound & Néel AFM magnons) | New exact extension (verified vs. `observable.tangent.linearize`) |
 
 !!! danger "Published Errata — Four Verified Discrepancies in arXiv:1205.5113v1 ([#124](https://github.com/LionSR/gaussianx/issues/124))"

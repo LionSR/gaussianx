@@ -14,6 +14,11 @@ for a mobile impurity in a spinless Fermi sea:
 - **2D LLP Fermi polaron on a Cartesian periodic box** at arbitrary total momentum
   $\mathbf{K}_0$ (`arXiv:2209.10998`, Eqs. 4–14): `FermiPolaron2DCartesian`,
   `coupling_2d_cartesian`, and `solve_2d_cartesian`.
+- **3D heavy-impurity Fermi polaron via exact FDA** (Schmidt et al.,
+  [`arXiv:1702.08587`](https://arxiv.org/abs/1702.08587)): `heavy_fda` submodule
+  providing the two-channel Anderson–Fano model, exact finite-$T$ Ramsey/spin-echo
+  overlaps, RF absorption spectra, Fumi's theorem, Toeplitz determinant rates,
+  bosonization branch functions, and Braaten–Tan OPE high-frequency tails.
 
 Conventions follow `NOTATION.md`: $\Gamma_{kk'} = \langle c_k^\dagger c_{k'} \rangle$
 is the lower-right normal block of `FermionGaussian.Gamma_f`, and pure Slater states
@@ -21,6 +26,7 @@ with orthonormal orbital columns $X \in \mathbb{C}^{N_{\mathrm{modes}} \times N_
 satisfy $\Gamma = X^* X^{\mathsf{T}}$.
 """
 
+from . import heavy_fda
 from ._common import broadened_dos, ramsey_spectrum, residue
 from .cartesian_2d import (
     FermiPolaron2DCartesian,
@@ -66,6 +72,7 @@ __all__ = [
     "coupling_2d_radial",
     "evolve_1d_ramsey",
     "evolve_2d_radial_ramsey",
+    "heavy_fda",
     "mcguire_1d_dispersion",
     "mcguire_1d_ground_energy",
     "molecular_wavefunction_radial",

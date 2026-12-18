@@ -43,6 +43,51 @@ def two_lead_fermi_sea_seed(
     return FermionGaussian.from_density(C_full), 1.0
 
 
+def two_lead_singlet_seed(
+    L_lead: int,
+    *,
+    t_h: float = 1.0,
+    theta: float = 0.25 * math.pi,
+    folded: bool = False,
+) -> tuple[FermionGaussian, float]:
+    r"""Half-filled $\sigma_{\mathrm{tot}}^z = 0$ bonding-orbital singlet seed for a two-lead normal Kondo junction.
+
+    Occupies the lowest $\lfloor L_{\mathrm{lead}}/2 \rfloor$ levels of each lead with both spins
+    and places one electron in the contact-aligned symmetric bonding orbital
+    $(v_L, v_R)/\sqrt{2}$ in spin state $\cos\theta\,|\downarrow\rangle - \sin\theta\,|\uparrow\rangle$
+    (for odd `L_lead`, $v_{L,R}$ are the exact zero-energy modes of the two leads).
+    Returns `(state, sigma_x_imp)` with `sigma_x_imp = +1.0`.
+    """
+    if folded and L_lead >= 2:
+        h_R = np.asarray(lattice.even_folded_chain_hopping(L_lead - 1, t=t_h, dtype=jnp.float64))
+        h_L = h_R[::-1, ::-1].copy()
+    else:
+        h_R = np.asarray(lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64))
+        h_L = h_R
+    _, UL = np.linalg.eigh(0.5 * (h_L + h_L.T))
+    _, UR = np.linalg.eigh(0.5 * (h_R + h_R.T))
+    n_lo = L_lead // 2
+    vL = UL[:, n_lo]
+    vL = vL if vL[L_lead - 1] >= 0.0 else -vL
+    vR = UR[:, n_lo]
+    vR = vR if vR[0] >= 0.0 else -vR
+    v_plus = np.concatenate([vL, vR]) / math.sqrt(2.0)
+
+    C_L = UL[:, :n_lo] @ UL[:, :n_lo].T
+    C_R = UR[:, :n_lo] @ UR[:, :n_lo].T
+    z = np.zeros((L_lead, L_lead), dtype=np.float64)
+    C_pair = np.block([[C_L, z], [z, C_R]])
+    P_p = np.outer(v_plus, v_plus)
+    N = 2 * L_lead
+    c_th, s_th = math.cos(theta), math.sin(theta)
+    C_full = np.zeros((2 * N, 2 * N), dtype=np.float64)
+    C_full[:N, :N] = C_pair + (c_th * c_th) * P_p
+    C_full[N:, N:] = C_pair + (s_th * s_th) * P_p
+    C_full[:N, N:] = -(c_th * s_th) * P_p
+    C_full[N:, :N] = -(c_th * s_th) * P_p
+    return FermionGaussian.from_density(jnp.asarray(C_full)), 1.0
+
+
 # ---------------------------------------------------------------------------
 # Seed builders (Fermi sea, Kondo singlet, BCS doublet/singlet, Anderson)
 # ---------------------------------------------------------------------------

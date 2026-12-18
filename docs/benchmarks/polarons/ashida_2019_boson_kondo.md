@@ -3,33 +3,41 @@
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Ashida, T. Shi, R. Schmidt, H. R. Sadeghpour, J. I. Cirac & E. Demler, *Quantum Rydberg Central Spin Model*, Phys. Rev. Lett. **123**, 183001 (2019), [arXiv:1905.08523](https://arxiv.org/abs/1905.08523); *Efficient variational approach to dynamics of a spatially extended bosonic Kondo model*, Phys. Rev. A **100**, 043618 (2019), [arXiv:1905.09615](https://arxiv.org/abs/1905.09615).
 
+<span class="scope">Mixed resolution</span> Three spectra use 32 bath modes and 1,200 grid points. The higher-resolution calculation uses 80 modes and 1,600 points.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.boson_kondo` (`BosonicKondoHamiltonian`, `build_rydberg_bath`, `static_central_spin_mc`), `gaussianx.transformations.parity` (`BosonParityDecoupling`), `gaussianx.vqs.gaussian` (`BosonKet`) · **Benchmark scripts:** [benchmarks/boson_kondo](https://github.com/LionSR/gaussianx/tree/main/benchmarks/boson_kondo)
 
 **Compute:** CPU node (float64) · 4,196.4 s (70 m 24 s) end-to-end at full published resolution ($N_b = 80$ radial modes, $N_{\mathrm{grid}} = 1{,}600$; 3.98 s for $3 \times 4{,}000$ exact $m \to \infty$ MC samples) · reduced local run ($N_b = 28$, $N_{\mathrm{grid}} = 900$) finishes in ~163 s on a single CPU workstation.
+
+</details>
+
 </div>
 
 ## Coverage Summary
 
-| Paper | Total Figures (Tables) | Numerical Figures | Schematics | Reproduced 1-to-1 |
+| Paper | Total Figures (Tables) | Numerical Figures | Schematics | Compared |
 |:--|:--:|:--:|:--:|:--:|
-| **arXiv:1905.08523** (PRL **123**, 183001) | 5 (0 tables) | 4 (Figs. 2–5) | 1 (Fig. 1) | **4 / 4 (100%)** |
-| **arXiv:1905.09615** (PRA **100**, 043618) | 6 (0 tables) | 6 (Figs. 1–5, App. Fig. 1) | 0 | **6 / 6 (100%)** |
+| **arXiv:1905.08523** (PRL **123**, 183001) | 5 (0 tables) | 4 (Figs. 2–5) | 1 (Fig. 1) | **4 / 4** |
+| **arXiv:1905.09615** (PRA **100**, 043618) | 6 (0 tables) | 6 (Figs. 1–5, App. Fig. 1) | 0 | **6 / 6** |
 
 ### Figure-by-Figure Status
 
 | Paper | Figure | Type | Status | Reproduction Summary |
 |:--|:--|:--|:--|:--|
 | `1905.08523` | Fig. 1 | Schematic | Excluded (schematic) | Conceptual diagram of Rydberg electron spin-exchange collisions in a BEC. |
-| `1905.08523` | [Fig. 2](#1905-fig2) | Numerical | Reproduced 1-to-1 | Mobile (`N_b = 80`) vs. exact $m \to \infty$ MC $A(\omega)$ and $m_z(t)$ at $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$; static late-time plateaus $0.128, 0.254, 0.524$ vs. printed $\approx 0.11, 0.25, 0.52$. |
-| `1905.08523` | [Fig. 3](#1905-fig3) | Numerical | Reproduced 1-to-1 | Spectral autocorrelation $C(\nu)/C(0)$, $V_{\mathrm{mean}}$ inset, and density-dependent peak shifts $\omega_s - \omega_b = +6.0, +4.5, +3.5, +2.5\,\mathrm{kHz}$ vs. printed $+4.7, +3.8, +3.4, +2.8\,\mathrm{kHz}$. |
-| `1905.08523` | [Fig. 4](#1905-fig4) | Numerical | Reproduced 1-to-1 | 3D waterfalls $\tilde m_z(\omega)$ vs. density $\rho$ ($\omega \propto \sqrt{\rho}$) and Zeeman field $h_z$ (isotropic $\mathrm{SU}(2)$); App. C penalty stiffens $|d\omega/dh_z| < 1$. |
-| `1905.08523` | [Fig. 5](#1905-fig5) | Numerical | Reproduced 1-to-1 | Anisotropic XXZ $\omega_{\mathrm{mag}}(\rho)$ ($a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ vs. $\sqrt{2} = 1.414$) and Zeeman shift $\delta\omega(h_z)$ at $\lambda = 120, 566\,\mathrm{kHz}$. |
-| `1905.09615` | [Fig. 1](#1905b-fig1) | Numerical | Reproduced 1-to-1 | 2×3 XXZ Ramsey $S(t)$ (with log $|S(t)|$ insets on $t \in [0, 1.0]\,\mathrm{ms}$) and $A(\omega)$ at $\rho \in \{0.6, 1.2, 3.0\}\times 10^{12}\,\mathrm{cm}^{-3}$. |
-| `1905.09615` | [Fig. 2](#1905b-fig2) | Numerical | Reproduced 1-to-1 | Full interacting $\hat H$ vs. quadratic $\hat H_\parallel$ absorption spectra at $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$ (`N_b = 80`, isotropic). |
-| `1905.09615` | [Fig. 3](#1905b-fig3) | Numerical | Reproduced 1-to-1 | XXZ $m_z(t)$ on $t \in [0, 0.5]\,\mathrm{ms}$ and log-scale $\tilde m_z(\omega)$ on $\omega \in [-900, 900]\,\mathrm{kHz}$ with $\pm a\sqrt{\rho}$ markers. |
-| `1905.09615` | [Fig. 4](#1905b-fig4) | Numerical | Reproduced 1-to-1 | XXZ Zeeman Fourier spectra $\tilde m_z(\omega)$ and $m_z(t)$ on $t \in [0, 0.5]\,\mathrm{ms}$ at $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$. |
-| `1905.09615` | [Fig. 5](#1905b-fig5) | Numerical | Reproduced 1-to-1 | $10^4$-sample exact $m \to \infty$ XXZ MC histogram $A(\omega)$ and $m_z(t)$ with single realizations at $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$ (late plateau $0.373$ vs. printed $\approx 0.31$). |
-| `1905.09615` | [App. Fig. 1](#1905b-appfig1) | Numerical | Reproduced 1-to-1 | $^{87}\mathrm{Rb}(87s)$ $V_{\mathrm{mean}}(r)$ (outer depth $-61.2\,\mathrm{kHz}$ vs. $-61\,\mathrm{kHz}$) and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ vs. $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$. |
+| `1905.08523` | [Fig. 2](#1905-fig2) | Numerical | Compared | Mobile (`N_b = 80`) vs. exact $m \to \infty$ MC $A(\omega)$ and $m_z(t)$ at $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$; static late-time plateaus $0.128, 0.254, 0.524$ vs. printed $\approx 0.11, 0.25, 0.52$. |
+| `1905.08523` | [Fig. 3](#1905-fig3) | Numerical | Compared | Spectral autocorrelation $C(\nu)/C(0)$, $V_{\mathrm{mean}}$ inset, and density-dependent peak shifts $\omega_s - \omega_b = +6.0, +4.5, +3.5, +2.5\,\mathrm{kHz}$ vs. printed $+4.7, +3.8, +3.4, +2.8\,\mathrm{kHz}$. |
+| `1905.08523` | [Fig. 4](#1905-fig4) | Numerical | <span class="scope">Partial · 32 bath modes</span> | 3D waterfalls $\tilde m_z(\omega)$ vs. density $\rho$ ($\omega \propto \sqrt{\rho}$) and Zeeman field $h_z$ (isotropic $\mathrm{SU}(2)$); App. C penalty stiffens $|d\omega/dh_z| < 1$. |
+| `1905.08523` | [Fig. 5](#1905-fig5) | Numerical | Compared | Anisotropic XXZ $\omega_{\mathrm{mag}}(\rho)$ ($a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ vs. $\sqrt{2} = 1.414$) and Zeeman shift $\delta\omega(h_z)$ at $\lambda = 120, 566\,\mathrm{kHz}$. |
+| `1905.09615` | [Fig. 1](#1905b-fig1) | Numerical | <span class="scope">Partial · 32 bath modes</span> | 2×3 XXZ Ramsey $S(t)$ (with log $|S(t)|$ insets on $t \in [0, 1.0]\,\mathrm{ms}$) and $A(\omega)$ at $\rho \in \{0.6, 1.2, 3.0\}\times 10^{12}\,\mathrm{cm}^{-3}$. |
+| `1905.09615` | [Fig. 2](#1905b-fig2) | Numerical | Compared | Full interacting $\hat H$ vs. quadratic $\hat H_\parallel$ absorption spectra at $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$ (`N_b = 80`, isotropic). |
+| `1905.09615` | [Fig. 3](#1905b-fig3) | Numerical | <span class="scope">Partial · 32 bath modes</span> | XXZ $m_z(t)$ on $t \in [0, 0.5]\,\mathrm{ms}$ and log-scale $\tilde m_z(\omega)$ on $\omega \in [-900, 900]\,\mathrm{kHz}$ with $\pm a\sqrt{\rho}$ markers. |
+| `1905.09615` | [Fig. 4](#1905b-fig4) | Numerical | Compared | XXZ Zeeman Fourier spectra $\tilde m_z(\omega)$ and $m_z(t)$ on $t \in [0, 0.5]\,\mathrm{ms}$ at $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$. |
+| `1905.09615` | [Fig. 5](#1905b-fig5) | Numerical | Compared | $10^4$-sample exact $m \to \infty$ XXZ MC histogram $A(\omega)$ and $m_z(t)$ with single realizations at $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$ (late plateau $0.373$ vs. printed $\approx 0.31$). |
+| `1905.09615` | [App. Fig. 1](#1905b-appfig1) | Numerical | Compared | $^{87}\mathrm{Rb}(87s)$ $V_{\mathrm{mean}}(r)$ (outer depth $-61.2\,\mathrm{kHz}$ vs. $-61\,\mathrm{kHz}$) and bound states $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ vs. $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$. |
 
 A photoexcited $^{87}\mathrm{Rb}(87s)$ Rydberg electron scatters off an ultracold Bose gas through spin-dependent triplet and singlet $s$-wave pseudopotentials $V_{T,S}(r)$. This system forms a spatially extended central-spin (bosonic Kondo) model that mixes orbital atomic motion with spin-exchange collisions. The bosonic parity transformation $\hat U = \frac{1}{\sqrt{2}}(1 + i\hat\sigma_e^y \hat P_{\mathrm{env}})$ maps the central spin onto a bosonic Gaussian manifold. The manifold is dressed by the environment parity $\hat P_{\mathrm{env}} = e^{i\pi \hat N_\Uparrow}$.
 
@@ -69,7 +77,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.08523 Fig. 2](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig2_mobile_vs_static.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig2_mobile_vs_static.webp)
@@ -99,7 +107,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.08523 Fig. 3](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig3_autocorr.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig3_autocorr.webp)
@@ -129,7 +137,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 bath modes</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.08523 Fig. 4](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig4_mz_spectrum.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig4_mz_spectrum.webp)
@@ -159,7 +167,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.08523 Fig. 5](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig5_aniso_scaling.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_08523_fig5_aniso_scaling.webp)
@@ -193,7 +201,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 bath modes</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.09615 Fig. 1](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig1_ramsey_spectra.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig1_ramsey_spectra.webp)
@@ -223,7 +231,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.09615 Fig. 2](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig2_rev_compare.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig2_rev_compare.webp)
@@ -253,7 +261,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 bath modes</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.09615 Fig. 3](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig3_spin_density.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig3_spin_density.webp)
@@ -283,7 +291,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.09615 Fig. 4](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig4_zeeman.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig4_zeeman.webp)
@@ -313,7 +321,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.09615 Fig. 5](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig5_static_mc.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_fig5_static_mc.webp)
@@ -343,7 +351,7 @@ gaussianx builds the $^{87}\mathrm{Rb}(87s)$ radial bath using inward Numerov in
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced 1-to-1</div>
+<div class="fig-pane-label repro">gaussianx — Compared</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1905.09615 App. Fig. 1](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_appfig1_bath.webp)](../../assets/benchmarks/ashida_2019_boson_kondo/repro_1905_09615_appfig1_bath.webp)
