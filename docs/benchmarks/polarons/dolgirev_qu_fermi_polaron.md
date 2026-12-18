@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: fermi-polaron -->
+
 ## Coverage Summary
 
 | Paper | Total Figures (Tables) | Numerical Figures | Schematics | Compared |

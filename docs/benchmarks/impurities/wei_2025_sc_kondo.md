@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: josephson -->
+
 When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath ($U > 0$), $s$-wave pairing ($\Delta$) competes with Kondo screening ($T_K$). This competition drives a first-order Yu–Shiba–Rusinov (YSR) transition. The ground state switches from an unscreened spin doublet (even bath parity) to a screened spin singlet (odd bath parity). Our solver uses `SpinParityDecoupling(mode="global_sc")` with the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$. On 2D square lattices, exact block reduction under the $D_4$ point group accelerates the calculation. It matches unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. Fixed-parity two-lead transport uses a BLAS-3 LU Pfaffian routine that tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
 
 ## Coverage Ledger

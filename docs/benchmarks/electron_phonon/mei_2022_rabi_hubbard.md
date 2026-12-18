@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: rabi -->
+
 ??? info "Figure and table guide · arXiv:2110.03227"
 
     | Item | Description | Status |

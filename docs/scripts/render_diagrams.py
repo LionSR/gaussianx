@@ -1,20 +1,23 @@
 """Build the standalone SVGs used by GitHub, Jupyter and the MkDocs guide.
 
 Run `python docs/scripts/render_diagrams.py` with the docs extra installed.
-Designs live in diagrams/. One template per figure, two layouts, one palette.
+Use --export DIR for the standalone physics figures and their plotted data.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import io
 import re
 from collections.abc import Iterator
 from functools import cache
-from math import exp, factorial, pi, sqrt
+from math import factorial, log10, pi, sqrt
 from pathlib import Path
 from xml.etree import ElementTree
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from illustrations import Illustration, methods, oscillator_density, problems, systems
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +25,7 @@ ASSETS = ROOT / "docs/assets"
 TEMPLATES = Environment(
     loader=FileSystemLoader(
         [Path(__file__).with_name(folder) for folder in ("diagrams", "icons")]
+        + [ASSETS / "overview"]
     ),
     undefined=StrictUndefined,
     autoescape=True,
@@ -58,11 +62,6 @@ def kerr_data() -> list[tuple[float, float, float, float]]:
         ]
 
 
-def oscillator_density(x: float, shift: float) -> float:
-    """Equal mixture of the empty and occupied site's vacuum distributions."""
-    return (exp(-(x**2) / 2) + exp(-((x - shift) ** 2) / 2)) / (2 * sqrt(2 * pi))
-
-
 @cache
 def kerr_contours(fraction: float) -> list[tuple[str, str]]:
     """Signed contours of the same 30-level Kerr reference as run_boson_tdvp.py.
@@ -97,6 +96,189 @@ def kerr_contours(fraction: float) -> list[tuple[str, str]]:
     return paths
 
 
+def wrap(sentence: str, limit: int) -> list[str]:
+    """Split at the word boundary closest to the middle of a two-line caption."""
+    if len(sentence) <= limit:
+        return [sentence]
+    split = min(
+        (i for i, ch in enumerate(sentence) if ch == " "),
+        key=lambda i: abs(i - len(sentence) / 2),
+    )
+    return [sentence[:split], sentence[split + 1 :]]
+
+
+def log_tick(value: float) -> str:
+    exponent = round(log10(value))
+    if value != 10.0**exponent:
+        raise ValueError("Logarithmic ticks must be powers of ten")
+    return "10" + str(exponent).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
+
+
+def illustration(plate: Illustration, layout: str) -> str:
+    svg = TEMPLATES.get_template("illustration.svg.j2").render(
+        plate=plate,
+        layout=layout,
+        compact=False,
+        wrap=wrap,
+        labels=plate.drawing,
+        log_tick=log_tick,
+    )
+    ElementTree.fromstring(svg)
+    return svg.strip() + "\n"
+
+
+@cache
+def gallery() -> dict[str, tuple[Illustration, ...]]:
+    """Keep the gallery and the examples in the guide in step."""
+    groups = {
+        "Physical systems": tuple(systems()),
+        "Questions": tuple(problems()),
+        "Methods": tuple(methods()),
+    }
+    keys = [p.key for group in groups.values() for p in group]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Illustration keys must be unique")
+    docs = ROOT / "docs"
+    for group, source in [
+        ("Physical systems", "benchmarks/index.md"),
+        ("Questions", "user_guide/introduction.md"),
+    ]:
+        icons = set(
+            re.findall(
+                r":physics-([\w-]+):", (docs / source).read_text(encoding="utf-8")
+            )
+        )
+        difference = icons ^ {p.key for p in groups[group]}
+        if difference:
+            raise ValueError(f"{source}: check illustrations for {sorted(difference)}")
+    return groups
+
+
+@cache
+def reading() -> dict[str, str]:
+    """Map each figure to the page that explains how the result was obtained."""
+    docs = ROOT / "docs"
+    pages = {}
+    for path in (docs / "benchmarks").glob("*/*.md"):
+        match = re.search(
+            r"<!-- illustration: ([\w-]+) -->", path.read_text(encoding="utf-8")
+        )
+        if match:
+            if match[1] in pages:
+                raise ValueError(f"Duplicate illustration in {path}")
+            pages[match[1]] = path.relative_to(docs).with_suffix("").as_posix() + "/"
+    missing = pages.keys() ^ {p.key for p in gallery()["Physical systems"]}
+    if missing:
+        raise ValueError(f"Check benchmark illustration markers for {sorted(missing)}")
+    pages.update(
+        ground=pages["superposition"],
+        thermal=pages["superposition"],
+        quench="user_guide/quickstart/",
+        open=pages["cavity"],
+        spectrum=pages["bose-hubbard"],
+        entanglement=pages["spins"],
+    )
+    intro = (docs / "user_guide/introduction.md").read_text(encoding="utf-8")
+    sections = re.findall(r"^### \d+\..*?\{ #([\w-]+) \}", intro, re.MULTILINE)
+    for plate, section in zip(gallery()["Methods"], sections, strict=True):
+        pages[plate.key] = "user_guide/introduction/#" + section
+    return pages
+
+
+def physics_assets() -> Iterator[tuple[str, str]]:
+    """Generate site-only assets in memory. CSV files contain the displayed units."""
+    links = reading()
+    captions = [
+        "# Physics in pictures",
+        "Each figure comes in three layouts. The matching CSV uses the plotted units. A partial comparison marks a difference in size, basis or resolution.",
+        "The figures and calculations are from [gaussianx](https://github.com/LionSR/gaussianx). The linked papers give scientific context.",
+    ]
+    for group in gallery().values():
+        for plate in group:
+            scope = "Partial comparison · " if plate.partial else ""
+            refs = [f"[Guide](https://sirui-lu.com/gaussianx/{links[plate.key]})"]
+            if plate.paper:
+                refs.append(
+                    f"[arXiv {plate.paper}](https://arxiv.org/abs/{plate.paper})"
+                )
+            if plate.source:
+                refs.append(
+                    f"[Source data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/{plate.source})"
+                )
+            captions.extend(
+                [
+                    f"## {plate.topic}",
+                    f"**{plate.question}** {plate.answer}",
+                    f"{scope}{plate.setup}. {plate.note}",
+                    f"**Alt text**  \n{plate.alt}",
+                    f"[Wide]({plate.key}-wide.svg) · [Square]({plate.key}-square.svg) · [Portrait]({plate.key}-portrait.svg) · [CSV]({plate.key}.csv)",
+                    " · ".join(refs),
+                ]
+            )
+            for layout in ("wide", "square", "portrait"):
+                yield f"{plate.key}-{layout}.svg", illustration(plate, layout)
+            plot = plate.plot
+            buf = io.StringIO()
+            writer = csv.writer(buf, lineterminator="\n")
+            headers = (
+                [f"{label} ({plot.ylabel})" for label in plot.labels]
+                if plot.labels
+                else [plot.ylabel]
+            )
+            writer.writerow([plot.xlabel, *headers])
+            writer.writerows(plot.values.T)
+            yield f"{plate.key}.csv", buf.getvalue()
+    yield "captions.md", "\n\n".join(captions) + "\n"
+
+
+def collection(assets: dict[str, str]) -> bytes:
+    """Portable vector graphics with fixed timestamps for reproducible builds."""
+    data = io.BytesIO()
+    with ZipFile(data, "w") as archive:
+        for name, content in assets.items():
+            archive.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
+    return data.getvalue()
+
+
+def on_files(files, config, **kwargs):
+    from mkdocs.structure.files import File
+
+    gallery.cache_clear()
+    reading.cache_clear()
+    assets = dict(physics_assets())
+    for name, data in assets.items():
+        if not name.endswith(".md"):
+            files.append(File.generated(config, f"assets/physics/{name}", content=data))
+    files.append(
+        File.generated(
+            config, "assets/physics/gaussianx-figures.zip", content=collection(assets)
+        )
+    )
+    return files
+
+
+def on_page_markdown(markdown: str, page, **kwargs) -> str:
+    """Render the gallery, or one standalone figure on its benchmark page."""
+    if "<!-- illustration" not in markdown:
+        return markdown
+    from mkdocs.utils import get_relative_url
+
+    def url(path):
+        return get_relative_url(path, page.url)
+
+    site = TEMPLATES.get_template("gallery.html.j2")
+    if page.file.src_uri == "illustrations.md":
+        return markdown.replace(
+            "<!-- illustration gallery -->",
+            site.render(groups=gallery(), pages=reading(), url=url, single=None),
+        )
+    marker = re.search(r"<!-- illustration: ([\w-]+) -->", markdown)
+    if marker:
+        plate = next(p for p in gallery()["Physical systems"] if p.key == marker[1])
+        return markdown.replace(marker[0], site.render(url=url, single=plate))
+    return markdown
+
+
 def render(name: str, compact: bool) -> str:
     template = TEMPLATES.get_template(f"{Path(name).name}.svg.j2")
     svg = template.render(
@@ -120,13 +302,8 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
             yield ASSETS / "overview/architecture_dag.svg", wide
 
     # Count distinct papers, not links, panels or arXiv versions.
-    index = (ROOT / "benchmarks/README.md").read_text(encoding="utf-8")
-    papers = {
-        arxiv_id
-        for heading in index.splitlines()
-        if heading.startswith("## ")
-        for arxiv_id in re.findall(r"arxiv\.org/abs/(\d{4}\.\d{4,5})", heading)
-    }
+    index = (ROOT / "docs/benchmarks/index.md").read_text(encoding="utf-8")
+    papers = set(re.findall(r"arxiv\.org/abs/(\d{4}\.\d{4,5})", index))
     notebooks = list((ROOT / "docs/user_guide").glob("*.ipynb"))
     for label, amount in [("papers", len(papers)), ("notebooks", len(notebooks))]:
         badge = TEMPLATES.get_template("badge.svg.j2").render(
@@ -138,7 +315,20 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if any SVG is stale")
+    parser.add_argument(
+        "--export",
+        type=Path,
+        help="write the gallery SVGs and plot CSVs to DIR",
+        metavar="DIR",
+    )
     args = parser.parse_args()
+    if args.check or args.export:
+        for name, content in physics_assets():
+            if args.export:
+                args.export.mkdir(parents=True, exist_ok=True)
+                (args.export / name).write_text(content, encoding="utf-8")
+    if args.export and not args.check:
+        return
     stale = []
     for path, svg in rendered_figures():
         if path.exists() and path.read_text(encoding="utf-8") == svg:

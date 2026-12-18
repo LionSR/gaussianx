@@ -3,12 +3,18 @@
 <div class="bench-meta" markdown="1">
 **Paper:** J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024), [arXiv:2404.14148](https://arxiv.org/abs/2404.14148).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.grassmann_rcg` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
 
-**Coverage (`arXiv:2404.14148`):** **4** total items · **3 / 3** numerical figures (Figs. 2–4) and **0 / 0** tables reproduced 1-to-1 · **1** schematic figure excluded (Fig. 1: cavity-Kondo setup diagram).
-
 **Compute:** Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`), `213.4 s` total (`3.4 s` for `--plot-only`).
+
+</details>
+
 </div>
+
+<!-- illustration: cavity-kondo -->
 
 Confining a normal metal with a magnetic impurity inside a single-mode optical cavity couples conduction electrons to quantized vacuum fluctuations. Two consecutive non-Gaussian unitaries remove both the photons and the impurity spin. First, a Bogoliubov squeeze plus an asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ trades the linear light–matter coupling for a nonlocal electron–electron attraction $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. Second, the spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with $\hat{P}_{\mathrm{e}}$ and disentangles the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors. Minimizing the transformed energy over particle-number-conserving Slater determinants (`minimizers.grassmann_rcg`) reproduces all three numerical figures of Mochida & Ashida (2024), including cavity enhancement of $T_{\mathrm{K}}$, shrinkage of the Kondo cloud $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$, and poor person's scaling.
 

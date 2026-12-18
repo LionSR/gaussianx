@@ -1,6 +1,6 @@
 # Benchmarks
 
-Choose a system to compare the published figures with gaussianx. A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
+Start with [Physics in pictures](../illustrations.md) or choose a system to compare published figures with gaussianx. A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
 
 <div class="problem-grid" markdown="1">
 
@@ -17,6 +17,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
 - [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
 - [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
+- [:physics-cavity-kondo: **Cavity Kondo effect** A spin in a light field](impurities/mochida_2024_cavity_kondo.md)
 - [:physics-screening: **Screening clouds** <span class="scope">Smaller systems</span>](lcgs/boutin_bauer_2021_impurity.md)
 - [:physics-junction: **Molecular junctions** <span class="scope">Shorter leads</span>](impurities/shi_2019_anderson_holstein.md)
 - [:physics-josephson: **Josephson junctions** <span class="scope">Mixed sizes</span>](impurities/wei_2025_sc_kondo.md)
@@ -30,7 +31,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
-- [:physics-symmetry: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
+- [:physics-chiral: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
 
 </div>
 
@@ -138,4 +139,4 @@ The 39 papers include two theory papers. Figure numbers link to the calculations
 |---|---|---|
 | [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
 | [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
-| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> $N_v \le 60$ (40 samples) vs $N_v \le 100$ in the disorder gap; full-scale phase diagram, edge spectra and area-law entropy |
+| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> Up to 60 vs 100 sites per side and 40 vs 225 disorder samples. Full size for the phase diagram, edge spectra and area-law entropy |

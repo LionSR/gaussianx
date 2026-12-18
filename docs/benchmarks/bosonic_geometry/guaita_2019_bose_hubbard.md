@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: bose-hubbard -->
+
 ??? info "Figure and table guide · arXiv:1907.04837"
 
     | Item | Description | Status |

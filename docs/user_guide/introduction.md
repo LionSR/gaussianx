@@ -33,6 +33,8 @@ Try [dressing an electron](non_gaussian.ipynb), [superposing wave packets](lcgs.
 
 </div>
 
+[Explore the questions in pictures](../illustrations.md#ground) or compare system sizes below.
+
 <details id="systems-and-typical-scales" markdown="1">
 <summary>System sizes and benchmarks by model</summary>
 
@@ -59,6 +61,8 @@ For comparison with other methods, try `quimb`, ITensor or TeNPy for a one-dimen
 </details>
 
 ## How the methods work { #entry-level-guide-to-the-six-core-methods }
+
+See how [squeezing](../illustrations.md#squeezing), [interference](../illustrations.md#interference) and [time evolution](../illustrations.md#tdvp) change what you measure.
 
 ### 1. Gaussian states { #1-gaussian-states-bosongaussian-fermiongaussian-spinslater }
 
