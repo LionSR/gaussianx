@@ -9,12 +9,18 @@ Run locally (M1 Ultra CPU, cached under data_1408/):
 
 Run full cluster-scale n (GPU / HPC):
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --cluster
+
+Tables I-II with the published determinant counts, one row per call (22 rows, each resumable
+from its checkpoint under runs/1408_basis/), then collect the energies and plot them:
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 0
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_1408_2567.py --collect-basis
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 from pathlib import Path
 import time
 
@@ -23,6 +29,8 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 import numpy as np
 
+from gaussianx import plotting
+from gaussianx.experiment import read_rows, write_rows
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
     fed_intrinsic_densities,
@@ -33,6 +41,8 @@ from gaussianx.plotting import savepdf, style
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1408"
+BASIS_DIR = HERE / "runs" / "1408_basis"
+ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "rodriguez_guzman_2014_fed"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Exact published Table I benchmarks (arXiv:1408.2567, energies per site in t units)
@@ -57,6 +67,22 @@ TABLE1_SPEC = [
     (8, 16, "A1", "-0.5293(2)", "-0.5291(2)", -0.5293, 10, -0.5293),
     (12, 16, "A1", "-0.3741(2)", "-0.3739(4)", -0.3745, 10, -0.3745),
 ]
+
+# Published Table II total energies (t units): UHF-FED[n], GHF-FED[n] and ED
+TABLE2_SPEC = [
+    # (U, Ne, irrep, pub_uhf_fed, uhf_n, pub_ghf_fed, ghf_n, ed)
+    (4, 12, "B1", -17.7293, 130, -17.7296, 30, -17.7296),
+    (8, 12, "A1", -14.9227, 160, -14.9232, 35, -14.925),
+    (4, 14, "B1", -15.7422, 50, -15.7440, 20, -15.7446),
+    (8, 14, "B1", -11.8665, 130, -11.8672, 40, -11.8688),
+]
+
+# Each published basis: GHF-FED rows of Table I and UHF-FED rows of Table II (the GHF rows
+# of Table II repeat Table I). (ansatz, U, Ne, irrep, n, published E/N, ED E/N)
+BASIS_ROWS = [("ghf", U, Ne, irrep, n, e_pub, ed) for U, Ne, irrep, _, _, e_pub, n, ed in TABLE1_SPEC] + [
+    ("uhf", U, Ne, irrep, n, e_pub / 16.0, ed / 16.0) for U, Ne, irrep, e_pub, n, _, _, ed in TABLE2_SPEC
+]
+BASIS_MAX_ITER = 200
 
 # Exact published Fig. 2 half-filled 4x4 ED energies per site (Dagotto/Fano/Neuscamman)
 FIG2_ED_PER_SITE = {2: -1.1684, 4: -0.85137, 8: -0.5293, 12: -0.3745, 16: -0.2877}
@@ -231,6 +257,87 @@ def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
     np.savez(p_path, **out)
     print(f"[1408] 16x4 Figs 4,5,8,9 done in {time.perf_counter() - t0:.1f}s")
     return out
+
+
+def _basis_path(index: int) -> Path:
+    ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
+    return BASIS_DIR / f"{ansatz}_U{U}_Ne{Ne}_{irrep}_n{n}.npz"
+
+
+def compute_basis_row(index: int) -> None:
+    """Grow one published basis of Tables I-II, checkpointing the determinants after every step."""
+    ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
+    path = _basis_path(index)
+    fixed = np.load(path)["orbitals"] if path.exists() else None
+    if fixed is not None and len(fixed) >= n:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def checkpoint(orbitals: np.ndarray, energies: np.ndarray) -> None:
+        tmp = path.with_name(path.stem + ".tmp.npz")
+        np.savez(tmp, orbitals=orbitals, energies=energies)
+        tmp.replace(path)
+        print(f"  {path.stem}: n={len(energies)} E/N={energies[-1] / 16:.6f}", flush=True)
+
+    greedy_fed_hubbard(
+        HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=n, ansatz=ansatz, irrep=irrep,
+        complex_orbitals=ansatz == "ghf", max_opt_iter=BASIS_MAX_ITER, chunk_size=512,
+        seed=100 * U + Ne, fixed=fixed, on_step=checkpoint,
+    )
+
+
+def collect_basis_rows() -> None:
+    """Write the energy after every added determinant of each checkpointed basis."""
+    rows = []
+    for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
+        path = _basis_path(index)
+        if path.exists():
+            energies = np.load(path)["energies"] / 16.0
+            rows += [
+                {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "n_published": n, "n": k + 1,
+                 "E_per_site": e, "E_published": e_pub, "E_ED": ed}
+                for k, e in enumerate(energies)
+            ]
+    write_rows(DATA_DIR / "published_basis.csv", rows)
+    reached = {a: max((r["n"] for r in rows if r["ansatz"] == a), default=0) for a in ("ghf", "uhf")}
+    summary = {"determinants": f"GHF ≤{reached['ghf']}, UHF ≤{reached['uhf']}"}
+    (DATA_DIR / "published_basis.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def plot_basis_rows() -> None:
+    """Tables I-II: energy error of each published basis against ED, local and published."""
+    types = {"U": int, "Ne": int, "n_published": int, "n": int, "E_per_site": float, "E_published": float, "E_ED": float}
+    rows = read_rows(DATA_DIR / "published_basis.csv", types=types)
+    style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 4.2), gridspec_kw={"width_ratios": [1.5, 1.0]})
+    ghf = [r for r in rows if r["ansatz"] == "ghf" and r["n"] == r["n_published"]]
+    labels = [f"{r['U']}/{r['Ne']}" for r in ghf]
+    x = np.arange(len(ghf))
+    for key, color, marker, label in (("E_published", plotting.GRAY, "s", "published GHF-FED[$n$]"),
+                                      ("E_per_site", plotting.RUST, "D", "gaussianx GHF-FED[$n$]")):
+        err = [100.0 * (r[key] - r["E_ED"]) / abs(r["E_ED"]) for r in ghf]
+        ax1.plot(x, err, marker, color=color, ms=5.5, mfc="none" if key == "E_published" else color, label=label)
+    ax1.axhline(0.0, color="0.5", lw=0.7)
+    ax1.set_xticks(x, labels, rotation=60, fontsize=7.5)
+    ax1.set_xlabel(r"Table I row, $U/t$ / $N_e$")
+    ax1.set_ylabel(r"$100 \times (E - E_{\mathrm{ED}}) / |E_{\mathrm{ED}}|$")
+    ax1.legend(frameon=False, fontsize=8)
+    for (U, Ne), color in zip(((4, 12), (8, 12), (4, 14), (8, 14)), (plotting.BLUE, plotting.RUST, plotting.TEAL, plotting.PLUM)):
+        for ansatz, ls in (("uhf", "-"), ("ghf", "--")):
+            sel = [r for r in rows if (r["ansatz"], r["U"], r["Ne"]) == (ansatz, U, Ne)]
+            if not sel:
+                continue
+            n = np.array([r["n"] for r in sel])
+            dE = 16.0 * np.array([r["E_per_site"] - r["E_ED"] for r in sel])
+            ax2.plot(n, dE, ls, color=color, lw=1.3, label=f"{ansatz.upper()} $U={U}$, $N_e={Ne}$")
+            ax2.plot(sel[0]["n_published"], 16.0 * (sel[0]["E_published"] - sel[0]["E_ED"]), "*", color=color, ms=9)
+    ax2.set_xscale("log")
+    ax2.set_yscale("log")
+    ax2.set_xlabel(r"Determinants $n$")
+    ax2.set_ylabel(r"$E - E_{\mathrm{ED}}$ ($t$), stars: published")
+    ax2.legend(frameon=False, fontsize=7)
+    fig.tight_layout()
+    plotting.savefig(fig, HERE / "fig_1408_tables_basis.pdf", webp=ASSETS / "repro_1408_tables_basis.webp", close=True)
 
 
 def _plot_3d_bars(ax, Z_blocks: list[tuple[str, np.ndarray]], zlabel: str, zmax: float, cmap_name: str = "jet"):
@@ -424,9 +531,18 @@ def main():
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--cluster", action="store_true")
     parser.add_argument("--plot-only", action="store_true")
+    parser.add_argument("--basis-row", type=int, help="Grow one published Table I-II basis (0-21) from its checkpoint.")
+    parser.add_argument("--collect-basis", action="store_true", help="Collect the Table I-II energies and plot them.")
     args = parser.parse_args()
 
     with jax.enable_x64():
+        if args.basis_row is not None:
+            compute_basis_row(args.basis_row)
+            return
+        if args.collect_basis:
+            collect_basis_rows()
+            plot_basis_rows()
+            return
         if args.plot_only:
             d4 = dict(np.load(DATA_DIR / "hubbard_4x4_tables_figs267.npz", allow_pickle=True))
             d3 = dict(np.load(DATA_DIR / "fig3_kappa_6x6_8x8.npz", allow_pickle=True))
