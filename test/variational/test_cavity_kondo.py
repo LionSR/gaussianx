@@ -296,22 +296,29 @@ def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
         assert var_ratio_1 > 1.0 and pp_ratio_1 > 1.0
         assert abs((var_ratio_1 - 1.0) / (pp_ratio_1 - 1.0) - 1.0) < 0.35
 
-        # 4. Exact L-invariance of T_K(1)/T_K0 and omega_c * delta_N_ph / T_K0 under L -> 2*L!
-        H0_2L = ck.CavityKondoHamiltonian.from_ring(
-            n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=0.0, L=60.0, sigma_x_imp=sx
-        )
-        H1_2L = ck.CavityKondoHamiltonian.from_ring(
-            n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=1.0, L=60.0, sigma_x_imp=sx
-        )
-        gs0_2L = ck.solve_cavity_kondo_ground(H0_2L, U0, gtol=1e-12)
-        gs1_2L = ck.solve_cavity_kondo_ground(H1_2L, gs0_2L.orbitals, gtol=1e-12)
-        tk0_2L = ck.extract_kondo_temperature(H0_2L, gs0_2L.orbitals, gtol=1e-12).T_K
-        tk1_2L = ck.extract_kondo_temperature(H1_2L, gs1_2L.orbitals, gtol=1e-12).T_K
+        # 4. Exact L-invariance of T_K(1)/T_K0 and omega_c * delta_N_ph / T_K0 under L -> 2*L.
+        # The L = 2L solves follow the same continuation path eta = 0 -> 0.5 -> 1 as the
+        # L solves above. Doubling L rescales every energy by the exact binary factor 1/4,
+        # so the two optimizer trajectories agree to roundoff. Solutions reached along
+        # different continuation paths differ by the convergence error of the
+        # finite-field susceptibility, gtol * max(eps_k) / hz ~ 4e-8 per solve here
+        # (measured 6e-8 to 1.7e-7 on T_K(1)/T_K0), which is not what this check probes.
+        U_2L = U0
+        tks_2L = {}
+        for eta in (0.0, 0.5, 1.0):
+            H_2L = ck.CavityKondoHamiltonian.from_ring(
+                n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=eta, L=60.0, sigma_x_imp=sx
+            )
+            gs1_2L = ck.solve_cavity_kondo_ground(H_2L, U_2L, gtol=1e-12)
+            U_2L = gs1_2L.orbitals
+            tks_2L[eta] = ck.extract_kondo_temperature(H_2L, U_2L, gtol=1e-12).T_K
+        tk0_2L = tks_2L[0.0]
+        tk1_2L = tks_2L[1.0]
 
-        np.testing.assert_allclose(tk0_2L, tks[0] / 4.0, rtol=1e-7)
-        np.testing.assert_allclose(tk1_2L / tk0_2L, tks[2] / tks[0], rtol=1e-7)
+        np.testing.assert_allclose(tk0_2L, tks[0] / 4.0, rtol=1e-10)
+        np.testing.assert_allclose(tk1_2L / tk0_2L, tks[2] / tks[0], rtol=1e-10)
         dn1_2L = float(ck.kondo_induced_photons(gs1_2L.P2_expect, 1.0, N_e))
-        np.testing.assert_allclose(dn1_2L / tk0_2L, dn1 / tks[0], rtol=1e-7)
+        np.testing.assert_allclose(dn1_2L / tk0_2L, dn1 / tks[0], rtol=1e-10)
 
         # 5. Analytic squeezing identity N_ph(0, g) == sinh^2(r)
         for eta in (0.0, 0.5, 1.5, 3.0):

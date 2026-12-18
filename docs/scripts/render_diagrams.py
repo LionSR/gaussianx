@@ -19,7 +19,6 @@ from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from benchmark_data import catalog
-from benchmark_pages import grouped_notes, overview
 from figure_stories import SITE, stories
 from illustrations import (
     Illustration,
@@ -36,7 +35,7 @@ from jinja2 import (
     FileSystemLoader,
     StrictUndefined,
 )
-from paper_coverage import coverage_counts, paper_sections
+from paper_coverage import coverage_counts
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs/assets"
@@ -218,26 +217,26 @@ def gallery() -> dict[str, tuple[Illustration, ...]]:
 def reading() -> dict[str, str]:
     """Map each figure to the page that explains how the result was obtained."""
     docs = ROOT / "docs"
-    pages = {
+    sources = {
         key: "benchmarks/" + page["path"].removesuffix(".md") + "/"
         for key, page in catalog().items()
     }
-    missing = pages.keys() ^ {p.key for p in gallery()["Physical systems"]}
+    # A new record can be published before its gallery figure is drawn.
+    missing = {p.key for p in gallery()["Physical systems"]} - sources.keys()
     if missing:
         raise ValueError(f"Check benchmark illustration keys for {sorted(missing)}")
-    pages.update(
-        ground=pages["superposition"],
-        thermal=pages["superposition"],
+    sources.update(
         quench="reference/gaussianx/vqs/",
         open="reference/gaussianx/models/wigner_vmg/",
-        spectrum=pages["bose-hubbard"],
-        entanglement=pages["spins"],
     )
+    pages = {}
     for group in ("Physical systems", "Questions"):
         for plate in gallery()[group]:
             if not plate.result:
                 raise ValueError(f"{plate.key}: link to the relevant calculation")
-            pages[plate.key] += "#" + plate.result.anchor
+            pages[plate.key] = (
+                sources[plate.result.page or plate.key] + "#" + plate.result.anchor
+            )
     intro = (docs / "user_guide/introduction.md").read_text(encoding="utf-8")
     # Bind each drawing to its subject, independent of the order of the sections.
     sections = re.findall(r'\{ #([\w-]+) data-figure="([\w-]+)" \}', intro)
@@ -267,12 +266,11 @@ def physics_assets() -> Iterator[tuple[str, str]]:
     links = reading()
     captions = [
         "# Figure gallery",
-        "Each figure comes in three layouts. Follow the source links for the original data. A partial comparison marks a difference in size, basis, sampling or resolution.",
+        f"Each figure comes in three layouts. Follow the source links for the original data. The [reproduction protocol]({SITE}benchmarks/protocol/) explains the coverage labels.",
         "The figures and calculations are from [gaussianx](https://github.com/LionSR/gaussianx). The linked papers give scientific context.",
     ]
     for group in gallery().values():
         for plate in group:
-            scope = "Partial comparison · " if plate.partial else ""
             refs = [f"[Guide](https://sirui-lu.com/gaussianx/{links[plate.key]})"]
             if plate.paper:
                 refs.append(
@@ -286,7 +284,7 @@ def physics_assets() -> Iterator[tuple[str, str]]:
                 [
                     f"## {plate.topic}",
                     f"**{plate.question}** {plate.answer}",
-                    f"{scope}{plate.setup}. {plate.note}",
+                    f"{plate.setup_caption}. {plate.note}",
                     f"**Alt text**  \n{plate.alt}",
                     f"[Wide]({plate.key}-wide.svg) · [Square]({plate.key}-square.svg) · [Portrait]({plate.key}-portrait.svg)",
                     " · ".join(refs),
@@ -339,6 +337,10 @@ def on_files(files, config, **kwargs):
     for name, data in (assets | web).items():
         if not name.endswith(".md"):
             files.append(File.generated(config, f"assets/physics/{name}", content=data))
+    # The repository README shows the published copy of this badge.
+    files.append(
+        File.generated(config, "assets/overview/papers.svg", content=paper_badge())
+    )
 
     # The offline copy links back to the hosted calculations.
     assets.update(stories(TEMPLATES, gallery(), reading()))
@@ -390,11 +392,6 @@ def on_page_markdown(markdown: str, page, **kwargs) -> str:
         flags=re.MULTILINE,
     )
 
-    if page.file.src_uri == "benchmarks/index.md":
-        controls = TEMPLATES.get_template("paper_filter.html.j2")
-        return markdown.replace(
-            "<!-- paper filter -->", controls.render(counts=coverage_counts(markdown))
-        )
     if page.file.src_uri == "user_guide/introduction.md":
         deck = "assets/physics/methods/index.html"
         # This link is still Markdown, relative to the source file.
@@ -443,8 +440,9 @@ def on_page_markdown(markdown: str, page, **kwargs) -> str:
         )
     marker = re.search(r"<!-- illustration: ([\w-]+) -->", markdown)
     if marker:
-        plate = next(p for p in gallery()["Physical systems"] if p.key == marker[1])
-        return markdown.replace(marker[0], site.render(url=url, single=plate))
+        plates = [p for p in gallery()["Physical systems"] if p.key == marker[1]]
+        figure = site.render(url=url, single=plates[0]) if plates else ""
+        return markdown.replace(marker[0], figure)
     return markdown
 
 
@@ -475,15 +473,22 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
             # Keep the original URL used by older READMEs and notebooks.
             yield ASSETS / "overview/architecture_dag.svg", wide
 
-    # Per-paper status is reviewed alongside the numerical evidence in the index.
-    index = overview(catalog(), grouped_notes(catalog()))
-    counts = coverage_counts(index)
     notebooks = list((ROOT / "docs/user_guide").glob("*.ipynb"))
-    for label, amount in [("papers", counts.total), ("notebooks", len(notebooks))]:
-        badge = TEMPLATES.get_template("badge.svg.j2").render(
-            label=label, amount=amount, counts=counts
-        )
-        yield ASSETS / f"overview/{label}.svg", badge.strip() + "\n"
+    yield ASSETS / "overview/notebooks.svg", badge("notebooks", len(notebooks))
+
+
+def badge(label: str, amount: int, counts=None) -> str:
+    svg = TEMPLATES.get_template("badge.svg.j2").render(
+        label=label, amount=amount, counts=counts
+    )
+    ElementTree.fromstring(svg)
+    return svg.strip() + "\n"
+
+
+def paper_badge() -> str:
+    """The paper count changes with each record, so only the site carries this badge."""
+    counts = coverage_counts()
+    return badge("papers", counts.total, counts)
 
 
 def main() -> None:
@@ -501,6 +506,7 @@ def main() -> None:
             pass  # The renderer validates the XML for each variant.
         for _ in stories(TEMPLATES, gallery(), reading()):
             pass  # Validate the pairings, article templates and post lengths.
+        paper_badge()  # Count each paper once and check its classification.
     if args.check or args.export:
         for name, content in physics_assets():
             if args.export:
@@ -521,39 +527,6 @@ def main() -> None:
         raise SystemExit("Regenerate the documentation figures:\n" + "\n".join(stale))
 
 
-def fold_tables(html: str) -> str:
-    """Keep headings, captions and warnings visible on long comparison pages."""
-    depth = 0
-
-    def wrap_table(match: re.Match[str]) -> str:
-        nonlocal depth
-        block = match[0]
-        if block.startswith("<details"):
-            depth += 1
-        elif block == "</details>":
-            depth -= 1
-        elif not depth:
-            # A table already inside a figure note or guide has its own control.
-            heading, _, body = block.partition("</thead>")
-            coverage = re.search(
-                r"<th[^>]*>(?:Published item|Paper|Paper Figure|Item)</th>", heading
-            )
-            label = "Figure guide" if coverage else "Compare values"
-            rows = body.count("<tr>")
-            limits = sum('class="scope"' in row for row in body.split("</tr>"))
-            scope = f' · <span class="scope">{limits} partial</span>' if limits else ""
-            return (
-                '<details class="guide comparison-table">'
-                f"<summary>{label} · {rows} {'rows' if rows != 1 else 'row'}{scope}</summary>"
-                f"{block}</details>"
-            )
-        return block
-
-    return re.sub(
-        r"</?details\b[^>]*>|<table>.*?</table>", wrap_table, html, flags=re.DOTALL
-    )
-
-
 def on_page_content(html: str, page, **kwargs) -> str:
     """Check figure references and adapt notebook cells without changing output."""
     # MkDocs does not check the links in the gallery's raw HTML. Catch a
@@ -562,11 +535,6 @@ def on_page_content(html: str, page, **kwargs) -> str:
         route, anchor = target.split("#", 1)
         if route == page.url and f'id="{anchor}"' not in html:
             raise ValueError(f"{key}: missing figure destination {target}")
-
-    if page.file.src_uri == "benchmarks/index.md":
-        html = paper_sections(html)
-    elif page.file.src_uri.startswith("benchmarks/"):
-        html = fold_tables(html)
 
     # Notebook inputs and fenced shell examples scroll on different elements.
     if 'class="jupyter-wrapper"' in html:

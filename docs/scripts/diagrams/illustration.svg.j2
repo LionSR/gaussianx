@@ -59,7 +59,7 @@
     {% endfor %}
   </g>
   <g transform="translate({{ middle }} {{ setup_y }})">
-    <text text-anchor="middle" class="setup {{ 'rust' if plate.partial else 'muted' }}">{% if plate.partial %}◐ Partial · {% endif %}{{ plate.setup }}</text>
+    <text text-anchor="middle" class="setup {{ 'rust' if plate.scope else 'muted' }}">{{ plate.setup_caption }}</text>
   </g>
   {% macro fmt(number) -%}{{ ('%g'|format(number))|replace('-','−') }}{%- endmacro %}
   {% macro trace(points) -%}M{% for x,y in points %}{{ x }} {{ y }}{{ " " if not loop.last else "" }}{% endfor %}{%- endmacro %}
