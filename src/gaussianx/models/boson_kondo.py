@@ -46,9 +46,10 @@ import numpy as np
 from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
-from .. import solvers
-from ..driver import GroundState, RealTime
+from .. import driver, dynamics, solvers
+from ..driver import GroundState, RealTime, StationaryPoint
 from ..observable import spectra
+from ..quadrature import pchip_interpolate
 from ..transformations.parity import BosonParityDecoupling
 from ..vqs import BosonGaussian, BosonKet, Coherent
 
@@ -160,6 +161,65 @@ def boson_number(rho_cm3: float, R: float = 1.0e5) -> float:
     return (2.0 / np.pi) * rho_au * (float(R) ** 3)
 
 
+def interpolate_rydberg_potential(
+    r_query: np.ndarray | Array,
+    r_tab: np.ndarray | Array,
+    V_T_tab: np.ndarray | Array,
+    V_S_tab: np.ndarray | Array | None = None,
+    *,
+    method: str = "pchip",
+    fill_value: float = 0.0,
+) -> dict[str, Array]:
+    r"""Interpolate tabulated radial Rydberg triplet/singlet potentials $(V_T(r), V_S(r))$ onto `r_query`.
+
+    Computes the derived spin-independent potential $V_0 = \tfrac{1}{4}(3 V_T + V_S)$,
+    mean-field potential $V_{\mathrm{mean}} = \tfrac{1}{2}(V_T + V_S)$, and Kondo exchange
+    coupling $g(r) = V_T(r) - V_S(r)$ outside the tabulated domain clamped to `fill_value`.
+
+    Parameters
+    ----------
+    r_query : Array or ndarray
+        Radial points where the potentials are evaluated.
+    r_tab : Array or ndarray
+        1D tabulated radial coordinates (sorted automatically; entries must be distinct).
+    V_T_tab : Array or ndarray
+        Tabulated triplet potential $V_T(r)$ matching `r_tab`.
+    V_S_tab : Array or ndarray or None, optional
+        Tabulated singlet potential $V_S(r)$. When `None`, defaults to `V_T_tab` (zero exchange $g(r) = 0$).
+    method : str, optional
+        `"pchip"` (default, shape-preserving monotone cubic Hermite `quadrature.pchip_interpolate`)
+        or `"linear"` (`jnp.interp`). Both are compatible with `jax.jit` and `jax.vmap`.
+    fill_value : float, optional
+        Constant value returned outside `[min(r_tab), max(r_tab)]` (default `0.0`).
+
+    Returns
+    -------
+    dict[str, Array]
+        Dictionary with keys ``V_T``, ``V_S``, ``V_0``, ``V_mean``, and ``g_r``.
+    """
+    if method not in ("pchip", "linear"):
+        raise ValueError(f"Unknown interpolation method {method!r}; expected 'pchip' or 'linear'.")
+    interp = pchip_interpolate if method == "pchip" else jnp.interp
+    rq = jnp.asarray(r_query, dtype=jnp.float64)
+    rt = jnp.asarray(r_tab, dtype=jnp.float64)
+    vt = jnp.asarray(V_T_tab, dtype=jnp.float64)
+    vs = vt if V_S_tab is None else jnp.asarray(V_S_tab, dtype=jnp.float64)
+    if rt.ndim != 1 or rt.shape[0] < 2 or vt.shape != rt.shape or vs.shape != rt.shape:
+        raise ValueError("r_tab, V_T_tab, and V_S_tab must be 1D arrays of one common length >= 2.")
+    order = jnp.argsort(rt)
+    rt = rt[order]
+    inside = (rq >= rt[0]) & (rq <= rt[-1])
+    V_T, V_S = (jnp.where(inside, interp(rq, rt, v[order]), fill_value) for v in (vt, vs))
+
+    return {
+        "V_T": V_T,
+        "V_S": V_S,
+        "V_0": 0.25 * (3.0 * V_T + V_S),
+        "V_mean": 0.5 * (V_T + V_S),
+        "g_r": V_T - V_S,
+    }
+
+
 def build_rydberg_bath(
     n_modes: int = 48,
     *,
@@ -174,6 +234,8 @@ def build_rydberg_bath(
     n_grid: int = 900,
     drop_inner: int = 2,
     units: str = "kHz",
+    tabulated_potential: tuple[np.ndarray | Array, np.ndarray | Array, np.ndarray | Array | None] | None = None,
+    interp_method: str = "pchip",
 ) -> RydbergBath:
     r"""Construct the $\ell = 0$ radial single-particle basis for ${}^{87}\mathrm{Rb}(87s)$ in a spherical BEC box.
 
@@ -195,6 +257,12 @@ def build_rydberg_bath(
     units : str
         `"kHz"` for linear $E/h$ ($\mathrm{kHz}$, matching `1905.08523` / `1905.09615` plotted frequency
         and $\mathrm{ms}$ time axes under $e^{-i H t}$) or `"rad_ms"` for angular $E/\hbar$ ($\mathrm{rad}/\mathrm{ms}$).
+    tabulated_potential : tuple or None, optional
+        Optional `(r_tab, V_T_tab, V_S_tab)` tabulated radial potentials (with `r_tab` in $a_0$
+        and `V_T_tab`, `V_S_tab` in `units`; `V_S_tab` may be `None`). When provided, bypasses
+        the Fermi pseudopotential formula and interpolates via `interpolate_rydberg_potential`.
+    interp_method : str, optional
+        Interpolation method (`"pchip"` or `"linear"`) used when `tabulated_potential` is given.
     """
     if units == "kHz":
         e_scale = EH_OVER_H_KHZ
@@ -221,19 +289,25 @@ def build_rydberg_bath(
     diag_T = fac * (inv_Jmid[:-1] + inv_Jmid[1:]) * (inv_sqrt_J * inv_sqrt_J)
     off_T = -fac * inv_Jmid[1:-1] * inv_sqrt_J[:-1] * inv_sqrt_J[1:]
 
-    _, psi_sq = rydberg_s_wavefunction(rg, n_star=n_star)
-    E_ryd = -0.5 / (n_star * n_star)
-    if energy_dependent:
-        k_g = np.sqrt(np.maximum(2.0 * (1.0 / rg + E_ryd), 0.0))
-        ln_k = np.log(np.maximum(k_g, 1e-12))
-        aT_r = a_T - (np.pi / 3.0) * alpha_pol * k_g + (4.0 / 3.0) * a_T * alpha_pol * (k_g**2) * ln_k
-        aS_r = a_S - (np.pi / 3.0) * alpha_pol * k_g + (4.0 / 3.0) * a_S * alpha_pol * (k_g**2) * ln_k
+    if tabulated_potential is not None:
+        r_tab, vt_tab, vs_tab = tabulated_potential
+        pots = interpolate_rydberg_potential(rg, r_tab, vt_tab, vs_tab, method=interp_method)
+        V_T_au = np.asarray(pots["V_T"], dtype=np.float64) / e_scale
+        V_S_au = np.asarray(pots["V_S"], dtype=np.float64) / e_scale
     else:
-        aT_r = np.full_like(rg, float(a_T))
-        aS_r = np.full_like(rg, float(a_S))
+        _, psi_sq = rydberg_s_wavefunction(rg, n_star=n_star)
+        E_ryd = -0.5 / (n_star * n_star)
+        if energy_dependent:
+            k_g = np.sqrt(np.maximum(2.0 * (1.0 / rg + E_ryd), 0.0))
+            ln_k = np.log(np.maximum(k_g, 1e-12))
+            aT_r = a_T - (np.pi / 3.0) * alpha_pol * k_g + (4.0 / 3.0) * a_T * alpha_pol * (k_g**2) * ln_k
+            aS_r = a_S - (np.pi / 3.0) * alpha_pol * k_g + (4.0 / 3.0) * a_S * alpha_pol * (k_g**2) * ln_k
+        else:
+            aT_r = np.full_like(rg, float(a_T))
+            aS_r = np.full_like(rg, float(a_S))
 
-    V_T_au = 2.0 * np.pi * aT_r * psi_sq
-    V_S_au = 2.0 * np.pi * aS_r * psi_sq
+        V_T_au = 2.0 * np.pi * aT_r * psi_sq
+        V_S_au = 2.0 * np.pi * aS_r * psi_sq
     V_0_au = 0.25 * (3.0 * V_T_au + V_S_au)
     V_mean_au = 0.5 * (V_T_au + V_S_au)
     g_r_au = V_T_au - V_S_au
@@ -645,6 +719,65 @@ def _observe_gaussian(st: BosonGaussian, ham: BosonicKondoHamiltonian, init_st: 
     return mz, E_val, S_tot_z, N_up
 
 
+def _ket_rhs_with_ref(ket: BosonKet, hr: tuple[BosonicKondoHamiltonian, BosonKet]):
+    return BosonKet.real_time_rhs(ket, hr[0])
+
+
+def _observe_ket_with_ref(
+    ket: BosonKet, hr: tuple[BosonicKondoHamiltonian, BosonKet], _init_ket: BosonKet
+):
+    return _observe_ket(ket, hr[0], hr[1])
+
+
+@jax.jit
+def _solve_ground_state_ftol_jit(
+    H: BosonicKondoHamiltonian,
+    state0: BosonGaussian,
+    dt: Array,
+    tol: Array,
+    ftol: Array,
+    max_steps: Array,
+):
+    """Compiled RK4 imaginary-time relaxation supporting both gradient `tol` and energy-change `ftol`."""
+
+    def rhs(st, ham):
+        return BosonGaussian.imaginary_time_rhs(st, ham)
+
+    v0 = rhs(state0, H)
+    r0 = dynamics.max_abs(v0)
+    E0 = H.energy(state0)
+    zero_i = jnp.asarray(0, dtype=jnp.int32)
+    inf_f = jnp.asarray(jnp.inf, dtype=E0.dtype)
+
+    def cond_fn(carry):
+        _, _, _, r, dE, E_cur, step = carry
+        scale = jnp.maximum(jnp.asarray(1.0, dtype=E_cur.dtype), jnp.abs(E_cur))
+        grad_ok = r <= tol
+        e_ok = (step >= 1) & (dE <= ftol * scale)
+        return (step < max_steps) & (~grad_ok) & (~e_ok) & jnp.isfinite(r) & jnp.isfinite(E_cur)
+
+    def body_fn(carry):
+        st, v, _, _, _, E_prev, step = carry
+        st_n = dynamics.rk4_step(rhs, st, dt, H, k1=v)
+        v_n = rhs(st_n, H)
+        r_n = dynamics.max_abs(v_n)
+        E_n = H.energy(st_n)
+        return st_n, v_n, E_prev, r_n, jnp.abs(E_n - E_prev), E_n, step + 1
+
+    st_f, _, _, r_f, dE_f, E_f, steps_f = jax.lax.while_loop(
+        cond_fn, body_fn, (state0, v0, E0, r0, inf_f, E0, zero_i)
+    )
+    scale_f = jnp.maximum(jnp.asarray(1.0, dtype=E_f.dtype), jnp.abs(E_f))
+    converged = jnp.isfinite(r_f) & jnp.isfinite(E_f) & (
+        (r_f <= tol) | ((steps_f >= 1) & (dE_f <= ftol * scale_f))
+    )
+    return st_f, steps_f, r_f, converged
+
+
+def _as_ket(state: BosonKet | BosonGaussian) -> BosonKet:
+    return state if isinstance(state, BosonKet) else BosonKet(state, jnp.zeros((), dtype=state.Delta_R.dtype))
+
+
 def evolve_bosonic_kondo(
     H: BosonicKondoHamiltonian,
     state0: BosonKet | BosonGaussian,
@@ -653,23 +786,27 @@ def evolve_bosonic_kondo(
     *,
     stride: int = 1,
     track_overlap: bool = True,
+    ref_ket: BosonKet | BosonGaussian | None = None,
 ) -> BosonicKondoTrajectory:
-    """Real-time TDVP evolution via `BosonKet` (or `BosonGaussian`) + `driver.RealTime.trajectory`.
+    r"""Real-time TDVP evolution via `BosonKet` (or `BosonGaussian`) + `driver.RealTime.trajectory`.
 
     Uses module-level static observer callbacks so repeated calls with the same `(n_modes,
     n_steps, stride)` reuse a single compiled XLA kernel without recompilation.
+    To continue a trajectory in chunks, pass the previous `final_ket` as `state0` and the
+    original initial ket as `ref_ket`, so that the Ramsey amplitude
+    $S(t) = \langle\Psi_{\mathrm{ref}}|\Psi(t)\rangle$ stays continuous across chunks
+    (by default the reference is `state0`).
     Returns `BosonicKondoTrajectory(t, mz, S, E, S_tot_z, N_up, final_ket)`.
     """
     if track_overlap:
-        ket0 = (
-            state0
-            if isinstance(state0, BosonKet)
-            else BosonKet(state0, jnp.zeros((), dtype=state0.Delta_R.dtype))
-        )
-        drv = RealTime(H, ket0, dt=dt)
-        final_ket, (mz_t, S_t, E_t, S_tot_z_t, N_up_t) = drv.trajectory(
-            n_steps, _observe_ket, stride=stride
-        )
+        ket0 = _as_ket(state0)
+        if ref_ket is None:
+            final_ket, obs = RealTime(H, ket0, dt=dt).trajectory(n_steps, _observe_ket, stride=stride)
+        else:
+            final_ket, obs = driver.sample_path(
+                _ket_rhs_with_ref, ket0, (H, _as_ket(ref_ket)), dt, n_steps, _observe_ket_with_ref, stride=stride
+            )
+        mz_t, S_t, E_t, S_tot_z_t, N_up_t = obs
     else:
         st0 = state0.state if isinstance(state0, BosonKet) else state0
         drv = RealTime(H, st0, dt=dt)
@@ -697,10 +834,31 @@ def solve_ground_state(
     *,
     dt: float = 0.01,
     tol: float = 1e-7,
+    ftol: float | None = None,
     max_steps: int = 5000,
 ):
-    """Imaginary-time ground-state solver (`1905.09615` App. A) via `driver.GroundState`."""
-    return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
+    r"""Imaginary-time ground-state solver (`1905.09615` App. A) via `driver.GroundState`.
+
+    Pass a previously converged `StationaryPoint.state` as `state0` to warm-start a parameter
+    continuation. With `ftol`, relaxation also stops once
+    $|E_{k+1} - E_k| \le \mathrm{ftol} \cdot \max(1, |E_{k+1}|)$ between consecutive RK4 steps,
+    before the residual reaches `tol`.
+    """
+    if ftol is None:
+        return GroundState(H, state0, dt=dt).solve(tol=tol, max_steps=max_steps)
+
+    dtype = state0.Delta_R.dtype
+    st_f, steps, residual, converged = jax.device_get(
+        _solve_ground_state_ftol_jit(
+            H, state0, *(jnp.asarray(v, dtype=dtype) for v in (dt, tol, ftol)), jnp.asarray(max_steps, dtype=jnp.int32)
+        )
+    )
+    if not converged:
+        raise RuntimeError(
+            f"BosonicKondo solve_ground_state failed after {int(steps)} steps: "
+            f"residual={float(residual):.3g} (tol={tol}, ftol={ftol})."
+        )
+    return StationaryPoint(st_f, int(steps), float(residual))
 
 
 def mean_field_ramsey(

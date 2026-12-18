@@ -61,6 +61,7 @@ def test_spherical_polaron_fields_match_jax_grad():
             np.testing.assert_allclose(g_F / mult, D_mat, rtol=1e-13, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
     """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `fock.BosonFock(..., total_cutoff=True)`."""
     with jax.enable_x64():
@@ -264,6 +265,7 @@ def test_vacuum_cluster_cooperative_binding_and_purity():
         assert r_list[0] > r_list[1] > r_list[2]
 
 
+@pytest.mark.slow
 def test_bose_polaron_weak_coupling_and_instability():
     """Verify finite-n0 polaron matches mean-field at weak coupling and breaks down near a_- at low density."""
     with jax.enable_x64():
@@ -285,6 +287,7 @@ def test_bose_polaron_weak_coupling_and_instability():
         assert -5.72 < inst["a_star"] < -5.55
 
 
+@pytest.mark.slow
 def test_landau_bose_polaron_2306_09075():
     """Verify 2306.09075 Sec. 6 Landau model: Fig. 9 U=0 landscape, Fig. 10 regimes, Fig. 11 critical point."""
     with jax.enable_x64():
@@ -330,3 +333,156 @@ def test_unified_numerov_scattering_length_consistency():
     for aB in (0.1, 0.5, 1.0):
         mU = bp.gaussian_repulsion_mU(aB)
         np.testing.assert_allclose(bp._aB_over_LU_numerov(np.array([mU]))[0], aB, atol=1e-4)
+
+
+def test_bose_polaron_with_params_and_ir_guard():
+    """Verify `with_params` reuses precomputed grids/matrices with exact equivalence + n0=0 IR guard."""
+    with jax.enable_x64():
+        # SphericalBosePolaron
+        grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
+            cutoff=2.0, breakpoints=(0.0, 1e-2, 0.2, 1.0, 2.0), n_per_segment=4
+        )
+        sp1 = bp.SphericalBosePolaron.create(0.1, a=-2.0, n0=1e-3, a_B=0.05, grid=grid, l_max=2)
+        sp2 = sp1.with_params(a=-1.2, n0=2e-3, a_B=0.08)
+        sp_ref = bp.SphericalBosePolaron.create(0.1, a=-1.2, n0=2e-3, a_B=0.08, grid=grid, l_max=2)
+        assert sp2.grid is sp1.grid
+        rng = np.random.default_rng(11)
+        phi = jnp.asarray(rng.normal(scale=0.1, size=grid.size))
+        G = jnp.zeros((3, grid.size, grid.size))
+        F = jnp.zeros((3, grid.size, grid.size))
+        np.testing.assert_allclose(sp2.energy(phi, G, F), sp_ref.energy(phi, G, F), rtol=1e-14, atol=1e-14)
+
+        # n0=0 IR guard on SphericalBosePolaron
+        sp0 = sp1.with_params(n0=0.0, a_B=0.0)
+        assert np.isfinite(float(sp0.energy(phi, G, F)))
+
+        # BeyondBogoliubovBosePolaron.with_params reuses grids, T, K_unit, W_pair_unit, W_DE_unit
+        bb1 = bp.BeyondBogoliubovBosePolaron.create(1.0, -1.0 / 3.0, 1e-4, 0.02, l_max=2, cutoff=4.0, n_grid=14)
+        bb2 = bb1.with_params(inv_a_IB=-1.0 / 1.5, a_B=0.04, n0=2e-4)
+        bb_ref = bp.BeyondBogoliubovBosePolaron.create(
+            1.0, -1.0 / 1.5, 2e-4, 0.04, l_max=2, grid=bb1.grid, r_grid=bb1.r_grid
+        )
+        for name in ("grid", "r_grid", "T", "K_unit", "W_pair_unit", "W_DE_unit"):
+            assert getattr(bb2, name) is getattr(bb1, name)
+        assert (bb1.inv_a_IB, bb1.a_B, bb1.n0) == (-1.0 / 3.0, 0.02, 1e-4)
+        res_c2 = bb2.solve_coherent(max_iter=60)
+        res_cr = bb_ref.solve_coherent(max_iter=60)
+        np.testing.assert_allclose(res_c2["E"], res_cr["E"], rtol=1e-13, atol=1e-13)
+
+        # n0=0 IR guard on BeyondBogoliubovBosePolaron (default grid + finite energy & grad)
+        bb_vac = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.5, 0.0, 0.02, l_max=1, cutoff=4.0, n_grid=10)
+        assert np.all(np.isfinite(bb_vac.k)) and np.all(np.isfinite(bb_vac.r))
+        res_vac = bb_vac.solve_gaussian(max_iter=40, tol=1e-7)
+        assert np.isfinite(res_vac["E"]) and np.isfinite(res_vac["gnorm"])
+
+
+def test_bose_polaron_alias_free_hankel_transform():
+    """Verify the PCHIP dense-grid spherical Bessel transform against the exact Gaussian Hankel pair."""
+    from scipy.special import spherical_jn
+
+    with jax.enable_x64():
+        sigma = 0.75
+        # psi(k) = k * exp(-sigma k^2 / 2) => psi_0(r) = sigma^(-3/2) * exp(-r^2 / (2 sigma))
+        r_eval = np.array([0.0, 0.3, 1.0, 2.5, 5.0, 9.0, 20.0, 40.0], dtype=np.float64)
+        psi_exact = (sigma ** (-1.5)) * np.exp(-0.5 * (r_eval**2) / sigma)
+
+        def errors(n_per_segment):
+            grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
+                cutoff=12.0, breakpoints=(0.0, 0.2, 1.0, 4.0, 12.0), n_per_segment=n_per_segment
+            )
+            k_np, w_np = np.asarray(grid.k, dtype=np.float64), np.asarray(grid.w, dtype=np.float64)
+            psi_k = k_np * np.exp(-0.5 * sigma * k_np**2)
+            vec = np.sqrt(w_np) * psi_k
+            psi_r = bp.spherical_bessel_transform_alias_free(k_np, w_np, vec, r_eval, l=0, cutoff=12.0)
+            two_col = bp.spherical_bessel_transform_alias_free(
+                k_np, w_np, np.stack([vec, 2.0 * vec], axis=1), r_eval, l=0, cutoff=12.0
+            )
+            np.testing.assert_allclose(two_col, np.stack([psi_r, 2.0 * psi_r], axis=1), rtol=1e-13, atol=1e-15)
+            direct = math.sqrt(2.0 / math.pi) * (spherical_jn(0, np.outer(r_eval, k_np)) * (w_np * k_np * psi_k)).sum(1)
+            return np.abs(psi_r - psi_exact), np.abs(direct - psi_exact)
+
+        # The interpolant is PCHIP (not spectral): the error is set by the node spacing and
+        # converges at better than third order under refinement of the quadrature grid.
+        e12, d12 = errors(12)
+        e24, _ = errors(24)
+        e48, _ = errors(48)
+        assert e12.max() < 5e-3 and e24.max() < 5e-4 and e48.max() < 3e-5
+        assert e12.max() / e24.max() > 8.0 and e24.max() / e48.max() > 8.0
+        # Alias-free claim: at r >> 1 / dk the raw 12-point quadrature aliases, the dense transform does not.
+        far = r_eval >= 9.0
+        assert np.all(d12[far] > 20.0 * e12[far])
+
+        # radial_profiles_alias_free on BeyondBogoliubovBosePolaron
+        n0 = 1e-4
+        bb = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, n0, 0.02, l_max=1, cutoff=4.0, n_grid=14)
+        sol = bb.solve_gaussian(max_iter=60, tol=1e-8)
+        r_test = np.linspace(0.2, 300.0, 12, dtype=np.float64)
+        prof = bb.radial_profiles_alias_free(r_test, gs=sol, cs=bb.solve_coherent(), n_ir=400, n_uv=1201)
+        for key in ("rho_gs", "rho_cs"):
+            assert prof[key].shape == r_test.shape
+            assert np.all(np.isfinite(prof[key])) and np.all(prof[key] >= 0.0)
+            # The bath relaxes to the condensate density far from the impurity
+            np.testing.assert_allclose(prof[key][-1], n0, rtol=2e-2)
+        np.testing.assert_allclose(prof["dNdR_gs"], 4.0 * math.pi * r_test**2 * (prof["rho_gs"] - n0), rtol=1e-13)
+
+
+def test_bose_polaron_gsu_and_fix_phi_zero():
+    """Verify `gs_mode='GSU'` matches unrenormalized bath repulsion and `fix_phi_zero=True` keeps phi == 0."""
+    with jax.enable_x64():
+        bb = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.5, 2e-4, 0.08, l_max=1, cutoff=4.0, n_grid=12)
+        res_gs = bb.solve_gaussian(gs_mode="GS", max_iter=80, tol=1e-9)
+        res_gsu = bb.solve_gaussian(gs_mode="GSU", max_iter=80, tol=1e-9)
+        assert res_gsu["gs_mode"] == "GSU"
+
+        # Manual unrenormalized reference: replace the Born coupling U_B by the bare U
+        bb_unren = bb.with_params()
+        bb_unren.U_B, bb_unren.V_BB_k_UB = bb.U, bb.V_BB_k_U
+        res_unren = bb_unren.solve_gaussian(gs_mode="GS", max_iter=80, tol=1e-9)
+        np.testing.assert_allclose(res_gsu["E"], res_unren["E"], rtol=1e-10, atol=1e-10)
+        assert abs(res_gsu["E"] - res_gs["E"]) > 1e-6
+        with pytest.raises(ValueError, match="gs_mode"):
+            bb.solve_gaussian(gs_mode="CS")
+
+        # fix_phi_zero=True keeps phi identically zero and gives variational upper bound
+        res_phi0 = bb.solve_gaussian(fix_phi_zero=True, max_iter=80, tol=1e-9)
+        np.testing.assert_array_equal(res_phi0["phi"], np.zeros_like(res_phi0["phi"]))
+        assert np.isfinite(res_phi0["E"])
+        assert res_phi0["E"] >= res_gs["E"] - 1e-8
+        # ... and is stationary in xi: restarting from it does not lower the energy
+        res_again = bb.solve_gaussian(init=res_phi0["state"], fix_phi_zero=True, max_iter=80, tol=1e-9)
+        np.testing.assert_allclose(res_again["E"], res_phi0["E"], rtol=0.0, atol=1e-9)
+
+
+def test_landau_bose_polaron_vmap_landscape():
+    """Verify `jax.vmap` landscape grid and 2D sweep match scalar `analyze_landscape` pointwise."""
+    with jax.enable_x64():
+        model = bp.LandauBosePolaron.create(1.0, 0.05)
+        model_w = model.with_params(aB_over_LU=0.08)
+        np.testing.assert_allclose(model_w.U, bp.LandauBosePolaron.create(1.0, 0.08).U, rtol=1e-14)
+        np.testing.assert_allclose(model.with_params(M_over_m=3.0).M, 3.0, rtol=1e-14)
+
+        n0 = 1e-3
+        # Span invalid (<=0), polaron-only, double-well, and cluster regimes
+        a_eff_grid = np.array([-0.5, 0.2, 0.5, 1.0, 1.8, 3.0, 6.0, 15.0, -4.0], dtype=np.float64)
+
+        def check(vec, refs):
+            for key in ("valid", "is_double_well", "ground_phase"):
+                np.testing.assert_array_equal(vec[key], np.array([r[key] for r in refs], dtype=vec[key].dtype))
+            for key in ("phi_polaron", "E_polaron", "phi_cluster", "E_cluster", "E_ground"):
+                expected = np.array([r[key] for r in refs], dtype=np.float64)
+                np.testing.assert_allclose(vec[key], expected, rtol=1e-12, atol=1e-12, equal_nan=True)
+
+        refs = [model.analyze_landscape(float(ae), n0, n_grid=250) for ae in a_eff_grid]
+        check(model.analyze_landscape_grid(a_eff_grid, n0, n_grid=250), refs)
+        check(model.analyze_landscape_grid(inv_a_grid=1.0 / a_eff_grid, n0=n0, n_grid=250), refs)
+        assert len({r["ground_phase"] for r in refs}) >= 2
+
+        # 2D sweep over (aB_over_LU, inv_a)
+        aB_grid = np.array([0.02, 0.08], dtype=np.float64)
+        inv_a_2d = np.array([-1.0, 0.2, 1.0], dtype=np.float64)
+        sweep = bp.LandauBosePolaron.analyze_landscape_sweep(1.0, aB_grid[:, None], inv_a_2d[None, :], n0, n_grid=200)
+        assert sweep["E_polaron"].shape == (2, 3)
+        for i, aB in enumerate(aB_grid):
+            m_i = bp.LandauBosePolaron.create(1.0, float(aB))
+            refs_i = [m_i.analyze_landscape(1.0 / float(ia), n0, n_grid=200) for ia in inv_a_2d]
+            check({k: v[i] for k, v in sweep.items()}, refs_i)

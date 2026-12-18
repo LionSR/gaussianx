@@ -37,6 +37,9 @@ groups:
   impurities:
     title: Parity-decoupled quantum impurities
     nav_title: Spin impurities
+  cavity_qed:
+    title: Cavity and waveguide QED
+    nav_title: Cavity QED
   waveguide_qed:
     title: Waveguide QED
   polarons:

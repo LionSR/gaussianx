@@ -160,6 +160,7 @@ def test_lattice_model_covariances_match_notebook_references():
         assert float(jnp.min(sv_err)) < 0.85 and float(jnp.max(sv_err)) <= 1.0 + 1e-12
 
 
+@pytest.mark.slow
 def test_table5_conjecture1_gaussian_equals_exact_fock_nongaussian():
     """Conjecture 1: exact Fock-space non-Gaussian EoP equals Gaussian EoP on both Table V and Table VI states."""
     with jax.enable_x64():
@@ -190,6 +191,7 @@ def test_table5_conjecture1_gaussian_equals_exact_fock_nongaussian():
         np.testing.assert_allclose(float(res_par6.value), float(res_g6.value), atol=1e-8)
 
 
+@pytest.mark.slow
 def test_table6_conjecture2_bounds_and_notebook_cop():
     """Verify Table VI Conjecture 2 ordering, Sec. VI.C bounds, PyTree contract, and notebook CoP."""
     with jax.enable_x64():

@@ -74,6 +74,7 @@ def test_gfpeps_pytree_jit_vmap_grad_equinox_and_manifold():
         ("kraus_gapped_pbc", lambda: gfpeps.kraus_gapped_gfpeps(0.6), "PBC", "PBC"),
     ],
 )
+@pytest.mark.slow
 def test_exact_2x2_fock_projection_matches_schur_and_fft(name, factory, bc_x, bc_y):
     """Real-space FFT, lattice Schur complement, and exact 2^12-dim Fock projection agree to < 1e-12."""
     del name
@@ -183,6 +184,7 @@ def test_wahl_1405_single_particle_bands_and_separation():
         np.testing.assert_allclose(bands[0, 0], [-4, 4], atol=1e-12, rtol=0)
 
 
+@pytest.mark.slow
 def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
     """Wahl 1405.0447 families verify C in {0, +-1, +-2}, chiral boundary spectrum, S_vN/S_0 area law, phase diagram, and disorder."""
     with jax.enable_x64():
@@ -229,6 +231,7 @@ def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
         assert float(jnp.min(g_dense)) > 1.1
 
 
+@pytest.mark.slow
 def test_variational_gfpeps_optimization_qwz_and_p_wave():
     """Variational GfPEPS optimization strictly lowers energy and matches target topological phases."""
     with jax.enable_x64():
