@@ -117,6 +117,7 @@ class SubmissionTest(unittest.TestCase):
             {"task": "missing"},
             {"outcome": "matched"},
             {"status": "done"},
+            {"comparison": "{tag:matched}"},
             {"comparison": " "},
             {"limits": None},
             {"limits": "[link](https://example.org)"},

@@ -25,21 +25,21 @@
 
 {% macro actions(key,item,protocol) %}
 <div class="queue-contribute" data-key="{{ key }}" markdown="0">
-<div class="queue-actions" hidden>
+<div class="queue-actions" data-search-exclude="true" hidden>
 <button type="button" class="queue-primary" data-copy-prompt>Copy prompt</button>
 <button type="button" aria-expanded="false" aria-controls="prompt-{{ key }}" data-preview>Preview</button>
 <button type="button" aria-expanded="false" aria-controls="submit-{{ key }}" data-submit>Submit a result</button>
 </div>
 <span role="status" class="queue-feedback"></span>
-<textarea readonly class="queue-prompt" id="prompt-{{ key }}" aria-label="Prompt for {{ key }}" rows="12" spellcheck="false">{{ contribution_prompt(key,item,protocol)|e }}</textarea>
+<textarea readonly data-search-exclude="true" class="queue-prompt" id="prompt-{{ key }}" aria-label="Prompt for {{ key }}" rows="12" spellcheck="false">{{ contribution_prompt(key,item,protocol)|e }}</textarea>
 <div id="submit-{{ key }}" hidden></div>
-<noscript><a href="{{ repo }}/tree/main/benchmarks/contributions">Submit a result by pull request</a></noscript>
+<noscript data-search-exclude="true"><a href="{{ repo }}/tree/main/benchmarks/contributions">Submit a result by pull request</a></noscript>
 </div>
 {% endmacro %}
 
 {% macro editor(protocol) %}
 <div markdown="0">
-<template id="queue-form">
+<template id="queue-form" data-search-exclude="true">
 <form class="queue-form" autocomplete="off" data-new-file="{{ repo }}/new/main">
 <p>Prepare one file for a pull request. Your draft stays in this tab until you share it. <a href="../protocol/#example" target="_blank" rel="noopener noreferrer">See an example</a></p>
 <label>Evidence
@@ -65,7 +65,7 @@
 </div>
 </form>
 </template>
-<template id="queue-person">
+<template id="queue-person" data-search-exclude="true">
 <fieldset>
 <legend>Contributor credit</legend>
 <span class="queue-hint">Only add details this contributor wants published. A display name is enough.</span>

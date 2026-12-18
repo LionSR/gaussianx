@@ -24,7 +24,11 @@ def check(site: Path) -> None:
         row.locator("summary").click()
         row.locator("[data-preview]").click()
         key = row.locator(".queue-contribute").get_attribute("data-key")
-        assert "#task-" + key in row.locator(".queue-prompt").input_value()
+        prompt = row.locator(".queue-prompt").input_value()
+        assert "#task-" + key in prompt
+        # Keep repeated instructions out of guide search.
+        index = (site / "search/search_index.json").read_text()
+        assert key in index and prompt.splitlines()[0] not in index
 
         row.locator("[data-submit]").click()
         form = row.locator("form")

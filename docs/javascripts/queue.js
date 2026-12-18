@@ -107,6 +107,7 @@
 
   function checkText(field) {
     if (
+      field.value.includes("{tag:") ||
       /[\p{Cc}]/u.test(field.value.replace(/[\n\t]/g, "")) ||
       /<\/?[a-zA-Z][\w-]*(?:\s+[^<>]*)?\/?>|\][[(]/u.test(field.value)
     )

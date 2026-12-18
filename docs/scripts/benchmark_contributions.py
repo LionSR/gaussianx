@@ -19,7 +19,7 @@ ORCID = Annotated[
 
 
 def _plain(text: str) -> None:
-    if re.search(
+    if "{tag:" in text or re.search(
         r"[\x00-\x08\x0b-\x1f\x7f]|</?[a-zA-Z][\w-]*(?:\s+[^<>]*)?/?>|\][\[(]", text
     ):
         raise ValueError("use plain text without markup")
