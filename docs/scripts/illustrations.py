@@ -426,6 +426,33 @@ def systems() -> Iterator[Illustration]:
         explanation="Counting photons per spin reveals how the onset sharpens as the number of spins grows.",
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
     )
+    source = "cavity_qed/data/fig2.npz"
+    with np.load(BENCH / source, allow_pickle=False) as data:
+        bands = np.vstack(
+            [data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]]
+        )
+    yield Illustration(
+        "polariton",
+        "Electron in a cavity",
+        "Can light stop an electron from hopping?",
+        "Strong coupling flattens the lowest band.",
+        "One electron · one mode",
+        source,
+        Plot(
+            bands,
+            "Crystal momentum (π/d)",
+            "Energy (cavity frequency units)",
+            (-1, -0.5, 0, 0.5, 1),
+            (0.1, 0.2, 0.3, 0.4, 0.5),
+            ("Coupling 0.1", "Coupling 2"),
+        ),
+        (("Cavity mode", 45, 14), ("Electron", 100, 58)),
+        "2010.03583",
+        result=Result("Fig. 2e", "ashida-2021-fig-2"),
+        motivation="Coupling to the cavity field makes the electron heavier, so it tunnels less between lattice sites.",
+        explanation="A flat band means the energy no longer depends on the momentum, as for an electron confined to one site.",
+        note="One electron moves in a cosine lattice and couples to one cavity mode. The lattice depth 5/16 is inferred from the published curves. The caption states 5. Between couplings 0.1 and 2 the band width falls from 0.177 to 0.001 cavity frequencies.",
+    )
     source = "ngsmps/data_2607/table2_teff.csv"
     yield Illustration(
         "cylinder",
@@ -695,6 +722,28 @@ def systems() -> Iterator[Illustration]:
         motivation="The cavity changes how far electrons spread out to screen a magnetic impurity.",
         explanation="GaussianX integrates spin correlations outward from the impurity to estimate the size of the cloud.",
         note="With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest coupling. The published discrete grid gives a larger change than the continuous integral used here.",
+    )
+    source = "cavity_ferroelectric/fig6_cavity_bands.csv"
+    yield Illustration(
+        "ferroelectric",
+        "Cavity ferroelectric",
+        "Can mirrors soften a phonon?",
+        "The lowest mixed mode lies below the phonon frequency at every momentum.",
+        "Slab between metal mirrors",
+        source,
+        Plot(
+            columns(source, "q rtm0"),
+            "In-plane momentum (Ω/c)",
+            "Mode frequency / phonon frequency",
+            (0, 1.75, 3.5, 5.25, 7),
+            (0.5, 0.6, 0.7, 0.8),
+        ),
+        (("Metal mirror", 72, 5), ("Polarized slab", 72, 68)),
+        "2003.13695",
+        result=Result("Fig. 6d", "ashida-2020-fig-6"),
+        motivation="Light between two mirrors mixes with the vibration behind ferroelectricity.",
+        explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
+        note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
     )
     source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
     yield Illustration(
@@ -994,6 +1043,29 @@ def systems() -> Iterator[Illustration]:
         motivation="Both approximations start from the same state and use the same fixed Hamiltonian.",
         explanation="The McLachlan projection minimizes the instantaneous error in Schrödinger’s equation, which leaves room for energy drift.",
         note="The two modes have a mixing angle of 0.3 radians and the trial states have a squeezing parameter of 0.3. We use McLachlan evolution without an energy constraint.",
+    )
+    source = "bosonic_entanglement/data/fig5_smax_vs_U.csv"
+    strength, peak = columns(source, "U S_A_max", delta=1.5)
+    yield Illustration(
+        "instability",
+        "Entanglement growth",
+        "What stops entanglement from growing?",
+        "A weaker interaction lets the entropy climb higher before it turns over.",
+        "Two unstable modes · weak repulsion",
+        source,
+        Plot(
+            np.array([np.log10(strength), peak]),
+            "Interaction strength (powers of ten)",
+            "First entropy maximum (nats)",
+            (-4, -3, -2, -1),
+            (2, 4, 6, 8, 10),
+        ),
+        (("Mode 1", 34, 38), ("Shared pairs", 72, 19)),
+        "1710.04279",
+        result=Result("Fig. 5a inset", "hackl-2018-fig-5"),
+        motivation="An unstable pair of modes creates bosons two at a time, one in each mode.",
+        explanation="Each tenfold reduction of the interaction adds about 2.2 nats, a logarithmic dependence.",
+        note="Both modes start empty with a pair-creation amplitude of 1.5 times the mode frequency. Without the interaction the entropy grows linearly forever.",
     )
     source = "foundations/fig1_metaplectic_rotation.csv"
     angle, overlap = columns(source, "theta_over_pi re_ov_fermion")
