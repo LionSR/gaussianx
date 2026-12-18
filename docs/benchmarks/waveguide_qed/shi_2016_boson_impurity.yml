@@ -39,7 +39,7 @@ method: |-
 modules: |-
   `gaussianx.models.boson_impurity_bound`, `gaussianx.fock.boson_sector_matvec`, `gaussianx.minimizers.lbfgs_screened`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1512_07238.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/boson_impurity_bound/reproduce_1512_07238.py)
 compute: |-
-  Ansatz lines and figures on a laptop CPU (`29 s` and `3 s`). Exact markers up to $5\times10^6$ states in six cluster CPU jobs of 4 cores each (about 1.4 used), 2.4 hours in total. The 18 larger sectors on one V100 GPU each, 31 s to 36 minutes per point and 2.1 GPU-hours in total. The Lanczos product is matrix-free (`fock.boson_sector_matvec`) and bound by memory bandwidth: for $N=4$ on 185 sites it takes 5.0 ms on a V100, against 280 ms with stored matrix elements on 8 CPU cores, and it holds about $5N$ bytes per state in place of about $70N$. JAX's `lobpcg_standard` returned NaN on the same sector and is not used.
+  Ansatz lines and figures on a laptop CPU (`29 s` and `3 s`). Exact markers up to $5\times10^6$ states in six cluster CPU jobs of 4 cores each (about 1.4 used), 2.4 hours in total. The 19 larger sectors on one V100 GPU each, 31 s to 3.3 hours per point and 5.4 GPU-hours in total; the largest took 3.3 hours because Lanczos needs more restarts as the gap closes at weak coupling. The Lanczos product is matrix-free (`fock.boson_sector_matvec`) and bound by memory bandwidth: for $N=4$ on 185 sites it takes 5.0 ms on a V100, against 280 ms with stored matrix elements on 8 CPU cores, and it holds about $5N$ bytes per state in place of about $70N$. JAX's `lobpcg_standard` returned NaN on the same sector and is not used.
 measurements:
   n3-below:
     metric: marker-coupling

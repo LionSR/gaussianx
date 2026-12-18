@@ -18,10 +18,10 @@
       "weakest_coupling": 0.05
     },
     "N3_Delta-0.2": {
-      "chain_sites": 1321,
-      "largest_sector": "4.86 × 10⁷",
-      "markers": 23,
-      "weakest_coupling": 0.06
+      "chain_sites": 1883,
+      "largest_sector": "1.4 × 10⁸",
+      "markers": 24,
+      "weakest_coupling": 0.05
     },
     "N4_Delta+0.0": {
       "chain_sites": 443,
@@ -48,10 +48,10 @@
       "weakest_coupling": 0.15
     }
   },
-  "largest_sector": "1.06 × 10⁸",
+  "largest_sector": "1.4 × 10⁸",
   "missing": {
-    "points": 24,
-    "sectors": "1.4 × 10⁸ to 7.61 × 10¹⁰"
+    "points": 23,
+    "sectors": "2.26 × 10⁸ to 7.61 × 10¹⁰"
   },
-  "points": 180
+  "points": 181
 }
