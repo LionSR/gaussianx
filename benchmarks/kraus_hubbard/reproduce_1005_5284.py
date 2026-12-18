@@ -20,7 +20,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import io
 import time
 from pathlib import Path
 
@@ -28,7 +27,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
@@ -77,19 +75,6 @@ QMC_FIG9_C0: dict[int, float] = {
     7: 0.88,
     8: 0.91,
 }
-
-
-def _save_fig(fig: plt.Figure, name: str, dpi: int = 200) -> None:
-    """Save standalone PDF in figs_1005/ and crisp WebP in docs/assets/benchmarks/kraus_hubbard/."""
-    PDF_DIR.mkdir(parents=True, exist_ok=True)
-    WEB_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(PDF_DIR / f"{name}.pdf", bbox_inches="tight")
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
-    buf.seek(0)
-    im = Image.open(buf).convert("RGB")
-    im.save(WEB_DIR / f"{name}.webp", "WEBP", quality=92, method=6)
-    plt.close(fig)
 
 
 def _kraus_pairing_per_particle(obs: kh.HubbardGHFTObservables) -> float:
@@ -822,7 +807,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$E$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=10)
-        _save_fig(fig, "repro_1005_fig2")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig2.pdf", webp=WEB_DIR / "repro_1005_fig2.webp", close=True)
 
         # --- Fig. 3: Doped attractive E(mu) for u = -2, -6, -10 ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -842,7 +827,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\mu$")
         ax.set_ylabel("$E(\\mu)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=10)
-        _save_fig(fig, "repro_1005_fig3")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig3.pdf", webp=WEB_DIR / "repro_1005_fig3.webp", close=True)
 
         # --- Fig. 4: Thermal free energy F(beta) - uN/4 for u = -1..-10 ---
         fig, ax = plt.subplots(figsize=(6.4, 4.2))
@@ -861,7 +846,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\beta$")
         ax.set_ylabel("$F$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", ncol=2, fontsize=8.5)
-        _save_fig(fig, "repro_1005_fig4")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig4.pdf", webp=WEB_DIR / "repro_1005_fig4.webp", close=True)
 
         # --- Fig. 5: Thermal pairing P(beta) for u = -5..-10 with exact beta_c circles ---
         fig, ax = plt.subplots(figsize=(6.4, 4.2))
@@ -875,7 +860,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\beta$")
         ax.set_ylabel("$P$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center left", fontsize=9.5)
-        _save_fig(fig, "repro_1005_fig5")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig5.pdf", webp=WEB_DIR / "repro_1005_fig5.webp", close=True)
 
         # --- Fig. 6: Ground-state P(u, mu) phase diagram with N = 50, 100, 150 contours ---
         fig, ax = plt.subplots(figsize=(6.2, 4.8))
@@ -889,7 +874,7 @@ def plot_all_figures(
         ax.set_ylim(0, 5)
         ax.set_xlabel("$u$")
         ax.set_ylabel("$\\mu$")
-        _save_fig(fig, "repro_1005_fig6")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig6.pdf", webp=WEB_DIR / "repro_1005_fig6.webp", close=True)
 
         # --- Fig. 7: Relative ground-state energy error vs QMC (8x8, 10x10, 12x12) ---
         fig, ax = plt.subplots(figsize=(6.4, 4.0))
@@ -907,7 +892,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$e(u)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper right", fontsize=10)
-        _save_fig(fig, "repro_1005_fig7")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig7.pdf", webp=WEB_DIR / "repro_1005_fig7.webp", close=True)
 
         # Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
         cols10 = [
@@ -930,7 +915,7 @@ def plot_all_figures(
         ax.set_xticklabels(["(0,0)", "$(\\pi,\\pi)$", "$(\\pi,0)$", "(0,0)"])
         ax.set_ylabel("$n(k)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=7.8, ncol=2)
-        _save_fig(fig, "repro_1005_fig8")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig8.pdf", webp=WEB_DIR / "repro_1005_fig8.webp", close=True)
 
         # --- Fig. 9: Local moment C(0,0) for u = 0..10 vs QMC ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -947,7 +932,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$C(0)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=9.5)
-        _save_fig(fig, "repro_1005_fig9")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig9.pdf", webp=WEB_DIR / "repro_1005_fig9.webp", close=True)
 
         # --- Fig. 10: Equal-time spin-spin correlation C(d) along (0,0)->(5,0)->(5,5)->(0,0) ---
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
@@ -963,7 +948,7 @@ def plot_all_figures(
         ax.set_xticklabels(["(0,0)", "(5,0)", "(5,5)", "(0,0)"])
         ax.set_ylabel("$C(d)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=7.6, ncol=2)
-        _save_fig(fig, "repro_1005_fig10")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig10.pdf", webp=WEB_DIR / "repro_1005_fig10.webp", close=True)
 
         # --- Fig. 11: Magnetic structure factor S(k) along (0,0)->(pi,0)->(pi,pi)->(0,0) ---
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
@@ -979,7 +964,7 @@ def plot_all_figures(
         ax.set_yticks([0, 20, 40, 60, 80])
         ax.set_ylabel("$S(k)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=7.8, ncol=2)
-        _save_fig(fig, "repro_1005_fig11")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig11.pdf", webp=WEB_DIR / "repro_1005_fig11.webp", close=True)
 
         # --- Fig. 12: Local density n(mu) at u = 6 for mu in [-2, 2] ---
         fig, ax = plt.subplots(figsize=(6.4, 4.0))
@@ -995,7 +980,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\mu$")
         ax.set_ylabel("$n$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=9.0)
-        _save_fig(fig, "repro_1005_fig12")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig12.pdf", webp=WEB_DIR / "repro_1005_fig12.webp", close=True)
 
         # --- Fig. 13: 3D surface A(d, beta) for u = 10, d = 1..10, beta in [0, 1] ---
         fig = plt.figure(figsize=(6.6, 5.0))
@@ -1014,7 +999,7 @@ def plot_all_figures(
         ax3.xaxis.pane.fill = False
         ax3.yaxis.pane.fill = False
         ax3.zaxis.pane.fill = False
-        _save_fig(fig, "repro_1005_fig13")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig13.pdf", webp=WEB_DIR / "repro_1005_fig13.webp", close=True)
 
         # --- Fig. 14: 2x2 A_{1,2} (AF) and O_M (Mott) for u = 25, 50, 75, 100 ---
         fig, axes = plt.subplots(2, 2, figsize=(6.8, 4.4), sharex=True, sharey=True, layout="none")
@@ -1036,7 +1021,7 @@ def plot_all_figures(
                 ax.set_xlabel("$\\beta$")
             if iu == 3:
                 ax.legend(frameon=True, facecolor="white", edgecolor="black", loc="lower right", fontsize=9.5)
-        _save_fig(fig, "repro_1005_fig14")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig14.pdf", webp=WEB_DIR / "repro_1005_fig14.webp", close=True)
 
         # --- Fig. 15: 2x2 pcolormesh of center density n_center(u, mu) ---
         fig = plt.figure(figsize=(8.6, 5.4), layout="none")
@@ -1060,7 +1045,7 @@ def plot_all_figures(
         cax = fig.add_subplot(gs15[:, 2])
         cb15 = fig.colorbar(pcm, cax=cax)
         cb15.set_label("$n_{\\mathrm{center}}$")
-        _save_fig(fig, "repro_1005_fig15")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig15.pdf", webp=WEB_DIR / "repro_1005_fig15.webp", close=True)
 
         # --- Fig. 16: 2x2 3D surface plots of density profile at u = -5, half-filling ---
         fig = plt.figure(figsize=(7.6, 6.2), layout="none")
@@ -1084,7 +1069,7 @@ def plot_all_figures(
             ax3.xaxis.pane.fill = False
             ax3.yaxis.pane.fill = False
             ax3.zaxis.pane.fill = False
-        _save_fig(fig, "repro_1005_fig16")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig16.pdf", webp=WEB_DIR / "repro_1005_fig16.webp", close=True)
 
         # --- Fig. 17: 2x2 pairing per particle map over u in [-10, 0], mu in [0, 5] ---
         u_mask = s2["us"] <= 0.0
@@ -1124,7 +1109,7 @@ def plot_all_figures(
         cb17 = fig.colorbar(im17, cax=cax17)
         cb17.set_ticks([0.0, 0.5, 1.0])
         cb17.set_label("$P / n_{\\mathrm{avg}}$")
-        _save_fig(fig, "repro_1005_fig17")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig17.pdf", webp=WEB_DIR / "repro_1005_fig17.webp", close=True)
 
         # --- Fig. 18: Pairing per particle vs u in [-10, 10] at center half-filling ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -1146,7 +1131,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$P$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center right", fontsize=9.2)
-        _save_fig(fig, "repro_1005_fig18")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig18.pdf", webp=WEB_DIR / "repro_1005_fig18.webp", close=True)
 
         # --- Fig. 19: 2x1 stacked finite-T trap pairing (u = -10 top, u = -5 bottom) ---
         fig, axes = plt.subplots(2, 1, figsize=(4.8, 5.6), sharex=True, sharey=True, layout="none")
@@ -1171,7 +1156,7 @@ def plot_all_figures(
             )
         axes[1].set_xlabel("$\\beta$")
         axes[1].legend(frameon=True, facecolor="white", edgecolor="black", loc="center left", fontsize=9.2)
-        _save_fig(fig, "repro_1005_fig19")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig19.pdf", webp=WEB_DIR / "repro_1005_fig19.webp", close=True)
 
         # --- Fig. 20: 2x2 momentum-space pair wavefunction |phi(k_x, k_y)|^2 at u = -6 ---
         fig, axes = plt.subplots(2, 2, figsize=(7.2, 5.0), layout="none")
@@ -1192,7 +1177,7 @@ def plot_all_figures(
             ax.set_yticks([2, 4, 6, 8, 10])
             ax.set_xlabel("$k_x$")
             ax.set_ylabel("$k_y$")
-        _save_fig(fig, "repro_1005_fig20")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig20.pdf", webp=WEB_DIR / "repro_1005_fig20.webp", close=True)
 
         # --- Fig. 21: BEC-BCS linear ramp E(u) with insets (a) u=-2->+2 and (b) u=+2->-2 ---
         fig, ax = plt.subplots(figsize=(6.8, 4.3))
@@ -1233,7 +1218,7 @@ def plot_all_figures(
         ins_b.set_yticks([-164, -160])
         ins_b.tick_params(labelsize=7.5)
         ins_b.text(0.84, 0.88, "b)", transform=ins_b.transAxes, va="top", fontsize=9)
-        _save_fig(fig, "repro_1005_fig21")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig21.pdf", webp=WEB_DIR / "repro_1005_fig21.webp", close=True)
 
         # --- Fig. 22: Pairing survival during u = -2 -> +2 (solid) and +2 -> -2 (dashed) ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -1247,7 +1232,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$P$ (pure-BCS gauge)")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center right", fontsize=9.0)
-        _save_fig(fig, "repro_1005_fig22")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig22.pdf", webp=WEB_DIR / "repro_1005_fig22.webp", close=True)
 
         # --- Fig. 23: 1x2 Dynamic trap squeeze energy (T = 100 left, T = 200 right) ---
         fig, axes = plt.subplots(1, 2, figsize=(7.6, 2.7), sharey=True, layout="none")
@@ -1267,7 +1252,7 @@ def plot_all_figures(
                 fontsize=10, bbox=dict(facecolor="white", edgecolor="black", lw=1.0, pad=3.0),
             )
             ax.legend(frameon=True, facecolor="white", edgecolor="black", loc="lower left", fontsize=8.8)
-        _save_fig(fig, "repro_1005_fig23")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig23.pdf", webp=WEB_DIR / "repro_1005_fig23.webp", close=True)
 
         # --- Fig. 24: 1x2 Dynamic trap squeeze pairing (T = 100 left, T = 200 right) ---
         fig, axes = plt.subplots(1, 2, figsize=(7.6, 2.8), sharey=True, layout="none")
@@ -1287,7 +1272,7 @@ def plot_all_figures(
                 fontsize=10, bbox=dict(facecolor="white", edgecolor="black", lw=1.0, pad=3.0),
             )
             ax.legend(frameon=True, facecolor="white", edgecolor="black", loc="lower left", fontsize=8.8)
-        _save_fig(fig, "repro_1005_fig24")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig24.pdf", webp=WEB_DIR / "repro_1005_fig24.webp", close=True)
 
     print(f"Rendered all 23 individual 1005.5284 figures (PDF + WebP) in {time.perf_counter()-t0:.1f}s")
 

@@ -22,7 +22,6 @@ import jax
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-from PIL import Image
 
 from gaussianx import plotting
 from gaussianx.models.fermi_polaron import heavy_fda as hfda
@@ -30,22 +29,6 @@ from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "schmidt_2018_fermi_fda"
-
-
-def _save_pdf_and_webp(fig: plt.Figure, stem: str, *, dpi: int = 210) -> None:
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    fig.patch.set_facecolor("white")
-    for ax in fig.axes:
-        ax.set_facecolor("white")
-    pdf_path = OUT_DIR / f"{stem}.pdf"
-    png_tmp = OUT_DIR / f".{stem}.tmp.png"
-    webp_path = ASSETS_DIR / f"{stem}.webp"
-    fig.savefig(pdf_path, bbox_inches="tight", facecolor="white")
-    fig.savefig(png_tmp, dpi=dpi, bbox_inches="tight", facecolor="white")
-    with Image.open(png_tmp) as im:
-        im.convert("RGB").save(webp_path, format="WEBP", quality=90, method=6)
-    png_tmp.unlink()
-    plt.close(fig)
 
 
 def _warm_rf_cmap():
@@ -98,7 +81,7 @@ def make_fig03_phaseshift() -> None:
             ax.set_ylabel(r"$\delta_k$")
             ax.set_title(title, fontsize=10.0)
         axes[0].legend(loc="upper left", frameon=False, fontsize=8.8)
-        _save_pdf_and_webp(fig, "repro_1702_fig03_phaseshift")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig03_phaseshift.pdf", webp=ASSETS_DIR / "repro_1702_fig03_phaseshift.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +143,7 @@ def make_fig04_inv_spec_map(grid: hfda.HeavyFermiPolaronGrid) -> None:
         cbar = fig.colorbar(im, ax=ax, pad=0.02, fraction=0.046)
         cbar.set_label(r"$A(\omega)$ (norm.)")
         ax.legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.88, fontsize=8.2)
-        _save_pdf_and_webp(fig, "repro_1702_fig04_inv_spec_map")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig04_inv_spec_map.pdf", webp=ASSETS_DIR / "repro_1702_fig04_inv_spec_map.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +201,7 @@ def make_fig05_and_fig07_rf_cuts(grid: hfda.HeavyFermiPolaronGrid) -> None:
                 }
             )
         axes[-1].set_xlabel(r"$\omega / \epsilon_F$")
-        _save_pdf_and_webp(fig, "repro_1702_fig05_inverse_rf")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig05_inverse_rf.pdf", webp=ASSETS_DIR / "repro_1702_fig05_inverse_rf.webp", close=True)
     write_rows(OUT_DIR / "fig05_inverse_rf_summary.csv", csv_rows)
 
     # Fig. 7: Standard RF (use k_max=15 + fine dt=0.01 to guarantee zero UV aliasing!)
@@ -251,7 +234,7 @@ def make_fig05_and_fig07_rf_cuts(grid: hfda.HeavyFermiPolaronGrid) -> None:
             )
             ax.legend(loc="center right", frameon=True, facecolor="white", framealpha=0.9, fontsize=8.0)
         axes[-1].set_xlabel(r"$\omega / \epsilon_F$")
-        _save_pdf_and_webp(fig, "repro_1702_fig07_standard_rf")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig07_standard_rf.pdf", webp=ASSETS_DIR / "repro_1702_fig07_standard_rf.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +287,7 @@ def make_fig08_decoherence_rt(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_xlabel(r"$t\,\epsilon_F$")
         ax.set_ylabel(r"$|S(t)|,\; |E(t)|$")
         ax.legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig08_decoherence_rt")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig08_decoherence_rt.pdf", webp=ASSETS_DIR / "repro_1702_fig08_decoherence_rt.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -352,7 +335,7 @@ def make_fig09_decoherence_rates() -> None:
         ax2.set_ylabel(r"$\gamma / \epsilon_F$")
         ax2.set_title(r"(b) Matched $\delta_F \in \{+0.95, -0.66\}$", fontsize=9.8)
         ax2.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.9, fontsize=7.8)
-        _save_pdf_and_webp(fig, "repro_1702_fig09_decoherence_rates")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig09_decoherence_rates.pdf", webp=ASSETS_DIR / "repro_1702_fig09_decoherence_rates.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +368,7 @@ def make_fig10_and_fig20_crossover() -> None:
         ax.set_ylabel(r"$|S(t)|$")
         ax.set_title(r"$T/T_F = 0.1,\; 1/(k_F a) = -0.61,\; k_F r^* = 0.8$", fontsize=9.8)
         ax.legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.9, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig10_crossover")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig10_crossover.pdf", webp=ASSETS_DIR / "repro_1702_fig10_crossover.webp", close=True)
 
     # Fig. 20 (HigherContrast): T = 0.2, inv_a = -0.61, r* = 1.1, t in [0, 100]
     grid_hc = hfda.build_radial_box_grid(box_radius=240.0, k_dense=2.5, k_max=1800.0, n_uv=80)
@@ -409,7 +392,7 @@ def make_fig10_and_fig20_crossover() -> None:
         ax.set_ylabel(r"Ramsey contrast $|S(t)|$")
         ax.set_title(r"$T/T_F = 0.2,\; 1/(k_F a) = -0.61,\; k_F r^* = 1.1$", fontsize=9.6)
         ax.legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig20_higher_contrast")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig20_higher_contrast.pdf", webp=ASSETS_DIR / "repro_1702_fig20_higher_contrast.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -609,7 +592,7 @@ def make_fig11_bosonization(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_title("(f) Repulsive contact scaling", fontsize=9.0)
         ax.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.9, fontsize=7.6)
 
-        _save_pdf_and_webp(fig, "repro_1702_fig11_bosonization")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig11_bosonization.pdf", webp=ASSETS_DIR / "repro_1702_fig11_bosonization.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -651,7 +634,7 @@ def make_fig12_thermal_weights(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_xlabel(r"$t\,\epsilon_F$")
         ax.set_ylabel(r"$|S(t)|$")
         ax.legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig12_thermal_weights")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig12_thermal_weights.pdf", webp=ASSETS_DIR / "repro_1702_fig12_thermal_weights.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -702,7 +685,7 @@ def make_figs_13_to_16_toeplitz(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_xlabel(r"$T / T_F$")
         ax.set_ylabel(r"$\gamma / \epsilon_F$")
         ax.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.0)
-        _save_pdf_and_webp(fig, "repro_1702_fig13_high_t_comparison")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig13_high_t_comparison.pdf", webp=ASSETS_DIR / "repro_1702_fig13_high_t_comparison.webp", close=True)
     write_rows(OUT_DIR / "fig13_high_t_decoherence.csv", rows_13)
 
     # Fig. 14 (C0BranchChoiceIm): inv_a = -0.5, r* = 0.8, T = 0.114
@@ -734,7 +717,7 @@ def make_figs_13_to_16_toeplitz(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_xlabel(r"$E / \epsilon_F$")
         ax.set_ylabel(r"$\mathrm{Im}(\ln \sigma(E))$")
         ax.legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig14_toeplitz_branch")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig14_toeplitz_branch.pdf", webp=ASSETS_DIR / "repro_1702_fig14_toeplitz_branch.webp", close=True)
 
     # Fig. 15 (Fig11Two2): Leading + subleading Toeplitz vs FDA squares at T = 0.1, r* = 0.8
     ia_dense = np.linspace(-4.0, 4.0, 161)
@@ -771,7 +754,7 @@ def make_figs_13_to_16_toeplitz(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_ylabel(r"$\gamma / \epsilon_F$")
         ax.set_title(r"$T/T_F = 0.1,\; k_F r^* = 0.8$", fontsize=9.8)
         ax.legend(loc="center right", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig15_leading_subleading")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig15_leading_subleading.pdf", webp=ASSETS_DIR / "repro_1702_fig15_leading_subleading.webp", close=True)
 
     # Fig. 16 (UniversalRelation): (sqrt(gamma_L) + sqrt(gamma_SL)) / sqrt(eps_F) vs T/T_F
     t_univ = np.linspace(0.002, 0.51, 80)
@@ -790,7 +773,7 @@ def make_figs_13_to_16_toeplitz(grid: hfda.HeavyFermiPolaronGrid) -> None:
         # Corrected y-axis dimension (/sqrt(eps_F); published figure prints /eps_F, tracked in #147)
         ax.set_ylabel(r"$(\sqrt{\gamma_L} + \sqrt{\gamma_{SL}}) / \sqrt{\epsilon_F}$")
         ax.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.4)
-        _save_pdf_and_webp(fig, "repro_1702_fig16_universal_scaling")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig16_universal_scaling.pdf", webp=ASSETS_DIR / "repro_1702_fig16_universal_scaling.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -866,7 +849,7 @@ def make_fig17_exp_comparison(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax_in.set_yticks([0, 1])
         ax_in.tick_params(labelsize=7.5)
 
-        _save_pdf_and_webp(fig, "repro_1702_fig17_exp_comparison")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig17_exp_comparison.pdf", webp=ASSETS_DIR / "repro_1702_fig17_exp_comparison.webp", close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -908,7 +891,7 @@ def make_fig18_mixed_rf(grid: hfda.HeavyFermiPolaronGrid) -> None:
             if idx == 0:
                 ax.legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.0)
         axes[-1].set_xlabel(r"$\omega / \epsilon_F$")
-        _save_pdf_and_webp(fig, "repro_1702_fig18_mixed_rf")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig18_mixed_rf.pdf", webp=ASSETS_DIR / "repro_1702_fig18_mixed_rf.webp", close=True)
 
 
 def make_fig19_high_freq_tail() -> None:
@@ -967,7 +950,7 @@ def make_fig19_high_freq_tail() -> None:
         ax_in.set_xticks([-1, 0, 1, 2])
         ax_in.set_yticks([0, 10])
         ax_in.tick_params(labelsize=7.5)
-        _save_pdf_and_webp(fig, "repro_1702_fig19_high_freq_tail")
+        plotting.savefig(fig, OUT_DIR / "repro_1702_fig19_high_freq_tail.pdf", webp=ASSETS_DIR / "repro_1702_fig19_high_freq_tail.webp", close=True)
 
 
 def main() -> None:

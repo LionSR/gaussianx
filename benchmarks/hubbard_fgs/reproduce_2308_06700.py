@@ -29,7 +29,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import time
 from pathlib import Path
@@ -38,7 +37,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
@@ -134,19 +132,6 @@ KOHL_2016_EXP = np.array([
     [8.200, 0.0345],
     [12.000, 0.0083],
 ])
-
-
-def _save_fig(fig: plt.Figure, name: str, dpi: int = 220) -> None:
-    """Save timestamp-free PDF via `ng.plotting.savepdf` and crisp WebP for the docs site."""
-    PDF_DIR.mkdir(parents=True, exist_ok=True)
-    WEB_DIR.mkdir(parents=True, exist_ok=True)
-    plotting.savepdf(fig, PDF_DIR / f"{name}.pdf")
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
-    buf.seek(0)
-    im = Image.open(buf).convert("RGB")
-    im.save(WEB_DIR / f"{name}.webp", "WEBP", quality=92, method=6)
-    plt.close(fig)
 
 
 def _folded_ring_order(L: int) -> tuple[int, ...]:
@@ -633,7 +618,7 @@ def plot_fig1(s1: dict[str, np.ndarray]) -> None:
             sp.set_visible(True)
             sp.set_linewidth(0.6)
 
-        _save_fig(fig, "repro_2308_fig1")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig1.pdf", webp=WEB_DIR / "repro_2308_fig1.webp", close=True)
 
 
 def plot_fig2(s2: dict[str, np.ndarray]) -> None:
@@ -680,7 +665,7 @@ def plot_fig2(s2: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$|\Delta E / E_{\mathrm{exact}}|$")
                 ax.legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
 
-        _save_fig(fig, "repro_2308_fig2")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig2.pdf", webp=WEB_DIR / "repro_2308_fig2.webp", close=True)
 
 
 def plot_fig3(s2: dict[str, np.ndarray]) -> None:
@@ -730,7 +715,7 @@ def plot_fig3(s2: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$d$")
             ax.legend(loc="lower left", frameon=False, fontsize=7.6)
 
-        _save_fig(fig, "repro_2308_fig3")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig3.pdf", webp=WEB_DIR / "repro_2308_fig3.webp", close=True)
 
 
 def plot_fig4(s3: dict[str, np.ndarray]) -> None:
@@ -776,7 +761,7 @@ def plot_fig4(s3: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$|\Delta E / E_{\mathrm{QMC}}|$")
                 ax.legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
 
-        _save_fig(fig, "repro_2308_fig4")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig4.pdf", webp=WEB_DIR / "repro_2308_fig4.webp", close=True)
 
 
 def plot_fig5(s3: dict[str, np.ndarray]) -> None:
@@ -846,7 +831,7 @@ def plot_fig5(s3: dict[str, np.ndarray]) -> None:
         # Visual break marker between -inf and -12
         ax_c.text(-13.0, -0.01, "//", ha="center", va="center", fontsize=8.5, color="#333333")
 
-        _save_fig(fig, "repro_2308_fig5")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig5.pdf", webp=WEB_DIR / "repro_2308_fig5.webp", close=True)
 
 
 def plot_fig6(s4: dict[str, np.ndarray]) -> None:
@@ -948,7 +933,7 @@ def plot_fig6(s4: dict[str, np.ndarray]) -> None:
         ax.text(0.05, 0.87, "(d)", transform=ax.transAxes, fontsize=9.5)
         ax.legend(loc="upper right", frameon=False, fontsize=7.2)
 
-        _save_fig(fig, "repro_2308_fig6")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig6.pdf", webp=WEB_DIR / "repro_2308_fig6.webp", close=True)
 
 
 def main() -> None:
