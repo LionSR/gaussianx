@@ -16,6 +16,7 @@ Covers:
   8. 87Rb(87s) radial Rydberg bath bound states vs `1905.09615` App. Fig. 1.
 """
 
+import math
 import subprocess
 import sys
 
@@ -420,3 +421,91 @@ def test_ground_state_imaginary_time_vs_fock_ed():
             # For positive eps and subcritical |g| < eps, the vacuum (E = s * hz / 2) is exact in s = -1!
             if s_val < 0:
                 np.testing.assert_allclose(E_var, E_ed, rtol=1e-10, atol=1e-10)
+
+
+def test_boson_kondo_tabulated_potential_warm_start_and_continuation():
+    """Verify tabulated Rydberg interpolation, warm-start `ftol`, and two-chunk Ramsey continuation."""
+    from scipy.interpolate import PchipInterpolator
+
+    with jax.enable_x64():
+        # 1. interpolate_rydberg_potential (pchip & linear, jit & vmap); unsorted tables are sorted
+        r_tab = jnp.linspace(0.2, 5.0, 41, dtype=jnp.float64)[::-1]
+        V_T_tab = -2.0 * jnp.exp(-r_tab**2)
+        V_S_tab = 0.5 * jnp.exp(-0.5 * r_tab**2)
+        r_q = jnp.array([0.1, 0.2, 1.35, 3.2, 5.0, 6.0], dtype=jnp.float64)
+        inside = np.array([False, True, True, True, True, False])
+
+        lin = jax.jit(lambda x: bk.interpolate_rydberg_potential(x, r_tab, V_T_tab, method="linear"))(r_q)
+        pch = jax.jit(lambda x: bk.interpolate_rydberg_potential(x, r_tab, V_T_tab, V_S_tab, fill_value=7.0))(r_q)
+        np.testing.assert_array_equal(np.asarray(pch["V_T"])[~inside], 7.0)
+        np.testing.assert_array_equal(np.asarray(lin["V_T"])[~inside], 0.0)
+        np.testing.assert_array_equal(lin["g_r"], 0.0)
+        np.testing.assert_allclose(
+            np.asarray(lin["V_T"])[inside], np.interp(r_q[inside], r_tab[::-1], V_T_tab[::-1]), rtol=1e-14
+        )
+        for key, tab in (("V_T", V_T_tab), ("V_S", V_S_tab)):
+            ref = PchipInterpolator(np.asarray(r_tab[::-1]), np.asarray(tab[::-1]))(np.asarray(r_q[inside]))
+            np.testing.assert_allclose(np.asarray(pch[key])[inside], ref, rtol=1e-13, atol=1e-15)
+        np.testing.assert_allclose(pch["V_T"][2], -2.0 * math.exp(-(1.35**2)), atol=1e-4)
+        np.testing.assert_allclose(pch["V_0"], 0.25 * (3.0 * pch["V_T"] + pch["V_S"]), rtol=1e-14)
+        np.testing.assert_allclose(pch["g_r"], pch["V_T"] - pch["V_S"], rtol=1e-14)
+        v_vm = jax.vmap(lambda ri: bk.interpolate_rydberg_potential(ri, r_tab, V_T_tab, V_S_tab, fill_value=7.0)["V_T"])(r_q)
+        np.testing.assert_allclose(v_vm, pch["V_T"], rtol=1e-14, atol=1e-14)
+
+        # 2. build_rydberg_bath round-trip: tabulating the pseudopotentials on the bath mesh reproduces the bath
+        bath_ref = bk.build_rydberg_bath(n_modes=6, n_grid=200)
+        for method in ("pchip", "linear"):
+            bath_tab = bk.build_rydberg_bath(
+                n_modes=6,
+                n_grid=200,
+                tabulated_potential=(bath_ref.r_grid, bath_ref.V_T, bath_ref.V_S),
+                interp_method=method,
+            )
+            for name in ("eps", "g_mn", "V_0", "g_r"):
+                ref = np.asarray(getattr(bath_ref, name))
+                np.testing.assert_allclose(getattr(bath_tab, name), ref, rtol=1e-9, atol=1e-9 * np.abs(ref).max())
+            np.testing.assert_allclose(np.abs(bath_tab.c_n), np.abs(bath_ref.c_n), rtol=1e-8, atol=1e-10)
+
+        # 3. Warm-start continuation + ftol in solve_ground_state
+        eps = jnp.array([1.2, 1.5, 1.2, 1.5])
+        g = -4.0 * jnp.array([[1.0, 0.25], [0.25, 0.7]])  # supercritical: displaced, hz-dependent ground state
+        ham = lambda hz: bk.BosonicKondoHamiltonian(  # noqa: E731
+            eps=eps, gx=g, gy=g, gz=g, hz=jnp.asarray(hz), lam=jnp.asarray(0.0), sector_sign=1.0
+        )
+        seed = BosonGaussian.coherent(jnp.array([0.2, -0.15, 0.1, 0.05]))
+        solve = lambda hz, st, **kw: bk.solve_ground_state(ham(hz), st, dt=0.05, tol=1e-10, max_steps=20000, **kw)  # noqa: E731
+        sol1 = solve(0.35, seed)
+        assert float(jnp.max(jnp.abs(sol1.state.Delta_R))) > 0.5
+        sol2_cold, sol2_warm = solve(0.38, seed), solve(0.38, sol1.state)
+        E2 = float(ham(0.38).energy(sol2_cold.state))
+        np.testing.assert_allclose(ham(0.38).energy(sol2_warm.state), E2, rtol=1e-10, atol=1e-10)
+        assert 0 < sol2_warm.steps < sol2_cold.steps
+        # ftol stops earlier than the residual criterion, at a correspondingly looser energy
+        sol2_loose, sol2_tight = solve(0.38, sol1.state, ftol=1e-9), solve(0.38, sol1.state, ftol=1e-13)
+        assert 0 < sol2_loose.steps < sol2_tight.steps < sol2_warm.steps
+        err_loose, err_tight = (float(ham(0.38).energy(s.state)) - E2 for s in (sol2_loose, sol2_tight))
+        assert 1e-9 < err_loose < 1e-6 and -1e-12 < err_tight < 1e-9
+
+        # 4. Two-chunk Ramsey continuation: restart from `final_ket` with the original ket as reference
+        H = bk.BosonicKondoHamiltonian(
+            eps=jnp.array([-1.2, 0.7, -1.2, 0.7]),
+            gx=jnp.array([[-0.9, 0.25], [0.25, -0.4]]),
+            gy=jnp.array([[-0.9, 0.25], [0.25, -0.4]]),
+            gz=jnp.array([[-0.9, 0.25], [0.25, -0.4]]),
+            hz=jnp.asarray(0.3),
+            lam=jnp.asarray(2.5),
+            sector_sign=1.0,
+        )
+        ket0 = BosonKet(BosonGaussian.coherent(jnp.array([0.0, 0.0, 0.65, -0.35])), jnp.asarray(0.0))
+        dt, n_half = 0.002, 40
+        full = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=2 * n_half, stride=4)
+        part1 = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=n_half, stride=4)
+        part2 = bk.evolve_bosonic_kondo(H, part1.final_ket, dt=dt, n_steps=n_half, stride=4, ref_ket=ket0)
+        half = n_half // 4
+        assert abs(complex(full.S[half]) - 1.0) > 1e-3
+        for name in ("S", "mz", "E", "N_up"):
+            np.testing.assert_allclose(getattr(part2, name), getattr(full, name)[half:], rtol=1e-11, atol=1e-11)
+        # Without `ref_ket` the overlap reference silently restarts at the chunk boundary
+        np.testing.assert_allclose(
+            bk.evolve_bosonic_kondo(H, part1.final_ket, dt=dt, n_steps=n_half, stride=4).S[0], 1.0, atol=1e-13
+        )

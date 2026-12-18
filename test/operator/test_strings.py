@@ -1,5 +1,6 @@
 """Jordan–Wigner strings in paired Gaussians, checked against spin matrices."""
 
+import math
 from functools import reduce
 
 import jax
@@ -218,3 +219,166 @@ def test_pairing_fixed_number_fast_path():
     assert_allclose(jit_pair(G_paired), strings.pairing(G_paired), atol=1e-14)
     G_mix_batch = jnp.stack([G_paired, G_paired.conj()])
     assert_allclose(jit_pair(G_mix_batch), strings.pairing(G_mix_batch), atol=1e-14)
+
+
+def _random_fermion_cov(rng: np.random.Generator, N: int, *, complex_val: bool = True, paired: bool = True) -> jnp.ndarray:
+    r"""Build a valid Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$, $C = (c, c^\dagger)$, of shape (2N, 2N)."""
+    if paired:
+        # Random Hermitian BdG Hamiltonian -> mixed thermal covariance at beta = 1.1
+        A = rng.normal(size=(N, N)) + (1j * rng.normal(size=(N, N)) if complex_val else 0.0)
+        h = 0.5 * (A + A.conj().T)
+        B = rng.normal(size=(N, N)) + (1j * rng.normal(size=(N, N)) if complex_val else 0.0)
+        delta = 0.4 * (B - B.T)
+        H_bdg = np.block([[h, delta], [delta.conj().T, -h.T]])
+        return fermions.thermal_covariance(jnp.asarray(1.1 * H_bdg))
+    # Number-conserving half-filled translation-invariant ring with n_l = 1/2 on every site
+    k = 2.0 * np.pi * np.arange(N) / N
+    occ_k = np.zeros(N, dtype=np.float64)
+    occ_k[np.argsort(-np.cos(k), kind="stable")[: N // 2]] = 1.0
+    F = np.exp(1j * np.outer(np.arange(N), k)) / math.sqrt(N)
+    rho = (F.conj() * occ_k[None, :]) @ F.T  # rho_ij = <c_i^dag c_j>
+    zero = np.zeros((N, N), dtype=np.complex128)
+    return jnp.asarray(np.block([[np.eye(N) - rho.T, zero], [zero, rho]]))
+
+
+def test_nested_jw_strings_schur_vs_exact_all_regimes():
+    """Verify Schur-complement `nested_jw_strings` & `all_interval_zz_correlations` across all pivot regimes."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(2025)
+
+        # Regime A: Generic complex mixed paired state (rank-2 fast path)
+        N = 8
+        Gf_gen = _random_fermion_cov(rng, N, complex_val=True, paired=True)
+        out = jax.jit(lambda g: strings.nested_jw_strings(g, include_pairing=True, include_zz=True))(Gf_gen)
+        P_ref = strings.parity(Gf_gen)
+        H_ref = strings.hopping(Gf_gen)
+        Pair_ref = strings.pairing(Gf_gen)
+        np.testing.assert_allclose(out["parity"], P_ref, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out["hopping"], H_ref, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out["pairing"], Pair_ref, rtol=1e-12, atol=1e-12)
+
+        # Regime B: Half-filled translation-invariant chain where Gamma_{m, l, N+l} == 0 on EVERY site (rank-4 path!)
+        N_hf = 10
+        Gf_hf = _random_fermion_cov(rng, N_hf, complex_val=True, paired=False)
+        Gm_hf = fermions.majorana_covariance(Gf_hf)
+        np.testing.assert_allclose(np.diag(np.asarray(Gm_hf)[:N_hf, N_hf:]), 0.0, atol=1e-14)
+        out_hf = jax.jit(lambda g: strings.nested_jw_strings(g, include_pairing=True, include_zz=True))(Gf_hf)
+        np.testing.assert_allclose(out_hf["parity"], strings.parity(Gf_hf), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out_hf["hopping"], strings.hopping(Gf_hf), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out_hf["pairing"], strings.pairing(Gf_hf), rtol=1e-12, atol=1e-12)
+
+        # Regime C: Singular disconnected state (decoupled Bell dimers where 4x4 block can be singular -> fallback!)
+        N_s = 8
+        Gm_sing = np.zeros((2 * N_s, 2 * N_s), dtype=np.float64)
+        # Pair site 0 with site 3 (skipping 1,2), site 1 with site 2, site 4..7 empty/full
+        # Build valid skew-symmetric orthogonal Majorana covariance via permutation of dimers
+        pairs = [(0, 3), (1, 2), (4, 5), (6, 7)]
+        for a_i, b_i in pairs:
+            Gm_sing[a_i, b_i] = 1.0
+            Gm_sing[b_i, a_i] = -1.0
+            Gm_sing[N_s + a_i, N_s + b_i] = 1.0
+            Gm_sing[N_s + b_i, N_s + a_i] = -1.0
+        Gf_sing = fermions.nambu_covariance(jnp.asarray(Gm_sing))
+        np.testing.assert_allclose(fermions.majorana_covariance(Gf_sing), Gm_sing, atol=1e-13)
+        out_sing = strings.nested_jw_strings(Gf_sing, include_pairing=True, include_zz=True)
+        np.testing.assert_allclose(out_sing["parity"], strings.parity(Gf_sing), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out_sing["hopping"], strings.hopping(Gf_sing), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out_sing["pairing"], strings.pairing(Gf_sing), rtol=1e-12, atol=1e-12)
+
+        # Regime D: Batched (3, 2N, 2N) input under jax.jit
+        Gf_batch = jnp.stack(
+            [
+                _random_fermion_cov(rng, N, complex_val=True, paired=True),
+                _random_fermion_cov(rng, N, complex_val=True, paired=False),
+                Gf_sing,
+            ],
+            axis=0,
+        )
+        out_b = jax.jit(lambda g: strings.nested_jw_strings(g, include_pairing=True, include_zz=True))(Gf_batch)
+        np.testing.assert_allclose(out_b["hopping"], jax.vmap(strings.hopping)(Gf_batch), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(out_b["parity"], jax.vmap(strings.parity)(Gf_batch), rtol=1e-12, atol=1e-12)
+
+        # Regime E: reverse-mode gradients agree along physical covariances. (Raw-entry gradients
+        # need not: the two evaluations read different triangles of the skew Majorana covariance.)
+        W_test = jnp.asarray(rng.normal(size=(6, 6)), dtype=jnp.float64)
+        theta0 = jnp.asarray(rng.normal(size=(4, 6, 6)), dtype=jnp.float64)
+
+        def thermal(theta):
+            A, B = theta[0] + 1j * theta[1], theta[2] + 1j * theta[3]
+            h, delta = 0.5 * (A + A.conj().T), 0.4 * (B - B.T)
+            return fermions.thermal_covariance(1.1 * jnp.block([[h, delta], [delta.conj().T, -h.T]]))
+
+        refs = {"hopping": strings.hopping, "pairing": strings.pairing, "parity": strings.parity,
+                "zz_string": strings.all_interval_zz_correlations}  # fmt: skip
+        for key, ref in refs.items():
+            g_fast = jax.grad(
+                lambda t: jnp.real(jnp.sum(W_test * strings.nested_jw_strings(thermal(t), include_zz=True)[key]))
+            )(theta0)
+            g_ref = jax.grad(lambda t: jnp.real(jnp.sum(W_test * ref(thermal(t)))))(theta0)
+            assert float(jnp.max(jnp.abs(g_ref))) > 1e-3
+            np.testing.assert_allclose(g_fast, g_ref, rtol=1e-10, atol=1e-11)
+
+        # Closed-interval Z strings: Schur sweep == Pfaffian table in every regime
+        for Gf in (Gf_gen, Gf_hf, Gf_sing):
+            np.testing.assert_allclose(
+                strings.nested_jw_strings(Gf, include_zz=True)["zz_string"],
+                strings.all_interval_zz_correlations(Gf),
+                rtol=1e-12,
+                atol=1e-12,
+            )
+        np.testing.assert_allclose(
+            out_b["zz_string"], strings.all_interval_zz_correlations(Gf_batch), rtol=1e-12, atol=1e-12
+        )
+
+
+def test_jw_string_tables_match_exact_spin_chain():
+    """Verify every string table against a dense 2^N thermal state of the Jordan-Wigner spin chain."""
+    from scipy.linalg import expm
+
+    with jax.enable_x64():
+        rng = np.random.default_rng(404)
+        N = 4
+        A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        B = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        h, delta = 0.5 * (A + A.conj().T), 0.4 * (B - B.T)
+        Omega = 0.9 * np.block([[h, delta], [delta.conj().T, -h.T]])
+        Gf = fermions.thermal_covariance(jnp.asarray(Omega))
+
+        # sigma^z = 2 n - 1 and sigma^+_l = exp(i pi sum_{k<l} n_k) c_l^dag
+        sz, sp, eye2 = np.diag([1.0, -1.0]), np.array([[0.0, 1.0], [0.0, 0.0]]), np.eye(2)
+
+        def site(op, l):
+            out = np.eye(1)
+            for k in range(N):
+                out = np.kron(out, op if k == l else eye2)
+            return out
+
+        Z = [site(sz, l) for l in range(N)]
+        Sp = [site(sp, l) for l in range(N)]
+        chain = lambda ops: np.linalg.multi_dot([np.eye(2**N), np.eye(2**N), *ops])  # noqa: E731
+        cdag = [chain([-Z[k] for k in range(l)]) @ Sp[l] for l in range(N)]
+        C = [c.conj().T for c in cdag] + cdag
+        H = 0.5 * sum(Omega[a, b] * C[a].conj().T @ C[b] for a in range(2 * N) for b in range(2 * N))
+        rho = expm(-H)
+        rho /= np.trace(rho)
+        avg = lambda op: np.trace(rho @ op)  # noqa: E731
+        np.testing.assert_allclose(
+            Gf, [[avg(C[a] @ C[b].conj().T) for b in range(2 * N)] for a in range(2 * N)], atol=1e-12
+        )
+
+        hop, pair, par, zz = (np.zeros((N, N), dtype=np.complex128) for _ in range(4))
+        for i in range(N):
+            for j in range(N):
+                lo, hi = min(i, j), max(i, j)
+                hop[i, j] = avg(Sp[i] @ Sp[j].T)
+                pair[i, j] = 0.0 if i == j else avg(Sp[i].T @ Sp[j].T)
+                par[i, j] = avg(chain([-Z[l] for l in range(lo + 1, hi)]))
+                zz[i, j] = avg(chain(Z[lo : hi + 1]))
+
+        out = strings.nested_jw_strings(Gf, include_pairing=True, include_zz=True)
+        exact = {"hopping": hop, "pairing": pair, "parity": par, "zz_string": zz}
+        tables = {"hopping": strings.hopping, "pairing": strings.pairing, "parity": strings.parity,
+                  "zz_string": strings.all_interval_zz_correlations}  # fmt: skip
+        for key, ref in exact.items():
+            np.testing.assert_allclose(tables[key](Gf), ref, rtol=1e-11, atol=1e-11)
+            np.testing.assert_allclose(out[key], ref, rtol=1e-11, atol=1e-11)

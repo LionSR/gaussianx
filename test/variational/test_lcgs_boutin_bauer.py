@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import math
 from functools import partial
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import fock
 from gaussianx.minimizers import (
+    BoutinBauer,
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
+    perturb_sites,
+    spin_flip_pair,
 )
 from gaussianx.observable.entanglement import (
     gaussian_sum_renyi2_entropy,
@@ -921,6 +926,131 @@ def test_gaussian_sum_renyi2_profile_compiled_scan():
         prof_sp = jax.jit(gaussian_sum_renyi2_profile)(gsum_sp)
         ref_sp = jnp.array([gaussian_sum_renyi2_entropy(gsum_sp, range(k)) for k in range(1, N_sp)])
         assert_allclose(prof_sp, ref_sp, atol=1e-13)
+
+
+def test_lcgs_perturb_sites_and_spin_flip_pair():
+    """Verify `perturb_sites` exact locality/orthonormality and `spin_flip_pair` escaping RHF saddle."""
+    with jax.enable_x64():
+        L, K = 8, 4
+        rng = np.random.default_rng(55)
+        Ud = jnp.asarray(np.linalg.qr(rng.normal(size=(L, K)))[0], dtype=jnp.float64)
+        Uu = jnp.asarray(np.linalg.qr(rng.normal(size=(L, K)))[0], dtype=jnp.float64)
+        st_spin = SpinSlater(down=Ud, up=Uu)
+        st_slater = SlaterKet(orbitals=Ud)
+        sites = [0, 1, 2, 3]
+        outside, inside = np.arange(4, 8), np.arange(4)
+        key = jax.random.PRNGKey(123)
+
+        # 1. perturb_sites on SpinSlater under jit (spin="both", "down", "up", "same")
+        p_both = jax.jit(lambda s, k: perturb_sites(s, sites, k, scale=0.4, spin="both"))(st_spin, key)
+        np.testing.assert_array_equal(p_both.down[outside], Ud[outside])
+        np.testing.assert_array_equal(p_both.up[outside], Uu[outside])
+        np.testing.assert_allclose(p_both.down.T @ p_both.down, np.eye(K), atol=1e-14)
+        np.testing.assert_allclose(p_both.up.T @ p_both.up, np.eye(K), atol=1e-14)
+        assert float(jnp.linalg.norm(p_both.down[inside] - Ud[inside])) > 1e-2
+
+        p_down = perturb_sites(st_spin, slice(0, 4), key, scale=0.4, spin="down")
+        np.testing.assert_array_equal(p_down.up, Uu)
+        np.testing.assert_array_equal(p_down.down[outside], Ud[outside])
+
+        p_up = perturb_sites(st_spin, sites, key, scale=0.4, spin="up")
+        np.testing.assert_array_equal(p_up.down, Ud)
+        np.testing.assert_array_equal(p_up.up[outside], Uu[outside])
+
+        # spin="same" applies identical rotation to down and up
+        st_eq = SpinSlater(down=Ud, up=Ud)
+        p_same = perturb_sites(st_eq, sites, key, scale=0.4, spin="same")
+        np.testing.assert_allclose(p_same.down, p_same.up, rtol=1e-14, atol=1e-14)
+
+        # Complex SlaterKet + GaussianSum batching
+        Uc = jnp.asarray(np.linalg.qr(rng.normal(size=(L, K)) + 1j * rng.normal(size=(L, K)))[0], dtype=jnp.complex128)
+        p_sl = perturb_sites(SlaterKet(orbitals=Uc), sites, key, scale=0.3)
+        np.testing.assert_array_equal(p_sl.orbitals[outside], Uc[outside])
+        np.testing.assert_allclose(p_sl.orbitals.conj().T @ p_sl.orbitals, np.eye(K), atol=1e-14)
+        assert float(jnp.linalg.norm(p_sl.orbitals[inside] - Uc[inside])) > 1e-2
+
+        # Real SlaterKet: the row rotation is orthogonal with a generator of Frobenius norm `scale`
+        p_real = perturb_sites(st_slater, sites, key, scale=0.3)
+        assert isinstance(p_real, SlaterKet)
+        np.testing.assert_array_equal(p_real.orbitals[outside], Ud[outside])
+        Q, *_ = np.linalg.lstsq(np.asarray(Ud[inside]).T, np.asarray(p_real.orbitals[inside]).T, rcond=None)
+        Q = Q.T
+        np.testing.assert_allclose(Q.T @ Q, np.eye(len(sites)), atol=1e-13)
+        A_gen = 2.0 * np.linalg.solve(Q + np.eye(len(sites)), Q - np.eye(len(sites)))
+        np.testing.assert_allclose(A_gen, -A_gen.T, atol=1e-13)
+        np.testing.assert_allclose(np.linalg.norm(A_gen), 0.3, rtol=1e-12)
+
+        # Batched branches of a GaussianSum receive independent rotations; invalid selections raise
+        gs_b = perturb_sites(GaussianSum.from_branches(jnp.ones(2), [st_spin, st_spin]), sites, key, scale=0.4)
+        np.testing.assert_array_equal(gs_b.branches.down[:, outside], jnp.stack([Ud, Ud])[:, outside])
+        np.testing.assert_allclose(gs_b.branches.up.mT @ gs_b.branches.up, np.broadcast_to(np.eye(K), (2, K, K)), atol=1e-14)
+        assert float(jnp.linalg.norm(gs_b.branches.down[0] - gs_b.branches.down[1])) > 1e-2
+        for bad in ([0, 0, 1], [], [L]):
+            with pytest.raises((ValueError, IndexError)):
+                perturb_sites(st_spin, bad, key)
+
+        # 2. spin_flip_pair construction & expansion
+        gs2 = spin_flip_pair(st_spin)
+        assert gs2.n_branches == 2
+        np.testing.assert_array_equal(gs2.branch(0).down, Ud)
+        np.testing.assert_array_equal(gs2.branch(0).up, Uu)
+        np.testing.assert_array_equal(gs2.branch(1).down, Uu)
+        np.testing.assert_array_equal(gs2.branch(1).up, Ud)
+
+        gs4 = spin_flip_pair(gs2)
+        np.testing.assert_array_equal(gs4.branches.down, jnp.stack([Ud, Uu, Uu, Ud]))
+        np.testing.assert_array_equal(gs4.branches.up, jnp.stack([Uu, Ud, Ud, Uu]))
+        with pytest.raises(ValueError, match="key"):
+            spin_flip_pair(st_spin, target_branches=4)
+
+        gs6 = spin_flip_pair(st_spin, target_branches=6, sites=sites, key=key, scale=0.35)
+        assert gs6.n_branches == 6
+        # Branch pairs (0,1), (2,3), (4,5) are exact spin-flip partners and preserve rows outside `sites`
+        for p_idx in range(3):
+            ba, bb_s = gs6.branch(2 * p_idx), gs6.branch(2 * p_idx + 1)
+            np.testing.assert_array_equal(ba.down, bb_s.up)
+            np.testing.assert_array_equal(ba.up, bb_s.down)
+            np.testing.assert_array_equal(ba.down[outside], Ud[outside])
+            np.testing.assert_allclose(ba.down.T @ ba.down, np.eye(K), atol=1e-14)
+
+        # 3. Physics check: 6-site SIAM where R=1 RHF is stuck at a saddle point, while spin_flip_pair escapes!
+        L_s, K_s = 6, 3
+        U_imp, t_hop, u_over_gamma = 2.0, 1.0, 6.0
+        t_prime = math.sqrt((U_imp / u_over_gamma) * t_hop)
+        t_mat = np.zeros((L_s, L_s), dtype=np.float64)
+        t_mat[0, 0] = -0.5 * U_imp
+        t_mat[0, 1] = t_mat[1, 0] = -t_prime
+        for r in range(2, L_s):
+            t_mat[r - 1, r] = t_mat[r, r - 1] = -t_hop
+        U_vec = np.zeros((L_s,), dtype=np.float64)
+        U_vec[0] = U_imp
+        H_siam = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
+
+        # R=1 spin-symmetric RHF seed
+        _, V_rhf = np.linalg.eigh(t_mat)
+        U_rhf = jnp.asarray(V_rhf[:, :K_s], dtype=jnp.float64)
+        gs_rhf = GaussianSum.from_branches(jnp.array([1.0]), [SpinSlater(U_rhf, U_rhf)])
+        sol_rhf = minimize_gaussian_sum(H_siam, gs_rhf, strategy="varpro", max_steps=120, tol=1e-9)
+
+        # Broken-symmetry UHF seed paired via spin_flip_pair -> R=2 singlet strictly below RHF!
+        hd, hu = t_mat.copy(), t_mat.copy()
+        hd[0, 0] -= 0.6
+        hu[0, 0] += 0.6
+        uhf_branch = SpinSlater(
+            down=jnp.asarray(np.linalg.eigh(hd)[1][:, :K_s], dtype=jnp.float64),
+            up=jnp.asarray(np.linalg.eigh(hu)[1][:, :K_s], dtype=jnp.float64),
+        )
+        gs_pair = spin_flip_pair(uhf_branch)
+        sol_pair = BoutinBauer(max_steps=150, tol=1e-9, lr=0.25).minimize_state(H_siam, gs_pair)
+        sol_uhf = minimize_gaussian_sum(
+            H_siam, GaussianSum.from_branches(jnp.array([1.0]), [uhf_branch]), max_steps=300, tol=1e-9
+        )
+        # RHF converges to a spin-symmetric stationary point; UHF lowers it; the pair lowers both
+        b_rhf = sol_rhf.x.branch(0)
+        assert float(sol_rhf.gradient) < 1e-6
+        np.testing.assert_allclose(b_rhf.down @ b_rhf.down.T, b_rhf.up @ b_rhf.up.T, atol=1e-10)
+        assert float(sol_uhf.value) < float(sol_rhf.value) - 0.02
+        assert float(sol_pair.objective) < float(sol_uhf.value) - 0.05
 
 
 def test_two_channel_kondo_seed_has_unit_impurity_occupation():

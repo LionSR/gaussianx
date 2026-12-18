@@ -256,3 +256,81 @@ def test_2d_cartesian_energy_grad_and_rotational_symmetry():
     sy = fp.solve_2d_cartesian(Hy, tol=1e-11, max_iter=400)
     assert_allclose(sx.energy, sy.energy, rtol=1e-11, atol=1e-11)
     assert_allclose(sx.residue, sy.residue, rtol=1e-9, atol=1e-9)
+
+
+def test_fermi_polaron_1d_observer_hook():
+    """Verify default `observer=None` and in-scan `observer(X, t)` PyTree sampling with a stride."""
+    with jax.enable_x64():
+        H = fp.FermiPolaron1D.ring(N=3, gamma=-1.5, M=1.0, lam_mult=3.0, Q=0.6)
+        X0 = H.fermi_sea_orbitals(dtype=jnp.complex128)
+        dt, n_steps = 0.05, 9
+
+        res_none = fp.evolve_1d_ramsey(H, X0, dt, n_steps, order=2)
+        assert res_none.observed is None
+
+        def bath_momentum(X, t):
+            return jnp.real(jnp.sum(H.k[:, None] * (jnp.abs(X) ** 2)))
+
+        res_1 = fp.evolve_1d_ramsey(H, X0, dt, n_steps, order=2, observer=bath_momentum)
+        np.testing.assert_allclose(res_1.S, res_none.S, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(res_1.X_final, res_none.X_final, rtol=1e-13, atol=1e-13)
+        assert res_1.observed.shape == (n_steps + 1,)
+
+        # PyTree observer with a stride that does not divide n_steps, for both integrator orders
+        def obs(X, t):
+            return {"t": t, "P_bath": bath_momentum(X, t), "norm": jnp.real(jnp.sum(jnp.abs(X) ** 2))}
+
+        res_3 = fp.evolve_1d_ramsey(H, X0, dt, n_steps, order=2, observer=obs, observer_stride=2)
+        np.testing.assert_allclose(res_3.S, res_none.S, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(res_3.observed["t"], res_none.t[::2][: n_steps // 2 + 1], rtol=1e-14, atol=1e-14)
+        np.testing.assert_allclose(res_3.observed["P_bath"], res_1.observed[::2][: n_steps // 2 + 1], rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(res_3.observed["norm"], float(H.N), rtol=1e-12, atol=1e-12)
+
+        res_4 = fp.evolve_1d_ramsey(H, X0, dt, n_steps, order=4, observer=obs, observer_stride=3)
+        np.testing.assert_allclose(res_4.observed["t"], dt * np.arange(0, n_steps + 1, 3), rtol=1e-13, atol=1e-13)
+        # The last sample coincides with the final frame when the stride divides n_steps
+        np.testing.assert_allclose(res_4.observed["P_bath"][-1], bath_momentum(res_4.X_final, 0.0), rtol=1e-13)
+        assert np.ptp(np.asarray(res_4.observed["P_bath"])) > 1e-3
+
+
+def test_fermi_polaron_2d_radial_rpa_collective_modes():
+    """Verify `rpa_collective_modes_2d_radial` against exact linearized TDHF EOM Jacobian."""
+    with jax.enable_x64():
+        H = fp.FermiPolaron2DRadial.from_scattering(1.0, m_imp=1.5, dp_over_kF=0.5, k_lam_over_kF=3.0, n_lam=2)
+        assert (H.n_p, H.N_F) == (6, 2)
+        sol = fp.solve_2d_radial(H, max_iter=400, tol=1e-12)
+        assert sol.residual < 1e-10
+        rpa = fp.rpa_collective_modes_2d_radial(H, sol, return_sectors=True)
+        w_all = fp.rpa_collective_modes_2d_radial(H, sol.X0, sol.Xr)
+        np.testing.assert_allclose(w_all, rpa["all"], rtol=1e-14, atol=1e-14)
+        assert rpa["even"].size > 0 and rpa["odd"].size > 0
+
+        # Independent, convention-free reference: Hessian of E_0 over Thouless rotations
+        # X_c(Z) = (U_o + U_e Z)(1 - Z^dag Z / 2) of every one of the 2 n_lam + 1 channels,
+        # without assuming the n <-> -n symmetry. With Z = x + i y the quadratic form is
+        # x^T (A + B) x + y^T (A - B) y, so omega^2 = eig(H_xx H_yy) / 4.
+        n_lam, n_p = H.n_lam, H.n_p
+        Xs = [sol.Xr[abs(n) - 1] if n else sol.X0 for n in range(-n_lam, n_lam + 1)]
+        Uos = [jnp.linalg.qr(X)[0] for X in Xs]
+        Ues = [jnp.linalg.svd(jnp.eye(n_p) - U @ U.T)[0][:, : n_p - U.shape[1]] for U in Uos]
+        offs = np.cumsum([0] + [Ue.shape[1] * Uo.shape[1] for Ue, Uo in zip(Ues, Uos)])
+        tot = int(offs[-1])
+
+        def energy(v):
+            Gs = []
+            for c, (Ue, Uo) in enumerate(zip(Ues, Uos)):
+                Z = (v[offs[c] : offs[c + 1]] + 1j * v[tot + offs[c] : tot + offs[c + 1]]).reshape(
+                    Ue.shape[1], Uo.shape[1]
+                )
+                X = (Uo + Ue @ Z) @ (jnp.eye(Uo.shape[1]) - 0.5 * Z.conj().T @ Z)
+                Gs.append(X.conj() @ X.T)
+            return H.energy(jnp.stack(Gs))
+
+        v0 = jnp.zeros((2 * tot,), dtype=jnp.float64)
+        np.testing.assert_allclose(jax.grad(energy)(v0), 0.0, atol=1e-10)
+        hess = np.asarray(jax.hessian(energy)(v0))
+        H_xx, H_yy = hess[:tot, :tot], hess[tot:, tot:]
+        np.testing.assert_allclose(hess[:tot, tot:], 0.0, atol=1e-12)
+        w_ref = np.sort(np.sqrt(np.linalg.eigvals(H_xx @ H_yy).real)) / 2.0
+        np.testing.assert_allclose(w_all, w_ref, rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(np.sort(np.concatenate([rpa["even"], rpa["odd"]])), w_all, rtol=0.0, atol=0.0)
