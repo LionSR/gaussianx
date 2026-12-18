@@ -180,7 +180,7 @@ class SpinSectorSpace:
             phase_up_full = None
 
         def matvec(psi: Array) -> Array:
-            out = diag * psi
+            out = (diag * psi).astype(jnp.result_type(diag, psi, amp_dn_own, amp_up_own))
             if src_dn.shape[0] > 0:
                 contrib_dn = psi[src_dn, :] * amp_dn_own[:, None]
                 if phase_dn_full is not None:

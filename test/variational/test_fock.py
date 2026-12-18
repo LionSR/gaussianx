@@ -1009,3 +1009,67 @@ def test_solvers_krylov_and_noncontiguous_fermionic_partial_trace():
             fock.renyi2_entropy(rho_A, units="nats") / math.log(2.0),
             atol=1e-13,
         )
+
+
+def test_compiled_operators_are_real_exactly_when_their_matrix_elements_are():
+    """Real couplings compile to float64 in every mode and under jit; odd powers of p or S^y stay complex."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(3)
+        J = jnp.asarray(np.triu(rng.normal(size=(4, 4)), 1))
+        spins, modes = fock.SpinFock(4), fock.BosonFock(2, 4)
+        g = jnp.array([0.3, 0.4])
+        raising, lowering = np.array([[0.0, 1.0], [0.0, 0.0]]), np.array([[0.0, 0.0], [1.0, 0.0]])
+        flips = ng.operator.local_spin_word(
+            np.array([[0, 1], [1, 0]]), np.stack([[raising, lowering]] * 2), jnp.array([0.5, 0.5])
+        )
+        real = [
+            (ng.operator.SpinHamiltonian.xxz_exchange(J, J), spins),
+            (flips, spins),
+            (ng.operator.boson_linear_word(g, kind="boson_creation"), modes),
+            (ng.operator.Harmonic(jnp.diag(jnp.arange(1.0, 5.0))), modes),
+        ]
+        odd = [
+            (ng.operator.SpinHamiltonian(jnp.zeros((4, 4, 3, 3)), jnp.ones((4, 3))), spins),
+            (ng.operator.boson_linear_word(1j * g, kind="boson_creation"), modes),
+            (ng.operator.Harmonic(jnp.eye(4), jnp.ones(4)), modes),
+        ]
+        for dtype, cases in ((jnp.float64, real), (jnp.complex128, odd)):
+            for op, space in cases:
+                dense = fock.compile_operator(op, space, mode="dense")
+                matvec = fock.compile_operator(op, space, mode="matvec")
+                assert dense.dtype == matvec.dtype == dense.to_dense().dtype == dtype
+                ket = jnp.asarray(rng.normal(size=(2, space.dim)).T @ np.array([1.0, 1j]))
+                np.testing.assert_allclose(jax.jit(matvec.matvec)(ket), dense(ket), atol=1e-12)
+
+        traced = jax.jit(lambda c: fock.to_dense(ng.operator.boson_linear_word(c * g, kind="boson_creation"), modes))
+        assert traced(1.0).dtype == jnp.float64
+
+
+def test_symmetry_sectors_exhaust_the_spectrum():
+    """Sector spectra add up to the full one, and operators that leave a sector are rejected."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(4)
+        n = 5
+        space = fock.SpinFock(n)
+        J_xy, J_zz = (jnp.asarray(np.triu(rng.normal(size=(n, n)), 1)) for _ in range(2))
+        index = np.arange(space.dim).reshape(space.local_dims)
+        shift = np.moveaxis(index, 0, -1).ravel()
+        total_sz = np.asarray(space.cartan_diag()).sum(axis=1)
+        tfim = ng.operator.SpinHamiltonian.tfim_chain(n, 1.0, 0.7, 0.2)
+        momenta = np.exp(2j * np.pi * np.arange(n) / n)
+        cases = [
+            (ng.operator.SpinHamiltonian.xxz_exchange(J_xy, J_zz), [fock.SpinFock(n, k) for k in range(n + 1)]),
+            (
+                ng.operator.SpinHamiltonian.xxz_exchange(J_xy, J_zz),
+                [fock.SymmetrySector.from_diagonal(space, total_sz, k - n / 2) for k in range(n + 1)],
+            ),
+            (tfim, [fock.SymmetrySector.from_permutation(space, shift, z) for z in momenta]),
+        ]
+        for H, sectors in cases:
+            parts = [fock.eigh(fock.compile_operator(H, sector, mode=mode))[0]
+                     for sector, mode in zip(sectors, ("dense", "matvec") * n)]
+            full = fock.eigh(fock.compile_operator(H, space))[0]
+            np.testing.assert_allclose(np.sort(np.concatenate(parts)), full, atol=1e-12)
+        for sector in (cases[0][1][2], cases[1][1][2]):
+            with pytest.raises(ValueError):
+                fock.compile_operator(tfim, sector)

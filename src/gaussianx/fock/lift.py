@@ -489,7 +489,7 @@ def _lift_fermion_gaussian_ket(state: FermionGaussian, space: FermionFock) -> Ar
         mode="auto",
     )
     _, psi0 = ground_state(H_op)
-    return psi0
+    return psi0.astype(G.dtype)
 
 
 def _lift_fermion_gaussian_rho(state: FermionGaussian, space: FermionFock) -> Array:
@@ -521,7 +521,7 @@ def _lift_fermion_gaussian_rho(state: FermionGaussian, space: FermionFock) -> Ar
     weights = jnp.exp(-(w - w[0]))
     weights = weights / jnp.sum(weights)
     rho = (V * weights[None, :]) @ V.conj().T
-    return 0.5 * (rho + rho.conj().T)
+    return (0.5 * (rho + rho.conj().T)).astype(G.dtype)
 
 
 # ---------------------------------------------------------------------------
@@ -600,11 +600,7 @@ def _cartan_charges_for_space(
             and n_charges == space.n_sites * int(space.local_dim)
         ):
             d = int(space.local_dim)
-            idx = np.arange(space.dim, dtype=np.int64)
-            coords = np.stack(np.unravel_index(idx, (d,) * space.n_sites), axis=-1)
-            return jax.nn.one_hot(jnp.asarray(coords, dtype=jnp.int32), d, dtype=jnp.float64).reshape(
-                space.dim, space.n_sites * d
-            )
+            return jax.nn.one_hot(space.digits, d, dtype=jnp.float64).reshape(space.dim, space.n_sites * d)
         return space.cartan_diag()
     if isinstance(space, ProductSpace):
         f_dims = space.factor_dims
@@ -843,9 +839,9 @@ def apply_transformation(
 
     if isinstance(U, LocalRotation):
         if U.group in ("su2", "sun", "cluster"):
-            if not isinstance(fspace, SpinFock):
+            if not isinstance(fspace, SpinFock) or not fspace.is_full:
                 raise TypeError(
-                    f"LocalRotation(group={U.group!r}) requires SpinFock, got {type(fspace).__name__}."
+                    f"LocalRotation(group={U.group!r}) requires a full SpinFock, got {type(fspace).__name__}."
                 )
             U_loc = (
                 _su2_wigner_matrix(U.su2_matrices(), fspace.spin)
@@ -1286,6 +1282,11 @@ def state_vector(
     else:
         raise TypeError(f"Unsupported state type {type(state).__name__} in state_vector.")
 
+    if psi.shape != (dim,):
+        raise ValueError(
+            f"{type(state).__name__} lifts to {psi.size} amplitudes but the space has dimension {dim}; "
+            "lift to the full space and select the sector."
+        )
     if normalize:
         nrm = jnp.linalg.norm(psi)
         psi = psi / jnp.where(nrm > 0.0, nrm, 1.0)

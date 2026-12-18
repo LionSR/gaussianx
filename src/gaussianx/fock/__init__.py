@@ -1,7 +1,7 @@
 r"""Unified Layer-3 exact Fock-space and exact diagonalization package (`gaussianx.fock`).
 
 Provides canonical `NOTATION.md`-compliant Hilbert spaces (`FermionFock`, `BosonFock`,
-`SpinFock`, `ProductSpace`), dense and matrix-free operator compilation (`compile_operator`,
+`SpinFock`, `ProductSpace`, `SymmetrySector`), dense and matrix-free operator compilation (`compile_operator`,
 `to_dense`, `FockOperator`), exact lifting of every `VariationalState` and `Transformation`
 (`state_vector`, `density_matrix`, `to_fock`, `apply_transformation`), and dense/Krylov
 solvers and entanglement utilities (`eigh`, `ground_state`, `expm_step`, `expm_herm`,
@@ -24,7 +24,7 @@ from .solve import (
     variance,
     vn_entropy,
 )
-from .spaces import BosonFock, FermionFock, FockSpace, ProductSpace, SpinFock
+from .spaces import BosonFock, FermionFock, FockSpace, ProductSpace, SpinFock, SymmetrySector
 
 __all__ = [
     "BosonFock",
@@ -33,6 +33,7 @@ __all__ = [
     "FockSpace",
     "ProductSpace",
     "SpinFock",
+    "SymmetrySector",
     "apply_transformation",
     "compile_operator",
     "density_matrix",

@@ -34,16 +34,63 @@ from .spaces import (
     FockSpace,
     ProductSpace,
     SpinFock,
+    SymmetrySector,
     _apply_local_matrix_on_axis,
     _as_fock_space,
     _kron_list,
     _space_dim,
     _space_sector,
+    _spin_sector_tables,
 )
 
 
 def _is_traced(arr: Any) -> bool:
     return isinstance(arr, jax.core.Tracer)
+
+
+def _is_zero(x: Any) -> bool:
+    """Whether `x` is known at compile time and vanishes.
+
+    A compiled operator is real when its coefficients have real dtypes. Beyond dtypes, only
+    this test is used: a concrete coefficient whose imaginary part is zero, or whose entries
+    for odd powers of $p$ or $S^y$ are all zero, also gives a real operator.
+    """
+    return not _is_traced(x) and not np.any(np.asarray(x))
+
+
+def _nonzero(x: Any) -> np.ndarray:
+    """Boolean mask of the entries of `x` that may be nonzero (all of them when traced)."""
+    return np.ones(x.shape, dtype=bool) if _is_traced(x) else np.asarray(x) != 0
+
+
+def _drop_zero_imag(op: Any) -> Any:
+    """Replace complex coefficients of `op` whose imaginary part is known to vanish by real ones."""
+    if isinstance(op, InFrame):
+        return op
+
+    def real(x):
+        if not isinstance(x, (jax.Array, np.ndarray)) or _is_traced(x) or not np.iscomplexobj(x):
+            return x
+        x_np = np.asarray(x)
+        if not _is_zero(x_np.imag):
+            return x
+        with jax.ensure_compile_time_eval():
+            return jnp.asarray(x_np.real)
+
+    return jax.tree.map(real, op)
+
+
+def _absorb_i(coeff: Array, n_imag: np.ndarray) -> Array:
+    r"""Return $i^{n_{\mathrm{imag}}}$ `coeff`, real when the entries with odd powers are known to vanish.
+
+    $p = i\,(b^\dagger - b)$ and $S^y$ are $i$ times a real matrix. The factors $i$ go into the
+    coefficients, so even powers, such as $p^2$ and $S^y S^y$, keep an operator real.
+    """
+    n_imag = np.broadcast_to(n_imag, coeff.shape)
+    phases = np.array([1.0, 1j, -1.0, -1j])
+    if not _is_traced(coeff) and _is_zero(np.asarray(coeff)[n_imag % 2 == 1]):
+        phases = np.array([1.0, 0.0, -1.0, 0.0])
+    return coeff * phases[n_imag % 4]
 
 
 @lru_cache(maxsize=32)
@@ -79,53 +126,16 @@ def _fermion_full_apply_cd(psi: Array, m: int, n_modes: int) -> Array:
     return jnp.stack((z, sgn[:, None] * x[:, 0, :]), axis=1).reshape(-1)
 
 
-def _boson_apply_b(psi: Array, m: int, space: BosonFock) -> Array:
-    """Apply annihilation $b_m$ on `BosonFock` (per-mode or total-cutoff) in $O(D)$."""
-    if space.total_cutoff:
-        src, dst, val = space.raise_tables[m]
-        out = jnp.zeros_like(psi)
-        if src.shape[0] == 0:
-            return out
-        return out.at[src].add(val.astype(psi.dtype) * psi[dst])
-    d = space.cutoff
-    n = space.n_modes
-    x = psi.reshape(d**m, d, d ** (n - 1 - m))
-    sq = jnp.sqrt(jnp.arange(1, d, dtype=jnp.float64)).astype(psi.dtype)
-    z = jnp.zeros((x.shape[0], 1, x.shape[2]), dtype=psi.dtype)
-    y = jnp.concatenate((x[:, 1:, :] * sq[None, :, None], z), axis=1)
-    return y.reshape(-1)
-
-
-def _boson_apply_bd(psi: Array, m: int, space: BosonFock) -> Array:
-    r"""Apply creation $b_m^\dagger$ on `BosonFock` (per-mode or total-cutoff) in $O(D)$."""
-    if space.total_cutoff:
-        src, dst, val = space.raise_tables[m]
-        out = jnp.zeros_like(psi)
-        if src.shape[0] == 0:
-            return out
-        return out.at[dst].add(val.astype(psi.dtype) * psi[src])
-    d = space.cutoff
-    n = space.n_modes
-    x = psi.reshape(d**m, d, d ** (n - 1 - m))
-    sq = jnp.sqrt(jnp.arange(1, d, dtype=jnp.float64)).astype(psi.dtype)
-    z = jnp.zeros((x.shape[0], 1, x.shape[2]), dtype=psi.dtype)
-    y = jnp.concatenate((z, x[:, :-1, :] * sq[None, :, None]), axis=1)
-    return y.reshape(-1)
-
-
 def _boson_apply_x(psi: Array, m: int, space: BosonFock) -> Array:
-    return _boson_apply_b(psi, m, space) + _boson_apply_bd(psi, m, space)
+    return space.apply_b(psi, m) + space.apply_bd(psi, m)
 
 
-def _boson_apply_p(psi: Array, m: int, space: BosonFock) -> Array:
-    return 1j * (_boson_apply_bd(psi, m, space) - _boson_apply_b(psi, m, space))
-
-
-def _boson_apply_R(psi: Array, idx: int, space: BosonFock) -> Array:
-    r"""Apply quadrature $R_{\mathrm{idx}}$ in blocked $(x_0\dots x_{M-1}, p_0\dots p_{M-1})$ order."""
+def _boson_apply_Q(psi: Array, idx: int, space: BosonFock) -> Array:
+    r"""Apply entry `idx` of the real matrices $(x_0, \dots, x_{M-1}, -i p_0, \dots, -i p_{M-1})$."""
     if idx < space.n_modes:
         return _boson_apply_x(psi, idx, space)
-    return _boson_apply_p(psi, idx - space.n_modes, space)
+    m = idx - space.n_modes
+    return space.apply_bd(psi, m) - space.apply_b(psi, m)  # -i p_m
 
 
 def _materialize_dense(matvec: Callable[[Array], Array], dim: int, dtype: Any) -> Array:
@@ -305,6 +315,89 @@ def _resolve_spin_local_twist(
     raise ValueError(f"Incompatible spin twist shape {tw.shape} for N={n}, d={d}.")
 
 
+def _spin_sector_matvec(sites: np.ndarray, mats: Array, space: SpinFock) -> Callable[[Array], Array]:
+    r"""Apply $\sum_b T_b$ on a fixed-`n_up` sector, with `mats[b]` a $2^k \times 2^k$ matrix on `sites[b]`.
+
+    The rows of `sites` hold $k$ distinct sites, the first one being the most significant.
+    An element between local states $c$ and $c \oplus x$ contributes
+    $T_{c,\, c \oplus x}\, \psi(s \oplus x)$ to state $s$, so each flip mask $x$ costs one gather.
+    """
+    k = sites.shape[1]
+    c = np.arange(1 << k)
+    down = np.bitwise_count(c)
+    if not _is_traced(mats) and np.abs(np.asarray(mats)[:, down[:, None] != down[None, :]]).max(initial=0.0) > 1e-12:
+        raise ValueError("The operator changes the number of up spins; use the full SpinFock(n_sites).")
+    states_np, offset_np, rank_lo_np, n_lo = _spin_sector_tables(space.n_sites, int(space.n_up))
+    itype = states_np.dtype
+    states, offset, rank_lo = (jnp.asarray(t) for t in (states_np, offset_np, rank_lo_np))
+    shifts = (space.n_sites - 1 - sites).astype(itype)  # bit position of each site
+    place = np.arange(k - 1, -1, -1)
+
+    def local_state(shift: Array) -> Array:
+        return sum(((states >> shift[r]) & 1) << int(place[r]) for r in range(k))
+
+    def add_diagonal(diag: Array, term: tuple[Array, Array]) -> tuple[Array, None]:
+        shift, values = term
+        return diag + values[local_state(shift)], None
+
+    diag, _ = jax.lax.scan(
+        add_diagonal, jnp.zeros(states.shape, mats.dtype), (jnp.asarray(shifts), mats[:, c, c])
+    )
+
+    flips = np.array([x for x in c[1:] if down[x] % 2 == 0], dtype=int)
+    allowed = down[None, :] == down[flips[:, None] ^ c[None, :]]
+    amps = mats[:, c[None, :], flips[:, None] ^ c[None, :]] * allowed  # (rows, flips, 2**k)
+    bits = (flips[:, None] >> place) & 1
+    masks = (bits[None] << shifts[:, None, :]).sum(axis=-1).astype(itype)
+    used = np.flatnonzero(_nonzero(amps).any(axis=(1, 2))) if flips.size else np.arange(0)
+    terms = (jnp.asarray(shifts[used]), amps[used], jnp.asarray(masks[used]))
+
+    def matvec(psi: Array) -> Array:
+        def add_flips(out: Array, term: tuple[Array, Array, Array]) -> tuple[Array, None]:
+            shift, amp, mask = term
+            here = local_state(shift)
+            for x in range(flips.size):
+                target = states ^ mask[x]
+                source = offset[target >> n_lo] + rank_lo[target & ((1 << n_lo) - 1)]
+                # `source` is meaningless where the flip leaves the sector; `amp` vanishes there.
+                out = out + amp[x][here] * psi[source]
+            return out, None
+
+        out = (diag * psi).astype(jnp.result_type(psi, mats))
+        return jax.lax.scan(add_flips, out, terms)[0] if used.size else out
+
+    return matvec
+
+
+def _compile_local_product_sector(word: OperatorWord, space: SpinFock) -> Callable[[Array], Array]:
+    """Compile `local_product` words, each of which must conserve `n_up`, on a fixed-`n_up` sector."""
+    if word.twist is not None or _is_traced(word.sites):
+        raise ValueError(
+            "A fixed n_up sector needs untwisted words with static sites (NumPy arrays inside jit); "
+            "use the full SpinFock(n_sites) otherwise."
+        )
+    sites = np.atleast_2d(np.asarray(word.sites))
+    ops = word.ops.reshape(*sites.shape, 2, 2)
+    coeff = jnp.atleast_1d(word.coeff)
+    # A product visiting a site twice is first reduced to one matrix per site.
+    groups: dict[tuple[int, ...], list[int]] = {}
+    for b, row in enumerate(sites.tolist()):
+        groups.setdefault(tuple(row.index(site) for site in row), []).append(b)
+    matvecs = []
+    for pattern, rows in groups.items():
+        firsts = sorted(set(pattern))
+        mats = coeff[jnp.asarray(rows)][:, None, None]
+        for first in firsts:
+            slots = [r for r, f in enumerate(pattern) if f == first]
+            local = ops[np.asarray(rows), slots[0]]
+            for r in slots[1:]:
+                local = local @ ops[np.asarray(rows), r]
+            dim = 2 * mats.shape[-1]
+            mats = jnp.einsum("bmn,bkl->bmknl", mats, local).reshape(-1, dim, dim)
+        matvecs.append(_spin_sector_matvec(sites[rows][:, firsts], mats, space))
+    return lambda psi: sum((mv(psi) for mv in matvecs), jnp.zeros_like(psi))
+
+
 def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Array], Array]:
     """Matrix-free compiler for `local_product` words (with arbitrary support and optional twist)."""
     sites = jnp.asarray(word.sites, dtype=jnp.int32)
@@ -337,7 +430,7 @@ def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Arr
         sites_np = np.asarray(sites, dtype=np.int32)
 
         def matvec(psi: Array) -> Array:
-            psi_t = psi.astype(cdtype).reshape(local_dims)
+            psi_t = psi.astype(jnp.result_type(psi, cdtype)).reshape(local_dims)
             out_t = jnp.zeros_like(psi_t)
             for b in range(B):
                 term = psi_t
@@ -363,7 +456,7 @@ def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Arr
         return jax.lax.switch(site_idx, branches, tensor, mat)
 
     def matvec_traced(psi: Array) -> Array:
-        psi_t = psi.astype(cdtype).reshape(local_dims)
+        psi_t = psi.astype(jnp.result_type(psi, cdtype)).reshape(local_dims)
 
         def apply_b(b_idx):
             term = psi_t
@@ -572,18 +665,16 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         tw = jnp.asarray(word.twist)  # (N, N, N)
         cdtype = jnp.result_type(M, tw, 1j)
         M_c = M.astype(cdtype)
+        hops = np.argwhere(_nonzero(word.coeff))
         if space.is_full:
             def mv_tw_full(psi: Array) -> Array:
                 psi_c = psi.astype(cdtype)
                 c_psi = [_fermion_full_apply_c(psi_c, j, n) for j in range(n)]
                 out = jnp.zeros_like(psi_c)
-                for i in range(n):
-                    for j in range(n):
-                        if not _is_traced(M_c) and float(jnp.abs(M_c[i, j])) == 0.0:
-                            continue
-                        term = _fermion_full_apply_cd(c_psi[j], i, n)
-                        ph = jnp.exp(1j * (occ @ tw[i, j])).astype(cdtype)
-                        out = out + M_c[i, j] * ph * term
+                for i, j in hops:
+                    term = _fermion_full_apply_cd(c_psi[j], int(i), n)
+                    ph = jnp.exp(1j * (occ @ tw[i, j])).astype(cdtype)
+                    out = out + M_c[i, j] * ph * term
                 return out
 
             return mv_tw_full
@@ -848,21 +939,16 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                                             "on SpinSectorSpace."
                                         )
 
-            epq_cache: dict[tuple[int, int], Callable[[Array], Array]] = {}
-
-            def get_e(p: int, q: int):
-                if (p, q) not in epq_cache:
-                    epq_cache[(p, q)] = _fermion_single_epq(space, p, q)
-                return epq_cache[(p, q)]
+            epq = {
+                (a, b): _fermion_single_epq(space, a, b) for a in range(n) for b in range(n) if _same_spin(a, b)
+            }
 
             def mv_2b_sp(psi: Array) -> Array:
                 dtype = jnp.result_type(psi, V)
                 psi_c = psi.astype(dtype)
                 V_c = V.astype(dtype)
                 out = jnp.zeros_like(psi_c)
-                # Precompute valid E_{ab} |psi>
-                valid_pairs = [(a, b) for a in range(n) for b in range(n) if _same_spin(a, b)]
-                e_psi = {(a, b): get_e(a, b)(psi_c) for a, b in valid_pairs}
+                e_psi = {pair: apply_e(psi_c) for pair, apply_e in epq.items()}
                 for i in range(n):
                     for k in range(n):
                         if _same_spin(i, k):
@@ -871,7 +957,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                                 for l_i in range(n):
                                     if _same_spin(j, l_i):
                                         acc = acc + 0.5 * V_c[i, j, k, l_i] * e_psi[(j, l_i)]
-                            out = out + get_e(i, k)(acc)
+                            out = out + epq[(i, k)](acc)
                         else:
                             # Case B: s_i != s_k, require s_i == s_l and s_j == s_k
                             for l_i in range(n):
@@ -881,7 +967,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                                 for j in range(n):
                                     if _same_spin(j, k):
                                         acc = acc - 0.5 * V_c[i, j, k, l_i] * e_psi[(j, k)]
-                                out = out + get_e(i, l_i)(acc)
+                                out = out + epq[(i, l_i)](acc)
                 # Contraction correction -0.5 * sum_{i,j,l (same spin)} V_{ijjl} E_{il} |psi>
                 for i in range(n):
                     for l_i in range(n):
@@ -943,13 +1029,15 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
         if f.shape != (2 * m_n,):
             raise ValueError(f"Expected linear quadrature vector ({2 * m_n},), got {f.shape}.")
 
+        f = _absorb_i(f, np.arange(2 * m_n) // m_n)
+
         def mv_lin(psi: Array) -> Array:
-            dtype = jnp.result_type(psi, f, 1j)
+            dtype = jnp.result_type(psi, f)
             psi_c = psi.astype(dtype)
             f_c = f.astype(dtype)
             out = jnp.zeros_like(psi_c)
             for idx in range(2 * m_n):
-                out = out + f_c[idx] * _boson_apply_R(psi_c, idx, space)
+                out = out + f_c[idx] * _boson_apply_Q(psi_c, idx, space)
             return _boson_apply_twist_left(out, word.twist, occ)
 
         return mv_lin
@@ -960,12 +1048,12 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             raise ValueError(f"Expected boson_creation vector ({m_n},), got {g.shape}.")
 
         def mv_cr(psi: Array) -> Array:
-            dtype = jnp.result_type(psi, g, 1j)
+            dtype = jnp.result_type(psi, g)
             psi_c = psi.astype(dtype)
             g_c = g.astype(dtype)
             out = jnp.zeros_like(psi_c)
             for k in range(m_n):
-                out = out + g_c[k] * _boson_apply_bd(psi_c, k, space) + jnp.conj(g_c[k]) * _boson_apply_b(psi_c, k, space)
+                out = out + g_c[k] * space.apply_bd(psi_c, k) + jnp.conj(g_c[k]) * space.apply_b(psi_c, k)
             return _boson_apply_twist_left(out, word.twist, occ)
 
         return mv_cr
@@ -975,15 +1063,18 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
         if h.shape != (2 * m_n, 2 * m_n):
             raise ValueError(f"Expected boson_quadrature matrix ({2 * m_n}, {2 * m_n}), got {h.shape}.")
 
+        is_p = np.arange(2 * m_n) // m_n
+        h = _absorb_i(h, is_p[:, None] + is_p[None, :])
+
         def mv_quad(psi: Array) -> Array:
-            dtype = jnp.result_type(psi, h, 1j)
+            dtype = jnp.result_type(psi, h)
             psi_c = psi.astype(dtype)
             h_c = h.astype(dtype)
-            R_psi = jnp.stack([_boson_apply_R(psi_c, b, space) for b in range(2 * m_n)], axis=0)
-            hR = 0.25 * (h_c @ R_psi)
+            Q_psi = jnp.stack([_boson_apply_Q(psi_c, b, space) for b in range(2 * m_n)], axis=0)
+            hQ = 0.25 * (h_c @ Q_psi)
             out = jnp.zeros_like(psi_c)
             for a in range(2 * m_n):
-                out = out + _boson_apply_R(hR[a], a, space)
+                out = out + _boson_apply_Q(hQ[a], a, space)
             return _boson_apply_twist_left(out, word.twist, occ)
 
         return mv_quad
@@ -997,11 +1088,11 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
             dtype = jnp.result_type(psi, H)
             psi_c = psi.astype(dtype)
             H_c = H.astype(dtype)
-            b_psi = jnp.stack([_boson_apply_b(psi_c, j, space) for j in range(m_n)], axis=0)
+            b_psi = jnp.stack([space.apply_b(psi_c, j) for j in range(m_n)], axis=0)
             hb = H_c @ b_psi
             out = jnp.zeros_like(psi_c)
             for i in range(m_n):
-                out = out + _boson_apply_bd(hb[i], i, space)
+                out = out + space.apply_bd(hb[i], i)
             return _boson_apply_twist_left(out, word.twist, occ)
 
         return mv_hop
@@ -1011,18 +1102,16 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
         tw = jnp.asarray(word.twist)  # (M, M, M)
         cdtype = jnp.result_type(H, tw, 1j)
         H_c = H.astype(cdtype)
+        hops = np.argwhere(_nonzero(word.coeff))
 
         def mv_hop_tw(psi: Array) -> Array:
             psi_c = psi.astype(cdtype)
-            b_psi = [_boson_apply_b(psi_c, j, space) for j in range(m_n)]
+            b_psi = [space.apply_b(psi_c, j) for j in range(m_n)]
             out = jnp.zeros_like(psi_c)
-            for i in range(m_n):
-                for j in range(m_n):
-                    if not _is_traced(H_c) and float(jnp.abs(H_c[i, j])) == 0.0:
-                        continue
-                    term = _boson_apply_bd(b_psi[j], i, space)
-                    ph = jnp.exp(1j * (occ @ tw[i, j])).astype(cdtype)
-                    out = out + H_c[i, j] * ph * term
+            for i, j in hops:
+                term = space.apply_bd(b_psi[j], int(i))
+                ph = jnp.exp(1j * (occ @ tw[i, j])).astype(cdtype)
+                out = out + H_c[i, j] * ph * term
             return out
 
         return mv_hop_tw
@@ -1080,10 +1169,8 @@ def _fermion_density_matrix_for_coupling(
 def _compile_bose_fermi_coupling(
     G_mat: Array,
     space: ProductSpace,
-    *,
-    quadrature: str = "x",
 ) -> Callable[[Array], Array]:
-    r"""Matrix-free compiler for $\sum_{a, i} G_{ai} x_a n_i$ (or $p_a n_i$) on `ProductSpace`."""
+    r"""Matrix-free compiler for $\sum_{a, i} G_{ai} x_a n_i$ on `ProductSpace`."""
     b_ax, f_ax = _find_bose_fermi_axes(space)
     b_space = space.factors[b_ax]
     assert isinstance(b_space, BosonFock)
@@ -1099,7 +1186,6 @@ def _compile_bose_fermi_coupling(
     # y[a, f_idx] = sum_i G[a, i] n_i(f_idx) -> shape (N_b, D_f)
     y_af = G @ n_occ.T
     f_dims = space.factor_dims
-    apply_q = _boson_apply_x if quadrature == "x" else _boson_apply_p
 
     # Build broadcast shape for multiplying along f_ax inside tensor shape f_dims
     f_bcast = [1] * len(f_dims)
@@ -1107,22 +1193,34 @@ def _compile_bose_fermi_coupling(
     f_bcast_t = tuple(f_bcast)
 
     def matvec(psi: Array) -> Array:
-        dtype = jnp.result_type(psi, G, 1j if quadrature == "p" else jnp.float64)
+        dtype = jnp.result_type(psi, G, jnp.float64)
         psi_t = psi.astype(dtype).reshape(f_dims)
         y_c = y_af.astype(dtype)
         out_t = jnp.zeros_like(psi_t)
         for a in range(b_space.n_modes):
             weighted = psi_t * y_c[a].reshape(f_bcast_t)
-            # Apply x_a (or p_a) along boson axis b_ax
+            # Apply x_a along boson axis b_ax
             w_moved = jnp.moveaxis(weighted, b_ax, -1)
             prefix = w_moved.shape[:-1]
-            q_applied = jax.vmap(lambda v: apply_q(v, a, b_space))(
+            q_applied = jax.vmap(lambda v: _boson_apply_x(v, a, b_space))(
                 w_moved.reshape(-1, f_dims[b_ax])
             ).reshape(*prefix, f_dims[b_ax])
             out_t = out_t + jnp.moveaxis(q_applied, -1, b_ax)
         return out_t.reshape(-1)
 
     return matvec
+
+
+def _compile_sector_matvec(op: Any, sector: SymmetrySector) -> Callable[[Array], Array]:
+    """Restrict an operator compiled on `sector.space` to `sector`, checking that it commutes."""
+    inner = _compile_to_matvec(op, _as_fock_space(sector.space))
+    probe = np.random.default_rng(0).normal(size=sector.dim)
+    image = inner(sector.embed(jnp.asarray(probe)))
+    if not _is_traced(image):
+        leak = jnp.linalg.norm(image - sector.embed(sector.project(image)))
+        if leak > 1e-9 * jnp.linalg.norm(image):
+            raise ValueError("The operator does not commute with the symmetry that defines the sector.")
+    return lambda psi: sector.project(inner(sector.embed(psi)))
 
 
 def _compile_word_matvec(
@@ -1181,7 +1279,7 @@ def _compile_word_matvec(
             return lambda psi: scale * space.apply_factor_ops(sub_mvs, psi)
 
         if kind == "bose_fermi_density":
-            return _compile_bose_fermi_coupling(word.coeff, space, quadrature="x")
+            return _compile_bose_fermi_coupling(word.coeff, space)
 
         # Unique sector-matched fallback on ProductSpace (mirrors vqs/composite.py)
         matches = [
@@ -1199,7 +1297,8 @@ def _compile_word_matvec(
 
     if isinstance(space, SpinFock):
         if kind == "local_product":
-            return _compile_local_product(word, space)
+            compiler = _compile_local_product if space.is_full else _compile_local_product_sector
+            return compiler(word, space)
         raise ValueError(f"Unsupported OperatorWord kind {kind!r} for SpinFock.")
 
     if isinstance(space, FermionFock):
@@ -1207,6 +1306,9 @@ def _compile_word_matvec(
 
     if isinstance(space, BosonFock):
         return _compile_boson_word(word, space)
+
+    if isinstance(space, SymmetrySector):
+        return _compile_sector_matvec(word, space)
 
     raise TypeError(f"Unsupported FockSpace type {type(space).__name__}.")
 
@@ -1274,23 +1376,21 @@ def _compile_effective_hubbard(
     cdtype = jnp.result_type(op.t_mat, omega, 1j)
     t_c = t_off.astype(cdtype)
     n_tot_omega = n_tot @ omega.T  # (D, N_s): [state, r] = (omega @ n)_r
+    hops = [(int(i), int(j)) for i, j in np.argwhere(_nonzero(op.t_mat)) if i != j]
 
     if space.is_full:
         def mv_peierls_full(psi: Array) -> Array:
             psi_c = psi.astype(cdtype)
             out = diag.astype(cdtype) * psi_c
             for spin_off in (0, n_s):
-                for i in range(n_s):
-                    for j in range(n_s):
-                        if i == j or (not _is_traced(t_c) and float(jnp.abs(t_c[i, j])) == 0.0):
-                            continue
-                        ph = jnp.exp(1j * (n_tot_omega[:, i] - n_tot_omega[:, j])).astype(cdtype)
-                        term = _fermion_full_apply_cd(
-                            _fermion_full_apply_c(ph * psi_c, spin_off + j, 2 * n_s),
-                            spin_off + i,
-                            2 * n_s,
-                        )
-                        out = out + t_c[i, j] * term
+                for i, j in hops:
+                    ph = jnp.exp(1j * (n_tot_omega[:, i] - n_tot_omega[:, j])).astype(cdtype)
+                    term = _fermion_full_apply_cd(
+                        _fermion_full_apply_c(ph * psi_c, spin_off + j, 2 * n_s),
+                        spin_off + i,
+                        2 * n_s,
+                    )
+                    out = out + t_c[i, j] * term
             return out
 
         return mv_peierls_full
@@ -1321,50 +1421,35 @@ def _compile_spin_hamiltonian(op: SpinHamiltonian, space: SpinFock) -> Callable[
         raise ValueError(
             f"SpinHamiltonian shapes J={op.J.shape}, h={op.h.shape} do not match SpinFock(n_sites={n})."
         )
-    ops_1 = space.local_spin_ops(pauli=op.pauli, dtype=jnp.complex128)
-    J_arr = jnp.asarray(op.J)
-    h_arr = jnp.asarray(op.h)
-    local_dims = space.local_dims
-    cdtype = jnp.result_type(J_arr, h_arr, 1j)
-    ops_c = tuple(o.astype(cdtype) for o in ops_1)
-    J_sym = 0.5 * (J_arr + jnp.swapaxes(jnp.swapaxes(J_arr, 0, 1), 2, 3))
-    J_c = J_sym.astype(cdtype)
-    h_c = h_arr.astype(cdtype)
+    ox, oy, oz = space.local_spin_ops(pauli=op.pauli, dtype=jnp.complex128)
+    Q = jnp.stack([ox.real, oy.imag, oz.real])  # O^y = i Q^y
+    is_y = np.array([0, 1, 0])
+    J, h = (x if _is_traced(x) else np.asarray(x) for x in (op.J, op.h))
+    J = _absorb_i(0.5 * (J + J.transpose(1, 0, 3, 2)), is_y[:, None] + is_y[None, :])
+    h = _absorb_i(h, is_y)
+    H1 = -jnp.einsum("ia,amn->imn", h, Q)
+    # (i < j, b) with a nonzero -sum_a J_ij^ab O_i^a acting on site i after O_j^b
+    active = np.triu(_nonzero(J).any(axis=2).transpose(2, 0, 1), 1).transpose(1, 2, 0)
 
-    # Pre-fold 1-body matrices per site: H_1[i] = -sum_a h[i, a] O^a
-    H1_sites = [-(h_c[i, 0] * ops_c[0] + h_c[i, 1] * ops_c[1] + h_c[i, 2] * ops_c[2]) for i in range(n)]
+    if not space.is_full:
+        pairs = np.argwhere(active.any(axis=-1))
+        H2 = -jnp.einsum("pab,amn,bkl->pmknl", J[pairs[:, 0], pairs[:, 1]], Q, Q).reshape(-1, 4, 4)
+        mv_1 = _spin_sector_matvec(np.arange(n)[:, None], H1, space)
+        mv_2 = _spin_sector_matvec(pairs, H2, space)
+        return lambda psi: mv_1(psi) + mv_2(psi)
 
-    # Identify active (i < j, a, b) pairs statically when J is concrete
-    active_pairs: list[tuple[int, int]] = []
-    for i in range(n):
-        for j in range(i + 1, n):
-            if _is_traced(J_c) or float(jnp.max(jnp.abs(J_c[i, j]))) > 0.0:
-                active_pairs.append((i, j))
+    bonds = [(int(i), int(j), int(b)) for i, j, b in np.argwhere(active)]
+    right = sorted({(j, b) for _, j, b in bonds})
+    left = {(i, j, b): -jnp.einsum("a,amn->mn", J[i, j, :, b], Q) for i, j, b in bonds}
 
     def matvec(psi: Array) -> Array:
-        psi_t = psi.astype(cdtype).reshape(local_dims)
+        psi_t = psi.astype(jnp.result_type(psi, H1, J)).reshape(space.local_dims)
         out_t = jnp.zeros_like(psi_t)
-        # 1-body terms
         for i in range(n):
-            out_t = out_t + _apply_local_matrix_on_axis(psi_t, H1_sites[i], i)
-        # 2-body terms: -sum_{i < j} sum_{a, b} J_{ij}^{ab} O_i^a O_j^b
-        # Precompute O_j^b |psi> once per (j, b) if any pairs exist
-        if active_pairs:
-            applied = [
-                tuple(_apply_local_matrix_on_axis(psi_t, ops_c[b], j) for b in range(3))
-                for j in range(n)
-            ]
-            for i, j in active_pairs:
-                # Fold over a for each b: (-sum_a J[i, j, a, b] O_i^a) acting on (O_j^b |psi>)
-                for b in range(3):
-                    if not _is_traced(J_c) and float(jnp.max(jnp.abs(J_c[i, j, :, b]))) == 0.0:
-                        continue
-                    M_i = -(
-                        J_c[i, j, 0, b] * ops_c[0]
-                        + J_c[i, j, 1, b] * ops_c[1]
-                        + J_c[i, j, 2, b] * ops_c[2]
-                    )
-                    out_t = out_t + _apply_local_matrix_on_axis(applied[j][b], M_i, i)
+            out_t = out_t + _apply_local_matrix_on_axis(psi_t, H1[i], i)
+        applied = {(j, b): _apply_local_matrix_on_axis(psi_t, Q[b], j) for j, b in right}
+        for i, j, b in bonds:
+            out_t = out_t + _apply_local_matrix_on_axis(applied[j, b], left[i, j, b], i)
         return out_t.reshape(-1)
 
     return matvec
@@ -1586,11 +1671,11 @@ def _try_compile_word_dense(word: OperatorWord, space: FockSpace, dtype: Any) ->
             G = jnp.asarray(word.coeff, dtype=dtype)
             n_occ = _fermion_density_matrix_for_coupling(f_space, int(G.shape[1])).astype(dtype)
             y_af = G @ n_occ.T  # (N_b, D_f)
-            x_ops, _ = b_space.quadrature_ops()
+            x_ops, _ = b_space.quadrature_ops(dtype=dtype)
             out = jnp.zeros((dim, dim), dtype=dtype)
             for a in range(b_space.n_modes):
                 mats = [
-                    x_ops[a].astype(dtype)
+                    x_ops[a]
                     if k == b_ax
                     else (jnp.diag(y_af[a]) if k == f_ax else jnp.eye(_space_dim(f_sp), dtype=dtype))
                     for k, f_sp in enumerate(space.factors)
@@ -1622,6 +1707,14 @@ def _compile_dense(op: Any, space: FockSpace, dtype: Any) -> Array:
         if M.shape != (dim, dim):
             raise ValueError(f"Expected dense operator of shape ({dim}, {dim}), got {M.shape}.")
         return M
+
+    if isinstance(space, SymmetrySector):
+        parent = _compile_dense(op, _as_fock_space(space.space), dtype)
+        keep = np.flatnonzero(space.amplitudes)
+        if keep.size == dim:  # the sector of a diagonal symmetry is a set of basis states
+            return parent[keep[:, None], keep]
+        project_columns = jax.vmap(space.project, in_axes=1, out_axes=1)
+        return project_columns(project_columns(parent).conj().T).conj().T.astype(dtype)
 
     decomp = _decompose_hamiltonian(op, space)
     if decomp is not None:
@@ -1667,6 +1760,9 @@ def _compile_to_matvec(op: Any, space: FockSpace) -> Callable[[Array], Array]:
         if M.shape != (d, d):
             raise ValueError(f"Expected dense operator of shape ({d}, {d}), got {M.shape}.")
         return lambda psi: M @ psi
+
+    if isinstance(space, SymmetrySector):
+        return _compile_sector_matvec(op, space)
 
     if isinstance(op, OperatorWord):
         return _compile_word_matvec(op, space)
@@ -1716,16 +1812,6 @@ def _compile_to_matvec(op: Any, space: FockSpace) -> Callable[[Array], Array]:
     raise TypeError(f"Unsupported operator type {type(op).__name__} in compile_operator.")
 
 
-def _infer_operator_dtype(op: Any) -> Any:
-    """Infer complex128/float64 output dtype for dense materialization."""
-    leaves = jax.tree.leaves(op)
-    dtypes = [jnp.asarray(x).dtype for x in leaves if isinstance(x, (jax.Array, np.ndarray, float, complex))]
-    if not dtypes:
-        return jnp.complex128
-    base = jnp.result_type(*dtypes, jnp.complex128)
-    return base
-
-
 def compile_operator(
     op: Any,
     space: FockSpace | SpinSectorSpace,
@@ -1748,6 +1834,16 @@ def compile_operator(
         - `"matvec"`: strictly matrix-free; never allocates a `(D, D)` matrix.
     dense_threshold : int, optional
         Dimension cutoff for `"auto"` mode (default `1024`).
+
+    Notes
+    -----
+    The operator is real when all its matrix elements are real by dtype. Coefficients that
+    are known at compile time are also inspected: those with a vanishing imaginary part count
+    as real, and quadratures and spins stay real when only even powers of $p$ and $S^y$ occur.
+    Traced coefficients of words with $p$ or $S^y$ give a complex operator.
+
+    On a symmetry sector (`SpinFock(n, n_up)`, `SymmetrySector`) an operator that leaves the
+    sector raises `ValueError`. A traced operator is projected onto the sector unchecked.
     """
     if mode not in ("auto", "dense", "matvec"):
         raise ValueError(f"Unknown compile mode {mode!r}; expected 'auto', 'dense', or 'matvec'.")
@@ -1769,11 +1865,13 @@ def compile_operator(
             raise ValueError(f"Expected dense operator of shape ({dim}, {dim}), got {M.shape}.")
         return FockOperator(space=space, matvec=lambda v: M @ v, _dense=M, dtype=M.dtype)
 
-    dtype = _infer_operator_dtype(op)
+    op = _drop_zero_imag(op)
+    mv = _compile_to_matvec(op, fspace)
+    real_ket = jax.ShapeDtypeStruct((dim,), jax.dtypes.canonicalize_dtype(jnp.float64))
+    dtype = jax.eval_shape(mv, real_ket).dtype
     if use_dense:
         dense = _compile_dense(op, fspace, dtype)
         return FockOperator(space=space, matvec=lambda v: dense @ v, _dense=dense, dtype=dense.dtype)
-    mv = _compile_to_matvec(op, fspace)
     return FockOperator(space=space, matvec=mv, _dense=None, dtype=dtype)
 
 
