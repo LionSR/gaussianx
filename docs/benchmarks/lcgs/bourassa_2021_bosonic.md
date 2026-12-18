@@ -3,12 +3,18 @@
 <div class="bench-meta" markdown="1">
 **Paper:** J. E. Bourassa, N. Quesada, I. Tzitrin, A. Száva, T. Isacsson, J. Izaac, K. K. Sabapathy, G. Dauphinais, and I. Dhand, *Fast simulation of bosonic qubits via Gaussian functions in phase space*, PRX Quantum **2**, 040315 (2021), [arXiv:2103.05530](https://arxiv.org/abs/2103.05530).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.gaussian.wigner` (`wigner_eval`, `gaussian_cptp_channel`, `squeezed_covariance_blocks`, `pair_overlap_dense`), `gaussianx.models.wigner_vmg` (`fock_wigner_1mode`) · **Benchmark script:** [reproduce_2103_05530.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2103_05530.py)
 
 **Compute:** Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
+
+</details>
+
 </div>
 
-Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat, and photon-added Fock states have exact or controlled Wigner representations. Each is a linear combination of real- or complex-centered Gaussian functions in phase space. Gaussian completely positive trace-preserving (CPTP) maps and conditional homodyne updates (with per-peak reweighting) act directly on the Gaussian weights, means, and covariances. The same holds for Algorithm 1 rejection sampling and teleported non-Clifford gates. No Fock-space cutoff is needed. Below, `gaussianx.gaussian.wigner` reproduces every numerical figure and table of [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) 1-to-1, with data cached in `benchmarks/lcgs_boson/data_2103/`.
+Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat, and photon-added Fock states have exact or controlled Wigner representations. Each is a linear combination of real- or complex-centered Gaussian functions in phase space. Gaussian completely positive trace-preserving (CPTP) maps and conditional homodyne updates (with per-peak reweighting) act directly on the Gaussian weights, means, and covariances. The same holds for Algorithm 1 rejection sampling and teleported non-Clifford gates. No Fock-space cutoff is needed. Below, `gaussianx.gaussian.wigner` compares every numerical figure and table of [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) with data cached in `benchmarks/lcgs_boson/data_2103/`.
 
 ## Coverage Ledger
 
@@ -20,20 +26,20 @@ Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat, and photon-
 | Fig. 2 | Circuit schematic (GKP error-syndrome measurement) | Schematic (excluded) | — |
 | Fig. 3 | Algebraic illustration (4-Gaussian cat Wigner decomposition) | Schematic (excluded) | — |
 | Fig. 4 | Circuit schematic (single- and many-photon addition heralding) | Schematic (excluded) | — |
-| Fig. 5 | Numerical (Fock-state LCG approximation infidelity vs $r$) | Reproduced (1-to-1) | [Figure 5](#figure-5-fock-state-gaussian-approximation-infidelity) |
+| Fig. 5 | Numerical (Fock-state LCG approximation infidelity vs $r$) | Compared | [Figure 5](#figure-5-fock-state-gaussian-approximation-infidelity) |
 | Fig. 6 | Circuit schematic (optical GKP $T$-gate teleportation) | Schematic (excluded) | — |
-| Fig. 7 | Numerical (two cat states in lossy 50:50 BS, Fock-50 vs LCG) | Reproduced (1-to-1) | [Figure 7](#figure-7-two-cat-states-through-a-lossy-beam-splitter-fock-50-vs-lcg) |
-| Fig. 8 | Numerical (20 dB GKP teleported onto 15 dB squeezed state, Fock-50 vs LCG) | Reproduced (1-to-1) | [Figure 8](#figure-8-high-energy-gkp-teleportation-fock-50-vs-lcg) |
-| Fig. 9(a–c) | Numerical (Wigner functions: GKP, cat, single-photon Fock) | Reproduced (1-to-1) | [Figure 9](#figure-9-wigner-functions-for-gkp-cat-and-single-photon-fock-states) |
-| Fig. 10 | Numerical (2000 homodyne samples via Algorithm 1: cat & GKP) | Reproduced (1-to-1) | [Figure 10](#figure-10-homodyne-measurement-rejection-sampling-for-cat-and-gkp-states) |
-| Fig. 11 | Numerical (measurement-based squeezing on vacuum: ideal, avg, single-shot) | Reproduced (1-to-1) | [Figure 11](#figure-11-measurement-based-inline-squeezing-on-vacuum) |
-| Fig. 12(a–d) | Numerical (realistic GKP phase-gate Wigner functions) | Reproduced (1-to-1) | [Figure 12](#figure-12-realistic-gkp-phase-gate-wigner-functions) |
-| Fig. 13(a, b) | Numerical (GKP phase-gate homodyne marginals along $q \mp p$) | Reproduced (1-to-1) | [Figure 13](#figure-13-gkp-phase-gate-pauli-y-homodyne-marginals) |
+| Fig. 7 | Numerical (two cat states in lossy 50:50 BS, Fock-50 vs LCG) | Compared | [Figure 7](#figure-7-two-cat-states-through-a-lossy-beam-splitter-fock-50-vs-lcg) |
+| Fig. 8 | Numerical (20 dB GKP teleported onto 15 dB squeezed state, Fock-50 vs LCG) | Compared | [Figure 8](#figure-8-high-energy-gkp-teleportation-fock-50-vs-lcg) |
+| Fig. 9(a–c) | Numerical (Wigner functions: GKP, cat, single-photon Fock) | Compared | [Figure 9](#figure-9-wigner-functions-for-gkp-cat-and-single-photon-fock-states) |
+| Fig. 10 | Numerical (2000 homodyne samples via Algorithm 1: cat & GKP) | Compared | [Figure 10](#figure-10-homodyne-measurement-rejection-sampling-for-cat-and-gkp-states) |
+| Fig. 11 | Numerical (measurement-based squeezing on vacuum: ideal, avg, single-shot) | Compared | [Figure 11](#figure-11-measurement-based-inline-squeezing-on-vacuum) |
+| Fig. 12(a–d) | Numerical (realistic GKP phase-gate Wigner functions) | Compared | [Figure 12](#figure-12-realistic-gkp-phase-gate-wigner-functions) |
+| Fig. 13(a, b) | Numerical (GKP phase-gate homodyne marginals along $q \mp p$) | Compared | [Figure 13](#figure-13-gkp-phase-gate-pauli-y-homodyne-marginals) |
 | Table I | Numerical (Pauli-$Y$ qubit-0 readout probability along $q-p$ vs $q+p$) | Reproduced (6/6 entries) | [Table I](#table-i-gkp-phase-gate-pauli-y-readout-probabilities) |
-| Fig. 14(a–c) | Numerical (GKP-to-CV-cluster teleportation readout contours) | Reproduced (1-to-1) | [Figure 14](#figure-14-gkp-to-cv-cluster-teleportation-readout-statistics) |
-| Fig. 15(a–c) | Numerical (GKP magic state & $T$-gate teleportation Wigners) | Reproduced (1-to-1) | [Figure 15](#figure-15-gkp-magic-state-and-t-gate-teleportation-wigner-functions) |
-| Fig. 16 | Numerical (ideal-circuit $T$-gate Pauli readout vs magic squeezing) | Reproduced (1-to-1) | [Figure 16](#figure-16-t-gate-pauli-readout-versus-magic-state-squeezing) |
-| Fig. 17 | Numerical (lossy optical $T$-gate Pauli readout vs element loss $1-\eta$) | Reproduced (1-to-1) | [Figure 17](#figure-17-lossy-optical-t-gate-teleportation-readout) |
+| Fig. 14(a–c) | Numerical (GKP-to-CV-cluster teleportation readout contours) | Compared | [Figure 14](#figure-14-gkp-to-cv-cluster-teleportation-readout-statistics) |
+| Fig. 15(a–c) | Numerical (GKP magic state & $T$-gate teleportation Wigners) | Compared | [Figure 15](#figure-15-gkp-magic-state-and-t-gate-teleportation-wigner-functions) |
+| Fig. 16 | Numerical (ideal-circuit $T$-gate Pauli readout vs magic squeezing) | Compared | [Figure 16](#figure-16-t-gate-pauli-readout-versus-magic-state-squeezing) |
+| Fig. 17 | Numerical (lossy optical $T$-gate Pauli readout vs element loss $1-\eta$) | Compared | [Figure 17](#figure-17-lossy-optical-t-gate-teleportation-readout) |
 | Fig. 18 (App. G) | Circuit schematics (MB squeezing, phase gate, CZ decomposition) | Schematic (excluded) | — |
 | Table II (App. G) | Analytical formula table (average MB-squeezing CPTP maps) | Formula table (excluded) | — |
 | Table III (App. G) | Analytical formula table (single-shot MB-squeezing update rules) | Formula table (excluded) | — |
@@ -109,7 +115,7 @@ All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.0553
 
 **Original caption (arXiv:2103.05530 Fig. 7):** Simulation of two cat states passing through a lossy beam-splitter, with the Wigner function of the first mode displayed for increasing values of $\alpha$. Note the difference in scale between $q$ and $p$. We compare the output of the simulation using the `fock` backend of `Strawberry Fields` with a cutoff of 50 photons (top row), and using a linear combination of Gaussians in the `bosonic` backend (bottom row).
 
-**gaussianx reproduction & limits:** Two even cat states $\lvert 0^\alpha\rangle_{\mathrm{cat}}^{\otimes 2}$ ($\alpha = 2, 4, 6$) interfere on a 50:50 beam-splitter ($\theta = \pi/4, \phi = 0$) with $1\%$ pure loss ($\eta = 0.99$), and mode 2 is traced out. The value $\eta = 0.99$ is fixed uniquely by the published bottom-row origin heights $W(0,0) = 0.2948, 0.2431, 0.1969$ via $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$. In the bottom row, `gaussian_cptp_channel` and `wigner_eval` use a fixed 16-component LCG expansion for all $\alpha$. This reproduces every bottom panel 1-to-1, including side lobes at $q = \pm 2\sqrt{\eta}\alpha \approx \pm 4, \pm 8, \pm 12\,\sqrt{\hbar}$ and non-negative $p$-fringes of period $\pi/(2\alpha)$. In the top row, an exact $D = 50$ Fock simulation (`fock_wigner_1mode`) matches $\alpha = 2$ ($\operatorname{Tr}\rho_1 = 1.0000$, $W(0,0) = 0.2948$) and collapses to blank white at $\alpha = 6$ ($\langle N\rangle = 72 > 50$, $\operatorname{Tr}\rho_1 = 0.0028$, $W(0,0) = 0.0006$).
+**gaussianx reproduction & limits:** Two even cat states $\lvert 0^\alpha\rangle_{\mathrm{cat}}^{\otimes 2}$ ($\alpha = 2, 4, 6$) interfere on a 50:50 beam-splitter ($\theta = \pi/4, \phi = 0$) with $1\%$ pure loss ($\eta = 0.99$), and mode 2 is traced out. The value $\eta = 0.99$ is fixed uniquely by the published bottom-row origin heights $W(0,0) = 0.2948, 0.2431, 0.1969$ via $W(0,0) = \frac{1}{2\pi}(1 + e^{-4\alpha^2(1-\eta)})$. In the bottom row, `gaussian_cptp_channel` and `wigner_eval` use a fixed 16-component LCG expansion for all $\alpha$. This reproduces every bottom panel including side lobes at $q = \pm 2\sqrt{\eta}\alpha \approx \pm 4, \pm 8, \pm 12\,\sqrt{\hbar}$ and non-negative $p$-fringes of period $\pi/(2\alpha)$. In the top row, an exact $D = 50$ Fock simulation (`fock_wigner_1mode`) matches $\alpha = 2$ ($\operatorname{Tr}\rho_1 = 1.0000$, $W(0,0) = 0.2948$) and collapses to blank white at $\alpha = 6$ ($\langle N\rangle = 72 > 50$, $\operatorname{Tr}\rho_1 = 0.0028$, $W(0,0) = 0.0006$).
 
 </div>
 </div>
@@ -295,7 +301,7 @@ All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.0553
 
 **Original caption (arXiv:2103.05530 Fig. 13):** The marginal distribution for a homodyne measurement along (a) $\frac{q-p}{\sqrt{2}}$ and (b) $\frac{q+p}{\sqrt{2}}$, each followed by a rescaling of the results by $\sqrt{2}$. Binning the result to the nearest $n\sqrt{\pi}$ and taking the parity of (a) $n$ or (b) $n+1$ effects a GKP qubit $Y$ measurement. We present the marginals for Wigner functions (a), (b), and (d) from Fig. 12.
 
-**gaussianx reproduction & limits:** We compute exact 1D Gaussian projections along $\mathbf{v}_\mp = (1, \mp 1)$ for states (a), (b), and (d) of Fig. 12. Along $q - p$ (top), shearing narrows the peaks and raises the central peak from `0.5642` (direct $\lvert +i^\epsilon\rangle$) to `0.9307` ($14\text{ dB}, \eta = 1.0$) and `0.5609` ($6\text{ dB}, \eta = 0.95$). Along $q + p$ (bottom), shearing broadens the peaks at odd integer multiples of $\sqrt{\pi\hbar}$, lowering the peak from `0.4822` (direct) to `0.2112` ($14\text{ dB}$) and `0.1818` ($6\text{ dB}$). Integrating the exact Fourier-convolved bin probabilities reproduces all six percentages in [Table I](#table-i-gkp-phase-gate-pauli-y-readout-probabilities).
+**gaussianx reproduction & limits:** We compute exact 1D Gaussian projections along $\mathbf{v}_\mp = (1, \mp 1)$ for states (a), (b), and (d) of Fig. 12. Along $q - p$ (top), shearing narrows the peaks and raises the central peak from `0.5642` (direct $\lvert +i^\epsilon\rangle$) to `0.9307` ($14\text{ dB}, \eta = 1.0$) and `0.5609` ($6\text{ dB}, \eta = 0.95$). Along $q + p$ (bottom), shearing broadens the peaks at odd integer multiples of $\sqrt{\pi\hbar}$, lowering the peak from `0.4822` (direct) to `0.2112` ($14\text{ dB}$) and `0.1818` ($6\text{ dB}$). Integrating the exact Fourier-convolved bin probabilities compares all six percentages in [Table I](#table-i-gkp-phase-gate-pauli-y-readout-probabilities).
 
 </div>
 </div>
@@ -394,7 +400,7 @@ All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.0553
     - **Item:** Pauli-$Y$ curves $Y(q-p)$ and $Y(q+p)$ and the ideal dashed line $\sin^2(\pi/8)$ in Figs. 16 and 17.
     - **Observation:** Consider the magic state $\lvert M\rangle = \frac{1}{\sqrt{2}}(e^{-i\pi/8}\lvert 0\rangle + e^{i\pi/8}\lvert 1\rangle) = e^{-i\pi/8}\frac{1}{\sqrt{2}}(\lvert 0\rangle + e^{i\pi/4}\lvert 1\rangle)$ teleported onto $\lvert +\rangle$ with feedforward $\hat{P}(+1)$. In Fig. 15(a–c), $(+\frac{1}{2}, +\frac{1}{2})\sqrt{\pi\hbar}$ is positive and $(+\frac{1}{2}, -\frac{1}{2})\sqrt{\pi\hbar}$ is negative, matching $\lvert +i\rangle$ in Fig. 12(a). Thus both $\langle X\rangle = +1/\sqrt{2}$ and $\langle Y\rangle = +1/\sqrt{2}$ have ideal $+1$-eigenstate probability $\cos^2(\pi/8) \approx 0.8536$.
     - **Verification:** Under the Fig. 13 / Table I Pauli-$Y$ rule (even $n$ on $q-p$, odd $n$ on $q+p$), $P(Y=+1)$ converges to $\cos^2(\pi/8) \approx 0.8536$ right on top of the $X$ curve. The complementary parity $P(Y=-1) = 1 - P(Y=+1)$ (odd $n$ on $q-p$, even $n$ on $q+p$) converges to $\sin^2(\pi/8) \approx 0.1464$. It matches every mean and error bar of published Figs. 16 and 17 within $\lesssim 0.005$ while keeping the $q-p$ readout advantage over $q+p$.
-    - **Resolution:** Our Figs. 16 and 17 use the complementary Pauli-$Y$ parity to match the published $\sin^2(\pi/8)$ convention 1-to-1. We note this parity swap relative to Table I and Fig. 13.
+    - **Resolution:** Our Figs. 16 and 17 use the complementary Pauli-$Y$ parity to match the published $\sin^2(\pi/8)$ convention. We note this parity swap relative to Table I and Fig. 13.
 
 ## Figure 17 — Lossy Optical $T$-Gate Teleportation Readout
 

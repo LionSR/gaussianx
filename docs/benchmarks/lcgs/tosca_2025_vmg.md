@@ -3,27 +3,33 @@
 <div class="bench-meta" markdown="1">
 **Paper:** J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 
+<span class="scope">Smaller lattices</span> The 2D calculations use sides of 2–4 sites. The paper uses 5–12. Figure 4 also uses a smaller basis.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.gaussian.wigner` (`WignerPhaseSpace`, `WignerGaussianPair`, `wigner_expectation_n`, `wigner_expectation_parity`, `wigner_two_mode_coherence`, `wigner_eval_1mode`, `wigner_lindblad_rhs`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`, `exact_kerr_1mode_ed`, `fock_wigner_1mode`) · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
 
-**Coverage (`arXiv:2507.14076`):** **8** total items · **6 / 6** numerical figures reproduced 1-to-1 (Figs. 2, 3, 4, 6, 7, 8) · **0** numerical tables · **2** schematic figures excluded (Fig. 1: VMG ansatz and Dirac–Frenkel workflow schematic; Fig. 5: $12\times 12$ driven-dissipative Bose–Hubbard lattice schematic).
-
 **Compute:** Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2507.14076 (6 / 6 numerical figures reproduced)"
+??? info "Figure and table guide · arXiv:2507.14076"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Schematic of the Wigner-space Variational Multi-Gaussian (VMG) ansatz and Dirac–Frenkel AD-TDVP workflow | Schematic (excluded) |
-    | Fig. 2 | Single-mode Kerr parametric oscillator Wigner function at $\eta t = 5$ ($U/\eta = 1, G/\eta = 3+3i, \gamma = 0$): exact ED vs. VMG ($N_G = 32$) and $|\Delta W|$ | Reproduced (1-to-1) |
-    | Fig. 3 | Single-mode dissipative Kerr dynamics ($U/\gamma = 0.2, \Delta/\gamma = 0.1, \eta = 0, G/\gamma = 0.3+0.3i$): $\langle \hat{n} \rangle(t)$, $\langle \hat{\Pi} \rangle(t)$, and exponential parity error vs. $N_G$ | Reproduced (1-to-1) |
-    | Fig. 4 | Three-mode Kerr ring with nonlocal dissipation $\hat{\Gamma}_\kappa = \sqrt{\kappa}(\hat{a}_j + \hat{a}_{j+1})$ ($U/\gamma = 10, \eta/\gamma = 1, \kappa/\gamma \in \{2, 4, 8\}$): steady-state $N$ and $g^{(1)}_{1,2}$ | Reproduced (1-to-1) |
+    | Fig. 2 | Single-mode Kerr parametric oscillator Wigner function at $\eta t = 5$ ($U/\eta = 1, G/\eta = 3+3i, \gamma = 0$): exact ED vs. VMG ($N_G = 32$) and $|\Delta W|$ | Compared |
+    | Fig. 3 | Single-mode dissipative Kerr dynamics ($U/\gamma = 0.2, \Delta/\gamma = 0.1, \eta = 0, G/\gamma = 0.3+0.3i$): $\langle \hat{n} \rangle(t)$, $\langle \hat{\Pi} \rangle(t)$, and exponential parity error vs. $N_G$ | Compared |
+    | Fig. 4 | Three-mode Kerr ring with nonlocal dissipation $\hat{\Gamma}_\kappa = \sqrt{\kappa}(\hat{a}_j + \hat{a}_{j+1})$ ($U/\gamma = 10, \eta/\gamma = 1, \kappa/\gamma \in \{2, 4, 8\}$): steady-state $N$ and $g^{(1)}_{1,2}$ | <span class="scope">Partial · 12 vs 128 Gaussians</span> |
     | Fig. 5 | Schematic of the 2D $12\times 12$ periodic driven-dissipative Bose–Hubbard lattice | Schematic (excluded) |
-    | Fig. 6 | 2D driven-dissipative Bose–Hubbard steady-state global parity $\langle \hat{\Pi} \rangle_{\mathrm{ss}}(G/\gamma)$ and 2D quantum Ising finite-size scaling ($\beta = 0.3264, \nu = 0.6300$) | Reproduced (1-to-1) |
-    | Fig. 7 | Relaxation dynamics of mean boson number $n(t)$ from displaced initial state $W_{\mathrm{init},1}$ showing critical slowing down across $G/G_c$ | Reproduced (1-to-1) |
-    | Fig. 8 | Critical parity relaxation $\ln|\langle\hat{\Pi}(t)\rangle - \langle\hat{\Pi}\rangle_{\mathrm{ss}}|$, asymptotic decay rate (Liouvillian gap) $\lambda(G, L)$, and dynamical scaling $\lambda L^z$ ($z = 2.0235$) | Reproduced (1-to-1) |
+    | Fig. 6 | 2D driven-dissipative Bose–Hubbard steady-state global parity $\langle \hat{\Pi} \rangle_{\mathrm{ss}}(G/\gamma)$ and 2D quantum Ising finite-size scaling ($\beta = 0.3264, \nu = 0.6300$) | <span class="scope">Partial · L = 2–4 vs 5–12</span> |
+    | Fig. 7 | Relaxation dynamics of mean boson number $n(t)$ from displaced initial state $W_{\mathrm{init},1}$ showing critical slowing down across $G/G_c$ | <span class="scope">Partial · 3 × 3 vs 12 × 12</span> |
+    | Fig. 8 | Critical parity relaxation $\ln|\langle\hat{\Pi}(t)\rangle - \langle\hat{\Pi}\rangle_{\mathrm{ss}}|$, asymptotic decay rate (Liouvillian gap) $\lambda(G, L)$, and dynamical scaling $\lambda L^z$ ($z = 2.0235$) | <span class="scope">Partial · L = 2–4 vs 5–12</span> |
 
-This page reproduces all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs. It needs neither Fock truncation nor Monte Carlo sampling. It supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`), integrated with trace-retracted RK4.
+This page compares all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs. It needs neither Fock truncation nor Monte Carlo sampling. It supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`), integrated with trace-retracted RK4.
 
 !!! danger "Published Erratum"
     - **Items:** arXiv:2507.14076 Fig. 3 horizontal axis; Appendix B phase-space Lindbladian equations ($\mathcal{L}_\eta W$, $\mathcal{L}_\kappa W$ Eq. (B13), and Eq. (B2) sum limit); Appendix D $W_{\mathrm{init},1}$ displacement amplitude vs. Fig. 7.
@@ -124,7 +130,7 @@ This page reproduces all 6 numerical figures of Tosca, Carnazza, Giacomelli, and
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 12 vs 128 Gaussians</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2507.14076 Fig. 4](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig4_nonlocal.webp)](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig4_nonlocal.webp)
@@ -156,7 +162,7 @@ This page reproduces all 6 numerical figures of Tosca, Carnazza, Giacomelli, and
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · L = 2–4 vs 5–12</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2507.14076 Fig. 6](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig6_parity.webp)](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig6_parity.webp)
@@ -188,7 +194,7 @@ This page reproduces all 6 numerical figures of Tosca, Carnazza, Giacomelli, and
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 3 × 3 vs 12 × 12</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2507.14076 Fig. 7](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig7_dyn.webp)](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig7_dyn.webp)
@@ -220,7 +226,7 @@ This page reproduces all 6 numerical figures of Tosca, Carnazza, Giacomelli, and
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · L = 2–4 vs 5–12</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2507.14076 Fig. 8](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig8_gap.webp)](../../assets/benchmarks/tosca_2025_vmg/repro_2507_fig8_gap.webp)

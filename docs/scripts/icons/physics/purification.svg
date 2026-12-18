@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M72 4V84" stroke-dasharray="3 5" stroke-opacity=".55"/>
+  <path d="M23 27Q72 -9 121 27M23 27V62M121 27V62M56 27V62M88 27V62" stroke-opacity=".62"/>
+  <path d="M23 27H56Q72 5 88 27H121M56 27Q72 37 88 27"/>
+  <g fill="currentColor" stroke="none">
+    <circle cx="23" cy="27" r="6"/><circle cx="56" cy="27" r="6"/>
+    <circle cx="88" cy="27" r="6"/><circle cx="121" cy="27" r="6"/>
+  </g>
+  <g class="warm">
+    <path d="M23 62Q39 78 56 62Q72 48 88 62Q104 78 121 62"/>
+    <g fill="var(--paper)">
+      <circle cx="23" cy="62" r="6"/><circle cx="56" cy="62" r="6"/>
+      <circle cx="88" cy="62" r="6"/><circle cx="121" cy="62" r="6"/>
+    </g>
+  </g>
+</svg>

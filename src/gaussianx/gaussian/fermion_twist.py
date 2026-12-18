@@ -21,6 +21,7 @@ from .fermions import majorana_covariance
 from .pfaffian import (
     _batched_parts_congruence,
     _fermix_det,
+    _fermix_pf,
     _is_well_cond,
     _pf_inv_from_precomp,
     pf,
@@ -60,12 +61,92 @@ def _is_block_offdiag(A: Array) -> Array:
 def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     r"""Exact $(\mathrm{Pf}(A), G(A))$ using $m \times m$ `fermix.det` if block-off-diagonal, else `pf_and_adjugate`."""
     n = A.shape[-1]
-    if n == 0 or n % 2 != 0:
+    if n == 0 or n % 2 != 0 or A.ndim != 2:
         return pf_and_adjugate(A)
     upper = jnp.triu(A, 1)
     A_skew = upper - upper.mT
     is_blk = jax.lax.stop_gradient(_is_block_offdiag(A_skew))
     return jax.lax.cond(is_blk, _block_pf_and_adjugate, pf_and_adjugate, A_skew)
+
+
+def _block_pf(A: Array) -> Array:
+    r"""Exact $\mathrm{Pf}(A) = (-1)^{m(m-1)/2} \det(A_{01})$ for block-off-diagonal skew $A$."""
+    m = A.shape[-1] // 2
+    perm_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=A.real.dtype)
+    return (perm_sign * _fermix_det(A[:m, m:])).astype(A.dtype)
+
+
+@jax.custom_jvp
+def _fast_pf_2d(A_skew: Array) -> Array:
+    is_blk = jax.lax.stop_gradient(_is_block_offdiag(A_skew))
+    return jax.lax.cond(
+        is_blk,
+        _block_pf,
+        lambda a: _fermix_pf(a, skew_symmetrize=False),
+        A_skew,
+    )
+
+
+@_fast_pf_2d.defjvp
+def _fast_pf_2d_jvp(primals, tangents):
+    (A_skew,), (dA,) = primals, tangents
+    val, G = _fast_pf_and_adjugate(A_skew)
+    return val, 0.5 * jnp.sum(G.mT * dA, axis=(-2, -1))
+
+
+def _fast_pf(A: Array) -> Array:
+    r"""Exact $\mathrm{Pf}(A)$ using $m \times m$ `fermix.det` when block-off-diagonal, certified through 3rd derivatives."""
+    n = A.shape[-1]
+    if n == 0 or n % 2 != 0 or A.ndim != 2:
+        return pf(A)
+    upper = jnp.triu(A, 1)
+    return _fast_pf_2d(upper - upper.mT)
+
+
+def _block_twist_det(Gamma_m: Array, alpha: Array) -> Array:
+    r"""Direct $N \times N$ `fermix.det` for block-off-diagonal $\Gamma_m$, avoiding $2N \times 2N$ complex allocation."""
+    N = Gamma_m.shape[-1] // 2
+    cdtype = jnp.result_type(Gamma_m, alpha, 1j)
+    exp_ia = jnp.exp(1j * jnp.asarray(alpha, dtype=cdtype))
+    u = 0.5 * (1.0 + exp_ia)
+    v = 0.5 * (1.0 - exp_ia)
+    M = jnp.asarray(Gamma_m[:N, N:], dtype=cdtype)
+    # B[:N, N:] = diag(u) - v[:, None] * M; perm_sign * blk_sign == +1 identically!
+    K = (-v[:, None] * M).at[jnp.arange(N), jnp.arange(N)].add(u)
+    return _fermix_det(K)
+
+
+@jax.custom_jvp
+def _fast_twist_expect_0(Gamma_m: Array, alpha: Array) -> Array:
+    is_blk = jax.lax.stop_gradient(_is_block_offdiag(Gamma_m))
+
+    def _general(args):
+        gm, a = args
+        B, _, perm_sign = _twist_kernel(gm, a)
+        upper = jnp.triu(B, 1)
+        return perm_sign * _fermix_pf(upper - upper.mT, skew_symmetrize=False)
+
+    return jax.lax.cond(
+        is_blk,
+        lambda args: _block_twist_det(args[0], args[1]),
+        _general,
+        (Gamma_m, alpha),
+    )
+
+
+@_fast_twist_expect_0.defjvp
+def _fast_twist_expect_0_jvp(primals, tangents):
+    Gamma_m, alpha = primals
+    dGamma_m, dalpha = tangents
+    (B, _, perm_sign), (dB, _, _) = jax.jvp(
+        _twist_kernel, (Gamma_m, alpha), (dGamma_m, dalpha)
+    )
+    upper_B = jnp.triu(B, 1)
+    B_skew = upper_B - upper_B.mT
+    upper_dB = jnp.triu(dB, 1)
+    dB_skew = upper_dB - upper_dB.mT
+    val, G = _fast_pf_and_adjugate(B_skew)
+    return perm_sign * val, perm_sign * 0.5 * jnp.sum(G.mT * dB_skew, axis=(-2, -1))
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
@@ -165,9 +246,13 @@ def fermion_twisted_expect(
             Gamma_m, alpha, rows_majorana, active
         )
     N = Gamma_m.shape[-1] // 2
-    B, s_vec, perm_sign = _twist_kernel(Gamma_m, alpha)
     if rows_majorana is None or rows_majorana.shape[-2] == 0:
-        return perm_sign * pf(B)
+        if Gamma_m.ndim == 2 and N > 0:
+            return _fast_twist_expect_0(Gamma_m, alpha)
+        B, _, perm_sign = _twist_kernel(Gamma_m, alpha)
+        return perm_sign * _fast_pf(B)
+
+    B, s_vec, perm_sign = _twist_kernel(Gamma_m, alpha)
 
     L = jnp.asarray(rows_majorana, dtype=B.dtype)
     k = L.shape[-2]
@@ -179,6 +264,35 @@ def fermion_twisted_expect(
     W_full = L @ I_m_iG @ L.T
     W_u = jnp.triu(W_full, 1)
     W = W_u - W_u.T
+    if k == 2 and B.ndim == 2:
+        pf_B, G_B = _fast_pf_and_adjugate(B)
+        return perm_sign * (W[0, 1] * pf_B + P[:, 0] @ (G_B @ P[:, 1]))
+    if k >= 4 and B.ndim == 2:
+        upper = jnp.triu(B, 1)
+        B_skew = upper - upper.mT
+        is_blk = jax.lax.stop_gradient(_is_block_offdiag(B_skew))
+        m = B_skew.shape[-1] // 2
+        K = B_skew[:m, m:]
+        det_K, K_inv = jax.lax.stop_gradient(_fermix_det(K, return_inv=True))
+        ok = is_blk & jax.lax.stop_gradient(_is_well_cond(K, det_K, K_inv))
+
+        def _schur(args):
+            b_s, p_m, w_m, dk, ki = args
+            blk_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=b_s.real.dtype)
+            val0 = jnp.where(ok, (blk_sign * dk).astype(b_s.dtype), jnp.zeros((), dtype=b_s.dtype))
+            ki_s = jnp.where(ok, ki, jnp.zeros_like(ki))
+            z = jnp.zeros((m, m), dtype=b_s.dtype)
+            B_inv0 = jnp.block([[z, -ki_s.T], [ki_s, z]])
+            pf_b, B_inv = _pf_inv_from_precomp(b_s, val0, B_inv0)
+            return perm_sign * pf_b * pf(w_m + p_m.T @ B_inv @ p_m)
+
+        def _full_border(args):
+            b_s, p_m, w_m, _, _ = args
+            M_border = jnp.block([[b_s, p_m], [-p_m.T, w_m]])
+            return perm_sign * pf(M_border)
+
+        return jax.lax.cond(ok, _schur, _full_border, (B_skew, P, W, det_K, K_inv))
+
     M_border = jnp.block([[B, P], [-P.T, W]])
     return perm_sign * pf(M_border)
 
@@ -191,13 +305,15 @@ def fermion_twisted_2pt(
     *,
     is_majorana: bool = True,
     active: Array | tuple[int, ...] | list[int] | None = None,
-) -> Array:
+    return_expect: bool = False,
+) -> Array | tuple[Array, Array]:
     r"""Batched division-free 2-point table $\mathrm{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
 
     Uses `pfaffian.pf_and_adjugate` (division-free even when $\mathrm{Pf}(B) = 0$ with
     $\mathrm{corank}\, \le 2$, and certified through 2nd derivatives).
     `rows_left` has shape `(..., m1, 2*N)` or `(2*N,)`;
     `rows_right` has shape `(..., m2, 2*N)` or `(2*N,)`.
+    When `return_expect=True`, returns `(p_val, out)` from the same single Pfaffian pass.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
@@ -222,7 +338,10 @@ def fermion_twisted_2pt(
     P2 = (I_m_iG @ L2.T) * s_vec[:, None]  # (2N, m2)
     W12 = L1 @ I_m_iG @ L2.T  # (m1, m2)
     out = perm_sign * (W12 * pf_B + P1.T @ G_B @ P2)
-    return out[0, 0] if single else out
+    res = out[0, 0] if single else out
+    if return_expect:
+        return perm_sign * pf_B, res
+    return res
 
 
 def fermion_parity_2pt(
@@ -346,7 +465,7 @@ def fermion_parity_expect(
         # (-i)^s (-i)^s = (-1)^s from exp(i pi n_j) = -i a_{1j} a_{2j} and <a_p a_q> = -i Gamma_m[p, q],
         # giving overall sign (-1)^{s(s+1)/2} (equals +1 at vacuum where Gamma_m = [[0, -I], [I, 0]]).
         sign = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
-        return sign * pf(Gm_s)
+        return sign * _fast_pf(Gm_s)
 
     alpha = jnp.zeros(N, dtype=jnp.result_type(Gamma_m, 0.0)).at[idx_m].set(jnp.pi)
     return fermion_twisted_expect(Gamma_m, alpha, rows_majorana, is_majorana=True)

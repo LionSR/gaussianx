@@ -3,32 +3,38 @@
 <div class="bench-meta" markdown="1">
 **Paper:** S. Jiang and T. Shi, *Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States*, [arXiv:2607.08176](https://arxiv.org/abs/2607.08176) (2026).
 
+<span class="scope">Smaller systems</span> The gallery uses exact electrons on up to 12 sites. The paper reaches 120-site chains and 48 × 4 cylinders with matrix product states.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.vqs.ExactMatterBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
 
-**Coverage (`arXiv:2607.08176`):** **13** total items · **11 / 11** numerical figures + **2 / 2** numerical tables reproduced 1-to-1 · **0** pure schematics excluded.
-
 **Compute:** Single CPU workstation (float64) · ~14 min for all 11 gallery figures and 2 tables (`ExactMatterBackend`, $N \le 12$) · ~31 min (`reproduce_2607_08176.py`) and ~41 min (`run_ngsmps.py`) for `QuimbMPSBackend` DMRG2 suites ($L \le 16$, $2 \times 6$, $\chi \le 192$) · pass `--cluster` for HPC-scale cylinders.
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2607.08176 (13 / 13 numerical reproduced)"
+??? info "Figure and table guide · arXiv:2607.08176"
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1 | 1D generalized Hubbard–Holstein nearest-neighbor attraction $|V_{\mathrm{nn}}/t|$ vs. $\lambda$ ($r_g = 0\text{–}4$, $12.5\%$ & $25\%$ doping) | Reproduced (1-to-1) |
-    | Fig. 2 | 1D macroscopic phase-separation density profile and homogeneous $15\%$-doped Luttinger-liquid correlations | Reproduced (1-to-1) |
-    | Fig. 3 | 2D half-filled Hubbard–Holstein phase diagram ($\omega = 5t$) in the $(u, \lambda)$ plane | Reproduced (1-to-1) |
-    | Fig. 4 | 2D half-filled axial correlations ($u = 0, \lambda = 0.4$) and Luttinger exponents along $\lambda = 1$ | Reproduced (1-to-1) |
-    | Table I | Luttinger exponents $K_\rho, K_\sigma, K_{\mathrm{d},\square}$ along the $\lambda = 2$ and $\lambda = 4$ cuts of Fig. 3 | Reproduced (1-to-1) |
-    | Table II | Renormalized polaronic hopping amplitudes $\tilde{t}_{c,c+\hat{\alpha}}$ along the anti-adiabatic line $u = 2\lambda$ | Reproduced (1-to-1) |
-    | Fig. 5 | $1/8$-doped AFM stripe density, spin correlations, $S_\sigma(k_x,\pi)$, and double occupancy ($u = 8$) | Reproduced (1-to-1) |
-    | Fig. 6 | Bipolaronic stripe charge map $\langle n_{i_x,i_y} \rangle$ and long-range effective interaction $V_{\mathbf{i}_c, \mathbf{i}}$ ($\lambda = 2, u = 2, \omega = t$) | Reproduced (1-to-1) |
-    | Fig. 7 | Microscopic second-order $t$-$J$ decomposition of double occupancy ($\langle n_\uparrow n_\downarrow\rangle_{\mathrm{Est.}}$, $\langle \mathcal{P}^S \rangle$, $\tilde{t}/\Delta E$, $\tilde{t}^2/\Delta E$) | Reproduced (1-to-1) |
-    | Fig. 8 (App. B.1) | 1D Maxwell construction: energy per hole $\mathcal{E}(\delta)$ vs. doping $\delta$ | Reproduced (1-to-1) |
-    | Fig. 9 (App. B.2) | NGS-MPS vs. NGS-ED torus benchmark ($\omega = 5t, \lambda = 2, 4$ half-filled and $\omega = t, \lambda = 4$ doped) | Reproduced (1-to-1) |
-    | Fig. 10 (App. C) | Supplemental 4-leg cylinder pair correlations ($\lambda = 4, u = 8$) and open-ladder CDW density profile ($\lambda = 0.4, u = 0$) | Reproduced (1-to-1) |
-    | Fig. 11 (App. D) | Geometric frustration on 3-leg cylinder ($u = 10, \omega = 5t$): 3-leg vs. 4-leg phase diagram, $S_\sigma(\mathbf{Q})$, and correlations at $\lambda = 4$ | Reproduced (1-to-1) |
+    | Fig. 1 | 1D generalized Hubbard–Holstein nearest-neighbor attraction $|V_{\mathrm{nn}}/t|$ vs. $\lambda$ ($r_g = 0\text{–}4$, $12.5\%$ & $25\%$ doping) | <span class="scope">Partial · 8 and 10 sites</span> |
+    | Fig. 2 | 1D macroscopic phase-separation density profile and homogeneous $15\%$-doped Luttinger-liquid correlations | <span class="scope">Partial · 10 sites</span> |
+    | Fig. 3 | 2D half-filled Hubbard–Holstein phase diagram ($\omega = 5t$) in the $(u, \lambda)$ plane | <span class="scope">Partial · 4 × 2 cylinder</span> |
+    | Fig. 4 | 2D half-filled axial correlations ($u = 0, \lambda = 0.4$) and Luttinger exponents along $\lambda = 1$ | <span class="scope">Partial · 5 × 2 cylinder</span> |
+    | Table I | Luttinger exponents $K_\rho, K_\sigma, K_{\mathrm{d},\square}$ along the $\lambda = 2$ and $\lambda = 4$ cuts of Fig. 3 | <span class="scope">Partial · smaller cylinder</span> |
+    | Table II | Renormalized polaronic hopping amplitudes $\tilde{t}_{c,c+\hat{\alpha}}$ along the anti-adiabatic line $u = 2\lambda$ | <span class="scope">Partial · smaller cylinder</span> |
+    | Fig. 5 | $1/8$-doped AFM stripe density, spin correlations, $S_\sigma(k_x,\pi)$, and double occupancy ($u = 8$) | <span class="scope">Partial · 5 × 2 cylinder, 20% doping</span> |
+    | Fig. 6 | Bipolaronic stripe charge map $\langle n_{i_x,i_y} \rangle$ and long-range effective interaction $V_{\mathbf{i}_c, \mathbf{i}}$ ($\lambda = 2, u = 2, \omega = t$) | <span class="scope">Partial · 5 × 2 cylinder, 20% doping</span> |
+    | Fig. 7 | Microscopic second-order $t$-$J$ decomposition of double occupancy ($\langle n_\uparrow n_\downarrow\rangle_{\mathrm{Est.}}$, $\langle \mathcal{P}^S \rangle$, $\tilde{t}/\Delta E$, $\tilde{t}^2/\Delta E$) | <span class="scope">Partial · 5 × 2 cylinder, 20% doping</span> |
+    | Fig. 8 (App. B.1) | 1D Maxwell construction: energy per hole $\mathcal{E}(\delta)$ vs. doping $\delta$ | <span class="scope">Partial · 8–12 sites</span> |
+    | Fig. 9 (App. B.2) | NGS-MPS vs. NGS-ED torus benchmark ($\omega = 5t, \lambda = 2, 4$ half-filled and $\omega = t, \lambda = 4$ doped) | <span class="scope">Partial · 8-site torus</span> |
+    | Fig. 10 (App. C) | Supplemental 4-leg cylinder pair correlations ($\lambda = 4, u = 8$) and open-ladder CDW density profile ($\lambda = 0.4, u = 0$) | <span class="scope">Partial · 5 × 2 cylinder and ladder</span> |
+    | Fig. 11 (App. D) | Geometric frustration on 3-leg cylinder ($u = 10, \omega = 5t$): 3-leg vs. 4-leg phase diagram, $S_\sigma(\mathbf{Q})$, and correlations at $\lambda = 4$ | <span class="scope">Partial · 3 × 3 and 4 × 3 cylinders</span> |
 
-This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both tables (Tables I–II) of Jiang & Shi ([arXiv:2607.08176](https://arxiv.org/abs/2607.08176)). It uses the real-space NGS solver (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) and the translation-invariant momentum-space solver (`solve_ngsed_ground`). Locally, [`benchmarks/ngsmps/reproduce_2607_08176_gallery.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `ExactMatterBackend` (exact $D \to \infty$ electrons) on small chains, cylinders, ladders, and tori, while [`benchmarks/ngsmps/reproduce_2607_08176.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) runs the thin `quimb` DMRG2/TDVP bridge (`gaussianx.tn`). Passing `--cluster` to the gallery script runs `gaussianx.tn.QuimbMPSBackend` at the published sizes: $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
+The comparison uses the real-space NGS solver (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) and the translation-invariant momentum-space solver (`solve_ngsed_ground`). Locally, [`benchmarks/ngsmps/reproduce_2607_08176_gallery.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `ExactMatterBackend` (exact $D \to \infty$ electrons) on small chains, cylinders, ladders, and tori, while [`benchmarks/ngsmps/reproduce_2607_08176.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) runs the thin `quimb` DMRG2/TDVP bridge (`gaussianx.tn`). Passing `--cluster` to the gallery script runs `gaussianx.tn.QuimbMPSBackend` at the published sizes: $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
 
 !!! info "Compute Scale"
     - **Item:** arXiv:2607.08176 Figs. 1–11 and Tables I–II. The paper ran $L = 16, 80, 120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and a $4 \times 4$ torus. It used `FiniteMPS.jl`/`TensorKit.jl` with $\mathrm{SU}(2) \otimes \mathrm{U}(1)$ block-sparse DMRG up to $D \sim 2 \times 10^4$.
@@ -65,7 +71,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L = 8$ PBC & $L = 10$ OBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 and 10 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 1](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig1.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig1.webp)
@@ -95,7 +101,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L = 10$ OBC & PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 10 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 2](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig2.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig2.webp)
@@ -125,7 +131,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($4 \times 2$ cylinder)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 4 × 2 cylinder</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 3](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig3.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig3.webp)
@@ -155,7 +161,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($5 \times 2$ cylinder)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 5 × 2 cylinder</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 4](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig4.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig4.webp)
@@ -173,6 +179,8 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 
 ## arXiv:2607.08176 Table I — Luttinger Exponents along $\lambda = 2$ and $\lambda = 4$
+
+<span class="scope">Partial</span> 5 × 2 vs 48 × 4. The pairing column uses a rung singlet as a proxy.
 
 **Original caption (arXiv:2607.08176 Table I):** Luttinger exponents $K_\rho$, $K_\sigma$, and $K_{\mathrm{d},\square}$ at the representative points along the $\lambda = 2$ and $\lambda = 4$ cuts of Fig. 3 ($\omega = 5t$).
 
@@ -195,6 +203,8 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 | $(8.3, 4)$ | $K_{\mathrm{d},\square}$ | `1.82` | `0.83` | Rung-singlet proxy; monotonic rise reproduced |
 
 ## arXiv:2607.08176 Table II — Bulk Polaronic Hopping Renormalization along $u = 2\lambda$
+
+<span class="scope">Partial</span> 5 × 2 and 8 sites vs 48 × 4.
 
 **Original caption (arXiv:2607.08176 Table II):** Renormalized polaronic hopping amplitudes $\tilde{t}_{c,c+\hat{\alpha}}$ for a central bulk site $c$ in the axial ($\hat{\alpha} = \hat{x}$) and circumferential ($\hat{\alpha} = \hat{y}$) directions along the $u = 2\lambda$ line ($\omega = 5t$).
 
@@ -224,7 +234,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($5 \times 2$ cylinder, $20\%$ doped)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 5 × 2 cylinder, 20% doping</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 5](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig5.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig5.webp)
@@ -254,7 +264,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($5 \times 2$ cylinder)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 5 × 2 cylinder, 20% doping</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 6](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig6.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig6.webp)
@@ -284,7 +294,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($5 \times 2$ cylinder)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 5 × 2 cylinder, 20% doping</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 7](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig7.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig7.webp)
@@ -314,7 +324,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($L = 8, 10, 12$ PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8–12 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 8](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig8.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig8.webp)
@@ -344,7 +354,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (`tilted_8` torus)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8-site torus</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 9](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig9.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig9.webp)
@@ -374,7 +384,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($5 \times 2$ cylinder & ladder)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 5 × 2 cylinder and ladder</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 10](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig10.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig10.webp)
@@ -404,7 +414,7 @@ This benchmark reproduces all 11 numerical figures (Figs. 1–11) and both table
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($3 \times 3$ / $4 \times 3$ cylinder)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 3 × 3 and 4 × 3 cylinders</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2607.08176 Fig. 11](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig11.webp)](../../assets/benchmarks/jiang_2026_ngsmps/repro_2607_fig11.webp)

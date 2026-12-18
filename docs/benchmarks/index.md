@@ -1,184 +1,152 @@
 # Benchmarks
 
-One-to-one side-by-side comparisons of **published figures and tables** against `gaussianx` runs. Every card lets you toggle between side-by-side and stacked views, and clicking any panel opens a full-resolution lightbox. Schematics, formula tables, and hardware scaling plots are listed and excluded. Verified errata appear in red, protocol/convention notes in amber, and compute-scale notes in blue.
+Choose a system to compare the published figures with gaussianx. A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
 
-<div class="doc-gallery" markdown="1">
-<div class="doc-card" markdown="1">
-<div class="doc-card-img" markdown="1">
+<div class="problem-grid" markdown="1">
 
-[![2D Hubbard-Holstein NGSED phase diagram](../assets/benchmarks/wang_2020_ngsed/repro_fig2_hh_phase_diagram.webp)](electron_phonon/wang_2020_ngsed.md)
+- [:physics-phonon: **Electron–phonon** Lattice distortions](electron_phonon/shi_2018_ngs.md)
+- [:physics-thermal-pairing: **Superconductivity** Thermal phases](electron_phonon/shi_2020_thermal.md)
+- [:physics-trapped-ions: **Trapped ions** <span class="scope">Smaller chains</span>](electron_phonon/knoerzer_2021_ions.md)
+- [:physics-rabi: **Rabi–Hubbard** <span class="scope">Shorter chains</span>](electron_phonon/mei_2022_rabi_hubbard.md)
+- [:physics-charge-order: **Hubbard–Holstein** <span class="scope">Smaller clusters</span>](electron_phonon/wang_2020_ngsed.md)
+- [:physics-cylinder: **Cylinders and ladders** <span class="scope">Smaller systems</span>](electron_phonon/jiang_2026_ngsmps.md)
+- [:physics-bose-hubbard: **Bose–Hubbard** Collective excitations](bosonic_geometry/guaita_2019_bose_hubbard.md)
+- [:physics-hubbard: **Fermi–Hubbard** <span class="scope">Smaller lattice</span>](fermi_hubbard/kraus_hubbard.md)
+- [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
+- [:physics-hubbard: **1D & 2D Hubbard FGS** Pairing and duality](fermi_hubbard/shi_2023_hubbard_fgs.md)
+- [:physics-bose-polaron: **Bose polarons** Impurity in a gas](polarons/christianen_bose_polaron.md)
+- [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
+- [:physics-quench: **Heavy Fermi FDA** Exact Ramsey & RF](polarons/schmidt_2018_fermi_fda.md)
+- [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
+- [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
+- [:physics-screening: **Screening clouds** <span class="scope">Smaller systems</span>](lcgs/boutin_bauer_2021_impurity.md)
+- [:physics-junction: **Molecular junctions** <span class="scope">Shorter leads</span>](impurities/shi_2019_anderson_holstein.md)
+- [:physics-josephson: **Josephson junctions** <span class="scope">Mixed sizes</span>](impurities/wei_2025_sc_kondo.md)
+- [:physics-gauge: **Lattice gauge fields** String breaking](lgt/sala_2018_lgt.md)
+- [:physics-spins: **Spin glasses** <span class="scope">Mixed sizes</span>](spin_glasses/schindler_2022_qsk.md)
+- [:physics-fermions: **Interacting fermions** <span class="scope">Reduced sampling</span>](lcgs/cruz_2026_beyond_mf.md)
+- [:physics-symmetry: **Symmetry restoration** <span class="scope">Reduced basis</span>](lcgs/rodriguez_guzman_2014_fed.md)
+- [:physics-superposition: **Superpositions** Wave packet revivals](lcgs/gaussian_superpositions.md)
+- [:physics-bosonic-code: **Bosonic qubits** Phase-space codes](lcgs/bourassa_2021_bosonic.md)
+- [:physics-cavity: **Lossy cavities** <span class="scope">Smaller lattices</span>](lcgs/tosca_2025_vmg.md)
+- [:physics-cavity: **Cavity ferroelectric** Polaritonic phase transition](cavity_qed/ashida_2020_cavity_ferroelectric.md)
+- [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
+- [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
+- [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
+- [:physics-symmetry: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
 
-</div>
-<div class="doc-card-body" markdown="1">
-
-**Electron–phonon (NGSED & NGSMPS):** 2D Hubbard–Holstein CDW–AFM phase diagram, pairing peak, and excitation gap on a 10-site cluster ($D_e = 63{,}504$). [View comparisons](electron_phonon/wang_2020_ngsed.md)
-
-</div>
-</div>
-<div class="doc-card" markdown="1">
-<div class="doc-card-img" markdown="1">
-
-[![Multi-Gaussian bosonic AD-TDVP](../assets/benchmarks/lcgs/repro_fig1_boson_tdvp.webp)](lcgs/gaussian_superpositions.md)
-
-</div>
-<div class="doc-card-body" markdown="1">
-
-**Gaussian superpositions (LCGS):** Multi-Gaussian bosonic AD-TDVP for Kerr cat-state revivals and Bose–Hubbard dimer fidelity against exact Fock ED. [View comparisons](lcgs/gaussian_superpositions.md)
-
-</div>
-</div>
-<div class="doc-card" markdown="1">
-<div class="doc-card-img" markdown="1">
-
-[![1+1D U(1) lattice gauge theory string breaking](../assets/benchmarks/sala_2018_lgt/repro_fig2_3_u1_dynamics.webp)](lgt/sala_2018_lgt.md)
-
-</div>
-<div class="doc-card-body" markdown="1">
-
-**Lattice gauge theories:** 1+1D $\mathrm{U}(1)$ Schwinger string-breaking electric-flux dynamics after Gauss-law elimination. [View comparisons](lgt/sala_2018_lgt.md)
-
-</div>
-</div>
-<div class="doc-card" markdown="1">
-<div class="doc-card-img" markdown="1">
-
-[![3D Bose polaron phase map and quasiparticle weight](../assets/benchmarks/christianen_bose_polaron/repro_2108_fig6_lics_z.webp)](polarons/christianen_bose_polaron.md)
-
-</div>
-<div class="doc-card-body" markdown="1">
-
-**Continuum polarons:** 3D Bose polaron Li–Cs quasiparticle weight $Z$ phase maps and critical coupling contour $a^*(n_0)$. [View comparisons](polarons/christianen_bose_polaron.md)
-
-</div>
-</div>
 </div>
 
 ## Running benchmarks locally
 
-Install benchmark dependencies from the repo root before running scripts under `benchmarks/`:
+Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
 
 ```sh
 uv pip install -e '.[benchmarks]'
 ```
 
-Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Ising chains) live under `benchmarks/hubbard/`, `benchmarks/reuse/`, `benchmarks/moving_frame/`, `benchmarks/pfaffian/`, and `benchmarks/ising/`. See [Full comparison table](table.md) for a single-page summary of all datasets.
-
 ---
 
-## Master 36-Paper Coverage Rollup
+<a id="master-32-paper-coverage-rollup"></a>
+<a id="master-33-paper-coverage-rollup"></a>
+<a id="master-34-paper-coverage-rollup"></a>
+<a id="master-35-paper-coverage-rollup"></a>
+<a id="master-36-paper-coverage-rollup"></a>
 
-**Grand total across all 36 papers:** **346** published items · **261 / 261** numerical figures + **15 / 15** numerical tables (**276 / 276 = 100%** reproduced 1-to-1) · **70** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
+## Paper coverage { #paper-coverage }
 
-| arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
-|---|---|---:|---:|---:|---:|---|---|
-| [1707.05902](https://arxiv.org/abs/1707.05902) | Shi, Demler & Cirac (2018) | 14 | 13 | 0 | 1 | **13 / 13 figs** | [View](electron_phonon/shi_2018_ngs.md) |
-| [1912.11907](https://arxiv.org/abs/1912.11907) | Shi, Demler & Cirac (2020) | 3 | 3 | 0 | 0 | **3 / 3 figs** | [View](electron_phonon/shi_2020_thermal.md) |
-| [2108.13730v2](https://arxiv.org/abs/2108.13730v2) | Knörzer et al. (2021) | 9 | 9 | 0 | 0 | **9 / 9 figs** | [View](electron_phonon/knoerzer_2021_ions.md) |
-| [1910.01792](https://arxiv.org/abs/1910.01792) | Wang et al. (2020) | 17 | 16 | 0 | 1 | **16 / 16 figs** | [View](electron_phonon/wang_2020_ngsed.md) |
-| [2101.03495](https://arxiv.org/abs/2101.03495) | Wang et al. (2021) | 8 | 7 | 0 | 1 | **7 / 7 figs** | [View](electron_phonon/wang_2020_ngsed.md) |
-| [2607.08176](https://arxiv.org/abs/2607.08176) | Jiang & Shi (2026) | 13 | 11 | 2 | 0 | **11 / 11 figs · 2 / 2 tabs** | [View](electron_phonon/jiang_2026_ngsmps.md) |
-| [2110.03227](https://arxiv.org/abs/2110.03227) | Mei et al. (2022) | 13 | 9 | 0 | 4 | **9 / 9 figs** | [View](electron_phonon/mei_2022_rabi_hubbard.md) |
-| [1907.04837](https://arxiv.org/abs/1907.04837) | Guaita et al. (2019) | 13 | 10 | 0 | 3 | **10 / 10 figs** | [View](bosonic_geometry/guaita_2019_bose_hubbard.md) |
-| [2004.01015](https://arxiv.org/abs/2004.01015) | Hackl et al. (2020) | 11 | 1 | 0 | 10 | **1 / 1 fig** | [View](bosonic_geometry/hackl_2020_geometry.md) |
-| [2009.11884](https://arxiv.org/abs/2009.11884) | Windt, Jahn, Eisert & Hackl (2021) | 9 | 0 | 2 | 7 | **2 / 2 tabs** | [View](bosonic_geometry/windt_2021_gaussian_opt.md) |
-| [2010.15518](https://arxiv.org/abs/2010.15518) | Hackl & Bianchi (2021) | 2 | 0 | 0 | 2 | **Pure theory (0 / 0)** | [View](bosonic_geometry/foundations_u3.md) |
-| [2409.11628](https://arxiv.org/abs/2409.11628) | Guaita, Hackl & Quella (2024) | 10 | 3 | 0 | 7 | **3 / 3 figs** | [View](bosonic_geometry/foundations_u3.md) |
-| [2204.02923](https://arxiv.org/abs/2204.02923) | Schindler et al. (2022) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](spin_glasses/schindler_2022_qsk.md) |
-| [2012.12162](https://arxiv.org/abs/2012.12162) | Guaita et al. (2021) | 0 | 0 | 0 | 0 | **Pure theory (0 / 0)** | [View](spin_glasses/schindler_2022_qsk.md) |
-| [1805.05190](https://arxiv.org/abs/1805.05190) | Sala et al. (2018 PRD) | 7 | 6 | 1 | 0 | **6 / 6 figs · 1 / 1 tab** | [View](lgt/sala_2018_lgt.md) |
-| [1811.04899](https://arxiv.org/abs/1811.04899) | Sala et al. (2018 PoS) | 2 | 2 | 0 | 0 | **2 / 2 figs** | [View](lgt/sala_2018_lgt.md) |
-| [1801.05825](https://arxiv.org/abs/1801.05825) | Ashida et al. (2018 PRL) | 4 | 4 | 0 | 0 | **4 / 4 figs** | [View](impurities/ashida_2018_kondo.md) |
-| [1802.03861](https://arxiv.org/abs/1802.03861) | Ashida et al. (2018 PRB) | 10 | 8 | 0 | 2 | **8 / 8 figs** | [View](impurities/ashida_2018_kondo.md) |
-| [1904.00932](https://arxiv.org/abs/1904.00932) | Shi, Cirac & Demler (2019) | 12 | 10 | 0 | 2 | **10 / 10 figs** | [View](impurities/shi_2019_anderson_holstein.md) |
-| [2501.05562](https://arxiv.org/abs/2501.05562) | Wei, Shi et al. (2025) | 13 | 13 | 0 | 0 | **13 / 13 figs** | [View](impurities/wei_2025_sc_kondo.md) |
-| [2108.03175](https://arxiv.org/abs/2108.03175) | Christianen, Cirac & Schmidt (2022) | 10 | 7 | 1 | 2 | **7 / 7 figs · 1 / 1 tab** | [View](polarons/christianen_bose_polaron.md) |
-| [2306.09075](https://arxiv.org/abs/2306.09075) | Christianen, Cirac & Schmidt (2023) | 14 | 13 | 0 | 1 | **13 / 13 figs** | [View](polarons/christianen_bose_polaron.md) |
-| [1905.08523](https://arxiv.org/abs/1905.08523) | Ashida et al. (2019 PRL) | 5 | 4 | 0 | 1 | **4 / 4 figs** | [View](polarons/ashida_2019_boson_kondo.md) |
-| [1905.09615](https://arxiv.org/abs/1905.09615) | Ashida et al. (2019 PRA) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](polarons/ashida_2019_boson_kondo.md) |
-| [2008.02416](https://arxiv.org/abs/2008.02416) | Dolgirev et al. (2021) | 10 | 10 | 0 | 0 | **10 / 10 figs** | [View](polarons/dolgirev_qu_fermi_polaron.md) |
-| [2209.10998](https://arxiv.org/abs/2209.10998) | Qu et al. (2022) | 7 | 6 | 0 | 1 | **6 / 6 figs** | [View](polarons/dolgirev_qu_fermi_polaron.md) |
-| [1408.2567](https://arxiv.org/abs/1408.2567) | Rodríguez-Guzmán et al. (2014) | 11 | 8 | 2 | 1 | **8 / 8 figs · 2 / 2 tabs** | [View](lcgs/rodriguez_guzman_2014_fed.md) |
-| [2105.01088](https://arxiv.org/abs/2105.01088) | Boutin & Bauer (2021) | 7 | 7 | 0 | 0 | **7 / 7 figs** | [View](lcgs/boutin_bauer_2021_impurity.md) |
-| [2103.05530](https://arxiv.org/abs/2103.05530) | Bourassa et al. (2021) | 21 | 12 | 1 | 8 | **12 / 12 figs · 1 / 1 tab** | [View](lcgs/bourassa_2021_bosonic.md) |
-| [2611.19313](https://arxiv.org/abs/2611.19313) | Cruz, Cirac & Wild (2026) | 17 | 14 | 0 | 3 | **14 / 14 figs** | [View](lcgs/cruz_2026_beyond_mf.md) |
-| [2507.14076](https://arxiv.org/abs/2507.14076) | Tosca, Carnazza, Giacomelli & Ciuti (2025) | 8 | 6 | 0 | 2 | **6 / 6 figs** | [View](lcgs/tosca_2025_vmg.md) |
-| [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
-| [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
-| [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| [1205.5113](https://arxiv.org/abs/1205.5113) | Kraus & Osborne (2013) | 7 | 2 | 4 | 1 | **2 / 2 figs · 4 / 4 tabs** | [View](fermi_hubbard/kraus_osborne_2012_dispersion.md) |
-| [2003.13695](https://arxiv.org/abs/2003.13695) | Ashida et al. (2020 PRX) | 16 | 10 | 0 | 6 | **10 / 10 figs** | [View](cavity_qed/ashida_2020_cavity_ferroelectric.md) |
-| **Total** | **36 papers** | **346** | **261** | **15** | **70** | **276 / 276 (100%)** | — |
+The 42 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
----
+### Electron–phonon and superconductivity
 
-## Electron–phonon and superconductivity
-
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Shi, Demler & Cirac ([1707.05902](https://arxiv.org/abs/1707.05902)) | Holstein and SSH polarons, return spectra, spin-boson impurity, two-sublattice Holstein, tangent excitations | [View comparisons](electron_phonon/shi_2018_ngs.md) |
-| Shi, Demler & Cirac ([1912.11907](https://arxiv.org/abs/1912.11907)) | Finite-temperature Holstein coexistence, $50\times 50$ attractive Hubbard BCS, temperature response | [View comparisons](electron_phonon/shi_2020_thermal.md) |
-| Knörzer et al. ([2108.13730](https://arxiv.org/abs/2108.13730)) | Trapped-ion spin–Holstein modes, paired Jordan–Wigner Pfaffian strings, 48-site ground states & domain walls | [View comparisons](electron_phonon/knoerzer_2021_ions.md) |
-| Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) | 2D Hubbard–Holstein NGSED ($D = 63{,}504$) and Kählerized TD-NGSED pump dynamics | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
-| Jiang & Shi ([2607.08176](https://arxiv.org/abs/2607.08176)) | Real-space Hubbard–Holstein NGSMPS on 1D chains, 2D cylinders, ladders, and tori (Figs. 1–11, Tables I–II) | [View comparisons](electron_phonon/jiang_2026_ngsmps.md) |
-| Mei et al. ([2110.03227](https://arxiv.org/abs/2110.03227)) | Trapped-ion $^{171}\mathrm{Yb}^+$ long-range Rabi–Hubbard QPT scaling ($N = 2\text{–}20$), exact `fock` & Holstein–Primakoff benchmarks, and zero-cutoff `gaussianx[tn]` moving-frame TD-NGSMPS real-time dynamics up to $N = 16$ ions and 16 unbounded phonon modes | [View comparisons](electron_phonon/mei_2022_rabi_hubbard.md) |
+| [Shi, Demler & Cirac (2018)](https://arxiv.org/abs/1707.05902) | [Figs. 1–13](electron_phonon/shi_2018_ngs.md) | 50-site polarons, spin impurities and 2D Holstein lattices |
+| [Shi, Demler & Cirac (2020)](https://arxiv.org/abs/1912.11907) | [Figs. 1–3](electron_phonon/shi_2020_thermal.md) | Thermal phases and real-space domains |
+| [Knörzer et al. (2021)](https://arxiv.org/abs/2108.13730v2) | [Figs. 1–3, S1–S6](electron_phonon/knoerzer_2021_ions.md) | <span class="scope">Smaller chains</span> 32 ions in Fig. 2 with checks at 48. Up to 96 in S6 |
+| [Mei et al. (2022)](https://arxiv.org/abs/2110.03227) | [Figs. 2–3, S2, S5–S10](electron_phonon/mei_2022_rabi_hubbard.md) | <span class="scope">Shorter chains</span> Up to 24 vs 30 ions in S5. S7 compares theory with measurements |
+| [Wang et al. (2020)](https://arxiv.org/abs/1910.01792) | [Figs. 2–17](electron_phonon/wang_2020_ngsed.md) | <span class="scope">Smaller clusters</span> 8 or 10 sites for NGSED. Selected checks use all 16 |
+| [Wang et al. (2021)](https://arxiv.org/abs/2101.03495) | [Figs. 2–8](electron_phonon/wang_2020_ngsed.md) | <span class="scope">Smaller clusters</span> 8-site pump dynamics, compared with 16 sites |
+| [Jiang & Shi (2026)](https://arxiv.org/abs/2607.08176) | [Figs. 1–11, Tables I–II](electron_phonon/jiang_2026_ngsmps.md) | <span class="scope">Smaller systems</span> Up to 12 sites with exact electrons. The paper uses MPS |
 
-## Bosonic TDVP and variational geometry
+### Bosonic TDVP and variational geometry
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Guaita et al. ([1907.04837](https://arxiv.org/abs/1907.04837)) | 1D–3D Bose–Hubbard Bloch Gaussian TDVP, Higgs and Goldstone spectra, Beliaev damping | [View comparisons](bosonic_geometry/guaita_2019_bose_hubbard.md) |
-| Hackl et al. ([2004.01015](https://arxiv.org/abs/2004.01015)) | Non-Kähler Lagrangian, McLachlan, energy-constrained, and Kählerized TDVP | [View comparisons](bosonic_geometry/hackl_2020_geometry.md) |
-| Windt, Jahn, Eisert & Hackl ([2009.11884](https://arxiv.org/abs/2009.11884)) | Lie-group Riemannian optimization on $\mathrm{Sp}(2N)$ & $\mathrm{O}(2N)$ purifications: Klein–Gordon & critical Ising EoP (Tables V–VI), exact Fock Conjecture 1, and CoP | [View comparisons](bosonic_geometry/windt_2021_gaussian_opt.md) |
-| Hackl–Bianchi ([2010.15518](https://arxiv.org/abs/2010.15518)), Guaita–Hackl–Quella ([2409.11628](https://arxiv.org/abs/2409.11628)) | Kähler Schmidt bipartitions, exact $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ lifts, $U_3$ filter, two-impurity Kondo | [View comparisons](bosonic_geometry/foundations_u3.md) |
+| [Guaita et al. (2019)](https://arxiv.org/abs/1907.04837) | [Figs. 1–9, 11](bosonic_geometry/guaita_2019_bose_hubbard.md) | Bose–Hubbard excitations in 1D–3D. DMRG points from the paper |
+| [Hackl et al. (2020)](https://arxiv.org/abs/2004.01015) | [Fig. 4](bosonic_geometry/hackl_2020_geometry.md) | Tangent projections on a non-Kähler manifold |
+| [Windt et al. (2021)](https://arxiv.org/abs/2009.11884) | [Tables V–VI](bosonic_geometry/windt_2021_gaussian_opt.md) | Gaussian purification with 100 table entries |
+| [Hackl & Bianchi (2021)](https://arxiv.org/abs/2010.15518) | [Theory](bosonic_geometry/foundations_u3.md) | Analytical Gaussian identities checked in Fock space |
+| [Guaita, Hackl & Quella (2024)](https://arxiv.org/abs/2409.11628) | [Figs. 4, 6, 8](bosonic_geometry/foundations_u3.md) | Phases of Gaussian transformations |
 
-## Spin glasses and generalized coherent states
+### Spin glasses and generalized coherent states
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Schindler et al. ([2204.02923](https://arxiv.org/abs/2204.02923)), Guaita et al. ([2012.12162](https://arxiv.org/abs/2012.12162)) | Quantum Sherrington–Kirkpatrick Chart B GCS, $\chi_{\mathrm{sg}}$, spin-1 MC Rényi-2 entropy up to $N = 200$, thermal Chart B | [View comparisons](spin_glasses/schindler_2022_qsk.md) |
+| [Schindler et al. (2022)](https://arxiv.org/abs/2204.02923) | [Figs. 1–5, S1](spin_glasses/schindler_2022_qsk.md) | <span class="scope">Mixed sizes</span> Up to 200 spins, 50 vs 150 in Fig. 5 |
+| [Guaita et al. (2021)](https://arxiv.org/abs/2012.12162) | [Theory](spin_glasses/schindler_2022_qsk.md) | Generalized coherent states |
 
-## Lattice gauge theories
+### Lattice gauge theories
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Sala et al. ([1805.05190](https://arxiv.org/abs/1805.05190), [1811.04899](https://arxiv.org/abs/1811.04899)) | 1+1D Gauss-law-eliminated $\mathrm{U}(1)$ Schwinger and parity-decoupled $\mathrm{SU}(2)$ LGT statics and string breaking | [View comparisons](lgt/sala_2018_lgt.md) |
+| [Sala et al. (2018 PRD)](https://arxiv.org/abs/1805.05190) | [Figs. 1–6, Table I](lgt/sala_2018_lgt.md) | Static potentials and string breaking. MPS reference from the paper |
+| [Sala et al. (2018 PoS)](https://arxiv.org/abs/1811.04899) | [Figs. 1–2](lgt/sala_2018_lgt.md) | Gauge fields in 1D. MPS reference from the paper |
 
-## Parity-decoupled quantum impurities
+### Parity-decoupled quantum impurities
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Ashida et al. ([1801.05825](https://arxiv.org/abs/1801.05825), [1802.03861](https://arxiv.org/abs/1802.03861)) | 1D anisotropic Kondo QPT, real-time quench, Bethe ansatz magnetization, and two-lead transport | [View comparisons](impurities/ashida_2018_kondo.md) |
-| Shi, Cirac & Demler ([1904.00932](https://arxiv.org/abs/1904.00932)) | Pure Anderson correlations/spectrum & vibrating Anderson–Holstein THz-STM junction with moving Lang–Firsov polaron | [View comparisons](impurities/shi_2019_anderson_holstein.md) |
-| Wei, Shi et al. ([2501.05562](https://arxiv.org/abs/2501.05562)) | 1D and 2D SC-Kondo YSR transitions, $\pi$-shift, PSP emission, and two-lead DC/AC Josephson transport | [View comparisons](impurities/wei_2025_sc_kondo.md) |
+| [Ashida et al. (2018 PRL)](https://arxiv.org/abs/1801.05825) | [Figs. 1–4](impurities/ashida_2018_kondo.md) | <span class="scope">Smaller systems</span> L = 63–200 vs 400, shorter leads for transport |
+| [Ashida et al. (2018 PRB)](https://arxiv.org/abs/1802.03861) | [Figs. 2–5, 7–10](impurities/ashida_2018_kondo.md) | <span class="scope">Shorter leads</span> 32–48 vs 100 sites in transport. Published MPS references |
+| [Shi, Cirac & Demler (2019)](https://arxiv.org/abs/1904.00932) | [Figs. 3–12](impurities/shi_2019_anderson_holstein.md) | <span class="scope">Shorter leads</span> 48–60 vs 100 sites per lead in Figs. 7–11 |
+| [Wei, Shi et al. (2025)](https://arxiv.org/abs/2501.05562) | [Figs. 1–10, A1–A3](impurities/wei_2025_sc_kondo.md) | <span class="scope">Mixed sizes</span> 41 × 41 in selected panels, smaller baths and leads elsewhere |
+| [Mochida & Ashida (2024)](https://arxiv.org/abs/2404.14148) | [Figs. 2–4](impurities/mochida_2024_cavity_kondo.md) | Cavity-enhanced Kondo temperature, screening length, virtual photons, and entanglement (`3 / 3` figs; 3 errata flagged) |
 
-## Continuum polarons and bosonic Kondo
+### Continuum polarons and bosonic Kondo
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Christianen, Cirac & Schmidt ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075)) | 3D LLP Bose polaron, Efimov clusters (Table I), Landau model, and finite-range beyond-Bogoliubov CS/GS/DE | [View comparisons](polarons/christianen_bose_polaron.md) |
-| Ashida et al. ([1905.08523](https://arxiv.org/abs/1905.08523), [1905.09615](https://arxiv.org/abs/1905.09615)) | Bosonic Kondo / Rydberg $^{87}\mathrm{Rb}(87s)$ impurity ($N_b = 80$, $N_{\mathrm{grid}} = 1600$), Ramsey spectra, $m\to\infty$ MC | [View comparisons](polarons/ashida_2019_boson_kondo.md) |
-| Dolgirev et al. ([2008.02416](https://arxiv.org/abs/2008.02416)), Qu et al. ([2209.10998](https://arxiv.org/abs/2209.10998)) | 1D McGuire and RPA Fermi polaron, 2D equal-mass and heavy-impurity polaron–molecule crossing and RF spectra | [View comparisons](polarons/dolgirev_qu_fermi_polaron.md) |
+| [Christianen et al. (2022)](https://arxiv.org/abs/2108.03175) | [Figs. 2–4, 6–9, Table I](polarons/christianen_bose_polaron.md) | Bose polarons and three-body thresholds for six atomic species |
+| [Christianen et al. (2023)](https://arxiv.org/abs/2306.09075) | [Figs. 1–13](polarons/christianen_bose_polaron.md) | Impurity clusters on finite momentum grids |
+| [Ashida et al. (2019 PRL)](https://arxiv.org/abs/1905.08523) | [Figs. 2–5](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Fig. 4, 80 in the high-resolution runs |
+| [Ashida et al. (2019 PRA)](https://arxiv.org/abs/1905.09615) | [Figs. 1–5, App. Fig. 1](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Figs. 1 and 3 |
+| [Dolgirev et al. (2021)](https://arxiv.org/abs/2008.02416) | [Figs. 1–10](polarons/dolgirev_qu_fermi_polaron.md) | <span class="scope">Smaller system</span> 151 vs 251 fermions in the 1D Ramsey calculation |
+| [Qu et al. (2022)](https://arxiv.org/abs/2209.10998) | [Figs. 1–3, 5–7](polarons/dolgirev_qu_fermi_polaron.md) | 2D polaron and molecule energies on radial and Cartesian grids |
+| [Schmidt et al. (2018)](https://arxiv.org/abs/1702.08587) | [Figs. 3–5, 7–20](polarons/schmidt_2018_fermi_fda.md) | Exact FDA, bosonization, and Toeplitz asymptotics (`17 / 17` numerical figs; 5 errata tracked in [#147](https://github.com/LionSR/gaussianx/issues/147)) |
 
-## Linear combinations and mixtures of Gaussian states
+### Linear combinations and mixtures of Gaussian states
 
-| Paper | System and variational method | Page |
+[Compare superpositions with exact diagonalization](lcgs/gaussian_superpositions.md).
+
+| Paper | Comparison | Scope |
 |---|---|---|
-| Overview (Cross-Paper Diagnostics) | Summary of fermionic `GaussianSum` / `GaussianMixture`, Boutin–Bauer SIAM/2CK, and bosonic multi-Gaussian AD-TDVP | [View overview](lcgs/gaussian_superpositions.md) |
-| Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)) | 2D $t\text{--}V$ variance-minimization flow, real-time TDVP Krylov subspaces, thermal MF, `iGasampling` & `rGasampling` | [View comparisons](lcgs/cruz_2026_beyond_mf.md) |
-| Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria ([1408.2567](https://arxiv.org/abs/1408.2567)) | 2D Hubbard $\mathrm{SU}(2) \times T_{\mathbf{r}} \times D_4$ symmetry-projected UHF/GHF-FED (Tables I–II, Figs. 2–9) | [View comparisons](lcgs/rodriguez_guzman_2014_fed.md) |
-| Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)) | SIAM & symmetric 2CK impurity LCGS variance extrapolation, Kondo cloud collapse, and Rényi-2 entropy | [View comparisons](lcgs/boutin_bauer_2021_impurity.md) |
-| Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)) | Bosonic GKP, cat & Fock qubits in phase space, CPTP channels, Algorithm 1 homodyne sampling, $T$-gate teleportation | [View comparisons](lcgs/bourassa_2021_bosonic.md) |
-| Tosca, Carnazza, Giacomelli & Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Wigner phase-space Variational Multi-Gaussian (VMG) Lindblad AD-TDVP for Kerr cats, nonlocal rings & 2D Bose–Hubbard | [View comparisons](lcgs/tosca_2025_vmg.md) |
+| [Cruz, Cirac & Wild (2026)](https://arxiv.org/abs/2611.19313) | [Figs. 1–14](lcgs/cruz_2026_beyond_mf.md) | <span class="scope">Reduced sampling</span> L ≤ 10 for sampling and L ≤ 18 for mean field. Smaller Krylov bases |
+| [Rodríguez-Guzmán et al. (2014)](https://arxiv.org/abs/1408.2567) | [Figs. 2–9, Tables I–II](lcgs/rodriguez_guzman_2014_fed.md) | <span class="scope">Reduced basis</span> 1–6 determinants vs 10–160 on the same lattices |
+| [Boutin & Bauer (2021)](https://arxiv.org/abs/2105.01088) | [Figs. 1–7](lcgs/boutin_bauer_2021_impurity.md) | <span class="scope">Smaller systems</span> 40 vs 500 sites in Figs. 1–3 |
+| [Bourassa et al. (2021)](https://arxiv.org/abs/2103.05530) | [12 figures, 1 table](lcgs/bourassa_2021_bosonic.md) | Bosonic codes, finite-resolution Wigner functions and homodyne samples |
+| [Tosca et al. (2025)](https://arxiv.org/abs/2507.14076) | [Figs. 2–4, 6–8](lcgs/tosca_2025_vmg.md) | <span class="scope">Smaller lattices</span> L = 2–4 vs 5–12 in 2D. Fewer Gaussians in the ring |
 
-## Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
+### Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Kraus & Cirac ([1005.5284](https://arxiv.org/abs/1005.5284)), Kraus, Lewenstein & Cirac ([1305.4577](https://arxiv.org/abs/1305.4577)), Kraus & Osborne ([1206.3102](https://arxiv.org/abs/1206.3102)) | $10\times 10$ 2D Hubbard gHFT (homogeneous, thermal, harmonic trap, BEC–BCS ramps), beyond-Gaussian `QuartetGaussian` ($\mathrm{FSBS}_4$) breaking the repulsive gHFT no-pairing barrier ($\mathcal{M} > 1$), and mixed-state Lindblad TDVP under spin-flip decoherence | [View comparisons](fermi_hubbard/kraus_hubbard.md) |
-| Kraus & Osborne ([1205.5113](https://arxiv.org/abs/1205.5113)) | $31\times 31$ 2D Hubbard gHFT dispersion relations ($\mathfrak{so}(8)$ per-$\mathbf{k}$ channels) and exact $\mathcal{O}(N)$ Woodbury generalized RPA (gapless Anderson–Bogoliubov sound and Néel AFM magnons, verified against `observable.tangent.linearize`) | [View comparisons](fermi_hubbard/kraus_osborne_2012_dispersion.md) |
+| [Kraus & Cirac (2010)](https://arxiv.org/abs/1005.5284) | [Figs. 2–24, Table I](fermi_hubbard/kraus_hubbard.md) | <span class="scope">Smaller lattice</span> 10 × 10 vs 24 × 24 for the correlations in Fig. 10 |
+| [Kraus, Lewenstein & Cirac (2013)](https://arxiv.org/abs/1305.4577) | [Fig. 2, Table I](fermi_hubbard/kraus_hubbard.md) | Beyond-Gaussian states on a 10 × 10 lattice |
+| [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
+| [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
+| [Shi, He, Liu & Zhang (2023)](https://arxiv.org/abs/2308.06700) | [Figs. 1–6](fermi_hubbard/shi_2023_hubbard_fgs.md) | 1D ($L = 20\text{–}60$) and 2D ($L = 4\text{–}10$) FGS vs. exact 1D BA, `quimb` DMRG2, and 2D QMC/experiment anchors |
 
-## Cavity QED and polaritonic matter
+### Gaussian tensor networks (GfPEPS and chiral topological states)
 
-| Paper | System and variational method | Page |
+| Paper | Comparison | Scope |
 |---|---|---|
-| Ashida et al. ([2003.13695](https://arxiv.org/abs/2003.13695)) | Fabry–Pérot cavity-enhanced ferroelectric phase transition ($\mathrm{SrTiO}_3$ soft optical phonons + multimode Drude metal cavity polaritons), exact 19-branch TM/TE/L spectra, spatial mode profiles, 2D flux maps, roton dispersion, Drude loss self-energy, and finite-$T$ Gaussian variational free energy | [View comparisons](cavity_qed/ashida_2020_cavity_ferroelectric.md) |
+| [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
+| [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
+| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> $N_v \le 60$ (40 samples) vs $N_v \le 100$ in the disorder gap; full-scale phase diagram, edge spectra and area-law entropy |
+
+### Cavity QED and polaritonic matter
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [Ashida et al. (2020)](https://arxiv.org/abs/2003.13695) | [Figs. 3–4, 6–12, 14](cavity_qed/ashida_2020_cavity_ferroelectric.md) | Bulk & 19-branch cavity polaritons, lossy modes, rotons, and variational phase diagrams (`10 / 10` numerical figs; verified errata documented) |

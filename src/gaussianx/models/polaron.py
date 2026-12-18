@@ -15,77 +15,13 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
-from ..gaussian import bosons, overlap
+from ..gaussian import bosons
+from ..operator.coupled import (
+    _polaron_energy as _energy,
+    _polaron_energy_sym as energy,
+    _polaron_logdet as _logdet,
+)
 from ..vqs import BosonGaussian
-
-
-def _logdet(G: Array, D: Array) -> Array:
-    r"""Continuous $\ln\det[I + (G - I)D]$ via `overlap.continuous_logdet`.
-
-    Drop $q = 0$ (identity column). On the active modes $D^{-1} = I + iB$, so
-    $\det[I + (G - I)D] = \det(G + iB) / \det(I + iB)$ with $\mathrm{Re}(G + iB) = G \succ 0$.
-    """
-    active = D != 0
-    b = (1 / jnp.where(active, D, 1)).imag
-    A = jnp.where(active[:, None] & active[None, :], G, jnp.eye(len(D), dtype=G.dtype))
-    return overlap.continuous_logdet(A + 1j * jnp.diag(b)) - jnp.log(1 + 1j * b).sum()
-
-
-def _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0, *, real_chart=False):
-    n = Delta_R.size // 2
-    x, p = jnp.split(Delta_R, 2)
-    f = jnp.exp(2j * jnp.pi * jnp.arange(n) / n)
-    D = (1 - f) / 2
-    number = Delta_R @ Delta_R / 4
-    if Gamma_b is not None:
-        number += (jnp.trace(Gamma_b) - 2 * n) / 4
-    if Gamma_b is None:
-        # Coherent chart: M=I, so neither the covariance nor a solve is needed.
-        logdet, quad, y_p = 0.0, D @ (x**2 + p**2), p
-    elif real_chart:
-        # Two independent blocks, only the displaced one needs a solve.
-        C, C_inv = Gamma_b[:n, :n], Gamma_b[n:, n:]
-        eye = jnp.eye(n)
-        M = eye + (C - eye) * D
-        P = eye + (C_inv - eye) * D
-
-        # For a pure block pair det(MP) = positive factor times
-        # det(I-(Af)^2), A=(C-I)/(C+I). The log series bounds its
-        # absolute phase by sum a²/(1-a²) = squeezed occupation.
-        def principal():
-            s, u = jnp.linalg.slogdet(M)
-            r, v = jnp.linalg.slogdet(P)
-            return u + v + 1j * jnp.angle(s * r)
-
-        logdet = jax.lax.cond(
-            jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi,
-            principal,
-            lambda: _logdet(C, D) + _logdet(C_inv, D),
-        )
-        y = jnp.linalg.solve(M, (x + p).astype(M.dtype))
-        quad = y @ (D * (x + p))
-        y_p = y
-    else:
-        D2 = jnp.tile(D, 2)
-        eye = jnp.eye(2 * n)
-        M = eye + (Gamma_b - eye) * D2
-        logdet = _logdet(Gamma_b, D2)
-        y = jnp.linalg.solve(M, Delta_R.astype(M.dtype))
-        quad = y @ (D2 * Delta_R)
-        y_p = y[n:]
-    translation = jnp.exp(-1j * k - logdet / 2 - quad / 2)
-    # Combine l=±1 in Eq. (56): g_+ = g(f-1)/√N, g_-* = -g_+.
-    coupling = jnp.where(ssh, 2 * (translation * (1j * (f - 1) @ y_p)).real, x.sum())
-    return omega * number - 2 * t0 * translation.real + g * coupling / jnp.sqrt(n)
-
-
-def energy(
-    Delta_R: Array, Gamma_b: Array | None, k, g, ssh=False, omega=0.5, t0=1.0
-) -> Array:
-    """Holstein (Eq. 56) or SSH (Eq. 51). `Gamma_b=None` denotes the coherent chart."""
-    if Gamma_b is not None:
-        Gamma_b = (Gamma_b + Gamma_b.T) / 2
-    return _energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
 
 
 def fields(Delta_R: Array, Gamma_b: Array, *args, **kwargs):

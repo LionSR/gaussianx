@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 72H133M72 10V76" stroke-opacity=".35" stroke-width="1.25"/>
+  <path d="M12 27C38 27 48 39 72 71C96 39 106 27 132 27V12C91 13 83 38 72 38C61 38 53 13 12 12Z" fill="currentColor" fill-opacity=".08" stroke-opacity=".65"/>
+  <path d="M12 24Q49 21 72 64Q95 21 132 24M12 18Q49 15 72 52Q95 15 132 18" stroke-opacity=".34"/>
+  <path class="warm" d="M12 46C34 46 53 58 72 71C91 58 110 46 132 46" stroke-width="2.6"/>
+  <circle class="warm" cx="72" cy="71" r="3" fill="currentColor"/>
+</svg>

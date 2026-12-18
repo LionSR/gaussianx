@@ -155,6 +155,18 @@ def _contract_boson_word_transition(
     raise ValueError(f"Unsupported bosonic OperatorWord kind {kind!r} for transition contraction.")
 
 
+def _spin_exchange_support(word: OperatorWord, n_sites: int) -> Array | None:
+    """Return sparse active site indices for `fermion_spin_exchange` if support < `n_sites`, else `None`."""
+    if word.sites is not None:
+        return jnp.asarray(word.sites, dtype=jnp.int32)
+    if not isinstance(word.coeff, jax.core.Tracer):
+        J_np = jax.device_get(word.coeff)
+        nz = (J_np != 0).any(axis=1) | (J_np != 0).any(axis=0)
+        if not bool(nz.all()):
+            return jnp.asarray(nz.nonzero()[0], dtype=jnp.int32)
+    return None
+
+
 def _slater_density_density_transition(
     tr: transition.SlaterTransition, V: Array, offset: Any
 ) -> Array:
@@ -197,7 +209,9 @@ def _contract_slater_word_transition(tr: transition.SlaterTransition, word: Oper
         return _slater_density_density_transition(tr, word.coeff, word.aux)
 
     if kind == "fermion_spin_exchange":
-        return transition.slater_spin_exchange(tr, word.coeff)
+        J = jnp.asarray(word.coeff)
+        support = _spin_exchange_support(word, J.shape[-1])
+        return transition.slater_spin_exchange(tr, J, active_sites=support)
 
     if kind == "fermion_2body_general":
         return transition.slater_2body_general(tr, word.coeff)
@@ -284,6 +298,39 @@ def _contract_spin_slater_word_transition(
                 f"Expected spin-exchange matrix of size {n_sites} for SpinSlater, got {J.shape}."
             )
         J_sym = 0.5 * (J + J.mT)
+        support = _spin_exchange_support(word, n_sites)
+        if support is not None:
+            if support.shape[0] == 0:
+                return jnp.zeros(S_ab.shape, dtype=jnp.result_type(S_ab, J_sym))
+            J_sub = J_sym[..., support, :][..., :, support]
+            W_dn_sub = tr_dn.rho_weighted[..., support, :][..., :, support]
+            W_up_sub = tr_up.rho_weighted[..., support, :][..., :, support]
+            n_dn_sub = jnp.diagonal(W_dn_sub, axis1=-2, axis2=-1)
+            n_up_sub = jnp.diagonal(W_up_sub, axis1=-2, axis2=-1)
+            j_diag_sub = jnp.diagonal(J_sub, axis1=-2, axis2=-1)
+            val_dd = (
+                0.25
+                * (
+                    transition._slater_2body_density_on_support(tr_dn, J_sub, support)
+                    + 0.5 * jnp.sum(j_diag_sub * n_dn_sub, axis=-1)
+                )
+                * s_up
+            )
+            val_uu = (
+                0.25
+                * s_dn
+                * (
+                    transition._slater_2body_density_on_support(tr_up, J_sub, support)
+                    + 0.5 * jnp.sum(j_diag_sub * n_up_sub, axis=-1)
+                )
+            )
+            val_du = -0.25 * jnp.einsum("...i,ij,...j->...", n_dn_sub, J_sub, n_up_sub)
+            val_diag = 0.25 * jnp.sum(
+                j_diag_sub * (n_up_sub * s_dn[..., None] + n_dn_sub * s_up[..., None]), axis=-1
+            )
+            val_ff = -0.5 * jnp.sum(J_sub * W_dn_sub * W_up_sub.mT, axis=(-2, -1))
+            return val_dd + val_uu + val_du + val_diag + val_ff
+
         W_dn = tr_dn.rho_weighted
         W_up = tr_up.rho_weighted
         n_dn = jnp.diagonal(W_dn, axis1=-2, axis2=-1)
@@ -347,25 +394,39 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
         J_sym = 0.5 * (J + J.mT)
         S = tr.overlap
         safe_S = jnp.where(jnp.abs(S) > 0, S, jnp.ones_like(S))
-        R = tr.W1 / safe_S
-        c_cd = R[:n, :n]
-        c_c = R[:n, n:]
-        cd_cd = R[n:, :n]
-        cd_c = R[n:, n:]
+        support = _spin_exchange_support(word, n_sites)
+        if support is not None:
+            m = support.shape[0]
+            if m == 0:
+                return jnp.zeros(S.shape, dtype=jnp.result_type(S, J_sym))
+            idx2 = jnp.concatenate([support, support + n_sites])
+            J_eff = J_sym[support][:, support]
+            c_cd = (tr.W1[:n, :n][idx2][:, idx2]) / safe_S
+            c_c = (tr.W1[:n, n:][idx2][:, idx2]) / safe_S
+            cd_cd = (tr.W1[n:, :n][idx2][:, idx2]) / safe_S
+            cd_c = (tr.W1[n:, n:][idx2][:, idx2]) / safe_S
+        else:
+            m = n_sites
+            J_eff = J_sym
+            R = tr.W1 / safe_S
+            c_cd = R[:n, :n]
+            c_c = R[:n, n:]
+            cd_cd = R[n:, :n]
+            cd_c = R[n:, n:]
         n_vec = jnp.diagonal(cd_c)
-        V_zz = 0.25 * jnp.block([[J_sym, -J_sym], [-J_sym, J_sym]])
+        V_zz = 0.25 * jnp.block([[J_eff, -J_eff], [-J_eff, J_eff]])
         QQ = jnp.outer(n_vec, n_vec) + cd_c * c_cd - cd_cd * c_c
         val_zz = 0.5 * S * jnp.sum(V_zz * QQ)
         val_diag = 0.25 * S * jnp.sum(
-            jnp.diagonal(J_sym) * (n_vec[:n_sites] + n_vec[n_sites:])
+            jnp.diagonal(J_eff) * (n_vec[:m] + n_vec[m:])
         )
-        ff_pair = cd_cd[n_sites:, :n_sites] * c_c[:n_sites, n_sites:]
+        ff_pair = cd_cd[m:, :m] * c_c[:m, m:]
         ff_spin = -jnp.outer(
-            jnp.diagonal(cd_c[n_sites:, :n_sites]),
-            jnp.diagonal(cd_c[:n_sites, n_sites:]),
+            jnp.diagonal(cd_c[m:, :m]),
+            jnp.diagonal(cd_c[:m, m:]),
         )
-        ff_exch = cd_c[n_sites:, n_sites:] * cd_c[:n_sites, :n_sites].T
-        val_ff = -0.5 * S * jnp.sum(J_sym * (ff_pair + ff_spin + ff_exch))
+        ff_exch = cd_c[m:, m:] * cd_c[:m, :m].T
+        val_ff = -0.5 * S * jnp.sum(J_eff * (ff_pair + ff_spin + ff_exch))
         return val_zz + val_diag + val_ff
 
     raise ValueError(f"Unsupported HFB OperatorWord kind {kind!r} for transition contraction.")

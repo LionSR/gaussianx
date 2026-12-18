@@ -3,14 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Papers:** A. Christianen, J. I. Cirac & R. Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*, Phys. Rev. A **105**, 053302 (2022), [arXiv:2108.03175](https://arxiv.org/abs/2108.03175); *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.bose_polaron` (`SphericalMomentumGrid`, `SphericalBosePolaron`, `LandauBosePolaron`, `BeyondBogoliubovBosePolaron`), `gaussianx.operator.bose_hubbard` (`BosePolaronRecoil`) · **Benchmark scripts:** [benchmarks/bose_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_polaron)
 
 **Compute:** Multi-core CPU workstation & CPU node (float64) · spherical-wave momentum grids (`n_grid = 18–64`, $l_{\max} = 3\text{–}6$, plus $l_{\max} \le 10$ Efimov STM thresholds and 800-point Landau scans) with multiprocessing row parallelization for Figs. 1 & 7 · cached data re-renders in under 2 s (`--plot-only`).
+
+</details>
+
 </div>
 
 A mobile impurity of mass $M$ moves through a 3D Bose–Einstein condensate of atoms with mass $m$ and density $n_0$. A Lee–Low–Pines transformation shifts the system into the impurity rest frame. There, the recoil term $\frac{1}{2M}(\sum_{\mathbf{k}} \mathbf{k}\,b_{\mathbf{k}}^\dagger b_{\mathbf{k}})^2$ creates an all-to-all quartic interaction among excitations. This interaction couples adjacent angular-momentum channels $\ell \leftrightarrow \ell \pm 1$.
 
-`gaussianx` reproduces **every numerical figure and table** across both papers in 1-to-1 comparisons. Coverage includes **7/7 numerical figures + Table I** for `arXiv:2108.03175` and **13/13 numerical figures** (including Appendix C Fig. 13) for `arXiv:2306.09075`. It also checks the exact zero-density tangent-space theorem $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$. Analytic variational fields match automatic differentiation (`jax.grad`) to $\le 4\times 10^{-15}$ (Bogoliubov) and $\le 1.14\times 10^{-13}$ (finite-range beyond-Bogoliubov). They also agree with the 3D plane-wave `BosePolaronRecoil` model and exact two-boson diagonalization to $< 10^{-12}$.
+Coverage includes **7/7 numerical figures + Table I** for `arXiv:2108.03175` and **13/13 numerical figures** (including Appendix C Fig. 13) for `arXiv:2306.09075`. It also checks the exact zero-density tangent-space theorem $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$. Analytic variational fields match automatic differentiation (`jax.grad`) to $\le 4\times 10^{-15}$ (Bogoliubov) and $\le 1.14\times 10^{-13}$ (finite-range beyond-Bogoliubov). They also agree with the 3D plane-wave `BosePolaronRecoil` model and exact two-boson diagonalization to $< 10^{-12}$.
 
 ## Reproduction Coverage Summary
 
@@ -18,43 +24,43 @@ A mobile impurity of mass $M$ moves through a 3D Bose–Einstein condensate of a
 
 - **Total items in paper:** 9 figures + 1 table (no appendix figures/tables).
 - **Excluded (schematics):** 2 figures (Fig. 1 schematic overview; Fig. 5 schematic energy-landscape cartoon).
-- **Numerical items reproduced:** **7 / 7 numerical figures + 1 / 1 numerical table (100% 1-to-1)**.
+- **Numerical items compared:** **7 / 7 numerical figures + 1 / 1 numerical table**.
 
 | Item | Content | Type | Status | Key Match / Discrepancy Notes |
 |:--|:--|:--|:--|:--|
 | Fig. 1 | Schematic stable / metastable / unstable regimes | Schematic | Excluded | Conceptual illustration with schematic dashed cluster curves |
 | **Table I** | Three-body Efimov thresholds $a_-\Lambda$ (6 species) | Numerical table | **Reproduced** | All 6 species match within $0.07\%\text{–}0.70\%$ |
-| **Fig. 2** | Vacuum cluster energy per particle $E/\langle N\rangle$ & $a_c(\langle N\rangle)$ | Numerical | **Reproduced (1-to-1)** | $a_c\Lambda$: $-5.59 \to -0.528$ across $\langle N\rangle \in [0.1, 50]$ |
-| **Fig. 3** | Efimov cluster spatial extent $R\Lambda$ vs. $\langle N\rangle$ | Numerical | **Reproduced (1-to-1)** | $R\Lambda$ contracts from $2.42$ to $1.38$ |
-| **Fig. 4** | Boson & impurity kinetic-to-interaction ratios | Numerical | **Reproduced (1-to-1)** | Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$ |
+| **Fig. 2** | Vacuum cluster energy per particle $E/\langle N\rangle$ & $a_c(\langle N\rangle)$ | Numerical | **Compared** | $a_c\Lambda$: $-5.59 \to -0.528$ across $\langle N\rangle \in [0.1, 50]$ |
+| **Fig. 3** | Efimov cluster spatial extent $R\Lambda$ vs. $\langle N\rangle$ | Numerical | **Compared** | $R\Lambda$ contracts from $2.42$ to $1.38$ |
+| **Fig. 4** | Boson & impurity kinetic-to-interaction ratios | Numerical | **Compared** | Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$ |
 | Fig. 5 | Schematic energy landscape $E(N_{\mathrm{ex}})$ | Schematic | Excluded | Conceptual cartoon of stable / metastable / unstable wells |
-| **Fig. 6** | Li–Cs quasiparticle residue $Z$ ($a_B\Lambda = 0.01, 0.1$) | Numerical | **Reproduced (1-to-1)** | $a^*(n_0)$ and $Z_{\mathrm{MF}}$ contours match; dynamical-instability sliver not separately tracked |
-| **Fig. 7** | Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$ | Numerical | **Reproduced (1-to-1)** | GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted |
-| **Fig. 8** | Li–Cs fractional energy shift $\Delta E / E_{\mathrm{MF}}$ (cubic scale) | Numerical | **Reproduced (1-to-1)** | Shifts stay $< 8\%$ up to $a^*$ on cubic `PowerNorm(1/3)` scale |
-| **Fig. 9** | Li–Na residue $Z$ and shift $\Delta E / E_{\mathrm{MF}}$ ($a_B\Lambda = 0.1$) | Numerical | **Reproduced (1-to-1)** | $a^*\Lambda$: $-1.433 \to -18.845$ approaching $a_-\Lambda = -18.95$ |
+| **Fig. 6** | Li–Cs quasiparticle residue $Z$ ($a_B\Lambda = 0.01, 0.1$) | Numerical | **Compared** | $a^*(n_0)$ and $Z_{\mathrm{MF}}$ contours match; dynamical-instability sliver not separately tracked |
+| **Fig. 7** | Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$ | Numerical | **Compared** | GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted |
+| **Fig. 8** | Li–Cs fractional energy shift $\Delta E / E_{\mathrm{MF}}$ (cubic scale) | Numerical | **Compared** | Shifts stay $< 8\%$ up to $a^*$ on cubic `PowerNorm(1/3)` scale |
+| **Fig. 9** | Li–Na residue $Z$ and shift $\Delta E / E_{\mathrm{MF}}$ ($a_B\Lambda = 0.1$) | Numerical | **Compared** | $a^*\Lambda$: $-1.433 \to -18.845$ approaching $a_-\Lambda = -18.95$ |
 
 ### `arXiv:2306.09075` — *Phase diagram for strong-coupling Bose polarons*
 
 - **Total items in paper:** 13 figures (Figs. 1–12 main + Appendix C Fig. 13) + 1 table (Table 1).
 - **Excluded (conceptual legend):** 1 table (Table 1 defines GS / CS1 / CS2 / CS3 coupling conventions $U_2, U_3, U_4$).
-- **Numerical items reproduced:** **13 / 13 numerical figures (100% 1-to-1)**.
+- **Numerical items compared:** **13 / 13 numerical figures**.
 
 | Item | Content | Type | Status | Key Match / Discrepancy Notes |
 |:--|:--|:--|:--|:--|
-| **Fig. 1** | Overview: instability vs. crossover $E(L_{\mathrm{vdw}}/a)$ & stability map ($n_0 L_g^3 = 10^{-5}$) | Numerical | **Reproduced (1-to-1)** | Instability jump at $L_{\mathrm{vdw}}/a_c = -0.1038$ & full $(a_B/L_{\mathrm{vdw}}, M/m)$ boundary match |
+| **Fig. 1** | Overview: instability vs. crossover $E(L_{\mathrm{vdw}}/a)$ & stability map ($n_0 L_g^3 = 10^{-5}$) | Numerical | **Compared** | Instability jump at $L_{\mathrm{vdw}}/a_c = -0.1038$ & full $(a_B/L_{\mathrm{vdw}}, M/m)$ boundary match |
 | Table 1 | Coupling definitions ($U_2, U_3, U_4$) for GS, CS1–CS3 | Method legend | Excluded | Non-numerical definition table; implemented directly in Figs. 2 & 13 |
-| **Fig. 2** | Infinite-mass impurity $E$, $\rho/n_0$, and $\partial N/\partial R$ (GS, CS1–CS3) | Numerical | **Reproduced (1-to-1)** | Alias-free PCHIP Bessel transform matches peak heights (`1.036, 0.546, 0.228`) to $\le 1\%$ |
-| **Fig. 3** | Li–Cs CS / GS / DE energy comparison ($a_B = 1.5, 2.7\,L_g$) | Numerical | **Reproduced (1-to-1)** | Instability jump at $a_c^{-1} L_g = -0.2147$ ($-3.34\times 10^{-4} \to -0.189$) + cluster branch |
-| **Fig. 4** | Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$ | Numerical | **Reproduced (1-to-1)** | Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis |
-| **Fig. 5** | Multi-density GS & DE energies + dimer / trimer / clusters 1 & 2 | Numerical | **Reproduced (1-to-1)** | All 4 instability jumps ($10^{-5.5}\text{–}10^{-4.0}$), 2 crossovers, dimer, trimer, and both cluster branches match |
-| **Fig. 6** | Li–Cs phase diagram: $a_c(n_0, a_B)$ endpoints & $(n_0, a^{-1})$, $(a_B, a^{-1})$ maps | Numerical | **Reproduced (1-to-1)** | All 6 critical endpoints (e.g. $a_B=1.2$: $n_0=7.15\times 10^{-4}, a_c^{-1}=-0.483$) & 1st-order lines match |
-| **Fig. 7** | Stability diagrams $(a_B/L_U, M/m)$ at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$ | Numerical | **Reproduced (1-to-1)** | Corrects printed TeX caption typo (`10^{-6}` repeated for panel b; true value $10^{-4}$) |
-| **Fig. 8** | $3\times 3$ GS vs. DE energy & ratio maps ($a^{-1}L_g = -0.05, 0, +0.05$) | Numerical | **Reproduced (1-to-1)** | Captures cluster GS advantage ($E_{\mathrm{GS}}/E_{\mathrm{DE}} > 10$) and heavy/repulsive DE advantage ($0.35\text{–}0.78$) |
-| **Fig. 9** | Analytical Landau $U = 0$ landscape (GS vs. CS) | Numerical | **Reproduced (1-to-1)** | Exact recovery after correcting 3 published Sec. 6 / App. C TeX typos |
-| **Fig. 10** | Analytical Landau finite-$U$ landscapes ($a_B/L_U = 0.7, 0.9, 1.1$) | Numerical | **Reproduced (1-to-1)** | 1st-order double well, critical inflection, and smooth crossover match |
-| **Fig. 11** | Analytical Landau phase diagram $(a_B/L_U, \sigma_g^{1/2}a_{\mathrm{eff}}^{-1})$ | Numerical | **Reproduced (1-to-1)** | Critical endpoint $(0.837, -0.102)$ vs. printed $\approx (0.85, -0.100)$ |
-| **Fig. 12** | Analytical Landau stability diagram $(a_B/L_U, M/m)$ | Numerical | **Reproduced (1-to-1)** | Second-order critical boundary drops $1.15 \to 0.072$ across $M/m \in [0.019, 1.0]$ |
-| **Fig. 13** | Appendix C infinite-mass $\partial N/\partial R$ (GS, GSU, CS1, CS3, DE) | Numerical | **Reproduced (1-to-1)** | Peaks `0.228` (GS), `0.227` (CS1), `0.103` (GSU), `0.099` (CS3), `0.247` (DE) match printed curves |
+| **Fig. 2** | Infinite-mass impurity $E$, $\rho/n_0$, and $\partial N/\partial R$ (GS, CS1–CS3) | Numerical | **Compared** | Alias-free PCHIP Bessel transform matches peak heights (`1.036, 0.546, 0.228`) to $\le 1\%$ |
+| **Fig. 3** | Li–Cs CS / GS / DE energy comparison ($a_B = 1.5, 2.7\,L_g$) | Numerical | **Compared** | Instability jump at $a_c^{-1} L_g = -0.2147$ ($-3.34\times 10^{-4} \to -0.189$) + cluster branch |
+| **Fig. 4** | Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$ | Numerical | **Compared** | Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis |
+| **Fig. 5** | Multi-density GS & DE energies + dimer / trimer / clusters 1 & 2 | Numerical | **Compared** | All 4 instability jumps ($10^{-5.5}\text{–}10^{-4.0}$), 2 crossovers, dimer, trimer, and both cluster branches match |
+| **Fig. 6** | Li–Cs phase diagram: $a_c(n_0, a_B)$ endpoints & $(n_0, a^{-1})$, $(a_B, a^{-1})$ maps | Numerical | **Compared** | All 6 critical endpoints (e.g. $a_B=1.2$: $n_0=7.15\times 10^{-4}, a_c^{-1}=-0.483$) & 1st-order lines match |
+| **Fig. 7** | Stability diagrams $(a_B/L_U, M/m)$ at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$ | Numerical | **Compared** | Corrects printed TeX caption typo (`10^{-6}` repeated for panel b; true value $10^{-4}$) |
+| **Fig. 8** | $3\times 3$ GS vs. DE energy & ratio maps ($a^{-1}L_g = -0.05, 0, +0.05$) | Numerical | **Compared** | Captures cluster GS advantage ($E_{\mathrm{GS}}/E_{\mathrm{DE}} > 10$) and heavy/repulsive DE advantage ($0.35\text{–}0.78$) |
+| **Fig. 9** | Analytical Landau $U = 0$ landscape (GS vs. CS) | Numerical | **Compared** | Exact recovery after correcting 3 published Sec. 6 / App. C TeX typos |
+| **Fig. 10** | Analytical Landau finite-$U$ landscapes ($a_B/L_U = 0.7, 0.9, 1.1$) | Numerical | **Compared** | 1st-order double well, critical inflection, and smooth crossover match |
+| **Fig. 11** | Analytical Landau phase diagram $(a_B/L_U, \sigma_g^{1/2}a_{\mathrm{eff}}^{-1})$ | Numerical | **Compared** | Critical endpoint $(0.837, -0.102)$ vs. printed $\approx (0.85, -0.100)$ |
+| **Fig. 12** | Analytical Landau stability diagram $(a_B/L_U, M/m)$ | Numerical | **Compared** | Second-order critical boundary drops $1.15 \to 0.072$ across $M/m \in [0.019, 1.0]$ |
+| **Fig. 13** | Appendix C infinite-mass $\partial N/\partial R$ (GS, GSU, CS1, CS3, DE) | Numerical | **Compared** | Peaks `0.228` (GS), `0.227` (CS1), `0.103` (GSU), `0.099` (CS3), `0.247` (DE) match printed curves |
 
 ---
 

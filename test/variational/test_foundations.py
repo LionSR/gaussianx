@@ -324,6 +324,69 @@ def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
         )
 
 
+def test_spin_group_pure_jax_jit_and_vmap_vs_ed():
+    """Verify Spin(2N) lift runs natively under jax.jit & jax.vmap including quasi-boundary zeros."""
+    with jax.enable_x64():
+        n = 3
+        sp_f3 = fock.FermionFock(n)
+        vac = np.asarray(sp_f3.vacuum())
+
+        # (a) Random paired BdG sweep under jax.jit(jax.vmap(...)):
+        rng = np.random.default_rng(202606)
+        Hb = _random_bdg(n, rng)
+        H_dense = fock.to_dense(QuadraticFermion(jnp.asarray(Hb)), sp_f3)
+        ts = jnp.linspace(0.0, 4.5, 12)
+
+        lift_vmap = jax.jit(jax.vmap(lambda t: mp.spin_from_generator(jnp.asarray(Hb), t)))
+        amp_vmap = jax.jit(jax.vmap(mp.spin_vacuum_amplitude))
+        gs_batch = lift_vmap(ts)
+        amps_batch = amp_vmap(gs_batch)
+
+        amps_ed = np.array(
+            [complex(vac.conj() @ np.asarray(fock.expm_herm(H_dense, -1j * float(t))) @ vac) for t in np.asarray(ts)]
+        )
+        np.testing.assert_allclose(np.asarray(amps_batch), amps_ed, atol=1.0e-12)
+
+        # (b) Batched spin_compose & spin_overlap under jax.jit(jax.vmap(...)):
+        g_ref = jax.jit(mp.spin_from_generator)(jnp.asarray(Hb), jnp.asarray(1.25))
+        U_ref = np.asarray(fock.expm_herm(H_dense, -1.25j))
+        comp_amps = jax.jit(jax.vmap(lambda g: mp.spin_vacuum_amplitude(mp.spin_compose(g, g_ref))))(gs_batch)
+        ov_amps = jax.jit(jax.vmap(lambda g: mp.spin_overlap(g_ref, g)))(gs_batch)
+        comp_ed = np.array(
+            [
+                complex(vac.conj() @ np.asarray(fock.expm_herm(H_dense, -1j * float(t))) @ U_ref @ vac)
+                for t in np.asarray(ts)
+            ]
+        )
+        ov_ed = np.array(
+            [
+                complex(vac.conj() @ U_ref.conj().T @ np.asarray(fock.expm_herm(H_dense, -1j * float(t))) @ vac)
+                for t in np.asarray(ts)
+            ]
+        )
+        np.testing.assert_allclose(np.asarray(comp_amps), comp_ed, atol=1.0e-12)
+        np.testing.assert_allclose(np.asarray(ov_amps), ov_ed, atol=1.0e-12)
+
+        # (c) Quasi-boundary pair-flip sweep crossing exact det(C)=0 zeros at t = pi/2, 3*pi/2:
+        H_flip = np.zeros((2 * n, 2 * n), dtype=np.complex128)
+        H_flip[0, n + 1] = 1.0
+        H_flip[1, n + 0] = -1.0
+        H_flip[n + 1, 0] = 1.0
+        H_flip[n + 0, 1] = -1.0
+        H_fl_dense = fock.to_dense(QuadraticFermion(jnp.asarray(H_flip)), sp_f3)
+        ts_fl = jnp.array([0.0, 0.25 * np.pi, 0.5 * np.pi, np.pi, 1.5 * np.pi, 2.0 * np.pi])
+        gs_fl = jax.jit(jax.vmap(lambda t: mp.spin_from_generator(jnp.asarray(H_flip), t)))(ts_fl)
+        amps_fl = jax.jit(jax.vmap(mp.spin_vacuum_amplitude))(gs_fl)
+        assert bool(jnp.all(jnp.isfinite(amps_fl)))
+        amps_fl_ed = np.array(
+            [
+                complex(vac.conj() @ np.asarray(fock.expm_herm(H_fl_dense, -1j * float(t))) @ vac)
+                for t in np.asarray(ts_fl)
+            ]
+        )
+        np.testing.assert_allclose(np.asarray(amps_fl), amps_fl_ed, atol=1.0e-12)
+
+
 # ---------------------------------------------------------------------------
 # 4. 1707.05902 U_3 ParityFilter superposition interference vs dense Fock ED
 # ---------------------------------------------------------------------------
