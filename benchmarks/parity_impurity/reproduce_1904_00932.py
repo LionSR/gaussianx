@@ -28,20 +28,18 @@ Key numerical techniques (implemented in `gaussianx.models.anderson_holstein`):
      for <P_z N_{b,up}> (needed in the Kondo regime, where mean-only penalty fails).
   3. Phonon-dressed Anderson-Holstein spectral function A(omega) (Eqs. 31-33 & App. C)
      convolving G^>(omega - n omega_re) and G^<(omega + n omega_re) with Poisson weights.
-  4. Single-compile parameterized JAX real-time drivers reusing one XLA executable
-     across pulse-amplitude / DC-bias sweeps with multi-threaded CPU execution.
+  4. One compiled, `jax.vmap`-batched real-time kernel per pulse-amplitude or DC-bias scan.
 
 CLI usage:
-  OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 3,4,5,6,12
-  OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 7,8,9,10,11 --workers 4
-  PYTHONPATH=src .venv/bin/python benchmarks/parity_impurity/reproduce_1904_00932.py --plot-only
-  PYTHONPATH=src .venv/bin/python benchmarks/parity_impurity/reproduce_1904_00932.py --profile full --workers 4
+  PYTHONPATH=src python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 3,4,5,6,12 --compute-only
+  PYTHONPATH=src python benchmarks/parity_impurity/reproduce_1904_00932.py --figs 8,9,10,11 --kondo-only --compute-only
+  PYTHONPATH=src python benchmarks/parity_impurity/reproduce_1904_00932.py --plot-only   # needs pdftoppm for WebP
+  PYTHONPATH=src python benchmarks/parity_impurity/reproduce_1904_00932.py --profile full --compute-only
 """
 
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import math
 from pathlib import Path
 import time
@@ -60,9 +58,14 @@ from gaussianx.models import kondo_parity as kp
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = DEFAULT_OUT_DIR / "data_1904"
+DEFAULT_WEB_DIR = DEFAULT_OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "shi_2019_anderson_holstein"
 
 # Paper color & style sequence for V_{e,0} = [0.5, 1, 1.5, 2]
 PULSE_V0_TRACES = [0.5, 1.0, 1.5, 2.0]
+# All nonzero amplitudes of the N_tran scans (Figs. 9, 11); the traces are a subset run in the same batch
+PULSE_V0_SCAN = np.array([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+V0_ALL = np.concatenate([[0.0], PULSE_V0_SCAN])
+TRACE_ROWS = np.searchsorted(PULSE_V0_SCAN, PULSE_V0_TRACES)
 PULSE_COLORS = ["#0072BD", "#D95319", "#EDB120", "#7E2F8E"]
 PULSE_STYLES = [
     {"ls": "-", "marker": None, "lw": 1.3},
@@ -223,9 +226,8 @@ def run_pulse_batch(
     t_max: float,
     stride: int,
     op_pen: float = 0.0,
-    workers: int = 4,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Run a batch of THz-pulse amplitudes V0 reusing a SINGLE compiled XLA kernel.
+    """Run all THz-pulse amplitudes V0 as one batched (`jax.vmap`) trajectory kernel.
 
     Returns (t_grid, series) where series has shape (len(V0_list), n_samples+1, 7) with columns:
       [n_d, x, p, I_L, I_R, N_tot, N_L]
@@ -253,25 +255,12 @@ def run_pulse_batch(
         o = H_b.with_bias(0.0, vb).observables(st)
         return jnp.array([o.n_d, o.x, o.p, o.I_L, o.I_R, o.N_tot, o.N_L])
 
-    @jax.jit
     def _run_one(v0_val):
         _, ser = driver.sample_path_t(rhs_t, st_c, (H_rt, v0_val), dt, n_steps, obs_t, stride=stride)
         return ser
 
-    # Compile once cleanly on the first amplitude, then execute remaining in parallel
-    first = np.asarray(_run_one(jnp.asarray(V0_list[0], dtype=jnp.float64)))
-    if len(V0_list) == 1:
-        return t_grid, first[None, ...]
-    rest_v = V0_list[1:]
-    if workers <= 1:
-        rest = [np.asarray(_run_one(jnp.asarray(v, dtype=jnp.float64))) for v in rest_v]
-    else:
-        def _w(v):
-            return np.asarray(_run_one(jnp.asarray(v, dtype=jnp.float64)))
-
-        with ThreadPoolExecutor(max_workers=min(workers, len(rest_v))) as ex:
-            rest = list(ex.map(_w, rest_v))
-    return t_grid, np.stack([first, *rest], axis=0)
+    series = jax.jit(jax.vmap(_run_one))(jnp.asarray(V0_list, dtype=jnp.float64))
+    return t_grid, np.asarray(series)
 
 
 # ============================================================================
@@ -344,7 +333,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
     return d3, d4
 
 
-def plot_fig3(d3: dict, pdf_path: Path) -> None:
+def plot_fig3(d3: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     sites = np.asarray(d3["sites"])
     mask = sites <= 100
     specs = [
@@ -373,11 +362,11 @@ def plot_fig3(d3: dict, pdf_path: Path) -> None:
                 ax.text(0.01, 1.02, r"$\times 10^{-3}$", transform=ax.transAxes, fontsize=8.5)
             ax.text(0.84, 0.08, lbl, transform=ax.transAxes, fontsize=13, fontweight="bold")
             ax.legend(loc="center right", bbox_to_anchor=(0.94, 0.65), frameon=True, edgecolor="black", fontsize=8.5)
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
-def plot_fig4(d4: dict, pdf_path: Path) -> None:
+def plot_fig4(d4: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     w = np.asarray(d4["omega"])
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.4), layout="constrained")
@@ -393,7 +382,7 @@ def plot_fig4(d4: dict, pdf_path: Path) -> None:
             if idx == 0:
                 ax.set_ylabel(r"$\mathcal{A}(\omega)$")
             ax.text(0.04, 0.86, lbl, transform=ax.transAxes, fontsize=13, fontweight="bold")
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -507,7 +496,7 @@ def compute_fig5(data_dir: Path) -> dict:
     return d5
 
 
-def plot_fig5(d5: dict, pdf_path: Path) -> None:
+def plot_fig5(d5: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     sites = np.asarray(d5["sites"])
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(7.6, 6.8), layout="constrained")
@@ -562,7 +551,7 @@ def plot_fig5(d5: dict, pdf_path: Path) -> None:
         ax.text(0.06, 0.08, "(d)", transform=ax.transAxes, fontsize=13, fontweight="bold")
         ax.legend(loc="center right", bbox_to_anchor=(0.96, 0.56), frameon=True, edgecolor="black", fontsize=8.5)
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -629,7 +618,7 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
     return d6
 
 
-def plot_fig6(d6: dict, pdf_path: Path) -> None:
+def plot_fig6(d6: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     w = np.asarray(d6["omega"])
     # Highlight boxes matching SFwithphonon.pdf 1-phonon shake-off peaks
     panel_cfg = [
@@ -657,7 +646,7 @@ def plot_fig6(d6: dict, pdf_path: Path) -> None:
                 ax.set_xlabel(r"$\omega$")
             ax.text(0.03, 0.87, lbl, transform=ax.transAxes, fontsize=13, fontweight="bold")
             ax.text(0.76, 0.88, glbl, transform=ax.transAxes, fontsize=10.5, fontweight="bold")
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -666,9 +655,9 @@ def plot_fig6(d6: dict, pdf_path: Path) -> None:
 # ============================================================================
 
 
-def compute_fig7(data_dir: Path, *, L_lead: int = 48, workers: int = 4) -> dict:
+def compute_fig7(data_dir: Path, *, L_lead: int = 48) -> dict:
     """Compute Fig. 7 (1x2): DC differential conductance sigma_c = 2pi dI/dV_e and steady-state n_d."""
-    print(f"=== Computing Fig. 7 (Pure Anderson DC transport, L_lead={L_lead}, workers={workers}) ===")
+    print(f"=== Computing Fig. 7 (Pure Anderson DC transport, L_lead={L_lead}) ===")
     t0 = time.perf_counter()
     dt = 0.08
     t_max = 0.85 * L_lead
@@ -684,7 +673,6 @@ def compute_fig7(data_dir: Path, *, L_lead: int = 48, workers: int = 4) -> dict:
         H_rt = H_2L.with_real_equilibrium(False)
         st_c = st_2L.evolution_state(H_rt, real_time=True)
 
-        @jax.jit
         def _evolve_ve(ve_val):
             H_v = H_rt.with_bias(0.0, ve_val)
 
@@ -697,14 +685,7 @@ def compute_fig7(data_dir: Path, *, L_lead: int = 48, workers: int = 4) -> dict:
             )
             return ser
 
-        first = np.asarray(_evolve_ve(jnp.asarray(Ve_grid[0], dtype=jnp.float64)))
-        rest_v = list(Ve_grid[1:])
-        if workers <= 1:
-            rest = [np.asarray(_evolve_ve(jnp.asarray(v, dtype=jnp.float64))) for v in rest_v]
-        else:
-            with ThreadPoolExecutor(max_workers=min(workers, len(rest_v))) as ex:
-                rest = list(ex.map(lambda v: np.asarray(_evolve_ve(jnp.asarray(v, dtype=jnp.float64))), rest_v))
-        all_ser = np.stack([first, *rest], axis=0)
+        all_ser = np.asarray(jax.jit(jax.vmap(_evolve_ve))(jnp.asarray(Ve_grid, dtype=jnp.float64)))
         I_avg = 0.5 * (all_ser[:, :, 0] + all_ser[:, :, 1])
         I_bar = np.mean(I_avg[:, win], axis=1)
         nd_bar = np.mean(all_ser[:, win, 2], axis=1)
@@ -738,7 +719,7 @@ def compute_fig7(data_dir: Path, *, L_lead: int = 48, workers: int = 4) -> dict:
     return d7
 
 
-def plot_fig7(d7: dict, pdf_path: Path) -> None:
+def plot_fig7(d7: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.6), layout="constrained")
 
@@ -774,7 +755,7 @@ def plot_fig7(d7: dict, pdf_path: Path) -> None:
         ax.text(0.05, 0.14, "(b)", transform=ax.transAxes, fontsize=13, fontweight="bold")
         ax.legend(loc="upper right", frameon=True, edgecolor="black", fontsize=8.5)
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -783,15 +764,23 @@ def plot_fig7(d7: dict, pdf_path: Path) -> None:
 # ============================================================================
 
 
+def _pulse_scan(H_2L, st_2L, *, dt: float, stride: int, op_pen: float, t_max: float, t_ntr: float):
+    """Run every amplitude of `PULSE_V0_SCAN` in one batch; return times, series and the trace rows."""
+    t, ser = run_pulse_batch(H_2L, st_2L, list(PULSE_V0_SCAN), dt=dt, t_max=t_max, stride=stride, op_pen=op_pen)
+    pre = t <= t_ntr + 1e-6
+    return t, ser, ser[TRACE_ROWS], pre
+
+
 def compute_fig8_and_fig9(
-    data_dir: Path, *, L_lead: int = 60, t_max: float = 52.0, workers: int = 4, kondo_only: bool = False
+    data_dir: Path, *, L_lead: int = 60, t_max: float = 52.0, kondo_only: bool = False
 ) -> tuple[dict, dict]:
     """Compute Fig. 8 (2x2 transient I, n_d) and Fig. 9 (1x2 N_tran vs V_{e,0}) at g = 0."""
     print(f"=== Computing Figs. 8 & 9 (Pure Anderson g=0 pulse, L_lead={L_lead}, t_max={t_max}, kondo_only={kondo_only}) ===")
     t0 = time.perf_counter()
-    V0_extra = [0.25, 0.75, 1.25, 1.75]
     t_max_ntr = min(t_max, 42.0)
-    V0_all = np.array([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+
+    def _ntr(t, ser, pre):
+        return np.concatenate([[0.0], np.trapezoid(ser[:, pre, 3], t[pre], axis=1)])
 
     if kondo_only and (data_dir / "fig8.npz").exists() and (data_dir / "fig9.npz").exists():
         d8_old = dict(np.load(data_dir / "fig8.npz"))
@@ -804,27 +793,13 @@ def compute_fig8_and_fig9(
             L_lead, eps_d=-0.5, U=0.05, Gamma=0.04, g=0.0, is_kondo=False, static_frame=True
         )
         t1 = time.perf_counter()
-        t_do, ser_do = run_pulse_batch(
-            H_do, st_do, PULSE_V0_TRACES, dt=0.10, t_max=t_max, stride=2, op_pen=0.0, workers=workers
+        t_do, ser_do, tr_do, pre_do = _pulse_scan(
+            H_do, st_do, dt=0.10, stride=2, op_pen=0.0, t_max=t_max, t_ntr=t_max_ntr
         )
-        print(f"  [Fig8ab DO traces] ({time.perf_counter()-t1:.1f}s) max|Ip|={np.max(np.abs(ser_do[:,:,3])):.5f}")
-
-        t2 = time.perf_counter()
-        t_do_x, ser_do_x = run_pulse_batch(
-            H_do, st_do, V0_extra, dt=0.10, t_max=t_max_ntr, stride=2, op_pen=0.0, workers=workers
-        )
-        print(f"  [Fig9a DO extra V0] ({time.perf_counter()-t2:.1f}s)")
-
-        m_do_pre = t_do <= t_max_ntr + 1e-6
-        Ntr_do = np.zeros_like(V0_all)
-        for k, v in enumerate(PULSE_V0_TRACES):
-            idx = int(np.argmin(np.abs(V0_all - v)))
-            Ntr_do[idx] = float(np.trapezoid(ser_do[k, m_do_pre, 3], t_do[m_do_pre]))
-        for k, v in enumerate(V0_extra):
-            idx = int(np.argmin(np.abs(V0_all - v)))
-            Ntr_do[idx] = float(np.trapezoid(ser_do_x[k, :, 3], t_do_x))
-        I_do_arr = -ser_do[:, :, 3]
-        nd_do_arr = ser_do[:, :, 0]
+        Ntr_do = _ntr(t_do, ser_do, pre_do)
+        I_do_arr = -tr_do[:, :, 3]
+        nd_do_arr = tr_do[:, :, 0]
+        print(f"  [Fig8ab/9a DO] ({time.perf_counter()-t1:.1f}s) max|Ip|={np.max(np.abs(tr_do[:,:,3])):.5f}")
         print(f"  [Fig9a N_tran DO]: {np.round(Ntr_do * 1e3, 3)} x10^-3")
 
     # Row 2: Kondo (U=1.0, g=0, static_frame=True, equilibrium & dynamics BOTH under H + H_Lambda(3.5)!)
@@ -832,27 +807,11 @@ def compute_fig8_and_fig9(
         L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.0, is_kondo=True, static_frame=True, op_pen=3.5
     )
     t3 = time.perf_counter()
-    t_k, ser_k = run_pulse_batch(
-        H_k, st_k, PULSE_V0_TRACES, dt=0.06, t_max=t_max, stride=4, op_pen=3.5, workers=workers
-    )
-    dN_k = float(np.max(np.abs(ser_k[:, :, 5] - ser_k[:, 0:1, 5])))
-    pre_I_k = float(np.max(np.abs(ser_k[:, t_k < 3.0, 3])))
-    print(f"  [Fig8cd Kondo traces] ({time.perf_counter()-t3:.1f}s) max|Ip|={np.max(np.abs(ser_k[:,:,3])):.5f}, pre_I={pre_I_k:.2e}, dN={dN_k:.2e}")
-
-    t4 = time.perf_counter()
-    t_k_x, ser_k_x = run_pulse_batch(
-        H_k, st_k, V0_extra, dt=0.06, t_max=t_max_ntr, stride=4, op_pen=3.5, workers=workers
-    )
-    print(f"  [Fig9b Kondo extra V0] ({time.perf_counter()-t4:.1f}s)")
-
-    m_k_pre = t_k <= t_max_ntr + 1e-6
-    Ntr_k = np.zeros_like(V0_all)
-    for k, v in enumerate(PULSE_V0_TRACES):
-        idx = int(np.argmin(np.abs(V0_all - v)))
-        Ntr_k[idx] = float(np.trapezoid(ser_k[k, m_k_pre, 3], t_k[m_k_pre]))
-    for k, v in enumerate(V0_extra):
-        idx = int(np.argmin(np.abs(V0_all - v)))
-        Ntr_k[idx] = float(np.trapezoid(ser_k_x[k, :, 3], t_k_x))
+    t_k, ser_k, tr_k, pre_k = _pulse_scan(H_k, st_k, dt=0.06, stride=4, op_pen=3.5, t_max=t_max, t_ntr=t_max_ntr)
+    dN_k = float(np.max(np.abs(tr_k[:, :, 5] - tr_k[:, 0:1, 5])))
+    pre_I_k = float(np.max(np.abs(tr_k[:, t_k < 3.0, 3])))
+    print(f"  [Fig8cd/9b Kondo] ({time.perf_counter()-t3:.1f}s) max|Ip|={np.max(np.abs(tr_k[:,:,3])):.5f}, pre_I={pre_I_k:.2e}, dN={dN_k:.2e}")
+    Ntr_k = _ntr(t_k, ser_k, pre_k)
     print(f"  [Fig9b N_tran Kondo]: {np.round(Ntr_k * 1e3, 3)} x10^-3")
 
     d8 = {
@@ -862,13 +821,13 @@ def compute_fig8_and_fig9(
         "I_do": I_do_arr,
         "nd_do": nd_do_arr,
         "t_k": t_k,
-        "I_k": -ser_k[:, :, 3],
-        "nd_k": ser_k[:, :, 0],
+        "I_k": -tr_k[:, :, 3],
+        "nd_k": tr_k[:, :, 0],
         "dN_k": np.array(dN_k, dtype=np.float64),
     }
     d9 = {
         "L_lead": np.array(L_lead, dtype=np.int32),
-        "V0": V0_all,
+        "V0": V0_ALL,
         "Ntr_do": Ntr_do,
         "Ntr_k": Ntr_k,
     }
@@ -878,7 +837,7 @@ def compute_fig8_and_fig9(
     return d8, d9
 
 
-def plot_fig8(d8: dict, pdf_path: Path) -> None:
+def plot_fig8(d8: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     L_lead = int(d8["L_lead"])
     t_do = np.asarray(d8["t_do"])
     t_k = np.asarray(d8["t_k"])
@@ -917,11 +876,11 @@ def plot_fig8(d8: dict, pdf_path: Path) -> None:
             ax.text(0.84, 0.86, lbl, transform=ax.transAxes, fontsize=13, fontweight="bold")
             ax.legend(loc="lower right", bbox_to_anchor=(0.95, 0.14), frameon=True, edgecolor="black", fontsize=8.0)
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
-def plot_fig9(d9: dict, pdf_path: Path) -> None:
+def plot_fig9(d9: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     V0 = np.asarray(d9["V0"])
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.5), layout="constrained")
@@ -950,7 +909,7 @@ def plot_fig9(d9: dict, pdf_path: Path) -> None:
         ax.text(0.01, 1.02, r"$\times 10^{-3}$", transform=ax.transAxes, fontsize=8.5)
         ax.text(0.04, 0.85, "(b)", transform=ax.transAxes, fontsize=13, fontweight="bold")
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -960,21 +919,22 @@ def plot_fig9(d9: dict, pdf_path: Path) -> None:
 
 
 def compute_fig10_and_fig11(
-    data_dir: Path, *, L_lead: int = 60, t_max: float = 52.0, workers: int = 4, kondo_only: bool = False
+    data_dir: Path, *, L_lead: int = 60, t_max: float = 52.0, kondo_only: bool = False
 ) -> tuple[dict, dict]:
     """Compute Fig. 10 (2x3) and Fig. 11 (2x2) at exact g = 0.2, omega_b = 1."""
     print(f"=== Computing Figs. 10 & 11 (Anderson-Holstein g=0.2, L_lead={L_lead}, t_max={t_max}, kondo_only={kondo_only}) ===")
     t0 = time.perf_counter()
-    V0_extra = [0.25, 0.75, 1.25, 1.75]
     t_max_ntr = min(t_max, 44.0)
-    V0_all = np.array([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
 
-    def _avg_over_osc(t_arr: np.ndarray, Q_arr: np.ndarray) -> float:
+    def _avg_over_osc(t_arr: np.ndarray, Q_arr: np.ndarray) -> np.ndarray:
         """Average N_tran(t) over identical pre-reflection 3-period phonon window ending at t_max_ntr."""
         t_hi = min(float(t_arr[-1]), t_max_ntr)
         t_lo = max(20.0, t_hi - 3.0 * 2.0 * math.pi)
         m = (t_arr >= t_lo) & (t_arr <= t_hi)
-        return float(np.mean(Q_arr[m]))
+        return np.mean(Q_arr[..., m], axis=-1)
+
+    def _charge(t, ser):
+        return cumulative_trapezoid(ser[:, :, 3], dx=float(t[1] - t[0]), initial=0.0, axis=1)
 
     if kondo_only and (data_dir / "fig10.npz").exists() and (data_dir / "fig11.npz").exists():
         d10_old = dict(np.load(data_dir / "fig10.npz"))
@@ -982,11 +942,6 @@ def compute_fig10_and_fig11(
         t_do = d10_old["t_do"]
         nd_do, x_do, p_do, I_do = d10_old["nd_do"], d10_old["x_do"], d10_old["p_do"], d10_old["I_do"]
         Q_do_t, Ntr_do_avg = d11_old["Q_do_t"], d11_old["Ntr_do_avg"]
-        # Recompute the 4 trace points in Ntr_do_avg using the exact same pre-reflection window
-        Ntr_do_avg = Ntr_do_avg.copy()
-        for k, v in enumerate(PULSE_V0_TRACES):
-            idx = int(np.argmin(np.abs(V0_all - v)))
-            Ntr_do_avg[idx] = _avg_over_osc(t_do, Q_do_t[k])
         print("  [Reusing cached DO row from fig10.npz & fig11.npz]")
     else:
         # Row 1: Double-occ (U=0.05, g=0.2, moving polaron, OP_PEN=0 -> dN ~ 1e-5)
@@ -994,35 +949,15 @@ def compute_fig10_and_fig11(
             L_lead, eps_d=-0.5, U=0.05, Gamma=0.04, g=0.2, omega_b=1.0, is_kondo=False, static_frame=False
         )
         t1 = time.perf_counter()
-        t_do, ser_do = run_pulse_batch(
-            H_do, st_do, PULSE_V0_TRACES, dt=0.10, t_max=t_max, stride=2, op_pen=0.0, workers=workers
-        )
-        dt_do_s = float(t_do[1] - t_do[0])
-        Q_do_t = np.stack(
-            [cumulative_trapezoid(ser_do[k, :, 3], dx=dt_do_s, initial=0.0) for k in range(len(PULSE_V0_TRACES))],
-            axis=0,
-        )
-        nd_do, x_do, p_do, I_do = ser_do[:, :, 0], ser_do[:, :, 1], ser_do[:, :, 2], -ser_do[:, :, 3]
+        t_do, ser_do, tr_do, _ = _pulse_scan(H_do, st_do, dt=0.10, stride=2, op_pen=0.0, t_max=t_max, t_ntr=t_max_ntr)
+        Q_do_all = _charge(t_do, ser_do)
+        Q_do_t = Q_do_all[TRACE_ROWS]
+        Ntr_do_avg = np.concatenate([[0.0], _avg_over_osc(t_do, Q_do_all)])
+        nd_do, x_do, p_do, I_do = tr_do[:, :, 0], tr_do[:, :, 1], tr_do[:, :, 2], -tr_do[:, :, 3]
         print(
-            f"  [Fig10abc DO g=0.2] ({time.perf_counter()-t1:.1f}s) "
+            f"  [Fig10abc/11ab DO g=0.2] ({time.perf_counter()-t1:.1f}s) "
             f"nd0={nd_do[0,0]:.4f}, x0={x_do[0,0]:+.4f}, Q_end(2)={Q_do_t[-1,-1]:+.5f}"
         )
-
-        t2 = time.perf_counter()
-        t_do_x, ser_do_x = run_pulse_batch(
-            H_do, st_do, V0_extra, dt=0.10, t_max=t_max_ntr, stride=2, op_pen=0.0, workers=workers
-        )
-        dt_do_xs = float(t_do_x[1] - t_do_x[0])
-        print(f"  [Fig11b DO extra V0] ({time.perf_counter()-t2:.1f}s)")
-
-        Ntr_do_avg = np.zeros_like(V0_all)
-        for k, v in enumerate(PULSE_V0_TRACES):
-            idx = int(np.argmin(np.abs(V0_all - v)))
-            Ntr_do_avg[idx] = _avg_over_osc(t_do, Q_do_t[k])
-        for k, v in enumerate(V0_extra):
-            idx = int(np.argmin(np.abs(V0_all - v)))
-            Qk = cumulative_trapezoid(ser_do_x[k, :, 3], dx=dt_do_xs, initial=0.0)
-            Ntr_do_avg[idx] = _avg_over_osc(t_do_x, Qk)
         print(f"  [Fig11b avg N_tran DO]: {np.round(Ntr_do_avg * 1e3, 3)} x10^-3")
 
     # Row 2: Kondo (U=1.0, g=0.2, moving polaron, BOTH equilibrium & dynamics under H + H_Lambda(3.0)!)
@@ -1030,37 +965,17 @@ def compute_fig10_and_fig11(
         L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.2, omega_b=1.0, is_kondo=True, static_frame=False, op_pen=3.0
     )
     t3 = time.perf_counter()
-    t_k, ser_k = run_pulse_batch(
-        H_k, st_k, PULSE_V0_TRACES, dt=0.06, t_max=t_max, stride=4, op_pen=3.0, workers=workers
-    )
-    dt_k_s = float(t_k[1] - t_k[0])
-    Q_k_t = np.stack(
-        [cumulative_trapezoid(ser_k[k, :, 3], dx=dt_k_s, initial=0.0) for k in range(len(PULSE_V0_TRACES))],
-        axis=0,
-    )
-    dN_k = float(np.max(np.abs(ser_k[:, :, 5] - ser_k[:, 0:1, 5])))
-    pre_I_k = float(np.max(np.abs(ser_k[:, t_k < 3.0, 3])))
+    t_k, ser_k, tr_k, _ = _pulse_scan(H_k, st_k, dt=0.06, stride=4, op_pen=3.0, t_max=t_max, t_ntr=t_max_ntr)
+    Q_k_all = _charge(t_k, ser_k)
+    Q_k_t = Q_k_all[TRACE_ROWS]
+    Ntr_k_avg = np.concatenate([[0.0], _avg_over_osc(t_k, Q_k_all)])
+    dN_k = float(np.max(np.abs(tr_k[:, :, 5] - tr_k[:, 0:1, 5])))
+    pre_I_k = float(np.max(np.abs(tr_k[:, t_k < 3.0, 3])))
     print(
-        f"  [Fig10def Kondo g=0.2] ({time.perf_counter()-t3:.1f}s) "
-        f"nd0={ser_k[0,0,0]:.4f}, x0={ser_k[0,0,1]:+.4f}, pre_I={pre_I_k:.2e}, "
-        f"Q_max(2)={Q_k_t[-1].max():+.4f}, Q_avg(2)={_avg_over_osc(t_k, Q_k_t[-1]):+.5f}, dN={dN_k:.2e}"
+        f"  [Fig10def/11cd Kondo g=0.2] ({time.perf_counter()-t3:.1f}s) "
+        f"nd0={tr_k[0,0,0]:.4f}, x0={tr_k[0,0,1]:+.4f}, pre_I={pre_I_k:.2e}, "
+        f"Q_max(2)={Q_k_t[-1].max():+.4f}, Q_avg(2)={Ntr_k_avg[-1]:+.5f}, dN={dN_k:.2e}"
     )
-
-    t4 = time.perf_counter()
-    t_k_x, ser_k_x = run_pulse_batch(
-        H_k, st_k, V0_extra, dt=0.06, t_max=t_max_ntr, stride=4, op_pen=3.0, workers=workers
-    )
-    dt_k_xs = float(t_k_x[1] - t_k_x[0])
-    print(f"  [Fig11d Kondo extra V0] ({time.perf_counter()-t4:.1f}s)")
-
-    Ntr_k_avg = np.zeros_like(V0_all)
-    for k, v in enumerate(PULSE_V0_TRACES):
-        idx = int(np.argmin(np.abs(V0_all - v)))
-        Ntr_k_avg[idx] = _avg_over_osc(t_k, Q_k_t[k])
-    for k, v in enumerate(V0_extra):
-        idx = int(np.argmin(np.abs(V0_all - v)))
-        Qk = cumulative_trapezoid(ser_k_x[k, :, 3], dx=dt_k_xs, initial=0.0)
-        Ntr_k_avg[idx] = _avg_over_osc(t_k_x, Qk)
     print(f"  [Fig11d avg N_tran Kondo]: {np.round(Ntr_k_avg * 1e3, 3)} x10^-3")
 
     d10 = {
@@ -1072,10 +987,10 @@ def compute_fig10_and_fig11(
         "p_do": p_do,
         "I_do": I_do,
         "t_k": t_k,
-        "nd_k": ser_k[:, :, 0],
-        "x_k": ser_k[:, :, 1],
-        "p_k": ser_k[:, :, 2],
-        "I_k": -ser_k[:, :, 3],
+        "nd_k": tr_k[:, :, 0],
+        "x_k": tr_k[:, :, 1],
+        "p_k": tr_k[:, :, 2],
+        "I_k": -tr_k[:, :, 3],
         "dN_k": np.array(dN_k, dtype=np.float64),
     }
     d11 = {
@@ -1085,7 +1000,7 @@ def compute_fig10_and_fig11(
         "Q_do_t": Q_do_t,
         "t_k": t_k,
         "Q_k_t": Q_k_t,
-        "V0": V0_all,
+        "V0": V0_ALL,
         "Ntr_do_avg": Ntr_do_avg,
         "Ntr_k_avg": Ntr_k_avg,
     }
@@ -1095,7 +1010,7 @@ def compute_fig10_and_fig11(
     return d10, d11
 
 
-def plot_fig10(d10: dict, pdf_path: Path) -> None:
+def plot_fig10(d10: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     L_lead = int(d10["L_lead"])
     t_do = np.asarray(d10["t_do"])
     t_k = np.asarray(d10["t_k"])
@@ -1180,11 +1095,11 @@ def plot_fig10(d10: dict, pdf_path: Path) -> None:
         ax_f.text(0.84, 0.86, "(f)", transform=ax_f.transAxes, fontsize=12.5, fontweight="bold")
         ax_f.legend(loc="lower right", bbox_to_anchor=(0.96, 0.06), frameon=True, edgecolor="black", fontsize=7.5)
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
-def plot_fig11(d11: dict, pdf_path: Path) -> None:
+def plot_fig11(d11: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     L_lead = int(d11["L_lead"])
     t_do = np.asarray(d11["t_do"])
     t_k = np.asarray(d11["t_k"])
@@ -1247,7 +1162,7 @@ def plot_fig11(d11: dict, pdf_path: Path) -> None:
         ax.text(0.01, 1.02, r"$\times 10^{-3}$", transform=ax.transAxes, fontsize=8.5)
         ax.text(0.04, 0.86, "(d)", transform=ax.transAxes, fontsize=13, fontweight="bold")
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -1361,7 +1276,7 @@ def compute_fig12(data_dir: Path, *, L_lead: int = 100) -> dict:
     return d12
 
 
-def plot_fig12(d12: dict, pdf_path: Path) -> None:
+def plot_fig12(d12: dict, pdf_path: Path, webp_path: Path | None = None) -> None:
     t = np.asarray(d12["t"])
     V0s = np.asarray(d12["V0_traces"])
     V0_sw = np.asarray(d12["V0_sweep"])
@@ -1412,7 +1327,7 @@ def plot_fig12(d12: dict, pdf_path: Path) -> None:
         ax.text(0.01, 1.02, r"$\times 10^{-3}$", transform=ax.transAxes, fontsize=8.5)
         ax.text(0.84, 0.86, "(d)", transform=ax.transAxes, fontsize=13, fontweight="bold")
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path, webp=webp_path)
         plt.close(fig)
 
 
@@ -1464,10 +1379,12 @@ def main() -> None:
         default="local",
         help="local: N=101/100 eq & RLM, L_lead=48 (Fig 7), L_lead=60 t=60 (Figs 8-11); full: L_lead=100 t=100.",
     )
-    parser.add_argument("--workers", type=int, default=4, help="Parallel CPU threads for bias/pulse sweeps.")
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUT_DIR, help="Output directory for PDFs.")
     parser.add_argument("--datadir", type=Path, default=DEFAULT_DATA_DIR, help="Cache directory for NPZ files.")
-    parser.add_argument("--plot-only", action="store_true", help="Plot PDFs from cached NPZ files without computing.")
+    parser.add_argument("--webdir", type=Path, default=DEFAULT_WEB_DIR, help="Directory for the WebP web assets.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plot-only", action="store_true", help="Plot PDFs from cached NPZ files without computing.")
+    mode.add_argument("--compute-only", action="store_true", help="Write NPZ data without drawing (no pdftoppm needed).")
     parser.add_argument("--kondo-only", action="store_true", help="Reuse cached DO row and recompute only Kondo row in Figs. 8-11.")
     args = parser.parse_args()
 
@@ -1480,29 +1397,26 @@ def main() -> None:
     args.datadir.mkdir(parents=True, exist_ok=True)
 
     if not args.plot_only:
-        jax.config.update("jax_enable_x64", True)
         L_dc = 48 if args.profile == "local" else 100
         L_pulse = 60 if args.profile == "local" else 100
         t_pulse = 52.0 if args.profile == "local" else 100.0
-
-        if 3 in figs or 4 in figs:
-            compute_fig3_and_fig4(args.datadir, N_bath=101)
-        if 5 in figs:
-            compute_fig5(args.datadir)
-        if 6 in figs:
-            compute_fig6(args.datadir, N_bath=101)
-        if 7 in figs:
-            compute_fig7(args.datadir, L_lead=L_dc, workers=args.workers)
-        if 8 in figs or 9 in figs:
-            compute_fig8_and_fig9(
-                args.datadir, L_lead=L_pulse, t_max=t_pulse, workers=args.workers, kondo_only=args.kondo_only
-            )
-        if 10 in figs or 11 in figs:
-            compute_fig10_and_fig11(
-                args.datadir, L_lead=L_pulse, t_max=t_pulse, workers=args.workers, kondo_only=args.kondo_only
-            )
-        if 12 in figs:
-            compute_fig12(args.datadir, L_lead=100)
+        stages = {
+            (3, 4): lambda: compute_fig3_and_fig4(args.datadir, N_bath=101),
+            (5,): lambda: compute_fig5(args.datadir),
+            (6,): lambda: compute_fig6(args.datadir, N_bath=101),
+            (7,): lambda: compute_fig7(args.datadir, L_lead=L_dc),
+            (8, 9): lambda: compute_fig8_and_fig9(args.datadir, L_lead=L_pulse, t_max=t_pulse, kondo_only=args.kondo_only),
+            (10, 11): lambda: compute_fig10_and_fig11(
+                args.datadir, L_lead=L_pulse, t_max=t_pulse, kondo_only=args.kondo_only
+            ),
+            (12,): lambda: compute_fig12(args.datadir, L_lead=100),
+        }
+        with jax.enable_x64():
+            for members, compute in stages.items():
+                if set(members) & set(figs):
+                    compute()
+    if args.compute_only:
+        return
 
     for fnum in figs:
         npz_path = args.datadir / f"fig{fnum}.npz"
@@ -1510,7 +1424,8 @@ def main() -> None:
             raise FileNotFoundError(f"Missing cached data {npz_path}; run without --plot-only first.")
         data = dict(np.load(npz_path))
         pdf_path = args.outdir / FIG_PDF_NAMES[fnum]
-        PLOT_FUNCS[fnum](data, pdf_path)
+        webp_path = args.webdir / pdf_path.with_suffix(".webp").name.replace("fig_1904_", "repro_1904_fig")
+        PLOT_FUNCS[fnum](data, pdf_path, webp_path)
         print(f"Plotted Fig. {fnum} -> {pdf_path}")
 
 
