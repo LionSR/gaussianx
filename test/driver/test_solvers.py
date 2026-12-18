@@ -150,6 +150,14 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         assert_allclose(x_n, 2.0, atol=1e-12)
         assert int(steps_n) > 0 and float(res_n) < 1e-11
 
+        # Complex unknown, including a map that is not holomorphic.
+        z, _, res_z = solvers.newton(
+            lambda z, s: {"z": z["z"] ** 2 + 0.1 * jnp.conj(z["z"]) - s},
+            {"z": jnp.asarray(1.0 + 1.0j)}, 2.0j, atol=1e-12, max_steps=30,
+        )
+        assert float(res_z) <= 1e-12
+        assert_allclose(z["z"] ** 2 + 0.1 * jnp.conj(z["z"]), 2.0j, atol=1e-11)
+
         # 2. expand_bracket: right expansion, left expansion, vmap + bracketed composition.
         @jax.jit
         def find_shifted_root(shift):
@@ -205,22 +213,20 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         r_bad, _, _ = solvers.bisect(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
         assert bool(jnp.isnan(r_bad))
 
-        # 3. fixed_point: damped & optimistix methods, plus implicit differentiation!
-        for method in ("damped", "optimistix"):
-            fp, n_fp, r_fp = solvers.fixed_point(
-                lambda x, a: jnp.cos(a * x), jnp.asarray(0.5), jnp.asarray(1.0), mixing=0.7, tol=1e-12, method=method
+        # 3. fixed_point: damped map, vmap, and a budget too small to converge.
+        def cosine(a, max_steps=200):
+            return solvers.fixed_point(
+                lambda x, a: jnp.cos(a * x), 0.5, a, mixing=0.7, tol=1e-12, max_steps=max_steps
             )
-            assert_allclose(fp, 0.7390851332151607, atol=1e-11)
-            assert int(n_fp) > 0 and float(r_fp) < 1e-11
 
-        # Implicit derivative d(x*)/da for x* = cos(a x*) => dx*/da = -x* sin(a x*) / (1 + a sin(a x*)).
-        d_fp = jax.grad(
-            lambda a: solvers.fixed_point(
-                lambda x, aa: jnp.cos(aa * x), jnp.asarray(0.5), a, tol=1e-12, method="optimistix"
-            )[0]
-        )(jnp.asarray(1.0))
-        x_star = 0.7390851332151607
-        assert_allclose(d_fp, -x_star * math.sin(x_star) / (1.0 + math.sin(x_star)), rtol=1e-9)
+        found = jax.jit(jax.vmap(cosine))(jnp.array([1.0, 0.5]))
+        assert bool(found.converged.all()) and float(found.residual.max()) <= 1e-12
+        assert_allclose(found.value, jnp.cos(jnp.array([1.0, 0.5]) * found.value), atol=1e-12)
+        assert_allclose(cosine(1.0).checked().value, 0.7390851332151607, atol=1e-11)
+        short = cosine(1.0, max_steps=2)
+        assert not short.converged and short.steps == 2
+        with pytest.raises(RuntimeError, match="after 2 steps: residual="):
+            short.checked()
 
         # 4. least_squares: nonlinear exponential fit under jit and vmap.
         ts = jnp.linspace(0.0, 2.0, 25)

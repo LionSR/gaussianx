@@ -26,7 +26,9 @@ def saddle(edge):
     size = int(edge["L"])
     model = holstein.nearest_neighbor((size, size), OMEGA, edge["g"])
     mu = edge["mu_edge"]
-    paired, charge = (two.solve(model, T, mu, **seed)[0] for seed in SYMMETRIC.values())
+    paired, charge = (
+        two.solve(model, T, mu, **seed).checked().value for seed in SYMMETRIC.values()
+    )
     guess = jax.tree.map(lambda a, b: (1 - WEIGHT) * a + WEIGHT * b, paired, charge)
     _, row = branch.root((guess, mu), model, T, mu, coordinate="mu", max_steps=80)
     if branch.order(row) != "mixed":

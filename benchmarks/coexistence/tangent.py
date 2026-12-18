@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import pandas as pd
 from numpy.testing import assert_allclose
 
-from gaussianx import dynamics, solvers
+from gaussianx import solvers
 from gaussianx.models import holstein
 from gaussianx.models.holstein import two_sublattice as two
 from gaussianx.observable import coexistence
@@ -20,7 +20,9 @@ measure = jax.jit(two.observables)
 
 def endpoints(model, mu, *, temperature=T):
     """Solve CDW and SC independently at fixed physical μ, allowing both ν to vary."""
-    return tuple(two.solve(model, temperature, mu, **seed, tol=TOL) for seed in SEEDS)
+    return tuple(
+        two.solve(model, temperature, mu, **seed, tol=TOL).checked() for seed in SEEDS
+    )
 
 
 def branches(mu, model, temperature=T):
@@ -31,18 +33,9 @@ def branches(mu, model, temperature=T):
     """
     found, rows = True, []
     for seed in SEEDS:
-        state, _, residual, _ = dynamics.fixed_point(
-            two.correction,
-            two.initial_state(model, mu, **seed),
-            0.6,
-            TOL,
-            2000,
-            model,
-            temperature,
-            mu,
-        )
-        found &= residual <= TOL
-        rows.append(two.observables(state, model, temperature, mu))
+        result = two.solve(model, temperature, mu, **seed, tol=TOL)
+        found &= result.converged
+        rows.append(two.observables(result.value, model, temperature, mu))
     a, b = rows
     found &= (
         (a["rho_s"] > 0.1)
@@ -64,7 +57,7 @@ def mixed_solver(model, charge, sc):
         state, _ = solvers.root(
             two.fixed_fields, start, model, T, mu, atol=1e-12, max_steps=30
         )
-        return two.solve(model, T, mu, start=state, max_steps=0, tol=TOL)
+        return two.solve(model, T, mu, start=state, max_steps=0, tol=TOL).checked()
 
     return solve
 
@@ -74,13 +67,12 @@ def main():
     line = coexistence.crossing(branches, (-4.75, -4.65), model, xtol=1e-12, atol=TOL)
     mu = line.mu
     charge, sc = endpoints(model, mu)
-    mixed = mixed_solver(model, charge[0], sc[0])
+    mixed = mixed_solver(model, charge.value, sc.value)
     center = {"CDW": charge, "SC": sc, "mixed": mixed(mu)}
     rows = []
 
     def record(branch, u, result):
-        state, _, residual = result
-        obs = jax.device_get(measure(state, model, T, u))
+        obs = jax.device_get(measure(result.value, model, T, u))
         names = [
             "filling",
             "rho_s",
@@ -91,7 +83,7 @@ def main():
             "free_energy",
             "grand_potential",
         ]
-        row = {"branch": branch, "mu": u, "residual": residual}
+        row = {"branch": branch, "mu": u, "residual": result.residual}
         row.update({name: float(obs[name]) for name in names})
         rows.append(row)
         return row
@@ -113,13 +105,13 @@ def main():
 
     # Reoptimize both off-center points. At stationarity Ω' = −2ν, df/dν = 2μ.
     delta = 0.0005
-    for branch, (state, _, _) in center.items():
+    for branch, found in center.items():
         nearby = []
         for u in (mu - delta, mu + delta):
             result = (
-                mixed(u, state)
+                mixed(u, found.value)
                 if branch == "mixed"
-                else two.solve(model, T, u, start=state, tol=TOL)
+                else two.solve(model, T, u, start=found.value, tol=TOL).checked()
             )
             row = record(branch, u, result)
             nearby.append(row)

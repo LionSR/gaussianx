@@ -66,12 +66,11 @@ def test_doped_branch(pairing, staggered):
     model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
     T, mu = 0.2, -4.70518289
     opts = {"pairing": pairing, "staggered": staggered, "tol": 1e-11}
-    state, _, residual = two.solve(model, T, mu, **opts)
-    dense, _, _ = sublattice.solve(model, T, mu, **opts)
-    assert residual <= opts["tol"]
+    state = two.solve(model, T, mu, **opts).checked().value
+    dense = sublattice.solve(model, T, mu, **opts).checked().value
     _compare(state, dense, model, T, mu)
     expanded = _dense(state, model.hopping.shape)
-    sublattice.solve(model, T, mu, start=expanded, max_steps=0)
+    assert sublattice.solve(model, T, mu, start=expanded, max_steps=0).converged
     data = two.observables(state, model, T, mu)
     assert data["filling"] > 0.5
     assert data["Delta_0" if pairing else "rho_s"] > 0.1
@@ -85,7 +84,7 @@ def test_solver_guards():
     model = holstein.nearest_neighbor((4,), omega_b=2.0, g=0.5)
     seed = two.initial_state(model, -0.2)
     with pytest.raises(RuntimeError, match="residual"):
-        two.solve(model, 0.5, -0.2, max_steps=0)
+        two.solve(model, 0.5, -0.2, max_steps=0).checked()
     with pytest.raises(ValueError, match="real singlet"):
         two.solve(model, 0.5, -0.2, start=replace(seed, Delta=1j * seed.Delta))
 
@@ -179,12 +178,13 @@ def test_real_space_fixed_filling_limits(filling, seeds):
         model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
         T, guess = 0.5, -4.7
         start = sublattice.initial_state(model, guess, **seeds)
-        dense, mu, steps, residual = sublattice.solve_at_filling(
-            model, T, filling, start, guess
-        )
-        assert steps > 1 and residual <= 1e-10
+        found = sublattice.solve_at_filling(
+            model, T, filling, start=(start, guess)
+        ).checked()
+        dense, mu = found.value
+        assert found.steps > 1 and found.residual <= 1e-10
         assert sublattice.correction(dense, model, T, mu)[1] <= 1e-10
-        bloch, _, _ = two.solve(model, T, mu, tol=1e-11, **seeds)
+        bloch = two.solve(model, T, mu, tol=1e-11, **seeds).checked().value
         ref = two.observables(bloch, model, T, mu)
         data = sublattice.observables(dense, model, T, mu)
         assert_allclose(data["filling"], filling, rtol=0, atol=1e-11)
@@ -192,8 +192,10 @@ def test_real_space_fixed_filling_limits(filling, seeds):
             assert_allclose(data[key], ref[key], rtol=0, atol=2e-9, err_msg=key)
         assert (abs(ref["rho_s"]) > 0.3) == ("staggered" in seeds)
 
-        with pytest.raises(RuntimeError, match="No fixed point"):
-            sublattice.solve_at_filling(model, T, filling, start, guess, max_steps=3)
+        short = sublattice.solve_at_filling(
+            model, T, filling, start=(start, guess), max_steps=3
+        )
+        assert not short.converged and short.steps == 3
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,8 @@ Provides canonical `NOTATION.md`-compliant Hilbert spaces (`FermionFock`, `Boson
 `SpinFock`, `ProductSpace`), dense and matrix-free operator compilation (`compile_operator`,
 `to_dense`, `FockOperator`), exact lifting of every `VariationalState` and `Transformation`
 (`state_vector`, `density_matrix`, `to_fock`, `apply_transformation`), and dense/Krylov
-solvers and entanglement utilities (`eigh`, `ground_state`, `expm_step`, `expm_herm`,
+solvers and entanglement utilities (`eigh`, `ground_state`, `evolve`,
+`spectral_weights`, `expm_step`, `expm_herm`,
 `expect`, `variance`, `fidelity`, `partial_trace`, `vn_entropy`, `renyi2_entropy`).
 
 Pure JAX + NumPy only (zero optional dependencies).
@@ -14,6 +15,7 @@ from .compile import FockOperator, compile_operator, to_dense
 from .lift import apply_transformation, density_matrix, state_vector, to_fock
 from .solve import (
     eigh,
+    evolve,
     expect,
     expm_herm,
     expm_step,
@@ -21,6 +23,7 @@ from .solve import (
     ground_state,
     partial_trace,
     renyi2_entropy,
+    spectral_weights,
     variance,
     vn_entropy,
 )
@@ -37,6 +40,7 @@ __all__ = [
     "compile_operator",
     "density_matrix",
     "eigh",
+    "evolve",
     "expect",
     "expm_herm",
     "expm_step",
@@ -44,6 +48,7 @@ __all__ = [
     "ground_state",
     "partial_trace",
     "renyi2_entropy",
+    "spectral_weights",
     "state_vector",
     "to_dense",
     "to_fock",

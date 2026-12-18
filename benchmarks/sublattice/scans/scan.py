@@ -77,12 +77,12 @@ def solve(model, mu, start):
     Damped updates first. Where they stall, typically at the onset of an
     order, continue with the checked Newton–Krylov search of branch.root.
     """
-    try:
-        state, steps, _ = two.solve(model, T, mu, start=start, max_steps=STEPS)
-        row = {"method": "fixed point", "steps": steps}
-    except RuntimeError:
+    found = two.solve(model, T, mu, start=start, max_steps=STEPS)
+    if found.converged:
+        state, row = found.value, {"method": "fixed point", "steps": int(found.steps)}
+    else:
         try:
-            x = branch.warm_start(start, model, T, mu, STEPS), mu
+            x = found.value, mu
             (state, _), found = branch.root(x, model, T, mu, coordinate="mu")
         except RuntimeError as error:
             return None, {"order": "failed", "note": str(error)}

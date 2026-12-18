@@ -920,6 +920,29 @@ def test_apply_all_transformations_and_inframe():
 # ---------------------------------------------------------------------------
 
 
+def test_evolution_matches_return_amplitude_from_spectral_weights():
+    """Dense and Krylov evolution at irregular times give the amplitude fixed by the spectral weights."""
+    with jax.enable_x64():
+        space = fock.BosonFock(2, 6)
+        H = fock.compile_operator(BoseHubbard(jnp.array([[0.2, -1.0], [-1.0, 0.3]]), 0.7), space)
+        psi0 = jnp.zeros(space.dim).at[2 * 6 + 1].set(1.0)
+        times = np.array([0.0, 0.3, 2.0, 2.1])
+        energies, weights = fock.spectral_weights(H, psi0)
+        np.testing.assert_allclose(jnp.sum(weights), 1.0, atol=1e-13)
+        np.testing.assert_allclose(weights @ energies, fock.expect(H, psi0).real, atol=1e-12)
+        amplitude = jnp.exp(-1j * jnp.outer(times, energies)) @ weights
+
+        def observe(psi):
+            return jnp.vdot(psi0, psi), jnp.linalg.norm(psi)
+
+        kets = fock.evolve(H, psi0, times)
+        np.testing.assert_allclose(kets @ psi0, amplitude, atol=1e-12)
+        for threshold in (0, space.dim):
+            overlap, norm = fock.evolve(H, psi0, times, observe, max_dt=0.25, dense_threshold=threshold)
+            np.testing.assert_allclose(overlap, amplitude, atol=1e-11)
+            np.testing.assert_allclose(norm, 1.0, atol=1e-12)
+
+
 @pytest.mark.slow
 def test_solvers_krylov_and_noncontiguous_fermionic_partial_trace():
     """Verify eigh vs Krylov ground_state (k=1, k=3) & expm_step, fidelity, and non-contiguous fermionic partial_trace."""
