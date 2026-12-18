@@ -146,5 +146,6 @@ nav:
       - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
           - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
           - Kraus–Osborne Dispersion & RPA (1205.5113): benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
+          - Shi–He–Liu–Zhang 1D/2D Hubbard FGS (2308.06700): benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.md
       - Full Comparison Table: benchmarks/table.md
   - API Reference: reference/
