@@ -4,9 +4,9 @@ Reproduction of the 12 numerical figures (Figs. 4–6, 8, 10, 12–14, 16–19; 
 
 > E. Zohar, M. Burrello, T. B. Wahl, and J. I. Cirac, *Fermionic projected entangled pair states and local U(1) gauge theories*, Ann. Phys. **363**, 385 (2015), [arXiv:1507.08837](https://arxiv.org/abs/1507.08837).
 
-Nine figures agree with the paper at the published sizes. Three need a remark and one is incomplete:
+Nine figures agree with the paper at the published sizes. Four need a remark:
 
-- **Fig. 8** has three of its four panels on the published grid. The panel for $t = 1$ and $L_1 = 8$ is not computed yet.
+- **Fig. 8** shows the published pattern in all four panels. Around $(y, z) = (\pm 1, 0)$ at $t = 1$ the gap is not lower at $L_1 = 8$ than at $L_1 = 6$, unlike along the other lines.
 - **Fig. 10** agrees with the published points only for a cylinder of circumference $L_1 = 4$ and loops $l_2 + 1$ rows apart. With the caption's $L_1 = 6$ and loops $l_2$ rows apart the values differ by orders of magnitude. Both are plotted.
 - **Fig. 13** agrees for three of its four curves. The curve labelled $(y, z) = (0, 5)$ does not; the point $(0, 3.5)$ reproduces it and is plotted in grey.
 - **Fig. 19** agrees for $L_1 = 8$. The paper does not state the circumference.
@@ -27,7 +27,7 @@ Recompute the stages that fit on a workstation (Figs. 4–6, 10, 12, 18, 19; abo
 python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages matter,pure_gauge,cuts --workers 6 --force
 ```
 
-The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes. One application of the two-row transfer operator at $t = 1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU, so the $L_1 = 8$ gap maps belong on a GPU, as a single process:
+The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `degeneracy` and `refine` (rechecks of those panels), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes. One application of the two-row transfer operator at $t = 1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU, so the $L_1 = 8$ gap maps belong on a GPU, as a single process:
 
 ```sh
 JAX_PLATFORMS=cuda python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --workers 1 --no-plot
@@ -39,8 +39,8 @@ A gap map saves its finished points about once a minute and an interrupted run r
 
 ## Reusable library modules
 
-- `gaussianx.models.gauged_gfpeps` (Layer 4). Globally invariant state: `u1_t_matrix`, `u1_matter_gfpeps` (a `GaussianFPEPS`), `u1_bloch_components`, `u1_parent_dispersion`, `u1_realspace_correlators`, `u1_chern_number_bcs`, `u1_gapless_phase_boundaries`. Gauged state on an infinite cylinder: `gauged_site_tensors`, `build_gauged_row_mpo`, `apply_gauged_row_mpo`, `gauged_cylinder_fixed_point`, `gauged_transfer_spectrum`, `wilson_loop_correlator`, `rectangular_wilson_loop`, `creutz_ratio`, `thooft_loop_expectation`, `meson_string_expectation`, `fredenhagen_marcu_horseshoe`.
-- `gaussianx.geometry.krylov.lanczos_extremal_eigs` (Layer 0): reorthogonalized Lanczos for `k` extremal eigenpairs (`which="LA"`, `"SA"` or `"LM"`), shared with `lanczos_ground_state(reorth=True)`. With `tol` the recursion stops when the wanted pairs have converged.
+- `gaussianx.models.gauged_gfpeps` (Layer 4). Globally invariant state: `u1_t_matrix`, `u1_matter_gfpeps` (a `GaussianFPEPS`), `u1_bloch_components`, `u1_parent_dispersion`, `u1_realspace_correlators`, `u1_chern_number_bcs`, `u1_gapless_phase_boundaries`. Gauged state on an infinite cylinder: `gauged_site_tensors`, `build_gauged_row_mpo`, `apply_gauged_row_mpo`, `gauged_cylinder_fixed_point`, `gauged_transfer_spectrum`, `gauged_leading_degeneracy`, `wilson_loop_correlator`, `rectangular_wilson_loop`, `creutz_ratio`, `thooft_loop_expectation`, `meson_string_expectation`, `fredenhagen_marcu_horseshoe`.
+- `gaussianx.geometry.krylov.lanczos_extremal_eigs` (Layer 0): reorthogonalized Lanczos for `k` extremal eigenpairs (`which="LA"`, `"SA"` or `"LM"`), shared with `lanczos_ground_state(reorth=True)`. With `tol` the recursion stops when the wanted pairs have converged. Pairs beyond an exhausted Krylov space are returned as NaN.
 
 The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer contraction with an operator-level construction of the gauged state on small cylinders, and with dense transfer matrices at $L_1 = 4$.
 
@@ -48,18 +48,19 @@ The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer c
 
 - **Gap.** Rows alternate between even and odd vertices and $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$. The gap of Figs. 8, 13 and 18 is $\Delta = 1 - \lambda_2 / \lambda_1$ of the two-row operator $\mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$. A gap per single row does not reproduce Fig. 18.
 - **Symmetry of the $(y, z)$ plane.** The gap is invariant under $(y, z) \to (-y, -z)$, and at $t = 0$ under each sign separately. Fig. 8 computes one quadrant at $t = 0$ and one half plane at $t = 1$. The tests check both statements and that $y \to -y$ alone is not a symmetry at $t = 1$.
-- **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. `data/summary.json` lists how many points of each panel fail this.
+- **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. The stage `refine` repeats the points that fail this with four times the Krylov dimension. `data/summary.json` lists the counts before and after.
+- **Degenerate leading eigenvalue.** One Lanczos pass finds one vector of each eigenspace, so at a degenerate $\lambda_1$ it returns the gap to the next distinct eigenvalue. The stage `degeneracy` checks every point of a gap map that differs by more than `0.3` from all four neighbours with `gauged_leading_degeneracy` and the plot sets the gap to zero where the check finds a degeneracy. This happens at $(\pm 1, 0)$.
 
 ## Measured compute & key numbers
 
-Double precision on CPU. Core-hours on a shared cluster: `gap_t0_L6` 3, `gap_t1_L6` 29, `gap_t0_L8` 113, `gap_vs_t` 28, `gap_vs_t_alt` 9, `matter_gauge` 2, `pure_gauge` and `cuts` under 1 each. `matter` takes 4 seconds. A point of the $t = 1$ gap map at $L_1 = 8$ costs about 950 core-seconds, so that panel is still open in the [reproduction queue](../TODO.md).
+Double precision. Core-hours on a shared CPU cluster: `gap_t0_L6` 3, `gap_t1_L6` 29, `gap_t0_L8` 113, `gap_vs_t` 28, `gap_vs_t_alt` 9, `matter_gauge` 2, `pure_gauge` and `cuts` under 1 each. `matter` takes 4 seconds. `gap_t1_L8` took 4.0 hours on one V100 GPU in two shards, which the merged file does not record: its `compute_seconds` is the time of the merge. `refine` took 6 minutes on a P100 and `degeneracy` 14 seconds on a V100.
 
 | Figure | Target | `gaussianx` result |
 |---|---|---|
 | Fig. 4 | Bloch components at $(t, y, z) = (0.2785, 0.5469, 0.9575)$, $200^2$ momenta | Rotation by $\pi/2$ maps $R \to R$, $I \to P$, $P \to -I$ to `5.6e-16`; closed form of Statement 6 to `6.7e-16`. |
 | Fig. 5 | Gapless lines and Chern numbers | $C = 0$ on A ($z = y \pm 1$), $-2$ on B ($z = -y \pm 1$), $+2$ on C ($y^2 - z^2 = 1$), $-2$ at D $(0, \pm 1)$, $0$ at E $(\pm 1, 0)$, as published. |
 | Fig. 6 | Correlators at the magic point $y = 1$, $z = \sqrt{2}$, $50^2$ sites | Sublattice-forbidden entries below `1.1e-17`; exponential decay to the double-precision floor. |
-| Fig. 8 | Gap maps, $101 \times 71$ points, $t = 0, 1$, $L_1 = 6, 8$ | **Open.** $L_1 = 6$: no unconverged point; minimum gap `0.005` at $t = 0$ and `0` at $t = 1$. $t = 0$, $L_1 = 8$: minimum gap `0.005`, 24 unconverged points (6 independent). The gap at $(0, 1)$ falls from `0.648` to `0.455`. The panel for $t = 1$, $L_1 = 8$ is not computed yet. |
+| Fig. 8 | Gap maps, $101 \times 71$ points, $t = 0, 1$, $L_1 = 6, 8$ | Gap at $(0, 1)$: `0.648` → `0.455` ($t = 0$) and `0.595` → `0.493` ($t = 1$) from $L_1 = 6$ to $8$. Mean gap of the points below `0.3` around $(\pm 1, 0)$ at $t = 1$: `0.178` → `0.181`. Zero gap at $(\pm 1, 0)$ (degenerate $\lambda_1$). 51 points needed 160 Lanczos steps; none is left unconverged. |
 | Fig. 10 | Loop correlator at $t = 0$ | $L_1 = 4$, separation $l_2 + 1$: A `3.4e-12`, `1.2e-18`, `2.9e-21`; B `1.2e-8`, `1.8e-10`, `7.9e-11` (published `3e-12`, `1.2e-18`, `3e-21`; `1e-8`, `2e-10`, `8e-11`). $L_1 = 6$, separation $l_2$: A `3.4e-26`, `3.2e-18`, `3.4e-27`, which is not what the paper shows. |
 | Fig. 12 | Wilson loops at $t = 0$, $L_1 = 8$ | Creutz ratio in B `0.6702`–`0.6703` (published `0.67`); below `5e-7` in C and D. |
 | Fig. 13 | Gap against $t$, $L_1 = 8$ | At $t = 6.4$: `0.561` (B), `0.358` (C), `0.832` (D), published `0.56`, `0.355`, `0.83`. The curve labelled $(0, 5)$ gives `0.852` against a published `0.72`; the stage `gap_vs_t_alt` at $(0, 3.5)$ gives `0.721`. |

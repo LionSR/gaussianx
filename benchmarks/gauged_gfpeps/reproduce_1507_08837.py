@@ -8,6 +8,8 @@ Stages (each cached in `data/<stage>.npz`):
 
 - `matter`: Figs. 4–6, the globally invariant Gaussian state.
 - `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8`: the four panels of Fig. 8.
+- `degeneracy`: isolated jumps of those panels, checked for a degenerate leading eigenvalue.
+- `refine`: unconverged points of those panels, recomputed with a larger Krylov space.
 - `pure_gauge`: Fig. 10 ($L_1 = 6$) and Fig. 12 ($L_1 = 8$) at $t = 0$.
 - `gap_vs_t`: Fig. 13 ($L_1 = 8$).
 - `matter_gauge`: Figs. 14, 16, 17 ($t = 1$, $L_1 = 8$).
@@ -49,8 +51,10 @@ PHASES_FIG10 = {"A": (0.1, 4.0), "B": (1.32, 1.77), "C": (0.1, 0.1), "D": (3.5, 
 GAP_PANELS = {"gap_t0_L6": (0.0, 6), "gap_t0_L8": (0.0, 8), "gap_t1_L6": (1.0, 6), "gap_t1_L8": (1.0, 8)}
 # Fig. 13 labels one curve (0, 5); the published points follow (0, 3.5) instead, so both are computed.
 FIG13_POINTS = {"gap_vs_t": PHASES, "gap_vs_t_alt": {"A_alt": (0.0, 3.5)}}
-STAGES = ("matter", *GAP_PANELS, "pure_gauge", *FIG13_POINTS, "matter_gauge", "cuts")
+STAGES = ("matter", *GAP_PANELS, "degeneracy", "refine", "pure_gauge", *FIG13_POINTS, "matter_gauge", "cuts")
 RESIDUAL_TOL = 1e-3  # Ritz residual, relative to the leading eigenvalue, above which a gap is not drawn
+JUMP = 0.3  # a gap that differs by more than this from all four neighbours is checked for a degenerate eigenvalue
+DEGENERACY_TOL = 1e-6  # two-start deficit above which the leading eigenvalue counts as degenerate
 
 
 def _pmap(fn, tasks, workers: int, label: str, checkpoint: Path | None = None) -> list:
@@ -174,6 +178,52 @@ def stage_gap_map(
     return {"y": y_full, "z": z_full, "gap": full[..., 0], "residual": full[..., 1], "computed_points": len(tasks)}
 
 
+def _images(t: float, y: float, z: float) -> set[tuple[float, float]]:
+    """Points of the $(y, z)$ plane with the same gap: both signs together, and separately at $t = 0$."""
+    return {(y, z), (-y, -z)} | ({(y, -z), (-y, z)} if t == 0.0 else set())
+
+
+def _selected(mask_of) -> list[tuple[float, int, float, float]]:
+    """One point `(t, L1, y, z)` per symmetry class where `mask_of(panel)` holds, over the cached gap maps."""
+    points = set()
+    for stage, (t, L1) in GAP_PANELS.items():
+        if (d := _load(stage)) is not None:
+            points |= {(t, L1, *max(_images(t, float(d["y"][i]), float(d["z"][j])))) for i, j in np.argwhere(mask_of(d))}
+    return sorted(points)
+
+
+def _isolated_jump(d: dict[str, np.ndarray]) -> np.ndarray:
+    gap = np.pad(d["gap"], 1, constant_values=np.inf)
+    neighbours = np.stack([gap[:-2, 1:-1], gap[2:, 1:-1], gap[1:-1, :-2], gap[1:-1, 2:]])
+    return np.abs(d["gap"] - neighbours).min(axis=0) > JUMP
+
+
+def stage_degeneracy(*, krylov_m: int, **_) -> dict[str, np.ndarray]:
+    r"""Fig. 8: check every isolated jump of a cached gap map for a degenerate leading eigenvalue.
+
+    One Lanczos pass returns the gap to the next distinct eigenvalue, so a point where
+    $\lambda_1$ is degenerate stands out from its neighbours. Each row of `points` is
+    $(t, L_1, y, z, \text{deficit})$.
+    """
+    points = [
+        (t, L1, y, z, float(gpeps.gauged_leading_degeneracy(t, y, z, L1, krylov_m=krylov_m)))
+        for t, L1, y, z in _selected(_isolated_jump)
+    ]
+    return {"points": np.array(points).reshape(-1, 5)}
+
+
+def stage_refine(*, krylov_m: int, **_) -> dict[str, np.ndarray]:
+    r"""Fig. 8: recompute the unconverged points of the cached gap maps with four times the Krylov dimension.
+
+    Each row of `points` is $(t, L_1, y, z, \Delta, \text{residual})$.
+    """
+    points = [
+        (t, L1, y, z, *_gap_task((t, y, z, L1, 4 * krylov_m)))
+        for t, L1, y, z in _selected(lambda d: d["residual"] >= RESIDUAL_TOL)
+    ]
+    return {"points": np.array(points).reshape(-1, 6)}
+
+
 def _wilson_grid(t: float, y: float, z: float, fp: tuple) -> np.ndarray:
     """Wilson loops on the L1 = 8 cylinder for l1 = 1..7 (rows) and l2 = 1..20 (columns)."""
     return np.stack(
@@ -271,7 +321,7 @@ def run_stage(stage: str, *, force: bool, **options) -> None:
         data = stage_gap_vs_t(stage, **options)
     else:
         data = {
-            "matter": stage_matter, "pure_gauge": stage_pure_gauge,
+            "matter": stage_matter, "degeneracy": stage_degeneracy, "refine": stage_refine, "pure_gauge": stage_pure_gauge,
             "matter_gauge": stage_matter_gauge, "cuts": stage_cuts,
         }[stage](**options)
     if data is None:
@@ -296,6 +346,27 @@ def _save(fig, stem: str) -> None:
 def _load(stage: str) -> dict[str, np.ndarray] | None:
     path = DATA_DIR / f"{stage}.npz"
     return dict(np.load(path)) if path.exists() else None
+
+
+def _rechecked_points() -> np.ndarray:
+    """Rows `(t, L1, y, z, gap, residual)`: refined points, and zero gaps where the leading eigenvalue is degenerate."""
+    rows = [np.empty((0, 6))]
+    if (d := _load("refine")) is not None:
+        rows.append(d["points"])
+    if (d := _load("degeneracy")) is not None:
+        degenerate = d["points"][d["points"][:, 4] > DEGENERACY_TOL, :4]
+        rows.append(np.hstack((degenerate, np.zeros((len(degenerate), 2)))))
+    return np.concatenate(rows)
+
+
+def _with_rechecked(d: dict[str, np.ndarray], t: float, L1: int, rechecked: np.ndarray) -> np.ndarray:
+    """Gap map of one panel with the rechecked points applied and unconverged points as NaN."""
+    gap, residual = d["gap"].copy(), d["residual"].copy()
+    for _, _, y, z, value, res in rechecked[(rechecked[:, 0] == t) & (rechecked[:, 1] == L1)]:
+        for yi, zi in _images(t, y, z):
+            index = np.argmin(np.abs(d["y"] - yi)), np.argmin(np.abs(d["z"] - zi))
+            gap[index], residual[index] = value, res
+    return np.where(residual < RESIDUAL_TOL, gap, np.nan)
 
 
 def _neg_log(W: np.ndarray) -> np.ndarray:
@@ -371,7 +442,8 @@ def plot_matter(d: dict[str, np.ndarray]) -> None:
     _save(fig, "repro_1507_fig06_realspace")
 
 
-def plot_gap_maps(panels: dict[str, dict[str, np.ndarray]]) -> None:
+def plot_gap_maps(panels: dict[str, dict[str, np.ndarray]], rechecked: np.ndarray) -> None:
+    """Fig. 8; `rechecked` rows `(t, L1, y, z, gap, residual)` replace the stored values of those points."""
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(2, 2, figsize=(7.8, 6.0), sharex=True, sharey=True)
@@ -384,7 +456,7 @@ def plot_gap_maps(panels: dict[str, dict[str, np.ndarray]]) -> None:
             ax.text(0.5, 0.5, "not computed", transform=ax.transAxes, ha="center")
             continue
         d = panels[stage]
-        gap = np.where(d["residual"] < RESIDUAL_TOL, d["gap"], np.nan)
+        gap = _with_rechecked(d, t, L1, rechecked)
         im = ax.pcolormesh(d["y"], d["z"], gap.T, shading="nearest", cmap=cmap, vmin=0.0, vmax=1.0)
         ax.set_title(rf"$t = {t:g}$, $L_1 = {L1}$ ({len(d['y'])}$\times${len(d['z'])})")
     for ax in axes[1]:
@@ -517,7 +589,7 @@ def plot_all() -> None:
     with plotting.style():
         panels = {stage: d for stage in GAP_PANELS if (d := _load(stage)) is not None}
         if panels:
-            plot_gap_maps(panels)
+            plot_gap_maps(panels, _rechecked_points())
         for stage, plot in [
             ("matter", plot_matter), ("pure_gauge", plot_pure_gauge), ("gap_vs_t", plot_gap_vs_t),
             ("matter_gauge", plot_matter_gauge), ("cuts", plot_cuts),
@@ -529,6 +601,7 @@ def plot_all() -> None:
 def write_summary() -> None:
     """Collect the headline numbers quoted in the README into `data/summary.json`."""
     summary: dict[str, object] = {"paper": "arXiv:1507.08837", "compute_seconds": {}}
+    rechecked = _rechecked_points()
     for stage in STAGES:
         if (d := _load(stage)) is None:
             continue
@@ -543,12 +616,19 @@ def write_summary() -> None:
             x1, x2 = np.meshgrid(np.arange(50), np.arange(50), indexing="ij")
             odd = (x1 + x2) % 2 == 1
             summary["fig6_forbidden_max"] = float(max(d["fig6_normal"][odd].max(), d["fig6_pair"][~odd].max()))
+        elif stage == "degeneracy":
+            summary["fig8_checked_jumps_t_L1_y_z_deficit"] = d["points"].tolist()
+        elif stage == "refine":
+            summary["fig8_refined_points"] = len(d["points"])
+            summary["fig8_refined_max_residual"] = float(d["points"][:, 5].max(initial=0.0))
         elif stage in GAP_PANELS:
+            gap = _with_rechecked(d, *GAP_PANELS[stage], rechecked)
             summary[stage] = {
                 "grid": [len(d["y"]), len(d["z"])],
                 "computed_points": int(d["computed_points"]),
-                "unconverged_points": int(np.sum(d["residual"] >= RESIDUAL_TOL)),
-                "min_gap": float(np.nanmin(d["gap"])),
+                "unconverged_points_first_pass": int(np.sum(d["residual"] >= RESIDUAL_TOL)),
+                "unconverged_points": int(np.isnan(gap).sum()),
+                "min_gap": float(np.nanmin(gap)),
             }
         elif stage == "pure_gauge":
             for L1 in (4, 6):

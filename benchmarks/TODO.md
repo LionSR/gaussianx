@@ -82,9 +82,6 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
     **Partial** **System size** Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
-- [ ] **[Zohar, Burrello, Wahl & Cirac (2015) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8)<br>
-    **Partial** Compare the map at circumference 8 with the published panel and check that the gap near the gapless points is lower than at circumference 6.
-
 
 ### Basis size, sampling and timing
 

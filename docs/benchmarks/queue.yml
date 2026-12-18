@@ -421,23 +421,6 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
-  zohar-gap-map-l8:
-    group: resolution
-    page: confinement
-    anchor: zohar-2015-fig-8
-    refs: [fig8]
-    needs: compute
-    target:
-      circumference: 8
-      grid: 101 × 71
-      matter_coupling: 1
-    baseline:
-      circumference: 6
-      grid: 101 × 71
-      matter_coupling: 1
-    observables: [gap of the two-row transfer operator]
-    compare: Compare the map at circumference 8 with the published panel and check that the gap near the gapless points is lower than at circumference 6.
-
 checks:
   mochida-cutoff:
     page: cavity-kondo
