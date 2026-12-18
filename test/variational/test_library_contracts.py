@@ -26,11 +26,13 @@ FORBIDDEN_TOP_LEVEL = {
     "quimb",
     "cotengra",
     "quspin",
+    "lrux",
 }
 LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "gaussian"}
 LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
 LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
+LAYER2_FORBIDDEN = {"driver", "fock", "observable", "models", "tn", "ed"}
 DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn", "ed"}
 FOCK_FORBIDDEN = {"driver", "observable", "models", "tn", "ed"}
 OBSERVABLE_FORBIDDEN = {"models", "tn", "ed"}
@@ -106,6 +108,11 @@ def test_strict_dag_and_forbidden_imports():
             if bad:
                 violations.append(f"{rel} (Layer 1 top-level): forbidden import {sorted(bad)}")
 
+        if subpkg == "operator":
+            bad = all_imports & LAYER2_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (Layer 2): forbidden import {sorted(bad)}")
+
         if subpkg == "driver":
             bad = all_imports & DRIVER_FORBIDDEN
             if bad:
@@ -147,6 +154,17 @@ def test_tn_deferred_quimb_import_contract():
         "import gaussianx.tn; "
         "bad = {'quimb', 'cotengra', 'scipy'} & set(sys.modules); "
         "assert not bad, f'gaussianx.tn eagerly imported optional deps: {sorted(bad)}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_lrux_deferred_import_contract():
+    """`import gaussianx` and `import gaussianx.gaussian.low_rank` never eagerly load `lrux`."""
+    code = (
+        "import sys, gaussianx; "
+        "import gaussianx.gaussian.low_rank; "
+        "assert 'lrux' not in sys.modules, 'core eagerly imported optional dependency lrux'"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr or proc.stdout
@@ -550,3 +568,32 @@ def test_tn_delegates_mps_and_dmrg_to_quimb():
         assert not (SRC_ROOT / "tn" / forbidden).exists(), (
             f"src/gaussianx/tn/{forbidden} must not exist; delegate MPS/MPO/DMRG2 to quimb.tensor."
         )
+
+
+def test_no_personal_paths_or_cluster_hostnames():
+    """Public repo files must not hardcode personal home directories or internal cluster hostnames."""
+    import re
+
+    repo_root = SRC_ROOT.parents[1]
+    this_file = Path(__file__).resolve()
+    pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog\d+|viper\d*|\bMPCDF\b)", re.IGNORECASE)
+    text_suffixes = {".py", ".md", ".yml", ".yaml", ".sh", ".toml", ".cff", ".txt"}
+    offenders: list[str] = []
+    for root_name in ("src", "benchmarks", "docs", "test"):
+        base = repo_root / root_name
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in text_suffixes:
+                continue
+            if path.resolve() == this_file:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                if pattern.search(line):
+                    rel = path.relative_to(repo_root)
+                    offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")
+    assert not offenders, (
+        "Personal paths or internal cluster labels found in tracked text files:\n"
+        + "\n".join(offenders)
+    )

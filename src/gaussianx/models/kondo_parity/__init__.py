@@ -36,6 +36,16 @@ from .analytics import (
     yosida_anisotropic_energy_and_m,
 )
 from .anderson import AndersonParityHamiltonian, anderson_chain
+from .d4 import (
+    D4BlockFermionState,
+    D4SCKondoHamiltonian,
+    D4SquareGeometry,
+    build_d4_square_geometry,
+    d4_bcs_parity_seeds,
+    d4_sc_bulk_gap,
+    sc_kondo_square_2d_d4,
+    solve_d4_ground,
+)
 from .kondo import (
     ParityKondoHamiltonian,
     TwoImpurityKondoHamiltonian,
@@ -55,11 +65,15 @@ from .seeds import (
     kondo_singlet_seed,
     two_impurity_kondo_seed,
     two_lead_fermi_sea_seed,
+    two_lead_singlet_seed,
 )
-from .solvers import evolve_parity_quench, solve_parity_ground
+from .solvers import evolve_parity_quench, project_pure_fermion, solve_parity_ground
 
 __all__ = [
     "AndersonParityHamiltonian",
+    "D4BlockFermionState",
+    "D4SCKondoHamiltonian",
+    "D4SquareGeometry",
     "LeadProfiles",
     "ParityKondoHamiltonian",
     "SpinCorrelations",
@@ -68,6 +82,9 @@ __all__ = [
     "anderson_seed",
     "bcs_parity_seeds",
     "bethe_ansatz_magnetization",
+    "build_d4_square_geometry",
+    "d4_bcs_parity_seeds",
+    "d4_sc_bulk_gap",
     "differential_conductance",
     "evolve_parity_quench",
     "extract_kondo_length",
@@ -80,10 +97,13 @@ __all__ = [
     "project_pure_fermion",
     "sc_kondo_chain",
     "sc_kondo_square_2d",
+    "sc_kondo_square_2d_d4",
     "sc_kondo_two_leads",
+    "solve_d4_ground",
     "solve_parity_ground",
     "two_impurity_kondo_seed",
     "two_lead_fermi_sea_seed",
+    "two_lead_singlet_seed",
     "two_lead_kondo_chain",
     "unfold_spin_correlations",
     "yosida_anisotropic_energy_and_m",

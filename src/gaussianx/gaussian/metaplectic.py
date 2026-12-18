@@ -634,7 +634,9 @@ def fermion_cocycle_factor(M1: Array, M2: Array) -> Array:
     B = jnp.block([[X, -eye], [eye, -Y]])
     sign = -1.0 if ((n * (n + 1) // 2) % 2 == 1) else 1.0
     p_val = sign * pfaffian.pf(B)
-    return p_val / jnp.abs(p_val)
+    p_abs = jnp.abs(p_val)
+    safe_abs = jnp.where(p_abs > 0.0, p_abs, 1.0)
+    return jnp.where(p_abs > 0.0, p_val / safe_abs, jnp.asarray(1.0 + 0.0j, dtype=p_val.dtype))
 
 
 def _deterministic_so_perturbation(n2: int, idx: int, dtype) -> Array:
@@ -649,8 +651,22 @@ def _deterministic_so_perturbation(n2: int, idx: int, dtype) -> Array:
     return expm(A)
 
 
-def _min_det_c(matrices: tuple[Array, ...]) -> float:
-    return min(float(fermion_circle_function(mat)[1]) for mat in matrices)
+def _deterministic_so_stack(n2: int, start: int, stop: int, dtype) -> Array:
+    r"""Build a `(stop - start, n2, n2)` batch of deterministic $\mathrm{SO}(2N)$ frame candidates via `vmap`."""
+    k = jnp.arange(n2, dtype=dtype)
+    idxs = jnp.arange(start, stop, dtype=dtype)
+
+    def _one(idx: Array) -> Array:
+        freq = 0.37 * idx + 0.13
+        M_raw = jnp.sin(freq * (k[:, None] + 1.0) + 0.71 * (k[None, :] + 1.0) * idx)
+        A = 0.35 * (M_raw - M_raw.T) / float(n2)
+        return expm(A)
+
+    return jax.vmap(_one)(idxs)
+
+
+def _min_det_c(matrices: tuple[Array, ...]) -> Array:
+    return jnp.min(jnp.stack([fermion_circle_function(mat)[1] for mat in matrices]))
 
 
 def _choose_common_frame(
@@ -664,21 +680,17 @@ def _choose_common_frame(
     dtype = M_list[0].dtype
     eye = jnp.eye(n2, dtype=dtype)
     # Try standard vacuum frame first, then existing frames, then deterministic SO(2N) perturbations.
-    candidates: list[Array] = [eye, *T_candidates]
-    for r in range(1, 12):
-        candidates.append(_deterministic_so_perturbation(n2, r, dtype))
+    base = jnp.stack((eye, *T_candidates), axis=0)
+    perturbs = _deterministic_so_stack(n2, 1, 12, dtype)
+    candidates = jnp.concatenate((base, perturbs), axis=0)
 
-    best_T = eye
-    best_score = -1.0
-    for T in candidates:
-        conj_mats = tuple(T.T @ mat @ T for mat in M_list)
-        score = _min_det_c(conj_mats)
-        if score > tol:
-            return T
-        if score > best_score:
-            best_score = score
-            best_T = T
-    return best_T
+    def _score(T: Array) -> Array:
+        return _min_det_c(tuple(T.T @ mat @ T for mat in M_list))
+
+    scores = jax.vmap(_score)(candidates)
+    above = scores > tol
+    best_idx = jnp.where(jnp.any(above), jnp.argmax(above), jnp.argmax(scores))
+    return candidates[best_idx]
 
 
 @jax.tree_util.register_dataclass
@@ -733,41 +745,66 @@ def _transport_spin_phase(
 ) -> Array:
     r"""Transport $\psi$ from frame $T_1$ to $T_2 = T_1 S$ via `2409.11628` Proposition 3 (Eq. 118).
 
-    If the direct transition $S$ or $S^{\mathsf{T}} M_{T_1}$ hits the quasi-boundary $\mathcal{B}_G$,
-    routes through an intermediate well-conditioned $\mathrm{SO}(2N)$ frame $S_{\mathrm{mid}}$ (Proposition 4).
+    Pure-JAX (`jax.jit` / `jax.vmap` compatible): if the direct transition $S$ or
+    $S^{\mathsf{T}} M_{T_1}$ hits the quasi-boundary $\mathcal{B}_G$, routes through
+    a well-conditioned intermediate $\mathrm{SO}(2N)$ frame $S_1$ (Proposition 4).
     """
     n2 = M_in_T1.shape[-1]
     dtype = M_in_T1.dtype
     eye = jnp.eye(n2, dtype=dtype)
-    if float(jnp.max(jnp.abs(S - eye))) <= 1.0e-14:
-        return psi_T1
-    M_in_T2 = S.T @ M_in_T1 @ S
-    direct_ok = _min_det_c((S.T, M_in_T1, S.T @ M_in_T1, S, M_in_T2)) > tol
-    if direct_ok:
-        c1 = fermion_cocycle_factor(S.T, M_in_T1)
-        c2 = fermion_cocycle_factor(S.T @ M_in_T1, S)
-        out = psi_T1 * c1 * c2
-        return out / jnp.abs(out)
+    is_id = jnp.max(jnp.abs(S - eye)) <= 1.0e-14
 
-    # Two-hop transport T1 -> T1 @ S1 -> T1 @ S (S = S1 @ S2) avoiding B_G.
-    for r in range(1, 16):
-        S1 = _deterministic_so_perturbation(n2, r, dtype)
-        S2 = S1.T @ S
-        M_mid = S1.T @ M_in_T1 @ S1
-        if (
-            _min_det_c((S1.T, M_in_T1, S1.T @ M_in_T1, S1, M_mid)) > tol
-            and _min_det_c((S2.T, M_mid, S2.T @ M_mid, S2, M_in_T2)) > tol
-        ):
-            psi_mid = psi_T1 * fermion_cocycle_factor(S1.T, M_in_T1) * fermion_cocycle_factor(
-                S1.T @ M_in_T1, S1
+    def _do_transport(_):
+        M_in_T2 = S.T @ M_in_T1 @ S
+        direct_ok = _min_det_c((S.T, M_in_T1, S.T @ M_in_T1, S, M_in_T2)) > tol
+
+        def _direct(_):
+            # Guard operands so vmap never solves on a quasi-boundary matrix in the inactive branch.
+            S_s = jnp.where(direct_ok, S, eye)
+            M_s = jnp.where(direct_ok, M_in_T1, eye)
+            c1 = fermion_cocycle_factor(S_s.T, M_s)
+            c2 = fermion_cocycle_factor(S_s.T @ M_s, S_s)
+            out = psi_T1 * c1 * c2
+            return out / jnp.abs(out)
+
+        def _two_hop(_):
+            # Two-hop transport T1 -> T1 @ S1 -> T1 @ S (S = S1 @ S2) avoiding B_G.
+            S1_all = _deterministic_so_stack(n2, 1, 16, dtype)
+
+            def _hop_score(S1: Array) -> Array:
+                S2 = S1.T @ S
+                M_mid = S1.T @ M_in_T1 @ S1
+                s1 = _min_det_c((S1.T, M_in_T1, S1.T @ M_in_T1, S1, M_mid))
+                s2 = _min_det_c((S2.T, M_mid, S2.T @ M_mid, S2, M_in_T2))
+                return jnp.minimum(s1, s2)
+
+            scores = jax.vmap(_hop_score)(S1_all)
+            above = scores > tol
+            idx = jnp.where(jnp.any(above), jnp.argmax(above), jnp.argmax(scores))
+            S1 = S1_all[idx]
+            S2 = S1.T @ S
+            M_mid = S1.T @ M_in_T1 @ S1
+            hop_ok = scores[idx] > 0.0
+            S1_s = jnp.where(hop_ok, S1, eye)
+            S2_s = jnp.where(hop_ok, S2, eye)
+            M1_s = jnp.where(hop_ok, M_in_T1, eye)
+            Mm_s = jnp.where(hop_ok, M_mid, eye)
+            psi_mid = (
+                psi_T1
+                * fermion_cocycle_factor(S1_s.T, M1_s)
+                * fermion_cocycle_factor(S1_s.T @ M1_s, S1_s)
             )
             psi_mid = psi_mid / jnp.abs(psi_mid)
-            psi_out = psi_mid * fermion_cocycle_factor(S2.T, M_mid) * fermion_cocycle_factor(
-                S2.T @ M_mid, S2
+            psi_out = (
+                psi_mid
+                * fermion_cocycle_factor(S2_s.T, Mm_s)
+                * fermion_cocycle_factor(S2_s.T @ Mm_s, S2_s)
             )
             return psi_out / jnp.abs(psi_out)
 
-    raise RuntimeError("Failed to find non-singular Spin(2N) frame transport path.")
+        return jax.lax.cond(direct_ok, _direct, _two_hop, None)
+
+    return jax.lax.cond(is_id, lambda _: psi_T1, _do_transport, None)
 
 
 def spin_change_frame(g: SpinGroupElement, T_new: Array) -> SpinGroupElement:
@@ -801,11 +838,24 @@ def spin_compose(g1: SpinGroupElement, g2: SpinGroupElement) -> SpinGroupElement
 def spin_vacuum_amplitude(g: SpinGroupElement, *, zero_tol: float = 1.0e-12) -> Array:
     r"""Exact complex vacuum matrix element $\langle 0 | U(g) | 0 \rangle$ including double-cover sign/phase."""
     _, abs_det_C = fermion_circle_function(g.M)
-    if float(abs_det_C) <= zero_tol:
-        return jnp.asarray(0.0 + 0.0j, dtype=g.phase.dtype)
+    nonzero = abs_det_C > zero_tol
     eye = jnp.eye(g.M.shape[-1], dtype=g.M.dtype)
-    g_vac = spin_change_frame(g, eye)
-    return g_vac.phase * jnp.sqrt(abs_det_C)
+
+    def _eval_nonzero(_):
+        g_safe = SpinGroupElement(
+            M=jnp.where(nonzero, g.M, eye),
+            phase=g.phase,
+            T_ref=jnp.where(nonzero, g.T_ref, eye),
+        )
+        g_vac = spin_change_frame(g_safe, eye)
+        return g_vac.phase * jnp.sqrt(jnp.where(nonzero, abs_det_C, 1.0))
+
+    return jax.lax.cond(
+        nonzero,
+        _eval_nonzero,
+        lambda _: jnp.asarray(0.0 + 0.0j, dtype=g.phase.dtype),
+        None,
+    )
 
 
 def spin_overlap(g1: SpinGroupElement, g2: SpinGroupElement) -> Array:
@@ -845,10 +895,18 @@ def spin_from_generator(
     g_O = SpinGroupElement(M=M_full, phase=psi_O, T_ref=O)
 
     _, abs_det_C = fermion_circle_function(M_full)
-    if float(abs_det_C) > tol:
-        eye = jnp.eye(K.shape[-1], dtype=K.dtype)
-        return spin_change_frame(g_O, eye)
-    return g_O
+    use_vac = abs_det_C > tol
+    eye = jnp.eye(K.shape[-1], dtype=K.dtype)
+
+    def _to_vac(_):
+        g_safe = SpinGroupElement(
+            M=jnp.where(use_vac, g_O.M, eye),
+            phase=g_O.phase,
+            T_ref=jnp.where(use_vac, g_O.T_ref, eye),
+        )
+        return spin_change_frame(g_safe, eye)
+
+    return jax.lax.cond(use_vac, _to_vac, lambda _: g_O, None)
 
 
 __all__ = [

@@ -3,10 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562). (Normal-metal two-lead Kondo transport benchmarks from Y. Ashida et al., [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10 are documented on the [Kondo Impurity page](ashida_2018_kondo.md).)
 
+<span class="scope">Mixed sizes</span> Some panels use the published 41 × 41 lattice. Others use smaller baths or shorter leads. Separate large runs are listed under compute details.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark script:** [reproduce_2501_05562.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_2501_05562.py)
+
+**Compute:** CPU node (float64), 1× NVIDIA V100 GPU (float64) & 3× GPUs (float64) · 1D $N = 151$ & two-lead $L_{\mathrm{lead}} = 60$ equilibrium in 458.6 s on a CPU node (~86 s local) · full $41 \times 41$ 2D SC-Kondo ($4N = 6{,}724$) in 6,782.3 s (1 h 53 m) on 1× V100 GPU · full $L_{\mathrm{lead}} = 100$ two-lead transport suite in ~1.5 h on 3× GPUs (pass `--cluster` for full $N = 400$ / $41 \times 41$).
+
+</details>
+
 </div>
 
-When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath ($U > 0$), $s$-wave pairing ($\Delta$) competes with Kondo screening ($T_K$). This competition drives a first-order Yu–Shiba–Rusinov (YSR) transition. The ground state switches from an unscreened spin doublet (even bath parity) to a screened spin singlet (odd bath parity). Our solver uses `SpinParityDecoupling(mode="global_sc")` with the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$. On 2D square lattices, exact block reduction under the $D_4$ point group accelerates the calculation. It matches unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. Fixed-parity two-lead transport uses a BLAS-3 LU Pfaffian routine that tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$. Every numerical and mixed figure in the main text and appendices of arXiv:2501.05562 is reproduced 1-to-1 below. The `--cluster` flag runs the full published sizes ($41\times 41$ in 2D, $N = 400$ in 1D and two leads).
+When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath ($U > 0$), $s$-wave pairing ($\Delta$) competes with Kondo screening ($T_K$). This competition drives a first-order Yu–Shiba–Rusinov (YSR) transition. The ground state switches from an unscreened spin doublet (even bath parity) to a screened spin singlet (odd bath parity). Our solver uses `SpinParityDecoupling(mode="global_sc")` with the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$. On 2D square lattices, exact block reduction under the $D_4$ point group accelerates the calculation. It matches unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. Fixed-parity two-lead transport uses a BLAS-3 LU Pfaffian routine that tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
 
 ## Coverage Ledger
 
@@ -14,19 +24,19 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 
 | Published item | Type | Status | Benchmark section |
 |---|---|---|---|
-| Fig. 1(a–e) | Mixed (a–c schematics; d–e 1D & 2D YSR transitions and $J_c(U)$ insets) | Reproduced (1-to-1 for d–e) | [Fig. 1(d, e)](#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries) |
-| Fig. 2(a–d) | Numerical (1D/2D spatial $\Delta_{\mathbf{j}}, \chi_{\mathbf{j}}$ maps; 2D $\Sigma_\chi, \xi, \Delta_{\mathbf{0}}$ vs $J, U$) | Reproduced (1-to-1) | [Fig. 2](#fig-2-ground-state-superconducting-and-kondo-order-parameters-in-1d-and-2d) |
-| Fig. 3(a–c) | Numerical (2D quench $\Sigma_\chi(t)$, $m_{\mathbf{j}}$ snapshot, diagonal PSP & $\gamma(U)$ inset) | Reproduced (1-to-1) | [Fig. 3](#fig-3-2d-quench-screening-dynamics-and-directional-psp-emission) |
-| Fig. 4(a–c) | Mixed (a–b two-lead setup & phase-diagram schematics; c $I(t)$ across regimes I–IV) | Reproduced (1-to-1 for c) | [Fig. 4(c)](#fig-4c-two-lead-transport-current-across-regimes-iiv) |
-| Fig. 5(a, b) | Numerical (two-lead $J_c(U)$ and dual $\pi/0$ junction $\Delta_j, \chi_j$) | Reproduced (1-to-1) | [Fig. 5](#fig-5-two-lead-ground-state-phase-boundary-and-dual-pi0-junction) |
-| Fig. 6(a–e) | Numerical (Regime I AC Josephson $I(t)$, $\omega=2V$, $I_{\mathrm{DC}}(V)$, $I_{\mathrm{AC}}\propto J^2$, $V_{\mathrm{th}}\approx 2\Delta$, $\langle n_j\rangle$) | Reproduced (1-to-1) | [Fig. 6](#fig-6-regime-i-ac-josephson-effect-and-quasiparticle-threshold) |
-| Fig. 7(a–e) | Numerical (Regime II dynamical SC $\to$ CDW transition & PSP emission) | Reproduced (1-to-1) | [Fig. 7](#fig-7-regime-ii-dynamical-sc-to-cdw-transition-and-psp-emission) |
-| Fig. 8(a–d) | Numerical (Regime III stable AC+DC order parameters $\langle n_j\rangle, |\Delta_j|, \chi_j, m_j$) | Reproduced (1-to-1) | [Fig. 8](#fig-8-regime-iii-coexisting-ac-and-dc-transport-order-parameters) |
-| Fig. 9(a–c) | Numerical (Regime IV $I(t)$, $G(V)$ + $(2-G)$ inset, small-bias Hubbard vs BCS vs $G_{\mathrm{corrected}}$) | Reproduced (1-to-1) | [Fig. 9](#fig-9-regime-iv-anomalous-dc-kondo-conductance-and-hubbard-vs-bcs-comparison) |
-| Fig. 10(a–c) | Numerical (Regime IV SC phase $\phi_j(t)$, amplitude $|\Delta_j(t)|$, and $I_{\mathrm{AC}}/I_{\mathrm{DC}}$ across $J_c$) | Reproduced (1-to-1) | [Fig. 10](#fig-10-regime-iv-superconducting-phase-ramp-and-collapse-of-ac-josephson-current) |
-| Fig. A1(a–d) | Numerical (Appendix: $T_K(J_K)$, $\Delta(U)$, and 1D $\Sigma_\chi, \xi, \Delta_0$ vs $J$ and $U$) | Reproduced (1-to-1) | [Fig. A1](#fig-a1-kondo-and-pairing-scales-and-1d-order-parameter-scans) |
-| Fig. A2(a–c) | Numerical (Appendix: 2D quench PSP exponential decay $|m_{\mathbf{j}}(t)|$ and diagonal $\Delta_{\mathbf{j}}(t)$) | Reproduced (1-to-1) | [Fig. A2](#fig-a2-2d-quench-psp-exponential-decay-and-diagonal-gap-suppression) |
-| Fig. A3 | Numerical (Appendix: bias-driven crossover I $\to$ II $\to$ III at $J=0.6, U=2.0$) | Reproduced (1-to-1) | [Fig. A3](#fig-a3-bias-driven-crossover-from-regime-i-to-regime-iii) |
+| Fig. 1(a–e) | Mixed (a–c schematics; d–e 1D & 2D YSR transitions and $J_c(U)$ insets) | <span class="scope">Partial · 151 sites, 21 × 21 and 41 × 41</span> | [Fig. 1(d, e)](#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries) |
+| Fig. 2(a–d) | Numerical (1D/2D spatial $\Delta_{\mathbf{j}}, \chi_{\mathbf{j}}$ maps; 2D $\Sigma_\chi, \xi, \Delta_{\mathbf{0}}$ vs $J, U$) | <span class="scope">Partial · 151 sites, 21 × 21 and 41 × 41</span> | [Fig. 2](#fig-2-ground-state-superconducting-and-kondo-order-parameters-in-1d-and-2d) |
+| Fig. 3(a–c) | Numerical (2D quench $\Sigma_\chi(t)$, $m_{\mathbf{j}}$ snapshot, diagonal PSP & $\gamma(U)$ inset) | <span class="scope">Partial · 25 × 25 dynamics</span> | [Fig. 3](#fig-3-2d-quench-screening-dynamics-and-directional-psp-emission) |
+| Fig. 4(a–c) | Mixed (a–b two-lead setup & phase-diagram schematics; c $I(t)$ across regimes I–IV) | <span class="scope">Partial · 36–64 sites per lead</span> | [Fig. 4(c)](#fig-4c-two-lead-transport-current-across-regimes-iiv) |
+| Fig. 5(a, b) | Numerical (two-lead $J_c(U)$ and dual $\pi/0$ junction $\Delta_j, \chi_j$) | <span class="scope">Partial · 32 sites per lead</span> | [Fig. 5](#fig-5-two-lead-ground-state-phase-boundary-and-dual-pi0-junction) |
+| Fig. 6(a–e) | Numerical (Regime I AC Josephson $I(t)$, $\omega=2V$, $I_{\mathrm{DC}}(V)$, $I_{\mathrm{AC}}\propto J^2$, $V_{\mathrm{th}}\approx 2\Delta$, $\langle n_j\rangle$) | <span class="scope">Partial · 32 sites per lead</span> | [Fig. 6](#fig-6-regime-i-ac-josephson-effect-and-quasiparticle-threshold) |
+| Fig. 7(a–e) | Numerical (Regime II dynamical SC $\to$ CDW transition & PSP emission) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. 7](#fig-7-regime-ii-dynamical-sc-to-cdw-transition-and-psp-emission) |
+| Fig. 8(a–d) | Numerical (Regime III stable AC+DC order parameters $\langle n_j\rangle, |\Delta_j|, \chi_j, m_j$) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. 8](#fig-8-regime-iii-coexisting-ac-and-dc-transport-order-parameters) |
+| Fig. 9(a–c) | Numerical (Regime IV $I(t)$, $G(V)$ + $(2-G)$ inset, small-bias Hubbard vs BCS vs $G_{\mathrm{corrected}}$) | <span class="scope">Partial · 24–35 sites per lead</span> | [Fig. 9](#fig-9-regime-iv-anomalous-dc-kondo-conductance-and-hubbard-vs-bcs-comparison) |
+| Fig. 10(a–c) | Numerical (Regime IV SC phase $\phi_j(t)$, amplitude $|\Delta_j(t)|$, and $I_{\mathrm{AC}}/I_{\mathrm{DC}}$ across $J_c$) | <span class="scope">Partial · 36 sites per lead</span> | [Fig. 10](#fig-10-regime-iv-superconducting-phase-ramp-and-collapse-of-ac-josephson-current) |
+| Fig. A1(a–d) | Numerical (Appendix: $T_K(J_K)$, $\Delta(U)$, and 1D $\Sigma_\chi, \xi, \Delta_0$ vs $J$ and $U$) | <span class="scope">Partial · smaller baths and leads</span> | [Fig. A1](#fig-a1-kondo-and-pairing-scales-and-1d-order-parameter-scans) |
+| Fig. A2(a–c) | Numerical (Appendix: 2D quench PSP exponential decay $|m_{\mathbf{j}}(t)|$ and diagonal $\Delta_{\mathbf{j}}(t)$) | <span class="scope">Partial · 25 × 25 dynamics</span> | [Fig. A2](#fig-a2-2d-quench-psp-exponential-decay-and-diagonal-gap-suppression) |
+| Fig. A3 | Numerical (Appendix: bias-driven crossover I $\to$ II $\to$ III at $J=0.6, U=2.0$) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. A3](#fig-a3-bias-driven-crossover-from-regime-i-to-regime-iii) |
 
 ## Fig. 1(d, e) — 1D and 2D YSR Singlet–Doublet Transitions and Phase Boundaries
 
@@ -41,7 +51,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (d, e)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 151 sites, 21 × 21 and 41 × 41</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 1(d,e)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig1_ysr.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig1_ysr.webp)
@@ -74,7 +84,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 151 sites, 21 × 21 and 41 × 41</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 2](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig2_order.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig2_order.webp)
@@ -104,7 +114,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 25 × 25 dynamics</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 3](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig3_2d_quench.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig3_2d_quench.webp)
@@ -137,7 +147,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (c)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 36–64 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 4(c)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig4_regimes.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig4_regimes.webp)
@@ -167,7 +177,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 5](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig5_twolead.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig5_twolead.webp)
@@ -197,7 +207,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 6](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig6_ac_josephson.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig6_ac_josephson.webp)
@@ -227,7 +237,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 64 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 7](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig7_reg2_cdw.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig7_reg2_cdw.webp)
@@ -257,7 +267,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 64 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 8](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig8_reg3_osc.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig8_reg3_osc.webp)
@@ -287,7 +297,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 24–35 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 9](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig9_reg4_dc.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig9_reg4_dc.webp)
@@ -320,7 +330,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 36 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. 10](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig10_reg4_ac.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig10_reg4_ac.webp)
@@ -353,7 +363,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · smaller baths and leads</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. A1](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp)
@@ -386,7 +396,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 25 × 25 dynamics</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. A2](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig12_app_2d_quench.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig12_app_2d_quench.webp)
@@ -416,7 +426,7 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 64 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2501.05562 Fig. A3](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig13_app_bias_scan.webp)](../../assets/benchmarks/wei_2025_sc_kondo/repro_2501_fig13_app_bias_scan.webp)

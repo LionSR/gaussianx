@@ -3,10 +3,18 @@
 <div class="bench-meta" markdown="1">
 **Papers:** L. Hackl and E. Bianchi, *Bosonic and fermionic Gaussian states from Kähler structures*, SciPost Phys. Core **4**, 025 (2021), [arXiv:2010.15518](https://arxiv.org/abs/2010.15518); T. Guaita, L. Hackl, and T. Quella, *Representation theory of Gaussian unitary transformations for bosonic and fermionic systems*, [arXiv:2409.11628](https://arxiv.org/abs/2409.11628); T. Shi, E. Demler, and J. I. Cirac, *Variational study of fermionic and bosonic systems with non-Gaussian states* ($U_3$ parity-filter family), Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.gaussian.metaplectic`, `gaussianx.transformations.ParityFilter`, `gaussianx.transformations.TwoSpinParityDecoupling`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/foundations](https://github.com/LionSR/gaussianx/tree/main/benchmarks/foundations)
+
+**Compute:** Single CPU workstation (float64) · ~60 s for `arXiv:2409.11628` Figs. 4, 6, 8 (2.8 s for the $181 \times 181$ bosonic grid) · ~96 s for Fig. 1 foundations + $L = 20$ two-impurity Kondo · full $L = 60$ ($R = 1\text{–}16$) joint sweep on a CPU node (float64).
+
+</details>
+
 </div>
 
-This benchmark reproduces all three numerical figures of Guaita, Hackl, and Quella ([arXiv:2409.11628](https://arxiv.org/abs/2409.11628), Figs. 4, 6, and 8) 1-to-1 using `gaussianx.gaussian.metaplectic`. It also verifies the analytical Kähler bipartition theory of Hackl and Bianchi ([arXiv:2010.15518](https://arxiv.org/abs/2010.15518)) against exact Fock diagonalization. On the same testbench, it verifies the $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ parity-filter superposition family of Shi, Demler, and Cirac ([arXiv:1707.05902](https://arxiv.org/abs/1707.05902)). Finally, it presents a cross-paper two-impurity Kondo benchmark on $L = 60$ normal and superconducting 1D chains.
+This benchmark compares all three numerical figures of Guaita, Hackl, and Quella ([arXiv:2409.11628](https://arxiv.org/abs/2409.11628), Figs. 4, 6, and 8) using `gaussianx.gaussian.metaplectic`. It also verifies the analytical Kähler bipartition theory of Hackl and Bianchi ([arXiv:2010.15518](https://arxiv.org/abs/2010.15518)) against exact Fock diagonalization. On the same testbench, it verifies the $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ parity-filter superposition family of Shi, Demler, and Cirac ([arXiv:1707.05902](https://arxiv.org/abs/1707.05902)). Finally, it presents a cross-paper two-impurity Kondo benchmark on $L = 60$ normal and superconducting 1D chains.
 
 ## Coverage Ledger
 
@@ -23,9 +31,9 @@ This benchmark reproduces all three numerical figures of Guaita, Hackl, and Quel
 |---|---|---|---|
 | Figs. 1, 2, 3, 5, 7 | Schematic (group intersections & double-cover fiber bundles) | Non-numerical schematic | — |
 | Tables 1–2 | Conceptual summary & real Jordan normal form blocks | Non-numerical reference table | — |
-| Fig. 4(a, b) | Numerical (4-mode bosonic & fermionic phase evolution) | Reproduced (1-to-1) | [Figure 4](#arxiv240911628-figure-4-time-evolution-of-complex-phase) |
-| Fig. 6 | Numerical (1-mode bosonic $\langle J \vert e^{a\widehat{X}+c\widehat{Z}} \vert J \rangle$) | Reproduced (1-to-1) | [Figure 6](#arxiv240911628-figure-6-bosonic-metaplectic-overlap-map) |
-| Fig. 8 | Numerical (2-mode fermionic $\langle J \vert e^{-i\hat{H}} \vert J \rangle$) | Reproduced (1-to-1) | [Figure 8](#arxiv240911628-figure-8-fermionic-spin4-overlap-map) |
+| Fig. 4(a, b) | Numerical (4-mode bosonic & fermionic phase evolution) | Compared | [Figure 4](#arxiv240911628-figure-4-time-evolution-of-complex-phase) |
+| Fig. 6 | Numerical (1-mode bosonic $\langle J \vert e^{a\widehat{X}+c\widehat{Z}} \vert J \rangle$) | Compared | [Figure 6](#arxiv240911628-figure-6-bosonic-metaplectic-overlap-map) |
+| Fig. 8 | Numerical (2-mode fermionic $\langle J \vert e^{-i\hat{H}} \vert J \rangle$) | Compared | [Figure 8](#arxiv240911628-figure-8-fermionic-spin4-overlap-map) |
 
 ## arXiv:2409.11628 Figure 4 — Time evolution of complex phase
 

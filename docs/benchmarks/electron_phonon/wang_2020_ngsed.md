@@ -3,49 +3,55 @@
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
 
+<span class="scope">Smaller clusters</span> The electronic solver uses 8 or 10 sites, compared with 16 in the papers. Some mean-field and Gaussian checks use all 16.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.vqs.ExactKet`, `gaussianx.vqs.MatterBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
 
-**Coverage (`arXiv:1910.01792`):** **17** total items · **16 / 16** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic excluded (Fig. 1).
+**Compute:** Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · pass `--cluster` / `--lattice square_4x4` for $4 \times 4$ HPC runs.
 
-**Coverage (`arXiv:2101.03495`):** **8** total items · **7 / 7** numerical figures reproduced 1-to-1 · **0** numerical tables · **1** schematic/summary excluded (Fig. 1).
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1910.01792 (16 / 16 numerical reproduced)"
+??? info "Figure and table guide · arXiv:1910.01792"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Schematic illustration of alternating NGSED iterations | Schematic (excluded) |
-    | Fig. 2 | NGSED ground-state energy and $(\pi,\pi)$ structure-factor convergence | Reproduced (1-to-1) |
-    | Fig. 3 | Pure Holstein ($u = 0$) $N(\pi,\pi)$ and $E/N$ vs. $\lambda$ across $\omega$ | Reproduced (1-to-1) |
-    | Fig. 4 | Brillouin-zone maps of $S(\mathbf{q})$ and $N(\mathbf{q})$ ($u = 10$ and $u = 0$) | Reproduced (1-to-1) |
-    | Fig. 5 | Structure factors, 2D phase maps, and excitation gap $\Delta E / N$ ($\omega = 5t$) | Reproduced (1-to-1) |
-    | Fig. 6 | Momentum-resolved $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})}$ ($\lambda = 4, \omega = 5t$) | Reproduced (1-to-1) |
-    | Fig. 7 | Hole binding energy $E_{\mathrm{bd}}$ vs. $u$ ($\lambda = 2, 4$, $\omega = 5t$) | Reproduced (1-to-1) |
-    | Fig. 8 | Phonon-dressed $s$-wave pairing $P_s$ and 2D phase diagram ($\omega = 5t$) | Reproduced (1-to-1) |
-    | Fig. 9 | Phonon-frequency dependence ($\omega = t \dots 16t$) and $\omega = t$ phase maps | Reproduced (1-to-1) |
-    | Fig. 10 | Hole-doped structure factors $N(\pi,\pi)$ and $S(\pi,\pi)$ ($\omega = 5t$) | Reproduced (1-to-1) |
-    | Fig. 11 (App. A1) | Finite-temperature convergence of $E/N$ and $N(\pi,\pi)$ vs. $\beta$ | Reproduced (1-to-1) |
-    | Fig. 12 (App. B1) | Adiabatic ($\omega = 0$) MFT CDW gap $\Delta(\lambda)$ | Reproduced (1-to-1) |
-    | Fig. 13 (App. C1) | Small-frequency ($\omega = t$) warm-up vs. direct convergence | Reproduced (1-to-1) |
-    | Fig. 14 (App. C2) | Momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ | Reproduced (1-to-1) |
-    | Fig. 15 (App. D1) | Pure Holstein ground-state energy: NGSED vs. pure NGS+GS | Reproduced (1-to-1) |
-    | Fig. 16 (App. E1) | FFLO momentum and real-space $s$-wave Cooper-pair correlations | Reproduced (1-to-1) |
-    | Fig. 17 (App. E2) | $d$-wave and extended-$s$-wave pairing correlations ($\lambda = 1 \dots 4$) | Reproduced (1-to-1) |
+    | Fig. 2 | NGSED ground-state energy and $(\pi,\pi)$ structure-factor convergence | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 3 | Pure Holstein ($u = 0$) $N(\pi,\pi)$ and $E/N$ vs. $\lambda$ across $\omega$ | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 4 | Brillouin-zone maps of $S(\mathbf{q})$ and $N(\mathbf{q})$ ($u = 10$ and $u = 0$) | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 5 | Structure factors, 2D phase maps, and excitation gap $\Delta E / N$ ($\omega = 5t$) | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 6 | Momentum-resolved $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})}$ ($\lambda = 4, \omega = 5t$) | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 7 | Hole binding energy $E_{\mathrm{bd}}$ vs. $u$ ($\lambda = 2, 4$, $\omega = 5t$) | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 8 | Phonon-dressed $s$-wave pairing $P_s$ and 2D phase diagram ($\omega = 5t$) | <span class="scope">Partial · 8 and 10 vs 16 sites</span> |
+    | Fig. 9 | Phonon-frequency dependence ($\omega = t \dots 16t$) and $\omega = t$ phase maps | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 10 | Hole-doped structure factors $N(\pi,\pi)$ and $S(\pi,\pi)$ ($\omega = 5t$) | <span class="scope">Partial · 10 sites, 20% doping</span> |
+    | Fig. 11 (App. A1) | Finite-temperature convergence of $E/N$ and $N(\pi,\pi)$ vs. $\beta$ | <span class="scope">Partial · 4 × 4 FEFVM, 8-site NGSED</span> |
+    | Fig. 12 (App. B1) | Adiabatic ($\omega = 0$) MFT CDW gap $\Delta(\lambda)$ | Compared |
+    | Fig. 13 (App. C1) | Small-frequency ($\omega = t$) warm-up vs. direct convergence | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 14 (App. C2) | Momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 15 (App. D1) | Pure Holstein ground-state energy: NGSED vs. pure NGS+GS | <span class="scope">Partial · 8-site NGSED, 4 × 4 NGS+GS</span> |
+    | Fig. 16 (App. E1) | FFLO momentum and real-space $s$-wave Cooper-pair correlations | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 17 (App. E2) | $d$-wave and extended-$s$-wave pairing correlations ($\lambda = 1 \dots 4$) | <span class="scope">Partial · 8 vs 16 sites</span> |
 
-??? info "Figure & Table Coverage Ledger — arXiv:2101.03495 (7 / 7 numerical reproduced)"
+??? info "Figure and table guide · arXiv:2101.03495"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Experimental cuprate cartoon (a) and summary curves extracted from Figs. 2–3 (b) | Schematic (excluded) |
-    | Fig. 2 | Doped equilibrium $(u,\lambda)$ local-moment map, $\lambda=4$ cut, and pump dynamics of $N(\pi,\pi), S(\pi,\pi), P^{(d)}$ | Reproduced (1-to-1) |
-    | Fig. 3 | Time-dependent $d$-wave correlation length $\xi(t)/\xi_0$ and real-space $\langle \Delta_{\mathbf{r}}^{(d)\dagger} \Delta_{\mathbf{0}}^{(d)} \rangle$ maps | Reproduced (1-to-1) |
-    | Fig. 4 | Pump-frequency dependence ($\Omega = t_h \dots 10t_h$, $A_0 = 0.8$) of $N(\pi,\pi)$, $P^{(d)}$, and $\xi/\xi_0$ | Reproduced (1-to-1) |
-    | Fig. 5 (App. A) | Exact 8-site half-filled TD-NGSED vs. coupled Fock ED benchmark ($U = 8t_h, \omega_0 = 5t_h, g = t_h$) | Reproduced (1-to-1) |
-    | Fig. 6 (App. C) | Non-nesting momentum dynamics $N(\mathbf{q}, t)$ and $S(\mathbf{q}, t)$ for Set 1 ($u=6.6$) and Set 2 ($u=7$) | Reproduced (1-to-1) |
-    | Fig. 7 (App. C) | Charge correlation length $\xi_{\mathrm{CDW}}(t)/\xi_0$ dynamics for $u = 6.6$ and $u = 7$ | Reproduced (1-to-1) |
-    | Fig. 8 (App. D) | Post-pump Fourier spectra of $N(\pi,\pi)$ and $S(\pi,\pi)$ vs. $A_0$ and $\omega$ | Reproduced (1-to-1) |
+    | Fig. 2 | Doped equilibrium $(u,\lambda)$ local-moment map, $\lambda=4$ cut, and pump dynamics of $N(\pi,\pi), S(\pi,\pi), P^{(d)}$ | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 3 | Time-dependent $d$-wave correlation length $\xi(t)/\xi_0$ and real-space $\langle \Delta_{\mathbf{r}}^{(d)\dagger} \Delta_{\mathbf{0}}^{(d)} \rangle$ maps | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 4 | Pump-frequency dependence ($\Omega = t_h \dots 10t_h$, $A_0 = 0.8$) of $N(\pi,\pi)$, $P^{(d)}$, and $\xi/\xi_0$ | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 5 (App. A) | Exact 8-site half-filled TD-NGSED vs. coupled Fock ED benchmark ($U = 8t_h, \omega_0 = 5t_h, g = t_h$) | <span class="scope">Partial · 8-site TD-NGSED, 2 × 2 Fock check</span> |
+    | Fig. 6 (App. C) | Non-nesting momentum dynamics $N(\mathbf{q}, t)$ and $S(\mathbf{q}, t)$ for Set 1 ($u=6.6$) and Set 2 ($u=7$) | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 7 (App. C) | Charge correlation length $\xi_{\mathrm{CDW}}(t)/\xi_0$ dynamics for $u = 6.6$ and $u = 7$ | <span class="scope">Partial · 8 vs 16 sites</span> |
+    | Fig. 8 (App. D) | Post-pump Fourier spectra of $N(\pi,\pi)$ and $S(\pi,\pi)$ vs. $A_0$ and $\omega$ | <span class="scope">Partial · 8 vs 16 sites</span> |
 
-This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxiv.org/abs/1910.01792) (Figs. 2–17; Fig. 1 is an algorithm schematic). It also reproduces all 7 numerical figures of [arXiv:2101.03495](https://arxiv.org/abs/2101.03495) (Figs. 2–8; Fig. 1 is a cartoon summarizing Figs. 2–3). The original papers used multi-node Arnoldi runs on $4 \times 4$ clusters ($D_e = 1.66 \times 10^8$ half-filled; $1.31 \times 10^8$ at $12.5\%$ doping). Local CPU runs solve exact NGSED and Kählerized TD-NGSED on the $C_4$-symmetric 8-site tilted periodic cluster ($D_e = 4{,}900$ half-filled; $3{,}136$ doped). Some cuts also use the closed-shell 10-site tilted cluster ($D_e = 63{,}504$). Exact $4 \times 4$ runs still cover adiabatic MFT (Fig. 12), finite-$T$ FEFVM (Fig. 11), and pure NGS+GS Holstein tests (Fig. 15). Both scripts accept `--cluster` or `--lattice square_4x4` for full $4 \times 4$ HPC runs. For the matrix product state extension (NGSMPS), see the [Jiang & Shi (2026) NGSMPS benchmark](jiang_2026_ngsmps.md).
+The original papers used multi-node Arnoldi runs on $4 \times 4$ clusters ($D_e = 1.66 \times 10^8$ half-filled; $1.31 \times 10^8$ at $12.5\%$ doping). Local CPU runs solve exact NGSED and Kählerized TD-NGSED on the $C_4$-symmetric 8-site tilted periodic cluster ($D_e = 4{,}900$ half-filled; $3{,}136$ doped). Some cuts also use the closed-shell 10-site tilted cluster ($D_e = 63{,}504$). Exact $4 \times 4$ runs still cover adiabatic MFT (Fig. 12), finite-$T$ FEFVM (Fig. 11), and pure NGS+GS Holstein tests (Fig. 15). Both scripts accept `--cluster` or `--lattice square_4x4` for full $4 \times 4$ HPC runs. For the matrix product state extension (NGSMPS), see the [Jiang & Shi (2026) NGSMPS benchmark](jiang_2026_ngsmps.md).
 
 ## arXiv:1910.01792 Fig. 2 — NGSED Iteration Convergence
 
@@ -60,7 +66,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 2](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig2.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig2.webp)
@@ -90,7 +96,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 3](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig3.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig3.webp)
@@ -120,7 +126,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 4](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig4.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig4.webp)
@@ -150,7 +156,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 5](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig5.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig5.webp)
@@ -180,7 +186,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 6](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig6.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig6.webp)
@@ -210,7 +216,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 7](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig7.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig7.webp)
@@ -240,7 +246,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site &amp; 10-site PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 and 10 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 8](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig8.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig8.webp)
@@ -270,7 +276,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 9](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig9.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig9.webp)
@@ -300,7 +306,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (10-site PBC, 2-hole / 20% doping)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 10 sites, 20% doping</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 10](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig10.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig10.webp)
@@ -330,7 +336,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Finite-$T$ FEFVM ($4 \times 4$) + $T = 0$ NGSED</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 4 × 4 FEFVM, 8-site NGSED</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 11](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig11.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig11.webp)
@@ -360,7 +366,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (exact $4 \times 4$ &amp; TDL)</div>
+<div class="fig-pane-label repro">gaussianx · 4 × 4 and 64 × 64 mean field</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 12](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig12.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig12.webp)
@@ -390,7 +396,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 13](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig13.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig13.webp)
@@ -420,7 +426,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 14](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig14.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig14.webp)
@@ -450,7 +456,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — NGSED (8-site) vs. NGS+GS ($4 \times 4$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8-site NGSED, 4 × 4 NGS+GS</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 15](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig15.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig15.webp)
@@ -480,7 +486,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 16](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig16.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig16.webp)
@@ -510,7 +516,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1910.01792 Fig. 17](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig17.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_1910_fig17.webp)
@@ -529,12 +535,12 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 
 ## Companion Benchmark — TD-NGSED Pump Dynamics (arXiv:2101.03495)
 
-[`benchmarks/ngsed/reproduce_2101_03495.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) reproduces all 7 numerical figures (Figs. 2–8) of Wang, Shi, and Chen (Phys. Rev. X **11**, 041028, 2021; [arXiv:2101.03495](https://arxiv.org/abs/2101.03495)). It uses the Kählerized real-time TD-NGSED propagator `evolve_td_ngsed`.
+[`benchmarks/ngsed/reproduce_2101_03495.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) compares all 7 numerical figures (Figs. 2–8) of Wang, Shi, and Chen (Phys. Rev. X **11**, 041028, 2021; [arXiv:2101.03495](https://arxiv.org/abs/2101.03495)). It uses the Kählerized real-time TD-NGSED propagator `evolve_td_ngsed`.
 
 !!! info "Compute Scale"
     - **Item:** arXiv:2101.03495 Figs. 2, 3, 4, 6, 7, 8 (doped $4 \times 4$ cluster, $N_\uparrow = N_\downarrow = 7$, $D_e = 1.31 \times 10^8$). Also Fig. 5 (8-site coupled Fock ED, $M = 10$ across 7 modes, $D_{\mathrm{tot}} \sim 9.5 \times 10^7$).
     - **Observation:** The paper ran doped $4 \times 4$ pump dynamics ($12.5\%$ doping) with multi-node Krylov propagation on TACC Frontera. Local runs use the $C_4$-symmetric 8-site tilted periodic cluster ($N = 8$, $N_\uparrow = N_\downarrow = 3$, $25\%$ doping, $D_e = 3{,}136$). At $\lambda = 4, \omega_0 = t_h$, the retarded CDW branch with spin fluctuations is the strict ground state near $u = 7.0$. Its energy is $E/N = -3.39133\,t_h$, versus $-3.38412\,t_h$ from uniform seeds. At $u = 6.6$, uniform strong-coupling seeds collapse to an immobile bipolaron ($E/N = -3.52621\,t_h, S(\pi,\pi) = 0.004$). Seeding the anisotropic CDW branch ($\lambda_{(\pi,\pi)} \approx 0.95 g/\omega_0$, $\lambda_{\mathbf{q}\neq 0,(\pi,\pi)} \approx 0.15 g/\omega_0$) gives $E/N = -3.47887\,t_h$. Also, `tilted_8` has momenta $(\pm\pi/2, \pm\pi/2), (\pi, 0), (0, \pi), (\pi, \pi)$ instead of $(\pi/2, 0)$ and $(\pi, \pi/2)$.
-    - **Verification:** Evolving those anisotropic CDW states at the paper's parameters ($u = 6.6, 7.0$, $\lambda = 4$, $\omega_0 = t_h$) reproduces all main trends in Figs. 2–4 and 6–8. These include CDW melting, spin growth, $+176\%$ to $+191\%$ $d$-wave pairing gain, and a $-37\%$ to $-40\%$ drop in correlation length. They also include the 800 nm vs. 400 nm frequency trend and the $\omega_0 = t_h$ phonon Fourier peak. For Fig. 5, half-filled `tilted_8` ($N_\uparrow = N_\downarrow = 4$) is the **exact** cluster size of the paper. It matches published NGSED curves to 4 significant figures. Exact coupled Fock ED ($M = 5$) is checked on $2 \times 2$.
+    - **Verification:** Evolving those anisotropic CDW states at the paper's parameters ($u = 6.6, 7.0$, $\lambda = 4$, $\omega_0 = t_h$) compares all main trends in Figs. 2–4 and 6–8. These include CDW melting, spin growth, $+176\%$ to $+191\%$ $d$-wave pairing gain, and a $-37\%$ to $-40\%$ drop in correlation length. They also include the 800 nm vs. 400 nm frequency trend and the $\omega_0 = t_h$ phonon Fourier peak. For Fig. 5, half-filled `tilted_8` ($N_\uparrow = N_\downarrow = 4$) is the **exact** cluster size of the paper. It matches published NGSED curves to 4 significant figures. Exact coupled Fock ED ($M = 5$) is checked on $2 \times 2$.
     - **Resolution:** Default local runs finish on `tilted_8` in about 11 min on CPU. Pass `--cluster` to run the full $4 \times 4$ ($N_\uparrow = N_\downarrow = 7$) HPC cluster.
 
 !!! warning "Reproducibility Protocol — Unstated Protocol"
@@ -562,7 +568,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 2](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig2.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig2.webp)
@@ -592,7 +598,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 3](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig3.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig3.webp)
@@ -622,7 +628,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 4](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig4.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig4.webp)
@@ -652,7 +658,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Exact 8-Site TD-NGSED + $2\times 2$ Fock ED</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8-site TD-NGSED, 2 × 2 Fock check</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 5](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig5.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig5.webp)
@@ -682,7 +688,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 6](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig6.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig6.webp)
@@ -712,7 +718,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 7](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig7.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig7.webp)
@@ -742,7 +748,7 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (8-site tilted PBC)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 8 vs 16 sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2101.03495 Fig. 8](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig8.webp)](../../assets/benchmarks/wang_2020_ngsed/repro_2101_fig8.webp)
@@ -763,4 +769,4 @@ This page reproduces all 16 numerical figures of [arXiv:1910.01792](https://arxi
 
 ## Beyond-ED Extension: Non-Gaussian Matrix Product States (NGSMPS)
 
-See [Scalable Hubbard–Holstein NGSMPS (Jiang & Shi, 2026)](jiang_2026_ngsmps.md) for the 1-to-1 reproduction of [arXiv:2607.08176](https://arxiv.org/abs/2607.08176) (Figs. 1–11 and Tables I–II). That page uses `gaussianx.models.ngsed.solve_ngsmps_realspace_ground` and `gaussianx.tn.QuimbMPSBackend`.
+See the [Jiang & Shi comparison](jiang_2026_ngsmps.md) for smaller chains and cylinders with exact electrons and a separate MPS implementation.

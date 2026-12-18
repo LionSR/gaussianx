@@ -3,10 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Paper:** J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
 
+<span class="scope">Smaller chains</span> Figure 2 scans 32 ions with checks at 48. Figure S6 stops at 96 ions. The DMRG data come from the paper.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
+
+**Compute:** Multi-core CPU nodes (8–16 cores, float64) & single CPU workstation (float64) · $O(N^5)$ Majorana-Pfaffian value + gradient: 45 ms / 1.4 GiB RAM ($N = 48$) and 0.96 s / 5.7 GiB ($N = 96$) · 1–7 h per 48-site 10-start point on 8 CPU cores (Slurm array jobs); $N = 32$ Fig. 2 boundary sweeps (~4× faster than $N = 48$).
+
+</details>
+
 </div>
 
-This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Material Figs. S1–S6) of Knörzer et al. ([arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2)) side by side. In this trapped-ion spin–Holstein chain, long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonons. `gaussianx` applies a variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ to Slater or paired Jordan–Wigner Gaussian states. It evaluates each Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ with one pivoted Parlett–Reid Pfaffian, never dividing by $\langle P_{ij} \rangle$.
+This benchmark compares all nine figures (Figs. 1–3 and Supplemental Material Figs. S1–S6) of Knörzer et al. ([arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2)) side by side. In this trapped-ion spin–Holstein chain, long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonons. `gaussianx` applies a variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ to Slater or paired Jordan–Wigner Gaussian states. It evaluates each Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ with one pivoted Parlett–Reid Pfaffian, never dividing by $\langle P_{ij} \rangle$.
 
 ## Coverage Ledger
 
@@ -14,15 +24,15 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 
 | Published item | Type | Status | Benchmark section |
 |---|---|---|---|
-| Fig. 1(a–c) | Panel (a) schematic; panels (b, c) numerical modes & $g_{in}$ | Reproduced (1-to-1 for panels b, c) | [Figure 1](#figure-1-normal-mode-spectrum-and-spinphonon-coupling-g_in) |
-| Fig. 2 | Numerical (phase diagram at $\nu = 1/2, 1/4$) | Reproduced (1-to-1, $N = 32$ + $N = 48$ anchors) | [Figure 2](#figure-2-spinholstein-phase-diagram) |
-| Fig. 3(a–h) | Numerical (DMRG $\Pi_{ij}$ and $(1+\langle\sigma_i^z\rangle)/2$, $\nu = 1/4$) | NGS variational comparison (1-to-1; DMRG not recomputed) | [Figure 3](#figure-3-spinphonon-correlator-and-spin-density-at-quarter-filling) |
-| Fig. S1 | Numerical (transverse exchange decay $J_{i,i+j}/J_{i,i+1}$) | Reproduced (1-to-1) | [Figure S1](#figure-s1-dipolar-exchange-decay-in-the-stiff-limit) |
-| Fig. S2 | Numerical (coupling matrix $g_{in}$ at $\xi = \pm 3.0$) | Reproduced (1-to-1) | [Figure S2](#figure-s2-spinphonon-coupling-matrices-in-soft-and-stiff-limits) |
-| Fig. S3(a, b) | Numerical (ground-state energies $E_{\mathrm{GS}}/(2N)$ at $\xi = \pm 3.0$) | Reproduced (1-to-1 with digitized NGS/DMRG) | [Figure S3](#figure-s3-ground-state-energies-in-stiff-and-soft-limits) |
-| Fig. S4(a–h) | Numerical (NGS $\Pi_{ij}$ and $\langle c_i^\dagger c_i \rangle$, $\nu = 1/4$) | Reproduced (1-to-1) | [Figure S4](#figure-s4-ngs-spinphonon-correlators-and-site-densities) |
-| Fig. S5(a–c) | Numerical (structure factor $S(q)$ at $\nu = 1/2, 1/4$) | Reproduced (1-to-1; (b) exact, (a, c) discrepancies documented) | [Figure S5](#figure-s5-spin-structure-factor-sq) |
-| Fig. S6(a, b) | Numerical (domain-wall profile & width $W_z$ vs $F_z$, $\xi = 3$) | Reproduced (1-to-1 across $N \in \{32, 48, 64, 96\}$) | [Figure S6](#figure-s6-phase-separated-domain-wall-width-w_z) |
+| Fig. 1(a–c) | Panel (a) schematic; panels (b, c) numerical modes & $g_{in}$ | Reproduced (panels b, c) | [Figure 1](#figure-1-normal-mode-spectrum-and-spinphonon-coupling-g_in) |
+| Fig. 2 | Numerical (phase diagram at $\nu = 1/2, 1/4$) | <span class="scope">Partial · 32 ions, checks at 48</span> | [Figure 2](#figure-2-spinholstein-phase-diagram) |
+| Fig. 3(a–h) | Numerical (DMRG $\Pi_{ij}$ and $(1+\langle\sigma_i^z\rangle)/2$, $\nu = 1/4$) | NGS variational comparison (DMRG not recomputed) | [Figure 3](#figure-3-spinphonon-correlator-and-spin-density-at-quarter-filling) |
+| Fig. S1 | Numerical (transverse exchange decay $J_{i,i+j}/J_{i,i+1}$) | Compared | [Figure S1](#figure-s1-dipolar-exchange-decay-in-the-stiff-limit) |
+| Fig. S2 | Numerical (coupling matrix $g_{in}$ at $\xi = \pm 3.0$) | Compared | [Figure S2](#figure-s2-spinphonon-coupling-matrices-in-soft-and-stiff-limits) |
+| Fig. S3(a, b) | Numerical (ground-state energies $E_{\mathrm{GS}}/(2N)$ at $\xi = \pm 3.0$) | NGS with digitized NGS and DMRG references | [Figure S3](#figure-s3-ground-state-energies-in-stiff-and-soft-limits) |
+| Fig. S4(a–h) | Numerical (NGS $\Pi_{ij}$ and $\langle c_i^\dagger c_i \rangle$, $\nu = 1/4$) | Compared | [Figure S4](#figure-s4-ngs-spinphonon-correlators-and-site-densities) |
+| Fig. S5(a–c) | Numerical (structure factor $S(q)$ at $\nu = 1/2, 1/4$) | Exact for (b), differences in (a, c) | [Figure S5](#figure-s5-spin-structure-factor-sq) |
+| Fig. S6(a, b) | Numerical (domain-wall profile & width $W_z$ vs $F_z$, $\xi = 3$) | <span class="scope">Partial · up to 96 ions</span> | [Figure S6](#figure-s6-phase-separated-domain-wall-width-w_z) |
 
 ## Figure 1 — Normal-mode spectrum and spin–phonon coupling $g_{in}$
 
@@ -70,7 +80,7 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (variational Slater boundaries)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 ions, checks at 48</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2108.13730 Fig. 2](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_fig2.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_fig2.webp)
@@ -103,7 +113,7 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — NGS variational comparison ($N = 48$)</div>
+<div class="fig-pane-label repro">gaussianx · NGS at 48 ions · DMRG from the paper</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2108.13730 Fig. 3](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_fig3.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_fig3.webp)
@@ -206,7 +216,7 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (with digitized NGS & DMRG overlay)</div>
+<div class="fig-pane-label repro">gaussianx · NGS · published NGS and DMRG references</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2108.13730 Fig. S3](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_figS3.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_figS3.webp)
@@ -302,7 +312,7 @@ This benchmark reproduces all nine figures (Figs. 1–3 and Supplemental Materia
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($N = 32, 48, 64, 96$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · up to 96 ions</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2108.13730 Fig. S6](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_figS6.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_figS6.webp)

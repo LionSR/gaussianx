@@ -36,8 +36,10 @@ from .models import (
     bose_hubbard,
     bose_polaron,
     boson_kondo,
+    cavity_kondo,
     dephasing_wire,
     fermi_polaron,
+    gfpeps,
     helium,
     holstein,
     impurity,
@@ -50,6 +52,7 @@ from .models import (
     qsk,
     rabi_hubbard,
 )
+from .vqs import GaussianFPEPS
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
 from .observable import (
     coexistence,
@@ -63,6 +66,7 @@ from .observable import (
 )
 
 __all__ = [
+    "GaussianFPEPS",
     "anderson_holstein",
     "bose_hubbard",
     "bose_polaron",
@@ -70,6 +74,7 @@ __all__ = [
     "boson_twist",
     "bosons",
     "branch",
+    "cavity_kondo",
     "cdw",
     "coexistence",
     "dephasing_wire",
@@ -85,6 +90,7 @@ __all__ = [
     "fock",
     "gaussian",
     "geometry",
+    "gfpeps",
     "group",
     "helium",
     "holstein",

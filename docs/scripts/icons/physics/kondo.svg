@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <ellipse cx="72" cy="44" rx="58" ry="25" fill="currentColor" fill-opacity=".08"/>
+  <ellipse cx="72" cy="44" rx="39" ry="32" stroke-dasharray="3 4"/>
+  <g transform="translate(23 43) rotate(0)" stroke-width="2.3">
+    <path d="M0 7V-7m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(48 27) rotate(180)" stroke-width="2.3">
+    <path d="M0 7V-7m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(49 60) rotate(0)" stroke-width="2.3">
+    <path d="M0 7V-7m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(96 26) rotate(180)" stroke-width="2.3">
+    <path d="M0 7V-7m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(96 59) rotate(0)" stroke-width="2.3">
+    <path d="M0 7V-7m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <g transform="translate(121 43) rotate(180)" stroke-width="2.3">
+    <path d="M0 7V-7m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+  <circle class="warm" cx="72" cy="44" r="14" fill="var(--paper)"/>
+  <g class="warm" transform="translate(72 44) rotate(0)" stroke-width="2.3">
+    <path d="M0 8.5V-8.5m-3.5 4 3.5-4 3.5 4"/>
+  </g>
+</svg>

@@ -3,7 +3,15 @@
 <div class="bench-meta" markdown="1">
 **Paper:** P. Sala, T. Shi, S. Kühn, M. C. Bañuls, E. Demler & J. I. Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions*, Phys. Rev. D **98**, 034505 (2018), [arXiv:1805.05190](https://arxiv.org/abs/1805.05190); companion proceedings *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models*, PoS LATTICE2018 (2018), [arXiv:1811.04899](https://arxiv.org/abs/1811.04899).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `gaussianx.transformations.gauge_1d`, `gaussianx.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lgt)
+
+**Compute:** Single CPU workstation (float64) · ~34 min end-to-end: ~14 min $\mathrm{U}(1)$ Schwinger (static up to $N = 640$; 9 $N = 100$ quenches in 356.1 s), 497.7 s (~8.3 min) $\mathrm{SU}(2)$ static (3.5 s Table I at $N = 40$), and 691.0 s (~11.5 min) $\mathrm{SU}(2)$ Fig. 6 dynamics ($N = 100, t \in [0, 30]$; ~2.9 ms/gradient).
+
+</details>
+
 </div>
 
 In 1+1 dimensions with open boundary conditions, Gauss's law removes the gauge links. It leaves long-range density-density and color-charge-color-charge interactions acting only on staggered Kogut–Susskind fermions. `gaussianx` solves the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states. For the $\mathrm{SU}(2)$ theory with two external static charges, it uses parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$.
@@ -17,19 +25,19 @@ To find ground states, `gaussianx` runs Riemannian Barzilai–Borwein descent wi
 | Published item | Type | Status | Benchmark section |
 |---|---|---|---|
 | Table I | Numerical ($\mathrm{SU}(2)$ vacuum energies) | Reproduced (6/6 rows) | [Table I](#table-i-mathrmsu2-interacting-vacuum-energies-n-40-varepsilon-1) |
-| Fig. 1(a–c) | Numerical ($\mathrm{U}(1)$ static potential & partial breaking) | Reproduced (1-to-1) | [Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking) |
-| Fig. 2(a–c) | Numerical ($\mathrm{U}(1)$ static-string dynamics) | Reproduced (1-to-1) | [Figure 2](#figure-2-mathrmu1-real-time-evolution-of-a-static-electric-flux-string) |
-| Fig. 3(a–f) | Numerical ($\mathrm{U}(1)$ free-string dynamics) | Reproduced (1-to-1) | [Figure 3](#figure-3-mathrmu1-real-time-evolution-of-a-free-electric-flux-string) |
-| Fig. 4(a–l) | Numerical ($\mathrm{SU}(2)$ static potential, flux, $C_2$) | Reproduced (1-to-1) | [Figure 4](#figure-4-mathrmsu2-static-potential-color-flux-and-charge-correlations) |
-| Fig. 5(a, b) | Numerical ($\mathrm{SU}(2)$ static–dynamical correlations) | Reproduced (1-to-1) | [Figure 5](#figure-5-mathrmsu2-staticdynamical-screening-correlations) |
-| Fig. 6(a–f) | Numerical ($\mathrm{SU}(2)$ real-time string breaking) | Reproduced (1-to-1) | [Figure 6](#figure-6-mathrmsu2-real-time-color-flux-string-breaking) |
+| Fig. 1(a–c) | Numerical ($\mathrm{U}(1)$ static potential & partial breaking) | Compared | [Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking) |
+| Fig. 2(a–c) | Numerical ($\mathrm{U}(1)$ static-string dynamics) | Compared | [Figure 2](#figure-2-mathrmu1-real-time-evolution-of-a-static-electric-flux-string) |
+| Fig. 3(a–f) | Numerical ($\mathrm{U}(1)$ free-string dynamics) | Compared | [Figure 3](#figure-3-mathrmu1-real-time-evolution-of-a-free-electric-flux-string) |
+| Fig. 4(a–l) | Numerical ($\mathrm{SU}(2)$ static potential, flux, $C_2$) | Compared | [Figure 4](#figure-4-mathrmsu2-static-potential-color-flux-and-charge-correlations) |
+| Fig. 5(a, b) | Numerical ($\mathrm{SU}(2)$ static–dynamical correlations) | Compared | [Figure 5](#figure-5-mathrmsu2-staticdynamical-screening-correlations) |
+| Fig. 6(a–f) | Numerical ($\mathrm{SU}(2)$ real-time string breaking) | Compared | [Figure 6](#figure-6-mathrmsu2-real-time-color-flux-string-breaking) |
 
 ### arXiv:1811.04899 (PoS LATTICE2018) — 2/2 numerical figures, 0 tables
 
 | Published item | Type | Status | Benchmark section |
 |---|---|---|---|
-| Fig. 1(a–d) | Numerical ($\mathrm{U}(1)$ static potential & free-string dynamics) | Reproduced (1-to-1) | [arXiv:1811.04899 Figure 1](#arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics) |
-| Fig. 2(a, c, d) | Numerical ($\mathrm{SU}(2)$ static potential & real-time breaking) | Reproduced (1-to-1) | [arXiv:1811.04899 Figure 2](#arxiv181104899-figure-2-mathrmsu2-static-potential-and-real-time-string-breaking) |
+| Fig. 1(a–d) | Numerical ($\mathrm{U}(1)$ static potential & free-string dynamics) | Compared | [arXiv:1811.04899 Figure 1](#arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics) |
+| Fig. 2(a, c, d) | Numerical ($\mathrm{SU}(2)$ static potential & real-time breaking) | Compared | [arXiv:1811.04899 Figure 2](#arxiv181104899-figure-2-mathrmsu2-static-potential-and-real-time-string-breaking) |
 
 ## Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
 
@@ -57,7 +65,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Gaussian potential · published MPS reference</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 1](../../assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp)
@@ -147,7 +155,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Gaussian correlations · published MPS reference</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 4](../../assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp)](../../assets/benchmarks/sala_2018_lgt/repro_fig4_su2_static.webp)
@@ -237,7 +245,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Gaussian calculation · published MPS reference</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1811.04899 Fig. 1](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig1.webp)](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig1.webp)
@@ -249,7 +257,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1811.04899 Fig. 1):** (a) Static potential for integer external charges $q/g = 1$, $1/(ag_0)^2 = 100$ and various masses. (b) Static potential for various noninteger external charges $1/(ag_0)^2 = 100$ and $m/g = 1$. The solid lines represent the results from our variational ansatz, the black crosses the results from the MPS calculation from Ref. [18]. (c) Evolution of the electric flux distribution $\langle L_n \rangle$ for a string of length $L/a = 19$ imposed on top of the interacting vacuum with $Q/g = 1$, $m = 0.1$ and $g = 0.1$. (d) Same evolution as in (c), but with the string imposed on the strong-coupling vacuum.
 
-**gaussianx reproduction & limits:** The script `benchmarks/lgt/reproduce_1811.py` reproduces this 4-panel layout 1-to-1. Panel (a) plots the massive $\mathrm{U}(1)$ static potential ($x = 100$, $m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$). Panel (b) plots partial string breaking ($x = 100$, $m/g = 1$, $q/g \in \{1.75, 2.5, 3.25\}$). Panels (c) and (d) run $N = 100$ free-string dynamics ($L/a = 19$, $Q/g = 1$, $m = 0.1$, $g = 1$) on the interacting and bare strong-coupling vacua. Plateaus, screening kinks, Schwinger oscillation periods, and boundary-wave interference patterns match the published panels. We did not recompute the MPS reference crosses from Buyens et al.
+**gaussianx reproduction & limits:** The script `benchmarks/lgt/reproduce_1811.py` reproduces this 4-panel layout. Panel (a) plots the massive $\mathrm{U}(1)$ static potential ($x = 100$, $m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$). Panel (b) plots partial string breaking ($x = 100$, $m/g = 1$, $q/g \in \{1.75, 2.5, 3.25\}$). Panels (c) and (d) run $N = 100$ free-string dynamics ($L/a = 19$, $Q/g = 1$, $m = 0.1$, $g = 1$) on the interacting and bare strong-coupling vacua. Plateaus, screening kinks, Schwinger oscillation periods, and boundary-wave interference patterns match the published panels. We did not recompute the MPS reference crosses from Buyens et al.
 
 !!! danger "Published Erratum"
     The printed caption of arXiv:1811.04899 Fig. 1(c) states $g = 0.1$. The text also writes $g = g_0^2 a$ instead of $g^2 = g_0^2 a$. The plotted panels (c) and (d) actually use $m = 0.1, g = 1$, identical to arXiv:1805.05190 Fig. 3(b, e). `gaussianx` plots $m = 0.1, g = 1$.
@@ -270,7 +278,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Gaussian calculation · published MPS reference</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1811.04899 Fig. 2](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig2.webp)](../../assets/benchmarks/sala_2018_lgt/repro_1811_fig2.webp)
@@ -282,7 +290,7 @@ All six $(m, g)$ vacuum rows of Table I in [arXiv:1805.05190](https://arxiv.org/
 
 **Original caption (arXiv:1811.04899 Fig. 2):** (a) Static potential for $\varepsilon = 1$, $m = 0.5$, $g = 1$ in the sectors $s_1 = s_2 = -1$ (blue asterisks) and $-s_1 = s_2 = -1$ (red triangles) as well as the MPS results (black circles). The right $y$-axis shows the expectation values for $s_1$ (green squares) and $s_2$ (magenta crosses) computed from the MPS ground state. Inset: Correlation function for the global ground state. (c) Spatially resolved color-flux profile as a function of time for a string between static external charges with length $L/a = 25$ and $m = 0.75$, $g = 1.5$. (d) Corresponding correlation function between the external charges.
 
-**gaussianx reproduction & limits:** `benchmarks/lgt/reproduce_1811.py` reproduces this layout 1-to-1. Panel (a) matches the $N = 40$ static potential ($V_{\mathrm{plat}} = 2.7609$, sharp breaking at $L_c/a = 8$). For $L/a \ge 8$, it reproduces the exact even/odd parity-sector alternation of $s_1 \in \{\pm 1\}$ using the variational ground-state sector signs. In the inset, $C_2(L)$ jumps from $-0.6722$ ($L/a = 7$) to $-0.00022$ ($L/a = 8$). Panels (c) and (d) reproduce color-flux string breaking at $N = 100$, $m = 0.75$, $g = 1.5$, and $L/a = 25$ ($t_{\mathrm{SB}} = 9.30$ vs. printed $\approx 9$). We did not recompute the MPS reference circles.
+**gaussianx reproduction & limits:** `benchmarks/lgt/reproduce_1811.py` reproduces this layout. Panel (a) matches the $N = 40$ static potential ($V_{\mathrm{plat}} = 2.7609$, sharp breaking at $L_c/a = 8$). For $L/a \ge 8$, it reproduces the exact even/odd parity-sector alternation of $s_1 \in \{\pm 1\}$ using the variational ground-state sector signs. In the inset, $C_2(L)$ jumps from $-0.6722$ ($L/a = 7$) to $-0.00022$ ($L/a = 8$). Panels (c) and (d) reproduce color-flux string breaking at $N = 100$, $m = 0.75$, $g = 1.5$, and $L/a = 25$ ($t_{\mathrm{SB}} = 9.30$ vs. printed $\approx 9$). We did not recompute the MPS reference circles.
 
 !!! danger "Published Erratum"
     The printed caption of arXiv:1811.04899 Fig. 2(a) misprints $m = 0.5, g = 1$. The figure also omits label `(b)` and jumps from `(a)` directly to `(c)` and `(d)`. Panel (a) actually matches $m = 1, g = 1$ (arXiv:1805.05190 Fig. 4(a, j)). Its plateau sits at $V_q/\varepsilon \approx 2.76$ with sharp breaking at $L/a = 8$, a discontinuous $C_2(L)$ inset jump, and alternating $s_1$ signs. By contrast, $m = 0.5, g = 1$ has a lower plateau ($1.863$) and a smooth crossover over $L/a = 4\text{--}7$. `gaussianx` plots the matching $m = 1, g = 1$ dataset in panel (a).

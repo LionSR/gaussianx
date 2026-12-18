@@ -3,39 +3,47 @@
 <div class="bench-meta" markdown="1">
 **Paper:** E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).
 
+<span class="scope">Reduced sampling</span> The thermal mean-field scan reaches L = 18. The sampling runs stop at L = 10 and the Krylov calculations use smaller bases.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.tv_beyond_mf` (`TVLatticeSpec`, `minimize_variance_flow`, `tdvp_real_time_orbitals`, `tdvp_imag_time_1rdm`, `select_krylov_orbitals`, `krylov_subspace_dimension`, `build_krylov_gram_matrices`, `solve_krylov_from_matrices`, `thermal_mf_tv`, `igasampling_tv`, `rgasampling_tv_exact_or_mcmc`, `exact_tv_ed`), `gaussianx.operator.contraction` (`hamiltonian_squared_matrix`, `slater_tv_variance`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`) · **Benchmark script:** [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py)
 
-**Coverage (`arXiv:2611.19313`):** **17** total items · **14 / 14** numerical figures reproduced 1-to-1 (Figs. 1–14) · **0** numerical tables · **3** diagrammatic/schematic figures excluded (Figs. 15–17: Wick tensor-network contractions and branch-absorption diagrams in Appendix E).
+**Compute:** Single CPU workstation (float64, 4 CPU threads) · ~3–5 min total for all 14 numerical figures (full $L = 4\text{–}18$ thermal MF in seconds; $L \le 10$ `iGasampling` at $12 \times 320\text{–}420$ samples; $4 \times 4$ `rGasampling` and Krylov `max_dim` $\le 64$) · pass `--cluster` on GPU/HPC for $L \le 18$, $32 \times 2000$ samples, and $Jt_{\max} \le 320$.
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2611.19313 (14 / 14 numerical figures reproduced)"
+??? info "Figure and table guide · arXiv:2611.19313"
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1 | Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$) | Reproduced (1-to-1) |
-    | Fig. 2 | Minimum-variance Gaussian $M_2$ and $2\times 2$ subsystem entropy $S_A$ vs. $4\times 4$ ED eigenstates, with Fock-basis IPR insets | Reproduced (1-to-1) |
-    | Fig. 3 | Local density of states (LDOS) and $\operatorname{Var}(H)$ convergence of Krylov states $|\mu_\Psi\rangle$ across four initial energies ($L = 4$) | Reproduced (1-to-1) |
-    | Fig. 4 | Combined Krylov subspace summary: $\operatorname{Var}(H)/N$, $M_2$ at $Jt_{\max} = 0.1$ and $20$, and $2\times 2$ entropy $S_A$ across $Jt_{\max}$ | Reproduced (1-to-1) |
-    | Fig. 5 | Canonical staggered order parameter $M_2(T)$ at $V/J = 1$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling` | Reproduced (1-to-1) |
-    | Fig. 6 | Finite-size scaling crossings and 2D Ising collapse ($\nu = 1, \beta_M = 1/8$) of $L^{1/4} M_2$ and $U_4$ for `iGasampling` at $V/J = 1$ | Reproduced (1-to-1) |
-    | Fig. 7 | Four-method $4\times 4$ benchmark ($V/J = 1$): exact ED, `iGasampling`, `rGasampling` ($Jt_{\max} = 2\text{–}16$), and thermal mean-field | Reproduced (1-to-1) |
-    | Fig. 8 | Short-time Krylov variance saturation $\operatorname{Var}(H)/N$ vs. $Jt_{\max} \in [0, 5]$ across $q_E \in \{0.8, 0.6, 0.2, 0\}$ | Reproduced (1-to-1) |
-    | Fig. 9 | Long-time $L = 4$ Krylov variance $\operatorname{Var}(H)$ and exact Gram subspace dimension $\dim V_\Psi$ vs. $Jt_{\max}$ | Reproduced (1-to-1) |
-    | Fig. 10 | Larger-lattice ($L = 6, 8$) Krylov variance $\operatorname{Var}(H)$ and exact Gram subspace dimension $\dim V_\Psi$ vs. $Jt_{\max}$ | Reproduced (1-to-1) |
-    | Fig. 11 | Mean-field finite-size crossings and collapse ($\nu = \beta_M = 1/2$) of $L^2 M_2$ and $U_4$ at $V/J = 1$ ($L = 8\text{–}18$) | Reproduced (1-to-1) |
-    | Fig. 12 | Canonical $M_2(T)$ at stronger interaction $V/J = 2$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling` | Reproduced (1-to-1) |
-    | Fig. 13 | Mean-field finite-size crossings and collapse ($\nu = \beta_M = 1/2$) of $L^2 M_2$ and $U_4$ at $V/J = 2$ ($L = 8\text{–}18$) | Reproduced (1-to-1) |
-    | Fig. 14 | `iGasampling` finite-size crossings and 2D Ising collapse of $L^{1/4} M_2$ and $U_4$ at $V/J = 2$ | Reproduced (1-to-1) |
+    | Fig. 1 | Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$) | Compared |
+    | Fig. 2 | Minimum-variance Gaussian $M_2$ and $2\times 2$ subsystem entropy $S_A$ vs. $4\times 4$ ED eigenstates, with Fock-basis IPR insets | Compared |
+    | Fig. 3 | Local density of states (LDOS) and $\operatorname{Var}(H)$ convergence of Krylov states $|\mu_\Psi\rangle$ across four initial energies ($L = 4$) | <span class="scope">Partial · capped Krylov basis</span> |
+    | Fig. 4 | Combined Krylov subspace summary: $\operatorname{Var}(H)/N$, $M_2$ at $Jt_{\max} = 0.1$ and $20$, and $2\times 2$ entropy $S_A$ across $Jt_{\max}$ | <span class="scope">Partial · capped Krylov basis</span> |
+    | Fig. 5 | Canonical staggered order parameter $M_2(T)$ at $V/J = 1$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling` | <span class="scope">Partial · (b) sampled to L = 10</span> |
+    | Fig. 6 | Finite-size scaling crossings and 2D Ising collapse ($\nu = 1, \beta_M = 1/8$) of $L^{1/4} M_2$ and $U_4$ for `iGasampling` at $V/J = 1$ | <span class="scope">Partial · sampled to L = 10</span> |
+    | Fig. 7 | Four-method $4\times 4$ benchmark ($V/J = 1$): exact ED, `iGasampling`, `rGasampling` ($Jt_{\max} = 2\text{–}16$), and thermal mean-field | <span class="scope">Partial · shorter sampling window</span> |
+    | Fig. 8 | Short-time Krylov variance saturation $\operatorname{Var}(H)/N$ vs. $Jt_{\max} \in [0, 5]$ across $q_E \in \{0.8, 0.6, 0.2, 0\}$ | <span class="scope">Partial · capped Krylov basis</span> |
+    | Fig. 9 | Long-time $L = 4$ Krylov variance $\operatorname{Var}(H)$ and exact Gram subspace dimension $\dim V_\Psi$ vs. $Jt_{\max}$ | <span class="scope">Partial · 64 basis states, Jt ≤ 80</span> |
+    | Fig. 10 | Larger-lattice ($L = 6, 8$) Krylov variance $\operatorname{Var}(H)$ and exact Gram subspace dimension $\dim V_\Psi$ vs. $Jt_{\max}$ | <span class="scope">Partial · capped Krylov basis</span> |
+    | Fig. 11 | Mean-field finite-size crossings and collapse ($\nu = \beta_M = 1/2$) of $L^2 M_2$ and $U_4$ at $V/J = 1$ ($L = 8\text{–}18$) | Compared |
+    | Fig. 12 | Canonical $M_2(T)$ at stronger interaction $V/J = 2$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling` | <span class="scope">Partial · (b) sampled to L = 10</span> |
+    | Fig. 13 | Mean-field finite-size crossings and collapse ($\nu = \beta_M = 1/2$) of $L^2 M_2$ and $U_4$ at $V/J = 2$ ($L = 8\text{–}18$) | Compared |
+    | Fig. 14 | `iGasampling` finite-size crossings and 2D Ising collapse of $L^{1/4} M_2$ and $U_4$ at $V/J = 2$ | <span class="scope">Partial · sampled to L = 10</span> |
     | Fig. 15 (App. E) | Wick pairing diagram and corresponding tensor network with self-loops | Schematic (excluded) |
     | Fig. 16 (App. E) | Diagrammatic absorption of a self-loop into a dressed quadratic tensor $\widehat{W}$ | Schematic (excluded) |
     | Fig. 17 (App. E) | Diagrammatic branch-absorption contraction steps into quartic tensor $W_u$ | Schematic (excluded) |
 
-This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) for the half-filled 2D spinless $t\text{--}V$ model on periodic square lattices using `gaussianx.models.tv_beyond_mf`. The module evaluates exact $O(N^2)$ energy variance and Levitov–Lesovik staggered cumulants $(M_2, U_4)$, and runs constrained Riemannian variance-minimization flow on the Slater Grassmannian. It builds real-time TDVP Krylov subspaces $V_\Psi$ with stabilized Hermitian Gram projection and exact Layer-2 `hamiltonian_squared_matrix`. For finite temperature, it provides exact $2\times 2$ bipartite Bloch mean-field (`thermal_mf_tv`, running $L = 18$ across 41 temperatures in `1.67 s`). It also includes vectorized imaginary-time TDVP Metropolis–Hastings sampling (`igasampling_tv`) and stratified real-time Krylov Boltzmann sampling (`rgasampling_tv_exact_or_mcmc`). A momentum-blocked exact diagonalization solver handles $4\times 4$ ($D = 12{,}870$).
+This page compares all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) for the half-filled 2D spinless $t\text{--}V$ model on periodic square lattices using `gaussianx.models.tv_beyond_mf`. The module evaluates exact $O(N^2)$ energy variance and Levitov–Lesovik staggered cumulants $(M_2, U_4)$, and runs constrained Riemannian variance-minimization flow on the Slater Grassmannian. It builds real-time TDVP Krylov subspaces $V_\Psi$ with stabilized Hermitian Gram projection and exact Layer-2 `hamiltonian_squared_matrix`. For finite temperature, it provides exact $2\times 2$ bipartite Bloch mean-field (`thermal_mf_tv`, running $L = 18$ across 41 temperatures in `1.67 s`). It also includes vectorized imaginary-time TDVP Metropolis–Hastings sampling (`igasampling_tv`) and stratified real-time Krylov Boltzmann sampling (`rgasampling_tv_exact_or_mcmc`). A momentum-blocked exact diagonalization solver handles $4\times 4$ ($D = 12{,}870$).
 
 !!! info "Compute Scale"
     - **Item:** arXiv:2611.19313 Figs. 4, 5(b), 6, 8–10, 12(b), and 14. The published HPC sweeps ran `iGasampling` up to $L = 18$ with tens of thousands of MCMC samples, and Krylov subspaces up to $\dim V_\Psi \sim 4500$ at $Jt_{\max} = 320$.
     - **Observation:** Thermal mean-field runs locally at the **full published sizes $L = 4\text{–}18$** in seconds (Figs. 5a, 11, 12a, 13). However, $L = 12\text{–}18$ `iGasampling` and $\dim V_\Psi \gtrsim 10^3$ $H^2$ Gram matrices exceed a single-node CPU budget. Local defaults use $L = 4, 6, 8, 10$ with $12 \times 320\text{–}420$ MCMC samples per temperature for `iGasampling` (Figs. 5b, 6, 12b, 14). For Krylov subspaces, we cap the basis at `max_dim = 64` ($L = 4$), `40` ($L = 6$), and `32` ($L = 8$). We still compute the exact unclipped Gram rank $\dim V_\Psi$ (Figs. 3, 4, 8–10). On $4\times 4$, `rGasampling` uses exact diagonal-energy-shell Horvitz–Thompson stratification up to $Jt_{\max} = 16$ (Fig. 7).
-    - **Verification:** Local runs reproduce every physical feature of the paper. Variance flow cuts $4\times 4$ $\operatorname{Var}(H)$ from `21.2` to `0.38`–`1.6` ($\operatorname{Var}/N \approx 0.05\text{–}0.08$) and preserves $M_2$. It also reveals sub-thermal $S_A$ and localized IPR (`1.3e-3` vs. ED `2.8e-4`). Krylov subspaces raise $S_A$ toward eigenstate values (`2.63`), collapse $\operatorname{Var}(H)/N$ into $[0.075, 0.13]$, and show linear subspace growth: $\dim V_\Psi = 3 \to 601$ ($L = 4, Jt_{\max} = 80$), $3 \to 224$ ($L = 6$), and $3 \to 241$ ($L = 8$). Thermal MF reproduces exact $T_c/J = 0.67$ ($V/J = 1$) and $1.76$ ($V/J = 2$) with exact mean-field collapse. `iGasampling` shifts the ordering crossover down to the published $T_c/J \approx 0.36$ ($V/J = 1$) and $\approx 0.96$ ($V/J = 2$), with larger error bars at $L = 10$ from the smaller sample count. Stratified `rGasampling` tracks exact $4\times 4$ ED across all temperatures, starting from $M_2 = 0.1198$ (ED `0.1199`) at $T/J = 0.2$.
+    - **Verification:** Variance flow cuts $4\times 4$ $\operatorname{Var}(H)$ from `21.2` to `0.38`–`1.6` ($\operatorname{Var}/N \approx 0.05\text{–}0.08$) and preserves $M_2$. It also reveals sub-thermal $S_A$ and localized IPR (`1.3e-3` vs. ED `2.8e-4`). Krylov subspaces raise $S_A$ toward eigenstate values (`2.63`), collapse $\operatorname{Var}(H)/N$ into $[0.075, 0.13]$, and show linear subspace growth: $\dim V_\Psi = 3 \to 601$ ($L = 4, Jt_{\max} = 80$), $3 \to 224$ ($L = 6$), and $3 \to 241$ ($L = 8$). Thermal MF reproduces exact $T_c/J = 0.67$ ($V/J = 1$) and $1.76$ ($V/J = 2$) with exact mean-field collapse. `iGasampling` shifts the ordering crossover down to the published $T_c/J \approx 0.36$ ($V/J = 1$) and $\approx 0.96$ ($V/J = 2$), with larger error bars at $L = 10$ from the smaller sample count. Stratified `rGasampling` tracks exact $4\times 4$ ED across all temperatures, starting from $M_2 = 0.1198$ (ED `0.1199`) at $T/J = 0.2$.
     - **Resolution:** Pass `--cluster` to [reproduce_2611_19313.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_2611_19313.py) on GPU or multi-node hardware to run $L \le 18$, $32 \times 2000$ MCMC samples, and $Jt_{\max} \le 320$.
 
 ---
@@ -117,7 +125,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · capped Krylov basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 3](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig3_ldos.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig3_ldos.webp)
@@ -149,7 +157,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · capped Krylov basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 4](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig4_krylov.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig4_krylov.webp)
@@ -181,7 +189,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · (b) sampled to L = 10</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 5](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp)
@@ -213,7 +221,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · sampled to L = 10</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 6](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp)
@@ -245,7 +253,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · shorter sampling window</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 7](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig7_methods_ed.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig7_methods_ed.webp)
@@ -277,7 +285,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · capped Krylov basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 8](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig8_shorttime.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig8_shorttime.webp)
@@ -309,7 +317,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 64 basis states, Jt ≤ 80</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 9](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig9_l4_vardim.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig9_l4_vardim.webp)
@@ -341,7 +349,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · capped Krylov basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 10](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp)
@@ -405,7 +413,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · (b) sampled to L = 10</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 12](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp)
@@ -469,7 +477,7 @@ This page reproduces all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:2
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · sampled to L = 10</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 14](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp)

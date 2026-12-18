@@ -6,9 +6,16 @@ docs_dir: docs
 exclude_docs: |
   /coordinates.md
   /notes/
+  /scripts/
+
+hooks:
+  - docs/scripts/render_diagrams.py
 
 theme:
   name: material
+  font: false
+  logo: assets/overview/mark.svg
+  favicon: assets/overview/mark.svg
   features:
     - navigation.tabs
     - navigation.sections
@@ -66,6 +73,12 @@ markdown_extensions:
   - admonition
   - attr_list
   - md_in_html
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      options:
+        custom_icons:
+          - docs/scripts/icons
   - pymdownx.arithmatex:
       generic: true
   - pymdownx.details
@@ -77,6 +90,7 @@ markdown_extensions:
       permalink: true
 
 extra_css:
+  - stylesheets/guide.css
   - stylesheets/benchmarks.css
 
 extra_javascript:
@@ -91,6 +105,7 @@ nav:
       - Quickstart: user_guide/quickstart.ipynb
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.ipynb
+      - Non-Gaussian States: user_guide/non_gaussian.ipynb
       - Gaussian Superpositions (LCGS): user_guide/lcgs.ipynb
       - Non-Gaussian MPS ([tn]): user_guide/ngsmps.ipynb
       - Reproducible Experiments: user_guide/experiments.ipynb
@@ -107,7 +122,9 @@ nav:
       - Bosonic TDVP & Variational Geometry:
           - Bose–Hubbard TDVP (1907.04837): benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
           - Non-Kähler Geometry (2004.01015): benchmarks/bosonic_geometry/hackl_2020_geometry.md
+          - Gaussian Purification Opt. (2009.11884): benchmarks/bosonic_geometry/windt_2021_gaussian_opt.md
           - Kähler Schmidt, Metaplectic & U3 (2010.15518, 2409.11628): benchmarks/bosonic_geometry/foundations_u3.md
+          - Dipolar BEC Self-Bound States (2002.11298): benchmarks/bosonic_geometry/wang_2020_dipolar_bec.md
       - Spin Glasses & Generalized Coherent States:
           - QSK & Chart B GCS (2204.02923, 2012.12162): benchmarks/spin_glasses/schindler_2022_qsk.md
       - Lattice Gauge Theories:
@@ -116,10 +133,12 @@ nav:
           - Kondo QPT, Quench & Anderson (1801.05825, 1802.03861): benchmarks/impurities/ashida_2018_kondo.md
           - Anderson–Holstein THz-STM (1904.00932): benchmarks/impurities/shi_2019_anderson_holstein.md
           - 1D/2D SC-Kondo & Transport (2501.05562): benchmarks/impurities/wei_2025_sc_kondo.md
+          - Cavity-Enhanced Kondo (2404.14148): benchmarks/impurities/mochida_2024_cavity_kondo.md
       - Continuum Polarons & Bosonic Kondo:
           - 3D Bose Polaron & Beyond-Bogoliubov (2108.03175, 2306.09075): benchmarks/polarons/christianen_bose_polaron.md
           - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
           - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
+          - Heavy Fermi Polaron FDA (1702.08587): benchmarks/polarons/schmidt_2018_fermi_fda.md
       - Linear Combinations of Gaussian States:
           - Overview (Cross-Paper Diagnostics): benchmarks/lcgs/gaussian_superpositions.md
           - Bravyi–Gosset Impurity Rank (1609.00735): benchmarks/lcgs/bravyi_gosset_2017_impurity.md
@@ -132,5 +151,9 @@ nav:
           - Dolgirev–Demler Dephasing Wire (2004.07797): benchmarks/open_systems/dolgirev_2020_dephasing.md
       - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
           - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
+          - Kraus–Osborne Dispersion & RPA (1205.5113): benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
+          - Shi–He–Liu–Zhang 1D/2D Hubbard FGS (2308.06700): benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.md
+      - Gaussian Tensor Networks (GfPEPS):
+          - Kraus–Wahl Chiral GfPEPS (0904.4667, 1308.0316, 1405.0447): benchmarks/gaussian_tn/kraus_wahl_gfpeps.md
       - Full Comparison Table: benchmarks/table.md
   - API Reference: reference/

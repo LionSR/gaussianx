@@ -1,0 +1,59 @@
+{% extends "figure.svg.j2" %}
+{% set height = 382 if compact else 302 %}
+{% block title %}The JAX tree for a two-site electron–phonon state{% endblock %}
+{% block description %}NonGaussian combines a ProductGaussian reference with a LangFirsov transformation. The boson displacement and covariance, fermion covariance and displacement coupling are array leaves. The fixed_number flag is static.{% endblock %}
+{% block drawing %}
+  {% set arrays = [('Delta_R', '4'), ('Gamma_b', '4 × 4'), ('Gamma_f', '4 × 4'), ('lam', '2 × 2')] %}
+  {% if compact %}
+  <g class="line muted">
+    <path d="M12 42V266Q12 276 22 276H30M12 62Q12 72 22 72H30"/>
+    <path d="M42 84V195Q42 205 52 205H60M42 101Q42 111 52 111H60"/>
+    <path d="M72 121V166Q72 176 82 176H92M72 133Q72 143 82 143H92M72 215V226Q72 236 82 236H92"/>
+    <path d="M42 286V342Q42 352 52 352H62M42 304Q42 314 52 314H62"/>
+  </g>
+  <g class="code">
+    <text x="4" y="30" style="font-weight:600">NonGaussian</text>
+    <text x="37" y="77">ProductGaussian</text>
+    <text x="67" y="116">BosonGaussian</text>
+    <text x="67" y="210">FermionGaussian</text>
+    <text x="37" y="281">LangFirsov</text>
+  </g>
+  <text class="rust code" x="68" y="357">fixed_number = False</text>
+  <text class="rust small" x="312" y="357" text-anchor="end">static</text>
+  {% else %}
+  <g class="line muted">
+    <path d="M117 147H135Q150 147 150 132V92Q150 77 165 77H183M135 147Q150 147 150 162V227Q150 242 165 242H183"/>
+    <path d="M332 77H349Q364 77 364 62V60Q364 45 379 45H400M349 77Q364 77 364 92V136Q364 151 379 151H400"/>
+    <path d="M540 45H564Q580 45 580 30V29Q580 21 596 21H624M564 45Q580 45 580 60Q580 70 596 70H624M556 151H624"/>
+    <path d="M287 242H564Q580 242 580 227Q580 215 596 215H624M564 242Q580 242 580 257Q580 271 596 271H624"/>
+  </g>
+  <g class="code">
+    <text x="4" y="152" style="font-weight:600">NonGaussian</text>
+    <text x="190" y="82">ProductGaussian</text>
+    <text x="407" y="50">BosonGaussian</text>
+    <text x="407" y="156">FermionGaussian</text>
+    <text x="190" y="247">LangFirsov</text>
+  </g>
+  <text class="muted small" x="190" y="56">Reference</text>
+  <text class="muted small" x="190" y="221">Transformation</text>
+  <text class="rust code" x="634" y="276">fixed_number = False</text>
+  <text class="rust small" x="634" y="295">static</text>
+  {% endif %}
+  {% for name, shape in arrays %}
+  {% set x = (97 if not loop.last else 67) if compact else 634 %}
+  {% set y = ([143,176,236,314] if compact else [21,70,151,215])[loop.index0] %}
+  <g class="blue" transform="translate({{ x }} {{ y }})">
+    <text class="code" y="5">{{ name }}</text>
+    <g transform="translate({{ 119 if compact else 103 }} 0)" fill="currentColor">
+      {% set n = 2 if loop.last else 4 %}
+      {% set m = 1 if loop.first else n %}
+      {% for row in range(n) %}
+      {% for col in range(m) %}
+      <rect x="{{ (col-m/2)*6 }}" y="{{ (row-n/2)*6 }}" width="4.5" height="4.5"/>
+      {% endfor %}
+      {% endfor %}
+    </g>
+    <text x="{{ 145 if compact else 136 }}" y="5" class="small">{{ shape }}</text>
+  </g>
+  {% endfor %}
+{% endblock %}
