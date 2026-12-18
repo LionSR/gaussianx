@@ -1,0 +1,113 @@
+title: Gaussian superpositions and mixtures
+id: linear-combinations-and-mixtures-of-gaussian-states-lcgs
+illustration: superposition
+label: Superpositions
+subtitle: Wave packet revivals
+intro: Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
+papers: []
+method_label: Papers, methods and code
+
+citation: |-
+  E. Cruz, J. I. Cirac, and D. S. Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)); S. Boutin and B. Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)); J. E. Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)).
+
+modules: |-
+  `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
+
+compute: |-
+  Single CPU workstation (float64) & GPU (float64) · CPU diagnostic suites: 128.3 s fermionic $t\text{--}V$ / 2D Hubbard (96 runs), ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suites: 1,122.5 s (18.7 min) for $4 \times 4$ Hubbard $|G| = 256$ VAP ($M \le 16$) and 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
+
+content:
+  - divider: true
+
+  - section: "Paper comparisons"
+    id: dedicated-1-to-1-paper-reproductions
+
+  - gallery:
+      - alt: Cruz-Cirac-Wild 2611.19313
+        path: cruz_2026_beyond_mf/repro_2611_fig2_obs_entropy.webp
+        link: cruz_2026_beyond_mf.md
+        description: |-
+          [**Interacting fermions**](cruz_2026_beyond_mf.md) · [Cruz et al.](https://arxiv.org/abs/2611.19313)
+
+          **Reduced sampling and basis**{.scope}
+      - alt: Rodríguez-Guzmán 1408.2567
+        path: rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp
+        link: rodriguez_guzman_2014_fed.md
+        description: |-
+          [**Symmetry projection**](rodriguez_guzman_2014_fed.md) · [Rodríguez-Guzmán et al.](https://arxiv.org/abs/1408.2567)
+
+          **Fewer determinants**{.scope}
+      - alt: Boutin & Bauer 2105.01088
+        path: boutin_bauer_2021_impurity/repro_2105_fig5_entropy.webp
+        link: boutin_bauer_2021_impurity.md
+        description: |-
+          [**Screening clouds**](boutin_bauer_2021_impurity.md) · [Boutin & Bauer](https://arxiv.org/abs/2105.01088)
+
+          **Smaller systems**{.scope}
+      - alt: Bourassa et al. 2103.05530
+        path: bourassa_2021_bosonic/repro_2103_fig9.webp
+        link: bourassa_2021_bosonic.md
+        description: |-
+          [**Bosonic qubits**](bourassa_2021_bosonic.md) · [Bourassa et al.](https://arxiv.org/abs/2103.05530)
+      - alt: Tosca et al. 2507.14076
+        path: tosca_2025_vmg/repro_2507_fig2_wigner.webp
+        link: tosca_2025_vmg.md
+        description: |-
+          [**Lossy cavities**](tosca_2025_vmg.md) · [Tosca et al.](https://arxiv.org/abs/2507.14076)
+
+          **Smaller lattices and basis**{.scope}
+      - alt: Cross-Paper Exact-ED Verification
+        path: lcgs/repro_fig1_boson_tdvp.webp
+        link: "#cross-paper-diagnostics-against-exact-fock-diagonalization"
+        description: |-
+          **Cross-Paper Exact-ED Diagnostics (3 suites):** Independent Fock-ED checks of fermionic `GaussianSum`/`GaussianMixture`, Boutin–Bauer SIAM/2CK, and closed-system bosonic AD-TDVP. [Jump to diagnostics](#cross-paper-diagnostics-against-exact-fock-diagonalization)
+  - divider: true
+  - section: Cross-Paper Diagnostics Against Exact Fock Diagonalization
+  - text: These three examples test the solvers against exact Fock-space diagonalization (ED).
+
+  - section: 1. Fermionic Superpositions, Exact Variance, and Repulsive 2D Hubbard
+    level: 3
+
+  - figure:
+      calculation:
+        label: Fermionic LCGS Diagnostics vs. Exact Fock ED
+        image: lcgs/repro_fig1_fermion_lcgs.webp
+        alt: gaussianx Fermionic LCGS Diagnostics
+      result: |-
+        - **Setup:** Panel (a) tests half-filled periodic 1D spinless $t\text{--}V$ chains ($L = 8, 10$; $V/t = 1.5, 2.5$). We grow `SlaterKet` superpositions of rank $M = 1\text{–}8$ with `greedy_fed` + `varpro` and evaluate `energy_variance` without a Fock basis. Panel (b) computes canonical free energies $F_{\mathrm{vN}}(T)$ and $F_2(T)$ from `GaussianMixture` at $L = 8, V/t = 1.5$. Panels (c, d) compare unprojected and $\hat{P}_{\mathbf{k}=0}$ translation-projected (`project_translation`) VAP `SpinSlater` superpositions on half-filled periodic $2\times 4$ and $4\times 4$ repulsive 2D Hubbard clusters ($U/t = 4, 8$).
+        - **Verification:** On $L = 8, V/t = 2.5$, raising the rank from $M = 1$ to $8$ cuts the per-site energy error from $9.98\times 10^{-3}\,t$ to $1.40\times 10^{-6}\,t$. The energy variance drops from $4.85\times 10^{-2}\,t^2$ to $1.27\times 10^{-5}\,t^2$. Every canonical mixture satisfies $F_{\mathrm{ED}}(T) \le F_{\mathrm{vN}}(\rho; T) \le F_2(\rho; T)$. On the $2\times 4$ Hubbard cluster ($U/t = 4$), $\hat{P}_{\mathbf{k}=0}$ VAP at $M = 8$ recovers $94.8\%$ of the correlation energy. On $4\times 4$, GPU full-symmetry projection ($T_{\mathbf{r}}\times D_4\times\mathbb{Z}_2$, $|G| = 256$, $M = 16$) recovers $92.65\%$ at $U/t = 4$ and $77.27\%$ at $U/t = 8$.
+      notes:
+        - note: Check the entropy bound when increasing temperature
+          body: |-
+            A fixed rank $M = 8$ caps the mixture entropy at $S(\rho) \le \ln M$ for $T/t \gtrsim 1.5$. Full $\mathrm{SU}(2)\times T_{\mathbf{r}}\times D_4$ UHF/GHF-FED benchmarks up to $6\times 6$ appear on [Rodríguez-Guzmán et al. (1408.2567)](rodriguez_guzman_2014_fed.md). For 2D $t\text{--}V$ Krylov, `iGasampling`, and `rGasampling` benchmarks, see [Cruz, Cirac & Wild (2611.19313)](cruz_2026_beyond_mf.md).
+
+  - section: |-
+      2. Quantum Impurities: Boutin–Bauer Optimization, Rényi-2 Entropy, and 2CK
+    level: 3
+
+  - figure:
+      calculation:
+        label: SIAM & Symmetric 2CK Impurity Diagnostics vs. Exact Fock ED
+        image: lcgs/repro_fig_boutin_bauer_impurity.webp
+        alt: gaussianx Boutin-Bauer Impurity Diagnostics
+      result: |-
+        - **Setup:** We test `minimize_gaussian_sum(..., strategy="boutin_bauer")`, the division-free `fermion_spin_exchange_word`, and the two-copy SWAP entropy `gaussian_sum_renyi2_entropy`. Test systems are the particle–hole symmetric SIAM ($L = 16, U/\Gamma \in \{5, 10, 20\}$), the symmetric 2CK model ($2L = 16, M = 12, g \in [0.25, 1.5]$), and exact 6-site Fock ED ($\dim = 400$).
+        - **Verification:** On the $L = 16$ SIAM ($U/\Gamma = 5, M = 8$), `boutin_bauer` reaches variance $\delta_H^2 = 5.89\times 10^{-6}$ ($95\times$ lower than `greedy_fed` + `varpro`) and screening residual $\Sigma(L-1) = 3.67\times 10^{-7}$. The impurity Rényi-2 entropy $S_{\mathrm{imp}}(1)$ rises toward $\ln 2$ across the three couplings ($0.3935 \to 0.5352 \to 0.6151$ nats). Against 6-site ED, the energy error drops to $2.98\times 10^{-7}$ for SIAM ($M = 12$) and $5.49\times 10^{-6}$ for 2CK ($M = 16$). In the symmetric 2CK model, the uniform spin correlation $K_U(r)$ changes sign near $g^* \approx 0.70$ at every tested bath size ($2L = 16, 60, 100$).
+        - **Scope & limits:** All 7 reproduced figures of Boutin & Bauer—including DMRG baselines, Kondo cloud collapse, and finite-size scaling—appear on [Boutin & Bauer (2105.01088)](boutin_bauer_2021_impurity.md).
+
+  - section: |-
+      3. Bosonic Multi-Gaussian AD-TDVP: Cat Revivals and Bose–Hubbard Tunneling
+    level: 3
+
+  - figure:
+      calculation:
+        label: Closed-System Bosonic Multi-Gaussian AD-TDVP vs. Exact Fock ED
+        image: lcgs/repro_fig1_boson_tdvp.webp
+        alt: gaussianx Bosonic Multi-Gaussian TDVP Diagnostics
+      result: |-
+        - **Setup:** We run closed-system AD-TDVP (`driver.RealTime(..., integrator="gl4")`) on coherent and squeezed `BosonKet` superpositions (`GaussianSum`). Skew-symmetric Tikhonov Kähler regularization preserves energy identically ($\mathrm{d}E/\mathrm{d}t \equiv 0$). Benchmarks cover a single-mode Kerr revival ($\alpha_0 = 1.2, K = 0.5, t \in [0, 4\pi]$, ED $n_{\max} = 30$) and a two-mode Bose–Hubbard dimer ($J = 1, U = 0.8, Jt \in [0, 10]$, ED $n_{\max} = 12$).
+        - **Verification:** In the Kerr oscillator, $M = 6$ coherent branches track the collapse, the $t = 2\pi$ cat state, and the $t = 4\pi$ revival. Minimum fidelity is $\min F(t) = 0.99949$ (vs. $\min F = 0.00396$ at $M = 1$), with GL4 energy drift $7.38\times 10^{-10}$. In the Bose–Hubbard dimer, $M = 4$ squeezed branches reach $\min F = 0.90694$ with symplectic purity defect $5.55\times 10^{-16}$. At $M = 8$, coherent branches reach $\min F = 0.93701$.
+      notes:
+        - note: Check the effect of regularization on the dimer phase
+          body: |-
+            Regularization at $\lambda_{\mathrm{reg}} = 10^{-6}$ prevents singular metric inversions when branches coalesce. This adds a small long-time phase bias in the dimer that shrinks as $M$ grows. Full reproductions of bosonic phase-space qubits and open-system Lindblad VMG appear on [Bourassa et al. (2103.05530)](bourassa_2021_bosonic.md) and [Tosca et al. (2507.14076)](tosca_2025_vmg.md).

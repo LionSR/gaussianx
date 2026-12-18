@@ -3,7 +3,7 @@
 Reproduces **Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler**, *Quantum Rydberg Central Spin Model*, [arXiv:1905.08523](https://arxiv.org/abs/1905.08523) (PRL **123**, 183001) and *Efficient Variational Approach to Dynamics of a Spatially Extended Bosonic Kondo Model*, [arXiv:1905.09615](https://arxiv.org/abs/1905.09615) (PRA **100**, 043618), using `gaussianx`'s parity-decoupled bosonic Gaussian solver, `BosonKet` phase-tracked overlap, `driver.RealTime`, `driver.GroundState`, and vectorized exact $m \to \infty$ arrowhead Monte Carlo.
 
 - **Key results (`N_b = 80, N_grid = 1600`):** $^{87}\mathrm{Rb}(87s)$ bound states `(-21.41, -13.70, -3.77)` kHz match `(-21.5, -13.1, -3.8)` kHz; static $m\to\infty$ plateaus (`0.128, 0.254, 0.524`) match `(~0.11, ~0.25, ~0.52)`; XXZ/SU(2) precession slope ratio `1.414` matches $\sqrt{2}$ to 4 significant digits; $N_b=2$ RK4 real-time drift is `1.81e-9` and static energy/fields match Fock ED to `< 1e-12`.
-- **Audit notes:** Documents the `1905.09615` Eq. (7) factor-of-2 typo, linear-kHz evolution units, analytical O'Malley $a_{T,S}(k)$ scattering lengths, and the exact role and density scaling of the Appendix C spin-conservation penalty $\lambda$.
+- **Audit notes:** Documents the factor of two between Eqs. (6) and (25) of `1905.09615v5`, linear-kHz evolution units, analytical O'Malley $a_{T,S}(k)$ scattering lengths, and the exact role and density scaling of the Appendix C spin-conservation penalty $\lambda$.
 
 [Legacy bundled script](reproduce_boson_kondo.py) · [Strict 1-to-1 script](reproduce_figures.py) · [Library module](../../src/gaussianx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
 
@@ -152,8 +152,8 @@ The gap to $E_{\mathrm{ED}}$ for $h_z \in [0.4, 1.4]$ arises from an exact non-G
 
 ## Scientific & numerical audit notes
 
-1. **`1905.09615` Eq. (7) factor-of-2 typo vs. exact Eq. (18):**
-   Under $\hat U = \frac{1}{\sqrt{2}}(1 + i\hat\sigma_e^y \hat P_{\mathrm{env}})$, $\hat U^\dagger (\frac{1}{2}\hat\sigma_e^x \hat S_{\mathrm{env}}^x)\hat U = \frac{1}{2}\hat\sigma_e^x \hat S_{\mathrm{env}}^x$ (giving $\frac{s}{4}\sigma^x \otimes g^x$ in $\tilde h_0$). Eq. (7) of `1905.09615` misprints the prefactor as $\frac{1}{4}\hat\sigma_e^x \hat S_{\mathrm{env}}^x$, whereas Eq. (18) of the same paper has the exact $\frac{1}{4}\sigma^x \otimes g^x$ block. Our implementation follows the exact transformation and is verified against exact Fock ED to `< 1e-12`.
+1. **Transverse exchange in [Eq. (6)](https://arxiv.org/html/1905.09615v5#S2.E6) and [Eq. (25)](https://arxiv.org/html/1905.09615v5#S2.E25)**
+   Under $\hat U = \frac{1}{\sqrt{2}}(1 + i\hat\sigma_e^y \hat P_{\mathrm{env}})$, $\hat U^\dagger (\frac{1}{2}\hat\sigma_e^x \hat S_{\mathrm{env}}^x)\hat U = \frac{1}{2}\hat\sigma_e^x \hat S_{\mathrm{env}}^x$ (giving $\frac{s}{4}\sigma^x \otimes g^x$ in $\tilde h_0$). Equation (6) gives the prefactor $\frac{1}{4}\hat\sigma_e^x \hat S_{\mathrm{env}}^x$, whereas Eq. (25) gives the $\frac{1}{4}\sigma^x \otimes g^x$ block. We use Eq. (25) and check it against exact Fock diagonalization to `< 1e-12`.
 2. **Frequency & time unit convention:**
    `1905.08523` and `1905.09615` express $\epsilon_n, V(r), g(r), h_z$ in linear kHz ($E/h$) and evolve via $e^{-i H_{\mathrm{kHz}} t}$ with $t$ in ms (so $T = 2\pi/\omega_{\mathrm{kHz}}$). This is independently confirmed by the Ramsey revival period ($0.233\,\mathrm{ms} = 2\pi / 27\,\mathrm{kHz}$), the spin oscillation period ($0.0206\,\mathrm{ms} = 2\pi/305\,\mathrm{kHz}$), and the $m\to\infty$ MC first dip at $t \approx 0.015\,\mathrm{ms}$. `build_rydberg_bath(..., units="kHz")` matches this convention by default (with `units="rad_ms"` also available for $E/\hbar$).
 3. **Analytical O'Malley $^{87}\mathrm{Rb}(87s)$ potential vs. numerical $e$-Rb phase-shift table:**

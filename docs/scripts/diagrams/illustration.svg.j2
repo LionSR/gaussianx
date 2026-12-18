@@ -1,24 +1,31 @@
 {% extends "figure.svg.j2" %}
 {% set landscape = layout == "wide" %}
 {% set portrait = layout == "portrait" %}
+{% if inline %}
+{% set width, height = (1200,350) if landscape else (800,648) %}
+{% set setup_y, art_y, axis_y = (308,52,66) if landscape else (262,26,337) %}
+{% else %}
 {% set width, height = (1200,630) if landscape else ((800,1000) if portrait else (800,800)) %}
+{% set setup_y, art_y, axis_y = (485,229,247) if landscape else ((462,221,548) if portrait else (360,186,428)) %}
+{% endif %}
 {% set edge = 56 if landscape else 43 %}
 {% set chart = plate.plot %}
 {% set chart_w, chart_h = (592,202) if landscape else ((625,225) if portrait else (625,183)) %}
-{% set plot_x, plot_y = (534,247) if landscape else (113, 548 if portrait else 428) %}
+{% set plot_x = 534 if landscape else 113 %}
 {% block title %}{{ plate.topic }} · {{ plate.question }}{% endblock %}
 {% block description %}{{ plate.description }}{% endblock %}
 {% block drawing %}
   <style>
     .drawing svg { --paper: inherit; --ink: inherit; --blue: inherit; --rust: inherit }
-    .headline { font-size: {{ 51 if landscape else 44 }}px; font-weight: 650; letter-spacing: -1.6px }
+    .headline { font-size: {{ 51 if landscape else 41 }}px; font-weight: 650; letter-spacing: -1.6px }
     .topic { font-size: {{ 23 if landscape else 22 }}px; font-weight: 600; letter-spacing: -.3px }
     .reference { font-size: {{ 22 if landscape else 21 }}px; font-variant-numeric: tabular-nums }
-    .setup { font-size: {{ 23 if landscape else 26 }}px; font-weight: 500; letter-spacing: -.2px }
-    .axis { font-size: {{ 23 if landscape else 25 }}px; font-weight: 550; letter-spacing: -.25px }
-    .tick { font-size: {{ 21 if landscape else 23 }}px; font-variant-numeric: tabular-nums }
+    .setup { font-size: {{ 23 if landscape else (27 if inline else 26) }}px; font-weight: 500; letter-spacing: -.2px }
+    .axis { font-size: {{ 23 if landscape else (28 if inline else 25) }}px; font-weight: 550; letter-spacing: -.25px }
+    .tick { font-size: {{ 21 if landscape else (25 if inline else 23) }}px; font-variant-numeric: tabular-nums }
     .answer { font: {{ 32 if landscape else 31 }}px Georgia, "Times New Roman", serif; letter-spacing: -.35px }
   </style>
+  {% if not inline %}
   {% set head_y = 50 if landscape else 41 %}
   <g transform="translate({{ edge }} {{ head_y }})">
     <svg x="-1" y="-19" width="38" height="38">{% include "mark.svg" %}</svg>
@@ -29,12 +36,12 @@
   </g>
   {% set title_lines = [plate.question] if landscape else wrap(plate.question,32) %}
   {% for line in title_lines %}
-  <text class="headline" x="{{ edge }}" y="{{ 143 if landscape else (131 if portrait else 111) + loop.index0*48 - (0 if title_lines|length==2 else -8) }}">{{ line }}</text>
+  <text class="headline" x="{{ edge }}" y="{{ 143 if landscape else (128 if portrait else 107) + loop.index0*50 - (0 if title_lines|length==2 else -8) }}">{{ line }}</text>
   {% endfor %}
 
+  {% endif %}
   {% set middle = 245 if landscape else 400 %}
   {% set size = 289 if landscape else (302 if portrait else 226) %}
-  {% set art_y = 229 if landscape else (221 if portrait else 186) %}
   {% set art_h = size*88/144 %}
   {% set offset = 190 if landscape else (254 if portrait else 284) %}
   <g transform="translate({{ middle }} {{ art_y }})">
@@ -51,12 +58,12 @@
       <text class="axis" x="{{ anchor }}" y="{{ (ly-8 if loop.first else ly+25)|round(1) }}" text-anchor="{{ 'start' if loop.first else 'end' }}">{{ label }}</text>
     {% endfor %}
   </g>
-  <g transform="translate({{ middle }} {{ 485 if landscape else (462 if portrait else 360) }})">
+  <g transform="translate({{ middle }} {{ setup_y }})">
     <text text-anchor="middle" class="setup {{ 'rust' if plate.partial else 'muted' }}">{% if plate.partial %}◐ Partial · {% endif %}{{ plate.setup }}</text>
   </g>
   {% macro fmt(number) -%}{{ ('%g'|format(number))|replace('-','−') }}{%- endmacro %}
   {% macro trace(points) -%}M{% for x,y in points %}{{ x }} {{ y }}{{ " " if not loop.last else "" }}{% endfor %}{%- endmacro %}
-  <g transform="translate({{ plot_x }} {{ plot_y }})">
+  <g transform="translate({{ plot_x }} {{ axis_y }})">
     <text class="axis" y="-29">{{ chart.ylabel }}</text>
     {% if chart.labels %}
     {% set leg = 162 if chart.labels|map("length")|max > 8 else 135 %}
@@ -67,21 +74,22 @@
     </g>
     {% endfor %}
     {% endif %}
-    {% for val in chart.yticks %}
+    {# Leave room for the zero label if the plot has a narrow negative tail. #}
+    {% for val in yticks if not (val < 0 and 0 in yticks and chart.ypos(0,chart_h)-chart.ypos(val,chart_h) < 30) %}
     {% set pos = (chart_h-chart.ypos(val,chart_h))|round(2) %}
     <g transform="translate(0 {{ pos }})">
       <path d="M0 0H{{ chart_w }}" class="{{ 'muted' if val==0 else 'rule' }}" stroke="currentColor" stroke-width="{{ 1.65 if val==0 else 1.25 }}" opacity="{{ 0.75 if val==0 else 0.77 }}"/>
       <text class="muted tick" x="-14" y="7" text-anchor="end">{{ log_tick(val) if chart.log_y else fmt(val) }}</text>
     </g>
     {% endfor %}
-    {% for val in chart.xticks %}
+    {% for val in xticks %}
     {% set pos = (chart_w*(val-chart.xticks[0])/(chart.xticks[-1]-chart.xticks[0]))|round(2) %}
     <g transform="translate({{ pos }} {{ chart_h }})">
       <path d="M0 0v7" stroke="currentColor" class="muted" stroke-width="1.5"/>
-      <text class="muted tick" text-anchor="middle" y="33">{{ fmt(val) }}</text>
+      <text class="muted tick" text-anchor="middle" y="{{ 38 if inline else 33 }}">{{ fmt(val) }}</text>
     </g>
     {% endfor %}
-    <text class="axis" y="{{ chart_h+65 }}" x="{{ chart_w/2 }}" text-anchor="middle">{{ chart.xlabel }}</text>
+    <text class="axis" y="{{ chart_h+(70 if inline else 65) }}" x="{{ chart_w/2 }}" text-anchor="middle">{{ chart.xlabel }}</text>
     {% for points in chart.coordinates(chart_w, chart_h) %}
     {% set second = not loop.first %}
     <g class="{{ 'blue' if not second else 'rust' }}" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
@@ -102,9 +110,11 @@
     </g>
     {% endfor %}
   </g>
+  {% if not inline %}
   <path d="M{{ edge }} {{ height-(86 if landscape else 110) }}h{{ width-2*edge }}" stroke="currentColor" class="rule" stroke-width="1.6"/>
   {% set lines = [plate.answer] if landscape else wrap(plate.answer,44) %}
   {% for line in lines %}
   <text class="answer" x="{{ edge }}" y="{{ height-(33 if landscape else (62 if lines|length==2 else 45)) + 36*loop.index0 }}">{{ line }}</text>
   {% endfor %}
+  {% endif %}
 {% endblock %}

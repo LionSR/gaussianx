@@ -9,7 +9,8 @@
   const index = gallery.querySelector(".physics-index");
   const exports = gallery.querySelector(".physics-export");
   const format = exports.querySelector("select");
-  const vector = exports.querySelector("a");
+  const vector = exports.querySelector("a[download]");
+  const preview = exports.querySelector(".physics-preview");
   const png = exports.querySelector("button");
   const status = exports.querySelector('[role="status"]');
   const figures = [...gallery.querySelectorAll("figure")];
@@ -22,20 +23,11 @@
     if (!customFormat) format.value = narrow.matches ? "portrait" : "wide";
     const figure = figures[chooser.selectedIndex];
     const link = figure.querySelector(".physics-image");
-    const path = link.href.replace(
-      /-(wide|square|portrait)\.svg$/,
-      "-" + format.value + ".svg",
-    );
-    // Match the enlarged view to the format selected for export.
-    link.href = vector.href = path;
+    const path = link.href.replace(/-wide\.svg$/, "-" + format.value + ".svg");
+    // The article keeps its responsive plot. Preview and export share the
+    // standalone version with its title, citation and takeaway.
+    preview.href = vector.href = path;
     vector.download = "gaussianx-" + figure.id + "-" + format.value + ".svg";
-    figure.dataset.layout = format.value;
-    for (const picture of link.querySelectorAll("picture")) {
-      const img = picture.querySelector("img");
-      const src = path + new URL(img.src).hash;
-      picture.querySelector("source").srcset = src;
-      img.src = src;
-    }
     status.textContent = "";
   }
 
@@ -90,7 +82,7 @@
     layout();
   });
 
-  // Render the same local SVG the reader sees, including the selected palette.
+  // Export the complete graphic in the selected palette.
   png.addEventListener("click", async () => {
     png.disabled = true;
     const filename = vector.download.replace(/\.svg$/, ".png");
