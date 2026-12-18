@@ -12,9 +12,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
-from .._state import VariationalState
 from ..geometry.manifolds import _tree_frob_inner as _frob_inner
-from ..geometry.manifolds import project_grassmann
+from ..geometry.manifolds import _wirtinger_to_euc
 from ..solvers import SolveResult
 
 
@@ -41,49 +40,15 @@ def _wirtinger_slope(euc_grad: Any, tangent: Any) -> Array:
 
 
 def _state_riemannian_grad(state: Any, euc_grad: Any) -> Any:
-    """Compute Riemannian gradient on any `VariationalState`, with Grassmann fallback for `SpinSlater`."""
+    """Riemannian gradient of a `VariationalState`, or the Euclidean gradient of any other PyTree."""
     if hasattr(state, "riemannian_grad"):
-        if (
-            type(state).riemannian_grad is VariationalState.riemannian_grad
-            and hasattr(state, "down")
-            and hasattr(state, "up")
-            and getattr(state, "sector", None) == "fermion"
-        ):
-            g_dn = (
-                euc_grad.down.conj()
-                if jnp.iscomplexobj(state.down)
-                else jnp.real(euc_grad.down)
-            )
-            g_up = (
-                euc_grad.up.conj()
-                if jnp.iscomplexobj(state.up)
-                else jnp.real(euc_grad.up)
-            )
-            return type(state)(
-                down=project_grassmann(state.down, g_dn).astype(state.down.dtype),
-                up=project_grassmann(state.up, g_up).astype(state.up.dtype),
-            )
         return state.riemannian_grad(euc_grad)
-    return jax.tree.map(
-        lambda x, g: (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype),
-        state,
-        euc_grad,
-    )
+    return jax.tree.map(_wirtinger_to_euc, state, euc_grad)
 
 
 def _state_transport(state: Any, to_state: Any, tangent: Any) -> Any:
-    """Vector transport of `tangent` from `state` to `to_state`, with `SpinSlater` Grassmann fallback."""
+    """Vector transport of `tangent` from `state` to `to_state`; the identity for a plain PyTree."""
     if hasattr(state, "transport"):
-        if (
-            type(state).transport is VariationalState.transport
-            and hasattr(to_state, "down")
-            and hasattr(to_state, "up")
-            and getattr(to_state, "sector", None) == "fermion"
-        ):
-            return type(to_state)(
-                down=project_grassmann(to_state.down, tangent.down).astype(to_state.down.dtype),
-                up=project_grassmann(to_state.up, tangent.up).astype(to_state.up.dtype),
-            )
         return state.transport(tangent, to_state)
     return tangent
 
