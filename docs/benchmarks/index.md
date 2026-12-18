@@ -11,6 +11,7 @@ Start with [Physics in pictures](../illustrations.md) or choose a system to comp
 - [:physics-charge-order: **Hubbard–Holstein** <span class="scope">Smaller clusters</span>](electron_phonon/wang_2020_ngsed.md)
 - [:physics-cylinder: **Cylinders and ladders** <span class="scope">Smaller systems</span>](electron_phonon/jiang_2026_ngsmps.md)
 - [:physics-bose-hubbard: **Bose–Hubbard** Collective excitations](bosonic_geometry/guaita_2019_bose_hubbard.md)
+- [:physics-droplet: **Dipolar droplets** From gas to liquid](bosonic_geometry/wang_2020_dipolar_bec.md)
 - [:physics-hubbard: **Fermi–Hubbard** <span class="scope">Smaller lattice</span>](fermi_hubbard/kraus_hubbard.md)
 - [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
 - [:physics-binding: **Hubbard pairs** Chains and squares](fermi_hubbard/shi_2023_hubbard_fgs.md)
@@ -55,7 +56,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 41 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 42 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -74,6 +75,7 @@ The 41 papers include two theory papers. Figure numbers link to the calculations
 | Paper | Comparison | Scope |
 |---|---|---|
 | [Guaita et al. (2019)](https://arxiv.org/abs/1907.04837) | [Figs. 1–9, 11](bosonic_geometry/guaita_2019_bose_hubbard.md) | Bose–Hubbard excitations in 1D–3D. DMRG points from the paper |
+| [Wang, Guo, Yi & Shi (2020)](https://arxiv.org/abs/2002.11298) | [Figs. 1–6](bosonic_geometry/wang_2020_dipolar_bec.md) | Self-bound dysprosium droplets. Figure 4 includes the calculated and published critical atom counts |
 | [Hackl et al. (2020)](https://arxiv.org/abs/2004.01015) | [Fig. 4](bosonic_geometry/hackl_2020_geometry.md) | Tangent projections on a non-Kähler manifold |
 | [Windt et al. (2021)](https://arxiv.org/abs/2009.11884) | [Tables V–VI](bosonic_geometry/windt_2021_gaussian_opt.md) | Gaussian purification with 100 table entries |
 | [Hackl & Bianchi (2021)](https://arxiv.org/abs/2010.15518) | [Theory](bosonic_geometry/foundations_u3.md) | Analytical Gaussian identities checked in Fock space |

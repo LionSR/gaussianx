@@ -345,6 +345,26 @@ def systems() -> Iterator[Illustration]:
         "1907.04837",
         note="The momenta are 2π times 50/501 and 88/501. At a repulsion of 0.01 times the hopping, only the second enters the two-particle continuum.",
     )
+    source = "dipolar_bec/dy162_critical_number.csv"
+    yield Illustration(
+        "droplet",
+        "Dipolar droplets",
+        "When does the gas become a liquid?",
+        "As repulsion increases, the threshold rises from 1,869 to 11,218 atoms.",
+        "Dysprosium-162 · 3D",
+        source,
+        Plot(
+            columns(source, "a_s_aB N_crit_GST_129aB"),
+            "Scattering length (Bohr radii)",
+            "Critical atom count",
+            (80, 85, 90, 95, 100, 106),
+            (0, 3000, 6000, 9000, 12000),
+            kind="points",
+        ),
+        (("Dilute gas", 20, 25), ("Liquid drop", 116, 68)),
+        "2002.11298",
+        note="Aligned magnetic dipoles attract along their axis. A larger scattering length increases contact repulsion. The curve marks the transition between a self-bound gas and a denser liquid for a dipolar length of 129 Bohr radii. At 80 Bohr radii the calculation gives 1,869 atoms and the paper reports 1,621.",
+    )
     source = "kraus_hubbard/1005_5284_half_filling_gs.csv"
     yield Illustration(
         "hubbard",

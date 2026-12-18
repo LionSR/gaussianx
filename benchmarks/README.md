@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-These 21 benchmark families cover [41 papers](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage), including two theoretical references. The gallery pairs each calculation with the relevant published figure.
+These 22 benchmark families cover [42 papers](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage), including two theoretical references. The gallery pairs each calculation with the relevant published figure.
 
 - **Setup:** Use Python 3.14 and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
 - **Scope.** ◐ marks a partial comparison. Check the figure for the size, basis and sampling used. A small residual shows local stationarity and does not guarantee a global optimum.
@@ -43,6 +43,12 @@ These 21 benchmark families cover [41 papers](https://sirui-lu.com/gaussianx/ben
 |---|---|---|
 | 1, 4 | [Ground-state energies and fixed-$n=1$ Higgs gap](bose_hubbard/README.md) ([Fig. 1](bose_hubbard/fig1_ground_energy.pdf), [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf)) via canonical fixed-density $O(N)$ Bloch solver across 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$) | Fig. 1 variational ordering ($E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$) and inset anchor ($U=1, \mu=4$: $-18, -19.2629, -19.5640$) match. In Fig. 4, the exact normalized $k=0$ TDVP eigenvalue at 1D $N=101, 1/U=5000$ is $0.6693$ (continuum edge $2E_0/U = 0.5406$, Eq. (15) asymptote $0.5411$), whereas the paper's Appendix E drops the $1/\sqrt{2}$ self-paired $q=0$ normalization factor and plateaus near $0.7807$; both exact curves are plotted. |
 | 2–3, 5–8 | [$O(N)$ $5\times 5$ secular dispersion, 3-moment Woodbury spectral functions, and $h$-skew Krylov Beliaev survival](bose_hubbard/dispersion_and_spectra.py) ([Figs. 2–3](bose_hubbard/fig2_3_dispersion.pdf), [Figs. 5–6](bose_hubbard/fig5_6_spectra.pdf), [Figs. 7–8](bose_hubbard/fig7_8_merge_beliaev.pdf)) up to 3D $41^3 = 68{,}921$ sites, plus [finite-$T$ thermal Landau scattering](bose_hubbard/fig_thermal_extension.pdf) | All 1D/2D/3D dispersions, Goldstone–continuum merging at $U=0.01$ ($2\pi k/N \in [0.271\pi, 0.711\pi]$), and real-time Beliaev damping ($t\in[0,500]$, verified to $2\times 10^{-13}$ against exact $504\times 504$ BdG diagonalization) are reproduced. In Fig. 6, $\chi_{nn}(k=0,z) \equiv 0$ identically by global $\mathrm{U}(1)$ Ward identity ($<4.3\times 10^{-13}$ at $41^3$); we plot $Z_0^{\mathrm{kinetic}}(\omega)$ alongside $Z_{k_1}^{\mathrm{density}}(\omega)$ and annotate the exact $k=0$ Ward bound. |
+
+## Wang, Guo, Yi & Shi, [self-bound dipolar BEC droplets](https://arxiv.org/abs/2002.11298)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1–6 | [Cylindrical QDHT + DVR dipolar BEC Gaussian-state theory (`models.dipolar_bec`): exact FFT PND, 315-point $(\varepsilon_{\mathrm{dd}}, N)$ EG/SBG/SBL phase diagram, $^{162}\mathrm{Dy}$ $N_c(a_s)$ vs 2D eGPE, NPSM contours, and hollow gas-shell profiles](dipolar_bec/README.md) ([reproduce_2002_11298.py](dipolar_bec/reproduce_2002_11298.py)) via `models.dipolar_bec`, `quadrature.QuadratureGrid`, and `minimizers.lbfgs` | Full 6-figure run on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `1196.2 s`, `--plot-only` `6.9 s`). Matches $^{162}\mathrm{Dy}$ $N_c(a_s)$ to `0.1%–3.6%`, $(2.40, 1000)$ energies per atom (`0.427, 1.766, 0.732` vs `0.42, 1.73, 0.72` $\mu\mathrm{K}$), and Schmitt $^{164}\mathrm{Dy}$ triangles. Flags Eq. (6) vs Eq. (7) Gerry–Knight squeezing-sign mismatch ($\sigma_N = 431.2$ on literal Eq. 6), missing $\sqrt{N_c}$ in printed Eq. (7), and Fig. 1 y-axis unit typo. |
 
 ## Hackl et al., [variational geometry of closed quantum systems](https://arxiv.org/abs/2004.01015)
 
