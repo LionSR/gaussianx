@@ -5,7 +5,7 @@ Stages, each reading and writing CSV files under `data/`:
     python reproduce_1512_07238.py variational             # ansatz on the infinite chain (lines)
     python reproduce_1512_07238.py exact --list            # exact marker points, cheapest first
     python reproduce_1512_07238.py exact --point 17        # one point; `--point all` runs every one in turn
-    python reproduce_1512_07238.py collect                 # merge new point files into data/exact.csv
+    python reproduce_1512_07238.py collect                 # merge new point files into data/exact.csv and summary.json
     python reproduce_1512_07238.py plot                    # figures from the stored CSV files
 
 The paper's markers are DMRG on 1000 bath sites. The markers here are exact: the
@@ -29,7 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import plotting as plots
-from gaussianx.experiment import read_rows, write_rows
+from gaussianx.experiment import dump, read_rows, write_rows
 from gaussianx.models import boson_impurity_bound as bi
 
 HERE = Path(__file__).resolve().parent
@@ -181,6 +181,46 @@ def run_collect() -> None:
     for path in POINTS.glob("*.csv"):
         path.unlink()
     print(f"collected {len(ordered)} points into {DATA / 'exact.csv'}")
+    write_summary()
+
+
+SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def power_of_ten(value: float) -> str:
+    """`1.06 × 10⁸` for 105810824."""
+    mantissa, exponent = f"{value:.2e}".split("e")
+    return f"{float(mantissa):g} × 10{str(int(exponent)).translate(SUPERSCRIPT)}"
+
+
+def write_summary() -> None:
+    """Marker coverage per curve, read by the paper record's measurements."""
+    exact = table(DATA / "exact.csv")
+    curves = {}
+    for N, Delta in CASES:
+        rows = [row for row in exact if (row["N"], row["Delta"]) == (N, Delta)]
+        sectors = [row["dimension"] for row in rows if row["method"] == "fock"]
+        curves[f"N{N}_Delta{Delta:+.1f}"] = {
+            "markers": len(rows),
+            "weakest_coupling": min(row["Omega"] for row in rows),
+            "chain_sites": int(2 * max(row["half_width"] for row in rows) + 1),
+            **({"largest_sector": power_of_ten(max(sectors))} if sectors else {}),
+        }
+    largest = max(row["dimension"] for row in exact if row["method"] == "fock")
+    done = {(row["N"], row["Delta"], row["Omega"]) for row in exact}
+    missing = sorted(p["dimension"] for p in exact_points(math.inf) if (p["N"], p["Delta"], p["Omega"]) not in done)
+    dump(
+        DATA / "summary.json",
+        {
+            "points": len(exact),
+            "largest_sector": power_of_ten(largest),
+            "missing": {
+                "points": len(missing),
+                "sectors": f"{power_of_ten(missing[0])} to {power_of_ten(missing[-1])}" if missing else "none",
+            },
+            "curves": curves,
+        },
+    )
 
 
 def run_plot() -> None:

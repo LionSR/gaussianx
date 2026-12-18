@@ -86,10 +86,10 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
 - [ ] **[Shi, Wu, González-Tudela & Cirac (2016) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/shi_2016_boson_impurity/#shi-2016-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-weak-coupling-energies)<br>
-    **Partial** **System size** **Method** Add reference energies at the missing weak couplings and compare them with the ansatz lines.
+    **Partial** **System size** **Method** Add reference energies at the missing weak couplings, whose sectors are too large for exact diagonalization, and compare them with the ansatz lines.
 
 - [ ] **[Shi, Wu, González-Tudela & Cirac (2016) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/shi_2016_boson_impurity/#shi-2016-fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-weak-coupling-lengths)<br>
-    **Partial** **System size** **Method** Add reference lengths down to the weakest published coupling and check whether the ansatz stays 1% short.
+    **Partial** **System size** **Method** Add reference lengths down to the weakest published coupling and check whether the ansatz stays about 1% short.
 
 
 ### Basis size, sampling and timing
