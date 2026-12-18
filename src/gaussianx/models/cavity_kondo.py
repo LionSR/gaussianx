@@ -853,6 +853,13 @@ def extract_kondo_temperature(
     Warm-starts from the zero-field ground-state orbitals `U_gs` at a small Zeeman
     field `hz` (auto-scaled to $10^{-4} \max(\varepsilon_k) / 4$ if omitted) so that
     $h_z / T_{\mathrm{K}} \sim 10^{-4}$ stays strictly in the linear-response regime.
+
+    The finite difference divides the converged magnetization by `hz`, so a
+    residual gradient of size `gtol` (in units of $\max_k \varepsilon_k$) leaves a
+    relative error of order $\mathrm{gtol}\,\max_k \varepsilon_k / h_z$ in
+    $T_{\mathrm{K}}$: about $4 \times 10^{-8}$ at `gtol=1e-12` with the default
+    field. Values of $T_{\mathrm{K}}$ obtained from different warm starts agree
+    only to this accuracy.
     """
     mz_0 = float(H.impurity_mz_orbitals(U_gs))
     if hz is None:
