@@ -42,7 +42,7 @@ modules: |-
   `gaussianx.models.hubbard_fed` (`optimize_hubbard_fed`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
 compute: |-
-  Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
+  Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min; summed from `hubbard4x4_hpc.csv`, whose generating script and run outputs are not in the repository) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
 
 measurements:
   tables: { metric: determinants, local: ≤6 }
@@ -517,4 +517,4 @@ content:
         image: rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp
         alt: gaussianx 1408.2567 Fig. 9
       result: |-
-        We evaluate exact projected $M_{2s}(\mathbf{q})$ (top) and $M_{2d}(\mathbf{q})$ (bottom) at $U = 12t$ on $16\times 4$, with (`v.c.`) and without (`non v.c.`) vertex-correction subtraction. Both panels match the published amplitudes at $\mathbf{q} = (0, 0)$ ($\sim 9$ uncorrected, $\sim 4\text{–}5$ vertex-corrected) and their monotonic decay along $q_x$ and $q_y$.
+        We evaluate exact projected $M_{2s}(\mathbf{q})$ (top) and $M_{2d}(\mathbf{q})$ (bottom) at $U = 12t$ on $16\times 4$, with (`v.c.`) and without (`non v.c.`) vertex-correction subtraction. The uncorrected values at $\mathbf{q} = (0, 0)$ are `8.26` ($2s$) and `8.63` ($2d$), visually consistent with the published bars near `9`, and they decay monotonically along $q_x$ and $q_y$ as in the published panels. The vertex-corrected values at $\mathbf{q} = (0, 0)$ are `5.67` and `5.72`, above the published bars (read from the published colour scale at roughly `3–4`; not digitized). `7` of the `27` plotted vertex-corrected $M_{2s}$ bins and `8` of `27` $M_{2d}$ bins are negative (minimum `-1.72` and `-2.77`, at $q_x = \pi$, $q_y = \pi$); the bar plot draws them at zero height and states the count on each panel, whereas the published vertex-corrected bars are all non-negative. The local state uses $n = 3$ determinants against the published $n = 40$.

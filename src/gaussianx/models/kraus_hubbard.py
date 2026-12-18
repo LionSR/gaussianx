@@ -517,8 +517,38 @@ def verify_alpha_metric_independence(
     L: int = 2,
     alphas: tuple[float, ...] = (0.0, 0.25, 0.5),
     seed: int = 7,
+    non_gaussian: float = 0.0,
 ) -> dict[float, float]:
-    r"""Numerically verify Theorem 1 of `1206.3102`: mixed-state FGS TDVP under any $\alpha$-metric equals Gaussification."""
+    r"""Test Theorem 1 of `1206.3102` on a random mixed Gaussian state of $2L$ modes.
+
+    The state is $\rho(\theta) \propto \exp[-K_0 - \sum_a \theta_a Q_a]$ with a random quadratic
+    $K_0$ and the Majorana bilinears $Q_a = i c_k c_j$. Its tangent vectors
+    $T_a = \partial_{\theta_a}\rho$ at $\theta = 0$ are obtained by forward-mode differentiation of
+    the matrix exponential in Fock space. For each $\alpha$ the Lindblad derivative $\dot\rho$ of
+    the interacting Hubbard chain with spin-flip jumps is projected onto $\mathrm{span}\{T_a\}$
+    with the metric
+
+    $$\langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
+    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],$$
+
+    and the covariance derivative of the projection, $\mathrm{tr}[Q_k \sum_a v_a T_a]$, is compared
+    with the Gaussification value $\mathrm{tr}[Q_k \dot\rho]$. The theorem states that the two
+    agree for every $\alpha$. The tangent vectors are not assumed to have the form the theorem
+    implies, so the comparison fails when the theorem's premise does: a quartic term in the
+    exponent (``non_gaussian != 0``) leaves the Gaussian manifold and gives an $\alpha$-dependent
+    residual.
+
+    Args:
+        L: Number of sites; the Fock space has dimension $4^L$.
+        alphas: Metric parameters $\alpha \in [0, 1/2]$.
+        seed: Seed of the random quadratic exponent $K_0$.
+        non_gaussian: Strength of the on-site quartic term
+            $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem;
+            a nonzero value is a control outside its premise.
+
+    Returns:
+        For each $\alpha$, $\max_k |\mathrm{tr}[Q_k P_\alpha \dot\rho] - \mathrm{tr}[Q_k \dot\rho]|$.
+    """
     m_modes = 2 * L
     dim = 1 << m_modes
     c_jax, cd_jax = fock.FermionFock(m_modes).fermion_ops()
@@ -529,6 +559,7 @@ def verify_alpha_metric_independence(
         for r in range(m_modes)
         for op in (ad_ops[r] + a_ops[r], -1j * (ad_ops[r] - a_ops[r]))
     ]
+    n_ops = [ad_ops[k] @ a_ops[k] for k in range(m_modes)]
 
     rng = np.random.default_rng(seed)
     R = rng.normal(size=(m_modes, m_modes)) + 1j * rng.normal(size=(m_modes, m_modes))
@@ -540,10 +571,21 @@ def verify_alpha_metric_independence(
         for j in range(m_modes):
             K_fock += h_rand[i, j] * (ad_ops[i] @ a_ops[j])
             K_fock += 0.5 * D_rand[i, j] * (ad_ops[i] @ ad_ops[j]) + 0.5 * D_rand[i, j].conj() * (a_ops[j] @ a_ops[i])
-    rho_G = np.asarray(expm(-jnp.asarray(K_fock)))
-    rho_G = rho_G / np.trace(rho_G)
+    for x in range(L):
+        K_fock += non_gaussian * (n_ops[L + x] @ n_ops[x])
 
-    n_ops = [ad_ops[k] @ a_ops[k] for k in range(m_modes)]
+    Q_list = [1j * (c_ops[k] @ c_ops[j]) for k in range(2 * m_modes) for j in range(k + 1, 2 * m_modes)]
+    Q_stack = jnp.asarray(np.stack(Q_list))
+    K0 = jnp.asarray(K_fock)
+
+    def rho_of(theta):
+        unnormalized = expm(-(K0 + jnp.tensordot(theta, Q_stack, axes=1)))
+        return unnormalized / jnp.trace(unnormalized)
+
+    theta0 = jnp.zeros((len(Q_list),), dtype=jnp.float64)
+    rho_G = np.asarray(rho_of(theta0))
+    tangents = np.moveaxis(np.asarray(jax.jacfwd(rho_of)(theta0)), -1, 0)
+
     H_fock = np.zeros((dim, dim), dtype=np.complex128)
     for x in range(L):
         y = (x + 1) % L
@@ -557,19 +599,20 @@ def verify_alpha_metric_independence(
         drho += j @ rho_G @ j.conj().T - 0.5 * (jdj @ rho_G + rho_G @ jdj)
 
     evals, U = np.linalg.eigh(rho_G)
-    Q_list = [1j * (c_ops[k] @ c_ops[j]) for k in range(2 * m_modes) for j in range(k + 1, 2 * m_modes)]
     dG_gauss = np.array([np.real(np.trace(Q @ drho)) for Q in Q_list])
+    tangents_eig = np.einsum("ia,nij,jb->nab", U.conj(), tangents, U)
+    drho_eig = U.conj().T @ drho @ U
     errs: dict[float, float] = {}
     for alpha in alphas:
         w = 0.5 * (
             evals[:, None] ** (-alpha) * evals[None, :] ** (alpha - 1.0)
             + evals[:, None] ** (alpha - 1.0) * evals[None, :] ** (-alpha)
         )
-        B_list = [U @ ((U.conj().T @ Q @ U) / w) @ U.conj().T for Q in Q_list]
-        nB = len(Q_list)
-        g_mat = np.array([[np.real(np.trace(B_list[i] @ Q_list[j])) for j in range(nB)] for i in range(nB)])
-        v = np.linalg.solve(g_mat, dG_gauss)
-        drho_tdvp = sum(v[i] * B_list[i] for i in range(nB))
+        weighted = tangents_eig * w
+        gram = np.real(np.einsum("mab,nab->mn", tangents_eig.conj(), weighted))
+        rhs = np.real(np.einsum("mab,ab->m", weighted.conj(), drho_eig))
+        v = np.linalg.solve(gram, rhs)
+        drho_tdvp = np.tensordot(v, tangents, axes=1)
         dG_tdvp = np.array([np.real(np.trace(Q @ drho_tdvp)) for Q in Q_list])
         errs[float(alpha)] = float(np.max(np.abs(dG_tdvp - dG_gauss)))
     return errs

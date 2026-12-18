@@ -357,15 +357,24 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[1].plot(ts3, d23["P_NG12"], "o", mfc="none", mec="b", ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
     axes[1].plot(ts3, d23["ed3_P"], "r-", lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
     axes[1].set_xlabel(r"$\gamma t$"); axes[1].set_ylabel(r"Parity $\langle \hat{\Pi}\rangle$")
-    axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, 1.01)
-    axes[1].legend(frameon=False, loc="upper right", fontsize=8.5)
+    # Keep the N_G = 12 transient in view: P = 1.108 at gamma t = 2 (exact 0.857), above the physical bound 1.
+    axes[1].axhline(1.0, color="0.6", ls=":", lw=0.8)
+    axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, 1.14)
+    i_pk = int(np.argmax(np.abs(d23["P_NG12"] - d23["ed3_P"])))
+    axes[1].annotate(
+        rf"$N_{{\mathrm{{G}}}}=12$: {float(d23['P_NG12'][i_pk]):.3f} (exact {float(d23['ed3_P'][i_pk]):.3f})",
+        xy=(float(ts3[i_pk]), float(d23["P_NG12"][i_pk])), xytext=(9.0, 1.085), fontsize=7.6,
+        arrowprops={"arrowstyle": "-", "color": "0.4", "lw": 0.7}, va="center",
+    )
+    axes[1].legend(frameon=False, loc="center right", fontsize=8.5)
     axes[1].set_title("(b)", loc="left", fontsize=10)
 
     for ng, col, mk in [(6, "r", "<"), (12, "b", "x"), (24, "g", "o")]:
         axes[2].semilogy(ts3[1:], np.maximum(d23[f"err_NG{ng}"][1:], 1e-10), f"-{mk}", color=col, ms=3.2, lw=1.0, label=rf"VMG ($N_{{\mathrm{{G}}}} = {ng}$)")
     axes[2].set_xlabel(r"$\gamma t$"); axes[2].set_ylabel(r"Relative error on parity $\langle\hat{\Pi}\rangle$")
-    axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 1e-1)
-    axes[2].legend(frameon=False, loc="lower right", fontsize=8.5)
+    # The upper limit keeps the N_G = 12 transient (relative error 0.29 at gamma t = 2) in view.
+    axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 1e1)
+    axes[2].legend(frameon=False, loc="upper right", fontsize=8.5)
     axes[2].set_title("(c)", loc="left", fontsize=10)
     fig.tight_layout()
     savepdf(fig, HERE / "fig_2507_3_obs.pdf")
@@ -382,6 +391,14 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
         ax1.plot(G4[m_ed], d4[f"n_ed_k{kap}"][m_ed], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact Diag ($N_{{\max}}=11$) $\kappa/\gamma = {kap}$")
         ax1.plot(G4, d4[f"n_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={2*int(d4['n_pairs'])}$) $\kappa/\gamma = {kap}$")
         ax2.plot(G4[m_ed], d4[f"g1_ed_k{kap}"][m_ed], "-o", color=c, ms=4.5, lw=1.2)
+        # Saved reference points beyond the converged range are shown hollow, not hidden. A value
+        # outside the physical range (N < 0 or |g1| > 1) would be left out; the stored data have none.
+        n_bad, g_bad = d4[f"n_ed_k{kap}"], d4[f"g1_ed_k{kap}"]
+        m_bad = (~m_ed) & np.isfinite(n_bad) & np.isfinite(g_bad) & (n_bad >= 0.0) & (np.abs(g_bad) <= 1.0)
+        if np.any(m_bad):
+            lab_bad = r"Exact Diag $G/\gamma > 12$ (not converged in $N_{\max}$)" if kap == 2 else None
+            ax1.plot(G4[m_bad], n_bad[m_bad], "o", color=c, mfc="white", ms=4.5, mew=1.1, ls="none", label=lab_bad)
+            ax2.plot(G4[m_bad], g_bad[m_bad], "o", color=c, mfc="white", ms=4.5, mew=1.1, ls="none")
         ax2.plot(G4, d4[f"g1_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1)
     ax2.axhline(-1.0 / 3.0, ls=":", color="0.4", lw=0.9)
     ax1.set_ylabel(r"$N$")
@@ -389,7 +406,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     ax2.set_xlabel(r"$G/\gamma$")
     ax1.set_xlim(G4[0] - 0.3, G4[-1] + 0.3)
     ax1.set_ylim(-0.05, 2.05)
-    ax2.set_ylim(-0.46, -0.325)
+    ax2.set_ylim(-0.46, -0.14)
     ax1.legend(frameon=False, loc="upper left", fontsize=7.6)
     ax1.text(0.92, 0.08, "(a)", transform=ax1.transAxes, fontsize=11)
     ax2.text(0.92, 0.08, "(b)", transform=ax2.transAxes, fontsize=11)

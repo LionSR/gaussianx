@@ -11,7 +11,7 @@
 ## Reproduction
 
 - **Driver:** [run_fermion_lcgs.py](run_fermion_lcgs.py) (`gaussianx.experiment` typed CLI using `Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`).
-- **Outputs:** [fig1_fermion_lcgs.pdf](fig1_fermion_lcgs.pdf) (2×2 summary figure styled with `gaussianx.plotting.style()`), plus [tv_ground_state.csv](tv_ground_state.csv), [tv_thermal.csv](tv_thermal.csv), [hubbard_2d.csv](hubbard_2d.csv), and [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv) exported from cached runs under `runs/`.
+- **Outputs:** [fig1_fermion_lcgs.pdf](fig1_fermion_lcgs.pdf) (2×2 summary figure styled with `gaussianx.plotting.style()`), plus [tv_ground_state.csv](tv_ground_state.csv), [tv_thermal.csv](tv_thermal.csv), [hubbard_2d.csv](hubbard_2d.csv), exported from cached runs under `runs/`, and [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv), which this driver does not write (see the provenance note in the $\lvert G\rvert = 256$ section below).
 
 ```sh
 # Re-export CSVs and re-render fig1_fermion_lcgs.pdf from cached runs (~1.5 s)
@@ -83,7 +83,7 @@ Comparing unprojected `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) against $\ma
 
 ### Full space-group and spin-flip projected VAP on $4\times 4$ ($T_{\mathbf{r}} \times D_4 \times \mathbb{Z}_2$, $|G| = 256$, [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv))
 
-GPU runs apply `project_symmetry` and `minimize_projected_gaussian_sum` (`strategy="boutin_bauer"`, verified commutator error `0.0`) on the periodic $4\times 4$ Hubbard torus ($E_{\mathrm{UHF}}/N = -0.78541$ at $U/t = 4$ and $-0.46185$ at $U/t = 8$):
+GPU runs apply `project_symmetry` and `minimize_projected_gaussian_sum` (`strategy="boutin_bauer"`, verified commutator error `0.0`) on the periodic $4\times 4$ Hubbard torus ($E_{\mathrm{UHF}}/N = -0.78541$ at $U/t = 4$ and $-0.46185$ at $U/t = 8$). **Provenance:** [hubbard4x4_hpc.csv](hubbard4x4_hpc.csv) holds the 12 rows of these runs with their run ids, but the script that produced them and their run directories are not in the repository. The committed driver [run_fermion_lcgs.py](run_fermion_lcgs.py) covers only unprojected and $\mathbf{k} = 0$-projected states up to $M = 8$ and does not write this file, so the table below cannot be regenerated from committed code:
 
 | $U/t$ | $M=1$ (% $E_{\mathrm{corr}}$) | $M=2$ (% $E_{\mathrm{corr}}$) | $M=4$ (% $E_{\mathrm{corr}}$) | $M=8$ (% $E_{\mathrm{corr}}$) | $M=12$ (% $E_{\mathrm{corr}}$) | $M=16$ $E/N$ (% $E_{\mathrm{corr}}$, $\mathrm{Var}/N$) |
 |---:|---:|---:|---:|---:|---:|---:|

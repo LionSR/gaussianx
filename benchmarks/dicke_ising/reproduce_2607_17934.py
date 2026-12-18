@@ -1106,8 +1106,21 @@ def plot_all_figures() -> dict[str, Any]:
         ax_pd.fill_between(J_full, 0.0, g_lo_full, color="#f4a4a4", alpha=0.85, zorder=1)
         ax_pd.fill_between(J_full, g_hi_full, 1.25, color="#a2a8d3", alpha=0.85, zorder=1)
         ax_pd.fill_between(J_ins, g_ins_lo, g_ins_hi, color="#f39237", alpha=0.95, zorder=2)
-        ax_pd.plot(J_full, g_lo_full, color="black", lw=1.0, zorder=3)
-        ax_pd.plot(J_full, g_hi_full, color="black", lw=1.0, zorder=3)
+        # Boundaries located numerically (solid, with the scanned J values as markers): the AFM line,
+        # the upper edge of the coexistence window and the first-order FM line. The continuous FM line
+        # g_c = sqrt(1/4 + J) and the AFM spinodal (lower edge of the coexistence window, wherever it lies
+        # below the numerical paramagnetic onset) are closed-form expressions and are drawn dashed.
+        with jax.enable_x64():
+            g_spin_ins = np.array([float(di.dicke_ising_afm_spinodal_g(float(Jv))) for Jv in J_ins])
+        lo_is_analytic = np.isclose(g_ins_lo, g_spin_ins, rtol=0.0, atol=1e-12)
+        num_kw = dict(color="black", lw=1.0, marker="o", ms=2.6, mfc="white", mec="black", mew=0.7, zorder=3)
+        ana_kw = dict(color="black", lw=1.3, ls=(0, (4, 2)), zorder=3)
+        ax_pd.plot(
+            np.concatenate([d3["J_afm_coarse"], J_ins]), np.concatenate([d3["gc_afm_coarse"], g_ins_hi]), **num_kw
+        )
+        ax_pd.plot(d3["J_fm_fo"], d3["gc_fm_fo"], **num_kw)
+        ax_pd.plot(J_fm_cont, gc_fm_cont, **ana_kw)
+        ax_pd.plot(J_ins[lo_is_analytic], g_ins_lo[lo_is_analytic], **ana_kw)
 
         J_tri, g_tri = di.dicke_ising_tricritical_point()
         ax_pd.plot([J_tri, J_tri], [0.0, g_tri], "--", color="0.35", lw=0.9, zorder=4)
@@ -1130,9 +1143,11 @@ def plot_all_figures() -> dict[str, Any]:
             Patch(facecolor="#f4a4a4", label="Normal Phase (AFM/FM-NP)"),
             Patch(facecolor="#f39237", label="Coexistence Phase (AFM-SP)"),
             Patch(facecolor="#a2a8d3", label="Superradiant Phase (PM-SP)"),
-            Line2D([0], [0], linestyle="none", marker="*", ms=10, color="#f7df1e", mec="black", label="Tricritical Point"),
+            Line2D([0], [0], linestyle="none", marker="*", ms=10, color="#f7df1e", mec="black", label="Tricritical point (analytic)"),
+            Line2D([0], [0], color="black", lw=1.0, marker="o", ms=2.6, mfc="white", mec="black", label="Boundary located numerically"),
+            Line2D([0], [0], color="black", lw=1.3, ls=(0, (4, 2)), label=r"Analytic: $g_c=\sqrt{1/4+J}$, AFM spinodal"),
         ]
-        ax_pd.legend(handles=pd_handles, loc="upper left", fontsize=8.0, frameon=True, framealpha=0.92)
+        ax_pd.legend(handles=pd_handles, loc="upper center", ncol=2, fontsize=7.4, frameon=True, framealpha=0.92, columnspacing=1.0)
 
         # Inset zoom on AFM-SP coexistence window J in [-0.38, -0.28], g in [0.24, 0.465]
         # Place clean white backing so dashed guide lines sit cleanly behind inset frame
@@ -1141,7 +1156,7 @@ def plot_all_figures() -> dict[str, Any]:
         ax_ins.fill_between(J_ins, 0.20, g_ins_lo, color="#f4a4a4", alpha=0.88)
         ax_ins.fill_between(J_ins, g_ins_hi, 0.50, color="#a2a8d3", alpha=0.88)
         ax_ins.fill_between(J_ins, g_ins_lo, g_ins_hi, color="#f39237", alpha=0.95)
-        ax_ins.plot(J_ins, g_ins_lo, color="black", lw=1.0, marker="o", ms=3.0, mfc="white", mec="black")
+        ax_ins.plot(J_ins[lo_is_analytic], g_ins_lo[lo_is_analytic], **ana_kw)
         ax_ins.plot(J_ins, g_ins_hi, color="black", lw=1.0, marker="o", ms=3.0, mfc="white", mec="black")
         ax_ins.set_xlim(-0.38, -0.28)
         ax_ins.set_ylim(0.24, 0.465)

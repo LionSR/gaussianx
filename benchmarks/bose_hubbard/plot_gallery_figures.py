@@ -36,6 +36,7 @@ ASSET_DIR = REPO / "docs" / "assets" / "benchmarks" / "guaita_2019_bose_hubbard"
 AMBER = "#C68623"
 TEAL = "#1F8A70"
 PURPLE = "#6A4C93"
+OLIVE = "#5B7F2B"
 APRICOT = "#F6D9BD"
 LIGHT_BLUE = "#D7E8F5"
 LIGHT_RED = "#F5D0CE"
@@ -544,12 +545,15 @@ def render_fig8_beliaev_time() -> Path:
     fig = Figure(figsize=(6.0, 4.55))
     ax = fig.subplots(1, 1)
 
+    # Paper inset momenta (1907.04837 Fig. 8): 0.20pi, 0.30pi, 0.35pi, 0.50pi -> k = 50, 75, 88, 125.
+    # k = 60 and k = 69 are additional momenta on either side of our merge point 0.271pi.
     plot_specs8 = [
-        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated"),
+        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated [paper]"),
         (60, TEAL, "-", r"$0.24\pi\ (k=60)$: pre-merge"),
         (69, AMBER, "-", r"$0.275\pi\ (k=69)$: merge edge"),
-        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged"),
-        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay"),
+        (75, OLIVE, "-.", r"$0.30\pi\ (k=75)$: merged [paper]"),
+        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged [paper]"),
+        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay [paper]"),
     ]
     for k, col, ls, lab in plot_specs8:
         W = np.array([float(r[f"W_k{k}"]) for r in rows])
@@ -570,6 +574,11 @@ def render_fig8_beliaev_time() -> Path:
         fontsize=7.3,
         columnspacing=1.0,
         handlelength=1.5,
+        title=(
+            r"[paper]: momenta of the published inset. Published $0.30\pi$ stays near $0.87$ and "
+            r"$0.35\pi$ plateaus near $0.22$ (visual reading)."
+        ),
+        title_fontsize=6.6,
     )
 
     ins = ax.inset_axes([0.53, 0.35, 0.44, 0.40])
@@ -590,7 +599,7 @@ def render_fig8_beliaev_time() -> Path:
     ins.spines["top"].set_visible(True)
     ins.spines["right"].set_visible(True)
 
-    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig8_beliaev_time.webp")
+    return plotting.savefig(fig, HERE / "fig8_beliaev_time.pdf", webp=ASSET_DIR / "repro_fig8_beliaev_time.webp")
 
 
 def main() -> None:

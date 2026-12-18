@@ -409,7 +409,7 @@ def run_fig4(L_eq: int = 80, L_lead: int = 40) -> None:
         rx = kp.solve_parity_ground(Hx, prev_st, dt=0.05, tol=1e-8, max_steps=900)
         prev_st = rx.state
         m_val = abs(float(Hx.impurity_sz(rx.state)))
-        G_val = 2.0 * (math.cos(math.pi * m_val) ** 2)
+        G_val = 2.0 * (math.cos(math.pi * m_val) ** 2)  # Friedel sum rule on m(h_z): an equilibrium estimate, not a transport calculation
         rows.append({"panel": "a_hz", "x": float(x), "G": G_val, "G_err": 0.0, "T_K": T_K_a, "m": m_val})
 
     # Two-lead real-time differential conductance helper (1801.05825 Eq. two-leads, folded=True, J = pi*j)
@@ -491,14 +491,37 @@ def plot_fig4() -> None:
     ax_a.set(xlim=(-0.15, 10.15), ylim=(0.0, 2.12), xlabel=r"Magnetic field $h_z / T_K$", ylabel=r"Conductance $G\;[e^2/h]$", title=r"(a) Zero-bias magnetoconductance ($j = 0.35$)")
     ax_a.legend(loc="lower left", fontsize=7.8)
 
-    # Low-field inset (G0 - G)/(c_B G0) vs (h_z/T_K)^2
+    # Low-field inset (G0 - G)/(c_B G0) vs (h_z/T_K)^2.
+    # The open circles are NOT transport data: they evaluate the Friedel sum rule G = G0 cos^2(pi m) on the
+    # equilibrium magnetization m(h_z), with T_K = 1/(4 chi_0) taken from the same m(h_z). In linear response
+    # m = h_z/(4 T_K), so (G0 - G)/(c_B G0) = sin^2(pi m)/(pi^2/16) -> (h_z/T_K)^2 identically; the slope-1 line
+    # only checks that m(h_z) is linear. The real-time two-lead points inside the inset range are overlaid.
     ia = ax_a.inset_axes([0.44, 0.42, 0.50, 0.50])
     c_B = math.pi**2 / 16.0
     x2 = sa["x"].to_numpy() ** 2
     y_in = (2.0 - sa["G"].to_numpy()) / (c_B * 2.0)
     m_in = x2 <= 0.105
-    ia.plot(x2[m_in], y_in[m_in], "o", color=plotting.INK, mfc="white", ms=3.8)
+    ia.plot(x2[m_in], y_in[m_in], "o", color=plotting.INK, mfc="white", ms=3.8, label=r"Friedel rule on $m(h_z)$")
     ia.plot([0.0, 0.11], [0.0, 0.11], "--", color=plotting.BLUE, lw=1.2)
+    if len(sa_rt) > 0:
+        x_rt = sa_rt["x"].to_numpy()
+        g_rt = sa_rt["G"].to_numpy()
+        e_rt = sa_rt["G_err"].to_numpy()
+        g0_rt = float(g_rt[np.argmin(np.abs(x_rt))])
+        e0_rt = float(e_rt[np.argmin(np.abs(x_rt))])
+        m_rt = (x_rt > 0.0) & (x_rt**2 <= 0.105)
+        ia.errorbar(
+            x_rt[m_rt] ** 2,
+            (g0_rt - g_rt[m_rt]) / (c_B * g0_rt),
+            yerr=np.hypot(e_rt[m_rt], e0_rt) / (c_B * g0_rt),
+            fmt="s",
+            color=plotting.RUST,
+            ms=3.8,
+            capsize=2.0,
+            elinewidth=0.8,
+            label="two-lead quench",
+        )
+    ia.legend(loc="upper left", fontsize=6.0, handletextpad=0.3, borderpad=0.2)
     ia.set(xlim=(0.0, 0.105), ylim=(0.0, 0.105), xlabel=r"$(h_z/T_K)^2$", ylabel=r"$(G_0-G)/(c_B G_0)$", xticks=[0, 0.05, 0.1], yticks=[0, 0.05, 0.1])
     ia.tick_params(labelsize=7.0)
     ia.spines["top"].set_visible(True)

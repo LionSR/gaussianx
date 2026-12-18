@@ -50,7 +50,7 @@ compute: |-
 notes:
   - id: note-peak-heights-and-widths-in-fig-5
     note: Peak heights and widths in Fig. 5
-    tags: [s3, c4, parameters, sampling]
+    tags: [s3, c4, inferred, parameters, sampling]
     refs: [fig5]
     question:
       id: polaron-linewidths
@@ -61,7 +61,7 @@ notes:
         normalization: original
       observables: [peak height, linewidth]
     body: |-
-      The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. Widths only count where both the paper and the calculation resolve the half maximum.
+      The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. The window length and the absence of damping are inferred from the printed widths, so the widths are not an independent check. Widths only count where both the paper and the calculation resolve the half maximum.
 
       The [window comparison](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap/fig5) uses the reading errors in `peaks.csv`.
     next_check: |-
@@ -270,7 +270,7 @@ content:
         image: shi_2018_ngs/repro_fig3_ssh.webp
         alt: gaussianx Fig. 3
       result: |-
-        **Agreement:** `gaussianx` matches the published dispersions and residues at all four couplings. At $g = 1$, the continuous minimum lies at momentum $k^* = 0.82192$ ($E = -3.6913$). The closest momentum on the 50-site ring is $2\pi \cdot 7 / 50 = 0.88$.
+        **Agreement:** 160 of 182 digitized points lie within the reading allowance (`benchmarks/polaron/published/summary.csv`). At $g = 0.5$, $1$ and $1.5$ every digitized point agrees. At $g = 2$, 13 of 16 dispersion points (largest deviation $0.088$, $2.0$ allowances) and 5 of 24 residue points (largest deviation $0.057$, $14$ allowances) lie within the allowance. At $g = 1$, the continuous minimum lies at momentum $k^* = 0.82192$ ($E = -3.6913$). The closest momentum on the 50-site ring is $2\pi \cdot 7 / 50 = 0.88$.
 
         **Scope & limits:** At $g = 2$, `gaussianx` stays on a lower-energy stationary branch for $1.45 < k < 1.95$, sitting $0.06\text{–}0.09$ below the paper's branch. This moves the jump in residue $Z_k$ to $k \approx 1.95$.
       details:
@@ -565,7 +565,9 @@ comparison:
         and [all four published parameters at $N=50$](overlap/fig5/README.md) with an undamped window
         to $Tt_0=100$
       limits: >-
-        All 14 printed features lie within their frequency allowances. Peak heights and widths differ
+        All 14 printed features have a computed local maximum within their frequency allowance. The
+        window ($Tt_0=100$, no damping) is inferred from the printed widths, and for the rectangular
+        window 7 of the 14 matches are automatic (32–55 maxima per panel spaced by $0.063$). Peak heights and widths differ
         because the published window function and normalization remain unidentified. The matrix of
         returns has negative eigenvalues in all four cases (strong SSH: $-0.20$ per sample), which are
         retained unclipped. The non-negative Gram spectrum is kept as a separate observable.

@@ -46,6 +46,10 @@ CYAN = "#00A6D6"
 MAGENTA = "#C51B7D"
 
 
+# The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
+# variable against which omega_mag is tested, and omega_mag depends on lambda (fixed lambda = 400 rows in
+# fig3_scaling.csv). The sqrt(rho) law and the XXZ/SU(2) ratio measured with it are therefore not independent of
+# the schedule: at fixed lambda = 400 the saved ratios are 1.36, 1.18, 1.26 at rho = 0.6, 1.8, 3.0e12.
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
     return float(lam0 * anisotropy * math.sqrt(rho_cm3 / rho0))
 

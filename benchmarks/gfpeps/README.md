@@ -81,7 +81,7 @@ At $\lambda=1/2$ the two energies are $\pm q$ with $q=(3-2\cos k_x-2\cos k_y+\co
 
 ### [Fig. 4](https://arxiv.org/html/1405.0447v2#S2.F4) · Phase diagram
 
-The [phase scan](wahl_1405_phases.csv) covers $21\times21$ pairs of $(\mu_0,\nu_0)$. All 410 gapped samples have the reported phase, with $C=-1$ on the left, $-2$ at the upper right and $0$ at the lower right. The remaining 31 points lie on the two gapless lines. Their Chern numbers are undefined. The gap column records the minimum on the shifted momentum grid.
+The [phase scan](wahl_1405_phases.csv) covers $21\times21$ pairs of $(\mu_0,\nu_0)$. All 410 gapped samples have the reported phase, with $C=-1$ on the left, $-2$ at the upper right and $0$ at the lower right. The remaining 31 points lie on the two gapless lines. Their Chern numbers are left undefined where $\mu_0=0$ or where $\mu_0>0$ and $\nu_0=0$. These 31 points are selected by the analytic condition, not by the computed gap, which stays between $0.0097$ and $0.085$ on the shifted grid. The two gapless lines in the figure are drawn from that condition and are not a numerical result. The gap column records the minimum on the shifted momentum grid.
 
 ### [Fig. 5](https://arxiv.org/html/1405.0447v2#S2.F5) · Gap under disorder
 

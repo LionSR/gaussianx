@@ -150,7 +150,8 @@ def localized_polaron_V(W_x: np.ndarray, B: np.ndarray, omega: float, *, pbc_1d:
         W_loc = W_x - shift[:, None]
     else:
         # Open boundary / 2D cylinder: shift each row so its farthest site entries approach 0
-        # Using median of the bottom 25% of row values removes the global constant gauge shift cleanly.
+        # The 15th percentile of each row is our choice of gauge (not stated in the paper); it sets the
+        # magnitude of V_ij and was not varied.
         shift = np.percentile(W_x, 15, axis=1, keepdims=True)
         W_loc = W_x - shift
     return 2.0 * omega * (W_loc.T @ W_loc) - 2.0 * (B.T @ W_loc) - 2.0 * (W_loc.T @ B)
@@ -235,7 +236,8 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
         # 12.5% on L=8 (4+3), 20% on L=10 (4+4); 25% on L=8 (3+3), 20%/30% on L=10 (4+3)
         sectors = [((4, 3), (5, 4)), ((3, 3), (4, 4))]
 
-    # Store V_nn_star (restricted/PBC), V_nn_pbc (unrestricted PBC), V_nn_obc (unrestricted OBC), plus PS flags
+    # Store V_pbc (one unrestricted PBC solve per point; no translation-invariant NGSMPS* solve is run),
+    # V_obc (unrestricted OBC), plus PS flags
     V_pbc = np.full((2, len(rgs), len(lams)), np.nan)
     V_obc = np.full((2, len(rgs), len(lams)), np.nan)
     nstd_pbc = np.zeros((2, len(rgs), len(lams)))
@@ -1070,7 +1072,8 @@ def plot_fig1(data: dict, out_pdf: Path) -> None:
         ]
 
         for idop in range(2):
-            # Top row: (a), (c) PBC restricted vs experimental band |V_nn/t| ~ 1
+            # Top row: (a), (c) the single unrestricted PBC solve vs experimental band |V_nn/t| ~ 1.
+            # No translation-invariant (NGSMPS*) solve is run; the same V_pbc array is redrawn in the bottom row.
             ax_t = axes[0, idop]
             ax_t.axhspan(0.95, 1.05, color="#cbd5e1", alpha=0.6, lw=0)
             ax_t.text(1.18, 1.09, "Exp.", fontsize=7.5, color="#334155")
@@ -1084,10 +1087,10 @@ def plot_fig1(data: dict, out_pdf: Path) -> None:
             else:
                 ax_t.tick_params(labelleft=False)
 
-            # Bottom row: (b), (d) PBC vs OBC open chain (omitting PS states with std(n_i) > 0.15)
+            # Bottom row: (b), (d) the same PBC data (dashed, zoomed axis) vs OBC open chain (omitting PS states with std(n_i) > 0.15)
             ax_b = axes[1, idop]
             for ir, rg in enumerate(rgs):
-                ax_b.plot(lams, V_pbc[idop, ir], f"{markers[ir]}--", color="#3b82f6", mfc="white", ms=4.2, lw=1.0)
+                ax_b.plot(lams, V_pbc[idop, ir], f"{markers[ir]}--", color="#6d28d9", mfc="white", ms=4.2, lw=1.0)
                 ok = np.isfinite(V_obc[idop, ir])
                 if np.any(ok):
                     ax_b.plot(lams[ok], V_obc[idop, ir, ok], f"{markers[ir]}-", color="#ea580c", mfc="white", ms=4.2, lw=1.15)
@@ -1103,8 +1106,8 @@ def plot_fig1(data: dict, out_pdf: Path) -> None:
         # Shared right-hand legend matching published figure
         handles_m = [plt.Line2D([0], [0], marker=markers[i], color="black", mfc="white", ls="none", ms=5.0, label=rf"$r_g={i}$") for i in range(5)]
         handles_l = [
-            plt.Line2D([0], [0], color="#6d28d9", lw=1.4, label=rf"NGSMPS* ($L={L_pbc}$ PBC)"),
-            plt.Line2D([0], [0], color="#3b82f6", ls="--", lw=1.3, label=rf"NGSMPS ($L={L_pbc}$ PBC)"),
+            plt.Line2D([0], [0], color="#6d28d9", lw=1.4, label=rf"NGSMPS ($L={L_pbc}$ PBC)"),
+            plt.Line2D([0], [0], color="#6d28d9", ls="--", lw=1.3, label="same PBC data (zoom)"),
             plt.Line2D([0], [0], color="#ea580c", lw=1.4, label=rf"NGSMPS ($L={L_obc}$ OBC)"),
         ]
         fig.legend(handles=handles_m + handles_l, loc="center left", bbox_to_anchor=(0.81, 0.5), fontsize=7.0, frameon=False)

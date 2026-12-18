@@ -810,6 +810,7 @@ def compute_fig8_and_fig9(
         print(f"  [Fig9a N_tran DO]: {np.round(Ntr_do * 1e3, 3)} x10^-3")
 
     # Row 2: Kondo (U=1.0, g=0, static_frame=True, equilibrium & dynamics BOTH under H + H_Lambda(3.5)!)
+    # Lambda = 3.5 is our choice (no value found in the paper); Figs. 10-11 use 3.0. No Lambda scan is stored.
     H_k, st_k = solve_two_lead_equilibrium(
         L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.0, is_kondo=True, static_frame=True, op_pen=3.5
     )
@@ -1008,6 +1009,7 @@ def compute_fig10_and_fig11(
         print(f"  [Fig11b avg N_tran DO]: {np.round(Ntr_do_avg * 1e3, 3)} x10^-3")
 
     # Row 2: Kondo (U=1.0, g=0.2, moving polaron, BOTH equilibrium & dynamics under H + H_Lambda(3.0)!)
+    # Lambda = 3.0 is our choice (no value found in the paper); Figs. 8-9 use 3.5. No Lambda scan is stored.
     H_k, st_k = solve_two_lead_equilibrium(
         L_lead, eps_d=-0.5, U=1.0, Gamma=0.04, g=0.2, omega_b=1.0, is_kondo=True, static_frame=False, op_pen=3.0
     )
