@@ -1,0 +1,14 @@
+check,error
+gram,2.13e-10
+berry_connection,8.84e-12
+energy,3.33e-16
+energy_boson_gaussian,3.33e-16
+particle_number,2.22e-16
+energy_gradient,8.31e-11
+imaginary_force,8.04e-11
+schrodinger_error,5.82e-11
+evolution,1.55e-15
+gl4_lagrangian,2.22e-16
+gl4_mclachlan,1.78e-15
+gl4_kahlerized,2.22e-15
+f_sum_rule,9.99e-16

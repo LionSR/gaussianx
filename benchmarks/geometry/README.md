@@ -2,34 +2,30 @@
 
 Reproduces and audits [Hackl, Guaita, Shi, Haegeman & Demler, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), `2004.01015`](https://arxiv.org/abs/2004.01015) across Fig. 4 / Example 20 and Sec. IV.B–C:
 
-- **Fig. 4 & Example 20 (`fig4_principles.py`):** `gaussianx.geometry.project_flow` reproduces exact closed-form non-Kähler flows to $1.47\times 10^{-13}$ and independent 256-dim Fock space to $10^{-10}\text{–}10^{-16}$, verifies Berry/total phase evolution via `PhasedState`, and documents six verified errata in Examples 7, 9, 20 and `figure4.pdf`.
-- **4D partially Kähler manifold & Sec. IV.B–C (`kahlerized_and_modes.py`):** Exhibits three-way divergence (`lagrangian` vs. `mclachlan` vs. `kahlerized`) with $\mathrm{GL}(4)$ coordinate invariance verified to $\le 2.22\times 10^{-15}$, compares Holstein-dimer TDVP, Ritz, quasiparticle, and exact Fock excitation spectra (satisfying the Ritz bound and $f$-sum rule $\omega_b = 1.00000000000000$), and cross-checks $\chi_{xx}(\omega+i\eta)$ against real-time weak-kick evolution to $3.87\times 10^{-6}$ relative error.
+- **Fig. 4 & Example 20 (`trajectories.py`):** `gaussianx.geometry.project_flow` reproduces exact closed-form non-Kähler flows to $1.47\times 10^{-13}$ and independent 256-dim Fock space to $10^{-10}\text{–}10^{-16}$, verifies Berry/total phase evolution via `PhasedState`, and documents six verified errata in Examples 7, 9, 20 and `figure4.pdf`.
+- **4D partially Kähler manifold & Sec. IV.B–C (`partial_kahler.py`, `dimer.py`):** Exhibits three-way divergence (`lagrangian` vs. `mclachlan` vs. `kahlerized`) with $\mathrm{GL}(4)$ coordinate invariance verified to $\le 2.22\times 10^{-15}$, compares Holstein-dimer TDVP, Ritz, quasiparticle, and exact Fock excitation spectra (satisfying the Ritz bound and $f$-sum rule $\omega_b = 1.00000000000000$), and cross-checks $\chi_{xx}(\omega+i\eta)$ against real-time weak-kick evolution to $3.87\times 10^{-6}$ relative error.
 
-[Fig. 4 script](fig4_principles.py) · [Fig. 4 phase portraits](fig4_principles.pdf) · [Panel (a) diagnostics](fig4_diagnostics.pdf) · [Fig. 4 trajectories](fig4_trajectories.csv)
+[Parameters](params.yaml) · [Steps](Snakefile) · [Fig. 4 script](trajectories.py) · [Fig. 4 phase portraits](fig4_principles.pdf) · [Panel (a) diagnostics](fig4_diagnostics.pdf) · [Fig. 4 trajectories](fig4_trajectories.csv)
 
-[4D Kählerized & spectra script](kahlerized_and_modes.py) · [4D & Sec. IV.B–C figure](kahlerized_and_modes.pdf) · [Spectra table](modes_comparison.csv)
+[4D Kählerized script](partial_kahler.py) · [Spectra script](dimer.py) · [Independent checks](checks.py) and [their errors](checks.csv) · [4D & Sec. IV.B–C figure](kahlerized_and_modes.pdf) · [Spectra table](modes_comparison.csv)
 
 [Geometry engine](../../src/gaussianx/geometry/__init__.py) · [Projection principles](../../src/gaussianx/geometry/projection.py) · [Global phase](../../src/gaussianx/geometry/phase.py) · [Driver](../../src/gaussianx/driver/evolution.py) · [Tangent spectra](../../src/gaussianx/observable/tangent.py) · [Linear response](../../src/gaussianx/observable/linear_response.py)
 
 ## Reproduce
 
-From the `gaussianx` root (with x64 enabled inside both scripts):
+From this repository, with `pip install -e '.[benchmarks]'`:
 
 ~~~sh
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/fig4_principles.py
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/kahlerized_and_modes.py
+cd benchmarks
+snakemake -n geometry_all        # what is out of date
+snakemake -c4 geometry_all       # recompute that, about half a minute in total
 ~~~
 
-Redraw figures from stored CSV tables without rerunning scans:
-
-~~~sh
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/fig4_principles.py --plot-only
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/kahlerized_and_modes.py --plot-only
-~~~
+Parameters are in [params.yaml](params.yaml). A changed plot redraws the figures from the saved tables; a changed parameter or compute script reruns only the steps that use it.
 
 ---
 
-## 1. Fig. 4: Non-Kähler variational principles (`fig4_principles.py`)
+## 1. Fig. 4: Non-Kähler variational principles (`trajectories.py`)
 
 ### System and conventions bridge
 
@@ -58,7 +54,7 @@ Starting from $\tilde z(0) = (1, 0)$ over $t \in [0, 4.5]$ with RK4 step $dt = 1
 
 ### Independent 256-dim two-mode Fock-space verification
 
-At $(r, \phi) = (0.3, 0.3)$ and test point $\tilde z = (0.8, -0.5)$, `fig4_principles.py` builds the displaced ket $D(T\tilde z)|0,0\rangle$ directly in a truncated two-mode Fock space ($16 \times 16 = 256$ basis states, central-difference tangent step $10^{-6}$, zero shared formulas with `gaussianx.geometry`):
+At $(r, \phi) = (0.3, 0.3)$ and test point $\tilde z = (0.8, -0.5)$, `checks.py` builds the displaced ket $D(T\tilde z)|0,0\rangle$ directly in a truncated two-mode Fock space ($16 \times 16 = 256$ basis states, central-difference tangent step $10^{-6}$, zero shared formulas with `gaussianx.geometry`):
 
 | Check against independent Fock space | Max error |
 |---|---:|
@@ -112,11 +108,11 @@ Direct comparison of the published LaTeX source (`Variational-geometry-closed.te
 
 ---
 
-## 3. 4D partially Kähler 3-way divergence & Sec. IV.B–C (`kahlerized_and_modes.py`)
+## 3. 4D partially Kähler 3-way divergence & Sec. IV.B–C (`partial_kahler.py`, `dimer.py`)
 
 ### Part A: 4D partially Kähler 3-mode manifold (`lagrangian` vs `mclachlan` vs `kahlerized`)
 
-In 2D (Fig. 4), $\mathrm{sech}(2r) < 1$ leaves no $c = 1$ subspace, so Kählerized evolution freezes completely. To exhibit all three variational principles diverging nontrivially, `kahlerized_and_modes.py` embeds 4 real parameters $\tilde z = (\tilde q_K, \tilde p_K, \tilde q_{NK}, \tilde p_{NK})$ into 3 bosonic modes.
+In 2D (Fig. 4), $\mathrm{sech}(2r) < 1$ leaves no $c = 1$ subspace, so Kählerized evolution freezes completely. To exhibit all three variational principles diverging nontrivially, `partial_kahler.py` embeds 4 real parameters $\tilde z = (\tilde q_K, \tilde p_K, \tilde q_{NK}, \tilde p_{NK})$ into 3 bosonic modes.
 
 Mode 1 spans a Kähler plane ($c = 1$), while modes 2–3 span the Example 20 non-Kähler plane with $r = 0.45$ ($c = \mathrm{sech}(0.9) = 0.69779464$, Kähler defect $\tanh^2(0.9) = 0.513082638852$), coupled by $h_0 = \bigl(\begin{smallmatrix} 1.0 & 0.45 & 0.15 \\ 0.45 & 1.5 & -0.40 \\ 0.15 & -0.40 & 2.2 \end{smallmatrix}\bigr)$ from $\tilde z(0) = (0.7, 0, 0.9, 0)$ over $t \in [0, 6.0]$:
 

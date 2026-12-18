@@ -1,0 +1,55 @@
+import json
+
+
+rule all:
+    input:
+        "fig4_principles.pdf",
+        "fig4_diagnostics.pdf",
+        "kahlerized_and_modes.pdf",
+        "checks.csv",
+
+
+rule trajectories:
+    input: "manifold.py", script="trajectories.py"
+    output: "fig4_trajectories.csv"
+    params: json.dumps(config["example20"])
+    threads: 2
+    resources: runtime=10, mem_mb=2000
+    shell: "python {input.script} {params:q} {output}"
+
+
+rule partial_kahler:
+    input: "manifold.py", script="partial_kahler.py"
+    output: "partial_kahler.csv"
+    params: json.dumps(config["partial_kahler"])
+    threads: 2
+    resources: runtime=10, mem_mb=2000
+    shell: "python {input.script} {params:q} {output}"
+
+
+rule dimer:
+    input: script="dimer.py"
+    output: "modes_comparison.csv", "dimer_response.csv"
+    params: json.dumps(config["dimer"])
+    threads: 2
+    resources: runtime=10, mem_mb=2000
+    shell: "python {input.script} {params:q} {output}"
+
+
+rule checks:
+    input: "manifold.py", "trajectories.py", "dimer.py", script="checks.py"
+    output: "checks.csv"
+    params: json.dumps(config)
+    threads: 2
+    resources: runtime=10, mem_mb=2000
+    shell: "python {input.script} {params:q} {output}"
+
+
+rule figures:
+    input:
+        script="figures.py",
+        data=["fig4_trajectories.csv", "partial_kahler.csv", "modes_comparison.csv", "dimer_response.csv"],
+    output: "fig4_principles.pdf", "fig4_diagnostics.pdf", "kahlerized_and_modes.pdf"
+    params: json.dumps(config["dimer"])
+    localrule: True
+    shell: "python {input.script} {params:q} {input.data} {output}"
