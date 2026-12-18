@@ -54,11 +54,7 @@ DEFAULT_OUTDIR = Path(__file__).resolve().parent
 
 
 def _dense_boson_1mode(dim: int):
-    a = np.diag(np.sqrt(np.arange(1, dim)), 1).astype(np.complex128)
-    ad = a.conj().T
-    x = a + ad
-    p = 1j * (ad - a)
-    return a, ad, x, p
+    return tuple(np.asarray(m) for m in fock.BosonFock(1, cutoff=dim).single_mode_ops())
 
 
 def _dense_boson_U(R_ops: list[np.ndarray], h_q: np.ndarray, d_l: np.ndarray, t: float) -> np.ndarray:
