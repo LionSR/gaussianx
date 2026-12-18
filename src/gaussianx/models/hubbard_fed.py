@@ -256,6 +256,8 @@ def _fast_hubbard_chunk_sh(
     U_ket: Array,
 ) -> tuple[Array, Array]:
     r"""Vectorized well-conditioned $O(B C N N_e^2)$ exact Hubbard `(S, <a|H|b>)` on `U_bra (B, 2N, Ne)`, `U_ket (C, 2N, Ne)`."""
+    # Kept private: `transition.slater_transition` + `slater_1body` + `slater_2body_density` agree to 1e-15 but the
+    # warm jitted value_and_grad is 10x slower (4x4, Ne=16, B=6, Q=768: 1.4 s vs 0.13 s on CPU).
     N = h1.shape[0]
     Ua_H = jnp.swapaxes(U_bra.conj(), -1, -2)  # (B, Ne, 2N)
     # M[b, c, i, j] = sum_n Ua_H[b, i, n] * U_ket[c, n, j] -> (B, C, Ne, Ne)
@@ -752,6 +754,8 @@ def fed_projected_observables(
         $\frac{1}{N}\sum_j \langle \hat{O}_{j+\Delta} \hat{O}_j \rangle$ commutes
         strictly with lattice translations $\hat{T}_{\mathbf{r}}$ and spin rotations.
         """
+        # Kept private: `transition.slater_transition(Ua, Ub).rho_weighted / S` agrees to 1e-15 but is 2.4x-3x slower
+        # under this vmap (4x4, Ne=16, 3 determinants, Q=768: 1.1 s vs 0.47 s per call on CPU).
         M_ov = Ua.conj().T @ Ub  # (Ne, Ne)
         sign, logabs = jnp.linalg.slogdet(M_ov)
         S = sign * jnp.exp(logabs)
