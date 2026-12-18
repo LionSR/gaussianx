@@ -13,6 +13,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-bose-hubbard: **Bose–Hubbard** Collective excitations](bosonic_geometry/guaita_2019_bose_hubbard.md)
 - [:physics-hubbard: **Fermi–Hubbard** <span class="scope">Smaller lattice</span>](fermi_hubbard/kraus_hubbard.md)
 - [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
+- [:physics-hubbard: **1D & 2D Hubbard FGS** Pairing and duality](fermi_hubbard/shi_2023_hubbard_fgs.md)
 - [:physics-bose-polaron: **Bose polarons** Impurity in a gas](polarons/christianen_bose_polaron.md)
 - [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
 - [:physics-quench: **Heavy Fermi FDA** Exact Ramsey & RF](polarons/schmidt_2018_fermi_fda.md)
@@ -53,7 +54,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 40 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 41 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -133,6 +134,7 @@ The 40 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus, Lewenstein & Cirac (2013)](https://arxiv.org/abs/1305.4577) | [Fig. 2, Table I](fermi_hubbard/kraus_hubbard.md) | Beyond-Gaussian states on a 10 × 10 lattice |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
+| [Shi, He, Liu & Zhang (2023)](https://arxiv.org/abs/2308.06700) | [Figs. 1–6](fermi_hubbard/shi_2023_hubbard_fgs.md) | 1D ($L = 20\text{–}60$) and 2D ($L = 4\text{–}10$) FGS vs. exact 1D BA, `quimb` DMRG2, and 2D QMC/experiment anchors |
 
 ### Gaussian tensor networks (GfPEPS and chiral topological states)
 
