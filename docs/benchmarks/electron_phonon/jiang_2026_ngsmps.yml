@@ -2,6 +2,9 @@ title: Hubbard–Holstein chains, ladders and cylinders
 id: scalable-hubbardholstein-non-gaussian-mps-arxiv260708176
 illustration: cylinder
 label: Cylinders and ladders
+order: 70
+nav_title: Hubbard–Holstein (MPS)
+nav_order: 50
 
 scope_note: |-
   GaussianX solves the electrons exactly on up to 12 sites. The paper reaches 120-site chains and {measurement:compact.paper} cylinders with matrix product states.
@@ -557,3 +560,27 @@ content:
         alt: gaussianx 2607.08176 Fig. 11
       result: |-
         Real-space NGSMPS solves frustrated periodic 3-leg cylinders at $u = 10, \omega = 5t$. Panel (a) scans double occupancy $\langle n_d \rangle(\lambda)$ for $\lambda \in [1, 7]$ on $3 \times 3$ ($N_y = 3$, PBC-$y$) versus unfrustrated $4 \times 2$ ($N_y = 2$). Frustration widens the 3-leg crossover to $\lambda \approx 3.8\text{–}6.5$ ($\langle n_d \rangle: 0.067 \to 0.435$), versus $\lambda \approx 4.5\text{–}6.0$ ($0.085 \to 0.484$) on $4 \times 2$. This matches the enlarged intermediate $\mathrm{LL}^*$ regime. Panels (b)–(f) solve the exact half-filled spin-singlet $4 \times 3$ cylinder ($N = 12, N_\uparrow = N_\downarrow = 6$) at $\lambda = 4$. In (b), $S_\sigma(Q_x, Q_y)$ peaks at frustrated transverse momenta $Q_y = 2\pi/3, 4\pi/3$ and removes commensurate $(\pi,\pi)$ order. It reaches $S_{\max} = 0.789$ at $Q_x = \pi/2, 3\pi/2$, versus $0.322$ at $Q_y = 2\pi$. In (c)–(d), bond-singlet correlations take opposite signs at $r_x = 2$: $F_{xy}(2) = -0.0112 < 0$ vs. $F_{xx}(2) = +0.0133 > 0$. This confirms ordinary $d$-wave pairing symmetry. Panels (e)–(f) show short-range spin ($F_\sigma$) and density ($F_\rho$) decay.
+
+comparison:
+  order: 150
+  heading: >-
+    Jiang & Shi, real-space NGSMPS on Hubbard–Holstein cylinders
+    ([2607.08176](https://arxiv.org/abs/2607.08176))
+  rows:
+    - target: "Cylinder benchmark"
+      calculation: >-
+        [Real-space `WeylLangFirsov` + `BosonGaussian` NGSMPS on open 2-leg Hubbard–Holstein
+        cylinders](ngsmps/README.md) ([2×4 exact cross-check, 2×6 AFM–CDW crossover & bond
+        convergence](ngsmps/fig1_ngsmps_cylinder.pdf)) via `MatterBackend`,
+        `models.ngsed.solve_ngsmps_realspace_ground`, and optional `gaussianx.tn.QuimbMPSBackend`
+      coverage: cylinder.fig1
+      limits: >-
+        **Gallery clusters have up to 12 sites.** On $2\times 4$ ($N=8, D=4{,}900$), NGSMPS
+        ($\chi=192$) reproduces exact NGSED to $\lvert\Delta E\rvert/N \in [5.9\times 10^{-12},
+        3.2\times 10^{-8}]$ ($\mathrm{Var}(N)\le 8.4\times 10^{-10}$). On beyond-ED $2\times 6$
+        ($N=12, D=853{,}776$, $U=3t, \omega_0=2t$), resolves the retarded AFM–CDW transition at
+        $\lambda_c\approx 2.0$ ($N(\pi,\pi): 0.898\to 4.905\to 9.528$), edge-vs-bulk polaron dressing,
+        and $0.246\text{–}0.313\,t$/site variational gain over static full Lang–Firsov (CDW
+        convergence `1.16e-6` at $\chi=64$). Wider 4-leg/6-leg doped cylinders at $\chi\gtrsim 1000$
+        require block-sparse $U(1)_\uparrow\times U(1)_\downarrow$ DMRG with dedicated large-scale
+        compute.

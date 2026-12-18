@@ -2,6 +2,8 @@ title: Fermi polarons in one and two dimensions
 id: 1d-and-2d-leelowpines-fermi-polarons-arxiv200802416-220910998
 illustration: fermi-polaron
 label: Fermi polarons
+order: 140
+nav_order: 30
 scope_note: In the 1D Ramsey calculation (Fig. 3), the bath has {measurement:fermions.local} fermions here and {measurement:fermions.paper} in the paper.
 
 papers:
@@ -515,3 +517,29 @@ content:
         alt: gaussianx 2209.10998 Fig. 7
       result: |-
         We solve the exact 2D radial $K_0 = 0$ RPA problem in even and odd angular-momentum sectors. Diagonalization uses Cholesky symmetric reduction (Eqs. 28–31 of `2209.10998`). All three curves collapse onto the smooth free-fermion continuum. Their peaks sit at $\omega / E_F = 3.40, 3.35, 3.50$. Unlike 1D (`arXiv:2008.02416` Fig. 1), no sharp discrete collective peak appears.
+
+comparison:
+  order: 130
+  heading: >-
+    Dolgirev / Qu / Schmidt et al., 1D, 2D & heavy 3D Fermi polarons
+    ([2008.02416](https://arxiv.org/abs/2008.02416), [2209.10998](https://arxiv.org/abs/2209.10998),
+    [1702.08587](https://arxiv.org/abs/1702.08587))
+  anchor: dolgirev-qu-et-al-1d-2d-llp-fermi-polarons-200802416-220910998
+  rows:
+    - target: "Figs. 1–10 (`2008`) and 1, 2(a), 3, 5–7 (`2209`)"
+      calculation: >-
+        [1D McGuire BA, RPA collective mode, Ramsey & 2D polaron–molecule
+        transition](fermi_polaron/README.md) ([1D dispersion &
+        RPA](fermi_polaron/fig1_1d_dispersion_and_rpa.pdf), [1D correlations &
+        Ramsey](fermi_polaron/fig2_1d_correlations_and_ramsey.pdf), [2D crossing &
+        residues](fermi_polaron/fig3_2d_polaron_molecule.pdf), [2D Ramsey & molecular
+        RF](fermi_polaron/fig4_2d_ramsey_rf.pdf)) via `models.fermi_polaron`
+      coverage: fermi-polaron.2008-fig3
+      limits: >-
+        **The 1D gallery uses 151 vs 251 fermions in Fig. 3.** 1D dispersion matches exact McGuire
+        Bethe Ansatz to `0.6%–1.0%`; RPA collective peak at `0.720` matches `0.71`; 2D radial
+        equal-mass crossing at `x_c = 2.232` (`E = -0.352 E_F`, $\delta_p = k_F/40$ on an NVIDIA V100
+        GPU) matches `2.2` (`-0.35 E_F`). The recoil exchange in [Eq. (21)][fermi-polaron.2209-eq21]
+        agrees with the derivative of [Eq. (24)][fermi-polaron.2209-eq24]. The 2D
+        heavy-impurity Cartesian grid runs at full `k_lam = 8 k_F, dp = k_F/10` (`x_c = 1.551`,
+        finite-momentum $K_0=k_F$ minimum, unitarity $\sim 2.3\times 10^{-13}$).

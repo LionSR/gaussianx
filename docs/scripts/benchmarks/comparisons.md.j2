@@ -1,7 +1,7 @@
 {% from "tags.md.j2" import tags with context -%}
 # {{ title }}
 
-{{ intro | replace("{paper_count}", paper_count) }}
+{{ intro }}
 
 <details markdown="1">
 <summary>{{ verification.title }}</summary>
@@ -32,5 +32,13 @@
 </details>
 
 {% endif %}
+{% if section.footer is defined %}
+{{ section.footer }}
+
+{% endif %}
 {% endfor %}
+{% if not explore %}
+{{ table }}
+
+{% endif %}
 {{ conclusion }}

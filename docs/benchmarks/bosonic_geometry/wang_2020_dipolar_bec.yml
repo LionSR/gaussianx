@@ -2,6 +2,8 @@ title: Self-bound droplets in a dipolar Bose gas
 id: self-bound-states-of-dipolar-boseeinstein-condensates-arxiv200211298
 illustration: droplet
 label: Dipolar droplets
+order: 90
+nav_order: 50
 subtitle: From gas to liquid
 
 intro: |-
@@ -317,3 +319,24 @@ content:
           - "`6.43e+20`"
           - '`1.55e+21` ($\rho = 0.062\,\mu\mathrm{m}$)'
           - '`3.91e+21` ($z = 0.89\,\mu\mathrm{m}$)'
+
+comparison:
+  order: 50
+  heading: >-
+    Wang, Guo, Yi & Shi, [self-bound dipolar BEC droplets](https://arxiv.org/abs/2002.11298)
+  rows:
+    - target: "1–6"
+      calculation: >-
+        [Cylindrical QDHT + DVR dipolar BEC Gaussian-state theory (`models.dipolar_bec`): exact FFT
+        PND, 315-point $(\varepsilon_{\mathrm{dd}}, N)$ EG/SBG/SBL phase diagram, $^{162}\mathrm{Dy}$
+        $N_c(a_s)$ vs 2D eGPE, NPSM contours, and hollow gas-shell profiles](dipolar_bec/README.md)
+        ([reproduce_2002_11298.py](dipolar_bec/reproduce_2002_11298.py)) via `models.dipolar_bec`,
+        `quadrature.QuadratureGrid`, and `minimizers.lbfgs`
+      limits: >-
+        Full 6-figure run on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `1196.2 s`, `--plot-only` `6.9
+        s`). Matches $^{162}\mathrm{Dy}$ $N_c(a_s)$ to `0.1%–3.6%`, $(2.40, 1000)$ energies per atom
+        (`0.427, 1.766, 0.732` vs `0.42, 1.73, 0.72` $\mu\mathrm{K}$), and Schmitt $^{164}\mathrm{Dy}$
+        triangles. The squeezing sign in [Eq. (7)][droplet.eq7] gives $\sigma_N=431.2$.
+        To recover the [Fig. 1][droplet.fig1] peak, reverse the sign and use
+        $\sqrt{N_c}\,\alpha_j$ for the coherent amplitude in [Eq. (9)][droplet.eq9].
+        The plotted relative counts are fractions.

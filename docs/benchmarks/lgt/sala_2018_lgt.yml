@@ -2,6 +2,8 @@ title: String breaking in U(1) and SU(2) gauge theories
 id: 11d-mathrmu1-and-mathrmsu2-lattice-gauge-theories-arxiv180505190-181104899
 illustration: gauge
 label: Lattice gauge fields
+order: 220
+nav_title: U(1) and SU(2) chains
 subtitle: String breaking
 
 intro: |-
@@ -332,3 +334,23 @@ content:
         alt: gaussianx 1811.04899 Fig. 2
       result: |-
         `benchmarks/lgt/reproduce_1811.py` reproduces this layout. Panel (a) matches the $N = 40$ static potential ($V_{\mathrm{plat}} = 2.7609$, sharp breaking at $L_c/a = 8$). For $L/a \ge 8$, it reproduces the exact even/odd parity-sector alternation of $s_1 \in \{\pm 1\}$ using the variational ground-state sector signs. In the inset, $C_2(L)$ jumps from $-0.6722$ ($L/a = 7$) to $-0.00022$ ($L/a = 8$). Panels (c) and (d) reproduce color-flux string breaking at $N = 100$, $m = 0.75$, $g = 1.5$, and $L/a = 25$ ($t_{\mathrm{SB}} = 9.30$ vs. printed $\approx 9$). We did not recompute the MPS reference circles.
+
+comparison:
+  order: 90
+  heading: >-
+    Sala et al., [1+1D U(1) and SU(2) lattice gauge theories](https://arxiv.org/abs/1805.05190)
+    ([Lattice 2018](https://arxiv.org/abs/1811.04899))
+  rows:
+    - target: "Table I and Figs. 1–6 (`1805.05190`)"
+      calculation: >-
+        [U(1) Schwinger & two-charge parity-decoupled SU(2) LGT](lgt/README.md) ([Fig.
+        1](lgt/fig1_u1_potential.pdf), [Figs. 2–3](lgt/fig2_3_u1_dynamics.pdf), [Fig.
+        4](lgt/fig4_su2_static.pdf), [Fig. 5](lgt/fig5_su2_correlations.pdf), [Fig.
+        6](lgt/fig6_su2_dynamics.pdf)) via `Schwinger1D`, `SU2Gauge1D`, and `models.lgt`
+      limits: >-
+        All 6 rows of Table I ($N=40$ SU(2) vacuum) match published Gaussian energies to 4–5 digits
+        (`-64.25595` vs `-64.2559` through `-36.11396` vs `-36.1139`). U(1) static potential runs up
+        to $N=640$ ($x=400$), Figs. 2–3 & Fig. 6 run at full $N=100, t\in[0,30]$ (Fig. 3d
+        $\max\lvert\langle L_n\rangle\rvert=1.3493$ vs `1.35`; Fig. 5 $\sum
+        C_{\mathrm{dyn}}^\alpha=-0.750000$). MPS comparison curves are quoted directly from
+        `1805.05190`.

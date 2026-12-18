@@ -2,6 +2,8 @@ title: Spin glass order in a transverse field
 id: quantum-sherringtonkirkpatrick-model-and-generalized-coherent-states-arxiv220402923-201212162
 illustration: spins
 label: Spin glasses
+order: 230
+nav_title: Quantum spin glass
 scope_note: The largest runs reach 200 spins. Exact comparisons in Figs. 1 and 6 stop at 12. Figure 5 uses {measurement:disorder.local} spins here and {measurement:disorder.paper} in the paper.
 
 intro: |-
@@ -223,3 +225,31 @@ content:
         alt: gaussianx Thermal Chart B Extension
       result: |-
         **What is compared:** We compare `gaussianx`'s Fixed-Ancilla Thermal Chart B (TB) extension with thermal product CS and exact thermal ED at $N = 8$. The dataset spans `64` disorder realizations (`1152` solves) and has no published counterpart in arXiv:2204.02923. **Agreement & limits:** The variational free-energy inequality $F_{\mathrm{ED}} \le F_{\mathrm{TB}} \le F_{\mathrm{CS}}$ holds on all `1152` solves, with $\min(F - F_{\mathrm{ED}}) = 0.0$. At $g = 0.5$ and $T = 0.8$, TB halves the thermal CS free-energy error ($F/N = -0.9032$ ED, $-0.8489$ TB, $-0.7867$ CS). It also tracks the von Neumann entropy $S/N$ (in nats) and the thermal melting of $\chi_{\mathrm{sg}}(T, g)$.
+
+comparison:
+  order: 80
+  heading: >-
+    Schindler et al., [Quantum Sherrington–Kirkpatrick model](https://arxiv.org/abs/2204.02923) &
+    Guaita et al., [generalized coherent states](https://arxiv.org/abs/2012.12162)
+  rows:
+    - target: "Schindler et al. · [1][spins.2204-fig1]–[6][spins.2204-fig6]"
+      calculation: >-
+        [Pole-free Chart B Schur natural-gradient solver and spin-1 Monte Carlo Rényi-2
+        estimator](qsk/README.md) ([Fig. 1](qsk/fig1_energy.pdf), [Fig. 2](qsk/fig2_chi_sg.pdf),
+        [Figs. 3–4](qsk/fig3_4_entropy.pdf), [field, magnetization and thermal checks](qsk/fig5_finite_h_and_thermal.pdf))
+        across $N=8$–$200$. The last plot compares (a) with [Fig. 5][spins.2204-fig5] and (b) with
+        [Fig. 6][spins.2204-fig6]. Panels (c–d) test the thermal extension. [GPU Slurm script](qsk/submit_slurm.sh)
+      coverage: spins.2204-fig5
+      limits: >-
+        **Fig. 5 uses 50 of 150 spins. Exact comparisons in Figs. 1 and 6 stop at 12 spins.**
+        Larger runs use `N=20, 30, 50, 100, 200`, `1000` disorder realizations and `16,384` spin-1 MC
+        samples on an AMD Instinct MI300A APU in `6,426.9 s`. The calculation reproduces $6.3\times$–$6.6\times$ energy-error reduction at $N=8,12$ (`200`
+        samples), PT2 energy gain $(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N \to 0.04155$ at $N=100$
+        (within $0.7\%$ of PT2), shift of the $N=200$ $\chi_{\mathrm{sg}}/N$ kink from
+        $g_c^{\mathrm{CS}}=2J$ to $g_c^{\mathrm{GCS}}\approx 1.5J$, $C(N)$ peak sharpening up to
+        $N=200$ ($g=1.20\to 1.45J$), finite-$h$ crossover ($N=50$, `1000` samples), $M_x$, and bonus
+        Fixed-Ancilla Thermal Chart B ($F_{\mathrm{ED}}\le F_{\mathrm{TB}}\le F_{\mathrm{CS}}$ on all
+        `1,152` solves). [Eq. (21)][spins.2204-eq21] gives $\mathrm{Var}=1/N$ ($C=0.1691$).
+        The lower panel of [Fig. 3][spins.2204-fig3] is consistent across four sizes with an
+        inferred variance $1/(2N)$ ($C=0.0874$ bits/spin). Both ensembles are shown. (`2012.12162` is purely
+        analytical and contains closed-form results only.)

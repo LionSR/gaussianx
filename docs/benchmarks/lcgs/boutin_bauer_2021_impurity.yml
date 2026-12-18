@@ -2,6 +2,8 @@ title: Screening clouds from Gaussian superpositions
 id: quantum-impurity-models-via-superpositions-of-fermionic-gaussian-states-arxiv210501088
 illustration: screening
 label: Screening clouds
+order: 190
+nav_order: 40
 scope_note: In Figs. 1–3 the impurity chain has {measurement:energy.local} sites here and {measurement:energy.paper} in the paper. The table gives the sizes for each comparison.
 
 papers:

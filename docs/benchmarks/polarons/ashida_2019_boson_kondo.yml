@@ -2,6 +2,8 @@ title: Rydberg spins and bosonic Kondo impurities
 id: bosonic-kondo-and-rydberg-central-spin-model-arxiv190508523-190509615
 illustration: rydberg
 label: Rydberg impurities
+order: 160
+nav_order: 20
 scope_note: Three spectra use {measurement:bath-modes} and 1,200 grid points. The higher-resolution calculation uses 80 modes and 1,600 points.
 
 papers:
@@ -393,3 +395,29 @@ content:
         alt: gaussianx Independent Validation
       result: |-
         **What is verified:** This check compares gaussianx against exact Fock-space diagonalization (no published counterpart in `arXiv:1905.08523` or `arXiv:1905.09615`). Panel (a) tests a real-time $N_b = 2$ coherent quench of `BosonKet` Gaussian TDVP against exact Fock ED ($n_{\max} = 7$). It compares the return amplitude $|S(t)|$ and magnetization $m_z(t)$. Panel (b) compares the two-sector imaginary-time ground state (`1905.09615` App. A)—energy $E_{\mathrm{GS}}(h_z)$ and spin $\langle\sigma_e^z\rangle_{\mathrm{GS}}$—against exact Fock ED across $g^\perp/g^\parallel \in \{0, 1, \sqrt{2}\}$. Real-time RK4 conserves total energy to $\max_t|\Delta E(t)| = 1.81\times 10^{-9}$. It captures all multi-mode revivals across $t \in [0, 12]$ ($\max|\Delta S| = 0.0767$, $\max|\Delta m_z| = 0.1131$). Every imaginary-time ground state obeys the Rayleigh–Ritz bound $E_{\mathrm{var}} \ge E_{\mathrm{ED}}$ and matches exact ED to $< 10^{-10}$ for $h_z \le 0$. For $h_z \in [0.4, 1.4]$, exact ED reaches the single-boson Fock singlet $|\downarrow\rangle_e|1_\Uparrow\rangle$ ($\langle\hat P_{\mathrm{env}}\rangle = -1$). That state lies outside the parity-positive bosonic Gaussian manifold in sector $s = +1$.
+
+comparison:
+  order: 120
+  heading: >-
+    Ashida et al., bosonic Kondo / Rydberg central spin
+    ([1905.08523](https://arxiv.org/abs/1905.08523), [1905.09615](https://arxiv.org/abs/1905.09615))
+  rows:
+    - target: "PRL Figs. 1–5 (Fig. 1 is schematic)<br>PRA Figs. [1][rydberg.1905b-fig1]–[6][rydberg.1905b-fig6]"
+      calculation: >-
+        [Rydberg $^{87}\mathrm{Rb}(87s)$ bath, Ramsey spectra, $\sqrt{\rho}$ scaling & $m\to\infty$
+        MC](boson_kondo/README.md) ([bath & Ramsey](boson_kondo/fig1_rydberg_bath_and_ramsey.pdf),
+        [mobile vs static MC](boson_kondo/fig2_mobile_vs_static.pdf), [autocorrelation &
+        scaling](boson_kondo/fig3_autocorr_and_scaling.pdf), [Fock ED & App. A ground
+        state](boson_kondo/fig4_validation_and_ground.pdf)) via `BosonParityDecoupling`, `BosonKet`,
+        and `models.boson_kondo`
+      coverage: rydberg.1905a-fig4
+      limits: >-
+        **PRL [Fig. 4][rydberg.1905a-fig4] and PRA Figs. [1][rydberg.1905b-fig1] and
+        [3][rydberg.1905b-fig3] use 32 bath modes in the gallery.** The higher-resolution run uses
+        `N_b = 80, N_grid = 1600` (CPU node, 70m24s): bound states `(-21.41, -13.70, -3.76)` kHz match `(-21.5,
+        -13.1, -3.8)` kHz; static $m\to\infty$ plateaus `0.130, 0.252, 0.521` match `0.11, 0.25,
+        0.52`; XXZ/SU(2) precession slope ratio `1.414` matches $\sqrt{2} = 1.414$ to 4 significant
+        digits; $N_b=2$ RT energy drift is `1.81e-9`. Constructs $a_{T,S}(k)$ analytically via the
+        O'Malley expansion (independent of external $e$-Rb phase-shift tables). For `1905.09615` the transverse exchange in
+        [Eq. (25)][rydberg.1905b-eq25] is twice the value implied by [Eq. (6)][rydberg.1905b-eq6].
+        The comparison also checks the spin penalty in [Appendix C][rydberg.1905b-appc].

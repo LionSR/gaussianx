@@ -2,6 +2,9 @@ title: Light and spin order in Dicke–Ising models
 id: dicke-and-dickeising-models-via-non-gaussian-dmrg-arxiv260717934
 illustration: dicke
 label: Dicke–Ising
+order: 50
+nav_title: Dicke and Dicke–Ising
+nav_order: 60
 subtitle: Spins in a cavity
 
 scope_note: |-
@@ -370,3 +373,24 @@ content:
           - "`25`"
           - "`104`"
           - "`1.02e-10`"
+
+comparison:
+  order: 170
+  heading: >-
+    Mendonça, Wang & Jachymski, [interacting spin-boson Dicke–Ising
+    NGS](https://arxiv.org/abs/2607.17934)
+  rows:
+    - target: "2–8"
+      calculation: >-
+        [Dicke ($N=10\text{–}100$) & Dicke–Ising phase diagram, tricritical point, AFM-SP coexistence,
+        finite-$N$ energy errors, bond dimensions, outer convergence, truncation convergence
+        ($n_{\max}=40\text{–}160$), and runtime](dicke_ising/README.md)
+        ([reproduce_2607_17934.py](dicke_ising/reproduce_2607_17934.py)) via `models.dicke_ising` and
+        `tn.dicke_ising`
+      limits: >-
+        Full published sizes $N = 10\text{–}100$ on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `3229.9
+        s` total; `--plot-only` `7.5 s`). Pure Dicke $N=100$ matches exact to `8.98e-5`; Dicke–Ising
+        errors fall `O(10^-3) -> O(10^-4)` from $N=10 \to 100$ with `max_tail <= 7.53e-9`; peak
+        $\chi_{\mathrm{NGS}}=(18,19,69,25)$ vs $\chi_{\mathrm{ref}}=(38,43,192,104)$. At $g=0.8$, [Eq. (A2)][dicke.eqa2]
+        gives a photon density of 0.271. Doubling it recovers the 0.542 in [Fig. 2(b)][dicke.fig2].
+        Compare energies with the same $+\omega/2$ convention.

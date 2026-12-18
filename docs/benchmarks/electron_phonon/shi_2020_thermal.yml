@@ -2,6 +2,9 @@ title: Pairing and charge order at finite temperature
 id: finite-temperature-holstein-coexistence-and-lattice-bcs-arxiv191211907
 illustration: thermal-pairing
 label: Superconductivity
+order: 20
+nav_title: Thermal Holstein and BCS
+nav_order: 20
 subtitle: Thermal phases
 
 intro: |-
@@ -213,3 +216,39 @@ content:
         - **Setup:** On the $50 \times 50$ lattice, `gaussianx.observable.response` runs matrix-free implicit-response checks. Left: local checkerboard stiffness $(\partial b/\partial r)_\nu$ at $g/t = 4.3, \nu = 0.60$. Middle: local slope $\partial_\nu\mu$ versus finite secant $[\mu(0.60) - \mu(0.59)]/0.01$. Right: six reoptimized CDW–SC common-tangent intervals at $g/t = 4.3, 4.7, 5$ and $T/t = 0.2, 0.5$.
         - **Agreement:** Implicit GMRES derivatives match extrapolated centered finite differences to $1.6 \times 10^{-10}$ (mixed) and $8.6 \times 10^{-9}$ (uniform SC), with an order-of-magnitude lower runtime. Along $g/t = 4.3$ and $\nu = 0.60$, the uniform state keeps positive local stiffness across $T/t \in [0.20, 0.63]$. Its minimum is $8.585 \times 10^{-4}$ near $T/t = 0.5379$. Yet the common-tangent mixture lowers free energy by $2.42 \times 10^{-3}\,t$ at $T = 0.2$ and $1.05 \times 10^{-3}\,t$ at $T = 0.5$.
         - **Scope & limits:** This extension has no published counterpart. It separates local spinodal stability from global two-phase coexistence on the $50 \times 50$ lattice in arXiv:1912.11907.
+
+comparison:
+  order: 20
+  heading: >-
+    Shi, Demler & Cirac, [finite temperature](https://arxiv.org/abs/1912.11907)
+  rows:
+    - target: "1"
+      calculation: >-
+        [Six reoptimized CDW–SC intervals](response/CHARGE.md) and [local checkerboard
+        stiffness](response/charge.pdf) on $50\times50$
+      limits: >-
+        [Three boundary criteria on 68 temperature cuts](coexistence/boundaries/README.md) with
+        [overlay](coexistence/boundaries/fig1.pdf): the blue stroke tracks the sign change of
+        $\mu(0.60)-\mu(0.59)$ within $0.005$ in $g/t$, whereas the common-tangent endpoint lies up to
+        $0.53$ lower. The red stroke lies $0.008$–$0.023$ above the uniform pairing temperature.
+        [Unrestricted real-space states at fixed filling](domains/README.md) on $8\times8$ to
+        $32\times32$ with [maps](domains/domains.pdf): CDW and SC domains match Fig. 1(b), lying
+        $0.022$ and $0.008$ below the uniform state on $20\times20$; candidate domain shapes are
+        near-degenerate, and the dressed pair amplitude reaches $0.28$ against a published color bar
+        near $0.35$.
+    - target: "2"
+      calculation: >-
+        [BCS, projected free-energy flow and ITVM](shi_bcs/README.md), [figure](shi_bcs/fig2.pdf) and
+        [data](shi_bcs/fig2.csv)
+      limits: >-
+        Compared to published points. The gap tail near the transition differs from the converged
+        branch even when free energies agree.
+    - target: "3"
+      calculation: >-
+        [56 uniform points](filling/grid.csv), [34 mixed-order solutions and digitized
+        comparison](coexistence/profile.pdf) and [independent flow](holstein/README.md)
+      limits: >-
+        [363 temperature roots and control paths](temperature/README.md) with [778 published
+        points](temperature/comparison.pdf) and [implicit response](response/README.md). The small
+        staggered gap at $g/t=4.3$ is absent from our converged branch, and the plotted response fits
+        a finite increment more closely than a derivative.
