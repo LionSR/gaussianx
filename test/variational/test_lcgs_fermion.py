@@ -25,6 +25,7 @@ from gaussianx.vqs import (
     SpinSlater,
     project_translation,
 )
+import pytest
 
 
 def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:
@@ -84,6 +85,7 @@ _JIT_GREEDY_FED = jax.jit(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_slater_tv_variance_n4_k2_vs_fock_ed():
     """Verify SlaterKet t-V energy_variance (<1e-12 vs 16-dim Fock ED) for M=1, M=3, M=4, mixture, and translation."""
     with jax.enable_x64():
@@ -162,6 +164,7 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         assert_allclose(_JIT_ENERGY_VARIANCE(H_ring_op, proj), float(fock.variance(H_ring_ed, psi_p)), atol=1e-12)
 
 
+@pytest.mark.slow
 def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
     """Exercise ALL 1/2/3/4-body terms (N=8, K=4, 70-dim ED) across fast R-path and rank-1..4 zero-overlap Löwdin path."""
     with jax.enable_x64():
@@ -219,6 +222,7 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
         assert_allclose(var_ng, var_ed, atol=1e-12)
 
 
+@pytest.mark.slow
 def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
     """Regression guard: real M=8 GaussianSum mixing well-conditioned and near-singular pairs under double-vmap jit."""
     with jax.enable_x64():
@@ -265,6 +269,7 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_hubbard_spin_slater_variance_vs_fock_ed():
     """Verify Hubbard SpinSlater energy_variance (<1e-12 vs exact Fock ED) for M=1, M=3, M=4, and rank-deficient pairs."""
     with jax.enable_x64():
@@ -392,6 +397,7 @@ def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_lcgs_tv_greedy_fed_and_varpro_reduces_energy_and_variance():
     """Greedy FED + VarPro monotonically lowers energy and reduces exact variance toward ED on L=6 t-V chain."""
     with jax.enable_x64():

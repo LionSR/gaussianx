@@ -241,6 +241,7 @@ def test_state_pytree_jit_vmap_and_equinox_roundtrip(name, state):
             )
 
 
+@pytest.mark.slow
 def test_pure_jax_vmap_minimizers_and_groundstate_cayley_bb():
     """fermion_cayley_bb and grassmann_rcg run under jit(vmap) and match GroundState(method='cayley_bb')."""
     with jax.enable_x64():
@@ -326,6 +327,7 @@ def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
         np.testing.assert_allclose(E_fin, E_init, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_universal_operator_sum_equivalence_and_drivers():
     """OperatorSum matches specialized Hamiltonians (<1e-12) across sectors and runs through drivers."""
     with jax.enable_x64():

@@ -27,8 +27,10 @@ from gaussianx.models.tv_beyond_mf import (
 )
 from gaussianx.operator.contraction import slater_tv_variance
 from gaussianx.vqs import SlaterKet
+import pytest
 
 
+@pytest.mark.slow
 def test_tv_energy_variance_moments_match_ed_machine_precision():
     """Verify O(N^2) energy, variance, M2, m4, and 2x2 entropy against exact Fock ED on 4x4."""
     with jax.enable_x64():
@@ -75,6 +77,7 @@ def test_tv_energy_variance_moments_match_ed_machine_precision():
         assert abs(ent_fast - proj["sub_entropy"]) < 1e-12
 
 
+@pytest.mark.slow
 def test_variance_flow_and_krylov_subspace_reduce_variance():
     """Verify constrained variance flow keeps E fixed and Krylov subspace lowers variance strictly."""
     with jax.enable_x64():
