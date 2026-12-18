@@ -7,4 +7,4 @@ hide:
 
 <!-- illustration gallery -->
 
-<span class="scope">Partial</span> marks a change in size, basis, sampling or resolution for the figure shown. [Check the scope by paper](benchmarks/index.md#paper-coverage).
+The [reproduction protocol](benchmarks/protocol.md) explains the coverage labels for each calculation. [Check coverage by paper](benchmarks/index.md#paper-coverage).
