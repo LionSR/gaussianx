@@ -14,6 +14,17 @@ from . import (
     spectra,
     tangent,
 )
+from .entanglement import (
+    BosonEntanglementTrajectory,
+    JordanBlock,
+    SubsystemLyapunovRate,
+    SymplecticLyapunovSpectrum,
+    boson_gaussian_entanglement_trajectory,
+    boson_mode_renyi_entropy_from_log_nu,
+    boson_subsystem_log_symplectic_eigenvalues,
+    subsystem_lyapunov_rate,
+    symplectic_lyapunov_spectrum,
+)
 from .fock_estimators import (
     UNSUPPORTED_DERIVATIVE_REGIMES,
     CollapsedKernelForceResult,
@@ -66,11 +77,13 @@ from .response import (
 )
 
 __all__ = [
+    "BosonEntanglementTrajectory",
     "CollapsedKernelForceResult",
     "ConnectedKetForceResult",
     "CovarianceForceResult",
     "FockSamples",
     "ImportanceForceResult",
+    "JordanBlock",
     "LiftGramResult",
     "MomentumLinearization",
     "MomentumSector",
@@ -78,11 +91,16 @@ __all__ = [
     "OrthogonalGroupManifold",
     "PairingWitnessResult",
     "PurificationResult",
+    "SubsystemLyapunovRate",
     "SymplecticGroupManifold",
+    "SymplecticLyapunovSpectrum",
     "UNSUPPORTED_DERIVATIVE_REGIMES",
     "boson_canonical_purification",
     "boson_gaussian_complexity",
+    "boson_gaussian_entanglement_trajectory",
     "boson_gaussian_entropy",
+    "boson_mode_renyi_entropy_from_log_nu",
+    "boson_subsystem_log_symplectic_eigenvalues",
     "branch_derivative",
     "coexistence",
     "entanglement",
@@ -118,6 +136,8 @@ __all__ = [
     "response",
     "spectra",
     "spin_spin_correlations",
+    "subsystem_lyapunov_rate",
+    "symplectic_lyapunov_spectrum",
     "tangent",
     "trace_purification_descent",
 ]

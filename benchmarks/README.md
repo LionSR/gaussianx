@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-These 20 benchmark families cover [39 papers](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage), including two theoretical references. The gallery pairs each calculation with the relevant published figure.
+These 21 benchmark families cover [40 papers](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage), including two theoretical references. The gallery pairs each calculation with the relevant published figure.
 
 - **Setup:** Use Python 3.14 and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
 - **Scope.** ◐ marks a partial comparison. Check the figure for the size, basis and sampling used. A small residual shows local stationarity and does not guarantee a global optimum.
@@ -56,6 +56,12 @@ These 20 benchmark families cover [39 papers](https://sirui-lu.com/gaussianx/ben
 | Tables / Benchmarks | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | Tables V–VI & `GaussianOptimizationExamples.nb` | [Conjecture 1 exact Fock vs. Gaussian EoP, all 90 Table VI Klein–Gordon & critical Ising entries, CoP, and Cayley GD vs. `RiemannianCG` traces](gaussian_purification/README.md) ([Table V](gaussian_purification/repro_2009_table5_conjecture1.pdf), [Table VI](gaussian_purification/repro_2009_table6_conjecture2.pdf), [CoP & convergence](gaussian_purification/repro_2009_cop_and_convergence.pdf)) via `observable.purification` and `models.gaussian_purification` | Runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`) in `94.3 s` total (`86.1 s` compute). Matches all 5 Table V Gaussian entries to `4.93e-9` and exact Fock non-Gaussian EoP to `5.95e-15` (flagging the `XYoddcmRes` phase-factor erratum in Table V and verifying Conjecture 1 on the true even-parity critical Ising ground state to `7.60e-15`). Matches all 90 Table VI entries to `4.76e-8` (Klein–Gordon) and `8.68e-7` (Ising, strictly equal or lower on all 45 cells). Matches all 4 ancillary notebook EoP/CoP benchmarks and documents the Table IV / `GOCoPFerm` factor-of-$1/\sqrt{2}$ typo. |
+
+## Hackl, Bianchi, Modak & Rigol, [bosonic entanglement production](https://arxiv.org/abs/1710.04279)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1–7 | [Symplectic Lyapunov spectra, Jordan-block logarithmic growth ($C_A$), overflow-safe log-SVD Gaussian trajectories, and two-site Bose–Hubbard pair-sector dynamics up to $T = 100{,}000$](bosonic_entanglement/README.md) ([Fig. 1](bosonic_entanglement/repro_1710_fig1.pdf), [Fig. 2](bosonic_entanglement/repro_1710_fig2.pdf), [Fig. 3](bosonic_entanglement/repro_1710_fig3.pdf), [Fig. 4](bosonic_entanglement/repro_1710_fig4.pdf), [Fig. 5](bosonic_entanglement/repro_1710_fig5.pdf), [Fig. 6](bosonic_entanglement/repro_1710_fig6.pdf), [Fig. 7](bosonic_entanglement/repro_1710_fig7.pdf)) via `observable.entanglement`, `models.bosonic_instability`, and `gaussianx.experiment` | Full published truncations ($T = 50{,}000$ and $T = 100{,}000$) on a single ARM64 CPU workstation in `347.0 s` compute (`~15 s` `--plot-only` re-render; max norm defect $\le 3.59 \times 10^{-14}$ across 92 cached runs). Matches full 2-mode `gaussianx.fock.BosonFock(2, 24)` to `6.36e-15`–`1.24e-13`; confirms non-Gaussian Fock slopes (`2.250`–`2.260` vs. $\Lambda_A = \sqrt{5} = 2.2361$; `1.994`–`1.995` vs. $C_A = 2$) and Fig. 5 logarithmic saturation scaling ($\mathrm{d}S_A^{\max}/\mathrm{d}\ln U = -0.950$ at $\Delta = 1.5$ and $-0.498$ at $\Delta = 1.0$). Flags three verified TeX typos (Eq. (267) bound sign, Sec. II.A free-particle $h$, and Sec. IV printed $h, K$). |
 
 ## Schindler et al., [Quantum Sherrington–Kirkpatrick model](https://arxiv.org/abs/2204.02923) & Guaita et al., [generalized coherent states](https://arxiv.org/abs/2012.12162)
 

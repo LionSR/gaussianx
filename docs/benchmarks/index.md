@@ -28,6 +28,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-bosonic-code: **Bosonic qubits** Phase-space codes](lcgs/bourassa_2021_bosonic.md)
 - [:physics-cavity: **Lossy cavities** <span class="scope">Smaller lattices</span>](lcgs/tosca_2025_vmg.md)
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
+- [:physics-entanglement: **Entanglement growth** Lyapunov bounds](bosonic_geometry/hackl_2018_entanglement_production.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
 - [:physics-symmetry: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
@@ -52,7 +53,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 39 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 40 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -71,6 +72,7 @@ The 39 papers include two theory papers. Figure numbers link to the calculations
 | Paper | Comparison | Scope |
 |---|---|---|
 | [Guaita et al. (2019)](https://arxiv.org/abs/1907.04837) | [Figs. 1–9, 11](bosonic_geometry/guaita_2019_bose_hubbard.md) | Bose–Hubbard excitations in 1D–3D. DMRG points from the paper |
+| [Hackl et al. (2018)](https://arxiv.org/abs/1710.04279) | [Figs. 1–7](bosonic_geometry/hackl_2018_entanglement_production.md) | Full-scale bosonic Lyapunov linear/logarithmic entanglement production up to $T = 100{,}000$ with three TeX errata noted |
 | [Hackl et al. (2020)](https://arxiv.org/abs/2004.01015) | [Fig. 4](bosonic_geometry/hackl_2020_geometry.md) | Tangent projections on a non-Kähler manifold |
 | [Windt et al. (2021)](https://arxiv.org/abs/2009.11884) | [Tables V–VI](bosonic_geometry/windt_2021_gaussian_opt.md) | Gaussian purification with 100 table entries |
 | [Hackl & Bianchi (2021)](https://arxiv.org/abs/2010.15518) | [Theory](bosonic_geometry/foundations_u3.md) | Analytical Gaussian identities checked in Fock space |
