@@ -26,6 +26,7 @@ from . import (
     polaron,
     qsk,
     rabi_hubbard,
+    topological_wqed,
     tv_beyond_mf,
     wigner_vmg,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "polaron",
     "qsk",
     "rabi_hubbard",
+    "topological_wqed",
     "tv_beyond_mf",
     "wigner_vmg",
 ]

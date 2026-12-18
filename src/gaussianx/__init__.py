@@ -49,6 +49,7 @@ from .models import (
     polaron,
     qsk,
     rabi_hubbard,
+    topological_wqed,
 )
 from .vqs import GaussianFPEPS
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
@@ -116,6 +117,7 @@ __all__ = [
     "strings",
     "sublattice",
     "tangent",
+    "topological_wqed",
     "transformations",
     "two_sublattice",
     "vqs",
