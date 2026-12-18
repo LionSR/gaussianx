@@ -102,6 +102,7 @@ def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():
     assert np.max(np.abs(np.asarray(gen4) - 4.0 * np.asarray(gen1))) < 1.0e-14
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("shape", [(2, 2), (2, 3)])
 def test_bcs_rpa_matches_exact_tangent_linearize(shape):
     """Exact momentum-space generalized RPA matches dense observable.tangent.linearize."""
@@ -136,6 +137,7 @@ def test_bcs_goldstone_sound_mode_on_31x31():
     assert 1.85 < w2 / w1 < 2.05
 
 
+@pytest.mark.slow
 def test_afm_spinwave_matches_tangent_linearize_and_heisenberg_limit():
     """Verify 2x2 SWZ AFM spin-wave RPA against dense linearize on (2, 4) and Heisenberg limit."""
     shape = (2, 4)
@@ -170,6 +172,7 @@ def test_afm_spinwave_matches_tangent_linearize_and_heisenberg_limit():
         assert abs(w_rpa - w_heis) / w_heis < 0.04
 
 
+@pytest.mark.slow
 def test_kraus_osborne_tables_and_channel_classification():
     """Verify 1205.5113 Tables I, II, IV fillings, degeneracies, and channel classification."""
     # Table I fillings on 31x31 (attractive)

@@ -6,6 +6,9 @@ on:
       - "test/**"
       - "pyproject.toml"
       - ".github/workflows/test.yml"
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -54,4 +57,5 @@ jobs:
       - run: .venv/bin/python -c 'import gaussianx, gaussianx.solvers, gaussianx.minimizers'
       - run: uv pip install '.[test]' pytest-xdist
       - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test
-      - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 --ignore=test/tn
+      # Pull requests run the fast tier; main, the nightly run and manual runs include tests marked slow.
+      - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 --ignore=test/tn ${{ github.event_name == 'pull_request' && '-m "not slow"' || '' }}

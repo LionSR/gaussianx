@@ -126,6 +126,7 @@ def test_zero_ed_temperature_limits_and_critical_ground_energy(L: int):
         )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("L", [8, 16, 64])
 def test_thermodynamic_ad_identities(L: int):
     """Verify e(β)=∂_β(β f), c_V=-β² ∂_β e, f=e-s/β, and Hellmann–Feynman ∂f/∂(J,h) via jax.grad."""
@@ -179,6 +180,7 @@ def test_thermodynamic_ad_identities(L: int):
         assert bool(jnp.all(jnp.diff(obs["energy"]) < 0.0))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("L", [8, 16, 64])
 def test_matched_gibbs_beta_and_gibbs_at_energy_roundtrip(L: int):
     """matched_gibbs_beta and gibbs_at_energy invert e(β) to < 1e-12 (scalar, batched, AD)."""
@@ -218,6 +220,7 @@ def test_matched_gibbs_beta_and_gibbs_at_energy_roundtrip(L: int):
         assert bool(jnp.isnan(ising.matched_gibbs_beta(chain, 1e-3, clip=False)))
 
 
+@pytest.mark.slow
 def test_full_trace_vs_even_parity_splitting():
     """Verify even-parity energy against projected 2^L spin trace (small L) and large-L stability."""
     with jax.enable_x64():
@@ -266,6 +269,7 @@ def test_full_trace_vs_even_parity_splitting():
         assert bool(jnp.all(e_even <= e_full + 1e-15))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("L", [4, 8])
 def test_renyi2_properties_threshold_and_entropy_inequality(L: int):
     """Verify Rényi-2 exactness vs spin ED & L-BFGS, threshold β_R*, and S₂^Rényi ≥ S₂^Gibbs."""

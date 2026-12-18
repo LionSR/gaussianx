@@ -27,6 +27,7 @@ from gaussianx.models.ngsed import (
 )
 from gaussianx.vqs import BosonGaussian
 from gaussianx.vqs.exact_sector import ExactKet, SpinSectorSpace
+import pytest
 
 jax.config.update("jax_enable_x64", True)
 
@@ -78,6 +79,7 @@ def test_rectangular_hopping_spectrum_and_momentum_lookup():
         assert [lat.momentum_index(q) for q in shifted] == list(range(lat.n_sites))
 
 
+@pytest.mark.slow
 def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
     """Verify NGSED matvec, energy, and dressed s/d-wave pairing to < 1e-13 vs WeylLangFirsov & exact Fock ED."""
     rng = np.random.default_rng(2026)
@@ -304,6 +306,7 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
     np.testing.assert_allclose(np.asarray(obs["P_d_k"]), P_d_k_fock, rtol=1e-13, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     """Verify NGSED variational bound E_NGSED >= E_ED, stationarity, and accuracy on dimer & 2×2."""
     # 1. 2-site dimer across adiabatic to anti-adiabatic regimes
@@ -379,6 +382,7 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     np.testing.assert_allclose(float(obs_plus["N_pi"]), float(obs_minus["S_pi"]), rtol=2e-2, atol=2e-2)
 
 
+@pytest.mark.slow
 def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
     """Verify exact energy conservation (< 1e-9), pole-free λ=0 crossing, and driven Fock ED match."""
     # 1. Undriven quench on 4-site (2×2) starting right at λ_q = 0 (u_q = v_q = 0 -> pole-free test!)

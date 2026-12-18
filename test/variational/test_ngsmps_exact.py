@@ -34,6 +34,7 @@ from gaussianx.tn import (
     solve_ngsmps_ground,
 )
 from gaussianx.transformations.displacement import WeylLangFirsov
+import pytest
 
 
 def test_sites_algebra_and_givens_circuit_pure_jax():
@@ -102,6 +103,7 @@ def test_sites_algebra_and_givens_circuit_pure_jax():
     assert "quimb" not in sys.modules
 
 
+@pytest.mark.slow
 def test_ngsmps_pullback_v_inst_v_ret_and_natural_gradient_vs_lbfgs():
     """Verify V_inst + V_ret decomposition, Eq. (9) squeezing, and natural-gradient vs L-BFGS on ExactMatterBackend."""
     with jax.enable_x64():
@@ -239,6 +241,7 @@ def test_ngsmps_pullback_v_inst_v_ret_and_natural_gradient_vs_lbfgs():
     assert "quimb" not in sys.modules
 
 
+@pytest.mark.slow
 def test_dressed_cooper_pair_correlations_matches_fock_exact():
     """Exact Franck-Condon dressed s, bond, s*, d_x2y2, and d_plaquette 4-point correlators match fock.ProductSpace to < 1e-11."""
     with jax.enable_x64():

@@ -105,6 +105,7 @@ def _llp_ring(k, g, omega, t0, n=3, cutoff=10):
     return half + half.conj().T + np.diag(omega * np.sum(states, axis=1))
 
 
+@pytest.mark.slow
 def test_strong_coupling_orders():
     # Exact three-site ring: the t₀² coefficient is the virtual-hop sum. The
     # Gaussian LLP minimum keeps the Lang–Firsov band but not that term.

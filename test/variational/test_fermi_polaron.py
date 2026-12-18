@@ -14,6 +14,7 @@ from gaussianx.gaussian import wick
 from gaussianx.models import fermi_polaron as fp
 from gaussianx.observable import tangent
 from gaussianx.vqs import FermionGaussian
+import pytest
 
 
 def _random_complex_orbitals(rng: np.random.Generator, n_modes: int, n_occ: int) -> jax.Array:
@@ -42,6 +43,7 @@ def test_no_forbidden_top_level_imports():
     assert proc.returncode == 0
 
 
+@pytest.mark.slow
 def test_1d_wick_energy_grad_eoms_and_rpa():
     """Verify 1D LLP energy (vs general Wick), jax.grad == HF, FermionGaussian EOMs, and RPA."""
     rng = np.random.default_rng(2008)
@@ -125,6 +127,7 @@ def test_1d_wick_energy_grad_eoms_and_rpa():
     assert max(diffs) < 1e-12
 
 
+@pytest.mark.slow
 def test_1d_ramsey_unitarity_energy_and_observables():
     """Verify 1D Ramsey evolution (vs driver.RealTime), unitarity/energy, n_k sum rules, & McGuire BA."""
     H = fp.FermiPolaron1D.ring(N=7, gamma=5.0, M=1.0, lam_mult=3.0, Q=math.pi / 2.0)
@@ -171,6 +174,7 @@ def test_1d_ramsey_unitarity_energy_and_observables():
     assert_allclose(fp.mcguire_1d_dispersion(1.0, 1e4), 0.0, atol=1e-3)
 
 
+@pytest.mark.slow
 def test_2d_radial_energy_gradient_bound_state_and_ramsey():
     """Check the radial energy gradient, exact bound state and unitary Ramsey dynamics."""
     rng = np.random.default_rng(2209)
@@ -226,6 +230,7 @@ def test_2d_radial_energy_gradient_bound_state_and_ramsey():
     assert res.energy_drift < 1e-10
 
 
+@pytest.mark.slow
 def test_2d_cartesian_energy_grad_and_rotational_symmetry():
     """Verify 2D Cartesian energy (FermionGaussian vs orbitals), jax.grad == HF, & rotational invariance."""
     rng = np.random.default_rng(10998)

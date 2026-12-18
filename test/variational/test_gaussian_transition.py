@@ -15,6 +15,7 @@ from gaussianx import fock
 from gaussianx.gaussian import overlap, transition
 from gaussianx.operator import Harmonic, OperatorWord, QuadraticFermion, fermion_quadratic_word
 from gaussianx.vqs import BosonGaussian, BosonKet, HFBKet, SlaterKet
+import pytest
 
 
 def _boson_cov(X, K):
@@ -44,6 +45,7 @@ def _fd_jacobian(vmap_fn, x: np.ndarray, *extra_args, eps: float = 1e-6) -> np.n
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_boson_transition_moments_and_operators_vs_fock_ed():
     """Verify boson moments, quadratic & quartic operators, coherent fast path, and jax.grad vs Fock ED."""
     n_max = 18
@@ -181,6 +183,7 @@ def _build_slater_operators(N: int, seed: int):
     return sp_f, h, V, V4, H1, H2d, H2g
 
 
+@pytest.mark.slow
 def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
     """Verify non-orthogonal, identical (a==b), rank-1 (1p-1h), and rank-2 (2p-2h) Slater transitions & grads vs Fock ED."""
     N, K = 4, 2
@@ -250,6 +253,7 @@ def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
         assert_allclose(gi, fd_i, atol=1e-8, err_msg=f"{label} grad Im")
 
 
+@pytest.mark.slow
 def test_slater_k3_rank1_and_rank2_w3_gradient():
     """Verify leave-three-out (w3) derivative terms for K = 3 Slater rank-1 and rank-2 zero overlaps."""
     N, K = 5, 3
@@ -318,6 +322,7 @@ def test_slater_hubbard_interaction_double_zero_overlap():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_hfb_paired_general_and_singular_vs_fock_ed():
     """Verify paired HFB overlaps, 1-body BdG, 2-body density (normal + 2-QP + 4-QP singular) & grad vs Fock ED."""
     N = 4
@@ -440,6 +445,7 @@ def test_hfb_paired_general_and_singular_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_mixed_singular_nonsingular_batch_jit_vmap_and_grad():
     """Verify jit+vmap+grad over batched (M, ...) branches mixing singular and non-singular pairs."""
     N, K = 4, 2
@@ -516,6 +522,7 @@ def test_mixed_singular_nonsingular_batch_jit_vmap_and_grad():
     )
 
 
+@pytest.mark.slow
 def test_float32_complex64_support():
     """Verify every core transition kernel runs cleanly in float32/complex64 under jit and grad."""
     with jax.enable_x64(False):
@@ -563,6 +570,7 @@ def test_float32_complex64_support():
         assert val_h.dtype == jnp.float32 and bool(jnp.all(jnp.isfinite(grad_h)))
 
 
+@pytest.mark.slow
 def test_batched_slater_fermix_fastpath_and_det_singular_ad():
     """Verify batched Slater fermix LU fast path + value_and_grad and det_and_adjugate/det_smooth singular 2nd/3rd AD."""
     from gaussianx.gaussian import pfaffian

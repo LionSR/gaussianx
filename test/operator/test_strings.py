@@ -69,6 +69,7 @@ def _spin_tables(expect):
     return hop, pair, parity
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("temperature", [0.0, 2.5])
 def test_endpoints_orientation_and_order(temperature):
     # Complex paired Gaussian, pure or mixed. The reference uses only tensor
@@ -109,6 +110,7 @@ def _rotated(angle):
     return fermions.nambu_covariance(O @ Gamma_m @ O.T)
 
 
+@pytest.mark.slow
 def test_zero_parity_with_finite_insertion():
     def n1(angle):
         return _rotated(angle)[N + 1, N + 1].real
@@ -175,6 +177,7 @@ def _bordered_determinants(C):
     return result
 
 
+@pytest.mark.slow
 def test_number_conserving_limit():
     rng = np.random.default_rng(42)
     Q = np.linalg.qr(rng.normal(size=(7, 7)))[0]
@@ -194,6 +197,7 @@ def test_number_conserving_limit():
     assert_allclose(strings.hopping(slater)[0, 2], 0.25, atol=1e-15)
 
 
+@pytest.mark.slow
 def test_pairing_fixed_number_fast_path():
     """Verify strings.pairing(..., fixed_number=True) fast path is exact on normal & paired states under JIT."""
     rng = np.random.default_rng(202607)

@@ -10,6 +10,7 @@ from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.operator import QuadraticFermion, SU2Gauge1D, Schwinger1D
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
 from gaussianx.vqs import FermionGaussian, SlaterKet
+import pytest
 
 
 @jax.jit
@@ -110,6 +111,7 @@ def _ed_slater_state(H_sp: np.ndarray, n_occ: int, sp: fock.FermionFock):
     return psi, rho, st
 
 
+@pytest.mark.slow
 def test_su2_two_charge_energy_observables_and_grad_vs_ed():
     """Verify SU2Gauge1D (vacuum + all 4 H_2 sectors, paired & normal) against dense ED at N=2, 3."""
     eps, mass, g_val = 1.0, 0.7, 1.15
@@ -259,6 +261,7 @@ def test_su2_two_charge_energy_observables_and_grad_vs_ed():
             np.testing.assert_allclose(ad_nm, fd_nm, rtol=1e-7, atol=1e-7)
 
 
+@pytest.mark.slow
 def test_su2_iN_sign_n2_n4_and_singular_broken_string_seed():
     """Verify exact i^N sign at N=2 (i^2=-1) and N=4 (i^4=+1), plus exact singular broken-string seed."""
     # 1. On bare strong-coupling Dirac sea with N sites (N_tot = N):
