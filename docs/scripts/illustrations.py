@@ -303,6 +303,31 @@ def systems() -> Iterator[Illustration]:
         "2110.03227",
         note="The two frequencies label the coupling between a spin and the ions’ motion. The initial polarization is +1. A negative value means the spin favors the opposite direction.",
     )
+    source = "dicke_ising/data/fig2_dicke.npz"
+    with np.load(BENCH / source, allow_pickle=False) as data:
+        sizes = data["sizes"].tolist()
+        photons = np.vstack(
+            [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
+        )
+    yield Illustration(
+        "dicke",
+        "Dicke model",
+        "Can an undriven cavity hold light?",
+        "At g = 0.8, the ground state of 100 spins holds about 54 photons.",
+        "One mode · resonant spins",
+        source,
+        Plot(
+            photons,
+            "Coupling g (cavity frequency units)",
+            "Mean photons per spin",
+            (0.2, 0.4, 0.6, 0.8),
+            (0, 0.2, 0.4, 0.6),
+            ("100 spins", "10 spins"),
+        ),
+        (("Cavity mode", 45, 22), ("Spin", 110, 53)),
+        "2607.17934",
+        note="All spins couple to one light mode. With more spins the rise near g = 0.5 sharpens. The curves count photons inside the cavity in the lowest-energy state, with no direct interaction between spins.",
+    )
     source = "ngsmps/data_2607/table2_teff.csv"
     yield Illustration(
         "cylinder",
