@@ -2,9 +2,8 @@ title: Electrons and dipoles in a cavity at any coupling
 id: cavity-qed-at-arbitrary-light-matter-coupling-strengths-arxiv201003583
 illustration: polariton
 label: Electron–polariton bands
+order: 55
 subtitle: One electron, one mode
-scope: Inferred depth
-
 scope_note: |-
   The captions of Figs. 1 and 2 state a lattice depth $v=5$. The plotted energies follow $v=5/16$, which the calculation uses. In Fig. 3 the frame-transformed curves use photon cutoff 40 below $g=4$ and the published 100 above.
 
@@ -13,10 +12,10 @@ intro: |-
 
 papers:
   - arxiv: 2010.03583v3
-    status: Unconfirmed
+    tags: [unconfirmed]
     authors: Ashida, İmamoğlu & Demler (2021)
     comparison: Figs. 1–3, S1 and S2
-    coverage: Electron–polariton bands, tight-binding models and double-well spectra. **Inferred depth**{.scope} Figs. 1 and 2 follow $v=5/16$ and the captions state $v=5$.
+    coverage: Electron–polariton bands, tight-binding models and double-well spectra. Figs. 1 and 2 follow $v=5/16$ and the captions state $v=5$.
     references:
       eq2: page=2
       eq3: page=2
@@ -58,41 +57,12 @@ method: |-
 modules: |-
   `gaussianx.models.cavity_qed`, `gaussianx.vqs.BosonGaussian` · **Benchmark script:** [reproduce_2010_03583.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_qed/reproduce_2010_03583.py)
 compute: Eight Cascade Lake cores of the TQO cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. S2 data come from a repeat of that stage on one V100 GPU, `144 s`. Plotting takes `7 s`.
-content:
-  - scope: Inferred depth
-    text: |-
-      The captions of Figs. 1 and 2 state a lattice depth $v=5$. The plotted energies follow $v=5/16$, which the calculation uses. In Fig. 3 the frame-transformed curves use photon cutoff 40 below $g=4$ and the published 100 above.
-
-  - guide: Figure guide
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Fig. 1
-        - |-
-          Length $\xi_g$ and the spectrum of an electron in a cosine lattice against $g/\omega_c$
-        - Compared at the inferred depth $v=5/16$
-      - - Fig. 2(a–e)
-        - Bands at four couplings and the tight-binding models of both frames
-        - Compared at $v=5/16$ and at the stated $v=5$
-      - - Fig. 3(a, b)
-        - Deep and shallow double-well spectra in the AD and PZW frames
-        - AD cutoff 40 below $g=4$, checked against 100 at six couplings
-      - - Fig. S1
-        - |-
-          $\xi_g$ for linear and circular polarization
-        - Closed form
-      - - Fig. S2
-        - Convergence with the photon cutoff in both frames
-        - Compared at the published settings
-
+notes:
   - note: Lattice depth in Figs. 1 and 2
-    severity: 4
-    confidence: 4
+    tags: [s4, c4, inferred, parameters]
+    refs: [fig1, fig2]
     question:
       id: ashida-lattice-depth
-      refs: [fig1, fig2]
       needs: source
       target: {lattice_depth: original, lattice_constant: original, units: original}
       observables: [lowest band edges, level spacing at g = 100]
@@ -103,22 +73,56 @@ content:
     next_check: Ask the authors for the depth and units used in Figs. 1 and 2, or find them in the published code.
 
   - note: Sign of the Coulomb-gauge tight-binding shift in Eq. (S27)
-    severity: 1
-    confidence: 5
+    tags: [s1, c5, formula]
+    refs: [eqs27, fig2]
     body: |-
       [Eq. (S25)][eqs25] defines an imaginary $\tilde\lambda_g$. Diagonalizing [Eq. (S26)][eqs26] at fixed $k$ gives a displaced oscillator with energy shift $-4\lvert\tilde\lambda_g\rvert^2\sin^2(kd)/\hbar\Omega$. [Eq. (S27)][eqs27] prints $-4\tilde\lambda_g^2\sin^2(kd)/\Omega$, which is positive for imaginary $\tilde\lambda_g$. The red curves of [Fig. 2(e)][fig2] bend downward, in agreement with the modulus.
 
   - note: The AD frame needs a wide matter basis near g = 1
+    tags: [convergence]
+    refs: [fig3]
     body: |-
       In the AD frame the coordinate is displaced by $\xi_g\hat\pi$. For the deep well, $\xi_g$ reaches 0.44 at $g=1$ while the minima sit at $\pm0.73$. Representing the low-energy states then takes about 160 matter eigenstates and a box of half-width 4. With 28 states in a box of half-width 2.2, the first excitation energy at $g=0.68$ is 0.6412. The converged value is 0.6259, and the PZW and Coulomb frames reproduce it with 32 states. Above $g\approx4$, 48 states suffice. The photon cutoff stays small throughout, as the paper states.
 
       `test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown` checks this case. An earlier version of this page used the narrow basis in Fig. 3(a).
 
   - note: Independent checks
+    tags: [method]
     body: |-
       `test/variational/test_cavity_qed.py` compares the AD frame with the Coulomb gauge for the lattice (`1e-10`) and with the PZW and Coulomb frames for both wells. A harmonic dipole coupled to the mode has two normal modes in closed form. All three frames reproduce its levels and zero-point energies to `1e-8`. The squeezed-vacuum energy is checked to be the minimum over the squeezing and an upper bound on the exact band.
 
       Each benchmark stage repeats part of its grid at larger cutoffs and stores the largest change in [`data/convergence_*.csv`](https://github.com/LionSR/gaussianx/tree/main/benchmarks/cavity_qed/data).
+
+content:
+  - ledger:
+      guide: Figure guide
+      rows:
+        - item: Fig. 1
+          description: Length $\xi_g$ and the spectrum of an electron in a cosine lattice against $g/\omega_c$
+          refs: [fig1]
+          tags: [compared, parameters]
+          detail: Lattice depth 5/16. The caption states 5.
+        - item: Fig. 2(a–e)
+          description: Bands at four couplings and the tight-binding models of both frames
+          refs: [fig2]
+          tags: [compared, parameters]
+          detail: Lattice depth 5/16, and the stated depth 5 as a second figure.
+        - item: Fig. 3(a, b)
+          description: Deep and shallow double-well spectra in the AD and PZW frames
+          refs: [fig3]
+          tags: [partial, basis]
+          detail: AD-frame photon cutoff 40 below $g=4$, repeated at 100 at six couplings per well.
+        - item: Fig. S1
+          description: Length $\xi_g$ for linear and circular polarization
+          refs: [figs1]
+          tags: [compared]
+          detail: Closed form.
+        - item: Fig. S2
+          description: Convergence with the photon cutoff in both frames
+          refs: [figs2]
+          tags: [compared]
+          detail: Published cutoffs and couplings.
+
   - divider: true
 
   - section: Fig. 1 · Displacement length and spectrum against coupling
@@ -135,14 +139,12 @@ content:
           (Top) Effective parameter $\xi_g$ characterizing interaction strength in the asymptotically decoupled frame against the bare light-matter coupling $g$. (Bottom) Exact spectrum obtained by diagonalizing Eq. (4), or equivalently (5), for an electron in periodic potential. In the extremely strong coupling (ESC) regime, it exhibits equally spaced flat bands narrowing as $\propto 1/g$, corresponding to localized electrons with the large renormalized mass (inset). Numerical values are shown in the unit $\omega_c = \hbar = m = 1$ throughout this Letter. The potential depth and lattice constant are $v = 5$ and $d = 4$, respectively.
       calculation:
         label: Inferred depth 5/16
-        scope: The caption states a depth of 5
         image: ashida_2021_cavity_qed/repro_fig1_periodic_spectrum.webp
         alt: gaussianx 2010.03583 Fig. 1
       result: |-
         The top panel is the closed form of [Eq. (3)][eq3], with maximum $3^{-3/4}=0.4387$ at $g=1$. In the bottom panel the lowest band runs from 0.2740 to 0.4553 at $g=0.01$, where the published curves start near 0.27 and 0.45. At $g=100$ the levels are flat to $10^{-13}$ and spaced by 0.0062, and the lowest one is $0.445/g$. The fan of levels bends near $E=0.6$ in both figures, at the top of the lattice potential $2v=0.625$.
 
         Each curve shows the 25 lowest levels at one of six momenta. The number 25 is counted from the published fan. Levels below 4.8 change by less than $10^{-12}$ when both cutoffs grow by 30%. The squeezed-vacuum energy lies above the exact lowest level by $6\times10^{-8}$ to $6.4\times10^{-3}$, with the largest gap at $g=1$. The comparison with the paper is by eye.
-      limits: true
   - divider: true
 
   - section: Fig. 2 · Bands and tight-binding models
@@ -159,14 +161,12 @@ content:
           (a-d) Exact electron-polariton bands obtained by diagonalizing Eq. (5). Gray dashed curves indicate dispersions at $g = 0$. (e) Comparisons between the exact results and the tight-binding models at $g = 0.1, 1, 2, 10$ from top to bottom. Black dashed (red dotted) curves indicate the tight-binding results in the asymptotically decoupled frame (Coulomb gauge). We set $v = 5$ and $d = 4$ in (a-e).
       calculation:
         label: Inferred depth 5/16
-        scope: The caption states a depth of 5
         image: ashida_2021_cavity_qed/repro_fig2_bands_and_tb.webp
         alt: gaussianx 2010.03583 Fig. 2 at depth 5/16
       result: |-
         At depth $5/16$ the calculation gives the bands of panels (a–d), including the 16 levels below 0.1 at $g=100$. In panel (e) the exact lowest band runs from 0.2736 to 0.4507 at $g=0.1$. Its width falls to 0.0289 at $g=1$, $8.8\times10^{-4}$ at $g=2$ and below $10^{-12}$ at $g=10$.
 
         The AD-frame tight-binding model of [Eq. (9)][eq9] stays within $1.5\times10^{-2}$, $8.5\times10^{-3}$, $3.3\times10^{-3}$ and $5.8\times10^{-5}$ of these four bands. The Coulomb-gauge model of [Eq. (S27)][eqs27] is within $1.3\times10^{-2}$ at $g=0.1$ and off by 0.17, 0.27 and 0.40 at the larger couplings, where its curves stay near the $g=0$ band as in the published panel. Bands change by less than $10^{-12}$ at larger cutoffs. The comparison with the paper is by eye.
-      limits: true
 
   - section: Fig. 2 at the stated depth
     level: 3
@@ -195,14 +195,12 @@ content:
           Low-energy spectra for (a) deep and (b) shallow double-well potentials with photon-number cutoff $n_c = 100$. Blue solid curves (red dotted curves) show the results in the AD frame (PZW frame). We choose the parameters (a) $\lambda = 50$, $\mu = 95$ and (b) $\lambda = 3$, $\mu = 3.85$ such that the transition frequency of the two lowest matter levels is resonant with $\omega_c$ in each case.
       calculation:
         label: AD frame with photon cutoff 40 below g = 4 and 100 above · PZW frame with cutoff 100
-        scope: AD cutoff 40 vs 100 below g = 4
         image: ashida_2021_cavity_qed/repro_fig3_double_well.webp
         alt: gaussianx 2010.03583 Fig. 3
       result: |-
         The two frames give the same six excitation energies up to $g=7.5$ in the deep well (largest difference $5\times10^{-6}$) and up to $g=5.6$ in the shallow well ($2\times10^{-8}$). At stronger coupling the PZW frame at cutoff 100 departs from the AD frame, by up to 1.0 near $g=18$ in the deep well and by 0.24 at $g=100$ in the shallow well. The published panels show the same departure. The comparison with the paper is by eye.
 
         The AD frame was repeated at cutoff 100 at six couplings between 0.1 and 3 in each well. It differs from cutoff 40 by at most $3.3\times10^{-7}$ and from the PZW frame by at most $3.2\times10^{-6}$. Above $g=4$ the AD levels change by at most $5.1\times10^{-6}$ when the matter basis grows from 48 to 72 states. The other AD points below $g=4$ were not run at cutoff 100.
-      limits: true
   - divider: true
 
   - section: Fig. S1 · Polarization dependence of the displacement length
@@ -243,4 +241,22 @@ content:
         Seven excitation energies of the shallow well are shown against the photon cutoff. The AD frame is within $10^{-3}$ of its cutoff-100 values from cutoff 6 at $g=2$, 4 at $g=5$ and 2 at $g=10$ and 50. The PZW frame reaches the same values to $10^{-3}$ at cutoff 24 for $g=2$ and 64 for $g=5$. At cutoff 100 it is still off by 0.098 at $g=10$ and 0.27 at $g=50$.
 
         The converged levels at $g=2$ are 0.196, 0.561, 0.954, 1.389, 1.851, 2.336 and 2.839, and both frames agree on them to $10^{-12}$. The unconverged PZW values at cutoff 100 are 0.178, 0.311, 0.333 and 0.416 at $g=10$, and 0.0098, 0.041, 0.083 and 0.137 at $g=50$, where the published markers end. The comparison with the paper is by eye.
-      limits: true
+
+comparison:
+  order: 175
+  heading: >-
+    Ashida, İmamoğlu & Demler, [cavity QED at arbitrary light–matter
+    coupling](https://arxiv.org/abs/2010.03583)
+  rows:
+    - target: "1–3, S1, S2"
+      calculation: >-
+        [Electron–polariton bands, tight-binding models and double-well spectra in the AD, PZW and
+        Coulomb frames](cavity_qed/README.md)
+        ([reproduce_2010_03583.py](cavity_qed/reproduce_2010_03583.py)) via `models.cavity_qed`
+      limits: >-
+        **◐ Figs. 1 and 2 use the inferred lattice depth $v=5/16$.** The captions state $v=5$, which
+        puts the lowest band near 1.67 where [Fig. 2(e)][polariton.fig2] shows 0.27. The [stated
+        depth](cavity_qed/repro_fig2_stated_depth.pdf) is kept. In [Fig. 3][polariton.fig3] the AD
+        frame uses photon cutoff 40 below $g=4$ and agrees with the PZW frame at cutoff 100 to
+        $3\times10^{-6}$ at six couplings per well. [Eq. (S27)][polariton.eqs27] needs
+        $\lvert\tilde\lambda_g\rvert^2$.

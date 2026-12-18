@@ -1,14 +1,20 @@
-{% from "notes.md.j2" import badge -%}
+{% from "tags.md.j2" import tag, tags with context -%}
 # {{ title }}
 
 {{ intro }}
+
+## {{ philosophy.title }}
+
+{% for principle in philosophy.principles %}
+- **{{ principle.title }}.** {{ principle.body }}
+{% endfor %}
 
 ## What to report
 
 The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml) asks for one claim. Starting from a task fills in its ID, paper revision and panel.
 
-{% for need in report.needs.values() %}
-- **{{ need.label }}.** {{ need.evidence }}
+{% for key, need in report.needs.items() %}
+- {{ tag(key) }} {{ need.evidence }}
 {% endfor %}
 
 {% for label, hint in report.fields.items() if label not in ("Claim", "Evidence") %}
@@ -33,23 +39,44 @@ The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reprod
 | Outcome | Evidence |
 |---|---|
 {% for key, rule in report.outcomes.items() %}
-| {{ key|title }} | {{ rule }} |
+| {{ tag(key) }} | {{ rule }} |
 {% endfor %}
 
 ## Scoring criteria
 
 {{ scoring }}
 
-| Severity | Confidence |
-|---|---|
-{% for row in levels %}
-| {{ badge("s" ~ loop.index) }} {{ row.severity }} | {{ badge("c" ~ loop.index) }} {{ row.confidence }} |
+| {% for group in scales %}{{ registry[group].title }} |{% if not loop.last %} {% endif %}{% endfor %}{{ "\n" -}}
+|{% for group in scales %}---|{% endfor %}{{ "\n" -}}
+{% for row in score_rows %}
+| {% for key in row %}{{ tag(key) }} {{ vocabulary()[key].meaning }} |{% if not loop.last %} {% endif %}{% endfor %}{{ "\n" -}}
 {% endfor %}
 
-{{ examples }}
+{% for example in examples %}
+- {{ tags(scored[example.link]) }} [{{ example.label }}]({{ example.link }})
+{% endfor %}
 
-[Browse all reproduction notes](index.md#reproduction-notes) · [Reproduction queue](queue.md)
+[Browse reproduction notes](index.md#reproduction-notes) · [Reproduction queue](queue.md) · [Filter results](explore.md)
 
+## Benchmark tags
+
+{% for key in legend %}
+<details markdown="1">
+<summary>{{ registry[key].title|e }}</summary>
+
+{% if registry[key].intro is defined %}
+{{ registry[key].intro }}
+
+{% endif %}
+| Tag | Meaning |
+|---|---|
+{% for code, item in registry[key].tags.items() %}
+| {{ tag(code) }} | {{ item.meaning }} |
+{% endfor %}
+
+</details>
+
+{% endfor %}
 <details markdown="1">
 <summary>Run the examples</summary>
 

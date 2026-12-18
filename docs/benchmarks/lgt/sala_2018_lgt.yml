@@ -2,6 +2,8 @@ title: String breaking in U(1) and SU(2) gauge theories
 id: 11d-mathrmu1-and-mathrmsu2-lattice-gauge-theories-arxiv180505190-181104899
 illustration: gauge
 label: Lattice gauge fields
+order: 220
+nav_title: U(1) and SU(2) chains
 subtitle: String breaking
 
 intro: |-
@@ -9,7 +11,7 @@ intro: |-
 
 papers:
   - arxiv: 1805.05190v2
-    status: Partial
+    tags: [partial]
     anchor: figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking
     authors: Sala et al. (2018 PRD)
     comparison: Figs. 1–6, Table I
@@ -23,7 +25,7 @@ papers:
       1805-fig6: S5.F6
       1805-tablei: S5.T1
   - arxiv: 1811.04899v1
-    status: Partial
+    tags: [partial]
     anchor: arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics
     authors: Sala et al. (2018 PoS)
     comparison: Figs. 1–2
@@ -47,81 +49,100 @@ modules: |-
 compute: |-
   Single CPU workstation (float64) · ~34 min end-to-end: ~14 min $\mathrm{U}(1)$ Schwinger (static up to $N = 640$; 9 $N = 100$ quenches in 356.1 s), 497.7 s (~8.3 min) $\mathrm{SU}(2)$ static (3.5 s Table I at $N = 40$), and 691.0 s (~11.5 min) $\mathrm{SU}(2)$ Fig. 6 dynamics ($N = 100, t \in [0, 30]$; ~2.9 ms/gradient).
 
+notes:
+  - note: Use unit gauge coupling for Fig. 1(c–d) of arXiv:1811.04899
+    tags: [s3, c3, inferred, parameters]
+    refs: [1811-fig1]
+    body: |-
+      The printed caption of arXiv:1811.04899 [Fig. 1(c)][1811-fig1] states $g = 0.1$. The text also writes $g = g_0^2 a$ instead of $g^2 = g_0^2 a$. Panels (c) and (d) agree with Fig. 3(b,e) of arXiv:1805.05190 at $m=0.1$, $g=1$. Our comparison uses those values.
+
+  - note: Compare the two masses at the transition in Fig. 2(a) of arXiv:1811.04899
+    tags: [s5, c4, inferred, parameters]
+    refs: [1811-fig2]
+    body: |-
+      At the caption setting $m=0.5$, $g=1$, the plateau is $V_q/\varepsilon=1.863$ and the crossover is smooth over $L/a=4$–$7$. Keeping $g=1$ and using $m=1$ from Fig. 4(a,j) of arXiv:1805.05190 gives a plateau near $2.76$ and sharp breaking at $L/a=8$. It also recovers the jump in the inset $C_2(L)$ and the alternating signs of $s_1$.
+
 content:
   - section: Coverage Ledger
 
   - section: arXiv:1805.05190 (Phys. Rev. D 98, 034505) — 6/6 numerical figures, 1/1 table
     level: 3
 
-  - table:
+  - ledger:
       columns:
-        - Published item
-        - Type
-        - Status
-        - Benchmark section
+        item: Published item
+        type: Type
+        status: Status
+        section: Benchmark section
       rows:
-        - - Table I
-          - Numerical ($\mathrm{SU}(2)$ vacuum energies)
-          - Reproduced (6/6 rows)
-          - |-
-            [Table I](#table-i-mathrmsu2-interacting-vacuum-energies-n-40-varepsilon-1)
-        - - Fig. 1(a–c)
-          - Numerical ($\mathrm{U}(1)$ static potential & partial breaking)
-          - Compared
-          - |-
-            [Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking)
-        - - Fig. 2(a–c)
-          - Numerical ($\mathrm{U}(1)$ static-string dynamics)
-          - Compared
-          - |-
-            [Figure 2](#figure-2-mathrmu1-real-time-evolution-of-a-static-electric-flux-string)
-        - - Fig. 3(a–f)
-          - Numerical ($\mathrm{U}(1)$ free-string dynamics)
-          - Compared
-          - |-
-            [Figure 3](#figure-3-mathrmu1-real-time-evolution-of-a-free-electric-flux-string)
-        - - Fig. 4(a–l)
-          - Numerical ($\mathrm{SU}(2)$ static potential, flux, $C_2$)
-          - Compared
-          - |-
-            [Figure 4](#figure-4-mathrmsu2-static-potential-color-flux-and-charge-correlations)
-        - - Fig. 5(a, b)
-          - Numerical ($\mathrm{SU}(2)$ static–dynamical correlations)
-          - Compared
-          - |-
-            [Figure 5](#figure-5-mathrmsu2-staticdynamical-screening-correlations)
-        - - Fig. 6(a–f)
-          - Numerical ($\mathrm{SU}(2)$ real-time string breaking)
-          - Compared
-          - |-
-            [Figure 6](#figure-6-mathrmsu2-real-time-color-flux-string-breaking)
+        - refs: [1805-tablei]
+          type: Numerical ($\mathrm{SU}(2)$ vacuum energies)
+          section: "[Table I](#table-i-mathrmsu2-interacting-vacuum-energies-n-40-varepsilon-1)"
+          tags: [matched]
+          detail: 6/6 rows
+        - item: Fig. 1(a–c)
+          type: Numerical ($\mathrm{U}(1)$ static potential & partial breaking)
+          section: "[Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking)"
+          refs: [1805-fig1]
+          tags: [compared]
+        - item: Fig. 2(a–c)
+          type: Numerical ($\mathrm{U}(1)$ static-string dynamics)
+          section: "[Figure 2](#figure-2-mathrmu1-real-time-evolution-of-a-static-electric-flux-string)"
+          refs: [1805-fig2]
+          tags: [compared]
+        - item: Fig. 3(a–f)
+          type: Numerical ($\mathrm{U}(1)$ free-string dynamics)
+          section: "[Figure 3](#figure-3-mathrmu1-real-time-evolution-of-a-free-electric-flux-string)"
+          refs: [1805-fig3]
+          tags: [compared]
+        - item: Fig. 4(a–l)
+          type: Numerical ($\mathrm{SU}(2)$ static potential, flux, $C_2$)
+          section: "[Figure 4](#figure-4-mathrmsu2-static-potential-color-flux-and-charge-correlations)"
+          refs: [1805-fig4]
+          tags: [compared]
+        - item: Fig. 5(a, b)
+          type: Numerical ($\mathrm{SU}(2)$ static–dynamical correlations)
+          section: "[Figure 5](#figure-5-mathrmsu2-staticdynamical-screening-correlations)"
+          refs: [1805-fig5]
+          tags: [compared]
+        - item: Fig. 6(a–f)
+          type: Numerical ($\mathrm{SU}(2)$ real-time string breaking)
+          section: "[Figure 6](#figure-6-mathrmsu2-real-time-color-flux-string-breaking)"
+          refs: [1805-fig6]
+          tags: [compared]
 
   - section: arXiv:1811.04899 (PoS LATTICE2018) — 2/2 numerical figures, 0 tables
     level: 3
 
-  - table:
+  - ledger:
       columns:
-        - Published item
-        - Type
-        - Status
-        - Benchmark section
+        item: Published item
+        type: Type
+        status: Status
+        section: Benchmark section
       rows:
-        - - Fig. 1(a–d)
-          - Numerical ($\mathrm{U}(1)$ static potential & free-string dynamics)
-          - Compared
-          - |-
+        - item: Fig. 1(a–d)
+          type: Numerical ($\mathrm{U}(1)$ static potential & free-string dynamics)
+          section: |-
             [arXiv:1811.04899 Figure 1](#arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics)
-        - - Fig. 2(a, c, d)
-          - Numerical ($\mathrm{SU}(2)$ static potential & real-time breaking)
-          - Compared
-          - |-
+          refs: [1811-fig1]
+          tags: [compared]
+          detail: Gauge coupling in (c–d)
+        - item: Fig. 2(a, c, d)
+          type: Numerical ($\mathrm{SU}(2)$ static potential & real-time breaking)
+          section: |-
             [arXiv:1811.04899 Figure 2](#arxiv181104899-figure-2-mathrmsu2-static-potential-and-real-time-string-breaking)
+          refs: [1811-fig2]
+          tags: [compared]
+          detail: Mass in (a)
 
   - section: Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
+
   - text: |-
       All six $(m, g)$ vacuum rows of [Table I][1805-tablei] in [arXiv:1805.05190](https://arxiv.org/abs/1805.05190) match the published four-digit Gaussian energies. `gaussianx` converges $4\times 10^{-5}$ to $1.5\times 10^{-4}$ lower (residual $\le 1.8\times 10^{-6}$). Starting from general paired Gaussian states confirms that pairing amplitudes decay to $|F| < 10^{-9}$ in every row.
 
   - table:
+      refs: [1805-tablei]
       columns:
         - Mass $m$
         - Coupling $g$
@@ -198,7 +219,6 @@ content:
         alt: gaussianx Fig. 1
       result: |-
         We compute the static potential $V_Q(L)/g$ with fermionic Gaussian states. Panel (a) uses $N = 320$ ($x = 100$) and $N = 640$ ($x = 400$). Panel (b) uses $N = 220\text{–}300$ at $x = 100$ for $m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$. Panel (c) uses $N = 200$ at $x = 100$ for $Q/g \in \{1.75, 2.5, 3.25\}$. Panel (a) reproduces the zero-crossing dip at $Lg = 5.10$ ($x = 100$, plateau $\Delta = 0.0442$ vs printed $\approx 0.044$). For $x = 400$, it matches the dip at $Lg = 6.35$ (plateau $\Delta = 0.0196$ vs printed $\approx 0.022$). In panel (b), the plateaus match at $1.1649, 1.3968, 1.8450, 2.3181, 2.7902, 4.7014$ (printed $\approx 1.16, 1.40, 1.85, 2.32, 2.79, 4.70$). In panel (c), the endpoints match at $V(10.3)/g = 5.9039, 8.8365, 13.3970$. The curves have $1, 2, 3$ screening kinks and residual slopes $\frac{1}{2}(Q_{\mathrm{rem}}/g)^2$. We did not recompute the published MPS curves. The printed Fig. 1(c) caption of arXiv:1805.05190 misstates $x = 400$; Section III.A and arXiv:1811.04899 Fig. 1(b) confirm $x = 100$. The sublattice convention requires odd separations $L/a$, with $+Q$ on an even 1-based site and $-Q$ on an odd 1-based site.
-      limits: true
 
   - section: Figure 2 — $\mathrm{U}(1)$ Real-Time Evolution of a Static Electric-Flux String
 
@@ -215,7 +235,6 @@ content:
         alt: gaussianx Fig. 2
       result: |-
         We evolve the full system ($N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$) over $t\varepsilon \in [0, 30]$. Static external charges sit on sites $n_1 = 40$ and $n_2 = 59$ above the interacting vacuum. Panel (a) reproduces the stationary flux profile at $m = g = 0$. Panel (b) captures damped string/anti-string Schwinger oscillations at $m = 0.1, g = 1$. Panel (c) shows persistent confinement at $m = 3, g = 3.5$. Across all runs, energy drift stays within $\max|\Delta E| \le 3.3\times 10^{-4}$.
-      limits: true
 
   - section: Figure 3 — $\mathrm{U}(1)$ Real-Time Evolution of a Free Electric-Flux String
 
@@ -232,7 +251,6 @@ content:
         alt: gaussianx Fig. 3
       result: |-
         All six runs use full size $N = 100$, $\varepsilon = 1$, $L/a = 19$, $Q/g = 1$, and $t\varepsilon \in [0, 30]$. Exact rank-1 Slater projector updates build the dynamical free string $\phi_{40}^\dagger \phi_{59}|\mathrm{GS}\rangle$. The evolution reproduces light-cone propagation at $m = g = 0$ (a, d) and damped string-breaking Schwinger oscillations at $(0.1, 1)$ (b, e). It also reproduces persistent flux confinement at $(3, 3.5)$ (c, f). In Fig. 3(d), the peak electric flux reaches $\max_{n,t}|\langle L_n\rangle| = 1.3493$ at $t\varepsilon = 1.00$ (printed $1.35$ near $t \approx 1$). Energy drift stays below $\max|\Delta E| \le 3.3\times 10^{-4}$ across all six runs. Note that arXiv:1811.04899 Fig. 1(c) lists $g=0.1$ where we infer $g=1$, and prints $g = g_0^2 a$ instead of $g^2 = g_0^2 a$.
-      limits: true
 
   - section: Figure 4 — $\mathrm{SU}(2)$ Static Potential, Color Flux, and Charge Correlations
 
@@ -250,7 +268,6 @@ content:
         alt: gaussianx Fig. 4
       result: |-
         We compute all 12 equilibrium panels at $N = 40$, $\varepsilon = 1$, and $n_1 = 8$. The solver keeps the positive-semidefinite Gauss-law kernel and the diagonal static self-energy $\frac{3g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$. It evaluates $i^{\mathcal{N}} P_y$ exactly, verified to $< 10^{-12}$ against dense exact diagonalization at $N = 2, 3$. In column 1, the plateau reaches $V_{\mathrm{plat}} = 2.7609$ (printed $\approx 2.76$). String breaking is sharp at $L_c/a = 8$, with an exact even/odd parity flip $s_1 = -1 \to +1$. In column 2, $V_{\mathrm{plat}} = 1.8630$ (printed $\approx 1.86$). The crossover is smooth over $L/a = 4\text{–}7$, with $C_2 = -0.4446, -0.3422, -0.0228$ at $L/a = 5, 6, 7$. In column 3, $V_{\mathrm{plat}} = 2.4594$ (printed $\approx 2.46$) and the string breaks at $L_c/a = 4$. Flux peaks match in (d, g) ($0.80, 0.202$), in (e, h) (double-horn $0.625/0.555$ and $0.290$), and in (f, i) ($0.585$ and $0.164/0.080$). We did not recompute the published MPS reference points.
-      limits: true
 
   - section: Figure 5 — $\mathrm{SU}(2)$ Static–Dynamical Screening Correlations
 
@@ -267,7 +284,6 @@ content:
         alt: gaussianx Fig. 5
       result: |-
         We evaluate the correlation at $N = 40$, $m = 1$, $g = 1$, and $n_1 = 8$ for $\alpha \in \{x, y, z\}$. All three spin components agree within $\max|\Delta| \le 9.1\times 10^{-5}$. This verifies $\mathrm{SU}(2)$ isotropy of the parity-decoupled variational state. At $L/a = 5$, the correlation peaks at $-0.008257$ ($n = 8$; printed $\approx -8.3\times 10^{-3}$) and $+0.005205$ ($n = 13$). At $L/a = 23$, dynamical fermions form a localized screening meson with peak $-0.172108$ (printed $\approx -0.172$). Its total singlet sum is exact: $\sum_{n,\alpha} C_{\mathrm{dyn}}^\alpha(n_1, n) = -0.750000$.
-      limits: true
 
   - section: Figure 6 — $\mathrm{SU}(2)$ Real-Time Color-Flux String Breaking
 
@@ -284,7 +300,6 @@ content:
         alt: gaussianx Fig. 6
       result: |-
         We integrate the full system ($N = 100$, $\varepsilon = 1$) over $t\varepsilon \in [0, 30]$ using the reflection-symmetric positive-semidefinite kernel `neutral_sym`. This kernel keeps exact spatial reflection symmetry across the string. Meanwhile, the division-free LU+SVD parity path stays smooth across singular $\langle P_c \rangle = 0$ surfaces. String-breaking times (where $C_2(t)$ rises above $-0.1$) are $t_{\mathrm{SB}} = 5.30, 9.30, 2.90$ (printed $\approx 5, 9, 3$). Panel (d) also reproduces the revival dip to $C_2 = -0.130$ at $t\varepsilon = 11.0$ (printed $\approx -0.14$ at $t \approx 11$).
-      limits: true
 
   - section: arXiv:1811.04899 Figure 1 — $\mathrm{U}(1)$ Static Potential, Partial Breaking, and Flux Dynamics
 
@@ -302,13 +317,6 @@ content:
         alt: gaussianx 1811.04899 Fig. 1
       result: |-
         The script `benchmarks/lgt/reproduce_1811.py` reproduces this 4-panel layout. Panel (a) plots the massive $\mathrm{U}(1)$ static potential ($x = 100$, $m/g \in \{0.125, 0.25, 0.5, 0.75, 1, 2\}$). Panel (b) plots partial string breaking ($x = 100$, $m/g = 1$, $q/g \in \{1.75, 2.5, 3.25\}$). Panels (c) and (d) run $N = 100$ free-string dynamics ($L/a = 19$, $Q/g = 1$, $m = 0.1$, $g = 1$) on the interacting and bare strong-coupling vacua. Plateaus, screening kinks, Schwinger oscillation periods, and boundary-wave interference patterns match the published panels. We did not recompute the MPS reference crosses from Buyens et al.
-      limits: true
-      notes:
-        - note: Use unit gauge coupling for Fig. 1(c–d) of arXiv:1811.04899
-          severity: 3
-          confidence: 3
-          body: |-
-            The printed caption of arXiv:1811.04899 [Fig. 1(c)][1811-fig1] states $g = 0.1$. The text also writes $g = g_0^2 a$ instead of $g^2 = g_0^2 a$. **Inferred.** Panels (c) and (d) agree with Fig. 3(b,e) of arXiv:1805.05190 at $m=0.1$, $g=1$. Our comparison uses those values.
 
   - section: arXiv:1811.04899 Figure 2 — $\mathrm{SU}(2)$ Static Potential and Real-Time String Breaking
 
@@ -326,10 +334,23 @@ content:
         alt: gaussianx 1811.04899 Fig. 2
       result: |-
         `benchmarks/lgt/reproduce_1811.py` reproduces this layout. Panel (a) matches the $N = 40$ static potential ($V_{\mathrm{plat}} = 2.7609$, sharp breaking at $L_c/a = 8$). For $L/a \ge 8$, it reproduces the exact even/odd parity-sector alternation of $s_1 \in \{\pm 1\}$ using the variational ground-state sector signs. In the inset, $C_2(L)$ jumps from $-0.6722$ ($L/a = 7$) to $-0.00022$ ($L/a = 8$). Panels (c) and (d) reproduce color-flux string breaking at $N = 100$, $m = 0.75$, $g = 1.5$, and $L/a = 25$ ($t_{\mathrm{SB}} = 9.30$ vs. printed $\approx 9$). We did not recompute the MPS reference circles.
-      limits: true
-      notes:
-        - note: Compare the two masses at the transition in Fig. 2(a) of arXiv:1811.04899
-          severity: 5
-          confidence: 4
-          body: |-
-            At the caption setting $m=0.5$, $g=1$, the plateau is $V_q/\varepsilon=1.863$ and the crossover is smooth over $L/a=4$–$7$. **Inferred.** Keeping $g=1$ and using $m=1$ from Fig. 4(a,j) of arXiv:1805.05190 gives a plateau near $2.76$ and sharp breaking at $L/a=8$. It also recovers the jump in the inset $C_2(L)$ and the alternating signs of $s_1$.
+
+comparison:
+  order: 90
+  heading: >-
+    Sala et al., [1+1D U(1) and SU(2) lattice gauge theories](https://arxiv.org/abs/1805.05190)
+    ([Lattice 2018](https://arxiv.org/abs/1811.04899))
+  rows:
+    - target: "Table I and Figs. 1–6 (`1805.05190`)"
+      calculation: >-
+        [U(1) Schwinger & two-charge parity-decoupled SU(2) LGT](lgt/README.md) ([Fig.
+        1](lgt/fig1_u1_potential.pdf), [Figs. 2–3](lgt/fig2_3_u1_dynamics.pdf), [Fig.
+        4](lgt/fig4_su2_static.pdf), [Fig. 5](lgt/fig5_su2_correlations.pdf), [Fig.
+        6](lgt/fig6_su2_dynamics.pdf)) via `Schwinger1D`, `SU2Gauge1D`, and `models.lgt`
+      limits: >-
+        All 6 rows of Table I ($N=40$ SU(2) vacuum) match published Gaussian energies to 4–5 digits
+        (`-64.25595` vs `-64.2559` through `-36.11396` vs `-36.1139`). U(1) static potential runs up
+        to $N=640$ ($x=400$), Figs. 2–3 & Fig. 6 run at full $N=100, t\in[0,30]$ (Fig. 3d
+        $\max\lvert\langle L_n\rangle\rvert=1.3493$ vs `1.35`; Fig. 5 $\sum
+        C_{\mathrm{dyn}}^\alpha=-0.750000$). MPS comparison curves are quoted directly from
+        `1805.05190`.

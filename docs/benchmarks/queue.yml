@@ -34,7 +34,7 @@ runs:
     refs: [figs5]
     needs: compute
     target:
-      max_ions: 30
+      max_ions: { measurement: ions, side: paper }
     baseline:
       max_ions: 24
     observables: [finite-size scaling collapse]
@@ -44,16 +44,27 @@ runs:
     group: electron-phonon
     page: charge-order
     anchor: arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t
-    refs: [1910-fig2, 1910-fig3, 1910-fig4, 1910-fig5, 1910-fig6, 1910-fig7, 1910-fig8, 1910-fig9, 1910-fig10]
+    refs:
+      [
+        1910-fig2,
+        1910-fig3,
+        1910-fig4,
+        1910-fig5,
+        1910-fig6,
+        1910-fig7,
+        1910-fig8,
+        1910-fig9,
+        1910-fig10,
+      ]
     needs: compute
     target:
-      cluster_sites: 16
+      cluster_sites: { measurement: cluster, side: paper }
       lattice: 4 × 4
       method: equilibrium NGSED
-      doping_in_fig_10: 12.5%
+      doping_in_fig_10: { measurement: holes, side: paper }
     baseline:
       cluster_sites: [8, 10]
-      doping_in_fig_10: 20%
+      doping_in_fig_10: { measurement: holes, side: local }
     observables: [phase boundaries, excitation gap]
     compare: Finish the missing scans and check the phase maps and gap per site against the paper.
 
@@ -64,12 +75,12 @@ runs:
     refs: [2101-fig2, 2101-fig3, 2101-fig4, 2101-fig6, 2101-fig7, 2101-fig8]
     needs: compute
     target:
-      cluster_sites: 16
+      cluster_sites: { measurement: cluster, side: paper }
       lattice: 4 × 4
       hole_doping: 12.5%
       method: time-dependent NGSED
     baseline:
-      cluster_sites: 8
+      cluster_sites: { measurement: cluster, side: local }
       hole_doping: 25%
     observables: [pairing correlation length, charge correlation length]
     compare: Repeat the pump scans and compare both time traces relative to their initial values.
@@ -82,14 +93,14 @@ runs:
     needs: compute
     target:
       chain_sites: 120
-      cylinder: 48 × 4
+      cylinder: { measurement: compact, side: paper }
       electron_solver: MPS
-      stripe_doping: 12.5%
+      stripe_doping: { measurement: holes, side: paper }
     baseline:
-      chain_sites: 10
+      chain_sites: { measurement: chain, side: local }
       cylinder: [4 × 2, 5 × 2]
       electron_solver: exact diagonalization
-      stripe_doping: 20%
+      stripe_doping: { measurement: holes, side: local }
     observables: [phase separation, stripe profiles]
     compare: Compare the density along the chain and the charge and spin patterns on the cylinder.
 
@@ -100,11 +111,11 @@ runs:
     refs: [1801-fig1, 1801-fig2, 1801-fig3, 1801-fig4]
     needs: compute
     target:
-      chain_length: 400
-      sites_per_lead: 200
+      chain_length: { measurement: quench, side: paper }
+      sites_per_lead: { measurement: current, side: paper }
     baseline:
       chain_length: [63, 80, 200]
-      sites_per_lead: 40
+      sites_per_lead: { measurement: current, side: local }
     observables: [screening length, relaxation times, conductance]
     compare: Check the quench and cloud curves first, then repeat the conductance scan.
 
@@ -115,7 +126,7 @@ runs:
     refs: [1802-fig7, 1802-fig8, 1802-fig9, 1802-fig10]
     needs: data
     target:
-      sites_per_lead: 100
+      sites_per_lead: { measurement: pulse, side: paper }
     baseline:
       sites_per_lead: [32, 44, 48]
     observables: [current plateaus, differential conductance]
@@ -128,7 +139,7 @@ runs:
     refs: [fig7, fig8, fig9, fig10, fig11]
     needs: compute
     target:
-      sites_per_lead: 100
+      sites_per_lead: { measurement: transient, side: paper }
     baseline:
       sites_per_lead: [48, 60]
     observables: [conductance, transient current, transferred charge]
@@ -145,8 +156,8 @@ runs:
       quench_lattice: 41 × 41
       sites_per_lead: 100
     baseline:
-      chain_sites: 151
-      quench_lattice: 25 × 25
+      chain_sites: { measurement: chain, side: local }
+      quench_lattice: { measurement: quench, side: local }
       sites_per_lead: 24–64
     observables: [singlet–doublet transition, quench dynamics, current traces]
     compare: Run the chain scan and compare the reported GPU traces before filling any gaps.
@@ -158,19 +169,19 @@ runs:
     refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
     needs: compute
     target:
-      energy_scan_sites: 500
-      cloud_sites: 1000
+      energy_scan_sites: { measurement: energy, side: paper }
+      cloud_sites: { measurement: tail, side: paper }
       wilson_sites: 20
-      entropy_scan_sites: 400
-      two_channel_sites_total: 400
+      entropy_scan_sites: { measurement: entropy, side: paper }
+      two_channel_sites_total: { measurement: channels, side: paper }
     baseline:
-      energy_scan_sites: 40
-      cloud_sites: 60
+      energy_scan_sites: { measurement: energy, side: local }
+      cloud_sites: { measurement: tail, side: local }
       wilson_sites: 20
-      entropy_scan_sites: 40
-      two_channel_sites_total: 32
+      entropy_scan_sites: { measurement: entropy, side: local }
+      two_channel_sites_total: { measurement: channels, side: local }
     observables: [extrapolated energy, screening profiles]
-    compare: "Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves."
+    compare: Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
 
   ashida-magnetization:
     group: resolution
@@ -182,7 +193,7 @@ runs:
       bath_modes: 80
       grid_points: 1600
     baseline:
-      bath_modes: 32
+      bath_modes: { measurement: bath-modes, side: local }
       grid_points: 1200
     observables: [magnetization peaks]
     compare: Compare peak frequencies across the density and magnetic-field scans.
@@ -197,7 +208,7 @@ runs:
       bath_modes: 80
       grid_points: 1600
     baseline:
-      bath_modes: 32
+      bath_modes: { measurement: bath-modes, side: local }
       grid_points: 1200
     observables: [late Ramsey revivals, magnetization spectra]
     compare: Repeat the scans and compare the late-time signal and peak positions at each density.
@@ -209,10 +220,10 @@ runs:
     refs: [2008-fig3(c–f)]
     needs: compute
     target:
-      bath_fermions: 251
+      bath_fermions: { measurement: fermions, side: paper }
       momenta: [Q = 0, Q = kF]
     baseline:
-      bath_fermions: 151
+      bath_fermions: { measurement: fermions, side: local }
     observables: [Ramsey contrast, radio-frequency peaks]
     compare: Compare the time traces and peak positions at both momenta.
 
@@ -223,11 +234,11 @@ runs:
     refs: [1005-fig10]
     needs: compute
     target:
-      lattice: 24 × 24
+      lattice: { measurement: lattice, side: paper }
       filling: half
       interaction: u = 1–10
     baseline:
-      lattice: 10 × 10
+      lattice: { measurement: lattice, side: local }
     observables: [equal-time spin correlations]
     compare: Compare the profile along the published path, returning along the diagonal.
 
@@ -238,9 +249,9 @@ runs:
     refs: [1405-fig2]
     needs: compute
     target:
-      lattice: "2,000 × 2,000"
+      lattice: { measurement: bulk, side: paper }
     baseline:
-      lattice: 512 × 512
+      lattice: { measurement: bulk, side: local }
     observables: [bulk correlation decay]
     compare: Compare the axial and diagonal slopes with the smaller grid at matching separations.
 
@@ -252,10 +263,10 @@ runs:
     needs: compute
     target:
       largest_lattice: 100 × 100
-      disorder_samples_per_size: 225
+      disorder_samples_per_size: { measurement: disorder, side: paper }
     baseline:
       largest_lattice: 60 × 60
-      disorder_samples_per_size: 40
+      disorder_samples_per_size: { measurement: disorder, side: local }
     observables: [flat-band gap]
     compare: Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
@@ -266,7 +277,7 @@ runs:
     refs: [1405-fig9]
     needs: compute
     target:
-      max_circumference_sites: 4600
+      max_circumference_sites: { measurement: circumference, side: paper }
       fit_start_sites: 4000
       fit_points: 31
     baseline:
@@ -281,9 +292,9 @@ runs:
     refs: [1405-fig10]
     needs: compute
     target:
-      boundary_sites: 20000
+      boundary_sites: { measurement: boundary, side: paper }
     baseline:
-      boundary_sites: 4096
+      boundary_sites: { measurement: boundary, side: local }
     observables: [boundary hopping]
     compare: Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
@@ -297,7 +308,7 @@ runs:
       lattice: 4 × 4
       determinants: 1–160 by table row
     baseline:
-      determinants: "1, 4, 6 (collinear)"
+      determinants: 1, 4, 6 (collinear)
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
 
@@ -326,12 +337,12 @@ runs:
       basis_cap_l4: 160
       basis_cap_l6: 80
       basis_cap_l8: 64
-      final_jt_l4: 320
+      final_jt_l4: { measurement: duration, side: paper }
     baseline:
-      basis_cap_l4: 64
+      basis_cap_l4: { measurement: krylov, side: local }
       basis_cap_l6: 40
       basis_cap_l8: 32
-      final_jt_l4: 80
+      final_jt_l4: { measurement: duration, side: local }
     observables: [energy variance, Krylov subspace dimension]
     compare: Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.
 
@@ -343,10 +354,10 @@ runs:
     needs: compute
     target:
       ring_modes: 3
-      gaussian_terms: 128
+      gaussian_terms: { measurement: ring, side: paper }
       fock_states: 1000
     baseline:
-      gaussian_terms: 12
+      gaussian_terms: { measurement: ring, side: local }
       fock_states: 286
     observables: [steady-state occupation, first-order coherence]
     compare: Compare the Gaussian and Fock predictions across drive strengths and dissipation rates.
@@ -377,7 +388,7 @@ runs:
       susceptibility_samples: 1000
     baseline:
       spins: [8, 12]
-      susceptibility_samples: 200
+      susceptibility_samples: { measurement: samples, side: local }
     observables: [energy, transverse magnetization, susceptibility]
     compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -388,11 +399,11 @@ runs:
     refs: [2204-fig5]
     needs: compute
     target:
-      spins: 150
+      spins: { measurement: disorder, side: paper }
       longitudinal_field: h/J = 0 to 1 in steps of 0.1
     baseline:
-      spins: 50
-      longitudinal_field: "h/J = 0, 0.2, 0.5, 1"
+      spins: { measurement: disorder, side: local }
+      longitudinal_field: h/J = 0, 0.2, 0.5, 1
     observables: [susceptibility per site, entropy slope]
     compare: Compare the crossover with the shorter scan at matching longitudinal fields.
 
@@ -404,9 +415,9 @@ runs:
     needs: compute
     target:
       spins: 100
-      runs_per_bar: 500
+      runs_per_bar: { measurement: runs, side: paper }
     baseline:
-      runs_per_bar: 3
+      runs_per_bar: { measurement: runs, side: local }
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
@@ -436,6 +447,7 @@ checks:
       curves: dashed
     observables: [Kondo temperature ratio]
     compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
+    tags: [parameters]
 
   knoerzer-stiffness:
     page: trapped-ions
@@ -447,6 +459,7 @@ checks:
       stiffness: [I + βL, I + 2βL]
     observables: [normal-mode spectrum]
     compare: Identify the quantity and coefficient used by the original plotting code.
+    tags: [parameters, convention]
 
   wei-run-sizes:
     page: josephson
@@ -456,8 +469,9 @@ checks:
     target:
       chain_sites: 401
     baseline:
-      chain_sites: 151
+      chain_sites: { measurement: chain, side: local }
     observables: [transition points, order parameter profiles]
     compare: Tag each point as cached or new. Record both lead lengths for each transport run.
+    tags: [size]
 
 questions: Each open question links to the comparison and the evidence needed to resolve it.

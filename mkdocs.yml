@@ -104,6 +104,7 @@ extra_css:
 extra_javascript:
   - javascripts/mathjax.js
   - javascripts/gallery.js
+  - javascripts/benchmarks.js
   - javascripts/physics.js
   - javascripts/queue.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
@@ -124,50 +125,11 @@ nav:
       - Figure gallery: illustrations.md
   - Benchmarks:
       - Overview: benchmarks/index.md
+      - Explore benchmarks: benchmarks/explore.md
       - Reproduction protocol: benchmarks/protocol.md
       - Reproduction queue: benchmarks/queue.md
-      - Electrons, spins and phonons:
-          - Polarons and impurities: benchmarks/electron_phonon/shi_2018_ngs.md
-          - Thermal Holstein and BCS: benchmarks/electron_phonon/shi_2020_thermal.md
-          - Spin–phonon coupling in ions: benchmarks/electron_phonon/knoerzer_2021_ions.md
-          - Hubbard–Holstein (NGSED): benchmarks/electron_phonon/wang_2020_ngsed.md
-          - Hubbard–Holstein (MPS): benchmarks/electron_phonon/jiang_2026_ngsmps.md
-          - Dicke and Dicke–Ising: benchmarks/electron_phonon/mendonca_2026_dicke_ising.md
-          - Rabi–Hubbard chains: benchmarks/electron_phonon/mei_2022_rabi_hubbard.md
-      - Cavity QED:
-          - Electron–polariton bands: benchmarks/cavity_qed/ashida_2021_cavity_qed.md
-      - Bosons and geometry:
-          - Bose–Hubbard spectra: benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
-          - Non-Kähler dynamics: benchmarks/bosonic_geometry/hackl_2020_geometry.md
-          - Gaussian purification: benchmarks/bosonic_geometry/windt_2021_gaussian_opt.md
-          - Geometry and phase: benchmarks/bosonic_geometry/foundations_u3.md
-          - Dipolar droplets: benchmarks/bosonic_geometry/wang_2020_dipolar_bec.md
-      - Spin glasses:
-          - Quantum spin glass: benchmarks/spin_glasses/schindler_2022_qsk.md
-      - Lattice gauge theories:
-          - U(1) and SU(2) chains: benchmarks/lgt/sala_2018_lgt.md
-      - Spin impurities:
-          - Kondo and Anderson: benchmarks/impurities/ashida_2018_kondo.md
-          - Vibrating junctions: benchmarks/impurities/shi_2019_anderson_holstein.md
-          - Superconducting leads: benchmarks/impurities/wei_2025_sc_kondo.md
-          - Cavity Kondo effect: benchmarks/impurities/mochida_2024_cavity_kondo.md
-      - Polarons and Bose gases:
-          - Bose polarons: benchmarks/polarons/christianen_bose_polaron.md
-          - Rydberg impurities: benchmarks/polarons/ashida_2019_boson_kondo.md
-          - Fermi polarons: benchmarks/polarons/dolgirev_qu_fermi_polaron.md
-          - Heavy impurities: benchmarks/polarons/schmidt_2018_fermi_fda.md
-      - Gaussian superpositions:
-          - Superpositions and mixtures: benchmarks/lcgs/gaussian_superpositions.md
-          - Beyond mean field: benchmarks/lcgs/cruz_2026_beyond_mf.md
-          - Projected determinants: benchmarks/lcgs/rodriguez_guzman_2014_fed.md
-          - Screening clouds: benchmarks/lcgs/boutin_bauer_2021_impurity.md
-          - Bosonic qubits: benchmarks/lcgs/bourassa_2021_bosonic.md
-          - Driven cavities: benchmarks/lcgs/tosca_2025_vmg.md
-      - Fermi–Hubbard models:
-          - Hubbard phases: benchmarks/fermi_hubbard/kraus_hubbard.md
-          - Collective modes: benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
-          - Pair binding: benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.md
-      - Gaussian tensor networks:
-          - Chiral GfPEPS: benchmarks/gaussian_tn/kraus_wahl_gfpeps.md
+      # docs/scripts/guide_pages.py replaces this entry with one section per topic,
+      # listing the records it finds in docs/benchmarks/<topic>/.
+      - benchmarks/*/
       - Full comparison table: benchmarks/table.md
   - API reference: reference/
