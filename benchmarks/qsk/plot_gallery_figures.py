@@ -1,12 +1,12 @@
 """Render split 1-to-1 gallery WebP figures for Schindler et al. (arXiv:2204.02923).
 
-Splits the previously combined Figs. 3&4 and Figs. 5/S1/Thermal into five spacious,
-uncrowded WebP figures under ``docs/assets/benchmarks/schindler_2022_qsk/``, reading
+Renders published Figs. 3–6 and the independent thermal check as five
+separate WebP figures under ``docs/assets/benchmarks/schindler_2022_qsk/``, reading
 directly from the saved full-scale CSV datasets in ``benchmarks/qsk/``:
   - ``repro_fig3_entropy_fit.webp`` (2x1 vertical stack matching published Fig. 3)
   - ``repro_fig4_entropy_C.webp`` (1-panel landscape matching published Fig. 4)
   - ``repro_fig5_finite_h.webp`` (1-panel dual-axis landscape matching published Fig. 5)
-  - ``repro_figS1_magnetization.webp`` (1-panel landscape matching published Fig. S1)
+  - ``repro_figS1_magnetization.webp`` (1-panel landscape matching published Fig. 6)
   - ``repro_thermal_chart_b.webp`` (1x2 standalone Thermal Chart B extension)
 """
 

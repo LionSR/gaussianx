@@ -1,6 +1,8 @@
 # Cavity-Enhanced Kondo Effect (arXiv:2404.14148)
 
-Reproduces all three numerical figures (Figs. 2–4) of J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024) ([arXiv:2404.14148](https://arxiv.org/abs/2404.14148)), using `gaussianx.models.cavity_kondo`.
+Compares all three numerical figures (Figs. 2–4) of J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024) ([arXiv:2404.14148](https://arxiv.org/abs/2404.14148)), using `gaussianx.models.cavity_kondo`.
+
+**Fig. 4.** The caption gives 70 electrons. We also try 122 for the dashed analytical curves because Figs. 2(b,d) and 3 use that count. The overlay for 122 sets the horizontal scale from the endpoint at $j=1$. The [separate comparison](../methods/check_reproduction.py) uses the same interior point to calibrate each hypothesis and predicts 11 other points. The maximum vertical error drops from 41 pixels to less than one pixel in the original $875\times656$ plot. Treat 122 as inferred. The variational run uses 70 throughout Fig. 4.
 
 ## Running
 
@@ -35,4 +37,4 @@ Re-rendering via `--plot-only` takes `~3.4 s`.
 
 - **Cached datasets:** `data/fig2a.npz`, `data/fig2c_fig4.npz`, `data/fig2bd.npz`, `data/fig3.npz`, `data/summary.json`, and CSV tables (`data/fig2a_tk_eta.csv`, `data/fig2c_fig4_universal_tk.csv`, `data/fig2bd_kondo_length.csv`, `data/fig3_photons_entanglement.csv`).
 - **Figures:** [fig2_cavity_kondo.pdf](fig2_cavity_kondo.pdf), [fig3_photons_entanglement.pdf](fig3_photons_entanglement.pdf), [fig4_poor_mans_scaling.pdf](fig4_poor_mans_scaling.pdf).
-- **Side-by-side comparison page:** [docs/benchmarks/impurities/mochida_2024_cavity_kondo.md](../../docs/benchmarks/impurities/mochida_2024_cavity_kondo.md).
+- **Side-by-side comparison page:** [Cavity Kondo benchmark](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/).

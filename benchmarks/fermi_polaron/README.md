@@ -37,7 +37,7 @@ All general-purpose models, solvers, RPA routines, and real-time propagators liv
   - `pair_correlator_1d`, `momentum_distribution_1d` (exact $O(N^3)$ Sylvester determinant + shifted-grid FFT satisfying $\sum_k n_k = 1$ and $\sum_k k\,n_k = Q - P_f$ to $< 10^{-10}$), `residue`, `broadened_dos`, `ramsey_spectrum`, `plasmon_1d_dispersion`, and exact Bethe ansatz `mcguire_1d_ground_energy` / `mcguire_1d_dispersion`.
 - **2D radial angular-momentum LLP polaron (`FermiPolaron2DRadial`):**
   - Exact Lippmann–Schwinger `coupling_2d_radial(p_grid, dp, E_B, m_r)` (two-body $s$-wave bound eigenvalue equals $-E_B$ to $< 10^{-13}$).
-  - Exact energy `energy(Gammas)` (arXiv:2209.10998, Eq. 22) and channel mean-field Hamiltonian `hartree_fock(Gammas)` (Eq. 19) using the verified minus sign $-\frac{1}{2 m_{\mathrm{imp}}}$ on the inter-channel exchange term (catching the printed sign typo in Eq. 13 of 2209.10998; verified via `jax.grad` to `< 1e-13`).
+  - The derivative of `energy(Gammas)` ([Eq. (24)](https://arxiv.org/html/2209.10998v1#S2.E24)) agrees with `hartree_fock(Gammas)` ([Eq. (21)](https://arxiv.org/html/2209.10998v1#S2.E21)), including the negative inter-channel exchange term. The `jax.grad` test uses absolute and relative tolerances of `1e-13`.
   - `solve_2d_radial(H, extra_n0=0|1, ...)` for both polaronic ($N_f$) and molecular ($N_f + 1$) branches, `molecular_wavefunction_radial` ($|\bar\Psi_B\rangle$ and Yosida $|\bar\Psi_M\rangle$, Eqs. 32–34), `residue_radial`, and `evolve_2d_radial_ramsey` (coupled Woodbury midpoint in the exact static two-body eigenbasis, handling $E_B = 32 E_F$ and $k_\Lambda^2/(2m_r) = 800 E_F$ with unitarity $\sim 10^{-13}$).
 - **2D Cartesian finite-$\mathbf{K}_0$ LLP polaron (`FermiPolaron2DCartesian`):**
   - `FermiPolaron2DCartesian.box(...)`, `coupling_2d_cartesian`, `energy` (`FermionGaussian`, dense $\Gamma$, or orbitals $X$), `hartree_fock`, and `solve_2d_cartesian` with polaronic and finite-$\mathbf{K}_0$ molecular seeds.
@@ -151,6 +151,6 @@ Reproduces all spectral features and long-lived coherent beatings of `2209.10998
 
 | Benchmark / Suite | CPU Wall Time | Outputs |
 |:--|--:|:--|
-| `test/variational/test_fermi_polaron.py` (5 unit tests) | `19.9 s` | Wick, `jax.grad` (`< 1e-13`), RPA vs `tangent.linearize` (`< 1e-12`), Ramsey vs `driver.RealTime`, McGuire BA, Eq. (22) sign check |
+| `test/variational/test_fermi_polaron.py` (5 unit tests) | `19.9 s` | Wick, `jax.grad` (`< 1e-13`), RPA vs `tangent.linearize` (`< 1e-12`), Ramsey vs `driver.RealTime`, McGuire BA, radial exchange sign in Eq. (21) |
 | `benchmarks/fermi_polaron/run_1d_benchmarks.py` | `218.9 s` (`104.8 s` Fig. 1 + `114.1 s` Fig. 2) | `fig1_1d_dispersion_and_rpa.pdf`, `fig1_1d_dispersion.csv`, `fig2_1d_correlations_and_ramsey.pdf`, `fig2_1d_ramsey.csv` |
 | `benchmarks/fermi_polaron/run_2d_benchmarks.py` | `175.4 s` (`81.4 s` Fig. 3 + `94.0 s` Fig. 4) | `fig3_2d_polaron_molecule.pdf`, `fig3_2d_polaron_molecule.csv`, `fig4_2d_ramsey_rf.pdf`, `fig4_2d_ramsey_rf.csv` |

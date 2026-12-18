@@ -1,0 +1,34 @@
+{% from "notes.md.j2" import badges -%}
+{% macro checklist(tasks) %}
+{% for item in tasks %}
+- {% if not site %}[{{ "x" if item.done|default(false) else " " }}] {% elif item.done|default(false) %}**Done** · {% endif %}[{{ item.label }}]({{ link(pages[item.page],item.anchor) }})<br>
+    {{ item.task }}
+{% endfor %}
+{% endmacro -%}
+
+# {{ queue.title }}
+
+[To reproduce](#to-reproduce) · [To check](#to-check) · [Open questions](#open-questions) · [Reproduction protocol]({{ protocol }})
+
+{{ queue.intro }}
+
+## To reproduce
+
+{% for group in queue.runs %}
+### {{ group.heading }}
+
+{{ checklist(group.tasks) }}
+{% endfor %}
+## To check
+
+{{ checklist(queue.checks) }}
+### Open questions
+
+{{ queue.questions }}
+
+{% for page, note in questions %}
+- {% if not site %}[ ] {% endif %}**{{ page.label }}** · [{{ note.note }}]({{ link(page,anchor(note)) }}){% if site %} {{ badges(note,"unresolved")|trim }}{% endif %}{% if note.next_check is defined %}<br>
+    {{ note.next_check }}{% endif %}{{ "\n" -}}
+{% else %}
+There are no open comparisons.
+{% endfor %}

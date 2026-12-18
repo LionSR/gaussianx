@@ -1,0 +1,29 @@
+{% from "notes.md.j2" import badge -%}
+# {{ title }}
+
+{{ intro }}
+
+## When results differ
+
+{{ when_different|replace("**Open**",badge("unresolved")) }}
+
+## Scoring criteria
+
+{{ scoring }}
+
+| Severity | Confidence |
+|---|---|
+{% for row in levels %}
+| {{ badge("s" ~ loop.index) }} {{ row.severity }} | {{ badge("c" ~ loop.index) }} {{ row.confidence }} |
+{% endfor %}
+
+{{ examples }}
+
+[Browse all reproduction notes](index.md#reproduction-notes) · [Reproduction queue](queue.md)
+
+<details markdown="1">
+<summary>Run the examples</summary>
+
+{{ run }}
+
+</details>

@@ -1,7 +1,7 @@
 {
   "hardware": {
     "hardware_class": "Apple Silicon CPU (arm64)",
-    "logical_cores": 20,
+    "logical_cores": 10,
     "jax_backend": "cpu",
     "precision": "float64"
   },
@@ -10,7 +10,7 @@
       "hardware": {
         "hardware_class": "Apple Silicon CPU (arm64)",
         "jax_backend": "cpu",
-        "logical_cores": 20,
+        "logical_cores": 10,
         "precision": "float64"
       },
       "max_fock_err": 4.966042591879974e-16,
@@ -44,7 +44,7 @@
           "steps": 340
         }
       ],
-      "wall_time_s": 21.396097541000927
+      "wall_time_s": 13.805399959004717
     },
     "wahl1308": {
       "chi_convergence": [
@@ -84,12 +84,12 @@
       "hardware": {
         "hardware_class": "Apple Silicon CPU (arm64)",
         "jax_backend": "cpu",
-        "logical_cores": 20,
+        "logical_cores": 10,
         "precision": "float64"
       },
       "rel_err_es1_T0": 0.041747050064025897,
       "suite": "wahl1308",
-      "wall_time_s": 174.2935964999997
+      "wall_time_s": 91.30655475000094
     },
     "wahl1405": {
       "S_vN_per_Nv_500": 0.4940124909733496,
@@ -109,15 +109,15 @@
       "hardware": {
         "hardware_class": "Apple Silicon CPU (arm64)",
         "jax_backend": "cpu",
-        "logical_cores": 20,
+        "logical_cores": 10,
         "precision": "float64"
       },
       "suite": "wahl1405",
-      "wall_time_s": 63.932792375002464
+      "wall_time_s": 36.41104204200383
     },
     "plot": {
       "suite": "plot",
-      "wall_time_s": 6.93251429200609
+      "wall_time_s": 6.037652083003195
     }
   }
 }

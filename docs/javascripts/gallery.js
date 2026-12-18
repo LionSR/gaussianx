@@ -86,11 +86,6 @@
       panes[0].append(paper);
       panes[1].append(calculation);
       paper.open = !narrow;
-      // The pane already names the paper and figure for a single source.
-      // Combined panels still need an attribution for each quoted passage.
-      const refs = paper.querySelectorAll("cite");
-      if (refs.length === 1 && label?.textContent.includes(refs[0].textContent))
-        refs[0].parentElement.hidden = true;
     }
 
     if (!label) return;

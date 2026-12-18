@@ -1,0 +1,62 @@
+{% macro badge(code) -%}
+{% if code == "unresolved" -%}
+<span class='note-badge unresolved'>Open</span>
+{%- else -%}
+<span class='note-badge {{ code }}' title='{{ 'Severity' if code[0] == 's' else 'Confidence' }} {{ code[1] }} of 5'>{{ code|upper }}</span>
+{%- endif %}
+{%- endmacro %}
+
+{% macro badges(note, omit="") -%}
+{% for code in codes(note) if code != omit %}{{ badge(code) }} {% endfor %}
+{%- endmacro %}
+
+{% macro observation(note) %}
+{% for old_id in note.aliases|default([]) %}
+<a id="{{ old_id|e }}"></a>
+
+{% endfor %}
+{{ "???" if note.collapsed|default(false) else "!!!" }} reproduction {{ codes(note)|join(" ") or "context" }} "{{ badges(note) }}**{{ note.note }}**{.note-title #{{ anchor(note) }}}"
+{{ note.body|indent(4,true) }}
+{% if note.next_check is defined %}
+
+    **Next check.** {{ note.next_check }}
+{% endif %}
+{% if note.followup is defined %}
+
+{{ note.followup|indent(4,true) }}
+{% endif %}
+{% endmacro %}
+
+{% macro directory(entries, draft) %}
+<div class="note-index" markdown="1">
+<details markdown="1">
+<summary>Reproduction notes ({{ entries|length }})</summary>
+
+[Reproduction protocol](../protocol.md){% if entries|selectattr("severity","defined")|list or entries|selectattr("confidence","defined")|list %} · S is severity and C is confidence (1–5).{% endif %}
+
+
+{% for note in entries %}
+- {{ badges(note) }}[{{ note.note }}](#{{ anchor(note) }})
+{% endfor %}
+
+[Reproduction queue](../queue.md) · [Draft a question on GitHub]({{ draft }})
+
+</details>
+</div>
+{% endmacro %}
+
+{% macro overview(groups) %}
+<div class="note-index" markdown="1">
+{% for code, meaning, entries in groups if entries %}
+<details markdown="1">
+<summary class="note-group">{{ badge(code) }} <span class="note-meaning">{{ meaning }}</span> <span class="note-count">{{ entries|length }}</span></summary>
+
+{% for page, note in entries %}
+- {{ badges(note, code) }}**{{ page.label }}** [{{ note.note }}]({{ page.path }}#{{ anchor(note) }})
+{% endfor %}
+
+</details>
+
+{% endfor %}
+</div>
+{% endmacro %}

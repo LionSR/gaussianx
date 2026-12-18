@@ -9,7 +9,7 @@ Run these commands from the repository root with the `docs` extra installed.
 .venv/bin/mkdocs build --strict
 ```
 
-The first command updates the diagrams used directly by GitHub and Jupyter. It also counts distinct arXiv links in the [paper index](../benchmarks/index.md) and notebooks in `docs/user_guide`. Run it when adding a paper or a notebook.
+The first command updates the diagrams used directly by GitHub and Jupyter. It also counts distinct arXiv IDs in the [benchmark data](../benchmarks/) and notebooks in `docs/user_guide`. Run it when adding a paper or a notebook.
 
 MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustrations.py](illustrations.py). The page shows just the drawing, plot and one caption. Choose a format and **View** to preview a standalone figure with the question, result and citation. **PNG** uses the selected theme. The ZIP contains all three formats and a caption file with source links and alt text. The export command also writes the points used to draw each curve.
 
@@ -21,9 +21,7 @@ Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `curre
 
 An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawing to a slice of a tracked CSV or NPZ, or to an exact formula. Keep units and labels with the data, and cite the source in the reading note. For a smaller calculation set `partial=True` and name both sizes when available. In a Markdown table, use `\lvert x\rvert` for an absolute value or `\vert` for a ket. A literal vertical bar starts another column and can hide the scope label.
 
-Place `<!-- illustration: key -->` immediately after the benchmark title so the reader sees the physics before the paper and compute details. The key also selects the index icon. Set `result=Result(label, anchor)` on the illustration to point to the matching panel, table or calculation. Name a change in resolution or method if that comparison used a different run. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The docs build checks the target anchors when it renders those pages.
-
-Keep the paper’s words and the calculation separate. Start the two parts of `fig-pair-caption` with `**Original caption (arXiv:… Fig. …):**` and `**gaussianx reproduction & limits:**`. The two plots get independent captions. For structured comparisons, keep setup in its own bullet and put discrepancies in the visible agreement and limits bullets.
+Set `illustration` to the drawing key in the benchmark YAML. It selects the introductory figure and the index icon. Set `result=Result(label, anchor)` on the illustration to point to the matching panel, table or calculation. Name a change in resolution or method if that comparison used a different run. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The docs build checks the target anchors when it renders those pages.
 
 Inspect both inline layouts and the wide, square and portrait downloads in both themes. Can you follow the labels and read the axes on a phone? The renderer also checks XML, matching keys, finite values, increasing abscissas and axis limits.
 
@@ -44,3 +42,61 @@ The web guide folds plotting code and inputs longer than 30 lines when a saved r
 The [API overview](../reference/gaussianx/index.md) groups top-level modules by task. Add a link there when introducing a new top-level module. [The generator](../gen_ref_pages.py) discovers public submodules and builds both the sidebar and the lists on package pages.
 
 The overview uses the same physics icons as [Home](../README.md). Each illustration links to the object used in the example. Keep the same names in the notebook and in the captions, and check the links in the built site.
+
+## Benchmark pages
+
+Each subject has one YAML file under [benchmarks](../benchmarks/). The filename sets the page address. The [cavity Kondo example](../benchmarks/impurities/mochida_2024_cavity_kondo.yml) includes a paper, coverage table, notes and figures. For a new subject, add its illustration key to [the index](../benchmarks/index.yml) and its page to [navigation](../../mkdocs.yml).
+
+Use `intro` for a short account of the physics. Put the paper reference in `citation` and the derivation or numerical setup in `method`. Keep `id` stable when you change the page title so existing links still work.
+
+Each entry in `content` describes one part of the page. A `section` is a level 2 heading. Add `level: 3` or `level: 4` for nested sections. A note can appear on the page or inside `figure.notes`. Use a YAML literal block (`|-`) for Markdown with equations.
+
+Group the comparisons by paper and follow its figure numbers. Give each figure a short heading with a stable `id`, such as `wahl-2014-fig-4`. Keep any retired anchors in `aliases`. The [boundary spectra](../benchmarks/gaussian_tn/kraus_wahl_gfpeps.yml) show how to split one figure into individually comparable panels. Link to the same IDs from the queue and table.
+
+Use one source image and its caption per `figure.paper`. Set `source` to the printed reference, `ref` to its link key, `image` to the path under `docs/assets/benchmarks`, and `alt` to the image description. Put the original text in `caption`. For a table, use a separate `caption` block with `source`, `ref` and `text`.
+
+Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings and `scope` for a limitation. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
+
+```yaml
+- note: Peak widths in Fig. 5
+  severity: 3
+  confidence: 4
+  open: true
+  body: |-
+    The peak positions agree. The widths differ beyond reading error.
+  next_check: Compare all peaks with one window and damping setting.
+```
+
+The [protocol](../benchmarks/protocol.md) explains the independent, optional scores. Omit both for context. Leave an unresolved comparison `open: true` even if it has no scores. The same note supplies its title, link and next step to the queue. Use `collapsed: true` to fold a longer note. Keep the title distinct so its link is unique.
+
+### Link to the paper
+
+Pin the arXiv revision under `papers`. Follow the equation, figure or section in that revision and check the formula or caption. The HTML conversion can use different numbers or place a multiline equation’s number on the last line.
+
+```yaml
+arxiv: 2404.14148v1
+references:
+  eq12: S2.EGx9
+  eq13: S2.E13
+  eqa17: A1.EGx34
+  fig2: S3.F2
+```
+
+Write `Eqs. [(12)][eq12], [(13)][eq13] and [(A17)][eqa17]` in the body or set `ref: fig2` on a caption. Keep the printed labels. In this example the HTML group for (A17) contains (46). When HTML is incomplete, a value such as `page=22` links to the verified PDF page. Leave uncertain references as plain text. All links build offline.
+
+The comparison table can reuse these targets across papers. Prefix the reference with the illustration key, as in `[Eq. (13)][cavity-kondo.eq13]`. This keeps the website and GitHub table on the same revision.
+
+### Update the queue and criteria
+
+[queue.yml](../benchmarks/queue.yml) lists runs and independent checks. Mark finished work with `done: true` and link the evidence in the task. For open questions, update the original note. [protocol.yml](../benchmarks/protocol.yml) supplies the five levels and examples. [comparisons.yml](../benchmarks/comparisons.yml) supplies the full comparison table.
+
+MkDocs renders the YAML directly. Refresh the GitHub copies of the benchmark README, checklist and protocol after editing them.
+
+```sh
+.venv/bin/python docs/scripts/benchmark_pages.py
+.venv/bin/python docs/scripts/test_benchmark_pages.py
+.venv/bin/python docs/scripts/benchmark_pages.py --check
+.venv/bin/mkdocs build --strict
+```
+
+Change layout in the [templates](benchmarks/). Shared type, spacing and disclosure styles live in [guide.css](../stylesheets/guide.css). [figures.css](../stylesheets/figures.css) handles galleries and zoom, [benchmarks.css](../stylesheets/benchmarks.css) handles paired plots and [reproduction.css](../stylesheets/reproduction.css) handles notes and scores.

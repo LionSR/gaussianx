@@ -964,7 +964,7 @@ def systems() -> Iterator[Illustration]:
         partial=True,
         result=Result(
             "Figs. 2 and 10",
-            "companion-published-panels-arxiv14050447-figs-2-3-8-10-12-13",
+            "wahl-2014-fig-2",
         ),
         motivation="Hopping along the edge reaches farther than correlations in the bulk.",
         note="Each curve is normalized at a separation of one site. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",

@@ -1,0 +1,131 @@
+/* Scores color individual observations. Confidence and method notes are neutral. */
+[data-md-color-scheme="default"] {
+  --score-open: #70418b;
+  --score-2: #11675f;
+  --score-3: #895000;
+  --score-4: #a63d11;
+  --score-5: #a22d36;
+}
+
+[data-md-color-scheme="slate"] {
+  --score-open: #dbb7fa;
+  --score-2: #86d6c6;
+  --score-3: #ffc673;
+  --score-4: #ffad79;
+  --score-5: #ffa8ac;
+}
+
+/* Each badge owns its color. A scored open note keeps its severity accent. */
+.note-badge,
+.reproduction {
+  --score-color: var(--md-default-fg-color--light);
+}
+
+:where(.note-badge, .reproduction).unresolved {
+  --score-color: var(--score-open);
+}
+:where(.note-badge, .reproduction).s1 {
+  --score-color: var(--blue);
+}
+:where(.note-badge, .reproduction).s2 {
+  --score-color: var(--score-2);
+}
+:where(.note-badge, .reproduction).s3 {
+  --score-color: var(--score-3);
+}
+:where(.note-badge, .reproduction).s4 {
+  --score-color: var(--score-4);
+}
+:where(.note-badge, .reproduction).s5 {
+  --score-color: var(--score-5);
+}
+
+.note-badge {
+  display: inline-block;
+  color: var(--score-color);
+  background: color-mix(in srgb, currentColor 8%, var(--paper));
+  border: 1px solid color-mix(in srgb, currentColor 24%, var(--paper));
+  border-radius: 0.22rem;
+  padding: 0.09rem 0.32rem;
+  font-size: var(--guide-small-size);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* The Markdown hook gives both inline notes and disclosures the same structure. */
+.md-typeset :is(.admonition, details).reproduction {
+  border: var(--guide-rule);
+  border-inline-start: 2px solid
+    color-mix(in srgb, var(--score-color) 58%, var(--paper));
+  background: var(--paper);
+  color: var(--md-default-fg-color);
+  font-size: var(--guide-caption-size);
+}
+
+.md-typeset .reproduction > :is(.admonition-title, summary) {
+  background: color-mix(in srgb, var(--score-color) 4%, var(--paper));
+  color: var(--md-default-fg-color);
+  font-weight: 600;
+  padding-inline-start: 0.65rem;
+}
+
+.md-typeset .reproduction > :is(.admonition-title, summary)::before {
+  display: none;
+}
+
+.md-typeset .note-title {
+  font-weight: inherit;
+  scroll-margin-top: 5rem;
+}
+
+/* Shared by the paper links and the overview grouped by severity. */
+.md-typeset .note-index summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--guide-disclosure-height);
+}
+
+.md-typeset .note-index .note-group {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  gap: 0.4rem;
+  justify-items: start;
+}
+
+.note-meaning {
+  font-weight: 500;
+}
+
+.note-count {
+  color: var(--md-default-fg-color--light);
+  font-variant-numeric: tabular-nums;
+}
+
+.md-typeset .note-index ul {
+  margin: 0.3rem 0 0.7rem;
+  padding: 0;
+  list-style: none;
+}
+
+.md-typeset .note-index li {
+  margin: 0.55rem 0;
+}
+
+@media (max-width: 35em) {
+  .note-badge + .note-title {
+    display: block;
+    margin-top: 0.25rem;
+  }
+
+  .md-typeset .reproduction table:not([class]) :is(th, td) {
+    min-width: 0;
+    padding-inline: 0.23rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .note-badge {
+    border-color: currentColor;
+  }
+}

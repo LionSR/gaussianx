@@ -24,7 +24,7 @@ In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](refe
 
 </div>
 
-[Benchmark sizes and limits](benchmarks/index.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
+[Benchmark sizes and limits](benchmarks/index.md) · [Reproduction protocol](benchmarks/protocol.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
 ## How much does a single determinant miss? { #navigation }
 

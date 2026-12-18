@@ -1,0 +1,49 @@
+{% import "notes.md.j2" as notes -%}
+# {{ index.title }}
+
+{{ index.intro }}
+
+<div class="problem-grid" markdown="1">
+
+{% for page in pages.values() %}
+- [:physics-{{ page.illustration }}: **{{ page.label }}** {% if page.scope is defined %}<span class="scope">{{ page.scope }}</span>{% else %}{{ page.subtitle }}{% endif %}]({{ page.path }})
+{% endfor %}
+
+</div>
+
+## Reproduction notes
+
+{{ index.notes }}
+
+{{ notes.overview(groups) }}
+
+## Running benchmarks locally
+
+{{ index.running }}
+
+---
+
+{% for old in range(32, 37) %}
+<a id="master-{{ old }}-paper-coverage-rollup"></a>
+{% endfor %}
+
+## Paper coverage { #paper-coverage }
+
+{{ index.coverage|replace("{paper_count}", paper_count) }}
+
+{% for topic, group in index.groups.items() %}
+### {{ group.title }}
+
+{% if group.intro is defined %}
+{{ group.intro }}
+
+{% endif %}
+| Paper | Comparison | Scope |
+|---|---|---|
+{% for page in pages.values() if page.path.startswith(topic ~ "/") %}
+{% for paper in page.papers %}
+| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }}) | [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ paper.coverage }} |
+{% endfor %}
+{% endfor %}
+
+{% endfor %}
