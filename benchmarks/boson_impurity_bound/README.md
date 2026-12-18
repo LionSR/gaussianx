@@ -21,11 +21,13 @@ The markers are therefore not the paper's data, and they do not cover its full r
 
 ```sh
 python benchmarks/boson_impurity_bound/reproduce_1512_07238.py variational
-python benchmarks/boson_impurity_bound/reproduce_1512_07238.py exact --excitations 3 --detuning 0.0
+python benchmarks/boson_impurity_bound/reproduce_1512_07238.py exact --list
+python benchmarks/boson_impurity_bound/reproduce_1512_07238.py exact --point all
+python benchmarks/boson_impurity_bound/reproduce_1512_07238.py collect
 python benchmarks/boson_impurity_bound/reproduce_1512_07238.py plot
 ```
 
-`variational` writes `data/variational.csv` (8 parameter paths, 87 couplings each). `exact` handles one $(N, \Delta)$ per run, appends to `data/exact/N{N}_Delta{Δ}.csv` after every coupling and resumes where it stopped; run it for $N=2,3,4,5$ at $\Delta=0$ and $N=3,4$ at $\Delta=\pm0.2$. `plot` reads only the CSV files and writes the three PDFs here and the WebP copies under `docs/assets/benchmarks/shi_2016_boson_impurity/`.
+`variational` writes `data/variational.csv` (8 parameter paths, 87 couplings each). `exact --list` numbers the marker points within `--max-dimension`, cheapest first. `exact --point k` computes one of them and stores it in its own file under `data/exact_points/`, so the points can run independently (one job-array task each); points already stored are skipped. `collect` merges the point files into `data/exact.csv`. `plot` reads only the two CSV files and writes the three PDFs here and the WebP copies under `docs/assets/benchmarks/shi_2016_boson_impurity/`.
 
 ## Results
 

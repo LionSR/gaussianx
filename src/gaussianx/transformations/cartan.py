@@ -31,17 +31,8 @@ from jax import Array
 
 from ..gaussian import boson_twist, fermion_twist, fermions
 from ..group import su2, sun
+from ..group.su2 import _pow_int
 from .base import Filter, Unitary
-
-
-def _pow_int(x: Array, n: int) -> Array:
-    """AD-smooth integer power using pure multiplication."""
-    if n == 0:
-        return jnp.ones_like(x)
-    out = x
-    for _ in range(n - 1):
-        out = out * x
-    return out
 
 
 def _su2_wigner_matrix(u2: Array, S: float) -> Array:

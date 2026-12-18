@@ -219,6 +219,7 @@ def test_frohlich_perturbation_theory_in_its_range(chain_ansatz):
     )
 
 
+@pytest.mark.slow
 def test_variational_ansatz_on_a_square_lattice():
     model = bi.BosonImpurityModel.periodic(0.3, 0.8, (5, 5))
     np.testing.assert_allclose(
@@ -231,6 +232,7 @@ def test_variational_ansatz_on_a_square_lattice():
     np.testing.assert_allclose(ansatz.xi_e, exact.xi_e, rtol=5e-3)
 
 
+@pytest.mark.slow
 def test_variational_sweep_under_vmap(chain_ansatz):
     omegas = jnp.asarray([0.3, 0.5])
     sweep = jax.vmap(lambda Omega: bi.variational_bound_state(bi.BosonImpurityModel(0.0, Omega), 2.0))(omegas)

@@ -24,7 +24,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -35,6 +34,7 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig4_anderson_parity.csv"
@@ -158,33 +158,23 @@ def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
     return rows
 
 
-def save_csv(rows: list[dict[str, object]]) -> None:
-    fieldnames = [
-        "panel",
-        "case",
-        "N_bath",
-        "U",
-        "Gamma",
-        "eps_d",
-        "site",
-        "omega",
-        "C_x",
-        "C_y",
-        "C_z",
-        "A_omega",
-        "n_d",
-        "m_z",
-        "residual",
-    ]
-    with CSV_PATH.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv() -> list[dict[str, str]]:
-    with CSV_PATH.open("r", newline="") as f:
-        return list(csv.DictReader(f))
+FIELDNAMES = [
+    "panel",
+    "case",
+    "N_bath",
+    "U",
+    "Gamma",
+    "eps_d",
+    "site",
+    "omega",
+    "C_x",
+    "C_y",
+    "C_z",
+    "A_omega",
+    "n_d",
+    "m_z",
+    "residual",
+]
 
 
 def plot_figure(rows: list[dict[str, object]]) -> None:
@@ -279,11 +269,11 @@ def main() -> None:
     CSV_PATH = OUT_DIR / "fig4_anderson_parity.csv"
     PDF_PATH = OUT_DIR / "fig4_anderson_parity.pdf"
     if args.plot_only:
-        rows = load_csv()
+        rows = read_rows(CSV_PATH)
     else:
         with jax.enable_x64():
             rows = run_calculations(N_bath=args.N_bath)
-        save_csv(rows)
+        write_rows(CSV_PATH, rows, FIELDNAMES)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")
 

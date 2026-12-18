@@ -27,6 +27,7 @@ def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: 
     return float(mom.energy), float(np.mean(np.diag(np.asarray(mom.nn_du))))
 
 
+@pytest.mark.slow
 def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
     """Exact Eq. (16) two-body binding energy matches 2-particle Fock ED to < 1e-10 in 1D and 2D."""
     with jax.enable_x64():
@@ -50,6 +51,7 @@ def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
             assert abs(eb_2d - eb_ed_2d) < 1.0e-10
 
 
+@pytest.mark.slow
 def test_two_body_fgs_converges_toward_exact_and_matches_riemannian():
     """Two-body FGS binding energy converges monotonically toward exact TDL and matches Riemannian FGS."""
     with jax.enable_x64():
@@ -66,6 +68,7 @@ def test_two_body_fgs_converges_toward_exact_and_matches_riemannian():
         assert abs(eb_bcs - eb_riem) < 1.0e-7
 
 
+@pytest.mark.slow
 def test_balanced_fgs_variational_bound_filling_and_double_occupancy_limits():
     """Balanced FGS hits target density, obeys E_FGS >= E_ED, and matches U=0 and large-|U| double occupancy."""
     with jax.enable_x64():
@@ -102,6 +105,7 @@ def test_balanced_fgs_variational_bound_filling_and_double_occupancy_limits():
             assert abs(float(r0.observables.double_occupancy) - 0.25) < 1.0e-12
 
 
+@pytest.mark.slow
 def test_imbalanced_ph_fgs_hits_target_densities_and_obeys_variational_bound():
     """Spin-imbalanced PH-dual FGS hits exact (rho_up, 1 - rho_up), obeys E_FGS >= E_ED, and matches PH duality."""
     with jax.enable_x64():
@@ -147,6 +151,7 @@ def test_imbalanced_ph_fgs_hits_target_densities_and_obeys_variational_bound():
         assert abs(float(res_big.observables.double_occupancy) - 0.25) < 5.0e-3
 
 
+@pytest.mark.slow
 def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
     """Exact finite-L Lieb-Wu BA matches Fock ED energy and Hellmann-Feynman double occupancy to < 1e-10."""
     with jax.enable_x64():

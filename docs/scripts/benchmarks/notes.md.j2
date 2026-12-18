@@ -1,13 +1,34 @@
-{% macro badge(code) -%}
-{% if code == "unresolved" -%}
-<span class='note-badge unresolved'>Open</span>
-{%- else -%}
-<span class='note-badge {{ code }}' title='{{ 'Severity' if code[0] == 's' else 'Confidence' }} {{ code[1] }} of 5'>{{ code|upper }}</span>
-{%- endif %}
-{%- endmacro %}
+{% from "tags.md.j2" import tag, tags, limits, refs with context -%}
 
-{% macro badges(note, omit="") -%}
-{% for code in codes(note) if code != omit %}{{ badge(code) }} {% endfor %}
+{% macro contents(note) -%}
+{% if note.body is defined %}
+{{ measurement_text(note.body, page) }}
+{% else %}
+{% for part in note.parts %}
+{% if part.id is defined %}
+**{{ part.title if part.title is defined else tag_config().roles[part.role] }}**{.note-title #{{ part.id }}} {{ tags(visible_tags(part, "note")|reject("in",item_tags(note))|list) }} {{ refs(part.refs) }} {{ limits(part) }}
+
+{{ measurement_text(part.body, page) }}
+{% else %}
+- **{{ part.title if part.title is defined else tag_config().roles[part.role] }}** {{ measurement_text(part.body, page) }}
+{% endif %}
+{% if part.id is defined %}
+
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if note.next_check is defined and (note.question is not defined or not resolved(note.question)) %}
+
+**Next check.** {{ note.next_check }}
+{% endif %}
+{% if note.question is defined %}
+
+[{{ "See the evidence" if resolved(note.question) else "Help with this check" }}](../queue.md#task-{{ note.question.id }}){% if note.question.issue is defined %} · [Issue #{{ note.question.issue }}]({{ issues }}/{{ note.question.issue }}){% endif %}{{ "\n" -}}
+{% endif %}
+{% if note.followup is defined %}
+
+{{ note.followup }}
+{% endif %}
 {%- endmacro %}
 
 {% macro observation(note) %}
@@ -15,20 +36,15 @@
 <a id="{{ old_id|e }}"></a>
 
 {% endfor %}
-{{ "???" if note.collapsed|default(false) else "!!!" }} reproduction {{ codes(note)|join(" ") or "context" }} "{{ badges(note) }}**{{ note.note }}**{.note-title #{{ anchor(note) }}}"
-{{ note.body|indent(4,true) }}
-{% if note.next_check is defined and (note.question is not defined or "unresolved" in codes(note)) %}
+{{ "???" if note.collapsed|default(false) else "!!!" }} reproduction tone-{{ accent(note) }} "{{ tags(visible_tags(note, 'note')) }} **{{ note.note }}**{.note-title #{{ note.id }}}{% if note.refs is defined %} {{ refs(note.refs) }}{% endif %}"
+{{ contents(note)|trim|indent(4,true) }}
 
-    **Next check.** {{ note.next_check }}
-{% endif %}
-{% if note.question is defined %}
+{% endmacro %}
 
-    [{{ "Help with this check" if "unresolved" in codes(note) else "See the evidence" }}](../queue.md#task-{{ note.question.id }}){% if note.question.issue is defined %} · [Issue #{{ note.question.issue }}]({{ issues }}/{{ note.question.issue }}){% endif %}{{ "\n" -}}
-{% endif %}
-{% if note.followup is defined %}
-
-{{ note.followup|indent(4,true) }}
-{% endif %}
+{% macro related(items) %}
+{% for item in items %}
+{{ tags(visible_tags(item.note,"linked")) }} [{{ item.note.note }}](#{{ item.entry.id }}){% if item.entry.title is defined %} · {{ item.entry.title }}{% endif %}{{ "\n\n" -}}
+{% endfor %}
 {% endmacro %}
 
 {% macro directory(entries, draft) %}
@@ -36,11 +52,10 @@
 <details markdown="1">
 <summary>Reproduction notes ({{ entries|length }})</summary>
 
-[Reproduction protocol](../protocol.md){% if entries|selectattr("severity","defined")|list or entries|selectattr("confidence","defined")|list %} · S is severity and C is confidence (1–5).{% endif %}
-
+[Reproduction protocol](../protocol.md) · [Explore this system]({{ filter_link("../explore.md","system",page.illustration) }})
 
 {% for note in entries %}
-- {{ badges(note) }}[{{ note.note }}](#{{ anchor(note) }})
+- {{ tags(visible_tags(note,"directory")) }} [{{ note.note }}](#{{ anchor(note) }}) {{ refs(targets(note)) }}
 {% endfor %}
 
 [Reproduction queue](../queue.md) · [Draft a question on GitHub]({{ draft }})
@@ -53,10 +68,10 @@
 <div class="note-index" markdown="1">
 {% for code, meaning, entries in groups if entries %}
 <details markdown="1">
-<summary class="note-group">{{ badge(code) }} <span class="note-meaning">{{ meaning }}</span> <span class="note-count">{{ entries|length }}</span></summary>
+<summary class="note-group">{{ tag(code,false) }} <span class="note-meaning">{{ meaning }}</span> <span class="note-count">{{ entries|length }}</span></summary>
 
 {% for page, note in entries %}
-- {{ badges(note, code) }}**{{ page.label }}** [{{ note.note }}]({{ page.path }}#{{ anchor(note) }})
+- {{ tags(visible_tags(note,"directory"), code) }} **{{ page.label }}** [{{ note.note }}]({{ page.path }}#{{ anchor(note) }})
 {% endfor %}
 
 </details>

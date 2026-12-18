@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
+from .._compat import replace
 from .._state import VariationalState
 from ..gaussian import fermions
 from ..geometry.tangent import qr_orthonormalize
-from ..vqs.gaussian_sum import GaussianMixture, GaussianSum
+from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, SlaterKet
+from ..vqs.slater import SpinSlater
 from ._base import (
     AbstractMinimizer,
     ManifoldProblem,
@@ -131,6 +135,140 @@ def _lcgs_retract(branches: Any, v: Any, step: Array, reorth_fn: Any) -> Any:
         return branches.retract_step(v, step)
     moved = jax.tree.map(lambda x, dv: (x + step * dv).astype(x.dtype), branches, v)
     return moved.retract() if hasattr(moved, "retract") else moved
+
+
+def _rotate_rows(X: Array, idx: np.ndarray, key: Array, scale: float) -> Array:
+    r"""Left-multiply rows `idx` of each `(..., L, K)` frame by a Cayley rotation with $\|A\|_F = \mathrm{scale}$."""
+    m = idx.size
+    G = jax.random.normal(key, (*X.shape[:-2], m, m), dtype=X.dtype)
+    A = G - G.conj().mT
+    norm = jnp.linalg.norm(A, axis=(-2, -1), keepdims=True)
+    A = scale * A / jnp.where(norm > 0, norm, 1.0)
+    eye = jnp.eye(m, dtype=X.dtype)
+    Q = jnp.linalg.solve(eye - 0.5 * A, eye + 0.5 * A)
+    return X.at[..., idx, :].set(Q @ X[..., idx, :])
+
+
+def perturb_sites(
+    state: Any,
+    sites: Sequence[int] | slice | Array,
+    key: Array,
+    *,
+    scale: float = 0.35,
+    spin: str = "both",
+) -> Any:
+    r"""Rotate the orbital rows on `sites` by a random unitary, leaving every other row untouched.
+
+    The rows indexed by `sites` are left-multiplied by an exact $SO(m)$ or $U(m)$ Cayley
+    matrix $Q = (I - \tfrac{1}{2} A)^{-1}(I + \tfrac{1}{2} A)$ with skew-Hermitian $A$ and
+    $\|A\|_F = \mathrm{scale}$ (independent of $m$), so column orthonormality
+    $X^\dagger X = I$ is preserved exactly. This localized perturbation expands
+    Boutin–Bauer LCGS impurity states (`arXiv:2105.01088`) around an impurity window
+    without disturbing distant bath orbitals.
+
+    Parameters
+    ----------
+    state : SpinSlater, SlaterKet, GaussianSum, or Array
+        Unbatched or batched orbital state, or a raw `(..., L, K)` orbital matrix. Every
+        batch element receives an independent rotation.
+    sites : sequence of int, slice, or 1D Array
+        Static, unique site indices in $\{0, \dots, L-1\}$ (negative indices wrap).
+    key : Array
+        JAX PRNG key.
+    scale : float, optional
+        Frobenius norm of the Cayley generator $A$.
+    spin : str, optional
+        For `SpinSlater` states: `"both"` (independent rotations, default), `"down"`,
+        `"up"`, or `"same"` (one rotation shared by both sectors of equal dtype).
+
+    Returns
+    -------
+    Any
+        Perturbed state of the same type and shape as `state`.
+    """
+    if spin not in ("both", "down", "up", "same"):
+        raise ValueError(f"Unknown spin={spin!r}; expected 'both', 'down', 'up', or 'same'.")
+    if isinstance(state, GaussianSum):
+        return replace(state, branches=perturb_sites(state.branches, sites, key, scale=scale, spin=spin))
+
+    def rotate(X: Array, k: Array) -> Array:
+        idx = np.arange(X.shape[-2])[sites if isinstance(sites, slice) else np.asarray(sites)]
+        if idx.ndim != 1 or idx.size == 0 or np.unique(idx).size != idx.size:
+            raise ValueError(f"sites must select a non-empty set of unique sites, got {sites!r}.")
+        return _rotate_rows(X, idx, k, scale)
+
+    if isinstance(state, SpinSlater):
+        k_down, k_up = (key, key) if spin == "same" else jax.random.split(key)
+        return replace(
+            state,
+            down=state.down if spin == "up" else rotate(state.down, k_down),
+            up=state.up if spin == "down" else rotate(state.up, k_up),
+        )
+    if isinstance(state, SlaterKet):
+        return replace(state, orbitals=rotate(state.orbitals, key))
+    return rotate(jnp.asarray(state), key)
+
+
+def spin_flip_pair(
+    state: SpinSlater | GaussianSum,
+    *,
+    coeffs: Array | None = None,
+    target_branches: int | None = None,
+    sites: Sequence[int] | slice | Array = slice(None),
+    key: Array | None = None,
+    scale: float = 0.35,
+) -> GaussianSum:
+    r"""Pair every `SpinSlater` branch with its spin-flipped partner in a `GaussianSum`.
+
+    A broken-symmetry determinant $|\Phi\rangle = |\Phi_\downarrow\rangle \otimes |\Phi_\uparrow\rangle$
+    with $N_\downarrow = N_\uparrow$ and its partner
+    $|\tilde{\Phi}\rangle = |\Phi_\uparrow\rangle \otimes |\Phi_\downarrow\rangle$ span
+
+    $$
+    |\Psi\rangle = c_0 |\Phi\rangle + c_1 |\tilde{\Phi}\rangle,
+    $$
+
+    which restores spin-flip symmetry at rank two and lies below the spin-restricted
+    Hartree–Fock saddle that traps a single symmetric determinant on single-impurity
+    Anderson and Kondo models (`arXiv:2105.01088`).
+
+    Parameters
+    ----------
+    state : SpinSlater or GaussianSum
+        One unbatched `SpinSlater`, or a `GaussianSum` of them; its coefficients are not reused.
+    coeffs : Array, optional
+        Coefficients of the returned branches. Defaults to ones.
+    target_branches : int, optional
+        Rank of the result. Branches `(2 a, 2 a + 1)` are spin-flip partners: first the
+        input branches, then `perturb_sites` copies of them (cyclically) on `sites`, which
+        requires `key`. Defaults to twice the number of input branches.
+    sites : sequence of int, slice, or 1D Array, optional
+        Sites rotated in the additional pairs. Defaults to all sites.
+    key : Array, optional
+        JAX PRNG key for the additional pairs.
+    scale : float, optional
+        Rotation scale of the additional pairs.
+
+    Returns
+    -------
+    GaussianSum
+        Spin-flip-paired state with `target_branches` branches.
+    """
+    seeds = [state.branch(a) for a in range(state.n_branches)] if isinstance(state, GaussianSum) else [state]
+    if seeds[0].down.shape != seeds[0].up.shape:
+        raise ValueError("spin_flip_pair requires equal numbers of down and up fermions.")
+    target = 2 * len(seeds) if target_branches is None else target_branches
+    if target > 2 * len(seeds) and key is None:
+        raise ValueError("spin_flip_pair needs `key` to add pairs beyond the input branches.")
+    n_new = max(0, -(-target // 2) - len(seeds))
+    new = [
+        perturb_sites(seeds[a % len(seeds)], sites, k, scale=scale)
+        for a, k in enumerate(jax.random.split(key, n_new) if n_new else ())
+    ]
+    branches = [b for s in seeds + new for b in (s, replace(s, down=s.up, up=s.down))][:target]
+    if coeffs is None:
+        coeffs = jnp.ones(target, dtype=jnp.finfo(seeds[0].down.dtype).dtype)
+    return GaussianSum.from_branches(coeffs, branches)
 
 
 def _perturb_branch(branch: Any, key: Array, scale: float = 0.25, *, unitary: bool = False) -> Any:
@@ -844,5 +982,7 @@ __all__ = [
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
     "minimize_projected_gaussian_sum",
+    "perturb_sites",
     "solve_generalized_eigen",
+    "spin_flip_pair",
 ]

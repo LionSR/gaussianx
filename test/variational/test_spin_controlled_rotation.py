@@ -167,6 +167,7 @@ def _dense_hubbard_matrix(H: operator.Hubbard, n_dn: int, n_up: int) -> jnp.ndar
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_fock_slater_primitives_nodal_ad_and_sampler():
     """Verify slater_fock_amplitude, smooth nodal AD, log_amplitude, and exact O(L n^2) Fock sampler."""
     with jax.enable_x64():
@@ -259,6 +260,7 @@ def test_fock_slater_primitives_nodal_ad_and_sampler():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion1_unitarity_orthogonality_entropy_and_pytree_contracts():
     """Verify unitarity, exact eigenlabel orthogonality (+ non-unitary negative control), entropy, and PyTree/Equinox."""
     with jax.enable_x64():
@@ -392,6 +394,7 @@ def test_criterion1_unitarity_orthogonality_entropy_and_pytree_contracts():
         assert_allclose(R_vmap[1], U_cplx.rotation_matrix(d_batch[1]), atol=1e-14)
 
 
+@pytest.mark.slow
 def test_criterion1_zero_rotation_atomic_hubbard_and_exact_dimer():
     """Verify zero-rotation match, atomic-limit conditional permutation vs #16 oracle, and exact 2-site Hubbard dimer."""
     with jax.enable_x64():
@@ -537,6 +540,7 @@ def test_criterion1_zero_rotation_atomic_hubbard_and_exact_dimer():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion2_complex_peierls_jw_signs_relabeling_and_stale_control():
     """Verify Peierls Hermiticity/phase gradient, 4-mode JW signs, relabeling invariance, and stale-control failure."""
     with jax.enable_x64():
@@ -801,6 +805,7 @@ def test_criterion2_complex_peierls_jw_signs_relabeling_and_stale_control():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion3_wick_violation_and_same_spin_obstruction():
     """Verify 2-site & 3-mode thermal Wick violations (+ 3 null controls) and same-spin correlation obstruction."""
     with jax.enable_x64():

@@ -14,7 +14,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -26,6 +25,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.models.kondo_parity import extract_kondo_length, yosida_anisotropic_energy_and_m
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig1_kondo_qpt.csv"
@@ -233,35 +233,25 @@ def run_calculations(
     return rows
 
 
-def save_csv(rows: list[dict[str, object]]) -> None:
-    fieldnames = [
-        "panel",
-        "L",
-        "j_perp",
-        "j_par",
-        "site",
-        "h_over_tk",
-        "E_rel",
-        "E_yosida",
-        "m",
-        "m_yosida",
-        "chi_l",
-        "sum_chi",
-        "xi_K",
-        "T_K",
-        "m_BA",
-        "residual",
-        "steps",
-    ]
-    with CSV_PATH.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv() -> list[dict[str, str]]:
-    with CSV_PATH.open("r", newline="") as f:
-        return list(csv.DictReader(f))
+FIELDNAMES = [
+    "panel",
+    "L",
+    "j_perp",
+    "j_par",
+    "site",
+    "h_over_tk",
+    "E_rel",
+    "E_yosida",
+    "m",
+    "m_yosida",
+    "chi_l",
+    "sum_chi",
+    "xi_K",
+    "T_K",
+    "m_BA",
+    "residual",
+    "steps",
+]
 
 
 def plot_figure(rows: list[dict[str, object]]) -> None:
@@ -414,11 +404,11 @@ def main() -> None:
     CSV_PATH = OUT_DIR / "fig1_kondo_qpt.csv"
     PDF_PATH = OUT_DIR / "fig1_kondo_qpt_and_bethe.pdf"
     if args.plot_only:
-        rows = load_csv()
+        rows = read_rows(CSV_PATH)
     else:
         with jax.enable_x64():
             rows = run_calculations(L_qpt=args.L_qpt, L_cloud=args.L_cloud, L_ba=args.L_ba)
-        save_csv(rows)
+        write_rows(CSV_PATH, rows, FIELDNAMES)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")
 

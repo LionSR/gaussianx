@@ -1,37 +1,40 @@
 """Reproduce Figs. 2, 3 and 4(a) of arXiv:1512.07238 (bound states in boson impurity models).
 
-Three stages, each writing CSV files under `data/`:
+Stages, each reading and writing CSV files under `data/`:
 
-    python reproduce_1512_07238.py variational                            # ansatz on the infinite chain (lines)
-    python reproduce_1512_07238.py exact --excitations 3 --detuning 0.0   # exact markers, one (N, Delta) per run
-    python reproduce_1512_07238.py plot                                   # figures from the stored CSV files
+    python reproduce_1512_07238.py variational             # ansatz on the infinite chain (lines)
+    python reproduce_1512_07238.py exact --list            # exact marker points, cheapest first
+    python reproduce_1512_07238.py exact --point 17        # one point; `--point all` runs every one in turn
+    python reproduce_1512_07238.py collect                 # merge new point files into data/exact.csv
+    python reproduce_1512_07238.py plot                    # figures from the stored CSV files
 
 The paper's markers are DMRG on 1000 bath sites. The markers here are exact: the
 two-excitation T-matrix on 1001 sites or more, the three-excitation T-matrix on the same
 chain where its root is isolated (energy only), and otherwise diagonalization of the
 N-excitation sector on an open chain whose half-width is a fixed multiple of the
 variational localization length. Sectors above `--max-dimension` states and chains
-longer than `MAX_HALF_WIDTH` are skipped and listed.
+longer than `MAX_HALF_WIDTH` are not listed. Every point is stored on its own, so points
+can run independently, for instance as one job-array task each.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
-import subprocess
 import time
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-import gaussianx as ng
+from gaussianx import plotting as plots
+from gaussianx.experiment import read_rows, write_rows
 from gaussianx.models import boson_impurity_bound as bi
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
+POINTS = DATA / "exact_points"
 ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "shi_2016_boson_impurity"
 
 # Marker couplings read off the published figures: 0.02-0.10 in steps of 0.01, then steps of 0.05.
@@ -42,6 +45,9 @@ CASES = [(N, 0.0) for N in (2, 3, 4, 5)] + [(N, Delta) for N in (3, 4) for Delta
 FIG4_OMEGA = 0.5
 T_MATRIX_HALF_WIDTH = 500  # 1001 sites, the bath size of the paper's DMRG
 MAX_HALF_WIDTH = 1200  # longer bound states are skipped; the paper's 1000 sites would not hold them either
+WIDTH_FACTOR = 10.0  # half-width of the diagonalized chain in units of the variational xi_g
+MAX_RESTARTS = 300  # Lanczos cycles of 80 steps; the gap closes at weak coupling
+RESIDUAL = 1e-9  # points with a larger residual norm are not stored
 
 VARIATIONAL_FIELDS = (
     "N", "Delta", "Omega", "energy", "binding_energy", "alpha", "beta", "gamma", "e1", "e2",
@@ -58,17 +64,9 @@ def binding_energy(energy, Delta):
     return abs(energy - min(Delta, 0.0))
 
 
-def read_rows(path: Path) -> list[dict[str, float | str]]:
-    """Rows of a CSV file with every numeric column parsed."""
-
-    def parse(value):
-        try:
-            return float(value)
-        except ValueError:
-            return value
-
-    with path.open() as handle:
-        return [{key: parse(value) for key, value in row.items()} for row in csv.DictReader(handle)]
+def table(path: Path) -> list[dict]:
+    """Rows of a stored table; empty fields (quantities a method does not give) read as NaN."""
+    return read_rows(path, types={"method": str}, default=lambda text: float(text) if text else math.nan)
 
 
 def run_variational() -> None:
@@ -79,102 +77,108 @@ def run_variational() -> None:
             in_axes=(0, None, None),
         )
     )
-    DATA.mkdir(exist_ok=True)
-    with (DATA / "variational.csv").open("w", newline="") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
-        writer.writerow(VARIATIONAL_FIELDS)
-        for N, Delta in CASES:
-            start = time.perf_counter()
-            states = jax.tree.map(np.asarray, sweep(jnp.asarray(omegas), Delta, float(N)))
-            for i, Omega in enumerate(omegas):
-                energy = states.energy[i]
-                writer.writerow(
-                    [N, Delta, f"{Omega:.12g}", repr(float(energy)), repr(float(binding_energy(energy, Delta)))]
-                    + [repr(float(v)) for v in states.amplitudes[i]]
-                    + [repr(float(v)) for v in states.poles[i]]
-                    + [repr(float(states.xi_g[i])), repr(float(states.xi_e[i]))]
-                    + [repr(float(v)) for v in states.correlation_eigenvalues[i, :2]]
-                    + [f"{states.gradient[i]:.3e}", int(states.converged[i])]
-                )
-            print(
-                f"variational N={N} Delta={Delta:+.1f}: {len(omegas)} couplings, "
-                f"{int(states.converged.sum())} converged, max gradient {states.gradient.max():.1e}, "
-                f"{time.perf_counter() - start:.1f} s",
-                flush=True,
-            )
-
-
-def run_exact(N: int, Delta: float, *, width_factor: float, max_dimension: float) -> None:
-    if (N, Delta) not in CASES:
-        raise SystemExit(f"(N, Delta) = ({N}, {Delta}) is not one of the cases of Figs. 2-4: {CASES}")
-    variational = {
-        row["Omega"]: row for row in read_rows(DATA / "variational.csv") if (row["N"], row["Delta"]) == (N, Delta)
-    }
-    path = DATA / "exact" / f"N{N}_Delta{Delta:+.1f}.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    done = {row["Omega"] for row in read_rows(path)} if path.exists() else set()
-    if not path.exists():
-        with path.open("w", newline="") as handle:
-            csv.writer(handle, lineterminator="\n").writerow(EXACT_FIELDS)
-
-    for Omega in MARKER_OMEGAS[::-1]:
-        if Omega in done:
-            continue
-        xi = variational[Omega]["xi_g"]
-        half_width = max(30, math.ceil(width_factor * xi))
-        # N bath bosons, or N - 1 with the impurity excited.
-        dimension = math.comb(half_width + N, N) + math.comb(half_width + N - 1, N - 1)
-        skip = f"skip N={N} Delta={Delta:+.1f} Omega={Omega}: xi_g={xi:.1f} needs half-width {half_width}"
-        if half_width > MAX_HALF_WIDTH:
-            print(skip, flush=True)
-            continue
-        long_chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, max(half_width, T_MATRIX_HALF_WIDTH))
+    rows = []
+    for N, Delta in CASES:
         start = time.perf_counter()
-        row = {"N": N, "Delta": Delta, "Omega": Omega, "method": "t_matrix", "half_width": long_chain.hopping.shape[0] - 1}
-        three_energy = float(bi.exact_three_excitation_energy(long_chain)) if N == 3 else math.nan
-        if N == 2:
-            state = bi.exact_two_excitation_bound_state(long_chain)
-        elif np.isfinite(three_energy):
-            state = None  # the three-excitation T-matrix gives the energy only
-            energy = three_energy
-        else:
-            if dimension > max_dimension:
-                print(f"{skip}, {dimension} states", flush=True)
-                continue
-            state = bi.exact_fock_bound_state(bi.BosonImpurityModel.folded_chain(Delta, Omega, half_width), N)
-            row |= {"method": "fock", "half_width": half_width, "dimension": dimension}
-        if state is not None:
-            state = jax.tree.map(np.asarray, state)
-            energy = float(state.energy)
-            p_plus, p_minus = state.correlation_eigenvalues[:2]
-            row |= {
-                "impurity_occupation": repr(float(state.impurity_occupation)),
-                "xi_g": repr(float(state.xi_g)),
-                "xi_e": repr(float(state.xi_e)),
-                "p_plus": repr(float(p_plus)),
-                "p_minus": repr(float(p_minus)),
-                "p_rest": repr(float(N - p_plus - p_minus)),
-                "residual": f"{state.residual:.3e}",
-            }
-        row |= {
-            "energy": repr(energy),
-            "binding_energy": repr(float(binding_energy(energy, Delta))),
-            "seconds": f"{time.perf_counter() - start:.1f}",
-        }
-        with path.open("a", newline="") as handle:
-            csv.DictWriter(handle, EXACT_FIELDS, lineterminator="\n").writerow(row)
+        states = jax.tree.map(np.asarray, sweep(jnp.asarray(omegas), Delta, float(N)))
+        for i, Omega in enumerate(omegas):
+            energy = states.energy[i]
+            rows.append(
+                [N, Delta, f"{Omega:.12g}", repr(float(energy)), repr(float(binding_energy(energy, Delta)))]
+                + [repr(float(v)) for v in states.amplitudes[i]]
+                + [repr(float(v)) for v in states.poles[i]]
+                + [repr(float(states.xi_g[i])), repr(float(states.xi_e[i]))]
+                + [repr(float(v)) for v in states.correlation_eigenvalues[i, :2]]
+                + [f"{states.gradient[i]:.3e}", int(states.converged[i])]
+            )
         print(
-            f"exact N={N} Delta={Delta:+.1f} Omega={Omega}: {row['method']}, M={row['half_width']} "
-            f"({row['half_width'] / xi:.1f} xi_g), E={energy:.10f}, residual={row.get('residual', 'n/a')}, {row['seconds']} s",
+            f"variational N={N} Delta={Delta:+.1f}: {len(omegas)} couplings, "
+            f"{int(states.converged.sum())} converged, max gradient {states.gradient.max():.1e}, "
+            f"{time.perf_counter() - start:.1f} s",
             flush=True,
         )
+    write_rows(DATA / "variational.csv", rows, VARIATIONAL_FIELDS, lineterminator="\n")
 
 
-def _pdf_to_webp(pdf: Path) -> None:
-    subprocess.run(["pdftoppm", "-png", "-r", "180", "-singlefile", str(pdf), str(pdf.with_suffix(""))], check=True)
-    png = pdf.with_suffix(".png")
-    subprocess.run(["cwebp", "-quiet", "-q", "92", str(png), "-o", str(ASSETS / f"{pdf.stem}.webp")], check=True)
-    png.unlink()
+def exact_points(max_dimension: float) -> list[dict]:
+    """Marker points within reach, cheapest first: T-matrix points, then sectors by dimension."""
+    xi = {(row["N"], row["Delta"], row["Omega"]): row["xi_g"] for row in table(DATA / "variational.csv")}
+    points = []
+    for N, Delta in CASES:
+        for Omega in MARKER_OMEGAS:
+            half_width = max(30, math.ceil(WIDTH_FACTOR * xi[N, Delta, Omega]))
+            # N bath bosons, or N - 1 with the impurity excited.
+            dimension = math.comb(half_width + N, N) + math.comb(half_width + N - 1, N - 1)
+            if half_width <= MAX_HALF_WIDTH and (N <= 3 or dimension <= max_dimension):
+                points.append({"N": N, "Delta": Delta, "Omega": Omega, "half_width": half_width, "dimension": dimension})
+    return sorted(points, key=lambda point: (point["N"] > 2, point["dimension"]))
+
+
+def point_file(point: dict) -> Path:
+    return POINTS / f"N{point['N']}_Delta{point['Delta']:+.1f}_Omega{point['Omega']:.2f}.csv"
+
+
+def stored_rows() -> dict[tuple, dict]:
+    """Collected rows and point files not yet collected, keyed by (N, Delta, Omega)."""
+    paths = [path for path in (DATA / "exact.csv", *sorted(POINTS.glob("*.csv"))) if path.exists()]
+    rows = [row for path in paths for row in read_rows(path)]
+    return {(int(row["N"]), float(row["Delta"]), float(row["Omega"])): row for row in rows}
+
+
+def run_exact(point: dict, max_dimension: float) -> None:
+    N, Delta, Omega, half_width = point["N"], point["Delta"], point["Omega"], point["half_width"]
+    start = time.perf_counter()
+    long_chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, max(half_width, T_MATRIX_HALF_WIDTH))
+    row = {"N": N, "Delta": Delta, "Omega": Omega, "method": "t_matrix", "half_width": long_chain.hopping.shape[0] - 1}
+    three_energy = float(bi.exact_three_excitation_energy(long_chain)) if N == 3 else math.nan
+    if N == 2:
+        state = bi.exact_two_excitation_bound_state(long_chain)
+    elif np.isfinite(three_energy):
+        state = None  # the three-excitation T-matrix gives the energy only
+        energy = three_energy
+    elif point["dimension"] > max_dimension:
+        print(f"skip N={N} Delta={Delta:+.1f} Omega={Omega}: {point['dimension']} states", flush=True)
+        return
+    else:
+        chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, half_width)
+        state = bi.exact_fock_bound_state(chain, N, max_restarts=MAX_RESTARTS)
+        row |= {"method": "fock", "half_width": half_width, "dimension": point["dimension"]}
+        if not state.residual < RESIDUAL:
+            print(f"not converged N={N} Delta={Delta:+.1f} Omega={Omega}: residual {state.residual:.1e}", flush=True)
+            return
+    if state is not None:
+        state = jax.tree.map(np.asarray, state)
+        energy = float(state.energy)
+        p_plus, p_minus = state.correlation_eigenvalues[:2]
+        row |= {
+            "impurity_occupation": repr(float(state.impurity_occupation)),
+            "xi_g": repr(float(state.xi_g)),
+            "xi_e": repr(float(state.xi_e)),
+            "p_plus": repr(float(p_plus)),
+            "p_minus": repr(float(p_minus)),
+            "p_rest": repr(float(N - p_plus - p_minus)),
+            "residual": f"{state.residual:.3e}",
+        }
+    row |= {
+        "energy": repr(energy),
+        "binding_energy": repr(float(binding_energy(energy, Delta))),
+        "seconds": f"{time.perf_counter() - start:.1f}",
+    }
+    write_rows(point_file(point), [row], EXACT_FIELDS, lineterminator="\n")
+    print(
+        f"exact N={N} Delta={Delta:+.1f} Omega={Omega}: {row['method']}, M={row['half_width']}, "
+        f"dim={row.get('dimension', 'n/a')}, E={energy:.10f}, residual={row.get('residual', 'n/a')}, {row['seconds']} s",
+        flush=True,
+    )
+
+
+def run_collect() -> None:
+    rows = stored_rows()
+    ordered = [rows[key] for key in sorted(rows, key=lambda key: (key[0], -key[1], -key[2]))]
+    write_rows(DATA / "exact.csv", ordered, EXACT_FIELDS, lineterminator="\n")
+    for path in POINTS.glob("*.csv"):
+        path.unlink()
+    print(f"collected {len(ordered)} points into {DATA / 'exact.csv'}")
 
 
 def run_plot() -> None:
@@ -182,19 +186,21 @@ def run_plot() -> None:
     import matplotlib.pyplot as plt
     from matplotlib.ticker import NullFormatter
 
-    variational = read_rows(DATA / "variational.csv")
-    exact = [row for path in sorted((DATA / "exact").glob("*.csv")) for row in read_rows(path)]
-    exact = [row for row in exact if row["residual"] == "" or row["residual"] < 1e-8]
+    variational = table(DATA / "variational.csv")
+    exact = table(DATA / "exact.csv")
 
     def column(rows, N, Delta, x, y):
-        chosen = sorted((row[x], row[y]) for row in rows if (row["N"], row["Delta"]) == (N, Delta))
+        chosen = sorted(
+            (row[x], row[y]) for row in rows if (row["N"], row["Delta"]) == (N, Delta) and np.isfinite(row[y])
+        )
         return np.asarray(chosen).reshape(-1, 2).T
-
-    plots = ng.plotting
 
     def plain_ticks(axis, values):
         axis.set_ticks(values, [f"{value:g}" for value in values])
         axis.set_minor_formatter(NullFormatter())
+
+    def save(fig, k):
+        plots.savefig(fig, HERE / f"repro_1512_fig{k}.pdf", webp=ASSETS / f"repro_1512_fig{k}.webp", close=True)
 
     method = [Line2D([], [], color=plots.GRAY, lw=1.2), Line2D([], [], color=plots.GRAY, marker="o", mfc="none", ls="")]
     with plots.style():
@@ -219,8 +225,7 @@ def run_plot() -> None:
         axes[1].set_xlim(0.015, 1.1)
         plain_ticks(axes[1].xaxis, [0.02, 0.05, 0.1, 0.2, 0.5, 1.0])
         axes[1].set_xlabel(r"$\Omega/J$")
-        plots.savepdf(fig, HERE / "repro_1512_fig2.pdf")
-        plt.close(fig)
+        save(fig, 2)
 
         # Fig. 3: localization lengths at resonance, N = 2..5.
         colors = {2: plots.INK, 3: plots.BLUE, 4: plots.RUST, 5: plots.TEAL}
@@ -229,7 +234,7 @@ def run_plot() -> None:
         for ax, field, label in zip(axes, ("xi_g", "xi_e"), "ab", strict=True):
             for N in (5, 4, 3, 2):
                 ax.loglog(*column(variational, N, 0.0, "Omega", field), color=colors[N], lw=1.2)
-                omega, xi = column([row for row in exact if row[field] != ""], N, 0.0, "Omega", field)
+                omega, xi = column(exact, N, 0.0, "Omega", field)
                 shown = omega <= 0.5
                 ax.loglog(omega[shown], xi[shown], markers[N], color=colors[N], mfc="none", ms=4.5, label=f"$N = {N}$")
             ax.set_ylabel(rf"$\xi_{{\mathrm{{{field[-1]}}}}}$")
@@ -243,13 +248,13 @@ def run_plot() -> None:
         axes[1].set_xlim(0.016, 1.05)
         plain_ticks(axes[1].xaxis, [0.02, 0.05, 0.1, 0.2, 0.5, 1.0])
         axes[1].set_xlabel(r"$\Omega/J$")
-        plots.savepdf(fig, HERE / "repro_1512_fig3.pdf")
-        plt.close(fig)
+        save(fig, 3)
 
         # Fig. 4(a): eigenvalues of the one-body correlation matrix at Delta = 0, Omega = 0.5.
         fig, ax = plt.subplots(figsize=(3.6, 2.9), constrained_layout=True)
-        # Energy-only rows (three-excitation T-matrix) have no correlation eigenvalues.
-        at_point = [row for row in exact if (row["Delta"], row["Omega"]) == (0.0, FIG4_OMEGA) and row["p_plus"] != ""]
+        at_point = [
+            row for row in exact if (row["Delta"], row["Omega"]) == (0.0, FIG4_OMEGA) and np.isfinite(row["p_plus"])
+        ]
         ansatz = [row for row in variational if (row["Delta"], row["Omega"]) == (0.0, FIG4_OMEGA)]
         numbers = [row["N"] for row in at_point]
         series = [("p_plus", "s", plots.INK, r"$p_+$"), ("p_minus", "o", plots.BLUE, r"$p_-$")]
@@ -264,12 +269,7 @@ def run_plot() -> None:
         ax.set_xticks([2, 3, 4, 5])
         ax.set_ylim(3e-4, 9)
         ax.legend(loc="center right", fontsize=7)
-        plots.savepdf(fig, HERE / "repro_1512_fig4.pdf")
-        plt.close(fig)
-
-    ASSETS.mkdir(parents=True, exist_ok=True)
-    for k in (2, 3, 4):
-        _pdf_to_webp(HERE / f"repro_1512_fig{k}.pdf")
+        save(fig, 4)
 
 
 def main() -> None:
@@ -277,20 +277,28 @@ def main() -> None:
     stages = parser.add_subparsers(dest="stage", required=True)
     stages.add_parser("variational")
     exact = stages.add_parser("exact")
-    exact.add_argument("--excitations", type=int, required=True, choices=(2, 3, 4, 5))
-    exact.add_argument("--detuning", type=float, required=True, choices=(0.0, 0.2, -0.2))
-    exact.add_argument("--width-factor", type=float, default=10.0, help="half-width in units of the variational xi_g")
-    exact.add_argument("--max-dimension", type=float, default=5e6, help="largest sector to diagonalize")
+    exact.add_argument("--max-dimension", type=float, default=3.3e8, help="largest sector to diagonalize")
+    which = exact.add_mutually_exclusive_group(required=True)
+    which.add_argument("--list", action="store_true", help="print the points and exit")
+    which.add_argument("--point", help="index in the list, or `all`")
+    stages.add_parser("collect")
     stages.add_parser("plot")
     args = parser.parse_args()
     with jax.enable_x64():
         if args.stage == "variational":
             run_variational()
         elif args.stage == "exact":
-            run_exact(
-                args.excitations, args.detuning,
-                width_factor=args.width_factor, max_dimension=args.max_dimension,
-            )  # fmt: skip
+            points = exact_points(args.max_dimension)
+            done = stored_rows()
+            if args.list:
+                for index, point in enumerate(points):
+                    print(index, point, "done" if (point["N"], point["Delta"], point["Omega"]) in done else "")
+            else:
+                for point in points if args.point == "all" else [points[int(args.point)]]:
+                    if (point["N"], point["Delta"], point["Omega"]) not in done:
+                        run_exact(point, args.max_dimension)
+        elif args.stage == "collect":
+            run_collect()
         else:
             run_plot()
 

@@ -35,7 +35,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import functools
 import math
 from pathlib import Path
@@ -49,6 +48,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models.anderson_holstein import solve_anderson_holstein_best_ground
+from gaussianx.experiment import read_rows, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 
@@ -355,19 +355,6 @@ FIELDNAMES = [
 ]
 
 
-def save_csv(rows: list[dict[str, object]], csv_path: Path) -> None:
-    csv_path.parent.mkdir(parents=True, exist_ok=True)
-    with csv_path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(csv_path: Path) -> list[dict[str, str]]:
-    with csv_path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def _col(sub: list[dict], key: str) -> np.ndarray:
     return np.array([float(r[key]) for r in sub], dtype=np.float64)
 
@@ -577,11 +564,11 @@ def main() -> None:
     pdf_path = args.outdir / "fig7_anderson_holstein.pdf"
 
     if args.plot_only:
-        rows = load_csv(csv_path)
+        rows = read_rows(csv_path)
     else:
         with jax.enable_x64():
             rows = run_calculations(L_lead=args.L_lead, t_max=args.t_max, dt=args.dt)
-        save_csv(rows, csv_path)
+        write_rows(csv_path, rows, FIELDNAMES)
     plot_figure(rows, pdf_path)
     print(f"Saved {csv_path} and {pdf_path}")
 

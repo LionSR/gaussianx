@@ -79,7 +79,8 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) for mathematical expressions. Avoid `\operatorname{...}` and `\bm{...}` (use `\mathrm{...}` and `\mathbf{...}`), and keep `$...$` out of Markdown headings.
 - Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
-- Update `docs/` and `benchmarks/README.md` when adding public modules or completed benchmarks.
+- Update `docs/` when adding public modules. A completed benchmark adds its own record under `docs/benchmarks/<topic>/` and edits no shared list ([Add a paper](docs/scripts/README.md#add-a-paper)).
+- Follow the [reproduction philosophy](docs/benchmarks/protocol.md#reproduction-philosophy) and [benchmark authoring guide](docs/scripts/README.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
 
 ### Figures (`gaussianx.plotting`)
 
@@ -110,8 +111,10 @@ Run these checks before committing or updating a pull request:
 # 2. Lint (syntax, undefined names, unused variables; package re-exports allowed)
 uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test examples
 
-# 3. Full test suite (includes DAG, PyTree, and smooth-AD contracts)
-.venv/bin/python -m pytest -q
+# 3. Fast test tier, as run on pull requests (includes DAG, PyTree, and smooth-AD contracts).
+#    Mark a test `@pytest.mark.slow` when it takes more than about ten seconds; main and the
+#    nightly run execute the full suite (`pytest -q`).
+.venv/bin/python -m pytest -q -m "not slow"
 
 # 4. Documentation site build (mkdocstrings + mkdocs-jupyter + gen_ref_pages + MathJax)
 uv run --no-project --python 3.14 --with-editable '.[docs]' \

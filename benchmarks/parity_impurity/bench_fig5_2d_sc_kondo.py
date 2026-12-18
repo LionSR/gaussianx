@@ -28,7 +28,6 @@ Outputs (in `--outdir`, default `benchmarks/parity_impurity/`):
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -40,21 +39,11 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.observable import spectra
+from gaussianx.experiment import parse_floats, read_rows, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_J_LIST = [0.4, 0.8, 1.2, 1.6, 1.8, 2.0, 2.2, 2.6, 3.2, 4.0, 5.0]
-
-
-def _parse_float_list(raw: list[str] | None, default: list[float]) -> list[float]:
-    if not raw:
-        return list(default)
-    vals: list[float] = []
-    for tok in raw:
-        for part in tok.split(","):
-            s = part.strip()
-            if s:
-                vals.append(float(s))
-    return sorted(set(vals))
 
 
 def _bulk_gap_2d(delta_2d: np.ndarray) -> float:
@@ -87,15 +76,6 @@ def _kondo_radius_2d(chi_2d: np.ndarray) -> float:
     if denom <= 1e-14:
         return math.nan
     return math.sqrt(float(np.sum(w * r2)) / denom)
-
-
-def _find_zero_crossing(x: np.ndarray, y: np.ndarray) -> float:
-    for i in range(len(x) - 1):
-        if y[i] >= 0.0 and y[i + 1] <= 0.0:
-            if abs(y[i + 1] - y[i]) < 1e-15:
-                return float(x[i])
-            return float(x[i] - y[i] * (x[i + 1] - x[i]) / (y[i + 1] - y[i]))
-    return math.nan
 
 
 def _canonical_delta(delta_2d: np.ndarray) -> np.ndarray:
@@ -235,7 +215,7 @@ def run_calculations(
         [(singlet_data[J]["E"] - doublet_data[J]["E"]) / Delta_bulk for J in J_sorted],
         dtype=np.float64,
     )
-    J_c = _find_zero_crossing(J_arr, dE_arr)
+    J_c = spectra.first_downward_zero(J_arr, dE_arr)
 
     doublet_Js = [J for J, de in zip(J_sorted, dE_arr) if de > 0.0]
     singlet_Js = [J for J, de in zip(J_sorted, dE_arr) if de <= 0.0]
@@ -390,19 +370,6 @@ FIELDNAMES = [
     "Delta_xy",
     "chi_xy",
 ]
-
-
-def save_csv(rows: list[dict[str, object]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
 
 
 def plot_figure(
@@ -660,10 +627,10 @@ def main() -> None:
     pdf_path = outdir / "fig5_2d_sc_kondo.pdf"
 
     if args.plot_only:
-        rows = load_csv(csv_path)
+        rows = read_rows(csv_path)
         maps_npz = dict(np.load(npz_path))
     else:
-        J_list = _parse_float_list(args.J_list, DEFAULT_J_LIST)
+        J_list = parse_floats(args.J_list, DEFAULT_J_LIST)
         with jax.enable_x64():
             rows, maps_npz = run_calculations(
                 size=args.size,
@@ -675,7 +642,7 @@ def main() -> None:
                 max_steps=args.max_steps,
                 periodic=args.periodic,
             )
-        save_csv(rows, csv_path)
+        write_rows(csv_path, rows, FIELDNAMES)
         np.savez(npz_path, **maps_npz)
 
     plot_figure(rows, maps_npz, pdf_path)

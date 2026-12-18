@@ -28,7 +28,9 @@ from .lcgs import (
     minimize_gaussian_mixture,
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
+    perturb_sites,
     solve_generalized_eigen,
+    spin_flip_pair,
 )
 from .riemannian import (
     RiemannianArmijo,
@@ -166,10 +168,12 @@ __all__ = [
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
     "minimize_projected_gaussian_sum",
+    "perturb_sites",
     "project_pure_fermion",
     "retract_orthonormal",
     "riemannian_armijo",
     "riemannian_bb",
     "solve_generalized_eigen",
+    "spin_flip_pair",
     "symplectic_boson_retract",
 ]

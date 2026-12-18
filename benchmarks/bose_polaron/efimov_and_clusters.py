@@ -262,13 +262,6 @@ def main() -> None:
     print(f"Saved fig_2108_{{2,3,4}}_*.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
 
 
-def _box_spines(ax) -> None:
-    for sp in ("top", "right", "bottom", "left"):
-        ax.spines[sp].set_visible(True)
-        ax.spines[sp].set_color("#202C35")
-        ax.spines[sp].set_linewidth(0.75)
-
-
 def render_standalone_figs(
     N_grid,
     a_grid,
@@ -286,7 +279,7 @@ def render_standalone_figs(
         # 2108.03175 Fig. 2: Cooperative binding contour map E/<N>
         # ------------------------------------------------------------------
         fig2, ax2 = plt.subplots(figsize=(5.6, 3.85))
-        _box_spines(ax2)
+        plotting.box_spines(ax2)
         NN, AA = np.meshgrid(N_grid, a_grid)
         ax2.set_facecolor("#F6F7F8")
         E_masked = np.where(E_per_N_map < -1e-6, E_per_N_map, np.nan)
@@ -321,7 +314,7 @@ def render_standalone_figs(
         # 2108.03175 Fig. 3: Cluster spatial extent R*Lambda vs <N>
         # ------------------------------------------------------------------
         fig3, ax3 = plt.subplots(figsize=(5.9, 3.35))
-        _box_spines(ax3)
+        plotting.box_spines(ax3)
         cmap_c = plt.cm.cool(np.linspace(0.05, 0.95, len(a_fig3_list)))
         for col, a_val in zip(cmap_c, a_fig3_list):
             Ns_b, Rs_b = R_fig3[a_val]
@@ -339,8 +332,8 @@ def render_standalone_figs(
         # 2108.03175 Fig. 4: 2x1 kinetic-to-interaction energy ratios
         # ------------------------------------------------------------------
         fig4, (ax4a, ax4b) = plt.subplots(2, 1, figsize=(5.3, 5.2), sharex=True, gridspec_kw={"hspace": 0.10})
-        _box_spines(ax4a)
-        _box_spines(ax4b)
+        plotting.box_spines(ax4a)
+        plotting.box_spines(ax4b)
         cmap_d = plt.cm.cool(np.linspace(0.05, 0.95, len(N_fig4)))
         for col, N_val in zip(cmap_d, N_fig4):
             a_ok, r_bos, r_imp = fig4_data[N_val]

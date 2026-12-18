@@ -154,7 +154,6 @@ figcaption {
   padding-block: 0.55rem;
   font-weight: 550;
 }
-.scope,
 .gx-art .warm {
   color: var(--rust);
 }

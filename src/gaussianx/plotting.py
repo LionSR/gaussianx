@@ -1,6 +1,11 @@
-"""Optional figure style. Importing this module does not load Matplotlib."""
+"""Optional figure style and export. Importing this module does not load Matplotlib."""
 
+from __future__ import annotations
+
+import subprocess
+import tempfile
 from contextlib import contextmanager
+from pathlib import Path
 
 INK = "#202C35"
 BLUE = "#176597"
@@ -73,3 +78,188 @@ def signed_colors():
 def savepdf(fig, path):
     """Omit timestamps so rerendering unchanged data yields a stable PDF."""
     fig.savefig(path, metadata={"CreationDate": None})
+
+
+def box_spines(ax, *, color=INK, linewidth=0.75):
+    """Draw all four spines of `ax`, overriding the open frame of :func:`style`."""
+    for side in ("top", "right", "bottom", "left"):
+        ax.spines[side].set_visible(True)
+        ax.spines[side].set_color(color)
+        ax.spines[side].set_linewidth(linewidth)
+
+
+def _trim_whitespace(img, pad=12, tol=248):
+    from PIL import Image, ImageChops
+
+    rgb = img.convert("RGB")
+    bg = Image.new("RGB", rgb.size, (255, 255, 255))
+    diff = ImageChops.difference(rgb, bg)
+    # Threshold near-white pixels so faint antialiasing halos don't block trimming.
+    gray = diff.convert("L").point(lambda v: 255 if v > (255 - tol) else 0)
+    bbox = gray.getbbox()
+    if bbox is None:
+        return rgb
+    x0 = max(0, bbox[0] - pad)
+    y0 = max(0, bbox[1] - pad)
+    x1 = min(rgb.width, bbox[2] + pad)
+    y1 = min(rgb.height, bbox[3] + pad)
+    return rgb.crop((x0, y0, x1, y1))
+
+
+def _flatten_alpha(img):
+    from PIL import Image
+
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(bg, rgba).convert("RGB")
+    return img.convert("RGB")
+
+
+def render_webp(
+    src,
+    dst,
+    *,
+    page=1,
+    dpi=180,
+    max_width=1600,
+    crop_box_frac=None,
+    trim=True,
+):
+    r"""Render a PDF, EPS, PNG, or JPG figure into a white-backed WebP image.
+
+    Vector sources are rasterized with ``pdftoppm`` (PDF) or ``gs`` (EPS);
+    raster sources are read with Pillow. The image is composited onto white,
+    optionally cropped and trimmed, capped in width, and written as lossless
+    WebP, falling back to quality 90 when the lossless file exceeds 260 kB.
+    Pillow is imported on call.
+
+    Parameters
+    ----------
+    src : Path or str
+        Source figure (`.pdf`, `.eps`, `.ps`, `.png`, `.jpg`, `.jpeg`).
+    dst : Path or str
+        Destination `.webp` path; parent directories are created.
+    page : int, optional
+        One-based page index of a PDF source.
+    dpi : int, optional
+        Rasterization resolution of a vector source.
+    max_width : int, optional
+        Maximum output width in pixels; the aspect ratio is preserved.
+    crop_box_frac : tuple of 4 floats, optional
+        Fractional crop ``(left, top, right, bottom)`` in $[0, 1]$ applied
+        before trimming.
+    trim : bool, optional
+        Whether to trim white margins, leaving a 12-pixel border.
+
+    Returns
+    -------
+    Path
+        The destination path.
+    """
+    from PIL import Image
+
+    src_path = Path(src)
+    dst_path = Path(dst)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    suffix = src_path.suffix.lower()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        if suffix == ".pdf":
+            command = ["pdftoppm", "-png", "-r", str(dpi), "-f", str(page)]
+            command += ["-l", str(page), "-singlefile", str(src_path), str(tmp / "page")]
+            subprocess.run(command, check=True, capture_output=True)
+            img = Image.open(tmp / "page.png")
+        elif suffix in (".eps", ".ps"):
+            out_png = tmp / "eps.png"
+            command = ["gs", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop", f"-r{dpi}"]
+            command += ["-sDEVICE=png16m", f"-sOutputFile={out_png}", str(src_path)]
+            subprocess.run(command, check=True, capture_output=True)
+            img = Image.open(out_png)
+        else:
+            img = Image.open(src_path)
+        img.load()
+
+    img = _flatten_alpha(img)
+    if crop_box_frac is not None:
+        left, top, right, bottom = crop_box_frac
+        img = img.crop(
+            (
+                int(round(left * img.width)),
+                int(round(top * img.height)),
+                int(round(right * img.width)),
+                int(round(bottom * img.height)),
+            )
+        )
+    if trim:
+        img = _trim_whitespace(img)
+    if img.width > max_width:
+        new_h = max(1, int(round(img.height * (max_width / img.width))))
+        img = img.resize((max_width, new_h), Image.Resampling.LANCZOS)
+
+    # Lossless keeps axes and labels pixel-crisp; large images fall back to q=90.
+    img.save(dst_path, format="WEBP", lossless=True, method=4)
+    if dst_path.stat().st_size > 260_000:
+        img.save(dst_path, format="WEBP", quality=90, method=6)
+    return dst_path
+
+
+def savefig(
+    fig,
+    path=None,
+    *,
+    webp=None,
+    dpi=220,
+    max_width=1400,
+    vector=True,
+    close=False,
+):
+    r"""Save a figure as a timestamp-free PDF and, optionally, a WebP web asset.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Figure to export.
+    path : Path or str, optional
+        Destination PDF written by :func:`savepdf`. With ``None`` only the
+        WebP asset is written.
+    webp : Path or str, optional
+        Destination WebP written by :func:`render_webp`.
+    dpi : int, optional
+        Rasterization resolution of the WebP asset.
+    max_width : int, optional
+        Maximum WebP width in pixels.
+    vector : bool, optional
+        If ``True`` the WebP is rasterized from the PDF with ``pdftoppm``. If
+        ``False`` Matplotlib rasterizes the figure on a white background.
+    close : bool, optional
+        Whether to close the figure after saving.
+
+    Returns
+    -------
+    Path
+        The WebP path when ``webp`` is given, otherwise the PDF path.
+    """
+    if path is None and webp is None:
+        raise ValueError("savefig needs a PDF path, a WebP path, or both.")
+    if path is not None:
+        path = Path(path)
+        savepdf(fig, path)
+    if webp is not None:
+        webp = Path(webp)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            if not vector:
+                source = Path(tmpdir) / "fig.png"
+                fig.savefig(source, dpi=dpi, facecolor="white")
+            elif path is None:
+                source = Path(tmpdir) / "fig.pdf"
+                savepdf(fig, source)
+            else:
+                source = path
+            render_webp(source, webp, dpi=dpi, max_width=max_width)
+    if close:
+        import matplotlib.pyplot as plt
+
+        plt.close(fig)
+    return path if webp is None else webp

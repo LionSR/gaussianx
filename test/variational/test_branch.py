@@ -19,6 +19,7 @@ def _superconductor(g, T):
     )
 
 
+@pytest.mark.slow
 def test_path_independent_root():
     with jax.enable_x64():
         model, x, row = _superconductor(4.3, 0.5)
@@ -54,6 +55,7 @@ def test_follow_through_loss_of_pairing():
         )
 
 
+@pytest.mark.slow
 def test_charge_order_survives_a_pairing_seed():
     with jax.enable_x64():
         model = holstein.nearest_neighbor(SHAPE, OMEGA, 5.0)
