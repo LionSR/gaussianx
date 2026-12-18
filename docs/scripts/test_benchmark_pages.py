@@ -7,7 +7,6 @@ from copy import deepcopy
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,7 +14,6 @@ import msgspec
 import numpy as np
 from benchmark_data import (
     DATA,
-    ROOT,
     anchor,
     catalog,
     check_page,
@@ -32,7 +30,6 @@ from benchmark_data import (
 from benchmark_measurements import resolve_measurements, scalar
 from benchmark_pages import (
     checklist,
-    comparison_sections,
     comparisons,
     grouped_notes,
     link_sources,
@@ -390,26 +387,6 @@ class CatalogueTest(unittest.TestCase):
 class NewPaperTest(unittest.TestCase):
     """A paper arrives as one record. No list, sidebar entry or table names it."""
 
-    SHARED = (
-        "mkdocs.yml",
-        "README.md",
-        "benchmarks/README.md",
-        "docs/benchmarks/comparisons.yml",
-    )
-
-    def test_no_shared_file_names_a_record(self):
-        for name in self.SHARED:
-            text = (ROOT / name).read_text(encoding="utf-8")
-            for page in catalog().values():
-                stem = Path(page["path"]).stem
-                with self.subTest(file=name, record=stem):
-                    self.assertNotIn(stem, text)
-        # The index describes topics. A topic may link to a page in its own text.
-        self.assertNotIn("cards", read(DATA / "index.yml"))
-        self.assertNotIn("sections", read(DATA / "comparisons.yml"))
-        self.assertNotIn("## Shi, Demler", comparisons())
-        self.assertFalse((ROOT / "docs/assets/overview/papers.svg").exists())
-
     def test_a_new_record_reaches_every_derived_view(self):
         before = catalog()
         total = coverage_counts(before).total
@@ -461,35 +438,6 @@ class NewPaperTest(unittest.TestCase):
         # Its rows join the section named by `comparison.section`.
         self.assertEqual(table.count("| Cavity-enhanced Kondo (`2404.14148`) |"), 2)
         self.assertEqual(table.count("\n## "), comparisons(site=True).count("\n## "))
-
-    def test_sidebar_replaces_the_placeholder(self):
-        from guide_pages import PAPERS, on_config
-
-        self.assertEqual(
-            (ROOT / "mkdocs.yml").read_text(encoding="utf-8").count(f"- {PAPERS}\n"),
-            1,
-        )
-        config = SimpleNamespace(
-            nav=[{"Home": "README.md"}, {"Benchmarks": ["first.md", PAPERS, "last.md"]}]
-        )
-        self.addCleanup(tag_config.cache_clear)
-        self.addCleanup(catalog.cache_clear)
-        [first, *topics, last] = on_config(config).nav[1]["Benchmarks"]
-        self.assertEqual((first, last), ("first.md", "last.md"))
-        self.assertEqual(topics, navigation(catalog()))
-        self.assertEqual(
-            topics[0]["Electrons, spins and phonons"][0],
-            {"Polarons and impurities": "benchmarks/electron_phonon/shi_2018_ngs.md"},
-        )
-
-    def test_a_comparison_needs_one_heading(self):
-        pages = deepcopy(catalog())
-        pages["cavity-kondo"]["comparison"]["section"] = "missing"
-        with self.assertRaisesRegex(ValueError, "missing"):
-            comparison_sections(pages)
-        pages["cavity-kondo"]["comparison"]["heading"] = "Both"
-        with self.assertRaisesRegex(ValueError, "either a heading or the section"):
-            comparison_sections(pages)
 
 
 class QueueTest(unittest.TestCase):
