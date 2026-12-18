@@ -137,6 +137,7 @@ nav:
       - Bosons and geometry:
           - Bose–Hubbard spectra: benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
           - Non-Kähler dynamics: benchmarks/bosonic_geometry/hackl_2020_geometry.md
+          - Entanglement growth: benchmarks/bosonic_geometry/hackl_2018_entanglement_production.md
           - Gaussian purification: benchmarks/bosonic_geometry/windt_2021_gaussian_opt.md
           - Geometry and phase: benchmarks/bosonic_geometry/foundations_u3.md
           - Dipolar droplets: benchmarks/bosonic_geometry/wang_2020_dipolar_bec.md

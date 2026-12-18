@@ -2,7 +2,7 @@
 
 # Reproducing the papers
 
-The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 43 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 44 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
 
 ## Reproduction criteria
 
@@ -80,6 +80,12 @@ To isolate a discrepancy in a transformed state, check the [conditional displace
 |---|---|---|
 | 4 (Ex. 20) | [Non-Kähler Lagrangian, McLachlan, and energy-constrained McLachlan dynamics](geometry/README.md) ([phase portraits](geometry/fig4_principles.pdf), [diagnostics & Berry phase](geometry/fig4_diagnostics.pdf)) with independent 256-dim Fock-space audit | `gaussianx.geometry.project_flow` matches exact closed-form $e^{t K_1}, e^{t K_2}$ to $1.5\times 10^{-13}$ and Fock space to $10^{-10}$–$10^{-16}$. Compares six differences in `2004.01015` (including swapped Lagrangian/McLachlan labels in Eqs. [(274)][geometry.eq274]–[(275)][geometry.eq275] and `figure4.pdf`, $\phi\leftrightarrow 2\phi$, $r\to -r$, $P_{\mathrm{obs}}$ vs $P_{\mathrm{orth}}$, and $\sinh(2\phi)\to\sinh(2r)$ in [Eq. (277)][geometry.eq277]). |
 | Sec. IV.B–C | [4D partially Kähler 3-way divergence (`lagrangian` vs `mclachlan` vs `kahlerized`) and tangent/projected/quasiparticle spectra + $\chi_{xx}(z)$](geometry/kahlerized_and_modes.pdf) | Independent extension illustrating nontrivial `kahlerized` dynamics (which freezes on 2D Fig. 4), $\mathrm{GL}(4)$ coordinate invariance, and weak-kick real-time verification of `flow_susceptibility`. |
+
+## Hackl, Bianchi, Modak & Rigol, [entanglement production in bosonic systems](https://arxiv.org/abs/1710.04279)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1–7 | [Linear and logarithmic entanglement growth of two pair-creating modes at truncations up to $T=100{,}000$](bosonic_entanglement/README.md) ([reproduce_1710_04279.py](bosonic_entanglement/reproduce_1710_04279.py)) via `observable.entanglement`, `models.bosonic_instability` and `dynamics.tridiagonal_pade_evolve` | [Figs. 1][instability.fig1], [2][instability.fig2], [4][instability.fig4], [5][instability.fig5] and [6][instability.fig6] follow the published curves by eye. No published numbers are available. Figs. [3][instability.fig3] and [7][instability.fig7] use our own random coefficients. In Fig. 7(a) the truncation $T=10{,}000$ departs from $T=20{,}000$ by 0.55 nats, unlike the published panel. The bound in [Eq. (32)][instability.eq32] needs $(1-\ln 2)N_A$. |
 
 ## Windt, Jahn, Eisert & Hackl, [local optimization on pure Gaussian state manifolds](https://arxiv.org/abs/2009.11884)
 
@@ -226,6 +232,14 @@ For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time an
 [geometry.eq274]: https://arxiv.org/html/2004.01015v4#S5.E318
 [geometry.eq275]: https://arxiv.org/html/2004.01015v4#S5.E319
 [geometry.eq277]: https://arxiv.org/html/2004.01015v4#S5.E321
+[instability.fig1]: https://arxiv.org/pdf/1710.04279v2#page=12
+[instability.fig2]: https://arxiv.org/pdf/1710.04279v2#page=12
+[instability.fig4]: https://arxiv.org/pdf/1710.04279v2#page=13
+[instability.fig5]: https://arxiv.org/pdf/1710.04279v2#page=13
+[instability.fig6]: https://arxiv.org/pdf/1710.04279v2#page=14
+[instability.fig3]: https://arxiv.org/pdf/1710.04279v2#page=12
+[instability.fig7]: https://arxiv.org/pdf/1710.04279v2#page=14
+[instability.eq32]: https://arxiv.org/pdf/1710.04279v2#page=5
 [purification.tableiv]: https://arxiv.org/html/2009.11884v3#S5.T4
 [purification.eq180]: https://arxiv.org/html/2009.11884v3#S5.E240
 [spins.2204-fig1]: https://arxiv.org/html/2204.02923v2#S0.F1

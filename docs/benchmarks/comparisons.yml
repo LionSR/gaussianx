@@ -249,6 +249,25 @@ sections:
           `flow_susceptibility`.
 
   - heading: >-
+      Hackl, Bianchi, Modak & Rigol, [entanglement production in bosonic
+      systems](https://arxiv.org/abs/1710.04279)
+    rows:
+      - target: "1–7"
+        calculation: >-
+          [Linear and logarithmic entanglement growth of two pair-creating modes at truncations up to
+          $T=100{,}000$](bosonic_entanglement/README.md)
+          ([reproduce_1710_04279.py](bosonic_entanglement/reproduce_1710_04279.py)) via
+          `observable.entanglement`, `models.bosonic_instability` and
+          `dynamics.tridiagonal_pade_evolve`
+        limits: >-
+          [Figs. 1][instability.fig1], [2][instability.fig2], [4][instability.fig4],
+          [5][instability.fig5] and [6][instability.fig6] follow the published curves by eye. No
+          published numbers are available. Figs. [3][instability.fig3] and [7][instability.fig7] use
+          our own random coefficients. In Fig. 7(a) the truncation $T=10{,}000$ departs from
+          $T=20{,}000$ by 0.55 nats, unlike the published panel. The bound in
+          [Eq. (32)][instability.eq32] needs $(1-\ln 2)N_A$.
+
+  - heading: >-
       Windt, Jahn, Eisert & Hackl, [local optimization on pure Gaussian state
       manifolds](https://arxiv.org/abs/2009.11884)
     target_label: Tables / Benchmarks

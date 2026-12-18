@@ -117,6 +117,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "tdvp",
         "The position of the two-mode system lets us check the Lagrangian trajectory against exact evolution.",
     ),
+    "instability": (
+        "squeezing",
+        "Each unstable mode on its own is a squeezed oscillator, whose fluctuations stretch along one direction.",
+    ),
     "phase-space": (
         "josephson",
         "Relative phase can also drive a measurable current across a weak link between superconductors.",
