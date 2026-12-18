@@ -184,6 +184,23 @@ runs:
     observables: [extrapolated energy, screening profiles]
     compare: Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves.
 
+  bravyi-lower-bound:
+    group: impurities
+    page: impurity-rank
+    anchor: bravyi-2017-fig-2
+    refs: [fig2]
+    needs: compute
+    target:
+      fermi_modes: 8–40 in steps of 4
+      interaction: [1, 8, 64]
+      lower_bound: semidefinite program of Sec. 5.4 with k = 4
+      gaussian_states: [1, 2]
+    baseline:
+      lower_bound: none, distances are to the lowest variational energy
+      gaussian_states: [1, 2, 3]
+    observables: [separation of upper and lower bounds on the ground energy]
+    compare: Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
+
   ashida-magnetization:
     group: resolution
     page: rydberg
