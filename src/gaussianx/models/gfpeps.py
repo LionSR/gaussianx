@@ -755,6 +755,7 @@ def flat_band_disorder_gap(
     method: Literal["auto", "dense", "fft_lanczos"] = "auto",
     krylov_m: int = 40,
     max_restarts: int = 6,
+    batch_size: int = 16,
 ) -> Array:
     r"""Compute disordered energy gaps $\Delta$ of the flat-band parent Hamiltonian $\mathcal{H}_{\mathrm{fb}}$ (`1405.0447` Fig. 5).
 
@@ -766,7 +767,8 @@ def flat_band_disorder_gap(
     For small tori ($L_x L_y \le 256$) or `method="dense"`, uses exact dense `eigvalsh`;
     for larger tori (up to $L_x = L_y = 100$ on CPU) or `method="fft_lanczos"`, uses
     $O(N^2 \log N)$ matrix-free 2D-FFT products with
-    :func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` on $H_{\mathrm{dis}}^2$.
+    :func:`gaussianx.geometry.krylov.lanczos_ground_state_restarted` on $H_{\mathrm{dis}}^2$,
+    vectorized over `batch_size` samples at a time.
     """
     if state.dim != 2:
         raise ValueError("flat_band_disorder_gap requires a 2D GfPEPS.")
@@ -841,10 +843,11 @@ def flat_band_disorder_gap(
         )
         return 2.0 * jnp.sqrt(jnp.maximum(lam_min_sq, 0.0))
 
-    # Run via lax.map (or vmap for smaller batches) to bound peak memory cleanly at N=100
-    run_one = jax.jit(_one_lanczos)
-    gaps = [run_one(mus[i], init_keys[i]) for i in range(int(n_samples))]
-    return jnp.stack(gaps)
+    # One compilation for all samples; batches of `batch_size` keep the Krylov bases in memory.
+    run_all = jax.jit(
+        lambda m, k: jax.lax.map(lambda xs: _one_lanczos(*xs), (m, k), batch_size=batch_size)
+    )
+    return run_all(mus, init_keys)
 
 
 def boundary_hopping_amplitudes(
