@@ -38,6 +38,7 @@ Run from the repository root::
 from __future__ import annotations
 
 from itertools import pairwise
+import json
 from pathlib import Path
 import platform
 import resource
@@ -179,12 +180,14 @@ class QuenchCutoffTask(WaveguideQEDTask):
     dt: float = 0.05
     t_max: float = 0.0  # 0 selects the published heat-map window
     krylov_dim: int = 16
+    cavities: int = 0  # 0 selects the published array length
 
     @property
     def slug(self) -> str:
+        size = f"-L{self.cavities}" if self.cavities else ""
         return (
             f"cutoff-{self.protocol}-nc{self.n_photon_cutoff}-a{self.alpha_cutoff}"
-            f"-dt{self.dt:g}-T{self.t_max:g}"
+            f"-dt{self.dt:g}-T{self.t_max:g}{size}"
         )
 
 
@@ -694,10 +697,19 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _cavities(m: int) -> int:
+    """Array length of a mirror-symmetric waveguide with `m` even modes."""
+    return 2 * m - 1
+
+
+def _published_cavities(protocol: str) -> int:
+    defaults = QuenchTask()
+    return _cavities(defaults.m_esc if protocol == "c" else defaults.m_dsc)
+
+
 def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
     pr = QUENCH_PROTOCOLS[task.protocol]
-    defaults = QuenchTask()
-    m = defaults.m_esc if task.protocol == "c" else defaults.m_dsc
+    m = (task.cavities or _published_cavities(task.protocol)) // 2 + 1
     t_max = task.t_max or pr["t_map"]
     times = np.linspace(0.0, t_max, int(round(t_max / task.dt)) + 1)
     t0 = time.perf_counter()
@@ -734,9 +746,9 @@ def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
     }
 
 
-def _cutoff_runs() -> dict[str, dict[int, dict[str, Any]]]:
-    """Saved Krylov runs by protocol and photon cutoff, keeping the longest run of each."""
-    found: dict[str, dict[int, dict[str, Any]]] = {k: {} for k in QUENCH_PROTOCOLS}
+def _cutoff_runs() -> dict[str, dict[tuple[int, int], dict[str, Any]]]:
+    """Saved Krylov runs by protocol and (cavities, photon cutoff), keeping the longest run of each."""
+    found: dict[str, dict[tuple[int, int], dict[str, Any]]] = {k: {} for k in QUENCH_PROTOCOLS}
     reference = QuenchCutoffTask()
     for run in runs(RUNS_ROOT):
         if not (run.complete and run.arrays_path.is_file()):
@@ -748,10 +760,12 @@ def _cutoff_runs() -> dict[str, dict[int, dict[str, Any]]]:
         ):
             continue
         arrays = run.load_arrays() | {"metrics": run.metrics}
-        key, nc = cfg["protocol"], int(cfg["n_photon_cutoff"])
-        best = found[key].get(nc)
+        key = cfg["protocol"]
+        # Runs saved before the `cavities` option used the published length.
+        size = (cfg.get("cavities") or _published_cavities(key), int(cfg["n_photon_cutoff"]))
+        best = found[key].get(size)
         if best is None or arrays["times"][-1] > best["times"][-1]:
-            found[key][nc] = arrays
+            found[key][size] = arrays
     return found
 
 
@@ -903,6 +917,24 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
     sp = spec_run.load_arrays()
     qu = quench_run.load_arrays()
     sc = scat_run.load_arrays()
+
+    # Array lengths quoted in the paper record, which reads them back as measurements.
+    static_cfg, spec_cfg, quench_cfg = (r.raw_config for r in (static_run, spec_run, quench_run))
+    settings = {
+        "fig2": {"cavities": _cavities(st["om_all"].shape[1]), "cavities_c": _cavities(static_cfg["m_xi"])},
+        "fig4": {"cavities": _cavities(static_cfg["m_veff"])},
+        "fig5": {"cavities": _cavities(spec_cfg["m_sp"])},
+        "fig6": {
+            "cavities_ab": _cavities(quench_cfg["m_dsc"]),
+            "cavities_c": _cavities(quench_cfg["m_esc"]),
+            # Shorter array of the photon-cutoff scan of panels (d, e).
+            "cavities_cutoff_scan": min(
+                cavities for key in "ab" for cavities, _ in cutoff_runs[key] if cavities != _published_cavities(key)
+            ),
+        },
+        "fig10": {"cavities": _cavities(spec_cfg["m_nc"])},
+    }
+    (BENCH_DIR / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
 
     # 1. repro_2105_fig_xi (matches Fig. 2 / fig_xi.pdf)
     with plotting.style():
@@ -1230,7 +1262,9 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
             # Panels (a-f) use the largest photon cutoff that covers the window, if one is saved.
             x_map, t_map, n_map = qu[f"x_{key}"], qu[f"t_map_{key}"], qu[f"n_xt_{key}"]
             t_trace, n_trace, nc_label = qu[f"t_trace_{key}"], qu[f"n0_{key}"], 2
-            for nc, r in sorted(cutoff_runs[key].items()):
+            for (cavities, nc), r in sorted(cutoff_runs[key].items()):
+                if cavities != _published_cavities(key):
+                    continue
                 origin = r["n_xt"][:, len(r["x"]) // 2]
                 if r["times"][-1] >= pr["t_trace"] - 1e-9:
                     keep = r["times"] <= pr["t_trace"] + 1e-9
@@ -1290,28 +1324,44 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
     if any(cutoff_runs.values()):
         with plotting.style():
             fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.0))
-            colors = (plotting.GRAY, plotting.TEAL, plotting.RUST, plotting.BLUE)
-            for ax, (key, by_cutoff) in zip(axes, cutoff_runs.items()):
+            colors = {2: plotting.GRAY, 4: plotting.TEAL, 6: plotting.RUST, 8: plotting.BLUE, 10: plotting.PLUM}
+            for ax, (key, by_size) in zip(axes, cutoff_runs.items()):
                 pr = QUENCH_PROTOCOLS[key]
                 panel = "def"["abc".index(key)]
+                published = _published_cavities(key)
                 traces = {}
-                for nc, r in sorted(by_cutoff.items()):
+                for (cavities, nc), r in sorted(by_size.items()):
                     keep = r["times"] <= pr["t_trace"] + 1e-9
-                    traces[nc] = (r["times"][keep], r["n_xt"][keep, len(r["x"]) // 2])
+                    traces[cavities, nc] = (r["times"][keep], r["n_xt"][keep, len(r["x"]) // 2])
                     trace_rows += [
-                        {"panel": panel, "N_c": nc, "t": f"{t:g}", "n0": f"{n:.8f}"}
-                        for t, n in zip(*traces[nc])
+                        {"panel": panel, "L": cavities, "N_c": nc, "t": f"{t:g}", "n0": f"{n:.8f}"}
+                        for t, n in zip(*traces[cavities, nc])
                     ]
-                for color, (nc, (t, n0)) in zip(colors, traces.items()):
-                    ax.plot(t, n0, color=color, lw=0.9, label=rf"$N_c = {nc}$")
-                for lo, hi in pairwise(traces):
+                for (cavities, nc), (t, n0) in traces.items():
+                    short = cavities != published
+                    ax.plot(
+                        t,
+                        n0,
+                        color=colors.get(nc, plotting.INK),
+                        lw=0.9,
+                        ls="--" if short else "-",
+                        label=rf"$N_c = {nc}$" + (f", $L = {cavities}$" if short else ""),
+                    )
+                # Successive cutoffs on each array length, and each shorter array against the published one.
+                same_length = [(lo, hi) for lo, hi in pairwise(traces) if lo[0] == hi[0]]
+                against_published = [
+                    (s, (published, s[1])) for s in traces if s[0] != published and (published, s[1]) in traces
+                ]
+                for lo, hi in same_length + against_published:
                     n = min(len(traces[lo][0]), len(traces[hi][0]))
                     diff = np.abs(traces[lo][1][:n] - traces[hi][1][:n])
                     cutoff_rows.append(
                         {
                             "panel": panel,
-                            "N_c": lo,
-                            "N_c_reference": hi,
+                            "L": lo[0],
+                            "N_c": lo[1],
+                            "L_reference": hi[0],
+                            "N_c_reference": hi[1],
                             "t_window": f"{traces[lo][0][n - 1]:g}",
                             "max_abs_diff": f"{diff.max():.3e}",
                             "mean_abs_diff": f"{diff.mean():.3e}",
@@ -1327,9 +1377,9 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
         write_rows(
             BENCH_DIR / "fig_quench_cutoff.csv",
             cutoff_rows,
-            ["panel", "N_c", "N_c_reference", "t_window", "max_abs_diff", "mean_abs_diff"],
+            ["panel", "L", "N_c", "L_reference", "N_c_reference", "t_window", "max_abs_diff", "mean_abs_diff"],
         )
-        write_rows(BENCH_DIR / "fig_quench_cutoff_traces.csv", trace_rows, ["panel", "N_c", "t", "n0"])
+        write_rows(BENCH_DIR / "fig_quench_cutoff_traces.csv", trace_rows, ["panel", "L", "N_c", "t", "n0"])
 
     # 6. repro_2105_fig_G12 (matches Fig. 7 / fig_G12.pdf)
     with plotting.style():
@@ -1652,13 +1702,13 @@ def main(cfg: WaveguideConfig) -> None:
                     "peak_rss_mb": f"{m['peak_rss_mb']:.1f}",
                 }
             )
-        for key, by_cutoff in cutoff_runs.items():
-            for nc, r in sorted(by_cutoff.items()):
+        for key, by_size in cutoff_runs.items():
+            for (cavities, nc), r in sorted(by_size.items()):
                 m = r["metrics"]
                 rows.append(
                     {
                         "suite": "cutoff",
-                        "scope": f"Fig. 6 protocol {key}, N_c={nc}, t <= {r['times'][-1]:g}, Krylov",
+                        "scope": f"Fig. 6 protocol {key}, L={cavities}, N_c={nc}, t <= {r['times'][-1]:g}, Krylov",
                         "hardware": m["hardware"],
                         "wall_s": f"{m['wall_s']:.3f}",
                         "peak_rss_mb": f"{m['peak_rss_mb']:.1f}",

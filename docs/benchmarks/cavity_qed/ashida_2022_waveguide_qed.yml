@@ -57,6 +57,16 @@ method: |-
 modules: |-
   `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.dynamics`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
 compute: Four cores of an x86-64 CPU node in double precision. The stages take `13 s` (static), `178 s` (spectrum) and `47 s` (quench), with a peak memory of `5.5 GB`. The photon-cutoff runs of Fig. 6 use one V100 GPU. At $N_c=6$ they take `28 min` (a, $t\le21$), `66 min` (b, $t\le50$) and `13 min` (c, $t\le200$) with `1.3 GB` of host memory. Plotting from the saved arrays takes `13 s`. On one V100 GPU the spectrum kernel runs 10 times faster than on four CPU cores (`14 ms` against `135 ms` per coupling, batched).
+measurements:
+  fig2-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig2/cavities } }
+  fig2c-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig2/cavities_c } }
+  fig4-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig4/cavities } }
+  fig5-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig5/cavities } }
+  fig6-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig6/cavities_ab } }
+  fig6c-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig6/cavities_c } }
+  fig6-scan-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig6/cavities_cutoff_scan } }
+  fig10-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig10/cavities } }
+
 notes:
   - note: Photon number at the emitter after the quench
     tags: [s4, c4, convention]
@@ -117,10 +127,10 @@ notes:
       result:
         outcome: inferred
         evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/fig_xi_size_scan.csv
-        finding: The height of the published curves is reproduced with 85 cavities, within 4 cavities either way.
+        finding: The height of the published curves fixes the array length to within 4 cavities either way.
         limits: The paper does not state the array length, and the value rests on reading the published panel.
     body: |-
-      The caption of [Fig. 2][fig2] gives $J=0.2$ and no array length, and plots only some of the modes. The displacements of the modes $n\ne0$ in [Eq. (11)][eq11] scale as $L^{-1/2}$, so the height of the dashed curves fixes $L$. Read from the published panel, they peak at $0.0475\pm0.001$ near $g=0.42$ and their upper edge at $g=0.1$ is $0.0182\pm0.0003$. Our maximum is $0.0495$, $0.0477$ and $0.0461$ for $L=79$, $85$ and $91$, always at $g=0.42$, and the edge at $g=0.1$ is $0.0184$ for $L=85$. **Inferred.** The published panel is consistent with $L=85\pm4$, and panels (a, b) are now drawn at $L=85$. The scan is stored in `benchmarks/waveguide_qed/fig_xi_size_scan.csv`.
+      The caption of [Fig. 2][fig2] gives $J=0.2$ and no array length, and plots only some of the modes. The displacements of the modes $n\ne0$ in [Eq. (11)][eq11] scale as $L^{-1/2}$, so the height of the dashed curves fixes $L$. Read from the published panel, they peak at $0.0475\pm0.001$ near $g=0.42$ and their upper edge at $g=0.1$ is $0.0182\pm0.0003$. Our maximum is $0.0495$, $0.0477$ and $0.0461$ for $L=79$, $85$ and $91$, always at $g=0.42$, and the edge at $g=0.1$ is $0.0184$ for $L={measurement:fig2-length.local}$. **Inferred.** The published panel is consistent with $L={measurement:fig2-length.local}\pm4$, and panels (a, b) are drawn at that length. The scan is stored in `benchmarks/waveguide_qed/fig_xi_size_scan.csv`.
     next_check: Confirm the array length and the plotted subset of modes.
 
 content:
@@ -134,7 +144,8 @@ content:
           description: |-
             Dressed frequencies $\Omega_n$, displacements $\xi_n$ and photon numbers in both frames
           tags: [partial, missing]
-          detail: The array length is not stated. Panels (a, b) use $L=85$, inferred from the height of the curves
+          detail: The array length is not stated. Panels (a, b) use a length inferred from the height of the curves
+          limits: [fig2-length, fig2c-length]
         - refs: [fig3]
           description: Excitation spectrum with bound states in the continuum
           tags: [partial, basis]
@@ -144,14 +155,17 @@ content:
             Barrier $v_{\mathrm{eff}}$ of the vacuum-dressed potential
           tags: [compared, missing]
           detail: Compared by eye, array length inferred
+          limits: [fig4-length]
         - refs: [fig5]
           description: Two-level models against exact diagonalization
           tags: [partial, missing]
-          detail: Rotating-wave dots differ above $g=1$, $L=19$ inferred
+          detail: Rotating-wave dots differ above $g=1$, array length inferred
+          limits: [fig5-length]
         - refs: [fig6]
           description: Photon dynamics after a quench of the well separation
           tags: [partial, basis, missing]
           detail: Weights agree. The emitter-site photon number is converged in the photon cutoff to within 0.02 and still offset. Sizes inferred
+          limits: [fig6-length, fig6c-length, fig6-scan-length]
         - refs: [fig7]
           description: Two-emitter coupling and effective mass
           tags: [compared, missing]
@@ -167,7 +181,8 @@ content:
           description: |-
             Convergence with the photon cutoff $N_c$
           tags: [partial, missing]
-          detail: The $N_c=0$ points differ, $L=19$ inferred
+          detail: The $N_c=0$ points differ, array length inferred
+          limits: [fig10-length]
 
   - divider: true
   - section: Fig. 2 · Renormalized frequencies, displacements and photon numbers
@@ -184,11 +199,11 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_xi.webp
         alt: gaussianx 2105.08833 Fig. 2
-        label: L = 85 in (a, b), inferred
+        label: Array length inferred in (a, b)
       result: |-
-        Panel (a) follows $\Omega_0\simeq\sqrt{\omega_c^2+2g^2}$ and panel (c) shows the dressed photon number falling as $g^{-3}$ while the Coulomb-gauge number grows. In (c), with $L=19$ and $N_c=2$, the Coulomb-gauge ground state holds $1.3\times10^{-3}$ photons at $g=0.1$ and the dressed number peaks at $0.011$ for the ground state and $0.047$ for the first excited state. These readings agree with the published panel by eye.
+        Panel (a) follows $\Omega_0\simeq\sqrt{\omega_c^2+2g^2}$ and panel (c) shows the dressed photon number falling as $g^{-3}$ while the Coulomb-gauge number grows. In (c), with $L={measurement:fig2c-length.local}$ and $N_c=2$, the Coulomb-gauge ground state holds $1.3\times10^{-3}$ photons at $g=0.1$ and the dressed number peaks at $0.011$ for the ground state and $0.047$ for the first excited state. These readings agree with the published panel by eye.
 
-        Panels (a, b) use $L=85$ and show every fourth mode. The paper does not state the length. At $L=85$ the dashed curves of panel (b) peak at $0.0477$ near $g=0.42$, against $0.0475$ read from the published panel. See the note on the array length.
+        Panels (a, b) use $L={measurement:fig2-length.local}$ and show every fourth mode. The paper does not state the length. At this length the dashed curves of panel (b) peak at $0.0477$ near $g=0.42$, against $0.0475$ read from the published panel. See the note on the array length.
 
   - section: Fig. 3 · Excitation spectrum and bound states in the continuum
     id: fig-3-excitation-spectrum
@@ -225,7 +240,7 @@ content:
         image: ashida_2022_waveguide_qed/repro_2105_fig_veff.webp
         alt: gaussianx 2105.08833 Fig. 4
       result: |-
-        [Eq. (52)][eq52] with the Gaussian average of [Eq. (23)][eq23] gives a minimum barrier of $0.087$ near $g=1$ for $d=1$. For $d=0.6$ the barrier vanishes between $g\approx0.46$ and $2.5$ on our grid, against a published plateau from about $0.43$ to $2.7$. We use $L=29$. The paper does not state the length, and the total fluctuation $\xi^2$ depends on it only weakly.
+        [Eq. (52)][eq52] with the Gaussian average of [Eq. (23)][eq23] gives a minimum barrier of $0.087$ near $g=1$ for $d=1$. For $d=0.6$ the barrier vanishes between $g\approx0.46$ and $2.5$ on our grid, against a published plateau from about $0.43$ to $2.7$. We use $L={measurement:fig4-length.local}$. The paper does not state the length, and the total fluctuation $\xi^2$ depends on it only weakly.
 
   - section: Fig. 5 · Two-level models against exact diagonalization
     id: fig-5-two-level-models
@@ -241,9 +256,9 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_rwa_rev.webp
         alt: gaussianx 2105.08833 Fig. 5
-        label: L = 19 inferred
+        label: Array length inferred
       result: |-
-        Gray squares are the published dots, read from the figure and stored in `benchmarks/waveguide_qed/published_fig5_digitized.csv`. Our exact curve ($L=19$, $N_c=2$, 111 couplings) lies $0.4$–$5\%$ above the published curve in panel (a). In panel (b) the difference grows to $13$–$20\%$ where the splitting is below $10^{-3}$, and the reading of the steep published curve is biased low there.
+        Gray squares are the published dots, read from the figure and stored in `benchmarks/waveguide_qed/published_fig5_digitized.csv`. Our exact curve ($L={measurement:fig5-length.local}$, $N_c=2$, 111 couplings) lies $0.4$–$5\%$ above the published curve in panel (a). In panel (b) the difference grows to $13$–$20\%$ where the splitting is below $10^{-3}$, and the reading of the steep published curve is biased low there.
 
         The quantum Rabi model of [Eq. (60)][eq60] agrees with the published dots within $8\%$ for $g\le11$ over nine decades, and within $15\%$ at $g=15$. The rotating-wave model agrees within $0.5\%$ for $g\le0.5$ and is $9$–$36\%$ higher for $g$ between $1$ and $3.4$. The Coulomb-gauge model of [Eq. (57)][eq57] fails near $g=1.4$ as in the paper.
 
@@ -263,11 +278,11 @@ content:
         alt: gaussianx 2105.08833 Fig. 6
         label: Photon cutoff 4–6 in (a–f), 2 in (g–i) · sizes inferred
       result: |-
-        Panels (g–i) use the eigenbasis of the post-quench Hamiltonian ([Eq. (61)][eq61]) with $N_c=2$. Panels (a–f) use a matrix-free Krylov propagator with a larger cutoff: $N_c=4$ for the maps (a, b), $N_c=6$ for the map (c) and for the traces (d–f). All runs take $L=41$ in (a, b), $L=21$ in (c) and 24 emitter levels. The array lengths are read from the published axes. The initial state keeps a norm above $1-10^{-6}$ after projection onto the retained levels. At $N_c=2$ the two propagators agree to $3\times10^{-12}$ over the full maps.
+        Panels (g–i) use the eigenbasis of the post-quench Hamiltonian ([Eq. (61)][eq61]) with $N_c=2$. Panels (a–f) use a matrix-free Krylov propagator with a larger cutoff: $N_c=4$ for the maps (a, b), $N_c=6$ for the map (c) and for the traces (d–f). All runs take $L={measurement:fig6-length.local}$ in (a, b), $L={measurement:fig6c-length.local}$ in (c) and 24 emitter levels. The array lengths are read from the published axes. The initial state keeps a norm above $1-10^{-6}$ after projection onto the retained levels. At $N_c=2$ the two propagators agree to $3\times10^{-12}$ over the full maps.
 
         The weights agree with panels (g–i) by eye. In (g) the ground state has weight $0.962$ and the bound state in the continuum $0.207$. In (i) the ladder spacing is $0.1486$, which gives the slow period $2\pi/0.1486\approx42$ of panel (f), consistent with [Eq. (63)][eq63]. The light cones and the confinement in (c) match the published maps.
 
-        The photon number at the emitter in (d–f) is converged in the photon cutoff to within $0.02$ and still differs from the paper. On the published windows the trace changes by at most $0.169$, $0.054$ and $0.0072$ in (d), (e) and (f) from $N_c=2$ to $4$, and by $0.018$, $0.011$ and $7\times10^{-5}$ from $N_c=4$ to $6$. The mean changes in the last step are $0.006$, $0.004$ and $2\times10^{-5}$. In (d) and (e) the last step is still above $0.01$. It is a tenth and a fifth of the step before, so $N_c=8$ should change the traces by about $0.002$. That run was not done: on 41 cavities it has $10^8$ amplitudes per state and does not fit one 32 GB GPU with the present propagator. The converged traces start at $0.147$, $0.173$ and $1.336$, where the paper shows about $0.46$, $0.5$ and $1.14$. **This is not agreement.** The shape is the published one and the baseline is not. See the note above.
+        The photon number at the emitter in (d–f) is converged in the photon cutoff to within $0.02$ and still differs from the paper. On the published windows the trace changes by at most $0.169$, $0.054$ and $0.0072$ in (d), (e) and (f) from $N_c=2$ to $4$, and by $0.018$, $0.011$ and $7\times10^{-5}$ from $N_c=4$ to $6$. The mean changes in the last step are $0.006$, $0.004$ and $2\times10^{-5}$. In (d) and (e) the last step is still above $0.01$. It is a tenth and a fifth of the step before, so $N_c=8$ should change the traces by about $0.002$. That run was not done: on {measurement:fig6-length.local} cavities it has $10^8$ amplitudes per state and does not fit one 32 GB GPU with the present propagator. The converged traces start at $0.147$, $0.173$ and $1.336$, where the paper shows about $0.46$, $0.5$ and $1.14$. **This is not agreement.** The shape is the published one and the baseline is not. See the note above.
 
   - figure:
       calculation:
@@ -328,9 +343,9 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_nc.webp
         alt: gaussianx 2105.08833 Fig. 10
-        label: L = 19 inferred
+        label: Array length inferred
       result: |-
-        The seven lowest excitations at $L=19$ for $N_c=0$ to $4$. The caption gives no array length. Seven levels below $1.05$ at $g=0.1$ are consistent with $L=19$. At $N_c=4$ the lowest excitation is $0.8006$, $0.6853$, $0.4745$ and $0.0067$ for $g=0.1$, $0.5$, $1$ and $5$, and the change from $N_c=2$ is below $1.6\%$. At $g=5$ the levels $0.171$, $0.250$, $0.388$, $0.536$, $0.703$ and $0.810$ agree with the published readings $0.165$, $0.25$, $0.385$, $0.535$, $0.70$ and $0.81$.
+        The seven lowest excitations at $L={measurement:fig10-length.local}$ for $N_c=0$ to $4$. The caption gives no array length. Seven levels below $1.05$ at $g=0.1$ are consistent with this length. At $N_c=4$ the lowest excitation is $0.8006$, $0.6853$, $0.4745$ and $0.0067$ for $g=0.1$, $0.5$, $1$ and $5$, and the change from $N_c=2$ is below $1.6\%$. At $g=5$ the levels $0.171$, $0.250$, $0.388$, $0.536$, $0.703$ and $0.810$ agree with the published readings $0.165$, $0.25$, $0.385$, $0.535$, $0.70$ and $0.81$.
 
         The $N_c=0$ points differ for $g\le1$. See the note above.
 
