@@ -69,12 +69,12 @@ import scipy.sparse.linalg as spla
 
 import gaussianx as ng
 from gaussianx.minimizers import minimize_gaussian_sum
+from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_entropy
 from gaussianx.operator import (
     Hubbard,
     contraction,
     fermion_quadratic_word,
-    fermion_spin_exchange_word,
 )
 from gaussianx.vqs import GaussianSum, SpinSlater
 
@@ -161,73 +161,6 @@ def make_config(cluster: bool) -> ReproConfig:
 # ---------------------------------------------------------------------------
 
 
-def build_siam_mats(
-    L_uni: int,
-    U: float,
-    u_over_gamma: float,
-    t: float = 1.0,
-    L_wilson: int = 0,
-    lam: float = 1.2,
-) -> tuple[np.ndarray, np.ndarray, float]:
-    """Particle-hole symmetric SIAM (2105.01088 Eqs. 15-16), optional Wilson tail."""
-    L_tot = L_uni + L_wilson
-    gamma = U / u_over_gamma
-    t_prime = math.sqrt(gamma * t)
-    t_mat = np.zeros((L_tot, L_tot), dtype=np.float64)
-    t_mat[0, 0] = -0.5 * U
-    t_mat[0, 1] = t_mat[1, 0] = -t_prime
-    for r in range(2, L_uni):
-        t_mat[r - 1, r] = t_mat[r, r - 1] = -t
-    for n in range(1, L_wilson + 1):
-        r = L_uni - 1 + n
-        tn = t * (lam ** (-n))
-        t_mat[r - 1, r] = t_mat[r, r - 1] = -tn
-    U_vec = np.zeros((L_tot,), dtype=np.float64)
-    U_vec[0] = U
-    return t_mat, U_vec, t_prime
-
-
-def build_2ck_hopping(L_ch: int, t: float = 0.5) -> np.ndarray:
-    """Symmetric 2CK closed-ring hopping on 2*L_ch sites (2105.01088 Eqs. 20-22)."""
-    n_sites = 2 * L_ch
-    t_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
-    for r in range(1, L_ch - 1):
-        t_mat[r, r + 1] = t_mat[r + 1, r] = -t
-        t_mat[L_ch + r - 1, L_ch + r] = t_mat[L_ch + r, L_ch + r - 1] = -t
-    b_site = n_sites - 1
-    t_mat[L_ch - 1, b_site] = t_mat[b_site, L_ch - 1] = -t
-    t_mat[2 * L_ch - 2, b_site] = t_mat[b_site, 2 * L_ch - 2] = -t
-    return t_mat
-
-
-def _frob_orth_rotation(n: int, rng: np.random.Generator, scale: float) -> np.ndarray:
-    """Exact SO(n) Cayley rotation Q with ||Q - I||_F ~ scale."""
-    if n <= 1:
-        return np.eye(n, dtype=np.float64)
-    G = rng.normal(size=(n, n))
-    A = G - G.T
-    na = float(np.linalg.norm(A))
-    if na > 0.0:
-        A = (scale / na) * A
-    return np.linalg.solve(np.eye(n) - 0.5 * A, np.eye(n) + 0.5 * A)
-
-
-def siam_seed_rank1(t_mat: np.ndarray) -> GaussianSum:
-    """Spin-broken UHF initial seed (rank 1) for particle-hole symmetric SIAM."""
-    L = t_mat.shape[0]
-    K = L // 2
-    hd = t_mat.copy()
-    hu = t_mat.copy()
-    hd[0, 0] -= 0.45
-    hu[0, 0] += 0.45
-    Ud0 = np.linalg.eigh(hd)[1][:, :K]
-    Uu0 = np.linalg.eigh(hu)[1][:, :K]
-    return GaussianSum.from_branches(
-        jnp.array([1.0], dtype=jnp.float64),
-        [SpinSlater(down=jnp.asarray(Ud0), up=jnp.asarray(Uu0))],
-    )
-
-
 def siam_expand_by_one(
     prev: GaussianSum,
     rng: np.random.Generator,
@@ -237,51 +170,15 @@ def siam_expand_by_one(
 ) -> GaussianSum:
     """Grow SIAM GaussianSum rank by 1 (Sec. III.C): spin-flip at R=1->2, localized SO(win) for R>=2."""
     m = prev.n_branches
-    L = int(prev.branches.down.shape[-2])
-    w = min(L, win)
     branches = [prev.branch(i) for i in range(m)]
     if m == 1:
         b0 = branches[0]
         nb = SpinSlater(down=b0.up, up=b0.down)
     else:
-        coeffs_abs = np.abs(np.asarray(prev.coeffs))
-        idx = int(np.argmax(coeffs_abs))
-        parent = branches[idx]
-        Qd = _frob_orth_rotation(w, rng, scale)
-        Qu = _frob_orth_rotation(w, rng, scale)
-        dn = np.asarray(parent.down).copy()
-        up = np.asarray(parent.up).copy()
-        dn[:w, :] = Qd @ dn[:w, :]
-        up[:w, :] = Qu @ up[:w, :]
-        nb = SpinSlater(down=jnp.asarray(dn), up=jnp.asarray(up))
+        parent = branches[int(np.argmax(np.abs(np.asarray(prev.coeffs))))]
+        nb = lcgs_impurity.rotated_branch(parent, rng, scale=scale, win=win)
     branches.append(nb)
     return GaussianSum.from_branches(jnp.ones((m + 1,), dtype=jnp.float64), branches)
-
-
-def tck_seed_state(t_mat: np.ndarray, R: int, seed: int = 7) -> GaussianSum:
-    """Spin-paired exact n_0 = 1 initial seed for symmetric 2CK on 2*L_ch sites."""
-    n_sites = t_mat.shape[0]
-    L_ch = n_sites // 2
-    _, v_bath = np.linalg.eigh(t_mat[1:, 1:])
-    Ud0 = np.zeros((n_sites, L_ch), dtype=np.float64)
-    Ud0[0, 0] = 1.0
-    Ud0[1:, 1:] = v_bath[:, : L_ch - 1]
-    Uu0 = np.zeros((n_sites, L_ch), dtype=np.float64)
-    Uu0[1:, :] = v_bath[:, :L_ch]
-    rng = np.random.default_rng(seed)
-    branches: list[SpinSlater] = []
-    n_pairs = (R + 1) // 2
-    for k in range(n_pairs):
-        Ud, Uu = Ud0.copy(), Uu0.copy()
-        if k > 0:
-            Qd = _frob_orth_rotation(n_sites - 1, rng, 0.85)
-            Qu = _frob_orth_rotation(n_sites - 1, rng, 0.85)
-            Ud[1:, 1:] = Qd @ Ud0[1:, 1:]
-            Uu[1:, :] = Qu @ Uu0[1:, :]
-        branches.append(SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)))
-        if len(branches) < R:
-            branches.append(SpinSlater(down=jnp.asarray(Uu), up=jnp.asarray(Ud)))
-    return GaussianSum.from_branches(jnp.ones((R,), dtype=jnp.float64), branches[:R])
 
 
 # ---------------------------------------------------------------------------
@@ -332,24 +229,13 @@ def get_tck_solver(L_ch: int, R: int, t: float = 0.5):
     key = (int(L_ch), int(R))
     if key not in _TCK_SOLVER_CACHE:
         n_sites = 2 * L_ch
-        t_j = jnp.asarray(build_2ck_hopping(L_ch, t=t))
+        t_j = jnp.asarray(lcgs_impurity.two_channel_kondo_hopping(L_ch, t=t))
         n0_op = fermion_quadratic_word(jnp.zeros((n_sites, n_sites)).at[0, 0].set(1.0))
         chunk = 16 if R >= 20 else None
 
         @jax.jit
         def _solve(J_val: jax.Array, init_st: GaussianSum, max_steps: jax.Array):
-            J_m = (
-                jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
-                .at[0, 1]
-                .set(J_val)
-                .at[1, 0]
-                .set(J_val)
-                .at[0, L_ch]
-                .set(J_val)
-                .at[L_ch, 0]
-                .set(J_val)
-            )
-            H = fermion_quadratic_word(t_j) + fermion_spin_exchange_word(J_m)
+            H = lcgs_impurity.two_channel_kondo(t_j, J_val)
             sol = minimize_gaussian_sum(
                 H,
                 init_st,
@@ -711,7 +597,7 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     L = cfg.siam_L
     R_max = cfg.siam_R_max
     n_list = cfg.siam_n_list
-    t_mat, U_vec, t_prime = build_siam_mats(L, U=1.0, u_over_gamma=5.0, t=1.0)
+    t_mat, U_vec, t_prime = lcgs_impurity.siam_chain(L, U=1.0, u_over_gamma=5.0, t=1.0)
     t_j, U_j = jnp.asarray(t_mat), jnp.asarray(U_vec)
 
     print(f"=== [Figs 1-3] SIAM L={L}, U=t=1, U/Gamma=5, R=1..{R_max}, n={n_list} ===")
@@ -738,7 +624,7 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
     # Also solve lower-energy spin-broken UHF minimum (used to seed singlet-paired R=2 growth)
     t0 = time.perf_counter()
-    st1_init = siam_seed_rank1(t_mat)
+    st1_init = lcgs_impurity.siam_seed(t_mat)
     solve1 = get_siam_solver(L, 1, with_var=True, with_corr=False)
     st1, E1, v1, _, _ = solve1(t_j, U_j, st1_init, jnp.asarray(200, dtype=jnp.int32))
     jax.block_until_ready(E1)
@@ -872,10 +758,10 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
     # Build clean R-branch state at U/Gamma = 5.0 via staged growth 1 -> 2 -> 4 -> ... -> R
     t0 = time.perf_counter()
-    tm5, U_vec, _ = build_siam_mats(L_uni, 1.0, 5.0, t=1.0, L_wilson=L_w, lam=lam)
+    tm5, U_vec, _ = lcgs_impurity.siam_chain(L_uni, 1.0, 5.0, t=1.0, L_wilson=L_w, lam=lam)
     U_j = jnp.asarray(U_vec)
     rng = np.random.default_rng(42)
-    st = siam_seed_rank1(tm5)
+    st = lcgs_impurity.siam_seed(tm5)
     stages = [r for r in (1, 2, 4, 6, 8, 10, 12) if r < R] + [R]
     for r_st in stages:
         while st.n_branches < r_st:
@@ -901,7 +787,7 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         for k in sweep:
             ug = ug_list[k]
             tk = time.perf_counter()
-            tm, _, _ = build_siam_mats(L_uni, 1.0, ug, t=1.0, L_wilson=L_w, lam=lam)
+            tm, _, _ = lcgs_impurity.siam_chain(L_uni, 1.0, ug, t=1.0, L_wilson=L_w, lam=lam)
             st_cur, E_k, _, C_k, _ = solver_R(
                 jnp.asarray(tm), U_j, st_cur, jnp.asarray(cfg.fig4_steps, dtype=jnp.int32)
             )
@@ -1001,10 +887,10 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
     # Build clean R-branch state at U/Gamma = 6.0 then sweep outward
     t0 = time.perf_counter()
-    tm6, U_vec, _ = build_siam_mats(L, 1.0, 6.0, t=1.0)
+    tm6, U_vec, _ = lcgs_impurity.siam_chain(L, 1.0, 6.0, t=1.0)
     U_j = jnp.asarray(U_vec)
     rng = np.random.default_rng(77)
-    st = siam_seed_rank1(tm6)
+    st = lcgs_impurity.siam_seed(tm6)
     stages = [r for r in (1, 2, 4, 6, 8) if r < R] + [R]
     for r_st in stages:
         while st.n_branches < r_st:
@@ -1032,7 +918,7 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         for k in sweep:
             ug = ug_list[k]
             tk = time.perf_counter()
-            tm, _, _ = build_siam_mats(L, 1.0, ug, t=1.0)
+            tm, _, _ = lcgs_impurity.siam_chain(L, 1.0, ug, t=1.0)
             st_cur, E_k, _, _, _ = solver_R(
                 jnp.asarray(tm), U_j, st_cur, jnp.asarray(cfg.fig5_steps, dtype=jnp.int32)
             )
@@ -1096,7 +982,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     L_ch, R = cfg.tck_L_ch, cfg.tck_R
     g_list = cfg.tck_g_list
     t_hop = 0.5
-    tm = build_2ck_hopping(L_ch, t=t_hop)
+    tm = lcgs_impurity.two_channel_kondo_hopping(L_ch, t=t_hop)
     solver = get_tck_solver(L_ch, R, t=t_hop)
     print(f"=== [Figs 6-7] Symmetric 2CK 2L={2 * L_ch}, R={R}, g={g_list} ===")
 
@@ -1109,7 +995,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
     # Anchor at g = 0.50 (mid-coupling) and sweep downward (0.45..0.15) and upward (0.55..1.50)
     idx_mid = g_list.index(0.50)
-    st_seed = tck_seed_state(tm, R, seed=7)
+    st_seed = lcgs_impurity.two_channel_kondo_seed(tm, R, seed=7)
     t0 = time.perf_counter()
     st_mid, E_mid, C_mid, n0_mid, steps_mid = solver(
         jnp.asarray(4.0 * t_hop * 0.50),
