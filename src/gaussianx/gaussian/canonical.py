@@ -25,6 +25,7 @@ from jax import Array, lax
 from jax.scipy.special import gammaln, logsumexp
 
 from . import pfaffian
+from .fock_slater import _to_index
 
 
 class CanonicalDPTables(NamedTuple):
@@ -58,12 +59,6 @@ class AtomicHubbardResult(NamedTuple):
     doublons: Array
     entropy: Array
     free_energy_beta: Array
-
-
-def _to_index(val: int, name: str) -> int:
-    if isinstance(val, bool) or not hasattr(val, "__index__"):
-        raise TypeError(f"{name} must be an integer, got {type(val).__name__}.")
-    return int(val.__index__())
 
 
 def _validate_count(n_occ: int, n_modes: int, name: str = "n_occ") -> int:

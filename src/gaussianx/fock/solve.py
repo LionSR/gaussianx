@@ -18,6 +18,7 @@ import numpy as np
 
 from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
 from ..vqs.exact_sector import SpinSectorSpace
+from ..vqs.matter_backend import _is_traced
 from .compile import FockOperator
 from .spaces import (
     BosonFock,
@@ -28,10 +29,6 @@ from .spaces import (
     _as_fock_space,
     _space_dim,
 )
-
-
-def _is_traced(x: Any) -> bool:
-    return isinstance(x, jax.core.Tracer)
 
 
 def _op_dim_and_matvec(H: FockOperator | Array) -> tuple[int, Any, Array | None, Any]:
