@@ -1,0 +1,285 @@
+"""Unit tests for `gaussianx.models.structured_bath` (arXiv:1705.06673 & arXiv:1705.06677)."""
+
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from gaussianx.models import structured_bath as sb
+
+
+def test_self_energy_symmetries_and_bz_agreement():
+    """1D and 2D analytic self-energies match direct Brillouin-zone sums to < 1e-10 and obey symmetries."""
+    with jax.enable_x64():
+        J = 1.3
+        g = 0.7
+
+        # 1D BZ comparison (N = 2048)
+        k1 = jnp.linspace(-jnp.pi, jnp.pi, 2048, endpoint=False)
+        w1 = sb.bath_dispersion_1d(k1, J=J)
+        for r1 in (0, 1, 2, 4):
+            for z in (-3.2 + 0.05j, -0.8 + 0.15j, 1.1 + 0.2j, 3.5 + 0.02j):
+                bz = (g**2) * jnp.mean(jnp.exp(1.0j * k1 * r1) / (z - w1))
+                an = sb.bath_self_energy_1d(z, g, J=J, r=r1, sheet=1)
+                np.testing.assert_allclose(an, bz, rtol=1e-12, atol=1e-12)
+                # Derivative check
+                h = 1e-7j
+                fd = (
+                    sb.bath_self_energy_1d(z + h, g, J=J, r=r1, sheet=1)
+                    - sb.bath_self_energy_1d(z - h, g, J=J, r=r1, sheet=1)
+                ) / (2.0 * h)
+                np.testing.assert_allclose(
+                    sb.bath_dself_energy_1d(z, g, J=J, r=r1, sheet=1), fd, rtol=1e-8, atol=1e-8
+                )
+
+        # 2D BZ comparison (N = 256)
+        k2 = jnp.linspace(-jnp.pi, jnp.pi, 256, endpoint=False)
+        kx, ky = jnp.meshgrid(k2, k2, indexing="ij")
+        w2 = sb.bath_dispersion_2d(kx, ky, J=J)
+        for r2 in ((0, 0), (1, 0), (0, 1), (1, 1), (3, 3), (2, 1)):
+            for z in (-6.0 + 0.05j, -2.5 + 0.3j, 1.4 + 0.25j, 6.2 + 0.03j):
+                bz = (g**2) * jnp.mean(jnp.exp(1.0j * (kx * r2[0] + ky * r2[1])) / (z - w2))
+                an = sb.bath_self_energy_2d(z, g, J=J, r=r2, sheet=1)
+                np.testing.assert_allclose(an, bz, rtol=1e-10, atol=1e-10)
+
+        # Particle-hole and Schwarz reflection symmetries: Sigma(-z) = -Sigma(z), Sigma(z*) = Sigma(z)*
+        z_test = 1.7 + 0.4j
+        s_pos = sb.bath_self_energy_2d(z_test, g, J=J)
+        s_neg = sb.bath_self_energy_2d(-z_test, g, J=J)
+        s_conj = sb.bath_self_energy_2d(jnp.conj(z_test), g, J=J)
+        np.testing.assert_allclose(s_neg, -s_pos, rtol=1e-14, atol=1e-14)
+        np.testing.assert_allclose(s_conj, jnp.conj(s_pos), rtol=1e-14, atol=1e-14)
+
+        # Retarded real-axis limits: band edge DOS = 1/(4 pi J) and Van Hove log divergence at E -> 0+
+        np.testing.assert_allclose(
+            sb.bath_dos_2d(4.0 * J - 1e-10, J=J), 1.0 / (4.0 * jnp.pi * J), rtol=1e-6
+        )
+        for E_small in (1e-4 * J, 1e-6 * J):
+            se_ret = sb.bath_self_energy_2d_retarded(E_small, g, J=J)
+            # Note: PRL 1705.06673 Eq. (3) prints -(2i/pi) log(|E|/(16J)), which has a sign typo
+            # since log(|E|/(16J)) < 0 for |E| << 16J; the physical retarded limit has Im < 0:
+            asymp = (g**2 / (4.0 * J)) * (1.0 - (2.0j / jnp.pi) * jnp.log((16.0 * J) / E_small))
+            np.testing.assert_allclose(se_ret, asymp, rtol=1e-4)
+
+        # Exact retarded vs z = E + i*1e-12 for (0,0), (1,0), (1,1)
+        for r2 in ((0, 0), (1, 0), (1, 1)):
+            for E_val in (-5.5 * J, -2.1 * J, 1.3 * J, 5.5 * J):
+                ret = sb.bath_self_energy_2d_retarded(E_val, g, J=J, r=r2)
+                lim = sb.bath_self_energy_2d(E_val + 1e-12j, g, J=J, r=r2, sheet=1)
+                np.testing.assert_allclose(ret, lim, rtol=1e-8, atol=1e-8)
+
+        # Analytic continuation continuity across (-4J, 0) -> sheet II and (0, 4J) -> sheet III
+        for r2 in ((0, 0), (1, 0), (1, 1), (3, 3)):
+            for E_val, sh in ((-2.0 * J, 2), (2.0 * J, 3)):
+                above = sb.bath_self_energy_2d(E_val + 1e-8j, g, J=J, r=r2, sheet=1)
+                below = sb.bath_self_energy_2d(E_val - 1e-8j, g, J=J, r=r2, sheet=sh)
+                np.testing.assert_allclose(above, below, rtol=1e-6, atol=1e-6)
+
+
+def test_bound_states_normalization_and_fractional_decay():
+    """Bound states satisfy E_BS = Delta + Sigma(E_BS), exact unit norm < 1e-12, and fractional decay."""
+    with jax.enable_x64():
+        J = 1.0
+        g = 0.5
+        Delta = -4.2
+
+        lbs, ubs = sb.find_bound_states_2d(Delta, g, J=J, L=64)
+        assert bool(lbs.exists) and bool(ubs.exists)
+        assert float(lbs.energy) < -4.0 * J
+        assert float(ubs.gap) > 0.0
+        assert bool(jnp.all(jnp.isfinite(ubs.bath_profile)))
+
+        # Symmetric strong-coupling check where both LBS and UBS have macroscopic gaps (xi_BS << L)
+        lbs_sym, ubs_sym = sb.find_bound_states_2d(0.0, 3.5, J=J, L=64)
+        assert float(lbs_sym.energy) < -4.0 * J and float(ubs_sym.energy) > 4.0 * J
+        np.testing.assert_allclose(lbs_sym.energy, -ubs_sym.energy, rtol=1e-12)
+        np.testing.assert_allclose(
+            ubs_sym.residue + jnp.sum(jnp.abs(ubs_sym.bath_profile) ** 2), 1.0, atol=1e-12
+        )
+
+        # Exact eigenvalue equation E_BS = Delta + Sigma_e(E_BS)
+        sig_l = jnp.real(sb.bath_self_energy_2d(lbs.energy + 0.0j, g, J=J, sheet=1))
+        np.testing.assert_allclose(lbs.energy, Delta + sig_l, rtol=1e-12, atol=1e-12)
+
+        # Exact normalization Z_BS + sum_n |psi_n|^2 = 1 to < 1e-12
+        bath_weight = jnp.sum(jnp.abs(lbs.bath_profile) ** 2)
+        np.testing.assert_allclose(lbs.residue + bath_weight, 1.0, rtol=1e-12, atol=1e-12)
+
+        # Verify asymptotic fractional decay |C_e(t -> inf)|^2 -> |Z_BS|^2 (Delta = -4.0J, g = 0.5J)
+        lbs_edge, _ = sb.find_bound_states_2d(-4.0, g, J=J)
+        t_long = jnp.array([0.0, 50.0, 200.0, 800.0, 2000.0])
+        c_exact = sb.evolve_single_emitter_2d_exact(-4.0, g, t_long, J=J)
+        np.testing.assert_allclose(jnp.abs(c_exact[0]) ** 2, 1.0, atol=1e-7)
+        np.testing.assert_allclose(
+            jnp.abs(c_exact[-1]) ** 2, float(lbs_edge.residue) ** 2, rtol=2e-3
+        )
+
+
+def test_resolvent_contour_sum_rules_1d_and_2d():
+    """Bromwich contour decompositions satisfy sum_rule_total == 1 at t = 0 across 1D and 2D regimes."""
+    with jax.enable_x64():
+        # 1D single and two-emitter
+        for r1, par in ((0, None), (1, 1), (1, -1), (2, 1), (2, -1)):
+            for Delta in (-3.0, -1.5, 0.0, 1.5, 3.0):
+                dec = sb.decompose_resolvent_1d(Delta, 0.4, J=1.0, r=r1, parity=par)
+                np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-6)
+
+        # 2D single emitter (including Van Hove coexistence window Delta in [-0.5, 0.5] at g=J)
+        for Delta in (-5.0, -3.5, -2.0, -0.2, 0.0, 0.2, 2.0):
+            dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0)
+            np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-7)
+        dec0 = sb.decompose_resolvent_2d(0.0, 1.0, J=1.0)
+        assert bool(dec0.up_ii_valid) and bool(dec0.up_iii_valid)
+        np.testing.assert_allclose(jnp.abs(dec0.up_ii_residue), jnp.abs(dec0.up_iii_residue), rtol=1e-10)
+
+        # 2D two-emitter (1, 0) and (1, 1)
+        for r2 in ((1, 0), (1, 1)):
+            for par in (-1, 1):
+                for Delta in (-5.0, -0.5, 0.5, 5.0):
+                    dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0, r=r2, parity=par)
+                    np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-6)
+
+
+def test_exact_fock_crosscheck_2x2_and_3x3():
+    """Exact 2x2 and 3x3 single- and two-emitter dynamics match `gaussianx.fock.ProductSpace` to < 1e-12."""
+    with jax.enable_x64():
+        t_grid = jnp.linspace(0.0, 4.0, 21)
+
+        # Case 1: 1 emitter on 2x2 lattice (rk4, gl4, krylov vs exact fock)
+        cfg1 = sb.EmitterConfig(
+            positions=((0, 0),),
+            detunings=jnp.array([-0.7]),
+            couplings=jnp.array([0.65]),
+            initial_amplitudes=jnp.array([1.0 + 0.0j]),
+        )
+        fock_pops1, fock_bath1 = sb.exact_fock_emitter_bath_check(
+            2, 2, ((0, 0),), -0.7, 0.65, [1.0], t_grid, J=1.0, boson_cutoff=2
+        )
+        for method, dt_m in (("rk4", 0.002), ("gl4", 0.005), ("krylov", 0.05)):
+            res = sb.evolve_emitters_2d_lattice(cfg1, 2, 2, t_grid, J=1.0, method=method, dt=dt_m)
+            np.testing.assert_allclose(res.emitter_populations, fock_pops1, atol=1e-12)
+            np.testing.assert_allclose(jnp.abs(res.final_bath_real) ** 2, fock_bath1, atol=1e-12)
+            np.testing.assert_allclose(res.norm_history, 1.0, atol=1e-13)
+
+        # Split-step converges cleanly and conserves norm to machine precision
+        res_ss = sb.evolve_emitters_2d_lattice(
+            cfg1, 2, 2, t_grid, J=1.0, method="split_step", dt=0.002
+        )
+        np.testing.assert_allclose(res_ss.emitter_populations, fock_pops1, atol=1e-6)
+        np.testing.assert_allclose(res_ss.norm_history, 1.0, atol=1e-13)
+
+        # Case 2: 2 emitters in complex superposition on 3x3 lattice vs exact fock (dim = 4 * 10 = 40)
+        amps2 = np.array([1.0, -1.0j]) / np.sqrt(2.0)
+        cfg2 = sb.EmitterConfig(
+            positions=((0, 0), (1, 2)),
+            detunings=jnp.array([0.2, 0.2]),
+            couplings=jnp.array([0.45, 0.45]),
+            initial_amplitudes=jnp.asarray(amps2),
+        )
+        fock_pops2, fock_bath2 = sb.exact_fock_emitter_bath_check(
+            3, 3, ((0, 0), (1, 2)), 0.2, 0.45, amps2, t_grid, J=1.0, boson_cutoff=1
+        )
+        res2 = sb.evolve_emitters_2d_lattice(cfg2, 3, 3, t_grid, J=1.0, method="krylov", dt=0.05)
+        np.testing.assert_allclose(res2.emitter_populations, fock_pops2, atol=1e-12)
+        np.testing.assert_allclose(jnp.abs(res2.final_bath_real) ** 2, fock_bath2, atol=1e-12)
+        np.testing.assert_allclose(res2.norm_history, 1.0, atol=1e-13)
+
+
+def test_van_hove_directional_emission_and_four_emitter_subradiance():
+    """Verify >90% diagonal emission cone at Delta=0, isotropic at Delta=-3J, and exact 4-emitter subradiance."""
+    with jax.enable_x64():
+        L = 256
+        t_grid = jnp.linspace(0.0, 56.0, 57)
+
+        # Single emitter at Delta = 0 vs Delta = -3J (weak coupling g=0.05J narrows diagonal beam)
+        cfg_vh = sb.EmitterConfig(
+            positions=((L // 2, L // 2),),
+            detunings=jnp.array([0.0]),
+            couplings=jnp.array([0.05]),
+            initial_amplitudes=jnp.array([1.0 + 0.0j]),
+        )
+        res_vh = sb.evolve_emitters_2d_lattice(cfg_vh, L, L, t_grid, J=1.0, dt=0.1)
+        frac_vh = float(
+            sb.diagonal_emission_fraction(
+                res_vh.final_bath_real, half_angle_deg=15.0, exclude_radius=20.0
+            )
+        )
+        assert frac_vh > 0.90, f"Expected >90% far-field diagonal emission at Delta=0, got {frac_vh:.4f}"
+
+        # Matches exact thermodynamic-limit Bromwich evolution before boundary reflection
+        c_exact = sb.evolve_single_emitter_2d_exact(0.0, 0.05, t_grid, J=1.0)
+        np.testing.assert_allclose(
+            res_vh.collective_population, jnp.abs(c_exact) ** 2, atol=2e-4
+        )
+
+        # Isotropic control at Delta = -3J (15 deg half-angle around 4 diagonals covers 120/360 = 33.3%)
+        cfg_iso = sb.EmitterConfig(
+            positions=((L // 2, L // 2),),
+            detunings=jnp.array([-3.0]),
+            couplings=jnp.array([0.08]),
+            initial_amplitudes=jnp.array([1.0 + 0.0j]),
+        )
+        res_iso = sb.evolve_emitters_2d_lattice(cfg_iso, L, L, t_grid, J=1.0, dt=0.1)
+        frac_iso = float(sb.diagonal_emission_fraction(res_iso.final_bath_real, half_angle_deg=15.0))
+        assert 0.25 < frac_iso < 0.50, f"Expected near-isotropic fraction ~1/3 at Delta=-3J, got {frac_iso:.4f}"
+
+        # 4-emitter plaquette at Delta = 0 (g = 0.05J as in PRL Fig. 3):
+        # superradiant (+,+,+,+) emits >90% far-field weight along the diagonal cones,
+        # subradiant (+,-,+,-) matches exact steady-state formula (1 + g^2 n^2 / J^2)^{-2}
+        res_4p = sb.directional_emission_plaquette(
+            0.0, 0.05, J=1.0, n=2, phases=(1.0, 1.0, 1.0, 1.0), L=L, t_grid=t_grid, dt=0.1
+        )
+        frac_4p = float(
+            sb.diagonal_emission_fraction(
+                res_4p.final_bath_real, half_angle_deg=15.0, exclude_radius=24.0
+            )
+        )
+        assert frac_4p > 0.90, f"Expected >90% far-field diagonal emission for |Phi_{{4,+}}>, got {frac_4p:.4f}"
+
+        res_4m = sb.directional_emission_plaquette(
+            0.0, 0.05, J=1.0, n=2, phases=(1.0, -1.0, 1.0, -1.0), L=L, t_grid=t_grid, dt=0.1
+        )
+        c4_exact = sb.evolve_four_emitter_subradiant_exact(2, 0.05, t_grid, J=1.0, kappa=0.0)
+        np.testing.assert_allclose(
+            res_4m.collective_population, jnp.abs(c4_exact) ** 2, atol=2e-4
+        )
+        r4_inf = float(sb.four_emitter_subradiant_steady_amplitude(2, 0.05, J=1.0)) ** 2
+        assert abs(float(res_4m.collective_population[-1]) - r4_inf) < 5e-3
+        assert float(res_4m.collective_population[-1]) > float(res_4p.collective_population[-1]) + 0.35
+
+        # Subradiant 4-emitter self-energy vanishes at z=0 and has derivative -g^2 n^2 / J^2
+        # (subleading term is O(z^2 ln|z|), so h_z = 1e-8j isolates the linear slope to < 1e-6)
+        sig4_0 = sb.four_emitter_subradiant_self_energy_2d(1e-10j, 0.1, J=1.0, n=2)
+        np.testing.assert_allclose(sig4_0, 0.0, atol=1e-9)
+        h_z = 1e-8j
+        dsig4_0 = sb.four_emitter_subradiant_self_energy_2d(h_z, 0.1, J=1.0, n=2) / h_z
+        np.testing.assert_allclose(dsig4_0, -(0.1 * 2) ** 2, rtol=1e-5, atol=1e-7)
+
+
+def test_subradiant_diagonal_pole_and_pytree_roundtrip():
+    """2-emitter diagonal subradiant pole approaches asymptotic log formula and PyTrees roundtrip."""
+    with jax.enable_x64():
+        g = 1e-3
+        gam_exact, r_sb = sb.subradiant_pole_2d_diagonal(40, g, J=1.0)
+        gam_asymp = sb.subradiant_rate_2d_asymptotic(20, g, J=1.0)
+        np.testing.assert_allclose(gam_exact, gam_asymp, rtol=0.03)
+        assert 0.99 < float(r_sb) <= 1.0
+
+        # PyTree flatten / unflatten roundtrip on StructuredBath2D & EmitterConfig
+        bath = sb.StructuredBath2D(Lx=8, Ly=8, J=jnp.asarray(1.2))
+        leaves, treedef = jax.tree.flatten(bath)
+        bath_rt = jax.tree.unflatten(treedef, leaves)
+        np.testing.assert_allclose(bath_rt.J, bath.J)
+        assert bath_rt.Lx == 8 and bath_rt.Ly == 8
+
+        cfg = sb.EmitterConfig(
+            positions=((0, 0), (2, 2)),
+            detunings=jnp.array([0.0, 0.0]),
+            couplings=jnp.array([0.1, 0.1]),
+            initial_amplitudes=jnp.array([1.0, -1.0], dtype=jnp.complex128) / jnp.sqrt(2.0),
+        )
+        c_leaves, c_tree = jax.tree.flatten(cfg)
+        cfg_rt = jax.tree.unflatten(c_tree, c_leaves)
+        np.testing.assert_allclose(cfg_rt.couplings, cfg.couplings)
+        assert cfg_rt.positions == ((0, 0), (2, 2))

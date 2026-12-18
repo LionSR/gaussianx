@@ -22,6 +22,7 @@ from . import (
     polaron,
     qsk,
     rabi_hubbard,
+    structured_bath,
     tv_beyond_mf,
     wigner_vmg,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "polaron",
     "qsk",
     "rabi_hubbard",
+    "structured_bath",
     "tv_beyond_mf",
     "wigner_vmg",
 ]
