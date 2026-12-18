@@ -9,6 +9,7 @@ groups:
   impurities: Impurity screening and transport
   resolution: Bath resolution and lattice size
   basis: Basis size, sampling and timing
+  cavity: Cavity modes and light–matter coupling
 
 runs:
   knoerzer-ions:
@@ -433,6 +434,52 @@ runs:
       baths: SSH
     observables: [Zak phase, edge states, middle bound-state energy, sublattice weights, response to disorder]
     compare: Add the three other baths and check each Yes or No entry of the table for an emitter in the middle of the gap.
+  gonzalez-tudela-lattice:
+    group: resolution
+    page: structured-bath
+    anchor: pra-fig-13
+    refs: ['pra-fig13(a,c)', 'pra-fig14(b)']
+    needs: compute
+    target:
+      lattice_side: 1024
+      four_emitter_sizes: 1–8
+      final_time: 1000
+    baseline:
+      lattice_side: 256 for the markers of Fig. 13(c), 256 and 512 for Fig. 14
+      final_time: 1000 for the markers, with curves from the resolvent without a lattice
+    observables: [four-emitter population, rate ratio at 15 emitters]
+    compare: Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/168
+      finding: The runs on 512, 1024 and 2048 sites per side settle the ripples. The published $n = 8$ curve of Fig. 13(a) follows the $512^2$ run to $3\times10^{-4}$. The rate ratio at 15 emitters is $4.613$ on all three lattices.
+      limits: The $g = 0.05J$ series of Fig. 14(b) still reaches $5.10$ in the paper. A larger lattice cannot change it, so the remaining step is the source question on that series.
+  ashida-eigenmode-sum:
+    group: cavity
+    page: ferroelectric
+    anchor: ashida-2020-fig-8
+    refs: [fig3(c), fig8, fig14]
+    needs: compute
+    target:
+      mode_sum: cavity eigenmodes of Appendix G
+      boundary: effective phonon frequency reaches zero
+    baseline:
+      mode_sum: bulk branches at standing-wave wavenumbers
+      boundary: fitted threshold 0.17 and fitted unit-cell volume
+    observables: [phase boundary, free-energy minimum, effective phonon frequency]
+    compare: Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
+  shchadilova-sct:
+    group: basis
+    page: bose-polaron
+    anchor: shchadilova-2016-fig-4
+    refs: ['1604-fig4(b)']
+    needs: compute
+    target:
+      method: self-consistent T-matrix on a momentum and frequency grid
+      boson_scattering_length: 0
+      momentum_cutoff: 20
+    observables: [absorption spectrum]
+    compare: Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
 
 checks:
   mochida-cutoff:
@@ -446,6 +493,17 @@ checks:
     observables: [Kondo temperature ratio]
     compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
     tags: [parameters]
+
+  hackl-digitized-curves:
+    page: instability
+    anchor: hackl-2018-fig-2
+    refs: [fig1, fig2, fig4, fig5, fig6]
+    needs: data
+    target:
+      panels: Figs. 1, 2, 4, 5 and 6
+      source: digitized published markers or the authors' data
+    observables: [entanglement entropy]
+    compare: Report the largest difference from the saved trajectories. The present comparison is by eye.
 
   knoerzer-stiffness:
     page: trapped-ions

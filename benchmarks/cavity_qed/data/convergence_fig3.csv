@@ -1,0 +1,8 @@
+stage,quantity,value,settings
+fig3,deep AD minus PZW below g = 4,4.393e-06,"21 couplings, n_c = 100"
+fig3,"deep PZW, matter states",6.679e-13,"n_m 32 -> 64, n_c = 100"
+fig3,"deep AD above g = 4, matter states",5.113e-06,"n_m 48 -> 72, n_c = 100"
+fig3,shallow AD minus PZW below g = 4,2.117e-08,"21 couplings, n_c = 100"
+fig3,"shallow PZW, matter states",7.798e-13,"n_m 32 -> 64, n_c = 100"
+fig3,"shallow AD above g = 4, matter states",2.669e-13,"n_m 48 -> 72, n_c = 100"
+fig3,wall time in seconds,3.752e+02,compute
