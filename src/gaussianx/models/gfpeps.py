@@ -65,14 +65,16 @@ def kraus_critical_gfpeps(
     Parameters
     ----------
     chi : {1, 2}, optional
-        - `chi=1` (default): minimal $6 \times 6$ reduced fiducial CM (`1405.0447` Eq. 32)
-          eliminating the decoupled virtual Majorana loops while generating the exact same
-          physical covariance $G_{\mathrm{out}}(\phi_1, \phi_2)$ with
+        - `chi=1` (default) uses the reduced $6 \times 6$ matrix of
+          [Wahl et al., Eq. (57)](https://arxiv.org/html/1405.0447v2#S4.E64).
+          Removing the decoupled virtual modes gives the same physical
+          covariance $G_{\mathrm{out}}(\phi_1, \phi_2)$ with
           $p(\vec\phi)/d(\vec\phi) = (\sin\phi_1 - \sin\phi_2)/(-1 + \sin\phi_1\sin\phi_2)$
           and $q(\vec\phi)/d(\vec\phi) = \cos\phi_1\cos\phi_2 / (-1 + \sin\phi_1\sin\phi_2)$.
-        - `chi=2`: full $10 \times 10$ fiducial CM from `0904.4667` Appendix B (correcting
-          the published sign typo $B_{2,8} = -1/2 \to +1/2$ so $M M^{\mathsf{T}} = I_{10}$
-          holds identically).
+        - `chi=2` uses the full $10 \times 10$ matrix from
+          [Appendix B](https://arxiv.org/html/0904.4667v2#A2) with $B_{2,8}=+1/2$.
+          The printed $-1/2$ violates purity. The positive sign gives
+          $M M^{\mathsf{T}} = I_{10}$.
     reg : float, optional
         Regularization for the Schur solve (default `1e-12`).
     """

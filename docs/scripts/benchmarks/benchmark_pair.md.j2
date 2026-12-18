@@ -1,0 +1,82 @@
+{% from "notes.md.j2" import observation %}
+
+{% macro source(label, ref) -%}
+{% if ref -%}
+<a href="{{ page.urls[ref]|e }}">{{ label|e }}</a>
+{%- else -%}
+{{ label|e }}
+{%- endif %}
+{%- endmacro %}
+
+{% macro pane(panel, reproduction=false) %}
+{% set captions = panel.captions|default([]) %}
+{% set single = captions|length == 1 and captions[0].source in panel.title %}
+<div class="fig-pane" markdown="1">
+<div class="fig-pane-label{% if reproduction %} repro{% endif %}"{% if "$" in panel.title %} markdown="span"{% endif %}>
+{{ source(panel.title, captions[0].ref|default("") if single else "") }}
+{%- if panel.scope is defined %} <span class="scope">{{ panel.scope|e }}</span>{% endif %}
+</div>
+<div class="fig-pane-canvas" markdown="1">
+
+{% for image in panel.images %}
+{% set path = "../../assets/benchmarks/" ~ image.path %}
+[![{{ image.alt }}]({{ path }})]({{ path }})
+{% if not reproduction and not loop.last %}
+
+{% endif %}
+{% endfor %}
+
+</div>
+</div>
+{% endmacro %}
+
+{% macro paper_caption(captions, combined=false) %}
+<details class="fig-note fig-paper" markdown="1">
+<summary>Original caption{% if combined or captions|length > 1 %}s{% endif %}</summary>
+
+{% for caption in captions %}
+<cite>{{ source(caption.source, caption.ref|default("")) }}</cite>
+
+{{ caption.text }}
+
+{% endfor %}
+</details>
+{% endmacro %}
+
+{% macro comparison(figure) %}
+<div class="fig-pair" markdown="1">
+<div class="fig-pair-grid{% if figure.paper is not defined %} single{% endif %}" markdown="1">
+{% if figure.paper is defined %}
+{{ pane(figure.paper) -}}
+{% endif %}
+{{ pane(figure.calculation, true) -}}
+</div>
+{% if figure.paper is defined %}
+{{ paper_caption(figure.paper.captions, figure.paper.combined|default(false)) -}}
+<details class="fig-note fig-calculation" open markdown="1">
+<summary>Calculation{% if figure.limits|default(false) %} and limits{% endif %}</summary>
+{% else %}
+<div class="fig-pair-caption" markdown="1">
+{% endif %}
+
+{{ figure.result }}
+
+{% for note in figure.notes|default([]) %}
+{{ observation(note) }}
+{% endfor %}
+{% for detail in figure.details|default([]) %}
+<details markdown="1">
+<summary>{{ detail.title|e }}</summary>
+
+{{ detail.body }}
+
+</details>
+
+{% endfor %}
+{% if figure.paper is defined %}
+</details>
+{% else %}
+</div>
+{% endif %}
+</div>
+{% endmacro %}

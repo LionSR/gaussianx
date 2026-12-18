@@ -19,6 +19,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from benchmark_data import catalog, paper_count
 from illustrations import (
     Illustration,
     gaussian,
@@ -219,18 +220,11 @@ def gallery() -> dict[str, tuple[Illustration, ...]]:
     if len(set(keys)) != len(keys):
         raise ValueError("Illustration keys must be unique")
     docs = ROOT / "docs"
-    for group, source in [
-        ("Physical systems", "benchmarks/index.md"),
-        ("Questions", "user_guide/introduction.md"),
-    ]:
-        icons = set(
-            re.findall(
-                r":physics-([\w-]+):", (docs / source).read_text(encoding="utf-8")
-            )
-        )
-        difference = icons ^ {p.key for p in groups[group]}
-        if difference:
-            raise ValueError(f"{source}: check illustrations for {sorted(difference)}")
+    intro = (docs / "user_guide/introduction.md").read_text(encoding="utf-8")
+    icons = set(re.findall(r":physics-([\w-]+):", intro))
+    difference = icons ^ {p.key for p in groups["Questions"]}
+    if difference:
+        raise ValueError(f"Check introduction illustrations for {sorted(difference)}")
     return groups
 
 
@@ -238,18 +232,13 @@ def gallery() -> dict[str, tuple[Illustration, ...]]:
 def reading() -> dict[str, str]:
     """Map each figure to the page that explains how the result was obtained."""
     docs = ROOT / "docs"
-    pages = {}
-    for path in (docs / "benchmarks").glob("*/*.md"):
-        match = re.search(
-            r"<!-- illustration: ([\w-]+) -->", path.read_text(encoding="utf-8")
-        )
-        if match:
-            if match[1] in pages:
-                raise ValueError(f"Duplicate illustration in {path}")
-            pages[match[1]] = path.relative_to(docs).with_suffix("").as_posix() + "/"
+    pages = {
+        key: "benchmarks/" + page["path"].removesuffix(".md") + "/"
+        for key, page in catalog().items()
+    }
     missing = pages.keys() ^ {p.key for p in gallery()["Physical systems"]}
     if missing:
-        raise ValueError(f"Check benchmark illustration markers for {sorted(missing)}")
+        raise ValueError(f"Check benchmark illustration keys for {sorted(missing)}")
     pages.update(
         ground=pages["superposition"],
         thermal=pages["superposition"],
@@ -369,54 +358,6 @@ def on_files(files, config, **kwargs):
     return files
 
 
-def paper_caption(published: str) -> str:
-    """Distinguish a paper's caption from the calculations and notes we add."""
-    # One panel can collect captions from several figures. Keep the attribution
-    # with each passage, including the individual panel numbers.
-    plural = (
-        published.startswith("**Original captions")
-        or published.count("**Original caption") > 1
-    )
-    published = re.sub(
-        r"^\*\*Original captions? \((arXiv:[\w .(),-]+)\):\*\*[ ]?",
-        r"<cite>\1</cite>\n\n",
-        published,
-        flags=re.MULTILINE,
-    )
-    return (
-        '<details class="fig-note fig-paper" markdown="1">\n'
-        f'<summary markdown="span">:material-format-quote-open: Original caption{"s" if plural else ""}</summary>\n\n'
-        f"{published}\n\n</details>\n"
-    )
-
-
-def comparison_caption(match: re.Match[str]) -> str:
-    """Give the paper and our calculation independent captions and controls."""
-    published, sep, comparison = match["body"].partition("\n\n**gaussianx reproduction")
-    if not sep or not published.startswith("**Original caption"):
-        return match[0]  # A standalone diagnostic has no paper panel.
-    qualifier, sep, result = comparison.partition(":**")
-    if not sep:
-        return match[0]
-
-    result = result.strip()
-    setup, _, agreement = result.partition("\n- **Agreement:**")
-    if setup.startswith("- **Setup:**") and agreement:
-        result = (
-            "**Agreement:**"
-            + agreement.replace("\n- **", "\n\n**")
-            + '\n\n<details markdown="1">\n<summary>Calculation setup</summary>\n\n'
-            + setup.removeprefix("- **Setup:** ")
-            + "\n\n</details>"
-        )
-    return (
-        paper_caption(published)
-        + '<details class="fig-note fig-calculation" open markdown="1">\n'
-        f'<summary markdown="span">:material-chart-line: Calculation{" and limits" if qualifier else ""}</summary>\n\n'
-        f"{result}\n\n</details>"
-    )
-
-
 def on_page_markdown(markdown: str, page, **kwargs) -> str:
     """Prepare notebooks and render the linked guides and gallery."""
     from mkdocs.utils import get_relative_url
@@ -444,22 +385,6 @@ def on_page_markdown(markdown: str, page, **kwargs) -> str:
         markdown,
         flags=re.MULTILINE,
     )
-
-    if "**Original caption" in markdown:
-        markdown = re.sub(
-            r'<div class="fig-pair-caption" markdown="1">\n+'
-            r"(?P<body>.*?)\n+</div>",
-            comparison_caption,
-            markdown,
-            flags=re.DOTALL,
-        )
-        # A comparison table has one publication caption above the rows.
-        markdown = re.sub(
-            r"^\*\*Original caption [^\n]+(?=\n\n\|)",
-            lambda match: paper_caption(match[0]),
-            markdown,
-            flags=re.MULTILINE,
-        )
 
     if "<!-- illustration" not in markdown:
         return markdown
@@ -503,11 +428,8 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
             # Keep the original URL used by older READMEs and notebooks.
             yield ASSETS / "overview/architecture_dag.svg", wide
 
-    # Count distinct papers, not links, panels or arXiv versions.
-    index = (ROOT / "docs/benchmarks/index.md").read_text(encoding="utf-8")
-    papers = set(re.findall(r"arxiv\.org/abs/(\d{4}\.\d{4,5})", index))
     notebooks = list((ROOT / "docs/user_guide").glob("*.ipynb"))
-    for label, amount in [("papers", len(papers)), ("notebooks", len(notebooks))]:
+    for label, amount in [("papers", paper_count()), ("notebooks", len(notebooks))]:
         badge = TEMPLATES.get_template("badge.svg.j2").render(
             label=label, amount=amount
         )

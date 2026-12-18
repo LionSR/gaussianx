@@ -1,0 +1,93 @@
+{% import "notes.md.j2" as notes %}
+{% import "benchmark_pair.md.j2" as figures with context %}
+{% macro table(data) -%}
+| {{ data.columns|join(" | ") }} |
+|{% for column in data.columns %}{{ {"left": "---", "center": ":---:", "right": "---:"}[data.align[loop.index0] if data.align is defined else "left"] }}|{% endfor %}{{ "\n" -}}
+{% for row in data.rows %}
+| {{ row|join(" | ") }} |
+{% endfor %}
+{%- endmacro %}
+
+{% macro gallery(cards) %}
+<div class="doc-gallery grid-3" markdown="1">
+{% for card in cards %}
+{% set path = "../../assets/benchmarks/" ~ card.path %}
+<div class="doc-card" markdown="1">
+<div class="doc-card-img" markdown="1">
+
+[![{{ card.alt }}]({{ path }})]({{ card.link|default(path) }})
+
+</div>
+<div class="doc-card-body" markdown="1">
+
+{{ card.description }}
+
+</div>
+</div>
+{% endfor %}
+</div>
+{% endmacro -%}
+
+# {{ page.title }}{% if page.id is defined %} { #{{ page.id }} }{% endif %}
+
+
+<!-- illustration: {{ page.illustration }} -->
+
+{% if page.intro is defined %}
+{{ page.intro }}
+
+{% endif %}
+<div class="bench-meta" markdown="1">
+{% if page.scope_note is defined %}
+{% if page.scope is defined %}<span class="scope">{{ page.scope }}</span> {% endif %}{{ page.scope_note }}
+
+{% endif %}
+<details markdown="1">
+<summary>{{ page.method_label|e }}</summary>
+
+**{{ "Paper" if page.papers|length == 1 else "Papers" }}:** {{ page.citation }}
+{% if page.method is defined %}
+
+{{ page.method }}
+{% endif %}
+
+**gaussianx modules:** {{ page.modules }}
+{% if page.compute is defined %}
+
+**Compute:** {{ page.compute }}
+{% endif %}
+
+</details>
+
+{% if entries %}
+{{ notes.directory(entries, draft) }}
+{% endif %}
+</div>
+
+{% for block in page.content %}
+{% if block.figure is defined %}
+{{ figures.comparison(block.figure) }}
+{% elif block.note is defined %}
+{{ notes.observation(block) }}
+{% elif block.guide is defined %}
+<details markdown="1">
+<summary>{{ block.guide|e }}</summary>
+
+{{ table(block) }}
+
+</details>
+{% elif block.table is defined %}
+{{ table(block.table) }}
+{% elif block.captions is defined %}
+{{ figures.paper_caption(block.captions) }}
+{% elif block.gallery is defined %}
+{{ gallery(block.gallery) }}
+{% elif block.section is defined %}
+{{ "#" * block.level|default(2) }} {{ block.section }}
+{% elif block.divider is defined %}
+---
+{% else %}
+{% if block.scope is defined %}<span class="scope">{{ block.scope }}</span> {% endif %}{{ block.text }}
+{% endif %}
+
+{% endfor %}

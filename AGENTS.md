@@ -45,6 +45,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 4. **Verification of claims:**
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
    - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
+   - For benchmark differences, use the [reproduction protocol](docs/benchmarks/protocol.md). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
 
 ## 3. JAX, PyTree, and numerical rules
 

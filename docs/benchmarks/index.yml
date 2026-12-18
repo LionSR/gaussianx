@@ -1,0 +1,73 @@
+title: Benchmarks
+
+intro: |-
+  Choose a system to compare gaussianx with the paper, or browse the [figure gallery](../illustrations.md). A **Partial**{.scope} label marks a change in size, basis, sampling or coverage. [Browse by paper](#paper-coverage) or [find a reproduction note](#reproduction-notes).
+
+cards:
+  - phonon
+  - thermal-pairing
+  - trapped-ions
+  - rabi
+  - dicke
+  - charge-order
+  - cylinder
+  - bose-hubbard
+  - droplet
+  - hubbard
+  - dispersion
+  - binding
+  - bose-polaron
+  - fermi-polaron
+  - ramsey
+  - rydberg
+  - kondo
+  - cavity-kondo
+  - screening
+  - junction
+  - josephson
+  - gauge
+  - spins
+  - fermions
+  - symmetry
+  - superposition
+  - bosonic-code
+  - cavity
+  - geometry
+  - purification
+  - phase-space
+  - chiral
+
+notes: |-
+  The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). **Open** questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.
+
+running: |-
+  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
+
+  ```sh
+  uv pip install -e '.[benchmarks]'
+  ```
+
+coverage: |-
+  The {paper_count} papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+
+groups:
+  electron_phonon:
+    title: Electron–phonon and superconductivity
+  bosonic_geometry:
+    title: Bosonic TDVP and variational geometry
+  spin_glasses:
+    title: Spin glasses and generalized coherent states
+  lgt:
+    title: Lattice gauge theories
+  impurities:
+    title: Parity-decoupled quantum impurities
+  polarons:
+    title: Continuum polarons and bosonic Kondo
+  lcgs:
+    title: Linear combinations and mixtures of Gaussian states
+    intro: |-
+      [Compare superpositions with exact diagonalization](lcgs/gaussian_superpositions.md).
+  fermi_hubbard:
+    title: Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
+  gaussian_tn:
+    title: Gaussian tensor networks (GfPEPS and chiral topological states)
