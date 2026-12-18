@@ -1,4 +1,4 @@
-stage,quantity,max_abs_change,settings
+stage,quantity,value,settings
 figS2,g = 2: AD at the largest cutoff minus n_c = 8,8.416e-06,shallow well
 figS2,g = 2: PZW minus AD at the largest cutoff,7.627e-13,shallow well
 figS2,g = 5: AD at the largest cutoff minus n_c = 8,6.839e-10,shallow well

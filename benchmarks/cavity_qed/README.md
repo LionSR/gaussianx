@@ -29,5 +29,5 @@ The compute stages take about 40 minutes on eight CPU cores. All kernels also ru
 ## Settings that differ from the captions
 
 - **Lattice depth.** The captions of Figs. 1 and 2 state $v=5$, $d=4$. The plotted energies follow $v=5/d^2=5/16$. Figs. 1 and 2 use $5/16$. The stated depth is kept as a separate figure.
-- **Photon cutoff in Fig. 3.** Below $g=4$ the AD frame needs up to 160 matter states, and those points use photon cutoff 40. Six couplings per well are repeated at the published cutoff 100. Above $g=4$ the cutoff is 100 with 48 matter states. The PZW frame uses cutoff 100 throughout.
+- **Matter basis in Fig. 3.** Below $g=4$ the AD frame needs up to 160 matter states. Above $g=4$ it uses 48. Both frames use the published photon cutoff 100 at every coupling.
 - **Eq. (S27).** The Coulomb-gauge tight-binding shift is $-4\lvert\tilde\lambda_g\rvert^2\sin^2(kd)/\hbar\Omega$ for the imaginary $\tilde\lambda_g$ of Eq. (S25).

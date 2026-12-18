@@ -5,7 +5,7 @@ label: Electron–polariton bands
 order: 55
 subtitle: One electron, one mode
 scope_note: |-
-  The captions of Figs. 1 and 2 state a lattice depth $v=5$. The plotted energies follow $v=5/16$, which the calculation uses. In Fig. 3 the frame-transformed curves use photon cutoff 40 below $g=4$ and the published 100 above.
+  The captions of Figs. 1 and 2 state a lattice depth $v=5$. The plotted energies follow $v=5/16$, which the calculation uses.
 
 intro: |-
   A unitary transformation moves the coupling between a charge and a cavity mode into a shift of the charge’s position. In that frame a few photon states suffice at every coupling strength, so small matrices give the spectrum.
@@ -56,7 +56,7 @@ method: |-
 
 modules: |-
   `gaussianx.models.cavity_qed`, `gaussianx.vqs.BosonGaussian` · **Benchmark script:** [reproduce_2010_03583.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_qed/reproduce_2010_03583.py)
-compute: Eight Cascade Lake cores of the TQO cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. S2 data come from a repeat of that stage on one V100 GPU, `144 s`. Plotting takes `7 s`.
+compute: Eight Cascade Lake cores of the TQO cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
 notes:
   - note: Lattice depth in Figs. 1 and 2
     tags: [s4, c4, inferred, parameters]
@@ -110,8 +110,8 @@ content:
         - item: Fig. 3(a, b)
           description: Deep and shallow double-well spectra in the AD and PZW frames
           refs: [fig3]
-          tags: [partial, basis]
-          detail: AD-frame photon cutoff 40 below $g=4$, repeated at 100 at six couplings per well.
+          tags: [compared]
+          detail: Photon cutoff 100 in both frames, as published.
         - item: Fig. S1
           description: Length $\xi_g$ for linear and circular polarization
           refs: [figs1]
@@ -194,13 +194,12 @@ content:
         caption: |-
           Low-energy spectra for (a) deep and (b) shallow double-well potentials with photon-number cutoff $n_c = 100$. Blue solid curves (red dotted curves) show the results in the AD frame (PZW frame). We choose the parameters (a) $\lambda = 50$, $\mu = 95$ and (b) $\lambda = 3$, $\mu = 3.85$ such that the transition frequency of the two lowest matter levels is resonant with $\omega_c$ in each case.
       calculation:
-        label: AD frame with photon cutoff 40 below g = 4 and 100 above · PZW frame with cutoff 100
         image: ashida_2021_cavity_qed/repro_fig3_double_well.webp
         alt: gaussianx 2010.03583 Fig. 3
       result: |-
         The two frames give the same six excitation energies up to $g=7.5$ in the deep well (largest difference $5\times10^{-6}$) and up to $g=5.6$ in the shallow well ($2\times10^{-8}$). At stronger coupling the PZW frame at cutoff 100 departs from the AD frame, by up to 1.0 near $g=18$ in the deep well and by 0.24 at $g=100$ in the shallow well. The published panels show the same departure. The comparison with the paper is by eye.
 
-        The AD frame was repeated at cutoff 100 at six couplings between 0.1 and 3 in each well. It differs from cutoff 40 by at most $3.3\times10^{-7}$ and from the PZW frame by at most $3.2\times10^{-6}$. Above $g=4$ the AD levels change by at most $5.1\times10^{-6}$ when the matter basis grows from 48 to 72 states. The other AD points below $g=4$ were not run at cutoff 100.
+        Both frames use the published photon cutoff 100 at all 97 couplings of the AD frame and 33 of the PZW frame. At the 21 shared couplings below $g=4$ they differ by at most $4.4\times10^{-6}$ in the deep well and $2.1\times10^{-8}$ in the shallow well. Above $g=4$ the AD levels change by at most $5.1\times10^{-6}$ when the matter basis grows from 48 to 72 states. An earlier calculation with AD cutoff 40 below $g=4$ differs from these curves by at most $3.9\times10^{-7}$.
   - divider: true
 
   - section: Fig. S1 · Polarization dependence of the displacement length
@@ -257,6 +256,5 @@ comparison:
         **◐ Figs. 1 and 2 use the inferred lattice depth $v=5/16$.** The captions state $v=5$, which
         puts the lowest band near 1.67 where [Fig. 2(e)][polariton.fig2] shows 0.27. The [stated
         depth](cavity_qed/repro_fig2_stated_depth.pdf) is kept. In [Fig. 3][polariton.fig3] the AD
-        frame uses photon cutoff 40 below $g=4$ and agrees with the PZW frame at cutoff 100 to
-        $3\times10^{-6}$ at six couplings per well. [Eq. (S27)][polariton.eqs27] needs
+        and PZW frames at photon cutoff 100 agree to $5\times10^{-6}$ below $g=4$. [Eq. (S27)][polariton.eqs27] needs
         $\lvert\tilde\lambda_g\rvert^2$.

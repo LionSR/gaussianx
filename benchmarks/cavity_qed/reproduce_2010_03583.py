@@ -1,7 +1,8 @@
 """Reproduce Ashida, Imamoglu & Demler (PRL 126, 153603 (2021), arXiv:2010.03583v3).
 
-Stages `fig1`, `fig2`, `fig2_stated_depth`, `fig3` and `figS2` write `data/*.npz`. Each stage repeats its
-calculation at larger cutoffs and stores the largest change in `data/convergence_<stage>.csv`.
+Stages `fig1`, `fig2`, `fig2_stated_depth`, `fig3` and `figS2` write `data/*.npz`, and `figS1` writes a
+table of its closed form. Each numerical stage repeats part of its calculation at other settings and stores
+the differences and its wall time in `data/convergence_<stage>.csv`.
 `--plot-only` draws Figs. 1, 2, 3, S1 and S2 from the stored arrays.
 
     python benchmarks/cavity_qed/reproduce_2010_03583.py              # all stages, then plots
@@ -14,14 +15,16 @@ omega_c = hbar = m = 1. The plotted energies follow v = 5/d^2 = 5/16. Figs. 1 an
 5/16, and `fig2_stated_depth` repeats Fig. 2 at the stated v = 5.
 
 Double well. The AD-frame matter basis needs up to 160 states below g = 4, where the
-displacement xi_g * pi is comparable to the well separation. Those points use photon
-cutoff 40. Six couplings per well are repeated at the published cutoff 100.
+displacement xi_g * pi is comparable to the well separation. Both frames use the published
+photon cutoff 100 at every coupling. The `fig3` stage saves each coupling as it finishes
+and resumes from `data/checkpoints/`.
 """
 
 from __future__ import annotations
 
 import argparse
 import math
+import shutil
 import time
 from pathlib import Path
 
@@ -61,7 +64,7 @@ def write_csv(name: str, rows: list[dict]) -> None:
 
 
 def record(rows: list[dict], stage: str, quantity: str, value: float, settings: str) -> None:
-    rows.append(dict(stage=stage, quantity=quantity, max_abs_change=f"{value:.3e}", settings=settings))
+    rows.append(dict(stage=stage, quantity=quantity, value=f"{value:.3e}", settings=settings))
     print(f"  [{stage}] {quantity}: {value:.3e} ({settings})", flush=True)
 
 
@@ -170,55 +173,80 @@ def double_well_gaps(g, *, well: str, frame: str, n_m: int, n_c: int, levels: in
     return e[1:] - e[0]
 
 
-def double_well_sweep(g, **settings) -> np.ndarray:
-    """Excitation energies on a coupling grid, compiled once and evaluated point by point."""
-    sweep = jax.jit(lambda gs: jax.lax.map(lambda gg: double_well_gaps(gg, **settings), gs))
-    return np.asarray(sweep(jnp.asarray(g, dtype=float)))
+def double_well_sweep(g, *, checkpoint: bool = False, **settings) -> np.ndarray:
+    """Excitation energies on a coupling grid, compiled once. A checkpoint saves each coupling as it finishes."""
+    solve = jax.jit(lambda gg: double_well_gaps(gg, **settings))
+    path = DATA_DIR / "checkpoints" / ("_".join(f"{value}" for value in settings.values()) + ".npz")
+    done = dict(np.load(path)) if checkpoint and path.exists() else {}
+    for gg in g:
+        if (key := f"{gg:.12g}") not in done:
+            done[key] = np.asarray(solve(gg))
+            if checkpoint:
+                path.parent.mkdir(exist_ok=True)
+                np.savez(path.with_suffix(".tmp.npz"), **done)
+                path.with_suffix(".tmp.npz").replace(path)
+    return np.stack([done[f"{gg:.12g}"] for gg in g])
 
 
-def ad_sweep(g: np.ndarray, well: str, scale: float = 1.0) -> np.ndarray:
-    """AD frame: wide matter basis and photon cutoff 40 below `G_SWITCH`, 48 states and cutoff 100 above."""
+def ad_sweep(g: np.ndarray, well: str, scale: float = 1.0, checkpoint: bool = False) -> np.ndarray:
+    """AD frame at photon cutoff 100: wide matter basis below `G_SWITCH`, 48 states above."""
     out = np.empty((g.size, 6))
-    for mask, n_m, n_c in ((g < G_SWITCH, WIDE_BASIS[well], 40), (g >= G_SWITCH, 48, 100)):
+    for mask, n_m in ((g < G_SWITCH, WIDE_BASIS[well]), (g >= G_SWITCH, 48)):
         if mask.any():
-            out[mask] = double_well_sweep(g[mask], well=well, frame="ad", n_m=2 * round(scale * n_m / 2), n_c=n_c)
+            out[mask] = double_well_sweep(
+                g[mask], checkpoint=checkpoint, well=well, frame="ad", n_m=2 * round(scale * n_m / 2), n_c=100
+            )
     return out
 
 
 def compute_fig3(quick: bool, checks: list[dict]) -> None:
     g_ad = np.geomspace(1e-2, 1e2, 13 if quick else 97)
-    g_pzw = np.geomspace(1e-2, 1e2, 9 if quick else 33)
-    g_check = np.asarray([0.3] if quick else [0.1, 0.3162, 0.6813, 1.0, 1.4678, 3.0])
-    data: dict[str, np.ndarray] = dict(g_ad=g_ad, g_pzw=g_pzw, g_check=g_check)
+    g_pzw = g_ad[::3]
+    data: dict[str, np.ndarray] = dict(g_ad=g_ad, g_pzw=g_pzw)
     rows = []
     for well in WELLS:
-        data[f"ad_{well}"] = ad_sweep(g_ad, well)
+        data[f"ad_{well}"] = ad = ad_sweep(g_ad, well, checkpoint=True)
         data[f"pzw_{well}"] = pzw = double_well_sweep(g_pzw, well=well, frame="pzw", n_m=32, n_c=100)
+        # Converged frames agree. Below g = 4 the PZW frame has converged at n_c = 100.
+        low = g_pzw < G_SWITCH
+        record(checks, "fig3", f"{well} AD minus PZW below g = 4", np.abs(ad[::3][low] - pzw[low]).max(), f"{low.sum()} couplings, n_c = 100")
         if not quick:
             wide = double_well_sweep(g_pzw[::4], well=well, frame="pzw", n_m=64, n_c=100)
             record(checks, "fig3", f"{well} PZW, matter states", np.abs(wide - pzw[::4]).max(), "n_m 32 -> 64, n_c = 100")
             high = g_ad >= G_SWITCH
             record(
                 checks, "fig3", f"{well} AD above g = 4, matter states",
-                np.abs(ad_sweep(g_ad[high][::6], well, scale=1.5) - data[f"ad_{well}"][high][::6]).max(),
-                "n_m 48 -> 72, n_c = 100",
+                np.abs(ad_sweep(g_ad[high][::6], well, scale=1.5) - ad[high][::6]).max(), "n_m 48 -> 72, n_c = 100",
             )
-        # Converged frames agree. Below g = 4 the PZW frame has converged at n_c = 100.
-        reference = double_well_sweep(g_check, well=well, frame="pzw", n_m=32, n_c=100)
-        at_40 = ad_sweep(g_check, well)
-        record(checks, "fig3", f"{well} AD (n_c = 40) minus PZW (n_c = 100)", np.abs(at_40 - reference).max(), f"g = {g_check.tolist()}")
-        at_100 = double_well_sweep(g_check, well=well, frame="ad", n_m=64 if quick else WIDE_BASIS[well], n_c=100)
-        record(checks, "fig3", f"{well} AD n_c = 100 minus n_c = 40", np.abs(at_100 - at_40).max(), f"g = {g_check.tolist()}")
-        data[f"check_{well}"] = np.stack([reference, at_40, at_100])
-        ad_at_pzw = ad_sweep(g_pzw, well) if quick else data[f"ad_{well}"][::3]
         rows += [
             dict(well=well, lam=WELLS[well][0], mu=WELLS[well][1], g=f"{gg:.6g}")
             | {f"ad_E{j + 1}": f"{a[j]:.6f}" for j in range(3)}
             | {f"pzw_E{j + 1}": f"{p[j]:.6f}" for j in range(3)}
-            for gg, a, p in zip(g_pzw, ad_at_pzw, pzw, strict=True)
+            for gg, a, p in zip(g_pzw, ad[::3], pzw, strict=True)
         ]
     np.savez(DATA_DIR / "fig3.npz", **data)
     write_csv("fig3_double_well_spectra.csv", rows)
+    shutil.rmtree(DATA_DIR / "checkpoints")
+
+
+def polarization_lengths() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Closed-form xi_g for linear and circular polarization (Fig. S1)."""
+    g = np.geomspace(1e-2, 1e2, 200)
+    return (
+        g,
+        np.asarray(cavity_qed.ad_frame_params(g).xi_g),
+        np.asarray(cavity_qed.ad_frame_params(g, polarization="circular").xi_g),
+    )
+
+
+def compute_figS1(quick: bool, checks: list[dict]) -> None:
+    write_csv(
+        "figS1_xi_polarization.csv",
+        [
+            dict(g=f"{a:.6g}", xi_linear=f"{b:.6f}", xi_circular=f"{c:.6f}")
+            for a, b, c in zip(*(x[::10] for x in polarization_lengths()), strict=True)
+        ],
+    )
 
 
 def compute_figS2(quick: bool, checks: list[dict]) -> None:
@@ -368,13 +396,7 @@ def plot_fig3() -> None:
 def plot_figS1() -> None:
     import matplotlib.pyplot as plt
 
-    g = np.geomspace(1e-2, 1e2, 200)
-    linear = np.asarray(cavity_qed.ad_frame_params(g).xi_g)
-    circular = np.asarray(cavity_qed.ad_frame_params(g, polarization="circular").xi_g)
-    write_csv(
-        "figS1_xi_polarization.csv",
-        [dict(g=f"{a:.6g}", xi_linear=f"{b:.6f}", xi_circular=f"{c:.6f}") for a, b, c in zip(g[::10], linear[::10], circular[::10], strict=True)],
-    )
+    g, linear, circular = polarization_lengths()
     fig, ax = plt.subplots(figsize=(7.6, 4.1), layout="constrained")
     ax.plot(g, circular, color=DARK, lw=1.8, label="Circular polarization")
     ax.plot(g, linear, color=PZW_RED, ls="--", lw=1.8, label="Linear polarization")
@@ -417,6 +439,7 @@ STAGES = {
     "fig2": lambda quick, checks: compute_fig2(V_INFERRED, "fig2", quick, checks),
     "fig2_stated_depth": lambda quick, checks: compute_fig2(V_STATED, "fig2_stated_depth", quick, checks),
     "fig3": compute_fig3,
+    "figS1": compute_figS1,
     "figS2": compute_figS2,
 }
 
@@ -430,18 +453,18 @@ def main() -> None:
     args = parser.parse_args()
     if unknown := set(args.stages) - set(STAGES):
         parser.error(f"unknown stages {sorted(unknown)}")
-    jax.config.update("jax_enable_x64", True)
     DATA_DIR.mkdir(exist_ok=True)
-    if not args.plot_only:
-        for stage in args.stages or STAGES:
-            checks: list[dict] = []
-            start = time.perf_counter()
-            STAGES[stage](args.quick, checks)
-            record(checks, stage, "wall time in seconds", time.perf_counter() - start, "compute")
-            write_csv(f"data/convergence_{stage}.csv", checks)
-    if args.plot_only or not (args.no_plot or args.stages):
-        plot_all()
-
+    with jax.enable_x64():
+        if not args.plot_only:
+            for stage in args.stages or STAGES:
+                checks: list[dict] = []
+                start = time.perf_counter()
+                STAGES[stage](args.quick, checks)
+                if checks:
+                    record(checks, stage, "wall time in seconds", time.perf_counter() - start, "compute")
+                    write_csv(f"data/convergence_{stage}.csv", checks)
+        if args.plot_only or not (args.no_plot or args.stages):
+            plot_all()
 
 if __name__ == "__main__":
     main()

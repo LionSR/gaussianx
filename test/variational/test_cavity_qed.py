@@ -5,6 +5,7 @@ import math
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx.models import cavity_qed
 
@@ -147,6 +148,7 @@ def test_harmonic_dipole_matches_normal_modes_in_all_frames():
             np.testing.assert_allclose(energies, 0.5 * (modes.sum() - zero_point) + levels, atol=1e-8)
 
 
+@pytest.mark.slow
 def test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown():
     """AD, PZW, and Coulomb frames match at moderate g; AD converges by n_c=6 at g=50 where PZW fails."""
     with jax.enable_x64():

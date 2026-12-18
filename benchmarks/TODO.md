@@ -109,9 +109,6 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Mendonça, Wang & Jachymski (2026) · Fig. 5(c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mendonca-timing)<br>
     **Partial** **Sampling** Compare the timing bars and record differences in hardware and software.
 
-- [ ] **[Ashida, İmamoğlu & Demler (2021) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2021_cavity_qed/#ashida-2021-fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-ad-cutoff)<br>
-    **Partial** **Basis cutoff** Repeat the AD-frame curves below g = 4 with photon cutoff 100 and 160 matter states and compare with the stored curves.
-
 
 
 ## Open questions
