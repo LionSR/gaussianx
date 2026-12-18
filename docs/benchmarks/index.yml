@@ -26,9 +26,6 @@ groups:
   electron_phonon:
     title: Electron–phonon and superconductivity
     nav_title: Electrons, spins and phonons
-  cavity_qed:
-    title: Cavity QED at strong coupling
-    nav_title: Cavity QED
   bosonic_geometry:
     title: Bosonic TDVP and variational geometry
     nav_title: Bosons and geometry
