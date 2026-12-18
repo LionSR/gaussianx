@@ -652,12 +652,13 @@ class _Cylinder:
         """Row MPO of row parity `r` with flux shifts and operator insertions."""
         return build_gauged_row_mpo(_row_sites(self.A, self.L1, r), dE_d, dE_u, dE_s, **insertions)
 
-    def _fixed_point(self, max_pairs: int = 400, tol: float = 1e-15) -> FixedPoint:
+    def _fixed_point(self, max_pairs: int = 2000, tol: float = 1e-13) -> FixedPoint:
         v = jnp.zeros((6,) * self.L1, dtype=self.plain[0][0].dtype).at[(0,) * self.L1].set(1.0)
         for _ in range(max_pairs):
             w = apply_gauged_row_mpo(self.plain[1], apply_gauged_row_mpo(self.plain[0], v))
             w = w / jnp.linalg.norm(w)
-            converged = float(1.0 - jnp.abs(jnp.vdot(v, w))) < tol
+            # T_2 is positive semidefinite, so the iterate has no phase freedom
+            converged = float(jnp.linalg.norm(w - v)) < tol
             v = w
             if converged:
                 break
@@ -692,7 +693,7 @@ def gauged_cylinder_fixed_point(
 
     Power iteration of $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$
     starts from the zero-flux boundary $X_i = \prod_{x_1} |\Omega_d\rangle\langle\Omega_d|$
-    of `1507.08837` Eq. (136) and runs until the vector is stationary to machine precision.
+    of `1507.08837` Eq. (136) and runs until the vector changes by less than $10^{-13}$ in norm.
     `v_even` enters an even row, `v_odd` $\propto \mathcal{T}_{\mathrm{even}} v_{\mathrm{even}}$
     enters an odd row, and `scale` is $\|\mathcal{T}_{\mathrm{even}} v_{\mathrm{even}}\|$.
     Because $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$, the same
@@ -704,7 +705,7 @@ def gauged_cylinder_fixed_point(
 
 
 @lru_cache(maxsize=64)
-def _spectrum_solver(shapes: tuple[tuple[int, int, int, int], ...], krylov_m: int, symmetric: bool):
+def _spectrum_solver(shapes: tuple[tuple[int, int, int, int], ...], krylov_m: int, tol: float | None, symmetric: bool):
     apply = _row_applier(shapes)
 
     @jax.jit
@@ -714,10 +715,10 @@ def _spectrum_solver(shapes: tuple[tuple[int, int, int, int], ...], krylov_m: in
 
         if symmetric:
             # T_even = T_odd is real symmetric: one row per matvec, eigenvalues squared afterwards.
-            evals, vecs = lanczos_extremal_eigs(lambda v: apply(W_even, v), v0, k=2, m=krylov_m, which="LM")
+            evals, vecs = lanczos_extremal_eigs(lambda v: apply(W_even, v), v0, k=2, m=krylov_m, which="LM", tol=tol)
             evals = evals**2
         else:
-            evals, vecs = lanczos_extremal_eigs(matvec, v0, k=2, m=krylov_m, which="LA")
+            evals, vecs = lanczos_extremal_eigs(matvec, v0, k=2, m=krylov_m, which="LA", tol=tol)
         res = jax.lax.map(lambda ev: jnp.linalg.norm(matvec(ev[1]) - ev[0] * ev[1]), (evals, vecs))
         return evals, jnp.max(res) / evals[0]
 
@@ -731,6 +732,7 @@ def gauged_transfer_spectrum(
     L1: int,
     *,
     krylov_m: int = 40,
+    tol: float | None = 1e-10,
     seed: int = 42,
 ) -> GaugedTransferResult:
     r"""Two leading eigenvalues and the gap $\Delta = 1 - \lambda_2 / \lambda_1$ of $\mathcal{T}_2$ (`1507.08837` Fig. 8).
@@ -739,8 +741,9 @@ def gauged_transfer_spectrum(
     $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ Hermitian and
     positive semidefinite, so one unrestarted pass of
     :func:`gaussianx.geometry.krylov.lanczos_extremal_eigs` from a random vector gives both
-    eigenvalues. The returned `residual` measures convergence; it grows near gapless lines,
-    where `krylov_m` must be raised.
+    eigenvalues. The pass stops once its residual estimate is below `tol`, which away from
+    the gapless lines happens well before `krylov_m` steps. The returned `residual` is the
+    true residual; near gapless lines it stays above `tol` and `krylov_m` must be raised.
 
     Parameters
     ----------
@@ -749,7 +752,10 @@ def gauged_transfer_spectrum(
     L1 : int
         Cylinder circumference (even for $t > 0$).
     krylov_m : int, optional
-        Krylov subspace dimension (default `40`).
+        Largest Krylov subspace dimension (default `40`).
+    tol : float or None, optional
+        Relative residual at which the Lanczos pass stops early (default `1e-10`);
+        `None` always uses all `krylov_m` steps.
     seed : int, optional
         Seed of the random starting vector (default `42`).
     """
@@ -759,7 +765,7 @@ def gauged_transfer_spectrum(
     v0 = rng.normal(size=(6,) * int(L1))
     if not symmetric:
         v0 = v0 + 1.0j * rng.normal(size=v0.shape)
-    solve = _spectrum_solver(tuple(w.shape for w in W_even), int(krylov_m), symmetric)
+    solve = _spectrum_solver(tuple(w.shape for w in W_even), int(krylov_m), tol, symmetric)
     (lam1, lam2), residual = solve(W_even, W_odd, jnp.asarray(v0))
     return GaugedTransferResult(lam1=lam1, lam2=lam2, gap=1.0 - lam2 / lam1, residual=residual, L1=int(L1))
 

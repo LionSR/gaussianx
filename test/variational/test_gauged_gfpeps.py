@@ -289,6 +289,41 @@ def test_row_mpo_observables_match_operator_level_contraction(t, L1, L2):
             np.testing.assert_allclose(half[0] / norm, exact, atol=1e-12)
 
 
+def test_loop_correlator_matches_dense_transfer_matrices():
+    """Connected correlator of non-contractible loops on the infinite cylinder from dense row matrices."""
+    with jax.enable_x64():
+        L1, l2_max = 4, 5
+        zeros = [0] * L1
+        basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
+        for t, y, z in [(0.7, 0.8, 0.6), (0.0, 1.32, 1.77)]:
+            A = gpeps.gauged_site_tensors(t, y, z)
+            plain, loop = (
+                [
+                    jax.vmap(lambda v, Ws=Ws: gpeps.apply_gauged_row_mpo(Ws, v))(basis).reshape(6**L1, -1).T
+                    for Ws in (
+                        gpeps.build_gauged_row_mpo([A[(x + r) % 2] for x in range(L1)], zeros, zeros, shift)
+                        for r in (0, 1)
+                    )
+                ]
+                for shift in (zeros, [1] * L1)
+            )
+            lam, vecs = jnp.linalg.eigh(plain[1] @ plain[0])
+            right = vecs[:, -1]
+            # Left boundary above a row of parity r: T_even right above an even row, right above an odd one
+            left = [plain[0] @ right / jnp.sqrt(lam[-1]), right]
+            w_dense = jnp.vdot(left[0], loop[0] @ right) / jnp.sqrt(lam[-1])
+            dense = []
+            cur = loop[0] @ right / jnp.sqrt(lam[-1])
+            for l2 in range(1, l2_max + 1):
+                dense.append(jnp.vdot(left[l2 % 2], loop[l2 % 2] @ cur) / jnp.sqrt(lam[-1]) - w_dense**2)
+                cur = plain[l2 % 2] @ cur / jnp.sqrt(lam[-1])
+
+            w, corr = gpeps.wilson_loop_correlator(t, y, z, L1, l2_max)
+            np.testing.assert_allclose(w, w_dense, rtol=1e-9)
+            np.testing.assert_allclose(corr[1:], jnp.stack(dense), rtol=1e-6, atol=1e-13 * abs(complex(dense[0])))
+            assert abs(complex(dense[-1])) < abs(complex(dense[0]))
+
+
 def test_transfer_operator_hermiticity_and_spectrum():
     """T_odd = T_even^dagger, and Lanczos eigenvalues of T_2 match dense diagonalization."""
     with jax.enable_x64():
