@@ -706,7 +706,7 @@ def wahl_frustration_free_hamiltonian_k(
     mu0: float = 0.0,
     nu0: float = 0.0,
 ) -> tuple[Array, Array]:
-    r"""Frustration-free local parent Hamiltonian $\mathcal{H}_{\mathrm{ff}}$ and perturbed family $\tilde{\mathcal{H}}_{\mathrm{ff}}(\lambda, \mu_0, \nu_0)$ (`1405.0447` Eqs. 21–22).
+    r"""Frustration-free local parent Hamiltonian $\mathcal{H}_{\mathrm{ff}}$ and perturbed family $\tilde{\mathcal{H}}_{\mathrm{ff}}(\lambda, \mu_0, \nu_0)$ (`1405.0447` Eqs. 21–24).
 
     At $\mu_0 = \nu_0 = 0$, the single-particle spectrum touches quadratically at $\mathbf{k} = (0, 0)$
     with maximum band energy $4$ at $(\pi, \pi)$ for $\lambda = 1/2$ (`1405.0447` Fig. 3).
@@ -717,35 +717,19 @@ def wahl_frustration_free_hamiltonian_k(
     Returns `(H_k, eigs_k)` where `H_k` is the $2 \times 2$ Hermitian single-particle BdG
     matrix and `eigs_k` has shape `(..., 2)`.
     """
-    kx_a, ky_a = jnp.broadcast_arrays(jnp.asarray(kx, dtype=jnp.float64), jnp.asarray(ky, dtype=jnp.float64))
-    # Exact polynomial d-vector of H_ff(lam) = q(k) * (-i G_out(k)) normalized to max E = 4 at lam = 0.5!
-    # For general lam in (0, 1), compute directly from wahl_chiral_superconductor_gfpeps(lam).
-    st = wahl_chiral_superconductor_gfpeps(lam=lam, reg=1e-12)
-    q_k, _, _ = st.parent_dispersion(kx_a, ky_a)
-    G_k = st.bloch_covariance(kx_a, ky_a)
-    # At lam = 0.5, q(k) = det(D - G_in) = 0.5 * (3 - 2 cos kx - 2 cos ky + cos kx cos ky), max q(pi, pi) = 4.0!
-    # Wait: check scaling at lam = 0.5: q(pi, pi) = 4.0 -> -i * q_k * G_k has eigenvalues +- 4.0!
-    # Wait let's verify exact sign: for G_out = [[i dx, dz + i dy], [-dz + i dy, -i dx]],
-    # -i G_out = [[dx, dy - i dz], [dy + i dz, -dx]] = dx * sz + dy * sx + dz * sy!
-    # Perturbation from 1405 Eq. (22): mu0 * e_a e_b -> adds +mu0 to dz; nu0 * (sin kx + sin ky) -> adds +nu0*(sin kx + sin ky) to dy!
+    kx_a, ky_a = jnp.broadcast_arrays(
+        jnp.asarray(kx, dtype=jnp.float64), jnp.asarray(ky, dtype=jnp.float64)
+    )
+    state = wahl_chiral_superconductor_gfpeps(lam=lam)
+    q_k, _, _ = state.parent_dispersion(kx_a, ky_a)
+    # The unperturbed bands in Fig. 3 are ±q. Only their separation is 2q.
+    H_ff = -1j * q_k[..., None, None] * state.bloch_covariance(kx_a, ky_a)
     sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
     sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=jnp.complex128)
     sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=jnp.complex128)
 
-    # Extract d_x, d_y, d_z from q_k * G_k cleanly (rescaled so max eig = 4 at lam=0.5):
-    H_ff = -1.0j * q_k[..., None, None] * G_k
-    # Rescale factor: check at lam=0.5, det(D - G_in(pi, pi)) = 2.0 (or 4.0): multiply so H_ff matches exact 1405 Fig. 3!
-    # Wait: for 4x4 D - G_in at lam=0.5: at (pi, pi), G_in = diag(-w, -w).
-    # Let's compute normalization directly at (pi, pi) for lam=0.5:
-    # q_denom(k) = 3 - 2 cos kx - 2 cos ky + cos kx cos ky = 2 * det(D14 - G_in) / (lam^2) ? Let's use exact q_k * (2.0 / max_q_factor)!
-    # Better: at lam=0.5, det(D - G_in) = 0.25 * (3 - 2 cos kx - 2 cos ky + cos kx cos ky) -> max at (pi,pi) is 2.0, so 2.0 * H_ff has max 4.0!
-    # Wait: verify det(D14 - G_in(pi, pi)) analytically:
-    # D14 - G_in(pi,pi) has off-diag (1-lam) + 1 = 2 - lam = 1.5, K blocks +-0.5/sqrt(2): det = 2.0!
-    # So 2.0 * (-i * q_k * G_k) has exact eigenvalues +- 0.5 * (3 - 2 cos kx - 2 cos ky + cos kx cos ky) -> max 4.0 at (pi,pi)!
-    H_ff = 2.0 * H_ff
-    # Add perturbation: in H_ff = dx*sz + dy*sx + dz*sy,
-    # dz -> dz + mu0 (adds mu0 * sy), dy -> dy + nu0*(sin kx + sin ky) (adds nu0*(sin kx + sin ky) * sx)!
-    # Wait: map cleanly to BdG Pauli basis (dx*sx + dy*sy + dz*sz) by reading off dx, dy, dz:
+    # Cycle the Pauli axes from the Majorana basis into the BdG basis
+    # before adding the two perturbations in Eq. (23).
     dx_ff = jnp.real(H_ff[..., 0, 0])
     dy_ff = jnp.real(H_ff[..., 0, 1]) + float(nu0) * (jnp.sin(kx_a) + jnp.sin(ky_a))
     dz_ff = -jnp.imag(H_ff[..., 0, 1]) + float(mu0)
