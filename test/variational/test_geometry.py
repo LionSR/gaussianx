@@ -25,6 +25,7 @@ from gaussianx.geometry import (
 from gaussianx.observable import tangent as obs_tangent
 from gaussianx.operator import Harmonic
 from gaussianx.vqs import BosonGaussian
+import pytest
 
 
 def test_non_kahler_signs_example6_constraints_and_berry():
@@ -260,6 +261,7 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     assert out_batch.shape == (3, 3) and jnp.all(jnp.isfinite(out_batch))
 
 
+@pytest.mark.slow
 def test_thermal_purification_distinction_daleckii_krein_and_response():
     """Golden Test #4: Fixed-ancilla vs physical thermal metric, Daleckii–Krein AD, & χ_AB(z)."""
     # 1. Fixed-ancilla purification vs physical Gaussian thermal oscillator (2/nu vs 2*nu)

@@ -36,6 +36,7 @@ from gaussianx.vqs.gaussian_sum import (
     _pure_boson_cov_from_xk,
     gaussian_sum_tdvp_rhs,
 )
+import pytest
 
 
 def _coherent_state_1mode(alpha: complex) -> Coherent:
@@ -107,6 +108,7 @@ def _bose_hubbard_dimer_seed(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_bosonic_gaussian_sum_qgt_and_kahler():
     """Blockwise QGT matches full AD to 1e-14 and satisfies Kähler identity on squeezed & coherent sums."""
     with jax.enable_x64():
@@ -172,6 +174,7 @@ def test_bosonic_gaussian_sum_qgt_and_kahler():
         assert float(kd_coh) < 1e-12
 
 
+@pytest.mark.slow
 def test_bosonic_gaussian_sum_driver_contracts():
     """Coherent BosonKet real-coeff promotion works with RealTime (lagrangian + track_phase) & ImaginaryTime."""
     with jax.enable_x64():
@@ -217,6 +220,7 @@ def test_bosonic_gaussian_sum_driver_contracts():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
     """Harmonic N=1,2 coherent & squeezed cat states match exact evolution with < 1e-12 GL4 drift."""
     with jax.enable_x64():
@@ -266,6 +270,7 @@ def test_harmonic_oscillator_cat_states_exact_evolution_and_gl4_conservation():
         assert float(np.linalg.norm(psi_tdvp0 - psi_exact)) < 1e-8
 
 
+@pytest.mark.slow
 def test_harmonic_oscillator_squeezed_cat_exact_evolution_and_gl4_conservation():
     """Coupled 2-mode squeezed cat state matches exact evolution with < 1e-11 GL4 drift & < 1e-14 purity."""
     with jax.enable_x64():
@@ -325,6 +330,7 @@ def test_harmonic_oscillator_squeezed_cat_exact_evolution_and_gl4_conservation()
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_kerr_oscillator_cat_collapse_and_revival_vs_fock_ed():
     """Kerr oscillator M=6 AD-TDVP (GL4) captures cat collapse & revival missed by M=1, with < 1e-9 drift."""
     with jax.enable_x64():
@@ -437,6 +443,7 @@ def _bh_dimer_setup(T: float = 5.0, dt: float = 0.01, stride: int = 20):
     return H_bh, N0_op, N1_op, alpha0, sp_bh, dt, stride, n_steps, psi_ed, z_ed
 
 
+@pytest.mark.slow
 def test_bose_hubbard_dimer_coherent_vs_fock_ed():
     """Bose–Hubbard dimer M=6 coherent AD-TDVP captures tunneling collapse missed by M=1."""
     with jax.enable_x64():
@@ -474,6 +481,7 @@ def test_bose_hubbard_dimer_coherent_vs_fock_ed():
         assert fid_6_fin > 0.85, f"BH M=6 coherent final_fid={fid_6_fin}"
 
 
+@pytest.mark.slow
 def test_bose_hubbard_dimer_squeezed_vs_fock_ed():
     """Bose–Hubbard dimer M=4 squeezed AD-TDVP preserves exact symplectic purity and tracks ED."""
     with jax.enable_x64():

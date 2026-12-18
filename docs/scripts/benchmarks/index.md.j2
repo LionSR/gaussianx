@@ -46,7 +46,7 @@
   <button type="button">Expand all</button>
 </div>
 
-{% for topic, group in index.groups.items() %}
+{% for topic, group in index.groups.items() if topic in topics %}
 <details class="guide paper-topic" markdown="1">
 <summary markdown="block">
 

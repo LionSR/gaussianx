@@ -14,6 +14,7 @@ from gaussianx.models.hubbard_fed import (
 )
 from gaussianx.operator.contraction import evaluate
 from gaussianx.vqs import SlaterKet, SpinSlater, project_su2_spin, space_group_irrep
+import pytest
 
 
 def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
@@ -53,6 +54,7 @@ def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
     return float(np.linalg.eigvalsh(H_tot)[0])
 
 
+@pytest.mark.slow
 def test_su2_projection_exact_s2_on_uhf_and_ghf():
     """Verify continuous SU(2) spin projection gives <S^2> = S(S+1) to machine precision."""
     with jax.enable_x64():
@@ -88,6 +90,7 @@ def test_su2_projection_exact_s2_on_uhf_and_ghf():
         assert np.isfinite(e_val)
 
 
+@pytest.mark.slow
 def test_greedy_fed_matches_exact_2x2_hubbard_ed():
     """Verify greedy SU(2)-projected UHF-FED and GHF-FED match exact 2x2 Hubbard ED."""
     with jax.enable_x64():

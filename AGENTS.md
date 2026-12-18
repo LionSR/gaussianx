@@ -111,8 +111,10 @@ Run these checks before committing or updating a pull request:
 # 2. Lint (syntax, undefined names, unused variables; package re-exports allowed)
 uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test examples
 
-# 3. Full test suite (includes DAG, PyTree, and smooth-AD contracts)
-.venv/bin/python -m pytest -q
+# 3. Fast test tier, as run on pull requests (includes DAG, PyTree, and smooth-AD contracts).
+#    Mark a test `@pytest.mark.slow` when it takes more than about ten seconds; main and the
+#    nightly run execute the full suite (`pytest -q`).
+.venv/bin/python -m pytest -q -m "not slow"
 
 # 4. Documentation site build (mkdocstrings + mkdocs-jupyter + gen_ref_pages + MathJax)
 uv run --no-project --python 3.14 --with-editable '.[docs]' \
