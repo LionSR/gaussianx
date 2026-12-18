@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import math
 from pathlib import Path
-import sys
 import time
 
 import jax
@@ -1017,16 +1016,15 @@ def plot_fig6(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
 
         ts = sweep["times"]
         A0s = sweep["A0_list"]
-        q_grid = sweep["q_grid"]
         blues = plt.cm.Blues(np.linspace(0.22, 0.95, len(A0s)))
         reds = plt.cm.Reds(np.linspace(0.22, 0.95, len(A0s)))
+
+        def _find_q(tx, ty):
+            return lattice.momentum_index((np.pi * tx, np.pi * ty))
 
         # Pick 4 distinct non-(0,0), non-(pi,pi) momenta available on cluster
         if lattice.name == "tilted_8":
             # q_grid/pi: [0:(0,0), 1:(-0.5,-0.5), 2:(-0.5,0.5), 3:(0.5,-0.5), 4:(0.5,0.5), 5:(0,1), 6:(1,0), 7:(1,1)]
-            def _find_q(tx, ty):
-                diffs = np.linalg.norm(q_grid / np.pi - np.array([tx, ty])[None, :], axis=1)
-                return int(np.argmin(diffs))
             col_qs = [
                 (_find_q(0.5, 0.5), r"$\mathbf{q}=(\pi/2,\pi/2)$"),
                 (_find_q(1.0, 0.0), r"$\mathbf{q}=(\pi,0)$"),
@@ -1034,9 +1032,6 @@ def plot_fig6(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
                 (_find_q(0.0, 1.0), r"$\mathbf{q}=(0,\pi)$"),
             ]
         else:
-            def _find_q(tx, ty):
-                diffs = np.linalg.norm(q_grid / np.pi - np.array([tx, ty])[None, :], axis=1)
-                return int(np.argmin(diffs))
             col_qs = [
                 (_find_q(0.5, 0.0), r"$\mathbf{q}=(\pi/2,0)$"),
                 (_find_q(1.0, 0.0), r"$\mathbf{q}=(\pi,0)$"),
@@ -1314,12 +1309,9 @@ def main() -> None:
             plot_fig8(sweep_data, out_pdfs[8])
 
     if args.render_webp:
-        sys.path.insert(0, str(REPO_ROOT / "docs" / "scripts"))
-        from render_figure import render_figure_to_webp
-
         for fnum in sorted(figs):
             dst = ASSETS_DIR / f"repro_2101_fig{fnum}.webp"
-            render_figure_to_webp(out_pdfs[fnum], dst, dpi=200, max_width=1650)
+            plotting.render_webp(out_pdfs[fnum], dst, dpi=200, max_width=1650)
             print(f"[2101] Rendered {dst.name} ({dst.stat().st_size // 1024} KB)", flush=True)
 
 

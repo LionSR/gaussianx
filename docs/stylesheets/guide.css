@@ -144,7 +144,9 @@ body[data-md-color-scheme] {
   color: var(--md-default-fg-color--light);
 }
 .md-typeset .md-code__button:is(:hover, :focus-visible),
-.md-typeset details:not([class]) > summary:is(:hover, :focus-visible) {
+.md-typeset
+  details:is(:not([class]), .guide)
+  > summary:is(:hover, :focus-visible) {
   color: var(--rust);
 }
 
@@ -199,8 +201,9 @@ body[data-md-color-scheme] {
   padding-block: 0.12rem;
   min-height: 24px;
 }
-.md-typeset .paper-topic td strong {
-  font-size: 0.94em;
+/* The summary is already an interactive control. The topic remains in the TOC. */
+.md-typeset .paper-topic summary .headerlink {
+  display: none;
 }
 
 /* Keyboard focus for page controls and independently scrollable content.
@@ -219,7 +222,7 @@ body[data-md-color-scheme] {
 .md-typeset :is(table:not([class]), details, .admonition) {
   box-shadow: none;
 }
-.md-typeset details:not([class]) {
+.md-typeset details:is(:not([class]), .guide) {
   border: 0;
   border-block: var(--guide-rule);
   border-radius: 0;
@@ -230,17 +233,17 @@ body[data-md-color-scheme] {
   margin-top: -1em;
   border-top: 0;
 }
-.md-typeset details:not([class]) > summary {
+.md-typeset details:is(:not([class]), .guide) > summary {
   min-height: var(--guide-disclosure-height);
   background: transparent;
   color: var(--blue);
   padding: 0.58rem 1.6rem 0.58rem 0.05rem;
   font-weight: 550;
 }
-.md-typeset details:not([class]) > summary::before {
+.md-typeset details:is(:not([class]), .guide) > summary::before {
   display: none;
 }
-.md-typeset details:not([class]) > summary::after {
+.md-typeset details:is(:not([class]), .guide) > summary::after {
   top: 0.71rem;
   right: 0.1rem;
 }

@@ -12,11 +12,8 @@ truncations. Every trajectory is cached by `gaussianx.experiment`.
 from __future__ import annotations
 
 import copy
-import csv
 import json
 import math
-import subprocess
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +22,7 @@ import jax
 import numpy as np
 
 import gaussianx as ng
-from gaussianx.experiment import Choice, Config, Resources, Run, cache_or_run, run_cli
+from gaussianx.experiment import Choice, Config, Resources, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import bosonic_instability as bi
 from gaussianx.observable import entanglement as ent
 
@@ -447,8 +444,7 @@ def figure_numbers(number: int, panels, runs, cfg: ReproConfig) -> dict:
             rows += [(panel.inset[0].delta, f"{u:.6e}", f"{t:.6f}", f"{s:.6f}") for u, (t, s) in zip(U, peaks, strict=True)]
             out[f"smax_{tag}_endpoints"] = [float(peaks[0, 1]), float(peaks[-1, 1])]
             out[f"log_slope_dSmax_dlnU_{tag}"] = float(np.polyfit(np.log(U), peaks[:, 1], 1)[0])
-        with (DATA_DIR / "fig5_smax_vs_U.csv").open("w", newline="", encoding="utf-8") as fh:
-            csv.writer(fh).writerows([("delta", "U", "t_max", "S_A_max"), *rows])
+        write_rows(DATA_DIR / "fig5_smax_vs_U.csv", rows, ("delta", "U", "t_max", "S_A_max"))
         return out
     return {f"max_{tag}": {n: float(v["entropies"].max()) for n, v in by_label(i).items()} for i, tag in enumerate("ab")}
 
@@ -483,7 +479,6 @@ def lyapunov_table() -> list[dict]:
 def plot(number: int, panels, runs, cfg: ReproConfig) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.ticker import FixedLocator, NullFormatter
-    from PIL import Image
 
     colors = (ng.plotting.BLUE, ng.plotting.RUST, ng.plotting.GOLD)
     with ng.plotting.style():
@@ -492,8 +487,7 @@ def plot(number: int, panels, runs, cfg: ReproConfig) -> None:
         for ax, panel, row in zip(axes, panels, runs, strict=True):
             ax.set(xlim=panel.xlim, ylim=panel.ylim, xlabel=r"$t$", ylabel=r"$S_A(t)$")
             ax.tick_params(direction="in", which="both", top=True)
-            for spine in ax.spines.values():
-                spine.set(visible=True, linewidth=0.75, color=ng.plotting.INK)
+            ng.plotting.box_spines(ax)
             if panel.xticks:
                 ax.set_xscale("log")
                 ax.xaxis.set_major_locator(FixedLocator(panel.xticks))
@@ -528,19 +522,12 @@ def plot(number: int, panels, runs, cfg: ReproConfig) -> None:
                 ins.set_xlabel(r"$U$", fontsize=7.2, labelpad=1)
                 ins.set_ylabel(r"$S_A^{\mathrm{max}}$", fontsize=7.2, labelpad=2)
                 ins.tick_params(labelsize=6.6, direction="in")
-                for spine in ins.spines.values():
-                    spine.set(visible=True, linewidth=0.55, color=ng.plotting.INK)
+                ng.plotting.box_spines(ins, linewidth=0.55)
         axes[0].xaxis.set_label_position("top")
         axes[0].tick_params(axis="x", labeltop=True, labelbottom=False)
 
         pdf = HERE / f"repro_1710_fig{number}.pdf"
-        ng.plotting.savepdf(fig, pdf)
-        plt.close(fig)
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["pdftoppm", "-png", "-r", "220", "-singlefile", pdf, f"{tmp}/page"], check=True)
-        with Image.open(f"{tmp}/page.png") as image:
-            image.save(ASSETS_DIR / f"{pdf.stem}.webp", "WEBP", quality=92)
+        ng.plotting.savefig(fig, pdf, webp=ASSETS_DIR / f"{pdf.stem}.webp", close=True)
 
 
 def main(cfg: ReproConfig) -> None:
@@ -568,8 +555,7 @@ def main(cfg: ReproConfig) -> None:
         print(f"[fig {number}] {json.dumps(summary['figures'][str(number)])}", flush=True)
 
     if cfg.check_dt:
-        with (DATA_DIR / "dt_convergence.csv").open("w", newline="", encoding="utf-8") as fh:
-            csv.writer(fh).writerows([("figure", "trajectory", "max_dt", "max_abs_dS_at_half_dt"), *halving])
+        write_rows(DATA_DIR / "dt_convergence.csv", halving, ("figure", "trajectory", "max_dt", "max_abs_dS_at_half_dt"))
     if set(cfg.figures) == set(FIGURES):
         (DATA_DIR / "summary_1710_04279.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 

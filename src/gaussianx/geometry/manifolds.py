@@ -59,6 +59,16 @@ def project_grassmann(U: Array, Z: Array) -> Array:
     return Z - U @ (U.conj().mT @ Z)
 
 
+def polar_retract(W: Array) -> Array:
+    r"""Polar (Löwdin) factor $W (W^\dagger W)^{-1/2}$ of a full-column-rank frame `(..., N, K)`.
+
+    The nearest matrix with orthonormal columns in Frobenius norm. Uses the
+    degeneracy-safe Daleckii–Krein `symmetric_function`, so derivatives stay
+    finite at $W^\dagger W = I$.
+    """
+    return W @ symmetric_function(jax.lax.rsqrt, W.conj().mT @ W)[1]
+
+
 def retract_hfb_uv(U: Array, V: Array) -> tuple[Array, Array]:
     r"""Polar retraction of `(U, V)` onto the unitary particle–hole symmetric Bogoliubov manifold.
 
@@ -71,10 +81,7 @@ def retract_hfb_uv(U: Array, V: Array) -> tuple[Array, Array]:
     top = jnp.concatenate((U, V.conj()), axis=-1)
     bot = jnp.concatenate((V, U.conj()), axis=-1)
     W = jnp.concatenate((top, bot), axis=-2)
-    A = W.conj().mT @ W
-    A = 0.5 * (A + A.conj().mT)
-    inv_sqrt_A = symmetric_function(jax.lax.rsqrt, A)[1]
-    Wp = W @ inv_sqrt_A
+    Wp = polar_retract(W)
     return Wp[..., :n, :n], Wp[..., n:, :n]
 
 
@@ -285,6 +292,7 @@ __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
+    "polar_retract",
     "project_grassmann",
     "project_hfb_uv",
     "qr_orthonormalize",

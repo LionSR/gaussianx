@@ -396,22 +396,6 @@ def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str
             w.writerow([label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"])
 
 
-def _save_pdf_and_webp(fig, stem: str) -> None:
-    from PIL import Image
-    import io
-
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    pdf_path = HERE / f"{stem}.pdf"
-    webp_path = ASSETS_DIR / f"{stem}.webp"
-    ng.plotting.savepdf(fig, pdf_path)
-
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=260, bbox_inches="tight", pad_inches=0.08, facecolor="white")
-    buf.seek(0)
-    img = Image.open(buf).convert("RGB")
-    img.save(webp_path, format="WEBP", quality=95, method=6)
-
-
 def render_published_table_snapshots(pdf_path: Path | None) -> None:
     if pdf_path is None or not pdf_path.exists():
         print(f"[warn] Source PDF not found at {pdf_path}; skipping orig_2009_table*.webp crops.")
@@ -502,7 +486,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
         ax.set_xticks(DISTANCES)
         ax.legend(loc="lower center", fontsize=6.9, bbox_to_anchor=(0.50, 0.02))
 
-        _save_pdf_and_webp(fig, "repro_2009_table5_conjecture1")
+        ng.plotting.savefig(fig, HERE / "repro_2009_table5_conjecture1.pdf", webp=ASSETS_DIR / "repro_2009_table5_conjecture1.webp")
         plt.close(fig)
 
     # ------------------------------------------------------------------
@@ -559,7 +543,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
             "Curves: gaussianx RiemannianCG   |   Open circles: published arXiv:2009.11884 Table VI (all 90 entries)",
             ha="center", va="top", fontsize=7.6, color=C.GRAY,
         )
-        _save_pdf_and_webp(fig, "repro_2009_table6_conjecture2")
+        ng.plotting.savefig(fig, HERE / "repro_2009_table6_conjecture2.pdf", webp=ASSETS_DIR / "repro_2009_table6_conjecture2.webp")
         plt.close(fig)
 
     # ------------------------------------------------------------------
@@ -627,7 +611,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
         ax.set_ylim(1e-15, 1.0)
         ax.legend(loc="upper right", fontsize=7.0)
 
-        _save_pdf_and_webp(fig, "repro_2009_cop_and_convergence")
+        ng.plotting.savefig(fig, HERE / "repro_2009_cop_and_convergence.pdf", webp=ASSETS_DIR / "repro_2009_cop_and_convergence.webp")
         plt.close(fig)
 
 

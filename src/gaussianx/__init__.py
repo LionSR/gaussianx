@@ -31,28 +31,8 @@ from .gaussian import (
     strings,
     wick,
 )
-from .models import (
-    anderson_holstein,
-    bose_hubbard,
-    bose_polaron,
-    boson_kondo,
-    bosonic_instability,
-    cavity_kondo,
-    fermi_polaron,
-    gfpeps,
-    helium,
-    holstein,
-    impurity,
-    ions,
-    kondo_parity,
-    lgt,
-    ngsed,
-    polaron,
-    qsk,
-    rabi_hubbard,
-)
-from .vqs import GaussianFPEPS
 from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
+from .vqs import GaussianFPEPS
 from .observable import (
     coexistence,
     entanglement,
@@ -63,24 +43,17 @@ from .observable import (
     tangent,
 )
 
-__all__ = [
+_CORE = [
     "GaussianFPEPS",
-    "anderson_holstein",
-    "bose_hubbard",
-    "bose_polaron",
-    "boson_kondo",
     "boson_twist",
-    "bosonic_instability",
     "bosons",
     "branch",
-    "cavity_kondo",
     "cdw",
     "coexistence",
     "driver",
     "dynamics",
     "entanglement",
     "experiment",
-    "fermi_polaron",
     "fermion_overlap",
     "fermion_twist",
     "fermions",
@@ -88,30 +61,19 @@ __all__ = [
     "fock",
     "gaussian",
     "geometry",
-    "gfpeps",
     "group",
-    "helium",
-    "holstein",
-    "impurity",
-    "ions",
-    "kondo_parity",
     "lattice",
-    "lgt",
     "linear_response",
     "low_rank",
     "metaplectic",
     "minimizers",
     "models",
-    "ngsed",
     "observable",
     "operator",
     "overlap",
     "pfaffian",
     "plotting",
-    "polaron",
-    "qsk",
     "quadrature",
-    "rabi_hubbard",
     "response",
     "solvers",
     "spectra",
@@ -123,3 +85,10 @@ __all__ = [
     "vqs",
     "wick",
 ]
+
+# Each model is also reachable as ``gaussianx.<model>``. The names come from the
+# ``models`` directory, so a new model needs no entry here. A core name wins.
+for _name in models.__all__:
+    globals().setdefault(_name, getattr(models, _name))
+
+__all__ = sorted({*_CORE, *models.__all__})

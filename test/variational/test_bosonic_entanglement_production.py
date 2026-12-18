@@ -290,6 +290,7 @@ def test_tridiagonal_pade_matches_dense_expm_and_converges_at_order_2p(order: in
         assert abs(math.log2(errors[0] / errors[1]) - 2 * order) < 0.5
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("delta", [1.0, 1.5])
 def test_pair_sector_occupation_follows_the_symplectic_flow_for_non_gaussian_states(delta: float):
     """Under a quadratic Hamiltonian the occupation of any state evolves with exp(tK) (Eq. (77))."""

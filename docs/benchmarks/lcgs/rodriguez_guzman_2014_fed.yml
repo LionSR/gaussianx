@@ -2,7 +2,9 @@ title: Restoring symmetry in the Hubbard model
 id: multireference-symmetry-projected-hubbard-fed-arxiv14082567
 illustration: symmetry
 label: Symmetry restoration
-scope: Reduced basis
+order: 250
+nav_title: Projected determinants
+nav_order: 30
 scope_note: The lattice sizes match. The local calculation uses 1–6 collinear determinants, compared with 10–160 determinants in the paper.
 
 intro: |-
@@ -10,11 +12,11 @@ intro: |-
 
 papers:
   - arxiv: 1408.2567v1
-    status: Partial
+    tags: [partial]
     authors: Rodríguez-Guzmán et al. (2014)
     comparison: Figs. 2–9, Tables I–II
     coverage: |-
-      **Reduced basis**{.scope} 1–6 determinants vs 10–160 on the same lattices
+      1–6 determinants vs 10–160 on the same lattices
     references:
       fig2: S1.F2
       fig3: S3.F3
@@ -42,57 +44,87 @@ modules: |-
 compute: |-
   Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
 
-content:
-  - guide: Figures and tables
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Fig. 1
-        - Titan ORNL supercomputer parallel speedup ($1024 \to 65{,}536$ cores on $12\times 12$)
-        - Hardware scaling (excluded)
-      - - Table I
-        - Ground-state energies per site ($E/N$) on $4\times 4$ for $N_e = 4, 8, 10, 12, 14, 16$ at $U = 4, 8, 12t$
-        - "**Partial · reduced basis**{.scope}"
-      - - Table II
-        - Total ground-state energies ($E/t$) on $4\times 4$ for $N_e = 12, 14$ at $U = 4, 8t$ (UHF vs. GHF FED)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 2
-        - Half-filled $4\times 4$ relative energy errors vs. $U = 2, 4, 8, 12, 16t$ (VMC vs. SR vs. FED)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 3
-        - Correlation energy recovery $\kappa(1/n)$ on half-filled $6\times 6$ ($^1B_1$) and $8\times 8$ ($^1A_1$) at $U = 4t$
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 4
-        - Intrinsic UHF-FED spin & charge stripe densities on $16\times 4$ ($N_e = 56, U = 8t$)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 5
-        - Intrinsic UHF-FED spin & charge densities on $16\times 4$ ($N_e = 56, U = 2t$)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 6
-        - Symmetry-projected momentum distribution $n(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 8t$)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 7
-        - Symmetry-projected spin structure factor $S(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 4, 8, 12t$)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 8
-        - Projected $n(\mathbf{q})$, $S(\mathbf{q})$, $D(\mathbf{q})$ on $16\times 4$ ($N_e = 56, U = 2, 4, 8, 12t$)
-        - "**Partial · reduced basis**{.scope}"
-      - - Fig. 9
-        - Projected extended-$s$ $M_{2s}(\mathbf{q})$ and $d_{x^2-y^2}$ $M_{2d}(\mathbf{q})$ pair correlations (v.c. vs. non v.c., $U = 12t$)
-        - "**Partial · reduced basis**{.scope}"
+measurements:
+  tables: { metric: determinants, local: ≤6 }
+  energy: { metric: determinants, local: 1 and 6 }
+  projection: { metric: determinants, local: ≤4 }
+  states: { metric: determinants, local: 3 }
+  spectrum: { metric: determinants, local: 4 }
 
+notes:
   - note: How the local basis and spin projection differ from the large runs
-    body: |-
-      - **Item:** arXiv:1408.2567 Tables [I][tablei]–[II][tableii] and Figs. 2–9. The published calculations ran on ORNL Titan (up to 65,536 cores) using $n = 10\text{–}160$ symmetry-projected GHF/UHF determinants and full 3-angle $(\alpha, \beta, \gamma)$ $\mathrm{SU}(2)$ quadrature.
-      - **Observation:** Running $n = 40\text{–}160$ GHF-FED determinants with 3D Euler-angle quadrature exceeds a single-node CPU budget. Local defaults instead use collinear $S_z = 0$ UHF-FED with exact 1D $\beta$-quadrature. Local runs use $n = 1\text{–}6$ on $4\times 4$ (Tables I–II, Figs. 2, 6, 7) and $n = 4, 3$ on $6\times 6, 8\times 8$ ([Fig. 3][fig3]). On $16\times 4$ ($N = 64, N_e = 56$, Figs. [4][fig4], [5][fig5], [8][fig8], [9][fig9]), they use $n = 3$.
-      - **Verification:** Even at $n \le 6$, local UHF-FED reaches high accuracy. On half-filled $4\times 4$, `UHF-FED[n=6]` gives **`0.075%` error at $U = 4t$** (`-0.85073` vs. ED `-0.85137`), **`0.422%` at $U = 8t$** (`-0.52707` vs. `-0.52930`), and **`0.387%` at $U = 16t$**. It beats CPS-Pfaffian VMC at all three couplings ($U = 4, 8, 16t$). On $6\times 6$ ($U = 4t$), `UHF-FED[n=4]` recovers **`96.02%`** of the correlation energy. On $4\times 4$ ($N_e = 14$), $n(\mathbf{q})$ and $S(\mathbf{q})$ closely track published ED, with $S(0,0) = 0$ to $10^{-16}$ and $S(\pi,\pi) = 2.21$ vs. ED $2.18$ at $U = 4t$. On $16\times 4$ ($n = 3$), $D(0,0) = 0$ holds and $D(\mathbf{q})$ drops from $0.75$ ($U = 2t$) to $0.19$ ($U = 12t$). Vertex-corrected and uncorrected $M_{2s}, M_{2d}$ match Fig. 9; the smaller count $n = 3$ leaves a slightly higher AFM peak in $S(\pi, \pi)$ than $n = 40$.
-      - **Resolution:** Pass `--cluster` to [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py) to run $n = 10\text{–}40$ and GHF-FED on multi-core or GPU nodes.
+    tags: [basis, method]
+    refs: [tablei, tableii, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9]
+    parts:
+      - role: item
+        body: |-
+          arXiv:1408.2567 Tables [I][tablei]–[II][tableii] and Figs. 2–9. The published calculations ran on ORNL Titan (up to 65,536 cores) using $n = 10\text{–}160$ symmetry-projected GHF/UHF determinants and full 3-angle $(\alpha, \beta, \gamma)$ $\mathrm{SU}(2)$ quadrature.
+      - role: observation
+        body: |-
+          Running $n = 40\text{–}160$ GHF-FED determinants with 3D Euler-angle quadrature exceeds a single-node CPU budget. Local defaults instead use collinear $S_z = 0$ UHF-FED with exact 1D $\beta$-quadrature. Local runs use $n = 1\text{–}6$ on $4\times 4$ (Tables I–II, Figs. 2, 6, 7) and $n = 4, 3$ on $6\times 6, 8\times 8$ ([Fig. 3][fig3]). On $16\times 4$ ($N = 64, N_e = 56$, Figs. [4][fig4], [5][fig5], [8][fig8], [9][fig9]), they use $n = 3$.
+      - role: verification
+        body: |-
+          Even at $n \le 6$, local UHF-FED reaches high accuracy. On half-filled $4\times 4$, `UHF-FED[n=6]` gives **`0.075%` error at $U = 4t$** (`-0.85073` vs. ED `-0.85137`), **`0.422%` at $U = 8t$** (`-0.52707` vs. `-0.52930`), and **`0.387%` at $U = 16t$**. It beats CPS-Pfaffian VMC at all three couplings ($U = 4, 8, 16t$). On $6\times 6$ ($U = 4t$), `UHF-FED[n=4]` recovers **`96.02%`** of the correlation energy. On $4\times 4$ ($N_e = 14$), $n(\mathbf{q})$ and $S(\mathbf{q})$ closely track published ED, with $S(0,0) = 0$ to $10^{-16}$ and $S(\pi,\pi) = 2.21$ vs. ED $2.18$ at $U = 4t$. On $16\times 4$ ($n = 3$), $D(0,0) = 0$ holds and $D(\mathbf{q})$ drops from $0.75$ ($U = 2t$) to $0.19$ ($U = 12t$). Vertex-corrected and uncorrected $M_{2s}, M_{2d}$ match Fig. 9; the smaller count $n = 3$ leaves a slightly higher AFM peak in $S(\pi, \pi)$ than $n = 40$.
+      - role: resolution
+        body: |-
+          Pass `--cluster` to [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py) to run $n = 10\text{–}40$ and GHF-FED on multi-core or GPU nodes.
+
+content:
+  - ledger:
+      guide: Figures and tables
+      rows:
+        - item: Fig. 1
+          description: Titan ORNL supercomputer parallel speedup ($1024 \to 65{,}536$ cores on $12\times 12$)
+          tags: [reference]
+          detail: Hardware scaling
+        - refs: [tablei]
+          description: Ground-state energies per site ($E/N$) on $4\times 4$ for $N_e = 4, 8, 10, 12, 14, 16$ at $U = 4, 8, 12t$
+          tags: [partial]
+          limits: [tables]
+        - refs: [tableii]
+          description: Total ground-state energies ($E/t$) on $4\times 4$ for $N_e = 12, 14$ at $U = 4, 8t$ (UHF vs. GHF FED)
+          tags: [partial]
+          limits: [tables]
+        - refs: [fig2]
+          description: Half-filled $4\times 4$ relative energy errors vs. $U = 2, 4, 8, 12, 16t$ (VMC vs. SR vs. FED)
+          tags: [partial]
+          limits: [energy]
+        - refs: [fig3]
+          description: Correlation energy recovery $\kappa(1/n)$ on half-filled $6\times 6$ ($^1B_1$) and $8\times 8$ ($^1A_1$) at $U = 4t$
+          tags: [partial]
+          limits: [projection]
+        - refs: [fig4]
+          description: Intrinsic UHF-FED spin & charge stripe densities on $16\times 4$ ($N_e = 56, U = 8t$)
+          tags: [partial]
+          limits: [states]
+        - refs: [fig5]
+          description: Intrinsic UHF-FED spin & charge densities on $16\times 4$ ($N_e = 56, U = 2t$)
+          tags: [partial]
+          limits: [states]
+        - refs: [fig6]
+          description: Symmetry-projected momentum distribution $n(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 8t$)
+          tags: [partial]
+          limits: [spectrum]
+        - refs: [fig7]
+          description: Symmetry-projected spin structure factor $S(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 4, 8, 12t$)
+          tags: [partial]
+          limits: [spectrum]
+        - refs: [fig8]
+          description: Projected $n(\mathbf{q})$, $S(\mathbf{q})$, $D(\mathbf{q})$ on $16\times 4$ ($N_e = 56, U = 2, 4, 8, 12t$)
+          tags: [partial]
+          limits: [states]
+        - refs: [fig9]
+          description: Projected extended-$s$ $M_{2s}(\mathbf{q})$ and $d_{x^2-y^2}$ $M_{2d}(\mathbf{q})$ pair correlations (v.c. vs. non v.c., $U = 12t$)
+          tags: [partial]
+          limits: [states]
+
   - divider: true
+
   - section: arXiv:1408.2567 Table I — $4\times 4$ Ground-State Energies per Site ($E/N$ in $t$ units)
-  - scope: Partial
+
+  - coverage: tablei
     text: The local basis has at most six determinants.
+
   - text: |-
       All 18 $(U/t, N_e, \Theta)$ sectors of Table I are compared below at momentum $\mathbf{k} = (0, 0)$. Published GHF-FED[$n$], CPQMC, RCQMC, and ED energies come verbatim from `arXiv:1408.2567` Table I. The last two columns report local CPU symmetry-projected `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 1, 4, 6$) from `gaussianx`.
 
@@ -282,8 +314,10 @@ content:
           - $-0.36597\;[n=6]$
 
   - section: arXiv:1408.2567 Table II — Total Energies ($E$ in $t$ units) on $4\times 4$ ($N_e = 12, 14$)
-  - scope: Partial
+
+  - coverage: tableii
     text: The local basis has at most six determinants.
+
   - text: |-
       Total ground-state energies $E = 16 \times (E/N)$ are compared against published UHF-CPQMC, UHF-FED[$n$], GHF-CPQMC, GHF-FED[$n$], and ED from `arXiv:1408.2567` Table II:
 
@@ -345,6 +379,7 @@ content:
           - $-11.8672\;[n=40]$
           - $-11.8688$
           - $-11.7028\;[n=4]$
+
   - divider: true
 
   - section: arXiv:1408.2567 Fig. 2 — Half-Filled $4\times 4$ Relative Energy Errors vs. $U$
@@ -360,10 +395,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp
         alt: gaussianx 1408.2567 Fig. 2
-        scope: Partial · 1 and 6 determinants
       result: |-
         We run local `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 6$) with exact $\mathrm{SU}(2) \times T_{\mathbf{r}} \times D_4$ projection onto $^1A_1$ (`k = (0, 0)`). With only $n = 6$ collinear determinants, `UHF-FED` beats published CPS-Pfaffian VMC at $U = 4t$ (`0.075%` vs. `0.69%`), $U = 8t$ (`0.422%` vs. `0.93%`), and $U = 16t$ (`0.387%` vs. `0.41%`). Larger $n$ and non-collinear GHF determinants push the $U = 2t$ (`3.64%`) and $U = 12t$ (`2.28%`) errors toward `< 0.01%`.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 3 — Correlation Energy Recovery $\kappa(1/n)$ on $6\times 6$ and $8\times 8$
 
@@ -378,10 +411,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig3_kappa.webp
         alt: gaussianx 1408.2567 Fig. 3
-        scope: Partial · up to 4 determinants
       result: |-
         The correlation-energy recovery $\kappa(1/n) = 100 \times (E_{\mathrm{RHF}} - E_{\mathrm{FED}}) / (E_{\mathrm{RHF}} - E_{\mathrm{AFQMC}})$ grows monotonically with $n$ at $U = 4t$. On $6\times 6$ ($^1B_1$), $\kappa$ rises from `95.50%` ($n = 1$) to **`96.02%`** ($n = 4$, $E = -30.4565t$ vs. $E_{\mathrm{RHF}} = -20.000t$). On $8\times 8$ ($^1A_1$), $\kappa$ rises from `79.56%` ($n = 1$) to **`80.22%`** ($n = 3$, $E = -51.5625t$ vs. $E_{\mathrm{RHF}} = -37.255t$). Both lattices follow the published $6\times 6 > 8\times 8$ ordering and smooth $1/n \to 0$ trend.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 4 — Intrinsic Spin & Charge Stripe Densities on $16\times 4$ ($U = 8t$)
 
@@ -396,10 +427,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig4_stripes_u8.webp
         alt: gaussianx 1408.2567 Fig. 4
-        scope: Partial · reduced basis
       result: |-
         Intrinsic determinants $r = 1, 2, 3$ come from `UHF-FED[n=3]` on $16\times 4$ ($N_e = 56$, $E = -31.5060t$). Panels (a–c) show strong staggered AFM spin domains, and panels (d–f) show hole-rich charge modulations.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 5 — Intrinsic Spin & Charge Densities on $16\times 4$ ($U = 2t$)
 
@@ -413,10 +442,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig5_stripes_u2.webp
         alt: gaussianx 1408.2567 Fig. 5
-        scope: Partial · reduced basis
       result: |-
         Intrinsic determinants $r = 1, 2, 3$ come from `UHF-FED[n=3]` on $16\times 4$ ($N_e = 56$, $E = -81.2797t$). At weak coupling $U = 2t$, spin-density modulation is weaker and charge fluctuations are broader than at $U = 8t$ in Fig. 4.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 6 — Projected Momentum Distribution $n(q_x, q_y)$ on $4\times 4$ ($N_e = 14, U = 8t$)
 
@@ -431,10 +458,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig6_nk_4x4.webp
         alt: gaussianx 1408.2567 Fig. 6
-        scope: Partial · 4 determinants
       result: |-
         We evaluate exact symmetry-projected $n(q_x, q_y)$ from `UHF-FED[n=4]` along $(0,0) \to (0,1) \to (0,2) \to (1,2) \to (2,2) \to (1,1) \to (0,0)$ (in units of $\pi/2$). The values `1.765, 1.604, 0.331, 0.239, 0.168, 1.002, 1.765` closely match published ED (`1.75, 1.59, 0.33, 0.27, 0.17, 1.00, 1.75`) along the full Brillouin-zone path.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 7 — Projected Spin Structure Factor $S(q_x, q_y)$ on $4\times 4$ ($N_e = 14$)
 
@@ -449,10 +474,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig7_sq_4x4.webp
         alt: gaussianx 1408.2567 Fig. 7
-        scope: Partial · reduced basis
       result: |-
         Exact translation-averaged $S(q_x, q_y)$ from `UHF-FED[n=4]` obeys the singlet sum rule $S(0, 0) = 0$ to $10^{-16}$. It reproduces the primary AFM peak at $(\pi, \pi)$ (`2.21` vs. ED `2.18` at $U = 4t$; `2.73` vs. `2.57` at $U = 8t$; `2.80` vs. `2.48` at $U = 12t$). It also captures the secondary peaks at $(2, 3)$ and $(0, 2)$ for all three values of $U$.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 8 — Momentum, Spin & Charge Structure Factors on $16\times 4$ ($N_e = 56$)
 
@@ -467,10 +490,8 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig8_16x4_corr.webp
         alt: gaussianx 1408.2567 Fig. 8
-        scope: Partial · 3 determinants
       result: |-
         We compute translation-averaged projected observables on $16\times 4$ ($N = 64, N_e = 56$) with `UHF-FED[n=3]` at $U = 2, 4, 8, 12t$. Top: the Fermi step in $n(\mathbf{q})$ broadens as $U$ grows. Middle: a sharp AFM peak in $S(\mathbf{q})$ forms near $(\pi, \pi)$ from $U = 2t$ to $12t$, while $S(0, 0) = 0$ holds. Bottom: $D(0, 0) = 0$ holds exactly, and the peak of $D(\mathbf{q})$ drops from `0.746` at $U = 2t$ to `0.189` at $U = 12t$.
-      limits: true
 
   - section: arXiv:1408.2567 Fig. 9 — Extended-$s$ and $d_{x^2-y^2}$ Pairing Correlations on $16\times 4$ ($U = 12t$)
 
@@ -485,7 +506,5 @@ content:
       calculation:
         image: rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp
         alt: gaussianx 1408.2567 Fig. 9
-        scope: Partial · reduced basis
       result: |-
         We evaluate exact projected $M_{2s}(\mathbf{q})$ (top) and $M_{2d}(\mathbf{q})$ (bottom) at $U = 12t$ on $16\times 4$, with (`v.c.`) and without (`non v.c.`) vertex-correction subtraction. Both panels match the published amplitudes at $\mathbf{q} = (0, 0)$ ($\sim 9$ uncorrected, $\sim 4\text{–}5$ vertex-corrected) and their monotonic decay along $q_x$ and $q_y$.
-      limits: true

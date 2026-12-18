@@ -1,5 +1,7 @@
 """Solver interoperability, not tests of the upstream integrators themselves."""
 
+import math
+
 import diffrax as dfx
 import jax
 import jax.numpy as jnp
@@ -134,3 +136,108 @@ def test_diffrax_descents_and_constraint():
         driver.RealTime(
             operator.Hubbard(jnp.zeros((1, 1)), 1.0), spin, 0.1
         ).diffeqsolve(dfx.Tsit5(), t1=1.0)
+
+
+def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
+    """Verify solvers.newton (direct JIT), expand_bracket, fixed_point, and least_squares."""
+    with jax.enable_x64():
+        # 1. solvers.newton composes with an outer jax.jit and a traced tolerance.
+        @jax.jit
+        def _traced_newton(shift, tol):
+            return solvers.newton(lambda x, s: x**3 - s, jnp.asarray(1.5), shift, atol=tol, max_steps=30)
+
+        x_n, steps_n, res_n = _traced_newton(jnp.asarray(8.0), jnp.asarray(1e-12))
+        assert_allclose(x_n, 2.0, atol=1e-12)
+        assert int(steps_n) > 0 and float(res_n) < 1e-11
+
+        # 2. expand_bracket: right expansion, left expansion, vmap + bracketed composition.
+        @jax.jit
+        def find_shifted_root(shift):
+            lo, hi, ok = solvers.expand_bracket(lambda x, s: x**3 - s, 0.0, 1.0, shift)
+            root, _, _ = solvers.bracketed(lambda x, s: x**3 - s, lo, hi, shift, xtol=1e-12)
+            return root, ok
+
+        shifts = jnp.array([27.0, -64.0, 125.0])
+        roots, oks = jax.vmap(find_shifted_root)(shifts)
+        assert bool(jnp.all(oks))
+        assert_allclose(roots, jnp.array([3.0, -4.0, 5.0]), atol=1e-11)
+
+        # Unsolvable function returns found=False without raising.
+        _, _, ok_no = solvers.expand_bracket(lambda x: x * x + 1.0, 0.0, 1.0, max_expansions=5)
+        assert not bool(ok_no)
+
+        # 2b. solvers.bisect: 1-ULP resolution, decreasing roots, cached endpoint values, vmap & implicit AD.
+        @jax.jit
+        def bisect_cube_root(shift):
+            return solvers.bisect(lambda x, s: x**3 - s, -10.0, 10.0, shift, xtol=0.0)
+
+        b_roots, _, b_vals = jax.vmap(bisect_cube_root)(shifts)
+        assert_allclose(b_roots, jnp.array([3.0, -4.0, 5.0]), atol=1e-13)
+        assert_allclose(b_vals, 0.0, atol=1e-12)
+
+        # Implicit derivative d(s^(1/3))/ds = 1 / (3 s^(2/3))
+        db_ds = jax.grad(lambda s: solvers.bisect(lambda x, sv: x**3 - sv, 0.0, 10.0, s, xtol=0.0)[0])(
+            jnp.asarray(27.0)
+        )
+        assert_allclose(db_ds, 1.0 / 27.0, rtol=1e-12)
+
+        # Decreasing function + cached endpoints (f_lower/f_upper) must skip evaluating fun at lo/hi!
+        seen: list[float] = []
+
+        def _host_decreasing(x: float) -> float:
+            seen.append(x)
+            return 1.0 if x < 0.37 else -1.0
+
+        r_dec, n_dec, _ = solvers.bisect(
+            solvers.host(_host_decreasing),
+            0.0,
+            1.0,
+            xtol=1e-4,
+            max_steps=32,
+            f_lower=1.0,
+            f_upper=-1.0,
+        )
+        assert abs(float(r_dec) - 0.37) <= 1e-4
+        assert 0.0 not in seen and 1.0 not in seen
+        assert int(n_dec) == len(seen)
+
+        # Non-bracketing endpoints return NaN cleanly.
+        r_bad, _, _ = solvers.bisect(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
+        assert bool(jnp.isnan(r_bad))
+
+        # 3. fixed_point: damped & optimistix methods, plus implicit differentiation!
+        for method in ("damped", "optimistix"):
+            fp, n_fp, r_fp = solvers.fixed_point(
+                lambda x, a: jnp.cos(a * x), jnp.asarray(0.5), jnp.asarray(1.0), mixing=0.7, tol=1e-12, method=method
+            )
+            assert_allclose(fp, 0.7390851332151607, atol=1e-11)
+            assert int(n_fp) > 0 and float(r_fp) < 1e-11
+
+        # Implicit derivative d(x*)/da for x* = cos(a x*) => dx*/da = -x* sin(a x*) / (1 + a sin(a x*)).
+        d_fp = jax.grad(
+            lambda a: solvers.fixed_point(
+                lambda x, aa: jnp.cos(aa * x), jnp.asarray(0.5), a, tol=1e-12, method="optimistix"
+            )[0]
+        )(jnp.asarray(1.0))
+        x_star = 0.7390851332151607
+        assert_allclose(d_fp, -x_star * math.sin(x_star) / (1.0 + math.sin(x_star)), rtol=1e-9)
+
+        # 4. least_squares: nonlinear exponential fit under jit and vmap.
+        ts = jnp.linspace(0.0, 2.0, 25)
+        true_p = jnp.array([2.3, 1.4])
+        ys = true_p[0] * jnp.exp(-true_p[1] * ts)
+
+        @jax.jit
+        def fit_exp(y_obs):
+            return solvers.least_squares(
+                lambda p, t, y: p[0] * jnp.exp(-p[1] * t) - y,
+                jnp.array([1.0, 0.5]),
+                ts,
+                y_obs,
+                rtol=1e-10,
+                atol=1e-10,
+            )
+
+        p_fit, steps_ls, res_ls = fit_exp(ys)
+        assert_allclose(p_fit, true_p, atol=1e-9)
+        assert int(steps_ls) > 0 and float(res_ls) < 1e-9

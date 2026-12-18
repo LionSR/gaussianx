@@ -9,6 +9,7 @@ from jax import Array
 
 from .._compat import replace
 from ..gaussian import bosons, fermions
+from ..geometry.manifolds import _wirtinger_to_euc
 from ..transformations import Transformation, Unitary
 from ._base import _EnergyState, _gradient, boson_fields, fermion_field
 from .gaussian import BosonGaussian, FermionGaussian
@@ -649,13 +650,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
 
     def riemannian_grad(self, euc_grad):
         def _euc_default(obj, g):
-            return jax.tree.map(
-                lambda x, gx: (gx.conj() if jnp.iscomplexobj(x) else jnp.real(gx)).astype(
-                    x.dtype
-                ),
-                obj,
-                g,
-            )
+            return jax.tree.map(_wirtinger_to_euc, obj, g)
 
         ref_g = (
             self.reference.riemannian_grad(euc_grad.reference)

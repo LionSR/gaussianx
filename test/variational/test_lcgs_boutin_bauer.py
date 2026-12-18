@@ -910,3 +910,18 @@ def test_gaussian_sum_renyi2_profile_compiled_scan():
         prof_sp = jax.jit(gaussian_sum_renyi2_profile)(gsum_sp)
         ref_sp = jnp.array([gaussian_sum_renyi2_entropy(gsum_sp, range(k)) for k in range(1, N_sp)])
         assert_allclose(prof_sp, ref_sp, atol=1e-13)
+
+
+def test_two_channel_kondo_seed_has_unit_impurity_occupation():
+    """Every seed branch has orthonormal orbitals and exactly one electron on the impurity site."""
+    from gaussianx.models import lcgs_impurity
+
+    with jax.enable_x64():
+        L, R = 4, 5
+        st = lcgs_impurity.two_channel_kondo_seed(lcgs_impurity.two_channel_kondo_hopping(L), R)
+        down, up = np.asarray(st.branches.down), np.asarray(st.branches.up)
+        eye = np.broadcast_to(np.eye(L), (R, L, L))
+        assert_allclose(np.swapaxes(down, -1, -2) @ down, eye, atol=1e-12)
+        assert_allclose(np.swapaxes(up, -1, -2) @ up, eye, atol=1e-12)
+        n0 = np.sum(down[:, 0, :] ** 2, axis=-1) + np.sum(up[:, 0, :] ** 2, axis=-1)
+        assert_allclose(n0, np.ones(R), atol=1e-12)
