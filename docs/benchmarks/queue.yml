@@ -1,0 +1,448 @@
+# yaml-language-server: $schema=./queue.schema.json
+title: Reproduction queue
+
+intro: |-
+  Pick a claim and open its comparison. A source line or a saved measurement can settle a question. Check existing reports before starting a run.
+
+groups:
+  electron-phonon: Electron–phonon models
+  impurities: Impurity screening and transport
+  resolution: Bath resolution and lattice size
+  basis: Basis size, sampling and timing
+
+runs:
+  knoerzer-ions:
+    group: electron-phonon
+    page: trapped-ions
+    anchor: figure-2-spinholstein-phase-diagram
+    refs: [fig2, figs6(b)]
+    needs: compute
+    target:
+      phase_diagram_ions: 48
+      fillings: [1/2, 1/4]
+      max_ions_for_wall_fit: 400
+    baseline:
+      phase_diagram_ions: 32 with checks at 48
+      max_ions_for_wall_fit: 96
+    observables: [phase boundaries, RMS domain-wall width]
+    compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
+
+  mei-uniform-chain:
+    group: electron-phonon
+    page: rabi
+    anchor: arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling
+    refs: [figs5]
+    needs: compute
+    target:
+      max_ions: 30
+    baseline:
+      max_ions: 24
+    observables: [finite-size scaling collapse]
+    compare: Check whether the longer chains follow the same scaling curve near the transition.
+
+  wang-equilibrium:
+    group: electron-phonon
+    page: charge-order
+    anchor: arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t
+    refs: [1910-fig2, 1910-fig3, 1910-fig4, 1910-fig5, 1910-fig6, 1910-fig7, 1910-fig8, 1910-fig9, 1910-fig10]
+    needs: compute
+    target:
+      cluster_sites: 16
+      lattice: 4 × 4
+      method: equilibrium NGSED
+      doping_in_fig_10: 12.5%
+    baseline:
+      cluster_sites: [8, 10]
+      doping_in_fig_10: 20%
+    observables: [phase boundaries, excitation gap]
+    compare: Finish the missing scans and check the phase maps and gap per site against the paper.
+
+  wang-pump:
+    group: electron-phonon
+    page: charge-order
+    anchor: companion-benchmark-td-ngsed-pump-dynamics-arxiv210103495
+    refs: [2101-fig2, 2101-fig3, 2101-fig4, 2101-fig6, 2101-fig7, 2101-fig8]
+    needs: compute
+    target:
+      cluster_sites: 16
+      lattice: 4 × 4
+      hole_doping: 12.5%
+      method: time-dependent NGSED
+    baseline:
+      cluster_sites: 8
+      hole_doping: 25%
+    observables: [pairing correlation length, charge correlation length]
+    compare: Repeat the pump scans and compare both time traces relative to their initial values.
+
+  jiang-stripes:
+    group: electron-phonon
+    page: cylinder
+    anchor: arxiv260708176-fig-2-1d-macroscopic-phase-separation-and-luttinger-liquid-correlations
+    refs: [fig2, fig3, fig4, fig5, fig6]
+    needs: compute
+    target:
+      chain_sites: 120
+      cylinder: 48 × 4
+      electron_solver: MPS
+      stripe_doping: 12.5%
+    baseline:
+      chain_sites: 10
+      cylinder: [4 × 2, 5 × 2]
+      electron_solver: exact diagonalization
+      stripe_doping: 20%
+    observables: [phase separation, stripe profiles]
+    compare: Compare the density along the chain and the charge and spin patterns on the cylinder.
+
+  ashida-screening:
+    group: impurities
+    page: kondo
+    anchor: arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse
+    refs: [1801-fig1, 1801-fig2, 1801-fig3, 1801-fig4]
+    needs: compute
+    target:
+      chain_length: 400
+      sites_per_lead: 200
+    baseline:
+      chain_length: [63, 80, 200]
+      sites_per_lead: 40
+    observables: [screening length, relaxation times, conductance]
+    compare: Check the quench and cloud curves first, then repeat the conductance scan.
+
+  ashida-transport:
+    group: impurities
+    page: kondo
+    anchor: arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials
+    refs: [1802-fig7, 1802-fig8, 1802-fig9, 1802-fig10]
+    needs: data
+    target:
+      sites_per_lead: 100
+    baseline:
+      sites_per_lead: [32, 44, 48]
+    observables: [current plateaus, differential conductance]
+    compare: Recover the reported GPU traces, fill missing biases and compare both curves with the paper.
+
+  shi-pulses:
+    group: impurities
+    page: junction
+    anchor: figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0
+    refs: [fig7, fig8, fig9, fig10, fig11]
+    needs: compute
+    target:
+      sites_per_lead: 100
+    baseline:
+      sites_per_lead: [48, 60]
+    observables: [conductance, transient current, transferred charge]
+    compare: Repeat the bias and pulse scans. Compare the traces at the published phonon couplings.
+
+  wei-transitions:
+    group: impurities
+    page: josephson
+    anchor: fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries
+    refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9, fig10]
+    needs: data
+    target:
+      chain_sites: 401
+      quench_lattice: 41 × 41
+      sites_per_lead: 100
+    baseline:
+      chain_sites: 151
+      quench_lattice: 25 × 25
+      sites_per_lead: 24–64
+    observables: [singlet–doublet transition, quench dynamics, current traces]
+    compare: Run the chain scan and compare the reported GPU traces before filling any gaps.
+
+  boutin-screening:
+    group: impurities
+    page: screening
+    anchor: figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud
+    refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
+    needs: compute
+    target:
+      energy_scan_sites: 500
+      cloud_sites: 1000
+      wilson_sites: 20
+      entropy_scan_sites: 400
+      two_channel_sites_total: 400
+    baseline:
+      energy_scan_sites: 40
+      cloud_sites: 60
+      wilson_sites: 20
+      entropy_scan_sites: 40
+      two_channel_sites_total: 32
+    observables: [extrapolated energy, screening profiles]
+    compare: "Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves."
+
+  ashida-magnetization:
+    group: resolution
+    page: rydberg
+    anchor: 1905-fig4
+    refs: [1905a-fig4]
+    needs: compute
+    target:
+      bath_modes: 80
+      grid_points: 1600
+    baseline:
+      bath_modes: 32
+      grid_points: 1200
+    observables: [magnetization peaks]
+    compare: Compare peak frequencies across the density and magnetic-field scans.
+
+  ashida-revivals:
+    group: resolution
+    page: rydberg
+    anchor: 1905b-fig1
+    refs: [1905b-fig1, 1905b-fig3]
+    needs: compute
+    target:
+      bath_modes: 80
+      grid_points: 1600
+    baseline:
+      bath_modes: 32
+      grid_points: 1200
+    observables: [late Ramsey revivals, magnetization spectra]
+    compare: Repeat the scans and compare the late-time signal and peak positions at each density.
+
+  dolgirev-ramsey:
+    group: resolution
+    page: fermi-polaron
+    anchor: 2008-fig3
+    refs: [2008-fig3(c–f)]
+    needs: compute
+    target:
+      bath_fermions: 251
+      momenta: [Q = 0, Q = kF]
+    baseline:
+      bath_fermions: 151
+    observables: [Ramsey contrast, radio-frequency peaks]
+    compare: Compare the time traces and peak positions at both momenta.
+
+  kraus-spin-profile:
+    group: resolution
+    page: hubbard
+    anchor: fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy
+    refs: [1005-fig10]
+    needs: compute
+    target:
+      lattice: 24 × 24
+      filling: half
+      interaction: u = 1–10
+    baseline:
+      lattice: 10 × 10
+    observables: [equal-time spin correlations]
+    compare: Compare the profile along the published path, returning along the diagonal.
+
+  wahl-bulk:
+    group: resolution
+    page: chiral
+    anchor: wahl-2014-fig-2
+    refs: [1405-fig2]
+    needs: compute
+    target:
+      lattice: "2,000 × 2,000"
+    baseline:
+      lattice: 512 × 512
+    observables: [bulk correlation decay]
+    compare: Compare the axial and diagonal slopes with the smaller grid at matching separations.
+
+  wahl-disorder:
+    group: resolution
+    page: chiral
+    anchor: wahl-2014-fig-5
+    refs: [1405-fig5]
+    needs: compute
+    target:
+      largest_lattice: 100 × 100
+      disorder_samples_per_size: 225
+    baseline:
+      largest_lattice: 60 × 60
+      disorder_samples_per_size: 40
+    observables: [flat-band gap]
+    compare: Fit an exponential plus a constant and compare the extrapolated value with the paper.
+
+  wahl-entropy:
+    group: resolution
+    page: chiral
+    anchor: wahl-2014-fig-9
+    refs: [1405-fig9]
+    needs: compute
+    target:
+      max_circumference_sites: 4600
+      fit_start_sites: 4000
+      fit_points: 31
+    baseline:
+      max_circumference_sites: 500
+    observables: [von Neumann entropy, Rényi-0 entropy]
+    compare: Fit the area-law coefficient at evenly spaced circumferences.
+
+  wahl-edge:
+    group: resolution
+    page: chiral
+    anchor: wahl-2014-fig-10
+    refs: [1405-fig10]
+    needs: compute
+    target:
+      boundary_sites: 20000
+    baseline:
+      boundary_sites: 4096
+    observables: [boundary hopping]
+    compare: Compare the long-distance slopes after normalizing each inverse Fourier transform.
+
+  rodriguez-projection:
+    group: basis
+    page: symmetry
+    anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
+    refs: [tablei, tableii]
+    needs: compute
+    target:
+      lattice: 4 × 4
+      determinants: 1–160 by table row
+    baseline:
+      determinants: "1, 4, 6 (collinear)"
+    observables: [projected ground-state energy]
+    compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+
+  cruz-sampling:
+    group: basis
+    page: fermions
+    anchor: figure-6-finite-size-scaling-crossings-2d-ising-collapse-igasampling-vj-1
+    refs: [fig5(b), fig6, fig12(b), fig14]
+    needs: compute
+    target:
+      method: iGasampling
+      maximum_side: 18
+      interactions: [V/J = 1, V/J = 2]
+    baseline:
+      maximum_side: 10
+    observables: [Binder crossings, scaling collapse]
+    compare: Extend the sampling runs and compare both interactions with the published Ising scaling.
+
+  cruz-krylov:
+    group: basis
+    page: fermions
+    anchor: figure-9-long-time-krylov-variance-and-subspace-dimension-l-4-vj-1
+    refs: [fig4, fig8, fig9, fig10]
+    needs: compute
+    target:
+      basis_cap_l4: 160
+      basis_cap_l6: 80
+      basis_cap_l8: 64
+      final_jt_l4: 320
+    baseline:
+      basis_cap_l4: 64
+      basis_cap_l6: 40
+      basis_cap_l8: 32
+      final_jt_l4: 80
+    observables: [energy variance, Krylov subspace dimension]
+    compare: Compare both curves at L = 4, 6 and 8. Extend the L = 4 trace to the published final time Jt.
+
+  tosca-ring:
+    group: basis
+    page: cavity
+    anchor: figure-4-three-mode-nonlocal-dissipative-kerr-ring-n-and-g1_12
+    refs: [fig4]
+    needs: compute
+    target:
+      ring_modes: 3
+      gaussian_terms: 128
+      fock_states: 1000
+    baseline:
+      gaussian_terms: 12
+      fock_states: 286
+    observables: [steady-state occupation, first-order coherence]
+    compare: Compare the Gaussian and Fock predictions across drive strengths and dissipation rates.
+
+  tosca-lattice:
+    group: basis
+    page: cavity
+    anchor: figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling
+    refs: [fig6, fig7, fig8]
+    needs: compute
+    target:
+      lattice_sides: [5, 6, 8, 10, 12]
+      gaussian_terms: 16
+    baseline:
+      lattice_sides: [2, 3, 4]
+      gaussian_terms: 8
+    observables: [steady-state parity, relaxation gap]
+    compare: Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
+
+  schindler-exact:
+    group: basis
+    page: spins
+    anchor: figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain
+    refs: [2204-fig1, 2204-fig2, 2204-fig6]
+    needs: compute
+    target:
+      spins: [16, 22]
+      susceptibility_samples: 1000
+    baseline:
+      spins: [8, 12]
+      susceptibility_samples: 200
+    observables: [energy, transverse magnetization, susceptibility]
+    compare: Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
+
+  schindler-disorder:
+    group: basis
+    page: spins
+    anchor: figure-5-finite-longitudinal-disorder-crossover
+    refs: [2204-fig5]
+    needs: compute
+    target:
+      spins: 150
+      longitudinal_field: h/J = 0 to 1 in steps of 0.1
+    baseline:
+      spins: 50
+      longitudinal_field: "h/J = 0, 0.2, 0.5, 1"
+    observables: [susceptibility per site, entropy slope]
+    compare: Compare the crossover with the shorter scan at matching longitudinal fields.
+
+  mendonca-timing:
+    group: basis
+    page: dicke
+    anchor: fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08
+    refs: [fig5(c)]
+    needs: compute
+    target:
+      spins: 100
+      runs_per_bar: 500
+    baseline:
+      runs_per_bar: 3
+    observables: [mean runtime]
+    compare: Compare the timing bars and record differences in hardware and software.
+
+checks:
+  mochida-cutoff:
+    page: cavity-kondo
+    anchor: note-check-the-electron-count-in-fig-4
+    refs: [fig4]
+    needs: source
+    target:
+      candidate_electron_counts: [70, 122]
+      curves: dashed
+    observables: [Kondo temperature ratio]
+    compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
+
+  knoerzer-stiffness:
+    page: trapped-ions
+    anchor: note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b
+    refs: [fig1(b)]
+    needs: source
+    target:
+      ordinate: [frequency, squared frequency]
+      stiffness: [I + βL, I + 2βL]
+    observables: [normal-mode spectrum]
+    compare: Identify the quantity and coefficient used by the original plotting code.
+
+  wei-run-sizes:
+    page: josephson
+    anchor: fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries
+    refs: [fig1, fig2]
+    needs: data
+    target:
+      chain_sites: 401
+    baseline:
+      chain_sites: 151
+    observables: [transition points, order parameter profiles]
+    compare: Tag each point as cached or new. Record both lead lengths for each transport run.
+
+questions: Each open question links to the comparison and the evidence needed to resolve it.

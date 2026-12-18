@@ -22,7 +22,7 @@ Put two electrons with opposite spins in the bonding orbital. They pay the repul
 
 <figure class="doc-figure" markdown="1">
 
-[![Two electrons share a site half the time. The interaction costs U together and zero apart. The variance is U²/4, reaching 0.5625 in squared hopping units at U/t = 1.5.](../docs/assets/user_guide/dimer_variance.svg)](../docs/assets/user_guide/dimer_variance.svg)
+[![Two electrons are equally likely to share a site or sit apart. The interaction costs U or zero, giving energy variance U²/4.](../docs/assets/user_guide/dimer_variance.svg)](../docs/assets/user_guide/dimer_variance.svg)
 
 <figcaption markdown="1">
 
@@ -32,7 +32,7 @@ The electrons share a site half the time. The hopping energy is fixed at $-2t$, 
 
 </figure>
 
-Moving either orbital alone leaves the energy unchanged to first order. The projected speed is zero, yet the interaction can scatter **both** electrons. At $t=1$ and $U=1.5$, the variance is **0.5625**, ruling out an eigenstate.
+Moving either orbital alone leaves the energy unchanged to first order. The projected speed is zero, yet the interaction can scatter **both** electrons. The nonzero energy variance rules out an eigenstate.
 
 On the [six-spin glass](spin_cartan_qsk.py), pairwise phases lower the product-state energy. Compare with the exact ground state across all 64 configurations.
 

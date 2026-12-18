@@ -167,6 +167,22 @@ def test_wahl_1308_chiral_chern_c4_and_cubic_decay():
         assert -3.25 < slope < -2.75
 
 
+def test_wahl_1405_single_particle_bands_and_separation():
+    """Fig. 3 plots two energies. Their separation has twice the positive energy."""
+    with jax.enable_x64():
+        k = jnp.linspace(-math.pi, math.pi, 17)
+        kx, ky = jnp.meshgrid(k, k, indexing="ij")
+        x, y = jnp.cos(kx), jnp.cos(ky)
+        q = (3 - 2 * x - 2 * y + x * y) / 2
+        _, bands = gfpeps.wahl_frustration_free_hamiltonian_k(kx, ky, lam=0.5)
+        np.testing.assert_allclose(bands[..., 0], -q, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(bands[..., 1], q, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(
+            bands[..., 1] - bands[..., 0], 2 * q, atol=1e-12, rtol=0
+        )
+        np.testing.assert_allclose(bands[0, 0], [-4, 4], atol=1e-12, rtol=0)
+
+
 def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
     """Wahl 1405.0447 families verify C in {0, +-1, +-2}, chiral boundary spectrum, S_vN/S_0 area law, phase diagram, and disorder."""
     with jax.enable_x64():

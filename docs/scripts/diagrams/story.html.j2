@@ -1,0 +1,93 @@
+{% macro example(plate) %}
+<p class="lead">{{ plate.motivation }}</p>
+<figure>
+  <a href="../{{ plate.key }}-wide.svg">
+    <picture>
+      <source media="(max-width: 700px)" srcset="../inline/{{ plate.key }}-portrait.svg">
+      <img src="../inline/{{ plate.key }}-wide.svg" alt="{{ plate.chart_description }}" width="1200" height="350">
+    </picture>
+  </a>
+  <figcaption>{{ plate.answer }}</figcaption>
+</figure>
+<p>{{ plate.explanation }}</p>
+<div class="sources">
+  <details>
+    <summary>{% if plate.partial %}<span class="scope">◐ Partial comparison</span> · {% endif %}{{ plate.setup }}</summary>
+    <p>{{ plate.note }}</p>
+  </details>
+  <div>
+    <a href="{{ site }}{{ pages[plate.key] }}">{{ plate.result.label if plate.result else "Method" }}</a>
+    {% if plate.paper %}<a href="https://arxiv.org/abs/{{ plate.paper }}">Paper</a>{% endif %}
+    {% if plate.source %}<a href="{{ data }}{{ plate.source }}">Source data</a>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ first.question if first else "Figure stories" }} · gaussianx</title>
+  {% if first %}<meta name="description" content="{{ first.motivation }} {{ first.answer }}">{% endif %}
+  <link rel="stylesheet" href="story.css">
+  {% if first %}<script defer src="story.js"></script>{% endif %}
+</head>
+<body>
+<header>
+  <nav aria-label="Figure stories">
+    <a class="brand" href="{{ site }}"><span aria-hidden="true">{% include "mark.svg" %}</span>gaussianx</a>
+    {% if first %}<a href="index.html">All stories</a>{% else %}<a href="../methods/index.html">Method slides</a>{% endif %}
+    <a href="{{ site }}illustrations/{% if first %}#{{ first.key }}{% endif %}">Gallery</a>
+  </nav>
+</header>
+<main>
+{% if first %}
+<article>
+  <div class="topic">{{ first.topic }}</div>
+  <h1>{{ first.question }}</h1>
+  {{ example(first) }}
+  <p class="bridge">{{ bridge }}</p>
+  <div class="topic">{{ second.topic }}</div>
+  <h2>{{ second.question }}</h2>
+  {{ example(second) }}
+</article>
+<details class="share">
+  <summary>Share this story</summary>
+  <div class="tools" hidden>
+    <label for="format">Copy as</label>
+    <select id="format">
+      <option value="post">Short post</option>
+      <option value="alt">Image description</option>
+      <option value="article">Blog article (Markdown)</option>
+    </select>
+    <button type="button">Copy</button>
+    <span role="status"></span>
+  </div>
+  <textarea id="post" readonly aria-label="Short post" rows="5">{{ post }}</textarea>
+  <textarea id="alt" readonly aria-label="Image description" rows="5">{{ first.alt }}</textarea>
+  <textarea id="article" readonly aria-label="Blog article in Markdown" rows="10">{{ markdown }}</textarea>
+  <div class="links">
+    {% for layout in ("wide","square","portrait") %}
+    <a href="../{{ first.key }}-{{ layout }}.svg" download>{{ layout|capitalize }} SVG</a>
+    {% endfor %}
+  </div>
+</details>
+<footer>
+  <a href="{{ second.key }}.html">{{ second.topic }} · Read on →</a>
+</footer>
+{% else %}
+<h1>Figure stories</h1>
+{% for group, items in groups.items() %}
+<section>
+  <h2>{{ group }}</h2>
+  <ul>
+    {% for item in items %}
+    <li><a href="{{ item.key }}.html">{% include "physics/"~item.key~".svg" %}<span><strong>{{ item.topic }}</strong>{{ item.question }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endif %}
+</main>
+</body>
+</html>

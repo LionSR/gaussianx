@@ -2,7 +2,7 @@
 {% set height = 490 if compact else 280 %}
 {% set series = bond_data() %}
 {% block title %}How large a bond does this ladder need?{% endblock %}
-{% block description %}Two rows of six sites, with a matrix product state following a snake path. Each curve compares the energy per site at bond dimension χ to its own χ = 96 reference. {% for coupling, values in series.items() %}At λ = {{ coupling }} and χ = {{ values[-1][0] }}, the difference is {{ '%.3g'|format(values[-1][1]) }} t per site. {% endfor %}{% endblock %}
+{% block description %}A matrix product state winds along a two-leg ladder. The energy per site approaches the large-bond reference faster for charge order than for spin order.{% endblock %}
 {% block drawing %}
   <style>svg:root { max-width: 100%; height: auto }</style>
   <g transform="translate({{ '160 90' if compact else '147 134' }})" text-anchor="middle">
@@ -16,11 +16,11 @@
     </g>
     <path class="line rust" d="M0 -43V43" stroke-dasharray="4 4"/>
     <circle class="rust" cy="29" r="6.5" stroke="currentColor" fill="var(--paper)" stroke-width="2.3"/>
-    <text class="math rust" x="15" y="12">χ</text>
-    <text class="blue" y="65">MPS path through 12 sites</text>
+    <text class="math rust" x="-11" y="8">χ</text>
+    <text class="blue" y="65">MPS path</text>
     <text class="muted small" y="89">Keep up to χ terms at the cut</text>
   </g>
-  {% set left,top,w,h = (50,274,174,148) if compact else (384,66,330,151) %}
+  {% set left,top,w,h = (49,264,151,154) if compact else (374,66,319,151) %}
   {% if compact %}
   <path class="line rule" d="M10 198H310"/>
   {% else %}
@@ -29,11 +29,11 @@
   <text class="heading" x="{{ 160 if compact else 560 }}" y="{{ top-43 }}" text-anchor="middle">Energy difference per site (t)</text>
   <text class="muted small" x="{{ 160 if compact else 560 }}" y="{{ top-19 }}" text-anchor="middle">Compared with χ = 96</text>
   <g transform="translate({{ left }} {{ top }})">
-    {% for label in ['10⁻¹','10⁻²','10⁻³','10⁻⁴','10⁻⁵','10⁻⁶'] %}
-    <path class="rule" d="M0 {{ h*loop.index0/5 }}h{{ w }}" stroke="currentColor"/>
-    <text class="muted small" x="-10" y="{{ h*loop.index0/5+5 }}" text-anchor="end">{{ label }}</text>
+    {% for label,offset in [('10⁻¹',0),('10⁻³',2),('10⁻⁶',5)] %}
+    <path class="rule" d="M0 {{ h*offset/5 }}h{{ w }}" stroke="currentColor"/>
+    <text class="muted small" x="-10" y="{{ h*offset/5+5 }}" text-anchor="end">{{ label }}</text>
     {% endfor %}
-    {% for bond, _ in series.values()|first %}
+    {% for bond in [16,32,48,64] %}
     <text class="muted small" text-anchor="middle" x="{{ w*(bond-16)/48 }}" y="{{ h+24 }}">{{ bond }}</text>
     {% endfor %}
     {% macro px(bond) %}{{ (w*(bond-16)/48)|round(2) }}{% endmacro %}
@@ -45,7 +45,7 @@
       {% for bond,delta in values %}
       <circle cx="{{ px(bond) }}" cy="{{ py(delta) }}" r="4.3" fill="{{ fill }}" stroke="currentColor" stroke-width="2.1"/>
       {% endfor %}
-      <text x="{{ w+12 }}" y="{{ py(values[-1][1])|float+5 }}">λ = {{ coupling }}</text>
+      <text x="{{ w+12 }}" y="{{ py(values[-1][1])|float+5 }}">{{ 'Spin order' if loop.first else 'Charge order' }}</text>
     </g>
     {% endfor %}
     <text class="muted" x="{{ w/2 }}" text-anchor="middle" y="{{ h+51 }}">Bond dimension χ</text>
