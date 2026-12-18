@@ -46,6 +46,7 @@ import pandas as pd
 from gaussianx import lattice, plotting
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
+from gaussianx.models.kondo_parity.seeds import _self_consistent_bcs_gap
 from gaussianx.observable import spectra
 from gaussianx.vqs import FermionGaussian
 
@@ -2116,7 +2117,7 @@ def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
     rows_gap = []
     h_1d_g = lattice.open_chain_hopping(N_1d, t=1.0)
     for U in np.linspace(1.0, 4.0, 13):
-        prof = np.asarray(kp._self_consistent_bcs_gap(h_1d_g + 0.5 * U * jnp.eye(N_1d), float(U)))
+        prof = np.asarray(_self_consistent_bcs_gap(h_1d_g + 0.5 * U * jnp.eye(N_1d), float(U)))
         rows_gap.append({"geom": "1D", "U": float(U), "Delta": float(prof[N_1d // 2])})
     for U in np.linspace(0.8, 6.2, 16):
         d2 = kp.d4_sc_bulk_gap(d4, float(U))[d4.grid_oid]
