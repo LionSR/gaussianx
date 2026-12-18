@@ -37,6 +37,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "rabi",
         "In trapped ions, a quantized vibration can take the place of the cavity’s light mode.",
     ),
+    "polariton": (
+        "dicke",
+        "Many spins sharing one mode show the opposite side of strong coupling, where the cavity fills with photons.",
+    ),
     "cylinder": (
         "hybrid",
         "On a two-leg ladder, we can keep the coupling fixed and vary how much entanglement the electronic state can carry.",
@@ -69,9 +73,17 @@ RELATED: dict[str, tuple[str, str]] = {
         "screening",
         "Correlations between the impurity and successive sites reveal where the compensating spin lies.",
     ),
+    "structured-bath": (
+        "open",
+        "A featureless bath gives the exponential law that the structured lattice breaks, and the emitted photons can then be counted one by one.",
+    ),
     "cavity-kondo": (
         "dicke",
         "A cavity can reshape a screening cloud, and a collection of spins can in turn change the light inside.",
+    ),
+    "ferroelectric": (
+        "dicke",
+        "With many spins in place of a lattice vibration, the light itself can acquire a static field.",
     ),
     "screening": (
         "cavity-kondo",
@@ -116,6 +128,10 @@ RELATED: dict[str, tuple[str, str]] = {
     "geometry": (
         "tdvp",
         "The position of the two-mode system lets us check the Lagrangian trajectory against exact evolution.",
+    ),
+    "instability": (
+        "squeezing",
+        "Each unstable mode on its own is a squeezed oscillator, whose fluctuations stretch along one direction.",
     ),
     "phase-space": (
         "josephson",
