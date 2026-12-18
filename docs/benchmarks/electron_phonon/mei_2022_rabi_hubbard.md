@@ -1,14 +1,28 @@
-# Trapped-Ion Long-Range Rabi–Hubbard Model (arXiv:2110.03227)
+# Trapped ions in the Rabi–Hubbard model { #trapped-ion-long-range-rabihubbard-model-arxiv211003227 }
 
 <!-- illustration: rabi -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** Q.-X. Mei, B.-W. Li, Y.-K. Wu, M.-L. Cai, Y. Wang, L. Yao, Z.-C. Zhou, and L.-M. Duan, *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022), [arXiv:2110.03227](https://arxiv.org/abs/2110.03227).
+For two and four ions, GaussianX checks spin dynamics against exact evolution with a phonon cutoff. Longer chains use a matrix product state for the spins and [Gaussian phonon clouds](../../user_guide/ngsmps.ipynb).
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Shorter chains</span> Figure S5 reaches 24 ions here and 30 in the paper. Figure S7 compares theory with experimental measurements.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Mei et al. (2022) · Method and code</summary>
+
+**Paper:** Q.-X. Mei, B.-W. Li, Y.-K. Wu, M.-L. Cai, Y. Wang, L. Yao, Z.-C. Zhou, and L.-M. Duan, *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022), [arXiv:2110.03227](https://arxiv.org/abs/2110.03227).
+
+Each spin can excite a vibration that travels along the chain. In the Rabi–Hubbard Hamiltonian, $\Omega_{ij}$ describes the phonons and $g$ couples each spin to the motion of its ion.
+
+$$
+\begin{aligned}
+H_{\mathrm{RH}} ={}& \sum_{i=1}^N \frac{\omega_0}{2}\sigma_i^z
++ \sum_{i,j=1}^N \Omega_{ij}\, a_i^\dagger a_j\\
+&+ \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).
+\end{aligned}
+$$
+
+The moving frame lets each spin displace a Gaussian phonon cloud without imposing a maximum phonon number on that displacement.
 
 **gaussianx modules:** `gaussianx.models.rabi_hubbard`, `gaussianx.tn.spin_boson` (optional `[tn]`), `gaussianx.tn.quimb_backend`, `gaussianx.tn.tdvp`, `gaussianx.fock`, `gaussianx.gaussian.bosons` · **Benchmark scripts:** [reproduce_2110_03227.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/reproduce_2110_03227.py)
 
@@ -18,7 +32,7 @@
 
 </div>
 
-??? info "Figure and table guide · arXiv:2110.03227"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -35,18 +49,6 @@
     | SM Fig. S8 | Local phonon cutoff convergence ($n_{\mathrm{cut}} = 6, 8, 10$) for $N = 4$ edge and central spins over $t \in [0, 500]\,\mu\mathrm{s}$ | Compared |
     | SM Fig. S9 | Collective phonon mode occupations $\langle b_k^\dagger b_k(t)\rangle$ for $N = 4$ at $g/2\pi = 6\,\mathrm{kHz}$ | Compared |
     | SM Fig. S10 | Holstein–Primakoff approximation vs. exact Schrödinger dynamics for $N = 4$ ($g/2\pi = 1, 6\,\mathrm{kHz}$) | Compared |
-
-Each ion carries a spin. When it flips, it can also excite a vibration that travels along the chain. In the Rabi–Hubbard Hamiltonian, $\Omega_{ij}$ describes the phonons and $g$ couples each spin to the motion of its ion.
-
-$$
-\begin{aligned}
-H_{\mathrm{RH}} ={}& \sum_{i=1}^N \frac{\omega_0}{2}\sigma_i^z
-+ \sum_{i,j=1}^N \Omega_{ij}\, a_i^\dagger a_j\\
-&+ \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).
-\end{aligned}
-$$
-
-A matrix product state describes the spins. Each spin displaces a Gaussian phonon cloud. As in the [electron–phonon example](../../user_guide/ngsmps.ipynb), this moving frame can describe large displacements without imposing a maximum phonon number.
 
 ??? note "Reading the caption of Fig. S10 and the formula in Sec. VI.B"
     - **SM Fig. S10 caption misprint:** Captions (a) and (b) refer to `"Fig. 2(d) and 2(e) of the main text"` (which plot $N = 10$ equilibrium QPT correlations) instead of `"Fig. 3(d) and 3(e)"` ($N = 4$ real-time spin dynamics).

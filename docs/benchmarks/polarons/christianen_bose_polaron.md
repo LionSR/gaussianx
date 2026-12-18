@@ -1,24 +1,28 @@
-# Continuum Bose Polarons and Efimov Physics (arXiv:2108.03175, 2306.09075)
+# Bose polarons and Efimov physics { #continuum-bose-polarons-and-efimov-physics-arxiv210803175-230609075 }
 
 <!-- illustration: bose-polaron -->
 
+A mobile impurity recoils when it exchanges momentum with the gas. In the impurity’s rest frame, `gaussianx` treats that recoil as an interaction between excitations of the condensate.
+
 <div class="bench-meta" markdown="1">
+<details markdown="1">
+<summary>Christianen et al. (2022, 2023) · Methods and code</summary>
+
 **Papers:** A. Christianen, J. I. Cirac & R. Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*, Phys. Rev. A **105**, 053302 (2022), [arXiv:2108.03175](https://arxiv.org/abs/2108.03175); *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075).
 
-<details markdown="1">
-<summary>Code and compute details</summary>
-
 **gaussianx modules:** `gaussianx.models.bose_polaron` (`SphericalMomentumGrid`, `SphericalBosePolaron`, `LandauBosePolaron`, `BeyondBogoliubovBosePolaron`), `gaussianx.operator.bose_hubbard` (`BosePolaronRecoil`) · **Benchmark scripts:** [benchmarks/bose_polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_polaron)
+
+The Lee–Low–Pines transformation takes an impurity of mass $M$ into its rest frame in a 3D Bose–Einstein condensate of atoms with mass $m$ and density $n_0$. The recoil term $\frac{1}{2M}(\sum_{\mathbf{k}} \mathbf{k}\,b_{\mathbf{k}}^\dagger b_{\mathbf{k}})^2$ is a quartic interaction across all momenta. It couples neighboring angular-momentum channels $\ell \leftrightarrow \ell \pm 1$.
+
+We compare **7/7 numerical figures and Table I** from `arXiv:2108.03175` and **13/13 numerical figures** from `arXiv:2306.09075`, including Fig. 13 in Appendix C. At zero density we check the exact tangent-space identity $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$.
+
+The analytic variational fields agree with `jax.grad` to $\le 4\times 10^{-15}$ in the Bogoliubov model and $\le 1.14\times 10^{-13}$ in the finite-range model beyond Bogoliubov. They agree with the 3D plane-wave `BosePolaronRecoil` model and exact two-boson diagonalization to $< 10^{-12}$.
 
 **Compute:** Multi-core CPU workstation & CPU node (float64) · spherical-wave momentum grids (`n_grid = 18–64`, $l_{\max} = 3\text{–}6$, plus $l_{\max} \le 10$ Efimov STM thresholds and 800-point Landau scans) with multiprocessing row parallelization for Figs. 1 & 7 · cached data re-renders in under 2 s (`--plot-only`).
 
 </details>
 
 </div>
-
-A mobile impurity of mass $M$ moves through a 3D Bose–Einstein condensate of atoms with mass $m$ and density $n_0$. A Lee–Low–Pines transformation shifts the system into the impurity rest frame. There, the recoil term $\frac{1}{2M}(\sum_{\mathbf{k}} \mathbf{k}\,b_{\mathbf{k}}^\dagger b_{\mathbf{k}})^2$ creates an all-to-all quartic interaction among excitations. This interaction couples adjacent angular-momentum channels $\ell \leftrightarrow \ell \pm 1$.
-
-Coverage includes **7/7 numerical figures + Table I** for `arXiv:2108.03175` and **13/13 numerical figures** (including Appendix C Fig. 13) for `arXiv:2306.09075`. It also checks the exact zero-density tangent-space theorem $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$. Analytic variational fields match automatic differentiation (`jax.grad`) to $\le 4\times 10^{-15}$ (Bogoliubov) and $\le 1.14\times 10^{-13}$ (finite-range beyond-Bogoliubov). They also agree with the 3D plane-wave `BosePolaronRecoil` model and exact two-boson diagonalization to $< 10^{-12}$.
 
 ## Reproduction Coverage Summary
 

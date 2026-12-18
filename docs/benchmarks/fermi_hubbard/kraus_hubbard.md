@@ -1,24 +1,26 @@
-# 2D Fermi–Hubbard: Gaussian, Quartet ($\mathrm{FSBS}_4$), and Dissipative TDVP (arXiv:1005.5284, 1305.4577 & 1206.3102)
+# Pairing, magnetism and loss in the Fermi–Hubbard model { #2d-fermihubbard-gaussian-quartet-mathrmfsbs_4-and-dissipative-tdvp-arxiv10055284-13054577-12063102 }
 
 <!-- illustration: hubbard -->
 
-<div class="bench-meta" markdown="1">
-**Papers:** C. V. Kraus and J. I. Cirac, *Generalized Hartree–Fock theory for interacting fermions in lattices: numerical methods*, New J. Phys. **12**, 113004 (2010), [arXiv:1005.5284](https://arxiv.org/abs/1005.5284); C. V. Kraus, M. Lewenstein, and J. I. Cirac, *Ground states of fermionic lattice Hamiltonians with permutation symmetry*, Phys. Rev. A **88**, 022335 (2013), [arXiv:1305.4577](https://arxiv.org/abs/1305.4577); C. V. Kraus and T. J. Osborne, *Time-dependent variational principle for dissipative dynamics*, Phys. Rev. A **86**, 062115 (2012), [arXiv:1206.3102](https://arxiv.org/abs/1206.3102).
+GaussianX compares single Gaussian states with states built from entangled groups of four fermionic modes. A separate four-site calculation checks spin-flip dynamics against exact evolution.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Smaller lattice</span> The spin correlations in Fig. 10 of the 2010 study use a 10 × 10 lattice. The paper uses 24 × 24.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Kraus and collaborators · Methods and code</summary>
+
+**Papers:** C. V. Kraus and J. I. Cirac, *Generalized Hartree–Fock theory for interacting fermions in lattices: numerical methods*, New J. Phys. **12**, 113004 (2010), [arXiv:1005.5284](https://arxiv.org/abs/1005.5284); C. V. Kraus, M. Lewenstein, and J. I. Cirac, *Ground states of fermionic lattice Hamiltonians with permutation symmetry*, Phys. Rev. A **88**, 022335 (2013), [arXiv:1305.4577](https://arxiv.org/abs/1305.4577); C. V. Kraus and T. J. Osborne, *Time-dependent variational principle for dissipative dynamics*, Phys. Rev. A **86**, 062115 (2012), [arXiv:1206.3102](https://arxiv.org/abs/1206.3102).
+
+The three spin-$1/2$ Fermi–Hubbard studies cover 25 numerical figures and two tables. `1005.5284` uses generalized Hartree–Fock theory (gHFT) for homogeneous, thermal, trapped and ramped $10\times 10$ systems. `1305.4577` uses deterministic quartet states (`QuartetGaussian`, $\mathrm{FSBS}_4$) on the doped repulsive $10\times 10$ lattice. `1206.3102` tests mixed-state Lindblad TDVP under spin-flip dissipation on a 1D $L = 4$ chain.
 
 **gaussianx modules:** `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.QuartetGaussian`, `gaussianx.gaussian.lindblad`, `gaussianx.observable.pairing`, `gaussianx.minimizers.fermion_gibbs_fixed_point`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [reproduce_1005_5284.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1005_5284.py), [reproduce_1305_4577.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1305_4577.py), [reproduce_1206_3102.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/reproduce_1206_3102.py)
 
-**Compute:** Single CPU workstation (float64) · full published lattice sizes throughout: $10 \times 10$ PBC/OBC (plus $8 \times 8$, $12 \times 12$, and $21 \times 21$ grids) for `1005.5284` gHFT, $10 \times 10$ PBC + $2 \times 2$ Fock ED for `1305.4577` $\mathrm{FSBS}_4$, and $L = 4$ ($2^8$-dim Lindblad, $t \in [0, 400]$) for `1206.3102` · cached arrays re-render in ~10 s (`--plot-only`).
+**Compute:** Single CPU workstation (float64) · $10 \times 10$ PBC/OBC (plus $8 \times 8$, $12 \times 12$, and $21 \times 21$ grids) for `1005.5284` gHFT, $10 \times 10$ PBC + $2 \times 2$ Fock ED for `1305.4577` $\mathrm{FSBS}_4$, and $L = 4$ ($2^8$-dim Lindblad, $t \in [0, 400]$) for `1206.3102` · cached arrays re-render in ~10 s (`--plot-only`).
 
 </details>
 
 </div>
-
-This benchmark compares all 25 numerical figures and both numerical tables from three Kraus–Cirac–Osborne studies of the spin-$1/2$ Fermi–Hubbard model. Paper 1 (`1005.5284`) solves homogeneous, thermal, trapped, and ramped $10\times 10$ lattices within generalized Hartree–Fock theory (gHFT). Paper 2 (`1305.4577`) applies deterministic quartet states (`QuartetGaussian` / $\mathrm{FSBS}_4$) to the doped repulsive $10\times 10$ lattice. Paper 3 (`1206.3102`) tests mixed-state Lindblad TDVP under spin-flip dissipation on the 1D $L = 4$ chain.
 
 ---
 
@@ -26,7 +28,7 @@ This benchmark compares all 25 numerical figures and both numerical tables from 
 
 **Coverage (`arXiv:1005.5284`):** **25** total items · **23 / 23** numerical figures (Figs. 2–24) + **1 / 1** numerical table (Table I) compared · **1** schematic figure excluded (Fig. 1: algorithm diagrams).
 
-??? info "Figure and table guide · arXiv:1005.5284"
+??? guide "Figures and tables · Kraus & Cirac (2010)"
 
     | Item | Description | Status |
     |---|---|---|
@@ -830,7 +832,7 @@ In mean-field BCS theory, the gap scales as $\Delta(T) \propto (T_c - T)^{1/2}$.
 
 **Coverage (`arXiv:1305.4577`):** **4** total items · **1 / 1** numerical figure (Fig. 2) + **1 / 1** numerical table (Table I) compared · **2** schematic figures excluded (Fig. 1: operator diagram $\bar{A}_{\vec{\mu}}^{(k)}$; Fig. 3: mean-energy derivation sketch for $H_d$).
 
-??? info "Figure and table guide · arXiv:1305.4577"
+??? guide "Figures and tables · Kraus, Lewenstein & Cirac (2013)"
 
     | Item | Description | Status |
     |---|---|---|
@@ -897,7 +899,7 @@ Control checks also pass. The exact $H_4$ limit (Eq. 12) matches to `0.00e+00` (
 
 **Coverage (`arXiv:1206.3102`):** **2** total items · **1 / 1** numerical figure (Fig. 2) compared · **0** numerical tables · **1** schematic figure excluded (Fig. 1: mixed-state TDVP projection cone).
 
-??? info "Figure and table guide · arXiv:1206.3102"
+??? guide "Figures and tables · Kraus & Osborne (2012)"
 
     | Item | Description | Status |
     |---|---|---|

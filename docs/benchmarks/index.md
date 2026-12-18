@@ -35,7 +35,7 @@ Choose a system to compare gaussianx with the paper, or browse the [figure galle
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
-- [:physics-chiral: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
+- [:physics-chiral: **Chiral GfPEPS** <span class="scope">Reduced grids</span>](gaussian_tn/kraus_wahl_gfpeps.md)
 
 </div>
 
@@ -147,4 +147,4 @@ The 43 papers include two theory papers. Figure numbers link to the calculations
 |---|---|---|
 | [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
 | [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
-| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> Up to 60 vs 100 sites per side and 40 vs 225 disorder samples. Full size for the phase diagram, edge spectra and area-law entropy |
+| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Reduced grids</span> Smaller bulk, edge and entropy grids. Up to 60 vs 100 sites per side and 40 vs 225 disorder samples. Two panels of Fig. 12. |

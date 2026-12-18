@@ -74,14 +74,14 @@
     </g>
     {% endfor %}
     {% endif %}
-    {% for val in chart.yticks %}
+    {% for val in yticks %}
     {% set pos = (chart_h-chart.ypos(val,chart_h))|round(2) %}
     <g transform="translate(0 {{ pos }})">
       <path d="M0 0H{{ chart_w }}" class="{{ 'muted' if val==0 else 'rule' }}" stroke="currentColor" stroke-width="{{ 1.65 if val==0 else 1.25 }}" opacity="{{ 0.75 if val==0 else 0.77 }}"/>
       <text class="muted tick" x="-14" y="7" text-anchor="end">{{ log_tick(val) if chart.log_y else fmt(val) }}</text>
     </g>
     {% endfor %}
-    {% for val in chart.xticks %}
+    {% for val in xticks %}
     {% set pos = (chart_w*(val-chart.xticks[0])/(chart.xticks[-1]-chart.xticks[0]))|round(2) %}
     <g transform="translate({{ pos }} {{ chart_h }})">
       <path d="M0 0v7" stroke="currentColor" class="muted" stroke-width="1.5"/>

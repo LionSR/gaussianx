@@ -1,14 +1,18 @@
-# 1D and 2D Attractive and Repulsive Fermi–Hubbard FGS (arXiv:2308.06700)
+# Hubbard fermions on chains and square lattices { #1d-and-2d-attractive-and-repulsive-fermihubbard-fgs-arxiv230806700 }
 
 <!-- illustration: binding -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
+Check a single fermionic Gaussian state by comparing its energy and double occupancy with exact chain results and published Monte Carlo data for the square lattice.
 
+<div class="bench-meta" markdown="1">
 In Figs. 4–6 the Monte Carlo and experimental reference points come from published data.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Shi, He, Liu & Zhang (2023) · Method and code</summary>
+
+**Paper:** Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
+
+The six figures of Shi, He, Liu and Zhang (`arXiv:2308.06700`) test pure fermionic Gaussian states (FGS) for the attractive spin-$1/2$ Fermi–Hubbard model on periodic chains ($L = 20, 40, 60$) and square lattices ($L = 4, 6, 8, 10$). A partial particle–hole transformation maps the spin-imbalanced attractive model ($\rho_\downarrow = 1 - \rho_\uparrow$) onto the spin-balanced repulsive model.
 
 **gaussianx modules:** `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.fermion_cayley_bb_jit`, `gaussianx.solvers.bisect`, and optional `gaussianx.tn.QuimbMPSBackend` (benchmark verification only) · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
 
@@ -18,9 +22,7 @@ In Figs. 4–6 the Monte Carlo and experimental reference points come from publi
 
 </div>
 
-This benchmark reproduces all six numerical figures of Shi, He, Liu, and Zhang (`arXiv:2308.06700`). The study applies pure fermionic Gaussian states (FGS) to the attractive spin-$1/2$ Fermi–Hubbard model on 1D periodic chains ($L = 20, 40, 60$) and 2D periodic square lattices ($L = 4, 6, 8, 10$), then maps the spin-imbalanced attractive model ($\rho_\downarrow = 1 - \rho_\uparrow$) onto the spin-balanced repulsive Hubbard model via partial particle–hole duality.
-
-??? info "Figure & Table Coverage Ledger — arXiv:2308.06700 (New J. Phys. 25, 093049, 2023)"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|

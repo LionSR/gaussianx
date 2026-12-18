@@ -1,24 +1,28 @@
-# Parity-Decoupled Kondo Impurity Benchmarks (arXiv:1801.05825, 1802.03861)
+# Kondo screening and transport { #parity-decoupled-kondo-impurity-benchmarks-arxiv180105825-180203861 }
 
 <!-- illustration: kondo -->
 
-<div class="bench-meta" markdown="1">
-**Papers:** Y. Ashida, T. Shi, M. C. Bañuls, J. I. Cirac & E. Demler, *Solving quantum impurity problems in and out of equilibrium with variational approach*, Phys. Rev. Lett. **121**, 026805 (2018), [arXiv:1801.05825](https://arxiv.org/abs/1801.05825); *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems*, Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861). (Pure Anderson impurity benchmarks from T. Shi, J. I. Cirac & E. Demler, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) are documented on the [Anderson–Holstein page](shi_2019_anderson_holstein.md).)
+Each impurity spin flip switches the number of spin-up electrons in the leads between even and odd. This symmetry lets `gaussianx` solve for the electrons alone.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Smaller chains</span> The first study uses chains of length 63–200 in place of 400. The transport runs use shorter leads. The MPS reference curves come from the paper.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Ashida et al. (2018) · Methods and code</summary>
+
+**Papers:** Y. Ashida, T. Shi, M. C. Bañuls, J. I. Cirac & E. Demler, *Solving quantum impurity problems in and out of equilibrium with variational approach*, Phys. Rev. Lett. **121**, 026805 (2018), [arXiv:1801.05825](https://arxiv.org/abs/1801.05825); *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems*, Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861). (Pure Anderson impurity benchmarks from T. Shi, J. I. Cirac & E. Demler, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) are documented on the [Anderson–Holstein page](shi_2019_anderson_holstein.md).)
 
 **gaussianx modules:** `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [reproduce_1801_05825.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1801_05825.py), [reproduce_1802_03861.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1802_03861.py)
+
+`SpinParityDecoupling(mode="spin_up")` applies a unitary transformation that couples the spin-$1/2$ impurity to the spin-up fermion parity of one or two noninteracting metallic leads. In each sector, we approximate the transformed state with a fermionic Gaussian.
+
+The division-free Pfaffian and adjugate calculation stays exact even where $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. We minimize the energy in imaginary time along Bogoliubov Cayley geodesics and compare every numerical figure from both papers.
 
 **Compute:** CPU node (float64) & 3× GPUs (float64) · full $L = 200$ QPT/cloud/Bethe sweep in 2,290.5 s and $L = 151$ real-time quenches in 1,996.5 s on a CPU node (reduced local runs: ~183 s and ~253 s on a single CPU workstation) · full $L_{\mathrm{lead}} = 100$ ($N = 200$) two-lead transport suite in ~1.5 h wall time on 3× GPUs.
 
 </details>
 
 </div>
-
-A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the fermion-number parity of one or two non-interacting metallic leads. This map decouples the impurity spin and reduces the strongly correlated Hamiltonian to a parity-dressed fermionic Gaussian problem. The module `SpinParityDecoupling(mode="spin_up")` in gaussianx uses a division-free Pfaffian and adjugate routine. This routine stays exact across singular surfaces where the parity expectation value $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. The solver finds ground states by imaginary-time minimization along Bogoliubov Cayley geodesics. Every numerical figure from both papers is compared below.
 
 ## Coverage Ledger
 

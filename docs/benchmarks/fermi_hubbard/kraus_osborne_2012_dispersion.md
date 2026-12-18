@@ -1,12 +1,20 @@
-# Fermi–Hubbard Dispersion Relations & Generalized RPA (arXiv:1205.5113)
+# Collective modes in the Fermi–Hubbard model { #fermihubbard-dispersion-relations-generalized-rpa-arxiv12055113 }
 
 <!-- illustration: dispersion -->
 
+GaussianX finds excitation energies from small oscillations around the ground state. Coupling the momentum blocks restores gapless sound and spin waves that independent blocks miss.
+
 <div class="bench-meta" markdown="1">
+<details markdown="1">
+<summary>Kraus & Osborne (2012) · Method and code</summary>
+
 **Paper:** C. V. Kraus & T. J. Osborne, *Generalized Hartree–Fock theory for the dispersion relations of interacting fermionic lattice systems*, Phys. Rev. B **88**, 195126 (2013), [arXiv:1205.5113](https://arxiv.org/abs/1205.5113) (tracking issue [#123](https://github.com/LionSR/gaussianx/issues/123); verified `1205.5113v1` errata audit [#124](https://github.com/LionSR/gaussianx/issues/124)).
 
-<details markdown="1">
-<summary>Code and compute details</summary>
+Linearizing the fermionic Gaussian time-dependent variational principle (TDVP, or Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around the stationary state $\Gamma_0$ gives the generalized random-phase approximation (RPA) for collective modes and two-quasiparticle excitations.
+
+On translation-invariant 2D spin-$1/2$ Hubbard lattices, the full linearized TDVP separates by total momentum transfer $\mathbf{Q}$. The $\mathcal{O}(N)$ low-rank Woodbury solver (`gaussianx.observable.fermion_rpa`) matches dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices and runs on $31 \times 31$ and $32 \times 32$ grids.
+
+The comparison uses the paper’s per-$\mathbf{k}$ truncation to independent $(\mathbf{k}, -\mathbf{k})$ blocks (`1205.5113` Tables I–IV and Figs. 1–3) and full momentum-coupled RPA for the Anderson–Bogoliubov sound and Néel antiferromagnetic magnon Goldstone modes.
 
 **gaussianx modules:** `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
 
@@ -16,7 +24,7 @@
 
 </div>
 
-??? info "Figure and table guide · arXiv:1205.5113"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -30,8 +38,6 @@
     - **Uncoupled per-$\mathbf{k}$ truncation omits the Goldstone mode:** Restricting $\hat{\Gamma}_1 = \bigoplus_{\mathbf{k}} \Gamma_1(\mathbf{k})$ drops cross-momentum RPA scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ and misses the exact gapless Anderson–Bogoliubov sound mode $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}|$ recovered in Fig. 4.
     - **Repulsive Table III fillings & Fig. 3 dispersions:** Exact self-consistent gHFT at $u = 4, \mu = (0, -3, -4)$ gives $n = (0.285, 0.617, 0.709)$, not Table III's $(0.18, 0.70, 0.81)$. Table III matches the non-self-consistent bare Majorana $T$-sea $\varepsilon(\mathbf{k}) + \mu + u/2 < 0$ ($n = 0.184, 0.696, 0.804$) substituted into $h^{(6)}$, while Table IV's four flat near-zero modes $\omega_{7\text{–}10}$ require a small residual spin imbalance $m_z \approx 0.016\text{–}0.022$.
     - **Table I $p(-2, 2)$ & text/axis errata:** Eq. (4) prints $-\mu\sum n$ while Tables I & III use $+\mu\sum n$; Fig. 2 omits y-axis numbers while changing $y_{\max}$ from $3.5$ to $2.5$; neither $p_{\mathrm{onsite}}$ ($0.0115$) nor $p_{\mathrm{full}}$ ($0.0581$) matches Table I's $p(-2, 2) = 0.045$; Table II prints `(-4, 4)` for `(-4, 3)` and Table IV's caption prints "attractive" instead of "repulsive".
-
-Linearizing the fermionic Gaussian time-dependent variational principle (Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around a stationary ground state $\Gamma_0$ yields the generalized random-phase approximation (RPA) for low-lying collective and two-quasiparticle excitations. On translation-invariant 2D spin-$1/2$ Hubbard lattices, the exact linearized TDVP decomposes by total momentum transfer $\mathbf{Q}$ into an $\mathcal{O}(N)$ low-rank Woodbury problem (`gaussianx.observable.fermion_rpa`), matching dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices while scaling effortlessly to $31 \times 31$ and $32 \times 32$. Below we compare both the paper's per-$\mathbf{k}$ $(\mathbf{k}, -\mathbf{k})$ block truncation (`1205.5113` Tables I–IV & Figs. 1–3) and the full momentum-coupled generalized RPA that restores the gapless Anderson–Bogoliubov sound and Néel AFM magnon Goldstone modes.
 
 ## Figure 1 — Fermionic Gaussian TDVP Equivalence & $\mathcal{O}(N)$ Generalized RPA Validation
 

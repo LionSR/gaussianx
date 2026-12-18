@@ -13,9 +13,9 @@
 <figure class="doc-figure physics-example">
   {{ picture(single) }}
   <figcaption>
-    <span class="physics-result">{{ single.motivation }}</span>
-    <a href="{{ url('illustrations/') }}#{{ single.key }}">Figure gallery</a>
-    · <a href="{{ url('assets/physics/'~single.key~'.csv') }}" download>Plot data (CSV)</a>
+    <p class="physics-result">{{ single.motivation }}
+      <a href="#{{ single.result.anchor }}">{{ single.result.label }}<span aria-hidden="true"> ↘</span></a>
+    </p>
   </figcaption>
 </figure>
 {% else %}
@@ -41,12 +41,11 @@
     {{ picture(plate) }}
     <figcaption>
       <span class="physics-result">{{ plate.motivation }}</span>
-      <a href="{{ url(pages[plate.key]) }}">{{ "Benchmark" if name == "Physical systems" else "Method" if name == "Methods" else "Example" }}</a>
+      <a href="{{ url(pages[plate.key]) }}">{{ plate.result.label if plate.result else "Method" }}</a>
       {% if plate.paper %}
       · <a href="https://arxiv.org/abs/{{ plate.paper }}">Paper</a>
       {% endif %}
       · <a href="{{ url('notation/') }}">Notation</a>
-      · <a href="{{ url('assets/physics/'~plate.key~'.csv') }}" download>Data (CSV)</a>
       <details>
         <summary>{{ "Source and notes" if plate.source else "Calculation" }}<span aria-hidden="true">⌄</span></summary>
         <p>{{ plate.note }}
@@ -69,7 +68,7 @@
     <button type="button">PNG</button>
     <span role="status"></span>
   </div>
-  <p class="physics-bundle"><a href="{{ url('assets/physics/gaussianx-figures.zip') }}" download>All figures, data and captions (ZIP)</a></p>
+  <p class="physics-bundle"><a href="{{ url('assets/physics/gaussianx-figures.zip') }}" download>All figures and captions (ZIP)</a></p>
   <div class="physics-index" hidden>
     {% for name, items in groups.items() %}
     <h2>{{ name }}</h2>

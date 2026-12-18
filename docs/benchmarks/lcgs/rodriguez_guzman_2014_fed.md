@@ -1,24 +1,30 @@
-# Multireference Symmetry-Projected Hubbard FED (arXiv:1408.2567)
+# Restoring symmetry in the Hubbard model { #multireference-symmetry-projected-hubbard-fed-arxiv14082567 }
 
 <!-- illustration: symmetry -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
+GaussianX combines symmetry-related copies of each Slater determinant to restore total spin zero and the lattice symmetries of the Hubbard model.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Reduced basis</span> The lattice sizes match. The local calculation uses 1–6 collinear determinants, compared with 10–160 determinants in the paper.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Rodríguez-Guzmán et al. (2014) · Method and code</summary>
+
+**Paper:** R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 
 **gaussianx modules:** `gaussianx.models.hubbard_fed` (`optimize_hubbard_fed`, `fed_projected_observables`), `gaussianx.vqs.gaussian_sum` (`SlaterKet`, `GaussianSum`), `gaussianx.gaussian.pfaffian` (division-free $O(NN_e^2)$ SVD cofactors), `gaussianx.group` ($\mathrm{SU}(2)$ Wigner-$D$ Gauss–Legendre quadrature & $T_{\mathbf{r}} \times D_4$ space-group projectors) · **Benchmark script:** [reproduce_1408_2567.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_fermion/reproduce_1408_2567.py)
 
 **Compute:** Single CPU workstation (float64, 4 CPU threads) · local UHF-FED (1D $\beta$-quadrature) on $4 \times 4$ ($n \le 6$), $6 \times 6$ ($n = 4$), $8 \times 8$ ($n = 3$), and $16 \times 4$ ($N = 64, n = 3$) · companion GPU full-symmetry ($|G| = 256$) $4 \times 4$ VAP ($M \le 16$) in 1,122.5 s (18.7 min) · pass `--cluster` for $n = 10\text{–}40$ and GHF-FED.
 
+`gaussianx.models.hubbard_fed` covers all eight numerical figures (Figs. 2–9) and Tables I–II of [arXiv:1408.2567](https://arxiv.org/abs/1408.2567). Each few-determinant (FED) state uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature for spin projection ($S=0$). Space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times4$ cylinders.
+
+Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ biorthogonal or division-free SVD cofactors. `fed_projected_observables` evaluates exact translation-averaged observables for all pairs in $O(N^2)$ time.
+
 </details>
 
 </div>
 
-??? info "Figure and table guide · arXiv:1408.2567"
+??? guide "Figures and tables"
 
     | Item | Description | Status |
     |---|---|---|
@@ -34,7 +40,7 @@
     | Fig. 8 | Projected $n(\mathbf{q})$, $S(\mathbf{q})$, $D(\mathbf{q})$ on $16\times 4$ ($N_e = 56, U = 2, 4, 8, 12t$) | <span class="scope">Partial · reduced basis</span> |
     | Fig. 9 | Projected extended-$s$ $M_{2s}(\mathbf{q})$ and $d_{x^2-y^2}$ $M_{2d}(\mathbf{q})$ pair correlations (v.c. vs. non v.c., $U = 12t$) | <span class="scope">Partial · reduced basis</span> |
 
-This page compares all 8 physics figures (Figs. 2–9) and both numerical tables (Tables I–II) of Rodríguez-Guzmán, Jiménez-Hoyos, and Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)) with `gaussianx.models.hubbard_fed`. Each Few-Determinant (FED) state is projected onto spin singlet ($S = 0$) and the full lattice space group. Spin projection uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature; space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times 4$ cylinders. Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ bi-orthogonal or division-free SVD cofactors. The function `fed_projected_observables` computes exact translation-averaged all-pairs observables in $O(N^2)$ time.
+
 
 !!! info "Compute Scale"
     - **Item:** arXiv:1408.2567 Tables I–II and Figs. 2–9. The published calculations ran on ORNL Titan (up to 65,536 cores) using $n = 10\text{–}160$ symmetry-projected GHF/UHF determinants and full 3-angle $(\alpha, \beta, \gamma)$ $\mathrm{SU}(2)$ quadrature.

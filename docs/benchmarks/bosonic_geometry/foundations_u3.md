@@ -1,22 +1,24 @@
-# Kähler Foundations, Metaplectic Lifts, U3 Filter, and Two-Impurity Kondo (arXiv:2010.15518 & 2409.11628)
+# Gaussian geometry, phases and two-impurity Kondo physics { #kahler-foundations-metaplectic-lifts-u3-filter-and-two-impurity-kondo-arxiv201015518-240911628 }
 
 <!-- illustration: phase-space -->
 
-<div class="bench-meta" markdown="1">
-**Papers:** L. Hackl and E. Bianchi, *Bosonic and fermionic Gaussian states from Kähler structures*, SciPost Phys. Core **4**, 025 (2021), [arXiv:2010.15518](https://arxiv.org/abs/2010.15518); T. Guaita, L. Hackl, and T. Quella, *Representation theory of Gaussian unitary transformations for bosonic and fermionic systems*, [arXiv:2409.11628](https://arxiv.org/abs/2409.11628); T. Shi, E. Demler, and J. I. Cirac, *Variational study of fermionic and bosonic systems with non-Gaussian states* ($U_3$ parity-filter family), Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
+In panel (b) of the diagnostics, follow the overlap with the initial state through two rotations. The markers give the exact Fock-space result.
 
+<div class="bench-meta" markdown="1">
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Gaussian geometry and Kondo papers · Methods and code</summary>
+
+**Papers:** L. Hackl and E. Bianchi, *Bosonic and fermionic Gaussian states from Kähler structures*, SciPost Phys. Core **4**, 025 (2021), [arXiv:2010.15518](https://arxiv.org/abs/2010.15518); T. Guaita, L. Hackl, and T. Quella, *Representation theory of Gaussian unitary transformations for bosonic and fermionic systems*, [arXiv:2409.11628](https://arxiv.org/abs/2409.11628); T. Shi, E. Demler, and J. I. Cirac, *Variational study of fermionic and bosonic systems with non-Gaussian states* ($U_3$ parity-filter family), Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
 **gaussianx modules:** `gaussianx.gaussian.metaplectic`, `gaussianx.transformations.ParityFilter`, `gaussianx.transformations.TwoSpinParityDecoupling`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [benchmarks/foundations](https://github.com/LionSR/gaussianx/tree/main/benchmarks/foundations)
 
 **Compute:** Single CPU workstation (float64) · ~60 s for `arXiv:2409.11628` Figs. 4, 6, 8 (2.8 s for the $181 \times 181$ bosonic grid) · ~96 s for Fig. 1 foundations + $L = 20$ two-impurity Kondo · full $L = 60$ ($R = 1\text{–}16$) joint sweep on a CPU node (float64).
 
+`gaussianx.gaussian.metaplectic` covers all three numerical figures in [arXiv:2409.11628](https://arxiv.org/abs/2409.11628) (Figs. 4, 6 and 8). Exact Fock diagonalization checks the Kähler bipartition identities in [arXiv:2010.15518](https://arxiv.org/abs/2010.15518) and the parity filter $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ in [arXiv:1707.05902](https://arxiv.org/abs/1707.05902). The two-impurity Kondo extension uses normal and superconducting chains of length $L=60$.
+
 </details>
 
 </div>
-
-This benchmark compares all three numerical figures of Guaita, Hackl, and Quella ([arXiv:2409.11628](https://arxiv.org/abs/2409.11628), Figs. 4, 6, and 8) using `gaussianx.gaussian.metaplectic`. It also verifies the analytical Kähler bipartition theory of Hackl and Bianchi ([arXiv:2010.15518](https://arxiv.org/abs/2010.15518)) against exact Fock diagonalization. On the same testbench, it verifies the $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ parity-filter superposition family of Shi, Demler, and Cirac ([arXiv:1707.05902](https://arxiv.org/abs/1707.05902)). Finally, it presents a cross-paper two-impurity Kondo benchmark on $L = 60$ normal and superconducting 1D chains.
 
 ## Coverage Ledger
 

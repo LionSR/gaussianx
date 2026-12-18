@@ -1,19 +1,19 @@
 {% extends "figure.svg.j2" %}
-{% set height = 514 if compact else 270 %}
+{% set height = 425 if compact else 231 %}
 {% block title %}Why does the energy fluctuate in the Hubbard dimer?{% endblock %}
-{% block description %}Two electrons of opposite spin occupy the bonding orbital. When their positions are measured, each of the four configurations is equally likely. The interaction costs U if the electrons share a site and zero otherwise. The hopping energy is sharp, so the total energy variance is U²/4. It reaches 0.5625 t² at U = 1.5 t.{% endblock %}
+{% block description %}Two electrons of opposite spin occupy the bonding orbital. The four arrangements are equally likely. The interaction costs U if the electrons share a site and zero otherwise. The hopping energy is sharp, so the energy variance grows as U²/4.{% endblock %}
 {% block drawing %}
   <style>svg:root { max-width: 100%; height: auto }</style>
   {% macro spin(x,sign) -%}
     <path d="M0 10V-10m-5 6 5-6 5 6" transform="translate({{ x }} 0) scale(1 {{ sign }})" class="line" style="stroke-width:2.5"/>
   {%- endmacro %}
   <g transform="translate({{ '160 27' if compact else '195 32' }})" text-anchor="middle">
-    <text class="heading">Two electrons, one orbital</text>
+    <text class="heading">Four equally likely outcomes</text>
     {% for together in (false,true) %}
     <g class="{{ 'rust' if together else 'blue' }}" transform="translate({{ (79 if compact else 91)*(1 if together else -1) }} 0)">
-      <text y="{{ 32 if compact else 39 }}">{{ 'Together' if together else 'Apart' }} · 50%</text>
+      <text y="{{ 32 if compact else 35 }}">{{ 'Together' if together else 'Apart' }}</text>
       {% for direction in (1,-1) %}
-      <g transform="translate(0 {{ (66 if compact else 78)+loop.index0*(52 if compact else 60) }})">
+      <g transform="translate(0 {{ (66 if compact else 70)+loop.index0*(52 if compact else 56) }})">
         <path class="line rule" d="M-34 0H34"/>
         {% for x in (-34,34) %}
         <circle cx="{{ x }}" r="20" stroke="currentColor" stroke-width="1.7" fill="var(--paper)"/>
@@ -25,32 +25,23 @@
         {% endif %}
       </g>
       {% endfor %}
-      <text class="small" y="{{ 164 if compact else 193 }}">Interaction cost {{ 'U' if together else '0' }}</text>
+      <text class="small" y="{{ 164 if compact else 174 }}">Interaction cost {{ 'U' if together else '0' }}</text>
     </g>
     {% endfor %}
   </g>
   {% if compact %}
   <path class="line rule" d="M10 214H310"/>
   {% else %}
-  <path class="line rule" d="M390 25V245"/>
+  <path class="line rule" d="M390 19V212"/>
   {% endif %}
-  {% set left,top,w,h = (44,291,254,152) if compact else (466,70,335,140) %}
+  {% set left,top,w,h = (31,273,258,104) if compact else (454,61,320,115) %}
   <g transform="translate({{ left }} {{ top }})" text-anchor="middle">
-    <text class="heading" x="{{ w/2-9 }}" y="-38">Energy variance (t²)</text>
-    {% for v in [0,0.5,1] %}
-    <path d="M0 {{ h*(1-v) }}h{{ w }}" class="rule" stroke="currentColor"/>
-    <text class="small muted" text-anchor="end" x="-10" y="{{ h*(1-v)+5 }}">{{ v }}</text>
-    {% endfor %}
-    {% for u in [0,0.5,1,1.5,2] %}
-    <text class="{{ 'rust' if u==1.5 else 'muted' }} small" x="{{ w*u/2 }}" y="{{ h+24 }}">{{ u }}</text>
-    {% endfor %}
-    {# On [0,2] the exact curve (U/t)^2/4 is a quadratic Bézier. #}
-    <path class="line blue" d="M0 {{ h }}Q{{ w/2 }} {{ h }} {{ w }} 0" style="stroke-width:2.8"/>
-    <text class="math blue" x="{{ w*0.32 }}" y="{{ h*0.2 }}">Var(H) = U²/4</text>
-    {% set x,y = 0.75*w,0.4375*h %}
-    <path class="line rust" d="M{{ x }} {{ h }}V{{ y }}" stroke-dasharray="3 5"/>
-    <circle class="rust" cx="{{ x }}" cy="{{ y }}" r="5.4" fill="currentColor"/>
-    <text class="rust" text-anchor="end" x="{{ x-12 }}" y="{{ y-6 }}">0.5625</text>
-    <text class="muted" x="{{ w/2-9 }}" y="{{ h+50 }}">Repulsion U/t</text>
+    <text class="heading" x="{{ w/2 }}" y="-29">Energy variance</text>
+    <path d="M0 0v{{ h }}h{{ w+8 }}m-6 -4 6 4-6 4" class="line muted"/>
+    <text class="muted small" x="-13" y="{{ h+6 }}">0</text>
+    {# An exact quadratic Bézier. The horizontal scale is arbitrary. #}
+    <path class="line blue" d="M0 {{ h }}Q{{ w/2 }} {{ h }} {{ w }} 0" style="stroke-width:3"/>
+    <text class="math blue" x="{{ w*0.36 }}" y="{{ h*0.34 }}">Var(H) = U²/4</text>
+    <text class="muted" x="{{ w/2 }}" y="{{ h+30 }}">Repulsion U</text>
   </g>
 {% endblock %}

@@ -1,14 +1,14 @@
-# Bosonic Kondo and Rydberg Central Spin Model (arXiv:1905.08523, 1905.09615)
+# Rydberg spins and bosonic Kondo impurities { #bosonic-kondo-and-rydberg-central-spin-model-arxiv190508523-190509615 }
 
 <!-- illustration: rydberg -->
 
 <div class="bench-meta" markdown="1">
-**Papers:** Y. Ashida, T. Shi, R. Schmidt, H. R. Sadeghpour, J. I. Cirac & E. Demler, *Quantum Rydberg Central Spin Model*, Phys. Rev. Lett. **123**, 183001 (2019), [arXiv:1905.08523](https://arxiv.org/abs/1905.08523); *Efficient variational approach to dynamics of a spatially extended bosonic Kondo model*, Phys. Rev. A **100**, 043618 (2019), [arXiv:1905.09615](https://arxiv.org/abs/1905.09615).
-
 <span class="scope">Mixed resolution</span> Three spectra use 32 bath modes and 1,200 grid points. The higher-resolution calculation uses 80 modes and 1,600 points.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Ashida et al. (2019) · Methods and code</summary>
+
+**Papers:** Y. Ashida, T. Shi, R. Schmidt, H. R. Sadeghpour, J. I. Cirac & E. Demler, *Quantum Rydberg Central Spin Model*, Phys. Rev. Lett. **123**, 183001 (2019), [arXiv:1905.08523](https://arxiv.org/abs/1905.08523); *Efficient variational approach to dynamics of a spatially extended bosonic Kondo model*, Phys. Rev. A **100**, 043618 (2019), [arXiv:1905.09615](https://arxiv.org/abs/1905.09615).
 
 **gaussianx modules:** `gaussianx.models.boson_kondo` (`BosonicKondoHamiltonian`, `build_rydberg_bath`, `static_central_spin_mc`), `gaussianx.transformations.parity` (`BosonParityDecoupling`), `gaussianx.vqs.gaussian` (`BosonKet`) · **Benchmark scripts:** [benchmarks/boson_kondo](https://github.com/LionSR/gaussianx/tree/main/benchmarks/boson_kondo)
 

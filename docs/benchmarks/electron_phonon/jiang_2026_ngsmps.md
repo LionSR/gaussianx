@@ -1,14 +1,20 @@
-# Scalable Hubbard–Holstein Non-Gaussian MPS (arXiv:2607.08176)
+# Hubbard–Holstein chains, ladders and cylinders { #scalable-hubbardholstein-non-gaussian-mps-arxiv260708176 }
 
 <!-- illustration: cylinder -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** S. Jiang and T. Shi, *Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States*, [arXiv:2607.08176](https://arxiv.org/abs/2607.08176) (2026).
+Each iteration starts by averaging over the phonons to solve for the electrons. The electron correlations then guide the next update of the phonon cloud.
 
-<span class="scope">Smaller systems</span> The gallery uses exact electrons on up to 12 sites. The paper reaches 120-site chains and 48 × 4 cylinders with matrix product states.
+<div class="bench-meta" markdown="1">
+<span class="scope">Smaller systems</span> GaussianX solves the electrons exactly on up to 12 sites. The paper reaches 120-site chains and 48 × 4 cylinders with matrix product states.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Jiang & Shi (2026) · Method and code</summary>
+
+**Paper:** S. Jiang and T. Shi, *Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States*, [arXiv:2607.08176](https://arxiv.org/abs/2607.08176) (2026).
+
+The solvers work in real space (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) or, for translation-invariant systems, in momentum space (`solve_ngsed_ground`). The [gallery script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `ExactMatterBackend` ($D \to \infty$ for the electrons) on small chains, cylinders, ladders and tori. The [matrix product state driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) uses `quimb` DMRG2/TDVP through `gaussianx.tn`.
+
+The gallery option `--cluster` selects `gaussianx.tn.QuimbMPSBackend` for the published $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
 
 **gaussianx modules:** `gaussianx.models.ngsed` (`solve_ngsmps_realspace_ground`, `solve_ngsed_ground`), `gaussianx.vqs.ExactMatterBackend`, `gaussianx.tn.QuimbMPSBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.vqs.BosonGaussian` · **Benchmark scripts:** [reproduce_2607_08176_gallery.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) (11 figures & 2 tables) and [reproduce_2607_08176.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) (`quimb` DMRG2/TDVP driver) · **Companion NGSED benchmark:** [Wang et al. (2020/2021) — arXiv:1910.01792 & 2101.03495](wang_2020_ngsed.md)
 
@@ -18,7 +24,7 @@
 
 </div>
 
-??? info "Figure and table guide · arXiv:2607.08176"
+??? guide "Figures and tables"
 
     | Item | Description | Status |
     |---|---|---|
@@ -35,8 +41,6 @@
     | Fig. 9 (App. B.2) | NGS-MPS vs. NGS-ED torus benchmark ($\omega = 5t, \lambda = 2, 4$ half-filled and $\omega = t, \lambda = 4$ doped) | <span class="scope">Partial · 8-site torus</span> |
     | Fig. 10 (App. C) | Supplemental 4-leg cylinder pair correlations ($\lambda = 4, u = 8$) and open-ladder CDW density profile ($\lambda = 0.4, u = 0$) | <span class="scope">Partial · 5 × 2 cylinder and ladder</span> |
     | Fig. 11 (App. D) | Geometric frustration on 3-leg cylinder ($u = 10, \omega = 5t$): 3-leg vs. 4-leg phase diagram, $S_\sigma(\mathbf{Q})$, and correlations at $\lambda = 4$ | <span class="scope">Partial · 3 × 3 and 4 × 3 cylinders</span> |
-
-The comparison uses the real-space NGS solver (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) and the translation-invariant momentum-space solver (`solve_ngsed_ground`). Locally, [`benchmarks/ngsmps/reproduce_2607_08176_gallery.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `ExactMatterBackend` (exact $D \to \infty$ electrons) on small chains, cylinders, ladders, and tori, while [`benchmarks/ngsmps/reproduce_2607_08176.py`](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) runs the thin `quimb` DMRG2/TDVP bridge (`gaussianx.tn`). Passing `--cluster` to the gallery script runs `gaussianx.tn.QuimbMPSBackend` at the published sizes: $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
 
 !!! info "Compute Scale"
     - **Item:** arXiv:2607.08176 Figs. 1–11 and Tables I–II. The paper ran $L = 16, 80, 120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and a $4 \times 4$ torus. It used `FiniteMPS.jl`/`TensorKit.jl` with $\mathrm{SU}(2) \otimes \mathrm{U}(1)$ block-sparse DMRG up to $D \sim 2 \times 10^4$.

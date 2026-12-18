@@ -1,12 +1,14 @@
-# Linear Combinations and Mixtures of Gaussian States (LCGS)
+# Gaussian superpositions and mixtures { #linear-combinations-and-mixtures-of-gaussian-states-lcgs }
 
 <!-- illustration: superposition -->
 
-<div class="bench-meta" markdown="1">
-**Papers:** E. Cruz, J. I. Cirac, and D. S. Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)); S. Boutin and B. Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)); J. E. Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)).
+Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
 
+<div class="bench-meta" markdown="1">
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Papers, methods and code</summary>
+
+**Papers:** E. Cruz, J. I. Cirac, and D. S. Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)); S. Boutin and B. Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)); J. E. Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)).
 
 **gaussianx modules:** `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
 
 ---
 

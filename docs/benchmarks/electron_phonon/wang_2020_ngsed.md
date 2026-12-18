@@ -1,24 +1,30 @@
-# 2D Hubbard–Holstein NGSED and TD-NGSED Pump Dynamics (arXiv:1910.01792 & 2101.03495)
+# Hubbard–Holstein order and pump dynamics { #2d-hubbardholstein-ngsed-and-td-ngsed-pump-dynamics-arxiv191001792-210103495 }
 
 <!-- illustration: charge-order -->
 
-<div class="bench-meta" markdown="1">
-**Papers:** Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
+GaussianX solves the electrons exactly on a small cluster and lets the phonons follow the charge. For longer systems, compare the [matrix product state approach](jiang_2026_ngsmps.md).
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Smaller clusters</span> The electronic solver uses 8 or 10 sites, compared with 16 in the papers. Some mean-field and Gaussian checks use all 16.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Wang et al. (2020, 2021) · Methods and code</summary>
+
+**Papers:** Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
 
 **gaussianx modules:** `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.vqs.ExactKet`, `gaussianx.vqs.MatterBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
 
 **Compute:** Single CPU workstation (float64) & 1× NVIDIA V100 GPU (float64) · local `tilted_8` ($D_e \le 4{,}900$) suites: ~120 s / 161.8 s / 58.4 s (`fig1–fig3`) and ~11 min for the full `2101.03495` gallery · closed-shell 10-site PBC ($D_e = 63{,}504$) on 1× V100 GPU · pass `--cluster` / `--lattice square_4x4` for $4 \times 4$ HPC runs.
 
+The papers used multi-node Arnoldi runs on $4 \times 4$ clusters. The electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. Our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry and $4{,}900$ states at half filling or $3{,}136$ when doped. Selected cuts use a closed-shell ten-site cluster with $63{,}504$ states.
+
+The $4 \times 4$ checks cover finite-temperature free energy (Fig. 11), adiabatic mean field (Fig. 12) and the pure Holstein limit (Fig. 15). Both scripts accept `--cluster` or `--lattice square_4x4` for the full lattice.
+
 </details>
 
 </div>
 
-??? info "Figure and table guide · arXiv:1910.01792"
+??? guide "Figure guide · Wang et al. (2020)"
 
     | Item | Description | Status |
     |---|---|---|
@@ -40,7 +46,7 @@
     | Fig. 16 (App. E1) | FFLO momentum and real-space $s$-wave Cooper-pair correlations | <span class="scope">Partial · 8 vs 16 sites</span> |
     | Fig. 17 (App. E2) | $d$-wave and extended-$s$-wave pairing correlations ($\lambda = 1 \dots 4$) | <span class="scope">Partial · 8 vs 16 sites</span> |
 
-??? info "Figure and table guide · arXiv:2101.03495"
+??? guide "Figure guide · Wang et al. (2021)"
 
     | Item | Description | Status |
     |---|---|---|
@@ -52,8 +58,6 @@
     | Fig. 6 (App. C) | Non-nesting momentum dynamics $N(\mathbf{q}, t)$ and $S(\mathbf{q}, t)$ for Set 1 ($u=6.6$) and Set 2 ($u=7$) | <span class="scope">Partial · 8 vs 16 sites</span> |
     | Fig. 7 (App. C) | Charge correlation length $\xi_{\mathrm{CDW}}(t)/\xi_0$ dynamics for $u = 6.6$ and $u = 7$ | <span class="scope">Partial · 8 vs 16 sites</span> |
     | Fig. 8 (App. D) | Post-pump Fourier spectra of $N(\pi,\pi)$ and $S(\pi,\pi)$ vs. $A_0$ and $\omega$ | <span class="scope">Partial · 8 vs 16 sites</span> |
-
-The original papers used multi-node Arnoldi runs on $4 \times 4$ clusters ($D_e = 1.66 \times 10^8$ half-filled; $1.31 \times 10^8$ at $12.5\%$ doping). Local CPU runs solve exact NGSED and Kählerized TD-NGSED on the $C_4$-symmetric 8-site tilted periodic cluster ($D_e = 4{,}900$ half-filled; $3{,}136$ doped). Some cuts also use the closed-shell 10-site tilted cluster ($D_e = 63{,}504$). Exact $4 \times 4$ runs still cover adiabatic MFT (Fig. 12), finite-$T$ FEFVM (Fig. 11), and pure NGS+GS Holstein tests (Fig. 15). Both scripts accept `--cluster` or `--lattice square_4x4` for full $4 \times 4$ HPC runs. For the matrix product state extension (NGSMPS), see the [Jiang & Shi (2026) NGSMPS benchmark](jiang_2026_ngsmps.md).
 
 ## arXiv:1910.01792 Fig. 2 — NGSED Iteration Convergence
 

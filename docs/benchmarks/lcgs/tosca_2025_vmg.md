@@ -1,24 +1,30 @@
-# Variational Multi-Gaussian Phase-Space Bosonic Dynamics (arXiv:2507.14076)
+# Light in driven, lossy cavities { #variational-multi-gaussian-phase-space-bosonic-dynamics-arxiv250714076 }
 
 <!-- illustration: cavity -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
+For a driven, lossy cavity, GaussianX evolves a sum of Gaussians in phase space. Fig. 3(c) shows how the photon parity error falls as the sum grows.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Smaller lattices</span> The 2D calculations use sides of 2–4 sites. The paper uses 5–12. Figure 4 also uses a smaller basis.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Tosca et al. (2025) · Method and code</summary>
+
+**Paper:** J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 
 **gaussianx modules:** `gaussianx.gaussian.wigner` (`WignerPhaseSpace`, `WignerGaussianPair`, `wigner_expectation_n`, `wigner_expectation_parity`, `wigner_two_mode_coherence`, `wigner_eval_1mode`, `wigner_lindblad_rhs`), `gaussianx.vqs.wigner_sum` (`WignerGaussianSum`), `gaussianx.models.wigner_vmg` (`KerrLatticeSpec`, `evolve_wigner_vmg`, `exact_kerr_1mode_ed`, `fock_wigner_1mode`) · **Benchmark script:** [reproduce_2507_14076.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_boson/reproduce_2507_14076.py)
 
 **Compute:** Single CPU workstation (float64, 4 CPU threads) · local Wigner VMG AD-TDVP across 1-mode Kerr cats, 3-mode nonlocal ring ($N_G = 12$ + 286-dim Fock ED), and 2D Bose–Hubbard $L = 2, 3, 4$ ($M \le 16, N_G = 8$) · pass `--cluster` on GPU for $L = 5\text{–}12$ ($M \le 144, N_G = 16$) and $N_G = 128$.
 
+The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum` and `gaussianx.models.wigner_vmg`.
+
+The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
+
 </details>
 
 </div>
 
-??? info "Figure and table guide · arXiv:2507.14076"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -31,7 +37,7 @@
     | Fig. 7 | Relaxation dynamics of mean boson number $n(t)$ from displaced initial state $W_{\mathrm{init},1}$ showing critical slowing down across $G/G_c$ | <span class="scope">Partial · 3 × 3 vs 12 × 12</span> |
     | Fig. 8 | Critical parity relaxation $\ln\lvert \langle\hat{\Pi}(t)\rangle - \langle\hat{\Pi}\rangle_{\mathrm{ss}}\rvert$, asymptotic decay rate (Liouvillian gap) $\lambda(G, L)$, and dynamical scaling $\lambda L^z$ ($z = 2.0235$) | <span class="scope">Partial · L = 2–4 vs 5–12</span> |
 
-This page compares all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs. It needs neither Fock truncation nor Monte Carlo sampling. It supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`), integrated with trace-retracted RK4.
+
 
 !!! danger "Published Erratum"
     - **Items:** arXiv:2507.14076 Fig. 3 horizontal axis; Appendix B phase-space Lindbladian equations ($\mathcal{L}_\eta W$, $\mathcal{L}_\kappa W$ Eq. (B13), and Eq. (B2) sum limit); Appendix D $W_{\mathrm{init},1}$ displacement amplitude vs. Fig. 7.

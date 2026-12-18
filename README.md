@@ -83,7 +83,7 @@ The energy is **−1.25**. Nonzero variance (**0.5625**) rules out an eigenstate
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/user_guide/dimer_variance.compact.svg">
-  <img src="docs/assets/user_guide/dimer_variance.svg" alt="Two electrons share a site half the time. The interaction costs U together and zero apart. The variance is U²/4, reaching 0.5625 in squared hopping units at U/t = 1.5.">
+  <img src="docs/assets/user_guide/dimer_variance.svg" alt="Two electrons are equally likely to share a site or sit apart. The interaction costs U or zero, giving energy variance U²/4.">
 </picture>
 
 The hopping energy is fixed. The electrons share a site half the time, so the interaction costs zero or `U` with equal probability. Its variance is `U²/4`. [See what a single determinant misses](examples/hubbard.py).
@@ -125,11 +125,11 @@ with jax.enable_x64():
     print("Maximum energy drift", abs(energies - energies[0]).max())
 ```
 
-[Plot the oscillations and energy drift](docs/user_guide/quickstart.ipynb). Before the quench, check the **initial state**. [Superposing four determinants](docs/user_guide/lcgs.ipynb#slater-branches) cuts the variance more than fourfold for a 1.4% drop in energy.
+[Plot the oscillations and energy drift](docs/user_guide/quickstart.ipynb). Before the quench, [superposing Slater determinants](docs/user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while the mean barely changes.
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/user_guide/slater_convergence.compact.svg">
-  <img src="docs/assets/user_guide/slater_convergence.svg" alt="Four fermions on an eight-site ring. Going from one to four determinants changes energy per site from −0.4107 to −0.4164 in hopping units. The variance per site falls from 0.0339 to 0.0080 in squared hopping units.">
+  <img src="docs/assets/user_guide/slater_convergence.svg" alt="Four fermions on a ring. As more Slater determinants are superposed, the mean energy barely moves and the spread of measured energies narrows.">
 </picture>
 
 </details>

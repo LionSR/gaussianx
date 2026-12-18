@@ -1,24 +1,28 @@
-# Vibrating Anderson–Holstein Molecular Junction (arXiv:1904.00932)
+# Transport through a vibrating molecule { #vibrating-andersonholstein-molecular-junction-arxiv190400932 }
 
 <!-- illustration: junction -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** T. Shi, J. I. Cirac & E. Demler, *Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson–Holstein model*, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932).
+A brief voltage pulse changes the charge on the molecule. In Fig. 10, follow the current and see how the molecule keeps vibrating after the pulse ends.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Shorter leads</span> Figures 7–11 use 48 or 60 sites per lead. Figure 12 uses the published length of 100.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Shi, Cirac & Demler (2019) · Method and code</summary>
+
+**Paper:** T. Shi, J. I. Cirac & E. Demler, *Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson–Holstein model*, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932).
 
 **gaussianx modules:** `gaussianx.models.anderson_holstein` (`AndersonHolsteinState`, `AndersonHolsteinHamiltonian`), `gaussianx.models.kondo_parity` (`AndersonParityHamiltonian`), `gaussianx.transformations.parity` (`AndersonParity`) · **Benchmark scripts:** [benchmarks/parity_impurity/reproduce_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1904_00932.py), [benchmarks/parity_impurity/bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py)
+
+The highest occupied molecular orbital (HOMO) has Coulomb repulsion $U$ and hybridization $\Gamma = V^2$ with two metallic tight-binding leads. The Holstein interaction $g(2 - n_d)(b^\dagger + b)$ couples the orbital to a vibration of frequency $\omega_b$.
+
+We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for all numerical figures in [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E). The comparisons cover Kondo screening, polaronic charge switching, phonon sidebands, the unitary conductance limit $2e^2/h$ and coherent vibrations after a single-cycle terahertz (THz) pulse.
 
 **Compute:** Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 101$ equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
 
 </details>
 
 </div>
-
-A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tight-binding metallic leads with hybridization $\Gamma = V^2$. It also couples to a vibrational mode of frequency $\omega_b$ through the Holstein interaction $g(2 - n_d)(b^\dagger + b)$. This junction displays Kondo screening, polaronic charge-state switching, phonon shake-off sidebands, and unitary linear conductance $2e^2/h$. Under single-cycle terahertz (THz) bias pulses, it also sustains long-lived coherent molecular vibrations. Using `AndersonParity` and the moving-polaron manifold `AndersonHolsteinState`, gaussianx compares every numerical figure of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E) below.
 
 ## Coverage Summary
 

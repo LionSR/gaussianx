@@ -1,24 +1,28 @@
-# Kondo Impurity in an Attractive Fermi–Hubbard Superconductor (arXiv:2501.05562)
+# A Kondo impurity between superconductors { #kondo-impurity-in-an-attractive-fermihubbard-superconductor-arxiv250105562 }
 
 <!-- illustration: josephson -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562). (Normal-metal two-lead Kondo transport benchmarks from Y. Ashida et al., [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10 are documented on the [Kondo Impurity page](ashida_2018_kondo.md).)
+Superconducting pairing competes with screening of the impurity spin. The transition occurs where the energies of the screened singlet and unscreened doublet cross.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Mixed sizes</span> Some panels use the published 41 × 41 lattice. Others use smaller baths or shorter leads. Separate large runs are listed under compute details.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Wei, Shi et al. (2025) · Method and code</summary>
+
+**Paper:** Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562). (Normal-metal two-lead Kondo transport benchmarks from Y. Ashida et al., [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10 are documented on the [Kondo Impurity page](ashida_2018_kondo.md).)
 
 **gaussianx modules:** `gaussianx.transformations.parity` (`SpinParityDecoupling(mode="global_sc")`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark script:** [reproduce_2501_05562.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_2501_05562.py)
+
+A spin-$1/2$ impurity couples to an attractive Fermi–Hubbard bath ($U > 0$). The competition between $s$-wave pairing ($\Delta$) and Kondo screening ($T_K$) drives a first-order Yu–Shiba–Rusinov (YSR) transition. The doublet has even bath parity and the singlet has odd bath parity.
+
+`SpinParityDecoupling(mode="global_sc")` uses the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$ for bath parity $p$. On square lattices, exact block reduction under the $D_4$ point group agrees with unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. For fixed-parity transport between two leads, a BLAS-3 LU Pfaffian routine tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
 
 **Compute:** CPU node (float64), 1× NVIDIA V100 GPU (float64) & 3× GPUs (float64) · 1D $N = 151$ & two-lead $L_{\mathrm{lead}} = 60$ equilibrium in 458.6 s on a CPU node (~86 s local) · full $41 \times 41$ 2D SC-Kondo ($4N = 6{,}724$) in 6,782.3 s (1 h 53 m) on 1× V100 GPU · full $L_{\mathrm{lead}} = 100$ two-lead transport suite in ~1.5 h on 3× GPUs (pass `--cluster` for full $N = 400$ / $41 \times 41$).
 
 </details>
 
 </div>
-
-When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath ($U > 0$), $s$-wave pairing ($\Delta$) competes with Kondo screening ($T_K$). This competition drives a first-order Yu–Shiba–Rusinov (YSR) transition. The ground state switches from an unscreened spin doublet (even bath parity) to a screened spin singlet (odd bath parity). Our solver uses `SpinParityDecoupling(mode="global_sc")` with the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$. On 2D square lattices, exact block reduction under the $D_4$ point group accelerates the calculation. It matches unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. Fixed-parity two-lead transport uses a BLAS-3 LU Pfaffian routine that tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
 
 ## Coverage Ledger
 

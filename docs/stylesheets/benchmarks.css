@@ -134,12 +134,19 @@
 
 .md-typeset .bench-meta details {
   margin: 0.55rem 0 0;
+}
+
+/* Present the paper and the figure guide as adjacent disclosures. */
+.md-typeset .bench-meta:has(+ details.guide) {
+  margin-bottom: 0;
+}
+
+.md-typeset .bench-meta:has(+ details.guide) details {
   border-bottom: 0;
 }
 
-.md-typeset .bench-meta details:not([open]) summary {
-  padding-bottom: 0;
-  margin-bottom: 0;
+.md-typeset .bench-meta + details.guide {
+  margin-top: 0;
 }
 
 .fig-pane-canvas {

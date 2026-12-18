@@ -1,12 +1,24 @@
-# Dicke and Dicke–Ising Models via Non-Gaussian DMRG (arXiv:2607.17934)
+# Light and spin order in Dicke–Ising models { #dicke-and-dickeising-models-via-non-gaussian-dmrg-arxiv260717934 }
 
 <!-- illustration: dicke -->
 
+With no direct interaction between spins, GaussianX treats them as one collective spin. When neighboring spins interact, a matrix product state tracks correlations along the ring.
+
 <div class="bench-meta" markdown="1">
-**Paper:** J. P. Mendonça, Y. Wang, and K. Jachymski, *Variational non-gaussian approach to interacting spin-boson models*, [arXiv:2607.17934](https://arxiv.org/abs/2607.17934) (2026).
+<span class="scope">Partial timing</span> The calculations use the published chain sizes, up to 100 spins. In Fig. 5(c) each timing bar averages 3 runs here and 500 in the paper. The hardware and software also differ.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Mendonça, Wang & Jachymski (2026) · Method and code</summary>
+
+**Paper:** J. P. Mendonça, Y. Wang, and K. Jachymski, *Variational non-gaussian approach to interacting spin-boson models*, [arXiv:2607.17934](https://arxiv.org/abs/2607.17934) (2026).
+
+The spins couple to one light mode. The Ising coupling $J$ acts between neighbors on the ring.
+
+$$
+H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
+$$
+
+with $\omega = \varepsilon = 1$. The pure-JAX module `gaussianx.models.dicke_ising` computes mean-field and perturbative phase boundaries, optimizes the bosonic parameters $(\lambda, \xi)$ with compiled `minimizers.lbfgs`, and solves the symmetric-$S$ Dicke problem up to $N = 100$. Small-$N$ checks use `gaussianx.fock`. The optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 solvers.
 
 **gaussianx modules:** `gaussianx.models.dicke_ising`, `gaussianx.tn.dicke_ising` (optional `[tn]`), `gaussianx.minimizers.lbfgs`, `gaussianx.group.su2`, `gaussianx.fock` · **Benchmark script:** [reproduce_2607_17934.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dicke_ising/reproduce_2607_17934.py)
 
@@ -16,9 +28,7 @@
 
 </div>
 
-<span class="scope">Partial timing</span> The calculations use the published chain sizes, up to 100 spins. In Fig. 5(c) each timing bar averages 3 runs here and 500 in the paper. The hardware and software also differ.
-
-??? info "Figure coverage for arXiv:2607.17934 · 7 numerical comparisons"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -43,12 +53,6 @@
 
 ??? info "Timing protocol and hardware for Fig. 5(c)"
     Every physics figure (Figs. 2, 3, 4, 5a–b, 6, 7, 8) runs at the full published chain lengths $N \in \{10, 20, 30, 40, 60, 80, 100\}$ with verified Fock truncation tails $\le 7.53 \times 10^{-9}$. For the Fig. 5(c) wall-time bars at $N = 100, J = -0.8$, published bars average 500 random realizations on 24-core PLGrid Helios nodes (`ITensors.jl`), while our bars average 3 independent random realizations per $g$ on Apple M1 Ultra (`quimb`, `OMP_NUM_THREADS=2`, `n_max = 350`, `cutoff = 1e-8`, `tol = 1e-8`, `min_sweeps = 5` `"RL"` = 10 half-sweeps).
-
-The Dicke model couples all spins to one light mode. Turning on $J$ adds a direct interaction between neighboring spins on a ring, giving the Dicke–Ising Hamiltonian
-$$
-H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
-$$
-with $\omega = \varepsilon = 1$. The pure-JAX Layer-4 module `gaussianx.models.dicke_ising` handles the analytical mean-field and perturbative phase boundaries, compiled `minimizers.lbfgs` bosonic parameter optimization over $(\lambda, \xi)$, symmetric-$S$ exact Dicke solvers up to $N = 100$, and exact small-$N$ `gaussianx.fock` checks; the optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies the real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 engines.
 
 ---
 
