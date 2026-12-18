@@ -25,7 +25,7 @@ import pandas as pd
 
 from gaussianx import plotting
 from gaussianx.models import holstein
-from gaussianx.observable.fermion_rpa import thermal_gap
+from gaussianx.observable.mean_field import thermal_gap
 from gaussianx.models.ngsed import (
     PeriodicLattice,
     bond_form_factor,

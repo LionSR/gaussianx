@@ -428,6 +428,28 @@ def test_universal_operator_sum_equivalence_and_drivers():
         np.testing.assert_allclose(pg.expect(H_dp_sum), pg.expect(H_dp), atol=1e-12)
 
 
+def test_lattice_bond_count_conventions_on_short_axes():
+    """Dispersion and hopping spectra agree for either count of a length-two axis; edges and signs match the bonds."""
+    with jax.enable_x64():
+        for shape in ((2,), (2, 4), (3, 2), (2, 2, 3)):
+            lat = ng.lattice.PeriodicLattice.hypercube(shape)
+            for double in (True, False):
+                h = ng.lattice.rectangular_hopping(shape, 0.7, pbc=True, double_bonds=double)
+                eps = ng.lattice.dispersion_cubic(shape, J=0.7, double_bonds=double)
+                np.testing.assert_allclose(jnp.linalg.eigvalsh(h), jnp.sort(eps), atol=1e-12)
+                np.testing.assert_allclose(h, -0.7 * lat.adjacency_matrix(double_bonds=double), atol=1e-15)
+            assert lat.is_bipartite == all(L % 2 == 0 for L in shape)
+            assert len(lat.edges()) == int(jnp.sum(lat.adjacency_matrix(double_bonds=False))) // 2
+        # A length-one axis carries no bond.
+        np.testing.assert_allclose(
+            ng.lattice.dispersion_cubic((1, 6), double_bonds=False), ng.lattice.dispersion_cubic((6,)), atol=1e-15
+        )
+        tilted = ng.lattice.PeriodicLattice.tilted_10()
+        signs, (i, j) = tilted.sublattice_signs(), tilted.edges().T
+        assert tilted.is_bipartite and len(i) == 20 and np.all(signs[i] == -signs[j])
+
+
+
 def test_lattice_and_quadrature_identities():
     """Layer-0 lattice and quadrature primitives satisfy exact spectral and polynomial identities."""
     with jax.enable_x64():

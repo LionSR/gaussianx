@@ -774,7 +774,7 @@ def _minimize_over_ancilla(
     `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
     """
     res = minimize_multistart(problem, M_starts, solver)
-    G_opt = _apply_ancilla_congruence(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
+    G_opt = transform_ancilla(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
     return PurificationResult(
         value=res.objective,
         M_opt=res.value,
