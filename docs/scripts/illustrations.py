@@ -194,6 +194,27 @@ def systems() -> Iterator[Illustration]:
         partial=True,
         note="The impurity and bath particles have equal masses. Energies include the binding-energy offset. The radial grid uses 20 steps per Fermi momentum, versus 40 in the finer check.",
     )
+    source = "fermi_polaron/fig13_high_t_decoherence.csv"
+    yield Illustration(
+        "ramsey",
+        "Heavy impurities",
+        "How fast does an impurity lose coherence?",
+        "At the highest temperature the cold-gas formula gives nearly twice the rate.",
+        "Fixed impurity · Fermi gas",
+        source,
+        Plot(
+            columns(source, "T_over_TF gamma_fda gamma_bosonization", inv_kFa=-1.5),
+            "Temperature / Fermi temperature",
+            "Decay rate / Fermi energy",
+            (0, 0.2, 0.4, 0.6, 0.8),
+            (0, 0.05, 0.1, 0.15, 0.2, 0.25),
+            ("Ramsey", "Low T"),
+            kind="points",
+        ),
+        (("Impurity", 10, 37), ("Fading signal", 109, 50)),
+        "1702.08587",
+        note="The gas scatters differently from the two spin states of a heavy impurity. The fading Ramsey signal measures the loss of coherence. We fit the decay rate and compare it with a low-temperature estimate from bosonization. We use 1/(kF a) = −1.5, kF r* = 0.8 and ℏ = 1.",
+    )
     source = "ngsed/data_1910/fig5_6_8_17_cuts_w5.csv"
     yield Illustration(
         "charge-order",
@@ -343,6 +364,29 @@ def systems() -> Iterator[Illustration]:
         (("Spin up", 16, 39), ("Spin down", 122, 59)),
         "1005.5284",
         note="At half filling the squared difference between the two spin occupations counts singly occupied sites. Negative interaction favors pairs and positive interaction favors single occupancy.",
+    )
+    source = "hubbard_fgs/2308_06700_fig1_two_body.csv"
+    # The table lists negative U in increasing order. Plot the strength |U|.
+    interaction, chain, square = columns(source, "U Eb_1D_L60 Eb_2D_L10")
+    yield Illustration(
+        "binding",
+        "Hubbard pairs",
+        "Where do two fermions bind more tightly?",
+        "Pairs on the chain take more energy to break at the same attraction.",
+        "60 sites · 10 × 10 lattice",
+        source,
+        Plot(
+            np.array([-interaction, chain, square])[:, ::-1],
+            "Attraction / hopping energy",
+            "Binding energy / hopping",
+            (0, 2, 4, 6, 8, 10),
+            (0, 2, 4, 6, 8),
+            ("Chain", "Square"),
+            kind="points",
+        ),
+        (("1D chain", 33, 15), ("2D lattice", 104, 79)),
+        "2308.06700",
+        note="Place two fermions with opposite spins on a periodic chain or a square lattice. The binding energy measures the energy needed to separate them. These Gaussian calculations use a 60-site ring and a 10 × 10 square.",
     )
     source = "kraus_dispersion/fig2_uneg_slices.csv"
     k, energy = columns(source, "kx w1", u=-4, mu=1)
