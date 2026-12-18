@@ -29,8 +29,8 @@ $z < 0$ on the infinite chain $\varepsilon_k = 2J(1 - \cos k)$, $\eta_j = \delta
   $(e_\mu - h)^{-1} \eta$, $\mu = 1, 2$.
 - **Exact references on finite baths**: the hard-core $T$-matrix solutions of Appendix B
   for $N = 2$ (`exact_two_excitation_bound_state`) and $N = 3$
-  (`exact_three_excitation_energy`), and diagonalization of the $N$-excitation sector in
-  `gaussianx.fock` (`exact_fock_bound_state`).
+  (`exact_three_excitation_energy`), and sparse diagonalization of the $N$-excitation
+  sector (`exact_fock_bound_state`).
 
 The functions are pure and follow the input precision: call them inside
 `with jax.enable_x64():`. Binding energies reach $10^{-7} J$ in the weak-coupling
@@ -47,11 +47,10 @@ import jax
 from jax import Array
 import jax.numpy as jnp
 from jax.scipy.linalg import solve_triangular
+import numpy as np
 
-from .. import lattice, minimizers, solvers
-from ..fock import BosonFock, compile_operator
+from .. import fock, lattice, minimizers, solvers
 from ..geometry.krylov import lanczos_ground_state_restarted
-from ..operator.terms import boson_quadratic_word
 
 
 @jax.tree_util.register_dataclass
@@ -324,16 +323,14 @@ def _ansatz(params, model: BosonImpurityModel, bath, N, scale):
     return jnp.where(resolved, (N - 1.0) * h[0, 0] + values[0], ceiling), (v, C, C.T @ X @ C)
 
 
-def _default_starts(scale) -> Array:
-    """Multi-start grid for `_ansatz`: pole energies from `1e-7 scale` to `20 scale`, three mixing angles."""
-    grid = jnp.meshgrid(
-        jnp.asarray([-16.0, -12.0, -8.0, -5.0, -2.0, 1.0]),
-        jnp.asarray([-10.0, -6.0, -3.0, 0.0, 3.0]),
-        jnp.asarray([0.0, 0.7, -0.7]),
-        indexing="ij",
-    )
-    return jnp.stack([a.ravel() for a in grid], axis=-1) + jnp.stack(
-        [jnp.log(scale), jnp.log(scale), 0.0]
+def _screening_grid(scale) -> Array:
+    """Trial parameters for `_ansatz`: pole energies from `1e-8 scale` to `20 scale`, twelve mixing angles."""
+    log_poles = jnp.log(scale) + jnp.arange(-18.0, 4.0)
+    first, second = jnp.triu_indices(log_poles.shape[0], k=1)
+    angles = jnp.linspace(-0.5 * jnp.pi, 0.5 * jnp.pi, 12, endpoint=False)
+    poles = jnp.stack([log_poles[first], log_poles[second]], axis=-1)
+    return jnp.concatenate(
+        [jnp.repeat(poles, angles.shape[0], axis=0), jnp.tile(angles, poles.shape[0])[:, None]], axis=-1
     )
 
 
@@ -342,26 +339,29 @@ def variational_bound_state(
     N,
     *,
     starts: Array | None = None,
+    n_starts: int = 4,
     gtol: float = 1e-13,
     max_steps: int = 300,
 ) -> VariationalBoundState:
     r"""Minimize the ansatz energy over $(e_1, e_2)$ and the mode mixing angle.
 
-    Runs `gaussianx.minimizers.lbfgs` from each row of `starts` (shape `(n, 3)`, rows
-    $(\ln|e_1|, \ln|e_2|, \theta)$; a fixed grid by default) and returns the lowest finite
-    result. Pure, so `jax.vmap` over the leaves of `model` gives a parameter sweep.
+    `gaussianx.minimizers.lbfgs_screened` evaluates the energy on a fixed grid of 2772
+    parameter points and runs L-BFGS from the `n_starts` lowest of them. Passing `starts`
+    (shape `(n, 3)`, rows $(\ln|e_1|, \ln|e_2|, \theta)$) replaces the grid and runs from
+    every row. Pure, so `jax.vmap` over the leaves of `model` gives a parameter sweep.
     """
     bath = _bath(model)
     scale = model.J if bath is None else 0.25 * bath[0][-1]
-    if starts is None:
-        starts = _default_starts(scale)
 
     def energy(params):
         return _ansatz(params, model, bath, N, scale)[0]
 
-    runs = jax.vmap(lambda x0: minimizers.lbfgs(energy, x0, gtol=gtol, max_steps=max_steps))(starts)
-    best = jnp.argmin(jnp.where(jnp.isfinite(runs.value), runs.value, jnp.inf))
-    params = runs.x[best]
+    if starts is None:
+        starts = _screening_grid(scale)
+    else:
+        n_starts = starts.shape[0]
+    run = minimizers.lbfgs_screened(energy, starts, n_starts=n_starts, gtol=gtol, max_steps=max_steps)
+    params = run.x
     value, ((alpha, beta, gamma), C, X) = _ansatz(params, model, bath, N, scale)
 
     root_N = jnp.sqrt(N)
@@ -385,8 +385,8 @@ def variational_bound_state(
         xi_g=jnp.sqrt(jnp.sum(n_g * X) / jnp.trace(n_g)),
         xi_e=jnp.sqrt(jnp.where(N > 1, X[0, 0], 0.0)),
         correlation_eigenvalues=jnp.linalg.eigvalsh(correlation)[::-1],
-        gradient=runs.gradient[best],
-        converged=runs.converged[best],
+        gradient=run.gradient,
+        converged=run.converged,
     )
 
 
@@ -521,48 +521,49 @@ def exact_fock_bound_state(
     max_restarts: int = 40,
     tol: float = 1e-10,
 ) -> ExactBoundState:
-    r"""Exact $N$-excitation ground state on a finite bath by diagonalization in `gaussianx.fock`.
+    r"""Exact $N$-excitation ground state on a finite bath by sparse diagonalization.
 
-    The impurity is mode 0 of a `BosonFock` space with at most $N$ bosons, and the
-    Hamiltonian $\sum_{ab} (\mathcal{H}_0)_{ab} b_a^\dagger b_b$ is restricted to the
-    states with $N$ bosons and at most one on the impurity. Sectors larger than
-    `dense_threshold` use restarted Lanczos started from the sign pattern of the ground
-    state ($-\mathrm{sign}\,\Omega$ on the excited-impurity states), stopped at residual
-    norm `tol`.
+    The impurity is mode 0 of $L + 1$ boson modes, and the Hamiltonian
+    $\sum_{ab} (\mathcal{H}_0)_{ab} b_a^\dagger b_b$ acts on the states of $N$ bosons with
+    at most one on the impurity (`gaussianx.fock.boson_sector_bilinear`). A product with
+    it costs $O(\mathrm{nnz}(\mathcal{H}_0) \binom{L + N - 1}{N - 1})$, about $3N$
+    operations per basis state on a chain. Sectors larger than `dense_threshold` use restarted Lanczos
+    started from the sign pattern of the ground state ($-\mathrm{sign}\,\Omega$ on the
+    excited-impurity states), stopped at residual norm `tol` or after `max_restarts`;
+    check `residual`. The basis tables are built on the host, so `N` and the bath size
+    are static.
     """
     H0 = single_particle_hamiltonian(model)
-    space = BosonFock(H0.shape[0], cutoff=N, total_cutoff=True)
-    occupations = space.occupations
-    sector = jnp.flatnonzero((jnp.sum(occupations, axis=-1) == N) & (occupations[:, 0] <= 1))
-    occupations = occupations[sector]
-    excited = occupations[:, 0]
-    hamiltonian = compile_operator(boson_quadratic_word(H0), space, mode="matvec")
+    tables = fock.boson_raising_tables(H0.shape[0], N)
+    cap = np.full(H0.shape[0], N)
+    cap[0] = 1
+    rows, columns, elements = fock.boson_sector_bilinear(H0, tables, max_occupation=cap)
+    impurity_below = tables.lower_occupations[:, 0]
+    impurity = np.zeros(tables.dimension, dtype=np.int64)
+    impurity[tables.target[0]] = impurity_below + 1
 
-    def embed(v):
-        return jnp.zeros(space.dim, v.dtype).at[sector].set(v)
-
-    def matvec(v):
-        return hamiltonian(embed(v))[sector]
-
-    if sector.shape[0] <= dense_threshold:
-        values, vectors = jnp.linalg.eigh(jax.vmap(matvec)(jnp.eye(sector.shape[0], dtype=H0.dtype)))
-        energy, psi = values[0], vectors[:, 0]
+    if tables.dimension <= dense_threshold:
+        allowed = np.flatnonzero(impurity <= 1)
+        dense = jnp.zeros((tables.dimension,) * 2, elements.dtype).at[rows, columns].add(elements)
+        values, vectors = jnp.linalg.eigh(dense[allowed][:, allowed])
+        energy = values[0]
+        psi = jnp.zeros(tables.dimension, elements.dtype).at[allowed].set(vectors[:, 0])
+        residual = jnp.linalg.norm(dense @ psi - energy * psi)
     else:
-        start = jnp.where(excited > 0, -jnp.sign(model.Omega), 1.0).astype(H0.dtype)
+        matvec = fock.sparse_matvec(rows, columns, elements, tables.dimension)
+        start = np.select([impurity == 0, impurity == 1], [1.0, -np.sign(float(model.Omega))], 0.0)
         energy, psi = lanczos_ground_state_restarted(
-            matvec, start / jnp.linalg.norm(start), m=krylov_dim, max_restarts=max_restarts, tol=tol
+            matvec,
+            jnp.asarray(start / np.linalg.norm(start), elements.dtype),
+            m=krylov_dim,
+            max_restarts=max_restarts,
+            tol=tol,
         )
-    full = embed(psi)
-    lowered = jnp.stack(
-        [jnp.zeros_like(full).at[src].add(val * full[dst]) for src, dst, val in space.raise_tables]
-    )
-    return _exact_bound_state(
-        model,
-        energy,
-        lowered @ lowered.T,
-        (psi**2 * excited) @ occupations[:, 1:],
-        jnp.linalg.norm(matvec(psi) - energy * psi),
-    )
+        residual = jnp.linalg.norm(matvec(psi) - energy * psi)
+
+    lowered = tables.amplitude * psi[tables.target]  # b_m |psi> on the states of N - 1 bosons
+    density_e = jnp.sum(jnp.where(impurity_below == 1, lowered[1:] ** 2, 0.0), axis=1)
+    return _exact_bound_state(model, energy, lowered @ lowered.T, density_e, residual)
 
 
 __all__ = [
