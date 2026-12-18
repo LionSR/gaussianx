@@ -76,12 +76,6 @@ def main() -> None:
             for r in table_rows:
                 writer.writerow({k: r[k] for k in writer.fieldnames})
 
-        # Smooth curve a_-(M/m) for visual guide in Panel (a):
-        ratios_curve = np.geomspace(0.03, 0.90, 35)
-        a_minus_curve = np.array(
-            [bp.efimov_trimer_threshold(float(r), grid_stm, l_max=None)["a_minus_Lambda"] for r in ratios_curve]
-        )
-
         # ------------------------------------------------------------------
         # 2. Figs. 2 & 3: Vacuum fixed-<N> clusters for Li-Cs (M/m = 6/133)
         # ------------------------------------------------------------------

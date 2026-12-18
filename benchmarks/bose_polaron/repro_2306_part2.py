@@ -983,7 +983,6 @@ def compute_fig8() -> dict[str, np.ndarray]:
 
 def render_fig8(data: dict[str, np.ndarray]) -> None:
     """Render strict 1-to-1 3x3 PDF for arXiv:2306.09075 Fig. 8."""
-    inv_a_rows = data["inv_a_rows"]
     mass_grid = data["mass_grid"]
     ab_grid = data["ab_grid"]
     E_gs = data["E_gs"]

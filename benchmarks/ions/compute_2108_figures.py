@@ -60,7 +60,6 @@ def _fast_observables(H, state) -> dict[str, np.ndarray]:
 
 def _make_slater_solver(N: int, N_e: int):
     """Compile ONE JAX value_and_grad kernel reusable across all (xi, F_z) at fixed (N, N_e)."""
-    H_dummy = solve.model(N, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
     chart_dummy = {
         "orbitals": jnp.zeros((N, N_e), dtype=jnp.float64),
         "lam": jnp.zeros((N, N), dtype=jnp.float64),
@@ -339,8 +338,6 @@ def compute_fig2_phase_diagram(N: int = 32, maxiter: int = 120) -> None:
                 # Classify phase from density profile:
                 # PS: contiguous block of 1s (contrast between halves > 0.35 and low stagger inside)
                 half_contrast = abs(float(n[: N // 2].mean() - n[N // 2 :].mean()))
-                max_dens = float(np.max(n))
-                min_dens = float(np.min(n))
                 q = np.asarray(best["obs"]["q"])
                 S = np.asarray(best["obs"]["structure"]) / 4.0
                 S_pi = float(S[np.argmin(np.abs(q - np.pi))])
