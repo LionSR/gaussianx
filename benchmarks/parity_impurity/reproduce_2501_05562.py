@@ -63,7 +63,7 @@ def _save(fig: Figure, name: str) -> None:
 def _d4_non_a1_parity_complex(Gk: jax.Array, th_k: jax.Array) -> jax.Array:
     """Exact principal-branch sqrt(det(B)) for complex non-A1 D4 blocks where pk stays within 1e-3 of +1."""
     Gm = fermions.majorana_covariance(Gk)
-    B, _, _ = fermion_twist._twist_kernel(Gm, th_k)
+    B, _, _ = fermion_twist.twist_matrix(Gm, th_k)
     return jnp.sqrt(jnp.linalg.det(B))
 
 
@@ -331,7 +331,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     rho1 = Gf1[nm1:, nm1:]
                     E_Sx = 0.25 * J_arr * (rho1[m1, 0] + rho1[0, m1])
                     Gm1 = fermions.majorana_covariance(Gf1)
-                    B1, s_vec1, ps1 = fermion_twist._twist_kernel(Gm1, theta_A1)
+                    B1, s_vec1, ps1 = fermion_twist.twist_matrix(Gm1, theta_A1)
                     pf1, G_B1 = pfaffian.pf_and_adjugate_tracked(B1, pf_hint)
                     I_m_iG1 = jnp.eye(2 * nm1, dtype=jnp.complex128) - 1j * Gm1.astype(jnp.complex128)
                     P1 = (I_m_iG1 @ rows_cd0.T) * s_vec1[:, None]
@@ -361,7 +361,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
 
                 def get_pf1(Gf1, pf_hint):
                     Gm1 = fermions.majorana_covariance(Gf1)
-                    B1, _, _ = fermion_twist._twist_kernel(Gm1, theta_A1)
+                    B1, _, _ = fermion_twist.twist_matrix(Gm1, theta_A1)
                     return pfaffian.pf_and_adjugate_tracked(B1, pf_hint)[0]
 
                 def measure(Gs, U_arr, J_arr, pf_hint):
@@ -381,7 +381,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     m_orb = 0.5 * (n_up_orb - n_dn_orb) / w_orb
                     Delta_orb = U_arr * (pair_orb / w_orb)
                     Gm1 = fermions.majorana_covariance(Gs[0])
-                    B1, s_vec1, ps1 = fermion_twist._twist_kernel(Gm1, theta_A1)
+                    B1, s_vec1, ps1 = fermion_twist.twist_matrix(Gm1, theta_A1)
                     pf1, G_B1 = pfaffian.pf_and_adjugate_tracked(B1, pf_hint)
                     I_m_iG1 = jnp.eye(2 * nm1, dtype=jnp.complex128) - 1j * Gm1.astype(jnp.complex128)
                     P1 = (I_m_iG1 @ rows_cd_all.T) * s_vec1[:, None]
@@ -430,7 +430,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
             seed_even, _ = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(L, U, J))
             Gs0 = tuple(G.astype(jnp.complex128) for G in seed_even.blocks)
             Gm1_0 = fermions.majorana_covariance(Gs0[0])
-            B1_0, _, _ = fermion_twist._twist_kernel(Gm1_0, theta_A1)
+            B1_0, _, _ = fermion_twist.twist_matrix(Gm1_0, theta_A1)
             pf0 = pfaffian.pf(B1_0)
             U_arr = jnp.asarray(U, dtype=jnp.float64)
             J_arr = jnp.asarray(J, dtype=jnp.float64)
@@ -631,7 +631,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
 
                 def _contacts(Gf, pf_hint):
                     Gm = fermions.majorana_covariance(Gf)
-                    B, s_vec, ps = fermion_twist._twist_kernel(Gm, th)
+                    B, s_vec, ps = fermion_twist.twist_matrix(Gm, th)
                     if parity_sign > 0:
                         pf_B, G_B = pfaffian.pf_and_adjugate_tracked(B, pf_hint)
                     else:
@@ -694,7 +694,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     if parity_sign <= 0:
                         return pf_hint
                     Gm = fermions.majorana_covariance(Gf)
-                    B, _, _ = fermion_twist._twist_kernel(Gm, th)
+                    B, _, _ = fermion_twist.twist_matrix(Gm, th)
                     return pfaffian.pf_and_adjugate_tracked(B, pf_hint)[0]
 
                 @jax.jit
@@ -717,7 +717,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
 
             step_block, obs_jit, th = jit_cache[jkey]
             Gm0 = fermions.majorana_covariance(Gf0)
-            B0, _, _ = fermion_twist._twist_kernel(Gm0, th)
+            B0, _, _ = fermion_twist.twist_matrix(Gm0, th)
             pf0 = pfaffian.pf(B0)
             U_arr = jnp.asarray(U, dtype=jnp.float64)
             J_arr = jnp.asarray(J, dtype=jnp.float64)
