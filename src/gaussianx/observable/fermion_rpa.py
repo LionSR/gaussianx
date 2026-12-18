@@ -509,6 +509,56 @@ def fermion_majorana_linearized_generator(
     return gen, pairs
 
 
+def _gap_equation(gap: Array, beta: Array, eps_k: Array, coupling: Array) -> Array:
+    """Residual $g\\,\\langle\\tanh(\\beta E_k/2)/E_k\\rangle_k - 1$ with the $E_k \\to 0$ limit $\\beta/2$."""
+    E = jnp.sqrt(eps_k * eps_k + gap * gap)
+    tiny = E < 1.0e-12
+    ratio = jnp.where(tiny, 0.5 * beta, jnp.tanh(0.5 * beta * E) / jnp.where(tiny, 1.0, E))
+    return coupling * jnp.mean(ratio) - 1.0
+
+
+@jax.jit
+def thermal_gap(eps_k: Array, coupling: Array, beta: Array) -> Array:
+    r"""Solve the particle–hole-symmetric mean-field gap equation at inverse temperature `beta`.
+
+    Returns the root $\Delta \ge 0$ of
+
+    $$g\,\frac{1}{N}\sum_k \frac{\tanh(\beta E_k/2)}{E_k} = 1,\qquad E_k = \sqrt{\varepsilon_k^2 + \Delta^2},$$
+
+    by bisection on $[0, g]$ (the left side is at most $g/\Delta$), or zero when the
+    normal state $\Delta = 0$ already has left side at most one. Unlike a damped
+    fixed-point iteration, the bisection does not slow down at the transition. The
+    half-filled attractive Hubbard BCS gap has $g = |u|/2$, the repulsive Néel gap
+    $g = u/2$, and the adiabatic Holstein charge-density-wave gap $g = 2\lambda$.
+    """
+    eps_k = jnp.asarray(eps_k)
+    beta = jnp.asarray(beta, eps_k.dtype)
+    g = jnp.asarray(coupling, eps_k.dtype)
+    zero = jnp.zeros((), eps_k.dtype)
+    gap, _, _ = solvers.bisect(_gap_equation, zero, g, beta, eps_k, g)
+    return jnp.where(_gap_equation(zero, beta, eps_k, g) > 0.0, gap, zero)
+
+
+@jax.jit
+def critical_beta(eps_k: Array, coupling: Array) -> Array:
+    r"""Inverse temperature at which the `thermal_gap` solution $\Delta$ vanishes.
+
+    Solves $g\,\frac{1}{N}\sum_k \tanh(\beta_c|\varepsilon_k|/2)/|\varepsilon_k| = 1$ by bisection
+    above the bound $\beta_c \ge 2/g$. Returns `inf` when the normal state is stable at
+    every temperature, $g\,\frac{1}{N}\sum_k 1/|\varepsilon_k| \le 1$.
+    """
+    eps_k = jnp.asarray(eps_k)
+    g = jnp.asarray(coupling, eps_k.dtype)
+    zero = jnp.zeros((), eps_k.dtype)
+
+    def residual(beta):
+        return _gap_equation(zero, beta, eps_k, g)
+
+    lower, upper, found = solvers.expand_bracket(residual, 2.0 / g, 4.0 / g, direction="right")
+    beta_c, _, _ = solvers.bisect(residual, lower, upper)
+    return jnp.where(found, beta_c, jnp.inf)
+
+
 __all__ = [
     "HubbardAFMState",
     "HubbardBCSState",
@@ -519,8 +569,10 @@ __all__ = [
     "bcs_rpa_susceptibility",
     "bcs_rpa_two_qp_edge",
     "bcs_rpa_woodbury",
+    "critical_beta",
     "fermion_majorana_linearized_generator",
     "fermion_majorana_tdvp_rhs",
     "solve_hubbard_afm",
     "solve_hubbard_bcs",
+    "thermal_gap",
 ]
