@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="currentColor" fill-opacity=".07">
+    <ellipse cx="26" cy="44" rx="21" ry="27"/>
+    <ellipse cx="26" cy="44" rx="13" ry="17"/>
+    <ellipse cx="118" cy="44" rx="21" ry="27"/>
+    <ellipse cx="118" cy="44" rx="13" ry="17"/>
+    <ellipse cx="72" cy="44" rx="20" ry="4"/>
+    <ellipse cx="72" cy="24" rx="12" ry="2.5"/>
+    <ellipse cx="72" cy="64" rx="12" ry="2.5"/>
+    <ellipse class="warm" cx="72" cy="34" rx="17" ry="3" stroke-dasharray="3 3"/>
+    <ellipse class="warm" cx="72" cy="54" rx="17" ry="3" stroke-dasharray="3 3"/>
+  </g>
+</svg>

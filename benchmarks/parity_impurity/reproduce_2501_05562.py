@@ -2696,7 +2696,11 @@ def main() -> None:
     p.add_argument("--plot-only", action="store_true")
     p.add_argument("--figs", nargs="+", type=int, default=list(range(1, 14)))
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--cluster", action="store_true", help="Use full published cluster lattice sizes (41x41, N=400).")
+    p.add_argument(
+        "--cluster",
+        action="store_true",
+        help="Use larger grids for new runs (up to 41x41 or a 401-site chain). Cached points retain their original sizes.",
+    )
     args = p.parse_args()
     figs = set(args.figs)
 

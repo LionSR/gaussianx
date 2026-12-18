@@ -1,0 +1,52 @@
+{% extends "figure.svg.j2" %}
+{% set height = 385 if compact else 223 %}
+{% set samples = slater_data() %}
+{% block title %}What changes when we superpose Slater determinants?{% endblock %}
+{% block description %}Four fermions can hop around a ring and repel their neighbors. With one, two and four Slater determinants, the mean energy barely moves as the spread of measured energies narrows. Each bar spans one standard deviation on either side of the mean.{% endblock %}
+{% block drawing %}
+  <style>svg:root { max-width: 100%; height: auto }</style>
+  <g transform="translate({{ '146 102' if compact else '120 120' }})" text-anchor="middle">
+    <text class="heading" x="14" y="{{ -77 if compact else -90 }}">Fermions on a ring</text>
+    <g transform="scale({{ 0.86 if compact else 1 }})">
+      <path d="M-25 -60H25L60 -25V25L25 60H-25L-60 25V-25Z" class="line blue"/>
+      {% for x,y in [(-25,-60),(25,-60),(60,-25),(60,25),(25,60),(-25,60),(-60,25),(-60,-25)] %}
+      {% set occupied = loop.index in (1,2,4,7) %}
+      <circle cx="{{ x }}" cy="{{ y }}" r="9" stroke="currentColor" stroke-width="2.1" class="{{ 'rust' if occupied else 'blue' }}" fill="{{ 'currentColor' if occupied else 'var(--paper)' }}"/>
+      {% endfor %}
+      <path class="line rust" d="M-13 -60H13m-5 -4 5 4-5 4M-8 -64l-5 4 5 4M69 21Q91 0 70 -19m1 9-1-9 9 2" style="stroke-width:2.4"/>
+    </g>
+    <text class="rust" y="{{ -24 if compact else -31 }}">Repulsion</text>
+    <text class="rust" x="{{ 80 if compact else 91 }}" y="5" text-anchor="start">Hop</text>
+  </g>
+  {% if compact %}
+  <path class="line rule" d="M8 182H312"/>
+  {% else %}
+  <path class="line rule" d="M273 18V205"/>
+  {% endif %}
+  {% macro interval(half) %}
+    <path d="M-{{ half }} -7v14m0 -7H{{ half }}m0 -7v14" class="line rust" style="stroke-width:2.3"/>
+  {% endmacro %}
+  {% macro mean() %}
+    <circle r="6" class="blue" fill="currentColor" stroke="var(--paper)" stroke-width="2"/>
+  {% endmacro %}
+  <g transform="translate({{ '26 213' if compact else '414 31' }})">
+    {{ mean() }}
+    <text x="13" y="5" class="blue">Mean energy</text>
+    <g transform="translate({{ 159 if compact else 201 }} 0)">
+      {{ interval(16) }}
+      <text x="26" y="5" class="rust">Spread (±σ)</text>
+    </g>
+  </g>
+  {% set left,center,scale = (7,230,78) if compact else (314,641,169) %}
+  {% set y,step = (260,47) if compact else (82,52) %}
+  <path d="M{{ center }} {{ y-19 }}v{{ 2*step+38 }}" class="line rule" stroke-dasharray="3 5"/>
+  {% for count,offset,spread in samples %}
+  <g transform="translate(0 {{ y+loop.index0*step }})">
+    <text x="{{ left }}" y="5" class="{{ 'small' if compact else '' }}">{{ {1:'One',2:'Two',4:'Four'}[count] }} determinant{{ '' if count == 1 else 's' }}</text>
+    <g transform="translate({{ (center+offset*scale)|round(2) }} 0)">
+      {{ interval((spread*scale)|round(2)) }}
+      {{ mean() }}
+    </g>
+  </g>
+  {% endfor %}
+{% endblock %}
