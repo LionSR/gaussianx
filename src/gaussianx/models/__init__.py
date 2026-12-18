@@ -27,6 +27,7 @@ from . import (
     qsk,
     rabi_hubbard,
     tv_beyond_mf,
+    vmg_trajectories,
     wigner_vmg,
 )
 
@@ -57,5 +58,6 @@ __all__ = [
     "qsk",
     "rabi_hubbard",
     "tv_beyond_mf",
+    "vmg_trajectories",
     "wigner_vmg",
 ]
