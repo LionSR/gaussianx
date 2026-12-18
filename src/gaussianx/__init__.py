@@ -87,7 +87,8 @@ _CORE = [
 ]
 
 # Each model is also reachable as ``gaussianx.<model>``. The names come from the
-# ``models`` directory, so a new model needs no entry here.
-globals().update({name: getattr(models, name) for name in models.__all__})
+# ``models`` directory, so a new model needs no entry here. A core name wins.
+for _name in models.__all__:
+    globals().setdefault(_name, getattr(models, _name))
 
 __all__ = sorted({*_CORE, *models.__all__})

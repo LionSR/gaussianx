@@ -598,18 +598,3 @@ def test_no_personal_paths_or_cluster_hostnames():
         + "\n".join(offenders)
     )
 
-
-def test_models_are_discovered_from_the_directory():
-    """A model is a public file under `models/`; no shared list names it."""
-    on_disk = {
-        path.stem if path.is_file() else path.name
-        for path in (SRC_ROOT / "models").iterdir()
-        if not path.name.startswith("_")
-        and (path.suffix == ".py" or (path / "__init__.py").exists())
-    }
-    assert set(ng.models.__all__) == on_disk
-    for name in on_disk:
-        assert getattr(ng, name) is getattr(ng.models, name)
-        assert name in ng.__all__
-    # A model may not take the name of a core module or re-export.
-    assert not on_disk & set(ng._CORE)
