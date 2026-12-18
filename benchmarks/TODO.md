@@ -122,6 +122,12 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
 
 
+### Cavity modes and light–matter coupling
+
+- [ ] **[Ashida et al. (2020) · Figs. 3(c), 8, 14](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2020_cavity_ferroelectric/#ashida-2020-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-eigenmode-sum)<br>
+    **Method** Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
+
+
 
 ## Open questions
 
@@ -135,6 +141,9 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Bosonic qubits · The central Wigner peak in Fig. 7 at amplitude four](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bourassa_2021_bosonic/#note-the-central-wigner-peak-in-fig-7-at-amplitude-four)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cat-state-cutoff)<br>
     **S2** **C3** **Basis cutoff** Compare the cutoff rule and retained trace after each optical operation at amplitude four.
+
+- [ ] **[Cavity ferroelectric · Check the inputs and the mode sum behind Figs. 3(c), 8 and 14](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2020_cavity_ferroelectric/#note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-variational-inputs)<br>
+    **S4** **C4** **Missing input** **Method** Find the unit-cell volume, the weight and the criterion for the boundary in the original code, then repeat the calculation with the cavity eigenmode sum.
 
 - [ ] **[Chiral GfPEPS · Check the correlation slopes in Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-check-the-correlation-slopes-in-fig-2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-chiral-correlation-decay)<br>
     **S3** **C4** **Missing input** **Convention** Compare the original correlation data or plotting convention with the normalized trace norm at several distances along each direction.

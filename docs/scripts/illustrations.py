@@ -723,6 +723,28 @@ def systems() -> Iterator[Illustration]:
         explanation="The cloud size is the root-mean-square distance of the bosons from the impurity when it is in its lower state.",
         note="The curves use the two-mode ansatz of the paper on an infinite chain with the impurity resonant with the band edge. Both follow Ω to the power −2/3. Exact diagonalization on finite chains gives sizes 1% to 2% larger.",
     )
+    source = "cavity_ferroelectric/fig6_cavity_bands.csv"
+    yield Illustration(
+        "ferroelectric",
+        "Cavity ferroelectric",
+        "Can mirrors soften a phonon?",
+        "The lowest mixed mode lies below the phonon frequency at every momentum.",
+        "Slab between metal mirrors",
+        source,
+        Plot(
+            columns(source, "q rtm0"),
+            "In-plane momentum (Ω/c)",
+            "Mode frequency / phonon frequency",
+            (0, 1.75, 3.5, 5.25, 7),
+            (0.5, 0.6, 0.7, 0.8),
+        ),
+        (("Metal mirror", 72, 5), ("Polarized slab", 72, 68)),
+        "2003.13695",
+        result=Result("Fig. 6d", "ashida-2020-fig-6"),
+        motivation="Light between two mirrors mixes with the vibration behind ferroelectricity.",
+        explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
+        note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
+    )
     source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
     yield Illustration(
         "screening",
