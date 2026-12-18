@@ -1,57 +1,55 @@
 # gaussianx
 
-[![Benchmark papers](docs/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
+[![Papers covered and full numerical matches](docs/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
 [![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#navigation)
 [![Tests on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/test.yml?branch=main&label=tests)](https://github.com/LionSR/gaussianx/actions/workflows/test.yml)
 [![Docs on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/docs.yml?branch=main&label=docs)](https://sirui-lu.com/gaussianx/)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-176597?logo=python&logoColor=white)](#try-a-hubbard-dimer)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache_2.0-526574)](LICENSE)
 
-**gaussianx** is a JAX library for variational many-body physics with Gaussian and non-Gaussian quantum states.
+**gaussianx** is a JAX library for quantum many-body physics. Find ground states, study thermal equilibrium and simulate dynamics with Gaussian states and their extensions.
 
 [Quickstart](docs/user_guide/quickstart.ipynb) · [Non-Gaussian states](docs/user_guide/non_gaussian.ipynb) · [Examples](examples/README.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Docs](https://sirui-lu.com/gaussianx/)
 
-**🐈 Where did the wave packet go?** In a Kerr oscillator, one packet splits into a Schrödinger cat state and then comes back together.
+**🐈 Can Gaussians make a Schrödinger cat?** In a Kerr oscillator, one packet splits into two and comes back together. Use [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) to follow the motion with a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum).
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_snapshots.compact.svg">
-  <img src="docs/assets/overview/kerr_snapshots.svg" alt="Four Wigner functions for the Kerr oscillator. A single peak develops interference fringes between two lobes at half a period. The original peak returns after one period.">
+  <img src="docs/assets/overview/kerr_snapshots.svg" alt="Fock-space reference for a Kerr oscillator. A single peak splits into two lobes with interference fringes between them at half a period. The original peak returns after one period.">
 </picture>
 
-The dashed blue contours mark negative regions of the Wigner function. A single Gaussian cannot capture them. In [this benchmark](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival), a superposition of six follows the Fock-space reference above with **over 99.9% fidelity** at every [recorded time](benchmarks/lcgs_boson/kerr_trajectories.csv).
+The dashed blue contours mark where the Wigner function goes negative. One Gaussian can’t do that. Interference between packets can.
 
 <details>
-<summary>Compare one and six coherent states over a full revival</summary>
+<summary>Why one packet fails</summary>
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_revival.compact.svg">
   <img src="docs/assets/overview/kerr_revival.svg" alt="Mean position in a Kerr oscillator. Six coherent states track the Fock-space reference through collapse and revival. One coherent state keeps oscillating at full amplitude.">
 </picture>
 
-The mean position settles near zero before oscillating again. With one coherent state it keeps oscillating at full amplitude. [Run the calculation](docs/user_guide/lcgs.ipynb).
+One packet keeps oscillating while the exact signal fades. [Compare it with six packets](docs/user_guide/lcgs.ipynb#kerr) and check the [fidelity](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
 
 </details>
 
 ## How it works
 
-Fifty fermionic modes have over a quadrillion possible occupation patterns. A Gaussian state on those modes fits in a **100 × 100 covariance matrix**. Wick’s theorem gives you every higher correlation from that matrix.
+For a fermionic Gaussian state, the **covariance matrix** stores the pair correlations. Its size grows quadratically with the number of modes, even as the number of occupation patterns grows exponentially.
 
-To go further, [superpose several Gaussians](docs/user_guide/lcgs.ipynb), [dress an electron with phonons](docs/user_guide/non_gaussian.ipynb) or [use a matrix product state](docs/user_guide/ngsmps.ipynb) for the electrons.
+An electron [displaces an atom](docs/user_guide/non_gaussian.ipynb). In that shifted frame, pair Gaussian phonons with an [electronic matrix product state](docs/user_guide/ngsmps.ipynb).
 
-Choose a Hamiltonian and a trial state. Minimize the energy with `GroundState`, study thermal states with `FreeEnergy`, or follow a quench with `RealTime`. You can then compute [excitation spectra](examples/bose_hubbard_spectra.py) or [entanglement](examples/spin_cartan_qsk.py).
-
-<a href="https://sirui-lu.com/gaussianx/benchmarks/">
+<a href="https://sirui-lu.com/gaussianx/illustrations/">
   <picture>
     <source media="(max-width: 700px)" srcset="docs/assets/overview/systems.compact.svg">
     <img src="docs/assets/overview/systems.svg" alt="Explore electron–phonon coupling, polarons, Hubbard models, trapped ions, spin glasses, Kondo impurities, lattice gauge theories and lossy cavities.">
   </picture>
 </a>
 
-Explore [trapped ions](benchmarks/rabi_hubbard/README.md), [string breaking](benchmarks/lgt/README.md) or the [full benchmark gallery](https://sirui-lu.com/gaussianx/benchmarks/). Each comparison describes its scope, including smaller systems.
+[Spin glass example](examples/spin_cartan_qsk.py) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Help reproduce a figure](benchmarks/TODO.md) · [Figure gallery](https://sirui-lu.com/gaussianx/illustrations/)
 
 ## Try a Hubbard dimer
 
-From the repository root, install gaussianx with [uv](https://docs.astral.sh/uv/).
+Install with [uv](https://docs.astral.sh/uv/) from the repository root.
 
 ```sh
 uv venv --python 3.14
@@ -59,7 +57,7 @@ uv pip install -e .
 source .venv/bin/activate
 ```
 
-Put two electrons with opposite spins in the same bonding orbital. Is this Slater determinant an eigenstate?
+Two electrons share a bonding orbital. Is this an eigenstate?
 
 ```python
 import jax
@@ -76,16 +74,26 @@ with jax.enable_x64():
     print(f"Variance {variance:.4f}")
 ```
 
-The energy is **−1.25** and the variance is **0.5625**. An eigenstate would have zero variance.
+🔬 The variance is positive, so this state can give different energies on repeated measurements. Set `U=0.0` and the bonding state becomes an eigenstate.
 
-**🔬 Try it.** Set `U=0.0` and watch the variance drop to zero. [Why is the energy stationary in both cases?](examples/hubbard.py)
+<details>
+<summary>Why the variance is U²/4</summary>
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/assets/user_guide/dimer_variance.compact.svg">
+  <img src="docs/assets/user_guide/dimer_variance.svg" alt="Two electrons are equally likely to share a site or sit apart. The interaction costs U or zero, giving energy variance U²/4.">
+</picture>
+
+The hopping energy is fixed. The electrons share a site half the time, so the interaction costs zero or `U` with equal probability. Its variance is `U²/4`. [See what a single determinant misses](examples/hubbard.py).
+
+</details>
 
 ### More examples
 
 <details>
-<summary>Quench a fermion chain and measure the energy drift</summary>
+<summary>Quench an eight-site ring</summary>
 
-Find a variational ground state and its excitation frequencies on an eight-site ring at half filling. Then switch off the interaction. The energy of the new Hamiltonian should stay constant as the state evolves.
+Switch off the repulsion and the density oscillates. The new Hamiltonian is constant, so energy drift measures numerical error.
 
 ```python
 import jax
@@ -115,14 +123,19 @@ with jax.enable_x64():
     print("Maximum energy drift", abs(energies - energies[0]).max())
 ```
 
-The ground-state energy is about −3.28527. The [quickstart notebook](docs/user_guide/quickstart.ipynb) plots how the density changes after the quench.
+[Plot the oscillations and energy drift](docs/user_guide/quickstart.ipynb). Before the quench, [superposing Slater determinants](docs/user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while the mean barely changes.
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/assets/user_guide/slater_convergence.compact.svg">
+  <img src="docs/assets/user_guide/slater_convergence.svg" alt="Four fermions on a ring. As more Slater determinants are superposed, the mean energy barely moves and the spread of measured energies narrows.">
+</picture>
 
 </details>
 
 <details>
-<summary>Minimize the free energy of a two-site electron–phonon model</summary>
+<summary>Thermal equilibrium with phonons</summary>
 
-Start with a mixed Gaussian state. Let the electrons displace the phonons through a Lang–Firsov transformation, then compare the free energy before and after optimization.
+At finite temperature, entropy can outweigh an energy cost. On two sites, `FreeEnergy` minimizes `E − TS` while a Lang–Firsov transformation lets each electron displace the lattice.
 
 ```python
 import jax
@@ -155,25 +168,25 @@ with jax.enable_x64():
         print(f"{label} free energy {F:.6f}")
 ```
 
-The free energy falls from −0.980247 to −1.477086. The [moving-frame example](examples/moving_frame.py) shows how a displacement can change correlations while preserving entropy.
+Watch the free energy fall. The [displacement alone](examples/moving_frame.py) changes electron–phonon correlations while preserving the joint entropy.
 
 </details>
 
 ## Package architecture
 
-To [write a model](docs/user_guide/new_model.ipynb), combine operator terms or define an energy function. Imports between layers run downward. The [architecture guide](https://sirui-lu.com/gaussianx/user_guide/architecture/) walks through one optimization step.
+[Build a model](docs/user_guide/new_model.ipynb) · [Follow one optimization step](https://sirui-lu.com/gaussianx/user_guide/architecture/#variational-execution-and-automatic-differentiation-dataflow) · [Compute a spectrum](examples/bose_hubbard_spectra.py)
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/architecture/layers_dag.compact.svg">
   <img src="docs/assets/architecture/layers_dag.svg" alt="Imports run from models and experiments down through solvers, operators and states to mathematical kernels. Tensor-network and exact-diagonalization adapters are optional.">
 </picture>
 
-[Choosing a method](https://sirui-lu.com/gaussianx/user_guide/introduction/#which-method-should-i-pick) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Notation](NOTATION.md) · [Reproducible sweeps](docs/user_guide/experiments.ipynb)
+[Methods](https://sirui-lu.com/gaussianx/user_guide/introduction/#which-method-should-i-pick) · [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Notation](NOTATION.md) · [Reproducible sweeps](docs/user_guide/experiments.ipynb)
 
 <details>
-<summary>Optional dependencies, tests and local documentation</summary>
+<summary>Extras, tests and docs</summary>
 
-Install extras with `uv pip install -e '.[tn]'`, for example, to run the tensor-network notebook.
+For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 
 | Extra                   | Use                                             |
 | ----------------------- | ----------------------------------------------- |
@@ -191,10 +204,10 @@ Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [prev
 
 ## Citation and license
 
-Use [CITATION.cff](CITATION.cff) to cite gaussianx and credit the original papers behind the [benchmarks](benchmarks/README.md) you use. The code is available under the [Apache License 2.0](LICENSE).
+[Cite gaussianx](CITATION.cff) and the relevant [benchmark papers](benchmarks/README.md). [Apache 2.0](LICENSE).
 
 <details>
-<summary>References for the variational methods</summary>
+<summary>Method references</summary>
 
 - T. Shi, E. Demler, and J. I. Cirac, *Variational study of fermionic and bosonic systems with non-Gaussian states: Theory and applications*, Ann. Phys. **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 - T. Shi, E. Demler, and J. I. Cirac, *Variational approach for many-body systems at finite temperature*, Phys. Rev. Lett. **125**, 180602 (2020), [arXiv:1912.11907](https://arxiv.org/abs/1912.11907).
@@ -204,7 +217,7 @@ Use [CITATION.cff](CITATION.cff) to cite gaussianx and credit the original paper
 - Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792).
 - L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 - P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *Variational ansatz for the ground state of the quantum Sherrington–Kirkpatrick model*, Phys. Rev. Lett. **129**, 220401 (2022), [arXiv:2204.02923](https://arxiv.org/abs/2204.02923).
-- R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
+- R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 - Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700).
 - J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 - E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).

@@ -8,7 +8,7 @@ for a mobile impurity in a spinless Fermi sea:
   `evolve_1d_ramsey`, `pair_correlator_1d`, `momentum_distribution_1d`,
   and exact McGuire (1965, 1966) Bethe ansatz dispersion benchmarks.
 - **2D LLP Fermi polaron in angular-momentum radial channels** (Qu et al.,
-  [`arXiv:2209.10998`](https://arxiv.org/abs/2209.10998), Eqs. 16–22, 31–34):
+  [`arXiv:2209.10998`](https://arxiv.org/abs/2209.10998), Eqs. 18–24, 31–34):
   `FermiPolaron2DRadial`, `coupling_2d_radial`, `solve_2d_radial`,
   `molecular_wavefunction_radial`, `residue_radial`, and `evolve_2d_radial_ramsey`.
 - **2D LLP Fermi polaron on a Cartesian periodic box** at arbitrary total momentum

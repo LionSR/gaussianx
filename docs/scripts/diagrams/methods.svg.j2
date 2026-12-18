@@ -1,0 +1,71 @@
+{% extends "figure.svg.j2" %}
+{% import "method_routes.j2" as guide %}
+{% set pitch = 58 if compact else 36 %}
+{% set row_height = 71 if compact else 124 %}
+{% set count = guide.systems|map(attribute=2)|map("length")|sum %}
+{% set rows_height = row_height*guide.systems|length + (pitch*count if compact else 0) %}
+{% set height = 50 + rows_height + (265 if compact else 120) %}
+{% block title %}Which method should I pick?{% endblock %}
+{% block description %}{% for icon, system, routes in guide.systems %}{{ system }}. {% for route in routes %}{{ route[0] }} → {{ route[1] }}. {% endfor %}{% endfor %}{% for icon, title, action, links in guide.tools %}{{ title }}. {{ action }} {% endfor %}{% endblock %}
+{% macro sketch(icon, x, y, size) %}
+    <svg x="{{ x }}" y="{{ y }}" width="{{ size }}" height="{{ (size*88/144)|round(1) }}">
+      {% include "physics/"~icon~".svg" %}
+    </svg>
+{% endmacro %}
+{% block drawing %}
+  <style>
+    svg:root { max-width: 100%; height: auto }
+    .drawing svg { --paper: inherit; --blue: inherit; --rust: inherit }
+    .system { font-size: 16px; font-weight: 600; letter-spacing: -.3px }
+    .branch { stroke-width: 1.3; opacity: .58 }
+    .example { font-size: 14px }
+  </style>
+  <text class="heading" x="{{ 8 if compact else 16 }}" y="31">Which method should I pick?</text>
+  {% set row = namespace(y=50) %}
+  {% for icon, system, routes in guide.systems %}
+  <g transform="translate(0 {{ row.y }})">
+    <path d="M8 0H{{ width-8 }}" stroke="currentColor" class="rule"/>
+    {% if compact %}
+    {{ sketch(icon, 6, 8, 72) }}
+    <text class="system" x="85" y="35">{{ system }}</text>
+    {% else %}
+    {{ sketch(icon, 52, 7, 108) }}
+    {% set lines = wrap(system, 22) %}
+    {% for line in lines %}
+    <text class="system" text-anchor="middle" x="106" y="{{ 100 - 11.5*(lines|length-1) + 23*loop.index0 }}">{{ line }}</text>
+    {% endfor %}
+    {% endif %}
+    {% set span = (routes|length-1)*pitch %}
+    {% set start = 67 if compact else (row_height - span)/2 %}
+    <g transform="translate({{ 18 if compact else 222 }} {{ start }})">
+      <path class="line blue branch" d="M14 0H7Q0 0 0 7V{{ span-7 }}Q0 {{ span }} 7 {{ span }}H14{% if not compact %}M-14 {{ span/2 }}H0{% endif %}"/>
+      {% for route in routes %}
+      <g transform="translate(0 {{ pitch*loop.index0 }})">
+        {% if not loop.first and not loop.last %}
+        <path class="line blue branch" d="M0 0H14"/>
+        {% endif %}
+        <text class="muted small" x="22" y="5">{{ route[0] }}</text>
+        <g transform="translate({{ '22 21' if compact else '231 0' }})">
+          <path class="line rust" d="M0 0H13m-5-5 5 5-5 5"/>
+          {% for line in wrap(route[1], 32 if compact else 43) %}
+          <text x="24" y="{{ 5 + 22*loop.index0 }}"><tspan class="blue {{ 'code' if route[2].startswith('reference/') else 'small' }}">{{ line }}</tspan>{% if not compact and route|length == 5 %}<tspan dx="12" class="muted example">{{ route[3] }}</tspan>{% endif %}</text>
+          {% endfor %}
+        </g>
+      </g>
+      {% endfor %}
+    </g>
+  </g>
+  {% set row.y = row.y + row_height + (pitch*routes|length if compact else 0) %}
+  {% endfor %}
+  <path d="M8 {{ row.y }}H{{ width-8 }}" stroke="currentColor" class="rule"/>
+  {% for icon, title, action, links in guide.tools %}
+  <g transform="translate({{ 10 if compact else 16+418*loop.index0 }} {{ row.y + (134*loop.index0 if compact else 0) }})">
+    {{ sketch(icon, 0, 10, 54) }}
+    <text class="system" x="65" y="33">{{ title }}</text>
+    {% for line in wrap(action, 38 if compact else 55) %}
+    <text class="small muted" y="{{ 62+22*loop.index0 }}">{{ line }}</text>
+    {% endfor %}
+    <text class="small blue" y="{{ 110 if compact else 92 }}">{{ links|map(attribute=0)|join(" · ") }}</text>
+  </g>
+  {% endfor %}
+{% endblock %}
