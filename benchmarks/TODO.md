@@ -113,7 +113,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **Sampling** Compare the timing bars and record differences in hardware and software.
 
 - [ ] **[Shchadilova et al. (2016) · Fig. 4(b)](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#shchadilova-2016-fig-4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-sct)<br>
-    **Partial** **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+    **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
 
 
 
