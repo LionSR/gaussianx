@@ -138,6 +138,7 @@ nav:
           - 3D Bose Polaron & Beyond-Bogoliubov (2108.03175, 2306.09075): benchmarks/polarons/christianen_bose_polaron.md
           - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
           - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
+          - Heavy Fermi Polaron FDA (1702.08587): benchmarks/polarons/schmidt_2018_fermi_fda.md
       - Linear Combinations of Gaussian States:
           - Overview (Cross-Paper Diagnostics): benchmarks/lcgs/gaussian_superpositions.md
           - Cruz–Cirac–Wild Beyond-MF (2611.19313): benchmarks/lcgs/cruz_2026_beyond_mf.md
@@ -148,6 +149,7 @@ nav:
       - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
           - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
           - Kraus–Osborne Dispersion & RPA (1205.5113): benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
+          - Shi–He–Liu–Zhang 1D/2D Hubbard FGS (2308.06700): benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.md
       - Gaussian Tensor Networks (GfPEPS):
           - Kraus–Wahl Chiral GfPEPS (0904.4667, 1308.0316, 1405.0447): benchmarks/gaussian_tn/kraus_wahl_gfpeps.md
       - Full Comparison Table: benchmarks/table.md
