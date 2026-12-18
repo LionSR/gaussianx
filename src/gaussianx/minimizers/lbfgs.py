@@ -11,7 +11,8 @@ import optax
 
 from .. import dynamics
 from ..geometry.tangent import real_chart
-from ._base import AbstractMinimizer, ManifoldProblem, Minimum, SolveResult
+from ..solvers import Minimum, SolveResult
+from ._base import AbstractMinimizer, ManifoldProblem
 
 
 def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Minimum:

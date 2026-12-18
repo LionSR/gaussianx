@@ -219,7 +219,7 @@ def compute_all(resume: bool = False) -> None:
             for lf in lams_hol:
                 g_v = math.sqrt(float(lf) * om)
                 m4 = holstein.nearest_neighbor((4, 4), omega_b=om, g=g_v, t=1.0)
-                st_c, _, _ = holstein.cdw.solve(m4, T=0.0, max_steps=3000)
+                st_c = holstein.cdw.solve(m4, T=0.0, max_steps=3000).checked().value
                 o_c = holstein.cdw.observables(st_c, m4, T=0.0)
                 rows_f3.append({
                     "method": "ngs_gs_4x4", "omega": om, "lambda": float(lf),
@@ -415,14 +415,13 @@ def compute_all(resume: bool = False) -> None:
             # Compare weak- and strong-staggered seeds and take global free-energy minimum (avoids metastable CDW overshoot near T_c)
             best_o, best_f = None, float("inf")
             for stag_seed in (0.05, 0.5, 1.0):
-                try:
-                    st_t, _, _ = holstein.cdw.solve(m4, T=1.0 / beta, staggered=stag_seed, tol=1e-5, max_steps=12000, mixing=0.5)
-                    o_t = holstein.cdw.observables(st_t, m4, T=1.0 / beta)
-                    f_t = float(o_t["free_energy"])
-                    if f_t < best_f:
-                        best_o, best_f = o_t, f_t
-                except RuntimeError:
+                found = holstein.cdw.solve(m4, T=1.0 / beta, staggered=stag_seed, tol=1e-5, max_steps=12000, mixing=0.5)
+                if not found.converged:
                     continue
+                o_t = holstein.cdw.observables(found.value, m4, T=1.0 / beta)
+                f_t = float(o_t["free_energy"])
+                if f_t < best_f:
+                    best_o, best_f = o_t, f_t
             assert best_o is not None
             rows_f11.append({
                 "omega": om, "beta": beta,

@@ -9,16 +9,16 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import dynamics
+from .. import dynamics, solvers
+from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.manifolds import GrassmannManifold
+from ..solvers import Minimum, SolveResult
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ._base import (
     AbstractMinimizer,
     ManifoldProblem,
-    Minimum,
-    SolveResult,
     _armijo_backtrack,
     _frob_inner,
     _tree_all_finite,
@@ -862,50 +862,44 @@ def fermion_gibbs_fixed_point(
     r"""Solve the finite-temperature fermionic gHFT Gibbs fixed-point equation (Kraus & Cirac `1005.5284`, Eq. 16).
 
     Iterates the damped self-consistent map
-    $\Gamma_f^{\mathrm{new}} = (I + e^{-\beta h_f(\Gamma_f)})^{-1}$ via a pure
-    `jax.lax.while_loop` (`jit` and `vmap` safe), returning a `SolveResult` whose
+    $\Gamma_f^{\mathrm{new}} = (I + e^{-\beta h_f(\Gamma_f)})^{-1}$ with
+    `solvers.fixed_point` (`jit` and `vmap` safe), returning a `SolveResult` whose
     `value` is the thermal `FermionGaussian`, `objective` is the free energy
-    $F = E - \beta^{-1} S$, and `aux` holds `{"energy": E, "entropy": S}`.
+    $F = E - \beta^{-1} S$, and `aux` holds `{"energy": E, "entropy": S}`. The state
+    is one damped step past the iterate whose `residual` met `tol`.
     """
     G0 = init.Gamma_f
     rdtype = G0.real.dtype
     beta_arr = jnp.asarray(beta, dtype=rdtype)
     mix_arr = jnp.asarray(mixing, dtype=rdtype)
-    tol_arr = jnp.asarray(tol, dtype=rdtype)
     e_const_arr = jnp.asarray(e_const, dtype=rdtype)
 
     grad_E = jax.grad(lambda G: jnp.real(H.energy(FermionGaussian(G))))
 
-    def _gibbs_target(G: Array) -> Array:
+    def gibbs(G: Array) -> Array:
         h_f = fermion_field(FermionGaussian(grad_E(G)))
-        return fermions.thermal_covariance(beta_arr * h_f)
+        target = fermions.thermal_covariance(beta_arr * h_f)
+        return 0.5 * (target + target.conj().mT)
 
-    def cond(carry):
-        _, res, step = carry
-        return (step < max_steps) & (res > tol_arr) & jnp.isfinite(res)
-
-    def body(carry):
-        G, _, step = carry
-        G_tgt = _gibbs_target(G)
-        G_next = (1.0 - mix_arr) * G + mix_arr * G_tgt
-        G_next = 0.5 * (G_next + G_next.conj().mT)
-        res = jnp.max(jnp.abs(G_tgt - G))
-        return G_next, res, step + 1
-
-    res0 = jnp.max(jnp.abs(_gibbs_target(G0) - G0))
-    G_fin, res_fin, steps = jax.lax.while_loop(
-        cond, body, (G0, res0, jnp.asarray(0, dtype=jnp.int32))
+    found = solvers.fixed_point(
+        gibbs,
+        G0,
+        mixing=mix_arr,
+        tol=jnp.asarray(tol, dtype=rdtype),
+        max_steps=max_steps,
     )
-    st = FermionGaussian(G_fin)
+    last = found.converged & (found.steps > 0)
+    G = jax.lax.cond(
+        last, lambda G: G + mix_arr * (gibbs(G) - G), lambda G: G, found.value
+    )
+    st = FermionGaussian(G)
     E = jnp.real(H.energy(st)) + e_const_arr
     S = st.entropy()
-    F = E - S / beta_arr
-    return SolveResult(
+    return replace(
+        found,
         value=st,
-        objective=F,
-        residual=res_fin,
-        steps=steps,
-        converged=res_fin <= tol_arr,
+        steps=found.steps + last,
+        objective=E - S / beta_arr,
         aux={"energy": E, "entropy": S},
     )
 

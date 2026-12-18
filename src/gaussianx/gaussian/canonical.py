@@ -205,6 +205,7 @@ def _log_Z_and_S_1d(x: Array, n: int) -> tuple[Array, Array]:
     return log_Z, S_table[M, n]
 
 
+@jax.jit(static_argnames="n_occ")
 def canonical_log_partition(x: Array, n_occ: int) -> Array:
     r"""Canonical log-partition function $\ln Z_0(x) = \ln e_{n_{\mathrm{occ}}}(e^{-x})$.
 
@@ -218,6 +219,7 @@ def canonical_log_partition(x: Array, n_occ: int) -> Array:
     return _run_batched_1d(lambda x1: _log_Z_and_S_1d(x1, n)[0], x)
 
 
+@jax.jit(static_argnames="n_occ")
 def canonical_entropy(x: Array, n_occ: int) -> Array:
     r"""Cancellation-free recursive canonical von Neumann entropy $S(x)$ in nats.
 
@@ -248,6 +250,7 @@ def _marginals_1d(x: Array, n: int) -> Array:
     return -jax.grad(lambda z: _log_Z_and_S_1d(z, n)[0])(x)
 
 
+@jax.jit(static_argnames="n_occ")
 def canonical_marginals(x: Array, n_occ: int) -> Array:
     r"""Canonical occupation marginals $m_j = \langle b_j \rangle = -\partial_{x_j} \ln Z_0(x)$."""
     x = _as_real_float(x)
@@ -257,6 +260,7 @@ def canonical_marginals(x: Array, n_occ: int) -> Array:
     return _run_batched_1d(lambda x1: _marginals_1d(x1, n), x)
 
 
+@jax.jit(static_argnames="n_occ")
 def canonical_stats(x: Array, n_occ: int) -> CanonicalStats:
     r"""Return `CanonicalStats(log_partition, marginals, entropy)` in a single DP pass."""
     x = _as_real_float(x)
@@ -305,6 +309,7 @@ def canonical_covariance_hvp(x: Array, n_occ: int, v: Array) -> Array:
     return _run_batched_1d(_one, x, v)
 
 
+@jax.jit(static_argnames="n_occ")
 def canonical_covariance(x: Array, n_occ: int) -> Array:
     r"""Exact $M \times M$ canonical occupation covariance $\Sigma_{ij} = \mathrm{Cov}(b_i, b_j)$."""
     x = _as_real_float(x)

@@ -1,11 +1,11 @@
-"""Core optimization result containers, manifold problem descriptors, and shared search helpers."""
+"""Manifold problem descriptors and shared search helpers."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -15,66 +15,7 @@ from .. import dynamics
 from .._state import VariationalState
 from ..geometry.manifolds import _tree_frob_inner as _frob_inner
 from ..geometry.manifolds import project_grassmann
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class SolveResult:
-    """Unified JAX PyTree result returned by `AbstractMinimizer.minimize` and `minimizers.minimize`.
-
-    Attributes
-    ----------
-    value : PyTree
-        Final optimized point / variational state on the manifold.
-    objective : Array
-        Scalar objective value (energy or free energy) at `value`.
-    residual : Array
-        Final optimality residual (e.g. `max |grad_R|` or `max |v|`).
-    steps : Array
-        Number of accepted optimization iterations.
-    converged : Array
-        Boolean convergence flag (`residual <= tol`).
-    aux : Any, optional
-        Optional auxiliary solver diagnostics (default `None`).
-    """
-
-    value: Any
-    objective: Array
-    residual: Array
-    steps: Array
-    converged: Array
-    aux: Any = None
-
-    def to_minimum(self) -> Minimum:
-        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
-        return Minimum(
-            x=self.value,
-            value=self.objective,
-            gradient=self.residual,
-            steps=self.steps,
-            converged=self.converged,
-        )
-
-
-class Minimum(NamedTuple):
-    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
-
-    x: object  # PyTree of the end point
-    value: Array
-    gradient: Array  # largest absolute component at x
-    steps: Array  # accepted line searches
-    converged: Array  # gradient <= gtol
-
-    def to_result(self, aux: Any = None) -> SolveResult:
-        """Convert to unified `SolveResult`."""
-        return SolveResult(
-            value=self.x,
-            objective=self.value,
-            residual=self.gradient,
-            steps=self.steps,
-            converged=self.converged,
-            aux=aux,
-        )
+from ..solvers import SolveResult
 
 
 def _tree_all_finite(tree: Any) -> Array:

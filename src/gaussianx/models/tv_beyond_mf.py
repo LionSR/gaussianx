@@ -657,12 +657,12 @@ def _build_thermal_mf_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: f
             return 0.5 * (P_new + P_new.T)
 
         # `max_iter` counts evaluations of the map, the first one included.
-        P_fin, steps, diff_fin = solvers.fixed_point(
+        sol = solvers.fixed_point(
             _gibbs, P_init, mixing=mixing, tol=tol, max_steps=max_iter - 1
         )
-        E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J, V=V)
-        M2, m4 = tv_staggered_moments(P_fin, eta)
-        return P_fin, E_fin, M2, m4, diff_fin, steps + 1
+        E_fin, _ = tv_energy_and_mf(sol.value, adj, J=J, V=V)
+        M2, m4 = tv_staggered_moments(sol.value, eta)
+        return sol.value, E_fin, M2, m4, sol.residual, sol.steps + 1
 
     return _solve
 
@@ -686,9 +686,9 @@ def _build_thermal_bloch_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing
             return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
 
         x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
-        x, steps, diff = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
-        delta, t_eff, th = _bloch(x)
-        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, diff, steps + 1
+        sol = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
+        delta, t_eff, th = _bloch(sol.value)
+        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, sol.residual, sol.steps + 1
 
     return _solve
 

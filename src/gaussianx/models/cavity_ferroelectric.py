@@ -902,6 +902,13 @@ def cavity_mode_profile(
 # ---------------------------------------------------------------------------
 
 
+def _lossy_rtm0_residual(z, om0, gam, d, g, wp, c, eps_inf):
+    xi = eps_inf + (g * g) / (om0 * om0 - z * z)
+    k = (z / c) * jnp.sqrt(xi)
+    rad = jnp.sqrt((wp * wp) / (z * z + 1j * z * gam) - 1.0)
+    return z * xi * jnp.sin(0.5 * k * d) - k * rad * jnp.cos(0.5 * k * d)
+
+
 def cavity_loss_self_energy(
     params: FerroelectricParams,
     omega_bare: jax.Array | float,
@@ -922,9 +929,8 @@ def cavity_loss_self_energy(
     \qquad \kappa = \frac{\omega}{c}\sqrt{\xi(\omega)},
     $$
 
-    using ``gaussianx.solvers.newton`` on the 2-component real system
-    $(\mathrm{Re}\,F, \mathrm{Im}\,F) = (0, 0)$ (pure JAX, differentiable and
-    ``jax.jit``-compatible).
+    using ``gaussianx.solvers.newton`` on the complex unknown $\omega$ (pure JAX,
+    differentiable and ``jax.jit``-compatible).
     """
     om0 = jnp.asarray(omega_bare)
     gam = jnp.asarray(gamma)
@@ -939,21 +945,14 @@ def cavity_loss_self_energy(
         jnp.asarray(0.0, dtype=om0.dtype), d, om0 * om0, g, wp, c, jnp.asarray(0.0, dtype=om0.dtype), eps_inf
     )
 
-    def _complex_res(xy):
-        z = xy[0] + 1j * xy[1]
-        xi = eps_inf + (g * g) / (om0 * om0 - z * z)
-        k = (z / c) * jnp.sqrt(xi)
-        rad = jnp.sqrt((wp * wp) / (z * z + 1j * z * gam) - 1.0)
-        fz = z * xi * jnp.sin(0.5 * k * d) - k * rad * jnp.cos(0.5 * k * d)
-        return jnp.array([jnp.real(fz), jnp.imag(fz)], dtype=om0.dtype)
-
     if w_init is None:
-        x0 = jnp.array([w0, -0.05 * gam * w0 / jnp.maximum(wp, 1.0)], dtype=om0.dtype)
+        z0 = w0 * (1.0 - 0.05j * gam / jnp.maximum(wp, 1.0))
     else:
-        x0 = jnp.array([jnp.real(w_init), jnp.imag(w_init)], dtype=om0.dtype)
+        z0 = jnp.asarray(w_init, dtype=jnp.result_type(om0, 1j))
 
-    xy_sol, _, res_norm = solvers.newton(_complex_res, x0, atol=atol, max_steps=max_steps)
-    w_complex = xy_sol[0] + 1j * xy_sol[1]
+    w_complex, _, res_norm = solvers.newton(
+        _lossy_rtm0_residual, z0, om0, gam, d, g, wp, c, eps_inf, atol=atol, max_steps=max_steps
+    )
     return CavityLossResult(
         omega=w_complex,
         omega_lossless=w0,

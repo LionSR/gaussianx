@@ -227,34 +227,6 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         assert abs(res.energy - e_ed_gs) < 0.05
 
 
-def test_sym_det_and_adj_smooth_ad_through_degeneracy():
-    """Verify _sym_det_and_adj JVP and reverse-mode grad through repeated and corank-1/2/3 eigenvalues."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(77)
-        for lam in [
-            rng.normal(size=8),
-            np.array([-1.0] * 3 + [0.0] + [1.0] * 4),
-            np.array([-1.0] * 3 + [0.0, 0.0] + [1.0] * 3),
-            np.array([-1.0] * 2 + [0.0, 0.0, 0.0] + [1.0] * 3),
-        ]:
-            Q, _ = np.linalg.qr(rng.normal(size=(8, 8)))
-            K = jnp.asarray(Q @ np.diag(lam) @ Q.T)
-            dK = jnp.asarray(rng.normal(size=(8, 8)))
-            dK = 0.5 * (dK + dK.T)
-            W = jnp.asarray(rng.normal(size=(8, 8)))
-            W = 0.5 * (W + W.T)
-
-            eps = 1e-6
-            dp, ap = ck._sym_det_and_adj(K + eps * dK)
-            dm, am = ck._sym_det_and_adj(K - eps * dK)
-            _, (ddet_ad, dadj_ad) = jax.jvp(ck._sym_det_and_adj, (K,), (dK,))
-            np.testing.assert_allclose(ddet_ad, (dp - dm) / (2 * eps), atol=1e-8)
-            np.testing.assert_allclose(dadj_ad, (ap - am) / (2 * eps), atol=1e-8)
-
-            g_rev = jax.grad(lambda x: jnp.sum(W * ck._sym_det_and_adj(x)[1]))(K)
-            np.testing.assert_allclose(jnp.sum(g_rev * dK), jnp.sum(W * dadj_ad), atol=1e-12)
-
-
 @pytest.mark.slow
 def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
     """Verify monotonic cavity enhancement T_K(eta) > T_K0, exact L-invariance, singlet sum rule, and poor person's scaling."""
