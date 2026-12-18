@@ -1,0 +1,10 @@
+stage,quantity,max_abs_change,settings
+fig3,"deep PZW, matter states",1.151e-12,"n_m 32 -> 64, n_c = 100"
+fig3,"deep AD above g = 4, matter states",5.113e-06,"n_m 48 -> 72, n_c = 100"
+fig3,deep AD (n_c = 40) minus PZW (n_c = 100),3.232e-06,"g = [0.1, 0.3162, 0.6813, 1.0, 1.4678, 3.0]"
+fig3,deep AD n_c = 100 minus n_c = 40,3.324e-07,"g = [0.1, 0.3162, 0.6813, 1.0, 1.4678, 3.0]"
+fig3,"shallow PZW, matter states",1.151e-12,"n_m 32 -> 64, n_c = 100"
+fig3,"shallow AD above g = 4, matter states",1.145e-12,"n_m 48 -> 72, n_c = 100"
+fig3,shallow AD (n_c = 40) minus PZW (n_c = 100),7.436e-09,"g = [0.1, 0.3162, 0.6813, 1.0, 1.4678, 3.0]"
+fig3,shallow AD n_c = 100 minus n_c = 40,1.222e-12,"g = [0.1, 0.3162, 0.6813, 1.0, 1.4678, 3.0]"
+fig3,wall time in seconds,1.099e+03,compute

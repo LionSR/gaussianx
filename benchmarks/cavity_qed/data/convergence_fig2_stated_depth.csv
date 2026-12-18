@@ -1,0 +1,6 @@
+stage,quantity,max_abs_change,settings
+fig2_stated_depth,panel (a) bands,3.624e-13,cutoffs x1.3
+fig2_stated_depth,panel (b) bands,5.291e-07,cutoffs x1.3
+fig2_stated_depth,panel (c) bands,5.610e-13,cutoffs x1.3
+fig2_stated_depth,panel (d) bands,9.320e-06,cutoffs x1.3
+fig2_stated_depth,wall time in seconds,1.942e+02,compute
