@@ -36,9 +36,7 @@ The mean position settles near zero before oscillating again. With one coherent 
 
 Fifty fermionic modes have over a quadrillion possible occupation patterns. A Gaussian state on those modes fits in a **100 × 100 covariance matrix**. Wick’s theorem gives you every higher correlation from that matrix.
 
-To go further, [superpose several Gaussians](docs/user_guide/lcgs.ipynb), [dress an electron with phonons](docs/user_guide/non_gaussian.ipynb) or [use a matrix product state](docs/user_guide/ngsmps.ipynb) for the electrons.
-
-Choose a Hamiltonian and a trial state. Minimize the energy with `GroundState`, study thermal states with `FreeEnergy`, or follow a quench with `RealTime`. You can then compute [excitation spectra](examples/bose_hubbard_spectra.py) or [entanglement](examples/spin_cartan_qsk.py).
+What if an electron drags a distortion through the lattice? [Let the phonon cloud follow it](docs/user_guide/non_gaussian.ipynb). The vibrations can still be Gaussian in that moving frame, even when the electrons need a [matrix product state](docs/user_guide/ngsmps.ipynb).
 
 <a href="https://sirui-lu.com/gaussianx/illustrations/">
   <picture>
@@ -47,7 +45,7 @@ Choose a Hamiltonian and a trial state. Minimize the energy with `GroundState`, 
   </picture>
 </a>
 
-[Physics in pictures](https://sirui-lu.com/gaussianx/illustrations/) pairs each sketch with a plot. The [benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) show what was compared and flag smaller runs.
+How much entanglement connects the two halves of a [spin glass](examples/spin_cartan_qsk.py)? [Physics in pictures](https://sirui-lu.com/gaussianx/illustrations/) pairs each question with a sketch and a plot. The [benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) flag comparisons run on smaller systems.
 
 ## Try a Hubbard dimer
 
@@ -78,14 +76,26 @@ with jax.enable_x64():
 
 The energy is **−1.25** and the variance is **0.5625**. An eigenstate would have zero variance.
 
-**🔬 Try it.** Set `U=0.0` and watch the variance drop to zero. [Why is the energy stationary in both cases?](examples/hubbard.py)
+**🔬 Try it.** Set `U=0.0` and watch the variance drop to zero.
+
+<details>
+<summary>Why does the energy fluctuate when the solver sees no slope?</summary>
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/assets/user_guide/dimer_variance.compact.svg">
+  <img src="docs/assets/user_guide/dimer_variance.svg" alt="Two electrons share a site half the time. The interaction costs U together and zero apart. The variance is U²/4, reaching 0.5625 in squared hopping units at U/t = 1.5.">
+</picture>
+
+The hopping energy is fixed. The electrons share a site half the time, so the interaction costs either zero or `U` with equal probability. That gives a variance of `U²/4`. [Check which part of the motion a single determinant misses](examples/hubbard.py).
+
+</details>
 
 ### More examples
 
 <details>
 <summary>Quench a fermion chain and measure the energy drift</summary>
 
-Find a variational ground state and its excitation frequencies on an eight-site ring at half filling. Then switch off the interaction. The energy of the new Hamiltonian should stay constant as the state evolves.
+Start with four fermions on an eight-site ring. Find a low-energy state and its excitation frequencies, then switch off the repulsion. How well does the time evolution conserve energy?
 
 ```python
 import jax
@@ -115,7 +125,14 @@ with jax.enable_x64():
     print("Maximum energy drift", abs(energies - energies[0]).max())
 ```
 
-The ground-state energy is about −3.28527. The [quickstart notebook](docs/user_guide/quickstart.ipynb) plots how the density changes after the quench.
+After the quench the density oscillates while the energy of the new Hamiltonian stays constant up to numerical error. The [quickstart](docs/user_guide/quickstart.ipynb) plots both.
+
+**How good was the starting state?** Before the quench, a single Slater determinant gives an energy of about −3.28527. [Superpose four determinants](docs/user_guide/lcgs.ipynb#slater-branches) and the energy barely changes, but the variance drops by more than a factor of four.
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/assets/user_guide/slater_convergence.compact.svg">
+  <img src="docs/assets/user_guide/slater_convergence.svg" alt="Four fermions on an eight-site ring. Going from one to four determinants changes energy per site from −0.4107 to −0.4164 in hopping units. The variance per site falls from 0.0339 to 0.0080 in squared hopping units.">
+</picture>
 
 </details>
 
@@ -161,7 +178,7 @@ The free energy falls from −0.980247 to −1.477086. The [moving-frame example
 
 ## Package architecture
 
-To [write a model](docs/user_guide/new_model.ipynb), combine operator terms or define an energy function. Imports between layers run downward. The [architecture guide](https://sirui-lu.com/gaussianx/user_guide/architecture/) walks through one optimization step.
+The same driver that optimizes the fermion chain can find the ground state of a [bosonic lattice](docs/user_guide/new_model.ipynb). [Follow one optimization step](https://sirui-lu.com/gaussianx/user_guide/architecture/#variational-execution-and-automatic-differentiation-dataflow), then use the state to compute the [excitation spectrum](examples/bose_hubbard_spectra.py).
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/architecture/layers_dag.compact.svg">

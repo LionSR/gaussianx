@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import re
 from collections.abc import Iterator
 from functools import cache
@@ -44,6 +45,9 @@ FIGURES = (
     "user_guide/methods_map",
     "user_guide/transformations",
     "user_guide/methods",
+    "user_guide/dimer_variance",
+    "user_guide/slater_convergence",
+    "user_guide/bond_convergence",
     "overview/kerr_revival",
     "overview/kerr_snapshots",
     "overview/systems",
@@ -52,6 +56,49 @@ FIGURES = (
     "user_guide/ngsmps_loop",
     "user_guide/experiment_store_flow",
 )
+
+
+def slater_data() -> list[tuple[int, float, float]]:
+    """Read the printed eight-site energies and variances without running the notebook."""
+    notebook = json.loads((ROOT / "docs/user_guide/lcgs.ipynb").read_text())
+    output = "\n".join(
+        "".join(stream["text"])
+        for cell in notebook["cells"]
+        for stream in cell.get("outputs", [])
+        if stream.get("name") == "stdout"
+    )
+    rows = [
+        (int(m), float(energy), float(variance))
+        for m, energy, variance in re.findall(
+            r"M = +(\d+): +E/L = (\S+), +Var\(H\)/L = (\S+)", output
+        )
+    ]
+    if [m for m, _, _ in rows] != [1, 2, 4]:
+        raise ValueError("Check the saved Slater branch comparison in lcgs.ipynb")
+    if not all(-0.45 <= e <= 0 and 0 <= v <= 0.04 for _, e, v in rows):
+        raise ValueError("Adjust the energy or variance scale in slater_convergence")
+    return rows
+
+
+def bond_data() -> dict[float, list[tuple[int, float]]]:
+    """Plot the distance to the largest recorded MPS bond at each coupling."""
+    source = ROOT / "benchmarks/ngsmps/bond_convergence_2x6.csv"
+    with source.open(newline="") as stream:
+        energies = {
+            (float(row["lam"]), int(row["max_bond"])): float(row["E_per_site"])
+            for row in csv.DictReader(stream)
+            if row["ansatz"] == "ngsmps"
+        }
+    series = {
+        coupling: [
+            (bond, abs(energies[coupling, bond] - energies[coupling, 96]))
+            for bond in (16, 24, 32, 48, 64)
+        ]
+        for coupling in (0.8, 2.4)
+    }
+    if not all(1e-6 <= d <= 1e-1 for values in series.values() for _, d in values):
+        raise ValueError("Adjust the logarithmic scale in bond_convergence")
+    return series
 
 
 def kerr_data() -> list[tuple[float, float, float, float]]:
@@ -186,9 +233,15 @@ def reading() -> dict[str, str]:
         entanglement=pages["spins"],
     )
     intro = (docs / "user_guide/introduction.md").read_text(encoding="utf-8")
-    sections = re.findall(r"^### \d+\..*?\{ #([\w-]+) \}", intro, re.MULTILINE)
-    for plate, section in zip(gallery()["Methods"], sections, strict=True):
-        pages[plate.key] = "user_guide/introduction/#" + section
+    # Bind each drawing to its subject, independent of the order of the sections.
+    sections = re.findall(r'\{ #([\w-]+) data-figure="([\w-]+)" \}', intro)
+    keys = [key for _, key in sections]
+    if sorted(keys) != sorted(plate.key for plate in gallery()["Methods"]):
+        raise ValueError(
+            "Each method needs one matching data-figure in introduction.md"
+        )
+    for section, key in sections:
+        pages[key] = "user_guide/introduction/#" + section
     return pages
 
 
@@ -309,6 +362,9 @@ def render(name: str, compact: bool) -> str:
     svg = template.render(
         compact=compact,
         width=320 if compact else 840,
+        slater_data=slater_data,
+        bond_data=bond_data,
+        log10=log10,
         kerr_data=kerr_data,
         density=oscillator_density,
         kerr_contours=kerr_contours,

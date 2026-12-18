@@ -1,12 +1,11 @@
 """Automatic API reference & root-doc generator for MkDocs (`mkdocs-gen-files`).
 
-Discovers every public module under ``src/gaussianx/`` and writes a corresponding
-``mkdocstrings`` page under ``reference/``, plus mirrors root ``NOTATION.md`` and
-``benchmarks/README.md`` into the built site with repo-relative links rewritten
-to GitHub URLs so every benchmark PDF/CSV/script link resolves cleanly.
+Generate public module pages and mirror the repository's notation, examples
+and benchmark guides. Link scripts and results to GitHub and keep figures local.
 """
 
 import json
+import posixpath
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -16,27 +15,21 @@ import mkdocs_gen_files
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 REPO_BLOB = "https://github.com/LionSR/gaussianx/blob/main"
-_MD_LINK_RE = re.compile(r"(!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\()([^)]+)(\))")
+# Match the destination alone so a linked image resolves both URLs.
+_MD_LINK_RE = re.compile(r"(?<=\]\()[^)]+(?=\))")
 
 
-def _rewrite_links(text: str, base_dir: str) -> str:
-    """Rewrite repo-relative Markdown links to GitHub blob URLs for mirrored pages."""
+def _rewrite_links(text: str, src: str, dst: str) -> str:
+    """Resolve repository links relative to the source file of a mirrored page."""
 
     def repl(match: re.Match[str]) -> str:
-        prefix, target, suffix = match.groups()
+        target = match[0]
         if target.startswith(("http://", "https://", "#", "mailto:")):
-            return match.group(0)
-        rel = (Path(base_dir) / target).as_posix()
-        # Normalize '..' segments against repository root.
-        parts: list[str] = []
-        for seg in rel.split("/"):
-            if seg in ("", "."):
-                continue
-            if seg == ".." and parts:
-                parts.pop()
-            elif seg != "..":
-                parts.append(seg)
-        return f"{prefix}{REPO_BLOB}/{'/'.join(parts)}{suffix}"
+            return target
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(src), target))
+        if path.startswith("docs/assets/"):
+            return posixpath.relpath(path.removeprefix("docs/"), posixpath.dirname(dst))
+        return f"{REPO_BLOB}/{path}"
 
     return _MD_LINK_RE.sub(repl, text)
 
@@ -44,14 +37,17 @@ def _rewrite_links(text: str, base_dir: str) -> str:
 nav = mkdocs_gen_files.Nav()
 
 # Mirror repository-level canonical markdown docs into the built site.
-for src_rel, dst_rel, base_dir in (
-    ("NOTATION.md", "notation.md", ""),
-    ("benchmarks/README.md", "benchmarks/table.md", "benchmarks"),
+for src_rel, dst_rel in (
+    ("NOTATION.md", "notation.md"),
+    ("examples/README.md", "user_guide/examples.md"),
+    ("benchmarks/README.md", "benchmarks/table.md"),
 ):
     src_path = ROOT / src_rel
     if src_path.exists():
         with mkdocs_gen_files.open(dst_rel, "w") as fd:
-            fd.write(_rewrite_links(src_path.read_text(encoding="utf-8"), base_dir))
+            fd.write(
+                _rewrite_links(src_path.read_text(encoding="utf-8"), src_rel, dst_rel)
+            )
         mkdocs_gen_files.set_edit_path(dst_rel, src_path.relative_to(ROOT))
 
 # Derive both the sidebar and the in-page package directories from the same

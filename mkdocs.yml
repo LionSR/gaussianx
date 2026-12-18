@@ -109,6 +109,7 @@ nav:
   - User Guide:
       - Introduction to Methods: user_guide/introduction.md
       - Quickstart: user_guide/quickstart.ipynb
+      - Short examples: user_guide/examples.md
       - Architecture: user_guide/architecture.md
       - Writing a New Model: user_guide/new_model.ipynb
       - Non-Gaussian States: user_guide/non_gaussian.ipynb

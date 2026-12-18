@@ -24,13 +24,25 @@ Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpos
 
 </div>
 
-[Physics in pictures](illustrations.md) pairs each sketch with a plot. Browse by system or method and download the figures and data.
+[Physics in pictures](illustrations.md) pairs each sketch with a plot. Check the [benchmarks](benchmarks/index.md) for system sizes and the [notation guide](notation.md) for units.
 
-## Using gaussianx { #navigation }
+## How much does a single determinant miss? { #navigation }
 
-- [Quench a chain](user_guide/quickstart.ipynb), [build a model](user_guide/new_model.ipynb) or [resume a sweep](user_guide/experiments.ipynb).
-- Try [non-Gaussian transformations](user_guide/non_gaussian.ipynb), [superpositions](user_guide/lcgs.ipynb) or [matrix product states](user_guide/ngsmps.ipynb).
-- Compare [benchmarks](benchmarks/index.md) or check the [notation](notation.md).
+An eigenstate has zero energy variance. You can [try this on two sites](user_guide/examples.md), then put four fermions on the [eight-site ring](user_guide/quickstart.ipynb). The hopping amplitude is $t$ and nearest neighbors repel with strength $V=1.5t$.
+
+<figure class="doc-figure" markdown="1">
+
+[![At fixed repulsion, going from one to four determinants lowers the energy per site from −0.4107 to −0.4164 in hopping units. The energy variance per site falls from 0.0339 to 0.0080 in squared hopping units.](assets/user_guide/slater_convergence.svg)](assets/user_guide/slater_convergence.svg)
+
+<figcaption markdown="1">
+
+[Going from one determinant to four](user_guide/lcgs.ipynb#slater-branches) lowers the energy by 1.4%. The variance drops by more than a factor of four. [Vary the repulsion](user_guide/experiments.ipynb) to see how the single determinant responds.
+
+</figcaption>
+
+</figure>
+
+What if the lattice can move too? See how an electron [displaces one oscillator](user_guide/non_gaussian.ipynb). On [a two-leg ladder](user_guide/ngsmps.ipynb), that distortion changes how easily electrons hop.
 
 ## Package architecture
 
@@ -40,7 +52,7 @@ Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpos
 
 <figcaption markdown="1">
 
-Imports run down the stack. [Follow one optimization step](user_guide/architecture.md).
+When you [build a model](user_guide/new_model.ipynb), the solver only needs to know how the state and Hamiltonian fit together. [Follow one optimization step](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow).
 
 </figcaption>
 

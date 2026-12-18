@@ -1,6 +1,6 @@
 # Package architecture { #architecture-and-dependency-layering }
 
-A model specifies the physics. A state represents a family of trial solutions. A driver searches that family or evolves a state in time. For example, the same `GroundState` driver can optimize a Slater determinant or a Gaussian state dressed by phonons.
+Can the same solver handle a Slater determinant and an electron dressed by phonons? Yes. `GroundState` asks the state how to take a step and the Hamiltonian how much that step changes the energy.
 
 ## Package layers { #five-layer-dependency-dag }
 
@@ -16,18 +16,16 @@ Imports between layers run downward. A solver can use an operator, and an operat
 
 </figure>
 
-If you are [adding a model](new_model.ipynb), start with the terms in [`operator`](../reference/gaussianx/operator/index.md). A new family of trial states belongs in [`vqs`](../reference/gaussianx/vqs/index.md). For a sweep over couplings, [`experiment`](experiments.ipynb) handles checkpoints and run IDs.
+To [add a model](new_model.ipynb), start with the terms in [`operator`](../reference/gaussianx/operator/index.md). If the physics calls for a different family of states, the change belongs in [`vqs`](../reference/gaussianx/vqs/index.md). You can keep the driver in either case.
 
 <details id="package-responsibilities-and-boundaries" markdown="1">
-<summary>Import rules for contributors</summary>
+<summary>Which way can an import go?</summary>
 
-- The mathematical kernels depend only on each other, the standard library, JAX, NumPy and `fermix`.
-- `vqs` and `transformations` keep operators and solvers out of their top-level imports.
-- `operator` includes `Holstein`, `SpinBoson` and `Polaron`. It uses layers 0–2 only and never imports `driver`, `fock`, `observable`, `models`, `tn` or `ed`.
-- `driver` and `fock` are independent of each other and of `observable`. All three are independent of `models`.
-- Import `gaussianx.tn` or `gaussianx.ed` explicitly to use an external backend. The core never imports these adapters.
+Take the `Holstein` operator. It can use a state and the mathematical kernels below it. Importing the driver that optimizes that state would reverse the dependency. For the same reason, `vqs` and `transformations` keep operators and solvers out of their top-level imports.
 
-The [contract tests](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py) inspect Python imports. See the [API reference](../reference/gaussianx/index.md) for individual modules.
+`driver` and `fock` work independently of each other and of `observable`. All three keep `models` out of their imports. External backends live outside the stack. Import `gaussianx.tn` or `gaussianx.ed` explicitly when you need one.
+
+The [contract tests](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py) check these imports. The [API reference](../reference/gaussianx/index.md) shows where each object lives.
 
 </details>
 
@@ -47,6 +45,8 @@ JAX differentiates the energy with respect to the trial parameters. A retraction
 
 </figure>
 
+The [minimizer](../reference/gaussianx/minimizers/index.md) can ask any compatible state to project a proposed direction and measure its length. Special derivative rules handle [repeated eigenvalues](../reference/gaussianx/geometry/tangent.md) and [vanishing overlaps](../reference/gaussianx/gaussian/transition.md).
+
 For [electron–phonon models](ngsmps.ipynb), averaging over just the phonons leaves an effective electronic Hamiltonian. Either an exact solver or a matrix product state solver can take over at that point.
 
 ## A state as a JAX PyTree { #variational-state-pytrees-and-ansatz-composition }
@@ -65,10 +65,8 @@ The four array leaves hold the boson displacement, the two covariances and the d
 
 </figure>
 
-## Design invariants
+## What changes between steps? { #design-invariants }
 
-- **Immutable parameters.** A state update returns a new PyTree. [Checkpoints](experiments.ipynb) store the array leaves so a run can resume with the same structure.
-- **Manifold operations.** The state defines how to project a proposed direction, measure its length and retract a step. The [minimizers](../reference/gaussianx/minimizers/index.md) use those operations across different state families.
-- **Differentiable kernels.** Spectral functions and overlap routines use special derivative rules at repeated eigenvalues and vanishing overlaps. See [`geometry.tangent`](../reference/gaussianx/geometry/tangent.md) and [`gaussian.transition`](../reference/gaussianx/gaussian/transition.md).
-- **Compiled iterations.** Core optimization and integration loops use `jax.lax.while_loop` or `jax.lax.scan`, so they can run inside `jax.jit` and `jax.vmap`.
-- **Shared conventions.** The [notation guide](../notation.md) fixes the mode order, covariance signs, purity conditions and entropy units.
+Each update returns a new PyTree. The arrays change while the structure stays fixed. JAX can compile the iteration with `jax.lax.while_loop` or `jax.lax.scan` and batch independent runs with `jax.vmap`.
+
+A [checkpoint](experiments.ipynb) saves the array leaves. To restore it, supply a matching tree and keep the same [mode order and covariance conventions](../notation.md). A matrix can have the right shape and still describe the wrong state if you swap the modes.

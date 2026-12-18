@@ -15,15 +15,21 @@ MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustr
 
 ## Add a physics example
 
-1. Ask a single question. Write one sentence that answers it for the particular calculation shown.
-2. Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
-3. Add an `Illustration` in `systems()`, `problems()` or `methods()`. Select a slice from a tracked CSV or NPZ, or give the exact formula. Keep the units, labels, source, paper and reading note together. Mark a smaller calculation with `partial=True` and name both sizes when available.
-4. For a benchmark, use the same key in the index icon and in `<!-- illustration: key -->` below the page’s metadata. Questions use the icons in the methods introduction. Check the reading links when adding a method.
-5. Inspect the wide, square and portrait figures in both themes. Check that the diagram labels point to the right objects, the plot answers the question, and axes and keys remain legible on a phone.
+Start with a question that the plotted values can answer. For example, how much does the energy change when the bond dimension grows? Give the answer for the calculation shown.
 
-The renderer checks XML, matching example keys, finite values, increasing abscissas and axis limits. Numerical work belongs in the source calculation. The chart template only maps the recorded values to the selected scale.
+Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
 
-The [methods introduction](../user_guide/introduction.md) uses [shared choices](diagrams/method_routes.j2) for the method guide and [shared drawings and labels](diagrams/transformation_rows.svg.j2) for the transformation guide. Keep the Markdown image references named `method-guide` and `transformation-guide`. GitHub displays the wide diagrams and MkDocs replaces them with linked rows.
+An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawing to a slice of a tracked CSV or NPZ, or to an exact formula. Keep units and labels with the data, and cite the source in the reading note. For a smaller calculation set `partial=True` and name both sizes when available. In a Markdown table, use `\lvert x\rvert` for an absolute value or `\vert` for a ket. A literal vertical bar starts another column and can hide the scope label.
+
+The key ties a benchmark’s index icon to `<!-- illustration: key -->` below the page metadata. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The gallery can then link to the right explanation even when sections move.
+
+Inspect the wide, square and portrait figures in both themes. Can you follow the labels and read the axes on a phone? The renderer also checks XML, matching keys, finite values, increasing abscissas and axis limits.
+
+## Update a guide diagram
+
+The [method guide](diagrams/method_routes.j2) and the [transformation guide](diagrams/transformation_rows.svg.j2) share their drawings with the linked rows in MkDocs. Preserve the Markdown image references `method-guide` and `transformation-guide` so GitHub displays the wide diagrams.
+
+The [dimer](diagrams/dimer_variance.svg.j2) draws the exact variance U²/4 from the [two-site example](../../examples/hubbard.py). The [ring](diagrams/slater_convergence.svg.j2) reads saved energies and variances from [the superposition notebook](../user_guide/lcgs.ipynb). The [ladder](diagrams/bond_convergence.svg.j2) compares each energy per site in the [bond sweep](../../benchmarks/ngsmps/bond_convergence_2x6.csv) with the value at χ = 96 for the same coupling. The renderer uses these saved results without executing notebooks.
 
 ## Extend the API reference
 
