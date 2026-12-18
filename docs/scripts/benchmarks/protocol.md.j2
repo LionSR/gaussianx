@@ -1,0 +1,58 @@
+{% from "notes.md.j2" import badge -%}
+# {{ title }}
+
+{{ intro }}
+
+## What to report
+
+The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml) asks for one claim. Starting from a task fills in its ID, paper revision and panel.
+
+{% for need in report.needs.values() %}
+- **{{ need.label }}.** {{ need.evidence }}
+{% endfor %}
+
+{% for label, hint in report.fields.items() if label not in ("Claim", "Evidence") %}
+**{{ label }}.** {{ hint }}
+
+{% endfor %}
+<details id="example" markdown="1">
+<summary>Example · Check a Holstein peak without running code</summary>
+
+{{ example }}
+
+</details>
+
+## When results differ
+
+{{ when_different }}
+
+## Review a result
+
+{{ review }}
+
+| Outcome | Evidence |
+|---|---|
+{% for key, rule in report.outcomes.items() %}
+| {{ key|title }} | {{ rule }} |
+{% endfor %}
+
+## Scoring criteria
+
+{{ scoring }}
+
+| Severity | Confidence |
+|---|---|
+{% for row in levels %}
+| {{ badge("s" ~ loop.index) }} {{ row.severity }} | {{ badge("c" ~ loop.index) }} {{ row.confidence }} |
+{% endfor %}
+
+{{ examples }}
+
+[Browse all reproduction notes](index.md#reproduction-notes) · [Reproduction queue](queue.md)
+
+<details markdown="1">
+<summary>Run the examples</summary>
+
+{{ run }}
+
+</details>

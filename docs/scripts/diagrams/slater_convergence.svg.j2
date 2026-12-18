@@ -1,52 +1,52 @@
 {% extends "figure.svg.j2" %}
-{% set height = 560 if compact else 250 %}
+{% set height = 385 if compact else 223 %}
 {% set samples = slater_data() %}
-{% block title %}What changes as we superpose more Slater determinants?{% endblock %}
-{% block description %}Four fermions on an eight-site ring with hopping t and repulsion V = 1.5t. {% for count, energy, variance in samples %}With {{ count }} determinant{{ '' if count == 1 else 's' }}, energy per site {{ energy }} in units of t, energy variance per site {{ variance }} in units of t squared. {% endfor %}{% endblock %}
+{% block title %}What changes when we superpose Slater determinants?{% endblock %}
+{% block description %}Four fermions can hop around a ring and repel their neighbors. With one, two and four Slater determinants, the mean energy barely moves as the spread of measured energies narrows. Each bar spans one standard deviation on either side of the mean.{% endblock %}
 {% block drawing %}
-  <style>svg:root { max-width: 100%; height: auto } .values { font-variant-numeric: tabular-nums }</style>
-  <g transform="translate({{ '160 92' if compact else '120 120' }})" text-anchor="middle">
-    <text class="heading" y="{{ -67 if compact else -90 }}">Four fermions on a ring</text>
-    <g transform="scale({{ 0.84 if compact else 1 }})">
+  <style>svg:root { max-width: 100%; height: auto }</style>
+  <g transform="translate({{ '146 102' if compact else '120 120' }})" text-anchor="middle">
+    <text class="heading" x="14" y="{{ -77 if compact else -90 }}">Fermions on a ring</text>
+    <g transform="scale({{ 0.86 if compact else 1 }})">
       <path d="M-25 -60H25L60 -25V25L25 60H-25L-60 25V-25Z" class="line blue"/>
       {% for x,y in [(-25,-60),(25,-60),(60,-25),(60,25),(25,60),(-25,60),(-60,25),(-60,-25)] %}
-      <circle cx="{{ x }}" cy="{{ y }}" r="9" stroke="currentColor" stroke-width="2.1" class="{{ 'rust' if loop.index in (1,2,4,7) else 'blue' }}" fill="{{ 'currentColor' if loop.index in (1,2,4,7) else 'var(--paper)' }}"/>
+      {% set occupied = loop.index in (1,2,4,7) %}
+      <circle cx="{{ x }}" cy="{{ y }}" r="9" stroke="currentColor" stroke-width="2.1" class="{{ 'rust' if occupied else 'blue' }}" fill="{{ 'currentColor' if occupied else 'var(--paper)' }}"/>
       {% endfor %}
       <path class="line rust" d="M-13 -60H13m-5 -4 5 4-5 4M-8 -64l-5 4 5 4M69 21Q91 0 70 -19m1 9-1-9 9 2" style="stroke-width:2.4"/>
-      <text class="math rust" y="-35">V</text>
-      <text class="math rust" x="98" y="6">t</text>
-      <text class="small" y="2">8 sites</text>
-      <text y="23">V/t = 1.5</text>
     </g>
-    <text class="muted small" y="{{ 80 if compact else 97 }}">One possible configuration</text>
+    <text class="rust" y="{{ -24 if compact else -31 }}">Repulsion</text>
+    <text class="rust" x="{{ 80 if compact else 91 }}" y="5" text-anchor="start">Hop</text>
   </g>
   {% if compact %}
-  <path class="line rule" d="M10 193H310"/>
+  <path class="line rule" d="M8 182H312"/>
   {% else %}
-  <path class="line rule" d="M250 23V225"/>
+  <path class="line rule" d="M273 18V205"/>
   {% endif %}
-  {% for title, key, color, limit in [('Energy per site (t)',1,'blue',0.45),('Energy variance per site (t²)',2,'rust',0.04)] %}
-  {% set x = 172 if compact else 408+281*loop.index0 %}
-  {% set y = (229+163*loop.index0 if compact else 30) %}
-  {% set dx,h = (91,66) if compact else (83,104) %}
-  <g transform="translate({{ x }} {{ y }})" class="values" text-anchor="middle">
-    <text class="heading" x="-10">{{ title }}</text>
-    <g transform="translate(0 {{ 27 if key==1 else 33+h }})">
-      <path d="M{{ -dx-26 }} 0H{{ dx+26 }}" stroke="currentColor" class="muted"/>
-      <text class="small muted" x="{{ -dx-39 }}" y="5">0</text>
-      {% for row in samples %}
-      {% set tip = (-h*row[key]/limit)|round(2) %}
-      <g transform="translate({{ dx*(loop.index0-1) }} 0)" class="{{ color }}">
-        <rect x="-17" y="{{ [tip,0]|min }}" width="34" height="{{ tip|abs }}" fill="currentColor" fill-opacity=".18"/>
-        <path class="line" d="M-17 {{ tip }}h34" style="stroke-width:3"/>
-        <text class="small" y="{{ tip + (20 if key==1 else -10) }}">{{ ('%.4f'|format(row[key]))|replace('-','−') }}</text>
-      </g>
-      {% endfor %}
+  {% macro interval(half) %}
+    <path d="M-{{ half }} -7v14m0 -7H{{ half }}m0 -7v14" class="line rust" style="stroke-width:2.3"/>
+  {% endmacro %}
+  {% macro mean() %}
+    <circle r="6" class="blue" fill="currentColor" stroke="var(--paper)" stroke-width="2"/>
+  {% endmacro %}
+  <g transform="translate({{ '26 213' if compact else '414 31' }})">
+    {{ mean() }}
+    <text x="13" y="5" class="blue">Mean energy</text>
+    <g transform="translate({{ 159 if compact else 201 }} 0)">
+      {{ interval(16) }}
+      <text x="26" y="5" class="rust">Spread (±σ)</text>
     </g>
-    {% for row in samples %}
-    <text class="muted small" x="{{ dx*(loop.index0-1) }}" y="{{ h+66 }}">{{ row[0] }}</text>
-    {% endfor %}
+  </g>
+  {% set left,center,scale = (7,230,78) if compact else (314,641,169) %}
+  {% set y,step = (260,47) if compact else (82,52) %}
+  <path d="M{{ center }} {{ y-19 }}v{{ 2*step+38 }}" class="line rule" stroke-dasharray="3 5"/>
+  {% for count,offset,spread in samples %}
+  <g transform="translate(0 {{ y+loop.index0*step }})">
+    <text x="{{ left }}" y="5" class="{{ 'small' if compact else '' }}">{{ {1:'One',2:'Two',4:'Four'}[count] }} determinant{{ '' if count == 1 else 's' }}</text>
+    <g transform="translate({{ (center+offset*scale)|round(2) }} 0)">
+      {{ interval((spread*scale)|round(2)) }}
+      {{ mean() }}
+    </g>
   </g>
   {% endfor %}
-  <text class="muted" text-anchor="middle" x="{{ 160 if compact else 542 }}" y="{{ height-14 if compact else 234 }}">Number of Slater determinants</text>
 {% endblock %}

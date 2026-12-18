@@ -189,7 +189,7 @@ def test_two_qe_bound_states_and_dipolar_coupling():
         assert twq.two_qe_critical_detunings(0, J=1.0, delta=0.02, g=0.4)[1] < 0.0
         assert np.isnan(twq.exact_dipolar_coupling_midgap(0, J=1.0, delta=0.02, g=0.4))
 
-        # Closed-form Eq. (11) equals the first-sheet self-energy at z = 0 for both topologies and orders
+        # Closed-form Eq. (15) equals the first-sheet self-energy at z = 0 for both topologies and orders
         xs = np.arange(-4, 5)
         for delta in (0.3, -0.3, 0.7, -0.7):
             closed = np.asarray(twq.markov_dipolar_midgap(xs, J=1.3, delta=delta, g=0.4))
@@ -235,7 +235,7 @@ def test_bound_states_match_finite_chain_diagonalization():
 
 
 def test_band_edge_power_law_and_collective_decay():
-    """Branch-cut t^-3 law at a band edge and the topology-dependent collective decay (Eq. 14)."""
+    """Branch-cut t^-3 law at a band edge and the topology-dependent collective decay (Eq. 19)."""
     with jax.enable_x64():
         # Lower band edge, Fig. S3 parameters: the edge detour dominates D(t) and follows |K_0|^2
         for t_val, rtol in ((200.0, 2e-3), (1000.0, 2e-4)):
@@ -259,7 +259,7 @@ def test_band_edge_power_law_and_collective_decay():
 
 
 def test_scattering_matches_t_matrix_and_published_formula():
-    """Transmission amplitudes equal the T-matrix built from the bath Green's functions, and Eq. (18)."""
+    """Transmission amplitudes equal the T-matrix built from the bath Green's functions, and Eq. (21)."""
     with jax.enable_x64():
         J, eta = 1.0, 1e-12
         for delta in (0.5, -0.5):
@@ -279,7 +279,7 @@ def test_scattering_matches_t_matrix_and_published_formula():
                         twq.ssh_greens_ab(z, x, J=J, delta=delta)
                     )
 
-                # One emitter coupled to A_0 and B_0 with g alpha and g (1 - alpha), Eq. (17)
+                # One emitter coupled to A_0 and B_0 with g alpha and g (1 - alpha), Eq. (20)
                 Delta, g = 1.5 * band, 0.4
                 g_aa, g_ab = greens(0)
                 for alpha in (0.0, 0.3, 1.0):
@@ -289,7 +289,7 @@ def test_scattering_matches_t_matrix_and_published_formula():
                     t_mod, _ = twq.scattering_1qe(ks, Delta, J=J, delta=delta, g=g, alpha=alpha, band=band)
                     np.testing.assert_allclose(np.asarray(t_mod), t_ref, atol=1e-9)
 
-                # Two emitters on A_0 and B_x, Eq. (18)
+                # Two emitters on A_0 and B_x, Eq. (21)
                 Delta, g = 1.65 * band, 0.1
                 for x12 in (0, 2, 3):
                     g_aa, g_ab = greens(x12)

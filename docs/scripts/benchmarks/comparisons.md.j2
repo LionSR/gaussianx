@@ -1,0 +1,26 @@
+# {{ title }}
+
+{{ intro | replace("{paper_count}", paper_count) }}
+
+<details markdown="1">
+<summary>{{ verification.title }}</summary>
+
+{{ verification.body }}
+
+</details>
+
+{% for section in sections %}
+{% if section.anchor is defined %}
+<a id="{{ section.anchor }}"></a>
+
+{% endif %}
+## {{ section.heading }}
+
+| {{ section.target_label | default("Figures") }} | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+{% for row in section.rows %}
+| {{ row.target }} | {{ row.calculation }} | {{ row.limits }} |
+{% endfor %}
+
+{% endfor %}
+{{ conclusion }}

@@ -8,8 +8,10 @@ exclude_docs: |
   /coordinates.md
   /notes/
   /scripts/
+  /benchmarks/**/*.yml
 
 hooks:
+  - docs/scripts/guide_pages.py
   - docs/scripts/render_diagrams.py
 
 theme:
@@ -95,12 +97,15 @@ markdown_extensions:
 
 extra_css:
   - stylesheets/guide.css
+  - stylesheets/figures.css
   - stylesheets/benchmarks.css
+  - stylesheets/reproduction.css
 
 extra_javascript:
   - javascripts/mathjax.js
   - javascripts/gallery.js
   - javascripts/physics.js
+  - javascripts/queue.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 nav:
@@ -119,6 +124,8 @@ nav:
       - Figure gallery: illustrations.md
   - Benchmarks:
       - Overview: benchmarks/index.md
+      - Reproduction protocol: benchmarks/protocol.md
+      - Reproduction queue: benchmarks/queue.md
       - Electrons, spins and phonons:
           - Polarons and impurities: benchmarks/electron_phonon/shi_2018_ngs.md
           - Thermal Holstein and BCS: benchmarks/electron_phonon/shi_2020_thermal.md
@@ -142,7 +149,8 @@ nav:
           - Vibrating junctions: benchmarks/impurities/shi_2019_anderson_holstein.md
           - Superconducting leads: benchmarks/impurities/wei_2025_sc_kondo.md
           - Cavity Kondo effect: benchmarks/impurities/mochida_2024_cavity_kondo.md
-          - Emitters in a topological waveguide: benchmarks/impurities/bello_2019_topological_wqed.md
+      - Waveguide QED:
+          - Emitters in a topological waveguide: benchmarks/waveguide_qed/bello_2019_topological_wqed.md
       - Polarons and Bose gases:
           - Bose polarons: benchmarks/polarons/christianen_bose_polaron.md
           - Rydberg impurities: benchmarks/polarons/ashida_2019_boson_kondo.md

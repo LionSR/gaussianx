@@ -30,7 +30,7 @@ python benchmarks/topological_wqed/reproduce_1811_04390.py --figures 2,5,S4
 - the SSH dispersion, Zak phase, and the bath Green's functions $G_{AA}$, $G_{AB}$ on both Riemann sheets, with the single- and two-emitter self-energies;
 - bound states in the three gaps from the pole equation (`solve_single_qe_bound_states`, `solve_two_qe_bound_states`, compatible with `jax.vmap`), their wavefunctions, and the decomposition of $C_e(t)$ into bound states, unstable poles and branch-cut detours (`single_qe_contour_decomposition`);
 - finite chains with open or periodic boundaries and batched disorder (`build_ssh_single_excitation_hamiltonian`, `evolve_single_excitation`, `disorder_bound_state_inv_length`), and the edge-state corrections of SM Sec. S5;
-- the chiral dipolar XY chain of Eq. (12) with a matrix-free Lanczos solver in fixed-magnetization sectors (`solve_spin_chain_u1_sector`, `spin_chain_phase_diagram`, `spin_chain_correlations_u1`);
+- the chiral dipolar XY chain of Eq. (16) with a matrix-free Lanczos solver in fixed-magnetization sectors (`solve_spin_chain_u1_sector`, `spin_chain_phase_diagram`, `spin_chain_correlations_u1`);
 - single-photon transmission and reflection for one and two emitters (`scattering_1qe`, `scattering_2qe`).
 
 ## Compute
@@ -58,4 +58,4 @@ Two printed expressions differ from what the calculation gives:
 - **SM Sec. S2, long-time expansion.** The second line gives $K_0(t) \simeq \pm(\pi g^2)^{-1/2}\sqrt{\cdot}\,t^{-3/2}$. Integrating the first line gives $\pm(\sqrt{\pi}\,g^2)^{-1}\sqrt{\cdot}\,t^{-3/2}$, which is what the branch-cut integral follows numerically (test `test_band_edge_power_law_and_collective_decay`).
 - **SM Sec. S5, three-level model.** The eigenvalues of the printed $H_{\mathrm{eff}}$ at $\Delta = 0$ are $0, \pm\sqrt{\epsilon^2 + 2\tilde g^2}$; the text prints $\omega_0 = \sqrt{\epsilon^2 - 2\tilde g^2}$.
 
-The transmission formulas of Eqs. (17)–(18) are the causal amplitudes for a right-moving incident wave, $\pm\sin k < 0$ in the upper/lower band. For the other sign of $k$ they give the complex conjugate, with the same $\lvert t\rvert^2$.
+The transmission formulas of Eqs. (20)–(21) are the causal amplitudes for a right-moving incident wave, $\pm\sin k < 0$ in the upper/lower band. For the other sign of $k$ they give the complex conjugate, with the same $\lvert t\rvert^2$.

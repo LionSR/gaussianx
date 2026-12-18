@@ -3,7 +3,8 @@ r"""Topological waveguide QED in a photonic Su–Schrieffer–Heeger bath (`arXi
 Implements the analytical and numerical kernels for quantum emitters (QEs) coupled
 to a one-dimensional photonic Su–Schrieffer–Heeger (SSH) waveguide from M. Bello,
 G. Platero, J. I. Cirac, and A. González-Tudela, *Unconventional quantum optics in
-topological waveguide QED*, Science Advances **5**, eaaw0297 (2019):
+topological waveguide QED*, Science Advances **5**, eaaw0297 (2019). Equation
+numbers follow `arXiv:1811.04390v2`.
 
 - **SSH band structure and topology:** Bloch coupling $f(k)$, dispersion $\pm\omega(k)$,
   Bloch phase $\phi(k)$, group velocity, discretized Wilson-loop Zak phase
@@ -406,7 +407,7 @@ def markov_dipolar_midgap(
     delta: Array | float = 0.2,
     g: Array | float = 0.4,
 ) -> Array:
-    r"""Closed-form directional mid-gap coupling $J_{12}^{AB}(\Delta = 0)$ (Eq. 11 of `1811.04390`).
+    r"""Closed-form directional mid-gap coupling $J_{12}^{AB}(\Delta = 0)$ (Eq. 15 of `1811.04390v2`).
 
     With $r = (1 - |\delta|) / (1 + |\delta|)$ the coupling is
     $\frac{g^2}{J(1 + |\delta|)} (-r)^{x_{12}}$ for $\delta > 0$, $x_{12} \ge 0$,
@@ -663,7 +664,7 @@ def two_qe_critical_detunings(
     delta: float = 0.5,
     g: float = 0.8,
 ) -> tuple[float, float]:
-    r"""Critical detunings $(\Delta_c^{\mathrm{out}}, \Delta_c^{\mathrm{mid}})$ for symmetric two-QE $AB$ bound states (SM Eqs. S14–S15)."""
+    r"""Critical detunings $(\Delta_c^{\mathrm{out}}, \Delta_c^{\mathrm{mid}})$ for symmetric two-QE $AB$ bound states (SM Eqs. S18–S19 of `1811.04390v2`)."""
     J_f = float(J)
     d = float(delta)
     g2 = float(g) ** 2
@@ -916,7 +917,7 @@ def extended_edge_green_poles_2qe(
     x1: int,
     x2: int,
 ) -> tuple[float, float, float, float]:
-    r"""Solve SM Eq. (S25) for the mid-gap poles $(z_-, z_+)$ of $G_+(z)$ for two $AB$-coupled QEs in an OBC topological bath.
+    r"""Solve SM Eq. (S26) for the mid-gap poles $(z_-, z_+)$ of $G_+(z)$ for two $AB$-coupled QEs in an OBC topological bath.
 
     Returns `(epsilon, g_tilde, z_minus, z_plus)` with $z_- < 0 < z_+$.
     """
@@ -963,7 +964,7 @@ def chiral_spin_couplings(
     J0: float = 1.0,
     delta_sign: int = 1,
 ) -> Array:
-    r"""Build the symmetric $N_e \times N_e$ chiral dipolar XY coupling matrix $J_{ij}$ at $\Delta = 0$ (Eq. 12).
+    r"""Build the symmetric $N_e \times N_e$ chiral dipolar XY coupling matrix $J_{ij}$ at $\Delta = 0$ (Eq. 16).
 
     Sites are ordered $(A_0, B_0, A_1, B_1, \dots, A_{N-1}, B_{N-1})$ with $N_e = 2N$.
     For `delta_sign > 0`, $A_m$ couples to $B_n$ for all $n \ge m$ with
@@ -985,11 +986,11 @@ def build_topological_spin_hamiltonian(
     J0: float = 1.0,
     delta_sign: int = 1,
 ) -> SpinHamiltonian:
-    r"""Build Eq. (12) as a `gaussianx.operator.SpinHamiltonian` in Pauli convention (`pauli=True`).
+    r"""Build Eq. (16) as a `gaussianx.operator.SpinHamiltonian` in Pauli convention (`pauli=True`).
 
     Since $\sigma_i^+ \sigma_j^- + \sigma_i^- \sigma_j^+ = \frac{1}{2}(\sigma_i^x \sigma_j^x + \sigma_i^y \sigma_j^y)$
     and `SpinHamiltonian` uses $H = -\frac{1}{2}\sum_{i\ne j} J_{ij}^{ab}\sigma_i^a\sigma_j^b - \sum_i h_i^a \sigma_i^a$,
-    setting $J_{ij}^{xx} = J_{ij}^{yy} = -\frac{1}{2} J_{ij}$ and $h_i^z = \frac{\mu}{2}$ reproduces Eq. (12) exactly.
+    setting $J_{ij}^{xx} = J_{ij}^{yy} = -\frac{1}{2} J_{ij}$ and $h_i^z = \frac{\mu}{2}$ reproduces Eq. (16) exactly.
     """
     J_mat = chiral_spin_couplings(n_cells, xi, J0=J0, delta_sign=delta_sign)
     n_e = 2 * int(n_cells)
@@ -1008,7 +1009,7 @@ def build_topological_spin_operator_sum(
     J0: float = 1.0,
     delta_sign: int = 1,
 ) -> OperatorSum:
-    r"""Build Eq. (12) as a universal `OperatorSum` for exact `gaussianx.fock.compile_operator` cross-checks."""
+    r"""Build Eq. (16) as a universal `OperatorSum` for exact `gaussianx.fock.compile_operator` cross-checks."""
     J_mat = np.asarray(chiral_spin_couplings(n_cells, xi, J0=J0, delta_sign=delta_sign))
     n_e = 2 * int(n_cells)
     sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
@@ -1136,7 +1137,7 @@ def solve_spin_chain_u1_sector(
     v0: Array | None = None,
     return_residual: bool = False,
 ) -> tuple[float, Array] | tuple[float, Array, float]:
-    r"""Exact ground state `(E0, psi0)` of Eq. (12) in the fixed-$N_\uparrow$ sector.
+    r"""Exact ground state `(E0, psi0)` of Eq. (16) in the fixed-$N_\uparrow$ sector.
 
     Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le$ `dense_threshold`
     and to matrix-free restarted Lanczos (`gaussianx.geometry.krylov.lanczos_ground_state_restarted`,
@@ -1219,7 +1220,7 @@ def spin_chain_phase_diagram(
     max_restarts: int = 6,
     tol: float = 1e-9,
 ) -> SpinChainPhaseDiagram:
-    r"""Compute the exact $(\xi, \mu)$ ground-state magnetization phase diagram for Eq. (12).
+    r"""Compute the exact $(\xi, \mu)$ ground-state magnetization phase diagram for Eq. (16).
 
     Uses $[H, \sum_i \sigma_i^z] = 0$: solves $E_0(N_\uparrow; \xi)$ once per
     $(\xi, N_\uparrow)$ for $N_\uparrow \in \{N, \dots, 2N\}$, warm-starting each
@@ -1269,7 +1270,7 @@ def scattering_1qe(
     alpha: Array | float = 1.0,
     band: int = 1,
 ) -> tuple[Array, Array]:
-    r"""Exact single-photon transmission and reflection amplitudes `(t, r)` for one QE (Eq. 17 of `1811.04390`).
+    r"""Exact single-photon transmission and reflection amplitudes `(t, r)` for one QE (Eq. 20 of `1811.04390v2`).
 
     The QE couples to cavities $A_0$ and $B_0$ of the same unit cell with strengths
     $g\alpha$ and $g(1 - \alpha)$. Satisfies exact unitarity $|t(k)|^2 + |r(k)|^2 = 1$
@@ -1316,10 +1317,10 @@ def scattering_2qe(
     *,
     band: int = 1,
 ) -> tuple[Array, Array]:
-    r"""Exact single-photon transmission and reflection amplitudes `(t, r)` for two $AB$ QEs (Eq. 18 of `1811.04390`).
+    r"""Exact single-photon transmission and reflection amplitudes `(t, r)` for two $AB$ QEs (Eq. 21 of `1811.04390v2`).
 
     QE 1 couples to $A_0$ and QE 2 couples to $B_{x_{12}}$ ($x_{12} \ge 0$). Computed via
-    exact Fabry–Pérot composition of the single-sublattice scatterers, reproducing Eq. (18)
+    exact Fabry–Pérot composition of the single-sublattice scatterers, reproducing Eq. (21)
     and exact unitarity $|t(k)|^2 + |r(k)|^2 = 1$ to machine precision.
     """
     if band not in (1, -1):
