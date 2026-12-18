@@ -31,6 +31,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
+- [:physics-symmetry: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
 
 </div>
 
@@ -48,10 +49,11 @@ uv pip install -e '.[benchmarks]'
 <a id="master-33-paper-coverage-rollup"></a>
 <a id="master-34-paper-coverage-rollup"></a>
 <a id="master-35-paper-coverage-rollup"></a>
+<a id="master-36-paper-coverage-rollup"></a>
 
 ## Paper coverage { #paper-coverage }
 
-The 36 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 40 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -97,6 +99,7 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | [Ashida et al. (2018 PRB)](https://arxiv.org/abs/1802.03861) | [Figs. 2–5, 7–10](impurities/ashida_2018_kondo.md) | <span class="scope">Shorter leads</span> 32–48 vs 100 sites in transport. Published MPS references |
 | [Shi, Cirac & Demler (2019)](https://arxiv.org/abs/1904.00932) | [Figs. 3–12](impurities/shi_2019_anderson_holstein.md) | <span class="scope">Shorter leads</span> 48–60 vs 100 sites per lead in Figs. 7–11 |
 | [Wei, Shi et al. (2025)](https://arxiv.org/abs/2501.05562) | [Figs. 1–10, A1–A3](impurities/wei_2025_sc_kondo.md) | <span class="scope">Mixed sizes</span> 41 × 41 in selected panels, smaller baths and leads elsewhere |
+| [Mochida & Ashida (2024)](https://arxiv.org/abs/2404.14148) | [Figs. 2–4](impurities/mochida_2024_cavity_kondo.md) | Cavity-enhanced Kondo temperature, screening length, virtual photons, and entanglement (`3 / 3` figs; 3 errata flagged) |
 
 ### Continuum polarons and bosonic Kondo
 
@@ -130,3 +133,11 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
 | [Shi, He, Liu & Zhang (2023)](https://arxiv.org/abs/2308.06700) | [Figs. 1–6](fermi_hubbard/shi_2023_hubbard_fgs.md) | 1D ($L = 20\text{–}60$) and 2D ($L = 4\text{–}10$) FGS vs. exact 1D BA, `quimb` DMRG2, and 2D QMC/experiment anchors |
+
+### Gaussian tensor networks (GfPEPS and chiral topological states)
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
+| [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
+| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> $N_v \le 60$ (40 samples) vs $N_v \le 100$ in the disorder gap; full-scale phase diagram, edge spectra and area-law entropy |
