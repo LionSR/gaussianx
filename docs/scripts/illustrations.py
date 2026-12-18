@@ -657,7 +657,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("State space", 29, 22), ("Tangent plane", 96, 42)),
         "2004.01015",
-        note="The two projections choose different motions on the same restricted set of states. This two-mode example starts with squeezing 0.3 and phase 0.3 radians.",
+        note="The two projections choose different motions on the same restricted set of states. The two modes have a mixing angle of 0.3 radians. The trial states use a squeezing parameter of 0.3.",
     )
     source = "foundations/fig1_metaplectic_rotation.csv"
     angle, overlap = columns(source, "theta_over_pi re_ov_fermion")
