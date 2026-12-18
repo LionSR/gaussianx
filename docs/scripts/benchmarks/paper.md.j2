@@ -1,11 +1,43 @@
-{% import "notes.md.j2" as notes %}
+{% import "notes.md.j2" as notes with context %}
 {% import "benchmark_pair.md.j2" as figures with context %}
-{% macro table(data) -%}
-| {{ data.columns|join(" | ") }} |
-|{% for column in data.columns %}{{ {"left": "---", "center": ":---:", "right": "---:"}[data.align[loop.index0] if data.align is defined else "left"] }}|{% endfor %}{{ "\n" -}}
+{% from "tags.md.j2" import tag, tags, limits with context %}
+{% macro follow_up(row) -%}
+{% for key in linked.get(row.refs|default([])|first|default(""), []) %}
+{% set task = work[key] %}
+<br>[{{ tag(state(task),false) }}](../queue.md#task-{{ key }} "{{ task.compare|e }}")
+{%- endfor %}
+{%- endmacro %}
+
+{% macro cell(row, key, data) -%}
+{% if key == "status" -%}
+{{ tags(visible_tags(row,"ledger")) }}{% if row.limits is defined %} {{ limits(row) }}{% endif %}{% if row.detail is defined %} {{ row.detail }}{% endif %}{{ follow_up(row) }}
+{%- elif key == "item" -%}
+<span id="{{ row_anchor(page,data,row) }}"></span>{% if row.refs|default([])|length == 1 %}<a href="{{ links[row.refs[0]].url|e }}">{{ row.item }}</a>{% else %}{{ row.item }}{% endif %}
+{%- for entry in row._observations|default([])|unique(attribute="note") if visible_tags(entry,"scores") %}
+<br><a href="#{{ entry.id|e }}" title="{{ entry.note|e }}">{{ tags(visible_tags(entry,"scores"),link=false) }}</a>
+{%- endfor %}
+{%- else -%}
+{{ row[key] }}
+{%- endif %}
+{%- endmacro %}
+
+{% macro table(data, guide) -%}
+{% set partial = data.rows|selectattr("tags","defined")|selectattr("tags","contains","partial")|list|length %}
+<details class="guide comparison-table" markdown="1">
+<summary>{{ data.guide|default(guide)|e }} · {{ data.rows|length }} {{ "row" if data.rows|length==1 else "rows" }}{% if partial %} · {{ partial }} {{ vocabulary()["partial"].label|lower }}{% endif %}</summary>
+
+{% set fields = data.columns|default(columns) %}
+| {{ (fields.values() if fields is mapping else fields)|join(" | ") }} |
+|{% for column in fields %}{{ {"left": "---", "center": ":---:", "right": "---:"}[data.align[loop.index0] if data.align is defined else "left"] }}|{% endfor %}{{ "\n" -}}
 {% for row in data.rows %}
+{% if row is mapping %}
+| {% for key in fields %}{{ cell(row, key, data) }} |{% if not loop.last %} {% endif %}{% endfor %}{{ "\n" -}}
+{% else %}
 | {{ row|join(" | ") }} |
+{% endif %}
 {% endfor %}
+
+</details>
 {%- endmacro %}
 
 {% macro gallery(cards) %}
@@ -21,6 +53,10 @@
 <div class="doc-card-body" markdown="1">
 
 {{ card.description }}
+{% if card.coverage is defined %}
+
+{{ tags(related[card.coverage]) }}
+{% endif %}
 
 </div>
 </div>
@@ -39,7 +75,7 @@
 {% endif %}
 <div class="bench-meta" markdown="1">
 {% if page.scope_note is defined %}
-{% if page.scope is defined %}<span class="scope">{{ page.scope }}</span> {% endif %}{{ page.scope_note }}
+{{ tags(summary_tags(page)) }} {{ measurement_text(page.scope_note, page) }}
 
 {% endif %}
 <details markdown="1">
@@ -64,20 +100,20 @@
 {% endif %}
 </div>
 
-{% for block in page.content %}
+{% for note in general %}
+{{ notes.observation(note) }}
+{% endfor %}
+{% for block in blocks %}
+{% for id in block.ids %}
+<a id="{{ id|e }}"></a>
+
+{% endfor %}
 {% if block.figure is defined %}
 {{ figures.comparison(block.figure) }}
-{% elif block.note is defined %}
-{{ notes.observation(block) }}
-{% elif block.guide is defined %}
-<details markdown="1">
-<summary>{{ block.guide|e }}</summary>
-
-{{ table(block) }}
-
-</details>
+{% elif block.ledger is defined %}
+{{ table(block.ledger, "Figure guide") }}
 {% elif block.table is defined %}
-{{ table(block.table) }}
+{{ table(block.table, "Compare values") }}
 {% elif block.caption is defined %}
 {{ figures.paper_caption(block.caption.text, block.caption) }}
 {% elif block.gallery is defined %}
@@ -92,7 +128,13 @@
 {% elif block.divider is defined %}
 ---
 {% else %}
-{% if block.scope is defined %}<span class="scope">{{ block.scope }}</span> {% endif %}{{ block.text }}
+{% if block.coverage is defined %}{{ tags(visible_tags(results[block.coverage], "figure")) }} {{ limits(results[block.coverage]) }} {% endif %}{{ block.text }}
 {% endif %}
 
+{% for note in block.attached %}
+{{ notes.observation(note) }}
+{% endfor %}
+{% if block.related %}
+{{ notes.related(block.related) }}
+{% endif %}
 {% endfor %}
