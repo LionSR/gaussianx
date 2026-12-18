@@ -55,4 +55,4 @@ jobs:
       - run: .venv/bin/python -c 'import gaussianx, gaussianx.solvers, gaussianx.minimizers'
       - run: uv pip install '.[test]' pytest-xdist
       - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test
-      - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 --ignore=test/tn
+      - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=0 --durations-min=2 --ignore=test/tn
