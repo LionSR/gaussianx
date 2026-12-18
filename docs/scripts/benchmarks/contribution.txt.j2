@@ -1,0 +1,28 @@
+Prepare a draft pull request for {{ repo }}.
+Task {{ key }} · {{ task.subject }} · {{ task.observables|join(", ") }}
+{{ public }}benchmarks/queue/#task-{{ key }}
+
+{{ task.compare }}
+{% for revision, refs in task.sources.values()|groupby("arxiv") %}
+{{ panels(refs|map(attribute="panel")|list) }} · https://arxiv.org/abs/{{ revision }}
+{% endfor %}
+{% if task.baseline is defined %}
+Saved · {{ settings(task.baseline) }}
+{% endif %}
+Target · {{ settings(task.target) }}
+Current comparison · {{ public }}benchmarks/{{ task.path.removesuffix(".md") }}/#{{ task.anchor }}
+{% if task.issue is defined %}
+Discussion · {{ issues }}/{{ task.issue }}
+{% endif %}
+
+Read AGENTS.md, docs/benchmarks/protocol.md and docs/benchmarks/{{ task.path.removesuffix(".md") }}.yml. Check existing submissions first.
+{{ need.evidence }}
+{% if task.needs == "compute" %}
+Ask before running a simulation. Time a small case first and use a batch job for runs over about a minute.
+{% else %}
+Use existing evidence. Ask before running a simulation.
+{% endif %}
+Compare one claim with units and uncertainty where relevant. Flag smaller systems and inferred settings. If you find no citable evidence, stop and tell me what is missing.
+
+On a branch, add benchmarks/contributions/{{ key }}-<short-slug>.yml following benchmarks/contributions/README.md. Include task, evidence, comparison and limits. Ask whom to credit publicly. Leave the verdict to a reviewer.
+Run python docs/scripts/benchmark_pages.py --check with the docs dependencies. Show me the diff, check results and draft PR. Only after I approve, push and open a PR with the task ID in its title.

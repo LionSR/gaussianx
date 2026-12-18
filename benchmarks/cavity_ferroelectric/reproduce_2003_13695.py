@@ -21,10 +21,8 @@ Run from the repository root::
 from __future__ import annotations
 
 import copy
-import csv
 import json
 from pathlib import Path
-import sys
 import time
 from typing import Any, Literal
 
@@ -37,11 +35,8 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "ashida_2020_cavity_ferroelectric"
 RUNS_ROOT = BENCH_DIR / "runs"
 
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
 from gaussianx import plotting, solvers
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
+from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import cavity_ferroelectric as cf
 
 # The paper gives neither the unit-cell volume nor the value of r_eff at which a
@@ -208,17 +203,12 @@ def _table(**columns: Any) -> list[dict[str, Any]]:
 
 def _write_csv(name: str, rows: list[dict[str, Any]]) -> None:
     """Ten significant digits cover the plots and the quoted numbers."""
-    with (BENCH_DIR / name).open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(
-            {k: f"{v:.10g}" if isinstance(v, float) else v for k, v in row.items()} for row in rows
-        )
+    formatted = [{k: f"{v:.10g}" if isinstance(v, float) else v for k, v in row.items()} for row in rows]
+    write_rows(BENCH_DIR / name, formatted, lineterminator="\n")
 
 
 def _read_csv(name: str, text: tuple[str, ...] = ()) -> list[dict[str, Any]]:
-    with (BENCH_DIR / name).open(newline="", encoding="utf-8") as fh:
-        return [{k: v if k in text else float(v) for k, v in row.items()} for row in csv.DictReader(fh)]
+    return read_rows(BENCH_DIR / name, types=dict.fromkeys(text, str), default=float)
 
 
 # ---------------------------------------------------------------------------
@@ -477,14 +467,9 @@ def _run_cached(task: CavityFerroTask, suite_cfg: SuiteConfig) -> dict[str, Any]
 
 
 def _save_pdf_and_webp(fig: Any, pdf_name: str, webp_name: str) -> None:
-    import matplotlib.pyplot as plt
-    from docs.scripts.render_figure import render_figure_to_webp
-
     pdf_path = BENCH_DIR / pdf_name
     webp_path = ASSETS_DIR / webp_name
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    render_figure_to_webp(pdf_path, webp_path, dpi=220, max_width=1500)
+    plotting.savefig(fig, pdf_path, webp=webp_path, dpi=220, max_width=1500, close=True)
     print(f"  saved {pdf_path.name} + {webp_path.relative_to(REPO_ROOT)}", flush=True)
 
 

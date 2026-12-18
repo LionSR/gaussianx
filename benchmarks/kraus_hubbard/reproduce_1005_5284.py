@@ -20,8 +20,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import time
 from pathlib import Path
 
@@ -29,15 +27,16 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models import kraus_hubbard as kh
+from gaussianx.observable.fermion_rpa import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
+from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_1005"
@@ -79,74 +78,26 @@ QMC_FIG9_C0: dict[int, float] = {
 }
 
 
-def _write_csv(path: Path, header: list[str], rows: list[list[object]]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        w.writerows(rows)
-
-
-def _save_fig(fig: plt.Figure, name: str, dpi: int = 200) -> None:
-    """Save standalone PDF in figs_1005/ and crisp WebP in docs/assets/benchmarks/kraus_hubbard/."""
-    PDF_DIR.mkdir(parents=True, exist_ok=True)
-    WEB_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(PDF_DIR / f"{name}.pdf", bbox_inches="tight")
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
-    buf.seek(0)
-    im = Image.open(buf).convert("RGB")
-    im.save(WEB_DIR / f"{name}.webp", "WEBP", quality=92, method=6)
-    plt.close(fig)
-
-
 def _kraus_pairing_per_particle(obs: kh.HubbardGHFTObservables) -> float:
     """Kraus & Cirac Figs. 17-19 & 24 normalization: (1/N_tot) sum_{kl} |<a^dag_k a^dag_l>|^2."""
     return 0.5 * float(obs.pairing_per_particle)
 
 
-def _exact_bcs_gap_and_P(L: int, u: float, beta: float) -> tuple[float, float]:
-    """Machine-precision BCS gap equation solver via bisection (no critical slowing down)."""
-    kx = 2.0 * np.pi * np.arange(L) / L
-    eps = (-2.0 * (np.cos(kx)[:, None] + np.cos(kx)[None, :])).reshape(-1)
-
-    def _f(d: float) -> float:
-        E = np.sqrt(eps * eps + d * d)
-        ratio = np.where(E > 1e-12, np.tanh(0.5 * beta * E) / np.maximum(E, 1e-12), 0.5 * beta)
-        return 0.5 * abs(u) * float(np.mean(ratio)) - 1.0
-
-    if _f(0.0) <= 0.0:
-        return 0.0, 0.0
-    lo, hi = 0.0, abs(u) + 5.0
-    for _ in range(80):
-        mid = 0.5 * (lo + hi)
-        if _f(mid) > 0.0:
-            lo = mid
-        else:
-            hi = mid
-    d = 0.5 * (lo + hi)
-    E = np.sqrt(eps * eps + d * d)
-    th = np.tanh(0.5 * beta * E)
-    P = float((2.0 / (L * L)) * np.sum((0.5 * d * th / E) ** 2))
-    return d, P
+def _square_dispersion(L: int) -> np.ndarray:
+    return np.asarray(lattice.dispersion_cubic((L, L)))
 
 
-def _exact_bcs_beta_c(L: int, u: float) -> float:
-    """Exact critical inverse temperature beta_c for half-filled attractive 2D Hubbard."""
-    kx = 2.0 * np.pi * np.arange(L) / L
-    eps = (-2.0 * (np.cos(kx)[:, None] + np.cos(kx)[None, :])).reshape(-1)
+_thermal_gaps = jax.jit(jax.vmap(thermal_gap, (None, None, 0)))
 
-    def _f0(b: float) -> float:
-        ratio = np.where(np.abs(eps) > 1e-12, np.tanh(0.5 * b * np.abs(eps)) / np.maximum(np.abs(eps), 1e-12), 0.5 * b)
-        return 0.5 * abs(u) * float(np.mean(ratio)) - 1.0
 
-    lo, hi = 0.01, 6.0
-    for _ in range(75):
-        mid = 0.5 * (lo + hi)
-        if _f0(mid) < 0.0:
-            lo = mid
-        else:
-            hi = mid
-    return 0.5 * (lo + hi)
+def _exact_bcs_pairing(L: int, u: float, betas: np.ndarray) -> np.ndarray:
+    """Exact BCS pairing P(beta) of the half-filled attractive L x L Hubbard model, from the bisected gap."""
+    eps = _square_dispersion(L)
+    betas = np.asarray(betas, dtype=np.float64)
+    gaps = np.asarray(_thermal_gaps(eps, 0.5 * abs(u), betas))
+    E = np.hypot(eps, gaps[:, None])
+    order = 0.5 * gaps[:, None] * np.tanh(0.5 * betas[:, None] * E) / np.maximum(E, 1e-300)
+    return (2.0 / eps.size) * np.sum(order**2, axis=1)
 
 
 # ---------------------------------------------------------------------------
@@ -231,10 +182,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             Cy16_rep[iu] = [C_y[ix % 10, iy % 10] for ix, iy in path_y16]
             Sk16_rep[iu] = [S_k[ix % 10, iy % 10] for ix, iy in path_y16]
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_half_filling_gs.csv",
-        ["u", "E_num", "E_exact_gHFT", "rel_err", "P_num", "P_exact", "C00", "S_pipi", "A_nn"],
         gs_rows,
+        ["u", "E_num", "E_exact_gHFT", "rel_err", "P_num", "P_exact", "C00", "S_pipi", "A_nn"],
     )
     u_dense_fig2 = np.linspace(-10.0, 10.0, 201)
     E_dense_fig2 = np.array([kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=0.0).energy for u in u_dense_fig2])
@@ -262,10 +213,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             rel_err = abs(e_num - ex.energy) / max(abs(ex.energy), 1e-12)
             E_fig3_num[iu, jm] = e_num
             doped_rows.append([float(u), float(mu), e_num, ex.energy, rel_err, float(kh.gaussian_pairing(sol.x))])
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_doped_attractive.csv",
-        ["u", "mu_unshifted", "E_num", "E_exact_gHFT", "rel_err", "P_num"],
         doped_rows,
+        ["u", "mu_unshifted", "E_num", "E_exact_gHFT", "rel_err", "P_num"],
     )
     print(f"[Fig 3] Doped attractive E(mu) done ({time.perf_counter()-t0:.1f}s), max rel_err={max(r[4] for r in doped_rows):.2e}")
 
@@ -292,10 +243,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             if float(kh.gaussian_pairing(res.state)) > 1e-6:
                 cur = res.state
     free_rows.sort(key=lambda r: (-r[0], r[1]))
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_thermal_free_energy.csv",
-        ["u", "beta", "F_num", "F_exact_gHFT", "rel_err", "P_num", "P_exact"],
         free_rows,
+        ["u", "beta", "F_num", "F_exact_gHFT", "rel_err", "P_num", "P_exact"],
     )
     print(f"[Fig 4] Thermal F(beta) (10 curves) done ({time.perf_counter()-t0:.1f}s), max rel_err={max(r[4] for r in free_rows):.2e}")
 
@@ -310,10 +261,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     tab1_rows: list[list[object]] = []
 
     for iu, u in enumerate(us_fig5):
-        bc = _exact_bcs_beta_c(10, float(u))
+        bc = float(critical_beta(_square_dispersion(10), 0.5 * abs(float(u))))
         beta_c_fig5[iu] = bc
-        for jb, b in enumerate(betas_fig5):
-            _, P_fig5_ex[iu, jb] = _exact_bcs_gap_and_P(10, float(u), float(b))
+        P_fig5_ex[iu] = _exact_bcs_pairing(10, float(u), betas_fig5)
+        P_fig5_num_ex = _exact_bcs_pairing(10, float(u), betas_fig5_num)
         # Numerical fixed-point scan from high beta -> low beta
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
         cur = att_states[int(u)]
@@ -321,7 +272,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             b = float(betas_fig5_num[jb])
             res = kh.solve_ghft_thermal(H, b, cur, e_const=ec, mixing=0.55, tol=1e-9, max_steps=350)
             p_n = float(kh.gaussian_pairing(res.state))
-            _, p_e = _exact_bcs_gap_and_P(10, float(u), b)
+            p_e = float(P_fig5_num_ex[jb])
             P_fig5_num[iu, jb] = p_n
             pair_T_rows.append([float(u), b, 1.0 / b, p_n, p_e])
             if p_n > 1e-6:
@@ -331,14 +282,14 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         g_asymp = {}
         g_win = {}
         for L in (8, 10, 12):
-            bc_L = _exact_bcs_beta_c(L, float(u))
+            bc_L = float(critical_beta(_square_dispersion(L), 0.5 * abs(float(u))))
             Tc_L = 1.0 / bc_L
             Ts_as = Tc_L * (1.0 - np.geomspace(1e-5, 1e-3, 12))
-            Ps_as = np.array([_exact_bcs_gap_and_P(L, float(u), 1.0 / float(t))[1] for t in Ts_as])
+            Ps_as = _exact_bcs_pairing(L, float(u), 1.0 / Ts_as)
             g_asymp[L] = float(np.polyfit(np.log(Tc_L - Ts_as), np.log(Ps_as), 1)[0])
             bs_w = bc_L + np.linspace(0.01, 0.15, 15)
             Ts_w = 1.0 / bs_w
-            Ps_w = np.array([_exact_bcs_gap_and_P(L, float(u), float(b))[1] for b in bs_w])
+            Ps_w = _exact_bcs_pairing(L, float(u), bs_w)
             g_win[L] = float(np.polyfit(np.log(Tc_L - Ts_w), np.log(Ps_w), 1)[0])
         tab1_rows.append([
             float(u), bc, 1.0 / bc, TABLE1_PUB_GAMMA[float(u)],
@@ -346,11 +297,11 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         ])
 
     pair_T_rows.sort(key=lambda r: (-r[0], r[1]))
-    _write_csv(OUT_DIR / "1005_5284_pairing_vs_T.csv", ["u", "beta", "T", "P_num", "P_exact"], pair_T_rows)
-    _write_csv(
+    write_rows(OUT_DIR / "1005_5284_pairing_vs_T.csv", pair_T_rows, ["u", "beta", "T", "P_num", "P_exact"])
+    write_rows(
         OUT_DIR / "1005_5284_table1.csv",
-        ["u", "beta_c", "T_c", "gamma_published", "gamma_finite_window_10x10", "gamma_exact_8x8", "gamma_exact_10x10", "gamma_exact_12x12"],
         tab1_rows,
+        ["u", "beta_c", "T_c", "gamma_published", "gamma_finite_window_10x10", "gamma_exact_8x8", "gamma_exact_10x10", "gamma_exact_12x12"],
     )
     print(f"[Fig 5 & Table I] Pairing transition & exponents done ({time.perf_counter()-t0:.1f}s)")
 
@@ -456,10 +407,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             if float(obs.S_k[5, 5]) > 1.5:
                 cur = res.state
     rep_th_rows.sort(key=lambda r: (r[0], r[1]))
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_repulsive_thermal.csv",
-        ["u", "beta", "A_nn", "A_onsite", "O_M", "S_pipi"],
         rep_th_rows,
+        ["u", "beta", "A_nn", "A_onsite", "O_M", "S_pipi"],
     )
     print(f"[Fig 14] 2x2 Mott & AF u=25..100 done ({time.perf_counter()-t0:.1f}s)")
 
@@ -628,10 +579,10 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
             trap_rows.append([float(Vt), float(u), float(obs.n_tot), float(obs.density_map[4, 4]), float(obs.pairing), p_pp])
             if float(u) in (-10.0, -6.0, -5.0):
                 trap_gs_cache[(float(Vt), float(u))] = sol.x
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_trap_pairing.csv",
-        ["V_trap", "u", "N_tot", "n_center", "P", "P_per_particle_Kraus"],
         trap_rows,
+        ["V_trap", "u", "N_tot", "n_center", "P", "P_per_particle_Kraus"],
     )
     print(f"[Fig 18] Trap pairing vs u done ({time.perf_counter()-t0:.1f}s)")
 
@@ -642,8 +593,7 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
     for iu, u in enumerate(us_fig19):
         for iv, Vt in enumerate(Vts_trap):
             if float(Vt) == 0.0:
-                for jb, b in enumerate(betas_fig19):
-                    _, P_fig19[iu, iv, jb] = _exact_bcs_gap_and_P(10, float(u), float(b))
+                P_fig19[iu, iv] = _exact_bcs_pairing(10, float(u), betas_fig19)
                 continue
             H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=-0.5 * float(u), V_trap=float(Vt), pbc=False, shifted_interaction=False)
             cur = trap_gs_cache[(float(Vt), float(u))]
@@ -721,7 +671,7 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
         ramp21_data[f"r21_E_{tag}"] = e_vals
         for uv, ev, pv in zip(u_vals, e_vals, p_vals):
             ramp_rows.append([T_f, float(uv), float(ev), float(pv)])
-    _write_csv(OUT_DIR / "1005_5284_ramp_bec_bcs.csv", ["T_f", "u", "E", "P_per_particle_Kraus"], ramp_rows)
+    write_rows(OUT_DIR / "1005_5284_ramp_bec_bcs.csv", ramp_rows, ["T_f", "u", "E", "P_per_particle_Kraus"])
 
     # Instantaneous GS reference for Fig. 21
     u_ref21 = np.arange(-7, 8, dtype=np.float64)
@@ -829,7 +779,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$E$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=10)
-        _save_fig(fig, "repro_1005_fig2")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig2.pdf", webp=WEB_DIR / "repro_1005_fig2.webp", close=True)
 
         # --- Fig. 3: Doped attractive E(mu) for u = -2, -6, -10 ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -849,7 +799,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\mu$")
         ax.set_ylabel("$E(\\mu)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=10)
-        _save_fig(fig, "repro_1005_fig3")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig3.pdf", webp=WEB_DIR / "repro_1005_fig3.webp", close=True)
 
         # --- Fig. 4: Thermal free energy F(beta) - uN/4 for u = -1..-10 ---
         fig, ax = plt.subplots(figsize=(6.4, 4.2))
@@ -868,7 +818,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\beta$")
         ax.set_ylabel("$F$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", ncol=2, fontsize=8.5)
-        _save_fig(fig, "repro_1005_fig4")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig4.pdf", webp=WEB_DIR / "repro_1005_fig4.webp", close=True)
 
         # --- Fig. 5: Thermal pairing P(beta) for u = -5..-10 with exact beta_c circles ---
         fig, ax = plt.subplots(figsize=(6.4, 4.2))
@@ -882,7 +832,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\beta$")
         ax.set_ylabel("$P$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center left", fontsize=9.5)
-        _save_fig(fig, "repro_1005_fig5")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig5.pdf", webp=WEB_DIR / "repro_1005_fig5.webp", close=True)
 
         # --- Fig. 6: Ground-state P(u, mu) phase diagram with N = 50, 100, 150 contours ---
         fig, ax = plt.subplots(figsize=(6.2, 4.8))
@@ -896,7 +846,7 @@ def plot_all_figures(
         ax.set_ylim(0, 5)
         ax.set_xlabel("$u$")
         ax.set_ylabel("$\\mu$")
-        _save_fig(fig, "repro_1005_fig6")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig6.pdf", webp=WEB_DIR / "repro_1005_fig6.webp", close=True)
 
         # --- Fig. 7: Relative ground-state energy error vs QMC (8x8, 10x10, 12x12) ---
         fig, ax = plt.subplots(figsize=(6.4, 4.0))
@@ -914,7 +864,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$e(u)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper right", fontsize=10)
-        _save_fig(fig, "repro_1005_fig7")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig7.pdf", webp=WEB_DIR / "repro_1005_fig7.webp", close=True)
 
         # Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
         cols10 = [
@@ -937,7 +887,7 @@ def plot_all_figures(
         ax.set_xticklabels(["(0,0)", "$(\\pi,\\pi)$", "$(\\pi,0)$", "(0,0)"])
         ax.set_ylabel("$n(k)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=7.8, ncol=2)
-        _save_fig(fig, "repro_1005_fig8")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig8.pdf", webp=WEB_DIR / "repro_1005_fig8.webp", close=True)
 
         # --- Fig. 9: Local moment C(0,0) for u = 0..10 vs QMC ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -954,7 +904,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$C(0)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=9.5)
-        _save_fig(fig, "repro_1005_fig9")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig9.pdf", webp=WEB_DIR / "repro_1005_fig9.webp", close=True)
 
         # --- Fig. 10: Equal-time spin-spin correlation C(d) along (0,0)->(5,0)->(5,5)->(0,0) ---
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
@@ -970,7 +920,7 @@ def plot_all_figures(
         ax.set_xticklabels(["(0,0)", "(5,0)", "(5,5)", "(0,0)"])
         ax.set_ylabel("$C(d)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=7.6, ncol=2)
-        _save_fig(fig, "repro_1005_fig10")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig10.pdf", webp=WEB_DIR / "repro_1005_fig10.webp", close=True)
 
         # --- Fig. 11: Magnetic structure factor S(k) along (0,0)->(pi,0)->(pi,pi)->(0,0) ---
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
@@ -986,7 +936,7 @@ def plot_all_figures(
         ax.set_yticks([0, 20, 40, 60, 80])
         ax.set_ylabel("$S(k)$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=7.8, ncol=2)
-        _save_fig(fig, "repro_1005_fig11")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig11.pdf", webp=WEB_DIR / "repro_1005_fig11.webp", close=True)
 
         # --- Fig. 12: Local density n(mu) at u = 6 for mu in [-2, 2] ---
         fig, ax = plt.subplots(figsize=(6.4, 4.0))
@@ -1002,7 +952,7 @@ def plot_all_figures(
         ax.set_xlabel("$\\mu$")
         ax.set_ylabel("$n$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper left", fontsize=9.0)
-        _save_fig(fig, "repro_1005_fig12")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig12.pdf", webp=WEB_DIR / "repro_1005_fig12.webp", close=True)
 
         # --- Fig. 13: 3D surface A(d, beta) for u = 10, d = 1..10, beta in [0, 1] ---
         fig = plt.figure(figsize=(6.6, 5.0))
@@ -1021,7 +971,7 @@ def plot_all_figures(
         ax3.xaxis.pane.fill = False
         ax3.yaxis.pane.fill = False
         ax3.zaxis.pane.fill = False
-        _save_fig(fig, "repro_1005_fig13")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig13.pdf", webp=WEB_DIR / "repro_1005_fig13.webp", close=True)
 
         # --- Fig. 14: 2x2 A_{1,2} (AF) and O_M (Mott) for u = 25, 50, 75, 100 ---
         fig, axes = plt.subplots(2, 2, figsize=(6.8, 4.4), sharex=True, sharey=True, layout="none")
@@ -1043,7 +993,7 @@ def plot_all_figures(
                 ax.set_xlabel("$\\beta$")
             if iu == 3:
                 ax.legend(frameon=True, facecolor="white", edgecolor="black", loc="lower right", fontsize=9.5)
-        _save_fig(fig, "repro_1005_fig14")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig14.pdf", webp=WEB_DIR / "repro_1005_fig14.webp", close=True)
 
         # --- Fig. 15: 2x2 pcolormesh of center density n_center(u, mu) ---
         fig = plt.figure(figsize=(8.6, 5.4), layout="none")
@@ -1067,7 +1017,7 @@ def plot_all_figures(
         cax = fig.add_subplot(gs15[:, 2])
         cb15 = fig.colorbar(pcm, cax=cax)
         cb15.set_label("$n_{\\mathrm{center}}$")
-        _save_fig(fig, "repro_1005_fig15")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig15.pdf", webp=WEB_DIR / "repro_1005_fig15.webp", close=True)
 
         # --- Fig. 16: 2x2 3D surface plots of density profile at u = -5, half-filling ---
         fig = plt.figure(figsize=(7.6, 6.2), layout="none")
@@ -1091,7 +1041,7 @@ def plot_all_figures(
             ax3.xaxis.pane.fill = False
             ax3.yaxis.pane.fill = False
             ax3.zaxis.pane.fill = False
-        _save_fig(fig, "repro_1005_fig16")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig16.pdf", webp=WEB_DIR / "repro_1005_fig16.webp", close=True)
 
         # --- Fig. 17: 2x2 pairing per particle map over u in [-10, 0], mu in [0, 5] ---
         u_mask = s2["us"] <= 0.0
@@ -1131,7 +1081,7 @@ def plot_all_figures(
         cb17 = fig.colorbar(im17, cax=cax17)
         cb17.set_ticks([0.0, 0.5, 1.0])
         cb17.set_label("$P / n_{\\mathrm{avg}}$")
-        _save_fig(fig, "repro_1005_fig17")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig17.pdf", webp=WEB_DIR / "repro_1005_fig17.webp", close=True)
 
         # --- Fig. 18: Pairing per particle vs u in [-10, 10] at center half-filling ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -1153,7 +1103,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$P$")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center right", fontsize=9.2)
-        _save_fig(fig, "repro_1005_fig18")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig18.pdf", webp=WEB_DIR / "repro_1005_fig18.webp", close=True)
 
         # --- Fig. 19: 2x1 stacked finite-T trap pairing (u = -10 top, u = -5 bottom) ---
         fig, axes = plt.subplots(2, 1, figsize=(4.8, 5.6), sharex=True, sharey=True, layout="none")
@@ -1178,7 +1128,7 @@ def plot_all_figures(
             )
         axes[1].set_xlabel("$\\beta$")
         axes[1].legend(frameon=True, facecolor="white", edgecolor="black", loc="center left", fontsize=9.2)
-        _save_fig(fig, "repro_1005_fig19")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig19.pdf", webp=WEB_DIR / "repro_1005_fig19.webp", close=True)
 
         # --- Fig. 20: 2x2 momentum-space pair wavefunction |phi(k_x, k_y)|^2 at u = -6 ---
         fig, axes = plt.subplots(2, 2, figsize=(7.2, 5.0), layout="none")
@@ -1199,7 +1149,7 @@ def plot_all_figures(
             ax.set_yticks([2, 4, 6, 8, 10])
             ax.set_xlabel("$k_x$")
             ax.set_ylabel("$k_y$")
-        _save_fig(fig, "repro_1005_fig20")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig20.pdf", webp=WEB_DIR / "repro_1005_fig20.webp", close=True)
 
         # --- Fig. 21: BEC-BCS linear ramp E(u) with insets (a) u=-2->+2 and (b) u=+2->-2 ---
         fig, ax = plt.subplots(figsize=(6.8, 4.3))
@@ -1240,7 +1190,7 @@ def plot_all_figures(
         ins_b.set_yticks([-164, -160])
         ins_b.tick_params(labelsize=7.5)
         ins_b.text(0.84, 0.88, "b)", transform=ins_b.transAxes, va="top", fontsize=9)
-        _save_fig(fig, "repro_1005_fig21")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig21.pdf", webp=WEB_DIR / "repro_1005_fig21.webp", close=True)
 
         # --- Fig. 22: Pairing survival during u = -2 -> +2 (solid) and +2 -> -2 (dashed) ---
         fig, ax = plt.subplots(figsize=(6.4, 4.1))
@@ -1254,7 +1204,7 @@ def plot_all_figures(
         ax.set_xlabel("$u$")
         ax.set_ylabel("$P$ (pure-BCS gauge)")
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center right", fontsize=9.0)
-        _save_fig(fig, "repro_1005_fig22")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig22.pdf", webp=WEB_DIR / "repro_1005_fig22.webp", close=True)
 
         # --- Fig. 23: 1x2 Dynamic trap squeeze energy (T = 100 left, T = 200 right) ---
         fig, axes = plt.subplots(1, 2, figsize=(7.6, 2.7), sharey=True, layout="none")
@@ -1274,7 +1224,7 @@ def plot_all_figures(
                 fontsize=10, bbox=dict(facecolor="white", edgecolor="black", lw=1.0, pad=3.0),
             )
             ax.legend(frameon=True, facecolor="white", edgecolor="black", loc="lower left", fontsize=8.8)
-        _save_fig(fig, "repro_1005_fig23")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig23.pdf", webp=WEB_DIR / "repro_1005_fig23.webp", close=True)
 
         # --- Fig. 24: 1x2 Dynamic trap squeeze pairing (T = 100 left, T = 200 right) ---
         fig, axes = plt.subplots(1, 2, figsize=(7.6, 2.8), sharey=True, layout="none")
@@ -1294,7 +1244,7 @@ def plot_all_figures(
                 fontsize=10, bbox=dict(facecolor="white", edgecolor="black", lw=1.0, pad=3.0),
             )
             ax.legend(frameon=True, facecolor="white", edgecolor="black", loc="lower left", fontsize=8.8)
-        _save_fig(fig, "repro_1005_fig24")
+        plotting.savefig(fig, PDF_DIR / "repro_1005_fig24.pdf", webp=WEB_DIR / "repro_1005_fig24.webp", close=True)
 
     print(f"Rendered all 23 individual 1005.5284 figures (PDF + WebP) in {time.perf_counter()-t0:.1f}s")
 

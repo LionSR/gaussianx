@@ -3,7 +3,6 @@
 Benchmark of three exact-entropy variational force estimators for `NonGaussian(ref, SpinControlledRotation)` on the open $2 \times 4$ repulsive Hubbard lattice ($L = 8$, $t = 1$, $pbc = \text{False}$, half filling $n_\downarrow = n_\uparrow = 4$, sector dimension $\binom{8}{4}^2 = 4900$) at $U/t \in \{4, 8\}$ and $T/t \in \{0, 1\}$.
 
 - Script: [`benchmark_estimators.py`](benchmark_estimators.py) (typed `gaussianx.experiment` `Config` / `Run` / `cache_or_run` / `run_cli`).
-- Regression tests: [`test/variational/test_hubbard_2x4_estimators.py`](../../test/variational/test_hubbard_2x4_estimators.py).
 
 ```sh
 python benchmarks/hubbard_2x4/benchmark_estimators.py

@@ -25,7 +25,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import json
 import math
 import os
@@ -52,7 +51,7 @@ if str(REPO_ROOT / "src") not in sys.path:
 from benchmarks.gfpeps.plot_kraus_wahl import parent_gaps, plot_kraus_wahl
 from benchmarks.gfpeps.plot_wahl_2014 import fit_disorder_gap, plot_wahl_2014
 from gaussianx import plotting
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
+from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
 from gaussianx.vqs import GaussianFPEPS, fhs_chern_number
 
@@ -139,22 +138,13 @@ def _hardware_summary() -> dict[str, Any]:
 
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     # Keep reruns of the existing tables free of line-ending-only changes.
     ending = "\n"
     if path.exists():
         with path.open("rb") as previous:
             if previous.readline().endswith(b"\r\n"):
                 ending = "\r\n"
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator=ending)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
+    write_rows(path, rows, fieldnames, lineterminator=ending)
 
 
 # ---------------------------------------------------------------------------
@@ -865,10 +855,10 @@ def _plot_overviews() -> None:
     from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
     # ---- Figure 1: Kraus et al. (0904.4667) ----
-    corr_rows = _read_csv(BENCH_DIR / "kraus_0904_correlations.csv")
-    gap_rows = _read_csv(BENCH_DIR / "kraus_0904_gapped_decay.csv")
-    var_rows = _read_csv(BENCH_DIR / "kraus_0904_var_chi.csv")
-    fock_rows = _read_csv(BENCH_DIR / "kraus_0904_fock_check.csv")
+    corr_rows = read_rows(BENCH_DIR / "kraus_0904_correlations.csv")
+    gap_rows = read_rows(BENCH_DIR / "kraus_0904_gapped_decay.csv")
+    var_rows = read_rows(BENCH_DIR / "kraus_0904_var_chi.csv")
+    fock_rows = read_rows(BENCH_DIR / "kraus_0904_fock_check.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(10.5, 7.2))
@@ -980,10 +970,10 @@ def _plot_overviews() -> None:
         plt.close(fig)
 
     # ---- Figure 2: Wahl et al. (1308.0316) ----
-    an_rows = _read_csv(BENCH_DIR / "wahl_1308_analytical_decay.csv")
-    chi_rows = _read_csv(BENCH_DIR / "wahl_1308_chi_convergence.csv")
-    th_rows = _read_csv(BENCH_DIR / "wahl_1308_thermal.csv")
-    es_rows = _read_csv(BENCH_DIR / "wahl_1308_es_scan.csv")
+    an_rows = read_rows(BENCH_DIR / "wahl_1308_analytical_decay.csv")
+    chi_rows = read_rows(BENCH_DIR / "wahl_1308_chi_convergence.csv")
+    th_rows = read_rows(BENCH_DIR / "wahl_1308_thermal.csv")
+    es_rows = read_rows(BENCH_DIR / "wahl_1308_es_scan.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 3, figsize=(13.0, 7.2))
@@ -1084,13 +1074,13 @@ def _plot_overviews() -> None:
         plt.close(fig)
 
     # ---- Figure 3: Wahl et al. (1405.0447) ----
-    ph_rows = _read_csv(BENCH_DIR / "wahl_1405_phases.csv")
-    bnd_rows = _read_csv(BENCH_DIR / "wahl_1405_boundary_spectra.csv")
-    c2_rows = _read_csv(BENCH_DIR / "wahl_1405_chern2_spectrum.csv")
-    cv_rows = _read_csv(BENCH_DIR / "wahl_1405_cylinder_convergence.csv")
-    ent_rows = _read_csv(BENCH_DIR / "wahl_1405_entropy.csv")
-    hop_rows = _read_csv(BENCH_DIR / "wahl_1405_boundary_hopping.csv")
-    dis_rows = _read_csv(BENCH_DIR / "wahl_1405_disorder_gap.csv")
+    ph_rows = read_rows(BENCH_DIR / "wahl_1405_phases.csv")
+    bnd_rows = read_rows(BENCH_DIR / "wahl_1405_boundary_spectra.csv")
+    c2_rows = read_rows(BENCH_DIR / "wahl_1405_chern2_spectrum.csv")
+    cv_rows = read_rows(BENCH_DIR / "wahl_1405_cylinder_convergence.csv")
+    ent_rows = read_rows(BENCH_DIR / "wahl_1405_entropy.csv")
+    hop_rows = read_rows(BENCH_DIR / "wahl_1405_boundary_hopping.csv")
+    dis_rows = read_rows(BENCH_DIR / "wahl_1405_disorder_gap.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 3, figsize=(13.2, 7.4))

@@ -597,3 +597,34 @@ def test_no_personal_paths_or_cluster_hostnames():
         "Personal paths or internal cluster labels found in tracked text files:\n"
         + "\n".join(offenders)
     )
+
+
+def test_no_function_body_is_copied_between_modules():
+    """A helper has one definition; a second module imports it instead of copying it.
+
+    Bodies are compared as syntax trees with docstrings removed. `ed` and `tn`
+    are leaf adapters with no imports from the core, so they are checked apart.
+    """
+    min_body_lines = 6
+    seen: dict[tuple[bool, str], list[str]] = {}
+    for path in sorted(SRC_ROOT.rglob("*.py")):
+        relative = path.relative_to(SRC_ROOT)
+        leaf = relative.parts[0] in {"ed", "tn"}
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            body = node.body
+            if isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                body = body[1:]
+            if not body or node.end_lineno - body[0].lineno + 1 < min_body_lines:
+                continue
+            key = (leaf, ast.dump(ast.Module(body=body, type_ignores=[])))
+            seen.setdefault(key, []).append(f"{relative}:{node.lineno} {node.name}")
+    copies = [
+        places
+        for places in seen.values()
+        if len({place.split(":")[0] for place in places}) > 1
+    ]
+    assert not copies, "Copied function bodies:\n" + "\n".join(
+        "  " + " == ".join(places) for places in copies
+    )

@@ -31,6 +31,7 @@ from jax.scipy.linalg import expm, solve_triangular
 import numpy as np
 
 from ..gaussian import bosons, fermions, metaplectic
+from ..geometry.manifolds import polar_retract
 from ..minimizers import (
     ManifoldProblem,
     RiemannianArmijo,
@@ -207,10 +208,7 @@ class OrthogonalGroupManifold:
 
     def retract(self, M: Array) -> Array:
         r"""Polar orthogonal projection $M (M^{\mathsf{T}} M)^{-1/2}$."""
-        G = 0.5 * (M.mT @ M + (M.mT @ M).mT)
-        w, V = jnp.linalg.eigh(G)
-        inv_sqrt = (V * jax.lax.rsqrt(jnp.maximum(w, 1.0e-30))[None, :]) @ V.mT
-        return M @ inv_sqrt
+        return polar_retract(M)
 
     def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
         r"""Return left-trivialized Riemannian gradient $K = \frac{1}{2}(M^{\mathsf{T}} G - G^{\mathsf{T}} M)$."""

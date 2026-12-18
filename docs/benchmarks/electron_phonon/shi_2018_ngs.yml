@@ -2,12 +2,15 @@ title: Polarons, spin impurities and the Holstein model
 id: non-gaussian-states-polarons-impurities-holstein-and-tangent-excitations-arxiv170705902
 illustration: phonon
 label: Electron–phonon
+order: 10
+nav_title: Polarons and impurities
+nav_order: 10
 subtitle: Lattice distortions
 intro: GaussianX moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
 
 papers:
   - arxiv: 1707.05902v1
-    status: Unconfirmed
+    tags: [unconfirmed]
     authors: Shi, Demler & Cirac (2018)
     comparison: Figs. 1–13
     coverage: 50-site polarons, spin impurities and 2D Holstein lattices. Fig. 5 peak positions agree, but the widths depend on the spectral window.
@@ -44,58 +47,152 @@ modules: |-
 compute: |-
   Single CPU workstation & 16-core CPU node (float64) · polarons ($N = 50$): ~12 min Fig. 5 spectra, ~5–9 min/case Figs. 6–7 quenches on 4 cores · Ohmic impurity ($N_b = 200$): 35 s equilibrium grid (550 pts), 15 s reference quenches, 20.7 core-h for 176 dense imaginary-time histories · $10 \times 10$ Holstein scan (6,268 solves): 13.3 CPU-min · tangent ED: ~1 min/hopping.
 
+notes:
+  - note: Peak heights and widths in Fig. 5
+    tags: [s3, c4, parameters, sampling]
+    refs: [fig5]
+    question:
+      id: polaron-linewidths
+      needs: source
+      target:
+        window: original
+        damping: original
+        normalization: original
+      observables: [peak height, linewidth]
+    body: |-
+      The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. Widths only count where both the paper and the calculation resolve the half maximum.
+
+      The [window comparison](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap/fig5) uses the reading errors in `peaks.csv`.
+    next_check: |-
+      Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
+
+  - note: Keep the signed and non-negative spectra separate in Fig. 5
+    tags: [convention]
+    refs: [fig5]
+    body: |-
+      The two-time overlap matrix has negative eigenvalues in all four calculations. In the strong SSH case they reach $-0.20$ per sample, and the signed injection spectrum becomes negative. The reproduction leaves it unclipped and shows the non-negative Gram-matrix spectrum separately.
+
+  - note: Check the quadrature scale in Fig. 6
+    tags: [s2, c3, convention]
+    refs: [fig6]
+    body: |-
+      The reproduction uses $x=b+b^\dagger$, as in Figs. [2][fig2] and [4][fig4]. The color limits are $[-3.756,0.382]$ and $[-7.249,1.839]$. Dividing the means by two brings these close to the printed ranges $[-1.878,0.206]$ and $[-3.609,0.923]$.
+
+  - note: Variance minima in Figs. 6 and 7
+    tags: [s2, c3]
+    refs: ["fig6(c,f)", "fig7(c,f)"]
+    question:
+      id: phonon-variance-minima
+      needs: data
+      target:
+        models: [Holstein, SSH]
+        g: 1
+      observables: [minimum displacement variance]
+    body: |-
+      The variance maxima agree within reading error. The printed minima exceed our values by $0.026$–$0.033$ in [Fig. 6][fig6] and $0.056$–$0.103$ in [Fig. 7][fig7]. The scale of the mean alone cannot explain this.
+    next_check: |-
+      Compare the variance arrays before applying a color scale to separate plotting effects from dynamics.
+
+  - note: Check the momentum and scale of each profile in Fig. 7
+    tags: [s2, c3, parameters, convention]
+    refs: [fig7]
+    body: |-
+      For comparison with the printed axes, halve the mean quadratures $\langle x_i\rangle$ and $\langle p_i\rangle$. Keep the variance comparison separate.
+
+  - note: The zero-momentum profile in Fig. 7(a)
+    tags: [labels]
+    refs: ["fig7(a,d)"]
+    question:
+      id: ssh-momentum-labels
+      needs: data
+      target:
+        momentum: [0, 0.88]
+      observables: [mean phonon displacement]
+    body: |-
+      Panel (a) is labeled $k=0$ but closely resembles panel (d) at $k=0.88$ (pixel correlation `0.989`, limits $[-0.98,1.07]$). At $k=0$ the calculated profile is reflection-odd, with $\langle x_0\rangle=0$ and symmetric limits $\pm2.245$.
+    next_check: |-
+      Check the source arrays and momentum labels for panels (a) and (d) to see if the same data appear twice.
+
+  - note: Compare finite and converged imaginary-time flows in Fig. 8(c)
+    tags: [s3, c3, convergence]
+    refs: [fig8, eq115]
+    body: |-
+      The projection error norm $\mathcal{N}_\perp = (\Delta^2/4)\,P(n \ge 3)$ ([Eq. 115][eq115]) reaches $0.01526$ at $(\alpha, \Delta) = (1, 0.35)$. This is $1.8\%$ above the paper's rounded value of $1.5 \times 10^{-2}$. In [Fig. 8(c)][fig8], the printed $m_x$ cuts sit up to $19\%$ above the converged fixed point. They match an imaginary-time flow from the vacuum stopped near $\tau \approx 500$ (rms error $0.008$ decades across all three cuts).
+
+  - note: The absolute spin density in Fig. 10(b–c)
+    tags: [s2, c4, convention]
+    refs: ["fig10(b,c)"]
+    question:
+      id: spin-density-offset
+      needs: data
+      target:
+        bath_modes: 200
+        reference_density: original
+      observables: [site spin density, spin density fluctuations]
+    body: |-
+      The period and decay agree within one pixel, but the calculated curves differ from the printed curves by a constant $-1.3\times10^{-4}$. We leave the offset in place. Panel (a) is a schematic.
+    next_check: |-
+      Compare the original site densities and the subtracted reference density before correcting the offset.
+
+  - note: Check the coupling, error scale and bath size in Fig. 11
+    tags: [s3, c3, parameters, size]
+    refs: [fig11, eq115]
+    body: |-
+      1. **Coupling in panel (c).** We use $\alpha = 1.0$ from the main text. The caption lists $\alpha = 1.2$.
+      2. **Undocumented $100\times$ rescaling:** The printed $\mathcal{N}_\perp(t)$ curves match $\mathcal{N}_\perp / \Delta = 100\,\mathcal{N}_\perp$ (dashed gray). Direct evaluation of [Eq. (115)][eq115] gives the solid rust curve.
+      3. **Finite-bath crossover:** Panels (d, e) stay close to the $J_\perp = 0$ limit. In panel (f), the sign-change time grows nearly linearly with bath size ($t = 13.5$ at $N_b = 50$, $96$ at $N_b = 200$, and $1090.5$ at $N_b = 1600$). Finite bath size drives this crossover.
+
 content:
-  - guide: Figure guide
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Fig. 1
-        - Holstein dispersion and residue
-        - Compared
-      - - Fig. 2
-        - Holstein phonon profiles and squeezing
-        - Compared
-      - - Fig. 3
-        - SSH dispersion and residue
-        - Compared
-      - - Fig. 4
-        - SSH phonon profiles and squeezing
-        - Compared
-      - - Fig. 5
-        - Polaron injection spectra
-        - Compared · Open for peak shapes
-      - - Fig. 6
-        - Holstein dynamics after injection
-        - Compared · Open for variance minima
-      - - Fig. 7
-        - SSH dynamics after injection
-        - Compared · Open for panel (a) and variance minima
-      - - Fig. 8
-        - Spin–boson phase diagram
-        - Compared
-      - - Fig. 9
-        - Phonon squeezing and localization
-        - Compared
-      - - Fig. 10
-        - Conditional Kondo clouds
-        - Compared · Open for absolute density in (b–c)
-      - - Fig. 11
-        - Spin–boson and Kondo quenches
-        - Compared
-      - - Fig. 12
-        - Holstein chemical-potential scans
-        - Compared
-      - - Fig. 13
-        - Pairing fields and charge order
-        - Compared
-      - - Fig. 14
-        - Tangent plane of the non-Gaussian variational manifold
-        - Schematic
-      - - Independent check
-        - Tangent-space excitation energies at two hopping amplitudes
-        - Compared with exact diagonalization
+  - ledger:
+      guide: Figure guide
+      rows:
+        - refs: [fig1]
+          description: Holstein dispersion and residue
+          tags: [compared]
+        - refs: [fig2]
+          description: Holstein phonon profiles and squeezing
+          tags: [compared]
+        - refs: [fig3]
+          description: SSH dispersion and residue
+          tags: [compared]
+        - refs: [fig4]
+          description: SSH phonon profiles and squeezing
+          tags: [compared]
+        - refs: [fig5]
+          description: Polaron injection spectra
+          tags: [compared]
+        - refs: [fig6]
+          description: Holstein dynamics after injection
+          tags: [compared]
+        - refs: [fig7]
+          description: SSH dynamics after injection
+          tags: [compared]
+        - refs: [fig8]
+          description: Spin–boson phase diagram
+          tags: [compared]
+        - refs: [fig9]
+          description: Phonon squeezing and localization
+          tags: [compared]
+        - refs: [fig10]
+          description: Conditional Kondo clouds
+          tags: [compared]
+        - refs: [fig11]
+          description: Spin–boson and Kondo quenches
+          tags: [compared]
+        - refs: [fig12]
+          description: Holstein chemical-potential scans
+          tags: [compared]
+        - refs: [fig13]
+          description: Pairing fields and charge order
+          tags: [compared]
+        - refs: [fig14]
+          description: Tangent plane of the non-Gaussian variational manifold
+          tags: [schematic]
+        - item: Independent check
+          description: Tangent-space excitation energies at two hopping amplitudes
+          tags: [compared]
+          detail: Exact diagonalization
+
   - text: |-
       This benchmark covers all four models and the tangent-space method of Shi, Demler, and Cirac (2018). First, it covers single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons in the Lee–Low–Pines (LLP) frame. Second, it covers the Ohmic spin–boson and anisotropic Kondo impurities in the parity-decoupled frame. Third, it covers the 2D spinful Holstein model at zero temperature with a variational Lang–Firsov transform, plus linearized tangent-space dynamics. Every plot compares digitized readings from the arXiv source figures against deterministic `gaussianx` results with no fitted parameters.
 
@@ -116,7 +213,6 @@ content:
         **Agreement:** `gaussianx` matches all four dispersion and residue curves. Checks on 100 sites shift energies by at most $2 \times 10^{-7}$.
 
         **Scope & limits:** At coupling $g = 1.375$, two stationary states sit $0.0057$ apart ($Z_0 = 0.0508$ and $0.0006$). The printed curve reads $Z_0 = 0.025 \pm 0.005$ there. For $g \ge 1.5$, both the paper and `gaussianx` sit on the self-trapped Lang–Firsov branch, $0.13\text{–}0.24$ above second-order strong-coupling perturbation theory. Global optimality is not verified.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -139,7 +235,6 @@ content:
         **Agreement:** At momentum $k = 0$, `gaussianx` gives $\langle x_0 \rangle = -1.8089$ (published $-1.805 \pm 0.013$), $\langle p_i \rangle = 0$, and $\mathrm{var}(x_0) = 1.5448$. At $k = \pi/2$, it gives $\langle x_0 \rangle = -2.7848$, $\langle p_{\mp 1} \rangle = \pm 0.4939$, and $\mathrm{var}(x_0) = 1.5280$.
 
         **Scope & limits:** Panels (c, d) subtract the vacuum diagonal $\delta_{ij}$ to show the 2D squeezing pattern. We checked them visually without curve digitization.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -162,7 +257,6 @@ content:
         **Agreement:** `gaussianx` matches the published dispersions and residues at all four couplings. At $g = 1$, the continuous minimum lies at momentum $k^* = 0.82192$ ($E = -3.6913$). The closest momentum on the 50-site ring is $2\pi \cdot 7 / 50 = 0.88$.
 
         **Scope & limits:** At $g = 2$, `gaussianx` stays on a lower-energy stationary branch for $1.45 < k < 1.95$, sitting $0.06\text{–}0.09$ below the paper's branch. This moves the jump in residue $Z_k$ to $k \approx 1.95$.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -185,7 +279,6 @@ content:
         **Agreement:** At $g = 0.5$ and $k = 0$, `gaussianx` gives antisymmetric displacements $\langle x_{\mp 1} \rangle = \pm 0.6146$, $\langle p_i \rangle = 0$, and $\mathrm{var}(x_0) = 1.6870$. At $g = 1$ and $k = 0.88$, it gives $\langle x_{\mp 1} \rangle = \pm 0.9250$ (published $+0.948, -0.922 \pm 0.010$). There, $\langle p_0 \rangle = 0.4003$ (published $0.414 \pm 0.010$) and $\mathrm{var}(x_0) = 5.6276$.
 
         **Scope & limits:** Panels (c, d) subtract the vacuum diagonal $\delta_{ij}$ to show the 2D squeezing pattern. We checked them visually without curve digitization.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -208,7 +301,6 @@ content:
         alt: Damped injection spectra for the Holstein and SSH models
       result: |-
         The damped calculation shows the Holstein and SSH spectra for the four settings in [Fig. 5][fig5]. The [longer, undamped runs](#undamped-injection-and-gram-spectra) recover the peak positions. Peak heights and widths remain open.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -227,25 +319,6 @@ content:
 
         **Agreement:** Both undamped injection spectra at $Tt_0=100$ reproduce all 14 peak positions within reading error. For example, the triangular window gives $-2.171$ for Holstein $g=0.5$ (printed $-2.168 \pm 0.012$) and $-2.754$ for $g=1$ (printed $-2.747\pm0.015$). The separate Gram spectrum agrees on 11 of 14 positions.
 
-  - note: Peak heights and widths in Fig. 5
-    severity: 3
-    confidence: 4
-    question:
-      id: polaron-linewidths
-      refs: [fig5]
-      needs: source
-      target: {window: original, damping: original, normalization: original}
-      observables: [peak height, linewidth]
-    body: |-
-      The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. Widths only count where both the paper and the calculation resolve the half maximum.
-
-      The [window comparison](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap/fig5) uses the reading errors in `peaks.csv`.
-    next_check: Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
-
-  - note: Keep the signed and non-negative spectra separate in Fig. 5
-    body: |-
-      The two-time overlap matrix has negative eigenvalues in all four calculations. In the strong SSH case they reach $-0.20$ per sample, and the signed injection spectrum becomes negative. The reproduction leaves it unclipped and shows the non-negative Gram-matrix spectrum separately.
-
   - section: Figure 6 — Real-space Holstein phonon dynamics after electron injection
 
   - figure:
@@ -262,30 +335,10 @@ content:
         alt: gaussianx Fig. 6
       result: |-
         **Agreement:** The RK4 energy drift stays below $2.0 \times 10^{-11}$. Variance maxima match the printed upper color-bar limits within reading error: $2.978$ vs. $2.986 \pm 0.014$ at $k = 0$, and $4.587$ vs. $4.584 \pm 0.026$ at $k = \pi/2$.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
             `gaussianx` injects one bare electron into the Holstein phonon vacuum on $N = 50$ sites ($\omega_0 = 0.5\,t_0$, $g = 1$). It then runs real-time LLP evolution to $t t_0 = 100$ at momentum $k = 0$ (panels a–c) and $k = \pi/2$ (panels d–f).
-
-  - note: Check the quadrature scale in Fig. 6
-    severity: 2
-    confidence: 3
-    body: |-
-      The reproduction uses $x=b+b^\dagger$, as in Figs. [2][fig2] and [4][fig4]. The color limits are $[-3.756,0.382]$ and $[-7.249,1.839]$. Dividing the means by two brings these close to the printed ranges $[-1.878,0.206]$ and $[-3.609,0.923]$.
-
-  - note: Variance minima in Figs. 6 and 7
-    severity: 2
-    confidence: 3
-    question:
-      id: phonon-variance-minima
-      refs: ['fig6(c,f)', 'fig7(c,f)']
-      needs: data
-      target: {models: [Holstein, SSH], g: 1}
-      observables: [minimum displacement variance]
-    body: |-
-      The variance maxima agree within reading error. The printed minima exceed our values by $0.026$–$0.033$ in [Fig. 6][fig6] and $0.056$–$0.103$ in [Fig. 7][fig7]. The scale of the mean alone cannot explain this.
-    next_check: Compare the variance arrays before applying a color scale to separate plotting effects from dynamics.
 
   - section: Figure 7 — Real-space SSH phonon dynamics after electron injection
 
@@ -303,28 +356,10 @@ content:
         alt: gaussianx Fig. 7
       result: |-
         **Agreement:** The RK4 energy drift stays below $4.5 \times 10^{-8}$. Variance maxima match the printed upper color-bar limits within reading error: $12.83$ vs. $12.84 \pm 0.07$ at $k = 0$, and $13.32$ vs. $13.29 \pm 0.08$ at $k = 0.88$.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
             `gaussianx` injects one bare electron into the SSH phonon vacuum on $N = 50$ sites ($\omega_0 = 0.5\,t_0$, $g = 1$). It then runs real-time LLP evolution to $t t_0 = 100$ at momentum $k = 0$ (panels a–c) and $k = 0.88$ (panels d–f).
-
-  - note: Check the momentum and scale of each profile in Fig. 7
-    severity: 2
-    confidence: 3
-    body: |-
-      For comparison with the printed axes, halve the mean quadratures $\langle x_i\rangle$ and $\langle p_i\rangle$. Keep the variance comparison separate.
-
-  - note: The zero-momentum profile in Fig. 7(a)
-    question:
-      id: ssh-momentum-labels
-      refs: ['fig7(a,d)']
-      needs: data
-      target: {momentum: [0, 0.88]}
-      observables: [mean phonon displacement]
-    body: |-
-      Panel (a) is labeled $k=0$ but closely resembles panel (d) at $k=0.88$ (pixel correlation `0.989`, limits $[-0.98,1.07]$). At $k=0$ the calculated profile is reflection-odd, with $\langle x_0\rangle=0$ and symmetric limits $\pm2.245$.
-    next_check: Check the source arrays and momentum labels for panels (a) and (d) to see if the same data appear twice.
 
   - section: Figure 8 — Spin–boson equilibrium phase diagram
 
@@ -341,17 +376,10 @@ content:
         alt: gaussianx Fig. 8
       result: |-
         **Agreement:** Fixed-point and $\tau = 8000$ solutions agree to $10^{-12}$ in magnetization $m_x$ and $1.3 \times 10^{-14}$ in energy $E$. In Fig. 8(a, b, d), 426, 406, and 436 of 441 grid cells lie inside the printed contour bands. The other cells sit on band edges, and only 4 cells differ by up to $0.03$ in $m_x$.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
             `gaussianx` solves the Ohmic spin–boson model ($N_b = 200$ bath modes, cutoff $\omega_c = 1$) in the parity-decoupled even sector. It compares fixed points against imaginary-time flow to $\tau = 8000$ across the $\alpha$–$\Delta$ plane (panels a, b, d). Panel (c) shows cuts at $\Delta = 0.01, 0.1, 1$.
-
-  - note: Compare finite and converged imaginary-time flows in Fig. 8(c)
-    severity: 3
-    confidence: 3
-    body: |-
-      The projection error norm $\mathcal{N}_\perp = (\Delta^2/4)\,P(n \ge 3)$ ([Eq. 115][eq115]) reaches $0.01526$ at $(\alpha, \Delta) = (1, 0.35)$. This is $1.8\%$ above the paper's rounded value of $1.5 \times 10^{-2}$. In [Fig. 8(c)][fig8], the printed $m_x$ cuts sit up to $19\%$ above the converged fixed point. They match an imaginary-time flow from the vacuum stopped near $\tau \approx 500$ (rms error $0.008$ decades across all three cuts).
 
   - section: Figure 9 — Phonon squeezing across the localization crossover
 
@@ -369,7 +397,6 @@ content:
         **Agreement:** Converged `gaussianx` fixed points match the localization-crossover ridge. They peak at $S_X = 0.0674$ for $\Delta = 0.01$ and $0.2168$ for $\Delta = 0.1$.
 
         **Scope & limits:** Our converged peaks sit above the printed values ($\sim 0.053$ and $\sim 0.16$). This matches the $\tau \approx 500$ imaginary-time stopping found in Fig. 8(c).
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -391,24 +418,10 @@ content:
         alt: gaussianx Fig. 10
       result: |-
         **Agreement:** Panel (d) matches the printed curve within one pixel. Panels (b) and (c) match the period and decay within one pixel, up to a constant shift.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
             `gaussianx` computes the conditional Kondo spin density $\rho^+_{\mathrm{spin}}(r)$ in the parity-decoupled Gaussian frame with $N_b = 200$ bath modes. Panels (b–d) cover couplings $(J_\perp, J_\parallel) = (0.1, 0.2)$, $(0.1, -0.2)$, and $(1.0, -0.2)$.
-
-  - note: The absolute spin density in Fig. 10(b–c)
-    severity: 2
-    confidence: 4
-    question:
-      id: spin-density-offset
-      refs: ['fig10(b,c)']
-      needs: data
-      target: {bath_modes: 200, reference_density: original}
-      observables: [site spin density, spin density fluctuations]
-    body: |-
-      The period and decay agree within one pixel, but the calculated curves differ from the printed curves by a constant $-1.3\times10^{-4}$. We leave the offset in place. Panel (a) is a schematic.
-    next_check: Compare the original site densities and the subtracted reference density before correcting the offset.
 
   - section: Figure 11 — Real-time spin–boson and Kondo cloud quenches
 
@@ -425,19 +438,10 @@ content:
         alt: gaussianx Fig. 11
       result: |-
         **Agreement:** `gaussianx` matches all six quench panels. Kondo panels (d, e) agree with the exact $J_\perp = 0$ solution within $1.9\%$.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
             With $N_b = 200$ bath modes, `gaussianx` simulates spin–boson quench traces $m_x(t)$ and $\mathcal{N}_\perp(t)$ at $\Delta = 0.01$ for $\alpha = 0.1, 0.5, 1.0$ (panels a–c). Panels (d–f) track the Kondo spin density $\rho^+_{\mathrm{spin}}(r, t)$ at $(J_\perp, J_\parallel) = (0.1, 0.2)$, $(0.1, -0.2)$, and $(1.0, -0.2)$.
-
-  - note: Check the coupling, error scale and bath size in Fig. 11
-    severity: 3
-    confidence: 3
-    body: |-
-      1. **Coupling in panel (c).** We use $\alpha = 1.0$ from the main text. The caption lists $\alpha = 1.2$.
-      2. **Undocumented $100\times$ rescaling:** The printed $\mathcal{N}_\perp(t)$ curves match $\mathcal{N}_\perp / \Delta = 100\,\mathcal{N}_\perp$ (dashed gray). Direct evaluation of [Eq. (115)][eq115] gives the solid rust curve.
-      3. **Finite-bath crossover:** Panels (d, e) stay close to the $J_\perp = 0$ limit. In panel (f), the sign-change time grows nearly linearly with bath size ($t = 13.5$ at $N_b = 50$, $96$ at $N_b = 200$, and $1090.5$ at $N_b = 1600$). Finite bath size drives this crossover.
 
   - section: Figure 12 — Two-dimensional Holstein chemical-potential scans
 
@@ -456,7 +460,6 @@ content:
         **Agreement:** We sample the branch at the published steps: $\Delta\mu = 0.1$ for $g = 4, 5$ and $0.05$ for $g = 6, 7$. All 962 traced columns of gap $\Delta$ and 600 of density $n_\sigma$ lie within $2.9$ pixels. This is narrower than the $4\text{–}6$ pixel stroke width.
 
         **Scope & limits:** On the fine scan, the SC–CDW transition is first order, separated by a mixed-order saddle at higher grand potential $\Omega$. The slanted flanks in the print come from straight lines joining the last SC and first CDW grid points. Checks on $20 \times 20$ and $50 \times 50$ lattices confirm that only the low-density shell oscillations at $g = 0.4\,\omega_0$ are finite-size effects.
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -479,7 +482,6 @@ content:
         **Agreement:** All four color-bar minima match the printed panels within reading error ($1.86929, -1.8401, 1.00000, 1.00000$). Larger lattices up to $50 \times 50$ shift the maps by at most $3.5 \times 10^{-5}$.
 
         **Scope & limits:** The rounded color-bar maxima in the print ($1.8740, -0.2, 1.05, 1.03$) lie below our computed maxima ($1.87411, -0.1599, 1.05471, 1.03336$).
-      limits: true
       details:
         - title: Calculation setup
           body: |-
@@ -523,3 +525,79 @@ content:
 
   - text: |-
       **Scope & limits:** For $g \gtrsim 0.5$, the third and fourth tangent modes depart from exact levels 3 and 4. Multi-phonon excitations lie outside the 4-mode tangent plane. Also, [Eq. (14)][eq14] of arXiv:1707.05902 evaluates only the projected Hamiltonian $h_+$, while the full linearized flow uses $h_+ + h_-$.
+
+comparison:
+  order: 10
+  heading: >-
+    Shi, Demler & Cirac, [non-Gaussian states](https://arxiv.org/abs/1707.05902v1)
+  rows:
+    - target: "1–4"
+      calculation: >-
+        [Holstein and SSH](polaron/README.md): Newton-certified stationary sectors at 50 sites,
+        [point-by-point comparison with the digitized panels](polaron/published/README.md) and
+        [figure](polaron/published/comparison.pdf), [perturbative limits](polaron/limits.py)
+      limits: >-
+        445 of 485 digitized points lie within the reading allowance with zero fitted parameters;
+        finite-size control runs at 25 and 100 sites. Disagreements: for SSH $g=2$ the printed curve
+        follows a higher-energy stationary branch for $1.45<k<1.95$; Fig. 1(d) at $g=1.375$; and the
+        steepest profile vertices. For SSH $g=1$, the continuous minimum lies at $k^*=0.8219$ and the
+        lowest ring momentum is $2\pi\cdot7/50=0.88$. At $g\ge1.5$, both calculation and print lie
+        0.13–0.24 above second-order strong coupling.
+    - target: "5"
+      calculation: >-
+        [Return amplitudes](overlap/README.md), [two-time Gram matrices and controls](overlap/GRAM.md)
+        and [all four published parameters at $N=50$](overlap/fig5/README.md) with an undamped window
+        to $Tt_0=100$
+      limits: >-
+        All 14 printed features lie within their frequency allowances. Peak heights and widths differ
+        because the published window function and normalization remain unidentified. The matrix of
+        returns has negative eigenvalues in all four cases (strong SSH: $-0.20$ per sample), which are
+        retained unclipped. The non-negative Gram spectrum is kept as a separate observable.
+    - target: "6–7"
+      calculation: >-
+        [Real-space quench maps](polaron/quench/README.md) at 50 sites to $t=100$ for the four
+        published momenta, [figure](polaron/quench/maps.pdf)
+      limits: >-
+        Variance maxima match the printed color-bar limits within reading tolerance. The printed mean
+        panels show half of $\langle x\rangle$ and $\langle p\rangle$. Printed 7(a), labeled $k=0$,
+        shows the $k=0.88$ data. Printed variance minima lie 0.03–0.10 above the computed values
+        (cause unidentified).
+    - target: "8–10"
+      calculation: >-
+        [200-mode impurity](impurity/README.md): 550 fixed points, imaginary-time histories,
+        [comparison with the digitized panels](impurity/published.pdf), conditional Kondo density
+      limits: >-
+        $N_\perp$ is defined by [Eq. (115)][phonon.eq115] as an ansatz property. Flow and fixed point agree to
+        $10^{-12}$. The drawn Fig. 8(c) matches a vacuum flow stopped near $\tau\approx500$
+        (inferred), up to 19% above the converged $m_x$. The bound $1.5\times10^{-2}$ is exceeded by
+        1.8%. Fig. 10(b), (c) carry an unidentified constant offset of $1.3\times10^{-4}$. Fig. 9 is
+        compared visually.
+    - target: "11"
+      calculation: >-
+        [Quenches](impurity/quench.py) with every candidate label, [step, bath-size, crossover and
+        recurrence tables](impurity/quench/)
+      limits: >-
+        Panel (c) matches the text value $\alpha=1$ at $\Delta=0.01$ (the caption prints 1.2). The
+        drawn $N_\perp$ is 100 times [Eq. (115)][phonon.eq115]. Panels (d), (e) equal the $J_\perp=0$ response. The
+        crossover time of (f) grows proportionally to bath size (96 at $N_b=200$, 1090 at 1600) and
+        remains unconverged in bath size.
+    - target: "12–13"
+      calculation: >-
+        [Zero-temperature $\mu$ scans](sublattice/scans/README.md) of the SC and checkerboard branches
+        for $g/\omega_0=0.4$–$0.7$ on $10\times10$, with the Fig. 13 maps and a size control;
+        [selected stationary points](sublattice/README.md)
+      limits: >-
+        Fig. 12 is reproduced within the stroke width of the raster panels as the lowest-$\Omega$
+        branch on the published sampling grid; the transition is first order. Fig. 13 color-bar
+        bottoms agree, while the published tops lie below the computed maxima. Restricted to one
+        two-sublattice family and compared against raster digitization.
+    - target: "[14][phonon.fig14] (schematic)"
+      calculation: >-
+        [Independent tangent-space check](tangent/README.md) using the linearized flow, projected
+        Hamiltonian and quasiparticle energies. [Dressed bond against exact levels](tangent/hop0.6/bond.pdf)
+      limits: >-
+        The paper illustrates the tangent plane. In the [one-electron, one-oscillator check](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#tangent-space-excitations),
+        the lowest gap agrees with exact diagonalization within 0.42% ($t=0.6$) and 1.8% ($t=0.2$)
+        for $g\le2$. The third and fourth variational modes depart from the third and fourth exact levels beyond $g\approx0.5$. [Eq. (14)][phonon.eq14] of the
+        paper gives the projected Hamiltonian, whereas tangent dynamics follow the linearized flow.
+        Restricted to pure states.

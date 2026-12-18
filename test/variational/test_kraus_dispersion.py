@@ -25,14 +25,30 @@ from gaussianx.observable.fermion_rpa import (
     bcs_rpa_collective_mode,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
+    critical_beta,
     fermion_majorana_linearized_generator,
     fermion_majorana_tdvp_rhs,
+    hubbard_afm_gap_equation,
+    hubbard_bcs_gap_equation,
     solve_hubbard_afm,
     solve_hubbard_bcs,
+    thermal_gap,
 )
 from gaussianx.observable.tangent import linearize
 
 jax.config.update("jax_enable_x64", True)
+
+
+def test_thermal_gap_opens_at_critical_beta_and_reaches_ground_state_gap():
+    """The bisected gap vanishes below `critical_beta`, opens above it, and tends to the T=0 Néel gap."""
+    u = 4.0
+    afm = solve_hubbard_afm((6, 6), u=u)
+    eps = afm.eps_k.reshape(-1)
+    beta_c = critical_beta(eps, 0.5 * u)
+    assert float(thermal_gap(eps, 0.5 * u, 0.999 * beta_c)) == 0.0
+    assert float(thermal_gap(eps, 0.5 * u, 1.001 * beta_c)) > 0.0
+    np.testing.assert_allclose(thermal_gap(eps, 0.5 * u, 200.0), afm.gap, rtol=1e-10)
+    assert np.isinf(critical_beta(jnp.array([1.0, -1.0]), 0.5))
 
 
 def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():
@@ -204,3 +220,34 @@ def test_kraus_osborne_tables_and_channel_classification():
     p_afm = hubbard_rpa_path((16, 16), u=4.0, mu=-2.0, phase="afm", omegas_grid=np.linspace(0.1, 4.0, 20))
     assert p_afm.omega_collective[0] == 0.0
     assert p_afm.omega_collective[16] == 0.0  # M = (pi, pi)
+
+
+def test_hubbard_gap_equations_zero_and_finite_temperature():
+    """Check the shared BCS and Néel gap solvers against their defining equations."""
+    eps = np.asarray(solve_hubbard_afm((6, 6), u=4.0).eps_k).ravel()
+
+    # Zero temperature reproduces the fixed points used by solve_hubbard_bcs / solve_hubbard_afm.
+    st = solve_hubbard_bcs((6, 6), u=-4.0, mu=1.0)
+    n_s, gap, ok = hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=1.2)
+    assert ok and n_s == st.n_per_spin and gap == st.gap
+    gap_af, ok_af = hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0)
+    assert ok_af and gap_af == solve_hubbard_afm((6, 6), u=4.0).gap
+
+    # Finite temperature: residuals of the thermal equations, and a smaller gap than at T = 0.
+    beta = 3.0
+    n_t, gap_t, ok_t = hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=0.8, beta=beta)
+    xi = eps + 1.0 - 4.0 * n_t
+    E = np.sqrt(xi * xi + gap_t * gap_t)
+    th = np.tanh(0.5 * beta * E)
+    assert ok_t and 0.0 < gap_t < gap
+    assert abs(0.5 * np.mean(1.0 - xi / E * th) - n_t) < 1.0e-12
+    assert abs(2.0 * np.mean(th / E) - 1.0) < 1.0e-11
+    gap_at, ok_at = hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0, beta=beta)
+    E_af = np.sqrt(eps * eps + gap_at * gap_at)
+    assert ok_at and 0.0 < gap_at < gap_af
+    assert abs(2.0 * np.mean(np.tanh(0.5 * beta * E_af) / E_af) - 1.0) < 1.0e-11
+
+    # A zero gap seed stays normal; an exhausted budget is reported as not converged.
+    assert hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=0.0)[1] == 0.0
+    assert not hubbard_bcs_gap_equation(eps, u=-4.0, mu=1.0, gap0=1.2, max_iter=5)[2]
+    assert not hubbard_afm_gap_equation(eps, u=4.0, gap0=2.0, max_iter=5)[1]

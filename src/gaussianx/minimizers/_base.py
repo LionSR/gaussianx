@@ -13,6 +13,7 @@ from jax import Array
 
 from .. import dynamics
 from .._state import VariationalState
+from ..geometry.manifolds import _tree_frob_inner as _frob_inner
 from ..geometry.manifolds import project_grassmann
 
 
@@ -85,16 +86,6 @@ def _tree_all_finite(tree: Any) -> Array:
 
 def _tree_where(cond: Array, a: Any, b: Any) -> Any:
     return jax.tree.map(lambda x, y: jnp.where(cond, x, y), a, b)
-
-
-def _frob_inner(a: Any, b: Any) -> Array:
-    leaves_a = jax.tree.leaves(a)
-    leaves_b = jax.tree.leaves(b)
-    if not leaves_a:
-        return jnp.asarray(0.0)
-    return sum(
-        jnp.real(jnp.sum(x.conj() * y)) for x, y in zip(leaves_a, leaves_b, strict=True)
-    )
 
 
 def _wirtinger_slope(euc_grad: Any, tangent: Any) -> Array:

@@ -69,13 +69,3 @@ def horizontal_lift(
         omega_ru_hor=omega_ru_hor,
         omega_uu_hor=omega_uu_hor,
     )
-
-
-def pullback_covector(dE_r: Array, dE_u: Array, C: Array) -> tuple[Array, Array]:
-    r"""Map raw covector `(dE_r, dE_u)` to the horizontal basis: $\mathrm{d}E'_u = \mathrm{d}E_u + C^{\mathsf{T}} \mathrm{d}E_r$."""
-    return dE_r, dE_u + C.T @ dE_r
-
-
-def lift_velocity(v_r_hor: Array, v_u: Array, C: Array) -> tuple[Array, Array]:
-    r"""Recover raw velocities `(v_r, v_u)` from horizontal `(v_r_hor, v_u)`: $v_r = v_r^{\mathrm{hor}} + C v_u$."""
-    return v_r_hor + C @ v_u, v_u

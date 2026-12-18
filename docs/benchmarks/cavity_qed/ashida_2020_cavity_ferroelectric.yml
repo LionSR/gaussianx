@@ -2,6 +2,7 @@ title: A ferroelectric transition in a cavity
 id: cavity-enhanced-ferroelectric-phase-transition-arxiv200313695
 illustration: ferroelectric
 label: Cavity ferroelectric
+order: 185
 subtitle: A phonon softened by confined light
 scope: Phase boundaries differ
 scope_note: The polariton spectra, mode profiles and loss curves follow the paper. The phase boundaries, free energies and softened mode come from a simpler estimate of the slab fluctuations and differ from the published values.
@@ -11,7 +12,7 @@ intro: |-
 
 papers:
   - arxiv: 2003.13695v3
-    status: Unconfirmed
+    tags: [unconfirmed]
     authors: Ashida et al. (2020)
     comparison: Figs. 3, 4, 6–12, 14
     coverage: Bulk and cavity polaritons, mode profiles, the lossy soft mode and the roton minimum follow the paper. The phase boundaries, free energies and softened mode in Figs. 3(c), 8 and 14 use a standing-wave estimate with two fitted inputs and differ in value.
@@ -55,50 +56,12 @@ method: |-
 modules: |-
   `gaussianx.models.cavity_ferroelectric`, `gaussianx.solvers`, `gaussianx.quadrature` · **Benchmark script:** [reproduce_2003_13695.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_ferroelectric/reproduce_2003_13695.py)
 compute: Two cores of an Intel Xeon (Ice Lake) node, `61.3 s` for all stages including compilation, 1.5 GB peak memory.
-content:
-  - guide: Figure guide
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Figs. 1, 2, 5, 13
-        - Schematics of the phase diagram, the heterostructure and applications
-        - Schematic (excluded)
-      - - Fig. 3
-        - Summary of dispersions and the $(r,d)$ phase diagram
-        - Panel (c) differs in value
-      - - Fig. 4
-        - Bulk phonon polaritons
-        - Compared
-      - - Fig. 6
-        - Cavity bands in every polarization and parity sector
-        - Compared
-      - - Fig. 7
-        - Complex frequency of the softest mode against the mirror loss rate
-        - Compared
-      - - Fig. 8
-        - Variational free energy and phase diagrams for $U=1,2,3$
-        - Differs in value
-      - - Figs. 9–11
-        - Mode profiles and field lines
-        - Compared
-      - - Fig. 12
-        - Roton minimum of the softest mode
-        - Compared
-      - - Fig. 14
-        - Softest mode at the self-consistent phonon frequency
-        - Differs in value
-      - - Tables I, II
-        - Mode properties and mode functions
-        - Used as input
-
+notes:
   - note: Check the inputs and the mode sum behind Figs. 3(c), 8 and 14
-    severity: 4
-    confidence: 4
+    tags: [s4, c4, missing, method]
+    refs: [fig3(c), fig8, fig14]
     question:
       id: ashida-variational-inputs
-      refs: [fig3(c), fig8, fig14]
       needs: source
       target: {unit_cell_volume: original, fluctuation_weight: original, boundary_criterion: original}
       observables: [phase boundary, free-energy minimum, effective phonon frequency]
@@ -113,8 +76,7 @@ content:
     next_check: Find the unit-cell volume, the weight and the criterion for the boundary in the original code, then repeat the calculation with the cavity eigenmode sum.
 
   - note: Corrections to printed equations
-    severity: 2
-    confidence: 5
+    tags: [s2, c5, formula]
     body: |-
       We checked each item by deriving the condition and testing it numerically.
 
@@ -125,6 +87,7 @@ content:
       - **Caption of Fig. 10.** The caption calls the TE mode functions $f^{\parallel}_\eta$. They are the transverse functions $u^\perp_\eta$.
 
   - note: Independent checks of the quadratic theory
+    tags: [method]
     body: |-
       The unit tests in `test/variational/test_cavity_ferroelectric.py` check the solver without reference to the published curves.
 
@@ -133,6 +96,47 @@ content:
       - TM profiles have unit norm, continuous $E_x$ and continuous $\epsilon E_z$ at the interface. TE profiles and their slopes are continuous and solve the wave equation on both sides.
       - Without loss, [Eq. (D1)][eqd1] returns the real root. The damping rate at $\gamma=1$ falls by a factor of more than 50 between $\Omega=1$ and $\Omega=0.01$.
       - Without coupling, the bulk branches reduce to the bare photon and phonon.
+
+content:
+  - ledger:
+      guide: Figure guide
+      rows:
+        - item: Figs. 1, 2, 5, 13
+          description: Schematics of the phase diagram, the heterostructure and applications
+          tags: [schematic]
+        - refs: [fig3]
+          description: Summary of dispersions and the $(r,d)$ phase diagram
+          tags: [compared, method]
+          detail: Panel (c) differs in value
+        - refs: [fig4]
+          description: Bulk phonon polaritons
+          tags: [compared]
+        - refs: [fig6]
+          description: Cavity bands in every polarization and parity sector
+          tags: [compared]
+        - refs: [fig7]
+          description: Complex frequency of the softest mode against the mirror loss rate
+          tags: [compared]
+        - refs: [fig8]
+          description: Variational free energy and phase diagrams for $U=1,2,3$
+          tags: [compared, method]
+          detail: Differs in value
+        - item: Figs. 9–11
+          refs: [fig9, fig10, fig11]
+          description: Mode profiles and field lines
+          tags: [compared]
+        - refs: [fig12]
+          description: Roton minimum of the softest mode
+          tags: [compared]
+        - refs: [fig14]
+          description: Softest mode at the self-consistent phonon frequency
+          tags: [compared, method]
+          detail: Differs in value
+        - item: Tables I, II
+          refs: [tablei, tableii]
+          description: Mode properties and mode functions
+          tags: [reference]
+          detail: Used as input
 
   - divider: true
   - section: Fig. 3 · Summary of the dispersions and the phase diagram
@@ -150,12 +154,10 @@ content:
         label: Standing-wave estimate in (c)
         image: ashida_2020_cavity_ferroelectric/repro_2003_fig3.webp
         alt: gaussianx 2003.13695 Fig. 3
-        scope: Differs in value
       result: |-
         Panels (a) and (b) are sketches. We draw the bulk branches of [Eq. (21)][eq21], the surface branch SS and the softest branch $\mathrm{RTM}_0$ at $\Omega=1$ and, for illustration, at $\Omega=0.3$.
 
         In panel (c) the boundary moves toward the paraelectric side as the slab gets thinner, as published. The values differ. Ours run from $r_c=-115.3$ at $d=5$ to $-75.4$ at $d=1$. The published points, read from the figure to about $\pm5$, run from about $-130$ to $-55$. In the inset ours run from $-75.4$ at $\omega_p=5$ to $-23.5$ at $\omega_p=25$, against about $-54$ to $-32$. The bulk line at $-164.8$ is the fitted input. See the [note on the inputs](#note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14).
-      limits: true
 
   - divider: true
   - section: Fig. 4 · Bulk phonon polaritons
@@ -227,12 +229,10 @@ content:
         label: Standing-wave estimate
         image: ashida_2020_cavity_ferroelectric/repro_2003_fig8_variational.webp
         alt: gaussianx 2003.13695 Fig. 8
-        scope: Differs in value
       result: |-
         **(a)** The minimum moves to smaller $r_{\mathrm{eff}}$ in thinner slabs, as published, and by much less. For $d=1$, $d=3$ and bulk we find $r^*_{\mathrm{eff}}=1.14, 1.37, 1.57$ at $r=-20$, $0.44, 0.59, 0.75$ at $r=-40$ and $0.24, 0.35, 0.49$ at $r=-60$. The published minima at $r=-40$ lie near $0.4$, $1.4$ and $6$. Our curves are measured from the Gaussian free energy at $r_{\mathrm{eff}}=1$ and have minima near $-27$, $-105$ and $-230$. The published minima lie near $-100$, $-400$ and $-900$.
 
         **(b)** Our boundary is proportional to $U$: $r_c(d=1,\ldots,5)=-75.4, -92.6, -102.8, -109.9, -115.3$ at $U=1$, with bulk values $-164.8$, $-329.8$ and $-494.7$ for $U=1,2,3$. The published points, read to about $\pm5$, run from about $-55$ to $-130$ at $U=1$ and from about $-138$ to $-314$ at $U=3$, with bulk lines near $-163$, $-322$ and $-458$. The published boundary depends more strongly on $d$. See the [note on the inputs](#note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14).
-      limits: true
 
   - divider: true
   - section: Fig. 9 · TM mode profiles
@@ -322,7 +322,32 @@ content:
         label: Standing-wave estimate
         image: ashida_2020_cavity_ferroelectric/repro_2003_fig14_softening.webp
         alt: gaussianx 2003.13695 Fig. 14
-        scope: Differs in value
       result: |-
         The effective phonon frequency falls with the thickness, from $0.812$ in the bulk to $0.730, 0.711, 0.679, 0.608$ at $d=4,3,2,1$. The published bulk value is about $2.05$. The published curves are ordered by thickness at every momentum, from about $0.3$–$1.27$ at $d=4$ to $0.17$–$0.23$ at $d=1$. Ours cross near $q=2.3$: at $q\to0$ the thinnest slab has the highest frequency ($0.33$ against $0.14$ at $d=4$), and at $q=7$ the lowest ($0.46$ against $0.55$). The dispersion at a given $\Omega_{\mathrm{eff}}$ is exact, so the difference comes from the effective frequencies.
-      limits: true
+
+comparison:
+  order: 215
+  heading: >-
+    Ashida et al., [cavity-enhanced ferroelectric phase transition](https://arxiv.org/abs/2003.13695)
+  rows:
+    - target: "4, 6, 7, 9–12"
+      calculation: >-
+        [Bulk and cavity polariton bands, the lossy soft mode, mode profiles and the roton
+        minimum](cavity_ferroelectric/README.md)
+        ([reproduce_2003_13695.py](cavity_ferroelectric/reproduce_2003_13695.py)) via
+        `models.cavity_ferroelectric` and `solvers`
+      limits: >-
+        Published parameters ($d=c/\Omega$, $g=3.5\,\Omega$, $\omega_p=5\,\Omega$ or $2\,\Omega$). The
+        curves agree with the published panels within the line width; they were not digitized. The
+        TE boundary conditions are derived from continuity because
+        [Eq. (C36)][ferroelectric.eqc36] prints the ratio $\nu/\kappa$ inverted.
+    - target: "3(c), 8, 14"
+      calculation: >-
+        [Phase boundaries, free-energy landscapes and the softened
+        mode](cavity_ferroelectric/README.md) from a standing-wave estimate of the slab fluctuations
+      limits: >-
+        **◐ Differs in value.** The estimate replaces the cavity eigenmode sum of
+        [Eq. (G3)][ferroelectric.eqg3], and two inputs missing from the paper are fitted to the bulk
+        boundary at $U=1$. At $U=1$ the boundary runs from $-115$ ($d=5$) to $-75$ ($d=1$), against
+        about $-130$ to $-55$ published. The effective bulk frequency in Fig. 14 is $0.81$, against
+        about $2.05$.

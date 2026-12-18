@@ -5,6 +5,7 @@ import copy
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 import gaussianx as ng
 from gaussianx.models import cavity_ferroelectric as cf
@@ -24,6 +25,7 @@ def test_bulk_decoupling_limit_g_zero():
         np.testing.assert_allclose(disp.longitudinal, w_phonon, atol=1e-13, rtol=1e-13)
 
 
+@pytest.mark.slow
 def test_cavity_polariton_bands_degeneracy_asymptotes_and_roton():
     """Verify Fig. 6 band roots, q=0 TM-TE degeneracy, q->inf surface asymptote, and Fig. 12 roton."""
     with jax.enable_x64():
@@ -150,6 +152,7 @@ def test_cavity_converges_to_3d_bulk_as_L_to_infinity():
             assert sig_L10 < sig_L100 or abs(sig_L10 - sig_bulk) / sig_bulk < 1e-3
 
 
+@pytest.mark.slow
 def test_variational_free_energy_stationarity_against_jax_grad():
     """Variational stationarity dF/d(omega_eff) = 0 and dF/dP0 = 0 verified via jax.grad to < 1e-10."""
     with jax.enable_x64():

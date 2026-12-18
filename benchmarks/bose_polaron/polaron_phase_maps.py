@@ -337,13 +337,6 @@ def main() -> None:
     print(f"Saved fig_2108_{{6,7,8,9}}_*.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
 
 
-def _box_spines(ax) -> None:
-    for sp in ("top", "right", "bottom", "left"):
-        ax.spines[sp].set_visible(True)
-        ax.spines[sp].set_color("#202C35")
-        ax.spines[sp].set_linewidth(0.75)
-
-
 def _fill_below_a_star_for_gouraud(arr: np.ndarray, stable: np.ndarray) -> np.ndarray:
     """Extend last stable value downward per density column so Gouraud shading has zero white seams along a*."""
     out = arr.copy()
@@ -394,7 +387,7 @@ def render_standalone_figs(
             (ax6b, map_010, "b)\n" + r"$a_B\Lambda = 0.1$", [0.2, 0.9], True),
         ]
         for ax, mp, lbl, mf_lvls, show_ref in specs_z:
-            _box_spines(ax)
+            plotting.box_spines(ax)
             _, Z_smooth = _pad_a0(a_lics, _fill_below_a_star_for_gouraud(mp["Z"], mp["stable"]), 1.0)
             _, Z_mf_0 = _pad_a0(a_lics, mp["Z_MF"], 1.0)
             pcm = ax.pcolormesh(RR, AA, Z_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0, rasterized=True)
@@ -426,7 +419,7 @@ def render_standalone_figs(
         fig7, (ax7a, ax7b) = plt.subplots(2, 1, figsize=(5.5, 6.2), sharex=True, gridspec_kw={"hspace": 0.11})
         cut_colors = ["#38A169", "#2C9AB7", "#2B6CB0", "#6B46C1", "#D53F8C"]
         for ax, a_B_val, panel_lbl in [(ax7a, 0.01, "a)"), (ax7b, 0.1, "b)")]:
-            _box_spines(ax)
+            plotting.box_spines(ax)
             for col, r_n in zip(cut_colors, cut_densities):
                 d = cuts_data[(a_B_val, r_n)]
                 ax.plot(d["a_all"], d["N_mf"], color=col, ls=":", lw=1.15, alpha=0.95)
@@ -478,7 +471,7 @@ def render_standalone_figs(
             (ax8b, map_010, "b)\n" + r"$a_B\Lambda = 0.1$", True),
         ]
         for ax, mp, lbl, show_ref in specs_e:
-            _box_spines(ax)
+            plotting.box_spines(ax)
             _, dE_smooth = _pad_a0(a_lics, np.clip(_fill_below_a_star_for_gouraud(mp["rel_dE"], mp["stable"]), 0.0, 0.085), 0.0)
             pcm_e = ax.pcolormesh(RR, AA, dE_smooth, shading="gouraud", cmap="PuBu", norm=norm_e, rasterized=True)
             ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor="white", hatch="/", edgecolor="#7B8794", lw=0.0, zorder=3)
@@ -515,8 +508,8 @@ def render_standalone_figs(
         cax9a = fig9.add_subplot(gs9[0, 1])
         ax9b = fig9.add_subplot(gs9[0, 2], sharey=ax9a)
         cax9b = fig9.add_subplot(gs9[0, 3])
-        _box_spines(ax9a)
-        _box_spines(ax9b)
+        plotting.box_spines(ax9a)
+        plotting.box_spines(ax9b)
 
         _, Z_na_smooth = _pad_a0(a_lina, _fill_below_a_star_for_gouraud(map_lina["Z"], map_lina["stable"]), 1.0)
         pcm_nz = ax9a.pcolormesh(RR_na, AA_na, Z_na_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0, rasterized=True)

@@ -8,8 +8,6 @@ and renders 10 standalone 1-to-1 PDFs in `benchmarks/fermi_polaron/` and 10 WebP
 
 import argparse
 import math
-import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -17,7 +15,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image, ImageChops
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -30,43 +27,6 @@ OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/dolgirev_qu_fermi_polaron"
 CACHE_PATH = OUT_DIR / "fermi_polaron_1d_cache.npz"
-
-
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, max_width: int = 1650, dpi: int = 260):
-    with tempfile.TemporaryDirectory() as td:
-        prefix = Path(td) / "page"
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(prefix)],
-            check=True,
-        )
-        im = Image.open(str(prefix) + ".png").convert("RGB")
-        bg = Image.new("RGB", im.size, (255, 255, 255))
-        diff = ImageChops.difference(im, bg)
-        bbox = diff.getbbox()
-        if bbox:
-            pad = 14
-            im = im.crop(
-                (
-                    max(0, bbox[0] - pad),
-                    max(0, bbox[1] - pad),
-                    min(im.width, bbox[2] + pad),
-                    min(im.height, bbox[3] + pad),
-                )
-            )
-        if im.width > max_width:
-            new_h = int(round(im.height * max_width / im.width))
-            im = im.resize((max_width, new_h), Image.Resampling.LANCZOS)
-        webp_path.parent.mkdir(parents=True, exist_ok=True)
-        im.save(webp_path, "WEBP", quality=92, method=6)
-        print(f"  -> {webp_path.name} ({im.size[0]}x{im.size[1]})", flush=True)
-
-
-def _save_both(fig, stem: str):
-    pdf_path = OUT_DIR / f"{stem}.pdf"
-    webp_path = ASSET_DIR / f"{stem}.webp"
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    _pdf_to_webp(pdf_path, webp_path)
 
 
 def _find_q_star(H_base: fp.FermiPolaron1D, X_seed: jax.Array, *, pre_sweep: bool = True) -> tuple[float, fp.Polaron1DSolution]:
@@ -566,7 +526,7 @@ def render_all_1d():
         ax_e.legend(loc="lower right", fontsize=7.5, frameon=False)
 
         fig.subplots_adjust(left=0.05, right=0.98, top=0.95, bottom=0.16)
-        _save_both(fig, "repro_2008_fig1_main")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig1_main.pdf", webp=ASSET_DIR / "repro_2008_fig1_main.webp", close=True)
 
         # =====================================================================
         # FIG 2 — Soft quench delta G_2(x, t) heatmap + cut & FFT inset
@@ -625,7 +585,7 @@ def render_all_1d():
         ax_in.tick_params(labelsize=7.5)
 
         fig.subplots_adjust(left=0.14, right=0.85, top=0.95, bottom=0.11)
-        _save_both(fig, "repro_2008_fig2_soft_quench")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig2_soft_quench.pdf", webp=ASSET_DIR / "repro_2008_fig2_soft_quench.webp", close=True)
 
         # =====================================================================
         # FIG 3(c-f) — 2x2 Ramsey S(t) and RF spectra A_w for Q=0 and Q=k_F
@@ -703,7 +663,7 @@ def render_all_1d():
         ax.text(0.58, 0.92, r"$Q = k_F$", transform=ax.transAxes, fontsize=10.5, ha="center", va="top")
 
         fig.subplots_adjust(left=0.08, right=0.90, top=0.95, bottom=0.12)
-        _save_both(fig, "repro_2008_fig3_ramsey")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig3_ramsey.pdf", webp=ASSET_DIR / "repro_2008_fig3_ramsey.webp", close=True)
 
         # =====================================================================
         # FIG 4 — Attractive gamma = -5 dispersion
@@ -720,7 +680,7 @@ def render_all_1d():
         ax.text(0.96, 0.94, r"$\gamma = -5$", transform=ax.transAxes, ha="right", va="top", fontsize=10.5)
         ax.legend(loc="upper left", fontsize=8.5, frameon=True, facecolor="white", framealpha=0.94, edgecolor="#888888")
         fig.tight_layout()
-        _save_both(fig, "repro_2008_fig4_attr")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig4_attr.pdf", webp=ASSET_DIR / "repro_2008_fig4_attr.webp", close=True)
 
         # =====================================================================
         # FIG 5 — Static pair correlator G_2(x) for gamma = +10 and -10
@@ -753,7 +713,7 @@ def render_all_1d():
         ax2.legend(loc="center right", fontsize=8.2, frameon=False)
 
         fig.subplots_adjust(left=0.09, right=0.98, top=0.95, bottom=0.17)
-        _save_both(fig, "repro_2008_fig5_g2")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig5_g2.pdf", webp=ASSET_DIR / "repro_2008_fig5_g2.webp", close=True)
 
         # =====================================================================
         # FIG 6 — Impurity momentum distribution n_k(Q) for gamma = +10 and -10
@@ -777,7 +737,7 @@ def render_all_1d():
         ax1.set_ylabel(r"$n_k\;[\times 10^{-1}]$")
         ax1.legend(loc="center left", fontsize=9.0, frameon=False)
         fig.subplots_adjust(left=0.10, right=0.98, top=0.95, bottom=0.15)
-        _save_both(fig, "repro_2008_fig6_nk")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig6_nk.pdf", webp=ASSET_DIR / "repro_2008_fig6_nk.webp", close=True)
 
         # =====================================================================
         # FIG 7 — Quantum flutter P_imp(t) (a) & host-gas n_k(t) - n_k(0) (b, c)
@@ -823,7 +783,7 @@ def render_all_1d():
         ax_c.text(0.55, 0.95, r"$t = 25 t_F$", transform=ax_c.transAxes, fontsize=10, ha="center", va="top")
 
         fig.subplots_adjust(left=0.14, right=0.97, top=0.96, bottom=0.10)
-        _save_both(fig, "repro_2008_fig7_dynamics")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig7_dynamics.pdf", webp=ASSET_DIR / "repro_2008_fig7_dynamics.webp", close=True)
 
         # =====================================================================
         # FIG 8 — All 3 panels of Residue.pdf: log R vs log L + E_0 & m_eff vs gamma
@@ -874,7 +834,7 @@ def render_all_1d():
         ax_rb.legend(loc="upper left", bbox_to_anchor=(0.02, 0.85), fontsize=8.0, frameon=False)
 
         fig.subplots_adjust(left=0.07, right=0.97, top=0.95, bottom=0.12)
-        _save_both(fig, "repro_2008_fig8_residue")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig8_residue.pdf", webp=ASSET_DIR / "repro_2008_fig8_residue.webp", close=True)
 
         # =====================================================================
         # FIG 9 — 6-panel DOS for M = 0.5 m (a,b,c) and M = 2 m (d,e,f)
@@ -928,7 +888,7 @@ def render_all_1d():
             ax_bot.text(0.62, 0.90, r"$Q = k_F$", transform=ax_bot.transAxes, fontsize=8.5, ha="center", va="top")
 
         fig.subplots_adjust(left=0.05, right=0.96, top=0.94, bottom=0.16)
-        _save_both(fig, "repro_2008_fig9_dos_masses")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig9_dos_masses.pdf", webp=ASSET_DIR / "repro_2008_fig9_dos_masses.webp", close=True)
 
         # =====================================================================
         # FIG 10 — 2D DOS map at Q = k_F vs (M/m, omega t_F)
@@ -954,7 +914,7 @@ def render_all_1d():
         cb10.set_ticks([0.0, 0.5, 1.0])
         cb10.ax.set_title("(arb. u.)", fontsize=8.5, pad=6)
         fig.tight_layout()
-        _save_both(fig, "repro_2008_fig10_dos_mass_map")
+        plotting.savefig(fig, OUT_DIR / "repro_2008_fig10_dos_mass_map.pdf", webp=ASSET_DIR / "repro_2008_fig10_dos_mass_map.webp", close=True)
 
     print("ALL 10 1D FERMI POLARON (2008.02416) FIGURES RENDERED!", flush=True)
 
