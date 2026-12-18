@@ -9,8 +9,6 @@ and renders 6 standalone 1-to-1 PDFs in `benchmarks/fermi_polaron/` and 6 WebPs
 
 import argparse
 import math
-import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -18,7 +16,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image, ImageChops
 from scipy.linalg import cholesky, eigh
 
 matplotlib.use("Agg")
@@ -32,43 +29,6 @@ OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/dolgirev_qu_fermi_polaron"
 CACHE_PATH = OUT_DIR / "fermi_polaron_2d_cache.npz"
-
-
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, max_width: int = 1650, dpi: int = 260):
-    with tempfile.TemporaryDirectory() as td:
-        prefix = Path(td) / "page"
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(prefix)],
-            check=True,
-        )
-        im = Image.open(str(prefix) + ".png").convert("RGB")
-        bg = Image.new("RGB", im.size, (255, 255, 255))
-        diff = ImageChops.difference(im, bg)
-        bbox = diff.getbbox()
-        if bbox:
-            pad = 14
-            im = im.crop(
-                (
-                    max(0, bbox[0] - pad),
-                    max(0, bbox[1] - pad),
-                    min(im.width, bbox[2] + pad),
-                    min(im.height, bbox[3] + pad),
-                )
-            )
-        if im.width > max_width:
-            new_h = int(round(im.height * max_width / im.width))
-            im = im.resize((max_width, new_h), Image.Resampling.LANCZOS)
-        webp_path.parent.mkdir(parents=True, exist_ok=True)
-        im.save(webp_path, "WEBP", quality=92, method=6)
-        print(f"  -> {webp_path.name} ({im.size[0]}x{im.size[1]})", flush=True)
-
-
-def _save_both(fig, stem: str):
-    pdf_path = OUT_DIR / f"{stem}.pdf"
-    webp_path = ASSET_DIR / f"{stem}.webp"
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    _pdf_to_webp(pdf_path, webp_path)
 
 
 def rpa_2d_radial_L0(H: fp.FermiPolaron2DRadial, X0: jax.Array, Xr: jax.Array, *, max_empty: int = 45) -> np.ndarray:
@@ -493,7 +453,7 @@ def render_all_2d():
         ax_c.legend(loc="center", bbox_to_anchor=(0.56, 0.34), fontsize=8.5, frameon=False)
 
         fig.subplots_adjust(left=0.11, right=0.97, top=0.94, bottom=0.12)
-        _save_both(fig, "repro_2209_fig1_heavy")
+        plotting.savefig(fig, OUT_DIR / "repro_2209_fig1_heavy.pdf", webp=ASSET_DIR / "repro_2209_fig1_heavy.webp", close=True)
 
         # =====================================================================
         # FIG 2(a) — Equal-mass polaron vs molecule crossing (exact paper grid dp=kF/40, k_lam=20kF)
@@ -519,7 +479,7 @@ def render_all_2d():
         ax.text(-0.14, 1.02, "(a)", transform=ax.transAxes, fontsize=11, fontweight="bold", va="top")
         ax.legend(loc="upper right", fontsize=9.2, frameon=False)
         fig.tight_layout()
-        _save_both(fig, "repro_2209_fig2_crossing")
+        plotting.savefig(fig, OUT_DIR / "repro_2209_fig2_crossing.pdf", webp=ASSET_DIR / "repro_2209_fig2_crossing.webp", close=True)
 
         # =====================================================================
         # FIG 3 — Residues Z, Z_B, Z_M across 3 convergence grids + continuum extrapolation
@@ -593,7 +553,7 @@ def render_all_2d():
         ax_in_b.tick_params(labelsize=7.2)
 
         fig.subplots_adjust(left=0.09, right=0.97, top=0.90, bottom=0.14)
-        _save_both(fig, "repro_2209_fig3_residues")
+        plotting.savefig(fig, OUT_DIR / "repro_2209_fig3_residues.pdf", webp=ASSET_DIR / "repro_2209_fig3_residues.webp", close=True)
 
         # =====================================================================
         # FIG 5 — 3x2 Polaronic Ramsey S(t), A(w), and real-space delta rho(r, t)!
@@ -696,7 +656,7 @@ def render_all_2d():
         cb5f.set_ticks([0, 1, 2])
 
         fig.subplots_adjust(left=0.12, right=0.94, top=0.94, bottom=0.06)
-        _save_both(fig, "repro_2209_fig5_pol_ramsey")
+        plotting.savefig(fig, OUT_DIR / "repro_2209_fig5_pol_ramsey.pdf", webp=ASSET_DIR / "repro_2209_fig5_pol_ramsey.webp", close=True)
 
         # =====================================================================
         # FIG 6 — 3x2 Molecular RF S_B(t), A_B(w), and real-space delta rho(r, t)!
@@ -797,7 +757,7 @@ def render_all_2d():
         cb6f.ax.set_title(r"$\times 10^{-1}$", fontsize=8.0, pad=5)
 
         fig.subplots_adjust(left=0.12, right=0.94, top=0.94, bottom=0.06)
-        _save_both(fig, "repro_2209_fig6_mol_rf")
+        plotting.savefig(fig, OUT_DIR / "repro_2209_fig6_mol_rf.pdf", webp=ASSET_DIR / "repro_2209_fig6_mol_rf.webp", close=True)
 
         # =====================================================================
         # FIG 7 — Collective-mode DOS nu(omega) at K_0 = 0
@@ -817,7 +777,7 @@ def render_all_2d():
         ax.text(0.0, 1.02, "(arb. u.)", transform=ax.transAxes, fontsize=9.5, va="bottom")
         ax.legend(loc="upper right", fontsize=9.5, frameon=False)
         fig.tight_layout()
-        _save_both(fig, "repro_2209_fig7_cm_dos")
+        plotting.savefig(fig, OUT_DIR / "repro_2209_fig7_cm_dos.pdf", webp=ASSET_DIR / "repro_2209_fig7_cm_dos.webp", close=True)
 
     print("ALL 6 2D FERMI POLARON (2209.10998) FIGURES RENDERED!", flush=True)
 

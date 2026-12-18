@@ -31,13 +31,6 @@ OUT = Path(__file__).resolve().parent
 CACHE_NPZ = OUT / "fig_2306_9_12_landau.npz"
 
 
-def _box_spines(ax) -> None:
-    for sp in ("top", "right", "bottom", "left"):
-        ax.spines[sp].set_visible(True)
-        ax.spines[sp].set_color("#202C35")
-        ax.spines[sp].set_linewidth(0.75)
-
-
 def compute_all() -> dict[str, np.ndarray]:
     t0 = time.perf_counter()
     rows = []
@@ -241,7 +234,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         E_coh_9 = data["E_coh_9"]
         E_g_9 = data["E_g_9"]
         fig9, ax9 = plt.subplots(figsize=(5.9, 3.45))
-        _box_spines(ax9)
+        plotting.box_spines(ax9)
         cmap_9 = plt.cm.cool(np.linspace(0.05, 0.92, a_list_9.size))
         for idx, (col, aeff) in enumerate(zip(cmap_9, a_list_9)):
             ax9.plot(x_9, E_coh_9[idx], color=col, ls="--", lw=1.25)
@@ -295,7 +288,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         for p_idx in range(3):
             ax = fig10.add_subplot(gs10[1, p_idx], sharey=axes10[0] if axes10 else None)
             axes10.append(ax)
-            _box_spines(ax)
+            plotting.box_spines(ax)
             xs = xs_10[p_idx]
             for k_idx, aeff in enumerate(a_list_10):
                 ev = E_10[p_idx, k_idx]
@@ -326,7 +319,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         cp_inva = float(data["cp_11_inva"])
 
         fig11, ax11 = plt.subplots(figsize=(5.7, 3.9))
-        _box_spines(ax11)
+        plotting.box_spines(ax11)
         ax11.set_facecolor("#D3D3D3")
         AB11, IA11 = np.meshgrid(ab_grid_11, inva_grid_11)
         valid_mask = np.isfinite(E_map_11) & (E_map_11 > 0.0)
@@ -365,7 +358,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         ab_crit_boundary = data["ab_crit_boundary"]
 
         fig12, ax12 = plt.subplots(figsize=(5.7, 3.9))
-        _box_spines(ax12)
+        plotting.box_spines(ax12)
         # Fill each row rightward so Gouraud shading has zero jagged stair-step along the dashed boundary:
         inva_fill = inva_c_map.copy()
         for i in range(inva_fill.shape[0]):

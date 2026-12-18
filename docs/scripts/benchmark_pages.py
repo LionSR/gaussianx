@@ -1,15 +1,46 @@
 """Build benchmark pages from YAML. Run directly to refresh GitHub Markdown."""
 
 import argparse
+import math
+import operator
 import re
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlencode
 
 import yaml
-from benchmark_data import DATA, ROOT, anchor, catalog, notes, paper_count, read
-from benchmark_queue import json_text, queue, queue_schema, resolved
+from benchmark_data import (
+    DATA,
+    DEFAULT_COLUMNS,
+    ROOT,
+    anchor,
+    catalog,
+    coverage,
+    item_tags,
+    notes,
+    position,
+    read,
+    state,
+    summary_tags,
+    tag_config,
+    target_label,
+    targets,
+    visible_tags,
+    vocabulary,
+)
+from benchmark_queue import json_text, queue, queue_schema, report_spec, resolved
+from benchmark_views import (
+    explore_data,
+    filter_link,
+    layout,
+    limit_label,
+    linked_tasks,
+    measurement_text,
+    panel_refs,
+    row_anchor,
+)
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from paper_coverage import coverage_counts
 
 PUBLIC = "https://sirui-lu.com/gaussianx/"
 
@@ -23,18 +54,13 @@ TEMPLATES = Environment(
 )
 
 
-def codes(note: dict) -> list[str]:
-    labels = []
-    if "severity" in note:
-        labels.append(f"s{note['severity']}")
-    if "confidence" in note:
-        labels.append(f"c{note['confidence']}")
-    if "question" in note and not resolved(note["question"]):
-        labels.append("unresolved")
-    return labels
+def accent(item: dict) -> str:
+    choices = visible_tags(item, "accent")
+    return vocabulary()[choices[0]]["tone"] if choices else "neutral"
 
 
-ISSUES = "https://github.com/LionSR/gaussianx/issues"
+REPO = "https://github.com/LionSR/gaussianx"
+ISSUES = f"{REPO}/issues"
 
 
 def display(value) -> str:
@@ -96,7 +122,7 @@ def report_form(report: dict) -> dict:
 
 
 def report_fields(key: str, task: dict, protocol: dict) -> dict:
-    """One editable claim for the GitHub form and the clipboard."""
+    """Keep the original paper revision in a discussion draft."""
     by_revision = defaultdict(list)
     for source in task["sources"].values():
         by_revision[source["arxiv"]].append(source["panel"])
@@ -120,45 +146,123 @@ def report_link(key: str, task: dict, claim: str) -> str:
     )
 
 
+def contribution_prompt(key: str, task: dict, protocol: dict) -> str:
+    """The CLI and website share one task-specific, reviewable prompt."""
+    return (
+        TEMPLATES.get_template("contribution.txt.j2")
+        .render(
+            key=key, task=task, need=protocol["needs"][task["needs"]], public=PUBLIC
+        )
+        .strip()
+    )
+
+
+TEMPLATES.tests["contains"] = operator.contains
 TEMPLATES.globals.update(
-    codes=codes,
-    anchor=anchor,
     settings=settings,
     display=display,
     panels=panels,
     report_fields=report_fields,
     report_link=report_link,
+    contribution_prompt=contribution_prompt,
+    repo=REPO,
     issues=ISSUES,
+    resolved=resolved,
+    item_tags=item_tags,
+    accent=accent,
+    anchor=anchor,
+    tag_config=tag_config,
+    vocabulary=vocabulary,
+    visible_tags=visible_tags,
+    summary_tags=summary_tags,
+    state=state,
+    filter_link=filter_link,
+    limit_label=limit_label,
+    measurement_text=measurement_text,
+    targets=targets,
+    panel_refs=panel_refs,
+    row_anchor=row_anchor,
+    target_label=target_label,
 )
 
 
-def render(template: str, **context) -> str:
+def render(template: str, *, explore="explore/", **context) -> str:
     page = TEMPLATES.get_template(template + ".md.j2")
-    return page.render(**context).strip() + "\n"
+    text = page.render(**context, explore=explore).strip() + "\n"
+    if "{tag:" in text:
+        tags = TEMPLATES.get_template("tags.md.j2").make_module({"explore": explore})
+        text = re.sub(r"\{tag:([a-z0-9-]+)\}", lambda m: tags.tag(m[1]), text)
+    return text
 
 
 def grouped_notes(pages: dict) -> dict:
     by_code = defaultdict(list)
     for page in sorted(pages.values(), key=lambda p: p["label"]):
         for note in notes(page):
-            for code in codes(note):
+            for code in item_tags(note):
                 by_code[code].append((page, note))
     return by_code
 
 
 def overview(pages: dict, groups: dict) -> str:
-    levels = read(DATA / "protocol.yml")["levels"]
     names = {
-        f"s{i}": row["severity"] for i, row in reversed(list(enumerate(levels, 1)))
+        code: vocabulary()[code].get("group_label", vocabulary()[code]["meaning"])
+        for code in tag_config()["views"]["overview"]
     }
-    names["unresolved"] = "Questions to revisit"
     return render(
         "index",
         index=read(DATA / "index.yml"),
+        counts=coverage_counts(pages),
         pages=pages,
         groups=[(key, name, groups[key]) for key, name in names.items()],
-        paper_count=paper_count(),
     )
+
+
+def nav_position(page: dict) -> tuple[float, str]:
+    """A record sorts by `nav_order`, falling back to `order`, then by its path."""
+    field = "nav_order" if "nav_order" in page else "order"
+    return position(page, field), page["path"]
+
+
+def navigation(pages: dict) -> list[dict]:
+    """The sidebar lists each topic directory and the records found in it."""
+    return [
+        {
+            group.get("nav_title", group["title"]): [
+                {page.get("nav_title", page["label"]): "benchmarks/" + page["path"]}
+                for page in sorted(
+                    (p for p in pages.values() if p["path"].startswith(topic + "/")),
+                    key=nav_position,
+                )
+            ]
+        }
+        for topic, group in read(DATA / "index.yml")["groups"].items()
+    ]
+
+
+def comparison_sections(pages: dict) -> list[dict]:
+    """Each record contributes its rows, either to its own section or to another's."""
+    fields = {"order", "section", "heading", "anchor", "target_label", "rows", "footer"}
+    blocks = [
+        (k, p["path"], p["comparison"]) for k, p in pages.items() if "comparison" in p
+    ]
+    sections = {}
+    for key, path, block in sorted(
+        blocks, key=lambda item: (item[2].get("order", math.inf), item[0])
+    ):
+        if set(block) - fields or ("section" in block) == ("heading" in block):
+            raise ValueError(
+                f"{path}: a comparison has rows and either a heading or the section it joins"
+            )
+        section = sections.setdefault(block.get("section", key), {"rows": []})
+        section["rows"].extend(block["rows"])
+        section.update(
+            (k, block[k]) for k in block.keys() - {"order", "section", "rows"}
+        )
+    for name, section in sections.items():
+        if "heading" not in section:
+            raise ValueError(f"No comparison heading for the section {name}")
+    return list(sections.values())
 
 
 def link_sources(text: str, urls: dict[str, str], source: str) -> str:
@@ -172,7 +276,9 @@ def link_sources(text: str, urls: dict[str, str], source: str) -> str:
     return text.rstrip() + "\n"
 
 
-def paper_page(page: dict, site_url: str, repo_url: str) -> str:
+def paper_page(
+    page: dict, site_url: str, repo_url: str, work: dict | None = None
+) -> str:
     url = site_url + "benchmarks/" + page["path"].removesuffix(".md") + "/"
     draft = urlencode(
         {
@@ -183,10 +289,25 @@ def paper_page(page: dict, site_url: str, repo_url: str) -> str:
             ),
         }
     )
+    if work is None:
+        work = queue(catalog())["tasks"]
+    entries = list(notes(page))
     text = render(
         "paper",
         page=page,
-        entries=list(notes(page)),
+        explore="../../explore/",
+        **layout(page),
+        entries=entries,
+        columns=DEFAULT_COLUMNS,
+        results=coverage(page),
+        related={
+            card["coverage"]: summary_tags(catalog()[card["coverage"]])
+            for block in page["content"]
+            for card in block.get("gallery", [])
+            if "coverage" in card
+        },
+        work=work,
+        linked=linked_tasks(page, work),
         draft=f"{repo_url}/issues/new?{draft}",
     )
     return link_sources(text, page["urls"], page["path"])
@@ -206,12 +327,29 @@ def checklist(data: dict, site: bool = True) -> str:
         protocol_path="protocol.md" if site else "../docs/benchmarks/protocol.md",
         public=PUBLIC,
         site=site,
+        explore="../explore/" if site else "",
     )
 
 
-def comparisons() -> str:
+def comparisons(*, site=False) -> str:
+    """The table lives on the site. The repository copy keeps the stable guidance."""
+    scopes = {
+        f"{key}.{ref}": visible_tags(
+            {
+                "tags": item_tags(row)
+                + [state(n) for n in row.get("_observations", []) if state(n)]
+            },
+            "comparisons",
+        )
+        for key, page in catalog().items()
+        for ref, row in coverage(page).items()
+    }
     text = render(
-        "comparisons", **read(DATA / "comparisons.yml"), paper_count=paper_count()
+        "comparisons",
+        **read(DATA / "comparisons.yml"),
+        sections=comparison_sections(catalog()) if site else [],
+        scopes=scopes,
+        explore="../explore/" if site else "",
     )
     urls = {
         f"{key}.{ref}": url
@@ -221,8 +359,24 @@ def comparisons() -> str:
     return link_sources(text, urls, "comparisons.yml")
 
 
-def protocol() -> str:
-    return render("protocol", **read(DATA / "protocol.yml"))
+def protocol(*, site=True) -> str:
+    settings = read(DATA / "protocol.yml")
+    settings["report"] = report_spec(settings)
+    groups = tag_config()["groups"]
+    scales = [groups[key] for key in settings["scales"]]
+    scored = {
+        page["path"] + "#" + anchor(note): visible_tags(note, "scores")
+        for page in catalog().values()
+        for note in notes(page)
+    }
+    return render(
+        "protocol",
+        **settings,
+        registry=groups,
+        score_rows=list(zip(*(s["tags"] for s in scales), strict=True)),
+        scored=scored,
+        explore="../explore/" if site else "",
+    )
 
 
 def mirrors():
@@ -241,11 +395,11 @@ def mirrors():
             re.sub(
                 r"\]\((?:index|([\w/-]+))\.md([#\w-]*)\)",
                 lambda m: f"]({PUBLIC}benchmarks/{m[1] + '/' if m[1] else ''}{m[2]})",
-                protocol(),
+                protocol(site=False),
             ),
         ),
     ):
-        header = f"<!-- Generated from docs/benchmarks/{data}.yml by docs/scripts/benchmark_pages.py -->"
+        header = "<!-- Generated from docs/benchmarks/*.yml and subject data by docs/scripts/benchmark_pages.py -->"
         yield path, f"{header}\n\n{content}"
 
     yield DATA / "queue.schema.json", json_text(queue_schema())
@@ -267,7 +421,28 @@ def main():
     mode.add_argument(
         "--queue-json", action="store_true", help="write the validated queue to stdout"
     )
+    mode.add_argument(
+        "--data-json",
+        action="store_true",
+        help="write the validated benchmark index to stdout",
+    )
+    mode.add_argument(
+        "--prompt",
+        metavar="TASK",
+        help="print the contribution prompt for an open task",
+    )
     args = parser.parse_args()
+    if args.data_json:
+        pages = catalog()
+        print(json_text(explore_data(pages, queue(pages)["tasks"])), end="")
+        return
+    if args.prompt is not None:
+        data = queue(catalog())
+        entry = data["tasks"].get(args.prompt)
+        if not entry or entry["status"] != "open":
+            parser.error(f"no open task named {args.prompt}")
+        print(contribution_prompt(args.prompt, entry, data["protocol"]))
+        return
     if args.queue_json:
         print(json_text(queue(catalog())), end="")
         return

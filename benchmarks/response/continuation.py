@@ -4,8 +4,8 @@ import jax
 import numpy as np
 
 from benchmarks.temperature import cuts
-from benchmarks.timing import timed
 from gaussianx import dynamics, solvers
+from gaussianx.experiment import timed
 from gaussianx.models.holstein import two_sublattice as two
 from gaussianx.models.holstein.branch import measure
 

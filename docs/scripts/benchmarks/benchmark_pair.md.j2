@@ -1,4 +1,4 @@
-{% from "notes.md.j2" import observation %}
+{% from "tags.md.j2" import tags, limits with context %}
 
 {% macro source(panel, prefix="") -%}
 {% if panel.ref is defined -%}
@@ -8,13 +8,13 @@
 {%- endif %}
 {%- endmacro %}
 
-{% macro pane(panel, reproduction=false) %}
+{% macro pane(panel, reproduction=false, row=none) %}
 {% set path = "../../assets/benchmarks/" ~ panel.image %}
 <div class="fig-pane" markdown="1">
 <div class="fig-pane-label{% if reproduction %} repro{% endif %}" markdown="span">
 {% if reproduction %}
 GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
-{%- if panel.scope is defined %} <span class="scope">{{ panel.scope|e }}</span>{% endif %}
+{%- if row and visible_tags(row, "figure") %} {{ tags(visible_tags(row, "figure")) }} {{ limits(row) }}{% if row.detail is defined %} {{ row.detail }}{% endif %}{% endif %}
 
 {% else %}
 {{ source(panel, "Published · ") }}
@@ -42,13 +42,14 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {% endmacro %}
 
 {% macro comparison(figure) %}
+{% set row = results.get(figure.paper.ref, results.get(panel_refs(figure.paper)[0])) if figure.paper is defined else none %}
 <div class="fig-pair" markdown="1">
 <div class="fig-pair-grid{% if figure.paper is not defined or figure.calculation is not defined %} single{% endif %}" markdown="1">
 {% if figure.paper is defined %}
 {{ pane(figure.paper) -}}
 {% endif %}
 {% if figure.calculation is defined %}
-{{ pane(figure.calculation, true) -}}
+{{ pane(figure.calculation, true, row) -}}
 {% endif %}
 </div>
 {% if figure.paper is defined %}
@@ -57,16 +58,13 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {% if figure.calculation is defined %}
 {% if figure.paper is defined %}
 <details class="fig-note fig-calculation" open markdown="1">
-<summary>Calculation{% if figure.limits|default(false) %} and limits{% endif %}</summary>
+<summary>Calculation{% if row and (visible_tags(row, "figure") or row.limits|default([])) %} and limits{% endif %}</summary>
 {% else %}
 <div class="fig-pair-caption" markdown="1">
 {% endif %}
 
-{{ figure.result }}
+{{ measurement_text(figure.result, page) }}
 
-{% for note in figure.notes|default([]) %}
-{{ observation(note) }}
-{% endfor %}
 {% for detail in figure.details|default([]) %}
 <details markdown="1">
 <summary>{{ detail.title|e }}</summary>

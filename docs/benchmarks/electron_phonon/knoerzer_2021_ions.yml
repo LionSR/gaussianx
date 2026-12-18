@@ -2,19 +2,21 @@ title: Spin and motion in trapped ions
 id: trapped-ion-spinholstein-models-arxiv210813730v2
 illustration: trapped-ions
 label: Trapped ions
-scope: Smaller chains
-scope_note: Figure 2 scans 32 ions with checks at 48. Figure S6 stops at 96 ions. The DMRG data come from the paper.
+order: 30
+nav_title: Spin–phonon coupling in ions
+nav_order: 30
+scope_note: Figure 2 scans {measurement:phase} with checks at 48. Figure S6 covers {measurement:width}. The DMRG data come from the paper.
 
 intro: |-
   A spin can displace even a distant ion. GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
 
 papers:
   - arxiv: 2108.13730v2
-    status: Partial
+    tags: [partial]
     authors: Knörzer et al. (2021)
     comparison: Figs. 1–3, S1–S6
     coverage: |-
-      **Smaller chains**{.scope} 32 ions in Fig. 2 with checks at 48. Up to 96 in S6
+      {measurement:phase} in Fig. 2 with checks at 48. {measurement:width} in S6
     references:
       eq7: S0.E7
       eqs4: S1.E4
@@ -46,62 +48,149 @@ modules: |-
 compute: |-
   Multi-core CPU nodes (8–16 cores, float64) & single CPU workstation (float64) · $O(N^5)$ Majorana-Pfaffian value + gradient: 45 ms / 1.4 GiB RAM ($N = 48$) and 0.96 s / 5.7 GiB ($N = 96$) · 1–7 h per 48-site 10-start point on 8 CPU cores (Slurm array jobs); $N = 32$ Fig. 2 boundary sweeps (~4× faster than $N = 48$).
 
+measurements:
+  phase: { metric: ions, local: 32 }
+  width: { metric: ions, local: ≤96 }
+
+notes:
+  - note: Compare squared frequencies and check the stiffness in Fig. 1(b)
+    tags: [s4, c4, inferred, parameters, convention]
+    refs: [fig1(b), eqs13, eqs4]
+    body: |-
+      At $\xi=3$, the frequency from [Eq. (S13)][eqs13] with $K=I+2\beta L$ reaches $91.67$. The graph reaches about $4200$. Squaring that frequency gives $8403$. [Eq. (S4)][eqs4] lists $c_{x,y}=1$ and $c_z=-2$. Borrowing the transverse coefficient $c_{x,y}=1$ for this comparison gives $64.82$ for the frequency and $4202$ for its square.
+
+      Plotting the squared frequencies of $K=I+\beta L$ also gives $5.201$, $1.529$ and $1.004$ at $\xi=0,-0.9,-3$. These agree with the other three plotted endpoints near $5.2$, $1.5$ and $1.0$. This interpretation applies to panel (b). Use the frequencies themselves for the coupling in (c), and check the transverse exchange separately in [Fig. S1][figs1].
+
+  - note: How chain length shifts the phase boundaries in Fig. 2
+    tags: [size]
+    refs: [fig2]
+    body: |-
+      We compute the full 2D boundary curves at $N = 32$ with fixed-number Slater NGS and overlay exact $N = 48$ crossing anchors. Because the all-interval Pfaffian kernel scales as $O(N^5)$, each evaluation at $N = 32$ runs about $4\times$ faster than at $N = 48$. DMRG reference stars are not recomputed. As $N$ grows, the soft-limit PS boundary shifts to smaller $F_z$, while the stiff-limit pCDW–PS crossing shifts to larger $F_z$. At $\xi = -3$, that crossing moves from $2.23$ ($N = 32$) to $2.85$ ($N = 48$), versus published $\approx 3.25$. Finite-size shifts appear near $\xi = \pm 3$, while the re-entrant shape and middle nose ($F_z \approx 1.0\text{–}1.2$) match closely.
+
+  - note: Align the spin and phonon axes before comparing Fig. 3 with DMRG
+    tags: [convention]
+    refs: [fig3, figs4]
+    body: |-
+      Published [Fig. 3][fig3] uses DMRG, which we do not recompute (see [Fig. S4][figs4] for the paper's own NGS panels). Three of the four states match the printed DMRG phonon numbers to the quoted digits. At $(F_z, \xi) = (1.2, -2.1)$, our lowest Slater NGS state ($E/(2N) = -0.5489$) over-localizes compared to DMRG ($n_c = 1.119$ vs. $0.65$; $n_s = 0.529$ vs. $0.75$). It keeps a pair-sharing defect at sites 16–17 with peak $|\Pi| = 0.65$. Panel (c) clamps the color bar to $\pm 0.10$ (`extend="both"`) so the period-4 diagonal diamonds stay visible. In panel (a), `gaussianx` puts phonon index $j$ vertical and spin index $i$ horizontal ($\Pi_{ji} = -2(\lambda D)_{ji}$), so Friedel stripes run vertically. Published Figs. 3(a) and S4(a) put spin index $i$ vertical ($\Pi_{ij} = \langle \sigma_i^z r_j \rangle_c$), so stripes run horizontally.
+
+  - note: Compare both stiffness coefficients for Fig. S1
+    tags: [s3, c3, parameters]
+    refs: [figs1, eqs4]
+    body: |-
+      At $\log_{10}\beta_{x,y} = -1$, literal [Eq. (S4)][eqs4] ($K = I + \beta L$) gives $J(5)/J(1) = 0.0137$ and $J(10)/J(1) = 0.00156$. Doubling the off-diagonal stiffness ($K = I + 2\beta L$) gives $J(5)/J(1) = 0.0208$ and $J(10)/J(1) = 0.00223$. That doubled curve matches the upper green dotted line in printed [Fig. S1][figs1]. `gaussianx` plots both $\beta$ and $2\beta$ curves at $\log_{10}\beta_{x,y} = -1$.
+
+  - note: Read the stiffness label in Fig. S3 as a logarithm
+    tags: [s2, c4, labels]
+    refs: [figs3]
+    body: |-
+      The printed caption writes $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$. Use the logarithmic values to set the stiffness.
+
+  - note: Energy offsets in Fig. S3
+    tags: [s2, c3, parameters, convergence]
+    refs: [figs3]
+    question:
+      id: ion-energy-offsets
+      needs: source
+      target:
+        ions: 48
+        xi: [-3, 3]
+        filling: 0.25
+      observables: [ground-state energy, particle-number variance]
+    body: |-
+      In the stiff chain ($\xi = -3, F_z \le 2.8$), our polarized staggered Slater branch sits $0.008\text{–}0.018$ below NGS and $0.005\text{–}0.008$ below DMRG. An exchange shift of $0.4\%$ is one possible explanation. In the soft chain ($\xi = 3$), fixed-mean-number paired states match the slope across all 17 couplings. However, they sit $0.027\text{–}0.038$ above published NGS, or $0.3\%$ of the zero-point-dominated energy near $10$. Grand-canonical number variance ($\operatorname{Var} N = 2.95 \to 9.54$) drives their energy drop below Slater.
+    next_check: |-
+      Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
+
+  - note: Check the normalization and competing states in Fig. S5
+    tags: [s3, c4, convention, convergence]
+    refs: [figs5, eqs44]
+    body: |-
+      The printed caption writes $\beta$ instead of $\xi = \log_{10}\beta$. Also, the plotted y-axis equals [Eq. (S44)][eqs44] divided by $4$, which is the density structure factor rather than $\sigma^z\sigma^z$. Panel (b) agrees with this normalization.
+
+  - note: Bragg peaks in Fig. S5(a,c)
+    tags: [s4, c3, convergence]
+    refs: ["figs5(a,c)"]
+    question:
+      id: ion-bragg-peaks
+      needs: data
+      target:
+        ions: 48
+        initial_density_profiles: original
+      observables: [spin structure factor, final energy]
+    body: |-
+      In panel (a) ($\nu = 1/2, \xi = -2.4, F_z = 2.1$), our lowest NGS state has $E/(2N) = -4.1805$ and staggered order $-0.4931$. This uniform staggered wave gives one Bragg peak of height $11.7$ at $q = \pi$. Published [Fig. S5(a)][figs5] shows three peaks below $3$, pointing to a possible modulated or domain-wall state. In panel (c) at $(1.2, -2.1)$, the pair-sharing defect splits the $q = \pi/2, 3\pi/2$ Bragg peaks to height $0.70$ (vs. $2.2$ printed).
+    next_check: |-
+      Compare the initial density profiles and final energies in both panels to identify competing states.
+
+  - note: Take the square root of the second moment for the width in Fig. S6
+    tags: [s3, c4, convention]
+    refs: [figs6, eqs46]
+    body: |-
+      1. **Length-squared vs. linear width:** For $-1\le\langle\sigma_n^z\rangle\le1$, [Eq. (S46)][eqs46] simplifies to $W_{z,\mathrm{S46}} = \frac{1}{2}\sum_{n=1}^N (z_n - z_c)^2 (1 - |\langle\sigma_n^z\rangle|)$. This quantity has units of sites squared ($90.45$ at $N = 48, F_z = 5.0$; $315.6$ at $F_z = 4.5$). Its square root $\sqrt{W_{z,\mathrm{S46}}}$ has units of sites and matches printed [Fig. S6(b)][figs6]. It runs from $9.51$ to $0.76$ ($N = 48$) and $13.72$ to $0.55$ ($N = 64$).
+      2. **Finite-size onset & $N \le 96$ limit:** Published Fig. S6(b) starts at $F_z = 3.5$ ($W_z = 10$). At $N = 48$, our Slater PS transition sits at $F_z = 4.62$; metastable PS survives down to $4.5$ and melts below. Larger chains lower this onset ($N = 64$ survives to $F_z = 4.0$; $N = 96$ crosses at $F_z = 2.68$). We skip the paper's extrapolation up to $N = 400$. Without nested interior updates, independent all-interval Jordan–Wigner Pfaffians scale as $O(N^5)$, taking ~20 min per gradient at $N = 400$.
+
 content:
   - section: Coverage Ledger
 
   - section: arXiv:2108.13730v2 — 9/9 figures (3 main text + 6 supplemental), 0 tables
     level: 3
 
-  - table:
+  - ledger:
       columns:
-        - Published item
-        - Type
-        - Status
-        - Benchmark section
+        item: Published item
+        type: Type
+        status: Status
+        section: Benchmark section
       rows:
-        - - Fig. 1(a–c)
-          - Panel (a) schematic; panels (b, c) numerical modes & $g_{in}$
-          - Inferred scale in (b), reproduced (c)
-          - |-
-            [Figure 1](#figure-1-normal-mode-spectrum-and-spinphonon-coupling-g_in)
-        - - Fig. 2
-          - Numerical (phase diagram at $\nu = 1/2, 1/4$)
-          - "**Partial · 32 ions, checks at 48**{.scope}"
-          - "[Figure 2](#figure-2-spinholstein-phase-diagram)"
-        - - Fig. 3(a–h)
-          - Numerical (DMRG $\Pi_{ij}$ and $(1+\langle\sigma_i^z\rangle)/2$, $\nu = 1/4$)
-          - NGS variational comparison (DMRG not recomputed)
-          - |-
-            [Figure 3](#figure-3-spinphonon-correlator-and-spin-density-at-quarter-filling)
-        - - Fig. S1
-          - Numerical (transverse exchange decay $J_{i,i+j}/J_{i,i+1}$)
-          - Compared
-          - |-
-            [Figure S1](#figure-s1-dipolar-exchange-decay-in-the-stiff-limit)
-        - - Fig. S2
-          - Numerical (coupling matrix $g_{in}$ at $\xi = \pm 3.0$)
-          - Compared
-          - |-
-            [Figure S2](#figure-s2-spinphonon-coupling-matrices-in-soft-and-stiff-limits)
-        - - Fig. S3(a, b)
-          - Numerical (ground-state energies $E_{\mathrm{GS}}/(2N)$ at $\xi = \pm 3.0$)
-          - NGS with digitized references · energy offsets open
-          - |-
-            [Figure S3](#figure-s3-ground-state-energies-in-stiff-and-soft-limits)
-        - - Fig. S4(a–h)
-          - Numerical (NGS $\Pi_{ij}$ and $\langle c_i^\dagger c_i \rangle$, $\nu = 1/4$)
-          - Compared
-          - |-
-            [Figure S4](#figure-s4-ngs-spinphonon-correlators-and-site-densities)
-        - - Fig. S5(a–c)
-          - Numerical (structure factor $S(q)$ at $\nu = 1/2, 1/4$)
-          - Agreement in (b), open in (a, c)
-          - "[Figure S5](#figure-s5-spin-structure-factor-sq)"
-        - - Fig. S6(a, b)
-          - Numerical (domain-wall profile & width $W_z$ vs $F_z$, $\xi = 3$)
-          - "**Partial · up to 96 ions**{.scope}"
-          - |-
-            [Figure S6](#figure-s6-phase-separated-domain-wall-width-w_z)
+        - item: Fig. 1(a–c)
+          type: Panel (a) schematic; panels (b, c) numerical modes & $g_{in}$
+          section: "[Figure 1](#figure-1-normal-mode-spectrum-and-spinphonon-coupling-g_in)"
+          refs: [fig1]
+          tags: [compared]
+          detail: Scale in (b), reproduced (c)
+        - refs: [fig2]
+          type: Numerical (phase diagram at $\nu = 1/2, 1/4$)
+          section: "[Figure 2](#figure-2-spinholstein-phase-diagram)"
+          tags: [partial]
+          limits: [phase]
+          detail: Checks at 48 ions
+        - item: Fig. 3(a–h)
+          type: Numerical (DMRG $\Pi_{ij}$ and $(1+\langle\sigma_i^z\rangle)/2$, $\nu = 1/4$)
+          section: "[Figure 3](#figure-3-spinphonon-correlator-and-spin-density-at-quarter-filling)"
+          refs: [fig3]
+          tags: [compared]
+          detail: NGS variational comparison (DMRG not recomputed)
+        - refs: [figs1]
+          type: Numerical (transverse exchange decay $J_{i,i+j}/J_{i,i+1}$)
+          section: "[Figure S1](#figure-s1-dipolar-exchange-decay-in-the-stiff-limit)"
+          tags: [compared]
+        - refs: [figs2]
+          type: Numerical (coupling matrix $g_{in}$ at $\xi = \pm 3.0$)
+          section: "[Figure S2](#figure-s2-spinphonon-coupling-matrices-in-soft-and-stiff-limits)"
+          tags: [compared]
+        - item: Fig. S3(a, b)
+          type: Numerical (ground-state energies $E_{\mathrm{GS}}/(2N)$ at $\xi = \pm 3.0$)
+          section: "[Figure S3](#figure-s3-ground-state-energies-in-stiff-and-soft-limits)"
+          refs: [figs3]
+          tags: [compared]
+          detail: NGS with digitized references
+        - item: Fig. S4(a–h)
+          type: Numerical (NGS $\Pi_{ij}$ and $\langle c_i^\dagger c_i \rangle$, $\nu = 1/4$)
+          section: "[Figure S4](#figure-s4-ngs-spinphonon-correlators-and-site-densities)"
+          refs: [figs4]
+          tags: [compared]
+        - item: Fig. S5(a–c)
+          type: Numerical (structure factor $S(q)$ at $\nu = 1/2, 1/4$)
+          section: "[Figure S5](#figure-s5-spin-structure-factor-sq)"
+          refs: [figs5]
+          tags: [compared]
+          detail: Agreement in (b)
+        - item: Fig. S6(a, b)
+          type: Numerical (domain-wall profile & width $W_z$ vs $F_z$, $\xi = 3$)
+          section: "[Figure S6](#figure-s6-phase-separated-domain-wall-width-w_z)"
+          refs: [figs6]
+          tags: [partial]
+          limits: [width]
 
   - section: Figure 1 — Normal-mode spectrum and spin–phonon coupling $g_{in}$
 
@@ -119,15 +208,6 @@ content:
         alt: gaussianx 2108.13730 Fig. 1
       result: |-
         `benchmarks/ions/plot_2108_figures.py` solves an open $N = 48$ chain ($\omega_z = 1, 2m = 1, \beta = 10^\xi$). The eigenproblem residual stays below $4.55 \times 10^{-12}$, and $2m\,g\operatorname{diag}(\Omega)g^T = I$ holds to $10^{-13}$. Panel (b) covers all four stiffness values $\xi \in \{3.0, 0.0, -0.9, -3.0\}$. Panel (c) matches the concentric spin–phonon coupling $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ at $\xi = 0$, with $\max|g_{in}| = 0.2089$ (published color scale $[-0.2, +0.2]$). Panel (a) is an experimental schematic and is not redrawn.
-      limits: true
-      notes:
-        - note: Compare squared frequencies and check the stiffness in Fig. 1(b)
-          severity: 4
-          confidence: 4
-          body: |-
-            At $\xi=3$, the frequency from [Eq. (S13)][eqs13] with $K=I+2\beta L$ reaches $91.67$. The graph reaches about $4200$. Squaring that frequency gives $8403$. [Eq. (S4)][eqs4] lists $c_{x,y}=1$ and $c_z=-2$. Borrowing the transverse coefficient $c_{x,y}=1$ for this comparison gives $64.82$ for the frequency and $4202$ for its square.
-
-            **Inferred.** Plotting the squared frequencies of $K=I+\beta L$ also gives $5.201$, $1.529$ and $1.004$ at $\xi=0,-0.9,-3$. These agree with the other three plotted endpoints near $5.2$, $1.5$ and $1.0$. This interpretation applies to panel (b). Use the frequencies themselves for the coupling in (c), and check the transverse exchange separately in [Fig. S1][figs1].
 
   - section: Figure 2 — Spin–Holstein phase diagram
 
@@ -142,14 +222,8 @@ content:
       calculation:
         image: knoerzer_2021_ions/repro_2108_fig2.webp
         alt: gaussianx 2108.13730 Fig. 2
-        scope: Partial · 32 ions, checks at 48
       result: |-
         `benchmarks/ions/compute_figS6_and_fig2.py` tracks the re-entrant C-shaped SC/CDW–PS boundary at $\nu = 1/2$ and $\nu = 1/4$ on $N = 32$ ($\xi \in [-3.0, +2.5]$) via 1D branch-crossing minimization. It also reproduces the stiff-limit ($\xi \lesssim -1$) polarized charge-density wave (pCDW) wedge between CDW and PS at $\nu = 1/4$. At $\nu = 1/2$, the critical field traces $F_z^c = 2.49 \to 1.00 \to 3.79$. At $\nu = 1/4$, the PS boundary traces $2.23 \to 0.99 \to 3.71$, and the CDW–pCDW line runs $1.30 \to 1.15$, closing near $\xi \approx -1.1$. Overlaid $N = 48$ anchors from `families.csv` and `sizes.csv` give $F_z^c = 2.85$ ($\nu = 1/4, \xi = -3$) and $F_z^c = 4.62$ ($\nu = 1/2, \xi = 3$, published $4.5$). At $N = 96, \xi = 3$, we get $F_z^c = 2.68$ (published $2.6$).
-      limits: true
-      notes:
-        - note: How chain length shifts the phase boundaries in Fig. 2
-          body: |-
-            We compute the full 2D boundary curves at $N = 32$ with fixed-number Slater NGS and overlay exact $N = 48$ crossing anchors. Because the all-interval Pfaffian kernel scales as $O(N^5)$, each evaluation at $N = 32$ runs about $4\times$ faster than at $N = 48$. DMRG reference stars are not recomputed. As $N$ grows, the soft-limit PS boundary shifts to smaller $F_z$, while the stiff-limit pCDW–PS crossing shifts to larger $F_z$. At $\xi = -3$, that crossing moves from $2.23$ ($N = 32$) to $2.85$ ($N = 48$), versus published $\approx 3.25$. Finite-size shifts appear near $\xi = \pm 3$, while the re-entrant shape and middle nose ($F_z \approx 1.0\text{–}1.2$) match closely.
 
   - section: Figure 3 — Spin–phonon correlator and spin density at quarter filling
 
@@ -174,11 +248,6 @@ content:
         | $(0.6, -2.1)$ precursor | `0.093` | `0.0936` | `0.52` | `0.5234` | Weak period-4 modulation |
         | $(1.2, -2.1)$ CDW | `0.65` | `1.1191` | `0.75` | `0.5290` | Localized period-4 + 1 defect |
         | $(1.5, -2.1)$ pCDW | `2.06` | `2.0717` | `0.50` | `0.5007` | Half empty, half staggered |
-      limits: true
-      notes:
-        - note: Align the spin and phonon axes before comparing Fig. 3 with DMRG
-          body: |-
-            Published [Fig. 3][fig3] uses DMRG, which we do not recompute (see [Fig. S4][figs4] for the paper's own NGS panels). Three of the four states match the printed DMRG phonon numbers to the quoted digits. At $(F_z, \xi) = (1.2, -2.1)$, our lowest Slater NGS state ($E/(2N) = -0.5489$) over-localizes compared to DMRG ($n_c = 1.119$ vs. $0.65$; $n_s = 0.529$ vs. $0.75$). It keeps a pair-sharing defect at sites 16–17 with peak $|\Pi| = 0.65$. Panel (c) clamps the color bar to $\pm 0.10$ (`extend="both"`) so the period-4 diagonal diamonds stay visible. In panel (a), `gaussianx` puts phonon index $j$ vertical and spin index $i$ horizontal ($\Pi_{ji} = -2(\lambda D)_{ji}$), so Friedel stripes run vertically. Published Figs. 3(a) and S4(a) put spin index $i$ vertical ($\Pi_{ij} = \langle \sigma_i^z r_j \rangle_c$), so stripes run horizontally.
 
   - section: Figure S1 — Dipolar exchange decay in the stiff limit
 
@@ -195,13 +264,6 @@ content:
         alt: gaussianx 2108.13730 Fig. S1
       result: |-
         `ions.exchange(ions.stiffness(...))` computes the transverse spin-exchange ratio $J_{i, i+j}/J_{i, i+1}$ for $i = 24$, $j = 1\text{–}23$, and $N = 48$. Curves span $\log_{10}\beta_{x,y} \in \{-1, -2, -3\}$ alongside the $1/j^3$ law. As $\beta_{x,y} \to 0$, the ratio $J(2)/J(1)$ approaches the exact dipolar value $1/8 = 0.125$. It takes values $0.2111, 0.1352, 0.1260$ for $K = I + \beta L$, and $0.2726, 0.1450, 0.1271$ for $K = I + 2\beta L$.
-      limits: true
-      notes:
-        - note: Compare both stiffness coefficients for Fig. S1
-          severity: 3
-          confidence: 3
-          body: |-
-            At $\log_{10}\beta_{x,y} = -1$, literal [Eq. (S4)][eqs4] ($K = I + \beta L$) gives $J(5)/J(1) = 0.0137$ and $J(10)/J(1) = 0.00156$. Doubling the off-diagonal stiffness ($K = I + 2\beta L$) gives $J(5)/J(1) = 0.0208$ and $J(10)/J(1) = 0.00223$. That doubled curve matches the upper green dotted line in printed [Fig. S1][figs1]. `gaussianx` plots both $\beta$ and $2\beta$ curves at $\log_{10}\beta_{x,y} = -1$.
 
   - section: Figure S2 — Spin–phonon coupling matrices in soft and stiff limits
 
@@ -218,7 +280,6 @@ content:
         alt: gaussianx 2108.13730 Fig. S2
       result: |-
         `gaussianx` plots the exact normal-mode coupling matrix $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ ($N = 48, 2m = 1, \omega_z = 1$) with spin site $i$ horizontal and mode $n$ vertical. Both color bars and patterns match the print. In the soft limit ($\xi = 3.0$), coupling focuses on the uniform center-of-mass mode $n = 1$, with $g_{i1} = 1/\sqrt{48} = 0.1443$ and full range $[-0.10, +0.144]$. In the stiff limit ($\xi = -3.0$), all 48 modes act symmetrically across $[-0.2204, +0.2204]$.
-      limits: true
 
   - section: Figure S3 — Ground-state energies in stiff and soft limits
 
@@ -236,25 +297,6 @@ content:
         alt: gaussianx 2108.13730 Fig. S3
       result: |-
         We compute $N = 48, \nu = 1/4$ Slater and fixed-mean-number paired NGS energies $E/(2N)$ across $F_z \in [1.9, 3.5]$ (`benchmarks/ions/energies.csv`), including phonon zero-point energy. The plots overlay digitized NGS and DMRG markers (`s3.csv`; DMRG is not recomputed). In the stiff chain ($\xi = -3$) for $F_z \ge 2.9$, the phase-separated Slater state matches published NGS within $0.001$ (one digitization pixel).
-      limits: true
-      notes:
-        - note: Read the stiffness label in Fig. S3 as a logarithm
-          severity: 2
-          confidence: 4
-          body: |-
-            The printed caption writes $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$. Use the logarithmic values to set the stiffness.
-        - note: Energy offsets in Fig. S3
-          severity: 2
-          confidence: 3
-          question:
-            id: ion-energy-offsets
-            refs: [figs3]
-            needs: source
-            target: {ions: 48, xi: [-3, 3], filling: 0.25}
-            observables: [ground-state energy, particle-number variance]
-          body: |-
-            In the stiff chain ($\xi = -3, F_z \le 2.8$), our polarized staggered Slater branch sits $0.008\text{–}0.018$ below NGS and $0.005\text{–}0.008$ below DMRG. An exchange shift of $0.4\%$ is one possible explanation. In the soft chain ($\xi = 3$), fixed-mean-number paired states match the slope across all 17 couplings. However, they sit $0.027\text{–}0.038$ above published NGS, or $0.3\%$ of the zero-point-dominated energy near $10$. Grand-canonical number variance ($\operatorname{Var} N = 2.95 \to 9.54$) drives their energy drop below Slater.
-          next_check: Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
 
   - section: Figure S4 — NGS spin–phonon correlators and site densities
 
@@ -272,7 +314,6 @@ content:
         alt: gaussianx 2108.13730 Fig. S4
       result: |-
         `benchmarks/ions/compute_2108_figures.py --s4` computes $N = 48, \nu = 1/4$ Slater NGS ground states matching `panels.csv` ($E/(2N) = 3.234958, -0.235367, -0.548928, -0.912947$). Panels (a, e) and (b, f) match the uniform SC Friedel texture and weak period-4 precursor wave. Panels (d, h) match the half-empty, half-staggered pCDW state. In panel (a), the Slater state gives $\max\Pi \approx 0.011$, versus $0.035$ in published paired NGS where anomalous contractions boost the uniform-mode correlator. Panel (a) also puts phonon index $j$ vertical ($\Pi_{ji}$; see Fig. 3). Panels (c, g) show the period-4 CDW with one pair-sharing defect at sites 16–17; panel (c) clamps to $\pm 0.10$ (`extend="both"`).
-      limits: true
 
   - section: Figure S5 — Spin structure factor $S(q)$
 
@@ -290,25 +331,6 @@ content:
         alt: gaussianx 2108.13730 Fig. S5
       result: |-
         `ions.structure_factor(Gamma_f, q) / 4` computes the density structure factor $S(q)/4 = \frac{1}{N}\sum_{i,j}\langle n_i n_j\rangle\cos(q(i-j))$ at $N = 48$. Panel (b) at $(0.6, -2.1)$ matches published Fig. S5(b). It reproduces the flat $0.25$ plateau, twin Bragg peaks of height $0.30$ at $q = \pi/2, 3\pi/2$, and finite-size interference fringes.
-      limits: true
-      notes:
-        - note: Check the normalization and competing states in Fig. S5
-          severity: 3
-          confidence: 4
-          body: |-
-            The printed caption writes $\beta$ instead of $\xi = \log_{10}\beta$. Also, the plotted y-axis equals [Eq. (S44)][eqs44] divided by $4$, which is the density structure factor rather than $\sigma^z\sigma^z$. Panel (b) agrees with this normalization.
-        - note: Bragg peaks in Fig. S5(a,c)
-          severity: 4
-          confidence: 3
-          question:
-            id: ion-bragg-peaks
-            refs: ['figs5(a,c)']
-            needs: data
-            target: {ions: 48, initial_density_profiles: original}
-            observables: [spin structure factor, final energy]
-          body: |-
-            In panel (a) ($\nu = 1/2, \xi = -2.4, F_z = 2.1$), our lowest NGS state has $E/(2N) = -4.1805$ and staggered order $-0.4931$. This uniform staggered wave gives one Bragg peak of height $11.7$ at $q = \pi$. Published [Fig. S5(a)][figs5] shows three peaks below $3$, pointing to a possible modulated or domain-wall state. In panel (c) at $(1.2, -2.1)$, the pair-sharing defect splits the $q = \pi/2, 3\pi/2$ Bragg peaks to height $0.70$ (vs. $2.2$ printed).
-          next_check: Compare the initial density profiles and final energies in both panels to identify competing states.
 
   - section: Figure S6 — Phase-separated domain-wall width $W_z$
 
@@ -323,14 +345,47 @@ content:
       calculation:
         image: knoerzer_2021_ions/repro_2108_figS6.webp
         alt: gaussianx 2108.13730 Fig. S6
-        scope: Partial · up to 96 ions
       result: |-
         `benchmarks/ions/compute_figS6_and_fig2.py` (`gaussianx.models.ions`, saved in `benchmarks/ions/s6_domain_wall.csv`) solves $N \in \{32, 48, 64, 96\}$ at $\xi = 3, \nu = 1/2$ with the soft-limit full-polaron orbitals solver. At $N = 24$ and $48$, this matches full `(orbitals, lam, root)` optimization to $10^{-5}$ in $E/(2N)$ and $4$ significant digits in $W_z$. Panel (a) shows the $N = 48, F_z = 5.0$ phase-separated density profile ($E/(2N) = -2.01380$). The domain wall centers at $z_c = 24.50$ over sites 16–33 and reproduces the paired Friedel-like steps inside. Panel (b) tracks $\sqrt{W_{z,\mathrm{S46}}}$ sharpening as $F_z$ or $N$ grows. For $N = 32, 48, 64, 96$, $\sqrt{W_{z,\mathrm{S46}}} = 2.99, 1.58, 1.10, 0.72$ at $F_z = 8.0$. For $N = 48, 64, 96$, it gives $4.42, 2.89, 1.71$ at $F_z = 6.0$, and $9.51, 5.53, 3.20$ at $F_z = 5.0$. Panel (b) also plots the unweighted transition sum $\sum_n (1 - |\langle\sigma_n^z\rangle|)$ at $N = 48$ ($11.06 \to 1.93$).
-      limits: true
-      notes:
-        - note: Take the square root of the second moment for the width in Fig. S6
-          severity: 3
-          confidence: 4
-          body: |-
-            1. **Length-squared vs. linear width:** For $-1\le\langle\sigma_n^z\rangle\le1$, [Eq. (S46)][eqs46] simplifies to $W_{z,\mathrm{S46}} = \frac{1}{2}\sum_{n=1}^N (z_n - z_c)^2 (1 - |\langle\sigma_n^z\rangle|)$. This quantity has units of sites squared ($90.45$ at $N = 48, F_z = 5.0$; $315.6$ at $F_z = 4.5$). Its square root $\sqrt{W_{z,\mathrm{S46}}}$ has units of sites and matches printed [Fig. S6(b)][figs6]. It runs from $9.51$ to $0.76$ ($N = 48$) and $13.72$ to $0.55$ ($N = 64$).
-            2. **Finite-size onset & $N \le 96$ limit:** Published Fig. S6(b) starts at $F_z = 3.5$ ($W_z = 10$). At $N = 48$, our Slater PS transition sits at $F_z = 4.62$; metastable PS survives down to $4.5$ and melts below. Larger chains lower this onset ($N = 64$ survives to $F_z = 4.0$; $N = 96$ crosses at $F_z = 2.68$). We skip the paper's extrapolation up to $N = 400$. Without nested interior updates, independent all-interval Jordan–Wigner Pfaffians scale as $O(N^5)$, taking ~20 min per gradient at $N = 400$.
+
+comparison:
+  order: 30
+  heading: >-
+    Knörzer et al., [trapped-ion spin–Holstein systems](https://arxiv.org/abs/2108.13730v2)
+  rows:
+    - target: "1, S1–S2"
+      calculation: >-
+        [48-site modes, exchange and couplings](ions/README.md), [panels](ions/free.pdf)
+      limits: >-
+        [Eq. (S13)][trapped-ions.eqs13] gives 91.67 at $\xi=3$. The plotted endpoint is about
+        4,200. Squaring the frequencies with the transverse coefficient from
+        [Eq. (S4)][trapped-ions.eqs4] gives 4,202 and matches the other three endpoints.
+        This interpretation of Fig. 1(b) is inferred.
+    - target: "2, S3"
+      calculation: >-
+        [Paired Jordan–Wigner strings by one
+        Pfaffian](ions/README.md#jordanwigner-strings-in-paired-states); [optimized Slater and paired
+        states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv)
+      coverage: trapped-ions.fig2
+      limits: >-
+        **Fig. 2 uses 32 ions with checks at 48.** The stiff chain at strong coupling agrees within
+        one pixel. At $F_z\le2.8$, our energy lies below both published curves. The soft chain lies
+        $0.03$ above the published NGS energy (cause unidentified). Phase boundaries are located via
+        single crossings at $N=24$, $48$, and $96$ (4.62 and 2.68 versus the quoted 4.5 and 2.6),
+        stopping at $N=96$ (a 400-site scan remains open).
+    - target: "3, S4–S5"
+      calculation: >-
+        [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf)
+      limits: >-
+        Three of four printed DMRG phonon numbers match; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) differ. DMRG
+        reference values are quoted directly from the paper.
+    - target: "S6"
+      calculation: >-
+        [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu =
+        1/2$)](ions/compute_figS6_and_fig2.py) ([CSV](ions/s6_domain_wall.csv), [Fig.
+        S6](ions/figS6_2108_domain_wall.pdf))
+      coverage: trapped-ions.figs6
+      limits: >-
+        **The domain-wall scan stops at 96 ions.** Reports both literal $W_{z,\mathrm{S46}}$ and
+        $\sqrt{W_{z,\mathrm{S46}}}$ up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at $F_z = 8$).
+        Reaching $N = 400$ needs nested Pfaffian updates below $O(N^5)$.

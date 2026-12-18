@@ -2,7 +2,7 @@ title: An emitter in a waveguide at any coupling
 id: nonperturbative-waveguide-qed-arxiv210508833
 illustration: decoupling
 label: Emitter in a waveguide
-scope: Partial comparisons
+order: 185
 subtitle: Bound photons in a cavity array
 
 intro: |-
@@ -10,7 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2105.08833v5
-    status: Unconfirmed
+    tags: [unconfirmed]
     authors: Ashida, Yokota, İmamoğlu & Demler (2022)
     comparison: Figs. 2–7, 9 and 10
     coverage: Spectra, effective barrier, two-level models and two-emitter couplings agree within a few percent. The photon number at the emitter after a quench is offset from Fig. 6(d–f), the rotating-wave dots of Fig. 5(a) differ above $g = 1$ and the Fig. 9 boundary uses a Gaussian ansatz in place of the functional renormalization group.
@@ -57,53 +57,12 @@ method: |-
 modules: |-
   `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.dynamics`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
 compute: Four cores of an x86-64 CPU node in double precision. The stages take `8.8 s` (static), `144 s` (spectrum) and `54 s` (quench), with a peak memory of `1.7 GB`. Plotting from the saved arrays takes `13 s`. On one V100 GPU the spectrum kernel runs 10 times faster than on four CPU cores (`14 ms` against `135 ms` per coupling, batched).
-content:
-  - guide: Figure guide
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Fig. 1
-        - Schematic of the frame transformation and the coupling regimes
-        - Schematic (excluded)
-      - - Fig. 2
-        - |-
-          Dressed frequencies $\Omega_n$, displacements $\xi_n$ and photon numbers in both frames
-        - Partial · the array length is not stated and (a, b) use $L=19$
-      - - Fig. 3
-        - Excitation spectrum with bound states in the continuum
-        - Partial · compared by eye, levels a few percent higher near $g=1$
-      - - Fig. 4
-        - |-
-          Barrier $v_{\mathrm{eff}}$ of the vacuum-dressed potential
-        - Compared by eye · array length inferred
-      - - Fig. 5
-        - Two-level models against exact diagonalization
-        - Partial · rotating-wave dots differ above $g=1$
-      - - Fig. 6
-        - Photon dynamics after a quench of the well separation
-        - Open · weights agree, emitter-site photon number is offset
-      - - Fig. 7
-        - Two-emitter coupling and effective mass
-        - Compared by eye · coupling values inferred
-      - - Fig. 8
-        - Schematic phase diagram of the resistively shunted junction
-        - Schematic (excluded)
-      - - Fig. 9
-        - Phase boundary of the circuit Hamiltonian
-        - Open · Gaussian ansatz in place of the functional renormalization group
-      - - Fig. 10
-        - |-
-          Convergence with the photon cutoff $N_c$
-        - Partial · the $N_c=0$ points differ
-
+notes:
   - note: Photon number at the emitter after the quench
-    severity: 4
-    confidence: 4
+    tags: [s4, c4, convention]
+    refs: ['fig6(d–f)']
     question:
       id: waveguide-emitter-occupancy
-      refs: ['fig6(d–f)']
       needs: source
       target:
         protocols: [a, b, c]
@@ -116,11 +75,10 @@ content:
     next_check: Ask for the operator and normalization used for the photon number at the emitter, or for the plotted data of one panel.
 
   - note: Rotating-wave dots in Fig. 5(a) above unit coupling
-    severity: 3
-    confidence: 3
+    tags: [s3, c3, parameters]
+    refs: ['fig5(a)']
     question:
       id: waveguide-rwa-dots
-      refs: ['fig5(a)']
       needs: source
       target:
         coupling_range: 1 to 3.4
@@ -133,11 +91,10 @@ content:
     next_check: Compare the couplings $\tilde g_n$ and the level splitting used for the published dots at one value of $g$ above 1.
 
   - note: Excitation energies without photons in Fig. 10
-    severity: 2
-    confidence: 3
+    tags: [s2, c3, formula]
+    refs: [fig10]
     question:
       id: waveguide-zero-photon-levels
-      refs: [fig10]
       needs: source
       target:
         photon_cutoff: 0
@@ -148,11 +105,10 @@ content:
     next_check: Check which terms the published zero-photon points keep.
 
   - note: Array length in Fig. 2(a, b)
-    severity: 2
-    confidence: 4
+    tags: [s2, c4, inferred, missing]
+    refs: ['fig2(a,b)']
     question:
       id: waveguide-displacement-size
-      refs: ['fig2(a,b)']
       needs: source
       target:
         cavities: original
@@ -161,6 +117,52 @@ content:
     body: |-
       The caption of [Fig. 2][fig2] gives $J=0.2$ and no array length, and plots only some of the modes. The displacements of the modes $n\ne0$ in [Eq. (11)][eq11] scale as $L^{-1/2}$. Their maximum is $0.098$, $0.070$, $0.044$ and $0.031$ for $L=19$, $39$, $99$ and $199$. The published panel peaks near $0.048$ and has $\xi_0(g=0.1)\approx0.019$, where we find $0.0189$ at $L=99$. **Inferred.** The published panel is consistent with about 100 cavities.
     next_check: Confirm the array length and the plotted subset of modes.
+
+content:
+  - ledger:
+      guide: Figure guide
+      rows:
+        - item: Fig. 1
+          description: Schematic of the frame transformation and the coupling regimes
+          tags: [schematic]
+        - refs: [fig2]
+          description: |-
+            Dressed frequencies $\Omega_n$, displacements $\xi_n$ and photon numbers in both frames
+          tags: [partial, missing]
+          detail: The array length is not stated and (a, b) use $L=19$
+        - refs: [fig3]
+          description: Excitation spectrum with bound states in the continuum
+          tags: [partial, basis]
+          detail: Compared by eye, levels a few percent higher near $g=1$
+        - refs: [fig4]
+          description: |-
+            Barrier $v_{\mathrm{eff}}$ of the vacuum-dressed potential
+          tags: [compared, missing]
+          detail: Compared by eye, array length inferred
+        - refs: [fig5]
+          description: Two-level models against exact diagonalization
+          tags: [partial, missing]
+          detail: Rotating-wave dots differ above $g=1$, $L=19$ inferred
+        - refs: [fig6]
+          description: Photon dynamics after a quench of the well separation
+          tags: [partial, basis, missing]
+          detail: Weights agree, emitter-site photon number is offset. Photon cutoff 2, sizes inferred
+        - refs: [fig7]
+          description: Two-emitter coupling and effective mass
+          tags: [compared, missing]
+          detail: Compared by eye, coupling values inferred
+        - item: Fig. 8
+          description: Schematic phase diagram of the resistively shunted junction
+          tags: [schematic]
+        - refs: [fig9]
+          description: Phase boundary of the circuit Hamiltonian
+          tags: [partial, method]
+          detail: Gaussian ansatz in place of the functional renormalization group
+        - refs: [fig10]
+          description: |-
+            Convergence with the photon cutoff $N_c$
+          tags: [partial, missing]
+          detail: The $N_c=0$ points differ, $L=19$ inferred
 
   - divider: true
   - section: Fig. 2 · Renormalized frequencies, displacements and photon numbers
@@ -177,12 +179,11 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_xi.webp
         alt: gaussianx 2105.08833 Fig. 2
-        scope: L = 19 in (a, b)
+        label: L = 19 in (a, b)
       result: |-
         Panel (a) follows $\Omega_0\simeq\sqrt{\omega_c^2+2g^2}$ and panel (c) shows the dressed photon number falling as $g^{-3}$ while the Coulomb-gauge number grows. In (c), with $L=19$ and $N_c=2$, the Coulomb-gauge ground state holds $1.3\times10^{-3}$ photons at $g=0.1$ and the dressed number peaks at $0.011$ for the ground state and $0.047$ for the first excited state. These readings agree with the published panel by eye.
 
         Panel (b) at $L=19$ lies about a factor of two above the published curves for $n\ne0$. See the note on the array length.
-      limits: true
 
   - section: Fig. 3 · Excitation spectrum and bound states in the continuum
     id: fig-3-excitation-spectrum
@@ -198,12 +199,11 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_sp.webp
         alt: gaussianx 2105.08833 Fig. 3
-        scope: Photon cutoff 2
+        label: Photon cutoff 2
       result: |-
         The 42 lowest excitations at $L=19$ and $N_c=2$ are computed on 181 couplings from $0.1$ to $15$ with 28 emitter levels. The spectrum shows the same bound states, the level rising to $1.75$ near $g=0.95$ and the ladder approaching the decoupled excitations of [Eq. (28)][eq28]. In closeup (a) the even-parity level crosses the odd-parity band without anticrossings. In closeup (b) it anticrosses each level.
 
         This is a comparison by eye. In closeup (a) our level crosses $E-E_{\mathrm{GS}}=1$ at $g\approx1.185$ and reaches $0.876$ at $g=1.35$. The published level crosses near $1.11$ and reaches about $0.85$. A larger photon cutoff lowers these energies, by $1.5\%$ from $N_c=2$ to $4$ at $g=1$ in the Fig. 10 setting. The cutoff used for the published figure is not stated.
-      limits: true
 
   - section: Fig. 4 · Barrier of the vacuum-dressed potential
     id: fig-4-effective-barrier
@@ -236,12 +236,11 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_rwa_rev.webp
         alt: gaussianx 2105.08833 Fig. 5
-        scope: L = 19 inferred
+        label: L = 19 inferred
       result: |-
         Gray squares are the published dots, read from the figure and stored in `benchmarks/waveguide_qed/published_fig5_digitized.csv`. Our exact curve ($L=19$, $N_c=2$, 111 couplings) lies $0.4$–$5\%$ above the published curve in panel (a). In panel (b) the difference grows to $13$–$20\%$ where the splitting is below $10^{-3}$, and the reading of the steep published curve is biased low there.
 
         The quantum Rabi model of [Eq. (60)][eq60] agrees with the published dots within $8\%$ for $g\le11$ over nine decades, and within $15\%$ at $g=15$. The rotating-wave model agrees within $0.5\%$ for $g\le0.5$ and is $9$–$36\%$ higher for $g$ between $1$ and $3.4$. The Coulomb-gauge model of [Eq. (57)][eq57] fails near $g=1.4$ as in the paper.
-      limits: true
 
   - section: Fig. 6 · Photon dynamics after a quench
     id: fig-6-quench-dynamics
@@ -257,14 +256,13 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_quench.webp
         alt: gaussianx 2105.08833 Fig. 6
-        scope: Photon cutoff 2 · sizes inferred
+        label: Photon cutoff 2 · sizes inferred
       result: |-
         We evolve exactly in the eigenbasis of the post-quench Hamiltonian ([Eq. (61)][eq61]) with $L=41$ in (a, b), $L=21$ in (c), $N_c=2$ and 24 emitter levels. The array lengths are read from the published axes. The initial state keeps a norm above $1-10^{-6}$ after projection onto the retained levels.
 
         The weights agree with panels (g–i) by eye. In (g) the ground state has weight $0.962$ and the bound state in the continuum $0.207$. In (i) the ladder spacing is $0.1486$, which gives the slow period $2\pi/0.1486\approx42$ of panel (f), consistent with [Eq. (63)][eq63]. The light cones and the confinement in (c) match the published maps.
 
         The photon number at the emitter in (d–f) has the published shape and a different baseline. See the note above. With $N_c=2$ the trace in (d) also changes by up to $0.17$ at times below 30 when the cutoff is raised to 4 at $L=17$. The change is $0.05$ in (e) and $0.002$ in (f).
-      limits: true
 
   - section: Fig. 7 · Two-emitter coupling and effective mass
     id: fig-7-two-emitters
@@ -298,12 +296,10 @@ content:
         image: ashida_2022_waveguide_qed/repro_2105_fig_frg.webp
         alt: gaussianx 2105.08833 Fig. 9
         label: Gaussian variational boundary
-        scope: Different method
       result: |-
         The published boundary comes from a functional renormalization group flow, which is not implemented here. The solid curve is a self-consistent Gaussian (harmonic) ansatz for the Hamiltonian of [Eq. (95)][eq95] in the decoupled frame. The dashed curve is the published boundary read from the figure (`published_fig9_digitized.csv`).
 
         Both boundaries peak at $\eta=1$, where the effective charging energy of [Eq. (99)][eq99] vanishes. The heights are $173$ here and about $197$ in the paper. Away from the peak they differ. At $\eta=0.6$, $0.8$ and $0.9$ the published $1/v_c$ is $13.7$, $51$ and $100$ against $1.8$, $17.6$ and $53$ here. For $\eta>1$ the Gaussian boundary drops to zero at once and the published one decays to $21$ at $\eta=1.1$ and $7$ at $1.2$. The Gaussian ansatz therefore finds no localized phase beyond $\eta=1$.
-      limits: true
 
   - section: Fig. 10 · Convergence with the photon cutoff
     id: fig-10-photon-cutoff
@@ -319,12 +315,11 @@ content:
       calculation:
         image: ashida_2022_waveguide_qed/repro_2105_fig_nc.webp
         alt: gaussianx 2105.08833 Fig. 10
-        scope: L = 19 inferred
+        label: L = 19 inferred
       result: |-
         The seven lowest excitations at $L=19$ for $N_c=0$ to $4$. The caption gives no array length. Seven levels below $1.05$ at $g=0.1$ are consistent with $L=19$. At $N_c=4$ the lowest excitation is $0.8006$, $0.6853$, $0.4745$ and $0.0067$ for $g=0.1$, $0.5$, $1$ and $5$, and the change from $N_c=2$ is below $1.6\%$. At $g=5$ the levels $0.171$, $0.250$, $0.388$, $0.536$, $0.703$ and $0.810$ agree with the published readings $0.165$, $0.25$, $0.385$, $0.535$, $0.70$ and $0.81$.
 
         The $N_c=0$ points differ for $g\le1$. See the note above.
-      limits: true
 
   - divider: true
   - section: Beyond the paper · Single-photon scattering and a continuum bath
@@ -337,3 +332,18 @@ content:
         label: no published counterpart
       result: |-
         The paper shows no scattering result. Panels (a, b) evaluate the transmission of one photon by the two-level rotating-wave model in the decoupled frame. The scattering matrix has unit modulus by construction, so $T+R=1$ is not an independent check. The width falls as $g^{-3/2}$ at large coupling. No exact calculation has been compared with these curves. Panels (c, d) optimize the displacement of 200 continuum modes with L-BFGS.
+
+comparison:
+  order: 105
+  heading: >-
+    Ashida, Yokota, İmamoğlu & Demler, [nonperturbative waveguide QED](https://arxiv.org/abs/2105.08833v5)
+  rows:
+    - target: "Figs. [2][decoupling.fig2]–[7][decoupling.fig7], [9][decoupling.fig9] and [10][decoupling.fig10]"
+      calculation: >-
+        [Spectra, two-level models, quenches and two-emitter couplings](waveguide_qed/README.md) via
+        `models.waveguide_qed`
+      limits: >-
+        **◐ Photon cutoff 2 and inferred array lengths.** Spectra and the quantum Rabi model agree within a
+        few percent. The photon number at the emitter in Fig. 6(d–f) is offset, the rotating-wave dots of
+        Fig. 5(a) are 9–36% higher above $g=1$, and Fig. 9 uses a Gaussian ansatz in place of the functional
+        renormalization group.

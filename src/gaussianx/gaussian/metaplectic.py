@@ -639,18 +639,6 @@ def fermion_cocycle_factor(M1: Array, M2: Array) -> Array:
     return jnp.where(p_abs > 0.0, p_val / safe_abs, jnp.asarray(1.0 + 0.0j, dtype=p_val.dtype))
 
 
-def _deterministic_so_perturbation(n2: int, idx: int, dtype) -> Array:
-    r"""Deterministic $\mathrm{SO}(2N)$ frame candidates for Proposition 4 quasi-boundary avoidance."""
-    if idx == 0:
-        return jnp.eye(n2, dtype=dtype)
-    k = jnp.arange(n2, dtype=dtype)
-    # Smooth deterministic real skew generator A_idx with non-degenerate off-diagonal coupling
-    freq = 0.37 * idx + 0.13
-    M_raw = jnp.sin(freq * (k[:, None] + 1.0) + 0.71 * (k[None, :] + 1.0) * idx)
-    A = 0.35 * (M_raw - M_raw.T) / float(n2)
-    return expm(A)
-
-
 def _deterministic_so_stack(n2: int, start: int, stop: int, dtype) -> Array:
     r"""Build a `(stop - start, n2, n2)` batch of deterministic $\mathrm{SO}(2N)$ frame candidates via `vmap`."""
     k = jnp.arange(n2, dtype=dtype)

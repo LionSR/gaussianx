@@ -34,8 +34,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
-import io
 from pathlib import Path
 import platform
 import resource
@@ -58,7 +56,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from gaussianx import plotting
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
+from gaussianx.experiment import (
+    Choice,
+    Config,
+    Resources,
+    cache_or_run,
+    read_rows,
+    run_cli,
+    write_rows,
+)
 from gaussianx.models import waveguide_qed as wq
 
 
@@ -82,19 +88,6 @@ def _peak_rss_mb() -> float:
     return float(rss) / 1024.0
 
 
-def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
 def _sweep(fn, xs):
     """Evaluate `fn` over `xs` in one compiled map, 16 points at a time, as NumPy arrays."""
     out = jax.jit(lambda x: jax.lax.map(fn, x, batch_size=16))(jnp.asarray(xs))
@@ -102,27 +95,14 @@ def _sweep(fn, xs):
 
 
 def _save_fig_and_webp(fig, stem: str, *, webp_dpi: int = 220) -> None:
-    from PIL import Image
-
-    BENCH_DIR.mkdir(parents=True, exist_ok=True)
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     fig.patch.set_facecolor("white")
-    pdf_path = BENCH_DIR / f"{stem}.pdf"
-    webp_path = ASSETS_DIR / f"{stem}.webp"
-    plotting.savepdf(fig, pdf_path)
-
-    buf = io.BytesIO()
-    fig.savefig(
-        buf,
-        format="png",
+    plotting.savefig(
+        fig,
+        BENCH_DIR / f"{stem}.pdf",
+        webp=ASSETS_DIR / f"{stem}.webp",
         dpi=webp_dpi,
-        facecolor="white",
-        bbox_inches="tight",
-        pad_inches=0.1,
+        vector=False,
     )
-    buf.seek(0)
-    with Image.open(buf) as img:
-        img.convert("RGB").save(webp_path, format="WEBP", quality=92, method=6)
 
 
 # ---------------------------------------------------------------------------
@@ -353,9 +333,8 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
         }
     )
 
-    _write_csv(
+    write_rows(
         BENCH_DIR / "fig_xi_photons.csv",
-        ["g", "n_ad_gs", "n_ad_ex1", "n_coul_gs", "n_coul_ex1"],
         [
             {
                 "g": f"{g_ph[i]:.6g}",
@@ -366,11 +345,11 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             }
             for i in range(len(g_ph))
         ],
+        ["g", "n_ad_gs", "n_ad_ex1", "n_coul_gs", "n_coul_ex1"],
     )
-    _write_csv(BENCH_DIR / "fig_xi_size_scan.csv", list(size_scan[0]), size_scan)
-    _write_csv(
+    write_rows(BENCH_DIR / "fig_xi_size_scan.csv", size_scan, list(size_scan[0]))
+    write_rows(
         BENCH_DIR / "fig_veff_barrier.csv",
-        ["g", "xi_sq", "v_eff_d10", "v_eff_d06"],
         [
             {
                 "g": f"{g_veff[i]:.6g}",
@@ -380,10 +359,10 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             }
             for i in range(len(g_veff))
         ],
+        ["g", "xi_sq", "v_eff_d10", "v_eff_d06"],
     )
-    _write_csv(
+    write_rows(
         BENCH_DIR / "fig_G12_two_emitter.csv",
-        ["r", "mu21_g0.5", "meff_g0.5", "mu21_g2", "meff_g2", "mu21_g5", "meff_g5"],
         [
             {
                 "r": f"{rs[i]:.4f}",
@@ -396,10 +375,10 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             }
             for i in range(len(rs))
         ],
+        ["r", "mu21_g0.5", "meff_g0.5", "mu21_g2", "meff_g2", "mu21_g5", "meff_g5"],
     )
-    _write_csv(
+    write_rows(
         BENCH_DIR / "fig_frg_circuit_qed.csv",
-        ["eta", "inv_v_c", "ec_eff_exact", "ec_eff_finite_M"],
         [
             {
                 "eta": f"{etas[i]:.6f}",
@@ -409,6 +388,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             }
             for i in range(len(etas))
         ],
+        ["eta", "inv_v_c", "ec_eff_exact", "ec_eff_finite_M"],
     )
 
     i_cusp = int(np.argmax(inv_vc))
@@ -537,18 +517,8 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
         }
     )
 
-    _write_csv(
+    write_rows(
         BENCH_DIR / "fig_rwa_comparison.csv",
-        [
-            "g",
-            "E_ed",
-            "E_jc_ad_bare",
-            "E_jc_ad_veff",
-            "E_rabi_ad_bare",
-            "E_rabi_ad_veff",
-            "E_jc_coulomb",
-            "Delta_g",
-        ],
         [
             {
                 "g": f"{g_rwa[i]:.5f}",
@@ -562,10 +532,19 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
             }
             for i in range(len(g_rwa))
         ],
+        [
+            "g",
+            "E_ed",
+            "E_jc_ad_bare",
+            "E_jc_ad_veff",
+            "E_rabi_ad_bare",
+            "E_rabi_ad_veff",
+            "E_jc_coulomb",
+            "Delta_g",
+        ],
     )
-    _write_csv(
+    write_rows(
         BENCH_DIR / "fig_nc_convergence.csv",
-        ["g", "N_c", "E1", "E2", "E3", "E4", "E5", "E6", "E7"],
         [
             {
                 "g": f"{nc_couplings[i]:.2f}",
@@ -581,6 +560,7 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
             for i in range(len(nc_couplings))
             for j in range(len(nc_vals))
         ],
+        ["g", "N_c", "E1", "E2", "E3", "E4", "E5", "E6", "E7"],
     )
 
     # Lowest excitation at N_c = 2 against N_c = 4; splittings below 1e-9 are numerical zeros.
@@ -661,7 +641,7 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
 
     wall_s = time.perf_counter() - t0
     run.save_arrays(arrays)
-    _write_csv(BENCH_DIR / "fig_quench_traces.csv", ["panel", "t", "n0"], traces)
+    write_rows(BENCH_DIR / "fig_quench_traces.csv", traces, ["panel", "t", "n0"])
 
     # Bound-state ladder spacing in protocol (c): the two largest weights are adjacent rungs.
     top = np.sort(arrays["e_post_c"][np.argsort(arrays["w_c"])[::-1][:2]])
@@ -785,9 +765,8 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
         }
     )
 
-    _write_csv(
+    write_rows(
         BENCH_DIR / "scattering_linewidth.csv",
-        ["g", "Gamma_ad", "Gamma_ww", "Delta_g"],
         [
             {
                 "g": f"{g_gam[i]:.6g}",
@@ -797,6 +776,7 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
             }
             for i in range(len(g_gam))
         ],
+        ["g", "Gamma_ad", "Gamma_ww", "Delta_g"],
     )
 
     return {
@@ -1093,7 +1073,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         fig, axes = plt.subplots(2, 1, figsize=(5.8, 6.6))
         g_r = sp["g_rwa"]
         rw = sp["rwa"]
-        pub = _read_csv(BENCH_DIR / "published_fig5_digitized.csv")
+        pub = read_rows(BENCH_DIR / "published_fig5_digitized.csv")
 
         def _published(ax, panel):
             pts = np.array(
@@ -1235,7 +1215,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         pub9 = np.array(
             [
                 (float(r["eta"]), float(r["inv_v"]))
-                for r in _read_csv(BENCH_DIR / "published_fig9_digitized.csv")
+                for r in read_rows(BENCH_DIR / "published_fig9_digitized.csv")
             ]
         )
         ax.plot(etas, inv_vc, color=plotting.BLUE, lw=1.8, label="Gaussian variational boundary")
@@ -1516,10 +1496,10 @@ def main(cfg: WaveguideConfig) -> None:
                 "peak_rss_mb": f"{_peak_rss_mb():.1f}",
             }
         )
-        _write_csv(
+        write_rows(
             BENCH_DIR / "compute_summary.csv",
-            ["suite", "scope", "hardware", "wall_s", "peak_rss_mb"],
             rows,
+            ["suite", "scope", "hardware", "wall_s", "peak_rss_mb"],
         )
 
 

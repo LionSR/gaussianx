@@ -38,7 +38,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from itertools import combinations
@@ -48,10 +47,9 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy import sparse
-from scipy.sparse.linalg import eigsh
 
 import gaussianx as ng
+from gaussianx import fock
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -61,6 +59,7 @@ from gaussianx.experiment import (
     records,
     replace,
     run_cli,
+    write_rows,
 )
 from gaussianx.minimizers import (
     minimize_gaussian_mixture,
@@ -178,43 +177,17 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 
 _TV_ED_CACHE: dict[tuple[int, float], np.ndarray] = {}
-_HUBBARD_2X4_ED_CACHE: dict[float, tuple[float, float]] = {}
+_HUBBARD_2X4_ED_CACHE: dict[float, float] = {}
 
 
 def tv_exact_spectrum(L: int, V: float) -> np.ndarray:
     """Exact sorted eigenvalues of the half-filled periodic 1D spinless t-V chain."""
     key = (int(L), float(V))
-    if key in _TV_ED_CACHE:
-        return _TV_ED_CACHE[key]
-    K = L // 2
-    lat = ng.lattice.PeriodicLattice.chain(L)
-    t_mat = np.asarray(lat.hopping_matrix(t=1.0), dtype=np.float64)
-    V_mat = float(V) * np.asarray(lat.adjacency_matrix(), dtype=np.float64)
-
-    basis = list(combinations(range(L), K))
-    idx_map = {occ: k for k, occ in enumerate(basis)}
-    dim = len(basis)
-    H = np.zeros((dim, dim), dtype=np.float64)
-    for col, occ in enumerate(basis):
-        occ_set = set(occ)
-        n_vec = np.zeros(L, dtype=np.float64)
-        n_vec[list(occ)] = 1.0
-        H[col, col] = 0.5 * float(n_vec @ V_mat @ n_vec)
-        for pos_j, j in enumerate(occ):
-            for i in range(L):
-                if i == j or i in occ_set or t_mat[i, j] == 0.0:
-                    continue
-                rem = list(occ)
-                rem.pop(pos_j)
-                pos_i = 0
-                while pos_i < len(rem) and rem[pos_i] < i:
-                    pos_i += 1
-                rem.insert(pos_i, i)
-                sign = -1.0 if ((pos_j + pos_i) % 2) else 1.0
-                H[idx_map[tuple(rem)], col] += sign * t_mat[i, j]
-    evals = np.linalg.eigvalsh(H)
-    _TV_ED_CACHE[key] = evals
-    return evals
+    if key not in _TV_ED_CACHE:
+        H, _ = _build_tv_hamiltonian(L, V)
+        H_fock = fock.compile_operator(H, fock.FermionFock(L, L // 2), mode="dense")
+        _TV_ED_CACHE[key] = np.asarray(fock.eigh(H_fock)[0])
+    return _TV_ED_CACHE[key]
 
 
 def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
@@ -271,46 +244,14 @@ def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
     }
 
 
-def hubbard_2x4_exact_ed(U: float) -> tuple[float, float]:
-    """Exact ground-state energy (total, gap) of half-filled 2x4 periodic Hubbard via sparse Lanczos."""
+def hubbard_2x4_exact_ed(U: float) -> float:
+    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model (Lanczos)."""
     key = float(U)
-    if key in _HUBBARD_2X4_ED_CACHE:
-        return _HUBBARD_2X4_ED_CACHE[key]
-    H_hub = Hubbard.square((2, 4), U=key, t=1.0, pbc=True)
-    t_mat = np.asarray(H_hub.hopping, dtype=np.float64)
-    n_sites, k_spin = 8, 4
-    basis = list(combinations(range(n_sites), k_spin))
-    idx_map = {b: i for i, b in enumerate(basis)}
-    dim1 = len(basis)
-    rows, cols, data = [], [], []
-    occ_mat = np.zeros((dim1, n_sites), dtype=np.float64)
-    for col, occ in enumerate(basis):
-        occ_set = set(occ)
-        occ_mat[col, list(occ)] = 1.0
-        for pos_j, j in enumerate(occ):
-            for i in range(n_sites):
-                if i == j or i in occ_set or t_mat[i, j] == 0.0:
-                    continue
-                rem = list(occ)
-                rem.pop(pos_j)
-                pos_i = 0
-                while pos_i < len(rem) and rem[pos_i] < i:
-                    pos_i += 1
-                rem.insert(pos_i, i)
-                sign = -1.0 if ((pos_j + pos_i) % 2) else 1.0
-                rows.append(idx_map[tuple(rem)])
-                cols.append(col)
-                data.append(sign * t_mat[i, j])
-    H1 = sparse.csr_matrix((data, (rows, cols)), shape=(dim1, dim1))
-    I70 = sparse.eye(dim1, format="csr")
-    H_kin = sparse.kron(H1, I70, format="csr") + sparse.kron(I70, H1, format="csr")
-    doublon = (occ_mat @ occ_mat.T).ravel()
-    H_tot = H_kin + sparse.diags(key * doublon, format="csr")
-    evals, _ = eigsh(H_tot, k=2, which="SA", tol=1.0e-12)
-    evals = np.sort(evals)
-    res = (float(evals[0]), float(evals[1] - evals[0]))
-    _HUBBARD_2X4_ED_CACHE[key] = res
-    return res
+    if key not in _HUBBARD_2X4_ED_CACHE:
+        H = Hubbard.square((2, 4), U=key, t=1.0, pbc=True)
+        E0, _ = fock.ground_state(fock.compile_operator(H, fock.FermionFock(16, (4, 4))))
+        _HUBBARD_2X4_ED_CACHE[key] = float(E0)
+    return _HUBBARD_2X4_ED_CACHE[key]
 
 
 # ---------------------------------------------------------------------------
@@ -616,8 +557,7 @@ def _hubbard_bonds(Lx: int, Ly: int) -> list[tuple[int, int]]:
 
 def _hubbard_ed_per_site(Lx: int, Ly: int, U: float) -> tuple[float, str]:
     if (Lx, Ly) == (2, 4):
-        e0, _ = hubbard_2x4_exact_ed(U)
-        return e0 / 8.0, "exact_ed_local"
+        return hubbard_2x4_exact_ed(U) / 8.0, "exact_ed_local"
     if (Lx, Ly) == (4, 4) and float(U) in HUBBARD_4X4_PUBLISHED_ED_PER_SITE:
         return HUBBARD_4X4_PUBLISHED_ED_PER_SITE[float(U)], "published_ed_dagotto_jhs"
     raise ValueError(f"No ED reference configured for {(Lx, Ly)} U={U}.")
@@ -807,15 +747,6 @@ def _run_hubbard_2d(
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({c: row.get(c, "") for c in columns})
-
-
 def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[dict]]:
     """Aggregate cached Run records via gaussianx.experiment.records and write summary CSVs."""
     all_rows = records(root=runs_root)
@@ -846,7 +777,7 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
     )
 
     if tv_gs:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "tv_ground_state.csv",
             tv_gs,
             [
@@ -862,9 +793,10 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
     if tv_th:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "tv_thermal.csv",
             tv_th,
             [
@@ -887,9 +819,10 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
     if hub_2d:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "hubbard_2d.csv",
             hub_2d,
             [
@@ -909,6 +842,7 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
     return tv_gs, tv_th, hub_2d
 
