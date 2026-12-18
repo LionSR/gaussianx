@@ -368,6 +368,21 @@ def hubbard_ghft_observables(
     )
 
 
+def rotate_spin_axis(state: FermionGaussian, theta: float) -> FermionGaussian:
+    r"""Rotate every spin by `theta` about $\hat{y}$: $c_{x\sigma} \mapsto \sum_{\sigma'} [e^{-i\theta\sigma_y/2}]_{\sigma\sigma'} c_{x\sigma'}$.
+
+    Modes are ordered (all down, all up) as in :func:`kraus_hubbard_hamiltonian`. The
+    real rotation acts identically on both Nambu blocks, so paired states stay valid. A
+    spin-isotropic Hamiltonian keeps its energy, and a collinear Néel axis along $\hat{z}$
+    tilts by `theta` towards $\hat{x}$.
+    """
+    n_sites = state.n_modes // 2
+    c, s = jnp.cos(0.5 * theta), jnp.sin(0.5 * theta)
+    R = jnp.kron(jnp.array([[c, s], [-s, c]]), jnp.eye(n_sites))
+    R2 = jax.scipy.linalg.block_diag(R, R)
+    return FermionGaussian(R2 @ state.Gamma_f @ R2.T)
+
+
 class RampTrajectory(NamedTuple):
     """Real-time gHFT ramp trajectory (`1005.5284` Figs. 21–24)."""
 
@@ -626,6 +641,7 @@ __all__ = [
     "pair_wavefunction_momentum",
     "pairing_witness",
     "pairing_witness_M",
+    "rotate_spin_axis",
     "solve_ghft_ground_state",
     "solve_ghft_thermal",
     "spin_flip_lindblad_gauss_rhs",

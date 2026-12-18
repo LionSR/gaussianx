@@ -9,6 +9,7 @@ from jax.scipy.linalg import expm
 
 from gaussianx import fock
 from gaussianx.gaussian import lindblad
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.minimizers import fermion_gibbs_fixed_point, minimize
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import (
@@ -199,6 +200,32 @@ def test_1005_5284_homogeneous_gs_thermal_and_ramp():
         )
         assert float(jnp.max(jnp.abs(traj.energies - traj.energies[0]))) < 1e-10
         assert bool(traj.final_state.is_pure())
+
+
+def test_1005_5284_spin_axis_rotation_matches_fock_and_keeps_energy():
+    """Tilting a Néel axis keeps E and C(0,0) and mixes C(y) as cos^2 zz + sin^2 xx, as exact Fock says."""
+    with jax.enable_x64():
+        shape = (2, 2)
+        H, _ = kh.kraus_hubbard_hamiltonian(shape, u=4.0, mu=0.0, pbc=True, shifted_interaction=True)
+        # Collinear half-filled Néel Slater state: two lowest orbitals of h -+ staggered field per spin.
+        stag = PeriodicLattice.hypercube(shape).sublattice_signs()
+        occ = [jnp.linalg.eigh(H.hopping + sign * jnp.diag(stag))[1][:, :2] for sign in (1.0, -1.0)]
+        neel = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(*(v @ v.T for v in occ)))
+        c_ops, cd_ops = fock.FermionFock(8).fermion_ops()
+        mag = [np.asarray(cd_ops[4 + i] @ c_ops[4 + i] - cd_ops[i] @ c_ops[i]) for i in range(4)]
+        obs = {}
+        for theta in (0.0, 0.7, 0.5 * np.pi):
+            state = kh.rotate_spin_axis(neel, theta)
+            rho = kh.gaussian_density_matrix_fock(state.Gamma_f)
+            # Sites run x-major with y fastest, matching the (dx, dy) layout of C_y.
+            fock_c = np.array([np.trace(rho @ mag[j] @ mag[0]).real for j in range(4)]).reshape(2, 2)
+            obs[theta] = np.asarray(kh.hubbard_ghft_observables(state, shape).C_y)
+            assert np.max(np.abs(obs[theta] - fock_c)) < 1e-12
+            assert abs(float(H.energy(state) - H.energy(neel))) < 1e-12
+        c0, c90 = obs[0.0], obs[0.5 * np.pi]
+        assert abs(c0[0, 0] - c90[0, 0]) < 1e-12
+        assert c0[1, 1] > 0.1 and abs(c0[1, 1] - c90[1, 1]) > 0.1
+        assert np.max(np.abs(obs[0.7] - (np.cos(0.7) ** 2 * c0 + np.sin(0.7) ** 2 * c90))) < 1e-12
 
 
 @pytest.mark.slow
