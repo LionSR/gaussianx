@@ -14,6 +14,68 @@ from ._common import _bdg_gap_step, _symmetrize_anderson_spin
 from .kondo import ParityKondoHamiltonian
 
 
+def _paired_sea_spinor_density(
+    C_pair: np.ndarray, v: np.ndarray, w_dn: float, w_up: float, w_mix: float
+) -> np.ndarray:
+    r"""Density matrix of a spin-paired sea plus one electron in a spinor on spatial orbital `v`.
+
+    For the single-particle state $(\cos\theta\, c^\dagger_{v\downarrow} - \sin\theta\, c^\dagger_{v\uparrow})|0\rangle$
+    on top of the paired sea `C_pair`, returns $C_{ab} = \langle c_a^\dagger c_b \rangle$ in
+    $(\downarrow, \uparrow)$ order,
+
+    $$
+    C = C_{\mathrm{pair}} \otimes 1_{\mathrm{spin}} + v v^{\mathsf{T}} \otimes
+    \begin{pmatrix} w_\downarrow & -w_{\mathrm{mix}} \\ -w_{\mathrm{mix}} & w_\uparrow \end{pmatrix},
+    $$
+
+    with $(w_\downarrow, w_\uparrow, w_{\mathrm{mix}}) = (\cos^2\theta, \sin^2\theta, \cos\theta\sin\theta)$.
+    """
+    N = C_pair.shape[0]
+    P = np.outer(v, v)
+    C = np.zeros((2 * N, 2 * N), dtype=np.float64)
+    C[:N, :N] = C_pair + w_dn * P
+    C[N:, N:] = C_pair + w_up * P
+    C[:N, N:] = -w_mix * P
+    C[N:, :N] = -w_mix * P
+    return C
+
+
+def _tilted_anderson_slater(
+    C_bath: np.ndarray, n_f: float, j0: int, gamma: float, mix_eps: float
+) -> Array:
+    r"""Nambu covariance of the Slater state `(n_f, C_bath)` tilted by a small $f$–contact rotation.
+
+    Embeds the bath density `C_bath` ($2L \times 2L$, $(\downarrow, \uparrow)$ order) behind the
+    impurity mode $f$ with occupation `n_f`, then applies the particle–hole-symmetric,
+    $\tilde{W}$-invariant Cayley rotation of strength `mix_eps` mixing $f$ with the contact
+    orbitals $c_{j_0,\sigma}$, so $m_z = 0$ identically.
+    """
+    L = C_bath.shape[0] // 2
+    n_m = 1 + 2 * L
+    C_full = np.zeros((n_m, n_m), dtype=np.float64)
+    C_full[0, 0] = n_f
+    C_full[1:, 1:] = C_bath
+    G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
+    K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
+    i_dn = 1 + j0
+    i_up = 1 + L + j0
+    for off in (0, n_m):
+        K[off, off + i_up] = mix_eps
+        K[off + i_up, off] = -mix_eps
+        K[off, off + i_dn] = -gamma * mix_eps
+        K[off + i_dn, off] = gamma * mix_eps
+    K[0, n_m + i_dn] = gamma * mix_eps
+    K[n_m + i_dn, 0] = -gamma * mix_eps
+    K[n_m, i_dn] = gamma * mix_eps
+    K[i_dn, n_m] = -gamma * mix_eps
+    K[0, n_m + i_up] = mix_eps
+    K[n_m + i_up, 0] = -mix_eps
+    K[n_m, i_up] = mix_eps
+    K[i_up, n_m] = -mix_eps
+    U_rot = fermions.cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
+    return U_rot @ jnp.asarray(G_f, dtype=jnp.float64) @ U_rot.T
+
+
 def two_lead_fermi_sea_seed(
     L_lead: int,
     *,
@@ -77,14 +139,8 @@ def two_lead_singlet_seed(
     C_R = UR[:, :n_lo] @ UR[:, :n_lo].T
     z = np.zeros((L_lead, L_lead), dtype=np.float64)
     C_pair = np.block([[C_L, z], [z, C_R]])
-    P_p = np.outer(v_plus, v_plus)
-    N = 2 * L_lead
     c_th, s_th = math.cos(theta), math.sin(theta)
-    C_full = np.zeros((2 * N, 2 * N), dtype=np.float64)
-    C_full[:N, :N] = C_pair + (c_th * c_th) * P_p
-    C_full[N:, N:] = C_pair + (s_th * s_th) * P_p
-    C_full[:N, N:] = -(c_th * s_th) * P_p
-    C_full[N:, :N] = -(c_th * s_th) * P_p
+    C_full = _paired_sea_spinor_density(C_pair, v_plus, c_th * c_th, s_th * s_th, c_th * s_th)
     return FermionGaussian.from_density(jnp.asarray(C_full)), 1.0
 
 
@@ -110,18 +166,11 @@ def kondo_singlet_seed(
     N_s = h_np.shape[0]
     _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
     n_pair = N_s // 2
-    C_dn = U[:, :n_pair] @ U[:, :n_pair].T
-    C_up = C_dn.copy()
-    v_f = U[:, n_pair]
+    C_pair = U[:, :n_pair] @ U[:, :n_pair].T
     c_th, s_th = math.cos(theta), math.sin(theta)
-    # Single-particle spinor state: c_th |dn> - s_th |up> on spatial orbital v_f
-    # Density matrix C_{a,b} = <c†_a c_b> in (dn, up) order:
-    P_f = np.outer(v_f, v_f)
-    C_full = np.zeros((2 * N_s, 2 * N_s), dtype=np.float64)
-    C_full[:N_s, :N_s] = C_dn + (c_th * c_th) * P_f
-    C_full[N_s:, N_s:] = C_up + (s_th * s_th) * P_f
-    C_full[:N_s, N_s:] = -(c_th * s_th) * P_f
-    C_full[N_s:, :N_s] = -(c_th * s_th) * P_f
+    C_full = _paired_sea_spinor_density(
+        C_pair, U[:, n_pair], c_th * c_th, s_th * s_th, c_th * s_th
+    )
     sigma_x = 1.0 if (n_pair % 2 == 0) else -1.0
     return FermionGaussian.from_density(jnp.asarray(C_full)), sigma_x
 
@@ -355,40 +404,15 @@ def anderson_seed(
         _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
         n_pair = L // 2
         C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-        C_full = np.zeros((n_m, n_m), dtype=np.float64)
         if f_occ < 0.5:
-            v_f = U[:, n_pair]
-            P_f = np.outer(v_f, v_f)
-            C_full[1 : 1 + L, 1 : 1 + L] = C_pair + 0.5 * P_f
-            C_full[1 + L :, 1 + L :] = C_pair + 0.5 * P_f
-            C_full[1 : 1 + L, 1 + L :] = -0.5 * P_f
-            C_full[1 + L :, 1 : 1 + L] = -0.5 * P_f
+            C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], 0.5, 0.5, 0.5)
         else:
-            C_full[0, 0] = 1.0
-            C_full[1 : 1 + L, 1 : 1 + L] = C_pair
-            C_full[1 + L :, 1 + L :] = C_pair
-        # Small PH-symmetric and W-invariant Bogoliubov rotation mixing f with contact c_{j0, sigma}:
-        G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
-        K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
-        j0 = contacts[0]
-        i_dn = 1 + j0
-        i_up = 1 + L + j0
-        for off in (0, n_m):
-            K[off, off + i_up] = mix_eps
-            K[off + i_up, off] = -mix_eps
-            K[off, off + i_dn] = -gamma * mix_eps
-            K[off + i_dn, off] = gamma * mix_eps
-        K[0, n_m + i_dn] = gamma * mix_eps
-        K[n_m + i_dn, 0] = -gamma * mix_eps
-        K[n_m, i_dn] = gamma * mix_eps
-        K[i_dn, n_m] = -gamma * mix_eps
-        K[0, n_m + i_up] = mix_eps
-        K[n_m + i_up, 0] = -mix_eps
-        K[n_m, i_up] = mix_eps
-        K[i_up, n_m] = -mix_eps
-        U_rot = fermions.cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
-        G_f_j = jnp.asarray(G_f, dtype=jnp.float64)
-        return FermionGaussian(U_rot @ G_f_j @ U_rot.T)
+            C_bath = np.zeros((2 * L, 2 * L), dtype=np.float64)
+            C_bath[:L, :L] = C_pair
+            C_bath[L:, L:] = C_pair
+        return FermionGaussian(
+            _tilted_anderson_slater(C_bath, float(f_occ >= 0.5), contacts[0], gamma, mix_eps)
+        )
 
     H_sp = np.zeros((n_m, n_m), dtype=np.float64)
     H_sp[0, 0] = -0.5 if f_occ >= 0.5 else 0.5
@@ -408,5 +432,3 @@ def anderson_seed(
         H_sp[1 + L + j_l, 1 + L + j_r] = H_sp[1 + L + j_r, 1 + L + j_l] = -split_leads_eps
     h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
     return FermionGaussian.ground_state_bdg(jnp.asarray(h_f))
-
-

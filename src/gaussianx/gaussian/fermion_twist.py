@@ -179,14 +179,6 @@ def mode_majorana_rows(
     return rows
 
 
-def nambu_rows_to_majorana(rows_nambu: Array) -> Array:
-    r"""Convert Nambu rows $L = r^{\mathsf{T}} C$ with $C = (c, c^\dagger)^{\mathsf{T}}$ to Majorana rows $L = \ell^{\mathsf{T}} A$."""
-    c_part, cd_part = jnp.split(jnp.asarray(rows_nambu), 2, axis=-1)
-    a1 = 0.5 * (c_part + cd_part)
-    a2 = 0.5j * (c_part - cd_part)
-    return jnp.concatenate([a1, a2], axis=-1)
-
-
 def _to_majorana(Gamma: Array, *, is_majorana: bool) -> Array:
     if is_majorana:
         return Gamma

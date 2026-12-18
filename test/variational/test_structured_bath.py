@@ -5,6 +5,7 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx import quadrature
 from gaussianx.models import structured_bath as sb
@@ -122,6 +123,7 @@ def test_bound_states_normalization_and_fractional_decay():
         )
 
 
+@pytest.mark.slow
 def test_resolvent_contour_sum_rules_1d_and_2d():
     """Bromwich contour decompositions satisfy sum_rule_total == 1 at t = 0 across 1D and 2D regimes."""
     with jax.enable_x64():

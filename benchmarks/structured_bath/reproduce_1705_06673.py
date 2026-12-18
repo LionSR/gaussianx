@@ -18,16 +18,13 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import json
 import math
 from pathlib import Path
 import resource
-import subprocess
 import sys
-import tempfile
 import time
-from typing import Any, Literal
+from typing import Literal
 
 import jax
 jax.config.update("jax_enable_x64", True)
@@ -44,7 +41,15 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from gaussianx import plotting  # noqa: E402
-from gaussianx.experiment import Choice, Config, Resources, Run, cache_or_run, run_cli  # noqa: E402
+from gaussianx.experiment import (  # noqa: E402
+    Choice,
+    Config,
+    Resources,
+    Run,
+    cache_or_run,
+    run_cli,
+    write_rows,
+)
 from gaussianx.models import structured_bath as sb  # noqa: E402
 
 
@@ -748,31 +753,12 @@ def _compute_stage5(cfg: MultiQE2DTask):
 
 
 # ---------------------------------------------------------------------------
-# Plotting helpers & PDF -> WebP conversion
+# Plotting helpers
 # ---------------------------------------------------------------------------
 
 
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
-    from PIL import Image
-
-    webp_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        prefix = Path(tmp) / pdf_path.stem
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(prefix)],
-            check=True,
-        )
-        with Image.open(prefix.with_suffix(".png")) as im:
-            im.save(webp_path, format="WEBP", quality=92, method=4)
-
-
 def _save_fig_pair(fig, pdf_name: str, webp_name: str, dpi: int) -> None:
-    import matplotlib.pyplot as plt
-
-    pdf_path = BENCH_DIR / pdf_name
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    _pdf_to_webp(pdf_path, ASSETS_DIR / webp_name, dpi=dpi)
+    plotting.savefig(fig, BENCH_DIR / pdf_name, webp=ASSETS_DIR / webp_name, dpi=dpi, close=True)
 
 
 def _draw_1d_contour_diagram(ax) -> None:
@@ -1659,14 +1645,6 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(header)
-        writer.writerows(rows)
-
-
 def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timings: dict[str, float]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     # 1. Single-QE Van Hove decay table (PRL Fig. 2 & PRA Fig. 8)
@@ -1674,7 +1652,7 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
         [f"{t:.6g}", *(f"{pop:.8e}" for pop in pops)]
         for t, pops in zip(s3["t_log"][::5], s3["pops_vh_log"][:, ::5].T, strict=True)
     ]
-    _write_csv(DATA_DIR / "van_hove_decay_2d.csv", ["tJ", "pop_g0.1", "pop_g0.2", "pop_g0.3"], rows_vh)
+    write_rows(DATA_DIR / "van_hove_decay_2d.csv", rows_vh, ["tJ", "pop_g0.1", "pop_g0.2", "pop_g0.3"])
 
     # 2. 2-QE subradiant asymptotic comparison (PRA Fig. 12)
     rows_12 = []
@@ -1685,10 +1663,10 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
                 f"{s4['gam_sb_12'][ig, jn] / s4['gam_e_12'][ig]:.8f}",
                 f"{s4['gam_asymp_12'][ig, jn] / s4['gam_e_12'][ig]:.8f}",
             ])
-    _write_csv(
+    write_rows(
         DATA_DIR / "two_qe_subradiant_scaling.csv",
-        ["g_over_J", "two_n", "gamma_sb_exact_over_Ge", "gamma_sb_asymp_over_Ge"],
         rows_12,
+        ["g_over_J", "two_n", "gamma_sb_exact_over_Ge", "gamma_sb_asymp_over_Ge"],
     )
 
     # 3. 4-QE steady-state subradiance (PRA Fig. 13c)
@@ -1696,7 +1674,7 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
         [int(nv), f"{s5['lattice_13'][i]:.8f}", f"{s5['pops_13'][i, -1]:.8f}", f"{s5['r4_exact_13'][i]:.8f}"]
         for i, nv in enumerate(s5["ns_13"])
     ]
-    _write_csv(DATA_DIR / "four_qe_subradiance.csv", ["n", "lattice_t1000", "resolvent_t1000", "eq62_R4_sq"], rows_13)
+    write_rows(DATA_DIR / "four_qe_subradiance.csv", rows_13, ["n", "lattice_t1000", "resolvent_t1000", "eq62_R4_sq"])
 
     # 4. Many-QE superradiance scaling (PRA Fig. 14b)
     rows_14 = [
@@ -1708,10 +1686,10 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
         ]
         for i, ne in enumerate(s5["nes_14"])
     ]
-    _write_csv(
+    write_rows(
         DATA_DIR / "many_qe_superradiance.csv",
-        ["N_e", "gamma_ratio_g0.05", "gamma_ratio_g0.075", "gamma_ratio_g0.10"],
         rows_14,
+        ["N_e", "gamma_ratio_g0.05", "gamma_ratio_g0.075", "gamma_ratio_g0.10"],
     )
 
     summary = {
