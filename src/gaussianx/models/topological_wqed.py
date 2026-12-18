@@ -32,7 +32,7 @@ topological waveguide QED*, Science Advances **5**, eaaw0297 (2019):
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 import math
 
@@ -45,47 +45,13 @@ import numpy as np
 from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
 from ..operator import OperatorSum, SpinHamiltonian, local_spin_word
 from ..quadrature import QuadratureGrid
-from ..solvers import bracketed, expand_bracket, newton
+from ..solvers import bracketed, newton
 from ..vqs import FermionGaussian
 
 
 # ---------------------------------------------------------------------------
 # Parameters & result containers
 # ---------------------------------------------------------------------------
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True)
-class SSHBathParams:
-    r"""Parameters for quantum emitters coupled to a photonic SSH waveguide bath.
-
-    Attributes
-    ----------
-    J : Array or float
-        Base nearest-neighbor hopping amplitude $J > 0$ ($\hbar = 1$).
-    delta : Array or float
-        Dimerization parameter $\delta \in (-1, 1)$ controlling intracell
-        $J(1 + \delta)$ and intercell $J(1 - \delta)$ hoppings. With this unit-cell
-        convention, $\delta > 0$ is topologically trivial ($\mathcal{Z} = 0$) and
-        $\delta < 0$ is topologically non-trivial ($\mathcal{Z} = \pi$).
-    Delta : Array or float
-        Emitter detuning $\Delta = \omega_e - \omega_a$ relative to the bare cavity
-        frequency $\omega_a$.
-    g : Array or float
-        Local emitter–cavity coupling strength $g$.
-    n_cells : int
-        Number of SSH unit cells $N$ (total bath cavities $2N$) for finite-chain
-        Hamiltonians (static PyTree metadata).
-    omega_a : Array or float
-        Reference bare cavity frequency $\omega_a$ (default `0.0`).
-    """
-
-    J: Array | float = 1.0
-    delta: Array | float = 0.2
-    Delta: Array | float = 0.0
-    g: Array | float = 0.4
-    n_cells: int = field(default=40, metadata={"static": True})
-    omega_a: Array | float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +92,7 @@ class SpinChainPhaseDiagram:
     xi_grid: np.ndarray
     mu_grid: np.ndarray
     sector_energies: np.ndarray  # (n_xi, n_sectors) for n_up = n_cells..2*n_cells
+    sector_residuals: np.ndarray  # eigen-residual |H psi - E psi| of each sector solve
     n_up_values: np.ndarray
     magnetization: np.ndarray  # (n_mu, n_xi) average <sum sigma_z> / N_e
 
@@ -439,27 +406,19 @@ def markov_dipolar_midgap(
     delta: Array | float = 0.2,
     g: Array | float = 0.4,
 ) -> Array:
-    r"""Closed-form chiral mid-gap dipolar coupling $J_{12}^{AB}(\Delta = 0)$ (Eq. 11 of `1811.04390`)."""
-    x_arr = jnp.asarray(x12, dtype=jnp.int32)
-    d_arr = jnp.asarray(delta, dtype=jnp.float64)
-    J_f = jnp.asarray(J, dtype=jnp.float64)
-    g2 = jnp.asarray(g, dtype=jnp.float64) ** 2
-    ad = jnp.abs(d_arr)
-    # Exact Eq. (11): nonzero when delta * x12 > 0 or (x12 == 0 and delta > 0)
-    active = ((d_arr * x_arr) > 0.0) | ((x_arr == 0) & (d_arr > 0.0))
-    # For delta > 0, x >= 0: +(g^2 / (J(1+d))) * (-1)^x * ((1-d)/(1+d))^x
-    # For delta < 0, x <= -1: -(g^2 / (J(1+d))) * (-1)^x * ((1-d)/(1+d))^x
-    #   = (g^2 / (J(1+|d|))) * (-1)^{x+1} * ((1-|d|)/(1+|d|))^{|x|-1}
-    # Verify both cases cleanly via exponent power >= 0:
-    ratio = (1.0 - ad) / (1.0 + ad)
-    power = jnp.where(d_arr >= 0.0, jnp.maximum(x_arr, 0), jnp.maximum(-x_arr - 1, 0))
-    alt = jnp.where((jnp.abs(x_arr) % 2) == 0, 1.0, -1.0)
-    # Check x=-1, d<0: Eq (11) gives -1 * (g^2 (-1)^{-1} / (J(1-|d|))) * ((1+|d|)/(1-|d|))^{-1}
-    #   = +g^2 / (J(1+|d|)) = (+1) * (g^2 / (J(1+|d|))) * ratio^0!
-    # Check x=-2, d<0: -g^2 / (J(1+|d|)) * ratio^1!
-    pref = jnp.where(d_arr >= 0.0, alt, -alt)
-    val = pref * (g2 / (J_f * (1.0 + ad))) * (ratio ** power)
-    return jnp.where(active, val, 0.0)
+    r"""Closed-form directional mid-gap coupling $J_{12}^{AB}(\Delta = 0)$ (Eq. 11 of `1811.04390`).
+
+    With $r = (1 - |\delta|) / (1 + |\delta|)$ the coupling is
+    $\frac{g^2}{J(1 + |\delta|)} (-r)^{x_{12}}$ for $\delta > 0$, $x_{12} \ge 0$,
+    $\frac{g^2}{J(1 + |\delta|)} (-r)^{-x_{12} - 1}$ for $\delta < 0$, $x_{12} \le -1$,
+    and zero otherwise.
+    """
+    x = jnp.asarray(x12, dtype=jnp.int32)
+    d = jnp.asarray(delta, dtype=jnp.float64)
+    ad = jnp.abs(d)
+    hops = jnp.where(d > 0.0, x, -x - 1)
+    amplitude = jnp.asarray(g, dtype=jnp.float64) ** 2 / (jnp.asarray(J, dtype=jnp.float64) * (1.0 + ad))
+    return jnp.where(hops >= 0, amplitude * (-(1.0 - ad) / (1.0 + ad)) ** jnp.maximum(hops, 0), 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -467,99 +426,51 @@ def markov_dipolar_midgap(
 # ---------------------------------------------------------------------------
 
 
-def _solve_real_pole_in_gap(
-    residual_fn,
-    lower: float | None,
-    upper: float | None,
-    *,
-    xtol: float = 1e-13,
-    edge_eps: float = 1e-12,
-) -> float | None:
-    """Solve `residual_fn(E) = 0` inside an open gap `(lower, upper)` using `gaussianx.solvers`."""
-    if lower is not None and upper is not None:
-        lo = lower + edge_eps
-        hi = upper - edge_eps
-        f_lo = float(residual_fn(lo))
-        f_hi = float(residual_fn(hi))
-        if not (math.isfinite(f_lo) and math.isfinite(f_hi)):
-            return None
-        if f_lo == 0.0:
-            return lo
-        if f_hi == 0.0:
-            return hi
-        if f_lo * f_hi > 0.0:
-            return None
-        root_val, _, _ = bracketed(residual_fn, lo, hi, xtol=xtol, max_steps=200)
-        return float(root_val) if jnp.isfinite(root_val) else None
+def _gap_roots(self_energy, Delta, J, delta, g, *, xtol: float, edge_eps: float) -> Array:
+    r"""Roots of $E - \Delta - \mathrm{Re}\,\Sigma(E)$ in the lower, middle, and upper gaps.
 
-    if upper is not None:
-        # Lower outer gap (-inf, upper)
-        hi = upper - edge_eps
-        f_hi = float(residual_fn(hi))
-        if not math.isfinite(f_hi):
-            return None
-        lo, hi_b, found = expand_bracket(
-            residual_fn, hi - 1.0, hi, factor=2.0, max_expansions=60, direction="left"
-        )
-        if not bool(found):
-            return None
-        root_val, _, _ = bracketed(residual_fn, float(lo), float(hi_b), xtol=xtol, max_steps=200)
-        return float(root_val) if jnp.isfinite(root_val) else None
+    Returns a `(3,)` array with `NaN` in every gap without a sign change. The
+    residual is increasing on each gap, so a gap holds at most one root, and
+    $|E| \le \max(|\Delta|, 2J) + 2|g|$ bounds the outer roots. Compatible with
+    `jax.jit` and `jax.vmap`.
+    """
+    Delta = jnp.asarray(Delta, dtype=jnp.float64)
+    e_out = 2.0 * jnp.abs(jnp.asarray(J, dtype=jnp.float64))
+    e_in = jnp.abs(jnp.asarray(delta, dtype=jnp.float64)) * e_out
+    reach = jnp.maximum(jnp.abs(Delta), e_out) + 2.0 * jnp.abs(jnp.asarray(g, dtype=jnp.float64)) + 1.0
 
-    assert lower is not None
-    # Upper outer gap (lower, +inf)
-    lo = lower + edge_eps
-    f_lo = float(residual_fn(lo))
-    if not math.isfinite(f_lo):
-        return None
-    lo_b, hi, found = expand_bracket(
-        residual_fn, lo, lo + 1.0, factor=2.0, max_expansions=60, direction="right"
-    )
-    if not bool(found):
-        return None
-    root_val, _, _ = bracketed(residual_fn, float(lo_b), float(hi), xtol=xtol, max_steps=200)
-    return float(root_val) if jnp.isfinite(root_val) else None
+    def residual(E):
+        return E - Delta - jnp.real(self_energy(E))
+
+    brackets = ((-reach, -e_out - edge_eps), (-e_in + edge_eps, e_in - edge_eps), (e_out + edge_eps, reach))
+    return jnp.stack([bracketed(residual, lo, hi, xtol=xtol, max_steps=200)[0] for lo, hi in brackets])
 
 
 def solve_single_qe_bound_states(
-    Delta: float,
-    J: float = 1.0,
-    delta: float = 0.2,
-    g: float = 0.4,
+    Delta: Array | float,
+    J: Array | float = 1.0,
+    delta: Array | float = 0.2,
+    g: Array | float = 0.4,
     *,
     xtol: float = 1e-13,
-) -> tuple[np.ndarray, np.ndarray]:
-    r"""Find all three exact real bound-state energies and residues of a single QE.
+) -> tuple[Array, Array]:
+    r"""Find the three real bound-state energies and residues of a single QE.
 
     Solves $E_{\mathrm{BS}} - \Delta - \Sigma_e^{\mathrm{I}}(E_{\mathrm{BS}}) = 0$
-    in each of the three band gaps $(-\infty, -2J)$, $(-2|\delta|J, 2|\delta|J)$, and
-    $(2J, +\infty)$ via `gaussianx.solvers.bracketed` and `expand_bracket`.
+    in the gaps $(-\infty, -2J)$, $(-2|\delta|J, 2|\delta|J)$, and $(2J, +\infty)$
+    with `gaussianx.solvers.bracketed`. The self-energy diverges at all four band
+    edges, so each gap always holds one root.
 
     Returns
     -------
-    tuple[np.ndarray, np.ndarray]
-        `(energies, residues)` of shape `(3,)` ordered `(lower, middle, upper)`.
+    tuple[Array, Array]
+        `(energies, residues)` of shape `(3,)` ordered `(lower, middle, upper)`,
+        with $R = [1 - \Sigma_e'(E_{\mathrm{BS}})]^{-1}$.
     """
-    e_lo_out, e_lo_in, e_hi_in, e_hi_out = ssh_band_edges(J=J, delta=delta)
-
-    def res(E):
-        return jnp.real(E - Delta - self_energy_single(E, J=J, delta=delta, g=g, sheet=1))
-
-    e_lower = _solve_real_pole_in_gap(res, None, e_lo_out, xtol=xtol)
-    if abs(Delta) == 0.0:
-        e_mid = 0.0
-    else:
-        e_mid = _solve_real_pole_in_gap(res, e_lo_in, e_hi_in, xtol=xtol)
-    e_upper = _solve_real_pole_in_gap(res, e_hi_out, None, xtol=xtol)
-    assert e_lower is not None and e_mid is not None and e_upper is not None
-    energies = np.array([e_lower, e_mid, e_upper], dtype=np.float64)
-    residues = np.array(
-        [
-            float(np.real(1.0 / (1.0 - self_energy_single_deriv(e, J=J, delta=delta, g=g, sheet=1))))
-            for e in energies
-        ],
-        dtype=np.float64,
+    energies = _gap_roots(
+        lambda E: self_energy_single(E, J=J, delta=delta, g=g), Delta, J, delta, g, xtol=xtol, edge_eps=1e-12
     )
+    residues = jnp.real(1.0 / (1.0 - self_energy_single_deriv(energies, J=J, delta=delta, g=g)))
     return energies, residues
 
 
@@ -630,13 +541,16 @@ def single_qe_contour_decomposition(
     - Four vertical branch-cut detour integrals at $x_j \in \{-2J, -2|\delta|J, +2|\delta|J, +2J\}$,
       evaluated with `gaussianx.quadrature.QuadratureGrid.gauss_legendre` under the
       square-root-desingularizing substitution $y = [L u / (1 - u)]^2$.
+
+    The $t = 0$ sum rule $C_e(0) = 1$ measures the quadrature error; raise `n_quad`
+    when a second-sheet pole lies within about $0.02J$ of a detour.
     """
     J_f = abs(float(J))
     ad = abs(float(delta))
     g_f = float(g)
 
     # 1. Exact real bound states on Sheet I
-    bs_poles, bs_residues = solve_single_qe_bound_states(Delta, J=J_f, delta=delta, g=g_f)
+    bs_poles, bs_residues = map(np.asarray, solve_single_qe_bound_states(Delta, J=J_f, delta=delta, g=g_f))
 
     # 2. All complex roots of (z - Delta)^2 (z^4 - 4 J^2(1+d^2) z^2 + 16 J^4 d^2) - g^4 z^2 = 0
     p1 = np.poly1d([1.0, -2.0 * Delta, Delta**2])
@@ -727,19 +641,20 @@ def asymptotic_band_edge_decay(
     g: float = 0.2,
     J: float = 1.0,
 ) -> Array:
-    r"""Leading-order sub-exponential branch-cut envelope $|K_0(t)|^2$ at a band edge $\Delta = x_0$.
+    r"""Leading long-time branch-cut envelope $|K_0(t)|^2$ for an emitter at a band edge $\Delta = x_0$.
 
-    Returns the corrected SM Eq. (S5) result (with $g^2$ outside the square root, fixing the
-    published $\sqrt{\pi g^2}$ typo):
+    Expanding the detour integrand of SM Sec. S2 around the edge gives
 
     $$
-    |K_0(t)|^2 = \frac{J^2 |2 J^2(1 + \delta^2) - x_0^2|}{\pi |x_0|\, g^4}\, t^{-3}.
+    |K_0(t)|^2 = \frac{|2 J^2(1 + \delta^2) - x_0^2|}{\pi |x_0|\, g^4}\, t^{-3}.
     $$
+
+    The printed prefactor $1/\sqrt{\pi g^2}$ of the SM follows from the preceding
+    line of the same equation only as $1/(\sqrt{\pi}\, g^2)$, which is used here.
     """
     t_arr = jnp.asarray(t, dtype=jnp.float64)
-    num = (float(J) ** 2) * abs(2.0 * (float(J) ** 2) * (1.0 + float(delta) ** 2) - float(x0) ** 2)
-    den = math.pi * abs(float(x0)) * (float(g) ** 4)
-    return (num / den) * (t_arr ** -3)
+    num = abs(2.0 * float(J) ** 2 * (1.0 + float(delta) ** 2) - float(x0) ** 2)
+    return num / (math.pi * abs(float(x0)) * float(g) ** 4) * t_arr**-3
 
 
 def two_qe_critical_detunings(
@@ -760,48 +675,52 @@ def two_qe_critical_detunings(
 
 
 def solve_two_qe_bound_states(
-    Delta: float,
-    x12: int,
-    J: float = 1.0,
-    delta: float = 0.5,
-    g: float = 0.8,
+    Delta: Array | float,
+    x12: Array | int,
+    J: Array | float = 1.0,
+    delta: Array | float = 0.5,
+    g: Array | float = 0.8,
     *,
     config: str = "AB",
     sector: str = "+",
     xtol: float = 1e-13,
-) -> tuple[float | None, float | None, float | None]:
-    r"""Solve symmetric (`+`) or antisymmetric (`-`) two-QE bound-state energies in all three gaps.
+) -> Array:
+    r"""Symmetric (`+`) or antisymmetric (`-`) two-QE bound-state energies in the three gaps.
 
-    Returns `(E_lower, E_middle, E_upper)`, with `None` in any gap where the bound-state
-    pole ceases to exist beyond the critical detuning $\Delta_c^{\mathrm{out}}$ or $\Delta_c^{\mathrm{mid}}$.
+    Returns a `(3,)` array `(E_lower, E_middle, E_upper)` with `NaN` in a gap whose
+    bound state has merged into a band, which happens beyond the critical
+    detunings $\Delta_c^{\mathrm{out}}$ and $\Delta_c^{\mathrm{mid}}$ where the
+    divergences of $\Sigma_e$ and $\Sigma_{12}$ cancel at a band edge.
     """
-    e_lo_out, e_lo_in, e_hi_in, e_hi_out = ssh_band_edges(J=J, delta=delta)
-
-    def res(E):
-        return jnp.real(
-            E - Delta - self_energy_two_qe(E, x12, J=J, delta=delta, g=g, config=config, sector=sector, sheet=1)
-        )
-
-    e_lo = _solve_real_pole_in_gap(res, None, e_lo_out, xtol=xtol, edge_eps=1e-10)
-    e_mid = _solve_real_pole_in_gap(res, e_lo_in, e_hi_in, xtol=xtol, edge_eps=1e-10)
-    e_hi = _solve_real_pole_in_gap(res, e_hi_out, None, xtol=xtol, edge_eps=1e-10)
-    return e_lo, e_mid, e_hi
+    return _gap_roots(
+        lambda E: self_energy_two_qe(E, x12, J=J, delta=delta, g=g, config=config, sector=sector),
+        Delta,
+        J,
+        delta,
+        g,
+        xtol=xtol,
+        edge_eps=1e-10,
+    )
 
 
 def exact_dipolar_coupling_midgap(
-    x12: int,
-    J: float = 1.0,
-    delta: float = 0.2,
-    g: float = 0.4,
+    x12: Array | int,
+    J: Array | float = 1.0,
+    delta: Array | float = 0.2,
+    g: Array | float = 0.4,
     *,
     xtol: float = 1e-13,
-) -> float:
-    r"""Exact non-Markovian mid-gap dipolar coupling $|J_{12}^{AB}| = \frac{1}{2}|E_{\mathrm{BS},+} - E_{\mathrm{BS},-}|$ at $\Delta = 0$."""
-    _, ep, _ = solve_two_qe_bound_states(0.0, x12, J=J, delta=delta, g=g, config="AB", sector="+", xtol=xtol)
-    _, em, _ = solve_two_qe_bound_states(0.0, x12, J=J, delta=delta, g=g, config="AB", sector="-", xtol=xtol)
-    if ep is None or em is None:
-        return 0.0
-    return 0.5 * abs(ep - em)
+) -> Array:
+    r"""Non-Markovian mid-gap coupling $|J_{12}^{AB}| = \frac{1}{2}|E_{\mathrm{BS},+} - E_{\mathrm{BS},-}|$ at $\Delta = 0$.
+
+    Half the splitting of the symmetric and antisymmetric middle bound states.
+    It is `NaN` when either state does not exist, which for $\delta\,x_{12} > 0$
+    happens once the gap $4|\delta|J$ is small compared with $g^2/J$.
+    """
+    e_sym, e_anti = [
+        solve_two_qe_bound_states(0.0, x12, J=J, delta=delta, g=g, sector=sector, xtol=xtol)[1] for sector in "+-"
+    ]
+    return 0.5 * jnp.abs(e_sym - e_anti)
 
 
 # ---------------------------------------------------------------------------
@@ -815,35 +734,31 @@ def build_ssh_bath_hamiltonian(
     delta: float = 0.2,
     *,
     periodic: bool = False,
-    eps_a: np.ndarray | None = None,
-    eps_b: np.ndarray | None = None,
-    eps_1: np.ndarray | None = None,
-    eps_2: np.ndarray | None = None,
+    eps_a: np.ndarray | float = 0.0,
+    eps_b: np.ndarray | float = 0.0,
+    eps_1: np.ndarray | float = 0.0,
+    eps_2: np.ndarray | float = 0.0,
 ) -> Array:
-    r"""Build the $2N \times 2N$ single-excitation SSH bath Hamiltonian in $(A_0, B_0, \dots, A_{N-1}, B_{N-1})$ order."""
-    N = int(n_cells)
-    H = np.zeros((2 * N, 2 * N), dtype=np.float64)
-    t1 = -float(J) * (1.0 + float(delta))
-    t2 = -float(J) * (1.0 - float(delta))
-    idx_a = 2 * np.arange(N)
-    idx_b = idx_a + 1
-    if eps_a is not None:
-        H[idx_a, idx_a] += np.asarray(eps_a, dtype=np.float64)
-    if eps_b is not None:
-        H[idx_b, idx_b] += np.asarray(eps_b, dtype=np.float64)
-    c1 = t1 + (np.asarray(eps_1, dtype=np.float64) if eps_1 is not None else 0.0)
-    H[idx_a, idx_b] = c1
-    H[idx_b, idx_a] = c1
+    r"""Build the $2N \times 2N$ single-excitation SSH bath Hamiltonian in $(A_0, B_0, \dots, A_{N-1}, B_{N-1})$ order.
 
-    n_inter = N if periodic else (N - 1)
-    if n_inter > 0:
-        src = np.arange(n_inter)
-        dst = (src + 1) % N
-        c2_full = t2 + (np.asarray(eps_2, dtype=np.float64) if eps_2 is not None else 0.0)
-        c2 = c2_full[:n_inter] if np.ndim(c2_full) > 0 else c2_full
-        H[2 * src + 1, 2 * dst] = c2
-        H[2 * dst, 2 * src + 1] = c2
-    return jnp.asarray(H, dtype=jnp.float64)
+    The disorder terms are $\epsilon_{a,j} a_j^\dagger a_j + \epsilon_{b,j} b_j^\dagger b_j$ (diagonal) and
+    $\epsilon_{1,j} b_j^\dagger a_j + \epsilon_{2,j} a_{j+1}^\dagger b_j + \mathrm{H.c.}$ (off-diagonal).
+    Each is a scalar or an array of shape `(..., N)`; leading axes are broadcast
+    into a batch of Hamiltonians of shape `(..., 2N, 2N)`.
+    """
+    N = int(n_cells)
+    eps = np.broadcast_arrays(*(np.atleast_1d(np.asarray(e, dtype=np.float64)) for e in (eps_a, eps_b, eps_1, eps_2)))
+    eps_a, eps_b, eps_1, eps_2 = (np.broadcast_to(e, e.shape[:-1] + (N,)) for e in eps)
+    H = np.zeros(eps_a.shape[:-1] + (2 * N, 2 * N), dtype=np.float64)
+    a = 2 * np.arange(N)
+    b = a + 1
+    H[..., a, a] = eps_a
+    H[..., b, b] = eps_b
+    H[..., a, b] = H[..., b, a] = -float(J) * (1.0 + float(delta)) + eps_1
+    n_inter = N if periodic else N - 1
+    b, a_next = b[:n_inter], (a[:n_inter] + 2) % (2 * N)
+    H[..., b, a_next] = H[..., a_next, b] = -float(J) * (1.0 - float(delta)) + eps_2[..., :n_inter]
+    return jnp.asarray(H)
 
 
 def build_ssh_single_excitation_hamiltonian(
@@ -853,10 +768,10 @@ def build_ssh_single_excitation_hamiltonian(
     emitters: Sequence[tuple[int, int, float, float]],
     *,
     periodic: bool = False,
-    eps_a: np.ndarray | None = None,
-    eps_b: np.ndarray | None = None,
-    eps_1: np.ndarray | None = None,
-    eps_2: np.ndarray | None = None,
+    eps_a: np.ndarray | float = 0.0,
+    eps_b: np.ndarray | float = 0.0,
+    eps_1: np.ndarray | float = 0.0,
+    eps_2: np.ndarray | float = 0.0,
 ) -> Array:
     r"""Build the $(N_e + 2N) \times (N_e + 2N)$ single-excitation QE + SSH bath Hamiltonian.
 
@@ -871,13 +786,13 @@ def build_ssh_single_excitation_hamiltonian(
         sublattice `0` ($A$) or `1` ($B$), detuning `Delta`, and coupling `g`.
     periodic : bool, optional
         If `True`, uses periodic boundary conditions on the SSH bath; otherwise open.
-    eps_a, eps_b, eps_1, eps_2 : np.ndarray or None, optional
-        Optional diagonal (`eps_a`, `eps_b`) or off-diagonal (`eps_1`, `eps_2`) disorder.
+    eps_a, eps_b, eps_1, eps_2 : np.ndarray or float, optional
+        Bath disorder as in `build_ssh_bath_hamiltonian`, batched over leading axes.
 
     Returns
     -------
     Array
-        Hermitian matrix in basis $[e_0, \dots, e_{N_e-1}, A_0, B_0, \dots, A_{N-1}, B_{N-1}]$.
+        Hermitian matrix (or batch) in basis $[e_0, \dots, e_{N_e-1}, A_0, B_0, \dots, A_{N-1}, B_{N-1}]$.
     """
     n_e = len(emitters)
     N = int(n_cells)
@@ -886,17 +801,15 @@ def build_ssh_single_excitation_hamiltonian(
             N, J=J, delta=delta, periodic=periodic, eps_a=eps_a, eps_b=eps_b, eps_1=eps_1, eps_2=eps_2
         )
     )
-    dim = n_e + 2 * N
-    H = np.zeros((dim, dim), dtype=np.float64)
-    H[n_e:, n_e:] = H_bath
+    H = np.zeros(H_bath.shape[:-2] + (n_e + 2 * N,) * 2, dtype=np.float64)
+    H[..., n_e:, n_e:] = H_bath
     for idx, (cell, sub, Delta_m, g_m) in enumerate(emitters):
         if not (0 <= int(cell) < N) or int(sub) not in (0, 1):
             raise ValueError(f"Invalid emitter site (cell={cell}, sub={sub}) for n_cells={N}.")
-        H[idx, idx] = float(Delta_m)
         bath_idx = n_e + 2 * int(cell) + int(sub)
-        H[idx, bath_idx] = float(g_m)
-        H[bath_idx, idx] = float(g_m)
-    return jnp.asarray(H, dtype=jnp.float64)
+        H[..., idx, idx] = float(Delta_m)
+        H[..., idx, bath_idx] = H[..., bath_idx, idx] = float(g_m)
+    return jnp.asarray(H)
 
 
 def evolve_single_excitation(H: Array, psi0: Array, times: Array | Sequence[float]) -> Array:
@@ -931,38 +844,37 @@ def disorder_bound_state_inv_length(
     H: Array,
     qe_cell: int,
     *,
-    midgap: bool = False,
+    one_sided: bool = False,
     fit_radius: int = 10,
-) -> tuple[float, float]:
-    r"""Extract `(E_bs, 1/lambda_bs)` of the QE bound state (max $|C_e|^2$ eigenstate) from a disordered Hamiltonian."""
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Energy and inverse localization length of the single-QE bound state of (a batch of) disordered chains.
+
+    The bound state is the eigenstate with the largest emitter weight $|C_e|^2$ of
+    a one-emitter Hamiltonian from `build_ssh_single_excitation_hamiltonian`. With
+    $p_j = C_{j,a}^2 + C_{j,b}^2$ the unit-cell probability, $1/\lambda_{\mathrm{BS}}$
+    is minus the least-squares slope of $\frac{1}{2}\ln p_j$ against the distance
+    $|j - j_{\mathrm{QE}}| \le$ `fit_radius`, over both sides of the emitter or, for
+    `one_sided=True` (chiral mid-gap state), over the side carrying more weight.
+
+    Returns `(E_bs, 1 / lambda_bs)` with the batch shape of `H`.
+    """
     evals, evecs = np.linalg.eigh(np.asarray(H, dtype=np.float64))
-    idx = int(np.argmax(np.abs(evecs[0, :])))
-    e_bs = float(evals[idx])
-    vec = evecs[:, idx]
-    ca = vec[1::2]
-    cb = vec[2::2]
-    p_cell = ca**2 + cb**2
-    n_cells = len(p_cell)
+    idx = np.argmax(np.abs(evecs[..., 0, :]), axis=-1)[..., None]
+    e_bs = np.take_along_axis(evals, idx, axis=-1)[..., 0]
+    vec = np.take_along_axis(evecs, idx[..., None, :], axis=-1)[..., 0]
+    p_cell = vec[..., 1::2] ** 2 + vec[..., 2::2] ** 2
     c0 = int(qe_cell)
-    r_max = min(int(fit_radius), c0, n_cells - 1 - c0)
-    if midgap:
-        # Chiral mid-gap state decays on one side (check right vs left weight)
-        w_right = float(np.sum(p_cell[c0 + 1 : c0 + r_max + 1]))
-        w_left = float(np.sum(p_cell[c0 - r_max : c0]))
-        if w_right >= w_left:
-            js = np.arange(0, r_max + 1)
-            probs = p_cell[c0 + js]
-        else:
-            js = np.arange(0, r_max + 1)
-            probs = p_cell[c0 - js]
-        y = 0.5 * np.log(np.maximum(probs, 1e-300))
-        slope = float(-np.polyfit(js, y, 1)[0])
+    r_max = min(int(fit_radius), c0, p_cell.shape[-1] - 1 - c0)
+    dist = np.arange(r_max + 1)
+    right, left = p_cell[..., c0 + dist], p_cell[..., c0 - dist]
+    if one_sided:
+        heavier_right = right[..., 1:].sum(-1) >= left[..., 1:].sum(-1)
+        probs = np.where(heavier_right[..., None], right, left)
     else:
-        js = np.arange(-r_max, r_max + 1)
-        probs = p_cell[c0 + js]
-        y = 0.5 * np.log(np.maximum(probs, 1e-300))
-        slope = float(-np.polyfit(np.abs(js), y, 1)[0])
-    return e_bs, slope
+        dist, probs = np.concatenate([dist[:0:-1], dist]), np.concatenate([left[..., :0:-1], right], axis=-1)
+    log_amp = 0.5 * np.log(np.maximum(probs, 1e-300)).reshape(-1, dist.size)
+    slope = np.polyfit(dist, log_amp.T, 1)[0].reshape(e_bs.shape)
+    return e_bs, -slope
 
 
 def extended_edge_green_poles_1qe(
@@ -1030,6 +942,20 @@ def extended_edge_green_poles_2qe(
 # ---------------------------------------------------------------------------
 
 
+def _chiral_bonds(n_cells: int, delta_sign: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Sites `(a, b)` and hop count `d` of every coupled pair `A_m`, `B_n` in `(A_0, B_0, ...)` order."""
+    m, n = np.meshgrid(np.arange(int(n_cells)), np.arange(int(n_cells)), indexing="ij")
+    d = n - m if delta_sign >= 0 else m - n - 1
+    keep = d >= 0
+    return 2 * m[keep], 2 * n[keep] + 1, d[keep]
+
+
+def _chiral_bond_weights(d: np.ndarray, xi: float, J0: float) -> np.ndarray:
+    """Couplings `J0 (-1)^d exp(-d / xi)`, with only `d = 0` surviving at `xi = 0`."""
+    decay = np.exp(-d / float(xi)) if float(xi) > 0.0 else (d == 0).astype(np.float64)
+    return float(J0) * (-1.0) ** d * decay
+
+
 def chiral_spin_couplings(
     n_cells: int,
     xi: float,
@@ -1042,29 +968,13 @@ def chiral_spin_couplings(
     Sites are ordered $(A_0, B_0, A_1, B_1, \dots, A_{N-1}, B_{N-1})$ with $N_e = 2N$.
     For `delta_sign > 0`, $A_m$ couples to $B_n$ for all $n \ge m$ with
     $J_{m,A; n,B} = J_0 (-1)^{n - m} e^{-(n - m)/\xi}$.
-    For `delta_sign < 0`, $A_m$ couples to $B_n$ for all $n < m$ ($m > n$, leaving edge
+    For `delta_sign < 0`, $A_m$ couples to $B_n$ for all $n < m$ (leaving edge
     spins $A_0$ and $B_{N-1}$ uncoupled) with $J_{m,A; n,B} = J_0 (-1)^{m - n - 1} e^{-(m - n - 1)/\xi}$.
     """
-    N = int(n_cells)
-    n_e = 2 * N
-    mat = np.zeros((n_e, n_e), dtype=np.float64)
-    xi_f = float(xi)
-    j0 = float(J0)
-    if delta_sign >= 0:
-        for m in range(N):
-            for n in range(m, N):
-                d = n - m
-                val = j0 if d == 0 else (j0 * ((-1.0) ** d) * math.exp(-d / xi_f) if xi_f > 0.0 else 0.0)
-                mat[2 * m, 2 * n + 1] = val
-                mat[2 * n + 1, 2 * m] = val
-    else:
-        for m in range(1, N):
-            for n in range(0, m):
-                d = m - n - 1
-                val = j0 if d == 0 else (j0 * ((-1.0) ** d) * math.exp(-d / xi_f) if xi_f > 0.0 else 0.0)
-                mat[2 * m, 2 * n + 1] = val
-                mat[2 * n + 1, 2 * m] = val
-    return jnp.asarray(mat, dtype=jnp.float64)
+    a, b, d = _chiral_bonds(n_cells, delta_sign)
+    mat = np.zeros((2 * int(n_cells),) * 2, dtype=np.float64)
+    mat[a, b] = mat[b, a] = _chiral_bond_weights(d, xi, J0)
+    return jnp.asarray(mat)
 
 
 def build_topological_spin_hamiltonian(
@@ -1083,10 +993,7 @@ def build_topological_spin_hamiltonian(
     """
     J_mat = chiral_spin_couplings(n_cells, xi, J0=J0, delta_sign=delta_sign)
     n_e = 2 * int(n_cells)
-    # Sum_{m,n} J_{mn} (sp_a sm_b + sm_a sp_b) = (1/2) sum_{i!=j} (1/2) J_sym[i,j] (sx_i sx_j + sy_i sy_j)
-    # Wait: sum_{i!=j} J_sym[i,j] counts (2m, 2n+1) AND (2n+1, 2m), so:
-    # (1/2) sum_{i!=j} J_sym[i,j] * (1/2)(sx_i sx_j + sy_i sy_j) = (1/4) sum_{i!=j} J_sym[i,j] (sx_i sx_j + sy_i sy_j)
-    # Comparing to SpinHamiltonian -(1/2) sum_{i!=j} J_xy[i,j] (sx_i sx_j + sy_i sy_j) => J_xy = -0.5 * J_sym!
+    # (1/4) sum_{i != j} J_ij (sx_i sx_j + sy_i sy_j) = -(1/2) sum_{i != j} J_xy[i, j] (...) with J_xy = -J / 2
     J_xy = -0.5 * J_mat
     J_zz = jnp.zeros_like(J_xy)
     h = jnp.zeros((n_e, 3), dtype=jnp.float64).at[:, 2].set(0.5 * float(mu))
@@ -1183,35 +1090,34 @@ def _u1_sector_tables(n_emitters: int, n_up: int) -> tuple[np.ndarray, np.ndarra
     return masks, lookup
 
 
-def _chiral_bond_list(n_cells: int, xi: float, *, J0: float = 1.0, delta_sign: int = 1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return `(bit_a, bit_b, j_vals)` arrays for all nonzero chiral XY pairs."""
-    N = int(n_cells)
-    xi_f = float(xi)
-    j0 = float(J0)
-    ba, bb, jv = [], [], []
-    if delta_sign >= 0:
-        for m in range(N):
-            for n in range(m, N):
-                d = n - m
-                val = j0 if d == 0 else (j0 * ((-1.0) ** d) * math.exp(-d / xi_f) if xi_f > 0.0 else 0.0)
-                if abs(val) > 1e-16:
-                    ba.append(2 * m)
-                    bb.append(2 * n + 1)
-                    jv.append(val)
-    else:
-        for m in range(1, N):
-            for n in range(0, m):
-                d = m - n - 1
-                val = j0 if d == 0 else (j0 * ((-1.0) ** d) * math.exp(-d / xi_f) if xi_f > 0.0 else 0.0)
-                if abs(val) > 1e-16:
-                    ba.append(2 * m)
-                    bb.append(2 * n + 1)
-                    jv.append(val)
-    return (
-        np.asarray(ba, dtype=np.int32),
-        np.asarray(bb, dtype=np.int32),
-        np.asarray(jv, dtype=np.float64),
-    )
+@lru_cache(maxsize=64)
+def _u1_exchange_solver(n_cells: int, n_up: int, delta_sign: int, dense: bool, m: int, max_restarts: int, tol: float):
+    """Compiled `(weights, v0) -> (E0, psi0, residual)` for the chiral XY exchange in one `n_up` sector."""
+    masks_np, lookup_np = _u1_sector_tables(2 * n_cells, n_up)
+    masks, lookup = jnp.asarray(masks_np), jnp.asarray(lookup_np)
+    a, b, _ = _chiral_bonds(n_cells, delta_sign)
+    flips = jnp.asarray((1 << a) | (1 << b), dtype=masks.dtype)
+    bit_a, bit_b = jnp.asarray(a), jnp.asarray(b)
+
+    def matvec(weights: Array, psi: Array) -> Array:
+        def add_bond(idx, acc):
+            antiparallel = ((masks >> bit_a[idx]) ^ (masks >> bit_b[idx])) & 1 == 1
+            dst = lookup[jnp.where(antiparallel, masks ^ flips[idx], masks)]
+            return acc + weights[idx] * jnp.where(antiparallel, psi[dst], 0.0)
+
+        return jax.lax.fori_loop(0, flips.size, add_bond, jnp.zeros_like(psi))
+
+    def solve(weights: Array, v0: Array) -> tuple[Array, Array, Array]:
+        if dense:
+            evals, evecs = jnp.linalg.eigh(jax.vmap(lambda v: matvec(weights, v))(jnp.eye(v0.size, dtype=v0.dtype)))
+            e0, psi = evals[0], evecs[:, 0]
+        else:
+            e0, psi = lanczos_ground_state_restarted(
+                lambda v: matvec(weights, v), v0, m=m, max_restarts=max_restarts, tol=tol, reorth=False
+            )
+        return e0, psi, jnp.linalg.norm(matvec(weights, psi) - e0 * psi)
+
+    return jax.jit(solve)
 
 
 def solve_spin_chain_u1_sector(
@@ -1227,65 +1133,30 @@ def solve_spin_chain_u1_sector(
     max_restarts: int = 6,
     tol: float = 1e-10,
     seed: int = 42,
-) -> tuple[float, Array]:
+    v0: Array | None = None,
+    return_residual: bool = False,
+) -> tuple[float, Array] | tuple[float, Array, float]:
     r"""Exact ground state `(E0, psi0)` of Eq. (12) in the fixed-$N_\uparrow$ sector.
 
-    Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le \text{dense\_threshold}$
-    and to pure-JAX matrix-free restarted Lanczos (`gaussianx.geometry.krylov.lanczos_ground_state_restarted`)
-    for larger sectors (e.g., $N_e = 20, N_\uparrow = 10$ with $D = 184{,}756$).
+    Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le$ `dense_threshold`
+    and to matrix-free restarted Lanczos (`gaussianx.geometry.krylov.lanczos_ground_state_restarted`,
+    started from `v0` or a seeded random vector) for larger sectors, e.g.
+    $N_e = 20$, $N_\uparrow = 10$ with $D = 184{,}756$. With `return_residual=True`
+    the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended.
     """
-    n_e = 2 * int(n_cells)
-    masks_np, lookup_np = _u1_sector_tables(n_e, int(n_up))
-    dim = len(masks_np)
-    field_shift = -0.5 * float(mu) * float(2 * int(n_up) - n_e)
-
-    if dim == 1:
-        return field_shift, jnp.ones((1,), dtype=jnp.float64)
-
-    ba_np, bb_np, jv_np = _chiral_bond_list(n_cells, xi, J0=J0, delta_sign=delta_sign)
-    if len(jv_np) == 0:
-        return field_shift, jnp.zeros((dim,), dtype=jnp.float64).at[0].set(1.0)
-
-    if dim <= int(dense_threshold):
-        H_sec = np.zeros((dim, dim), dtype=np.float64)
-        for a, b, w in zip(ba_np, bb_np, jv_np, strict=True):
-            va = (masks_np >> a) & 1
-            vb = (masks_np >> b) & 1
-            valid = va != vb
-            src = np.where(valid)[0]
-            dst = lookup_np[masks_np[src] ^ ((1 << a) | (1 << b))]
-            H_sec[dst, src] += w
-        evals, evecs = jnp.linalg.eigh(jnp.asarray(H_sec))
-        return float(evals[0]) + field_shift, evecs[:, 0]
-
-    masks_j = jnp.asarray(masks_np)
-    lookup_j = jnp.asarray(lookup_np)
-    bit_a = jnp.asarray(ba_np)
-    bit_b = jnp.asarray(bb_np)
-    j_vals = jnp.asarray(jv_np)
-    n_bonds = len(jv_np)
-
-    def matvec(psi: Array) -> Array:
-        def body(idx, acc):
-            a = bit_a[idx]
-            b = bit_b[idx]
-            w = j_vals[idx]
-            va = (masks_j >> a) & 1
-            vb = (masks_j >> b) & 1
-            valid = va != vb
-            flipped = masks_j ^ ((1 << a) | (1 << b))
-            dst = lookup_j[jnp.where(valid, flipped, masks_j)]
-            return acc + w * jnp.where(valid, psi[dst], 0.0)
-
-        return jax.lax.fori_loop(0, n_bonds, body, jnp.zeros_like(psi))
-
-    v0 = jax.random.normal(jax.random.PRNGKey(seed), (dim,), dtype=jnp.float64)
-    e0, psi0 = jax.jit(
-        lambda v: lanczos_ground_state_restarted(
-            matvec, v, m=m, max_restarts=max_restarts, tol=tol, reorth=False
-        )
-    )(v0)
-    return float(e0) + field_shift, psi0
+    n_cells, n_up = int(n_cells), int(n_up)
+    delta_sign = 1 if delta_sign >= 0 else -1
+    n_e = 2 * n_cells
+    dim = math.comb(n_e, n_up)
+    solver = _u1_exchange_solver(
+        n_cells, n_up, delta_sign, dim <= int(dense_threshold), int(m), int(max_restarts), float(tol)
+    )
+    if v0 is None:
+        v0 = jax.random.normal(jax.random.PRNGKey(seed), (dim,), dtype=jnp.float64)
+    weights = jnp.asarray(_chiral_bond_weights(_chiral_bonds(n_cells, delta_sign)[2], xi, J0))
+    e0, psi, residual = solver(weights, v0)
+    energy = float(e0) - 0.5 * float(mu) * (2 * n_up - n_e)
+    return (energy, psi, float(residual)) if return_residual else (energy, psi)
 
 
 def spin_chain_correlations_u1(
@@ -1350,89 +1221,36 @@ def spin_chain_phase_diagram(
 ) -> SpinChainPhaseDiagram:
     r"""Compute the exact $(\xi, \mu)$ ground-state magnetization phase diagram for Eq. (12).
 
-    Exploits exact $U(1)$ conservation $[H_0, \sum_i \sigma_i^z] = 0$: solves $E_0(N_\uparrow; \xi)$
-    once per $(\xi, N_\uparrow)$ for $N_\uparrow \in \{N, N+1, \dots, 2N\}$ and evaluates
-    the entire $\mu \ge 0$ axis instantaneously via $\arg\min_{N_\uparrow} [E_0(N_\uparrow; \xi) - \mu(N_\uparrow - N)]$.
+    Uses $[H, \sum_i \sigma_i^z] = 0$: solves $E_0(N_\uparrow; \xi)$ once per
+    $(\xi, N_\uparrow)$ for $N_\uparrow \in \{N, \dots, 2N\}$, warm-starting each
+    $\xi$ from the previous eigenvector, and obtains the whole $\mu \ge 0$ axis from
+    $\arg\min_{N_\uparrow} [E_0(N_\uparrow; \xi) - \mu(N_\uparrow - N)]$.
     """
     N = int(n_cells)
-    n_e = 2 * N
     xis = np.asarray(xi_grid, dtype=np.float64)
     mus = np.asarray(mu_grid, dtype=np.float64)
-    n_ups = np.arange(N, n_e + 1, dtype=np.int64)
+    n_ups = np.arange(N, 2 * N + 1)
     sec_e = np.zeros((len(xis), len(n_ups)), dtype=np.float64)
-
-    # Compile one solver per sector so all xi values share compiled kernels!
+    residuals = np.zeros_like(sec_e)
     for j_k, k in enumerate(n_ups):
-        k_int = int(k)
-        masks_np, lookup_np = _u1_sector_tables(n_e, k_int)
-        dim = len(masks_np)
-        if dim == 1:
-            sec_e[:, j_k] = 0.0
-            continue
-        if dim <= 512:
-            for i_xi, xi_val in enumerate(xis):
-                e0, _ = solve_spin_chain_u1_sector(
-                    N, k_int, float(xi_val), mu=0.0, J0=J0, delta_sign=delta_sign, dense_threshold=512
-                )
-                sec_e[i_xi, j_k] = e0
-            continue
-
-        # Large sector: compile a single JIT function taking j_vals directly!
-        ba_np, bb_np, _ = _chiral_bond_list(N, 1.0, J0=J0, delta_sign=delta_sign)
-        masks_j = jnp.asarray(masks_np)
-        lookup_j = jnp.asarray(lookup_np)
-        bit_a = jnp.asarray(ba_np)
-        bit_b = jnp.asarray(bb_np)
-        n_bonds = len(ba_np)
-        v0_init = jax.random.normal(jax.random.PRNGKey(42 + k_int), (dim,), dtype=jnp.float64)
-
-        @jax.jit
-        def _solve_compiled(j_vals_arr, v_start):
-            def matvec(psi):
-                def body(idx, acc):
-                    a = bit_a[idx]
-                    b = bit_b[idx]
-                    w = j_vals_arr[idx]
-                    va = (masks_j >> a) & 1
-                    vb = (masks_j >> b) & 1
-                    valid = va != vb
-                    flipped = masks_j ^ ((1 << a) | (1 << b))
-                    dst = lookup_j[jnp.where(valid, flipped, masks_j)]
-                    return acc + w * jnp.where(valid, psi[dst], 0.0)
-
-                return jax.lax.fori_loop(0, n_bonds, body, jnp.zeros_like(psi))
-
-            return lanczos_ground_state_restarted(
-                matvec, v_start, m=m, max_restarts=max_restarts, tol=tol, reorth=False
+        psi = None
+        for i_xi, xi_val in enumerate(xis):
+            sec_e[i_xi, j_k], psi, residuals[i_xi, j_k] = solve_spin_chain_u1_sector(
+                N, k, xi_val, J0=J0, delta_sign=delta_sign, m=m, max_restarts=max_restarts, tol=tol,
+                seed=42 + int(k), v0=psi, return_residual=True,
             )
 
-        v_warm = v0_init
-        for i_xi, xi_val in enumerate(xis):
-            _, _, jv_np = _chiral_bond_list(N, float(xi_val), J0=J0, delta_sign=delta_sign)
-            if len(jv_np) < n_bonds:
-                # Pad if tiny xi zeroed long-range bonds
-                J_mat = np.asarray(chiral_spin_couplings(N, float(xi_val), J0=J0, delta_sign=delta_sign))
-                jv_full = np.array([J_mat[a, b] for a, b in zip(ba_np, bb_np, strict=True)], dtype=np.float64)
-            else:
-                jv_full = jv_np
-            e0, v_warm = _solve_compiled(jnp.asarray(jv_full), v_warm)
-            sec_e[i_xi, j_k] = float(e0)
-
-    # Evaluate M_z / N_e = (2 k* - N_e) / N_e across all (mu, xi)
-    mz_vals = (2.0 * n_ups - n_e) / n_e  # (n_sectors,)
-    # Total energy: E(mu, xi, k) = E_0(xi, k) - mu * (k - N)
-    tot_e = sec_e[None, :, :] - mus[:, None, None] * (n_ups[None, None, :] - N)
-    best_idx = np.argmin(tot_e, axis=-1)
-    mag = mz_vals[best_idx]
-
+    # E(mu, xi, k) = E_0(xi, k) - mu (k - N); magnetization per spin (2k - N_e) / N_e
+    best = np.argmin(sec_e[None] - mus[:, None, None] * (n_ups - N), axis=-1)
     return SpinChainPhaseDiagram(
         n_cells=N,
-        n_emitters=n_e,
+        n_emitters=2 * N,
         xi_grid=xis,
         mu_grid=mus,
         sector_energies=sec_e,
+        sector_residuals=residuals,
         n_up_values=n_ups,
-        magnetization=mag,
+        magnetization=(n_ups / N - 1.0)[best],
     )
 
 
@@ -1455,7 +1273,9 @@ def scattering_1qe(
 
     The QE couples to cavities $A_0$ and $B_0$ of the same unit cell with strengths
     $g\alpha$ and $g(1 - \alpha)$. Satisfies exact unitarity $|t(k)|^2 + |r(k)|^2 = 1$
-    across both bands (`band = +1` upper, `band = -1` lower).
+    across both bands (`band = +1` upper, `band = -1` lower). The incident Bloch
+    wave $e^{ikj}$ moves to the right for `band * sin(k) < 0`, where `(t, r)` are the
+    causal amplitudes; $t(-k) = t(k)^*$, so the probabilities do not depend on the sign.
     """
     if band not in (1, -1):
         raise ValueError(f"band must be +1 or -1, got {band}.")
@@ -1571,7 +1391,6 @@ def two_qe_eit_frequency(
 
 __all__ = [
     "ContourDecomposition",
-    "SSHBathParams",
     "SingleQEBoundState",
     "SpinChainPhaseDiagram",
     "asymptotic_band_edge_decay",
