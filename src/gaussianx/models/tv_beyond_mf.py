@@ -675,25 +675,46 @@ def krylov_m2_expectation(U_basis: Array, coeffs: Array, eta: Array) -> float:
 def _build_thermal_mf_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: float):
     @jax.jit
     def _solve(P_init: Array, adj: Array, eta: Array, beta: Array, J: Array, V: Array):
-        def cond(st):
-            _, diff, it = st
-            return (it < max_iter) & (diff > tol)
-
-        def body(st):
-            P_cur, _, it = st
-            _, h = tv_energy_and_mf(P_cur, adj, J=J, V=V)
+        def _gibbs(P: Array) -> Array:
+            _, h = tv_energy_and_mf(P, adj, J=J, V=V)
             evals, evecs = jnp.linalg.eigh(h)
             occ = jax.nn.sigmoid(-beta * evals)
             P_new = (evecs * occ[None, :]) @ evecs.T
-            P_new = 0.5 * (P_new + P_new.T)
-            P_mix = (1.0 - mixing) * P_cur + mixing * P_new
-            diff = jnp.max(jnp.abs(P_new - P_cur))
-            return (P_mix, diff, it + 1)
+            return 0.5 * (P_new + P_new.T)
 
-        P_fin, diff_fin, it_fin = jax.lax.while_loop(cond, body, (P_init, jnp.asarray(1.0), 0))
+        # `max_iter` counts evaluations of the map, the first one included.
+        P_fin, steps, diff_fin = solvers.fixed_point(
+            _gibbs, P_init, mixing=mixing, tol=tol, max_steps=max_iter - 1
+        )
         E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J, V=V)
         M2, m4 = tv_staggered_moments(P_fin, eta)
-        return P_fin, E_fin, M2, m4, diff_fin, it_fin
+        return P_fin, E_fin, M2, m4, diff_fin, steps + 1
+
+    return _solve
+
+
+@lru_cache(maxsize=32)
+def _build_thermal_bloch_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: float):
+    @jax.jit
+    def _solve(seed_order: Array, beta: Array, J: Array, V: Array):
+        eps = dispersion_cubic((Lx, Ly), J=-1.0).reshape(Lx, Ly)
+
+        def _bloch(x: Array) -> tuple[Array, Array, Array]:
+            delta = 4.0 * V * x[0]
+            t_eff = J - V * x[1]
+            Ek = jnp.sqrt(delta**2 + (t_eff * eps) ** 2)
+            ok = Ek > 1e-15
+            th = jnp.where(ok, jnp.tanh(0.5 * beta * Ek) / jnp.where(ok, Ek, 1.0), 0.5 * beta)
+            return delta, t_eff, th
+
+        def _update(x: Array) -> Array:
+            delta, t_eff, th = _bloch(x)
+            return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
+
+        x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
+        x, steps, diff = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
+        delta, t_eff, th = _bloch(x)
+        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, diff, steps + 1
 
     return _solve
 
@@ -721,34 +742,15 @@ def thermal_mf_tv(
     J_f, V_f, beta_f = float(spec.J), float(spec.V), float(beta)
 
     if Lx >= 4 and Ly >= 4 and (Lx % 2 == 0) and (Ly % 2 == 0):
-        kx = 2.0 * np.pi * np.arange(Lx) / Lx
-        ky = 2.0 * np.pi * np.arange(Ly) / Ly
-        KX, KY = np.meshgrid(kx, ky, indexing="ij")
-        eps = 2.0 * (np.cos(KX) + np.cos(KY))
-        m, chi = float(seed_order), 0.0
-        diff_f = 1.0
-        it_f = 0
-        for it in range(1, int(max_iter) + 1):
-            delta = 4.0 * V_f * m
-            t_eff = J_f - V_f * chi
-            Ek = np.sqrt(delta**2 + (t_eff * eps) ** 2)
-            th = np.where(Ek > 1e-15, np.tanh(0.5 * beta_f * Ek) / np.where(Ek > 1e-15, Ek, 1.0), 0.5 * beta_f)
-            m_new = float(np.mean(0.5 * delta * th))
-            chi_new = float(-np.mean(0.125 * t_eff * (eps**2) * th))
-            diff_f = max(abs(m_new - m), abs(chi_new - chi))
-            it_f = it
-            if diff_f < tol:
-                m, chi = m_new, chi_new
-                break
-            m = (1.0 - mixing) * m + mixing * m_new
-            chi = (1.0 - mixing) * chi + mixing * chi_new
-
-        delta = 4.0 * V_f * m
-        t_eff = J_f - V_f * chi
-        Ek = np.sqrt(delta**2 + (t_eff * eps) ** 2)
-        th = np.where(Ek > 1e-15, np.tanh(0.5 * beta_f * Ek) / np.where(Ek > 1e-15, Ek, 1.0), 0.5 * beta_f)
-        g0 = np.real(np.fft.ifft2(0.5 - 0.5 * (t_eff * eps) * th))
-        gQ = np.real(np.fft.ifft2(0.5 * delta * th))
+        fn_k = _build_thermal_bloch_jit(Lx, Ly, int(max_iter), float(tol), float(mixing))
+        n_k, d_k, diff_k, it_k = fn_k(
+            jnp.asarray(seed_order, dtype=jnp.float64),
+            jnp.asarray(beta_f, dtype=jnp.float64),
+            jnp.asarray(J_f, dtype=jnp.float64),
+            jnp.asarray(V_f, dtype=jnp.float64),
+        )
+        g0 = np.real(np.fft.ifft2(np.asarray(n_k)))
+        gQ = np.real(np.fft.ifft2(np.asarray(d_k)))
         xs = np.repeat(np.arange(Lx), Ly)
         ys = np.tile(np.arange(Ly), Lx)
         dx = (xs[:, None] - xs[None, :]) % Lx
@@ -765,8 +767,8 @@ def thermal_mf_tv(
             "M2": M2_f,
             "m4": m4_f,
             "U4": float(U4),
-            "residual": diff_f,
-            "n_iter": it_f,
+            "residual": float(diff_k),
+            "n_iter": int(it_k),
         }
 
     P = jnp.diag(0.5 + seed_order * eta).astype(jnp.float64)
