@@ -29,21 +29,6 @@
   margin-bottom: 0;
 }
 
-.md-typeset .scope {
-  color: var(--rust);
-  font-weight: 550;
-  line-height: 1.4;
-}
-
-.md-typeset .scope::before {
-  content: "◐\00a0";
-  font-family: system-ui, sans-serif;
-}
-
-.fig-pane-label .scope {
-  margin-inline-start: 0.35em;
-}
-
 /* The gap draws the divider in either reading order. */
 .fig-pair {
   margin: 0.8rem 0 1.6rem;
@@ -87,11 +72,12 @@
   grid-row: span 3;
 }
 
-.fig-pair-grid.side .fig-pane-label {
+.fig-pair-grid.side .fig-pane > :is(.fig-pair-toolbar, .fig-pane-label) {
   align-self: center;
 }
 
 .fig-pane-label {
+  min-width: 0;
   font-size: var(--guide-caption-size);
   font-weight: 600;
   line-height: 1.4;
@@ -231,7 +217,9 @@
   font-size: var(--guide-label-size);
 }
 
-.md-typeset details.fig-note summary {
+/* Only the caption and its direct follow-ups use compact headers. */
+.md-typeset details.fig-note > summary,
+.md-typeset .fig-note > details:not([class]) > summary {
   display: flex;
   align-items: center;
   min-height: var(--guide-disclosure-height);
@@ -242,22 +230,22 @@
   font-size: var(--guide-small-size);
   font-weight: 550;
   line-height: 1.4;
-}
 
-.md-typeset details.fig-note summary::before {
-  display: none;
-}
+  &::before {
+    display: none;
+  }
 
-.md-typeset details.fig-note summary::after {
-  inset-block: 0;
-  inset-inline-end: 0;
-  margin-block: auto;
-  width: 0.9rem;
-  height: 0.9rem;
-}
+  &::after {
+    inset-block: 0;
+    inset-inline-end: 0;
+    margin-block: auto;
+    width: 0.9rem;
+    height: 0.9rem;
+  }
 
-.md-typeset details.fig-note summary:is(:hover, :focus-visible) {
-  color: var(--blue);
+  &:is(:hover, :focus-visible) {
+    color: var(--blue);
+  }
 }
 
 /* A comparison table scrolls inside its calculation pane. */

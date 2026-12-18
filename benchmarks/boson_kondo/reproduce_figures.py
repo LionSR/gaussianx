@@ -12,10 +12,7 @@ Outputs 10 standalone 1-to-1 PDFs in `benchmarks/boson_kondo/` and 10 WebPs
 """
 
 import argparse
-import csv
 import math
-import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -23,7 +20,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image, ImageChops
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -32,6 +28,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
+from gaussianx.experiment import read_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
@@ -47,40 +44,6 @@ AMBER = "#C97A16"
 GREEN = "#1B7837"
 CYAN = "#00A6D6"
 MAGENTA = "#C51B7D"
-
-
-def _read_csv(path: Path) -> list[dict]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, max_width: int = 1650, dpi: int = 260):
-    with tempfile.TemporaryDirectory() as td:
-        prefix = Path(td) / "page"
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(prefix)],
-            check=True,
-        )
-        im = Image.open(str(prefix) + ".png").convert("RGB")
-        bg = Image.new("RGB", im.size, (255, 255, 255))
-        diff = ImageChops.difference(im, bg)
-        bbox = diff.getbbox()
-        if bbox:
-            pad = 14
-            im = im.crop(
-                (
-                    max(0, bbox[0] - pad),
-                    max(0, bbox[1] - pad),
-                    min(im.width, bbox[2] + pad),
-                    min(im.height, bbox[3] + pad),
-                )
-            )
-        if im.width > max_width:
-            new_h = int(round(im.height * max_width / im.width))
-            im = im.resize((max_width, new_h), Image.Resampling.LANCZOS)
-        webp_path.parent.mkdir(parents=True, exist_ok=True)
-        im.save(webp_path, "WEBP", quality=92, method=6)
-        print(f"  -> {webp_path.name} ({im.size[0]}x{im.height})", flush=True)
 
 
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
@@ -279,19 +242,11 @@ def compute_extra_data(*, n_modes: int = 32, n_grid: int = 1200) -> dict:
     return data
 
 
-def _save_both(fig, stem: str):
-    pdf_path = OUT_DIR / f"{stem}.pdf"
-    webp_path = ASSET_DIR / f"{stem}.webp"
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    _pdf_to_webp(pdf_path, webp_path)
-
-
 def render_all_1to1():
     """Render all 10 standalone 1-to-1 figures (PDF + WebP) from cached data."""
-    rows1 = _read_csv(OUT_DIR / "fig1_ramsey.csv")
-    rows2 = _read_csv(OUT_DIR / "fig2_mobile_vs_static.csv")
-    rows3 = _read_csv(OUT_DIR / "fig3_scaling.csv")
+    rows1 = read_rows(OUT_DIR / "fig1_ramsey.csv")
+    rows2 = read_rows(OUT_DIR / "fig2_mobile_vs_static.csv")
+    rows3 = read_rows(OUT_DIR / "fig3_scaling.csv")
     extra = dict(np.load(CACHE_PATH))
 
     with plotting.style():
@@ -397,7 +352,7 @@ def render_all_1to1():
             else:
                 axd.set_xlabel(r"$t\;[\mathrm{ms}]$")
 
-        _save_both(fig, "repro_1905_08523_fig2_mobile_vs_static")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_08523_fig2_mobile_vs_static.pdf", webp=ASSET_DIR / "repro_1905_08523_fig2_mobile_vs_static.webp", close=True)
 
         # =====================================================================
         # 2. arXiv:1905.08523 Fig. 3 — Spectral autocorrelation C(nu)/C(0)
@@ -465,7 +420,7 @@ def render_all_1to1():
         ax_r.grid(True, ls=":", lw=0.4, alpha=0.5)
 
         fig.subplots_adjust(right=0.78)
-        _save_both(fig, "repro_1905_08523_fig3_autocorr")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_08523_fig3_autocorr.pdf", webp=ASSET_DIR / "repro_1905_08523_fig3_autocorr.webp", close=True)
 
         # =====================================================================
         # 3. arXiv:1905.08523 Fig. 4 — 3D Waterfall spectra tilde m_z(omega)
@@ -563,7 +518,7 @@ def render_all_1to1():
         ax2.zaxis.pane.fill = False
 
         fig.subplots_adjust(hspace=0.14, left=0.08, right=0.95, top=0.97, bottom=0.05)
-        _save_both(fig, "repro_1905_08523_fig4_mz_spectrum")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_08523_fig4_mz_spectrum.pdf", webp=ASSET_DIR / "repro_1905_08523_fig4_mz_spectrum.webp", close=True)
 
         # =====================================================================
         # 4. arXiv:1905.08523 Fig. 5 — Anisotropic XXZ scaling (1x2)
@@ -602,7 +557,7 @@ def render_all_1to1():
         ax2.legend(loc="upper right", fontsize=7.0, frameon=False)
 
         fig.tight_layout(w_pad=2.2)
-        _save_both(fig, "repro_1905_08523_fig5_aniso_scaling")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_08523_fig5_aniso_scaling.pdf", webp=ASSET_DIR / "repro_1905_08523_fig5_aniso_scaling.webp", close=True)
 
         # =====================================================================
         # 5. arXiv:1905.09615 Fig. 1 — 2x3 Ramsey S(t) + |S(t)| inset + A(omega)
@@ -668,7 +623,7 @@ def render_all_1to1():
             ax_b.set_ylabel(r"$A(\omega)\;[\mathrm{arb.\;units}]$")
 
         fig.subplots_adjust(left=0.07, right=0.98, top=0.93, bottom=0.09, wspace=0.28, hspace=0.28)
-        _save_both(fig, "repro_1905_09615_fig1_ramsey_spectra")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_09615_fig1_ramsey_spectra.pdf", webp=ASSET_DIR / "repro_1905_09615_fig1_ramsey_spectra.webp", close=True)
 
         # =====================================================================
         # 6. arXiv:1905.09615 Fig. 2 — Full H vs noninteracting H_parallel (fig_rev)
@@ -691,7 +646,7 @@ def render_all_1to1():
         ax.set_ylabel(r"$A(\omega)\;[\mathrm{arb.\;units}]$")
         ax.legend(loc="upper left", fontsize=9.5, frameon=False)
         fig.tight_layout()
-        _save_both(fig, "repro_1905_09615_fig2_rev_compare")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_09615_fig2_rev_compare.pdf", webp=ASSET_DIR / "repro_1905_09615_fig2_rev_compare.webp", close=True)
 
         # =====================================================================
         # 7. arXiv:1905.09615 Fig. 3 — Anisotropic m_z(t) (a) and log tilde m_z(omega) (b)
@@ -769,7 +724,7 @@ def render_all_1to1():
         ax_b.text(-0.20, 1.04, "(b)", transform=ax_b.transAxes, fontsize=11, fontweight="bold", va="top")
 
         fig.subplots_adjust(left=0.19, right=0.96, top=0.97, bottom=0.07)
-        _save_both(fig, "repro_1905_09615_fig3_spin_density")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_09615_fig3_spin_density.pdf", webp=ASSET_DIR / "repro_1905_09615_fig3_spin_density.webp", close=True)
 
         # =====================================================================
         # 8. arXiv:1905.09615 Fig. 4 — Zeeman tilde m_z(omega) (a) and m_z(t) (b)
@@ -828,7 +783,7 @@ def render_all_1to1():
         ax2.legend(loc="lower right", ncol=3, fontsize=7.2, columnspacing=0.9, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
         fig.subplots_adjust(left=0.17, right=0.96, top=0.96, bottom=0.07)
-        _save_both(fig, "repro_1905_09615_fig4_zeeman")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_09615_fig4_zeeman.pdf", webp=ASSET_DIR / "repro_1905_09615_fig4_zeeman.webp", close=True)
 
         # =====================================================================
         # 9. arXiv:1905.09615 Fig. 5 — Infinite-mass m -> inf MC at rho = 6e12 (XXZ)
@@ -880,7 +835,7 @@ def render_all_1to1():
         ax2.legend(loc="lower right", fontsize=8.0, frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
 
         fig.subplots_adjust(left=0.17, right=0.96, top=0.96, bottom=0.07)
-        _save_both(fig, "repro_1905_09615_fig5_static_mc")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_09615_fig5_static_mc.pdf", webp=ASSET_DIR / "repro_1905_09615_fig5_static_mc.webp", close=True)
 
         # =====================================================================
         # 10. arXiv:1905.09615 App. Fig. 1 — Radial bound wavefunctions u_nu(r) & V_mean(r)
@@ -939,7 +894,7 @@ def render_all_1to1():
         ax.legend(loc="lower right", fontsize=8.0, frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
 
         fig.tight_layout()
-        _save_both(fig, "repro_1905_09615_appfig1_bath")
+        plotting.savefig(fig, OUT_DIR / "repro_1905_09615_appfig1_bath.pdf", webp=ASSET_DIR / "repro_1905_09615_appfig1_bath.webp", close=True)
 
     print("ALL 10 BOSONIC KONDO 1-TO-1 FIGURES RENDERED!", flush=True)
 

@@ -30,7 +30,6 @@ import argparse
 import json
 import math
 from pathlib import Path
-import subprocess
 import time
 
 import jax
@@ -568,21 +567,11 @@ FIGURES = {
 }
 
 
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, *, dpi: int = 180) -> None:
-    """Render a vector PDF to PNG and convert it to WebP for the documentation."""
-    png_prefix = pdf_path.with_suffix("")
-    subprocess.run(["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(png_prefix)], check=True)
-    png_path = png_prefix.with_suffix(".png")
-    webp_path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["cwebp", "-quiet", "-q", "92", str(png_path), "-o", str(webp_path)], check=True)
-    png_path.unlink()
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce arXiv:1811.04390 (Figs. 2-5, S2-S5).")
     parser.add_argument("--figures", default=",".join(FIGURES), help="Comma-separated subset of " + ",".join(FIGURES))
     parser.add_argument("--plot-only", action="store_true", help="Re-render figures from cached data/*.npz.")
-    parser.add_argument("--compute-only", action="store_true", help="Write data/*.npz without rendering (no pdftoppm/cwebp needed).")
+    parser.add_argument("--compute-only", action="store_true", help="Write data/*.npz without rendering (no pdftoppm needed).")
     parser.add_argument("--force", action="store_true", help="Recompute even if cached data exists.")
     args = parser.parse_args()
 
@@ -606,10 +595,13 @@ def main() -> None:
 
             with ng.plotting.style():
                 fig, summary[f"fig{name}"] = plot(np.load(data_path), plt)
-                pdf_path = HERE / f"repro_1811_fig{name}.pdf"
-                ng.plotting.savepdf(fig, pdf_path)
-                plt.close(fig)
-            _pdf_to_webp(pdf_path, ASSETS_DIR / f"repro_1811_fig{name}.webp")
+                ng.plotting.savefig(
+                    fig,
+                    HERE / f"repro_1811_fig{name}.pdf",
+                    webp=ASSETS_DIR / f"repro_1811_fig{name}.webp",
+                    dpi=180,
+                    close=True,
+                )
             print(f"Fig. {name}: {json.dumps(summary[f'fig{name}'])}", flush=True)
     if not args.compute_only:
         summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")

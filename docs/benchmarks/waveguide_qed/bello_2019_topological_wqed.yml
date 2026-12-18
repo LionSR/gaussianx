@@ -2,8 +2,9 @@ title: Emitters in a topological waveguide
 id: quantum-emitters-in-a-topological-waveguide-arxiv181104390
 illustration: waveguide
 label: Topological waveguide
+order: 185
+nav_title: Emitters in a topological waveguide
 subtitle: An atom in a band gap
-scope: Figures only
 scope_note: All eight numerical figures use the published parameters and sizes. Table S1 compares four baths, and only its SSH row is computed here.
 
 intro: |-
@@ -11,7 +12,7 @@ intro: |-
 
 papers:
   - arxiv: 1811.04390v2
-    status: Partial
+    tags: [partial]
     authors: Bello, Platero, Cirac & González-Tudela (2019)
     comparison: Figs. 2–5, S2–S5
     coverage: Bound states, disorder, directional coupling, a 20-spin phase diagram, scattering and finite baths at the published sizes. Table S1 is limited to its SSH row. The amplitude scale in Fig. 3A, the fit in Fig. 3B and the chemical potentials in Fig. 4B are inferred.
@@ -62,54 +63,38 @@ method: |-
 modules: |-
   `gaussianx.models.topological_wqed`, `gaussianx.solvers` (`bracketed`, `newton`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)
 compute: Figs. 2, 5 and S2–S5 take `75 s` on an Apple Silicon laptop. Fig. 3 took `349 s` and Fig. 4 took `932 s` on 16 cores of a CPU cluster node.
-content:
-  - guide: Figure guide
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Fig. 1
-        - Schematic of emitters coupled to the SSH photonic lattice
-        - Schematic (excluded)
-      - - Fig. 2
-        - Spontaneous emission of one emitter in the middle of the gap
-        - Compared
-      - - Fig. 3(A–C)
-        - Bound-state wavefunctions, localization length under disorder and directional dipolar coupling
-        - Compared · amplitude scale in (A) and fit in (B) inferred
-      - - Fig. 4(A, B)
-        - |-
-          Phase diagram and correlations of the effective spin chain, $N_e = 20$
-        - Compared · chemical potentials in (B, right) inferred
-      - - Fig. 5(A, B)
-        - Single-photon transmission through one and two emitters
-        - Panel B compared · two-emitter detuning inferred · panel A is a schematic
-      - - Fig. S1
-        - Integration contour
-        - Schematic (excluded)
-      - - Fig. S2
-        - Bound-state, unstable-pole and branch-cut weights and the decay rate
-        - Compared
-      - - Fig. S3
-        - Algebraic decay at a band edge
-        - Compared
-      - - Fig. S4
-        - Two-emitter bound states and critical detunings
-        - Compared
-      - - Fig. S5
-        - Finite open baths with and without edge states
-        - Compared · emitter position in (a–c) inferred
-      - - Table S1
-        - Topological properties and bound-state features of four baths
-        - SSH row only
-
+comparison:
+  order: 115
+  heading: >-
+    Bello, Platero, Cirac & González-Tudela, [quantum emitters in a topological
+    waveguide](https://arxiv.org/abs/1811.04390v2)
+  rows:
+    - target: "2–5, S2–S5"
+      calculation: >-
+        [Emitters coupled to an SSH photonic bath](topological_wqed/README.md)
+        ([reproduce_1811_04390.py](topological_wqed/reproduce_1811_04390.py)) via
+        `models.topological_wqed`: [spontaneous emission][waveguide.fig2], [bound states, disorder and
+        directional coupling][waveguide.fig3], a [20-spin phase diagram][waveguide.fig4],
+        [single-photon scattering][waveguide.fig5], [pole and branch-cut weights][waveguide.figs2],
+        [band-edge decay][waveguide.figs3], [two-emitter bound states][waveguide.figs4] and [finite
+        baths][waveguide.figs5]
+      limits: >-
+        **◐ [Table S1][waveguide.tables1] is limited to its SSH row.** Published parameters and
+        sizes otherwise. Ring and infinite-bath contour agree to `7e-15`. $E_{\mathrm{BS}} = \pm
+        2.33J, 0$. The exact directional coupling is zero for all $\delta < 0$. The saturation field
+        is $2.88\lvert J_{nn}\rvert$ at $\xi = 3$. $\tilde\omega_0 = 6.9607 \times 10^{-7}J$ from
+        [Eq. (S22)][waveguide.eqs22] and from diagonalization. Inferred: the published Fig. 3A bar is
+        0.91 times ours, the localization-length fit in Fig. 3B, the $\mu$ values in Fig. 4B, the
+        two-emitter detuning $1.6514J$ in Fig. 5B and the emitter site in Fig. S5. The prefactor in
+        [Eq. (S7)][waveguide.eqs7] and the sign in $\omega_0$ after [Eq. (S21)][waveguide.eqs21]
+        differ from the calculation. Figs. 2, 5, S2–S5 take `75 s` on a laptop, Fig. 3 `349 s` and
+        Fig. 4 `932 s` on 16 cluster cores.
+notes:
   - note: Amplitude scale of the bound states in Fig. 3A
-    severity: 2
-    confidence: 3
+    tags: [s2, c3, inferred, convention]
+    refs: [fig3(A)]
     question:
       id: bello-bound-state-scale
-      refs: [fig3(A)]
       needs: source
       target: {plotted_quantity: original, normalization: original}
       observables: [bound-state amplitudes]
@@ -120,9 +105,10 @@ content:
     next_check: Find the quantity and normalization used for the bars.
 
   - note: Definition of the localization length in Fig. 3B
+    tags: [inferred, missing]
+    refs: [fig3(B)]
     question:
       id: bello-localization-fit
-      refs: [fig3(B)]
       needs: source
       target: {fit: original, fit_window: original}
       observables: [mean inverse localization length, standard deviation]
@@ -133,9 +119,10 @@ content:
     next_check: Find the fit used for a disordered bound state, then recompute the means and deviations.
 
   - note: Chemical potentials in the right column of Fig. 4B
+    tags: [missing]
+    refs: [fig4(B)]
     question:
       id: bello-chemical-potentials
-      refs: [fig4(B)]
       needs: source
       target: {chemical_potentials: original, correlation_at_zero_distance: original}
       observables: [spin correlations at decay length 5]
@@ -148,11 +135,10 @@ content:
     next_check: Find the chemical potentials of the plotted curves and the definition used at zero distance.
 
   - note: Prefactor of the long-time expansion in Sec. S2
-    severity: 1
-    confidence: 5
+    tags: [s1, c5, formula]
+    refs: [figs3]
     question:
       id: bello-edge-decay-prefactor
-      refs: [figs3]
       needs: source
       target: {prefactor: published supplement}
       observables: [branch-cut amplitude]
@@ -163,11 +149,10 @@ content:
     next_check: Compare with the supplement published in Science Advances.
 
   - note: Sign in the three-level frequency of Sec. S5
-    severity: 1
-    confidence: 5
+    tags: [s1, c5, formula]
+    refs: [figs5(c)]
     question:
       id: bello-three-level-frequency
-      refs: [figs5(c)]
       needs: source
       target: {frequency: published supplement}
       observables: [oscillation frequency]
@@ -178,6 +163,7 @@ content:
     next_check: Compare with the supplement published in Science Advances.
 
   - note: Conventions for the unit cell, branch cuts and scattering direction
+    tags: [convention]
     collapsed: true
     body: |-
       - **Unit cell and topology.** Cell $j$ holds $A_j$ and $B_j$ joined by $-J(1+\delta)$. $B_j$ and $A_{j+1}$ are joined by $-J(1-\delta)$. An open chain ends on weak bonds for $\delta < 0$ and then has two edge states.
@@ -185,8 +171,56 @@ content:
       - **Scattering amplitudes.** Eqs. [(20)][eq20] and [(21)][eq21] are the causal amplitudes for a right-moving incident wave, $\pm\sin k < 0$ in the upper and lower band. For the other sign of $k$ they give the complex conjugate, with the same $\lvert t\rvert^2$.
 
   - note: Independent checks in the test suite
+    tags: [method]
     body: |-
       `test/variational/test_topological_wqed.py` compares the pole equations with diagonalization of a periodic chain of 200 cells, the closed form of [Eq. (15)][eq15] with the self-energy at $z = 0$, the transmission amplitudes with a $T$-matrix built from the bath Green's functions, the branch-cut detour with the corrected prefactor of [Eq. (S7)][eqs7], and the spin chain with dense diagonalization in `gaussianx.fock`.
+
+content:
+  - ledger:
+      guide: Figure guide
+      rows:
+        - refs: [fig1]
+          description: Schematic of emitters coupled to the SSH photonic lattice
+          tags: [schematic]
+        - refs: [fig2]
+          description: Spontaneous emission of one emitter in the middle of the gap
+          tags: [compared]
+        - item: Fig. 3(A–C)
+          description: Bound-state wavefunctions, localization length under disorder and directional dipolar coupling
+          refs: [fig3]
+          tags: [compared]
+          detail: Amplitude scale in (A) and fit in (B) inferred
+        - item: Fig. 4(A, B)
+          description: |-
+            Phase diagram and correlations of the effective spin chain, $N_e = 20$
+          refs: [fig4]
+          tags: [compared]
+          detail: Chemical potentials in (B, right) inferred
+        - item: Fig. 5(A, B)
+          description: Single-photon transmission through one and two emitters
+          refs: [fig5]
+          tags: [compared]
+          detail: Panel B. Two-emitter detuning inferred. Panel A is a schematic.
+        - refs: [figs1]
+          description: Integration contour
+          tags: [schematic]
+        - refs: [figs2]
+          description: Bound-state, unstable-pole and branch-cut weights and the decay rate
+          tags: [compared]
+        - refs: [figs3]
+          description: Algebraic decay at a band edge
+          tags: [compared]
+        - refs: [figs4]
+          description: Two-emitter bound states and critical detunings
+          tags: [compared]
+        - refs: [figs5]
+          description: Finite open baths with and without edge states
+          tags: [compared]
+          detail: Emitter position in (a–c) inferred
+        - refs: [tables1]
+          description: Topological properties and bound-state features of four baths
+          tags: [partial]
+          detail: SSH row only
 
   - divider: true
   - section: Fig. 2 — Spontaneous emission in the middle of the gap
@@ -229,7 +263,6 @@ content:
         **B.** $10^4$ realizations per point on 41 open cells. Without disorder $1/\lambda_{\mathrm{BS}} = 1.10$ for both states. Disorder in the couplings at $w = J$ gives $1.40 \pm 0.34$ for the middle state and $1.11 \pm 0.38$ for the upper one. Disorder in the frequencies at $w = 4J$ gives $0.91 \pm 0.25$ and $0.97 \pm 0.23$, and the upper state passes through a minimum of $0.74 \pm 0.25$ at $w = 2.2J$. The values depend on [our definition of the length](#note-definition-of-the-localization-length-in-fig-3b).
 
         **C.** The exact coupling is half the splitting of the symmetric and antisymmetric middle bound states. It vanishes for every $\delta < 0$ and has maxima 0.71, 0.57, 0.49 and 0.44 in units of $g^2/J$ for $x_{12} = 0, 1, 2, 3$, as in the paper. At $\delta = 0.5$ it is 0.93 times the Markov value of [Eq. (15)][eq15]. For $0 < \delta \lesssim 0.04$ one of the two states has merged into a band, and no circle is drawn.
-      limits: true
   - divider: true
 
   - section: Fig. 4 — Spin chain with chiral long-range exchange
@@ -255,7 +288,6 @@ content:
         **B, left.** $C_z(1) = -1.00, -0.56, -0.20$ for $\xi = 0.1, 1.5, 5$. At $\xi = 5$ the $x$ correlations follow the double-Néel pattern with $\lvert C_x\rvert$ between 0.49 and 0.59, close to the infinite-range value $1/2$.
 
         **B, right.** We show all 11 magnetization plateaus at $\xi = 5$ because [the paper's chemical potentials are not given](#note-chemical-potentials-in-the-right-column-of-fig-4b).
-      limits: true
   - divider: true
 
   - section: Fig. 5 — Single-photon transmission
@@ -277,7 +309,6 @@ content:
         Only panel B is computed, from Eqs. [(20)][eq20] and [(21)][eq21]. The dips for $\alpha = 0.3$ sit at $0.0223J$ ($\delta > 0$) and $0.0672J$ ($\delta < 0$) above $\Delta$, equal to $g^2\alpha(1-\alpha)/J(1+\delta)$.
 
         **Inferred.** For two emitters the caption gives $\Delta \simeq 1.65J$. We take $\Delta = 1.6514J$, the root of $k x_{12} - \phi(k) = n\pi$ from [Eq. (19)][eq19] nearest to that value, where $\Gamma_e = 0.0223J$. For $\delta > 0$ there is one dip of full width $2.09\,\Gamma_e$ at half depth. For $\delta < 0$ the transmission returns to 0.9997 on our grid at $0.526\,\Gamma_e$, the transparency frequency marked by the dashed line.
-      limits: true
   - divider: true
 
   - section: Fig. S1 — Integration contour
@@ -332,7 +363,6 @@ content:
         alt: gaussianx 1811.04390 Fig. S3
       result: |-
         $D(t)$ is the emitter amplitude on a ring of 1,200 cells minus the three bound-state terms. It agrees with the contour integral to a relative $1.5 \times 10^{-8}$ at $tJ = 10, 30, 100, 300, 1000$. A fit over $100 \le tJ \le 1000$ gives the exponent $-2.98$. The red line is $\lvert K_0(t)\rvert^2 = \lvert 2J^2(1+\delta^2) - x_0^2\rvert / (\pi \lvert x_0\rvert g^4 t^3)$ with [the corrected prefactor](#note-prefactor-of-the-long-time-expansion-in-sec-s2). The paper draws a line proportional to $t^{-3}$. The other three band edges add an oscillating part, so $\lvert D\rvert^2$ averages 1.04 times the line.
-      limits: true
   - divider: true
 
   - section: Fig. S4 — Two-emitter bound states
@@ -375,7 +405,6 @@ content:
         **(d)** Emitters on $A_3$ and $B_6$ of 10 cells exchange the excitation with $J_{12} = 1.191 \times 10^{-3}J$ (Markov value $1.201 \times 10^{-3}J$) and a maximum transfer of 0.997.
 
         **(e)** With edge states the poles of [Eq. (S26)][eqs26] are $0.01219J$ and $0.01408J$. Diagonalization gives $0.01221J$ and $0.01407J$. The dashed envelope uses their difference.
-      limits: true
   - divider: true
 
   - section: Table S1 — Other one-dimensional baths
@@ -387,6 +416,6 @@ content:
       text: |-
         Topological properties of several one-dimensional baths, and their corresponding bound state features A–C (see text for discussion) when an emitter couples to them.
 
-  - scope: Partial · SSH row only
+  - coverage: tables1
     text: |-
       The table lists a quantized Zak phase, the bulk–boundary correspondence and three features of the middle bound state for four baths. Only the SSH chain is implemented. Its row follows from the calculations above: the state lies on one side of the emitter (A), has zero energy and no weight on the emitter's sublattice at $\Delta = 0$ (B), and keeps both properties under disorder in the couplings (C), as in [Fig. 3A](#bello-2019-fig-3). The chains with staggered cavity frequencies or next-nearest-neighbor hopping are not computed.

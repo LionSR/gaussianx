@@ -25,6 +25,7 @@ import pandas as pd
 
 from gaussianx import plotting
 from gaussianx.models import holstein
+from gaussianx.observable.fermion_rpa import thermal_gap
 from gaussianx.models.ngsed import (
     PeriodicLattice,
     _bond_phonon_dressing,
@@ -119,26 +120,9 @@ def _adiabatic_mft_solve(lam: float, eps_k: np.ndarray, beta: float = 100.0) -> 
     """Solve Appendix B exact adiabatic (omega=0) MFT equations (B7)-(B8) for (Delta, N_pi, E/N)."""
     N = len(eps_k)
     # Reduced BZ sum has N/2 k-points, spin factor 2 -> sum over full BZ with factor 1/N
-    if lam <= 1e-8:
-        delta = 0.0
-    else:
-        def lhs(d: float) -> float:
-            E = np.hypot(eps_k, d)
-            # Eq. (B7): (2*lambda / N) * sum'_{k, sigma} tanh(beta E_k / 2) / E_k = 1
-            # Reduced BZ has N/2 k-points * 2 spins = N terms -> 2 * lambda * mean_{full BZ}(...)
-            return float(2.0 * lam * np.mean(np.tanh(0.5 * beta * E) / np.maximum(E, 1e-14)))
-
-        if lhs(1e-10) <= 1.0:
-            delta = 0.0
-        else:
-            lo, hi = 1e-10, max(4.0 * lam + 6.0, 25.0)
-            for _ in range(80):
-                mid = 0.5 * (lo + hi)
-                if lhs(mid) > 1.0:
-                    lo = mid
-                else:
-                    hi = mid
-            delta = 0.5 * (lo + hi)
+    # Eq. (B7): (2*lambda / N) * sum'_{k, sigma} tanh(beta E_k / 2) / E_k = 1
+    # Reduced BZ has N/2 k-points * 2 spins = N terms -> 2 * lambda * mean_{full BZ}(...)
+    delta = float(thermal_gap(eps_k, 2.0 * lam, beta)) if lam > 1e-8 else 0.0
 
     E = np.hypot(eps_k, delta)
     # Eq. (B6): <rho_Q> = -(1/N) sum_{k,sigma}' (Delta/E_k) tanh(beta E_k / 2)

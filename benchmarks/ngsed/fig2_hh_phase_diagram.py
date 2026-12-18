@@ -14,7 +14,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -30,20 +29,11 @@ from gaussianx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
+from gaussianx.experiment import read_rows, write_rows
+
+from clusters import CLUSTERS
 
 OUT_DIR = Path(__file__).resolve().parent
-
-
-def _build_lattice(name: str) -> PeriodicLattice:
-    if name == "tilted_8":
-        return PeriodicLattice.tilted_8()
-    if name == "tilted_10":
-        return PeriodicLattice.tilted_10()
-    if name == "square_2x2":
-        return PeriodicLattice.square(2, 2)
-    if name == "square_4x4":
-        return PeriodicLattice.square(4, 4)
-    raise ValueError(f"Unknown lattice {name!r}.")
 
 
 def _closed_shell_twist(lattice_name: str, bc: str) -> jnp.ndarray | None:
@@ -97,23 +87,18 @@ def _solve_best_branch(
 
 def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
     t_start = time.perf_counter()
-    lat = _build_lattice(lattice_name)
+    lat = CLUSTERS[lattice_name]()
     N = lat.n_sites
     n_half = N // 2
     A_vec = _closed_shell_twist(lattice_name, bc)
     rows: list[dict] = []
 
-    def _find_q(target):
-        qs = lat.q_grid
-        dists = np.linalg.norm(((qs - np.asarray(target) + np.pi) % (2 * np.pi)) - np.pi, axis=1)
-        return int(np.argmin(dists))
-
     idx_gamma = lat.q_idx_zero
     idx_pi = lat.q_idx_pi if lat.q_idx_pi is not None else 0
-    idx_nodal = _find_q((0.5 * np.pi, 0.5 * np.pi))
-    idx_x = _find_q((np.pi, 0.0))
+    idx_nodal = lat.momentum_index((0.5 * np.pi, 0.5 * np.pi))
+    idx_x = lat.momentum_index((np.pi, 0.0))
     # Physical q_phys = 0 Cooper-pair momentum in Peierls gauge: q_lat = -2 A_vec mod 2π
-    idx_pair0 = idx_gamma if A_vec is None else _find_q(-2.0 * np.asarray(A_vec))
+    idx_pair0 = idx_gamma if A_vec is None else lat.momentum_index(-2.0 * np.asarray(A_vec))
 
     def _pack_row(panel: str, om_v: float, lam_v: float, u_v: float, obs: dict, gap_site: float) -> dict:
         ps_phys = float(obs["P_s_q"][idx_pair0])
@@ -209,30 +194,6 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
         rows.append(_pack_row("d_momentum", om_m, lam_m, u_m, obs, 0.0))
     print(f"[fig2] Panel (d) momentum-resolved snapshots done in {time.perf_counter() - t0:.2f}s", flush=True)
     print(f"[fig2] Total compute wall time: {time.perf_counter() - t_start:.2f}s", flush=True)
-    return rows
-
-
-def save_csv(rows: list[dict], path: Path) -> None:
-    fieldnames = list(rows[0].keys())
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict]:
-    rows = []
-    with path.open("r", newline="") as f:
-        for row in csv.DictReader(f):
-            parsed = {}
-            for k, v in row.items():
-                if k in ("panel", "lattice"):
-                    parsed[k] = v
-                elif k == "N":
-                    parsed[k] = int(v)
-                else:
-                    parsed[k] = float(v)
-            rows.append(parsed)
     return rows
 
 
@@ -386,7 +347,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGSED Fig. 2 Hubbard–Holstein phase diagram.")
-    parser.add_argument("--lattice", default="tilted_8", choices=["tilted_8", "tilted_10", "square_2x2", "square_4x4"])
+    parser.add_argument("--lattice", default="tilted_8", choices=list(CLUSTERS))
     parser.add_argument("--bc", default="apbc", choices=["apbc", "pbc"])
     parser.add_argument("--only-plot", action="store_true")
     parser.add_argument("--outdir", type=Path, default=OUT_DIR)
@@ -399,10 +360,10 @@ def main() -> None:
 
     with jax.enable_x64():
         if args.only_plot:
-            rows = load_csv(csv_path)
+            rows = read_rows(csv_path, types={"panel": str, "lattice": str, "N": int}, default=float)
         else:
             rows = compute_all(args.lattice, bc=args.bc)
-            save_csv(rows, csv_path)
+            write_rows(csv_path, rows)
         plot_figure(rows, pdf_path)
 
     for tag, om_c in [("bc_cut_w5", 5.0), ("bc_cut_w1", 1.0)]:

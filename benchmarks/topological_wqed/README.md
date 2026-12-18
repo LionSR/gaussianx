@@ -21,7 +21,7 @@ python benchmarks/topological_wqed/reproduce_1811_04390.py --plot-only
 python benchmarks/topological_wqed/reproduce_1811_04390.py --figures 2,5,S4
 ```
 
-`--compute-only` writes the data without rendering, for machines without `pdftoppm` and `cwebp`.
+`--compute-only` writes the data without rendering, for machines without `pdftoppm`.
 
 ## Reusable library module
 
