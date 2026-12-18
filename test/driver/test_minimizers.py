@@ -2,9 +2,12 @@
 
 import jax
 import jax.numpy as jnp
+import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import minimizers
+import gaussianx as ng
+from gaussianx import minimizers, operator, vqs
+from gaussianx.gaussian import bosons
 
 
 def _valley(x, scale):
@@ -36,3 +39,116 @@ def test_lbfgs_pytree_budget_and_batch():
     assert batch.converged.all() and batch.steps[0] == found.steps
     assert batch.steps[0] != batch.steps[1]
     assert_allclose(batch.x["a"], jnp.broadcast_to(scale, (2, 2)), atol=1e-9)
+
+
+@pytest.mark.parametrize("solver", ["riemannian_bb", "riemannian_armijo", "rcg", "lbfgs"])
+def test_unified_minimize_solvers_and_solve_result(solver):
+    """minimizers.minimize(H, state0, solver=...) returns SolveResult and converges across states."""
+    with jax.enable_x64():
+        # 1. Coherent harmonic ground state (unconstrained + Riemannian manifolds).
+        h_b = jnp.diag(jnp.array([2.0, 1.5, 1.8, 1.2]))
+        f_b = jnp.array([0.4, -0.3, 0.2, -0.1])
+        H_b = operator.Harmonic(h_b, f_b)
+        c0 = vqs.Coherent(jnp.array([0.6, -0.4, 0.2, 0.3]))
+        E_exact_c = float(0.25 * jnp.trace(h_b) - f_b @ jnp.linalg.solve(h_b, f_b))
+        res_c = minimizers.minimize(H_b, c0, solver=solver, tol=1e-8, max_steps=600)
+        assert isinstance(res_c, minimizers.SolveResult)
+        assert bool(res_c.converged), f"{solver} failed on Coherent: res={res_c.residual}"
+        assert_allclose(res_c.objective, E_exact_c, atol=1e-8)
+
+        # 2. Pure squeezed BosonGaussian harmonic ground state for Riemannian manifold solvers.
+        if solver != "lbfgs":
+            bg0 = vqs.BosonGaussian.coherent(jnp.array([0.6 + 0.2j, -0.4 + 0.3j]))
+            omega, _, _ = bosons.harmonic_modes(h_b[:2, :2], h_b[2:, 2:])
+            E_exact_b = float(0.5 * jnp.sum(omega) - f_b @ jnp.linalg.solve(h_b, f_b))
+            res_b = minimizers.minimize(H_b, bg0, solver=solver, tol=1e-7, max_steps=600)
+            assert isinstance(res_b, minimizers.SolveResult)
+            assert bool(res_b.converged), f"{solver} failed on BosonGaussian: res={res_b.residual}"
+            assert_allclose(res_b.objective, E_exact_b, atol=1e-7)
+            assert float(bosons.purity_defect(res_b.value.Gamma_b)) < 1e-10
+
+        # 3. SpinCoherent in magnetic field H = -sum h_i · S_i (exact E0 = -S * sum |h_i|).
+        J = jnp.zeros((2, 2))
+        H_s = operator.SpinHamiltonian.transverse_ising(J, g=1.4)
+        sc0 = vqs.SpinCoherent.from_angles(jnp.array([0.5, 2.1]), jnp.array([0.4, -0.7]))
+        res_s = minimizers.minimize(H_s, sc0, solver=solver, tol=1e-7, max_steps=600)
+        assert isinstance(res_s, minimizers.SolveResult)
+        assert bool(res_s.converged), f"{solver} failed on SpinCoherent: res={res_s.residual}"
+        assert_allclose(res_s.objective, -1.4 * 2, atol=1e-7)
+        assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
+
+
+def test_minimizer_classes_fermion_lbfgs_precond_and_vmap():
+    """Verify RiemannianBB/Armijo/CG on FermionGaussian, preconditioned LBFGS, and jit(vmap) of SolveResult."""
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.chain(4)
+        t_mat = lat.hopping_matrix(t=1.0)
+        H_f = operator.fermion_quadratic_word(t_mat)
+        fg0 = vqs.FermionGaussian.fermi_sea(t_mat, n_occ=2).perturb(jax.random.PRNGKey(3), scale=0.4)
+        evals = jnp.linalg.eigvalsh(t_mat)
+        # Exact ground energy for particle-number unrestricted / even-parity half-filling:
+        E_exact = float(jnp.sum(evals[evals < 0]))
+
+        for solver in (
+            minimizers.RiemannianBB(tol=1e-8, max_steps=400),
+            minimizers.RiemannianArmijo(tol=1e-7, max_steps=400),
+            minimizers.RiemannianCG(gtol=1e-8, max_steps=300),
+        ):
+            res = minimizers.minimize(H_f, fg0, solver=solver)
+            assert bool(res.converged), f"{type(solver).__name__} residual={res.residual}"
+            assert_allclose(res.objective, E_exact, atol=1e-7)
+            assert float(jnp.max(jnp.abs(res.value.Gamma_f @ res.value.Gamma_f - res.value.Gamma_f))) < 1e-11
+
+        # Diagonal-preconditioned LBFGS on ill-conditioned quadratic.
+        scale = jnp.array([1.0, 100.0, 0.01])
+        target = jnp.array([1.2, -0.7, 2.5])
+        solver_pre = minimizers.LBFGS(gtol=1e-10, max_steps=100, preconditioner=scale)
+        res_pre = solver_pre.minimize(lambda x: 0.5 * jnp.sum((scale * (x - target)) ** 2), jnp.zeros(3))
+        assert bool(res_pre.converged)
+        assert_allclose(res_pre.value, target, atol=1e-9)
+
+        # SolveResult works cleanly under jit(vmap).
+        shifts = jnp.array([0.5, 1.0, 1.5])
+        batched = jax.jit(
+            jax.vmap(
+                lambda s: minimizers.minimize(
+                    operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])), jnp.array([s, 0.0])),
+                    vqs.Coherent(jnp.zeros(2)),
+                    solver="riemannian_bb",
+                    tol=1e-10,
+                )
+            )
+        )(shifts)
+        assert bool(jnp.all(batched.converged))
+        assert_allclose(batched.value.Delta_R[:, 0], -shifts, atol=1e-9)
+
+
+def test_lcgs_minimizer_classes_and_gaussian_mixture_unified():
+    """VarPro, GreedyFED, BoutinBauer, and GaussianMixture work cleanly via minimizers.minimize -> SolveResult."""
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.chain(4)
+        t_mat = lat.hopping_matrix(t=1.0)
+        adj = lat.adjacency_matrix()
+        H = operator.fermion_quadratic_word(t_mat) + operator.fermion_density_density_word(1.0 * adj)
+
+        sk0 = vqs.SlaterKet.fermi_sea(t_mat, n_occ=2)
+        sk1 = sk0.perturb(jax.random.PRNGKey(9), scale=0.35, unitary=True)
+        gsum = vqs.GaussianSum.from_branches(jnp.array([0.8, 0.2]), [sk0, sk1]).normalize()
+        E0 = float(gsum.expect(H))
+
+        for solver in (
+            minimizers.VarPro(tol=1e-6, max_steps=40, lr=0.1),
+            minimizers.GreedyFED(tol=1e-6, max_steps=40, lr=0.1, target_branches=2),
+            minimizers.BoutinBauer(tol=1e-6, max_steps=40, lr=0.1, target_branches=2, grow_every=15),
+        ):
+            res = minimizers.minimize(H, gsum, solver=solver)
+            assert isinstance(res, minimizers.SolveResult)
+            assert float(res.objective) <= E0 + 1e-10
+            assert res.value.n_branches == 2
+
+        gmix = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), [sk0, sk1])
+        T = 0.5
+        F0 = float(gmix.expect(H) - T * gmix.entropy())
+        res_mix = minimizers.minimize(H, gmix, solver="riemannian_bb", T=T, tol=1e-6, max_steps=60)
+        assert isinstance(res_mix, minimizers.SolveResult)
+        assert float(res_mix.objective) <= F0 + 1e-10

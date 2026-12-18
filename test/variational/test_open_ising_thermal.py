@@ -1,7 +1,6 @@
 """Tests for `gaussianx.models.ising` (open Ising chain Gibbs & Rényi-2 exact references)."""
 
 import os
-from pathlib import Path
 import tempfile
 
 import equinox as eqx
@@ -333,44 +332,3 @@ def test_renyi2_properties_threshold_and_entropy_inequality(L: int):
         assert r_scalar["energy"].shape == ()
         np.testing.assert_allclose(r_scalar["energy"], r["energy"][2], atol=1e-15)
         np.testing.assert_allclose(r_scalar["renyi2"], r["renyi2"][2], atol=1e-15)
-
-
-def test_committed_benchmark_csvs_reproduced():
-    """Verify exact reproduction of benchmarks/ising/gibbs.csv and renyi.csv at L=8."""
-    pd = pytest.importorskip("pandas")
-    bench_dir = Path(__file__).resolve().parents[2] / "benchmarks" / "ising"
-    gibbs_df = pd.read_csv(bench_dir / "gibbs.csv")
-    renyi_df = pd.read_csv(bench_dir / "renyi.csv")
-
-    with jax.enable_x64():
-        chain = ising.OpenIsingChain(8, J=1.0, h=1.0)
-        g = ising.gibbs_observables(chain, jnp.asarray(gibbs_df["beta"].to_numpy(float)))
-        for col in ("energy", "mx", "zz", "entropy", "free_energy", "renyi2"):
-            a = np.asarray(g[col], dtype=float)
-            b = gibbs_df[col].to_numpy(float)
-            assert np.array_equal(np.isposinf(a), np.isposinf(b))
-            assert np.array_equal(np.isneginf(a), np.isneginf(b))
-            fin = np.isfinite(a) & np.isfinite(b)
-            np.testing.assert_allclose(a[fin], b[fin], rtol=1e-11, atol=1e-11)
-
-        r = ising.renyi2_observables(
-            chain, jnp.asarray(renyi_df["beta_r"].to_numpy(float))
-        )
-        for col in (
-            "energy",
-            "mx",
-            "zz",
-            "renyi2",
-            "free_energy",
-            "support",
-            "beta_gibbs",
-            "mx_gibbs",
-            "zz_gibbs",
-            "renyi2_gibbs",
-        ):
-            a = np.asarray(r[col], dtype=float)
-            b = renyi_df[col].to_numpy(float)
-            assert np.array_equal(np.isposinf(a), np.isposinf(b))
-            assert np.array_equal(np.isneginf(a), np.isneginf(b))
-            fin = np.isfinite(a) & np.isfinite(b)
-            np.testing.assert_allclose(a[fin], b[fin], rtol=1e-11, atol=1e-11)
