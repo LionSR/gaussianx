@@ -43,7 +43,8 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
-from ..gaussian import transition
+from ..gaussian import fermions, transition
+from ..gaussian.fermion_overlap import slater_overlap
 from ..geometry.manifolds import polar_retract
 from ..lattice import PeriodicLattice, dispersion_cubic
 from ..operator.contraction import hamiltonian_squared_matrix
@@ -205,10 +206,7 @@ def tv_staggered_moments(P: Array, eta: Array) -> tuple[Array, Array]:
 
 def tv_subsystem_entropy(P: Array, sub_sites: Array) -> Array:
     r"""Exact von Neumann entanglement entropy $S(\rho_A)$ of a fermionic Gaussian state on `sub_sites`."""
-    P_sub = P[jnp.ix_(sub_sites, sub_sites)]
-    P_sub = 0.5 * (P_sub + P_sub.conj().T)
-    eigs = jnp.clip(jnp.linalg.eigvalsh(P_sub), 1e-15, 1.0 - 1e-15)
-    return -jnp.sum(eigs * jnp.log(eigs) + (1.0 - eigs) * jnp.log(1.0 - eigs))
+    return fermions.entropy(fermions.normal_covariance(P[jnp.ix_(sub_sites, sub_sites)]))
 
 
 # ---------------------------------------------------------------------------
