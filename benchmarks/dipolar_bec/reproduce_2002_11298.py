@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -44,8 +45,10 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_dipolar_bec"
 CACHE_PATH = BENCH_DIR / "data_2002_11298.npz"
 META_PATH = BENCH_DIR / "timing_2002_11298.json"
-ORIG_SRC_DIR = Path(
-    "/Users/siruilu/.gemini/antigravity-cli/brain/edfff35d-eb76-40cc-bb6f-5995f25d5f4d/scratch/papers/src/2002.11298"
+ORIG_SRC_DIR = (
+    Path(os.environ["GAUSSIANX_PAPERS_DIR"]) / "2002.11298"
+    if os.environ.get("GAUSSIANX_PAPERS_DIR")
+    else BENCH_DIR / "_orig_paper_src"
 )
 
 # Exact experimental reference points extracted from the vector PDFs of arXiv:2002.11298

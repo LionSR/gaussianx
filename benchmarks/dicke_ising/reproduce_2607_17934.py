@@ -51,9 +51,10 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data"
 REPO_ROOT = HERE.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "mendonca_2026_dicke_ising"
-ORIG_SRC_DIR = Path(
-    "/Users/siruilu/.gemini/antigravity-cli/brain/edfff35d-eb76-40cc-bb6f-5995f25d5f4d"
-    "/scratch/papers/src/2607.17934"
+ORIG_SRC_DIR = (
+    Path(os.environ["GAUSSIANX_PAPERS_DIR"]) / "2607.17934"
+    if os.environ.get("GAUSSIANX_PAPERS_DIR")
+    else HERE / "_orig_paper_src"
 )
 
 # Published system sizes across Figs. 2, 4, 5, 7, 8
