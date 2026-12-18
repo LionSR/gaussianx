@@ -2,8 +2,7 @@ title: Confinement and screening in gauged fermionic PEPS
 id: gauged-gaussian-fermionic-peps-arxiv150708837
 illustration: confinement
 label: Gauged GfPEPS
-subtitle: U(1) gauge theory on a cylinder
-scope: Two settings inferred
+order: 325
 
 scope_note: |-
   Eleven of the twelve numerical figures use the published sizes. Fig. 8 still lacks its panel for $t=1$ at circumference 8. Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops one row further apart than the caption states. One curve of Fig. 13 matches only at a different parameter point. The paper does not state the circumference used in Fig. 19.
@@ -13,11 +12,11 @@ intro: |-
 
 papers:
   - arxiv: 1507.08837v2
-    status: Unconfirmed
+    tags: [unconfirmed]
     authors: Zohar, Burrello, Wahl & Cirac (2015)
     comparison: Figs. 4–6, 8, 10, 12–14, 16–19
     coverage: |-
-      **Two settings inferred**{.scope} Cylinders of circumference 6 and 8 at the published sizes, except one [gap map at circumference 8](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-8). [Fig. 10](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-10) matches only for circumference 4 and [one curve of Fig. 13](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-13) only at $(y,z)=(0,3.5)$.
+      Cylinders of circumference 6 and 8 at the published sizes, except one [gap map at circumference 8](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-8). [Fig. 10](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-10) matches only for circumference 4 and [one curve of Fig. 13](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-13) only at $(y,z)=(0,3.5)$.
     references:
       eq51: page=12
       statement6: page=17
@@ -65,76 +64,136 @@ modules: |-
 compute: |-
   Double precision on CPU. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. The $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$. The $t=0$ map at $L_1=8$ took 113 core-hours on 48 cores. The 184 points of Fig. 13 at $L_1=8$ took 28 core-hours and the 46 points at $(0,3.5)$ took 9. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.
 
-content:
-  - scope: Two settings inferred
-    text: |-
-      Eleven of the twelve numerical figures use the published sizes. Fig. 8 still lacks its panel for $t=1$ at circumference 8. Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops one row further apart than the caption states. One curve of Fig. 13 matches only at a different parameter point. The paper does not state the circumference used in Fig. 19.
-
-  - guide: Figure guide
-    columns:
-      - Paper
-      - Observable
-      - Comparison
-    rows:
-      - - Figs. 1–3, 7, 9, 11, 15
-        - Fiducial state, bond projection, gauged vertex, loop operators and schematic phase diagrams
-        - Schematic
-      - - "[Fig. 4](#zohar-2015-fig-4)"
-        - Bloch components of the covariance matrix
-        - Same patterns. The paper gives no colour scale
-      - - "[Fig. 5](#zohar-2015-fig-5)"
-        - Gapless lines and their Chern numbers
-        - Same lines and Chern numbers
-      - - "[Fig. 6](#zohar-2015-fig-6)"
-        - Real-space correlations at the magic point
-        - Same decay and sublattice structure
-      - - "[Fig. 8](#zohar-2015-fig-8)"
-        - Transfer-operator gap in the $(y,z)$ plane
-        - "**Open**{.scope} Three panels on the published $101\times71$ grid. The panel for $t=1$ and $L_1=8$ is not computed yet"
-      - - "[Fig. 10](#zohar-2015-fig-10)"
-        - Correlation of two non-contractible Wilson loops
-        - "**Inferred**{.scope} Matches at $L_1=4$ with one more row of separation, not at the caption's settings"
-      - - "[Fig. 12](#zohar-2015-fig-12)"
-        - Wilson loops without matter
-        - Same area and perimeter laws
-      - - "[Fig. 13](#zohar-2015-fig-13)"
-        - Gap as the matter coupling $t$ grows
-        - "**Inferred**{.scope} Three curves agree. The fourth agrees at $(y,z)=(0,3.5)$, not at $(0,5)$"
-      - - "[Fig. 14](#zohar-2015-fig-14)"
-        - Meson string
-        - Same decay in all four phases
-      - - "[Fig. 16](#zohar-2015-fig-16)"
-        - Wilson loops with matter
-        - Same ranges and branches
-      - - "[Fig. 17](#zohar-2015-fig-17)"
-        - Horseshoe order parameter
-        - Same plateaus. The right panel is a schematic
-      - - "[Fig. 18](#zohar-2015-fig-18)"
-        - Wilson loop, 't Hooft loop, meson and gap along $z=1.5$
-        - All four curves agree
-      - - "[Fig. 19](#zohar-2015-fig-19)"
-        - $4\times3$ Wilson loop along a cut
-        - "**Inferred**{.scope} Agrees at $L_1=8$. The paper does not state $L_1$"
-
+notes:
   - note: Use the gap of two rows
-    severity: 3
-    confidence: 4
+    tags: [s3, c4, convention, missing]
+    refs: [fig8, fig13, fig18]
     question:
       id: zohar-gap-convention
-      refs: [fig8, fig13, fig18]
       needs: source
       target: {transfer_operator: one row or two rows, gap: as defined by the authors}
       observables: [gap]
     body: |-
-      The paper defines the gap from the two largest eigenvalues of the transfer matrix and does not say whether that matrix spans one row or two. Rows of even and odd vertices differ, with $\mathcal{T}_{\mathrm{odd}}=\mathcal{T}_{\mathrm{even}}^\dagger$. We use $\Delta=1-\lambda_2/\lambda_1$ of $\mathcal{T}_{\mathrm{odd}}\mathcal{T}_{\mathrm{even}}$.
+      The paper defines the gap from the two largest eigenvalues of the transfer matrix and does not say whether that matrix spans one row or two. Rows of even and odd vertices differ, with $\mathcal{T}_{\mathrm{odd}=\mathcal{T}_{\mathrm{even}^\dagger$. We use $\Delta=1-\lambda_2/\lambda_1$ of $\mathcal{T}_{\mathrm{odd}\mathcal{T}_{\mathrm{even}$.
 
       In [Fig. 18][fig18] this gives $0.941$ and $0.762$ at $y=0$ and $0.65$, where the plot shows $0.93$ and $0.75$. A gap per single row, $1-\sqrt{\lambda_2/\lambda_1}$, gives $0.757$ and $0.512$. The same definition matches three curves of [Fig. 13][fig13] at all $t$.
     next_check: Confirm the definition of the transfer matrix in the authors' code or text.
 
   - note: Compare magnitudes of the meson string
+    tags: [convention]
+    refs: [fig14, fig17]
     collapsed: true
     body: |-
       The sign of $\langle M^\dagger(l)\rangle$ of [Eq. (152)][eq152] depends on the order of the two fermion operators at the ends of the string. The paper plots magnitudes and so do we. An operator-level contraction on small cylinders fixes the sign that `meson_string_expectation` returns for its documented operator order.
+
+  - note: Find the settings behind Fig. 10
+    tags: [s4, c4, inferred, parameters]
+    refs: [fig10]
+    question:
+      id: zohar-loop-correlator
+      needs: source
+      target: {circumference: 6, loop_rows: 20 and 20 + l2}
+      observables: [connected loop correlator]
+    body: |-
+      With the caption's settings the correlator of [Eq. (146)][eq146] decays exponentially in all four phases, but its values differ from the plot. In phase A at $l_2=2$ we find $3.4\times10^{-27}$ where the plot shows about $3\times10^{-21}$. In phase B it falls by a factor of about 40 per row where the plot shows about 12.
+
+      On a cylinder of circumference 4, with the loops $l_2+1$ rows apart, all four curves agree with values read from the plot.
+
+      | Phase | Plot at $l_2=0,1,2$ | $L_1=4$, separation $l_2+1$ |
+      |---|---|---|
+      | A | $3\times10^{-12}$, $1.2\times10^{-18}$, $3\times10^{-21}$ | $3.4\times10^{-12}$, $1.2\times10^{-18}$, $2.9\times10^{-21}$ |
+      | B | $1\times10^{-8}$, $2\times10^{-10}$, $8\times10^{-11}$ | $1.2\times10^{-8}$, $1.8\times10^{-10}$, $7.9\times10^{-11}$ |
+      | C | $2\times10^{-10}$, $2\times10^{-12}$, $2\times10^{-14}$ | $2.0\times10^{-10}$, $2.0\times10^{-12}$, $2.0\times10^{-14}$ |
+      | D | $5\times10^{-12}$, $4\times10^{-13}$, $3\times10^{-14}$ | $4.9\times10^{-12}$, $4.0\times10^{-13}$, $3.3\times10^{-14}$ |
+
+      The circumference and the offset are inferred from this agreement alone. The connected correlator is tested against dense transfer matrices at $L_1=4$.
+    next_check: Ask the authors which circumference and row offset produced the plotted points.
+
+  - note: Find the point behind the (0, 5) curve of Fig. 13
+    tags: [s3, c3, inferred, labels]
+    refs: [fig13]
+    question:
+      id: zohar-gap-curve-point
+      needs: source
+      target: {point: "(y, z) of the curve labelled (0, 5)", circumference: 8}
+      observables: [gap]
+    body: |-
+      At $(y,z)=(0,5)$ and $L_1=8$ the gap is $0.992$, $0.924$ and $0.852$ at $t=3$, $5$ and $6.4$. The plot shows about $0.96$, $0.815$ and $0.72$. At $(0,3.5)$ we find $0.955$, $0.816$ and $0.721$. The other three curves agree at their stated points with the same code, and all residuals are below $10^{-10}$.
+
+      We found $(0,3.5)$ by trying values of $z$ at $L_1=6$. The agreement suggests that the legend differs from the point used, but it does not prove it.
+    next_check: Ask the authors which point produced the curve labelled (0, 5).
+
+  - note: Use circumference 8 for Fig. 19
+    tags: [s2, c4, inferred, missing]
+    refs: [fig19]
+    question:
+      id: zohar-wilson-cut-circumference
+      needs: source
+      target: {circumference: as used by the authors, loop: 4 × 3}
+      observables: [Wilson loop]
+    body: |-
+      The text gives the loop size and the cut but not the circumference. At $L_1=8$ the main peak is $1.66\times10^{-3}$, against $1.65\times10^{-3}$ in the plot. At $L_1=6$ it is $1.95\times10^{-3}$, shown in grey.
+    next_check: Confirm the circumference used for this figure.
+
+content:
+  - ledger:
+      guide: Figure guide
+      columns:
+        item: Paper
+        description: Observable
+        status: Comparison
+      rows:
+        - item: Figs. 1–3, 7, 9, 11, 15
+          description: Fiducial state, bond projection, gauged vertex, loop operators and schematic phase diagrams
+          tags: [schematic]
+        - refs: [fig4]
+          description: Bloch components of the covariance matrix
+          tags: [compared]
+          detail: Same patterns. The paper gives no colour scale
+        - refs: [fig5]
+          description: Gapless lines and their Chern numbers
+          tags: [compared]
+          detail: Same lines and Chern numbers
+        - refs: [fig6]
+          description: Real-space correlations at the magic point
+          tags: [compared]
+          detail: Same decay and sublattice structure
+        - refs: [fig8]
+          description: Transfer-operator gap in the $(y,z)$ plane
+          tags: [partial]
+          detail: Three of four panels. The panel for $t=1$ and $L_1=8$ is not computed yet
+        - refs: [fig10]
+          description: Correlation of two non-contractible Wilson loops
+          tags: [compared, parameters]
+          detail: Matches at $L_1=4$ with one more row of separation, not at the caption's settings
+        - refs: [fig12]
+          description: Wilson loops without matter
+          tags: [compared]
+          detail: Same area and perimeter laws
+        - refs: [fig13]
+          description: Gap as the matter coupling $t$ grows
+          tags: [compared, labels]
+          detail: Three curves agree. The fourth agrees at $(y,z)=(0,3.5)$, not at $(0,5)$
+        - refs: [fig14]
+          description: Meson string
+          tags: [compared]
+          detail: Same decay in all four phases
+        - refs: [fig16]
+          description: Wilson loops with matter
+          tags: [compared]
+          detail: Same ranges and branches
+        - refs: [fig17]
+          description: Horseshoe order parameter
+          tags: [compared]
+          detail: Same plateaus. The right panel is a schematic
+        - refs: [fig18]
+          description: Wilson loop, 't Hooft loop, meson and gap along $z=1.5$
+          tags: [compared]
+          detail: All four curves agree
+        - refs: [fig19]
+          description: $4\times3$ Wilson loop along a cut
+          tags: [compared, missing]
+          detail: Agrees at $L_1=8$. The paper does not state $L_1$
 
   - divider: true
 
@@ -228,7 +287,6 @@ content:
         White marks a point where a residual stays above $10^{-3}$ after 40 Lanczos steps. This happens at 24 points of the $t=0$, $L_1=8$ panel, which are 6 independent points on the curved lines between $(1.2,0.65)$ and $(1.9,1.6)$. The paper's white points sit near $(\pm1,0)$ instead, where our calculation converges.
 
         The map uses the symmetry of the gap under $(y,z)\to(-y,-z)$, and at $t=0$ under each sign separately. The tests check both.
-      limits: true
 
   - section: Fig. 10 · Correlation of non-contractible loops
     id: zohar-2015-fig-10
@@ -248,32 +306,6 @@ content:
         alt: Loop correlator at circumference 6 and at circumference 4 with one more row of separation
       result: |-
         **The left panel does not match the paper.** It follows the caption, with $L_1=6$ and loops $l_2$ rows apart. The right panel uses $L_1=4$ and loops $l_2+1$ rows apart and reproduces the published points. See [the note below](#note-find-the-settings-behind-fig-10). The last points of the right panel level off near $10^{-32}$ in A and $10^{-22}$ in C. This is rounding noise, as the caption anticipates.
-      limits: true
-
-  - note: Find the settings behind Fig. 10
-    severity: 4
-    confidence: 4
-    question:
-      id: zohar-loop-correlator
-      refs: [fig10]
-      needs: source
-      target: {circumference: 6, loop_rows: 20 and 20 + l2}
-      observables: [connected loop correlator]
-    body: |-
-      With the caption's settings the correlator of [Eq. (146)][eq146] decays exponentially in all four phases, but its values differ from the plot. In phase A at $l_2=2$ we find $3.4\times10^{-27}$ where the plot shows about $3\times10^{-21}$. In phase B it falls by a factor of about 40 per row where the plot shows about 12.
-
-      On a cylinder of circumference 4, with the loops $l_2+1$ rows apart, all four curves agree with values read from the plot.
-
-      | Phase | Plot at $l_2=0,1,2$ | $L_1=4$, separation $l_2+1$ |
-      |---|---|---|
-      | A | $3\times10^{-12}$, $1.2\times10^{-18}$, $3\times10^{-21}$ | $3.4\times10^{-12}$, $1.2\times10^{-18}$, $2.9\times10^{-21}$ |
-      | B | $1\times10^{-8}$, $2\times10^{-10}$, $8\times10^{-11}$ | $1.2\times10^{-8}$, $1.8\times10^{-10}$, $7.9\times10^{-11}$ |
-      | C | $2\times10^{-10}$, $2\times10^{-12}$, $2\times10^{-14}$ | $2.0\times10^{-10}$, $2.0\times10^{-12}$, $2.0\times10^{-14}$ |
-      | D | $5\times10^{-12}$, $4\times10^{-13}$, $3\times10^{-14}$ | $4.9\times10^{-12}$, $4.0\times10^{-13}$, $3.3\times10^{-14}$ |
-
-      The circumference and the offset are inferred from this agreement alone. The connected correlator is tested against dense transfer matrices at $L_1=4$.
-    next_check: Ask the authors which circumference and row offset produced the plotted points.
-
 
   - section: Fig. 12 · Area and perimeter laws
     id: zohar-2015-fig-12
@@ -326,22 +358,6 @@ content:
         | $(5,0.1)$ | 0.979 | 0.832 | 0.98 | 0.83 |
         | $(0,5)$ | 0.992 | 0.852 | 0.96 | 0.72 |
         | $(0,3.5)$ | 0.955 | 0.721 | | |
-      limits: true
-
-  - note: Find the point behind the (0, 5) curve of Fig. 13
-    severity: 3
-    confidence: 3
-    question:
-      id: zohar-gap-curve-point
-      refs: [fig13]
-      needs: source
-      target: {point: "(y, z) of the curve labelled (0, 5)", circumference: 8}
-      observables: [gap]
-    body: |-
-      At $(y,z)=(0,5)$ and $L_1=8$ the gap is $0.992$, $0.924$ and $0.852$ at $t=3$, $5$ and $6.4$. The plot shows about $0.96$, $0.815$ and $0.72$. At $(0,3.5)$ we find $0.955$, $0.816$ and $0.721$. The other three curves agree at their stated points with the same code, and all residuals are below $10^{-10}$.
-
-      We found $(0,3.5)$ by trying values of $z$ at $L_1=6$. The agreement suggests that the legend differs from the point used, but it does not prove it.
-    next_check: Ask the authors which point produced the curve labelled (0, 5).
 
   - section: Fig. 14 · Meson string
     id: zohar-2015-fig-14
@@ -442,17 +458,59 @@ content:
         alt: Wilson loop along the cut for two circumferences
       result: |-
         At $L_1=8$ the curve has a first maximum of $0.56\times10^{-3}$ at $y=0.35$, a minimum of $0.40\times10^{-3}$ at $y=0.55$ and a main peak of $1.66\times10^{-3}$ at $y=0.9$. The plot shows $0.55\times10^{-3}$, $0.40\times10^{-3}$ and $1.65\times10^{-3}$ at the same positions.
-      limits: true
 
-  - note: Use circumference 8 for Fig. 19
-    severity: 2
-    confidence: 4
-    question:
-      id: zohar-wilson-cut-circumference
-      refs: [fig19]
-      needs: source
-      target: {circumference: as used by the authors, loop: 4 × 3}
-      observables: [Wilson loop]
-    body: |-
-      The text gives the loop size and the cut but not the circumference. At $L_1=8$ the main peak is $1.66\times10^{-3}$, against $1.65\times10^{-3}$ in the plot. At $L_1=6$ it is $1.95\times10^{-3}$, shown in grey.
-    next_check: Confirm the circumference used for this figure.
+comparison:
+  order: 225
+  heading: Gauged fermionic PEPS
+  target_label: Published figure
+  rows:
+    - target: "Zohar et al. (2015) · [Fig. 4][confinement.fig4]"
+      calculation: "[Bloch components](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-4)"
+      limits: >-
+        A rotation by $\pi/2$ maps $R\to R$, $I\to P$ and $P\to-I$ to $5.6\times10^{-16}$. The paper gives no colour scale.
+    - target: "Zohar et al. (2015) · [Fig. 5][confinement.fig5]"
+      calculation: "[Gapless lines](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-5)"
+      limits: >-
+        Chern numbers $0$, $-2$, $+2$, $-2$ and $0$ on the sets A to E, as printed.
+    - target: "Zohar et al. (2015) · [Fig. 6][confinement.fig6]"
+      calculation: "[Magic-point correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-6)"
+      limits: >-
+        Exponential decay on $50\times50$ sites. Entries forbidden by the sublattice rule stay below $1.1\times10^{-17}$.
+    - target: "Zohar et al. (2015) · [Fig. 8][confinement.fig8]"
+      calculation: "[Gap maps](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-8)"
+      limits: >-
+        **Open.** Three panels on the published $101\times71$ grid. At $t=0$ and $(0,1)$ the gap falls from $0.648$ at circumference 6 to $0.455$ at circumference 8. The panel for $t=1$ at circumference 8 is [not computed yet](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8).
+    - target: "Zohar et al. (2015) · [Fig. 10][confinement.fig10]"
+      calculation: "[Loop correlator](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-10)"
+      limits: >-
+        **Inferred.** The published points match at circumference 4 with the loops one row further apart. At the caption's circumference 6 phase A gives $3.4\times10^{-27}$ at $l_2=2$ where the plot shows about $3\times10^{-21}$.
+    - target: "Zohar et al. (2015) · [Fig. 12][confinement.fig12]"
+      calculation: "[Wilson loops without matter](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-12)"
+      limits: >-
+        Creutz ratio $0.6702$ in the confining phase, against $0.67$ in the paper. Below $5\times10^{-7}$ in the two perimeter-law phases.
+    - target: "Zohar et al. (2015) · [Fig. 13][confinement.fig13]"
+      calculation: "[Gap against matter coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-13)"
+      limits: >-
+        **Inferred.** Three curves agree to $0.005$. The curve labelled $(0,5)$ gives $0.852$ at $t=6.4$ against $0.72$ in the plot. The point $(0,3.5)$ gives $0.721$.
+    - target: "Zohar et al. (2015) · [Fig. 14][confinement.fig14]"
+      calculation: "[Meson string](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-14)"
+      limits: >-
+        $\ln\lvert\langle M^\dagger(21)\rangle\rvert=-67.7$, $-31.6$, $-17.8$ and $-34.1$ in A to D.
+    - target: "Zohar et al. (2015) · [Fig. 16][confinement.fig16]"
+      calculation: "[Wilson loops with matter](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-16)"
+      limits: >-
+        The largest loop gives $-\ln W=165.3$, $36.8$, $39.9$ and $90.9$ in A to D.
+    - target: "Zohar et al. (2015) · [Fig. 17][confinement.fig17]"
+      calculation: "[Horseshoe order parameter](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-17)"
+      limits: >-
+        $\ln\rho$ saturates at $-0.008$, $-1.08$ and $-4.40$ in A, C and D and falls to $-8.06$ in B.
+    - target: "Zohar et al. (2015) · [Fig. 18][confinement.fig18]"
+      calculation: "[Cut along $z=1.5$](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-18)"
+      limits: >-
+        Gaps within $0.012$ of six values read from the plot. Wilson loop, 't Hooft loop and meson follow the published curves.
+    - target: "Zohar et al. (2015) · [Fig. 19][confinement.fig19]"
+      calculation: "[Wilson loop along a cut](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-19)"
+      limits: >-
+        **Inferred.** Peak of $1.66\times10^{-3}$ at circumference 8, against $1.65\times10^{-3}$ in the plot. The paper does not state the circumference.
+  footer: |-
+    [Gauged GfPEPS data and instructions](gauged_gfpeps/README.md)

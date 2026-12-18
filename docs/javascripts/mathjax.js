@@ -10,6 +10,7 @@ window.MathJax = {
   },
   options: {
     ignoreHtmlClass: ".*|",
-    processHtmlClass: "arithmatex",
+    // Material copies the heading text into the navigation without its wrapper.
+    processHtmlClass: "arithmatex|md-ellipsis",
   },
 };

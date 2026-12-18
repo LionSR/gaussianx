@@ -1,16 +1,15 @@
-{% import "notes.md.j2" as notes -%}
+{% import "notes.md.j2" as notes with context -%}
+{% from "tags.md.j2" import tags with context -%}
 # {{ index.title }}
 
-{% set statuses = pages.values()|map(attribute="papers")|sum(start=[])|map(attribute="status")|list %}
-{% set full = statuses.count("Full match") %}
-**{{ paper_count }} papers** · {{ full }} full {{ "match" if full == 1 else "matches" }} · {{ statuses.count("Partial") }} partial · {{ statuses.count("Unconfirmed") }} unconfirmed · {{ statuses.count("Theory") }} theory
+{{ counts.summary }}
 
 {{ index.intro }}
 
 <div class="problem-grid" markdown="1">
 
 {% for page in pages.values() %}
-- [:physics-{{ page.illustration }}: **{{ page.label }}** {% if page.scope is defined %}<span class="scope">{{ page.scope }}</span>{% else %}{{ page.subtitle }}{% endif %}]({{ page.path }})
+- [:physics-{{ page.illustration }}: **{{ page.label }}** {{ tags(summary_tags(page),link=false) or page.subtitle|default("") }}]({{ page.path }})
 {% endfor %}
 
 </div>
@@ -35,11 +34,26 @@
 
 {{ index.coverage }}
 
-<!-- paper filter -->
+<div class="paper-controls" hidden>
+  <label>Show
+    <select aria-label="Filter papers by comparison status">
+      <option value="">All papers ({{ counts.total }})</option>
+      {% for key, label, amount in counts.choices %}
+      <option value="{{ key }}">{{ label|e }} ({{ amount }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="button">Expand all</button>
+</div>
 
 {% for topic, group in index.groups.items() %}
+<details class="guide paper-topic" markdown="1">
+<summary markdown="block">
+
 ### {{ group.title }}{% if group.id is defined %} { #{{ group.id }} }{% endif %}
 
+
+</summary>
 
 {% if group.intro is defined %}
 {{ group.intro }}
@@ -49,8 +63,10 @@
 |---|---|
 {% for page in pages.values() if page.path.startswith(topic ~ "/") %}
 {% for paper in page.papers %}
-| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }})<br>**{{ paper.status }}** · [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ paper.coverage }} |
+| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }})<br>{{ tags(visible_tags(paper, "papers"),link=false) }} · [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ measurement_text(paper.coverage, page) }} |
 {% endfor %}
 {% endfor %}
+
+</details>
 
 {% endfor %}

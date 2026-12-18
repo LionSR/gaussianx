@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
+from benchmark_data import catalog, coverage, visible_tags, vocabulary
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "benchmarks"
@@ -110,6 +111,10 @@ class Result:
 
     label: str
     anchor: str
+    # Give ledger refs only for the calculations shown here. A related
+    # example at a different resolution can still link to a guide section.
+    refs: tuple[str, ...] = ()
+    page: str | None = None
 
 
 @dataclass(frozen=True)
@@ -127,18 +132,35 @@ class Illustration:
     explanation: str = field(kw_only=True)
     result: Result | None = field(kw_only=True, default=None)
     paper: str = ""
-    partial: bool = False
     note: str = ""
 
     @property
+    def scope(self) -> str:
+        """Use the linked comparisons' summary labels once each."""
+        if not self.result or not self.result.refs:
+            return ""
+        rows = coverage(catalog()[self.result.page or self.key])
+        if missing := set(self.result.refs) - rows.keys():
+            raise ValueError(f"{self.key}: missing coverage rows for {sorted(missing)}")
+        labels = dict.fromkeys(
+            vocabulary()[tag]["label"]
+            for ref in self.result.refs
+            for tag in visible_tags(rows[ref], "summary")
+        )
+        return " · ".join(labels)
+
+    @property
+    def setup_caption(self) -> str:
+        return " · ".join(filter(None, (self.scope, self.setup)))
+
+    @property
     def chart_description(self) -> str:
-        scope = "Partial comparison. " if self.partial else ""
         keys = (
             f" Solid blue, {self.plot.labels[0]}. Dashed orange, {self.plot.labels[1]}."
             if self.plot.labels
             else ""
         )
-        return f"{self.plot.ylabel} vs {self.plot.xlabel}.{keys} {scope}{self.setup}."
+        return f"{self.plot.ylabel} vs {self.plot.xlabel}.{keys} {self.setup_caption}."
 
     @property
     def description(self) -> str:
@@ -173,6 +195,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 2a",
             "figure-2-holstein-phonon-quadrature-profiles-and-squeezing-correlations",
+            refs=("fig2",),
         ),
         motivation="A mobile electron carries a cloud of lattice vibrations.",
         explanation="GaussianX follows the electron, so the center of the plot always marks its position.",
@@ -226,8 +249,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Fermi sea", 39, 38), ("Bound pair", 108, 27)),
         "2209.10998",
-        partial=True,
-        result=Result("Fig. 2a", "2209-fig2"),
+        result=Result("Fig. 2a", "2209-fig2", refs=("2209-fig2",)),
         motivation="An impurity can disturb the Fermi sea or bind a fermion into a molecule.",
         explanation="To compare the branches, GaussianX subtracts the energy of the extra fermion at the Fermi surface.",
         note="This equal-mass radial cut covers only Fig. 2a. Both energies include the binding offset. The export labels this cut kF/20 regardless of grid. All four spot checks agree with the kF/40 values within 10⁻⁷ in Fermi energy units.",
@@ -254,6 +276,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 13",
             "figure-13-high-temperature-decoherence-rate-fda-vs-toeplitz-vs-bosonization",
+            refs=("fig13",),
         ),
         motivation="The gas scatters differently from the two impurity spin states, reducing their coherence.",
         explanation="GaussianX extracts the rate from the long-time decay of the Ramsey contrast.",
@@ -278,10 +301,10 @@ def systems() -> Iterator[Illustration]:
         ),
         (("More charge", 17, 7), ("Less charge", 105, 78)),
         "1910.01792",
-        partial=True,
         result=Result(
             "Fig. 5a",
             "arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t",
+            refs=("1910-fig5",),
         ),
         motivation="Phonons favor pairs on the same site, while repulsion pushes electrons apart.",
         explanation="The abrupt switch on eight sites hides a narrow intermediate regime in the larger published system.",
@@ -307,7 +330,9 @@ def systems() -> Iterator[Illustration]:
         (("Spin pair", 47, 17), ("Lattice", 112, 63)),
         "1912.11907",
         result=Result(
-            "Fig. 3a", "figure-3ab-temperature-cuts-of-gaps-and-filling-response"
+            "Fig. 3a",
+            "figure-3ab-temperature-cuts-of-gaps-and-filling-response",
+            refs=("fig3",),
         ),
         motivation="Heating disrupts the collective order of electron pairs.",
         explanation="This curve follows the uniform pairing amplitude, so it cannot tell you whether individual pairs survive locally.",
@@ -331,8 +356,11 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Laser", 28, 22), ("Ion", 98, 46)),
         "2108.13730",
-        partial=True,
-        result=Result("Fig. S6b", "figure-s6-phase-separated-domain-wall-width-w_z"),
+        result=Result(
+            "Fig. S6b",
+            "figure-s6-phase-separated-domain-wall-width-w_z",
+            refs=("figs6",),
+        ),
         motivation="A spin-dependent force separates the ions into domains of opposite spin.",
         explanation="Partly polarized ions contribute more to the width when they sit farther from the center of the wall.",
         note="On the 48-ion branch the root-mean-square width falls from about 18 sites to less than one. We take the square root of the second moment in Eq. S46. The weakest force shown samples a metastable domain wall.",
@@ -360,7 +388,9 @@ def systems() -> Iterator[Illustration]:
         (("Spin", 12, 16), ("Vibration", 115, 59)),
         "2110.03227",
         result=Result(
-            "Fig. 3a", "arxiv211003227-fig-3-real-time-spinphonon-dynamics-n-2-4-16"
+            "Fig. 3a",
+            "arxiv211003227-fig-3-real-time-spinphonon-dynamics-n-2-4-16",
+            refs=("fig3",),
         ),
         motivation="The motion of the ions can transfer population between spin states.",
         explanation="A negative polarization means a measurement is more likely to find the spin down than up.",
@@ -389,7 +419,9 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Cavity mode", 45, 22), ("Spin", 110, 53)),
         "2607.17934",
-        result=Result("Fig. 2b", "fig-2-pure-dicke-model-j-0-n-10text100"),
+        result=Result(
+            "Fig. 2b", "fig-2-pure-dicke-model-j-0-n-10text100", refs=("fig2",)
+        ),
         motivation="Many spins acting together can populate a cavity without an external drive.",
         explanation="Counting photons per spin reveals how the onset sharpens as the number of spins grows.",
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
@@ -413,10 +445,10 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Cylinder", 25, 10), ("Sites", 108, 61)),
         "2607.08176",
-        partial=True,
         result=Result(
             "Table II",
             "arxiv260708176-table-ii-bulk-polaronic-hopping-renormalization-along-u-2lambda",
+            refs=("tableii",),
         ),
         motivation="An electron has to rearrange the lattice when it hops.",
         explanation="The two curves separate most at strong coupling, where the short cylinder predicts a larger reduction.",
@@ -443,6 +475,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 8",
             "figure-8-real-time-1-particle-survival-weight-and-beliaev-damping",
+            refs=("fig8",),
         ),
         motivation="Interactions can split a collective excitation into a pair.",
         explanation="Only at the higher momentum can two excitations share the original energy and momentum.",
@@ -469,6 +502,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 4",
             "fig-4-critical-atom-number-of-self-bound-liquid-droplets-in-dysprosium-162",
+            refs=("fig4",),
         ),
         motivation="Contact repulsion competes with the attraction between aligned magnetic dipoles.",
         explanation="GaussianX varies the atom count until the lowest-energy state switches from a dilute gas to a dense liquid.",
@@ -521,7 +555,9 @@ def systems() -> Iterator[Illustration]:
         ),
         (("1D chain", 33, 15), ("2D lattice", 104, 79)),
         "2308.06700",
-        result=Result("Fig. 1", "fig-1-two-body-binding-energy-in-1d-and-2d"),
+        result=Result(
+            "Fig. 1", "fig-1-two-body-binding-energy-in-1d-and-2d", refs=("fig1",)
+        ),
         motivation="A square lattice gives each fermion more directions to hop away from its partner.",
         explanation="The vertical gap measures how much more energy it takes to break a pair on the chain.",
         note="Place two fermions with opposite spins on a periodic chain or a square lattice. The binding energy measures the energy needed to separate them. These Gaussian calculations use a 60-site ring and a 10 × 10 square.",
@@ -548,6 +584,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 2",
             "figure-2-attractive-2d-hubbard-dispersion-on-31-times-31-12055113-fig-2-tables-iii",
+            refs=("fig2",),
         ),
         motivation="At momentum π, neighboring sites oscillate exactly out of phase.",
         explanation="With an odd number of sites, the two nearest allowed momenta straddle π and share the minimum.",
@@ -573,7 +610,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Gas atom", 16, 23), ("Orbit", 102, 62)),
         "1905.08523",
-        result=Result("Fig. 5a", "1905-fig5"),
+        result=Result("Fig. 5a", "1905-fig5", refs=("1905a-fig5",)),
         motivation="A denser gas brings more atoms within reach of the central spin.",
         explanation="GaussianX extracts the dominant frequency from oscillations of the central spin’s magnetization.",
         note="As in Fig. 5a, the transverse spin coupling is √2 times the longitudinal coupling. The calculation uses 80 bath modes and zero magnetic field.",
@@ -599,6 +636,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 5",
             "arxiv180203861-fig-5-zero-temperature-magnetization-vs-bethe-ansatz",
+            refs=("1802-fig5",),
         ),
         motivation="A magnetic field competes with the cloud of electrons screening an impurity spin.",
         explanation="As the spin aligns, the curve flattens and another increase in field has less effect.",
@@ -626,6 +664,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 2b",
             "fig-2-240414148-cavity-enhanced-kondo-temperature-screening-length-and-universal-scaling",
+            refs=("fig2",),
         ),
         motivation="The cavity changes how far electrons spread out to screen a magnetic impurity.",
         explanation="GaussianX integrates spin correlations outward from the impurity to estimate the size of the cloud.",
@@ -649,10 +688,10 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Cloud", 36, 41), ("Impurity", 79, 73)),
         "2105.01088",
-        partial=True,
         result=Result(
             "Fig. 4",
             "figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling",
+            refs=("fig4",),
         ),
         motivation="Weakening the link between an impurity and its neighbors can extend its influence.",
         explanation="GaussianX fits the spin correlations over the uniform part of the chain and extrapolates longer lengths.",
@@ -676,10 +715,10 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Lead", 16, 36), ("Vibration", 76, 63)),
         "1904.00932",
-        partial=True,
         result=Result(
             "Fig. 6a and 6c",
             "figure-6-andersonholstein-phonon-dressed-spectral-function",
+            refs=("fig6",),
         ),
         motivation="Adding an electron to a molecule can also excite a vibration.",
         explanation="At stronger coupling the orbital nearly empties. The smaller peak to the right of the polaron peak costs one extra quantum of vibration.",
@@ -703,9 +742,10 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Lead", 20, 36), ("Spin", 81, 55)),
         "2501.05562",
-        partial=True,
         result=Result(
-            "Fig. 6b", "fig-6-regime-i-ac-josephson-effect-and-quasiparticle-threshold"
+            "Fig. 6b",
+            "fig-6-regime-i-ac-josephson-effect-and-quasiparticle-threshold",
+            refs=("fig6",),
         ),
         motivation="A voltage makes the phase difference between two superconductors change steadily.",
         explanation="The slope reflects the charge of a Cooper pair, which carries twice the charge of an electron.",
@@ -732,6 +772,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 1b",
             "figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking",
+            refs=("1805-fig1",),
         ),
         motivation="Separating opposite charges stretches a string of electric flux that costs energy.",
         explanation="The curve flattens once two short strings cost less energy than a single long one.",
@@ -810,10 +851,10 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Spin pattern", 10, 17), ("Rotated copy", 115, 64)),
         "1408.2567",
-        partial=True,
         result=Result(
             "Fig. 3",
             "arxiv14082567-fig-3-correlation-energy-recovery-kappa1n-on-6times-6-and-8times-8",
+            refs=("fig3",),
         ),
         motivation="Projection restores spin and lattice symmetries in a Slater state.",
         explanation="GaussianX measures the gain against the gap between restricted Hartree–Fock and a quantum Monte Carlo reference.",
@@ -866,6 +907,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 10",
             "figure-10-homodyne-measurement-rejection-sampling-for-cat-and-gkp-states",
+            refs=("fig10",),
         ),
         motivation="A small displacement moves the peaks off the grid, making the error detectable.",
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
@@ -894,6 +936,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 3a",
             "figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence",
+            refs=("fig3",),
         ),
         motivation="The photon count levels off when the drive replaces photons as fast as they escape.",
         explanation="Individual measurements count whole photons, and some find the cavity empty.",
@@ -920,6 +963,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Energy check",
             "figure-4-diagnostics-conservation-laws-schrodinger-residual-and-berry-phase",
+            refs=("fig4",),
         ),
         motivation="Both approximations start from the same state and use the same fixed Hamiltonian.",
         explanation="The McLachlan projection minimizes the instantaneous error in Schrödinger’s equation, which leaves room for energy drift.",
@@ -974,6 +1018,7 @@ def systems() -> Iterator[Illustration]:
         result=Result(
             "Table VI",
             "critical-transverse-field-ising-model-n-100-j-h-1-gaussianx-vs-published-table-vi",
+            refs=("tablevi",),
         ),
         motivation="Adding one auxiliary mode per site lets us represent the two sites’ mixed state in a pure state.",
         explanation="Beyond half a ring, the shorter path between the sites runs the other way, so the curve rises again.",
@@ -1004,10 +1049,8 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Edge hopping", 51, 10), ("Bulk pair", 93, 65)),
         "1405.0447",
-        partial=True,
         result=Result(
-            "Figs. 2 and 10",
-            "wahl-2014-fig-2",
+            "Figs. 2 and 10", "wahl-2014-fig-2", refs=("1405-fig2", "1405-fig10")
         ),
         motivation="Cutting a two-dimensional state reveals how distant sites interact along the boundary.",
         explanation="Each curve starts at one because we divide by its own nearest-neighbor value.",
@@ -1062,6 +1105,7 @@ def problems() -> Iterator[Illustration]:
         result=Result(
             "Ground-state errors",
             "1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard",
+            page="superposition",
         ),
         motivation="A single Slater determinant misses correlations between repelling fermions.",
         explanation="Each step down the vertical axis means the energy error has shrunk tenfold.",
@@ -1094,6 +1138,7 @@ def problems() -> Iterator[Illustration]:
         result=Result(
             "Thermal mixtures",
             "1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard",
+            page="superposition",
         ),
         motivation="Heating spreads probability over more states, so a small mixture soon hits its limit.",
         explanation="The flat curve shows that the two states already contribute equally at the lowest temperature shown.",
@@ -1165,7 +1210,10 @@ def problems() -> Iterator[Illustration]:
         (("Mode", 52, 58), ("Pair states", 115, 32)),
         "1907.04837",
         result=Result(
-            "1D spectrum in Fig. 2", "figure-2-excitation-spectra-in-1d-2d-and-3d"
+            "1D spectrum in Fig. 2",
+            "figure-2-excitation-spectra-in-1d-2d-and-3d",
+            refs=("fig2",),
+            page="bose-hubbard",
         ),
         motivation="The two excitations would have to share both the original energy and momentum.",
         explanation="The mode comes closest to the pair threshold near the middle of the momentum range.",
@@ -1192,6 +1240,8 @@ def problems() -> Iterator[Illustration]:
         result=Result(
             "Fig. 3",
             "figure-3-subsystem-renyi-2-entanglement-entropy-and-random-wgs-variance-audit",
+            refs=("2204-fig3",),
+            page="spins",
         ),
         motivation="Cutting a spin glass into two groups exposes correlations across the cut.",
         explanation="The curve is symmetric because both groups have equal entropy when the full state is pure.",
