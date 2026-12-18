@@ -22,3 +22,9 @@ MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustr
 5. Inspect the wide, square and portrait figures in both themes. Check that the diagram labels point to the right objects, the plot answers the question, and axes and keys remain legible on a phone.
 
 The renderer checks XML, matching example keys, finite values, increasing abscissas and axis limits. Numerical work belongs in the source calculation. The chart template only maps the recorded values to the selected scale.
+
+## Extend the API reference
+
+The [API overview](../reference/gaussianx/index.md) groups top-level modules by task. Add a link there when introducing a new top-level module. [The generator](../gen_ref_pages.py) discovers public submodules and builds both the sidebar and the lists on package pages.
+
+The overview uses the same physics icons as [Home](../README.md). Each illustration links to the object used in the example. Keep the same names in the notebook and in the captions, and check the links in the built site.

@@ -1,0 +1,15 @@
+{% extends "_base/module.html.jinja" %}
+
+{% block summary scoped %}
+  {{ super() }}
+  {% if root and config.extra.get("submodules") %}
+    <nav class="api-submodules" aria-label="Submodules of {{ module.path }}">
+      <strong>{{ "Submodule" if config.extra.submodules | length == 1 else "Submodules" }}</strong>
+      <ul>
+        {% for name in config.extra.submodules %}
+          <li><a href="{{ name }}/">{{ name }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+  {% endif %}
+{% endblock %}

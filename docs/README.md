@@ -1,6 +1,8 @@
 # gaussianx documentation
 
-Use gaussianx to study quantum many-body systems with Gaussian states and their non-Gaussian extensions. [Choose a method](user_guide/introduction.md) or [run your first calculation](user_guide/quickstart.ipynb) in JAX.
+Study quantum many-body systems in JAX with Gaussian states and their non-Gaussian extensions.
+
+[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](reference/gaussianx/index.md)
 
 <figure class="doc-figure" markdown="1">
 
@@ -28,7 +30,7 @@ Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpos
 
 - [Quench a chain](user_guide/quickstart.ipynb), [build a model](user_guide/new_model.ipynb) or [resume a sweep](user_guide/experiments.ipynb).
 - Try [non-Gaussian transformations](user_guide/non_gaussian.ipynb), [superpositions](user_guide/lcgs.ipynb) or [matrix product states](user_guide/ngsmps.ipynb).
-- Explore the [benchmarks](benchmarks/index.md), [notation](notation.md) and [API](reference/gaussianx/index.md).
+- Compare [benchmarks](benchmarks/index.md) or check the [notation](notation.md).
 
 ## Package architecture
 

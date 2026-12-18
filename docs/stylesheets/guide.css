@@ -31,6 +31,23 @@ body[data-md-color-scheme] {
   --md-typeset-a-color: var(--blue);
   --md-accent-fg-color: var(--rust);
   --paper: var(--md-default-bg-color);
+  --md-code-hl-name-color: var(--md-code-fg-color);
+  --md-code-hl-variable-color: var(--md-code-fg-color);
+  --md-code-hl-function-color: var(--blue);
+  --md-code-hl-keyword-color: var(--blue);
+  --md-code-hl-constant-color: var(--md-default-fg-color--light);
+  --md-code-hl-number-color: var(--rust);
+  --md-code-hl-string-color: var(--rust);
+  --md-code-hl-comment-color: var(--md-default-fg-color--light);
+  --md-code-hl-operator-color: var(--md-default-fg-color--light);
+  --md-code-hl-punctuation-color: var(--md-default-fg-color--light);
+}
+
+/* Align the header, tabs and document columns, including unillustrated pages. */
+@media screen and (min-width: 76.25em) {
+  .md-grid {
+    max-width: 76rem;
+  }
 }
 
 .md-header .md-header__button.md-logo {
@@ -75,6 +92,7 @@ body[data-md-color-scheme] {
 .md-typeset h1 {
   font-size: clamp(1.48em, 2.45vw, 2em);
   margin-bottom: 0.78em;
+  overflow-wrap: anywhere;
 }
 .md-typeset h2 {
   font-size: 1.425em;
@@ -89,8 +107,15 @@ body[data-md-color-scheme] {
 .md-typeset a {
   text-underline-offset: 0.19em;
 }
-.md-typeset p a:not(:has(img), .headerlink):is(:focus-visible, :hover) {
+.md-typeset
+  :is(p, li, dd, td)
+  a:where(:not(:has(img, svg), .headerlink, .md-button)) {
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+.md-typeset a:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
 }
 .md-typeset code {
   border-radius: 0.18rem;
@@ -100,6 +125,16 @@ body[data-md-color-scheme] {
 }
 .md-typeset .highlight pre > code {
   border-radius: 0.24rem;
+}
+.md-typeset .md-code__button {
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .md-code__button:is(:hover, :focus-visible) {
+  color: var(--rust);
+}
+.md-typeset :is(.md-code__button, a, mjx-container):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 .md-typeset :is(table:not([class]), details, .admonition) {
   box-shadow: none;
@@ -142,6 +177,70 @@ body[data-md-color-scheme] {
 .md-typeset .arithmatex mjx-container {
   color: var(--md-default-fg-color);
 }
+/* Keep long inline equations scrollable on their own keyboard focus target. */
+.md-typeset span.arithmatex > mjx-container:not([display]) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  padding-block: 0.2em;
+  scrollbar-width: thin;
+}
+/* Hidden MathML can be wider than its visible equation. */
+.md-typeset span.arithmatex mjx-assistive-mml {
+  max-width: 100%;
+}
+
+/* mkdocs-jupyter nests cells and ships its own editor colors. Keep the
+   document margins and the code palette identical to the Markdown pages. */
+.md-typeset .jp-Notebook {
+  --jp-notebook-padding: 0px;
+  --jp-cell-padding: 0px;
+  --jp-code-font-family: var(--md-code-font);
+  --jp-code-font-size: 0.68rem;
+  --jp-cell-prompt-not-active-opacity: 1;
+  --jp-cell-prompt-not-active-font-color: var(--md-default-fg-color--light);
+  --jp-cell-editor-background: var(--md-code-bg-color);
+  --jp-cell-editor-border-color: transparent;
+  --jp-mirror-editor-variable-color: var(--md-code-fg-color);
+  --jp-mirror-editor-keyword-color: var(--blue);
+  --jp-mirror-editor-number-color: var(--rust);
+  --jp-mirror-editor-string-color: var(--rust);
+  --jp-mirror-editor-comment-color: var(--md-default-fg-color--light);
+  --jp-mirror-editor-operator-color: var(--md-default-fg-color--light);
+  --jp-mirror-editor-punctuation-color: var(--md-default-fg-color--light);
+}
+.md-typeset .jp-Notebook .jp-InputArea-editor {
+  border-radius: 0.24rem;
+}
+.md-typeset .jp-Notebook .highlight-ipynb pre {
+  padding: 0.7rem 0.6rem;
+}
+.md-typeset .jp-Notebook .zeroclipboard-container {
+  top: 0.15rem;
+  right: 0.15rem;
+}
+.md-typeset .jp-Notebook .zeroclipboard-container + .highlight-ipynb {
+  margin-right: 1.65rem;
+}
+/* The notebook theme sets an important, fixed gray for this icon. */
+.md-typeset .jp-Notebook .clipboard-copy-icon {
+  color: var(--md-default-fg-color--light) !important;
+}
+.md-typeset .jp-Notebook :is(clipboard-copy, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+@media (max-width: 40em) {
+  .md-typeset
+    .jupyter-wrapper
+    .jp-Notebook
+    .jp-Cell
+    :is(.jp-InputPrompt, .jp-OutputPrompt) {
+    display: none;
+  }
+}
 
 /* Each drawing and its title form one link. Nothing depends on hover. */
 .problem-grid {
@@ -182,6 +281,15 @@ body[data-md-color-scheme] {
   margin-bottom: 0.12rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+.md-typeset .problem-grid a code {
+  color: var(--md-default-fg-color--light);
+  background: none;
+  padding: 0;
+  font-size: 0.95em;
+}
+.md-typeset .problem-grid + h2 {
+  margin-top: 1.1em;
 }
 .md-typeset .problem-grid a:is(:hover, :focus-visible) strong {
   color: var(--rust);
@@ -226,10 +334,130 @@ body[data-md-color-scheme] {
   .md-typeset .problem-grid li a {
     font-size: 0.66rem;
   }
+  /* Three choices form a short list on phones instead of an orphaned tile. */
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) {
+    grid-template-columns: 1fr;
+  }
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) li a {
+    display: grid;
+    grid-template-columns: 28% minmax(0, 1fr);
+    align-content: center;
+    column-gap: 1rem;
+    padding-block: 0.6rem;
+    text-align: left;
+  }
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) .twemoji {
+    grid-row: span 2;
+    width: 100%;
+    max-width: 4.5rem;
+    margin: auto;
+  }
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) strong {
+    align-self: end;
+  }
 }
-@media (min-width: 76.25em) {
-  .md-main__inner:has(.doc-figure, .problem-grid) {
-    max-width: 76rem;
+
+/* Use the guide's heading scale and rules for the generated reference. */
+.md-typeset :is(.api-index, .api-submodules) ul {
+  margin: 0.75rem 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.md-typeset :is(.api-index, .api-submodules) ul li {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
+  align-items: baseline;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+.md-typeset .api-index strong {
+  min-width: 9rem;
+  font-weight: 500;
+}
+.md-typeset :is(.api-index, .api-submodules) a {
+  font-family: var(--md-code-font);
+  font-size: 0.875em;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.md-typeset :is(.api-index, .api-submodules) a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.md-typeset .api-submodules ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  column-gap: 1rem;
+  margin-top: 0.25rem;
+}
+.md-typeset .api-submodules strong {
+  font-size: 0.875em;
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .api-submodules:has(li:only-child) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+}
+.md-typeset .api-submodules:has(li:only-child) ul {
+  margin: 0;
+  display: block;
+}
+.md-typeset .api-submodules li:only-child {
+  border: 0;
+  padding: 0;
+}
+.md-typeset .api-submodules a {
+  flex: 1;
+}
+@media (max-width: 40em) {
+  .md-typeset .api-index strong {
+    width: 100%;
+  }
+}
+.md-typeset .doc-heading {
+  overflow-wrap: anywhere;
+}
+.md-typeset .doc-labels .doc-label {
+  opacity: 1;
+}
+.md-typeset .doc-labels code {
+  background: none;
+  color: var(--md-default-fg-color--light);
+  font: 400 0.68rem/1.45 var(--md-text-font);
+  letter-spacing: normal;
+}
+.md-typeset .doc-module > .doc-contents > .doc-children > .doc > .doc-heading {
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+}
+.md-typeset .doc-signature pre > code {
+  /* Reserve the copy button and indent continuation lines without changing
+     whitespace in the signature that gets copied. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-inline: 1.8rem 2rem;
+  text-indent: -1rem;
+}
+.md-typeset .doc-signature .nf {
+  font-weight: 600;
+}
+/* On the API landing page, show the methods of an export when reading it.
+   The mobile drawer and the no-script outline always list all targets. */
+@media (min-width: 60em) {
+  html.js
+    .md-main__inner:has(.api-index)
+    .md-nav--secondary
+    .md-nav
+    .md-nav:not(
+      :focus-within,
+      :has(.md-nav__link--active),
+      .md-nav__link--active + .md-nav
+    ) {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

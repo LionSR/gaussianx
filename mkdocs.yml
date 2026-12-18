@@ -57,6 +57,7 @@ plugins:
       mathjax_version: 3
       custom_mathjax_url: https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
   - mkdocstrings:
+      custom_templates: docs/scripts/mkdocstrings
       default_handler: python
       handlers:
         python:
@@ -64,7 +65,8 @@ plugins:
           options:
             docstring_style: numpy
             show_source: true
-            show_root_heading: true
+            show_root_heading: false
+            toc_label: Overview
             show_root_full_path: false
             show_signature_annotations: true
             separate_signature: true

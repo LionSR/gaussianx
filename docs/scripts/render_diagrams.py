@@ -355,7 +355,13 @@ def main() -> None:
 
 
 def on_page_content(html: str, **kwargs) -> str:
-    """MkDocs hook. Keep plain Markdown images usable in the source notebooks."""
+    """Adapt rendered notebook cells and figures without changing Jupyter output."""
+    # mkdocs-jupyter makes outputs focusable, but long inputs also need
+    # keyboard scrolling. This includes notebooks without illustrations.
+    html = html.replace(
+        '<div class="highlight-ipynb hl-python">',
+        '<div class="highlight-ipynb hl-python" tabindex="0">',
+    )
     if 'class="doc-figure"' not in html:
         return html
 

@@ -1,12 +1,5 @@
 /* Use the space available for comparisons. Preserve the chosen layout on rotation. */
 
-/* Widen content grid on desktop so side-by-side scientific figures stay legible. */
-@media screen and (min-width: 76.25em) {
-  .md-grid {
-    max-width: 96rem;
-  }
-}
-
 .fig-pair {
   margin: 1.5rem 0 2.25rem;
   border: 1px solid var(--md-default-fg-color--lightest);
