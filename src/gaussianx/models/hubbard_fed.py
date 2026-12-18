@@ -36,6 +36,7 @@ from jax import Array
 import numpy as np
 
 from ..gaussian import pfaffian, transition
+from ..lattice import PeriodicLattice
 from ..minimizers.lcgs import solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import (
@@ -70,20 +71,12 @@ class HubbardFEDSpec:
 
     def hopping_matrix_np(self) -> np.ndarray:
         """Single-spin `(N, N)` tight-binding matrix $t_{ij}$ with $-t$ on nearest-neighbor bonds."""
-        N = self.n_sites
-        h = np.zeros((N, N), dtype=np.float64)
-        for x in range(self.Lx):
-            for y in range(self.Ly):
-                i = x * self.Ly + y
-                if self.Lx > 1:
-                    ix = ((x + 1) % self.Lx) * self.Ly + y
-                    h[i, ix] -= float(self.t)
-                    h[ix, i] -= float(self.t)
-                if self.Ly > 1:
-                    iy = x * self.Ly + ((y + 1) % self.Ly)
-                    h[i, iy] -= float(self.t)
-                    h[iy, i] -= float(self.t)
-        return h
+        # A length-1 axis carries no bond here (`hypercube` would wrap it onto the diagonal); L = 2 bonds count twice.
+        dims = tuple(L for L in (self.Lx, self.Ly) if L > 1)
+        if not dims:
+            return np.zeros((1, 1), dtype=np.float64)
+        with jax.enable_x64():
+            return np.array(PeriodicLattice.hypercube(dims).hopping_matrix(float(self.t)), dtype=np.float64)
 
     def as_spinorbital_operator(self) -> OperatorSum:
         r"""Build $2N$-mode spin-orbital `OperatorSum` in canonical $(\downarrow, \uparrow)$ ordering."""
