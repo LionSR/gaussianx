@@ -191,6 +191,51 @@ def test_dolgirev_analytic_ness_and_spectral_sum_rule():
         np.testing.assert_allclose(int_in + int_out, 1.0, atol=1.0e-10)
 
 
+def test_momentum_strang_matches_rk4_and_batches_over_dephasing_rate():
+    """The split-step momentum distribution follows the RK4 master equation, conserves particles and batches over gamma."""
+    with jax.enable_x64():
+        # Twenty sites at k_F = pi/4 fill the closed shell |m| <= 2, so the Fermi sea is unique.
+        N, dt, n_steps, stride = 20, 0.01, 400, 100
+        gammas = jnp.asarray([0.0, 1.0, 6.0])
+        sweep = jax.jit(jax.vmap(lambda g: dw.evolve_local_dephasing_momentum_strang(N, g, dt, n_steps, stride=stride)))
+        times, n0, ks, nk = sweep(gammas)
+        assert nk.shape == (3, n_steps // stride + 1, N)
+        np.testing.assert_allclose(np.asarray(nk.sum(axis=-1)), 5.0, atol=1e-11)
+        # Without dephasing the Fermi sea is stationary.
+        np.testing.assert_allclose(np.asarray(nk[0]), np.asarray(nk[0, :1]).repeat(nk.shape[1], axis=0), atol=1e-12)
+
+        C0 = dw.fermi_sea_initial_C(N, periodic=True)
+        fourier = jnp.exp(-1j * jnp.outer(jnp.arange(N), ks[0])) / math.sqrt(N)
+        for i, g in enumerate(np.asarray(gammas)):
+            _, diag, C_end = dw.evolve_local_dephasing_chain_two_point(N, float(g), C0, dt, n_steps, stride=stride)
+            np.testing.assert_allclose(np.asarray(n0[i]), np.asarray(diag[:, 0]), atol=2e-5)
+            nk_end = jnp.real(jnp.sum(fourier.conj() * (C_end @ fourier), axis=0))
+            np.testing.assert_allclose(np.asarray(nk[i, -1]), np.asarray(nk_end), atol=2e-5)
+        # Dephasing moves weight out of the Fermi pocket.
+        pocket = np.asarray(nk[0, 0]) > 0.5
+        assert float(nk[1, -1][pocket].sum()) < 5.0 - 0.05
+
+
+def test_stochastic_unraveling_is_exact_without_noise_and_compiles_once():
+    """The trajectory average is Gaussian at gamma = 0, matches the master equation, and reuses one compiled kernel."""
+    with jax.enable_x64():
+        N, dt, n_steps = 20, 0.05, 80
+        free = dw.evolve_local_dephasing_sse(N, 0.0, dt, n_steps, 8, stride=20, chunk_size=4)
+        np.testing.assert_allclose(np.asarray(free.n0_mean), 0.25, atol=1e-12)
+        np.testing.assert_allclose(np.asarray(free.delta_lr_mean), np.asarray(free.delta_lr_gauss), atol=1e-12)
+        assert float(jnp.max(free.pi_norm_traj)) < 1e-12
+
+        compiled = dw._sse_moments._cache_size()
+        C0 = dw.fermi_sea_initial_C(N, periodic=True)
+        for seed, gamma in enumerate((0.5, 1.0, 2.0)):
+            sse = dw.evolve_local_dephasing_sse(N, gamma, dt, n_steps, 4096, stride=20, chunk_size=512, seed=seed)
+            _, diag, _ = dw.evolve_local_dephasing_chain_two_point(N, gamma, C0, dt / 2, 2 * n_steps, stride=40)
+            # The standard error of the noise average over 4096 trajectories is below 3e-3.
+            np.testing.assert_allclose(np.asarray(sse.n0_mean), np.asarray(diag[:, 0]), atol=1.2e-2)
+            assert float(sse.pi_norm_traj[-1]) > 1e-2
+        assert dw._sse_moments._cache_size() == compiled + 1
+
+
 def test_zolotarev_rational_sqrt_accuracy_and_bounds():
     """Pure-JAX AGM/Landen Zolotarev approximation equioscillates and obeys Lemma 2 bounds."""
     with jax.enable_x64():
@@ -214,7 +259,7 @@ def test_zolotarev_rational_sqrt_accuracy_and_bounds():
 def test_bravyi_gosset_bath_compression_and_gaussian_sum_rank_convergence():
     """Exact bath_natural_orbitals reconstruction, exponential decay, and monotonic GaussianSum convergence."""
     with jax.enable_x64():
-        # 1. Bravyi-Gosset Table Eq. (72) exact Fock verification for n=8
+        # 1. Bravyi-Gosset Eq. (175) exact Fock verification for n=8
         sp8 = fock.FermionFock(8)
         for U, ref_e in ((1.0, -10.009325), (8.0, -9.890108), (64.0, -9.812209)):
             H_bg = ir.critical_majorana_impurity_hamiltonian(8, U)

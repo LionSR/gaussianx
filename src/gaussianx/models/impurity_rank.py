@@ -47,7 +47,7 @@ from ..observable.non_gaussianity import (
 class ZolotarevSqrtParams:
     r"""Parameters of Zolotarev's degree-$d$ rational approximation $x P_d(x) / Q_d(x) \approx \sqrt{x}$ on $[\omega, 1]$.
 
-    Follows Bravyi & Gosset (`1609.00735`, Lemma 2 & Eqs. 44–45):
+    Follows Bravyi & Gosset (`1609.00735`, Lemma 2 and Eqs. 67–68 of v1):
 
     $$
     P_d(x) = M \prod_{j=1}^d (x + \lambda_{2j}),
@@ -169,8 +169,8 @@ def zolotarev_theoretical_bound(
 ) -> Array:
     r"""Return Bravyi–Gosset's analytic upper bound on $r(\omega, d)$ (`1609.00735`, Lemma 2).
 
-    - `tight=True` (default): $2 \exp\bigl[-d\pi^2 / \log(256\,\omega^{-1})\bigr]$ (Eq. 42).
-    - `tight=False`: simplified Lemma 2 bound $2 \exp\bigl[-d / \log(2\,\omega^{-1})\bigr]$ (Eq. 40).
+    - `tight=True` (default): $2 \exp\bigl[-d\pi^2 / \log(256\,\omega^{-1})\bigr]$ (remark after Eq. 50, proved in Sec. 3.2).
+    - `tight=False`: simplified Lemma 2 bound $2 \exp\bigl[-d / \log(2\,\omega^{-1})\bigr]$ (Eq. 50).
     """
     om = jnp.asarray(omega, dtype=jnp.float64)
     d = float(degree)
@@ -228,7 +228,7 @@ def bravyi_gosset_theorem2_bound(
     r"""Bravyi–Gosset Theorem 2 / Lemma 1 exponential decay envelope for covariance eigenvalues.
 
     Returns $c \exp\bigl[-j / (\alpha m \log(2\omega^{-1}))\bigr]$ with $\alpha = 14$
-    (Theorem 2, Eq. 5) or $\alpha = 7$ (Lemma 1, strictly gapped bath, Eq. 27).
+    (Theorem 2, Eq. 5) or $\alpha = 7$ (Lemma 1, strictly gapped bath, Eq. 39).
     """
     denom = (7.0 if tight else 14.0) * float(m) * math.log(2.0 / float(omega))
     return prefactor * jnp.exp(-jnp.asarray(j, dtype=jnp.float64) / denom)

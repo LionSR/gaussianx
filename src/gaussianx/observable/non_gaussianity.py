@@ -518,7 +518,7 @@ class BathNaturalOrbitals:
         Positions (in the rotated bath ordering) of frozen empty bath modes ($\nu_k \le \mathrm{tol}$).
     truncation_bound : Array
         Exact Corollary 1 state-error upper bound $\delta_{\mathrm{trunc}} = \sum_{k \in \mathrm{frozen}} \sqrt{\sigma_k}$
-        from freezing the decoupled bath orbitals (`1609.00735`, Eq. 49).
+        from freezing the decoupled bath orbitals (`1609.00735`, proof of Corollary 1).
     bath_entropy : Array
         Single-particle von Neumann entropy of the bath natural orbitals in nats,
         $S_{\mathrm{bath}} = -\sum_k [\nu_k \ln \nu_k + (1 - \nu_k) \ln(1 - \nu_k)]$.

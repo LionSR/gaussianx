@@ -25,6 +25,7 @@ and `lineax` (`GMRES`) with zero hand-rolled integrators or linear solvers.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import math
 
 import jax
@@ -33,7 +34,7 @@ from jax import Array
 import lineax as lx
 import numpy as np
 
-from .. import dynamics, fock, quadrature
+from .. import dynamics, fock, lattice, quadrature
 from ..observable import non_gaussianity as ng_obs
 
 
@@ -85,23 +86,14 @@ class DephasingWireParams:
         with local dephasing $\gamma$ at `impurity_site` and zero boundary reservoirs.
         """
         n = int(n_sites)
-        h_np = np.zeros((n, n), dtype=np.float64)
-        for i in range(n):
-            h_np[i, i] = -float(mu)
-            if i + 1 < n:
-                h_np[i, i + 1] = -float(J)
-                h_np[i + 1, i] = -float(J)
-        if periodic and n > 2:
-            h_np[0, n - 1] = -float(J)
-            h_np[n - 1, 0] = -float(J)
-        elif periodic and n == 2:
-            h_np[0, 1] = -2.0 * float(J)
-            h_np[1, 0] = -2.0 * float(J)
-
+        h = lattice.open_chain_hopping(n, J, dtype=dtype) - mu * jnp.eye(n, dtype=dtype)
+        if periodic and n > 1:
+            # Adding the wrap bond keeps xi_k = -2J cos k for two sites, where both bonds join the same pair.
+            h = h.at[0, -1].add(-J).at[-1, 0].add(-J)
         g_arr = jnp.zeros((n,), dtype=dtype).at[int(impurity_site) % n].set(gamma)
         z = jnp.zeros((n,), dtype=dtype)
         return cls(
-            h=jnp.asarray(h_np, dtype=dtype),
+            h=h,
             gamma=g_arr,
             gamma_plus=z,
             gamma_minus=z,
@@ -127,11 +119,7 @@ class DephasingWireParams:
         right boundary site $L - 1$ couples to $\Gamma_R^+$ and $\Gamma_R^-$.
         """
         n = int(n_sites)
-        h_np = np.zeros((n, n), dtype=np.float64)
-        for i in range(n - 1):
-            h_np[i, i + 1] = -float(J)
-            h_np[i + 1, i] = -float(J)
-        h_j = jnp.asarray(h_np, dtype=dtype)
+        h_j = lattice.open_chain_hopping(n, J, dtype=dtype)
         if onsite is not None:
             h_j = h_j + jnp.diag(jnp.asarray(onsite, dtype=dtype))
         g_deph = jnp.full((n,), gamma, dtype=dtype)
@@ -172,16 +160,9 @@ def fermi_sea_initial_C(
         C = jnp.asarray(C_np, dtype=dtype)
         return 0.5 * (C + C.conj().T)
 
-    # Open chain: lowest n_occ eigenstates of -J (tridiagonal)
-    h_np = np.zeros((n, n), dtype=np.float64)
-    for i in range(n - 1):
-        h_np[i, i + 1] = -1.0
-        h_np[i + 1, i] = -1.0
-    _, V = np.linalg.eigh(h_np)
-    n_occ = int(round(n * k_F / math.pi))
-    U = V[:, :n_occ]
-    C = jnp.asarray((U @ U.conj().T).astype(np.complex128), dtype=dtype)
-    return 0.5 * (C + C.conj().T)
+    _, V = np.linalg.eigh(np.asarray(lattice.open_chain_hopping(n)))
+    U = V[:, : int(round(n * k_F / math.pi))]
+    return jnp.asarray(U @ U.T, dtype=dtype)
 
 
 def bond_current(C: Array, h: Array) -> Array:
@@ -457,9 +438,9 @@ def evolve_local_dephasing_momentum_strang(
     Returns
     -------
     tuple[Array, Array, Array, Array]
-        `(times, n0_traj, ks_sorted, nk_final)` where `n0_traj` is $n_0(t)$ of shape `(n_samples,)`,
-        `ks_sorted` are the sorted momenta in $(-\pi, \pi]$, and `nk_final` is the final
-        momentum distribution $n_k = \mathrm{Re}\,\Gamma_{kk}$.
+        `(times, n0_traj, ks_sorted, nk_traj)` where `n0_traj` is $n_0(t)$ of shape `(n_samples,)`,
+        `ks_sorted` are the sorted momenta in $(-\pi, \pi]$, and `nk_traj` of shape `(n_samples, N)`
+        is the momentum distribution $n_k(t) = \mathrm{Re}\,\Gamma_{kk}(t)$.
     """
     n = int(n_sites)
     idx = np.arange(n, dtype=np.float64)
@@ -492,17 +473,17 @@ def evolve_local_dephasing_momentum_strang(
         G = _deph_half(G)
         return 0.5 * (G + G.conj().T), None
 
+    def _sample(G):
+        return jnp.real(jnp.mean(G)) * n, jnp.real(jnp.diagonal(G))
+
     def _block(G, _):
         G_fin, _ = jax.lax.scan(_substep, G, None, length=stride_i)
-        n0_val = jnp.real(jnp.mean(G_fin)) * n
-        return G_fin, n0_val
+        return G_fin, _sample(G_fin)
 
-    G_final, n0_hist = jax.lax.scan(_block, G0, None, length=n_blocks)
-    n0_0 = jnp.real(jnp.mean(G0)) * n
-    n0_traj = jnp.concatenate([n0_0[None], n0_hist], axis=0)
+    _, hist = jax.lax.scan(_block, G0, None, length=n_blocks)
+    n0_traj, nk_traj = jax.tree.map(lambda a, b: jnp.concatenate([a[None], b]), _sample(G0), hist)
     times = jnp.arange(n_blocks + 1, dtype=jnp.float64) * (dt_j * stride_i)
-    nk_final = jnp.real(jnp.diag(G_final))
-    return times, n0_traj, jnp.asarray(ks_s, dtype=jnp.float64), nk_final
+    return times, n0_traj, jnp.asarray(ks_s, dtype=jnp.float64), nk_traj
 
 
 def solve_two_point_ness(
@@ -773,6 +754,14 @@ def solve_four_point_cumulant_ness(
 # ---------------------------------------------------------------------------
 
 
+def _bare_retarded_greens(z: Array, J: float) -> Array:
+    r"""Bare $G^R_{0,\omega}(0, 0)$ of the infinite chain at $z = (\omega + \mu) / 2J$, with safe square roots."""
+    in_band = jnp.abs(z) < 1.0
+    safe_in = jnp.sqrt(jnp.where(in_band, jnp.maximum(1.0 - z * z, 1.0e-30), 1.0))
+    safe_out = jnp.sqrt(jnp.where(in_band, 1.0, jnp.maximum(z * z - 1.0, 1.0e-30)))
+    return jnp.where(in_band, -1j / (2.0 * J * safe_in), (jnp.sign(z) + 0.0j) / (2.0 * J * safe_out))
+
+
 def local_dephasing_retarded_greens(
     omega: Array | float,
     gamma: float | Array,
@@ -787,15 +776,7 @@ def local_dephasing_retarded_greens(
     """
     w = jnp.asarray(omega, dtype=jnp.float64)
     g = jnp.asarray(gamma, dtype=jnp.float64)
-    z = (w + mu) / (2.0 * J)
-    in_band = jnp.abs(z) < 1.0
-    safe_in = jnp.sqrt(jnp.where(in_band, jnp.maximum(1.0 - z * z, 1.0e-30), 1.0))
-    safe_out = jnp.sqrt(jnp.where(in_band, 1.0, jnp.maximum(z * z - 1.0, 1.0e-30)))
-    G0 = jnp.where(
-        in_band,
-        (-1j) / (2.0 * J * safe_in),
-        (jnp.sign(z) + 0.0j) / (2.0 * J * safe_out),
-    )
+    G0 = _bare_retarded_greens((w + mu) / (2.0 * J), J)
     return G0 / (1.0 + 0.5j * g * G0)
 
 
@@ -896,22 +877,9 @@ def local_dephasing_keldysh_greens(
     g = jnp.asarray(gamma, dtype=jnp.float64)
     mu = -2.0 * J * math.cos(k_F)
     z = (w + mu) / (2.0 * J)
-    in_band = jnp.abs(z) < 1.0
-    safe_in = jnp.sqrt(jnp.where(in_band, jnp.maximum(1.0 - z * z, 1.0e-30), 1.0))
-    safe_out = jnp.sqrt(jnp.where(in_band, 1.0, jnp.maximum(z * z - 1.0, 1.0e-30)))
-    G0R = jnp.where(
-        in_band,
-        (-1j) / (2.0 * J * safe_in),
-        (jnp.sign(z) + 0.0j) / (2.0 * J * safe_out),
-    )
-    # G^K_{0,w} = (G^R_0 - G^A_0) * (1 - 2 f_0(w)) = 2i Im(G^R_0) * sgn(w)
-    # Wait: f_0(w) = theta(-w) => 1 - 2 f_0(w) = sgn(w) = +1 for w>0, -1 for w<0
-    # At w < 0 (occupied), Im(G^R_0) = -1/(2J sqrt(1-z^2)) < 0, sgn(w) = -1 => G^K_0 = +i / (J sqrt(1-z^2))
-    # Integral int dw/(2pi) G^K_0 = i (2 n_0 - 1): for k_F=pi/4, n_0=0.25 => -i/2.
-    # Let's check sign: for w < 0 (occupied, f=1), 1 - 2 f = -1. G^R - G^A = -i/(J sqrt(1-z^2)).
-    # Product: (-i)*(-1) = +i on (-2J - mu, 0), and (-i)*(+1) = -i on (0, 2J - mu).
-    # For k_F = pi/4, mu = -sqrt(2)J, so (0, 2J-mu) is LONGER than (-2J-mu, 0) => integral is NEGATIVE imaginary = -i/2!
-    G0K = jnp.where(in_band, -1j * jnp.sign(w) / (J * safe_in), 0.0j)
+    G0R = _bare_retarded_greens(z, J)
+    # G^K_0 = (G^R_0 - G^A_0)(1 - 2 f(omega)) with f = theta(-omega) at zero temperature.
+    G0K = jnp.where(jnp.abs(z) < 1.0, 2.0j * jnp.imag(G0R) * jnp.sign(w), 0.0j)
     denom = 1.0 + 0.5j * g * G0R
     n0_inf = local_dephasing_ness_density_origin(g, k_F=k_F, J=J)
     K_const = 1j * (2.0 * n0_inf - 1.0)
@@ -1035,9 +1003,60 @@ class DephasingSSEResult:
     pi_norm_traj: Array
 
 
+def _sse_trajectory(key, sigma_w, half_phase, U0, W_win, n_blocks: int, stride: int):
+    """Window correlation matrix and polarization of one noise realization at every sample time."""
+
+    def window(U):
+        psi = W_win @ U
+        C = psi.conj() @ psi.T
+        n = jnp.real(jnp.diagonal(C))
+        return C, jnp.outer(n, n) - (C.real**2 + C.imag**2)
+
+    def step(U, dW):
+        U = half_phase[:, None] * U
+        # exp(-i dW n_0) = 1 + (exp(-i dW) - 1)|0><0| and <k|0><0|k'> = 1/N.
+        U = U + jnp.expm1(-1j * dW) * jnp.mean(U, axis=0, keepdims=True)
+        return half_phase[:, None] * U, None
+
+    def block(U, block_key):
+        dWs = sigma_w * jax.random.normal(block_key, (stride,), dtype=sigma_w.dtype)
+        U, _ = jax.lax.scan(step, U, dWs)
+        return U, window(U)
+
+    _, hist = jax.lax.scan(block, U0, jax.random.split(key, n_blocks))
+    return jax.tree.map(lambda a, b: jnp.concatenate([a[None], b]), window(U0), hist)
+
+
+@partial(jax.jit, static_argnames=("n_blocks", "stride"))
+def _sse_moments(keys, weights, sigma_w, half_phase, U0, W_win, *, n_blocks: int, stride: int):
+    """Noise averages of `_sse_trajectory` over `keys` of shape `(n_chunks, chunk)`.
+
+    The dephasing rate and the time step enter as traced arrays, so a sweep at fixed shapes compiles once.
+    """
+    run = jax.vmap(lambda key: _sse_trajectory(key, sigma_w, half_phase, U0, W_win, n_blocks, stride))
+
+    def chunk(acc, batch):
+        chunk_keys, w = batch
+        C, Pi = run(chunk_keys)
+        return (acc[0] + jnp.tensordot(w, C, 1), acc[1] + jnp.tensordot(w, Pi, 1)), None
+
+    n_win = W_win.shape[0]
+    zero = jnp.zeros((n_blocks + 1, n_win, n_win), dtype=sigma_w.dtype)
+    (C, Pi), _ = jax.lax.scan(chunk, (zero.astype(U0.dtype), zero), (keys, weights))
+    return C / jnp.sum(weights), Pi / jnp.sum(weights)
+
+
+@partial(jax.jit, static_argnames=("n_blocks", "stride"))
+def _sse_origin_density(keys, sigma_w, half_phase, U0, W_win, *, n_blocks: int, stride: int):
+    """Density at the window centre for single noise realizations, shape `(len(keys), n_blocks + 1)`."""
+    C, _ = jax.vmap(lambda key: _sse_trajectory(key, sigma_w, half_phase, U0, W_win, n_blocks, stride))(keys)
+    centre = W_win.shape[0] // 2
+    return C[:, :, centre, centre].real
+
+
 def evolve_local_dephasing_sse(
     n_sites: int,
-    gamma: float,
+    gamma: float | Array,
     dt: float,
     n_steps: int,
     n_traj: int,
@@ -1050,162 +1069,84 @@ def evolve_local_dephasing_sse(
     n_store_trajs: int = 3,
     seed: int = 0,
 ) -> DephasingSSEResult:
-    r"""Simulate the local-dephasing Stochastic Schrödinger Equation in $O(N \cdot N_{\mathrm{occ}})$ per step.
+    r"""Simulate the local-dephasing stochastic Schrödinger equation in $O(N N_{\mathrm{occ}})$ per step.
 
-    Implements the symmetric Trotter step of Dolgirev et al. (`2004.07797`, Eq. 5 & Sec. IV):
+    Implements the symmetric Trotter step of Dolgirev et al. (`2004.07797`, Eq. 5):
 
     $$
     \hat{U}^\xi_{t+\delta t, t} = e^{-\frac{i}{2}\delta t \hat{H}_0}\,e^{-i \delta W \hat{n}_0}\,e^{-\frac{i}{2}\delta t \hat{H}_0},
     \qquad \langle \delta W^2 \rangle = \gamma\,\delta t,
     $$
 
-    directly in momentum space where $e^{-\frac{i}{2}\delta t \hat{H}_0}$ is diagonal and
-    $e^{-i\delta W \hat{n}_0} = I + (e^{-i\delta W} - 1) |0\rangle\langle 0|$ is an exact
-    rank-1 unitary update on the $(N, N_{\mathrm{occ}})$ Slater orbital matrix.
+    in momentum space, where $e^{-\frac{i}{2}\delta t \hat{H}_0}$ is diagonal and
+    $e^{-i\delta W \hat{n}_0}$ is a rank-1 update of the $(N, N_{\mathrm{occ}})$ Slater orbital matrix.
+    Each realization is a Slater determinant, so its density correlations follow from Wick's theorem.
+    Trajectories run in chunks of `chunk_size` inside one compiled scan. Calls that share `n_sites`,
+    `n_steps`, `stride`, `l_window`, `chunk_size` and the number of chunks reuse the compiled kernel
+    for any `gamma`, `dt` and `seed`.
     """
     n = int(n_sites)
     l_win = int(l_window)
     stride_i = max(1, int(stride))
     n_blocks = int(n_steps) // stride_i
+    n_t = int(n_traj)
+    chunk = max(1, min(int(chunk_size), n_t))
+    n_chunks = -(-n_t // chunk)
 
-    # Momenta and initial filled Fermi sea in momentum basis
-    idx_k = np.arange(n, dtype=np.float64)
-    ks = 2.0 * np.pi * ((idx_k + n // 2) % n - n // 2) / n
+    ks = 2.0 * np.pi * ((np.arange(n) + n // 2) % n - n // 2) / n
     xi_k = -2.0 * float(J) * np.cos(ks)
     n_occ = int(round(n * k_F / math.pi))
-    order = np.argsort(xi_k, kind="stable")
-    occ_indices = order[:n_occ]
-
-    # Initial (n, n_occ) orbital matrix in k-basis: column m has 1 at occ_indices[m]
     U0_np = np.zeros((n, n_occ), dtype=np.complex128)
-    U0_np[occ_indices, np.arange(n_occ)] = 1.0
-    U0 = jnp.asarray(U0_np, dtype=jnp.complex128)
-
-    half_phase = jnp.asarray(np.exp(-0.5j * dt * xi_k), dtype=jnp.complex128)
-    inv_n = jnp.asarray(1.0 / n, dtype=jnp.float64)
-    sigma_w = jnp.asarray(math.sqrt(max(float(gamma), 0.0) * float(dt)), dtype=jnp.float64)
-
-    # Window sites x in [-l_win, ..., +l_win] -> Fourier projection W_win[w, k] = exp(i k x_w) / sqrt(n)
+    U0_np[np.argsort(xi_k, kind="stable")[:n_occ], np.arange(n_occ)] = 1.0
     x_win = np.arange(-l_win, l_win + 1, dtype=np.float64)
-    W_win = jnp.asarray(np.exp(1j * np.outer(x_win, ks)) / math.sqrt(n), dtype=jnp.complex128)
-    n_win = 2 * l_win + 1
-    left_mask = jnp.asarray(x_win < 0, dtype=jnp.float64)
-    right_mask = jnp.asarray(x_win > 0, dtype=jnp.float64)
-    # Signed mask s_w = +1 on left (-l..-1), -1 on right (+1..+l), 0 at origin
-    diff_mask = left_mask - right_mask
+    W_win = jnp.asarray(np.exp(1j * np.outer(x_win, ks)) / math.sqrt(n))
+    half_phase = jnp.exp(-0.5j * jnp.asarray(dt, dtype=jnp.float64) * jnp.asarray(xi_k))
+    sigma_w = jnp.sqrt(jnp.asarray(gamma, dtype=jnp.float64) * dt)
+    U0 = jnp.asarray(U0_np)
 
-    def _window_obs(U_k):
-        # Real-space orbitals on window: Psi_win[w, m] = sum_k W_win[w, k] U_k[k, m]
-        # C_win[w1, w2] = <c_{w1}^dag c_{w2}> = (Psi_win.conj() @ Psi_win.T)[w1, w2]
-        Psi_w = W_win @ U_k  # (n_win, n_occ)
-        C_w = Psi_w.conj() @ Psi_w.T  # (n_win, n_win)
-        n_w = jnp.real(jnp.diag(C_w))
-        # Exact single-realization Gaussian density-density correlator:
-        # <n_i n_j>_xi = n_i n_j - |C_{ij}|^2 + delta_{ij} n_i
-        # Polarization Pi_{ij} = <c_i^dag c_j^dag c_j c_i>_xi = n_i n_j - |C_{ij}|^2
-        abs_C2 = C_w.real * C_w.real + C_w.imag * C_w.imag
-        Pi_w = jnp.outer(n_w, n_w) - abs_C2
-        n_L = jnp.sum(left_mask * n_w)
-        n_R = jnp.sum(right_mask * n_w)
-        # <N_L N_R>_xi = sum_{i in L, j in R} Pi_{ij} (disjoint sets)
-        nL_nR = jnp.sum((left_mask[:, None] * right_mask[None, :]) * Pi_w)
-        # <(N_L - N_R)^2>_xi = sum_{i,j} s_i s_j (Pi_{ij} + delta_{ij} n_i)
-        diff_sq = jnp.sum(
-            (diff_mask[:, None] * diff_mask[None, :]) * Pi_w
-        ) + jnp.sum((diff_mask * diff_mask) * n_w)
-        return C_w, Pi_w, n_w[l_win], n_L, n_R, nL_nR, diff_sq
-
-    def _run_one_traj(key):
-        # Stratonovich-equivalent symmetric Trotter step
-        # Collect observables at t=0 and after each stride block
-        obs0 = _window_obs(U0)
-
-        def _block(U_cur, block_key):
-            dWs = sigma_w * jax.random.normal(block_key, (stride_i,), dtype=jnp.float64)
-
-            def _step(U, dW):
-                U = half_phase[:, None] * U
-                # Rank-1 phase kick at x = 0: |0><0| in k-space is (1/N) 1 1^T
-                c_factor = (jnp.exp(-1j * dW) - 1.0) * inv_n
-                U = U + c_factor * jnp.sum(U, axis=0, keepdims=True)
-                U = half_phase[:, None] * U
-                return U, None
-
-            U_fin, _ = jax.lax.scan(_step, U_cur, dWs)
-            return U_fin, _window_obs(U_fin)
-
-        b_keys = jax.random.split(key, n_blocks)
-        _, hist = jax.lax.scan(_block, U0, b_keys)
-        return jax.tree.map(lambda a, b: jnp.concatenate([a[None, ...], b], axis=0), obs0, hist)
-
-    run_chunk = jax.jit(jax.vmap(_run_one_traj))
-
-    n_t = int(n_traj)
-    cs = max(1, min(int(chunk_size), n_t))
+    keys = jax.random.split(jax.random.PRNGKey(int(seed)), n_chunks * chunk)
+    weights = (np.arange(n_chunks * chunk) < n_t).astype(np.float64).reshape(n_chunks, chunk)
+    mean_C, mean_Pi = _sse_moments(
+        keys.reshape(n_chunks, chunk, *keys.shape[1:]),
+        jnp.asarray(weights),
+        sigma_w,
+        half_phase,
+        U0,
+        W_win,
+        n_blocks=n_blocks,
+        stride=stride_i,
+    )
+    mean_C, mean_Pi = np.asarray(mean_C), np.asarray(mean_Pi)
     n_samples = n_blocks + 1
+    if n_store_trajs > 0:
+        stored = np.asarray(
+            _sse_origin_density(
+                keys[: int(n_store_trajs)], sigma_w, half_phase, U0, W_win, n_blocks=n_blocks, stride=stride_i
+            )
+        )
+    else:
+        stored = np.zeros((0, n_samples))
 
-    sum_C = np.zeros((n_samples, n_win, n_win), dtype=np.complex128)
-    sum_Pi = np.zeros((n_samples, n_win, n_win), dtype=np.float64)
-    sum_n0 = np.zeros((n_samples,), dtype=np.float64)
-    sum_nL = np.zeros((n_samples,), dtype=np.float64)
-    sum_nR = np.zeros((n_samples,), dtype=np.float64)
-    sum_nLnR = np.zeros((n_samples,), dtype=np.float64)
-    sum_diff2 = np.zeros((n_samples,), dtype=np.float64)
-    stored_n0: list[np.ndarray] = []
-
-    master_key = jax.random.PRNGKey(int(seed))
-    done = 0
-    while done < n_t:
-        cur = min(cs, n_t - done)
-        master_key, subkey = jax.random.split(master_key)
-        keys = jax.random.split(subkey, cur)
-        C_b, Pi_b, n0_b, nL_b, nR_b, nLnR_b, d2_b = run_chunk(keys)
-        sum_C += np.sum(np.asarray(C_b), axis=0)
-        sum_Pi += np.sum(np.asarray(Pi_b), axis=0)
-        sum_n0 += np.sum(np.asarray(n0_b), axis=0)
-        sum_nL += np.sum(np.asarray(nL_b), axis=0)
-        sum_nR += np.sum(np.asarray(nR_b), axis=0)
-        sum_nLnR += np.sum(np.asarray(nLnR_b), axis=0)
-        sum_diff2 += np.sum(np.asarray(d2_b), axis=0)
-        if len(stored_n0) < int(n_store_trajs):
-            need = min(int(n_store_trajs) - len(stored_n0), cur)
-            n0_np = np.asarray(n0_b[:need])
-            for row in n0_np:
-                stored_n0.append(row)
-        done += cur
-
-    mean_C = sum_C / n_t
-    mean_Pi = sum_Pi / n_t
-    mean_n0 = sum_n0 / n_t
-    mean_nL = sum_nL / n_t
-    mean_nR = sum_nR / n_t
-    mean_nLnR = sum_nLnR / n_t
-    mean_diff2 = sum_diff2 / n_t
-
-    # Exact noise-averaged connected correlator Delta_LR = <N_L N_R> - <N_L><N_R>
-    delta_lr_mean = mean_nLnR - mean_nL * mean_nR
-
-    # Gaussian-state Wick approximation from the noise-averaged 2-point correlator mean_C:
-    mean_n = np.real(np.diagonal(mean_C, axis1=-2, axis2=-1))  # (n_samples, n_win)
-    abs_mean_C2 = np.abs(mean_C) ** 2
-    Pi_gauss = mean_n[:, :, None] * mean_n[:, None, :] - abs_mean_C2
-    # In a Gaussian state: <N_L N_R>_G - <N_L>_G <N_R>_G = -sum_{i in L, j in R} |mean_C_{ij}|^2
-    lr_mask = np.asarray(left_mask[:, None] * right_mask[None, :])
-    delta_lr_gauss = -np.sum(lr_mask[None, :, :] * abs_mean_C2, axis=(-2, -1))
-
-    pi_diff = mean_Pi - Pi_gauss
-    pi_norm_traj = np.sqrt(np.sum(pi_diff**2, axis=(-2, -1)))
-    times = np.arange(n_samples, dtype=np.float64) * (float(dt) * stride_i)
+    # Number statistics are linear in the averaged polarization and density.
+    mean_n = np.real(np.diagonal(mean_C, axis1=-2, axis2=-1))
+    left, right = (x_win < 0).astype(float), (x_win > 0).astype(float)
+    lr = np.outer(left, right)
+    s = left - right
+    delta_lr_mean = np.sum(lr * mean_Pi, axis=(-2, -1)) - (mean_n @ left) * (mean_n @ right)
+    delta_diff = np.sum(np.outer(s, s) * mean_Pi, axis=(-2, -1)) + mean_n @ (s * s)
+    # Wick factorization of the averaged state: <N_L N_R>_c = -sum_{i in L, j in R} |C_ij|^2.
+    abs_C2 = np.abs(mean_C) ** 2
+    pi_diff = mean_Pi - (mean_n[:, :, None] * mean_n[:, None, :] - abs_C2)
 
     return DephasingSSEResult(
-        times=jnp.asarray(times),
-        n0_mean=jnp.asarray(mean_n0),
-        n0_sample_trajs=jnp.asarray(np.stack(stored_n0, axis=0) if stored_n0 else np.zeros((0, n_samples))),
+        times=jnp.arange(n_samples, dtype=jnp.float64) * (float(dt) * stride_i),
+        n0_mean=jnp.asarray(mean_n[:, l_win]),
+        n0_sample_trajs=jnp.asarray(stored),
         delta_lr_mean=jnp.asarray(delta_lr_mean),
-        delta_lr_gauss=jnp.asarray(delta_lr_gauss),
-        delta_diff_mean=jnp.asarray(mean_diff2),
+        delta_lr_gauss=jnp.asarray(-np.sum(lr * abs_C2, axis=(-2, -1))),
+        delta_diff_mean=jnp.asarray(delta_diff),
         pi_non_gaussian=jnp.asarray(pi_diff[-1]),
-        pi_norm_traj=jnp.asarray(pi_norm_traj),
+        pi_norm_traj=jnp.asarray(np.sqrt(np.sum(pi_diff**2, axis=(-2, -1)))),
     )
 
 
