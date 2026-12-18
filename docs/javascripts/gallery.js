@@ -76,18 +76,8 @@
     const grid = pair.querySelector(".fig-pair-grid");
     if (!grid || grid.classList.contains("single")) return;
 
-    // Keep each caption with its own image in both reading orders.
+    // Stack and Split only rearrange the plots. Both notes stay below the grid.
     const label = grid.querySelector(".fig-pane-label");
-    const paper = pair.querySelector(".fig-paper");
-    const calculation = pair.querySelector(".fig-calculation");
-    const panes = grid.querySelectorAll(".fig-pane");
-    const narrow = matchMedia("(max-width: 900px)").matches;
-    if (paper && calculation && panes.length === 2) {
-      panes[0].append(paper);
-      panes[1].append(calculation);
-      paper.open = !narrow;
-    }
-
     if (!label) return;
     const toolbar = document.createElement("div");
     toolbar.className = "fig-pair-toolbar";
@@ -111,6 +101,7 @@
     label.before(toolbar);
     toolbar.append(label, toggle);
 
+    const narrow = matchMedia("(max-width: 900px)").matches;
     setMode(grid.classList.contains("stacked") || narrow);
   }
 
