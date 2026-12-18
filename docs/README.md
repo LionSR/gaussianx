@@ -22,6 +22,8 @@ Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpos
 
 </div>
 
+[Physics in pictures](illustrations.md) pairs each sketch with a plot. Browse by system or method and download the figures and data.
+
 ## Using gaussianx { #navigation }
 
 - [Quench a chain](user_guide/quickstart.ipynb), [build a model](user_guide/new_model.ipynb) or [resume a sweep](user_guide/experiments.ipynb).
@@ -51,6 +53,6 @@ uv pip install -e '.[docs]'
 .venv/bin/mkdocs serve --watch src
 ```
 
-Edit the diagram templates in `docs/scripts/diagrams/` and run `.venv/bin/python docs/scripts/render_diagrams.py` to regenerate both layouts. Add `--check` to verify that the SVGs are up to date.
+Run `.venv/bin/python docs/scripts/render_diagrams.py` to refresh the guide diagrams and badges. The [illustration guide](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md) covers adding an example, checking the diagrams and exporting the collection.
 
 See the [contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md) for package boundaries, scientific conventions and test commands.

@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: phonon -->
+
 ??? info "Figure and table guide · arXiv:1707.05902"
 
     | Item | Description | Status |

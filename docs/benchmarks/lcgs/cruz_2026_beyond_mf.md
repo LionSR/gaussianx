@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: fermions -->
+
 ??? info "Figure and table guide · arXiv:2611.19313"
 
     | Item | Description | Status |

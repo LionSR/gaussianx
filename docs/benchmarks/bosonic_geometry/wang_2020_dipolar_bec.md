@@ -3,14 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [arXiv:2002.11298](https://arxiv.org/abs/2002.11298).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
 
-**Coverage (`arXiv:2002.11298`):** **6 / 6** numerical figures reproduced 1-to-1 (Figs. 1–6) · **0 / 0** numerical tables · **0** excluded · **2** substantive errata flagged.
-
 **Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2002.11298 (6 / 6 numerical figures reproduced)"
+<!-- illustration: droplet -->
+
+??? info "Figure coverage for arXiv:2002.11298 · 6 numerical comparisons"
 
     | Item | Description | Status |
     |---|---|---|

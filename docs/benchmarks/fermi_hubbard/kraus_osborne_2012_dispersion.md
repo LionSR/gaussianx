@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: dispersion -->
+
 ??? info "Figure and table guide · arXiv:1205.5113"
 
     | Item | Description | Status |

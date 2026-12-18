@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: symmetry -->
+
 ??? info "Figure and table guide · arXiv:1408.2567"
 
     | Item | Description | Status |

@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: rydberg -->
+
 ## Coverage Summary
 
 | Paper | Total Figures (Tables) | Numerical Figures | Schematics | Compared |

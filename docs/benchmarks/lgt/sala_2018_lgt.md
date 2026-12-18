@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: gauge -->
+
 In 1+1 dimensions with open boundary conditions, Gauss's law removes the gauge links. It leaves long-range density-density and color-charge-color-charge interactions acting only on staggered Kogut–Susskind fermions. `gaussianx` solves the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states. For the $\mathrm{SU}(2)$ theory with two external static charges, it uses parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$.
 
 To find ground states, `gaussianx` runs Riemannian Barzilai–Borwein descent with unitary Cayley retractions. Electric interactions use positive-semidefinite Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`). For real-time string breaking, it integrates the dynamics with fourth-order Runge–Kutta and evaluates parities via a division-free LU+SVD hybrid method.

@@ -40,14 +40,14 @@ To go further, [superpose several Gaussians](docs/user_guide/lcgs.ipynb), [dress
 
 Choose a Hamiltonian and a trial state. Minimize the energy with `GroundState`, study thermal states with `FreeEnergy`, or follow a quench with `RealTime`. You can then compute [excitation spectra](examples/bose_hubbard_spectra.py) or [entanglement](examples/spin_cartan_qsk.py).
 
-<a href="https://sirui-lu.com/gaussianx/benchmarks/">
+<a href="https://sirui-lu.com/gaussianx/illustrations/">
   <picture>
     <source media="(max-width: 700px)" srcset="docs/assets/overview/systems.compact.svg">
     <img src="docs/assets/overview/systems.svg" alt="Explore electron–phonon coupling, polarons, Hubbard models, trapped ions, spin glasses, Kondo impurities, lattice gauge theories and lossy cavities.">
   </picture>
 </a>
 
-Explore [trapped ions](benchmarks/rabi_hubbard/README.md), [string breaking](benchmarks/lgt/README.md) or the [full benchmark gallery](https://sirui-lu.com/gaussianx/benchmarks/). Each comparison describes its scope, including smaller systems.
+[Physics in pictures](https://sirui-lu.com/gaussianx/illustrations/) pairs each sketch with a plot. The [benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) show what was compared and flag smaller runs.
 
 ## Try a Hubbard dimer
 

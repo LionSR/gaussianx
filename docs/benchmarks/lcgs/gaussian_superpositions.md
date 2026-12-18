@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: superposition -->
+
 Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
 
 ---

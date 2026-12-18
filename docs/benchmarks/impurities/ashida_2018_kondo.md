@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: kondo -->
+
 A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the fermion-number parity of one or two non-interacting metallic leads. This map decouples the impurity spin and reduces the strongly correlated Hamiltonian to a parity-dressed fermionic Gaussian problem. The module `SpinParityDecoupling(mode="spin_up")` in gaussianx uses a division-free Pfaffian and adjugate routine. This routine stays exact across singular surfaces where the parity expectation value $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. The solver finds ground states by imaginary-time minimization along Bogoliubov Cayley geodesics. Every numerical figure from both papers is compared below.
 
 ## Coverage Ledger

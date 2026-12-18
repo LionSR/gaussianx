@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: phase-space -->
+
 This benchmark compares all three numerical figures of Guaita, Hackl, and Quella ([arXiv:2409.11628](https://arxiv.org/abs/2409.11628), Figs. 4, 6, and 8) using `gaussianx.gaussian.metaplectic`. It also verifies the analytical Kähler bipartition theory of Hackl and Bianchi ([arXiv:2010.15518](https://arxiv.org/abs/2010.15518)) against exact Fock diagonalization. On the same testbench, it verifies the $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ parity-filter superposition family of Shi, Demler, and Cirac ([arXiv:1707.05902](https://arxiv.org/abs/1707.05902)). Finally, it presents a cross-paper two-impurity Kondo benchmark on $L = 60$ normal and superconducting 1D chains.
 
 ## Coverage Ledger

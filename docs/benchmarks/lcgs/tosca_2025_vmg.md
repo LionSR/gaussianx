@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: cavity -->
+
 ??? info "Figure and table guide · arXiv:2507.14076"
 
     | Item | Description | Status |
