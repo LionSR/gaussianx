@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-These 22 benchmark families cover [42 papers](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage), including two theoretical references. The gallery pairs each calculation with the relevant published figure.
+These 23 benchmark families cover [43 papers](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage), including two theoretical references. The gallery pairs each calculation with the relevant published figure.
 
 - **Setup:** Use Python 3.14 and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
 - **Scope.** ◐ marks a partial comparison. Check the figure for the size, basis and sampling used. A small residual shows local stationarity and does not guarantee a global optimum.
@@ -120,6 +120,12 @@ These 22 benchmark families cover [42 papers](https://sirui-lu.com/gaussianx/ben
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | 2–3, S6–S8 | [Calibrated $^{171}\mathrm{Yb}^+$ Coulomb chains, exact `fock` & $4N\times 4N$ Holstein–Primakoff benchmarks, equilibrium NGSMPS QPT scaling ($N=2\text{–}20$), and zero-cutoff real-time moving-frame TD-NGSMPS up to $N=16$](rabi_hubbard/README.md) ([QPT scaling & Fig. 2](rabi_hubbard/fig1_qpt_scaling.pdf), [Fig. 3 $N=2, 4, 16$ dynamics](rabi_hubbard/fig2_dynamics_n2_n4_n16.pdf), [HP instability & collective modes](rabi_hubbard/fig3_hp_and_collective.pdf)) via `models.rabi_hubbard` and `gaussianx.tn.spin_boson` | Calibrated mode detunings match `SM Sec. VI.A` to $\le 0.144\,\mathrm{kHz}$; conditional-Weyl pullbacks match exact `fock` to $< 10^{-12}$. Uniform-chain NGSMPS ($\chi=24$) crosses at $g_c/g_c^{\mathrm{mf}} \approx 1.038$ (ref `1.03`) with Ising collapse ($\beta=1/8, \nu=1$) and reproduces calibrated $N=2\text{–}16$ transition curves ($\pm 300\,\mathrm{Hz}$ drift bands). In dynamics ($t\in[0,400]\,\mu\mathrm{s}$), TD-NGSMPS matches converged `fock` to $\mathrm{RMS}\le 2\times 10^{-4}$ (weak) and $0.044\text{–}0.106$ (strong) where HP blows up ($\max\mathrm{Re}\,\lambda = 31.3\,\mathrm{ms}^{-1}$), resolves the $n_{\mathrm{cut}}=6$ clipping in published Fig. 3(g), and supplies the missing $N=16$ theoretical predictions ($\chi=24$, $\max\bar{n}_5=11.18$, $\chi=16\text{ vs }24$ RMS $0.013\text{–}0.025$) matching experimental Fig. 3(h–i) trends; at $N=16, 6\,\mathrm{kHz}$, $S_{\mathrm{spin}}$ saturates near $4.32\,\mathrm{bits}$ ($\log_2 24 = 4.59$) after $100\,\mu\mathrm{s}$ (`max|dE| **◐ The gallery reaches 24 of the 30 ions in Fig. S5.** /E0 = 3.25%`). |
+
+## Mendonça, Wang & Jachymski, [interacting spin-boson Dicke–Ising NGS](https://arxiv.org/abs/2607.17934)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 2–8 | [Dicke ($N=10\text{–}100$) & Dicke–Ising phase diagram, tricritical point, AFM-SP coexistence, finite-$N$ energy errors, bond dimensions, outer convergence, truncation convergence ($n_{\max}=40\text{–}160$), and runtime](dicke_ising/README.md) ([reproduce_2607_17934.py](dicke_ising/reproduce_2607_17934.py)) via `models.dicke_ising` and `tn.dicke_ising` | Full published sizes $N = 10\text{–}100$ on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `3229.9 s` total; `--plot-only` `7.5 s`). Pure Dicke $N=100$ matches exact to `8.98e-5`; Dicke–Ising errors fall `O(10^-3) -> O(10^-4)` from $N=10 \to 100$ with `max_tail <= 7.53e-9`; peak $\chi_{\mathrm{NGS}}=(18,19,69,25)$ vs $\chi_{\mathrm{ref}}=(38,43,192,104)$. Flags Appendix A Eq. (A2) factor-of-1/2 typo and Sec. IV.A.2 figure label / $+\omega/2$ convention. |
 
 ## Hackl / Bianchi / Guaita / Shi et al., Gaussian foundations & two-impurity joint benchmark ([2010.15518](https://arxiv.org/abs/2010.15518), [2409.11628](https://arxiv.org/abs/2409.11628), [1707.05902](https://arxiv.org/abs/1707.05902) U₃)
 
