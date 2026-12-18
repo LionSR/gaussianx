@@ -447,6 +447,17 @@ checks:
     compare: Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
     tags: [parameters]
 
+  hackl-digitized-curves:
+    page: instability
+    anchor: hackl-2018-fig-2
+    refs: [fig1, fig2, fig4, fig5, fig6]
+    needs: data
+    target:
+      panels: Figs. 1, 2, 4, 5 and 6
+      source: digitized published markers or the authors' data
+    observables: [entanglement entropy]
+    compare: Report the largest difference from the saved trajectories. The present comparison is by eye.
+
   knoerzer-stiffness:
     page: trapped-ions
     anchor: note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b

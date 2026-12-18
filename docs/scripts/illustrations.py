@@ -996,6 +996,29 @@ def systems() -> Iterator[Illustration]:
         explanation="The McLachlan projection minimizes the instantaneous error in Schrödinger’s equation, which leaves room for energy drift.",
         note="The two modes have a mixing angle of 0.3 radians and the trial states have a squeezing parameter of 0.3. We use McLachlan evolution without an energy constraint.",
     )
+    source = "bosonic_entanglement/data/fig5_smax_vs_U.csv"
+    strength, peak = columns(source, "U S_A_max", delta=1.5)
+    yield Illustration(
+        "instability",
+        "Entanglement growth",
+        "What stops entanglement from growing?",
+        "A weaker interaction lets the entropy climb higher before it turns over.",
+        "Two unstable modes · weak repulsion",
+        source,
+        Plot(
+            np.array([np.log10(strength), peak]),
+            "Interaction strength (powers of ten)",
+            "First entropy maximum (nats)",
+            (-4, -3, -2, -1),
+            (2, 4, 6, 8, 10),
+        ),
+        (("Mode 1", 34, 38), ("Shared pairs", 72, 19)),
+        "1710.04279",
+        result=Result("Fig. 5a inset", "hackl-2018-fig-5"),
+        motivation="An unstable pair of modes creates bosons two at a time, one in each mode.",
+        explanation="Each tenfold reduction of the interaction adds about 2.2 nats, a logarithmic dependence.",
+        note="Both modes start empty with a pair-creation amplitude of 1.5 times the mode frequency. Without the interaction the entropy grows linearly forever.",
+    )
     source = "foundations/fig1_metaplectic_rotation.csv"
     angle, overlap = columns(source, "theta_over_pi re_ov_fermion")
     yield Illustration(
