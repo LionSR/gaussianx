@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 35-Paper Coverage Rollup
+## Master 36-Paper Coverage Rollup
 
-**Grand total across all 35 papers:** **330** published items · **251 / 251** numerical figures + **15 / 15** numerical tables (**266 / 266 = 100%** reproduced 1-to-1) · **64** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 36 papers:** **346** published items · **261 / 261** numerical figures + **15 / 15** numerical tables (**276 / 276 = 100%** reproduced 1-to-1) · **70** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -106,7 +106,8 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1205.5113](https://arxiv.org/abs/1205.5113) | Kraus & Osborne (2013) | 7 | 2 | 4 | 1 | **2 / 2 figs · 4 / 4 tabs** | [View](fermi_hubbard/kraus_osborne_2012_dispersion.md) |
-| **Total** | **35 papers** | **330** | **251** | **15** | **64** | **266 / 266 (100%)** | — |
+| [2003.13695](https://arxiv.org/abs/2003.13695) | Ashida et al. (2020 PRX) | 16 | 10 | 0 | 6 | **10 / 10 figs** | [View](cavity_qed/ashida_2020_cavity_ferroelectric.md) |
+| **Total** | **36 papers** | **346** | **261** | **15** | **70** | **276 / 276 (100%)** | — |
 
 ---
 
@@ -175,3 +176,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 |---|---|---|
 | Kraus & Cirac ([1005.5284](https://arxiv.org/abs/1005.5284)), Kraus, Lewenstein & Cirac ([1305.4577](https://arxiv.org/abs/1305.4577)), Kraus & Osborne ([1206.3102](https://arxiv.org/abs/1206.3102)) | $10\times 10$ 2D Hubbard gHFT (homogeneous, thermal, harmonic trap, BEC–BCS ramps), beyond-Gaussian `QuartetGaussian` ($\mathrm{FSBS}_4$) breaking the repulsive gHFT no-pairing barrier ($\mathcal{M} > 1$), and mixed-state Lindblad TDVP under spin-flip decoherence | [View comparisons](fermi_hubbard/kraus_hubbard.md) |
 | Kraus & Osborne ([1205.5113](https://arxiv.org/abs/1205.5113)) | $31\times 31$ 2D Hubbard gHFT dispersion relations ($\mathfrak{so}(8)$ per-$\mathbf{k}$ channels) and exact $\mathcal{O}(N)$ Woodbury generalized RPA (gapless Anderson–Bogoliubov sound and Néel AFM magnons, verified against `observable.tangent.linearize`) | [View comparisons](fermi_hubbard/kraus_osborne_2012_dispersion.md) |
+
+## Cavity QED and polaritonic matter
+
+| Paper | System and variational method | Page |
+|---|---|---|
+| Ashida et al. ([2003.13695](https://arxiv.org/abs/2003.13695)) | Fabry–Pérot cavity-enhanced ferroelectric phase transition ($\mathrm{SrTiO}_3$ soft optical phonons + multimode Drude metal cavity polaritons), exact 19-branch TM/TE/L spectra, spatial mode profiles, 2D flux maps, roton dispersion, Drude loss self-energy, and finite-$T$ Gaussian variational free energy | [View comparisons](cavity_qed/ashida_2020_cavity_ferroelectric.md) |
