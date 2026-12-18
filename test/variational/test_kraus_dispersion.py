@@ -25,16 +25,30 @@ from gaussianx.observable.fermion_rpa import (
     bcs_rpa_collective_mode,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
+    critical_beta,
     fermion_majorana_linearized_generator,
     fermion_majorana_tdvp_rhs,
     hubbard_afm_gap_equation,
     hubbard_bcs_gap_equation,
     solve_hubbard_afm,
     solve_hubbard_bcs,
+    thermal_gap,
 )
 from gaussianx.observable.tangent import linearize
 
 jax.config.update("jax_enable_x64", True)
+
+
+def test_thermal_gap_opens_at_critical_beta_and_reaches_ground_state_gap():
+    """The bisected gap vanishes below `critical_beta`, opens above it, and tends to the T=0 Néel gap."""
+    u = 4.0
+    afm = solve_hubbard_afm((6, 6), u=u)
+    eps = afm.eps_k.reshape(-1)
+    beta_c = critical_beta(eps, 0.5 * u)
+    assert float(thermal_gap(eps, 0.5 * u, 0.999 * beta_c)) == 0.0
+    assert float(thermal_gap(eps, 0.5 * u, 1.001 * beta_c)) > 0.0
+    np.testing.assert_allclose(thermal_gap(eps, 0.5 * u, 200.0), afm.gap, rtol=1e-10)
+    assert np.isinf(critical_beta(jnp.array([1.0, -1.0]), 0.5))
 
 
 def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():

@@ -8,7 +8,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import pathlib
 import time
 
@@ -20,6 +19,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import lgt
 from gaussianx.operator import SU2Gauge1D
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -124,22 +124,14 @@ def compute_fig6() -> None:
                         }
                     )
 
-    with (OUT_DIR / "fig6_su2_dynamics.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(c2_rows[0].keys()))
-        w.writeheader()
-        w.writerows(c2_rows)
+    write_rows(OUT_DIR / "fig6_su2_dynamics.csv", c2_rows)
 
-    with (OUT_DIR / "fig6_su2_flux.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(flux_rows[0].keys()))
-        w.writeheader()
-        w.writerows(flux_rows)
+    write_rows(OUT_DIR / "fig6_su2_flux.csv", flux_rows)
 
 
 def plot_fig6() -> None:
-    with (OUT_DIR / "fig6_su2_dynamics.csv").open("r", newline="") as f:
-        c2_rows = list(csv.DictReader(f))
-    with (OUT_DIR / "fig6_su2_flux.csv").open("r", newline="") as f:
-        flux_rows = list(csv.DictReader(f))
+    c2_rows = read_rows(OUT_DIR / "fig6_su2_dynamics.csv")
+    flux_rows = read_rows(OUT_DIR / "fig6_su2_flux.csv")
 
     configs = [
         ("m0.5_g1_L25", r"$m=0.5,\; g=1,\; L/a=25$"),

@@ -7,8 +7,8 @@ import optimistix as optx
 import tyro
 
 from benchmarks.polaron import ground
-from benchmarks.timing import timed
 from gaussianx import operator
+from gaussianx.experiment import timed
 from gaussianx.models import polaron as llp
 
 # Model, g, k. The last sector has two chart minima.

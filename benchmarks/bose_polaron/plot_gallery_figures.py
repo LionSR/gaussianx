@@ -5,7 +5,7 @@ fast CPU evaluations for the analytical Landau model (arXiv:2306.09075 Figs. 9�
 ~7 s) and multi-density beyond-Bogoliubov sweep (arXiv:2306.09075 Fig. 5, ~25 s,
 cached to ``fig5_density_sweep.csv``), rendering each individual comparison figure
 to ``docs/assets/benchmarks/christianen_bose_polaron/*.webp`` via
-``docs.scripts.render_figure.render_figure_to_webp``.
+``gaussianx.plotting.render_webp``.
 
 Usage (from repository root):
     PYTHONPATH=src:. JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_polaron/plot_gallery_figures.py
@@ -15,10 +15,8 @@ Usage (from repository root):
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
-import tempfile
 import time
 
 import jax
@@ -29,44 +27,17 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import BoundaryNorm, LinearSegmentedColormap, LogNorm, PowerNorm
-from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
+from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
+from gaussianx.experiment import read_rows, write_rows
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
-TEAL = "#1F7A6B"
-
-
-def _save_webp(fig: plt.Figure, filename: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    """Save figure to a temporary high-res PNG and convert to trimmed WebP."""
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    dst = ASSETS_DIR / filename
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp_png = Path(tmpdir) / "fig.png"
-        fig.savefig(tmp_png, dpi=dpi, facecolor="white")
-        render_figure_to_webp(tmp_png, dst, dpi=dpi, max_width=max_width)
-    plt.close(fig)
-    return dst
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
-
-
-def _write_csv(path: Path, rows: list[dict]) -> None:
-    if not rows:
-        return
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
 
 
 def _fill_below_a_star_for_gouraud(arr: np.ndarray, stable: np.ndarray) -> np.ndarray:
@@ -93,47 +64,17 @@ def _neg_log_formatter(val: float, _pos: int) -> str:
 
 
 # =============================================================================
-# 1. arXiv:2108.03175 Table I & Figs. 2, 3, 4
+# 1. arXiv:2108.03175 Figs. 2, 3, 4
 # =============================================================================
 
 
 def render_2108_efimov_and_clusters() -> None:
-    tex_map = {
-        "168Er": r"$^{168}\mathrm{Er}$",
-        "133Cs": r"$^{133}\mathrm{Cs}$",
-        "87Rb": r"$^{87}\mathrm{Rb}$",
-        "41K": r"$^{41}\mathrm{K}$",
-        "23Na": r"$^{23}\mathrm{Na}$",
-        "7Li": r"$^{7}\mathrm{Li}$",
-    }
-    table_rows = []
-    for row in _read_csv(BENCH_DIR / "fig1_efimov_table.csv"):
-        table_rows.append(
-            {
-                "species": row["species"],
-                "label_tex": tex_map[row["species"]],
-                "M_over_m": float(row["M_over_m"]),
-                "a_minus_Lambda": float(row["a_minus_Lambda"]),
-                "table_I_ref": float(row["table_I_ref"]),
-            }
-        )
-    a_minus_cs = float(table_rows[1]["a_minus_Lambda"])
-
-    with jax.enable_x64():
-        grid_stm = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0,
-            breakpoints=(0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0),
-            n_per_segment=14,
-        )
-        ratios_curve = np.geomspace(0.03, 0.90, 35)
-        a_minus_curve = np.array(
-            [bp.efimov_trimer_threshold(float(r), grid_stm, l_max=None)["a_minus_Lambda"] for r in ratios_curve]
-        )
+    a_minus_cs = float(read_rows(BENCH_DIR / "fig1_efimov_table.csv")[1]["a_minus_Lambda"])  # 133Cs row
 
     a_c_pairs: list[tuple[float, float]] = []
     grid_entries: list[tuple[float, float, float, float]] = []
     fig4_entries: dict[float, list[tuple[float, float, float]]] = {}
-    for row in _read_csv(BENCH_DIR / "fig1_clusters.csv"):
+    for row in read_rows(BENCH_DIR / "fig1_clusters.csv"):
         p = row["panel"]
         if p == "a_c_curve":
             a_c_pairs.append((float(row["N"]), float(row["a_Lambda"])))
@@ -175,64 +116,6 @@ def render_2108_efimov_and_clusters() -> None:
     }
 
     with plotting.style():
-        # Standalone Table I: Efimov trimer thresholds across 6 species
-        fig, ax = plt.subplots(figsize=(6.4, 4.2))
-        ax.plot(
-            ratios_curve,
-            np.abs(a_minus_curve),
-            color=plotting.BLUE,
-            lw=1.7,
-            label=r"gaussianx STM ($l_{\max}\to\infty$)",
-        )
-        r_pts = [r["M_over_m"] for r in table_rows]
-        a_pts = [abs(r["a_minus_Lambda"]) for r in table_rows]
-        ref_pts = [abs(r["table_I_ref"]) for r in table_rows]
-        ax.scatter(r_pts, a_pts, color=plotting.BLUE, s=34, zorder=4)
-        ax.scatter(
-            r_pts,
-            ref_pts,
-            facecolors="none",
-            edgecolors=plotting.RUST,
-            s=64,
-            lw=1.3,
-            zorder=5,
-            label=r"arXiv:2108.03175 Table I",
-        )
-        offsets = [(-8, 16), (-6, -18), (8, -14), (9, -8), (-56, 8), (-64, -6)]
-        for row, (dx, dy) in zip(table_rows, offsets):
-            lbl = (
-                f"{row['label_tex']} ({row['a_minus_Lambda']:.2f})"
-                if abs(row["a_minus_Lambda"]) < 10.0
-                else f"{row['label_tex']} ({row['a_minus_Lambda']:.1f})"
-            )
-            ax.annotate(
-                lbl,
-                (row["M_over_m"], abs(row["a_minus_Lambda"])),
-                xytext=(dx, dy),
-                textcoords="offset points",
-                fontsize=8.2,
-                color=plotting.INK,
-            )
-        ax.set_xscale("log")
-        ax.set_yscale("log")
-        ax.set_xlim(0.024, 1.15)
-        ax.set_ylim(2.7, 230.0)
-        ax.set_xlabel(r"Mass ratio $M / m$ ($^6\mathrm{Li}$ impurity)")
-        ax.set_ylabel(r"$|a_-|\,\Lambda$")
-        ax.set_title(r"Three-body Efimov thresholds across Table I mixtures")
-        ax.legend(loc="upper left", fontsize=8.5)
-        ax.text(
-            0.97,
-            0.05,
-            r"Li–Cs bound: $a_{c,\mathrm{lim}}\Lambda = -\frac{\pi M}{2m} = -0.0709$",
-            transform=ax.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=8.0,
-            color=plotting.GRAY,
-        )
-        _save_webp(fig, "repro_table1_efimov_thresholds.webp")
-
         # 2108 Fig. 2: Cooperative binding contours E/<N>
         fig, ax = plt.subplots(figsize=(6.0, 4.1))
         NN, AA = np.meshgrid(N_grid, a_grid)
@@ -261,7 +144,7 @@ def render_2108_efimov_and_clusters() -> None:
         cbar = fig.colorbar(cs, ax=ax, pad=0.025, aspect=22)
         cbar.set_label(r"$E / \langle\hat{N}\rangle\ (\Lambda^2/M)$", fontsize=9)
         cbar.set_ticks([-0.06, -0.03, 0.0])
-        _save_webp(fig, "repro_2108_fig2_coopbind.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig2_coopbind.webp", vector=False, close=True)
 
         # 2108 Fig. 3: Efimov cluster spatial extent R*Lambda
         fig, ax = plt.subplots(figsize=(6.4, 3.6))
@@ -276,7 +159,7 @@ def render_2108_efimov_and_clusters() -> None:
         ax.set_ylabel(r"$R\Lambda$")
         ax.set_title(r"Efimov cluster spatial extent $R\Lambda$ ($^6\mathrm{Li}$–$^{133}\mathrm{Cs}$)")
         ax.legend(loc="upper right", ncol=2, fontsize=8.4, columnspacing=1.1)
-        _save_webp(fig, "repro_2108_fig3_clustersize.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig3_clustersize.webp", vector=False, close=True)
 
         # 2108 Fig. 4: Kinetic-to-interaction energy ratios (2x1)
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.6, 5.4), sharex=True)
@@ -294,16 +177,16 @@ def render_2108_efimov_and_clusters() -> None:
         ax1.set_title(r"(a) Boson kinetic fraction ($^6\mathrm{Li}$–$^{133}\mathrm{Cs}$)")
         ax2.set_title(r"(b) Impurity recoil kinetic fraction")
         ax1.legend(loc="upper left", ncol=2, fontsize=8.0, handlelength=1.5, columnspacing=1.0)
-        _save_webp(fig, "repro_2108_fig4_coopekin.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig4_coopekin.webp", vector=False, close=True)
 
 
 # =============================================================================
-# 2. arXiv:2108.03175 Figs. 6, 7, 8, 9
+# 2. arXiv:2108.03175 Figs. 7, 8, 9
 # =============================================================================
 
 
 def render_2108_polaron_maps_and_cuts() -> None:
-    rows2 = _read_csv(BENCH_DIR / "fig2_polaron_phase_map.csv")
+    rows2 = read_rows(BENCH_DIR / "fig2_polaron_phase_map.csv")
     r_n_lics = np.array(sorted({float(r["r_n_Lambda"]) for r in rows2}))
     a_lics = np.array(sorted({float(r["a_Lambda"]) for r in rows2}, reverse=True))
     r_idx = {v: i for i, v in enumerate(r_n_lics)}
@@ -312,7 +195,6 @@ def render_2108_polaron_maps_and_cuts() -> None:
     def blank_map(na: int, nr: int) -> dict[str, np.ndarray]:
         return {
             "Z": np.zeros((na, nr)),
-            "Z_MF": np.zeros((na, nr)),
             "rel_dE": np.full((na, nr), np.nan),
             "stable": np.zeros((na, nr), dtype=bool),
             "a_star": np.full(nr, np.nan),
@@ -325,7 +207,6 @@ def render_2108_polaron_maps_and_cuts() -> None:
         i = a_idx[float(row["a_Lambda"])]
         j = r_idx[float(row["r_n_Lambda"])]
         mp["Z"][i, j] = float(row["Z"])
-        mp["Z_MF"][i, j] = float(row["Z_MF"])
         mp["rel_dE"][i, j] = float(row["rel_dE"])
         mp["stable"][i, j] = row["stable"] == "True"
         mp["a_star"][j] = float(row["a_star_Lambda"])
@@ -334,7 +215,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
     cuts_raw: dict[tuple[float, float], list[tuple[float, float]]] = {}
     na_rows: list[dict[str, str]] = []
     r_na_set, a_na_set = set(), set()
-    for row in _read_csv(BENCH_DIR / "fig3_polaron_cuts.csv"):
+    for row in read_rows(BENCH_DIR / "fig3_polaron_cuts.csv"):
         if row["section"] == "fig7_lics_cut":
             key = (float(row["a_B_Lambda"]), float(row["r_n_Lambda"]))
             cuts_raw.setdefault(key, []).append((float(row["a_Lambda"]), float(row["N_ex_GS"])))
@@ -389,7 +270,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
         map_lina["a_star"][j] = float(row["a_star_Lambda"])
 
     nc_a, nc_N = [], []
-    for row in _read_csv(BENCH_DIR / "fig1_clusters.csv"):
+    for row in read_rows(BENCH_DIR / "fig1_clusters.csv"):
         if row["panel"] == "a_c_curve":
             nc_a.append(float(row["a_Lambda"]))
             nc_N.append(float(row["N"]))
@@ -398,14 +279,13 @@ def render_2108_polaron_maps_and_cuts() -> None:
 
     yellow_zero = plt.cm.viridis_r(0.0)
 
-    # Prepend exact non-interacting boundary a*Lambda = 0 (Z = Z_MF = 1, rel_dE = 0)
+    # Prepend exact non-interacting boundary a*Lambda = 0 (Z = 1, rel_dE = 0)
     # so colormaps reach a*Lambda = 0 cleanly with no thin white strip at the top.
     def _prepend_zero_a(a_vec: np.ndarray, mp: dict[str, np.ndarray]) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         nr = mp["Z"].shape[1]
         a_ext = np.concatenate([[0.0], a_vec])
         mp_ext = {
             "Z": np.vstack([np.ones((1, nr)), mp["Z"]]),
-            "Z_MF": np.vstack([np.ones((1, nr)), mp["Z_MF"]]),
             "rel_dE": np.vstack([np.zeros((1, nr)), mp["rel_dE"]]),
             "stable": np.vstack([np.ones((1, nr), dtype=bool), mp["stable"]]),
             "a_star": mp["a_star"],
@@ -418,48 +298,6 @@ def render_2108_polaron_maps_and_cuts() -> None:
     RR, AA = np.meshgrid(r_n_lics, a_lics_ext)
 
     with plotting.style():
-        # 2108 Fig. 6 (HERO THUMBNAIL!): Li-Cs Quasiparticle Weight Z
-        fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.3), sharey=True)
-        specs_z = [
-            (axes[0], map_001, r"(a) $a_B\Lambda = 0.01$", [0.1, 0.8], False),
-            (axes[1], map_010, r"(b) $a_B\Lambda = 0.1$", [0.2, 0.9], True),
-        ]
-        for ax, mp, title, mf_lvls, show_ref in specs_z:
-            Z_smooth = _fill_below_a_star_for_gouraud(mp["Z"], mp["stable"])
-            pcm = ax.pcolormesh(RR, AA, Z_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0)
-            ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
-            ax.plot(r_n_lics, mp["a_star"], color="black", lw=2.2, zorder=5, label=r"$a^*(n_0)$")
-            if show_ref:
-                ax.plot(
-                    r_n_lics,
-                    map_001["a_star"],
-                    color="black",
-                    ls=":",
-                    lw=1.35,
-                    zorder=5,
-                    label=r"$a^*$ ($a_B\Lambda=0.01$)",
-                )
-            c_lo = ax.contour(
-                RR, AA, mp["Z_MF"], levels=[mf_lvls[0]], colors="black", linestyles="--", linewidths=1.25, zorder=4
-            )
-            c_hi = ax.contour(
-                RR, AA, mp["Z_MF"], levels=[mf_lvls[1]], colors="white", linestyles="--", linewidths=1.25, zorder=4
-            )
-            ax.clabel(c_lo, fmt={mf_lvls[0]: rf"$Z_{{\mathrm{{MF}}}}={mf_lvls[0]:g}$"}, fontsize=8.0, inline=True)
-            ax.clabel(c_hi, fmt={mf_lvls[1]: rf"$Z_{{\mathrm{{MF}}}}={mf_lvls[1]:g}$"}, fontsize=8.0, inline=True)
-            ax.set_xscale("log")
-            ax.set_xlim(2.0, 400.0)
-            ax.set_ylim(-6.0, 0.0)
-            ax.set_xlabel(r"$n_0^{-1/3}\Lambda$")
-            ax.set_title(title)
-            if show_ref:
-                ax.legend(loc="lower left", fontsize=8.0, frameon=True, facecolor="white", framealpha=0.90, edgecolor="none")
-        axes[0].set_ylabel(r"$a\Lambda$")
-        cbar = fig.colorbar(pcm, ax=axes, pad=0.02, aspect=22)
-        cbar.set_label(r"Quasiparticle weight $Z$", fontsize=9.5)
-        cbar.set_ticks([0.0, 0.5, 1.0])
-        _save_webp(fig, "repro_fig2_polaron_phase_map.webp")
-
         # 2108 Fig. 8: Li-Cs Beyond-Mean-Field Energy Shift
         fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.3), sharey=True)
         norm_e = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.085)
@@ -495,7 +333,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
         cbar_e.set_label(r"$(E - E_{\mathrm{MF}}) / E_{\mathrm{MF}}$", fontsize=9.5)
         cbar_e.set_ticks([0.0, 0.001, 0.01, 0.05])
         cbar_e.set_ticklabels(["0", "0.1%", "1%", "5%"])
-        _save_webp(fig, "repro_2108_fig8_lics_e.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig8_lics_e.webp", vector=False, close=True)
 
         # 2108 Fig. 7: Cloud Excitations <N_ex> cuts (2x1)
         fig, axes = plt.subplots(2, 1, figsize=(5.6, 6.2), sharex=True)
@@ -537,7 +375,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
                     framealpha=0.92,
                     edgecolor="none",
                 )
-        _save_webp(fig, "repro_2108_fig7_colmech.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig7_colmech.webp", vector=False, close=True)
 
         # 2108 Fig. 9: Li-Na Mass-Ratio Scaling (1x2 horizontal matching orig)
         RR_na, AA_na = np.meshgrid(r_n_lina, a_lina_ext)
@@ -574,7 +412,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
         cb_ne.set_label(r"$\Delta E / E_{\mathrm{MF}}$", fontsize=9)
         cb_ne.set_ticks([0.0, 0.001, 0.01, 0.10])
         cb_ne.set_ticklabels(["0", "0.1%", "1%", "10%"])
-        _save_webp(fig, "repro_2108_fig9_lina.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig9_lina.webp", vector=False, close=True)
 
 
 # =============================================================================
@@ -685,7 +523,7 @@ def render_2306_landau_figures() -> None:
         ax.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$")
         ax.set_title(r"$U = 0$ Landau energy landscape (solid: GS, dashed: CS)")
         ax.legend(loc="upper right", fontsize=8.4)
-        _save_webp(fig, "repro_2306_fig9_landau_noU.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2306_fig9_landau_noU.webp", vector=False, close=True)
 
         # 2306 Fig. 10 (1x3 with top horizontal colorbar)
         fig = plt.figure(figsize=(9.4, 4.3), constrained_layout=False)
@@ -729,7 +567,7 @@ def render_2306_landau_figures() -> None:
                 ax_p.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$")
             else:
                 plt.setp(ax_p.get_yticklabels(), visible=False)
-        _save_webp(fig, "repro_2306_fig10_landau_U.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2306_fig10_landau_U.webp", vector=False, close=True)
 
         # 2306 Fig. 11: Strong-coupling phase diagram
         fig, ax = plt.subplots(figsize=(6.2, 4.3))
@@ -780,7 +618,7 @@ def render_2306_landau_figures() -> None:
         cbar_c = fig.colorbar(pcm, ax=ax, pad=0.025, aspect=22)
         cbar_c.set_label(r"$|E|\ (M^{-1}\sigma_g^{-1})$", fontsize=9)
         ax.legend(loc="upper right", fontsize=8.0, labelcolor="white", facecolor="none")
-        _save_webp(fig, "repro_2306_fig11_phasediag.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2306_fig11_phasediag.webp", vector=False, close=True)
 
         # 2306 Fig. 12: Impurity-mass stability diagram (silky Gouraud shading + smooth white crossover mask)
         inva_c_smooth = inva_c_map.copy()
@@ -825,7 +663,7 @@ def render_2306_landau_figures() -> None:
         )
         cbar_d = fig.colorbar(pcm_d, ax=ax, pad=0.025, aspect=22)
         cbar_d.set_label(r"$\sigma_g^{1/2} / a_c$", fontsize=9)
-        _save_webp(fig, "repro_2306_fig12_massdiag.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2306_fig12_massdiag.webp", vector=False, close=True)
 
 
 # =============================================================================
@@ -949,19 +787,17 @@ def compute_fig5_density_sweep(csv_path: Path) -> list[dict]:
     # Ensure uniform keys across all rows
     for r in rows:
         r.setdefault("E_dimer_M", float("nan"))
-    _write_csv(csv_path, rows)
+    write_rows(csv_path, rows)
     print(f"  Computed 2306 Fig. 5 density sweep ({len(rows)} rows) in {time.perf_counter() - t0:.2f} s")
     return rows
 
 
 def render_2306_full_and_extensions(*, plot_only: bool) -> None:
-    curve_rows = _read_csv(BENCH_DIR / "fig5_beyond_bogoliubov_curves.csv")
-    prof_rows = _read_csv(BENCH_DIR / "fig5_beyond_bogoliubov_profiles.csv")
-    tan_rows = _read_csv(BENCH_DIR / "fig5_zero_density_tangent.csv")
+    curve_rows = read_rows(BENCH_DIR / "fig5_beyond_bogoliubov_curves.csv")
 
     density_csv = BENCH_DIR / "fig5_density_sweep.csv"
     if plot_only and density_csv.exists():
-        dens_rows = _read_csv(density_csv)
+        dens_rows = read_rows(density_csv)
     else:
         dens_rows = compute_fig5_density_sweep(density_csv)
 
@@ -987,15 +823,8 @@ def render_2306_full_and_extensions(*, plot_only: bool) -> None:
         ]
         return {k: np.array([float(r[k]) for r in sub], dtype=np.float64) for k in keys}
 
-    def _by_profile(name: str) -> dict[str, np.ndarray]:
-        sub = [r for r in prof_rows if r["profile"] == name]
-        keys = ["r_Lg", "rho_n0_CS", "rho_n0_GS", "rho_n0_DE"]
-        return {k: np.array([float(r[k]) for r in sub], dtype=np.float64) for k in keys}
-
     d_inst = _by_regime("LiCs_aB1.5")
     d_xover = _by_regime("LiCs_aB2.7")
-    p_xover = _by_profile("crossover_aB2.7")
-    p_clu = _by_profile("cluster_aB1.5")
 
     with plotting.style():
         # ------------------------------------------------------------------
@@ -1055,7 +884,7 @@ def render_2306_full_and_extensions(*, plot_only: bool) -> None:
 
         handles, labels = ax1.get_legend_handles_labels()
         fig.legend(handles, labels, loc="upper center", ncol=4, fontsize=9.0, bbox_to_anchor=(0.53, 1.07), frameon=False)
-        _save_webp(fig, "repro_2306_fig3_ansatz_cmp.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2306_fig3_ansatz_cmp.webp", vector=False, close=True)
 
         # ------------------------------------------------------------------
         # 2306 Fig. 5: 1x4 Density sweep for GS & DE across 6 densities + vacuum curves
@@ -1151,133 +980,7 @@ def render_2306_full_and_extensions(*, plot_only: bool) -> None:
             handlelength=1.8,
             frameon=False,
         )
-        _save_webp(fig, "repro_2306_fig5_cs_gs_de.webp")
-
-        # ------------------------------------------------------------------
-        # Standalone: Beyond-Bogoliubov Observables (Z, Delta N) & Radial Profiles
-        # ------------------------------------------------------------------
-        fig = plt.figure(figsize=(9.6, 4.7), constrained_layout=False)
-        gs_o = GridSpec(1, 2, figure=fig, left=0.075, right=0.985, top=0.91, bottom=0.12, wspace=0.26)
-        gs_left = GridSpecFromSubplotSpec(2, 1, subplot_spec=gs_o[0, 0], hspace=0.14)
-        ax_z = fig.add_subplot(gs_left[0, 0])
-        ax_n = fig.add_subplot(gs_left[1, 0], sharex=ax_z)
-        ax_p = fig.add_subplot(gs_o[0, 1])
-
-        x_i = d_inst["inv_a_n13"]
-        x_x = d_xover["inv_a_n13"]
-        ax_z.plot(x_i, d_inst["Z_CS"], color=plotting.INK, ls="--", lw=1.2, label=r"CS ($a_B=1.5$)")
-        ax_z.plot(x_i, d_inst["Z_DE"], color=plotting.BLUE, ls="-.", lw=1.45, label=r"DE ($a_B=1.5$)")
-        if j_idx >= 0:
-            ax_z.plot(x_i[: j_idx + 1], d_inst["Z_GS"][: j_idx + 1], color=plotting.RUST, ls="-", lw=1.7, label=r"GS ($a_B=1.5$, jump)")
-            ax_z.plot(x_i[j_idx + 1 :], d_inst["Z_GS"][j_idx + 1 :], color=plotting.RUST, ls="-", lw=1.7)
-            ax_z.plot(
-                [x_i[j_idx], x_i[j_idx + 1]],
-                [d_inst["Z_GS"][j_idx], d_inst["Z_GS"][j_idx + 1]],
-                color=plotting.RUST,
-                ls=":",
-                lw=1.3,
-            )
-        ax_z.plot(x_x, d_xover["Z_GS"], color=TEAL, ls="-", lw=1.45, label=r"GS ($a_B=2.7$, smooth)")
-        ax_z.plot(x_x, d_xover["Z_DE"], color=plotting.BLUE, ls=":", lw=1.25, alpha=0.88, label=r"DE ($a_B=2.7$)")
-        ax_z.axvline(0.0, color=plotting.GRAY, ls=":", lw=0.75, alpha=0.65)
-        ax_z.set_ylim(-0.05, 1.06)
-        ax_z.set_xlim(-21.0, 18.5)
-        ax_z.set_ylabel(r"Residue $Z$")
-        ax_z.set_title(r"(a) Quasiparticle residue $Z$ & excess bosons $\Delta N$")
-        plt.setp(ax_z.get_xticklabels(), visible=False)
-        ax_z.legend(
-            loc="upper right",
-            fontsize=7.2,
-            ncol=1,
-            handlelength=1.45,
-            labelspacing=0.32,
-            frameon=True,
-            facecolor="white",
-            framealpha=0.92,
-            edgecolor="none",
-        )
-
-        ax_n.plot(x_i, np.maximum(d_inst["Delta_N_CS"], 1e-3), color=plotting.INK, ls="--", lw=1.2)
-        ax_n.plot(x_i, np.maximum(d_inst["Delta_N_DE"], 1e-3), color=plotting.BLUE, ls="-.", lw=1.45)
-        if j_idx >= 0:
-            ax_n.plot(x_i[: j_idx + 1], np.maximum(d_inst["Delta_N_GS"][: j_idx + 1], 1e-3), color=plotting.RUST, ls="-", lw=1.7)
-            ax_n.plot(x_i[j_idx + 1 :], np.maximum(d_inst["Delta_N_GS"][j_idx + 1 :], 1e-3), color=plotting.RUST, ls="-", lw=1.7)
-            ax_n.plot(
-                [x_i[j_idx], x_i[j_idx + 1]],
-                [max(d_inst["Delta_N_GS"][j_idx], 1e-3), max(d_inst["Delta_N_GS"][j_idx + 1], 1e-3)],
-                color=plotting.RUST,
-                ls=":",
-                lw=1.3,
-            )
-        ax_n.plot(x_x, np.maximum(d_xover["Delta_N_GS"], 1e-3), color=TEAL, ls="-", lw=1.45)
-        ax_n.axvline(0.0, color=plotting.GRAY, ls=":", lw=0.75, alpha=0.65)
-        ax_n.set_yscale("log")
-        ax_n.set_ylim(0.5, 1.5e3)
-        ax_n.set_xlabel(r"$(a_{IB} n_0^{1/3})^{-1}$")
-        ax_n.set_ylabel(r"Excess $\Delta N$")
-
-        r_c = p_clu["r_Lg"]
-        r_x = p_xover["r_Lg"]
-        ax_p.plot(r_c, p_clu["rho_n0_GS"], color=plotting.RUST, ls="-", lw=1.8, label=r"GS cluster ($a_B=1.5$)")
-        ax_p.plot(r_c, p_clu["rho_n0_DE"], color=plotting.BLUE, ls="-.", lw=1.5, label=r"DE trimer ($a_B=1.5$)")
-        ax_p.plot(r_c, p_clu["rho_n0_CS"], color=plotting.INK, ls="--", lw=1.25, label=r"CS GPE ($a_B=1.5$)")
-        ax_p.plot(r_x, p_xover["rho_n0_GS"], color=TEAL, ls="-", lw=1.5, label=r"GS crossover ($a_B=2.7$)")
-        ax_p.plot(r_x, p_xover["rho_n0_DE"], color=plotting.BLUE, ls=":", lw=1.35, label=r"DE crossover ($a_B=2.7$)")
-        ax_p.axhline(1.0, color=plotting.GRAY, ls=":", lw=0.8)
-        ax_p.set_xscale("log")
-        ax_p.set_yscale("log")
-        ax_p.set_xlim(4e-2, 1.5e2)
-        ax_p.set_ylim(0.6, 5e6)
-        ax_p.set_xlabel(r"Distance from impurity $r / L_g$")
-        ax_p.set_ylabel(r"Bath density $\rho(r) / n_0$")
-        ax_p.set_title(r"(b) Radial bath density profile at unitarity ($a_{IB}^{-1} = 0$)")
-        ax_p.legend(loc="upper right", fontsize=8.0, handlelength=1.6)
-        _save_webp(fig, "repro_2306_observables_and_profiles.webp")
-
-        # ------------------------------------------------------------------
-        # Standalone: Zero-density H_1 (+) H_2 tangent-vs-ED verification
-        # ------------------------------------------------------------------
-        t_arr = np.array([float(r["t"]) for r in tan_rows], dtype=np.float64)
-        ed_1 = np.array([float(r["abs_ed_1"]) for r in tan_rows], dtype=np.float64)
-        g_1 = np.array([float(r["abs_g_1"]) for r in tan_rows], dtype=np.float64)
-        c_1 = np.array([float(r["abs_c_1"]) for r in tan_rows], dtype=np.float64)
-        ed_2 = np.array([float(r["abs_ed_2"]) for r in tan_rows], dtype=np.float64)
-        g_2 = np.array([float(r["abs_g_2"]) for r in tan_rows], dtype=np.float64)
-        c_2 = np.array([float(r["abs_c_2"]) for r in tan_rows], dtype=np.float64)
-        err_g1 = np.maximum(np.array([float(r["err_g_1"]) for r in tan_rows], dtype=np.float64), 1e-16)
-        err_g2 = np.maximum(np.array([float(r["err_g_2"]) for r in tan_rows], dtype=np.float64), 1e-16)
-        err_c2 = np.maximum(np.array([float(r["err_c_2"]) for r in tan_rows], dtype=np.float64), 1e-16)
-        max_g_err = float(tan_rows[0]["max_gaussian_err"])
-        exp_i = int(math.floor(math.log10(max(max_g_err, 1e-30))))
-        mant = max_g_err / (10.0**exp_i)
-
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.2, 3.8))
-        ax1.plot(t_arr, ed_1, color=plotting.INK, ls="-", lw=1.45, label=r"ED $|s_1\rangle \in \mathcal{H}_1$")
-        ax1.plot(t_arr[::6], g_1[::6], color=plotting.BLUE, ls="none", marker="o", ms=3.8, label=r"Gauss $T_0\mathcal{M}$ ($|s_1\rangle$)")
-        ax1.plot(t_arr[::10], c_1[::10], color=plotting.GRAY, ls="none", marker="x", ms=4.2, label=r"Coherent ($|s_1\rangle$)")
-        ax1.plot(t_arr, ed_2, color=plotting.RUST, ls="-", lw=1.55, label=r"ED $|s_2\rangle \in \mathcal{H}_2$ (pair)")
-        ax1.plot(t_arr[::6], g_2[::6], color=TEAL, ls="none", marker="^", ms=4.2, label=r"Gauss $T_0\mathcal{M}$ ($|s_2\rangle$)")
-        ax1.plot(t_arr, c_2, color=plotting.GRAY, ls="--", lw=1.4, label=r"Coherent ($|s_2\rangle$: $0$ wt)")
-        ax1.set_ylim(-0.08, 1.48)
-        ax1.set_yticks([0.0, 0.5, 1.0])
-        ax1.set_xlim(t_arr[0], t_arr[-1])
-        ax1.set_xlabel(r"Time $t$")
-        ax1.set_ylabel(r"$|\langle s|e^{-it(H-E_0)}|s\rangle|$")
-        ax1.set_title(r"(a) Zero-density survival amplitudes ($T_0\mathcal{M} = \mathcal{H}_1 \oplus \mathcal{H}_2$)")
-        ax1.legend(loc="upper center", fontsize=7.2, ncol=2, columnspacing=0.9, handlelength=1.4)
-
-        ax2.semilogy(t_arr, err_g1, color=plotting.BLUE, lw=1.35, label=r"Gaussian $|s_1\rangle$")
-        ax2.semilogy(t_arr, err_g2, color=TEAL, lw=1.35, label=r"Gaussian $|s_2\rangle$")
-        ax2.semilogy(t_arr, err_c2, color=plotting.RUST, ls="--", lw=1.45, label=r"Coherent $|s_2\rangle$ (missed)")
-        ax2.axhline(1e-11, color=plotting.GRAY, ls=":", lw=0.85)
-        ax2.set_ylim(1e-16, 4.0)
-        ax2.set_yticks([1e-15, 1e-10, 1e-5, 1.0])
-        ax2.set_xlim(t_arr[0], t_arr[-1])
-        ax2.set_xlabel(r"Time $t$")
-        ax2.set_ylabel(r"Complex amplitude error $|\Delta A(t)|$")
-        ax2.set_title(rf"(b) Pointwise tangent-vs-ED error ($\max = {mant:.1f}\times 10^{{{exp_i}}}$)")
-        ax2.legend(loc="center right", fontsize=8.0, handlelength=1.6)
-        _save_webp(fig, "repro_2306_zero_density_tangent.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2306_fig5_cs_gs_de.webp", vector=False, close=True)
 
 
 def main() -> None:
@@ -1286,15 +989,15 @@ def main() -> None:
     args = parser.parse_args()
 
     t0 = time.perf_counter()
-    print("[1/4] Rendering arXiv:2108.03175 Table I & Figs. 2, 3, 4...")
+    print("[1/4] Rendering arXiv:2108.03175 Figs. 2, 3, 4...")
     render_2108_efimov_and_clusters()
-    print("[2/4] Rendering arXiv:2108.03175 Figs. 6, 7, 8, 9...")
+    print("[2/4] Rendering arXiv:2108.03175 Figs. 7, 8, 9...")
     render_2108_polaron_maps_and_cuts()
     print("[3/4] Rendering arXiv:2306.09075 Figs. 9, 10, 11, 12 (Landau model)...")
     render_2306_landau_figures()
-    print("[4/4] Rendering arXiv:2306.09075 Figs. 3, 5 + observables + zero-density tangent...")
+    print("[4/4] Rendering arXiv:2306.09075 Figs. 3, 5...")
     render_2306_full_and_extensions(plot_only=args.plot_only)
-    print(f"Done: rendered all 16 Bose polaron WebP figures in {time.perf_counter() - t0:.1f} s.")
+    print(f"Done: rendered 12 Bose polaron WebP figures in {time.perf_counter() - t0:.1f} s.")
 
 
 if __name__ == "__main__":

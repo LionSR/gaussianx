@@ -48,7 +48,7 @@ export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 JAX_PLATFORMS=cpu MPLBACKEND=A
 .venv/bin/python -B -m benchmarks.polaron.minimize
 ```
 
-[minimize.py](minimize.py) writes no files and exits nonzero unless all six end points are certified. Each probe starts from the vacuum in 1325 real coordinates; [timing.py](../timing.py) runs one warm-up followed by the median of three synchronized minimizer calls and one Newton polish (excluding compilation). All timings in this table are CPU-only on an Apple M5 in float64 (Python 3.14, JAX 0.12.1, Optax 0.2.9, Optimistix 0.1.0).
+[minimize.py](minimize.py) writes no files and exits nonzero unless all six end points are certified. Each probe starts from the vacuum in 1325 real coordinates; [`gaussianx.experiment.timed`](../../src/gaussianx/experiment/harness.py) runs one warm-up followed by the median of three synchronized minimizer calls and one Newton polish (excluding compilation). All timings in this table are CPU-only on an Apple M5 in float64 (Python 3.14, JAX 0.12.1, Optax 0.2.9, Optimistix 0.1.0).
 
 | Model | g | k | L-BFGS ms | Searches | Stop | Max gradient | Max E28 residual | Newton ms | Newton shift | SciPy L-BFGS-B ms | its max gradient |
 |---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
