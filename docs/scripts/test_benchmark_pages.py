@@ -1,12 +1,14 @@
 """Offline tests for the guide. Only the documentation dependencies are needed."""
 
 import re
+import shutil
 import unittest
 from copy import deepcopy
 from html import unescape
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -34,6 +36,8 @@ from benchmark_pages import (
     contribution_prompt,
     grouped_notes,
     link_sources,
+    navigation,
+    overview,
     panels,
     paper_page,
     report_fields,
@@ -219,7 +223,7 @@ class BenchmarkPagesTest(unittest.TestCase):
 
     def test_comparison_table_shares_the_paper_links(self):
         url = catalog()["spins"]["urls"]["2204-eq21"]
-        self.assertIn(f"[spins.2204-eq21]: {url}", comparisons())
+        self.assertIn(f"[spins.2204-eq21]: {url}", comparisons(site=True))
         with self.assertRaisesRegex(ValueError, "missing arXiv reference"):
             link_sources("[Eq. (99)][missing]", {}, "example.yml")
 
@@ -227,7 +231,7 @@ class BenchmarkPagesTest(unittest.TestCase):
         from guide_pages import _rewrite_links
 
         guide = _rewrite_links(
-            comparisons(), "benchmarks/README.md", "benchmarks/table.md"
+            comparisons(site=True), "benchmarks/README.md", "benchmarks/table.md"
         )
         self.assertIn("/tree/main/benchmarks/impurity/quench)", guide)
         self.assertIn("/blob/main/benchmarks/impurity/quench.py)", guide)
@@ -382,6 +386,62 @@ class CatalogueTest(unittest.TestCase):
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)
+
+
+class NewPaperTest(unittest.TestCase):
+    """A paper arrives as one record. No list, sidebar entry or table names it."""
+
+    def test_a_new_record_reaches_every_derived_view(self):
+        before = catalog()
+        total = coverage_counts(before).total
+        record = (DATA / "impurities/mochida_2024_cavity_kondo.yml").read_text(
+            encoding="utf-8"
+        )
+        for old, new in (
+            ("illustration: cavity-kondo\n", "illustration: new-paper\n"),
+            ("arxiv: 2404.14148v1\n", "arxiv: 2404.99999v1\n"),
+            ("label: Cavity Kondo effect\norder: 180\n", "label: New paper\n"),
+        ):
+            self.assertEqual(record.count(old), 1)
+            record = record.replace(old, new)
+        with TemporaryDirectory() as root:
+            data = Path(root) / "benchmarks"
+            shutil.copytree(DATA, data)
+            (data / "impurities/new_2099_paper.yml").write_text(
+                record, encoding="utf-8"
+            )
+            catalog.cache_clear()
+            self.addCleanup(catalog.cache_clear)
+            with (
+                mock.patch("benchmark_data.DATA", data),
+                mock.patch("benchmark_pages.DATA", data),
+            ):
+                pages = catalog()
+                index = overview(pages, grouped_notes(pages))
+                sidebar = navigation(pages)
+                table = comparisons(site=True)
+                counts = coverage_counts(pages)
+
+        # A record without `order` follows the existing ones.
+        self.assertEqual(list(pages), [*before, "new-paper"])
+        self.assertEqual(
+            sidebar[list(read(DATA / "index.yml")["groups"]).index("impurities")][
+                "Spin impurities"
+            ][-2:],
+            [
+                {
+                    "Cavity Kondo effect": "benchmarks/impurities/mochida_2024_cavity_kondo.md"
+                },
+                {"New paper": "benchmarks/impurities/new_2099_paper.md"},
+            ],
+        )
+        self.assertIn("**New paper**", index)
+        self.assertIn("](impurities/new_2099_paper.md)", index)
+        self.assertEqual(counts.total, total + 1)
+        self.assertIn(f"**{total + 1} papers**", index)
+        # Its rows join the section named by `comparison.section`.
+        self.assertEqual(table.count("| Cavity-enhanced Kondo (`2404.14148`) |"), 2)
+        self.assertEqual(table.count("\n## "), comparisons(site=True).count("\n## "))
 
 
 class QueueTest(unittest.TestCase):

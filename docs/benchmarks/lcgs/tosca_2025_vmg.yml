@@ -2,6 +2,9 @@ title: Light in driven, lossy cavities
 id: variational-multi-gaussian-phase-space-bosonic-dynamics-arxiv250714076
 illustration: cavity
 label: Lossy cavities
+order: 280
+nav_title: Driven cavities
+nav_order: 60
 scope_note: The 2D calculations use sides of {measurement:side.local} sites. The paper uses {measurement:side.paper}. Figure 4 also uses a smaller basis.
 
 intro: |-

@@ -9,7 +9,7 @@ Run these commands from the repository root with the `docs` extra installed.
 .venv/bin/mkdocs build --strict
 ```
 
-The first command updates the diagrams that appear on GitHub and in Jupyter. The badges count notebooks in `docs/user_guide` and distinct papers in the [benchmark data](../benchmarks/index.yml). For each paper, check its figures and tables, then record its reviewed classification in `papers[].tags` and explain the scope in `coverage`. `--check` catches duplicate papers, missing labels and stale totals. Run the first command again when a count changes.
+The first command updates the diagrams that appear on GitHub and in Jupyter, including the badge that counts notebooks in `docs/user_guide`. The paper badge counts distinct papers in the [benchmark records](../benchmarks/). It changes with every paper, so the site build writes it and the repository README shows the published copy. For each paper, check its figures and tables, then record its reviewed classification in `papers[].tags` and explain the scope in `coverage`. `--check` catches duplicate papers, missing labels and a stale notebook count.
 
 MkDocs builds the [gallery](../illustrations.md) and the figures in the methods guide from [illustrations.py](illustrations.py). Use **View** to preview a shareable figure with its question, answer and citation. **PNG** uses the selected theme. Only the author export writes the points sampled for drawing curves. Readers can follow **Source data** to the original results.
 
@@ -61,7 +61,7 @@ The overview uses the same physics icons as [Home](../README.md). Each illustrat
 
 The [reproduction philosophy](../benchmarks/protocol.md#reproduction-philosophy) explains which facts belong together and how to handle incomplete evidence. Edit it in [protocol.yml](../benchmarks/protocol.yml). The guide and GitHub copy use the same text.
 
-Each subject has one YAML file under [benchmarks](../benchmarks/). The filename sets the page address. The [cavity Kondo example](../benchmarks/impurities/mochida_2024_cavity_kondo.yml) includes a paper, coverage table, notes and figures. For a new subject, add its illustration key to [the index](../benchmarks/index.yml) and its page to [navigation](../../mkdocs.yml).
+Each subject has one YAML file under [benchmarks](../benchmarks/). The filename sets the page address. The [cavity Kondo example](../benchmarks/impurities/mochida_2024_cavity_kondo.yml) includes a paper, coverage table, notes and figures. The sidebar, overview cards, paper count and comparison table are assembled from these records.
 
 Use `intro` for a short account of the physics. Put the paper reference in `citation` and the derivation or numerical setup in `method`. Keep `id` stable when you change the page title so existing links still work.
 
@@ -72,6 +72,42 @@ Group the comparisons by paper and follow its figure numbers. Give each figure a
 Use one source image and its caption per `figure.paper`. Set `source` to the printed reference, `ref` to its link key, `image` to the path under `docs/assets/benchmarks`, and `alt` to the image description. Put the original text in `caption`. For a table, use a separate `caption` block with `source`, `ref` and `text`.
 
 Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings. The corresponding ledger entry supplies the coverage and limits. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
+
+### Add a paper
+
+A paper adds its own files and edits no shared list, so several papers can be open as pull requests at once.
+
+| File | Purpose |
+|---|---|
+| `docs/benchmarks/<topic>/<name>.yml` | The record. The site finds it by its location. |
+| `docs/assets/benchmarks/<name>/` | Published panels and the matching calculations |
+| `docs/scripts/icons/physics/<key>.svg` | The drawing named by `illustration` |
+| `benchmarks/<name>/` | Scripts, saved data, figures and a README |
+| `src/gaussianx/models/<name>.py` | Reusable model code, with shared kernels in the lower layers |
+| `test/variational/test_<name>.py` | Deterministic tests |
+
+Leave `mkdocs.yml`, [index.yml](../benchmarks/index.yml), [comparisons.yml](../benchmarks/comparisons.yml), `benchmarks/README.md` and the badges unchanged. `benchmark_pages.py --check` passes without regenerating a mirror unless the record adds a question, which appears in `benchmarks/TODO.md`.
+
+These fields of the record place it in the shared views.
+
+```yaml
+illustration: cavity-kondo   # key for links, the queue and the icon
+label: Cavity Kondo effect   # overview card
+order: 180                   # position among the cards, the explorer and the notes
+nav_title: Cavity Kondo      # sidebar label when it differs from the card
+nav_order: 40                # position within the topic when it differs from order
+comparison:
+  order: 103
+  section: kondo             # join the section of that record, or give a heading
+  rows:
+    - target: "Cavity-enhanced Kondo (`2404.14148`)"
+      calculation: "[Figs. 2–4](cavity_kondo/README.md)"
+      limits: Compares Figs. 2–4.
+```
+
+Every position is optional. A record without one follows the others in order of its key, so two new papers never compete for a number. A `comparison` has either a `heading`, which starts a section of the [full table](../benchmarks/comparisons.yml), or the `section` it joins. Sections follow `comparison.order` and can carry `anchor`, `target_label` and a `footer`. A row with `coverage: <key>.<ref>` shows the labels of that ledger row. Each cell is Markdown on one line after YAML folding. Escape literal pipes as `\|`. Links are relative to `benchmarks/`.
+
+The remaining shared files cover rare or optional steps. A new topic directory needs a title under `groups` in [index.yml](../benchmarks/index.yml). A gallery figure and its article pairing are optional and live in [illustrations.py](illustrations.py) and [related_figures.py](related_figures.py). Runs and independent checks go in [queue.yml](../benchmarks/queue.yml) under their own names.
 
 ### Record a comparison once
 
@@ -168,7 +204,7 @@ The ledger looks up tasks by their references. Put each action in one place. A t
 
 After review, add `result` with `outcome`, an HTTPS `evidence` link and a short `finding`. Only `matched` closes a run. Only `verified` closes a check or question. For `partial`, `inferred` or `open` also give `limits`. Keep the original target and record any reduced settings separately. The outcome applies only to the named task.
 
-[protocol.yml](../benchmarks/protocol.yml) supplies the report fields, guidance and examples. The tag definitions supply the evidence prompts, outcomes and scores. The [types](benchmark_queue.py) generate the [editor schema](../benchmarks/queue.schema.json). [comparisons.yml](../benchmarks/comparisons.yml) supplies the comparison table.
+[protocol.yml](../benchmarks/protocol.yml) supplies the report fields, guidance and examples. The tag definitions supply the evidence prompts, outcomes and scores. The [types](benchmark_queue.py) generate the [editor schema](../benchmarks/queue.schema.json). [comparisons.yml](../benchmarks/comparisons.yml) supplies the text around the comparison table.
 
 [benchmark_data.py](benchmark_data.py) validates subjects, sources and classifications. [benchmark_queue.py](benchmark_queue.py) resolves task IDs and settings. [benchmark_views.py](benchmark_views.py) joins the records by paper reference. The static index at `benchmarks/data.json` includes comparisons, observations, source links, tags and task IDs. Join on those IDs in `benchmarks/queue.json` for acceptance criteria and reviewed outcomes. A question remains one observation in the index.
 

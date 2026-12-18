@@ -221,7 +221,8 @@ def reading() -> dict[str, str]:
         key: "benchmarks/" + page["path"].removesuffix(".md") + "/"
         for key, page in catalog().items()
     }
-    missing = sources.keys() ^ {p.key for p in gallery()["Physical systems"]}
+    # A new record can be published before its gallery figure is drawn.
+    missing = {p.key for p in gallery()["Physical systems"]} - sources.keys()
     if missing:
         raise ValueError(f"Check benchmark illustration keys for {sorted(missing)}")
     sources.update(
@@ -336,6 +337,10 @@ def on_files(files, config, **kwargs):
     for name, data in (assets | web).items():
         if not name.endswith(".md"):
             files.append(File.generated(config, f"assets/physics/{name}", content=data))
+    # The repository README shows the published copy of this badge.
+    files.append(
+        File.generated(config, "assets/overview/papers.svg", content=paper_badge())
+    )
 
     # The offline copy links back to the hosted calculations.
     assets.update(stories(TEMPLATES, gallery(), reading()))
@@ -435,8 +440,9 @@ def on_page_markdown(markdown: str, page, **kwargs) -> str:
         )
     marker = re.search(r"<!-- illustration: ([\w-]+) -->", markdown)
     if marker:
-        plate = next(p for p in gallery()["Physical systems"] if p.key == marker[1])
-        return markdown.replace(marker[0], site.render(url=url, single=plate))
+        plates = [p for p in gallery()["Physical systems"] if p.key == marker[1]]
+        figure = site.render(url=url, single=plates[0]) if plates else ""
+        return markdown.replace(marker[0], figure)
     return markdown
 
 
@@ -467,13 +473,22 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
             # Keep the original URL used by older READMEs and notebooks.
             yield ASSETS / "overview/architecture_dag.svg", wide
 
-    counts = coverage_counts()
     notebooks = list((ROOT / "docs/user_guide").glob("*.ipynb"))
-    for label, amount in [("papers", counts.total), ("notebooks", len(notebooks))]:
-        badge = TEMPLATES.get_template("badge.svg.j2").render(
-            label=label, amount=amount, counts=counts
-        )
-        yield ASSETS / f"overview/{label}.svg", badge.strip() + "\n"
+    yield ASSETS / "overview/notebooks.svg", badge("notebooks", len(notebooks))
+
+
+def badge(label: str, amount: int, counts=None) -> str:
+    svg = TEMPLATES.get_template("badge.svg.j2").render(
+        label=label, amount=amount, counts=counts
+    )
+    ElementTree.fromstring(svg)
+    return svg.strip() + "\n"
+
+
+def paper_badge() -> str:
+    """The paper count changes with each record, so only the site carries this badge."""
+    counts = coverage_counts()
+    return badge("papers", counts.total, counts)
 
 
 def main() -> None:
@@ -491,6 +506,7 @@ def main() -> None:
             pass  # The renderer validates the XML for each variant.
         for _ in stories(TEMPLATES, gallery(), reading()):
             pass  # Validate the pairings, article templates and post lengths.
+        paper_badge()  # Count each paper once and check its classification.
     if args.check or args.export:
         for name, content in physics_assets():
             if args.export:

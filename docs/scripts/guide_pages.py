@@ -9,6 +9,7 @@ from benchmark_pages import (
     checklist,
     comparisons,
     grouped_notes,
+    navigation,
     overview,
     paper_page,
     protocol,
@@ -50,10 +51,25 @@ def _rewrite_links(text: str, src: str, dst: str) -> str:
     return _MD_LINK_RE.sub(repl, text)
 
 
-def on_files(files, config, **kwargs):
-    """Render the site directly from its sources, even before refreshing mirrors."""
+PAPERS = "benchmarks/*/"
+
+
+def on_config(config, **kwargs):
+    """List the benchmark records in the sidebar without naming them in mkdocs.yml."""
     tag_config.cache_clear()
     catalog.cache_clear()
+    [section] = (
+        entry["Benchmarks"]
+        for entry in config.nav
+        if isinstance(entry, dict) and "Benchmarks" in entry
+    )
+    at = section.index(PAPERS)
+    section[at : at + 1] = navigation(catalog())
+    return config
+
+
+def on_files(files, config, **kwargs):
+    """Render the site directly from its sources, even before refreshing mirrors."""
     pages = catalog()
     groups = grouped_notes(pages)
 

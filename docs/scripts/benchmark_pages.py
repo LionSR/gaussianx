@@ -1,6 +1,7 @@
 """Build benchmark pages from YAML. Run directly to refresh GitHub Markdown."""
 
 import argparse
+import math
 import operator
 import re
 from collections import defaultdict
@@ -17,7 +18,7 @@ from benchmark_data import (
     coverage,
     item_tags,
     notes,
-    paper_count,
+    position,
     read,
     state,
     summary_tags,
@@ -214,8 +215,54 @@ def overview(pages: dict, groups: dict) -> str:
         counts=coverage_counts(pages),
         pages=pages,
         groups=[(key, name, groups[key]) for key, name in names.items()],
-        paper_count=paper_count(),
     )
+
+
+def nav_position(page: dict) -> tuple[float, str]:
+    """A record sorts by `nav_order`, falling back to `order`, then by its path."""
+    field = "nav_order" if "nav_order" in page else "order"
+    return position(page, field), page["path"]
+
+
+def navigation(pages: dict) -> list[dict]:
+    """The sidebar lists each topic directory and the records found in it."""
+    return [
+        {
+            group.get("nav_title", group["title"]): [
+                {page.get("nav_title", page["label"]): "benchmarks/" + page["path"]}
+                for page in sorted(
+                    (p for p in pages.values() if p["path"].startswith(topic + "/")),
+                    key=nav_position,
+                )
+            ]
+        }
+        for topic, group in read(DATA / "index.yml")["groups"].items()
+    ]
+
+
+def comparison_sections(pages: dict) -> list[dict]:
+    """Each record contributes its rows, either to its own section or to another's."""
+    fields = {"order", "section", "heading", "anchor", "target_label", "rows", "footer"}
+    blocks = [
+        (k, p["path"], p["comparison"]) for k, p in pages.items() if "comparison" in p
+    ]
+    sections = {}
+    for key, path, block in sorted(
+        blocks, key=lambda item: (item[2].get("order", math.inf), item[0])
+    ):
+        if set(block) - fields or ("section" in block) == ("heading" in block):
+            raise ValueError(
+                f"{path}: a comparison has rows and either a heading or the section it joins"
+            )
+        section = sections.setdefault(block.get("section", key), {"rows": []})
+        section["rows"].extend(block["rows"])
+        section.update(
+            (k, block[k]) for k in block.keys() - {"order", "section", "rows"}
+        )
+    for name, section in sections.items():
+        if "heading" not in section:
+            raise ValueError(f"No comparison heading for the section {name}")
+    return list(sections.values())
 
 
 def link_sources(text: str, urls: dict[str, str], source: str) -> str:
@@ -285,6 +332,7 @@ def checklist(data: dict, site: bool = True) -> str:
 
 
 def comparisons(*, site=False) -> str:
+    """The table lives on the site. The repository copy keeps the stable guidance."""
     scopes = {
         f"{key}.{ref}": visible_tags(
             {
@@ -299,7 +347,7 @@ def comparisons(*, site=False) -> str:
     text = render(
         "comparisons",
         **read(DATA / "comparisons.yml"),
-        paper_count=paper_count(),
+        sections=comparison_sections(catalog()) if site else [],
         scopes=scopes,
         explore="../explore/" if site else "",
     )

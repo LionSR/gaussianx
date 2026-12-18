@@ -2,6 +2,9 @@ title: Kondo screening and transport
 id: parity-decoupled-kondo-impurity-benchmarks-arxiv180105825-180203861
 illustration: kondo
 label: Kondo impurities
+order: 170
+nav_title: Kondo and Anderson
+nav_order: 10
 
 scope_note: |-
   The first study uses chains of length 63–200 in place of 400. The transport runs use shorter leads. The MPS reference curves come from the paper.
@@ -385,3 +388,27 @@ content:
         alt: gaussianx 1802.03861 Fig. 10
       result: |-
         We run two-lead quenches at coupling $j = 0.35$ and length $L = 32$ per lead ($\Delta t = 0.08$), using the Fig. 9 Zeeman convention $h_z^{\mathrm{eff}} = h_z / 2$. We sweep all five magnetic fields $h_z \in \{0, 0.5, 1.0, 1.5, 2.0\}\,t_{\mathrm{h}}$ and biases $V \in [0, 0.9]\,t_{\mathrm{h}}$. In the top panel, the endpoint currents $I(0.9) = 1.529, 1.431, 1.071, 0.750, 0.574\,e t_{\mathrm{h}}/h$ agree with the printed values ($\approx 1.51, 1.42, 1.08, 0.75, 0.57$). In the bottom panel, $G(V)$ curves downward at $h_z = 0$ ($2.038 \to 0.32\,e^2/h$). At $h_z = 0.5\,t_{\mathrm{h}}$, it forms a split resonance peak of $G = 1.807\,e^2/h$ near $V \approx 0.6\,t_{\mathrm{h}}$. For $h_z = 1.0, 1.5, 2.0\,t_{\mathrm{h}}$, the conductance curves rise with bias.
+
+comparison:
+  order: 100
+  heading: >-
+    Ashida / Wei / Shi / Mochida et al., parity-decoupled quantum impurities
+    ([1801.05825](https://arxiv.org/abs/1801.05825), [1802.03861](https://arxiv.org/abs/1802.03861),
+    [2501.05562](https://arxiv.org/abs/2501.05562), [1904.00932](https://arxiv.org/abs/1904.00932),
+    [2404.14148](https://arxiv.org/abs/2404.14148))
+  anchor: ashida-wei-shi-et-al-parity-decoupled-quantum-impurities-180105825-180203861-250105562-190400932
+  rows:
+    - target: "Kondo transition and quench (`1801`, `1802`), Anderson correlations (`1904`)"
+      calculation: >-
+        [Kondo QPT & Bethe Ansatz](parity_impurity/fig1_kondo_qpt_and_bethe.pdf), [quench &
+        crossover](parity_impurity/fig2_kondo_quench.pdf), and [pure Anderson correlations &
+        spectrum](parity_impurity/fig4_anderson_parity.pdf) via `SpinParityDecoupling`,
+        `AndersonParity`, and `models.kondo_parity` ([notes](parity_impurity/README.md))
+      coverage: kondo.1801-fig1
+      limits: >-
+        **Ashida et al. used $L=400$ in the PRL.** The equilibrium checks use $L=200$ (401 unfolded
+        sites on a CPU node: $\Sigma_\chi=-0.749$, $\xi_K\propto e^{1.07/j}$, exact Bethe Ansatz
+        $m(h_z/T_K)$). The quench uses $L=151$ (`1996.5s`, `SU(2) AFM` $m_z(20)=0.0006$, Regime
+        III $\min m_z=-0.2054$, $\max\lvert\Delta E\rvert\le 5.74\times 10^{-5}$). The Anderson checks
+        for Figs. [3][junction.fig3]–[4][junction.fig4] use $N_{\mathrm{bath}}=61$ on the SU(2)-symmetric $m_z=0$ Kondo singlet branch (3-peak spectrum,
+        sum rule `0.9972`).

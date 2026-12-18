@@ -2,6 +2,9 @@ title: Bose–Hubbard excitations and decay
 id: gaussian-tdvp-for-the-bosehubbard-model-arxiv190704837
 illustration: bose-hubbard
 label: Bose–Hubbard
+order: 80
+nav_title: Bose–Hubbard spectra
+nav_order: 10
 subtitle: Collective excitations
 intro: On a uniform lattice, GaussianX works in momentum space. Memory grows linearly with the number of sites, even on the $41^3$ lattice.
 
@@ -270,3 +273,34 @@ content:
         alt: gaussianx Thermal Landau Extension
       result: |-
         **What is compared:** We extend the Gaussian Bloch solver and 3-moment thermal Woodbury resolvent to finite temperature $T > 0$, beyond zero-temperature arXiv:1907.04837. Panel (a) shows the Helmholtz free energy $F/N$ and condensate density $n_0(T)$ on a 1D chain ($N = 101$, $U = 1$, $\mu = 0$). Panels (b) and (c) show thermally activated Landau-scattering spectra in 1D ($N = 201$, $k = 30$) and 2D ($51^2$, $\mathbf{k} = (8, 0)$). **Agreement & limits:** Comparing both stationary branches resolves a first-order superfluid–normal free-energy crossing at $T_c = 2.2243$. There, $n_0$ jumps from $1.43$ to $0$, while a metastable superfluid branch survives to the spinodal $T_{\mathrm{spin}} = 2.5600$. At $T > 0$, thermal scattering poles $\pm(E_p - E_{k-p})$ weighted by $\nu_{k-p} - \nu_p$ open a low-frequency Landau continuum $[0, \max_p |E_p - E_{k-p}|]$. This continuum lies below the pair-creation threshold. It damps the 1D Goldstone peak and creates a separate thermally activated low-frequency hump in 2D.
+
+comparison:
+  order: 40
+  heading: >-
+    Guaita et al., [Gaussian TDVP for the Bose–Hubbard model](https://arxiv.org/abs/1907.04837)
+  rows:
+    - target: "1, 4"
+      calculation: >-
+        [Ground-state energies and fixed-$n=1$ Higgs gap](bose_hubbard/README.md) ([Fig.
+        1](bose_hubbard/fig1_ground_energy.pdf), [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf)) via
+        canonical fixed-density $O(N)$ Bloch solver across 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$)
+      limits: >-
+        Fig. 1 variational ordering ($E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$) and inset anchor
+        ($U=1, \mu=4$: $-18, -19.2629, -19.5640$) match. In Fig. 4, the exact normalized $k=0$ TDVP
+        eigenvalue at 1D $N=101, 1/U=5000$ is $0.6693$ (continuum edge $2E_0/U = 0.5406$, [Eq. (15)][bose-hubbard.eq15]
+        asymptote $0.5411$), whereas the paper's Appendix E drops the $1/\sqrt{2}$ self-paired $q=0$
+        normalization factor and plateaus near $0.7807$; both exact curves are plotted.
+    - target: "2–3, 5–8"
+      calculation: >-
+        [$O(N)$ $5\times 5$ secular dispersion, 3-moment Woodbury spectral functions, and $h$-skew
+        Krylov Beliaev survival](bose_hubbard/dispersion_and_spectra.py) ([Figs.
+        2–3](bose_hubbard/fig2_3_dispersion.pdf), [Figs. 5–6](bose_hubbard/fig5_6_spectra.pdf), [Figs.
+        7–8](bose_hubbard/fig7_8_merge_beliaev.pdf)) up to 3D $41^3 = 68{,}921$ sites, plus
+        [finite-$T$ thermal Landau scattering](bose_hubbard/fig_thermal_extension.pdf)
+      limits: >-
+        All 1D/2D/3D dispersions, Goldstone–continuum merging at $U=0.01$ ($2\pi k/N \in [0.271\pi,
+        0.711\pi]$), and real-time Beliaev damping ($t\in[0,500]$, verified to $2\times 10^{-13}$
+        against exact $504\times 504$ BdG diagonalization) are reproduced. In Fig. 6,
+        $\chi_{nn}(k=0,z) \equiv 0$ identically by global $\mathrm{U}(1)$ Ward identity ($<4.3\times
+        10^{-13}$ at $41^3$); we plot $Z_0^{\mathrm{kinetic}}(\omega)$ alongside
+        $Z_{k_1}^{\mathrm{density}}(\omega)$ and annotate the exact $k=0$ Ward bound.

@@ -2,6 +2,9 @@ title: Optimizing Gaussian purifications
 id: local-optimization-on-pure-gaussian-state-manifolds-arxiv200911884
 illustration: purification
 label: Purification
+order: 300
+nav_title: Gaussian purification
+nav_order: 30
 subtitle: Hidden modes
 
 intro: |-
@@ -593,3 +596,27 @@ content:
           - "`1.4755822341`"
           - '`1.0433942039` ($\div\sqrt{2}$)'
           - "`-1.20e-6`"
+
+comparison:
+  order: 70
+  heading: >-
+    Windt, Jahn, Eisert & Hackl, [local optimization on pure Gaussian state
+    manifolds](https://arxiv.org/abs/2009.11884)
+  target_label: Tables / Benchmarks
+  rows:
+    - target: "Tables V–VI & `GaussianOptimizationExamples.nb`"
+      calculation: >-
+        [Conjecture 1 exact Fock vs. Gaussian EoP, all 90 Table VI Klein–Gordon & critical Ising
+        entries, CoP, and Cayley GD vs. `RiemannianCG` traces](gaussian_purification/README.md)
+        ([Table V](gaussian_purification/repro_2009_table5_conjecture1.pdf), [Table
+        VI](gaussian_purification/repro_2009_table6_conjecture2.pdf), [CoP &
+        convergence](gaussian_purification/repro_2009_cop_and_convergence.pdf)) via
+        `observable.purification` and `models.gaussian_purification`
+      limits: >-
+        Runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`) in `94.3 s` total (`86.1 s` compute). Matches
+        all 5 Table V Gaussian entries to `4.93e-9` and exact Fock non-Gaussian EoP to `5.95e-15`
+        (flagging the `XYoddcmRes` phase-factor difference in Table V and verifying Conjecture 1 on
+        the true even-parity critical Ising ground state to `7.60e-15`). Matches all 90 Table VI
+        entries to `4.76e-8` (Klein–Gordon) and `8.68e-7` (Ising, strictly equal or lower on all 45
+        cells). Matches all 4 ancillary notebook EoP/CoP benchmarks. [Table IV][purification.tableiv] and
+        `GOCoPFerm` differ by a factor of $1/\sqrt{2}$ from [Eq. (180)][purification.eq180].

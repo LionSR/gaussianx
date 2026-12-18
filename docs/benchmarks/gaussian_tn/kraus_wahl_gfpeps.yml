@@ -2,6 +2,7 @@ title: Chiral edges in fermionic Gaussian PEPS
 id: gaussian-fermionic-peps-and-chiral-topological-states-arxiv09044667-13080316-14050447
 illustration: chiral
 label: Chiral GfPEPS
+order: 320
 
 scope_note: |-
   In Wahl et al. (2014), the bulk grid has 512 sites per side and the edge has 4,096 sites. The paper uses 2,000 and 20,000. The entropy and disorder comparisons also use smaller systems.
@@ -633,3 +634,64 @@ content:
         alt: Two upward zero crossings and poles at momenta ±1
       result: |-
         The two bands cross zero from below near $k_y=\pm0.645$ and diverge at $k_y=\pm1$. The net chirality is $+2$. We use a physical covariance reconstructed from the rounded matrix in the paper.
+
+comparison:
+  order: 220
+  heading: Gaussian fermionic PEPS
+  target_label: Published figure
+  rows:
+    - target: "Kraus et al. (2010) · [Fig. 3(b)][chiral.0904-fig3]"
+      calculation: "[Critical correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#kraus-2010-fig-3)"
+      limits: >-
+        On a $4097^2$ grid $p_{64,1}$ reaches 1.0002 times its asymptote. Periodic wraparound affects $q_{255,1}$. The [Appendix B][chiral.0904-appb] sign check recovers [Eq. (9)][chiral.0904-eq9].
+    - target: "Wahl et al. (2013) · [Fig. 2][chiral.1308-fig2]"
+      calculation: "[Correlation decay and parent bands](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-2)"
+      coverage: chiral.1308-fig2
+      limits: >-
+        Fourier normalization alone cannot reconcile the two correlation curves. The earlier parent dispersion fits the inset more closely.
+    - target: "Wahl et al. (2013) · [Fig. 3][chiral.1308-fig3]"
+      calculation: "[Variational fits on 10 × 10 sites](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-3)"
+      limits: >-
+        Increasing $\chi$ from 2 to 8 reduces the complex trace error from $0.8214$ to $0.002521$. The Chern number changes between $e_S=-0.04$ and $+0.04$.
+    - target: "Wahl et al. (2014) · [Fig. 2][chiral.1405-fig2]"
+      calculation: "[Bulk correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)"
+      limits: >-
+        **Reduced grid.** The log-log slopes are $-3.06$ and $-3.00$ on a 512 × 512 lattice. The paper uses 2,000 × 2,000.
+    - target: "Wahl et al. (2014) · [Fig. 3][chiral.1405-fig3]"
+      calculation: "[Parent Hamiltonian](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-3)"
+      limits: >-
+        The two bands touch at zero momentum and reach $\pm4$ at $(\pi,\pi)$.
+    - target: "Wahl et al. (2014) · [Fig. 4][chiral.1405-fig4]"
+      calculation: "[Phase diagram](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-4)"
+      limits: >-
+        All 410 gapped samples have the expected Chern number. We leave the other 31 points on gapless lines unclassified.
+    - target: "Wahl et al. (2014) · [Fig. 5][chiral.1405-fig5]"
+      calculation: "[Gap under disorder](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)"
+      limits: >-
+        **Reduced sampling.** We find $c=1.216$ with 40 samples per size through 60 × 60. The paper reports $1.204\pm0.003$ with 225 through 100 × 100.
+    - target: "Wahl et al. (2014) · [Fig. 7][chiral.1405-fig7]"
+      calculation: "[Chiral edge spectrum](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-7)"
+      limits: >-
+        The three branches each cross zero once from above.
+    - target: "Wahl et al. (2014) · [Fig. 8][chiral.1405-fig8]"
+      calculation: "[Nonchiral edge spectrum](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-8)"
+      limits: >-
+        For all three $\mu$ values, opposite crossings cancel.
+    - target: "Wahl et al. (2014) · [Fig. 9][chiral.1405-fig9]"
+      calculation: "[Entanglement entropy](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-9)"
+      limits: >-
+        **Reduced grid.** The slope at 500 sites is $0.4940125$. The paper finds $0.49401$ with up to 4,600 sites.
+    - target: "Wahl et al. (2014) · [Fig. 10][chiral.1405-fig10]"
+      calculation: "[Boundary hopping](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)"
+      limits: >-
+        **Reduced grid.** With 4,096 of the paper’s 20,000 sites, the effective slope is $-0.820$ over $100\le y\le1024$.
+    - target: "Wahl et al. (2014) · [Fig. 12][chiral.1405-fig12]"
+      calculation: "[Boundary spectrum and edge coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-12)"
+      limits: >-
+        All three panels. The two bands coincide for each $\eta$. The edge coupling near $k_y=\pi/2$ falls to $1.45\times10^{-42}$ at $N=100$.
+    - target: "Wahl et al. (2014) · [Fig. 13][chiral.1405-fig13]"
+      calculation: "[Two chiral modes](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-13)"
+      limits: >-
+        Projecting the rounded covariance back to a physical state gives a purity defect of $1.1\times10^{-15}$ and preserves $C=+2$.
+  footer: |-
+    [GfPEPS data and instructions](gfpeps/README.md) · Overview PDFs for [Kraus (2010)](gfpeps/fig1_kraus_0904_gfpeps.pdf), [Wahl (2013)](gfpeps/fig2_wahl_1308_chiral.pdf) and [Wahl (2014)](gfpeps/fig3_wahl_1405_boundary.pdf).
