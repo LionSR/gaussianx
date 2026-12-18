@@ -474,6 +474,16 @@ def dispersion_cubic(
     return jnp.asarray(eps.ravel(), dtype=dtype)
 
 
+def circulant_matrix(kernel: Array) -> Array:
+    r"""Expand a translation-invariant real-space kernel $f(\mathbf{r})$ into the matrix $f(\mathbf{r}_i - \mathbf{r}_j)$.
+
+    `kernel` has one axis per lattice direction in FFT order, the layout returned by
+    `jnp.fft.ifftn`. Sites of the `(N, N)` result are indexed row-major.
+    """
+    coords = jnp.indices(kernel.shape).reshape(kernel.ndim, -1)
+    return kernel[tuple(coords[:, :, None] - coords[:, None, :])]
+
+
 def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
     r"""Build the `(N, N)` open-boundary tridiagonal nearest-neighbor hopping matrix with $-t$ on the $\pm 1$ diagonals."""
     if N < 1:
@@ -564,6 +574,7 @@ def two_lead_hopping(
 
 __all__ = [
     "PeriodicLattice",
+    "circulant_matrix",
     "dispersion_cubic",
     "even_folded_chain_hopping",
     "open_chain_hopping",
