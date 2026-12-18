@@ -14,7 +14,7 @@ Generates all CSV datasets and PDF figures in `benchmarks/qsk/`:
       Left top (Fig. 3 top): QSK GCS S_2(L; N) (bits) at g = 1 J, h = 0 for N = 30, 50, 100
       with Eq. (6) empirical fits.
       Left bottom (Fig. 3 bottom): Random WGS V(M)|+...+> at N = 50, 100, 150, 200 comparing
-      GOE off-diagonal variance 1/(2N) (matching plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
+      GOE off-diagonal variance 1/(2N) (1.6-2.5% above the plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
       analytic slope C = 0.0874 bits/spin) and Eq. (21) variance 1/N (C = 0.1691 bits/spin).
       Right (Fig. 4): Volume-law slope C(N) = A(N) B(N) / N (bits/spin) vs g/J in [0, 3]
       for N = 30, 50, 100 showing peak sharpening toward g_c ~ 1.5 J.

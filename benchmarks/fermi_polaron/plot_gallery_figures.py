@@ -48,6 +48,14 @@ def _load_fig3_csv() -> dict[tuple[str, str], list[list[float | None]]]:
     return groups
 
 
+def _fig3_group(groups: dict, section: str) -> tuple[str, list]:
+    """Return the single (grid label, rows) pair saved for one section of the Fig. 3 CSV."""
+    keys = [k for k in groups if k[0] == section]
+    if len(keys) != 1:
+        raise ValueError(f"expected one grid label for {section}, found {keys}")
+    return keys[0][1], groups[keys[0]]
+
+
 def _load_fig4_csv() -> dict[tuple[str, str], list[tuple[float, float, float | None]]]:
     groups: dict[tuple[str, str], list[tuple[float, float, float | None]]] = {}
     with (HERE / "fig4_2d_ramsey_rf.csv").open(newline="", encoding="utf-8") as fh:
@@ -265,17 +273,19 @@ def plot_2209_fig2_fig3_fig1() -> None:
     """Split 2D equal-mass crossing (Fig. 2), residues (Fig. 3), and heavy-impurity jump (Fig. 1)."""
     g3 = _load_fig3_csv()
 
-    rad_e = g3[("radial_energy", "dp=kF/20_nlam=8")]
+    # The grid label is whatever run_2d_benchmarks.py wrote (the committed CSV is the dp = k_F/40 run).
+    rad_label, rad_e = _fig3_group(g3, "radial_energy")
+    rad_dp_inv = int(rad_label.split("dp=kF/")[1].split("_")[0])
     xs_rad = np.array([r[0] for r in rad_e])
     E_pol = np.array([r[1] for r in rad_e])
     E_mol = np.array([r[2] for r in rad_e])
 
-    rad_f = g3[("radial_fine", "dp=kF/40_nlam=8")]
+    _, rad_f = _fig3_group(g3, "radial_fine")
     fx = np.array([r[0] for r in rad_f])
     fp_val = np.array([r[1] for r in rad_f])
     fm_val = np.array([r[2] for r in rad_f])
 
-    rad_z = g3[("radial_residue", "dp=kF/20_nlam=8")]
+    _, rad_z = _fig3_group(g3, "radial_residue")
     Z_pol = np.array([r[1] for r in rad_z])
     Z_mol = np.array([r[2] for r in rad_z])
     Z_B = np.array([r[3] for r in rad_z])
@@ -294,18 +304,21 @@ def plot_2209_fig2_fig3_fig1() -> None:
     # --- arXiv:2209.10998 Fig. 2: Equal-mass polaron-to-molecule crossing ---
     with plotting.style():
         fig, ax = plt.subplots(figsize=(5.8, 4.4))
-        ax.plot(xs_rad, E_pol, "-", color=plotting.BLUE, lw=1.6, label=r"NGS polaron ($N_f$)")
-        ax.plot(xs_rad, E_mol, "-", color=plotting.RUST, lw=1.6, label=r"NGS molecule ($N_f + 1$)")
-        ax.plot(
-            fx,
-            fp_val,
-            "o",
-            ms=4.6,
-            mfc="white",
-            color=plotting.BLUE,
-            label=r"$\delta_p = k_F / 40$ check",
-        )
-        ax.plot(fx, fm_val, "o", ms=4.6, mfc="white", color=plotting.RUST)
+        grid_lbl = rf"$\delta_p = k_F / {rad_dp_inv}$"
+        ax.plot(xs_rad, E_pol, "-", color=plotting.BLUE, lw=1.6, label=rf"NGS polaron ($N_f$), {grid_lbl}")
+        ax.plot(xs_rad, E_mol, "-", color=plotting.RUST, lw=1.6, label=rf"NGS molecule ($N_f + 1$), {grid_lbl}")
+        # The k_F/40 anchors are an independent grid check only when the curves use another spacing.
+        if rad_dp_inv != 40:
+            ax.plot(
+                fx,
+                fp_val,
+                "o",
+                ms=4.6,
+                mfc="white",
+                color=plotting.BLUE,
+                label=r"$\delta_p = k_F / 40$ check",
+            )
+            ax.plot(fx, fm_val, "o", ms=4.6, mfc="white", color=plotting.RUST)
         ax.axvline(x_cross, color=plotting.GRAY, ls=":", lw=0.95)
         ax.plot([x_cross], [e_cross], "*", color=plotting.INK, ms=8.0, zorder=6)
         ax.annotate(
@@ -371,7 +384,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
 
     # --- arXiv:2209.10998 Fig. 1: Heavy impurity (m_imp = 5 m_b) matching exact (a)+(b,c) layout ---
     xs_cart = [1.20, 1.35, 1.45, 1.55, 1.70]
-    jump_rows = g3[("cartesian_jump", "m_imp=5_dp=kF/6")]
+    _, jump_rows = _fig3_group(g3, "cartesian_jump")
     x_j = np.array([r[0] for r in jump_rows])
     dE_kF = np.array([r[1] for r in jump_rows])
     Z0_j = np.array([r[2] for r in jump_rows])

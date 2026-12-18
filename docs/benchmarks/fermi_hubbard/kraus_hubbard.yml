@@ -89,7 +89,7 @@ notes:
     parts:
       - title: "[Fig. 4][1005-fig4] free-energy offset"
         body: |-
-          Published Fig. 4 omits the constant term $+u N_{\mathrm{sites}} / 4$ from [Eq. (27)][1005-eq27]. That omission places $u = -10$ above $u = -1$ inside $[-400, 0]$. Plotting $F(\beta) - 25u$ matches the published curves to $1.04\times 10^{-9}$.
+          Published Fig. 4 omits the constant term $+u N_{\mathrm{sites}} / 4$ from [Eq. (27)][1005-eq27]. That omission places $u = -10$ above $u = -1$ inside $[-400, 0]$. Plotting $F(\beta) - 25u$ reproduces the published ordering and range on visual comparison. The figure $1.04\times 10^{-9}$ is the largest relative difference between our thermal fixed point and our own closed-form gHFT free energy, not a comparison with published values.
       - title: "[Fig. 14][1005-fig14] caption sign error"
         body: |-
           The caption calls $u = 25, 50, 75, 100$ "the attractive Hubbard model." Positive couplings $u > 0$ define the repulsive Hubbard model. That repulsive model hosts antiferromagnetic order $A_{1,2}$ and charge suppression $O_M \to 0$.
@@ -122,16 +122,16 @@ notes:
           Fig. 7 compares unshifted gHFT energy per site on $8\times 8$, $10\times 10$, and $12\times 12$ lattices against Hirsch (1985) and Giamarchi–Lhuillier (1991). Their QMC anchor energies are `-1.170`, `-0.880`, `-0.480`, and `-0.401` at $u = 2, 4, 8, 10$. [Fig. 9][1005-fig9] overlays Varney–Scalettar (2009) QMC local moments (`0.57` to `0.91` for $u = 1\dots 8$).
       - title: "[Fig. 8][1005-fig8] off-grid Fourier evaluation"
         body: |-
-          The sum $n(\mathbf{k}) = \frac{1}{N}\sum_{\mathbf{x},\mathbf{y}} e^{i\mathbf{k}\cdot(\mathbf{x}-\mathbf{y})} C_{\mathbf{x},\mathbf{y}}$ uses 10 steps per Brillouin-zone segment ($\Delta k = \pi/10$). Even steps hit exact $10\times 10$ lattice momenta, while odd steps hit off-grid half-integer momenta. Dirichlet leakage at the odd steps compares all 31 published points per curve to $10^{-4}$.
+          The sum $n(\mathbf{k}) = \frac{1}{N}\sum_{\mathbf{x},\mathbf{y}} e^{i\mathbf{k}\cdot(\mathbf{x}-\mathbf{y})} C_{\mathbf{x},\mathbf{y}}$ uses 10 steps per Brillouin-zone segment ($\Delta k = \pi/10$). Even steps hit exact $10\times 10$ lattice momenta, while odd steps hit off-grid half-integer momenta. Dirichlet leakage at the odd steps produces the oscillations between lattice momenta that the published curves also show. No published point values are stored, so that agreement is visual.
       - title: Fig. 12 metastable doped basin
         body: |-
-          At $u = 6$, the global gHFT minimum remains the half-filled antiferromagnet ($n = 1$) up to $|\mu| = 2$ ($E = -9.27$ at $\mu = -2$). Random Gaussian seeds instead enter a metastable doped basin ($E = -7.96$ at $\mu = -2$). That basin reproduces published densities `[0.73, 0.93, 1.00, ..., 1.06, 1.26]`.
+          At $u = 6$, the global gHFT minimum remains the half-filled antiferromagnet ($n = 1$) up to $|\mu| = 2$ ($E = -9.27$ at $\mu = -2$). Random Gaussian seeds instead enter a metastable doped basin ($E = -7.96$ at $\mu = -2$). That basin gives densities `[0.73, 0.93, 1.00, ..., 1.06, 1.26]`, close to the published curve (see the Fig. 12 entry below). We select it because it resembles the published curve, not because it is the gHFT minimum.
       - title: "[Figs. 13][1005-fig13] vs. 14 origin averaging"
         body: |-
           Fig. 13 evaluates $A(d, \beta) = \langle n_{x_0\uparrow} n_{x_0+d,\downarrow}\rangle$ from one spin-$\uparrow$ origin site. At low temperature, $A$ approaches `0.95` at odd $d$ and `0.05` at even $d$. [Fig. 14][1005-fig14] averages $A_{1,2}$ over both sublattices, so $A_{1,2} \to 0.50$.
       - title: Figs. [17][1005-fig17]–[19][1005-fig19], [22][1005-fig22], [24][1005-fig24] pairing normalization and pseudospin gauge
         body: |-
-          Trapped figures plot pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. At half-filling ($N_{\mathrm{tot}} = 100$), $P_{\mathrm{pp}}$ equals $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. For $V_t = 0$ at half-filling, pseudospin $\mathrm{SU}(2)$ symmetry mixes BCS pairing with CDW order at constant energy. Our pure-BCS seed reaches the upper envelope $P_{\max}$ (`0.1348` at $u = -2$). Published Figs. [18][1005-fig18] and 22 sample a rotated gauge (`0.0093`, factor $\cos^2\theta \approx 0.069$) with the same ramp ratio ($P(0)/P(-2) = 0.67$ vs. `0.68`).
+          Trapped figures plot pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. The script obtains it as half of `observable.gaussian_pairing_per_particle` (prefactor $2/N_{\mathrm{tot}}$); this prefactor is an inferred setting. At half-filling ($N_{\mathrm{tot}} = 100$), $P_{\mathrm{pp}}$ equals $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. For $V_t = 0$ at half-filling, pseudospin $\mathrm{SU}(2)$ symmetry mixes BCS pairing with CDW order at constant energy. Our pure-BCS seed reaches the upper envelope $P_{\max}$ (`0.1348` at $u = -2$). Published Figs. [18][1005-fig18] and 22 sample a rotated gauge (`0.0093`, factor $\cos^2\theta \approx 0.069$) with the same ramp ratio ($P(0)/P(-2) = 0.67$ vs. `0.68`).
 
   - id: note-which-lattices-and-grids-were-used-for-the-thermal-calculations
     note: Which lattices and grids were used for the thermal calculations?
@@ -409,7 +409,7 @@ content:
           - "`1.000` / `1.000` / `1.000`"
 
   - text: |-
-      In mean-field BCS theory, the gap scales as $\Delta(T) \propto (T_c - T)^{1/2}$. Because the pairing measure obeys $P \propto \Delta^2$, its exact asymptotic exponent is $\gamma = 1$ on $8\times 8$, $10\times 10$, and $12\times 12$ lattices. Fitting over a finite window $\Delta\beta \in [0.01, 0.15]$ yields apparent exponents `0.906`–`0.958` due to saturation. Critical slowing down near $\beta_c$ explains the `±0.15` scatter in published Table I.
+      In mean-field BCS theory, the gap scales as $\Delta(T) \propto (T_c - T)^{1/2}$. Because the pairing measure obeys $P \propto \Delta^2$, its exact asymptotic exponent is $\gamma = 1$ on $8\times 8$, $10\times 10$, and $12\times 12$ lattices. Fitting over a finite window $\Delta\beta \in [0.01, 0.15]$ yields apparent exponents `0.906`–`0.958` due to saturation. Published Table I exponents scatter by about `±0.15` around this value. Incomplete convergence near $\beta_c$ is one possible cause; we did not test it.
 
   - divider: true
 
@@ -447,7 +447,7 @@ content:
         image: kraus_hubbard/repro_1005_fig7.webp
         alt: gaussianx 1005.5284 Fig. 7
       result: |-
-        On $10\times 10$, exact unshifted gHFT energies per site are `-1.1354`, `-0.7970`, `-0.4659`, and `-0.3817` at $u = 2, 4, 8, 10$. Against the QMC anchors (`-1.170`, `-0.880`, `-0.480`, `-0.401`), the $L = 8 / 10 / 12$ errors are `0.0332 / 0.0296 / 0.0280` at $u = 2$. At $u = 4, 8, 10$, the errors are `0.0943`, `0.0294`, and `0.0481`, matching every published marker.
+        On $10\times 10$, exact unshifted gHFT energies per site are `-1.1354`, `-0.7970`, `-0.4659`, and `-0.3817` at $u = 2, 4, 8, 10$. Against the QMC anchors (`-1.170`, `-0.880`, `-0.480`, `-0.401`), the $L = 8 / 10 / 12$ errors are `0.0332 / 0.0296 / 0.0280` at $u = 2$. At $u = 4, 8, 10$, the errors are `0.0943`, `0.0294`, and `0.0481`. The anchor energies were checked against the published Fig. 7 when they were entered, so these errors are not independent of the published markers; the marker values themselves are not stored and the agreement is visual.
 
   - divider: true
 
@@ -466,7 +466,7 @@ content:
         image: kraus_hubbard/repro_1005_fig8.webp
         alt: gaussianx 1005.5284 Fig. 8
       result: |-
-        We evaluate $n(\mathbf{k})$ across $u = 1, \dots, 10$ along the 31-point path $(0,0)\to(\pi,\pi)\to(\pi,0)\to(0,0)$ ($\Delta k = \pi/10$). Increasing $u$ broadens the Fermi step while $n(\pi/2,\pi/2)$ and $n(\pi,0)$ stay pinned at `0.50`. Every off-grid oscillation matches the published vector data to `1e-4`.
+        We evaluate $n(\mathbf{k})$ across $u = 1, \dots, 10$ along the 31-point path $(0,0)\to(\pi,\pi)\to(\pi,0)\to(0,0)$ ($\Delta k = \pi/10$). Increasing $u$ broadens the Fermi step while $n(\pi/2,\pi/2)$ and $n(\pi,0)$ stay pinned at `0.50`. The off-grid oscillations follow the published curves on visual comparison; no published point values are stored.
 
   - divider: true
 
@@ -542,7 +542,7 @@ content:
         image: kraus_hubbard/repro_1005_fig12.webp
         alt: gaussianx 1005.5284 Fig. 12
       result: |-
-        We use $-\mu\sum_x n_x$ and grand-canonical flow from random Gaussian seeds (`normal_only=False`). The local density stays flat at $n = 1.00$ across $\mu \in [-1, 1]$. Away from the plateau, it reaches `0.73` ($\mu = -2$), `0.93` ($\mu = -1.5$), `1.06` ($\mu = +1.5$), and `1.26` ($\mu = +2$), within `0.01` of every published point. The dashed line marks the true global gHFT half-filled state (`-9.27` vs. `-7.96` at $\mu = -2$).
+        We use $-\mu\sum_x n_x$ and grand-canonical flow from random Gaussian seeds (`normal_only=False`). The local density stays flat at $n = 1.00$ across $\mu \in [-1, 1]$. Away from the plateau, it reaches `0.73` ($\mu = -2$), `0.93` ($\mu = -1.5$), `1.06` ($\mu = +1.5$), and `1.26` ($\mu = +2$). Reading the published figure by eye gives about `0.74`, `0.96`, `1.08`, and `1.26`, so the end points agree within `0.01` and the $\mu = \pm 1.5$ points lie `0.02`–`0.03` below the published ones. The dashed line marks the true global gHFT half-filled state (`-9.27` vs. `-7.96` at $\mu = -2$).
 
   - divider: true
 
@@ -656,7 +656,7 @@ content:
         image: kraus_hubbard/repro_1005_fig18.webp
         alt: gaussianx 1005.5284 Fig. 18
       result: |-
-        All three trapped curves match the published values to three digits across $u \in [-10, +10]$. At $u = -10$, $P_{\mathrm{pp}}$ equals `0.589` ($V_t = 0.05$), `0.571` ($V_t = 0.1$), and `0.459` ($V_t = 0.25$). The strongest trap ($V_t = 0.25$) turns over near $u = -7$. For $V_t = 0$, our pure-BCS gauge tracks the exact upper envelope (`0.433` at $u = -10$, `0` for $u \ge 0$).
+        All three trapped curves follow the published curves on visual comparison across $u \in [-10, +10]$; no published values are stored. At $u = -10$, $P_{\mathrm{pp}}$ equals `0.589` ($V_t = 0.05$), `0.571` ($V_t = 0.1$), and `0.459` ($V_t = 0.25$). The strongest trap ($V_t = 0.25$) turns over near $u = -7$. For $V_t = 0$, our pure-BCS gauge tracks the exact upper envelope (`0.433` at $u = -10$). For $u \ge 0$ the script sets $P_{\mathrm{pp}} = 0$ for every $V_t$ without running the solver.
 
   - divider: true
 
@@ -845,7 +845,7 @@ content:
           - "`-166.9931`"
           - "`-166.8463` / `-168.1973` ($N=100$)"
           - "`-172.1345`"
-          - "**`-171.5219`** / **`-171.5219`**"
+          - "`-171.5219` / `-171.5219`"
           - "`1.3`"
           - "**`1.253`**"
         - - $(6, -1.5)$
@@ -858,6 +858,8 @@ content:
           - "**`1.206`**"
 
   - text: |-
+      Against published $E_{\mathrm{FSBS}_4}$, the three rows differ. At $(3, -0.5)$ the fixed-$N$ energy lies `0.072` above the published value, and the lower value `-155.0204` belongs to $N = 74.0013$. At $(5, -1.0)$ our energy lies `0.61` above the published `-172.1345`, and our matched-$N$ gHFT energy lies `0.15` above the published one, so this row is not reached. At $(6, -1.5)$ our $N = 98$ energy lies `0.32` below the published value, with $S(\pi, \pi) = 60.0$ against the published `8.0`: our state is more strongly Néel ordered than the published one.
+
       Control checks also pass. The exact $H_4$ limit (Eq. (76)) matches to `0.00e+00` ($t = 0$) and `3.55e-15` ($U = 0$). On $2\times 2$ PBC at $(6, -1.5)$, exact ED yields $E_{\mathrm{ED}} = -7.6346 \le E_{\mathrm{FSBS}_4} = -7.4154 < E_{\mathrm{gHFT}} = -7.2601$. Pairing witnesses give $\mathcal{M}(\rho_{\mathrm{gHFT}}) = 1.0000$ and $\mathcal{M}(\rho_{\mathrm{FSBS}_4}) = 1.4854$.
 
   - divider: true
@@ -917,7 +919,7 @@ content:
         image: kraus_hubbard/repro_1206_fig2.webp
         alt: gaussianx 1206.3102 Fig. 2
       result: |-
-        Theorem 1 ($\alpha$-metric independence for $\alpha \in \{0.0, 0.25, 0.5\}$) holds on $L = 2$ to `2.11e-15`, `5.55e-16`, and `4.44e-16`. On the $L = 4$ chain ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact $2^8$-dimensional Lindblad flow relaxes AF order `[0.0718, 0.3705, 0.1871, 0.3705]` to `[1, 1, 1, 1]`. `evolve_dissipative_fgs` reaches the same pure steady state (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_FGS: 0.004 -> 0.961`, `N_up(400) = 3.990`). Wick factorization produces the algebraic $1/(2 + \kappa t)$ relaxation tail.
+        Theorem 1 is tested on $L = 2$: the tangent vectors of a random mixed Gaussian state are obtained by differentiating the matrix exponential in Fock space, and the Lindblad derivative is projected onto them with the $\alpha$-metric. The projected covariance derivative equals the Gaussification value to `1.5e-14`, `5.6e-15`, and `2.9e-15` for $\alpha = 0, 0.25, 0.5$. As a control outside the theorem's premise, a quartic term of strength `0.5` in the exponent gives residuals `0.62`, `0.22`, and `0.091`. On the $L = 4$ chain ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact $2^8$-dimensional Lindblad flow relaxes AF order `[0.0718, 0.3705, 0.1871, 0.3705]` to `[1, 1, 1, 1]`. `evolve_dissipative_fgs` reaches the same pure steady state (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_FGS: 0.004 -> 0.961`, `N_up(400) = 3.990`). Wick factorization produces the algebraic $1/(2 + \kappa t)$ relaxation tail.
 
 comparison:
   order: 200
@@ -960,11 +962,12 @@ comparison:
         [Table I CSV](kraus_hubbard/1305_4577_table1.csv)) via `vqs.QuartetGaussian`,
         `minimizers.minimize`, and `observable.pairing_witness`
       limits: >-
-        Exact $H_4$ limits (`< 3.6e-15`). On $10\times 10$, improves on or matches published Table I
-        with $\mathcal{M}(\rho) > 1$: $(3,-0.5)$ reaches $-155.0204$ (ref $-155.0148$,
-        $\mathcal{M}=1.197$), $(5,-1.0)$ reaches $-171.5219$ ($\mathcal{M}=1.253$), $(6,-1.5)$ reaches
-        $-209.6849$ at $N=98$ (ref $-209.3691$) and $-210.7706$ at $N=100$ with $\mathcal{M}=1.206$
-        and $S(\pi,\pi)=60.01$. [Table I][hubbard.1305-tablei] agrees with the unshifted
+        Exact $H_4$ limits (`< 3.6e-15`). On $10\times 10$, all three rows give $\mathcal{M}(\rho) > 1$
+        and the energies differ from published Table I row by row: $(3,-0.5)$ reaches $-154.9428$ at
+        $N=74$ and $-155.0204$ at $N=74.0013$ (ref $-155.0148$, $\mathcal{M}=1.197$); $(5,-1.0)$
+        reaches $-171.5219$, which is $0.61$ above the reference $-172.1345$ ($\mathcal{M}=1.253$);
+        $(6,-1.5)$ reaches $-209.6849$ at $N=98$ (ref $-209.3691$) and $-210.7706$ at $N=100$ with
+        $\mathcal{M}=1.206$ and $S(\pi,\pi)=60.01$ (published `8.0`). [Table I][hubbard.1305-tablei] agrees with the unshifted
         $U\sum n_\uparrow n_\downarrow + \mu\sum n$. [Eq. (84)][hubbard.1305-eq84] uses a shifted interaction.
     - target: "Dissipative FGS TDVP (`1206.3102`, Fig. 2)"
       calculation: >-
@@ -972,7 +975,7 @@ comparison:
         over $0 \le t \le 400$ vs exact $2^8$-dim Lindblad](kraus_hubbard/README.md) ([Fig.
         2](kraus_hubbard/repro_1206_fig2.pdf)) via `gaussian.lindblad` and `models.kraus_hubbard`
       limits: >-
-        Theorem 1 verified across $\alpha \in \{0.0, 0.25, 0.5\}$ to `2.11e-15`. Reproduces AF ground
+        Theorem 1 holds to `1.5e-14` across $\alpha \in \{0.0, 0.25, 0.5\}$ on a random mixed Gaussian state (a non-Gaussian control gives `0.09–0.62`). Reproduces AF ground
         state $[0.0718, 0.3705, 0.1871, 0.3705]$ relaxing to pure FM steady state $[1,1,1,1]$ from
         $\Gamma_G(0) = 0$ ($d\Gamma: 2.300 \to 0.020$, $d\rho: 0.998 \to 0.021$, $p_G: 0.004 \to
         0.961$, $N_\uparrow \to 3.990$).

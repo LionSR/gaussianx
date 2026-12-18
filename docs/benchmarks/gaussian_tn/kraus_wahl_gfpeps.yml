@@ -469,7 +469,7 @@ content:
       details:
         - title: Sampling the phase boundaries
           body: |-
-            The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_phases.csv) covers $21\times21$ pairs of $(\mu_0,\nu_0)$. A shifted $32\times32$ momentum grid can miss an exact band touching. We leave the Chern number undefined where $\mu_0=0$ or where $\mu_0>0$ and $\nu_0=0$. The gap column records the minimum on the sampled grid.
+            The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_phases.csv) covers $21\times21$ pairs of $(\mu_0,\nu_0)$. A shifted $32\times32$ momentum grid can miss an exact band touching. We leave the Chern number undefined where $\mu_0=0$ or where $\mu_0>0$ and $\nu_0=0$. These 31 points are selected by the analytic condition, not by the computed gap, which stays between $0.0097$ and $0.085$ on the shifted grid. The two gapless lines in the figure are drawn from that condition and are not a numerical result. The gap column records the minimum on the sampled grid.
 
   - section: Fig. 5 · Gap under disorder
     id: wahl-2014-fig-5

@@ -22,14 +22,14 @@ Kraus and Cirac (2010) follow an attractive gas as it warms up. The [pairing cur
 <summary>Checks on the ground state, thermal pairing and trap dynamics</summary>
 
 - **Coverage:** 23 / 23 numerical figures (`figs_1005/repro_1005_fig{2..24}.pdf`) + 1 / 1 table (`1005_5284_table1.csv`); Fig. 1 excluded (schematic).
-- **Cached data:** `data_1005/stage{1..4}_*.npz` and `1005_5284_*.csv`.
+- **Cached data:** `data_1005/stage{1..4}_*.npz` and `1005_5284_*.csv`. The current script does not write `1005_5284_ramp_pairing_u2.csv`, `1005_5284_repulsive_nk.csv` or `1005_5284_trap_density_u5.csv`; they remain from an earlier driver and no figure reads them.
 - **Key checks:**
   - Half-filled GS $u \in [-10, +10]$ (Fig. 2): max relative error **`2.35e-15`** vs. exact Bach–Lieb–Solovej gHFT.
   - Doped attractive $E(\mu)$ (Fig. 3): max relative error **`1.17e-9`**.
-  - Thermal free energy $F(\beta)$ across $u = -1, \dots, -10$ (Fig. 4): max relative error **`1.04e-9`** (published Fig. 4 omits $+25u$).
+  - Thermal free energy $F(\beta)$ across $u = -1, \dots, -10$ (Fig. 4): max relative error **`1.04e-9`** against our closed-form gHFT free energy (published Fig. 4 omits $+25u$; agreement with the published curves is visual).
   - Thermal pairing transition & Table I (Fig. 5): exact $\beta_c \in [0.4216, 0.9782]$; exact mean-field asymptotic exponent $\gamma = 1.000$ across $8\times 8$, $10\times 10$, $12\times 12$ (finite-window $\Delta\beta \in [0.01, 0.15]$ gives `0.906`–`0.958`).
-  - Repulsive observables & QMC comparison (Figs. 7–14): matches Hirsch/Giamarchi QMC error markers (`0.028`–`0.095`), all 31 momentum points in Fig. 8 to `1e-4`, local moments `0.516 -> 0.930`, doped random-seed density `n in [0.73, 1.26]`, and simultaneous AFM/Mott onset at $u = 25, 50, 75, 100$.
-  - Trapped $10\times 10$ OBC maps, profiles, thermal pairing, and pair wavefunction (Figs. 15–20): full $21\times 21$ grids, 3D domes, exact 3-digit match to trapped $P_{\mathrm{pp}}$, and symmetric $s$-wave $|\phi(k_x, k_y)|^2$.
+  - Repulsive observables & QMC comparison (Figs. 7–14): relative errors `0.028`–`0.095` against Hirsch/Giamarchi QMC anchors (visually consistent with the published markers), 31 momentum points per curve in Fig. 8 (visual agreement; no published values stored), local moments `0.516 -> 0.930`, doped random-seed density `n in [0.73, 1.26]` from a metastable basin (published curve read by eye: `0.74`–`1.26`), and simultaneous AFM/Mott onset at $u = 25, 50, 75, 100$.
+  - Trapped $10\times 10$ OBC maps, profiles, thermal pairing, and pair wavefunction (Figs. 15–20): full $21\times 21$ grids, 3D domes, trapped $P_{\mathrm{pp}}$ curves (visual agreement; $P_{\mathrm{pp}} = 0$ is set without a solve for $u \ge 0$), and symmetric $s$-wave $|\phi(k_x, k_y)|^2$.
   - Real-time BEC–BCS and dynamic trap ramps (Figs. 21–24): adiabatic for $u < 0$, non-adiabatic past $u = 0$; reversible trap squeeze $V_t = 0.1 \leftrightarrow 0.25$ at $T = 100, 200$ (`|dE| = 2.91e-3, 4.89e-4`; `|dP| = 2.83e-3, 1.85e-3`).
 
 </details>
@@ -59,6 +59,6 @@ Kraus and Osborne (2012) study spin flips in an open quantum system. On a four-s
 <summary>Metric dependence and comparison with exact dynamics</summary>
 
 - **Coverage:** 1 / 1 numerical figure (`repro_1206_fig2.pdf`, 2×2 layout matching `TVDP_numerics.pdf`); Fig. 1 excluded (schematic).
-- **Checks:** Theorem 1 $\alpha$-metric independence verified on $L = 2$ to `2.11e-15` ($\alpha = 0$), `5.55e-16` ($\alpha = 0.25$), `4.44e-16` ($\alpha = 0.5$). On $L = 4$ PBC ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact AF ground-state correlations `[0.0718, 0.3705, 0.1871, 0.3705]` relax to `[1, 1, 1, 1]`; Gaussified TDVP from $\Gamma_G(0) = 0$ reproduces all four panels (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_G: 0.004 -> 0.961`, `N_up(400) = 3.990`).
+- **Checks:** Theorem 1 is tested on $L = 2$ by projecting the Lindblad derivative onto the tangent vectors of a random mixed Gaussian state, obtained by differentiating the matrix exponential in Fock space. The projected covariance derivative equals the Gaussification value to `1.5e-14` ($\alpha = 0$), `5.6e-15` ($\alpha = 0.25$), `2.9e-15` ($\alpha = 0.5$); a quartic term of strength `0.5` in the exponent, outside the theorem's premise, gives `0.62`, `0.22`, `0.091`. On $L = 4$ PBC ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact AF ground-state correlations `[0.0718, 0.3705, 0.1871, 0.3705]` relax to `[1, 1, 1, 1]`; Gaussified TDVP from $\Gamma_G(0) = 0$ reproduces all four panels (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_G: 0.004 -> 0.961`, `N_up(400) = 3.990`).
 
 </details>

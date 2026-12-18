@@ -2,7 +2,7 @@
 
 Reproduces **Ashida, Shi, Schmidt, Sadeghpour, Cirac & Demler**, *Quantum Rydberg Central Spin Model*, [arXiv:1905.08523](https://arxiv.org/abs/1905.08523) (PRL **123**, 183001) and *Efficient Variational Approach to Dynamics of a Spatially Extended Bosonic Kondo Model*, [arXiv:1905.09615](https://arxiv.org/abs/1905.09615) (PRA **100**, 043618), using `gaussianx`'s parity-decoupled bosonic Gaussian solver, `BosonKet` phase-tracked overlap, `driver.RealTime`, `driver.GroundState`, and vectorized exact $m \to \infty$ arrowhead Monte Carlo.
 
-- **Key results (`N_b = 80, N_grid = 1600`):** $^{87}\mathrm{Rb}(87s)$ bound states `(-21.41, -13.70, -3.77)` kHz match `(-21.5, -13.1, -3.8)` kHz; static $m\to\infty$ plateaus (`0.128, 0.254, 0.524`) match `(~0.11, ~0.25, ~0.52)`; XXZ/SU(2) precession slope ratio `1.414` matches $\sqrt{2}$ to 4 significant digits; $N_b=2$ RK4 real-time drift is `1.81e-9` and static energy/fields match Fock ED to `< 1e-12`.
+- **Key results (`N_b = 80, N_grid = 1600`):** $^{87}\mathrm{Rb}(87s)$ bound states `(-21.41, -13.70, -3.76)` kHz vs. published `(-21.5, -13.1, -3.8)` kHz (the second differs by `0.6` kHz); static $m\to\infty$ late-time means `0.130, 0.252, 0.521` ($t > 0.1\,\mathrm{ms}$ in `fig2_mobile_vs_static.csv`) vs. `(~0.11, ~0.25, ~0.52)` read from the published panel; the fitted XXZ/SU(2) slope ratio `1.414` is not an independent test of $\sqrt{2}$, because our penalty schedule scales with $g^\perp\sqrt{\rho}$ (pointwise ratios `1.27–1.55`, see Fig. 3(b) below); $N_b=2$ RK4 real-time drift is `1.81e-9` and static energy/fields match Fock ED to `< 1e-12`.
 - **Audit notes:** Documents the factor of two between Eqs. (6) and (25) of `1905.09615v5`, linear-kHz evolution units, analytical O'Malley $a_{T,S}(k)$ scattering lengths, and the exact role and density scaling of the Appendix C spin-conservation penalty $\lambda$.
 
 [Legacy bundled script](reproduce_boson_kondo.py) · [Strict 1-to-1 script](reproduce_figures.py) · [Library module](../../src/gaussianx/models/boson_kondo.py) · [Unit tests](../../test/variational/test_boson_kondo.py)
@@ -109,17 +109,27 @@ With the tolerance-matched App. C schedule $\lambda = \lambda_0 (g^\perp/g^\para
 | `3.0e12` | `466.7` | `649.6` |
 | `6.0e12` | `633.4` | — |
 
-Least-squares $\sqrt{\rho}$ fits at full `N_b = 80` yield $a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$ and $a_{\mathrm{SU(2)}} = 273\,\mathrm{kHz}$, giving an anisotropy slope ratio $a_{\mathrm{XXZ}}/a_{\mathrm{SU(2)}} = \mathbf{1.414}$ matching $\sqrt{2} = \mathbf{1.414}$ to 4 significant digits.
+One-parameter least-squares fits $\omega_{\mathrm{mag}} = a\sqrt{\rho_{12}}$ at full `N_b = 80` give $a_{\mathrm{XXZ}} = 386.0\,\mathrm{kHz}$ and $a_{\mathrm{SU(2)}} = 272.9\,\mathrm{kHz}$, with ratio `1.414`. This ratio is not an independent test of $\sqrt{2}$:
+
+- The papers give no penalty strength. The schedule above is our choice, and it scales $\lambda$ with $g^\perp\sqrt{\rho}$, the variable under test; $\omega_{\mathrm{mag}}$ depends on $\lambda$ (fixed-$\lambda$ rows below).
+- The two fits use different density grids. Restricted to the four common densities they give `285.9` and `388.6` kHz, ratio `1.359`.
+- The pointwise ratios at $\rho = 0.6, 1.2, 1.8, 3.0\times 10^{12}$ are `1.548, 1.266, 1.315, 1.392`.
+- The points deviate from the $a\sqrt{\rho}$ fits by `-5%` to `+16%` (SU(2)) and `-3%` to `+15%` (XXZ); free power-law fits give exponents `0.44` (SU(2)) and `0.40` (XXZ) instead of `0.5`.
+- At fixed $\lambda = 400\,\mathrm{kHz}$ (`ISO_fixed400`, `XXZ_fixed400` rows) the frequencies are `221.6, 368.0, 401.3` kHz (SU(2)) and `300.2, 435.2, 503.9` kHz (XXZ) at $\rho = 0.6, 1.8, 3.0\times 10^{12}$, with ratios `1.355, 1.183, 1.255`.
+
+The four-digit agreement of the fit ratio with $\sqrt{2}$ is therefore a property of the schedule and the fit grids.
 
 #### (c) Zeeman field modulation ($\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$, XXZ)
 
 | $h_z$ [kHz] | $\delta\omega$ ($\lambda = 566$) [kHz] | $\min_t m_z$ ($\lambda = 566$) | $\delta\omega$ ($\lambda = 120$) [kHz] | $\min_t m_z$ ($\lambda = 120$) |
 |--:|--:|--:|--:|--:|
-| `-62` | `+6.73` | `0.706` | `+11.89` | `0.559` |
-| `-21` | `+2.54` | `0.680` | `+4.23` | `0.505` |
-| `0` | `0.00` | `0.673` | `0.00` | `0.474` |
-| `+21` | `-2.93` | `0.660` | `-4.67` | `0.443` |
-| `+62` | `-8.52` | `0.634` | `-14.63` | `0.393` |
+| `-62` | `-48.31` | `0.752` | `+6.14` | `0.626` |
+| `-21` | `+1.12` | `0.722` | `-3.01` | `0.560` |
+| `0` | `0.00` | `0.708` | `0.00` | `0.526` |
+| `+21` | `-0.72` | `0.694` | `+1.55` | `0.496` |
+| `+62` | `-0.20` | `0.668` | `+0.98` | `0.442` |
+
+These are the `zeeman_hi` and `zeeman_lo` rows of the committed `fig3_scaling.csv` (window $t \le 0.25\,\mathrm{ms}$), as plotted in the panel (c) inset. They do not follow $\delta\omega = -h_z$, and the $-48.3$ kHz entry has the opposite sign. An earlier version of this table listed values (`+6.73 … -8.52` and `+11.89 … -14.63`) that are in no committed file. The longer scan of `reproduce_figures.py` (seven fields, $t \le 0.45\,\mathrm{ms}$, `boson_kondo_extra.npz`, plotted in `repro_1905_08523_fig5_aniso_scaling.pdf`) gives $\delta\omega = +7.14, +4.62, +2.04, 0, -3.95, -7.61, -10.98$ kHz at $\lambda = 566$ and $+11.07, +7.27, +3.74, 0, -5.17, -11.02, -17.36$ kHz at $\lambda = 120$ for $h_z = -62, -41, -21, 0, +21, +41, +62$ kHz, with linear slopes `-0.15` and `-0.23` against the bare `-1`.
 
 ---
 
@@ -157,12 +167,12 @@ The gap to $E_{\mathrm{ED}}$ for $h_z \in [0.4, 1.4]$ arises from an exact non-G
 2. **Frequency & time unit convention:**
    `1905.08523` and `1905.09615` express $\epsilon_n, V(r), g(r), h_z$ in linear kHz ($E/h$) and evolve via $e^{-i H_{\mathrm{kHz}} t}$ with $t$ in ms (so $T = 2\pi/\omega_{\mathrm{kHz}}$). This is independently confirmed by the Ramsey revival period ($0.233\,\mathrm{ms} = 2\pi / 27\,\mathrm{kHz}$), the spin oscillation period ($0.0206\,\mathrm{ms} = 2\pi/305\,\mathrm{kHz}$), and the $m\to\infty$ MC first dip at $t \approx 0.015\,\mathrm{ms}$. `build_rydberg_bath(..., units="kHz")` matches this convention by default (with `units="rad_ms"` also available for $E/\hbar$).
 3. **Analytical O'Malley $^{87}\mathrm{Rb}(87s)$ potential vs. numerical $e$-Rb phase-shift table:**
-   We construct $V_{T,S}(r)$ from first principles using inward Numerov integration for $\Psi_{87s}(r)$ ($\delta_s = 3.1311804$) and the 3-term O'Malley expansion $a_{T,S}(k) = a_{T,S}(0) - \frac{\pi}{3}\alpha k + \frac{4}{3}a_{T,S}(0)\alpha k^2\ln k$ ($\alpha = 319.2\,a_0^3$, $a_T(0) = -14.8\,a_0$, $a_S(0) = +0.627\,a_0$). This matches the outermost well (`-61.2 kHz`) and bound states `(-21.41, -13.70, -3.77) kHz` vs. `(-21.5, -13.1, -3.8) kHz`.
+   We construct $V_{T,S}(r)$ from first principles using inward Numerov integration for $\Psi_{87s}(r)$ ($\delta_s = 3.1311804$) and the 3-term O'Malley expansion $a_{T,S}(k) = a_{T,S}(0) - \frac{\pi}{3}\alpha k + \frac{4}{3}a_{T,S}(0)\alpha k^2\ln k$ ($\alpha = 319.2\,a_0^3$, $a_T(0) = -14.8\,a_0$, $a_S(0) = +0.627\,a_0$). This gives the outermost well (`-61.2 kHz`) and bound states `(-21.41, -13.70, -3.76) kHz` vs. the published `(-21.5, -13.1, -3.8) kHz`; the second state differs by `0.6 kHz`.
 
-   Because the analytical 3-term $a_T(k)$ stays slightly deeper in the inner region ($r < 8000\,a_0$) than tabulated numerical phase shifts, dropping the 2 inner states gives $\Delta_{\mathrm{MF}} = -20.4\,\mathrm{kHz}$ per $6\times 10^{11}\,\mathrm{cm}^{-3}$ (vs. $-27.6\,\mathrm{kHz}$ in `1905.09615` Fig. 1, where the inner-state norm is smaller) and shifts the static MC spectral mean slightly more negative (`-150 kHz` vs. `-80 kHz` at $3\times 10^{12}\,\mathrm{cm}^{-3}$), while reproducing the static MC magnetization plateaus (`0.128, 0.254, 0.524`) to within `0.02`.
+   Because the analytical 3-term $a_T(k)$ stays slightly deeper in the inner region ($r < 8000\,a_0$) than tabulated numerical phase shifts, dropping the 2 inner states gives $\Delta_{\mathrm{MF}} = -20.4\,\mathrm{kHz}$ per $6\times 10^{11}\,\mathrm{cm}^{-3}$ (vs. $-27.6\,\mathrm{kHz}$ in `1905.09615` Fig. 1, where the inner-state norm is smaller) and shifts the static MC spectral mean slightly more negative (`-150 kHz` vs. `-80 kHz` at $3\times 10^{12}\,\mathrm{cm}^{-3}$), while the static MC late-time means (`0.130, 0.252, 0.521` for $t > 0.1\,\mathrm{ms}$) stay within about `0.02` of the values read from the published panel (`~0.11, ~0.25, ~0.52`).
 4. **Role of the Appendix C spin-conservation penalty $\hat{\tilde V} = \lambda(\sigma_e^x\hat P_{\mathrm{env}} + 2\hat N_\Uparrow - 1)^2$:**
    Although `1905.09615` App. C describes conservation drift as purely numerical integration error, $\hat P_{\mathrm{env}} = e^{i\pi \hat N_\Uparrow}$ is non-quadratic, so its Hamiltonian flow leaves the bosonic Gaussian manifold: at $\lambda = 0$, exact symplectic Gaussian TDVP produces an $O(1)$ drift in $\langle \sigma_e^z + 2\hat N_\Uparrow \rangle$ at $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$.
 
    Adding $\lambda > 0$ enforces spin conservation and restores both Ramsey revivals and the molecular shift $\omega_s - \omega_b$, while introducing a quartic barrier $\langle\hat{\tilde V}\rangle_{\mathrm{GS}} \sim 8\lambda|\alpha_\Uparrow|^4$ on the Gaussian manifold. This barrier produces two regimes:
-   - At **fixed $\lambda = 400\,\mathrm{kHz}$** (saved in `fig3_scaling.csv`), the oscillation frequency scales as $\omega_{\mathrm{mag}} \sim \lambda^{1/3}(g^\perp\sqrt{\rho})^{2/3} \propto \rho^{1/3}$ (`194.4, 295.4, 355.7 kHz` for $\mathrm{SU}(2)$ and `251.7, 384.4, 466.8 kHz` for XXZ at $\rho = 0.6, 1.8, 3.0\times 10^{12}$, ratio $\approx 1.30 \approx 2^{1/3}$), conservation drift grows with density (`0.014 -> 0.065`), and the Zeeman slope $|d\omega/dh_z|$ is reduced below $1$ by the quartic stiffness (`-0.21` at $\lambda = 120\,\mathrm{kHz}$, `-0.12` at $\lambda = 566\,\mathrm{kHz}$).
-   - Scaling $\lambda = \lambda_0(g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ (`lam0 = 400 kHz`) holds conservation drift uniformly $\lesssim 0.02$ and recovers $\omega_{\mathrm{mag}} \propto g^\perp\sqrt{\rho}$ (`194–609 kHz`) and the $\sqrt{2}$ anisotropy ratio (`1.441` vs. `1.414`). For RK4 stability against the penalty stiffness ($16\lambda$ on $n_\Uparrow = 2$), keeping $\lambda\,\Delta t \le 0.113$ maintains energy conservation and numerical stability.
+   - At **fixed $\lambda = 400\,\mathrm{kHz}$** (saved in `fig3_scaling.csv`), the oscillation frequency scales as $\omega_{\mathrm{mag}} \sim \lambda^{1/3}(g^\perp\sqrt{\rho})^{2/3} \propto \rho^{1/3}$ (`221.6, 368.0, 401.3 kHz` for $\mathrm{SU}(2)$ and `300.2, 435.2, 503.9 kHz` for XXZ at $\rho = 0.6, 1.8, 3.0\times 10^{12}$, ratios `1.36, 1.18, 1.26` against $2^{1/3} = 1.26$; fitted exponents `0.38` and `0.32`), conservation drift grows with density (`0.009 -> 0.042` for $\mathrm{SU}(2)$, `0.012 -> 0.060` for XXZ), and the Zeeman slope $|d\omega/dh_z|$ is reduced below $1$ by the quartic stiffness (`-0.23` at $\lambda = 120\,\mathrm{kHz}$, `-0.15` at $\lambda = 566\,\mathrm{kHz}$ in `boson_kondo_extra.npz`).
+   - Scaling $\lambda = \lambda_0(g^\perp/g^\parallel)\sqrt{\rho/\rho_0}$ (`lam0 = 400 kHz`) is designed to hold conservation drift $\lesssim 0.02$ and, by the fixed-$\lambda$ law above, to make $\omega_{\mathrm{mag}}$ follow $g^\perp\sqrt{\rho}$ (`222–633 kHz` for $\mathrm{SU}(2)$, `343–650 kHz` for XXZ). The $\sqrt{\rho}$ law and the fitted ratio `1.414` are therefore consequences of this choice, not independent results; see the Fig. 3(b) section for the pointwise ratios (`1.27–1.55`) and free exponents (`0.44`, `0.40`). For RK4 stability against the penalty stiffness ($16\lambda$ on $n_\Uparrow = 2$), keeping $\lambda\,\Delta t \le 0.113$ maintains energy conservation and numerical stability.

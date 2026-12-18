@@ -530,6 +530,8 @@ def _run_spinless_holstein(t: SpinlessHolsteinBench) -> dict[str, Any]:
             "t_renorm": res.t_renorm_ratio,
         }
         if t.check_exact and t.L <= 4:
+            # Not a converged reference and not a variational bound: the quadrature-form phonon energy
+            # truncated at cutoff=5 lowers the top level of each mode (see README).
             H_dp = DensityPhonon(
                 sys_sl.t_bare, sys_sl.omega, sys_sl.omega, sys_sl.g_eph, constant=-0.5 * t.L * t.omega
             )

@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from gaussianx.gaussian import bosons, wick
 from gaussianx.models import bose_hubbard as bh_model
-from gaussianx.observable import linear_response, tangent
+from gaussianx.observable import linear_response, low_rank, tangent
 from gaussianx.observable.low_rank import MomentumSector
 from gaussianx.operator import BoseHubbard
 from gaussianx.operator.bose_hubbard import hopping_to_h0
@@ -295,3 +295,26 @@ def test_branch_derivative_includes_the_explicit_part():
     )
     assert converged and residual < 1e-13
     np.testing.assert_allclose([du, readouts["current"]], [1.0, 0.0], atol=1e-13)
+
+
+@pytest.mark.parametrize("N, k, t_max", [(41, 6, 60.0), (101, 15, 300.0)])
+def test_survival_probability_matches_the_dense_propagator(N, k, t_max):
+    """The Krylov survival probability equals the dense matrix exponential, in one shot (N = 41) and in substeps (N = 101)."""
+    from scipy.linalg import expm
+
+    U = 0.05
+    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.0, J=1.0), (N,), U=U, T=0.0)
+    times = np.linspace(0.0, t_max, 13)
+    survival = low_rank.bh_beliaev_survival(solution, U, k, times)
+
+    K_op, _, _, h_op, s_p, _, k_flat = low_rank._pure_tangent_ops(solution, U, (k,))
+    basis = jnp.eye(2 + 2 * N, dtype=solution.u_k.dtype)
+    K, h = (np.asarray(jax.vmap(op)(basis)).T for op in (K_op, h_op))
+    s_k = float(s_p[k_flat])
+    start = np.zeros(2 + 2 * N, dtype=complex)
+    start[0], start[1] = s_k, -1j / s_k
+    overlaps = np.array([start.conj() @ h @ expm(K * t) @ start for t in times])
+    dense = np.abs(overlaps / overlaps[0]) ** 2
+
+    assert 0.05 < float(np.min(dense)) < 0.95
+    np.testing.assert_allclose(survival, dense, atol=1e-10)
