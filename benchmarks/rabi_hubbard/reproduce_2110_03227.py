@@ -14,17 +14,18 @@ SM Figs. S2, S5–S10) with strict 1-to-1 published-vs-reproduced layout:
 - `exact`: $N=2, 4$ exact `gaussianx.fock` vs NGSMPS equilibrium QPT, exact
   real-time dynamics (`Fig. 3(a–g)` & `SM Fig. S9`), and $4N\times 4N$
   Holstein–Primakoff linear benchmark & parametric instability (`SM Fig. S10`).
-- `qpt`: Uniform inverse-cube chain finite-size scaling collapse (`SM Fig. S5`,
-  $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$) and calibrated experimental QPT
+- `uniform`: Uniform inverse-cube chain finite-size scaling collapse (`SM Fig. S5`,
+  $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24, 30\}$), a bond-dimension check on the
+  longest chain and the crossings of consecutive sizes; also run by `qpt` and `supplement`.
+- `qpt`: Calibrated experimental QPT
   chains (`Fig. 2(a–f)` & `SM Fig. S6`, $N \in \{2, 6, 10, 14, 16\}$ with
   $\pm 300\,\mathrm{Hz}$ trap-frequency drift bands).
 - `dynamics`: Real-time moving-frame TD-NGSMPS for calibrated $N=2, 4$
   (`Fig. 3(a–g)`) and the $N=16$ unbounded-phonon ion chain (`Fig. 3(h–i)`,
   supplying the missing theoretical spin trajectories, collective mode
   populations $\bar{n}_k(t)$, and spin entanglement entropy $S_{\mathrm{spin}}(t)$).
-- `supplement`: Additional calculations for strict 1-to-1 coverage of all SM
-  figures — `SM Fig. S2` ($N=6$ collective phonon mode calibration), `SM Fig. S5`
-  extra sizes ($N=2, 6, 10, 24$ & $g/g_c^{\mathrm{mf}}=0.2$), `SM Fig. S6`
+- `supplement`: Additional calculations for the SM figures — `SM Fig. S2`
+  ($N=6$ collective phonon mode calibration), `SM Fig. S6`
   $\pm 300\,\mathrm{Hz}$ trap-drift bands for $N=2, 6, 10, 14, 16$, `SM Fig. S7`
   adiabatic forward-and-reverse slow quench ($\langle\overline{\sigma_z}\rangle$
   instantaneous GS + exact $N=2$ Fock ramp), and `Fig. 3(f)` + `SM Fig. S8`
@@ -47,6 +48,7 @@ Run from the repository root::
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 import time
 from typing import Any, Literal
@@ -235,6 +237,10 @@ class TDNGSMPSDynamicsTask(RabiHubbardTask):
         )
 
 
+UNIFORM_SIZES = (2, 4, 6, 8, 10, 12, 16, 20, 24, 30)
+UNIFORM_WINDOW = (0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06, 1.08, 1.12)
+
+
 class TaskConfig(Config):
     """Single cached experiment configuration for `cache_or_run`."""
 
@@ -245,8 +251,12 @@ class TaskConfig(Config):
 class SuiteConfig(Config):
     """Top-level CLI configuration for `reproduce_2110_03227.py`."""
 
-    suite: Literal["all", "exact", "qpt", "dynamics", "supplement", "plot"] = "all"
+    suite: Literal["all", "exact", "qpt", "uniform", "dynamics", "supplement", "plot"] = "all"
     force: bool = False
+    uniform_sizes: tuple[int, ...] = UNIFORM_SIZES
+    """Uniform-chain sizes to complete at bond dimension 24 (SM Fig. S5)."""
+    bond_check: tuple[int, ...] = (32, 48)
+    """Larger bond dimensions repeated near the crossing on the largest uniform chain."""
     n16_max_bond: int = 24
     n16_steps: int = 200
     resources: Resources = Resources()
@@ -1157,8 +1167,10 @@ def plot_all_figures() -> None:
             16: "#E74C3C",
             20: "#17A2B8",
             24: "#8B0000",
+            30: "#A0522D",
         }
-        gc_ratio = 1.038
+        summary = json.loads((BENCH_DIR / "qpt_uniform_summary.json").read_text())
+        gc_ratio = summary["crossing_center"]
         handles_s5 = []
         labels_s5 = []
         for N_u in sizes_u:
@@ -1184,7 +1196,7 @@ def plot_all_figures() -> None:
             ax_c.semilogy(x_col, [max(r["C_half_scaled"], 1e-7) for r in sub], "o-", color=col, ms=2.5, lw=1.1)
 
         ax_a.set_xlim(0.18, 1.62)
-        ax_a.set_ylim(-0.04, 1.85)
+        ax_a.set_ylim(-0.04, 2.0)
         ax_a.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
         ax_a.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
         ax_a.set_title(r"(a) Half-chain correlation", fontsize=8.6)
@@ -1194,17 +1206,17 @@ def plot_all_figures() -> None:
         ax_b.set_ylim(0.005, 0.28)
         ax_b.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
         ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_b.set_title(r"(b) Semi-log crossing ($g_c \approx 1.038\,g_c^{\mathrm{mf}}$)", fontsize=8.6)
+        ax_b.set_title(rf"(b) Semi-log crossing ($g_c \approx {gc_ratio:.3f}\,g_c^{{\mathrm{{mf}}}}$)", fontsize=8.6)
 
         ax_c.axvline(0.0, color=plotting.INK, ls="--", lw=0.8, alpha=0.7)
-        ax_c.set_xlim(-22.0, 14.0)
+        ax_c.set_xlim(-26.0, 18.0)
         ax_c.set_ylim(1e-7, 3.0)
         ax_c.set_xlabel(r"$N^{1/\nu}(g - g_c) / g_c^{\mathrm{mf}}$")
         ax_c.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
         ax_c.set_title(r"(c) Scaling collapse ($\beta=1/8,\;\nu=1$)", fontsize=8.6)
 
         ax_d.set_xlim(0.18, 1.62)
-        ax_d.set_ylim(-0.04, 2.05)
+        ax_d.set_ylim(-0.04, 2.2)
         ax_d.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
         ax_d.set_ylabel(r"$|C_{\mathrm{center}}|\,N^{2\beta/\nu}$")
         ax_d.set_title(r"(d) Central NN correlation", fontsize=8.6)
@@ -1508,9 +1520,89 @@ def _run_cached(task: RabiHubbardTask, cfg: SuiteConfig) -> dict[str, Any]:
     return run.metrics
 
 
+def _crossing(g: np.ndarray, small: np.ndarray, large: np.ndarray) -> float:
+    """First coupling where the larger chain's scaled correlation overtakes the smaller one's."""
+    d = np.log(large) - np.log(small)
+    k = np.flatnonzero((d[:-1] < 0.0) & (d[1:] >= 0.0))
+    if not k.size:
+        return float("nan")
+    k = k[0]
+    return float(g[k] - d[k] * (g[k + 1] - g[k]) / (d[k + 1] - d[k]))
+
+
+def _uniform_scaling(cfg: SuiteConfig) -> None:
+    """SM Fig. S5: complete the uniform chains, check the bond dimension, locate the crossings."""
+    path = BENCH_DIR / "qpt_uniform_scaling.csv"
+    rows = _read_csv(path, str_cols={"branch"}) if path.exists() else []
+    have = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) for r in rows}
+    full_grid = UniformQPTChainTask().g_ratios
+    for N in cfg.uniform_sizes:
+        missing = tuple(g for g in full_grid if (N, round(g, 6)) not in have)
+        if missing:
+            task = UniformQPTChainTask(n_sites=N, g_ratios=missing, z2_symmetric=True, max_bond=24)
+            res = _run_cached(task, cfg)
+            rows.extend(res["rows"])
+            print(f"  {task.slug} done ({res['wall_s']:.2f}s)", flush=True)
+    rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"])))
+    write_rows(path, rows)
+
+    # The largest chain again at larger bond dimensions, warm-started below the window.
+    N_max = max(UNIFORM_SIZES)
+    window = {round(g, 6) for g in UNIFORM_WINDOW}
+    bond_rows = [
+        {**r, "max_bond": 24}
+        for r in rows
+        if int(r["n_sites"]) == N_max and round(float(r["g_over_gc"]), 6) in window
+    ]
+    for chi in cfg.bond_check:
+        task = UniformQPTChainTask(n_sites=N_max, g_ratios=UNIFORM_WINDOW, z2_symmetric=True, max_bond=chi)
+        res = _run_cached(task, cfg)
+        bond_rows.extend({**r, "max_bond": chi} for r in res["rows"])
+        print(f"  {task.slug} done ({res['wall_s']:.2f}s)", flush=True)
+    write_rows(BENCH_DIR / "qpt_uniform_bond_check.csv", bond_rows)
+
+    # Crossings of consecutive sizes from N = 6 on, inside the window of panels (b, e).
+    def series(N: int, key: str) -> tuple[np.ndarray, np.ndarray]:
+        sub = sorted((float(r["g_over_gc"]), float(r[key])) for r in rows if int(r["n_sites"]) == N)
+        g, y = np.array([p for p in sub if 0.995 <= p[0] <= 1.065]).T
+        return g, y
+
+    sizes = sorted({int(r["n_sites"]) for r in rows if int(r["n_sites"]) >= 6})
+    cross_rows = []
+    for small, large in zip(sizes, sizes[1:]):
+        row = {"n_small": small, "n_large": large}
+        for key in ("C_center_scaled", "C_half_scaled"):
+            g, y_small = series(small, key)
+            g_large, y_large = series(large, key)
+            assert np.allclose(g, g_large), (small, large)
+            row[key.removesuffix("_scaled")] = _crossing(g, y_small, y_large)
+        cross_rows.append(row)
+    write_rows(BENCH_DIR / "qpt_uniform_crossings.csv", cross_rows)
+
+    chi_max = max(int(r["max_bond"]) for r in bond_rows)
+    center = {
+        (int(r["max_bond"]), round(float(r["g_over_gc"]), 6)): float(r["C_center_scaled"]) for r in bond_rows
+    }
+    rel = [abs(c / center[24, g] - 1.0) for (chi, g), c in center.items() if chi == chi_max]
+    last = cross_rows[-1]
+    summary = {
+        "largest_ions": N_max,
+        "crossing_center": round(last["C_center"], 4),
+        "crossing_half": round(last["C_half"], 4),
+        "crossing_center_spread": round(
+            float(np.ptp([r["C_center"] for r in cross_rows if r["n_small"] >= 8])), 4
+        ),
+        "bond_check_max_bond": chi_max,
+        "bond_check_center_rel": float(f"{max(rel):.2g}"),
+    }
+    (BENCH_DIR / "qpt_uniform_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(f"  S5 summary: {summary}", flush=True)
+
+
 def run_suite(cfg: SuiteConfig) -> None:
     t_start = time.perf_counter()
     do_exact = cfg.suite in ("all", "exact")
+    do_uniform = cfg.suite in ("all", "qpt", "uniform", "supplement")
     do_qpt = cfg.suite in ("all", "qpt")
     do_dyn = cfg.suite in ("all", "dynamics")
     do_supp = cfg.suite in ("all", "supplement")
@@ -1562,16 +1654,12 @@ def run_suite(cfg: SuiteConfig) -> None:
                 )
         write_rows(BENCH_DIR / "hp_dynamics_n4_n16.csv", hp_rows)
 
+    if do_uniform:
+        print("=== Running Suite: uniform (SM Fig. S5) ===", flush=True)
+        _uniform_scaling(cfg)
+
     if do_qpt:
         print("=== Running Suite: qpt ===", flush=True)
-        unif_rows: list[dict[str, Any]] = []
-        for N in (2, 4, 6, 8, 10, 12, 16, 20, 24):
-            t_sym = UniformQPTChainTask(n_sites=N, z2_symmetric=True, max_bond=24)
-            res_s = _run_cached(t_sym, cfg)
-            unif_rows.extend(res_s["rows"])
-            print(f"  {t_sym.slug} done ({res_s['wall_s']:.2f}s)", flush=True)
-        write_rows(BENCH_DIR / "qpt_uniform_scaling.csv", unif_rows)
-
         n10_rows: list[dict[str, Any]] = []
         for shift in (-0.3, 0.0, +0.3):
             t_n10 = CalibratedQPTN10Task(trap_shift_khz=shift, max_bond=24)
@@ -1655,30 +1743,7 @@ def run_suite(cfg: SuiteConfig) -> None:
         write_rows(BENCH_DIR / "mode_calibration_s2.csv", s2_rows)
         print("  mode_calibration_s2.csv written", flush=True)
 
-        # 2. SM Fig. S5: merge existing uniform sizes with N=2, 6, 10, 24 (+ g/gc=0.2)
-        existing_unif = (
-            _read_csv(BENCH_DIR / "qpt_uniform_scaling.csv", str_cols={"branch"})
-            if (BENCH_DIR / "qpt_uniform_scaling.csv").exists()
-            else []
-        )
-        have_pairs = {(int(r["n_sites"]), round(float(r["g_over_gc"]), 6)) for r in existing_unif}
-        all_unif_rows = list(existing_unif)
-        full_ratios = (
-            0.2, 0.4, 0.6, 0.8, 0.9, 0.96, 1.00, 1.01, 1.02, 1.03, 1.04, 1.05, 1.06,
-            1.08, 1.12, 1.20, 1.30, 1.40, 1.50, 1.60,
-        )
-        for N in (2, 4, 6, 8, 10, 12, 16, 20, 24):
-            missing = tuple(r for r in full_ratios if (N, round(r, 6)) not in have_pairs)
-            if not missing:
-                continue
-            t_sym = UniformQPTChainTask(n_sites=N, g_ratios=missing, z2_symmetric=True, max_bond=24)
-            res_s = _run_cached(t_sym, cfg)
-            all_unif_rows.extend(res_s["rows"])
-            print(f"  {t_sym.slug} done ({res_s['wall_s']:.2f}s)", flush=True)
-        all_unif_rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"])))
-        write_rows(BENCH_DIR / "qpt_uniform_scaling.csv", all_unif_rows)
-
-        # 3. SM Fig. S6 & Fig. 2(f): ±300 Hz trap-shift bands for N in {2, 6, 10, 14, 16}
+        # 2. SM Fig. S6 & Fig. 2(f): ±300 Hz trap-shift bands for N in {2, 6, 10, 14, 16}
         existing_sizes = (
             _read_csv(BENCH_DIR / "qpt_exp_sizes.csv")
             if (BENCH_DIR / "qpt_exp_sizes.csv").exists()
@@ -1712,7 +1777,7 @@ def run_suite(cfg: SuiteConfig) -> None:
         band_rows.sort(key=lambda r: (int(r["n_sites"]), float(r["trap_shift_khz"]), float(r["g_over_gc"])))
         write_rows(BENCH_DIR / "qpt_exp_sizes_bands.csv", band_rows)
 
-        # 4. SM Fig. S7: adiabatic forward-reverse quench GS (±300 Hz) + exact N=2 Fock ramp
+        # 3. SM Fig. S7: adiabatic forward-reverse quench GS (±300 Hz) + exact N=2 Fock ramp
         s7_gs_rows: list[dict[str, Any]] = []
         for N, gp in ((2, 5.40), (6, 5.20), (10, 5.18), (16, 5.06)):
             for shift in (-0.3, 0.0, +0.3):
@@ -1732,7 +1797,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             print(f"  {t_f.slug} done ({res_f['wall_s']:.2f}s, tail={res_f['max_tail']:.1e})", flush=True)
         write_rows(BENCH_DIR / "adiabatic_quench_n2_fock.csv", s7_n2_rows)
 
-        # 5. Fig. 3(f) + SM Fig. S8: N=4 local cutoff convergence (n_cut=6, 8, 10) & exact S(t)
+        # 4. Fig. 3(f) + SM Fig. S8: N=4 local cutoff convergence (n_cut=6, 8, 10) & exact S(t)
         s8_rows: list[dict[str, Any]] = []
         s8_tasks = [
             ExactDynamicsTask(

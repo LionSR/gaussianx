@@ -1,0 +1,8 @@
+{
+  "largest_ions": 30,
+  "crossing_center": 1.0316,
+  "crossing_half": 1.0378,
+  "crossing_center_spread": 0.0085,
+  "bond_check_max_bond": 48,
+  "bond_check_center_rel": 8.2e-07
+}
