@@ -12,36 +12,17 @@ Writes (under docs/assets/benchmarks/wang_2020_ngsed/):
 
 from __future__ import annotations
 
-import csv
-import tempfile
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
+from gaussianx.experiment import read_rows
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_ngsed"
-
-
-def _load_csv(path: Path, str_cols: set[str] | None = None) -> list[dict]:
-    str_cols = str_cols or set()
-    rows: list[dict] = []
-    with path.open("r", newline="") as fh:
-        for row in csv.DictReader(fh):
-            rows.append({k: (v if k in str_cols else float(v)) for k, v in row.items()})
-    return rows
-
-
-def _save_webp(fig: plt.Figure, dst: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / f"{dst.stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
 
 
 def plot_2607_fig9(exact_rows: list[dict], conv_rows: list[dict]) -> None:
@@ -122,7 +103,7 @@ def plot_2607_fig9(exact_rows: list[dict], conv_rows: list[dict]) -> None:
             frameon=False,
         )
 
-        _save_webp(fig, ASSETS_DIR / "repro_2607_fig9_benchmark.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2607_fig9_benchmark.webp", close=True)
 
 
 def plot_2607_fig3(cross_rows: list[dict]) -> None:
@@ -189,13 +170,13 @@ def plot_2607_fig3(cross_rows: list[dict]) -> None:
         ax_r2.set_ylim(-0.1, 3.0)
         ax_r.legend(handles=[c1, c2, c3, c4], loc="upper left", ncol=2, fontsize=6.9, columnspacing=0.8)
 
-        _save_webp(fig, ASSETS_DIR / "repro_2607_fig3_cylinder.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2607_fig3_cylinder.webp", close=True)
 
 
 def main() -> None:
-    exact_rows = _load_csv(BENCH_DIR / "exact_check_2x4.csv")
-    cross_rows = _load_csv(BENCH_DIR / "cylinder_2x6_crossover.csv")
-    conv_rows = _load_csv(BENCH_DIR / "bond_convergence_2x6.csv", str_cols={"ansatz"})
+    exact_rows = read_rows(BENCH_DIR / "exact_check_2x4.csv", default=float)
+    cross_rows = read_rows(BENCH_DIR / "cylinder_2x6_crossover.csv", default=float)
+    conv_rows = read_rows(BENCH_DIR / "bond_convergence_2x6.csv", types={"ansatz": str}, default=float)
 
     plot_2607_fig9(exact_rows, conv_rows)
     plot_2607_fig3(cross_rows)

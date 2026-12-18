@@ -49,21 +49,10 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.models.kondo_parity import differential_conductance, harmonic_dc_ac
+from gaussianx.experiment import parse_floats, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_V_GRID = [0.20, 0.35, 0.50, 0.60, 0.80, 1.05, 1.35]
-
-
-def _parse_float_list(raw: list[str] | None, default: list[float]) -> list[float]:
-    if not raw:
-        return list(default)
-    vals: list[float] = []
-    for tok in raw:
-        for part in tok.split(","):
-            s = part.strip()
-            if s:
-                vals.append(float(s))
-    return sorted(set(vals))
 
 
 def _run_bias_sweep(
@@ -511,19 +500,6 @@ FIELDNAMES = [
 ]
 
 
-def save_csv(rows: list[dict[str, object]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def plot_figure(npz_data: dict[str, np.ndarray], pdf_path: Path) -> None:
     L_lead = int(npz_data["L_lead"])
     J = float(npz_data["J"])
@@ -849,7 +825,7 @@ def main() -> None:
         for p in sorted(outdir.glob("shard_*.csv")):
             with p.open() as f:
                 merged_rows.extend(list(csv.DictReader(f)))
-        save_csv(merged_rows, csv_path)
+        write_rows(csv_path, merged_rows, FIELDNAMES)
         np.savez(npz_path, **merged_npz)
         plot_figure(merged_npz, pdf_path)
         print(f"Merged shards -> {csv_path}, {npz_path}, and {pdf_path}")
@@ -860,7 +836,7 @@ def main() -> None:
     else:
         # Enable x64 globally so ThreadPoolExecutor workers inherit float64/complex128!
         jax.config.update("jax_enable_x64", True)
-        V_grid = _parse_float_list(args.V_list, DEFAULT_V_GRID)
+        V_grid = parse_floats(args.V_list, DEFAULT_V_GRID)
         parts_set = None if not args.parts else {p.strip() for p in args.parts.split(",") if p.strip()}
         rows, npz_data = run_calculations(
             L_lead=args.L_lead,
@@ -876,11 +852,11 @@ def main() -> None:
         if args.shard_tag:
             s_csv = outdir / f"shard_{args.shard_tag}.csv"
             s_npz = outdir / f"shard_{args.shard_tag}.npz"
-            save_csv(rows, s_csv)
+            write_rows(s_csv, rows, FIELDNAMES)
             np.savez(s_npz, **npz_data)
             print(f"Saved shard {s_csv} and {s_npz}")
             return
-        save_csv(rows, csv_path)
+        write_rows(csv_path, rows, FIELDNAMES)
         np.savez(npz_path, **npz_data)
 
     plot_figure(npz_data, pdf_path)

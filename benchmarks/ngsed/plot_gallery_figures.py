@@ -16,44 +16,18 @@ Writes (under docs/assets/benchmarks/wang_2020_ngsed/):
 
 from __future__ import annotations
 
-import csv
 import math
-import tempfile
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
+from gaussianx.experiment import read_rows
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_ngsed"
-
-
-def _load_csv(path: Path, int_cols: set[str], str_cols: set[str]) -> list[dict]:
-    rows: list[dict] = []
-    with path.open("r", newline="") as fh:
-        for row in csv.DictReader(fh):
-            parsed: dict = {}
-            for k, v in row.items():
-                if k in str_cols:
-                    parsed[k] = v
-                elif k in int_cols:
-                    parsed[k] = int(v)
-                else:
-                    parsed[k] = float(v)
-            rows.append(parsed)
-    return rows
-
-
-def _save_webp(fig: plt.Figure, dst: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / f"{dst.stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
 
 
 def plot_1910_fig2(rows: list[dict]) -> None:
@@ -148,7 +122,7 @@ def plot_1910_fig2(rows: list[dict]) -> None:
         ax_d.set_ylim(-0.15, 4.35)
         ax_d.legend(loc="center right", fontsize=7.6)
 
-        _save_webp(fig, ASSETS_DIR / "repro_1910_fig2_convergence.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1910_fig2_convergence.webp", close=True)
 
 
 def plot_1910_fig3(rows: list[dict]) -> None:
@@ -238,7 +212,7 @@ def plot_1910_fig3(rows: list[dict]) -> None:
         ax_bot.set_title(r"(b) Pure Holstein ground-state energy ($u = 0$)")
         ax_bot.legend(loc="lower left", fontsize=7.4)
 
-        _save_webp(fig, ASSETS_DIR / "repro_1910_fig3_holstein.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1910_fig3_holstein.webp", close=True)
 
 
 def plot_1910_fig8_hero(rows: list[dict]) -> None:
@@ -340,7 +314,7 @@ def plot_1910_fig8_hero(rows: list[dict]) -> None:
         ax_c.patch.set_visible(False)
         ax_c.legend(loc="upper left", ncol=2, fontsize=7.3, frameon=True, facecolor="white", framealpha=0.94, edgecolor="none")
 
-        _save_webp(fig, ASSETS_DIR / "repro_fig2_hh_phase_diagram.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_fig2_hh_phase_diagram.webp", close=True)
 
 
 def plot_1910_fig6(rows: list[dict]) -> None:
@@ -437,7 +411,7 @@ def plot_1910_fig6(rows: list[dict]) -> None:
         ax_c.set_title(r"(c) Momentum-resolved effective interaction $U_{\mathrm{eff}}(\mathbf{q})$ vs. $u$ ($\lambda = 4, \omega = 5t$, 10-site)")
         ax_c.legend(loc="upper left", fontsize=7.6)
 
-        _save_webp(fig, ASSETS_DIR / "repro_1910_fig6_vq.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1910_fig6_vq.webp", close=True)
 
 
 def plot_2101_fig5(rows: list[dict]) -> None:
@@ -507,7 +481,7 @@ def plot_2101_fig5(rows: list[dict]) -> None:
             bbox={"facecolor": "white", "alpha": 0.9, "edgecolor": "none", "pad": 2.0},
         )
 
-        _save_webp(fig, ASSETS_DIR / "repro_2101_fig5_edbenchmark.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2101_fig5_edbenchmark.webp", close=True)
 
 
 def plot_2101_fig2(rows: list[dict]) -> None:
@@ -618,13 +592,14 @@ def plot_2101_fig2(rows: list[dict]) -> None:
         ax_d.set_title(r"(d) Fluctuating pairs: $\mathbf{k}=\mathbf{0}$ vs. $\delta\mathbf{k}$ ($A_0=0.5, \Omega=4t$)")
         ax_d.legend(loc="upper left", fontsize=7.6, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
-        _save_webp(fig, ASSETS_DIR / "repro_2101_fig2_dynamics.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2101_fig2_dynamics.webp", close=True)
 
 
 def main() -> None:
-    rows1 = _load_csv(BENCH_DIR / "fig1_holstein.csv", {"N", "iter"}, {"panel", "lattice"})
-    rows2 = _load_csv(BENCH_DIR / "fig2_hh_phase_diagram.csv", {"N"}, {"panel", "lattice"})
-    rows3 = _load_csv(BENCH_DIR / "fig3_td_ngsed_pump.csv", {"N", "n_up", "n_dn"}, {"panel", "lattice"})
+    TYPES = {"panel": str, "lattice": str, "N": int, "iter": int, "n_up": int, "n_dn": int}
+    rows1 = read_rows(BENCH_DIR / "fig1_holstein.csv", types=TYPES, default=float)
+    rows2 = read_rows(BENCH_DIR / "fig2_hh_phase_diagram.csv", types=TYPES, default=float)
+    rows3 = read_rows(BENCH_DIR / "fig3_td_ngsed_pump.csv", types=TYPES, default=float)
 
     plot_1910_fig2(rows1)
     plot_1910_fig3(rows1)

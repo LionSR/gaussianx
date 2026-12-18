@@ -32,7 +32,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from pathlib import Path
@@ -50,6 +49,7 @@ from gaussianx.experiment import (
     cache_or_run,
     records,
     run_cli,
+    write_rows,
 )
 from gaussianx.models.ngsed import solve_ngsmps_realspace_ground
 from gaussianx.transformations.displacement import WeylLangFirsov
@@ -457,17 +457,6 @@ def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    if not rows:
-        return
-    fieldnames = list(rows[0].keys())
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
-
-
 def export_csvs(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Aggregate cached Run records via `gaussianx.experiment.records` into clean CSV tables."""
     all_recs = list(records(root=root))
@@ -546,9 +535,9 @@ def export_csvs(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]],
     cross_rows.sort(key=lambda r: float(r["lam"]))
     conv_rows.sort(key=lambda r: (str(r["ansatz"]), float(r["lam"]), int(r["max_bond"])))
 
-    _write_csv(BENCH_DIR / "exact_check_2x4.csv", exact_rows)
-    _write_csv(BENCH_DIR / "cylinder_2x6_crossover.csv", cross_rows)
-    _write_csv(BENCH_DIR / "bond_convergence_2x6.csv", conv_rows)
+    write_rows(BENCH_DIR / "exact_check_2x4.csv", exact_rows)
+    write_rows(BENCH_DIR / "cylinder_2x6_crossover.csv", cross_rows)
+    write_rows(BENCH_DIR / "bond_convergence_2x6.csv", conv_rows)
     return exact_rows, cross_rows, conv_rows
 
 

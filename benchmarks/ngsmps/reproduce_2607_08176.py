@@ -30,7 +30,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from pathlib import Path
@@ -47,6 +46,7 @@ from gaussianx.experiment import (
     Resources,
     cache_or_run,
     run_cli,
+    write_rows,
 )
 from gaussianx.operator.bose_hubbard import BoseHubbard
 from gaussianx.operator.coupled import DensityPhonon
@@ -577,14 +577,11 @@ def _dispatch_task(task: ReproTask) -> dict[str, Any]:
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    """Write the scalar columns of `rows`, dropping nested traces."""
     if not rows:
         return
     scalar_keys = [k for k in rows[0].keys() if not isinstance(rows[0][k], (list, tuple, dict))]
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=scalar_keys)
-        w.writeheader()
-        for r in rows:
-            w.writerow({k: r.get(k, "") for k in scalar_keys})
+    write_rows(path, rows, scalar_keys, extras="ignore")
 
 
 def build_suite(suite: str) -> list[ReproTask]:

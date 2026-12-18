@@ -13,7 +13,6 @@ directly from the saved full-scale CSV datasets in ``benchmarks/qsk/``:
 from __future__ import annotations
 
 import math
-import tempfile
 from pathlib import Path
 
 import matplotlib
@@ -23,7 +22,6 @@ from matplotlib.figure import Figure
 
 matplotlib.use("Agg")
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.observable.entanglement import eq6_entropy_model
 
@@ -34,15 +32,6 @@ ASSET_DIR = REPO / "docs" / "assets" / "benchmarks" / "schindler_2022_qsk"
 TEAL = plotting.TEAL
 GOLD = plotting.GOLD
 PLUM = plotting.PLUM
-
-
-def _save_fig_to_webp(fig: Figure, dst_name: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / "fig.pdf"
-        plotting.savepdf(fig, pdf_path)
-        return render_figure_to_webp(
-            pdf_path, ASSET_DIR / dst_name, dpi=dpi, max_width=max_width
-        )
 
 
 @plotting.style()
@@ -129,7 +118,7 @@ def render_fig3_entropy() -> Path:
     )
     ax_bot.legend(loc="upper left", fontsize=7.0, ncol=2, columnspacing=0.9, handlelength=1.4)
 
-    return _save_fig_to_webp(fig, "repro_fig3_entropy_fit.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig3_entropy_fit.webp")
 
 
 @plotting.style()
@@ -186,7 +175,7 @@ def render_fig4_entropy_C() -> Path:
     )
     ax.legend(loc="upper right", fontsize=7.8, handlelength=1.55)
 
-    return _save_fig_to_webp(fig, "repro_fig4_entropy_C.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig4_entropy_C.webp")
 
 
 @plotting.style()
@@ -245,7 +234,7 @@ def render_fig5_finite_h() -> Path:
         handlelength=1.5,
     )
 
-    return _save_fig_to_webp(fig, "repro_fig5_finite_h.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig5_finite_h.webp")
 
 
 @plotting.style()
@@ -286,7 +275,7 @@ def render_figS1_magnetization() -> Path:
     )
     ax.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.8, columnspacing=1.0)
 
-    return _save_fig_to_webp(fig, "repro_figS1_magnetization.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_figS1_magnetization.webp")
 
 
 @plotting.style()
@@ -376,7 +365,7 @@ def render_thermal_chart_b() -> Path:
     )
     ax_d.legend(h_d, lbl_d, loc="upper right", fontsize=7.4, ncol=1)
 
-    return _save_fig_to_webp(fig, "repro_thermal_chart_b.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_thermal_chart_b.webp")
 
 
 def main() -> None:

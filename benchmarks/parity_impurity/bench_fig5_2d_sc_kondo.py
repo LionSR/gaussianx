@@ -28,7 +28,6 @@ Outputs (in `--outdir`, default `benchmarks/parity_impurity/`):
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -40,21 +39,10 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.experiment import parse_floats, read_rows, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_J_LIST = [0.4, 0.8, 1.2, 1.6, 1.8, 2.0, 2.2, 2.6, 3.2, 4.0, 5.0]
-
-
-def _parse_float_list(raw: list[str] | None, default: list[float]) -> list[float]:
-    if not raw:
-        return list(default)
-    vals: list[float] = []
-    for tok in raw:
-        for part in tok.split(","):
-            s = part.strip()
-            if s:
-                vals.append(float(s))
-    return sorted(set(vals))
 
 
 def _bulk_gap_2d(delta_2d: np.ndarray) -> float:
@@ -392,19 +380,6 @@ FIELDNAMES = [
 ]
 
 
-def save_csv(rows: list[dict[str, object]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def plot_figure(
     rows: list[dict[str, object]],
     maps_npz: dict[str, np.ndarray],
@@ -660,10 +635,10 @@ def main() -> None:
     pdf_path = outdir / "fig5_2d_sc_kondo.pdf"
 
     if args.plot_only:
-        rows = load_csv(csv_path)
+        rows = read_rows(csv_path)
         maps_npz = dict(np.load(npz_path))
     else:
-        J_list = _parse_float_list(args.J_list, DEFAULT_J_LIST)
+        J_list = parse_floats(args.J_list, DEFAULT_J_LIST)
         with jax.enable_x64():
             rows, maps_npz = run_calculations(
                 size=args.size,
@@ -675,7 +650,7 @@ def main() -> None:
                 max_steps=args.max_steps,
                 periodic=args.periodic,
             )
-        save_csv(rows, csv_path)
+        write_rows(csv_path, rows, FIELDNAMES)
         np.savez(npz_path, **maps_npz)
 
     plot_figure(rows, maps_npz, pdf_path)

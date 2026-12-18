@@ -14,7 +14,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -30,6 +29,7 @@ from gaussianx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -212,30 +212,6 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
     return rows
 
 
-def save_csv(rows: list[dict], path: Path) -> None:
-    fieldnames = list(rows[0].keys())
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict]:
-    rows = []
-    with path.open("r", newline="") as f:
-        for row in csv.DictReader(f):
-            parsed = {}
-            for k, v in row.items():
-                if k in ("panel", "lattice"):
-                    parsed[k] = v
-                elif k == "N":
-                    parsed[k] = int(v)
-                else:
-                    parsed[k] = float(v)
-            rows.append(parsed)
-    return rows
-
-
 def plot_figure(rows: list[dict], out_pdf: Path) -> None:
     import matplotlib.pyplot as plt
 
@@ -399,10 +375,10 @@ def main() -> None:
 
     with jax.enable_x64():
         if args.only_plot:
-            rows = load_csv(csv_path)
+            rows = read_rows(csv_path, types={"panel": str, "lattice": str, "N": int}, default=float)
         else:
             rows = compute_all(args.lattice, bc=args.bc)
-            save_csv(rows, csv_path)
+            write_rows(csv_path, rows)
         plot_figure(rows, pdf_path)
 
     for tag, om_c in [("bc_cut_w5", 5.0), ("bc_cut_w1", 1.0)]:

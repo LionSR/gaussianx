@@ -2,7 +2,7 @@
 
 Reads saved CSV/NPZ benchmark outputs in ``benchmarks/parity_impurity/`` and renders
 every split comparison figure cleanly using ``gaussianx.plotting`` and
-``docs.scripts.render_figure.render_figure_to_webp`` (dpi=220, max_width=1400).
+``gaussianx.plotting.render_webp`` (dpi=220, max_width=1400).
 
 Usage:
     PYTHONPATH=src:. .venv/bin/python benchmarks/parity_impurity/plot_gallery_figures.py
@@ -10,18 +10,16 @@ Usage:
 
 from __future__ import annotations
 
-import csv
 import math
-import tempfile
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.experiment import read_rows
 
 DATA_DIR = Path(__file__).resolve().parent
 REPO_ROOT = DATA_DIR.parents[1]
@@ -37,22 +35,8 @@ PLUM = "#6A3D9A"
 BROWN = "#9A6324"
 
 
-def _load_csv(name: str) -> list[dict[str, str]]:
-    with (DATA_DIR / name).open("r", newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def _col(rows: list[dict[str, str]], key: str) -> np.ndarray:
     return np.array([float(r[key]) for r in rows], dtype=np.float64)
-
-
-def _save_webp(fig: plt.Figure, dst: Path) -> Path:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp_pdf = Path(tmpdir) / "figure.pdf"
-        plotting.savepdf(fig, tmp_pdf)
-        plt.close(fig)
-        out = render_figure_to_webp(tmp_pdf, dst, dpi=220, max_width=1400, trim=True)
-    return out
 
 
 # ============================================================================
@@ -62,8 +46,8 @@ def _save_webp(fig: plt.Figure, dst: Path) -> Path:
 
 def render_wei_figures() -> list[Path]:
     outputs: list[Path] = []
-    rows3 = _load_csv("fig3_sc_kondo_ysr.csv")
-    rows5 = _load_csv("fig5_2d_sc_kondo.csv")
+    rows3 = read_rows(DATA_DIR / "fig3_sc_kondo_ysr.csv")
+    rows5 = read_rows(DATA_DIR / "fig5_2d_sc_kondo.csv")
     z5 = dict(np.load(DATA_DIR / "fig5_2d_sc_kondo_maps.npz"))
     z6 = dict(np.load(DATA_DIR / "fig6_two_lead_transport_data.npz"))
 
@@ -163,7 +147,7 @@ def render_wei_figures() -> list[Path]:
         ax2.set_ylim(-1.08, 0.98)
         ax2.legend(loc="upper right", fontsize=8)
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig1_ysr_1d_2d.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig1_ysr_1d_2d.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 2 — 1D SC pairing & global pi-phase shift (2501 Fig. 2a)
@@ -224,7 +208,7 @@ def render_wei_figures() -> list[Path]:
         ax_in.set_ylabel(r"$\chi_j$", fontsize=7.5, labelpad=1)
         ax_in.tick_params(labelsize=7)
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig2_1d_order_pishift.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig2_1d_order_pishift.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 3 — Two-lead dual pi/0 SC junction (2501 Fig. 5b)
@@ -291,7 +275,7 @@ def render_wei_figures() -> list[Path]:
         ax_bot.set_ylim(-0.33, 0.05)
         ax_bot.legend(loc="lower right", fontsize=8.0)
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig3_twolead_dual_junction.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig3_twolead_dual_junction.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 4 — 2D screening sum rule, cloud size & Delta_0 (2501 Fig. 2c)
@@ -363,7 +347,7 @@ def render_wei_figures() -> list[Path]:
         ax_in.set_ylim(-0.10, 0.42)
         ax_in.set_yticks([0.0, 0.2, 0.4])
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig4_2d_screening_cloud.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig4_2d_screening_cloud.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 5 — 2D local pairing & spin cloud maps (2501 Fig. 2b)
@@ -446,7 +430,7 @@ def render_wei_figures() -> list[Path]:
             ax.set_xticks(ticks)
             ax.set_yticks(ticks)
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig5_2d_maps.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig5_2d_maps.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 6 — Two-lead normal-metal Kondo quench & fronts (1802 Fig. 7)
@@ -536,7 +520,7 @@ def render_wei_figures() -> list[Path]:
         cb_dn = fig.colorbar(im_dn, ax=ax_c, fraction=0.055, pad=0.04)
         cb_dn.ax.tick_params(labelsize=7.5)
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig6_normal_quench_fronts.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig6_normal_quench_fronts.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 7 — SC AC/DC Josephson regimes + FFT (2501 Fig. 6)
@@ -609,7 +593,7 @@ def render_wei_figures() -> list[Path]:
         ax_bot.set_title(r"(b) AC Josephson Fourier spectrum ($t \in [2, 84]$)")
         ax_bot.legend(loc="upper right", fontsize=8.0)
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig7_sc_josephson.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig7_sc_josephson.webp", close=True))
 
     # ------------------------------------------------------------------
     # Wei Fig. 8 — Singlet-phase DC conductance & I(t) (2501 Fig. 9)
@@ -718,7 +702,7 @@ def render_wei_figures() -> list[Path]:
                 labelspacing=0.25,
             )
 
-        outputs.append(_save_webp(fig, WEI_DIR / "repro_fig8_singlet_dc_conductance.webp"))
+        outputs.append(plotting.savefig(fig, webp=WEI_DIR / "repro_fig8_singlet_dc_conductance.webp", close=True))
 
     return outputs
 
@@ -730,10 +714,10 @@ def render_wei_figures() -> list[Path]:
 
 def render_ashida_figures() -> list[Path]:
     outputs: list[Path] = []
-    rows1 = _load_csv("fig1_kondo_qpt.csv")
-    rows2 = _load_csv("fig2_kondo_quench.csv")
+    rows1 = read_rows(DATA_DIR / "fig1_kondo_qpt.csv")
+    rows2 = read_rows(DATA_DIR / "fig2_kondo_quench.csv")
     map2 = dict(np.load(DATA_DIR / "fig2_crossover_map.npz"))
-    rows4 = _load_csv("fig4_anderson_parity.csv")
+    rows4 = read_rows(DATA_DIR / "fig4_anderson_parity.csv")
 
     qpt = [r for r in rows1 if r["panel"] == "qpt"]
     cloud = [r for r in rows1 if r["panel"] == "cloud"]
@@ -768,7 +752,7 @@ def render_ashida_figures() -> list[Path]:
         ax_m.text(0.45, 0.14, "AFM", fontsize=9, color=plotting.GRAY)
         ax_m.legend(loc="upper right", fontsize=8.5)
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig1_kondo_qpt.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig1_kondo_qpt.webp", close=True))
 
     # ------------------------------------------------------------------
     # Ashida Fig. 2 — Kondo screening length & cloud collapse (1801 Fig. 2)
@@ -876,7 +860,7 @@ def render_ashida_figures() -> list[Path]:
         ax_c.set_ylim(2e-3, 12.0)
         ax_c.legend(loc="lower left", fontsize=7.8, ncol=2, handletextpad=0.3, columnspacing=0.8)
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig2_kondo_cloud.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig2_kondo_cloud.webp", close=True))
 
     # ------------------------------------------------------------------
     # Ashida Fig. 3 — Zero-T magnetization vs Bethe Ansatz (1802 Fig. 5)
@@ -913,7 +897,7 @@ def render_ashida_figures() -> list[Path]:
         ax.set_ylim(0.0, 0.45)
         ax.legend(loc="upper left", fontsize=8.5)
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig3_bethe_magnetization.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig3_bethe_magnetization.webp", close=True))
 
     # ------------------------------------------------------------------
     # Ashida Fig. 4 — Real-time Kondo quench SU(2) & aniso (1802 Fig. 4)
@@ -961,7 +945,7 @@ def render_ashida_figures() -> list[Path]:
         ax_in.tick_params(labelsize=7)
         ax_in.set_title("FM zoom", fontsize=7.5, loc="left", pad=2)
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig4_kondo_quench.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig4_kondo_quench.webp", close=True))
 
     # ------------------------------------------------------------------
     # Ashida Fig. 5 — Easy-plane quench & dynamical FM->AFM map (1801 Fig. 1)
@@ -1007,7 +991,7 @@ def render_ashida_figures() -> list[Path]:
         ax_bot.set_ylabel(r"time $t\;[1/t_{\mathrm{h}}]$")
         ax_bot.set_title(r"(b) Regime III spatiotemporal spin correlation $\chi_l^z(t)$")
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig5_easyplane_crossover.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig5_easyplane_crossover.webp", close=True))
 
     # ------------------------------------------------------------------
     # Ashida Fig. 6 — Pure Anderson spin correlations (1904 Fig. 3)
@@ -1060,7 +1044,7 @@ def render_ashida_figures() -> list[Path]:
             if r_i == 0 and c_i == 0:
                 ax.legend(loc="lower right", fontsize=8.0, ncol=3, handletextpad=0.25, columnspacing=0.7)
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig6_anderson_corr.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig6_anderson_corr.webp", close=True))
 
     # ------------------------------------------------------------------
     # Ashida Fig. 7 — Pure Anderson spectral function (1904 Fig. 4)
@@ -1087,7 +1071,7 @@ def render_ashida_figures() -> list[Path]:
             ax.set_xlim(-3.2, 3.2)
             ax.set_ylim(0.0, None)
 
-        outputs.append(_save_webp(fig, ASHIDA_DIR / "repro_fig7_anderson_spectral.webp"))
+        outputs.append(plotting.savefig(fig, webp=ASHIDA_DIR / "repro_fig7_anderson_spectral.webp", close=True))
 
     return outputs
 
@@ -1099,7 +1083,7 @@ def render_ashida_figures() -> list[Path]:
 
 def render_shi_figures() -> list[Path]:
     outputs: list[Path] = []
-    rows = _load_csv("fig7_anderson_holstein.csv")
+    rows = read_rows(DATA_DIR / "fig7_anderson_holstein.csv")
     col_map = {0.0: plotting.GRAY, 0.3: TEAL, 0.6: plotting.BLUE, 0.9: plotting.RUST, 1.2: plotting.INK}
 
     # ------------------------------------------------------------------
@@ -1168,7 +1152,7 @@ def render_shi_figures() -> list[Path]:
         ax_ed.set_yticks([1e-6, 1e-4, 1e-2])
         ax_ed.legend(loc="lower right", fontsize=8.0)
 
-        outputs.append(_save_webp(fig, SHI_DIR / "repro_fig1_eq_polaron.webp"))
+        outputs.append(plotting.savefig(fig, webp=SHI_DIR / "repro_fig1_eq_polaron.webp", close=True))
 
     # ------------------------------------------------------------------
     # Shi Fig. 2 — THz-driven occupation, phonon & current (1904 Fig. 10)
@@ -1243,7 +1227,7 @@ def render_shi_figures() -> list[Path]:
         ax_nb.set_title(r"(d) Post-pulse phonon pumping $\Delta\langle n_b(t)\rangle$")
         ax_nb.set_xlim(float(t_ref[0]), float(t_ref[-1]))
 
-        outputs.append(_save_webp(fig, SHI_DIR / "repro_fig2_thz_pulse_dynamics.webp"))
+        outputs.append(plotting.savefig(fig, webp=SHI_DIR / "repro_fig2_thz_pulse_dynamics.webp", close=True))
 
     # ------------------------------------------------------------------
     # Shi Fig. 3 — Net charge Q(t) & moving-frame polaron (1904 Fig. 11)
@@ -1289,7 +1273,7 @@ def render_shi_figures() -> list[Path]:
         ax_l.set_xlim(float(t_ref[0]), float(t_ref[-1]))
         ax_l.legend(loc="upper right", fontsize=8.0, ncol=2, columnspacing=0.8)
 
-        outputs.append(_save_webp(fig, SHI_DIR / "repro_fig3_net_charge_moving_frame.webp"))
+        outputs.append(plotting.savefig(fig, webp=SHI_DIR / "repro_fig3_net_charge_moving_frame.webp", close=True))
 
     return outputs
 

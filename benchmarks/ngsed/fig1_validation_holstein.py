@@ -8,7 +8,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -23,6 +22,7 @@ from gaussianx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -270,46 +270,25 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
     return {"rows": rows}
 
 
-def save_csv(rows: list[dict], path: Path) -> None:
-    fieldnames = [
-        "panel",
-        "lattice",
-        "N",
-        "u",
-        "omega",
-        "lambda",
-        "iter",
-        "E_per_site",
-        "E_ed_per_site",
-        "dE_iter",
-        "N_pi",
-        "N_pi_ed",
-        "S_pi",
-        "P_s",
-        "P_s_ed",
-        "P_d",
-        "P_d_ed",
-    ]
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict]:
-    rows = []
-    with path.open("r", newline="") as f:
-        for row in csv.DictReader(f):
-            parsed = {}
-            for k, v in row.items():
-                if k in ("panel", "lattice"):
-                    parsed[k] = v
-                elif k in ("N", "iter"):
-                    parsed[k] = int(v)
-                else:
-                    parsed[k] = float(v)
-            rows.append(parsed)
-    return rows
+FIELDNAMES = [
+    "panel",
+    "lattice",
+    "N",
+    "u",
+    "omega",
+    "lambda",
+    "iter",
+    "E_per_site",
+    "E_ed_per_site",
+    "dE_iter",
+    "N_pi",
+    "N_pi_ed",
+    "S_pi",
+    "P_s",
+    "P_s_ed",
+    "P_d",
+    "P_d_ed",
+]
 
 
 def plot_figure(rows: list[dict], out_pdf: Path) -> None:
@@ -491,11 +470,11 @@ def main() -> None:
 
     with jax.enable_x64():
         if args.only_plot:
-            rows = load_csv(csv_path)
+            rows = read_rows(csv_path, types={"panel": str, "lattice": str, "N": int, "iter": int}, default=float)
         else:
             data = compute_all(args.lattice, include_10site=not args.no_10site)
             rows = data["rows"]
-            save_csv(rows, csv_path)
+            write_rows(csv_path, rows, FIELDNAMES)
         plot_figure(rows, pdf_path)
 
     # Print quantitative summary for verification

@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import math
 from pathlib import Path
-import sys
 import time
 
 import jax
@@ -1314,12 +1313,9 @@ def main() -> None:
             plot_fig8(sweep_data, out_pdfs[8])
 
     if args.render_webp:
-        sys.path.insert(0, str(REPO_ROOT / "docs" / "scripts"))
-        from render_figure import render_figure_to_webp
-
         for fnum in sorted(figs):
             dst = ASSETS_DIR / f"repro_2101_fig{fnum}.webp"
-            render_figure_to_webp(out_pdfs[fnum], dst, dpi=200, max_width=1650)
+            plotting.render_webp(out_pdfs[fnum], dst, dpi=200, max_width=1650)
             print(f"[2101] Rendered {dst.name} ({dst.stat().st_size // 1024} KB)", flush=True)
 
 
