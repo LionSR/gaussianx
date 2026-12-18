@@ -122,11 +122,14 @@ nav:
           - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
       - Linear Combinations of Gaussian States:
           - Overview (Cross-Paper Diagnostics): benchmarks/lcgs/gaussian_superpositions.md
+          - Bravyi–Gosset Impurity Rank (1609.00735): benchmarks/lcgs/bravyi_gosset_2017_impurity.md
           - Cruz–Cirac–Wild Beyond-MF (2611.19313): benchmarks/lcgs/cruz_2026_beyond_mf.md
           - Rodríguez-Guzmán Hubbard FED (1408.2567): benchmarks/lcgs/rodriguez_guzman_2014_fed.md
           - Boutin–Bauer Impurity LCGS (2105.01088): benchmarks/lcgs/boutin_bauer_2021_impurity.md
           - Bourassa Bosonic Qubits (2103.05530): benchmarks/lcgs/bourassa_2021_bosonic.md
           - Tosca–Ciuti Bosonic VMG (2507.14076): benchmarks/lcgs/tosca_2025_vmg.md
+      - Open Systems & Non-Gaussian Cumulants:
+          - Dolgirev–Demler Dephasing Wire (2004.07797): benchmarks/open_systems/dolgirev_2020_dephasing.md
       - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
           - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
       - Full Comparison Table: benchmarks/table.md

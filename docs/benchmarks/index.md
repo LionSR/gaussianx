@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 32-Paper Coverage Rollup
+## Master 34-Paper Coverage Rollup
 
-**Grand total across all 32 papers:** **301** published items · **240 / 240** numerical figures + **9 / 9** numerical tables (**249 / 249 = 100%** reproduced 1-to-1) · **52** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 34 papers:** **312** published items · **246 / 246** numerical figures + **10 / 10** numerical tables (**256 / 256 = 100%** reproduced 1-to-1) · **56** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -95,15 +95,17 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1905.09615](https://arxiv.org/abs/1905.09615) | Ashida et al. (2019 PRA) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](polarons/ashida_2019_boson_kondo.md) |
 | [2008.02416](https://arxiv.org/abs/2008.02416) | Dolgirev et al. (2021) | 10 | 10 | 0 | 0 | **10 / 10 figs** | [View](polarons/dolgirev_qu_fermi_polaron.md) |
 | [2209.10998](https://arxiv.org/abs/2209.10998) | Qu et al. (2022) | 7 | 6 | 0 | 1 | **6 / 6 figs** | [View](polarons/dolgirev_qu_fermi_polaron.md) |
+| [1609.00735](https://arxiv.org/abs/1609.00735) | Bravyi & Gosset (2017) | 3 | 2 | 1 | 0 | **2 / 2 figs · 1 / 1 tab** | [View](lcgs/bravyi_gosset_2017_impurity.md) |
 | [1408.2567](https://arxiv.org/abs/1408.2567) | Rodríguez-Guzmán et al. (2014) | 11 | 8 | 2 | 1 | **8 / 8 figs · 2 / 2 tabs** | [View](lcgs/rodriguez_guzman_2014_fed.md) |
 | [2105.01088](https://arxiv.org/abs/2105.01088) | Boutin & Bauer (2021) | 7 | 7 | 0 | 0 | **7 / 7 figs** | [View](lcgs/boutin_bauer_2021_impurity.md) |
 | [2103.05530](https://arxiv.org/abs/2103.05530) | Bourassa et al. (2021) | 21 | 12 | 1 | 8 | **12 / 12 figs · 1 / 1 tab** | [View](lcgs/bourassa_2021_bosonic.md) |
 | [2611.19313](https://arxiv.org/abs/2611.19313) | Cruz, Cirac & Wild (2026) | 17 | 14 | 0 | 3 | **14 / 14 figs** | [View](lcgs/cruz_2026_beyond_mf.md) |
 | [2507.14076](https://arxiv.org/abs/2507.14076) | Tosca, Carnazza, Giacomelli & Ciuti (2025) | 8 | 6 | 0 | 2 | **6 / 6 figs** | [View](lcgs/tosca_2025_vmg.md) |
+| [2004.07797](https://arxiv.org/abs/2004.07797) | Dolgirev et al. (2020) | 8 | 4 | 0 | 4 | **4 / 4 figs** | [View](open_systems/dolgirev_2020_dephasing.md) |
 | [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| **Total** | **32 papers** | **301** | **240** | **9** | **52** | **249 / 249 (100%)** | — |
+| **Total** | **34 papers** | **312** | **246** | **10** | **56** | **256 / 256 (100%)** | — |
 
 ---
 
@@ -159,11 +161,18 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | Paper | System and variational method | Page |
 |---|---|---|
 | Overview (Cross-Paper Diagnostics) | Summary of fermionic `GaussianSum` / `GaussianMixture`, Boutin–Bauer SIAM/2CK, and bosonic multi-Gaussian AD-TDVP | [View overview](lcgs/gaussian_superpositions.md) |
+| Bravyi & Gosset ([1609.00735](https://arxiv.org/abs/1609.00735)) | Zolotarev rational $\sqrt{x}$ approximation, bath natural-orbital compression, and critical Majorana-chain `GaussianSum[HFBKet]` rank scaling ($n = 8\text{–}40$, Table Eq. 72) | [View comparisons](lcgs/bravyi_gosset_2017_impurity.md) |
 | Cruz, Cirac & Wild ([2611.19313](https://arxiv.org/abs/2611.19313)) | 2D $t\text{--}V$ variance-minimization flow, real-time TDVP Krylov subspaces, thermal MF, `iGasampling` & `rGasampling` | [View comparisons](lcgs/cruz_2026_beyond_mf.md) |
 | Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria ([1408.2567](https://arxiv.org/abs/1408.2567)) | 2D Hubbard $\mathrm{SU}(2) \times T_{\mathbf{r}} \times D_4$ symmetry-projected UHF/GHF-FED (Tables I–II, Figs. 2–9) | [View comparisons](lcgs/rodriguez_guzman_2014_fed.md) |
 | Boutin & Bauer ([2105.01088](https://arxiv.org/abs/2105.01088)) | SIAM & symmetric 2CK impurity LCGS variance extrapolation, Kondo cloud collapse, and Rényi-2 entropy | [View comparisons](lcgs/boutin_bauer_2021_impurity.md) |
 | Bourassa et al. ([2103.05530](https://arxiv.org/abs/2103.05530)) | Bosonic GKP, cat & Fock qubits in phase space, CPTP channels, Algorithm 1 homodyne sampling, $T$-gate teleportation | [View comparisons](lcgs/bourassa_2021_bosonic.md) |
 | Tosca, Carnazza, Giacomelli & Ciuti ([2507.14076](https://arxiv.org/abs/2507.14076)) | Wigner phase-space Variational Multi-Gaussian (VMG) Lindblad AD-TDVP for Kerr cats, nonlocal rings & 2D Bose–Hubbard | [View comparisons](lcgs/tosca_2025_vmg.md) |
+
+## Open systems and non-Gaussian cumulant hierarchies
+
+| Paper | System and variational method | Page |
+|---|---|---|
+| Dolgirev, Marino, Sels & Demler ([2004.07797](https://arxiv.org/abs/2004.07797)) | 1D fermionic wire under local dephasing: closed 2-point & connected 4-point cumulant hierarchy, Zeno crossover, SSE unraveling, analytical Keldysh/retarded NESS, exact Fock $S(\rho\|\rho_G)$, and diffusive wire scaling | [View comparisons](open_systems/dolgirev_2020_dephasing.md) |
 
 ## Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
 

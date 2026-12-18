@@ -7,6 +7,7 @@ from . import (
     fock_estimators,
     linear_response,
     low_rank,
+    non_gaussianity,
     pairing,
     response,
     spectra,
@@ -30,6 +31,15 @@ from .fock_estimators import (
     qualify_node_support,
 )
 from .low_rank import MomentumSector
+from .non_gaussianity import (
+    BathNaturalOrbitals,
+    FockNonGaussianityDiagnostics,
+    FourPointCumulantResult,
+    bath_natural_orbitals,
+    fock_non_gaussianity_diagnostics,
+    majorana_bath_excitation_spectrum,
+    wick_four_point_cumulant,
+)
 from .pairing import (
     PairingWitnessResult,
     gaussian_pairing,
@@ -46,10 +56,13 @@ from .response import (
 )
 
 __all__ = [
+    "BathNaturalOrbitals",
     "CollapsedKernelForceResult",
     "ConnectedKetForceResult",
     "CovarianceForceResult",
+    "FockNonGaussianityDiagnostics",
     "FockSamples",
+    "FourPointCumulantResult",
     "ImportanceForceResult",
     "LiftGramResult",
     "MomentumLinearization",
@@ -57,6 +70,7 @@ __all__ = [
     "NodeQualificationReport",
     "PairingWitnessResult",
     "UNSUPPORTED_DERIVATIVE_REGIMES",
+    "bath_natural_orbitals",
     "branch_derivative",
     "coexistence",
     "entanglement",
@@ -68,12 +82,15 @@ __all__ = [
     "fock_estimators",
     "fock_importance_force",
     "fock_lift_gram",
+    "fock_non_gaussianity_diagnostics",
     "gaussian_pairing",
     "gaussian_pairing_per_particle",
     "implicit_jvp",
     "linear_response",
     "linearize",
     "low_rank",
+    "majorana_bath_excitation_spectrum",
+    "non_gaussianity",
     "pair_wavefunction_momentum",
     "pairing",
     "pairing_witness",
@@ -82,4 +99,5 @@ __all__ = [
     "spectra",
     "spin_spin_correlations",
     "tangent",
+    "wick_four_point_cumulant",
 ]
