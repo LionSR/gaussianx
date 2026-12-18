@@ -1,0 +1,4 @@
+stage,quantity,value,settings
+fig1,levels below 4.8,5.187e-13,cutoffs x1.3
+fig1,min of Gaussian bound minus exact,5.900e-08,k = 0
+fig1,wall time in seconds,4.403e+02,compute
