@@ -1,4 +1,5 @@
 site_name: gaussianx
+site_url: https://sirui-lu.com/gaussianx/
 site_description: Deterministic Gaussian and non-Gaussian variational physics in JAX
 repo_url: https://github.com/LionSR/gaussianx
 repo_name: LionSR/gaussianx
@@ -13,6 +14,7 @@ hooks:
 
 theme:
   name: material
+  custom_dir: docs/scripts/overrides
   font: false
   logo: assets/overview/mark.svg
   favicon: assets/overview/mark.svg

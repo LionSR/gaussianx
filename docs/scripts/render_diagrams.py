@@ -18,7 +18,12 @@ from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from illustrations import Illustration, methods, oscillator_density, problems, systems
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import (
+    ChoiceLoader,
+    Environment,
+    FileSystemLoader,
+    StrictUndefined,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs/assets"
@@ -238,6 +243,13 @@ def collection(assets: dict[str, str]) -> bytes:
         for name, content in assets.items():
             archive.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
     return data.getvalue()
+
+
+def on_env(env: Environment, **kwargs):
+    """Make the guide's physics icons available to the Material templates."""
+    icons = FileSystemLoader(Path(__file__).with_name("icons"))
+    env.loader = ChoiceLoader([env.loader, icons])
+    return env
 
 
 def on_files(files, config, **kwargs):
