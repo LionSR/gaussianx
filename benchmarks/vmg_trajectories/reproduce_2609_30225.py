@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
-import csv
 import dataclasses
 import functools
 import json
@@ -27,7 +26,6 @@ import math
 import multiprocessing
 import os
 from pathlib import Path
-import subprocess
 import time
 
 import jax
@@ -37,29 +35,15 @@ import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 
+from gaussianx.experiment import write_rows
 from gaussianx.models import vmg_trajectories as vt
-from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL, savepdf, style
+from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL, savefig, style
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2609"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "li_2026_vmg_trajectories"
 ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 240, quality: int = 92) -> None:
-    """Render a vector PDF to crisp PNG and encode to WebP."""
-    png_prefix = DATA_DIR / f"_tmp_{pdf_path.stem}"
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(png_prefix)],
-        check=True,
-    )
-    png_file = Path(f"{png_prefix}.png")
-    subprocess.run(
-        ["cwebp", "-quiet", "-q", str(quality), str(png_file), "-o", str(webp_path)],
-        check=True,
-    )
-    png_file.unlink(missing_ok=True)
 
 
 def _mean_se(per_traj: Array | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -686,10 +670,7 @@ def plot_fig2(d_ab: dict, d_cd: dict, d_ef: dict) -> None:
         ax_f.set_ylim(0.0, 0.132)
         ax_f.text(0.90, 0.90, "(f)", transform=ax_f.transAxes, fontsize=9.5)
 
-        pdf_path = HERE / "fig_2609_2_dimer.pdf"
-        savepdf(fig, pdf_path)
-        plt.close(fig)
-        _pdf_to_webp(pdf_path, ASSETS_DIR / "repro_2609_fig2_dimer.webp")
+        savefig(fig, HERE / "fig_2609_2_dimer.pdf", webp=ASSETS_DIR / "repro_2609_fig2_dimer.webp", close=True)
 
 
 def plot_fig3(d_ab: dict, d_cd: dict, d_mf: dict) -> None:
@@ -780,10 +761,7 @@ def plot_fig3(d_ab: dict, d_cd: dict, d_mf: dict) -> None:
         ax_c.set_yticks([0.0, 0.1, 0.2])
         ax_d.tick_params(labelleft=False)
 
-        pdf_path = HERE / "fig_2609_3_lattices.pdf"
-        savepdf(fig, pdf_path)
-        plt.close(fig)
-        _pdf_to_webp(pdf_path, ASSETS_DIR / "repro_2609_fig3_lattices.webp")
+        savefig(fig, HERE / "fig_2609_3_lattices.pdf", webp=ASSETS_DIR / "repro_2609_fig3_lattices.webp", close=True)
 
 
 def plot_figA1(d_a1: dict) -> None:
@@ -811,10 +789,7 @@ def plot_figA1(d_a1: dict) -> None:
         ax.text(0.76, 0.78, r"$K = 2$", transform=ax.transAxes, fontsize=9.5)
         ax.legend(loc="center right", bbox_to_anchor=(0.96, 0.44), fontsize=9.0)
 
-        pdf_path = HERE / "fig_2609_A1_convNc.pdf"
-        savepdf(fig, pdf_path)
-        plt.close(fig)
-        _pdf_to_webp(pdf_path, ASSETS_DIR / "repro_2609_figA1_convNc.webp")
+        savefig(fig, HERE / "fig_2609_A1_convNc.pdf", webp=ASSETS_DIR / "repro_2609_figA1_convNc.webp", close=True)
 
 
 def write_summary_csv(d_ab: dict, d_cd: dict, d_ef: dict, d3_ab: dict, d3_cd: dict, d_a1: dict, d_dt: dict) -> None:
@@ -840,10 +815,11 @@ def write_summary_csv(d_ab: dict, d_cd: dict, d_ef: dict, d3_ab: dict, d3_cd: di
     walls = {"fig2ab": d_ab, "fig2cd": d_cd, "fig2ef": d_ef, "fig3ab": d3_ab, **units}
     timings = {f"wall_{name}_s": float(d["wall_s"]) for name, d in walls.items()}
     timings["wall_total_s"] = sum(timings.values())
-    with (DATA_DIR / "summary.csv").open("w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        w.writerow(["metric", "value", "standard_error"])
-        w.writerows([k, f"{v:.6g}", "" if e is None else f"{e:.3g}"] for k, v, e in rows)
+    write_rows(
+        DATA_DIR / "summary.csv",
+        ([k, f"{v:.6g}", "" if e is None else f"{e:.3g}"] for k, v, e in rows),
+        ["metric", "value", "standard_error"],
+    )
     (DATA_DIR / "timings.json").write_text(json.dumps(timings, indent=2) + "\n", encoding="utf-8")
 
 

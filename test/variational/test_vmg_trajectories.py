@@ -8,6 +8,7 @@ import math
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx.gaussian.overlap import continuous_logdet
 from gaussianx.models import vmg_trajectories as vt
@@ -40,6 +41,7 @@ def _eval_mg_wavefunction_grid(state: vt.MultiGaussianWavefunction, xs: np.ndarr
     return out
 
 
+@pytest.mark.slow
 def test_linear_cavity_coherent_and_squeezed_trajectories():
     """Single-Gaussian sVMG matches exact linear-cavity analytics (< 1e-9) and exact squeezed Fock SSE."""
     with jax.enable_x64():
@@ -134,6 +136,7 @@ def test_linear_cavity_coherent_and_squeezed_trajectories():
         assert sq_err < 2e-4, f"Squeezed linear cavity SSE error too large: {sq_err:.3e}"
 
 
+@pytest.mark.slow
 def test_jump_operator_annihilation_and_cat_statistics():
     """Exact photon annihilation preserves norm and reproduces cat-state photon statistics to < 1e-12."""
     with jax.enable_x64():
@@ -185,6 +188,7 @@ def test_jump_operator_annihilation_and_cat_statistics():
         assert all(bool(jnp.all(jnp.isfinite(x))) for x in jax.tree.leaves(sq_jump))
 
 
+@pytest.mark.slow
 def test_analytical_metric_and_bipartite_renyi2_exactness():
     """Wick metric matches holomorphic AD to < 1e-14; bipartite S2 matches Fock ED to < 1e-12."""
     with jax.enable_x64():
@@ -287,6 +291,7 @@ def test_analytical_metric_and_bipartite_renyi2_exactness():
         np.testing.assert_allclose(s2_shifted, s2_ana, rtol=1e-12, atol=1e-12)
 
 
+@pytest.mark.slow
 def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
     """Dimer sVMG tracks exact single trajectory and trajectory average agrees with exact Lindblad."""
     with jax.enable_x64():
@@ -368,6 +373,7 @@ def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
         )
 
 
+@pytest.mark.slow
 def test_pytree_vmap_and_lowrank_lattice_execution():
     """MultiGaussianWavefunction is a valid JAX PyTree and low-rank lattice sVMG runs under jit(vmap)."""
     with jax.enable_x64():
