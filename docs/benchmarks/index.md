@@ -13,8 +13,10 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-bose-hubbard: **Bose–Hubbard** Collective excitations](bosonic_geometry/guaita_2019_bose_hubbard.md)
 - [:physics-hubbard: **Fermi–Hubbard** <span class="scope">Smaller lattice</span>](fermi_hubbard/kraus_hubbard.md)
 - [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
+- [:physics-hubbard: **1D & 2D Hubbard FGS** Pairing and duality](fermi_hubbard/shi_2023_hubbard_fgs.md)
 - [:physics-bose-polaron: **Bose polarons** Impurity in a gas](polarons/christianen_bose_polaron.md)
 - [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
+- [:physics-quench: **Heavy Fermi FDA** Exact Ramsey & RF](polarons/schmidt_2018_fermi_fda.md)
 - [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
 - [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
 - [:physics-screening: **Screening clouds** <span class="scope">Smaller systems</span>](lcgs/boutin_bauer_2021_impurity.md)
@@ -53,7 +55,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 40 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 43 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -72,6 +74,7 @@ The 40 papers include two theory papers. Figure numbers link to the calculations
 | Paper | Comparison | Scope |
 |---|---|---|
 | [Guaita et al. (2019)](https://arxiv.org/abs/1907.04837) | [Figs. 1–9, 11](bosonic_geometry/guaita_2019_bose_hubbard.md) | Bose–Hubbard excitations in 1D–3D. DMRG points from the paper |
+| [Wang, Guo, Yi & Shi (2020)](https://arxiv.org/abs/2002.11298) | [Figs. 1–6](bosonic_geometry/wang_2020_dipolar_bec.md) | 3D cylindrical dipolar BEC quantum droplets (GST vs eGPE & $^{164,162}\mathrm{Dy}$ data; 2 errata flagged) |
 | [Hackl et al. (2020)](https://arxiv.org/abs/2004.01015) | [Fig. 4](bosonic_geometry/hackl_2020_geometry.md) | Tangent projections on a non-Kähler manifold |
 | [Windt et al. (2021)](https://arxiv.org/abs/2009.11884) | [Tables V–VI](bosonic_geometry/windt_2021_gaussian_opt.md) | Gaussian purification with 100 table entries |
 | [Hackl & Bianchi (2021)](https://arxiv.org/abs/2010.15518) | [Theory](bosonic_geometry/foundations_u3.md) | Analytical Gaussian identities checked in Fock space |
@@ -111,6 +114,7 @@ The 40 papers include two theory papers. Figure numbers link to the calculations
 | [Ashida et al. (2019 PRA)](https://arxiv.org/abs/1905.09615) | [Figs. 1–5, App. Fig. 1](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Figs. 1 and 3 |
 | [Dolgirev et al. (2021)](https://arxiv.org/abs/2008.02416) | [Figs. 1–10](polarons/dolgirev_qu_fermi_polaron.md) | <span class="scope">Smaller system</span> 151 vs 251 fermions in the 1D Ramsey calculation |
 | [Qu et al. (2022)](https://arxiv.org/abs/2209.10998) | [Figs. 1–3, 5–7](polarons/dolgirev_qu_fermi_polaron.md) | 2D polaron and molecule energies on radial and Cartesian grids |
+| [Schmidt et al. (2018)](https://arxiv.org/abs/1702.08587) | [Figs. 3–5, 7–20](polarons/schmidt_2018_fermi_fda.md) | Exact FDA, bosonization, and Toeplitz asymptotics (`17 / 17` numerical figs; 5 errata tracked in [#147](https://github.com/LionSR/gaussianx/issues/147)) |
 
 ### Linear combinations and mixtures of Gaussian states
 
@@ -132,6 +136,7 @@ The 40 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus, Lewenstein & Cirac (2013)](https://arxiv.org/abs/1305.4577) | [Fig. 2, Table I](fermi_hubbard/kraus_hubbard.md) | Beyond-Gaussian states on a 10 × 10 lattice |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
+| [Shi, He, Liu & Zhang (2023)](https://arxiv.org/abs/2308.06700) | [Figs. 1–6](fermi_hubbard/shi_2023_hubbard_fgs.md) | 1D ($L = 20\text{–}60$) and 2D ($L = 4\text{–}10$) FGS vs. exact 1D BA, `quimb` DMRG2, and 2D QMC/experiment anchors |
 
 ### Gaussian tensor networks (GfPEPS and chiral topological states)
 
