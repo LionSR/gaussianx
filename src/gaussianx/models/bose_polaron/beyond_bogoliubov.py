@@ -1132,46 +1132,6 @@ class BeyondBogoliubovBosePolaron:
         return out
 
 
-def solve_beyond_bogoliubov_coherent(
-    M_over_m: float, inv_a_IB: float, n0: float, a_B: float, *, L_g: float = 1.0, L_U: float = 2.3, n_grid: int = 24, l_max: int = 3, mode: str = "CS1", m: float = 1.0
-) -> dict[str, float | bool | int | np.ndarray]:
-    r"""Convenience wrapper for continuum coherent-state (GPE) solver with $V_{BB}$ (`2306.09075`)."""
-    return BeyondBogoliubovBosePolaron.create(
-        M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
-    ).solve_coherent(mode=mode)
-
-
-def solve_beyond_bogoliubov_gaussian(
-    M_over_m: float,
-    inv_a_IB: float,
-    n0: float,
-    a_B: float,
-    *,
-    L_g: float = 1.0,
-    L_U: float = 2.3,
-    n_grid: int = 24,
-    l_max: int = 3,
-    branch: str = "polaron",
-    gs_mode: str = "GS",
-    fix_phi_zero: bool = False,
-    init: tuple[np.ndarray, np.ndarray] | None = None,
-    m: float = 1.0,
-) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
-    r"""Convenience wrapper for continuum beyond-Bogoliubov Gaussian-state solver with $V_{BB}$ (`2306.09075`)."""
-    return BeyondBogoliubovBosePolaron.create(
-        M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
-    ).solve_gaussian(init=init, branch=branch, gs_mode=gs_mode, fix_phi_zero=fix_phi_zero)
-
-
-def solve_beyond_bogoliubov_de(
-    M_over_m: float, inv_a_IB: float, n0: float, a_B: float, *, L_g: float = 1.0, L_U: float = 2.3, n_grid: int = 24, l_max: int = 3, sector: str = "full", m: float = 1.0
-) -> dict[str, float | bool | int | np.ndarray]:
-    r"""Convenience wrapper for continuum 0/1/2-excitation correlated superposition solver with $V_{BB}$ (`2306.09075`)."""
-    return BeyondBogoliubovBosePolaron.create(
-        M_over_m, inv_a_IB, n0, a_B, L_g=L_g, L_U=L_U, n_grid=n_grid, l_max=l_max, m=m
-    ).solve_double_excitation(sector=sector)
-
-
 # ---------------------------------------------------------------------------
 # Zero-density exact H_1 (+) H_2 tangent equivalence theorem
 # ---------------------------------------------------------------------------
@@ -1350,9 +1310,6 @@ def verify_zero_density_tangent_equivalence(
 __all__ = [
     "BeyondBogoliubovBosePolaron",
     "gaussian_attraction_mug",
-    "solve_beyond_bogoliubov_coherent",
-    "solve_beyond_bogoliubov_de",
-    "solve_beyond_bogoliubov_gaussian",
     "spherical_bessel_transform_alias_free",
     "verify_zero_density_tangent_equivalence",
 ]

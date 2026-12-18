@@ -171,18 +171,6 @@ def poor_mans_kondo_temperature(
     return tk0 * jnp.exp(exponent)
 
 
-def effective_mass_ratio(
-    eta: float | Array,
-    n_electrons: float | Array,
-) -> Array:
-    r"""Polaronic cavity mass enhancement $m_{\mathrm{eff}} / m = \left(1 - \frac{2}{N_{\mathrm{e}}}\frac{\eta^2}{1 + 2\eta^2}\right)^{-1}$ from poor person's scaling (`2404.14148` Appendix C)."""
-    eta_a = jnp.asarray(eta)
-    dtype = jnp.result_type(eta_a, n_electrons, 0.0)
-    e2 = eta_a.astype(dtype) ** 2
-    ne = jnp.asarray(n_electrons, dtype=dtype)
-    return 1.0 / (1.0 - (2.0 / ne) * (e2 / (1.0 + 2.0 * e2)))
-
-
 # ---------------------------------------------------------------------------
 # Division-free real-symmetric (det, adjugate) with smooth AD through degeneracy
 # ---------------------------------------------------------------------------
@@ -891,7 +879,6 @@ __all__ = [
     "cavity_squeezed_photons",
     "cavity_squeezing_parameter",
     "cumulative_kondo_screening",
-    "effective_mass_ratio",
     "extract_kondo_length_ratio",
     "extract_kondo_temperature",
     "kondo_induced_photons",
