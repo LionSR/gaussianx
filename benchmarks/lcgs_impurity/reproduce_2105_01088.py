@@ -1,51 +1,30 @@
-r"""1-to-1 Reproduction of Boutin & Bauer (arXiv:2105.01088, PRR 3, 033188, 2021).
+r"""Figures 1-7 of Boutin & Bauer (arXiv:2105.01088, PRR 3, 033188, 2021).
 
-Reproduces ALL 7 numerical figures of:
-    S. Boutin and B. Bauer, *Quantum impurity models using superpositions of
-    fermionic Gaussian states: Practical methods and applications*,
-    Phys. Rev. Research **3**, 033188 (2021), arXiv:2105.01088.
+S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic
+Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188
+(2021). The comparison with the published figures lives in the benchmark record.
 
-Uses ``gaussianx`` APIs throughout:
-- ``gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")``
-- ``gaussianx.operator.Hubbard``, ``fermion_quadratic_word``, ``fermion_spin_exchange_word``
-- ``gaussianx.operator.contraction.energy_variance``, ``spin_spin_correlations``
-- ``gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy``
-- ``gaussianx.vqs.GaussianSum``, ``SpinSlater``
-- ``gaussianx.plotting.style``, ``savepdf``
-
-Plus an unfolded 2-site DMRG reference (``gaussianx.tn.build_mpo`` + quimb ``DMRG2``)
-for Figs. 2(a) and 3(a--c) so every published DMRG vs. SGS comparison is reproduced
-with MPS data on the same SIAM Hamiltonian.
-
-Figures reproduced (7 / 7 numerical figures; 0 schematics; 0 tables):
-- Fig. 1 (``fig1_2105_convergence.pdf``): SIAM variance delta_H^2 vs rank R for 6
-  iteration budgets n, and linear extrapolation E_0(delta_H^2) -> E* +/- sigma_{E*}.
-- Fig. 2 (``fig2_2105_benchmark.pdf``): E_0 - E* for (a) DMRG vs bond dimension m
-  and (b) SGS vs rank R, with horizontal dashed benchmark line at best DMRG energy.
-- Fig. 3 (``fig3_2105_spinspin.pdf``): SIAM spin-spin correlations |C^o(r)|, |C^e(r)|,
-  and integrated screening cloud Sigma(j) comparing SGS (R=1,4,8,16) vs DMRG.
-- Fig. 4 (``fig4_2105_k1_collapse.pdf``): SIAM screening cloud -C^o(r) with Wilson tail,
-  scaling collapse -C^o(r) xi_K vs r/xi_K with power-law crossover fits, and
-  sqrt(U Gamma) xi_K vs U/Gamma comparing xi_K, xi_0.1, and xi_{K,S}.
-- Fig. 5 (``fig5_2105_entropy.pdf``): SIAM Rényi-2 entropy S_2(l) with/without impurity
-  and Sørensen uniform parts, S_imp(l)/ln(2), and near-impurity scaling collapse.
-- Fig. 6 (``fig6_2105_2ck_ku.pdf``): Symmetric 2CK uniform spin-spin correlation K_U(r)
-  on symlog axis across g in [0.15, 1.5], showing sign reversal at g* ~ 0.7.
-- Fig. 7 (``fig7_2105_2ck_xi.pdf``): Symmetric 2CK staggered correlation scaling collapse
-  xi_2CK K_{2k_F}(r) vs r/xi_2CK and exponential scaling xi_2CK(g) vs 1/g.
+- Figs. 1-3: SIAM rank growth with ``minimize_gaussian_sum(..., strategy="boutin_bauer")``,
+  the E(delta_H^2) extrapolation, and an unfolded two-site DMRG reference (``gaussianx.tn``).
+- Fig. 4: screening cloud with a Wilson tail and its scaling collapse.
+- Fig. 5: Rényi-2 entropy (``gaussian_sum_renyi2_entropy``).
+- Figs. 6-7: symmetric two-channel Kondo correlations.
 
 Usage::
 
-    OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python \\
-        benchmarks/lcgs_impurity/reproduce_2105_01088.py
+    # Default sizes (L = 40 for Figs. 1-3), all figures, about 15 minutes on two cores.
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py
 
-    # Re-plot all 7 PDFs & WebP assets from cached data_2105/:
-    OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python \\
-        benchmarks/lcgs_impurity/reproduce_2105_01088.py --plot-only
+    # Redraw from data_2105/ (needs pdftoppm for the WebP copies).
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --plot-only --figs 1 2 3
 
-    # Full published cluster bath sizes (L=500, 1000+20, 400; 2CK 2L=400, R=25):
-    PYTHONPATH=src .venv/bin/python \\
-        benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster
+    # Published sizes (--cluster): Figs. 1-3 at L = 500 run as separate jobs, one per
+    # iteration budget (shards 0-5, about 11 h on one core for the largest) plus the DMRG
+    # scan; each checkpoints under data_2105/figs123_L500/ and resumes. The last command
+    # assembles the fit and draws the figures.
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage sgs --shard 0
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage dmrg
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3
 """
 
 from __future__ import annotations
@@ -1860,7 +1839,7 @@ def render_webp_assets(figs: set[int]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="1-to-1 reproduction of all 7 figures of Boutin & Bauer (arXiv:2105.01088)."
+        description="Figures of Boutin & Bauer (arXiv:2105.01088)."
     )
     parser.add_argument(
         "--cluster",
