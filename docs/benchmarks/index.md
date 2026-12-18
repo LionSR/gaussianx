@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 33-Paper Coverage Rollup
+## Master 34-Paper Coverage Rollup
 
-**Grand total across all 33 papers:** **310** published items · **240 / 240** numerical figures + **11 / 11** numerical tables (**251 / 251 = 100%** reproduced 1-to-1) · **59** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 34 papers:** **318** published items · **247 / 247** numerical figures + **11 / 11** numerical tables (**258 / 258 = 100%** reproduced 1-to-1) · **60** non-numerical items (schematics, conceptual/formula tables, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -77,6 +77,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1910.01792](https://arxiv.org/abs/1910.01792) | Wang et al. (2020) | 17 | 16 | 0 | 1 | **16 / 16 figs** | [View](electron_phonon/wang_2020_ngsed.md) |
 | [2101.03495](https://arxiv.org/abs/2101.03495) | Wang et al. (2021) | 8 | 7 | 0 | 1 | **7 / 7 figs** | [View](electron_phonon/wang_2020_ngsed.md) |
 | [2607.08176](https://arxiv.org/abs/2607.08176) | Jiang & Shi (2026) | 13 | 11 | 2 | 0 | **11 / 11 figs · 2 / 2 tabs** | [View](electron_phonon/jiang_2026_ngsmps.md) |
+| [2607.17934](https://arxiv.org/abs/2607.17934) | Mendonça, Wang & Jachymski (2026) | 8 | 7 | 0 | 1 | **7 / 7 figs** | [View](electron_phonon/mendonca_2026_dicke_ising.md) |
 | [1907.04837](https://arxiv.org/abs/1907.04837) | Guaita et al. (2019) | 13 | 10 | 0 | 3 | **10 / 10 figs** | [View](bosonic_geometry/guaita_2019_bose_hubbard.md) |
 | [2004.01015](https://arxiv.org/abs/2004.01015) | Hackl et al. (2020) | 11 | 1 | 0 | 10 | **1 / 1 fig** | [View](bosonic_geometry/hackl_2020_geometry.md) |
 | [2009.11884](https://arxiv.org/abs/2009.11884) | Windt, Jahn, Eisert & Hackl (2021) | 9 | 0 | 2 | 7 | **2 / 2 tabs** | [View](bosonic_geometry/windt_2021_gaussian_opt.md) |
@@ -104,7 +105,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1005.5284](https://arxiv.org/abs/1005.5284) | Kraus & Cirac (2010) | 25 | 23 | 1 | 1 | **23 / 23 figs · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
-| **Total** | **33 papers** | **310** | **240** | **11** | **59** | **251 / 251 (100%)** | — |
+| **Total** | **34 papers** | **318** | **247** | **11** | **60** | **258 / 258 (100%)** | — |
 
 ---
 
@@ -117,6 +118,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | Knörzer et al. ([2108.13730](https://arxiv.org/abs/2108.13730)) | Trapped-ion spin–Holstein modes, paired Jordan–Wigner Pfaffian strings, 48-site ground states & domain walls | [View comparisons](electron_phonon/knoerzer_2021_ions.md) |
 | Wang et al. ([1910.01792](https://arxiv.org/abs/1910.01792), [2101.03495](https://arxiv.org/abs/2101.03495)) | 2D Hubbard–Holstein NGSED ($D = 63{,}504$) and Kählerized TD-NGSED pump dynamics | [View comparisons](electron_phonon/wang_2020_ngsed.md) |
 | Jiang & Shi ([2607.08176](https://arxiv.org/abs/2607.08176)) | Real-space Hubbard–Holstein NGSMPS on 1D chains, 2D cylinders, ladders, and tori (Figs. 1–11, Tables I–II) | [View comparisons](electron_phonon/jiang_2026_ngsmps.md) |
+| Mendonça, Wang & Jachymski ([2607.17934](https://arxiv.org/abs/2607.17934)) | Dicke & 1D periodic Dicke–Ising NGS-DMRG ($N = 10\text{–}100$), Gaussian phase diagram with tricritical point and AFM-SP coexistence, $1/N$ error scaling, and Fock cutoff convergence (Figs. 2–8) | [View comparisons](electron_phonon/mendonca_2026_dicke_ising.md) |
 | Mei et al. ([2110.03227](https://arxiv.org/abs/2110.03227)) | Trapped-ion $^{171}\mathrm{Yb}^+$ long-range Rabi–Hubbard QPT scaling ($N = 2\text{–}20$), exact `fock` & Holstein–Primakoff benchmarks, and zero-cutoff `gaussianx[tn]` moving-frame TD-NGSMPS real-time dynamics up to $N = 16$ ions and 16 unbounded phonon modes | [View comparisons](electron_phonon/mei_2022_rabi_hubbard.md) |
 
 ## Bosonic TDVP and variational geometry

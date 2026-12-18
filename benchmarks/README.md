@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-This folder reproduces 34 papers across 18 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein and trapped-ion Rabi–Hubbard models, Gaussian foundations and purification optimization, multi-Gaussian states, and Fermi–Hubbard models.
+This folder reproduces 35 papers across 19 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein, Dicke–Ising, and trapped-ion Rabi–Hubbard models, Gaussian foundations and purification optimization, multi-Gaussian states, and Fermi–Hubbard models.
 
 - **Setup:** Use Python 3.12+ and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
 - **Scope:** Each row separates direct checks against published data from runs at published parameters. A small residual shows local stationarity, not a global optimum.
@@ -106,6 +106,12 @@ This folder reproduces 34 papers across 18 benchmark families: non-Gaussian dyna
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | Cylinder benchmark | [Real-space `WeylLangFirsov` + `BosonGaussian` NGSMPS on open 2-leg Hubbard–Holstein cylinders](ngsmps/README.md) ([2×4 exact cross-check, 2×6 AFM–CDW crossover & bond convergence](ngsmps/fig1_ngsmps_cylinder.pdf)) via `MatterBackend`, `models.ngsed.solve_ngsmps_realspace_ground`, and optional `gaussianx.tn.QuimbMPSBackend` | On $2\times 4$ ($N=8, D=4{,}900$), NGSMPS ($\chi=192$) reproduces exact NGSED to $\lvert\Delta E\rvert/N \in [5.9\times 10^{-12}, 3.2\times 10^{-8}]$ ($\mathrm{Var}(N)\le 8.4\times 10^{-10}$). On beyond-ED $2\times 6$ ($N=12, D=853{,}776$, $U=3t, \omega_0=2t$), resolves the retarded AFM–CDW transition at $\lambda_c\approx 2.0$ ($N(\pi,\pi): 0.898\to 4.905\to 9.528$), edge-vs-bulk polaron dressing, and $0.246\text{–}0.313\,t$/site variational gain over static full Lang–Firsov (CDW convergence `1.16e-6` at $\chi=64$). Wider 4-leg/6-leg doped cylinders at $\chi\gtrsim 1000$ require block-sparse $U(1)_\uparrow\times U(1)_\downarrow$ DMRG with dedicated large-scale compute. |
+
+## Mendonça, Wang & Jachymski, Dicke and Dicke–Ising NGS-DMRG ([2607.17934](https://arxiv.org/abs/2607.17934))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 2–8 | [Pure Dicke ($N = 10\text{–}100$), 1D periodic Dicke–Ising Gaussian phase diagram (FM/AFM-NP, PM-SP, AFM-SP coexistence, tricritical point $(0.5, \sqrt{3}/2)$), $1/N$ error scaling across $J \in \{0.4, 0.8, -0.3, -0.8\}$, bond-dimension & runtime benchmarks, and Fock cutoff convergence](dicke_ising/README.md) ([Fig. 2](dicke_ising/repro_2607_fig2.pdf), [Fig. 3](dicke_ising/repro_2607_fig3.pdf), [Fig. 4](dicke_ising/repro_2607_fig4.pdf), [Fig. 5](dicke_ising/repro_2607_fig5.pdf), [Fig. 6](dicke_ising/repro_2607_fig6.pdf), [Fig. 7](dicke_ising/repro_2607_fig7.pdf), [Fig. 8](dicke_ising/repro_2607_fig8.pdf)) via `models.dicke_ising` and `gaussianx.tn.dicke_ising` | Full published $N = 10\text{–}100$ (`max_tail <= 7.53e-9`); runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, 8 workers) in `3,229.9 s` total (`3,222.5 s` compute + `7.5 s` plotting). Matches all 12 Fig. 4/8 error curves (`J = -0.8, N = 100`: `2.72e-4` max, `1.38e-4` at $g = 0.7$, `2.01e-5` at $g = 0.9$), Fig. 6 cutoff errors (`1.609` to `2.63e-13`), and AFM-SP coexistence ($J = -0.30$: $g \in [0.3028, 0.3278]$). Flags App. A Eq. (A2) missing factor of 2 in $\langle n \rangle / N$ (`0.54234` vs `0.27117` at $g = 0.8$). Fig. 5(c) averages 3 random realizations on `quimb` with exact 5-bond FSA MPOs (vs. 500 realizations in `ITensors.jl` on PLGrid Helios). |
 
 ## Mei et al., trapped-ion long-range Rabi–Hubbard model ([2110.03227](https://arxiv.org/abs/2110.03227))
 
