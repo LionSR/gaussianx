@@ -23,6 +23,8 @@ MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustr
 
 The renderer checks XML, matching example keys, finite values, increasing abscissas and axis limits. Numerical work belongs in the source calculation. The chart template only maps the recorded values to the selected scale.
 
+The [transformation guide](../user_guide/introduction.md#which-transformation-fits-my-system) shares [one set of drawings and labels](diagrams/transformation_rows.svg.j2) across the web page and both SVG sizes. Keep the Markdown image reference named `transformation-guide`. GitHub displays the wide image, and MkDocs replaces it with the linked rows.
+
 ## Extend the API reference
 
 The [API overview](../reference/gaussianx/index.md) groups top-level modules by task. Add a link there when introducing a new top-level module. [The generator](../gen_ref_pages.py) discovers public submodules and builds both the sidebar and the lists on package pages.

@@ -91,16 +91,13 @@ $$
 
 You can now evaluate $\tilde{H}$ in the Gaussian reference. At finite temperature the entropy also comes from the reference, since unitarity gives $S(\rho) = S(\rho_G)$.
 
-<details markdown="1">
-<summary>Which transformation fits my system?</summary>
+#### Which transformation fits my system?
 
-- **Phonon clouds.** Use `WeylLangFirsov` or `ConditionalWeyl` to displace phonons according to electron or spin occupations.
-- **Mobile impurities.** A Lee–Low–Pines transformation moves to the impurity frame in `models.bose_polaron` and `models.fermi_polaron`.
-- **Spin impurities.** A conserved parity can remove the impurity spin from the problem. See `SpinParityDecoupling`, `AndersonParity` and `BosonParityDecoupling`.
-- **Gauge theories in one spatial dimension.** `GaussLawElimination1D` replaces gauge fields with long-range interactions between matter degrees of freedom.
-- **Spin glasses.** `CartanPhase` entangles spin coherent states through pairwise Ising phases.
+![An electron distorts the lattice. Lee–Low–Pines follows a mobile impurity. Conserved parity separates a spin impurity from its bath. Gauss’s law couples distant charges on an open U(1) chain. Ising phases can entangle spins.][transformation-guide]
 
-</details>
+[Try a phonon shift](non_gaussian.ipynb) · [Wide diagram][transformation-guide] · [Portrait diagram](../assets/user_guide/transformations.compact.svg)
+
+[transformation-guide]: ../assets/user_guide/transformations.svg
 
 ### 3. Superpositions and mixtures { #3-linear-combinations-mixtures-of-gaussians-gaussiansum-symmetryprojectedstate-gaussianmixture }
 
