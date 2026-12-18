@@ -6,7 +6,7 @@ These benchmarks compare 13 numerical figures from three papers. Each comparison
 2. T. B. Wahl, H.-H. Tu, N. Schuch, and J. I. Cirac, _Projected Entangled-Pair States Can Describe Chiral Topological States_, Phys. Rev. Lett. **111**, 236805 (2013), [arXiv:1308.0316](https://arxiv.org/abs/1308.0316).
 3. T. B. Wahl, S. T. Haßler, H.-H. Tu, J. I. Cirac, and N. Schuch, _Symmetries and boundary theories for chiral Projected Entangled Pair States_, Phys. Rev. B **90**, 115133 (2014), [arXiv:1405.0447](https://arxiv.org/abs/1405.0447).
 
-The seven schematic figures are outside the numerical comparisons. In [Wahl et al. (2013), Fig. 2](https://arxiv.org/pdf/1308.0316v3#page=3), the correlation curves remain open. In Wahl et al. (2014), Figs. 2, 5, 9 and 10 use smaller systems. See the [reproduction protocol](../../docs/benchmarks/protocol.md) and [queue](../TODO.md).
+The seven schematic figures are outside the numerical comparisons. In [Wahl et al. (2013), Fig. 2](https://arxiv.org/pdf/1308.0316v3#page=3), the correlation curves remain open. See the [reproduction protocol](../../docs/benchmarks/protocol.md) and [queue](../TODO.md).
 
 ## Running the comparisons
 
@@ -35,7 +35,7 @@ The [recorded run](timings.json) used JAX on an Apple Silicon CPU with 10 logica
 | ------------------------ | ------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kraus` (`0904.4667`)    | 13.81 s | $2\times 2$ Fock check (`12` modes, $2^{12}$ dim); $4097\times 4097$ critical FFT; $10\times 10$ variational $p+ip$ ($\chi = 1, 2, 3$)                                                              |
 | `wahl1308` (`1308.0316`) | 91.31 s | $500\times 500$ analytical $C_4$ correlations; $10\times 10$ QWZ two-stage L-BFGS fits ($\chi = 2, 4, 6, 8$); 18 thermal & 13 $e_S$ variational solves ($\chi = 2$)                                 |
-| `wahl1405` (`1405.0447`) | 36.41 s | $21\times 21$ $(\mu_0,\nu_0)$ phase grid; $N_v \le 500$ entropy & $N_v = 4096$ boundary hopping; $40$ disorder realizations per $N_v \in \{10, 20, 30, 40, 50, 60\}$ via matrix-free 2D-FFT Lanczos |
+| `wahl1405` (`1405.0447`) | — | $21\times 21$ $(\mu_0,\nu_0)$ phase grid; bulk grids up to $4000^2$; $N_v \le 4600$ entropy; $N_v = 20{,}000$ boundary hopping; $225$ disorder realizations per $N_v \in \{10, \ldots, 100\}$ via matrix-free 2D-FFT Lanczos |
 | `plot`                   |  6.04 s | 18 WebP plots and 3 vector PDFs                                                                                                                                                                     |
 
 ## Kraus, Schuch, Verstraete & Cirac (2010)
@@ -69,46 +69,6 @@ At $\lambda=1/\sqrt{2}$ the [calculated state](wahl_1308_analytical_decay.csv) h
 
 ## Wahl, Haßler, Tu, Cirac & Schuch (2014)
 
-[Overview PDF](fig3_wahl_1405_boundary.pdf) · [All comparisons](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014)
+[Overview PDF](fig3_wahl_1405_boundary.pdf) · [Comparisons and results](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014)
 
-### [Fig. 2](https://arxiv.org/html/1405.0447v2#S2.F2) · Bulk correlations
-
-The [bulk data](wahl_1405_boundary_hopping.csv) use 512 sites per side. The paper uses 2,000. Fitting the trace norm over lattice steps 10 through 80 gives slopes $-3.06$ along the axis and $-3.00$ along the diagonal.
-
-### [Fig. 3](https://arxiv.org/html/1405.0447v2#S2.F3) · Parent Hamiltonian
-
-At $\lambda=1/2$ the two energies are $\pm q$ with $q=(3-2\cos k_x-2\cos k_y+\cos k_x\cos k_y)/2$. The bands touch at zero momentum and reach $\pm4$ at $(\pi,\pi)$. The [scale regression test](../../test/variational/test_gaussian_peps.py) distinguishes the two energies from their separation $2q$.
-
-### [Fig. 4](https://arxiv.org/html/1405.0447v2#S2.F4) · Phase diagram
-
-The [phase scan](wahl_1405_phases.csv) covers $21\times21$ pairs of $(\mu_0,\nu_0)$. All 410 gapped samples have the reported phase, with $C=-1$ on the left, $-2$ at the upper right and $0$ at the lower right. The remaining 31 points lie on the two gapless lines. Their Chern numbers are undefined. The gap column records the minimum on the shifted momentum grid.
-
-### [Fig. 5](https://arxiv.org/html/1405.0447v2#S2.F5) · Gap under disorder
-
-The [matrix-free calculation](wahl_1405_disorder_gap.csv) uses 2D-FFT Lanczos across 40 realizations per $N_v \in \{10, 20, 30, 40, 50, 60\}$ (verified against dense diagonalization to `< 6.7e-16`) and fits $\Delta(N_v) = a e^{-b N_v} + c$ with $c = 1.216$ ($\sim 61\%$ of the unperturbed gap $2$, published $c = 1.204 \pm 0.003$ up to $N_v = 100$ with 225 realizations).
-
-### [Fig. 7](https://arxiv.org/html/1405.0447v2#S2.F7) · Chiral edge spectrum
-
-Chiral superconductor ($C = -1$, $\lambda \in \{1/4, 1/2, 3/4\}$): $-i\hat{H}^R_\infty(k_y)$ crosses zero once from above at $k_y = \pi$ and diverges at $k_y = 0$.
-
-### [Fig. 8](https://arxiv.org/html/1405.0447v2#S2.F8) · Nonchiral edge spectrum
-
-Trivial non-chiral state ($C = 0$, $\mu \in \{1/4, 1/2, 3/4\}$): $-i\hat{H}^R_\infty(k_y)$ crosses zero twice with opposite slopes. The [boundary data](wahl_1405_boundary_spectra.csv) contain all six curves in Figs. 7 and 8.
-
-### [Fig. 9](https://arxiv.org/html/1405.0447v2#S2.F9) · Entanglement entropy
-
-Area-law entropy at $\lambda = 1/2$: $S_{\mathrm{vN}}/N_v = 0.4940125$ at $N_v = 500$ (published `0.49401`) and exact $S_0 = \ln(2)\,N_v - \ln(2)$, cross-checked against real-space Peschel correlation-matrix diagonalization for $N_v \in \{2, 4, 6, 8, 10, 12\}$ to `< 6.1e-9`. The [calculation](wahl_1405_entropy.csv) reaches 500 of the paper’s 4,600 sites.
-
-### [Fig. 10](https://arxiv.org/html/1405.0447v2#S2.F10) · Long-range boundary hopping
-
-The [hopping data](wahl_1405_boundary_hopping.csv) for 4,096 sites give a log-log slope of $-0.820$ over $100\le y\le1024$, consistent with $\ln(y)/y$. The paper uses 20,000 sites.
-
-### [Fig. 12](https://arxiv.org/html/1405.0447v2#S4.F12) · Edges of a Chern insulator
-
-- **Top.** The [boundary spectrum](wahl_1405_chern1_boundary.csv) contains 479 momenta for each of $\eta=1/4,1/2,3/4$. The two bands coincide for each value. At $k_y=-\pi/2$ their energies are $0.332$, $0.962$ and $2.390$.
-- **Middle.** The [right edge spectrum](wahl_1405_cylinder_convergence.csv) at $\eta=1/2$ converges with increasing $N$. The values nearest $k_y=\pi/2$ change by less than $2\times10^{-7}$ between $N=8$ and $100$.
-- **Bottom.** Cylinder convergence ($\eta = 1/2$, $N = 1, 3, 8, 100$): inter-edge coupling $|[\hat{D}_N(k_y)]_{LR}|$ near $k_y = \pi/2$ decays exponentially from `3.99e-1` ($N=1$) to `5.85e-2` ($N=3$), `4.72e-4` ($N=8$), and `1.45e-42` ($N=100$). It stays close to one near $k_y = \pm\pi$.
-
-### [Fig. 13](https://arxiv.org/html/1405.0447v2#S4.F13) · Two chiral modes
-
-Higher Chern number ($C = +2$, $\chi = 2$): projecting the printed 3-decimal $D$ matrix to $\|D\|_2 \le 1$ with exact virtual symmetry eigenvalues restores purity (`1.1e-15`), preserves $C = +2$, and yields two bands crossing zero from below and diverging at $k_y = \pm 1$. The [two bands](wahl_1405_chern2_spectrum.csv) cross zero near $k_y=\pm0.645$.
+The `wahl1405` suite writes one CSV per figure and the fitted exponents, entropy slopes and disorder fit in [wahl_1405_fits.json](wahl_1405_fits.json). It runs at the paper's sizes and takes about an hour on one CPU core, mostly for the disorder samples, which are cached per torus size under `runs/`.
