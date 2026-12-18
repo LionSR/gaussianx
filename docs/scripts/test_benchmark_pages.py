@@ -96,6 +96,45 @@ class BenchmarkPagesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate reference"):
             sources(page)
 
+    def test_comparisons_follow_the_papers(self):
+        page = catalog()["chiral"]
+        refs = []
+        for block in page["content"]:
+            figure = block.get("figure", {})
+            if "paper" in figure and "calculation" in figure:
+                refs.append(figure["paper"]["captions"][0]["ref"])
+        self.assertEqual(
+            refs,
+            ["0904-fig3", "1308-fig2", "1308-fig3"]
+            + [f"1405-fig{i}" for i in (2, 3, 4, 5, 7, 8, 9, 10, 12, 12, 12, 13)],
+        )
+        text = paper_page(page, "https://example.org/", "https://example.org/repo")
+        self.assertIn("### Fig. 4 · Phase diagram { #wahl-2014-fig-4 }", text)
+        self.assertIn("#### Top · Boundary spectrum { #wahl-2014-fig-12-top }", text)
+        self.assertIn(
+            '<a id="fig-1-critical-correlations-and-the-gapped-crossover">', text
+        )
+
+    def test_a_schematic_has_no_calculation_and_a_check_has_no_paper(self):
+        page = catalog()["dispersion"]
+        text = paper_page(page, "https://example.org/", "https://example.org/repo")
+        blocks = text.split('<div class="fig-pair"')[1:]
+        self.assertIn("fig-paper", blocks[0])
+        self.assertNotIn("fig-calculation", blocks[0])
+        self.assertNotIn("fig-paper", blocks[1])
+        self.assertIn("fig-pair-caption", blocks[1])
+        for block in blocks[:2]:
+            self.assertIn("fig-pair-grid single", block)
+        with self.assertRaisesRegex(ValueError, "each published figure"):
+            check_page(
+                {
+                    "path": "example.md",
+                    "content": [
+                        {"figure": {"paper": {"images": [{}, {}], "captions": [{}]}}}
+                    ],
+                }
+            )
+
     def test_units_links_use_the_verified_equation_groups(self):
         # The PDF's A17 is displayed as 46 in HTML. Its first row contains the term.
         page = catalog()["cavity-kondo"]

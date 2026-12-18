@@ -19,7 +19,8 @@ compute: |-
 content:
   - divider: true
 
-  - section: "Paper comparisons { #dedicated-1-to-1-paper-reproductions }"
+  - section: "Paper comparisons"
+    id: dedicated-1-to-1-paper-reproductions
 
   - gallery:
       - alt: Cruz-Cirac-Wild 2611.19313

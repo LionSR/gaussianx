@@ -172,7 +172,8 @@ content:
       limits: true
 
   - section: |-
-      Figure 3 — SIAM Spin–Spin Correlations and Integrated Screening Cloud {#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud}
+      Figure 3 — SIAM Spin–Spin Correlations and Integrated Screening Cloud
+    id: figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud
 
   - figure:
       paper:

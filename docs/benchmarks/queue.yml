@@ -40,7 +40,7 @@ runs:
       - label: Shi, Cirac & Demler · Figs. 7–11
         page: junction
         anchor: figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0
-        task: Repeat the pulse scans with 100 sites per lead and compare the transient current and transferred charge.
+        task: Repeat the bias and pulse scans with 100 sites per lead and compare the conductance, transient current and transferred charge.
       - label: Wei et al. · Figs. 1–10
         page: josephson
         anchor: fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries
@@ -52,9 +52,13 @@ runs:
 
   - heading: Bath resolution and lattice size
     tasks:
-      - label: Ashida et al. (2019) · PRL Fig. 4, PRA Figs. 1, 3
+      - label: Ashida et al. (2019 PRL) · Fig. 4
         page: rydberg
         anchor: 1905-fig4
+        task: Increase the bath from 32 to 80 modes and compare magnetization peaks across densities and magnetic fields.
+      - label: Ashida et al. (2019 PRA) · Figs. 1, 3
+        page: rydberg
+        anchor: 1905b-fig1
         task: Repeat the 32-mode scans with 80 bath modes and compare late Ramsey revivals and magnetization spectra.
       - label: Dolgirev et al. · Fig. 3(c–f)
         page: fermi-polaron
@@ -64,14 +68,22 @@ runs:
         page: hubbard
         anchor: fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy
         task: Compute spin correlations on the 24 × 24 lattice and compare the profile along the published path.
-      - label: Wahl et al. (2014) · Figs. 2, 9 and 10
+      - label: Wahl et al. (2014) · Fig. 2
         page: chiral
-        anchor: note-normalize-the-inverse-fourier-transforms-in-figs-2-and-10
-        task: Compare the bulk decay on a 2,000 × 2,000 lattice, the entropy through 4,600 sites and the hopping on a 20,000-site boundary with the smaller runs.
+        anchor: wahl-2014-fig-2
+        task: Compare bulk decay on the 2,000 × 2,000 lattice with the smaller grid along both directions.
       - label: Wahl et al. (2014) · Fig. 5
         page: chiral
-        anchor: fig-3-phase-diagram-chiral-edge-spectra-cylinder-convergence-entropy-disorder-gap-14050447
+        anchor: wahl-2014-fig-5
         task: Sample 225 disorder realizations per size through 100 × 100 and compare the extrapolated flat-band gap.
+      - label: Wahl et al. (2014) · Fig. 9
+        page: chiral
+        anchor: wahl-2014-fig-9
+        task: Extend the entropy calculation through 4,600 sites and check the fitted area-law coefficient.
+      - label: Wahl et al. (2014) · Fig. 10
+        page: chiral
+        anchor: wahl-2014-fig-10
+        task: Calculate hopping on a 20,000-site boundary and compare its long-distance slope with the 4,096-site result.
 
   - heading: Basis size, sampling and timing
     tasks:
@@ -95,7 +107,7 @@ runs:
         page: cavity
         anchor: figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling
         task: Run lattices with sides 5, 6, 8, 10 and 12 and compare steady-state parity and relaxation-gap scaling.
-      - label: Schindler et al. · Figs. 1, 2, S1
+      - label: Schindler et al. · Figs. 1, 2, 6
         page: spins
         anchor: figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain
         task: Compare energies and magnetization at 16 and 22 spins with exact results and average susceptibility over 1,000 samples.

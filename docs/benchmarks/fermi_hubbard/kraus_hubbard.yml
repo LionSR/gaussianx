@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 1005.5284v2
+    anchor: part-i-kraus-cirac-arxiv10055284-2d-hubbard-ghft
     authors: Kraus & Cirac (2010)
     comparison: Figs. 2–24, Table I
     coverage: |-
@@ -44,6 +45,7 @@ papers:
       1005-secvia: S6.SS1
       1005-tablei: S4.T1
   - arxiv: 1305.4577v2
+    anchor: part-ii-kraus-lewenstein-cirac-arxiv13054577-beyond-gaussian-mathrmfsbs_4
     authors: Kraus, Lewenstein & Cirac (2013)
     comparison: Fig. 2, Table I
     coverage: Beyond-Gaussian states on a 10 × 10 lattice
@@ -52,6 +54,7 @@ papers:
       1305-fig2: S4.F2
       1305-tablei: S4.T1
   - arxiv: 1206.3102v2
+    anchor: part-iii-kraus-osborne-arxiv12063102-dissipative-lindblad-tdvp
     authors: Kraus & Osborne (2012)
     comparison: Fig. 2
     coverage: Dissipation on a four-site ring

@@ -33,7 +33,7 @@ method: |-
 
   On translation-invariant 2D spin-$1/2$ Hubbard lattices, the full linearized TDVP separates by total momentum transfer $\mathbf{Q}$. The $\mathcal{O}(N)$ low-rank Woodbury solver (`gaussianx.observable.fermion_rpa`) matches dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices and runs on $31 \times 31$ and $32 \times 32$ grids.
 
-  The comparison uses the paper’s per-$\mathbf{k}$ truncation to independent $(\mathbf{k}, -\mathbf{k})$ blocks (`1205.5113` Tables I–IV and Figs. 1–3) and full momentum-coupled RPA for the Anderson–Bogoliubov sound and Néel antiferromagnetic magnon Goldstone modes.
+  [Fig. 1][fig1] illustrates the TDVP projection. For Figs. [2][fig2]–[3][fig3] and Tables [I][tablei]–[IV][tableiv], we use the paper’s truncation to independent $(\mathbf{k}, -\mathbf{k})$ blocks. A separate calculation couples the momentum blocks to resolve Anderson–Bogoliubov sound and Néel antiferromagnetic magnons.
 
 modules: |-
   `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
@@ -50,14 +50,17 @@ content:
     rows:
       - - Fig. 1
         - Variational TDVP manifold schematic (`TDVP.pdf`)
-        - Schematic (paired with exact TDVP $\equiv$ RPA validation)
-      - - Fig. 2 & Tables I–II
+        - Schematic
+      - - Independent check
+        - Linearized TDVP, generalized RPA and the Heisenberg limit
+        - Compared with dense linearization
+      - - "[Fig. 2][fig2] and Tables [I][tablei]–[II][tableii]"
         - Attractive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, pairing, and $\mathfrak{so}(8)$ channel classification
         - Compared · Open for the pairing average in Table I
-      - - Fig. 3 & Tables III–IV
+      - - "[Fig. 3][fig3] and Tables [III][tableiii]–[IV][tableiv]"
         - Repulsive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, and channel classification
         - Compared with two reference states (#124)
-      - - Extension (Fig. 4)
+      - - Independent extension
         - Full momentum-coupled $\mathcal{O}(N)$ Woodbury generalized RPA (Anderson–Bogoliubov sound & Néel AFM magnons)
         - New exact extension (verified vs. `observable.tangent.linearize`)
 
@@ -67,11 +70,13 @@ content:
     body: |-
       - **Missing factor of $4$ in Eqs. [(2)][eq2]–[(3)][eq3]:** The TDVP argument on page 2 gives $\dot{\Gamma} = 4[h^{(6)}, \Gamma]$, whereas Eqs. (2)–(3) drop the factor of $4$, scaling Figs. [2][fig2]–[3][fig3] to $\omega_{\mathrm{paper}}(\mathbf{k}) = E_{\mathbf{k}}/2$ instead of the physical two-quasiparticle TDVP frequency $2E_{\mathbf{k}}$.
 
-  - note: Check the gapless mode with momentum coupling in Fig. 4
+  - note: Check the gapless mode with momentum coupling
+    aliases:
+      - note-check-the-gapless-mode-with-momentum-coupling-in-fig-4
     severity: 5
     confidence: 5
     body: |-
-      - **Uncoupled per-$\mathbf{k}$ truncation omits the Goldstone mode:** Restricting $\hat{\Gamma}_1 = \bigoplus_{\mathbf{k}} \Gamma_1(\mathbf{k})$ drops cross-momentum RPA scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ and misses the exact gapless Anderson–Bogoliubov sound mode $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}|$ recovered in Fig. 4.
+      - **Uncoupled per-$\mathbf{k}$ truncation omits the Goldstone mode:** Restricting $\hat{\Gamma}_1 = \bigoplus_{\mathbf{k}} \Gamma_1(\mathbf{k})$ drops cross-momentum RPA scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ and misses the exact gapless Anderson–Bogoliubov sound mode $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}|$ recovered by the [momentum-coupled calculation](#figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons).
 
   - note: Check the reference state, chemical potential and axes in Tables I–IV
     severity: 3
@@ -89,9 +94,10 @@ content:
     next_check: |-
       Evaluate all three columns from the original pairing matrix and averaging code. See [issue #124](https://github.com/LionSR/gaussianx/issues/124).
   - text: |-
-      Linearizing the fermionic Gaussian time-dependent variational principle (Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around a stationary ground state $\Gamma_0$ yields the generalized random-phase approximation (RPA) for low-lying collective and two-quasiparticle excitations. On translation-invariant 2D spin-$1/2$ Hubbard lattices, the exact linearized TDVP decomposes by total momentum transfer $\mathbf{Q}$ into an $\mathcal{O}(N)$ low-rank Woodbury problem (`gaussianx.observable.fermion_rpa`), matching dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices while scaling effortlessly to $31 \times 31$ and $32 \times 32$. Below we compare both the paper's per-$\mathbf{k}$ $(\mathbf{k}, -\mathbf{k})$ block truncation (`1205.5113` Tables I–IV & Figs. 1–3) and the full momentum-coupled generalized RPA that restores the gapless Anderson–Bogoliubov sound and Néel AFM magnon Goldstone modes.
+      Linearizing the fermionic Gaussian time-dependent variational principle (Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around a stationary ground state $\Gamma_0$ yields the generalized random-phase approximation (RPA) for low-lying collective and two-quasiparticle excitations. On translation-invariant 2D spin-$1/2$ Hubbard lattices, the exact linearized TDVP decomposes by total momentum transfer $\mathbf{Q}$ into an $\mathcal{O}(N)$ low-rank Woodbury problem (`gaussianx.observable.fermion_rpa`), matching dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices while scaling effortlessly to $31 \times 31$ and $32 \times 32$. The comparisons with Tables I–IV and Figs. 2–3 use independent $(\mathbf{k}, -\mathbf{k})$ blocks. The full momentum-coupled generalized RPA restores the gapless Anderson–Bogoliubov sound and Néel AFM magnon Goldstone modes.
 
-  - section: Figure 1 — Fermionic Gaussian TDVP Equivalence & $\mathcal{O}(N)$ Generalized RPA Validation
+  - section: Fig. 1 · Time evolution on the Gaussian variational manifold
+    id: figure-1-fermionic-gaussian-tdvp-equivalence-mathcalon-generalized-rpa-validation
 
   - figure:
       paper:
@@ -104,11 +110,16 @@ content:
             text: |-
               Graphical representation of the TDVP within the variational manifold $\mathcal{M}$ of Gaussian states represented by state vectors $|\psi(\mathbf{x})\rangle$. The time-evolved vector $iH|\psi(\mathbf{x})\rangle$ is in general not an element of the manifold $\mathcal{M}$, and we have to find an optimal approximation within the variational manifold.
             ref: fig1
+
+  - section: Linearized TDVP, generalized RPA and the Heisenberg limit
+    id: tdvp-rpa-check
+
+  - figure:
       calculation:
-        title: gaussianx — Exact TDVP = RPA & Heisenberg limit
+        title: GaussianX · Independent checks of the excitation spectrum
         images:
           - path: kraus_osborne_2012_dispersion/repro_fig1_tdvp_rpa_validation.webp
-            alt: gaussianx Fig. 1
+            alt: Excitation frequencies from linearized TDVP and RPA, and the large-interaction spin-wave limit
       result: |-
         **Agreement:** Majorana TDVP matches `fermions.real_time_rhs` to $< 10^{-13}$ with zero Kähler defect ($6.7 \times 10^{-15}$). All 28 modes on $2 \times 2$ match `observable.fermion_rpa` to $1.51 \times 10^{-14}$; all 66 modes on $2 \times 3$ match to $1.95 \times 10^{-6}$ (bounded only by $\sqrt{\text{stationarity}}$ on the nilpotent Goldstone zero mode, where $|\det K_4(\mathbf{0}, 0)| = 7.01 \times 10^{-15}$); and the $2 \times 4$ Néel AFM spin-wave frequency $\omega_{\mathrm{sw}} = 1.0328976927$ matches dense `tangent.linearize` to $3.46 \times 10^{-14}$ with double Goldstone zeros at $\Gamma$ and $M$. At $u = 24$, $\omega_{\mathrm{sw}}(\pi, 0)$ converges within $1.4\%$ of the Heisenberg linear spin-wave asymptote $2J = 8t^2/u$.
 
@@ -119,7 +130,8 @@ content:
           body: |-
             Directly verifies the TDVP equation on page 2 ($\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) and Eq. (2) against `gaussianx.gaussian.fermions.real_time_rhs` and dense `gaussianx.observable.tangent.linearize(H, state)` on $2 \times 2$ normal ($u = -4, \mu = 1$), $2 \times 3$ superfluid ($u = -4, \mu = 1, \Delta = 0.660905$), and $2 \times 4$ half-filling Néel AFM ($u = 4, \mu = -2, \Delta_{\mathrm{AF}} = 1.453975$), plus $24 \times 24$ large-$u$ AFM spin-wave scaling.
 
-  - section: Figure 2 — Attractive 2D Hubbard Dispersion on $31 \times 31$ (`1205.5113` Fig. 2 & Tables I–II)
+  - section: Fig. 2 · Attractive Hubbard dispersion on a $31 \times 31$ lattice
+    id: figure-2-attractive-2d-hubbard-dispersion-on-31-times-31-12055113-fig-2-tables-iii
 
   - figure:
       paper:
@@ -147,7 +159,8 @@ content:
           body: |-
             Evaluates `kraus_osborne_k_block_modes((31, 31), u=u, mu=mu, factor4=False)` using the exact unshifted $+\mu \sum n$ convention (matching Table I) and the unscaled Eq. (2) eigenvalue convention ($\omega_{\mathrm{paper}}(\mathbf{k}) = E_{\mathbf{k}}/2$). Top row shows $k_y = 0$ cuts for $k_x$ index $1 \ldots 31$; bottom row shows full 2D Brillouin-zone maps for $(-4, 1)$ and $(-4, 3)$.
 
-  - section: Figure 3 — Repulsive 2D Hubbard Dispersion on $31 \times 31$ (`1205.5113` Fig. 3 & Tables III–IV)
+  - section: Fig. 3 · Repulsive Hubbard dispersion on a $31 \times 31$ lattice
+    id: figure-3-repulsive-2d-hubbard-dispersion-on-31-times-31-12055113-fig-3-tables-iiiiv
 
   - figure:
       paper:
@@ -175,15 +188,15 @@ content:
           body: |-
             Compares exact self-consistent homogeneous gHFT (`non_sc_t_sea=False`, solid black curves) against the bare-$T$ Fermi-sea diagnostic (`non_sc_t_sea=True`, open blue circles) and tiny residual spin polarization $m_z = 0.016, 0.022$ (rust diamonds) at $(u, \mu) = (4, 0), (4, -3), (4, -4)$ on $31 \times 31$.
 
-  - section: |-
-      Figure 4 — Full Momentum-Coupled Generalized RPA: Anderson–Bogoliubov Sound & Néel AFM Magnons
+  - section: Momentum coupling, Anderson–Bogoliubov sound and Néel magnons
+    id: figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons
 
   - figure:
       calculation:
         title: gaussianx — Exact $\mathcal{O}(N)$ Woodbury RPA along $\Gamma \to X \to M \to \Gamma$
         images:
           - path: kraus_osborne_2012_dispersion/repro_fig4_full_rpa_collective.webp
-            alt: gaussianx Fig. 4
+            alt: Gapless sound in the attractive model and spin waves in the repulsive model
       result: |-
         **Extension (solving `1205.5113` Eq. 2 exactly with full cross-momentum $\mathbf{k} \leftrightarrow \mathbf{k}'$ RPA coupling):**
 

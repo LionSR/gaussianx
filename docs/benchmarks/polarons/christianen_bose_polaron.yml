@@ -9,6 +9,7 @@ intro: |-
 
 papers:
   - arxiv: 2108.03175v1
+    anchor: part-i-arxiv210803175-bogoliubov-contact-interaction-bose-polaron-efimov-clusters
     authors: Christianen et al. (2022)
     comparison: Figs. 2–4, 6–9, Table I
     coverage: Bose polarons and three-body thresholds for six atomic species
@@ -23,6 +24,7 @@ papers:
       2108-fig9: S4.F9
       2108-tablei: S3.T1
   - arxiv: 2306.09075v2
+    anchor: part-ii-arxiv230609075-finite-range-beyond-bogoliubov-phase-diagram-landau-model
     authors: Christianen et al. (2023)
     comparison: Figs. 1–13
     coverage: Impurity clusters on finite momentum grids

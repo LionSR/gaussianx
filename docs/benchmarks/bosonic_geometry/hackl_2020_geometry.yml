@@ -85,14 +85,15 @@ content:
           body: |-
             `driver.RealTime` ($dt = 10^{-3}$) integrates the two-mode non-Kähler bosonic coherent submanifold of Example 20 via `gaussianx.geometry.project_flow`. Parameters are $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial state $\tilde{z} = (1, 0)$, $r \in \{0, 0.3\}$, and $\phi \in \{0, 0.3\}$.
 
-  - section: Figure 4 Diagnostics — Conservation laws, Schrödinger residual, and Berry phase
+  - section: Conservation laws, Schrödinger residual and Berry phase
+    id: figure-4-diagnostics-conservation-laws-schrodinger-residual-and-berry-phase
 
   - figure:
       calculation:
-        title: gaussianx — Diagnostics (audit of Fig. 4(a))
+        title: GaussianX · Independent checks of Fig. 4(a)
         images:
           - path: hackl_2020_geometry/repro_fig4_diagnostics.webp
-            alt: gaussianx Fig. 4 Diagnostics
+            alt: Energy, residual and phase along the trajectories in Fig. 4(a)
       result: |-
         **gaussianx diagnostics & limits:**
 

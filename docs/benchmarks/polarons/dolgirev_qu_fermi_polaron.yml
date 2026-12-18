@@ -7,6 +7,7 @@ scope_note: In the 1D Ramsey calculation (Fig. 3), the bath has 151 fermions her
 
 papers:
   - arxiv: 2008.02416v5
+    anchor: arxiv200802416-1d-fermi-polaron-sharp-quantum-collective-mode
     authors: Dolgirev et al. (2021)
     comparison: Figs. 1–10
     coverage: |-
@@ -23,6 +24,7 @@ papers:
       2008-fig9: A2.F9
       2008-fig10: A2.F10
   - arxiv: 2209.10998v1
+    anchor: arxiv220910998-2d-fermi-polaron-in-and-out-of-equilibrium
     authors: Qu et al. (2022)
     comparison: Figs. 1–3, 5–7
     coverage: 2D polaron and molecule energies on radial and Cartesian grids
@@ -207,7 +209,8 @@ content:
   - divider: true
   - section: arXiv:2008.02416 — 1D Fermi Polaron & Sharp Quantum Collective Mode
 
-  - section: Fig. 1 — Repulsive Magnon Dispersion, 2D RPA DOS, and Collective-Mode Mass Scaling {#2008-fig1}
+  - section: Fig. 1 — Repulsive Magnon Dispersion, 2D RPA DOS, and Collective-Mode Mass Scaling
+    id: 2008-fig1
     level: 3
 
   - figure:
@@ -229,7 +232,8 @@ content:
       result: |-
         In (a), NGS matches exact McGuire BA to $0.6\%$ at $N = 101$ ($E_m(k_F) = 0.4304\,E_F$ vs. BA $0.4278\,E_F$; $0.4473\,E_F$ at $N = 51$). It also matches the finite-ring kinetic shift $4E_F/N$ at $Q = 2k_F$ ($0.0781$ at $N = 51$, $0.0395$ at $N = 101$). Panels (b–d) reproduce the V-shaped 2D RPA collective branch, the smooth $Q = 0$ continuum, and the sharp peak at $\omega_{k_F} t_F = 0.720$ near $Q^* = 1.036 k_F$. Panel (e) plots both the exact RPA peak $\omega_{k_F}$ ($0.535 \to 0.860$) and the dispersion gap $\omega_{\mathrm{pm}} = E_p - E_m$ ($0.407 \to 0.745$). They show the $\sim 0.13\,E_F$ offset noted above.
 
-  - section: Fig. 2 — Real-Time Soft Quench $\delta G_2(x, t)$ Dipole Oscillation {#2008-fig2}
+  - section: Fig. 2 — Real-Time Soft Quench $\delta G_2(x, t)$ Dipole Oscillation
+    id: 2008-fig2
     level: 3
 
   - figure:
@@ -251,7 +255,8 @@ content:
       result: |-
         We start from the converged $\gamma = 6$ ground state and evolve under $H_{\gamma=5}$ at $Q = 1.06 k_F \approx Q^*$. Unitary Woodbury midpoint steps ($\Delta t = 0.05\,t_F$, 500 steps) reproduce the parity-odd dipole wave in space and time ($\delta G_2 \in [-6.61, +6.62]\times 10^{-3}$). Panel (b) matches the $x_0 k_F = -1.5$ trace lobe for lobe ($\delta G_2 \times 10^2 \in [-0.647, +0.545]$). Its Fourier peak sits directly at $\omega_{k_F} / 2\pi$.
 
-  - section: Fig. 3(c–f) — Ramsey Interferometry $\mathcal{S}(t)$ and RF Absorption Spectra $\mathcal{A}_\omega$ {#2008-fig3}
+  - section: Fig. 3(c–f) — Ramsey Interferometry $\mathcal{S}(t)$ and RF Absorption Spectra $\mathcal{A}_\omega$
+    id: 2008-fig3
     level: 3
 
   - figure:
@@ -274,7 +279,8 @@ content:
       result: |-
         `evolve_1d_ramsey` integrates to $T = 140\,t_F$ ($N = 151$, $\Delta t = 0.05\,t_F$, 2800 Woodbury steps). It conserves unitarity to $\le 8.5\times 10^{-13}$ and energy to $\le 4.3\times 10^{-4}$. At $Q = 0$, the residue is $R_0 = 0.6336$ and the spectrum $\mathcal{A}_\omega$ shows one sharp quasiparticle resonance at $\omega = 0$. At $Q = k_F$, $|\mathcal{S}(t)|$ drops rapidly over $t \lesssim 10 t_F$ onto a slowly decaying tail ($R_{k_F} = 7.81\times 10^{-3}$). Here $\mathcal{A}_\omega$ resolves both published peaks. A sharp lower threshold cusp sits near $\omega t_F \approx 0.18$ (height $1.01$). The broad collective resonance peaks at $\omega_{\mathrm{pm}} t_F = 0.59$ (height $1.13$).
 
-  - section: Fig. 4 — Attractive Polaron Dispersion ($\gamma = -5$) {#2008-fig4}
+  - section: Fig. 4 — Attractive Polaron Dispersion ($\gamma = -5$)
+    id: 2008-fig4
     level: 3
 
   - figure:
@@ -296,7 +302,8 @@ content:
       result: |-
         `solve_1d_polaron` ($N = 51, 101$, $\Lambda = 10 k_F$) uses bidirectional continuation across the $Q = k_F$ branch crossing. It reproduces the sharp attractive cusp at $Q = k_F$. We find $E_m(k_F) = 0.8415\,E_F$ ($N = 51$) and $0.8420\,E_F$ ($N = 101$), within $1.0\%$ of exact McGuire BA ($0.8339\,E_F$). At $Q = 2k_F$, it matches the $O(1/N)$ finite-size offset ($0.0782$ at $N = 51$, $0.0396$ at $N = 101$).
 
-  - section: Fig. 5 — Static Impurity–Fermion Pair Correlator $G_2(x)$ ($\gamma = \pm 10$) {#2008-fig5}
+  - section: Fig. 5 — Static Impurity–Fermion Pair Correlator $G_2(x)$ ($\gamma = \pm 10$)
+    id: 2008-fig5
     level: 3
 
   - figure:
@@ -318,7 +325,8 @@ content:
       result: |-
         `pair_correlator_1d` ($N = 51, \Lambda = 15 k_F$) reproduces the Friedel oscillations and all three contact regimes. At $\gamma = +10, Q = 0$, the contact value is $G_2(0) = 0.1136$ (exact Hellmann–Feynman BA: $0.1072$). At $\gamma = +10, Q = k_F$, contact drops to a near-node $G_2(0) = 1.31\times 10^{-4}$. At $\gamma = -10, Q = 0$, strong attractive bunching gives $G_2(0) = 4.215$ (BA: $5.107$), matching the printed finite-$\Lambda$ NGS peak ($\approx 4.2$).
 
-  - section: Fig. 6 — Laboratory-Frame Impurity Momentum Distribution $n_k(Q)$ ($\gamma = \pm 10$) {#2008-fig6}
+  - section: Fig. 6 — Laboratory-Frame Impurity Momentum Distribution $n_k(Q)$ ($\gamma = \pm 10$)
+    id: 2008-fig6
     level: 3
 
   - figure:
@@ -340,7 +348,8 @@ content:
       result: |-
         `momentum_distribution_1d` uses an $O(N^3)$ Sylvester-determinant FFT. Across all four curves, it preserves exact probability normalization ($\sum_k n_k = 1.000000000000$) and the momentum sum rules. At $Q = 0.8 k_F$, the mean momentum is $\langle k\rangle / k_F = 0.1413$ for $\gamma = +10$ and $0.5736$ for $\gamma = -10$. For $\gamma = +10$, it reproduces the sharp asymmetric power-law edges at $k = +0.8 k_F$ and $-1.2 k_F$. For $\gamma = -10$, it reproduces the narrow symmetric peaks.
 
-  - section: Fig. 7 — Out-of-Equilibrium Quantum Flutter Dynamics {#2008-fig7}
+  - section: Fig. 7 — Out-of-Equilibrium Quantum Flutter Dynamics
+    id: 2008-fig7
     level: 3
 
   - figure:
@@ -362,7 +371,8 @@ content:
       result: |-
         Unitary Woodbury midpoint propagation reproduces the quantum flutter in panel (a). The overshoot minima $P_{\mathrm{imp}}/k_F = 0.157, 0.111, 0.023$ occur near $t \approx 2.3\text{–}3.5\,t_F$. By $t = 20\,t_F$, the momentum settles onto a nonzero asymptotic plateau of $0.14\text{–}0.18\,k_F$. In panels (b, c), the host-gas momentum shifts span $[-0.90, +1.42]$ at $t = 5\,t_F$ and $[-2.52, +2.12]$ at $t = 25\,t_F$. They match the published blue NGS markers point by point.
 
-  - section: Fig. 8 — Orthogonality Catastrophe, Ground-State Energy, and Effective Mass {#2008-fig8}
+  - section: Fig. 8 — Orthogonality Catastrophe, Ground-State Energy, and Effective Mass
+    id: 2008-fig8
     level: 3
 
   - figure:
@@ -384,7 +394,8 @@ content:
       result: |-
         All three panels match published Fig. 8. On the left, power-law fits across $N \in \{25, 51, 101, 201\}$ give Anderson orthogonality exponents $\alpha(M = m) = 0.1050 < \alpha(M = \infty) = 0.1250$. On the right, raising the cutoff $\Lambda$ from $5 k_F$ to $10 k_F$ deepens $E_0(\gamma = -10)/E_F$ from $-4.231$ to $-4.906$ (toward BA $-5.818$). At $\gamma = +10$, we get $E_0(+10)/E_F = 0.783$ (BA $0.751$). The effective mass $m_{\mathrm{eff}}/m$ approaches the BA curve from both sides. We find $1.362$ (BA $1.399$) at $\gamma = -10$ and $1.893$ (BA $1.815$) at $\gamma = +10$.
 
-  - section: Fig. 9 — 2D Collective-Mode DOS Maps for $M = 0.5m$ and $M = 2m$ {#2008-fig9}
+  - section: Fig. 9 — 2D Collective-Mode DOS Maps for $M = 0.5m$ and $M = 2m$
+    id: 2008-fig9
     level: 3
 
   - figure:
@@ -406,7 +417,8 @@ content:
       result: |-
         Linearized RPA DOS maps (`rpa_collective_modes_1d`) match all six panels of published Fig. 9. For the light impurity ($M = 0.5m$), they capture the bright low-frequency arch at $\omega_{k_F} t_F = 0.535$ and the secondary shoulder near $0.75$. For the heavy impurity ($M = 2m$), they capture the sharper, higher-frequency collective resonance at $\omega_{k_F} t_F = 0.835$.
 
-  - section: Fig. 10 — Collective-Mode DOS vs. Impurity Mass Ratio $M/m$ {#2008-fig10}
+  - section: Fig. 10 — Collective-Mode DOS vs. Impurity Mass Ratio $M/m$
+    id: 2008-fig10
     level: 3
 
   - figure:
@@ -430,7 +442,8 @@ content:
   - divider: true
   - section: arXiv:2209.10998 — 2D Fermi Polaron in and out of Equilibrium
 
-  - section: Fig. 1 — Heavy-Impurity Polaron-to-Molecule Momentum Jump ($m_{\mathrm{imp}} = 5 m_b$) {#2209-fig1}
+  - section: Fig. 1 — Heavy-Impurity Polaron-to-Molecule Momentum Jump ($m_{\mathrm{imp}} = 5 m_b$)
+    id: 2209-fig1
     level: 3
 
   - figure:
@@ -452,7 +465,8 @@ content:
       result: |-
         `FermiPolaron2DCartesian.box` uses the exact paper grid resolution ($k_\Lambda = 5 k_F, \delta_p = k_F / 8$, 5013 modes, $N_F = 197$). It compares all five dispersion curves in (a). In (b), the linear energy difference $(E_{k_F} - E_0)/E_F$ runs from $+3.795\times 10^{-2}$ ($x = 1.1$) to $-1.483\times 10^{-2}$ ($x = 1.5$). The first-order crossing occurs at $(k_F a_{\mathrm{2D}})^{-1}_c = 1.375$ (paper: $1.37$). Panel (c) matches the residue contrast: $\mathcal{Z}(0)$ drops from $0.314$ to $0.209$, while $\mathcal{Z}(k_F)$ stays near zero ($0.0115 \to 0.0066$).
 
-  - section: Fig. 2(a) — Equal-Mass 2D Polaron vs. Molecule Ground-State Energy Crossing {#2209-fig2}
+  - section: Fig. 2(a) — Equal-Mass 2D Polaron vs. Molecule Ground-State Energy Crossing
+    id: 2209-fig2
     level: 3
 
   - figure:
@@ -475,7 +489,8 @@ content:
         `FermiPolaron2DRadial` runs on the exact paper grid ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$). The polaronic branch hits a minimum of $-0.7260\,E_F$ at $x = 0.65$ (printed $-0.72\,E_F$). The polaron–molecule crossing sits at $(k_F a_{\mathrm{2D}})^{-1}_c = 2.232$ and $(E - E_{\mathrm{FS}} + E_B)/E_F = -0.3519$ (printed $\approx 2.2, -0.35$). At $x = 4.0$, the molecular energy is $-0.4957\,E_F$ (printed $-0.496\,E_F$).
 
   - section: |-
-      Fig. 3 — Quasiparticle and Molecular Residues: Grid Convergence & Continuum Extrapolation {#2209-fig3}
+      Fig. 3 — Quasiparticle and Molecular Residues: Grid Convergence & Continuum Extrapolation
+    id: 2209-fig3
     level: 3
 
   - figure:
@@ -497,7 +512,8 @@ content:
       result: |-
         We solve on all three paper grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40, 20), (20, 40), (40, 40)\}$ and apply bilinear Richardson continuum extrapolation ($k_\Lambda \to \infty, \delta_p \to 0$). The continuum residues match every curve and inset at $x = 1, 2, 4$. Molecular $\mathcal{Z}$ vanishes rapidly ($0.045 \to 0.006 \to 0.0006$), while polaronic $\mathcal{Z}$ decays smoothly ($0.458 \to 0.208 \to 0.062$). Meanwhile, the molecular overlaps grow: $\mathcal{Z}_B = 0.317 \to 0.606 \to 0.830$ and $\mathcal{Z}_M = 0.714 \to 0.763 \to 0.832$.
 
-  - section: Fig. 5 — 2D Polaronic Ramsey Spectroscopy and Real-Space Density Dynamics $\delta\rho(r, t)$ {#2209-fig5}
+  - section: Fig. 5 — 2D Polaronic Ramsey Spectroscopy and Real-Space Density Dynamics $\delta\rho(r, t)$
+    id: 2209-fig5
     level: 3
 
   - figure:
@@ -519,7 +535,8 @@ content:
       result: |-
         `evolve_2d_radial_ramsey` ($k_\Lambda = 20 k_F, \delta_p = k_F / 20, n_\Lambda = 8, T E_F = 25$) conserves unitarity to $\le 9.6\times 10^{-13}$ and energy to $\le 2.3\times 10^{-5}$. At $x = 1$, we find $|S(T)| = 0.513$, with $\mathcal{A}(\omega)$ peaks at the attractive ($-2.63\,E_F$) and repulsive ($+1.80\,E_F$) polarons. The real-space fermion pileup in (c) reaches $\max\delta\rho = 2.90\,k_F^2$ (published $[0, 3]$ color scale). At $x = 4$, $|S(T)| = 0.726$ and $\mathcal{A}(\omega)$ resolves all three peaks: molecule ($-32.27\,E_F$), attractive polaron ($-30.87\,E_F$), and repulsive polaron ($+1.70\,E_F$). Rapid coherent beating in (f) reaches $\max\delta\rho = 1.70\,k_F^2$ (published $[0, 2]$).
 
-  - section: Fig. 6 — 2D Molecular RF Spectroscopy and Real-Space Density Dynamics $\delta\rho(r, t)$ {#2209-fig6}
+  - section: Fig. 6 — 2D Molecular RF Spectroscopy and Real-Space Density Dynamics $\delta\rho(r, t)$
+    id: 2209-fig6
     level: 3
 
   - figure:
@@ -541,7 +558,8 @@ content:
       result: |-
         We initialize `evolve_2d_radial_ramsey` in `molecular_wavefunction_radial(kind="B", inv_kFa_X=4.0)`. Evolution conserves unitarity to $\le 9.7\times 10^{-13}$ and energy to $\le 2.1\times 10^{-4}$. At $x = 1$, $|S_B(T)| = 0.351$, and $\mathcal{A}_B(\omega)$ peaks at $-1.88\,E_F$ with a broad positive continuum tail. Rapid dimer expansion depletes short-range density in (c) to $\min\delta\rho = -12.45\,k_F^2$ (published $[-12, 0]$ scale). At $x = 4$, $|S_B(T)| = 0.830$ oscillates coherently at $-32.30\,E_F$. Panel (f) shows weak density relaxation to $\min\delta\rho = -0.404\,k_F^2$ (published $[-0.5, 0]$).
 
-  - section: Fig. 7 — 2D Collective-Mode Density of States $\nu(\omega)$ at $K_0 = 0$ {#2209-fig7}
+  - section: Fig. 7 — 2D Collective-Mode Density of States $\nu(\omega)$ at $K_0 = 0$
+    id: 2209-fig7
     level: 3
 
   - figure:

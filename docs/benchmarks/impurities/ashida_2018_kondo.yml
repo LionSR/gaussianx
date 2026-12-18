@@ -12,6 +12,7 @@ intro: |-
 
 papers:
   - arxiv: 1801.05825v4
+    anchor: arxiv180105825-fig-1-anisotropic-kondo-correlations-quench-magnetization-and-spatiotemporal-light-cones
     authors: Ashida et al. (2018 PRL)
     comparison: Figs. 1–4
     coverage: |-
@@ -22,6 +23,7 @@ papers:
       1801-fig3: S0.F3
       1801-fig4: S0.F4
   - arxiv: 1802.03861v3
+    anchor: arxiv180203861-fig-2-ground-state-spin-correlations-and-yosida-comparison
     authors: Ashida et al. (2018 PRB)
     comparison: Figs. 2–5, 7–10
     coverage: |-
@@ -411,7 +413,8 @@ content:
             Equations [(5)][1802-eq5] and [(58)][1802-eq58] of arXiv:1802.03861 write the Zeeman coupling as $H_Z = -h_z \hat{s}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{\sigma}_{\mathrm{imp}}^z$. Evaluating this Hamiltonian directly gives $T_{\mathrm{K}} = 1/(4\chi_0) = 0.2087\,t_{\mathrm{h}}$ at $j = 0.35$ for $L = 100$, and $0.1993\,t_{\mathrm{h}}$ for $L = 200$. Real-time evolution of this same Hamiltonian agrees with dense exact diagonalization to $4.95\times 10^{-10}$. In contrast, the [Fig. 10][1802-fig10] caption quotes $T_{\mathrm{K}} = 0.4414\,t_{\mathrm{h}} \approx 2 \times 0.21\,t_{\mathrm{h}}$, and the time axis of [Fig. 8][1802-fig8] uses $2 T_{\mathrm{K}}(j = 0.4) \approx 0.70\,t_{\mathrm{h}}$. All curves in Figs. [9(a, b)][1802-fig9] and 10 agree within $\sim 1\text{–}3\%$ only when we halve the field to $h_z^{\mathrm{eff}} = h_z / 2$. That corresponds to $H_Z^{\mathrm{plotted}} = -\frac{h_z}{4}\hat{\sigma}_{\mathrm{imp}}^z = -\frac{h_z}{2}\hat{s}_{\mathrm{imp}}^z$, as if the spin-$1/2$ factor were counted twice in the two-lead Zeeman term. In [Fig. 5][1802-fig5] and arXiv:1801.05825 [Fig. 4(a)][1802-fig4], plotting against the ratio $h_z / T_{\mathrm{K}}$ cancels this factor identically. Figures 9 and 10 here use $h_z^{\mathrm{eff}} = h_z / 2$ to match the published axes.
 
   - section: |-
-      arXiv:1802.03861 Fig. 10 — Nonlinear Current–Bias and Differential Conductance Characteristics {#arxiv180203861-fig-10-nonlinear-current-bias-and-differential-conductance-characteristics}
+      arXiv:1802.03861 Fig. 10 — Nonlinear Current–Bias and Differential Conductance Characteristics
+    id: arxiv180203861-fig-10-nonlinear-current-bias-and-differential-conductance-characteristics
 
   - figure:
       paper:

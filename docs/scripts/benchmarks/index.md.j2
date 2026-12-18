@@ -42,7 +42,7 @@
 |---|---|---|
 {% for page in pages.values() if page.path.startswith(topic ~ "/") %}
 {% for paper in page.papers %}
-| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }}) | [{{ paper.comparison }}]({{ page.path }}) | {{ paper.coverage }} |
+| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }}) | [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ paper.coverage }} |
 {% endfor %}
 {% endfor %}
 

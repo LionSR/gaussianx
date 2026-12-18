@@ -51,6 +51,10 @@ Use `intro` for a short account of the physics. Put the paper reference in `cita
 
 Each entry in `content` describes one part of the page. A `section` is a level 2 heading. Add `level: 3` or `level: 4` for nested sections. Put an original caption in `figure.paper.captions`, the comparison in `figure.result` and optional calculation details in `figure.details`. A note can appear on the page or inside `figure.notes`. Use a YAML literal block (`|-`) for Markdown with equations.
 
+Group the comparisons by paper and follow its figure numbers. Give each figure a short heading with a stable `id`, such as `wahl-2014-fig-4`. Keep any retired anchors in `aliases`. The [boundary spectra](../benchmarks/gaussian_tn/kraus_wahl_gfpeps.yml) show how to split one figure into individually comparable panels. Link to the same IDs from the queue and table.
+
+Use one source image and its caption per `figure.paper`. Pair it with one image in `figure.calculation`. For a schematic, omit the calculation. For an additional numerical check, omit the paper. Keep any composite PDF as an optional download. The figure numbers on the page always belong to the cited paper.
+
 ```yaml
 - note: Peak widths in Fig. 5
   severity: 3

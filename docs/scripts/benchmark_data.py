@@ -80,6 +80,24 @@ def check_page(page: dict) -> None:
         seen.add(anchor(note))
 
     for block in page["content"]:
+        if "section" in block:
+            for key in [block.get("id"), *block.get("aliases", [])]:
+                if key is not None:
+                    if key in seen:
+                        raise ValueError(f"{page['path']}: duplicate anchor {key}")
+                    seen.add(key)
+        if "figure" in block:
+            figure = block["figure"]
+            if not ("paper" in figure or "calculation" in figure):
+                raise ValueError(f"{page['path']}: empty figure")
+            if "paper" in figure:
+                paper = figure["paper"]
+                if len(paper["images"]) != 1 or len(paper["captions"]) != 1:
+                    raise ValueError(
+                        f"{page['path']}: give each published figure its own image and caption"
+                    )
+            if "calculation" in figure and not figure.get("result"):
+                raise ValueError(f"{page['path']}: describe the calculation result")
         if "table" in block or "guide" in block:
             table = block.get("table", block)
             size = len(table["columns"])

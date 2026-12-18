@@ -28,7 +28,7 @@ Pick a result and check for saved data first. When a comparison is complete, lin
 - [ ] [Ashida et al. (2018 PRB) · Figs. 7–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials)<br>
     Recover the reported runs with 100 sites per lead, fill any missing biases and compare current plateaus and differential conductance.
 - [ ] [Shi, Cirac & Demler · Figs. 7–11](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0)<br>
-    Repeat the pulse scans with 100 sites per lead and compare the transient current and transferred charge.
+    Repeat the bias and pulse scans with 100 sites per lead and compare the conductance, transient current and transferred charge.
 - [ ] [Wei et al. · Figs. 1–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)<br>
     Run the 401-site transition scan and compare quench and current traces using the reported GPU runs before filling gaps.
 - [ ] [Boutin & Bauer · Figs. 1–7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/boutin_bauer_2021_impurity/#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud)<br>
@@ -36,16 +36,22 @@ Pick a result and check for saved data first. When a comparison is complete, lin
 
 ### Bath resolution and lattice size
 
-- [ ] [Ashida et al. (2019) · PRL Fig. 4, PRA Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)<br>
+- [ ] [Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)<br>
+    Increase the bath from 32 to 80 modes and compare magnetization peaks across densities and magnetic fields.
+- [ ] [Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)<br>
     Repeat the 32-mode scans with 80 bath modes and compare late Ramsey revivals and magnetization spectra.
 - [ ] [Dolgirev et al. · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)<br>
     Increase the bath from 151 to 251 fermions and compare Ramsey contrast and radio-frequency peaks at both momenta.
 - [ ] [Kraus & Cirac · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)<br>
     Compute spin correlations on the 24 × 24 lattice and compare the profile along the published path.
-- [ ] [Wahl et al. (2014) · Figs. 2, 9 and 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-normalize-the-inverse-fourier-transforms-in-figs-2-and-10)<br>
-    Compare the bulk decay on a 2,000 × 2,000 lattice, the entropy through 4,600 sites and the hopping on a 20,000-site boundary with the smaller runs.
-- [ ] [Wahl et al. (2014) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#fig-3-phase-diagram-chiral-edge-spectra-cylinder-convergence-entropy-disorder-gap-14050447)<br>
+- [ ] [Wahl et al. (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)<br>
+    Compare bulk decay on the 2,000 × 2,000 lattice with the smaller grid along both directions.
+- [ ] [Wahl et al. (2014) · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)<br>
     Sample 225 disorder realizations per size through 100 × 100 and compare the extrapolated flat-band gap.
+- [ ] [Wahl et al. (2014) · Fig. 9](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-9)<br>
+    Extend the entropy calculation through 4,600 sites and check the fitted area-law coefficient.
+- [ ] [Wahl et al. (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)<br>
+    Calculate hopping on a 20,000-site boundary and compare its long-distance slope with the 4,096-site result.
 
 ### Basis size, sampling and timing
 
@@ -59,7 +65,7 @@ Pick a result and check for saved data first. When a comparison is complete, lin
     Run the ring with 128 Gaussians and 1,000 Fock states and compare steady-state occupation and coherence.
 - [ ] [Tosca et al. · Figs. 6–8](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling)<br>
     Run lattices with sides 5, 6, 8, 10 and 12 and compare steady-state parity and relaxation-gap scaling.
-- [ ] [Schindler et al. · Figs. 1, 2, S1](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)<br>
+- [ ] [Schindler et al. · Figs. 1, 2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)<br>
     Compare energies and magnetization at 16 and 22 spins with exact results and average susceptibility over 1,000 samples.
 - [ ] [Schindler et al. · Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-5-finite-longitudinal-disorder-crossover)<br>
     Repeat the longitudinal-field scan at 150 spins and compare the susceptibility and entropy crossover with the 50-spin run.
@@ -81,6 +87,8 @@ Each open question links to the comparison and its next check.
 
 - [ ] **Bosonic qubits** · [The central Wigner peak in Fig. 7 at amplitude four](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bourassa_2021_bosonic/#note-the-central-wigner-peak-in-fig-7-at-amplitude-four)<br>
     Compare the cutoff rule and retained trace after each optical operation at amplitude four.
+- [ ] **Chiral GfPEPS** · [Check the correlation slopes in Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-check-the-correlation-slopes-in-fig-2)<br>
+    Compare the original correlation data or plotting convention with the normalized trace norm at several distances along each direction.
 - [ ] **Electron–phonon** · [Peak heights and widths in Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights-and-widths-in-fig-5)<br>
     Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
 - [ ] **Electron–phonon** · [Variance minima in Figs. 6 and 7](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-variance-minima-in-figs-6-and-7)<br>

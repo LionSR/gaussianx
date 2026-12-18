@@ -11,6 +11,10 @@
 {%- endmacro %}
 
 {% macro observation(note) %}
+{% for old_id in note.aliases|default([]) %}
+<a id="{{ old_id|e }}"></a>
+
+{% endfor %}
 {{ "???" if note.collapsed|default(false) else "!!!" }} reproduction {{ codes(note)|join(" ") or "context" }} "{{ badges(note) }}**{{ note.note }}**{.note-title #{{ anchor(note) }}}"
 {{ note.body|indent(4,true) }}
 {% if note.next_check is defined %}

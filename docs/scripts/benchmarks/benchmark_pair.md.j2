@@ -30,9 +30,9 @@
 </div>
 {% endmacro %}
 
-{% macro paper_caption(captions, combined=false) %}
+{% macro paper_caption(captions) %}
 <details class="fig-note fig-paper" markdown="1">
-<summary>Original caption{% if combined or captions|length > 1 %}s{% endif %}</summary>
+<summary>Original caption{% if captions|length > 1 %}s{% endif %}</summary>
 
 {% for caption in captions %}
 <cite>{{ source(caption.source, caption.ref|default("")) }}</cite>
@@ -45,14 +45,19 @@
 
 {% macro comparison(figure) %}
 <div class="fig-pair" markdown="1">
-<div class="fig-pair-grid{% if figure.paper is not defined %} single{% endif %}" markdown="1">
+<div class="fig-pair-grid{% if figure.paper is not defined or figure.calculation is not defined %} single{% endif %}" markdown="1">
 {% if figure.paper is defined %}
 {{ pane(figure.paper) -}}
 {% endif %}
+{% if figure.calculation is defined %}
 {{ pane(figure.calculation, true) -}}
+{% endif %}
 </div>
 {% if figure.paper is defined %}
-{{ paper_caption(figure.paper.captions, figure.paper.combined|default(false)) -}}
+{{ paper_caption(figure.paper.captions) -}}
+{% endif %}
+{% if figure.calculation is defined %}
+{% if figure.paper is defined %}
 <details class="fig-note fig-calculation" open markdown="1">
 <summary>Calculation{% if figure.limits|default(false) %} and limits{% endif %}</summary>
 {% else %}
@@ -77,6 +82,7 @@
 </details>
 {% else %}
 </div>
+{% endif %}
 {% endif %}
 </div>
 {% endmacro %}

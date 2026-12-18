@@ -13,6 +13,7 @@ papers:
     comparison: Theory
     coverage: Analytical Gaussian identities checked in Fock space
   - arxiv: 2409.11628v1
+    anchor: arxiv240911628-figure-4-time-evolution-of-complex-phase
     authors: Guaita, Hackl & Quella (2024)
     comparison: Figs. 4, 6, 8
     coverage: Phases of Gaussian transformations
@@ -160,7 +161,8 @@ content:
             3. **[Eq. (196)][2409-eq196]:** Labels the right-hand side $\frac{2(a^2-c^2)}{a^2 - 2c^2 + a^2\cosh(2\sqrt{a^2-c^2})}$ as $|\langle J|e^{\widehat{K}}|J\rangle|^2$, when it actually equals $|\langle J|e^{\widehat{K}}|J\rangle|^4$. Along $c = 0$, the contours of published Fig. 6 sit at $a = \operatorname{arccosh}(v^{-2}) = 1.016, 1.681, 2.519, 3.912$, so the figure plots the true modulus $v = (\text{RHS})^{1/4}$.
             4. **[Eq. (197)][2409-eq197]:** Drops the square on $\cos(R)$ in the denominator of the $a^2 \le c^2$ branch. The denominator should be $c + (R-c)\cos^2 R$, not $c + (R-c)\cos R$.
 
-  - section: arXiv:2409.11628 Figure 8 — Fermionic $\mathrm{Spin}(4)$ overlap map {#arxiv240911628-figure-8-fermionic-spin4-overlap-map}
+  - section: arXiv:2409.11628 Figure 8 — Fermionic $\mathrm{Spin}(4)$ overlap map
+    id: arxiv240911628-figure-8-fermionic-spin4-overlap-map
 
   - figure:
       paper:
@@ -189,7 +191,8 @@ content:
             In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$. It also prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which comes from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
 
   - section: |-
-      Diagnostics — Kähler bipartitions, $4\pi$ double-cover, and $U_3$ parity filter {#diagnostics-kahler-bipartitions-4pi-double-cover-and-u3-parity-filter}
+      Diagnostics — Kähler bipartitions, $4\pi$ double-cover, and $U_3$ parity filter
+    id: diagnostics-kahler-bipartitions-4pi-double-cover-and-u3-parity-filter
 
   - figure:
       calculation:

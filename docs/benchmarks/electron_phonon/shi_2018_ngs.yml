@@ -90,8 +90,11 @@ content:
         - Pairing fields and charge order
         - Compared
       - - Fig. 14
-        - Schematic of non-Gaussian variational manifold & tangent space
-        - Schematic (excluded)
+        - Tangent plane of the non-Gaussian variational manifold
+        - Schematic
+      - - Independent check
+        - Tangent-space excitation energies at two hopping amplitudes
+        - Compared with exact diagonalization
   - text: |-
       This benchmark covers all four models and the tangent-space method of Shi, Demler, and Cirac (2018). First, it covers single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons in the Lee–Low–Pines (LLP) frame. Second, it covers the Ohmic spin–boson and anisotropic Kondo impurities in the parity-decoupled frame. Third, it covers the 2D spinful Holstein model at zero temperature with a variational Lang–Firsov transform, plus linearized tangent-space dynamics. Every plot compares digitized readings from the arXiv source figures against deterministic `gaussianx` results with no fitted parameters.
 
@@ -207,7 +210,8 @@ content:
           body: |-
             `gaussianx` computes conditional phonon means $\langle x_i \rangle$ and $\langle p_i \rangle$ on the 50-site SSH chain at $\omega_0 = 0.5\,t_0$. It runs at $(g, k) = (0.5, 0)$ and $(1, 0.88)$. It also computes connected position covariances $\langle \delta x_i \delta x_j \rangle - \delta_{ij}$ on central sites $i, j \in [-10, 10]$ relative to the electron.
 
-  - section: Figure 5 — Polaron injection spectral functions and Gram spectra
+  - section: Fig. 5 · Polaron injection spectra
+    id: figure-5-polaron-injection-spectral-functions-and-gram-spectra
 
   - figure:
       paper:
@@ -221,19 +225,31 @@ content:
               The spectral functions of the 1D Holstein model and the 1D SSH model, where the system size $N = 50$, the phonon frequency $\omega_0 = 0.5$, and $t_0$ taken as the unit of energy. (a) The polaron momentum $k = 0$ for $g = 0.5$ (solid blue curve) and $g = 1$ (dashed red curve) in the Holstein model; (b) The polaron momentum $k = 0$ for $g = 0.5$ (solid blue curve) and $k = 0.88$ for $g = 1$ (dashed red curve) in the SSH model.
             ref: fig5
       calculation:
-        title: gaussianx · peak positions reproduced · line shapes open
+        title: GaussianX · Damped spectra at $Tt_0=40$
         images:
           - path: shi_2018_ngs/repro_fig5_spectral.webp
-            alt: gaussianx Fig. 5 Damped
-          - path: shi_2018_ngs/repro_fig5_gram.webp
-            alt: gaussianx Fig. 5 Gram
+            alt: Damped injection spectra for the Holstein and SSH models
       result: |-
-        **Agreement:** Both undamped injection spectra at $Tt_0=100$ reproduce all 14 peak positions within reading error. For example, the triangular window gives $-2.171$ for Holstein $g=0.5$ (printed $-2.168 \pm 0.012$) and $-2.754$ for $g=1$ (printed $-2.747\pm0.015$). The separate Gram spectrum agrees on 11 of 14 positions.
+        The damped calculation shows the Holstein and SSH spectra for the four settings in [Fig. 5][fig5]. The [longer, undamped runs](#undamped-injection-and-gram-spectra) recover the peak positions. Peak heights and widths remain open.
       limits: true
       details:
         - title: Calculation setup
           body: |-
-            `gaussianx` computes the single-electron addition spectral function $A_k(\omega) = \pi^{-1} \mathrm{Re}\,\int_0^T e^{(i\omega - \eta)t} C(t)\,dt$ from the phase-resolved Gaussian return amplitude $C(t) = \langle \Psi(0) | \Psi(t) \rangle$. The system has $N = 50$ sites and phonon frequency $\omega_0 = 0.5\,t_0$. Plots show a damped $T t_0 = 40$ window and an undamped $T t_0 = 100$ window with Gram-matrix analysis.
+            `gaussianx` computes the single-electron addition spectral function $A_k(\omega) = \pi^{-1} \mathrm{Re}\,\int_0^T e^{(i\omega - \eta)t} C(t)\,dt$ from the phase-resolved Gaussian return amplitude $C(t) = \langle \Psi(0) | \Psi(t) \rangle$. The system has $N = 50$ sites and phonon frequency $\omega_0 = 0.5\,t_0$. The plotted window is $Tt_0=40$ with damping.
+
+  - section: Undamped injection and Gram spectra
+    id: undamped-injection-and-gram-spectra
+
+  - figure:
+      calculation:
+        title: GaussianX · Window and Gram-matrix checks at $Tt_0=100$
+        images:
+          - path: shi_2018_ngs/repro_fig5_gram.webp
+            alt: Rectangular and triangular injection spectra above the non-negative Gram spectra
+      result: |-
+        Each column uses one of the four parameter settings in [Fig. 5][fig5]. The top two rows use rectangular and triangular windows. The bottom row shows the Gram-matrix spectrum. Dotted lines mark the printed peaks.
+
+        **Agreement:** Both undamped injection spectra at $Tt_0=100$ reproduce all 14 peak positions within reading error. For example, the triangular window gives $-2.171$ for Holstein $g=0.5$ (printed $-2.168 \pm 0.012$) and $-2.754$ for $g=1$ (printed $-2.747\pm0.015$). The separate Gram spectrum agrees on 11 of 14 positions.
 
   - note: Peak heights and widths in Fig. 5
     severity: 3
@@ -510,7 +526,8 @@ content:
           body: |-
             The system is a $10 \times 10$ lattice with $\omega_0 = 10\,t_0$ and $g = 0.5\,\omega_0$. `gaussianx` maps the momentum-space pairing field $\Delta_k$ at $\mu = -5.3$ (a) and real-space checkerboard phonon displacement $\langle x_i \rangle$ at $\mu = -5$ (b). Panels (c, d) map the momentum-space phonon position covariance $(\Gamma_{b,q})_{xx}$ in the SC ($\mu = -5.3$) and CDW ($\mu = -5$) phases.
 
-  - section: Figure 14 — Tangent-space excitation spectra against exact diagonalization
+  - section: Fig. 14 · Tangent plane of the variational manifold
+    id: figure-14-tangent-space-excitation-spectra-against-exact-diagonalization
 
   - figure:
       paper:
@@ -523,19 +540,32 @@ content:
             text: |-
               The schematic of the non-Gaussian state manifold in the Hilbert space, where the green plane denotes the tangent space. The Hamiltonian generates the vector $|\Psi_\parallel\rangle + |\Psi_\perp\rangle$.
             ref: fig14
+
+  - section: Tangent-space excitations against exact diagonalization
+    id: tangent-space-excitations
+
+  - text: |-
+      [Fig. 14][fig14] is a schematic of the variational manifold and tangent plane with no numerical data. `gaussianx` builds the general tangent-space operator from real- and imaginary-time flows. We test it against 80-level exact diagonalization on one electron hopping across a bond ($t = 0.6, 0.2$). The bond couples to one oscillator ($\omega_b = 1$, $g \le 2$) dressed by a moving `ConditionalWeyl` gate.
+
+      Across 21 couplings, the Kähler defect stays below $1.5 \times 10^{-12}$ with no Ritz-bound violations. Fock-space finite differences match the metric, symplectic form, and projected Hamiltonian eigenvalues to $6.4 \times 10^{-10}$.
+
+  - figure:
       calculation:
-        title: gaussianx — Validation (t = 0.6 & t = 0.2 vs Fock ED)
+        title: GaussianX · Hopping $t = 0.6$
         images:
           - path: shi_2018_ngs/repro_fig14_tangent_hop06.webp
-            alt: gaussianx Tangent t=0.6
-          - path: shi_2018_ngs/repro_fig14_tangent_hop02.webp
-            alt: gaussianx Tangent t=0.2
+            alt: Excitation energies and tangent-space weights at hopping 0.6
       result: |-
-        **Agreement:** Across 21 couplings, the Kähler defect stays below $1.5 \times 10^{-12}$ with no Ritz-bound violations. Fock-space finite differences match the metric, symplectic form, and projected Hamiltonian eigenvalues to $6.4 \times 10^{-10}$. The linearized flow matches the lowest gap within $0.42\%$ at $t = 0.6$ and $1.8\%$ at $t = 0.2$.
+        At $t = 0.6$, the lowest gap from the linearized flow agrees with exact diagonalization to within $0.42\%$.
 
-        **Scope & limits:** For $g \gtrsim 0.5$, the third and fourth tangent modes depart from exact levels 3 and 4. Multi-phonon excitations lie outside the 4-mode tangent plane. Also, [Eq. (14)][eq14] of arXiv:1707.05902 evaluates only the projected Hamiltonian $h_+$, while the full linearized flow uses $h_+ + h_-$.
-      limits: true
-      details:
-        - title: Calculation setup
-          body: |-
-            Published Fig. 14 is a schematic of the variational manifold and tangent plane with no numerical data. `gaussianx` builds the general tangent-space operator from real- and imaginary-time flows. We test it against 80-level exact diagonalization on one electron hopping across a bond ($t = 0.6, 0.2$). The bond couples to one oscillator ($\omega_b = 1$, $g \le 2$) dressed by a moving `ConditionalWeyl` gate.
+  - figure:
+      calculation:
+        title: GaussianX · Hopping $t = 0.2$
+        images:
+          - path: shi_2018_ngs/repro_fig14_tangent_hop02.webp
+            alt: Excitation energies and tangent-space weights at hopping 0.2
+      result: |-
+        At $t = 0.2$, the lowest gap agrees to within $1.8\%$.
+
+  - text: |-
+      **Scope & limits:** For $g \gtrsim 0.5$, the third and fourth tangent modes depart from exact levels 3 and 4. Multi-phonon excitations lie outside the 4-mode tangent plane. Also, [Eq. (14)][eq14] of arXiv:1707.05902 evaluates only the projected Hamiltonian $h_+$, while the full linearized flow uses $h_+ + h_-$.

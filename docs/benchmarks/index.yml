@@ -48,7 +48,7 @@ running: |-
   ```
 
 coverage: |-
-  The {paper_count} papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+  The {paper_count} papers include two theory papers. Figure and table numbers follow the cited arXiv version. Open a comparison to see the calculations, any independent checks and which reference curves came from the paper.
 
 groups:
   electron_phonon:

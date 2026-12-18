@@ -83,7 +83,12 @@
 {% elif block.gallery is defined %}
 {{ gallery(block.gallery) }}
 {% elif block.section is defined %}
-{{ "#" * block.level|default(2) }} {{ block.section }}
+{% for old_id in block.aliases|default([]) %}
+<a id="{{ old_id|e }}"></a>
+
+{% endfor %}
+{{ "#" * block.level|default(2) }} {{ block.section }}{% if block.id is defined %} { #{{ block.id }} }{% endif %}
+
 {% elif block.divider is defined %}
 ---
 {% else %}

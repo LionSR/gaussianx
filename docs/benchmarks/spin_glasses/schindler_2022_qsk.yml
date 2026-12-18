@@ -3,15 +3,16 @@ id: quantum-sherringtonkirkpatrick-model-and-generalized-coherent-states-arxiv22
 illustration: spins
 label: Spin glasses
 scope: Mixed sizes
-scope_note: The largest runs reach 200 spins. Exact comparisons in Figs. 1 and S1 stop at 12. Figure 5 uses 50 spins instead of 150.
+scope_note: The largest runs reach 200 spins. Exact comparisons in Figs. 1 and 6 stop at 12. Figure 5 uses 50 spins instead of 150.
 
 intro: |-
   A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
 
 papers:
   - arxiv: 2204.02923v2
+    anchor: figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain
     authors: Schindler et al. (2022)
-    comparison: Figs. 1–5, S1
+    comparison: Figs. 1–6
     coverage: "**Mixed sizes**{.scope} Up to 200 spins, 50 vs 150 in Fig. 5"
     references:
       2204-eq6: S0.E6
@@ -22,7 +23,7 @@ papers:
       2204-fig3: S0.F3
       2204-fig4: S0.F4
       2204-fig5: S0.F5
-      2204-figs1: S0.F6
+      2204-fig6: S0.F6
   - arxiv: 2012.12162v3
     authors: Guaita et al. (2021)
     comparison: Theory
@@ -33,7 +34,7 @@ citation: |-
   P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [arXiv:2204.02923](https://arxiv.org/abs/2204.02923); T. Guaita, L. Hackl, T. Shi, E. Demler, and J. I. Cirac, *Generalization of group-theoretic coherent states for variational calculations*, Phys. Rev. Research **3**, 023090 (2021), [arXiv:2012.12162](https://arxiv.org/abs/2012.12162).
 
 method: |-
-  For the transverse-field quantum Sherrington–Kirkpatrick (QSK) model, every spin couples to every other spin. We compare Figs. 1–5 and Fig. S1 of Schindler et al. (2022, `arXiv:2204.02923`). Guaita et al. (2021, `arXiv:2012.12162`) provide the analytical framework and have no numerical figures.
+  For the transverse-field quantum Sherrington–Kirkpatrick (QSK) model, every spin couples to every other spin. We compare Figs. 1–6 of Schindler et al. (2022, `arXiv:2204.02923`). Guaita et al. (2021, `arXiv:2012.12162`) provide the analytical framework and have no numerical figures.
 
   We use pole-free Chart B coordinates for spin-$1/2$ generalized coherent states (GCS), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, and add a fixed-ancilla thermal extension. The division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) takes $O(N^3)$ time and $O(N^2)$ memory. To estimate subsystem Rényi-2 entropies, we sample the purity with spin-1 Monte Carlo using `16,384` samples per disorder realization.
 
@@ -71,7 +72,7 @@ content:
         - "`2204.02923`"
         - Susceptibility and entropy in a longitudinal field
         - "**Partial · 50 vs 150 spins**{.scope}"
-      - - Fig. S1
+      - - Fig. 6
         - "`2204.02923`"
         - Transverse magnetization
         - "**Partial · 8 and 12 spins, 200 samples**{.scope}"
@@ -80,7 +81,7 @@ content:
         - Purely analytical group-theoretic GCS framework (0 numerical figures/tables)
         - Theory only (verified via Chart B)
   - text: |-
-      This benchmark reproduces Figs. 1–5 and Fig. S1 of Schindler et al. (2022) for the all-to-all transverse-field Quantum Sherrington–Kirkpatrick (QSK) spin glass. It uses the pole-free Chart B manifold of spin-$1/2$ generalized coherent states (GCS) from Guaita et al. (2021), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$. We also add a Fixed-Ancilla Thermal Chart B extension.
+      This benchmark reproduces Figs. 1–6 of Schindler et al. (2022) for the all-to-all transverse-field Quantum Sherrington–Kirkpatrick (QSK) spin glass. It uses the pole-free Chart B manifold of spin-$1/2$ generalized coherent states (GCS) from Guaita et al. (2021), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$. We also add a Fixed-Ancilla Thermal Chart B extension.
   - text: |-
       `gaussianx` optimizes the state with a division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) in $O(N^3)$ time and $O(N^2)$ memory. It estimates subsystem Rényi-2 entropies using a spin-1 Monte Carlo purity estimator (`16,384` samples per realization). Because arXiv:2012.12162 is purely analytical with no numerical figures, all published panels come from arXiv:2204.02923. The runs reach full published scale up to $N = 200$ and $n_{\mathrm{samples}} = 1000$ disorder realizations. Total walltime is `6,426.9 s` on one AMD Instinct MI300A APU.
 
@@ -204,24 +205,25 @@ content:
         We plot the spin-glass susceptibility per site $\chi_{\mathrm{sg}}/N$ (solid, left axis) and entropy slope $C(N)$ (dashed, right axis) versus $g/J$. Longitudinal disorder spans $h/J \in \{0, 0.2, 0.5, 1.0\}$ at $N = 50$ (`1000` realizations; published Fig. 5 uses $N = 150$). Turning on $h > 0$ rounds the kink: near $g \approx 1.5J$, $\chi_{\mathrm{sg}}/N$ rises from $0.0233$ ($h = 0$) to $0.1149$ ($h = 1.0$). At the same time, the peak of $C(N)$ drops from $0.0949$ ($h = 0$) to $0.0325$ ($h = 1.0$).
       limits: true
 
-  - section: Figure S1 — Total transverse magnetization $M_x$
+  - section: Fig. 6 · Total transverse magnetization $M_x$
+    id: figure-s1-total-transverse-magnetization-m_x
 
   - figure:
       paper:
-        title: Published — arXiv:2204.02923 Fig. S1
+        title: Published — arXiv:2204.02923 Fig. 6
         images:
           - path: schindler_2022_qsk/orig_figS1_magnetization.webp
-            alt: Published Fig. S1
+            alt: Published Fig. 6
         captions:
-          - source: arXiv:2204.02923 Fig. S1
+          - source: arXiv:2204.02923 Fig. 6
             text: |-
               Total Magnetization $M_x$ as a function of the transverse field $g$ for ED (purple circles) and GCS (blue squares) for system sizes $N = 8, 12, 16, 22$ (from light to dark). All data is for $h = 0$ and averaged over $n_{\mathrm{samples}} = 1000$ disorder realizations.
-            ref: 2204-figs1
+            ref: 2204-fig6
       calculation:
         title: gaussianx
         images:
           - path: schindler_2022_qsk/repro_figS1_magnetization.webp
-            alt: gaussianx Fig. S1 Magnetization
+            alt: gaussianx Fig. 6 Magnetization
         scope: Partial · 8 and 12 spins, 200 samples
       result: |-
         We compute the total transverse magnetization $M_x = \sum_n \overline{\langle \sigma_n^x \rangle}$ at $N = 8, 12$ over `200` realizations. At $N = 12$ and $g = 1$, GCS ($10.400$) tracks ED ($10.260$), while CS gives $9.269$. At $g = 2$, GCS ($11.648$) matches ED ($11.634$), while CS gives $11.996$. Exact diagonalization at $N = 16, 22$ is outside the local CPU run scope.

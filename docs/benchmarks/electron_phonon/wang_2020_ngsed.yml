@@ -10,8 +10,9 @@ intro: |-
 
 papers:
   - arxiv: 1910.01792v3
+    anchor: arxiv191001792-fig-2-ngsed-iteration-convergence
     authors: Wang et al. (2020)
-    comparison: Figs. 2–17
+    comparison: Figs. 2–10, A1, B1, C1–C2, D1, E1–E2
     coverage: |-
       **Smaller clusters**{.scope} 8 or 10 sites for NGSED. Selected checks use all 16
     references:
@@ -35,6 +36,7 @@ papers:
       1910-fige1: A5.F1
       1910-fige2: A5.F2
   - arxiv: 2101.03495v3
+    anchor: companion-benchmark-td-ngsed-pump-dynamics-arxiv210103495
     authors: Wang et al. (2021)
     comparison: Figs. 2–8
     coverage: |-
@@ -55,7 +57,7 @@ citation: |-
 method: |-
   The papers used multi-node Arnoldi runs on $4 \times 4$ clusters. The electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. Our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry and $4{,}900$ states at half filling or $3{,}136$ when doped. Selected cuts use a closed-shell ten-site cluster with $63{,}504$ states.
 
-  The $4 \times 4$ checks cover finite-temperature free energy (Fig. 11), adiabatic mean field (Fig. 12) and the pure Holstein limit (Fig. 15). Both scripts accept `--cluster` or `--lattice square_4x4` for the full lattice.
+  The $4 \times 4$ checks cover finite-temperature free energy ([Fig. A1][1910-figa1]), adiabatic mean field ([Fig. B1][1910-figb1]) and the pure Holstein limit ([Fig. D1][1910-figd1]). Both scripts accept `--cluster` or `--lattice square_4x4` for the full lattice.
 
 modules: |-
   `gaussianx.models.ngsed`, `gaussianx.models.holstein.cdw`, `gaussianx.vqs.ExactKet`, `gaussianx.vqs.MatterBackend`, `gaussianx.transformations.WeylLangFirsov`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [reproduce_1910_01792_full.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_1910_01792_full.py), [reproduce_2101_03495.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsed/reproduce_2101_03495.py) · **Companion NGSMPS benchmark:** [Jiang & Shi (2026) — arXiv:2607.08176](jiang_2026_ngsmps.md)
@@ -100,25 +102,25 @@ content:
       - - Fig. 10
         - Hole-doped structure factors $N(\pi,\pi)$ and $S(\pi,\pi)$ ($\omega = 5t$)
         - "**Partial · 10 sites, 20% doping**{.scope}"
-      - - Fig. 11 (App. A1)
+      - - Fig. A1
         - Finite-temperature convergence of $E/N$ and $N(\pi,\pi)$ vs. $\beta$
         - "**Partial · 4 × 4 FEFVM, 8-site NGSED**{.scope}"
-      - - Fig. 12 (App. B1)
+      - - Fig. B1
         - Adiabatic ($\omega = 0$) MFT CDW gap $\Delta(\lambda)$
         - Compared
-      - - Fig. 13 (App. C1)
+      - - Fig. C1
         - Small-frequency ($\omega = t$) warm-up vs. direct convergence
         - "**Partial · 8 vs 16 sites**{.scope}"
-      - - Fig. 14 (App. C2)
+      - - Fig. C2
         - Momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$
         - "**Partial · 8 vs 16 sites**{.scope}"
-      - - Fig. 15 (App. D1)
+      - - Fig. D1
         - "Pure Holstein ground-state energy: NGSED vs. pure NGS+GS"
         - "**Partial · 8-site NGSED, 4 × 4 NGS+GS**{.scope}"
-      - - Fig. 16 (App. E1)
+      - - Fig. E1
         - FFLO momentum and real-space $s$-wave Cooper-pair correlations
         - "**Partial · 8 vs 16 sites**{.scope}"
-      - - Fig. 17 (App. E2)
+      - - Fig. E2
         - |-
           $d$-wave and extended-$s$-wave pairing correlations ($\lambda = 1 \dots 4$)
         - "**Partial · 8 vs 16 sites**{.scope}"
@@ -156,7 +158,7 @@ content:
         - Post-pump Fourier spectra of $N(\pi,\pi)$ and $S(\pi,\pi)$ vs. $A_0$ and $\omega$
         - "**Partial · 8 vs 16 sites**{.scope}"
   - text: |-
-      The original papers used multi-node Arnoldi runs on $4 \times 4$ clusters ($D_e = 1.66 \times 10^8$ half-filled; $1.31 \times 10^8$ at $12.5\%$ doping). Local CPU runs solve NGSED and Kählerized TD-NGSED on the $C_4$-symmetric 8-site tilted periodic cluster ($D_e = 4{,}900$ half-filled; $3{,}136$ doped). Some cuts also use the closed-shell 10-site tilted cluster ($D_e = 63{,}504$). Exact $4 \times 4$ runs still cover adiabatic MFT (Fig. 12), finite-$T$ FEFVM (Fig. 11), and pure NGS+GS Holstein tests (Fig. 15). Both scripts accept `--cluster` or `--lattice square_4x4` for full $4 \times 4$ HPC runs. For the matrix product state extension (NGSMPS), see the [Jiang & Shi (2026) NGSMPS benchmark](jiang_2026_ngsmps.md).
+      The original papers used multi-node Arnoldi runs on $4 \times 4$ clusters ($D_e = 1.66 \times 10^8$ half-filled; $1.31 \times 10^8$ at $12.5\%$ doping). Local CPU runs solve NGSED and Kählerized TD-NGSED on the $C_4$-symmetric 8-site tilted periodic cluster ($D_e = 4{,}900$ half-filled; $3{,}136$ doped). Some cuts also use the closed-shell 10-site tilted cluster ($D_e = 63{,}504$). Exact $4 \times 4$ runs still cover adiabatic MFT ([Fig. B1][1910-figb1]), finite-$T$ FEFVM ([Fig. A1][1910-figa1]), and pure NGS+GS Holstein tests ([Fig. D1][1910-figd1]). Both scripts accept `--cluster` or `--lattice square_4x4` for full $4 \times 4$ HPC runs. For the matrix product state extension (NGSMPS), see the [Jiang & Shi (2026) NGSMPS benchmark](jiang_2026_ngsmps.md).
 
   - section: arXiv:1910.01792 Fig. 2 — NGSED Iteration Convergence
 
@@ -364,14 +366,15 @@ content:
         We solve the spin-balanced 2-hole sector ($N_\uparrow = N_\downarrow = 4$, $D_e = 44{,}100$) on the 10-site tilted periodic cluster. This gives $20\%$ doping, versus $12.5\%$ for 2 holes on $4 \times 4$. Doping suppresses both $N(\pi,\pi)$ and $S(\pi,\pi)$ compared to half filling. Their crossings sit near $u \approx 3.5$ ($\lambda = 2$) and $u \approx 7.3$ ($\lambda = 4$).
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 11 (Appendix A1) — Finite-Temperature Convergence vs. $\beta = 1/T$
+  - section: Fig. A1 · Finite-temperature convergence with inverse temperature $\beta = 1/T$
+    id: arxiv191001792-fig-11-appendix-a1-finite-temperature-convergence-vs-beta-1t
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. A1 (DQMC $4 \times 4$)
         images:
           - path: wang_2020_ngsed/orig_1910_fig11.webp
-            alt: Published 1910.01792 Fig. 11
+            alt: Published 1910.01792 Fig. A1
         captions:
           - source: arXiv:1910.01792 Fig. A1
             text: |-
@@ -381,20 +384,21 @@ content:
         title: gaussianx
         images:
           - path: wang_2020_ngsed/repro_1910_fig11.webp
-            alt: gaussianx 1910.01792 Fig. 11
+            alt: gaussianx 1910.01792 Fig. A1
         scope: Partial · 4 × 4 FEFVM, 8-site NGSED
       result: |-
         `gaussianx` does not run DQMC. Instead, `gaussianx.models.holstein.cdw` (FEFVM) solves the $4 \times 4$ Holstein model across inverse temperatures $\beta \in [1, 28]$. Dotted lines mark $T = 0$ 8-site NGSED energy asymptotes. At $\beta = 28$, FEFVM gives $E/N = -2.795, -2.834, -2.943\,t$ and $N(\pi,\pi) = 8.12, 7.22, 5.62$. Published $4 \times 4$ DQMC asymptotes are $-2.80, -2.85, -3.06\,t$ and $8.2, 7.1, 4.6$. At $\omega = 0.2t$ and $\beta = 4$, FEFVM shows the known thermal polaron band-narrowing overshoot before relaxing monotonically to the $T \to 0$ plateau.
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 12 (Appendix B1) — Adiabatic ($\omega = 0$) MFT CDW Gap
+  - section: Fig. B1 · Charge-density-wave gap in the adiabatic limit ($\omega = 0$)
+    id: arxiv191001792-fig-12-appendix-b1-adiabatic-omega-0-mft-cdw-gap
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. B1
         images:
           - path: wang_2020_ngsed/orig_1910_fig12.webp
-            alt: Published 1910.01792 Fig. 12
+            alt: Published 1910.01792 Fig. B1
         captions:
           - source: arXiv:1910.01792 Fig. B1
             text: CDW gap $\Delta$ as a function of $\lambda$ in the adiabatic $\omega = 0$ limit, obtained by solving [Eq. (B9)][1910-eqb9].
@@ -403,19 +407,20 @@ content:
         title: gaussianx · 4 × 4 and 64 × 64 mean field
         images:
           - path: wang_2020_ngsed/repro_1910_fig12.webp
-            alt: gaussianx 1910.01792 Fig. 12
+            alt: gaussianx 1910.01792 Fig. B1
       result: |-
         `gaussianx` solves the Appendix B gap equation $2\lambda N^{-1}\sum'_{\mathbf{k}\sigma} \tanh(\beta E_{\mathbf{k}}/2)/E_{\mathbf{k}} = 1$ directly. Solid and dashed curves show $4 \times 4$ ($\beta = 100$) and $64 \times 64$ (thermodynamic limit). On $4 \times 4$, the gap is $\Delta(\lambda = 1.0) = 1.409\,t$ and crosses $2.0\,t$ at $\lambda = 1.28$. This matches the printed curve.
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 13 (Appendix C1) — Warm-Up Convergence at Small Frequency ($\omega = t$)
+  - section: Fig. C1 · Convergence with and without a warm start at $\omega = t$
+    id: arxiv191001792-fig-13-appendix-c1-warm-up-convergence-at-small-frequency-omega-t
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. C1
         images:
           - path: wang_2020_ngsed/orig_1910_fig13.webp
-            alt: Published 1910.01792 Fig. 13
+            alt: Published 1910.01792 Fig. C1
         captions:
           - source: arXiv:1910.01792 Fig. C1
             text: |-
@@ -425,20 +430,21 @@ content:
         title: gaussianx
         images:
           - path: wang_2020_ngsed/repro_1910_fig13.webp
-            alt: gaussianx 1910.01792 Fig. 13
+            alt: gaussianx 1910.01792 Fig. C1
         scope: Partial · 8 vs 16 sites
       result: |-
         On 8-site PBC at $\omega = t$, `gaussianx` reproduces the local-minimum trapping. Direct starts at $\omega = t$ from small uniform $\lambda_{\mathbf{q}}$ (dashed) trap the solver in a higher-energy AFM basin. This occurs across $u \in [1, 3]$ ($\lambda = 2$) and $u \in [4, 7]$ ($\lambda = 4$). Ramping $\omega' = \alpha\omega$ and $g' = \sqrt{\alpha} g$ through $\alpha = 16 \to 8 \to 4 \to 2 \to 1$ (solid) reaches the lower-energy CDW ground state.
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 14 (Appendix C2) — Effective Interaction $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$
+  - section: Fig. C2 · Effective interaction $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$
+    id: arxiv191001792-fig-14-appendix-c2-effective-interaction-u_mathbfqmathrmeff-at-omega-t
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. C2
         images:
           - path: wang_2020_ngsed/orig_1910_fig14.webp
-            alt: Published 1910.01792 Fig. 14
+            alt: Published 1910.01792 Fig. C2
         captions:
           - source: arXiv:1910.01792 Fig. C2
             text: |-
@@ -448,20 +454,21 @@ content:
         title: gaussianx
         images:
           - path: wang_2020_ngsed/repro_1910_fig14.webp
-            alt: gaussianx 1910.01792 Fig. 14
+            alt: gaussianx 1910.01792 Fig. C2
         scope: Partial · 8 vs 16 sites
       result: |-
-        Bars show the momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ from the warm-up states of Fig. 13. Stronger phonon retardation widens the spread between $U_{(0,0)}^{(\mathrm{eff})} = U - 2\lambda t$ and finite-$\mathbf{q}$ modes. That spread reaches $\sim 3.5\,t$ ($\lambda = 2$) and $\sim 6.5\,t$ ($\lambda = 4$). Both match the printed bar heights closely.
+        Bars show the momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ from the warm-up states of [Fig. C1][1910-figc1]. Stronger phonon retardation widens the spread between $U_{(0,0)}^{(\mathrm{eff})} = U - 2\lambda t$ and finite-$\mathbf{q}$ modes. That spread reaches $\sim 3.5\,t$ ($\lambda = 2$) and $\sim 6.5\,t$ ($\lambda = 4$). Both match the printed bar heights closely.
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 15 (Appendix D1) — NGSED vs. Pure Gaussian NGS+GS Energies
+  - section: Fig. D1 · Ground-state energies from NGSED and NGS+GS
+    id: arxiv191001792-fig-15-appendix-d1-ngsed-vs-pure-gaussian-ngsgs-energies
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. D1
         images:
           - path: wang_2020_ngsed/orig_1910_fig15.webp
-            alt: Published 1910.01792 Fig. 15
+            alt: Published 1910.01792 Fig. D1
         captions:
           - source: arXiv:1910.01792 Fig. D1
             text: |-
@@ -471,20 +478,21 @@ content:
         title: gaussianx
         images:
           - path: wang_2020_ngsed/repro_1910_fig15.webp
-            alt: gaussianx 1910.01792 Fig. 15
+            alt: gaussianx 1910.01792 Fig. D1
         scope: Partial · 8-site NGSED, 4 × 4 NGS+GS
       result: |-
         This test compares two `gaussianx` solvers on the pure Holstein model ($u = 0$). It pairs `gaussianx.models.ngsed` on 8-site PBC (solid brown) against `gaussianx.models.holstein.cdw` on $4 \times 4$ pure NGS+GS (blue squares). Both agree closely across all four phonon frequencies from $\lambda = 0.5$ to $5.0$. A small finite-size kinetic offset appears at $\lambda \le 1$ between the 8-site and $4 \times 4$ clusters.
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 16 (Appendix E1) — FFLO Momentum and Real-Space Cooper-Pair Correlations
+  - section: Fig. E1 · FFLO and real-space Cooper-pair correlations
+    id: arxiv191001792-fig-16-appendix-e1-fflo-momentum-and-real-space-cooper-pair-correlations
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. E1
         images:
           - path: wang_2020_ngsed/orig_1910_fig16.webp
-            alt: Published 1910.01792 Fig. 16
+            alt: Published 1910.01792 Fig. E1
         captions:
           - source: arXiv:1910.01792 Fig. E1
             text: |-
@@ -494,20 +502,21 @@ content:
         title: gaussianx
         images:
           - path: wang_2020_ngsed/repro_1910_fig16.webp
-            alt: gaussianx 1910.01792 Fig. 16
+            alt: gaussianx 1910.01792 Fig. E1
         scope: Partial · 8 vs 16 sites
       result: |-
         On the 8-site tilted periodic cluster ($\omega = 5t$), `gaussianx` evaluates phonon-dressed momentum pairing $P_{\mathbf{q}}^{(s)}$ (Eq. E2) and real-space correlations $\langle\Delta^{(s)\dagger}_{\mathbf{i}+\Delta\mathbf{r}}\Delta^{(s)}_{\mathbf{i}}\rangle$. Runs sit at the crossover points $u = 1.9, 3.8, 5.8, 7.8$ for $\lambda = 1, 2, 3, 4$. Zero-momentum pairing $P_{(0,0)}^{(s)}$ drops monotonically ($0.468 \to 0.448 \to 0.435 \to 0.428$) as $\lambda$ grows. Spatial correlations stay concentrated on the local site and its periodic images.
       limits: true
 
-  - section: arXiv:1910.01792 Fig. 17 (Appendix E2) — $d$-Wave and Extended-$s$-Wave Pairing Correlations
+  - section: Fig. E2 · $d$-wave and extended-$s$-wave pairing correlations
+    id: arxiv191001792-fig-17-appendix-e2-d-wave-and-extended-s-wave-pairing-correlations
 
   - figure:
       paper:
         title: Published — arXiv:1910.01792 Fig. E2
         images:
           - path: wang_2020_ngsed/orig_1910_fig17.webp
-            alt: Published 1910.01792 Fig. 17
+            alt: Published 1910.01792 Fig. E2
         captions:
           - source: arXiv:1910.01792 Fig. E2
             text: (a1–a4) $d$-wave and (b1–b4) extended-$s$-wave pairing correlations for $\lambda = 1, 2, 3$, and $4$, respectively.
@@ -516,7 +525,7 @@ content:
         title: gaussianx
         images:
           - path: wang_2020_ngsed/repro_1910_fig17.webp
-            alt: gaussianx 1910.01792 Fig. 17
+            alt: gaussianx 1910.01792 Fig. E2
         scope: Partial · 8 vs 16 sites
       result: |-
         `gaussianx` computes phonon-dressed $d$-wave ($P_d$) and extended-$s$-wave ($P_{s^*}$) pairing correlations using Eq. (E5) on 8-site PBC ($\omega = 5t$). Across all four couplings, $P_d$ jumps from near zero in the CDW phase to $\approx 0.64$ in the AFM phase (published $\approx 0.62\text{–}0.65$). Meanwhile, $P_{s^*}$ rises smoothly with $u$, from $0.43, 0.32, 0.20, 0.12$ at $u = 0$ to $0.52\text{–}0.57$ at $u = 10$. Neither non-local channel peaks above the AFM baseline in the intermediate regime.
