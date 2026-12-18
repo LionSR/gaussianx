@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: charge-order -->
+
 ??? info "Figure and table guide · arXiv:1910.01792"
 
     | Item | Description | Status |

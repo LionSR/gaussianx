@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: purification -->
+
 ??? info "Figure and table guide · arXiv:2009.11884"
 
     | Item | Description | Status |

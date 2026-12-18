@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: hubbard -->
+
 This benchmark compares all 25 numerical figures and both numerical tables from three Kraus–Cirac–Osborne studies of the spin-$1/2$ Fermi–Hubbard model. Paper 1 (`1005.5284`) solves homogeneous, thermal, trapped, and ramped $10\times 10$ lattices within generalized Hartree–Fock theory (gHFT). Paper 2 (`1305.4577`) applies deterministic quartet states (`QuartetGaussian` / $\mathrm{FSBS}_4$) to the doped repulsive $10\times 10$ lattice. Paper 3 (`1206.3102`) tests mixed-state Lindblad TDVP under spin-flip dissipation on the 1D $L = 4$ chain.
 
 ---

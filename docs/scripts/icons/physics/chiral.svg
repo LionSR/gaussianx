@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M22 25H126V73H22ZM22 41H126M22 57H126M48 25V73M74 25V73M100 25V73" stroke-opacity=".28"/>
+  <g fill="currentColor" stroke="none">
+    <g class="warm"><circle cx="22" cy="25" r="4.3"/><circle cx="48" cy="25" r="4.3"/><circle cx="74" cy="25" r="4.3"/><circle cx="100" cy="25" r="4.3"/><circle cx="126" cy="25" r="4.3"/></g>
+    <g><circle cx="22" cy="41" r="3.2"/><circle cx="48" cy="41" r="3.2"/><circle cx="74" cy="41" r="3.2"/><circle cx="100" cy="41" r="3.2"/><circle cx="126" cy="41" r="3.2"/></g>
+    <g><circle cx="22" cy="57" r="3.2"/><circle cx="48" cy="57" r="3.2"/><circle cx="74" cy="57" r="3.2"/><circle cx="100" cy="57" r="3.2"/><circle cx="126" cy="57" r="3.2"/></g>
+    <g><circle cx="22" cy="73" r="3.2"/><circle cx="48" cy="73" r="3.2"/><circle cx="74" cy="73" r="3.2"/><circle cx="100" cy="73" r="3.2"/><circle cx="126" cy="73" r="3.2"/></g>
+  </g>
+  <path class="warm" d="M22 19Q74 -7 126 19m-8 1 8-1-4-7" stroke-width="2.6"/>
+  <path d="M48 57Q74 37 100 57" stroke-dasharray="3 4"/>
+  <ellipse cx="74" cy="56" rx="33" ry="12" fill="currentColor" fill-opacity=".08"/>
+</svg>

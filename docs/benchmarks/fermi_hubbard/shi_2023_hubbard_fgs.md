@@ -3,7 +3,7 @@
 <div class="bench-meta" markdown="1">
 **Paper:** Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
 
-**Coverage:** **6** total items · **6 / 6** numerical figures (Figs. 1–6) reproduced 1-to-1 · **0** tables or schematics.
+In Figs. 4–6 the Monte Carlo and experimental reference points come from published data.
 
 <details markdown="1">
 <summary>Code and compute details</summary>
@@ -15,6 +15,8 @@
 </details>
 
 </div>
+
+<!-- illustration: binding -->
 
 This benchmark reproduces all six numerical figures of Shi, He, Liu, and Zhang (`arXiv:2308.06700`). The study applies pure fermionic Gaussian states (FGS) to the attractive spin-$1/2$ Fermi–Hubbard model on 1D periodic chains ($L = 20, 40, 60$) and 2D periodic square lattices ($L = 4, 6, 8, 10$), then maps the spin-imbalanced attractive model ($\rho_\downarrow = 1 - \rho_\uparrow$) onto the spin-balanced repulsive Hubbard model via partial particle–hole duality.
 

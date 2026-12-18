@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: geometry -->
+
 ??? info "Figure and table guide · arXiv:2004.01015"
 
     | Item | Description | Status |

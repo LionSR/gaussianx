@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: spins -->
+
 ??? info "Figure and table guide · arXiv:2204.02923"
 
     | Item | Paper | Description | Status |

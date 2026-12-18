@@ -14,6 +14,8 @@
 
 </div>
 
+<!-- illustration: thermal-pairing -->
+
 ??? info "Figure and table guide · arXiv:1912.11907"
 
     | Item | Description | Status |

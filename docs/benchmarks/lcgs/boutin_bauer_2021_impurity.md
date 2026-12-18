@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: screening -->
+
 ## Coverage Ledger
 
 | Published item | Type | Local CPU scale (default) | Published / `--cluster` scale | Status | Benchmark section |

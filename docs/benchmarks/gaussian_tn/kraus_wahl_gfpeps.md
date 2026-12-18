@@ -3,12 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Papers:** C. V. Kraus, N. Schuch, F. Verstraete, and J. I. Cirac, *Fermionic Projected Entangled Pair States*, Phys. Rev. A **81**, 052338 (2010), [arXiv:0904.4667](https://arxiv.org/abs/0904.4667); T. B. Wahl, H.-H. Tu, N. Schuch, and J. I. Cirac, *Projected Entangled-Pair States Can Describe Chiral Topological States*, Phys. Rev. Lett. **111**, 236805 (2013), [arXiv:1308.0316](https://arxiv.org/abs/1308.0316); T. B. Wahl, S. T. Haßler, H.-H. Tu, J. I. Cirac, and N. Schuch, *Symmetries and boundary theories for chiral Projected Entangled Pair States*, Phys. Rev. B **90**, 115133 (2014), [arXiv:1405.0447](https://arxiv.org/abs/1405.0447).
 
+<span class="scope">Smaller disorder grid</span> In Fig. 5 of the 2014 study we sample 40 disorder realizations per size up to 60 × 60. The paper samples 225 up to 100 × 100.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`, `RiemannianBB`), `gaussianx.geometry.krylov` (`lanczos_ground_state_restarted`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
 
 **Compute:** Apple Silicon CPU (`arm64`), 20 logical cores, `float64` (`jax` CPU backend) — `kraus`: `21.40 s`, `wahl1308`: `174.29 s`, `wahl1405`: `63.93 s`, `plot`: `6.93 s` (total `266.55 s` / `4m 27s`).
 
-**Grand Total Coverage (3 papers):** **20** total figures · **13 / 13** numerical figures reproduced across 3 composite figures (`fig1_kraus_0904_gfpeps`, `fig2_wahl_1308_chiral`, `fig3_wahl_1405_boundary`) · **0** tables · **7** schematic figures excluded (`0904.4667` Figs. 1–2; `1308.0316` Fig. 1; `1405.0447` Figs. 1, 6, 11, 14).
+</details>
+
 </div>
+
+<!-- illustration: chiral -->
 
 Gaussian fermionic projected entangled-pair states (GfPEPS) parametrize two-dimensional fermionic tensor networks directly in terms of a local Majorana fiducial covariance matrix $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ contracted against maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$ through the exact Schur-complement map
 
@@ -127,9 +135,9 @@ In `gaussianx`, Layer 1 (`GaussianFPEPS`) implements this momentum-space pullbac
 
 # Part III — Wahl, Haßler, Tu, Cirac & Schuch (`arXiv:1405.0447`): Symmetries & Chiral Boundary Theories
 
-**Coverage (`arXiv:1405.0447`):** **14** total figures · **10 / 10** numerical figures (Figs. 2–5, 7–10, 12–13) reproduced · **4** schematic figures excluded (Figs. 1, 6, 11, 14: GfPEPS concatenation, cylinder/torus strings, region bipartition, and symmetry concatenation).
+**Coverage** · Nine numerical figures reproduced (Figs. 2–4, 7–10, 12–13) and <span class="scope">Partial · Fig. 5</span> on a smaller disorder grid. Four schematics (Figs. 1, 6, 11, 14) are excluded.
 
-??? info "Figure Coverage Ledger — arXiv:1405.0447 (10 / 10 numerical figures reproduced)"
+??? info "Figure coverage for arXiv:1405.0447 · 9 reproduced, 1 partial"
 
     | Item | Description | Status |
     |---|---|---|
@@ -137,7 +145,7 @@ In `gaussianx`, Layer 1 (`GaussianFPEPS`) implements this momentum-space pullbac
     | Fig. 2 | Bulk correlation decay $\|\gamma(\mathbf{r}-\mathbf{r}')\|_{\mathrm{tr}} \sim 1/r^3$ for $\lambda = 1/2$ | Reproduced (Fig. 3 panel e) |
     | Fig. 3 | Frustration-free parent Hamiltonian dispersion $\mathcal{H}_{\mathrm{ff}}$ ($\lambda = 1/2$, band touching at $(0,0)$) | Reproduced (Fig. 3 panel a inset) |
     | Fig. 4 | Phase diagram of perturbed $\tilde{\mathcal{H}}_{\mathrm{ff}}(\lambda, \mu_0, \nu_0)$ with $C = 0, -1, -2$ | Reproduced (Fig. 3 panel a) |
-    | Fig. 5 | Disordered flat-band gap $\Delta(N_v)$ vs. torus size $N_v$ with exponential fit $a e^{-bN_v} + c$ | Reproduced (Fig. 3 panel f) |
+    | Fig. 5 | Disordered flat-band gap $\Delta(N_v)$ vs. torus size $N_v$ with exponential fit $a e^{-bN_v} + c$ | <span class="scope">Partial · 40 vs 225 samples</span> (Fig. 3 panel f) |
     | Fig. 6 | Schematic cylinder cut and closed virtual string operators on a torus | Schematic (excluded) |
     | Fig. 7 | Chiral superconductor ($C = -1$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\lambda = 1/4, 1/2, 3/4$) | Reproduced (Fig. 3 panel b) |
     | Fig. 8 | Non-chiral ($C = 0$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\mu = 1/4, 1/2, 3/4$) | Reproduced (Fig. 3 panel b) |

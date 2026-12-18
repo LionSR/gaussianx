@@ -3,17 +3,27 @@
 <div class="bench-meta" markdown="1">
 **Paper:** R. Schmidt, M. Knap, D. A. Ivanov, J.-S. You, M. Cetina, and E. Demler, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) (tracking issue [#141](https://github.com/LionSR/gaussianx/issues/141), errata audit [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
+<span class="scope">Theory only</span> For Figs. 4 and 17, we calculate the theory curves. The experimental points appear only in the published figures.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.observable.fermion_fda`, `gaussianx.models.fermi_polaron.heavy_fda`, `gaussianx.fock` · **Benchmark script:** [benchmarks/fermi_polaron/reproduce_1702_08587.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/reproduce_1702_08587.py)
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1702.08587 (17 / 17 numerical figures reproduced 1-to-1; 5 schematics/conceptual items excluded)"
+<!-- illustration: ramsey -->
+
+??? info "Figure coverage for arXiv:1702.08587 · 17 theory comparisons"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 (`NewIntroV1b`) | Conceptual overview of time/frequency impurity response | Excluded (schematic) |
     | Fig. 2 (`FigureModel`) | Experimental hyperfine-state / Feshbach schematic | Excluded (schematic) |
     | Fig. 3 (`PhaseShiftFigSmall`) | Scattering phase shift $\delta_k$ in attractive, mixed, and repulsive regimes ($k_F r^* = 0$ vs. $0.8$) | Reproduced 1-to-1 |
-    | Fig. 4 (`InvSpecComparison3`) | Finite-$T$ reverse RF 2D spectral map $A(\omega)$ vs. $1/(k_F a)$ with Fumi onset curves ($T/T_F = 0.16, k_F r^* = 0.71$) | Reproduced 1-to-1 (theory panel; Kohstall et al. exp. data not redistributed) |
+    | Fig. 4 (`InvSpecComparison3`) | Finite-$T$ reverse RF 2D spectral map $A(\omega)$ vs. $1/(k_F a)$ with Fumi onset curves ($T/T_F = 0.16, k_F r^* = 0.71$) | <span class="scope">Theory only · panel a</span> Experiment by Kohstall et al. |
     | Fig. 5 (`InverseRFSingle2`) | Reverse RF spectral cuts at $T/T_F \in \{0.01, 0.16\}$, $k_F r^* = 0.71$, $1/(k_F a) \in \{-0.91, -0.1, 1.0\}$ | Reproduced 1-to-1 (panel b erratum [#147](https://github.com/LionSR/gaussianx/issues/147)) |
     | Fig. 6 (`NewIllustration`) | Conceptual single-particle level rearrangement diagram | Excluded (schematic) |
     | Fig. 7 (`StandardRFSingle2`) | Standard RF spectral cuts at $T/T_F \in \{0.01, 0.16\}$, $k_F r^* = 0.71$, $1/(k_F a) \in \{-0.91, -0.1, 1.0\}$ | Reproduced 1-to-1 |
@@ -27,7 +37,7 @@
     | Fig. 14 (`C0BranchChoiceIm`) | Analytic continuation of $\mathrm{Im}(\ln \sigma(E))$ from principal branch into lower Riemann sheet in the mixed regime | Reproduced 1-to-1 |
     | Fig. 15 (`Fig11Two2`) | Leading and subleading Toeplitz rates vs. exact FDA across $1/(k_F a) \in [-4, 4]$ ($T/T_F = 0.1, k_F r^* = 0.8$) | Reproduced 1-to-1 |
     | Fig. 16 (`UniversalRelation`) | Universal scaling $(\sqrt{\gamma_L} + \sqrt{\gamma_{SL}})/\sqrt{\epsilon_F}$ vs. $\sqrt{\pi T}$ up to $T/T_F = 0.5$ | Reproduced 1-to-1 (y-axis typo [#147](https://github.com/LionSR/gaussianx/issues/147)) |
-    | Fig. 17 (`ExpComp4`) | Cetina et al. parameters ($k_F r^* = 0.7, T/T_F = 0.16, 0.20$): leading/subleading rates and Ramsey/spin-echo dynamics | Reproduced 1-to-1 (theory curves; Cetina et al. exp. data not redistributed) |
+    | Fig. 17 (`ExpComp4`) | Cetina et al. parameters ($k_F r^* = 0.7, T/T_F = 0.16, 0.20$): leading/subleading rates and Ramsey/spin-echo dynamics | <span class="scope">Theory only</span> Experiment by Cetina et al. |
     | Fig. 18 (`MixedRFCuts`) | RF spectra with finite initial and final interactions ($1/(k_F a_f) = 0.05, 1/(k_F a_i) \in \{-6, -2, -0.05, 2\}$) | Reproduced 1-to-1 |
     | Fig. 19 (`HighFrequencyTail3`) | High-frequency RF tail on log-log scale: exact FDA vs. Braaten–Tan OPE Eq. (35) ($\omega^{-3/2} \to \omega^{-5/2}$ at $\omega = 16\,\epsilon_F$) | Reproduced 1-to-1 |
     | Fig. 20 (`HigherContrast`, App. F) | High-contrast bi-exponential crossover ($T/T_F = 0.2, 1/(k_F a) = -0.61, k_F r^* = 1.1$) | Reproduced 1-to-1 |
@@ -85,7 +95,7 @@ The Levitov–Klich Functional Determinant Approach (`gaussianx.observable.fermi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (FDA Theory Panel a)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Theory only · panel a</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1702.08587 Fig. 4](../../assets/benchmarks/schmidt_2018_fermi_fda/repro_1702_fig04_inv_spec_map.webp)](../../assets/benchmarks/schmidt_2018_fermi_fda/repro_1702_fig04_inv_spec_map.webp)
@@ -445,7 +455,7 @@ The Levitov–Klich Functional Determinant Approach (`gaussianx.observable.fermi
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (FDA & Toeplitz Theory Curves)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Theory only · FDA and Toeplitz</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1702.08587 Fig. 17](../../assets/benchmarks/schmidt_2018_fermi_fda/repro_1702_fig17_exp_comparison.webp)](../../assets/benchmarks/schmidt_2018_fermi_fda/repro_1702_fig17_exp_comparison.webp)

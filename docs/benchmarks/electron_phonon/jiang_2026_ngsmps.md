@@ -16,6 +16,8 @@
 
 </div>
 
+<!-- illustration: cylinder -->
+
 ??? info "Figure and table guide · arXiv:2607.08176"
 
     | Item | Description | Status |
