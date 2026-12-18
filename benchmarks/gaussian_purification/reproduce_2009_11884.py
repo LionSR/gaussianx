@@ -23,6 +23,7 @@ import argparse
 import csv
 import json
 import math
+import os
 from pathlib import Path
 import platform
 import subprocess
@@ -41,9 +42,10 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data"
 REPO_ROOT = HERE.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "windt_2021_gaussian_opt"
-DEFAULT_PDF = Path(
-    "/Users/siruilu/.gemini/antigravity-cli/brain/edfff35d-eb76-40cc-bb6f-5995f25d5f4d"
-    "/scratch/papers/2009.11884.pdf"
+DEFAULT_PDF: Path | None = (
+    Path(os.environ["GAUSSIANX_2009_11884_PDF"])
+    if "GAUSSIANX_2009_11884_PDF" in os.environ
+    else None
 )
 
 
@@ -410,8 +412,8 @@ def _save_pdf_and_webp(fig, stem: str) -> None:
     img.save(webp_path, format="WEBP", quality=95, method=6)
 
 
-def render_published_table_snapshots(pdf_path: Path) -> None:
-    if not pdf_path.exists():
+def render_published_table_snapshots(pdf_path: Path | None) -> None:
+    if pdf_path is None or not pdf_path.exists():
         print(f"[warn] Source PDF not found at {pdf_path}; skipping orig_2009_table*.webp crops.")
         return
     import tempfile

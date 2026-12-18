@@ -13,8 +13,10 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-bose-hubbard: **Bose–Hubbard** Collective excitations](bosonic_geometry/guaita_2019_bose_hubbard.md)
 - [:physics-hubbard: **Fermi–Hubbard** <span class="scope">Smaller lattice</span>](fermi_hubbard/kraus_hubbard.md)
 - [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
+- [:physics-hubbard: **1D & 2D Hubbard FGS** Pairing and duality](fermi_hubbard/shi_2023_hubbard_fgs.md)
 - [:physics-bose-polaron: **Bose polarons** Impurity in a gas](polarons/christianen_bose_polaron.md)
 - [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
+- [:physics-quench: **Heavy Fermi FDA** Exact Ramsey & RF](polarons/schmidt_2018_fermi_fda.md)
 - [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
 - [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
 - [:physics-screening: **Screening clouds** <span class="scope">Smaller systems</span>](lcgs/boutin_bauer_2021_impurity.md)
@@ -27,9 +29,11 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-superposition: **Superpositions** Wave packet revivals](lcgs/gaussian_superpositions.md)
 - [:physics-bosonic-code: **Bosonic qubits** Phase-space codes](lcgs/bourassa_2021_bosonic.md)
 - [:physics-cavity: **Lossy cavities** <span class="scope">Smaller lattices</span>](lcgs/tosca_2025_vmg.md)
+- [:physics-cavity: **2D photonic baths** Van Hove & subradiance](cavity_qed/gonzalez_tudela_2017_structured_bath.md)
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
+- [:physics-symmetry: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
 
 </div>
 
@@ -51,7 +55,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 36 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 45 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -61,6 +65,7 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | [Shi, Demler & Cirac (2020)](https://arxiv.org/abs/1912.11907) | [Figs. 1–3](electron_phonon/shi_2020_thermal.md) | Thermal phases and real-space domains |
 | [Knörzer et al. (2021)](https://arxiv.org/abs/2108.13730v2) | [Figs. 1–3, S1–S6](electron_phonon/knoerzer_2021_ions.md) | <span class="scope">Smaller chains</span> 32 ions in Fig. 2 with checks at 48. Up to 96 in S6 |
 | [Mei et al. (2022)](https://arxiv.org/abs/2110.03227) | [Figs. 2–3, S2, S5–S10](electron_phonon/mei_2022_rabi_hubbard.md) | <span class="scope">Shorter chains</span> Up to 24 vs 30 ions in S5. S7 compares theory with measurements |
+| [Mendonça, Wang & Jachymski (2026)](https://arxiv.org/abs/2607.17934) | [Figs. 2–8](electron_phonon/mendonca_2026_dicke_ising.md) | Dicke & Dicke–Ising NGS vs `quimb` DMRG up to $N = 100$ (7/7 figs; 2 errata flagged) |
 | [Wang et al. (2020)](https://arxiv.org/abs/1910.01792) | [Figs. 2–17](electron_phonon/wang_2020_ngsed.md) | <span class="scope">Smaller clusters</span> 8 or 10 sites for NGSED. Selected checks use all 16 |
 | [Wang et al. (2021)](https://arxiv.org/abs/2101.03495) | [Figs. 2–8](electron_phonon/wang_2020_ngsed.md) | <span class="scope">Smaller clusters</span> 8-site pump dynamics, compared with 16 sites |
 | [Jiang & Shi (2026)](https://arxiv.org/abs/2607.08176) | [Figs. 1–11, Tables I–II](electron_phonon/jiang_2026_ngsmps.md) | <span class="scope">Smaller systems</span> Up to 12 sites with exact electrons. The paper uses MPS |
@@ -70,6 +75,7 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | Paper | Comparison | Scope |
 |---|---|---|
 | [Guaita et al. (2019)](https://arxiv.org/abs/1907.04837) | [Figs. 1–9, 11](bosonic_geometry/guaita_2019_bose_hubbard.md) | Bose–Hubbard excitations in 1D–3D. DMRG points from the paper |
+| [Wang, Guo, Yi & Shi (2020)](https://arxiv.org/abs/2002.11298) | [Figs. 1–6](bosonic_geometry/wang_2020_dipolar_bec.md) | 3D cylindrical dipolar BEC quantum droplets (GST vs eGPE & $^{164,162}\mathrm{Dy}$ data; 2 errata flagged) |
 | [Hackl et al. (2020)](https://arxiv.org/abs/2004.01015) | [Fig. 4](bosonic_geometry/hackl_2020_geometry.md) | Tangent projections on a non-Kähler manifold |
 | [Windt et al. (2021)](https://arxiv.org/abs/2009.11884) | [Tables V–VI](bosonic_geometry/windt_2021_gaussian_opt.md) | Gaussian purification with 100 table entries |
 | [Hackl & Bianchi (2021)](https://arxiv.org/abs/2010.15518) | [Theory](bosonic_geometry/foundations_u3.md) | Analytical Gaussian identities checked in Fock space |
@@ -109,6 +115,7 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | [Ashida et al. (2019 PRA)](https://arxiv.org/abs/1905.09615) | [Figs. 1–5, App. Fig. 1](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Figs. 1 and 3 |
 | [Dolgirev et al. (2021)](https://arxiv.org/abs/2008.02416) | [Figs. 1–10](polarons/dolgirev_qu_fermi_polaron.md) | <span class="scope">Smaller system</span> 151 vs 251 fermions in the 1D Ramsey calculation |
 | [Qu et al. (2022)](https://arxiv.org/abs/2209.10998) | [Figs. 1–3, 5–7](polarons/dolgirev_qu_fermi_polaron.md) | 2D polaron and molecule energies on radial and Cartesian grids |
+| [Schmidt et al. (2018)](https://arxiv.org/abs/1702.08587) | [Figs. 3–5, 7–20](polarons/schmidt_2018_fermi_fda.md) | Exact FDA, bosonization, and Toeplitz asymptotics (`17 / 17` numerical figs; 5 errata tracked in [#147](https://github.com/LionSR/gaussianx/issues/147)) |
 
 ### Linear combinations and mixtures of Gaussian states
 
@@ -130,3 +137,19 @@ The 36 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus, Lewenstein & Cirac (2013)](https://arxiv.org/abs/1305.4577) | [Fig. 2, Table I](fermi_hubbard/kraus_hubbard.md) | Beyond-Gaussian states on a 10 × 10 lattice |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
+| [Shi, He, Liu & Zhang (2023)](https://arxiv.org/abs/2308.06700) | [Figs. 1–6](fermi_hubbard/shi_2023_hubbard_fgs.md) | 1D ($L = 20\text{–}60$) and 2D ($L = 4\text{–}10$) FGS vs. exact 1D BA, `quimb` DMRG2, and 2D QMC/experiment anchors |
+
+### Gaussian tensor networks (GfPEPS and chiral topological states)
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
+| [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
+| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> $N_v \le 60$ (40 samples) vs $N_v \le 100$ in the disorder gap; full-scale phase diagram, edge spectra and area-law entropy |
+
+### Structured photonic reservoirs and waveguide QED
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [González-Tudela & Cirac (2017 PRL)](https://arxiv.org/abs/1705.06673) | [Figs. 1–3](cavity_qed/gonzalez_tudela_2017_structured_bath.md) | 2D square-lattice Van Hove non-Markovian decay, directional cross emission, and 4-QE checkerboard trapping (`3 / 3` figs) |
+| [González-Tudela & Cirac (2017 PRA)](https://arxiv.org/abs/1705.06677) | [Figs. 1–15](cavity_qed/gonzalez_tudela_2017_structured_bath.md) | 1D & 2D Riemann-sheet self-energies, multi-QE subradiance/superradiance ($N_e \le 15$), and bath loss (`15 / 15` figs) |

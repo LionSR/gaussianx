@@ -4,6 +4,7 @@ from ..operator.contraction import spin_spin_correlations
 from . import (
     coexistence,
     entanglement,
+    fermion_fda,
     fermion_rpa,
     fock_estimators,
     linear_response,
@@ -92,6 +93,7 @@ __all__ = [
     "fermion_canonical_purification",
     "fermion_gaussian_complexity",
     "fermion_gaussian_entropy",
+    "fermion_fda",
     "fermion_rpa",
     "flow_susceptibility",
     "fock_collapsed_kernel_force",
