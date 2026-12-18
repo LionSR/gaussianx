@@ -2,18 +2,26 @@
 
 import re
 import unittest
+from copy import deepcopy
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlsplit
 
-from benchmark_data import anchor, catalog, check_page, notes, read, sources
+from benchmark_data import DATA, anchor, catalog, check_page, notes, read, sources
 from benchmark_pages import (
     checklist,
     codes,
     comparisons,
     grouped_notes,
     link_sources,
+    panels,
     paper_page,
+    report_fields,
+    report_form,
+    report_link,
 )
+from benchmark_queue import build_queue, queue, resolved
 
 
 class BenchmarkPagesTest(unittest.TestCase):
@@ -22,9 +30,9 @@ class BenchmarkPagesTest(unittest.TestCase):
             ({}, []),
             ({"severity": 1}, ["s1"]),
             ({"confidence": 2}, ["c2"]),
-            ({"open": True}, ["unresolved"]),
+            ({"question": {}}, ["unresolved"]),
             (
-                {"severity": 4, "confidence": 3, "open": True},
+                {"severity": 4, "confidence": 3, "question": {}},
                 ["s4", "c3", "unresolved"],
             ),
         ):
@@ -57,12 +65,19 @@ class BenchmarkPagesTest(unittest.TestCase):
     def test_open_notes_have_one_destination(self):
         pages = catalog()
         questions = grouped_notes(pages)["unresolved"]
-        queue = checklist(pages, questions).split("### Open questions", 1)[1]
+        text = (
+            checklist(queue(pages))
+            .split("## Open questions", 1)[1]
+            .split("## Reviewed results", 1)[0]
+        )
+        self.assertEqual(len(questions), text.count('class="queue-task"'))
         for page in pages.values():
             for note in notes(page):
                 url = f"{page['path']}#{anchor(note)}"
                 self.assertEqual(
-                    queue.count(f"]({url})"), int(note.get("open", False)), url
+                    text.count(f"]({url})"),
+                    int("question" in note and not resolved(note["question"])),
+                    url,
                 )
 
     def test_paper_sections_nest_under_one_title(self):
@@ -74,7 +89,7 @@ class BenchmarkPagesTest(unittest.TestCase):
                 headings = re.findall(r"^(#+) ", text, flags=re.MULTILINE)
                 self.assertEqual(headings.count("#"), 1)
                 self.assertEqual(headings[0], "#")
-                for parent, child in zip(headings, headings[1:]):
+                for parent, child in pairwise(headings):
                     self.assertLessEqual(len(child), len(parent) + 1)
 
     def test_versioned_sources_and_pdf_fallback(self):
@@ -182,6 +197,167 @@ class BenchmarkPagesTest(unittest.TestCase):
         self.assertIn("/tree/main/benchmarks/impurity/quench)", guide)
         self.assertIn("/blob/main/benchmarks/impurity/quench.py)", guide)
         self.assertIn("(gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-4)", guide)
+
+
+class QueueTest(unittest.TestCase):
+    def setUp(self):
+        self.protocol = read(DATA / "protocol.yml")
+        self.page = {
+            "path": "demo/chain.md",
+            "label": "A chain",
+            "illustration": "chain",
+            "papers": [
+                {
+                    "arxiv": "2404.14148v1",
+                    "authors": "Example",
+                    "references": {"fig2": "S3.F2"},
+                }
+            ],
+            "content": [{"section": "A small chain", "id": "chain-result"}],
+        }
+        self.page["urls"] = sources(self.page)
+        self.run = {
+            "group": "size",
+            "page": "chain",
+            "anchor": "chain-result",
+            "refs": ["fig2(a)"],
+            "needs": "compute",
+            "target": {"sites": 100},
+            "baseline": {"sites": 20},
+            "observables": ["gap"],
+            "compare": "Compare gaps at equal filling.",
+        }
+        self.spec = {
+            "title": "Queue",
+            "intro": "Start here.",
+            "groups": {"size": "Lattice size"},
+            "runs": {"chain-gap": self.run},
+            "checks": {},
+            "questions": "Questions.",
+        }
+        self.result = {
+            "evidence": "https://example.org/run/1",
+            "finding": "The difference is within reading error.",
+        }
+
+    def tasks(self):
+        return build_queue({"chain": self.page}, self.spec, self.protocol)["tasks"]
+
+    def test_validate_instead_of_silently_dropping_an_entry(self):
+        original = deepcopy(self.run)
+        for key, value in (
+            ("group", "missing"),
+            ("page", "missing"),
+            ("anchor", "missing"),
+            ("refs", ["fig9"]),
+            ("refs", ["fig2", "fig2"]),
+            ("refs", []),
+            ("target", {}),
+            ("baseline", {"spins": 2}),
+            ("target", {"size": True}),
+            ("target", {"size": float("nan")}),
+            ("needs", "gpu"),
+            ("observables", [" "]),
+            ("issue", True),
+            ("done", True),
+            ("status", "closed"),
+            ("compare", ""),
+        ):
+            with (
+                self.subTest(key=key, value=value),
+                self.assertRaisesRegex(ValueError, "chain-gap"),
+            ):
+                self.spec["runs"]["chain-gap"] = {**original, key: value}
+                self.tasks()
+        self.spec["runs"]["chain-gap"] = original
+        self.spec["checks"]["chain-gap"] = {
+            k: v for k, v in original.items() if k != "group"
+        }
+        with self.assertRaisesRegex(ValueError, "duplicate task ID"):
+            self.tasks()
+
+    def test_classification_requires_evidence_and_respects_the_scope(self):
+        for result in (
+            {"outcome": "matched"},
+            {**self.result, "outcome": "verified"},
+            {**self.result, "outcome": "partial"},
+            {**self.result, "outcome": "matched", "evidence": "later"},
+        ):
+            with self.subTest(result=result), self.assertRaises(ValueError):
+                self.run["result"] = result
+                self.tasks()
+        for outcome in ("partial", "inferred", "open", "matched"):
+            with self.subTest(outcome=outcome):
+                self.run["result"] = {
+                    **self.result,
+                    "outcome": outcome,
+                    "limits": "This panel only.",
+                }
+                self.assertEqual(
+                    self.tasks()["chain-gap"]["status"],
+                    "done" if outcome == "matched" else "open",
+                )
+
+    def test_question_follows_its_note_through_review(self):
+        question = {
+            "id": "check-gap",
+            "needs": "source",
+            "refs": ["fig2"],
+            "target": {"sites": 100},
+            "observables": ["gap"],
+        }
+        note = {"note": "The gap", "question": question}
+        self.page["content"].append(note)
+        with self.assertRaisesRegex(ValueError, "The gap"):
+            self.tasks()
+        note["next_check"] = "Find the plotted lattice size."
+        self.assertEqual(self.tasks()["check-gap"]["compare"], note["next_check"])
+        self.assertIn("unresolved", codes(note))
+        question["result"] = {**self.result, "outcome": "verified"}
+        self.assertEqual(self.tasks()["check-gap"]["status"], "done")
+        self.assertNotIn("unresolved", codes(note))
+        question["result"]["outcome"] = "matched"
+        with self.assertRaisesRegex(ValueError, "verified"):
+            self.tasks()
+
+    def test_panel_ranges_keep_gaps_and_panel_letters(self):
+        names = ["Fig. " + i for i in ["2", "3", "4", "6", "7", "8", "10(b)"]]
+        self.assertEqual(panels(names), "Figs. 2–4, 6–8, 10(b)")
+        self.assertEqual(panels(["Table I", "Table II"]), "Table I, Table II")
+
+    def test_contributor_report_matches_the_protocol(self):
+        data = queue(catalog())
+        spec = data["protocol"]
+        form = report_form(spec)
+        inputs = {b["id"]: b for b in form["body"] if "id" in b}
+        self.assertEqual(set(inputs), {"claim", "evidence", "comparison", "limits"})
+        for name, hint in spec["fields"].items():
+            field = inputs[name.lower()]
+            self.assertTrue(field["validations"]["required"])
+            self.assertEqual(field["attributes"]["description"], hint)
+        for key, task in data["tasks"].items():
+            with self.subTest(task=key):
+                fields = report_fields(key, task, spec)
+                claim = fields["Claim"]
+                query = parse_qs(urlsplit(report_link(key, task, claim)).query)
+                self.assertEqual(query["template"], ["reproduction.yml"])
+                self.assertEqual(query["claim"], [claim])
+                self.assertIn(key, query["title"][0])
+                for source in task["sources"].values():
+                    self.assertIn(source["arxiv"], claim)
+                    self.assertIn(source["panel"], claim)
+                    self.assertIn("/" + source["arxiv"] + "#", source["url"])
+
+    def test_protocol_must_describe_all_outcomes_and_evidence_types(self):
+        for group, key in (
+            ("needs", "source"),
+            ("fields", "Comparison"),
+            ("outcomes", "partial"),
+        ):
+            saved = self.protocol["report"][group].pop(key)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                self.tasks()
+            self.protocol["report"][group][key] = saved
 
 
 if __name__ == "__main__":

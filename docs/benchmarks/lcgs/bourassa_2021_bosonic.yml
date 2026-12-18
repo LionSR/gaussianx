@@ -256,7 +256,12 @@ content:
   - note: The central Wigner peak in Fig. 7 at amplitude four
     severity: 2
     confidence: 3
-    open: true
+    question:
+      id: cat-state-cutoff
+      refs: [fig7]
+      needs: source
+      target: {amplitude: 4, cutoff_rule: original}
+      observables: [central Wigner peak, retained trace]
     body: A cutoff near $27$ produces a similar fringe spacing, but this fit cannot identify the original truncation.
     next_check: Compare the cutoff rule and retained trace after each optical operation at amplitude four.
 

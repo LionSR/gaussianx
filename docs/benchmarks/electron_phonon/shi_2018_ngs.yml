@@ -230,7 +230,12 @@ content:
   - note: Peak heights and widths in Fig. 5
     severity: 3
     confidence: 4
-    open: true
+    question:
+      id: polaron-linewidths
+      refs: [fig5]
+      needs: source
+      target: {window: original, damping: original, normalization: original}
+      observables: [peak height, linewidth]
     body: |-
       The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. Widths only count where both the paper and the calculation resolve the half maximum.
 
@@ -272,7 +277,12 @@ content:
   - note: Variance minima in Figs. 6 and 7
     severity: 2
     confidence: 3
-    open: true
+    question:
+      id: phonon-variance-minima
+      refs: ['fig6(c,f)', 'fig7(c,f)']
+      needs: data
+      target: {models: [Holstein, SSH], g: 1}
+      observables: [minimum displacement variance]
     body: |-
       The variance maxima agree within reading error. The printed minima exceed our values by $0.026$–$0.033$ in [Fig. 6][fig6] and $0.056$–$0.103$ in [Fig. 7][fig7]. The scale of the mean alone cannot explain this.
     next_check: Compare the variance arrays before applying a color scale to separate plotting effects from dynamics.
@@ -306,7 +316,12 @@ content:
       For comparison with the printed axes, halve the mean quadratures $\langle x_i\rangle$ and $\langle p_i\rangle$. Keep the variance comparison separate.
 
   - note: The zero-momentum profile in Fig. 7(a)
-    open: true
+    question:
+      id: ssh-momentum-labels
+      refs: ['fig7(a,d)']
+      needs: data
+      target: {momentum: [0, 0.88]}
+      observables: [mean phonon displacement]
     body: |-
       Panel (a) is labeled $k=0$ but closely resembles panel (d) at $k=0.88$ (pixel correlation `0.989`, limits $[-0.98,1.07]$). At $k=0$ the calculated profile is reflection-odd, with $\langle x_0\rangle=0$ and symmetric limits $\pm2.245$.
     next_check: Check the source arrays and momentum labels for panels (a) and (d) to see if the same data appear twice.
@@ -385,7 +400,12 @@ content:
   - note: The absolute spin density in Fig. 10(b–c)
     severity: 2
     confidence: 4
-    open: true
+    question:
+      id: spin-density-offset
+      refs: ['fig10(b,c)']
+      needs: data
+      target: {bath_modes: 200, reference_density: original}
+      observables: [site spin density, spin density fluctuations]
     body: |-
       The period and decay agree within one pixel, but the calculated curves differ from the printed curves by a constant $-1.3\times10^{-4}$. We leave the offset in place. Panel (a) is a schematic.
     next_check: Compare the original site densities and the subtracted reference density before correcting the offset.

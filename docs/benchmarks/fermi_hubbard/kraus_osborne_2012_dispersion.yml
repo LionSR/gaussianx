@@ -89,11 +89,17 @@ content:
   - note: The pairing entry in Table I
     severity: 3
     confidence: 4
-    open: true
+    question:
+      id: hubbard-pairing-average
+      issue: 124
+      refs: [tablei]
+      needs: source
+      target: {pairing_matrix: original, averaging_rule: original}
+      observables: [pairing measure p]
     body: |-
       [Table I][tablei] gives $p=0.028,0.045,0.13$ in column order. The [full pairing sum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/fig2_uneg_table1_2.csv) gives $0.0757,0.0581,0.3646$. Restricting the average to onsite pairs brings the outer columns closer ($0.0281,0.1355$), but the middle entry falls to $0.0115$. No common rescaling of the onsite result recovers all three.
     next_check: |-
-      Evaluate all three columns from the original pairing matrix and averaging code. See [issue #124](https://github.com/LionSR/gaussianx/issues/124).
+      Evaluate all three columns from the original pairing matrix and averaging code.
   - text: |-
       Linearizing the fermionic Gaussian time-dependent variational principle (Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around a stationary ground state $\Gamma_0$ yields the generalized random-phase approximation (RPA) for low-lying collective and two-quasiparticle excitations. On translation-invariant 2D spin-$1/2$ Hubbard lattices, the exact linearized TDVP decomposes by total momentum transfer $\mathbf{Q}$ into an $\mathcal{O}(N)$ low-rank Woodbury problem (`gaussianx.observable.fermion_rpa`), matching dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices while scaling effortlessly to $31 \times 31$ and $32 \times 32$. The comparisons with Tables I–IV and Figs. 2–3 use independent $(\mathbf{k}, -\mathbf{k})$ blocks. The full momentum-coupled generalized RPA restores the gapless Anderson–Bogoliubov sound and Néel AFM magnon Goldstone modes.
 

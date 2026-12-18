@@ -112,7 +112,12 @@ content:
       - **Resolution:** Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ BB steps per rank (covering the same variance decades as $50\text{–}250$ fixed steps); `--cluster` uses $n \in \{50, 75, 100, 150, 200, 250\}$.
 
   - note: Iteration counts in the rank-growth curves
-    open: true
+    question:
+      id: rank-growth-steps
+      refs: [fig1(a), fig2(b)]
+      needs: data
+      target: {step_size: original, rotation_amplitude: original}
+      observables: [iteration count, ground-state energy, energy variance]
     body: |-
       The rank-one reference agrees, but the optimizer in this benchmark takes adaptive steps. Compare the energy and variance reached at each rank in the meantime.
     next_check: Match the fixed step size and random rotation amplitude when adding a state, then compare the iteration counts.

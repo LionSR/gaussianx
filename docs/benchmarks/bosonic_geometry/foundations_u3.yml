@@ -122,7 +122,12 @@ content:
       limits: true
 
   - note: Individual phase trajectories in Fig. 4
-    open: true
+    question:
+      id: hamiltonian-phase-traces
+      refs: [2409-fig4]
+      needs: data
+      target: {modes: 4, hamiltonians: original}
+      observables: [bosonic overlap phase, fermionic overlap phase]
     body: The four-mode calculation recovers the branch crossings. The curves here use a separate deterministic draw.
     next_check: Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
 

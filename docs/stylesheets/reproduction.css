@@ -129,3 +129,193 @@
     border-color: currentColor;
   }
 }
+
+/* The queue keeps the claim visible while the evidence and settings fold away. */
+.queue-tools {
+  margin-block: 1.2rem;
+  font-size: var(--guide-caption-size);
+}
+.queue-tools fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  gap: 0.3rem 0.9rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.queue-tools legend {
+  margin-bottom: 0.28rem;
+  font-weight: 600;
+}
+.queue-tools label {
+  align-items: center;
+  cursor: pointer;
+  gap: 0.32rem;
+  display: inline-flex;
+  min-height: 1.8rem;
+}
+.queue-tools input[type="radio"] {
+  appearance: auto;
+  accent-color: var(--blue);
+  width: 0.72rem;
+  height: 0.72rem;
+}
+.queue-tools label:has(:checked) {
+  color: var(--blue);
+  font-weight: 600;
+}
+.queue-tools input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.queue-tools span,
+.queue-search output,
+.queue-need {
+  font-variant-numeric: tabular-nums;
+  color: var(--md-default-fg-color--light);
+  font-size: var(--guide-small-size);
+}
+.queue-search {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.4rem;
+}
+.queue-search input {
+  border: 1px solid color-mix(in srgb, currentColor 50%, var(--paper));
+  border-radius: 0.22rem;
+  min-width: 0;
+  padding: 0.38rem 0.48rem;
+  flex: 1;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+}
+.queue-search input::placeholder {
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .queue-task {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: var(--guide-rule);
+  background: transparent;
+  font-size: var(--guide-caption-size);
+  color: inherit;
+  scroll-margin-top: 5.2rem;
+}
+.md-typeset .queue-task > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.55rem;
+  min-height: var(--guide-disclosure-height);
+  background: transparent;
+  padding: 0.58rem 1.3rem 0.58rem 0.05rem;
+  color: var(--blue);
+  font-weight: 550;
+}
+.md-typeset .queue-task > summary::before {
+  display: none;
+}
+.md-typeset .queue-task > summary::after {
+  right: 0.1rem;
+}
+.md-typeset .queue-task > summary:hover {
+  color: var(--rust);
+}
+.queue-need {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.md-typeset .queue-task[open] {
+  background: color-mix(in srgb, var(--blue) 4%, var(--paper));
+}
+.md-typeset .queue-task[open] > summary {
+  padding-inline-start: 0.6rem;
+}
+.md-typeset .queue-fields p {
+  margin-block: 0.2rem;
+}
+.queue-fields strong {
+  margin-inline-end: 0.28rem;
+}
+@media (max-width: 35em) {
+  .queue-tools fieldset {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: space-between;
+    gap: 0.2rem;
+  }
+  .md-typeset .queue-task > summary {
+    display: grid;
+    gap: 0.08rem;
+  }
+  .queue-search {
+    flex-wrap: wrap;
+  }
+  .queue-search input {
+    flex-basis: 15rem;
+  }
+}
+
+.queue-report {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  padding-bottom: 0.65rem;
+}
+.md-typeset .queue-report p {
+  margin: 0;
+}
+.queue-report button {
+  color: var(--blue);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.19em;
+}
+.queue-report textarea {
+  width: 100%;
+  padding: 0.5rem;
+  margin-top: 0.5rem;
+  background-color: var(--paper);
+  color: inherit;
+  border: var(--guide-rule);
+  resize: vertical;
+}
+
+.md-typeset .queue-settings {
+  width: 100%;
+  max-width: 32rem;
+  margin-block: 0.8rem;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.queue-settings th,
+.queue-settings td {
+  text-align: start;
+  vertical-align: top;
+  padding: 0.2rem 0.4rem 0.2rem 0;
+  overflow-wrap: anywhere;
+}
+.queue-settings th:first-child {
+  width: 40%;
+}
+.queue-settings thead th {
+  border-bottom: var(--guide-rule);
+  font-size: var(--guide-small-size);
+}
+.queue-settings tbody th {
+  font-weight: 400;
+}
+.queue-settings tbody th::first-letter {
+  text-transform: uppercase;
+}
+.queue-settings td:last-child {
+  font-weight: 550;
+  color: var(--blue);
+}

@@ -75,13 +75,18 @@ Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `la
 - note: Peak widths in Fig. 5
   severity: 3
   confidence: 4
-  open: true
+  question:
+    id: polaron-linewidths
+    refs: [fig5]
+    needs: source
+    target: {window: original, damping: original, normalization: original}
+    observables: [peak height, linewidth]
   body: |-
     The peak positions agree. The widths differ beyond reading error.
   next_check: Compare all peaks with one window and damping setting.
 ```
 
-The [protocol](../benchmarks/protocol.md) explains the independent, optional scores. Omit both for context. Leave an unresolved comparison `open: true` even if it has no scores. The same note supplies its title, link and next step to the queue. Use `collapsed: true` to fold a longer note. Keep the title distinct so its link is unique.
+The [protocol](../benchmarks/protocol.md) explains the two optional scores. A `question` sends the note to the queue, where `next_check` gives the action. Keep its ID stable if the title changes. The link to the note follows the title. Use `collapsed: true` for a long explanation.
 
 ### Link to the paper
 
@@ -102,14 +107,37 @@ The comparison table can reuse these targets across papers. Prefix the reference
 
 ### Update the queue and criteria
 
-[queue.yml](../benchmarks/queue.yml) lists runs and independent checks. Mark finished work with `done: true` and link the evidence in the task. For open questions, update the original note. [protocol.yml](../benchmarks/protocol.yml) supplies the five levels and examples. [comparisons.yml](../benchmarks/comparisons.yml) supplies the full comparison table.
+To contribute a result, [choose a task](../../benchmarks/TODO.md) and follow [the protocol](../benchmarks/protocol.md). You can report evidence without editing YAML.
 
-MkDocs renders the YAML directly. Refresh the GitHub copies of the benchmark README, checklist and protocol after editing them.
+For a new run or independent check, add one named record to [queue.yml](../benchmarks/queue.yml). For a question about a discrepancy, edit the original note as above. Each ID identifies one claim across the site, GitHub and [JSON](https://sirui-lu.com/gaussianx/benchmarks/queue.json).
+
+```yaml
+runs:
+  wahl-disorder:
+    group: resolution
+    page: chiral
+    anchor: wahl-2014-fig-5
+    refs: [1405-fig5]
+    needs: compute
+    target: {largest_lattice: 100 × 100, disorder_samples_per_size: 225}
+    baseline: {largest_lattice: 60 × 60, disorder_samples_per_size: 40}
+    observables: [flat-band gap]
+    compare: Fit the size dependence and compare the extrapolated gap.
+```
+
+`page` selects a subject by its illustration key. `anchor` links the existing comparison. `refs` selects verified keys under `papers[].references` and accepts panel suffixes like `'fig5(a,c)'`. Use `source`, `data` or `compute` for the first useful contribution. Omit `group` for a check. Set `issue` to an existing GitHub issue number to direct replies there.
+
+After review, add `result` with `outcome`, an HTTPS `evidence` link and a short `finding`. Only `matched` closes a run. Only `verified` closes a check or question. For `partial`, `inferred` or `open` also give `limits`. Keep the original target and record any reduced settings separately. The outcome applies only to the named task.
+
+[protocol.yml](../benchmarks/protocol.yml) supplies the report form, evidence prompts, criteria and optional scores. The [types](benchmark_queue.py) generate the [editor schema](../benchmarks/queue.schema.json). [comparisons.yml](../benchmarks/comparisons.yml) supplies the comparison table.
+
+MkDocs reads the records directly. Regenerate the GitHub copies, form and editor schema after a change. The same checks run in the Docs workflow.
 
 ```sh
 .venv/bin/python docs/scripts/benchmark_pages.py
 .venv/bin/python docs/scripts/test_benchmark_pages.py
 .venv/bin/python docs/scripts/benchmark_pages.py --check
+.venv/bin/python docs/scripts/benchmark_pages.py --queue-json > /tmp/gaussianx-queue.json
 .venv/bin/mkdocs build --strict
 ```
 

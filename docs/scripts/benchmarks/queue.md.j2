@@ -1,34 +1,128 @@
 {% from "notes.md.j2" import badges -%}
-{% macro checklist(tasks) %}
-{% for item in tasks %}
-- {% if not site %}[{{ "x" if item.done|default(false) else " " }}] {% elif item.done|default(false) %}**Done** · {% endif %}[{{ item.label }}]({{ link(pages[item.page],item.anchor) }})<br>
-    {{ item.task }}
+{% macro row(key, item) %}
+{% set help = protocol.needs[item.needs] %}
+{% set name = item.title|default(item.observables|join(", ")) %}
+{% set outcome = item.result.outcome if item.result is defined else "" %}
+{% if site %}
+<details class="queue-task" id="task-{{ key }}" data-needs="{{ item.needs }}" data-status="{{ item.status }}" markdown="1">
+<summary><span class="queue-name">{{ item.subject|e }} · {{ name|e }}</span><span class="queue-need">{{ help.label|e if item.status == "open" else "Done" }}</span></summary>
+
+{{ item.compare }}
+
+<div class="queue-fields" markdown="1">
+
+{% set baseline = item.baseline|default({}) %}
+<table class="queue-settings" aria-label="Settings for {{ key }}">
+<thead><tr><th scope="col">Parameter</th>{% if baseline %}<th scope="col">Saved</th>{% endif %}<th scope="col">{{ "Target" if item.kind == "run" else "To check" }}</th></tr></thead>
+<tbody>
+{% for parameter, target in item.target.items() %}
+<tr><th scope="row">{{ parameter|replace("_"," ")|e }}</th>{% if baseline %}<td>{{ display(baseline.get(parameter,"—"))|e }}</td>{% endif %}<td>{{ display(target)|e }}</td></tr>
 {% endfor %}
-{% endmacro -%}
+</tbody>
+</table>
+{% if item.title is defined %}
+**Observe** {{ item.observables|join(", ") }}
 
-# {{ queue.title }}
+{% endif %}
+**Source**{% for ref, source in item.sources.items() %} {% if loop.changed(source.arxiv) %}{{ source.authors }} {% endif %}[{{ source.panel }}]({{ source.url }}){% if not loop.last %},{% endif %}{% endfor %}{{ "\n" }}
+[Current comparison]({{ link(item) }}) {{ badges(item) }} · [`{{ key }}`](#task-{{ key }})
 
-[To reproduce](#to-reproduce) · [To check](#to-check) · [Open questions](#open-questions) · [Reproduction protocol]({{ protocol }})
+</div>
 
-{{ queue.intro }}
+{% if outcome %}
+[**{{ outcome|title }}**]({{ item.result.evidence }}) · {{ item.result.finding }} {{ item.result.limits|default("") }}
 
-## To reproduce
+{% endif %}
+{% if item.status == "open" %}
+{{ help.evidence }}
 
-{% for group in queue.runs %}
-### {{ group.heading }}
+{% set fields = report_fields(key,item,protocol) %}
+<div class="queue-report" markdown="1">
 
-{{ checklist(group.tasks) }}
-{% endfor %}
-## To check
-
-{{ checklist(queue.checks) }}
-### Open questions
-
-{{ queue.questions }}
-
-{% for page, note in questions %}
-- {% if not site %}[ ] {% endif %}**{{ page.label }}** · [{{ note.note }}]({{ link(page,anchor(note)) }}){% if site %} {{ badges(note,"unresolved")|trim }}{% endif %}{% if note.next_check is defined %}<br>
-    {{ note.next_check }}{% endif %}{{ "\n" -}}
+{% if item.issue is defined %}
+[Join issue #{{ item.issue }}]({{ issues }}/{{ item.issue }})
 {% else %}
-There are no open comparisons.
+[Find reports]({{ issues }}?q=%22{{ key }}%22) · [Draft a report]({{ report_link(key,item,fields.Claim) }})
+{% endif %}
+
+<button type="button" hidden>Copy report outline</button>
+<span role="status"></span>
+<textarea hidden readonly aria-label="Report outline for {{ key }}" rows="10">
+{% for field, value in fields.items() %}
+### {{ field }}
+{{ value|e }}
+
 {% endfor %}
+</textarea>
+</div>
+{% endif %}
+
+</details>
+
+{% else %}
+{% set reference = item.subject ~ " · " ~ name if item.title is defined else (item.sources.values()|first).authors ~ " · " ~ panels(item.sources.values()|map(attribute="panel")|list) %}
+- [{{ "x" if item.status == "done" else " " }}] **[{{ reference }}]({{ link(item) }})** · [{{ help.label if item.status == "open" else "Evidence" }}]({{ public }}benchmarks/queue/#task-{{ key }})<br>
+    {{ item.compare }}{% if outcome %} [{{ outcome|title }}]({{ item.result.evidence }}){% endif %}{{ "\n" -}}
+{% endif %}
+{% endmacro -%}
+{% macro section(heading, level=2) %}
+{% if site %}
+<section class="queue-group" markdown="1">
+
+{% endif %}
+{{ "#"*level }} {{ heading }}
+
+{{ caller() }}
+{% if site %}
+</section>
+
+{% endif %}
+{% endmacro %}
+{% macro rows(kind, group="") -%}
+{% for key, item in tasks.items() if item.kind == kind and item.group|default("") == group and item.status == "open" %}
+{{ row(key,item) }}
+{% endfor %}
+{%- endmacro -%}
+
+# {{ title }}
+
+{{ intro }}
+
+{% if site %}
+[How to contribute]({{ protocol_path }}#what-to-report) · [See a worked example]({{ protocol_path }}#example) · [Queue JSON](queue.json)
+
+<div class="queue-tools" hidden>
+<fieldset>
+<legend>How can you help?</legend>
+<label><input type="radio" name="queue-need" value="all" checked>All <span>{{ tasks.values()|selectattr("status","eq","open")|list|length }}</span></label>
+{% for value, need in protocol.needs.items() %}
+<label><input type="radio" name="queue-need" value="{{ value }}">{{ need.label }} <span>{{ tasks.values()|selectattr("status","eq","open")|selectattr("needs","eq",value)|list|length }}</span></label>
+{% endfor %}
+</fieldset>
+<div class="queue-search">
+<input type="search" aria-label="Search tasks" placeholder="Search by system, author or task ID">
+<output aria-live="polite"></output>
+</div>
+</div>
+{% else %}
+[To check](#to-check) · [To reproduce](#to-reproduce) · [Open questions](#open-questions) · [How to contribute]({{ protocol_path }}#what-to-report)
+
+{% endif %}
+{% call section("To check") %}{{ rows("check") }}{% endcall %}
+{% call section("To reproduce") %}
+{% for group, heading in groups.items() %}
+{% call section(heading,3) %}{{ rows("run",group) }}{% endcall %}
+{% endfor %}
+{% endcall %}
+{% call section("Open questions") %}
+{{ questions }}
+
+{{ rows("question") }}
+{% endcall %}
+{% if tasks.values()|selectattr("status","eq","done")|list %}
+{% call section("Reviewed results") %}
+{% for key, item in tasks.items() if item.status == "done" %}
+{{ row(key,item) }}
+{% endfor %}
+{% endcall %}
+{% endif %}

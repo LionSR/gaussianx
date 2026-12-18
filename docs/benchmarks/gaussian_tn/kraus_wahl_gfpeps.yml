@@ -228,7 +228,12 @@ content:
       - note-match-the-fourier-normalization-and-trace-norm-in-figs-23
     severity: 3
     confidence: 4
-    open: true
+    question:
+      id: chiral-correlation-decay
+      refs: [1308-fig2]
+      needs: source
+      target: {lattice_side: 500, directions: [axial, diagonal]}
+      observables: [covariance trace norm, decay exponent]
     body: |-
       Eqs. [(3)][1308-eq3] and [(5)][1308-eq5] give the covariance used here. Omitting the $500^{-2}$ prefactor in the inverse Fourier transform increases all values by $250{,}000$. The published axial correlation is still about 15 times larger at step 10 and 402 times larger at step 100. A constant factor cannot reconcile both points.
 
