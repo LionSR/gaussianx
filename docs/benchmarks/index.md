@@ -15,6 +15,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-dispersion: **Hubbard spectra** Collective modes](fermi_hubbard/kraus_osborne_2012_dispersion.md)
 - [:physics-bose-polaron: **Bose polarons** Impurity in a gas](polarons/christianen_bose_polaron.md)
 - [:physics-fermi-polaron: **Fermi polarons** <span class="scope">Smaller system</span>](polarons/dolgirev_qu_fermi_polaron.md)
+- [:physics-quench: **Heavy Fermi FDA** Exact Ramsey & RF](polarons/schmidt_2018_fermi_fda.md)
 - [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
 - [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
 - [:physics-screening: **Screening clouds** <span class="scope">Smaller systems</span>](lcgs/boutin_bauer_2021_impurity.md)
@@ -31,6 +32,7 @@ Choose a system to compare the published figures with gaussianx. A <span class="
 - [:physics-geometry: **Variational geometry** Tangent projections](bosonic_geometry/hackl_2020_geometry.md)
 - [:physics-purification: **Purification** Hidden modes](bosonic_geometry/windt_2021_gaussian_opt.md)
 - [:physics-phase-space: **Gaussian geometry** Modes and symmetries](bosonic_geometry/foundations_u3.md)
+- [:physics-symmetry: **Chiral GfPEPS** <span class="scope">Smaller disorder grid</span>](gaussian_tn/kraus_wahl_gfpeps.md)
 
 </div>
 
@@ -53,7 +55,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 37 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 41 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -111,6 +113,7 @@ The 37 papers include two theory papers. Figure numbers link to the calculations
 | [Ashida et al. (2019 PRA)](https://arxiv.org/abs/1905.09615) | [Figs. 1–5, App. Fig. 1](polarons/ashida_2019_boson_kondo.md) | <span class="scope">Mixed resolution</span> 32 bath modes in Figs. 1 and 3 |
 | [Dolgirev et al. (2021)](https://arxiv.org/abs/2008.02416) | [Figs. 1–10](polarons/dolgirev_qu_fermi_polaron.md) | <span class="scope">Smaller system</span> 151 vs 251 fermions in the 1D Ramsey calculation |
 | [Qu et al. (2022)](https://arxiv.org/abs/2209.10998) | [Figs. 1–3, 5–7](polarons/dolgirev_qu_fermi_polaron.md) | 2D polaron and molecule energies on radial and Cartesian grids |
+| [Schmidt et al. (2018)](https://arxiv.org/abs/1702.08587) | [Figs. 3–5, 7–20](polarons/schmidt_2018_fermi_fda.md) | Exact FDA, bosonization, and Toeplitz asymptotics (`17 / 17` numerical figs; 5 errata tracked in [#147](https://github.com/LionSR/gaussianx/issues/147)) |
 
 ### Linear combinations and mixtures of Gaussian states
 
@@ -132,6 +135,14 @@ The 37 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus, Lewenstein & Cirac (2013)](https://arxiv.org/abs/1305.4577) | [Fig. 2, Table I](fermi_hubbard/kraus_hubbard.md) | Beyond-Gaussian states on a 10 × 10 lattice |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1206.3102) | [Fig. 2](fermi_hubbard/kraus_hubbard.md) | Dissipation on a four-site ring |
 | [Kraus & Osborne (2012)](https://arxiv.org/abs/1205.5113) | [Figs. 2–3, Tables I–IV](fermi_hubbard/kraus_osborne_2012_dispersion.md) | 31 × 31 spectra with discrepancies noted in the tables |
+
+### Gaussian tensor networks (GfPEPS and chiral topological states)
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
+| [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
+| [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> $N_v \le 60$ (40 samples) vs $N_v \le 100$ in the disorder gap; full-scale phase diagram, edge spectra and area-law entropy |
 
 ### Cavity QED and photonic matter
 

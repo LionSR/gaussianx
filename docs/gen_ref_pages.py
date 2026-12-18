@@ -14,7 +14,7 @@ import mkdocs_gen_files
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 REPO_BLOB = "https://github.com/LionSR/gaussianx/blob/main"
-_MD_LINK_RE = re.compile(r"(!?\[[^\]]*\]\()([^)]+)(\))")
+_MD_LINK_RE = re.compile(r"(!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\()([^)]+)(\))")
 
 
 def _rewrite_links(text: str, base_dir: str) -> str:
