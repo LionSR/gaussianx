@@ -78,6 +78,22 @@ QMC_FIG9_C0: dict[int, float] = {
 }
 
 
+# Fig. 10 path (0,0) -> (5,0) -> (5,5) -> (0,0), returning along the diagonal.
+PATH_Y16 = [(i, 0) for i in range(6)] + [(5, j) for j in range(1, 6)] + [(5 - i, 5 - i) for i in range(1, 6)]
+# Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
+COLORS10 = ["#d4a017", "#22aa22", "#1f4ec4", "#d62728", "#00aaaa", "#e6b800", "#00cc44", "#0000aa", "#b22222", "#00bcd4"]
+MARKERS10 = ["s"] * 5 + ["d"] * 5
+
+
+def _collinear_neel_ground_state(H: Hubbard, u: float, *, tol: float = 1e-11, max_steps: int = 800):
+    """Half-filled repulsive gHFT ground state from a collinear S^z Néel seed, so the spin axis stays along z."""
+    stag = jnp.asarray(lattice.PeriodicLattice.hypercube(SHAPE).sublattice_signs())
+    half = SHAPE[0] * SHAPE[1] // 2
+    occ = [jnp.linalg.eigh(H.hopping + sign * 0.5 * u * jnp.diag(stag))[1][:, :half] for sign in (1.0, -1.0)]
+    init = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(*(v @ v.T for v in occ)))
+    return kh.solve_ghft_ground_state(H, SHAPE, u=u, init=init, normal_only=True, tol=tol, max_steps=max_steps)
+
+
 def _kraus_pairing_per_particle(obs: kh.HubbardGHFTObservables) -> float:
     """Kraus & Cirac Figs. 17-19 & 24 normalization: (1/N_tot) sum_{kl} |<a^dag_k a^dag_l>|^2."""
     return 0.5 * float(obs.pairing_per_particle)
@@ -131,32 +147,18 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         + [((10 - m) * np.pi / 10.0, 0.0) for m in range(1, 11)]
     )
     V_k31 = np.array([np.exp(1j * (kx * rx + ky * ry)) / 10.0 for kx, ky in path_k31])
-    path_y16 = (
-        [(i, 0) for i in range(6)]
-        + [(5, j) for j in range(1, 6)]
-        + [(5 - i, 5 - i) for i in range(1, 6)]
-    )
 
     nk31_rep = np.zeros((10, len(path_k31)), dtype=np.float64)
-    Cy16_rep = np.zeros((10, len(path_y16)), dtype=np.float64)
-    Sk16_rep = np.zeros((10, len(path_y16)), dtype=np.float64)
+    Cy16_rep = np.zeros((10, len(PATH_Y16)), dtype=np.float64)
+    Sk16_rep = np.zeros((10, len(PATH_Y16)), dtype=np.float64)
 
     att_states: dict[int, kh.FermionGaussian] = {}
     gs_rows: list[list[object]] = []
-    xg = jnp.arange(10)[:, None]
-    yg = jnp.arange(10)[None, :]
-    stag_vec = ((-1.0) ** (xg + yg)).reshape(-1).astype(jnp.float64)
     for idx, u in enumerate(us_gs):
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
         ex = kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=0.0, beta=None, shifted_interaction=True)
         if u > 0.0:
-            # Collinear S^z Néel seed preserves spin-z alignment for C(y) and S(k)
-            _, ud = jnp.linalg.eigh(H.hopping + 0.5 * float(u) * jnp.diag(stag_vec))
-            _, uu = jnp.linalg.eigh(H.hopping - 0.5 * float(u) * jnp.diag(stag_vec))
-            Cd = ud[:, :50] @ ud[:, :50].T
-            Cu = uu[:, :50] @ uu[:, :50].T
-            init_col = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
-            sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), init=init_col, normal_only=True, tol=1e-11, max_steps=800)
+            sol = _collinear_neel_ground_state(H, float(u))
         else:
             sol = kh.solve_ghft_ground_state(H, SHAPE, u=float(u), tol=1e-10, max_steps=800)
         E_num_gs[idx] = float(sol.value) + ec
@@ -179,8 +181,8 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             nk31_rep[iu] = np.real(np.einsum("pa,ab,pb->p", V_k31.conj(), C_avg, V_k31))
             C_y = np.asarray(obs.C_y)
             S_k = np.asarray(obs.S_k)
-            Cy16_rep[iu] = [C_y[ix % 10, iy % 10] for ix, iy in path_y16]
-            Sk16_rep[iu] = [S_k[ix % 10, iy % 10] for ix, iy in path_y16]
+            Cy16_rep[iu] = [C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16]
+            Sk16_rep[iu] = [S_k[ix % 10, iy % 10] for ix, iy in PATH_Y16]
 
     write_rows(
         OUT_DIR / "1005_5284_half_filling_gs.csv",
@@ -390,12 +392,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     rep_th_rows: list[list[object]] = []
     for iu, u in enumerate(us_fig14):
         Hu, ecu = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
-        _, ud = jnp.linalg.eigh(Hu.hopping + 0.5 * float(u) * jnp.diag(stag_vec))
-        _, uu = jnp.linalg.eigh(Hu.hopping - 0.5 * float(u) * jnp.diag(stag_vec))
-        Cd = ud[:, :50] @ ud[:, :50].T
-        Cu = uu[:, :50] @ uu[:, :50].T
-        init_col = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(Cd, Cu))
-        sol_u = kh.solve_ghft_ground_state(Hu, SHAPE, u=float(u), init=init_col, normal_only=True, tol=1e-10, max_steps=600)
+        sol_u = _collinear_neel_ground_state(Hu, float(u), tol=1e-10, max_steps=600)
         cur = sol_u.x
         for jb in range(len(betas_fig14) - 1, -1, -1):
             b = float(betas_fig14[jb])
@@ -430,6 +427,85 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     }
     np.savez_compressed(cache, **out)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Fig. 10 spin axis: the half-filled gHFT ground state is degenerate under global spin
+# rotations, and C(y) measures only the z components of the spins.
+# ---------------------------------------------------------------------------
+
+
+def compute_fig10_spin_axis(s1: dict[str, np.ndarray], force: bool = False) -> dict[str, np.ndarray]:
+    """C(y) on the Fig. 10 path and the energy for the Néel axis along z and in the xy plane, u = 1..10.
+
+    The orientation average (C_z + 2 C_xy) / 3 equals the rotation-invariant (4/3) <S_x . S_(x+y)>.
+    """
+    cache = DATA_DIR / "fig10_spin_axis.npz"
+    if cache.exists() and not force:
+        return dict(np.load(cache, allow_pickle=False))
+    us = np.arange(1, 11)
+    out = {key: np.zeros((len(us), len(PATH_Y16))) for key in ("C_z", "C_xy")} | {
+        key: np.zeros(len(us)) for key in ("E_z", "E_xy")
+    }
+    for i, u in enumerate(us):
+        H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
+        neel = _collinear_neel_ground_state(H, float(u)).x
+        for axis, theta in (("z", 0.0), ("xy", 0.5 * np.pi)):
+            state = kh.rotate_spin_axis(neel, theta)
+            C_y = np.asarray(kh.hubbard_ghft_observables(state, SHAPE).C_y)
+            out[f"C_{axis}"][i] = [C_y[ix % 10, iy % 10] for ix, iy in PATH_Y16]
+            out[f"E_{axis}"][i] = float(H.energy(state)) + ec
+    out["C_iso"] = (out["C_z"] + 2.0 * out["C_xy"]) / 3.0
+    out["u"] = us
+    # Same state and observable as Stage 1, which plots the z-axis curves. At u <= 2 the open
+    # Fermi-surface shell leaves degenerate minima, so profiles differ by up to 2e-4 between runs.
+    assert np.max(np.abs(out["C_z"] - s1["Cy16_rep"])) < 1e-3
+    np.savez(cache, **out)
+    diag = PATH_Y16.index((5, 5))
+    write_rows(
+        OUT_DIR / "1005_5284_fig10_spin_axis.csv",
+        [
+            [int(u), out["C_z"][i, 0], out["C_z"][i, diag], out["C_xy"][i, diag], out["C_iso"][i, diag],
+             abs(out["E_xy"][i] - out["E_z"][i])]
+            for i, u in enumerate(us)
+        ],
+        ["u", "C00", "C55_z", "C55_xy", "C55_iso", "dE_rotation"],
+    )
+    return out
+
+
+def plot_fig10_spin_axis(s10: dict[str, np.ndarray]) -> None:
+    """Long-range C(5,5) against u for three Néel axes, beside the rotation-invariant C(0,0)."""
+    with plotting.style():
+        fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.8), width_ratios=(1.6, 1.0))
+        ax = axes[0]
+        for iu in range(10):
+            ax.plot(
+                np.arange(16), s10["C_iso"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.0, lw=1.0, label=f"$u = {iu + 1}$",
+            )
+        ax.set_xlim(0, 15)
+        ax.set_ylim(-1.0, 1.0)
+        ax.set_xticks([0, 5, 10, 15], ["(0,0)", "(5,0)", "(5,5)", "(0,0)"])
+        ax.set_ylabel(r"$C(d)$, orientation average")
+        ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="lower right", fontsize=7.0, ncol=2)
+        ax = axes[1]
+        diag = PATH_Y16.index((5, 5))
+        for key, label, color, marker in (
+            ("C_z", r"axis $\parallel \hat z$", plotting.BLUE, "s"),
+            ("C_iso", "orientation average", plotting.RUST, "o"),
+            ("C_xy", r"axis $\perp \hat z$", "0.35", "d"),
+        ):
+            ax.plot(s10["u"], s10[key][:, diag], marker=marker, mfc="none", color=color, lw=1.2, label=label)
+        ax.plot(s10["u"], s10["C_z"][:, 0], ":", color="0.2", lw=1.2, label="$C(0,0)$, any axis")
+        ax.set_xlim(1, 10)
+        ax.set_ylim(-0.05, 1.0)
+        ax.set_xlabel("$u$")
+        ax.set_ylabel("$C(5,5)$")
+        ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="center right", fontsize=8.0)
+        plotting.savefig(
+            fig, PDF_DIR / "repro_1005_fig10_axis.pdf", webp=WEB_DIR / "repro_1005_fig10_axis.webp", close=True
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -866,20 +942,13 @@ def plot_all_figures(
         ax.legend(frameon=True, facecolor="white", edgecolor="0.4", loc="upper right", fontsize=10)
         plotting.savefig(fig, PDF_DIR / "repro_1005_fig7.pdf", webp=WEB_DIR / "repro_1005_fig7.webp", close=True)
 
-        # Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
-        cols10 = [
-            "#d4a017", "#22aa22", "#1f4ec4", "#d62728", "#00aaaa",
-            "#e6b800", "#00cc44", "#0000aa", "#b22222", "#00bcd4",
-        ]
-        mks10 = ["s", "s", "s", "s", "s", "d", "d", "d", "d", "d"]
-
         # --- Fig. 8: Momentum distribution n(k) along 31-pt BZ path (u = 1..10) ---
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
         x31 = np.arange(s1["nk31_rep"].shape[1])
         for iu in range(10):
             ax.plot(
-                x31, s1["nk31_rep"][iu], ls="--", marker=mks10[iu], mfc="none",
-                color=cols10[iu], ms=5.0, lw=1.0, label=f"$u = {iu + 1}$",
+                x31, s1["nk31_rep"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.0, lw=1.0, label=f"$u = {iu + 1}$",
             )
         ax.set_xlim(0, 30)
         ax.set_ylim(0, 1.0)
@@ -911,8 +980,8 @@ def plot_all_figures(
         x16 = np.arange(16)
         for iu in range(10):
             ax.plot(
-                x16, s1["Cy16_rep"][iu], ls="--", marker=mks10[iu], mfc="none",
-                color=cols10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
+                x16, s1["Cy16_rep"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
             )
         ax.set_xlim(0, 15)
         ax.set_ylim(-1.0, 1.0)
@@ -926,8 +995,8 @@ def plot_all_figures(
         fig, ax = plt.subplots(figsize=(6.8, 4.1))
         for iu in range(10):
             ax.plot(
-                x16, s1["Sk16_rep"][iu], ls="--", marker=mks10[iu], mfc="none",
-                color=cols10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
+                x16, s1["Sk16_rep"][iu], ls="--", marker=MARKERS10[iu], mfc="none",
+                color=COLORS10[iu], ms=5.2, lw=1.0, label=f"$u = {iu + 1}$",
             )
         ax.set_xlim(0, 15)
         ax.set_ylim(0, 92)
@@ -1261,12 +1330,15 @@ def main() -> None:
             s2 = dict(np.load(DATA_DIR / "stage2_trap_maps.npz", allow_pickle=False))
             s3 = dict(np.load(DATA_DIR / "stage3_trapped.npz", allow_pickle=False))
             s4 = dict(np.load(DATA_DIR / "stage4_ramps.npz", allow_pickle=False))
+            s10 = dict(np.load(DATA_DIR / "fig10_spin_axis.npz", allow_pickle=False))
         else:
             s1 = compute_stage1_homogeneous(force=args.force)
             s2 = compute_stage2_trap_maps(force=args.force)
             s3 = compute_stage3_trapped(force=args.force)
             s4 = compute_stage4_ramps(force=args.force)
+            s10 = compute_fig10_spin_axis(s1, force=args.force)
         plot_all_figures(s1, s2, s3, s4)
+        plot_fig10_spin_axis(s10)
 
 
 if __name__ == "__main__":
