@@ -172,3 +172,16 @@ def test_absorption_spectrum_and_model_wrappers():
 
         A_bk = boson_kondo.absorption_spectrum(jnp.asarray(t_nu), jnp.asarray(S_nu), om_custom, gamma=eta)
         assert_allclose(A_bk, A_nu, atol=0.0)
+
+
+def test_hann_amplitude_peak_and_first_downward_zero():
+    with jax.enable_x64():
+        dt, m = 0.1, 256
+        t = dt * jnp.arange(m)
+        omega, amp = spectra.hann_amplitude(3.0 + jnp.cos(1.7 * t), dt, n_fft=4096)
+        assert abs(float(omega[jnp.argmax(amp)]) - 1.7) < 0.02
+        # The mean is removed, so a constant has no spectrum.
+        assert_allclose(spectra.hann_amplitude(jnp.full(m, 3.0), dt)[1], 0.0, atol=1e-12)
+    # Upward crossings are skipped; the zero is interpolated linearly.
+    assert spectra.first_downward_zero([0.0, 1.0, 2.0, 3.0], [-1.0, 1.0, -1.0, 3.0]) == 1.5
+    assert np.isnan(spectra.first_downward_zero([0.0, 1.0], [-1.0, 1.0]))
