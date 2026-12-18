@@ -87,9 +87,9 @@ def _fermi_tanh(E: Array, beta: Array) -> Array:
 
 def _damped_fixed_point(step, x0, tol, max_iter):
     """Half-mixed fixed point; returns `step(x)` once `|step(x) - x| < tol` within `max_iter` evaluations."""
-    x, steps, residual = solvers.fixed_point(step, x0, mixing=0.5, tol=tol, max_steps=max_iter)
-    converged = (residual < tol) & (steps < max_iter)
-    return jax.lax.cond(converged, step, lambda y: y, x), converged
+    sol = solvers.fixed_point(step, x0, mixing=0.5, tol=tol, max_steps=max_iter)
+    converged = (sol.residual < tol) & (sol.steps < max_iter)
+    return jax.lax.cond(converged, step, lambda y: y, sol.value), converged
 
 
 @jax.jit

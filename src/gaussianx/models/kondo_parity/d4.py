@@ -724,8 +724,8 @@ def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter
         return jnp.maximum(d_new / w_orb, 1e-5)
 
     tol = 1e-10
-    d_orb, steps, residual = solvers.fixed_point(step, d0, mixing=0.5, tol=tol, max_steps=n_iter)
-    return jnp.where((residual < tol) & (steps < n_iter), step(d_orb), d_orb)
+    sol = solvers.fixed_point(step, d0, mixing=0.5, tol=tol, max_steps=n_iter)
+    return jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
 
 
 def d4_sc_bulk_gap(

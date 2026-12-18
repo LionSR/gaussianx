@@ -17,8 +17,9 @@ from ..gaussian.fermions import (
     paired_cayley_retract as fermion_paired_cayley_retract,
 )
 from ..geometry.manifolds import retract_orthonormal
+from ..solvers import Minimum, SolveResult
 from ..vqs.gaussian_sum import GaussianSum
-from ._base import AbstractMinimizer, ManifoldProblem, Minimum, SolveResult
+from ._base import AbstractMinimizer, ManifoldProblem
 from .lbfgs import LBFGS, lbfgs
 from .lcgs import (
     BoutinBauer,

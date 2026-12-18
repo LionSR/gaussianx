@@ -93,7 +93,7 @@ def _plot_fig9() -> None:
 
     @jax.jit
     def solve_sx(model, seed):
-        state, _ = sb.stationary(*model, seed)
+        state = sb.stationary(*model, seed).value
         E, _, _, sx = sb.observables(state, *model)
         return E, sx
 

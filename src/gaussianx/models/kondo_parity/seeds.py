@@ -235,20 +235,20 @@ def _self_consistent_bcs_gap(
 
     # Analytical uniform BCS bulk gap initialization via solvers.fixed_point:
     eps_k = jnp.linalg.eigvalsh(h_eff)
-    d0, _, _ = solvers.fixed_point(
+    d0 = solvers.fixed_point(
         lambda d, ek, u: jnp.maximum(
             0.5 * u * jnp.mean(d / jnp.sqrt(ek * ek + d * d)), jnp.asarray(1e-5, dtype=d.dtype)
         ),
         jnp.asarray(max(0.25 * U, 0.05), dtype=h_j.dtype),
         eps_k, U_arr, mixing=1.0, tol=1e-12, max_steps=40,
-    )
+    ).value
 
     max_it = min(n_iter, 20 if N > 256 else n_iter)
     tol = 1e-6 if N > 256 else 1e-10
     delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
-    delta, _, _ = solvers.fixed_point(
+    delta = solvers.fixed_point(
         lambda d, he, u: _bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
-    )
+    ).value
     return jnp.maximum(delta, 1e-3)
 
 
