@@ -1,41 +1,44 @@
-# Non-Gaussian Correlations Imprinted by Local Dephasing in Fermionic Wires (`arXiv:2004.07797`)
+# Local dephasing in a fermionic wire (`arXiv:2004.07797`)
 
-Reproducible benchmark suite for P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian correlations imprinted by local dephasing in fermionic wires*, Phys. Rev. B **102**, 100301(R) (2020), [arXiv:2004.07797](https://arxiv.org/abs/2004.07797).
+Comparison with P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian correlations imprinted by local dephasing in fermionic wires*, Phys. Rev. B **102**, 100301(R) (2020), [arXiv:2004.07797v5](https://arxiv.org/abs/2004.07797v5). The [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/lcgs/impurity_non_gaussianity/) shows each figure next to the published one and lists the open questions.
 
-## Library modules exercised
+## Library code
 
-- **Layer 3 (`gaussianx.observable.non_gaussianity`):** `wick_four_point_cumulant` (connected 4-point Wick violation $\mathcal{G}_{ijkl}$) and `fock_non_gaussianity_diagnostics` (exact quantum relative entropy to the closest Gaussian state $S(\rho \| \rho_G) = S(\rho_G) - S(\rho)$).
-- **Layer 4 (`gaussianx.models.dephasing_wire`):**
-  - Closed linear 2-point and connected 4-point cumulant hierarchy (`DephasingWireParams`, `evolve_two_point_hierarchy`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`) reusing `gaussianx.dynamics` and `lineax.GMRES`;
-  - Periodic-ring $O(L^2)$ / $O(L^4)$ propagators (`evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`);
-  - Exact analytical retarded/Keldysh Green's functions and NESS profiles (`local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `local_dephasing_local_dos`, `local_dephasing_ness_density_origin`, `local_dephasing_ness_density_profile`);
-  - Vectorized momentum-space stochastic Schrödinger equation (`evolve_local_dephasing_sse`);
-  - Exact dense Fock Lindblad cross-checker (`exact_dephasing_wire_fock_lindblad`) via `gaussianx.fock.FermionFock`.
+- `gaussianx.observable.non_gaussianity`: `wick_four_point_cumulant` and `fock_non_gaussianity_diagnostics`, which returns the relative entropy $S(\rho\Vert\rho_G)=S(\rho_G)-S(\rho)$ to the Gaussian state with the same two-point function.
+- `gaussianx.models.dephasing_wire`:
+  - two-point and connected four-point equations for general hopping and dephasing (`evolve_two_point_hierarchy`, `evolve_four_point_cumulant`, `solve_two_point_ness`, `solve_four_point_cumulant_ness`);
+  - ring propagators (`evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`);
+  - Green's functions and steady-state densities of the infinite chain (`local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `local_dephasing_local_dos`, `local_dephasing_ness_density_origin`, `local_dephasing_ness_density_profile`);
+  - the stochastic Schrödinger equation (`evolve_local_dephasing_sse`), batched over trajectories and compiled once for a sweep over the dephasing rate;
+  - a Fock-space master equation for small chains (`exact_dephasing_wire_fock_lindblad`).
 
-## Running the suite
+## Run
 
 ```sh
-python benchmarks/dephasing_wire/reproduce_2004_07797.py            # full run (cached via gaussianx.experiment)
-python benchmarks/dephasing_wire/reproduce_2004_07797.py --plot-only # re-render PDFs & WebPs from data_2004/
-python benchmarks/dephasing_wire/reproduce_2004_07797.py --fast      # lighter quick-check run
+python benchmarks/dephasing_wire/reproduce_2004_07797.py                     # all stages
+python benchmarks/dephasing_wire/reproduce_2004_07797.py --stages fig3 fig5  # recompute two stages, reuse the rest
+python benchmarks/dephasing_wire/reproduce_2004_07797.py --plot-only         # redraw from data_2004/
 ```
 
-## Computational resources
+The trajectory counts default to the published ones ($10^4$, $10^3$ and $10^6$).
 
-All calculations were executed on a 20-core Apple Silicon (ARM64) CPU workstation in JAX `float64` (peak RSS `1,397.6 MB`, total wall-clock runtime `1,109.5 s` / `18.5 min`):
+## Results and cost
 
-| Figure / Dataset | Method & system scale | Wall-clock time | Key verified metric |
+Stages `fig2`, `fig3`, `fig5` and `figS3` ran in one CPU job with 8 cores in `float64`. The job used about two cores on average and peaked at 1.0 GB. The `ext` stage is unchanged from an earlier run on Apple Silicon.
+
+| Stage | Settings | Wall time | Result |
 |---|---|---:|---|
-| Fig. 2 (`fig2_lindblad.pdf`) | Periodic chain $N = 250, 400$ RK4 2-pt QME ($t \le 160$), $N = 160$ Zeno inset ($\gamma = 15, 30, 45$), analytical NESS | `58.4 s` | Regime I slope $-1.862$ ($\to -2$); $n_0^\infty(\gamma=1) = 0.17429$, $n_0^\infty(\gamma=15) = 0.10412$; Zeno rates $0.315 \to 0.210 \to 0.154$ |
-| Fig. 3 (`fig3_ness.pdf`) | Momentum-space Strang 2-pt QME ($N = 250, 500$ over 23 $\gamma \in [0, 42]$; $N = 1000$ over 9 $\gamma$), analytical Eq. (S18) & local DOS | `604.4 s` | Zeno crossover peak $f_{\max} = 0.1555$ at $\gamma = 2J$ ($N=500$); $\max\lvert n_0^{\mathrm{QME}} - n_0^\infty\rvert = 4.35 \times 10^{-4}$; $\nu_0(0) = 0.12732$ at $\gamma = J$ |
-| Fig. 5 (`fig5_sse.pdf`) | Momentum-space SSE: $N = 200, N_\xi = 2{,}000$ (panels a–b); $N = 160, N_\xi = 800$ over 11 $\gamma$ (panels c–d) | `358.8 s` | Relative NG peak `0.539` (pub `0.54`), late `0.258` (pub `0.26`); $\Delta_{\mathrm{LR}}^{\min} = -0.1433$ at $\gamma = J$ (pub `-0.146`); $\Delta_{\max} = 1.251$ at $\gamma = 0.75J$ (pub `1.27`); $\Delta_{\mathrm{eq}}(0) = 0.843$ (pub `0.85`) |
-| Fig. S3 (`figS3_ngmap.pdf`) | Exact $N = 20$ deterministic 4-pt cumulant hierarchy + SSE convergence ($N_\xi \in \{2\text{k}, 10\text{k}, 40\text{k}\}$) | `14.9 s` | Exact spectral norm peak `5.772e-2` (pub `5.77e-2`), $t=8$: `4.154e-2` (pub `4.15e-2`); exact spatial map min `-15.05e-3` (pub `-15e-3`); SSE max $\Delta n_0 = 1.77 \times 10^{-3}$ at $N_\xi = 40\text{k}$ |
-| Extension (`fig_exact_fock_and_diffusive.pdf`) | Exact $L = 4$ Fock Lindblad ($2^4$-dim), boundary-driven diffusive wire ($L = 8 \dots 48$), GMRES 4-pt NESS ($L = 4, 6, 8$), analytical $G_\omega^K(0,0)$ | `73.0 s` | Exact Fock match: $\max\lvert\Delta C\rvert = 1.39 \times 10^{-15}$, $\max\lvert\Delta \mathcal{G}\rvert = 4.15 \times 10^{-12}$, $S(\rho\|\rho_G) \to 0.9989$ nats; diffusive scaling $I(48)/I_{\mathrm{asympt}} = 1.015$ at $\gamma = 2J$ |
-| **Total suite** | **Apple Silicon ARM64 CPU (20 cores, `float64`)** | **`1,109.5 s`** | **Peak RSS: `1,397.6 MB`** |
+| `fig2` | 300 sites for (a); 1,000 sites to $t=200$ for (b), (c); 160 sites for the inset | 812 s | Exponent $-1.87$ for $\gamma=J$. Late-time offset $2.8\times10^{-6}$ for $\gamma=15J$, against about $-3\times10^{-6}$ in the paper |
+| `fig3` | 250 and 500 sites at 23 rates, 1,000 sites at 9 rates, time step $0.025/J$ | 2,368 s | Peak fraction $0.160$, $0.155$, $0.154$ at $t=N/v_m$ and $0.084$, $0.080$, $0.078$ at the stated $t=N/2v_m$. Published peaks read about $0.153$, $0.150$, $0.148$ |
+| `fig5` | 200 sites with $10^4$ trajectories; 160 sites with $10^3$ trajectories at 12 rates | 2,538 s | Non-Gaussian part peaks at $0.541$ and settles at $0.258$. $\Delta_{\mathrm{LR}}$ minimum $-0.1442$ at $\gamma=J$. $\Delta$ maximum $1.255$ at $\gamma=0.75J$ |
+| `figS3` | 20 sites, exact four-point equation, $10^4$ to $10^6$ trajectories | 629 s | Trajectory error $2.7\times10^{-4}$ at $10^6$. Spectral norm peaks at $5.77\times10^{-2}$. Map minimum $-1.50\times10^{-2}$ |
+| `ext` | Four-site Fock check, boundary-driven wire up to 48 sites | 73 s | Agreement with the Fock-space master equation to $1.4\times10^{-15}$ and $4.1\times10^{-12}$ |
 
-## Key files
+Three settings are inferred and listed in the [reproduction queue](../TODO.md): the evaluation time of Fig. 3(a), the ring size of Fig. 2(c) and the matrix norm of Fig. S3(b).
 
-- [reproduce_2004_07797.py](reproduce_2004_07797.py) — typed `gaussianx.experiment` CLI suite.
-- `data_2004/` — cached `.npz` archives and `summary_metrics.json`.
-- `ness_crossover_2004_07797.csv`, `sse_zeno_2004_07797.csv`, `diffusive_wire_ness.csv` — tabular outputs.
-- `fig2_lindblad.pdf`, `fig3_ness.pdf`, `fig5_sse.pdf`, `figS3_ngmap.pdf`, `fig_exact_fock_and_diffusive.pdf` — vector figures.
+## Files
+
+- [reproduce_2004_07797.py](reproduce_2004_07797.py): the stages and plots.
+- `data_2004/`: saved arrays and `summary_metrics.json`.
+- `ness_crossover_2004_07797.csv`, `sse_zeno_2004_07797.csv`, `diffusive_wire_ness.csv`: tables.
+- `fig2_lindblad.pdf`, `fig3_ness.pdf`, `fig5_sse.pdf`, `figS3_ngmap.pdf`, `fig_exact_fock_and_diffusive.pdf`: figures.

@@ -1,31 +1,20 @@
 r"""Reproduce Bravyi & Gosset (`arXiv:1609.00735`, Commun. Math. Phys. 356, 451, 2017).
 
-Typed `gaussianx.experiment` reproduction driver (zero `argparse`) covering both
-published figures, Table Eq. (72), and constructive bath-compression / Gaussian-rank
-diagnostics of `1609.00735`:
+Stages, each saved to `data_1609/` and replotted from there:
 
-1. **Fig. 1 (`square_root_plot.pdf`):** Pure-JAX AGM/Landen Zolotarev rational
-   approximation $x P_d(x) / Q_d(x) \approx \sqrt{x}$ on $[\omega, 1]$ across
-   $\omega \in [10^{-6}, 10^{-2}]$ and $d \in \{4, 6, 8, 10, 12\}$, comparing exact
-   minimax parameters ($m = \mu^2 = 1 - \omega$), the published MATLAB parameter
-   convention ($m = \mu$), Bravyi–Gosset's Eq. (42) bound, and Newman's approximation.
-2. **Fig. 2 (`variational_data.pdf`) & Table Eq. (72):** Critical periodic Majorana-chain
-   impurity model $H = i\sum_{j=1}^{2n} c_j c_{j+1} + U a_0^\dagger a_0 a_1^\dagger a_1$
-   solved with `gaussianx.vqs.GaussianSum[HFBKet]` + `minimizers.minimize_gaussian_sum`
-   for $\chi = 1, 2, 4$ across all published sizes $n \in \{8, 12, \dots, 40\}$ and
-   couplings $U \in \{1, 8, 64\}$, verified against exact `gaussianx.fock` ($n = 8, 10$)
-   and all 15 published 8-digit entries of Table Eq. (72).
-3. **Bath Compression & Gaussian Rank (`fig3_bath_compression_and_rank.pdf`):**
-   Exponential decay of ground-state covariance excitation eigenvalues $\sigma_k$
-   (Theorem 2), exact active-orbital Hamiltonian compression via `bath_natural_orbitals`
-   and Corollary 1 truncation bounds, monotonic `GaussianSum` rank convergence up to
-   $M = 16$ vs. exact `gaussianx.fock`, and ground-state non-Gaussianity $S(\rho\|\rho_G)$.
+- `fig1`: Zolotarev rational approximation of $\sqrt{x}$ on $[\omega, 1]$ for $d = 4, \dots, 12$, with the
+  exact elliptic parameter $m = \mu^2$ and with $m = \mu$, which is what the published curves follow.
+- `fig2`: variational energies of the Majorana chain with a two-mode impurity,
+  $H = i\sum_{j=1}^{2n} c_j c_{j+1} + U a_1^\dagger a_1 a_2^\dagger a_2$, for Gaussian rank $\chi = 1, 2, 3$,
+  against the eight-digit energies of Eq. (175) and the bounds of `check_compressed_bath.py`.
+  The paper plots the distance to a semidefinite lower bound, which is not computed here.
+- `fig3`: covariance spectra, bath compression and rank convergence. Not a figure of the paper.
 
-Usage
------
 ```sh
-PYTHONPATH="$PWD/src" .venv/bin/python benchmarks/bravyi_gosset/reproduce_1609_00735.py
-PYTHONPATH="$PWD/src" .venv/bin/python benchmarks/bravyi_gosset/reproduce_1609_00735.py --plot-only
+python benchmarks/bravyi_gosset/reproduce_1609_00735.py
+python benchmarks/bravyi_gosset/reproduce_1609_00735.py --stages fig2
+python benchmarks/bravyi_gosset/reproduce_1609_00735.py --stages fig2 --shard 3 --shards 27
+python benchmarks/bravyi_gosset/reproduce_1609_00735.py --plot-only
 ```
 """
 
@@ -46,9 +35,8 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-import gaussianx as ng
 from gaussianx import fock, minimizers, plotting, vqs
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli, write_rows
+from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import impurity_rank as ir
 from gaussianx.observable import non_gaussianity as ng_obs
 
@@ -56,8 +44,10 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1609"
 WEB_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "bravyi_gosset_2017_impurity"
 
-# Verbatim published 8-digit ground-state energies from Eq. (72) of arXiv:1609.00735
-PUBLISHED_TABLE_EQ72: dict[tuple[int, float], float] = {
+STAGES = ("fig1", "fig2", "fig3")
+
+# Ground energies to eight significant digits from Eq. (175) of arXiv:1609.00735v1
+PUBLISHED_TABLE: dict[tuple[int, float], float] = {
     (8, 1.0): -10.009325,
     (8, 8.0): -9.890108,
     (8, 64.0): -9.812209,
@@ -82,9 +72,13 @@ class BravyiGossetSuiteConfig(Config):
     sizes: tuple[int, ...] = (8, 12, 16, 20, 24, 28, 32, 36, 40)
     couplings: tuple[float, ...] = (1.0, 8.0, 64.0)
     max_steps_chi1: int = 70
-    max_steps_chi2: int = 80
-    max_steps_chi3: int = 55
+    max_steps_chi2: int = 320
+    max_steps_chi3: int = 220
+    polish_steps: tuple[int, int] = (600, 400)
     siam_ranks: tuple[int, ...] = (1, 2, 4, 8, 12, 16)
+    stages: tuple[str, ...] = STAGES
+    shard: int = -1
+    shards: int = 1
     force: bool = False
     plot_only: bool = False
     runs_dir: str = str(HERE / "runs")
@@ -148,116 +142,109 @@ def compute_fig1_zolotarev() -> tuple[dict[str, np.ndarray], dict[str, float]]:
     return data, metrics
 
 
-def compute_fig2_variational(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, np.ndarray], dict[str, float]]:
-    """Compute Fig. 2 (variational_data.pdf) & Table Eq. (72) across n=8..40, U=1,8,64."""
+def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConfig) -> dict[str, float]:
+    """Rank-1, rank-2 and rank-3 energies of one chain; exact diagonalization for ``n <= 10``."""
     t0 = time.perf_counter()
+    H_op = ir.critical_majorana_impurity_hamiltonian(n, U)
+    ket0 = ir.critical_majorana_free_hfb_ket(n)
+    g0 = vqs.GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
+    res1 = minimizers.minimize_gaussian_sum(H_op, g0, strategy="varpro", tol=1.0e-11, max_steps=cfg.max_steps_chi1)
+    energies = [float(res1.value)]
+    state = res1.x
+    for rank, max_steps, polish_steps, seed in (
+        (2, cfg.max_steps_chi2, cfg.polish_steps[0], 11),
+        (3, cfg.max_steps_chi3, cfg.polish_steps[1], 29),
+    ):
+        grown = minimizers.minimize_gaussian_sum(
+            H_op,
+            state,
+            strategy="boutin_bauer",
+            target_branches=rank,
+            tol=1.0e-11,
+            max_steps=max_steps,
+            seed=seed + 100 * i_n + 7 * i_u,
+            perturb_scale=0.12 if U <= 2.0 else 0.25,
+        )
+        polished = minimizers.minimize_gaussian_sum(
+            H_op, grown.x, strategy="varpro", tol=1.0e-11, max_steps=polish_steps
+        )
+        # Rank 3 contains rank 2, so a worse rank-3 optimum is replaced by the rank-2 energy.
+        ceiling = energies[-1] if rank == 3 else np.inf
+        energies.append(min(float(grown.value), float(polished.value), ceiling))
+        state = polished.x
+    exact = np.nan
+    if n <= 10:
+        exact = float(fock.ground_state(fock.compile_operator(H_op, fock.FermionFock(n)))[0])
+    return {
+        "E_chi1": energies[0],
+        "E_chi2": energies[1],
+        "E_chi3": energies[2],
+        "E_exact": exact,
+        "wall_s": time.perf_counter() - t0,
+    }
+
+
+def compute_fig2_variational(
+    cfg: BravyiGossetSuiteConfig,
+) -> tuple[dict[str, np.ndarray], dict[str, float]] | None:
+    """Variational energies for rank 1, 2 and 3 across n = 8..40 and U = 1, 8, 64, with the table of Eq. (175).
+
+    Each ``(n, U)`` point is saved as soon as it is finished, and a saved point is
+    never recomputed. With ``shard >= 0`` only the points ``index % shards == shard``
+    are computed and nothing is assembled, so a job array can cover the scan.
+    """
     sizes = np.array(cfg.sizes, dtype=np.int32)
     couplings = np.array(cfg.couplings, dtype=np.float64)
+    shape = (len(couplings), len(sizes))
+    steps = (cfg.max_steps_chi1, cfg.max_steps_chi2, cfg.max_steps_chi3, *cfg.polish_steps)
+    points_dir = Path(cfg.runs_dir) / ("fig2_points_" + "_".join(map(str, steps)))
+    points_dir.mkdir(parents=True, exist_ok=True)
+    names = ("E_chi1", "E_chi2", "E_chi3", "E_exact", "wall_s")
+    data = {name: np.full(shape, np.nan, dtype=np.float64) for name in names}
 
-    E_chi1 = np.zeros((len(couplings), len(sizes)), dtype=np.float64)
-    E_chi2 = np.zeros((len(couplings), len(sizes)), dtype=np.float64)
-    E_chi4 = np.zeros((len(couplings), len(sizes)), dtype=np.float64)
-    E_exact = np.full((len(couplings), len(sizes)), np.nan, dtype=np.float64)
-    E_pub = np.full((len(couplings), len(sizes)), np.nan, dtype=np.float64)
-
-    for i_n, n_val in enumerate(sizes):
-        n = int(n_val)
-        ket0 = ir.critical_majorana_free_hfb_ket(n)
-        for i_u, U_val in enumerate(couplings):
-            U = float(U_val)
-            H_op = ir.critical_majorana_impurity_hamiltonian(n, U)
-            g0 = vqs.GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
-
-            # chi = 1 (generalized Hartree-Fock / HFB)
-            res1 = minimizers.minimize_gaussian_sum(
-                H_op, g0, strategy="varpro", tol=1.0e-11, max_steps=cfg.max_steps_chi1
-            )
-            E_chi1[i_u, i_n] = float(res1.value)
-
-            # chi = 2 (Boutin-Bauer amplitude-preconditioned Riemannian BB + varpro polish)
-            p_scale = 0.12 if U <= 2.0 else 0.25
-            res2_bb = minimizers.minimize_gaussian_sum(
-                H_op,
-                res1.x,
-                strategy="boutin_bauer",
-                target_branches=2,
-                tol=1.0e-11,
-                max_steps=cfg.max_steps_chi2,
-                seed=11 + 100 * i_n + 7 * i_u,
-                perturb_scale=p_scale,
-            )
-            res2 = minimizers.minimize_gaussian_sum(
-                H_op,
-                res2_bb.x,
-                strategy="varpro",
-                tol=1.0e-11,
-                max_steps=120,
-            )
-            E_chi2[i_u, i_n] = min(float(res2_bb.value), float(res2.value))
-
-            # chi = 3 (tight variational reference for gap estimate across all n up to 40)
-            res4_bb = minimizers.minimize_gaussian_sum(
-                H_op,
-                res2.x,
-                strategy="boutin_bauer",
-                target_branches=3,
-                tol=1.0e-11,
-                max_steps=cfg.max_steps_chi3,
-                seed=29 + 100 * i_n + 7 * i_u,
-                perturb_scale=p_scale,
-            )
-            res4 = minimizers.minimize_gaussian_sum(
-                H_op,
-                res4_bb.x,
-                strategy="varpro",
-                tol=1.0e-11,
-                max_steps=80,
-            )
-            E_chi4[i_u, i_n] = min(float(res4_bb.value), float(res4.value), E_chi2[i_u, i_n])
-
-            if n <= 10:
-                sp = fock.FermionFock(n)
-                E_ex, _ = fock.ground_state(fock.compile_operator(H_op, sp))
-                E_exact[i_u, i_n] = float(E_ex)
-
-            if (n, U) in PUBLISHED_TABLE_EQ72:
-                E_pub[i_u, i_n] = PUBLISHED_TABLE_EQ72[(n, U)]
-
-            ref_e = E_exact[i_u, i_n] if np.isfinite(E_exact[i_u, i_n]) else E_chi4[i_u, i_n]
+    for index, (i_n, i_u) in enumerate(np.ndindex(len(sizes), len(couplings))):
+        n, U = int(sizes[i_n]), float(couplings[i_u])
+        path = points_dir / f"n{n}_U{U:g}.json"
+        if not path.exists():
+            if cfg.shard >= 0 and index % cfg.shards != cfg.shard:
+                continue
+            point = _fig2_point(n, U, i_n, i_u, cfg)
+            partial_path = path.with_suffix(".partial")
+            partial_path.write_text(json.dumps(point) + "\n", encoding="utf-8")
+            partial_path.replace(path)
+            jax.clear_caches()
             print(
-                f"  [BG Majorana n={n:2d}, U={U:4.1f}] "
-                f"dE(chi=1)={E_chi1[i_u, i_n] - ref_e:.3e}, "
-                f"dE(chi=2)={E_chi2[i_u, i_n] - ref_e:.3e}, "
-                f"E(chi=3)={E_chi4[i_u, i_n]:.7f}"
+                f"  [n={n:2d}, U={U:4.1f}] E(chi=1,2,3) = {point['E_chi1']:.9f}, {point['E_chi2']:.9f}, "
+                f"{point['E_chi3']:.9f} in {point['wall_s']:.0f} s",
+                flush=True,
             )
+        if cfg.shard < 0:
+            point = json.loads(path.read_text(encoding="utf-8"))
+            for name in names:
+                data[name][i_u, i_n] = point[name]
+    if cfg.shard >= 0:
+        return None
 
-    # Compare against all 15 published Table Eq. (72) entries
-    pub_mask = np.isfinite(E_pub)
-    max_table_diff_chi2 = float(np.max(np.abs(E_chi2[pub_mask] - E_pub[pub_mask])))
-    max_table_diff_chi4 = float(np.max(np.abs(E_chi4[pub_mask] - E_pub[pub_mask])))
-    # Exact ground-state reference where available, else chi=4
-    E_ref = np.where(np.isfinite(E_exact), E_exact, E_chi4)
-
-    wall = time.perf_counter() - t0
-    data = {
-        "sizes": sizes,
-        "couplings": couplings,
-        "E_chi1": E_chi1,
-        "E_chi2": E_chi2,
-        "E_chi4": E_chi4,
-        "E_exact": E_exact,
-        "E_pub": E_pub,
-        "E_ref": E_ref,
-    }
+    E_chi1, E_chi2, E_chi3, E_exact = (data[name] for name in names[:4])
+    E_pub = np.array([[PUBLISHED_TABLE.get((int(n), float(U)), np.nan) for n in sizes] for U in couplings])
+    wall = float(np.sum(data.pop("wall_s")))
+    data |= {"sizes": sizes, "couplings": couplings, "E_pub": E_pub}
+    listed = np.isfinite(E_pub)
+    exact = np.isfinite(E_exact)
     metrics = {
         "fig2_wall_s": wall,
-        "fig2_max_table_eq72_diff_chi2": max_table_diff_chi2,
-        "fig2_max_table_eq72_diff_chi4": max_table_diff_chi4,
-        "fig2_n8_U8_chi2_exact_err": float(E_chi2[1, 0] - E_exact[1, 0]),
-        "fig2_n8_U64_chi2_exact_err": float(E_chi2[2, 0] - E_exact[2, 0]),
-        "fig2_n40_U1_chi1_gap": float(E_chi1[0, -1] - E_ref[0, -1]),
-        "fig2_n40_U64_chi2_gap": float(E_chi2[2, -1] - E_ref[2, -1]),
+        "fig2_max_chi2_minus_chi3": float(np.max(E_chi2 - E_chi3)),
+        "fig2_max_chi1_minus_chi3": float(np.max(E_chi1 - E_chi3)),
     }
+    if listed.any():
+        signed = (E_chi3 - E_pub)[listed]
+        metrics |= {
+            "fig2_max_abs_chi2_minus_table": float(np.max(np.abs(E_chi2 - E_pub)[listed])),
+            "fig2_max_abs_chi3_minus_table": float(np.max(np.abs(signed))),
+            "fig2_min_chi3_minus_table": float(np.min(signed)),
+        }
+    if exact.any():
+        metrics["fig2_max_chi2_minus_exact"] = float(np.max((E_chi2 - E_exact)[exact]))
     return data, metrics
 
 
@@ -404,10 +391,29 @@ def compute_fig3_bath_and_rank(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, 
 # ---------------------------------------------------------------------------
 
 
+def _compressed_bath_bounds(sizes: np.ndarray, couplings: np.ndarray) -> np.ndarray:
+    """Lowest compressed-bath bound per `(U, n)` from `check_compressed_bath.py`, or NaN where none is saved."""
+    best = np.full((len(couplings), len(sizes)), np.nan)
+    path = HERE / "compressed_bath_bounds.csv"
+    if not path.exists():
+        return best
+    for row in read_rows(path, types={"n": int, "U": float, "E_even": float}):
+        i_u = np.flatnonzero(np.isclose(couplings, row["U"]))
+        i_n = np.flatnonzero(sizes == row["n"])
+        if i_u.size and i_n.size:
+            best[i_u[0], i_n[0]] = np.fmin(best[i_u[0], i_n[0]], row["E_even"])
+    return best
+
+
+def _lowest_upper_bound(d2: dict, bath: np.ndarray) -> np.ndarray:
+    """Lowest variational energy available per `(U, n)`. Each entry is an upper bound, not a lower bound."""
+    return np.nanmin(np.stack([d2["E_chi1"], d2["E_chi2"], d2["E_chi3"], d2["E_exact"], bath]), axis=0)
+
+
 def plot_all(d1: dict, d2: dict, d3: dict) -> None:
     """Render all 3 figures as timestamp-free PDFs and 220-DPI WebPs."""
     with plotting.style():
-        # --- Figure 1: square_root_plot.pdf (1-to-1 + erratum audit) ---
+        # --- Figure 1: square_root_plot.pdf, both elliptic-parameter conventions ---
         fig, ax = plt.subplots(figsize=(6.4, 4.4))
         cols_d = [plotting.RUST, plotting.BLUE, plotting.TEAL, plotting.PLUM, plotting.GOLD]
         oms = d1["omegas"]
@@ -416,7 +422,7 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
             ax.loglog(oms, d1["err_minimax"][id_d], "-", color=c, lw=1.35, label=rf"$d = {int(d)}$ (exact $m = \mu^2$)")
             ax.loglog(oms, d1["err_matlab"][id_d], "--", color=c, lw=0.85, alpha=0.75)
         # Dummy legend entries for line styles
-        ax.loglog([], [], "--", color=plotting.GRAY, lw=0.95, label=r"MATLAB $m = \mu$ (published Fig. 1)")
+        ax.loglog([], [], "--", color=plotting.GRAY, lw=0.95, label=r"$m = \mu$ (follows the published curves)")
         ax.loglog(oms, d1["err_newman"][-1], ":", color=plotting.INK, lw=1.0, label=r"Newman ($d = 12$, $[0, 1]$)")
         ax.set_xlim(1.0e-6, 1.0e-2)
         ax.set_ylim(5.0e-15, 1.0)
@@ -426,73 +432,46 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
         ax.legend(loc="lower left", fontsize=7.5, ncol=2)
         _fig_to_pdf_and_webp(fig, HERE / "fig1_zolotarev.pdf", WEB_DIR / "repro_1609_fig1_zolotarev.webp")
 
-        # --- Figure 2: variational_data.pdf (1-to-1 reproduction) ---
+        # --- Figure 2: distance of each variational energy to the lowest upper bound found ---
         fig, ax = plt.subplots(figsize=(7.0, 4.4))
         sizes = d2["sizes"]
-        u_cols = [plotting.INK, plotting.RUST, plotting.BLUE]  # U=1, U=8, U=64 matching paper!
+        u_cols = [plotting.INK, plotting.RUST, plotting.BLUE]
         u_vals = d2["couplings"]
-        # Reference lower baseline: exact ED (n=8), valid Table Eq. (72) SDP lower bound where tighter, else chi=3
-        valid_pub = np.isfinite(d2["E_pub"]).copy()
-        valid_pub[0, -1] = False  # (n=40, U=1) verified published erratum (+2.56e-4 above valid chi=2 bound)
-        E_lb = np.where(
-            np.isfinite(d2["E_exact"]),
-            d2["E_exact"],
-            np.where(valid_pub & (d2["E_pub"] < d2["E_chi4"]), d2["E_pub"], d2["E_chi4"]),
-        )
-        floor_y = 1.0e-7
-        ax.axhline(floor_y, color=plotting.GRAY, ls=":", lw=0.8, alpha=0.8)
-        ax.text(8.4, 6.2e-8, r"$\chi=2$ vs. $\chi=3$ match floor ($10^{-7}$)", fontsize=7.0, color=plotting.GRAY)
-        # Plot U=64, U=8, U=1 in paper legend order
-        for idx_u in [2, 1, 0]:
-            gap1 = np.maximum(d2["E_chi1"][idx_u] - E_lb[idx_u], floor_y)
+        E_best = _lowest_upper_bound(d2, _compressed_bath_bounds(d2["sizes"], d2["couplings"]))
+        floor_y = 1.0e-9
+        for marker, key, chi, ms in (("d", "E_chi1", 1, 5.2), ("*", "E_chi2", 2, 6.5)):
+            for idx_u in (2, 1, 0):
+                ax.semilogy(
+                    sizes,
+                    np.maximum(d2[key][idx_u] - E_best[idx_u], floor_y),
+                    marker,
+                    color=u_cols[idx_u],
+                    ms=ms,
+                    mfc="none",
+                    mew=1.0,
+                    label=rf"$\chi = {chi},\; U = {int(u_vals[idx_u])}$",
+                )
+        for idx_u in (2, 1, 0):
+            listed = np.isfinite(d2["E_pub"][idx_u])
             ax.semilogy(
-                sizes,
-                gap1,
-                "d",
+                sizes[listed],
+                np.maximum(np.abs(d2["E_pub"][idx_u] - E_best[idx_u])[listed], floor_y),
+                "x",
                 color=u_cols[idx_u],
-                ms=5.2,
-                mfc="none",
-                mew=1.1,
-                label=rf"$\chi = 1,\; U = {int(u_vals[idx_u])}$",
+                ms=4.0,
+                mew=0.8,
+                alpha=0.7,
+                label=rf"$|$Eq. (175)$\,-\,E_{{\mathrm{{best}}}}|$, $U = {int(u_vals[idx_u])}$",
             )
-        for idx_u in [2, 1, 0]:
-            gap2 = np.maximum(d2["E_chi2"][idx_u] - E_lb[idx_u], floor_y)
-            ax.semilogy(
-                sizes,
-                gap2,
-                "*",
-                color=u_cols[idx_u],
-                ms=6.5,
-                mew=0.9,
-                label=rf"$\chi = 2,\; U = {int(u_vals[idx_u])}$",
-            )
-        # Highlight published (n=40, U=1) erratum point E(chi=1) - E_pub(40, 1) = 2.48e-5
-        gap_erratum = float(d2["E_chi1"][0, -1] - d2["E_pub"][0, -1])
-        ax.semilogy(
-            [40],
-            [gap_erratum],
-            "o",
-            color=plotting.GRAY,
-            ms=6.5,
-            mfc="none",
-            mew=1.0,
-            label=r"Pub. Eq. (72) $n=40, U=1$",
-        )
-        ax.annotate(
-            r"Pub. erratum ($2.5\times 10^{-5}$)",
-            xy=(40.0, gap_erratum),
-            xytext=(28.5, 4.2e-5),
-            fontsize=7.2,
-            color=plotting.GRAY,
-            arrowprops={"arrowstyle": "->", "color": plotting.GRAY, "lw": 0.8},
-        )
+        ax.axhspan(floor_y, 5.0e-7, color=plotting.GRAY, alpha=0.12, lw=0)
+        ax.text(8.3, 2.2e-9, "Below the last digit of Eq. (175)", fontsize=7.0, color=plotting.GRAY)
         ax.set_xlim(6, 42)
         ax.set_xticks(sizes)
-        ax.set_ylim(5.0e-8, 3.0e-1)
-        ax.set_xlabel(r"System size $n$ (Majorana chain $2n$ modes)")
-        ax.set_ylabel(r"Energy gap $E_\chi - E_{\mathrm{ref}}$")
-        ax.set_title(r"Critical Majorana-chain impurity: GaussianSum[HFBKet] ($\chi = 1, 2$ vs. ED / SDP / $\chi = 3$)")
-        ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.8, frameon=True, edgecolor=plotting.GRAY)
+        ax.set_ylim(floor_y, 3.0e-1)
+        ax.set_xlabel(r"System size $n$ ($2n$ Majorana modes)")
+        ax.set_ylabel(r"$E_\chi - E_{\mathrm{best}}$")
+        ax.set_title(r"Majorana-chain impurity: distance to the lowest upper bound found")
+        ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.4, frameon=True, edgecolor=plotting.GRAY)
         _fig_to_pdf_and_webp(fig, HERE / "fig2_variational.pdf", WEB_DIR / "repro_1609_fig2_variational.webp")
 
         # --- Figure 3: Bath Compression, Theorem 2 Decay, Gaussian Rank & Non-Gaussianity ---
@@ -586,27 +565,34 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
         )
 
 
+def _csv_cell(x: float, spec: str = ".9f") -> str:
+    return format(x, spec) if np.isfinite(x) else ""
+
+
 def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
+    bath = _compressed_bath_bounds(d2["sizes"], d2["couplings"])
+    best = _lowest_upper_bound(d2, bath)
     rows = []
     for i_n, n_val in enumerate(d2["sizes"]):
         for i_u, U_val in enumerate(d2["couplings"]):
-            pub = d2["E_pub"][i_u, i_n]
-            ex = d2["E_exact"][i_u, i_n]
+            at = (i_u, i_n)
+            pub = d2["E_pub"][at]
             rows.append([
                 int(n_val),
                 f"{U_val:.1f}",
-                f"{pub:.6f}" if np.isfinite(pub) else "",
-                f"{d2['E_chi1'][i_u, i_n]:.9f}",
-                f"{d2['E_chi2'][i_u, i_n]:.9f}",
-                f"{d2['E_chi4'][i_u, i_n]:.9f}",
-                f"{ex:.9f}" if np.isfinite(ex) else "",
-                f"{d2['E_chi2'][i_u, i_n] - pub:.2e}" if np.isfinite(pub) else "",
-                f"{d2['E_chi4'][i_u, i_n] - pub:.2e}" if np.isfinite(pub) else "",
+                _csv_cell(pub, ".6f"),
+                _csv_cell(d2["E_chi1"][at]),
+                _csv_cell(d2["E_chi2"][at]),
+                _csv_cell(d2["E_chi3"][at]),
+                _csv_cell(d2["E_exact"][at]),
+                _csv_cell(bath[at]),
+                _csv_cell(best[at]),
+                _csv_cell(best[at] - pub, ".2e"),
             ])
     write_rows(
-        HERE / "table_eq72_1609_00735.csv",
+        HERE / "table_energies_1609_00735.csv",
         rows,
-        ["n", "U", "published_eq72", "E_chi1", "E_chi2", "E_chi3", "E_exact_fock", "chi2_minus_pub", "chi3_minus_pub"],
+        ["n", "U", "published_eq175", "E_chi1", "E_chi2", "E_chi3", "E_exact_fock", "E_compressed_bath", "E_best", "best_minus_published"],
     )
 
     rows = [
@@ -622,56 +608,55 @@ def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
     write_rows(HERE / "bath_compression_siam.csv", rows, ["U", "k_active", "energy_error", "corollary1_bound"])
 
 
+def _peak_rss_mb() -> float:
+    """Peak resident memory. `ru_maxrss` is in bytes on macOS and in kB on Linux."""
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return rss / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss / 1024.0
+
+
 def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    p1 = DATA_DIR / "fig1_zolotarev.npz"
-    p2 = DATA_DIR / "fig2_variational.npz"
-    p3 = DATA_DIR / "fig3_bath_and_rank.npz"
+    files = {"fig1": "fig1_zolotarev", "fig2": "fig2_variational", "fig3": "fig3_bath_and_rank"}
+    kernels = {
+        "fig1": compute_fig1_zolotarev,
+        "fig2": lambda: compute_fig2_variational(cfg),
+        "fig3": lambda: compute_fig3_bath_and_rank(cfg),
+    }
+    if unknown := set(cfg.stages) - set(STAGES):
+        raise ValueError(f"unknown stages {sorted(unknown)}; choose from {STAGES}")
     metrics_path = DATA_DIR / "summary_metrics.json"
+    saved = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
+    metrics = {k: v for k, v in saved.items() if k.startswith(tuple(f"{stage}_" for stage in STAGES))}
+    data = {}
 
     with jax.enable_x64():
-        if cfg.plot_only and all(p.exists() for p in (p1, p2, p3)):
-            d1 = dict(np.load(p1))
-            d2 = dict(np.load(p2))
-            d3 = dict(np.load(p3))
-            metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
-        else:
-            t_all = time.perf_counter()
-            print("[1609.00735] Computing Fig. 1 (Zolotarev rational sqrt approximation)...")
-            d1, m1 = compute_fig1_zolotarev()
-            np.savez(p1, **d1)
-            print(f"  done in {m1['fig1_wall_s']:.2f}s | d=12 om=1e-2 minimax={m1['fig1_d12_om1e2_minimax']:.2e}, matlab={m1['fig1_d12_om1e2_matlab']:.2e}")
+        if cfg.shard >= 0:
+            if cfg.stages != ("fig2",) or not cfg.shard < cfg.shards:
+                raise ValueError("--shard needs --stages fig2 and 0 <= shard < shards")
+            compute_fig2_variational(cfg)
+            return
+        for stage in STAGES:
+            path = DATA_DIR / f"{files[stage]}.npz"
+            if cfg.plot_only or stage not in cfg.stages:
+                data[stage] = dict(np.load(path))
+                continue
+            print(f"[1609.00735] Computing {stage}...", flush=True)
+            data[stage], stage_metrics = kernels[stage]()
+            np.savez(path, **data[stage])
+            prefix = stage + "_"
+            metrics = {k: v for k, v in metrics.items() if not k.startswith(prefix)} | stage_metrics
+            metrics |= {"backend": jax.default_backend(), "precision": "float64"}
+            if stage != "fig2":  # its points may come from other processes; fig2_wall_s sums their wall times
+                metrics |= {
+                    f"{stage}_peak_rss_mb": _peak_rss_mb(),
+                    f"{stage}_cpu_count": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
+                }
+            metrics_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            print("  " + ", ".join(f"{k}={v:.6g}" for k, v in stage_metrics.items()), flush=True)
 
-            print("[1609.00735] Computing Fig. 2 & Table Eq. (72) (Majorana chain n=8..40, chi=1,2,3)...")
-            d2, m2 = compute_fig2_variational(cfg)
-            np.savez(p2, **d2)
-            print(f"  done in {m2['fig2_wall_s']:.2f}s | max|Table Eq.72 diff (chi=2)|={m2['fig2_max_table_eq72_diff_chi2']:.2e}, (chi=3)={m2['fig2_max_table_eq72_diff_chi4']:.2e}")
-
-            print("[1609.00735] Computing Fig. 3 (Bath natural orbitals, active compression & GaussianSum ranks)...")
-            d3, m3 = compute_fig3_bath_and_rank(cfg)
-            np.savez(p3, **d3)
-            print(f"  done in {m3['fig3_wall_s']:.2f}s | SIAM U=4 k=6 err={m3['fig3_siam_U4_k6_comp_err']:.2e}, M=16 err={m3['fig3_siam_U4_M16_err']:.2e}")
-
-            total_wall = time.perf_counter() - t_all
-            rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-            peak_rss_mb = rss_raw / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss_raw / 1024.0
-            metrics = {
-                **m1,
-                **m2,
-                **m3,
-                "total_wall_s": total_wall,
-                "peak_rss_mb": peak_rss_mb,
-                "backend": jax.default_backend(),
-                "precision": "float64",
-                "cpu_count": os.cpu_count() or 1,
-                "arch": platform.machine(),
-            }
-            metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-
-        _export_csvs(d1, d2, d3)
-        plot_all(d1, d2, d3)
+        _export_csvs(*(data[stage] for stage in STAGES))
+        plot_all(*(data[stage] for stage in STAGES))
         run.save_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
-        print(f"[1609.00735] Complete! Total wall: {metrics.get('total_wall_s', 0.0):.2f}s, peak RSS: {metrics.get('peak_rss_mb', 0.0):.1f} MB")
 
 
 def main(cfg: BravyiGossetSuiteConfig) -> None:
