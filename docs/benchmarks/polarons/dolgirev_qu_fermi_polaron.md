@@ -1,5 +1,7 @@
 # 1D and 2D Lee–Low–Pines Fermi Polarons (arXiv:2008.02416, 2209.10998)
 
+<!-- illustration: fermi-polaron -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** P. E. Dolgirev, Y.-F. Qu, M. B. Zvonarev, T. Shi & E. Demler, *Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron*, Phys. Rev. X **11**, 041015 (2021), [arXiv:2008.02416](https://arxiv.org/abs/2008.02416); Y.-F. Qu, P. E. Dolgirev, E. Demler & T. Shi, *Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium*, [arXiv:2209.10998](https://arxiv.org/abs/2209.10998).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: fermi-polaron -->
 
 ## Coverage Summary
 

@@ -1,5 +1,7 @@
 # 2D Hubbard–Holstein NGSED and TD-NGSED Pump Dynamics (arXiv:1910.01792 & 2101.03495)
 
+<!-- illustration: charge-order -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792); Y. Wang, T. Shi, and C.-C. Chen, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, Phys. Rev. X **11**, 041028 (2021), [arXiv:2101.03495](https://arxiv.org/abs/2101.03495).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: charge-order -->
 
 ??? info "Figure and table guide · arXiv:1910.01792"
 

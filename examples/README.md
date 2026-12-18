@@ -1,33 +1,55 @@
 # gaussianx examples
 
-Short self-contained scripts illustrating core gaussianx workflows. Every script runs on CPU in a few seconds using only the core package.
+The Hubbard dimer shows why a converged optimizer can still give you a state with fluctuating energy.
 
 ## Running the scripts
 
-From the repository root with Python 3.12 or newer:
+From the repository root, use Python 3.12 or later to run the [Hubbard dimer](hubbard.py).
 
 ```sh
+uv venv
 uv pip install -e .
-.venv/bin/python -B examples/oscillator.py
-.venv/bin/python -B examples/hubbard.py
-.venv/bin/python -B examples/moving_frame.py
-.venv/bin/python -B examples/operator_sum_and_drivers.py
-.venv/bin/python -B examples/non_kahler_tdvp.py
-.venv/bin/python -B examples/spin_cartan_qsk.py
-.venv/bin/python -B examples/bose_hubbard_spectra.py
-.venv/bin/python -B examples/parity_and_lgt.py
+.venv/bin/python examples/hubbard.py
 ```
 
-## Foundations
+Swap the filename to run another example.
 
-- **[Oscillator](oscillator.py):** Gaussian ground state of a harmonic oscillator matching the exact position variance $\langle x^2 \rangle$ and ground-state energy.
-- **[Hubbard dimer](hubbard.py):** Stationary Slater determinant energy compared against exact doubles variance on a 2-site Hubbard dimer.
-- **[Moving frame](moving_frame.py):** Conditional Lang–Firsov displacement generating position–occupation correlations at fixed entropy.
+<a id="foundations"></a>
 
-## Composable library workflows
+## A stationary state with fluctuating energy
 
-- **[OperatorSum and drivers](operator_sum_and_drivers.py):** Compose interacting fermionic and bosonic Hamiltonians from `gaussianx.lattice` and `gaussianx.operator` words, solve ground states with `GroundState(solver="riemannian_bb")` and imaginary time, linearize tangent excitations, and run a symplectic GL4 quench.
-- **[Non-Kähler TDVP and symplectic GL4](non_kahler_tdvp.py):** Compare symplectic GL4 against RK4 energy conservation, then evolve a spin chain under Lagrangian TDVP, conserved-energy projection, and Berry phase tracking.
-- **[Spin Cartan and QSK](spin_cartan_qsk.py):** Optimize product and Cartan-entangled generalized coherent states (`ChartBState` Schur solver) on a 6-spin quantum Sherrington–Kirkpatrick instance against exact diagonalization, and compute exact Rényi-2 entanglement.
-- **[Bose–Hubbard spectra](bose_hubbard_spectra.py):** Solve a fixed-density 1D Bose–Hubbard ring with both $O(N)$ `BlochBosonGaussian` and real-space `BosonGaussian`, then extract the Bogoliubov excitation spectrum.
-- **[Parity impurity, Cayley–BB, and checkpointing](parity_and_lgt.py):** Solve a parity-decoupled Kondo chain with pure-JAX Riemannian Cayley–BB, verify symplectic GL4 purity and energy conservation under a quench, and serialize the PyTree with `equinox.tree_serialise_leaves`.
+Put two electrons with opposite spins in the bonding orbital. They pay the repulsion $U$ only when they share a site.
+
+<figure class="doc-figure" markdown="1">
+
+[![Two electrons share a site half the time. The interaction costs U together and zero apart. The variance is U²/4, reaching 0.5625 in squared hopping units at U/t = 1.5.](../docs/assets/user_guide/dimer_variance.svg)](../docs/assets/user_guide/dimer_variance.svg)
+
+<figcaption markdown="1">
+
+The electrons share a site half the time. The hopping energy is fixed at $-2t$, so the total variance is $U^2/4$.
+
+</figcaption>
+
+</figure>
+
+Moving either orbital alone leaves the energy unchanged to first order. The projected speed is zero, yet the interaction can scatter **both** electrons. At $t=1$ and $U=1.5$, the variance is **0.5625**, ruling out an eigenstate.
+
+On the [six-spin glass](spin_cartan_qsk.py), pairwise phases lower the product-state energy. Compare with the exact ground state across all 64 configurations.
+
+<a id="composable-library-workflows"></a>
+
+## From one oscillator to a lattice
+
+Check units with a [harmonic oscillator](oscillator.py). Its Gaussian ground state has $\langle x^2\rangle=1/(2m\omega)=1/6$.
+
+Let an electron [shift a thermal oscillator](moving_frame.py). The position and occupation become correlated while the total entropy stays fixed.
+
+On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solve one momentum at a time. Compare the low-frequency mode with the real-space result at the same chemical potential.
+
+## What stays fixed after a quench?
+
+For [six sites](operator_sum_and_drivers.py), check that `OperatorSum` and `BoseHubbard` give the same energy. Switch off the interaction and track the new Hamiltonian’s energy. It should stay constant.
+
+[Two oscillator tests](non_kahler_tdvp.py) distinguish integration error from projection error. Switching from RK4 to GL4 can reduce the first. Restricting the motion can introduce the second.
+
+In a [Kondo chain](parity_and_lgt.py), conserved parity lets you remove the impurity spin. Halve its transverse coupling and check energy conservation and purity, $\Gamma_f^2=\Gamma_f$.

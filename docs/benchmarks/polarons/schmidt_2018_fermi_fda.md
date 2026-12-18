@@ -1,5 +1,7 @@
 # Universal Many-Body Response of Heavy Impurities in a Fermi Sea (arXiv:1702.08587)
 
+<!-- illustration: ramsey -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** R. Schmidt, M. Knap, D. A. Ivanov, J.-S. You, M. Cetina, and E. Demler, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) (tracking issue [#141](https://github.com/LionSR/gaussianx/issues/141), errata audit [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
@@ -14,8 +16,6 @@
 
 </div>
 
-<!-- illustration: ramsey -->
-
 ??? info "Figure coverage for arXiv:1702.08587 · 17 theory comparisons"
 
     | Item | Description | Status |
@@ -27,12 +27,12 @@
     | Fig. 5 (`InverseRFSingle2`) | Reverse RF spectral cuts at $T/T_F \in \{0.01, 0.16\}$, $k_F r^* = 0.71$, $1/(k_F a) \in \{-0.91, -0.1, 1.0\}$ | Reproduced 1-to-1 (panel b erratum [#147](https://github.com/LionSR/gaussianx/issues/147)) |
     | Fig. 6 (`NewIllustration`) | Conceptual single-particle level rearrangement diagram | Excluded (schematic) |
     | Fig. 7 (`StandardRFSingle2`) | Standard RF spectral cuts at $T/T_F \in \{0.01, 0.16\}$, $k_F r^* = 0.71$, $1/(k_F a) \in \{-0.91, -0.1, 1.0\}$ | Reproduced 1-to-1 |
-    | Fig. 8 (`Decoherence5`) | Real-time Ramsey $|S(t)|$ & spin-echo $|E(t)|$ quantum-to-thermal crossover ($k_F a = -1.1, k_F r^* = 0.8, T/T_F = 0.01$) | Reproduced 1-to-1 |
+    | Fig. 8 (`Decoherence5`) | Real-time Ramsey $\lvert S(t)\rvert$ & spin-echo $\lvert E(t)\rvert$ quantum-to-thermal crossover ($k_F a = -1.1, k_F r^* = 0.8, T/T_F = 0.01$) | Reproduced 1-to-1 |
     | Fig. 9 (`DecoherenceFig3b`) | Long-time decoherence rate $\gamma/\epsilon_F$ vs. $1/(k_F a)$ ($\pi T/4$ cusp) and vs. $T/T_F$ at matched $\delta_F$ | Reproduced 1-to-1 |
     | Table 1 (`tab.branches`) | Conceptual summary of regimes, branches, and low-$T$ decay rates | Excluded (conceptual table) |
-    | Fig. 10 (`CrossoverLeading`) | Bi-exponential subleading-to-leading crossover down to $|S(t)| \sim 10^{-18}$ ($T/T_F=0.1, 1/(k_F a)=-0.61, k_F r^*=0.8$) | Reproduced 1-to-1 |
-    | Fig. 11 (`BosonizationPowerLaw2`) | Complex $S(t)$ bosonization fits across all 3 regimes and log-log thermal weight scaling $|\tilde{C}_\alpha(T)| \propto T^{(\delta_F/\pi - n)^2}$ | Reproduced 1-to-1 (panel c erratum [#147](https://github.com/LionSR/gaussianx/issues/147)) |
-    | Fig. 12 (`SEvolutions`) | Ramsey contrast $|S(t)|$ for $T/T_F \in \{0, 0.01, 0.05, 0.1, 0.2\}$ and thermal-weight extrapolation $\tilde{C}_A(T)$ | Reproduced 1-to-1 |
+    | Fig. 10 (`CrossoverLeading`) | Bi-exponential subleading-to-leading crossover down to $\lvert S(t)\rvert \sim 10^{-18}$ ($T/T_F=0.1, 1/(k_F a)=-0.61, k_F r^*=0.8$) | Reproduced 1-to-1 |
+    | Fig. 11 (`BosonizationPowerLaw2`) | Complex $S(t)$ bosonization fits across all 3 regimes and log-log thermal weight scaling $\lvert \tilde{C}_\alpha(T)\rvert \propto T^{(\delta_F/\pi - n)^2}$ | Reproduced 1-to-1 (panel c erratum [#147](https://github.com/LionSR/gaussianx/issues/147)) |
+    | Fig. 12 (`SEvolutions`) | Ramsey contrast $\lvert S(t)\rvert$ for $T/T_F \in \{0, 0.01, 0.05, 0.1, 0.2\}$ and thermal-weight extrapolation $\tilde{C}_A(T)$ | Reproduced 1-to-1 |
     | Fig. 13 (`BosComparison2`) | High-$T$ decoherence rate $\gamma(T)$ up to $T/T_F = 0.8$: FDA vs. Toeplitz Szegő vs. bosonization | Reproduced 1-to-1 |
     | Fig. 14 (`C0BranchChoiceIm`) | Analytic continuation of $\mathrm{Im}(\ln \sigma(E))$ from principal branch into lower Riemann sheet in the mixed regime | Reproduced 1-to-1 |
     | Fig. 15 (`Fig11Two2`) | Leading and subleading Toeplitz rates vs. exact FDA across $1/(k_F a) \in [-4, 4]$ ($T/T_F = 0.1, k_F r^* = 0.8$) | Reproduced 1-to-1 |

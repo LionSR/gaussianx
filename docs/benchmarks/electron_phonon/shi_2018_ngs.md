@@ -1,5 +1,7 @@
 # Non-Gaussian States: Polarons, Impurities, Holstein, and Tangent Excitations (arXiv:1707.05902)
 
+<!-- illustration: phonon -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Study of Fermionic and Bosonic Systems with Non-Gaussian States: Theory and Applications*, Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: phonon -->
 
 ??? info "Figure and table guide · arXiv:1707.05902"
 

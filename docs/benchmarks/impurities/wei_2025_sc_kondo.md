@@ -1,5 +1,7 @@
 # Kondo Impurity in an Attractive Fermi–Hubbard Superconductor (arXiv:2501.05562)
 
+<!-- illustration: josephson -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** Z.-Y. Wei, T. Shi, J. I. Cirac & E. A. Demler, *Kondo impurity in an attractive Fermi–Hubbard bath: Equilibrium and dynamics*, [arXiv:2501.05562](https://arxiv.org/abs/2501.05562). (Normal-metal two-lead Kondo transport benchmarks from Y. Ashida et al., [arXiv:1802.03861](https://arxiv.org/abs/1802.03861) Figs. 7–10 are documented on the [Kondo Impurity page](ashida_2018_kondo.md).)
 
@@ -16,8 +18,6 @@
 
 </div>
 
-<!-- illustration: josephson -->
-
 When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath ($U > 0$), $s$-wave pairing ($\Delta$) competes with Kondo screening ($T_K$). This competition drives a first-order Yu–Shiba–Rusinov (YSR) transition. The ground state switches from an unscreened spin doublet (even bath parity) to a screened spin singlet (odd bath parity). Our solver uses `SpinParityDecoupling(mode="global_sc")` with the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$. On 2D square lattices, exact block reduction under the $D_4$ point group accelerates the calculation. It matches unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. Fixed-parity two-lead transport uses a BLAS-3 LU Pfaffian routine that tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
 
 ## Coverage Ledger
@@ -33,11 +33,11 @@ When a spin-$1/2$ Kondo impurity couples to an attractive Fermi–Hubbard bath (
 | Fig. 5(a, b) | Numerical (two-lead $J_c(U)$ and dual $\pi/0$ junction $\Delta_j, \chi_j$) | <span class="scope">Partial · 32 sites per lead</span> | [Fig. 5](#fig-5-two-lead-ground-state-phase-boundary-and-dual-pi0-junction) |
 | Fig. 6(a–e) | Numerical (Regime I AC Josephson $I(t)$, $\omega=2V$, $I_{\mathrm{DC}}(V)$, $I_{\mathrm{AC}}\propto J^2$, $V_{\mathrm{th}}\approx 2\Delta$, $\langle n_j\rangle$) | <span class="scope">Partial · 32 sites per lead</span> | [Fig. 6](#fig-6-regime-i-ac-josephson-effect-and-quasiparticle-threshold) |
 | Fig. 7(a–e) | Numerical (Regime II dynamical SC $\to$ CDW transition & PSP emission) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. 7](#fig-7-regime-ii-dynamical-sc-to-cdw-transition-and-psp-emission) |
-| Fig. 8(a–d) | Numerical (Regime III stable AC+DC order parameters $\langle n_j\rangle, |\Delta_j|, \chi_j, m_j$) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. 8](#fig-8-regime-iii-coexisting-ac-and-dc-transport-order-parameters) |
+| Fig. 8(a–d) | Numerical (Regime III stable AC+DC order parameters $\langle n_j\rangle, \lvert \Delta_j\rvert, \chi_j, m_j$) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. 8](#fig-8-regime-iii-coexisting-ac-and-dc-transport-order-parameters) |
 | Fig. 9(a–c) | Numerical (Regime IV $I(t)$, $G(V)$ + $(2-G)$ inset, small-bias Hubbard vs BCS vs $G_{\mathrm{corrected}}$) | <span class="scope">Partial · 24–35 sites per lead</span> | [Fig. 9](#fig-9-regime-iv-anomalous-dc-kondo-conductance-and-hubbard-vs-bcs-comparison) |
-| Fig. 10(a–c) | Numerical (Regime IV SC phase $\phi_j(t)$, amplitude $|\Delta_j(t)|$, and $I_{\mathrm{AC}}/I_{\mathrm{DC}}$ across $J_c$) | <span class="scope">Partial · 36 sites per lead</span> | [Fig. 10](#fig-10-regime-iv-superconducting-phase-ramp-and-collapse-of-ac-josephson-current) |
+| Fig. 10(a–c) | Numerical (Regime IV SC phase $\phi_j(t)$, amplitude $\lvert \Delta_j(t)\rvert$, and $I_{\mathrm{AC}}/I_{\mathrm{DC}}$ across $J_c$) | <span class="scope">Partial · 36 sites per lead</span> | [Fig. 10](#fig-10-regime-iv-superconducting-phase-ramp-and-collapse-of-ac-josephson-current) |
 | Fig. A1(a–d) | Numerical (Appendix: $T_K(J_K)$, $\Delta(U)$, and 1D $\Sigma_\chi, \xi, \Delta_0$ vs $J$ and $U$) | <span class="scope">Partial · smaller baths and leads</span> | [Fig. A1](#fig-a1-kondo-and-pairing-scales-and-1d-order-parameter-scans) |
-| Fig. A2(a–c) | Numerical (Appendix: 2D quench PSP exponential decay $|m_{\mathbf{j}}(t)|$ and diagonal $\Delta_{\mathbf{j}}(t)$) | <span class="scope">Partial · 25 × 25 dynamics</span> | [Fig. A2](#fig-a2-2d-quench-psp-exponential-decay-and-diagonal-gap-suppression) |
+| Fig. A2(a–c) | Numerical (Appendix: 2D quench PSP exponential decay $\lvert m_{\mathbf{j}}(t)\rvert$ and diagonal $\Delta_{\mathbf{j}}(t)$) | <span class="scope">Partial · 25 × 25 dynamics</span> | [Fig. A2](#fig-a2-2d-quench-psp-exponential-decay-and-diagonal-gap-suppression) |
 | Fig. A3 | Numerical (Appendix: bias-driven crossover I $\to$ II $\to$ III at $J=0.6, U=2.0$) | <span class="scope">Partial · 64 sites per lead</span> | [Fig. A3](#fig-a3-bias-driven-crossover-from-regime-i-to-regime-iii) |
 
 ## Fig. 1(d, e) — 1D and 2D YSR Singlet–Doublet Transitions and Phase Boundaries

@@ -1,5 +1,7 @@
 # Variational Geometry of Closed Quantum Systems (arXiv:2004.01015)
 
+<!-- illustration: geometry -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: geometry -->
 
 ??? info "Figure and table guide · arXiv:2004.01015"
 

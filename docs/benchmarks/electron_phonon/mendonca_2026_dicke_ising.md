@@ -1,16 +1,24 @@
 # Dicke and Dicke–Ising Models via Non-Gaussian DMRG (arXiv:2607.17934)
 
+<!-- illustration: dicke -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** J. P. Mendonça, Y. Wang, and K. Jachymski, *Variational non-gaussian approach to interacting spin-boson models*, [arXiv:2607.17934](https://arxiv.org/abs/2607.17934) (2026).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.dicke_ising`, `gaussianx.tn.dicke_ising` (optional `[tn]`), `gaussianx.minimizers.lbfgs`, `gaussianx.group.su2`, `gaussianx.fock` · **Benchmark script:** [reproduce_2607_17934.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dicke_ising/reproduce_2607_17934.py)
 
-**Coverage (`arXiv:2607.17934`):** **7 / 7** numerical figures reproduced 1-to-1 (Figs. 2–8) · **0 / 0** numerical tables · **1** schematic workflow figure excluded (Fig. 1) · **2** published errata flagged.
-
 **Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, 8 parallel workers for multi-$N$ sweeps), `3,229.9 s` total (`3,222.5 s` compute across all 5 cached stages at full published $N = 10\text{–}100$ + `7.5 s` plotting and WebP export).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:2607.17934 (7 / 7 numerical figures reproduced)"
+<span class="scope">Partial timing</span> The calculations use the published chain sizes, up to 100 spins. In Fig. 5(c) each timing bar averages 3 runs here and 500 in the paper. The hardware and software also differ.
+
+??? info "Figure coverage for arXiv:2607.17934 · 7 numerical comparisons"
 
     | Item | Description | Status |
     |---|---|---|
@@ -18,25 +26,25 @@
     | Fig. 2 (`fig:dicke`) | Pure Dicke model ($J = 0$, $N = 10\text{–}100$, $g \in [0.2, 0.8]$): $E_0 / N$, $\langle n \rangle / N$, and $\lvert\langle m_z \rangle\rvert$ | Reproduced (1-to-1; erratum flagged on App. A Eq. A2) |
     | Fig. 3 (`fig:DI_diagram`) | Dicke–Ising Gaussian-limit phase diagram (with AFM-SP coexistence inset) and $N = 100$ cuts at $J = 0.4, 0.8, -0.8, -0.3$ | Reproduced (1-to-1) |
     | Fig. 4 (`fig:accuracy`) | NGS-DMRG accuracy at $J = -0.8$ ($N = 10\text{–}100$): per-spin energy error vs. $g$, algebraic $1/N$ decay, and $\langle n \rangle / N$ | Reproduced (1-to-1) |
-    | Fig. 5 (`fig:cost`) | Computational cost at $J = -0.8$: max bond dimension $\chi$, exponential outer-loop convergence, and $N = 100$ runtime | Reproduced (1-to-1; backend/trial note below) |
+    | Fig. 5 (`fig:cost`) | Computational cost at $J = -0.8$: max bond dimension $\chi$, exponential outer-loop convergence, and $N = 100$ runtime | <span class="scope">Partial · Fig. 5(c)</span> 3 runs vs 500 |
     | Fig. 6 (`fig:appx_dmrg`) | Reference spin–boson DMRG Fock truncation convergence ($N = 40, J = 0.8$, $n_{\max} = 40\text{–}160$) | Reproduced (1-to-1) |
     | Fig. 7 (`fig:app_costacc_1`) | Expanded max bond dimension $\chi$ vs. $g$ across $J = 0.4, 0.8, -0.3, -0.8$ ($N = 10\text{–}100$) | Reproduced (1-to-1) |
     | Fig. 8 (`fig:app_costacc_2`) | Expanded per-spin energy error vs. $N$ across $J = 0.4, 0.8, -0.3, -0.8$ | Reproduced (1-to-1) |
 
-!!! danger "Published Errata — Two Verified Typos in arXiv:2607.17934"
+??? warning "Two differences from the printed equations and panel references"
     - **Appendix A Eq. (A2) (`mft_n`) missing factor of 2:** Eq. (A2) prints the mean-field photon density in the superradiant phase as $\langle n \rangle / N = \frac{1}{2\omega^2}(g^2 - g_c^4/g^2)$, which gives `0.27117` at $g = 0.8, \omega = \varepsilon = 1$. Evaluating Eqs. (11)–(12) and (C3) directly with $\Delta_x^* = -(g'/\omega)\langle S^x \rangle$ gives $\langle n \rangle / N = \frac{1}{\omega^2}(g^2 - g_c^4/g^2) = 0.54234375$ at $g = 0.8$ — matching both our self-consistent GS solver and the authors' own published Fig. 2(b) (`~0.542`). `gaussianx.models.dicke_ising.dicke_mft_observables` implements the exact prefactor $1/\omega^2$.
     - **Fig. 2 panel references and Eq. (2) zero-point energy drift:** Sec. IV.A.2 refers to `Fig. 2(b)` for the energy curves and `Fig. 2(c)` for the order parameters, whereas Fig. 2 contains two panels: `(a)` ($E_0 / N$) and `(b)` ($\langle n \rangle / N$ and $\lvert\langle m_z \rangle\rvert$). Similarly, Eq. (2) writes $\omega(a^\dagger a + 1/2)$, whereas Eq. (1), Eqs. (12) and (15), Eq. (A4), and all numerical plots drop the constant $+\omega / 2$ offset (giving $E_0 / N = -0.500$ at $g = 0.2$ for every $N = 10\text{–}100$, rather than $-0.5 + 0.5/N$).
 
-!!! warning "Reproducibility Protocol — Error Normalization, Symmetry-Broken Seeds, and Exact FSA MPOs"
+??? info "Energy errors, initial states and operator conventions"
     - **Per-spin energy error in Figs. 4 and 8:** The published captions write $\lvert E_0 - E_0^{\mathrm{ref}} \rvert$, where $E_0$ denotes the energy *per spin* ($E_0 / N$). Plotting $\lvert E_0 - E_0^{\mathrm{ref}} \rvert / N$ reproduces published Figs. 4 and 8 across all four $J$ regimes and all seven sizes $N = 10\text{–}100$ (`N = 10` at $J = -0.8$: `1.59e-3` at $g = 0.7$, `8.63e-3` max, `4.27e-4` at $g = 0.9$; `N = 100`: `1.38e-4` at $g = 0.7$, `2.72e-4` max, `2.01e-5` at $g = 0.9$).
     - **Dressed Ising rotation & exact real FSA MPOs:** Rotating $-4J\sum_{\langle i,j\rangle} s_i^z s_j^z$ by $U_\lambda = \exp(i\frac{g'}{\omega}\lambda S^x p)$ produces a purely real effective spin Hamiltonian containing $-J\frac{1+\alpha_1^4}{2}\sigma_i^z\sigma_j^z - J\frac{1-\alpha_1^4}{2}\sigma_i^y\sigma_j^y$ alongside infinite-range $\frac{2g^2}{N\omega}(\lambda^2 - 2\lambda)\sum_{i<j}\sigma_i^x\sigma_j^x$ (with $\alpha_1 = \exp(-\frac{2\lambda^2 g^2}{N\omega^2}e^{-2\xi})$). `gaussianx.tn.dicke_ising` compiles both $H_{\mathrm{eff}}$ ($D_{\mathrm{MPO}} \le 7$) and the explicit spin–boson reference Hamiltonian ($D_{\mathrm{MPO}} \le 5$) directly into exact real `float64` finite-state-automaton MPOs and evaluates all 7 spin moments in one $O(N \chi^3)$ canonical sweep.
     - **Symmetry breaking and Fig. 5(c) runtime:** Across first-order transitions we run bidirectional warm-started sweeps (from normal AFM/FM and superradiant coherent seeds) and keep the strictly lower energy, eliminating hysteresis. Collapsing into one symmetry-broken superradiant well avoids the factor-of-2 cat-state bond-dimension doubling present in $\mathbb{Z}_2$-symmetric random-init `ITensors.jl` Reference DMRG runs. Consequently, while NGS-DMRG still requires strictly smaller $\chi$ than Reference DMRG everywhere (Figs. 5a and 7), our exact 5-bond real FSA Reference DMRG in `quimb` runs slightly faster than outer-loop NGS-DMRG at $N = 100, J = -0.8$ (`3.8–6.8 s` vs. `5.1–13.9 s`, compared to `160–400 s` vs. `45–90 s` in `ITensors.jl` on PLGrid Helios).
     - **Quadrature convention:** The paper uses unit-commutator quadratures $[x_{\mathrm{pap}}, p_{\mathrm{pap}}] = i$; `gaussianx` (`NOTATION.md`) uses $[x_{\mathrm{gx}}, p_{\mathrm{gx}}] = 2i$, so $x_{\mathrm{gx}} = \sqrt{2} x_{\mathrm{pap}}$, $p_{\mathrm{gx}} = \sqrt{2} p_{\mathrm{pap}}$, and $\Gamma_{\mathrm{gx}} = 2 \Gamma_{\mathrm{pap}} = \mathrm{diag}(e^{2\xi}, e^{-2\xi})$.
 
-!!! info "Compute-Scale Note — Fig. 5(c) Trial Count and Hardware"
+??? info "Timing protocol and hardware for Fig. 5(c)"
     Every physics figure (Figs. 2, 3, 4, 5a–b, 6, 7, 8) runs at the full published chain lengths $N \in \{10, 20, 30, 40, 60, 80, 100\}$ with verified Fock truncation tails $\le 7.53 \times 10^{-9}$. For the Fig. 5(c) wall-time bars at $N = 100, J = -0.8$, published bars average 500 random realizations on 24-core PLGrid Helios nodes (`ITensors.jl`), while our bars average 3 independent random realizations per $g$ on Apple M1 Ultra (`quimb`, `OMP_NUM_THREADS=2`, `n_max = 350`, `cutoff = 1e-8`, `tol = 1e-8`, `min_sweeps = 5` `"RL"` = 10 half-sweeps).
 
-This benchmark reproduces all 7 numerical figures of Mendonça, Wang, and Jachymski (2026) for the Dicke and 1D periodic Dicke–Ising models,
+The Dicke model couples all spins to one light mode. Turning on $J$ adds a direct interaction between neighboring spins on a ring, giving the Dicke–Ising Hamiltonian
 $$
 H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
 $$
@@ -153,7 +161,7 @@ with $\omega = \varepsilon = 1$. The pure-JAX Layer-4 module `gaussianx.models.d
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (Bond Dim., Convergence &amp; Runtime)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · timing in Fig. 5(c)</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 5 Cost](../../assets/benchmarks/mendonca_2026_dicke_ising/repro_2607_fig5.webp)](../../assets/benchmarks/mendonca_2026_dicke_ising/repro_2607_fig5.webp)

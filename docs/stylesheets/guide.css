@@ -31,6 +31,23 @@ body[data-md-color-scheme] {
   --md-typeset-a-color: var(--blue);
   --md-accent-fg-color: var(--rust);
   --paper: var(--md-default-bg-color);
+  --md-code-hl-name-color: var(--md-code-fg-color);
+  --md-code-hl-variable-color: var(--md-code-fg-color);
+  --md-code-hl-function-color: var(--blue);
+  --md-code-hl-keyword-color: var(--blue);
+  --md-code-hl-constant-color: var(--md-default-fg-color--light);
+  --md-code-hl-number-color: var(--rust);
+  --md-code-hl-string-color: var(--rust);
+  --md-code-hl-comment-color: var(--md-default-fg-color--light);
+  --md-code-hl-operator-color: var(--md-default-fg-color--light);
+  --md-code-hl-punctuation-color: var(--md-default-fg-color--light);
+}
+
+/* Align the header, tabs and document columns, including unillustrated pages. */
+@media screen and (min-width: 76.25em) {
+  .md-grid {
+    max-width: 76rem;
+  }
 }
 
 .md-header .md-header__button.md-logo {
@@ -65,7 +82,7 @@ body[data-md-color-scheme] {
   line-height: 1.65;
   color: var(--md-default-fg-color);
 }
-.md-typeset :is(h1, h2, h3) {
+.md-typeset :is(h1, h2, h3, h4) {
   font-weight: 600;
   color: var(--md-default-fg-color);
   text-wrap: balance;
@@ -75,6 +92,7 @@ body[data-md-color-scheme] {
 .md-typeset h1 {
   font-size: clamp(1.48em, 2.45vw, 2em);
   margin-bottom: 0.78em;
+  overflow-wrap: anywhere;
 }
 .md-typeset h2 {
   font-size: 1.425em;
@@ -89,8 +107,15 @@ body[data-md-color-scheme] {
 .md-typeset a {
   text-underline-offset: 0.19em;
 }
-.md-typeset p a:not(:has(img), .headerlink):is(:focus-visible, :hover) {
+.md-typeset
+  :is(p, li, dd, td)
+  a:where(:not(:has(img, svg), .headerlink, .md-button)) {
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+.md-typeset a:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
 }
 .md-typeset code {
   border-radius: 0.18rem;
@@ -100,6 +125,16 @@ body[data-md-color-scheme] {
 }
 .md-typeset .highlight pre > code {
   border-radius: 0.24rem;
+}
+.md-typeset .md-code__button {
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .md-code__button:is(:hover, :focus-visible) {
+  color: var(--rust);
+}
+.md-typeset :is(.md-code__button, a, mjx-container):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 .md-typeset :is(table:not([class]), details, .admonition) {
   box-shadow: none;
@@ -142,6 +177,131 @@ body[data-md-color-scheme] {
 .md-typeset .arithmatex mjx-container {
   color: var(--md-default-fg-color);
 }
+/* Keep long inline equations scrollable on their own keyboard focus target. */
+.md-typeset span.arithmatex > mjx-container:not([display]) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  padding-block: 0.2em;
+  scrollbar-width: thin;
+}
+/* Hidden MathML can be wider than its visible equation. */
+.md-typeset span.arithmatex mjx-assistive-mml {
+  max-width: 100%;
+}
+
+/* mkdocs-jupyter nests cells and ships its own editor colors. Keep the
+   document margins and the code palette identical to the Markdown pages. */
+.md-typeset .jp-Notebook {
+  --jp-notebook-padding: 0px;
+  --jp-cell-padding: 0px;
+  --jp-code-font-family: var(--md-code-font);
+  --jp-code-font-size: 0.68rem;
+  --jp-cell-prompt-not-active-opacity: 1;
+  --jp-cell-prompt-not-active-font-color: var(--md-default-fg-color--light);
+  --jp-cell-editor-background: var(--md-code-bg-color);
+  --jp-cell-editor-border-color: transparent;
+  --jp-mirror-editor-variable-color: var(--md-code-fg-color);
+  --jp-mirror-editor-keyword-color: var(--blue);
+  --jp-mirror-editor-number-color: var(--rust);
+  --jp-mirror-editor-string-color: var(--rust);
+  --jp-mirror-editor-comment-color: var(--md-default-fg-color--light);
+  --jp-mirror-editor-operator-color: var(--md-default-fg-color--light);
+  --jp-mirror-editor-punctuation-color: var(--md-default-fg-color--light);
+}
+.md-typeset .jp-Notebook .jp-InputArea-editor {
+  border-radius: 0.24rem;
+}
+.md-typeset .jp-CodeCell > details {
+  margin: 0 0 0.5rem;
+}
+.md-typeset .jp-CodeCell > details > summary span {
+  color: var(--md-default-fg-color--light);
+  font-weight: 400;
+}
+.md-typeset .jp-Notebook .jp-RenderedText pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Material removes focus from code on touch devices. Scroll the parent
+   instead, so hardware keyboards can still reach a long shell command. */
+.md-typeset .jp-RenderedMarkdown .highlight pre {
+  overflow-x: auto;
+}
+.md-typeset .jp-RenderedMarkdown .highlight pre > code {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  padding-right: 2.4rem;
+  overflow: visible;
+}
+.md-typeset .jp-OutputPrompt:has(+ .jp-RenderedImage) {
+  display: none;
+}
+.md-typeset .notebook-plot {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+  cursor: zoom-in;
+}
+.md-typeset .jp-RenderedImage .notebook-plot img {
+  box-sizing: border-box;
+  display: block;
+}
+/* A two-panel plot needs room for its tick labels, even on a phone. */
+.fig-lightbox .plot-viewport {
+  max-width: 96vw;
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fig-lightbox .plot-viewport img {
+  display: block;
+  width: clamp(840px, 96vw, 1200px);
+  max-width: none;
+  max-height: none;
+  height: auto;
+  padding: 0.35rem;
+}
+@media (max-width: 875px) {
+  .plot-viewport + .fig-lightbox-label::before {
+    content: "↔  Scroll sideways";
+  }
+}
+.notebook-plot:focus-visible,
+.plot-viewport:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.md-typeset .jp-Notebook .highlight-ipynb pre {
+  padding: 0.7rem 0.6rem;
+}
+.md-typeset .jp-Notebook .zeroclipboard-container {
+  top: 0.15rem;
+  right: 0.15rem;
+}
+.md-typeset .jp-Notebook .zeroclipboard-container + .highlight-ipynb {
+  margin-right: 1.65rem;
+}
+/* The notebook theme sets an important, fixed gray for this icon. */
+.md-typeset .jp-Notebook .clipboard-copy-icon {
+  color: var(--md-default-fg-color--light) !important;
+}
+.md-typeset .jp-Notebook :is(clipboard-copy, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+@media (max-width: 40em) {
+  .md-typeset
+    .jupyter-wrapper
+    .jp-Notebook
+    .jp-Cell
+    :is(.jp-InputPrompt, .jp-OutputPrompt) {
+    display: none;
+  }
+}
 
 /* Each drawing and its title form one link. Nothing depends on hover. */
 .problem-grid {
@@ -182,6 +342,15 @@ body[data-md-color-scheme] {
   margin-bottom: 0.12rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+.md-typeset .problem-grid a code {
+  color: var(--md-default-fg-color--light);
+  background: none;
+  padding: 0;
+  font-size: 0.95em;
+}
+.md-typeset .problem-grid + h2 {
+  margin-top: 1.1em;
 }
 .md-typeset .problem-grid a:is(:hover, :focus-visible) strong {
   color: var(--rust);
@@ -226,10 +395,371 @@ body[data-md-color-scheme] {
   .md-typeset .problem-grid li a {
     font-size: 0.66rem;
   }
+  /* Three choices form a short list on phones instead of an orphaned tile. */
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) {
+    grid-template-columns: 1fr;
+  }
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) li a {
+    display: grid;
+    grid-template-columns: 28% minmax(0, 1fr);
+    align-content: center;
+    column-gap: 1rem;
+    padding-block: 0.6rem;
+    text-align: left;
+  }
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) .twemoji {
+    grid-row: span 2;
+    width: 100%;
+    max-width: 4.5rem;
+    margin: auto;
+  }
+  .md-typeset .questions ul:has(> li:nth-child(3):last-child) strong {
+    align-self: end;
+  }
 }
-@media (min-width: 76.25em) {
-  .md-main__inner:has(.doc-figure, .problem-grid) {
-    max-width: 76rem;
+
+/* Both guides keep the physics and its linked recommendations on a shared axis. */
+.transformation-guide,
+.method-guide {
+  container-type: inline-size;
+}
+.md-typeset :is(.transformation-guide, .method-guide) figure {
+  display: grid;
+  align-items: center;
+  column-gap: 1.4rem;
+  margin: 0;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+.md-typeset :is(.transformation-guide, .method-guide) figcaption,
+.method-tools strong {
+  max-width: none;
+  margin: 0;
+  font-size: 0.83rem;
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+.md-typeset .transformation-guide figure {
+  grid-template-columns: clamp(256px, 38%, 15rem) minmax(0, 1fr);
+  padding: 0.65rem 0;
+  line-height: 1.45;
+  font-size: 0.76rem;
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .transformation-guide figure:last-child {
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+}
+.transformation-guide svg {
+  grid-area: 1 / 1 / 3 / 2;
+  width: 100%;
+  display: block;
+  color: var(--blue);
+}
+.md-typeset .transformation-guide figcaption {
+  align-self: end;
+  display: block;
+  margin-bottom: 0.08rem;
+}
+.transformation-guide figure > div {
+  align-self: start;
+}
+.transformation-api {
+  display: flex;
+  gap: 0.1rem 0.85rem;
+  flex-wrap: wrap;
+  margin-top: 0.3rem;
+}
+.transformation-api a {
+  font: 0.66rem/1.65 var(--md-code-font);
+  overflow-wrap: anywhere;
+}
+.transformation-api a span {
+  font-family: var(--md-text-font);
+  color: var(--md-default-fg-color--light);
+}
+.transformation-api a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+@container (max-width: 625px) {
+  .md-typeset .transformation-guide figure {
+    grid-template-columns: 1fr;
+    row-gap: 0.45rem;
+  }
+  .transformation-guide svg {
+    grid-area: auto;
+    max-width: 16rem;
+    margin-inline: auto;
+  }
+}
+
+/* Each fork connects a physical system to its possible starting points. */
+.method-guide {
+  --branch: color-mix(in srgb, var(--blue) 50%, var(--paper));
+}
+.md-typeset .method-guide figure {
+  grid-template-columns: minmax(0, 23%) 1fr;
+  padding: 0.5rem 0;
+}
+.md-typeset .method-guide figcaption,
+.method-tools strong {
+  display: flex;
+  align-items: center;
+  gap: 0.24rem;
+  line-height: 1.28;
+}
+.md-typeset .method-guide figcaption {
+  flex-direction: column;
+  text-align: center;
+  text-wrap: balance;
+}
+.method-guide .gx-art {
+  color: var(--blue);
+  width: 4.65rem;
+  flex-shrink: 0;
+}
+.md-typeset .method-guide ul {
+  position: relative;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.md-typeset .method-guide ul li {
+  --junction: 0.84rem;
+  position: relative;
+  margin: 0;
+  padding: 0.28rem 0 0.28rem 1.15rem;
+  display: grid;
+  grid-template-columns: 31% 1rem minmax(0, 1fr);
+  column-gap: 0.4rem;
+  align-items: baseline;
+  text-wrap: balance;
+  line-height: 1.38;
+  font-size: 0.75rem;
+}
+.method-guide li::before,
+.method-guide ul::before,
+.method-guide li:not(:first-child, :last-child)::after {
+  content: "";
+  position: absolute;
+  border: 0 solid var(--branch);
+  border-top-width: 1.5px;
+  width: 0.78rem;
+  top: var(--junction, 50%);
+  left: 0;
+}
+.method-guide ul::before {
+  left: -0.78rem;
+}
+.method-guide li::before {
+  height: 100%;
+  top: 0;
+  border-width: 0 0 0 1.5px;
+}
+.method-guide li:first-child::before {
+  top: var(--junction);
+  height: calc(100% - var(--junction));
+  border-top-width: 1.5px;
+  border-top-left-radius: 0.38rem;
+}
+.method-guide li:last-child::before {
+  height: var(--junction);
+  border-bottom-width: 1.5px;
+  border-bottom-left-radius: 0.38rem;
+}
+.method-guide li [aria-hidden] {
+  color: var(--rust);
+}
+.method-guide li > span:last-child,
+.method-tools > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.12rem 0.7rem;
+  align-items: baseline;
+}
+.md-typeset .method-guide a {
+  min-height: 1.2rem;
+  line-height: 1.2rem;
+}
+.md-typeset .method-guide li a {
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.method-guide .method-api {
+  font: 0.9em var(--md-code-font);
+}
+.md-typeset .method-guide .method-example {
+  font-size: 0.89em;
+  color: var(--md-default-fg-color--light);
+  text-decoration: underline;
+  text-decoration-color: var(--md-default-fg-color--lightest);
+}
+.md-typeset .method-guide a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  color: var(--rust);
+}
+.method-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--md-default-fg-color--lightest);
+  column-gap: 1.4rem;
+  padding: 0.9rem 0;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.72rem;
+  text-wrap: balance;
+}
+.method-tools .gx-art {
+  width: 2.8rem;
+}
+.method-tools strong {
+  gap: 0.65rem;
+  margin-bottom: 0.4rem;
+}
+.method-tools > div > div {
+  margin-top: 0.3rem;
+}
+@container (max-width: 655px) {
+  .md-typeset .method-guide figure,
+  .method-tools {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .md-typeset .method-guide figcaption {
+    flex-direction: row;
+    gap: 0.7rem;
+    text-align: left;
+  }
+  .method-guide figcaption .gx-art {
+    width: 3.6rem;
+  }
+  .method-guide ul::before {
+    display: none;
+  }
+  .md-typeset .method-guide ul {
+    margin-left: 0.5rem;
+  }
+  .md-typeset .method-guide ul li {
+    grid-template-columns: 35% 0.9rem minmax(0, 1fr);
+  }
+  .method-tools {
+    row-gap: 1.25rem;
+  }
+}
+
+@container (max-width: 425px) {
+  .md-typeset .method-guide ul li {
+    grid-template-columns: 0.85rem minmax(0, 1fr);
+    row-gap: 0.1rem;
+  }
+  .method-guide li > span:first-child {
+    grid-column: 1 / -1;
+    color: var(--md-default-fg-color--light);
+  }
+}
+
+/* Use the guide's heading scale and rules for the generated reference. */
+.md-typeset :is(.api-index, .api-submodules) ul {
+  margin: 0.75rem 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.md-typeset :is(.api-index, .api-submodules) ul li {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
+  align-items: baseline;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+.md-typeset .api-index strong {
+  min-width: 9rem;
+  font-weight: 500;
+}
+.md-typeset :is(.api-index, .api-submodules) a {
+  font-family: var(--md-code-font);
+  font-size: 0.875em;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.md-typeset :is(.api-index, .api-submodules) a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.md-typeset .api-submodules ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  column-gap: 1rem;
+  margin-top: 0.25rem;
+}
+.md-typeset .api-submodules strong {
+  font-size: 0.875em;
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .api-submodules:has(li:only-child) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+}
+.md-typeset .api-submodules:has(li:only-child) ul {
+  margin: 0;
+  display: block;
+}
+.md-typeset .api-submodules li:only-child {
+  border: 0;
+  padding: 0;
+}
+.md-typeset .api-submodules a {
+  flex: 1;
+}
+@media (max-width: 40em) {
+  .md-typeset .api-index strong {
+    width: 100%;
+  }
+}
+.md-typeset .doc-heading {
+  overflow-wrap: anywhere;
+}
+.md-typeset .doc-labels .doc-label {
+  opacity: 1;
+}
+.md-typeset .doc-labels code {
+  background: none;
+  color: var(--md-default-fg-color--light);
+  font: 400 0.68rem/1.45 var(--md-text-font);
+  letter-spacing: normal;
+}
+.md-typeset .doc-module > .doc-contents > .doc-children > .doc > .doc-heading {
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+}
+.md-typeset .doc-signature pre > code {
+  /* Reserve the copy button and indent continuation lines without changing
+     whitespace in the signature that gets copied. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-inline: 1.8rem 2rem;
+  text-indent: -1rem;
+}
+.md-typeset .doc-signature .nf {
+  font-weight: 600;
+}
+/* On the API landing page, show the methods of an export when reading it.
+   The mobile drawer and the no-script outline always list all targets. */
+@media (min-width: 60em) {
+  html.js
+    .md-main__inner:has(.api-index)
+    .md-nav--secondary
+    .md-nav
+    .md-nav:not(
+      :focus-within,
+      :has(.md-nav__link--active),
+      .md-nav__link--active + .md-nav
+    ) {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -240,8 +770,18 @@ body[data-md-color-scheme] {
 
 /* Scientific figures use the guide's text and palette at every aspect ratio. */
 .md-typeset .physics-example {
-  padding: 0.3rem 0 0.65rem;
-  margin: 1.15rem auto;
+  padding: 0.6rem 0;
+  margin: 0.9rem auto;
+}
+.md-typeset .physics-example .physics-result {
+  display: block;
+  margin: 0.4rem auto 0.25rem;
+  max-width: 77ch;
+  color: var(--md-default-fg-color);
+  text-align: center;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  text-wrap: balance;
 }
 .md-typeset .doc-figure.physics-example figcaption {
   text-align: center;
@@ -287,11 +827,11 @@ body[data-md-color-scheme] {
   font-size: 0.72rem;
 }
 .physics-example img {
-  aspect-ratio: 1200 / 630;
+  aspect-ratio: 1200 / 350;
 }
 @media (max-width: 700px) {
   .physics-example img {
-    aspect-ratio: 4 / 5;
+    aspect-ratio: 800 / 648;
   }
 }
 .md-content__inner.md-typeset:has(> .physics-gallery) {
@@ -308,25 +848,12 @@ body[data-md-color-scheme] {
 .md-typeset .physics-gallery .physics-example {
   margin: 0.6rem 0;
   border-bottom: none;
-  padding: 0.15rem 0 0;
+  padding: 0.6rem 0 0;
   scroll-margin-top: 9rem;
 }
 .physics-gallery .physics-example picture,
 .physics-gallery .physics-example img {
   max-width: 100%;
-}
-.physics-example[data-layout="wide"] img {
-  aspect-ratio: 1200 / 630;
-}
-.physics-example[data-layout="square"] img {
-  aspect-ratio: 1;
-}
-.physics-example[data-layout="portrait"] img {
-  aspect-ratio: 4/5;
-}
-.physics-example[data-layout="square"] picture,
-.physics-example[data-layout="portrait"] picture {
-  width: min(100%, 30rem);
 }
 .physics-switcher,
 .physics-export,
@@ -382,6 +909,12 @@ body[data-md-color-scheme] {
   font-size: 0.72rem;
   color: var(--md-default-fg-color--light);
   border-block: 1px solid var(--md-default-fg-color--lightest);
+}
+@media (max-width: 23.75em) {
+  .physics-export label {
+    width: 100%;
+    justify-content: center;
+  }
 }
 .physics-export :is(button, a) {
   display: inline-grid;
@@ -447,7 +980,7 @@ body[data-md-color-scheme] {
     font-size: 0.73rem;
   }
   .physics-export :is(button, a, select) {
-    padding-inline: 0.4rem;
+    padding-inline: 0.32rem;
   }
   .physics-number {
     position: absolute;
@@ -470,6 +1003,19 @@ body[data-md-color-scheme] {
   }
   .physics-list .gx-art {
     width: 4.2rem;
+  }
+}
+@media (max-width: 22em) {
+  .physics-switcher {
+    gap: 0.15rem;
+  }
+  .physics-gallery .physics-switcher button {
+    min-width: 1.75rem;
+    padding-inline: 0.18rem;
+  }
+  .physics-gallery .physics-switcher select {
+    padding-inline: 0.2rem;
+    font-size: 0.68rem;
   }
 }
 @media print {

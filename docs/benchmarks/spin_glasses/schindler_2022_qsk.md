@@ -1,5 +1,7 @@
 # Quantum Sherrington–Kirkpatrick Model and Generalized Coherent States (arXiv:2204.02923 & 2012.12162)
 
+<!-- illustration: spins -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [arXiv:2204.02923](https://arxiv.org/abs/2204.02923); T. Guaita, L. Hackl, T. Shi, E. Demler, and J. I. Cirac, *Generalization of group-theoretic coherent states for variational calculations*, Phys. Rev. Research **3**, 023090 (2021), [arXiv:2012.12162](https://arxiv.org/abs/2012.12162).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: spins -->
 
 ??? info "Figure and table guide · arXiv:2204.02923"
 

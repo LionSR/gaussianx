@@ -1,5 +1,7 @@
 # Gaussian Fermionic PEPS and Chiral Topological States (arXiv:0904.4667, 1308.0316 & 1405.0447)
 
+<!-- illustration: chiral -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** C. V. Kraus, N. Schuch, F. Verstraete, and J. I. Cirac, *Fermionic Projected Entangled Pair States*, Phys. Rev. A **81**, 052338 (2010), [arXiv:0904.4667](https://arxiv.org/abs/0904.4667); T. B. Wahl, H.-H. Tu, N. Schuch, and J. I. Cirac, *Projected Entangled-Pair States Can Describe Chiral Topological States*, Phys. Rev. Lett. **111**, 236805 (2013), [arXiv:1308.0316](https://arxiv.org/abs/1308.0316); T. B. Wahl, S. T. Haßler, H.-H. Tu, J. I. Cirac, and N. Schuch, *Symmetries and boundary theories for chiral Projected Entangled Pair States*, Phys. Rev. B **90**, 115133 (2014), [arXiv:1405.0447](https://arxiv.org/abs/1405.0447).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: chiral -->
 
 Gaussian fermionic projected entangled-pair states (GfPEPS) parametrize two-dimensional fermionic tensor networks directly in terms of a local Majorana fiducial covariance matrix $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ contracted against maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$ through the exact Schur-complement map
 
@@ -150,9 +150,9 @@ In `gaussianx`, Layer 1 (`GaussianFPEPS`) implements this momentum-space pullbac
     | Fig. 7 | Chiral superconductor ($C = -1$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\lambda = 1/4, 1/2, 3/4$) | Reproduced (Fig. 3 panel b) |
     | Fig. 8 | Non-chiral ($C = 0$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\mu = 1/4, 1/2, 3/4$) | Reproduced (Fig. 3 panel b) |
     | Fig. 9 | Cylinder entanglement entropies $S_{\mathrm{vN}}(N_v)$ and $S_0(N_v)$ vs. $N_v$ ($\lambda = 1/2$) | Reproduced (Fig. 3 panel d) |
-    | Fig. 10 | Boundary Hamiltonian hopping amplitude $|[H^R_\infty]_{1,1+y}| \sim \ln(y)/y$ vs. $y$ | Reproduced (Fig. 3 panel e) |
+    | Fig. 10 | Boundary Hamiltonian hopping amplitude $\lvert [H^R_\infty]_{1,1+y}\rvert \sim \ln(y)/y$ vs. $y$ | Reproduced (Fig. 3 panel e) |
     | Fig. 11 | Schematic bipartition into region $\mathcal{R}$ and complement $\bar{\mathcal{R}}$ | Schematic (excluded) |
-    | Fig. 12 | Chern insulator ($\eta = 1/2$): boundary dispersion, $\hat{\Sigma}^R_N(k_y)$ convergence, and inter-edge coupling $|[\hat{D}_N]_{LR}|$ ($N = 1, 3, 8, 100$) | Reproduced (Fig. 3 panel c & inset) |
+    | Fig. 12 | Chern insulator ($\eta = 1/2$): boundary dispersion, $\hat{\Sigma}^R_N(k_y)$ convergence, and inter-edge coupling $\lvert [\hat{D}_N]_{LR}\rvert$ ($N = 1, 3, 8, 100$) | Reproduced (Fig. 3 panel c & inset) |
     | Fig. 13 | Higher Chern number ($C = +2$, $\chi = 2$) two-band boundary dispersion diverging at $k_y = \pm 1$ | Reproduced (Fig. 3 panel b inset) |
     | Fig. 14 | Schematic concatenation of a single-site symmetry along a column | Schematic (excluded) |
 

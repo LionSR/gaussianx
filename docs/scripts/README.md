@@ -11,14 +11,36 @@ Run these commands from the repository root with the `docs` extra installed.
 
 The first command updates the diagrams used directly by GitHub and Jupyter. It also counts distinct arXiv links in the [paper index](../benchmarks/index.md) and notebooks in `docs/user_guide`. Run it when adding a paper or a notebook.
 
-MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustrations.py](illustrations.py). The site includes a ZIP with standalone SVGs, plotted values, captions and alt text. The export command writes the same contents to a directory. To get a PNG, select the size and theme in the gallery and choose **PNG**.
+MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustrations.py](illustrations.py). The page shows just the drawing, plot and one caption. Choose a format and **View** to preview a standalone figure with the question, result and citation. **PNG** uses the selected theme. The ZIP and the export command include all three standalone formats, plotted values, captions and alt text.
 
 ## Add a physics example
 
-1. Ask a single question. Write one sentence that answers it for the particular calculation shown.
-2. Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
-3. Add an `Illustration` in `systems()`, `problems()` or `methods()`. Select a slice from a tracked CSV or NPZ, or give the exact formula. Keep the units, labels, source, paper and reading note together. Mark a smaller calculation with `partial=True` and name both sizes when available.
-4. For a benchmark, use the same key in the index icon and in `<!-- illustration: key -->` below the page’s metadata. Questions use the icons in the methods introduction. Check the reading links when adding a method.
-5. Inspect the wide, square and portrait figures in both themes. Check that the diagram labels point to the right objects, the plot answers the question, and axes and keys remain legible on a phone.
+In `motivation`, explain the physics behind the plot in a sentence. For example, a small MPS bond can miss electronic correlations. For the standalone figure, ask a question the plot answers and keep the result specific to the calculation shown.
 
-The renderer checks XML, matching example keys, finite values, increasing abscissas and axis limits. Numerical work belongs in the source calculation. The chart template only maps the recorded values to the selected scale.
+Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
+
+An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawing to a slice of a tracked CSV or NPZ, or to an exact formula. Keep units and labels with the data, and cite the source in the reading note. For a smaller calculation set `partial=True` and name both sizes when available. In a Markdown table, use `\lvert x\rvert` for an absolute value or `\vert` for a ket. A literal vertical bar starts another column and can hide the scope label.
+
+Place `<!-- illustration: key -->` immediately after the benchmark title so the reader sees the physics before the paper and compute details. The key also selects the index icon. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The gallery can then link to the right explanation even when sections move.
+
+Keep the paper’s words and the calculation separate. Start the two parts of `fig-pair-caption` with `**Original caption (arXiv:… Fig. …):**` and `**gaussianx reproduction & limits:**`. The two plots get independent captions. For structured comparisons, keep setup in its own bullet and put discrepancies in the visible agreement and limits bullets.
+
+Inspect both inline layouts and the wide, square and portrait downloads in both themes. Can you follow the labels and read the axes on a phone? The renderer also checks XML, matching keys, finite values, increasing abscissas and axis limits.
+
+## Update a guide diagram
+
+The [method guide](diagrams/method_routes.j2) and the [transformation guide](diagrams/transformation_rows.svg.j2) share their drawings with the linked rows in MkDocs. Preserve the Markdown image references `method-guide` and `transformation-guide` so GitHub displays the wide diagrams.
+
+The [dimer](diagrams/dimer_variance.svg.j2) draws the exact variance U²/4 from the [two-site example](../../examples/hubbard.py). The [ring](diagrams/slater_convergence.svg.j2) reads saved energies and variances from [the superposition notebook](../user_guide/lcgs.ipynb). The [ladder](diagrams/bond_convergence.svg.j2) compares each energy per site in the [bond sweep](../../benchmarks/ngsmps/bond_convergence_2x6.csv) with the value at χ = 96 for the same coupling. The renderer uses these saved results without executing notebooks.
+
+## Notebook examples
+
+Before a calculation, explain what the system does and why the chosen state can describe it. Start the paragraph after a plot with the result, including any limit on the comparison. When changing system size, name the new size and what it tests.
+
+The web guide folds plotting code and inputs longer than 30 lines when a saved result is available. The plot stays visible and its run log opens with the code. Jupyter keeps the full cells.
+
+## Extend the API reference
+
+The [API overview](../reference/gaussianx/index.md) groups top-level modules by task. Add a link there when introducing a new top-level module. [The generator](../gen_ref_pages.py) discovers public submodules and builds both the sidebar and the lists on package pages.
+
+The overview uses the same physics icons as [Home](../README.md). Each illustration links to the object used in the example. Keep the same names in the notebook and in the captions, and check the links in the built site.

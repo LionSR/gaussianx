@@ -1,14 +1,14 @@
 {% extends "figure.svg.j2" %}
-{% set height = 436 if compact else 422 %}
+{% set height = 332 if compact else 316 %}
 {% block title %}The five layers of gaussianx{% endblock %}
 {% block description %}Cross-layer imports run down from models and experiments to solvers, operators, variational states and mathematical kernels. The core never imports the optional tn or ed adapters.{% endblock %}
 {% block drawing %}
   {% set layers = [
-    ('Models and experiments', 'Save a run with', 'experiment.Run'),
-    ('Solvers and observables', 'Minimize the energy with', 'driver.GroundState'),
-    ('Operators', 'Set hopping and repulsion with', 'operator.Hubbard'),
-    ('States and transforms' if compact else 'States and transformations', 'Specify occupied orbitals with', 'vqs.SpinSlater'),
-    ('Math kernels' if compact else 'Mathematical kernels', 'Compute correlations with', 'gaussian.wick'),
+    ('Models and experiments', 'experiment.Run'),
+    ('Solvers and observables', 'driver.GroundState'),
+    ('Operators', 'operator.Hubbard'),
+    ('States and transforms' if compact else 'States and transformations', 'vqs.SpinSlater'),
+    ('Math kernels' if compact else 'Mathematical kernels', 'gaussian.wick'),
   ] %}
   <defs>
     <g id="layer" class="blue" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
@@ -50,37 +50,35 @@
       {% endfor %}
     </g>
   </defs>
-  {% set center, start, step, scale = (44, 35, 70, 0.4) if compact else (122, 42, 70, 0.84) %}
-  {% set labels = 98 if compact else 296 %}
+  {% set center, start, step, scale = (49, 26, 54, 0.37) if compact else (106, 30, 54, 0.62) %}
+  {% set labels = 101 if compact else 213 %}
   <g class="line muted" stroke-dasharray="3 5">
     <path d="M{{ (center-92*scale)|round(2) }} {{ start }}v{{ 4*step }}M{{ (center+92*scale)|round(2) }} {{ start }}v{{ 4*step }}"/>
   </g>
-  {% for title, action, example in layers %}
+  {% for title, example in layers %}
   {% set y = start + step*loop.index0 %}
   <g transform="translate(0 {{ y }})">
     <g transform="translate({{ center }} 0) scale({{ scale }})">
       <use href="#layer"/>
       <use href="#{{ ['lattice', 'trajectory', 'contractions', 'contours', 'grid'][loop.index0] }}" transform="matrix(.86 .292 -.86 .292 0 -2)"/>
     </g>
-    {% if compact %}
-    <text x="44" y="33" class="code muted" text-anchor="middle">L{{ 4-loop.index0 }}</text>
-    {% else %}
-    <path class="line rule" d="M217 0H282"/>
-    <text class="code blue" x="238" y="-7">L{{ 4-loop.index0 }}</text>
+    {% if not compact %}
+    <path class="line rule" d="M178 0H201"/>
     {% endif %}
-    <text x="{{ labels }}" y="{{ -10 if compact else -3 }}" class="heading">{{ title }}</text>
-    <text x="{{ labels }}" y="{{ 16 if compact else 22 }}" class="muted">{% if not compact %}{{ action }} {% endif %}<tspan class="code blue">{{ example }}</tspan></text>
+    <text class="heading" x="{{ labels }}" y="{{ -5 if compact else 6 }}">{{ title }}</text>
+    <text class="code blue" x="{{ labels if compact else 551 }}" y="{{ 16 if compact else 6 }}">{{ example }}</text>
   </g>
   {% endfor %}
   {% if compact %}
-  <path class="line rule" d="M4 364H316"/>
-  <text x="4" y="390" class="heading">Optional adapters</text>
-  <text x="4" y="417"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="22">ed</tspan> · NetKet, QuSpin</text>
+  <path class="line muted" d="M4 26V242m-3 -5 3 5 3 -5"/>
+  <path class="line rule" d="M4 270H316"/>
+  <text x="4" y="295" class="heading">Optional adapters</text>
+  <text x="4" y="319"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="22">ed</tspan> · NetKet, QuSpin</text>
   {% else %}
-  <path class="line muted" d="M14 42V139M14 225V322m-5 -7 5 7 5 -7"/>
-  <text class="muted small" transform="translate(19 182) rotate(-90)" text-anchor="middle">Imports</text>
-  <path class="line rule" d="M9 371H829"/>
-  <text x="30" y="405" class="heading">Optional adapters</text>
-  <text x="296" y="405"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="65">ed</tspan> · NetKet, QuSpin</text>
+  <path class="line muted" d="M14 30V96M14 180V246m-5 -7 5 7 5 -7"/>
+  <text class="muted small" transform="translate(19 138) rotate(-90)" text-anchor="middle">Imports</text>
+  <path class="line rule" d="M9 279H829"/>
+  <text x="{{ labels }}" y="305" class="heading">Optional adapters</text>
+  <text x="551" y="305"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="24">ed</tspan> · NetKet, QuSpin</text>
   {% endif %}
 {% endblock %}

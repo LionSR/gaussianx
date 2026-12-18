@@ -1,6 +1,6 @@
 # Benchmarks
 
-Start with [Physics in pictures](../illustrations.md) or choose a system to compare published figures with gaussianx. A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
+Choose a system to compare gaussianx with the paper, or browse the [figure gallery](../illustrations.md). A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
 
 <div class="problem-grid" markdown="1">
 
@@ -8,6 +8,7 @@ Start with [Physics in pictures](../illustrations.md) or choose a system to comp
 - [:physics-thermal-pairing: **Superconductivity** Thermal phases](electron_phonon/shi_2020_thermal.md)
 - [:physics-trapped-ions: **Trapped ions** <span class="scope">Smaller chains</span>](electron_phonon/knoerzer_2021_ions.md)
 - [:physics-rabi: **Rabi–Hubbard** <span class="scope">Shorter chains</span>](electron_phonon/mei_2022_rabi_hubbard.md)
+- [:physics-dicke: **Dicke–Ising** Spins in a cavity](electron_phonon/mendonca_2026_dicke_ising.md)
 - [:physics-charge-order: **Hubbard–Holstein** <span class="scope">Smaller clusters</span>](electron_phonon/wang_2020_ngsed.md)
 - [:physics-cylinder: **Cylinders and ladders** <span class="scope">Smaller systems</span>](electron_phonon/jiang_2026_ngsmps.md)
 - [:physics-bose-hubbard: **Bose–Hubbard** Collective excitations](bosonic_geometry/guaita_2019_bose_hubbard.md)
@@ -66,7 +67,7 @@ The 43 papers include two theory papers. Figure numbers link to the calculations
 | [Shi, Demler & Cirac (2020)](https://arxiv.org/abs/1912.11907) | [Figs. 1–3](electron_phonon/shi_2020_thermal.md) | Thermal phases and real-space domains |
 | [Knörzer et al. (2021)](https://arxiv.org/abs/2108.13730v2) | [Figs. 1–3, S1–S6](electron_phonon/knoerzer_2021_ions.md) | <span class="scope">Smaller chains</span> 32 ions in Fig. 2 with checks at 48. Up to 96 in S6 |
 | [Mei et al. (2022)](https://arxiv.org/abs/2110.03227) | [Figs. 2–3, S2, S5–S10](electron_phonon/mei_2022_rabi_hubbard.md) | <span class="scope">Shorter chains</span> Up to 24 vs 30 ions in S5. S7 compares theory with measurements |
-| [Mendonça, Wang & Jachymski (2026)](https://arxiv.org/abs/2607.17934) | [Figs. 2–8](electron_phonon/mendonca_2026_dicke_ising.md) | Dicke & Dicke–Ising NGS vs `quimb` DMRG up to $N = 100$ (7/7 figs; 2 errata flagged) |
+| [Mendonça, Wang & Jachymski (2026)](https://arxiv.org/abs/2607.17934) | [Figs. 2–8](electron_phonon/mendonca_2026_dicke_ising.md) | Dicke and Dicke–Ising models up to 100 spins. <span class="scope">Partial timing</span> 3 runs vs 500 in Fig. 5(c). |
 | [Wang et al. (2020)](https://arxiv.org/abs/1910.01792) | [Figs. 2–17](electron_phonon/wang_2020_ngsed.md) | <span class="scope">Smaller clusters</span> 8 or 10 sites for NGSED. Selected checks use all 16 |
 | [Wang et al. (2021)](https://arxiv.org/abs/2101.03495) | [Figs. 2–8](electron_phonon/wang_2020_ngsed.md) | <span class="scope">Smaller clusters</span> 8-site pump dynamics, compared with 16 sites |
 | [Jiang & Shi (2026)](https://arxiv.org/abs/2607.08176) | [Figs. 1–11, Tables I–II](electron_phonon/jiang_2026_ngsmps.md) | <span class="scope">Smaller systems</span> Up to 12 sites with exact electrons. The paper uses MPS |

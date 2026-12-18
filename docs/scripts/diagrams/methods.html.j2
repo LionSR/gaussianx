@@ -1,0 +1,35 @@
+{% import "method_routes.j2" as guide %}
+<div class="method-guide">
+  {% for icon, system, routes in guide.systems %}
+  <figure>
+    <figcaption>{% include "physics/"~icon~".svg" %}{{ system }}</figcaption>
+    <ul>
+      {% for route in routes %}
+      <li>
+        <span>{{ route[0] }}</span>
+        <span aria-hidden="true">→</span>
+        <span>
+          <a href="{{ url(route[2]) }}"{% if route[2].startswith("reference/") %} class="method-api"{% endif %}>{{ route[1] }}</a>
+          {% if route|length == 5 %}
+          <a class="method-example" href="{{ url(route[4]) }}">{{ route[3] }}</a>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </figure>
+  {% endfor %}
+  <div class="method-tools">
+    {% for icon, title, action, links in guide.tools %}
+    <div>
+      <strong>{% include "physics/"~icon~".svg" %}{{ title }}</strong>
+      {{ action }}
+      <div>
+        {% for name, target in links %}
+        <a href="{{ url(target) }}">{{ name }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>

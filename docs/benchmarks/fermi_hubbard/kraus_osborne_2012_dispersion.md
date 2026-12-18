@@ -1,5 +1,7 @@
 # Fermi–Hubbard Dispersion Relations & Generalized RPA (arXiv:1205.5113)
 
+<!-- illustration: dispersion -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** C. V. Kraus & T. J. Osborne, *Generalized Hartree–Fock theory for the dispersion relations of interacting fermionic lattice systems*, Phys. Rev. B **88**, 195126 (2013), [arXiv:1205.5113](https://arxiv.org/abs/1205.5113) (tracking issue [#123](https://github.com/LionSR/gaussianx/issues/123); verified `1205.5113v1` errata audit [#124](https://github.com/LionSR/gaussianx/issues/124)).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: dispersion -->
 
 ??? info "Figure and table guide · arXiv:1205.5113"
 

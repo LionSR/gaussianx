@@ -1,5 +1,7 @@
 # Probing Equilibrium Properties with Gaussian States Beyond Mean-Field (arXiv:2611.19313)
 
+<!-- illustration: fermions -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).
 
@@ -16,15 +18,13 @@
 
 </div>
 
-<!-- illustration: fermions -->
-
 ??? info "Figure and table guide · arXiv:2611.19313"
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1 | Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$) | Compared |
+    | Fig. 1 | Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$) | <span class="scope">Partial · fewer samples at L = 6, 8, 10</span> |
     | Fig. 2 | Minimum-variance Gaussian $M_2$ and $2\times 2$ subsystem entropy $S_A$ vs. $4\times 4$ ED eigenstates, with Fock-basis IPR insets | Compared |
-    | Fig. 3 | Local density of states (LDOS) and $\operatorname{Var}(H)$ convergence of Krylov states $|\mu_\Psi\rangle$ across four initial energies ($L = 4$) | <span class="scope">Partial · capped Krylov basis</span> |
+    | Fig. 3 | Local density of states (LDOS) and $\operatorname{Var}(H)$ convergence of Krylov states $\vert \mu_\Psi\rangle$ across four initial energies ($L = 4$) | <span class="scope">Partial · capped Krylov basis</span> |
     | Fig. 4 | Combined Krylov subspace summary: $\operatorname{Var}(H)/N$, $M_2$ at $Jt_{\max} = 0.1$ and $20$, and $2\times 2$ entropy $S_A$ across $Jt_{\max}$ | <span class="scope">Partial · capped Krylov basis</span> |
     | Fig. 5 | Canonical staggered order parameter $M_2(T)$ at $V/J = 1$: thermal mean-field ($L = 4\text{–}18$) vs. `iGasampling` | <span class="scope">Partial · (b) sampled to L = 10</span> |
     | Fig. 6 | Finite-size scaling crossings and 2D Ising collapse ($\nu = 1, \beta_M = 1/8$) of $L^{1/4} M_2$ and $U_4$ for `iGasampling` at $V/J = 1$ | <span class="scope">Partial · sampled to L = 10</span> |
@@ -63,7 +63,7 @@ This page compares all 14 numerical figures of Cruz, Cirac, and Wild ([arXiv:261
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · fewer samples at L = 6, 8, 10</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2611.19313 Fig. 1](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig1_minvar.webp)](../../assets/benchmarks/cruz_2026_beyond_mf/repro_2611_fig1_minvar.webp)

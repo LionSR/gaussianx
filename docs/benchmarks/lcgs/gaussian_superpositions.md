@@ -1,5 +1,7 @@
 # Linear Combinations and Mixtures of Gaussian States (LCGS)
 
+<!-- illustration: superposition -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** E. Cruz, J. I. Cirac, and D. S. Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)); S. Boutin and B. Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)); J. E. Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: superposition -->
 
 Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
 
