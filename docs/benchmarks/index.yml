@@ -1,0 +1,79 @@
+title: Benchmarks
+
+intro: |-
+  Choose a system, browse the [figure gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [find a reproduction note](#reproduction-notes).
+
+cards:
+  - phonon
+  - thermal-pairing
+  - trapped-ions
+  - rabi
+  - dicke
+  - charge-order
+  - cylinder
+  - bose-hubbard
+  - droplet
+  - hubbard
+  - dispersion
+  - binding
+  - bose-polaron
+  - fermi-polaron
+  - ramsey
+  - rydberg
+  - kondo
+  - cavity-kondo
+  - screening
+  - junction
+  - josephson
+  - gauge
+  - spins
+  - fermions
+  - symmetry
+  - superposition
+  - bosonic-code
+  - cavity
+  - geometry
+  - purification
+  - phase-space
+  - chiral
+
+notes: |-
+  The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). **Open** questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.
+
+running: |-
+  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
+
+  ```sh
+  uv pip install -e '.[benchmarks]'
+  ```
+
+coverage: |-
+  We count each paper once. A **Partial**{.scope} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
+
+  A **full match** requires agreement across every numerical figure and table at the reported settings. We note any label corrections. **Unconfirmed** means a result differs or a setting had to be inferred. **Theory** papers have no numerical figures or tables.
+
+  Figure and table numbers follow the cited arXiv version. Each comparison lists the calculations, independent checks and published reference curves.
+
+groups:
+  electron_phonon:
+    title: Electron–phonon and superconductivity
+  bosonic_geometry:
+    title: Bosonic TDVP and variational geometry
+  spin_glasses:
+    title: Spin glasses and generalized coherent states
+  lgt:
+    title: Lattice gauge theories
+  impurities:
+    title: Parity-decoupled quantum impurities
+  polarons:
+    title: Continuum polarons and bosonic Kondo
+  lcgs:
+    title: Linear combinations and mixtures of Gaussian states
+    intro: |-
+      [Compare superpositions with exact diagonalization](lcgs/gaussian_superpositions.md).
+  fermi_hubbard:
+    title: Fermi–Hubbard
+    id: fermihubbard-gaussian-quartet-non-gaussian-and-dissipative-tdvp
+  gaussian_tn:
+    title: Gaussian tensor networks
+    id: gaussian-tensor-networks-gfpeps-and-chiral-topological-states

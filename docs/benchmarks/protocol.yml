@@ -1,0 +1,41 @@
+title: Reproduction protocol
+
+intro: |-
+  Compare one claim, number or panel at a time. Start with the stated settings. If the results agree within numerical uncertainty and the precision of the published data, a short note is enough. Use **Partial** when a different size, basis or subset limits the comparison.
+
+when_different: |-
+  Keep the first run. If a nearby equation or panel suggests a different setting, try it. Check whether it makes physical sense and predicts another feature without retuning.
+
+  - Use **Inferred** when the alternative works but the original setting is unconfirmed. [Example with two electron counts](impurities/mochida_2024_cavity_kondo.md#note-check-the-electron-count-in-fig-4)
+  - Leave a question **Open** if several choices fit, none work or information is missing. Say what agreed and what would help. [Example with unresolved peak widths](electron_phonon/shi_2018_ngs.md#note-peak-heights-and-widths-in-fig-5)
+
+scoring: |-
+  **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
+
+levels:
+  - severity: Minimal effect
+    confidence: A hint
+  - severity: Small shift
+    confidence: Limited evidence
+  - severity: Noticeable change
+    confidence: Direct comparison
+  - severity: Large change
+    confidence: Consistent checks
+  - severity: Changes the conclusion or validity
+    confidence: Independent checks agree
+
+examples: |-
+  Three examples have equally strong evidence. A [caption swaps two colors](impurities/wei_2025_sc_kondo.md#note-follow-the-plot-legend-for-the-colors-in-fig-9a) (**S1 C5**), a [finite grid affects long-distance correlations](gaussian_tn/kraus_wahl_gfpeps.md#note-check-how-the-grid-changes-the-tail-in-fig-3b) (**S3 C5**) and a [sign changes whether a state is pure](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix) (**S5 C5**).
+
+run: |-
+  From the repository root with gaussianx installed, check the [purity sign and grid size](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix), ion frequencies, electron count and saved spectra.
+
+  ```sh
+  python benchmarks/methods/check_reproduction.py
+  ```
+
+  With the benchmark dependencies installed, [compare three pump widths](electron_phonon/wang_2020_ngsed.md#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5) without changing the saved results.
+
+  ```sh
+  python benchmarks/ngsed/reproduce_2101_03495.py --check-fig5-widths
+  ```

@@ -1007,7 +1007,7 @@ def systems() -> Iterator[Illustration]:
         partial=True,
         result=Result(
             "Figs. 2 and 10",
-            "companion-published-panels-arxiv14050447-figs-2-3-8-10-12-13",
+            "wahl-2014-fig-2",
         ),
         motivation="Cutting a two-dimensional state reveals how distant sites interact along the boundary.",
         explanation="Each curve starts at one because we divide by its own nearest-neighbor value.",

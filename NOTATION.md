@@ -133,6 +133,8 @@ For fermions alone, use the **full Nambu trace** for $S = -\mathrm{tr}(\Gamma_f 
 
 Use $t$ for real time, $\tau$ for imaginary-time flow, and $\beta = 1/T$ for inverse temperature. Always state whether an energy or free energy is total, per site, or shifted by a constant.
 
+For the unperturbed **Gaussian PEPS parent** in [Wahl et al., Fig. 3](https://arxiv.org/html/1405.0447v2#S2.F3), the single-particle energies are $-q$ and $+q$, where $q=\det(D-G_{\mathrm{in}})$. The band separation is $2q$. At $\lambda=1/2$ and $(k_x,k_y)=(\pi,\pi)$ the energies are $-4$ and $+4$, and the separation is $8$. Earlier versions of `wahl_frustration_free_hamiltonian_k` doubled the unperturbed term. The perturbation coefficients are unchanged.
+
 The **pure-state energy fields** $h_\Delta, h_b, h_m, h_f$ follow Shi, Demler & Cirac (2018). The gauge connection $O = U_S^{-1}\partial U_S$ adds moving-frame terms.
 
 The **free-energy operator** is $F(\rho) = H + T\ln\rho$. The **scalar free energy** is $f(\rho) = \mathrm{tr}(\rho F) = E - TS$. Unprojected flow obeys $\partial_\tau \rho = -\{F - f, \rho\}$.

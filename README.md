@@ -45,7 +45,7 @@ An electron [displaces an atom](docs/user_guide/non_gaussian.ipynb). In that shi
   </picture>
 </a>
 
-[Spin glass example](examples/spin_cartan_qsk.py) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) (smaller systems flagged) · [Figure gallery](https://sirui-lu.com/gaussianx/illustrations/)
+[Spin glass example](examples/spin_cartan_qsk.py) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Reproduction criteria](docs/benchmarks/protocol.md) · [Figure gallery](https://sirui-lu.com/gaussianx/illustrations/)
 
 ## Try a Hubbard dimer
 
