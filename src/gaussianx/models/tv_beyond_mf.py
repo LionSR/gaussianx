@@ -42,7 +42,10 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .. import dynamics, solvers
 from ..gaussian import transition
+from ..geometry.manifolds import polar_retract
+from ..lattice import PeriodicLattice, dispersion_cubic
 from ..operator.contraction import hamiltonian_squared_matrix
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import GaussianSum, SlaterKet
@@ -51,6 +54,13 @@ from ..vqs.gaussian_sum import GaussianSum, SlaterKet
 # ---------------------------------------------------------------------------
 # Lattice specification
 # ---------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=32)
+def _lattice(Lx: int, Ly: int) -> PeriodicLattice:
+    """Row-major periodic square lattice (site index `x * Ly + y`)."""
+    with jax.enable_x64():
+        return PeriodicLattice.hypercube((Lx, Ly))
 
 
 @dataclass(frozen=True)
@@ -72,35 +82,25 @@ class TVLatticeSpec:
 
     def edges_np(self) -> np.ndarray:
         """Undirected nearest-neighbor bonds of shape `(n_edges, 2)`."""
-        edges: list[tuple[int, int]] = []
-        seen: set[tuple[int, int]] = set()
-        for x in range(self.Lx):
-            for y in range(self.Ly):
-                i = x * self.Ly + y
-                for nx, ny in (((x + 1) % self.Lx, y), (x, (y + 1) % self.Ly)):
-                    j = nx * self.Ly + ny
-                    e = (min(i, j), max(i, j))
-                    if i != j and e not in seen:
-                        seen.add(e)
-                        edges.append(e)
-        return np.asarray(edges, dtype=np.int32)
+        lat = _lattice(self.Lx, self.Ly)
+        src = np.repeat(np.arange(lat.n_sites), 2)
+        pairs = np.sort(np.stack([src, lat.pos_neighbors.ravel()], axis=1), axis=1)
+        # Each bond once: the hypercube table doubles the wrap-around bond at L = 2
+        # and holds a self-bond at L = 1.
+        _, first = np.unique(pairs, axis=0, return_index=True)
+        pairs = pairs[np.sort(first)]
+        return pairs[pairs[:, 0] != pairs[:, 1]].astype(np.int32)
 
     def adjacency_np(self) -> np.ndarray:
         """Symmetric `(N, N)` nearest-neighbor adjacency matrix."""
-        N = self.n_sites
-        A = np.zeros((N, N), dtype=np.float64)
-        for i, j in self.edges_np():
-            A[i, j] = 1.0
-            A[j, i] = 1.0
+        A = np.zeros((self.n_sites, self.n_sites), dtype=np.float64)
+        i, j = self.edges_np().T
+        A[i, j] = A[j, i] = 1.0
         return A
 
     def staggered_eta_np(self) -> np.ndarray:
         r"""Checkerboard sublattice sign $\eta_{x, y} = (-1)^{x + y}$ of shape `(N,)`."""
-        eta = np.empty(self.n_sites, dtype=np.float64)
-        for x in range(self.Lx):
-            for y in range(self.Ly):
-                eta[x * self.Ly + y] = 1.0 if ((x + y) % 2 == 0) else -1.0
-        return eta
+        return 1.0 - 2.0 * (_lattice(self.Lx, self.Ly).coords.sum(axis=1) % 2)
 
     def as_operator_sum(self) -> OperatorSum:
         r"""Build Layer-2 `OperatorSum` for exact `hamiltonian_squared_matrix` contractions."""
