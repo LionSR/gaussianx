@@ -109,9 +109,11 @@ def exact_points(max_dimension: float) -> list[dict]:
             half_width = max(30, math.ceil(WIDTH_FACTOR * xi[N, Delta, Omega]))
             # N bath bosons, or N - 1 with the impurity excited.
             dimension = math.comb(half_width + N, N) + math.comb(half_width + N - 1, N - 1)
-            if half_width <= MAX_HALF_WIDTH and (N <= 3 or dimension <= max_dimension):
-                points.append({"N": N, "Delta": Delta, "Omega": Omega, "half_width": half_width, "dimension": dimension})
-    return sorted(points, key=lambda point: (point["N"] > 2, point["dimension"]))
+            # The three-excitation root is isolated only at positive detuning (see the README).
+            t_matrix = N == 2 or (N == 3 and Delta > 0)
+            if half_width <= MAX_HALF_WIDTH and (t_matrix or dimension <= max_dimension):
+                points.append({"N": N, "Delta": Delta, "Omega": Omega, "half_width": half_width, "dimension": dimension, "t_matrix": t_matrix})
+    return sorted(points, key=lambda point: (not point["t_matrix"], point["dimension"]))
 
 
 def point_file(point: dict) -> Path:
@@ -130,7 +132,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
     start = time.perf_counter()
     long_chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, max(half_width, T_MATRIX_HALF_WIDTH))
     row = {"N": N, "Delta": Delta, "Omega": Omega, "method": "t_matrix", "half_width": long_chain.hopping.shape[0] - 1}
-    three_energy = float(bi.exact_three_excitation_energy(long_chain)) if N == 3 else math.nan
+    three_energy = float(bi.exact_three_excitation_energy(long_chain)) if N == 3 and point["t_matrix"] else math.nan
     if N == 2:
         state = bi.exact_two_excitation_bound_state(long_chain)
     elif np.isfinite(three_energy):
@@ -277,7 +279,7 @@ def main() -> None:
     stages = parser.add_subparsers(dest="stage", required=True)
     stages.add_parser("variational")
     exact = stages.add_parser("exact")
-    exact.add_argument("--max-dimension", type=float, default=3.3e8, help="largest sector to diagonalize")
+    exact.add_argument("--max-dimension", type=float, default=1.5e8, help="largest sector to diagonalize")
     which = exact.add_mutually_exclusive_group(required=True)
     which.add_argument("--list", action="store_true", help="print the points and exit")
     which.add_argument("--point", help="index in the list, or `all`")

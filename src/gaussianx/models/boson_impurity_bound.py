@@ -509,7 +509,8 @@ def exact_three_excitation_energy(model: BosonImpurityModel) -> Array:
     upper = jnp.minimum(dimer, 2.0 * levels[0]) + levels[1]
     margin = 1e-7 * (upper - lower)
     energy, _, _ = solvers.bracketed(determinant, lower + margin, upper - margin, xtol=0.0)
-    return energy
+    # Without a root the determinant is tiny at the upper end, where roundoff can flip its sign.
+    return jnp.where(energy < upper - 2.0 * margin, energy, jnp.nan)
 
 
 def exact_fock_bound_state(
