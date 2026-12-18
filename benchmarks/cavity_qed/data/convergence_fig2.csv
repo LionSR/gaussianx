@@ -1,0 +1,6 @@
+stage,quantity,value,settings
+fig2,panel (a) bands,3.793e-13,cutoffs x1.3
+fig2,panel (b) bands,2.700e-13,cutoffs x1.3
+fig2,panel (c) bands,9.148e-14,cutoffs x1.3
+fig2,panel (d) bands,3.566e-13,cutoffs x1.3
+fig2,wall time in seconds,2.505e+02,compute
