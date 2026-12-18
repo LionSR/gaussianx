@@ -19,7 +19,6 @@ CLI usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -33,6 +32,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
 from gaussianx.operator import BosePolaronRecoil
+from gaussianx.experiment import read_rows, write_rows
 
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent
@@ -360,20 +360,6 @@ def _run_zero_density_tangent_check() -> tuple[dict, list[dict[str, float]]]:
     return res, t_rows
 
 
-def _write_csv(path: Path, rows: list[dict]) -> None:
-    if not rows:
-        return
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with open(path, newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
-
-
 def _plot_figure(
     curve_rows: list[dict],
     prof_rows: list[dict],
@@ -641,9 +627,9 @@ def main() -> None:
 
     t_start = time.perf_counter()
     if args.plot_only:
-        curve_rows = _read_csv(curves_csv)
-        prof_rows = _read_csv(profiles_csv)
-        tan_rows = _read_csv(tangent_csv)
+        curve_rows = read_rows(curves_csv)
+        prof_rows = read_rows(profiles_csv)
+        tan_rows = read_rows(tangent_csv)
         _plot_figure(curve_rows, prof_rows, tan_rows, out_pdf)
         print(f"Re-rendered {out_pdf} from CSVs in {time.perf_counter() - t_start:.2f} s.")
         return
@@ -690,9 +676,9 @@ def main() -> None:
         _, tan_rows = _run_zero_density_tangent_check()
 
         # Save CSVs:
-        _write_csv(curves_csv, curve_rows)
-        _write_csv(profiles_csv, prof_rows)
-        _write_csv(tangent_csv, tan_rows)
+        write_rows(curves_csv, curve_rows)
+        write_rows(profiles_csv, prof_rows)
+        write_rows(tangent_csv, tan_rows)
 
         # Render publication PDF:
         _plot_figure(curve_rows, prof_rows, tan_rows, out_pdf)

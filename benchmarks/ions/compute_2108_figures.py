@@ -22,11 +22,13 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+from jax.flatten_util import ravel_pytree
 import numpy as np
 from scipy.optimize import minimize
 
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
+from gaussianx.experiment import write_rows
 
 from . import ground, solve
 
@@ -64,20 +66,10 @@ def _make_slater_solver(N: int, N_e: int):
         "lam": jnp.zeros((N, N), dtype=jnp.float64),
         "root": jnp.eye(N, dtype=jnp.float64),
     }
-    leaves, treedef = jax.tree.flatten(chart_dummy)
-    shapes = [x.shape for x in leaves]
-    sizes = [x.size for x in leaves]
+    _, unpack = ravel_pytree(chart_dummy)
 
-    def pack(chart) -> np.ndarray:
-        return np.concatenate([np.asarray(x, dtype=np.float64).ravel() for x in jax.tree.leaves(chart)])
-
-    def unpack(v: np.ndarray):
-        out = []
-        pos = 0
-        for sh, sz in zip(shapes, sizes):
-            out.append(jnp.asarray(v[pos : pos + sz].reshape(sh), dtype=jnp.float64))
-            pos += sz
-        return jax.tree.unflatten(treedef, out)
+    def pack(tree) -> np.ndarray:
+        return np.array(ravel_pytree(tree)[0], dtype=np.float64)
 
     vg = jax.jit(jax.value_and_grad(lambda c, H_: solve._objective(c, H_, None, 0.0, 0.0)))
 
@@ -121,7 +113,7 @@ def _make_slater_solver(N: int, N_e: int):
 
         def fg(v):
             val, gr = vg(unpack(v), H)
-            g_flat = np.concatenate([np.asarray(x, dtype=np.float64).ravel() for x in jax.tree.leaves(gr)])
+            g_flat = pack(gr)
             return float(val), g_flat
 
         t_s = time.perf_counter()
@@ -386,20 +378,14 @@ def compute_fig2_phase_diagram(N: int = 32, maxiter: int = 120) -> None:
                     }
                 )
 
-    with (HERE / "fig2_phase_diagram.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(HERE / "fig2_phase_diagram.csv", rows)
     print(f"Saved {HERE / 'fig2_phase_diagram.csv'}", flush=True)
 
 
 def _save_s6_csv(rows: list[dict]) -> None:
     if not rows:
         return
-    with (HERE / "s6_domain_wall.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(HERE / "s6_domain_wall.csv", rows)
     print(f"Saved {HERE / 's6_domain_wall.csv'} ({len(rows)} rows)", flush=True)
 
 

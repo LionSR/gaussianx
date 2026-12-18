@@ -21,7 +21,6 @@ cutoff 40. Six couplings per well are repeated at the published cutoff 100.
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 import time
 from pathlib import Path
@@ -30,6 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx.experiment import write_rows
 from gaussianx.models import cavity_qed
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -57,10 +57,7 @@ def lattice_cutoffs(g: float, scale: float = 1.0) -> dict[str, int]:
 
 
 def write_csv(name: str, rows: list[dict]) -> None:
-    with (OUT_DIR / name).open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+    write_rows(OUT_DIR / name, rows)
 
 
 def record(rows: list[dict], stage: str, quantity: str, value: float, settings: str) -> None:
@@ -263,19 +260,9 @@ AD_BLUE, PZW_RED, DARK = "#1d2b64", "#c62828", "#1a1a1a"
 
 
 def save(fig, stem: str) -> None:
-    import matplotlib.pyplot as plt
-    from PIL import Image
-
     from gaussianx import plotting
 
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    plotting.savepdf(fig, OUT_DIR / f"{stem}.pdf")
-    png = OUT_DIR / f".{stem}.png"
-    fig.savefig(png, dpi=220)
-    with Image.open(png) as image:
-        image.convert("RGB").save(ASSETS_DIR / f"{stem}.webp", format="WEBP", quality=90, method=6)
-    png.unlink()
-    plt.close(fig)
+    plotting.savefig(fig, OUT_DIR / f"{stem}.pdf", webp=ASSETS_DIR / f"{stem}.webp", close=True)
 
 
 def k_colors():

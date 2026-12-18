@@ -128,6 +128,21 @@
           },
           "minItems": 1
         },
+        "proposed_by": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Credit"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "baseline": {
           "anyOf": [
             {
@@ -282,6 +297,58 @@
       ],
       "additionalProperties": false
     },
+    "Credit": {
+      "title": "Credit",
+      "description": "Public attribution, with optional links to disambiguate names.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "github": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 39,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orcid": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "affiliation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
     "Result": {
       "title": "Result",
       "description": "Reviewed evidence for this task alone. Partial results stay in the queue.",
@@ -395,6 +462,21 @@
             "pattern": "\\S"
           },
           "minItems": 1
+        },
+        "proposed_by": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Credit"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "baseline": {
           "anyOf": [

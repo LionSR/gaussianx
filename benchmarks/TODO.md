@@ -2,9 +2,9 @@
 
 # Reproduction queue
 
-Pick a claim and open its comparison. A source line or a saved measurement can settle a question. Check existing reports before starting a run.
+Open a task and copy its prompt into a coding assistant, or contribute a result yourself. A source line or a saved measurement can settle a question.
 
-[To check](#to-check) · [To reproduce](#to-reproduce) · [Open questions](#open-questions) · [How to contribute](../docs/benchmarks/protocol.md#what-to-report)
+[Browse tasks and copy prompts](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Submit a result](contributions/README.md) · [Propose a task](../docs/benchmarks/protocol.md#propose-a-task)
 
 ## To check
 
