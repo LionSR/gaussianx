@@ -36,6 +36,7 @@ from jax import Array
 import numpy as np
 
 from ..gaussian import pfaffian, transition
+from ..minimizers.lcgs import solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import (
     SlaterKet,
@@ -400,25 +401,8 @@ def _ghf_param_to_orbitals(Z: Array, U0: Array) -> Array:
     return U.astype(jnp.complex128)
 
 
-def _solve_gep_lowest(H_mat: Array, S_mat: Array, reg: float = 1e-9) -> tuple[Array, Array]:
-    """Differentiable lowest generalized eigenvalue/eigenvector of `H c = E S c` via canonical orthogonalization."""
-    S_h = 0.5 * (S_mat + S_mat.conj().T)
-    H_h = 0.5 * (H_mat + H_mat.conj().T)
-    s_ev, s_vec = jnp.linalg.eigh(S_h)
-    # Smooth floor on tiny overlap eigenvalues so jax.grad stays smooth even near linear dependence
-    s_scale = jnp.maximum(s_ev[-1], 1e-12)
-    s_safe = jnp.maximum(s_ev, reg * s_scale)
-    inv_sqrt = jnp.where(s_ev > reg * s_scale, 1.0 / jnp.sqrt(s_safe), 0.0)
-    X = s_vec * inv_sqrt[None, :]
-    H_orth = X.conj().T @ H_h @ X
-    H_orth = 0.5 * (H_orth + H_orth.conj().T)
-    # Shift nullspace eigenvalues upward so they are never picked as lowest eigenvalue
-    null_shift = jnp.where(s_ev > reg * s_scale, 0.0, 1e6)
-    H_orth = H_orth + jnp.diag(null_shift)
-    e_vals, e_vecs = jnp.linalg.eigh(H_orth)
-    c = X @ e_vecs[:, 0]
-    nrm = jnp.sqrt(jnp.maximum(jnp.real(jnp.vdot(c, S_h @ c)), 1e-30))
-    return e_vals[0], c / nrm
+# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`).
+_GEP_RTOL = 1.0e-9
 
 
 @lru_cache(maxsize=64)
@@ -505,7 +489,7 @@ def _build_fed_step_vg(
             H_full = H_full.at[:m_prev, m_prev].set(h_row)
             H_full = H_full.at[m_prev, :m_prev].set(h_row.conj())
             H_full = H_full.at[m_prev, m_prev].set(h_nn)
-            e0, _ = _solve_gep_lowest(H_full, S_full)
+            e0, _ = solve_generalized_eigen(H_full, S_full, rtol=_GEP_RTOL)
             return jnp.real(e0)
 
         return jax.value_and_grad(_loss)(x)
@@ -692,7 +676,7 @@ def greedy_fed_hubbard(
             H_new[m_prev, :m_prev] = h_row_np.conj()
             H_new[m_prev, m_prev] = complex(h_nn)
             S_prev, H_prev = S_new, H_new
-            e_j, c_j = _solve_gep_lowest(jnp.asarray(H_prev), jnp.asarray(S_prev))
+            e_j, c_j = solve_generalized_eigen(jnp.asarray(H_prev), jnp.asarray(S_prev), rtol=_GEP_RTOL)
             e_step = float(e_j)
             coeffs_cur = np.asarray(c_j, dtype=np.complex128)
 
