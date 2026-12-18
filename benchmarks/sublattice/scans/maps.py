@@ -101,13 +101,13 @@ def solve(size):
     return pd.concat(maps), pd.DataFrame(ranges), pd.DataFrame(scalars)
 
 
+@jax.enable_x64()
 def main(sizes: tuple[int, ...] = (10, 20, 50)):
     """Write maps.csv for the first size, and ranges.csv and gaps.csv for all.
 
     Args:
         sizes: Even lattice lengths; the first is the published one.
     """
-    jax.config.update("jax_enable_x64", True)
     maps, ranges, scalars = zip(*map(solve, sizes), strict=True)
     for name, table in (
         ("maps.csv", maps[0]),

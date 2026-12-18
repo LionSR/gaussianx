@@ -12,11 +12,10 @@ from gaussianx import dynamics, plotting
 from gaussianx.gaussian import bosons
 from gaussianx.models import impurity as sb
 
-jax.config.update("jax_enable_x64", True)
 OUT = Path(__file__).parent
 N = 200
 SLICES = (0.01, 0.1)
-RADIUS = jnp.linspace(0, 100, 201)
+RADIUS = np.linspace(0, 100, 201)
 KONDO = [(0.1, 0.2), (0.1, -0.2), (1.0, -0.2)]
 
 
@@ -47,6 +46,7 @@ def solve(model):
     return min(branches, key=lambda branch: float(branch[0][0]))
 
 
+@jax.enable_x64()
 def scan():
     """Write equilibrium.csv, kondo.csv and equilibrium.pdf for Figs. 8-10."""
     alphas = np.linspace(0, 1.2, 25)

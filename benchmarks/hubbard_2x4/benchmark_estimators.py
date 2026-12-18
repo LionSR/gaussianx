@@ -1629,9 +1629,9 @@ def _print_summary(regime_runs: list[Run], node_run: Run) -> None:
         )
 
 
+@jax.enable_x64()
 def run_benchmark(cfg: BenchmarkConfig) -> tuple[list[Run], Run]:
     """Execute the complete Issue #20 benchmark suite with content-addressed `Run` caching."""
-    jax.config.update("jax_enable_x64", True)
     runs_root = Path(cfg.runs_dir)
 
     node_cfg = MovingNodeConfig(
