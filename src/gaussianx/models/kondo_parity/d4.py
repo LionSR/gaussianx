@@ -729,7 +729,7 @@ def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter
 
 
 def d4_sc_bulk_gap(
-    geom: D4SquareGeometry, U: float, *, n_iter: int = 40
+    geom: D4SquareGeometry, U: float, *, n_iter: int = 200
 ) -> np.ndarray:
     r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit."""
     d0 = jnp.full((geom.n_orb,), max(0.25 * float(U), 0.05), dtype=jnp.float64)

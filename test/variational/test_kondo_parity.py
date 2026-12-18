@@ -487,6 +487,25 @@ def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
         np.testing.assert_allclose(_bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
 
 
+@pytest.mark.parametrize("L", [5, 17])
+def test_bcs_gap_profile_matches_d4_reduced_gap_on_full_lattice(L):
+    """The unreduced gap profile (289 sites at L = 17) equals the D4 orbit gap lifted to the grid."""
+    from gaussianx import lattice
+
+    with jax.enable_x64():
+        U = 2.0
+        h1 = lattice.open_chain_hopping(L)
+        eye = jnp.eye(L)
+        h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
+        d_full = kp.bcs_gap_profile(h_full + 0.5 * U * jnp.eye(L * L), U)
+        geom = kp.build_d4_square_geometry(L)
+        d_d4 = geom.orbit_to_grid(jnp.asarray(kp.d4_sc_bulk_gap(geom, U)))
+        np.testing.assert_allclose(np.asarray(d_full), np.asarray(d_d4).reshape(-1), atol=1e-8)
+        assert float(jnp.min(d_full)) > 0.1
+        with pytest.raises(RuntimeError, match="residual"):
+            kp.bcs_gap_profile(h_full + 0.5 * U * jnp.eye(L * L), U, tol=0.0, max_steps=2)
+
+
 @pytest.mark.slow
 def test_fixed_parity_bcs_only_and_two_lead_singlet_seed():
     """Verify fixed_parity single-twist mode, bcs_only Wick selector, and two_lead_singlet_seed."""
