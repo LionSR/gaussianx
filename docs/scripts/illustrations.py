@@ -1155,6 +1155,57 @@ def systems() -> Iterator[Illustration]:
         note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",
     )
 
+    source = "topological_wqed/data/fig2.npz"
+    with np.load(BENCH / source, allow_pickle=False) as data:
+        decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
+    yield Illustration(
+        "waveguide",
+        "Topological waveguide",
+        "Can a band gap keep an atom excited?",
+        "The atom keeps about 86% of its excitation with a wide gap and 31% with a narrow one.",
+        "One emitter · dimerized chain",
+        source,
+        Plot(
+            decay,
+            "Time (inverse hopping)",
+            "Excited-state probability",
+            (0, 25, 50, 75, 100),
+            (0, 0.25, 0.5, 0.75, 1),
+            ("Gap 2 J", "Gap 0.2 J"),
+        ),
+        (("Emitter", 48, 22), ("Trapped photon", 88, 54)),
+        "1811.04390",
+        result=Result("Fig. 2", "bello-2019-fig-2"),
+        motivation="A photon that cannot propagate stays bound to the atom.",
+        explanation="Each curve levels off at the share of the excitation that stays with the atom. The rest is the trapped photon.",
+        note="The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability is (1 + g²/(4J²δ))⁻².",
+    )
+
+    source = "gauged_gfpeps/data/matter_gauge.npz"
+    yield Illustration(
+        "confinement",
+        "Gauged tensor networks",
+        "Can matter screen a static charge?",
+        "The order parameter levels off in one phase and falls in another.",
+        "Cylinder of circumference 8",
+        source,
+        Plot(
+            columns(source, "l rho_C rho_B"),
+            "Length of the string (sites)",
+            "Horseshoe order parameter",
+            (1, 6, 11, 16, 21),
+            (1e-4, 1e-3, 1e-2, 1e-1, 1),
+            ("Phase C", "Phase B"),
+            log_y=True,
+        ),
+        (("Wilson loop", 72, 28), ("Matter", 72, 84)),
+        "1507.08837",
+        result=Result("Fig. 17", "zohar-2015-fig-17"),
+        motivation="Dynamical charges can bind to a static charge and screen it.",
+        explanation="A constant value means an open string ending on matter costs as much as half a closed loop.",
+        note="The order parameter divides the expectation value of a half loop ending on two matter fermions by the square root of the full Wilson loop. Phases B and C are the points (1.32, 1.77) and (0.1, 0.1) of the paper at matter coupling t = 1.",
+    )
+
 
 def problems() -> Iterator[Illustration]:
     source = "lcgs_fermion/tv_ground_state.csv"
