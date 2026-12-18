@@ -759,7 +759,7 @@ sections:
       - target: "Zohar et al. (2015) · [Fig. 8][confinement.fig8]"
         calculation: "[Gap maps](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-8)"
         limits: >-
-          **Open.** Circumference 6 on the published $101\times71$ grid, with a minimum gap of $0.005$ at $t=0$. The two panels at circumference 8 are [not computed yet](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8).
+          **Open.** Three panels on the published $101\times71$ grid. At $t=0$ and $(0,1)$ the gap falls from $0.648$ at circumference 6 to $0.455$ at circumference 8. The panel for $t=1$ at circumference 8 is [not computed yet](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8).
       - target: "Zohar et al. (2015) · [Fig. 10][confinement.fig10]"
         calculation: "[Loop correlator](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-10)"
         limits: >-

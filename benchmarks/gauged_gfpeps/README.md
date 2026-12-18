@@ -6,7 +6,7 @@ Reproduction of the 12 numerical figures (Figs. 4–6, 8, 10, 12–14, 16–19; 
 
 Nine figures agree with the paper at the published sizes. Three need a remark and one is incomplete:
 
-- **Fig. 8** has its two $L_1 = 6$ panels on the published grid. The two $L_1 = 8$ panels are not computed yet.
+- **Fig. 8** has three of its four panels on the published grid. The panel for $t = 1$ and $L_1 = 8$ is not computed yet.
 - **Fig. 10** agrees with the published points only for a cylinder of circumference $L_1 = 4$ and loops $l_2 + 1$ rows apart. With the caption's $L_1 = 6$ and loops $l_2$ rows apart the values differ by orders of magnitude. Both are plotted.
 - **Fig. 13** agrees for three of its four curves. The curve labelled $(y, z) = (0, 5)$ does not; the point $(0, 3.5)$ reproduces it and is plotted in grey.
 - **Fig. 19** agrees for $L_1 = 8$. The paper does not state the circumference.
@@ -52,14 +52,14 @@ The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer c
 
 ## Measured compute & key numbers
 
-Double precision on CPU. Core-hours on a shared cluster: `gap_t0_L6` 3, `gap_t1_L6` 29, `gap_vs_t` 28, `gap_vs_t_alt` 9, `matter_gauge` 2, `pure_gauge` and `cuts` under 1 each. `matter` takes 4 seconds. A point of the $t = 1$ gap map at $L_1 = 8$ costs about 950 core-seconds, so that panel is still open in the [reproduction queue](../TODO.md).
+Double precision on CPU. Core-hours on a shared cluster: `gap_t0_L6` 3, `gap_t1_L6` 29, `gap_t0_L8` 113, `gap_vs_t` 28, `gap_vs_t_alt` 9, `matter_gauge` 2, `pure_gauge` and `cuts` under 1 each. `matter` takes 4 seconds. A point of the $t = 1$ gap map at $L_1 = 8$ costs about 950 core-seconds, so that panel is still open in the [reproduction queue](../TODO.md).
 
 | Figure | Target | `gaussianx` result |
 |---|---|---|
 | Fig. 4 | Bloch components at $(t, y, z) = (0.2785, 0.5469, 0.9575)$, $200^2$ momenta | Rotation by $\pi/2$ maps $R \to R$, $I \to P$, $P \to -I$ to `5.6e-16`; closed form of Statement 6 to `6.7e-16`. |
 | Fig. 5 | Gapless lines and Chern numbers | $C = 0$ on A ($z = y \pm 1$), $-2$ on B ($z = -y \pm 1$), $+2$ on C ($y^2 - z^2 = 1$), $-2$ at D $(0, \pm 1)$, $0$ at E $(\pm 1, 0)$, as published. |
 | Fig. 6 | Correlators at the magic point $y = 1$, $z = \sqrt{2}$, $50^2$ sites | Sublattice-forbidden entries below `1.1e-17`; exponential decay to the double-precision floor. |
-| Fig. 8 | Gap maps, $101 \times 71$ points, $t = 0, 1$, $L_1 = 6, 8$ | **Open.** $L_1 = 6$: no unconverged point; minimum gap `0.005` at $t = 0$ and `0` at $t = 1$. The $L_1 = 8$ panels are not computed yet. |
+| Fig. 8 | Gap maps, $101 \times 71$ points, $t = 0, 1$, $L_1 = 6, 8$ | **Open.** $L_1 = 6$: no unconverged point; minimum gap `0.005` at $t = 0$ and `0` at $t = 1$. $t = 0$, $L_1 = 8$: minimum gap `0.005`, 24 unconverged points (6 independent). The gap at $(0, 1)$ falls from `0.648` to `0.455`. The panel for $t = 1$, $L_1 = 8$ is not computed yet. |
 | Fig. 10 | Loop correlator at $t = 0$ | $L_1 = 4$, separation $l_2 + 1$: A `3.4e-12`, `1.2e-18`, `2.9e-21`; B `1.2e-8`, `1.8e-10`, `7.9e-11` (published `3e-12`, `1.2e-18`, `3e-21`; `1e-8`, `2e-10`, `8e-11`). $L_1 = 6$, separation $l_2$: A `3.4e-26`, `3.2e-18`, `3.4e-27`, which is not what the paper shows. |
 | Fig. 12 | Wilson loops at $t = 0$, $L_1 = 8$ | Creutz ratio in B `0.6702`–`0.6703` (published `0.67`); below `5e-7` in C and D. |
 | Fig. 13 | Gap against $t$, $L_1 = 8$ | At $t = 6.4$: `0.561` (B), `0.358` (C), `0.832` (D), published `0.56`, `0.355`, `0.83`. The curve labelled $(0, 5)$ gives `0.852` against a published `0.72`; the stage `gap_vs_t_alt` at $(0, 3.5)$ gives `0.721`. |

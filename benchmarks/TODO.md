@@ -83,7 +83,7 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
     Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
 - [ ] **[Zohar, Burrello, Wahl & Cirac (2015) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8)<br>
-    Compare the two maps at circumference 8 with the published panels and check that the gap along the gapless lines is lower than at circumference 6.
+    Compare the map at circumference 8 with the published panel and check that the gap near the gapless points is lower than at circumference 6.
 
 
 ### Basis size, sampling and timing

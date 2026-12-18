@@ -3,6 +3,7 @@
   "compute_seconds": {
     "matter": 4.2,
     "gap_t0_L6": 297.6,
+    "gap_t0_L8": 8508.0,
     "gap_t1_L6": 2190.2,
     "pure_gauge": 61.8,
     "gap_vs_t": 2558.6,
@@ -41,6 +42,15 @@
     "computed_points": 1836,
     "unconverged_points": 0,
     "min_gap": 0.004978183490920718
+  },
+  "gap_t0_L8": {
+    "grid": [
+      101,
+      71
+    ],
+    "computed_points": 1836,
+    "unconverged_points": 24,
+    "min_gap": 0.004974030711078603
   },
   "gap_t1_L6": {
     "grid": [

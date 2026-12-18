@@ -419,12 +419,13 @@ runs:
     target:
       circumference: 8
       grid: 101 × 71
-      matter_coupling: [0, 1]
+      matter_coupling: 1
     baseline:
       circumference: 6
       grid: 101 × 71
+      matter_coupling: 1
     observables: [gap of the two-row transfer operator]
-    compare: Compare the two maps at circumference 8 with the published panels and check that the gap along the gapless lines is lower than at circumference 6.
+    compare: Compare the map at circumference 8 with the published panel and check that the gap near the gapless points is lower than at circumference 6.
 
 checks:
   mochida-cutoff:

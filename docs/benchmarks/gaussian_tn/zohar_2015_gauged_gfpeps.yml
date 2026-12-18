@@ -6,7 +6,7 @@ subtitle: U(1) gauge theory on a cylinder
 scope: Two settings inferred
 
 scope_note: |-
-  Eleven of the twelve numerical figures use the published sizes. Fig. 8 still lacks its two panels at circumference 8. Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops one row further apart than the caption states. One curve of Fig. 13 matches only at a different parameter point. The paper does not state the circumference used in Fig. 19.
+  Eleven of the twelve numerical figures use the published sizes. Fig. 8 still lacks its panel for $t=1$ at circumference 8. Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops one row further apart than the caption states. One curve of Fig. 13 matches only at a different parameter point. The paper does not state the circumference used in Fig. 19.
 
 intro: |-
   Does a tensor network with a local gauge symmetry confine static charges, and can dynamical matter screen them? Zohar et al. gauge a Gaussian fermionic PEPS and read the answer from Wilson loops, meson strings and the gap of the transfer operator on a cylinder.
@@ -17,7 +17,7 @@ papers:
     authors: Zohar, Burrello, Wahl & Cirac (2015)
     comparison: Figs. 4–6, 8, 10, 12–14, 16–19
     coverage: |-
-      **Two settings inferred**{.scope} Cylinders of circumference 6 and 8 at the published sizes, except the [gap maps at circumference 8](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-8). [Fig. 10](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-10) matches only for circumference 4 and [one curve of Fig. 13](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-13) only at $(y,z)=(0,3.5)$.
+      **Two settings inferred**{.scope} Cylinders of circumference 6 and 8 at the published sizes, except one [gap map at circumference 8](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-8). [Fig. 10](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-10) matches only for circumference 4 and [one curve of Fig. 13](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-13) only at $(y,z)=(0,3.5)$.
     references:
       eq51: page=12
       statement6: page=17
@@ -63,12 +63,12 @@ modules: |-
   `gaussianx.models.gauged_gfpeps`, `gaussianx.vqs.GaussianFPEPS`, `gaussianx.geometry.krylov` (`lanczos_extremal_eigs`) · **Benchmark script:** [reproduce_1507_08837.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gauged_gfpeps/reproduce_1507_08837.py) · **Data and PDFs:** [benchmarks/gauged_gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gauged_gfpeps)
 
 compute: |-
-  Double precision on CPU. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. The $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$. The 184 points of Fig. 13 at $L_1=8$ took 28 core-hours and the 46 points at $(0,3.5)$ took 9. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.
+  Double precision on CPU. A cylinder of circumference 8 needs boundary vectors of $6^8\approx1.7\times10^6$ amplitudes. The $L_1=6$ gap maps took 3 core-hours at $t=0$ and 29 at $t=1$. The $t=0$ map at $L_1=8$ took 113 core-hours on 48 cores. The 184 points of Fig. 13 at $L_1=8$ took 28 core-hours and the 46 points at $(0,3.5)$ took 9. The Wilson loops, meson strings and cuts of Figs. 10, 12, 14 and 16–19 took about 4 core-hours. Figs. 4–6 take 4 seconds.
 
 content:
   - scope: Two settings inferred
     text: |-
-      Eleven of the twelve numerical figures use the published sizes. Fig. 8 still lacks its two panels at circumference 8. Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops one row further apart than the caption states. One curve of Fig. 13 matches only at a different parameter point. The paper does not state the circumference used in Fig. 19.
+      Eleven of the twelve numerical figures use the published sizes. Fig. 8 still lacks its panel for $t=1$ at circumference 8. Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops one row further apart than the caption states. One curve of Fig. 13 matches only at a different parameter point. The paper does not state the circumference used in Fig. 19.
 
   - guide: Figure guide
     columns:
@@ -90,7 +90,7 @@ content:
         - Same decay and sublattice structure
       - - "[Fig. 8](#zohar-2015-fig-8)"
         - Transfer-operator gap in the $(y,z)$ plane
-        - "**Open**{.scope} $L_1=6$ on the published $101\times71$ grid. $L_1=8$ is not computed yet"
+        - "**Open**{.scope} Three panels on the published $101\times71$ grid. The panel for $t=1$ and $L_1=8$ is not computed yet"
       - - "[Fig. 10](#zohar-2015-fig-10)"
         - Correlation of two non-contractible Wilson loops
         - "**Inferred**{.scope} Matches at $L_1=4$ with one more row of separation, not at the caption's settings"
@@ -217,11 +217,15 @@ content:
         caption: |-
           Left: Gap between the highest eigenvalue $\lambda_1 = 1$ and the second highest eigenvalue of the transfer matrix for $t = 0$ (top) and $t = 1$ (bottom) for a cylinder of circumference $L_1 = 6$ as a function of $y, z \in \mathbb{R}$. Right: Same plot for $L_1 = 8$. The lines with low values of the gap indeed seem to be gapless lines in the thermodynamic limit, as the corresponding values of the gap are significantly lower for $L_1 = 8$ than for $L_1 = 6$. Points were the Lanczos algorithm for calculating the eigenvalues of the transfer operator did not converge are marked in white.
       calculation:
-        label: 101 × 71 points, circumference 6
+        label: 101 × 71 points, three of four panels
         image: zohar_2015_gauged_gfpeps/repro_1507_fig08_gap_maps.webp
-        alt: Gap maps for t = 0 and 1 at circumference 6, with empty panels for circumference 8
+        alt: Gap maps for t = 0 at circumference 6 and 8 and for t = 1 at circumference 6, with one empty panel
       result: |-
-        **The two $L_1=8$ panels are not computed yet**, see [the open run](../queue.md#task-zohar-gap-map-l8). The $L_1=6$ panels use the published grid of $101\times71$ points. At $t=0$ the gap is small along the two lines through $(0,\pm1)$ and along the curved lines near $y=\pm1$, with a minimum of $0.005$. At $t=1$ it vanishes near $(\pm1,0)$ and stays above $0.4$ elsewhere. Every point has both residuals below $10^{-3}$, so no point is drawn white. The paper leaves a few points white near $(\pm1,0)$.
+        **The panel for $t=1$ and $L_1=8$ is not computed yet**, see [the open run](../queue.md#task-zohar-gap-map-l8). The other three panels use the published grid of $101\times71$ points and show the published pattern. At $t=0$ the gap is small along the two curved lines through $(\pm1,0)$ and along the straight lines through $(0,\pm1)$. At $t=1$ and $L_1=6$ it vanishes near $(\pm1,0)$.
+
+        Along the lines the gap is lower at $L_1=8$ than at $L_1=6$, as the caption states. At $(0,1)$ it falls from $0.648$ to $0.455$. Of the points with a gap below $0.3$ at $L_1=6$, 97.5% have a smaller gap at $L_1=8$. The smallest gap is $0.005$ at $(\pm1,\pm0.05)$ for both sizes.
+
+        White marks a point where a residual stays above $10^{-3}$ after 40 Lanczos steps. This happens at 24 points of the $t=0$, $L_1=8$ panel, which are 6 independent points on the curved lines between $(1.2,0.65)$ and $(1.9,1.6)$. The paper's white points sit near $(\pm1,0)$ instead, where our calculation converges.
 
         The map uses the symmetry of the gap under $(y,z)\to(-y,-z)$, and at $t=0$ under each sign separately. The tests check both.
       limits: true
