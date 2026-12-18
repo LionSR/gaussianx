@@ -31,6 +31,7 @@ def _compare(state, dense, model, T, mu):
         assert_allclose(data[key], expected, atol=2e-10, rtol=0, err_msg=key)
 
 
+@pytest.mark.slow
 def test_mixed_step():
     model = holstein.nearest_neighbor((4, 6), omega_b=3.0, g=1.3)
     T, mu = 0.7, -0.8
@@ -58,6 +59,7 @@ def test_mixed_step():
     assert_allclose(dense.K_p + expanded.K_p, K, atol=1e-12, rtol=0)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("pairing,staggered", [(1.0, 0.0), (0.0, 1.0)])
 def test_doped_branch(pairing, staggered):
     model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
@@ -113,6 +115,7 @@ def test_local_sources_and_grand_potential():
         assert_allclose(a, c, rtol=0, atol=2e-12)
 
 
+@pytest.mark.slow
 def test_density_stiffness():
     from gaussianx import solvers
 
@@ -195,6 +198,7 @@ def test_real_space_fixed_filling_limits(filling, seeds):
 @pytest.mark.parametrize(
     "omega_b, g, T", [(3.0, 1.3, 0.7), (3.0, 1.3, 0.0), (10.0, 5.0, 0.2)]
 )
+@pytest.mark.slow
 def test_real_space_residual_is_the_free_energy_gradient(omega_b, g, T):
     with jax.enable_x64():
         model = holstein.nearest_neighbor((4, 4), omega_b=omega_b, g=g)

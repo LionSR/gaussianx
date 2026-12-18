@@ -18,6 +18,7 @@ from gaussianx.observable import (
     pairing_witness,
 )
 from gaussianx.vqs import QuartetGaussian
+import pytest
 
 
 def _random_mixed_gaussian_fock(m_modes: int, seed: int):
@@ -111,6 +112,7 @@ def test_1206_3102_theorem1_alpha_metric_independence():
             assert err < 1e-13, f"alpha={alpha} mismatch: {err}"
 
 
+@pytest.mark.slow
 def test_quartet_gaussian_exact_fock_and_h4_limits():
     """Verify QuartetGaussian 1-body, 4-body, pair condensate, and H_4 limits against exact Fock space."""
     with jax.enable_x64():
@@ -199,6 +201,7 @@ def test_1005_5284_homogeneous_gs_thermal_and_ramp():
         assert bool(traj.final_state.is_pure())
 
 
+@pytest.mark.slow
 def test_1305_4577_quartet_beats_ghft_and_breaks_unpaired_bound_on_2x2():
     """Verify unified minimizers.minimize on QuartetGaussian beats gHFT with pairing witness M > 1."""
     with jax.enable_x64():

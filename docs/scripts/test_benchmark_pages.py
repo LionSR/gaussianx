@@ -4,10 +4,12 @@ import re
 import shutil
 import unittest
 from copy import deepcopy
+from html import unescape
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import msgspec
@@ -31,6 +33,7 @@ from benchmark_measurements import resolve_measurements, scalar
 from benchmark_pages import (
     checklist,
     comparisons,
+    contribution_prompt,
     grouped_notes,
     link_sources,
     navigation,
@@ -40,6 +43,7 @@ from benchmark_pages import (
     report_fields,
     report_form,
     report_link,
+    settings,
 )
 from benchmark_queue import Report, build_queue, queue, report_spec, resolved
 from benchmark_views import explore_data, explorer, layout, limit_label, linked_tasks
@@ -543,6 +547,8 @@ class QueueTest(unittest.TestCase):
             ("needs", "gpu"),
             ("observables", [" "]),
             ("issue", True),
+            ("proposed_by", []),
+            ("proposed_by", [{"name": "Pat", "github": "pat"}] * 2),
             ("done", True),
             ("status", "closed"),
             ("compare", ""),
@@ -630,6 +636,73 @@ class QueueTest(unittest.TestCase):
                     self.assertIn(source["arxiv"], claim)
                     self.assertIn(source["panel"], claim)
                     self.assertIn("/" + source["arxiv"] + "#", source["url"])
+
+    def test_prompts_follow_open_tasks_and_their_sources(self):
+        data = queue(catalog())
+        prompts = {
+            key: unescape(text)
+            for key, text in re.findall(
+                r'id="prompt-([^"]+)"[^>]*>(.*?)</textarea>', checklist(data), re.DOTALL
+            )
+        }
+        for key, task in data["tasks"].items():
+            with self.subTest(key=key):
+                if task["status"] != "open":
+                    self.assertNotIn(key, prompts)
+                    continue
+                prompt = prompts[key]
+                self.assertEqual(
+                    prompt, contribution_prompt(key, task, data["protocol"])
+                )
+                self.assertIn(task["compare"], prompt)
+                self.assertIn(settings(task["target"]), prompt)
+                if "baseline" in task:
+                    self.assertIn(settings(task["baseline"]), prompt)
+                for source in task["sources"].values():
+                    self.assertIn("/abs/" + source["arxiv"], prompt)
+                self.assertIn(
+                    data["protocol"]["needs"][task["needs"]]["evidence"], prompt
+                )
+                self.assertIn(f"benchmarks/contributions/{key}-", prompt)
+                self.assertIn("benchmark_pages.py --check", prompt)
+
+    def test_evidence_keeps_credit_and_review_separate(self):
+        self.run["proposed_by"] = [{"name": "A & B"}]
+        before = build_queue({"chain": self.page}, self.spec, self.protocol)
+        item = {
+            "task": "chain-gap",
+            "comparison": "The gap is < 0.1.",
+            "limits": "Only 20 sites.",
+            "contributors": [{"name": "C", "github": "reader"}],
+            "evidence": "benchmarks/data.csv#L2",
+            "file": "benchmarks/contributions/chain-gap-first.yml",
+        }
+        with (
+            patch("benchmark_queue.read", side_effect=[self.spec, self.protocol]),
+            patch(
+                "benchmark_queue.load_contributions", return_value={"chain-gap": [item]}
+            ),
+        ):
+            after = queue({"chain": self.page})
+        self.assertEqual(checklist(before, site=False), checklist(after, site=False))
+        task = after["tasks"]["chain-gap"]
+        self.assertEqual(task["status"], "open")
+        self.assertNotIn("result", task)
+        self.assertEqual(task["contributions"], [item])
+        html = checklist(after)
+        for text in (
+            "Proposed by",
+            "A &amp; B",
+            "/reader",
+            "/blob/main/" + item["evidence"],
+            "gap is &lt; 0.1.",
+            "Only 20 sites.",
+        ):
+            self.assertIn(text, html)
+
+        self.run["result"] = {**self.result, "outcome": "matched"}
+        closed = build_queue({"chain": self.page}, self.spec, self.protocol)
+        self.assertNotIn('id="prompt-chain-gap"', checklist(closed))
 
     def test_protocol_must_describe_all_outcomes_and_evidence_types(self):
         for group, key in (

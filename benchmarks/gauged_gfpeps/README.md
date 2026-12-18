@@ -15,7 +15,7 @@ The [documentation page](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/z
 
 ## Running the reproduction
 
-Render all figures from the cached data in `data/*.npz` (about 10 s; needs `pdftoppm` and `cwebp` for the docs images):
+Render all figures from the cached data in `data/*.npz` (about 10 s; needs `pdftoppm` for the docs images):
 
 ```sh
 python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --plot-only

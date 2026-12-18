@@ -20,7 +20,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -32,6 +31,7 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig2_kondo_quench.csv"
@@ -148,17 +148,7 @@ def run_calculations(L: int = 63) -> tuple[list[dict[str, object]], dict[str, np
     return rows, map_data
 
 
-def save_csv(rows: list[dict[str, object]]) -> None:
-    fieldnames = ["panel", "case", "L", "j_par", "j_perp", "t", "sigma_z", "energy"]
-    with CSV_PATH.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv() -> list[dict[str, str]]:
-    with CSV_PATH.open("r", newline="") as f:
-        return list(csv.DictReader(f))
+FIELDNAMES = ["panel", "case", "L", "j_par", "j_perp", "t", "sigma_z", "energy"]
 
 
 def plot_figure(rows: list[dict[str, object]], map_data: dict[str, np.ndarray]) -> None:
@@ -245,12 +235,12 @@ def main() -> None:
     PDF_PATH = OUT_DIR / "fig2_kondo_quench.pdf"
     MAP_NPZ = OUT_DIR / "fig2_crossover_map.npz"
     if args.plot_only:
-        rows = load_csv()
+        rows = read_rows(CSV_PATH)
         map_data = dict(np.load(MAP_NPZ))
     else:
         with jax.enable_x64():
             rows, map_data = run_calculations(L=args.L)
-        save_csv(rows)
+        write_rows(CSV_PATH, rows, FIELDNAMES)
         np.savez(MAP_NPZ, **map_data)
     plot_figure(rows, map_data)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")

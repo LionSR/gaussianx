@@ -28,8 +28,6 @@ import math
 import multiprocessing as mp
 import os
 from pathlib import Path
-import subprocess
-import tempfile
 import time
 
 import jax
@@ -292,15 +290,7 @@ def run_stage(stage: str, *, force: bool, **options) -> None:
 
 def _save(fig, stem: str) -> None:
     """Write the vector PDF next to the script and a WebP copy for the docs page."""
-    import matplotlib.pyplot as plt
-
-    pdf = BENCH_DIR / f"{stem}.pdf"
-    plotting.savepdf(fig, pdf)
-    plt.close(fig)
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["pdftoppm", "-png", "-r", "180", "-singlefile", str(pdf), f"{tmp}/fig"], check=True)
-        subprocess.run(["cwebp", "-quiet", "-q", "92", f"{tmp}/fig.png", "-o", str(ASSETS_DIR / f"{stem}.webp")], check=True)
+    plotting.savefig(fig, BENCH_DIR / f"{stem}.pdf", webp=ASSETS_DIR / f"{stem}.webp", close=True)
 
 
 def _load(stage: str) -> dict[str, np.ndarray] | None:

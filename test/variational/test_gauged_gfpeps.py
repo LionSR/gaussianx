@@ -239,7 +239,7 @@ def _loop_shifts(L1, l1, l2):
 
 @pytest.mark.parametrize(
     ("t", "L1", "L2"),
-    [(0.85, 2, 2), (0.85, 2, 4), (0.85, 4, 2), (0.0, 3, 2), (0.0, 4, 2)],
+    [(0.85, 2, 2), pytest.param(0.85, 2, 4, marks=pytest.mark.slow), (0.85, 4, 2), (0.0, 3, 2), (0.0, 4, 2)],
 )
 def test_row_mpo_observables_match_operator_level_contraction(t, L1, L2):
     """Gauss law, Wilson, 't Hooft, meson and horseshoe values agree with the reference to 1e-12."""
@@ -324,6 +324,7 @@ def test_loop_correlator_matches_dense_transfer_matrices():
             assert abs(complex(dense[-1])) < abs(complex(dense[0]))
 
 
+@pytest.mark.slow
 def test_transfer_operator_hermiticity_and_spectrum():
     """T_odd = T_even^dagger, and Lanczos eigenvalues of T_2 match dense diagonalization."""
     with jax.enable_x64():

@@ -5,6 +5,7 @@ import re
 from typing import Annotated, Literal, get_args
 
 import msgspec
+from benchmark_contributions import Credits, check_credits, load_contributions
 from benchmark_data import (
     DATA,
     anchor,
@@ -63,14 +64,14 @@ class Result(Record):
     limits: Text | None = None
 
 
-class Contribution(Record):
+class NeedDescription(Record):
     label: Text
     evidence: Text
 
 
 class Report(Record):
     version: Literal[1]
-    needs: dict[Need, Contribution]
+    needs: dict[Need, NeedDescription]
     fields: dict[Field, Text]
     outcomes: dict[Outcome, Text]
 
@@ -90,9 +91,13 @@ class Request(Record, kw_only=True):
     needs: Need
     target: Settings
     observables: Terms
+    proposed_by: Credits | None = None
     baseline: Settings | None = None
     issue: Annotated[int, msgspec.Meta(gt=0)] | None = None
     result: Result | None = None
+
+    def __post_init__(self):
+        check_credits(self.proposed_by)
 
 
 class Question(Request, kw_only=True):
@@ -317,7 +322,10 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
 
 
 def queue(pages: dict) -> dict:
-    return build_queue(pages, read(DATA / "queue.yml"), read(DATA / "protocol.yml"))
+    data = build_queue(pages, read(DATA / "queue.yml"), read(DATA / "protocol.yml"))
+    for key, entries in load_contributions(data["tasks"]).items():
+        data["tasks"][key]["contributions"] = entries
+    return data
 
 
 def queue_schema() -> dict:

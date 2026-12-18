@@ -107,7 +107,7 @@ comparison:
 
 Every position is optional. A record without one follows the others in order of its key, so two new papers never compete for a number. A `comparison` has either a `heading`, which starts a section of the [full table](../benchmarks/comparisons.yml), or the `section` it joins. Sections follow `comparison.order` and can carry `anchor`, `target_label` and a `footer`. A row with `coverage: <key>.<ref>` shows the labels of that ledger row. Each cell is Markdown on one line after YAML folding. Escape literal pipes as `\|`. Links are relative to `benchmarks/`.
 
-The remaining shared files cover rare or optional steps. A new topic directory needs a title under `groups` in [index.yml](../benchmarks/index.yml). A gallery figure and its article pairing are optional and live in [illustrations.py](illustrations.py) and [related_figures.py](related_figures.py). Runs and independent checks go in [queue.yml](../benchmarks/queue.yml) under their own names.
+The remaining shared files cover rare or optional steps. A new topic directory needs a title under `groups` in [index.yml](../benchmarks/index.yml). A topic can be listed there before its first paper; the site shows it once a record exists, so papers that share a new topic do not each add it. A gallery figure and its article pairing are optional and live in [illustrations.py](illustrations.py) and [related_figures.py](related_figures.py). Runs and independent checks go in [queue.yml](../benchmarks/queue.yml) under their own names.
 
 ### Record a comparison once
 
@@ -173,7 +173,7 @@ The comparison table can reuse these targets across papers. Prefix the reference
 
 ### Update the queue and criteria
 
-To contribute a result, [choose a task](../../benchmarks/TODO.md) and follow [the protocol](../benchmarks/protocol.md). You can report evidence without editing YAML.
+To contribute a result, [choose a task](../../benchmarks/TODO.md). Copy the task prompt or prepare a [single evidence file](../../benchmarks/contributions/README.md). The guide and JSON include these submissions without changing the review outcome or the generated checklist.
 
 For a new run or independent check, add one named record to [queue.yml](../benchmarks/queue.yml). For a question about a discrepancy, edit the original note as above. Each ID identifies one claim across the site, GitHub and [JSON](https://sirui-lu.com/gaussianx/benchmarks/queue.json).
 
@@ -184,6 +184,7 @@ runs:
     page: chiral
     anchor: wahl-2014-fig-5
     refs: [1405-fig5]
+    # proposed_by: [{ name: Your public name }]
     needs: compute
     target:
       largest_lattice: 100 × 100
@@ -195,7 +196,9 @@ runs:
     compare: Fit the size dependence and compare the extrapolated gap.
 ```
 
-`page` selects a subject by its illustration key. `anchor` links the existing comparison. `refs` selects verified keys under `papers[].references` and accepts panel suffixes like `'fig5(a,c)'`. Use `source`, `data` or `compute` for the first useful contribution. Omit `group` for a check. Set `issue` to an existing GitHub issue number to direct replies there.
+`page` selects a subject by its illustration key. `anchor` links the existing comparison. `refs` selects verified keys under `papers[].references` and accepts panel suffixes like `'fig5(a,c)'`. Use `source`, `data` or `compute` for the first useful contribution. Omit `group` for a check. Set `issue` to link an existing discussion.
+
+Use `proposed_by` to credit the people who suggested the task. It takes the same [optional public details](../../benchmarks/contributions/README.md#credit-people) as `contributors` on a result.
 
 The ledger looks up tasks by their references. Put each action in one place. A task may cover several items. Use a measurement reference for the saved or published setting when it is identical. If the run aims for an intermediate size, keep that target explicit.
 
@@ -209,11 +212,12 @@ MkDocs reads the records directly. Regenerate the GitHub copies, form and editor
 
 ```sh
 .venv/bin/python docs/scripts/benchmark_pages.py
-.venv/bin/python docs/scripts/test_benchmark_pages.py
+.venv/bin/python -m unittest discover -s docs/scripts -p 'test_benchmark*.py'
 .venv/bin/python docs/scripts/benchmark_pages.py --check
 .venv/bin/python docs/scripts/benchmark_pages.py --queue-json > /tmp/gaussianx-queue.json
 .venv/bin/python docs/scripts/benchmark_pages.py --data-json > /tmp/gaussianx-data.json
 .venv/bin/mkdocs build --strict
+uv run --no-project --python 3.14 --with playwright==1.55.0 --with pyyaml python docs/scripts/check_queue_form.py site
 ```
 
 Change layout in the [templates](benchmarks/). Shared type, spacing and disclosure styles live in [guide.css](../stylesheets/guide.css). [figures.css](../stylesheets/figures.css) handles galleries and zoom, [benchmarks.css](../stylesheets/benchmarks.css) handles paired plots and [reproduction.css](../stylesheets/reproduction.css) handles notes and scores.

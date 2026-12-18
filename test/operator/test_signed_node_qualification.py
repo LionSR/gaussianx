@@ -283,6 +283,7 @@ def test_criterion1_det_smooth_and_slater_overlap_through_nodes(complex_, corank
             assert abs(o2) > 1e-3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("complex_", [False, True])
 @pytest.mark.parametrize("n_zero_pairs", [1, 2])
 def test_criterion1_pfaffian_and_thouless_overlaps_through_nodes(complex_, n_zero_pairs):
@@ -416,6 +417,7 @@ def test_criterion1_pfaffian_and_thouless_overlaps_through_nodes(complex_, n_zer
             assert abs(o0) < 1e-14 and abs(o1) < 1e-14 and abs(o2) > 1e-3
 
 
+@pytest.mark.slow
 def test_criterion1_upstream_fermix_failure_and_slog_documentation():
     """Confirm raw upstream fermix fails at exact zeros while gaussianx succeeds, and verify thouless_slog_overlap."""
     # 1. Sparse exact zero from benchmarks/pfaffian/README.md: Pf(x) = x with exact dPf/dx(0) = 1.
@@ -477,6 +479,7 @@ def test_criterion1_upstream_fermix_failure_and_slog_documentation():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion2_all_estimators_and_second_moments_pure_and_canonical():
     """Compare connected-ket, covariance, collapsed-kernel, and importance forces & second moments against exact Fock."""
     rng = np.random.default_rng(1831)
@@ -689,6 +692,7 @@ def test_criterion2_all_estimators_and_second_moments_pure_and_canonical():
     assert bool(jnp.all(jnp.abs(col_mc.force_flat - g_can) < 4.5 * jnp.maximum(mc_se, 1e-3)))
 
 
+@pytest.mark.slow
 def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
     """At a moving Fock node psi(x0)=0 with dpsi(x0)!=0, covariance force fails/blows up while connected-ket & importance are exact."""
     # Exact 2-site Hubbard dimer:
@@ -792,6 +796,7 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
         )
 
 
+@pytest.mark.slow
 def test_criterion2_off_support_tangent_direction_caught_by_qualification():
     """A tangent outside the sampled support has finite zero log-score yet misses true force & triggers strict stop."""
     rng = np.random.default_rng(1840)
@@ -880,6 +885,7 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion3_independent_lift_gram_pure_mixed_and_gauge_invariance():
     """Verify fock_lift_gram against dense Fubini-Study & Hilbert-Schmidt oracles, PSD, phase gauge invariance, and MC."""
     rng = np.random.default_rng(1850)
@@ -1022,6 +1028,7 @@ def test_criterion3_independent_lift_gram_pure_mixed_and_gauge_invariance():
     assert_allclose(res_hs_mc.gram, G_hs_dense, atol=0.06)
 
 
+@pytest.mark.slow
 def test_criterion3_qualification_passes_regular_and_stops_on_unqualified():
     """qualify_node_support passes regular supports, documents unsupported regimes, and strictly blocks unqualified cases."""
     rng = np.random.default_rng(1860)

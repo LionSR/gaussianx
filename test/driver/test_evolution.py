@@ -1,3 +1,4 @@
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -132,3 +133,64 @@ def test_trajectory_records_only_observables():
     assert_allclose(obs["x"], 0.5 * np.cos(t) + 0.1 * np.sin(t), atol=1e-10)
     with pytest.raises(ValueError, match="stride"):
         flow.trajectory(10, lambda y, _, __: y.Delta_R, stride=3)
+
+
+@pytest.mark.parametrize("integrator", ["rk4", "midpoint", "gl4"])
+def test_non_autonomous_realtime_driven_oscillator(integrator):
+    """driver.RealTime(H_of_t, state0, dt=...) matches exact analytical driven harmonic oscillator."""
+    with jax.enable_x64():
+        omega = 1.5
+        drive_amp = 0.7
+        drive_freq = 0.9
+        h_b = jnp.diag(jnp.array([omega, omega]))
+
+        def H_of_t(t):
+            # H(t) = (omega/4)(x^2 + p^2) + f(t) x  =>  dx/dt = omega p, dp/dt = -omega x - 2 f(t).
+            return operator.Harmonic(h_b, jnp.array([drive_amp * jnp.cos(drive_freq * t), 0.0]))
+
+        c0 = vqs.Coherent(jnp.array([0.5, -0.3]))
+        dt = 0.01
+        n_steps = 100
+        T_end = dt * n_steps
+
+        # Exact closed-form analytical solution for dx/dt = w p, dp/dt = -w x - 2 A cos(nu t):
+        # z(t) = x(t) + i p(t) obeys dz/dt = -i w z - 2 i A cos(nu t).
+        # Particular solution: x_p = C cos(nu t), p_p = D sin(nu t) with
+        #   -nu C = w D, nu D = -w C - 2 A => (w^2 - nu^2) C = -2 A w => C = -2 A w / (w^2 - nu^2),
+        #   D = (2 A nu) / (w^2 - nu^2).
+        denom = omega**2 - drive_freq**2
+        C_p = -2.0 * drive_amp * omega / denom
+        D_p = 2.0 * drive_amp * drive_freq / denom
+        x_hom0 = float(c0.Delta_R[0]) - C_p
+        p_hom0 = float(c0.Delta_R[1])
+
+        def exact_xp(t):
+            xh = x_hom0 * np.cos(omega * t) + p_hom0 * np.sin(omega * t)
+            ph = -x_hom0 * np.sin(omega * t) + p_hom0 * np.cos(omega * t)
+            return np.array([xh + C_p * np.cos(drive_freq * t), ph + D_p * np.sin(drive_freq * t)])
+
+        drv = driver.RealTime(H_of_t, c0, dt=dt, integrator=integrator)
+        end = drv.run(n_steps)
+        tol = 5e-5 if integrator == "midpoint" else 1e-9
+        assert_allclose(end.Delta_R, exact_xp(T_end), atol=tol)
+
+        # Trajectory with 3-arg observe(state, H_t, initial) AND 4-arg observe(state, t, H_t, initial).
+        end3, energies3 = drv.trajectory(n_steps, lambda s, Ht, _: s.expect(Ht), stride=20)
+        end4, (ts4, xs4) = drv.trajectory(n_steps, lambda s, t, Ht, _: (t, s.Delta_R), stride=20)
+        assert_allclose(end3.Delta_R, end.Delta_R, atol=1e-14)
+        assert_allclose(end4.Delta_R, end.Delta_R, atol=1e-14)
+        assert energies3.shape == (6,)
+        assert_allclose(ts4, np.linspace(0.0, T_end, 6), atol=1e-14)
+        for k, tk in enumerate(np.asarray(ts4)):
+            assert_allclose(xs4[k], exact_xp(float(tk)), atol=tol)
+
+        # Public autonomous driver.sample_path matches driver.RealTime.trajectory.
+        H0 = operator.Harmonic(h_b)
+        end_sp, traj_sp = driver.sample_path(
+            vqs.Coherent.real_time_rhs, c0, H0, dt, 20, lambda s, H, _: s.Delta_R, stride=5, integrator="gl4"
+        )
+        end_tr, traj_tr = driver.RealTime(H0, c0, dt=dt, integrator="gl4").trajectory(
+            20, lambda s, H, _: s.Delta_R, stride=5
+        )
+        assert_allclose(end_sp.Delta_R, end_tr.Delta_R, atol=1e-15)
+        assert_allclose(traj_sp, traj_tr, atol=1e-15)

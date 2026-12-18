@@ -19,7 +19,7 @@ Figures reproduced 1-to-1:
   - Fig. 11 (fig_1904_11_ntr_phonon.pdf):  Anderson-Holstein (g=0.2) N_tran(t) & avg N_tran vs V_{e,0}, 2x2.
   - Fig. 12 (fig_1904_12_rlm_tb.pdf):      Appendix E non-interacting tight-binding RLM pulse dynamics, 2x2.
 
-Key numerical techniques used here (and flagged for upstreaming into gaussianx):
+Key numerical techniques (implemented in `gaussianx.models.anderson_holstein`):
   1. Exact equilibrium even-channel -> two-lead orthogonal unfolding for even L_lead:
      produces exact m_z = 0 Kondo singlets (|im_rhs| ~ 1e-6) in 1/8 the time.
   2. Exact Appendix D operator-variance particle-number penalty
@@ -52,15 +52,11 @@ import matplotlib.gridspec as gridspec
 import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.integrate import cumulative_trapezoid
 
 from gaussianx import driver, minimizers, plotting
-from gaussianx.gaussian import bosons, fermion_twist, fermions
-from gaussianx.gaussian.fermion_twist import _fast_pf_and_adjugate
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
-from gaussianx.observable import spectra
-from gaussianx.vqs import FermionGaussian
-from gaussianx.vqs._base import fermion_field
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = DEFAULT_OUT_DIR / "data_1904"
@@ -77,208 +73,8 @@ PULSE_STYLES = [
 
 
 # ============================================================================
-# Shared Physics Helpers (Unfolding, Exact App. D Penalty, Phonon Spectra)
+# Shared drivers (penalized equilibrium, two-lead unfolding, pulse batches)
 # ============================================================================
-
-
-def even_channel_kondo_seed(L_lead: int, gamma: float = 1.0, mix_eps: float = 0.04) -> jnp.ndarray:
-    """Build exact m_z = 0 spin-singlet seed on a single 1D OBC chain of length L_lead.
-
-    Works for both odd L_lead (occupies the exact zero mode in a spin singlet)
-    and even L_lead (occupies the L_lead/2 negative levels in pairs plus 1 spin-singlet
-    electron in the lowest positive level, matching 1904.00932's L=100 Kondo ground state).
-    """
-    h = np.diag(-np.ones(L_lead - 1), 1) + np.diag(-np.ones(L_lead - 1), -1)
-    _, U = np.linalg.eigh(h)
-    n_m = 1 + 2 * L_lead
-    C_full = np.zeros((n_m, n_m), dtype=np.float64)
-    n_pair = L_lead // 2
-    C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    v_s = U[:, n_pair]
-    P_s = np.outer(v_s, v_s)
-    C_full[1 : 1 + L_lead, 1 : 1 + L_lead] = C_pair + 0.5 * P_s
-    C_full[1 + L_lead :, 1 + L_lead :] = C_pair + 0.5 * P_s
-    C_full[1 : 1 + L_lead, 1 + L_lead :] = -0.5 * P_s
-    C_full[1 + L_lead :, 1 : 1 + L_lead] = -0.5 * P_s
-
-    G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
-    K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
-    i_dn, i_up = 1, 1 + L_lead
-    for off in (0, n_m):
-        K[off, off + i_up] = mix_eps
-        K[off + i_up, off] = -mix_eps
-        K[off, off + i_dn] = -gamma * mix_eps
-        K[off + i_dn, off] = gamma * mix_eps
-    K[0, n_m + i_dn] = gamma * mix_eps
-    K[n_m + i_dn, 0] = -gamma * mix_eps
-    K[n_m, i_dn] = gamma * mix_eps
-    K[i_dn, n_m] = -gamma * mix_eps
-    K[0, n_m + i_up] = mix_eps
-    K[n_m + i_up, 0] = -mix_eps
-    K[n_m, i_up] = mix_eps
-    K[i_up, n_m] = -mix_eps
-    U_rot = np.asarray(minimizers._cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0))
-    return jnp.asarray(U_rot @ G_f @ U_rot.T, dtype=jnp.float64)
-
-
-def unfold_even_to_two_leads(
-    state_even: ah.AndersonHolsteinState, L_lead: int, gamma_even: float = 1.0
-) -> tuple[ah.AndersonHolsteinState, float]:
-    """Exactly unfold a single-chain even-channel equilibrium state to two symmetric leads.
-
-    Requires even L_lead so the decoupled odd channel has a unique gapped half-filled
-    Fermi sea with definite spin-up parity P_{z,odd} = (-1)^{L_lead / 2}.
-    """
-    if L_lead % 2 != 0:
-        raise ValueError(f"Exact even-to-two-lead unfolding requires even L_lead, got {L_lead}.")
-    h1 = np.diag(-np.ones(L_lead - 1), 1) + np.diag(-np.ones(L_lead - 1), -1)
-    _, U = np.linalg.eigh(h1)
-    n_occ_odd = L_lead // 2
-    C_odd = U[:, :n_occ_odd] @ U[:, :n_occ_odd].T
-    G_odd_1 = np.asarray(fermions.normal_covariance(jnp.asarray(C_odd)))
-    p_odd = 1.0 if (n_occ_odd % 2 == 0) else -1.0
-    gamma_2L = gamma_even * p_odd
-
-    Gf_e = np.asarray(state_even.Gamma_f)
-    n_e = 1 + 2 * L_lead
-    L2 = 2 * L_lead
-    n_2 = 1 + 2 * L2
-    G_eo = np.zeros((2 * n_2, 2 * n_2), dtype=Gf_e.dtype)
-    idx_e = list(range(0, n_e)) + list(range(n_2, n_2 + n_e))
-    G_eo[np.ix_(idx_e, idx_e)] = Gf_e
-    for spin_off in (0, L_lead):
-        s0 = n_e + spin_off
-        idx_o = list(range(s0, s0 + L_lead)) + list(range(n_2 + s0, n_2 + s0 + L_lead))
-        G_eo[np.ix_(idx_o, idx_o)] = G_odd_1
-
-    M = np.zeros((n_2, n_2), dtype=np.float64)
-    M[0, 0] = 1.0
-    inv_s2 = 1.0 / math.sqrt(2.0)
-    for r in range(L_lead):
-        jL = L_lead - 1 - r
-        jR = L_lead + r
-        M[1 + jL, 1 + r] = inv_s2
-        M[1 + jL, n_e + r] = inv_s2
-        M[1 + jR, 1 + r] = inv_s2
-        M[1 + jR, n_e + r] = -inv_s2
-        M[1 + L2 + jL, 1 + L_lead + r] = inv_s2
-        M[1 + L2 + jL, n_e + L_lead + r] = inv_s2
-        M[1 + L2 + jR, 1 + L_lead + r] = inv_s2
-        M[1 + L2 + jR, n_e + L_lead + r] = -inv_s2
-
-    M_nambu = np.block([[M, np.zeros_like(M)], [np.zeros_like(M), M]])
-    Gf_2L = M_nambu @ G_eo @ M_nambu.T
-    st_2L = ah.AndersonHolsteinState(
-        Delta_R=state_even.Delta_R,
-        Gamma_b=state_even.Gamma_b,
-        Gamma_f=jnp.asarray(Gf_2L),
-        lam=state_even.lam,
-    )
-    return st_2L, gamma_2L
-
-
-def _even_op_penalty_energy(
-    H: ah.AndersonHolsteinHamiltonian,
-    state: ah.AndersonHolsteinState,
-    lam_pen: jnp.ndarray,
-    target_up: jnp.ndarray,
-    target_dn: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """Exact H + H_Lambda for the single-lead folded even chain (identical to 2-lead H_Lambda)."""
-    DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
-    n_m = H.n_modes
-    L = H.n_bath
-    g_sec = H.gamma
-    rho = Gf[n_m:, n_m:]
-    rho_dn = rho[1 : 1 + L, 1 : 1 + L]
-    rho_up = rho[1 + L :, 1 + L :]
-    E_bath = jnp.sum(H.h_bath * (rho_dn + rho_up))
-    n_f = jnp.real(rho[0, 0])
-
-    cdtype = jnp.result_type(Gf, 1j)
-    Gamma_m = fermions.majorana_covariance(Gf)
-    j_L = H.left_contact
-    i_dn_L, i_up_L = 1 + j_L, 1 + L + j_L
-    idx_dn = jnp.arange(1, 1 + L, dtype=jnp.int32)
-    idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-    idx_2 = jnp.concatenate([idx_up, idx_up + n_m])
-    A_S = Gamma_m[idx_2][:, idx_2]
-    pf_S, G_S = _fast_pf_and_adjugate(A_S)
-    sign_S = -1.0 if ((L * (L + 1)) // 2) % 2 else 1.0
-    p_z = sign_S * pf_S
-
-    rows_l = fermion_twist.mode_majorana_rows(n_m, (0, i_dn_L, i_up_L), dagger=True, dtype=cdtype)
-    rows_r = jnp.concatenate(
-        [
-            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
-            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
-        ],
-        axis=0,
-    )
-    I_m_iG = jnp.eye(2 * n_m, dtype=cdtype) - 1j * jnp.asarray(Gamma_m, dtype=cdtype)
-    P1 = (I_m_iG @ rows_l.T)[idx_2, :]
-    P2 = (I_m_iG @ rows_r.T)[idx_2, :]
-    M_p = sign_S * ((rows_l @ I_m_iG @ rows_r.T) * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
-    p_z_nf = M_p[0, 0]
-    Z_L = (
-        (Gf[n_m + i_up_L, 0] + Gf[n_m + i_up_L, n_m])
-        + g_sec * (Gf[n_m + i_dn_L, 0] - Gf[n_m + i_dn_L, n_m])
-        - (g_sec * (M_p[2, 1] + M_p[2, 0]) + (M_p[1, 1] + M_p[1, 0]))
-    )
-
-    kappa = H.omega_b * jnp.dot(lm, lm) - 2.0 * H.g * lm[1]
-    G_lam = jnp.stack([H.g - H.omega_b * lm[1], H.omega_b * lm[0]])
-    eps_tilde = H.eps_d - (2.0 * H.n_0 - 1.0) * kappa
-    U_tilde = H.U + 2.0 * kappa
-    p_f_re = jnp.real(p_z_nf)
-    p_z_re = jnp.real(p_z)
-    q0 = (H.n_0 - 1.0) - g_sec * p_f_re
-    E_A = (
-        H.n_0 * H.n_0 * kappa
-        + eps_tilde
-        + 0.5 * U_tilde * n_f
-        + (eps_tilde + 0.5 * U_tilde) * g_sec * p_f_re
-        - H.hz * g_sec * (p_z_re - p_f_re)
-    )
-    E_phon = (
-        0.25 * H.omega_b * (jnp.dot(DR, DR) + jnp.trace(Gb))
-        - 0.5 * H.omega_b
-        + q0 * jnp.dot(DR, G_lam)
-    )
-    alpha_fc = 0.5 * jnp.dot(lm, Gb @ lm)
-    phase_fc = jnp.dot(DR, lm)
-    E_V = jnp.real(jnp.exp(-1j * phase_fc - alpha_fc) * (H.V_L * Z_L))
-    E_tot = jnp.real(E_bath) + E_A + E_phon + E_V
-
-    Nb_dn = jnp.real(jnp.trace(rho_dn))
-    Nb_up = jnp.real(jnp.trace(rho_up))
-    kap_dn = Gf[1 : 1 + L, n_m + 1 : n_m + 1 + L]
-    kap_up = Gf[1 + L : n_m, n_m + 1 + L : 2 * n_m]
-    eye_L = jnp.eye(L, dtype=Gf.dtype)
-    Nb_dn_sq = Nb_dn * Nb_dn + jnp.real(jnp.sum(rho_dn * (eye_L - rho_dn).T) + jnp.sum(jnp.abs(kap_dn) ** 2))
-    Nb_up_sq = Nb_up * Nb_up + jnp.real(jnp.sum(rho_up * (eye_L - rho_up).T) + jnp.sum(jnp.abs(kap_up) ** 2))
-    pz_Nb_up = 0.5 * L * p_z_re - 0.5 * sign_S * jnp.trace(G_S[:L, L:])
-
-    idx_up_f = jnp.concatenate([jnp.array([0], dtype=jnp.int32), idx_up])
-    idx_2f = jnp.concatenate([idx_up_f, idx_up_f + n_m])
-    A_Sf = Gamma_m[idx_2f][:, idx_2f]
-    pf_Sf, G_Sf = _fast_pf_and_adjugate(A_Sf)
-    sf = L + 1
-    sign_Sf = -1.0 if ((sf * (sf + 1)) // 2) % 2 else 1.0
-    pzf_re = sign_Sf * pf_Sf
-    B1 = Gamma_m[idx_dn][:, idx_2f]
-    B2 = Gamma_m[idx_dn + n_m][:, idx_2f]
-    pzf_Nb_dn = pzf_re * Nb_dn + 0.5 * sign_Sf * jnp.sum((B1 @ G_Sf) * B2)
-
-    N_up = 0.5 * (1.0 + g_sec * p_z_re) + Nb_up
-    N_dn = 0.5 * (1.0 - g_sec * p_z_re) + g_sec * p_f_re + Nb_dn
-    N_up_sq = 0.5 * (1.0 + g_sec * p_z_re) + Nb_up + g_sec * pz_Nb_up + Nb_up_sq
-    N_dn_sq = 0.5 * (1.0 - g_sec * p_z_re) + g_sec * p_f_re + Nb_dn - g_sec * pzf_Nb_dn + Nb_dn_sq
-    E_pen = lam_pen * (
-        (N_up_sq - 2.0 * target_up * N_up + target_up * target_up)
-        + (N_dn_sq - 2.0 * target_dn * N_dn + target_dn * target_dn)
-    )
-    return E_tot + E_pen, p_f_re
 
 
 def _relax_even_with_op_pen(
@@ -291,68 +87,20 @@ def _relax_even_with_op_pen(
     """Relax the folded even-channel state under H_e + H_Lambda so t=0 is strictly stationary."""
     H_run = H_e.with_real_equilibrium(True)
     tu0, td0 = H_run.spin_numbers(init_st)
-    n_up_int = float(round(float(tu0)))
-    n_dn_int = float(round(float(td0)))
-    lp_j = jnp.asarray(op_pen, dtype=jnp.float64)
-    tu_j = jnp.asarray(n_up_int, dtype=jnp.float64)
-    td_j = jnp.asarray(n_dn_int, dtype=jnp.float64)
-
-    def _E_fn(st):
-        return _even_op_penalty_energy(H_run, st, lp_j, tu_j, td_j)[0]
-
-    def _im_rhs(st):
-        DR, Gb, Gf, lm = st.Delta_R, st.Gamma_b, st.Gamma_f, st.lam
-        n_m = st.n_modes
-        if H_run.static_frame:
-            grad = jax.grad(_E_fn)(st)
-            p_f = g_pf = None
-        else:
-            (_, p_f), vjp_fn = jax.vjp(lambda s: _even_op_penalty_energy(H_run, s, lp_j, tu_j, td_j), st)
-            one = jnp.asarray(1.0, dtype=DR.dtype)
-            zero = jnp.asarray(0.0, dtype=DR.dtype)
-            (grad,) = vjp_fn((one, zero))
-            (grad_pf,) = vjp_fn((zero, one))
-            g_pf = grad_pf.Gamma_f
-        g_DR, g_Gb, g_Gf, g_lm = grad.Delta_R, grad.Gamma_b, grad.Gamma_f, grad.lam
-        h_b = 2.0 * (g_Gb + g_Gb.T)
-        h_f = fermion_field(FermionGaussian(g_Gf))
-        dDR = -2.0 * (Gb @ g_DR)
-        dGb = bosons.imaginary_time_rhs(Gb, h_b)
-        dGf = jnp.real(fermions.imaginary_time_rhs(Gf, h_f))
-        if H_run.static_frame:
-            return ah.AndersonHolsteinState(
-                dDR.at[1].set(0.0), dGb.at[0, 1].set(0.0).at[1, 0].set(0.0), dGf, jnp.zeros_like(lm)
-            )
-        O_P = fermion_field(FermionGaussian(g_pf))
-        n_f = jnp.real(Gf[n_m, n_m])
-        pc2 = jnp.maximum(n_f - p_f * p_f, jnp.asarray(0.0, dtype=DR.dtype))
-        c0 = H_run.n_0 - 1.0
-        q0 = c0 - H_run.gamma * p_f
-        r_c = DR - 2.0 * c0 * bosons._apply_sigma(lm, axis=0)
-        f_perp = g_lm - 2.0 * q0 * bosons._apply_sigma(g_DR, axis=0)
-        eye_f = jnp.eye(2 * n_m, dtype=Gf.dtype)
-        quad_var = 0.5 * jnp.real(jnp.sum((O_P @ Gf) * ((eye_f - Gf) @ O_P).T))
-        ph2 = jnp.maximum(pc2 - quad_var, jnp.asarray(0.0, dtype=DR.dtype))
-        Re_G = pc2 * Gb + ph2 * jnp.outer(r_c, r_c) + H_run.reg * jnp.eye(2, dtype=DR.dtype)
-        dlm = -jnp.linalg.solve(Re_G, 0.5 * f_perp)
-        dDR_l = 2.0 * q0 * bosons._apply_sigma(dlm, axis=0)
-        return ah.AndersonHolsteinState(
-            (dDR + dDR_l).at[1].set(0.0),
-            dGb.at[0, 1].set(0.0).at[1, 0].set(0.0),
-            dGf,
-            dlm.at[0].set(0.0),
-        )
+    H_run = H_run.with_number_penalty(
+        init_st, op_pen, target_n_up=float(round(float(tu0))), target_n_dn=float(round(float(td0)))
+    )
 
     @jax.jit
     def _opt(st0):
         def _ts(s):
-            v = _im_rhs(s)
+            v = s.imaginary_time_rhs(H_run)
             return v, -sum(jnp.real(jnp.sum(x.conj() * x)) for x in jax.tree.leaves(v))
 
         sol = minimizers.riemannian_bb(
-            _E_fn,
+            H_run._effective_energy,
             _ts,
-            ah._state_retract_step,
+            ah.AndersonHolsteinState.retract_step,
             st0,
             tol=tol,
             max_steps=max_steps,
@@ -363,8 +111,7 @@ def _relax_even_with_op_pen(
         )
         return sol._replace(x=sol.x.retract())
 
-    sol = _opt(init_st)
-    return sol.x
+    return _opt(init_st).x
 
 
 def solve_two_lead_equilibrium(
@@ -411,7 +158,7 @@ def solve_two_lead_equilibrium(
                 two_leads_folded=True,
                 static_frame=static_frame,
             )
-            Gf0 = even_channel_kondo_seed(L_lead, gamma=gam_e, mix_eps=0.04)
+            Gf0 = ah.even_channel_kondo_seed(L_lead, gamma=gam_e, mix_eps=0.04)
             lp0 = 0.0 if static_frame else 0.5 * g / omega_b
             sd = ah.AndersonHolsteinState(
                 Delta_R=jnp.zeros(2, dtype=jnp.float64),
@@ -436,7 +183,7 @@ def solve_two_lead_equilibrium(
                 cur = ah.solve_anderson_holstein_ground(H_m, cur, tol=tol, max_steps=max_steps).state
             res_e = ah.solve_anderson_holstein_ground(H_e, cur, tol=tol, max_steps=max_steps)
         else:
-            Gf0 = even_channel_kondo_seed(L_lead, gamma=gam_e, mix_eps=0.04)
+            Gf0 = ah.even_channel_kondo_seed(L_lead, gamma=gam_e, mix_eps=0.04)
             lp0 = 0.0 if static_frame else 0.5 * g / omega_b
             sd = ah.AndersonHolsteinState(
                 Delta_R=jnp.zeros(2, dtype=jnp.float64),
@@ -452,7 +199,7 @@ def solve_two_lead_equilibrium(
     if op_pen > 0.0:
         st_e = _relax_even_with_op_pen(H_e, st_e, op_pen, tol=tol, max_steps=max_steps)
 
-    st_2L, gam_2L = unfold_even_to_two_leads(st_e, L_lead, gamma_even=gam_e)
+    st_2L, gam_2L = ah.unfold_even_to_two_leads(st_e, L_lead, gamma_even=gam_e)
     H_2L = ah.anderson_holstein_two_leads(
         L_lead,
         eps_d=eps_d,
@@ -465,310 +212,6 @@ def solve_two_lead_equilibrium(
         static_frame=static_frame,
     )
     return H_2L, st_2L
-
-
-def core_and_op_penalty_energy(
-    H: ah.AndersonHolsteinHamiltonian,
-    state: ah.AndersonHolsteinState,
-    lam_pen: jnp.ndarray,
-    target_up: jnp.ndarray,
-    target_dn: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """Exact lab-frame energy plus Appendix D operator-variance penalty H_Lambda.
-
-    Implements Eq. (51) & Appendix D of arXiv:1904.00932:
-      H_Lambda = Lambda * (<(N_up - N_up0)^2> + <(N_dn - N_dn0)^2>)
-    using the exact operator identity P_z - 2 P_z f^dag f = P_{zf} and reusing the
-    A_S adjugate G_S from the contact parity contraction for <P_z N_{b,up}> (only 2
-    real skew Pfaffians total per evaluation).
-    """
-    DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
-    n_m = H.n_modes
-    L = H.n_bath
-    g_sec = H.gamma
-
-    rho = Gf[n_m:, n_m:]
-    rho_dn = rho[1 : 1 + L, 1 : 1 + L]
-    rho_up = rho[1 + L :, 1 + L :]
-    E_bath = jnp.sum(H.h_bath * (rho_dn + rho_up))
-    n_f = jnp.real(rho[0, 0])
-
-    cdtype = jnp.result_type(Gf, 1j)
-    Gamma_m = fermions.majorana_covariance(Gf)
-    j_L = H.left_contact
-    j_R = H.right_contact
-    i_dn_L, i_dn_R = 1 + j_L, 1 + j_R
-    i_up_L, i_up_R = 1 + L + j_L, 1 + L + j_R
-
-    idx_dn = jnp.arange(1, 1 + L, dtype=jnp.int32)
-    idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-    idx_2 = jnp.concatenate([idx_up, idx_up + n_m])
-    A_S = Gamma_m[idx_2][:, idx_2]
-    pf_S, G_S = _fast_pf_and_adjugate(A_S)
-    sign_S = -1.0 if ((L * (L + 1)) // 2) % 2 else 1.0
-    p_z = sign_S * pf_S
-
-    rows_l = fermion_twist.mode_majorana_rows(
-        n_m, (0, i_dn_L, i_dn_R, i_up_L, i_up_R), dagger=True, dtype=cdtype
-    )
-    rows_r = jnp.concatenate(
-        [
-            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
-            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
-        ],
-        axis=0,
-    )
-    I_m_iG = jnp.eye(2 * n_m, dtype=cdtype) - 1j * jnp.asarray(Gamma_m, dtype=cdtype)
-    P1 = (I_m_iG @ rows_l.T)[idx_2, :]
-    P2 = (I_m_iG @ rows_r.T)[idx_2, :]
-    M_p = sign_S * ((rows_l @ I_m_iG @ rows_r.T) * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
-    p_z_nf = M_p[0, 0]
-
-    Z_L = (
-        (Gf[n_m + i_up_L, 0] + Gf[n_m + i_up_L, n_m])
-        + g_sec * (Gf[n_m + i_dn_L, 0] - Gf[n_m + i_dn_L, n_m])
-        - (g_sec * (M_p[3, 1] + M_p[3, 0]) + (M_p[1, 1] + M_p[1, 0]))
-    )
-    Z_R = (
-        (Gf[n_m + i_up_R, 0] + Gf[n_m + i_up_R, n_m])
-        + g_sec * (Gf[n_m + i_dn_R, 0] - Gf[n_m + i_dn_R, n_m])
-        - (g_sec * (M_p[4, 1] + M_p[4, 0]) + (M_p[2, 1] + M_p[2, 0]))
-    )
-
-    kappa = H.omega_b * jnp.dot(lm, lm) - 2.0 * H.g * lm[1]
-    G_lam = jnp.stack([H.g - H.omega_b * lm[1], H.omega_b * lm[0]])
-    eps_tilde = H.eps_d - (2.0 * H.n_0 - 1.0) * kappa
-    U_tilde = H.U + 2.0 * kappa
-
-    p_f_re = jnp.real(p_z_nf)
-    p_z_re = jnp.real(p_z)
-    q0 = (H.n_0 - 1.0) - g_sec * p_f_re
-    E_A = (
-        H.n_0 * H.n_0 * kappa
-        + eps_tilde
-        + 0.5 * U_tilde * n_f
-        + (eps_tilde + 0.5 * U_tilde) * g_sec * p_f_re
-        - H.hz * g_sec * (p_z_re - p_f_re)
-    )
-    E_phon = (
-        0.25 * H.omega_b * (jnp.dot(DR, DR) + jnp.trace(Gb))
-        - 0.5 * H.omega_b
-        + q0 * jnp.dot(DR, G_lam)
-    )
-    alpha_fc = 0.5 * jnp.dot(lm, Gb @ lm)
-    phase_fc = jnp.dot(DR, lm)
-    E_V = jnp.real(jnp.exp(-1j * phase_fc - alpha_fc) * (H.V_L * Z_L + H.V_R * Z_R))
-    E_tot = jnp.real(E_bath) + E_A + E_phon + E_V
-
-    # Appendix D operator-variance penalty
-    Nb_dn = jnp.real(jnp.trace(rho_dn))
-    Nb_up = jnp.real(jnp.trace(rho_up))
-    kap_dn = Gf[1 : 1 + L, n_m + 1 : n_m + 1 + L]
-    kap_up = Gf[1 + L : n_m, n_m + 1 + L : 2 * n_m]
-    eye_L = jnp.eye(L, dtype=Gf.dtype)
-    Nb_dn_sq = Nb_dn * Nb_dn + jnp.real(jnp.sum(rho_dn * (eye_L - rho_dn).T) + jnp.sum(jnp.abs(kap_dn) ** 2))
-    Nb_up_sq = Nb_up * Nb_up + jnp.real(jnp.sum(rho_up * (eye_L - rho_up).T) + jnp.sum(jnp.abs(kap_up) ** 2))
-
-    # Zero-extra-Pfaffian exact trace <P_z N_{b,up}> = (L/2)<P_z> - (1/2) sign_S Tr(G_S[:L, L:])
-    pz_Nb_up = 0.5 * L * p_z_re - 0.5 * sign_S * jnp.trace(G_S[:L, L:])
-
-    # Pure-real contraction <P_{zf} N_{b,dn}>
-    idx_up_f = jnp.concatenate([jnp.array([0], dtype=jnp.int32), idx_up])
-    idx_2f = jnp.concatenate([idx_up_f, idx_up_f + n_m])
-    A_Sf = Gamma_m[idx_2f][:, idx_2f]
-    pf_Sf, G_Sf = _fast_pf_and_adjugate(A_Sf)
-    sf = L + 1
-    sign_Sf = -1.0 if ((sf * (sf + 1)) // 2) % 2 else 1.0
-    pzf_re = sign_Sf * pf_Sf
-    B1 = Gamma_m[idx_dn][:, idx_2f]
-    B2 = Gamma_m[idx_dn + n_m][:, idx_2f]
-    pzf_Nb_dn = pzf_re * Nb_dn + 0.5 * sign_Sf * jnp.sum((B1 @ G_Sf) * B2)
-
-    N_up = 0.5 * (1.0 + g_sec * p_z_re) + Nb_up
-    N_dn = 0.5 * (1.0 - g_sec * p_z_re) + g_sec * p_f_re + Nb_dn
-    N_up_sq = 0.5 * (1.0 + g_sec * p_z_re) + Nb_up + g_sec * pz_Nb_up + Nb_up_sq
-    N_dn_sq = 0.5 * (1.0 - g_sec * p_z_re) + g_sec * p_f_re + Nb_dn - g_sec * pzf_Nb_dn + Nb_dn_sq
-
-    E_pen = lam_pen * (
-        (N_up_sq - 2.0 * target_up * N_up + target_up * target_up)
-        + (N_dn_sq - 2.0 * target_dn * N_dn + target_dn * target_dn)
-    )
-    return E_tot + E_pen, p_f_re
-
-
-def _tdvp_rhs_moving_op(
-    state: ah.AndersonHolsteinState,
-    H: ah.AndersonHolsteinHamiltonian,
-    lam_pen: jnp.ndarray,
-    target_up: jnp.ndarray,
-    target_dn: jnp.ndarray,
-) -> ah.AndersonHolsteinState:
-    DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
-    n_m = state.n_modes
-    (_, p_f), vjp_fn = jax.vjp(
-        lambda st: core_and_op_penalty_energy(H, st, lam_pen, target_up, target_dn), state
-    )
-    one = jnp.asarray(1.0, dtype=DR.dtype)
-    zero = jnp.asarray(0.0, dtype=DR.dtype)
-    (grad,) = vjp_fn((one, zero))
-    (grad_pf,) = vjp_fn((zero, one))
-    g_DR, g_Gb, g_Gf, g_lm = grad.Delta_R, grad.Gamma_b, grad.Gamma_f, grad.lam
-    h_b = 2.0 * (g_Gb + g_Gb.T)
-    h_f = fermion_field(FermionGaussian(g_Gf))
-    dDR = 2.0 * bosons._apply_sigma(g_DR, axis=0)
-    dGb = bosons.real_time_rhs(Gb, h_b)
-    dGf = fermions.real_time_rhs(Gf, h_f)
-
-    O_P = fermion_field(FermionGaussian(grad_pf.Gamma_f))
-    n_f = jnp.real(Gf[n_m, n_m])
-    pc2 = jnp.maximum(n_f - p_f * p_f, jnp.asarray(0.0, dtype=DR.dtype))
-    c0 = H.n_0 - 1.0
-    q0 = c0 - H.gamma * p_f
-    r_c = DR - 2.0 * c0 * bosons._apply_sigma(lm, axis=0)
-    sz_f = (
-        jnp.zeros((2 * n_m, 2 * n_m), dtype=Gf.dtype)
-        .at[0, 0]
-        .set(1.0)
-        .at[n_m, n_m]
-        .set(-1.0)
-    )
-
-    def _lift(dlm):
-        dDR_l = 2.0 * q0 * bosons._apply_sigma(dlm, axis=0)
-        K_conn = -jnp.dot(lm, bosons._apply_sigma(dlm, axis=0)) * sz_f + H.gamma * jnp.dot(r_c, dlm) * O_P
-        return dDR_l, 1j * (K_conn @ Gf - Gf @ K_conn)
-
-    (lift_pb,) = jax.linear_transpose(_lift, jnp.zeros_like(lm))((g_DR, g_Gf))
-    f_perp = g_lm + lift_pb
-    reg = H.reg
-    inv_2pc2 = pc2 / (2.0 * (pc2 * pc2 + reg * reg))
-    dlm = inv_2pc2 * bosons._apply_sigma(f_perp, axis=0)
-    dDR_l, dGf_l = _lift(dlm)
-    return ah.AndersonHolsteinState(
-        Delta_R=dDR + dDR_l, Gamma_b=dGb, Gamma_f=dGf + dGf_l, lam=dlm
-    )
-
-
-def _tdvp_rhs_static_op(
-    state: ah.AndersonHolsteinState,
-    H: ah.AndersonHolsteinHamiltonian,
-    lam_pen: jnp.ndarray,
-    target_up: jnp.ndarray,
-    target_dn: jnp.ndarray,
-) -> ah.AndersonHolsteinState:
-    grad = jax.grad(lambda st: core_and_op_penalty_energy(H, st, lam_pen, target_up, target_dn)[0])(
-        state
-    )
-    h_f = fermion_field(FermionGaussian(grad.Gamma_f))
-    return ah.AndersonHolsteinState(
-        Delta_R=jnp.zeros_like(state.Delta_R),
-        Gamma_b=jnp.zeros_like(state.Gamma_b),
-        Gamma_f=fermions.real_time_rhs(state.Gamma_f, h_f),
-        lam=jnp.zeros_like(state.lam),
-    )
-
-
-def ah_spectral_function(
-    H: ah.AndersonHolsteinHamiltonian,
-    state: ah.AndersonHolsteinState,
-    omega: np.ndarray,
-    *,
-    delta: float = 0.01,
-    t_max: float = 300.0,
-    n_t: int = 3000,
-    n_ph_max: int = 24,
-) -> tuple[np.ndarray, float, float]:
-    """Phonon-dressed impurity spectral function A(omega) (1904.00932 Eqs. 31-33 & App. C)."""
-    H_c = H.with_real_equilibrium(False)
-    st_c = state.evolution_state(H_c, real_time=True)
-    grad = jax.grad(H_c.energy)(st_c)
-    H_f = np.asarray(fermion_field(FermionGaussian(grad.Gamma_f)), dtype=np.complex128)
-    H_f = 0.5 * (H_f + H_f.conj().T)
-    Omega_re = np.asarray(2.0 * (grad.Gamma_b + grad.Gamma_b.T), dtype=np.float64)
-    omega_re = math.sqrt(max(float(np.linalg.det(Omega_re)), 1e-12))
-    lam = np.asarray(state.lam, dtype=np.float64)
-    Gb = np.asarray(state.Gamma_b, dtype=np.float64)
-    alpha = float(lam @ Gb @ lam)
-
-    Gamma_f = np.asarray(st_c.Gamma_f, dtype=np.complex128)
-    n_modes = Gamma_f.shape[0] // 2
-    L = (n_modes - 1) // 2
-    g_sec = float(H.gamma)
-    w_grid = np.asarray(omega, dtype=np.float64)
-
-    w_f, V_f = np.linalg.eigh(H_f)
-    u_p = np.zeros(2 * n_modes, dtype=np.complex128)
-    u_p[0] = 1.0
-    u_p[n_modes] = 1.0
-    u_m = np.zeros(2 * n_modes, dtype=np.complex128)
-    u_m[0] = 1.0
-    u_m[n_modes] = -1.0
-
-    Gm = np.asarray(fermions.majorana_covariance(jnp.asarray(Gamma_f)))
-    eye_n = jnp.eye(n_modes, dtype=jnp.complex128)
-    rows_C = jnp.block([[0.5 * eye_n, 0.5j * eye_n], [0.5 * eye_n, -0.5j * eye_n]])
-    _, GP_j = H._bath_parity_2pt(jnp.asarray(Gm), rows_C, jnp.conj(rows_C))
-    GP = np.asarray(GP_j)
-    s_diag = np.ones(n_modes, dtype=np.float64)
-    s_diag[1 + L :] = -1.0
-    Theta = np.concatenate([s_diag, s_diag])
-    G_CPC = Theta[:, None] * GP
-
-    Vu_m = V_f.conj().T @ u_m
-    V_Gf_um = V_f.conj().T @ (Gamma_f @ u_m)
-    V_GCPC_up = V_f.conj().T @ (G_CPC @ u_p)
-    c_g1 = np.conj(Vu_m) * V_Gf_um
-    c_g2 = np.conj(Vu_m) * V_GCPC_up
-    c_g3 = ((u_p @ GP) @ V_f) * Vu_m
-    c_gt = 0.25 * (c_g1 + g_sec * c_g2 + g_sec * c_g3)
-
-    c_l1 = ((u_m @ Gamma_f) @ V_f) * Vu_m
-    c_l2 = -((u_m @ V_f) * V_GCPC_up)
-    c_l3 = -(((u_p @ G_CPC) @ V_f) * Vu_m)
-    c_lt = 0.25 * (c_l1 + g_sec * c_l2 + g_sec * c_l3)
-
-    H_th = (Theta[:, None] * H_f) * Theta[None, :]
-    H_th = 0.5 * (H_th + H_th.conj().T)
-    w_th, U_th = np.linalg.eigh(H_th)
-    eps = np.maximum(w_th[n_modes:], 0.0)
-    U_pos = U_th[:, n_modes:]
-    tau_idx = np.concatenate([np.arange(n_modes, 2 * n_modes), np.arange(n_modes)])
-    U_neg = np.conj(U_pos[tau_idx, :])
-    U_full = np.concatenate([U_pos, U_neg], axis=1)
-
-    Gm_bar = Gm.copy()
-    Gm_bar[0, :] *= -1.0
-    Gm_bar[:, 0] *= -1.0
-    Gf_bar = np.asarray(fermions.nambu_covariance(jnp.asarray(Gm_bar)))
-    Gf_bar_rot = U_full.conj().T @ Gf_bar @ U_full
-    Gm_bar_rot = np.asarray(fermions.majorana_covariance(jnp.asarray(Gf_bar_rot)))
-
-    dt = t_max / n_t
-    t_grid = np.arange(n_t + 1, dtype=np.float64) * dt
-    eps_j = jnp.asarray(eps)
-    t_j = jnp.asarray(t_grid)
-    diag_err = max(
-        float(np.max(np.abs(Gm_bar_rot[:n_modes, :n_modes]))),
-        float(np.max(np.abs(Gm_bar_rot[n_modes:, n_modes:]))),
-    )
-    if diag_err < 1e-12:
-        g4_arr, l4_arr = kp._eval_g4_l4_block(jnp.asarray(Gm_bar_rot[:n_modes, n_modes:]), eps_j, t_j)
-    else:
-        g4_arr, l4_arr = kp._eval_g4_l4_gen(jnp.asarray(Gm_bar_rot), eps_j, t_j)
-
-    A_tot = np.zeros_like(w_grid)
-    for n_ph in range(n_ph_max):
-        wt = math.exp(-alpha) * (alpha**n_ph) / math.factorial(n_ph)
-        if wt < 1e-9:
-            break
-        w_gt = w_grid - n_ph * omega_re
-        w_lt = w_grid + n_ph * omega_re
-        G123_gt = np.sum(c_gt[None, :] / (w_gt[:, None] + 1j * delta - w_f[None, :]), axis=1)
-        G123_lt = np.sum(c_lt[None, :] / (w_lt[:, None] + 1j * delta + w_f[None, :]), axis=1)
-        _, A4_gt = spectra.absorption(0.25 * g4_arr, dt, eta=delta, omega_grid=w_gt, pi_norm=True)
-        _, A4_lt = spectra.absorption(0.25 * l4_arr, dt, eta=delta, omega_grid=w_lt, pi_norm=True)
-        A_tot += wt * (-np.imag(G123_gt + G123_lt) / math.pi + np.asarray(A4_gt) + np.asarray(A4_lt))
-    return A_tot, omega_re, alpha
 
 
 def run_pulse_batch(
@@ -792,36 +235,27 @@ def run_pulse_batch(
     st_c = st_2L.evolution_state(H_rt, real_time=True)
     n_steps = (int(round(t_max / dt)) // stride) * stride
     t_grid = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
-    # Exact integer spin targets matching the H_Lambda equilibrium relaxation
-    use_op = op_pen > 0.0
-    is_static = H_rt.static_frame
-    tu_raw, td_raw = H_rt.spin_numbers(st_c)
-    tu = jnp.asarray(float(round(float(tu_raw))), dtype=jnp.float64) if use_op else tu_raw
-    td = jnp.asarray(float(round(float(td_raw))), dtype=jnp.float64) if use_op else td_raw
+    if op_pen > 0.0:
+        # Exact integer spin targets matching the H_Lambda equilibrium relaxation
+        tu, td = H_rt.spin_numbers(st_c)
+        H_rt = H_rt.with_number_penalty(
+            st_c, op_pen, target_n_up=float(round(float(tu))), target_n_dn=float(round(float(td)))
+        )
 
     def rhs_t(st, t, params):
-        H_b, V0, lp, n_up0, n_dn0 = params
+        H_b, V0 = params
         vb = ah.thz_voltage_pulse(t, V0=V0, t_c=5.0, alpha=1.0, omega_d=1.0)
-        H_t = H_b.with_bias(0.0, vb)
-        if use_op:
-            if is_static:
-                return _tdvp_rhs_static_op(st, H_t, lp, n_up0, n_dn0)
-            return _tdvp_rhs_moving_op(st, H_t, lp, n_up0, n_dn0)
-        return st.real_time_rhs(H_t)
+        return st.real_time_rhs(H_b.with_bias(0.0, vb))
 
     def obs_t(st, t, params, _):
-        H_b, V0, _, _, _ = params
+        H_b, V0 = params
         vb = ah.thz_voltage_pulse(t, V0=V0, t_c=5.0, alpha=1.0, omega_d=1.0)
         o = H_b.with_bias(0.0, vb).observables(st)
         return jnp.array([o.n_d, o.x, o.p, o.I_L, o.I_R, o.N_tot, o.N_L])
 
-    lp_j = jnp.asarray(op_pen, dtype=jnp.float64)
-
     @jax.jit
     def _run_one(v0_val):
-        _, ser = driver.sample_path_t(
-            rhs_t, st_c, (H_rt, v0_val, lp_j, tu, td), dt, n_steps, obs_t, stride=stride
-        )
+        _, ser = driver.sample_path_t(rhs_t, st_c, (H_rt, v0_val), dt, n_steps, obs_t, stride=stride)
         return ser
 
     # Compile once cleanly on the first amplitude, then execute remaining in parallel
@@ -1175,7 +609,10 @@ def compute_fig6(data_dir: Path, *, N_bath: int = 101) -> dict:
         else:
             res = ah.solve_anderson_holstein_best_ground(H, branch="occ", tol=1e-8, max_steps=600)
         obs = H.observables(res.state)
-        Aw, w_re, alpha = ah_spectral_function(H, res.state, w_grid, delta=0.01, t_max=300.0, n_t=3000)
+        Aw, w_re, alpha = H.spectral_function(
+            res.state, w_grid, delta=0.01, t_max=300.0, n_t=3000, return_phonon_params=True
+        )
+        Aw = np.asarray(Aw)
         norm = float(np.trapezoid(Aw, w_grid))
         d6[f"{tag}_Aw"] = Aw
         d6[f"{tag}_meta"] = np.array(
@@ -1562,7 +999,7 @@ def compute_fig10_and_fig11(
         )
         dt_do_s = float(t_do[1] - t_do[0])
         Q_do_t = np.stack(
-            [np.asarray(ah._cumulative_trapezoid(jnp.asarray(ser_do[k, :, 3]), dt_do_s)) for k in range(len(PULSE_V0_TRACES))],
+            [cumulative_trapezoid(ser_do[k, :, 3], dx=dt_do_s, initial=0.0) for k in range(len(PULSE_V0_TRACES))],
             axis=0,
         )
         nd_do, x_do, p_do, I_do = ser_do[:, :, 0], ser_do[:, :, 1], ser_do[:, :, 2], -ser_do[:, :, 3]
@@ -1584,7 +1021,7 @@ def compute_fig10_and_fig11(
             Ntr_do_avg[idx] = _avg_over_osc(t_do, Q_do_t[k])
         for k, v in enumerate(V0_extra):
             idx = int(np.argmin(np.abs(V0_all - v)))
-            Qk = np.asarray(ah._cumulative_trapezoid(jnp.asarray(ser_do_x[k, :, 3]), dt_do_xs))
+            Qk = cumulative_trapezoid(ser_do_x[k, :, 3], dx=dt_do_xs, initial=0.0)
             Ntr_do_avg[idx] = _avg_over_osc(t_do_x, Qk)
         print(f"  [Fig11b avg N_tran DO]: {np.round(Ntr_do_avg * 1e3, 3)} x10^-3")
 
@@ -1598,7 +1035,7 @@ def compute_fig10_and_fig11(
     )
     dt_k_s = float(t_k[1] - t_k[0])
     Q_k_t = np.stack(
-        [np.asarray(ah._cumulative_trapezoid(jnp.asarray(ser_k[k, :, 3]), dt_k_s)) for k in range(len(PULSE_V0_TRACES))],
+        [cumulative_trapezoid(ser_k[k, :, 3], dx=dt_k_s, initial=0.0) for k in range(len(PULSE_V0_TRACES))],
         axis=0,
     )
     dN_k = float(np.max(np.abs(ser_k[:, :, 5] - ser_k[:, 0:1, 5])))
@@ -1622,7 +1059,7 @@ def compute_fig10_and_fig11(
         Ntr_k_avg[idx] = _avg_over_osc(t_k, Q_k_t[k])
     for k, v in enumerate(V0_extra):
         idx = int(np.argmin(np.abs(V0_all - v)))
-        Qk = np.asarray(ah._cumulative_trapezoid(jnp.asarray(ser_k_x[k, :, 3]), dt_k_xs))
+        Qk = cumulative_trapezoid(ser_k_x[k, :, 3], dx=dt_k_xs, initial=0.0)
         Ntr_k_avg[idx] = _avg_over_osc(t_k_x, Qk)
     print(f"  [Fig11d avg N_tran Kondo]: {np.round(Ntr_k_avg * 1e3, 3)} x10^-3")
 

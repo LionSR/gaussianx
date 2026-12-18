@@ -37,6 +37,7 @@ from gaussianx.experiment import (
     cache_or_run,
     records,
     run_cli,
+    write_rows,
 )
 from gaussianx.operator import BoseHubbard, boson_linear_word, boson_quadratic_word
 from gaussianx.vqs import BosonGaussian, BosonKet, Coherent, GaussianSum
@@ -422,11 +423,7 @@ def _export_csvs(kerr_runs: list[tuple[SingleRunConfig, Run]], bh_runs: list[tup
         "final_fidelity",
         "wall_seconds",
     ]
-    with (HERE / "summary.csv").open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=summary_cols)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({k: row.get(k, "") for k in summary_cols})
+    write_rows(HERE / "summary.csv", rows, summary_cols, extras="ignore")
 
     def _write_traj(path: Path, run_list: list[tuple[SingleRunConfig, Run]], obs_label: str):
         first_arr = run_list[0][1].load_arrays()

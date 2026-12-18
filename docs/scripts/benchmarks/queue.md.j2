@@ -1,3 +1,4 @@
+{% import "contribution.html.j2" as contribution -%}
 {% from "tags.md.j2" import tags,tag with context -%}
 {% macro row(key, item) %}
 {% set help = protocol.needs[item.needs] %}
@@ -25,10 +26,12 @@
 
 {% endif %}
 **Source**{% for ref, source in item.sources.items() %} {% if loop.changed(source.arxiv) %}{{ source.authors }} {% endif %}[{{ source.panel }}]({{ source.url }}){% if not loop.last %},{% endif %}{% endfor %}{{ "\n" }}
-[Current comparison]({{ link(item) }}) {{ tags(visible_tags(item, "queue")) }} · [`{{ key }}`](#task-{{ key }})
+{% set fields = report_fields(key,item,protocol) %}
+[Current comparison]({{ link(item) }}) {{ tags(visible_tags(item, "queue")) }} · [`{{ key }}`](#task-{{ key }}){% if item.issue is defined %} · [Discussion #{{ item.issue }}]({{ issues }}/{{ item.issue }}){% elif item.status == "open" %} · [Discuss]({{ report_link(key,item,fields.Claim) }}){% endif %}{{ "\n" }}
 
 </div>
 
+{{ contribution.history(item) }}
 {% if outcome %}
 [{{ tag(outcome,false) }}]({{ item.result.evidence }}) · {{ item.result.finding }} {{ item.result.limits|default("") }}
 
@@ -36,25 +39,7 @@
 {% if item.status == "open" %}
 {{ help.evidence }}
 
-{% set fields = report_fields(key,item,protocol) %}
-<div class="queue-report" markdown="1">
-
-{% if item.issue is defined %}
-[Join issue #{{ item.issue }}]({{ issues }}/{{ item.issue }})
-{% else %}
-[Find reports]({{ issues }}?q=%22{{ key }}%22) · [Draft a report]({{ report_link(key,item,fields.Claim) }})
-{% endif %}
-
-<button type="button" hidden>Copy report outline</button>
-<span role="status"></span>
-<textarea hidden readonly aria-label="Report outline for {{ key }}" rows="10">
-{% for field, value in fields.items() %}
-### {{ field }}
-{{ value|e }}
-
-{% endfor %}
-</textarea>
-</div>
+{{ contribution.actions(key,item,protocol) }}
 {% endif %}
 
 </details>
@@ -89,7 +74,9 @@
 {{ intro }}
 
 {% if site %}
-[How to contribute]({{ protocol_path }}#what-to-report) · [See a worked example]({{ protocol_path }}#example) · [Filter comparisons](explore.md) · [Queue JSON](queue.json)
+[How to contribute]({{ protocol_path }}#what-to-report) · [Propose a task]({{ protocol_path }}#propose-a-task) · [Filter comparisons](explore.md) · [Queue JSON](queue.json)
+
+{{ contribution.editor(protocol) }}
 
 <div class="queue-tools" hidden>
 <fieldset>
@@ -105,7 +92,7 @@
 </div>
 </div>
 {% else %}
-[To check](#to-check) · [To reproduce](#to-reproduce) · [Open questions](#open-questions) · [How to contribute]({{ protocol_path }}#what-to-report)
+[Browse tasks and copy prompts]({{ public }}benchmarks/queue/) · [Submit a result](contributions/README.md) · [Propose a task]({{ protocol_path }}#propose-a-task)
 
 {% endif %}
 {% call section(vocabulary()["check"].label) %}{{ rows("check") }}{% endcall %}

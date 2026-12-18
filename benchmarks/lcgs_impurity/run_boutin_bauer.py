@@ -34,10 +34,8 @@ Run from the gaussianx repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
-from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +44,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx import fock
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -56,8 +55,10 @@ from gaussianx.experiment import (
     replace,
     run_cli,
     runs,
+    write_rows,
 )
 from gaussianx.minimizers import minimize_gaussian_sum
+from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_entropy
 from gaussianx.operator import (
     Hubbard,
@@ -157,38 +158,10 @@ class SuiteConfig(Config):
 
 
 def build_siam_hamiltonian(L: int, U: float, u_over_gamma: float, t: float = 1.0):
-    """Particle-hole symmetric SIAM (2105.01088 Eqs. 362-372)."""
-    gamma = U / u_over_gamma
-    t_prime = math.sqrt(gamma * t)
-    t_mat = np.zeros((L, L), dtype=np.float64)
-    t_mat[0, 0] = -0.5 * U
-    t_mat[0, 1] = t_mat[1, 0] = -t_prime
-    for r in range(2, L):
-        t_mat[r - 1, r] = t_mat[r, r - 1] = -t
-    U_vec = np.zeros((L,), dtype=np.float64)
-    U_vec[0] = U
+    """Particle-hole symmetric SIAM (2105.01088 Eqs. 15-16)."""
+    t_mat, U_vec, t_prime = lcgs_impurity.siam_chain(L, U, u_over_gamma, t)
     return Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec)), t_mat, U_vec, t_prime
 
-
-def build_2ck_hamiltonian(L: int, g: float, t: float = 0.5):
-    """Symmetric Two-Channel Kondo on 2*L sites (2105.01088 Eqs. 577-600)."""
-    n_sites = 2 * L
-    J = 4.0 * t * g
-    t_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
-    for r in range(1, L - 1):
-        t_mat[r, r + 1] = t_mat[r + 1, r] = -t
-        t_mat[L + r - 1, L + r] = t_mat[L + r, L + r - 1] = -t
-    b_site = n_sites - 1
-    t_mat[L - 1, b_site] = t_mat[b_site, L - 1] = -t
-    t_mat[2 * L - 2, b_site] = t_mat[b_site, 2 * L - 2] = -t
-
-    J_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
-    J_mat[0, 1] = J_mat[1, 0] = J
-    J_mat[0, L] = J_mat[L, 0] = J
-    H_op = fermion_quadratic_word(jnp.asarray(t_mat)) + fermion_spin_exchange_word(
-        jnp.asarray(J_mat)
-    )
-    return H_op, t_mat, J_mat, J
 
 
 def _uniform_filter(vals: np.ndarray) -> np.ndarray:
@@ -207,124 +180,32 @@ def _uniform_filter(vals: np.ndarray) -> np.ndarray:
 _ED_CACHE: dict[str, tuple[float, np.ndarray]] = {}
 
 
-def _exact_spin_sector_ed(
-    t_mat: np.ndarray,
-    U_vec: np.ndarray | None,
-    J_mat: np.ndarray | None,
-    k_dn: int,
-    k_up: int,
-) -> tuple[float, np.ndarray]:
-    """Exact ground-state energy and C(r) = <S_0 . S_r> in fixed (k_dn, k_up) sector."""
-    n_sites = t_mat.shape[0]
-    b_dn = list(combinations(range(n_sites), k_dn))
-    b_up = list(combinations(range(n_sites), k_up))
-    idx_dn = {b: i for i, b in enumerate(b_dn)}
-    idx_up = {b: i for i, b in enumerate(b_up)}
-    d_dn, d_up = len(b_dn), len(b_up)
-
-    def _hop_mat(basis, idx_map):
-        d = len(basis)
-        M = np.zeros((d, d), dtype=np.float64)
-        for col, occ in enumerate(basis):
-            occ_set = set(occ)
-            for s in occ:
-                M[col, col] += t_mat[s, s]
-            for pos_j, j in enumerate(occ):
-                for i in range(n_sites):
-                    if i == j or i in occ_set or t_mat[i, j] == 0.0:
-                        continue
-                    rem = list(occ)
-                    rem.pop(pos_j)
-                    pos_i = 0
-                    while pos_i < len(rem) and rem[pos_i] < i:
-                        pos_i += 1
-                    rem.insert(pos_i, i)
-                    sgn = -1.0 if ((pos_j + pos_i) % 2) else 1.0
-                    M[idx_map[tuple(rem)], col] += sgn * t_mat[i, j]
-        return M
-
-    def _c_dag_c(basis, idx_map, i, j):
-        d = len(basis)
-        M = np.zeros((d, d), dtype=np.float64)
-        for col, occ in enumerate(basis):
-            if j not in occ:
-                continue
-            if i == j:
-                M[col, col] = 1.0
-                continue
-            if i in occ:
-                continue
-            pos_j = occ.index(j)
-            rem = list(occ)
-            rem.pop(pos_j)
-            pos_i = 0
-            while pos_i < len(rem) and rem[pos_i] < i:
-                pos_i += 1
-            rem.insert(pos_i, i)
-            sgn = -1.0 if ((pos_j + pos_i) % 2) else 1.0
-            M[idx_map[tuple(rem)], col] = sgn
-        return M
-
-    H1_dn = _hop_mat(b_dn, idx_dn)
-    H1_up = _hop_mat(b_up, idx_up)
-    H = np.kron(H1_dn, np.eye(d_up)) + np.kron(np.eye(d_dn), H1_up)
-
-    occ_dn = np.zeros((d_dn, n_sites), dtype=np.float64)
-    for r, occ in enumerate(b_dn):
-        occ_dn[r, list(occ)] = 1.0
-    occ_up = np.zeros((d_up, n_sites), dtype=np.float64)
-    for r, occ in enumerate(b_up):
-        occ_up[r, list(occ)] = 1.0
-
-    sz_full = (-0.5 * occ_dn)[:, None, :] + (0.5 * occ_up)[None, :, :]
-
-    if U_vec is not None:
-        H = H + np.diag(np.einsum("ai,bi,i->ab", occ_dn, occ_up, U_vec).ravel())
-
-    if J_mat is not None:
-        J_sym = 0.5 * (J_mat + J_mat.T)
-        H = H + np.diag(0.5 * np.einsum("abi,ij,abj->ab", sz_full, J_sym, sz_full).ravel())
-        for i in range(n_sites):
-            for j in range(n_sites):
-                if i == j or abs(J_sym[i, j]) == 0.0:
-                    continue
-                H = H - 0.5 * J_sym[i, j] * np.kron(
-                    _c_dag_c(b_dn, idx_dn, j, i), _c_dag_c(b_up, idx_up, i, j)
-                )
-
-    evals, evecs = np.linalg.eigh(H)
-    psi0 = evecs[:, 0]
-    p0 = psi0 * psi0
-    psi_mat = psi0.reshape(d_dn, d_up)
-    C_ed = np.zeros(n_sites, dtype=np.float64)
-    for r in range(n_sites):
-        if r == 0:
-            s0_sq = (0.75 * (occ_up[None, :, 0] + occ_dn[:, None, 0] - 2.0 * occ_up[None, :, 0] * occ_dn[:, None, 0])).ravel()
-            C_ed[0] = float(np.sum(p0 * s0_sq))
-        else:
-            val = float(np.sum(p0 * (sz_full[:, :, 0] * sz_full[:, :, r]).ravel()))
-            d0r = _c_dag_c(b_dn, idx_dn, r, 0)
-            u0r = _c_dag_c(b_up, idx_up, 0, r)
-            dr0 = _c_dag_c(b_dn, idx_dn, 0, r)
-            ur0 = _c_dag_c(b_up, idx_up, r, 0)
-            val -= 0.5 * float(np.sum(psi_mat * (d0r @ psi_mat @ u0r.T + dr0 @ psi_mat @ ur0.T)))
-            C_ed[r] = val
-    return float(evals[0]), C_ed
+def _ed_hamiltonian(model: str):
+    """6-site Hamiltonian and hopping matrix of the ED verification panel."""
+    if model == "siam":
+        H, t_mat, _, _ = build_siam_hamiltonian(L=6, U=2.0, u_over_gamma=2.0 / 0.36, t=1.0)
+    elif model == "2ck":
+        t_mat = lcgs_impurity.two_channel_kondo_hopping(3, t=0.5)
+        H = lcgs_impurity.two_channel_kondo(t_mat, 4.0 * 0.5 * 0.5)
+    else:
+        raise ValueError(f"Unknown ED model {model!r}.")
+    return H, t_mat
 
 
 def get_ed_reference(model: str) -> tuple[float, np.ndarray]:
-    if model in _ED_CACHE:
-        return _ED_CACHE[model]
-    if model == "siam":
-        _, t_mat, U_vec, _ = build_siam_hamiltonian(L=6, U=2.0, u_over_gamma=2.0 / 0.36, t=1.0)
-        res = _exact_spin_sector_ed(t_mat, U_vec, None, k_dn=3, k_up=3)
-    elif model == "2ck":
-        _, t_mat, J_mat, _ = build_2ck_hamiltonian(L=3, g=0.5, t=0.5)
-        res = _exact_spin_sector_ed(t_mat, None, J_mat, k_dn=3, k_up=3)
-    else:
-        raise ValueError(f"Unknown ED model {model!r}.")
-    _ED_CACHE[model] = res
-    return res
+    """Exact ground-state energy and C(r) = <S_0 . S_r> in the (3, 3) sector of 6 sites."""
+    if model not in _ED_CACHE:
+        n_sites = 6
+        space = fock.FermionFock(2 * n_sites, (3, 3))
+        E0, psi0 = fock.ground_state(fock.compile_operator(_ed_hamiltonian(model)[0], space))
+        C_ed = np.zeros(n_sites, dtype=np.float64)
+        for r in range(n_sites):
+            # sum_ij J_ij S_i . S_j / 2 equals S_0 . S_r for J_0r = J_r0 = 1 (J_00 = 2 at r = 0)
+            J = jnp.zeros((n_sites, n_sites)).at[0, r].add(1.0).at[r, 0].add(1.0)
+            S0_Sr = fock.compile_operator(fermion_spin_exchange_word(J), space)
+            C_ed[r] = float(jnp.real(fock.expect(S0_Sr, psi0)))
+        _ED_CACHE[model] = (float(E0), C_ed)
+    return _ED_CACHE[model]
 
 
 # ---------------------------------------------------------------------------
@@ -332,37 +213,15 @@ def get_ed_reference(model: str) -> tuple[float, np.ndarray]:
 # ---------------------------------------------------------------------------
 
 
-def _frob_orth_rotation(n: int, rng: np.random.Generator, scale: float) -> np.ndarray:
-    """Build exact SO(n) Cayley rotation Q with ||Q - I||_F ~ scale (independent of n)."""
-    if n <= 1:
-        return np.eye(n, dtype=np.float64)
-    G = rng.normal(size=(n, n))
-    A = G - G.T
-    norm_a = float(np.linalg.norm(A))
-    if norm_a > 0.0:
-        A = (scale / norm_a) * A
-    return np.linalg.solve(np.eye(n) - 0.5 * A, np.eye(n) + 0.5 * A)
-
-
 def _siam_expand_state(prev: GaussianSum, M_target: int, seed: int, scale: float = 0.35) -> GaussianSum:
-    """Expand a converged SpinSlater GaussianSum to M_target branches via impurity-localized rotations."""
-    m_cur = prev.n_branches
-    L = int(prev.branches.down.shape[-2])
-    win = min(L, 16)
-    branches = [prev.branch(i) for i in range(m_cur)]
-    if m_cur == 1 and M_target >= 2:
+    """Expand a converged SpinSlater GaussianSum to M_target branches via impurity-localized rotations of branch 0."""
+    branches = [prev.branch(i) for i in range(prev.n_branches)]
+    if len(branches) == 1 and M_target >= 2:
         b0 = branches[0]
         branches.append(SpinSlater(down=b0.up, up=b0.down))
     rng = np.random.default_rng(seed)
     while len(branches) < M_target:
-        parent = branches[len(branches) % max(len(branches), 1)]
-        Qd_w = _frob_orth_rotation(win, rng, scale)
-        Qu_w = _frob_orth_rotation(win, rng, scale)
-        down_np = np.asarray(parent.down).copy()
-        up_np = np.asarray(parent.up).copy()
-        down_np[:win, :] = Qd_w @ down_np[:win, :]
-        up_np[:win, :] = Qu_w @ up_np[:win, :]
-        nb = SpinSlater(down=jnp.asarray(down_np), up=jnp.asarray(up_np))
+        nb = lcgs_impurity.rotated_branch(branches[0], rng, scale=scale, win=16)
         branches.append(nb)
         if len(branches) < M_target:
             branches.append(SpinSlater(down=nb.up, up=nb.down))
@@ -370,48 +229,8 @@ def _siam_expand_state(prev: GaussianSum, M_target: int, seed: int, scale: float
 
 
 def _siam_seed_state(t_mat: np.ndarray, M: int, seed: int) -> GaussianSum:
-    L = t_mat.shape[0]
-    K = L // 2
-    hd = t_mat.copy()
-    hu = t_mat.copy()
-    hd[0, 0] -= 0.45
-    hu[0, 0] += 0.45
-    Ud0 = np.linalg.eigh(hd)[1][:, :K]
-    Uu0 = np.linalg.eigh(hu)[1][:, :K]
-    base = GaussianSum.from_branches(
-        jnp.array([1.0], dtype=jnp.float64),
-        [SpinSlater(jnp.asarray(Ud0), jnp.asarray(Uu0))],
-    )
-    if M == 1:
-        return base
-    return _siam_expand_state(base, M, seed=seed, scale=0.35)
-
-
-def _2ck_seed_state(t_mat: np.ndarray, M: int, seed: int) -> GaussianSum:
-    n_sites = t_mat.shape[0]
-    L = n_sites // 2
-    h_bath = t_mat[1:, 1:]
-    _, v_bath = np.linalg.eigh(h_bath)
-    Ud0 = np.zeros((n_sites, L), dtype=np.float64)
-    Ud0[0, 0] = 1.0
-    Ud0[1:, 1:] = v_bath[:, : L - 1]
-    Uu0 = np.zeros((n_sites, L), dtype=np.float64)
-    Uu0[1:, :] = v_bath[:, :L]
-
-    rng = np.random.default_rng(seed)
-    branches: list[SpinSlater] = []
-    n_pairs = (M + 1) // 2
-    for k in range(n_pairs):
-        Ud, Uu = Ud0.copy(), Uu0.copy()
-        if k > 0:
-            Qd = _frob_orth_rotation(n_sites - 1, rng, 0.85)
-            Qu = _frob_orth_rotation(n_sites - 1, rng, 0.85)
-            Ud[1:, 1:] = Qd @ Ud0[1:, 1:]
-            Uu[1:, :] = Qu @ Uu0[1:, :]
-        branches.append(SpinSlater(jnp.asarray(Ud), jnp.asarray(Uu)))
-        if len(branches) < M:
-            branches.append(SpinSlater(jnp.asarray(Uu), jnp.asarray(Ud)))
-    return GaussianSum.from_branches(jnp.ones((M,), dtype=jnp.float64), branches)
+    base = lcgs_impurity.siam_seed(t_mat)
+    return base if M == 1 else _siam_expand_state(base, M, seed=seed, scale=0.35)
 
 
 # ---------------------------------------------------------------------------
@@ -425,8 +244,7 @@ def _get_2ck_solver(L: int, M: int, max_steps: int, tol: float, t: float = 0.5):
     key = (int(L), int(M), int(max_steps), float(tol))
     if key not in _2CK_SOLVER_CACHE:
         n_sites = 2 * L
-        _, t_mat, _, _ = build_2ck_hamiltonian(L=L, g=0.5, t=t)
-        t_j = jnp.asarray(t_mat)
+        t_j = jnp.asarray(lcgs_impurity.two_channel_kondo_hopping(L, t=t))
         n0_op = fermion_quadratic_word(jnp.zeros((n_sites, n_sites)).at[0, 0].set(1.0))
         V_2n = (
             jnp.zeros((2 * n_sites, 2 * n_sites))
@@ -440,20 +258,8 @@ def _get_2ck_solver(L: int, M: int, max_steps: int, tol: float, t: float = 0.5):
 
         @jax.jit
         def _solve(J_val: jax.Array, init_st: GaussianSum):
-            J_m = (
-                jnp.zeros((n_sites, n_sites), dtype=t_j.dtype)
-                .at[0, 1]
-                .set(J_val)
-                .at[1, 0]
-                .set(J_val)
-                .at[0, L]
-                .set(J_val)
-                .at[L, 0]
-                .set(J_val)
-            )
-            H_op = fermion_quadratic_word(t_j) + fermion_spin_exchange_word(J_m)
             sol = minimize_gaussian_sum(
-                H_op,
+                lcgs_impurity.two_channel_kondo(t_j, J_val),
                 init_st,
                 strategy="boutin_bauer",
                 max_steps=max_steps,
@@ -726,7 +532,7 @@ def _run_2ck_task(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
     L, M = task.L, task.M
     n_sites = 2 * L
     J_val = 4.0 * task.t * task.g
-    _, t_mat, _, _ = build_2ck_hamiltonian(L=L, g=task.g, t=task.t)
+    t_mat = lcgs_impurity.two_channel_kondo_hopping(L, t=task.t)
     template = GaussianSum(
         coeffs=jnp.zeros((M,), dtype=jnp.float64),
         branches=SpinSlater(
@@ -737,7 +543,7 @@ def _run_2ck_task(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
 
     def _compute(_run: Run):
         t0 = time.perf_counter()
-        init_st = _2ck_seed_state(t_mat, M, task.seed)
+        init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
         solver = _get_2ck_solver(L, M, spec.max_steps, spec.tol, t=task.t)
         state_opt, E_val, steps, grad_norm, C_r, n0_v, n0_sq = solver(
             jnp.asarray(J_val, dtype=jnp.float64), init_st
@@ -801,17 +607,14 @@ def _run_ed_verification_task(
     def _compute(_run: Run):
         t0 = time.perf_counter()
         E_ed, C_ed = get_ed_reference(task.model)
+        H, t_mat = _ed_hamiltonian(task.model)
         if task.model == "siam":
-            H, t_mat, _, _ = build_siam_hamiltonian(L=6, U=2.0, u_over_gamma=2.0 / 0.36, t=1.0)
             if prev_state is not None and prev_state.n_branches < M:
                 init_st = _siam_expand_state(prev_state, M, seed=task.seed + 13 * M, scale=0.35)
             else:
                 init_st = _siam_seed_state(t_mat, M, task.seed)
-        elif task.model == "2ck":
-            H, t_mat, _, _ = build_2ck_hamiltonian(L=3, g=0.5, t=0.5)
-            init_st = _2ck_seed_state(t_mat, M, task.seed)
         else:
-            raise ValueError(f"Unsupported ED model {task.model!r}.")
+            init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
 
         sol = jax.jit(
             lambda st: minimize_gaussian_sum(
@@ -848,15 +651,6 @@ def _run_ed_verification_task(
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({c: row.get(c, "") for c in columns})
-
-
 def export_summary_csvs(runs_root: Path):
     """Aggregate cached Run records via gaussianx.experiment.records and export CSVs."""
     all_rows = records(root=runs_root)
@@ -880,7 +674,7 @@ def export_summary_csvs(runs_root: Path):
     )
 
     if siam_conv:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "siam_convergence.csv",
             siam_conv,
             [
@@ -898,6 +692,7 @@ def export_summary_csvs(runs_root: Path):
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
 
     # Expand per-cut entropy rows into siam_entropy.csv
@@ -922,10 +717,11 @@ def export_summary_csvs(runs_root: Path):
                 }
             )
     if ent_rows:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "siam_entropy.csv",
             ent_rows,
             ["run", "L", "u_over_gamma", "M", "l", "S2_imp", "S2_free", "S_imp_U"],
+            extras="ignore",
         )
 
     # Expand per-distance 2CK correlation rows into two_channel_kondo.csv
@@ -951,7 +747,7 @@ def export_summary_csvs(runs_root: Path):
                 }
             )
     if kondo_csv_rows:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "two_channel_kondo.csv",
             kondo_csv_rows,
             [
@@ -969,10 +765,11 @@ def export_summary_csvs(runs_root: Path):
                 "n0_mean",
                 "var_n0",
             ],
+            extras="ignore",
         )
 
     if ed_runs:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "ed_verification.csv",
             ed_runs,
             [
@@ -987,6 +784,7 @@ def export_summary_csvs(runs_root: Path):
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
 
     return siam_conv, siam_ent_runs, kondo_runs, ed_runs

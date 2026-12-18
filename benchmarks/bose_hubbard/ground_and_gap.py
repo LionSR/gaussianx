@@ -7,7 +7,6 @@ Outputs in `benchmarks/bose_hubbard/`:
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from pathlib import Path
@@ -19,6 +18,7 @@ from matplotlib.figure import Figure
 from gaussianx import plotting
 from gaussianx.models import bose_hubbard as bh
 from gaussianx.observable import low_rank as lr
+from gaussianx.experiment import write_rows
 
 HERE = Path(__file__).parent
 
@@ -53,10 +53,7 @@ def run_fig1() -> list[dict[str, float]]:
             )
 
     csv_path = HERE / "fig1_ground.csv"
-    with csv_path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
+    write_rows(csv_path, rows)
 
     # Verification printout at mu = 4, U = 1:
     anchor = [r for r in rows if abs(r["U"] - 1.0) < 1e-12 and abs(r["mu"] - 4.0) < 1e-12][0]
@@ -211,10 +208,7 @@ def run_fig4() -> list[dict[str, float]]:
         )
 
     csv_path = HERE / "fig4_higgs.csv"
-    with csv_path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
+    write_rows(csv_path, rows)
     return rows
 
 
