@@ -13,9 +13,9 @@ Uses ``gaussianx`` APIs throughout:
 - ``gaussianx.vqs.GaussianSum``, ``SpinSlater``
 - ``gaussianx.plotting.style``, ``savepdf``
 
-Plus a lightweight, ED-verified (<1e-14) unfolded 2-site DMRG reference solver
+Plus an unfolded 2-site DMRG reference (``gaussianx.tn.build_mpo`` + quimb ``DMRG2``)
 for Figs. 2(a) and 3(a--c) so every published DMRG vs. SGS comparison is reproduced
-with genuine MPS data on the exact same SIAM Hamiltonian.
+with MPS data on the same SIAM Hamiltonian.
 
 Figures reproduced (7 / 7 numerical figures; 0 schematics; 0 tables):
 - Fig. 1 (``fig1_2105_convergence.pdf``): SIAM variance delta_H^2 vs rank R for 6
@@ -65,15 +65,16 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp
 import numpy as np
 import scipy.optimize as spopt
-import scipy.sparse.linalg as spla
 
 import gaussianx as ng
+from gaussianx import tn
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_entropy
 from gaussianx.operator import (
     Hubbard,
     contraction,
+    fermion_density_density_word,
     fermion_quadratic_word,
 )
 from gaussianx.vqs import GaussianSum, SpinSlater
@@ -254,131 +255,38 @@ def get_tck_solver(L_ch: int, R: int, t: float = 0.5):
 
 
 # ---------------------------------------------------------------------------
-# Pure-NumPy unfolded 2-site DMRG reference for SIAM (Figs. 2a and 3)
-# Verified against L=6 exact diagonalization to < 1e-14 (energy & C(r)).
+# Unfolded 2-site DMRG reference for SIAM (Figs. 2a and 3): gaussianx.tn + quimb DMRG2
 # ---------------------------------------------------------------------------
 
 
-def _build_siam_unfolded_mpo(L: int, U: float, u_over_gamma: float, t: float = 1.0) -> list[np.ndarray]:
-    """Unfolded spin-orbital chain [dn(L-1)..dn(0), up(0)..up(L-1)], d=2, D_MPO=5."""
-    gamma = U / u_over_gamma
-    tp = math.sqrt(gamma * t)
-    N = 2 * L
-    I2 = np.eye(2)
-    n_op = np.array([[0.0, 0.0], [0.0, 1.0]])
-    sp = np.array([[0.0, 0.0], [1.0, 0.0]])
-    sm = np.array([[0.0, 1.0], [0.0, 0.0]])
-    W_list = []
-    for j in range(N):
-        W = np.zeros((5, 5, 2, 2), dtype=np.float64)
-        W[0, 0] = I2
-        W[4, 4] = I2
-        if j == L - 1 or j == L:
-            W[0, 4] = -0.5 * U * n_op
-        if j < L - 2 or (j >= L + 1 and j < N - 1):
-            W[0, 1] = -t * sp
-            W[0, 2] = -t * sm
-        elif j == L - 2 or j == L:
-            W[0, 1] = -tp * sp
-            W[0, 2] = -tp * sm
-        elif j == L - 1:
-            W[0, 3] = U * n_op
-        if j > 0 and j != L:
-            W[1, 4] = sm
-            W[2, 4] = sp
-        elif j == L:
-            W[3, 4] = n_op
-        if j == 0:
-            W = W[0:1, :, :, :]
-        elif j == N - 1:
-            W = W[:, 4:5, :, :]
-        W_list.append(W)
-    return W_list
+def _siam_unfolded_mpo(t_mat: np.ndarray, U: float) -> Any:
+    """SIAM MPO on the unfolded spin-orbital chain [dn(L-1)..dn(0), up(0)..up(L-1)] (d=2)."""
+    L = t_mat.shape[0]
+    V = np.zeros((2 * L, 2 * L), dtype=np.float64)
+    V[0, L] = V[L, 0] = U
+    H = fermion_quadratic_word(jnp.asarray(np.kron(np.eye(2), t_mat))) + fermion_density_density_word(
+        jnp.asarray(V)
+    )
+    order = [*range(L - 1, -1, -1), *range(L, 2 * L)]
+    return tn.build_mpo(H, [tn.SpinlessFermionSite()] * (2 * L), site_order=order)
 
 
-def _dmrg_L_step(Lj: np.ndarray, Aj: np.ndarray, Wj: np.ndarray) -> np.ndarray:
-    t1 = np.tensordot(Lj, Aj, axes=([2], [0]))
-    t2 = np.tensordot(t1, Wj, axes=([1, 2], [0, 3]))
-    return np.tensordot(Aj, t2, axes=([0, 1], [0, 3])).transpose(0, 2, 1)
+def _dmrg_sweep(mps: Any, H_mpo: Any, max_bond: int, n_sweeps: int, eig_tol: float) -> tuple[float, Any]:
+    """Warm-started DMRG2 at fixed bond dimension; one sweep is a right-then-left pass."""
+    res = tn.solve_dmrg2(
+        H_mpo,
+        max_bond=max_bond,
+        cutoffs=1.0e-14,
+        p0=mps,
+        max_sweeps=2 * n_sweeps,
+        local_eig_tol=eig_tol,
+    )
+    return res.energy, res.mps
 
 
-def _dmrg_R_step(Rj: np.ndarray, Aj: np.ndarray, Wj: np.ndarray) -> np.ndarray:
-    t1 = np.tensordot(Aj, Rj, axes=([2], [2]))
-    t2 = np.tensordot(Wj, t1, axes=([1, 3], [3, 1]))
-    return np.tensordot(Aj, t2, axes=([1, 2], [1, 3])).transpose(0, 1, 2)
-
-
-def _dmrg_sweep(
-    mps: list[np.ndarray],
-    W: list[np.ndarray],
-    max_bond: int,
-    n_sweeps: int = 3,
-    eig_tol: float = 1.0e-9,
-) -> tuple[float, list[np.ndarray]]:
-    N = len(mps)
-    for j in range(N - 1, 0, -1):
-        cl, d, cr = mps[j].shape
-        U_m, S_m, Vt = np.linalg.svd(mps[j].reshape(cl, d * cr), full_matrices=False)
-        mps[j] = Vt.reshape(-1, d, cr)
-        mps[j - 1] = np.tensordot(mps[j - 1], U_m * S_m, axes=([2], [0]))
-    mps[0] = mps[0] / np.linalg.norm(mps[0])
-
-    R_env: list[np.ndarray] = [np.empty(0)] * N
-    R_env[N - 1] = np.ones((1, 1, 1), dtype=np.float64)
-    for j in range(N - 1, 0, -1):
-        R_env[j - 1] = _dmrg_R_step(R_env[j], mps[j], W[j])
-    L_env: list[np.ndarray] = [np.empty(0)] * N
-    L_env[0] = np.ones((1, 1, 1), dtype=np.float64)
-
-    def _step(j: int, direction: str) -> float:
-        Lj, Rj = L_env[j], R_env[j + 1]
-        W1, W2 = W[j], W[j + 1]
-        cl, d1, _ = mps[j].shape
-        _, d2, cr = mps[j + 1].shape
-        theta0 = np.tensordot(mps[j], mps[j + 1], axes=([2], [0]))
-
-        def matvec(v: np.ndarray) -> np.ndarray:
-            th = v.reshape(cl, d1, d2, cr)
-            t1 = np.tensordot(Lj, th, axes=([2], [0]))
-            t2 = np.tensordot(t1, W1, axes=([1, 2], [0, 3]))
-            t3 = np.tensordot(t2, W2, axes=([3, 1], [0, 3]))
-            return np.tensordot(t3, Rj, axes=([3, 1], [1, 2])).ravel()
-
-        dim = cl * d1 * d2 * cr
-        if dim <= 24:
-            H_loc = np.column_stack([matvec(np.eye(dim)[k]) for k in range(dim)])
-            evals, evecs = np.linalg.eigh(0.5 * (H_loc + H_loc.T))
-            E_loc, v_opt = float(evals[0]), evecs[:, 0]
-        else:
-            op = spla.LinearOperator((dim, dim), matvec=matvec, dtype=np.float64)
-            evals, evecs = spla.eigsh(op, k=1, which="SA", v0=theta0.ravel(), tol=eig_tol, maxiter=30)
-            E_loc, v_opt = float(evals[0]), evecs[:, 0]
-
-        U_m, S_m, Vt = np.linalg.svd(v_opt.reshape(cl * d1, d2 * cr), full_matrices=False)
-        k_keep = max(1, min(max_bond, int(np.sum(S_m > 1.0e-14))))
-        U_m, S_m, Vt = U_m[:, :k_keep], S_m[:k_keep], Vt[:k_keep, :]
-        S_m = S_m / np.linalg.norm(S_m)
-        if direction == "R":
-            mps[j] = U_m.reshape(cl, d1, k_keep)
-            mps[j + 1] = (S_m[:, None] * Vt).reshape(k_keep, d2, cr)
-            L_env[j + 1] = _dmrg_L_step(L_env[j], mps[j], W[j])
-        else:
-            mps[j] = (U_m * S_m[None, :]).reshape(cl, d1, k_keep)
-            mps[j + 1] = Vt.reshape(k_keep, d2, cr)
-            R_env[j] = _dmrg_R_step(R_env[j + 1], mps[j + 1], W[j + 1])
-        return E_loc
-
-    E_last = 0.0
-    for _ in range(n_sweeps):
-        for j in range(N - 1):
-            E_last = _step(j, "R")
-        for j in range(N - 2, -1, -1):
-            E_last = _step(j, "L")
-    return E_last, mps
-
-
-def _mps_siam_correlations(mps: list[np.ndarray], L: int) -> np.ndarray:
+def _mps_siam_correlations(psi: Any, L: int) -> np.ndarray:
     """Exact <S_0 . S_r> for r = 0..L-1 from unfolded SIAM MPS."""
+    mps = tn.extract_mps_arrays(psi)
     N = 2 * L
     I2 = np.eye(2)
     n_op = np.array([[0.0, 0.0], [0.0, 1.0]])
@@ -681,12 +589,8 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
     # Genuine unfolded 2-site DMRG benchmark on the exact same SIAM
     print(f"=== [Figs 2a & 3] Unfolded 2-site DMRG on SIAM L={L}, bonds={cfg.dmrg_bonds} ===")
-    W_mpo = _build_siam_unfolded_mpo(L, U=1.0, u_over_gamma=5.0, t=1.0)
-    rng_d = np.random.default_rng(123)
-    mps = [
-        rng_d.normal(size=(1 if j == 0 else 8, 2, 1 if j == 2 * L - 1 else 8))
-        for j in range(2 * L)
-    ]
+    W_mpo = _siam_unfolded_mpo(t_mat, float(U_vec[0]))
+    mps = tn.random_mps([2] * (2 * L), bond_dim=8, seed=123)
     dmrg_E = np.zeros(len(cfg.dmrg_bonds), dtype=np.float64)
     dmrg_C_map: dict[int, np.ndarray] = {}
     for bi, m_bond in enumerate(cfg.dmrg_bonds):
