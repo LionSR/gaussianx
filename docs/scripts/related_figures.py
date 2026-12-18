@@ -37,6 +37,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "rabi",
         "In trapped ions, a quantized vibration can take the place of the cavity’s light mode.",
     ),
+    "polariton": (
+        "dicke",
+        "Many spins sharing one mode show the opposite side of strong coupling, where the cavity fills with photons.",
+    ),
     "cylinder": (
         "hybrid",
         "On a two-leg ladder, we can keep the coupling fixed and vary how much entanglement the electronic state can carry.",
