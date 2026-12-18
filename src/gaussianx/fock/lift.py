@@ -4,7 +4,7 @@ Lifts every gaussianx `VariationalState` (`Coherent`, `BosonGaussian`, `BosonKet
 `BlochBosonGaussian`, `FermionGaussian`, `SlaterKet`, `SpinSlater`, `HFBKet`,
 `GaussianSum`, `GaussianMixture`, `SymmetryProjectedState`, `SpinCoherent`,
 `ThermalSpinCoherent`, `SUnCoherent`, `ClusterState`, `ExactKet`, `ProductGaussian`,
-`ProductState`, `TransformedState`, `NonGaussian`) to exact Fock-space state vectors
+`ProductState`, `TransformedState`, `NonGaussian`, `CanonicalSpinSlater`) to exact Fock-space state vectors
 or density matrices in `NOTATION.md` conventions, and applies every gaussianx
 transformation directly on Fock kets or density matrices.
 """
@@ -22,7 +22,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 import numpy as np
 
-from ..gaussian import bosons, overlap, transition
+from ..gaussian import bosons, overlap, pfaffian, transition
 from ..lattice import PeriodicLattice
 from ..transformations.cartan import (
     CartanPhase,
@@ -34,6 +34,7 @@ from ..transformations.cartan import (
 from ..transformations.composition import ComposedTransformation
 from ..transformations.conditional_weyl import ConditionalWeyl
 from ..transformations.displacement import LangFirsov, WeylLangFirsov
+from ..transformations.fock_unitary import SpinControlledRotation
 from ..transformations.parity import (
     AndersonParity,
     BosonParityDecoupling,
@@ -58,7 +59,7 @@ from ..vqs.gaussian_sum import (
     SlaterKet,
     SymmetryProjectedState,
 )
-from ..vqs.slater import SpinSlater
+from ..vqs.slater import CanonicalSpinSlater, SpinSlater
 from ..group import su2
 from .compile import (
     _fermion_density_matrix_for_coupling,
@@ -367,6 +368,99 @@ def _lift_spin_slater(state: SpinSlater, space: FermionFock) -> Array:
     z_ud = jnp.zeros((n_s, k_dn), dtype=cdtype)
     U_full = jnp.block([[state.down.astype(cdtype), z_du], [z_ud, state.up.astype(cdtype)]])
     return _lift_slater_ket(SlaterKet(U_full), space)
+
+
+def _exterior_power(M: Array, n_occ: int) -> Array:
+    r"""Exterior power $\Lambda^n(M)$ with entries $\det M[I, J]$ over lexicographic $n$-subsets $I, J$.
+
+    For a unitary $M$ this is the matrix of the orbital rotation
+    $\mathcal{D}(M)$, $\mathcal{D}(M) c_j^\dagger \mathcal{D}(M)^\dagger = \sum_i M_{ij} c_i^\dagger$,
+    in the fixed-$n$ occupation basis of `_slater_fixed_k_vector`. Leading
+    batch axes of `M` are kept. Uses `pfaffian.det_smooth`, so reverse-mode
+    derivatives stay finite at singular minors.
+    """
+    M = jnp.asarray(M)
+    n_modes = M.shape[-1]
+    if n_occ == 0:
+        return jnp.ones(M.shape[:-2] + (1, 1), dtype=M.dtype)
+    combs = np.asarray(list(combinations(range(n_modes), n_occ)), dtype=np.int32)
+    sub = M[..., combs[:, None, :, None], combs[None, :, None, :]]
+    return pfaffian.det_smooth(sub)
+
+
+def _one_body_lift(A: Array, hop: tuple[Array, Array, Array, Array, Array], occ: Array) -> Array:
+    r"""Matrix of $\sum_{ij} A_{ij} c_i^\dagger c_j$ in a fixed-$n$ occupation basis.
+
+    `hop` is the `(src, dst, sign, i, j)` transition table of
+    `SpinSectorSpace.hop_dn` / `hop_up` and `occ` the `(D, L)` occupation
+    table. Leading batch axes of `A` are kept.
+    """
+    src, dst, sgn, i_idx, j_idx = hop
+    occ = jnp.asarray(occ)
+    dim = occ.shape[0]
+    vals = A[..., i_idx, j_idx] * sgn.astype(A.dtype)
+    off = jnp.zeros(A.shape[:-2] + (dim, dim), dtype=A.dtype).at[..., dst, src].add(vals)
+    diag = jnp.einsum("ai,...ii->...a", occ.astype(A.dtype), A)
+    return off + diag[..., :, None] * jnp.eye(dim, dtype=A.dtype)
+
+
+def _lift_canonical_spin_slater_rho(state: CanonicalSpinSlater, space: FermionFock) -> Array:
+    r"""Density matrix $\rho_{0\downarrow} \otimes \rho_{0\uparrow}$ of a `CanonicalSpinSlater` in its spin sector."""
+    n_s = state.n_sites
+    if space.n_modes != 2 * n_s or not space.is_spin_sector:
+        raise ValueError(
+            f"CanonicalSpinSlater with {n_s} sites requires the spin sector "
+            f"FermionFock({2 * n_s}, (n_dn, n_up))."
+        )
+    sp = space.as_spin_sector()
+    if (sp.n_dn, sp.n_up) != (state.n_dn, state.n_up):
+        raise ValueError(
+            f"CanonicalSpinSlater occupation ({state.n_dn}, {state.n_up}) does not match "
+            f"SpinSectorSpace ({sp.n_dn}, {sp.n_up})."
+        )
+
+    def _one(V: Array, x: Array, occ: Array, n_occ: int) -> Array:
+        C = _exterior_power(V, n_occ)
+        w = jax.nn.softmax(-(occ.astype(x.dtype) @ x))
+        return (C * w[None, :]) @ C.conj().T
+
+    rho_dn = _one(state.V_dn, state.x_dn, sp.occ_dn, state.n_dn)
+    rho_up = _one(state.V_up, state.x_up, sp.occ_up, state.n_up)
+    return jnp.kron(rho_dn, rho_up)
+
+
+def _apply_spin_controlled_rotation(
+    U: SpinControlledRotation,
+    vec_or_rho: Array,
+    space: FermionFock,
+    *,
+    dagger: bool,
+) -> Array:
+    r"""Apply $\sum_d e^{i\chi(d)} |d\rangle\langle d|_\downarrow \otimes \mathcal{D}(R_\uparrow(d))$ in a spin sector."""
+    if not isinstance(space, FermionFock) or not space.is_spin_sector:
+        raise TypeError(
+            "SpinControlledRotation requires the spin sector FermionFock(2 * L, (n_dn, n_up))."
+        )
+    sp = space.as_spin_sector()
+    D_dn, D_up = sp.shape
+    d_bits = jnp.asarray(sp.occ_dn).astype(jnp.int32)
+    if U.mode == "linear" and (U.B_k is not None or U.B_0 is not None):
+        # D(exp(A)) = exp(sum_ij A_ij c_i^dag c_j): one matrix exponential per control string.
+        blocks = jax.scipy.linalg.expm(_one_body_lift(U.generator(d_bits), sp.hop_up, sp.occ_up))
+    else:
+        blocks = _exterior_power(U.rotation_matrix(d_bits), sp.n_up)  # (D_dn, D_up, D_up)
+    if U.has_phase:
+        blocks = blocks * jnp.exp(1j * U.phase(d_bits))[:, None, None]
+    if dagger:
+        blocks = blocks.conj().mT
+    arr = jnp.asarray(vec_or_rho)
+    dim = D_dn * D_up
+    if arr.ndim == 2 and arr.shape == (dim, dim):
+        rho = arr.reshape(D_dn, D_up, D_dn, D_up)
+        out = jnp.einsum("duv,dvew,exw->duex", blocks, rho, blocks.conj())
+        return out.reshape(dim, dim)
+    psi = arr.reshape(D_dn, D_up)
+    return jnp.einsum("duv,dv->du", blocks, psi).reshape(dim)
 
 
 def _apply_pair_exponential_to_vacuum(Z: Array, n: int) -> Array:
@@ -830,7 +924,8 @@ def apply_transformation(
     Supports `CartanPhase`, `LocalRotation` (`su2`, `sun`, `cluster`, `so2n`, `sp2n`),
     `NumberTwist`, `LangFirsov`, `WeylLangFirsov`, `ConditionalWeyl`, `ParityFilter`,
     `SpinParityDecoupling`, `BosonParityDecoupling`, `AndersonParity`,
-    `TwoSpinParityDecoupling`, and `ComposedTransformation`.
+    `TwoSpinParityDecoupling`, `SpinControlledRotation` (spin sectors
+    `FermionFock(2 * L, (n_dn, n_up))`), and `ComposedTransformation`.
     """
     fspace = _as_fock_space(space)
 
@@ -840,6 +935,9 @@ def apply_transformation(
         for layer in seq:
             cur = apply_transformation(layer, cur, fspace, dagger=dagger)
         return cur
+
+    if isinstance(U, SpinControlledRotation):
+        return _apply_spin_controlled_rotation(U, vec_or_rho, fspace, dagger=dagger)
 
     if isinstance(U, LocalRotation):
         if U.group in ("su2", "sun", "cluster"):
@@ -1324,6 +1422,12 @@ def density_matrix(
         if not isinstance(fspace, FermionFock):
             raise TypeError(f"FermionGaussian requires FermionFock, got {type(fspace).__name__}.")
         rho = _lift_fermion_gaussian_rho(state, fspace)
+    elif isinstance(state, CanonicalSpinSlater):
+        if not isinstance(fspace, FermionFock):
+            raise TypeError(
+                f"CanonicalSpinSlater requires FermionFock, got {type(fspace).__name__}."
+            )
+        rho = _lift_canonical_spin_slater_rho(state, fspace)
     elif isinstance(state, GaussianMixture):
         p = state.probabilities
         rho = jnp.zeros((dim, dim), dtype=jnp.complex128)
@@ -1391,7 +1495,7 @@ def to_fock(
     r"""Unified entry point lifting any `VariationalState` to a Fock ket `(D,)` or density matrix `(D, D)`.
 
     Automatically returns a density matrix when `return_density_matrix=True` or when
-    `state` is inherently mixed (`GaussianMixture`, `ThermalSpinCoherent`, thermal
+    `state` is inherently mixed (`GaussianMixture`, `ThermalSpinCoherent`, `CanonicalSpinSlater`, thermal
     `SUnCoherent`, or mixed `BosonGaussian` / `FermionGaussian` / `BlochBosonGaussian` /
     `ProductGaussian` / `ProductState` / `TransformedState`), and returns a ket `(D,)`
     for pure states when `return_density_matrix=False`.
@@ -1406,6 +1510,8 @@ def to_fock(
 def _is_definitely_mixed(state: Any) -> bool:
     if isinstance(state, (GaussianMixture, ThermalSpinCoherent)):
         return True
+    if isinstance(state, CanonicalSpinSlater):
+        return state.is_mixed_interior()
     if isinstance(state, SUnCoherent):
         return state.lam is not None
     if isinstance(state, BosonGaussian):

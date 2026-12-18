@@ -294,10 +294,27 @@ class SpinControlledRotation(Unitary):
             return jax.vmap(_perm_one)(flat).reshape(batch + (L, L))
 
         # Linear mode: R_up(d) = exp(0.5 * (B(d) - B(d)^dagger)).
-        arrays = [x for x in (self.B_k, self.B_0) if x is not None]
-        if not arrays:
+        if self.B_k is None and self.B_0 is None:
             rdtype = jnp.asarray(0.0).dtype
             return jnp.broadcast_to(jnp.eye(L, dtype=rdtype), batch + (L, L))
+        return expm(self.generator(d))
+
+    def generator(self, d_bits: Array) -> Array:
+        r"""Return the anti-Hermitian $(..., L, L)$ generator $A(d)$ with $R_\uparrow(d) = \exp(A(d))$.
+
+        Defined in `'linear'` mode only; a `'conditional_permutation'` rotation
+        has no smooth generator.
+        """
+        if self.mode != "linear":
+            raise ValueError(
+                f"generator() requires mode='linear', got mode={self.mode!r}."
+            )
+        d = jnp.asarray(d_bits)
+        if d.ndim < 1:
+            raise ValueError(f"Expected d_bits with shape (..., L), got {d.shape}.")
+        L = d.shape[-1]
+        batch = d.shape[:-1]
+        arrays = [x for x in (self.B_k, self.B_0) if x is not None]
         dt = jnp.result_type(*arrays, jnp.asarray(0.0).dtype)
         B = jnp.zeros(batch + (L, L), dtype=dt)
         if self.B_k is not None:
@@ -308,8 +325,7 @@ class SpinControlledRotation(Unitary):
             if self.B_0.ndim < 2 or self.B_0.shape[-2:] != (L, L):
                 raise ValueError(f"B_0 must have trailing shape ({L}, {L}), got {self.B_0.shape}.")
             B = B + self.B_0.astype(dt)
-        A = 0.5 * (B - B.conj().mT)
-        return expm(A)
+        return 0.5 * (B - B.conj().mT)
 
     def rotated_up_frame(self, ref_up_frame: Array, d_bits: Array) -> Array:
         r"""Apply $R_\uparrow(d)$ to an up-spin orbital frame `(..., L, K)`."""

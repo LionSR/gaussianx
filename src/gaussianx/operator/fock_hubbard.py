@@ -14,6 +14,7 @@ Supports both pure `SpinSlater` and thermal `CanonicalSpinSlater` reference stat
 
 import functools
 import itertools
+import math
 from typing import NamedTuple
 
 import jax
@@ -586,6 +587,95 @@ def down_marginal_energy(
         a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((-1, n_dn))
         out = jax.vmap(_one)(d_f, a_dn_f)
     return out.reshape(batch)
+
+
+def down_marginal_expectation(
+    H: Hubbard,
+    state: NonGaussian | SpinSlater | CanonicalSpinSlater,
+    *,
+    edges: Array | None = None,
+) -> Array:
+    r"""Exact energy $\mathrm{Tr}(\rho H)$ summed over every spin-$\downarrow$ occupation, without division.
+
+    Enumerates all $\binom{L}{n_\downarrow}$ spin-$\downarrow$ bitstrings $d$ and
+    accumulates the weighted conditional energies of `down_marginal_energy`
+    as products of density-matrix elements:
+
+    $$
+    \mathrm{Tr}(\rho H) = \sum_d \Bigl[\rho_\downarrow(d, d)\, E_{\mathrm{diag}}(d)
+    + \sum_{d'} H^{\downarrow}_{d d'}\, \rho_\downarrow(d', d)\,
+      e^{i(\chi(d') - \chi(d))}\,
+      \mathrm{Tr}_\uparrow\bigl[\rho_{0\uparrow}\,
+      \mathcal{D}\bigl(R_\uparrow(d)^\dagger R_\uparrow(d')\bigr)\bigr]\Bigr],
+    $$
+
+    where $E_{\mathrm{diag}}(d)$ collects the onsite, interaction and
+    spin-$\uparrow$ kinetic energies at fixed $d$, and
+    $\rho_\downarrow(d', d) = \psi_\downarrow(d')\psi_\downarrow(d)^*$ for a
+    `SpinSlater` reference or the eigenlabel-summed minor
+    $\det \tilde{A}_\downarrow[d', d]$ for a `CanonicalSpinSlater` reference.
+    The local ratio $\rho_\downarrow(d', d) / \rho_\downarrow(d, d)$ never
+    appears, so the value and its reverse-mode gradient stay finite when some
+    $\rho_\downarrow(d, d)$ vanish (nodes of a pure reference, or frozen
+    occupations of a cold thermal one). The cost is
+    $O\bigl(\binom{L}{n_\downarrow} |E|\, L^4\bigr)$; use the sampled
+    estimators of `observable.fock_estimators` beyond small $L$.
+
+    Returns the real total energy, including any $-\mu$ term on the diagonal
+    of `H.hopping`.
+    """
+    ref, U, L, n_dn, n_up = _unwrap_fock_state(state, allow_symmetric=False)
+    h, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
+    n_edges = int(edges_arr.shape[0])
+    d_idx_all = jnp.asarray(
+        np.asarray(list(itertools.combinations(range(L), n_dn)), dtype=np.int32).reshape(
+            (math.comb(L, n_dn), n_dn)
+        )
+    )
+    d_bits_all = fock_slater.indices_to_bits(d_idx_all, L)
+
+    canonical_ref = isinstance(ref, CanonicalSpinSlater)
+    if canonical_ref:
+        _, P_0_up = ref.one_body_density()
+        A_dn = (
+            _scaled_canonical_matrix(ref.V_dn, ref.x_dn, n_dn) if 0 < n_dn < L else None
+        )
+    else:
+        P_0_up = ref.up @ ref.up.conj().T
+        A_dn = None
+
+    def _rho_dn(bra_idx: Array, ket_idx: Array) -> Array:
+        if not canonical_ref:
+            return fock_slater.slater_fock_amplitude(
+                ref.down, bra_idx
+            ) * fock_slater.slater_fock_amplitude(ref.down, ket_idx).conj()
+        if A_dn is None:
+            return jnp.ones((), dtype=P_0_up.dtype)
+        return pfaffian.det_smooth(_gather_submatrix_2d(A_dn, bra_idx, ket_idx))
+
+    def _one(d_row: Array, d_idx: Array) -> Array:
+        R_0 = U.rotation_matrix(d_row)
+        P_up_rot = R_0 @ P_0_up @ R_0.conj().mT
+        d_f = d_row.astype(P_up_rot.real.dtype)
+        e_diag = (
+            jnp.sum(onsite * d_f)
+            + jnp.sum(h * P_up_rot.mT).real
+            + jnp.sum(U_int * d_f * jnp.diagonal(P_up_rot).real)
+        )
+        total = _rho_dn(d_idx, d_idx).real * e_diag
+        if n_edges == 0 or n_dn == 0 or n_dn == L:
+            return total
+
+        dn_valid, _, _, dn_me, dn_bits, dn_idx = fock_slater._single_spin_hops(
+            d_row, edges_arr, t_edge, n_dn
+        )
+        rho_hop = jax.vmap(lambda dp: _rho_dn(dp, d_idx))(dn_idx)
+        f_up = U.down_hop_trace_factor(ref, d_row, dn_bits)
+        if U.has_phase:
+            f_up = f_up * jnp.exp(1j * (U.phase(dn_bits) - U.phase(d_row)))
+        return total + jnp.sum(jnp.where(dn_valid, dn_me * rho_hop * f_up, 0)).real
+
+    return jnp.sum(jax.vmap(_one)(d_bits_all, d_idx_all))
 
 
 def exact_density_correlations_down(
