@@ -534,7 +534,6 @@ class ExactRabiHubbardDynamicsResult:
     entanglement_bits: Array | None
     energy: Array
     cutoff_tail: Array
-    psi_final: Array
     space: ProductSpace
     mode_basis: str
 
@@ -707,14 +706,15 @@ def rabi_hubbard_fock_observables(
     *,
     compute_corr: bool = False,
     compute_entanglement: bool = False,
-) -> tuple[Array, Array, Array | None, Array, Array, float, float | None]:
+) -> tuple[Array, Array, Array | None, Array, Array, Array, Array | None]:
     r"""Spin and phonon observables of a Fock ket from `rabi_hubbard_fock_operator`, after normalizing it.
 
     Returns `(sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, entropy)`. `corr_xx`
     is the connected $\langle\sigma_x^i \sigma_x^j\rangle$ matrix, or `None` without
     `compute_corr`. `tail` is the largest probability of finding a mode in its highest
     retained Fock state. `entropy` is the half-chain entanglement entropy in bits, or `None`
-    unless `compute_entanglement` is set in the local basis with even `n_sites`.
+    unless `compute_entanglement` is set in the local basis with even `n_sites`. The
+    function is traceable, so it serves as an observer of `fock.evolve`.
     """
     N = n_sites
     d_spin = 1 << N
@@ -732,29 +732,16 @@ def rabi_hubbard_fock_observables(
     sigma_z = prob_s @ sz_mat
 
     sx_ps = [_apply_spin_pauli_on_product(p, i, N, "X") for i in range(N)]
-    sigma_x = jnp.array([jnp.real(jnp.vdot(p, sx_ps[i])) for i in range(N)], dtype=jnp.float64)
+    sigma_x = jnp.stack([jnp.real(jnp.vdot(p, sx_p)) for sx_p in sx_ps])
 
     corr_xx: Array | None = None
     if compute_corr:
-        sxx = np.zeros((N, N), dtype=np.float64)
-        for i in range(N):
-            sxx[i, i] = 1.0
-            for j in range(i + 1, N):
-                val = float(jnp.real(jnp.vdot(sx_ps[i], sx_ps[j])))
-                sxx[i, j] = sxx[j, i] = val
-        sx_np = np.asarray(sigma_x)
-        corr_xx = jnp.asarray(sxx - np.outer(sx_np, sx_np), dtype=jnp.float64)
+        sxx = jnp.stack([jnp.stack([jnp.real(jnp.vdot(a, b)) for b in sx_ps]) for a in sx_ps])
+        corr_xx = sxx - jnp.outer(sigma_x, sigma_x)
 
     # Boson 1-RDM P_mode[m, n] = <c_m^dag c_n> in active mode basis
-    b_ps = [_apply_boson_mode_op(p, m, cuts, "b") for m in range(N)]
-    P_mode = np.zeros((N, N), dtype=np.complex128)
-    for m in range(N):
-        P_mode[m, m] = float(jnp.real(jnp.vdot(b_ps[m], b_ps[m])))
-        for n in range(m + 1, N):
-            val = complex(jnp.vdot(b_ps[m], b_ps[n]))
-            P_mode[m, n] = val
-            P_mode[n, m] = np.conj(val)
-    P_mode_j = jnp.asarray(P_mode)
+    b_ps = jnp.stack([_apply_boson_mode_op(p, m, cuts, "b").reshape(-1) for m in range(N)])
+    P_mode_j = b_ps.conj() @ b_ps.T
 
     if mode_basis == "local":
         n_local = jnp.real(jnp.diagonal(P_mode_j))
@@ -766,13 +753,9 @@ def rabi_hubbard_fock_observables(
 
     # Cutoff boundary probability: max over modes of P(n_m == cut_m - 1)
     prob_b = jnp.sum(jnp.abs(p) ** 2, axis=0).reshape(cuts)
-    tail = 0.0
-    for m in range(N):
-        sl = [slice(None)] * N
-        sl[m] = cuts[m] - 1
-        tail = max(tail, float(jnp.sum(prob_b[tuple(sl)])))
+    tail = jnp.max(jnp.stack([jnp.sum(jnp.take(prob_b, cuts[m] - 1, axis=m)) for m in range(N)]))
 
-    ent_bits: float | None = None
+    ent_bits: Array | None = None
     if compute_entanglement and mode_basis == "local" and N % 2 == 0:
         half = N // 2
         # Left block: spins 0..half-1 and local bosons 0..half-1
@@ -785,7 +768,7 @@ def rabi_hubbard_fock_observables(
         p_eig = svals**2
         mask = p_eig > 1e-15
         safe = jnp.where(mask, p_eig, 1.0)
-        ent_bits = float(-jnp.sum(jnp.where(mask, p_eig * jnp.log2(safe), 0.0)))
+        ent_bits = -jnp.sum(jnp.where(mask, p_eig * jnp.log2(safe), 0.0))
 
     return sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, ent_bits
 
@@ -839,7 +822,7 @@ def exact_rabi_hubbard_fock_ground(
         corr_xx=cxx,
         n_local=n_loc,
         n_collective=n_col,
-        cutoff_tail=tail,
+        cutoff_tail=float(tail),
     )
 
 
@@ -856,7 +839,7 @@ def exact_rabi_hubbard_fock_dynamics(
     dense_threshold: int = 1024,
     compute_entanglement: bool = False,
 ) -> ExactRabiHubbardDynamicsResult:
-    r"""Propagate exact Rabi–Hubbard Schrödinger dynamics via `gaussianx.fock.expm_step`.
+    r"""Propagate exact Rabi–Hubbard Schrödinger dynamics via `gaussianx.fock.evolve`.
 
     Starts from $|\uparrow, 0\rangle^{\otimes N}$ (`initial_spin="up"`) or
     $|\downarrow, 0\rangle^{\otimes N}$ (`initial_spin="down"`) and returns
@@ -876,70 +859,25 @@ def exact_rabi_hubbard_fock_dynamics(
     spin_idx = 0 if initial_spin == "up" else (d_spin - 1)
     psi0 = psi0.at[spin_idx, 0].set(1.0).reshape(-1)
 
-    dt = float(t_max) / int(n_steps)
     times = jnp.linspace(0.0, float(t_max), int(n_steps) + 1, dtype=jnp.float64)
 
-    sz_list: list[Array] = []
-    nloc_list: list[Array] = []
-    ncol_list: list[Array] = []
-    ent_list: list[float] = []
-    e_list: list[float] = []
-    tail_list: list[float] = []
-
-    def _record(psi_cur: Array) -> None:
+    def observe(psi: Array):
         sz, _, _, n_loc, n_col, tail, ent = rabi_hubbard_fock_observables(
-            psi_cur,
-            N,
-            cuts,
-            V_modes,
-            mode_basis,
-            compute_corr=False,
-            compute_entanglement=compute_entanglement,
+            psi, N, cuts, V_modes, mode_basis, compute_entanglement=compute_entanglement
         )
-        sz_list.append(sz)
-        nloc_list.append(n_loc)
-        ncol_list.append(n_col)
-        tail_list.append(tail)
-        e_list.append(float(jnp.real(fock.expect(H_op, psi_cur))))
-        if compute_entanglement and ent is not None:
-            ent_list.append(ent)
+        return sz, n_loc, n_col, ent, jnp.real(fock.expect(H_op, psi)), tail
 
-    if space.dim <= int(dense_threshold):
-        evals, evecs = fock.eigh(H_op)
-        c0 = evecs.conj().T @ psi0
-        psi_cur = psi0
-        for step in range(int(n_steps) + 1):
-            t_val = times[step]
-            psi_cur = evecs @ (jnp.exp(-1j * evals * t_val) * c0)
-            _record(psi_cur)
-    else:
-        psi_cur = psi0
-        _record(psi_cur)
-        step_fn = jax.jit(
-            lambda p: fock.expm_step(
-                H_op, p, dt, imag=True, m=int(krylov_m), dense_threshold=0
-            )
-        )
-        for _ in range(int(n_steps)):
-            psi_cur = step_fn(psi_cur)
-            nrm = jnp.linalg.norm(psi_cur)
-            psi_cur = psi_cur / jnp.where(nrm > 0.0, nrm, 1.0)
-            _record(psi_cur)
-
-    ent_arr = (
-        jnp.asarray(ent_list, dtype=jnp.float64)
-        if compute_entanglement and len(ent_list) == int(n_steps) + 1
-        else None
+    sigma_z, n_local, n_collective, entropy, energy, tail = fock.evolve(
+        H_op, psi0, times, observe, m=int(krylov_m), dense_threshold=dense_threshold
     )
     return ExactRabiHubbardDynamicsResult(
         times=times,
-        sigma_z=jnp.stack(sz_list, axis=0),
-        n_local=jnp.stack(nloc_list, axis=0),
-        n_collective=jnp.stack(ncol_list, axis=0),
-        entanglement_bits=ent_arr,
-        energy=jnp.asarray(e_list, dtype=jnp.float64),
-        cutoff_tail=jnp.asarray(tail_list, dtype=jnp.float64),
-        psi_final=psi_cur,
+        sigma_z=sigma_z,
+        n_local=n_local,
+        n_collective=n_collective,
+        entanglement_bits=entropy,
+        energy=energy,
+        cutoff_tail=tail,
         space=space,
         mode_basis=mode_basis,
     )

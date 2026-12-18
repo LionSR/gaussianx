@@ -197,26 +197,17 @@ def quench(
     The density is meaningful for Kondo couplings only.
     """
 
-    def sample(state, t):
+    def step(carry, t):
+        return rotating_step(carry[0], k, g, Delta, t, dt), t + dt
+
+    def observe(carry):
+        state, t = carry
         d = lab_mean(state[0], k, t)
         return jnp.stack(lab_energy(state, k, g, Delta, t)), spin_density(d, k, radius)
 
-    def advance(state, i):
-        t = i * stride * dt
-        state = jax.lax.fori_loop(
-            0,
-            stride,
-            lambda j, y: rotating_step(y, k, g, Delta, t + j * dt, dt),
-            state,
-        )
-        return state, sample(state, t + stride * dt)
-
-    final, history = jax.lax.scan(advance, initial, jnp.arange(samples))
-    series = jax.tree.map(
-        lambda first, rest: jnp.concatenate((first[None], rest)),
-        sample(initial, 0.0),
-        history,
-    )
+    starts = dt * jnp.arange(samples * stride).reshape(samples, stride)
+    start = (initial, jnp.zeros((), starts.dtype))
+    (final, _), series = dynamics.record_steps(step, start, starts, observe)
     return final, *series
 
 

@@ -352,22 +352,16 @@ def minimize_variance_flow(
 def _build_rt_tdvp_jit(Lx: int, Ly: int, n_steps: int, sub_steps: int):
     @jax.jit
     def _run(U_start: Array, adj: Array, dt: Array, J: Array, V: Array) -> Array:
-        h_dt = dt / float(sub_steps)
-
         def _rhs(U: Array) -> Array:
             P = U @ U.conj().T
             _, hm = tv_energy_and_mf(P, adj, J=J, V=V)
             return -1j * (hm @ U)
 
-        def _substep(U: Array, _: None) -> tuple[Array, None]:
-            return polar_retract(dynamics.rk4_step(_rhs, U, h_dt)), None
+        def _step(U: Array, h: Array) -> Array:
+            return polar_retract(dynamics.rk4_step(_rhs, U, h))
 
-        def _outer(U_cur: Array, _: None):
-            U_end, _ = jax.lax.scan(_substep, U_cur, None, length=sub_steps)
-            return U_end, U_end
-
-        _, traj = jax.lax.scan(_outer, U_start, None, length=n_steps)
-        return jnp.concatenate([U_start[None, :, :], traj], axis=0)
+        dts = jnp.full((n_steps, sub_steps), dt / sub_steps)
+        return dynamics.record_steps(_step, U_start, dts, lambda U: U)[1]
 
     return _run
 
