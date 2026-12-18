@@ -17,11 +17,13 @@ Submodules:
 - `landau`: `gaussian_repulsion_mU` and the analytical `LandauBosePolaron` model (`2306.09075` Sec. 6).
 - `beyond_bogoliubov`: finite-range `BeyondBogoliubovBosePolaron` (`CS` / `GS` / `DE`) and
   zero-density tangent-space equivalence (`2306.09075`).
+- `quench_dynamics`: `BosePolaronQuenchModel`, coherent-state and single-excitation interaction
+  quenches and bound states of Bogoliubov excitations (`1604.06469`).
 
 Use `with jax.enable_x64():` for continuum radial quadratures and high-precision thresholds.
 """
 
-from . import beyond_bogoliubov, landau, spherical
+from . import beyond_bogoliubov, landau, quench_dynamics, spherical
 from .beyond_bogoliubov import (
     BeyondBogoliubovBosePolaron,
     _cluster_spectral_weights,
@@ -41,6 +43,14 @@ from .landau import (
     _aB_over_LU_numerov,
     gaussian_repulsion_mU,
 )
+from .quench_dynamics import (
+    BosePolaronQuenchModel,
+    QuenchTrajectory,
+    chevy_hamiltonian,
+    chevy_levels,
+    chevy_quench,
+    coherent_quench,
+)
 from .spherical import (
     SphericalBosePolaron,
     SphericalMomentumGrid,
@@ -57,16 +67,23 @@ from .spherical import (
 
 __all__ = [
     "BeyondBogoliubovBosePolaron",
+    "BosePolaronQuenchModel",
     "LandauBosePolaron",
+    "QuenchTrajectory",
     "SphericalBosePolaron",
     "SphericalMomentumGrid",
     "beyond_bogoliubov",
+    "chevy_hamiltonian",
+    "chevy_levels",
+    "chevy_quench",
+    "coherent_quench",
     "efimov_trimer_energy",
     "efimov_trimer_threshold",
     "find_polaron_instability_a",
     "gaussian_attraction_mug",
     "gaussian_repulsion_mU",
     "landau",
+    "quench_dynamics",
     "solve_beyond_bogoliubov_coherent",
     "solve_beyond_bogoliubov_de",
     "solve_beyond_bogoliubov_gaussian",
