@@ -119,7 +119,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **Method** Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
 
 - [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Figs. 3, 5, 6(d–f)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-6-quench-dynamics)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-photon-cutoff)<br>
-    **Partial** Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve.
+    **Partial** Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve. [**Partial**](https://github.com/LionSR/gaussianx/pull/149)
 
 
 
@@ -155,7 +155,7 @@ Each open question links to the comparison and the evidence needed to resolve it
     **S2** **C3** **Formula** Check which terms the published zero-photon points keep.
 
 - [ ] **[Emitter in a waveguide · Array length in Fig. 2(a, b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-array-length-in-fig-2a-b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-displacement-size)<br>
-    **S2** **C4** **Inferred** **Missing input** Confirm the array length and the plotted subset of modes.
+    **S2** **C4** **Inferred** **Missing input** Confirm the array length and the plotted subset of modes. [**Inferred**](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/fig_xi_size_scan.csv)
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     **Sampling** **Missing input** Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.

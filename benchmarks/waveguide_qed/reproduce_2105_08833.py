@@ -20,6 +20,9 @@ Suites
   (`Fig. 10 / fig_nc`).
 - `quench`: All three real-time quench protocols $d_i \to d_f$ in DSC and ESC
   regimes (`Fig. 6(a–i) / fig_quench`) plus short-time `gl4_step` verification.
+- `cutoff`: One quench protocol at a chosen photon cutoff $N_c$ with the
+  matrix-free Krylov propagator, for the convergence of `Fig. 6(a–f)` in $N_c$.
+  Not part of `all`; `plot` uses whichever of these runs are saved.
 - `scattering`: Nonperturbative single-photon scattering $T(\omega), R(\omega)$
   and linewidth turnover (AD vs. RWA), plus $N_b = 200$ continuum waveguide
   canonical vs. `lbfgs` variational polaron dressing and virtual photon cloud.
@@ -34,6 +37,7 @@ Run from the repository root::
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 import platform
 import resource
@@ -63,6 +67,7 @@ from gaussianx.experiment import (
     cache_or_run,
     read_rows,
     run_cli,
+    runs,
     write_rows,
 )
 from gaussianx.models import waveguide_qed as wq
@@ -78,6 +83,8 @@ def _hardware_label() -> str:
     sys_name = platform.system().lower()
     if sys_name == "darwin" and ("arm" in mach or "aarch" in mach):
         return "Apple Silicon CPU (float64)"
+    if jax.default_backend() == "gpu":
+        return "GPU (float64)"
     return f"CPU ({mach}, float64)"
 
 
@@ -118,7 +125,8 @@ class StaticParametersTask(WaveguideQEDTask):
     """Fig. 2 (fig_xi), Fig. 4 (fig_veff), Fig. 7 (fig_G12), Fig. 9 (fig_frg)."""
 
     m_xi: int = 10
-    m_xi_scan: tuple[int, ...] = (10, 20, 50, 100)
+    m_xi_modes: int = 43  # L = 85 for Fig. 2(a, b), inferred from the size scan
+    m_xi_scan: tuple[int, ...] = (10, 20, 40, 42, 43, 44, 46, 50, 100)
     m_veff: int = 15
     n_g_xi_modes: int = 61
     n_g_xi_photons: int = 37
@@ -128,7 +136,7 @@ class StaticParametersTask(WaveguideQEDTask):
 
     @property
     def slug(self) -> str:
-        return f"static-M{self.m_xi}-{self.m_veff}-scan{len(self.m_xi_scan)}-frg{self.n_eta_frg}"
+        return f"static-M{self.m_xi}-{self.m_xi_modes}-{self.m_veff}-scan{len(self.m_xi_scan)}-frg{self.n_eta_frg}"
 
 
 class SpectrumTask(WaveguideQEDTask):
@@ -162,6 +170,24 @@ class QuenchTask(WaveguideQEDTask):
         return f"quench-M{self.m_dsc}-{self.m_esc}-nc{self.n_photon_cutoff}-a{self.alpha_cutoff}"
 
 
+class QuenchCutoffTask(WaveguideQEDTask):
+    """One Fig. 6 protocol at one photon cutoff with the matrix-free Krylov integrator."""
+
+    protocol: Literal["a", "b", "c"] = "a"
+    n_photon_cutoff: int = 4
+    alpha_cutoff: int = 24
+    dt: float = 0.05
+    t_max: float = 0.0  # 0 selects the published heat-map window
+    krylov_dim: int = 16
+
+    @property
+    def slug(self) -> str:
+        return (
+            f"cutoff-{self.protocol}-nc{self.n_photon_cutoff}-a{self.alpha_cutoff}"
+            f"-dt{self.dt:g}-T{self.t_max:g}"
+        )
+
+
 class ScatteringContinuumTask(WaveguideQEDTask):
     """Single-photon AD vs RWA scattering + N_b=200 continuum variational polaron."""
 
@@ -178,8 +204,9 @@ class ScatteringContinuumTask(WaveguideQEDTask):
 class WaveguideConfig(Config):
     """Top-level CLI configuration for `reproduce_2105_08833.py`."""
 
-    suite: Literal["static", "spectrum", "quench", "scattering", "plot", "all"] = "all"
+    suite: Literal["static", "spectrum", "quench", "cutoff", "scattering", "plot", "all"] = "all"
     force: bool = False
+    cutoff: QuenchCutoffTask = QuenchCutoffTask()
     resources: Resources = Resources()
 
 
@@ -200,7 +227,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             )
             return ad["omega_dressed"], ad["xi_n"]
 
-        om_all, xi_all = _sweep(_ad, g_modes)
+        om_all, xi_all = _sweep(lambda gv: _ad(gv, task.m_xi_modes), g_modes)
 
         # The paper does not state L for Fig. 2(a,b); xi_n scales as L^(-1/2) for n != 0.
         g_scan = np.geomspace(0.1, 30.0, 100)
@@ -214,6 +241,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
                     "xi0_max": f"{xi_m[:, 0].max():.6f}",
                     "xi_rest_g0.1": f"{xi_m[0, 1:].max():.6f}",
                     "xi_rest_max": f"{xi_m[:, 1:].max():.6f}",
+                    "g_at_xi_rest_max": f"{g_scan[xi_m[:, 1:].max(axis=1).argmax()]:.4f}",
                 }
             )
 
@@ -662,6 +690,72 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Suite 3b: Photon-cutoff convergence of the quench (matrix-free Krylov)
+# ---------------------------------------------------------------------------
+
+
+def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
+    pr = QUENCH_PROTOCOLS[task.protocol]
+    defaults = QuenchTask()
+    m = defaults.m_esc if task.protocol == "c" else defaults.m_dsc
+    t_max = task.t_max or pr["t_map"]
+    times = np.linspace(0.0, t_max, int(round(t_max / task.dt)) + 1)
+    t0 = time.perf_counter()
+    with jax.enable_x64():
+        p_i, p_f = (
+            wq.waveguide_qed_bath(m, g=pr["g"], bandwidth=pr["J"], v=pr["v"], d=d)
+            for d in (pr["d_i"], pr["d_f"])
+        )
+        q = wq.evolve_waveguide_quench(
+            p_i,
+            p_f,
+            jnp.asarray(times),
+            n_photon_cutoff=task.n_photon_cutoff,
+            alpha_cutoff=task.alpha_cutoff,
+            n_grid=161,
+            x_max=pr["x_max"],
+            integrator="krylov",
+            substeps=1,
+            krylov_dim=task.krylov_dim,
+        )
+        q = jax.tree.map(np.asarray, q)
+    wall_s = time.perf_counter() - t0
+    run.save_arrays({"times": times, "x": q["x_sites"], "n_xt": q["n_x_t"]})
+    return {
+        "wall_s": round(wall_s, 3),
+        "peak_rss_mb": round(_peak_rss_mb(), 1),
+        "hardware": _hardware_label(),
+        "steps": len(times) - 1,
+        "n0_t0": float(q["n_origin_t"][0]),
+        "initial_norm": float(q["initial_norm"]),
+        "ground_residual": float(q["ground_residual"]),
+        "energy_drift": float(q["energy_drift"]),
+        "norm_drift": float(q["norm_drift"]),
+    }
+
+
+def _cutoff_runs() -> dict[str, dict[int, dict[str, Any]]]:
+    """Saved Krylov runs by protocol and photon cutoff, keeping the longest run of each."""
+    found: dict[str, dict[int, dict[str, Any]]] = {k: {} for k in QUENCH_PROTOCOLS}
+    reference = QuenchCutoffTask()
+    for run in runs(RUNS_ROOT):
+        if not (run.complete and run.arrays_path.is_file()):
+            continue
+        cfg = run.raw_config
+        # Traces are compared sample by sample, so keep one time step and emitter basis.
+        if cfg.get("type") != QuenchCutoffTask.__name__ or any(
+            cfg[name] != getattr(reference, name) for name in ("alpha_cutoff", "dt", "krylov_dim")
+        ):
+            continue
+        arrays = run.load_arrays() | {"metrics": run.metrics}
+        key, nc = cfg["protocol"], int(cfg["n_photon_cutoff"])
+        best = found[key].get(nc)
+        if best is None or arrays["times"][-1] > best["times"][-1]:
+            found[key][nc] = arrays
+    return found
+
+
+# ---------------------------------------------------------------------------
 # Suite 4: Single-photon scattering + N_b=200 continuum variational polaron
 # ---------------------------------------------------------------------------
 
@@ -799,7 +893,7 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
+def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
     import matplotlib.pyplot as plt
     from matplotlib.gridspec import GridSpec
     from matplotlib.colors import LogNorm
@@ -820,7 +914,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         # (a) Renormalized photon frequencies Omega_n
         ax = axes[0]
         ax.loglog(gm, om[:, 0], color=plotting.RUST, lw=1.6, label=r"Dominant mode $n = 0$")
-        for idx, n in enumerate((1, 3, 5, 7, 9)):
+        for idx, n in enumerate(range(1, om.shape[1], 4)):
             ax.loglog(
                 gm,
                 om[:, n],
@@ -833,7 +927,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         ax.set_ylabel(r"$\Omega_n / \omega_c$")
         ax.set_xlim(0.1, 30.0)
         ax.set_ylim(0.6, 50.0)
-        ax.set_title(r"(a) Renormalized frequencies $\Omega_n$ ($J = 0.2$)")
+        ax.set_title(r"(a) Renormalized frequencies $\Omega_n$ ($J = 0.2$, $L = 85$, every fourth mode)")
         ax.legend(loc="upper left")
         ax.annotate(
             r"$\Omega_0 \simeq \sqrt{\omega_c^2 + 2g^2}$",
@@ -847,7 +941,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         # (b) Displacement parameters xi_n
         ax = axes[1]
         ax.loglog(gm, xi[:, 0], color=plotting.RUST, lw=1.6, label=r"Dominant $\xi_0$")
-        for idx, n in enumerate((1, 3, 5, 7, 9)):
+        for idx, n in enumerate(range(1, om.shape[1], 4)):
             ax.loglog(
                 gm,
                 np.maximum(xi[:, n], 1e-6),
@@ -860,10 +954,10 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         ax.set_ylabel(r"$\xi_n / x_{\omega_c}$")
         ax.set_xlim(0.1, 30.0)
         ax.set_ylim(5e-3, 0.5)
-        ax.set_title(r"(b) Displacement parameters $\xi_n$ ($L = 19$)")
-        ax.legend(loc="lower left")
+        ax.set_title(r"(b) Displacement parameters $\xi_n$ ($L = 85$)")
+        ax.legend(loc="lower right")
         ax.text(10.0, 0.21, r"$\propto g^{-1/2}$", color=plotting.RUST, fontsize=8)
-        ax.text(2.2, 0.0075, r"$\propto g^{-1}$", color=plotting.BLUE, fontsize=8)
+        ax.text(4.0, 0.022, r"$\propto g^{-1}$", color=plotting.BLUE, fontsize=8)
 
         # (c) Total photon numbers (2 lowest eigenstates, AD vs Coulomb)
         ax = axes[2]
@@ -1133,6 +1227,18 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         }
         for col_i, (key, pn) in enumerate(panels.items()):
             pr = QUENCH_PROTOCOLS[key]
+            # Panels (a-f) use the largest photon cutoff that covers the window, if one is saved.
+            x_map, t_map, n_map = qu[f"x_{key}"], qu[f"t_map_{key}"], qu[f"n_xt_{key}"]
+            t_trace, n_trace, nc_label = qu[f"t_trace_{key}"], qu[f"n0_{key}"], 2
+            for nc, r in sorted(cutoff_runs[key].items()):
+                origin = r["n_xt"][:, len(r["x"]) // 2]
+                if r["times"][-1] >= pr["t_trace"] - 1e-9:
+                    keep = r["times"] <= pr["t_trace"] + 1e-9
+                    t_trace, n_trace, nc_label = r["times"][keep], origin[keep], nc
+                if r["times"][-1] >= pr["t_map"] - 1e-9:
+                    keep = r["times"] <= pr["t_map"] + 1e-9
+                    step = max(int(keep.sum()) // 400, 1)
+                    x_map, t_map, n_map = r["x"], r["times"][keep][::step], r["n_xt"][keep][::step]
             title = (
                 rf"$g={pr['g']:g}, J={pr['J']:g}, v={pr['v']:g}$, "
                 rf"$d: {pr['d_i']:g}\!\to\!{pr['d_f']:g}$"
@@ -1140,9 +1246,9 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
             ax0 = axes[0, col_i]
             vmin = 10**-4.5
             pcm = ax0.pcolormesh(
-                qu[f"x_{key}"],
-                qu[f"t_map_{key}"],
-                np.clip(qu[f"n_xt_{key}"], vmin, pn["vmax"]),
+                x_map,
+                t_map,
+                np.clip(n_map, vmin, pn["vmax"]),
                 norm=LogNorm(vmin=vmin, vmax=pn["vmax"]),
                 cmap="viridis",
                 shading="auto",
@@ -1157,8 +1263,10 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
             ax0.set_ylabel(r"$t$")
 
             ax1 = axes[1, col_i]
-            ax1.plot(qu[f"t_trace_{key}"], qu[f"n0_{key}"], color=plotting.BLUE, lw=0.9)
-            ax1.set_title(f"({'def'[col_i]}) photon number at the emitter", fontsize=8.8)
+            ax1.plot(t_trace, n_trace, color=plotting.BLUE, lw=0.9)
+            ax1.set_title(
+                f"({'def'[col_i]}) photon number at the emitter ($N_c = {nc_label}$)", fontsize=8.8
+            )
             ax1.set_xlabel(r"$t$")
             ax1.set_ylabel(r"$n_{x=0}$")
             ax1.set_xlim(0.0, pr["t_trace"])
@@ -1176,6 +1284,52 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
 
         _save_fig_and_webp(fig, "repro_2105_fig_quench")
         plt.close(fig)
+
+    # 5b. Photon-cutoff convergence of the emitter-site traces (no published counterpart)
+    cutoff_rows, trace_rows = [], []
+    if any(cutoff_runs.values()):
+        with plotting.style():
+            fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.0))
+            colors = (plotting.GRAY, plotting.TEAL, plotting.RUST, plotting.BLUE)
+            for ax, (key, by_cutoff) in zip(axes, cutoff_runs.items()):
+                pr = QUENCH_PROTOCOLS[key]
+                panel = "def"["abc".index(key)]
+                traces = {}
+                for nc, r in sorted(by_cutoff.items()):
+                    keep = r["times"] <= pr["t_trace"] + 1e-9
+                    traces[nc] = (r["times"][keep], r["n_xt"][keep, len(r["x"]) // 2])
+                    trace_rows += [
+                        {"panel": panel, "N_c": nc, "t": f"{t:g}", "n0": f"{n:.8f}"}
+                        for t, n in zip(*traces[nc])
+                    ]
+                for color, (nc, (t, n0)) in zip(colors, traces.items()):
+                    ax.plot(t, n0, color=color, lw=0.9, label=rf"$N_c = {nc}$")
+                for lo, hi in pairwise(traces):
+                    n = min(len(traces[lo][0]), len(traces[hi][0]))
+                    diff = np.abs(traces[lo][1][:n] - traces[hi][1][:n])
+                    cutoff_rows.append(
+                        {
+                            "panel": panel,
+                            "N_c": lo,
+                            "N_c_reference": hi,
+                            "t_window": f"{traces[lo][0][n - 1]:g}",
+                            "max_abs_diff": f"{diff.max():.3e}",
+                            "mean_abs_diff": f"{diff.mean():.3e}",
+                        }
+                    )
+                ax.set_xlim(0.0, pr["t_trace"])
+                ax.set_xlabel(r"$t$")
+                ax.set_ylabel(r"$n_{x=0}$")
+                ax.set_title(f"({panel}) $g = {pr['g']:g}$", fontsize=8.8)
+                ax.legend(fontsize=7.4)
+            _save_fig_and_webp(fig, "repro_2105_quench_cutoff")
+            plt.close(fig)
+        write_rows(
+            BENCH_DIR / "fig_quench_cutoff.csv",
+            cutoff_rows,
+            ["panel", "N_c", "N_c_reference", "t_window", "max_abs_diff", "mean_abs_diff"],
+        )
+        write_rows(BENCH_DIR / "fig_quench_cutoff_traces.csv", trace_rows, ["panel", "N_c", "t", "n0"])
 
     # 6. repro_2105_fig_G12 (matches Fig. 7 / fig_G12.pdf)
     with plotting.style():
@@ -1455,6 +1609,16 @@ def main(cfg: WaveguideConfig) -> None:
         )
         print(f"[quench]     metrics = {run_quench.metrics}", flush=True)
 
+    if suite == "cutoff":
+        run_cut = cache_or_run(
+            cfg.cutoff,
+            lambda r: _run_quench_cutoff(cfg.cutoff, r),
+            root=RUNS_ROOT,
+            slug=cfg.cutoff.slug,
+            force=cfg.force,
+        )
+        print(f"[cutoff]     {cfg.cutoff.slug} metrics = {run_cut.metrics}", flush=True)
+
     if suite in ("scattering", "all", "plot"):
         run_scat = cache_or_run(
             t_scat,
@@ -1466,13 +1630,14 @@ def main(cfg: WaveguideConfig) -> None:
         print(f"[scattering] metrics = {run_scat.metrics}", flush=True)
 
     if suite in ("plot", "all"):
-        plot_s = _plot_all(run_static, run_spec, run_quench, run_scat)
+        cutoff_runs = _cutoff_runs()
+        plot_s = _plot_all(run_static, run_spec, run_quench, run_scat, cutoff_runs)
         print(f"[plot]       rendered 9 PDFs + 9 220-DPI WebPs in {plot_s:.2f}s", flush=True)
 
         # Write consolidated computational-resources CSV
         rows = []
         for name, r_obj, desc in (
-            ("static", run_static, "Figs. 2, 4, 7, 9 (L=19 to 29, N_c=2; L scan of xi_n; circuit QED)"),
+            ("static", run_static, "Figs. 2, 4, 7, 9 (L=19 to 85, N_c=2; L scan of xi_n; circuit QED)"),
             ("spectrum", run_spec, "Figs. 3, 5, 10 (L=19, N_c=2; Fig. 10 N_c=0..4)"),
             ("quench", run_quench, "Fig. 6(a-i) (L=41 and L=21, N_c=2, alpha_c=24, GL4 check)"),
             ("scattering", run_scat, "AD vs RWA scattering (M_e=15) & N_b=200 continuum L-BFGS"),
@@ -1487,6 +1652,18 @@ def main(cfg: WaveguideConfig) -> None:
                     "peak_rss_mb": f"{m['peak_rss_mb']:.1f}",
                 }
             )
+        for key, by_cutoff in cutoff_runs.items():
+            for nc, r in sorted(by_cutoff.items()):
+                m = r["metrics"]
+                rows.append(
+                    {
+                        "suite": "cutoff",
+                        "scope": f"Fig. 6 protocol {key}, N_c={nc}, t <= {r['times'][-1]:g}, Krylov",
+                        "hardware": m["hardware"],
+                        "wall_s": f"{m['wall_s']:.3f}",
+                        "peak_rss_mb": f"{m['peak_rss_mb']:.1f}",
+                    }
+                )
         rows.append(
             {
                 "suite": "plot",

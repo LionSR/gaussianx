@@ -450,6 +450,18 @@ runs:
       photon_cutoff: 2
     observables: [excitation energies near unit coupling, photon number at the emitter]
     compare: Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/149
+      finding: >-
+        The three quenches were repeated with photon cutoffs 2, 4 and 6 on 41, 41 and 21 cavities. From cutoff 4 to
+        6 the photon number at the emitter changes by at most 0.018, 0.011 and 0.00007 on the published windows.
+      limits: >-
+        The converged traces keep their offset from the published ones (0.147, 0.173 and 1.336 at the start against
+        about 0.46, 0.5 and 1.14), so the run does not match the paper. In (d) and (e) the last step is still above
+        0.01; cutoff 8 on 41 cavities (10^8 amplitudes per state) does not fit one 32 GB GPU with the present
+        propagator. The spectra of Figs. 3 and 5 were not redrawn at cutoff 4. For the seven lowest levels the
+        change from cutoff 2 to 4 is at most 1.5%.
 
 checks:
   ashida-spectrum-levels:
