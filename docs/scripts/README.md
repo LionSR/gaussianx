@@ -23,7 +23,7 @@ MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustr
 
 The renderer checks XML, matching example keys, finite values, increasing abscissas and axis limits. Numerical work belongs in the source calculation. The chart template only maps the recorded values to the selected scale.
 
-The [transformation guide](../user_guide/introduction.md#which-transformation-fits-my-system) shares [one set of drawings and labels](diagrams/transformation_rows.svg.j2) across the web page and both SVG sizes. Keep the Markdown image reference named `transformation-guide`. GitHub displays the wide image, and MkDocs replaces it with the linked rows.
+The [methods introduction](../user_guide/introduction.md) uses [shared choices](diagrams/method_routes.j2) for the method guide and [shared drawings and labels](diagrams/transformation_rows.svg.j2) for the transformation guide. Keep the Markdown image references named `method-guide` and `transformation-guide`. GitHub displays the wide diagrams and MkDocs replaces them with linked rows.
 
 ## Extend the API reference
 

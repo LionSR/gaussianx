@@ -2,6 +2,8 @@
 
 How much of a quantum state do you need to predict a measurement? In the [quickstart](quickstart.ipynb), a single matrix tells you how the density on an eight-site ring changes after you switch off the interaction.
 
+[Choose a method for your system](#which-method-should-i-pick) · [Find a transformation](#which-transformation-fits-my-system)
+
 ## Why start with a Gaussian state? { #why-variational-gaussian-and-non-gaussian-methods }
 
 A general pure state of $N$ fermionic modes has $2^N$ amplitudes in the occupation basis. A Gaussian state takes only $O(N^2)$ numbers. Its first moments and covariance matrix determine all higher correlations through Wick’s theorem.
@@ -158,13 +160,11 @@ Near a stationary state, `observable.tangent.linearize` gives the small oscillat
 
 ## Which method should I pick?
 
-- **Weak interactions.** Start with `BosonGaussian` or `FermionGaussian`. For a homogeneous bosonic lattice, use `BlochBosonGaussian`. See the [fermion chain](quickstart.ipynb) and [Bose–Hubbard spectra](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md).
-- **Electrons coupled to phonons.** Try `WeylLangFirsov`. For strong electronic correlations, keep the phonons Gaussian and use an [exact or MPS solver](ngsmps.ipynb) for the electrons.
-- **Magnetic impurities.** Start with [parity decoupling](../benchmarks/impurities/ashida_2018_kondo.md) or optimize a [superposition of fermionic states](../benchmarks/lcgs/boutin_bauer_2021_impurity.md).
-- **Repulsive Hubbard models.** Try [symmetry-projected Slater determinants](../benchmarks/lcgs/rodriguez_guzman_2014_fed.md) or [four-mode blocks](../benchmarks/fermi_hubbard/kraus_hubbard.md).
-- **Cavities and bosonic qubits.** Use `WignerGaussianSum` for [dissipative dynamics](../benchmarks/lcgs/tosca_2025_vmg.md) or [bosonic codes](../benchmarks/lcgs/bourassa_2021_bosonic.md).
-- **A new Hamiltonian or state family.** The [model guide](new_model.ipynb) covers operator terms, custom energies and tangent geometry.
-- **Small systems.** Check your approximation with [exact Fock-space calculations](../reference/gaussianx/fock/index.md). The optional [ED adapters](../reference/gaussianx/ed/index.md) connect to NetKet and QuSpin.
+![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
+
+[Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg)
+
+[method-guide]: ../assets/user_guide/methods.svg
 
 ## Next steps
 

@@ -43,6 +43,7 @@ FIGURES = (
     "architecture/pytree_manifolds",
     "user_guide/methods_map",
     "user_guide/transformations",
+    "user_guide/methods",
     "overview/kerr_revival",
     "overview/kerr_snapshots",
     "overview/systems",
@@ -271,17 +272,22 @@ def on_files(files, config, **kwargs):
 
 
 def on_page_markdown(markdown: str, page, **kwargs) -> str:
-    """Render the gallery, the transformation guide or a benchmark figure."""
+    """Render the gallery, the linked guides or a benchmark figure."""
     from mkdocs.utils import get_relative_url
 
     def url(path):
         return get_relative_url(path, page.url)
 
-    # Keep a static diagram on GitHub. On the site each API is a live link.
-    image = re.search(r"^!\[.*\]\[transformation-guide\]$", markdown, re.MULTILINE)
-    if image:
-        guide = TEMPLATES.get_template("transformations.html.j2")
-        markdown = markdown.replace(image[0], guide.render(url=url))
+    # GitHub keeps the static diagrams. MkDocs links each choice to its example or API.
+    def linked_guide(match: re.Match[str]) -> str:
+        return TEMPLATES.get_template(f"{match[1]}s.html.j2").render(url=url)
+
+    markdown = re.sub(
+        r"^!\[.*\]\[(transformation|method)-guide\]$",
+        linked_guide,
+        markdown,
+        flags=re.MULTILINE,
+    )
 
     if "<!-- illustration" not in markdown:
         return markdown

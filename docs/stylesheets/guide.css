@@ -357,24 +357,36 @@ body[data-md-color-scheme] {
   }
 }
 
-/* Compare a system with its transformed description. Leave the API names
-   as links and keep the sketches on a shared axis. */
-.transformation-guide {
+/* Both guides keep the physics and its linked recommendations on a shared axis. */
+.transformation-guide,
+.method-guide {
   container-type: inline-size;
 }
-.md-typeset .transformation-guide figure {
+.md-typeset :is(.transformation-guide, .method-guide) figure {
   display: grid;
-  grid-template-columns: clamp(256px, 38%, 15rem) minmax(0, 1fr);
   align-items: center;
   column-gap: 1.4rem;
-  padding: 0.9rem 0;
   margin: 0;
   width: 100%;
   text-align: left;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+.md-typeset :is(.transformation-guide, .method-guide) figcaption,
+.method-tools strong {
+  max-width: none;
+  margin: 0;
+  font-size: 0.83rem;
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+.md-typeset .transformation-guide figure {
+  grid-template-columns: clamp(256px, 38%, 15rem) minmax(0, 1fr);
+  padding: 0.9rem 0;
   line-height: 1.45;
   font-size: 0.76rem;
   color: var(--md-default-fg-color--light);
-  border-top: 1px solid var(--md-default-fg-color--lightest);
 }
 .md-typeset .transformation-guide figure:last-child {
   border-bottom: 1px solid var(--md-default-fg-color--lightest);
@@ -388,13 +400,7 @@ body[data-md-color-scheme] {
 .md-typeset .transformation-guide figcaption {
   align-self: end;
   display: block;
-  font-style: normal;
-  margin: 0 0 0.08rem;
-  max-width: none;
-  font-size: 0.83rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--md-default-fg-color);
+  margin-bottom: 0.08rem;
 }
 .transformation-guide figure > div {
   align-self: start;
@@ -425,6 +431,170 @@ body[data-md-color-scheme] {
     grid-area: auto;
     max-width: 16rem;
     margin-inline: auto;
+  }
+}
+
+/* Each fork connects a physical system to its possible starting points. */
+.method-guide {
+  --branch: color-mix(in srgb, var(--blue) 50%, var(--paper));
+}
+.md-typeset .method-guide figure {
+  grid-template-columns: minmax(0, 23%) 1fr;
+  padding: 0.7rem 0;
+}
+.md-typeset .method-guide figcaption,
+.method-tools strong {
+  display: flex;
+  align-items: center;
+  gap: 0.24rem;
+  line-height: 1.28;
+}
+.md-typeset .method-guide figcaption {
+  flex-direction: column;
+  text-align: center;
+  text-wrap: balance;
+}
+.method-guide .gx-art {
+  color: var(--blue);
+  width: 5.2rem;
+  flex-shrink: 0;
+}
+.md-typeset .method-guide ul {
+  position: relative;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.md-typeset .method-guide ul li {
+  --junction: 0.91rem;
+  position: relative;
+  margin: 0;
+  padding: 0.35rem 0 0.35rem 1.15rem;
+  display: grid;
+  grid-template-columns: 31% 1rem minmax(0, 1fr);
+  column-gap: 0.4rem;
+  align-items: baseline;
+  text-wrap: balance;
+  line-height: 1.38;
+  font-size: 0.75rem;
+}
+.method-guide li::before,
+.method-guide ul::before,
+.method-guide li:not(:first-child, :last-child)::after {
+  content: "";
+  position: absolute;
+  border: 0 solid var(--branch);
+  border-top-width: 1.5px;
+  width: 0.78rem;
+  top: var(--junction, 50%);
+  left: 0;
+}
+.method-guide ul::before {
+  left: -0.78rem;
+}
+.method-guide li::before {
+  height: 100%;
+  top: 0;
+  border-width: 0 0 0 1.5px;
+}
+.method-guide li:first-child::before {
+  top: var(--junction);
+  height: calc(100% - var(--junction));
+  border-top-width: 1.5px;
+  border-top-left-radius: 0.38rem;
+}
+.method-guide li:last-child::before {
+  height: var(--junction);
+  border-bottom-width: 1.5px;
+  border-bottom-left-radius: 0.38rem;
+}
+.method-guide li [aria-hidden] {
+  color: var(--rust);
+}
+.method-guide li > span:last-child,
+.method-tools > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.12rem 0.7rem;
+  align-items: baseline;
+}
+.md-typeset .method-guide a {
+  min-height: 1.2rem;
+  line-height: 1.2rem;
+}
+.md-typeset .method-guide li a {
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.method-guide .method-api {
+  font: 0.9em var(--md-code-font);
+}
+.md-typeset .method-guide .method-example {
+  font-size: 0.89em;
+  color: var(--md-default-fg-color--light);
+  text-decoration: underline;
+  text-decoration-color: var(--md-default-fg-color--lightest);
+}
+.md-typeset .method-guide a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  color: var(--rust);
+}
+.method-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--md-default-fg-color--lightest);
+  column-gap: 1.4rem;
+  padding: 0.9rem 0;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.72rem;
+  text-wrap: balance;
+}
+.method-tools .gx-art {
+  width: 2.8rem;
+}
+.method-tools strong {
+  gap: 0.65rem;
+  margin-bottom: 0.4rem;
+}
+.method-tools > div > div {
+  margin-top: 0.3rem;
+}
+@container (max-width: 655px) {
+  .md-typeset .method-guide figure,
+  .method-tools {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .md-typeset .method-guide figcaption {
+    flex-direction: row;
+    gap: 0.7rem;
+    text-align: left;
+  }
+  .method-guide figcaption .gx-art {
+    width: 3.6rem;
+  }
+  .method-guide ul::before {
+    display: none;
+  }
+  .md-typeset .method-guide ul {
+    margin-left: 0.5rem;
+  }
+  .md-typeset .method-guide ul li {
+    grid-template-columns: 35% 0.9rem minmax(0, 1fr);
+  }
+  .method-tools {
+    row-gap: 1.25rem;
+  }
+}
+
+@container (max-width: 425px) {
+  .md-typeset .method-guide ul li {
+    grid-template-columns: 0.85rem minmax(0, 1fr);
+    row-gap: 0.1rem;
+  }
+  .method-guide li > span:first-child {
+    grid-column: 1 / -1;
+    color: var(--md-default-fg-color--light);
   }
 }
 
