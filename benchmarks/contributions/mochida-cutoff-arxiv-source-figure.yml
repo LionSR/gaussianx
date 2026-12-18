@@ -1,0 +1,31 @@
+task: mochida-cutoff
+evidence: https://arxiv.org/e-print/2404.14148v1
+comparison: >-
+  Source checked: fig4.pdf in the arXiv v1 source package (sha256 47ba9acc…dc76b) and
+  Manuscript_arxiv.tex. The figure is a PowerPoint export of MATLAB rasters and holds no plot
+  data. The TeX gives N_e = 70 in the Fig. 4 caption (line 393) and T_K0 = D exp(-1/j) in
+  Appendix C (line 611), with no value for D, N_Λ or L. Two readings of the file need no cutoff.
+  (1) In the 875 × 656 raster of the published panel, the dashed curves for j = 1.00, 0.95 and
+  0.90 end at pixels (696, 327), (728, 313.5) and (763, 298.5), where T_K/T_K0 = 1.00670,
+  1.00705 and 1.00744 (1 pixel = 0.000026). Inverting Eq. (29) at these ratios gives the same
+  end point on all three curves, η = 1.48 ± 0.02 for 122 electrons and η = 0.662 ± 0.003 for 70.
+  The j = 0.85 curve leaves the axis. The horizontal positions of the same end points then give
+  D = 19.3 for 122 electrons and 11.4 for 70, in units of ħω_c. The interior calibration point
+  of the saved check gives 19.4 and 13.1, so only 122 gives one cutoff for both readings.
+  (2) Outside the crop box (media box 960 × 540 pt) the PDF keeps an unpublished panel (a) that
+  plots a dashed poor person curve against η up to 3. A one-parameter fit of Eq. (29) to 412
+  pixel columns for 0.69 ≤ η ≤ 2.97 gives N_e j = 61.3 ± 0.2 with a residual of 0.34 pixels rms
+  (1 pixel = 0.000051). The solid curve in that panel ends at 1.0309, like the j = 0.6 curve of
+  Fig. 2(a) at 70 electrons. N_e j = 42 for 70 electrons and j = 0.6 lies 123 pixels above the
+  dashed curve. N_e j = 61.0 for 122 electrons and j = 0.5 stays within 2.2 pixels and 61.25 for
+  70 electrons and j = 0.875 within 1.3 pixels.
+limits: >-
+  The source package does not contain the plotting inputs, so the electron count and D of the
+  dashed curves remain unconfirmed. All numbers are pixel readings of rasters, not source data.
+  Reading (1) supports 122 only if the dashed curves were drawn to a round η near 1.5 and adds
+  no independent constraint beyond Eq. (29). In reading (2) the panel is unpublished, its j and
+  N_e are unlabelled, and both 122 with j = 0.5 and 70 with j = 0.875 fit. D = 19.3 is within
+  1.5% of the Fermi energy 19.1 for 122 electrons on the L = 31 ring, but L = 31 is a setting
+  inferred in this repository, not a published one. The journal version (Phys. Rev. B 110,
+  035158) and the authors were not consulted. Next check: ask the authors for N_e and D of the
+  dashed curves, and compare the journal caption of Fig. 4.
