@@ -1,0 +1,32 @@
+# Variational principles on non-Kähler coherent manifolds, arXiv:2004.01015 (README.md).
+example20:    # two modes, Fig. 4
+  eps: [1.0, 2.0]
+  start: [1.0, 0.0]
+  t_end: 4.5
+  dt: 0.001
+  stride: 10
+  panels:     # squeezing r of the embedding, mixing angle phi of the Hamiltonian
+    a: {r: 0.3, phi: 0.3}
+    b: {r: 0.3, phi: 0.0}
+    c: {r: 0.0, phi: 0.3}
+    d: {r: 0.0, phi: 0.0}
+  conserve_energy: [a]    # panels that also run McLachlan with the energy held fixed
+partial_kahler:    # three modes, one Kähler plane next to the plane of Example 20
+  r: 0.45
+  h0: [[1.0, 0.45, 0.15], [0.45, 1.5, -0.40], [0.15, -0.40, 2.2]]
+  start: [0.7, 0.0, 0.9, 0.0]
+  t_end: 6.0
+  dt: 0.002
+  stride: 10
+dimer:        # Holstein dimer, Sec. IV.B-C
+  hop: 0.6
+  omega: 1.0
+  cutoff: 40  # oscillator levels, compared with twenty more
+  couplings: [0.0, 0.1, 0.2, 0.3, 0.35, 0.4, 0.45, 0.48, 0.51, 0.53, 0.54, 0.545, 0.555,
+              0.565, 0.58, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30]
+  response:   # chi_xx(w + i eta), from the tangent space and from a weak kick
+    g: 0.45
+    eta: 0.08
+    kick: 1.0e-6
+    dt: 0.01
+    t_end: 160.0

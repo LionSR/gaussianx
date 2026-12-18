@@ -1,16 +1,6 @@
-"""Generate clean 1-to-1 gallery WebP figures for arXiv:1707.05902 Fig. 14 tangent-space validation.
+"""Gallery image of the dressed-bond spectra (arXiv:1707.05902, Fig. 14)."""
 
-Reads:
-  - benchmarks/tangent/hop0.6/bond.csv
-  - benchmarks/tangent/hop0.2/bond.csv
-
-Writes (under docs/assets/benchmarks/shi_2018_ngs/):
-  - repro_fig14_tangent_hop06.webp
-  - repro_fig14_tangent_hop02.webp
-"""
-
-from __future__ import annotations
-
+import sys
 import tempfile
 from pathlib import Path
 
@@ -19,14 +9,10 @@ import pandas as pd
 
 from gaussianx import plotting
 
-BENCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BENCH_DIR.parents[1]
-ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "shi_2018_ngs"
 LEVELS = 6
 
 
-def _plot_hop(csv_path: Path, dst: Path, hop_label: str) -> None:
-    frame = pd.read_csv(csv_path)
+def plot(frame: pd.DataFrame, dst: Path, hop_label: str) -> None:
     g = frame["g"]
 
     with plotting.style():
@@ -91,19 +77,6 @@ def _plot_hop(csv_path: Path, dst: Path, hop_label: str) -> None:
             plotting.render_webp(pdf_path, dst, dpi=220, max_width=1400)
 
 
-def main() -> None:
-    _plot_hop(
-        BENCH_DIR / "hop0.6" / "bond.csv",
-        ASSETS_DIR / "repro_fig14_tangent_hop06.webp",
-        r"t = 0.6",
-    )
-    _plot_hop(
-        BENCH_DIR / "hop0.2" / "bond.csv",
-        ASSETS_DIR / "repro_fig14_tangent_hop02.webp",
-        r"t = 0.2",
-    )
-    print(f"Rendered 2 tangent-space gallery figures to {ASSETS_DIR}")
-
-
 if __name__ == "__main__":
-    main()
+    data, hop, path = sys.argv[1:]
+    plot(pd.read_csv(data), Path(path), f"t = {hop}")

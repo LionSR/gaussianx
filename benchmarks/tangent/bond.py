@@ -6,20 +6,28 @@ Fock-space routines below use dense matrices only: they share no Wick
 contraction, connection or gradient with the library.
 """
 
-from pathlib import Path
+import sys
 
 import jax
 import jax.numpy as jnp
+import msgspec
 import numpy as np
 import pandas as pd
-import tyro
 from jax.scipy.linalg import expm
 
-from gaussianx import driver, operator, plotting, transformations, vqs
+from gaussianx import driver, operator, transformations, vqs
 from gaussianx.observable import tangent
 
-HERE = Path(__file__).parent
 LEVELS = 6
+
+
+class Bond(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """The `bond` section of params.yaml."""
+
+    omega: float
+    g_max: float
+    points: int
+    cutoff: int
 
 
 def problem(hop, g, omega):
@@ -155,97 +163,17 @@ def point(hop, g, omega, start, cutoff):
     return {key: float(value) for key, value in row.items()}, found.state
 
 
-def scan(hop, omega, couplings, cutoff):
+def scan(hop, p):
+    """Follow the optimized state along the couplings, one table row each."""
     rows, state = [], None
-    for g in couplings:
-        row, state = point(hop, g, omega, state, cutoff)
+    for g in np.linspace(0, p.g_max, p.points + 1)[1:]:
+        row, state = point(hop, g, p.omega, state, p.cutoff)
         rows.append(row)
     return pd.DataFrame(rows)
 
 
-@plotting.style()
-def plot(frame, path):
-    from matplotlib.figure import Figure
-
-    fig = Figure(figsize=(7.1, 3.0))
-    left, right = fig.subplots(1, 2)
-    g = frame["g"]
-    for k in range(1, LEVELS + 1):
-        left.plot(
-            g,
-            frame[f"exact_{k}"],
-            color=plotting.GRAY,
-            lw=0.8,
-            label="exact levels" if k == 1 else None,
-        )
-    for name, label, color, marker in (
-        ("tdvp", "linearized flow", plotting.BLUE, "o"),
-        ("quasiparticle", "quasiparticle sums", plotting.RUST, "x"),
-    ):
-        columns = frame.filter(regex=rf"^{name}_\d")
-        for k, key in enumerate(columns):
-            left.plot(
-                g,
-                frame[key],
-                marker,
-                color=color,
-                mfc="none",
-                label=label if k == 0 else None,
-            )
-    left.set(xlabel="$g$", ylabel=r"excitation energy $/\,\omega_b$")
-    left.legend(loc="upper left")
-    for levels, label, color, ls in (
-        ((1, 2), "exact levels 1, 2", plotting.BLUE, "-"),
-        ((3, 4), "levels 3, 4", plotting.RUST, "-"),
-        (range(5, LEVELS + 1), f"levels 5, {LEVELS}", plotting.GRAY, "--"),
-    ):
-        for k in levels:
-            right.plot(
-                g,
-                frame[f"captured_{k}"],
-                color=color,
-                ls=ls,
-                label=label if k == levels[0] else None,
-            )
-    right.legend(loc="lower left")
-    right.set(
-        xlabel="$g$",
-        ylabel=r"weight in span$\{\Psi,\,$tangent$\}$",
-        ylim=(0, 1.02),
-    )
-    plotting.savepdf(fig, path)
-
-
-def main(
-    hop: float = 0.6,
-    omega: float = 1.0,
-    g_max: float = 2.0,
-    points: int = 21,
-    cutoff: int = 80,
-    output: Path = HERE,
-    exact: bool = True,
-):
-    """Tabulate tangent spectra of the dressed bond against exact diagonalization.
-
-    Args:
-        hop: Hopping amplitude t.
-        omega: Oscillator frequency.
-        g_max: Largest coupling; the scan starts at g_max / points.
-        points: Number of couplings.
-        cutoff: Oscillator levels kept; the exact levels are compared at twice this.
-        output: Directory for bond.csv and bond.pdf.
-        exact: Diagonalize in Fock space. Run this on a compute node; with
-            --no-exact only redraw the figure from an existing bond.csv.
-    """
-    with jax.enable_x64():
-        path = output / "bond.csv"
-        if exact:
-            output.mkdir(parents=True, exist_ok=True)
-            couplings = np.linspace(0, g_max, points + 1)[1:]
-            frame = scan(hop, omega, couplings, cutoff)
-            frame.to_csv(path, index=False, lineterminator="\n", float_format="%.10g")
-        plot(pd.read_csv(path), output / "bond.pdf")
-
-
 if __name__ == "__main__":
-    tyro.cli(main)
+    hop, params, path = sys.argv[1:]
+    with jax.enable_x64():
+        frame = scan(float(hop), msgspec.json.decode(params, type=Bond))
+    frame.to_csv(path, index=False, lineterminator="\n", float_format="%.10g")

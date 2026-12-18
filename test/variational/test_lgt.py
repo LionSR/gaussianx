@@ -317,6 +317,19 @@ def test_su2_iN_sign_n2_n4_and_singular_broken_string_seed():
             np.testing.assert_allclose(ad, fd, rtol=1e-6, atol=1e-6)
 
 
+def test_su2_half_filled_seeds():
+    """Both half-filled seeds are pure with N fermions, also when two charges add two."""
+    N, n1 = 8, 1
+    H = SU2Gauge1D(
+        N, jnp.asarray(1.0), jnp.asarray(0.5), jnp.asarray(1.0), kernel="obc", normal_only=True
+    )
+    string = lgt.su2_string_seed(lgt.solve_su2_ground(H, tol=1e-8).state, seed=3)
+    broken = [lgt.su2_broken_string_seed(N, n1, n2, half_filled=True) for n2 in (2, 3, 4, 5)]
+    for state in (string, *broken):
+        np.testing.assert_allclose(jnp.trace(state.density_matrix).real, N, atol=1e-12)
+        assert bool(state.is_pure())
+
+
 def test_u1_string_seed_and_solvers():
     """Verify exact u1_string_seed against Fock-space φ_{n1}† φ_{n2} |vac⟩ and LGT solvers/dynamics."""
     N = 6

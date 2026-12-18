@@ -1,0 +1,33 @@
+"""Every paper directory with a Snakefile, as one workflow.
+
+    snakemake -n                    what is out of date, in all papers
+    snakemake -c8 geometry_all      bring one paper up to date on this machine
+    snakemake -c1 geometry_figures  its figures, and the data only if it is out of date
+
+A paper declares its parameters in params.yaml and its steps in its own
+Snakefile, and is found by name: adding one changes nothing here.
+"""
+
+from pathlib import Path
+
+import yaml
+
+TARGETS = []
+for path in sorted(Path(workflow.basedir).glob("*/Snakefile")):
+    paper = path.parent.name
+    alias = f"{paper}_"
+
+    module:
+        name: paper
+        snakefile: str(path)
+        config: yaml.safe_load((path.parent / "params.yaml").read_text())
+        prefix: paper
+
+    use rule * from paper as alias*
+
+    TARGETS += getattr(rules, f"{paper}_all").input
+
+
+rule all:
+    default_target: True
+    input: TARGETS

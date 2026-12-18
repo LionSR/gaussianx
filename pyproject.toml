@@ -31,7 +31,13 @@ ed = ["netket>=3.16"]
 quspin = ["quspin>=1.0"]
 figures = ["matplotlib>=3.9", "numpy>=2"]
 digitize = ["gaussianx[figures]", "scipy>=1.14"]
-benchmarks = ["gaussianx[figures,solvers]", "pandas>=3.1", "tyro>=1.0"]
+benchmarks = [
+    "gaussianx[figures,solvers]",
+    "pandas>=3.1",
+    "snakemake>=9.27",
+    "snakemake-executor-plugin-slurm>=2.8",
+    "tyro>=1.0",
+]
 docs = [
     "contourpy>=1.3.2",
     "mkdocs>=1.6,<2",

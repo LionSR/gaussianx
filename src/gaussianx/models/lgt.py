@@ -76,6 +76,7 @@ def su2_broken_string_seed(
     *,
     s1: float = -1.0,
     s2: float = -1.0,
+    half_filled: bool = False,
     dtype=jnp.complex128,
 ) -> FermionGaussian:
     r"""Exact strong-coupling screened broken-string seed in the $H_2(s_1, s_2)$ frame.
@@ -86,7 +87,8 @@ def su2_broken_string_seed(
     $C_2 = 0$, and vanishing color-electric flux on all links in the strong-coupling limit.
 
     Note: total fermion number $N_{\mathrm{tot}}$ is $N$ (odd $L$), $N + 2$ (even $L$, both $n_1, n_2$ even 1-based),
-    or $N - 2$ (even $L$, both $n_1, n_2$ odd 1-based).
+    or $N - 2$ (even $L$, both $n_1, n_2$ odd 1-based). With `half_filled=True` the occupied
+    site next to $n_2$ (or $n_1$) is emptied in the $N + 2$ case, so that $N_{\mathrm{tot}} = N$.
     """
     if not (0 <= n1 < N and 0 <= n2 < N) or n1 == n2:
         raise ValueError(f"Invalid static charge sites (n1={n1}, n2={n2}) for N={N}.")
@@ -105,9 +107,26 @@ def su2_broken_string_seed(
         C[n2, n2] = 1.0
     else:
         C[N + n2, N + n2] = 1.0
+    if half_filled and n1 % 2 == n2 % 2:
+        if n1 % 2 == 0:
+            raise ValueError("half_filled needs charges on odd 0-based sites when L is even.")
+        site = n2 - 1 if n2 - 1 != n1 else n2 + 1
+        C[site, site] = 0.0
+        C[N + site, N + site] = 0.0
     if not jnp.issubdtype(dtype, jnp.complexfloating):
         C = C.real
     return FermionGaussian.from_density(jnp.asarray(C, dtype=dtype))
+
+
+def su2_string_seed(vac_state: FermionGaussian, *, seed: int = 0) -> FermionGaussian:
+    r"""Half-filled string seed: the vacuum with its color symmetry weakly broken at random.
+
+    The $N$ lowest orbitals of $-C_{\mathrm{vac}}$ plus a Hermitian perturbation of scale $0.04$.
+    """
+    C = np.asarray(vac_state.density_matrix, dtype=np.complex128)
+    rng = np.random.default_rng(seed)
+    P = rng.normal(scale=0.04, size=C.shape) + 1j * rng.normal(scale=0.01, size=C.shape)
+    return FermionGaussian.fermi_sea(jnp.asarray(0.5 * (P + P.conj().T) - C), C.shape[0] // 2)
 
 
 def _solve_geodesic(

@@ -1,0 +1,7 @@
+# One electron on a bond with one oscillator (README.md).
+hops: [0.6, 0.2]
+bond:
+  omega: 1.0    # oscillator frequency
+  g_max: 2.0    # the scan starts at g_max / points
+  points: 21
+  cutoff: 80    # oscillator levels kept, compared with twice as many

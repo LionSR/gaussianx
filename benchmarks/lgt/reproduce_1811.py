@@ -1,7 +1,7 @@
 """Generate standalone 1-to-1 figures for arXiv:1811.04899 (Sala et al., PoS LATTICE2018).
 
 Reads the verified CSV datasets already produced by ``reproduce_u1.py``,
-``reproduce_su2_static.py``, and ``reproduce_su2_dynamics.py`` (without modifying
+``su2_static.py``, and ``reproduce_su2_dynamics.py`` (without modifying
 any ``1805.05190`` PDFs) and renders exact 1-to-1 layouts matching:
 
 - ``fig1_1811_u1.pdf``: 1x4 horizontal layout matching arXiv:1811.04899 Fig. 1(a-d).
