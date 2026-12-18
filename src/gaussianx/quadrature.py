@@ -8,7 +8,8 @@ Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
 - `uniform_midpoint(n, a, b)`
 - `gauss_hermite(n, *, normalized=False)`
 
-and the `jax.jit` / `jax.vmap`-compatible shape-preserving interpolant `pchip_interpolate(xq, x, y)`.
+`filon_cosine(nodes, values, t)` evaluates oscillatory cosine transforms of sampled functions, and
+`pchip_interpolate(xq, x, y)` is a `jax.jit` / `jax.vmap`-compatible shape-preserving interpolant.
 
 Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
 """
@@ -187,6 +188,43 @@ class QuadratureGrid:
         )
 
 
+def filon_cosine(nodes, values, t):
+    r"""Cosine transform $\int f(x)\cos(xt)\,dx$ of the piecewise-linear interpolant of samples.
+
+    Each panel is integrated in closed form (Filon's rule for linear panels), so the
+    error is the interpolation error of $f$ for every $t$. A fixed-node rule aliases
+    once $t$ exceeds the inverse node spacing. With panel widths $h_j$, midpoints
+    $m_j$ and slopes $s_j$ the sum telescopes to
+
+    $$
+    \Bigl[f(x)\,\frac{\sin xt}{t}\Bigr]_{x_0}^{x_N}
+    - \sum_j s_j\,\frac{2\sin(m_j t)\sin(h_j t/2)}{t^2},
+    $$
+
+    which reduces to the trapezoidal rule at $t = 0$.
+
+    Parameters
+    ----------
+    nodes, values : array
+        Strictly increasing sample points of shape `(N,)` and samples of shape `(..., N)`.
+    t : array or float
+        Transform variable of any shape, broadcast against the leading axes of `values`.
+
+    Notes
+    -----
+    The arithmetic runs in the array namespace of `values`, so JAX samples stay on
+    their device and the transform can be traced, differentiated and batched.
+    """
+    xp = values.__array_namespace__() if hasattr(values, "__array_namespace__") else np
+    x, f = xp.asarray(nodes), xp.asarray(values)
+    tt = xp.asarray(t)[..., None] / np.pi
+    h = xp.diff(x)
+    mid = 0.5 * (x[1:] + x[:-1])
+    ends = f[..., -1:] * x[-1] * xp.sinc(x[-1] * tt) - f[..., :1] * x[0] * xp.sinc(x[0] * tt)
+    panels = xp.diff(f, axis=-1) * mid * xp.sinc(mid * tt) * xp.sinc(0.5 * h * tt)
+    return ends[..., 0] - panels.sum(axis=-1)
+
+
 def _pchip_end_slope(h0: Array, h1: Array, d0: Array, d1: Array) -> Array:
     """Shape-preserving three-point boundary slope from the two nearest secants `d0`, `d1`."""
     s = ((2.0 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
@@ -235,4 +273,4 @@ def pchip_interpolate(xq: Array, x: Array, y: Array) -> Array:
     )
 
 
-__all__ = ["QuadratureGrid", "pchip_interpolate"]
+__all__ = ["QuadratureGrid", "filon_cosine", "pchip_interpolate"]
