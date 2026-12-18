@@ -49,6 +49,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.models.kondo_parity import differential_conductance, harmonic_dc_ac
+from gaussianx.observable import spectra
 from gaussianx.experiment import parse_floats, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
@@ -434,11 +435,8 @@ def run_calculations(
             I_dc_j, I_ac_j = harmonic_dc_ac(t_grid[win_mask], I_j[win_mask], V_jos)
             dE_j = float(np.max(np.abs(ser_j[:, 2] - ser_j[0, 2])))
             f_mask = (t_grid >= 2.0) & (t_grid <= t_win_hi)
-            sig = I_j[f_mask] - np.mean(I_j[f_mask])
             dt_s = float(t_grid[1] - t_grid[0])
-            n_fft = 4096
-            freqs = 2.0 * math.pi * np.fft.rfftfreq(n_fft, d=dt_s)
-            spec = np.abs(np.fft.rfft(sig * np.hanning(len(sig)), n=n_fft))
+            freqs, spec = (np.asarray(a) for a in spectra.hann_amplitude(I_j[f_mask], dt_s, n_fft=4096))
             w_peak = float(freqs[int(np.argmax(spec))])
             print(
                 f"  [Part 3: SC Josephson {tag:14s} V={V_jos:.2f}] "
@@ -756,11 +754,10 @@ def plot_figure(npz_data: dict[str, np.ndarray], pdf_path: Path) -> None:
         ax_din.set_facecolor("white")
         f_mask = (t_grid >= 2.0) & (t_grid <= t_win[1])
         dt_s = float(t_grid[1] - t_grid[0])
-        n_fft = 2048
-        w_axis = 2.0 * math.pi * np.fft.rfftfreq(n_fft, d=dt_s) / (2.0 * V_jos)
         for sig_raw, col, lbl in [(I_reg1, plotting.BLUE, "I"), (I_reg3, plotting.RUST, "III")]:
-            s = sig_raw[f_mask] - np.mean(sig_raw[f_mask])
-            sp = np.abs(np.fft.rfft(s * np.hanning(len(s)), n=n_fft))
+            with jax.enable_x64():
+                w_axis, sp = (np.asarray(a) for a in spectra.hann_amplitude(sig_raw[f_mask], dt_s, n_fft=2048))
+            w_axis = w_axis / (2.0 * V_jos)
             if float(np.max(sp)) > 0:
                 sp = sp / float(np.max(sp))
             ax_din.plot(w_axis, sp, color=col, lw=1.0, label=lbl)

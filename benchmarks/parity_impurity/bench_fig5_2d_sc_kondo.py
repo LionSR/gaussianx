@@ -39,6 +39,7 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.observable import spectra
 from gaussianx.experiment import parse_floats, read_rows, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
@@ -75,15 +76,6 @@ def _kondo_radius_2d(chi_2d: np.ndarray) -> float:
     if denom <= 1e-14:
         return math.nan
     return math.sqrt(float(np.sum(w * r2)) / denom)
-
-
-def _find_zero_crossing(x: np.ndarray, y: np.ndarray) -> float:
-    for i in range(len(x) - 1):
-        if y[i] >= 0.0 and y[i + 1] <= 0.0:
-            if abs(y[i + 1] - y[i]) < 1e-15:
-                return float(x[i])
-            return float(x[i] - y[i] * (x[i + 1] - x[i]) / (y[i + 1] - y[i]))
-    return math.nan
 
 
 def _canonical_delta(delta_2d: np.ndarray) -> np.ndarray:
@@ -223,7 +215,7 @@ def run_calculations(
         [(singlet_data[J]["E"] - doublet_data[J]["E"]) / Delta_bulk for J in J_sorted],
         dtype=np.float64,
     )
-    J_c = _find_zero_crossing(J_arr, dE_arr)
+    J_c = spectra.first_downward_zero(J_arr, dE_arr)
 
     doublet_Js = [J for J, de in zip(J_sorted, dE_arr) if de > 0.0]
     singlet_Js = [J for J, de in zip(J_sorted, dE_arr) if de <= 0.0]

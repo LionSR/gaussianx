@@ -46,6 +46,7 @@ import pandas as pd
 from gaussianx import lattice, plotting
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
+from gaussianx.observable import spectra
 from gaussianx.vqs import FermionGaussian
 
 HERE = Path(__file__).resolve().parent
@@ -797,15 +798,6 @@ def _run_batched_pool(batch_worker_fn, tasks: list[tuple], workers: int = 5) -> 
     return out
 
 
-def _zero_crossing(x: np.ndarray, y: np.ndarray) -> float:
-    for i in range(len(x) - 1):
-        if y[i] >= 0.0 and y[i + 1] <= 0.0:
-            if abs(y[i + 1] - y[i]) < 1e-15:
-                return float(x[i])
-            return float(x[i] - y[i] * (x[i + 1] - x[i]) / (y[i + 1] - y[i]))
-    return math.nan
-
-
 # ---------------------------------------------------------------------------
 # Fig. 1(d, e): 1D & 2D YSR singlet-doublet energy crossing & J_c(U) insets
 # ---------------------------------------------------------------------------
@@ -840,7 +832,7 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
             rs = kp.solve_parity_ground(H, ps_st, tol=1e-6, max_steps=140)
             pd_st, ps_st = rd.state, rs.state
             des.append((float(H.energy(rs.state)) - float(H.energy(rd.state))) / db)
-        jc = _zero_crossing(J_grid, np.array(des))
+        jc = spectra.first_downward_zero(J_grid, np.array(des))
         jc_1d_rows.append({"U": U, "J_c": jc, "Delta": db})
         print(f"  [Fig 1d 1D J_c N={N_1d}] U={U:.1f}: Delta={db:.4f}, J_c={jc:.3f}")
 
@@ -867,7 +859,7 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
             d_E.append(id_["E"])
             s_E.append(is_["E"])
         de_arr = (np.array(s_E) - np.array(d_E)) / Delta_b
-        jc = _zero_crossing(np.array(J_grid), de_arr)
+        jc = spectra.first_downward_zero(np.array(J_grid), de_arr)
         jc_2d_rows.append({"U": U, "J_c": jc})
         for J, de in zip(J_grid, de_arr):
             rows_2d.append({"size": size_2d, "U": U, "J": J, "dE_over_Delta": float(de)})
@@ -886,7 +878,7 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
             cur_s, is_ = d4_solve_ground(d4, U, float(J), cur_s, parity_sign=-1, tol=1e-6, max_steps=100)
             s_E.append(is_["E"])
         s_E.reverse()
-        jc = _zero_crossing(J_grid, np.array(s_E) - np.array(d_E))
+        jc = spectra.first_downward_zero(J_grid, np.array(s_E) - np.array(d_E))
         jc_2d_rows.append({"U": U, "J_c": jc})
         print(f"  [Fig 1e 2D J_c] U={U:.1f}: J_c={jc:.3f}")
 
@@ -1074,7 +1066,7 @@ def plot_fig2() -> None:
     sc_u = df2d["sum_chi"].to_numpy()
     xi_u = df2d["xi"].to_numpy()
     d0_u = df2d["Delta_0"].to_numpy()
-    Uc = _zero_crossing(Us, df2d["E_d"].to_numpy() - df2d["E_s"].to_numpy())
+    Uc = spectra.first_downward_zero(Us, df2d["E_d"].to_numpy() - df2d["E_s"].to_numpy())
     if not math.isnan(Uc):
         ax_d.axvline(Uc, color=plotting.GRAY, ls="--", lw=0.8)
     ax_d.plot(Us, sc_u, "--o", color=plotting.BLUE, ms=3.5, lw=1.1)
@@ -1588,7 +1580,7 @@ def _fig5_u_worker(batch: list[tuple[int, float]]) -> list[dict]:
                 rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=160)
                 cur_d, cur_s = rd.state, rs.state
                 dE.append(float(Hs.energy(rs.state)) - float(Hd.energy(rd.state)))
-            jc = _zero_crossing(J_grid, np.array(dE))
+            jc = spectra.first_downward_zero(J_grid, np.array(dE))
             print(f"  [Fig 5a 2L J_c L={L_lead}] U={U:.1f}: J_c={jc:.4f}")
             rows.append({"L_lead": L_lead, "U": U, "J_c": jc})
     return rows
@@ -1690,11 +1682,8 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
         w = (t >= 4.0) & (t <= min(float(t[-1]), 1.25 * L_lead))
         I_dc, I_ac = kp.harmonic_dc_ac(t[w], I[w], V)
         # Extract dominant AC frequency by FFT on windowed signal
-        sig = I[w] - np.mean(I[w])
         dt_s = float(t[1] - t[0])
-        n_fft = 8192
-        freqs = 2.0 * math.pi * np.fft.rfftfreq(n_fft, d=dt_s)
-        spec = np.abs(np.fft.rfft(sig * np.hanning(len(sig)), n=n_fft))
+        freqs, spec = (np.asarray(a) for a in spectra.hann_amplitude(I[w], dt_s, n_fft=8192))
         # Search around expected 2V (or global max > 0.1)
         valid = freqs >= 0.15
         omega = float(freqs[valid][int(np.argmax(spec[valid]))])
@@ -2212,7 +2201,7 @@ def plot_fig11() -> None:
     # (c) 1D vs J at U=2.4
     ax_c = fig.add_subplot(gs[0, 1])
     ax_c2 = ax_c.twinx()
-    Jc = _zero_crossing(dc["J"].to_numpy(), dc["E_s"].to_numpy() - dc["E_d"].to_numpy())
+    Jc = spectra.first_downward_zero(dc["J"].to_numpy(), dc["E_s"].to_numpy() - dc["E_d"].to_numpy())
     if not math.isnan(Jc):
         ax_c.axvline(Jc, color=plotting.GRAY, ls="-", lw=0.8)
     ax_c.plot(dc["J"], dc["sum_chi"], "--o", color=plotting.BLUE, ms=3.2, lw=1.1)
@@ -2239,7 +2228,7 @@ def plot_fig11() -> None:
     # (d) 1D vs U at J=2.2
     ax_d = fig.add_subplot(gs[0, 2])
     ax_d2 = ax_d.twinx()
-    Uc = _zero_crossing(dd["U"].to_numpy(), dd["E_d"].to_numpy() - dd["E_s"].to_numpy())
+    Uc = spectra.first_downward_zero(dd["U"].to_numpy(), dd["E_d"].to_numpy() - dd["E_s"].to_numpy())
     if not math.isnan(Uc):
         ax_d.axvline(Uc, color=plotting.GRAY, ls="-", lw=0.8)
     ax_d.plot(dd["U"], dd["sum_chi"], "--o", color=plotting.BLUE, ms=3.2, lw=1.1)
