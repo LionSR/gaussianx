@@ -473,8 +473,10 @@ def run_part2_inclusion_and_quench():
     # Search from independent seeds: (a) checkerboard CDW seed, (b) random spatial seed + signed staggered perturbation:
     rng = np.random.default_rng(42)
     seed_cdw = sub.initial_state(model_minus, mu_half, pairing=0.0, staggered=0.8)
-    st_cdw, mu_cdw, steps_cdw, res_cdw = sub.solve_at_filling(
-        model_minus, T, nu_target, seed_cdw, mu_half, tol=1e-10
+    st_cdw, mu_cdw = (
+        sub.solve_at_filling(model_minus, T, nu_target, start=(seed_cdw, mu_half), tol=1e-10)
+        .checked()
+        .value
     )
     obs_cdw = {
         k: float(jnp.mean(v))
@@ -484,8 +486,10 @@ def run_part2_inclusion_and_quench():
     _, parity = sub._lattice(model_minus.hopping)
     pert_h = state_sub.h - jnp.diag(0.4 * parity + 0.05 * rng.normal(size=N))
     seed_pert = sub.State(pert_h, state_sub.Delta, state_sub.K_p, state_sub.lam)
-    st_rel, mu_rel, steps_rel, res_rel = sub.solve_at_filling(
-        model_minus, T, nu_target, seed_pert, mu_half, tol=1e-10
+    st_rel, mu_rel = (
+        sub.solve_at_filling(model_minus, T, nu_target, start=(seed_pert, mu_half), tol=1e-10)
+        .checked()
+        .value
     )
     obs_rel = {
         k: float(jnp.mean(v))

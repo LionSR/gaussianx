@@ -3,14 +3,13 @@ r"""Finite-temperature stationarity at fixed mean density per spin, $0 < \nu < 1
 Fixed-point solver for the stationary equations of one-site homogeneous real singlet states.
 """
 
-import math
-import operator
-
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from ... import dynamics, solvers
+from ..._compat import replace
+from . import _iteration
 from . import uniform as h
 from ._displacement import _stationary_displacement
 
@@ -62,18 +61,6 @@ def _correction(state, model, T, filling):
     return diff, dynamics.max_abs(diff), (mu, achieved)
 
 
-@jax.jit
-def _solve(state, model, T, filling, mixing, tol, filling_atol, max_steps):
-    def update(y):
-        diff, raw, (mu, achieved) = _correction(y, model, T, filling)
-        error = jnp.maximum(raw / tol, jnp.abs(achieved - filling) / filling_atol)
-        # A zero step cannot improve the filling. Stop iterating, but still
-        # require both physical checks below, including for the initial state.
-        return diff, jnp.where(raw == 0, 0.0, error), (raw, mu, achieved)
-
-    return dynamics.fixed_point(update, state, mixing, 1.0, max_steps)
-
-
 def solve(
     model: h.Model,
     T: float,
@@ -84,44 +71,34 @@ def solve(
     tol: float = 1e-8,
     filling_atol: float = 1e-8,
     max_steps: int = 10_000,
-) -> tuple[h.State, Array, int, float]:
+) -> solvers.SolveResult:
     r"""Solve the fixed-filling stationary equations by damped fixed-point iteration.
 
-    Returns `(state, mu, steps, residual)`, where `mu` is the physical chemical
-    potential conjugate to the total site density $n = 2\nu$ and `residual` is
+    The result's `value` is `(state, mu)`, where `mu` is the physical chemical
+    potential conjugate to the total site density $n = 2\nu$, and `residual` is
     the maximum undamped fixed-point residual. Convergence requires
     `residual <= tol` and an absolute per-spin filling error within
     `filling_atol` (use `x64` for the default tolerances). At low $T$,
     floating-point spacing in $\mu$ may straddle the target filling too
-    coarsely; failure to meet either tolerance raises `RuntimeError`.
+    coarsely to meet either tolerance.
 
     A strictly normal seed remains normal; supply a symmetry-breaking `pairing`
     seed to probe paired branches.
     """
-    if not (0 < filling < 1 and 0 < T < math.inf and 0 < mixing <= 1):
-        raise ValueError("Require 0 < filling < 1, finite T > 0 and 0 < mixing ≤ 1.")
-    if not (0 < tol < math.inf and 0 < filling_atol < math.inf):
-        raise ValueError("Require finite, positive tol and filling_atol.")
-    max_steps = operator.index(max_steps)
-    if max_steps < 0 or not math.isfinite(pairing):
-        raise ValueError("Require nonnegative max_steps and finite pairing.")
-    state = h.initial_state(model, T, pairing)
-    state, steps, _, (residual, mu, achieved) = _solve(
-        state, model, T, filling, mixing, tol, filling_atol, max_steps
+    if not T > 0:
+        raise ValueError("Require T > 0.")
+    found = _iteration.solve_at_filling(
+        _correction,
+        h.initial_state(model, T, pairing),
+        model,
+        T,
+        filling,
+        mixing=mixing,
+        tol=tol,
+        filling_atol=filling_atol,
+        max_steps=max_steps,
     )
-    steps, residual, physical_mu, achieved = jax.device_get(
-        (steps, residual, mu, achieved)
-    )
-    error = abs(float(achieved) - filling)
-    if not (
-        float(residual) <= tol and math.isfinite(physical_mu) and error <= filling_atol
-    ):
-        raise RuntimeError(
-            f"Unresolved after {steps} steps: residual={residual:.3g} (tol={tol:g}), "
-            f"μ={physical_mu:.17g}, filling={achieved:.17g}, "
-            f"number error={error:.3g} (filling_atol={filling_atol:g})."
-        )
-    return state, mu, int(steps), float(residual)
+    return replace(found, value=(found.value, found.aux["mu"]))
 
 
 @jax.jit

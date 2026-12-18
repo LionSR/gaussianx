@@ -259,29 +259,6 @@ def max_abs(tree) -> Array:
     )
 
 
-def fixed_point(correction, state, mixing, tol, max_steps, *args):
-    """Run damped fixed-point iteration on a PyTree (intended to be JIT-compiled with its caller).
-
-    `correction(state, *args)` returns `(step, residual, aux)`, where `residual`
-    is a scalar convergence criterion (which may differ from the step norm) and
-    `aux` is a diagnostic payload. The intermediate `step` buffer is discarded
-    when the loop terminates and is omitted from the returned tuple.
-    """
-
-    def running(carry):
-        _, i, _, residual, _ = carry
-        return (i < max_steps) & (residual > tol)
-
-    def advance(carry):
-        y, i, step, _, _ = carry
-        y = jax.tree.map(lambda a, b: a + mixing * b, y, step)
-        return y, i + 1, *correction(y, *args)
-
-    initial = (state, 0, *correction(state, *args))
-    state, steps, _, residual, aux = jax.lax.while_loop(running, advance, initial)
-    return state, steps, residual, aux
-
-
 def pade_poles(order: int) -> Array:
     r"""Coefficients $c_j$ of the diagonal Padé approximant $e^{-iz} \approx \prod_{j=1}^{p} \frac{1 - i c_j^* z}{1 + i c_j z}$.
 

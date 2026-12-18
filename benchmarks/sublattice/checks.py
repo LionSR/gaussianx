@@ -80,7 +80,7 @@ def check():
         print(("rho", "F", "P", "lam")[i], abs(fd - np.sum(slopes * d)))
 
     m = holstein.nearest_neighbor((4,), 10.0, 5.0)
-    st, _, _ = sub.solve(m, 0.0, -5.0, pairing=0.0, staggered=1.0)
+    st = sub.solve(m, 0.0, -5.0, pairing=0.0, staggered=1.0).checked().value
     ref = sub.reference(st, m, 0.0)
     Gamma_f = sub.nambu_covariance(ref)
     assert_allclose(Gamma_f @ Gamma_f, Gamma_f, atol=1e-13, rtol=0)
