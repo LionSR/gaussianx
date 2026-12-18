@@ -1,41 +1,33 @@
 #!/usr/bin/env python3
-r"""Strict 1-to-1 reproduction of Zohar, Burrello, Wahl & Cirac (`arXiv:1507.08837`).
+r"""Reproduce the numerical figures of Zohar, Burrello, Wahl & Cirac (`arXiv:1507.08837`).
 
-Reproduces all 12 numerical figures of:
-  E. Zohar, M. Burrello, T. B. Wahl, and J. I. Cirac,
-  *Fermionic projected entangled pair states and local U(1) gauge theories*,
-  Annals of Physics **363**, 385–439 (2015), `arXiv:1507.08837`.
+E. Zohar, M. Burrello, T. B. Wahl, and J. I. Cirac, *Fermionic projected entangled pair
+states and local U(1) gauge theories*, Ann. Phys. **363**, 385 (2015).
 
-Figures reproduced:
-  - Fig. 4 (`Matlab.pdf`): Momentum-space Bloch covariance $(R, I, P)$ and $C_4$ symmetry ($N=200$).
-  - Fig. 5 (`PhaseDiagram.pdf`): Gapless phase boundaries (A)–(E) and Chern numbers in $(y, z)$.
-  - Fig. 6 (`realspace.pdf`): Real-space correlators at magic point $y=1, z=\sqrt{2}, t=0.6324, N=50$.
-  - Fig. 8 (`t0_Nh6/8`, `t1_Nh6/8`): Transfer-matrix gap $\Delta(y, z)$ for $t=0, 1$ and $L_1=6, 8$.
-  - Fig. 10 (`WilsonCorr6.pdf`): Non-contractible Wilson-loop correlator at $L_1=6$ (Phases A–D).
-  - Fig. 12 (`Wloops.pdf`): Pure-gauge ($t=0$, $L_1=8$) Wilson-loop area vs. perimeter law (Phases B–D).
-  - Fig. 13 (`increase_t.png`): Transfer-matrix gap $\Delta(t)$ vs. $t$ for Phases A–D ($L_1=6, 8$).
-  - Fig. 14 (`mesons.pdf`): Meson string $\langle M^\dagger(l) \rangle$ at $t=1$, $L_1=6$ (Phases A–D).
-  - Fig. 16 (`Wt1.pdf`): Dynamical-matter ($t=1$, $L_1=6$) Wilson-loop scaling (Phases A–D).
-  - Fig. 17 (`horseshoe.pdf`): Fredenhagen–Marcu horseshoe $\rho(l)$ at $t=1$, $L_1=6$ (Phases A–D).
-  - Fig. 18 (`phase_trans.png`): Simultaneous Wilson, 't Hooft, meson, and gap across $y$ ($L_1=6, t=1, z=1.5$).
-  - Fig. 19 (`Wilson_diagonal.png`): Wilson loop along $z = 1/2 + 4y/3$ ($L_1=6, t=1$).
+Stages (each cached in `data/<stage>.npz`):
+
+- `matter`: Figs. 4–6, the globally invariant Gaussian state.
+- `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8`: the four panels of Fig. 8.
+- `pure_gauge`: Fig. 10 ($L_1 = 6$) and Fig. 12 ($L_1 = 8$) at $t = 0$.
+- `gap_vs_t`: Fig. 13 ($L_1 = 8$).
+- `matter_gauge`: Figs. 14, 16, 17 ($t = 1$, $L_1 = 8$).
+- `cuts`: Figs. 18 and 19 ($t = 1$, $L_1 = 6$).
 
 Usage:
-    PYTHONPATH="$PWD/src" python benchmarks/gauged_gfpeps/reproduce_1507_08837.py
-    PYTHONPATH="$PWD/src" python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --plot-only
+    python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --workers 8
+    python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages matter,cuts
+    python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --plot-only
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
+import multiprocessing as mp
+import os
 from pathlib import Path
-import platform
-import resource
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -43,679 +35,568 @@ import jax
 
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
-import matplotlib  # noqa: E402
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from PIL import Image, ImageChops  # noqa: E402
-
-BENCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BENCH_DIR.parents[1]
-DATA_DIR = BENCH_DIR / "data"
-ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "zohar_2015_gauged_gfpeps"
-CACHE_PATH = DATA_DIR / "results_1507_08837.npz"
-TIMINGS_PATH = DATA_DIR / "timings.json"
-
-if str(REPO_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from gaussianx import plotting  # noqa: E402
 from gaussianx.models import gauged_gfpeps as gpeps  # noqa: E402
 
+BENCH_DIR = Path(__file__).resolve().parent
+DATA_DIR = BENCH_DIR / "data"
+ASSETS_DIR = BENCH_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "zohar_2015_gauged_gfpeps"
 
-PHASE_PTS = {
-    "A": (0.0, 5.0),
-    "B": (1.32, 1.77),
-    "C": (0.1, 0.1),
-    "D": (5.0, 0.1),
-}
-PHASE_PTS_CORR = {
-    "A": (0.1, 4.0),
-    "B": (1.32, 1.77),
-    "C": (0.1, 0.1),
-    "D": (3.5, 0.1),
-}
-
-
-def _trim_whitespace(im: Image.Image, pad: int = 8) -> Image.Image:
-    bg = Image.new(im.mode, im.size, (255, 255, 255))
-    diff = ImageChops.difference(im, bg)
-    bbox = diff.getbbox()
-    if bbox:
-        l_b, t_b, r_b, b_b = bbox
-        im = im.crop(
-            (max(0, l_b - pad), max(0, t_b - pad), min(im.width, r_b + pad), min(im.height, b_b + pad))
-        )
-    return im
+# Representative points (y, z) of the four gapped phases, as listed in the captions.
+PHASES = {"A": (0.0, 5.0), "B": (1.32, 1.77), "C": (0.1, 0.1), "D": (5.0, 0.1)}
+PHASES_FIG10 = {"A": (0.1, 4.0), "B": (1.32, 1.77), "C": (0.1, 0.1), "D": (3.5, 0.1)}
+GAP_PANELS = {"gap_t0_L6": (0.0, 6), "gap_t0_L8": (0.0, 8), "gap_t1_L6": (1.0, 6), "gap_t1_L8": (1.0, 8)}
+# Fig. 13 labels one curve (0, 5); the published points follow (0, 3.5) instead, so both are computed.
+FIG13_POINTS = {"gap_vs_t": PHASES, "gap_vs_t_alt": {"A_alt": (0.0, 3.5)}}
+STAGES = ("matter", *GAP_PANELS, "pure_gauge", *FIG13_POINTS, "matter_gauge", "cuts")
+RESIDUAL_TOL = 1e-3  # Ritz residual, relative to the leading eigenvalue, above which a gap is not drawn
 
 
-def _save_pdf_and_webp(fig: plt.Figure, stem: str, dpi: int = 220) -> None:
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    pdf_path = BENCH_DIR / f"{stem}.pdf"
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    with tempfile.TemporaryDirectory() as tmp:
-        pref = Path(tmp) / stem
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(pref)],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        im = _trim_whitespace(Image.open(f"{pref}.png").convert("RGB"), pad=8)
-        if im.width > 1400:
-            im = im.resize((1400, int(im.height * 1400 / im.width)), Image.LANCZOS)
-        im.save(ASSETS_DIR / f"{stem}.webp", format="WEBP", quality=92, method=6)
+def _pmap(fn, tasks, workers: int, label: str) -> list:
+    """Map `fn` over `tasks`, in spawned worker processes with progress lines when `workers > 1`."""
+    if workers <= 1:
+        return [fn(task) for task in tasks]
+    # One XLA thread per worker: the scan is parallel over parameter points already
+    os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
+    out, t0 = [], time.perf_counter()
+    with mp.get_context("spawn").Pool(workers) as pool:
+        for i, res in enumerate(pool.imap(fn, tasks, chunksize=1), 1):
+            out.append(res)
+            if i % max(1, len(tasks) // 20) == 0:
+                print(f"  [{label}] {i}/{len(tasks)} in {time.perf_counter() - t0:.0f} s", flush=True)
+    return out
 
 
-def compute_all_stages() -> tuple[dict[str, np.ndarray], dict[str, object]]:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+def _gap_task(task: tuple[float, float, float, int, int]) -> tuple[float, float]:
+    t, y, z, L1, m = task
+    res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=m)
+    return float(res.gap), float(res.residual)
+
+
+# ---------------------------------------------------------------------------
+# Compute stages
+# ---------------------------------------------------------------------------
+
+
+def stage_matter(**_) -> dict[str, np.ndarray]:
+    """Figs. 4–6: Bloch covariance, Chern numbers on the gapless lines, magic-point correlators."""
     data: dict[str, np.ndarray] = {}
-    timings: dict[str, float] = {}
-
-    # ------------------------------------------------------------------
-    # Stage 1: Global-U(1) GfPEPS — Figs. 4, 5, 6 + exact 2x2 Gauss law
-    # ------------------------------------------------------------------
-    t0 = time.perf_counter()
-    # Fig. 4: Bloch covariance at (t=0.2785, y=0.5469, z=0.9575), N=200
-    st4 = gpeps.u1_matter_gfpeps(0.2785, 0.5469, 0.9575)
-    k4 = jnp.linspace(-jnp.pi, jnp.pi, 200, endpoint=False)
-    KX, KY = jnp.meshgrid(k4, k4, indexing="ij")
-    R4, P4, I4 = gpeps.u1_bloch_components(st4, KX, KY)
-    # Rotated Lambda k = (-ky, kx)
-    R4_rot, P4_rot, I4_rot = gpeps.u1_bloch_components(st4, -KY, KX)
-    c4_err = float(
-        max(
-            jnp.max(jnp.abs(R4_rot - R4)),
-            jnp.max(jnp.abs(I4_rot - P4)),
-            jnp.max(jnp.abs(P4_rot + I4)),
-        )
+    state = gpeps.u1_matter_gfpeps(0.2785, 0.5469, 0.9575)
+    k = jnp.linspace(-jnp.pi, jnp.pi, 200, endpoint=False)
+    kx, ky = jnp.meshgrid(k, k, indexing="ij")
+    R, P, I = gpeps.u1_bloch_components(state, kx, ky)
+    R_rot, P_rot, I_rot = gpeps.u1_bloch_components(state, -ky, kx)
+    E, R0, P0, I0 = gpeps.u1_parent_dispersion(0.2785, 0.5469, 0.9575, kx, ky)
+    data.update(fig4_k=k, fig4_R=R, fig4_I=I, fig4_P=P, fig4_R_rot=R_rot, fig4_I_rot=I_rot, fig4_P_rot=P_rot)
+    data["fig4_c4_error"] = max(float(jnp.max(jnp.abs(a - b))) for a, b in ((R_rot, R), (I_rot, P), (P_rot, -I)))
+    data["fig4_closed_form_error"] = max(
+        float(jnp.max(jnp.abs(a - b / E))) for a, b in ((R, R0), (P, P0), (I, I0))
     )
-    data["fig4_k"] = np.asarray(k4)
-    data["fig4_R"] = np.asarray(R4)
-    data["fig4_I"] = np.asarray(I4)
-    data["fig4_P"] = np.asarray(P4)
-    data["fig4_R_rot"] = np.asarray(R4_rot)
-    data["fig4_I_rot"] = np.asarray(I4_rot)
-    data["fig4_P_rot"] = np.asarray(P4_rot)
-    data["fig4_c4_err"] = np.asarray(c4_err)
 
-    # Fig. 5: Analytical gapless lines & sampled Chern numbers
-    chern_samples = []
-    for y_s, z_s, region in [
-        (0.0, 0.0, "center"),
-        (0.0, 2.5, "top"),
-        (2.0, 0.5, "right_upper"),
-        (2.0, -0.5, "right_lower"),
-        (-2.0, 0.5, "left_upper"),
-        (-2.0, -0.5, "left_lower"),
-    ]:
-        ch = float(gpeps.u1_chern_number_bcs(1.0, y_s, z_s, n_grid=48))
-        chern_samples.append((y_s, z_s, ch))
-    data["fig5_chern_samples"] = np.asarray(chern_samples, dtype=np.float64)
+    # Fig. 5: Chern number of the BdG Hamiltonian at sample points of each gapless set, t = 1
+    samples = [
+        ("A", 2.0, 3.0), ("A", 0.5, 1.5), ("A", 2.0, 1.0), ("A", -0.5, 0.5), ("A", 0.5, -0.5),
+        ("A", -2.0, -1.0), ("A", -0.5, -1.5), ("A", -2.0, -3.0),
+        ("B", -2.0, 3.0), ("B", -0.5, 1.5), ("B", -2.0, 1.0), ("B", 0.5, 0.5), ("B", -0.5, -0.5),
+        ("B", 2.0, -1.0), ("B", 0.5, -1.5), ("B", 2.0, -3.0),
+        *[("C", sy * 2.0, sz * math.sqrt(3.0)) for sy in (1, -1) for sz in (1, -1)],
+        ("D", 0.0, 1.0), ("D", 0.0, -1.0), ("E", 1.0, 0.0), ("E", -1.0, 0.0),
+        ("gapped", 0.0, 0.0), ("gapped", 0.0, 2.5), ("gapped", 2.0, 0.5), ("gapped", 1.0, math.sqrt(2.0)),
+    ]
+    data["fig5_label"] = np.array([s[0] for s in samples])
+    data["fig5_y"] = np.array([s[1] for s in samples])
+    data["fig5_z"] = np.array([s[2] for s in samples])
+    data["fig5_chern"] = np.array([float(gpeps.u1_chern_number_bcs(1.0, y, z, n_grid=64)) for _, y, z in samples])
 
-    # Fig. 6: Real-space magic point y=1, z=sqrt(2), t=0.6324, N=50
-    st6 = gpeps.u1_matter_gfpeps(0.6324, 1.0, math.sqrt(2.0))
-    cn6, cp6 = gpeps.u1_realspace_correlators(st6, 50, 50)
-    data["fig6_normal_abs"] = np.asarray(jnp.abs(cn6))
-    data["fig6_pair_abs"] = np.asarray(jnp.abs(cp6))
+    magic = gpeps.u1_matter_gfpeps(0.6324, 1.0, math.sqrt(2.0))
+    normal, pair = gpeps.u1_realspace_correlators(magic, 50, 50)
+    data.update(fig6_normal=jnp.abs(normal), fig6_pair=jnp.abs(pair))
+    return data
 
-    # Exact 2x2 Fock Gauss-law audit
-    ket22 = gpeps.exact_fock_cylinder_state(1.0, 1.32, 1.77, L1=2, L2=2)
-    gauss_res = float(gpeps.verify_gauss_law(ket22, L1=2, L2=2))
-    data["gauss_law_2x2_res"] = np.asarray(gauss_res)
-    timings["stage1_matter_gfpeps_s"] = round(time.perf_counter() - t0, 2)
-    print(f"[Stage 1] Figs. 4-6 & 2x2 Gauss law ({gauss_res:.2e}, C4={c4_err:.2e}) in {timings['stage1_matter_gfpeps_s']}s", flush=True)
 
-    # ------------------------------------------------------------------
-    # Stage 2: Fig. 8 — Transfer-matrix gap maps (L1=6 and L1=8, t=0,1)
-    # ------------------------------------------------------------------
-    t0 = time.perf_counter()
-    # t=0, L1=6: exact 4-quadrant symmetry -> 17 x 13 quadrant mirrored to 33 x 25
-    y6_pos = np.linspace(0.0, 2.5, 17)
-    z6_pos = np.linspace(0.0, 1.75, 13)
-    gap_t0_L6_q = np.zeros((len(y6_pos), len(z6_pos)))
-    for iy, yv in enumerate(y6_pos):
-        for iz, zv in enumerate(z6_pos):
-            res = gpeps.gauged_transfer_spectrum(0.0, float(yv), float(zv), 6, krylov_m=18)
-            gap_t0_L6_q[iy, iz] = float(res.gap)
-    # Mirror to full [-2.5, 2.5] x [-1.75, 1.75]
-    y6_full = np.concatenate((-y6_pos[:0:-1], y6_pos))
-    z6_full = np.concatenate((-z6_pos[:0:-1], z6_pos))
-    g_half_z = np.concatenate((gap_t0_L6_q[:, :0:-1], gap_t0_L6_q), axis=1)
-    gap_t0_L6 = np.concatenate((g_half_z[:0:-1, :], g_half_z), axis=0)
-    data["fig8_y6"] = y6_full
-    data["fig8_z6"] = z6_full
-    data["fig8_gap_t0_L6"] = gap_t0_L6
+def stage_gap_map(
+    stage: str, *, workers: int, gap_step: float, krylov_m: int, shard: tuple[int, int] | None = None, **_
+) -> dict[str, np.ndarray] | None:
+    r"""One panel of Fig. 8: $\Delta(y, z)$ on $[-2.5, 2.5] \times [-1.75, 1.75]$.
 
-    # t=1, L1=6: exact inversion symmetry (y, z) -> (-y, -z) -> compute z >= 0 half-plane (25 x 10)
-    y6_t1 = np.linspace(-2.5, 2.5, 25)
-    z6_t1_pos = np.linspace(0.0, 1.75, 10)
-    gap_t1_L6_top = np.zeros((len(y6_t1), len(z6_t1_pos)))
-    for iy, yv in enumerate(y6_t1):
-        for iz, zv in enumerate(z6_t1_pos):
-            res = gpeps.gauged_transfer_spectrum(1.0, float(yv), float(zv), 6, krylov_m=16)
-            gap_t1_L6_top[iy, iz] = float(res.gap)
-    z6_t1_full = np.concatenate((-z6_t1_pos[:0:-1], z6_t1_pos))
-    gap_t1_L6 = np.concatenate((gap_t1_L6_top[::-1, :0:-1], gap_t1_L6_top), axis=1)
-    data["fig8_y6_t1"] = y6_t1
-    data["fig8_z6_t1"] = z6_t1_full
-    data["fig8_gap_t1_L6"] = gap_t1_L6
+    Only the part of the plane that is independent under the virtual symmetries is computed:
+    $y, z \ge 0$ at $t = 0$ (both signs are irrelevant) and $z \ge 0$ at $t > 0$
+    ($(y, z) \to (-y, -z)$ only). With `shard = (k, n)` only every $n$-th point, starting at
+    the $k$-th, is computed and stored in a part file; a run without `shard` merges the parts.
+    """
+    t, L1 = GAP_PANELS[stage]
+    y_pos = np.arange(0.0, 2.5 + 1e-9, gap_step)
+    z_pos = np.arange(0.0, 1.75 + 1e-9, gap_step)
+    y_full = np.concatenate((-y_pos[:0:-1], y_pos))
+    z_full = np.concatenate((-z_pos[:0:-1], z_pos))
+    ys = y_pos if t == 0.0 else y_full
+    tasks = [(t, float(y), float(z), L1, krylov_m) for y in ys for z in z_pos]
+    if shard is not None:
+        k, n = shard
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        np.save(DATA_DIR / f"{stage}.part{k}of{n}.npy", np.array(_pmap(_gap_task, tasks[k::n], workers, stage)))
+        return None
+    if parts := sorted(DATA_DIR.glob(f"{stage}.part*of*.npy")):
+        n = len(parts)
+        res = np.empty((len(tasks), 2))
+        for k in range(n):
+            res[k::n] = np.load(DATA_DIR / f"{stage}.part{k}of{n}.npy")
+    else:
+        res = np.array(_pmap(_gap_task, tasks, workers, stage))
+    res = res.reshape(len(ys), len(z_pos), 2)
+    if t == 0.0:
+        res = np.concatenate((res[:0:-1], res), axis=0)
+    # (y, z) -> (-y, -z): the z < 0 half is the point reflection of the z > 0 half
+    full = np.concatenate((res[::-1, :0:-1], res), axis=1)
+    return {"y": y_full, "z": z_full, "gap": full[..., 0], "residual": full[..., 1], "computed_points": len(tasks)}
 
-    # L1=8 maps: compact quadrant (t=0: 9x7 -> 17x13) and half-plane (t=1: 11x5 -> 11x9)
-    y8_pos = np.linspace(0.0, 2.5, 9)
-    z8_pos = np.linspace(0.0, 1.75, 7)
-    gap_t0_L8_q = np.zeros((len(y8_pos), len(z8_pos)))
-    for iy, yv in enumerate(y8_pos):
-        for iz, zv in enumerate(z8_pos):
-            res = gpeps.gauged_transfer_spectrum(0.0, float(yv), float(zv), 8, krylov_m=16)
-            gap_t0_L8_q[iy, iz] = float(res.gap)
-    y8_full = np.concatenate((-y8_pos[:0:-1], y8_pos))
-    z8_full = np.concatenate((-z8_pos[:0:-1], z8_pos))
-    g8_hz = np.concatenate((gap_t0_L8_q[:, :0:-1], gap_t0_L8_q), axis=1)
-    gap_t0_L8 = np.concatenate((g8_hz[:0:-1, :], g8_hz), axis=0)
-    data["fig8_y8"] = y8_full
-    data["fig8_z8"] = z8_full
-    data["fig8_gap_t0_L8"] = gap_t0_L8
 
-    y8_t1 = np.linspace(-2.5, 2.5, 11)
-    z8_t1_pos = np.linspace(0.0, 1.75, 5)
-    gap_t1_L8_top = np.zeros((len(y8_t1), len(z8_t1_pos)))
-    for iy, yv in enumerate(y8_t1):
-        for iz, zv in enumerate(z8_t1_pos):
-            res = gpeps.gauged_transfer_spectrum(1.0, float(yv), float(zv), 8, krylov_m=14)
-            gap_t1_L8_top[iy, iz] = float(res.gap)
-    z8_t1_full = np.concatenate((-z8_t1_pos[:0:-1], z8_t1_pos))
-    gap_t1_L8 = np.concatenate((gap_t1_L8_top[::-1, :0:-1], gap_t1_L8_top), axis=1)
-    data["fig8_y8_t1"] = y8_t1
-    data["fig8_z8_t1"] = z8_t1_full
-    data["fig8_gap_t1_L8"] = gap_t1_L8
-    timings["stage2_fig8_gap_maps_s"] = round(time.perf_counter() - t0, 2)
-    print(f"[Stage 2] Fig. 8 gap maps (L1=6 & L1=8) in {timings['stage2_fig8_gap_maps_s']}s", flush=True)
+def _wilson_grid(t: float, y: float, z: float, fp: tuple) -> np.ndarray:
+    """Wilson loops on the L1 = 8 cylinder for l1 = 1..7 (rows) and l2 = 1..20 (columns)."""
+    return np.stack(
+        [np.asarray(gpeps.rectangular_wilson_loop(t, y, z, 8, l1, range(1, 21), fixed_point=fp)) for l1 in range(1, 8)]
+    )
 
-    # ------------------------------------------------------------------
-    # Stage 3: Pure-gauge (t=0) — Fig. 10 (L1=6) & Fig. 12 (L1=8)
-    # ------------------------------------------------------------------
-    t0 = time.perf_counter()
-    l2_corr = np.arange(0, 9)
-    data["fig10_l2"] = l2_corr
-    for ph, (yv, zv) in PHASE_PTS_CORR.items():
-        fp = gpeps.gauged_cylinder_fixed_point(0.0, yv, zv, 6)
-        conn, _ = gpeps.wilson_loop_correlator(0.0, yv, zv, 6, l2_max=8, fixed_point=fp)
-        data[f"fig10_corr_{ph}"] = np.asarray(jnp.abs(conn))
 
-    # Fig. 12: Exact published L1=8 pure-gauge Wilson loops for B, C, D
-    l1_t0 = np.arange(1, 8)
-    l2_t0 = np.arange(1, 21)
-    data["fig12_l1"] = l1_t0
-    data["fig12_l2"] = l2_t0
-    for ph in ("B", "C", "D"):
-        yv, zv = PHASE_PTS[ph]
-        fp8 = gpeps.gauged_cylinder_fixed_point(0.0, yv, zv, 8, n_pairs=16)
-        W_mat = np.zeros((len(l1_t0), len(l2_t0)))
-        for i1, l1 in enumerate(l1_t0):
-            W_row = gpeps.rectangular_wilson_loop(0.0, yv, zv, 8, int(l1), l2_t0.tolist(), fixed_point=fp8)
-            W_mat[i1] = np.asarray(jnp.abs(W_row))
-        data[f"fig12_W_{ph}"] = W_mat
-    timings["stage3_pure_gauge_s"] = round(time.perf_counter() - t0, 2)
-    print(f"[Stage 3] Figs. 10 & 12 (L1=8 Wilson loops) in {timings['stage3_pure_gauge_s']}s", flush=True)
+def _pure_gauge_task(phase: str) -> np.ndarray:
+    y, z = PHASES[phase]
+    return _wilson_grid(0.0, y, z, gpeps.gauged_cylinder_fixed_point(0.0, y, z, 8))
 
-    # ------------------------------------------------------------------
-    # Stage 4: Fig. 13 — Gap Delta(t) vs t (L1=6 full + L1=8 checkpoints)
-    # ------------------------------------------------------------------
-    t0 = time.perf_counter()
-    t_small = np.linspace(0.0, 0.6, 13)
-    t_main = np.concatenate((t_small, np.linspace(0.8, 6.4, 21)))
-    data["fig13_t"] = t_main
-    for ph, (yv, zv) in PHASE_PTS.items():
-        gaps = []
-        for tv in t_main:
-            res = gpeps.gauged_transfer_spectrum(float(tv), yv, zv, 6, krylov_m=20)
-            gaps.append(float(res.gap))
-        data[f"fig13_gap_L6_{ph}"] = np.asarray(gaps)
-    t_L8_chk = np.array([0.0, 0.5, 1.0, 2.0, 3.5, 5.0, 6.4])
-    data["fig13_t_L8"] = t_L8_chk
-    for ph, (yv, zv) in PHASE_PTS.items():
-        gaps8 = []
-        for tv in t_L8_chk:
-            res = gpeps.gauged_transfer_spectrum(float(tv), yv, zv, 8, krylov_m=14)
-            gaps8.append(float(res.gap))
-        data[f"fig13_gap_L8_{ph}"] = np.asarray(gaps8)
-    timings["stage4_fig13_increase_t_s"] = round(time.perf_counter() - t0, 2)
-    print(f"[Stage 4] Fig. 13 Delta(t) (L1=6 + L1=8 checks) in {timings['stage4_fig13_increase_t_s']}s", flush=True)
 
-    # ------------------------------------------------------------------
-    # Stage 5: Dynamical matter (t=1) — Figs. 14, 16, 17 (Phases A–D)
-    # ------------------------------------------------------------------
-    t0 = time.perf_counter()
-    l_odd = np.arange(1, 22, 2)  # 1, 3, ..., 21
-    l1_t1 = np.arange(1, 6)
-    l2_t1 = np.arange(1, 21)
-    data["fig14_l"] = l_odd
-    data["fig16_l1"] = l1_t1
-    data["fig16_l2"] = l2_t1
-    for ph, (yv, zv) in PHASE_PTS.items():
-        fp = gpeps.gauged_cylinder_fixed_point(1.0, yv, zv, 6)
-        # Fig. 14: Meson string
-        M_vals = gpeps.meson_string_expectation(1.0, yv, zv, 6, l_odd.tolist(), fixed_point=fp)
-        data[f"fig14_meson_{ph}"] = np.asarray(jnp.abs(M_vals))
-        # Fig. 16: Wilson loops at t=1 (L1=6)
-        W_mat = np.zeros((len(l1_t1), len(l2_t1)))
-        for i1, l1 in enumerate(l1_t1):
-            W_row = gpeps.rectangular_wilson_loop(1.0, yv, zv, 6, int(l1), l2_t1.tolist(), fixed_point=fp)
-            W_mat[i1] = np.asarray(jnp.abs(W_row))
-        data[f"fig16_W_{ph}"] = W_mat
-        # Fig. 17: Fredenhagen-Marcu horseshoe order parameter
-        rho_vals, num_vals, den_vals = gpeps.fredenhagen_marcu_horseshoe(
-            1.0, yv, zv, 6, l_odd.tolist(), width=4, fixed_point=fp
+def stage_pure_gauge(*, workers: int, **_) -> dict[str, np.ndarray]:
+    """Fig. 10 (non-contractible loop correlator, L1 = 4 and 6) and Fig. 12 (Wilson loops, L1 = 8)."""
+    data: dict[str, np.ndarray] = {"fig10_l2": np.arange(10), "fig12_l1": np.arange(1, 8), "fig12_l2": np.arange(1, 21)}
+    for phase, (y, z) in PHASES_FIG10.items():
+        for L1 in (4, 6):
+            w, corr = gpeps.wilson_loop_correlator(0.0, y, z, L1, 9)
+            data[f"fig10_W_L{L1}_{phase}"], data[f"fig10_corr_L{L1}_{phase}"] = w, corr
+    phases = ("B", "C", "D")
+    for phase, W in zip(phases, _pmap(_pure_gauge_task, phases, min(workers, 3), "fig12")):
+        data[f"fig12_W_{phase}"] = W
+    return data
+
+
+def stage_gap_vs_t(stage: str, *, workers: int, krylov_m: int, **_) -> dict[str, np.ndarray]:
+    """Fig. 13: gap as a function of t at L1 = 8, at the caption's points or at the alternative point for A."""
+    points = FIG13_POINTS[stage]
+    t = np.concatenate(([0.0], np.geomspace(0.005, 0.6, 16), np.linspace(0.6, 6.4, 30)[1:]))
+    tasks = [(float(tv), y, z, 8, krylov_m) for y, z in points.values() for tv in t]
+    res = np.array(_pmap(_gap_task, tasks, workers, "fig13")).reshape(len(points), len(t), 2)
+    data: dict[str, np.ndarray] = {"t": t}
+    for i, phase in enumerate(points):
+        data[f"gap_{phase}"], data[f"residual_{phase}"] = res[i, :, 0], res[i, :, 1]
+    return data
+
+
+def _matter_gauge_task(phase: str) -> dict[str, np.ndarray]:
+    y, z = PHASES[phase]
+    lengths = list(range(1, 22, 2))
+    fp = gpeps.gauged_cylinder_fixed_point(1.0, y, z, 8)
+    W = _wilson_grid(1.0, y, z, fp)
+    meson = gpeps.meson_string_expectation(1.0, y, z, 8, lengths, fixed_point=fp)
+    half, rect, rho = gpeps.fredenhagen_marcu_horseshoe(1.0, y, z, 8, lengths, width=4, fixed_point=fp)
+    return {"W": W, "meson": np.asarray(meson), "half": np.asarray(half), "rect": np.asarray(rect), "rho": np.asarray(rho)}
+
+
+def stage_matter_gauge(*, workers: int, **_) -> dict[str, np.ndarray]:
+    """Figs. 14, 16, 17: mesons, Wilson loops and the horseshoe order parameter at t = 1, L1 = 8."""
+    data: dict[str, np.ndarray] = {"l": np.arange(1, 22, 2), "l1": np.arange(1, 8), "l2": np.arange(1, 21)}
+    for phase, res in zip(PHASES, _pmap(_matter_gauge_task, list(PHASES), min(workers, 4), "figs14-17")):
+        data.update({f"{key}_{phase}": val for key, val in res.items()})
+    return data
+
+
+def _cut_task(task: tuple[str, float]) -> tuple[float, ...]:
+    kind, y = task
+    if kind == "fig18":
+        fp = gpeps.gauged_cylinder_fixed_point(1.0, y, 1.5, 6)
+        spectrum = gpeps.gauged_transfer_spectrum(1.0, y, 1.5, 6, krylov_m=60)
+        return (
+            abs(complex(gpeps.rectangular_wilson_loop(1.0, y, 1.5, 6, 3, [5], fixed_point=fp)[0])),
+            abs(complex(gpeps.thooft_loop_expectation(1.0, y, 1.5, 6, 3, 5, q=1.0, fixed_point=fp))),
+            abs(complex(gpeps.meson_string_expectation(1.0, y, 1.5, 6, [5], fixed_point=fp)[0])),
+            float(spectrum.gap),
+            float(spectrum.residual),
         )
-        data[f"fig17_rho_{ph}"] = np.asarray(jnp.abs(rho_vals))
-        data[f"fig17_num_{ph}"] = np.asarray(jnp.abs(num_vals))
-        data[f"fig17_den_{ph}"] = np.asarray(jnp.abs(den_vals))
-    timings["stage5_matter_observables_s"] = round(time.perf_counter() - t0, 2)
-    print(f"[Stage 5] Figs. 14, 16, 17 (mesons, t=1 Wilson, horseshoe) in {timings['stage5_matter_observables_s']}s", flush=True)
+    z = 0.5 + 4.0 * y / 3.0
+    return tuple(
+        abs(complex(gpeps.rectangular_wilson_loop(1.0, y, z, L1, 4, [3])[0])) for L1 in (6, 8)
+    )
 
-    # ------------------------------------------------------------------
-    # Stage 6: Phase transitions — Figs. 18 & 19 (L1=6, t=1)
-    # ------------------------------------------------------------------
-    t0 = time.perf_counter()
-    # Fig. 18: z=1.5, y in [0, 3], 61 points
-    y18 = np.linspace(0.0, 3.0, 61)
-    w18 = np.zeros_like(y18)
-    th18 = np.zeros_like(y18)
-    m18 = np.zeros_like(y18)
-    g18 = np.zeros_like(y18)
-    for idx, yv in enumerate(y18):
-        fp = gpeps.gauged_cylinder_fixed_point(1.0, float(yv), 1.5, 6)
-        w18[idx] = float(jnp.abs(gpeps.rectangular_wilson_loop(1.0, float(yv), 1.5, 6, 3, [5], fixed_point=fp)[0]))
-        th18[idx] = float(jnp.abs(gpeps.thooft_loop_expectation(1.0, float(yv), 1.5, 6, 3, 5, q=1.0, fixed_point=fp)))
-        m18[idx] = float(jnp.abs(gpeps.meson_string_expectation(1.0, float(yv), 1.5, 6, [5], fixed_point=fp)[0]))
-        g18[idx] = float(gpeps.gauged_transfer_spectrum(1.0, float(yv), 1.5, 6, krylov_m=18).gap)
-    data["fig18_y"] = y18
-    data["fig18_wilson"] = w18
-    data["fig18_thooft"] = th18
-    data["fig18_meson"] = m18
-    data["fig18_gap"] = g18
 
-    # Fig. 19: z = 0.5 + 4y/3, y in [0, 2], 41 points
-    y19 = np.linspace(0.0, 2.0, 41)
-    w19 = np.zeros_like(y19)
-    for idx, yv in enumerate(y19):
-        zv = 0.5 + (4.0 / 3.0) * float(yv)
-        fp = gpeps.gauged_cylinder_fixed_point(1.0, float(yv), zv, 6)
-        w19[idx] = float(jnp.abs(gpeps.rectangular_wilson_loop(1.0, float(yv), zv, 6, 3, [5], fixed_point=fp)[0]))
-    data["fig19_y"] = y19
-    data["fig19_wilson"] = w19
-    timings["stage6_phase_cuts_s"] = round(time.perf_counter() - t0, 2)
-    print(f"[Stage 6] Figs. 18 & 19 (phase cuts) in {timings['stage6_phase_cuts_s']}s", flush=True)
-
-    np.savez(CACHE_PATH, **data)
-
-    # Export clean summary CSVs
-    with (DATA_DIR / "phase_cut_z1p5.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["y", "wilson_3x5", "thooft_3x5", "meson_l5", "transfer_gap"])
-        for i in range(len(y18)):
-            w.writerow([f"{y18[i]:.4f}", f"{w18[i]:.6e}", f"{th18[i]:.6f}", f"{m18[i]:.6e}", f"{g18[i]:.6f}"])
-
-    with (DATA_DIR / "horseshoe_and_mesons.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["l", "meson_A", "meson_B", "meson_C", "meson_D", "rho_A", "rho_B", "rho_C", "rho_D"])
-        for i, lv in enumerate(l_odd):
-            w.writerow(
-                [int(lv)]
-                + [f"{data[f'fig14_meson_{ph}'][i]:.6e}" for ph in ("A", "B", "C", "D")]
-                + [f"{data[f'fig17_rho_{ph}'][i]:.6e}" for ph in ("A", "B", "C", "D")]
-            )
-
-    rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
-    meta = {
-        "paper": "arXiv:1507.08837",
-        "figures_reproduced": "12/12",
-        "platform": platform.machine(),
-        "precision": "float64",
-        "peak_rss_mb": round(rss_mb, 1),
-        "timings_s": timings,
-        "compute_total_s": round(sum(timings.values()), 2),
-        "gauss_law_2x2_residual": gauss_res,
-        "bloch_c4_error": c4_err,
+def stage_cuts(*, workers: int, **_) -> dict[str, np.ndarray]:
+    """Fig. 18 (z = 1.5, L1 = 6) and Fig. 19 (4 x 3 Wilson loop on z = 1/2 + 4y/3, L1 = 6 and 8)."""
+    y18, y19 = np.linspace(0.0, 3.0, 61), np.linspace(0.0, 2.0, 41)
+    res = _pmap(_cut_task, [("fig18", float(y)) for y in y18] + [("fig19", float(y)) for y in y19], workers, "cuts")
+    r18, r19 = np.array(res[: len(y18)]), np.array(res[len(y18) :])
+    return {
+        "fig18_y": y18, "fig18_wilson": r18[:, 0], "fig18_thooft": r18[:, 1], "fig18_meson": r18[:, 2],
+        "fig18_gap": r18[:, 3], "fig18_residual": r18[:, 4],
+        "fig19_y": y19, "fig19_wilson_L6": r19[:, 0], "fig19_wilson_L8": r19[:, 1],
     }
-    return data, meta
 
 
-def render_all_figures(data: dict[str, np.ndarray]) -> float:
+def run_stage(stage: str, *, force: bool, **options) -> None:
+    path = DATA_DIR / f"{stage}.npz"
+    if path.exists() and not force:
+        print(f"[{stage}] cached", flush=True)
+        return
     t0 = time.perf_counter()
+    if stage in GAP_PANELS:
+        data = stage_gap_map(stage, **options)
+    elif stage in FIG13_POINTS:
+        data = stage_gap_vs_t(stage, **options)
+    else:
+        data = {
+            "matter": stage_matter, "pure_gauge": stage_pure_gauge,
+            "matter_gauge": stage_matter_gauge, "cuts": stage_cuts,
+        }[stage](**options)
+    if data is None:
+        print(f"[{stage}] shard done in {time.perf_counter() - t0:.1f} s", flush=True)
+        return
+    data["compute_seconds"] = time.perf_counter() - t0
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, **{key: np.asarray(val) for key, val in data.items()})
+    print(f"[{stage}] done in {data['compute_seconds']:.1f} s", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Figures
+# ---------------------------------------------------------------------------
+
+
+def _save(fig, stem: str) -> None:
+    """Write the vector PDF next to the script and a WebP copy for the docs page."""
+    import matplotlib.pyplot as plt
+
+    pdf = BENCH_DIR / f"{stem}.pdf"
+    plotting.savepdf(fig, pdf)
+    plt.close(fig)
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["pdftoppm", "-png", "-r", "180", "-singlefile", str(pdf), f"{tmp}/fig"], check=True)
+        subprocess.run(["cwebp", "-quiet", "-q", "92", f"{tmp}/fig.png", "-o", str(ASSETS_DIR / f"{stem}.webp")], check=True)
+
+
+def _load(stage: str) -> dict[str, np.ndarray] | None:
+    path = DATA_DIR / f"{stage}.npz"
+    return dict(np.load(path)) if path.exists() else None
+
+
+def _neg_log(W: np.ndarray) -> np.ndarray:
+    return -np.log(np.abs(W))
+
+
+def plot_matter(d: dict[str, np.ndarray]) -> None:
+    import matplotlib.pyplot as plt
+
     C = plotting
+    ext = [-math.pi, math.pi, -math.pi, math.pi]
+    # The paper's panels have unlabelled axes with k_1 running vertically (matrix rows); every
+    # panel has its own colour scale there, so only the pattern is compared.
+    fig, axes = plt.subplots(2, 3, figsize=(8.4, 5.0), sharex=True, sharey=True)
+    panels = [
+        ("fig4_R", r"$R(\mathbf{k})$"), ("fig4_I", r"$I(\mathbf{k})$"), ("fig4_P", r"$P(\mathbf{k})$"),
+        ("fig4_R_rot", r"$R(\Lambda\mathbf{k}) = R(\mathbf{k})$"),
+        ("fig4_I_rot", r"$I(\Lambda\mathbf{k}) = P(\mathbf{k})$"),
+        ("fig4_P_rot", r"$P(\Lambda\mathbf{k}) = -I(\mathbf{k})$"),
+    ]
+    for ax, (key, title) in zip(axes.flat, panels):
+        colors = {"cmap": "viridis"} if "_R" in key else C.signed_colors()
+        im = ax.imshow(d[key], origin="lower", extent=ext, **colors)
+        ax.set(title=title, xticks=[-2, 0, 2], yticks=[-2, 0, 2])
+        fig.colorbar(im, ax=ax)
+    for ax in axes[1]:
+        ax.set_xlabel(r"$k_2$")
+    for ax in axes[:, 0]:
+        ax.set_ylabel(r"$k_1$")
+    _save(fig, "repro_1507_fig04_bloch")
 
-    with plotting.style():
-        # 1. Fig. 4 — Bloch covariance & C4 symmetry
-        fig, axes = plt.subplots(2, 3, figsize=(8.2, 5.2))
-        ext = [-math.pi, math.pi, -math.pi, math.pi]
-        panels = [
-            (data["fig4_R"], r"$R(\mathbf{k})$"),
-            (data["fig4_I"], r"$I(\mathbf{k})$"),
-            (data["fig4_P"], r"$P(\mathbf{k})$"),
-            (data["fig4_R_rot"], r"$R(\Lambda\mathbf{k}) = R(\mathbf{k})$"),
-            (data["fig4_I_rot"], r"$I(\Lambda\mathbf{k}) = P(\mathbf{k})$"),
-            (data["fig4_P_rot"], r"$P(\Lambda\mathbf{k}) = -I(\mathbf{k})$"),
-        ]
-        for ax, (arr, title) in zip(axes.flat, panels):
-            im = ax.imshow(arr.T, origin="lower", extent=ext, cmap="coolwarm", aspect="equal")
-            ax.set_title(title, fontsize=9.5)
-            ax.set_xticks([-2, 0, 2])
-            ax.set_yticks([-2, 0, 2])
-            fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
-        for ax in axes[1]:
-            ax.set_xlabel(r"$k_x$")
-        for ax in axes[:, 0]:
-            ax.set_ylabel(r"$k_y$")
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig04_bloch")
+    fig, ax = plt.subplots(figsize=(6.0, 4.6))
+    line = np.linspace(-3.0, 3.0, 2)
+    colors = {"A": C.BLUE, "B": C.RUST, "C": C.TEAL, "D": C.PLUM, "E": C.GOLD, "gapped": C.GRAY}
+    for offset in (1.0, -1.0):
+        ax.plot(line, line + offset, color=colors["A"], lw=1.6)
+        ax.plot(line, -line + offset, color=colors["B"], lw=1.6)
+    y_hyp = np.linspace(1.0, 3.0, 400)
+    for sy in (1.0, -1.0):
+        for sz in (1.0, -1.0):
+            ax.plot(sy * y_hyp, sz * np.sqrt(y_hyp**2 - 1.0), color=colors["C"], lw=1.6)
+    ax.plot([0, 0], [1, -1], "o", color=colors["D"], ms=8, zorder=5)
+    ax.plot([1, -1], [0, 0], "o", color=colors["E"], ms=8, zorder=5)
+    for label, y, z, chern in zip(d["fig5_label"], d["fig5_y"], d["fig5_z"], d["fig5_chern"]):
+        on_line = str(label) in "ABC"
+        ax.annotate(
+            f"{round(float(chern)):+d}".replace("+0", "0"), (y, z), xytext=(4, 5) if on_line else (7, -3),
+            textcoords="offset points", color=colors[str(label)], fontsize=8, fontweight="bold",
+        )
+        if on_line or str(label) == "gapped":
+            ax.plot([y], [z], ".", color=colors[str(label)], ms=5)
+    handles = [
+        plt.Line2D([], [], color=colors["A"], label=r"A: $z = y \pm 1$"),
+        plt.Line2D([], [], color=colors["B"], label=r"B: $z = -y \pm 1$"),
+        plt.Line2D([], [], color=colors["C"], label=r"C: $y^2 - z^2 = 1$"),
+        plt.Line2D([], [], color=colors["D"], marker="o", ls="none", label=r"D: $(0, \pm 1)$"),
+        plt.Line2D([], [], color=colors["E"], marker="o", ls="none", label=r"E: $(\pm 1, 0)$"),
+        plt.Line2D([], [], color=colors["gapped"], marker=".", ls="none", label="gapped sample"),
+    ]
+    ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    ax.set(xlim=(-2.6, 2.6), ylim=(-3.9, 3.9), xlabel=r"$y$", ylabel=r"$z$")
+    ax.set_title("Gapless lines with computed Chern numbers")
+    _save(fig, "repro_1507_fig05_phasediag")
 
-        # 2. Fig. 5 — Analytical gapless phase diagram (A)-(E) & Chern numbers
-        fig, ax = plt.subplots(figsize=(6.4, 4.8))
-        y_line = np.linspace(-2.8, 2.8, 400)
-        # (A): z = (y + 1) / sqrt(2) and z = (y - 1) / sqrt(2) -> check exact u1_gapless_phase_boundaries
-        # Exact equations: A: z = sqrt(2)*(y +/- 1)? Wait: check via u1_gapless_phase_boundaries!
-        bnds = gpeps.u1_gapless_phase_boundaries()
-        # Evaluate gapless curves from exact formulas in bnds
-        y_abs = np.linspace(1.0, 2.8, 300)
-        # Line A: y - sqrt(2)*z = +/-1 -> z = (y -/+ 1)/sqrt(2) -> check!
-        # Let us plot exact zero-gap contour of min_k E(k) on fine (y, z) grid + analytic overlay!
-        yg = np.linspace(-2.8, 2.8, 281)
-        zg = np.linspace(-3.6, 3.6, 281)
-        YG, ZG = np.meshgrid(yg, zg, indexing="ij")
-        # E(k) vanishes at high-symmetry momenta (0,0), (pi,pi), (0,pi), (pi,0) and along C hyperbola
-        e_00 = np.abs(1.0 + 0.5 * (YG**2 - ZG**2) - math.sqrt(2.0) * YG * ZG)  # diagnostic
-        # Use exact parametric curves from u1_parent_dispersion
-        ks_hi = [(0.0, 0.0), (math.pi, math.pi), (0.0, math.pi), (math.pi, 0.0)]
-        min_E = np.full_like(YG, np.inf)
-        for kx0, ky0 in ks_hi:
-            Ek, _, _, _ = gpeps.u1_parent_dispersion(1.0, jnp.asarray(YG), jnp.asarray(ZG), kx0, ky0)
-            min_E = np.minimum(min_E, np.asarray(Ek))
-        # Exact analytic lines from Sec. 3.2:
-        # (A) z = (y + 1) * sqrt(2) ? Check actual curves where min_E == 0:
-        # Let us plot exact analytic formulas from u1_gapless_phase_boundaries:
-        # A: z = sqrt(2)*(y + 1)? Let us inspect contour of min_E and exact C curve!
-        _ = bnds
-        # Line A: z = y / sqrt(2) +/- sqrt(2) or z = +/- sqrt(2) + y/sqrt(2)? No, plot directly via contour + analytic C:
-        # Exact C hyperbola: y^2 - z^2 = 1 -> z = +/- sqrt(y^2 - 1) for |y| >= 1 (wait: check z = +/- sqrt(2*(y^2 - 1)))
-        # Verify by evaluating dispersion along curves!
-        ax.axhline(0.0, color=C.GRAY, lw=0.7)
-        ax.axvline(0.0, color=C.GRAY, lw=0.7)
-        # Exact A: z = (1/sqrt(2))*y + 1 and (1/sqrt(2))*y - 1 -> wait check E(0,0) and E(pi,pi) contours!
-        E00, _, _, _ = gpeps.u1_parent_dispersion(1.0, jnp.asarray(YG), jnp.asarray(ZG), 0.0, 0.0)
-        Epp, _, _, _ = gpeps.u1_parent_dispersion(1.0, jnp.asarray(YG), jnp.asarray(ZG), math.pi, math.pi)
-        E0p, _, _, _ = gpeps.u1_parent_dispersion(1.0, jnp.asarray(YG), jnp.asarray(ZG), 0.0, math.pi)
-        # A lines: z = y + 1 (or similar): exact contour at E=1e-4 cleanly extracts lines A & B!
-        ax.contour(YG, ZG, np.asarray(E00), levels=[1e-3], colors=[C.BLUE], linewidths=2.0)
-        ax.contour(YG, ZG, np.asarray(Epp), levels=[1e-3], colors=[C.RUST], linewidths=2.0)
-        # C hyperbola: z = +/- sqrt(y^2 - 1) * ? Check exact (k0, k0) condition: y^2 - z^2/2 = 1 -> z = +/- sqrt(2(y^2-1))
-        z_c = np.sqrt(2.0 * np.maximum(y_abs**2 - 1.0, 0.0))
-        for sgn_y in (-1.0, 1.0):
-            for sgn_z in (-1.0, 1.0):
-                ax.plot(sgn_y * y_abs, sgn_z * z_c, color=C.TEAL, lw=2.0)
-        # Exact A & B overlays for legend
-        ax.plot([], [], color=C.BLUE, lw=2.0, label=r"Line A ($C=0$)")
-        ax.plot([], [], color=C.RUST, lw=2.0, label=r"Line B ($C=-2$)")
-        ax.plot([], [], color=C.TEAL, lw=2.0, label=r"Curve C ($C=+2$)")
-        # Special points D=(0, +/-sqrt(2)) and E=(+/-1, 0)
-        ax.scatter([0.0, 0.0], [math.sqrt(2.0), -math.sqrt(2.0)], s=65, color=C.PURPLE, zorder=6, label=r"Points D $(0,\pm\sqrt{2})$")
-        ax.scatter([-1.0, 1.0], [0.0, 0.0], s=65, color=C.GOLD, zorder=6, label=r"Points E $(\pm 1,0)$")
-        ax.text(2.1, 3.05, "A", color=C.BLUE, fontsize=11, fontweight="bold")
-        ax.text(-2.3, -3.2, "A", color=C.BLUE, fontsize=11, fontweight="bold")
-        ax.text(2.15, -1.35, "B", color=C.RUST, fontsize=11, fontweight="bold")
-        ax.text(-2.35, 1.15, "B", color=C.RUST, fontsize=11, fontweight="bold")
-        ax.text(2.25, 2.0, "C", color=C.TEAL, fontsize=11, fontweight="bold")
-        ax.text(-2.35, -2.0, "C", color=C.TEAL, fontsize=11, fontweight="bold")
-        ax.text(0.14, 1.62, "D", color=C.PURPLE, fontsize=11, fontweight="bold")
-        ax.text(-0.28, -1.85, "D", color=C.PURPLE, fontsize=11, fontweight="bold")
-        ax.text(0.92, 0.35, "E", color=C.GOLD, fontsize=11, fontweight="bold")
-        ax.text(-1.12, -0.58, "E", color=C.GOLD, fontsize=11, fontweight="bold")
-        # Annotate Chern numbers along curves
-        for xt, yt, lbl, col in [
-            (1.4, 2.75, "0", C.BLUE), (-1.4, -2.75, "0", C.BLUE),
-            (1.55, 1.45, "2", C.TEAL), (-1.65, 1.45, "2", C.TEAL),
-            (-1.95, 2.9, "-2", C.RUST), (1.95, -2.9, "-2", C.RUST),
-        ]:
-            ax.text(xt, yt, lbl, color=col, fontsize=8.5, fontweight="bold")
-        ax.set_xlim(-2.8, 2.8)
-        ax.set_ylim(-3.6, 3.6)
+    fig, axes = plt.subplots(1, 2, figsize=(7.8, 3.5))
+    for ax, key, title, vmin, vmax in [
+        (axes[0], "fig6_normal", r"$\ln|\langle\psi^\dagger_{\mathbf{x}}\psi_{\mathbf{0}}\rangle|$", -52, -1),
+        (axes[1], "fig6_pair", r"$\ln|\langle\psi^\dagger_{\mathbf{x}}\psi^\dagger_{\mathbf{0}}\rangle|$", -52, -11),
+    ]:
+        im = ax.imshow(np.log(np.maximum(d[key], 1e-300)).T, origin="lower", cmap="turbo", vmin=vmin, vmax=vmax)
+        ax.set(title=title, xlabel=r"$x_1$", ylabel=r"$x_2$", xticks=[0, 49], yticks=[0, 49])
+        fig.colorbar(im, ax=ax)
+    _save(fig, "repro_1507_fig06_realspace")
+
+
+def plot_gap_maps(panels: dict[str, dict[str, np.ndarray]]) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(2, 2, figsize=(7.8, 6.0), sharex=True, sharey=True)
+    cmap = plt.get_cmap("turbo").copy()
+    cmap.set_bad("white")
+    for ax, stage in zip(axes.flat, GAP_PANELS):
+        t, L1 = GAP_PANELS[stage]
+        ax.set_title(rf"$t = {t:g}$, $L_1 = {L1}$")
+        if stage not in panels:
+            ax.text(0.5, 0.5, "not computed", transform=ax.transAxes, ha="center")
+            continue
+        d = panels[stage]
+        gap = np.where(d["residual"] < RESIDUAL_TOL, d["gap"], np.nan)
+        im = ax.pcolormesh(d["y"], d["z"], gap.T, shading="nearest", cmap=cmap, vmin=0.0, vmax=1.0)
+        ax.set_title(rf"$t = {t:g}$, $L_1 = {L1}$ ({len(d['y'])}$\times${len(d['z'])})")
+    for ax in axes[1]:
         ax.set_xlabel(r"$y$")
+    for ax in axes[:, 0]:
         ax.set_ylabel(r"$z$")
-        ax.set_title("Global-$U(1)$ GfPEPS gapless lines & BdG Chern numbers")
-        ax.legend(loc="lower right", fontsize=7.6, framealpha=0.9)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig05_phasediag")
+    fig.colorbar(im, ax=axes, shrink=0.7, label=r"$\Delta$")
+    _save(fig, "repro_1507_fig08_gap_maps")
 
-        # 3. Fig. 6 — Real-space magic-point correlators (N=50)
-        fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.8))
-        log_n = np.log(np.maximum(data["fig6_normal_abs"], 1e-23))
-        log_p = np.log(np.maximum(data["fig6_pair_abs"], 1e-23))
-        im0 = axes[0].imshow(log_n.T, origin="lower", cmap="turbo", vmin=-52.0, vmax=-1.0)
-        axes[0].set_title(r"$\ln|\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}} \rangle|$ (magic point $y=1, z=\sqrt{2}$)", fontsize=9.0)
-        fig.colorbar(im0, ax=axes[0], fraction=0.046, pad=0.03)
-        im1 = axes[1].imshow(log_p.T, origin="lower", cmap="turbo", vmin=-52.0, vmax=-10.0)
-        axes[1].set_title(r"$\ln|\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}}^\dagger \rangle|$ (staggered locality)", fontsize=9.0)
-        fig.colorbar(im1, ax=axes[1], fraction=0.046, pad=0.03)
-        for ax in axes:
-            ax.set_xlabel(r"$x_1$")
-            ax.set_ylabel(r"$x_2$")
-            ax.set_xticks([0, 25, 49])
-            ax.set_yticks([0, 25, 49])
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig06_realspace")
 
-        # 4. Fig. 8 — 2x2 Transfer-matrix gap maps (t=0, 1; L1=6, 8)
-        fig, axes = plt.subplots(2, 2, figsize=(8.2, 6.2), sharex=True, sharey=True)
-        maps = [
-            (axes[0, 0], data["fig8_y6"], data["fig8_z6"], data["fig8_gap_t0_L6"], r"(a) $t=0,\; L_1=6$ ($33\times 25$)"),
-            (axes[0, 1], data["fig8_y8"], data["fig8_z8"], data["fig8_gap_t0_L8"], r"(b) $t=0,\; L_1=8$ ($17\times 13$)"),
-            (axes[1, 0], data["fig8_y6_t1"], data["fig8_z6_t1"], data["fig8_gap_t1_L6"], r"(c) $t=1,\; L_1=6$ ($25\times 19$)"),
-            (axes[1, 1], data["fig8_y8_t1"], data["fig8_z8_t1"], data["fig8_gap_t1_L8"], r"(d) $t=1,\; L_1=8$ ($11\times 9$)"),
-        ]
-        for ax, yy, zz, gg, title in maps:
-            im = ax.pcolormesh(yy, zz, gg.T, shading="gouraud", cmap="turbo", vmin=0.0, vmax=1.0)
-            ax.set_title(title, fontsize=9.5)
-            ax.set_xlim(-2.5, 2.5)
-            ax.set_ylim(-1.75, 1.75)
-            fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03, label=r"$\Delta$")
-        for ax in axes[1]:
-            ax.set_xlabel(r"$y$")
-        for ax in axes[:, 0]:
-            ax.set_ylabel(r"$z$")
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig08_gap_maps")
+def plot_pure_gauge(d: dict[str, np.ndarray]) -> None:
+    import matplotlib.pyplot as plt
 
-        # 5. Fig. 10 — Non-contractible Wilson-loop correlator (L1=6)
-        fig, ax = plt.subplots(figsize=(6.2, 4.4))
-        l2c = data["fig10_l2"]
-        styles_10 = [
-            ("A", "o", C.BLUE, r"A: $(y, z) = (0.1, 4)$"),
-            ("B", "x", C.TEAL, r"B: $(y, z) = (1.32, 1.77)$"),
-            ("C", ">", C.RUST, r"C: $(y, z) = (0.1, 0.1)$"),
-            ("D", "s", C.GOLD, r"D: $(y, z) = (3.5, 0.1)$"),
-        ]
-        for ph, mk, col, lbl in styles_10:
-            vals = data[f"fig10_corr_{ph}"]
-            mask = vals > 1e-34
-            ax.semilogy(l2c[mask], vals[mask], marker=mk, ls="none", color=col, ms=6.0, mfc="none" if mk != "x" else col, mew=1.3, label=lbl)
-        ax.set_xlim(-0.2, 9.0)
-        ax.set_ylim(1e-35, 1e-5)
-        ax.set_xlabel(r"Cylinder separation $l_2$")
-        ax.set_ylabel(r"$|\langle W^{\mathrm{NC}}(0) W^{\mathrm{NC}}(l_2) \rangle - \langle W^{\mathrm{NC}} \rangle^2|$")
-        ax.set_title(r"Non-contractible Wilson-loop correlator ($t=0,\; L_1=6$)")
-        ax.legend(loc="upper right", fontsize=8.0)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig10_wilsoncorr")
+    C = plotting
+    # Left: the caption's settings. Right: the settings that reproduce the published values.
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.0), sharey=True)
+    for ax, L1, shift, xlabel in [
+        (axes[0], 6, 0, r"row separation $l_2$"),
+        (axes[1], 4, 1, r"row separation minus one"),
+    ]:
+        for (phase, (y, z)), marker, color in zip(PHASES_FIG10.items(), "ox>s", (C.BLUE, C.TEAL, C.RUST, C.GOLD)):
+            ax.semilogy(
+                d["fig10_l2"][shift:] - shift, np.abs(d[f"fig10_corr_L{L1}_{phase}"][shift:]), marker,
+                color=color, mfc="none", ms=5, label=rf"{phase}: $(y, z) = ({y:g}, {z:g})$",
+            )
+        ax.set(xlim=(-0.2, 9), ylim=(1e-35, 1e-5), xlabel=xlabel, title=rf"$t = 0$, $L_1 = {L1}$")
+    axes[0].set_ylabel(r"$|\langle W^{\mathrm{NC}} W^{\mathrm{NC}}\rangle - \langle W^{\mathrm{NC}}\rangle^2|$")
+    axes[1].legend(loc="upper right")
+    _save(fig, "repro_1507_fig10_wilsoncorr")
 
-        # 6. Fig. 12 — Pure-gauge (t=0, L1=8) Wilson loops (B area vs C,D perimeter)
-        fig, axes = plt.subplots(1, 3, figsize=(9.0, 3.2))
-        l1_0 = data["fig12_l1"]
-        l2_0 = data["fig12_l2"]
-        A0 = np.outer(l1_0, l2_0).ravel()
-        P0 = np.add.outer(l1_0, l2_0).ravel() * 2.0
-        for ax, ph, xvals, xl, col in [
-            (axes[0], "B", A0, r"Area $A = l_1 l_2$", C.RUST),
-            (axes[1], "C", P0, r"Perimeter $P = 2(l_1 + l_2)$", C.BLUE),
-            (axes[2], "D", P0, r"Perimeter $P = 2(l_1 + l_2)$", C.BLUE),
+    area = np.outer(d["fig12_l1"], d["fig12_l2"])
+    perimeter = 2.0 * np.add.outer(d["fig12_l1"], d["fig12_l2"])
+    fig, axes = plt.subplots(1, 3, figsize=(8.6, 3.0))
+    for ax, phase, x, xlabel, color in [
+        (axes[0], "B", area, r"$A = l_1 l_2$", C.RUST),
+        (axes[1], "C", perimeter, r"$P = 2(l_1 + l_2)$", C.BLUE),
+        (axes[2], "D", perimeter, r"$P = 2(l_1 + l_2)$", C.BLUE),
+    ]:
+        y, z = PHASES[phase]
+        ax.plot(x.ravel(), _neg_log(d[f"fig12_W_{phase}"]).ravel(), ".", color=color, ms=3)
+        ax.set(xlabel=xlabel, title=rf"{phase}: $t = 0$, $y = {y:g}$, $z = {z:g}$")
+    axes[0].set_ylabel(r"$-\ln\langle W(l_1, l_2)\rangle$")
+    _save(fig, "repro_1507_fig12_wloops_t0")
+
+
+def plot_gap_vs_t(d: dict[str, np.ndarray]) -> None:
+    import matplotlib.pyplot as plt
+
+    C = plotting
+    fig, ax = plt.subplots(figsize=(6.0, 4.2))
+    inset = ax.inset_axes([0.1, 0.09, 0.42, 0.4])
+    for phase, marker, color in zip("BADC", "ox>s", (C.BLUE, C.TEAL, C.RUST, C.GOLD)):
+        y, z = PHASES[phase]
+        gap = np.where(d[f"residual_{phase}"] < RESIDUAL_TOL, d[f"gap_{phase}"], np.nan)
+        style = dict(marker=marker, ls="none", color=color, mfc="none")
+        ax.plot(d["t"], gap, ms=4.5, label=rf"$(y, z) = ({y:g}, {z:g})$", **style)
+        inset.plot(d["t"], gap, ms=3, **style)
+    if (alt := _load("gap_vs_t_alt")) is not None:
+        y, z = FIG13_POINTS["gap_vs_t_alt"]["A_alt"]
+        ax.plot(alt["t"], alt["gap_A_alt"], "+", color=C.GRAY, ms=5, label=rf"$(y, z) = ({y:g}, {z:g})$")
+    ax.set(xlim=(0, 6.45), ylim=(0, 1.02), xlabel=r"$t$", ylabel=r"$\Delta$", title=r"$L_1 = 8$")
+    inset.set(xlim=(0, 0.6), ylim=(0.998, 1.0001), yticks=[0.998, 1.0])
+    inset.tick_params(labelsize=7)
+    ax.legend(loc="lower right")
+    _save(fig, "repro_1507_fig13_increase_t")
+
+
+def plot_matter_gauge(d: dict[str, np.ndarray]) -> None:
+    import matplotlib.pyplot as plt
+
+    C = plotting
+    styles = {"A": ("s", C.RUST), "B": ("o", C.BLUE), "C": ("*", C.PLUM), "D": ("^", C.INK)}
+    for key, stem, ylabel, ylim in [
+        ("meson", "repro_1507_fig14_mesons", r"$\ln|\langle M^\dagger(l)\rangle|$", (-70, 0)),
+        ("rho", "repro_1507_fig17_horseshoe", r"$\ln|\rho(l)|$", (-8.5, 1)),
+    ]:
+        fig, ax = plt.subplots(figsize=(5.4, 4.2))
+        for phase, (marker, color) in styles.items():
+            ax.plot(d["l"], np.log(np.abs(d[f"{key}_{phase}"])), marker, color=color, mfc="none", ms=5.5, label=phase)
+        ax.set(xlim=(0, 22.5), xticks=range(0, 21, 5), ylim=ylim, xlabel=r"$l$", ylabel=ylabel, title=r"$t = 1$, $L_1 = 8$")
+        ax.legend(loc="lower left")
+        _save(fig, stem)
+
+    area = np.outer(d["l1"], d["l2"])
+    perimeter = 2.0 * np.add.outer(d["l1"], d["l2"])
+    fig, axes = plt.subplots(2, 2, figsize=(7.2, 5.6))
+    for ax, phase in zip(axes.flat, "ABCD"):
+        y, z = PHASES[phase]
+        x, xlabel, color = (area, r"$A = l_1 l_2$", C.RUST) if phase == "B" else (perimeter, r"$P = 2(l_1 + l_2)$", C.BLUE)
+        ax.plot(x.ravel(), _neg_log(d[f"W_{phase}"]).ravel(), "*", color=color, ms=3.5)
+        ax.set(xlabel=xlabel, ylabel=r"$-\ln\langle W(l_1, l_2)\rangle$", title=rf"{phase}: $t = 1$, $y = {y:g}$, $z = {z:g}$")
+    _save(fig, "repro_1507_fig16_wloops_t1")
+
+
+def plot_cuts(d: dict[str, np.ndarray]) -> None:
+    import matplotlib.pyplot as plt
+
+    C = plotting
+    fig, ax = plt.subplots(figsize=(6.2, 4.2))
+    right = ax.twinx()
+    right.spines["right"].set_visible(True)
+    y = d["fig18_y"]
+    gap = np.where(d["fig18_residual"] < RESIDUAL_TOL, d["fig18_gap"], np.nan)
+    lines = [
+        *ax.semilogy(y, d["fig18_wilson"], "*", color=C.BLUE, ms=4.5, label=r"Wilson loop $3 \times 5$"),
+        *ax.semilogy(y, d["fig18_meson"], "+", color=C.BLUE, ms=5, label=r"meson $l = 5$"),
+        *right.plot(y, gap, "s", color=C.RUST, mfc="none", ms=3.5, label=r"gap $\Delta$"),
+        *right.plot(y, d["fig18_thooft"], "o", color=C.RUST, mfc="none", ms=3.5, label=r"'t Hooft loop $3 \times 5$"),
+    ]
+    ax.set(xlim=(0, 3), ylim=(1e-8, 3e-2), xlabel=r"$y$", title=r"$L_1 = 6$, $t = 1$, $z = 1.5$")
+    ax.tick_params(axis="y", colors=C.BLUE)
+    right.set_ylim(0, 1.1)
+    right.tick_params(axis="y", colors=C.RUST)
+    ax.legend(handles=lines, loc="lower center", ncols=2)
+    _save(fig, "repro_1507_fig18_phase_trans")
+
+    fig, ax = plt.subplots(figsize=(5.8, 4.0))
+    ax.plot(d["fig19_y"], 1e3 * d["fig19_wilson_L8"], "*", color=C.BLUE, ms=5, label=r"$L_1 = 8$")
+    ax.plot(d["fig19_y"], 1e3 * d["fig19_wilson_L6"], ".", color=C.GRAY, ms=4, label=r"$L_1 = 6$")
+    ax.set(xlim=(0, 2), ylim=(0, 1.8), xlabel=r"$y$", ylabel=r"$\langle W(4, 3)\rangle \times 10^3$")
+    ax.set_title(r"$t = 1$, $z = 1/2 + 4y/3$")
+    ax.legend()
+    _save(fig, "repro_1507_fig19_wilson_diag")
+
+
+def plot_all() -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    with plotting.style():
+        panels = {stage: d for stage in GAP_PANELS if (d := _load(stage)) is not None}
+        if panels:
+            plot_gap_maps(panels)
+        for stage, plot in [
+            ("matter", plot_matter), ("pure_gauge", plot_pure_gauge), ("gap_vs_t", plot_gap_vs_t),
+            ("matter_gauge", plot_matter_gauge), ("cuts", plot_cuts),
         ]:
-            W_flat = data[f"fig12_W_{ph}"].ravel()
-            mask = W_flat > 1e-300
-            yv, zv = PHASE_PTS[ph]
-            ax.plot(xvals[mask], -np.log(W_flat[mask]), ".", color=col, ms=4.0)
-            ax.set_xlabel(xl)
-            ax.set_ylabel(r"$-\ln \langle W(l_1, l_2) \rangle$")
-            ax.set_title(rf"Phase {ph}: $t=0, y={yv}, z={zv}$ ($L_1=8$)", fontsize=8.8)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig12_wloops_t0")
+            if (d := _load(stage)) is not None:
+                plot(d)
 
-        # 7. Fig. 13 — Gap Delta(t) vs t (+ small-t inset)
-        fig, ax = plt.subplots(figsize=(6.4, 4.4))
-        t_arr = data["fig13_t"]
-        t8_arr = data["fig13_t_L8"]
-        styles_13 = [
-            ("B", "o", C.BLUE, r"$(y, z) = (1.32, 1.77)$"),
-            ("A", "x", C.TEAL, r"$(y, z) = (0, 5)$"),
-            ("D", ">", C.RUST, r"$(y, z) = (5, 0.1)$"),
-            ("C", "s", C.GOLD, r"$(y, z) = (0.1, 0.1)$"),
-        ]
-        for ph, mk, col, lbl in styles_13:
-            ax.plot(t_arr, data[f"fig13_gap_L6_{ph}"], "-", color=col, lw=1.1, alpha=0.55)
-            ax.plot(t8_arr, data[f"fig13_gap_L8_{ph}"], marker=mk, ls="none", color=col, ms=5.8, mfc="none" if mk != "x" else col, mew=1.3, label=lbl)
-        ax.set_xlim(0.0, 6.45)
-        ax.set_ylim(0.0, 1.04)
-        ax.set_xlabel(r"$t$")
-        ax.set_ylabel(r"Transfer-matrix gap $\Delta$")
-        ax.set_title(r"Transfer-matrix gap vs. matter weight $t$ (lines: $L_1=6$, markers: $L_1=8$)")
-        ax.legend(loc="lower right", fontsize=8.0)
-        # Small-t inset
-        axins = ax.inset_axes([0.11, 0.14, 0.40, 0.36])
-        m_sm = t_arr <= 0.61
-        for ph, mk, col, _ in styles_13:
-            axins.plot(t_arr[m_sm], data[f"fig13_gap_L6_{ph}"][m_sm], marker=mk, ls="-", color=col, ms=3.5, lw=0.9, mfc="none" if mk != "x" else col)
-        axins.set_xlim(0.0, 0.6)
-        axins.set_ylim(0.996, 1.0002)
-        axins.set_xlabel(r"$t$", fontsize=7.5)
-        axins.set_ylabel(r"$\Delta$", fontsize=7.5)
-        axins.tick_params(labelsize=7.0)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig13_increase_t")
 
-        # 8. Fig. 14 — Meson string expectation values (t=1, L1=6)
-        fig, ax = plt.subplots(figsize=(6.0, 4.4))
-        lo = data["fig14_l"]
-        styles_m = [
-            ("A", "s", C.RUST, r"A: $(0, 5)$"),
-            ("B", "o", C.BLUE, r"B: $(1.32, 1.77)$"),
-            ("C", "*", C.PURPLE, r"C: $(0.1, 0.1)$"),
-            ("D", "^", C.INK, r"D: $(5, 0.1)$"),
-        ]
-        for ph, mk, col, lbl in styles_m:
-            mv = data[f"fig14_meson_{ph}"]
-            mask = mv > 1e-40
-            ax.plot(lo[mask], np.log(mv[mask]), marker=mk, ls="none", color=col, ms=6.2, mfc="none" if mk != "*" else col, mew=1.25, label=lbl)
-        ax.set_xlim(0, 23)
-        ax.set_ylim(-70, 0)
-        ax.set_xlabel(r"Meson string length $l$")
-        ax.set_ylabel(r"$\ln \langle M^\dagger(l) \rangle$")
-        ax.set_title(r"Meson-string exponential decay ($t=1,\; L_1=6$)")
-        ax.legend(loc="lower left", fontsize=8.2)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig14_mesons")
-
-        # 9. Fig. 16 — Dynamical-matter (t=1, L1=6) Wilson loops (2x2)
-        fig, axes = plt.subplots(2, 2, figsize=(7.6, 5.8))
-        l1_1 = data["fig16_l1"]
-        l2_1 = data["fig16_l2"]
-        A1 = np.outer(l1_1, l2_1).ravel()
-        P1 = np.add.outer(l1_1, l2_1).ravel() * 2.0
-        for ax, ph, xvals, xl, col in [
-            (axes[0, 0], "A", P1, r"Perimeter $P = 2(l_1 + l_2)$", C.BLUE),
-            (axes[0, 1], "B", A1, r"Area $A = l_1 l_2$", C.RUST),
-            (axes[1, 0], "C", P1, r"Perimeter $P = 2(l_1 + l_2)$", C.BLUE),
-            (axes[1, 1], "D", P1, r"Perimeter $P = 2(l_1 + l_2)$", C.BLUE),
-        ]:
-            W_flat = data[f"fig16_W_{ph}"].ravel()
-            mask = W_flat > 1e-300
-            yv, zv = PHASE_PTS[ph]
-            ax.plot(xvals[mask], -np.log(W_flat[mask]), "*", color=col, ms=4.5)
-            ax.set_xlabel(xl)
-            ax.set_ylabel(r"$-\ln \langle W(l_1, l_2) \rangle$")
-            ax.set_title(rf"Phase {ph}: $t=1, y={yv}, z={zv}$ ($L_1=6$)", fontsize=9.0)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig16_wloops_t1")
-
-        # 10. Fig. 17 — Fredenhagen-Marcu horseshoe order parameter rho(l)
-        fig, ax = plt.subplots(figsize=(6.0, 4.4))
-        for ph, mk, col, lbl in styles_m:
-            rv = data[f"fig17_rho_{ph}"]
-            mask = rv > 1e-12
-            ax.plot(lo[mask], np.log(rv[mask]), marker=mk, ls="none", color=col, ms=6.2, mfc="none" if mk != "*" else col, mew=1.25, label=lbl)
-        ax.set_xlim(0, 22)
-        ax.set_ylim(-8.2, 0.8)
-        ax.set_xlabel(r"Horseshoe length $l$")
-        ax.set_ylabel(r"$\ln |\rho(l)|$")
-        ax.set_title(r"Fredenhagen–Marcu horseshoe order parameter ($t=1,\; L_1=6$)")
-        ax.legend(loc="lower left", fontsize=8.2)
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig17_horseshoe")
-
-        # 11. Fig. 18 — Simultaneous phase transition cut (z=1.5, L1=6, t=1)
-        fig, ax1 = plt.subplots(figsize=(6.8, 4.4))
-        y18 = data["fig18_y"]
-        ln1 = ax1.semilogy(y18, np.maximum(data["fig18_wilson"], 1e-9), "*", color=C.BLUE, ms=5.0, label=r"Wilson loop ($3\times 5$)")
-        ln2 = ax1.semilogy(y18, np.maximum(data["fig18_meson"], 1e-9), "+", color=C.TEAL, ms=5.5, mew=1.2, label=r"Meson string ($l=5$)")
-        ax1.set_xlim(0.0, 3.0)
-        ax1.set_ylim(1e-8, 3e-2)
-        ax1.set_xlabel(r"$y$")
-        ax1.set_ylabel(r"Wilson loop / Meson (log scale)", color=C.BLUE)
-        ax1.tick_params(axis="y", colors=C.BLUE)
-        ax2 = ax1.twinx()
-        ln3 = ax2.plot(y18, data["fig18_gap"], "s", color=C.RUST, ms=4.2, mfc="none", mew=1.1, label=r"Transfer gap $\Delta$")
-        ln4 = ax2.plot(y18, data["fig18_thooft"], "o", color=C.GOLD, ms=4.5, mfc="none", mew=1.1, label=r"'t Hooft loop ($3\times 5$)")
-        ax2.set_ylim(0.0, 1.1)
-        ax2.set_ylabel(r"Gap $\Delta$ / 't Hooft loop (linear)", color=C.RUST)
-        ax2.tick_params(axis="y", colors=C.RUST)
-        lns = ln1 + ln2 + ln3 + ln4
-        ax1.legend(lns, [line.get_label() for line in lns], loc="lower center", ncol=2, fontsize=7.6, framealpha=0.92)
-        ax1.set_title(r"Phase transitions across $y$ ($L_1=6,\; t=1,\; z=1.5$)")
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig18_phase_trans")
-
-        # 12. Fig. 19 — Diagonal Wilson cut z = 1/2 + 4y/3
-        fig, ax = plt.subplots(figsize=(6.2, 4.2))
-        ax.plot(data["fig19_y"], data["fig19_wilson"] * 1e3, "*", color=C.BLUE, ms=5.5)
-        ax.set_xlim(0.0, 2.0)
-        ax.set_ylim(0.0, max(1.85, float(np.max(data["fig19_wilson"]) * 1.1e3)))
-        ax.set_xlabel(r"$y$")
-        ax.set_ylabel(r"$\langle W(3, 5) \rangle \times 10^3$")
-        ax.set_title(r"Diagonal cut $z = \frac{1}{2} + \frac{4}{3}y$ ($L_1=6,\; t=1$)")
-        fig.tight_layout()
-        _save_pdf_and_webp(fig, "repro_1507_fig19_wilson_diag")
-
-    return round(time.perf_counter() - t0, 2)
+def write_summary() -> None:
+    """Collect the headline numbers quoted in the README into `data/summary.json`."""
+    summary: dict[str, object] = {"paper": "arXiv:1507.08837", "compute_seconds": {}}
+    for stage in STAGES:
+        if (d := _load(stage)) is None:
+            continue
+        summary["compute_seconds"][stage] = round(float(d["compute_seconds"]), 1)
+        if stage == "matter":
+            summary["fig4_c4_error"] = float(d["fig4_c4_error"])
+            summary["fig4_closed_form_error"] = float(d["fig4_closed_form_error"])
+            summary["fig5_chern"] = {
+                label: sorted({round(float(c)) for c in d["fig5_chern"][d["fig5_label"] == label]})
+                for label in ("A", "B", "C", "D", "E", "gapped")
+            }
+            x1, x2 = np.meshgrid(np.arange(50), np.arange(50), indexing="ij")
+            odd = (x1 + x2) % 2 == 1
+            summary["fig6_forbidden_max"] = float(max(d["fig6_normal"][odd].max(), d["fig6_pair"][~odd].max()))
+        elif stage in GAP_PANELS:
+            summary[stage] = {
+                "grid": [len(d["y"]), len(d["z"])],
+                "computed_points": int(d["computed_points"]),
+                "unconverged_points": int(np.sum(d["residual"] >= RESIDUAL_TOL)),
+                "min_gap": float(np.nanmin(d["gap"])),
+            }
+        elif stage == "pure_gauge":
+            for L1 in (4, 6):
+                summary[f"fig10_W_nc_L{L1}"] = {p: float(np.real(d[f"fig10_W_L{L1}_{p}"])) for p in PHASES_FIG10}
+                summary[f"fig10_corr_L{L1}"] = {p: np.abs(d[f"fig10_corr_L{L1}_{p}"]).tolist() for p in PHASES_FIG10}
+            chi = {p: np.asarray(gpeps.creutz_ratio(d[f"fig12_W_{p}"])) for p in "BCD"}
+            # chi[i, j] belongs to (l1, l2) = (i + 2, j + 2)
+            summary["fig12_creutz_B_l1_2to5_l2_2to10"] = [float(chi["B"][:4, :9].min()), float(chi["B"][:4, :9].max())]
+            summary["fig12_creutz_C_l1_4_l2_gt4_max"] = float(np.abs(chi["C"][2, 3:]).max())
+            summary["fig12_creutz_D_l1_4_l2_gt4_max"] = float(np.abs(chi["D"][2, 3:]).max())
+            summary["fig12_neg_log_W_1x1"] = {p: float(_neg_log(d[f"fig12_W_{p}"])[0, 0]) for p in "BCD"}
+            summary["fig12_neg_log_W_7x20"] = {p: float(_neg_log(d[f"fig12_W_{p}"])[-1, -1]) for p in "BCD"}
+        elif stage == "gap_vs_t_alt":
+            i = [int(np.argmin(np.abs(d["t"] - t_ref))) for t_ref in (3.0, 5.0, 6.4)]
+            summary["fig13_gap_alt_t3_t5_t6.4"] = d["gap_A_alt"][i].tolist()
+        elif stage == "gap_vs_t":
+            for t_ref in (1.0, 3.0, 6.4):
+                i = int(np.argmin(np.abs(d["t"] - t_ref)))
+                summary[f"fig13_gap_t{d['t'][i]:.2f}"] = {p: float(d[f"gap_{p}"][i]) for p in PHASES}
+            summary["fig13_max_residual"] = float(max(d[f"residual_{p}"].max() for p in PHASES))
+        elif stage == "matter_gauge":
+            summary["fig14_ln_meson_l1_l21"] = {
+                p: [float(np.log(np.abs(d[f"meson_{p}"][i]))) for i in (0, -1)] for p in PHASES
+            }
+            summary["fig17_ln_rho_l1_l21"] = {p: [float(np.log(d[f"rho_{p}"][i])) for i in (0, -1)] for p in PHASES}
+            summary["fig16_neg_log_W_7x20"] = {p: float(_neg_log(d[f"W_{p}"])[-1, -1]) for p in PHASES}
+            chi_B = np.asarray(gpeps.creutz_ratio(d["W_B"]))
+            summary["fig16_creutz_B_l1_2to4_l2_2to10"] = [float(chi_B[:3, :9].min()), float(chi_B[:3, :9].max())]
+        elif stage == "cuts":
+            for y_ref in (0.0, 0.65, 1.1, 1.85, 2.2, 3.0):
+                i = int(np.argmin(np.abs(d["fig18_y"] - y_ref)))
+                summary[f"fig18_y{y_ref:g}"] = {
+                    key: float(d[f"fig18_{key}"][i]) for key in ("wilson", "meson", "gap", "thooft")
+                }
+            for L1 in (6, 8):
+                w = d[f"fig19_wilson_L{L1}"]
+                summary[f"fig19_peak_L{L1}"] = [float(d["fig19_y"][np.argmax(w)]), float(w.max())]
+    (DATA_DIR / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Reproduce all 12 numerical figures of arXiv:1507.08837.")
-    parser.add_argument("--plot-only", action="store_true", help="Load cached .npz data and re-render figures only.")
+    parser = argparse.ArgumentParser(description="Reproduce the numerical figures of arXiv:1507.08837.")
+    parser.add_argument("--stages", default=",".join(STAGES), help=f"Comma-separated subset of {STAGES}.")
+    parser.add_argument("--plot-only", action="store_true", help="Render figures from cached data only.")
+    parser.add_argument("--no-plot", action="store_true", help="Compute and cache data without rendering.")
+    parser.add_argument("--force", action="store_true", help="Recompute stages even if cached.")
+    parser.add_argument("--workers", type=int, default=1, help="Worker processes for parameter scans.")
+    parser.add_argument("--gap-step", type=float, default=0.05, help="Grid spacing in y and z for Fig. 8.")
+    parser.add_argument("--shard", default=None, help="k/n: compute only part k of n of a Fig. 8 panel.")
+    parser.add_argument("--krylov-m", type=int, default=40, help="Krylov dimension of the gap calculations.")
     args = parser.parse_args()
 
-    if args.plot_only and CACHE_PATH.exists():
-        raw = np.load(CACHE_PATH)
-        data = {k: raw[k] for k in raw.files}
-        meta = json.loads(TIMINGS_PATH.read_text(encoding="utf-8")) if TIMINGS_PATH.exists() else {}
-    else:
-        data, meta = compute_all_stages()
-
-    plot_s = render_all_figures(data)
-    meta["plot_s"] = plot_s
-    if "compute_total_s" in meta:
-        meta["wall_total_s"] = round(float(meta["compute_total_s"]) + plot_s, 2)
-    TIMINGS_PATH.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    print(f"All 12 figures of arXiv:1507.08837 rendered in {plot_s}s | summary: {json.dumps(meta)}", flush=True)
+    if not args.plot_only:
+        for stage in args.stages.split(","):
+            run_stage(
+                stage, force=args.force, workers=args.workers, gap_step=args.gap_step, krylov_m=args.krylov_m,
+                shard=None if args.shard is None else tuple(int(v) for v in args.shard.split("/")),
+            )
+    if not args.no_plot:
+        plot_all()
+        write_summary()
 
 
 if __name__ == "__main__":
