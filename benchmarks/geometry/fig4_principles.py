@@ -126,37 +126,50 @@ def analytic_generators(
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class Ex20State:
-    """Two-parameter non-Kähler coherent submanifold z = T(r) z̃, Γ = I_4."""
+    """Non-Kähler coherent submanifold z = T(r) z̃ with Γ = I; this one is the two-parameter Example 20.
+
+    A subclass sets `embedding` (r -> T with 2N rows in blocked (q, p) order) and `sector`;
+    the paired Hamiltonian stores its quadratic form as `h`.
+    """
 
     zt: Array
     r: float = field(default=0.3, metadata={"static": True})
     sector = "ex20_coherent"
+    embedding = staticmethod(embedding_matrix)
+
+    def _frame(self) -> tuple[Array, Array]:
+        """Embedding T and symplectic form Ω of its ambient phase space."""
+        T = self.embedding(self.r)
+        n = T.shape[0] // 2
+        zero, eye = jnp.zeros((n, n), dtype=T.dtype), jnp.eye(n, dtype=T.dtype)
+        return T, jnp.block([[zero, eye], [-eye, zero]])
 
     def displacement(self) -> Array:
-        return embedding_matrix(self.r) @ self.zt
+        return self.embedding(self.r) @ self.zt
 
     def to_boson_gaussian(self) -> vqs.BosonGaussian:
-        """Convert to gaussianx BosonGaussian (R = √2 ξ, so Δ_R = √2 z, Γ_b = I_4)."""
-        return vqs.BosonGaussian(jnp.sqrt(2.0) * self.displacement(), jnp.eye(4))
+        """Convert to gaussianx BosonGaussian (R = √2 ξ, so Δ_R = √2 z, Γ_b = I)."""
+        z = self.displacement()
+        return vqs.BosonGaussian(jnp.sqrt(2.0) * z, jnp.eye(z.shape[0]))
 
     def particle_number(self) -> Array:
-        """Total boson number ⟨n̂_1 + n̂_2⟩ = ½ ‖z‖² = ½ cosh(2r) ‖z̃‖²."""
+        """Total boson number ½ ‖z‖² (= ½ cosh(2r) ‖z̃‖² for Example 20)."""
         z = self.displacement()
         return 0.5 * jnp.dot(z, z)
 
     def tangent_geometry(self) -> TangentGeometry:
-        T = embedding_matrix(self.r)
-        return TangentGeometry(T.T @ T, T.T @ _sigma4() @ T)
+        T, sigma = self._frame()
+        return TangentGeometry(T.T @ T, T.T @ sigma @ T)
 
-    def imaginary_force(self, H: "Ex20Hamiltonian") -> Array:
-        """Tier-2 McLachlan imaginary force f_Im = 2 Im⟨V_μ|Ĥ|ψ⟩ = Tᵀ Ω h z."""
-        T = embedding_matrix(self.r)
-        return T.T @ _sigma4() @ (H.h4 @ (T @ self.zt))
+    def imaginary_force(self, H) -> Array:
+        """Tier-2 McLachlan imaginary force f_Im = 2 Im⟨V_μ|Ĥ|ψ⟩ = Tᵀ Ω h z."""
+        T, sigma = self._frame()
+        return T.T @ sigma @ (H.h @ (T @ self.zt))
 
     def berry_connection(self) -> Array:
         """Weyl-gauge Berry connection A_μ = Im⟨ψ|∂_μ ψ⟩ = ½ (Tᵀ Ωᵀ T z̃)_μ."""
-        T = embedding_matrix(self.r)
-        return 0.5 * (T.T @ _sigma4().T @ T) @ self.zt
+        T, sigma = self._frame()
+        return 0.5 * (T.T @ sigma.T @ T) @ self.zt
 
 
 @jax.tree_util.register_dataclass
@@ -164,7 +177,7 @@ class Ex20State:
 class Ex20Hamiltonian:
     """Normal-ordered quadratic Hamiltonian Ĥ = ½ h_ab ξ̂^a ξ̂^b − (ε_1 + ε_2)/2."""
 
-    h4: Array
+    h: Array
     eps1: float = field(default=EPS1, metadata={"static": True})
     eps2: float = field(default=EPS2, metadata={"static": True})
     sector = "ex20_coherent"
@@ -175,11 +188,11 @@ class Ex20Hamiltonian:
 
     def energy(self, state: Ex20State) -> Array:
         z = state.displacement()
-        return 0.5 * (z @ self.h4 @ z)
+        return 0.5 * (z @ self.h @ z)
 
     def to_harmonic(self) -> operator.Harmonic:
         """Equivalent gaussianx Harmonic operator on R = √2 ξ (H = ¼ Rᵀ h R − (ε₁+ε₂)/2)."""
-        return operator.Harmonic(self.h4, constant=-0.5 * (self.eps1 + self.eps2))
+        return operator.Harmonic(self.h, constant=-0.5 * (self.eps1 + self.eps2))
 
 
 def verify_fock_first_principles(
@@ -250,7 +263,7 @@ def verify_fock_first_principles(
             constraints=jnp.asarray(dE_model),
         )
     )
-    zdot_ex = np.asarray(_sigma4() @ H_op.h4 @ (T @ zt_test))
+    zdot_ex = np.asarray(_sigma4() @ H_op.h @ (T @ zt_test))
     res_diffs = []
     res_vals = {}
     for name, v in (("lagrangian", v_lag), ("mclachlan", v_mcl), ("mcl_conserve_E", v_mcl_E)):
@@ -297,7 +310,7 @@ def verify_fock_first_principles(
 def schrodinger_residual(zt: Array, v: Array, H: Ex20Hamiltonian, r: float) -> Array:
     """Exact Hilbert-space instantaneous residual ‖V v + i Q_ψ Ĥ|ψ⟩‖ = √(½) ‖T v − Ω h T z̃‖."""
     T = embedding_matrix(r)
-    zdot_exact = _sigma4() @ (H.h4 @ (T @ zt))
+    zdot_exact = _sigma4() @ (H.h @ (T @ zt))
     return jnp.sqrt(0.5) * jnp.linalg.norm(T @ v - zdot_exact)
 
 
@@ -353,7 +366,7 @@ def simulate_panel(
         lambda t: jnp.real(U_k @ (jnp.exp(1j * t * e_k) * (U_k.conj().T @ z0)))
     )(jnp.asarray(times))
     zt_exact = z_exact @ P_obs.T
-    E_exact = 0.5 * jnp.einsum("ti,ij,tj->t", z_exact, H.h4, z_exact)
+    E_exact = 0.5 * jnp.einsum("ti,ij,tj->t", z_exact, H.h, z_exact)
     N_exact = 0.5 * jnp.sum(z_exact * z_exact, axis=-1)
 
     _, gauss_traj = driver.RealTime(H.to_harmonic(), st0.to_boson_gaussian(), dt=dt).trajectory(

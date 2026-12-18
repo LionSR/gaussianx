@@ -8,8 +8,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from benchmarks.overlap.spectrum import measure
-from benchmarks.timing import timed
 from gaussianx import driver, operator, vqs
+from gaussianx.experiment import timed
 
 
 def observe(t, ket, args):

@@ -26,7 +26,6 @@ Run identically on CPU or CUDA GPU (set ``JAX_PLATFORMS=cpu`` or ``cuda``):
 from __future__ import annotations
 
 import argparse
-import csv
 from importlib.metadata import version
 from pathlib import Path
 from statistics import median
@@ -40,6 +39,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx.gaussian import fock_slater, low_rank, pfaffian
+from gaussianx.experiment import write_rows
 
 
 # ---------------------------------------------------------------------------
@@ -947,15 +947,6 @@ def run_crossover_rank_sweep(*, batch: int = 16) -> list[dict]:
     return rows
 
 
-def _write_csv(path: Path, rows: list[dict]) -> None:
-    if not rows:
-        return
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--walkers", type=int, default=16)
@@ -981,10 +972,10 @@ def main() -> None:
     bf_rows = run_global_backflow_negative_control(batch=args.walkers)
     cross_rows = run_crossover_rank_sweep(batch=args.walkers)
 
-    _write_csv(args.out_dir / "chain_results.csv", chain_rows)
-    _write_csv(args.out_dir / "control_changing_results.csv", ctrl_rows)
-    _write_csv(args.out_dir / "backflow_negative_control.csv", bf_rows)
-    _write_csv(args.out_dir / "crossover_rank.csv", cross_rows)
+    write_rows(args.out_dir / "chain_results.csv", chain_rows)
+    write_rows(args.out_dir / "control_changing_results.csv", ctrl_rows)
+    write_rows(args.out_dir / "backflow_negative_control.csv", bf_rows)
+    write_rows(args.out_dir / "crossover_rank.csv", cross_rows)
     print(f"\nSaved CSV summaries to {args.out_dir}")
 
 

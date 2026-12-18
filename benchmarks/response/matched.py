@@ -5,7 +5,7 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 
 from benchmarks.temperature import cuts
-from benchmarks.timing import timed
+from gaussianx.experiment import timed
 from gaussianx.models.holstein import two_sublattice as two
 from gaussianx.observable.response import implicit_jvp
 

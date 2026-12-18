@@ -35,7 +35,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import subprocess
 import time
 from typing import Any
 
@@ -914,21 +913,6 @@ def run_stage5_fig6_truncation(*, workers: int = 4, force: bool = False) -> dict
 # ---------------------------------------------------------------------------
 
 
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, *, dpi: int = 180) -> None:
-    """Render a vector PDF to high-DPI PNG and convert to crisp WebP."""
-    png_prefix = pdf_path.with_suffix("")
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(png_prefix)],
-        check=True,
-    )
-    png_path = Path(f"{png_prefix}.png")
-    webp_path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["cwebp", "-quiet", "-q", "92", str(png_path), "-o", str(webp_path)],
-        check=True,
-    )
-
-
 def _export_original_webps() -> None:
     """Convert original arXiv:2607.17934 fig2.jpg..fig8.jpg into docs assets as RGB WebP."""
     from PIL import Image
@@ -1100,9 +1084,7 @@ def plot_all_figures() -> dict[str, Any]:
         ax2.text(-0.15, 1.02, "(b)", transform=ax2.transAxes, fontweight="bold", fontsize=11)
 
         pdf2 = HERE / "repro_2607_fig2.pdf"
-        ng.plotting.savepdf(fig, pdf2)
-        plt.close(fig)
-        _pdf_to_webp(pdf2, ASSETS_DIR / "repro_2607_fig2.webp")
+        ng.plotting.savefig(fig, pdf2, webp=ASSETS_DIR / "repro_2607_fig2.webp", close=True)
 
     # =========================================================================
     # Fig. 3 — Dicke–Ising Phase Diagram (a) + N=100 Cuts (b–e)
@@ -1305,9 +1287,7 @@ def plot_all_figures() -> dict[str, Any]:
                     ax.legend(loc="center left", fontsize=7.8, frameon=True, framealpha=0.92)
 
         pdf3 = HERE / "repro_2607_fig3.pdf"
-        ng.plotting.savepdf(fig, pdf3)
-        plt.close(fig)
-        _pdf_to_webp(pdf3, ASSETS_DIR / "repro_2607_fig3.webp")
+        ng.plotting.savefig(fig, pdf3, webp=ASSETS_DIR / "repro_2607_fig3.webp", close=True)
 
     # =========================================================================
     # Fig. 4 — Quantitative Accuracy at J = -0.8
@@ -1389,9 +1369,7 @@ def plot_all_figures() -> dict[str, Any]:
         ax3.text(-0.17, 1.02, "(c)", transform=ax3.transAxes, fontweight="bold", fontsize=11)
 
         pdf4 = HERE / "repro_2607_fig4.pdf"
-        ng.plotting.savepdf(fig, pdf4)
-        plt.close(fig)
-        _pdf_to_webp(pdf4, ASSETS_DIR / "repro_2607_fig4.webp")
+        ng.plotting.savefig(fig, pdf4, webp=ASSETS_DIR / "repro_2607_fig4.webp", close=True)
 
     # =========================================================================
     # Fig. 5 — Computational Cost at J = -0.8
@@ -1499,9 +1477,7 @@ def plot_all_figures() -> dict[str, Any]:
         ax3.text(-0.17, 1.02, "(c)", transform=ax3.transAxes, fontweight="bold", fontsize=11)
 
         pdf5 = HERE / "repro_2607_fig5.pdf"
-        ng.plotting.savepdf(fig, pdf5)
-        plt.close(fig)
-        _pdf_to_webp(pdf5, ASSETS_DIR / "repro_2607_fig5.webp")
+        ng.plotting.savefig(fig, pdf5, webp=ASSETS_DIR / "repro_2607_fig5.webp", close=True)
 
     # =========================================================================
     # Fig. 6 — Boson Truncation Convergence (N = 40, J = 0.8)
@@ -1531,9 +1507,7 @@ def plot_all_figures() -> dict[str, Any]:
         ax.grid(True, which="major", alpha=0.35, ls="--")
         ax.legend(loc="upper left", fontsize=8.5, frameon=True, framealpha=0.92)
         pdf6 = HERE / "repro_2607_fig6.pdf"
-        ng.plotting.savepdf(fig, pdf6)
-        plt.close(fig)
-        _pdf_to_webp(pdf6, ASSETS_DIR / "repro_2607_fig6.webp")
+        ng.plotting.savefig(fig, pdf6, webp=ASSETS_DIR / "repro_2607_fig6.webp", close=True)
 
     # =========================================================================
     # Fig. 7 — Expanded Max Bond Dimension chi across all 4 regimes
@@ -1585,9 +1559,7 @@ def plot_all_figures() -> dict[str, Any]:
         ]
         axes[0, 0].legend(handles=leg7, loc="upper left", fontsize=7.8, frameon=True, framealpha=0.92)
         pdf7 = HERE / "repro_2607_fig7.pdf"
-        ng.plotting.savepdf(fig, pdf7)
-        plt.close(fig)
-        _pdf_to_webp(pdf7, ASSETS_DIR / "repro_2607_fig7.webp")
+        ng.plotting.savefig(fig, pdf7, webp=ASSETS_DIR / "repro_2607_fig7.webp", close=True)
 
     # =========================================================================
     # Fig. 8 — Expanded Energy Error vs N across all 4 regimes
@@ -1615,9 +1587,7 @@ def plot_all_figures() -> dict[str, Any]:
         axes[1, 0].set_xlabel(r"$N$")
         axes[1, 1].set_xlabel(r"$N$")
         pdf8 = HERE / "repro_2607_fig8.pdf"
-        ng.plotting.savepdf(fig, pdf8)
-        plt.close(fig)
-        _pdf_to_webp(pdf8, ASSETS_DIR / "repro_2607_fig8.webp")
+        ng.plotting.savefig(fig, pdf8, webp=ASSETS_DIR / "repro_2607_fig8.webp", close=True)
 
     plot_wall = time.perf_counter() - t0
     print(f"[Plotting Figs. 2-8 + WebP export] done in {plot_wall:.2f}s", flush=True)

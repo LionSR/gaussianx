@@ -36,6 +36,8 @@ from jax import Array
 import numpy as np
 
 from ..gaussian import pfaffian, transition
+from ..lattice import PeriodicLattice
+from ..minimizers.lcgs import solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import (
     SlaterKet,
@@ -69,20 +71,12 @@ class HubbardFEDSpec:
 
     def hopping_matrix_np(self) -> np.ndarray:
         """Single-spin `(N, N)` tight-binding matrix $t_{ij}$ with $-t$ on nearest-neighbor bonds."""
-        N = self.n_sites
-        h = np.zeros((N, N), dtype=np.float64)
-        for x in range(self.Lx):
-            for y in range(self.Ly):
-                i = x * self.Ly + y
-                if self.Lx > 1:
-                    ix = ((x + 1) % self.Lx) * self.Ly + y
-                    h[i, ix] -= float(self.t)
-                    h[ix, i] -= float(self.t)
-                if self.Ly > 1:
-                    iy = x * self.Ly + ((y + 1) % self.Ly)
-                    h[i, iy] -= float(self.t)
-                    h[iy, i] -= float(self.t)
-        return h
+        # A length-1 axis carries no bond here (`hypercube` would wrap it onto the diagonal); L = 2 bonds count twice.
+        dims = tuple(L for L in (self.Lx, self.Ly) if L > 1)
+        if not dims:
+            return np.zeros((1, 1), dtype=np.float64)
+        with jax.enable_x64():
+            return np.array(PeriodicLattice.hypercube(dims).hopping_matrix(float(self.t)), dtype=np.float64)
 
     def as_spinorbital_operator(self) -> OperatorSum:
         r"""Build $2N$-mode spin-orbital `OperatorSum` in canonical $(\downarrow, \uparrow)$ ordering."""
@@ -262,6 +256,8 @@ def _fast_hubbard_chunk_sh(
     U_ket: Array,
 ) -> tuple[Array, Array]:
     r"""Vectorized well-conditioned $O(B C N N_e^2)$ exact Hubbard `(S, <a|H|b>)` on `U_bra (B, 2N, Ne)`, `U_ket (C, 2N, Ne)`."""
+    # Kept private: `transition.slater_transition` + `slater_1body` + `slater_2body_density` agree to 1e-15 but the
+    # warm jitted value_and_grad is 10x slower (4x4, Ne=16, B=6, Q=768: 1.4 s vs 0.13 s on CPU).
     N = h1.shape[0]
     Ua_H = jnp.swapaxes(U_bra.conj(), -1, -2)  # (B, Ne, 2N)
     # M[b, c, i, j] = sum_n Ua_H[b, i, n] * U_ket[c, n, j] -> (B, C, Ne, Ne)
@@ -400,25 +396,8 @@ def _ghf_param_to_orbitals(Z: Array, U0: Array) -> Array:
     return U.astype(jnp.complex128)
 
 
-def _solve_gep_lowest(H_mat: Array, S_mat: Array, reg: float = 1e-9) -> tuple[Array, Array]:
-    """Differentiable lowest generalized eigenvalue/eigenvector of `H c = E S c` via canonical orthogonalization."""
-    S_h = 0.5 * (S_mat + S_mat.conj().T)
-    H_h = 0.5 * (H_mat + H_mat.conj().T)
-    s_ev, s_vec = jnp.linalg.eigh(S_h)
-    # Smooth floor on tiny overlap eigenvalues so jax.grad stays smooth even near linear dependence
-    s_scale = jnp.maximum(s_ev[-1], 1e-12)
-    s_safe = jnp.maximum(s_ev, reg * s_scale)
-    inv_sqrt = jnp.where(s_ev > reg * s_scale, 1.0 / jnp.sqrt(s_safe), 0.0)
-    X = s_vec * inv_sqrt[None, :]
-    H_orth = X.conj().T @ H_h @ X
-    H_orth = 0.5 * (H_orth + H_orth.conj().T)
-    # Shift nullspace eigenvalues upward so they are never picked as lowest eigenvalue
-    null_shift = jnp.where(s_ev > reg * s_scale, 0.0, 1e6)
-    H_orth = H_orth + jnp.diag(null_shift)
-    e_vals, e_vecs = jnp.linalg.eigh(H_orth)
-    c = X @ e_vecs[:, 0]
-    nrm = jnp.sqrt(jnp.maximum(jnp.real(jnp.vdot(c, S_h @ c)), 1e-30))
-    return e_vals[0], c / nrm
+# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`).
+_GEP_RTOL = 1.0e-9
 
 
 @lru_cache(maxsize=64)
@@ -505,7 +484,7 @@ def _build_fed_step_vg(
             H_full = H_full.at[:m_prev, m_prev].set(h_row)
             H_full = H_full.at[m_prev, :m_prev].set(h_row.conj())
             H_full = H_full.at[m_prev, m_prev].set(h_nn)
-            e0, _ = _solve_gep_lowest(H_full, S_full)
+            e0, _ = solve_generalized_eigen(H_full, S_full, rtol=_GEP_RTOL)
             return jnp.real(e0)
 
         return jax.value_and_grad(_loss)(x)
@@ -692,7 +671,7 @@ def greedy_fed_hubbard(
             H_new[m_prev, :m_prev] = h_row_np.conj()
             H_new[m_prev, m_prev] = complex(h_nn)
             S_prev, H_prev = S_new, H_new
-            e_j, c_j = _solve_gep_lowest(jnp.asarray(H_prev), jnp.asarray(S_prev))
+            e_j, c_j = solve_generalized_eigen(jnp.asarray(H_prev), jnp.asarray(S_prev), rtol=_GEP_RTOL)
             e_step = float(e_j)
             coeffs_cur = np.asarray(c_j, dtype=np.complex128)
 
@@ -775,6 +754,8 @@ def fed_projected_observables(
         $\frac{1}{N}\sum_j \langle \hat{O}_{j+\Delta} \hat{O}_j \rangle$ commutes
         strictly with lattice translations $\hat{T}_{\mathbf{r}}$ and spin rotations.
         """
+        # Kept private: `transition.slater_transition(Ua, Ub).rho_weighted / S` agrees to 1e-15 but is 2.4x-3x slower
+        # under this vmap (4x4, Ne=16, 3 determinants, Q=768: 1.1 s vs 0.47 s per call on CPU).
         M_ov = Ua.conj().T @ Ub  # (Ne, Ne)
         sign, logabs = jnp.linalg.slogdet(M_ov)
         S = sign * jnp.exp(logabs)

@@ -29,8 +29,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import json
 import time
 from pathlib import Path
@@ -39,7 +37,6 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
@@ -49,6 +46,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import gaussianx as ng
 from gaussianx import plotting
 from gaussianx.models import hubbard_fgs as hf
+from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2308"
@@ -136,27 +134,6 @@ KOHL_2016_EXP = np.array([
 ])
 
 
-def _write_csv(path: Path, header: list[str], rows: list[list[object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        w.writerows(rows)
-
-
-def _save_fig(fig: plt.Figure, name: str, dpi: int = 220) -> None:
-    """Save timestamp-free PDF via `ng.plotting.savepdf` and crisp WebP for the docs site."""
-    PDF_DIR.mkdir(parents=True, exist_ok=True)
-    WEB_DIR.mkdir(parents=True, exist_ok=True)
-    plotting.savepdf(fig, PDF_DIR / f"{name}.pdf")
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
-    buf.seek(0)
-    im = Image.open(buf).convert("RGB")
-    im.save(WEB_DIR / f"{name}.webp", "WEBP", quality=92, method=6)
-    plt.close(fig)
-
-
 def _folded_ring_order(L: int) -> tuple[int, ...]:
     """Fold a periodic 1D ring into a range-2 open snake `[0, L-1, 1, L-2, ...]` for MPS/DMRG2."""
     order: list[int] = []
@@ -235,10 +212,10 @@ def compute_stage1_two_body(force: bool = False) -> dict[str, np.ndarray]:
                     f"{out['eb_2d_L8'][i]:.6f}",
                     f"{out['eb_2d_L10'][i]:.6f}",
                 ])
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig1_two_body.csv",
-        ["U", "Eb_1D_exact", "Eb_1D_L20", "Eb_1D_L40", "Eb_1D_L60", "Eb_2D_exact", "Eb_2D_L4", "Eb_2D_L6", "Eb_2D_L8", "Eb_2D_L10"],
         rows,
+        ["U", "Eb_1D_exact", "Eb_1D_L20", "Eb_1D_L40", "Eb_1D_L60", "Eb_2D_exact", "Eb_2D_L4", "Eb_2D_L6", "Eb_2D_L8", "Eb_2D_L10"],
     )
     print(
         f"[Stage 1] Two-body binding energy done in {dt:.2f}s | "
@@ -366,15 +343,15 @@ def compute_stage2_1d(force: bool = False) -> dict[str, np.ndarray]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, **out)
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig2_3_1d.csv",
-        ["rho", "L", "U", "E_GS_per_site", "E_BA_per_site", "rel_err_pct", "d_GS", "d_BA", "Cp_GS"],
         csv_rows,
+        ["rho", "L", "U", "E_GS_per_site", "E_BA_per_site", "rel_err_pct", "d_GS", "d_BA", "Cp_GS"],
     )
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_dmrg_crosscheck.csv",
-        ["L", "N_up", "N_dn", "U", "E_DMRG2_per_site", "E_BA_per_site", "rel_diff_pct", "d_DMRG2", "d_BA"],
         dmrg_rows,
+        ["L", "N_up", "N_dn", "U", "E_DMRG2_per_site", "E_BA_per_site", "rel_diff_pct", "d_DMRG2", "d_BA"],
     )
     print(
         f"[Stage 2] 1D FGS + exact BA + quimb DMRG2 done in {dt:.2f}s (DMRG2: {dt_dmrg:.2f}s) | "
@@ -441,10 +418,10 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, **out)
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig4_5_2d.csv",
-        ["rho", "L", "U", "E_GS_per_site", "E_QMC_ref_per_site", "rel_err_pct", "d_GS", "d_QMC_ref"],
         csv_rows,
+        ["rho", "L", "U", "E_GS_per_site", "E_QMC_ref_per_site", "rel_err_pct", "d_GS", "d_QMC_ref"],
     )
     print(
         f"[Stage 3] 2D FGS + QMC/Hartke comparison done in {dt:.2f}s | "
@@ -556,10 +533,10 @@ def compute_stage4_imbalanced(force: bool = False) -> dict[str, np.ndarray]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, **out)
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig6_imbalanced.csv",
-        ["dim", "L", "N_up", "N_dn", "U", "E_FFLO_per_site", "E_collinear_per_site", "E_BA_per_site", "err_FFLO_pct", "err_col_pct"],
         csv_rows,
+        ["dim", "L", "N_up", "N_dn", "U", "E_FFLO_per_site", "E_collinear_per_site", "E_BA_per_site", "err_FFLO_pct", "err_col_pct"],
     )
     print(f"[Stage 4] Spin-imbalanced 1D & 2D + repulsive d_tilde done in {dt:.2f}s", flush=True)
     return out
@@ -641,7 +618,7 @@ def plot_fig1(s1: dict[str, np.ndarray]) -> None:
             sp.set_visible(True)
             sp.set_linewidth(0.6)
 
-        _save_fig(fig, "repro_2308_fig1")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig1.pdf", webp=WEB_DIR / "repro_2308_fig1.webp", close=True)
 
 
 def plot_fig2(s2: dict[str, np.ndarray]) -> None:
@@ -688,7 +665,7 @@ def plot_fig2(s2: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$|\Delta E / E_{\mathrm{exact}}|$")
                 ax.legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
 
-        _save_fig(fig, "repro_2308_fig2")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig2.pdf", webp=WEB_DIR / "repro_2308_fig2.webp", close=True)
 
 
 def plot_fig3(s2: dict[str, np.ndarray]) -> None:
@@ -738,7 +715,7 @@ def plot_fig3(s2: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$d$")
             ax.legend(loc="lower left", frameon=False, fontsize=7.6)
 
-        _save_fig(fig, "repro_2308_fig3")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig3.pdf", webp=WEB_DIR / "repro_2308_fig3.webp", close=True)
 
 
 def plot_fig4(s3: dict[str, np.ndarray]) -> None:
@@ -784,7 +761,7 @@ def plot_fig4(s3: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$|\Delta E / E_{\mathrm{QMC}}|$")
                 ax.legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
 
-        _save_fig(fig, "repro_2308_fig4")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig4.pdf", webp=WEB_DIR / "repro_2308_fig4.webp", close=True)
 
 
 def plot_fig5(s3: dict[str, np.ndarray]) -> None:
@@ -854,7 +831,7 @@ def plot_fig5(s3: dict[str, np.ndarray]) -> None:
         # Visual break marker between -inf and -12
         ax_c.text(-13.0, -0.01, "//", ha="center", va="center", fontsize=8.5, color="#333333")
 
-        _save_fig(fig, "repro_2308_fig5")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig5.pdf", webp=WEB_DIR / "repro_2308_fig5.webp", close=True)
 
 
 def plot_fig6(s4: dict[str, np.ndarray]) -> None:
@@ -956,7 +933,7 @@ def plot_fig6(s4: dict[str, np.ndarray]) -> None:
         ax.text(0.05, 0.87, "(d)", transform=ax.transAxes, fontsize=9.5)
         ax.legend(loc="upper right", frameon=False, fontsize=7.2)
 
-        _save_fig(fig, "repro_2308_fig6")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig6.pdf", webp=WEB_DIR / "repro_2308_fig6.webp", close=True)
 
 
 def main() -> None:

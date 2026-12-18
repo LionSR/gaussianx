@@ -1036,7 +1036,22 @@ def test_lcgs_perturb_sites_and_spin_flip_pair():
         )
         # RHF converges to a spin-symmetric stationary point; UHF lowers it; the pair lowers both
         b_rhf = sol_rhf.x.branch(0)
-        assert bool(sol_rhf.converged)
+        assert float(sol_rhf.gradient) < 1e-6
         np.testing.assert_allclose(b_rhf.down @ b_rhf.down.T, b_rhf.up @ b_rhf.up.T, atol=1e-10)
         assert float(sol_uhf.value) < float(sol_rhf.value) - 0.02
         assert float(sol_pair.objective) < float(sol_uhf.value) - 0.05
+
+
+def test_two_channel_kondo_seed_has_unit_impurity_occupation():
+    """Every seed branch has orthonormal orbitals and exactly one electron on the impurity site."""
+    from gaussianx.models import lcgs_impurity
+
+    with jax.enable_x64():
+        L, R = 4, 5
+        st = lcgs_impurity.two_channel_kondo_seed(lcgs_impurity.two_channel_kondo_hopping(L), R)
+        down, up = np.asarray(st.branches.down), np.asarray(st.branches.up)
+        eye = np.broadcast_to(np.eye(L), (R, L, L))
+        assert_allclose(np.swapaxes(down, -1, -2) @ down, eye, atol=1e-12)
+        assert_allclose(np.swapaxes(up, -1, -2) @ up, eye, atol=1e-12)
+        n0 = np.sum(down[:, 0, :] ** 2, axis=-1) + np.sum(up[:, 0, :] ** 2, axis=-1)
+        assert_allclose(n0, np.ones(R), atol=1e-12)

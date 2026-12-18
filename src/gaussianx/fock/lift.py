@@ -61,7 +61,9 @@ from ..vqs.gaussian_sum import (
 from ..vqs.slater import SpinSlater
 from ..group import su2
 from .compile import (
+    _fermion_density_matrix_for_coupling,
     _fermion_full_apply_cd,
+    _find_bose_fermi_axes,
     compile_operator,
     to_dense,
 )
@@ -670,31 +672,6 @@ def _apply_boson_weyl_displacement(
     return u_mat @ psi_b.astype(jnp.complex128)
 
 
-def _find_bose_fermi_product_axes(space: ProductSpace) -> tuple[int, int]:
-    b_axes = [i for i, f in enumerate(space.factors) if isinstance(f, BosonFock)]
-    f_axes = [
-        i for i, f in enumerate(space.factors) if isinstance(f, (FermionFock, SpinSectorSpace))
-    ]
-    if len(b_axes) != 1 or len(f_axes) != 1:
-        raise ValueError(
-            "Expected ProductSpace with one BosonFock and one FermionFock/SpinSectorSpace, "
-            f"got sectors {space.sector}."
-        )
-    return b_axes[0], f_axes[0]
-
-
-def _fermion_occ_for_cols(f_space: FermionFock, n_cols: int) -> Array:
-    occ = f_space.occupations
-    if n_cols == f_space.n_modes:
-        return occ
-    if f_space.n_modes % 2 == 0 and n_cols == f_space.n_modes // 2:
-        n_s = f_space.n_modes // 2
-        return occ[:, :n_s] + occ[:, n_s:]
-    raise ValueError(
-        f"Transformation expects {n_cols} fermion columns, got FermionFock(n_modes={f_space.n_modes})."
-    )
-
-
 def _apply_controlled_boson_weyl(
     vec_or_rho: Array,
     space: ProductSpace,
@@ -704,7 +681,7 @@ def _apply_controlled_boson_weyl(
     dagger: bool,
 ) -> Array:
     r"""Apply $U = \exp(i (p^{\mathsf{T}} W_x - x^{\mathsf{T}} W_p) n)$ on `ProductSpace(Boson, Fermion)`."""
-    b_ax, f_ax = _find_bose_fermi_product_axes(space)
+    b_ax, f_ax = _find_bose_fermi_axes(space)
     b_space = space.factors[b_ax]
     assert isinstance(b_space, BosonFock)
     f_space = _as_fock_space(space.factors[f_ax])
@@ -712,7 +689,7 @@ def _apply_controlled_boson_weyl(
 
     Wx = jnp.asarray(W_x, dtype=jnp.float64)
     Wp = jnp.asarray(W_p, dtype=jnp.float64)
-    n_occ = _fermion_occ_for_cols(f_space, int(Wx.shape[1]))  # (D_f, N_cols)
+    n_occ = _fermion_density_matrix_for_coupling(f_space, int(Wx.shape[1]))  # (D_f, N_cols)
     cx_all = n_occ @ Wx.T  # (D_f, N_b)
     cp_all = n_occ @ Wp.T  # (D_f, N_b)
     f_dims = space.factor_dims
@@ -991,7 +968,7 @@ def apply_transformation(
     if isinstance(U, ConditionalWeyl):
         if not isinstance(fspace, ProductSpace):
             raise TypeError(f"ConditionalWeyl requires ProductSpace, got {type(fspace).__name__}.")
-        b_ax, f_ax = _find_bose_fermi_product_axes(fspace)
+        b_ax, f_ax = _find_bose_fermi_axes(fspace)
         b_space = fspace.factors[b_ax]
         f_space = _as_fock_space(fspace.factors[f_ax])
         assert isinstance(b_space, BosonFock) and isinstance(f_space, FermionFock)

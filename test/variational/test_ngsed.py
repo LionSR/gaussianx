@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import fock
+from gaussianx import fock, lattice
 from gaussianx.models import ngsed
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSED,
@@ -64,6 +64,19 @@ def test_periodic_lattice_geometries():
     assert lat8.n_sites == 8
     qs = {tuple(np.round(q / (np.pi / 2)).astype(int)) for q in lat8.q_grid}
     assert qs == {(0, 0), (2, 2), (2, 0), (0, 2), (1, 1), (-1, -1), (1, -1), (-1, 1)}
+
+
+def test_rectangular_hopping_spectrum_and_momentum_lookup():
+    """Per-axis boundary conditions give the sum of chain spectra; momenta are found modulo $2\\pi$."""
+    with jax.enable_x64():
+        H = lattice.rectangular_hopping((4, 5), pbc=(False, True))
+        open_axis = -2.0 * np.cos(np.pi * np.arange(1, 5) / 5)
+        ring_axis = -2.0 * np.cos(2.0 * np.pi * np.arange(5) / 5)
+        expected = np.sort((open_axis[:, None] + ring_axis[None, :]).ravel())
+        np.testing.assert_allclose(np.linalg.eigvalsh(np.asarray(H)), expected, atol=1e-12)
+        lat = PeriodicLattice.tilted_8()
+        shifted = lat.q_grid + 2.0 * np.pi * np.array([1.0, -2.0])
+        assert [lat.momentum_index(q) for q in shifted] == list(range(lat.n_sites))
 
 
 def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():

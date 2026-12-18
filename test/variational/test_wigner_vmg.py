@@ -608,3 +608,37 @@ def test_wigner_builders_cat_fock_gkp_and_readout():
         marg_0 = lambda x: float(gkp_0.homodyne_marginal(jnp.asarray(x), modes=0, quadrature="q"))
         p0_num = sum(quad(marg_0, (2 * n - 0.5) * s, (2 * n + 0.5) * s, epsabs=1e-13)[0] for n in range(-5, 6))
         np.testing.assert_allclose(p0_q, p0_num, rtol=0.0, atol=1e-11)
+
+
+def test_vmg_integrators_agree_on_single_gaussian():
+    """Fixed-step RK4 and adaptive Dormand–Prince / Tsitouras runs give the same observables."""
+    with jax.enable_x64():
+        spec = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.1)
+        # One Gaussian without parity images: a well-conditioned metric, so the trajectory
+        # is insensitive to roundoff and the integrators can be compared tightly.
+        st0 = WignerGaussianSum.from_vacuum_spectators(
+            1, 1, cov_kind="squeezed_cartesian", even_parity=False, seed=7
+        )
+        runs = {}
+        for integrator in ("rk4", "dopri5", "tsit5"):
+            _, ts, obs = evolve_wigner_vmg(
+                st0,
+                spec,
+                t_final=0.3,
+                dt=0.002,
+                n_save=3,
+                peak_normalized=True,
+                integrator=integrator,
+                rtol=1e-9,
+                atol=1e-11,
+                observe=lambda s: (s.observables()["trace"], s.observables()["n_mean"]),
+            )
+            assert ts.shape == (4,)
+            runs[integrator] = np.stack([np.asarray(o) for o in obs])
+        assert runs["rk4"][1, -1] > 1e-2  # the squeezing drive populates the mode
+        np.testing.assert_allclose(runs["rk4"][0], 1.0, atol=1e-13)
+        for integrator in ("dopri5", "tsit5"):
+            np.testing.assert_allclose(runs[integrator], runs["rk4"], atol=1e-10)
+
+        with pytest.raises(ValueError, match="Unknown integrator"):
+            evolve_wigner_vmg(st0, spec, t_final=0.3, integrator="euler")
