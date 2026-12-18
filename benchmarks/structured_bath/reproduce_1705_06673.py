@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-r"""Strict 1-to-1 reproduction of A. González-Tudela & J. I. Cirac (2017):
+r"""Reproduction of A. González-Tudela & J. I. Cirac (2017):
 
 1. *Quantum Emitters in Two-dimensional Structured Reservoirs in the Non-Perturbative Regime*,
    Phys. Rev. Lett. **119**, 143602 (2017) (`arXiv:1705.06673`, Figs. 1–3).
 2. *Markovian and Non-Markovian Dynamics of Quantum Emitters coupled to Two-dimensional
    Structured Reservoirs*, Phys. Rev. A **96**, 043811 (2017) (`arXiv:1705.06677`, Figs. 1–15).
 
-Reproduces all 18 figures across both papers (3 / 3 PRL + 15 / 15 PRA) using
+Recomputes the 18 figures of both papers using
 `gaussianx.models.structured_bath`, orchestrated through `gaussianx.experiment`
 (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`, and typed `tyro` `run_cli`).
 
@@ -22,7 +22,6 @@ import csv
 import json
 import math
 from pathlib import Path
-import platform
 import resource
 import subprocess
 import sys
@@ -135,6 +134,30 @@ class BenchmarkCLI(Config):
 # ---------------------------------------------------------------------------
 
 
+_CONTOUR_PARTS = {
+    "lbs": "lbs_residue", "ubs": "ubs_residue", "up2": "up_ii_residue", "up3": "up_iii_residue",
+    "lbc": "bc_lower", "mbc": "bc_middle", "ubc": "bc_upper", "bc": "bc_total",
+}
+
+
+def _scan_contour(decompose, deltas: np.ndarray) -> dict[str, np.ndarray]:
+    """Batched t = 0 contour parts over detuning: magnitudes, pole rates and sum-rule error."""
+
+    def point(delta):
+        dec = decompose(delta)
+        out = {key: jnp.abs(getattr(dec, name)) for key, name in _CONTOUR_PARTS.items()}
+        out["gam2"] = jnp.where(dec.up_ii_valid, -2.0 * jnp.imag(dec.up_ii_pole), 0.0)
+        out["gam3"] = jnp.where(dec.up_iii_valid, -2.0 * jnp.imag(dec.up_iii_pole), 0.0)
+        out["sr"] = jnp.abs(dec.sum_rule_total - 1.0)
+        return out
+
+    return {key: np.asarray(val) for key, val in jax.jit(jax.vmap(point))(jnp.asarray(deltas)).items()}
+
+
+def _prefixed(scans: dict[str, dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
+    return {f"{name}_{key}": val for name, scan in scans.items() for key, val in scan.items()}
+
+
 def _compute_stage1(cfg: DispersionSelfEnergyTask):
     def _fn(run: Run):
         t0 = time.perf_counter()
@@ -211,36 +234,18 @@ def _compute_stage2(cfg: Chain1DTask):
             # Slightly offset exact band-edge grid points +-2.0 to avoid singular cut touch
             deltas_1d = np.where(np.abs(np.abs(deltas_1d) - 2.0) < 1e-6, deltas_1d + 1e-3, deltas_1d)
 
-            def _scan_1d(r1: int, par: int | None):
-                lbs = np.zeros(len(deltas_1d))
-                ubs = np.zeros(len(deltas_1d))
-                up = np.zeros(len(deltas_1d))
-                lbc = np.zeros(len(deltas_1d))
-                ubc = np.zeros(len(deltas_1d))
-                gam = np.zeros(len(deltas_1d))
-                max_sr_err = 0.0
-                for idx, d_val in enumerate(deltas_1d):
-                    dec = sb.decompose_resolvent_1d(d_val, 0.4, J=1.0, r=r1, parity=par, n_quad=96)
-                    lbs[idx] = abs(complex(dec.lbs_residue))
-                    ubs[idx] = abs(complex(dec.ubs_residue))
-                    up[idx] = abs(complex(dec.up_ii_residue))
-                    lbc[idx] = abs(complex(dec.bc_lower))
-                    ubc[idx] = abs(complex(dec.bc_upper))
-                    gam[idx] = -2.0 * float(jnp.imag(dec.up_ii_pole)) if bool(dec.up_ii_valid) else 0.0
-                    max_sr_err = max(max_sr_err, abs(complex(dec.sum_rule_total) - 1.0))
-                return lbs, ubs, up, lbc, ubc, gam, max_sr_err
-
-            s1_lbs, s1_ubs, s1_up, s1_lbc, s1_ubc, s1_gam, sr_s1 = _scan_1d(0, None)
-            # PRA Fig. 4: 1D two QEs n12=1 and n12=2, symmetric (+) and antisymmetric (-)
-            n1p = _scan_1d(1, +1)
-            n1m = _scan_1d(1, -1)
-            n2p = _scan_1d(2, +1)
-            n2m = _scan_1d(2, -1)
+            # PRA Fig. 3 (one emitter) and Fig. 4 (two emitters at n12 = 1, 2 with both parities)
+            scans_1d = {
+                name: _scan_contour(
+                    lambda d, r1=r1, par=par: sb.decompose_resolvent_1d(d, 0.4, J=1.0, r=r1, parity=par), deltas_1d
+                )
+                for name, r1, par in (("s1", 0, None), ("n1p", 1, +1), ("n1m", 1, -1), ("n2p", 2, +1), ("n2m", 2, -1))
+            }
 
             # PRA Fig. 5: 1D two-QE subradiant dynamics, g=0.1J
             # Panel (a): Delta=0, n12 = 2, 10, 18, 26, 34, 42, tJ in [0, 40]
-            # Wait: for Delta=0, k(0) = pi/2, cos(n12 * pi/2) = (-1)^{n12/2}:
-            # For n12 = 2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 42 (2 mod 4): cos(k*n12) = -1 -> SYMMETRIC |Phi_+> is subradiant!
+            # At Delta = 0 the resonant momentum is pi/2, so cos(k n12) = -1 for n12 = 2 mod 4
+            # and the symmetric state is the subradiant one.
             t_5a = np.linspace(0.0, 40.0, 201)
             n12_5a = np.array([2, 10, 18, 26, 34, 42])
             pops_5a = np.zeros((len(n12_5a), len(t_5a)))
@@ -298,7 +303,7 @@ def _compute_stage2(cfg: Chain1DTask):
             metrics = {
                 "stage": "stage2",
                 "wall_s": dt,
-                "max_sum_rule_err_1d": float(max(sr_s1, n1p[6], n1m[6], n2p[6], n2m[6])),
+                "max_sum_rule_err_1d": float(max(scan["sr"].max() for scan in scans_1d.values())),
                 "fig5a_n42_final": float(pops_5a[-1, -1]),
                 "fig5a_n42_exact": float(rsb_5a[-1]),
                 "fig5c_n6_final": float(pops_5c[-1, -1]),
@@ -309,16 +314,7 @@ def _compute_stage2(cfg: Chain1DTask):
                 "deltas_fig2": deltas_fig2,
                 "pops_fig2": pops_fig2,
                 "deltas_1d": deltas_1d,
-                "s1_lbs": s1_lbs, "s1_ubs": s1_ubs, "s1_up": s1_up,
-                "s1_lbc": s1_lbc, "s1_ubc": s1_ubc, "s1_gam": s1_gam,
-                "n1p_lbs": n1p[0], "n1p_ubs": n1p[1], "n1p_up": n1p[2],
-                "n1p_lbc": n1p[3], "n1p_ubc": n1p[4], "n1p_gam": n1p[5],
-                "n1m_lbs": n1m[0], "n1m_ubs": n1m[1], "n1m_up": n1m[2],
-                "n1m_lbc": n1m[3], "n1m_ubc": n1m[4], "n1m_gam": n1m[5],
-                "n2p_lbs": n2p[0], "n2p_ubs": n2p[1], "n2p_up": n2p[2],
-                "n2p_lbc": n2p[3], "n2p_ubc": n2p[4], "n2p_gam": n2p[5],
-                "n2m_lbs": n2m[0], "n2m_ubs": n2m[1], "n2m_up": n2m[2],
-                "n2m_lbc": n2m[3], "n2m_ubc": n2m[4], "n2m_gam": n2m[5],
+                **_prefixed(scans_1d),
                 "t_5a": t_5a, "n12_5a": n12_5a, "pops_5a": pops_5a, "rsb_5a": rsb_5a,
                 "bath_5b": bath_5b,
                 "t_5c": t_5c, "n_5c": n_5c, "pops_5c": pops_5c, "rsb_5c": rsb_5c,
@@ -398,28 +394,8 @@ def _compute_stage3(cfg: SingleQE2DTask):
             # 4. PRA Fig. 7: 2D single-QE 3-sheet Bromwich decomposition at g = J, Delta/J in [-6, 6]
             deltas_7 = np.linspace(-6.0, 6.0, cfg.n_delta)
             deltas_7 = np.where(np.abs(np.abs(deltas_7) - 4.0) < 1e-6, deltas_7 + 1e-3, deltas_7)
-            d7_lbs = np.zeros(len(deltas_7))
-            d7_ubs = np.zeros(len(deltas_7))
-            d7_up2 = np.zeros(len(deltas_7))
-            d7_up3 = np.zeros(len(deltas_7))
-            d7_lbc = np.zeros(len(deltas_7))
-            d7_mbc = np.zeros(len(deltas_7))
-            d7_ubc = np.zeros(len(deltas_7))
-            d7_gam2 = np.zeros(len(deltas_7))
-            d7_gam3 = np.zeros(len(deltas_7))
-            max_sr_err = 0.0
-            for idx, d_val in enumerate(deltas_7):
-                dec = sb.decompose_resolvent_2d(d_val, 1.0, J=1.0, n_quad=128)
-                d7_lbs[idx] = abs(complex(dec.lbs_residue))
-                d7_ubs[idx] = abs(complex(dec.ubs_residue))
-                d7_up2[idx] = abs(complex(dec.up_ii_residue))
-                d7_up3[idx] = abs(complex(dec.up_iii_residue))
-                d7_lbc[idx] = abs(complex(dec.bc_lower))
-                d7_mbc[idx] = abs(complex(dec.bc_middle))
-                d7_ubc[idx] = abs(complex(dec.bc_upper))
-                d7_gam2[idx] = -2.0 * float(jnp.imag(dec.up_ii_pole)) if bool(dec.up_ii_valid) else 0.0
-                d7_gam3[idx] = -2.0 * float(jnp.imag(dec.up_iii_pole)) if bool(dec.up_iii_valid) else 0.0
-                max_sr_err = max(max_sr_err, abs(complex(dec.sum_rule_total) - 1.0))
+            d7 = _scan_contour(lambda d: sb.decompose_resolvent_2d(d, 1.0, J=1.0), deltas_7)
+            max_sr_err = d7["sr"].max()
 
             dt = time.perf_counter() - t0
             # Locate Van Hove first dip time for g = 0.1, 0.2, 0.3
@@ -435,18 +411,16 @@ def _compute_stage3(cfg: SingleQE2DTask):
                 "diag_cone_frac_Delta0": diag_frac_0,
                 "diag_cone_frac_Delta_m3": diag_frac_m3,
                 "vh_dip_times_g01_02_03": dip_times,
-                "fig7_up_at_Delta0": float(d7_up2[len(deltas_7) // 2]),
-                "fig7_mbc_at_Delta0": float(d7_mbc[len(deltas_7) // 2]),
-                "fig7_gamma_at_Delta0": float(d7_gam2[len(deltas_7) // 2]),
+                "fig7_up_at_Delta0": float(d7["up2"][len(deltas_7) // 2]),
+                "fig7_mbc_at_Delta0": float(d7["mbc"][len(deltas_7) // 2]),
+                "fig7_gamma_at_Delta0": float(d7["gam2"][len(deltas_7) // 2]),
             }
             arrays = {
                 "t_lin": t_lin, "deltas_11": deltas_11, "pops_11": pops_11,
                 "t_log": t_log, "gs_vh": gs_vh, "pops_vh_log": pops_vh_log,
                 "deltas_maps": deltas_maps, "bath_r_maps": bath_r_maps, "bath_k_maps": bath_k_maps,
                 "deltas_7": deltas_7,
-                "d7_lbs": d7_lbs, "d7_ubs": d7_ubs, "d7_up2": d7_up2, "d7_up3": d7_up3,
-                "d7_lbc": d7_lbc, "d7_mbc": d7_mbc, "d7_ubc": d7_ubc,
-                "d7_gam2": d7_gam2, "d7_gam3": d7_gam3,
+                **_prefixed({"d7": d7}),
             }
             print(
                 f"[Stage 3: 2D Single QE PRL Fig. 2 & PRA Figs. 6-8] done in {dt:.2f}s "
@@ -473,31 +447,14 @@ def _compute_stage4(cfg: TwoQE2DTask):
             deltas_9 = np.where(np.abs(np.abs(deltas_9) - 4.0) < 1e-3, deltas_9 + 2e-3, deltas_9)
             deltas_9 = np.where(np.abs(deltas_9) < 1e-2, np.where(deltas_9 >= 0, 0.02, -0.02), deltas_9)
 
-            def _scan_2qe(r2: tuple[int, int], par: int):
-                lbs = np.zeros(len(deltas_9))
-                ubs = np.zeros(len(deltas_9))
-                up2 = np.zeros(len(deltas_9))
-                up3 = np.zeros(len(deltas_9))
-                bc = np.zeros(len(deltas_9))
-                g2 = np.zeros(len(deltas_9))
-                g3 = np.zeros(len(deltas_9))
-                max_sr = 0.0
-                for idx, d_val in enumerate(deltas_9):
-                    dec = sb.decompose_resolvent_2d(d_val, 1.0, J=1.0, r=r2, parity=par, n_quad=128)
-                    lbs[idx] = abs(complex(dec.lbs_residue))
-                    ubs[idx] = abs(complex(dec.ubs_residue))
-                    up2[idx] = abs(complex(dec.up_ii_residue))
-                    up3[idx] = abs(complex(dec.up_iii_residue))
-                    bc[idx] = abs(complex(dec.bc_total))
-                    g2[idx] = -2.0 * float(jnp.imag(dec.up_ii_pole)) if bool(dec.up_ii_valid) else 0.0
-                    g3[idx] = -2.0 * float(jnp.imag(dec.up_iii_pole)) if bool(dec.up_iii_valid) else 0.0
-                    max_sr = max(max_sr, abs(complex(dec.sum_rule_total) - 1.0))
-                return lbs, ubs, up2, up3, bc, g2, g3, max_sr
-
-            f9_10m = _scan_2qe((1, 0), -1)
-            f9_10p = _scan_2qe((1, 0), +1)
-            f9_11m = _scan_2qe((1, 1), -1)
-            f9_11p = _scan_2qe((1, 1), +1)
+            scans_9 = {
+                name: _scan_contour(
+                    lambda d, r2=r2, par=par: sb.decompose_resolvent_2d(d, 1.0, J=1.0, r=r2, parity=par), deltas_9
+                )
+                for name, r2, par in (
+                    ("f9_10m", (1, 0), -1), ("f9_10p", (1, 0), +1), ("f9_11m", (1, 1), -1), ("f9_11p", (1, 1), +1)
+                )
+            }
 
             # 2. PRA Fig. 10: 2D two-QE dynamics along diagonal n12=(n,n), n=2,4,6,8,10, g=0.1J, Delta=0
             t_10 = np.linspace(0.0, 100.0, 201)
@@ -576,7 +533,7 @@ def _compute_stage4(cfg: TwoQE2DTask):
             metrics = {
                 "stage": "stage4",
                 "wall_s": dt,
-                "max_sum_rule_err_fig9": float(max(f9_10m[7], f9_10p[7], f9_11m[7], f9_11p[7])),
+                "max_sum_rule_err_fig9": float(max(scan["sr"].max() for scan in scans_9.values())),
                 "fig11_g5e4_n1_sp_sb": [
                     float(gam_sp_11[0, 0] / gam_e_11[0]),
                     float(gam_sb_11[0, 0] / gam_e_11[0]),
@@ -591,14 +548,7 @@ def _compute_stage4(cfg: TwoQE2DTask):
             }
             arrays = {
                 "deltas_9": deltas_9,
-                "f9_10m_lbs": f9_10m[0], "f9_10m_ubs": f9_10m[1], "f9_10m_up2": f9_10m[2],
-                "f9_10m_up3": f9_10m[3], "f9_10m_bc": f9_10m[4], "f9_10m_g2": f9_10m[5], "f9_10m_g3": f9_10m[6],
-                "f9_10p_lbs": f9_10p[0], "f9_10p_ubs": f9_10p[1], "f9_10p_up2": f9_10p[2],
-                "f9_10p_up3": f9_10p[3], "f9_10p_bc": f9_10p[4], "f9_10p_g2": f9_10p[5], "f9_10p_g3": f9_10p[6],
-                "f9_11m_lbs": f9_11m[0], "f9_11m_ubs": f9_11m[1], "f9_11m_up2": f9_11m[2],
-                "f9_11m_up3": f9_11m[3], "f9_11m_bc": f9_11m[4], "f9_11m_g2": f9_11m[5], "f9_11m_g3": f9_11m[6],
-                "f9_11p_lbs": f9_11p[0], "f9_11p_ubs": f9_11p[1], "f9_11p_up2": f9_11p[2],
-                "f9_11p_up3": f9_11p[3], "f9_11p_bc": f9_11p[4], "f9_11p_g2": f9_11p[5], "f9_11p_g3": f9_11p[6],
+                **_prefixed(scans_9),
                 "t_10": t_10, "ns_10": ns_10, "pops_10m": pops_10m, "pops_10p": pops_10p,
                 "bath_10m": bath_10m, "bath_10p": bath_10p,
                 "gs_11": gs_11, "ns_11": ns_11, "gam_e_11": gam_e_11, "del_e_11": del_e_11,
@@ -672,10 +622,14 @@ def _compute_stage5(cfg: MultiQE2DTask):
             # Panel 13(b): Real-space trapped photon diamond for n = 8 at tJ = 1000 on 100x100 window
             Lt = cfg.L_trap
             ct = Lt // 2
-            res_trap = sb.directional_emission_plaquette(
-                0.0, 0.05, J=1.0, n=8, phases=(1.0, -1.0, 1.0, -1.0),
-                L=Lt, t_grid=np.array([0.0, 1000.0]), dt=0.5
-            )
+            # The same lattice runs give the markers of panel (c), independently of Eq. (62).
+            lattice_13 = np.zeros(len(ns_13))
+            for i, nv in enumerate(ns_13):
+                res_trap = sb.directional_emission_plaquette(
+                    0.0, 0.05, J=1.0, n=int(nv), phases=(1.0, -1.0, 1.0, -1.0),
+                    L=Lt, t_grid=np.array([0.0, 1000.0]), dt=0.5
+                )
+                lattice_13[i] = float(res_trap.collective_population[-1])
             bath_13b = np.abs(np.asarray(res_trap.final_bath_real))[ct - 50 : ct + 50, ct - 50 : ct + 50].astype(np.float32)
 
             # 3. PRA Fig. 14: Many-QE superradiance, N_e = 1..15 at n_j = (2j, 2j), Delta = 0
@@ -777,6 +731,7 @@ def _compute_stage5(cfg: MultiQE2DTask):
                 "pop_4m": np.asarray(res_4m.collective_population),
                 "b_2p": b_2p, "b_2m": b_2m, "b_4m": b_4m, "b_4p": b_4p,
                 "t_13": t_13, "ns_13": ns_13, "pops_13": pops_13, "r4_exact_13": r4_exact_13,
+                "lattice_13": lattice_13,
                 "bath_13b": bath_13b,
                 "t_14a": t_14a, "nes_14": nes_14, "pops_14a": pops_14a,
                 "gs_14": gs_14, "gamma_14": gamma_14,
@@ -1009,7 +964,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         ax2.set_xticks([-4, 0, 4])
         ax2.set_yticks([])
         ax2.set_xlabel(r"$E/J$")
-        ax2.set_ylabel(r"$D(E)$ (arb. units)")
+        ax2.set_ylabel(r"$D(E)$ (arb. units)", labelpad=22)
         ax2.text(0.04, 0.90, "(b)", transform=ax2.transAxes, fontsize=10, fontweight="bold")
         _save_fig_pair(fig, "repro_1705_06673_fig1.pdf", "repro_1705_06673_fig1.webp", dpi)
 
@@ -1082,7 +1037,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         ax_a.set_xlabel(r"$tJ$")
         ax_a.set_ylabel(r"$|C_\alpha(t)|^2$")
         ax_a.legend(loc="lower left", ncol=2, fontsize=8)
-        ax_a.text(0.90, 0.86, "(a)", transform=ax_a.transAxes, fontsize=10, fontweight="bold")
+        ax_a.text(0.90, 0.78, "(a)", transform=ax_a.transAxes, fontsize=10, fontweight="bold")
 
         panels_3 = [
             (gs[1, 0], s5["b_2p"], "(b)", r"$|\Phi_{2,+}\rangle$", True, False),
@@ -1180,7 +1135,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         d1 = s2["deltas_1d"]
         ax_b.plot(d1[s2["s1_lbs"] > 1e-3], s2["s1_lbs"][s2["s1_lbs"] > 1e-3], "s", ms=3.5, color=plotting.INK, mfc="#c8cfd4", label="LBS")
         ax_b.plot(d1[s2["s1_ubs"] > 1e-3], s2["s1_ubs"][s2["s1_ubs"] > 1e-3], "o", ms=3.5, color=plotting.BLUE, mfc="white", label="UBS")
-        ax_b.plot(d1[s2["s1_up"] > 1e-3], s2["s1_up"][s2["s1_up"] > 1e-3], "^", ms=3.5, color=plotting.RUST, mfc="white", label="UP")
+        ax_b.plot(d1[s2["s1_up2"] > 1e-3], s2["s1_up2"][s2["s1_up2"] > 1e-3], "^", ms=3.5, color=plotting.RUST, mfc="white", label="UP")
         ax_b.plot(d1, s2["s1_lbc"], "p", ms=3.2, color=plotting.TEAL, mfc="white", label="LBC")
         ax_b.plot(d1, s2["s1_ubc"], ">", ms=3.2, color=plotting.GOLD, mfc="white", label="UBC")
         ax_b.set_xlim(-4, 4)
@@ -1194,7 +1149,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         d_dense = np.linspace(-4.0, 4.0, 600)
         markov_1d = 2.0 * np.pi * (0.4**2) * np.asarray(sb.bath_dos_1d(d_dense, J=1.0))
         ax_c.plot(d_dense, np.minimum(markov_1d, 0.6), color=plotting.INK, lw=1.3, label="Markov")
-        ax_c.plot(d1[::2], s2["s1_gam"][::2], "^", ms=3.8, color=plotting.RUST, mfc="white", label="UP")
+        ax_c.plot(d1[::2], s2["s1_gam2"][::2], "^", ms=3.8, color=plotting.RUST, mfc="white", label="UP")
         ax_c.set_xlim(-4, 4)
         ax_c.set_ylim(-0.01, 0.52)
         ax_c.set_xlabel(r"$\Delta/J$")
@@ -1222,9 +1177,13 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
                 ax = axes[row_i, col_i]
                 ax.plot(d1[s2[f"{key}_lbs"] > 1e-3], s2[f"{key}_lbs"][s2[f"{key}_lbs"] > 1e-3], "s", ms=3, color=plotting.INK, mfc="#c8cfd4", label="LBS")
                 ax.plot(d1[s2[f"{key}_ubs"] > 1e-3], s2[f"{key}_ubs"][s2[f"{key}_ubs"] > 1e-3], "o", ms=3, color=plotting.BLUE, mfc="white", label="UBS")
-                ax.plot(d1[s2[f"{key}_up"] > 1e-3], s2[f"{key}_up"][s2[f"{key}_up"] > 1e-3], "^", ms=3, color=plotting.RUST, mfc="white", label="UP")
-                ax.plot(d1, s2[f"{key}_lbc"], "p", ms=2.6, color=plotting.TEAL, mfc="white", label="LBC")
-                ax.plot(d1, s2[f"{key}_ubc"], ">", ms=2.6, color=plotting.GOLD, mfc="white", label="UBC")
+                ax.plot(d1[s2[f"{key}_up2"] > 1e-3], s2[f"{key}_up2"][s2[f"{key}_up2"] > 1e-3], "^", ms=3, color=plotting.RUST, mfc="white", label="UP")
+                if n12_val == 1:
+                    ax.plot(d1, s2[f"{key}_lbc"], "p", ms=2.6, color=plotting.TEAL, mfc="white", label="LBC")
+                    ax.plot(d1, s2[f"{key}_ubc"], ">", ms=2.6, color=plotting.GOLD, mfc="white", label="UBC")
+                else:
+                    # At n12 = 2 each cut integral diverges logarithmically at t = 0. Only the sum is defined.
+                    ax.plot(d1, s2[f"{key}_bc"], "D", ms=2.4, color=plotting.TEAL, mfc="white", label="LBC + UBC")
                 ax.set_xlim(-4, 4)
                 ax.set_ylim(-0.02, 1.2)
                 if row_i == 0:
@@ -1238,8 +1197,8 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
                     ax.set_yticklabels([])
                 ax.text(0.04, 0.88, plbl, transform=ax.transAxes, fontsize=9.5, fontweight="bold")
                 ax.text(0.50, 0.44, rf"$n_{{12}} = {n12_val}$", transform=ax.transAxes, ha="center", fontsize=8.5)
-                if row_i == 0 and col_i == 0:
-                    ax.legend(loc="center", bbox_to_anchor=(0.5, 0.20), ncol=3, fontsize=6.5)
+                if col_i == 0:
+                    ax.legend(loc="center", bbox_to_anchor=(0.5, 0.30), ncol=2, fontsize=6.5)
 
             ax_r = axes[row_i, 2]
             gp_mark = np.where(np.abs(d_d) < 2.0, gam_m_1d * (1.0 + np.cos(k_1d * n12_val)), 0.0)
@@ -1247,8 +1206,8 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
             ax_r.plot(d_d, np.minimum(gp_mark, 1.2), color=plotting.INK, lw=1.2, label=r"$\Gamma_+$ Markov")
             ax_r.plot(d_d, np.minimum(gm_mark, 1.2), color=plotting.BLUE, lw=1.2, label=r"$\Gamma_-$ Markov")
             mask_in = np.abs(d1) <= 2.2
-            ax_r.plot(d1[mask_in], s2[f"{kp}_gam"][mask_in], "s", ms=3.2, color=plotting.INK, mfc="#c8cfd4")
-            ax_r.plot(d1[mask_in], s2[f"{km}_gam"][mask_in], "o", ms=3.2, color=plotting.BLUE, mfc="white")
+            ax_r.plot(d1[mask_in], s2[f"{kp}_gam2"][mask_in], "s", ms=3.2, color=plotting.INK, mfc="#c8cfd4")
+            ax_r.plot(d1[mask_in], s2[f"{km}_gam2"][mask_in], "o", ms=3.2, color=plotting.BLUE, mfc="white")
             ax_r.set_xlim(-2.2, 2.2)
             ax_r.set_ylim(-0.02, 1.02)
             ax_r.set_ylabel(r"$\Gamma_\pm / J$")
@@ -1458,8 +1417,8 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
 
             ax_b = axes[1, ci]
             ax_b.plot(e_d9, np.minimum(gam_mark, 2.2), color=plotting.INK, lw=1.2, label="Markov")
-            ax_b.plot(d9[s4[f"{key}_g2"] > 0], s4[f"{key}_g2"][s4[f"{key}_g2"] > 0], "^", ms=2.8, color=plotting.RUST, mfc="white", label="UPII")
-            ax_b.plot(d9[s4[f"{key}_g3"] > 0], s4[f"{key}_g3"][s4[f"{key}_g3"] > 0], "p", ms=2.8, color=plotting.TEAL, mfc="white", label="UPIII")
+            ax_b.plot(d9[s4[f"{key}_gam2"] > 0], s4[f"{key}_gam2"][s4[f"{key}_gam2"] > 0], "^", ms=2.8, color=plotting.RUST, mfc="white", label="UPII")
+            ax_b.plot(d9[s4[f"{key}_gam3"] > 0], s4[f"{key}_gam3"][s4[f"{key}_gam3"] > 0], "p", ms=2.8, color=plotting.TEAL, mfc="white", label="UPIII")
             ax_b.set_xlim(-6, 6)
             ax_b.set_ylim(-0.03, 1.98)
             ax_b.set_xlabel(r"$\Delta/J$")
@@ -1581,11 +1540,11 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         ax_13a.set_xlabel(r"$tJ$")
         ax_13a.set_ylabel(r"$|C_4(t)|^2$")
         ax_13a.annotate(
-            r"$n = 8$", xy=(380, 0.75), xytext=(240, 1.00), ha="center",
+            r"$n = 8$", xy=(380, 0.765), xytext=(300, 0.62), ha="center",
             color=plotting.RUST, fontsize=8.5,
             arrowprops=dict(arrowstyle="->", color=plotting.INK, lw=0.8),
         )
-        ax_13a.text(240, 1.01, r"$n = 1$", ha="center", color=plotting.BLUE, fontsize=8.5)
+        ax_13a.text(240, 1.015, r"$n = 1$", ha="center", color=plotting.BLUE, fontsize=8.5)
         ax_13a.text(0.05, 0.14, r"$\mathbf{n}_1=(2n,0),\;\mathbf{n}_2=(0,2n)$" + "\n" + r"$\mathbf{n}_3=(2n,4n),\;\mathbf{n}_4=(4n,2n)$", transform=ax_13a.transAxes, fontsize=7.2)
         ax_13a.text(0.90, 0.08, "(a)", transform=ax_13a.transAxes, fontsize=10, fontweight="bold")
 
@@ -1615,7 +1574,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         ax_13c = fig.add_subplot(gs[2])
         n_dense = np.linspace(1.0, 8.0, 100)
         ax_13c.plot(n_dense, (1.0 / (1.0 + (0.05 * n_dense) ** 2)) ** 2, color=plotting.INK, lw=1.35, label="Analytical")
-        ax_13c.plot(s5["ns_13"], s5["pops_13"][:, -1], "s", ms=4.8, mfc="#c0c6cc", mec=plotting.INK, label=r"Numerical ($tJ=1000$)")
+        ax_13c.plot(s5["ns_13"], s5["lattice_13"], "s", ms=4.8, mfc="#c0c6cc", mec=plotting.INK, label=r"Lattice ($tJ=1000$)")
         ax_13c.set_xlim(0.8, 8.2)
         ax_13c.set_ylim(0.0, 1.1)
         ax_13c.set_xlabel(r"$n$")
@@ -1708,12 +1667,12 @@ def _write_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
         writer.writerows(rows)
 
 
-def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timings: dict[str, float], peak_rss_mb: float) -> None:
+def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timings: dict[str, float]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     # 1. Single-QE Van Hove decay table (PRL Fig. 2 & PRA Fig. 8)
     rows_vh = [
-        [f"{t:.6g}", f"{s3['pops_vh_log'][0, i]:.8e}", f"{s3['pops_vh_log'][1, i]:.8e}", f"{s3['pops_vh_log'][2, i]:.8e}"]
-        for i, t in enumerate(s3["t_log"][::5])
+        [f"{t:.6g}", *(f"{pop:.8e}" for pop in pops)]
+        for t, pops in zip(s3["t_log"][::5], s3["pops_vh_log"][:, ::5].T, strict=True)
     ]
     _write_csv(DATA_DIR / "van_hove_decay_2d.csv", ["tJ", "pop_g0.1", "pop_g0.2", "pop_g0.3"], rows_vh)
 
@@ -1734,10 +1693,10 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
 
     # 3. 4-QE steady-state subradiance (PRA Fig. 13c)
     rows_13 = [
-        [int(nv), f"{s5['pops_13'][i, -1]:.8f}", f"{s5['r4_exact_13'][i]:.8f}"]
+        [int(nv), f"{s5['lattice_13'][i]:.8f}", f"{s5['pops_13'][i, -1]:.8f}", f"{s5['r4_exact_13'][i]:.8f}"]
         for i, nv in enumerate(s5["ns_13"])
     ]
-    _write_csv(DATA_DIR / "four_qe_subradiance.csv", ["n", "pop_t1000", "exact_R4_sq"], rows_13)
+    _write_csv(DATA_DIR / "four_qe_subradiance.csv", ["n", "lattice_t1000", "resolvent_t1000", "eq62_R4_sq"], rows_13)
 
     # 4. Many-QE superradiance scaling (PRA Fig. 14b)
     rows_14 = [
@@ -1757,12 +1716,10 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
 
     summary = {
         "papers": ["arXiv:1705.06673", "arXiv:1705.06677"],
-        "figures_reproduced": {"1705.06673": "3/3", "1705.06677": "15/15"},
-        "platform": platform.machine(),
-        "jax_version": jax.__version__,
+        "figures_compared": {"1705.06673": 3, "1705.06677": 15},
         "precision": "float64",
-        "peak_rss_mb": round(peak_rss_mb, 1),
-        "timings_s": {k: round(v, 3) for k, v in timings.items()},
+        # Wall times saved with each stage. Stages may come from different hosts (see README).
+        "stage_wall_s": {k: round(v, 3) for k, v in timings.items() if k.startswith("stage")},
     }
     (DATA_DIR / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
@@ -1806,7 +1763,7 @@ def main(cfg: BenchmarkCLI) -> None:
             "plot_s": t_plot,
             "total_session_s": time.perf_counter() - t_all,
         }
-        export_summary_tables(s1, s2, s3, s4, s5, timings, peak_rss_mb)
+        export_summary_tables(s1, s2, s3, s4, s5, timings)
         print(
             f"[Plot & Export] rendered 18 PDFs + 18 WebPs in {t_plot:.2f}s | "
             f"compute sum={sum(timings[f'stage{k}_s'] for k in range(1, 6)):.2f}s | "

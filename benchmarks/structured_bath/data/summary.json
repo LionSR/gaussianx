@@ -3,21 +3,16 @@
     "arXiv:1705.06673",
     "arXiv:1705.06677"
   ],
-  "figures_reproduced": {
-    "1705.06673": "3/3",
-    "1705.06677": "15/15"
+  "figures_compared": {
+    "1705.06673": 3,
+    "1705.06677": 15
   },
-  "platform": "arm64",
-  "jax_version": "0.12.1",
   "precision": "float64",
-  "peak_rss_mb": 577.9,
-  "timings_s": {
-    "stage1_s": 1.255,
-    "stage2_s": 5.887,
-    "stage3_s": 35.799,
-    "stage4_s": 65.569,
-    "stage5_s": 31.925,
-    "plot_s": 15.967,
-    "total_session_s": 16.208
+  "stage_wall_s": {
+    "stage1_s": 2.715,
+    "stage2_s": 9.231,
+    "stage3_s": 78.723,
+    "stage4_s": 84.912,
+    "stage5_s": 74.589
   }
 }
