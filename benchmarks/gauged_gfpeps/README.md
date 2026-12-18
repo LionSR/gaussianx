@@ -27,12 +27,13 @@ Recompute the stages that fit on a workstation (Figs. 4–6, 10, 12, 18, 19; abo
 python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages matter,pure_gauge,cuts --workers 6 --force
 ```
 
-The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes and belong on a cluster node. Each worker runs one XLA thread and needs about 4.5 GB for a complex $L_1 = 8$ gap calculation. A Fig. 8 panel can be split over several jobs and merged afterwards:
+The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes. One application of the two-row transfer operator at $t = 1$ takes 6.9 s on one CPU core and 0.16 s on a V100 GPU, so the $L_1 = 8$ gap maps belong on a GPU, as a single process:
 
 ```sh
-python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --shard 0/6 --workers 40 --no-plot  # ... 5/6
-python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --no-plot                            # merge
+JAX_PLATFORMS=cuda python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --workers 1 --no-plot
 ```
+
+A gap map saves its finished points about once a minute and an interrupted run resumes after them. `--shard k/n` computes every $n$-th point, for several jobs; a run without `--shard` completes and merges the parts. On CPU each worker runs one XLA thread and needs about 4.5 GB for a complex $L_1 = 8$ calculation. Many such workers on one node compete for memory bandwidth: 40 of them ran six times slower per point than one alone.
 
 `--gap-step` sets the grid spacing of Fig. 8 (default `0.05`, the published $101 \times 71$ grid) and `--krylov-m` the largest Krylov dimension (default `40`).
 

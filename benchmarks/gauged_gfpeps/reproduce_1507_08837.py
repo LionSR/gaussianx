@@ -22,6 +22,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import multiprocessing as mp
@@ -54,18 +55,35 @@ STAGES = ("matter", *GAP_PANELS, "pure_gauge", *FIG13_POINTS, "matter_gauge", "c
 RESIDUAL_TOL = 1e-3  # Ritz residual, relative to the leading eigenvalue, above which a gap is not drawn
 
 
-def _pmap(fn, tasks, workers: int, label: str) -> list:
-    """Map `fn` over `tasks`, in spawned worker processes with progress lines when `workers > 1`."""
-    if workers <= 1:
-        return [fn(task) for task in tasks]
-    # One XLA thread per worker: the scan is parallel over parameter points already
-    os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
-    out, t0 = [], time.perf_counter()
-    with mp.get_context("spawn").Pool(workers) as pool:
-        for i, res in enumerate(pool.imap(fn, tasks, chunksize=1), 1):
+def _pmap(fn, tasks, workers: int, label: str, checkpoint: Path | None = None) -> list:
+    """Map `fn` over `tasks`, in spawned single-thread worker processes when `workers > 1`.
+
+    With `checkpoint`, the results so far are saved there about once a minute and a rerun
+    continues after them.
+    """
+    out = list(np.load(checkpoint)) if checkpoint is not None and checkpoint.exists() else []
+    todo = tasks[len(out) :]
+    t0 = last = time.perf_counter()
+    with contextlib.ExitStack() as stack:
+        if workers > 1:
+            # One XLA thread per worker: the scan is parallel over parameter points already
+            os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
+            pool = stack.enter_context(mp.get_context("spawn").Pool(workers))
+            results = pool.imap(fn, todo, chunksize=1)
+        else:
+            results = map(fn, todo)
+        for res in results:
             out.append(res)
-            if i % max(1, len(tasks) // 20) == 0:
-                print(f"  [{label}] {i}/{len(tasks)} in {time.perf_counter() - t0:.0f} s", flush=True)
+            if (now := time.perf_counter()) - last < 60 and len(out) < len(tasks):
+                continue
+            last = now
+            print(f"  [{label}] {len(out)}/{len(tasks)} in {now - t0:.0f} s", flush=True)
+            if checkpoint is not None:
+                checkpoint.parent.mkdir(parents=True, exist_ok=True)
+                tmp = checkpoint.with_suffix(".tmp")
+                with tmp.open("wb") as file:
+                    np.save(file, np.array(out))
+                tmp.replace(checkpoint)
     return out
 
 
@@ -123,8 +141,9 @@ def stage_gap_map(
 
     Only the part of the plane that is independent under the virtual symmetries is computed:
     $y, z \ge 0$ at $t = 0$ (both signs are irrelevant) and $z \ge 0$ at $t > 0$
-    ($(y, z) \to (-y, -z)$ only). With `shard = (k, n)` only every $n$-th point, starting at
-    the $k$-th, is computed and stored in a part file; a run without `shard` merges the parts.
+    ($(y, z) \to (-y, -z)$ only). The points are checkpointed in part files, so an interrupted
+    run resumes. With `shard = (k, n)` only every $n$-th point, starting at the $k$-th, is
+    computed; a run without `shard` completes and merges the parts.
     """
     t, L1 = GAP_PANELS[stage]
     y_pos = np.arange(0.0, 2.5 + 1e-9, gap_step)
@@ -133,18 +152,22 @@ def stage_gap_map(
     z_full = np.concatenate((-z_pos[:0:-1], z_pos))
     ys = y_pos if t == 0.0 else y_full
     tasks = [(t, float(y), float(z), L1, krylov_m) for y in ys for z in z_pos]
+
+    def part(k: int, n: int) -> Path:
+        return DATA_DIR / f"{stage}.part{k}of{n}.npy"
+
     if shard is not None:
-        k, n = shard
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        np.save(DATA_DIR / f"{stage}.part{k}of{n}.npy", np.array(_pmap(_gap_task, tasks[k::n], workers, stage)))
+        _pmap(_gap_task, tasks[shard[0] :: shard[1]], workers, stage, part(*shard))
         return None
-    if parts := sorted(DATA_DIR.glob(f"{stage}.part*of*.npy")):
-        n = len(parts)
-        res = np.empty((len(tasks), 2))
-        for k in range(n):
-            res[k::n] = np.load(DATA_DIR / f"{stage}.part{k}of{n}.npy")
-    else:
-        res = np.array(_pmap(_gap_task, tasks, workers, stage))
+    counts = {int(path.stem.rpartition("of")[2]) for path in DATA_DIR.glob(f"{stage}.part*of*.npy")} or {1}
+    if len(counts) > 1:
+        raise ValueError(f"{stage}: part files with different shard counts {sorted(counts)} in {DATA_DIR}")
+    (n,) = counts
+    res = np.empty((len(tasks), 2))
+    for k in range(n):
+        res[k::n] = _pmap(_gap_task, tasks[k::n], workers, stage, part(k, n))
+    for k in range(n):
+        part(k, n).unlink()
     res = res.reshape(len(ys), len(z_pos), 2)
     if t == 0.0:
         res = np.concatenate((res[:0:-1], res), axis=0)
