@@ -15,6 +15,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+from jax.flatten_util import ravel_pytree
 import numpy as np
 from scipy.optimize import minimize
 
@@ -185,19 +186,10 @@ def run_fig2_boundaries(N: int = 32) -> None:
             "lam": jnp.zeros((n_sites, n_sites), dtype=jnp.float64),
             "root": jnp.eye(n_sites, dtype=jnp.float64),
         }
-        leaves, treedef = jax.tree.flatten(chart_dummy)
-        shapes = [x.shape for x in leaves]
-        sizes = [x.size for x in leaves]
+        _, unpack = ravel_pytree(chart_dummy)
 
-        def pack(c):
-            return np.concatenate([np.asarray(x, dtype=np.float64).ravel() for x in jax.tree.leaves(c)])
-
-        def unpack(v):
-            out, pos = [], 0
-            for sh, sz in zip(shapes, sizes):
-                out.append(jnp.asarray(v[pos : pos + sz].reshape(sh), dtype=jnp.float64))
-                pos += sz
-            return jax.tree.unflatten(treedef, out)
+        def pack(tree):
+            return np.array(ravel_pytree(tree)[0], dtype=np.float64)
 
         t0 = time.perf_counter()
         H0 = solve.model(n_sites, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
@@ -220,7 +212,7 @@ def run_fig2_boundaries(N: int = 32) -> None:
 
             def fg(v):
                 val, gr = vg_full(unpack(v), H)
-                return float(val), np.concatenate([np.asarray(x, dtype=np.float64).ravel() for x in jax.tree.leaves(gr)])
+                return float(val), pack(gr)
 
             res = minimize(fg, pack(c), jac=True, method="L-BFGS-B", options={"maxiter": maxiter, "gtol": 1e-4, "ftol": 1e-10})
             st = solve.state_of(H, unpack(res.x), None)
