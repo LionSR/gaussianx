@@ -61,7 +61,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 - Never call `jax.config.update("jax_enable_x64", True)` or select a device at module import time. Scope 64-bit precision at call sites with `with jax.enable_x64():`.
 - Support CPU, CUDA, and ROCm backends: check `jax.default_backend() == "gpu"` so the same code runs across CUDA and ROCm, and accept `JAX_PLATFORMS` in `("cuda", "rocm", "gpu", "cpu")`.
-- Reuse JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and core or optional dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new numerical kernel. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
+- Reuse JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and the core and optional dependencies declared in [pyproject.toml](pyproject.toml) (among them `fermix`, `optax`, `optimistix`, `lineax`, `diffrax`, `quimb` and `lrux`) before implementing any new numerical kernel, root finder, linear solver, optimizer, ODE stepper or PyTree helper. Reuse Layer 0–3 primitives (`lattice`, `quadrature`, `geometry`, `minimizers`, `operator.contraction`, `observable.entanglement`, `observable.response`, `gaussian.metaplectic`).
 - Tensor-network workflows (`gaussianx.tn`, `[tn]` extra) bridge directly to `quimb.tensor` (`MatrixProductState`, `MatrixProductOperator`, `DMRG2`, `compress`, `gate_split`); never reimplement generic MPS/MPO containers or DMRG solvers inside `gaussianx`. Only keep `gaussianx`-specific bridge layers (`sites`, `OperatorSum -> quimb MPO`, long-range `tdvp2_step`, Fishman–White Gaussian-to-MPS initialization, and non-Gaussian pullback/NGSMPS engines).
 
 ### Smooth differentiation, compiled loops, and memory
@@ -108,19 +108,26 @@ Run these checks before committing or updating a pull request:
 # 1. Zero invalid escape sequences or SyntaxWarnings
 .venv/bin/python -W error -m py_compile $(find src/gaussianx -name '*.py')
 
-# 2. Lint (syntax, undefined names, unused variables; package re-exports allowed)
-uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test examples
+# 2. Lint (rules in pyproject.toml)
+uvx ruff check src test examples benchmarks
 
 # 3. Fast test tier, as run on pull requests (includes DAG, PyTree, and smooth-AD contracts).
 #    Mark a test `@pytest.mark.slow` when it takes more than about ten seconds; main and the
 #    nightly run execute the full suite (`pytest -q`).
 .venv/bin/python -m pytest -q -m "not slow"
 
-# 4. Documentation site build (mkdocstrings + mkdocs-jupyter + gen_ref_pages + MathJax)
-uv run --no-project --python 3.14 --with-editable '.[docs]' \
-    mkdocs build --strict -d /tmp/gaussianx-docs-check
+# 4. Adapters to quimb, NetKet and QuSpin, after a change to `tn/` or `ed/`
+#    (needs the `tn`, `ed` and `quspin` extras; CI runs these nightly, not on pull requests).
+.venv/bin/python -m pytest -q test/tn test/ed
 
-# 5. Optional: memory staging and donation check (CPU or GPU)
+# 5. Documentation: benchmark records, diagrams and site, as in the Docs workflow
+#    (needs the `docs` extra; the browser checks are in docs/scripts/README.md).
+.venv/bin/python -m unittest discover -s docs/scripts -p 'test_benchmark*.py'
+.venv/bin/python docs/scripts/benchmark_pages.py --check
+.venv/bin/python docs/scripts/render_diagrams.py --check
+.venv/bin/mkdocs build --strict -d /tmp/gaussianx-docs-check
+
+# 6. Optional: memory staging and donation check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
 JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 ```
@@ -129,14 +136,13 @@ JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 
 At the end of every major wave of new models or benchmarks, run a structured cleanup pass to consolidate shared primitives:
 
-1. **Unify before adding:** Inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and hoist shared kernels into Layers 0–3 (`geometry`, `gaussian`, `transformations`, `operator`, `minimizers`, `observable`).
-2. **Avoid reinventing numerical libraries:** Check JAX stdlib (`jax.scipy.linalg`, `jax.scipy.special`, `jax.lax`) and mature dependencies (`fermix>=0.2.0`, `optax`, `optimistix`, `lineax`, `diffrax`, `equinox`, `msgspec`, `quimb`, `lrux`) before implementing any new kernel, and replace custom root finders, linear solvers, optimizers, ODE steppers, or PyTree helpers with them or with existing Layer 0–3 gaussianx primitives.
-3. **Promote reusable benchmark code:** Move reusable benchmark helpers (Hamiltonian builders, analytical baselines, correlation, conductance, and entropy post-processors) out of `benchmarks/` into `src/gaussianx/`.
-4. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
-5. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
+1. **Unify the models:** Inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and for kernels that the [reuse rule](#precision-devices-and-dependencies) already covers. Hoist the shared ones into Layers 0–3.
+2. **Empty the benchmarks of library code:** Apply the [directory roles](#1-package-layering-and-directory-boundaries) to Hamiltonian builders, analytical baselines, and correlation, conductance, and entropy post-processors.
+3. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
+4. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
 
 ## 7. Project scope and migration history
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
 - Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[ed]` / `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
-- The distribution name is `gaussianx`, imported as `gaussianx`. Direct module paths live under `gaussianx.{gaussian,models,observable,geometry,group,transformations,vqs,operator,driver,minimizers,fock,experiment,tn,ed}`; see [docs/README.md#import-guide](docs/README.md#import-guide) for the complete module table.
+- The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.
