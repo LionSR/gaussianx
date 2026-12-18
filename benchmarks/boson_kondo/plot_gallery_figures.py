@@ -3,7 +3,7 @@
 Reads the saved full-resolution (N_b = 80, N_grid = 1600) CSV datasets under
 ``benchmarks/boson_kondo/`` and renders each individual 1-to-1 comparison figure
 to ``docs/assets/benchmarks/ashida_2019_boson_kondo/*.webp`` via
-``docs.scripts.render_figure.render_figure_to_webp``.
+``gaussianx.plotting.render_webp``.
 
 Usage (from repository root):
     PYTHONPATH=src:. JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/boson_kondo/plot_gallery_figures.py
@@ -11,10 +11,8 @@ Usage (from repository root):
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
-import tempfile
 import time
 
 import jax
@@ -26,9 +24,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
+from gaussianx.experiment import read_rows
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent.parent
@@ -40,23 +38,6 @@ RUST = plotting.RUST
 GRAY = plotting.GRAY
 TEAL = "#1F8A70"
 AMBER = "#C97A16"
-
-
-def _save_webp(fig: plt.Figure, filename: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    """Save figure to a temporary high-res PNG and convert to trimmed WebP."""
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    dst = ASSETS_DIR / filename
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp_png = Path(tmpdir) / "fig.png"
-        fig.savefig(tmp_png, dpi=dpi, facecolor="white")
-        render_figure_to_webp(tmp_png, dst, dpi=dpi, max_width=max_width)
-    plt.close(fig)
-    return dst
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
 
 
 def render_fig1_splits(rows1: list[dict[str, str]]) -> None:
@@ -103,7 +84,7 @@ def render_fig1_splits(rows1: list[dict[str, str]]) -> None:
             color=INK,
             arrowprops=dict(arrowstyle="->", color=GRAY, lw=0.7),
         )
-        _save_webp(fig, "repro_1905_09615_appfig1.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_09615_appfig1.webp", vector=False, close=True)
 
         # ------------------------------------------------------------------
         # 1905.09615 Fig. 1: 2x3 XXZ Ramsey S(t) (+ inset |S(t)|) & A(omega)
@@ -162,7 +143,7 @@ def render_fig1_splits(rows1: list[dict[str, str]]) -> None:
                 ax_w.set_ylabel(r"$A(\omega) / A_{\max}$")
             ax_w.legend(loc="upper left", fontsize=7.3, handlelength=1.3, frameon=True, facecolor="white", framealpha=0.90, edgecolor="none")
 
-        _save_webp(fig, "repro_1905_09615_fig1.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_09615_fig1.webp", vector=False, close=True)
 
         # ------------------------------------------------------------------
         # 1905.09615 Fig. 2: Full interacting H vs noninteracting H_parallel
@@ -185,7 +166,7 @@ def render_fig1_splits(rows1: list[dict[str, str]]) -> None:
         ax.set_ylabel(r"$A(\omega) / A_{\max}$")
         ax.set_title(r"Interacting $\hat{H}$ vs. bare $\hat{H}_\parallel$ ($\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$)")
         ax.legend(loc="upper left", fontsize=8.8)
-        _save_webp(fig, "repro_1905_09615_fig2_rev.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_09615_fig2_rev.webp", vector=False, close=True)
 
 
 def render_fig2_mobile_vs_static(rows2: list[dict[str, str]]) -> None:
@@ -285,7 +266,7 @@ def render_fig2_mobile_vs_static(rows2: list[dict[str, str]]) -> None:
         ax.set_title(r"(d) Immobile bath ($m\to\infty$ MC): rapid dephasing ($t\lesssim 0.03\,\mathrm{ms}$)")
         ax.legend(loc="lower right", fontsize=7.1, ncol=2)
 
-        _save_webp(fig, "repro_fig2_mobile_vs_static.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_fig2_mobile_vs_static.webp", vector=False, close=True)
 
 
 def render_fig3_splits(rows3: list[dict[str, str]]) -> None:
@@ -333,7 +314,7 @@ def render_fig3_splits(rows3: list[dict[str, str]]) -> None:
         ax_in.set_xlabel(r"$\rho\;[10^{12}\,\mathrm{cm}^{-3}]$", fontsize=7.2, labelpad=1.5)
         ax_in.set_ylabel(r"$\omega_s - \omega_b\;[\mathrm{kHz}]$", fontsize=7.2, labelpad=1.5)
         ax_in.tick_params(labelsize=6.8)
-        _save_webp(fig, "repro_1905_08523_fig3.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_08523_fig3.webp", vector=False, close=True)
 
         # ------------------------------------------------------------------
         # 1905.08523 Fig. 5: 1x2 sqrt(rho) & sqrt(2) scaling + Zeeman shift delta_omega(h_z)
@@ -388,7 +369,7 @@ def render_fig3_splits(rows3: list[dict[str, str]]) -> None:
         ax2.set_ylabel(r"Frequency shift $\delta\omega\;[\mathrm{kHz}]$")
         ax2.set_title(r"(b) Zeeman shift ($\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$, XXZ)")
         ax2.legend(loc="upper right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
-        _save_webp(fig, "repro_1905_08523_fig5.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_08523_fig5.webp", vector=False, close=True)
 
         # ------------------------------------------------------------------
         # 1905.09615 Fig. 4: 2x1 Zeeman spectra m_z~(delta_omega) & dynamics m_z(t)
@@ -442,7 +423,7 @@ def render_fig3_splits(rows3: list[dict[str, str]]) -> None:
         ax2.set_ylabel(r"$m_z(t)$")
         ax2.set_title(r"(b) Real-time Rydberg electron spin dynamics")
         ax2.legend(loc="upper right", fontsize=8.2, frameon=True, facecolor="white", framealpha=0.94, edgecolor="none")
-        _save_webp(fig, "repro_1905_09615_fig4_zeeman.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1905_09615_fig4_zeeman.webp", vector=False, close=True)
 
 
 def render_fig4_validation(rows4: list[dict[str, str]]) -> None:
@@ -527,15 +508,15 @@ def render_fig4_validation(rows4: list[dict[str, str]]) -> None:
         ax_mz.set_ylim(-1.18, 1.18)
         ax_mz.tick_params(labelsize=6.3)
 
-        _save_webp(fig, "repro_fig4_validation_and_ground.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_fig4_validation_and_ground.webp", vector=False, close=True)
 
 
 def main() -> None:
     t0 = time.perf_counter()
-    rows1 = _read_csv(BENCH_DIR / "fig1_ramsey.csv")
-    rows2 = _read_csv(BENCH_DIR / "fig2_mobile_vs_static.csv")
-    rows3 = _read_csv(BENCH_DIR / "fig3_scaling.csv")
-    rows4 = _read_csv(BENCH_DIR / "fig4_validation.csv")
+    rows1 = read_rows(BENCH_DIR / "fig1_ramsey.csv")
+    rows2 = read_rows(BENCH_DIR / "fig2_mobile_vs_static.csv")
+    rows3 = read_rows(BENCH_DIR / "fig3_scaling.csv")
+    rows4 = read_rows(BENCH_DIR / "fig4_validation.csv")
 
     print("[1/4] Rendering arXiv:1905.09615 App. Fig. 1, Fig. 1 & Fig. 2...")
     render_fig1_splits(rows1)

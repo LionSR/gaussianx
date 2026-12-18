@@ -16,8 +16,6 @@ Generates spacious, uncrowded WebP figures under
 
 from __future__ import annotations
 
-import csv
-import tempfile
 from pathlib import Path
 
 import jax
@@ -28,34 +26,13 @@ from matplotlib.figure import Figure
 
 matplotlib.use("Agg")
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import fock, plotting
 from gaussianx.gaussian import metaplectic as mp
+from gaussianx.experiment import read_rows, write_rows
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 ASSET_DIR = REPO / "docs" / "assets" / "benchmarks" / "foundations_u3"
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
-def _write_csv(path: Path, rows: list[dict[str, object]]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
-
-
-def _save_fig_to_webp(fig: Figure, dst_name: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / "fig.pdf"
-        plotting.savepdf(fig, pdf_path)
-        return render_figure_to_webp(
-            pdf_path, ASSET_DIR / dst_name, dpi=dpi, max_width=max_width
-        )
 
 
 def _dense_boson_2mode_U(h_q: np.ndarray, dim1: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -179,8 +156,8 @@ def compute_fig4ab_phases() -> tuple[list[dict[str, object]], list[dict[str, obj
             }
         )
 
-    _write_csv(HERE / "fig4a_boson_phase.csv", rows_b)
-    _write_csv(HERE / "fig4b_fermion_phase.csv", rows_f)
+    write_rows(HERE / "fig4a_boson_phase.csv", rows_b)
+    write_rows(HERE / "fig4b_fermion_phase.csv", rows_f)
     summary = {"max_err_b": max_err_b, "max_err_f": max_err_f}
     print(
         f"[2409.11628 Fig. 4a/4b] Boson Mp(4) max |amp - ED| = {max_err_b:.2e} | "
@@ -248,13 +225,13 @@ def render_2409_fig4_panel(
         handlelength=1.55,
     )
 
-    return _save_fig_to_webp(fig, dst_name)
+    return plotting.savefig(fig, webp=ASSET_DIR / dst_name)
 
 
 @plotting.style()
 def render_metaplectic_sign_and_fringe() -> Path:
-    r_rows = _read_csv(HERE / "fig1_metaplectic_rotation.csv")
-    f_rows = _read_csv(HERE / "fig1_metaplectic_fringe.csv")
+    r_rows = read_rows(HERE / "fig1_metaplectic_rotation.csv")
+    f_rows = read_rows(HERE / "fig1_metaplectic_fringe.csv")
 
     fig = Figure(figsize=(9.2, 3.95))
     ax_a, ax_b = fig.subplots(1, 2)
@@ -318,12 +295,12 @@ def render_metaplectic_sign_and_fringe() -> Path:
     ax_b.set_ylim(-0.12, 2.75)
     ax_b.legend(loc="upper center", ncol=1, fontsize=7.4, handlelength=1.5)
 
-    return _save_fig_to_webp(fig, "repro_metaplectic_sign_and_fringe.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_metaplectic_sign_and_fringe.webp")
 
 
 @plotting.style()
 def render_kahler_bipartition() -> Path:
-    k_rows = _read_csv(HERE / "fig1_kahler_bipartition.csv")
+    k_rows = read_rows(HERE / "fig1_kahler_bipartition.csv")
 
     fig = Figure(figsize=(9.2, 3.95))
     ax_a, ax_b = fig.subplots(1, 2)
@@ -398,12 +375,12 @@ def render_kahler_bipartition() -> Path:
         },
     )
 
-    return _save_fig_to_webp(fig, "repro_kahler_bipartition.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_kahler_bipartition.webp")
 
 
 @plotting.style()
 def render_u3_parity_filter() -> Path:
-    u_rows = _read_csv(HERE / "fig1_u3_parity_filter.csv")
+    u_rows = read_rows(HERE / "fig1_u3_parity_filter.csv")
     al = np.array([float(r["alpha"]) for r in u_rows])
     nr = np.array([float(r["norm_ratio"]) for r in u_rows])
     nr_ed = np.array([float(r["norm_ratio_ed"]) for r in u_rows])
@@ -438,13 +415,13 @@ def render_u3_parity_filter() -> Path:
     ax.set_ylim(-1.05, 3.62)
     ax.legend(loc="upper right", fontsize=7.6, handlelength=1.55)
 
-    return _save_fig_to_webp(fig, "repro_u3_parity_filter.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_u3_parity_filter.webp")
 
 
 @plotting.style()
 def render_two_impurity_kondo_polished() -> Path:
-    s_rows = _read_csv(HERE / "fig2_two_impurity_kondo_R.csv")
-    p_rows = _read_csv(HERE / "fig2_two_impurity_kondo_profiles.csv")
+    s_rows = read_rows(HERE / "fig2_two_impurity_kondo_R.csv")
+    p_rows = read_rows(HERE / "fig2_two_impurity_kondo_profiles.csv")
     L_val = int(s_rows[0]["L"])
 
     def _get(tag: str):
@@ -545,7 +522,7 @@ def render_two_impurity_kondo_polished() -> Path:
     ax_in.tick_params(labelsize=5.8)
     ax_in.legend(loc="upper right", ncol=3, fontsize=4.8, columnspacing=0.45, handlelength=0.85, borderpad=0.15)
 
-    return _save_fig_to_webp(fig, "repro_fig2_two_impurity_kondo_joint.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig2_two_impurity_kondo_joint.webp")
 
 
 def main() -> None:

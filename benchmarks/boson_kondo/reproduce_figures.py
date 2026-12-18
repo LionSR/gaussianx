@@ -12,7 +12,6 @@ Outputs 10 standalone 1-to-1 PDFs in `benchmarks/boson_kondo/` and 10 WebPs
 """
 
 import argparse
-import csv
 import math
 import subprocess
 import tempfile
@@ -32,6 +31,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
+from gaussianx.experiment import read_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
@@ -47,11 +47,6 @@ AMBER = "#C97A16"
 GREEN = "#1B7837"
 CYAN = "#00A6D6"
 MAGENTA = "#C51B7D"
-
-
-def _read_csv(path: Path) -> list[dict]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
 
 
 def _pdf_to_webp(pdf_path: Path, webp_path: Path, max_width: int = 1650, dpi: int = 260):
@@ -289,9 +284,9 @@ def _save_both(fig, stem: str):
 
 def render_all_1to1():
     """Render all 10 standalone 1-to-1 figures (PDF + WebP) from cached data."""
-    rows1 = _read_csv(OUT_DIR / "fig1_ramsey.csv")
-    rows2 = _read_csv(OUT_DIR / "fig2_mobile_vs_static.csv")
-    rows3 = _read_csv(OUT_DIR / "fig3_scaling.csv")
+    rows1 = read_rows(OUT_DIR / "fig1_ramsey.csv")
+    rows2 = read_rows(OUT_DIR / "fig2_mobile_vs_static.csv")
+    rows3 = read_rows(OUT_DIR / "fig3_scaling.csv")
     extra = dict(np.load(CACHE_PATH))
 
     with plotting.style():

@@ -9,7 +9,6 @@ Outputs in `benchmarks/bose_hubbard/`:
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from pathlib import Path
@@ -24,6 +23,7 @@ from matplotlib.gridspec import GridSpec
 from gaussianx import plotting
 from gaussianx.models import bose_hubbard as bh
 from gaussianx.observable import low_rank as lr
+from gaussianx.experiment import write_rows
 
 HERE = Path(__file__).parent
 
@@ -33,13 +33,6 @@ PURPLE = "#6A4C93"
 APRICOT = "#F6D9BD"
 LIGHT_BLUE = "#D7E8F5"
 LIGHT_RED = "#F5D0CE"
-
-
-def _write_csv(path: Path, rows: list[dict]) -> None:
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
 
 
 def _k_vec(dim: int, kx: int) -> tuple[int, ...]:
@@ -119,7 +112,7 @@ def run_fig2_3():
                 f"2E_0={c_min[0]:.4f}, c_max(0)={c_max[0]:.4f}, w_D(0)={w_D[0]:.4f}"
             )
 
-    _write_csv(HERE / "fig2_dispersion.csv", rows2)
+    write_rows(HERE / "fig2_dispersion.csv", rows2)
 
     # Fig. 3: 1D N=501, mu=0, U=0.01 dense merge strip
     N3 = 501
@@ -161,7 +154,7 @@ def run_fig2_3():
                 "bog_np_min": bn_min,
             }
         )
-    _write_csv(HERE / "fig3_merge_zoom.csv", rows3)
+    write_rows(HERE / "fig3_merge_zoom.csv", rows3)
 
     data3 = {
         "theta": np.array(th3),
@@ -398,8 +391,8 @@ def run_fig5_6():
             f"max Z_kin(k=0)={Z0_kin.max():.3e}, max Z_den(k1)={Z1_den.max():.3e}"
         )
 
-    _write_csv(HERE / "fig5_slices.csv", rows_slices)
-    _write_csv(HERE / "fig6_k0_ward.csv", rows_fig6)
+    write_rows(HERE / "fig5_slices.csv", rows_slices)
+    write_rows(HERE / "fig6_k0_ward.csv", rows_fig6)
     return heatmaps, slices, fig6_data, timings5
 
 
@@ -561,7 +554,7 @@ def run_fig7_8():
         )
         for wi, zi in zip(w7_k[::2], Z[::2]):
             rows7.append({"k": k, "theta": 2.0 * math.pi * k / N, "omega": float(wi), "Z_density": float(zi)})
-    _write_csv(HERE / "fig7_merge_spectra.csv", rows7)
+    write_rows(HERE / "fig7_merge_spectra.csv", rows7)
     print(f"[Fig. 7] computed in {time.perf_counter() - t0:.2f}s")
 
     # Fig. 8: real-time 1-particle survival probability W_k(t) via O(N) bh_beliaev_survival
@@ -585,7 +578,7 @@ def run_fig7_8():
         for k in ks8:
             row[f"W_k{k}"] = float(data8[k][it])
         rows8.append(row)
-    _write_csv(HERE / "fig8_beliaev_survival.csv", rows8)
+    write_rows(HERE / "fig8_beliaev_survival.csv", rows8)
     print(f"[Fig. 8] all {len(ks8)} curves computed in {time.perf_counter() - t1:.2f}s")
 
     # Compact continuum envelope for insets of Figs. 7 and 8:
@@ -719,7 +712,7 @@ def run_thermal_extension():
                 "eq_n0": float(eq.beta0 ** 2) / N_a,
             }
         )
-    _write_csv(HERE / "fig_thermal_branches.csv", rows_br)
+    write_rows(HERE / "fig_thermal_branches.csv", rows_br)
 
     # Locate exact first-order crossing T_c and spinodal T_spin:
     F_sf_arr = np.array(F_sf_list)
@@ -780,7 +773,7 @@ def run_thermal_extension():
                 )
         landau_data[dim] = {"w": w_grid, "curves": curves, "bounds": bounds, "k": k_t, "shape": shape}
 
-    _write_csv(HERE / "fig_thermal_landau.csv", rows_l)
+    write_rows(HERE / "fig_thermal_landau.csv", rows_l)
     return {
         "Ts": Ts,
         "F_sf": F_sf_arr,

@@ -14,7 +14,6 @@ Excluded non-numerical figures/tables (5):
 
 from __future__ import annotations
 
-import csv
 import math
 import sys
 from pathlib import Path
@@ -27,18 +26,10 @@ from PIL import Image
 
 from gaussianx import plotting
 from gaussianx.models.fermi_polaron import heavy_fda as hfda
+from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "schmidt_2018_fermi_fda"
-
-
-def _write_csv(path: Path, rows: list[dict]) -> None:
-    if not rows:
-        return
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
 
 
 def _save_pdf_and_webp(fig: plt.Figure, stem: str, *, dpi: int = 210) -> None:
@@ -228,7 +219,7 @@ def make_fig05_and_fig07_rf_cuts(grid: hfda.HeavyFermiPolaronGrid) -> None:
             )
         axes[-1].set_xlabel(r"$\omega / \epsilon_F$")
         _save_pdf_and_webp(fig, "repro_1702_fig05_inverse_rf")
-    _write_csv(OUT_DIR / "fig05_inverse_rf_summary.csv", csv_rows)
+    write_rows(OUT_DIR / "fig05_inverse_rf_summary.csv", csv_rows)
 
     # Fig. 7: Standard RF (use k_max=15 + fine dt=0.01 to guarantee zero UV aliasing!)
     grid_std = hfda.build_radial_box_grid(box_radius=160.0, k_dense=2.6, k_max=15.0, n_uv=90)
@@ -712,7 +703,7 @@ def make_figs_13_to_16_toeplitz(grid: hfda.HeavyFermiPolaronGrid) -> None:
         ax.set_ylabel(r"$\gamma / \epsilon_F$")
         ax.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.92, fontsize=8.0)
         _save_pdf_and_webp(fig, "repro_1702_fig13_high_t_comparison")
-    _write_csv(OUT_DIR / "fig13_high_t_decoherence.csv", rows_13)
+    write_rows(OUT_DIR / "fig13_high_t_decoherence.csv", rows_13)
 
     # Fig. 14 (C0BranchChoiceIm): inv_a = -0.5, r* = 0.8, T = 0.114
     e_grid = np.linspace(1e-5, 1.65, 1000)
@@ -954,7 +945,7 @@ def make_fig19_high_freq_tail() -> None:
         {"omega": float(w), "A_fda": float(af), "A_ope": float(ao), "rel_err": float(abs(af - ao) / ao)}
         for w, af, ao in zip(w_log[::20], a_fda[::20], a_ope[::20], strict=True)
     ]
-    _write_csv(OUT_DIR / "fig19_high_freq_tail.csv", rows)
+    write_rows(OUT_DIR / "fig19_high_freq_tail.csv", rows)
 
     with plotting.style():
         fig, ax = plt.subplots(figsize=(6.4, 4.0))

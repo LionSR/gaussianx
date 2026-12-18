@@ -11,30 +11,18 @@ from __future__ import annotations
 import csv
 import math
 from pathlib import Path
-import tempfile
 
 import jax
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import fermi_polaron as fp
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "dolgirev_qu_fermi_polaron"
-
-
-def _save_webp(fig: plt.Figure, name: str) -> Path:
-    dst = ASSETS_DIR / name
-    with tempfile.TemporaryDirectory() as tmp:
-        pdf_path = Path(tmp) / f"{Path(name).stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
-    return dst
 
 
 def _load_fig1_csv() -> dict[tuple[str, str], list[tuple[float, float, float | None]]]:
@@ -196,7 +184,7 @@ def plot_2008_fig1_and_fig4() -> None:
         ax.set_title(r"(c) Collective mode vs. $M/m$ ($\gamma=5$)")
         ax.legend(loc="lower right", fontsize=7.6)
 
-        _save_webp(fig, "repro_2008_fig1_repulsive_rpa.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig1_repulsive_rpa.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 4 (single spacious panel: attractive dispersion) ---
     with plotting.style():
@@ -239,7 +227,7 @@ def plot_2008_fig1_and_fig4() -> None:
             ha="center",
             va="top",
         )
-        _save_webp(fig, "repro_2008_fig4_attr_dispersion.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig4_attr_dispersion.webp", close=True)
 
 
 def plot_2008_fig5_fig6_fig8_fig3() -> None:
@@ -288,7 +276,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
             color=plotting.INK,
         )
 
-        _save_webp(fig, "repro_2008_fig5_g2.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig5_g2.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 6: Momentum distribution n_k(Q) (repulsive CSV + attractive 3.7s run) ---
     k_rep0 = np.array([r[0] for r in g2[("nk", "gamma=+10_Q=0")]])
@@ -334,7 +322,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_title(r"(b) Attractive $n_k(Q)$ ($\gamma = -10,\,N = 51$)")
         ax.legend(loc="upper left", fontsize=8.0)
 
-        _save_webp(fig, "repro_2008_fig6_nk.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig6_nk.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 8: Anderson orthogonality catastrophe ---
     Ls_oc = np.array([r[0] for r in g2[("orthogonality", "M=m_vs_inf")]])
@@ -371,7 +359,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_ylabel(r"$\ln R_0$")
         ax.set_title(r"Orthogonality catastrophe scaling ($\gamma = 5,\,\Lambda = 5 k_F$)")
         ax.legend(loc="lower left", fontsize=8.2)
-        _save_webp(fig, "repro_2008_fig8_residue.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig8_residue.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 3: Real-time Ramsey S(t) and RF spectra A_w (2x2 layout) ---
     t_q0 = np.array([r[0] for r in g2[("ramsey_S_Q0", "abs_re")]])
@@ -442,7 +430,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_title(r"(d) RF absorption at $Q = k_F$ ($R_{k_F} = 1.1\times 10^{-2}$)")
         ax.legend(loc="upper right", fontsize=7.6)
 
-        _save_webp(fig, "repro_2008_fig3_ramsey.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig3_ramsey.webp", close=True)
 
 
 def plot_2209_fig2_fig3_fig1() -> None:
@@ -506,7 +494,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
         ax.set_ylabel(r"$(E - E_{\mathrm{FS}} + E_B) / E_F$")
         ax.set_title(r"2D polaron–molecule crossing ($m_{\mathrm{imp}} = m_b,\,k_\Lambda = 20 k_F$)")
         ax.legend(loc="upper right", fontsize=8.0)
-        _save_webp(fig, "repro_2209_fig2_crossing.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig2_crossing.webp", close=True)
 
     # --- arXiv:2209.10998 Fig. 3: Quasiparticle & molecular residues (1x2 matching Fig. 3a-b) ---
     with plotting.style():
@@ -551,7 +539,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
         ax.set_title(r"(b) Molecular residues ($m_{\mathrm{imp}} = m_b$)")
         ax.legend(loc="lower right", fontsize=7.8)
 
-        _save_webp(fig, "repro_2209_fig3_residues.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig3_residues.webp", close=True)
 
     # --- arXiv:2209.10998 Fig. 1: Heavy impurity (m_imp = 5 m_b) matching exact (a)+(b,c) layout ---
     xs_cart = [1.20, 1.35, 1.45, 1.55, 1.70]
@@ -616,7 +604,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
         ax_c.set_title(r"(c) Quasiparticle residue")
         ax_c.legend(loc="center left", fontsize=7.8)
 
-        _save_webp(fig, "repro_2209_fig1_heavy.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig1_heavy.webp", close=True)
 
 
 def plot_2209_fig5_and_fig6() -> None:
@@ -703,7 +691,7 @@ def plot_2209_fig5_and_fig6() -> None:
         ax.set_ylabel(r"$\mathcal{A}(\omega) E_F$")
         ax.set_title(r"(d) Polaronic spectrum ($x = 4$)")
 
-        _save_webp(fig, "repro_2209_fig5_pol_ramsey.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig5_pol_ramsey.webp", close=True)
 
     # --- arXiv:2209.10998 Fig. 6: Molecular RF (2x2: col0=x=1, col1=x=4; row0=S_B(t), row1=A_B(w)) ---
     with plotting.style():
@@ -748,7 +736,7 @@ def plot_2209_fig5_and_fig6() -> None:
         ax.set_ylabel(r"$\mathcal{A}_B(\omega) E_F$")
         ax.set_title(r"(d) Molecular spectrum ($x = 4$)")
 
-        _save_webp(fig, "repro_2209_fig6_mol_rf.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig6_mol_rf.webp", close=True)
 
 
 def main() -> None:
