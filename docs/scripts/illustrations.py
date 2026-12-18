@@ -852,6 +852,30 @@ def systems() -> Iterator[Illustration]:
         note="The boundary Hamiltonian and bulk correlations measure different things. Each curve is divided by its own value one site away. The logarithmic scale shows how their ranges differ.",
     )
 
+    source = "topological_wqed/data/fig2.npz"
+    with np.load(BENCH / source, allow_pickle=False) as data:
+        decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
+    yield Illustration(
+        "waveguide",
+        "Topological waveguide",
+        "Can a band gap keep an atom excited?",
+        "With a wide gap the atom keeps about 86% of its excitation. With a narrow gap it keeps about 31%.",
+        "One emitter · dimerized chain",
+        source,
+        Plot(
+            decay,
+            "Time (inverse hopping)",
+            "Excited-state probability",
+            (0, 25, 50, 75, 100),
+            (0, 0.25, 0.5, 0.75, 1),
+            ("Gap 2 J", "Gap 0.2 J"),
+        ),
+        (("Emitter", 48, 22), ("Trapped photon", 88, 54)),
+        "1811.04390",
+        motivation="A photon that cannot propagate stays bound next to the emitter, on one side of it.",
+        note="The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability is (1 + g²/(4J²δ))⁻².",
+    )
+
 
 def problems() -> Iterator[Illustration]:
     source = "lcgs_fermion/tv_ground_state.csv"

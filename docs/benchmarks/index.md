@@ -22,6 +22,7 @@ Choose a system to compare gaussianx with the paper, or browse the [figure galle
 - [:physics-rydberg: **Rydberg impurities** <span class="scope">Mixed resolution</span>](polarons/ashida_2019_boson_kondo.md)
 - [:physics-kondo: **Kondo impurities** <span class="scope">Smaller chains</span>](impurities/ashida_2018_kondo.md)
 - [:physics-cavity-kondo: **Cavity Kondo effect** A spin in a light field](impurities/mochida_2024_cavity_kondo.md)
+- [:physics-waveguide: **Topological waveguide** Emitters in a band gap](impurities/bello_2019_topological_wqed.md)
 - [:physics-screening: **Screening clouds** <span class="scope">Smaller systems</span>](lcgs/boutin_bauer_2021_impurity.md)
 - [:physics-junction: **Molecular junctions** <span class="scope">Shorter leads</span>](impurities/shi_2019_anderson_holstein.md)
 - [:physics-josephson: **Josephson junctions** <span class="scope">Mixed sizes</span>](impurities/wei_2025_sc_kondo.md)
@@ -57,7 +58,7 @@ uv pip install -e '.[benchmarks]'
 
 ## Paper coverage { #paper-coverage }
 
-The 43 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
+The 44 papers include two theory papers. Figure numbers link to the calculations. The notes describe what was run, including cases where a reference curve comes from the paper.
 
 ### Electron–phonon and superconductivity
 
@@ -148,3 +149,9 @@ The 43 papers include two theory papers. Figure numbers link to the calculations
 | [Kraus, Schuch, Verstraete & Cirac (2010)](https://arxiv.org/abs/0904.4667) | [Fig. 3](gaussian_tn/kraus_wahl_gfpeps.md) | Critical $4097^2$ correlations, $2\times 2$ Fock projection audit, gapped decay, variational $p+ip$; App. B sign erratum noted |
 | [Wahl, Tu, Schuch & Cirac (2013)](https://arxiv.org/abs/1308.0316) | [Figs. 2–3](gaussian_tn/kraus_wahl_gfpeps.md) | Analytical $C=-1$ chiral GfPEPS ($500^2$) and $10\times 10$ QWZ $\chi = 2\text{–}8$, thermal and $e_S$ scans |
 | [Wahl, Haßler, Tu, Cirac & Schuch (2014)](https://arxiv.org/abs/1405.0447) | [Figs. 2–5, 7–10, 12–13](gaussian_tn/kraus_wahl_gfpeps.md) | <span class="scope">Smaller disorder grid</span> Up to 60 vs 100 sites per side and 40 vs 225 disorder samples. Full size for the phase diagram, edge spectra and area-law entropy |
+
+### Waveguide QED
+
+| Paper | Comparison | Scope |
+|---|---|---|
+| [Bello, Platero, Cirac & González-Tudela (2019)](https://arxiv.org/abs/1811.04390) | [Figs. 2–5, S2–S5](impurities/bello_2019_topological_wqed.md) | Emitters in an SSH photonic bath at the published sizes: bound states, $10^4$ disorder realizations, directional coupling, 20-spin phase diagram, scattering, finite baths. Disorder fit for $\lambda_{\mathrm{BS}}$ is ours; 2 printed expressions corrected |

@@ -142,6 +142,7 @@ nav:
           - Vibrating junctions: benchmarks/impurities/shi_2019_anderson_holstein.md
           - Superconducting leads: benchmarks/impurities/wei_2025_sc_kondo.md
           - Cavity Kondo effect: benchmarks/impurities/mochida_2024_cavity_kondo.md
+          - Emitters in a topological waveguide: benchmarks/impurities/bello_2019_topological_wqed.md
       - Polarons and Bose gases:
           - Bose polarons: benchmarks/polarons/christianen_bose_polaron.md
           - Rydberg impurities: benchmarks/polarons/ashida_2019_boson_kondo.md
