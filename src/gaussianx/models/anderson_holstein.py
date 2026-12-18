@@ -84,7 +84,7 @@ from ..transformations.parity import AndersonParity
 from ..vqs import BosonGaussian, FermionGaussian
 from ..vqs._base import _EnergyState, fermion_field
 from .kondo_parity import SpinCorrelations, anderson_seed
-from .kondo_parity._common import _eval_g4_l4_block, _eval_g4_l4_gen
+from .kondo_parity.anderson import _mean_field_spectral_terms, _spin_correlations
 from .kondo_parity.seeds import _paired_sea_spinor_density, _tilted_anderson_slater
 
 
@@ -572,14 +572,6 @@ class AndersonHolsteinHamiltonian:
             target_n_dn=t_dn,
         )
 
-    def _bath_parity_2pt(
-        self, Gamma_m: Array, rows_left: Array, rows_right: Array
-    ) -> tuple[Array, Array]:
-        L = self.n_bath
-        return self.unitary.parity_moments_rows(
-            Gamma_m, jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), rows_left, rows_right, is_majorana=True
-        )
-
     def _pf_expect_from_gamma(self, Gamma_f: Array) -> Array:
         r"""Exact $\langle P_z f^\dagger f \rangle_{\mathrm{GS}}$ for horizontal tangent projection $O_P$."""
         return self.unitary.impurity_parity_moments(Gamma_f)[1]
@@ -930,46 +922,7 @@ class AndersonHolsteinHamiltonian:
         commutes with both $\mathbf{S}_d$ and $\mathbf{s}_j$, the correlations depend only on
         `state.Gamma_f` and `self.gamma` via the exact identity $P_z (1 - f^\dagger f) = (P_z + P_{zf})/2$.
         """
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        L = (n_modes - 1) // 2
-        g = self.gamma
-
-        rho = Gamma_f[n_modes:, n_modes:]
-        ff_dag = Gamma_f[0, 0]
-
-        def _wick_ffdag_cdag_c(a_idx: Array, b_idx: Array) -> Array:
-            return (
-                ff_dag * rho[a_idx, b_idx]
-                - Gamma_f[0, a_idx] * rho[0, b_idx]
-                + Gamma_f[0, n_modes + b_idx] * Gamma_f[n_modes, a_idx]
-            )
-
-        idx_dn = jnp.arange(1, 1 + L, dtype=jnp.int32)
-        idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-        chi_x = 0.25 * g * jnp.real(_wick_ffdag_cdag_c(idx_up, idx_dn) + _wick_ffdag_cdag_c(idx_dn, idx_up))
-
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        bath_idx = jnp.arange(1, n_modes, dtype=jnp.int32)
-        rows_cdag = fermion_twist.mode_majorana_rows(n_modes, bath_idx, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(n_modes, bath_idx, dagger=False, dtype=cdtype)
-        up_f_subset = jnp.concatenate([jnp.array([0], dtype=jnp.int32), idx_up])
-
-        _, M_pz = fermion_twist.fermion_parity_2pt(
-            Gamma_m, idx_up, rows_cdag, rows_c, is_majorana=True
-        )
-        _, M_pzf = fermion_twist.fermion_parity_2pt(
-            Gamma_m, up_f_subset, rows_cdag, rows_c, is_majorana=True
-        )
-        M_ps = 0.5 * (M_pz + M_pzf)
-
-        chi_y = 0.25 * jnp.real(-jnp.diagonal(M_ps[L:, :L]) + jnp.diagonal(M_ps[:L, L:]))
-        chi_z = 0.25 * g * jnp.real(jnp.diagonal(M_ps[L:, L:]) - jnp.diagonal(M_ps[:L, :L]))
-        chi = chi_x + chi_y + chi_z
-        return SpinCorrelations(
-            chi_x=chi_x, chi_y=chi_y, chi_z=chi_z, chi=chi, sum_chi=jnp.sum(chi)
-        )
+        return _spin_correlations(state.Gamma_f, self.gamma)
 
     def spectral_function(
         self,
@@ -1000,81 +953,17 @@ class AndersonHolsteinHamiltonian:
         H_c = self.with_real_equilibrium(False)
         st_c = state.evolution_state(H_c, real_time=True)
         grad = jax.grad(H_c.energy)(st_c)
-        H_f = np.asarray(fermion_field(FermionGaussian(grad.Gamma_f)), dtype=np.complex128)
-        H_f = 0.5 * (H_f + H_f.conj().T)
+        H_f = fermion_field(FermionGaussian(grad.Gamma_f))
         Omega_re = np.asarray(2.0 * (grad.Gamma_b + grad.Gamma_b.T), dtype=np.float64)
         omega_re = math.sqrt(max(float(np.linalg.det(Omega_re)), 1e-12))
         lam = np.asarray(state.lam, dtype=np.float64)
         Gb = np.asarray(state.Gamma_b, dtype=np.float64)
         alpha = max(float(lam @ Gb @ lam), 0.0)
 
-        Gamma_f = np.asarray(st_c.Gamma_f, dtype=np.complex128)
-        n_modes = Gamma_f.shape[0] // 2
-        L = (n_modes - 1) // 2
-        g_sec = float(self.gamma)
         w_grid = np.asarray(omega, dtype=np.float64)
-
-        w_f, V_f = np.linalg.eigh(H_f)
-        u_p = np.zeros(2 * n_modes, dtype=np.complex128)
-        u_p[0] = 1.0
-        u_p[n_modes] = 1.0
-        u_m = np.zeros(2 * n_modes, dtype=np.complex128)
-        u_m[0] = 1.0
-        u_m[n_modes] = -1.0
-
-        Gm = np.asarray(fermions.majorana_covariance(jnp.asarray(Gamma_f)))
-        eye_n = jnp.eye(n_modes, dtype=jnp.complex128)
-        rows_C = jnp.block([[0.5 * eye_n, 0.5j * eye_n], [0.5 * eye_n, -0.5j * eye_n]])
-        _, GP_j = self._bath_parity_2pt(jnp.asarray(Gm), rows_C, jnp.conj(rows_C))
-        GP = np.asarray(GP_j)
-        s_diag = np.ones(n_modes, dtype=np.float64)
-        s_diag[1 + L :] = -1.0
-        Theta = np.concatenate([s_diag, s_diag])
-        G_CPC = Theta[:, None] * GP
-
-        Vu_m = V_f.conj().T @ u_m
-        V_Gf_um = V_f.conj().T @ (Gamma_f @ u_m)
-        V_GCPC_up = V_f.conj().T @ (G_CPC @ u_p)
-        c_g1 = np.conj(Vu_m) * V_Gf_um
-        c_g2 = np.conj(Vu_m) * V_GCPC_up
-        c_g3 = ((u_p @ GP) @ V_f) * Vu_m
-        c_gt = 0.25 * (c_g1 + g_sec * c_g2 + g_sec * c_g3)
-
-        c_l1 = ((u_m @ Gamma_f) @ V_f) * Vu_m
-        c_l2 = -((u_m @ V_f) * V_GCPC_up)
-        c_l3 = -(((u_p @ G_CPC) @ V_f) * Vu_m)
-        c_lt = 0.25 * (c_l1 + g_sec * c_l2 + g_sec * c_l3)
-
-        H_th = (Theta[:, None] * H_f) * Theta[None, :]
-        H_th = 0.5 * (H_th + H_th.conj().T)
-        w_th, U_th = np.linalg.eigh(H_th)
-        eps = np.maximum(w_th[n_modes:], 0.0)
-        U_pos = U_th[:, n_modes:]
-        tau_idx = np.concatenate([np.arange(n_modes, 2 * n_modes), np.arange(n_modes)])
-        U_neg = np.conj(U_pos[tau_idx, :])
-        U_full = np.concatenate([U_pos, U_neg], axis=1)
-
-        Gm_bar = Gm.copy()
-        Gm_bar[0, :] *= -1.0
-        Gm_bar[:, 0] *= -1.0
-        Gf_bar = np.asarray(fermions.nambu_covariance(jnp.asarray(Gm_bar)))
-        Gf_bar_rot = U_full.conj().T @ Gf_bar @ U_full
-        Gm_bar_rot = np.asarray(fermions.majorana_covariance(jnp.asarray(Gf_bar_rot)))
-
-        dt = t_max / n_t
-        t_grid = np.arange(n_t + 1, dtype=np.float64) * dt
-        eps_j = jnp.asarray(eps)
-        t_j = jnp.asarray(t_grid)
-        diag_err = max(
-            float(np.max(np.abs(Gm_bar_rot[:n_modes, :n_modes]))),
-            float(np.max(np.abs(Gm_bar_rot[n_modes:, n_modes:]))),
+        w_f, c_gt, c_lt, g4_arr, l4_arr, dt = _mean_field_spectral_terms(
+            st_c.Gamma_f, H_f, self.unitary, t_max=t_max, n_t=n_t
         )
-        if diag_err < 1e-12:
-            g4_arr, l4_arr = _eval_g4_l4_block(
-                jnp.asarray(Gm_bar_rot[:n_modes, n_modes:]), eps_j, t_j
-            )
-        else:
-            g4_arr, l4_arr = _eval_g4_l4_gen(jnp.asarray(Gm_bar_rot), eps_j, t_j)
 
         A_tot = np.zeros_like(w_grid)
         for n_ph in range(n_ph_max):
