@@ -8,6 +8,8 @@
 
 **gaussianx modules:** `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
 
+**Compute:** Single Apple Silicon CPU workstation (`arm64`, `float64`) — `84.36 s` total end-to-end wall time for `benchmarks/kraus_dispersion/reproduce_1205_5113.py` (TDVP vs. $\mathcal{O}(N)$ Woodbury RPA validation, $31\times 31$ attractive & repulsive gHFT dispersions, $32\times 32$ Néel AFM spin-wave RPA path, CSV/NPZ export, and all 4 PDF/WebP figures).
+
 </details>
 
 </div>

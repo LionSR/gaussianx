@@ -568,3 +568,32 @@ def test_tn_delegates_mps_and_dmrg_to_quimb():
         assert not (SRC_ROOT / "tn" / forbidden).exists(), (
             f"src/gaussianx/tn/{forbidden} must not exist; delegate MPS/MPO/DMRG2 to quimb.tensor."
         )
+
+
+def test_no_personal_paths_or_cluster_hostnames():
+    """Public repo files must not hardcode personal home directories or internal cluster hostnames."""
+    import re
+
+    repo_root = SRC_ROOT.parents[1]
+    this_file = Path(__file__).resolve()
+    pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog\d+|viper\d*|\bMPCDF\b)", re.IGNORECASE)
+    text_suffixes = {".py", ".md", ".yml", ".yaml", ".sh", ".toml", ".cff", ".txt"}
+    offenders: list[str] = []
+    for root_name in ("src", "benchmarks", "docs", "test"):
+        base = repo_root / root_name
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in text_suffixes:
+                continue
+            if path.resolve() == this_file:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                if pattern.search(line):
+                    rel = path.relative_to(repo_root)
+                    offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")
+    assert not offenders, (
+        "Personal paths or internal cluster labels found in tracked text files:\n"
+        + "\n".join(offenders)
+    )
