@@ -1,0 +1,60 @@
+---
+search:
+  exclude: true
+---
+{% from "tags.md.j2" import tags, limits with context -%}
+{% macro menu(field) -%}
+<label>{{ field.title|e }}
+<select name="{{ field.name|e }}"{% if field.name in spec.requires %} data-requires="{{ spec.requires[field.name]|e }}"{% endif %}>
+<option value="">{{ spec.all|e }}</option>
+{% for key, label in field.options %}
+<option value="{{ key|e }}">{{ label|e }}</option>
+{% endfor %}
+</select>
+</label>
+{%- endmacro -%}
+# {{ spec.title }}
+
+{{ spec.intro }}
+
+[How to read the tags](protocol.md#benchmark-tags) · [Reproduction queue](queue.md) · [Download data](data.json)
+
+<div class="bench-explorer">
+<form class="bench-filters" role="search" hidden>
+<div class="bench-fields">
+{# The theme reserves ?q= for the site-wide search dialog. #}
+<label>{{ spec.search|e }}<input type="search" name="find" placeholder="{{ spec.placeholder|e }}"></label>
+{% for field in filters if field.name not in spec.advanced %}
+{{ menu(field) }}
+{% endfor %}
+</div>
+<div class="bench-fields" id="extra-fields" hidden>
+{% for field in filters if field.name in spec.advanced %}
+{{ menu(field) }}
+{% endfor %}
+</div>
+<div class="bench-actions">
+<button type="button" aria-expanded="false" aria-controls="extra-fields">{{ spec.more|e }}</button>
+<button type="reset">{{ spec.reset|e }}</button>
+</div>
+</form>
+<p><output aria-live="polite" data-empty="{{ spec.empty|e }}" data-one="{{ spec.result|e }}" data-many="{{ spec.results|e }}">{{ records|length }} {{ spec.results|e }}</output></p>
+<ol class="bench-records">
+{% for row in records %}
+<li data-fields='{{ row.fields|tojson }}' data-search="{{ row.search|e }}">
+<div class="bench-record">
+<a href="../{{ row.url|e }}">{{ systems[row.system]|e }} · {{ row.label|e }}</a>
+<span class="bench-tags">{{ tags(visible_tags(row, "explore")) }}</span>
+</div>
+{% if row.refs or row.limits or row.detail %}
+<p>
+{% if row.refs %}
+<span class="bench-targets">{% for ref in row.refs %}<a href="{{ filter_link(explore,'target',ref.value)|e }}">arXiv:{{ ref.version|e }}{% if row.label != ref.label %} {{ ref.label|e }}{% endif %}</a>{% if not loop.last %} · {% endif %}{% endfor %}</span>{% if row.limits or row.detail %} · {% endif %}
+{% endif %}
+{{ limits(row) }}{% if row.limits and row.detail %} · {% endif %}{{ row.detail|e }}
+</p>
+{% endif %}
+</li>
+{% endfor %}
+</ol>
+</div>

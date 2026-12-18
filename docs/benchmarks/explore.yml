@@ -1,0 +1,29 @@
+title: Explore benchmarks
+intro: Filter by the kind of difference or search for a particular value. Scores apply to individual observations.
+search: Search
+placeholder: Paper, topic or value
+more: More filters
+reset: Clear filters
+empty: No results match these filters.
+result: result
+results: results
+all: All
+kinds:
+  comparison: Comparison
+  note: Observation
+  task: Task
+filters:
+  coverage: Coverage
+  reason: Difference type
+  work: Next step
+  system: System
+  target: Paper reference
+  severity: Severity
+  confidence: Confidence
+  evidence: Evidence
+  need: Contribution
+  kind: Record
+advanced: [system, target, severity, confidence, evidence, need, kind]
+requires:
+  target: system
+alphabetical: [system, target]
