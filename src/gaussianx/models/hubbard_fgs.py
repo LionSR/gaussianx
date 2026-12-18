@@ -38,7 +38,12 @@ from jax import Array
 from .. import solvers
 from ..gaussian import fermions
 from ..lattice import PeriodicLattice
-from ..minimizers import fermion_cayley_bb_jit, minimize
+from ..minimizers import (
+    RiemannianBB,
+    SolveResult,
+    fermion_cayley_bb_jit,
+    minimize_multistart,
+)
 from ..operator.hubbard import Hubbard
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.slater import SpinSlater
@@ -813,6 +818,14 @@ class SpinImbalancedHubbardFGSResult(NamedTuple):
     converged: bool
 
 
+@jax.jit
+def _solve_collinear(
+    H: Hubbard, starts: SpinSlater, tol: float, max_steps: int
+) -> SolveResult:
+    """Lowest Riemannian Barzilai–Borwein endpoint over stacked collinear Slater `starts`."""
+    return minimize_multistart(H, starts, RiemannianBB(tol=tol, max_steps=max_steps))
+
+
 def solve_imbalanced_ph_hubbard_fgs(
     shape: tuple[int, ...],
     n_up: int,
@@ -840,7 +853,7 @@ def solve_imbalanced_ph_hubbard_fgs(
       modulated FFLO singlet pairing $\langle c_{\mathbf{i}\uparrow}^\dagger c_{\mathbf{j}\downarrow}^\dagger \rangle$
       in the attractive frame!
     - `ansatz="collinear"`: optimizes a collinear `SpinSlater` (`n_dn = n_up = N_up`)
-      in the repulsive frame via `minimizers.minimize(..., solver="riemannian_bb")`,
+      in the repulsive frame via `minimizers.minimize_multistart` with `RiemannianBB`,
       corresponding to zero-pairing CDW/SDW stripes in the attractive frame.
     """
     t_val = float(t)
@@ -925,6 +938,7 @@ def solve_imbalanced_ph_hubbard_fgs(
             mod = jnp.cos(2.0 * jnp.pi * float(nu) / float(V) * xs)
         else:
             mod = stag
+        starts = []
         for r in range(max(1, int(n_restarts))):
             k1, k2 = jax.random.split(jax.random.PRNGKey(int(seed) + 101 * r + 7 * nu))
             if r == 0:
@@ -938,21 +952,15 @@ def solve_imbalanced_ph_hubbard_fgs(
                 hu = h0 + 0.6 * 0.5 * (R2 + R2.T)
             _, vd = jnp.linalg.eigh(hd)
             _, vu = jnp.linalg.eigh(hu)
-            st0 = SpinSlater(down=vd[:, :nu], up=vu[:, :nu])
-            sol = minimize(
-                H_rep, st0, solver="riemannian_bb", tol=tol, max_steps=max_steps
-            )
-            e_val = float(sol.objective)
-            if e_val < best_e_rep:
-                best_e_rep = e_val
-                st_fin = sol.value
-                Cd = st_fin.down @ st_fin.down.conj().T
-                Cu = st_fin.up @ st_fin.up.conj().T
-                Z = jnp.zeros_like(Cd)
-                best_st_rep = FermionGaussian.from_density(
-                    jnp.block([[Cd, Z], [Z, Cu]])
-                )
-                best_conv = bool(sol.converged)
+            starts.append(SpinSlater(down=vd[:, :nu], up=vu[:, :nu]))
+        sol = _solve_collinear(
+            H_rep, jax.tree.map(lambda *x: jnp.stack(x), *starts), tol, max_steps
+        )
+        Cd = sol.value.down @ sol.value.down.conj().T
+        Cu = sol.value.up @ sol.value.up.conj().T
+        Z = jnp.zeros_like(Cd)
+        best_st_rep = FermionGaussian.from_density(jnp.block([[Cd, Z], [Z, Cu]]))
+        best_conv = bool(sol.converged)
     else:
         raise ValueError(f"Unknown ansatz {ansatz!r}; expected 'fflo' or 'collinear'.")
 
