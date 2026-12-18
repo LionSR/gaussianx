@@ -1072,11 +1072,11 @@ def find_bound_states_1d(
 # ---------------------------------------------------------------------------
 
 
-def _nearest_root(xys: Array, residuals: Array) -> Array:
+def _nearest_root(zs: Array, residuals: Array) -> Array:
     """Converged Newton root with the smallest residual, without the strip filter (NaN if none)."""
-    ok = (residuals < 1e-10) & jnp.all(jnp.isfinite(xys), axis=-1)
-    xy = xys[jnp.argmin(jnp.where(ok, residuals, jnp.inf))]
-    return jnp.where(jnp.any(ok), xy[0] + 1.0j * xy[1], jnp.nan + 0.0j)
+    ok = (residuals < 1e-10) & jnp.isfinite(zs)
+    z = zs[jnp.argmin(jnp.where(ok, residuals, jnp.inf))]
+    return jnp.where(jnp.any(ok), z, jnp.nan + 0.0j)
 
 
 _CUT_PANELS = np.array([-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0])
@@ -1119,41 +1119,33 @@ def _cached_up_1d_solver(r_abs: int):
             ds = ds + parity_coeff * bath_dself_energy_1d(z_c, g_a, J_a, r=r_abs, sheet=2)
         return s, ds
 
-    def _F(xy, D_arg, g_arg, J_arg, p_arg):
-        z_c = xy[0] + 1.0j * xy[1]
+    def _F(z_c, D_arg, g_arg, J_arg, p_arg):
         s, _ = _sig_and_dsig(z_c, g_arg, J_arg, p_arg)
-        val = z_c - D_arg - s
-        return jnp.array([jnp.real(val), jnp.imag(val)])
+        return z_c - D_arg - s
 
     @jax.jit
     def _solve(Delta_a, g_a, J_a, parity_coeff):
         gamma_est = jnp.maximum(0.5 * g_a * g_a / J_a, 1e-4 * J_a)
         x_clip = jnp.clip(Delta_a, -1.85 * J_a, 1.85 * J_a)
-        seeds = jnp.stack(
-            [
-                jnp.array([x_clip, -gamma_est]),
-                jnp.array([x_clip, -0.25 * gamma_est]),
-                jnp.array([x_clip, -2.5 * gamma_est]),
-            ]
-        )
+        seeds = x_clip - 1.0j * gamma_est * jnp.array([1.0, 0.25, 2.5])
 
-        def _solve_seed(xy0):
-            xy, _, res = solvers.newton(
-                _F, xy0, Delta_a, g_a, J_a, parity_coeff, atol=1e-13, max_steps=60
+        def _solve_seed(z0):
+            z, _, res = solvers.newton(
+                _F, z0, Delta_a, g_a, J_a, parity_coeff, atol=1e-13, max_steps=60
             )
-            in_strip = (xy[0] > -2.0 * J_a) & (xy[0] < 2.0 * J_a) & (xy[1] <= 1e-11)
-            ok = (res < 1e-10) & in_strip & jnp.isfinite(xy[0]) & jnp.isfinite(xy[1])
+            in_strip = (z.real > -2.0 * J_a) & (z.real < 2.0 * J_a) & (z.imag <= 1e-11)
+            ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
             score = jnp.where(ok, res, jnp.inf)
-            return xy, ok, score, res
+            return z, ok, score, res
 
-        xys, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
+        zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
         best = jnp.argmin(scores)
-        xy_best = xys[best]
         valid = oks[best]
-        z_sol = xy_best[0] + 1.0j * jnp.minimum(xy_best[1], 0.0)
+        z_best = zs[best]
+        z_sol = jax.lax.complex(z_best.real, jnp.minimum(z_best.imag, 0.0))
         _, ds = _sig_and_dsig(z_sol, g_a, J_a, parity_coeff)
         residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(xys, res_all)
+        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
 
     return _solve
 
@@ -1240,33 +1232,30 @@ def _cached_up_2d_solver(r_mode: str):
             - _sig_dyn(z_c - h, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
         ) / (2.0 * h)
 
-    def _F(xy, D_arg, g_arg, J_arg, p_arg, sh_arg, n_arg):
-        z_c = xy[0] + 1.0j * xy[1]
-        val = z_c - D_arg - _sig_dyn(z_c, g_arg, J_arg, p_arg, sh_arg, n_arg)
-        return jnp.array([jnp.real(val), jnp.imag(val)])
+    def _F(z_c, D_arg, g_arg, J_arg, p_arg, sh_arg, n_arg):
+        return z_c - D_arg - _sig_dyn(z_c, g_arg, J_arg, p_arg, sh_arg, n_arg)
 
     @jax.jit
     def _solve(Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, seeds):
         x_lo = jnp.where(sheet_sgn > 0.0, -4.0 * J_a, 0.0)
         x_hi = jnp.where(sheet_sgn > 0.0, 0.0, 4.0 * J_a)
 
-        def _solve_seed(xy0):
-            xy, _, res = solvers.newton(
-                _F, xy0, Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, atol=1e-13, max_steps=60
+        def _solve_seed(z0):
+            z, _, res = solvers.newton(
+                _F, z0, Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, atol=1e-13, max_steps=60
             )
-            in_strip = (xy[0] > x_lo) & (xy[0] < x_hi) & (xy[1] < -1e-14)
-            ok = (res < 1e-10) & in_strip & jnp.isfinite(xy[0]) & jnp.isfinite(xy[1])
+            in_strip = (z.real > x_lo) & (z.real < x_hi) & (z.imag < -1e-14)
+            ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
             score = jnp.where(ok, res, jnp.inf)
-            return xy, ok, score, res
+            return z, ok, score, res
 
-        xys, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
+        zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
         best = jnp.argmin(scores)
-        xy_best = xys[best]
         valid = oks[best]
-        z_sol = xy_best[0] + 1.0j * xy_best[1]
+        z_sol = zs[best]
         ds = _dsig_dyn(z_sol, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
         residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(xys, res_all)
+        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
 
     return _solve
 
@@ -1343,27 +1332,12 @@ def _unstable_pole_2d(
         x_edge = 3.2 * J_a
         x_very_edge = 3.85 * J_a
 
-    if z0 is not None:
-        z0_c = jnp.asarray(z0, dtype=jnp.complex128)
-        seeds = jnp.stack(
-            [
-                jnp.array([jnp.real(z0_c), jnp.imag(z0_c)]),
-                jnp.array([x_near, -gamma_est]),
-                jnp.array([x_mid, -0.5 * gamma_est]),
-                jnp.array([x_edge, -0.4 * g_a * g_a / J_a]),
-                jnp.array([x_very_edge, -0.35 * g_a * g_a / J_a]),
-            ]
-        )
+    edge = [x_edge - 0.4j * g_a * g_a / J_a, x_very_edge - 0.35j * g_a * g_a / J_a]
+    if z0 is None:
+        near = [x_near - 1.0j * gamma_est, x_near - 0.35j * gamma_est, x_mid - 1.0j * gamma_est]
     else:
-        seeds = jnp.stack(
-            [
-                jnp.array([x_near, -gamma_est]),
-                jnp.array([x_near, -0.35 * gamma_est]),
-                jnp.array([x_mid, -gamma_est]),
-                jnp.array([x_edge, -0.4 * g_a * g_a / J_a]),
-                jnp.array([x_very_edge, -0.35 * g_a * g_a / J_a]),
-            ]
-        )
+        near = [jnp.asarray(z0, dtype=jnp.complex128), x_near - 1.0j * gamma_est, x_mid - 0.5j * gamma_est]
+    seeds = jnp.stack(near + edge)
     return _cached_up_2d_solver(r_mode)(Delta_a, g_a, J_a, p_coeff, sheet_sgn, n_diag, seeds)
 
 

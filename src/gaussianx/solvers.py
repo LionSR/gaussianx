@@ -13,6 +13,7 @@ from jax import Array
 
 from . import dynamics
 from ._compat import replace
+from .geometry.tangent import real_chart
 
 
 @jax.tree_util.register_dataclass
@@ -135,13 +136,15 @@ class _SearchedNewton(optx.AbstractRootFinder):
 
 @jax.jit(static_argnums=0, static_argnames=("max_steps", "restart"))
 def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
-    r"""Solve `fun(x, *args) = 0` on a real floating-point PyTree using compiled Newton–GMRES.
+    r"""Solve `fun(x, *args) = 0` on a real or complex PyTree using compiled Newton–GMRES.
 
-    Returns `(x, steps, max |fun(x)|)`. The Jacobian acts through exact forward
-    derivatives of `fun` (which must map the PyTree of `x` to the same
-    structure) without forming an explicit matrix. Each step backtracks until
-    $\|\mathrm{fun}\|^2$ decreases, and iteration stops when
-    $\max|\mathrm{fun}| \le \mathrm{atol}$.
+    Returns `(x, steps, residual)`, where `residual` is the largest real or
+    imaginary component of `fun(x)` in absolute value. Complex leaves are solved
+    in their real and imaginary parts, so `fun` need not be holomorphic.
+    The Jacobian acts through exact forward derivatives of `fun` (which must map
+    the PyTree of `x` to the same structure) without forming an explicit matrix.
+    Each step backtracks until $\|\mathrm{fun}\|^2$ decreases, and iteration stops when
+    `residual <= atol`.
 
     Directly JIT-compiled and composable with outer `jax.jit`, `jax.vmap`, and
     `jax.grad` (including traced `atol`, with the implicit adjoint reusing the
@@ -153,19 +156,24 @@ def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
     """
     # At most ten restart cycles: an inexact step is still searched and corrected.
     gmres = lx.GMRES(rtol=1e-9, atol=atol / 10, restart=restart, max_steps=10)
+    y0, restore = real_chart(x0)
+
+    def residual(y, args):
+        return real_chart(fun(restore(y), *args))[0]
+
     found = optx.root_find(
-        lambda x, args: fun(x, *args),
+        residual,
         _SearchedNewton(atol, gmres),
-        x0,
+        y0,
         args,
         max_steps=max_steps,
         adjoint=optx.ImplicitAdjoint(linear_solver=gmres),
         throw=False,
     )
     return (
-        found.value,
+        restore(found.value),
         found.stats["num_steps"],
-        dynamics.max_abs(fun(found.value, *args)),
+        dynamics.max_abs(residual(found.value, args)),
     )
 
 

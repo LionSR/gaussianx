@@ -150,6 +150,14 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         assert_allclose(x_n, 2.0, atol=1e-12)
         assert int(steps_n) > 0 and float(res_n) < 1e-11
 
+        # Complex unknown, including a map that is not holomorphic.
+        z, _, res_z = solvers.newton(
+            lambda z, s: {"z": z["z"] ** 2 + 0.1 * jnp.conj(z["z"]) - s},
+            {"z": jnp.asarray(1.0 + 1.0j)}, 2.0j, atol=1e-12, max_steps=30,
+        )
+        assert float(res_z) <= 1e-12
+        assert_allclose(z["z"] ** 2 + 0.1 * jnp.conj(z["z"]), 2.0j, atol=1e-11)
+
         # 2. expand_bracket: right expansion, left expansion, vmap + bracketed composition.
         @jax.jit
         def find_shifted_root(shift):
