@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="161" height="20" role="img" aria-labelledby="badge">
-  <title id="badge">benchmarks · 40 papers</title>
+  <title id="badge">benchmarks · 41 papers</title>
   <rect width="161" height="20" rx="3" fill="#176597"/>
   <path d="M3 0H97V20H3Q0 20 0 17V3Q0 0 3 0" fill="#263e4d"/>
   <g stroke="white" fill="none" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
@@ -7,6 +7,6 @@
   </g>
   <g font-family="Verdana, DejaVu Sans, sans-serif" font-size="11" text-anchor="middle" fill="#fff">
     <text x="58.5" y="14">benchmarks</text>
-    <text x="129.0" y="14">40 papers</text>
+    <text x="129.0" y="14">41 papers</text>
   </g>
 </svg>
