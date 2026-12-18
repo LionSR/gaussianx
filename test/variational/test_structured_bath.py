@@ -195,6 +195,33 @@ def test_four_emitter_bath_loss_matches_lattice_and_decays_monotonically():
             np.testing.assert_allclose(rate, kap * (1.0 - r4), rtol=2e-2)
 
 
+def test_emitter_batch_matches_single_runs_with_padding():
+    """A padded batch of configurations reproduces the single-configuration lattice runs."""
+    with jax.enable_x64():
+        g, L, c = 0.1, 32, 16
+        t_grid = np.linspace(0.0, 12.0, 13)
+        single = sb.EmitterConfig(
+            positions=((c, c),),
+            detunings=jnp.zeros(1),
+            couplings=jnp.full((1,), g),
+            initial_amplitudes=jnp.ones(1, dtype=jnp.complex128),
+        )
+        expected = [
+            sb.evolve_emitters_2d_lattice(single, L, L, t_grid, dt=0.1).collective_amplitude,
+            sb.directional_emission_plaquette(0.0, g, n=1, L=L, t_grid=t_grid, dt=0.1).collective_amplitude,
+        ]
+        amplitudes = sb.evolve_emitter_batch_2d(
+            np.array([[(c, c), (0, 0), (1, 0), (2, 0)], [(c, c - 2), (c - 2, c), (c, c + 2), (c + 2, c)]]),
+            np.array([[g, 0.0, 0.0, 0.0], [g, g, g, g]]),
+            np.array([[1.0, 0.0, 0.0, 0.0], [0.5, -0.5, 0.5, -0.5]]),
+            L,
+            t_grid,
+            dt=0.1,
+            batch_size=2,
+        )
+        np.testing.assert_allclose(amplitudes, jnp.stack(expected), atol=1e-13)
+
+
 def test_exact_fock_crosscheck_2x2_and_3x3():
     """Exact 2x2 and 3x3 single- and two-emitter dynamics match `gaussianx.fock.ProductSpace` to < 1e-12."""
     with jax.enable_x64():

@@ -45,7 +45,7 @@ Architecture & Layer-4 reuse:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import lru_cache, partial
 import math
 from typing import Sequence
 
@@ -1735,6 +1735,111 @@ def _build_single_exc_matvec_2d(
     return apply_H, apply_H_flat
 
 
+def _substeps(t_np: np.ndarray, dt: float) -> tuple[int, Array]:
+    """Steps per output interval and their sizes, so that no step exceeds `dt`."""
+    dts_out = np.diff(t_np)
+    n_sub = max(1, int(math.ceil(float(dts_out.max()) / dt)))
+    return n_sub, jnp.asarray(dts_out / n_sub, dtype=jnp.float64)
+
+
+@partial(jax.jit, static_argnames=("n_sub",))
+def _strang_trajectory_2d(
+    wk_eff: Array,
+    pos_x: Array,
+    pos_y: Array,
+    det_eff: Array,
+    coup: Array,
+    c0: Array,
+    hs: Array,
+    *,
+    n_sub: int,
+) -> tuple[Array, Array, Array]:
+    r"""Strang split-step trajectory of emitters on a periodic lattice (`1705.06677v3` Eq. 4).
+
+    Each output interval takes `n_sub` steps of size `hs[i]`: half a step of the bath and
+    emitter phases, the exact $2\times 2$ rotation between each emitter and its site, and
+    the second half step. Returns the final bath in momentum space (unnormalized FFT),
+    the emitter amplitudes after every interval and the norm. An emitter with zero
+    coupling and amplitude is inert, which pads a batch to a common emitter number.
+    """
+    n_sites = wk_eff.size
+
+    def outer(carry, h):
+        phase_b_half = jnp.exp(-0.5j * wk_eff * h)
+        phase_e_half = jnp.exp(-0.5j * det_eff * h)
+        c_rot = jnp.cos(coup * h)
+        s_rot = -1.0j * jnp.sin(coup * h)
+
+        def step(state, _):
+            c_e, psi_k = state
+            c_e = phase_e_half * c_e
+            psi_r = jnp.fft.ifft2(phase_b_half * psi_k)
+            a_loc = psi_r[pos_x, pos_y]
+            psi_r = psi_r.at[pos_x, pos_y].set(s_rot * c_e + c_rot * a_loc)
+            c_e = phase_e_half * (c_rot * c_e + s_rot * a_loc)
+            return (c_e, phase_b_half * jnp.fft.fft2(psi_r)), None
+
+        (c_e, psi_k), _ = jax.lax.scan(step, carry, None, length=n_sub)
+        norm = jnp.sum(jnp.abs(c_e) ** 2) + jnp.sum(jnp.abs(psi_k) ** 2) / n_sites
+        return (c_e, psi_k), (c_e, norm)
+
+    psi_k0 = jnp.zeros(wk_eff.shape, dtype=jnp.complex128)
+    (_, psi_k), (c_hist, norm_hist) = jax.lax.scan(outer, (c0, psi_k0), hs)
+    return psi_k, c_hist, norm_hist
+
+
+def evolve_emitter_batch_2d(
+    positions: Array,
+    couplings: Array,
+    initial_amplitudes: Array,
+    L: int,
+    t_grid: Array,
+    *,
+    detunings: Array | None = None,
+    J: float | Array = 1.0,
+    dt: float = 0.2,
+    batch_size: int | None = None,
+) -> Array:
+    r"""Collective amplitudes $\langle\Phi_0|\Phi(t)\rangle$ for a batch of emitter configurations.
+
+    The configurations share one $L \times L$ periodic lattice and one time grid and
+    run through `jax.lax.map`, `batch_size` at a time, on whichever device holds the
+    arrays. Pad a configuration with fewer emitters by zero couplings and amplitudes at
+    unused, distinct sites.
+
+    Parameters
+    ----------
+    positions : Array
+        Integer sites of shape `(B, N_e, 2)`, distinct within a configuration.
+    couplings, initial_amplitudes : Array
+        Shape `(B, N_e)`.
+    t_grid : Array
+        Increasing sample times starting at zero.
+    detunings : Array, optional
+        Shape `(B, N_e)`. Defaults to the band centre.
+
+    Returns
+    -------
+    Array
+        Complex amplitudes of shape `(B, len(t_grid))`.
+    """
+    t_np = np.asarray(t_grid, dtype=np.float64)
+    n_sub, hs = _substeps(t_np, dt)
+    L_int = int(L)
+    wk = StructuredBath2D(Lx=L_int, Ly=L_int, J=jnp.asarray(J, dtype=jnp.float64)).dispersion().astype(jnp.complex128)
+    pos = jnp.asarray(positions, dtype=jnp.int32) % L_int
+    coup = jnp.asarray(couplings, dtype=jnp.float64)
+    c0 = jnp.asarray(initial_amplitudes, dtype=jnp.complex128)
+    det = jnp.zeros(coup.shape, jnp.complex128) if detunings is None else jnp.asarray(detunings, jnp.complex128)
+
+    def one(args):
+        pos_b, det_b, coup_b, c0_b = args
+        _, c_hist, _ = _strang_trajectory_2d(wk, pos_b[:, 0], pos_b[:, 1], det_b, coup_b, c0_b, hs, n_sub=n_sub)
+        return jnp.concatenate([c0_b[None], c_hist]) @ c0_b.conj()
+
+    return jax.lax.map(one, (pos, det, coup, c0), batch_size=batch_size)
+
+
 def evolve_emitters_2d_lattice(
     emitters: EmitterConfig,
     Lx: int,
@@ -1819,81 +1924,11 @@ def evolve_emitters_2d_lattice(
             norm_history=jnp.sum(pops, axis=-1),
         )
 
-    uniform = np.allclose(dts_out, dts_out[0], rtol=1e-9, atol=1e-12)
-    n_intervals = int(dts_out.size)
-
     if method == "split_step":
-        wk_eff = wk - 0.5j * kappa
-        det_eff = det - 0.5j * gamma_star
-
-        def _make_strang_step(h: Array):
-            phase_b_half = jnp.exp(-0.5j * wk_eff * h)
-            phase_e_half = jnp.exp(-0.5j * det_eff * h)
-            c_rot = jnp.cos(coup * h)
-            s_rot = -1.0j * jnp.sin(coup * h)
-
-            def _step(carry, _):
-                c_e, psi_k = carry
-                c_e = phase_e_half * c_e
-                psi_k = phase_b_half * psi_k
-                psi_r = jnp.fft.ifft2(psi_k)
-                a_loc = psi_r[pos_x, pos_y]
-                c_new = c_rot * c_e + s_rot * a_loc
-                a_new = s_rot * c_e + c_rot * a_loc
-                psi_r = psi_r.at[pos_x, pos_y].set(a_new)
-                psi_k = phase_b_half * jnp.fft.fft2(psi_r)
-                c_new = phase_e_half * c_new
-                return (c_new, psi_k), None
-
-            return _step
-
-        psi_k0 = jnp.zeros((bath.Lx, bath.Ly), dtype=jnp.complex128)
-        if uniform:
-            dt_int = float(dts_out[0])
-            n_sub = max(1, int(math.ceil(dt_int / dt)))
-            h = jnp.asarray(dt_int / n_sub, dtype=jnp.float64)
-            sub_step = _make_strang_step(h)
-
-            @jax.jit
-            def _run_uniform(c_init, pk_init):
-                def outer(carry, _):
-                    carry_n, _ = jax.lax.scan(sub_step, carry, None, length=n_sub)
-                    c_cur, pk_cur = carry_n
-                    nrm = jnp.sum(jnp.abs(c_cur) ** 2) + jnp.sum(jnp.abs(pk_cur) ** 2) / (
-                        bath.Lx * bath.Ly
-                    )
-                    return carry_n, (c_cur, nrm)
-
-                (c_fin, pk_fin), (c_hist, nrm_hist) = jax.lax.scan(
-                    outer, (c_init, pk_init), None, length=n_intervals
-                )
-                return c_fin, pk_fin, c_hist, nrm_hist
-
-            _, psi_k_fin, c_hist, nrm_hist = _run_uniform(c0, psi_k0)
-        else:
-            # Non-uniform t_grid: step interval-by-interval with fixed substeps per interval
-            max_dt = float(np.max(dts_out))
-            n_sub = max(1, int(math.ceil(max_dt / dt)))
-            hs = jnp.asarray(dts_out / n_sub, dtype=jnp.float64)
-
-            @jax.jit
-            def _run_nonuniform(c_init, pk_init, h_arr):
-                def outer(carry, h_step):
-                    sub_step = _make_strang_step(h_step)
-                    carry_n, _ = jax.lax.scan(sub_step, carry, None, length=n_sub)
-                    c_cur, pk_cur = carry_n
-                    nrm = jnp.sum(jnp.abs(c_cur) ** 2) + jnp.sum(jnp.abs(pk_cur) ** 2) / (
-                        bath.Lx * bath.Ly
-                    )
-                    return carry_n, (c_cur, nrm)
-
-                (c_fin, pk_fin), (c_hist, nrm_hist) = jax.lax.scan(
-                    outer, (c_init, pk_init), h_arr
-                )
-                return c_fin, pk_fin, c_hist, nrm_hist
-
-            _, psi_k_fin, c_hist, nrm_hist = _run_nonuniform(c0, psi_k0, hs)
-
+        n_sub, hs = _substeps(t_np, dt)
+        psi_k_fin, c_hist, nrm_hist = _strang_trajectory_2d(
+            wk - 0.5j * kappa, pos_x, pos_y, det - 0.5j * gamma_star, coup, c0, hs, n_sub=n_sub
+        )
         psi_r_fin = jnp.fft.ifft2(psi_k_fin)
         # Convert FFT-unnormalized psi_k to orthonormal C_k = (1/N) sum_n e^{-i k.n} C_n = fft2(C_n) / N
         psi_k_norm = psi_k_fin / math.sqrt(bath.Lx * bath.Ly)
@@ -2260,6 +2295,7 @@ __all__ = [
     "diagonal_emission_fraction",
     "directional_emission_plaquette",
     "evolve_emitters_1d_lattice",
+    "evolve_emitter_batch_2d",
     "evolve_emitters_2d_lattice",
     "evolve_four_emitter_subradiant_exact",
     "evolve_single_emitter_2d_exact",
