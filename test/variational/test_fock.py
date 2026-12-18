@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import jax
@@ -1003,3 +1004,40 @@ def test_solvers_krylov_and_noncontiguous_fermionic_partial_trace():
             fock.renyi2_entropy(rho_A, units="nats") / math.log(2.0),
             atol=1e-13,
         )
+
+
+def test_boson_number_sector_bilinear_matches_free_spectra():
+    """Sector spectra are sums of single-particle levels: multisets for bosons, sets under a hard core."""
+    n_modes, n_bosons = 5, 3
+    matrix = np.random.default_rng(0).normal(size=(n_modes, n_modes))
+    matrix = jnp.asarray(matrix + matrix.T)
+    tables = fock.boson_raising_tables(n_modes, n_bosons)
+    assert tables.dimension == math.comb(n_modes + n_bosons - 1, n_bosons)
+    assert all(np.unique(column).size == column.size for column in tables.target)
+
+    def dense(triplets):
+        rows, columns, elements = triplets
+        return jnp.zeros((tables.dimension,) * 2).at[rows, columns].add(elements)
+
+    levels = np.linalg.eigvalsh(np.asarray(matrix))
+    full = dense(fock.boson_sector_bilinear(matrix, tables))
+    expected = sorted(sum(c) for c in itertools.combinations_with_replacement(levels, n_bosons))
+    np.testing.assert_allclose(jnp.linalg.eigvalsh(full), expected, atol=1e-12)
+
+    vector = jnp.asarray(np.random.default_rng(1).normal(size=tables.dimension))
+    matvec = fock.sparse_matvec(*fock.boson_sector_bilinear(matrix, tables), tables.dimension)
+    np.testing.assert_allclose(matvec(vector), full @ vector, atol=1e-12)
+
+    # Hard-core bosons with nearest-neighbour hopping on an open chain are free fermions.
+    chain = jnp.asarray(np.diag(np.arange(1.0, n_modes + 1)) - np.eye(n_modes, k=1) - np.eye(n_modes, k=-1))
+    capped = dense(fock.boson_sector_bilinear(chain, tables, max_occupation=np.ones(n_modes, int)))
+    levels = np.linalg.eigvalsh(np.asarray(chain))
+    fermions_spectrum = sorted(sum(c) for c in itertools.combinations(levels, n_bosons))
+    spectrum = np.asarray(jnp.linalg.eigvalsh(capped))
+    forbidden = tables.dimension - len(fermions_spectrum)
+    assert np.count_nonzero(np.abs(spectrum) < 1e-13) >= forbidden
+    remaining = list(spectrum)
+    for value in fermions_spectrum:
+        nearest = int(np.argmin(np.abs(np.asarray(remaining) - value)))
+        assert abs(remaining.pop(nearest) - value) < 1e-11
+    np.testing.assert_allclose(remaining, 0, atol=1e-13)
