@@ -4,11 +4,11 @@ For one oscillator, `Delta_R[0]` gives the mean position and `Gamma_b[0, 0]` giv
 
 <figure class="doc-figure" markdown="1">
 
-[![The vacuum position density has mean zero and variance one. Displacement moves the mean to two. Squeezing halves the width and reduces the variance to one quarter.](docs/assets/overview/quadratures.svg)](docs/assets/overview/quadratures.svg)
+[![The vacuum sets the reference. Displacement moves the position distribution and squeezing narrows it.](docs/assets/overview/quadratures.svg)](docs/assets/overview/quadratures.svg)
 
 <figcaption markdown="1">
 
-[Displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) moves the peak. [Squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows it. The dashed curve shows the vacuum.
+[Displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) moves the peak. [Squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows it. The dashed curve is the vacuum, with zero mean and unit variance.
 
 </figcaption>
 
@@ -132,6 +132,8 @@ For fermions alone, use the **full Nambu trace** for $S = -\mathrm{tr}(\Gamma_f 
 ## Fields, energy, and time
 
 Use $t$ for real time, $\tau$ for imaginary-time flow, and $\beta = 1/T$ for inverse temperature. Always state whether an energy or free energy is total, per site, or shifted by a constant.
+
+For the unperturbed **Gaussian PEPS parent** in [Wahl et al., Fig. 3](https://arxiv.org/html/1405.0447v2#S2.F3), the single-particle energies are $-q$ and $+q$, where $q=\det(D-G_{\mathrm{in}})$. The band separation is $2q$. At $\lambda=1/2$ and $(k_x,k_y)=(\pi,\pi)$ the energies are $-4$ and $+4$, and the separation is $8$. Earlier versions of `wahl_frustration_free_hamiltonian_k` doubled the unperturbed term. The perturbation coefficients are unchanged.
 
 The **pure-state energy fields** $h_\Delta, h_b, h_m, h_f$ follow Shi, Demler & Cirac (2018). The gauge connection $O = U_S^{-1}\partial U_S$ adds moving-frame terms.
 

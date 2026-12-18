@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Strict 1-to-1 reproduction of Mochida & Ashida, Phys. Rev. B 110, 035158 (2024) [arXiv:2404.14148].
+"""Benchmark comparison for Mochida & Ashida, Phys. Rev. B 110, 035158 (2024) [arXiv:2404.14148].
 
-Reproduces all 3 numerical figures of *Cavity-enhanced Kondo effect*:
+Compares all 3 numerical figures of *Cavity-enhanced Kondo effect*:
   - Fig. 2(a–d): Cavity-enhanced Kondo temperature T_K/T_K0, Kondo screening length xi_K/xi_K0,
                  and universal collapse vs. g/T_K0 (N_e = 70 in a,c; N_e = 122 in b,d).
   - Fig. 3(a, b): Kondo-induced virtual photon energy hbar*omega_c*delta_N_ph/(k_B*T_K0)
                   and cavity–electron entanglement entropy S_EE(eta) (N_e = 122).
   - Fig. 4: Variational non-Gaussian state vs. poor person's scaling Eq. (29) (N_e = 70),
-            also documenting the N_e = 122 poor-person's-scaling curve printed in published Fig. 4.
+            also showing the inferred N_e = 122 scaling with a calibrated horizontal axis.
 
 Caches all computed datasets in `benchmarks/cavity_kondo/data/` and supports `--plot-only`.
 """
@@ -591,7 +591,7 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
                 lw=1.15,
                 label=rf"$j = {jv:.2f}$",
             )
-            # Literal Eq. (17) at N_e = 70 (dashed)
+            # Eq. (29) at the caption value N_e = 70 (dashed)
             tk0_pp = D_pp * math.exp(-1.0 / jv)
             y_pp70 = np.asarray(ck.poor_mans_kondo_temperature(etas_dense, jv, 70.0))
             ax4.plot(
@@ -602,14 +602,16 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
                 lw=1.35,
                 alpha=0.9,
             )
-            # Eq. (17) evaluated at N_e = 122 (dash-dot — matches printed Fig. 4 erratum!)
+            # Eq. (29) at the candidate N_e = 122 from the neighboring panels.
             etas_122 = np.linspace(0.0, 1.50, 200)
             y_pp122 = np.asarray(ck.poor_mans_kondo_temperature(etas_122, jv, 122.0))
-            # Use published x-scale T_K0_pp = D_pub * exp(-1/j) matching printed Fig. 4 dashed endpoints
-            D_pub = (1.50 / math.sqrt(70.0)) / 0.01891 * math.e
-            tk0_pub = D_pub * math.exp(-1.0 / jv)
+            # Fix the horizontal scale using the j=1 endpoint for this overlay.
+            # See methods/check_reproduction.py for a common calibration test.
+            g_122 = etas_122 / math.sqrt(122.0)
+            cutoff = g_122[-1] / 0.01891 * math.e
+            tk0_122 = cutoff * math.exp(-1.0 / jv)
             ax4.plot(
-                (etas_122 / math.sqrt(70.0)) / tk0_pub,
+                g_122 / tk0_122,
                 y_pp122,
                 color=colors4[ij],
                 ls="-.",
@@ -621,11 +623,35 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
         ax4.set_ylabel(r"$T_{\mathrm{K}} / T_{\mathrm{K}0}$")
         ax4.set_xlim(0.0, 0.022)
         ax4.set_ylim(1.0, 1.0145)
-        ax4.legend(loc="upper left", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=8.0)
+        ax4.legend(
+            loc="upper left",
+            frameon=True,
+            edgecolor=ng.plotting.GRAY,
+            framealpha=0.92,
+            fontsize=8.0,
+        )
 
-        ax4.text(0.0018, 1.0090, "non-Gaussian state\n(solid + markers)", fontsize=8.2, color=ng.plotting.INK)
-        ax4.text(0.0096, 1.0124, "Eq. (29)\n($N_{\\mathrm{e}} = 70$, dashed)", fontsize=7.6, color=ng.plotting.INK)
-        ax4.text(0.0110, 1.0033, "Eq. (29) at $N_{\\mathrm{e}} = 122$\n(dash-dot; printed in Fig. 4)", fontsize=7.6, color=ng.plotting.INK)
+        ax4.text(
+            0.0018,
+            1.0090,
+            "non-Gaussian state\n(solid + markers)",
+            fontsize=8.2,
+            color=ng.plotting.INK,
+        )
+        ax4.text(
+            0.0096,
+            1.0124,
+            "Eq. (29)\n($N_{\\mathrm{e}} = 70$, dashed)",
+            fontsize=7.6,
+            color=ng.plotting.INK,
+        )
+        ax4.text(
+            0.0110,
+            1.0033,
+            "Eq. (29) at $N_{\\mathrm{e}} = 122$\n(dash-dot, inferred)",
+            fontsize=7.6,
+            color=ng.plotting.INK,
+        )
 
         pdf4 = ROOT / "fig4_poor_mans_scaling.pdf"
         ng.plotting.savepdf(fig4, pdf4)
