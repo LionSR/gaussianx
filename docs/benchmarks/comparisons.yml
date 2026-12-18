@@ -7,7 +7,7 @@ intro: |-
 
   The [reproduction protocol](../docs/benchmarks/protocol.md) explains how to compare one result, test a plausible alternative and report what remains **Open**. The two optional scores describe **severity** (how much changes) and **confidence** (how clear the difference is). Both run from 1 to 5.
 
-  **◐ Partial comparison** means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
+  {tag:partial} means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
 
   [Browse the notes](https://sirui-lu.com/gaussianx/benchmarks/#reproduction-notes), see the [Reproduction queue](TODO.md) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
 
@@ -155,8 +155,9 @@ sections:
           [Paired Jordan–Wigner strings by one
           Pfaffian](ions/README.md#jordanwigner-strings-in-paired-states); [optimized Slater and paired
           states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv)
+        coverage: trapped-ions.fig2
         limits: >-
-          **◐ Fig. 2 uses 32 ions with checks at 48.** The stiff chain at strong coupling agrees within
+          **Fig. 2 uses 32 ions with checks at 48.** The stiff chain at strong coupling agrees within
           one pixel. At $F_z\le2.8$, our energy lies below both published curves. The soft chain lies
           $0.03$ above the published NGS energy (cause unidentified). Phase boundaries are located via
           single crossings at $N=24$, $48$, and $96$ (4.62 and 2.68 versus the quoted 4.5 and 2.6),
@@ -172,8 +173,9 @@ sections:
           [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu =
           1/2$)](ions/compute_figS6_and_fig2.py) ([CSV](ions/s6_domain_wall.csv), [Fig.
           S6](ions/figS6_2108_domain_wall.pdf))
+        coverage: trapped-ions.figs6
         limits: >-
-          **◐ The domain-wall scan stops at 96 ions.** Reports both literal $W_{z,\mathrm{S46}}$ and
+          **The domain-wall scan stops at 96 ions.** Reports both literal $W_{z,\mathrm{S46}}$ and
           $\sqrt{W_{z,\mathrm{S46}}}$ up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at $F_z = 8$).
           Reaching $N = 400$ needs nested Pfaffian updates below $O(N^5)$.
 
@@ -281,8 +283,9 @@ sections:
           [Figs. 3–4](qsk/fig3_4_entropy.pdf), [field, magnetization and thermal checks](qsk/fig5_finite_h_and_thermal.pdf))
           across $N=8$–$200$. The last plot compares (a) with [Fig. 5][spins.2204-fig5] and (b) with
           [Fig. 6][spins.2204-fig6]. Panels (c–d) test the thermal extension. [GPU Slurm script](qsk/submit_slurm.sh)
+        coverage: spins.2204-fig5
         limits: >-
-          **◐ Fig. 5 uses 50 of 150 spins. Exact comparisons in Figs. 1 and 6 stop at 12 spins.**
+          **Fig. 5 uses 50 of 150 spins. Exact comparisons in Figs. 1 and 6 stop at 12 spins.**
           Larger runs use `N=20, 30, 50, 100, 200`, `1000` disorder realizations and `16,384` spin-1 MC
           samples on an AMD Instinct MI300A APU in `6,426.9 s`. The calculation reproduces $6.3\times$–$6.6\times$ energy-error reduction at $N=8,12$ (`200`
           samples), PT2 energy gain $(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N \to 0.04155$ at $N=100$
@@ -326,8 +329,9 @@ sections:
           crossover](parity_impurity/fig2_kondo_quench.pdf), and [pure Anderson correlations &
           spectrum](parity_impurity/fig4_anderson_parity.pdf) via `SpinParityDecoupling`,
           `AndersonParity`, and `models.kondo_parity` ([notes](parity_impurity/README.md))
+        coverage: kondo.1801-fig1
         limits: >-
-          **◐ Ashida et al. used $L=400$ in the PRL.** The equilibrium checks use $L=200$ (401 unfolded
+          **Ashida et al. used $L=400$ in the PRL.** The equilibrium checks use $L=200$ (401 unfolded
           sites on a CPU node: $\Sigma_\chi=-0.749$, $\xi_K\propto e^{1.07/j}$, exact Bethe Ansatz
           $m(h_z/T_K)$). The quench uses $L=151$ (`1996.5s`, `SU(2) AFM` $m_z(20)=0.0006$, Regime
           III $\min m_z=-0.2054$, $\max\lvert\Delta E\rvert\le 5.74\times 10^{-5}$). The Anderson checks
@@ -339,8 +343,9 @@ sections:
           SC-Kondo](parity_impurity/fig5_2d_sc_kondo.pdf), and [two-lead Kondo/SC
           transport](parity_impurity/fig6_two_lead_transport.pdf) via `SpinParityDecoupling` and
           `models.kondo_parity` ([notes](parity_impurity/README.md))
+        coverage: kondo.1802-fig7
         limits: >-
-          **◐ The PRB transport panels use 32–48 sites per lead.** The 1D superconducting bath
+          **The PRB transport panels use 32–48 sites per lead.** The 1D superconducting bath
           uses $N=151$ for [Fig. 1(d)][josephson.fig1] and [Fig. 2(a)][josephson.fig2] of `2501`.
           The [junction check][josephson.fig5] uses $L_{\mathrm{lead}}=60$ (`458.6s`, $J_c=1.704, 1.911, 2.129, 2.551$, exact $\pi$-shift and
           $0\text{–}\pi$ junction reversal; documents a lower-energy $\pi$-kink soliton singlet at
@@ -354,8 +359,9 @@ sections:
         calculation: >-
           [Vibrating Anderson–Holstein THz-STM](parity_impurity/fig7_anderson_holstein.pdf) via
           `AndersonParity` and `models.anderson_holstein` ([notes](parity_impurity/README.md))
+        coverage: junction.fig7
         limits: >-
-          **◐ The gallery uses 48–60 vs 100 sites per lead in Figs. 7–11.** A separate run uses
+          **The gallery uses 48–60 vs 100 sites per lead in Figs. 7–11.** A separate run uses
           $L_{\mathrm{lead}}=80$ on a CPU node (`822.7s`): sharp polaron transition, $10^3\times$ lower
           energy error than pure Gaussian vs Fock ED, moving vs static $+47.7\%$ error, and pure
           Gaussian $16\times$ phonon underestimate.
@@ -402,8 +408,9 @@ sections:
           scaling](boson_kondo/fig3_autocorr_and_scaling.pdf), [Fock ED & App. A ground
           state](boson_kondo/fig4_validation_and_ground.pdf)) via `BosonParityDecoupling`, `BosonKet`,
           and `models.boson_kondo`
+        coverage: rydberg.1905a-fig4
         limits: >-
-          **◐ PRL [Fig. 4][rydberg.1905a-fig4] and PRA Figs. [1][rydberg.1905b-fig1] and
+          **PRL [Fig. 4][rydberg.1905a-fig4] and PRA Figs. [1][rydberg.1905b-fig1] and
           [3][rydberg.1905b-fig3] use 32 bath modes in the gallery.** The higher-resolution run uses
           `N_b = 80, N_grid = 1600` (CPU node, 70m24s): bound states `(-21.41, -13.70, -3.76)` kHz match `(-21.5,
           -13.1, -3.8)` kHz; static $m\to\infty$ plateaus `0.130, 0.252, 0.521` match `0.11, 0.25,
@@ -427,8 +434,9 @@ sections:
           Ramsey](fermi_polaron/fig2_1d_correlations_and_ramsey.pdf), [2D crossing &
           residues](fermi_polaron/fig3_2d_polaron_molecule.pdf), [2D Ramsey & molecular
           RF](fermi_polaron/fig4_2d_ramsey_rf.pdf)) via `models.fermi_polaron`
+        coverage: fermi-polaron.2008-fig3
         limits: >-
-          **◐ The 1D gallery uses 151 vs 251 fermions in Fig. 3.** 1D dispersion matches exact McGuire
+          **The 1D gallery uses 151 vs 251 fermions in Fig. 3.** 1D dispersion matches exact McGuire
           Bethe Ansatz to `0.6%–1.0%`; RPA collective peak at `0.720` matches `0.71`; 2D radial
           equal-mass crossing at `x_c = 2.232` (`E = -0.352 E_F`, $\delta_p = k_F/40$ on an NVIDIA V100
           GPU) matches `2.2` (`-0.35 E_F`). The recoil exchange in [Eq. (21)][fermi-polaron.2209-eq21]
@@ -440,8 +448,9 @@ sections:
           [Heavy 3D Fermi polaron FDA, bosonization & Toeplitz asymptotics](fermi_polaron/README.md)
           ([reproduce_1702_08587.py](fermi_polaron/reproduce_1702_08587.py)) via
           `observable.fermion_fda` and `models.fermi_polaron.heavy_fda`
+        coverage: ramsey.fig4
         limits: >-
-          **◐ Theory only in Figs. 4 and 17.** We compare 17 numerical figures. The functional
+          **Theory only in Figs. 4 and 17.** We compare 17 numerical figures. The functional
           determinant agrees with a Fock-space trace to `< 1e-13`. The calculation resolves Ramsey
           contrast down to `5.5e-18` and the crossover in the high-frequency tail over five decades.
           [Checks of the plotted curves and paper conventions](https://github.com/LionSR/gaussianx/issues/147).
@@ -459,8 +468,9 @@ sections:
           `models.ngsed`. [Fock ED and Holstein checks](ngsed/fig1_validation_and_holstein.pdf),
           [phase diagram](ngsed/fig2_hh_phase_diagram.pdf) and
           [appendix comparisons](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-11-appendix-a1-finite-temperature-convergence-vs-beta-1t).
+        coverage: charge-order.1910-fig2
         limits: >-
-          **◐ NGSED uses 8 or 10 sites, compared with 16 in the paper.** The four-mode Fock ED
+          **NGSED uses 8 or 10 sites, compared with 16 in the paper.** The four-mode Fock ED
           check agrees to `< 1e-13`. On the 10-site tilted periodic cluster ($D=63{,}504$, NVIDIA
           V100 GPU), the AFM–CDW boundary falls below $u=2\lambda$. For $\lambda=2$,
           `u_cross = 3.592` at $\omega=5t$ and `3.000` at $\omega=t$. The $4\times 4$ cluster
@@ -469,8 +479,9 @@ sections:
         calculation: >-
           [Kählerized TD-NGSED](ngsed/README.md) with `geometry.krylov` and `models.ngsed`.
           [Pump dynamics and the Fig. 5 check](ngsed/fig3_td_ngsed_pump.pdf).
+        coverage: charge-order.2101-fig2
         limits: >-
-          **◐ Doped pump runs use 8–10 sites vs 16.** For [Fig. 5][charge-order.2101-fig5], an
+          **Doped pump runs use 8–10 sites vs 16.** For [Fig. 5][charge-order.2101-fig5], an
           [eight-site check](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5)
           tests three pulse widths. Late-time pairing remains open. The ten-site control gives
           $S_0=3.86$. The doped run shows light-driven CDW melting ($N(\pi,\pi): 4.134 \to 1.530$)
@@ -487,8 +498,9 @@ sections:
           cylinders](ngsmps/README.md) ([2×4 exact cross-check, 2×6 AFM–CDW crossover & bond
           convergence](ngsmps/fig1_ngsmps_cylinder.pdf)) via `MatterBackend`,
           `models.ngsed.solve_ngsmps_realspace_ground`, and optional `gaussianx.tn.QuimbMPSBackend`
+        coverage: cylinder.fig1
         limits: >-
-          **◐ Gallery clusters have up to 12 sites.** On $2\times 4$ ($N=8, D=4{,}900$), NGSMPS
+          **Gallery clusters have up to 12 sites.** On $2\times 4$ ($N=8, D=4{,}900$), NGSMPS
           ($\chi=192$) reproduces exact NGSED to $\lvert\Delta E\rvert/N \in [5.9\times 10^{-12},
           3.2\times 10^{-8}]$ ($\mathrm{Var}(N)\le 8.4\times 10^{-10}$). On beyond-ED $2\times 6$
           ($N=12, D=853{,}776$, $U=3t, \omega_0=2t$), resolves the retarded AFM–CDW transition at
@@ -508,8 +520,9 @@ sections:
           correlations](rabi_hubbard/fig_main2_qpt.pdf) across the transition. [Individual
           chains](rabi_hubbard/fig_s6_individual_sizes.pdf) and [uniform
           chains](rabi_hubbard/fig_s5_dmrg_scaling.pdf) use different geometries.
+        coverage: rabi.figs5
         limits: >-
-          **◐ Fig. S5 reaches 24 of 30 ions.** The scaled correlations cross near 1.038 times the
+          **Fig. S5 reaches 24 of 30 ions.** The scaled correlations cross near 1.038 times the
           mean-field coupling, compared with about 1.03 in the paper. [Fig.
           S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) compares instantaneous ground states with
           measured quenches.
@@ -589,8 +602,9 @@ sections:
           point](lcgs_impurity/README.md) ([Impurity checks](lcgs_impurity/fig1_boutin_bauer_impurity.pdf)) via
           `minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`,
           `operator.fermion_spin_exchange_word`, and `observable.gaussian_sum_renyi2_entropy`
+        coverage: screening.fig1
         limits: >-
-          **◐ The impurity gallery uses 40 vs 500 sites in Figs. 1–3.** On $L=16$ SIAM ($U/\Gamma=5,
+          **The impurity gallery uses 40 vs 500 sites in Figs. 1–3.** On $L=16$ SIAM ($U/\Gamma=5,
           M=8$), reaches exact variance $\delta_H^2 = 5.89\times 10^{-6}$ ($95\times$ lower than
           `greedy_fed` + `varpro`) and screening residual $\Sigma(L-1) = 3.67\times 10^{-7}$. On 6-site
           ED, errors drop to $2.98\times 10^{-7}$ (SIAM, $M=12$) and $5.49\times 10^{-6}$ (2CK, $M=16$).
@@ -618,8 +632,9 @@ sections:
         calculation: >-
           [Ground states and thermal pairing](kraus_hubbard/README.md) from generalized Hartree–Fock
           theory. [Reproduction script](kraus_hubbard/reproduce_1005_5284.py)
+        coverage: hubbard.1005-fig10
         limits: >-
-          **◐ [Fig. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) uses 10 × 10 sites for spin
+          **[Fig. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) uses 10 × 10 sites for spin
           correlations. The paper uses 24 × 24.** The half-filled energies in Fig. 2 agree with the
           exact gHFT solution to `2.35e-15`.
       - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
@@ -694,8 +709,9 @@ sections:
           On a $4097^2$ grid $p_{64,1}$ reaches 1.0002 times its asymptote. Periodic wraparound affects $q_{255,1}$. The [Appendix B][chiral.0904-appb] sign check recovers [Eq. (9)][chiral.0904-eq9].
       - target: "Wahl et al. (2013) · [Fig. 2][chiral.1308-fig2]"
         calculation: "[Correlation decay and parent bands](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-2)"
+        coverage: chiral.1308-fig2
         limits: >-
-          **Open.** Fourier normalization alone cannot reconcile the two correlation curves. The earlier parent dispersion fits the inset more closely.
+          Fourier normalization alone cannot reconcile the two correlation curves. The earlier parent dispersion fits the inset more closely.
       - target: "Wahl et al. (2013) · [Fig. 3][chiral.1308-fig3]"
         calculation: "[Variational fits on 10 × 10 sites](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-3)"
         limits: >-

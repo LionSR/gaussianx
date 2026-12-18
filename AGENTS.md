@@ -80,6 +80,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
 - Update `docs/` and `benchmarks/README.md` when adding public modules or completed benchmarks.
+- Follow the [reproduction philosophy](docs/benchmarks/protocol.md#reproduction-philosophy) and [benchmark authoring guide](docs/scripts/README.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
 
 ### Figures (`gaussianx.plotting`)
 

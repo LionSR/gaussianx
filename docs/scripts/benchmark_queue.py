@@ -5,20 +5,46 @@ import re
 from typing import Annotated, Literal, get_args
 
 import msgspec
-from benchmark_data import DATA, anchor, notes, read
+from benchmark_data import (
+    DATA,
+    anchor,
+    check_tags,
+    item_tags,
+    ledgers,
+    matching_rows,
+    notes,
+    queue_tags,
+    read,
+    reference,
+    resolved,
+    tag_config,
+    target_label,
+    targets,
+    visible_tags,
+    vocabulary,
+)
 from markdown.extensions.toc import slugify
 
 Text = Annotated[str, msgspec.Meta(pattern=r"\S")]
 Slug = Annotated[str, msgspec.Meta(pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")]
 Parameter = Annotated[str, msgspec.Meta(pattern=r"^[a-z][a-z0-9_]*$")]
-Scalar = Text | int | float
+
+
+class Measurement(msgspec.Struct, forbid_unknown_fields=True):
+    """Reuse the paper's declared setting or the value read from a saved run."""
+
+    measurement: Slug
+    side: Literal["local", "paper"]
+
+
+Scalar = Text | int | float | Measurement
 Settings = Annotated[
     dict[Parameter, Scalar | Annotated[list[Scalar], msgspec.Meta(min_length=1)]],
     msgspec.Meta(min_length=1),
 ]
 Terms = Annotated[list[Text], msgspec.Meta(min_length=1)]
-Need = Literal["source", "data", "compute"]
-Outcome = Literal["matched", "verified", "partial", "inferred", "open"]
+Need = Literal[tuple(tag_config()["groups"]["need"]["tags"])]
+Outcome = Literal[tuple(tag_config()["views"]["review"])]
 Field = Literal["Claim", "Evidence", "Comparison", "Limits"]
 
 
@@ -79,6 +105,13 @@ class Check(Request, kw_only=True):
     page: Slug
     anchor: Text
     compare: Text
+    tags: (
+        Annotated[
+            list[Literal[tuple(tag_config()["allow"]["task"])]],
+            msgspec.Meta(min_length=1),
+        ]
+        | None
+    ) = None
 
 
 class Run(Check, kw_only=True):
@@ -94,9 +127,30 @@ class Queue(Record):
     questions: Text
 
 
-def resolved(record: dict) -> bool:
-    """A verified convention closes a question, never a request to reproduce a run."""
-    return (record.get("result") or {}).get("outcome") in {"matched", "verified"}
+def report_spec(protocol: dict) -> dict:
+    """One vocabulary supplies the guide, report form, CLI and queue export."""
+    return dict(
+        protocol["report"],
+        needs={
+            key: {"label": entry["label"], "evidence": entry["meaning"]}
+            for key, entry in tag_config()["groups"]["need"]["tags"].items()
+        },
+        outcomes={
+            key: vocabulary()[key]["meaning"] for key in tag_config()["views"]["review"]
+        },
+    )
+
+
+def _setting(value, measurements: dict):
+    if isinstance(value, list):
+        return [_setting(v, measurements) for v in value]
+    if not isinstance(value, dict):
+        return value
+    name = value["measurement"]
+    try:
+        return measurements[name][value["side"]]
+    except KeyError as exc:
+        raise ValueError(f"unknown measurement {name}.{value['side']}") from exc
 
 
 def _anchors(page: dict) -> set[str]:
@@ -115,16 +169,14 @@ def _sources(page: dict, refs: list[str]) -> dict:
     }
     sources = {}
     for ref in refs:
-        key = ref.partition("(")[0]
+        key = reference(ref)
         match = re.fullmatch(r"(?:\w+-)?(fig|table)([a-z0-9]+)(\([\w,–-]+\))?", ref)
         if key not in papers or not match:
             raise ValueError(f"{page['path']}: unknown figure or table {ref}")
-        kind, number, panel = match.groups()
-        label = ("Fig. " if kind == "fig" else "Table ") + number.upper()
         if ref in sources:
             raise ValueError(f"duplicate panel {ref}")
         sources[ref] = {
-            "panel": label + (panel or ""),
+            "panel": target_label(ref),
             "arxiv": papers[key]["arxiv"],
             "authors": papers[key]["authors"],
             "url": page["urls"][key],
@@ -144,7 +196,11 @@ def _requests(spec: Queue, pages: dict):
             if "question" not in note:
                 continue
             try:
-                question = msgspec.convert(note["question"], type=Question)
+                if "refs" in note["question"]:
+                    raise ValueError(f"{page['path']}: put the references on the note")
+                question = msgspec.convert(
+                    dict(note["question"], refs=targets(note)), type=Question
+                )
                 compare = msgspec.convert(note.get("next_check"), type=Text)
             except msgspec.ValidationError as e:
                 raise ValueError(f"{page['path']}: {note['note']}: {e}") from e
@@ -158,14 +214,18 @@ def _requests(spec: Queue, pages: dict):
                     "anchor": anchor(note),
                     "title": note["note"],
                     "compare": compare,
-                    **{k: note[k] for k in ("severity", "confidence") if k in note},
+                    "tags": item_tags(note),
+                    **{
+                        vocabulary()[code]["kind"]: int(code[1:])
+                        for code in visible_tags(note, "scores")
+                    },
                 },
             )
 
 
 def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
     """Build the same records for the website, GitHub checklist and JSON readers."""
-    report = msgspec.convert(protocol["report"], type=Report)
+    report = msgspec.convert(report_spec(protocol), type=Report)
     try:
         spec = msgspec.convert(data, type=Queue)
     except msgspec.ValidationError as e:
@@ -190,6 +250,21 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
         try:
             json.dumps(task, allow_nan=False)
             sources = _sources(page, task.pop("refs"))
+            affected = matching_rows(page, list(sources))
+            if any(ledgers(page)):
+                for ref in sources:
+                    if not matching_rows(page, [ref]):
+                        raise ValueError(f"no coverage row for {ref}")
+            if kind != "question":
+                check_tags(task, "task", key)
+            linked = {
+                name: measurement
+                for name, measurement in page.get("measurements", {}).items()
+                if any(measurement in row.get("limits", []) for row in affected)
+            }
+            for group in ("baseline", "target"):
+                for name, value in task.get(group, {}).items():
+                    task[group][name] = _setting(value, linked)
         except ValueError as e:
             raise ValueError(f"{key}: {e}") from e
         extra = task.get("baseline", {}).keys() - task["target"].keys()
@@ -199,11 +274,29 @@ def build_queue(pages: dict, data: dict, protocol: dict) -> dict:
             )
         if result := task.get("result"):
             if resolved(task):
-                expected = "matched" if kind == "run" else "verified"
+                expected = next(
+                    k
+                    for k in tag_config()["views"]["review"]
+                    if kind in vocabulary()[k].get("closes", [])
+                )
                 if result["outcome"] != expected:
                     raise ValueError(f"{key}: only {expected} closes a {kind}")
             elif not result.get("limits"):
                 raise ValueError(f"{key}: explain the limits of an unresolved result")
+        action = "done" if resolved(task) else "open" if kind == "question" else kind
+        details = queue_tags(affected if kind != "question" else [], task)
+        if result:
+            outcome = result["outcome"]
+            group = vocabulary()[outcome]["kind"]
+            # A reviewed outcome is specific to this task. It may differ
+            # from the earlier comparison that supplied its starting point.
+            if group != "work":
+                if tag_config()["groups"][group].get("exclusive"):
+                    details = [
+                        tag for tag in details if vocabulary()[tag]["kind"] != group
+                    ]
+                details.append(outcome)
+        task["tags"] = list(dict.fromkeys([action, task["needs"], *details]))
         tasks[key] = {
             "kind": kind,
             "status": "done" if resolved(task) else "open",

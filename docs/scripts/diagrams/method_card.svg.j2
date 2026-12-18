@@ -2,10 +2,11 @@
 {% set width, height = (660,1360) if portrait else (1200,1200) %}
 {% set key = plate.key %}
 {% set setup = {"kondo":"Ground state", "symmetry":"Half filling · small basis"}.get(key, plate.setup) %}
+{% if plate.scope %}{% set setup = plate.scope ~ " · " ~ setup %}{% endif %}
 {% set xlabel = {"bose-hubbard":"Time", "kondo":"Applied magnetic field", "bosonic-code":"Position"}.get(key, plate.plot.xlabel) %}
 {% set ylabel = {"phonon":"Lattice displacement", "symmetry":"Correlation energy recovered"}.get(key, plate.plot.ylabel) %}
 {% block title %}{{ system }} · {{ plate.question }}{% endblock %}
-{% block description %}Qualitative sketch. {{ plate.topic }}. {% if plate.partial %}Partial comparison. {% endif %}{{ setup }}. {{ plate.answer }} {% if key == 'bose-hubbard' %}The higher-momentum excitation decays. {% endif %}{{ reason }} {% for route in routes %}{{ route[0] }} → {{ route[1] }}. {% endfor %}{% endblock %}
+{% block description %}Qualitative sketch. {{ plate.topic }}. {{ setup }}. {{ plate.answer }} {% if key == 'bose-hubbard' %}The higher-momentum excitation decays. {% endif %}{{ reason }} {% for route in routes %}{{ route[0] }} → {{ route[1] }}. {% endfor %}{% endblock %}
 
 {# The paths illustrate trends only. The gallery carries the calibrated axes. #}
 {% macro sketch() %}
@@ -83,7 +84,7 @@
     <path class="line muted" d="M{{ start }} {{ top }}H{{ elbow }}L{{ end }} {{ 2*y }}"/>
     <text class="axis" x="{{ side*(255 if portrait else 190) }}" y="{{ -14 if loop.first else 209 }}" text-anchor="{{ 'start' if loop.first else 'end' }}">{{ label }}</text>
     {% endfor %}
-    <text class="axis {{ 'rust' if plate.partial else 'muted' }}" text-anchor="middle" y="256">{% if plate.partial %}◐ Partial · {% endif %}{{ setup }}</text>
+    <text class="axis {{ 'rust' if plate.scope else 'muted' }}" text-anchor="middle" y="256">{{ setup }}</text>
   </g>
   {{ sketch() }}
   {% if portrait %}

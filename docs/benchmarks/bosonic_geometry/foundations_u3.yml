@@ -9,12 +9,12 @@ intro: |-
 
 papers:
   - arxiv: 2010.15518v4
-    status: Theory
+    tags: [theory-paper]
     authors: Hackl & Bianchi (2021)
     comparison: Identities
     coverage: Analytical Gaussian identities checked in Fock space
   - arxiv: 2409.11628v1
-    status: Partial
+    tags: [partial]
     anchor: arxiv240911628-figure-4-time-evolution-of-complex-phase
     authors: Guaita, Hackl & Quella (2024)
     comparison: Figs. 4, 6, 8
@@ -46,62 +46,94 @@ modules: |-
 compute: |-
   Single CPU workstation (float64) · ~60 s for `arXiv:2409.11628` Figs. 4, 6, 8 (2.8 s for the $181 \times 181$ bosonic grid) · ~96 s for Fig. 1 foundations + $L = 20$ two-impurity Kondo · full $L = 60$ ($R = 1\text{–}16$) joint sweep on a CPU node (float64).
 
+notes:
+  - note: Individual phase trajectories in Fig. 4
+    tags: [missing, sampling]
+    refs: [2409-fig4]
+    question:
+      id: hamiltonian-phase-traces
+      needs: data
+      target:
+        modes: 4
+        hamiltonians: original
+      observables: [bosonic overlap phase, fermionic overlap phase]
+    body: |-
+      The four-mode calculation recovers the branch crossings. The curves here use a separate deterministic draw.
+    next_check: |-
+      Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
+
+  - note: Use the metaplectic generator and fourth root for Fig. 6
+    tags: [s4, c5, formula]
+    refs: [2409-fig6, 2409-eq189, 2409-eq195, 2409-eq196, 2409-eq197]
+    body: |-
+      Fock-space and metaplectic checks of [Section V.A][2409-secva] of arXiv:2409.11628 give four differences from the printed equations. The resulting modulus and phase agree with [Fig. 6][2409-fig6].
+
+      1. **[Eq. (189)][2409-eq189]:** Prints $\widehat{X} = -i(\hat{p}^2 - \hat{q}^2)/2 = \frac{i}{2}(\hat{a}^{\dagger 2} - \hat{a}^2)$. Substituting $\hat{q} = (\hat{a}+\hat{a}^\dagger)/\sqrt{2}$ and $\hat{p} = -i(\hat{a}-\hat{a}^\dagger)/\sqrt{2}$ actually gives the anti-Hermitian generator $\widehat{X} = +\frac{i}{2}(\hat{a}^{\dagger 2} + \hat{a}^2)$.
+      2. **[Eq. (195)][2409-eq195]:** Prints $\langle J|e^{\widehat{K}}|J\rangle^{+2} = \cosh\sqrt{a^2-c^2} + \frac{ic}{\sqrt{a^2-c^2}}\sinh\sqrt{a^2-c^2}$ instead of the reciprocal $\langle J|e^{\widehat{K}}|J\rangle^{-2}$.
+      3. **[Eq. (196)][2409-eq196]:** Labels the right-hand side $\frac{2(a^2-c^2)}{a^2 - 2c^2 + a^2\cosh(2\sqrt{a^2-c^2})}$ as $|\langle J|e^{\widehat{K}}|J\rangle|^2$, when it actually equals $|\langle J|e^{\widehat{K}}|J\rangle|^4$. Along $c = 0$, the contours of published Fig. 6 sit at $a = \operatorname{arccosh}(v^{-2}) = 1.016, 1.681, 2.519, 3.912$, so the figure plots the true modulus $v = (\text{RHS})^{1/4}$.
+      4. **[Eq. (197)][2409-eq197]:** Drops the square on $\cos(R)$ in the denominator of the $a^2 \le c^2$ branch. The denominator should be $c + (R-c)\cos^2 R$, not $c + (R-c)\cos R$.
+
+  - note: Include the half-angle in the generator for Fig. 8
+    tags: [s3, c4, formula]
+    refs: [2409-fig8, 2409-eq220]
+    body: |-
+      In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$. It also prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which comes from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
+
 content:
   - section: Coverage Ledger
 
   - section: arXiv:2010.15518 (SciPost Phys. Core 4, 025) — 0 numerical figures, 0 numerical tables
     level: 3
 
-  - table:
+  - ledger:
       columns:
-        - Published item
-        - Type
-        - Status
-        - Benchmark section
+        item: Published item
+        type: Type
+        status: Status
+        section: Benchmark section
       rows:
-        - - Figs. 1–2
-          - Schematic (Kähler triangle; 2-out-of-3 group intersection)
-          - Non-numerical schematic
-          - —
-        - - Tables 1–5
-          - Analytical formula summary tables
-          - Verified via unit tests & diagnostics
-          - |-
+        - item: Figs. 1–2
+          type: Schematic (Kähler triangle; 2-out-of-3 group intersection)
+          section: —
+          tags: [schematic]
+        - item: Tables 1–5
+          type: Analytical formula summary tables
+          section: |-
             [Foundations Diagnostics](#diagnostics-kahler-bipartitions-4pi-double-cover-and-u3-parity-filter)
+          tags: [compared]
+          detail: Unit tests and diagnostics
 
   - section: arXiv:2409.11628 — 3/3 numerical figures, 0 numerical tables
     level: 3
 
-  - table:
+  - ledger:
       columns:
-        - Published item
-        - Type
-        - Status
-        - Benchmark section
+        item: Published item
+        type: Type
+        status: Status
+        section: Benchmark section
       rows:
-        - - Figs. 1, 2, 3, 5, 7
-          - Schematic (group intersections & double-cover fiber bundles)
-          - Non-numerical schematic
-          - —
-        - - Tables 1–2
-          - Conceptual summary & real Jordan normal form blocks
-          - Non-numerical reference table
-          - —
-        - - Fig. 4(a, b)
-          - Numerical (4-mode bosonic & fermionic phase evolution)
-          - Compared · Open for individual trajectories
-          - |-
-            [Figure 4](#arxiv240911628-figure-4-time-evolution-of-complex-phase)
-        - - Fig. 6
-          - Numerical (1-mode bosonic $\langle J \vert e^{a\widehat{X}+c\widehat{Z}} \vert J \rangle$)
-          - Compared
-          - |-
-            [Figure 6](#arxiv240911628-figure-6-bosonic-metaplectic-overlap-map)
-        - - Fig. 8
-          - Numerical (2-mode fermionic $\langle J \vert e^{-i\hat{H}} \vert J \rangle$)
-          - Compared
-          - |-
-            [Figure 8](#arxiv240911628-figure-8-fermionic-spin4-overlap-map)
+        - item: Figs. 1, 2, 3, 5, 7
+          type: Schematic (group intersections & double-cover fiber bundles)
+          section: —
+          tags: [schematic]
+        - item: Tables 1–2
+          type: Conceptual summary & real Jordan normal form blocks
+          section: —
+          tags: [reference]
+        - item: Fig. 4(a, b)
+          type: Numerical (4-mode bosonic & fermionic phase evolution)
+          section: "[Figure 4](#arxiv240911628-figure-4-time-evolution-of-complex-phase)"
+          refs: [2409-fig4]
+          tags: [compared]
+        - refs: [2409-fig6]
+          type: Numerical (1-mode bosonic $\langle J \vert e^{a\widehat{X}+c\widehat{Z}} \vert J \rangle$)
+          section: "[Figure 6](#arxiv240911628-figure-6-bosonic-metaplectic-overlap-map)"
+          tags: [compared]
+        - refs: [2409-fig8]
+          type: Numerical (2-mode fermionic $\langle J \vert e^{-i\hat{H}} \vert J \rangle$)
+          section: "[Figure 8](#arxiv240911628-figure-8-fermionic-spin4-overlap-map)"
+          tags: [compared]
 
   - section: arXiv:2409.11628 Figure 4 — Time evolution of complex phase
 
@@ -119,17 +151,6 @@ content:
         alt: gaussianx 2409.11628 Fig. 4
       result: |-
         The script `benchmarks/foundations/reproduce_2409_figs.py` draws deterministic random 4-mode ($N = 4$) quadratic Hamiltonians over $501$ steps in $t \in [0, 10]$. It computes bosonic lifts with `metaplectic_from_generator` and fermionic lifts with `spin_from_generator`. The exact double-cover lifts follow $\arg\langle J|e^{\widehat{K}}|J\rangle$ continuously across $\pm\pi/2$ on $[-\pi, \pi]$ (blue dashed). In contrast, the naive principal square root $\sqrt{\langle J|e^{\widehat{K}}|J\rangle^2}$ (orange solid) jumps discontinuously by $\pi$ at every $\pm\pi/2$ crossing. Over $t \in [0, 10]$, step-by-step `metaplectic_compose` matches single-shot `metaplectic_from_generator` to $\max|\Delta| = 1.44 \times 10^{-12}$. The 4-mode fermionic `Spin(8)` lift matches exact $16 \times 16$ Fock-space matrix exponentiation to $\max|\Delta| = 3.99 \times 10^{-15}$.
-      limits: true
-
-  - note: Individual phase trajectories in Fig. 4
-    question:
-      id: hamiltonian-phase-traces
-      refs: [2409-fig4]
-      needs: data
-      target: {modes: 4, hamiltonians: original}
-      observables: [bosonic overlap phase, fermionic overlap phase]
-    body: The four-mode calculation recovers the branch crossings. The curves here use a separate deterministic draw.
-    next_check: Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
 
   - section: arXiv:2409.11628 Figure 6 — Bosonic metaplectic overlap map
 
@@ -147,18 +168,6 @@ content:
         alt: gaussianx 2409.11628 Fig. 6
       result: |-
         We evaluate the overlap on a $181 \times 181$ ($32{,}761$-point) grid over $(a, c) \in [0, 5\pi]^2$ in $2.8\,\text{s}$ on CPU. The run batches `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$. The map reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, and all four white modulus contours ($0.2, 0.4, 0.6, 0.8$). In the spacelike region ($a > c$), it reproduces the exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$. Across all $32{,}761$ points, `metaplectic_from_generator` matches both the corrected closed-form expression and truncated Fock ED to $\max|\Delta| = 2.73 \times 10^{-14}$.
-      limits: true
-      notes:
-        - note: Use the metaplectic generator and fourth root for Fig. 6
-          severity: 4
-          confidence: 5
-          body: |-
-            Fock-space and metaplectic checks of [Section V.A][2409-secva] of arXiv:2409.11628 give four differences from the printed equations. The resulting modulus and phase agree with [Fig. 6][2409-fig6].
-
-            1. **[Eq. (189)][2409-eq189]:** Prints $\widehat{X} = -i(\hat{p}^2 - \hat{q}^2)/2 = \frac{i}{2}(\hat{a}^{\dagger 2} - \hat{a}^2)$. Substituting $\hat{q} = (\hat{a}+\hat{a}^\dagger)/\sqrt{2}$ and $\hat{p} = -i(\hat{a}-\hat{a}^\dagger)/\sqrt{2}$ actually gives the anti-Hermitian generator $\widehat{X} = +\frac{i}{2}(\hat{a}^{\dagger 2} + \hat{a}^2)$.
-            2. **[Eq. (195)][2409-eq195]:** Prints $\langle J|e^{\widehat{K}}|J\rangle^{+2} = \cosh\sqrt{a^2-c^2} + \frac{ic}{\sqrt{a^2-c^2}}\sinh\sqrt{a^2-c^2}$ instead of the reciprocal $\langle J|e^{\widehat{K}}|J\rangle^{-2}$.
-            3. **[Eq. (196)][2409-eq196]:** Labels the right-hand side $\frac{2(a^2-c^2)}{a^2 - 2c^2 + a^2\cosh(2\sqrt{a^2-c^2})}$ as $|\langle J|e^{\widehat{K}}|J\rangle|^2$, when it actually equals $|\langle J|e^{\widehat{K}}|J\rangle|^4$. Along $c = 0$, the contours of published Fig. 6 sit at $a = \operatorname{arccosh}(v^{-2}) = 1.016, 1.681, 2.519, 3.912$, so the figure plots the true modulus $v = (\text{RHS})^{1/4}$.
-            4. **[Eq. (197)][2409-eq197]:** Drops the square on $\cos(R)$ in the denominator of the $a^2 \le c^2$ branch. The denominator should be $c + (R-c)\cos^2 R$, not $c + (R-c)\cos R$.
 
   - section: arXiv:2409.11628 Figure 8 — Fermionic $\mathrm{Spin}(4)$ overlap map
     id: arxiv240911628-figure-8-fermionic-spin4-overlap-map
@@ -177,13 +186,6 @@ content:
         alt: gaussianx 2409.11628 Fig. 8
       result: |-
         We evaluate the overlap on a $91 \times 91$ ($8{,}281$-point) grid over $(n_1, n_3) \in [0, 5\pi]^2$. The run applies `spin_from_generator` and `spin_vacuum_amplitude` to the 2-mode BdG generator $H_{\mathrm{even}} = \frac{1}{2}(n_1 \sigma_x + n_3 \sigma_z)$. It reproduces every modulus contour lobe ($0.2, 0.4, 0.6, 0.8$) and the continuous phase winding across the plane. It also hits the exact zeros on the quasi-boundary $\mathcal{B}_G$ at $(n_1, n_3) = (\pi, 0), (3\pi, 0), (5\pi, 0)$. At those zeros, `SpinGroupElement` routes through a non-singular reference frame $T_{\mathrm{ref}}$ following Proposition 4. Across all $8{,}281$ points, `spin_from_generator` matches [Eq. (222)][2409-eq222] to $\max|\Delta| = 5.29 \times 10^{-15}$ and $4 \times 4$ Fock ED to $\max|\Delta| = 1.45 \times 10^{-15}$.
-      limits: true
-      notes:
-        - note: Include the half-angle in the generator for Fig. 8
-          severity: 3
-          confidence: 4
-          body: |-
-            In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$. It also prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which comes from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
 
   - section: |-
       Diagnostics — Kähler bipartitions, $4\pi$ double-cover, and $U_3$ parity filter

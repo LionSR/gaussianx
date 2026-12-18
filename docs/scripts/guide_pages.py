@@ -3,7 +3,7 @@
 import posixpath
 import re
 
-from benchmark_data import ROOT, catalog
+from benchmark_data import ROOT, catalog, tag_config
 from benchmark_pages import (
     PUBLIC,
     checklist,
@@ -12,8 +12,10 @@ from benchmark_pages import (
     overview,
     paper_page,
     protocol,
+    render,
 )
 from benchmark_queue import json_text, queue
+from benchmark_views import explore_data, explorer
 from mkdocs.structure.files import File
 
 # Match the destination alone so a linked image resolves both URLs.
@@ -50,6 +52,7 @@ def _rewrite_links(text: str, src: str, dst: str) -> str:
 
 def on_files(files, config, **kwargs):
     """Render the site directly from its sources, even before refreshing mirrors."""
+    tag_config.cache_clear()
     catalog.cache_clear()
     pages = catalog()
     groups = grouped_notes(pages)
@@ -74,7 +77,7 @@ def on_files(files, config, **kwargs):
     table = "benchmarks/table.md"
     publish(
         table,
-        _rewrite_links(comparisons(), "benchmarks/README.md", table),
+        _rewrite_links(comparisons(site=True), "benchmarks/README.md", table),
         "docs/benchmarks/comparisons.yml",
     )
 
@@ -90,8 +93,12 @@ def on_files(files, config, **kwargs):
     data = queue(pages)
     benchmark("queue.md", checklist(data))
     publish("benchmarks/queue.json", json_text(data), "docs/benchmarks/queue.yml")
+    records = explore_data(pages, data["tasks"])
+    benchmark("explore.md", render("explore", explore="./", **explorer(records)))
+    publish("benchmarks/data.json", json_text(records), "docs/benchmarks/explore.yml")
     for page in pages.values():
         benchmark(
-            page["path"], paper_page(page, config.site_url or PUBLIC, config.repo_url)
+            page["path"],
+            paper_page(page, config.site_url or PUBLIC, config.repo_url, data["tasks"]),
         )
     return files

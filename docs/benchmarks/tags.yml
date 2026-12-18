@@ -1,0 +1,286 @@
+# Views select whole groups or individual tags in display order.
+views:
+  summary: [partial, theory]
+  comparisons: [partial, theory, open, inferred]
+  figure: [partial, theory, inferred]
+  ledger: [coverage, evidence, reason]
+  action: [work]
+  inherit: [evidence]
+  linked: [severity, confidence, open]
+  explore: [coverage, severity, confidence, work, evidence, reason, need]
+  queue_context: [partial, theory, evidence, reason]
+  queue: [severity, confidence, partial, theory, evidence, reason, matched]
+  note: [severity, confidence, open, evidence, reason]
+  directory: [severity, confidence, open, evidence]
+  overview: [s5, s4, s3, s2, s1, open]
+  accent: [severity, open]
+  scores: [severity, confidence]
+  papers: [full, partial, unconfirmed, theory-paper]
+  review: [matched, verified, partial, inferred, open]
+
+# Only these tags are entered by hand. Task state and measured limits are derived.
+allow:
+  row: [coverage, reason]
+  part: [evidence, reason]
+  task: [reason]
+  note: [severity, confidence, evidence, reason]
+  paper: [full, partial, unconfirmed, theory-paper]
+
+roles:
+  item: Item
+  observation: Observation
+  verification: Verification
+  resolution: Resolution
+  interpretation: Interpretation
+
+groups:
+  coverage:
+    title: Coverage
+    exclusive: true
+    tags:
+      compared:
+        label: Compared
+        tone: neutral
+        meaning: The results were compared. See the calculation for agreement and differences.
+      matched:
+        label: Matched
+        tone: teal
+        meaning: The run covers the whole task at the stated settings, within numerical uncertainty and the precision of the published data.
+        closes: [run]
+      partial:
+        label: Partial
+        tone: amber
+        meaning: A different size, basis, sample or input, a subset of results or reused reference data limits the comparison.
+      theory:
+        label: Theory only
+        tone: amber
+        meaning: The calculation covers the theoretical curves. Measurements come from the paper.
+      schematic:
+        label: Schematic
+        tone: neutral
+        meaning: The diagram illustrates the setup or method.
+      reference:
+        label: Reference only
+        tone: neutral
+        meaning: The table, calibration or measurement provides context for the calculation.
+
+  evidence:
+    title: Evidence
+    tags:
+      inferred:
+        label: Inferred
+        tone: blue
+        meaning: An alternative setting explains the result, but the original choice is unconfirmed.
+      verified:
+        label: Verified
+        tone: teal
+        closes: [check, question]
+        meaning: A source or independent check answers the specific question, even if it confirms a discrepancy.
+
+  work:
+    title: Next steps
+    exclusive: true
+    tags:
+      run:
+        label: To reproduce
+        tone: blue
+        meaning: A calculation is planned. Follow the link for its scope.
+      check:
+        label: To check
+        tone: blue
+        meaning: An independent check is pending.
+      open:
+        label: Open
+        tone: violet
+        meaning: Evidence is missing, several choices fit or the difference persists. The note records the next check.
+        group_label: Questions to revisit
+      done:
+        label: Done
+        tone: teal
+        meaning: The task is complete. Its comparison records the result and any limits.
+        checked: true
+
+  reason:
+    title: What limits the comparison
+    intro: These tags describe a known limit or a question worth checking. They do not assign a cause.
+    tags:
+      size:
+        label: System size
+        tone: neutral
+        meaning: The lattice, grid or bath size changes the comparison.
+      basis:
+        label: Basis cutoff
+        tone: neutral
+        meaning: The number of modes, basis states or determinants is limited.
+      sampling:
+        label: Sampling
+        tone: neutral
+        meaning: The sample count, observation window or sampling grid differs.
+      missing:
+        label: Missing input
+        tone: neutral
+        meaning: A parameter, seed, source dataset or implementation detail is unavailable.
+      parameters:
+        label: Settings
+        tone: neutral
+        meaning: A coupling, initialization, cutoff or other setting needs checking.
+      convention:
+        label: Convention
+        tone: neutral
+        meaning: Check units, signs, normalization or the definition of the observable.
+      convergence:
+        label: Convergence
+        tone: neutral
+        meaning: Iteration details or competing solutions affect the result.
+      formula:
+        label: Formula
+        tone: neutral
+        meaning: A term in an equation or matrix needs checking.
+      labels:
+        label: Plot labels
+        tone: neutral
+        meaning: An axis, legend, caption or panel reference needs checking.
+      precision:
+        label: Precision
+        tone: neutral
+        meaning: Rounding or numerical resolution limits the comparison.
+      method:
+        label: Method
+        tone: neutral
+        meaning: The algorithms or physical approximations differ.
+
+  severity:
+    title: Severity
+    exclusive: true
+    tags:
+      s1:
+        label: S1
+        tone: blue
+        meaning: Minimal effect
+      s2:
+        label: S2
+        tone: teal
+        meaning: Small shift
+      s3:
+        label: S3
+        tone: amber
+        meaning: Noticeable change
+      s4:
+        label: S4
+        tone: orange
+        meaning: Large change
+      s5:
+        label: S5
+        tone: red
+        meaning: Changes the conclusion or validity
+
+  confidence:
+    title: Confidence
+    exclusive: true
+    tags:
+      c1:
+        label: C1
+        tone: neutral
+        meaning: A hint
+      c2:
+        label: C2
+        tone: neutral
+        meaning: Limited evidence
+      c3:
+        label: C3
+        tone: neutral
+        meaning: Direct comparison
+      c4:
+        label: C4
+        tone: neutral
+        meaning: Consistent checks
+      c5:
+        label: C5
+        tone: neutral
+        meaning: Independent checks agree
+
+  paper:
+    title: Paper coverage
+    exclusive: true
+    tags:
+      full:
+        label: Full match
+        plural: Full matches
+        tone: teal
+        meaning: Every numerical figure and table agrees at the reported settings. Any label corrections are noted.
+      unconfirmed:
+        label: Unconfirmed
+        tone: neutral
+        meaning: A result differs or a setting had to be inferred.
+      theory-paper:
+        label: Theory
+        tone: neutral
+        meaning: The paper has no numerical figure or table to reproduce.
+
+  need:
+    title: How to help
+    exclusive: true
+    tags:
+      source:
+        label: Check a source
+        tone: neutral
+        meaning: Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
+      data:
+        label: Share data
+        tone: neutral
+        meaning: Link the original or saved data. Identify the row, column or trace and say how it was obtained.
+      compute:
+        label: Run a calculation
+        tone: neutral
+        meaning: Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
+
+metrics:
+  sites: { label: Sites, reason: size, format: "{value} sites" }
+  sites-per-lead:
+    { label: Sites per lead, reason: size, format: "{value} sites per lead" }
+  bath-sites:
+    {
+      label: Uniform bath sites,
+      reason: size,
+      format: "{value} uniform bath sites",
+    }
+  torus-sites:
+    { label: Torus sites, reason: size, format: "{value} torus sites" }
+  length: { label: Chain length L, reason: size }
+  side: { label: Lattice side L, reason: size }
+  lattice: { label: Lattice, reason: size }
+  cylinder: { label: Cylinder, reason: size }
+  grid: { label: Grid, reason: size }
+  ions: { label: Ions, reason: size, format: "{value} ions" }
+  spins: { label: Spins, reason: size, format: "{value} spins" }
+  fermions: { label: Fermions, reason: size, format: "{value} fermions" }
+  determinants:
+    { label: Determinants, reason: basis, format: "{value} determinants" }
+  rank: { label: Ansatz rank, reason: basis }
+  krylov: { label: Krylov basis cap, reason: basis }
+  gaussians: { label: Gaussians, reason: basis, format: "{value} gaussians" }
+  bath-modes: { label: Bath modes, reason: basis, format: "{value} bath modes" }
+  samples: { label: Samples, reason: sampling, format: "{value} samples" }
+  samples-per-size:
+    {
+      label: Samples per size,
+      reason: sampling,
+      format: "{value} samples per size",
+    }
+  seeds:
+    {
+      label: Seeds per energy bin,
+      reason: sampling,
+      format: "{value} seeds per energy bin",
+    }
+  runs:
+    {
+      label: Runs per timing bar,
+      reason: sampling,
+      format: "{value} runs per timing bar",
+    }
+  window: { label: Maximum Jt, reason: sampling }
+  doping: { label: Doping, reason: parameters }
+  gtol: { label: Gradient tolerance (gtol), reason: convergence }
+  etol: { label: Energy tolerance (Etol), reason: convergence }
+  bath-chain: { label: Bath sites, reason: size, format: "{value} bath sites" }

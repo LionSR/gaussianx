@@ -8,10 +8,26 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from benchmark_data import DATA, anchor, catalog, check_page, notes, read, sources
+import msgspec
+import numpy as np
+from benchmark_data import (
+    DATA,
+    anchor,
+    catalog,
+    check_page,
+    coverage,
+    item_tags,
+    notes,
+    observations,
+    read,
+    sources,
+    tag_config,
+    targets,
+    visible_tags,
+)
+from benchmark_measurements import resolve_measurements, scalar
 from benchmark_pages import (
     checklist,
-    codes,
     comparisons,
     grouped_notes,
     link_sources,
@@ -21,50 +37,65 @@ from benchmark_pages import (
     report_form,
     report_link,
 )
-from benchmark_queue import build_queue, queue, resolved
+from benchmark_queue import Report, build_queue, queue, report_spec, resolved
+from benchmark_views import explore_data, explorer, layout, limit_label, linked_tasks
+from paper_coverage import coverage_counts
 
 
 class BenchmarkPagesTest(unittest.TestCase):
     def test_optional_independent_scores(self):
-        for fields, expected in (
-            ({}, []),
-            ({"severity": 1}, ["s1"]),
-            ({"confidence": 2}, ["c2"]),
-            ({"question": {}}, ["unresolved"]),
-            (
-                {"severity": 4, "confidence": 3, "question": {}},
-                ["s4", "c3", "unresolved"],
-            ),
+        for tags, question, expected in (
+            ([], False, []),
+            (["s1"], False, ["s1"]),
+            (["c2"], False, ["c2"]),
+            ([], True, ["open"]),
+            (["c3", "s4"], True, ["s4", "c3", "open"]),
         ):
-            with self.subTest(fields=fields):
-                note = {"note": "Peak widths", **fields}
-                check_page({"path": "example.md", "content": [note]})
-                self.assertEqual(codes(note), expected)
+            with self.subTest(tags=tags, question=question):
+                note = {"note": "Peak widths", "body": "Measured in eV.", "tags": tags}
+                if question:
+                    note["question"] = {}
+                check_page({"path": "example.md", "notes": [note], "content": []})
+                self.assertEqual(visible_tags(note, "note"), expected)
 
     def test_scores_and_titles(self):
-        for field in ("severity", "confidence"):
-            for value in (0, 6, 1.5, True, "2"):
-                with (
-                    self.subTest(field=field, value=value),
-                    self.assertRaises(ValueError),
-                ):
-                    check_page(
-                        {"path": "test.md", "content": [{"note": "X", field: value}]}
-                    )
-        with self.assertRaisesRegex(ValueError, "duplicate note title"):
+        def check(*items):
             check_page(
                 {
                     "path": "test.md",
-                    "content": [
-                        {"note": "Peak widths"},
-                        {"figure": {"notes": [{"note": "Peak widths!"}]}},
+                    "content": [],
+                    "notes": [
+                        {"note": "Peak widths", "body": "Uncertain.", **item}
+                        for item in items
                     ],
                 }
             )
 
+        for tags in (
+            ["s0"],
+            ["c6"],
+            ["s3", "s5"],
+            ["c2", "c2"],
+            ["open"],
+            ["partial"],
+            [True],
+            "s1",
+        ):
+            with self.subTest(tags=tags), self.assertRaises(ValueError):
+                check({"tags": tags})
+        for field in ("severity", "confidence", "status"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check({field: 2})
+        with self.assertRaisesRegex(ValueError, "duplicate note title"):
+            check({}, {"note": "Peak widths!"})
+        with self.assertRaisesRegex(ValueError, "invalid reference"):
+            check({"refs": ["fig5"]})
+        with self.assertRaisesRegex(ValueError, "page notes"):
+            check_page({"path": "duplicate.md", "content": [{"figure": {"notes": []}}]})
+
     def test_open_notes_have_one_destination(self):
         pages = catalog()
-        questions = grouped_notes(pages)["unresolved"]
+        questions = grouped_notes(pages)["open"]
         text = (
             checklist(queue(pages))
             .split("## Open questions", 1)[1]
@@ -199,6 +230,156 @@ class BenchmarkPagesTest(unittest.TestCase):
         self.assertIn("(gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-4)", guide)
 
 
+class CatalogueTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pages = catalog()
+        cls.tasks = queue(cls.pages)["tasks"]
+        cls.data = explore_data(cls.pages, cls.tasks)
+
+    def test_difference_types_are_shared_and_values_stay_on_records(self):
+        view = explorer(self.data)
+        filters = {field["name"]: dict(field["options"]) for field in view["filters"]}
+        self.assertNotIn("limits", filters)
+        self.assertNotIn("metric", filters)
+        self.assertLessEqual(
+            filters["reason"].keys(), tag_config()["groups"]["reason"]["tags"].keys()
+        )
+        self.assertNotIn("8 vs 16 sites", filters["reason"].values())
+        row = next(
+            r
+            for r in view["records"]
+            if r["system"] == "charge-order"
+            and r["kind"] == "comparison"
+            and "1910-fig2" in r["targets"]
+        )
+        self.assertIn("size", row["fields"]["reason"])
+        self.assertIn("partial", row["fields"]["coverage"])
+        self.assertEqual(limit_label(row["limits"][0]), "8 vs 16 sites")
+        for item in view["records"]:
+            for name, values in item["fields"].items():
+                self.assertLessEqual(set(values), filters[name].keys())
+
+    def test_each_task_has_one_index_entry_and_links_from_its_comparisons(self):
+        records = self.data["records"]
+        ids = [
+            key
+            for entry in records
+            if entry["kind"] != "comparison"
+            for key in entry.get("tasks", [])
+        ]
+        self.assertCountEqual(ids, list(self.tasks))
+        for key, task in self.tasks.items():
+            with self.subTest(task=key):
+                page = self.pages[task["page"]]
+                links = linked_tasks(page, self.tasks)
+                self.assertTrue(any(key in tasks for tasks in links.values()))
+                self.assertTrue(
+                    any(
+                        key in r.get("tasks", [])
+                        for r in records
+                        if r["kind"] == "comparison"
+                    )
+                )
+                for source in task["sources"].values():
+                    self.assertIn(source["url"], page["urls"].values())
+
+    def test_notes_and_individual_parts_follow_their_targets(self):
+        for page in self.pages.values():
+            rendered = layout(page)
+            for note in notes(page):
+                for entry in observations(note):
+                    with self.subTest(note=entry["id"]):
+                        self.assertTrue(set(targets(entry)) <= rendered["links"].keys())
+                        matches = [
+                            r
+                            for r in self.data["records"]
+                            if r["system"] == page["illustration"]
+                            and r["url"].endswith("#" + entry["id"])
+                        ]
+                        self.assertEqual(len(matches), 1)
+                        self.assertEqual(matches[0]["targets"], targets(entry))
+        dicke = layout(self.pages["dicke"])
+        fig2 = next(b for b in dicke["blocks"] if "comparison-fig2" in b["ids"])
+        photon = next(n for n in fig2["attached"] if "fig2(b)" in targets(n))
+        self.assertEqual(visible_tags(photon, "scores"), ["s3", "c5"])
+        self.assertIn("eqa2", targets(photon))
+        windt = layout(self.pages["purification"])
+        for ref in ("tableiv", "tablev", "tablevi"):
+            block = next(
+                b
+                for b in windt["blocks"]
+                if (
+                    "ledger" in b
+                    if ref == "tableiv"
+                    else "comparison-" + ref in b["ids"]
+                )
+            )
+            attached = block["attached"] + [link["entry"] for link in block["related"]]
+            self.assertTrue(
+                any(
+                    ref in targets(n) and visible_tags(n, "scores") == ["s4", "c4"]
+                    for n in attached
+                )
+            )
+        self.assertTrue(
+            windt["links"]["tableiv"]["url"].startswith("https://arxiv.org/")
+        )
+
+    def test_paper_assessments_are_reviewed_separately(self):
+        page = deepcopy(self.pages["dicke"])
+        self.assertEqual(coverage_counts(self.pages).total, len(self.data["papers"]))
+        page["papers"][0]["tags"] = ["full"]
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            coverage_counts({"dicke": page})
+        page["papers"][0]["tags"] = []
+        with self.assertRaisesRegex(ValueError, "reviewed"):
+            check_page(page)
+
+    def test_bad_ledger_declarations_cannot_be_silently_rendered(self):
+        for changes in (
+            {"tags": []},
+            {"tags": ["matched", "partial"]},
+            {"tags": ["partial", "size"]},
+            {"refs": ["unknown"]},
+            {"refs": ["fig5"]},
+            {"status": "Partial"},
+        ):
+            page = deepcopy(self.pages["charge-order"])
+            row = coverage(page)["1910-fig2"]
+            row.update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check_page(page)
+
+    def test_artifacts_must_give_one_unambiguous_value(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "benchmarks"
+            root.mkdir()
+            (root / "summary.json").write_text(
+                '{"run": {"count": 8, "flag": true}}', encoding="utf-8"
+            )
+            (root / "table.csv").write_text("n,x\n8,1\n8,2\n", encoding="utf-8")
+            (root.parent / "other.json").write_text('{"x":100}', encoding="utf-8")
+            np.savez(root / "times.npz", runs=np.zeros((3, 8)))
+            for spec in (
+                {"file": "summary.json", "field": "run/count"},
+                {"file": "table.csv", "field": "n"},
+                {"file": "times.npz", "field": "runs", "axis": 1},
+            ):
+                with self.subTest(source=spec):
+                    self.assertEqual(scalar(spec, root), 8)
+            for spec in (
+                {"file": "../other.json", "field": "x"},
+                {"file": "table.csv", "field": "x"},
+                {"file": "table.csv", "field": "missing"},
+                {"file": "summary.json", "field": "run"},
+                {"file": "summary.json", "field": "run/flag"},
+                {"file": "times.npz", "field": "runs", "axis": 2},
+            ):
+                with self.subTest(source=spec), self.assertRaises(ValueError):
+                    scalar(spec, root)
+
+
 class QueueTest(unittest.TestCase):
     def setUp(self):
         self.protocol = read(DATA / "protocol.yml")
@@ -242,6 +423,49 @@ class QueueTest(unittest.TestCase):
 
     def tasks(self):
         return build_queue({"chain": self.page}, self.spec, self.protocol)["tasks"]
+
+    def test_one_setting_drives_the_row_task_and_export(self):
+        self.page["measurements"] = {
+            "chain": {"metric": "sites", "local": 20, "paper": 120}
+        }
+        row = {
+            "item": "Fig. 2",
+            "description": "Gap",
+            "tags": ["partial"],
+            "limits": ["chain"],
+            "refs": ["fig2"],
+        }
+        self.page["content"].append({"ledger": {"rows": [row]}})
+        self.run["baseline"] = {"sites": {"measurement": "chain", "side": "local"}}
+        resolve_measurements(self.page, DATA)
+        for sites in (20, 40):
+            self.page["measurements"]["chain"]["local"] = sites
+            task = self.tasks()["chain-gap"]
+            self.assertEqual(task["baseline"]["sites"], sites)
+            self.assertEqual(task["target"]["sites"], 100)
+            self.assertIn("size", task["tags"])
+            self.assertEqual(limit_label(row["limits"][0]), f"{sites} vs 120 sites")
+            [entry, _] = explore_data({"chain": self.page}, {"chain-gap": task})[
+                "records"
+            ]
+            self.assertEqual(entry["limits"][0]["local"], sites)
+        self.run["baseline"]["sites"]["measurement"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "unknown measurement"):
+            self.tasks()
+
+    def test_completed_run_does_not_change_the_original_comparison(self):
+        row = {"refs": ["fig2"], "description": "Gap", "tags": ["partial", "size"]}
+        self.page["papers"][0]["tags"] = ["partial"]
+        self.page["content"].append({"ledger": {"rows": [row]}})
+        check_page(self.page)
+        self.assertEqual(row["item"], "Fig. 2")
+        self.assertIn("partial", self.tasks()["chain-gap"]["tags"])
+        self.run["result"] = {**self.result, "outcome": "matched"}
+        after = self.tasks()["chain-gap"]
+        self.assertIn("done", after["tags"])
+        self.assertIn("matched", after["tags"])
+        self.assertNotIn("partial", after["tags"])
+        self.assertEqual(row["tags"], ["partial", "size"])
 
     def test_validate_instead_of_silently_dropping_an_entry(self):
         original = deepcopy(self.run)
@@ -302,20 +526,19 @@ class QueueTest(unittest.TestCase):
         question = {
             "id": "check-gap",
             "needs": "source",
-            "refs": ["fig2"],
             "target": {"sites": 100},
             "observables": ["gap"],
         }
-        note = {"note": "The gap", "question": question}
-        self.page["content"].append(note)
+        note = {"note": "The gap", "question": question, "refs": ["fig2"]}
+        self.page["notes"] = [note]
         with self.assertRaisesRegex(ValueError, "The gap"):
             self.tasks()
         note["next_check"] = "Find the plotted lattice size."
         self.assertEqual(self.tasks()["check-gap"]["compare"], note["next_check"])
-        self.assertIn("unresolved", codes(note))
+        self.assertIn("open", item_tags(note))
         question["result"] = {**self.result, "outcome": "verified"}
         self.assertEqual(self.tasks()["check-gap"]["status"], "done")
-        self.assertNotIn("unresolved", codes(note))
+        self.assertNotIn("open", item_tags(note))
         question["result"]["outcome"] = "matched"
         with self.assertRaisesRegex(ValueError, "verified"):
             self.tasks()
@@ -354,10 +577,10 @@ class QueueTest(unittest.TestCase):
             ("fields", "Comparison"),
             ("outcomes", "partial"),
         ):
-            saved = self.protocol["report"][group].pop(key)
+            spec = deepcopy(report_spec(self.protocol))
+            spec[group].pop(key)
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
-                self.tasks()
-            self.protocol["report"][group][key] = saved
+                msgspec.convert(spec, type=Report)
 
 
 if __name__ == "__main__":

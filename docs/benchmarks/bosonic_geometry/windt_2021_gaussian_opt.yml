@@ -9,7 +9,7 @@ intro: |-
 
 papers:
   - arxiv: 2009.11884v3
-    status: Unconfirmed
+    tags: [unconfirmed]
     authors: Windt et al. (2021)
     comparison: Tables V–VI
     coverage: Gaussian purification with 100 table entries. The small gap between the two methods in Table V vanishes in our calculation.
@@ -33,64 +33,103 @@ method: |-
 modules: |-
   `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.RiemannianCG`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
 compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
-content:
-  - guide: Figures and tables
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Fig. 1 (`fig:para-Gaussian`)
-        - |-
-          Schematic TikZ fiber-bundle diagram of $\mathcal{G}' \to \mathcal{M}$ with stabilizer $\mathfrak{h}'$ and complement $\mathfrak{h}'_\perp$
-        - Schematic (excluded)
-      - - Fig. 2 (`fig:gradient-descent`)
-        - Schematic TikZ illustration of retraction-based gradient descent on $\mathcal{G}$ and $\mathcal{M}$
-        - Schematic (excluded)
-      - - Fig. 3 (`fig:flowchart`)
-        - Schematic TikZ flowchart of steps 1–4 of the optimization loop
-        - Schematic (excluded)
-      - - Table I (`tab:my_label`)
-        - Operator-basis notation overview ($q, p$, Majorana, creation/annihilation)
-        - Notation table (excluded)
-      - - Table II (`tab:Gaussian-reps`)
-        - Dictionary of Gaussian-state representations and conversions
-        - Reference table (excluded)
-      - - Table III (`tab:thermal-standard`)
-        - Standard forms of $J, G, \Omega, q, c_0$ for mixed Gaussian states
-        - Reference table (excluded)
-      - - Table IV (`tab:applications`)
-        - Summary of EoP, CoP, and energy functionals and gradients (three formula differences below)
-        - Formula table (excluded)
-      - - Table V (`tab:conjecture1`)
-        - |-
-          Conjecture 1: Gaussian vs. non-Gaussian EoP ($N_A = N_B = N_{A'} = N_{B'} = 1$, $d \in \{10, 30, 50, 70, 90\}$)
-        - Compared with the notebook covariance
-      - - Table VI (`tab:conjecture2`)
-        - |-
-          Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries)
-        - Compared
-      - - Ancillary `GaussianOptimizationExamples.nb`
-        - |-
-          4 reference optimizations: Bosonic EoP (`0.07776658`), Bosonic CoP (`0.98047207`), Fermionic EoP (`0.10020517`), Fermionic CoP (`1.04339540`)
-        - Compared with two fermionic CoP normalizations
+measurements:
+  gradient: { metric: gtol, local: 1e-10 to 1e-11 }
+  energy: { metric: etol, paper: 1e-8 }
 
+notes:
   - note: Use the covariance and normalization specific to each table
-    severity: 4
-    confidence: 4
-    body: |-
-      - **[Table V][tablev] vs. [Table VI][tablevi] state mismatch (`XYoddft` phase convention):** Both Table V and Table VI's `(1+1; 1+1)` Ising column claim to evaluate the critical transverse-field Ising ring ($N = 100, J = h = 1$), but give different Gaussian values (`0.00306101` vs. `0.00288040` at $d = 10$; `0.00000151` vs. `0.00040596` at $d = 50$). Inspecting `anc/GaussianOptimizationExamples.nb` resolves this exactly: Table VI uses `XYcmRes` (the exact pure even-parity Neveu–Schwarz ground state, $\sigma(\Omega) \equiv 1$), while Table V was generated with `XYoddcmRes`, where switching momenta from $(2\pi m + \pi)/N$ to $2\pi m/N$ left behind the anti-periodic phase factor `cor = Exp[I Pi (x+1)/L]` and `Sign[j - l]`. That leftover factor multiplies real-space correlations by $\cos(\pi r / N)$, turning the full $100$-site covariance into a mixed state ($\sigma_{\min} = 0.6959$) whose correlations artificially nearly vanish at $d = 50$. Because the reduced 2-site covariance still obeys $0 \le -\Omega_{AB}^2 \le I$, Table V still tests Conjecture 1 on a valid mixed Gaussian state. Below we match all 5 rows of Table V on `XYoddcmRes` to `4.93e-9` **and** verify Conjecture 1 on the true critical Ising ground state (`XYcmRes`, Table VI).
-      - **[Table IV][tableiv] & `GOCoPFerm` factor of $1/\sqrt{2}$.** [Eq. (180)][eq180] correctly defines fermionic circuit complexity as $\mathcal{C} = \sqrt{|\mathrm{tr}\log^2\Delta| / 8} = \sqrt{-\mathrm{tr}\log^2\Delta / 8}$ (for $\Delta \in \mathrm{SO}(2N)$, $\log\Delta$ has purely imaginary eigenvalues $\pm i\theta_k$, so $\mathrm{tr}\log^2\Delta = -2\sum_k \theta_k^2 \le 0$). Table IV instead prints $\mathcal{C} = \sqrt{\frac{i}{8}\mathrm{tr}\log^2\Delta}$, and `GaussianOptimization.m` line 662 implements `Re[Sqrt[Total[I Log[#1]^2 & /@ Eigenvalues[D]] / 8]]` (missing parentheses around `I Log[#1]`). Because $\mathrm{Re}\sqrt{-iX} = \sqrt{X/2}$, the ancillary notebook's Fermionic CoP output (`1.04339540`) equals exact Eq. (180) divided by $\sqrt{2}$ (`1.47558223 / sqrt(2) = 1.04339420`). `gaussianx.observable.purification.gaussian_cop_fermion` implements exact Eq. (180).
-      - **Table IV & Eq. (165) formula differences:** Table IV prints fermionic $S_{AA'} = -\frac{1}{2}\mathrm{tr}\,D\log D$, missing a factor of 2 relative to [Eq. (170)][eq170] and `GOEoPFerm` (`-Tr[D.logD]`, which gives $\ln 2$ for one maximally mixed fermion mode). Table IV's CoP gradients $dC = \pm 2\,\mathrm{tr}(\log(\Delta)\Delta^{-1}\delta\Delta)$ omit the scalar factor $\frac{1}{16\mathcal{C}}$ (they give $16\,d(\mathcal{C}^2)$ rather than $d\mathcal{C}$). In [Eq. (165)][eq165], the `(real)` and `(imaginary)` equations of motion for $\Gamma$ are printed identically.
+    tags: [s4, c4]
+    parts:
+      - key: ising-state
+        title: Which Ising state enters each table?
+        tags: [convention]
+        refs: [tablev, tablevi]
+        body: |-
+          Both Table V and Table VI's `(1+1; 1+1)` Ising column claim to evaluate the critical transverse-field Ising ring ($N = 100, J = h = 1$), but give different Gaussian values (`0.00306101` vs. `0.00288040` at $d = 10$; `0.00000151` vs. `0.00040596` at $d = 50$). Inspecting `anc/GaussianOptimizationExamples.nb` resolves this exactly: Table VI uses `XYcmRes` (the exact pure even-parity Neveu–Schwarz ground state, $\sigma(\Omega) \equiv 1$), while Table V was generated with `XYoddcmRes`, where switching momenta from $(2\pi m + \pi)/N$ to $2\pi m/N$ left behind the anti-periodic phase factor `cor = Exp[I Pi (x+1)/L]` and `Sign[j - l]`. That leftover factor multiplies real-space correlations by $\cos(\pi r / N)$, turning the full $100$-site covariance into a mixed state ($\sigma_{\min} = 0.6959$) whose correlations artificially nearly vanish at $d = 50$. Because the reduced 2-site covariance still obeys $0 \le -\Omega_{AB}^2 \le I$, Table V still tests Conjecture 1 on a valid mixed Gaussian state. Below we match all 5 rows of Table V on `XYoddcmRes` to `4.93e-9` **and** verify Conjecture 1 on the true critical Ising ground state (`XYcmRes`, Table VI).
+      - key: complexity
+        title: Fermionic complexity of purification
+        tags: [formula]
+        refs: [tableiv, eq180]
+        body: |-
+          [Eq. (180)][eq180] correctly defines fermionic circuit complexity as $\mathcal{C} = \sqrt{|\mathrm{tr}\log^2\Delta| / 8} = \sqrt{-\mathrm{tr}\log^2\Delta / 8}$ (for $\Delta \in \mathrm{SO}(2N)$, $\log\Delta$ has purely imaginary eigenvalues $\pm i\theta_k$, so $\mathrm{tr}\log^2\Delta = -2\sum_k \theta_k^2 \le 0$). Table IV instead prints $\mathcal{C} = \sqrt{\frac{i}{8}\mathrm{tr}\log^2\Delta}$, and `GaussianOptimization.m` line 662 implements `Re[Sqrt[Total[I Log[#1]^2 & /@ Eigenvalues[D]] / 8]]` (missing parentheses around `I Log[#1]`). Because $\mathrm{Re}\sqrt{-iX} = \sqrt{X/2}$, the ancillary notebook's Fermionic CoP output (`1.04339540`) equals exact Eq. (180) divided by $\sqrt{2}$ (`1.47558223 / sqrt(2) = 1.04339420`). `gaussianx.observable.purification.gaussian_cop_fermion` implements exact Eq. (180).
+      - key: gradients
+        title: Entropy, gradients and equations of motion
+        tags: [formula]
+        refs: [tableiv, eq165, eq170]
+        body: |-
+          Table IV prints fermionic $S_{AA'} = -\frac{1}{2}\mathrm{tr}\,D\log D$, missing a factor of 2 relative to [Eq. (170)][eq170] and `GOEoPFerm` (`-Tr[D.logD]`, which gives $\ln 2$ for one maximally mixed fermion mode). Table IV's CoP gradients $dC = \pm 2\,\mathrm{tr}(\log(\Delta)\Delta^{-1}\delta\Delta)$ omit the scalar factor $\frac{1}{16\mathcal{C}}$ (they give $16\,d(\mathcal{C}^2)$ rather than $d\mathcal{C}$). In [Eq. (165)][eq165], the `(real)` and `(imaginary)` equations of motion for $\Gamma$ are printed identically.
 
   - note: Match the interval separation, fermion parity and stopping tolerance
-    body: |-
-      - **Periodic interval separation $d$:** Following `KGcmRes` and `XYcmRes` in `anc/GaussianOptimizationExamples.nb`, disjoint intervals $A$ and $B$ occupy sites $\{0, \dots, N_A - 1\}$ and $\{N_A + d, \dots, N_A + d + N_B - 1\}$ on the $N = 100$ ring (so $d$ counts the sites strictly between $A$ and $B$). For $N_A = N_B = 1$, the shorter arc length is $d + 1$ for $d \le 49$ and $99 - d$ for $d \ge 50$. That explains why $d = 90$ (arc length 9) has larger EoP than $d = 10$ (arc length 11), and $d = 70$ (arc length 29) exceeds $d = 30$ (arc length 31).
-      - **Fermionic parity superselection in Conjecture 1:** On $N_A = N_B = N_{A'} = N_{B'} = 1$ ($\dim \mathcal{H} = 16$), physical fermionic purifying unitaries obey parity superselection, $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$ (8 real parameters: the 6-parameter Gaussian $\mathrm{SO}(4)$ subgroup, global phase, and the non-Gaussian quartic parity generator $e^{i\phi P_{A'B'}}$). Applying the graded Jordan–Wigner swap $(-1)^{n_B n_{A'}}$ to an unphysical parity-mixing superposition in $\mathrm{U}(4)$ without projecting $\rho_{AA'}$ onto physical even-parity observables introduces unphysical even–odd coherences and violates the universal lower bound $E_P \ge \frac{1}{2} I(A:B)$ (giving `1.38e-5 < 3.58e-5` at $d = 30$). All three physical formulations — parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$ with graded swap, full $\mathrm{U}(4)$ with parity-pinched graded swap, and full $\mathrm{U}(4)$ under ungraded qubit partial trace — respect $E_P \ge \frac{1}{2} I(A:B)$ and match Gaussian EoP to `< 1e-14`.
-      - **Optimization accuracy:** `gaussianx` uses degeneracy-free analytical `@jax.custom_vjp` gradients and compiled multi-start `RiemannianCG` with exact symplectic/orthogonal Cayley retractions (`gtol = 1e-10`–`1e-11`), whereas `GOOptimize` uses normalized-step gradient descent with `Etol = 1e-8`. Consequently, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of [Table VI][tablevi] and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
+    parts:
+      - key: intervals
+        title: Periodic interval separation $d$
+        tags: [convention]
+        refs: [tablev, tablevi]
+        body: |-
+          Following `KGcmRes` and `XYcmRes` in `anc/GaussianOptimizationExamples.nb`, disjoint intervals $A$ and $B$ occupy sites $\{0, \dots, N_A - 1\}$ and $\{N_A + d, \dots, N_A + d + N_B - 1\}$ on the $N = 100$ ring (so $d$ counts the sites strictly between $A$ and $B$). For $N_A = N_B = 1$, the shorter arc length is $d + 1$ for $d \le 49$ and $99 - d$ for $d \ge 50$. That explains why $d = 90$ (arc length 9) has larger EoP than $d = 10$ (arc length 11), and $d = 70$ (arc length 29) exceeds $d = 30$ (arc length 31).
+      - key: parity
+        title: Fermion parity in Conjecture 1
+        tags: [convention]
+        refs: [tablev]
+        body: |-
+          On $N_A = N_B = N_{A'} = N_{B'} = 1$ ($\dim \mathcal{H} = 16$), physical fermionic purifying unitaries obey parity superselection, $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$ (8 real parameters: the 6-parameter Gaussian $\mathrm{SO}(4)$ subgroup, global phase, and the non-Gaussian quartic parity generator $e^{i\phi P_{A'B'}}$). Applying the graded Jordan–Wigner swap $(-1)^{n_B n_{A'}}$ to an unphysical parity-mixing superposition in $\mathrm{U}(4)$ without projecting $\rho_{AA'}$ onto physical even-parity observables introduces unphysical even–odd coherences and violates the universal lower bound $E_P \ge \frac{1}{2} I(A:B)$ (giving `1.38e-5 < 3.58e-5` at $d = 30$). All three physical formulations — parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$ with graded swap, full $\mathrm{U}(4)$ with parity-pinched graded swap, and full $\mathrm{U}(4)$ under ungraded qubit partial trace — respect $E_P \ge \frac{1}{2} I(A:B)$ and match Gaussian EoP to `< 1e-14`.
+      - key: tolerance
+        title: Optimization accuracy
+        tags: [method]
+        refs: [tablevi]
+        limits: [gradient, energy]
+        body: |-
+          `gaussianx` uses degeneracy-free analytical `@jax.custom_vjp` gradients and compiled multi-start `RiemannianCG` with exact symplectic/orthogonal Cayley retractions, whereas `GOOptimize` uses normalized-step gradient descent. The stopping tests measure different quantities. In the reported runs, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of [Table VI][tablevi] and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
+
+content:
+  - ledger:
+      guide: Figures and tables
+      rows:
+        - item: Fig. 1 (`fig:para-Gaussian`)
+          description: Schematic TikZ fiber-bundle diagram of $\mathcal{G}' \to \mathcal{M}$ with stabilizer $\mathfrak{h}'$ and complement $\mathfrak{h}'_\perp$
+          tags: [schematic]
+        - item: Fig. 2 (`fig:gradient-descent`)
+          description: Schematic TikZ illustration of retraction-based gradient descent on $\mathcal{G}$ and $\mathcal{M}$
+          tags: [schematic]
+        - item: Fig. 3 (`fig:flowchart`)
+          description: Schematic TikZ flowchart of steps 1–4 of the optimization loop
+          tags: [schematic]
+        - item: Table I (`tab:my_label`)
+          description: Operator-basis notation overview ($q, p$, Majorana, creation/annihilation)
+          tags: [reference]
+          detail: Notation table
+        - item: Table II (`tab:Gaussian-reps`)
+          description: Dictionary of Gaussian-state representations and conversions
+          tags: [reference]
+        - item: Table III (`tab:thermal-standard`)
+          description: Standard forms of $J, G, \Omega, q, c_0$ for mixed Gaussian states
+          tags: [reference]
+        - item: Table IV (`tab:applications`)
+          description: Summary of EoP, CoP, and energy functionals and gradients (three formula differences below)
+          refs: [tableiv]
+          tags: [reference]
+          detail: Formula table
+        - item: Table V (`tab:conjecture1`)
+          description: |-
+            Conjecture 1: Gaussian vs. non-Gaussian EoP ($N_A = N_B = N_{A'} = N_{B'} = 1$, $d \in \{10, 30, 50, 70, 90\}$)
+          refs: [tablev]
+          tags: [compared]
+          detail: The notebook covariance
+        - item: Table VI (`tab:conjecture2`)
+          description: "Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries)"
+          refs: [tablevi]
+          tags: [compared]
+        - item: Ancillary `GaussianOptimizationExamples.nb`
+          description: "4 reference optimizations: Bosonic EoP (`0.07776658`), Bosonic CoP (`0.98047207`), Fermionic EoP (`0.10020517`), Fermionic CoP (`1.04339540`)"
+          tags: [compared]
+          detail: Two fermionic CoP normalizations
+
   - text: |-
       This benchmark reproduces both numerical tables of Windt, Jahn, Eisert, and Hackl (2021) — Conjecture 1 (Table V) and all 90 entries of Conjecture 2 (Table VI) — together with all four EoP and CoP reference examples from the authors' Mathematica notebook `anc/GaussianOptimizationExamples.nb`. All calculations use the reusable Layer-3 module `gaussianx.observable.purification` (canonical Williamson/Schur purifications, smooth `@jax.custom_vjp` entropy and circuit complexity functionals, `SymplecticGroupManifold`, `OrthogonalGroupManifold`, and compiled `vmap` multi-start `RiemannianCG`) and the Layer-4 module `gaussianx.models.gaussian_purification` (Klein–Gordon and XY/Ising ring covariances plus exact `gaussianx.fock` non-Gaussian EoP).
+
   - divider: true
+
   - section: |-
       Table V — Conjecture 1: Gaussian vs. Exact Fock Non-Gaussian EoP
 
@@ -170,6 +209,7 @@ content:
           - "`0.00434461`"
           - "`0.00408126`"
           - "`0.00408126`"
+
   - divider: true
 
   - section: |-
@@ -192,6 +232,7 @@ content:
 
   - section: Klein–Gordon field ($N = 100$, $m/\delta = 0.1$) — `gaussianx` vs. Published Table VI
     level: 3
+
   - text: Optimal matched partitions ($N_{A'} = N_A, N_{B'} = N_B$) are shown in **bold**.
 
   - table:
@@ -494,6 +535,7 @@ content:
           - "**`0.02506800`**"
           - "`0.08218629`"
           - "`8.68e-7`"
+
   - divider: true
 
   - section: Ancillary Benchmarks & Diagnostics — Complexity of Purification, Analytical Bounds, and Convergence

@@ -7,7 +7,7 @@ intro: An independent Fock-space calculation identifies the two orbits in Fig. 4
 
 papers:
   - arxiv: 2004.01015v4
-    status: Full match
+    tags: [full]
     authors: Hackl et al. (2020)
     comparison: Fig. 4
     coverage: All four panels agree after correcting the swapped legend labels and using the angle convention of Eq. (272).
@@ -33,28 +33,35 @@ modules: |-
 compute: |-
   Single CPU workstation (float64) · 2-mode Fig. 4 (4,500 RK4 steps + 256-dim Fock audit), 3-mode 4D partially Kähler trajectories, and 26-point Holstein-dimer spectra with real-time linear response ($T = 160$, 40–60-level Fock reference).
 
-content:
-  - guide: Figure guide
-    columns:
-      - Item
-      - Description
-      - Status
-    rows:
-      - - Figs. 1–3, 5–8 & Tables 1–3
-        - Manifold geometry schematics, tangent projections & conceptual method tables
-        - Schematic / conceptual (excluded)
-      - - Fig. 4
-        - Non-Kähler two-mode bosonic Lagrangian vs McLachlan phase portraits
-        - Reproduced with the flow labels identified by conservation laws
-
+notes:
   - note: Identify the two flows in Fig. 4 by their conserved quantities
-    severity: 4
-    confidence: 5
-    body: |-
-      - **Item:** `arXiv:2004.01015` Fig. [4][fig4] and Example 20 (non-Kähler coherent submanifold, Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277]).
-      - **Observation:** Eqs. [(274)][eq274]–[(275)][eq275] and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels. True Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid). True McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other differences include $\phi \leftrightarrow 2\phi$ between Eqs. (101) and [(272)][eq272], and an $r \to -r$ sign flip between Ex. 7 and Ex. 20. We also flag the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), plus $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
-      - **Verification:** In panel (a), we checked all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) with an independent 256-dimensional Fock-space projection in `benchmarks/geometry/`. Lagrangian flow conserves energy identically on closed orbits. McLachlan flow does not conserve energy along non-Kähler trajectories.
-      - **Resolution:** GaussianX plots both projected flows with corrected labels. The Fock-space check uses panel (a).
+    tags: [s4, c5, labels]
+    refs: [fig4(a), eq274, eq275]
+    parts:
+      - role: item
+        body: |-
+          `arXiv:2004.01015` Fig. [4][fig4] and Example 20 (non-Kähler coherent submanifold, Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277]).
+      - role: observation
+        body: |-
+          Eqs. [(274)][eq274]–[(275)][eq275] and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels. True Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid). True McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other differences include $\phi \leftrightarrow 2\phi$ between Eqs. (101) and [(272)][eq272], and an $r \to -r$ sign flip between Ex. 7 and Ex. 20. We also flag the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), plus $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
+      - role: verification
+        body: |-
+          In panel (a), we checked all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) with an independent 256-dimensional Fock-space projection in `benchmarks/geometry/`. Lagrangian flow conserves energy identically on closed orbits. McLachlan flow does not conserve energy along non-Kähler trajectories.
+      - role: resolution
+        body: |-
+          GaussianX plots both projected flows with corrected labels. The Fock-space check uses panel (a).
+
+content:
+  - ledger:
+      guide: Figure guide
+      rows:
+        - item: Figs. 1–3, 5–8 & Tables 1–3
+          description: Manifold geometry schematics, tangent projections & conceptual method tables
+          tags: [reference]
+        - refs: [fig4]
+          description: Non-Kähler two-mode bosonic Lagrangian vs McLachlan phase portraits
+          tags: [matched]
+          detail: Flow labels identified by conservation laws
 
   - section: Figure 4 — Non-Kähler Lagrangian vs McLachlan phase portraits
 
@@ -74,7 +81,6 @@ content:
         **Agreement:** All four panels follow the published curves with the corrected legend and the angle convention of Eq. [(272)][eq272]. The integrator agrees with the closed forms $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. A separate 256-dimensional Fock-space calculation checks the projections for panel (a) and the exact evolution at $t = 1.5$.
 
         **Scope & limits:** See the [conservation checks for Fig. 4](#note-identify-the-two-flows-in-fig-4-by-their-conserved-quantities) for the curve labels and the differences between Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277].
-      limits: true
       details:
         - title: Calculation setup
           body: |-
