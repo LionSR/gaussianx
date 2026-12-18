@@ -75,7 +75,7 @@ method: |-
   Two calculations are compared throughout.
 
   - **Contour.** Closing the Bromwich contour in the lower half plane separates bound states, unstable poles on the second and third sheets ([Eq. (34)][pra-eq34]) and integrals along the cuts at $\pm 4J$ and $0$. `decompose_resolvent_1d` and `decompose_resolvent_2d` return each part. The quadrature is refined around poles that approach a cut, and the parts sum to one at $t = 0$.
-  - **Lattice.** `evolve_emitters_2d_lattice` applies the split-step rule of [Eq. (4)][pra-eq4] on a periodic lattice with fast Fourier transforms. The step error is second order.
+  - **Lattice.** `evolve_emitters_2d_lattice` applies the split-step rule of [Eq. (4)][pra-eq4] on a periodic lattice with fast Fourier transforms. The step error is second order. `evolve_emitter_batch_2d` runs many emitter configurations on one lattice together.
 
   For several emitters the coupling $\Sigma_{12}$ along the diagonal follows the recursion of [Eq. (46)][pra-eq46], and the four-emitter state uses $\Sigma_4$ of [Eq. (58)][pra-eq58].
 
@@ -118,8 +118,8 @@ notes:
       The calculation therefore shows the sum in panels (d) and (e). A cutoff of a few $J$ would give values of the published size. The same growth occurs for $\mathbf{n}_{12} = (1,1)$ in two dimensions, where [Fig. 9][pra-fig9] shows the sum.
     next_check: Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
 
-  - note: Check the single-emitter rate behind Fig. 14(b)
-    tags: [s3, c3, parameters]
+  - note: Check the weakest-coupling series in Fig. 14(b)
+    tags: [s3, c4, parameters]
     refs: ['pra-fig14(b)']
     question:
       id: structured-bath-superradiant-rate
@@ -127,10 +127,12 @@ notes:
       target: {coupling_in_units_of_hopping: 0.05, emitters: 15}
       observables: [ratio of the 15-emitter rate to the single-emitter rate]
     body: |-
-      For $g = 0.05J$ the ratio $\Gamma_{15}/\Gamma_1$ is $4.61$ here and about $5.1$ in [Fig. 14(b)][pra-fig14]. The other two series agree: $3.89$ and $3.35$ against about $3.9$ and $3.35$.
+      For $g = 0.05J$ the ratio $\Gamma_{15}/\Gamma_1$ is $4.61$ here and $5.10$ in [Fig. 14(b)][pra-fig14], read off the markers to about $0.01$. The other two series are close: $3.89$ and $3.35$ against $3.92$ and $3.36$.
 
-      Here $1/\Gamma_1 = 162.8/J$ comes from the contour integral without a lattice, and $1/\Gamma_{15} = 35.3/J$ from a $256^2$ lattice that the wavefront does not cross in that time. A periodic lattice that the wavefront crosses before then shortens the single-emitter time, to $154.9/J$ at $256$ and $127.5/J$ at $128$ sites. That lowers the ratio, so a small lattice does not explain the published value.
-    next_check: Find the lattice size and the two crossing times used for the $g = 0.05J$ series.
+      The lattice size does not explain it. With every emitter number on the lattice, the ratio is $4.613$ on $512^2$, $1024^2$ and $2048^2$ sites, equal to twelve digits, and time steps of $0.25/J$ and $1/J$ agree to $10^{-3}$. Both crossing times are converged: $1/\Gamma_1 = 162.76/J$ on the lattice against $162.77/J$ from the contour integral, and $1/\Gamma_{15} = 35.28/J$. On $256^2$ sites the wavefront returns before the single emitter has decayed, which shortens its time to $154.9/J$ and lowers the ratio to $4.39$.
+
+      The published markers lie between the series computed for $g = 0.04J$ and $0.035J$, which reach $4.99$ and $5.20$. Neither follows them within the reading error, so a different coupling alone is not established.
+    next_check: Find the coupling, the method and the two crossing times used for the $g = 0.05J$ series.
 
   - note: Check the asymptotic lines in Fig. 12
     tags: [s2, c4, formula]
@@ -238,7 +240,7 @@ content:
         - refs: [pra-fig13]
           description: Photon trapped by four emitters
           tags: [compared, size]
-          detail: Finite-size ripples
+          detail: Lattice side inferred
         - refs: [pra-fig14]
           description: Many emitters on the diagonal
           tags: [compared]
@@ -560,13 +562,13 @@ content:
         caption: |-
           (a) Population dynamics $|C_4(t)|^2$ for four QEs with $\Delta = 0$, $g = 0.05J$ and positions as depicted in the legend. (b) Bath population in real space for a time $tJ = 1000$, where we observed the population trapping in a square given by the positions of the QEs for the value of $n = 8$ in panel (a). Inset: Scheme of the cancellation in the 8 directions where the QEs are emitting into the bath. (c) $|C_4(\infty)|^2$ as a function of $n$ for $g/J = 0.05$ numerically obtained (markers) compared to analytical expression obtained in the text.
       calculation:
-        label: 256 × 256 in (b, c)
+        label: 2048 × 2048 in (a, c), 256 × 256 in (b)
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig13.webp
         alt: Four-emitter populations, trapped bath population and long-time value against size
       result: |-
-        Panel (a) transforms the spectral function of $\Sigma_4$ ([Eq. (58)][pra-eq58]) without a lattice, so the published finite-size ripples are absent. At $tJ = 1000$ the $n = 8$ curve is at $0.7508$ and still approaching $|R_4|^2 = 0.7432$ of [Eq. (62)][pra-eq62].
+        The published $n = 8$ curve follows the $512^2$ lattice run: the root-mean-square difference from points read off panel (a) is $3\times10^{-4}$, within the reading error, against $1.6\times10^{-3}$ for $2048^2$ sites. The paper does not state its lattice, so $512^2$ is inferred from this curve alone. The inset compares the three.
 
-        The markers of panel (c) are separate lattice runs. They give $0.9952$ at $n = 1$ and $0.7442$ at $n = 8$ against $0.9950$ and $0.7432$, and differ from Eq. (62) by at most $3.4\times10^{-3}$ for all eight sizes.
+        Panels (a) and (c) use $2048^2$ sites, which the wavefront does not cross before $tJ = 1000$. The $512^2$ run leaves this curve at $tJ = 249$ and the $1024^2$ run at $tJ = 506$. At $tJ = 1000$ the populations are $0.9950$ at $n = 1$ and $0.7513$ at $n = 8$, against $|R_4|^2 = 0.9950$ and $0.7432$ of [Eq. (62)][pra-eq62]. The $n = 8$ state is still relaxing, and the difference is at most $8.1\times10^{-3}$ for the eight sizes. The transform of the spectral function of $\Sigma_4$ ([Eq. (58)][pra-eq58]) without a lattice gives $0.7508$ and lies up to $8\times10^{-4}$ below the lattice at $n = 8$.
   - divider: true
 
   - section: Fig. 14 · Many emitters on the diagonal
@@ -582,11 +584,11 @@ content:
         caption: |-
           (a) $|C_{N_e}(t)|^2$ for $g = 0.1J$ for different $N_e = [1 - 15]$ as depicted in the legend at positions $\mathbf{n}_j = (2j, 2j)$. $j = 0, \dots, N_e - 1$. Inset: $|C_{N_e}(t)|^2$ in logaritmic scale where the non-Markovian effects appear more clearly. (b) $\Gamma_{N_e}/\Gamma_1$ for $g/J = 0.05, 0.075$ and $0.1$ obtained by solving the equation: $|C_{N_e}(t = 1/\Gamma_{N_e})|^2 = e^{-1}$.
       calculation:
-        label: 256 × 256 and 512 × 512
+        label: 2048 × 2048
         image: gonzalez_tudela_2017_structured_bath/repro_1705_06677_fig14.webp
         alt: Decay of up to fifteen emitters and the rate ratio for three couplings
       result: |-
-        At $N_e = 15$ the ratio is $4.61$, $3.89$ and $3.35$ for $g/J = 0.05$, $0.075$ and $0.1$. The last two agree with the figure. [The first is about $5.1$ in the paper](#note-check-the-single-emitter-rate-behind-fig-14b). The single-emitter time comes from the contour integral.
+        At $N_e = 15$ the ratio is $4.61$, $3.89$ and $3.35$ for $g/J = 0.05$, $0.075$ and $0.1$, the same on $512^2$, $1024^2$ and $2048^2$ sites. Crosses mark the published values. The last two series agree to $0.03$. [The first reaches $5.10$ in the paper](#note-check-the-weakest-coupling-series-in-fig-14b), between the dotted series for $g = 0.04J$ and $0.035J$.
   - divider: true
 
   - section: Fig. 15 · Bath loss

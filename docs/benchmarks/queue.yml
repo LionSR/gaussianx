@@ -436,6 +436,11 @@ runs:
       final_time: 1000 for the markers, with curves from the resolvent without a lattice
     observables: [four-emitter population, rate ratio at 15 emitters]
     compare: Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/168
+      finding: The runs on 512, 1024 and 2048 sites per side settle the ripples. The published $n = 8$ curve of Fig. 13(a) follows the $512^2$ run to $3\times10^{-4}$. The rate ratio at 15 emitters is $4.613$ on all three lattices.
+      limits: The $g = 0.05J$ series of Fig. 14(b) still reaches $5.10$ in the paper. A larger lattice cannot change it, so the remaining step is the source question on that series.
 
 checks:
   mochida-cutoff:

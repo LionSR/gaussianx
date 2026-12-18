@@ -9,10 +9,18 @@
   },
   "precision": "float64",
   "stage_wall_s": {
-    "stage1_s": 2.715,
-    "stage2_s": 9.231,
-    "stage3_s": 78.723,
-    "stage4_s": 84.912,
-    "stage5_s": 74.589
+    "stage1": 2.715,
+    "stage2": 9.231,
+    "stage3": 78.723,
+    "stage4": 84.912,
+    "stage5": 44.682,
+    "stage6-four-256": 3.123,
+    "stage6-many-256": 47.037,
+    "stage6-four-512": 4.893,
+    "stage6-many-512": 40.235,
+    "stage6-four-1024": 15.664,
+    "stage6-many-1024": 55.716,
+    "stage6-four-2048": 59.771,
+    "stage6-many-2048": 201.034
   }
 }

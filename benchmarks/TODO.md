@@ -83,7 +83,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
 - [ ] **[González-Tudela & Cirac (2017), long paper · Figs. 13(a,c), 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra-fig-13)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-gonzalez-tudela-lattice)<br>
-     Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
+    **Partial** Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling. [**Partial**](https://github.com/LionSR/gaussianx/pull/168)
 
 
 ### Basis size, sampling and timing
@@ -154,8 +154,8 @@ Each open question links to the comparison and the evidence needed to resolve it
 - [ ] **[Photonic lattice bath · Compare the cut contributions at separation two in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-compare-the-cut-contributions-at-separation-two-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-cut-contributions)<br>
     **S3** **C4** **Inferred** **Settings** Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
 
-- [ ] **[Photonic lattice bath · Check the single-emitter rate behind Fig. 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-single-emitter-rate-behind-fig-14b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-superradiant-rate)<br>
-    **S3** **C3** **Settings** Find the lattice size and the two crossing times used for the $g = 0.05J$ series.
+- [ ] **[Photonic lattice bath · Check the weakest-coupling series in Fig. 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-weakest-coupling-series-in-fig-14b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-superradiant-rate)<br>
+    **S3** **C4** **Settings** Find the coupling, the method and the two crossing times used for the $g = 0.05J$ series.
 
 - [ ] **[Photonic lattice bath · Check the asymptotic lines in Fig. 12](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-asymptotic-lines-in-fig-12)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-asymptote)<br>
     **S2** **C4** **Formula** Find the expression or the reference rate used for the solid lines.

@@ -47,6 +47,7 @@ from gaussianx.experiment import (  # noqa: E402
     Resources,
     Run,
     cache_or_run,
+    read_rows,
     run_cli,
     write_rows,
 )
@@ -112,24 +113,36 @@ class TwoQE2DTask(StructuredBathTask):
 
 
 class MultiQE2DTask(StructuredBathTask):
-    """Stage 5: 4-QE perfect subradiance, many-QE superradiance, and bath loss (PRL Fig. 3, PRA Figs. 13–15)."""
+    """Stage 5: 4-QE perfect subradiance and bath loss (PRL Fig. 3, PRA Figs. 13, 15)."""
 
     L_prl3: int = 512
-    L_many: int = 256
     L_trap: int = 256
     dt_prl3: float = 0.25
-    dt_many: float = 0.2
 
     @property
     def slug(self) -> str:
-        return f"stage5-2d-multi-L{self.L_prl3}-{self.L_many}"
+        return f"stage5-2d-multi-L{self.L_prl3}-{self.L_trap}"
+
+
+class LatticeSizeTask(StructuredBathTask):
+    """Stage 6: four-emitter or many-emitter lattice runs at one lattice side (PRA Figs. 13, 14)."""
+
+    study: Literal["four", "many"]
+    L: int
+    dt: float = 0.25
+
+    @property
+    def slug(self) -> str:
+        return f"stage6-{self.study}-L{self.L}"
 
 
 class BenchmarkCLI(Config):
     """Top-level typed CLI configuration for reproducing arXiv:1705.06673 & arXiv:1705.06677."""
 
-    suite: Literal["all", "stage1", "stage2", "stage3", "stage4", "stage5", "plot"] = "all"
+    suite: Literal["all", "stage1", "stage2", "stage3", "stage4", "stage5", "stage6", "plot"] = "all"
     force: bool = False
+    # Stage 6 repeats the lattice runs on each side. The largest one is plotted.
+    lattice_sides: tuple[int, ...] = (256, 512, 1024, 2048)
     dpi: int = 220
     resources: Resources = Resources(workers=1)
 
@@ -573,7 +586,7 @@ def _compute_stage4(cfg: TwoQE2DTask):
 
 
 # ---------------------------------------------------------------------------
-# Stage 5: 4-QE subradiance, many-QE superradiance, bath loss (PRL Fig. 3, PRA Figs. 13–15)
+# Stage 5: 4-QE subradiance and bath loss (PRL Fig. 3, PRA Figs. 13, 15)
 # ---------------------------------------------------------------------------
 
 
@@ -627,86 +640,16 @@ def _compute_stage5(cfg: MultiQE2DTask):
             # Panel 13(b): Real-space trapped photon diamond for n = 8 at tJ = 1000 on 100x100 window
             Lt = cfg.L_trap
             ct = Lt // 2
-            # The same lattice runs give the markers of panel (c), independently of Eq. (62).
-            lattice_13 = np.zeros(len(ns_13))
-            for i, nv in enumerate(ns_13):
-                res_trap = sb.directional_emission_plaquette(
-                    0.0, 0.05, J=1.0, n=int(nv), phases=(1.0, -1.0, 1.0, -1.0),
-                    L=Lt, t_grid=np.array([0.0, 1000.0]), dt=0.5
-                )
-                lattice_13[i] = float(res_trap.collective_population[-1])
+            res_trap = sb.directional_emission_plaquette(
+                0.0, 0.05, J=1.0, n=8, phases=(1.0, -1.0, 1.0, -1.0), L=Lt, t_grid=np.array([0.0, 1000.0]), dt=0.5
+            )
             bath_13b = np.abs(np.asarray(res_trap.final_bath_real))[ct - 50 : ct + 50, ct - 50 : ct + 50].astype(np.float32)
 
-            # 3. PRA Fig. 14: Many-QE superradiance, N_e = 1..15 at n_j = (2j, 2j), Delta = 0
-            #    Panel (a): g = 0.1J, tJ in [0, 50]
-            #    Panel (b): Gamma_{N_e} / Gamma_1 for g/J = 0.05, 0.075, 0.1 where |C_{N_e}(1/Gamma)|^2 = e^{-1}
-            Lm = cfg.L_many
-            cm = Lm // 2
-            t_14a = np.linspace(0.0, 50.0, 251)
-            nes_14 = np.arange(1, 16)
-            pops_14a = np.zeros((len(nes_14), len(t_14a)))
-
-            gs_14 = np.array([0.05, 0.075, 0.1])
-            gamma_14 = np.zeros((len(gs_14), len(nes_14)))
-            target_inv_e = math.exp(-1.0)
-
-            for ig, gv in enumerate(gs_14):
-                # For N_e = 1, use exact thermodynamic-limit Bromwich so g=0.05J has zero boundary reflections
-                t_max_1 = 220.0 if gv < 0.06 else (120.0 if gv < 0.085 else 60.0)
-                t_1 = np.linspace(0.0, t_max_1, 441)
-                c1 = np.abs(np.asarray(sb.evolve_single_emitter_2d_exact(0.0, gv, t_1, J=1.0))) ** 2
-                idx_cross = int(np.argmax(c1 <= target_inv_e))
-                # Linear interpolation for exact crossing time
-                t_cross = float(
-                    np.interp(target_inv_e, [c1[idx_cross], c1[idx_cross - 1]], [t_1[idx_cross], t_1[idx_cross - 1]])
-                )
-                gamma_14[ig, 0] = 1.0 / t_cross
-                if abs(gv - 0.1) < 1e-9:
-                    pops_14a[0] = np.interp(t_14a, t_1, c1)
-
-                for in_e, ne in enumerate(nes_14[1:], start=1):
-                    # Center the chain of length 2*(ne-1) around (cm, cm)
-                    shift = int(ne) - 1
-                    positions = tuple((cm - shift + 2 * j, cm - shift + 2 * j) for j in range(int(ne)))
-                    amps = jnp.full((int(ne),), 1.0 / math.sqrt(int(ne)), dtype=jnp.complex128)
-                    em = sb.EmitterConfig(
-                        positions=positions,
-                        detunings=jnp.zeros((int(ne),), dtype=jnp.float64),
-                        couplings=jnp.full((int(ne),), gv, dtype=jnp.float64),
-                        initial_amplitudes=amps,
-                    )
-                    # Choose box & t_max so wavefront (speed 2J) never reflects before e^{-1} crossing
-                    if gv < 0.06:
-                        t_max_n = 125.0 if ne <= 3 else (85.0 if ne <= 6 else 60.0)
-                    elif gv < 0.085:
-                        t_max_n = 75.0 if ne <= 3 else 50.0
-                    else:
-                        t_max_n = 50.0
-                    L_use = 512 if t_max_n > 60.0 else Lm
-                    if L_use != Lm:
-                        c_u = L_use // 2
-                        positions_u = tuple((c_u - shift + 2 * j, c_u - shift + 2 * j) for j in range(int(ne)))
-                        em = sb.EmitterConfig(
-                            positions=positions_u,
-                            detunings=em.detunings,
-                            couplings=em.couplings,
-                            initial_amplitudes=em.initial_amplitudes,
-                        )
-                    t_n = t_14a if (abs(gv - 0.1) < 1e-9) else np.linspace(0.0, t_max_n, int(t_max_n * 5) + 1)
-                    res_n = sb.evolve_emitters_2d_lattice(em, L_use, L_use, t_n, J=1.0, dt=cfg.dt_many)
-                    cn = np.asarray(res_n.collective_population)
-                    if abs(gv - 0.1) < 1e-9:
-                        pops_14a[in_e] = cn
-                    below = np.where(cn <= target_inv_e)[0]
-                    if below.size == 0:
-                        raise RuntimeError(
-                            f"N_e={ne}, g={gv} did not reach e^-1 by t={t_max_n} (min pop={cn.min():.4f})"
-                        )
-                    idx_c = int(below[0])
-                    tc = float(
-                        np.interp(target_inv_e, [cn[idx_c], cn[idx_c - 1]], [t_n[idx_c], t_n[idx_c - 1]])
-                    )
-                    gamma_14[ig, in_e] = 1.0 / tc
+            # 3. PRA Fig. 14(b): single-emitter 1/e time from the contour integral, which has no lattice
+            t_14 = np.linspace(0.0, 360.0, 1441)
+            contour_14 = np.stack([
+                np.abs(np.asarray(sb.evolve_single_emitter_2d_exact(0.0, g, t_14, J=1.0))) ** 2 for g in _GS_MANY
+            ])
 
             # 4. PRA Fig. 15(b): Bath loss kappa/g in {0, 0.01, 0.02, 0.05, 0.1}, n=1, g=0.1J, Delta=0
             t_15 = np.geomspace(0.01, 1e4, 240)
@@ -725,7 +668,6 @@ def _compute_stage5(cfg: MultiQE2DTask):
                 "prl3_phi4p_t200": float(res_4p.collective_population[-1]),
                 "fig13_n8_t1000": float(pops_13[-1, -1]),
                 "fig13_n8_exact": float(r4_exact_13[-1]),
-                "fig14_gamma15_over_gamma1": [float(gamma_14[i, -1] / gamma_14[i, 0]) for i in range(3)],
                 "fig15_loss_t1e4": [float(loss_15[i, -1]) for i in range(len(k_ratios_15))],
             }
             arrays = {
@@ -736,18 +678,78 @@ def _compute_stage5(cfg: MultiQE2DTask):
                 "pop_4m": np.asarray(res_4m.collective_population),
                 "b_2p": b_2p, "b_2m": b_2m, "b_4m": b_4m, "b_4p": b_4p,
                 "t_13": t_13, "ns_13": ns_13, "pops_13": pops_13, "r4_exact_13": r4_exact_13,
-                "lattice_13": lattice_13,
                 "bath_13b": bath_13b,
-                "t_14a": t_14a, "nes_14": nes_14, "pops_14a": pops_14a,
-                "gs_14": gs_14, "gamma_14": gamma_14,
+                "gs_14": np.array(_GS_MANY), "t_cross_contour_14": _crossing_time(t_14, contour_14),
                 "t_15": t_15, "k_ratios_15": k_ratios_15, "loss_15": loss_15,
             }
             print(
-                f"[Stage 5: PRL Fig. 3 & PRA Figs. 13-15] done in {dt:.2f}s "
-                f"(|C4-(inf)|^2@n=8={metrics['fig13_n8_t1000']:.4f} vs {metrics['fig13_n8_exact']:.4f}, "
-                f"Gamma15/Gamma1={[round(x, 2) for x in metrics['fig14_gamma15_over_gamma1']]})"
+                f"[Stage 5: PRL Fig. 3 & PRA Figs. 13, 15] done in {dt:.2f}s "
+                f"(|C4-(inf)|^2@n=8={metrics['fig13_n8_t1000']:.4f} vs {metrics['fig13_n8_exact']:.4f})"
             )
             return metrics, arrays
+
+    return _fn
+
+
+# ---------------------------------------------------------------------------
+# Stage 6: lattice runs of the four- and many-emitter states at one side (PRA Figs. 13, 14)
+# ---------------------------------------------------------------------------
+
+_INV_E = math.exp(-1.0)
+# Couplings of Fig. 14(b), with two weaker ones that bracket the published g = 0.05J series.
+_GS_MANY = (0.035, 0.04, 0.05, 0.075, 0.1)
+
+
+def _crossing_time(t: np.ndarray, pops: np.ndarray) -> np.ndarray:
+    """First time each population falls to 1/e, linearly interpolated. NaN if it never does."""
+    below = pops <= _INV_E
+    i = np.argmax(below, axis=-1)
+    p_hi = np.take_along_axis(pops, (i - 1)[..., None], axis=-1)[..., 0]
+    p_lo = np.take_along_axis(pops, i[..., None], axis=-1)[..., 0]
+    t_cross = t[i - 1] + (p_hi - _INV_E) / (p_hi - p_lo) * (t[i] - t[i - 1])
+    return np.where(below.any(axis=-1), t_cross, np.nan)
+
+
+def _compute_stage6(cfg: LatticeSizeTask):
+    def _fn(run: Run):
+        t0 = time.perf_counter()
+        centre = cfg.L // 2
+        if cfg.study == "four":
+            # Fig. 13: g = 0.05J, emitters at distance 2n from the centre with alternating signs.
+            ns = np.arange(1, 9)
+            t = np.linspace(0.0, 1000.0, 1001)
+            corners = np.array([(0, -2), (-2, 0), (0, 2), (2, 0)])
+            positions = centre + ns[:, None, None] * corners
+            couplings = np.full((len(ns), 4), 0.05)
+            amplitudes = np.tile([0.5, -0.5, 0.5, -0.5], (len(ns), 1))
+            arrays = {"t": t, "ns": ns}
+        else:
+            # Fig. 14: N_e emitters at (2j, 2j) in the symmetric state. A configuration with
+            # fewer than 15 emitters is padded by uncoupled sites on the edge of the lattice.
+            nes = np.arange(1, 16)
+            t = np.linspace(0.0, 360.0, 1441)
+            j = np.arange(nes[-1])
+            active = j < nes[:, None]
+            diagonal = centre - (nes[:, None] - 1) + 2 * j
+            one_g = np.where(active[..., None], diagonal[..., None], np.stack([j, 0 * j], axis=-1))
+            positions = np.tile(one_g, (len(_GS_MANY), 1, 1))
+            couplings = (np.array(_GS_MANY)[:, None, None] * active).reshape(-1, nes[-1])
+            amplitudes = np.tile(active / np.sqrt(nes[:, None]), (len(_GS_MANY), 1))
+            arrays = {"t": t, "nes": nes, "gs": np.array(_GS_MANY)}
+
+        amp = sb.evolve_emitter_batch_2d(positions, couplings, amplitudes, cfg.L, t, dt=cfg.dt, batch_size=8)
+        pops = np.abs(np.asarray(amp)) ** 2
+        if cfg.study == "four":
+            arrays["pops"] = pops
+            metrics = {"pop_n8_t1000": float(pops[-1, -1])}
+        else:
+            pops = pops.reshape(len(_GS_MANY), len(nes), len(t))
+            t_cross = _crossing_time(t, pops)
+            arrays |= {"pops": pops.astype(np.float32), "t_cross": t_cross}
+            metrics = {"rate_ratio_15": [float(x) for x in t_cross[:, 0] / t_cross[:, -1]]}
+        metrics |= {"stage": "stage6", "wall_s": time.perf_counter() - t0, "device": jax.devices()[0].device_kind}
+        print(f"[Stage 6: {cfg.study} emitters, L = {cfg.L}] {metrics}")
+        return metrics, arrays
 
     return _fn
 
@@ -900,7 +902,7 @@ def _draw_optical_lattice_scheme(ax) -> None:
 # ---------------------------------------------------------------------------
 
 
-def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: int) -> float:
+def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dict, dpi: int) -> float:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -1518,20 +1520,35 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         fig = plt.figure(figsize=(4.8, 8.2))
         gs = fig.add_gridspec(3, 1, height_ratios=[0.95, 1.3, 0.85])
         ax_13a = fig.add_subplot(gs[0])
-        for i, nv in enumerate(s5["ns_13"]):
-            col = cmap_8(0.1 + 0.82 * i / (len(s5["ns_13"]) - 1))
-            ax_13a.plot(s5["t_13"], s5["pops_13"][i], color=col, lw=1.35)
+        # Lattice runs on the largest side, with the n = 8 curve read off the published panel.
+        four = s6["four"][max(s6["four"])]
+        for i in range(len(four["ns"])):
+            col = cmap_8(0.1 + 0.82 * i / (len(four["ns"]) - 1))
+            ax_13a.plot(four["t"], four["pops"][i], color=col, lw=1.35)
+        # Inset: the n = 8 curve on the largest and on the 512 lattice against the published one.
+        published_13 = read_rows(DATA_DIR / "published_fig13a_n8.csv", default=float)
+        ax_i13a = ax_13a.inset_axes([0.50, 0.22, 0.36, 0.36])
+        ax_i13a.plot(four["t"], four["pops"][-1], color=plotting.RUST, lw=1.0, label=rf"${max(s6['four'])}^2$")
+        ax_i13a.plot(four["t"], s6["four"][512]["pops"][-1], color=plotting.BLUE, lw=1.0, ls="--", label=r"$512^2$")
+        ax_i13a.plot(
+            [row["tJ"] for row in published_13][::2], [row["population"] for row in published_13][::2],
+            ".", ms=2.4, color=plotting.INK, label="published",
+        )
+        ax_i13a.set_xlim(250, 1000)
+        ax_i13a.set_ylim(0.748, 0.776)
+        ax_i13a.tick_params(labelsize=6.2)
+        ax_i13a.legend(fontsize=5.8, frameon=False, loc="upper right", handlelength=1.6, borderaxespad=0.1)
         ax_13a.set_xlim(0, 1000)
         ax_13a.set_ylim(0.32, 1.06)
         ax_13a.set_xlabel(r"$tJ$")
         ax_13a.set_ylabel(r"$|C_4(t)|^2$")
         ax_13a.annotate(
-            r"$n = 8$", xy=(380, 0.765), xytext=(300, 0.62), ha="center",
+            r"$n = 8$", xy=(180, 0.79), xytext=(180, 0.62), ha="center",
             color=plotting.RUST, fontsize=8.5,
             arrowprops=dict(arrowstyle="->", color=plotting.INK, lw=0.8),
         )
         ax_13a.text(240, 1.015, r"$n = 1$", ha="center", color=plotting.BLUE, fontsize=8.5)
-        ax_13a.text(0.05, 0.14, r"$\mathbf{n}_1=(2n,0),\;\mathbf{n}_2=(0,2n)$" + "\n" + r"$\mathbf{n}_3=(2n,4n),\;\mathbf{n}_4=(4n,2n)$", transform=ax_13a.transAxes, fontsize=7.2)
+        ax_13a.text(0.04, 0.05, r"$\mathbf{n}_1=(2n,0),\;\mathbf{n}_2=(0,2n)$" + "\n" + r"$\mathbf{n}_3=(2n,4n),\;\mathbf{n}_4=(4n,2n)$", transform=ax_13a.transAxes, fontsize=6.6)
         ax_13a.text(0.90, 0.08, "(a)", transform=ax_13a.transAxes, fontsize=10, fontweight="bold")
 
         ax_13b = fig.add_subplot(gs[1])
@@ -1560,7 +1577,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         ax_13c = fig.add_subplot(gs[2])
         n_dense = np.linspace(1.0, 8.0, 100)
         ax_13c.plot(n_dense, (1.0 / (1.0 + (0.05 * n_dense) ** 2)) ** 2, color=plotting.INK, lw=1.35, label="Analytical")
-        ax_13c.plot(s5["ns_13"], s5["lattice_13"], "s", ms=4.8, mfc="#c0c6cc", mec=plotting.INK, label=r"Lattice ($tJ=1000$)")
+        ax_13c.plot(four["ns"], four["pops"][:, -1], "s", ms=4.8, mfc="#c0c6cc", mec=plotting.INK, label=r"Lattice ($tJ=1000$)")
         ax_13c.set_xlim(0.8, 8.2)
         ax_13c.set_ylim(0.0, 1.1)
         ax_13c.set_xlabel(r"$n$")
@@ -1573,9 +1590,12 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
         # 17. PRA Fig. 14 (arXiv:1705.06677 Fig. 14): Many-QE superradiance
         # ===================================================================
         fig, (ax_14a, ax_14b) = plt.subplots(2, 1, figsize=(4.8, 6.2))
-        for i in range(len(s5["nes_14"])):
-            col = cmap_8(0.08 + 0.84 * i / (len(s5["nes_14"]) - 1))
-            ax_14a.plot(s5["t_14a"], s5["pops_14a"][i], color=col, lw=1.25)
+        many = s6["many"][max(s6["many"])]
+        in_panel = many["t"] <= 50.0
+        t_14a, pops_14a = many["t"][in_panel], many["pops"][list(many["gs"]).index(0.1)][:, in_panel]
+        for i in range(len(many["nes"])):
+            col = cmap_8(0.08 + 0.84 * i / (len(many["nes"]) - 1))
+            ax_14a.plot(t_14a, pops_14a[i], color=col, lw=1.25)
         ax_14a.axhline(math.exp(-1.0), color=plotting.GRAY, ls="--", lw=1.0)
         ax_14a.text(2.0, math.exp(-1.0) + 0.04, r"$e^{-1}$", color=plotting.GRAY, fontsize=8.5)
         ax_14a.set_xlim(0, 50)
@@ -1589,23 +1609,38 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
             color=plotting.RUST, fontsize=8.5,
             arrowprops=dict(arrowstyle="->", color=plotting.INK, lw=0.8),
         )
-        ax_14a.text(11, 0.95, r"$N_e = 1$", ha="center", color=plotting.PLUM, fontsize=8.5)
+        ax_14a.text(41, 0.50, r"$N_e = 1$", ha="center", color=plotting.PLUM, fontsize=8.5)
 
         ax_i14 = inset_axes(ax_14a, width="45%", height="38%", loc="upper right", borderpad=0.8)
-        ax_i14.semilogy(s5["t_14a"], np.maximum(s5["pops_14a"][-1], 1e-6), color=plotting.RUST, lw=1.2)
+        ax_i14.semilogy(t_14a, np.maximum(pops_14a[-1], 1e-6), color=plotting.RUST, lw=1.2)
         ax_i14.set_xlim(0, 50)
         ax_i14.set_ylim(1e-5, 2.0)
         ax_i14.tick_params(labelsize=6.8)
 
-        st_14b = [
-            (plotting.BLUE, "o", r"$g = 0.05J$"),
-            (plotting.RUST, "^", r"$g = 0.075J$"),
-            (plotting.INK, "s", r"$g = 0.1J$"),
-        ]
-        for ig, (col, mk, lbl) in enumerate(st_14b):
-            ratio = s5["gamma_14"][ig] / s5["gamma_14"][ig, 0]
-            ax_14b.plot(s5["nes_14"], ratio, mk, ms=4.5, mfc="white" if ig < 2 else "#c0c6cc", mec=col, color=col, label=lbl)
-        ax_14b.set_xlim(0.4, 15.6)
+        st_14b = {
+            0.05: (plotting.BLUE, "o", "white", r"$g = 0.05J$"),
+            0.075: (plotting.RUST, "^", "white", r"$g = 0.075J$"),
+            0.1: (plotting.INK, "s", "#c0c6cc", r"$g = 0.1J$"),
+        }
+        ratios_14 = many["t_cross"][:, :1] / many["t_cross"]
+        published_14 = read_rows(DATA_DIR / "published_fig14b.csv", types={"N_e": int, "rate_ratio": float})
+        for g, ratio in zip(many["gs"], ratios_14, strict=True):
+            if float(g) not in st_14b:
+                # Weaker couplings that bracket the published g = 0.05J markers.
+                ax_14b.plot(many["nes"], ratio, ":", lw=0.9, color=plotting.GRAY)
+                ax_14b.text(
+                    15.25, ratio[-1], rf"${g:g}J$", fontsize=6, color=plotting.GRAY,
+                    va="bottom" if ratio[-1] == ratios_14[:, -1].max() else "top",
+                )
+                continue
+            col, mk, face, lbl = st_14b[float(g)]
+            ax_14b.plot(many["nes"], ratio, mk, ms=4.5, mfc=face, mec=col, color=col, label=lbl)
+            rows = [row for row in published_14 if row["label"] == f"g={g:g}J"]
+            ax_14b.plot(
+                [row["N_e"] for row in rows], [row["rate_ratio"] for row in rows], "x", ms=3.4, mew=0.9, color=col,
+                label="published" if g == 0.05 else None,
+            )
+        ax_14b.set_xlim(0.4, 16.6)
         ax_14b.set_ylim(0, 6.0)
         ax_14b.set_xlabel(r"$N_e$")
         ax_14b.set_ylabel(r"$\Gamma_{N_e} / \Gamma_1$")
@@ -1645,7 +1680,9 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, dpi: in
 # ---------------------------------------------------------------------------
 
 
-def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timings: dict[str, float]) -> None:
+def export_summary_tables(
+    s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dict, stage_wall_s: dict[str, float]
+) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     # 1. Single-QE Van Hove decay table (PRL Fig. 2 & PRA Fig. 8)
     rows_vh = [
@@ -1669,27 +1706,34 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
         ["g_over_J", "two_n", "gamma_sb_exact_over_Ge", "gamma_sb_asymp_over_Ge"],
     )
 
-    # 3. 4-QE steady-state subradiance (PRA Fig. 13c)
+    # 3. 4-QE steady-state subradiance on each lattice side (PRA Fig. 13c)
     rows_13 = [
-        [int(nv), f"{s5['lattice_13'][i]:.8f}", f"{s5['pops_13'][i, -1]:.8f}", f"{s5['r4_exact_13'][i]:.8f}"]
-        for i, nv in enumerate(s5["ns_13"])
+        [side, int(nv), f"{four['pops'][i, -1]:.8f}", f"{s5['pops_13'][i, -1]:.8f}", f"{s5['r4_exact_13'][i]:.8f}"]
+        for side, four in s6["four"].items()
+        for i, nv in enumerate(four["ns"])
     ]
-    write_rows(DATA_DIR / "four_qe_subradiance.csv", rows_13, ["n", "lattice_t1000", "resolvent_t1000", "eq62_R4_sq"])
+    write_rows(
+        DATA_DIR / "four_qe_subradiance.csv",
+        rows_13,
+        ["lattice_side", "n", "lattice_t1000", "resolvent_t1000", "eq62_R4_sq"],
+    )
 
-    # 4. Many-QE superradiance scaling (PRA Fig. 14b)
+    # 4. Many-QE crossing times and rate ratios on each lattice side (PRA Fig. 14b). The second
+    #    ratio takes the single-emitter time from the contour integral, which has no lattice.
     rows_14 = [
         [
-            int(ne),
-            f"{s5['gamma_14'][0, i] / s5['gamma_14'][0, 0]:.6f}",
-            f"{s5['gamma_14'][1, i] / s5['gamma_14'][1, 0]:.6f}",
-            f"{s5['gamma_14'][2, i] / s5['gamma_14'][2, 0]:.6f}",
+            side, f"{g:g}", int(ne), f"{many['t_cross'][ig, i]:.4f}",
+            f"{many['t_cross'][ig, 0] / many['t_cross'][ig, i]:.6f}",
+            f"{s5['t_cross_contour_14'][ig] / many['t_cross'][ig, i]:.6f}",
         ]
-        for i, ne in enumerate(s5["nes_14"])
+        for side, many in s6["many"].items()
+        for ig, g in enumerate(many["gs"])
+        for i, ne in enumerate(many["nes"])
     ]
     write_rows(
         DATA_DIR / "many_qe_superradiance.csv",
         rows_14,
-        ["N_e", "gamma_ratio_g0.05", "gamma_ratio_g0.075", "gamma_ratio_g0.10"],
+        ["lattice_side", "g_over_J", "N_e", "crossing_time", "rate_ratio", "rate_ratio_contour_single"],
     )
 
     summary = {
@@ -1697,7 +1741,7 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
         "figures_compared": {"1705.06673": 3, "1705.06677": 15},
         "precision": "float64",
         # Wall times saved with each stage. Stages may come from different hosts (see README).
-        "stage_wall_s": {k: round(v, 3) for k, v in timings.items() if k.startswith("stage")},
+        "stage_wall_s": {name: round(wall_s, 3) for name, wall_s in stage_wall_s.items()},
     }
     (DATA_DIR / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
@@ -1709,43 +1753,39 @@ def export_summary_tables(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, timi
 
 def main(cfg: BenchmarkCLI) -> None:
     t_all = time.perf_counter()
-    c1 = DispersionSelfEnergyTask()
-    c2 = Chain1DTask()
-    c3 = SingleQE2DTask()
-    c4 = TwoQE2DTask()
-    c5 = MultiQE2DTask()
+    stages = {
+        "stage1": (DispersionSelfEnergyTask(), _compute_stage1),
+        "stage2": (Chain1DTask(), _compute_stage2),
+        "stage3": (SingleQE2DTask(), _compute_stage3),
+        "stage4": (TwoQE2DTask(), _compute_stage4),
+        "stage5": (MultiQE2DTask(), _compute_stage5),
+    } | {
+        f"stage6-{study}-{side}": (LatticeSizeTask(study=study, L=side), _compute_stage6)
+        for side in cfg.lattice_sides
+        for study in ("four", "many")
+    }
+    # One cached run per stage and, in stage 6, per study and lattice side.
+    runs = {
+        name: cache_or_run(task, compute(task), root=RUNS_ROOT, force=cfg.force and cfg.suite != "plot")
+        for name, (task, compute) in stages.items()
+        if cfg.suite in ("all", "plot") or name.startswith(cfg.suite)
+    }
 
-    suite = cfg.suite
-    run_stages = {"stage1", "stage2", "stage3", "stage4", "stage5"} if suite == "all" else (
-        set() if suite == "plot" else {suite}
-    )
-
-    r1 = cache_or_run(c1, _compute_stage1(c1), root=RUNS_ROOT, force=cfg.force and ("stage1" in run_stages)) if ("stage1" in run_stages or suite == "plot") else None
-    r2 = cache_or_run(c2, _compute_stage2(c2), root=RUNS_ROOT, force=cfg.force and ("stage2" in run_stages)) if ("stage2" in run_stages or suite == "plot") else None
-    r3 = cache_or_run(c3, _compute_stage3(c3), root=RUNS_ROOT, force=cfg.force and ("stage3" in run_stages)) if ("stage3" in run_stages or suite == "plot") else None
-    r4 = cache_or_run(c4, _compute_stage4(c4), root=RUNS_ROOT, force=cfg.force and ("stage4" in run_stages)) if ("stage4" in run_stages or suite == "plot") else None
-    r5 = cache_or_run(c5, _compute_stage5(c5), root=RUNS_ROOT, force=cfg.force and ("stage5" in run_stages)) if ("stage5" in run_stages or suite == "plot") else None
-
-    if suite in ("all", "plot"):
-        assert r1 is not None and r2 is not None and r3 is not None and r4 is not None and r5 is not None
-        s1, s2, s3, s4, s5 = (r.load_arrays() for r in (r1, r2, r3, r4, r5))
-        t_plot = render_all_figures(s1, s2, s3, s4, s5, dpi=cfg.dpi)
+    if cfg.suite in ("all", "plot"):
+        s1, s2, s3, s4, s5 = (runs[f"stage{k}"].load_arrays() for k in range(1, 6))
+        s6 = {
+            study: {side: runs[f"stage6-{study}-{side}"].load_arrays() for side in cfg.lattice_sides}
+            for study in ("four", "many")
+        }
+        t_plot = render_all_figures(s1, s2, s3, s4, s5, s6, dpi=cfg.dpi)
         rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         peak_rss_mb = rss_raw / (1024.0 * 1024.0) if sys.platform == "darwin" else rss_raw / 1024.0
-        timings = {
-            "stage1_s": float(r1.metrics.get("wall_s", 0.0)),
-            "stage2_s": float(r2.metrics.get("wall_s", 0.0)),
-            "stage3_s": float(r3.metrics.get("wall_s", 0.0)),
-            "stage4_s": float(r4.metrics.get("wall_s", 0.0)),
-            "stage5_s": float(r5.metrics.get("wall_s", 0.0)),
-            "plot_s": t_plot,
-            "total_session_s": time.perf_counter() - t_all,
-        }
-        export_summary_tables(s1, s2, s3, s4, s5, timings)
+        stage_wall_s = {name: float(run.metrics.get("wall_s", 0.0)) for name, run in runs.items()}
+        export_summary_tables(s1, s2, s3, s4, s5, s6, stage_wall_s)
         print(
             f"[Plot & Export] rendered 18 PDFs + 18 WebPs in {t_plot:.2f}s | "
-            f"compute sum={sum(timings[f'stage{k}_s'] for k in range(1, 6)):.2f}s | "
-            f"peak RSS={peak_rss_mb:.1f} MB"
+            f"compute sum={sum(stage_wall_s.values()):.2f}s | "
+            f"session={time.perf_counter() - t_all:.2f}s | peak RSS={peak_rss_mb:.1f} MB"
         )
 
 
