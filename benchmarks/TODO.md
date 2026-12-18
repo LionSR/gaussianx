@@ -100,6 +100,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Tosca et al. (2025) · Figs. 6–8](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-tosca-lattice)<br>
     **Partial** **System size** Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
+- [ ] **[Li & Tosca (2026) · Fig. 3(c,d)](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-lattice-gaussians)<br>
+    **Partial** **Basis cutoff** **Sampling** Repeat the drive sweeps with four Gaussians once the convergence question for Fig. A1 is settled, and compare the peak heights.
+
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
     **Partial** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -147,6 +150,12 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Lossy cavities · Initial displacement in Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#note-initial-displacement-in-fig-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-initial-boson-occupation)<br>
     **S3** **C4** **Sampling** **Settings** Use the original displacement samples to predict the initial occupation without fitting its plotted value.
+
+- [ ] **[Monitored cavities · Fewer staggered photons at three and four Gaussians than in Fig. A1](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#note-fewer-staggered-photons-at-three-and-four-gaussians-than-in-fig-a1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-gaussian-convergence)<br>
+    **S3** **C3** **Sampling** **Convergence** Extend the runs with three and four Gaussians to $\gamma t = 120$ with 128 trajectories, average over the second half, and repeat one point with the metric shift at $10^{-8}$ and without the update limits.
+
+- [ ] **[Monitored cavities · Sampling settings the paper does not give](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#note-sampling-settings-the-paper-does-not-give)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-sampling-settings)<br>
+    **Sampling** **Missing input** Ask the authors for the trajectory counts, windows, time steps and the $N_c$ of each curve in Fig. 3(c)–(d).
 
 - [ ] **[Rydberg impurities · The original scattering potential and spin penalty](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#note-the-original-scattering-potential-and-spin-penalty)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rydberg-spin-traces)<br>
     **Missing input** **Settings** Recompute the time traces with the tabulated scattering phase shifts and the density-dependent spin penalty.
