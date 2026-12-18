@@ -10,7 +10,7 @@ from jax.scipy.linalg import expm
 import numpy as np
 import pytest
 
-import gaussianx as ng
+from gaussianx import dynamics
 from gaussianx.gaussian import bosons
 from gaussianx.models import bosonic_instability as bi
 from gaussianx.observable import entanglement as ent
@@ -262,3 +262,71 @@ def test_renyi_alpha_inequality_gaussian_bounds_and_common_rate():
         tr_ran = ent.boson_gaussian_entanglement_trajectory(G_ran, K, t_check, [0])
         s_an = np.asarray(bi.two_site_analytic_entropy(1.5, t_check, n_bar=n_bar, mu=mu_re))
         np.testing.assert_allclose(np.asarray(tr_ran.von_neumann), s_an, rtol=1e-13, atol=1e-13)
+
+
+@pytest.mark.parametrize("order", [1, 2, 3])
+def test_tridiagonal_pade_matches_dense_expm_and_converges_at_order_2p(order: int):
+    """The Padé product is unitary for any step and its error falls as dt^(2p)."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(order)
+        dim = 40
+        diag, offdiag = rng.normal(size=dim), rng.normal(size=dim - 1)
+        psi0 = rng.normal(size=(dim, 3)) + 1j * rng.normal(size=(dim, 3))
+        H = np.diag(diag) + np.diag(offdiag, 1) + np.diag(offdiag, -1)
+        exact = np.asarray(expm(-1j * jnp.asarray(H))) @ psi0
+        poles = dynamics.pade_poles(order)
+
+        errors = []
+        for n_steps in (16, 32):
+            out = dynamics.tridiagonal_pade_evolve(
+                jnp.asarray(diag), jnp.asarray(offdiag), jnp.asarray(psi0), 1.0 / n_steps, n_steps, poles
+            )
+            np.testing.assert_allclose(
+                np.linalg.norm(out, axis=0), np.linalg.norm(psi0, axis=0), rtol=1e-13
+            )
+            errors.append(float(np.max(np.abs(np.asarray(out) - exact))))
+        # Halving the step divides the global error by 2^(2p).
+        assert errors[1] < 10.0 ** (-2 * order)
+        assert abs(math.log2(errors[0] / errors[1]) - 2 * order) < 0.5
+
+
+@pytest.mark.parametrize("delta", [1.0, 1.5])
+def test_pair_sector_occupation_follows_the_symplectic_flow_for_non_gaussian_states(delta: float):
+    """Under a quadratic Hamiltonian the occupation of any state evolves with exp(tK) (Eq. (77))."""
+    with jax.enable_x64():
+        T = 30_000
+        times = np.linspace(0.0, 1.0, 6)
+        _, K = bi.two_site_bose_hubbard_quadratic(delta)
+        fock10 = np.zeros(T + 1)
+        fock10[10] = 1.0
+        ran = bi.random_pair_state(n_max=100, truncation=T, seed=7)
+        for psi0 in (fock10, ran):
+            Gamma0 = bi.pair_sector_gaussian_covariance(psi0)
+            gaussian = ent.boson_gaussian_entanglement_trajectory(Gamma0, K, times, [0])
+            # The reduced state is diagonal in the Fock basis, so nu = 2 <n_1> + 1.
+            n_exact = 0.5 * np.expm1(np.asarray(gaussian.log_symplectic_eigenvalues[:, 0]))
+            fine = bi.evolve_pair_sector_trajectory(delta, 0.0, T, psi0, times, max_dt=0.002, pade_order=5)
+            assert float(np.max(fine.boundary_weight)) < 1e-12
+            np.testing.assert_allclose(np.asarray(fine.mean_n), n_exact, rtol=1e-8)
+            # The entropy is converged in the time step.
+            coarse = bi.evolve_pair_sector_trajectory(delta, 0.0, T, psi0, times, max_dt=0.004, pade_order=5)
+            np.testing.assert_allclose(np.asarray(coarse.entropies), np.asarray(fine.entropies), atol=1e-8)
+            assert bool(np.all(np.asarray(fine.entropies) <= np.asarray(gaussian.von_neumann) + 1e-10))
+
+
+def test_pair_sector_batches_states_and_refines_the_first_maximum():
+    """A batch of columns matches separate runs, and the parabola recovers an off-grid peak."""
+    with jax.enable_x64():
+        T, times = 300, np.linspace(0.0, 1.0, 6)
+        psi = np.zeros((T + 1, 2))
+        psi[0, 0] = psi[3, 1] = 1.0
+        both = bi.evolve_pair_sector_trajectory(1.5, 1e-3, T, psi, times)
+        assert both.entropies.shape == (6, 2)
+        for k in range(2):
+            one = bi.evolve_pair_sector_trajectory(1.5, 1e-3, T, psi[:, k], times, max_dt=0.002)
+            assert one.entropies.shape == (6,)
+            np.testing.assert_allclose(np.asarray(both.entropies[:, k]), np.asarray(one.entropies), atol=1e-9)
+
+    t = np.linspace(0.0, 2.0, 21)
+    t_max, s_max = bi.find_first_entropy_maximum(t, 1.0 - (t - 0.83) ** 2 + 0.69)
+    assert abs(t_max - 0.83) < 1e-12 and abs(s_max - 1.69) < 1e-12

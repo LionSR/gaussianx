@@ -975,6 +975,57 @@ def _orth_complement(Q: np.ndarray) -> np.ndarray:
     return U[:, k:]
 
 
+def _check_generator(K: Array | np.ndarray) -> np.ndarray:
+    K_np = np.asarray(K, dtype=np.float64)
+    if K_np.ndim != 2 or K_np.shape[0] != K_np.shape[1] or K_np.shape[0] % 2:
+        raise ValueError(
+            f"Symplectic generator K must have square even shape (2*N, 2*N), got {K_np.shape}."
+        )
+    return K_np
+
+
+def _jordan_chains(shifted: np.ndarray, scale: float, alg_mult: int, rank_tol: float) -> list[list[np.ndarray]]:
+    r"""Jordan chains $[v^1, \dots, v^m]$ of the nilpotent part of `shifted` $= K^{\mathsf{T}} - \kappa I$.
+
+    The nested kernels $\ker\,(K^{\mathsf{T}} - \kappa I)^m$ follow from the recurrence
+    $E^{(m)} = \{v : (Q_{m-1}^{\perp})^{\dagger} (K^{\mathsf{T}} - \kappa I) v = 0\}$ without
+    matrix powers. Each chain satisfies $(K^{\mathsf{T}} - \kappa I) v^l = v^{l-1}$.
+    """
+    n2 = shifted.shape[0]
+    kernels = [np.zeros((n2, 0), dtype=shifted.dtype)]
+    while kernels[-1].shape[1] < alg_mult and len(kernels) <= n2:
+        complement = _orth_complement(kernels[-1])
+        kernel = _nullspace_svd(complement.conj().T @ shifted / scale, rank_tol)
+        if kernel.shape[1] <= kernels[-1].shape[1]:
+            break
+        kernels.append(kernel)
+
+    m_max = len(kernels) - 1
+    dims = [q.shape[1] for q in kernels] + [kernels[-1].shape[1]]
+    by_level: dict[int, list[np.ndarray]] = {lv: [] for lv in range(1, m_max + 1)}
+    chains = []
+    for m in range(m_max, 0, -1):
+        # Number of chains of length exactly m.
+        count = 2 * dims[m] - dims[m - 1] - dims[m + 1]
+        if count <= 0:
+            continue
+        excluded = np.hstack([kernels[m - 1]] + [v[:, None] for v in by_level[m]])
+        tops = kernels[m]
+        if excluded.shape[1]:
+            basis, _ = np.linalg.qr(excluded)
+            tops = tops - basis @ (basis.conj().T @ tops)
+        tops, _, _ = np.linalg.svd(tops, full_matrices=False)
+        for k in range(count):
+            chain = [tops[:, k]]
+            for _ in range(m - 1):
+                chain.append(shifted @ chain[-1])
+            chain.reverse()
+            for level, vec in enumerate(chain, start=1):
+                by_level[level].append(vec)
+            chains.append(chain)
+    return chains
+
+
 def _staircase_jordan_decomposition(
     K_mat: np.ndarray,
     *,
@@ -983,26 +1034,20 @@ def _staircase_jordan_decomposition(
     rank_tol: float = 1e-8,
 ) -> tuple[
     tuple[JordanBlock, ...],
-    list[tuple[float, float, bool, list[np.ndarray]]],
+    list[tuple[float, list[np.ndarray]]],
     np.ndarray,
 ]:
     r"""Compute the real Jordan normal form of $K^{\mathsf{T}}$ via the SVD staircase algorithm.
 
-    Avoids matrix powering $(K^{\mathsf{T}} - \kappa I)^m$ by iterating the exact
-    subspace recurrence $E^{(m)} = \{v : (Q_{m-1}^{\perp})^{\dagger} (K^{\mathsf{T}} - \kappa I) v = 0\}$,
-    using cluster-mean eigenvalues (which cancel $O(\epsilon^{1/m})$ Jordan-block root splitting).
+    Eigenvalues are clustered and replaced by cluster means, which cancels the
+    $O(\epsilon^{1/m})$ splitting of an $m$-fold defective eigenvalue.
 
-    Returns ``(blocks, chains, eigenvalues)`` where each entry of ``chains`` is
-    ``(lam, omega, is_complex_pair, [v^1, ..., v^m])`` spanning a real Jordan chain of
-    $K^{\mathsf{T}}$ satisfying $(K^{\mathsf{T}} - \lambda I) v^l = v^{l-1}$ (real) or
-    the real $(\mathrm{Re}, \mathrm{Im})$ pair of complex chains (complex $\lambda + i\omega$).
+    Returns ``(blocks, chains, eigenvalues)``. Each entry of ``chains`` is
+    ``(lam, [v^1, ..., v^m])`` with real vectors: a Jordan chain of $K^{\mathsf{T}}$
+    for a real eigenvalue $\lambda$, or the real and imaginary parts of a
+    complex chain for $\lambda + i\omega$.
     """
-    K_arr = np.asarray(K_mat, dtype=np.float64)
-    if K_arr.ndim != 2 or K_arr.shape[0] != K_arr.shape[1] or (K_arr.shape[0] % 2 != 0):
-        raise ValueError(
-            f"Symplectic generator K must have square even shape (2*N, 2*N), got {K_arr.shape}."
-        )
-    KT = K_arr.T
+    KT = _check_generator(K_mat).T
     n2 = KT.shape[0]
     norm_K = max(float(np.linalg.norm(KT, ord="fro")), 1.0)
     raw_eigs = np.linalg.eigvals(KT)
@@ -1056,96 +1101,24 @@ def _staircase_jordan_decomposition(
             clusters.append((val, mult, True))
 
     blocks: list[JordanBlock] = []
-    chains: list[tuple[float, float, bool, list[np.ndarray]]] = []
+    chains: list[tuple[float, list[np.ndarray]]] = []
     clean_eigs: list[complex] = []
 
     for val, alg_mult, is_c in clusters:
         lam = float(val.real)
         if abs(lam) <= tol * norm_K:
             lam = 0.0
-        om = float(val.imag) if is_c else 0.0
-
-        if not is_c:
-            A_scaled = (KT - lam * np.eye(n2)) / norm_K
-            A_step = KT - lam * np.eye(n2)
-            Qs: list[np.ndarray] = [np.zeros((n2, 0), dtype=np.float64)]
-            dims = [0]
-            while dims[-1] < alg_mult and len(dims) <= n2:
-                Q_perp = _orth_complement(Qs[-1])
-                Q_m = _nullspace_svd(Q_perp.T @ A_scaled, rank_tol)
-                if Q_m.shape[1] <= dims[-1]:
-                    break
-                Qs.append(Q_m)
-                dims.append(Q_m.shape[1])
-
-            m_max = len(dims) - 1
-            d_pad = dims + [dims[-1]]
-            level_vecs: dict[int, list[np.ndarray]] = {lv: [] for lv in range(1, m_max + 1)}
-            for m in range(m_max, 0, -1):
-                count_m = 2 * d_pad[m] - d_pad[m - 1] - d_pad[m + 1]
-                if count_m <= 0:
-                    continue
-                excl_cols = [Qs[m - 1]] + [v[:, None] for v in level_vecs[m]]
-                excl = np.hstack(excl_cols)
-                if excl.shape[1] > 0:
-                    Q_ex, _ = np.linalg.qr(excl)
-                    proj = Qs[m] - Q_ex @ (Q_ex.T @ Qs[m])
-                else:
-                    proj = Qs[m]
-                U_p, _, _ = np.linalg.svd(proj, full_matrices=False)
-                for k in range(count_m):
-                    v = U_p[:, k]
-                    chain: list[np.ndarray] = [np.empty(n2)] * m
-                    cur = v
-                    for lv in range(m, 0, -1):
-                        chain[lv - 1] = cur
-                        level_vecs[lv].append(cur)
-                        cur = A_step @ cur
-                    blocks.append(JordanBlock(complex(lam, 0.0), m, False))
-                    chains.append((lam, 0.0, False, chain))
-                    clean_eigs.extend([complex(lam, 0.0)] * m)
-        else:
-            kap = complex(lam, om)
-            A_c_scaled = (KT.astype(np.complex128) - kap * np.eye(n2)) / norm_K
-            A_c_step = KT.astype(np.complex128) - kap * np.eye(n2)
-            Qcs: list[np.ndarray] = [np.zeros((n2, 0), dtype=np.complex128)]
-            cdims = [0]
-            while cdims[-1] < alg_mult and len(cdims) <= n2:
-                Qc_perp = _orth_complement(Qcs[-1])
-                Qc_m = _nullspace_svd(Qc_perp.conj().T @ A_c_scaled, rank_tol)
-                if Qc_m.shape[1] <= cdims[-1]:
-                    break
-                Qcs.append(Qc_m)
-                cdims.append(Qc_m.shape[1])
-
-            mc_max = len(cdims) - 1
-            cd_pad = cdims + [cdims[-1]]
-            level_vecs_c: dict[int, list[np.ndarray]] = {lv: [] for lv in range(1, mc_max + 1)}
-            for m in range(mc_max, 0, -1):
-                count_m = 2 * cd_pad[m] - cd_pad[m - 1] - cd_pad[m + 1]
-                if count_m <= 0:
-                    continue
-                excl_cols = [Qcs[m - 1]] + [v[:, None] for v in level_vecs_c[m]]
-                excl = np.hstack(excl_cols)
-                if excl.shape[1] > 0:
-                    Q_ex, _ = np.linalg.qr(excl)
-                    proj = Qcs[m] - Q_ex @ (Q_ex.conj().T @ Qcs[m])
-                else:
-                    proj = Qcs[m]
-                U_p, _, _ = np.linalg.svd(proj, full_matrices=False)
-                for k in range(count_m):
-                    v = U_p[:, k]
-                    cchain: list[np.ndarray] = [np.empty(n2, dtype=np.complex128)] * m
-                    cur = v
-                    for lv in range(m, 0, -1):
-                        cchain[lv - 1] = cur
-                        level_vecs_c[lv].append(cur)
-                        cur = A_c_step @ cur
-                    blocks.append(JordanBlock(kap, m, True))
-                    chains.append((lam, om, True, [math.sqrt(2.0) * c.real for c in cchain]))
-                    chains.append((lam, om, True, [math.sqrt(2.0) * c.imag for c in cchain]))
-                    clean_eigs.extend([kap] * m)
-                    clean_eigs.extend([kap.conjugate()] * m)
+        kappa = complex(lam, val.imag) if is_c else lam
+        shifted = KT.astype(np.complex128 if is_c else np.float64) - kappa * np.eye(n2)
+        for chain in _jordan_chains(shifted, norm_K, alg_mult, rank_tol):
+            blocks.append(JordanBlock(complex(kappa), len(chain), is_c))
+            if is_c:
+                chains.append((lam, [math.sqrt(2.0) * v.real for v in chain]))
+                chains.append((lam, [math.sqrt(2.0) * v.imag for v in chain]))
+                clean_eigs.extend([kappa, kappa.conjugate()] * len(chain))
+            else:
+                chains.append((lam, chain))
+                clean_eigs.extend([complex(kappa)] * len(chain))
 
     # Sort eigenvalues deterministically by descending Re, descending |Im|, descending Im.
     eig_arr = np.asarray(clean_eigs if len(clean_eigs) == n2 else raw_eigs, dtype=np.complex128)
@@ -1172,6 +1145,36 @@ def _staircase_jordan_decomposition(
         )
     )
     return blocks_sorted, chains, eig_sorted
+
+
+def _lyapunov_spectrum_and_chains(
+    K: Array | np.ndarray, tol: float, cluster_tol: float | None
+) -> tuple[SymplecticLyapunovSpectrum, list[tuple[float, list[np.ndarray]]]]:
+    K_np = _check_generator(K)
+    x_rows, p_rows = np.split(K_np.T, 2)
+    sigma_K_T = np.concatenate((p_rows, -x_rows))
+    blocks, chains, eig_sorted = _staircase_jordan_decomposition(
+        K_np, tol=tol, cluster_tol=cluster_tol
+    )
+    lyap = np.real(eig_sorted).copy()
+    lyap[np.abs(lyap) <= tol] = 0.0
+    pos = lyap[lyap > tol]
+    max_j = max((b.size for b in blocks), default=1)
+    spectrum = SymplecticLyapunovSpectrum(
+        eigenvalues=eig_sorted,
+        lyapunov_exponents=lyap,
+        positive_exponents=pos,
+        ks_rate=float(np.sum(pos)),
+        classification="hyperbolic" if pos.size else "metastable_jordan" if max_j >= 2 else "stable",
+        jordan_blocks=blocks,
+        max_jordan_size=max_j,
+        metastable_dim=sum(
+            b.real_dim for b in blocks if b.size >= 2 and abs(float(b.eigenvalue.real)) <= tol
+        ),
+        # K sigma + sigma K^T vanishes on the symplectic algebra.
+        symplectic_defect=float(np.max(np.abs(sigma_K_T - sigma_K_T.T), initial=0.0)),
+    )
+    return spectrum, chains
 
 
 def symplectic_lyapunov_spectrum(
@@ -1210,51 +1213,7 @@ def symplectic_lyapunov_spectrum(
         Sorted eigenvalues, Lyapunov exponents, $h_{\mathrm{KS}}$, regime classification,
         and real Jordan block structure.
     """
-    K_np = np.asarray(K, dtype=np.float64)
-    if K_np.ndim != 2 or K_np.shape[0] != K_np.shape[1] or (K_np.shape[0] % 2 != 0):
-        raise ValueError(
-            f"Symplectic generator K must have square even shape (2*N, 2*N), got {K_np.shape}."
-        )
-    n = K_np.shape[0] // 2
-    sigma = np.block(
-        [
-            [np.zeros((n, n), dtype=np.float64), np.eye(n, dtype=np.float64)],
-            [-np.eye(n, dtype=np.float64), np.zeros((n, n), dtype=np.float64)],
-        ]
-    )
-    symp_def = float(np.max(np.abs(K_np @ sigma + sigma @ K_np.T))) if n > 0 else 0.0
-
-    blocks, _, eig_sorted = _staircase_jordan_decomposition(
-        K_np, tol=tol, cluster_tol=cluster_tol
-    )
-    lyap = np.real(eig_sorted).copy()
-    lyap[np.abs(lyap) <= tol] = 0.0
-    pos = lyap[lyap > tol]
-    ks_rate = float(np.sum(pos))
-
-    max_j = max((b.size for b in blocks), default=1)
-    meta_dim = sum(
-        b.real_dim for b in blocks if b.size >= 2 and abs(float(b.eigenvalue.real)) <= tol
-    )
-
-    if pos.size > 0:
-        classification: Literal["stable", "metastable_jordan", "hyperbolic"] = "hyperbolic"
-    elif max_j >= 2:
-        classification = "metastable_jordan"
-    else:
-        classification = "stable"
-
-    return SymplecticLyapunovSpectrum(
-        eigenvalues=eig_sorted,
-        lyapunov_exponents=lyap,
-        positive_exponents=pos,
-        ks_rate=ks_rate,
-        classification=classification,
-        jordan_blocks=blocks,
-        max_jordan_size=max_j,
-        metastable_dim=meta_dim,
-        symplectic_defect=symp_def,
-    )
+    return _lyapunov_spectrum_and_chains(K, tol, cluster_tol)[0]
 
 
 def _generic_maximal_growth(
@@ -1317,11 +1276,7 @@ def subsystem_lyapunov_rate(
         generic Theorem 2–3 bounds, genericity flag, and underlying spectrum.
     """
     scale = _unit_scale(units)
-    K_np = np.asarray(K, dtype=np.float64)
-    if K_np.ndim != 2 or K_np.shape[0] != K_np.shape[1] or (K_np.shape[0] % 2 != 0):
-        raise ValueError(
-            f"Symplectic generator K must have square even shape (2*N, 2*N), got {K_np.shape}."
-        )
+    K_np = _check_generator(K)
     n_modes = K_np.shape[0] // 2
     sub_list = tuple(sorted({int(i) for i in np.asarray(subsystem_indices).ravel().tolist()}))
     if any(i < 0 or i >= n_modes for i in sub_list):
@@ -1329,7 +1284,7 @@ def subsystem_lyapunov_rate(
             f"subsystem_indices entries must lie in [0, {n_modes - 1}], got {sub_list}."
         )
 
-    spec = symplectic_lyapunov_spectrum(K_np, tol=tol, cluster_tol=cluster_tol)
+    spec, chains = _lyapunov_spectrum_and_chains(K_np, tol, cluster_tol)
     n_A = len(sub_list)
     dim_A = 2 * n_A
     gen_lam, gen_c = _generic_maximal_growth(spec.jordan_blocks, dim_A)
@@ -1348,35 +1303,17 @@ def subsystem_lyapunov_rate(
             spectrum=spec,
         )
 
-    _, chains, _ = _staircase_jordan_decomposition(K_np, tol=tol, cluster_tol=cluster_tol)
-    cols: list[np.ndarray] = []
-    meta: list[tuple[float, int, int]] = []  # (lam, level_1based, chain_id)
-    for cid, (lam, _, _, ch) in enumerate(chains):
-        for lv, vec in enumerate(ch, start=1):
-            cols.append(vec)
-            meta.append((lam, lv, cid))
-    W = np.column_stack(cols)
+    # One (exponent, level, chain) label per Jordan vector, in column order of W.
+    meta = [(lam, lv, cid) for cid, (lam, ch) in enumerate(chains) for lv in range(1, len(ch) + 1)]
     n2 = 2 * n_modes
-    if W.shape != (n2, n2):
-        # Fallback to Theorem 2–3 generic bound if staircase missed a defective vector.
-        return SubsystemLyapunovRate(
-            lambda_A=scale * gen_lam,
-            log_coeff_A=gen_c,
-            log_rate_A=scale * float(gen_c),
-            generic_lambda_max=scale * gen_lam,
-            generic_log_coeff_max=gen_c,
-            is_generic=True,
-            ks_rate=scale * spec.ks_rate,
-            subsystem_indices=sub_list,
-            units=units,
-            spectrum=spec,
+    if len(meta) != n2:
+        raise ValueError(
+            f"The Jordan staircase resolved {len(meta)} of {n2} generalized eigenvectors; "
+            "adjust tol or cluster_tol."
         )
+    W = np.column_stack([vec for _, ch in chains for vec in ch])
 
-    idx_A = list(sub_list) + [i + n_modes for i in sub_list]
-    E_A = np.zeros((n2, dim_A), dtype=np.float64)
-    for j, row in enumerate(idx_A):
-        E_A[row, j] = 1.0
-
+    E_A = np.eye(n2)[:, [*sub_list, *(i + n_modes for i in sub_list)]]
     C_mat = np.linalg.solve(W, E_A)
     T_mat = C_mat.T  # (2*n_A, 2*N)
     col_norms = np.linalg.norm(T_mat, axis=0)
