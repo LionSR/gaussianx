@@ -530,8 +530,7 @@ def select_krylov_orbitals(
 @jax.jit
 def _slater_gram_matrix_jit(U_stack: Array) -> Array:
     r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$."""
-    ov = jnp.einsum("ani,bnj->abij", jnp.conj(U_stack), U_stack)
-    return jnp.linalg.det(ov)
+    return slater_overlap(U_stack[:, None], U_stack[None, :])
 
 
 def krylov_subspace_dimension(
