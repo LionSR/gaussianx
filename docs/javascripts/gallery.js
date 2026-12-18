@@ -1,6 +1,6 @@
 /* Guide diagrams and benchmark gallery controls:
    1. Stacks comparisons initially on narrow screens.
-   2. Provides a Side-by-side / Stacked (full width) toggle on every two-pane card.
+   2. Switches comparisons between columns and rows.
    3. Opens a full-resolution lightbox on image click (Esc or click to close). */
 
 (function () {
@@ -17,9 +17,6 @@
   }
 
   function showFigure(img, anchor, diagram) {
-    const box = ensureLightbox();
-    box.classList.toggle("diagram", diagram);
-
     // Keep the palette and respond to rotation while a diagram is enlarged.
     const picture = img.closest("picture");
     let enlarged = picture ? picture.cloneNode(true) : new Image();
@@ -35,21 +32,25 @@
       enlarged = viewport;
     }
 
+    const label = anchor.closest(".fig-pane")?.querySelector(".fig-pane-label");
+    const caption = [label?.textContent, img.alt].filter(Boolean).join(" — ");
+    openFigure(anchor, enlarged, diagram, diagram ? "" : caption);
+  }
+
+  function openFigure(trigger, enlarged, diagram, caption = "") {
+    const box = ensureLightbox();
+    box.classList.toggle("diagram", diagram);
     const footer = document.createElement("div");
     footer.className = "fig-lightbox-label";
-    if (!diagram) {
-      const label = anchor
-        .closest(".fig-pane")
-        ?.querySelector(".fig-pane-label");
-      footer.textContent = [label?.textContent, img.alt]
-        .filter(Boolean)
-        .join(" — ");
-    }
+    footer.textContent = caption;
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "Close";
     footer.append(close);
     box.replaceChildren(enlarged, footer);
+    // Some browsers leave focus on the document after a pointer click.
+    // Give the dialog a stable target to return to when it closes.
+    trigger.focus({ preventScroll: true });
     box.showModal();
   }
 
@@ -75,39 +76,47 @@
     const grid = pair.querySelector(".fig-pair-grid");
     if (!grid || grid.classList.contains("single")) return;
 
+    // Keep each caption with its own image in both reading orders.
+    const label = grid.querySelector(".fig-pane-label");
+    const paper = pair.querySelector(".fig-paper");
+    const calculation = pair.querySelector(".fig-calculation");
+    const panes = grid.querySelectorAll(".fig-pane");
+    const narrow = matchMedia("(max-width: 900px)").matches;
+    if (paper && calculation && panes.length === 2) {
+      panes[0].append(paper);
+      panes[1].append(calculation);
+      paper.open = !narrow;
+      // The pane already names the paper and figure for a single source.
+      // Combined panels still need an attribution for each quoted passage.
+      const refs = paper.querySelectorAll("cite");
+      if (refs.length === 1 && label?.textContent.includes(refs[0].textContent))
+        refs[0].parentElement.hidden = true;
+    }
+
+    if (!label) return;
     const toolbar = document.createElement("div");
     toolbar.className = "fig-pair-toolbar";
-    const hint = document.createElement("span");
-    hint.textContent = "Click any figure to enlarge";
-    hint.style.marginRight = "auto";
-    const btnSide = document.createElement("button");
-    btnSide.type = "button";
-    btnSide.className = "fig-layout-btn";
-    btnSide.textContent = "Side-by-side";
-    const btnStack = document.createElement("button");
-    btnStack.type = "button";
-    btnStack.className = "fig-layout-btn";
-    btnStack.textContent = "Stacked";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "fig-layout-btn";
 
     function setMode(stacked) {
       grid.classList.toggle("stacked", stacked);
       grid.classList.toggle("side", !stacked);
-      btnSide.setAttribute("aria-pressed", stacked ? "false" : "true");
-      btnStack.setAttribute("aria-pressed", stacked ? "true" : "false");
+      toggle.textContent = stacked ? "Split" : "Stack";
+      toggle.title = stacked
+        ? "Split into two columns"
+        : "Stack plots vertically";
+      toggle.setAttribute("aria-label", toggle.title);
     }
 
-    btnSide.addEventListener("click", () => setMode(false));
-    btnStack.addEventListener("click", () => setMode(true));
-
-    toolbar.appendChild(hint);
-    toolbar.appendChild(btnSide);
-    toolbar.appendChild(btnStack);
-    pair.insertBefore(toolbar, grid);
-
-    setMode(
-      grid.classList.contains("stacked") ||
-        matchMedia("(max-width: 900px)").matches,
+    toggle.addEventListener("click", () =>
+      setMode(!grid.classList.contains("stacked")),
     );
+    label.before(toolbar);
+    toolbar.append(label, toggle);
+
+    setMode(grid.classList.contains("stacked") || narrow);
   }
 
   // Keep the result beside its interpretation. The original notebook stays
@@ -166,6 +175,25 @@
 
   function enhanceAll() {
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
+    const preview = document.querySelector(".physics-preview");
+    if (preview && !preview.hasAttribute("aria-haspopup")) {
+      preview.setAttribute("aria-haspopup", "dialog");
+      preview.addEventListener("click", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        const dark = document.body.dataset.mdColorScheme === "slate";
+        const selected = document.querySelector(
+          ".physics-gallery figure:not([hidden])",
+        );
+        const image = new Image();
+        image.src = preview.href + (dark ? "#only-dark" : "#only-light");
+        image.alt =
+          selected.querySelector(".physics-result").textContent +
+          " " +
+          selected.querySelector("img").alt;
+        openFigure(preview, image, true);
+      });
+    }
     document
       .querySelectorAll(".jp-CodeCell > .jp-Cell-inputWrapper")
       .forEach(enhanceCell);

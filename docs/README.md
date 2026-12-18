@@ -1,6 +1,6 @@
 # gaussianx documentation
 
-Use Gaussian states as building blocks for quantum many-body simulations in JAX. Choose a Hamiltonian and a trial state, then minimize the energy or follow the state in time.
+Compute ground states, thermal properties and real-time dynamics of quantum many-body systems in JAX.
 
 [Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](reference/gaussianx/index.md)
 
@@ -10,7 +10,7 @@ Use Gaussian states as building blocks for quantum many-body simulations in JAX.
 
 <figcaption markdown="1">
 
-In the [Kerr notebook](user_guide/lcgs.ipynb#kerr), [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) combines six coherent states and [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves them together. Their interference captures the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) that one packet misses.
+In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six wave packets. Their interference captures the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) one packet misses.
 
 </figcaption>
 
@@ -18,17 +18,17 @@ In the [Kerr notebook](user_guide/lcgs.ipynb#kerr), [`GaussianSum`](reference/ga
 
 <div class="problem-grid questions" markdown="1">
 
-- [:physics-charge-order: **Hubbard–Holstein** Which order wins?](benchmarks/electron_phonon/wang_2020_ngsed.md)
+- [:physics-charge-order: **Hubbard–Holstein** Spin or charge order?](benchmarks/electron_phonon/wang_2020_ngsed.md)
 - [:physics-gauge: **Lattice gauge fields** When does a string break?](benchmarks/lgt/sala_2018_lgt.md)
-- [:physics-bose-polaron: **Bose polarons** What surrounds an impurity?](benchmarks/polarons/christianen_bose_polaron.md)
+- [:physics-bose-polaron: **Bose polarons** How dense is the cloud?](benchmarks/polarons/christianen_bose_polaron.md)
 
 </div>
 
-[Physics in pictures](illustrations.md) pairs each sketch with a plot. Check the [benchmarks](benchmarks/index.md) for system sizes and the [notation guide](notation.md) for units.
+[Benchmark sizes and limits](benchmarks/index.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
 ## How much does a single determinant miss? { #navigation }
 
-An eigenstate has zero energy variance. You can [try this on two sites](user_guide/examples.md), then put four fermions on the [eight-site ring](user_guide/quickstart.ipynb). The hopping amplitude is $t$ and nearest neighbors repel with strength $V=1.5t$.
+An eigenstate has zero energy variance. [Check two sites](user_guide/examples.md), then try an [eight-site ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
 
 <figure class="doc-figure" markdown="1">
 
@@ -36,13 +36,13 @@ An eigenstate has zero energy variance. You can [try this on two sites](user_gui
 
 <figcaption markdown="1">
 
-[Going from one determinant to four](user_guide/lcgs.ipynb#slater-branches) lowers the energy by 1.4%. The variance drops by more than a factor of four. [Vary the repulsion](user_guide/experiments.ipynb) to see how the single determinant responds.
+[Four determinants](user_guide/lcgs.ipynb#slater-branches) cut the variance more than fourfold for just a 1.4% drop in energy. [Vary the repulsion](user_guide/experiments.ipynb).
 
 </figcaption>
 
 </figure>
 
-What if the lattice can move too? See how an electron [displaces one oscillator](user_guide/non_gaussian.ipynb). On [a two-leg ladder](user_guide/ngsmps.ipynb), that distortion changes how easily electrons hop.
+For electrons coupled to phonons, let each electron [shift its local oscillator](user_guide/non_gaussian.ipynb). On a [two-leg ladder](user_guide/ngsmps.ipynb), the distortion is strongest at the edge.
 
 ## Package architecture
 
@@ -52,21 +52,24 @@ What if the lattice can move too? See how an electron [displaces one oscillator]
 
 <figcaption markdown="1">
 
-When you [build a model](user_guide/new_model.ipynb), the solver only needs to know how the state and Hamiltonian fit together. [Follow one optimization step](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow).
+[Change the Hamiltonian](user_guide/new_model.ipynb) and keep the solver. [Follow one optimization step](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow).
 
 </figcaption>
 
 </figure>
 
-## Building the documentation locally
+<details id="building-the-documentation-locally" markdown="1">
+<summary>Build the documentation locally</summary>
 
-From the repository root, install the docs dependencies and start the preview server.
+Start the preview server from the repository root.
 
 ```sh
 uv pip install -e '.[docs]'
 .venv/bin/mkdocs serve --watch src
 ```
 
-Run `.venv/bin/python docs/scripts/render_diagrams.py` to refresh the guide diagrams and badges. The [illustration guide](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md) covers adding an example, checking the diagrams and exporting the collection.
+To update diagrams and badges, run `.venv/bin/python docs/scripts/render_diagrams.py`. See the [illustration guide](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md) for checks and exports.
 
-See the [contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md) for package boundaries, scientific conventions and test commands.
+</details>
+
+[Contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md)

@@ -281,7 +281,7 @@ This benchmark compares all nine figures (Figs. 1–3 and Supplemental Material 
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($N = 48$)</div>
+<div class="fig-pane-label repro">gaussianx — Compared · 48 ions, differences in (a) and (c)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2108.13730 Fig. S5](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_figS5.webp)](../../assets/benchmarks/knoerzer_2021_ions/repro_2108_figS5.webp)

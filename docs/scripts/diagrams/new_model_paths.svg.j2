@@ -1,12 +1,12 @@
 {% extends "figure.svg.j2" %}
-{% set height = 340 if compact else 286 %}
+{% set height = 266 if compact else 216 %}
 {% block title %}Three ways to extend a model{% endblock %}
 {% block description %}Compose terms with OperatorSum, supply a custom Hamiltonian energy, or specify the tangent geometry of a new variational state. All three use the library’s drivers.{% endblock %}
 {% block drawing %}
   {% set paths = [
       ('Operator terms', 'OperatorSum'),
       ('Custom energy', 'energy(self, state)'),
-      ('State geometry', 'tangent_geometry()'),
+      ('New state family', 'tangent_geometry()'),
   ] %}
   <defs>
     {# A four-by-four patch of the Bose–Hubbard lattice. #}
@@ -67,17 +67,9 @@
   <g transform="translate({{ x }} {{ y }})" text-anchor="{{ 'start' if compact else 'middle' }}">
     <use href="#{{ ['terms', 'energy', 'geometry'][loop.index0] }}"{% if compact %} transform="translate(-58 0) scale(.44)"{% endif %}/>
     <g transform="translate(0 {{ -7 if compact else 86 }})">
-      <text class="heading">{{ loop.index }}. {{ title }}</text>
+      <text class="heading">{{ title }}</text>
       <text y="26" class="code blue">{{ method }}</text>
     </g>
   </g>
   {% endfor %}
-  {% if compact %}
-  <path class="line muted" d="M15 49H12Q5 49 5 56V278Q5 289 16 289H62m-6 -5 6 5-6 5M5 136H15M5 223H15"/>
-  <text x="76" y="295" class="heading">Shared drivers</text>
-  <text x="160" y="324" text-anchor="middle" class="code blue">GroundState, RealTime, FreeEnergy</text>
-  {% else %}
-  <path class="line muted" d="M140 222V224Q140 236 152 236H688Q700 236 700 224V222M420 222V252m-5 -6 5 6 5 -6"/>
-  <text text-anchor="middle" x="420" y="278"><tspan font-weight="600">Shared drivers</tspan><tspan dx="16" class="code blue">GroundState · RealTime · FreeEnergy</tspan></text>
-  {% endif %}
 {% endblock %}

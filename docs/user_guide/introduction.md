@@ -1,14 +1,18 @@
 # Introduction to methods { #introduction-to-methods-capabilities }
 
-On the [eight-site ring](quickstart.ipynb), one covariance matrix is enough to follow the fermions after the repulsion is switched off. To describe a wave packet splitting into a [Schrödinger cat](lcgs.ipynb#kerr), you need more than one Gaussian.
+One Gaussian tracks [four fermions on a ring](quickstart.ipynb) after the repulsion switches off. To capture the interference fringes of a [Kerr cat state](lcgs.ipynb#kerr), superpose several Gaussians.
 
-[Choose a method for your system](#which-method-should-i-pick) · [Find a transformation](#which-transformation-fits-my-system)
+## Which method should I pick?
+
+![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
+
+[Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg) · [Find a transformation](#which-transformation-fits-my-system)
+
+[method-guide]: ../assets/user_guide/methods.svg
 
 ## Why start with a Gaussian state? { #why-variational-gaussian-and-non-gaussian-methods }
 
-A general pure state of $N$ fermionic modes has $2^N$ amplitudes in the occupation basis. A Gaussian state takes only $O(N^2)$ numbers. Its first moments and covariance matrix determine all higher correlations through Wick’s theorem.
-
-Choose an extension based on the correlations you need to capture.
+A general pure state of $N$ fermionic modes needs $2^N$ amplitudes. A Gaussian needs only $O(N^2)$ numbers. Wick’s theorem gives every higher correlation from the first moments and covariance.
 
 <figure class="doc-figure" markdown="1">
 
@@ -16,7 +20,7 @@ Choose an extension based on the correlations you need to capture.
 
 <figcaption markdown="1">
 
-In the [one-site example](non_gaussian.ipynb), adding an electron shifts the equilibrium position of an oscillator. Each occupation has its own Gaussian wave packet.
+In the [one-site model](non_gaussian.ipynb), an electron shifts the oscillator’s center. Each occupation still has a Gaussian wave packet.
 
 </figcaption>
 
@@ -26,25 +30,23 @@ In the [one-site example](non_gaussian.ipynb), adding an electron shifts the equ
 
 <div class="problem-grid questions" markdown="1">
 
-- [:physics-ground: **Ground states** Which order wins?](../benchmarks/electron_phonon/wang_2020_ngsed.md#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)
-- [:physics-thermal: **Thermal equilibrium** Which phases coexist?](../benchmarks/electron_phonon/shi_2020_thermal.md#figure-1b-real-space-cdwsc-phase-separated-domains)
-- [:physics-quench: **Real-time dynamics** What follows a quench?](quickstart.ipynb)
-- [:physics-open: **Open systems** What if photons escape?](../benchmarks/lcgs/tosca_2025_vmg.md#figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence)
-- [:physics-spectrum: **Spectra** Which modes respond?](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d)
-- [:physics-entanglement: **Entanglement** How does entropy scale?](../benchmarks/lcgs/boutin_bauer_2021_impurity.md#figure-5-siam-renyi-2-entanglement-entropy-and-impurity-scaling-collapse)
+- [:physics-ground: **Ground states** Spin or charge order](../benchmarks/electron_phonon/wang_2020_ngsed.md#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)
+- [:physics-thermal: **Thermal equilibrium** Charge and pairing domains](../benchmarks/electron_phonon/shi_2020_thermal.md#figure-1b-real-space-cdwsc-phase-separated-domains)
+- [:physics-quench: **Real-time dynamics** Density after a quench](quickstart.ipynb)
+- [:physics-open: **Open systems** Photon loss in a cavity](../benchmarks/lcgs/tosca_2025_vmg.md#figure-3-single-mode-observable-dynamics-and-exponential-n_g-convergence)
+- [:physics-spectrum: **Spectra** Bose–Hubbard modes](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d)
+- [:physics-entanglement: **Entanglement** Impurity entropy](../benchmarks/lcgs/boutin_bauer_2021_impurity.md#figure-5-siam-renyi-2-entanglement-entropy-and-impurity-scaling-collapse)
 
 </div>
 
-[See the plots behind these questions](../illustrations.md#ground).
+<span class="scope">Smaller systems</span> The [Hubbard–Holstein solver](../benchmarks/electron_phonon/wang_2020_ngsed.md) uses 8 or 10 sites versus 16 in the papers. The impurity entropy calculation uses 40 versus 400.
+
+[Plot gallery](../illustrations.md#ground) · [Scope by paper](../benchmarks/index.md#paper-coverage)
 
 <details id="systems-and-typical-scales" markdown="1">
-<summary>How large a system can I study?</summary>
+<summary>What sets the system size?</summary>
 
-The state you store matters as much as the number of sites. On a uniform lattice, each momentum needs just a small covariance block. That makes [Bose–Hubbard spectra on a 41 × 41 × 41 lattice](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d) feasible.
-
-Keeping every electronic configuration costs much more. At half filling with five electrons of each spin, even ten sites give $\binom{10}{5}^2 = 63{,}504$ configurations.
-
-<span class="scope">Smaller clusters</span> The [Hubbard–Holstein calculation](../benchmarks/electron_phonon/wang_2020_ngsed.md) uses 8 or 10 sites for the electronic solver. The papers use 16. The [paper index](../benchmarks/index.md#paper-coverage) gives the scope of each comparison.
+One small covariance block per momentum suffices for the uniform Gaussian state used to compute [Bose–Hubbard spectra on 41 × 41 × 41 sites](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-2-excitation-spectra-in-1d-2d-and-3d). Keeping every electronic configuration on just ten sites with five electrons of each spin takes $\binom{10}{5}^2 = 63{,}504$ amplitudes.
 
 </details>
 
@@ -52,17 +54,25 @@ Keeping every electronic configuration costs much more. At half filling with fiv
 
 ### What does the covariance tell you? { #1-gaussian-states-bosongaussian-fermiongaussian-spinslater data-figure="squeezing" }
 
-[Squeeze a wave packet](../illustrations.md#squeezing) and its center can stay put while its width changes. `BosonGaussian` keeps these two pieces of information separate. The displacement $\Delta_R$ locates the center. The $2N \times 2N$ covariance $\Gamma_b$ gives the widths and correlations of $N$ modes.
+A [squeezed packet](../illustrations.md#squeezing) can narrow without moving. In `BosonGaussian`, the displacement $\Delta_R$ locates the center. The covariance $\Gamma_b$ stores widths and correlations.
 
-On a uniform lattice, `BlochBosonGaussian` works one momentum at a time. With a fixed unit cell the storage grows linearly with the number of cells.
+<details markdown="1">
+<summary>What does each state store?</summary>
 
-For fermions, $\Gamma_f$ in `FermionGaussian` records both ordinary and pairing correlations. For a Slater determinant with fixed spin populations, `SpinSlater` only needs the occupied orbitals for each spin.
+For $N$ bosonic modes, $\Gamma_b$ is a $2N \times 2N$ matrix. On a uniform lattice, `BlochBosonGaussian` stores one block per momentum. Storage grows linearly with the number of cells for a fixed unit cell.
 
-### Let the electron carry its phonon cloud { #2-non-gaussian-transformations-nongaussian-psirangle-uxi_upsi_grangle data-figure="dressing" }
+`FermionGaussian` stores ordinary and pairing correlations in $\Gamma_f$. For fixed spin populations, `SpinSlater` stores the occupied orbitals of each spin.
 
-If a distortion follows the electron, describe the vibrations relative to the shifted lattice. In that frame a simple Gaussian can work well.
+</details>
 
-In `NonGaussian`, a unitary $U(\xi_u)$ acts on a pure or mixed Gaussian reference with parameters $\xi_g$.
+### An electron and its phonon cloud { #2-non-gaussian-transformations-nongaussian-psirangle-uxi_upsi_grangle data-figure="dressing" }
+
+When a distortion follows an electron, use `NonGaussian` to describe the vibrations relative to the shifted lattice. In that frame a single Gaussian can suffice.
+
+<details markdown="1">
+<summary>How the change of frame works</summary>
+
+A unitary $U(\xi_u)$ dresses a pure or mixed Gaussian reference with parameters $\xi_g$.
 
 $$
 \begin{aligned}
@@ -71,13 +81,15 @@ $$
 \end{aligned}
 $$
 
-To compute the energy, move the transformation from the state to the Hamiltonian. This **symbolic pullback** avoids constructing the full matrix for $U$.
+The **symbolic pullback** moves $U$ onto the Hamiltonian without building its full matrix.
 
 $$
 \tilde{H}(\xi_u) = U(\xi_u)^\dagger H U(\xi_u).
 $$
 
-You can now evaluate $\tilde{H}$ in the Gaussian reference. At finite temperature the entropy also comes from the reference, since unitarity gives $S(\rho) = S(\rho_G)$.
+Evaluate $\tilde H$ in the Gaussian reference. Unitarity preserves its entropy, $S(\rho) = S(\rho_G)$.
+
+</details>
 
 #### Which transformation fits my system?
 
@@ -87,9 +99,14 @@ You can now evaluate $\tilde{H}$ in the Gaussian reference. At finite temperatur
 
 [transformation-guide]: ../assets/user_guide/transformations.svg
 
-### Can the branches interfere? { #3-linear-combinations-mixtures-of-gaussians-gaussiansum-symmetryprojectedstate-gaussianmixture data-figure="interference" }
+### Superposition or mixture? { #3-linear-combinations-mixtures-of-gaussians-gaussiansum-symmetryprojectedstate-gaussianmixture data-figure="interference" }
 
-[Look between two wave packets](../illustrations.md#interference). In a **superposition**, the amplitudes can cancel. In a **mixture**, the probabilities add. `GaussianSum` uses complex amplitudes $c_a$ and `GaussianMixture` uses probabilities $p_a$.
+`GaussianSum` adds amplitudes, so [two packets can interfere](../illustrations.md#interference). `GaussianMixture` adds probabilities. [Try both with the same four determinants](lcgs.ipynb).
+
+<details markdown="1">
+<summary>Overlaps, symmetry and entropy</summary>
+
+For $M$ states $|\phi_a\rangle$, the superposition uses complex amplitudes $c_a$ and the mixture uses probabilities $p_a$.
 
 $$
 \begin{aligned}
@@ -98,62 +115,69 @@ $$
 \end{aligned}
 $$
 
-The branches can overlap. `gaussian.transition` evaluates the matrix elements between them. To restore a symmetry, `SymmetryProjectedState` superposes symmetry-related copies of a trial state.
+`gaussian.transition` evaluates matrix elements between overlapping states. `SymmetryProjectedState` restores a symmetry by superposing symmetry-related copies.
 
-For a mixture of pure states, the entropy comes from the eigenvalues of a small $M\times M$ matrix of weighted overlaps.
+For a mixture of pure states, compute the entropy from the eigenvalues of the $M \times M$ weighted overlap matrix
 
 $$
 G_{ab} = \sqrt{p_a p_b}\langle \phi_a | \phi_b \rangle.
 $$
 
-The [superposition notebook](lcgs.ipynb) uses the same four determinants to compute a ground-state energy and the entropy of a mixture.
+</details>
 
-### What happens when photons escape? { #4-phase-space-open-quantum-systems-wignergaussiansum-gaussianlindblad data-figure="wigner" }
+### Photon loss { #4-phase-space-open-quantum-systems-wignergaussiansum-gaussianlindblad data-figure="wigner" }
 
-In a cavity, interference between two wave packets produces fringes in the Wigner function. Some fringes can be negative. `WignerGaussianSum` captures these oscillations with Gaussian functions whose centers can be complex.
+Losing one photon flips photon parity. In a driven cavity, add terms to `WignerGaussianSum` and [track the parity error](../illustrations.md#wigner) against [exact evolution](../benchmarks/lcgs/tosca_2025_vmg.md).
 
-Photon loss changes the probability of measuring an odd photon count. In a driven cavity, `models.wigner_vmg` projects the Lindblad equation onto this family. [Plot the error in photon parity](../illustrations.md#wigner) as you add Gaussians, or [compare the dynamics with exact evolution](../benchmarks/lcgs/tosca_2025_vmg.md).
+<details markdown="1">
+<summary>Lindblad dynamics</summary>
 
-For fermions, `gaussian.lindblad` evolves the covariance matrix directly. With a quadratic Hamiltonian, linear jump operators preserve Gaussianity. More general dissipators can require a projection back to Gaussian states.
+Gaussian functions with complex centers can capture negative Wigner fringes. `models.wigner_vmg` projects the Lindblad equation onto this family.
 
-### What if the electrons are strongly correlated? { #5-hybrid-correlated-matter-gaussian-bosons-ngsed-ngsmps-quartetgaussian data-figure="hybrid" }
+With a quadratic Hamiltonian and linear jump operators, a Gaussian fermion state stays Gaussian. `gaussian.lindblad` evolves the covariance directly. More general dissipators may require projection.
 
-In the Hubbard–Holstein model, electrons repel each other and displace the lattice. In the Lang–Firsov frame, you can pair a correlated electronic state $|\psi_e\rangle$ with a Gaussian phonon state $|\phi_{\mathrm{ph}}\rangle$.
+</details>
+
+### Strongly correlated electrons { #5-hybrid-correlated-matter-gaussian-bosons-ngsed-ngsmps-quartetgaussian data-figure="hybrid" }
+
+Keep the phonons Gaussian and [solve for the electrons](ngsmps.ipynb) by exact diagonalization or with a matrix product state (MPS). A [larger MPS bond dimension](../illustrations.md#hybrid) allows more entanglement.
+
+<details markdown="1">
+<summary>Hubbard–Holstein and Hubbard states</summary>
+
+The Lang–Firsov transformation dresses a correlated electron state $|\psi_e\rangle$ and Gaussian phonons $|\phi_{\mathrm{ph}}\rangle$.
 
 $$
 |\Psi\rangle = U_{\mathrm{LF}}(\lambda)\bigl(|\psi_e\rangle \otimes |\phi_{\mathrm{ph}}\rangle\bigr).
 $$
 
-Average over the phonons to get an effective Hamiltonian for the electrons. Their correlations then tell you how to update the phonons. The [electron–phonon notebook](ngsmps.ipynb) uses the same loop for exact diagonalization and for a matrix product state (MPS). [Increasing the MPS bond dimension](../illustrations.md#hybrid) lets the electrons share more entanglement.
+Average over the phonons to get the electronic Hamiltonian. Use the resulting electron correlations to update the phonons.
 
-For the repulsive Hubbard model, `QuartetGaussian` ($\mathrm{FSBS}_4$) starts with entangled blocks of four fermionic modes. An orthogonal matrix $O \in \mathrm{O}(2M)$ rotates the Majorana operators of the $M$ modes. This allows pairing beyond a single Gaussian state while keeping energy evaluation polynomial in $M$.
+For the repulsive Hubbard model, `QuartetGaussian` ($\mathrm{FSBS}_4$) entangles blocks of four fermionic modes. An orthogonal matrix $O \in \mathrm{O}(2M)$ mixes the Majorana operators of $M$ modes. Energy evaluation stays polynomial in $M$.
 
-### How does a trial state move? { #6-variational-dynamics-tdvp-and-excitations-driverrealtime-observabletangent data-figure="tdvp" }
+</details>
 
-The time-dependent variational principle (TDVP) restricts the motion to the chosen family of states. At each step, `driver.RealTime` approximates Schrödinger evolution by a velocity in the tangent space.
+### Time evolution and response { #6-variational-dynamics-tdvp-and-excitations-driverrealtime-observabletangent data-figure="tdvp" }
 
-For a normalized pure state, remove the component parallel to the state from each parameter derivative to obtain tangent vectors $|V_\mu\rangle$. Their inner products determine the metric $g$ and symplectic form $\omega$.
+`driver.RealTime` projects Schrödinger evolution onto the trial state’s tangent space. Even when energy stays constant, [the motion can drift out of phase](../illustrations.md#tdvp).
+
+<details markdown="1">
+<summary>When projections agree</summary>
+
+The time-dependent variational principle (TDVP) uses the geometry of the trial states. For a normalized pure state, remove the component parallel to the state from each parameter derivative to obtain $|V_\mu\rangle$. These tangent vectors determine the metric $g$ and symplectic form $\omega$.
 
 $$
 2\langle V_\mu | V_\nu \rangle = g_{\mu\nu} + i\omega_{\mu\nu}.
 $$
 
-On a Kähler manifold the Lagrangian and McLachlan projections agree. On a non-Kähler manifold they can predict [different motion](../benchmarks/bosonic_geometry/hackl_2020_geometry.md). Even a trajectory that conserves energy can [drift out of phase](../illustrations.md#tdvp). The [model guide](new_model.ipynb#tangent-geometry) shows how to supply `tangent_geometry()`.
+Lagrangian and McLachlan projections agree on Kähler manifolds. Elsewhere they can predict [different motion](../benchmarks/bosonic_geometry/hackl_2020_geometry.md). See the [model guide](new_model.ipynb#tangent-geometry) for `tangent_geometry()`.
 
-Near a stationary state, `observable.tangent.linearize` gives the small oscillations of the variational state. Use `observable.low_rank` to compute [how strongly a density probe excites each mode](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-5-density-and-lattice-modulation-spectral-functions).
+</details>
 
----
-
-## Which method should I pick?
-
-![Start with a Gaussian for weak interactions. Dress electrons with phonons, use parity or superpositions for magnetic impurities, project Slater determinants or use four-mode blocks for repulsive Hubbard models, and use Wigner sums for cavities and bosonic qubits. Check small systems by exact diagonalization.][method-guide]
-
-[Wide diagram][method-guide] · [Portrait diagram](../assets/user_guide/methods.compact.svg)
-
-[method-guide]: ../assets/user_guide/methods.svg
+Near a stationary state, `observable.tangent.linearize` finds small oscillations. `observable.low_rank` gives [each mode’s response to a density probe](../benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md#figure-5-density-and-lattice-modulation-spectral-functions).
 
 ## How can I check the answer? { #next-steps }
 
-A nonzero energy variance rules out an eigenstate, even when the solver has stopped moving. See why on the [two-site Hubbard model](examples.md#a-stationary-state-with-fluctuating-energy). Even zero variance cannot distinguish the ground state from an excited eigenstate. On a small system, compare with [exact diagonalization](../reference/gaussianx/fock/index.md).
+A [nonzero energy variance](examples.md#a-stationary-state-with-fluctuating-energy) rules out an eigenstate. Zero variance alone cannot identify the ground state. For small systems, compare with [exact diagonalization](../reference/gaussianx/fock/index.md).
 
-On a larger system, give the state more freedom and see how much your observable changes. The [eight-site ring](quickstart.ipynb#choosing-a-variational-state-and-solver) shows why looking at the energy alone can be misleading.
+For larger systems, [expand the trial family](#which-method-should-i-pick) and check your observable. On the [eight-site ring](quickstart.ipynb#choosing-a-variational-state-and-solver), going from one determinant to four barely shifts the energy but cuts its variance by about 76%.

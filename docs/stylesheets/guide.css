@@ -444,7 +444,7 @@ body[data-md-color-scheme] {
 }
 .md-typeset .transformation-guide figure {
   grid-template-columns: clamp(256px, 38%, 15rem) minmax(0, 1fr);
-  padding: 0.9rem 0;
+  padding: 0.65rem 0;
   line-height: 1.45;
   font-size: 0.76rem;
   color: var(--md-default-fg-color--light);
@@ -501,7 +501,7 @@ body[data-md-color-scheme] {
 }
 .md-typeset .method-guide figure {
   grid-template-columns: minmax(0, 23%) 1fr;
-  padding: 0.7rem 0;
+  padding: 0.5rem 0;
 }
 .md-typeset .method-guide figcaption,
 .method-tools strong {
@@ -517,7 +517,7 @@ body[data-md-color-scheme] {
 }
 .method-guide .gx-art {
   color: var(--blue);
-  width: 5.2rem;
+  width: 4.65rem;
   flex-shrink: 0;
 }
 .md-typeset .method-guide ul {
@@ -527,10 +527,10 @@ body[data-md-color-scheme] {
   list-style: none;
 }
 .md-typeset .method-guide ul li {
-  --junction: 0.91rem;
+  --junction: 0.84rem;
   position: relative;
   margin: 0;
-  padding: 0.35rem 0 0.35rem 1.15rem;
+  padding: 0.28rem 0 0.28rem 1.15rem;
   display: grid;
   grid-template-columns: 31% 1rem minmax(0, 1fr);
   column-gap: 0.4rem;
@@ -770,14 +770,18 @@ body[data-md-color-scheme] {
 
 /* Scientific figures use the guide's text and palette at every aspect ratio. */
 .md-typeset .physics-example {
-  padding: 0.3rem 0 0.65rem;
-  margin: 1.15rem auto;
+  padding: 0.6rem 0;
+  margin: 0.9rem auto;
 }
-.md-typeset .physics-example .physics-context {
-  max-width: 840px;
-  margin: 0.4rem auto 0.7rem;
-  text-align: start;
-  text-wrap: pretty;
+.md-typeset .physics-example .physics-result {
+  display: block;
+  margin: 0.4rem auto 0.25rem;
+  max-width: 77ch;
+  color: var(--md-default-fg-color);
+  text-align: center;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  text-wrap: balance;
 }
 .md-typeset .doc-figure.physics-example figcaption {
   text-align: center;
@@ -823,11 +827,11 @@ body[data-md-color-scheme] {
   font-size: 0.72rem;
 }
 .physics-example img {
-  aspect-ratio: 1200 / 630;
+  aspect-ratio: 1200 / 350;
 }
 @media (max-width: 700px) {
   .physics-example img {
-    aspect-ratio: 4 / 5;
+    aspect-ratio: 800 / 648;
   }
 }
 .md-content__inner.md-typeset:has(> .physics-gallery) {
@@ -844,25 +848,12 @@ body[data-md-color-scheme] {
 .md-typeset .physics-gallery .physics-example {
   margin: 0.6rem 0;
   border-bottom: none;
-  padding: 0.15rem 0 0;
+  padding: 0.6rem 0 0;
   scroll-margin-top: 9rem;
 }
 .physics-gallery .physics-example picture,
 .physics-gallery .physics-example img {
   max-width: 100%;
-}
-.physics-example[data-layout="wide"] img {
-  aspect-ratio: 1200 / 630;
-}
-.physics-example[data-layout="square"] img {
-  aspect-ratio: 1;
-}
-.physics-example[data-layout="portrait"] img {
-  aspect-ratio: 4/5;
-}
-.physics-example[data-layout="square"] picture,
-.physics-example[data-layout="portrait"] picture {
-  width: min(100%, 30rem);
 }
 .physics-switcher,
 .physics-export,
@@ -918,6 +909,12 @@ body[data-md-color-scheme] {
   font-size: 0.72rem;
   color: var(--md-default-fg-color--light);
   border-block: 1px solid var(--md-default-fg-color--lightest);
+}
+@media (max-width: 23.75em) {
+  .physics-export label {
+    width: 100%;
+    justify-content: center;
+  }
 }
 .physics-export :is(button, a) {
   display: inline-grid;
@@ -983,7 +980,7 @@ body[data-md-color-scheme] {
     font-size: 0.73rem;
   }
   .physics-export :is(button, a, select) {
-    padding-inline: 0.4rem;
+    padding-inline: 0.32rem;
   }
   .physics-number {
     position: absolute;
@@ -1006,6 +1003,19 @@ body[data-md-color-scheme] {
   }
   .physics-list .gx-art {
     width: 4.2rem;
+  }
+}
+@media (max-width: 22em) {
+  .physics-switcher {
+    gap: 0.15rem;
+  }
+  .physics-gallery .physics-switcher button {
+    min-width: 1.75rem;
+    padding-inline: 0.18rem;
+  }
+  .physics-gallery .physics-switcher select {
+    padding-inline: 0.2rem;
+    font-size: 0.68rem;
   }
 }
 @media print {

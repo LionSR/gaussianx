@@ -22,8 +22,19 @@ _MD_LINK_RE = re.compile(r"(?<=\]\()[^)]+(?=\))")
 def _rewrite_links(text: str, src: str, dst: str) -> str:
     """Resolve repository links relative to the source file of a mirrored page."""
 
+    site_url = mkdocs_gen_files.config.site_url
+
     def repl(match: re.Match[str]) -> str:
         target = match[0]
+        # Repository readers follow the public site. In a preview, navigate
+        # to the matching Markdown page in the same build.
+        if site_url and target.startswith(site_url):
+            route, sep, fragment = target.removeprefix(site_url).partition("#")
+            for page in (route.rstrip("/") + ".md", route + "index.md"):
+                if (ROOT / "docs" / page).is_file():
+                    return (
+                        posixpath.relpath(page, posixpath.dirname(dst)) + sep + fragment
+                    )
         if target.startswith(("http://", "https://", "#", "mailto:")):
             return target
         path = posixpath.normpath(posixpath.join(posixpath.dirname(src), target))

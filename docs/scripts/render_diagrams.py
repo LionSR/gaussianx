@@ -13,12 +13,20 @@ import json
 import re
 from collections.abc import Iterator
 from functools import cache
+from itertools import chain
 from math import factorial, log10, pi, sqrt
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from illustrations import Illustration, methods, oscillator_density, problems, systems
+from illustrations import (
+    Illustration,
+    gaussian,
+    methods,
+    oscillator_density,
+    problems,
+    systems,
+)
 from jinja2 import (
     ChoiceLoader,
     Environment,
@@ -52,6 +60,7 @@ FIGURES = (
     "overview/kerr_snapshots",
     "overview/systems",
     "user_guide/conditional_displacement",
+    "overview/quadratures",
     "user_guide/new_model_paths",
     "user_guide/ngsmps_loop",
     "user_guide/experiment_store_flow",
@@ -168,10 +177,11 @@ def log_tick(value: float) -> str:
     return "10" + str(exponent).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
-def illustration(plate: Illustration, layout: str) -> str:
+def illustration(plate: Illustration, layout: str, *, inline: bool = False) -> str:
     svg = TEMPLATES.get_template("illustration.svg.j2").render(
         plate=plate,
         layout=layout,
+        inline=inline,
         compact=False,
         wrap=wrap,
         labels=plate.drawing,
@@ -245,6 +255,17 @@ def reading() -> dict[str, str]:
     return pages
 
 
+def inline_figures() -> Iterator[tuple[str, str]]:
+    """Embed the same labeled drawing and data without the social card's masthead."""
+    for group in gallery().values():
+        for plate in group:
+            for layout in ("wide", "portrait"):
+                yield (
+                    f"inline/{plate.key}-{layout}.svg",
+                    illustration(plate, layout, inline=True),
+                )
+
+
 def physics_assets() -> Iterator[tuple[str, str]]:
     """Generate site-only assets in memory. CSV files contain the displayed units."""
     links = reading()
@@ -313,7 +334,8 @@ def on_files(files, config, **kwargs):
     gallery.cache_clear()
     reading.cache_clear()
     assets = dict(physics_assets())
-    for name, data in assets.items():
+    # Keep the reading layouts out of the three-format download.
+    for name, data in chain(assets.items(), inline_figures()):
         if not name.endswith(".md"):
             files.append(File.generated(config, f"assets/physics/{name}", content=data))
     files.append(
@@ -322,6 +344,54 @@ def on_files(files, config, **kwargs):
         )
     )
     return files
+
+
+def paper_caption(published: str) -> str:
+    """Distinguish a paper's caption from the calculations and notes we add."""
+    # One panel can collect captions from several figures. Keep the attribution
+    # with each passage, including the individual panel numbers.
+    plural = (
+        published.startswith("**Original captions")
+        or published.count("**Original caption") > 1
+    )
+    published = re.sub(
+        r"^\*\*Original captions? \((arXiv:[\w .(),-]+)\):\*\*[ ]?",
+        r"<cite>\1</cite>\n\n",
+        published,
+        flags=re.MULTILINE,
+    )
+    return (
+        '<details class="fig-note fig-paper" markdown="1">\n'
+        f'<summary markdown="span">:material-format-quote-open: Original caption{"s" if plural else ""}</summary>\n\n'
+        f"{published}\n\n</details>\n"
+    )
+
+
+def comparison_caption(match: re.Match[str]) -> str:
+    """Give the paper and our calculation independent captions and controls."""
+    published, sep, comparison = match["body"].partition("\n\n**gaussianx reproduction")
+    if not sep or not published.startswith("**Original caption"):
+        return match[0]  # A standalone diagnostic has no paper panel.
+    qualifier, sep, result = comparison.partition(":**")
+    if not sep:
+        return match[0]
+
+    result = result.strip()
+    setup, _, agreement = result.partition("\n- **Agreement:**")
+    if setup.startswith("- **Setup:**") and agreement:
+        result = (
+            "**Agreement:**"
+            + agreement.replace("\n- **", "\n\n**")
+            + '\n\n<details markdown="1">\n<summary>Calculation setup</summary>\n\n'
+            + setup.removeprefix("- **Setup:** ")
+            + "\n\n</details>"
+        )
+    return (
+        paper_caption(published)
+        + '<details class="fig-note fig-calculation" open markdown="1">\n'
+        f'<summary markdown="span">:material-chart-line: Calculation{" and limits" if qualifier else ""}</summary>\n\n'
+        f"{result}\n\n</details>"
+    )
 
 
 def on_page_markdown(markdown: str, page, **kwargs) -> str:
@@ -352,6 +422,22 @@ def on_page_markdown(markdown: str, page, **kwargs) -> str:
         flags=re.MULTILINE,
     )
 
+    if "**Original caption" in markdown:
+        markdown = re.sub(
+            r'<div class="fig-pair-caption" markdown="1">\n+'
+            r"(?P<body>.*?)\n+</div>",
+            comparison_caption,
+            markdown,
+            flags=re.DOTALL,
+        )
+        # A comparison table has one publication caption above the rows.
+        markdown = re.sub(
+            r"^\*\*Original caption [^\n]+(?=\n\n\|)",
+            lambda match: paper_caption(match[0]),
+            markdown,
+            flags=re.MULTILINE,
+        )
+
     if "<!-- illustration" not in markdown:
         return markdown
     site = TEMPLATES.get_template("gallery.html.j2")
@@ -377,6 +463,7 @@ def render(name: str, compact: bool) -> str:
         log10=log10,
         kerr_data=kerr_data,
         density=oscillator_density,
+        gaussian=gaussian,
         kerr_contours=kerr_contours,
         wrap=wrap,
     )
@@ -414,6 +501,9 @@ def main() -> None:
         metavar="DIR",
     )
     args = parser.parse_args()
+    if args.check:
+        for _ in inline_figures():
+            pass  # The renderer validates the XML for each variant.
     if args.check or args.export:
         for name, content in physics_assets():
             if args.export:

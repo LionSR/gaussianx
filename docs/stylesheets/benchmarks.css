@@ -1,7 +1,7 @@
 /* Use the space available for comparisons. Preserve the chosen layout on rotation. */
 
 .fig-pair {
-  margin: 1.5rem 0 2.25rem;
+  margin: 0.8rem 0 1.6rem;
   border: 1px solid var(--md-default-fg-color--lightest);
   border-radius: 0.25rem;
   overflow: hidden;
@@ -11,40 +11,38 @@
 .fig-pair-toolbar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 0.4rem;
-  padding: 0.35rem 0.75rem;
-  background: var(--md-code-bg-color);
-  border-bottom: 1px solid var(--md-default-fg-color--lightest);
-  font-size: 0.72rem;
-  color: var(--md-default-fg-color--light);
 }
 
 .fig-layout-btn {
-  appearance: none;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  background: var(--md-default-bg-color);
-  color: var(--md-default-fg-color--light);
-  border-radius: 4px;
-  padding: 0.16rem 0.55rem;
-  font-size: 0.72rem;
-  font-family: inherit;
-  cursor: pointer;
-  transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    border-color 0.12s ease;
-}
-
-.fig-layout-btn:hover {
-  border-color: var(--blue);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--blue);
+  flex-shrink: 0;
+  min-height: 1.5rem;
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
 }
 
-.fig-layout-btn[aria-pressed="true"] {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: var(--paper);
+.fig-layout-btn::before {
+  content: "";
+  width: 0.8rem;
+  height: 0.7rem;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background: linear-gradient(currentColor, currentColor) center / 100% 1.5px
+    no-repeat;
+}
+
+.stacked .fig-layout-btn::before {
+  background-size: 1.5px 100%;
+}
+
+.fig-layout-btn:is(:hover, :focus-visible) {
+  color: var(--rust);
 }
 
 .fig-pair-grid {
@@ -64,16 +62,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .fig-pair-toolbar span {
-    display: none;
-  }
-  .fig-pair-toolbar {
-    justify-content: center;
-    padding-inline: 0.25rem;
-  }
   .fig-layout-btn {
     min-height: 2rem;
-    padding-inline: 0.4rem;
+  }
+  .fig-pair-grid.side .fig-pair-toolbar {
+    flex-wrap: wrap;
+    row-gap: 0;
   }
   .fig-pair-grid.side .fig-pane {
     padding: 0.4rem;
@@ -118,6 +112,9 @@
 
 .fig-pane-label.repro {
   color: var(--blue);
+}
+.fig-pair-grid.side .fig-pane-label.repro {
+  align-self: center;
 }
 
 .md-typeset .scope {
@@ -189,8 +186,8 @@
 }
 
 .fig-pair-caption {
-  padding: 0.8rem 1.05rem;
-  font-size: 0.84rem;
+  padding: 0.7rem 0.8rem;
+  font-size: 0.79rem;
   line-height: 1.58;
   color: var(--md-default-fg-color--light);
   background: var(--md-code-bg-color);
@@ -203,6 +200,97 @@
 .fig-pair-caption p + p {
   padding-top: 0.45rem;
   border-top: 1px dashed var(--md-default-fg-color--lightest);
+}
+
+/* The plots share a baseline. Each caption belongs to one pane, including
+   when a phone stacks the paper above the calculation. */
+.fig-pair-grid.side .fig-pane:has(.fig-note) {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-row: span 3;
+}
+
+.fig-pane:has(.fig-note) {
+  min-width: 0;
+  padding-bottom: 0;
+}
+
+.fig-pair-grid:has(.fig-note) {
+  border-bottom: none;
+}
+
+.md-typeset details.fig-note {
+  --note-color: var(--md-default-fg-color--light);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0;
+  background: none;
+  color: var(--md-default-fg-color);
+  line-height: 1.55;
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset details.fig-calculation {
+  --note-color: var(--blue);
+}
+
+.md-typeset details.fig-paper {
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset details.fig-note > summary {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  color: var(--note-color);
+  background: none;
+  font-weight: 600;
+  min-height: 2.2rem;
+  padding: 0.5rem 1.35rem 0.5rem 0;
+  border: none;
+  margin: 0;
+}
+.md-typeset details.fig-note > summary .twemoji {
+  flex-shrink: 0;
+  font-size: 0.92rem;
+}
+.md-typeset details.fig-note > summary::before {
+  display: none;
+}
+.md-typeset details.fig-note > summary::after {
+  inset-inline-end: 0.22rem;
+  top: 0.64rem;
+  background-color: currentColor;
+}
+.md-typeset details.fig-note > summary:is(:hover, :focus-visible) {
+  color: var(--rust);
+}
+
+.md-typeset details.fig-note > p {
+  margin: 0 0 0.55rem;
+}
+.md-typeset .fig-paper cite {
+  font-size: 0.7rem;
+  font-style: normal;
+}
+
+.md-typeset .fig-note > details:not([class]) {
+  font-size: 0.72rem;
+  margin: 0;
+  border-bottom: none;
+}
+.md-typeset .fig-note > details:not([class]) > summary {
+  padding-block: 0.45rem;
+}
+.md-typeset .fig-note > details:not([class]) > summary::after {
+  top: 0.6rem;
+}
+.md-typeset .fig-pair > details.fig-note {
+  padding-inline: 0.75rem;
 }
 
 .fig-pair-caption p:first-child {

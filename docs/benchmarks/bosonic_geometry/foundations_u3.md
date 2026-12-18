@@ -50,7 +50,7 @@ This benchmark compares all three numerical figures of Guaita, Hackl, and Quella
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Compared · independent random Hamiltonians</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2409.11628 Fig. 4](../../assets/benchmarks/foundations_u3/repro_2409_fig4.webp)](../../assets/benchmarks/foundations_u3/repro_2409_fig4.webp)

@@ -11,11 +11,11 @@ Run these commands from the repository root with the `docs` extra installed.
 
 The first command updates the diagrams used directly by GitHub and Jupyter. It also counts distinct arXiv links in the [paper index](../benchmarks/index.md) and notebooks in `docs/user_guide`. Run it when adding a paper or a notebook.
 
-MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustrations.py](illustrations.py). The site includes a ZIP with standalone SVGs, plotted values, captions and alt text. The export command writes the same contents to a directory. To get a PNG, select the size and theme in the gallery and choose **PNG**.
+MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustrations.py](illustrations.py). The page shows just the drawing, plot and one caption. Choose a format and **View** to preview a standalone figure with the question, result and citation. **PNG** uses the selected theme. The ZIP and the export command include all three standalone formats, plotted values, captions and alt text.
 
 ## Add a physics example
 
-Use `motivation` to tell the reader why the measurement matters. For example, a small MPS bond can miss electronic correlations. Ask a question the plot can answer, such as how much the energy changes with bond dimension. Keep the answer specific to the calculation shown.
+In `motivation`, explain the physics behind the plot in a sentence. For example, a small MPS bond can miss electronic correlations. For the standalone figure, ask a question the plot answers and keep the result specific to the calculation shown.
 
 Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
 
@@ -23,7 +23,9 @@ An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawi
 
 Place `<!-- illustration: key -->` immediately after the benchmark title so the reader sees the physics before the paper and compute details. The key also selects the index icon. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The gallery can then link to the right explanation even when sections move.
 
-Inspect the wide, square and portrait figures in both themes. Can you follow the labels and read the axes on a phone? The renderer also checks XML, matching keys, finite values, increasing abscissas and axis limits.
+Keep the paper’s words and the calculation separate. Start the two parts of `fig-pair-caption` with `**Original caption (arXiv:… Fig. …):**` and `**gaussianx reproduction & limits:**`. The two plots get independent captions. For structured comparisons, keep setup in its own bullet and put discrepancies in the visible agreement and limits bullets.
+
+Inspect both inline layouts and the wide, square and portrait downloads in both themes. Can you follow the labels and read the axes on a phone? The renderer also checks XML, matching keys, finite values, increasing abscissas and axis limits.
 
 ## Update a guide diagram
 

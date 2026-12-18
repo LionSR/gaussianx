@@ -209,7 +209,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Variational curves only · MPS not recomputed</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 3](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig3_qpt.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig3_qpt.webp)

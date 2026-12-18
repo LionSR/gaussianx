@@ -119,7 +119,7 @@ Confining a normal metal with a magnetic impurity inside a single-mode optical c
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Compared · caption and plot use different electron counts</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2404.14148 Fig. 4](../../assets/benchmarks/mochida_2024_cavity_kondo/repro_2404_fig4.webp)](../../assets/benchmarks/mochida_2024_cavity_kondo/repro_2404_fig4.webp)

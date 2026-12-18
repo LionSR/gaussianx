@@ -1,6 +1,6 @@
 # Benchmarks
 
-Start with [Physics in pictures](../illustrations.md) or choose a system to compare published figures with gaussianx. A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
+Choose a system to compare gaussianx with the paper, or browse the [figure gallery](../illustrations.md). A <span class="scope">Partial</span> label marks a change in size, basis, sampling or coverage. [See the details by paper](#paper-coverage).
 
 <div class="problem-grid" markdown="1">
 
