@@ -527,3 +527,41 @@ def test_fixed_parity_bcs_only_and_two_lead_singlet_seed():
             assert bool(st_fold.is_pure())
             np.testing.assert_allclose(H_fold.bath_number(st_fold), expected_n, atol=1e-12)
             np.testing.assert_allclose(H_fold.total_spin_squared(st_fold), 0.0, atol=1e-10)
+
+
+def test_paired_sea_spinor_density_and_tilted_anderson_slater():
+    """Check the two shared Slater-seed helpers against their closed forms."""
+    from gaussianx.models.kondo_parity import seeds
+
+    with jax.enable_x64():
+        L = 5
+        h = np.asarray(kp.anderson_chain(N_bath=L, eps_d=0.0, U=0.0, V=0.0).h_bath)
+        _, U = np.linalg.eigh(h)
+        n_pair = L // 2
+        C_pair = U[:, :n_pair] @ U[:, :n_pair].T
+        v = U[:, n_pair]
+        theta = 0.3
+        c, s = math.cos(theta), math.sin(theta)
+        C = seeds._paired_sea_spinor_density(C_pair, v, c * c, s * s, c * s)
+        spinor = np.array([[c * c, -c * s], [-c * s, s * s]])
+        # (dn, up) blocks: spin index is the outer Kronecker factor.
+        expected = np.kron(np.eye(2), C_pair) + np.kron(spinor, np.outer(v, v))
+        np.testing.assert_allclose(C, expected, atol=1e-15)
+        np.testing.assert_allclose(C @ C, C, atol=1e-13)
+        np.testing.assert_allclose(np.trace(C), 2 * n_pair + 1, atol=1e-13)
+
+        C_bath = seeds._paired_sea_spinor_density(C_pair, v, 0.5, 0.5, 0.5)
+        for gamma in (1.0, -1.0):
+            G = seeds._tilted_anderson_slater(C_bath, 0.0, 0, gamma, 0.05)
+            st = FermionGaussian(G)
+            assert bool(st.is_pure())
+            np.testing.assert_array_equal(
+                np.asarray(G), np.asarray(kp.anderson_seed(jnp.asarray(h), gamma=gamma).Gamma_f)
+            )
+            # The W-invariant tilt keeps m_z = 0 and is trivial at mix_eps = 0.
+            H = kp.anderson_chain(N_bath=L, eps_d=-0.5, U=1.0, V=0.4, gamma=gamma)
+            np.testing.assert_allclose(H.impurity_mz(st), 0.0, atol=1e-13)
+        G0 = np.asarray(seeds._tilted_anderson_slater(C_bath, 0.0, 0, 1.0, 0.0))
+        n_m = 1 + 2 * L
+        np.testing.assert_allclose(G0[n_m + 1 :, n_m + 1 :], C_bath.T, atol=1e-15)
+        np.testing.assert_allclose(G0[n_m, n_m], 0.0, atol=1e-15)

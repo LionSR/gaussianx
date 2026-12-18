@@ -85,6 +85,7 @@ from ..vqs import BosonGaussian, FermionGaussian
 from ..vqs._base import _EnergyState, fermion_field
 from .kondo_parity import SpinCorrelations, anderson_seed
 from .kondo_parity._common import _eval_g4_l4_block, _eval_g4_l4_gen
+from .kondo_parity.seeds import _paired_sea_spinor_density, _tilted_anderson_slater
 
 
 # ---------------------------------------------------------------------------
@@ -1309,36 +1310,10 @@ def even_channel_kondo_seed(
     """
     h = np.asarray(lattice.open_chain_hopping(L_lead, t=t_0, dtype=jnp.float64))
     _, U = np.linalg.eigh(0.5 * (h + h.T))
-    n_m = 1 + 2 * L_lead
-    C_full = np.zeros((n_m, n_m), dtype=np.float64)
     n_pair = L_lead // 2
     C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    v_s = U[:, n_pair]
-    P_s = np.outer(v_s, v_s)
-    C_full[1 : 1 + L_lead, 1 : 1 + L_lead] = C_pair + 0.5 * P_s
-    C_full[1 + L_lead :, 1 + L_lead :] = C_pair + 0.5 * P_s
-    C_full[1 : 1 + L_lead, 1 + L_lead :] = -0.5 * P_s
-    C_full[1 + L_lead :, 1 : 1 + L_lead] = -0.5 * P_s
-
-    G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
-    K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
-    i_dn, i_up = 1, 1 + L_lead
-    for off in (0, n_m):
-        K[off, off + i_up] = mix_eps
-        K[off + i_up, off] = -mix_eps
-        K[off, off + i_dn] = -gamma * mix_eps
-        K[off + i_dn, off] = gamma * mix_eps
-    K[0, n_m + i_dn] = gamma * mix_eps
-    K[n_m + i_dn, 0] = -gamma * mix_eps
-    K[n_m, i_dn] = gamma * mix_eps
-    K[i_dn, n_m] = -gamma * mix_eps
-    K[0, n_m + i_up] = mix_eps
-    K[n_m + i_up, 0] = -mix_eps
-    K[n_m, i_up] = mix_eps
-    K[i_up, n_m] = -mix_eps
-    U_rot = fermions.cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
-    G_f_j = jnp.asarray(G_f, dtype=jnp.float64)
-    return U_rot @ G_f_j @ U_rot.T
+    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], 0.5, 0.5, 0.5)
+    return _tilted_anderson_slater(C_bath, 0.0, 0, gamma, mix_eps)
 
 
 def unfold_even_to_two_leads(
@@ -1361,11 +1336,9 @@ def unfold_even_to_two_leads(
         )
     if L_eff % 2 != 0:
         raise ValueError(f"Exact even-to-two-lead unfolding requires even L_lead, got {L_eff}.")
-    h1 = np.asarray(lattice.open_chain_hopping(L_eff, t=t_0, dtype=jnp.float64))
-    _, U = np.linalg.eigh(0.5 * (h1 + h1.T))
+    h1 = lattice.open_chain_hopping(L_eff, t=t_0, dtype=jnp.float64)
     n_occ_odd = L_eff // 2
-    C_odd = U[:, :n_occ_odd] @ U[:, :n_occ_odd].T
-    G_odd_1 = np.asarray(fermions.normal_covariance(jnp.asarray(C_odd)))
+    G_odd_1 = np.asarray(FermionGaussian.fermi_sea(h1, n_occ_odd).Gamma_f)
     p_odd = 1.0 if (n_occ_odd % 2 == 0) else -1.0
     gamma_2L = float(gamma_even) * p_odd
 
