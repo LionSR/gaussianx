@@ -11,14 +11,14 @@ Electrodynamics*, Phys. Rev. Research **4**, 023194 (2022) (`arXiv:2105.08833`):
   (`gaussianx.quadrature.QuadratureGrid.gauss_legendre`), and gapless
   circuit-QED transmission lines (Sec. VI.B).
 - Exact Gauss–Hermite vacuum-dressed effective potentials $V_{\mathrm{eff}}(Q)$
-  (`waveguide_effective_potential`, `double_well_effective_barrier`, Eqs. 17, 31–32).
+  (`waveguide_effective_potential`, `double_well_effective_barrier`, Eqs. 23 and 52).
 - Real-symmetric polynomial-scaling few-photon AD exact diagonalization on
   `gaussianx.fock.BosonFock(M, N_c, total_cutoff=True)` with exact $\mathbb{Z}_2$
   parity splitting and optional variational polaron optimization via
   `gaussianx.minimizers.lbfgs`.
-- Effective two-level AD-frame Jaynes–Cummings (RWA, Eq. 33) and multimode
-  Quantum Rabi (Eq. 39) models vs. naive Coulomb-gauge RWA (Eq. 36).
-- Exact nonperturbative single-photon waveguide scattering ($t(\omega)$,
+- Effective two-level AD-frame Jaynes–Cummings (RWA, Eqs. 53–56) and multimode
+  Quantum Rabi (Eq. 60) models vs. naive Coulomb-gauge RWA (Eqs. 57–59).
+- Single-photon waveguide scattering of the AD-frame two-level rotating-wave model ($t(\omega)$,
   $r(\omega)$, $T(\omega) + R(\omega) = 1$, diamagnetic phase shift, Lamb shift,
   and quasi-BIC linewidth turnover $\Gamma_{\mathrm{AD}} \propto g^{-3/2}$).
 - Real-time quench dynamics $d_i \to d_f$ via `gaussianx.dynamics.gl4_step` /
@@ -26,9 +26,9 @@ Electrodynamics*, Phys. Rev. Research **4**, 023194 (2022) (`arXiv:2105.08833`):
   photon occupations $n_x(t) = \langle \hat{a}_x^\dagger \hat{a}_x \rangle_{\mathrm{C}}$.
 - Multi-emitter waveguide-mediated couplings $\mu_{ij}$, position-dependent
   effective mass $m_{\mathrm{eff},j}$, and effective transverse-field Ising
-  couplings $J_{ij}$ (Sec. V, Eqs. 43–52).
+  couplings $J_{ij}$ (Sec. V, Eqs. 64–76).
 - Gapless circuit-QED continuum Dyson–SCHA variational Gaussian reentrant
-  localization–delocalization phase boundary (Sec. VI.B, Eqs. 55–60).
+  localization–delocalization phase boundary (Sec. VI, Eqs. 95–100).
 
 Units follow `NOTATION.md` ($\hbar = 1$), with default cavity/emitter scales
 $\omega_c = m = 1$. All parameter and state containers are immutable JAX
@@ -261,7 +261,7 @@ def waveguide_effective_potential(
     *,
     n_quad: int = 16,
 ) -> Array:
-    r"""Exact vacuum-dressed effective potential $V_{\mathrm{eff}}(Q)$ via Gauss–Hermite quadrature (`2105.08833` Eq. 17).
+    r"""Exact vacuum-dressed effective potential $V_{\mathrm{eff}}(Q)$ via Gauss–Hermite quadrature (`2105.08833` Eq. 23).
 
     Evaluates the Gaussian convolution with zero-point electromagnetic
     fluctuations of variance $\sigma^2 = \xi^2 = \sum_n \xi_n^2$:
@@ -294,7 +294,7 @@ def double_well_effective_barrier(
     d: float | Array,
     xi_sq: float | Array,
 ) -> tuple[Array, Array]:
-    r"""Vacuum-renormalized double-well barrier $v_{\mathrm{eff}}$ and minimum $d_{\mathrm{eff}}$ (`2105.08833` Eqs. 31–32).
+    r"""Vacuum-renormalized double-well barrier $v_{\mathrm{eff}}$ and minimum $d_{\mathrm{eff}}$ (`2105.08833` Eq. 52).
 
     For $V(Q) = v (1 - Q^2 / d^2)^2$ dressed by vacuum fluctuations of variance
     $\xi^2 = \sum_n \xi_n^2$:
@@ -378,7 +378,7 @@ def waveguide_qed_bath(
       $L = 2 M - 1$ cavities (`n_modes` $= M = (L + 1) / 2$), nearest-neighbor
       hopping $J =$ `bandwidth`, bare dispersion $\omega_k = \omega_c - J \cos k$,
       and local emitter coupling $g_p = g \sqrt{\omega_p / \omega_c}\, M_{0p}$
-      (Eqs. 24–28, App. B Eqs. B2–B6).
+      (Eqs. 41–45, App. B).
     - `bath_kind="continuum"`: Discretized 1D photonic continuum of `n_modes`
       modes on $[\omega_{\min}, \Omega_{\mathrm{UV}}]$ built with
       `gaussianx.quadrature.QuadratureGrid.gauss_legendre`.
@@ -497,7 +497,7 @@ def waveguide_qed_bath(
 
 
 def waveguide_ad_diagonalize(params: WaveguideQEDParams) -> dict[str, Array]:
-    r"""Exact multimode Bogoliubov + AD transformation (`2105.08833` Eqs. 8–18, App. A).
+    r"""Exact multimode Bogoliubov + AD transformation (`2105.08833` Eqs. 4–16, App. A).
 
     Diagonalizes the diamagnetic quadratic photon matrix
 
@@ -922,7 +922,7 @@ def solve_waveguide_coulomb_reference(
     r"""Small-mode exact Coulomb-gauge or PZW (dipole-gauge) reference solver for gauge-invariance checks.
 
     Solves the exact minimal-coupling Coulomb Hamiltonian (Eq. 1) or PZW dipole
-    Hamiltonian (Eq. 23) on `BosonFock(M, n_photon_cutoff, total_cutoff=True)`
+    Hamiltonian (Eq. 40) on `BosonFock(M, n_photon_cutoff, total_cutoff=True)`
     for small mode counts ($M = 1, 2$), enabling machine-precision verification
     of $E_{\mathrm{Coulomb}} = E_{\mathrm{PZW}} = E_{\mathrm{AD}}$ and exact
     Coulomb-gauge photon counts.
@@ -975,7 +975,7 @@ def solve_waveguide_coulomb_reference(
             + jnp.kron(p_im_m, A_d - A_a)
         )
     else:
-        # PZW Eq. (23): H_PZW = P^2/(2m) + V(Q) + m g^2 Q^2 + Q E + sum w_k a_k^dag a_k
+        # PZW Eq. (40): H_PZW = P^2/(2m) + V(Q) + m g^2 Q^2 + Q E + sum w_k a_k^dag a_k
         # Under a_k = -i a_tilde_k: i(a_k^dag - a_k) = -(a_tilde_k^dag + a_tilde_k)
         x_m = U_m.T @ (xs[:, None] * U_m)
         H = (
@@ -1010,15 +1010,15 @@ def solve_waveguide_two_level_models(
 
     Computes the lowest excitation energy $E_{\mathrm{ex}}$ for:
 
-    1. **AD-frame Jaynes–Cummings (RWA)** (`Eqs. 33–35`): single-excitation
+    1. **AD-frame Jaynes–Cummings (RWA)** (`Eqs. 53–56`): single-excitation
        eigenvalue of $\hat{H}_U^{\mathrm{JC}}$ satisfying
        $E_{\mathrm{ex}} - \Delta_g = \sum_n \tilde{g}_n^2 / (E_{\mathrm{ex}} - \Omega_n)$.
-    2. **AD-frame multimode Quantum Rabi** (`Eq. 39`): exact diagonalization of
+    2. **AD-frame multimode Quantum Rabi** (`Eq. 60`): exact diagonalization of
        $\hat{H}_U^{\mathrm{Rabi}} = \frac{\Delta_g}{2}\sigma^z
        + \sigma^x \sum_n \tilde{g}_n (\hat{b}_n^\dagger + \hat{b}_n)
        + \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n$ on
        `BosonFock(M, n_rabi_photons, total_cutoff=True)`.
-    3. **Coulomb-gauge Jaynes–Cummings (RWA)** (`Eqs. 36–38`): naive bare-emitter
+    3. **Coulomb-gauge Jaynes–Cummings (RWA)** (`Eqs. 57–59`): naive bare-emitter
        two-level projection using unrenormalized $\Delta_{g=0}$ and
        $\tilde{g}_k^{\mathrm{C}} = g x_{\omega_c} M_{0k} \langle \psi_1^0 | \partial_Q | \psi_2^0 \rangle$.
     """
@@ -1028,14 +1028,14 @@ def solve_waveguide_two_level_models(
     gn = state.g_tilde_n if use_veff_derivative else state.g_tilde_n_bare_dv
     M = int(Om.shape[0])
 
-    # 1. AD-frame Jaynes-Cummings (Eq. 35)
+    # 1. AD-frame Jaynes-Cummings (Eq. 56)
     H_jc_ad = jnp.zeros((M + 1, M + 1), dtype=Om.dtype)
     H_jc_ad = H_jc_ad.at[0, 0].set(Delta_g)
     H_jc_ad = H_jc_ad.at[1:, 1:].set(jnp.diag(Om))
     H_jc_ad = H_jc_ad.at[0, 1:].set(gn).at[1:, 0].set(gn)
     E_jc_ad = jnp.linalg.eigvalsh(H_jc_ad)[0]
 
-    # 2. AD-frame multimode Quantum Rabi (Eq. 39)
+    # 2. AD-frame multimode Quantum Rabi (Eq. 60)
     bf = fock.BosonFock(M, int(n_rabi_photons), total_cutoff=True)
     n_ph = bf.dim
     occ = bf.occupations
@@ -1055,7 +1055,7 @@ def solve_waveguide_two_level_models(
     ev_rabi = jnp.linalg.eigvalsh(0.5 * (H_rabi + H_rabi.T))
     E_rabi_ad = ev_rabi[1] - ev_rabi[0]
 
-    # 3. Bare Coulomb-gauge Jaynes-Cummings (Eqs. 36–38)
+    # 3. Bare Coulomb-gauge Jaynes-Cummings (Eqs. 57–59)
     xs = state.x_grid
     _, p_op, p2_op = sinc_dvr_grid(int(xs.shape[0]), jnp.max(jnp.abs(xs)))
     c0, c2, c4 = _potential_coeffs(params)
@@ -1092,7 +1092,12 @@ def waveguide_single_photon_scattering(
     include_diamagnetic_bg: bool = True,
     n_quad_pv: int = 128,
 ) -> dict[str, Array]:
-    r"""Exact nonperturbative single-photon waveguide scattering in the AD frame.
+    r"""Single-photon scattering off the AD-frame two-level rotating-wave model.
+
+    This is an extension beyond `2105.08833`, which shows no scattering result.
+    The emitter is truncated to its two lowest AD-frame levels and coupled to
+    the dressed band in the rotating-wave approximation, so the result is not
+    an exact solution of the full Hamiltonian.
 
     Computes the single-photon transmission $t(\omega)$, reflection $r(\omega)$,
     $T(\omega) = |t(\omega)|^2$, $R(\omega) = |r(\omega)|^2$, phase shift
@@ -1102,11 +1107,10 @@ def waveguide_single_photon_scattering(
     Coulomb-gauge RWA / Wigner–Weisskopf comparison for an emitter locally
     coupled to a 1D coupled-cavity waveguide ($\omega_k = \omega_c - J \cos k$).
 
-    The even-channel $S$-matrix has unit modulus identically on the real axis,
-    guaranteeing exact unitarity $T(\omega) + R(\omega) = 1$ to machine
-    precision, reproducing Wigner–Weisskopf as $g \to 0$, and capturing both
-    the strong-coupling red-shift and diamagnetic quasi-BIC linewidth
-    suppression $\Gamma_{\mathrm{AD}} \propto g^{-3/2}$ at large $g$.
+    The even-channel $S$-matrix has unit modulus by construction, so
+    $T(\omega) + R(\omega) = 1$ holds identically and is not an independent
+    check. The expression reduces to Wigner–Weisskopf as $g \to 0$ and gives a
+    red-shifted resonance whose width falls as $g^{-3/2}$ at large $g$.
     """
     params = state.params
     w = jnp.asarray(freqs)
@@ -1224,7 +1228,9 @@ def evolve_waveguide_quench(
     to the Coulomb gauge to compute real-space photon occupancy
     $n_x(t) = \langle \hat{a}_x^\dagger \hat{a}_x \rangle_{\mathrm{C}}$ across
     all $L = 2 M_e - 1$ cavities and post-quench eigenstate weights $|c_i|$
-    (Eq. 40).
+    (Eqs. 61–63). `initial_norm` is the norm of the initial state after projection
+    onto the retained final emitter levels; a value below one signals that
+    `alpha_cutoff` is too small.
     """
     if integrator not in ("gl4", "rk4", "exact"):
         raise ValueError(
@@ -1266,7 +1272,8 @@ def evolve_waveguide_quench(
     overlap_m = U_f.T @ U_i
     psi0_f_full = overlap_m @ psi0_i_full
     psi0_f_sub = psi0_f_full.reshape(-1)[sel_f]
-    psi0_f_sub = (psi0_f_sub / jnp.linalg.norm(psi0_f_sub)).astype(jnp.complex128)
+    initial_norm = jnp.linalg.norm(psi0_f_sub)
+    psi0_f_sub = (psi0_f_sub / initial_norm).astype(jnp.complex128)
 
     evals_f, evecs_f = fock.eigh(H_f)
     c_i = evecs_f.conj().T @ psi0_f_sub
@@ -1355,7 +1362,7 @@ def evolve_waveguide_quench(
         _, psi_rest = jax.lax.scan(_advance, psi0_f_sub, dts)
         psi_traj = jnp.concatenate([psi0_f_sub[None, :], psi_rest], axis=0)
 
-    n_x_t = jax.vmap(_real_space_occ)(psi_traj)
+    n_x_t = jax.lax.map(_real_space_occ, psi_traj, batch_size=64)
     energies_t = jax.vmap(lambda y: jnp.real(jnp.vdot(y, H_f @ y)))(psi_traj)
     norms_t = jax.vmap(lambda y: jnp.real(jnp.vdot(y, y)))(psi_traj)
 
@@ -1367,6 +1374,7 @@ def evolve_waveguide_quench(
         "n_origin_t": n_x_t[:, M_e - 1],
         "post_energies": evals_f - evals_f[0],
         "weights": weights,
+        "initial_norm": initial_norm,
         "energy_drift": jnp.max(jnp.abs(energies_t - E0)),
         "norm_drift": jnp.max(jnp.abs(norms_t - 1.0)),
     }
@@ -1386,7 +1394,7 @@ def two_emitter_waveguide_parameters(
     mass: float | Array = 1.0,
     n_quad: int = 512,
 ) -> dict[str, Array]:
-    r"""Two-emitter waveguide-mediated interaction $\mu_{21}$ and effective mass $m_{\mathrm{eff}}$ (`2105.08833` Eqs. 44–46, Fig. 7).
+    r"""Two-emitter waveguide-mediated interaction $\mu_{21}$ and effective mass $m_{\mathrm{eff}}$ (`2105.08833` Eqs. 69–70, Fig. 7).
 
     Evaluates $G_{ij} = \frac{g^2}{\omega_c} \int_{-\pi}^{\pi} \frac{dk}{2\pi}
     \frac{\cos(k |x_i - x_j|)}{\omega_c - J \cos k}$ via Gauss–Legendre
@@ -1430,7 +1438,7 @@ def multi_emitter_waveguide_parameters(
     mass: float | Array = 1.0,
     n_quad: int = 512,
 ) -> dict[str, Array]:
-    r"""General $N$-emitter waveguide matrix $G_{ij}$, effective masses $m_{\mathrm{eff}, j}$, and mediated couplings $\mu_{ij}$ (`2105.08833` Eqs. 44–46)."""
+    r"""General $N$-emitter waveguide matrix $G_{ij}$, effective masses $m_{\mathrm{eff}, j}$, and mediated couplings $\mu_{ij}$ (`2105.08833` Eqs. 69–70)."""
     xs = jnp.asarray(positions, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
     J_a = jnp.asarray(J, dtype=jnp.float64)
@@ -1471,14 +1479,18 @@ def circuit_qed_reentrant_phase(
     n_modes: int = 200,
     n_freq_quad: int = 128,
 ) -> dict[str, Array]:
-    r"""Gapless circuit-QED AD-frame effective charging energy and reentrant localization boundary (`2105.08833` Sec. VI.B, Eqs. 55–60, Fig. 9).
+    r"""Gapless circuit-QED AD-frame effective charging energy and a Gaussian variational localization boundary (`2105.08833` Sec. VI, Eqs. 95–100, Fig. 9).
+
+    The published Fig. 9 boundary is a functional renormalization group result.
+    The boundary returned here is a self-consistent harmonic approximation and
+    agrees with it only in the position of the cusp at $\eta = 1$.
 
     For the resistively shunted Josephson junction coupled to an Ohmic
     transmission-line continuum with cutoff $W$, charging energy $E_C$, and
     dimensionless coupling $\eta = \alpha E_C / (\pi W)$, evaluates:
 
     - the exact thermodynamic-limit ($M \to \infty$) and finite-$M$ effective
-      charging energy $E_C^{\mathrm{eff}}(\eta)$ (Eq. 60), vanishing for
+      charging energy $E_C^{\mathrm{eff}}(\eta)$ (Eq. 99), vanishing for
       $\eta \le 1$ (infinite effective mass) and reopening as
       $E_C (\eta - 1) / (\eta - 1/2)$ for $\eta > 1$,
     - the exact continuum Matsubara bare propagator of the AD composite field
@@ -1491,7 +1503,7 @@ def circuit_qed_reentrant_phase(
 
     - and the self-consistent variational Gaussian (SCHA) localization boundary
       $1 / v_c(\eta) = \max_{k > 0} [\varphi_0^2 - 3 \sigma^2(k)] / k$ for
-      $V(\varphi) = \frac{v}{8}(\varphi^2 - \varphi_0^2)^2$ (Eq. 56), using
+      $V(\varphi) = \frac{v}{8}(\varphi^2 - \varphi_0^2)^2$ (Eq. 96), using
       `gaussianx.quadrature.QuadratureGrid.log_gauss_legendre` and
       `gaussianx.solvers.bracketed`.
     """

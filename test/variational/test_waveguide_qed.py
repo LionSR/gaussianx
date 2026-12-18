@@ -237,6 +237,27 @@ def test_two_level_models_quench_multi_emitter_and_circuit_qed():
         assert float(q_gl4["norm_drift"]) < 1e-11
         assert float(jnp.sum(q_exact["weights"] ** 2)) == pytest.approx(1.0, abs=1e-12)
 
+        # Without a quench the Coulomb-gauge occupancies are stationary, and their sum over
+        # the three cavities equals the photon number of an independent Coulomb-gauge ED.
+        p2 = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=0.5, d=1.0)
+        kw = dict(alpha_cutoff=18, n_grid=81, x_max=4.0)
+        ref = wq.solve_waveguide_coulomb_reference(p2, n_photon_cutoff=10, frame="coulomb", **kw)
+        q_still = wq.evolve_waveguide_quench(
+            p2, p2, jnp.array([0.0, 3.0, 11.0]), n_photon_cutoff=8, integrator="exact", **kw
+        )
+        assert q_still["n_x_t"].shape == (3, 3)
+        assert float(q_still["initial_norm"]) == pytest.approx(1.0, abs=1e-12)
+        assert float(jnp.max(jnp.abs(q_still["n_x_t"] - q_still["n_x_t"][0]))) < 1e-10
+        assert float(jnp.sum(q_still["n_x_t"][0])) == pytest.approx(
+            float(ref["photon_number"]), abs=3e-5
+        )
+        # Too few emitter levels lose part of the initial state, which the norm reports.
+        p_far = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=1.0, d=2.7)
+        q_lossy = wq.evolve_waveguide_quench(
+            p2, p_far, jnp.array([0.0]), n_photon_cutoff=1, alpha_cutoff=4, n_grid=81, x_max=5.5
+        )
+        assert float(q_lossy["initial_norm"]) < 0.999
+
         # Two-emitter & multi-emitter consistency
         rs = jnp.array([0.0, 1.0, 2.0, 5.0])
         te = wq.two_emitter_waveguide_parameters(rs, g=2.0, J=0.2)
