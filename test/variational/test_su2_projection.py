@@ -8,6 +8,7 @@ import numpy as np
 
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
+    exact_su2_grid,
     fed_projected_observables,
     greedy_fed_hubbard,
     slater_s2_expectation,
@@ -52,6 +53,33 @@ def _exact_2x2_hubbard_ed(U: float, n_electrons: int = 4) -> float:
             diag_U[a * n_sp + b] = U * bin(s_dn & s_up).count("1")
     H_tot += np.diag(diag_U)
     return float(np.linalg.eigvalsh(H_tot)[0])
+
+
+def test_exact_su2_grid_projects_ghf_onto_singlet():
+    """The default grid gives <S^2> = 0 for a GHF singlet projection; one alpha point fewer does not."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(3)
+        n_sites, n_el = 4, 4
+        Z = rng.normal(size=(2 * n_sites, n_el)) + 1j * rng.normal(size=(2 * n_sites, n_el))
+        ghf = SlaterKet(orbitals=jnp.asarray(np.linalg.qr(Z)[0]))
+        n_alpha, n_beta = exact_su2_grid(n_sites, n_el)
+        assert (n_alpha, n_beta) == (3, 2)
+        exact = project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n_alpha, n_gamma=n_alpha)
+        coarse = project_su2_spin(ghf, S=0.0, M=0.0, n_beta=n_beta, n_alpha=n_alpha - 1, n_gamma=n_alpha - 1)
+        assert abs(slater_s2_expectation(exact)) < 1e-12
+        assert abs(slater_s2_expectation(coarse)) > 1e-3
+
+
+def test_greedy_fed_resumes_from_fixed_determinants():
+    """Resuming from the first determinant of a run reproduces its energies and checkpoints every step."""
+    with jax.enable_x64():
+        spec = HubbardFEDSpec(Lx=2, Ly=2, n_electrons=4, t=1.0, U=4.0)
+        kwargs = dict(n_det=2, ansatz="uhf", irrep="B1", max_opt_iter=20, seed=5)
+        saved = []
+        full = greedy_fed_hubbard(spec, **kwargs, on_step=lambda U, E: saved.append((U, E)))
+        assert [len(E) for _, E in saved] == [1, 2]
+        resumed = greedy_fed_hubbard(spec, **kwargs, fixed=saved[0][0])
+        np.testing.assert_allclose(resumed["energies"], full["energies"], rtol=0, atol=1e-12)
 
 
 @pytest.mark.slow

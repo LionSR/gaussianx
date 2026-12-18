@@ -25,6 +25,7 @@ symmetry-projected observables:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 import math
@@ -157,6 +158,18 @@ def slater_s2_expectation(proj: SymmetryProjectedState, *, chunk_size: int | Non
 # ---------------------------------------------------------------------------
 # Fast Spin + Space Group Projector Tables for Multi-Determinant FED
 # ---------------------------------------------------------------------------
+
+
+def exact_su2_grid(n_sites: int, n_electrons: int, *, S: float = 0.0, M: float = 0.0) -> tuple[int, int]:
+    r"""Smallest `(n_alpha, n_beta)` for which the spin projection of any determinant is exact.
+
+    A determinant of $N_e$ electrons on $N$ sites has spin components $S' \le S_{\max} = \min(N_e, 2N - N_e)/2$.
+    A uniform grid of $n$ angles $\alpha$ (or $\gamma$) is exact once $n > S_{\max} + |M|$, and $n_\beta$
+    Gauss–Legendre nodes integrate the remaining polynomial of degree $S + S_{\max}$ in $\cos\beta$ once
+    $2 n_\beta - 1 \ge S + S_{\max}$. UHF determinants need only the $\beta$ grid.
+    """
+    s_max = min(n_electrons, 2 * n_sites - n_electrons) / 2
+    return math.floor(s_max + abs(M)) + 1, math.floor((S + s_max) / 2) + 1
 
 
 def build_su2_space_table(
@@ -363,10 +376,13 @@ def _projected_pairs_sh_many(
     if n_chunks == 1:
         return _eval_chunk(U_chunks[0], w_chunks[0])
 
+    # Rematerialize each chunk under reverse mode so gradient memory stays O(chunk), not O(Q).
+    eval_chunk = jax.checkpoint(_eval_chunk)
+
     def _scan_body(carry: tuple[Array, Array], elem: tuple[Array, Array]):
         s_acc, h_acc = carry
         U_c, w_c = elem
-        ds, dh = _eval_chunk(U_c, w_c)
+        ds, dh = eval_chunk(U_c, w_c)
         return (s_acc + ds, h_acc + dh), None
 
     z0 = jnp.zeros((B,), dtype=jnp.complex128)
@@ -503,13 +519,15 @@ def greedy_fed_hubbard(
     kx: int = 0,
     ky: int = 0,
     use_space_group: bool = True,
-    n_beta: int = 6,
+    n_beta: int | None = None,
     n_alpha: int | None = None,
     n_gamma: int | None = None,
     max_opt_iter: int = 80,
     complex_orbitals: bool = False,
     chunk_size: int | None = 64,
     seed: int = 0,
+    fixed: Array | None = None,
+    on_step: Callable[[np.ndarray, np.ndarray], None] | None = None,
 ) -> dict[str, Any]:
     r"""Construct a symmetry-projected `UHF-FED` or `GHF-FED` ground state greedily (`1408.2567` Sec. II).
 
@@ -517,6 +535,12 @@ def greedy_fed_hubbard(
     determinant $|{\cal D}^k\rangle$, holds $|{\cal D}^1\rangle, \dots, |{\cal D}^{k-1}\rangle$
     fixed, and minimizes the projected Rayleigh–Ritz ground-state energy $E^{(k)}$
     via SciPy L-BFGS-B driven by cached `jax.value_and_grad`.
+
+    Quadrature sizes left as `None` take the exact values of :func:`exact_su2_grid`.
+
+    `fixed` `(k, 2N, Ne)` resumes an earlier call with the same arguments: its determinants
+    replace the first `k` optimizations and the random seeds stay in step. `on_step(orbitals,
+    energies)` receives the determinants and energies after every step, e.g. to checkpoint.
 
     Returns
     -------
@@ -532,15 +556,17 @@ def greedy_fed_hubbard(
     if ansatz not in ("uhf", "ghf"):
         raise ValueError(f"ansatz must be 'uhf' or 'ghf', got {ansatz!r}.")
 
-    na = 1 if ansatz == "uhf" else (4 if n_alpha is None else int(n_alpha))
-    ng = 1 if ansatz == "uhf" else (4 if n_gamma is None else int(n_gamma))
+    n_alpha_exact, n_beta_exact = exact_su2_grid(N, Ne, S=S, M=M)
+    nb = n_beta_exact if n_beta is None else int(n_beta)
+    na = 1 if ansatz == "uhf" else (n_alpha_exact if n_alpha is None else int(n_alpha))
+    ng = 1 if ansatz == "uhf" else (n_alpha_exact if n_gamma is None else int(n_gamma))
     if use_space_group:
         perms, perm_w = space_group_irrep(spec.Lx, spec.Ly, irrep=irrep, kx=kx, ky=ky, point_group=True)
     else:
         perms, perm_w = None, None
 
     table = build_su2_space_table(
-        N, S=S, M=M, K=M, n_beta=n_beta, n_alpha=na, n_gamma=ng, perms=perms, perm_weights=perm_w
+        N, S=S, M=M, K=M, n_beta=nb, n_alpha=na, n_gamma=ng, perms=perms, perm_weights=perm_w
     )
     weights = table["weights"]
 
@@ -579,6 +605,7 @@ def greedy_fed_hubbard(
         _, v2 = np.linalg.eigh(h2)
         return (v2[:, :Ne],)
 
+    fixed = () if fixed is None else np.asarray(fixed, dtype=np.complex128)
     U_list: list[np.ndarray] = []
     S_prev = np.zeros((0, 0), dtype=np.complex128)
     H_prev = np.zeros((0, 0), dtype=np.complex128)
@@ -633,15 +660,18 @@ def greedy_fed_hubbard(
                 return 1e6, np.zeros_like(x_np)
             return v_f, g_np
 
-        x0 = np.zeros(n_vars, dtype=np.float64)
-        res = minimize(
-            _scipy_fg,
-            x0,
-            method="L-BFGS-B",
-            jac=True,
-            options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
-        )
-        U_opt_j = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
+        if step < len(fixed):
+            U_opt_j = jnp.asarray(fixed[step], dtype=jnp.complex128)
+        else:
+            x0 = np.zeros(n_vars, dtype=np.float64)
+            res = minimize(
+                _scipy_fg,
+                x0,
+                method="L-BFGS-B",
+                jac=True,
+                options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
+            )
+            U_opt_j = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
         U_opt = np.asarray(U_opt_j, dtype=np.complex128)
         U_opt_imgs = apply_su2_space_table(U_opt_j, table)
         if m_prev == 0:
@@ -677,6 +707,8 @@ def greedy_fed_hubbard(
 
         U_list.append(U_opt)
         energies.append(e_step)
+        if on_step is not None:
+            on_step(np.stack(U_list, axis=0), np.asarray(energies, dtype=np.float64))
 
     return {
         "orbitals": jnp.asarray(np.stack(U_list, axis=0), dtype=jnp.complex128),
