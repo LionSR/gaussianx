@@ -9,6 +9,7 @@ from . import (
     fock_estimators,
     linear_response,
     low_rank,
+    mean_field,
     pairing,
     purification,
     response,

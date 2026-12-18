@@ -30,13 +30,13 @@ from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
-from ..lattice import dispersion_cubic
+from ..lattice import PeriodicLattice, dispersion_cubic
 from ..minimizers import (
     fermion_cayley_bb_jit,
     fermion_gibbs_fixed_point,
     minimize,
 )
-from ..observable.fermion_rpa import hubbard_afm_gap_equation, hubbard_bcs_gap_equation
+from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
     PairingWitnessResult,
     gaussian_pairing,
@@ -99,7 +99,6 @@ class ExactGHFTResult(NamedTuple):
     n_per_spin: float
     gap: float
     pairing: float
-    converged: bool
 
 
 def exact_homogeneous_ghft_2d(
@@ -110,66 +109,42 @@ def exact_homogeneous_ghft_2d(
     beta: float | None = None,
     t: float = 1.0,
     shifted_interaction: bool = True,
-    tol: float = 1.0e-13,
-    max_iter: int = 2000,
 ) -> ExactGHFTResult:
-    r"""Exact 2-parameter Bach–Lieb–Solovej gHFT solution on a PBC $L_x \times L_y$ Hubbard lattice."""
-    lx, ly = shape
-    n_sites = lx * ly
+    r"""Exact 2-parameter Bach–Lieb–Solovej gHFT solution on a PBC $L_x \times L_y$ Hubbard lattice.
+
+    Attractive couplings give the uniform BCS state at chemical potential `mu`,
+    repulsive ones the half-filled Néel state. Both gaps are bracketed
+    (`observable.mean_field`), so the result stays accurate at the transition.
+    """
+    n_sites = shape[0] * shape[1]
+    b = np.inf if beta is None else float(beta)
+    mu_eff_base = mu - 0.5 * u if shifted_interaction else mu
     with jax.enable_x64():
         eps = np.asarray(dispersion_cubic(shape, J=t))
-    e_const = 0.25 * u * n_sites if shifted_interaction else 0.0
-    mu_eff_base = mu - 0.5 * u if shifted_interaction else mu
-
-    def _fermi_tanh(E: np.ndarray) -> np.ndarray:
-        return np.ones_like(E) if beta is None else np.tanh(0.5 * beta * E)
-
-    def _free_log_term(E: np.ndarray) -> float:
-        if beta is None:
-            return 0.0
-        return float(-(2.0 / beta) * np.sum(np.logaddexp(0.0, -beta * E)))
+        if u <= 0.0:
+            delta, ns, _ = bcs_at_potential(eps, u, -mu_eff_base, b)
+        else:
+            delta, ns = thermal_gap(eps, 0.5 * u, b), 0.5
+    delta, ns = float(delta), float(ns)
+    pair_en = n_sites * delta * delta / abs(u) if u != 0.0 else 0.0
 
     if u <= 0.0:
-        n_sig, delta, converged = hubbard_bcs_gap_equation(
-            eps,
-            u=u,
-            mu=mu_eff_base,
-            gap0=max(0.2 * abs(u), 1e-2) if u < 0.0 else 0.0,
-            beta=beta,
-            tol=tol,
-            max_iter=max_iter,
-        )
-
-        def _eval_bcs(ns: float, dl: float) -> tuple[float, float, float]:
-            xi = eps + mu_eff_base + u * ns
-            E = np.sqrt(xi * xi + dl * dl)
-            E_safe = np.maximum(E, 1e-15)
-            th = _fermi_tanh(E)
-            pair_en = (n_sites * dl * dl / abs(u)) if u < 0.0 else 0.0
-            E_tot = float(np.sum(xi - E * th)) - u * n_sites * ns * ns + pair_en + e_const
-            F_tot = float(np.sum(xi - E)) + _free_log_term(E) - u * n_sites * ns * ns + pair_en + e_const
-            P = float((2.0 / n_sites) * np.sum((0.5 * dl * th / E_safe) ** 2))
-            return E_tot, F_tot, P
-
-        E_p, F_p, P_p = _eval_bcs(n_sig, delta)
-        ns0, _, _ = hubbard_bcs_gap_equation(
-            eps, u=u, mu=mu_eff_base, gap0=0.0, n0=n_sig, beta=beta, tol=tol, max_iter=max_iter
-        )
-        E_n, F_n, P_n = _eval_bcs(ns0, 0.0)
-        if F_n < F_p - 1e-12:
-            return ExactGHFTResult(E_n, F_n, ns0, 0.0, P_n, converged)
-        return ExactGHFTResult(E_p, F_p, n_sig, delta, P_p, converged)
-
-    delta_af, converged = hubbard_afm_gap_equation(
-        eps, u=u, gap0=0.5 * u, beta=beta, tol=tol, max_iter=max_iter
+        xi = eps + mu_eff_base + u * ns
+        shift = float(np.sum(xi)) - u * n_sites * ns * ns + (0.25 * u * n_sites if shifted_interaction else 0.0)
+    else:
+        xi = eps
+        shift = 0.0 if shifted_interaction else (0.25 * u + mu) * n_sites
+    E = np.sqrt(xi * xi + delta * delta)
+    th = np.ones_like(E) if beta is None else np.tanh(0.5 * b * E)
+    log_term = 0.0 if beta is None else -(2.0 / b) * float(np.sum(np.logaddexp(0.0, -b * E)))
+    pairing = (2.0 / n_sites) * float(np.sum((0.5 * delta * th / np.maximum(E, 1e-15)) ** 2)) if u < 0.0 else 0.0
+    return ExactGHFTResult(
+        energy=shift + pair_en - float(np.sum(E * th)),
+        free_energy=shift + pair_en - float(np.sum(E)) + log_term,
+        n_per_spin=ns,
+        gap=delta,
+        pairing=pairing,
     )
-
-    E_af = np.sqrt(eps * eps + delta_af * delta_af)
-    th_af = _fermi_tanh(E_af)
-    shift_extra = 0.0 if shifted_interaction else (0.25 * u + mu) * n_sites
-    E_tot = float(-np.sum(E_af * th_af)) + n_sites * delta_af * delta_af / u + shift_extra
-    F_tot = float(-np.sum(E_af)) + _free_log_term(E_af) + n_sites * delta_af * delta_af / u + shift_extra
-    return ExactGHFTResult(E_tot, F_tot, 0.5, delta_af, 0.0, converged)
 
 
 # ---------------------------------------------------------------------------
@@ -205,9 +180,7 @@ def make_hubbard_ghft_seed(
         )
 
     if kind == "afm":
-        x = jnp.arange(lx)[:, None]
-        y = jnp.arange(ly)[None, :]
-        stag = ((-1.0) ** (x + y)).reshape(-1).astype(jnp.float64)
+        stag = jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs())
         bias = max(abs(u) * afm_seed, 0.2)
         h1 = jax.scipy.linalg.block_diag(
             h_mat + bias * jnp.diag(stag), h_mat - bias * jnp.diag(stag)

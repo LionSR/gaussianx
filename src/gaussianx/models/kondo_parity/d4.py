@@ -31,9 +31,10 @@ import numpy as np
 
 from ... import driver, lattice, minimizers, solvers
 from ...gaussian import fermion_twist, fermions
+from ...observable.mean_field import bdg_gap_step
 from ...vqs import FermionGaussian
 from ...vqs._base import _EnergyState, fermion_field
-from ._common import SpinCorrelations, _bdg_gap_step
+from ._common import SpinCorrelations
 from .seeds import _bcs_even_and_singlet_states
 
 
@@ -720,7 +721,7 @@ def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter
         d_new = jnp.zeros_like(d_orb)
         for hk, oid_k, mult_k in zip(h_blocks, oid_blocks, multiplicities, strict=True):
             if hk.shape[0]:
-                d_new = d_new.at[oid_k].add(mult_k * _bdg_gap_step(hk, d_orb[oid_k], U))
+                d_new = d_new.at[oid_k].add(mult_k * bdg_gap_step(hk, d_orb[oid_k], U))
         return jnp.maximum(d_new / w_orb, 1e-5)
 
     tol = 1e-10
