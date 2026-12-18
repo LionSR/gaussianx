@@ -1,28 +1,17 @@
-r"""Strict 1-to-1 reproduction of Ashida et al., *Quantum Electrodynamic Control of Matter: Cavity-Enhanced Ferroelectric Phase Transition* (`arXiv:2003.13695`, Phys. Rev. X 10, 041027, 2020).
+r"""Compare `gaussianx.models.cavity_ferroelectric` with Ashida et al., arXiv:2003.13695.
 
-Uses `gaussianx.models.cavity_ferroelectric` (Layer 4 pure-JAX multimode polariton
-dispersion solver, spatial mode-profile & 2D electric-flux evaluator, Drude
-lossy-cavity Newton solver, and finite-temperature Gaussian variational solver)
-orchestrated via `gaussianx.experiment` (`Choice`, `Config`, `Resources`,
-`cache_or_run`, `run_cli`).
+*Quantum Electrodynamic Control of Matter: Cavity-Enhanced Ferroelectric Phase
+Transition*, Phys. Rev. X 10, 041027 (2020). Figure numbers follow arXiv v3.
 
-Covers all **10 / 10** numerical figures of `arXiv:2003.13695` in strict 1-to-1
-published-vs-reproduced correspondence:
-
-- `dispersion` (Figs. 4, 6, 7, 9, 10, 11, 12):
-  - Fig. 4 (`fig4.pdf`): Bulk phonon–polariton branches $\omega_{\mathbf{k}\pm}, \Omega^\parallel$.
-  - Fig. 6 (`fig6.pdf`): 6-panel cavity polariton bands across all $(\Lambda, P)$ sectors + zooms.
-  - Fig. 7 (`fig_app_loss.pdf`): Complex $\mathrm{RTM}_0(q=0)$ frequency vs. Drude loss $\gamma$.
-  - Fig. 9 (`figapp1.pdf`): TM spatial mode profiles at low ($q=0.1$) and high ($q=7$) momentum.
-  - Fig. 10 (`figapp2.pdf`): TE spatial mode profiles at low momentum ($q=0.1$).
-  - Fig. 11 (`fig7.pdf`): $\mathrm{RTM}_0$ 2D electric flux lines + $E_z(x, z)$ maps & 1D profiles.
-  - Fig. 12 (`fig8.pdf`): $\mathrm{RTM}_0$ roton dispersion at $\omega_p = 2\Omega$ ($g/\Omega = 0.5, 1.5, 4$).
-- `variational` (Figs. 3, 8, 14):
-  - Fig. 3 (`fig3.pdf`): Bulk vs. cavity dispersions and $(r, d)$ / $(r, \omega_p)$ phase diagrams.
-  - Fig. 8 (`fig9.pdf`): Variational free-energy landscapes $F_v(r_{\mathrm{eff}})$ and $U \in \{1, 2, 3\}$ phase diagrams.
-  - Fig. 14 (`fig10.pdf`): Self-consistently softened $\mathrm{RTM}_0(q)$ at $r = -45, U = 1$ for $d = 4, 3, 2, 1$.
-- `plot`: Render all 10 publication PDFs in `benchmarks/cavity_ferroelectric/`
-  and 220-DPI gallery WebPs in `docs/assets/benchmarks/ashida_2020_cavity_ferroelectric/`.
+- `dispersion`: the quadratic theory. Bulk polaritons (Fig. 4), cavity bands
+  (Fig. 6), the lossy RTM0 mode (Fig. 7), eigenfrequencies of the modes drawn in
+  Figs. 9-11 and the roton minimum (Fig. 12).
+- `variational`: phase boundaries (Figs. 3(c) and 8(b)), free-energy landscapes
+  (Fig. 8(a)) and the softened RTM0 mode (Fig. 14) from the standing-wave
+  estimate of the slab fluctuations. These differ from the published values;
+  see the benchmark page.
+- `plot`: draw the ten figures from the saved tables. Mode profiles are
+  evaluated in closed form from the saved eigenfrequencies.
 
 Run from the repository root::
 
@@ -31,6 +20,7 @@ Run from the repository root::
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 from pathlib import Path
@@ -50,31 +40,32 @@ RUNS_ROOT = BENCH_DIR / "runs"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from gaussianx import plotting
+from gaussianx import plotting, solvers
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
 from gaussianx.models import cavity_ferroelectric as cf
 
-# Single unreported unit-cell volume scale calibrated to match the published bulk
-# U = 1 critical tuning r_c^{bulk} = -164.9 at the paper's soft-mode threshold r_eff* = 0.17.
-ASHIDA_UNIT_CELL_VOLUME = 2.021589e-4
-ASHIDA_R_EFF_THRESHOLD = 0.17
+# The paper gives neither the unit-cell volume nor the value of r_eff at which a
+# boundary is drawn. These two inputs are chosen so that the bulk boundary at
+# U = 1 falls at the published r = -164.9; they are not independent results.
+UNIT_CELL_VOLUME = 2.021589e-4
+R_EFF_THRESHOLD = 0.17
 
-
-# ---------------------------------------------------------------------------
-# Typed experiment configurations (gaussianx.experiment)
-# ---------------------------------------------------------------------------
+# Published labels with the parity used by the solver (Table I of the paper).
+TM_MODES = {"TM2": 1, "TM1": -1, "SS": 1, "AS2": -1, "AS1": -1,
+            "RTM5": -1, "RTM4": 1, "RTM3": -1, "RTM2": 1, "RTM1": -1, "RTM0": 1}  # fmt: skip
+TE_MODES = {"TE1": -1, "TE0": 1, "RTE5": -1, "RTE4": 1, "RTE3": -1, "RTE2": 1, "RTE1": -1, "RTE0": 1}
 
 
 class CavityFerroTask(Choice):
-    """Tagged union base for arXiv:2003.13695 benchmark tasks."""
+    """One cached stage of the comparison."""
 
 
 class BulkDispersionTask(CavityFerroTask):
-    """Fig. 4: Bulk phonon-polariton dispersions."""
+    """Fig. 4: bulk phonon polaritons."""
 
     g: float = 3.5
     k_max: float = 7.0
-    n_k: int = 351
+    n_k: int = 141
 
     @property
     def slug(self) -> str:
@@ -82,13 +73,13 @@ class BulkDispersionTask(CavityFerroTask):
 
 
 class CavityBandsTask(CavityFerroTask):
-    """Fig. 6: Full 6-panel cavity polariton band structure."""
+    """Fig. 6: cavity bands in every sector."""
 
     d: float = 1.0
     g: float = 3.5
     omega_p: float = 5.0
     q_max: float = 7.0
-    n_q: int = 241
+    n_q: int = 141
     n_res_per_parity: int = 3
 
     @property
@@ -97,59 +88,40 @@ class CavityBandsTask(CavityFerroTask):
 
 
 class CavityLossTask(CavityFerroTask):
-    """Fig. 7 (fig_app_loss.pdf): Complex RTM_0(q=0) vs Drude loss gamma."""
+    """Fig. 7: complex RTM0 frequency at q = 0 against the Drude loss rate."""
 
     d: float = 1.0
     g: float = 3.5
     omega_p: float = 5.0
     omegas: tuple[float, ...] = (1.0, 0.5, 0.1, 0.01)
-    n_gamma: int = 101
+    n_gamma: int = 51
 
     @property
     def slug(self) -> str:
         return f"fig7-loss-d{self.d:.1f}-wp{self.omega_p:.1f}-ng{self.n_gamma}"
 
 
-class ModeProfilesTask(CavityFerroTask):
-    """Figs. 9 & 10 (figapp1, figapp2): TM and TE spatial mode profiles."""
+class ModeFrequenciesTask(CavityFerroTask):
+    """Figs. 9-11: eigenfrequencies of the modes whose profiles are drawn."""
 
     d: float = 1.0
     g: float = 3.5
     omega_p: float = 5.0
-    q_low: float = 0.1
-    q_high: float = 7.0
-    n_z: int = 801
+    q_values: tuple[float, ...] = (0.1, 7.0)
 
     @property
     def slug(self) -> str:
-        return f"fig9-10-profiles-d{self.d:.1f}-nz{self.n_z}"
-
-
-class RTM0FieldsTask(CavityFerroTask):
-    """Fig. 11 (fig7.pdf): RTM_0 2D electric flux maps & 1D profiles."""
-
-    d: float = 1.0
-    g: float = 3.5
-    omega_p: float = 5.0
-    q_low: float = 0.1
-    q_high: float = 7.0
-    n_x: int = 161
-    n_z_2d: int = 121
-    n_z_1d: int = 601
-
-    @property
-    def slug(self) -> str:
-        return f"fig11-rtm0-fields-nx{self.n_x}-nz{self.n_z_2d}"
+        return f"fig9-11-modes-d{self.d:.1f}-g{self.g:.2f}-wp{self.omega_p:.1f}"
 
 
 class RotonDispersionTask(CavityFerroTask):
-    """Fig. 12 (fig8.pdf): RTM_0 roton dispersion at omega_p = 2."""
+    """Fig. 12: RTM0 dispersion at a low plasma frequency."""
 
     d: float = 1.0
     omega_p: float = 2.0
     g_values: tuple[float, ...] = (0.5, 1.5, 4.0)
     q_max: float = 5.0
-    n_q: int = 251
+    n_q: int = 100
 
     @property
     def slug(self) -> str:
@@ -157,15 +129,14 @@ class RotonDispersionTask(CavityFerroTask):
 
 
 class PhaseDiagramTask(CavityFerroTask):
-    """Fig. 3(c) & Fig. 8(b): Cavity phase diagrams r_c(d, U, omega_p)."""
+    """Figs. 3(c) and 8(b): boundaries r_c(d, U, omega_p) of the standing-wave estimate."""
 
     g: float = 3.5
     omega_p: float = 5.0
     lambda_c: float = 100.0
-    unit_cell_volume: float = ASHIDA_UNIT_CELL_VOLUME
-    r_eff_threshold: float = ASHIDA_R_EFF_THRESHOLD
-    d_markers: tuple[float, ...] = (1.0, 2.0, 3.0, 4.0, 5.0)
-    d_curve: tuple[float, ...] = (0.6, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5)
+    unit_cell_volume: float = UNIT_CELL_VOLUME
+    r_eff_threshold: float = R_EFF_THRESHOLD
+    d_values: tuple[float, ...] = (0.6, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5)
     wp_inset: tuple[float, ...] = (5.0, 10.0, 15.0, 20.0, 25.0)
     U_values: tuple[float, ...] = (1.0, 2.0, 3.0)
     n_q: int = 40
@@ -176,13 +147,13 @@ class PhaseDiagramTask(CavityFerroTask):
 
 
 class FreeEnergyLandscapeTask(CavityFerroTask):
-    """Fig. 8(a) (fig9.pdf): Variational free-energy landscapes F_v(r_eff)."""
+    """Fig. 8(a): variational free energy against r_eff."""
 
     g: float = 3.5
     omega_p: float = 5.0
     lambda_c: float = 100.0
     U: float = 1.0
-    unit_cell_volume: float = ASHIDA_UNIT_CELL_VOLUME
+    unit_cell_volume: float = UNIT_CELL_VOLUME
     r_values: tuple[float, ...] = (-20.0, -40.0, -60.0)
     d_values: tuple[float, ...] = (1.0, 3.0)
     r_eff_min: float = 0.08
@@ -196,17 +167,17 @@ class FreeEnergyLandscapeTask(CavityFerroTask):
 
 
 class SofteningTask(CavityFerroTask):
-    """Fig. 14 (fig10.pdf): Self-consistently softened RTM_0(q) at r = -45."""
+    """Fig. 14: RTM0 dispersion at the self-consistent phonon frequency."""
 
     r: float = -45.0
     U: float = 1.0
     g: float = 3.5
     omega_p: float = 5.0
     lambda_c: float = 100.0
-    unit_cell_volume: float = ASHIDA_UNIT_CELL_VOLUME
+    unit_cell_volume: float = UNIT_CELL_VOLUME
     d_values: tuple[float, ...] = (4.0, 3.0, 2.0, 1.0)
     q_max: float = 7.0
-    n_q_disp: int = 201
+    n_q_disp: int = 140
     n_q_quad: int = 40
 
     @property
@@ -215,554 +186,293 @@ class SofteningTask(CavityFerroTask):
 
 
 class TaskConfig(Config):
-    """Single cached experiment configuration for `cache_or_run`."""
+    """One cached stage for `cache_or_run`."""
 
     task: CavityFerroTask
     resources: Resources = Resources()
 
 
 class SuiteConfig(Config):
-    """Top-level CLI configuration for `reproduce_2003_13695.py`."""
+    """Command-line options."""
 
     suite: Literal["all", "dispersion", "variational", "plot"] = "all"
     force: bool = False
     resources: Resources = Resources()
 
 
-# ---------------------------------------------------------------------------
-# CSV utilities
-# ---------------------------------------------------------------------------
+def _table(**columns: Any) -> list[dict[str, Any]]:
+    """Rows of a table from equally long (or scalar) columns."""
+    arrays = np.broadcast_arrays(*(np.asarray(v) for v in columns.values()))
+    return [dict(zip(columns, row, strict=True)) for row in zip(*(a.ravel().tolist() for a in arrays), strict=True)]
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    if not rows:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = list(rows[0].keys())
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+def _write_csv(name: str, rows: list[dict[str, Any]]) -> None:
+    """Ten significant digits cover the plots and the quoted numbers."""
+    with (BENCH_DIR / name).open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(
+            {k: f"{v:.10g}" if isinstance(v, float) else v for k, v in row.items()} for row in rows
+        )
 
 
-def _read_csv(path: Path, str_cols: set[str] | None = None) -> list[dict[str, Any]]:
-    str_cols = str_cols or set()
-    rows: list[dict[str, Any]] = []
-    with path.open("r", newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            rows.append(
-                {
-                    k: (v if k in str_cols else (float(v) if v != "" else float("nan")))
-                    for k, v in row.items()
-                }
-            )
-    return rows
+def _read_csv(name: str, text: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    with (BENCH_DIR / name).open(newline="", encoding="utf-8") as fh:
+        return [{k: v if k in text else float(v) for k, v in row.items()} for row in csv.DictReader(fh)]
 
 
 # ---------------------------------------------------------------------------
-# Task runners (pure JAX float64 via gaussianx.models.cavity_ferroelectric)
+# Stages. Each kernel is compiled once and batched over its parameter axis.
 # ---------------------------------------------------------------------------
 
 
 def _run_fig4_bulk(task: BulkDispersionTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    p = cf.ashida_default_params(r=1.0, g=task.g)
-    ks = jnp.linspace(0.0, task.k_max, task.n_k)
-    disp = cf.bulk_polariton_dispersion(p, ks, omega_eff=1.0)
-    rows = [
-        {
-            "k": float(ks[i]),
-            "omega_lower": float(disp.lower[i]),
-            "omega_upper": float(disp.upper[i]),
-            "omega_longitudinal": float(disp.longitudinal[i]),
-        }
-        for i in range(task.n_k)
-    ]
-    return {"rows": rows, "wall_s": time.perf_counter() - t0}
-
-
-def _run_fig6_bands(task: CavityBandsTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    p = cf.ashida_default_params(r=1.0, g=task.g, omega_p=task.omega_p)
-    qs = jnp.linspace(0.02, task.q_max, task.n_q)
-    bands = cf.cavity_band_structure(
-        p, qs, L_cavity=task.d, omega_eff=1.0, n_res_per_parity=task.n_res_per_parity
-    )
-    rows: list[dict[str, Any]] = []
-    for i in range(task.n_q):
-        rows.append(
-            {
-                "q": float(qs[i]),
-                "rtm0": float(bands.rtm_even[0, i]),
-                "rtm2": float(bands.rtm_even[1, i]),
-                "rtm4": float(bands.rtm_even[2, i]),
-                "rtm1": float(bands.rtm_odd[0, i]),
-                "rtm3": float(bands.rtm_odd[1, i]),
-                "rtm5": float(bands.rtm_odd[2, i]),
-                "rte0": float(bands.rte_even[0, i]),
-                "rte2": float(bands.rte_even[1, i]),
-                "rte4": float(bands.rte_even[2, i]),
-                "rte1": float(bands.rte_odd[0, i]),
-                "rte3": float(bands.rte_odd[1, i]),
-                "rte5": float(bands.rte_odd[2, i]),
-                "as1": float(bands.as1[i]),
-                "ss": float(bands.ss[i]),
-                "as2": float(bands.as2[i]),
-                "tm1": float(bands.tm1[i]),
-                "tm2": float(bands.tm2[i]),
-                "te0": float(bands.te0[i]),
-                "te1": float(bands.te1[i]),
-                "longitudinal": float(bands.longitudinal[i]),
-                "bulk_lower": float(bands.bulk_lower[i]),
-                "bulk_upper": float(bands.bulk_upper[i]),
-            }
-        )
-    return {"rows": rows, "wall_s": time.perf_counter() - t0}
-
-
-def _run_fig7_loss(task: CavityLossTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    p = cf.ashida_default_params(r=1.0, g=task.g, omega_p=task.omega_p)
-    gammas = jnp.linspace(0.0, 1.0, task.n_gamma)
-
-    @jax.jit
-    def _sweep_omega(om_val: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
-        w0 = cf.cavity_loss_self_energy(p, omega_bare=om_val, gamma=0.0, L_cavity=task.d).omega_lossless
-
-        def _step(w_prev, gam):
-            res = cf.cavity_loss_self_energy(
-                p, omega_bare=om_val, gamma=gam, L_cavity=task.d, w_init=w_prev
-            )
-            return res.omega, (res.omega, res.residual)
-
-        _, (w_seq, res_seq) = jax.lax.scan(_step, w0.astype(jnp.complex128), gammas)
-        return w_seq, res_seq, w0
-
-    rows: list[dict[str, Any]] = []
-    gammas_np = np.asarray(gammas, dtype=float)
-    for om in task.omegas:
-        w_seq, res_seq, w0 = _sweep_omega(jnp.asarray(om))
-        w_np = np.asarray(w_seq, dtype=complex)
-        r_np = np.asarray(res_seq, dtype=float)
-        w0_f = float(w0)
-        for i in range(task.n_gamma):
-            rows.append(
-                {
-                    "omega_bare": float(om),
-                    "gamma": float(gammas_np[i]),
-                    "re_omega": float(w_np[i].real),
-                    "im_omega": float(w_np[i].imag),
-                    "omega_lossless": w0_f,
-                    "residual": float(r_np[i]),
-                }
-            )
-    return {"rows": rows, "wall_s": time.perf_counter() - t0}
-
-
-def _run_fig9_10_profiles(task: ModeProfilesTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    p = cf.ashida_default_params(r=1.0, g=task.g, omega_p=task.omega_p)
-    qs = jnp.array([task.q_low, task.q_high])
-    bands = cf.cavity_band_structure(p, qs, L_cavity=task.d, omega_eff=1.0, n_res_per_parity=3)
-    zs = jnp.linspace(-2.0 * task.d, 2.0 * task.d, task.n_z)
-
-    tm_specs = [
-        ("TM2", bands.tm2, 1),
-        ("TM1", bands.tm1, -1),
-        ("SS", bands.ss, 1),
-        ("AS2", bands.as2, -1),
-        ("AS1", bands.as1, -1),
-        ("RTM5", bands.rtm_odd[2], -1),
-        ("RTM4", bands.rtm_even[2], 1),
-        ("RTM3", bands.rtm_odd[1], -1),
-        ("RTM2", bands.rtm_even[1], 1),
-        ("RTM1", bands.rtm_odd[0], -1),
-    ]
-    tm_rows: list[dict[str, Any]] = []
-    for q_idx, q_tag, q_val in ((0, "low", task.q_low), (1, "high", task.q_high)):
-        for name, w_arr, parity in tm_specs:
-            w_val = float(w_arr[q_idx])
-            ux, iuz = cf.cavity_mode_profile(
-                zs, w_val, q_val, task.d, 1.0, task.g, task.omega_p, pol="TM", parity=parity
-            )
-            # Match visual orientation of published figapp1.pdf (overall phase is arbitrary)
-            ux_np = np.asarray(ux, dtype=float)
-            iuz_np = np.asarray(iuz, dtype=float)
-            mid = len(ux_np) // 2
-            if name in ("SS", "RTM3", "RTM5") and ux_np[mid + 25] < 0:
-                ux_np, iuz_np = -ux_np, -iuz_np
-            elif name == "RTM1":
-                if (q_tag == "low" and ux_np[mid + 25] < 0) or (q_tag == "high" and iuz_np[mid] < 0):
-                    ux_np, iuz_np = -ux_np, -iuz_np
-            elif name == "RTM2" and ux_np[mid] > 0:
-                ux_np, iuz_np = -ux_np, -iuz_np
-            elif name == "RTM4" and ux_np[mid] < 0:
-                ux_np, iuz_np = -ux_np, -iuz_np
-            elif name in ("AS1", "AS2") and iuz_np[mid] < 0:
-                ux_np, iuz_np = -ux_np, -iuz_np
-            elif name == "TM2" and iuz_np[-10] < 0:
-                ux_np, iuz_np = -ux_np, -iuz_np
-            elif name == "TM1":
-                if (q_tag == "low" and ux_np[mid + 60] < 0) or (q_tag == "high" and iuz_np[mid] < 0):
-                    ux_np, iuz_np = -ux_np, -iuz_np
-
-            for i in range(task.n_z):
-                tm_rows.append(
-                    {
-                        "q_tag": q_tag,
-                        "q": float(q_val),
-                        "mode": name,
-                        "omega": w_val,
-                        "z": float(zs[i]),
-                        "ux": float(ux_np[i]),
-                        "iuz": float(iuz_np[i]),
-                    }
-                )
-
-    te_specs = [
-        ("TE1", bands.te1, -1),
-        ("TE0", bands.te0, 1),
-        ("RTE5", bands.rte_odd[2], -1),
-        ("RTE4", bands.rte_even[2], 1),
-        ("RTE3", bands.rte_odd[1], -1),
-        ("RTE2", bands.rte_even[1], 1),
-        ("RTE1", bands.rte_odd[0], -1),
-        ("RTE0", bands.rte_even[0], 1),
-    ]
-    te_rows: list[dict[str, Any]] = []
-    for name, w_arr, parity in te_specs:
-        w_val = float(w_arr[0])
-        uy, _ = cf.cavity_mode_profile(
-            zs, w_val, task.q_low, task.d, 1.0, task.g, task.omega_p, pol="TE", parity=parity
-        )
-        uy_np = np.asarray(uy, dtype=float)
-        if name in ("TE0", "RTE0", "RTE4") and uy_np[len(uy_np) // 2] < 0:
-            uy_np = -uy_np
-        elif name == "RTE2" and uy_np[len(uy_np) // 2] > 0:
-            uy_np = -uy_np
-        elif name in ("TE1", "RTE1", "RTE5") and uy_np[len(uy_np) // 2 + 25] < 0:
-            uy_np = -uy_np
-        elif name == "RTE3" and uy_np[len(uy_np) // 2 + 25] > 0:
-            uy_np = -uy_np
-        for i in range(task.n_z):
-            te_rows.append(
-                {
-                    "q": float(task.q_low),
-                    "mode": name,
-                    "omega": w_val,
-                    "z": float(zs[i]),
-                    "uy": float(uy_np[i]),
-                }
-            )
-
-    return {"tm_rows": tm_rows, "te_rows": te_rows, "wall_s": time.perf_counter() - t0}
-
-
-def _run_fig11_rtm0_fields(task: RTM0FieldsTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    p = cf.ashida_default_params(r=1.0, g=task.g, omega_p=task.omega_p)
-    qs = jnp.array([task.q_low, task.q_high])
-    rtm0_w = cf.cavity_polariton_dispersion(
-        p, qs, n_z=0, omega_eff=1.0, L_cavity=task.d, pol="TM", parity=1
-    ).lower
-
-    zs_1d = jnp.linspace(-2.0 * task.d, 2.0 * task.d, task.n_z_1d)
-    qx_1d = jnp.linspace(-2.0 * jnp.pi, 2.0 * jnp.pi, task.n_x)
-    z_2d = jnp.linspace(-1.0 * task.d, 1.0 * task.d, task.n_z_2d)
-
-    rows_1d: list[dict[str, Any]] = []
-    maps_2d: dict[str, dict[str, Any]] = {}
-    for idx, (tag, q_val) in enumerate((("low", task.q_low), ("high", task.q_high))):
-        w_val = float(rtm0_w[idx])
-        ux, iuz = cf.cavity_mode_profile(
-            zs_1d, w_val, q_val, task.d, 1.0, task.g, task.omega_p, pol="TM", parity=1
-        )
-        sign = -1.0 if float(ux[task.n_z_1d // 2]) < 0.0 else 1.0
-        ux_np = sign * np.asarray(ux, dtype=float)
-        iuz_np = sign * np.asarray(iuz, dtype=float)
-        for i in range(task.n_z_1d):
-            rows_1d.append(
-                {
-                    "q_tag": tag,
-                    "q": float(q_val),
-                    "omega": w_val,
-                    "z": float(zs_1d[i]),
-                    "ux": float(ux_np[i]),
-                    "iuz": float(iuz_np[i]),
-                }
-            )
-
-        X_qx, Z_2d = jnp.meshgrid(qx_1d, z_2d)
-        Ex, Ez = cf.cavity_electric_field_2d(
-            X_qx / q_val, Z_2d, w_val, q_val, task.d, 1.0, task.g, task.omega_p, parity=1
-        )
-        maps_2d[tag] = {
-            "q": float(q_val),
-            "omega": w_val,
-            "qx": np.asarray(qx_1d, dtype=float).tolist(),
-            "z": np.asarray(z_2d, dtype=float).tolist(),
-            "Ex": (sign * np.asarray(Ex, dtype=float)).tolist(),
-            "Ez": (sign * np.asarray(Ez, dtype=float)).tolist(),
-        }
-
-    return {"rows_1d": rows_1d, "maps_2d": maps_2d, "wall_s": time.perf_counter() - t0}
-
-
-def _run_fig12_roton(task: RotonDispersionTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    qs = jnp.linspace(0.05, task.q_max, task.n_q)
-    rows: list[dict[str, Any]] = []
-    minima: list[dict[str, Any]] = []
-    for g_val in task.g_values:
-        p = cf.ashida_default_params(r=1.0, g=g_val, omega_p=task.omega_p)
-        w_rtm0 = np.asarray(
-            cf.cavity_polariton_dispersion(
-                p, qs, n_z=0, omega_eff=1.0, L_cavity=task.d, pol="TM", parity=1
-            ).lower,
-            dtype=float,
-        )
-        i_min = int(np.argmin(w_rtm0))
-        minima.append(
-            {
-                "g": float(g_val),
-                "q_min": float(qs[i_min]),
-                "omega_min": float(w_rtm0[i_min]),
-                "omega_q0": float(w_rtm0[0]),
-            }
-        )
-        for i in range(task.n_q):
-            rows.append({"g": float(g_val), "q": float(qs[i]), "omega": float(w_rtm0[i])})
-    return {"rows": rows, "minima": minima, "wall_s": time.perf_counter() - t0}
-
-
-def _run_fig3_8_phase(task: PhaseDiagramTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    phase_rows: list[dict[str, Any]] = []
-    for U_val in task.U_values:
-        p = cf.ashida_default_params(
-            r=-1.0,
-            U=U_val,
-            g=task.g,
-            omega_p=task.omega_p,
-            lambda_c=task.lambda_c,
-            unit_cell_volume=task.unit_cell_volume,
-            n_q=task.n_q,
-        )
-        rc_bulk = float(
-            cf.find_critical_tuning(
-                p, T=1.0, L_cavity=None, r_eff_threshold=task.r_eff_threshold
-            ).r_c
-        )
-        phase_rows.append(
-            {
-                "U": float(U_val),
-                "d": float("inf"),
-                "is_marker": 0,
-                "r_c": rc_bulk,
-                "r_c_bulk": rc_bulk,
-            }
-        )
-        d_all = sorted(set(task.d_curve) | set(task.d_markers))
-        marker_set = set(task.d_markers)
-        for d_val in d_all:
-            rc_d = float(
-                cf.find_critical_tuning(
-                    p, T=1.0, L_cavity=d_val, r_eff_threshold=task.r_eff_threshold
-                ).r_c
-            )
-            phase_rows.append(
-                {
-                    "U": float(U_val),
-                    "d": float(d_val),
-                    "is_marker": 1 if d_val in marker_set else 0,
-                    "r_c": rc_d,
-                    "r_c_bulk": rc_bulk,
-                }
-            )
-
-    wp_rows: list[dict[str, Any]] = []
-    for wp_val in task.wp_inset:
-        pw = cf.ashida_default_params(
-            r=-1.0,
-            U=1.0,
-            g=task.g,
-            omega_p=wp_val,
-            lambda_c=task.lambda_c,
-            unit_cell_volume=task.unit_cell_volume,
-            n_q=task.n_q,
-        )
-        rc_wp = float(
-            cf.find_critical_tuning(
-                pw, T=1.0, L_cavity=1.0, r_eff_threshold=task.r_eff_threshold
-            ).r_c
-        )
-        wp_rows.append({"d": 1.0, "omega_p": float(wp_val), "r_c": rc_wp})
-
+    k = jnp.linspace(0.0, task.k_max, task.n_k)
+    disp = cf.bulk_polariton_dispersion(cf.ashida_default_params(g=task.g), k, omega_eff=1.0)
     return {
-        "phase_rows": phase_rows,
-        "wp_rows": wp_rows,
-        "wall_s": time.perf_counter() - t0,
+        "rows": _table(
+            k=k, omega_lower=disp.lower, omega_upper=disp.upper, omega_longitudinal=disp.longitudinal
+        )
     }
 
 
-def _run_fig8_free_energy(task: FreeEnergyLandscapeTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    # Log-spaced + linear hybrid grid to resolve both small-r_eff bowls and large-r_eff tails
-    r_grid = np.unique(
-        np.concatenate(
-            [
-                np.geomspace(task.r_eff_min, 1.5, task.n_grid // 2),
-                np.linspace(1.5, task.r_eff_max, task.n_grid - task.n_grid // 2 + 1),
-            ]
+def _band_columns(bands: cf.CavityBandStructure) -> dict[str, jax.Array]:
+    """Published labels: even and odd resonant branches interleave as n = 0, 1, 2, ..."""
+    columns = {}
+    for pol, even, odd in (("rtm", bands.rtm_even, bands.rtm_odd), ("rte", bands.rte_even, bands.rte_odd)):
+        for m in range(even.shape[0]):
+            columns[f"{pol}{2 * m}"] = even[m]
+            columns[f"{pol}{2 * m + 1}"] = odd[m]
+    for name in ("as1", "ss", "as2", "tm1", "tm2", "te0", "te1", "longitudinal", "bulk_lower", "bulk_upper"):
+        columns[name] = getattr(bands, name)
+    return columns
+
+
+def _run_fig6_bands(task: CavityBandsTask) -> dict[str, Any]:
+    p = cf.ashida_default_params(g=task.g, omega_p=task.omega_p)
+    q = jnp.linspace(0.02, task.q_max, task.n_q)
+    bands = jax.jit(
+        lambda q: cf.cavity_band_structure(
+            p, q, L_cavity=task.d, omega_eff=1.0, n_res_per_parity=task.n_res_per_parity
+        )
+    )(q)
+    return {"rows": _table(q=q, **_band_columns(bands))}
+
+
+def _run_fig7_loss(task: CavityLossTask) -> dict[str, Any]:
+    p = cf.ashida_default_params(g=task.g, omega_p=task.omega_p)
+    gammas = jnp.linspace(0.0, 1.0, task.n_gamma)
+
+    def sweep(omega_bare):
+        """Continue the root in gamma from the lossless mode."""
+
+        def step(w_prev, gamma):
+            res = cf.cavity_loss_self_energy(
+                p, omega_bare=omega_bare, gamma=gamma, L_cavity=task.d, w_init=w_prev
+            )
+            return res.omega, (res.omega, res.residual, res.omega_lossless)
+
+        w0 = cf.cavity_loss_self_energy(p, omega_bare=omega_bare, gamma=0.0, L_cavity=task.d).omega_lossless
+        return jax.lax.scan(step, w0.astype(complex), gammas)[1]
+
+    omegas = jnp.asarray(task.omegas)
+    w, residual, w0 = jax.jit(jax.vmap(sweep))(omegas)
+    return {
+        "rows": _table(
+            omega_bare=omegas[:, None], gamma=gammas[None, :], re_omega=w.real, im_omega=w.imag,
+            omega_lossless=w0, residual=residual,
+        )  # fmt: skip
+    }
+
+
+_mode_profile = jax.jit(cf.cavity_mode_profile, static_argnames=("pol", "parity"))
+
+
+def _profile(mode: str, omega: float, q: float, z: np.ndarray, task: ModeFrequenciesTask):
+    pol, parity = ("TE", TE_MODES[mode]) if mode in TE_MODES else ("TM", TM_MODES[mode])
+    with jax.enable_x64():
+        return [
+            np.asarray(u)
+            for u in _mode_profile(
+                jnp.asarray(z), omega, q, task.d, 1.0, task.g, task.omega_p, pol=pol, parity=parity
+            )
+        ]
+
+
+def _orientation(mode: str, q: float, in_plane: np.ndarray, out_of_plane: np.ndarray) -> int:
+    """Overall sign of a mode function, chosen to match the published panels.
+
+    The profiles are sampled at z = (0, 0.125 d, 0.3 d, 1.95 d).
+    """
+    centre, inner, outer, tail = range(4)
+    low = q < 1.0
+    if mode in ("AS1", "AS2"):
+        value = out_of_plane[centre]
+    elif mode == "TM2":
+        value = out_of_plane[tail]
+    elif mode == "TM1":
+        value = in_plane[outer] if low else out_of_plane[centre]
+    elif mode == "RTM1":
+        value = in_plane[inner] if low else out_of_plane[centre]
+    elif mode in ("RTM2", "RTE2"):
+        value = -in_plane[centre]
+    elif mode in ("RTM0", "RTM4", "TE0", "RTE0", "RTE4"):
+        value = in_plane[centre]
+    elif mode == "RTE3":
+        value = -in_plane[inner]
+    else:  # SS, RTM3, RTM5, TE1, RTE1, RTE5
+        value = in_plane[inner]
+    return -1 if value < 0 else 1
+
+
+def _run_fig9_11_modes(task: ModeFrequenciesTask) -> dict[str, Any]:
+    p = cf.ashida_default_params(g=task.g, omega_p=task.omega_p)
+    q = jnp.asarray(task.q_values)
+    bands = _band_columns(jax.jit(lambda q: cf.cavity_band_structure(p, q, L_cavity=task.d, omega_eff=1.0))(q))
+    probe = np.array([0.0, 0.125, 0.3, 1.95]) * task.d
+    rows = []
+    for i, q_val in enumerate(task.q_values):
+        for mode in (*TM_MODES, *TE_MODES):
+            omega = float(bands[mode.lower()][i])
+            sign = _orientation(mode, q_val, *_profile(mode, omega, q_val, probe, task))
+            rows.append({"q": q_val, "mode": mode, "omega": omega, "sign": sign})
+    return {"rows": rows}
+
+
+def _run_fig12_roton(task: RotonDispersionTask) -> dict[str, Any]:
+    p = cf.ashida_default_params(omega_p=task.omega_p)
+    q = jnp.linspace(0.05, task.q_max, task.n_q)
+
+    def rtm0(g, q):
+        return cf.cavity_polariton_dispersion(
+            copy.replace(p, g=g), q, n_z=0, omega_eff=1.0, L_cavity=task.d
+        ).lower
+
+    def branch(g):
+        omega = rtm0(g, q)
+        i = jnp.clip(jnp.argmin(omega), 1, task.n_q - 2)
+        q_min, _, omega_min = solvers.minimum(
+            lambda x: rtm0(g, x[None])[0], q[i - 1], q[i + 1], xtol=1e-9
+        )
+        return omega, q_min, omega_min, rtm0(g, jnp.zeros(1))[0]
+
+    g = jnp.asarray(task.g_values)
+    omega, q_min, omega_min, omega_0 = jax.jit(jax.vmap(branch))(g)
+    return {
+        "rows": _table(g=g[:, None], q=q[None, :], omega=omega),
+        "minima": _table(g=g, q_min=q_min, omega_min=omega_min, omega_q0=omega_0),
+    }
+
+
+def _variational_params(task, **leaves) -> cf.FerroelectricParams:
+    return cf.ashida_default_params(
+        g=task.g, omega_p=task.omega_p, lambda_c=task.lambda_c,
+        unit_cell_volume=task.unit_cell_volume, **leaves,
+    )  # fmt: skip
+
+
+def _run_fig3_8_phase(task: PhaseDiagramTask) -> dict[str, Any]:
+    p = _variational_params(task, n_q=task.n_q)
+
+    def r_c(U, omega_p, d):
+        return cf.find_critical_tuning(
+            copy.replace(p, U=U, omega_p=omega_p), T=1.0, L_cavity=d, r_eff_threshold=task.r_eff_threshold
+        ).r_c
+
+    U, d, wp = (jnp.asarray(v) for v in (task.U_values, task.d_values, task.wp_inset))
+    slab = jax.jit(jax.vmap(jax.vmap(r_c, (None, None, 0)), (0, 0, None)))
+    bulk = jax.jit(jax.vmap(lambda U: r_c(U, p.omega_p, None)))(U)
+    cavity = slab(U, jnp.full_like(U, task.omega_p), d)
+    inset = slab(jnp.ones_like(wp), wp, jnp.ones(1))[:, 0]
+    return {
+        "rows": _table(U=U, d=np.inf, r_c=bulk) + _table(U=U[:, None], d=d[None, :], r_c=cavity),
+        "wp_rows": _table(d=1.0, omega_p=wp, r_c=inset),
+    }
+
+
+def _landscape_grid(task: FreeEnergyLandscapeTask) -> jax.Array:
+    """Logarithmic below r_eff = 1.5 to resolve the minima, linear above."""
+    half = task.n_grid // 2
+    return jnp.asarray(
+        np.unique(
+            np.concatenate(
+                [np.geomspace(task.r_eff_min, 1.5, half), np.linspace(1.5, task.r_eff_max, task.n_grid - half + 1)]
+            )
         )
     )
-    r_grid_j = jnp.asarray(r_grid)
-    rows: list[dict[str, Any]] = []
-    minima: list[dict[str, Any]] = []
 
-    for r_val in task.r_values:
-        p = cf.ashida_default_params(
-            r=r_val,
-            U=task.U,
-            g=task.g,
-            omega_p=task.omega_p,
-            lambda_c=task.lambda_c,
-            unit_cell_volume=task.unit_cell_volume,
-            n_q=task.n_q,
+
+def _run_fig8_free_energy(task: FreeEnergyLandscapeTask) -> dict[str, Any]:
+    p = _variational_params(task, U=task.U, n_q=task.n_q)
+    r_eff = _landscape_grid(task)
+
+    def landscape(r, d):
+        """Free energy relative to the Gaussian f0 at r_eff = 1, which removes the zero-point offset."""
+        p_r = copy.replace(p, r=r)
+        f_ref = cf.variational_free_energy(copy.replace(p, r=jnp.ones(()), U=jnp.zeros(())), 1.0, 0.0, 1.0, d)
+        state = cf.solve_ferroelectric_self_consistent(p_r, T=1.0, L_cavity=d)
+        curve = jax.lax.map(
+            lambda x: cf.variational_free_energy(p_r, x, 0.0, 1.0, d), r_eff, batch_size=8
         )
-        for label, L_cav in [("d=1", 1.0), ("d=3", 3.0), ("bulk", None)]:
-            st = cf.solve_ferroelectric_self_consistent(p, T=1.0, L_cavity=L_cav)
-            # Subtract r_eff-independent UV zero-point offset f0(r_ref=1.0) so
-            # curves directly reveal the renormalized Landau free-energy well.
-            if L_cav is None:
-                f0_ref, _ = cf._bulk_f0_and_sigma2(p, jnp.asarray(1.0), jnp.asarray(1.0))
-            else:
-                f0_ref, _ = cf._cavity_sigma2_integrand(
-                    p, jnp.asarray(1.0), jnp.asarray(1.0), jnp.asarray(L_cav)
-                )
-            f0_ref_f = float(f0_ref)
-            fv_vals = np.asarray(
-                jax.vmap(lambda re: cf.variational_free_energy(p, re, 0.0, 1.0, L_cav))(
-                    r_grid_j
-                ),
-                dtype=float,
-            )
-            dfv = fv_vals - f0_ref_f
-            minima.append(
-                {
-                    "r": float(r_val),
-                    "geometry": label,
-                    "r_eff_star": float(st.r_eff),
-                    "omega_eff_star": float(st.omega_eff),
-                    "delta_Fv_min": float(st.free_energy) - f0_ref_f,
-                    "residual": float(st.residual),
-                }
-            )
-            for i in range(len(r_grid)):
-                rows.append(
-                    {
-                        "r": float(r_val),
-                        "geometry": label,
-                        "r_eff": float(r_grid[i]),
-                        "delta_Fv": float(dfv[i]),
-                    }
-                )
-    return {"rows": rows, "minima": minima, "wall_s": time.perf_counter() - t0}
+        return curve - f_ref, state.r_eff, state.free_energy - f_ref, state.residual
+
+    slab, bulk = jax.jit(landscape), jax.jit(lambda r: landscape(r, None))
+    rows, minima = [], []
+    for r in task.r_values:
+        for label, d in [*((f"d={d:g}", d) for d in task.d_values), ("bulk", None)]:
+            curve, r_star, f_star, residual = bulk(r) if d is None else slab(r, d)
+            rows += _table(r=r, geometry=label, r_eff=r_eff, delta_Fv=curve)
+            minima += _table(r=r, geometry=label, r_eff_star=r_star, delta_Fv_min=f_star, residual=residual)
+    return {"rows": rows, "minima": minima}
 
 
 def _run_fig14_softening(task: SofteningTask) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    p = cf.ashida_default_params(
-        r=task.r,
-        U=task.U,
-        g=task.g,
-        omega_p=task.omega_p,
-        lambda_c=task.lambda_c,
-        unit_cell_volume=task.unit_cell_volume,
-        n_q=task.n_q_quad,
-    )
-    st_bulk = cf.solve_ferroelectric_self_consistent(p, T=1.0, L_cavity=None)
-    om_bulk = float(st_bulk.omega_eff)
-    qs = jnp.linspace(0.05, task.q_max, task.n_q_disp)
-    rows: list[dict[str, Any]] = []
-    summary: list[dict[str, Any]] = [
-        {"geometry": "bulk", "d": float("inf"), "omega_eff_star": om_bulk}
-    ]
-    for d_val in task.d_values:
-        st = cf.solve_ferroelectric_self_consistent(p, T=1.0, L_cavity=d_val)
-        om_star = float(st.omega_eff)
-        w_rtm0 = np.asarray(
-            cf.cavity_polariton_dispersion(
-                p, qs, n_z=0, omega_eff=om_star, L_cavity=d_val, pol="TM", parity=1
-            ).lower,
-            dtype=float,
-        )
-        summary.append(
-            {
-                "geometry": f"d={int(d_val)}",
-                "d": float(d_val),
-                "omega_eff_star": om_star,
-                "rtm0_q0": float(w_rtm0[0]),
-                "rtm0_q7": float(w_rtm0[-1]),
-            }
-        )
-        for i in range(task.n_q_disp):
-            rows.append(
-                {
-                    "d": float(d_val),
-                    "omega_eff_star": om_star,
-                    "omega_eff_bulk": om_bulk,
-                    "q": float(qs[i]),
-                    "omega_rtm0": float(w_rtm0[i]),
-                }
-            )
-    return {"rows": rows, "summary": summary, "wall_s": time.perf_counter() - t0}
+    p = _variational_params(task, r=task.r, U=task.U, n_q=task.n_q_quad)
+    q = jnp.linspace(0.05, task.q_max, task.n_q_disp)
+
+    def softened(d):
+        omega_eff = cf.solve_ferroelectric_self_consistent(p, T=1.0, L_cavity=d).omega_eff
+        return omega_eff, cf.cavity_polariton_dispersion(p, q, n_z=0, omega_eff=omega_eff, L_cavity=d).lower
+
+    d = jnp.asarray(task.d_values)
+    omega_eff, omega = jax.jit(jax.vmap(softened))(d)
+    omega_bulk = cf.solve_ferroelectric_self_consistent(p, T=1.0, L_cavity=None).omega_eff
+    return {
+        "rows": _table(d=d[:, None], q=q[None, :], omega_rtm0=omega),
+        "summary": _table(d=np.inf, omega_eff_star=omega_bulk)
+        + _table(d=d, omega_eff_star=omega_eff),
+    }
 
 
-def _execute_task(cfg: TaskConfig) -> dict[str, Any]:
-    with jax.enable_x64():
-        t = cfg.task
-        if isinstance(t, BulkDispersionTask):
-            return _run_fig4_bulk(t)
-        if isinstance(t, CavityBandsTask):
-            return _run_fig6_bands(t)
-        if isinstance(t, CavityLossTask):
-            return _run_fig7_loss(t)
-        if isinstance(t, ModeProfilesTask):
-            return _run_fig9_10_profiles(t)
-        if isinstance(t, RTM0FieldsTask):
-            return _run_fig11_rtm0_fields(t)
-        if isinstance(t, RotonDispersionTask):
-            return _run_fig12_roton(t)
-        if isinstance(t, PhaseDiagramTask):
-            return _run_fig3_8_phase(t)
-        if isinstance(t, FreeEnergyLandscapeTask):
-            return _run_fig8_free_energy(t)
-        if isinstance(t, SofteningTask):
-            return _run_fig14_softening(t)
-        raise TypeError(f"Unsupported task type {type(t).__name__}.")
+STAGES = {
+    BulkDispersionTask: _run_fig4_bulk,
+    CavityBandsTask: _run_fig6_bands,
+    CavityLossTask: _run_fig7_loss,
+    ModeFrequenciesTask: _run_fig9_11_modes,
+    RotonDispersionTask: _run_fig12_roton,
+    PhaseDiagramTask: _run_fig3_8_phase,
+    FreeEnergyLandscapeTask: _run_fig8_free_energy,
+    SofteningTask: _run_fig14_softening,
+}
 
 
 def _run_cached(task: CavityFerroTask, suite_cfg: SuiteConfig) -> dict[str, Any]:
     tcfg = TaskConfig(task=task, resources=suite_cfg.resources)
 
-    def _compute(run: Any) -> dict[str, Any]:
-        payload = _execute_task(tcfg)
+    def compute(run: Any) -> dict[str, Any]:
+        start = time.perf_counter()
+        with jax.enable_x64():
+            payload = STAGES[type(task)](task)
+        payload["wall_s"] = time.perf_counter() - start
         (run.path / "payload.json").write_text(json.dumps(payload), encoding="utf-8")
-        return {"wall_s": float(payload["wall_s"])}
+        return {"wall_s": payload["wall_s"]}
 
-    run = cache_or_run(
-        tcfg,
-        _compute,
-        root=RUNS_ROOT,
-        slug=task.slug,
-        force=suite_cfg.force,
-    )
+    run = cache_or_run(tcfg, compute, root=RUNS_ROOT, slug=task.slug, force=suite_cfg.force)
     return json.loads((run.path / "payload.json").read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------------
-# Strict 1-to-1 Publication Figure Rendering (10 PDFs + 10 220-DPI WebPs)
+# Figures from the saved tables
 # ---------------------------------------------------------------------------
 
 
@@ -778,27 +488,31 @@ def _save_pdf_and_webp(fig: Any, pdf_name: str, webp_name: str) -> None:
     print(f"  saved {pdf_path.name} + {webp_path.relative_to(REPO_ROOT)}", flush=True)
 
 
-def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
-    """Render all 10 strict 1-to-1 publication PDFs and 220-DPI gallery WebPs."""
+def plot_all_figures() -> None:
+    """Draw the ten comparison figures as PDFs and gallery WebPs."""
     import matplotlib.gridspec as gridspec
     import matplotlib.pyplot as plt
 
-    # Load saved CSV datasets
-    fig4_rows = _read_csv(BENCH_DIR / "fig4_bulk_dispersion.csv")
-    fig6_rows = _read_csv(BENCH_DIR / "fig6_cavity_bands.csv")
-    fig7_rows = _read_csv(BENCH_DIR / "fig7_cavity_loss.csv")
-    fig9_rows = _read_csv(BENCH_DIR / "fig9_tm_profiles.csv", str_cols={"q_tag", "mode"})
-    fig10_rows = _read_csv(BENCH_DIR / "fig10_te_profiles.csv", str_cols={"mode"})
-    fig11_1d_rows = _read_csv(BENCH_DIR / "fig11_rtm0_1d.csv", str_cols={"q_tag"})
-    fig12_rows = _read_csv(BENCH_DIR / "fig12_roton.csv")
-    phase_rows = _read_csv(BENCH_DIR / "fig3_8_phase_diagram.csv")
-    wp_rows = _read_csv(BENCH_DIR / "fig3_wp_inset.csv")
-    fv_rows = _read_csv(BENCH_DIR / "fig8_free_energy.csv", str_cols={"geometry"})
-    fig14_rows = _read_csv(BENCH_DIR / "fig14_softening.csv")
+    fig4_rows = _read_csv("fig4_bulk_dispersion.csv")
+    fig6_rows = _read_csv("fig6_cavity_bands.csv")
+    fig7_rows = _read_csv("fig7_cavity_loss.csv")
+    fig12_rows = _read_csv("fig12_roton.csv")
+    fig12_minima = _read_csv("fig12_minima.csv")
+    phase_rows = _read_csv("fig3_8_phase_diagram.csv")
+    wp_rows = _read_csv("fig3_wp_inset.csv")
+    fv_rows = _read_csv("fig8_free_energy.csv", text=("geometry",))
+    fig14_rows = _read_csv("fig14_softening.csv")
+    omega_eff = {row["d"]: row["omega_eff_star"] for row in _read_csv("fig14_effective_frequency.csv")}
+    mode_rows = {
+        (row["mode"], row["q"]): row for row in _read_csv("fig9_11_mode_frequencies.csv", text=("mode",))
+    }
+    mode_task = ModeFrequenciesTask()
+    q_of = dict(zip(("low", "high"), mode_task.q_values, strict=True))
+    zs = np.linspace(-2.0, 2.0, 801)
 
-    if fig11_maps is None:
-        with jax.enable_x64():
-            fig11_maps = _run_fig11_rtm0_fields(RTM0FieldsTask())["maps_2d"]
+    def profile(mode: str, q_tag: str, z: np.ndarray = zs):
+        row = mode_rows[mode, q_of[q_tag]]
+        return [row["sign"] * u for u in _profile(mode, row["omega"], row["q"], z, mode_task)]
 
     # ------------------------------------------------------------------
     # 1. Fig. 3 — Bulk vs. cavity dispersions & (r, d) / (r, omega_p) phase diagram
@@ -864,7 +578,7 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
         u1 = [r for r in phase_rows if abs(r["U"] - 1.0) < 1e-9]
         rc_bulk = [r["r_c"] for r in u1 if not np.isfinite(r["d"])][0]
         curve = sorted([r for r in u1 if np.isfinite(r["d"])], key=lambda x: x["d"])
-        markers = [r for r in curve if int(round(r["is_marker"])) == 1]
+        markers = [r for r in curve if r["d"] in (1.0, 2.0, 3.0, 4.0, 5.0)]
 
         d_c = np.array([r["d"] for r in curve])
         r_c = np.array([r["r_c"] for r in curve])
@@ -1156,7 +870,7 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
             sub_u = [row for row in phase_rows if abs(row["U"] - U_val) < 1e-9]
             rc_bulk = [row["r_c"] for row in sub_u if not np.isfinite(row["d"])][0]
             curve = sorted([row for row in sub_u if np.isfinite(row["d"])], key=lambda x: x["d"])
-            markers = [row for row in curve if int(round(row["is_marker"])) == 1]
+            markers = [row for row in curve if row["d"] in (1.0, 2.0, 3.0, 4.0, 5.0)]
 
             ax.axvline(rc_bulk, color=plotting.INK, ls="--", lw=1.2)
             ax.axvline(0.0, color=plotting.RUST, ls="--", lw=1.0)
@@ -1216,10 +930,7 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
         for col_i, (q_tag, modes, col_title) in enumerate(col_specs):
             for row_i, m_name in enumerate(modes):
                 ax = axes[row_i, col_i]
-                sub = [r for r in fig9_rows if r["q_tag"] == q_tag and r["mode"] == m_name]
-                zs = np.array([r["z"] for r in sub])
-                ux = np.array([r["ux"] for r in sub])
-                iuz = np.array([r["iuz"] for r in sub])
+                ux, iuz = profile(m_name, q_tag)
                 # Break iuz across interfaces z = ±0.5 where Ez jumps across dielectric step
                 mask_l = zs < -0.5
                 mask_c = (zs >= -0.5) & (zs <= 0.5)
@@ -1260,22 +971,11 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
             ["TE1", "TE0", "RTE5", "RTE4"],
             ["RTE3", "RTE2", "RTE1", "RTE0"],
         ]
-        pretty_te = {
-            "TE1": r"$\mathrm{TE}_1$",
-            "TE0": r"$\mathrm{TE}_0$",
-            "RTE5": r"$\mathrm{RTE}_5$",
-            "RTE4": r"$\mathrm{RTE}_4$",
-            "RTE3": r"$\mathrm{RTE}_3$",
-            "RTE2": r"$\mathrm{RTE}_2$",
-            "RTE1": r"$\mathrm{RTE}_1$",
-            "RTE0": r"$\mathrm{RTE}_0$",
-        }
+        pretty_te = {m: rf"$\mathrm{{{m[:-1]}}}_{m[-1]}$" for m in TE_MODES}
         for col_i, modes in enumerate(te_cols):
             for row_i, m_name in enumerate(modes):
                 ax = axes[row_i, col_i]
-                sub = [r for r in fig10_rows if r["mode"] == m_name]
-                zs = np.array([r["z"] for r in sub])
-                uy = np.array([r["uy"] for r in sub])
+                uy, _ = profile(m_name, "low")
                 ax.axhline(0.0, color=plotting.GRAY, lw=0.5, alpha=0.55)
                 ax.axvline(-0.5, color=plotting.INK, ls="--", lw=0.75)
                 ax.axvline(0.5, color=plotting.INK, ls="--", lw=0.75)
@@ -1309,11 +1009,12 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
             )
         ):
             ax_2d = fig.add_subplot(gs[0, col_i])
-            m = fig11_maps[tag]
-            qx = np.asarray(m["qx"], dtype=float)
-            z_arr = np.asarray(m["z"], dtype=float)
-            Ex = np.asarray(m["Ex"], dtype=float)
-            Ez = np.asarray(m["Ez"], dtype=float)
+            # E = Re[i exp(iqx) u(z)], on a mesh in (q x, z)
+            qx = np.linspace(-2.0 * np.pi, 2.0 * np.pi, 161)
+            z_arr = np.linspace(-1.0, 1.0, 121)
+            ux_2d, iuz_2d = profile("RTM0", tag, z_arr)
+            Ex = -np.sin(qx)[None, :] * ux_2d[:, None]
+            Ez = np.cos(qx)[None, :] * iuz_2d[:, None]
             # Use shared signed color map anchored at zero for out-of-plane E_z
             sc = plotting.signed_colors()
             im = ax_2d.pcolormesh(qx, z_arr, Ez, shading="gouraud", **sc)
@@ -1339,10 +1040,7 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
             cbar.set_label(r"$E_z$", fontsize=8.0)
 
             ax_1d = fig.add_subplot(gs[1, col_i])
-            sub = [r for r in fig11_1d_rows if r["q_tag"] == tag]
-            zs = np.array([r["z"] for r in sub])
-            ux = np.array([r["ux"] for r in sub])
-            iuz = np.array([r["iuz"] for r in sub])
+            ux, iuz = profile("RTM0", tag)
             mask_l = zs < -0.5
             mask_c = (zs >= -0.5) & (zs <= 0.5)
             mask_r = zs > 0.5
@@ -1372,14 +1070,14 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
             sub = [r for r in fig12_rows if abs(r["g"] - g_val) < 1e-9]
             qs = np.array([r["q"] for r in sub])
             ws = np.array([r["omega"] for r in sub])
-            i_min = int(np.argmin(ws))
+            q_min, w_min = next((m["q_min"], m["omega_min"]) for m in fig12_minima if m["g"] == g_val)
             ax.plot(qs, ws, "-", color=plotting.PLUM, lw=1.55)
-            ax.plot([qs[i_min]], [ws[i_min]], "o", color=plotting.RUST, ms=4.5, zorder=5)
+            ax.plot([q_min], [w_min], "o", color=plotting.RUST, ms=4.5, zorder=5)
             span = float(np.max(ws) - np.min(ws))
             ax.annotate(
-                rf"$q^* = {qs[i_min]:.2f},\;\omega_{{\min}} = {ws[i_min]:.4f}$",
-                xy=(qs[i_min], ws[i_min]),
-                xytext=(max(qs[i_min] + 1.15, 2.55), ws[i_min] + 0.03 * span),
+                rf"$q^* = {q_min:.2f},\;\omega_{{\min}} = {w_min:.4f}$",
+                xy=(q_min, w_min),
+                xytext=(max(q_min + 1.15, 2.55), w_min + 0.03 * span),
                 arrowprops={"arrowstyle": "->", "color": plotting.GRAY, "lw": 0.9},
                 fontsize=7.8,
                 color=plotting.INK,
@@ -1407,7 +1105,7 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
             (2.0, plotting.GOLD, r"$d = 2$"),
             (1.0, plotting.RUST, r"$d = 1$"),
         ]
-        om_bulk = fig14_rows[0]["omega_eff_bulk"]
+        om_bulk = omega_eff[np.inf]
         ax.axhline(
             om_bulk,
             color=plotting.INK,
@@ -1417,7 +1115,7 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
         )
         for d_val, col, lbl in d_styles:
             sub = [r for r in fig14_rows if abs(r["d"] - d_val) < 1e-9]
-            om_star = sub[0]["omega_eff_star"]
+            om_star = omega_eff[d_val]
             ax.plot(
                 [r["q"] for r in sub],
                 [r["omega_rtm0"] for r in sub],
@@ -1448,98 +1146,36 @@ def plot_all_figures(fig11_maps: dict[str, Any] | None = None) -> None:
 
 
 def run_suite(cfg: SuiteConfig) -> None:
-    t_start = time.perf_counter()
-    do_disp = cfg.suite in ("all", "dispersion")
-    do_var = cfg.suite in ("all", "variational")
-    do_plot = cfg.suite in ("all", "plot")
-
-    timings: list[dict[str, Any]] = []
-    fig11_maps: dict[str, Any] | None = None
-
-    if do_disp:
-        print("=== Running Suite: dispersion (Figs. 4, 6, 7, 9, 10, 11, 12) ===", flush=True)
-        for fig_tag, task, csv_out in (
-            ("Fig. 4 (bulk dispersion)", BulkDispersionTask(), "fig4_bulk_dispersion.csv"),
-            ("Fig. 6 (cavity bands)", CavityBandsTask(), "fig6_cavity_bands.csv"),
-            ("Fig. 7 (Drude loss)", CavityLossTask(), "fig7_cavity_loss.csv"),
-            ("Fig. 12 (roton)", RotonDispersionTask(), "fig12_roton.csv"),
-        ):
-            res = _run_cached(task, cfg)
-            _write_csv(BENCH_DIR / csv_out, res["rows"])
-            timings.append({"figure": fig_tag, "slug": task.slug, "wall_s": round(res["wall_s"], 3)})
-            print(f"  {fig_tag}: {res['wall_s']:.2f}s", flush=True)
-            if "minima" in res:
-                for m in res["minima"]:
-                    print(
-                        f"    roton g={m['g']}: q*={m['q_min']:.3f}, w_min={m['omega_min']:.5f}, w(0)={m['omega_q0']:.5f}",
-                        flush=True,
-                    )
-
-        t_prof = ModeProfilesTask()
-        res_prof = _run_cached(t_prof, cfg)
-        _write_csv(BENCH_DIR / "fig9_tm_profiles.csv", res_prof["tm_rows"])
-        _write_csv(BENCH_DIR / "fig10_te_profiles.csv", res_prof["te_rows"])
-        timings.append(
-            {"figure": "Figs. 9 & 10 (TM/TE profiles)", "slug": t_prof.slug, "wall_s": round(res_prof["wall_s"], 3)}
-        )
-        print(f"  Figs. 9 & 10 (TM/TE profiles): {res_prof['wall_s']:.2f}s", flush=True)
-
-        t_f11 = RTM0FieldsTask()
-        res_f11 = _run_cached(t_f11, cfg)
-        _write_csv(BENCH_DIR / "fig11_rtm0_1d.csv", res_f11["rows_1d"])
-        fig11_maps = res_f11["maps_2d"]
-        timings.append(
-            {"figure": "Fig. 11 (RTM0 2D fields)", "slug": t_f11.slug, "wall_s": round(res_f11["wall_s"], 3)}
-        )
-        print(f"  Fig. 11 (RTM0 2D fields): {res_f11['wall_s']:.2f}s", flush=True)
-
-    if do_var:
-        print("=== Running Suite: variational (Figs. 3, 8, 14) ===", flush=True)
-        t_ph = PhaseDiagramTask()
-        res_ph = _run_cached(t_ph, cfg)
-        _write_csv(BENCH_DIR / "fig3_8_phase_diagram.csv", res_ph["phase_rows"])
-        _write_csv(BENCH_DIR / "fig3_wp_inset.csv", res_ph["wp_rows"])
-        timings.append(
-            {"figure": "Figs. 3(c) & 8(b) (phase diagrams)", "slug": t_ph.slug, "wall_s": round(res_ph["wall_s"], 3)}
-        )
-        print(f"  Figs. 3(c) & 8(b) (phase diagrams): {res_ph['wall_s']:.2f}s", flush=True)
-
-        t_fv = FreeEnergyLandscapeTask()
-        res_fv = _run_cached(t_fv, cfg)
-        _write_csv(BENCH_DIR / "fig8_free_energy.csv", res_fv["rows"])
-        timings.append(
-            {"figure": "Fig. 8(a) (free energy)", "slug": t_fv.slug, "wall_s": round(res_fv["wall_s"], 3)}
-        )
-        print(f"  Fig. 8(a) (free energy): {res_fv['wall_s']:.2f}s", flush=True)
-        for m in res_fv["minima"]:
-            print(
-                f"    r={m['r']:5.1f} {m['geometry']:4s}: r_eff*={m['r_eff_star']:.4f}, om_eff*={m['omega_eff_star']:.4f}, res={m['residual']:.2e}",
-                flush=True,
-            )
-
-        t_s14 = SofteningTask()
-        res_s14 = _run_cached(t_s14, cfg)
-        _write_csv(BENCH_DIR / "fig14_softening.csv", res_s14["rows"])
-        timings.append(
-            {"figure": "Fig. 14 (RTM0 softening)", "slug": t_s14.slug, "wall_s": round(res_s14["wall_s"], 3)}
-        )
-        print(f"  Fig. 14 (RTM0 softening): {res_s14['wall_s']:.2f}s", flush=True)
-        for s in res_s14["summary"]:
-            print(f"    {s}", flush=True)
-
-    if do_plot:
-        print("=== Running Suite: plot (10 PDFs + 10 220-DPI WebPs) ===", flush=True)
-        t_p0 = time.perf_counter()
+    start = time.perf_counter()
+    stages = {
+        "dispersion": (
+            ("Fig. 4 (bulk dispersion)", BulkDispersionTask(), {"rows": "fig4_bulk_dispersion.csv"}),
+            ("Fig. 6 (cavity bands)", CavityBandsTask(), {"rows": "fig6_cavity_bands.csv"}),
+            ("Fig. 7 (Drude loss)", CavityLossTask(), {"rows": "fig7_cavity_loss.csv"}),
+            ("Figs. 9-11 (mode frequencies)", ModeFrequenciesTask(), {"rows": "fig9_11_mode_frequencies.csv"}),
+            ("Fig. 12 (roton)", RotonDispersionTask(), {"rows": "fig12_roton.csv", "minima": "fig12_minima.csv"}),
+        ),
+        "variational": (
+            ("Figs. 3(c) and 8(b) (phase boundaries)", PhaseDiagramTask(),
+             {"rows": "fig3_8_phase_diagram.csv", "wp_rows": "fig3_wp_inset.csv"}),
+            ("Fig. 8(a) (free energy)", FreeEnergyLandscapeTask(),
+             {"rows": "fig8_free_energy.csv", "minima": "fig8_minima.csv"}),
+            ("Fig. 14 (RTM0 softening)", SofteningTask(),
+             {"rows": "fig14_softening.csv", "summary": "fig14_effective_frequency.csv"}),
+        ),
+    }  # fmt: skip
+    for suite, tasks in stages.items():
+        if cfg.suite not in ("all", suite):
+            continue
+        for label, task, tables in tasks:
+            result = _run_cached(task, cfg)
+            for key, name in tables.items():
+                _write_csv(name, result[key])
+            print(f"{label}: {result['wall_s']:.2f} s", flush=True)
+    if cfg.suite in ("all", "plot"):
         with jax.enable_x64():
-            plot_all_figures(fig11_maps=fig11_maps)
-        plot_s = time.perf_counter() - t_p0
-        timings.append({"figure": "Plot all 10 figures", "slug": "plot-all", "wall_s": round(plot_s, 3)})
-        print(f"  Rendered all 10 figures in {plot_s:.2f}s", flush=True)
-
-    if timings:
-        _write_csv(BENCH_DIR / "timings.csv", timings)
-
-    print(f"Finished suite={cfg.suite!r} in {time.perf_counter() - t_start:.1f}s.", flush=True)
+            plot_all_figures()
+    print(f"Finished suite={cfg.suite!r} in {time.perf_counter() - start:.1f} s.", flush=True)
 
 
 if __name__ == "__main__":
