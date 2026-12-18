@@ -9,6 +9,7 @@ groups:
   impurities: Impurity screening and transport
   resolution: Bath resolution and lattice size
   basis: Basis size, sampling and timing
+  waveguide-qed: Cavity and waveguide QED
 
 runs:
   knoerzer-ions:
@@ -410,7 +411,47 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  ashida-frg-boundary:
+    group: waveguide-qed
+    page: decoupling
+    anchor: fig-9-circuit-phase-boundary
+    refs: [fig9]
+    needs: compute
+    target:
+      method: functional renormalization group in the local potential approximation
+      uv_cutoff: 1
+      bath_cutoff: 30
+    baseline:
+      method: self-consistent Gaussian ansatz
+    observables: [localization boundary]
+    compare: Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
+
+  ashida-photon-cutoff:
+    group: waveguide-qed
+    page: decoupling
+    anchor: fig-6-quench-dynamics
+    refs: [fig3, fig5, 'fig6(d–f)']
+    needs: compute
+    target:
+      photon_cutoff: 4
+      cavities: [19, 41, 21]
+    baseline:
+      photon_cutoff: 2
+    observables: [excitation energies near unit coupling, photon number at the emitter]
+    compare: Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve.
+
 checks:
+  ashida-spectrum-levels:
+    page: decoupling
+    anchor: fig-3-excitation-spectrum
+    refs: [fig3]
+    needs: data
+    target:
+      cavities: 19
+      levels: 42
+    observables: [level crossing in closeup (a), anticrossing gaps in closeup (b)]
+    compare: Digitize the published closeups and compare the level positions with the saved spectrum.
+
   mochida-cutoff:
     page: cavity-kondo
     anchor: note-check-the-electron-count-in-fig-4

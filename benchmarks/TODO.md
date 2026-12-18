@@ -8,6 +8,9 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 
 ## To check
 
+- [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-3-excitation-spectrum)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-spectrum-levels)<br>
+    Digitize the published closeups and compare the level positions with the saved spectrum.
+
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
@@ -110,6 +113,15 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
     Compare the timing bars and record differences in hardware and software.
 
 
+### Cavity and waveguide QED
+
+- [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Fig. 9](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-9-circuit-phase-boundary)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-frg-boundary)<br>
+    Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
+
+- [ ] **[Ashida, Yokota, İmamoğlu & Demler (2022) · Figs. 3, 5, 6(d–f)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#fig-6-quench-dynamics)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-photon-cutoff)<br>
+    Repeat the spectrum and the three quenches with a larger photon cutoff and report the change in each curve.
+
+
 
 ## Open questions
 
@@ -132,6 +144,18 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Electron–phonon · The absolute spin density in Fig. 10(b–c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-the-absolute-spin-density-in-fig-10bc)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-spin-density-offset)<br>
     Compare the original site densities and the subtracted reference density before correcting the offset.
+
+- [ ] **[Emitter in a waveguide · Photon number at the emitter after the quench](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-photon-number-at-the-emitter-after-the-quench)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-emitter-occupancy)<br>
+    Ask for the operator and normalization used for the photon number at the emitter, or for the plotted data of one panel.
+
+- [ ] **[Emitter in a waveguide · Rotating-wave dots in Fig. 5(a) above unit coupling](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-rotating-wave-dots-in-fig-5a-above-unit-coupling)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-rwa-dots)<br>
+    Compare the couplings $\tilde g_n$ and the level splitting used for the published dots at one value of $g$ above 1.
+
+- [ ] **[Emitter in a waveguide · Excitation energies without photons in Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-excitation-energies-without-photons-in-fig-10)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-zero-photon-levels)<br>
+    Check which terms the published zero-photon points keep.
+
+- [ ] **[Emitter in a waveguide · Array length in Fig. 2(a, b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2022_waveguide_qed/#note-array-length-in-fig-2a-b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-waveguide-displacement-size)<br>
+    Confirm the array length and the plotted subset of modes.
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.

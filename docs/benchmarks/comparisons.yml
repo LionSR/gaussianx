@@ -369,6 +369,19 @@ sections:
           curves after calibrating one point. The caption and variational run use 70.
 
   - heading: >-
+      Ashida, Yokota, İmamoğlu & Demler, [nonperturbative waveguide QED](https://arxiv.org/abs/2105.08833v5)
+    rows:
+      - target: "Figs. [2][decoupling.fig2]–[7][decoupling.fig7], [9][decoupling.fig9] and [10][decoupling.fig10]"
+        calculation: >-
+          [Spectra, two-level models, quenches and two-emitter couplings](waveguide_qed/README.md) via
+          `models.waveguide_qed`
+        limits: >-
+          **◐ Photon cutoff 2 and inferred array lengths.** Spectra and the quantum Rabi model agree within a
+          few percent. The photon number at the emitter in Fig. 6(d–f) is offset, the rotating-wave dots of
+          Fig. 5(a) are 9–36% higher above $g=1$, and Fig. 9 uses a Gaussian ansatz in place of the functional
+          renormalization group.
+
+  - heading: >-
       Christianen, Cirac & Schmidt, continuum Bose polarons & Efimov physics
       ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075))
     rows:

@@ -631,6 +631,35 @@ def systems() -> Iterator[Illustration]:
         explanation="GaussianX integrates spin correlations outward from the impurity to estimate the size of the cloud.",
         note="With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest coupling. The published discrete grid gives a larger change than the continuous integral used here.",
     )
+    source = "waveguide_qed/fig_xi_photons.csv"
+    g, dressed, bare = columns(source, "g n_ad_gs n_coul_gs")
+    window = (g >= 0.1) & (g <= 5)
+    yield Illustration(
+        "decoupling",
+        "Emitter in a waveguide",
+        "Does a strongly coupled emitter carry photons?",
+        "Bare photons multiply while dressed photons vanish.",
+        "19 cavities · up to two photons",
+        source,
+        Plot(
+            np.array([g[window], dressed[window], bare[window]]),
+            "Light–matter coupling / cavity frequency",
+            "Ground-state photon number",
+            (0, 1, 2, 3, 4, 5),
+            (1e-4, 1e-3, 1e-2, 1e-1, 1, 10),
+            ("Decoupled frame", "Coulomb gauge"),
+            log_y=True,
+        ),
+        (("Bound photons", 72, 10), ("Emitter", 72, 82)),
+        "2105.08833",
+        result=Result(
+            "Fig. 2c",
+            "fig-2-renormalized-frequencies-displacements-and-photon-numbers",
+        ),
+        motivation="Strong coupling binds photons to an emitter even in its ground state.",
+        explanation="A unitary change of frame moves those photons into the emitter’s effective mass and potential, leaving few excitations to truncate.",
+        note="The emitter moves in a double well with barrier 0.5 and minima at ±1.2, coupled to 19 cavities with hopping 0.2. The photon cutoff is two in the decoupled frame.",
+    )
     source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
     yield Illustration(
         "screening",
