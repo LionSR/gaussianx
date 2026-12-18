@@ -50,6 +50,9 @@ groups:
     nav_title: Gaussian superpositions
     intro: |-
       [Compare superpositions with exact diagonalization](lcgs/gaussian_superpositions.md).
+  open_systems:
+    title: Open systems and non-Gaussian cumulants
+    nav_title: Open systems
   fermi_hubbard:
     title: Fermi–Hubbard
     nav_title: Fermi–Hubbard models
