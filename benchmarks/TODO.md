@@ -11,6 +11,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Mochida & Ashida (2024) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mochida-cutoff)<br>
     **Inferred** **Settings** Check the original plotting inputs for the electron count and the cutoff setting the horizontal scale.
 
+- [ ] **[Hackl, Bianchi, Modak & Rigol (2018) · Figs. 1–2, 4–6](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#hackl-2018-fig-2)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-digitized-curves)<br>
+     Report the largest difference from the saved trajectories. The present comparison is by eye.
+
 - [ ] **[Knörzer et al. (2021) · Fig. 1(b)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-knoerzer-stiffness)<br>
     **Inferred** **Settings** **Convention** Identify the quantity and coefficient used by the original plotting code.
 
@@ -115,11 +118,17 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Mendonça, Wang & Jachymski (2026) · Fig. 5(c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mendonca-timing)<br>
     **Partial** **Sampling** Compare the timing bars and record differences in hardware and software.
 
+- [ ] **[Shchadilova et al. (2016) · Fig. 4(b)](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#shchadilova-2016-fig-4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-sct)<br>
+    **Partial** **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
 
 
 ## Open questions
 
 Each open question links to the comparison and the evidence needed to resolve it.
+
+- [ ] **[Bose polarons · Shift the scattering length to match the peaks in Figs. 2 and 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-coupling-shift)<br>
+    **S2** **C4** **Inferred** **Settings** Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
 
 - [ ] **[Boson impurity bound states · Perturbative energy shift in Table I](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/shi_2016_boson_impurity/#note-perturbative-energy-shift-in-table-i)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-table1-pg-shift)<br>
     **S2** **C4** **Formula** Check the derivation of the PG entry of Table I or the published version of the table for the factor under the root.
@@ -141,6 +150,15 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Electron–phonon · The absolute spin density in Fig. 10(b–c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-the-absolute-spin-density-in-fig-10bc)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-spin-density-offset)<br>
     **S2** **C4** **Convention** Compare the original site densities and the subtracted reference density before correcting the offset.
+
+- [ ] **[Electron–polariton bands · Lattice depth in Figs. 1 and 2](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2021_cavity_qed/#note-lattice-depth-in-figs-1-and-2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-lattice-depth)<br>
+    **S4** **C4** **Inferred** **Settings** Ask the authors for the depth and units used in Figs. 1 and 2, or find them in the published code.
+
+- [ ] **[Entanglement growth · Draw the random state of Figs. 3 and 7 from the original coefficients](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-random-coefficients)<br>
+    **S2** **C5** **Missing input** Obtain the coefficients or the plotted data from the authors and rerun both figures.
+
+- [ ] **[Entanglement growth · Check why the two largest truncations overlap in Fig. 7(a)](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-check-why-the-two-largest-truncations-overlap-in-fig-7a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-fig7-truncation)<br>
+    **S2** **C4** **Basis cutoff** Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     **Sampling** **Missing input** Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.

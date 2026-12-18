@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 
@@ -279,3 +280,49 @@ def fixed_point(correction, state, mixing, tol, max_steps, *args):
     initial = (state, 0, *correction(state, *args))
     state, steps, _, residual, aux = jax.lax.while_loop(running, advance, initial)
     return state, steps, residual, aux
+
+
+def pade_poles(order: int) -> Array:
+    r"""Coefficients $c_j$ of the diagonal Padé approximant $e^{-iz} \approx \prod_{j=1}^{p} \frac{1 - i c_j^* z}{1 + i c_j z}$.
+
+    Every factor has unit modulus for real $z$ and $\mathrm{Re}\,c_j > 0$. The
+    product agrees with $e^{-iz}$ through order $z^{2p}$, with leading error
+    $\frac{(p!)^2}{(2p)!\,(2p+1)!} z^{2p+1}$.
+    """
+    p = int(order)
+    if p < 1:
+        raise ValueError(f"Padé order must be positive, got {order}.")
+    # Numerator of the (p, p) approximant to exp(x), highest degree first.
+    numerator = [
+        math.comb(p, k) * math.factorial(2 * p - k) / math.factorial(2 * p)
+        for k in range(p, -1, -1)
+    ]
+    return jnp.asarray(-1.0 / np.roots(numerator))
+
+
+def tridiagonal_pade_evolve(
+    diag: Array, offdiag: Array, psi: Array, dt: Array, n_steps: Array, poles: Array
+) -> Array:
+    r"""Apply $e^{-i\,n\,\mathrm{d}t\,H}$ for a real symmetric tridiagonal $H$ in $O(n \dim H)$ time.
+
+    Each step multiplies the columns of `psi`, of shape `(dim, n_states)`, by the
+    unitary factors of :func:`pade_poles`, written as
+    $\frac{1 - i c^* z}{1 + i c z} = \left(1 + \frac{c^*}{c}\right)\frac{1}{1 + i c z} - \frac{c^*}{c}$
+    so that one tridiagonal solve per pole suffices. The norm is conserved for
+    any step. Accuracy requires $\lvert E - E_0\rvert\,\mathrm{d}t \lesssim 1$
+    over the energies $E$ carried by the state, so subtract a typical energy
+    $E_0$ from `diag` first. `dt` and `n_steps` may be traced.
+    """
+    lower, upper = jnp.pad(offdiag, (1, 0)), jnp.pad(offdiag, (0, 1))
+
+    def step(_, state):
+        for c in poles:
+            a = 1j * c * dt
+            ratio = jnp.conj(c) / c
+            solved = jax.lax.linalg.tridiagonal_solve(
+                a * lower, 1 + a * diag, a * upper, state
+            )
+            state = (1 + ratio) * solved - ratio * state
+        return state
+
+    return jax.lax.fori_loop(0, n_steps, step, psi)
