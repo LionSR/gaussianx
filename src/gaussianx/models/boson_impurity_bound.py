@@ -525,7 +525,7 @@ def exact_fock_bound_state(
 
     The impurity is mode 0 of $L + 1$ boson modes, and the Hamiltonian
     $\sum_{ab} (\mathcal{H}_0)_{ab} b_a^\dagger b_b$ acts on the states of $N$ bosons with
-    at most one on the impurity (`gaussianx.fock.boson_sector_bilinear`). A product with
+    at most one on the impurity (`gaussianx.fock.boson_sector_matvec`). A product with
     it costs $O(\mathrm{nnz}(\mathcal{H}_0) \binom{L + N - 1}{N - 1})$, about $3N$
     operations per basis state on a chain. Sectors larger than `dense_threshold` use restarted Lanczos
     started from the sign pattern of the ground state ($-\mathrm{sign}\,\Omega$ on the
@@ -537,33 +537,38 @@ def exact_fock_bound_state(
     tables = fock.boson_raising_tables(H0.shape[0], N)
     cap = np.full(H0.shape[0], N)
     cap[0] = 1
-    rows, columns, elements = fock.boson_sector_bilinear(H0, tables, max_occupation=cap)
-    impurity_below = tables.lower_occupations[:, 0]
-    impurity = np.zeros(tables.dimension, dtype=np.int64)
+    matvec = fock.boson_sector_matvec(H0, tables, max_occupation=cap)
+    impurity_below = tables.lower_occupations[0]
+    impurity = np.zeros(tables.dimension, dtype=np.int8)
     impurity[tables.target[0]] = impurity_below + 1
 
     if tables.dimension <= dense_threshold:
         allowed = np.flatnonzero(impurity <= 1)
-        dense = jnp.zeros((tables.dimension,) * 2, elements.dtype).at[rows, columns].add(elements)
+        dense = jax.vmap(matvec)(jnp.eye(tables.dimension, dtype=H0.dtype))
         values, vectors = jnp.linalg.eigh(dense[allowed][:, allowed])
         energy = values[0]
-        psi = jnp.zeros(tables.dimension, elements.dtype).at[allowed].set(vectors[:, 0])
+        psi = jnp.zeros(tables.dimension, H0.dtype).at[allowed].set(vectors[:, 0])
         residual = jnp.linalg.norm(dense @ psi - energy * psi)
     else:
-        matvec = fock.sparse_matvec(rows, columns, elements, tables.dimension)
         start = np.select([impurity == 0, impurity == 1], [1.0, -np.sign(float(model.Omega))], 0.0)
         energy, psi = lanczos_ground_state_restarted(
             matvec,
-            jnp.asarray(start / np.linalg.norm(start), elements.dtype),
+            jnp.asarray(start / np.linalg.norm(start), H0.dtype),
             m=krylov_dim,
             max_restarts=max_restarts,
             tol=tol,
         )
         residual = jnp.linalg.norm(matvec(psi) - energy * psi)
 
-    lowered = tables.amplitude * psi[tables.target]  # b_m |psi> on the states of N - 1 bosons
-    density_e = jnp.sum(jnp.where(impurity_below == 1, lowered[1:] ** 2, 0.0), axis=1)
-    return _exact_bound_state(model, energy, lowered @ lowered.T, density_e, residual)
+    # b_m |psi> on the states of N - 1 bosons, in slices of about 1 GB.
+    correlation, density_e = 0.0, 0.0
+    step = max(1, 2**27 // H0.shape[0])
+    for start in range(0, impurity_below.size, step):
+        states = slice(start, start + step)
+        lowered = jnp.sqrt(1.0 + tables.lower_occupations[:, states]) * psi[tables.target[:, states]]
+        correlation += lowered @ lowered.T
+        density_e += jnp.sum(jnp.where(impurity_below[states] == 1, lowered[1:] ** 2, 0.0), axis=1)
+    return _exact_bound_state(model, energy, correlation, density_e, residual)
 
 
 __all__ = [

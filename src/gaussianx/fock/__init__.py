@@ -7,7 +7,7 @@ Provides canonical `NOTATION.md`-compliant Hilbert spaces (`FermionFock`, `Boson
 solvers and entanglement utilities (`eigh`, `ground_state`, `expm_step`, `expm_herm`,
 `expect`, `variance`, `fidelity`, `partial_trace`, `vn_entropy`, `renyi2_entropy`), and
 sparse number-conserving boson bilinears in one sector of fixed boson number
-(`boson_raising_tables`, `boson_sector_bilinear`, `sparse_matvec`).
+(`boson_raising_tables`, `boson_sector_matvec`).
 
 Pure JAX + NumPy only (zero optional dependencies).
 """
@@ -17,8 +17,7 @@ from .lift import apply_transformation, density_matrix, state_vector, to_fock
 from .number_sector import (
     BosonRaisingTables,
     boson_raising_tables,
-    boson_sector_bilinear,
-    sparse_matvec,
+    boson_sector_matvec,
 )
 from .solve import (
     eigh,
@@ -44,7 +43,7 @@ __all__ = [
     "SpinFock",
     "apply_transformation",
     "boson_raising_tables",
-    "boson_sector_bilinear",
+    "boson_sector_matvec",
     "compile_operator",
     "density_matrix",
     "eigh",
@@ -55,7 +54,6 @@ __all__ = [
     "ground_state",
     "partial_trace",
     "renyi2_entropy",
-    "sparse_matvec",
     "state_vector",
     "to_dense",
     "to_fock",
