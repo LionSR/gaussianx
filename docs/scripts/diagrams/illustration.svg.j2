@@ -17,7 +17,7 @@
 {% block drawing %}
   <style>
     .drawing svg { --paper: inherit; --ink: inherit; --blue: inherit; --rust: inherit }
-    .headline { font-size: {{ 51 if landscape else 44 }}px; font-weight: 650; letter-spacing: -1.6px }
+    .headline { font-size: {{ 51 if landscape else 41 }}px; font-weight: 650; letter-spacing: -1.6px }
     .topic { font-size: {{ 23 if landscape else 22 }}px; font-weight: 600; letter-spacing: -.3px }
     .reference { font-size: {{ 22 if landscape else 21 }}px; font-variant-numeric: tabular-nums }
     .setup { font-size: {{ 23 if landscape else (27 if inline else 26) }}px; font-weight: 500; letter-spacing: -.2px }
@@ -36,7 +36,7 @@
   </g>
   {% set title_lines = [plate.question] if landscape else wrap(plate.question,32) %}
   {% for line in title_lines %}
-  <text class="headline" x="{{ edge }}" y="{{ 143 if landscape else (131 if portrait else 111) + loop.index0*48 - (0 if title_lines|length==2 else -8) }}">{{ line }}</text>
+  <text class="headline" x="{{ edge }}" y="{{ 143 if landscape else (128 if portrait else 107) + loop.index0*50 - (0 if title_lines|length==2 else -8) }}">{{ line }}</text>
   {% endfor %}
 
   {% endif %}
@@ -74,7 +74,8 @@
     </g>
     {% endfor %}
     {% endif %}
-    {% for val in yticks %}
+    {# Leave room for the zero label if the plot has a narrow negative tail. #}
+    {% for val in yticks if not (val < 0 and 0 in yticks and chart.ypos(0,chart_h)-chart.ypos(val,chart_h) < 30) %}
     {% set pos = (chart_h-chart.ypos(val,chart_h))|round(2) %}
     <g transform="translate(0 {{ pos }})">
       <path d="M0 0H{{ chart_w }}" class="{{ 'muted' if val==0 else 'rule' }}" stroke="currentColor" stroke-width="{{ 1.65 if val==0 else 1.25 }}" opacity="{{ 0.75 if val==0 else 0.77 }}"/>

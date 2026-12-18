@@ -190,7 +190,7 @@ We compare deterministic GaussianX results, including linearized tangent-space d
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (T = 40 damped & T = 100 undamped / Gram)</div>
+<div class="fig-pane-label repro">gaussianx — Compared (T = 40 damped & T = 100 undamped / Gram)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 5 Damped](../../assets/benchmarks/shi_2018_ngs/repro_fig5_spectral.webp)](../../assets/benchmarks/shi_2018_ngs/repro_fig5_spectral.webp)

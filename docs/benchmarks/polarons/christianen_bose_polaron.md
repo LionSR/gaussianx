@@ -5,6 +5,8 @@
 A mobile impurity recoils when it exchanges momentum with the gas. In the impurity’s rest frame, `gaussianx` treats that recoil as an interaction between excitations of the condensate.
 
 <div class="bench-meta" markdown="1">
+<span class="scope">Partial</span> The 2022 cloud calculation omits the unstable branch. The 2023 cluster profiles use a different basis.
+
 <details markdown="1">
 <summary>Christianen et al. (2022, 2023) · Methods and code</summary>
 
@@ -41,7 +43,7 @@ The analytic variational fields agree with `jax.grad` to $\le 4\times 10^{-15}$ 
 | **Fig. 4** | Boson & impurity kinetic-to-interaction ratios | Numerical | **Compared** | Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$ |
 | Fig. 5 | Schematic energy landscape $E(N_{\mathrm{ex}})$ | Schematic | Excluded | Conceptual cartoon of stable / metastable / unstable wells |
 | **Fig. 6** | Li–Cs quasiparticle residue $Z$ ($a_B\Lambda = 0.01, 0.1$) | Numerical | **Compared** | $a^*(n_0)$ and $Z_{\mathrm{MF}}$ contours match; dynamical-instability sliver not separately tracked |
-| **Fig. 7** | Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$ | Numerical | **Compared** | GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted |
+| **Fig. 7** | Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$ | Numerical | <span class="scope">Partial</span> | GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted |
 | **Fig. 8** | Li–Cs fractional energy shift $\Delta E / E_{\mathrm{MF}}$ (cubic scale) | Numerical | **Compared** | Shifts stay $< 8\%$ up to $a^*$ on cubic `PowerNorm(1/3)` scale |
 | **Fig. 9** | Li–Na residue $Z$ and shift $\Delta E / E_{\mathrm{MF}}$ ($a_B\Lambda = 0.1$) | Numerical | **Compared** | $a^*\Lambda$: $-1.433 \to -18.845$ approaching $a_-\Lambda = -18.95$ |
 
@@ -57,7 +59,7 @@ The analytic variational fields agree with `jax.grad` to $\le 4\times 10^{-15}$ 
 | Table 1 | Coupling definitions ($U_2, U_3, U_4$) for GS, CS1–CS3 | Method legend | Excluded | Non-numerical definition table; implemented directly in Figs. 2 & 13 |
 | **Fig. 2** | Infinite-mass impurity $E$, $\rho/n_0$, and $\partial N/\partial R$ (GS, CS1–CS3) | Numerical | **Compared** | Alias-free PCHIP Bessel transform matches peak heights (`1.036, 0.546, 0.228`) to $\le 1\%$ |
 | **Fig. 3** | Li–Cs CS / GS / DE energy comparison ($a_B = 1.5, 2.7\,L_g$) | Numerical | **Compared** | Instability jump at $a_c^{-1} L_g = -0.2147$ ($-3.34\times 10^{-4} \to -0.189$) + cluster branch |
-| **Fig. 4** | Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$ | Numerical | **Compared** | Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis |
+| **Fig. 4** | Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$ | Numerical | <span class="scope">Partial</span> | Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis |
 | **Fig. 5** | Multi-density GS & DE energies + dimer / trimer / clusters 1 & 2 | Numerical | **Compared** | All 4 instability jumps ($10^{-5.5}\text{–}10^{-4.0}$), 2 crossovers, dimer, trimer, and both cluster branches match |
 | **Fig. 6** | Li–Cs phase diagram: $a_c(n_0, a_B)$ endpoints & $(n_0, a^{-1})$, $(a_B, a^{-1})$ maps | Numerical | **Compared** | All 6 critical endpoints (e.g. $a_B=1.2$: $n_0=7.15\times 10^{-4}, a_c^{-1}=-0.483$) & 1st-order lines match |
 | **Fig. 7** | Stability diagrams $(a_B/L_U, M/m)$ at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$ | Numerical | **Compared** | Corrects printed TeX caption typo (`10^{-6}` repeated for panel b; true value $10^{-4}$) |
@@ -218,7 +220,7 @@ Linearizing the Gaussian equations of motion at zero density ($n_0 = 0$) gives t
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · unstable branches omitted</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2108.03175 Fig. 7](../../assets/benchmarks/christianen_bose_polaron/repro_2108_fig7_colmech.webp)](../../assets/benchmarks/christianen_bose_polaron/repro_2108_fig7_colmech.webp)
@@ -408,7 +410,7 @@ Linearizing the Gaussian equations of motion at zero density ($n_0 = 0$) gives t
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · different basis</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 2306.09075 Fig. 4](../../assets/benchmarks/christianen_bose_polaron/repro_2306_fig4_clusterwf.webp)](../../assets/benchmarks/christianen_bose_polaron/repro_2306_fig4_clusterwf.webp)

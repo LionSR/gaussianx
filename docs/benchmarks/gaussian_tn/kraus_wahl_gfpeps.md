@@ -34,7 +34,7 @@ $$
 
 # Part I — Kraus, Schuch, Verstraete & Cirac (`arXiv:0904.4667`): Critical & Gapped GfPEPS
 
-**Coverage (`arXiv:0904.4667`):** **3** total figures · **1 / 1** numerical figure (Fig. 3) reproduced, supplemented by an exact $2\times 2$ Fock-space projection audit, a closed-form gapped exponential-decay deformation, and variational $p+ip$ ground-state optimization vs. bond dimension $\chi$ · **2** schematic figures excluded (Figs. 1–2: 2D PEPS and fPEPS-to-PEPS mapping diagrams).
+**Coverage (`arXiv:0904.4667`):** **3** total figures · **1 / 1** numerical figure (Fig. 3) compared, supplemented by an exact $2\times 2$ Fock-space projection audit, a closed-form gapped exponential-decay deformation, and variational $p+ip$ ground-state optimization vs. bond dimension $\chi$ · **2** schematic figures excluded (Figs. 1–2: 2D PEPS and fPEPS-to-PEPS mapping diagrams).
 
 ??? guide "Figure guide · Kraus, Schuch, Verstraete & Cirac (2010)"
 
@@ -42,7 +42,7 @@ $$
     |---|---|---|
     | Fig. 1 | Schematic construction of 2D PEPS and local thermal maps | Schematic (excluded) |
     | Fig. 2 | Schematic mapping from fPEPS to bosonic PEPS on a $3\times 3$ torus | Schematic (excluded) |
-    | Fig. 3 | Local parent-Hamiltonian hoppings (a), algebraic correlations $p_{n_1,n_2}$ and $q_{n_1,n_2}$ vs. asymptotics along $(n,1)$, $(n,n)$, and $(n,2n)$ (b–c) | Reproduced (Fig. 1 panels a–b) |
+    | Fig. 3 | Local parent-Hamiltonian hoppings (a), algebraic correlations $p_{n_1,n_2}$ and $q_{n_1,n_2}$ vs. asymptotics along $(n,1)$, $(n,n)$, and $(n,2n)$ (b–c) | Compared (Fig. 1 panels a–b) |
 
 !!! danger "Published Erratum — Appendix B Purity Sign (`arXiv:0904.4667`)"
     In Appendix B of `0904.4667`, the printed $\chi = 2$ fiducial covariance matrix $M$ lists entry $B_{2,8} = -1/2$. With that sign, $M$ fails purity ($\max|M M^\top - I_{10}| = 0.5$) and does not reproduce the momentum-space covariance in Eq. (9). Flipping the sign to $B_{2,8} = +1/2$ restores exact orthogonality ($M M^\top = I_{10}$ to `0.0`) and reproduces Eq. (9) identically to `< 1e-15` across the Brillouin zone.
@@ -66,7 +66,7 @@ $$
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (Fig. 1, 4-panel suite)</div>
+<div class="fig-pane-label repro">gaussianx — Compared (Fig. 1, 4-panel suite)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 0904.4667 reproduction](../../assets/benchmarks/kraus_wahl_gfpeps/repro_fig1_kraus_0904_gfpeps.webp)](../../assets/benchmarks/kraus_wahl_gfpeps/repro_fig1_kraus_0904_gfpeps.webp)
@@ -87,15 +87,15 @@ $$
 
 # Part II — Wahl, Tu, Schuch & Cirac (`arXiv:1308.0316`): Chiral Topological GfPEPS
 
-**Coverage (`arXiv:1308.0316`):** **3** total figures · **2 / 2** numerical figures (Figs. 2 and 3) reproduced · **1** schematic figure excluded (Fig. 1: schematic 2D GfPEPS construction).
+**Coverage (`arXiv:1308.0316`):** **3** total figures · **2 / 2** numerical figures (Figs. 2 and 3) compared · **1** schematic figure excluded (Fig. 1: schematic 2D GfPEPS construction).
 
 ??? guide "Figure guide · Wahl, Tu, Schuch & Cirac (2013)"
 
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Schematic of a 2D GfPEPS with virtual Majorana bonds and Gaussian map | Schematic (excluded) |
-    | Fig. 2 | Analytical $C = -1$ chiral GfPEPS ($\lambda = 1/\sqrt{2}$, $500\times 500$) correlation decay along $\hat{x}, \hat{y}, \hat{x}+\hat{y}$ and local parent-Hamiltonian band gap inset | Reproduced (Fig. 2 panels a–b) |
-    | Fig. 3 | QWZ variational benchmarks on $10\times 10$: (a) $\chi = 2, 4, 6, 8$ fit error $\delta$, entropy $S_{\mathrm{GfPEPS}}$, and Hall error; (b–c) thermal Hall conductivity and relative free-energy error vs. $S_{\mathrm{ex}}/N^2$; (d) $T = 0$ relative energy error and Chern number across $e_S \in [-1, 1]$ | Reproduced (Fig. 2 panels c–f) |
+    | Fig. 2 | Analytical $C = -1$ chiral GfPEPS ($\lambda = 1/\sqrt{2}$, $500\times 500$) correlation decay along $\hat{x}, \hat{y}, \hat{x}+\hat{y}$ and local parent-Hamiltonian band gap inset | Compared (Fig. 2 panels a–b) |
+    | Fig. 3 | QWZ variational benchmarks on $10\times 10$: (a) $\chi = 2, 4, 6, 8$ fit error $\delta$, entropy $S_{\mathrm{GfPEPS}}$, and Hall error; (b–c) thermal Hall conductivity and relative free-energy error vs. $S_{\mathrm{ex}}/N^2$; (d) $T = 0$ relative energy error and Chern number across $e_S \in [-1, 1]$ | Compared (Fig. 2 panels c–f) |
 
 !!! warning "Reproducibility Protocol — Normalization & Trace-Norm Conventions (`arXiv:1308.0316`)"
     - **Unnormalized FFT scaling in published Fig. 2:** The vertical axis of published `analytical_gfpeps.eps` (`10^4`–`10^5` at $r = 1$) reflects an unnormalized $500\times 500$ `fft2` factor ($N^2 = 2.5\times 10^5$) relative to the physical covariance $\Gamma_{\mathrm{out}}(\mathbf{r}) = N^{-2}\sum_{\mathbf{k}} e^{i\mathbf{k}\cdot\mathbf{r}} G_{\mathrm{out}}(\mathbf{k})$. In addition, the published EPS (from an earlier August 2013 draft before the December 2013 TeX revision) displays a shallower axis decay than the exact Eq. (7) cubic $1/r^3$ scaling proven in `1405.0447` Appendix A; our Fig. 2(a) plots the exact normalized Eq. (7) covariance (`slope = -2.985` along axes, `-3.012` along diagonal).
@@ -116,7 +116,7 @@ $$
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced (Fig. 2, 6-panel suite)</div>
+<div class="fig-pane-label repro">gaussianx — Compared (Fig. 2, 6-panel suite)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1308.0316 reproduction](../../assets/benchmarks/kraus_wahl_gfpeps/repro_fig2_wahl_1308_chiral.webp)](../../assets/benchmarks/kraus_wahl_gfpeps/repro_fig2_wahl_1308_chiral.webp)
@@ -130,7 +130,7 @@ $$
 
 **Original caption (arXiv:1308.0316 Fig. 3):** (a) Error $\delta$ (see text) of the covariance matrix for $T = 0$, $e_S = 1$ (blue circles), entropy $S_{\mathrm{GFPEPS}}$ of the optimized GFPEPS (red crosses), difference between the Hall conductivity $-\frac{\sigma_{xy}}{2 \pi}$ and the Chern number $C = -1$ (green stars) for the optimized GFPEPS as a function of the number of Majorana modes $\chi$. (b) The blue dashed curve and solid green curve denote the Hall conductivity of the exact thermal state and GFPEPS, respectively, as a function of the von-Neumann entropy of the exact state $S_{\mathrm{ex}}/N^2$. (c) Relative error of the free energy per site of the optimized GFPEPS as a function of $S_{\mathrm{ex}}/N^2$. The entropies of the optimized GFPEPSs were roughly proportional to $S_{\mathrm{ex}}$. The Chern numbers of the Hamiltonians of which they are thermal states were always $C = -1$. (d) Relative error of the free energy per site of the optimized GFPEPS as a function of the parameter $e_S$ of the exact state at $T = 0$. The optimized GFPEPSs with Chern number $C = 0$ are displayed by green crosses and those with $C = -1$ by open blue circles.
 
-**gaussianx reproduction & limits:** Executed in `174.29 s` (`float64`, Apple Silicon CPU, 20 logical cores). Panel (a) verifies exact $C_4$ symmetry ($\max|\|\Gamma(r\hat{x})\|_{\mathrm{tr}} - \|\Gamma(r\hat{y})\|_{\mathrm{tr}}| = 2.22\times 10^{-16}$), quantized $C = -1$, and algebraic $1/r^3$ decay (`slope = -2.985` axis, `-3.012` diagonal on $500\times 500$). Panel (b) maps the local parent-Hamiltonian band separation $2\varepsilon(\mathbf{k}) = 2q(\mathbf{k})$, vanishing quadratically at $(\pi, \pi)$. Panel (c) runs two-stage $L_2 \to L_{12}$ `LBFGS` covariance fits on the $10\times 10$ QWZ Chern insulator ($e_S = 1, T = 0$) over quaternionic $\chi = 2, 4, 6, 8$ GfPEPS: $\delta_{\mathbb{C}}$ decays exponentially (`0.8214` $\to$ `0.08031` $\to$ `0.01303` $\to$ `0.002521`), entropy falls from `0.597` to `0.00469`, and $|\sigma_{xy}/(2\pi) + 1|$ falls from `0.1659` to `6.77e-4`. Panels (d) and (e) minimize the thermal free energy at $\chi = 2$ over 18 temperatures $T \in [0, 60]$, tracking the exact Hall conductivity across $S_{\mathrm{ex}}/N^2 \in [0, 2\ln 2]$ and reproducing the free-energy error peak (`4.39e-2` near $S_{\mathrm{ex}}/N^2 \approx 0.30$; `4.17e-2` at $T = 0$; `1.12e-10` at $T = 60$). Panel (f) scans $e_S \in [-1, 1]$ at $T = 0$, reproducing the sharp topological phase transition at $e_S = 0$ from $C = 0$ (`2.72e-2` to `5.67e-2`) to $C = -1$ (`2.18e-2` to `4.17e-2`).
+**gaussianx reproduction & limits:** Executed in `174.29 s` (`float64`, Apple Silicon CPU, 20 logical cores). Panel (a) verifies exact $C_4$ symmetry ($\max|\|\Gamma(r\hat{x})\|_{\mathrm{tr}} - \|\Gamma(r\hat{y})\|_{\mathrm{tr}}| = 2.22\times 10^{-16}$), quantized $C = -1$, and algebraic $1/r^3$ decay (`slope = -2.985` axis, `-3.012` diagonal on $500\times 500$). Panel (b) maps the local parent-Hamiltonian band separation $2\varepsilon(\mathbf{k}) = 2q(\mathbf{k})$, vanishing quadratically at $(\pi, \pi)$. Panel (c) runs two-stage $L_2 \to L_{12}$ `LBFGS` covariance fits on the $10\times 10$ QWZ Chern insulator ($e_S = 1, T = 0$) over quaternionic $\chi = 2, 4, 6, 8$ GfPEPS: $\delta_{\mathbb{C}}$ decays exponentially (`0.8214` $\to$ `0.08031` $\to$ `0.01303` $\to$ `0.002521`), entropy falls from `0.597` to `0.00469`, and the Hall error $|\sigma_{xy}/(2\pi) + 1|$ falls from `0.1659` to `6.77e-4` overall. From $\chi = 4$ to $6$, the error rises from $0.00083$ to $0.00113$ here and falls in the paper’s Fig. 3(a). Panels (d) and (e) minimize the thermal free energy at $\chi = 2$ over 18 temperatures $T \in [0, 60]$, tracking the exact Hall conductivity across $S_{\mathrm{ex}}/N^2 \in [0, 2\ln 2]$ and reproducing the free-energy error peak (`4.39e-2` near $S_{\mathrm{ex}}/N^2 \approx 0.30$; `4.17e-2` at $T = 0$; `1.12e-10` at $T = 60$). Panel (f) scans $e_S \in [-1, 1]$ at $T = 0$, reproducing the sharp topological phase transition at $e_S = 0$ from $C = 0$ (`2.72e-2` to `5.67e-2`) to $C = -1$ (`2.18e-2` to `4.17e-2`).
 
 </div>
 </div>

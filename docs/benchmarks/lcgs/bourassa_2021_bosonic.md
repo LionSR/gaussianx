@@ -109,7 +109,7 @@ All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.0553
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Compared · central peak differs at $\alpha = 4$</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 7](../../assets/benchmarks/bourassa_2021_bosonic/repro_2103_fig7.webp)](../../assets/benchmarks/bourassa_2021_bosonic/repro_2103_fig7.webp)

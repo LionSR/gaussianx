@@ -149,7 +149,7 @@ We compare converged roots and real-space fixed points with curves digitized fro
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Compared · gaps differ in panel a</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx Fig. 3(a,b)](../../assets/benchmarks/shi_2020_thermal/repro_fig3ab_temperature.webp)](../../assets/benchmarks/shi_2020_thermal/repro_fig3ab_temperature.webp)

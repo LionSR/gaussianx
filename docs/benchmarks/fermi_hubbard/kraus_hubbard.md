@@ -876,7 +876,7 @@ Control checks also pass. The exact $H_4$ limit (Eq. 12) matches to `0.00e+00` (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Compared · larger Néel peak</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1305.4577 Fig. 2](../../assets/benchmarks/kraus_hubbard/repro_1305_fig2.webp)](../../assets/benchmarks/kraus_hubbard/repro_1305_fig2.webp)
@@ -925,7 +925,7 @@ Control checks also pass. The exact $H_4$ limit (Eq. 12) matches to `0.00e+00` (
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx — Compared · inferred initial Gaussian state</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1206.3102 Fig. 2](../../assets/benchmarks/kraus_hubbard/repro_1206_fig2.webp)](../../assets/benchmarks/kraus_hubbard/repro_1206_fig2.webp)

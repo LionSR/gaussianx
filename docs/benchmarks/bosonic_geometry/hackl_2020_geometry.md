@@ -2,7 +2,7 @@
 
 <!-- illustration: geometry -->
 
-An independent Fock-space calculation identifies the two orbits in Fig. 4 and reveals a swap in the published legend.
+The two projection rules trace different orbits. A Fock-space check on panel (a) helps identify the swapped labels in Fig. 4.
 
 <div class="bench-meta" markdown="1">
 <details markdown="1">
@@ -31,7 +31,7 @@ For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the equat
     - **Item:** `arXiv:2004.01015` Fig. 4 and Example 20 (non-Kähler coherent submanifold, Eqs. (101) and (271)–(277)).
     - **Observation:** Eqs. (274)–(275) and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels. True Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid). True McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Four other errata appear in the text: $\phi \leftrightarrow 2\phi$ between Eqs. (101) and (272), and an $r \to -r$ sign flip between Ex. 7 and Ex. 20. We also flag the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), plus $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
     - **Verification:** We checked all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) with an independent 256-dimensional Fock-space projection in `benchmarks/geometry/`. Lagrangian flow conserves energy identically on closed orbits. McLachlan flow does not conserve energy along non-Kähler trajectories.
-    - **Resolution:** `gaussianx` plots both exact flows with corrected labels and matches Fock-space projection with zero drift.
+    - **Resolution:** GaussianX plots both projected flows with corrected labels. The Fock-space check uses panel (a).
 
 ## Figure 4 — Non-Kähler Lagrangian vs McLachlan phase portraits
 
@@ -61,7 +61,7 @@ For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the equat
 **gaussianx reproduction & limits:**
 
 - **Setup:** `driver.RealTime` ($dt = 10^{-3}$) integrates the two-mode non-Kähler bosonic coherent submanifold of Example 20 via `gaussianx.geometry.project_flow`. Parameters are $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial state $\tilde{z} = (1, 0)$, $r \in \{0, 0.3\}$, and $\phi \in \{0, 0.3\}$.
-- **Agreement:** The integrator matches the exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. It also matches an independent 256-dimensional Fock-space implementation to $10^{-10}$–$10^{-16}$.
+- **Agreement:** All four panels follow the published curves with the corrected legend and the angle convention of Eq. (272). The integrator agrees with the closed forms $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. A separate 256-dimensional Fock-space calculation checks the projections for panel (a) and the exact evolution at $t = 1.5$.
 - **Scope & limits:** See the red **Published Erratum** banner above for all six verified errata in Eqs. (101), (271)–(277), and `figure4.pdf`.
 
 </div>

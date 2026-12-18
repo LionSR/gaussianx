@@ -5,7 +5,7 @@
 A brief voltage pulse changes the charge on the molecule. In Fig. 10, follow the current and see how the molecule keeps vibrating after the pulse ends.
 
 <div class="bench-meta" markdown="1">
-<span class="scope">Shorter leads</span> Figures 7–11 use 48 or 60 sites per lead. Figure 12 uses the published length of 100.
+<span class="scope">Mixed sizes</span> Figures 3, 4, 5a–b and 6 use 101 bath sites instead of 100. Figures 7–11 use 48 or 60 sites per lead. Figure 12 uses the published length of 100.
 
 <details markdown="1">
 <summary>Shi, Cirac & Demler (2019) · Method and code</summary>
@@ -18,7 +18,7 @@ The highest occupied molecular orbital (HOMO) has Coulomb repulsion $U$ and hybr
 
 We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for all numerical figures in [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E). The comparisons cover Kondo screening, polaronic charge switching, phonon sidebands, the unitary conductance limit $2e^2/h$ and coherent vibrations after a single-cycle terahertz (THz) pulse.
 
-**Compute:** Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 101$ equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
+**Compute:** Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 100$ or $101$ at equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
 
 </details>
 
@@ -34,10 +34,10 @@ We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for
 | Paper Figure | Regime / Content | System Size (Paper → Repro) | Status | Key Quantitative Match |
 |---|---|---|---|---|
 | **Fig. 1–2** | Experimental & model schematics | — | Excluded (schematic) | Conceptual illustrations only |
-| **Fig. 3** | Pure Anderson ($g = 0$) spin correlations $C_{x,y,z}(j)$ | $N = 100 \to 101$ | Reproduced | $C(1) = -0.0411, -0.0215, -8.43\times 10^{-3}, -5.00\times 10^{-3}$; $m_z = 0$ |
-| **Fig. 4** | Pure Anderson ($g = 0$) spectral function $\mathcal{A}(\omega)$ | $N = 100 \to 101$ | Reproduced | $\int\mathcal{A}\,d\omega = 0.9984$; Kondo peak $3.93$ (pub. $3.88$); DO peak at $-0.46$ |
-| **Fig. 5** | Anderson–Holstein equilibrium $n_d(g), x_0(g), C_\alpha(j)$ | $N = 100 \to 101/100$ | Reproduced | Sharp DO jump at $g \approx 0.505$; $C_{\mathrm{DO}}(1) = -4.66, -9.58, -0.55 \times 10^{-3}$ |
-| **Fig. 6** | Anderson–Holstein spectral function $\mathcal{A}(\omega)$ ($g = 0.3, 0.8$) | $N = 100 \to 101$ | Reproduced (see protocol note) | $\int\mathcal{A}\,d\omega \ge 0.9978$; empty-dot peak at $\omega = +1.80$ & 1-ph box at $+2.80$ |
+| **Fig. 3** | Pure Anderson ($g = 0$) spin correlations $C_{x,y,z}(j)$ | $N = 100 \to 101$ | <span class="scope">Partial</span> | $C(1) = -0.0411, -0.0215, -8.43\times 10^{-3}, -5.00\times 10^{-3}$; $m_z = 0$ |
+| **Fig. 4** | Pure Anderson ($g = 0$) spectral function $\mathcal{A}(\omega)$ | $N = 100 \to 101$ | <span class="scope">Partial</span> | $\int\mathcal{A}\,d\omega = 0.9984$; Kondo peak $3.93$ (pub. $3.88$); DO peak at $-0.46$ |
+| **Fig. 5** | Anderson–Holstein equilibrium $n_d(g), x_0(g), C_\alpha(j)$ | $N = 100 \to 101/100$ | <span class="scope">Partial · panels a–b</span> | Sharp DO jump at $g \approx 0.505$; $C_{\mathrm{DO}}(1) = -4.66, -9.58, -0.55 \times 10^{-3}$ |
+| **Fig. 6** | Anderson–Holstein spectral function $\mathcal{A}(\omega)$ ($g = 0.3, 0.8$) | $N = 100 \to 101$ | <span class="scope">Partial</span> (see protocol note) | $\int\mathcal{A}\,d\omega \ge 0.9978$; empty-dot peak at $\omega = +1.80$ & 1-ph box at $+2.80$ |
 | **Fig. 7** | Pure Anderson ($g = 0$) DC conductance $\sigma_c$ & $n_d(V_e)$ | $L_{\mathrm{lead}} = 100 \to 48$ | <span class="scope">Partial · 48 vs 100 sites per lead</span> | Kondo $\sigma_c(0) = 1.995\,e^2/h$; DO peak $\sigma_c = 1.90$ at $V_e = 0.46$ |
 | **Fig. 8** | Pure Anderson ($g = 0$) THz-pulse $I(t)$ & $n_d(t)$ | $L_{\mathrm{lead}} = 100 \to 60$ | <span class="scope">Partial · 60 vs 100 sites per lead</span> | DO $I_{\min} = -4.49\times 10^{-3}$; Kondo $I = [-0.0210, +0.0114]$ |
 | **Fig. 9** | Pure Anderson ($g = 0$) net charge $N_{\mathrm{tran}}(V_{e,0})$ | $L_{\mathrm{lead}} = 100 \to 60$ | <span class="scope">Partial · 60 vs 100 sites per lead</span> | DO $16.97\times 10^{-3}$ (pub. $17.2\times 10^{-3}$); linear Kondo scaling |
@@ -60,7 +60,7 @@ We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($N_{\mathrm{bath}} = 101$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 101 vs 100 bath sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 3](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig3_corr_g0.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig3_corr_g0.webp)
@@ -90,7 +90,7 @@ We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($N_{\mathrm{bath}} = 101$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 101 vs 100 bath sites</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 4](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig4_sf_g0.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig4_sf_g0.webp)
@@ -120,7 +120,7 @@ We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($N_{\mathrm{bath}} = 101 / 100$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 101 vs 100 bath sites in a–b</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 5](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig5_eq_phonon.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig5_eq_phonon.webp)
@@ -150,7 +150,7 @@ We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced ($N_{\mathrm{bath}} = 101$, $g = 0.3, 0.8$)</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 101 vs 100 bath sites</span> ($g = 0.3, 0.8$)</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1904.00932 Fig. 6](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig6_sf_phonon.webp)](../../assets/benchmarks/shi_2019_anderson_holstein/repro_1904_fig6_sf_phonon.webp)
