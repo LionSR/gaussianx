@@ -2,6 +2,9 @@ title: Conservation laws in variational dynamics
 id: variational-geometry-of-closed-quantum-systems-arxiv200401015
 illustration: geometry
 label: Variational geometry
+order: 290
+nav_title: Non-Kähler dynamics
+nav_order: 20
 subtitle: Tangent projections
 intro: An independent Fock-space calculation identifies the two orbits in Fig. 4(a) and reveals a swap in the published legend.
 
@@ -114,3 +117,28 @@ content:
         - **Setup:** In 2D Fig. 4, Kählerized dynamics freezes identically. To separate all three principles (`lagrangian`, `mclachlan`, `kahlerized`), panels (a,b) use a 4D partially Kähler submanifold across 3 modes. It couples one $c = 1$ Kähler plane to one $c = \mathrm{sech}(0.9) = 0.6978$ non-Kähler plane. Panels (c,d) study the $\mathbb{Z}_2$-symmetric Holstein dimer ($t = 0.6$, $\omega_b = 1.0$) across its self-trapping transition ($g_c = \sqrt{\omega_b t/2} = 0.5477$). They compare linearized TDVP modes, projected Ritz eigenvalues, frozen quasiparticles, and exact Fock diagonalization. They also plot the retarded susceptibility $\chi_{xx}(\omega + i\eta)$ at $g = 0.45, \eta = 0.08$.
         - **Agreement:** Under dense $\mathrm{GL}(4)$ coordinate mixing, `project_flow` preserves intrinsic coordinate invariance to $\le 2.22 \times 10^{-15}$ for all three principles. Kählerized flow freezes the $c < 1$ sector with zero drift and conserves energy $E_0 = 1.367361$ to $1.78 \times 10^{-15}$. On the Holstein dimer, TDVP softens continuously at $g_c$. Meanwhile, Ritz levels stay gapped and obey $E_{\mathrm{var}} + \mu_k \ge E_k^{\mathrm{exact}}$ everywhere. The tangent resolvent matches the Proposition 11 spectral sum to $3.90 \times 10^{-14}$ and obeys the $f$-sum rule $\sum_n \omega_n W_n = \omega_b$ to $10^{-14}$. It also matches a real-time weak-kick run ($\epsilon = 10^{-6}$, $T = 160$) within $3.87 \times 10^{-6}$ relative error.
         - **Scope & limits:** Sec. IV.B–C of arXiv:2004.01015 has no numerical figures. We verify all panels against Fock diagonalization, coordinate-invariance tests, and sum rules.
+
+comparison:
+  order: 60
+  heading: >-
+    Hackl et al., [variational geometry of closed quantum systems](https://arxiv.org/abs/2004.01015)
+  rows:
+    - target: "4 (Ex. 20)"
+      calculation: >-
+        [Non-Kähler Lagrangian, McLachlan, and energy-constrained McLachlan
+        dynamics](geometry/README.md) ([phase portraits](geometry/fig4_principles.pdf), [diagnostics &
+        Berry phase](geometry/fig4_diagnostics.pdf)) with independent 256-dim Fock-space audit
+      limits: >-
+        `gaussianx.geometry.project_flow` matches exact closed-form $e^{t K_1}, e^{t K_2}$ to
+        $1.5\times 10^{-13}$ and Fock space to $10^{-10}$–$10^{-16}$. Compares six differences in
+        `2004.01015` (including swapped Lagrangian/McLachlan labels in Eqs. [(274)][geometry.eq274]–[(275)][geometry.eq275] and
+        `figure4.pdf`, $\phi\leftrightarrow 2\phi$, $r\to -r$, $P_{\mathrm{obs}}$ vs
+        $P_{\mathrm{orth}}$, and $\sinh(2\phi)\to\sinh(2r)$ in [Eq. (277)][geometry.eq277]).
+    - target: "Sec. IV.B–C"
+      calculation: >-
+        [4D partially Kähler 3-way divergence (`lagrangian` vs `mclachlan` vs `kahlerized`) and
+        tangent/projected/quasiparticle spectra + $\chi_{xx}(z)$](geometry/kahlerized_and_modes.pdf)
+      limits: >-
+        Independent extension illustrating nontrivial `kahlerized` dynamics (which freezes on 2D Fig.
+        4), $\mathrm{GL}(4)$ coordinate invariance, and weak-kick real-time verification of
+        `flow_susceptibility`.

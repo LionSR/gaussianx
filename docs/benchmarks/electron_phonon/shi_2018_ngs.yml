@@ -2,6 +2,9 @@ title: Polarons, spin impurities and the Holstein model
 id: non-gaussian-states-polarons-impurities-holstein-and-tangent-excitations-arxiv170705902
 illustration: phonon
 label: Electron–phonon
+order: 10
+nav_title: Polarons and impurities
+nav_order: 10
 subtitle: Lattice distortions
 intro: GaussianX moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
 
@@ -522,3 +525,79 @@ content:
 
   - text: |-
       **Scope & limits:** For $g \gtrsim 0.5$, the third and fourth tangent modes depart from exact levels 3 and 4. Multi-phonon excitations lie outside the 4-mode tangent plane. Also, [Eq. (14)][eq14] of arXiv:1707.05902 evaluates only the projected Hamiltonian $h_+$, while the full linearized flow uses $h_+ + h_-$.
+
+comparison:
+  order: 10
+  heading: >-
+    Shi, Demler & Cirac, [non-Gaussian states](https://arxiv.org/abs/1707.05902v1)
+  rows:
+    - target: "1–4"
+      calculation: >-
+        [Holstein and SSH](polaron/README.md): Newton-certified stationary sectors at 50 sites,
+        [point-by-point comparison with the digitized panels](polaron/published/README.md) and
+        [figure](polaron/published/comparison.pdf), [perturbative limits](polaron/limits.py)
+      limits: >-
+        445 of 485 digitized points lie within the reading allowance with zero fitted parameters;
+        finite-size control runs at 25 and 100 sites. Disagreements: for SSH $g=2$ the printed curve
+        follows a higher-energy stationary branch for $1.45<k<1.95$; Fig. 1(d) at $g=1.375$; and the
+        steepest profile vertices. For SSH $g=1$, the continuous minimum lies at $k^*=0.8219$ and the
+        lowest ring momentum is $2\pi\cdot7/50=0.88$. At $g\ge1.5$, both calculation and print lie
+        0.13–0.24 above second-order strong coupling.
+    - target: "5"
+      calculation: >-
+        [Return amplitudes](overlap/README.md), [two-time Gram matrices and controls](overlap/GRAM.md)
+        and [all four published parameters at $N=50$](overlap/fig5/README.md) with an undamped window
+        to $Tt_0=100$
+      limits: >-
+        All 14 printed features lie within their frequency allowances. Peak heights and widths differ
+        because the published window function and normalization remain unidentified. The matrix of
+        returns has negative eigenvalues in all four cases (strong SSH: $-0.20$ per sample), which are
+        retained unclipped. The non-negative Gram spectrum is kept as a separate observable.
+    - target: "6–7"
+      calculation: >-
+        [Real-space quench maps](polaron/quench/README.md) at 50 sites to $t=100$ for the four
+        published momenta, [figure](polaron/quench/maps.pdf)
+      limits: >-
+        Variance maxima match the printed color-bar limits within reading tolerance. The printed mean
+        panels show half of $\langle x\rangle$ and $\langle p\rangle$. Printed 7(a), labeled $k=0$,
+        shows the $k=0.88$ data. Printed variance minima lie 0.03–0.10 above the computed values
+        (cause unidentified).
+    - target: "8–10"
+      calculation: >-
+        [200-mode impurity](impurity/README.md): 550 fixed points, imaginary-time histories,
+        [comparison with the digitized panels](impurity/published.pdf), conditional Kondo density
+      limits: >-
+        $N_\perp$ is defined by [Eq. (115)][phonon.eq115] as an ansatz property. Flow and fixed point agree to
+        $10^{-12}$. The drawn Fig. 8(c) matches a vacuum flow stopped near $\tau\approx500$
+        (inferred), up to 19% above the converged $m_x$. The bound $1.5\times10^{-2}$ is exceeded by
+        1.8%. Fig. 10(b), (c) carry an unidentified constant offset of $1.3\times10^{-4}$. Fig. 9 is
+        compared visually.
+    - target: "11"
+      calculation: >-
+        [Quenches](impurity/quench.py) with every candidate label, [step, bath-size, crossover and
+        recurrence tables](impurity/quench/)
+      limits: >-
+        Panel (c) matches the text value $\alpha=1$ at $\Delta=0.01$ (the caption prints 1.2). The
+        drawn $N_\perp$ is 100 times [Eq. (115)][phonon.eq115]. Panels (d), (e) equal the $J_\perp=0$ response. The
+        crossover time of (f) grows proportionally to bath size (96 at $N_b=200$, 1090 at 1600) and
+        remains unconverged in bath size.
+    - target: "12–13"
+      calculation: >-
+        [Zero-temperature $\mu$ scans](sublattice/scans/README.md) of the SC and checkerboard branches
+        for $g/\omega_0=0.4$–$0.7$ on $10\times10$, with the Fig. 13 maps and a size control;
+        [selected stationary points](sublattice/README.md)
+      limits: >-
+        Fig. 12 is reproduced within the stroke width of the raster panels as the lowest-$\Omega$
+        branch on the published sampling grid; the transition is first order. Fig. 13 color-bar
+        bottoms agree, while the published tops lie below the computed maxima. Restricted to one
+        two-sublattice family and compared against raster digitization.
+    - target: "[14][phonon.fig14] (schematic)"
+      calculation: >-
+        [Independent tangent-space check](tangent/README.md) using the linearized flow, projected
+        Hamiltonian and quasiparticle energies. [Dressed bond against exact levels](tangent/hop0.6/bond.pdf)
+      limits: >-
+        The paper illustrates the tangent plane. In the [one-electron, one-oscillator check](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#tangent-space-excitations),
+        the lowest gap agrees with exact diagonalization within 0.42% ($t=0.6$) and 1.8% ($t=0.2$)
+        for $g\le2$. The third and fourth variational modes depart from the third and fourth exact levels beyond $g\approx0.5$. [Eq. (14)][phonon.eq14] of the
+        paper gives the projected Hamiltonian, whereas tangent dynamics follow the linearized flow.
+        Restricted to pure states.

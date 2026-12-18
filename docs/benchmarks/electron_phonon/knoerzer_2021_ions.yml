@@ -2,6 +2,9 @@ title: Spin and motion in trapped ions
 id: trapped-ion-spinholstein-models-arxiv210813730v2
 illustration: trapped-ions
 label: Trapped ions
+order: 30
+nav_title: Spin–phonon coupling in ions
+nav_order: 30
 scope_note: Figure 2 scans {measurement:phase} with checks at 48. Figure S6 covers {measurement:width}. The DMRG data come from the paper.
 
 intro: |-
@@ -344,3 +347,45 @@ content:
         alt: gaussianx 2108.13730 Fig. S6
       result: |-
         `benchmarks/ions/compute_figS6_and_fig2.py` (`gaussianx.models.ions`, saved in `benchmarks/ions/s6_domain_wall.csv`) solves $N \in \{32, 48, 64, 96\}$ at $\xi = 3, \nu = 1/2$ with the soft-limit full-polaron orbitals solver. At $N = 24$ and $48$, this matches full `(orbitals, lam, root)` optimization to $10^{-5}$ in $E/(2N)$ and $4$ significant digits in $W_z$. Panel (a) shows the $N = 48, F_z = 5.0$ phase-separated density profile ($E/(2N) = -2.01380$). The domain wall centers at $z_c = 24.50$ over sites 16–33 and reproduces the paired Friedel-like steps inside. Panel (b) tracks $\sqrt{W_{z,\mathrm{S46}}}$ sharpening as $F_z$ or $N$ grows. For $N = 32, 48, 64, 96$, $\sqrt{W_{z,\mathrm{S46}}} = 2.99, 1.58, 1.10, 0.72$ at $F_z = 8.0$. For $N = 48, 64, 96$, it gives $4.42, 2.89, 1.71$ at $F_z = 6.0$, and $9.51, 5.53, 3.20$ at $F_z = 5.0$. Panel (b) also plots the unweighted transition sum $\sum_n (1 - |\langle\sigma_n^z\rangle|)$ at $N = 48$ ($11.06 \to 1.93$).
+
+comparison:
+  order: 30
+  heading: >-
+    Knörzer et al., [trapped-ion spin–Holstein systems](https://arxiv.org/abs/2108.13730v2)
+  rows:
+    - target: "1, S1–S2"
+      calculation: >-
+        [48-site modes, exchange and couplings](ions/README.md), [panels](ions/free.pdf)
+      limits: >-
+        [Eq. (S13)][trapped-ions.eqs13] gives 91.67 at $\xi=3$. The plotted endpoint is about
+        4,200. Squaring the frequencies with the transverse coefficient from
+        [Eq. (S4)][trapped-ions.eqs4] gives 4,202 and matches the other three endpoints.
+        This interpretation of Fig. 1(b) is inferred.
+    - target: "2, S3"
+      calculation: >-
+        [Paired Jordan–Wigner strings by one
+        Pfaffian](ions/README.md#jordanwigner-strings-in-paired-states); [optimized Slater and paired
+        states on 48 sites](ions/README.md#ground-states) against [digitized S3 energies](ions/s3.csv)
+      coverage: trapped-ions.fig2
+      limits: >-
+        **Fig. 2 uses 32 ions with checks at 48.** The stiff chain at strong coupling agrees within
+        one pixel. At $F_z\le2.8$, our energy lies below both published curves. The soft chain lies
+        $0.03$ above the published NGS energy (cause unidentified). Phase boundaries are located via
+        single crossings at $N=24$, $48$, and $96$ (4.62 and 2.68 versus the quoted 4.5 and 2.6),
+        stopping at $N=96$ (a 400-site scan remains open).
+    - target: "3, S4–S5"
+      calculation: >-
+        [Textures, phonon numbers and structure factors of the optimized states](ions/ground.pdf)
+      limits: >-
+        Three of four printed DMRG phonon numbers match; $(F_z,\xi)=(1.2,-2.1)$ and S5(a) differ. DMRG
+        reference values are quoted directly from the paper.
+    - target: "S6"
+      calculation: >-
+        [Domain-wall widths and scaling ($N = 32, 48, 64, 96$, $\xi = 3, \nu =
+        1/2$)](ions/compute_figS6_and_fig2.py) ([CSV](ions/s6_domain_wall.csv), [Fig.
+        S6](ions/figS6_2108_domain_wall.pdf))
+      coverage: trapped-ions.figs6
+      limits: >-
+        **The domain-wall scan stops at 96 ions.** Reports both literal $W_{z,\mathrm{S46}}$ and
+        $\sqrt{W_{z,\mathrm{S46}}}$ up to $N = 96$ ($\sqrt{W_z} = 2.99 \to 0.72$ at $F_z = 8$).
+        Reaching $N = 400$ needs nested Pfaffian updates below $O(N^5)$.

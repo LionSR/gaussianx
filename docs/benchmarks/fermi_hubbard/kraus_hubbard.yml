@@ -2,6 +2,8 @@ title: Pairing, magnetism and loss in the Fermi–Hubbard model
 id: 2d-fermihubbard-gaussian-quartet-mathrmfsbs_4-and-dissipative-tdvp-arxiv10055284-13054577-12063102
 illustration: hubbard
 label: Fermi–Hubbard
+order: 100
+nav_title: Hubbard phases
 scope_note: The spin correlations in Fig. 10 of the 2010 study use a {measurement:lattice.local} lattice. The paper uses {measurement:lattice.paper}.
 
 intro: |-
@@ -900,3 +902,61 @@ content:
         alt: gaussianx 1206.3102 Fig. 2
       result: |-
         Theorem 1 ($\alpha$-metric independence for $\alpha \in \{0.0, 0.25, 0.5\}$) holds on $L = 2$ to `2.11e-15`, `5.55e-16`, and `4.44e-16`. On the $L = 4$ chain ($J = 1, u = 4, \mu = -2, \kappa = 1$), exact $2^8$-dimensional Lindblad flow relaxes AF order `[0.0718, 0.3705, 0.1871, 0.3705]` to `[1, 1, 1, 1]`. `evolve_dissipative_fgs` reaches the same pure steady state (`dGamma: 2.300 -> 0.020`, `drho: 0.998 -> 0.021`, `p_FGS: 0.004 -> 0.961`, `N_up(400) = 3.990`). Wick factorization produces the algebraic $1/(2 + \kappa t)$ relaxation tail.
+
+comparison:
+  order: 200
+  heading: >-
+    Kraus, Cirac, Lewenstein & Osborne — Fermi–Hubbard ([1005.5284](https://arxiv.org/abs/1005.5284),
+    [1205.5113](https://arxiv.org/abs/1205.5113), [1305.4577](https://arxiv.org/abs/1305.4577),
+    [1206.3102](https://arxiv.org/abs/1206.3102))
+  target_label: Target
+  rows:
+    - target: "2D Hubbard gHFT (`1005.5284`, Figs. 2–24 and Table I)"
+      calculation: >-
+        [Ground states and thermal pairing](kraus_hubbard/README.md) from generalized Hartree–Fock
+        theory. [Reproduction script](kraus_hubbard/reproduce_1005_5284.py)
+      coverage: hubbard.1005-fig10
+      limits: >-
+        **[Fig. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) uses 10 × 10 sites for spin
+        correlations. The paper uses 24 × 24.** The half-filled energies in Fig. 2 agree with the
+        exact gHFT solution to `2.35e-15`.
+    - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
+      calculation: >-
+        [$31\times 31$ gHFT per-$\mathbf{k}$ $\mathfrak{so}(8)$ dispersion and exact $\mathcal{O}(N)$
+        Woodbury generalized RPA](kraus_dispersion/README.md) via `observable.fermion_rpa`,
+        `observable.tangent` and `models.kraus_dispersion`. [Fig. 1][dispersion.fig1] is a schematic.
+        [Fig. 2](kraus_dispersion/fig2_uneg_31x31.pdf) and [Fig. 3](kraus_dispersion/fig3_upos_31x31.pdf)
+        compare dispersions. The [TDVP check](kraus_dispersion/fig1_tdvp_rpa_validation.pdf) and
+        [momentum-coupled RPA extension](kraus_dispersion/fig4_full_rpa_collective.pdf) are independent calculations.
+      limits: >-
+        Matches dense `tangent.linearize` to `1.5e-14` ($2\times 2$), `1.9e-6` ($2\times 3$ superfluid
+        Goldstone $\lvert\det K_4\rvert=7.0\times 10^{-15}$), and `3.5e-14` ($2\times 4$ AFM
+        spin-wave); reproduces Table I fillings (`0.828, 0.241, 0.172`), Table II `(1, 2, 3)`
+        channels, and Fig. 2 slices. Restoring cross-momentum RPA coupling and the $4\times$ TDVP
+        factor recovers the gapless Anderson–Bogoliubov sound mode ($c_s = 1.007\,t$ at $u=-4$) and
+        Néel AFM magnons converging to $2J = 8t^2/u$. For `1205.5113v1`, compare the frequency
+        scale in Eqs. [(2)][dispersion.eq2]–[(3)][dispersion.eq3] and the bare-$T$ sea fillings
+        in [Table III][dispersion.tableiii]. The [Table I][dispersion.tablei] pairing average remains open.
+    - target: 'Beyond-Gaussian $\mathrm{FSBS}_4$ (`1305.4577`, Fig. 2 & Table I)'
+      calculation: >-
+        [$10\times 10$ doped repulsive Hubbard Table I & Fig. 2, $2\times 2$ Fock ED check, and exact
+        $H_4$ control limits](kraus_hubbard/README.md) ([Fig. 2](kraus_hubbard/repro_1305_fig2.pdf),
+        [Table I CSV](kraus_hubbard/1305_4577_table1.csv)) via `vqs.QuartetGaussian`,
+        `minimizers.minimize`, and `observable.pairing_witness`
+      limits: >-
+        Exact $H_4$ limits (`< 3.6e-15`). On $10\times 10$, improves on or matches published Table I
+        with $\mathcal{M}(\rho) > 1$: $(3,-0.5)$ reaches $-155.0204$ (ref $-155.0148$,
+        $\mathcal{M}=1.197$), $(5,-1.0)$ reaches $-171.5219$ ($\mathcal{M}=1.253$), $(6,-1.5)$ reaches
+        $-209.6849$ at $N=98$ (ref $-209.3691$) and $-210.7706$ at $N=100$ with $\mathcal{M}=1.206$
+        and $S(\pi,\pi)=60.01$. [Table I][hubbard.1305-tablei] agrees with the unshifted
+        $U\sum n_\uparrow n_\downarrow + \mu\sum n$. [Eq. (84)][hubbard.1305-eq84] uses a shifted interaction.
+    - target: "Dissipative FGS TDVP (`1206.3102`, Fig. 2)"
+      calculation: >-
+        [Theorem 1 $\alpha$-metric independence ($L=2$) and $L=4$ PBC Hubbard spin-flip relaxation
+        over $0 \le t \le 400$ vs exact $2^8$-dim Lindblad](kraus_hubbard/README.md) ([Fig.
+        2](kraus_hubbard/repro_1206_fig2.pdf)) via `gaussian.lindblad` and `models.kraus_hubbard`
+      limits: >-
+        Theorem 1 verified across $\alpha \in \{0.0, 0.25, 0.5\}$ to `2.11e-15`. Reproduces AF ground
+        state $[0.0718, 0.3705, 0.1871, 0.3705]$ relaxing to pure FM steady state $[1,1,1,1]$ from
+        $\Gamma_G(0) = 0$ ($d\Gamma: 2.300 \to 0.020$, $d\rho: 0.998 \to 0.021$, $p_G: 0.004 \to
+        0.961$, $N_\uparrow \to 3.990$).

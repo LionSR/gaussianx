@@ -2,6 +2,8 @@ title: Kondo screening in a cavity
 id: cavity-enhanced-kondo-effect-arxiv240414148
 illustration: cavity-kondo
 label: Cavity Kondo effect
+order: 180
+nav_order: 40
 subtitle: A spin in a light field
 
 intro: |-
@@ -167,3 +169,16 @@ content:
         alt: gaussianx 2404.14148 Fig. 4
       result: |-
         For the four solid curves, the variational calculation at $N_{\mathrm e}=70$, $N_\Lambda=35$, $L=31$ and $\eta=1.4$ gives $1.0134, 1.0118, 1.0105, 1.0094$. The printed values are about $1.0138, 1.0121, 1.0108, 1.0096$. The overlay shows [Eq. (29)][eq29] at both 70 (dashed) and 122 (dash-dot). Its horizontal scale for 122 is calibrated to an endpoint. The [electron-count check](#note-check-the-electron-count-in-fig-4) tests both counts with the same calibration procedure.
+
+comparison:
+  order: 103
+  section: kondo
+  rows:
+    - target: "Cavity-enhanced Kondo (`2404.14148`)"
+      calculation: >-
+        [Cavity-enhanced Kondo Figs. 2–4](cavity_kondo/README.md) via `models.cavity_kondo` and
+        `SpinParityDecoupling`
+      limits: >-
+        Compares Figs. 2–4 and checks the singlet sum rule and 128-dimensional Fock ED (`< 1e-12`).
+        The [Fig. 4 check](methods/check_reproduction.py) supports 122 electrons for the analytical
+        curves after calibrating one point. The caption and variational run use 70.

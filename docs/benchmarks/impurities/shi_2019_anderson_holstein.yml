@@ -2,6 +2,9 @@ title: Transport through a vibrating molecule
 id: vibrating-andersonholstein-molecular-junction-arxiv190400932
 illustration: junction
 label: Molecular junctions
+order: 200
+nav_title: Vibrating junctions
+nav_order: 20
 scope_note: Figures 3, 4, 5a–b and 6 use {measurement:equilibrium.local} bath sites, compared with {measurement:equilibrium.paper} in the paper. Figures 7–11 use {measurement:transient.local} or {measurement:pulse.local} sites per lead. Figure 12 uses the published length of 100.
 
 intro: |-
@@ -341,3 +344,18 @@ content:
         alt: gaussianx Anderson-Holstein Extension
       result: |-
         **Diagnostics beyond arXiv:1904.00932:** [bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py) tests $L_{\mathrm{lead}} = 80$ sites per lead and exact Fock-space diagonalization at $L_{\mathrm{lead}} = 1$ ($n_{\mathrm{ph},\max} = 16$). Across the polaronic charge crossover (panel a inset), moving-polaron NGS obeys the variational bound with maximum error $5.13\times 10^{-4}$. Pure Gaussian states have maximum error $8.08\times 10^{-2}$. Across the sweep, moving-polaron NGS reduces the error by up to $8.1\times 10^3\times$. Panels (b–d) apply a strong THz pulse across $g/\omega_b \in [0, 1.2]$ with gate-compensated parameters fixed at $\tilde\varepsilon_d = -0.5$ and $\tilde U = 0.05$. At $g/\omega_b = 0.9$, freezing the polaron frame ($\dot{\boldsymbol{\lambda}} = 0$) overestimates transported charge by $+47.7\%$ ($Q_{\mathrm{end}} = 9.45\times 10^{-3}$ versus $6.40\times 10^{-3}$). At the same coupling, a pure Gaussian state ($\boldsymbol{\lambda} = 0$) underestimates post-pulse phonon pumping by $16.1\times$ ($1.02\times 10^{-3}$ versus $1.64\times 10^{-2}$).
+
+comparison:
+  order: 102
+  section: kondo
+  rows:
+    - target: "THz Anderson–Holstein (`1904.00932`)"
+      calculation: >-
+        [Vibrating Anderson–Holstein THz-STM](parity_impurity/fig7_anderson_holstein.pdf) via
+        `AndersonParity` and `models.anderson_holstein` ([notes](parity_impurity/README.md))
+      coverage: junction.fig7
+      limits: >-
+        **The gallery uses 48–60 vs 100 sites per lead in Figs. 7–11.** A separate run uses
+        $L_{\mathrm{lead}}=80$ on a CPU node (`822.7s`): sharp polaron transition, $10^3\times$ lower
+        energy error than pure Gaussian vs Fock ED, moving vs static $+47.7\%$ error, and pure
+        Gaussian $16\times$ phonon underestimate.

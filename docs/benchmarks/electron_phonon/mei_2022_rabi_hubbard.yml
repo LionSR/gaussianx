@@ -2,6 +2,9 @@ title: Trapped ions in the Rabi–Hubbard model
 id: trapped-ion-long-range-rabihubbard-model-arxiv211003227
 illustration: rabi
 label: Rabi–Hubbard
+order: 40
+nav_title: Rabi–Hubbard chains
+nav_order: 70
 scope_note: Figure S5 uses {measurement:ions.local} ions here and {measurement:ions.paper} in the paper. Figure S7 compares theory with experimental measurements.
 
 intro: |-
@@ -341,3 +344,32 @@ content:
         alt: gaussianx 2110.03227 SM Fig. S10
       result: |-
         `holstein_primakoff_dynamics` solves the exact $4N \times 4N$ linearized generator (`SM Eqs. S20–S23`, dashed) alongside exact collective Fock (solid) and zero-cutoff TD-NGSMPS (dotted/dash-dot) on calibrated $N = 4$. At weak coupling ($g/2\pi = 1\,\mathrm{kHz}$, panel a), every eigenvalue of $A$ is purely imaginary ($\max\mathrm{Re}\,\lambda = 0$), so HP tracks the full $400\,\mu\mathrm{s}$ oscillation envelope while TD-NGSMPS sits directly on exact Fock ($\mathrm{RMS} \le 2.0 \times 10^{-4}$). At strong coupling ($g/2\pi = 6\,\mathrm{kHz}$, panel b), negative-detuning counter-rotating terms trigger a parametric instability ($\max\mathrm{Re}\,\lambda = 31.34\,\mathrm{ms}^{-1}$ on $N = 4$; `31.04 ms^-1` on $N = 16$), driving HP expectations unphysically below `-1` within `30 us`, while exact spin saturation inside Fock and TD-NGSMPS keeps all spins bounded.
+
+comparison:
+  order: 160
+  heading: >-
+    Mei et al., trapped-ion long-range Rabi–Hubbard model
+    ([2110.03227](https://arxiv.org/abs/2110.03227))
+  rows:
+    - target: "2, S2, S5–S7"
+      calculation: >-
+        [Calibrate the modes](rabi_hubbard/fig_s2_mode_calibration.pdf) and follow [spin
+        correlations](rabi_hubbard/fig_main2_qpt.pdf) across the transition. [Individual
+        chains](rabi_hubbard/fig_s6_individual_sizes.pdf) and [uniform
+        chains](rabi_hubbard/fig_s5_dmrg_scaling.pdf) use different geometries.
+      coverage: rabi.figs5
+      limits: >-
+        **Fig. S5 reaches 24 of 30 ions.** The scaled correlations cross near 1.038 times the
+        mean-field coupling, compared with about 1.03 in the paper. [Fig.
+        S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) compares instantaneous ground states with
+        measured quenches.
+    - target: "3, S8–S10"
+      calculation: >-
+        [Spin dynamics](rabi_hubbard/fig_main3_dynamics.pdf) on 2, 4 and 16 ions. Check the [phonon
+        cutoff](rabi_hubbard/fig_s8_cutoff_convergence.pdf), [mode
+        populations](rabi_hubbard/fig_s9_collective_modes.pdf) and [Holstein–Primakoff
+        approximation](rabi_hubbard/fig_s10_holstein_primakoff.pdf).
+      limits: >-
+        The 16-ion curves are predictions for experimental panels 3(h–i). At strong coupling, the
+        energy drifts by 3.25% over 400 μs. The [calculation notes](rabi_hubbard/README.md) compare
+        bond dimensions 16 and 24.

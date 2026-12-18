@@ -2,6 +2,9 @@ title: Interacting fermions beyond mean field
 id: probing-equilibrium-properties-with-gaussian-states-beyond-mean-field-arxiv261119313
 illustration: fermions
 label: Interacting fermions
+order: 240
+nav_title: Beyond mean field
+nav_order: 20
 scope_note: The thermal mean-field scan reaches L = 18. The sampling runs stop at L = 10 and the Krylov calculations use smaller bases.
 
 intro: |-

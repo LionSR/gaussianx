@@ -2,6 +2,9 @@ title: A Kondo impurity between superconductors
 id: kondo-impurity-in-an-attractive-fermihubbard-superconductor-arxiv250105562
 illustration: josephson
 label: Josephson junctions
+order: 210
+nav_title: Superconducting leads
+nav_order: 30
 
 scope_note: |-
   Some panels use the published 41 × 41 lattice. Others use smaller baths or shorter leads. Separate large runs are listed under compute details.
@@ -398,3 +401,26 @@ content:
         alt: gaussianx 2501.05562 Fig. A3
       result: |-
         We evolve the junction at $L_{\mathrm{lead}} = 64$ ($N = 128$, $\Delta t = 0.10$, energy drift $\max|\Delta E| \le 1.2\times 10^{-5}$). Raising the bias voltage at fixed $J = 0.6$ and $U = 2.0$ steps through all three regimes. At $V = 0.2$, the current shows pure AC Josephson oscillations (amplitude $\pm 0.028$, period $\pi/0.2 = 15.7$). At $V = 0.4$, damped AC oscillations collapse into the CDW state near $t \approx 65$. At $V = 0.6$, large AC+DC oscillations peak at $I = 0.133$ ($t = 29$). On the finite $N = 128$ chain, their amplitude damps partially for $t \gtrsim 40$ compared with $N = 400$.
+
+comparison:
+  order: 101
+  section: kondo
+  rows:
+    - target: "1D/2D SC-Kondo YSR & two-lead transport (`2501`, `1802`)"
+      calculation: >-
+        [1D/2-lead SC YSR & $\pi$-shift](parity_impurity/fig3_sc_kondo_ysr.pdf), [2D
+        SC-Kondo](parity_impurity/fig5_2d_sc_kondo.pdf), and [two-lead Kondo/SC
+        transport](parity_impurity/fig6_two_lead_transport.pdf) via `SpinParityDecoupling` and
+        `models.kondo_parity` ([notes](parity_impurity/README.md))
+      coverage: kondo.1802-fig7
+      limits: >-
+        **The PRB transport panels use 32–48 sites per lead.** The 1D superconducting bath
+        uses $N=151$ for [Fig. 1(d)][josephson.fig1] and [Fig. 2(a)][josephson.fig2] of `2501`.
+        The [junction check][josephson.fig5] uses $L_{\mathrm{lead}}=60$ (`458.6s`, $J_c=1.704, 1.911, 2.129, 2.551$, exact $\pi$-shift and
+        $0\text{–}\pi$ junction reversal; documents a lower-energy $\pi$-kink soliton singlet at
+        $U=3.2$ vs `2501`'s reflection-even branch). The 2D equilibrium calculation uses the published $41\times 41$ lattice
+        ($N=1681, 4N=6724$ on an NVIDIA V100 GPU, `6782.3s`: $J_c=1.9314$, $\Delta_{(0,0)}: +0.3279\to
+        -0.0588$, $\max\lvert\Sigma_\chi+3/4\rvert=2.51\times 10^{-4}$). The separate two-lead run uses
+        $L_{\mathrm{lead}}=100$ ($N=200$, 3 GPUs: unitary plateau $G=1.998\,e^2/h$ + reflection at
+        $t_{\mathrm{ref}}\approx 100$, SC Andreev peak $G_{\mathrm{diff}}=2.586\,e^2/h$, AC Josephson
+        $\omega_I=1.179\approx 2V=1.200$).

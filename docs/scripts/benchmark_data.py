@@ -418,7 +418,10 @@ def check_page(page: dict) -> None:
 
 @cache
 def catalog() -> dict[str, dict]:
-    """Key pages by their shared illustration so a title change keeps its links."""
+    """Discover the records. Each one carries its own position, so no list names them.
+
+    Pages are keyed by their shared illustration so a title change keeps its links.
+    """
     pages = {}
     for path in sorted(DATA.glob("*/*.yml")):
         page = read(path)
@@ -437,20 +440,15 @@ def catalog() -> dict[str, dict]:
                     )
         pages[key] = page
 
-    index = read(DATA / "index.yml")
-    keys = index["cards"]
-    if sorted(pages) != sorted(keys):
-        raise ValueError(f"Check the cards in index.yml against {sorted(pages)}")
-    if set(index["groups"]) != {p["path"].split("/")[0] for p in pages.values()}:
+    groups = read(DATA / "index.yml")["groups"]
+    if set(groups) != {p["path"].split("/")[0] for p in pages.values()}:
         raise ValueError("Check the topic directories against the groups in index.yml")
-    return {key: pages[key] for key in keys}
+    return dict(sorted(pages.items(), key=lambda item: (position(item[1]), item[0])))
 
 
-def paper_count() -> int:
-    return len(
-        {
-            p["arxiv"].split("v")[0]
-            for page in catalog().values()
-            for p in page["papers"]
-        }
-    )
+def position(page: dict, field: str = "order") -> float:
+    """A record without a position follows the others, sorted by its key."""
+    value = page.get(field, math.inf)
+    if type(value) not in (int, float):
+        raise ValueError(f"{page['path']}: {field} must be a number")
+    return value

@@ -2,6 +2,8 @@ title: Hubbard fermions on chains and square lattices
 id: 1d-and-2d-attractive-and-repulsive-fermihubbard-fgs-arxiv230806700
 illustration: binding
 label: Hubbard pairs
+order: 120
+nav_title: Pair binding
 subtitle: Chains and squares
 scope_note: In Figs. 4–6 the Monte Carlo and experimental reference points come from published data.
 
@@ -250,3 +252,27 @@ content:
         alt: gaussianx 2308.06700 Fig. 6
       result: |-
         `solve_imbalanced_ph_hubbard_fgs` solves the exact particle–hole dual repulsive model and maps back to exact $(\rho_\uparrow, 1 - \rho_\uparrow)$ via `align_spin_sz_zero` and `partial_particle_hole_state`. In (a–b), allowing unrestricted spin-mixed FFLO pairing (dots) cuts strong-coupling errors at $U/t = -12$ far below both collinear SDW (dashed) and published Fig. 6(b): `0.30%` vs. `1.47%` ($\rho_\uparrow = 1/8$), `1.43%` vs. `3.16%` ($\rho_\uparrow = 1/4$), and `2.88%` vs. `4.01%` ($\rho_\uparrow = 3/8$). In (c), 2D $10\times 10$ energies at $U/t = -12$ reach `-0.9417`, `-2.2327`, `-3.8290`, and `-6.3225` (matching published values to 4–5 digits). In (d), the half-filled repulsive double occupancy $\tilde{d} = \tfrac{1}{2} - d$ drops from `0.2500` ($\tilde{U} = 0$) to `0.0247` ($\tilde{U}/t = 12$), tracking both Boll et al. (2016) and Cocchi–Köhl et al. (2016) measurements.
+
+comparison:
+  order: 210
+  heading: >-
+    Shi, He, Liu & Zhang — 1D & 2D Fermi–Hubbard FGS ([2308.06700](https://arxiv.org/abs/2308.06700))
+  rows:
+    - target: "1–6"
+      calculation: >-
+        [Two-body binding energy, 1D ($L=20, 40, 60$) & 2D ($L=4, 6, 8, 10$) balanced and
+        spin-imbalanced FGS, exact finite-$L$ 1D Lieb–Wu Bethe Ansatz, folded-ring `quimb` DMRG2
+        ($\chi=48$) checkpoints, and particle–hole dual repulsive Hubbard](hubbard_fgs/README.md)
+        ([reproduce_2308_06700.py](hubbard_fgs/reproduce_2308_06700.py)) via `models.hubbard_fgs` and
+        `minimizers.fermion_cayley_bb_jit`
+      limits: >-
+        Runs at full published sizes on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `330.4 s`, including
+        `186.4 s` for 5 DMRG2 checkpoints). Matches the [Eq. (23)][binding.eq23] two-body $E_b/t$ (`6.77033` 1D,
+        `3.65323` 2D at $U=-10$; Riemannian diff `1.52e-7`), 1D error peaks (`3.83%` $\rho=1/4$,
+        `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced), 2D error peaks
+        (`3.82%` $L=6$, `3.26%` $L=10$ $\rho=1/4$; `2.31%` $\rho=1/2$), Hartke (2022) &
+        Boll/Cocchi–Köhl (2016) optical-lattice data, and 2D $10\times 10$ imbalanced energies to 4–5
+        digits (`-0.9417, -2.2327, -3.8290, -6.3225`). Unrestricted FFLO FGS cuts 1D imbalanced errors
+        at $U=-12$ from `1.47% / 3.16% / 4.01%` down to `0.30% / 1.43% / 2.88%`. 2D QMC and
+        experimental overlays use the paper's reference anchors; flags published Fig. 2(b)'s
+        under-converged $L=60$ MPS curve for $U \le -9$.

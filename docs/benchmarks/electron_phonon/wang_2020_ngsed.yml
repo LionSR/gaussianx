@@ -2,6 +2,9 @@ title: Hubbard–Holstein order and pump dynamics
 id: 2d-hubbardholstein-ngsed-and-td-ngsed-pump-dynamics-arxiv191001792-210103495
 illustration: charge-order
 label: Hubbard–Holstein
+order: 60
+nav_title: Hubbard–Holstein (NGSED)
+nav_order: 40
 scope_note: The electronic solver uses {measurement:combined.local} sites, compared with {measurement:combined.paper} in the papers. Some mean-field and Gaussian checks use all {measurement:combined.paper}.
 
 intro: |-
@@ -677,3 +680,38 @@ content:
 
   - text: |-
       See the [Jiang & Shi comparison](jiang_2026_ngsmps.md) for smaller chains and cylinders with exact electrons and a separate MPS implementation.
+
+comparison:
+  order: 140
+  heading: >-
+    Wang et al., Hubbard–Holstein NGSED & TD-NGSED ([1910.01792](https://arxiv.org/abs/1910.01792),
+    [2101.03495](https://arxiv.org/abs/2101.03495))
+  rows:
+    - target: >-
+        2020 · Figs. 2–10, [A1][charge-order.1910-figa1], [B1][charge-order.1910-figb1],
+        [C1][charge-order.1910-figc1]–[C2][charge-order.1910-figc2], [D1][charge-order.1910-figd1],
+        [E1][charge-order.1910-fige1]–[E2][charge-order.1910-fige2]
+      calculation: >-
+        [Alternating Lanczos–phonon NGSED](ngsed/README.md) with `ExactKet`, `WeylLangFirsov` and
+        `models.ngsed`. [Fock ED and Holstein checks](ngsed/fig1_validation_and_holstein.pdf),
+        [phase diagram](ngsed/fig2_hh_phase_diagram.pdf) and
+        [appendix comparisons](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-11-appendix-a1-finite-temperature-convergence-vs-beta-1t).
+      coverage: charge-order.1910-fig2
+      limits: >-
+        **NGSED uses 8 or 10 sites, compared with 16 in the paper.** The four-mode Fock ED
+        check agrees to `< 1e-13`. On the 10-site tilted periodic cluster ($D=63{,}504$, NVIDIA
+        V100 GPU), the AFM–CDW boundary falls below $u=2\lambda$. For $\lambda=2$,
+        `u_cross = 3.592` at $\omega=5t$ and `3.000` at $\omega=t$. The $4\times 4$ cluster
+        ($D>10^8$) exceeds the available memory for exact-sector Lanczos.
+    - target: "2021 · Figs. 2–8"
+      calculation: >-
+        [Kählerized TD-NGSED](ngsed/README.md) with `geometry.krylov` and `models.ngsed`.
+        [Pump dynamics and the Fig. 5 check](ngsed/fig3_td_ngsed_pump.pdf).
+      coverage: charge-order.2101-fig2
+      limits: >-
+        **Doped pump runs use 8–10 sites vs 16.** For [Fig. 5][charge-order.2101-fig5], an
+        [eight-site check](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5)
+        tests three pulse widths. Late-time pairing remains open. The ten-site control gives
+        $S_0=3.86$. The doped run shows light-driven CDW melting ($N(\pi,\pi): 4.134 \to 1.530$)
+        and resonant enhancement of dressed $d$-wave pairing ($P^{(d)}: 0.112 \to 0.253$) with
+        reduced coherence length ($\xi_d: 0.370 \to 0.319$).

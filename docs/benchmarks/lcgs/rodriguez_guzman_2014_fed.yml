@@ -2,6 +2,9 @@ title: Restoring symmetry in the Hubbard model
 id: multireference-symmetry-projected-hubbard-fed-arxiv14082567
 illustration: symmetry
 label: Symmetry restoration
+order: 250
+nav_title: Projected determinants
+nav_order: 30
 scope_note: The lattice sizes match. The local calculation uses 1–6 collinear determinants, compared with 10–160 determinants in the paper.
 
 intro: |-
