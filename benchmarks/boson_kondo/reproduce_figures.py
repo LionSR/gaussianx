@@ -1,18 +1,20 @@
 """Strict 1-to-1 figure reproductions of arXiv:1905.08523 (Figs. 2-5) and
 arXiv:1905.09615 (Figs. 1-5 & App. Fig. 1) using gaussianx.
 
-Reuses full paper-resolution (N_b = 80, N_grid = 1600) cached datasets from
-`fig1_ramsey.csv`, `fig2_mobile_vs_static.csv`, `fig3_scaling.csv`, and
-`fig4_validation.csv`, and computes & caches all missing trajectories/MC ensembles
-into `boson_kondo_extra.npz` (at N_b = 32, N_grid = 1200 for fast local CPU
-execution; converged to <1% against N_b = 80).
+Figs. 2, 3, 5(a) and 1905.09615 Fig. 2 and App. Fig. 1 read the `N_b = 80` CSV tables of
+`reproduce_boson_kondo.py`. The remaining real-time trajectories run in three stages:
 
-Outputs 10 standalone 1-to-1 PDFs in `benchmarks/boson_kondo/` and 10 WebPs
-(`max_width=1650`) in `docs/assets/benchmarks/ashida_2019_boson_kondo/`.
+- `points`: integrate one shard of `trajectory_points()` for a basis (`--n-modes`, `--n-grid`)
+  and time-step scale; each trajectory is saved under `--points-dir`.
+- `merge`: write `boson_kondo_extra.npz` from the target basis (published `N_b = 80`), the
+  static m -> inf Monte Carlo, `convergence.csv` across all complete bases and `metrics.json`.
+- `plot`: render the 10 PDFs and WebPs from the saved files.
 """
 
 import argparse
+import json
 import math
+import re
 import time
 from pathlib import Path
 
@@ -28,7 +30,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
-from gaussianx.experiment import read_rows
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
@@ -46,200 +48,194 @@ CYAN = "#00A6D6"
 MAGENTA = "#C51B7D"
 
 
+XXZ_RHOS = (6.0e11, 1.2e12, 3.0e12)
+ISO_RHOS = (0.6e12, 1.2e12, 1.8e12, 3.0e12, 4.5e12, 6.0e12)
+ISO_HZ = (-120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0, 120.0)
+XXZ_HZ = (-62.0, -41.0, -21.0, 0.0, 21.0, 41.0, 62.0)
+
+
 def _penalty_schedule(rho_cm3: float, anisotropy: float, *, lam0: float = 400.0, rho0: float = 6.0e11) -> float:
     return float(lam0 * anisotropy * math.sqrt(rho_cm3 / rho0))
 
 
-def _safe_dt(lam: float, *, cap: float = 0.00022) -> float:
+def _safe_dt(lam: float, *, cap: float) -> float:
+    """RK4 step that keeps the App. C penalty stable (lam * dt <= 0.113)."""
     return float(min(cap, 0.113 / max(lam, 1e-6)))
 
 
-def _peak_mean_freq(t: np.ndarray, mz: np.ndarray, f_lo: float = 80.0, f_hi: float = 900.0, t_max: float | None = None):
-    if t_max is not None:
-        m = t <= t_max + 1e-9
-        t_u, mz_u = t[m], mz[m]
-    else:
-        t_u, mz_u = t, mz
-    om = jnp.linspace(f_lo, f_hi, 1641)
-    sp = np.asarray(bk.magnetization_spectrum(jnp.asarray(t_u), jnp.asarray(mz_u), om, subtract_mean=True, hann=True))
-    om_np = np.asarray(om)
-    pk = int(np.argmax(sp))
-    win = np.abs(om_np - om_np[pk]) <= 40.0
+def _peak_mean_freq(t: np.ndarray, mz: np.ndarray, f_lo: float, f_hi: float, t_max: float):
+    r"""Spectral-weight mean frequency within 40 kHz of the main peak of $\tilde m_z(\omega)$."""
+    m = t <= t_max + 1e-9
+    om = np.linspace(f_lo, f_hi, 1641)
+    sp = np.asarray(bk.magnetization_spectrum(jnp.asarray(t[m]), jnp.asarray(mz[m]), jnp.asarray(om), subtract_mean=True, hann=True))
+    win = np.abs(om - om[int(np.argmax(sp))]) <= 40.0
     w = sp[win] ** 2
-    om_mean = float(np.sum(om_np[win] * w) / max(float(np.sum(w)), 1e-15))
-    return om_mean, om_np, sp
+    return float(np.sum(om[win] * w) / max(float(np.sum(w)), 1e-15))
 
 
-def compute_extra_data(*, n_modes: int = 32, n_grid: int = 1200) -> dict:
-    """Compute all missing trajectories & MC ensembles and save to NPZ cache."""
-    t_all = time.perf_counter()
-    data = {}
+def _revivals(t: np.ndarray, S: np.ndarray, t_min: float = 0.1, half_width: float = 0.06) -> tuple[np.ndarray, np.ndarray]:
+    r"""Times and heights of the Ramsey revivals: maxima of $|S(t)|$ within $\pm$`half_width` ms, after `t_min`."""
+    a = np.abs(S)
+    w = int(round(half_width / (t[1] - t[0])))
+    envelope = np.lib.stride_tricks.sliding_window_view(np.pad(a, w, constant_values=-1.0), 2 * w + 1).max(axis=1)
+    i = np.flatnonzero((a == envelope) & (t > t_min) & (t < t[-1] - half_width))
+    return t[i], a[i]
+
+
+def trajectory_points(dt_scale: float = 1.0, lam_scale: float = 1.0) -> list[dict]:
+    """All real-time trajectories of the gallery, in a fixed order (one Slurm array task each).
+
+    `dt_scale` divides every step (time-step check); `lam_scale` multiplies the unreported App. C
+    penalty strength (sensitivity check), with the step shortened to keep RK4 stable.
+    """
+    xxz = math.sqrt(2.0)
+
+    def point(name, rho, aniso, hz, lam, cap, n_steps, stride, ket):
+        dt0 = _safe_dt(lam, cap=cap)
+        lam *= lam_scale
+        dt = _safe_dt(lam, cap=cap) / dt_scale
+        if n_steps is None:  # integrate to T = 1.01 ms
+            n_steps = int(math.ceil(1.01 / dt / stride)) * stride
+        else:  # keep the time window of the unscaled run
+            n_steps = int(round(n_steps * dt0 / dt))
+        return dict(name=name, rho=rho, anisotropy=aniso, hz=float(hz), lam=lam, dt=dt, n_steps=n_steps, stride=stride, ket=ket)
+
+    pts = []
+    # 1905.09615 Figs. 1 and 3: XXZ Ramsey S(t) and m_z(t) to T = 1.0 ms.
+    for rho in XXZ_RHOS:
+        pts.append(point(f"xxz_{rho:.1e}", rho, xxz, 0.0, _penalty_schedule(rho, xxz), 2.0e-4, None, 8, True))
+    # 1905.08523 Fig. 4(a): isotropic density scan, h_z = 0.
+    for i, rho in enumerate(ISO_RHOS):
+        pts.append(point(f"iso_wf_{i}", rho, 1.0, 0.0, _penalty_schedule(rho, 1.0), 1.8e-4, 2800, 4, False))
+    # 1905.08523 Fig. 4(b): isotropic Zeeman scan at rho = 1.8e12.
+    lam = _penalty_schedule(1.8e12, 1.0)
+    for i, hz in enumerate(ISO_HZ):
+        pts.append(point(f"iso_hz_{i}", 1.8e12, 1.0, hz, lam, 1.6e-4, 2800, 4, False))
+    # 1905.09615 Fig. 4 and 1905.08523 Fig. 5(b): XXZ Zeeman scan at rho = 6e11, scheduled and low penalty.
+    lam = _penalty_schedule(6.0e11, xxz)
+    for i, hz in enumerate(XXZ_HZ):
+        pts.append(point(f"xxz_hz_{i}", 6.0e11, xxz, hz, lam, 1.9e-4, 2800, 4, False))
+        pts.append(point(f"xxz_hz_lo_{i}", 6.0e11, xxz, hz, 120.0, 1.9e-4, 2800, 4, False))
+    return pts
+
+
+def _config_dir(points_dir: Path, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float) -> Path:
+    return points_dir / f"nb{n_modes}_grid{n_grid}_dt{dt_scale:g}_lam{lam_scale:g}"
+
+
+def run_points(points_dir: Path, *, n_modes: int, n_grid: int, dt_scale: float, lam_scale: float, shard: int, shards: int) -> None:
+    """Integrate this shard's trajectories and save each one."""
+    out = _config_dir(points_dir, n_modes, n_grid, dt_scale, lam_scale)
+    out.mkdir(parents=True, exist_ok=True)
+    todo = [p for i, p in enumerate(trajectory_points(dt_scale, lam_scale)) if i % shards == shard]
     with jax.enable_x64():
-        print(f"[1/5] Building 87Rb(87s) bath (N_b={n_modes}, N_grid={n_grid})...", flush=True)
         bath = bk.build_rydberg_bath(n_modes=n_modes, n_grid=n_grid)
-        aniso_xxz = math.sqrt(2.0)
-
-        # ------------------------------------------------------------------
-        # 1. XXZ long Ramsey trajectories out to T = 1.0 ms (for 1905.09615 Fig. 1 & Fig. 3)
-        # Use fixed n_steps per run? Better: use common n_steps=5600, stride=8 -> 1 XLA compile!
-        # Wait: at 3e12, dt=0.000089 -> 5600 steps = 0.50 ms; we want T=1.0 ms for 6e11 and 1.2e12,
-        # and at least T=0.52 ms for 3e12 (actually S(t) at 3e12 decays to 1e-11 by 0.5 ms,
-        # and let's do 2 chunks of 5600 steps = 1.0 ms for 3e12 using the SAME single XLA kernel!).
-        # ------------------------------------------------------------------
-        print("[2/5] Running XXZ T=1.0 ms Ramsey + m_z(t) trajectories (1905.09615 Figs. 1 & 3)...", flush=True)
-        xxz_rhos = [6.0e11, 1.2e12, 3.0e12]
-        n_chunk = 5600
-        stride = 8
-        for rho in xxz_rhos:
+        for p in todo:
             t0 = time.perf_counter()
-            lam = _penalty_schedule(rho, aniso_xxz)
-            dt = _safe_dt(lam, cap=0.00020)
-            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=0.0, lam=lam)
-            ket0 = bk.initial_state(bath, rho, ket=True)
-            tr1 = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=n_chunk, stride=stride, track_overlap=True)
-            jax.block_until_ready(tr1.mz)
-            t_cur = np.asarray(tr1.t)
-            S_cur = np.asarray(tr1.S)
-            mz_cur = np.asarray(tr1.mz)
-            # If T < 0.99 ms, run a second chunk from final_ket? Note BosonKet.overlap in evolve uses
-            # the passed state0 as reference, so for S(t) we compute overlap against original ket0, OR
-            # even simpler: just choose dt slightly smaller or run a second chunk for 1.2e12 & 3.0e12!
-            # Wait: for 6e11: 5600 * 0.0001997 = 1.12 ms (1 chunk > 1.0 ms!)
-            # For 1.2e12: 5600 * 0.0001412 = 0.79 ms -> run 2nd chunk? No, overlap ref changes in evolve_bosonic_kondo!
-            # Better: run n_steps=7200 for 1.2e12 (1.02 ms) and n_steps=11400 for 3.0e12 (1.02 ms) -- wait, let's check
-            # compile overhead: only ~2.5s per compile at N_b=32! So exact T=1.01 ms in ONE call is super clean!
-            if t_cur[-1] < 0.99:
-                n_full = int(math.ceil(1.01 / dt / stride)) * stride
-                tr1 = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=n_full, stride=stride, track_overlap=True)
-                jax.block_until_ready(tr1.mz)
-                t_cur = np.asarray(tr1.t)
-                S_cur = np.asarray(tr1.S)
-                mz_cur = np.asarray(tr1.mz)
-            _, dmf = bk.mean_field_ramsey(bath, rho, tr1.t[:2])
-            tag = f"xxz_{rho:.1e}"
-            data[f"{tag}_t"] = t_cur
-            data[f"{tag}_S"] = S_cur
-            data[f"{tag}_mz"] = mz_cur
-            data[f"{tag}_dmf"] = np.asarray(float(dmf))
-            print(
-                f"      {tag}: T={t_cur[-1]:.3f} ms, dt={dt:.6f}, lam={lam:.0f}, "
-                f"mz_min={mz_cur.min():.3f}, |S(1ms)|={abs(S_cur[np.argmin(np.abs(t_cur-1.0))]):.2e} ({time.perf_counter()-t0:.1f}s)",
-                flush=True,
-            )
+            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=p["anisotropy"], hz=p["hz"], lam=p["lam"])
+            st0 = bk.initial_state(bath, p["rho"], ket=p["ket"])
+            tr = bk.evolve_bosonic_kondo(H, st0, dt=p["dt"], n_steps=p["n_steps"], stride=p["stride"], track_overlap=p["ket"])
+            data = dict(t=np.asarray(tr.t), mz=np.asarray(tr.mz), drift=np.max(np.abs(np.asarray(tr.S_tot_z) - 1.0)))
+            if p["ket"]:
+                data.update(S=np.asarray(tr.S), dmf=np.asarray(float(bk.mean_field_ramsey(bath, p["rho"], tr.t[:2])[1])))
+            np.savez_compressed(out / f"{p['name']}.npz", **data)
+            print(f"{p['name']}: T={data['t'][-1]:.3f} ms, drift={float(data['drift']):.3g}, {time.perf_counter() - t0:.1f}s", flush=True)
 
-        # ------------------------------------------------------------------
-        # 2. Isotropic SU(2) density waterfall (1905.08523 Fig. 4a):
-        #    rho in [0.6, 1.2, 1.8, 3.0, 4.5, 6.0] x 10^12, h_z = 0
-        #    All share n_steps=2800, stride=4, track_overlap=False -> SINGLE XLA compile!
-        # ------------------------------------------------------------------
-        print("[3/5] Running ISO density & Zeeman scans (1905.08523 Fig. 4a & 4b)...", flush=True)
-        iso_wf_rhos = [0.6e12, 1.2e12, 1.8e12, 3.0e12, 4.5e12, 6.0e12]
-        data["iso_wf_rhos"] = np.asarray(iso_wf_rhos)
-        for idx, rho in enumerate(iso_wf_rhos):
-            t0 = time.perf_counter()
-            lam = _penalty_schedule(rho, 1.0)
-            dt = _safe_dt(lam, cap=0.00018)
-            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=1.0, hz=0.0, lam=lam)
-            st0 = bk.initial_state(bath, rho, ket=False)
-            tr = bk.evolve_bosonic_kondo(H, st0, dt=dt, n_steps=2800, stride=4, track_overlap=False)
-            jax.block_until_ready(tr.mz)
-            t_np = np.asarray(tr.t)
-            mz_np = np.asarray(tr.mz)
-            om_m, _, _ = _peak_mean_freq(t_np, mz_np, f_lo=100.0, f_hi=900.0, t_max=0.20)
-            data[f"iso_wf_{idx}_t"] = t_np
-            data[f"iso_wf_{idx}_mz"] = mz_np
-            data[f"iso_wf_{idx}_om"] = np.asarray(om_m)
-            print(f"      ISO rho={rho:.1e}: T={t_np[-1]:.3f} ms, om_mean={om_m:.1f} kHz ({time.perf_counter()-t0:.1f}s)", flush=True)
 
-        # Isotropic Zeeman waterfall at rho = 1.8e12 (1905.08523 Fig. 4b):
-        # 9 fields from -120 to +120 kHz in steps of 30 kHz (same n_steps=2800 -> ZERO recompile!)
-        iso_hz_vals = np.array([-120.0, -90.0, -60.0, -30.0, 0.0, 30.0, 60.0, 90.0, 120.0])
-        data["iso_hz_vals"] = iso_hz_vals
-        lam_iso18 = _penalty_schedule(1.8e12, 1.0)
-        dt_iso18 = _safe_dt(lam_iso18, cap=0.00016)
-        st_iso18 = bk.initial_state(bath, 1.8e12, ket=False)
-        for idx, hz in enumerate(iso_hz_vals):
-            t0 = time.perf_counter()
-            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=1.0, hz=float(hz), lam=lam_iso18)
-            tr = bk.evolve_bosonic_kondo(H, st_iso18, dt=dt_iso18, n_steps=2800, stride=4, track_overlap=False)
-            jax.block_until_ready(tr.mz)
-            t_np = np.asarray(tr.t)
-            mz_np = np.asarray(tr.mz)
-            om_m, _, _ = _peak_mean_freq(t_np, mz_np, f_lo=150.0, f_hi=650.0, t_max=0.30)
-            data[f"iso_hz_{idx}_t"] = t_np
-            data[f"iso_hz_{idx}_mz"] = mz_np
-            data[f"iso_hz_{idx}_om"] = np.asarray(om_m)
-            print(f"      ISO 1.8e12 hz={hz:+6.1f} kHz: om_mean={om_m:.1f} kHz, mz_min={mz_np.min():.3f} ({time.perf_counter()-t0:.1f}s)", flush=True)
-
-        # ------------------------------------------------------------------
-        # 3. XXZ Zeeman scan at rho = 6e11 out to T = 0.52 ms (1905.09615 Fig. 4 & 1905.08523 Fig. 5b)
-        #    7 fields: {-62, -41, -21, 0, +21, +41, +62} kHz (same n_steps=2800, dt=0.00019 -> T=0.532 ms!)
-        # ------------------------------------------------------------------
-        print("[4/5] Running XXZ Zeeman scan at rho=6e11 out to T=0.53 ms (1905.09615 Fig. 4 & 1905.08523 Fig. 5b)...", flush=True)
-        xxz_hz_vals = np.array([-62.0, -41.0, -21.0, 0.0, 21.0, 41.0, 62.0])
-        data["xxz_hz_vals"] = xxz_hz_vals
-        lam_xxz6 = _penalty_schedule(6.0e11, aniso_xxz)
-        dt_xxz6 = _safe_dt(lam_xxz6, cap=0.00019)
-        st_xxz6 = bk.initial_state(bath, 6.0e11, ket=False)
-        for idx, hz in enumerate(xxz_hz_vals):
-            t0 = time.perf_counter()
-            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=float(hz), lam=lam_xxz6)
-            tr = bk.evolve_bosonic_kondo(H, st_xxz6, dt=dt_xxz6, n_steps=2800, stride=4, track_overlap=False)
-            jax.block_until_ready(tr.mz)
-            t_np = np.asarray(tr.t)
-            mz_np = np.asarray(tr.mz)
-            om_m, _, _ = _peak_mean_freq(t_np, mz_np, f_lo=150.0, f_hi=520.0, t_max=0.45)
-            data[f"xxz_hz_{idx}_t"] = t_np
-            data[f"xxz_hz_{idx}_mz"] = mz_np
-            data[f"xxz_hz_{idx}_om"] = np.asarray(om_m)
-            # Also run low-lambda (lam=120) comparison for Fig. 5b transparency
-            H_lo = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=float(hz), lam=120.0)
-            tr_lo = bk.evolve_bosonic_kondo(H_lo, st_xxz6, dt=0.00019, n_steps=2800, stride=4, track_overlap=False)
-            jax.block_until_ready(tr_lo.mz)
-            om_lo, _, _ = _peak_mean_freq(np.asarray(tr_lo.t), np.asarray(tr_lo.mz), f_lo=80.0, f_hi=420.0, t_max=0.45)
-            data[f"xxz_hz_lo_{idx}_om"] = np.asarray(om_lo)
-            print(f"      XXZ 6e11 hz={hz:+5.1f} kHz: om(lam=566)={om_m:.1f}, om(lam=120)={om_lo:.1f}, mz_min={mz_np.min():.3f} ({time.perf_counter()-t0:.1f}s)", flush=True)
-
-        # ------------------------------------------------------------------
-        # 4. Exact m -> inf static central-spin MC for 1905.09615 Fig. 5 (XXZ, rho=6e12, 10000 samples, T=0.5 ms)
-        #    AND high-sample ISO MC (8000 samples) for crisp histogram in 1905.08523 Fig. 2(c,d)
-        # ------------------------------------------------------------------
-        print("[5/5] Running exact m -> inf static central-spin MC (10,000 samples XXZ 6e12 + 8,000 samples ISO)...", flush=True)
-        t0 = time.perf_counter()
-        bath_mc = bk.build_rydberg_bath(n_modes=32, n_grid=1600)
-        om_mc_f5 = jnp.linspace(-800.0, 10.0, 811)
-        t_mc_f5 = jnp.linspace(0.0, 0.50, 501)
-        mc_xxz6 = bk.static_central_spin_mc(
-            jax.random.PRNGKey(9615),
-            bath_mc.r_grid,
-            bath_mc.V_0,
-            bath_mc.g_r,
-            aniso_xxz * bath_mc.g_r,
-            rho_cm3=6.0e12,
-            r_min=2200.0,
-            r_max=18000.0,
-            n_samples=10000,
-            t_grid=t_mc_f5,
-            omega_grid=om_mc_f5,
-            gamma=8.0,
-            n_traces=6,
+def _static_mc() -> dict:
+    """Exact m -> inf central-spin MC for 1905.09615 Fig. 5 (XXZ, rho = 6e12, 10^4 samples)."""
+    with jax.enable_x64():
+        bath = bk.build_rydberg_bath(n_modes=32, n_grid=1600)  # MC uses only the radial potentials
+        mc = bk.static_central_spin_mc(
+            jax.random.PRNGKey(9615), bath.r_grid, bath.V_0, bath.g_r, math.sqrt(2.0) * bath.g_r,
+            rho_cm3=6.0e12, r_min=2200.0, r_max=18000.0, n_samples=10000,
+            t_grid=jnp.linspace(0.0, 0.50, 501), omega_grid=jnp.linspace(-800.0, 10.0, 811), gamma=8.0, n_traces=6,
         )
-        jax.block_until_ready(mc_xxz6.A_omega)
-        data["mc_xxz6_om"] = np.asarray(mc_xxz6.omega)
-        data["mc_xxz6_A"] = np.asarray(mc_xxz6.A_omega)
-        data["mc_xxz6_t"] = np.asarray(mc_xxz6.t)
-        data["mc_xxz6_mz"] = np.asarray(mc_xxz6.mz_mean)
-        data["mc_xxz6_traces"] = np.asarray(mc_xxz6.mz_samples)
-        data["mc_xxz6_mean_om"] = np.asarray(float(mc_xxz6.mean_omega))
-        print(
-            f"      XXZ MC 6e12 (10k samples, {time.perf_counter()-t0:.1f}s): "
-            f"<om>={float(mc_xxz6.mean_omega):.1f} kHz, mz_late={float(jnp.mean(mc_xxz6.mz_mean[100:])):.3f}",
-            flush=True,
+        return dict(
+            mc_xxz6_om=np.asarray(mc.omega), mc_xxz6_A=np.asarray(mc.A_omega), mc_xxz6_t=np.asarray(mc.t),
+            mc_xxz6_mz=np.asarray(mc.mz_mean), mc_xxz6_traces=np.asarray(mc.mz_samples),
+            mc_xxz6_mean_om=np.asarray(float(mc.mean_omega)),
         )
 
-    np.savez_compressed(CACHE_PATH, **data)
-    print(f"Saved extra cache to {CACHE_PATH} in {time.perf_counter()-t_all:.1f}s.", flush=True)
-    return data
+
+def _summary(pts: dict[str, dict]) -> dict:
+    """Peak frequencies and revival measures derived from one configuration's trajectories."""
+    s = {}
+    for rho in XXZ_RHOS:
+        p = pts[f"xxz_{rho:.1e}"]
+        tr, hr = _revivals(p["t"], p["S"])
+        m5 = p["t"] <= 0.505
+        s[f"xxz_{rho:.1e}"] = dict(
+            om=_peak_mean_freq(p["t"][m5], p["mz"][m5], 150.0, 850.0, 0.35),
+            mz_min=float(p["mz"][m5].min()), drift=float(p["drift"]),
+            revival_t=[round(float(x), 4) for x in tr[:4]], revival_abs=[float(x) for x in hr[:4]],
+        )
+    for i in range(len(ISO_RHOS)):
+        p = pts[f"iso_wf_{i}"]
+        s[f"iso_wf_{i}"] = dict(om=_peak_mean_freq(p["t"], p["mz"], 100.0, 900.0, 0.20), drift=float(p["drift"]))
+    for i in range(len(ISO_HZ)):
+        p = pts[f"iso_hz_{i}"]
+        s[f"iso_hz_{i}"] = dict(om=_peak_mean_freq(p["t"], p["mz"], 150.0, 650.0, 0.30), mz_min=float(p["mz"].min()))
+    for i in range(len(XXZ_HZ)):
+        p, lo = pts[f"xxz_hz_{i}"], pts[f"xxz_hz_lo_{i}"]
+        s[f"xxz_hz_{i}"] = dict(om=_peak_mean_freq(p["t"], p["mz"], 150.0, 520.0, 0.45), mz_min=float(p["mz"].min()))
+        s[f"xxz_hz_lo_{i}"] = dict(om=_peak_mean_freq(lo["t"], lo["mz"], 80.0, 420.0, 0.45))
+    return s
+
+
+def _slopes(summary: dict) -> dict:
+    """Least-squares sqrt(rho) prefactor and field slopes d(omega)/d(h_z) of one configuration."""
+    rho = np.asarray(ISO_RHOS) / 1e12
+    om = np.array([summary[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))])
+    rho_x = np.asarray(XXZ_RHOS) / 1e12
+    om_x = np.array([summary[f"xxz_{r:.1e}"]["om"] for r in XXZ_RHOS])
+
+    def fit(key, hz):
+        return float(np.polyfit(hz, [summary[f"{key}_{i}"]["om"] for i in range(len(hz))], 1)[0])
+
+    return dict(
+        a_iso=float(np.sum(np.sqrt(rho) * om) / np.sum(rho)),
+        a_xxz=float(np.sum(np.sqrt(rho_x) * om_x) / np.sum(rho_x)),
+        slope_iso=fit("iso_hz", ISO_HZ), slope_xxz=fit("xxz_hz", XXZ_HZ), slope_xxz_lo=fit("xxz_hz_lo", XXZ_HZ),
+    )
+
+
+def merge(points_dir: Path, *, n_modes: int, n_grid: int) -> None:
+    """Write the gallery cache from the target configuration, plus convergence and summary files."""
+    names = [p["name"] for p in trajectory_points()]
+    configs = {}  # (n_modes, n_grid, dt_scale, lam_scale) -> trajectories of a complete configuration
+    for d in sorted(points_dir.glob("nb*_grid*_dt*_lam*")):
+        if all((d / f"{n}.npz").exists() for n in names):
+            nb, grid, dt, lam = re.fullmatch(r"nb(\d+)_grid(\d+)_dt([\d.]+)_lam([\d.]+)", d.name).groups()
+            configs[(int(nb), int(grid), float(dt), float(lam))] = {n: dict(np.load(d / f"{n}.npz")) for n in names}
+    key = (n_modes, n_grid, 1.0, 1.0)
+    summary = {k: _summary(p) for k, p in configs.items()}
+    target = summary[key]
+
+    data = dict(iso_wf_rhos=np.asarray(ISO_RHOS), iso_hz_vals=np.asarray(ISO_HZ), xxz_hz_vals=np.asarray(XXZ_HZ))
+    for name, p in configs[key].items():
+        if not name.startswith("xxz_hz_lo"):
+            data |= {f"{name}_{k}": v for k, v in p.items() if k != "drift"}
+    data |= {f"{name}_om": np.asarray(v["om"]) for name, v in target.items()}
+    np.savez_compressed(CACHE_PATH, **data, **_static_mc())
+
+    columns = ["n_modes", "n_grid", "dt_scale", "lam_scale", "point", "omega_khz", "mz_min"]
+    rows = []
+    for k, s in summary.items():
+        for name, v in s.items():
+            row = dict(zip(columns, (*k, name, v["om"], v.get("mz_min"))))
+            row |= {f"revival_{j + 1}_abs": a for j, a in enumerate(v.get("revival_abs", []))}
+            rows.append(row)
+    write_rows(OUT_DIR / "convergence.csv", rows, columns + [f"revival_{j}_abs" for j in range(1, 5)])
+    metrics = dict(
+        n_modes=n_modes, n_grid=n_grid,
+        configurations=[dict(zip(columns[:4], k), **_slopes(s)) for k, s in summary.items()],
+        **{f"xxz_{rho:.1e}": target[f"xxz_{rho:.1e}"] for rho in XXZ_RHOS},
+        iso_density_omega=[target[f"iso_wf_{i}"]["om"] for i in range(len(ISO_RHOS))],
+        **_slopes(target),
+    )
+    (OUT_DIR / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
+    print(json.dumps(metrics, indent=1))
 
 
 def render_all_1to1():
@@ -685,8 +681,7 @@ def render_all_1to1():
                 ax_a.tick_params(labelbottom=False)
             else:
                 ax_a.set_xlabel(r"$t\;[\mathrm{ms}]$")
-            om_m, _, _ = _peak_mean_freq(t_np[m5], mz_np[m5], f_lo=150.0, f_hi=850.0, t_max=0.35)
-            peak_oms_f3.append(om_m)
+            peak_oms_f3.append(float(extra[f"{tag}_om"]))
 
         # (b) Symmetric log-scale tilde m_z(omega) on [-900, 900] kHz
         ax_b = fig.add_subplot(gs[1])
@@ -901,13 +896,21 @@ def render_all_1to1():
 
 def main():
     parser = argparse.ArgumentParser(description="1-to-1 figures for 1905.08523 & 1905.09615.")
-    parser.add_argument("--plot-only", action="store_true", help="Render only from cached CSV/NPZ.")
-    parser.add_argument("--n-modes", type=int, default=32)
-    parser.add_argument("--n-grid", type=int, default=1200)
+    parser.add_argument("stage", choices=["points", "merge", "plot"])
+    parser.add_argument("--n-modes", type=int, default=80)
+    parser.add_argument("--n-grid", type=int, default=1600)
+    parser.add_argument("--dt-scale", type=float, default=1.0)
+    parser.add_argument("--lam-scale", type=float, default=1.0)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--points-dir", type=Path, default=OUT_DIR / "points")
     args = parser.parse_args()
-    if not args.plot_only:
-        compute_extra_data(n_modes=args.n_modes, n_grid=args.n_grid)
-    render_all_1to1()
+    if args.stage == "points":
+        run_points(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid, dt_scale=args.dt_scale, lam_scale=args.lam_scale, shard=args.shard, shards=args.shards)
+    elif args.stage == "merge":
+        merge(args.points_dir, n_modes=args.n_modes, n_grid=args.n_grid)
+    else:
+        render_all_1to1()
 
 
 if __name__ == "__main__":
