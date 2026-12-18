@@ -218,6 +218,36 @@ def phonons(omega, M, Gamma_f, lam, Delta_x, Gamma_b):
     return coherent.mean(-1) / 4, variance.mean(-1) / 4 - 0.5
 
 
-def domain_wall(n, positions, center):
-    """Compute the S46 weighted second moment of the occupation profile $n$ around `center` (squared domain-wall width)."""
-    return ((positions - center) ** 2 * (1 - abs(2 * n - 1))).sum(-1) / 2
+def domain_wall(n, positions, center, *, rms: bool = False):
+    r"""Compute the S46 domain-wall width of the occupation profile $n$ around `center`.
+
+    Evaluates the weighted second moment (`2108.13730v2` Eq. S46):
+
+    $$
+    W_z = \frac{1}{2} \sum_j (z_j - z_c)^2 \big(1 - |2 n_j - 1|\big).
+    $$
+
+    Parameters
+    ----------
+    n : Array
+        Site occupation profile $\langle n_j \rangle$ along the trailing axis.
+    positions : Array
+        Site coordinates $z_j$ in units of lattice spacing (or physical length).
+    center : float or Array
+        Domain-wall center coordinate $z_c$.
+    rms : bool, optional
+        If `False` (default), return literal $W_z$ (units of $\text{length}^2$,
+        squared domain-wall width). If `True`, return the root-mean-square width
+        $\sqrt{W_z}$ (units of $\text{length}$, matching Fig. S6 plotted units), with a
+        zero (not divergent) gradient at a perfectly sharp wall $W_z = 0$.
+
+    Returns
+    -------
+    Array
+        $W_z$ when `rms=False`, or $\sqrt{W_z}$ when `rms=True`.
+    """
+    wz = ((positions - center) ** 2 * (1 - abs(2 * n - 1))).sum(-1) / 2
+    if not rms:
+        return wz
+    positive = wz > 0
+    return jnp.where(positive, jnp.sqrt(jnp.where(positive, wz, 1.0)), 0.0)

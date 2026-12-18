@@ -33,6 +33,7 @@ from .beyond_bogoliubov import (
     solve_beyond_bogoliubov_coherent,
     solve_beyond_bogoliubov_de,
     solve_beyond_bogoliubov_gaussian,
+    spherical_bessel_transform_alias_free,
     verify_zero_density_tangent_equivalence,
 )
 from .landau import (
@@ -72,6 +73,7 @@ __all__ = [
     "solve_bose_polaron",
     "solve_vacuum_cluster",
     "spherical",
+    "spherical_bessel_transform_alias_free",
     "vacuum_cluster_critical_a",
     "verify_zero_density_tangent_equivalence",
 ]

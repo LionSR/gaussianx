@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 import math
-from typing import NamedTuple
+from typing import Any, Callable, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -11,9 +11,16 @@ import numpy as np
 
 from ... import minimizers, solvers
 from ..._compat import replace
-from ...gaussian import bosons, fermion_overlap, fermions
+from ...gaussian import fermion_overlap, fermions
 from ...vqs.gaussian import FermionGaussian
-from ._common import _YOSHIDA_W0, _YOSHIDA_W1, _as_orbitals_or_density, ramsey_spectrum, residue
+from ._common import (
+    _YOSHIDA_W0,
+    _YOSHIDA_W1,
+    _as_orbitals_or_density,
+    ramsey_spectrum,
+    residue,
+    rpa_frequencies,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -495,20 +502,7 @@ def rpa_collective_modes_1d(
 
     M_plus = np.diag(diag_term) + rank1_term - kron_term - exch_term
     M_minus = np.diag(diag_term) - kron_term + exch_term
-    M_plus = 0.5 * (M_plus + M_plus.T)
-    M_minus = 0.5 * (M_minus + M_minus.T)
-
-    # Symmetric positive-definite Cholesky reduction via bosons.harmonic_modes whenever M_minus > 0
-    with jax.enable_x64():
-        w_hm = bosons.harmonic_modes(
-            jnp.asarray(M_plus, dtype=jnp.float64),
-            jnp.asarray(M_minus, dtype=jnp.float64),
-        )[0]
-    if bool(jnp.all(jnp.isfinite(w_hm))):
-        return np.sort(np.asarray(w_hm, dtype=np.float64))
-    w2 = np.linalg.eigvals(M_minus @ M_plus)
-    w = np.sqrt(w2.astype(np.complex128))
-    return np.sort(np.abs(w.real))
+    return rpa_frequencies(M_plus, M_minus)
 
 
 def pair_correlator_1d(
@@ -596,9 +590,10 @@ class Ramsey1DResult(NamedTuple):
     energy_end: float
     energy_drift: float
     unitarity_error: float
+    observed: Any = None
 
 
-@jax.jit(static_argnames=("n_steps", "n_fp", "is_static"))
+@jax.jit(static_argnames=("n_steps", "n_fp", "is_static", "observer", "observer_stride"))
 def _evolve_1d_ramsey_kernel(
     k_j: Array,
     diag_stat_j: Array,
@@ -611,8 +606,14 @@ def _evolve_1d_ramsey_kernel(
     n_steps: int,
     n_fp: int,
     is_static: bool,
+    observer: Callable[[Array, Array], Any] | None = None,
+    observer_stride: int = 1,
 ):
-    """Module-level JIT kernel for 1D average-density Woodbury Ramsey evolution."""
+    """Module-level JIT kernel for 1D average-density Woodbury Ramsey evolution.
+
+    Steps are scanned in blocks of `observer_stride`; `observer(X, t)` is sampled at $t = 0$
+    and after every block (a single block and no samples without an observer).
+    """
     n_modes, N_occ = X_init.shape
     ones_j = jnp.ones((n_modes, 1), dtype=jnp.complex128)
     weights = jnp.concatenate(
@@ -662,16 +663,24 @@ def _evolve_1d_ramsey_kernel(
         det_ov = jnp.linalg.det(X_init.conj().T @ X)
         return (X, th), (th, det_ov)
 
-    (Xf, thf), (ths, dets) = jax.lax.scan(
-        scan_step,
-        (X_init, jnp.asarray(0.0, dtype=jnp.float64)),
-        None,
-        length=n_steps,
-    )
+    stride = max(n_steps, 1) if observer is None else observer_stride
+    n_blocks, rem = divmod(n_steps, stride)
+    t0 = jnp.asarray(0.0, dtype=jnp.float64)
+
+    def block_step(carry, t_end):
+        carry, out = jax.lax.scan(scan_step, carry, None, length=stride)
+        return carry, (out, None if observer is None else observer(carry[0], t_end))
+
+    t_ends = stride * jnp.sum(sub_dts) * jnp.arange(1, n_blocks + 1, dtype=jnp.float64)
+    carry, (out, observed) = jax.lax.scan(block_step, (X_init, t0), t_ends)
+    (Xf, thf), tail = jax.lax.scan(scan_step, carry, None, length=rem)
+    ths, dets = (jnp.concatenate([a.reshape((-1,)), b]) for a, b in zip(out, tail))
+    if observer is not None:
+        observed = jax.tree.map(lambda a, b: jnp.concatenate([a[None], b]), observer(X_init, t0), observed)
     E_s, _ = energy_and_dth(X_init)
     E_e, _ = energy_and_dth(Xf)
     u_err = jnp.max(jnp.abs(Xf.conj().T @ Xf - eye_N))
-    return ths, dets, Xf, thf, E_s, E_e, u_err
+    return ths, dets, Xf, thf, E_s, E_e, u_err, observed
 
 
 def evolve_1d_ramsey(
@@ -683,6 +692,8 @@ def evolve_1d_ramsey(
     E_ref: float | None = None,
     order: int = 4,
     n_fp: int = 6,
+    observer: Callable | None = None,
+    observer_stride: int = 1,
 ) -> Ramsey1DResult:
     r"""Real-time unitary Ramsey evolution for 1D LLP polaron (`arXiv:2008.02416`, Eqs. 5 & 11).
 
@@ -690,7 +701,19 @@ def evolve_1d_ramsey(
     average-density coupled Woodbury implicit midpoint (`order=2`) or Yoshida
     4th-order Woodbury composition (`order=4`). Preserves $X^\dagger X = I$ to
     $\sim 10^{-13}$ and conserves total energy to $< 10^{-10}$.
+
+    Parameters
+    ----------
+    observer : callable or None, optional
+        Pure-JAX trajectory hook `observer(X, t)` evaluated on the orbital frame at $t = 0$
+        and every `observer_stride` steps inside the compiled scan. It may return any
+        PyTree of arrays, stored on `Ramsey1DResult.observed` with a leading time axis
+        aligned to `t[::observer_stride]`. With `None` (default), `observed` is `None`.
+    observer_stride : int, optional
+        Sampling stride for `observer` (must be $\ge 1$, default `1`).
     """
+    if observer_stride < 1:
+        raise ValueError(f"observer_stride must be >= 1, got {observer_stride!r}.")
     X0, G0 = _as_orbitals_or_density(X0_or_Gamma0)
     if X0 is None:
         G_np = np.asarray(G0)
@@ -714,7 +737,7 @@ def evolve_1d_ramsey(
     else:
         raise ValueError("order must be 2 or 4.")
 
-    ths, dets, Xf, thf, E_s, E_e, u_err = _evolve_1d_ramsey_kernel(
+    ths, dets, Xf, thf, E_s, E_e, u_err, observed = _evolve_1d_ramsey_kernel(
         k_j,
         diag_stat_j,
         inv_M,
@@ -725,6 +748,8 @@ def evolve_1d_ramsey(
         n_steps=int(n_steps),
         n_fp=int(n_fp),
         is_static=(inv_M == 0.0),
+        observer=observer,
+        observer_stride=int(observer_stride),
     )
     if E_ref is None:
         E_ref = float(H.with_g(0.0).energy_orbitals(X0))
@@ -741,5 +766,6 @@ def evolve_1d_ramsey(
         energy_end=float(E_e),
         energy_drift=abs(float(E_e) - float(E_s)),
         unitarity_error=float(u_err),
+        observed=observed,
     )
 

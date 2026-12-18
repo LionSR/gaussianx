@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ...gaussian import fermion_overlap
+from ...gaussian import bosons, fermion_overlap
 from ...observable import spectra
 from ...vqs.gaussian import FermionGaussian
 
@@ -29,6 +29,20 @@ def _as_orbitals_or_density(obj) -> tuple[Array | None, Array | None]:
     if arr.ndim == 2 and arr.shape[0] != arr.shape[1]:
         return arr, None
     return None, arr
+
+
+def rpa_frequencies(M_plus: np.ndarray, M_minus: np.ndarray) -> np.ndarray:
+    r"""Ascending collective-mode frequencies of a symmetric RPA pair, $\omega^2 \in \mathrm{spec}(M_- M_+)$.
+
+    Uses the Cholesky reduction of `bosons.harmonic_modes` when $M_- \succ 0$ and falls
+    back to the non-symmetric eigenproblem at exchange-inverted stationary points.
+    """
+    M_plus, M_minus = 0.5 * (M_plus + M_plus.T), 0.5 * (M_minus + M_minus.T)
+    with jax.enable_x64():
+        w = np.asarray(bosons.harmonic_modes(jnp.asarray(M_plus), jnp.asarray(M_minus))[0], dtype=np.float64)
+    if not np.all(np.isfinite(w)):
+        w = np.abs(np.sqrt(np.linalg.eigvals(M_minus @ M_plus).astype(np.complex128)).real)
+    return np.sort(w)
 
 
 def residue(state_or_X, ref_or_X) -> Array:

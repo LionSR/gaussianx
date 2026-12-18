@@ -12,7 +12,7 @@ import numpy as np
 from ... import minimizers
 from ..._compat import replace
 from ...gaussian import fermions
-from ._common import _YOSHIDA_W0, _YOSHIDA_W1, ramsey_spectrum, residue
+from ._common import _YOSHIDA_W0, _YOSHIDA_W1, ramsey_spectrum, residue, rpa_frequencies
 
 
 # 2. 2D LLP Fermi Polaron — Radial Angular-Momentum Reduction (arXiv:2209.10998)
@@ -362,6 +362,114 @@ def residue_radial(X0: Array, Xr: Array, X0_ref: Array, Xr_ref: Array) -> float:
         jax.vmap(lambda a, b: jnp.abs(jnp.linalg.det(b.conj().T @ a)) ** 4)(Xr, Xr_ref)
     )
     return float(z0 * zr)
+
+
+def rpa_collective_modes_2d_radial(
+    H: FermiPolaron2DRadial,
+    X0_or_sol: Array | Polaron2DRadialSolution,
+    Xr: Array | None = None,
+    *,
+    max_empty: int | None = None,
+    return_sectors: bool = False,
+) -> np.ndarray | dict[str, np.ndarray]:
+    r"""Exact linearized collective-mode RPA spectrum in the 2D $\mathbf{K}_0 = 0$ radial sector (`arXiv:2209.10998`, Eqs. 28–31).
+
+    Exploits angular-momentum reflection symmetry $n \leftrightarrow -n$ to decouple
+    Gaussian fluctuations into even ($n = 0, 1, \dots, n_\Lambda$, with $\sqrt{2}$ bond
+    coupling on $(0, 1)$) and odd ($n = 1, \dots, n_\Lambda$) parity sectors, diagonalizing
+    each symplectic RPA pair $(M_+, M_-)$ via Layer-0 `bosons.harmonic_modes`.
+
+    Parameters
+    ----------
+    H : FermiPolaron2DRadial
+        2D radial LLP Fermi polaron model.
+    X0_or_sol : Array or Polaron2DRadialSolution
+        Either the $n = 0$ orbital frame `X0` (paired with `Xr`) or a `Polaron2DRadialSolution`.
+    Xr : Array or None, optional
+        Orbitals for channels $n = 1, \dots, n_\Lambda$ of shape `(n_lam, N_p, N_F)` when
+        passing `X0` directly.
+    max_empty : int or None, optional
+        Optional truncation on the number of lowest empty Hartree–Fock orbitals per channel.
+    return_sectors : bool, optional
+        If `False` (default), return ascending combined collective-mode frequencies `np.ndarray`.
+        If `True`, return `{"all": ..., "even": ..., "odd": ...}`.
+    """
+    if isinstance(X0_or_sol, Polaron2DRadialSolution):
+        X0_arr = np.asarray(X0_or_sol.X0, dtype=np.float64)
+        Xr_arr = np.asarray(X0_or_sol.Xr, dtype=np.float64)
+    else:
+        if Xr is None:
+            raise ValueError("Pass both (X0, Xr) or a Polaron2DRadialSolution.")
+        X0_arr = np.asarray(X0_or_sol, dtype=np.float64)
+        Xr_arr = np.asarray(Xr, dtype=np.float64)
+
+    p = np.asarray(H.p, dtype=np.float64)
+    n_lam = H.n_lam
+    inv_m = 1.0 / float(H.m_imp)
+
+    G_list = [None] * (2 * n_lam + 1)
+    G_list[n_lam] = X0_arr @ X0_arr.T
+    for m_ch in range(1, n_lam + 1):
+        Gm = Xr_arr[m_ch - 1] @ Xr_arr[m_ch - 1].T
+        G_list[n_lam + m_ch] = Gm
+        G_list[n_lam - m_ch] = Gm
+    Hs = np.asarray(H.hartree_fock(jnp.asarray(np.stack(G_list, axis=0))), dtype=np.float64)
+
+    Uos, Ues, diags = [], [], []
+    for n in range(n_lam + 1):
+        hn = 0.5 * (Hs[n_lam + n] + Hs[n_lam + n].T)
+        ev, U = np.linalg.eigh(hn)
+        occ_w = np.einsum("ij,jk,ik->i", U.T, G_list[n_lam + n], U.T)
+        occ = np.where(occ_w > 0.5)[0]
+        emp = np.where(occ_w <= 0.5)[0]
+        if max_empty is not None and len(emp) > int(max_empty):
+            emp = emp[: int(max_empty)]
+        Uos.append(U[:, occ])
+        Ues.append(U[:, emp])
+        diags.append((ev[emp][:, None] - ev[occ][None, :]).ravel())
+
+    def _solve_sector(n_start: int) -> np.ndarray:
+        ns = list(range(n_start, n_lam + 1))
+        if not ns:
+            return np.zeros((0,), dtype=np.float64)
+        offs = [0]
+        for n in ns:
+            offs.append(offs[-1] + len(diags[n]))
+        dim = offs[-1]
+        if dim == 0:
+            return np.zeros((0,), dtype=np.float64)
+        A = np.zeros((dim, dim), dtype=np.float64)
+        B = np.zeros((dim, dim), dtype=np.float64)
+        for idx, n in enumerate(ns):
+            s0, s1 = offs[idx], offs[idx + 1]
+            A[s0:s1, s0:s1] = np.diag(diags[n])
+        for idx in range(len(ns) - 1):
+            n, m_ch = ns[idx], ns[idx + 1]
+            fac = -0.5 * inv_m * (math.sqrt(2.0) if n == 0 else 1.0)
+            Ue_n, Uo_n = Ues[n], Uos[n]
+            Ue_m, Uo_m = Ues[m_ch], Uos[m_ch]
+            Pee = Ue_n.T @ (p[:, None] * Ue_m)
+            Poo = Uo_n.T @ (p[:, None] * Uo_m)
+            Peo = Ue_n.T @ (p[:, None] * Uo_m)
+            Poe = Uo_n.T @ (p[:, None] * Ue_m)
+            dim_n, dim_m = len(diags[n]), len(diags[m_ch])
+            blkA = fac * np.einsum("ac,bd->abcd", Pee, Poo).reshape(dim_n, dim_m)
+            blkB = fac * np.einsum("ad,bc->abcd", Peo, Poe).reshape(dim_n, dim_m)
+            sn0, sn1 = offs[idx], offs[idx + 1]
+            sm0, sm1 = offs[idx + 1], offs[idx + 2]
+            A[sn0:sn1, sm0:sm1] = blkA
+            A[sm0:sm1, sn0:sn1] = blkA.T
+            B[sn0:sn1, sm0:sm1] = blkB
+            B[sm0:sm1, sn0:sn1] = blkB.T
+
+        return rpa_frequencies(A + B, A - B)
+
+    w_even = _solve_sector(0)
+    w_odd = _solve_sector(1)
+    w_all = np.sort(np.concatenate([w_even, w_odd]))
+    if return_sectors:
+        return {"all": w_all, "even": w_even, "odd": w_odd}
+    return w_all
 
 
 class Ramsey2DRadialResult(NamedTuple):
