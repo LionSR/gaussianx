@@ -41,6 +41,8 @@ from gaussianx import driver, operator, plotting, vqs
 from gaussianx.geometry import TangentGeometry, kahler_defect, project_flow
 from gaussianx.observable import linear_response, tangent
 
+from fig4_principles import Ex20State
+
 HERE = Path(__file__).parent
 
 # Part A parameters (4D partially Kähler 3-mode manifold)
@@ -100,27 +102,12 @@ def readout_4d(r: float) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class PartialKahlerState:
+class PartialKahlerState(Ex20State):
     """4D partially Kähler coherent submanifold z = T_4(r) z̃ in 3 bosonic modes."""
 
-    zt: Array
     r: float = field(default=R_NK, metadata={"static": True})
     sector = "partial_kahler_4d"
-
-    def displacement(self) -> Array:
-        return embedding_4d(self.r) @ self.zt
-
-    def particle_number(self) -> Array:
-        z = self.displacement()
-        return 0.5 * jnp.dot(z, z)
-
-    def tangent_geometry(self) -> TangentGeometry:
-        T = embedding_4d(self.r)
-        return TangentGeometry(T.T @ T, T.T @ _sigma6() @ T)
-
-    def imaginary_force(self, H: "ThreeModeHamiltonian") -> Array:
-        T = embedding_4d(self.r)
-        return T.T @ _sigma6() @ (H.h6 @ (T @ self.zt))
+    embedding = staticmethod(embedding_4d)
 
 
 @jax.tree_util.register_dataclass
@@ -128,7 +115,7 @@ class PartialKahlerState:
 class ThreeModeHamiltonian:
     """Normal-ordered coupled 3-mode quadratic Hamiltonian Ĥ = ½ h_ab ξ̂^a ξ̂^b − ½ tr h_0."""
 
-    h6: Array
+    h: Array
     sector = "partial_kahler_4d"
 
     @classmethod
@@ -139,7 +126,7 @@ class ThreeModeHamiltonian:
 
     def energy(self, state: PartialKahlerState) -> Array:
         z = state.displacement()
-        return 0.5 * (z @ self.h6 @ z)
+        return 0.5 * (z @ self.h @ z)
 
 
 def run_part_a_4d(*, dt: float = 0.002, stride: int = 10) -> dict:
@@ -183,14 +170,14 @@ def run_part_a_4d(*, dt: float = 0.002, stride: int = 10) -> dict:
         assert gl_errs[princ] < 1e-12
 
     # Exact 3-mode evolution via skew-symmetric eigendecomposition
-    K_ex = _sigma6() @ H.h6
+    K_ex = _sigma6() @ H.h
     e_k, U_k = jnp.linalg.eigh(-1j * K_ex)
     z0 = st0.displacement()
     z_ex = jax.vmap(
         lambda t: jnp.real(U_k @ (jnp.exp(1j * t * e_k) * (U_k.conj().T @ z0)))
     )(jnp.asarray(times))
     zt_ex = np.asarray(z_ex @ P.T)
-    E_ex = np.asarray(0.5 * jnp.einsum("ti,ij,tj->t", z_ex, H.h6, z_ex))
+    E_ex = np.asarray(0.5 * jnp.einsum("ti,ij,tj->t", z_ex, H.h, z_ex))
     N_ex = np.asarray(0.5 * jnp.sum(z_ex * z_ex, axis=-1))
 
     def observe(s: PartialKahlerState, H_op: ThreeModeHamiltonian, _s0):
