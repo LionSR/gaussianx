@@ -58,8 +58,8 @@ def _load_fig4_csv() -> dict[tuple[str, str], list[tuple[float, float, float | N
     return groups
 
 
-def plot_2008_fig5_fig6_fig8_fig3() -> None:
-    """Split 1D correlations, momentum distribution, orthogonality catastrophe, and Ramsey/RF."""
+def plot_2008_fig5_fig6_fig8() -> None:
+    """Split 1D correlations, momentum distribution and orthogonality catastrophe (Fig. 3: reproduce_1d_figures.py)."""
     g2 = _load_fig2_csv()
 
     # --- arXiv:2008.02416 Fig. 5: Pair correlator G2(x) in 1x2 matched layout ---
@@ -188,77 +188,6 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_title(r"Orthogonality catastrophe scaling ($\gamma = 5,\,\Lambda = 5 k_F$)")
         ax.legend(loc="lower left", fontsize=8.2)
         plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig8_residue.webp", close=True)
-
-    # --- arXiv:2008.02416 Fig. 3: Real-time Ramsey S(t) and RF spectra A_w (2x2 layout) ---
-    t_q0 = np.array([r[0] for r in g2[("ramsey_S_Q0", "abs_re")]])
-    abs_q0 = np.array([r[1] for r in g2[("ramsey_S_Q0", "abs_re")]])
-    re_q0 = np.array([r[2] for r in g2[("ramsey_S_Q0", "abs_re")]])
-    t_qk = np.array([r[0] for r in g2[("ramsey_S_QkF", "abs_re")]])
-    abs_qk = np.array([r[1] for r in g2[("ramsey_S_QkF", "abs_re")]])
-    re_qk = np.array([r[2] for r in g2[("ramsey_S_QkF", "abs_re")]])
-
-    w_ram = np.array([r[0] for r in g2[("ramsey_A", "Q0_vs_QkF")]])
-    A0_ram = np.array([r[1] for r in g2[("ramsey_A", "Q0_vs_QkF")]])
-    Ak_ram = np.array([r[2] for r in g2[("ramsey_A", "Q0_vs_QkF")]])
-
-    # Verified ground-state residues & omega_pm from benchmarks/fermi_polaron/README.md
-    R0_val = 0.6613
-    w_pm_val = 0.586
-
-    with plotting.style():
-        fig, axes = plt.subplots(2, 2, figsize=(8.6, 5.8))
-        fig.get_layout_engine().set(w_pad=0.14, h_pad=0.12, wspace=0.08, hspace=0.10)
-
-        ax = axes[0, 0]
-        ax.plot(t_q0, re_q0, "--", color=plotting.BLUE, lw=0.95, alpha=0.85, label=r"$\mathrm{Re}\,\mathcal{S}(t)$")
-        ax.plot(t_q0, abs_q0, "-", color=plotting.RUST, lw=1.45, label=r"$|\mathcal{S}(t)|$")
-        ax.axhline(R0_val, color=plotting.GRAY, ls=":", lw=0.9, label=rf"$R_0 = {R0_val:.2f}$")
-        ax.set_xlim(0.0, t_q0[-1])
-        ax.set_ylim(-1.08, 1.08)
-        ax.set_xlabel(r"$t / t_F$")
-        ax.set_ylabel(r"$\mathcal{S}(t)$")
-        ax.set_title(r"(a) Ramsey signal at $Q = 0$ ($\gamma = 5,\,N = 101$)")
-        ax.legend(loc="lower right", ncol=3, fontsize=7.2, columnspacing=0.7, handlelength=1.35)
-
-        ax = axes[0, 1]
-        ax.plot(w_ram, A0_ram, "-", color=plotting.BLUE, lw=1.35)
-        ax.fill_between(w_ram, 0.0, np.maximum(A0_ram, 0.0), color=plotting.BLUE, alpha=0.18)
-        ax.axvline(0.0, color=plotting.INK, ls=":", lw=0.85)
-        ax.set_xlim(-0.4, 2.5)
-        ax.set_ylim(0.0, float(np.max(A0_ram)) * 1.12)
-        ax.set_xlabel(r"$(\omega - \omega_{\mathrm{GS}})\, t_F$")
-        ax.set_ylabel(r"$\mathcal{A}_\omega E_F$")
-        ax.set_title(rf"(b) RF absorption at $Q = 0$ ($R_0 = {R0_val:.2f}$)")
-
-        ax = axes[1, 0]
-        ax.plot(t_qk, re_qk, "--", color=plotting.BLUE, lw=0.95, alpha=0.85, label=r"$\mathrm{Re}\,\mathcal{S}(t)$")
-        ax.plot(t_qk, abs_qk, "-", color=plotting.RUST, lw=1.45, label=r"$|\mathcal{S}(t)|$")
-        ax.set_xlim(0.0, t_qk[-1])
-        ax.set_ylim(-0.38, 1.08)
-        ax.set_xlabel(r"$t / t_F$")
-        ax.set_ylabel(r"$\mathcal{S}(t)$")
-        ax.set_title(r"(c) Ramsey signal at $Q = k_F$ ($\gamma = 5,\,N = 101$)")
-        ax.legend(loc="upper right", fontsize=7.6)
-
-        ax = axes[1, 1]
-        ax.plot(w_ram, Ak_ram, "-", color=plotting.RUST, lw=1.35)
-        ax.fill_between(w_ram, 0.0, np.maximum(Ak_ram, 0.0), color=plotting.RUST, alpha=0.20)
-        ax.axvline(0.0, color=plotting.INK, ls=":", lw=0.85, label=r"$\omega_{\mathrm{GS}}$")
-        ax.axvline(
-            w_pm_val,
-            color=plotting.BLUE,
-            ls="--",
-            lw=1.2,
-            label=rf"$\omega_{{\mathrm{{pm}}}} t_F = {w_pm_val:.3f}$",
-        )
-        ax.set_xlim(-0.4, 2.5)
-        ax.set_ylim(0.0, float(np.max(Ak_ram)) * 1.18)
-        ax.set_xlabel(r"$(\omega - \omega_{\mathrm{GS}})\, t_F$")
-        ax.set_ylabel(r"$\mathcal{A}_\omega E_F$")
-        ax.set_title(r"(d) RF absorption at $Q = k_F$ ($R_{k_F} = 1.1\times 10^{-2}$)")
-        ax.legend(loc="upper right", fontsize=7.6)
-
-        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig3_ramsey.webp", close=True)
 
 
 def plot_2209_fig2_fig3_fig1() -> None:
@@ -568,7 +497,7 @@ def plot_2209_fig5_and_fig6() -> None:
 
 
 def main() -> None:
-    plot_2008_fig5_fig6_fig8_fig3()
+    plot_2008_fig5_fig6_fig8()
     plot_2209_fig2_fig3_fig1()
     plot_2209_fig5_and_fig6()
     print(f"Generated 9 gallery figures in {ASSETS_DIR}")
