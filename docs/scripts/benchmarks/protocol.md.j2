@@ -11,7 +11,13 @@
 
 ## What to report
 
-The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml) asks for one claim. Starting from a task fills in its ID, paper revision and panel.
+**With a coding assistant**, choose **Copy prompt** on a task. The prompt includes the paper, the settings and the comparison to make. Check the evidence and review the proposed changes before submitting.
+
+**By hand**, choose **Submit a result** on the same task. Enter your evidence, comparison and limits. Credit collaborators who want to be named. Review the YAML, copy it into the new file on GitHub and open a pull request.
+
+[File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
+
+### What counts as evidence?
 
 {% for key, need in report.needs.items() %}
 - {{ tag(key) }} {{ need.evidence }}
@@ -25,6 +31,19 @@ The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reprod
 <summary>Example · Check a Holstein peak without running code</summary>
 
 {{ example }}
+
+</details>
+
+## Propose a task
+
+Name one figure or table, the target settings and what a contributor should compare. Use this prompt or follow the [YAML example](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#update-the-queue-and-criteria). Submit the change by pull request. An issue is optional.
+
+<details id="proposal-prompt" markdown="1">
+<summary>Copy a prompt for proposing a task</summary>
+
+```text
+{{ proposal }}
+```
 
 </details>
 

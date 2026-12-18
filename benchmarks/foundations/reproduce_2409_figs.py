@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import csv
 import time
+from functools import lru_cache
 from pathlib import Path
 
 import jax
@@ -29,28 +30,17 @@ import numpy as np
 from matplotlib.cm import ScalarMappable
 from scipy.linalg import expm as scipy_expm
 
-from gaussianx import plotting
+from gaussianx import fock, plotting
 from gaussianx.gaussian import metaplectic
 
 OUT_DIR = Path(__file__).resolve().parent
 
 
+@lru_cache
 def _fermion_fock_ops(n_modes: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
-    """Build exact 2^N x 2^N Jordan-Wigner annihilation/creation matrices."""
-    dim = 1 << n_modes
-    cs: list[np.ndarray] = []
-    cds: list[np.ndarray] = []
-    for m in range(n_modes):
-        c = np.zeros((dim, dim), dtype=np.complex128)
-        bit = 1 << m
-        mask_below = bit - 1
-        for state in range(dim):
-            if state & bit:
-                sign = -1.0 if (bin(state & mask_below).count("1") % 2 == 1) else 1.0
-                c[state ^ bit, state] = sign
-        cs.append(c)
-        cds.append(c.T.conj())
-    return cs, cds
+    """Exact 2^N x 2^N Jordan-Wigner annihilation/creation matrices (mode m on bit m)."""
+    cs, cds = fock.FermionFock(n_modes).fermion_ops(bit_order="lsb")
+    return [np.asarray(c) for c in cs], [np.asarray(c) for c in cds]
 
 
 def _bdg_to_fock(H_bdg: np.ndarray) -> np.ndarray:

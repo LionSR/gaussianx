@@ -1676,11 +1676,6 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
     )
 
 
-def matrix_element_squared(operator: Any, branch_a: Any, branch_b: Any) -> Array:
-    r"""Compute exact unnormalized transition matrix element $\langle a | H^2 | b \rangle$."""
-    return _overlap_h_h2_pair(operator, branch_a, branch_b)[2]
-
-
 def hamiltonian_squared_matrix(
     operator: Any,
     state: GaussianSum,
@@ -1895,17 +1890,6 @@ def _evaluate_pulled(operator: OperatorSum | OperatorWord, state):
     for word in pulled.terms:
         total = total + ref.contract_terms(word)
     return pulled, total
-
-
-def evaluate_raw(operator: Any, state: Any):
-    """Evaluate an operator on `state` without taking `.real` (for complex sub-contractions)."""
-    trans_val = _evaluate_transition_state_raw(operator, state)
-    if trans_val is not None:
-        return trans_val
-    if hasattr(state, "_contract_operator_raw"):
-        return state._contract_operator_raw(operator)
-    _, total = _evaluate_pulled(operator, state)
-    return total
 
 
 def evaluate(operator: Any, state: Any):

@@ -167,8 +167,7 @@
   opacity: 1;
 }
 
-:is(.bench-filters, .queue-tools) input:focus-visible,
-.queue-report textarea:focus-visible {
+:is(.bench-filters, .queue-tools) input:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -414,31 +413,139 @@
 .queue-fields strong {
   margin-inline-end: 0.28rem;
 }
-.queue-report {
+/* One row of actions. Only mount the editor when a reader wants to contribute. */
+.queue-contribute,
+.queue-history {
+  margin: 0.85rem 0;
+}
+.queue-contribute [hidden] {
+  display: none;
+}
+.queue-actions {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.35rem 0.7rem;
-  padding-bottom: 0.65rem;
 }
-.md-typeset .queue-report p {
-  margin: 0;
-}
-.queue-report button {
+.queue-contribute button {
+  min-height: 1.9rem;
   color: var(--blue);
   cursor: pointer;
   font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 0.19em;
+  font-weight: 550;
+  text-underline-offset: 0.2em;
 }
-.queue-report textarea {
+.queue-contribute button:is(:hover, [aria-expanded="true"]) {
+  text-decoration: underline;
+}
+.queue-contribute .queue-primary {
+  background: var(--blue);
+  color: var(--paper);
+  padding: 0.36rem 0.78rem;
+  border-radius: 0.25rem;
+}
+.queue-primary[data-copy-prompt]::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -0.13em;
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.35em;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'%3E%3Crect x='6.5' y='6.5' width='11' height='11' rx='2'/%3E%3Cpath d='M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1'/%3E%3C/svg%3E")
+    center/contain no-repeat;
+}
+.queue-actions [data-submit] {
+  margin-inline-start: auto;
+}
+.queue-feedback:not(:empty) {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--score-2);
+}
+.queue-form,
+.queue-history {
+  margin-top: 0.8rem;
+  border-top: var(--guide-rule);
+  padding-block: 0.2rem 0.4rem;
+}
+.queue-form label {
+  display: block;
+  margin: 0.75rem 0;
+  font-weight: 600;
+}
+.queue-hint,
+.queue-form label span {
+  color: var(--md-default-fg-color--light);
+  font-size: var(--guide-small-size);
+  font-weight: 400;
+}
+.queue-hint {
+  display: block;
+}
+.queue-contribute :is(input, textarea) {
+  display: block;
   width: 100%;
-  padding: 0.5rem;
-  margin-top: 0.5rem;
-  background-color: var(--paper);
+  border: 1px solid color-mix(in srgb, currentColor 50%, var(--paper));
+  border-radius: 0.2rem;
+  background: var(--paper);
   color: inherit;
-  border: var(--guide-rule);
+  font: inherit;
+  font-weight: 400;
+  margin-top: 0.25rem;
+  padding: 0.4rem 0.55rem;
   resize: vertical;
+}
+.queue-contribute input::placeholder {
+  color: var(--md-default-fg-color--light);
+}
+.queue-contribute :is(input, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.queue-form fieldset {
+  margin: 0.6rem 0;
+  padding: 0.5rem 0.7rem;
+  min-width: 0;
+  border: var(--guide-rule);
+}
+.queue-form legend {
+  font-weight: 600;
+}
+.queue-person-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0 0.7rem;
+}
+.queue-person-fields label {
+  margin: 0.3rem 0;
+}
+.queue-form [data-remove] {
+  color: var(--rust);
+}
+.queue-form [data-add] {
+  margin-bottom: 0.45rem;
+}
+.queue-contribute textarea[readonly] {
+  margin-top: 0.55rem;
+  font-family: var(--md-code-font-family);
+  line-height: 1.55;
+}
+.queue-review code {
+  overflow-wrap: anywhere;
+}
+.md-typeset #proposal-prompt pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-inline-end: 2rem;
+}
+@media (max-width: 35em) {
+  .queue-actions [data-submit] {
+    margin-inline-start: 0;
+  }
+  .queue-contribute :is(input, textarea) {
+    font-size: max(1em, 16px);
+  }
 }
 
 .md-typeset .queue-settings {

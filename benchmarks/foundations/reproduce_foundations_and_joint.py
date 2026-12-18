@@ -30,7 +30,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 from pathlib import Path
 import time
 
@@ -44,6 +43,7 @@ from gaussianx.gaussian import boson_twist, metaplectic as mp
 from gaussianx.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
 from gaussianx.vqs import FermionGaussian
+from gaussianx.experiment import read_rows, write_rows
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent
 
@@ -54,11 +54,7 @@ DEFAULT_OUTDIR = Path(__file__).resolve().parent
 
 
 def _dense_boson_1mode(dim: int):
-    a = np.diag(np.sqrt(np.arange(1, dim)), 1).astype(np.complex128)
-    ad = a.conj().T
-    x = a + ad
-    p = 1j * (ad - a)
-    return a, ad, x, p
+    return tuple(np.asarray(m) for m in fock.BosonFock(1, cutoff=dim).single_mode_ops())
 
 
 def _dense_boson_U(R_ops: list[np.ndarray], h_q: np.ndarray, d_l: np.ndarray, t: float) -> np.ndarray:
@@ -521,24 +517,11 @@ def compute_fig2_two_impurity_kondo(
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, rows: list[dict[str, object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def plot_fig1(outdir: Path) -> None:
-    k_rows = _read_csv(outdir / "fig1_kahler_bipartition.csv")
-    r_rows = _read_csv(outdir / "fig1_metaplectic_rotation.csv")
-    f_rows = _read_csv(outdir / "fig1_metaplectic_fringe.csv")
-    u_rows = _read_csv(outdir / "fig1_u3_parity_filter.csv")
+    k_rows = read_rows(outdir / "fig1_kahler_bipartition.csv")
+    r_rows = read_rows(outdir / "fig1_metaplectic_rotation.csv")
+    f_rows = read_rows(outdir / "fig1_metaplectic_fringe.csv")
+    u_rows = read_rows(outdir / "fig1_u3_parity_filter.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.65))
@@ -701,8 +684,8 @@ def plot_fig1(outdir: Path) -> None:
 
 
 def plot_fig2(outdir: Path) -> None:
-    s_rows = _read_csv(outdir / "fig2_two_impurity_kondo_R.csv")
-    p_rows = _read_csv(outdir / "fig2_two_impurity_kondo_profiles.csv")
+    s_rows = read_rows(outdir / "fig2_two_impurity_kondo_R.csv")
+    p_rows = read_rows(outdir / "fig2_two_impurity_kondo_profiles.csv")
     L_val = int(s_rows[0]["L"])
 
     def _get(tag: str):
@@ -832,7 +815,7 @@ def main() -> None:
         with jax.enable_x64():
             t0 = time.perf_counter()
             k_rows, k_sum = compute_fig1_kahler()
-            _write_csv(outdir / "fig1_kahler_bipartition.csv", k_rows)
+            write_rows(outdir / "fig1_kahler_bipartition.csv", k_rows)
             print(
                 f"[Fig 1a · 2010.15518] ({time.perf_counter()-t0:.1f}s) "
                 f"max|S_A-S_B| boson={k_sum['max_S_err_b']:.2e}, fermion={k_sum['max_S_err_f']:.2e}; "
@@ -842,8 +825,8 @@ def main() -> None:
 
             t1 = time.perf_counter()
             r_rows, f_rows, m_sum = compute_fig1_metaplectic()
-            _write_csv(outdir / "fig1_metaplectic_rotation.csv", r_rows)
-            _write_csv(outdir / "fig1_metaplectic_fringe.csv", f_rows)
+            write_rows(outdir / "fig1_metaplectic_rotation.csv", r_rows)
+            write_rows(outdir / "fig1_metaplectic_fringe.csv", f_rows)
             print(
                 f"[Fig 1b · 2409.11628] ({time.perf_counter()-t1:.1f}s) "
                 f"theta=2pi: boson={m_sum['ov_2pi_boson']:+.12f} (dGamma={m_sum['cov_dist_2pi_boson']:.1e}), "
@@ -855,7 +838,7 @@ def main() -> None:
 
             t2 = time.perf_counter()
             u_rows, u_sum = compute_fig1_u3()
-            _write_csv(outdir / "fig1_u3_parity_filter.csv", u_rows)
+            write_rows(outdir / "fig1_u3_parity_filter.csv", u_rows)
             print(
                 f"[Fig 1c · 1707.05902 U_3] ({time.perf_counter()-t2:.1f}s) "
                 f"<P>_G={u_sum['p_expect']:+.6f}, max ED err={u_sum['max_u3_err']:.2e}",
@@ -864,8 +847,8 @@ def main() -> None:
 
             t3 = time.perf_counter()
             s_rows, p_rows, j_sum = compute_fig2_two_impurity_kondo(args.L_kondo)
-            _write_csv(outdir / "fig2_two_impurity_kondo_R.csv", s_rows)
-            _write_csv(outdir / "fig2_two_impurity_kondo_profiles.csv", p_rows)
+            write_rows(outdir / "fig2_two_impurity_kondo_R.csv", s_rows)
+            write_rows(outdir / "fig2_two_impurity_kondo_profiles.csv", p_rows)
             print(
                 f"[Fig 2 · §4 Two-Impurity Kondo] ({time.perf_counter()-t3:.1f}s) "
                 f"L={int(j_sum['L'])}, R=1..{int(j_sum['R_max'])}, "

@@ -2,7 +2,7 @@
 title: Reproduction queue
 
 intro: |-
-  Pick a claim and open its comparison. A source line or a saved measurement can settle a question. Check existing reports before starting a run.
+  Open a task and copy its prompt into a coding assistant, or contribute a result yourself. A source line or a saved measurement can settle a question.
 
 groups:
   electron-phonon: Electron–phonon models

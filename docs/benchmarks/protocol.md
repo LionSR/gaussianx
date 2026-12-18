@@ -2,7 +2,7 @@
 
 # Reproduction protocol
 
-Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/). Search for its task ID before starting. Add evidence to an existing discussion or start a report from the task. A citation or a row of saved data is enough to start.
+Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/). Search for its task ID in [existing pull requests](https://github.com/LionSR/gaussianx/pulls) and check the saved data first. A citation or a single row of data can answer a question.
 
 ## Reproduction philosophy
 
@@ -14,7 +14,13 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 
 ## What to report
 
-The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml) asks for one claim. Starting from a task fills in its ID, paper revision and panel.
+**With a coding assistant**, choose **Copy prompt** on a task. The prompt includes the paper, the settings and the comparison to make. Check the evidence and review the proposed changes before submitting.
+
+**By hand**, choose **Submit a result** on the same task. Enter your evidence, comparison and limits. Credit collaborators who want to be named. Review the YAML, copy it into the new file on GitHub and open a pull request.
+
+[File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
+
+### What counts as evidence?
 
 - **Check a source** Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
 - **Share data** Link the original or saved data. Identify the row, column or trace and say how it was obtained.
@@ -32,6 +38,31 @@ In [Shi et al., Fig. 5(a)](https://sirui-lu.com/gaussianx/benchmarks/electron_ph
 In [the saved spectrum](https://github.com/LionSR/gaussianx/blob/2c9e16c68bb2d6b5a0754147e7635ea54fb773f1/benchmarks/overlap/fig5/windows.csv#L3), use `HB`, feature 1, rectangular injection. The position differs by $0.0022\,t_0$, within the reading uncertainty of $0.012\,t_0$. The height lies outside the reading uncertainty.
 
 **Open** The position agrees. The height still needs the original window and damping settings.
+
+</details>
+
+## Propose a task
+
+Name one figure or table, the target settings and what a contributor should compare. Use this prompt or follow the [YAML example](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#update-the-queue-and-criteria). Submit the change by pull request. An issue is optional.
+
+<details id="proposal-prompt" markdown="1">
+<summary>Copy a prompt for proposing a task</summary>
+
+```text
+Help me propose a task for https://github.com/LionSR/gaussianx.
+Ask for the paper revision, panel, comparison and optional public credit.
+Check existing tasks and pull requests for duplicates.
+
+Read AGENTS.md, docs/benchmarks/protocol.md and docs/scripts/README.md.
+Use the paper page, references and section anchor. Add a run or check to
+docs/benchmarks/queue.yml. A question about a note belongs on that note.
+Give the target, saved settings, observables, first useful input and a
+concrete comparison. Flag missing sources or settings. Include proposed_by
+only with permission.
+
+Run python docs/scripts/benchmark_pages.py and repeat with --check.
+Show me the diff and draft PR. Wait for approval before publishing.
+```
 
 </details>
 

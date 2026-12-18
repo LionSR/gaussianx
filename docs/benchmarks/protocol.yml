@@ -1,7 +1,7 @@
 title: Reproduction protocol
 
 intro: |-
-  Pick one claim in the [queue](queue.md). Search for its task ID before starting. Add evidence to an existing discussion or start a report from the task. A citation or a row of saved data is enough to start.
+  Pick one claim in the [queue](queue.md). Search for its task ID in [existing pull requests](https://github.com/LionSR/gaussianx/pulls) and check the saved data first. A citation or a single row of data can answer a question.
 
 philosophy:
   title: Reproduction philosophy
@@ -31,6 +31,21 @@ example: |-
   In [the saved spectrum](https://github.com/LionSR/gaussianx/blob/2c9e16c68bb2d6b5a0754147e7635ea54fb773f1/benchmarks/overlap/fig5/windows.csv#L3), use `HB`, feature 1, rectangular injection. The position differs by $0.0022\,t_0$, within the reading uncertainty of $0.012\,t_0$. The height lies outside the reading uncertainty.
 
   {tag:open} The position agrees. The height still needs the original window and damping settings.
+
+proposal: |-
+  Help me propose a task for https://github.com/LionSR/gaussianx.
+  Ask for the paper revision, panel, comparison and optional public credit.
+  Check existing tasks and pull requests for duplicates.
+
+  Read AGENTS.md, docs/benchmarks/protocol.md and docs/scripts/README.md.
+  Use the paper page, references and section anchor. Add a run or check to
+  docs/benchmarks/queue.yml. A question about a note belongs on that note.
+  Give the target, saved settings, observables, first useful input and a
+  concrete comparison. Flag missing sources or settings. Include proposed_by
+  only with permission.
+
+  Run python docs/scripts/benchmark_pages.py and repeat with --check.
+  Show me the diff and draft PR. Wait for approval before publishing.
 
 when_different: |-
   {tag:inferred} In [the cavity Kondo comparison](impurities/mochida_2024_cavity_kondo.md#note-check-the-electron-count-in-fig-4), neighboring figures suggested a different electron count. It predicted the other sampled points on four curves. The original input remains unconfirmed.

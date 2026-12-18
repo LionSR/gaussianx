@@ -16,7 +16,6 @@ Run from repository root (CPU, x64):
 """
 
 import argparse
-import csv
 import math
 import time
 from pathlib import Path
@@ -33,6 +32,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
 from gaussianx.vqs import BosonGaussian, BosonKet
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -44,18 +44,6 @@ GRAY = plotting.GRAY
 TEAL = "#1F8A70"
 AMBER = "#C97A16"
 SLATE = "#4C6A92"
-
-
-def _write_csv(path: Path, fieldnames: list[str], rows: list[dict]):
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
 
 
 def _find_local_maxima(x: np.ndarray, y: np.ndarray, *, min_sep: int = 8, rel_prom: float = 0.05):
@@ -551,7 +539,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                             "y4": 0.0,
                         }
                     )
-        _write_csv(OUT_DIR / "fig1_ramsey.csv", ["panel", "series", "x", "y1", "y2", "y3", "y4"], fig1_rows)
+        write_rows(OUT_DIR / "fig1_ramsey.csv", fig1_rows, ["panel", "series", "x", "y1", "y2", "y3", "y4"])
 
         # CSV 2: fig2_mobile_vs_static.csv
         fig2_rows = []
@@ -600,7 +588,11 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                         "extra2": float(trc_np[2, i]),
                     }
                 )
-        _write_csv(OUT_DIR / "fig2_mobile_vs_static.csv", ["panel", "rho", "x", "mobile", "static", "extra1", "extra2"], fig2_rows)
+        write_rows(
+            OUT_DIR / "fig2_mobile_vs_static.csv",
+            fig2_rows,
+            ["panel", "rho", "x", "mobile", "static", "extra1", "extra2"],
+        )
 
         # CSV 3: fig3_scaling.csv
         fig3_rows = list(scaling_rows)
@@ -617,7 +609,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         for an_name, pts in fixed_lam_pts.items():
             for rho, om_f, c_err in pts:
                 fig3_rows.append({"kind": an_name, "x": rho, "y": om_f, "y2": c_err, "extra": 400.0})
-        _write_csv(OUT_DIR / "fig3_scaling.csv", ["kind", "x", "y", "y2", "extra"], fig3_rows)
+        write_rows(OUT_DIR / "fig3_scaling.csv", fig3_rows, ["kind", "x", "y", "y2", "extra"])
 
         # CSV 4: fig4_validation.csv
         fig4_rows = []
@@ -651,10 +643,10 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                     "extra": rec["anisotropy"],
                 }
             )
-        _write_csv(
+        write_rows(
             OUT_DIR / "fig4_validation.csv",
-            ["panel", "series", "x", "y_var", "y_ed", "y2_var", "y2_ed", "extra"],
             fig4_rows,
+            ["panel", "series", "x", "y_var", "y_ed", "y2_var", "y2_ed", "extra"],
         )
 
         wall = time.perf_counter() - t_start
@@ -677,10 +669,10 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
 
 def render_figures():
     """Render all 4 publication-grade PDFs purely from the saved CSV datasets."""
-    rows1 = _read_csv(OUT_DIR / "fig1_ramsey.csv")
-    rows2 = _read_csv(OUT_DIR / "fig2_mobile_vs_static.csv")
-    rows3 = _read_csv(OUT_DIR / "fig3_scaling.csv")
-    rows4 = _read_csv(OUT_DIR / "fig4_validation.csv")
+    rows1 = read_rows(OUT_DIR / "fig1_ramsey.csv")
+    rows2 = read_rows(OUT_DIR / "fig2_mobile_vs_static.csv")
+    rows3 = read_rows(OUT_DIR / "fig3_scaling.csv")
+    rows4 = read_rows(OUT_DIR / "fig4_validation.csv")
 
     with plotting.style():
         # =====================================================================

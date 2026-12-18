@@ -136,12 +136,6 @@ def _observables_from_modes(
     }
 
 
-def _energy_from_s(s: Array, beta: Array) -> Array:
-    r"""Per-site Gibbs energy $-\frac{1}{L}\sum_k s_k \tanh(\beta s_k)$, safe at $\beta = \infty$ and $s_k = 0$."""
-    beta_s = jnp.where(s == 0, 0.0, beta[..., None] * s)
-    return -(jnp.tanh(beta_s) * s).sum(-1) / s.size
-
-
 def _gibbs_from_modes(
     u: Array, s: Array, vh: Array, beta: Array | float
 ) -> dict[str, Array]:
