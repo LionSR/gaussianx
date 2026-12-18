@@ -253,6 +253,7 @@ def test_canonical_extreme_low_t_degenerate_shell_and_high_t_large_m():
         assert_allclose(Sigma_hi, Sigma_ref, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_canonical_float32_and_batching_and_exterior_trace():
     """Check float32 dtype preservation, batched inputs, and exterior_trace_fourier on complex/singular matrices."""
     # Float32 checks (without x64 forcing upcast)
@@ -319,6 +320,7 @@ def test_canonical_float32_and_batching_and_exterior_trace():
         assert_allclose(c2_32, 24.0, rtol=1e-5)
 
 
+@pytest.mark.slow
 def test_canonical_spin_slater_contracts_hubbard_and_equinox():
     """Verify CanonicalSpinSlater PyTree/jit/vmap/grad/Equinox round-trip, constructors, and Hubbard.energy."""
     with jax.enable_x64():
@@ -475,6 +477,7 @@ def test_atomic_hubbard_conditional_permutation_sample_identity():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("phi", [0.0, 0.9])
 @pytest.mark.parametrize("complex_frames", [False, True])
 def test_four_site_two_leg_gate_angle_force_and_state_only_negative_control(phi, complex_frames):

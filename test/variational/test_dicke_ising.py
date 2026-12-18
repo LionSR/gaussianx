@@ -90,6 +90,7 @@ def test_pure_dicke_ngs_vs_exact_fock_and_mft(n_sites, g):
         np.testing.assert_allclose(res_gs.mz, float(mz_mft), atol=1e-6)
 
 
+@pytest.mark.slow
 def test_dicke_ising_exact_limits_and_variational_bounds():
     """Verify J=0 -> Dicke, g=0 -> classical Ising, eps=0 OBC -> OpenIsingChain, and E_exact <= E_NGS <= E_GS."""
     with jax.enable_x64():

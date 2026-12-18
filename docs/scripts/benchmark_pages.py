@@ -215,6 +215,7 @@ def overview(pages: dict, groups: dict) -> str:
         counts=coverage_counts(pages),
         pages=pages,
         groups=[(key, name, groups[key]) for key, name in names.items()],
+        topics={page["path"].split("/")[0] for page in pages.values()},
     )
 
 
@@ -237,6 +238,7 @@ def navigation(pages: dict) -> list[dict]:
             ]
         }
         for topic, group in read(DATA / "index.yml")["groups"].items()
+        if any(p["path"].startswith(topic + "/") for p in pages.values())
     ]
 
 

@@ -195,6 +195,7 @@ def test_spaces_canonical_conventions_and_algebra():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_compile_all_fermion_words_and_hamiltonians():
     """Verify every fermionic OperatorWord.kind and Hamiltonian in dense vs matvec and vs analytic expectation."""
     with jax.enable_x64():
@@ -326,6 +327,7 @@ def test_compile_all_fermion_words_and_hamiltonians():
             )
 
 
+@pytest.mark.slow
 def test_compile_all_boson_spin_product_words_and_hamiltonians():
     """Verify every bosonic, spin, SU(d), cluster, and cross-sector OperatorWord and Hamiltonian."""
     with jax.enable_x64():
@@ -458,6 +460,7 @@ def test_compile_all_boson_spin_product_words_and_hamiltonians():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_lift_boson_states_and_overlap_phase_gauge():
     """Verify Coherent, pure/thermal BosonGaussian, BosonKet overlap phase gauge, and BlochBosonGaussian."""
     with jax.enable_x64():
@@ -526,6 +529,7 @@ def test_lift_boson_states_and_overlap_phase_gauge():
         )
 
 
+@pytest.mark.slow
 def test_lift_fermion_states_slater_hfb_singular_and_superpositions():
     """Verify FermionGaussian (pure/thermal), SlaterKet, SpinSlater, HFBKet (regular/near-singular/singular), GaussianSum, GaussianMixture, SymmetryProjectedState, ExactKet."""
     with jax.enable_x64():
@@ -741,6 +745,7 @@ def test_lift_compact_group_and_composite_states():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_apply_all_transformations_and_inframe():
     """Verify every Transformation (Cartan, LocalRotation, NumberTwist, LangFirsov, WeylLangFirsov, ConditionalWeyl, ParityFilter, all ParityDecouplings, ComposedTransformation) and InFrame."""
     with jax.enable_x64():
@@ -915,6 +920,7 @@ def test_apply_all_transformations_and_inframe():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_solvers_krylov_and_noncontiguous_fermionic_partial_trace():
     """Verify eigh vs Krylov ground_state (k=1, k=3) & expm_step, fidelity, and non-contiguous fermionic partial_trace."""
     with jax.enable_x64():

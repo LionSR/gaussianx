@@ -280,6 +280,7 @@ def _exact_full_fock_energy_via_action(H, state, *, stale_control: bool = False)
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion1_four_site_singlet_positive_covariance_witness_and_symmetries():
     """Recover exact +1/8 4-site singlet positive covariance, S^2=0, unitarity, entropy, non-Slater & sampling."""
     with jax.enable_x64():
@@ -543,6 +544,7 @@ def test_criterion1_four_site_singlet_positive_covariance_witness_and_symmetries
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion2_prelayer_peierls_hops_doublons_and_conditional_vs_independent():
     """Verify exact pre-layer contractions vs dense Fock (pure & thermal, interleaved JW, Peierls) & independent comparator."""
     with jax.enable_x64():
@@ -793,6 +795,7 @@ def test_criterion2_prelayer_peierls_hops_doublons_and_conditional_vs_independen
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_criterion3_guardrails_fast_path_certificate_and_large_lattice_crosscheck():
     """Verify disjoint-support guardrails, fast_path_certificate, and 9-site chain + 2x7 ladder cross-checks."""
     with jax.enable_x64():
