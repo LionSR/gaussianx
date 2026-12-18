@@ -88,20 +88,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2002.11298 Fig. 1 (numstat.pdf)
-        images:
-          - path: wang_2020_dipolar_bec/orig_2002_fig1.webp
-            alt: Published Fig. 1
-        captions:
-          - source: arXiv:2002.11298 Fig. 1
-            text: |-
-              (color online). Read triangles shows the PND for the state obtained with the parameters $N^*=790$ and $g_3^*=6.73\times 10^{-40}\hbar {\mathrm m}^6/\mathrm{s}$ at magnetic field $B=6.624\,{\mathrm G}$. The histogram represent the experimental data [5].
-            ref: fig1
+        source: arXiv:2002.11298 Fig. 1 (numstat.pdf)
+        ref: fig1
+        image: wang_2020_dipolar_bec/orig_2002_fig1.webp
+        alt: Published Fig. 1
+        caption: |-
+          (color online). Read triangles shows the PND for the state obtained with the parameters $N^*=790$ and $g_3^*=6.73\times 10^{-40}\hbar {\mathrm m}^6/\mathrm{s}$ at magnetic field $B=6.624\,{\mathrm G}$. The histogram represent the experimental data [5].
       calculation:
-        title: gaussianx — Reproduced (GK Eq. 9 sign & exact Eq. 7 PND)
-        images:
-          - path: wang_2020_dipolar_bec/repro_2002_fig1.webp
-            alt: gaussianx Fig. 1
+        label: GK Eq. 9 sign & exact Eq. 7 PND
+        image: wang_2020_dipolar_bec/repro_2002_fig1.webp
+        alt: gaussianx Fig. 1
       result: |-
         Solved on the high-resolution cylindrical grid ($N_\rho = 16, N_{z,\mathrm{half}} = 22$, $R_{\max} = 0.65\,\mu\mathrm{m}$, $Z_{\max} = 3.6\,\mu\mathrm{m}$) at $N^* = 790, \varepsilon_{\mathrm{dd}} = 2.10$, giving $f_c = 0.8857$ ($N_c = 699.7$, $N_s = 90.3$). Evaluating `particle_number_distribution` with the Gerry–Knight [Eq. (9)][eq9] sign convention ($\xi_j \to -|\xi_j|$, red triangles) reproduces the published asymmetric peak and right tail across every 50-atom bin (`0.0005, 0.340, 0.290, 0.133, 0.079, 0.050, 0.033, 0.022` vs. published `0.0017, 0.322, 0.327, 0.137, 0.077, 0.047, 0.030, 0.019`). The black dashed curve shows the exact [Eq. (7)][eq7] PND with the ground state's actual $F > 0$ sign, whose Wick standard deviation $\sigma_N = 431.2$ spreads the distribution smoothly over the full axis.
   - divider: true
@@ -109,20 +105,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2002.11298 Fig. 2 (phnum.pdf)
-        images:
-          - path: wang_2020_dipolar_bec/orig_2002_fig2.webp
-            alt: Published Fig. 2
-        captions:
-          - source: arXiv:2002.11298 Fig. 2
-            text: |-
-              (color online). (a) Distribution of the coherent-component fraction on the $\varepsilon_{\rm dd}N$ parameter plane. The black dashed line marks the boundary across which the value of $f_c$ changes abruptly. The white dash-dotted line denote boundary between the self-bound state and the expanding state. Empty triangles represent the experimental data for the critical particle number. (b) The solid line shows the $\varepsilon_{\rm dd}$ dependence of $f_c$ for $N=1000$ and dashed line plots the $N$ dependence of $f_c$ for $\varepsilon_{\rm dd}=1.92$. (c) The $\varepsilon_{\rm dd}$ dependence of $E_{\rm kin}$, $|E_{2B}|$, and $E_{3B}$ for $N=1000$.
-            ref: fig2
+        source: arXiv:2002.11298 Fig. 2 (phnum.pdf)
+        ref: fig2
+        image: wang_2020_dipolar_bec/orig_2002_fig2.webp
+        alt: Published Fig. 2
+        caption: |-
+          (color online). (a) Distribution of the coherent-component fraction on the $\varepsilon_{\rm dd}N$ parameter plane. The black dashed line marks the boundary across which the value of $f_c$ changes abruptly. The white dash-dotted line denote boundary between the self-bound state and the expanding state. Empty triangles represent the experimental data for the critical particle number. (b) The solid line shows the $\varepsilon_{\rm dd}$ dependence of $f_c$ for $N=1000$ and dashed line plots the $N$ dependence of $f_c$ for $\varepsilon_{\rm dd}=1.92$. (c) The $\varepsilon_{\rm dd}$ dependence of $E_{\rm kin}$, $|E_{2B}|$, and $E_{3B}$ for $N=1000$.
       calculation:
-        title: gaussianx — Reproduced (2D phase map & high-res 1D cuts)
-        images:
-          - path: wang_2020_dipolar_bec/repro_2002_fig2.webp
-            alt: gaussianx Fig. 2
+        label: 2D phase map & high-res 1D cuts
+        image: wang_2020_dipolar_bec/repro_2002_fig2.webp
+        alt: gaussianx Fig. 2
       result: |-
         Panel (a) maps $f_c$ across $15 \times 21 = 315$ GST solves ($N_\rho = 14, N_{z,\mathrm{half}} = 18$), recovering the expanding-gas (EG, $E_{\mathrm{tot}} > 0$) region, the third-order $\mathbb{Z}_2$ boundary separating squeezed vacuum ($f_c = 0$) from squeezed coherent SBG ($\varepsilon_{\mathrm{dd}} \approx 1.56$ at $N = 400$ down to $1.28$ at $N = 1400$), and the first-order SBG–SBL boundary passing directly through the 7 experimental $^{164}\mathrm{Dy}$ triangles of Schmitt et al. (2016). Panel (b) resolves the abrupt SBL jump on the $N_\rho = 16, N_{z,\mathrm{half}} = 22$ grid at $\varepsilon_{\mathrm{dd}} \in [1.792, 1.810]$ ($f_c: 0.666 \to 0.829$ for $N = 1000$) and $N \in [812, 830]$ ($f_c: 0.680 \to 0.819$ for $\varepsilon_{\mathrm{dd}} = 1.92$). Panel (c) reproduces all three energy components per atom in $\mu\mathrm{K}$: at $\varepsilon_{\mathrm{dd}} = 2.40$, $E_{\mathrm{kin}}/N = 0.427\,\mu\mathrm{K}$, $|E_{2B}|/N = 1.766\,\mu\mathrm{K}$, and $E_{3B}/N = 0.732\,\mu\mathrm{K}$ (published: $0.42, 1.73, 0.72\,\mu\mathrm{K}$).
   - divider: true
@@ -130,20 +122,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2002.11298 Fig. 3 (denwid.pdf)
-        images:
-          - path: wang_2020_dipolar_bec/orig_2002_fig3.webp
-            alt: Published Fig. 3
-        captions:
-          - source: arXiv:2002.11298 Fig. 3
-            text: |-
-              (color online). Distribution of the peak density $\log n_{\rm peak}$ and the radial width $\sigma_\rho$ of the condensate on the $\varepsilon_{\rm dd}N$ plane. Here $n_{\rm peak}$ is in units of ${\rm m}^{-3}$ and $\sigma_\rho$ is in units of $\mu{\rm m}$
-            ref: fig3
+        source: arXiv:2002.11298 Fig. 3 (denwid.pdf)
+        ref: fig3
+        image: wang_2020_dipolar_bec/orig_2002_fig3.webp
+        alt: Published Fig. 3
+        caption: |-
+          (color online). Distribution of the peak density $\log n_{\rm peak}$ and the radial width $\sigma_\rho$ of the condensate on the $\varepsilon_{\rm dd}N$ plane. Here $n_{\rm peak}$ is in units of ${\rm m}^{-3}$ and $\sigma_\rho$ is in units of $\mu{\rm m}$
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: wang_2020_dipolar_bec/repro_2002_fig3.webp
-            alt: gaussianx Fig. 3
+        image: wang_2020_dipolar_bec/repro_2002_fig3.webp
+        alt: gaussianx Fig. 3
       result: |-
         Evaluates spectral total peak density $n_{\mathrm{peak}} = \max_{\mathbf{r}}(n_c + n_s)$ and radial $1/e^2$ width $\sigma_\rho$ across all self-bound points ($E_{\mathrm{tot}} < 0$). Across the self-bound plane, $\log_{10}(n_{\mathrm{peak}}/\mathrm{m}^{-3})$ spans `21.38` to `22.81` and $\sigma_\rho$ contracts from `0.255` $\mu\mathrm{m}$ near the EG boundary down to `0.071` $\mu\mathrm{m}$ deep inside the SBL phase, showing the sharp compression across the dashed white SBG–SBL transition line.
   - divider: true
@@ -151,20 +138,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2002.11298 Fig. 4 (dy162.pdf)
-        images:
-          - path: wang_2020_dipolar_bec/orig_2002_fig4.webp
-            alt: Published Fig. 4
-        captions:
-          - source: arXiv:2002.11298 Fig. 4
-            text: |-
-              (color online). Critical atom number for the SBL phase of the ${}^{162}$Dy condensates. Filled triangles and dashed line (both are taken from Ref. [6]) represent the experimental data and the EGPE result, respectively. Solid line is computed with the GST, in which we have used the same three-body coupling constant as that of ${}^{164}$Dy atoms.
-            ref: fig4
+        source: arXiv:2002.11298 Fig. 4 (dy162.pdf)
+        ref: fig4
+        image: wang_2020_dipolar_bec/orig_2002_fig4.webp
+        alt: Published Fig. 4
+        caption: |-
+          (color online). Critical atom number for the SBL phase of the ${}^{162}$Dy condensates. Filled triangles and dashed line (both are taken from Ref. [6]) represent the experimental data and the EGPE result, respectively. Solid line is computed with the GST, in which we have used the same three-body coupling constant as that of ${}^{164}$Dy atoms.
       calculation:
-        title: gaussianx — Reproduced (GST & first-principles 2D eGPE)
-        images:
-          - path: wang_2020_dipolar_bec/repro_2002_fig4.webp
-            alt: gaussianx Fig. 4
+        label: GST & first-principles 2D eGPE
+        image: wang_2020_dipolar_bec/repro_2002_fig4.webp
+        alt: gaussianx Fig. 4
       result: |-
         Computed for $^{162}\mathrm{Dy}$ ($M = 161.927\,\mathrm{u}$, $a_{\mathrm{dd}} = 129\,a_B$) with the identical $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ via bracketed bisection on the SBG–SBL jump across $a_s \in [80, 106]\,a_B$. The GST curve matches the published solid curve to `0.1%–3.6%` across $a_s \in [90, 105]\,a_B$ (`3117` at $90\,a_B$, `4342` at $95\,a_B$, `6662` at $100\,a_B$, `10655` at $105\,a_B$) and tracks the experimental $^{162}\mathrm{Dy}$ data of Böttcher et al. (2019). The blue dashed ($E = 0$) and dotted ($\mu = 0$) curves show first-principles 2D cylindrical eGPE thresholds at $a_{\mathrm{dd}} = 131\,a_B$ with exact $\mathcal{Q}_5(\varepsilon_{\mathrm{dd}})$, bracketing the published eGPE reference curve.
 
@@ -226,19 +209,14 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2002.11298 Fig. 5 (squmodes.pdf)
-        images:
-          - path: wang_2020_dipolar_bec/orig_2002_fig5.webp
-            alt: Published Fig. 5
-        captions:
-          - source: arXiv:2002.11298 Fig. 5
-            text: (color online). Contour plot for the number of the NPSMs.
-            ref: fig5
+        source: arXiv:2002.11298 Fig. 5 (squmodes.pdf)
+        ref: fig5
+        image: wang_2020_dipolar_bec/orig_2002_fig5.webp
+        alt: Published Fig. 5
+        caption: (color online). Contour plot for the number of the NPSMs.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: wang_2020_dipolar_bec/repro_2002_fig5.webp
-            alt: gaussianx Fig. 5
+        image: wang_2020_dipolar_bec/repro_2002_fig5.webp
+        alt: gaussianx Fig. 5
       result: |-
         Counts eigenmodes of $S_{0,e}$ and $S_{0,o}$ satisfying $N_{s,j} / N_s \ge 0.5\%$. Across the entire SBG phase, a single macroscopically squeezed mode dominates (`NPSM = 1`, with positive $s_1 > 0$). Across the first-order SBG–SBL boundary, $N_s$ drops sharply as coherent atoms take over while repulsive three-body depletion populates multiple negative-$s_j$ Bogoliubov modes, causing the NPSM count to jump abruptly along the same curved boundary as Figs. 2–3 (reaching `10` at $(2.4, 1400)$ on the $14 \times 18$ 2D grid).
   - divider: true
@@ -246,20 +224,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2002.11298 Fig. 6 (wave.pdf)
-        images:
-          - path: wang_2020_dipolar_bec/orig_2002_fig6.webp
-            alt: Published Fig. 6
-        captions:
-          - source: arXiv:2002.11298 Fig. 6
-            text: |-
-              (color online). Density profiles $n_c(\rho,0)$ (a), $n_c(0,z)$ (b), $n_s(\rho,0)$ (c), and $n_s(0,z)$ (d) for $N=700$ and $\varepsilon_{\rm dd}=2.08$ (solid lines), $1.92$ (dashed lines), $1.67$ (dash-dotted lines), and $1.33$ (dotted lines).
-            ref: fig6
+        source: arXiv:2002.11298 Fig. 6 (wave.pdf)
+        ref: fig6
+        image: wang_2020_dipolar_bec/orig_2002_fig6.webp
+        alt: Published Fig. 6
+        caption: |-
+          (color online). Density profiles $n_c(\rho,0)$ (a), $n_c(0,z)$ (b), $n_s(\rho,0)$ (c), and $n_s(0,z)$ (d) for $N=700$ and $\varepsilon_{\rm dd}=2.08$ (solid lines), $1.92$ (dashed lines), $1.67$ (dash-dotted lines), and $1.33$ (dotted lines).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: wang_2020_dipolar_bec/repro_2002_fig6.webp
-            alt: gaussianx Fig. 6
+        image: wang_2020_dipolar_bec/repro_2002_fig6.webp
+        alt: gaussianx Fig. 6
       result: |-
         Computed on the $N_\rho = 16, N_{z,\mathrm{half}} = 22$ grid and reconstructed continuously via spectral Bessel–Fourier evaluation. At $\varepsilon_{\mathrm{dd}} = 1.33$, the ground state is a pure single-mode squeezed vacuum ($f_c = 0.0003$, $n_s(0,0) = 3.05 \times 10^{21}\,\mathrm{m}^{-3}$). Increasing $\varepsilon_{\mathrm{dd}}$ through $1.67$ and $1.92$ builds the monotonic coherent core while pushing squeezed atoms outward; at $\varepsilon_{\mathrm{dd}} = 2.08$ (inside SBL, $f_c = 0.8369$, $\mathrm{NPSM} = 6$), strong central three-body repulsion depletes $n_s(0, 0)$ down to $6.43 \times 10^{20}\,\mathrm{m}^{-3}$ and forms the non-monotonic gas shell peaking at $\rho = 0.062\,\mu\mathrm{m}$ ($1.55 \times 10^{21}\,\mathrm{m}^{-3}$) and $z = 0.89\,\mu\mathrm{m}$ ($3.91 \times 10^{21}\,\mathrm{m}^{-3}$) around the $n_c(0,0) = 3.52 \times 10^{22}\,\mathrm{m}^{-3}$ liquid core.
 

@@ -137,20 +137,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 1(a–e)
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig1_ysr.webp
-            alt: Published 2501.05562 Fig. 1
-        captions:
-          - source: arXiv:2501.05562 Fig. 1
-            text: |-
-              A Kondo impurity coupled to an attractive Fermi–Hubbard bath. (a, b) Fermionic bath with attractive Hubbard interaction $U$ coupled to a Kondo impurity via spin-exchange interaction $J$ in 1D ($N = 2L + 1$) and 2D ($N = (2L + 1) \times (2L + 1)$) geometries. (c) Singlet–doublet phase transition between a *doublet* phase ($\langle \hat{S}^2 \rangle = 3/4$) at $U \gg J$ and a *singlet* phase ($\langle \hat{S}^2 \rangle = 0$) at $U \ll J$. (d, e) Difference between the ground-state energy $E_s$ in the singlet phase and $E_d$ in the doublet phase (in units of the SC gap $\Delta$) as a function of $J$ for various $U$ on a 1D chain ($N = 401$, panel d) and a 2D square lattice ($N = 41 \times 41$, panel e); insets depict the critical coupling $J_c$ versus $U$.
-            ref: fig1
+        source: arXiv:2501.05562 Fig. 1(a–e)
+        ref: fig1
+        image: wei_2025_sc_kondo/orig_2501_fig1_ysr.webp
+        alt: Published 2501.05562 Fig. 1
+        caption: |-
+          A Kondo impurity coupled to an attractive Fermi–Hubbard bath. (a, b) Fermionic bath with attractive Hubbard interaction $U$ coupled to a Kondo impurity via spin-exchange interaction $J$ in 1D ($N = 2L + 1$) and 2D ($N = (2L + 1) \times (2L + 1)$) geometries. (c) Singlet–doublet phase transition between a *doublet* phase ($\langle \hat{S}^2 \rangle = 3/4$) at $U \gg J$ and a *singlet* phase ($\langle \hat{S}^2 \rangle = 0$) at $U \ll J$. (d, e) Difference between the ground-state energy $E_s$ in the singlet phase and $E_d$ in the doublet phase (in units of the SC gap $\Delta$) as a function of $J$ for various $U$ on a 1D chain ($N = 401$, panel d) and a 2D square lattice ($N = 41 \times 41$, panel e); insets depict the critical coupling $J_c$ versus $U$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig1_ysr.webp
-            alt: gaussianx 2501.05562 Fig. 1(d,e)
+        image: wei_2025_sc_kondo/repro_2501_fig1_ysr.webp
+        alt: gaussianx 2501.05562 Fig. 1(d,e)
         scope: Partial · 151 sites, 21 × 21 and 41 × 41
       result: |-
         Panels (a–c) are schematics. Panel (d) reproduces the 1D YSR crossings at $N = 151$ for $U = 1.6, 2.4, 3.2$. Over $U \in [1.2, 4.0]$, the inset finds $J_c = 1.354, 1.704, 1.911, 2.129, 2.340, 2.551, 2.766, 2.988$ (published: $\approx 1.35$ to $3.00$). Panel (e) uses the published $41\times 41$ lattice at $U = 2.0$ ($\Delta_{\mathrm{bulk}} = 0.3762$, $J_c = 1.931$ versus printed $\approx 1.97$). For $U = 4.0$ ($\Delta_{\mathrm{bulk}} = 1.3814$, $J_c = 3.214$) and $U = 6.0$ ($\Delta_{\mathrm{bulk}} = 2.4822$, $J_c = 4.393$), it uses exact $D_4$-reduced $21\times 21$ lattices. The inset adds $U = 3.0, 5.0, 7.0$ with $J_c = 2.609, 3.800, 4.998$.
@@ -164,20 +159,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 2
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig2_order.webp
-            alt: Published 2501.05562 Fig. 2
-        captions:
-          - source: arXiv:2501.05562 Fig. 2
-            text: |-
-              The behavior of order parameters in the ground state. (a) The SC order parameter $\Delta_j$ on the 1D bath ($N = 401$) near the impurity for both the doublet phase $(U = 2.0, J = 1.6)$ and the singlet phase $(U = 2.0, J = 3.2)$, with the inset showing $\chi_j$. (b) The gap $\Delta_{\mathbf{j}}$ and impurity–bath spin correlation $\chi_{\mathbf{j}}$ near the impurity coupled to the center $\mathbf{j} = (0, 0)$ of the 2D bath ($N = 41 \times 41$) for the doublet ($J = 1.6$) and singlet ($J = 3.2$) phases. (c) Total spin correlation $\Sigma_\chi$, Kondo screening length $\xi$, and on-site pairing $\Delta_{\mathbf{0}}$ (inset) versus $J$ at $U = 2.0$ in 2D. (d) Same as (c) versus $U$ at fixed $J = 3.0$.
-            ref: fig2
+        source: arXiv:2501.05562 Fig. 2
+        ref: fig2
+        image: wei_2025_sc_kondo/orig_2501_fig2_order.webp
+        alt: Published 2501.05562 Fig. 2
+        caption: |-
+          The behavior of order parameters in the ground state. (a) The SC order parameter $\Delta_j$ on the 1D bath ($N = 401$) near the impurity for both the doublet phase $(U = 2.0, J = 1.6)$ and the singlet phase $(U = 2.0, J = 3.2)$, with the inset showing $\chi_j$. (b) The gap $\Delta_{\mathbf{j}}$ and impurity–bath spin correlation $\chi_{\mathbf{j}}$ near the impurity coupled to the center $\mathbf{j} = (0, 0)$ of the 2D bath ($N = 41 \times 41$) for the doublet ($J = 1.6$) and singlet ($J = 3.2$) phases. (c) Total spin correlation $\Sigma_\chi$, Kondo screening length $\xi$, and on-site pairing $\Delta_{\mathbf{0}}$ (inset) versus $J$ at $U = 2.0$ in 2D. (d) Same as (c) versus $U$ at fixed $J = 3.0$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig2_order.webp
-            alt: gaussianx 2501.05562 Fig. 2
+        image: wei_2025_sc_kondo/repro_2501_fig2_order.webp
+        alt: gaussianx 2501.05562 Fig. 2
         scope: Partial · 151 sites, 21 × 21 and 41 × 41
       result: |-
         Panel (a) ($N = 151$, $U = 2.0$) reproduces the 1D singlet $\pi$-kink ($\Delta_0 = 0.0000$, $\Delta_{\pm 1} = \mp 0.409$, $\Delta_{\pm 5} = \mp 0.350$). The screening sum is $\Sigma_\chi = -0.7499$ in the singlet versus $-0.0475$ in the doublet. Panels (b, c) use the published $41\times 41$ lattice ($4N = 6724$). Across the transition at $J_c = 1.931$, the on-site gap $\Delta_{\mathbf{0}}$ flips from $+0.3279$ ($J = 1.6$) to $-0.0588$ ($J = 3.2$, printed $\approx -0.05$). Meanwhile, $\Sigma_\chi$ snaps to $-0.7499$, and the screening length $\xi$ shrinks from $2.51$ ($J = 2.0$) to $1.12$ ($J = 5.0$). Panel (d) ($21\times 21$, exact $D_4$, $J = 3.0$) reproduces the $U$-driven transition at $U_c \approx 3.65$. There $\Sigma_\chi$ jumps from $-0.7498$ ($U = 3.5$) to $-0.0381$ ($U = 3.8$), while $\xi$ shrinks from $2.15$ ($U = 1.6$) to $0.835$ ($U = 6.2$). Across the same transition, $\Delta_{\mathbf{0}}$ jumps from $-0.219$ to $+1.130$ and reaches $+2.533$.
@@ -187,20 +177,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 3
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig3_2d_quench.webp
-            alt: Published 2501.05562 Fig. 3
-        captions:
-          - source: arXiv:2501.05562 Fig. 3
-            text: |-
-              Relaxation dynamics of an impurity coupled to a 2D bath ($N = 41\times 41$). At $t = 0$, the Kondo coupling $J$ is turned on from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{SC}\rangle_{\mathrm{2D}}$. (a) Evolution of $\Sigma_\chi(t)$ for $J = 1, 2, 3, 4$ at $U = 2.0$. (b) Bath magnetization $m_{\mathbf{j}}$ of the 2D bath at $t = 8.0$ for $U = 1.6, J = 4.0$. (c) Evolution of $m_{\mathbf{j}}$ along the diagonal sites $j_x = j_y$ for $U = 1.6, J = 4.0$; inset shows the exponential decay rate $\gamma(U)$ of the pulse of spin polarization (PSP) wavefront.
-            ref: fig3
+        source: arXiv:2501.05562 Fig. 3
+        ref: fig3
+        image: wei_2025_sc_kondo/orig_2501_fig3_2d_quench.webp
+        alt: Published 2501.05562 Fig. 3
+        caption: |-
+          Relaxation dynamics of an impurity coupled to a 2D bath ($N = 41\times 41$). At $t = 0$, the Kondo coupling $J$ is turned on from $|\uparrow\rangle_{\mathrm{imp}}|\mathrm{SC}\rangle_{\mathrm{2D}}$. (a) Evolution of $\Sigma_\chi(t)$ for $J = 1, 2, 3, 4$ at $U = 2.0$. (b) Bath magnetization $m_{\mathbf{j}}$ of the 2D bath at $t = 8.0$ for $U = 1.6, J = 4.0$. (c) Evolution of $m_{\mathbf{j}}$ along the diagonal sites $j_x = j_y$ for $U = 1.6, J = 4.0$; inset shows the exponential decay rate $\gamma(U)$ of the pulse of spin polarization (PSP) wavefront.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig3_2d_quench.webp
-            alt: gaussianx 2501.05562 Fig. 3
+        image: wei_2025_sc_kondo/repro_2501_fig3_2d_quench.webp
+        alt: gaussianx 2501.05562 Fig. 3
         scope: Partial · 25 × 25 dynamics
       result: |-
         We evolve the 2D quench with exact $D_4$-block TDVP on a $25\times 25$ square lattice ($\Delta t = 0.10$, energy drift $\max|\Delta E| \le 8.2\times 10^{-4}$). Panel (a) matches the saturation plateaus at $U = 2.0$: $\Sigma_\chi(t=10) = -0.0206, -0.1119, -0.4717, -0.7075$ for $J = 1, 2, 3, 4$. Panel (b) is shown before reflection at $t = 5.6$ (`--cluster` runs $41\times 41$ to $t = 8.0$). It reproduces the $C_4$-symmetric square wavefront and strong diagonal PSP pockets. Panel (c) reproduces the persistent negative core polarization and the exponentially damped diagonal PSP. Fitted decay rates are $\gamma(U) = 0.44, 0.59, 0.81, 1.43, 2.13$ at $U = 1.6, 2.0, 2.4, 3.2, 4.0$, in agreement with the published inset.
@@ -216,20 +201,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 4(a–c)
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig4_regimes.webp
-            alt: Published 2501.05562 Fig. 4
-        captions:
-          - source: arXiv:2501.05562 Fig. 4
-            text: |-
-              (a) Two attractively interacting fermionic leads connected by a Kondo impurity under bias voltages $V_\pm = \pm V/2$. (b) Schematic transport phase diagram displaying regimes I (AC Josephson), II (dynamical SC-to-CDW transition with transient Kondo peak), III (coexisting AC + DC transport), and IV (DC Kondo transport modified by SC). (c) Characteristic charge current $I(t)$ across regimes I ($J = 0.2$), II ($J = 0.43$), III ($J = 0.65$), and IV ($J = 1.5$) at $U = 2.0, V = 0.6$ ($N = 2L = 400$).
-            ref: fig4
+        source: arXiv:2501.05562 Fig. 4(a–c)
+        ref: fig4
+        image: wei_2025_sc_kondo/orig_2501_fig4_regimes.webp
+        alt: Published 2501.05562 Fig. 4
+        caption: |-
+          (a) Two attractively interacting fermionic leads connected by a Kondo impurity under bias voltages $V_\pm = \pm V/2$. (b) Schematic transport phase diagram displaying regimes I (AC Josephson), II (dynamical SC-to-CDW transition with transient Kondo peak), III (coexisting AC + DC transport), and IV (DC Kondo transport modified by SC). (c) Characteristic charge current $I(t)$ across regimes I ($J = 0.2$), II ($J = 0.43$), III ($J = 0.65$), and IV ($J = 1.5$) at $U = 2.0, V = 0.6$ ($N = 2L = 400$).
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig4_regimes.webp
-            alt: gaussianx 2501.05562 Fig. 4(c)
+        image: wei_2025_sc_kondo/repro_2501_fig4_regimes.webp
+        alt: gaussianx 2501.05562 Fig. 4(c)
         scope: Partial · 36–64 sites per lead
       result: |-
         Panels (a, b) are schematics. Panel (c) evolves all four regimes at $U = 2.0$, $V = 0.6$, and time step $\Delta t = 0.10$. Regimes I–III use $N = 128$ ($L_{\mathrm{lead}} = 64$, energy drift $\max|\Delta E| \le 1.4\times 10^{-5}$). Regime IV uses $L_{\mathrm{lead}} = 36$, with the pre-reflection trace plotted to $t = 42$ and its steady plateau $I_s = 0.1705$ extended as a dashed line. All four signatures match published Fig. 4(c). At $J = 0.2$, the current shows pure AC Josephson oscillations. At $J = 0.43$, damped AC oscillations trigger a Kondo burst of $I_{\mathrm{peak}} = 0.0984$ (printed $\approx 0.095$) before CDW order stops the current. At $J = 0.65$, AC and DC transport coexist. At $J = 1.5$, the current relaxes rapidly to the DC Kondo plateau $I_s \approx 0.171$ (printed $\approx 0.172$). On $N = 128$, boundary fringes return earlier than on $N = 400$. They trigger the unstable Regime II avalanche at $t_{\mathrm{peak}} = 61.2$, compared with $\approx 74$ at $N = 400$.
@@ -239,20 +219,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 5
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig5_twolead.webp
-            alt: Published 2501.05562 Fig. 5
-        captions:
-          - source: arXiv:2501.05562 Fig. 5
-            text: |-
-              (a) Singlet–doublet transition point $J_c$ as a function of $U$ for the two-lead bath ($N = 2L = 400$). (b) SC order parameter $\Delta_j$ in the doublet phase ($U = 2.0, J = 0.6$) and singlet phase ($U = 2.0, J = 1.2$) near the impurity; the inset shows the spatial Kondo correlation $\chi_j$.
-            ref: fig5
+        source: arXiv:2501.05562 Fig. 5
+        ref: fig5
+        image: wei_2025_sc_kondo/orig_2501_fig5_twolead.webp
+        alt: Published 2501.05562 Fig. 5
+        caption: |-
+          (a) Singlet–doublet transition point $J_c$ as a function of $U$ for the two-lead bath ($N = 2L = 400$). (b) SC order parameter $\Delta_j$ in the doublet phase ($U = 2.0, J = 0.6$) and singlet phase ($U = 2.0, J = 1.2$) near the impurity; the inset shows the spatial Kondo correlation $\chi_j$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig5_twolead.webp
-            alt: gaussianx 2501.05562 Fig. 5
+        image: wei_2025_sc_kondo/repro_2501_fig5_twolead.webp
+        alt: gaussianx 2501.05562 Fig. 5
         scope: Partial · 32 sites per lead
       result: |-
         Panel (a) ($L_{\mathrm{lead}} = 32$, $N = 64$) reproduces the linear two-lead phase boundary over $U = 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0$. The critical couplings are $J_c(U) = 0.677, 0.847, 1.015, 1.174, 1.329, 1.481, 1.633$, within $0.01$ of the printed values ($0.68, 0.85, 1.02, 1.18, 1.33, 1.48, 1.63$). At the small-gap endpoint $U = 1.2$, finite size lifts $J_c$ to $0.606$ ($N = 64$) and $0.574$ ($N = 80$), versus $\approx 0.54$ at $N = 400$. Panel (b) ($N = 120$, $U = 2.0$) reproduces the doublet $\pi$-junction ($\Delta_{\pm 1} = \mp 0.481$, printed $\approx \mp 0.48$) and the singlet $0$-junction ($\Delta_{\pm 1} = +0.147$, printed $\approx +0.15$). Its inset matches the spin correlation $\chi_1 = -0.30$ in the singlet versus $-0.07$ in the doublet.
@@ -262,20 +237,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 6
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig6_ac_josephson.webp
-            alt: Published 2501.05562 Fig. 6
-        captions:
-          - source: arXiv:2501.05562 Fig. 6
-            text: |-
-              AC Josephson effect in regime I of the two-lead transport dynamics ($N = 2L = 200$). (a) Current $I(t)$ for $(J, V) = (0.1, 0.2), (0.2, 0.2), (0.1, 0.8)$ at $U = 2.0$. (b) AC frequency $\omega$ and DC component $I_{\mathrm{DC}}$ versus $V$ ($U = 2.0, J = 0.1$). (c) AC amplitude $I_{\mathrm{AC}}$ versus $J^2$ ($U = 2.0, V = 0.2$). (d) Quasiparticle threshold voltage $V_{\mathrm{th}}$ and $2\Delta$ versus $U$ ($J = 0.1$). (e) Charge density evolution $\langle n_j\rangle - 1$ ($U = 2.0, J = 0.1, V = 0.2$).
-            ref: fig6
+        source: arXiv:2501.05562 Fig. 6
+        ref: fig6
+        image: wei_2025_sc_kondo/orig_2501_fig6_ac_josephson.webp
+        alt: Published 2501.05562 Fig. 6
+        caption: |-
+          AC Josephson effect in regime I of the two-lead transport dynamics ($N = 2L = 200$). (a) Current $I(t)$ for $(J, V) = (0.1, 0.2), (0.2, 0.2), (0.1, 0.8)$ at $U = 2.0$. (b) AC frequency $\omega$ and DC component $I_{\mathrm{DC}}$ versus $V$ ($U = 2.0, J = 0.1$). (c) AC amplitude $I_{\mathrm{AC}}$ versus $J^2$ ($U = 2.0, V = 0.2$). (d) Quasiparticle threshold voltage $V_{\mathrm{th}}$ and $2\Delta$ versus $U$ ($J = 0.1$). (e) Charge density evolution $\langle n_j\rangle - 1$ ($U = 2.0, J = 0.1, V = 0.2$).
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig6_ac_josephson.webp
-            alt: gaussianx 2501.05562 Fig. 6
+        image: wei_2025_sc_kondo/repro_2501_fig6_ac_josephson.webp
+        alt: gaussianx 2501.05562 Fig. 6
         scope: Partial · 32 sites per lead
       result: |-
         We compute 43 doublet trajectories at $L_{\mathrm{lead}} = 32$ ($N = 64$, $\Delta t = 0.08$, energy drift $\max|\Delta E| \le 10^{-6}$ for $V \le 1.0$). Panel (a) matches the amplitudes $I_{\mathrm{AC}} = 0.68\times 10^{-3}$ ($J = 0.1$, $V = 0.2$) and $2.85\times 10^{-3}$ ($J = 0.2$, $V = 0.2$), plus the positive DC shift at $V = 0.8 > 2\Delta$. In panel (b), the AC frequency obeys the exact Josephson relation $\omega = 2V$ over $V \in [0.2, 3.6]$. Meanwhile, $I_{\mathrm{DC}}(V)$ turns on sharply at $V_{\mathrm{th}} \approx 0.77$, peaks at $V = 2.0$, and vanishes near the band edge $V \to 4$. Panel (c) confirms $I_{\mathrm{AC}} \propto J^2$, rising from $0.068\times 10^{-2}$ to $2.63\times 10^{-2}$ for $J^2 = 0.01$ to $0.36$. Panel (d) gives $V_{\mathrm{th}} = 0.214, 0.524, 0.774, 1.187, 1.676$ alongside $2\Delta = 0.187, 0.484, 0.681, 1.131, 1.616$ for $U = 1.4, 1.8, 2.0, 2.4, 2.8$. Panel (e) shows symmetric Josephson density fringes, which reflect at $|j| = 32$ for $t \gtrsim 24$.
@@ -285,20 +255,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 7
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig7_reg2_cdw.webp
-            alt: Published 2501.05562 Fig. 7
-        captions:
-          - source: arXiv:2501.05562 Fig. 7
-            text: |-
-              Dynamical transition from SC to CDW order in regime II ($U = 2.0, V = 0.6, J = 0.43, N = 2L = 400$). The time $t_{\mathrm{peak}}$ of the transient current peak is marked by a dashed vertical line. (a) Contact-site ($j = 1$) observables $|\Delta_1|$, $I$, $|\chi_1|$, and $|\langle n_1\rangle - 1|$ normalized to their maxima. (b–e) Spatiotemporal maps of (b) charge density $\langle n_j\rangle - 1$, (c) SC amplitude $|\Delta_j|$, (d) Kondo correlation $\chi_j$, and (e) bath magnetization $m_j$ showing the emitted PSP.
-            ref: fig7
+        source: arXiv:2501.05562 Fig. 7
+        ref: fig7
+        image: wei_2025_sc_kondo/orig_2501_fig7_reg2_cdw.webp
+        alt: Published 2501.05562 Fig. 7
+        caption: |-
+          Dynamical transition from SC to CDW order in regime II ($U = 2.0, V = 0.6, J = 0.43, N = 2L = 400$). The time $t_{\mathrm{peak}}$ of the transient current peak is marked by a dashed vertical line. (a) Contact-site ($j = 1$) observables $|\Delta_1|$, $I$, $|\chi_1|$, and $|\langle n_1\rangle - 1|$ normalized to their maxima. (b–e) Spatiotemporal maps of (b) charge density $\langle n_j\rangle - 1$, (c) SC amplitude $|\Delta_j|$, (d) Kondo correlation $\chi_j$, and (e) bath magnetization $m_j$ showing the emitted PSP.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig7_reg2_cdw.webp
-            alt: gaussianx 2501.05562 Fig. 7
+        image: wei_2025_sc_kondo/repro_2501_fig7_reg2_cdw.webp
+        alt: gaussianx 2501.05562 Fig. 7
         scope: Partial · 64 sites per lead
       result: |-
         We evolve the junction at $L_{\mathrm{lead}} = 64$ ($N = 128$, $\Delta t = 0.10$, energy drift $\max|\Delta E| = 8.3\times 10^{-6}$). All five panels reproduce the full sequence of the dynamical transition. First, pairing $|\Delta_1|$ weakens as Kondo correlation $|\chi_1|$ grows. At $t_{\mathrm{peak}} = 61.2$, the current reaches its transient Kondo peak ($I_{\mathrm{peak}} = 0.0984$) while the charge imbalance $|\langle n_1\rangle - 1|$ dips to zero. Right after $t_{\mathrm{peak}}$, the junction locks into an insulating CDW state ($|\langle n_1\rangle - 1| \to 1$, $I \to 0$). A bifurcating PSP cone then spreads outward in panels (b, d, e). In panel (b), this outgoing PSP cuts a sharp white stripe of suppressed CDW order.
@@ -308,20 +273,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 8
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig8_reg3_osc.webp
-            alt: Published 2501.05562 Fig. 8
-        captions:
-          - source: arXiv:2501.05562 Fig. 8
-            text: |-
-              Order parameters in regime III ($U = 2.0, V = 0.6, J = 0.65, N = 2L = 400$). (a–d) Evolution of (a) spatial charge density $\langle n_j\rangle - 1$, (b) SC amplitude $|\Delta_j|$, (c) Kondo correlation $\chi_j$, and (d) bath magnetization $m_j$.
-            ref: fig8
+        source: arXiv:2501.05562 Fig. 8
+        ref: fig8
+        image: wei_2025_sc_kondo/orig_2501_fig8_reg3_osc.webp
+        alt: Published 2501.05562 Fig. 8
+        caption: |-
+          Order parameters in regime III ($U = 2.0, V = 0.6, J = 0.65, N = 2L = 400$). (a–d) Evolution of (a) spatial charge density $\langle n_j\rangle - 1$, (b) SC amplitude $|\Delta_j|$, (c) Kondo correlation $\chi_j$, and (d) bath magnetization $m_j$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig8_reg3_osc.webp
-            alt: gaussianx 2501.05562 Fig. 8
+        image: wei_2025_sc_kondo/repro_2501_fig8_reg3_osc.webp
+        alt: gaussianx 2501.05562 Fig. 8
         scope: Partial · 64 sites per lead
       result: |-
         We evolve the junction at $L_{\mathrm{lead}} = 64$ ($N = 128$, $\Delta t = 0.10$, energy drift $\max|\Delta E| = 1.4\times 10^{-5}$). Unlike in Regime II, stronger DC transport pushes the two leads asymmetrically away from half-filling. Panel (a) shows positive $\langle n_j\rangle - 1$ stripes in the left lead ($j < 0$) and negative stripes in the right lead ($j > 0$). This density imbalance stabilizes finite superconducting pairing $|\Delta_j|$ in panel (b). At the same time, a partial Kondo cloud remains localized at $j = 0$ (panel c), and periodic magnetization ripples appear in panel (d).
@@ -331,20 +291,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 9
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig9_reg4_dc.webp
-            alt: Published 2501.05562 Fig. 9
-        captions:
-          - source: arXiv:2501.05562 Fig. 9
-            text: |-
-              Two-lead transport dynamics in the singlet phase (regime IV, $N = 2L = 400$). (a) Current $I(t)$ for bias voltages $V = 0.1, 0.4, 0.8$ (light to dark) for non-interacting ($U = 0$) and attractively interacting ($U = 2$) baths at $J = 2$. (b) Steady-state DC conductance $G(V)$ versus $V$ for $J = 2, 3$; inset shows the Fermi-liquid deviation $(2 - G) \propto V^2$ for $U = 0$. (c) Small-bias conductance $G(V = 0.01)$ ($J = 2.5$) versus $U$ for Hubbard, BCS-only, and Hartree-corrected Hubbard ($G_{\mathrm{corrected}} = 2\pi I_s / (V + U\delta n_s)$) baths.
-            ref: fig9
+        source: arXiv:2501.05562 Fig. 9
+        ref: fig9
+        image: wei_2025_sc_kondo/orig_2501_fig9_reg4_dc.webp
+        alt: Published 2501.05562 Fig. 9
+        caption: |-
+          Two-lead transport dynamics in the singlet phase (regime IV, $N = 2L = 400$). (a) Current $I(t)$ for bias voltages $V = 0.1, 0.4, 0.8$ (light to dark) for non-interacting ($U = 0$) and attractively interacting ($U = 2$) baths at $J = 2$. (b) Steady-state DC conductance $G(V)$ versus $V$ for $J = 2, 3$; inset shows the Fermi-liquid deviation $(2 - G) \propto V^2$ for $U = 0$. (c) Small-bias conductance $G(V = 0.01)$ ($J = 2.5$) versus $U$ for Hubbard, BCS-only, and Hartree-corrected Hubbard ($G_{\mathrm{corrected}} = 2\pi I_s / (V + U\delta n_s)$) baths.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig9_reg4_dc.webp
-            alt: gaussianx 2501.05562 Fig. 9
+        image: wei_2025_sc_kondo/repro_2501_fig9_reg4_dc.webp
+        alt: gaussianx 2501.05562 Fig. 9
         scope: Partial · 24–35 sites per lead
       result: |-
         Panel (a) uses $L_{\mathrm{lead}} = 35$ for $U = 0$ and $L_{\mathrm{lead}} = 24$ for $U = 2$. It reproduces the steady plateaus and the initial peaks at $V = 0.8$ ($I \approx 0.40$ for $U = 2$, $0.33$ for $U = 0$). Panel (b) combines $L_{\mathrm{lead}} = 35$ ($U = 0$), $L_{\mathrm{lead}} = 100$ ($U = 2$, $J = 2$, $V \le 1.35$), and $L_{\mathrm{lead}} = 24\text{–}32$ ($U = 2$, $J = 3$ and higher $V$). Non-interacting leads reach unitary conductance $G = 1.997\,e^2/h$ with quadratic scaling $(2 - G) \propto V^2$ (inset). Attractive leads ($U = 2$) show subgap enhancement to $G = 2.397\,e^2/h$ ($J = 3$, $V = 0.1$) and $2.389\,e^2/h$ ($J = 2$, $V = 0.15$). Above $V \gtrsim 2\Delta$, $G$ drops to $G(2.0) = 0.887\,e^2/h$ for $J = 3$ (printed $\approx 0.86$). Panel (c) ($L_{\mathrm{lead}} = 24\text{–}36$, $V = 0.01$, $J = 2.5$) confirms the Hartree bias-renormalization mechanism. As $U$ increases from $1.6$ to $4.0$, Hubbard conductance rises from $2.04$ through $2.44$ to $2.91\,e^2/h$. Dropping the Hartree/Fock channel (BCS-only $G$: $1.993 \to 1.668\,e^2/h$) removes the $> 2\,e^2/h$ excess. Dividing by the effective bias $V'_s = V + U\delta n_s$ also removes the excess. In that case, $G_{\mathrm{corrected}}$ falls from $1.939$ to $1.811\,e^2/h$ and crosses the BCS curve near $U \approx 2.6$.
@@ -360,20 +315,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. 10
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig10_reg4_ac.webp
-            alt: Published 2501.05562 Fig. 10
-        captions:
-          - source: arXiv:2501.05562 Fig. 10
-            text: |-
-              Behavior of the SC order parameter and AC Josephson current in regime IV ($U = 2.0, N = 2L = 400$). (a) Phase $\phi_j(t)/\pi$ and (b) amplitude $|\Delta_j(t)|$ of the SC order parameter near the impurity for $J = 2.0, V = 0.1$ at three snapshots. (c) Amplitudes of the AC current $I_{\mathrm{AC}}$ and DC current $I_{\mathrm{DC}}$ across the singlet–doublet transition $J_c$ at $V = 0.2$.
-            ref: fig10
+        source: arXiv:2501.05562 Fig. 10
+        ref: fig10
+        image: wei_2025_sc_kondo/orig_2501_fig10_reg4_ac.webp
+        alt: Published 2501.05562 Fig. 10
+        caption: |-
+          Behavior of the SC order parameter and AC Josephson current in regime IV ($U = 2.0, N = 2L = 400$). (a) Phase $\phi_j(t)/\pi$ and (b) amplitude $|\Delta_j(t)|$ of the SC order parameter near the impurity for $J = 2.0, V = 0.1$ at three snapshots. (c) Amplitudes of the AC current $I_{\mathrm{AC}}$ and DC current $I_{\mathrm{DC}}$ across the singlet–doublet transition $J_c$ at $V = 0.2$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig10_reg4_ac.webp
-            alt: gaussianx 2501.05562 Fig. 10
+        image: wei_2025_sc_kondo/repro_2501_fig10_reg4_ac.webp
+        alt: gaussianx 2501.05562 Fig. 10
         scope: Partial · 36 sites per lead
       result: |-
         Panels (a, b) ($L_{\mathrm{lead}} = 36$, energy drift $\max|\Delta E| = 1.9\times 10^{-6}$) reproduce the bulk phase winding: $\phi_{\mp 20}(3.6)/\pi = \pm 0.115$ and $\phi_{\mp 20}(7.2)/\pi = \pm 0.229$. By $t = 28.0$, a linear superflow phase ramp bridges the impurity smoothly ($\phi_{\mp 20}(28.0)/\pi \approx \pm 0.40$) with almost no phase jump across the contact. In panel (b), the pairing amplitude dips from $|\Delta_{\mathrm{bulk}}| = 0.335$ to $|\Delta_{\pm 1}| = 0.173$ (printed $\approx 0.18$). Panel (c) scans 16 values of $J$ across $J_c = 0.847$ at $L_{\mathrm{lead}} = 24$. Entering the Kondo singlet phase causes a sharp drop in $I_{\mathrm{AC}}$ ($0.0399$ at $J = 0.83$, $0.0166$ at $J = 0.88$, $0.0055$ at $J = 1.35$). At the same boundary, $I_{\mathrm{DC}}$ jumps abruptly ($0.0133 \to 0.0360 \to 0.0561$).
@@ -389,20 +339,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. A1
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig11_app_scales.webp
-            alt: Published 2501.05562 Fig. A1
-        captions:
-          - source: arXiv:2501.05562 Fig. A1
-            text: |-
-              (a) Kondo temperature $T_K$ as a function of effective Kondo coupling $J_K$ ($J$ for 1D/2D, $2J$ for two leads) across all three geometries ($U = 0$). (b) Bulk SC gap $\Delta(U)$ for 1D/two-lead and 2D baths. (c) 1D total spin correlation $\Sigma_\chi$, cloud size $\xi$, and on-site pairing $\Delta_0$ (inset) versus $J$ at $U = 2.4$ ($N = 401$). (d) Same as (c) versus $U$ at fixed $J = 2.2$.
-            ref: figa1
+        source: arXiv:2501.05562 Fig. A1
+        ref: figa1
+        image: wei_2025_sc_kondo/orig_2501_fig11_app_scales.webp
+        alt: Published 2501.05562 Fig. A1
+        caption: |-
+          (a) Kondo temperature $T_K$ as a function of effective Kondo coupling $J_K$ ($J$ for 1D/2D, $2J$ for two leads) across all three geometries ($U = 0$). (b) Bulk SC gap $\Delta(U)$ for 1D/two-lead and 2D baths. (c) 1D total spin correlation $\Sigma_\chi$, cloud size $\xi$, and on-site pairing $\Delta_0$ (inset) versus $J$ at $U = 2.4$ ($N = 401$). (d) Same as (c) versus $U$ at fixed $J = 2.2$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp
-            alt: gaussianx 2501.05562 Fig. A1
+        image: wei_2025_sc_kondo/repro_2501_fig11_app_scales.webp
+        alt: gaussianx 2501.05562 Fig. A1
         scope: Partial · smaller baths and leads
       result: |-
         Panel (a) computes $T_K(J_K)$ at $U = 0$ from linear susceptibility in 1D ($L = 80$), 2D ($19\times 19$ exact $A_1$ block), and two leads ($L_{\mathrm{lead}} = 61$). All three curves match the published results to 3 digits: $T_K^{\mathrm{1D}}(4) = 0.591$, $T_K^{\mathrm{2D}}(8) = 1.684$, and $T_K^{\mathrm{2leads}}(8) = 1.888$. Panel (b) matches the bulk self-consistent BCS gap $\Delta(U)$ in 1D and 2D over $U \in [0.8, 6.2]$. Panels (c, d) ($N = 71$) reproduce the 1D transitions at $J_c \approx 2.13$ ($U = 2.4$) and $U_c \approx 2.52$ ($J = 2.2$). They also reproduce the spike in screening length $\xi \to 1.80$ at $J_c$ and the exact zero $\Delta_0 = 0$ in the 1D $\pi$-kink singlet phase.
@@ -418,20 +363,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. A2
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig12_app_2d_quench.webp
-            alt: Published 2501.05562 Fig. A2
-        captions:
-          - source: arXiv:2501.05562 Fig. A2
-            text: |-
-              Additional results for the 2D quench dynamics at $J = 4.0$. (a) Evolution of the PSP wavefront amplitude $|m_{\mathbf{j}}(t)|$ on a log scale for $U = 1.6, 2.4, 3.2$ with exponential fits $\sim e^{-\gamma t}$. (b, c) Diagonal pairing order parameter $\Delta_{\mathbf{j}}(t)$ along $j_x = j_y$ for (b) $U = 0.8$ and (c) $U = 1.6$.
-            ref: figa2
+        source: arXiv:2501.05562 Fig. A2
+        ref: figa2
+        image: wei_2025_sc_kondo/orig_2501_fig12_app_2d_quench.webp
+        alt: Published 2501.05562 Fig. A2
+        caption: |-
+          Additional results for the 2D quench dynamics at $J = 4.0$. (a) Evolution of the PSP wavefront amplitude $|m_{\mathbf{j}}(t)|$ on a log scale for $U = 1.6, 2.4, 3.2$ with exponential fits $\sim e^{-\gamma t}$. (b, c) Diagonal pairing order parameter $\Delta_{\mathbf{j}}(t)$ along $j_x = j_y$ for (b) $U = 0.8$ and (c) $U = 1.6$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig12_app_2d_quench.webp
-            alt: gaussianx 2501.05562 Fig. A2
+        image: wei_2025_sc_kondo/repro_2501_fig12_app_2d_quench.webp
+        alt: gaussianx 2501.05562 Fig. A2
         scope: Partial · 25 × 25 dynamics
       result: |-
         These curves come from the exact $D_4$ $25\times 25$ trajectories of Fig. 3. Panel (a) confirms exponential decay of the diagonal PSP wavefront, $\max_{d\ge 1} m_{(d,d)}(t) \propto e^{-\gamma t}$. The fitted rates are $\gamma = 0.44$ ($U = 1.6$), $0.79$ ($U = 2.4$), and $1.43$ ($U = 3.2$). As noted under Fig. 3, the vertical axis carries the [Eq. (18)][eq18] factor of $1/2$. Panels (b, c) contrast the two attraction regimes. At weak attraction ($U = 0.8$), gap suppression spreads along a propagating cone. At stronger attraction ($U = 1.6$), it stays locked in a static core dip.
@@ -441,20 +381,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2501.05562 Fig. A3
-        images:
-          - path: wei_2025_sc_kondo/orig_2501_fig13_app_bias_scan.webp
-            alt: Published 2501.05562 Fig. A3
-        captions:
-          - source: arXiv:2501.05562 Fig. A3
-            text: |-
-              Evolution of the current $I(t)$ in two-lead transport dynamics for bias voltages $V = 0.2, 0.4, 0.6$ at fixed $J = 0.6, U = 2.0$ ($N = 2L = 400$), demonstrating the bias-driven crossover from regime I through regime II into regime III.
-            ref: figa3
+        source: arXiv:2501.05562 Fig. A3
+        ref: figa3
+        image: wei_2025_sc_kondo/orig_2501_fig13_app_bias_scan.webp
+        alt: Published 2501.05562 Fig. A3
+        caption: |-
+          Evolution of the current $I(t)$ in two-lead transport dynamics for bias voltages $V = 0.2, 0.4, 0.6$ at fixed $J = 0.6, U = 2.0$ ($N = 2L = 400$), demonstrating the bias-driven crossover from regime I through regime II into regime III.
       calculation:
-        title: gaussianx
-        images:
-          - path: wei_2025_sc_kondo/repro_2501_fig13_app_bias_scan.webp
-            alt: gaussianx 2501.05562 Fig. A3
+        image: wei_2025_sc_kondo/repro_2501_fig13_app_bias_scan.webp
+        alt: gaussianx 2501.05562 Fig. A3
         scope: Partial · 64 sites per lead
       result: |-
         We evolve the junction at $L_{\mathrm{lead}} = 64$ ($N = 128$, $\Delta t = 0.10$, energy drift $\max|\Delta E| \le 1.2\times 10^{-5}$). Raising the bias voltage at fixed $J = 0.6$ and $U = 2.0$ steps through all three regimes. At $V = 0.2$, the current shows pure AC Josephson oscillations (amplitude $\pm 0.028$, period $\pi/0.2 = 15.7$). At $V = 0.4$, damped AC oscillations collapse into the CDW state near $t \approx 65$. At $V = 0.6$, large AC+DC oscillations peak at $I = 0.133$ ($t = 29$). On the finite $N = 128$ chain, their amplitude damps partially for $t \gtrsim 40$ compared with $N = 400$.

@@ -140,8 +140,14 @@ def _hardware_summary() -> dict[str, Any]:
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep reruns of the existing tables free of line-ending-only changes.
+    ending = "\n"
+    if path.exists():
+        with path.open("rb") as previous:
+            if previous.readline().endswith(b"\r\n"):
+                ending = "\r\n"
     with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator=ending)
         writer.writeheader()
         writer.writerows(rows)
 
@@ -1034,7 +1040,8 @@ def _plot_overviews() -> None:
         # (d) Finite-T Hall conductivity vs S_ex / N^2 (Fig. 3b)
         ax = axes[1, 0]
         s_ex = np.array([float(r["S_ex"]) for r in th_rows])
-        h_ex = np.array([-float(r["hall_ex"]) for r in th_rows])  # plot -sigma_xy / 2pi = +1 at T=0 matching Fig. 3b!
+        # The CSVs store -sigma_xy/(2π). Fig. 3b plots its negative.
+        h_ex = np.array([-float(r["hall_ex"]) for r in th_rows])
         h_gf = np.array([-float(r["hall_gfpeps"]) for r in th_rows])
         ax.plot(s_ex, h_ex, "--", color=plotting.BLUE, lw=1.5, label="Exact thermal QWZ")
         ax.plot(s_ex, h_gf, "-", color=plotting.TEAL, lw=1.35, label=r"Optimized GfPEPS ($\chi=2$)")

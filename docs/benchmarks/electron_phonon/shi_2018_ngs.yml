@@ -102,20 +102,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 1
-        images:
-          - path: shi_2018_ngs/orig_fig1_holstein_bands.webp
-            alt: Published Fig. 1
-        captions:
-          - source: arXiv:1707.05902 Fig. 1
-            text: |-
-              The dispersion relation and single particle weight of polarons in the 1D Holstein model. Variational analysis was done in a system with 50 sites, $\omega_0 = 0.5$, and the hopping constant $t_0$ taken as the unit of energy. (a)–(b) Dispersion relations and single particle weights for different coupling constants. (c)–(d) The energy and the single particle weight for the polaron with zero momentum.
-            ref: fig1
+        source: arXiv:1707.05902 Fig. 1
+        ref: fig1
+        image: shi_2018_ngs/orig_fig1_holstein_bands.webp
+        alt: Published Fig. 1
+        caption: |-
+          The dispersion relation and single particle weight of polarons in the 1D Holstein model. Variational analysis was done in a system with 50 sites, $\omega_0 = 0.5$, and the hopping constant $t_0$ taken as the unit of energy. (a)–(b) Dispersion relations and single particle weights for different coupling constants. (c)–(d) The energy and the single particle weight for the polaron with zero momentum.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig1_holstein.webp
-            alt: gaussianx Fig. 1
+        image: shi_2018_ngs/repro_fig1_holstein.webp
+        alt: gaussianx Fig. 1
       result: |-
         **Agreement:** `gaussianx` matches all four dispersion and residue curves. Checks on 100 sites shift energies by at most $2 \times 10^{-7}$.
 
@@ -130,20 +125,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 2
-        images:
-          - path: shi_2018_ngs/orig_fig2_holstein_cloud.webp
-            alt: Published Fig. 2
-        captions:
-          - source: arXiv:1707.05902 Fig. 2
-            text: |-
-              The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the Holstein model with 50 sites, where $\omega_0 = 0.5$, $g = 1$, and the hopping constant $t_0$ is taken as the unit. (a)–(b) The average values of quadratures along the chain for $k = 0$ and $k = \pi/2$. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ for $k = 0$ and $k = \pi/2$.
-            ref: fig2
+        source: arXiv:1707.05902 Fig. 2
+        ref: fig2
+        image: shi_2018_ngs/orig_fig2_holstein_cloud.webp
+        alt: Published Fig. 2
+        caption: |-
+          The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the Holstein model with 50 sites, where $\omega_0 = 0.5$, $g = 1$, and the hopping constant $t_0$ is taken as the unit. (a)–(b) The average values of quadratures along the chain for $k = 0$ and $k = \pi/2$. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ for $k = 0$ and $k = \pi/2$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig2_holstein_cloud.webp
-            alt: gaussianx Fig. 2
+        image: shi_2018_ngs/repro_fig2_holstein_cloud.webp
+        alt: gaussianx Fig. 2
       result: |-
         **Agreement:** At momentum $k = 0$, `gaussianx` gives $\langle x_0 \rangle = -1.8089$ (published $-1.805 \pm 0.013$), $\langle p_i \rangle = 0$, and $\mathrm{var}(x_0) = 1.5448$. At $k = \pi/2$, it gives $\langle x_0 \rangle = -2.7848$, $\langle p_{\mp 1} \rangle = \pm 0.4939$, and $\mathrm{var}(x_0) = 1.5280$.
 
@@ -158,20 +148,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 3
-        images:
-          - path: shi_2018_ngs/orig_fig3_ssh_bands.webp
-            alt: Published Fig. 3
-        captions:
-          - source: arXiv:1707.05902 Fig. 3
-            text: |-
-              The dispersion relation and single particle weight of the 1D SSH model with 50 sites, where $\omega_0 = 0.5$ and the hopping constant $t_0$ is taken as the unit.
-            ref: fig3
+        source: arXiv:1707.05902 Fig. 3
+        ref: fig3
+        image: shi_2018_ngs/orig_fig3_ssh_bands.webp
+        alt: Published Fig. 3
+        caption: |-
+          The dispersion relation and single particle weight of the 1D SSH model with 50 sites, where $\omega_0 = 0.5$ and the hopping constant $t_0$ is taken as the unit.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig3_ssh.webp
-            alt: gaussianx Fig. 3
+        image: shi_2018_ngs/repro_fig3_ssh.webp
+        alt: gaussianx Fig. 3
       result: |-
         **Agreement:** `gaussianx` matches the published dispersions and residues at all four couplings. At $g = 1$, the continuous minimum lies at momentum $k^* = 0.82192$ ($E = -3.6913$). The closest momentum on the 50-site ring is $2\pi \cdot 7 / 50 = 0.88$.
 
@@ -186,20 +171,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 4
-        images:
-          - path: shi_2018_ngs/orig_fig4_ssh_cloud.webp
-            alt: Published Fig. 4
-        captions:
-          - source: arXiv:1707.05902 Fig. 4
-            text: |-
-              The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the SSH model with 50 sites, $\omega_0 = 0.5$, and the hopping constant $t_0$ taken as the unit of energy. (a)–(b) The average values of quadratures in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively.
-            ref: fig4
+        source: arXiv:1707.05902 Fig. 4
+        ref: fig4
+        image: shi_2018_ngs/orig_fig4_ssh_cloud.webp
+        alt: Published Fig. 4
+        caption: |-
+          The average values of quadratures and correlation functions $\langle \delta x_i \delta x_j \rangle$ of phonons in the SSH model with 50 sites, $\omega_0 = 0.5$, and the hopping constant $t_0$ taken as the unit of energy. (a)–(b) The average values of quadratures in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively. (c)–(d) The correlation functions $\langle \delta x_i \delta x_j \rangle$ of displacements at positions $i$ and $j$ in the ground states with $k = 0$ and $k = 0.88$ for $g = 0.5$ and $g = 1$, respectively.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig4_ssh_cloud.webp
-            alt: gaussianx Fig. 4
+        image: shi_2018_ngs/repro_fig4_ssh_cloud.webp
+        alt: gaussianx Fig. 4
       result: |-
         **Agreement:** At $g = 0.5$ and $k = 0$, `gaussianx` gives antisymmetric displacements $\langle x_{\mp 1} \rangle = \pm 0.6146$, $\langle p_i \rangle = 0$, and $\mathrm{var}(x_0) = 1.6870$. At $g = 1$ and $k = 0.88$, it gives $\langle x_{\mp 1} \rangle = \pm 0.9250$ (published $+0.948, -0.922 \pm 0.010$). There, $\langle p_0 \rangle = 0.4003$ (published $0.414 \pm 0.010$) and $\mathrm{var}(x_0) = 5.6276$.
 
@@ -215,20 +195,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 5
-        images:
-          - path: shi_2018_ngs/orig_fig5_spectral.webp
-            alt: Published Fig. 5
-        captions:
-          - source: arXiv:1707.05902 Fig. 5
-            text: |-
-              The spectral functions of the 1D Holstein model and the 1D SSH model, where the system size $N = 50$, the phonon frequency $\omega_0 = 0.5$, and $t_0$ taken as the unit of energy. (a) The polaron momentum $k = 0$ for $g = 0.5$ (solid blue curve) and $g = 1$ (dashed red curve) in the Holstein model; (b) The polaron momentum $k = 0$ for $g = 0.5$ (solid blue curve) and $k = 0.88$ for $g = 1$ (dashed red curve) in the SSH model.
-            ref: fig5
+        source: arXiv:1707.05902 Fig. 5
+        ref: fig5
+        image: shi_2018_ngs/orig_fig5_spectral.webp
+        alt: Published Fig. 5
+        caption: |-
+          The spectral functions of the 1D Holstein model and the 1D SSH model, where the system size $N = 50$, the phonon frequency $\omega_0 = 0.5$, and $t_0$ taken as the unit of energy. (a) The polaron momentum $k = 0$ for $g = 0.5$ (solid blue curve) and $g = 1$ (dashed red curve) in the Holstein model; (b) The polaron momentum $k = 0$ for $g = 0.5$ (solid blue curve) and $k = 0.88$ for $g = 1$ (dashed red curve) in the SSH model.
       calculation:
-        title: GaussianX · Damped spectra at $Tt_0=40$
-        images:
-          - path: shi_2018_ngs/repro_fig5_spectral.webp
-            alt: Damped injection spectra for the Holstein and SSH models
+        label: Damped spectra at $Tt_0=40$
+        image: shi_2018_ngs/repro_fig5_spectral.webp
+        alt: Damped injection spectra for the Holstein and SSH models
       result: |-
         The damped calculation shows the Holstein and SSH spectra for the four settings in [Fig. 5][fig5]. The [longer, undamped runs](#undamped-injection-and-gram-spectra) recover the peak positions. Peak heights and widths remain open.
       limits: true
@@ -242,10 +218,9 @@ content:
 
   - figure:
       calculation:
-        title: GaussianX · Window and Gram-matrix checks at $Tt_0=100$
-        images:
-          - path: shi_2018_ngs/repro_fig5_gram.webp
-            alt: Rectangular and triangular injection spectra above the non-negative Gram spectra
+        label: Window and Gram-matrix checks at $Tt_0=100$
+        image: shi_2018_ngs/repro_fig5_gram.webp
+        alt: Rectangular and triangular injection spectra above the non-negative Gram spectra
       result: |-
         Each column uses one of the four parameter settings in [Fig. 5][fig5]. The top two rows use rectangular and triangular windows. The bottom row shows the Gram-matrix spectrum. Dotted lines mark the printed peaks.
 
@@ -269,20 +244,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 6
-        images:
-          - path: shi_2018_ngs/orig_fig6_holstein_quench.webp
-            alt: Published Fig. 6
-        captions:
-          - source: arXiv:1707.05902 Fig. 6
-            text: |-
-              The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the Holstein model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = \pi/2$.
-            ref: fig6
+        source: arXiv:1707.05902 Fig. 6
+        ref: fig6
+        image: shi_2018_ngs/orig_fig6_holstein_quench.webp
+        alt: Published Fig. 6
+        caption: |-
+          The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the Holstein model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = \pi/2$.
       calculation:
-        title: gaussianx · variance minima open
-        images:
-          - path: shi_2018_ngs/repro_fig6_holstein_quench.webp
-            alt: gaussianx Fig. 6
+        label: variance minima open
+        image: shi_2018_ngs/repro_fig6_holstein_quench.webp
+        alt: gaussianx Fig. 6
       result: |-
         **Agreement:** The RK4 energy drift stays below $2.0 \times 10^{-11}$. Variance maxima match the printed upper color-bar limits within reading error: $2.978$ vs. $2.986 \pm 0.014$ at $k = 0$, and $4.587$ vs. $4.584 \pm 0.026$ at $k = \pi/2$.
       limits: true
@@ -309,20 +280,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 7
-        images:
-          - path: shi_2018_ngs/orig_fig7_ssh_quench.webp
-            alt: Published Fig. 7
-        captions:
-          - source: arXiv:1707.05902 Fig. 7
-            text: |-
-              The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the SSH model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0.88$.
-            ref: fig7
+        source: arXiv:1707.05902 Fig. 7
+        ref: fig7
+        image: shi_2018_ngs/orig_fig7_ssh_quench.webp
+        alt: Published Fig. 7
+        caption: |-
+          The time evolution of average values $\tilde{\Delta}_R$ and diagonal elements $\langle \delta x_i^2 \rangle$ of $\tilde{\Gamma}_b$ for the SSH model, where $\omega_0 = 0.5$, $g = 1$, and $t_0$ is taken as the unit. (a)–(c) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0$; (d)–(f) The average values $\langle x_i \rangle$, $\langle p_i \rangle$, and $\langle \delta x_i^2 \rangle$ for $k = 0.88$.
       calculation:
-        title: gaussianx · panel (a) and variance minima open
-        images:
-          - path: shi_2018_ngs/repro_fig7_ssh_quench.webp
-            alt: gaussianx Fig. 7
+        label: panel (a) and variance minima open
+        image: shi_2018_ngs/repro_fig7_ssh_quench.webp
+        alt: gaussianx Fig. 7
       result: |-
         **Agreement:** The RK4 energy drift stays below $4.5 \times 10^{-8}$. Variance maxima match the printed upper color-bar limits within reading error: $12.83$ vs. $12.84 \pm 0.07$ at $k = 0$, and $13.32$ vs. $13.29 \pm 0.08$ at $k = 0.88$.
       limits: true
@@ -347,20 +314,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 8
-        images:
-          - path: shi_2018_ngs/orig_fig8_spin_boson.webp
-            alt: Published Fig. 8
-        captions:
-          - source: arXiv:1707.05902 Fig. 8
-            text: |-
-              The ground state energy, the magnetization, and the square norm $\mathcal{N}_\perp$ in the $\alpha$–$\Delta$ plane for the spin-boson model with the Ohmic spectrum, where the frequency cut-off $\omega_c$ is taken as the unit, and the system size is $N_b = 200$. (a) The ground state energy $E_{\mathrm{GS}}$; (b) The magnetization $m_x$ along $x$-direction; (c) The magnetization along the cuts $\Delta = 0.01$, $0.1$, and $1$; (d) The small norm $\mathcal{N}_\perp$.
-            ref: fig8
+        source: arXiv:1707.05902 Fig. 8
+        ref: fig8
+        image: shi_2018_ngs/orig_fig8_spin_boson.webp
+        alt: Published Fig. 8
+        caption: |-
+          The ground state energy, the magnetization, and the square norm $\mathcal{N}_\perp$ in the $\alpha$–$\Delta$ plane for the spin-boson model with the Ohmic spectrum, where the frequency cut-off $\omega_c$ is taken as the unit, and the system size is $N_b = 200$. (a) The ground state energy $E_{\mathrm{GS}}$; (b) The magnetization $m_x$ along $x$-direction; (c) The magnetization along the cuts $\Delta = 0.01$, $0.1$, and $1$; (d) The small norm $\mathcal{N}_\perp$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig8_spin_boson.webp
-            alt: gaussianx Fig. 8
+        image: shi_2018_ngs/repro_fig8_spin_boson.webp
+        alt: gaussianx Fig. 8
       result: |-
         **Agreement:** Fixed-point and $\tau = 8000$ solutions agree to $10^{-12}$ in magnetization $m_x$ and $1.3 \times 10^{-14}$ in energy $E$. In Fig. 8(a, b, d), 426, 406, and 436 of 441 grid cells lie inside the printed contour bands. The other cells sit on band edges, and only 4 cells differ by up to $0.03$ in $m_x$.
       limits: true
@@ -379,19 +341,14 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 9
-        images:
-          - path: shi_2018_ngs/orig_fig9_squeezing.webp
-            alt: Published Fig. 9
-        captions:
-          - source: arXiv:1707.05902 Fig. 9
-            text: The squeezing parameters $S_X$ for $\Delta = 0.01$ (a) and $\Delta = 0.1$ (b). Here, system size $N_b = 200$.
-            ref: fig9
+        source: arXiv:1707.05902 Fig. 9
+        ref: fig9
+        image: shi_2018_ngs/orig_fig9_squeezing.webp
+        alt: Published Fig. 9
+        caption: The squeezing parameters $S_X$ for $\Delta = 0.01$ (a) and $\Delta = 0.1$ (b). Here, system size $N_b = 200$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig9_squeezing.webp
-            alt: gaussianx Fig. 9
+        image: shi_2018_ngs/repro_fig9_squeezing.webp
+        alt: gaussianx Fig. 9
       result: |-
         **Agreement:** Converged `gaussianx` fixed points match the localization-crossover ridge. They peak at $S_X = 0.0674$ for $\Delta = 0.01$ and $0.2168$ for $\Delta = 0.1$.
 
@@ -406,20 +363,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 10
-        images:
-          - path: shi_2018_ngs/orig_fig10_kondo.webp
-            alt: Published Fig. 10
-        captions:
-          - source: arXiv:1707.05902 Fig. 10
-            text: |-
-              (a) Phase diagram and RG flows of Kondo model. (b)–(d) The spin density fluctuations display the transition between the antiferromagnetic and ferromagnetic phases, where $N_b = 200$: (b) $J_\perp = 0.1$ and $J_\parallel = 0.2$; (c) $J_\perp = 0.1$ and $J_\parallel = -0.2$; (d) $J_\perp = 1$ and $J_\parallel = -0.2$.
-            ref: fig10
+        source: arXiv:1707.05902 Fig. 10
+        ref: fig10
+        image: shi_2018_ngs/orig_fig10_kondo.webp
+        alt: Published Fig. 10
+        caption: |-
+          (a) Phase diagram and RG flows of Kondo model. (b)–(d) The spin density fluctuations display the transition between the antiferromagnetic and ferromagnetic phases, where $N_b = 200$: (b) $J_\perp = 0.1$ and $J_\parallel = 0.2$; (c) $J_\perp = 0.1$ and $J_\parallel = -0.2$; (d) $J_\perp = 1$ and $J_\parallel = -0.2$.
       calculation:
-        title: gaussianx · absolute density open in (b–c)
-        images:
-          - path: shi_2018_ngs/repro_fig10_kondo.webp
-            alt: gaussianx Fig. 10
+        label: absolute density open in (b–c)
+        image: shi_2018_ngs/repro_fig10_kondo.webp
+        alt: gaussianx Fig. 10
       result: |-
         **Agreement:** Panel (d) matches the printed curve within one pixel. Panels (b) and (c) match the period and decay within one pixel, up to a constant shift.
       limits: true
@@ -440,20 +393,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 11
-        images:
-          - path: shi_2018_ngs/orig_fig11_impurity_quench.webp
-            alt: Published Fig. 11
-        captions:
-          - source: arXiv:1707.05902 Fig. 11
-            text: |-
-              (a)–(c) Time evolution of the magnetization $m_x$ and the square norm $\mathcal{N}_\perp$ for $\Delta = 0.01$ and the initial state $|-\rangle|0\rangle_b$, where $\alpha = 0.1$, $0.5$, and $1.2$ in (a), (b), and (c), respectively; system size $N_b = 200$. (d)–(f) Time evolutions of spin density fluctuations for the initial state $|-\rangle|\mathrm{FS}\rangle$ in antiferromagnetic and ferromagnetic phases of Kondo model, where $J_\perp = 0.1$ and $J_\parallel = 0.2$ (d), $J_\perp = 0.1$ and $J_\parallel = -0.2$ (e), and $J_\perp = 1$ and $J_\parallel = -0.2$ (f).
-            ref: fig11
+        source: arXiv:1707.05902 Fig. 11
+        ref: fig11
+        image: shi_2018_ngs/orig_fig11_impurity_quench.webp
+        alt: Published Fig. 11
+        caption: |-
+          (a)–(c) Time evolution of the magnetization $m_x$ and the square norm $\mathcal{N}_\perp$ for $\Delta = 0.01$ and the initial state $|-\rangle|0\rangle_b$, where $\alpha = 0.1$, $0.5$, and $1.2$ in (a), (b), and (c), respectively; system size $N_b = 200$. (d)–(f) Time evolutions of spin density fluctuations for the initial state $|-\rangle|\mathrm{FS}\rangle$ in antiferromagnetic and ferromagnetic phases of Kondo model, where $J_\perp = 0.1$ and $J_\parallel = 0.2$ (d), $J_\perp = 0.1$ and $J_\parallel = -0.2$ (e), and $J_\perp = 1$ and $J_\parallel = -0.2$ (f).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig11_quench.webp
-            alt: gaussianx Fig. 11
+        image: shi_2018_ngs/repro_fig11_quench.webp
+        alt: gaussianx Fig. 11
       result: |-
         **Agreement:** `gaussianx` matches all six quench panels. Kondo panels (d, e) agree with the exact $J_\perp = 0$ solution within $1.9\%$.
       limits: true
@@ -474,20 +422,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 12
-        images:
-          - path: shi_2018_ngs/orig_fig12_holstein_mu.webp
-            alt: Published Fig. 12
-        captions:
-          - source: arXiv:1707.05902 Fig. 12
-            text: |-
-              The superconducting gap $\Delta$, the electron density $n_\sigma$, and the staggered component $\rho_s$ for the $10 \times 10$ lattice with the phonon frequency $\omega_0 = 10 t_0$, where the hopping constant $t_0$ is taken as the unit. (a) $g = 0.4\omega_0$; (b) $g = 0.5\omega_0$; (c) $g = 0.6\omega_0$; (d) $g = 0.7\omega_0$.
-            ref: fig12
+        source: arXiv:1707.05902 Fig. 12
+        ref: fig12
+        image: shi_2018_ngs/orig_fig12_holstein_mu.webp
+        alt: Published Fig. 12
+        caption: |-
+          The superconducting gap $\Delta$, the electron density $n_\sigma$, and the staggered component $\rho_s$ for the $10 \times 10$ lattice with the phonon frequency $\omega_0 = 10 t_0$, where the hopping constant $t_0$ is taken as the unit. (a) $g = 0.4\omega_0$; (b) $g = 0.5\omega_0$; (c) $g = 0.6\omega_0$; (d) $g = 0.7\omega_0$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig12_holstein_mu.webp
-            alt: gaussianx Fig. 12
+        image: shi_2018_ngs/repro_fig12_holstein_mu.webp
+        alt: gaussianx Fig. 12
       result: |-
         **Agreement:** We sample the branch at the published steps: $\Delta\mu = 0.1$ for $g = 4, 5$ and $0.05$ for $g = 6, 7$. All 962 traced columns of gap $\Delta$ and 600 of density $n_\sigma$ lie within $2.9$ pixels. This is narrower than the $4\text{–}6$ pixel stroke width.
 
@@ -502,20 +445,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 13
-        images:
-          - path: shi_2018_ngs/orig_fig13_holstein_maps.webp
-            alt: Published Fig. 13
-        captions:
-          - source: arXiv:1707.05902 Fig. 13
-            text: |-
-              The order parameter, the displacement, and the covariant matrices of phonons, where the system size is $10 \times 10$, the phonon frequency is $\omega_0 = 10 t_0$, the coupling $g = 0.5\omega_0$, and the hopping constant $t_0$ is taken as the unit. (a) The superconducting order parameter in the momentum space for $\mu = -5.3$; (b) The displacement of phonons in the CDW phase with $\mu = -5$; (c)–(d) The covariant matrix of phonons in the momentum space for the superconducting ($\mu = -5.3$) and CDW ($\mu = -5$) phases.
-            ref: fig13
+        source: arXiv:1707.05902 Fig. 13
+        ref: fig13
+        image: shi_2018_ngs/orig_fig13_holstein_maps.webp
+        alt: Published Fig. 13
+        caption: |-
+          The order parameter, the displacement, and the covariant matrices of phonons, where the system size is $10 \times 10$, the phonon frequency is $\omega_0 = 10 t_0$, the coupling $g = 0.5\omega_0$, and the hopping constant $t_0$ is taken as the unit. (a) The superconducting order parameter in the momentum space for $\mu = -5.3$; (b) The displacement of phonons in the CDW phase with $\mu = -5$; (c)–(d) The covariant matrix of phonons in the momentum space for the superconducting ($\mu = -5.3$) and CDW ($\mu = -5$) phases.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2018_ngs/repro_fig13_holstein_maps.webp
-            alt: gaussianx Fig. 13
+        image: shi_2018_ngs/repro_fig13_holstein_maps.webp
+        alt: gaussianx Fig. 13
       result: |-
         **Agreement:** All four color-bar minima match the printed panels within reading error ($1.86929, -1.8401, 1.00000, 1.00000$). Larger lattices up to $50 \times 50$ shift the maps by at most $3.5 \times 10^{-5}$.
 
@@ -531,15 +469,12 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1707.05902 Fig. 14 (schematic)
-        images:
-          - path: shi_2018_ngs/orig_fig14_tangent_schematic.webp
-            alt: Published Fig. 14
-        captions:
-          - source: arXiv:1707.05902 Fig. 14
-            text: |-
-              The schematic of the non-Gaussian state manifold in the Hilbert space, where the green plane denotes the tangent space. The Hamiltonian generates the vector $|\Psi_\parallel\rangle + |\Psi_\perp\rangle$.
-            ref: fig14
+        source: arXiv:1707.05902 Fig. 14 (schematic)
+        ref: fig14
+        image: shi_2018_ngs/orig_fig14_tangent_schematic.webp
+        alt: Published Fig. 14
+        caption: |-
+          The schematic of the non-Gaussian state manifold in the Hilbert space, where the green plane denotes the tangent space. The Hamiltonian generates the vector $|\Psi_\parallel\rangle + |\Psi_\perp\rangle$.
 
   - section: Tangent-space excitations against exact diagonalization
     id: tangent-space-excitations
@@ -551,19 +486,17 @@ content:
 
   - figure:
       calculation:
-        title: GaussianX · Hopping $t = 0.6$
-        images:
-          - path: shi_2018_ngs/repro_fig14_tangent_hop06.webp
-            alt: Excitation energies and tangent-space weights at hopping 0.6
+        label: Hopping $t = 0.6$
+        image: shi_2018_ngs/repro_fig14_tangent_hop06.webp
+        alt: Excitation energies and tangent-space weights at hopping 0.6
       result: |-
         At $t = 0.6$, the lowest gap from the linearized flow agrees with exact diagonalization to within $0.42\%$.
 
   - figure:
       calculation:
-        title: GaussianX · Hopping $t = 0.2$
-        images:
-          - path: shi_2018_ngs/repro_fig14_tangent_hop02.webp
-            alt: Excitation energies and tangent-space weights at hopping 0.2
+        label: Hopping $t = 0.2$
+        image: shi_2018_ngs/repro_fig14_tangent_hop02.webp
+        alt: Excitation energies and tangent-space weights at hopping 0.2
       result: |-
         At $t = 0.2$, the lowest gap agrees to within $1.8\%$.
 

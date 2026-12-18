@@ -136,20 +136,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 2
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig2.webp
-            alt: Published Fig. 2
-        captions:
-          - source: arXiv:2607.17934 Fig. 2
-            text: |-
-              Dicke model observables for the three solvers and various $N$. (a) Average energy, (b) photon number per spin and absolute magnetization as a function of $g$. Marker sizes scale proportionally with the $N$. For reference DMRG, we fix $n_{\max} = 40, 40, 60, 60, 80, 100$, and $140$ for $N = 10, 20, 30, 40, 60, 80$, and $100$, respectively.
-            ref: fig2
+        source: arXiv:2607.17934 Fig. 2
+        ref: fig2
+        image: mendonca_2026_dicke_ising/orig_2607_fig2.webp
+        alt: Published Fig. 2
+        caption: |-
+          Dicke model observables for the three solvers and various $N$. (a) Average energy, (b) photon number per spin and absolute magnetization as a function of $g$. Marker sizes scale proportionally with the $N$. For reference DMRG, we fix $n_{\max} = 40, 40, 60, 60, 80, 100$, and $140$ for $N = 10, 20, 30, 40, 60, 80$, and $100$, respectively.
       calculation:
-        title: gaussianx — Reproduced (GS, NGS & Exact symmetric-S / DMRG)
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig2.webp
-            alt: gaussianx Fig. 2 Pure Dicke
+        label: GS, NGS & Exact symmetric-S / DMRG
+        image: mendonca_2026_dicke_ising/repro_2607_fig2.webp
+        alt: gaussianx Fig. 2 Pure Dicke
       result: |-
         Exploits total-spin conservation $S = N/2$ ($\dim = N + 1$) via `exact_dicke_spin_solver` and `solve_dicke_exact` across all 7 sizes and exact published cutoffs (`max_tail = 1.41e-11`), cross-checked at $N = 10, g = 0.6$ against full-chain `quimb` DMRG2 (`8.68e-14` NGS diff, `1.55e-11` Ref diff). Strictly obeys $E_{\mathrm{exact}} \le E_{\mathrm{NGS}} \le E_{\mathrm{GS}}$ everywhere (`max_var_violation = -1.58e-12`). At $g = 0.8$, GS gives $E_0 / N = -0.737656$, $\langle n \rangle / N = 0.542344$ (confirming the $1/\omega^2$ prefactor vs. App. A the $1/(2\omega^2)$ factor in [Eq. A2][eqa2]), and $\lvert m_z \rvert = 0.195313$; at $N = 100$, $\max\lvert E_{\mathrm{NGS}} - E_{\mathrm{exact}}\rvert / N = 8.98 \times 10^{-5}$.
   - divider: true
@@ -157,20 +153,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 3
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig3.webp
-            alt: Published Fig. 3
-        captions:
-          - source: arXiv:2607.17934 Fig. 3
-            text: |-
-              Dicke-Ising model phase diagram and observables. (a) Phase diagram in the Gaussian limit as a function of the spin-spin interaction $J$ and spin-photon coupling $g$, depicting first- and second-order phase boundaries alongside a tricritical point. The mapped regions include the normal phases (AFM/FM-NP), the superradiant phase (PM-SP), and a coexistence phase (AFM-SP) detailed in the inset. (b)-(e) System observables evaluated along vertical cuts at fixed $N=100$ for representative $J$ values, indicated by triangles in (a). The panels correspond to (b) $J=0.4$, (c) $J=0.8$, (d) $J=-0.8$, and (e) $J=-0.3$. Results from the three solvers are shown for comparison in each panel. Reference DMRG data is obtained with a maximum photon number $n_{\max}=350$.
-            ref: fig3
+        source: arXiv:2607.17934 Fig. 3
+        ref: fig3
+        image: mendonca_2026_dicke_ising/orig_2607_fig3.webp
+        alt: Published Fig. 3
+        caption: |-
+          Dicke-Ising model phase diagram and observables. (a) Phase diagram in the Gaussian limit as a function of the spin-spin interaction $J$ and spin-photon coupling $g$, depicting first- and second-order phase boundaries alongside a tricritical point. The mapped regions include the normal phases (AFM/FM-NP), the superradiant phase (PM-SP), and a coexistence phase (AFM-SP) detailed in the inset. (b)-(e) System observables evaluated along vertical cuts at fixed $N=100$ for representative $J$ values, indicated by triangles in (a). The panels correspond to (b) $J=0.4$, (c) $J=0.8$, (d) $J=-0.8$, and (e) $J=-0.3$. Results from the three solvers are shown for comparison in each panel. Reference DMRG data is obtained with a maximum photon number $n_{\max}=350$.
       calculation:
-        title: gaussianx — Reproduced (Phase Diagram & N = 100 Cuts)
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig3.webp
-            alt: gaussianx Fig. 3 Dicke-Ising Phase Diagram
+        label: Phase Diagram & N = 100 Cuts
+        image: mendonca_2026_dicke_ising/repro_2607_fig3.webp
+        alt: gaussianx Fig. 3 Dicke-Ising Phase Diagram
       result: |-
         Reparametrizing the Gaussian limit via $h_x = g'\Delta_x/2$ reduces the 2D $(J, g)$ minimization to exact 1D optimization $\min_{h_x} [\frac{\omega}{4g^2} h_x^2 + e_{\mathrm{spin}}(h_x; J)]$ (`gaussian_effective_energy_curve` with even-symmetric $u = h_x^2$ spline over `solve_ising_mixed_field_dmrg`). Recovers the exact continuous FM boundary $g_c(J) = \sqrt{1/4 + J}$ up to the tricritical point $(J_{\mathrm{tri}}, g_{\mathrm{tri}}) = (0.5, \sqrt{3}/2 = 0.8660)$, the first-order FM boundary ($g_c(0.8) = 1.0213$, $g_c(1.0) = 1.1096$), the direct first-order AFM boundary ($g_c(-0.8) = 0.7910$, $g_c(-1.0) = 0.8957$), and the narrow 1D AFM-SP coexistence sliver in the inset ($J = -0.30$: $g \in [0.3028, 0.3278]$, pinching off near $J = -0.38, g = 0.462$). Panels (b)–(e) show full $N = 100$ GS, NGS-DMRG, and Reference DMRG cuts in close agreement across all four transitions.
   - divider: true
@@ -178,20 +170,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 4
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig4.webp
-            alt: Published Fig. 4
-        captions:
-          - source: arXiv:2607.17934 Fig. 4
-            text: |-
-              Accuracy of the NGS-DMRG approach for the Dicke-Ising model for $J=-0.8$ and various $N$. (a) Ground-state energy error relative to the reference DMRG solution as a function of the spin-photon coupling $g$. (b) Energy error evaluated at selected coupling strengths as a function of $N$. (c) Photon number per spin $\langle n \rangle/N$ versus $g$ for both NGS-DMRG (circles) and reference DMRG (squares). Marker sizes scale proportionally with the $N$. For the reference DMRG baseline, the photon cutoff $n_{\max}$ is chosen according to the number of atoms as $n_{\max} = 30, 60, 80, 160, 160, 300,$ and $350$ for $N = 10, 20, 30, 40, 60, 80,$ and $100$, respectively.
-            ref: fig4
+        source: arXiv:2607.17934 Fig. 4
+        ref: fig4
+        image: mendonca_2026_dicke_ising/orig_2607_fig4.webp
+        alt: Published Fig. 4
+        caption: |-
+          Accuracy of the NGS-DMRG approach for the Dicke-Ising model for $J=-0.8$ and various $N$. (a) Ground-state energy error relative to the reference DMRG solution as a function of the spin-photon coupling $g$. (b) Energy error evaluated at selected coupling strengths as a function of $N$. (c) Photon number per spin $\langle n \rangle/N$ versus $g$ for both NGS-DMRG (circles) and reference DMRG (squares). Marker sizes scale proportionally with the $N$. For the reference DMRG baseline, the photon cutoff $n_{\max}$ is chosen according to the number of atoms as $n_{\max} = 30, 60, 80, 160, 160, 300,$ and $350$ for $N = 10, 20, 30, 40, 60, 80,$ and $100$, respectively.
       calculation:
-        title: gaussianx — Reproduced (J = -0.8 Accuracy & 1/N Scaling)
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig4.webp
-            alt: gaussianx Fig. 4 Accuracy
+        label: J = -0.8 Accuracy & 1/N Scaling
+        image: mendonca_2026_dicke_ising/repro_2607_fig4.webp
+        alt: gaussianx Fig. 4 Accuracy
       result: |-
         Matches every curve quantitatively across $N = 10\text{–}100$ (`max_tail = 1.02e-10`). Per-spin errors $\lvert E_0 - E_0^{\mathrm{ref}} \rvert / N$ peak just below the first-order transition ($g_c \approx 0.791$) and drop cleanly as $1/N$: from `8.63e-3` (max), `1.59e-3` ($g = 0.7$), and `4.27e-4` ($g = 0.9$) at $N = 10$ down to `2.72e-4` (max), `1.38e-4` ($g = 0.7$), and `2.01e-5` ($g = 0.9$) at $N = 100$. Panel (c) reproduces both the finite-size rounding for $N = 10, 20$ and the sharp $N = 100$ photon jump to $\langle n \rangle / N \approx 0.467$ across $g_c$.
   - divider: true
@@ -200,20 +188,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 5
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig5.webp
-            alt: Published Fig. 5
-        captions:
-          - source: arXiv:2607.17934 Fig. 5
-            text: |-
-              Computational cost comparison for the Dicke-Ising model for $J=-0.8$. (a) Maximum MPS bond dimension $\chi$ as a function of $g$ for the NGS-DMRG (circles) and reference DMRG (squares) across distinct $N$. Marker sizes scale proportionally with $N$. (b) Energy difference per iteration step $i$ demonstrating exponentially fast convergence of the self-consistent NGS loop for $N=100$ and selected values of $g$. (c) Total execution runtime comparing the NGS-DMRG and reference DMRG solvers for $N=100$ and selected values of $g$. For the reference DMRG baseline, the photon cutoff $n_{\max}$ is chosen according to the number of atoms as $n_{\max} = 30, 60, 80, 160, 160, 300,$ and $350$ for $N = 10, 20, 30, 40, 60, 80,$ and $100$, respectively. 500 realizations were employed to minimize initialization biases in NGS runtime.
-            ref: fig5
+        source: arXiv:2607.17934 Fig. 5
+        ref: fig5
+        image: mendonca_2026_dicke_ising/orig_2607_fig5.webp
+        alt: Published Fig. 5
+        caption: |-
+          Computational cost comparison for the Dicke-Ising model for $J=-0.8$. (a) Maximum MPS bond dimension $\chi$ as a function of $g$ for the NGS-DMRG (circles) and reference DMRG (squares) across distinct $N$. Marker sizes scale proportionally with $N$. (b) Energy difference per iteration step $i$ demonstrating exponentially fast convergence of the self-consistent NGS loop for $N=100$ and selected values of $g$. (c) Total execution runtime comparing the NGS-DMRG and reference DMRG solvers for $N=100$ and selected values of $g$. For the reference DMRG baseline, the photon cutoff $n_{\max}$ is chosen according to the number of atoms as $n_{\max} = 30, 60, 80, 160, 160, 300,$ and $350$ for $N = 10, 20, 30, 40, 60, 80,$ and $100$, respectively. 500 realizations were employed to minimize initialization biases in NGS runtime.
       calculation:
-        title: gaussianx
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig5.webp
-            alt: gaussianx Fig. 5 Cost
+        image: mendonca_2026_dicke_ising/repro_2607_fig5.webp
+        alt: gaussianx Fig. 5 Cost
         scope: Partial · timing in Fig. 5(c)
       result: |-
         (a) NGS-DMRG keeps $\chi \le 25$ across all $N = 10\text{–}100$ ($\chi = 4\text{–}17$ at $N = 100$), strictly below Reference DMRG ($\chi \le 104$ peaking at $g_c$). (b) Outer-loop energy differences $\lvert E_i - E_{i+1} \rvert$ decay exponentially to `< 1e-8` in `6` steps ($g = 0.9$), `8` steps ($g = 0.8$), and `11` steps ($g = 0.7$). (c) On Apple M1 Ultra (`quimb`, `n_max = 350`, `3` trials), symmetry-broken seeds plus our exact 5-bond real FSA MPO reduce Reference DMRG runtime to `3.79 ± 0.03 s` ($g = 0.7$), `6.84 ± 0.13 s` ($g = 0.8$), and `5.35 ± 0.38 s` ($g = 0.9$), versus `5.08 ± 0.18 s`, `13.90 ± 2.72 s`, and `8.41 ± 1.26 s` for NGS-DMRG (see protocol note above explaining the contrast with `ITensors.jl` on PLGrid Helios).
@@ -222,19 +205,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 6
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig6.webp
-            alt: Published Fig. 6
-        captions:
-          - source: arXiv:2607.17934 Fig. 6
-            text: Convergence of the boson truncation for reference spin-boson DMRG in the Dicke-Ising model with $N=40$ and $J=0.8$.
-            ref: fig6
+        source: arXiv:2607.17934 Fig. 6
+        ref: fig6
+        image: mendonca_2026_dicke_ising/orig_2607_fig6.webp
+        alt: Published Fig. 6
+        caption: Convergence of the boson truncation for reference spin-boson DMRG in the Dicke-Ising model with $N=40$ and $J=0.8$.
       calculation:
-        title: gaussianx — Reproduced (Boson Cutoff Convergence)
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig6.webp
-            alt: gaussianx Fig. 6 Truncation
+        label: Boson Cutoff Convergence
+        image: mendonca_2026_dicke_ising/repro_2607_fig6.webp
+        alt: gaussianx Fig. 6 Truncation
       result: |-
         Evaluates `solve_dicke_ising_reference_dmrg` at $N = 40, J = 0.8$ (`cutoff = 1e-12`, `tol = 1e-11`) across $n_{\max} \in \{40, 60, 80, 100, 120, 160\}$ over $g \in [0.8, 1.2]$. Below $g_c \approx 1.02$, all cutoffs agree to the `1e-12` DMRG floor; in the superradiant phase at $g = 1.2$, $\lvert E_{40} - E_{60} \rvert = 1.609$, $\lvert E_{60} - E_{80} \rvert = 0.155$, $\lvert E_{80} - E_{100} \rvert = 4.34 \times 10^{-4}$, $\lvert E_{100} - E_{120} \rvert = 9.57 \times 10^{-9}$, and $\lvert E_{120} - E_{160} \rvert = 2.63 \times 10^{-13}$, matching every curve of published Fig. 6.
   - divider: true
@@ -242,20 +221,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 7
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig7.webp
-            alt: Published Fig. 7
-        captions:
-          - source: arXiv:2607.17934 Fig. 7
-            text: |-
-              Maximum bond dimension of both NGS-DMRG and spin-photon DMRG using the Dicke-Ising model as a representative case. For the reference DMRG baseline, a converged photon cutoff $n_{\max}$ is fixed, which varies with $N$ and $J$. (a) $J=0.4$, (b) $J=0.8$, (c) $J=-0.3$, and (d) $J=-0.8$. Marker sizes scale proportionally with $N$.
-            ref: fig7
+        source: arXiv:2607.17934 Fig. 7
+        ref: fig7
+        image: mendonca_2026_dicke_ising/orig_2607_fig7.webp
+        alt: Published Fig. 7
+        caption: |-
+          Maximum bond dimension of both NGS-DMRG and spin-photon DMRG using the Dicke-Ising model as a representative case. For the reference DMRG baseline, a converged photon cutoff $n_{\max}$ is fixed, which varies with $N$ and $J$. (a) $J=0.4$, (b) $J=0.8$, (c) $J=-0.3$, and (d) $J=-0.8$. Marker sizes scale proportionally with $N$.
       calculation:
-        title: gaussianx — Reproduced (4-Regime Bond Dimensions)
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig7.webp
-            alt: gaussianx Fig. 7 Bond Dimensions
+        label: 4-Regime Bond Dimensions
+        image: mendonca_2026_dicke_ising/repro_2607_fig7.webp
+        alt: gaussianx Fig. 7 Bond Dimensions
       result: |-
         Confirms the systematic bond-dimension advantage of NGS-DMRG across all four regimes: peak $\chi_{\mathrm{NGS}}$ stays at `18` ($J = 0.4$), `19` ($J = 0.8$), `69` ($J = -0.3$), and `25` ($J = -0.8$), versus `38`, `43`, `192`, and `104` for Reference DMRG. As in published Fig. 7, the strongest entanglement cusp occurs in the narrow AFM-SP coexistence regime at $J = -0.3$.
   - divider: true
@@ -263,20 +238,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2607.17934 Fig. 8
-        images:
-          - path: mendonca_2026_dicke_ising/orig_2607_fig8.webp
-            alt: Published Fig. 8
-        captions:
-          - source: arXiv:2607.17934 Fig. 8
-            text: |-
-              Energy error of the NGS-DMRG method with respect to reference DMRG, $|E_0-E_0^{\rm ref}|$, as a function of $N$ using the Dicke-Ising model as a representative case. For the reference DMRG baseline, a converged photon cutoff $n_{\max}$ is fixed, which varies with $N$ and $J$. (a) $J=0.4$, (b) $J=0.8$, (c) $J=-0.3$, and (d) $J=-0.8$.
-            ref: fig8
+        source: arXiv:2607.17934 Fig. 8
+        ref: fig8
+        image: mendonca_2026_dicke_ising/orig_2607_fig8.webp
+        alt: Published Fig. 8
+        caption: |-
+          Energy error of the NGS-DMRG method with respect to reference DMRG, $|E_0-E_0^{\rm ref}|$, as a function of $N$ using the Dicke-Ising model as a representative case. For the reference DMRG baseline, a converged photon cutoff $n_{\max}$ is fixed, which varies with $N$ and $J$. (a) $J=0.4$, (b) $J=0.8$, (c) $J=-0.3$, and (d) $J=-0.8$.
       calculation:
-        title: gaussianx — Reproduced (4-Regime Energy Error vs. N)
-        images:
-          - path: mendonca_2026_dicke_ising/repro_2607_fig8.webp
-            alt: gaussianx Fig. 8 Energy Errors
+        label: 4-Regime Energy Error vs. N
+        image: mendonca_2026_dicke_ising/repro_2607_fig8.webp
+        alt: gaussianx Fig. 8 Energy Errors
       result: |-
         All 12 error-scaling curves (`max`, lower $g$, upper $g$ across all 4 values of $J$) match published Fig. 8 quantitatively across $N = 10\text{–}100$, decaying algebraically as $N^{-\alpha}$ ($\alpha \approx 1\text{–}2$) toward the exact thermodynamic limit.
 

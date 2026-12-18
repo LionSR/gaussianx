@@ -122,20 +122,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2507.14076 Fig. 2
-        images:
-          - path: tosca_2025_vmg/orig_2507_fig2_wigner.webp
-            alt: Published 2507.14076 Fig. 2
-        captions:
-          - source: arXiv:2507.14076 Fig. 2
-            text: |-
-              (a) Wigner function at time $t = 5/\eta$ obtained via exact diagonalization techniques (specifically via Fock base expansion with bosonic cutoff $\Lambda_{\mathrm{b}} = 100$) for the single-mode dissipative Kerr parametric oscillator. The non-unitary dynamics is governed by the Hamiltonian described by [Eq. (16)][eq16] (boson-boson interaction with two-boson driving) and by two-boson loss rate $\eta$. Initial state for Fock evolution: vacuum state. Initial state for VMG is a small perturbation of the vacuum: $W_{\mathrm{init}, 0}$ (for further details see App. D). (b) Wigner function at the same time computed using the Variational Multi-Gaussian (VMG) ansatz with $32$ complex Gaussians. (c) Absolute value of the difference between the exact and the variational Wigner functions, highlighting the remarkable accuracy of the VMG ansatz, which, unlike the exact integration approach, is scalable to systems with many modes. Other parameters: boson-boson interaction $U/\eta = 1$, single-boson loss-rate $\gamma = 0$, detuning $\Delta = 0$ and two-boson driving complex amplitude $G/\eta = 3 + 3i$.
-            ref: fig2
+        source: arXiv:2507.14076 Fig. 2
+        ref: fig2
+        image: tosca_2025_vmg/orig_2507_fig2_wigner.webp
+        alt: Published 2507.14076 Fig. 2
+        caption: |-
+          (a) Wigner function at time $t = 5/\eta$ obtained via exact diagonalization techniques (specifically via Fock base expansion with bosonic cutoff $\Lambda_{\mathrm{b}} = 100$) for the single-mode dissipative Kerr parametric oscillator. The non-unitary dynamics is governed by the Hamiltonian described by [Eq. (16)][eq16] (boson-boson interaction with two-boson driving) and by two-boson loss rate $\eta$. Initial state for Fock evolution: vacuum state. Initial state for VMG is a small perturbation of the vacuum: $W_{\mathrm{init}, 0}$ (for further details see App. D). (b) Wigner function at the same time computed using the Variational Multi-Gaussian (VMG) ansatz with $32$ complex Gaussians. (c) Absolute value of the difference between the exact and the variational Wigner functions, highlighting the remarkable accuracy of the VMG ansatz, which, unlike the exact integration approach, is scalable to systems with many modes. Other parameters: boson-boson interaction $U/\eta = 1$, single-boson loss-rate $\gamma = 0$, detuning $\Delta = 0$ and two-boson driving complex amplitude $G/\eta = 3 + 3i$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: tosca_2025_vmg/repro_2507_fig2_wigner.webp
-            alt: gaussianx 2507.14076 Fig. 2
+        image: tosca_2025_vmg/repro_2507_fig2_wigner.webp
+        alt: gaussianx 2507.14076 Fig. 2
       result: |-
         We compare exact Fock Lindblad integration (`exact_kerr_1mode_ed`, $\Lambda_b = 100$) against `evolve_wigner_vmg` with $N_G = 32$ complex Gaussians (`16` parity-even pairs) at $\eta t = 5$. The cat-state interference fringes match ($\min W_{\mathrm{ED}} = -0.21496$ vs. $\min W_{\mathrm{VMG}} = -0.21483$), as do the mean occupation ($n_{\mathrm{ED}}(5) = 2.98516$ vs. $n_{\mathrm{VMG}}(5) = 2.98518$) and parity ($\langle\hat{\Pi}\rangle_{\mathrm{VMG}} = 0.99939$). The pointwise maximum error is $\max_{q,p}|W_{\mathrm{VMG}} - W_{\mathrm{ED}}| = 1.96 \times 10^{-4}$ across $q, p \in [-4, 4]$.
   - divider: true
@@ -143,20 +138,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2507.14076 Fig. 3
-        images:
-          - path: tosca_2025_vmg/orig_2507_fig3_obs.webp
-            alt: Published 2507.14076 Fig. 3
-        captions:
-          - source: arXiv:2507.14076 Fig. 3
-            text: |-
-              Dynamics of observables for the same open quantum system as in Fig. 2, but with a different set of illustrative parameters. (a) Time evolution of the boson occupation number. The exact solution (solid red line) is compared to the VMG result (solid blue with marker) obtained with 12 complex Gaussians. (b) Same as in (a), but for the parity expectation value. (c) Relative error (in log scale) of the dynamics of the parity expectation value. This relative error decreases *exponentially* with the number of Gaussians used in the VMG ansatz. Parameters: $U/\gamma = 0.2$, $\Delta/\gamma = 0.1$, $\eta = 0$, $G/\gamma = 0.3 + 0.3i$.
-            ref: fig3
+        source: arXiv:2507.14076 Fig. 3
+        ref: fig3
+        image: tosca_2025_vmg/orig_2507_fig3_obs.webp
+        alt: Published 2507.14076 Fig. 3
+        caption: |-
+          Dynamics of observables for the same open quantum system as in Fig. 2, but with a different set of illustrative parameters. (a) Time evolution of the boson occupation number. The exact solution (solid red line) is compared to the VMG result (solid blue with marker) obtained with 12 complex Gaussians. (b) Same as in (a), but for the parity expectation value. (c) Relative error (in log scale) of the dynamics of the parity expectation value. This relative error decreases *exponentially* with the number of Gaussians used in the VMG ansatz. Parameters: $U/\gamma = 0.2$, $\Delta/\gamma = 0.1$, $\eta = 0$, $G/\gamma = 0.3 + 0.3i$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: tosca_2025_vmg/repro_2507_fig3_obs.webp
-            alt: gaussianx 2507.14076 Fig. 3
+        image: tosca_2025_vmg/repro_2507_fig3_obs.webp
+        alt: gaussianx 2507.14076 Fig. 3
       result: |-
         We compare exact Fock ED (`n_cutoff = 45`) against VMG ($N_G = 6, 12, 24$) over physical $\gamma t \in [0, 50]$, correcting the $100\times$ printed abscissa scale (`0..0.5`) noted above. Steady-state observables agree to 5+ digits ($n_{\mathrm{ss}} = 0.59664$, $\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62188$ at $N_G = 24$). The steady-state parity relative error drops exponentially over four decades: from $7.31 \times 10^{-3}$ ($N_G = 6$) to $2.73 \times 10^{-4}$ ($N_G = 12$) and $4.20 \times 10^{-7}$ ($N_G = 24$).
   - divider: true
@@ -164,20 +154,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2507.14076 Fig. 4
-        images:
-          - path: tosca_2025_vmg/orig_2507_fig4_nonlocal.webp
-            alt: Published 2507.14076 Fig. 4
-        captions:
-          - source: arXiv:2507.14076 Fig. 4
-            text: |-
-              (a) Steady-state boson number $N$ and (b) two-point correlation function $g^{(1)}_{1,2}$ for a system composed of three quantum parametric Kerr oscillators coupled dissipatively via non-local quantum jump operators (see inset of panel (a)). The solid lines with circular markers represent results obtained via exact diagonalization, while the triangular markers show the results from the variational phase-space approach ($N_G = 128$). Different colors correspond to different values of the non-local loss rate $\kappa$. Exact diagonalization was performed using a Fock state basis with a cutoff of $10$ bosons per site. Parameters in the simulations were $\eta/\gamma = 1$ and $U/\gamma = 10$.
-            ref: fig4
+        source: arXiv:2507.14076 Fig. 4
+        ref: fig4
+        image: tosca_2025_vmg/orig_2507_fig4_nonlocal.webp
+        alt: Published 2507.14076 Fig. 4
+        caption: |-
+          (a) Steady-state boson number $N$ and (b) two-point correlation function $g^{(1)}_{1,2}$ for a system composed of three quantum parametric Kerr oscillators coupled dissipatively via non-local quantum jump operators (see inset of panel (a)). The solid lines with circular markers represent results obtained via exact diagonalization, while the triangular markers show the results from the variational phase-space approach ($N_G = 128$). Different colors correspond to different values of the non-local loss rate $\kappa$. Exact diagonalization was performed using a Fock state basis with a cutoff of $10$ bosons per site. Parameters in the simulations were $\eta/\gamma = 1$ and $U/\gamma = 10$.
       calculation:
-        title: gaussianx
-        images:
-          - path: tosca_2025_vmg/repro_2507_fig4_nonlocal.webp
-            alt: gaussianx 2507.14076 Fig. 4
+        image: tosca_2025_vmg/repro_2507_fig4_nonlocal.webp
+        alt: gaussianx 2507.14076 Fig. 4
         scope: Partial · 12 vs 128 Gaussians
       result: |-
         We compare dense-Cholesky VMG (`cov_kind="cholesky"`, $N_G = 12$, $C_3 \times \mathbb{Z}_2$-frustrated seed) against warm-started Hermitian-sparse Fock ED ($N_{\max} = 11$, plotted on its converged range $G/\gamma \le 12$). VMG tracks the published curves across all $G/\gamma \in [1, 20]$ and $\kappa/\gamma \in \{2, 4, 8\}$. For $\kappa/\gamma = 2$, $N = 0.0175 \to 1.9441$ and $g^{(1)}_{1,2} = -0.4055 \to -0.3409$. For $\kappa/\gamma = 4$, $N = 0.0152 \to 1.8785$ and $g^{(1)}_{1,2} = -0.4346 \to -0.3545$. For $\kappa/\gamma = 8$, $N = 0.0090 \to 1.6950$ and $g^{(1)}_{1,2} = -0.4454 \to -0.3909$. All three curves approach the frustrated geometric limit $g^{(1)}_{1,2} \to -1/3$ at high pumping.
@@ -186,20 +171,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2507.14076 Fig. 6
-        images:
-          - path: tosca_2025_vmg/orig_2507_fig6_parity.webp
-            alt: Published 2507.14076 Fig. 6
-        captions:
-          - source: arXiv:2507.14076 Fig. 6
-            text: |-
-              (a) Comparison between the steady-state expectation value of the global parity operator obtained using both the Corner Space Renormalization method (CSR) and our variational approach with a Variational Multi-Gaussian (VMG) ansatz, employing $N_G = 16$ Gaussians for a 2D driven-dissipative Bose–Hubbard lattice [Eq. (19)][eq19]. (b) Steady-state parity expectation values computed with our variational approach ($N_G = 16$) for increasing values of $L$, where $L \times L$ is the number of lattice sites. The parity is plotted as a function of the driving amplitude $G/\gamma$. In the inset, the critical pump amplitude $G_c$ (dashed vertical line) is estimated to be at $G_c \simeq 1.0 \gamma$. (c) Rescaled steady-state expectation values of the parity operator as a function of the rescaled pump amplitude. The critical exponents $\beta$ and $\nu$ employed are those of the 2D quantum Ising model in a transverse field: $\beta = 0.32641871$, $\nu = 0.62997097$. The critical value of the two-boson pump amplitude is $G_c \approx 1.0 \gamma$. Parameters: $\Delta/\gamma = -20.0$, $\eta/\gamma = 1.0$, $U/\gamma = 40.0$, and $J/\gamma = 20.0$.
-            ref: fig6
+        source: arXiv:2507.14076 Fig. 6
+        ref: fig6
+        image: tosca_2025_vmg/orig_2507_fig6_parity.webp
+        alt: Published 2507.14076 Fig. 6
+        caption: |-
+          (a) Comparison between the steady-state expectation value of the global parity operator obtained using both the Corner Space Renormalization method (CSR) and our variational approach with a Variational Multi-Gaussian (VMG) ansatz, employing $N_G = 16$ Gaussians for a 2D driven-dissipative Bose–Hubbard lattice [Eq. (19)][eq19]. (b) Steady-state parity expectation values computed with our variational approach ($N_G = 16$) for increasing values of $L$, where $L \times L$ is the number of lattice sites. The parity is plotted as a function of the driving amplitude $G/\gamma$. In the inset, the critical pump amplitude $G_c$ (dashed vertical line) is estimated to be at $G_c \simeq 1.0 \gamma$. (c) Rescaled steady-state expectation values of the parity operator as a function of the rescaled pump amplitude. The critical exponents $\beta$ and $\nu$ employed are those of the 2D quantum Ising model in a transverse field: $\beta = 0.32641871$, $\nu = 0.62997097$. The critical value of the two-boson pump amplitude is $G_c \approx 1.0 \gamma$. Parameters: $\Delta/\gamma = -20.0$, $\eta/\gamma = 1.0$, $U/\gamma = 40.0$, and $J/\gamma = 20.0$.
       calculation:
-        title: gaussianx
-        images:
-          - path: tosca_2025_vmg/repro_2507_fig6_parity.webp
-            alt: gaussianx 2507.14076 Fig. 6
+        image: tosca_2025_vmg/repro_2507_fig6_parity.webp
+        alt: gaussianx 2507.14076 Fig. 6
         scope: Partial · L = 2–4 vs 5–12
       result: |-
         We simulate periodic 2D driven-dissipative Bose–Hubbard lattices at $L = 2, 3, 4$ ($N_G = 8$, local CPU; `--cluster` runs $L = 5\text{–}12, N_G = 16$). Global steady-state parity drops monotonically with driving amplitude and steepens with lattice size: $\langle\hat{\Pi}\rangle_{\mathrm{ss}}(G = 1.5\gamma) = 0.9582, 0.8355, 0.6695$ for $L = 2, 3, 4$. The rescaled curves $\langle\hat{\Pi}\rangle_{\mathrm{ss}} L^{\beta/\nu}$ for $L = 3$ and $L = 4$ cross near $G/\gamma \approx 1.1\text{–}1.2$. This approaches the thermodynamic $G_c \simeq 1.0\gamma$ from above due to the finite-size shift $E_2(\mathbf{k}=0) = U/L^2$.
@@ -208,20 +188,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2507.14076 Fig. 7
-        images:
-          - path: tosca_2025_vmg/orig_2507_fig7_dyn.webp
-            alt: Published 2507.14076 Fig. 7
-        captions:
-          - source: arXiv:2507.14076 Fig. 7
-            text: |-
-              Time evolution of the average boson number $n$ for a $12 \times 12$ Bose–Hubbard lattice. As the drive amplitude $G$ increases, the relaxation dynamics becomes significantly slower. Same parameters of the Liouvillian $\mathcal{L}$ as in Fig. 6. Here the initial state is chosen away from the bosonic vacuum, as described in detail in Appendix IV, where this choice for the initial state is deemed as $W_{\mathrm{init},1}$.
-            ref: fig7
+        source: arXiv:2507.14076 Fig. 7
+        ref: fig7
+        image: tosca_2025_vmg/orig_2507_fig7_dyn.webp
+        alt: Published 2507.14076 Fig. 7
+        caption: |-
+          Time evolution of the average boson number $n$ for a $12 \times 12$ Bose–Hubbard lattice. As the drive amplitude $G$ increases, the relaxation dynamics becomes significantly slower. Same parameters of the Liouvillian $\mathcal{L}$ as in Fig. 6. Here the initial state is chosen away from the bosonic vacuum, as described in detail in Appendix IV, where this choice for the initial state is deemed as $W_{\mathrm{init},1}$.
       calculation:
-        title: gaussianx
-        images:
-          - path: tosca_2025_vmg/repro_2507_fig7_dyn.webp
-            alt: gaussianx 2507.14076 Fig. 7
+        image: tosca_2025_vmg/repro_2507_fig7_dyn.webp
+        alt: gaussianx 2507.14076 Fig. 7
         scope: Partial · 3 × 3 vs 12 × 12
       result: |-
         We track per-site boson occupation $n(t)$ from the displaced initial state $W_{\mathrm{init},1}$ ($n(0) = 0.608$, matching the published start). Runs use a $3\times 3$ periodic lattice on local CPU ($N_G = 8$; `--cluster` runs $12\times 12$). The main plot covers $\gamma t \in [0, 10]$ and the inset zooms into $\gamma t \in [2.5, 10]$. Raising $G/\gamma$ from $0.1$ to $1.1$ increases the steady-state density ($n(\gamma t = 10) = 6.53 \times 10^{-5} \to 1.12 \times 10^{-2}$) and slows late-time decay.
@@ -230,20 +205,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2507.14076 Fig. 8
-        images:
-          - path: tosca_2025_vmg/orig_2507_fig8_gap.webp
-            alt: Published 2507.14076 Fig. 8
-        captions:
-          - source: arXiv:2507.14076 Fig. 8
-            text: |-
-              (a) Illustrative example of the temporal dynamics of the parity operator expectation value, shown on a log scale, at the critical driving amplitude $G = G_c \sim 1.0\,\gamma$ for different lattice sizes (see legend in panel b). (b) Asymptotic decay rate $\lambda$ toward the steady state as a function of the driving amplitude $G$, shown for different lattice sizes $L \times L$. (c) Finite-size scaling analysis revealing dynamical critical behavior consistent with the 2D quantum Ising universality class, with critical exponent $z = 2.0235$. By rescaling the shifted two-boson driving amplitude $(G - G_c)/\gamma$ with the rescaled lattice side length $L^{1/\nu}$, the rescaled decay rates $\lambda L^z$ collapse onto a single universal curve for all considered system sizes. Same parameters as in Fig. 6.
-            ref: fig8
+        source: arXiv:2507.14076 Fig. 8
+        ref: fig8
+        image: tosca_2025_vmg/orig_2507_fig8_gap.webp
+        alt: Published 2507.14076 Fig. 8
+        caption: |-
+          (a) Illustrative example of the temporal dynamics of the parity operator expectation value, shown on a log scale, at the critical driving amplitude $G = G_c \sim 1.0\,\gamma$ for different lattice sizes (see legend in panel b). (b) Asymptotic decay rate $\lambda$ toward the steady state as a function of the driving amplitude $G$, shown for different lattice sizes $L \times L$. (c) Finite-size scaling analysis revealing dynamical critical behavior consistent with the 2D quantum Ising universality class, with critical exponent $z = 2.0235$. By rescaling the shifted two-boson driving amplitude $(G - G_c)/\gamma$ with the rescaled lattice side length $L^{1/\nu}$, the rescaled decay rates $\lambda L^z$ collapse onto a single universal curve for all considered system sizes. Same parameters as in Fig. 6.
       calculation:
-        title: gaussianx
-        images:
-          - path: tosca_2025_vmg/repro_2507_fig8_gap.webp
-            alt: gaussianx 2507.14076 Fig. 8
+        image: tosca_2025_vmg/repro_2507_fig8_gap.webp
+        alt: gaussianx 2507.14076 Fig. 8
         scope: Partial · L = 2–4 vs 5–12
       result: |-
         For $L = 2, 3, 4$ ($N_G = 8$), panel (a) shows log-scale parity relaxation at $G = 1.0\gamma$, and panel (b) shows the extracted decay rate $\lambda(G, L)$. Panel (c) plots the dynamical scaling $\lambda L^z$ vs. $[(G - G_c)/\gamma] L^{1/\nu}$ with $z = 2.0235, \nu = 0.6300$. Even at $L = 4$, `evolve_wigner_vmg` reproduces the pre-critical peak ($\lambda = 1.227\gamma$ at $G = 0.85\gamma$) and the sharp Liouvillian-gap drop across $G_c = 1.0\gamma$ ($\lambda = 0.870\gamma \to 0.747\gamma \to 0.582\gamma$ at $G/\gamma = 1.0, 1.1, 1.5$). At $L = 2$, $\lambda$ stays flat near the single-body loss floor $\lambda \approx 1.0\gamma$.

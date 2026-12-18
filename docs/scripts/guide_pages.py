@@ -41,7 +41,8 @@ def _rewrite_links(text: str, src: str, dst: str) -> str:
             return "queue.md"
         if path.startswith(("docs/assets/", "docs/benchmarks/")):
             return posixpath.relpath(path.removeprefix("docs/"), posixpath.dirname(dst))
-        return f"https://github.com/LionSR/gaussianx/blob/main/{path}"
+        kind = "tree" if (ROOT / path).is_dir() else "blob"
+        return f"https://github.com/LionSR/gaussianx/{kind}/main/{path}"
 
     return _MD_LINK_RE.sub(repl, text)
 

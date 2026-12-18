@@ -49,11 +49,13 @@ Each subject has one YAML file under [benchmarks](../benchmarks/). The filename 
 
 Use `intro` for a short account of the physics. Put the paper reference in `citation` and the derivation or numerical setup in `method`. Keep `id` stable when you change the page title so existing links still work.
 
-Each entry in `content` describes one part of the page. A `section` is a level 2 heading. Add `level: 3` or `level: 4` for nested sections. Put an original caption in `figure.paper.captions`, the comparison in `figure.result` and optional calculation details in `figure.details`. A note can appear on the page or inside `figure.notes`. Use a YAML literal block (`|-`) for Markdown with equations.
+Each entry in `content` describes one part of the page. A `section` is a level 2 heading. Add `level: 3` or `level: 4` for nested sections. A note can appear on the page or inside `figure.notes`. Use a YAML literal block (`|-`) for Markdown with equations.
 
 Group the comparisons by paper and follow its figure numbers. Give each figure a short heading with a stable `id`, such as `wahl-2014-fig-4`. Keep any retired anchors in `aliases`. The [boundary spectra](../benchmarks/gaussian_tn/kraus_wahl_gfpeps.yml) show how to split one figure into individually comparable panels. Link to the same IDs from the queue and table.
 
-Use one source image and its caption per `figure.paper`. Pair it with one image in `figure.calculation`. For a schematic, omit the calculation. For an additional numerical check, omit the paper. Keep any composite PDF as an optional download. The figure numbers on the page always belong to the cited paper.
+Use one source image and its caption per `figure.paper`. Set `source` to the printed reference, `ref` to its link key, `image` to the path under `docs/assets/benchmarks`, and `alt` to the image description. Put the original text in `caption`. For a table, use a separate `caption` block with `source`, `ref` and `text`.
+
+Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings and `scope` for a limitation. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
 
 ```yaml
 - note: Peak widths in Fig. 5

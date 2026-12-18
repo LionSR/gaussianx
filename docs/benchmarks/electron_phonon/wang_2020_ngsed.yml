@@ -164,20 +164,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 2
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig2.webp
-            alt: Published 1910.01792 Fig. 2
-        captions:
-          - source: arXiv:1910.01792 Fig. 2
-            text: |-
-              (a) The evolution of site-averaged ground-state energy during the NGSED iterations, for $u = 10$, $5$, and $0$, respectively. (b, c) The evolution of charge (blue) and spin (red) structure factor at the nesting momentum $(\pi, \pi)$ for (b) $u = 10$ and (c) $u = 0$. All calculations in this figure are obtained for $\lambda = 2$ and $\omega = 5$.
-            ref: 1910-fig2
+        source: arXiv:1910.01792 Fig. 2
+        ref: 1910-fig2
+        image: wang_2020_ngsed/orig_1910_fig2.webp
+        alt: Published 1910.01792 Fig. 2
+        caption: |-
+          (a) The evolution of site-averaged ground-state energy during the NGSED iterations, for $u = 10$, $5$, and $0$, respectively. (b, c) The evolution of charge (blue) and spin (red) structure factor at the nesting momentum $(\pi, \pi)$ for (b) $u = 10$ and (c) $u = 0$. All calculations in this figure are obtained for $\lambda = 2$ and $\omega = 5$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig2.webp
-            alt: gaussianx 1910.01792 Fig. 2
+        image: wang_2020_ngsed/repro_1910_fig2.webp
+        alt: gaussianx 1910.01792 Fig. 2
         scope: Partial · 8 vs 16 sites
       result: |-
         `gaussianx` runs alternating Lanczos and phonon updates on the 8-site tilted periodic cluster ($\lambda = 2, \omega = 5t$), starting from the bare Hubbard state ($k = 0$). Energy per site converges monotonically within 5 outer steps to $E/N = -2.448\,t$ ($u = 10$), $-2.719\,t$ ($u = 5$), and $-4.461\,t$ ($u = 0$). Published $4 \times 4$ values are $\approx -2.52, -3.00, -4.55\,t$. At $u = 10$, spin order dominates: $S(\pi,\pi) = 3.57$ vs. $N(\pi,\pi) = 0.13$. At $u = 0$, charge order reaches $N(\pi,\pi) = 6.38$ vs. $S(\pi,\pi) = 0.17$.
@@ -187,20 +182,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 3
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig3.webp
-            alt: Published 1910.01792 Fig. 3
-        captions:
-          - source: arXiv:1910.01792 Fig. 3
-            text: |-
-              The ground-state (a) charge structure factor $N(\pi, \pi)$ and (b) average energy per site $E/N$ as function of $\lambda$ in the Holstein model ($u = 0$). The open dots are obtained by NGSED iterations, while the stars are obtained by DQMC with temperature extrapolated to $T = 0$. The gray dashed lines indicate the adiabatic limit $\omega = 0$ results obtained by MFT, while the gray dotted line represents the charge structure factor $N(\pi, \pi)$ for the anti-adiabatic limit $\omega = \infty$ obtained by the attractive Hubbard model.
-            ref: 1910-fig3
+        source: arXiv:1910.01792 Fig. 3
+        ref: 1910-fig3
+        image: wang_2020_ngsed/orig_1910_fig3.webp
+        alt: Published 1910.01792 Fig. 3
+        caption: |-
+          The ground-state (a) charge structure factor $N(\pi, \pi)$ and (b) average energy per site $E/N$ as function of $\lambda$ in the Holstein model ($u = 0$). The open dots are obtained by NGSED iterations, while the stars are obtained by DQMC with temperature extrapolated to $T = 0$. The gray dashed lines indicate the adiabatic limit $\omega = 0$ results obtained by MFT, while the gray dotted line represents the charge structure factor $N(\pi, \pi)$ for the anti-adiabatic limit $\omega = \infty$ obtained by the attractive Hubbard model.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig3.webp
-            alt: gaussianx 1910.01792 Fig. 3
+        image: wang_2020_ngsed/repro_1910_fig3.webp
+        alt: gaussianx 1910.01792 Fig. 3
         scope: Partial · 8 vs 16 sites
       result: |-
         On the 8-site periodic cluster ($N_{\max} = 8$ vs. $16$ on $4 \times 4$), `gaussianx` solves the pure Holstein model ($u = 0$) at $\omega \in \{0.2t, 0.5t, t, 5t\}$. It also plots the anti-adiabatic attractive Hubbard limit ($\omega = \infty$, $U_{\mathrm{eff}} = -2\lambda t$, dotted) and Appendix B adiabatic MFT ($\omega = 0$, dashed). As $\omega \to 0$, both $N(\pi,\pi)$ and $E/N$ approach the exact MFT curve. At $\omega = \infty$, exact $\mathrm{SO}(4)$ symmetry bounds $N(\pi,\pi) \le 3.65$. DQMC star baselines are not recomputed.
@@ -210,20 +200,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 4
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig4.webp
-            alt: Published 1910.01792 Fig. 4
-        captions:
-          - source: arXiv:1910.01792 Fig. 4
-            text: |-
-              (a, b) Distribution of (a) $S(\mathbf{q})$ and (b) $N(\mathbf{q})$ associated with the ground state obtained for $u = 10$, $\lambda = 4$ and $\omega = 5$. (c, d) Same as (a, b) but for $u = 0$. The $S(0,0) \equiv 0$ and $N(0,0) \equiv 16$ are not shown in the figure.
-            ref: 1910-fig4
+        source: arXiv:1910.01792 Fig. 4
+        ref: 1910-fig4
+        image: wang_2020_ngsed/orig_1910_fig4.webp
+        alt: Published 1910.01792 Fig. 4
+        caption: |-
+          (a, b) Distribution of (a) $S(\mathbf{q})$ and (b) $N(\mathbf{q})$ associated with the ground state obtained for $u = 10$, $\lambda = 4$ and $\omega = 5$. (c, d) Same as (a, b) but for $u = 0$. The $S(0,0) \equiv 0$ and $N(0,0) \equiv 16$ are not shown in the figure.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig4.webp
-            alt: gaussianx 1910.01792 Fig. 4
+        image: wang_2020_ngsed/repro_1910_fig4.webp
+        alt: gaussianx 1910.01792 Fig. 4
         scope: Partial · 8 vs 16 sites
       result: |-
         Maps show structure factors on the 8-site tilted Brillouin zone (7 nonzero $\mathbf{q}$ vectors, tiled over $[0, 2\pi]^2$, omitting $\mathbf{q} = (0,0)$). At $u = 10$ and $\lambda = 4$, $S(\mathbf{q})$ peaks sharply at $(\pi, \pi)$ over a finite magnon background, while $N(\mathbf{q})$ stays small. At $u = 0$ and $\lambda = 4$, almost all weight sits in $N(\pi,\pi) = 7.46$ (out of $8$), with negligible $S(\mathbf{q})$.
@@ -233,20 +218,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 5
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig5.webp
-            alt: Published 1910.01792 Fig. 5
-        captions:
-          - source: arXiv:1910.01792 Fig. 5
-            text: |-
-              The ground-state $N(\pi, \pi)$ and $S(\pi, \pi)$ calculated for various $u$ values with (a) $\lambda = 2$ and (b) $\lambda = 4$. (c, d) Diagram of (c) $N(\pi, \pi)$ and (d) $S(\pi, \pi)$ as a function of both $u$ and $\lambda$. The dashed lines denote the anti-adiabatic critical line $u = 2\lambda$. (e, f) Energy gap per site $\Delta E / N$ as a function of $u$ for (e) $\lambda = 2$ and (f) $\lambda = 4$. The phonon frequency $\omega$ is set as $5t$ for all panels.
-            ref: 1910-fig5
+        source: arXiv:1910.01792 Fig. 5
+        ref: 1910-fig5
+        image: wang_2020_ngsed/orig_1910_fig5.webp
+        alt: Published 1910.01792 Fig. 5
+        caption: |-
+          The ground-state $N(\pi, \pi)$ and $S(\pi, \pi)$ calculated for various $u$ values with (a) $\lambda = 2$ and (b) $\lambda = 4$. (c, d) Diagram of (c) $N(\pi, \pi)$ and (d) $S(\pi, \pi)$ as a function of both $u$ and $\lambda$. The dashed lines denote the anti-adiabatic critical line $u = 2\lambda$. (e, f) Energy gap per site $\Delta E / N$ as a function of $u$ for (e) $\lambda = 2$ and (f) $\lambda = 4$. The phonon frequency $\omega$ is set as $5t$ for all panels.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig5.webp
-            alt: gaussianx 1910.01792 Fig. 5
+        image: wang_2020_ngsed/repro_1910_fig5.webp
+        alt: gaussianx 1910.01792 Fig. 5
         scope: Partial · 8 vs 16 sites
       result: |-
         We scan the 8-site tilted periodic cluster on a $10 \times 11$ grid, with dense cuts at $\lambda = 2, 4$ and deflated-Lanczos gaps $\Delta E/N$. The AFM–CDW boundary shifts below $u = 2\lambda$, to $u_c \approx 3.85$ ($\lambda = 2$) and $7.85$ ($\lambda = 4$). The CDW phase has exact two-fold checkerboard degeneracy ($\Delta E / N = 0$). In the AFM phase, a non-degenerate singlet gap opens, reaching $\Delta E / N = 0.0187\,t$ ($\lambda = 2$) and $0.0120\,t$ ($\lambda = 4$) at $u = 10$. On 8 sites, the narrow $4 \times 4$ intermediate windows A/B collapse to a sharp first-order crossing (see closed-shell 10-site cuts in Fig. 8).
@@ -256,20 +236,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 6
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig6.webp
-            alt: Published 1910.01792 Fig. 6
-        captions:
-          - source: arXiv:1910.01792 Fig. 6
-            text: |-
-              (a, b) Distribution of the ground-state $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})}$ in the first Brillouin zone, for $\lambda = 4$, $\omega = 5$, and $u = 6, 7, 7.5, 8$, and $9$. (c) Distribution of $U_{\mathbf{q}}^{(\mathrm{eff})}$ for various $u$ values and $\lambda = 4$, $\omega = 5t$. The red bars represent $U_{\mathbf{q}}^{(\mathrm{eff})} > 0$, blue bars represent $U_{\mathbf{q}}^{(\mathrm{eff})} < 0$, and black bars represent $U_{\mathbf{q}}^{(\mathrm{eff})} = 0$. The lowest bar for each parameter set is always the $\mathbf{q} = 0$ case. The dashed line indicates the anti-adiabatic limit $u = 2\lambda$.
-            ref: 1910-fig6
+        source: arXiv:1910.01792 Fig. 6
+        ref: 1910-fig6
+        image: wang_2020_ngsed/orig_1910_fig6.webp
+        alt: Published 1910.01792 Fig. 6
+        caption: |-
+          (a, b) Distribution of the ground-state $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})}$ in the first Brillouin zone, for $\lambda = 4$, $\omega = 5$, and $u = 6, 7, 7.5, 8$, and $9$. (c) Distribution of $U_{\mathbf{q}}^{(\mathrm{eff})}$ for various $u$ values and $\lambda = 4$, $\omega = 5t$. The red bars represent $U_{\mathbf{q}}^{(\mathrm{eff})} > 0$, blue bars represent $U_{\mathbf{q}}^{(\mathrm{eff})} < 0$, and black bars represent $U_{\mathbf{q}}^{(\mathrm{eff})} = 0$. The lowest bar for each parameter set is always the $\mathbf{q} = 0$ case. The dashed line indicates the anti-adiabatic limit $u = 2\lambda$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig6.webp
-            alt: gaussianx 1910.01792 Fig. 6
+        image: wang_2020_ngsed/repro_1910_fig6.webp
+        alt: gaussianx 1910.01792 Fig. 6
         scope: Partial · 8 vs 16 sites
       result: |-
         Panels (a, b) show Voronoi Brillouin-zone maps of $\lambda_{\mathbf{q}}$ and $U_{\mathbf{q}}^{(\mathrm{eff})} = U - V_{\mathbf{q}}$ on all 8 momenta at $\lambda = 4, \omega = 5t$. Panel (c) plots the full spectrum across $u \in [0, 10]$. The $\mathbf{q} = (0,0)$ bar follows the anti-adiabatic line $U - 2\lambda t$ and crosses zero at $u = 8$ (black bar). Retarded screening lifts finite-$\mathbf{q}$ modes by up to $+3.0\,t$. As a result, $U_{\mathbf{q} \neq 0}^{(\mathrm{eff})}$ turns repulsive at $u \approx 6.5 < 2\lambda$ and shifts the AFM boundary below $u = 2\lambda$.
@@ -279,19 +254,14 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 7
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig7.webp
-            alt: Published 1910.01792 Fig. 7
-        captions:
-          - source: arXiv:1910.01792 Fig. 7
-            text: The binding energy as a function of $u$ for (a) $\lambda = 2$ and (b) $\lambda = 4$ and $\omega = 5$.
-            ref: 1910-fig7
+        source: arXiv:1910.01792 Fig. 7
+        ref: 1910-fig7
+        image: wang_2020_ngsed/orig_1910_fig7.webp
+        alt: Published 1910.01792 Fig. 7
+        caption: The binding energy as a function of $u$ for (a) $\lambda = 2$ and (b) $\lambda = 4$ and $\omega = 5$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig7.webp
-            alt: gaussianx 1910.01792 Fig. 7
+        image: wang_2020_ngsed/repro_1910_fig7.webp
+        alt: gaussianx 1910.01792 Fig. 7
         scope: Partial · 8 vs 16 sites
       result: |-
         We compute the hole binding energy $E_{\mathrm{bd}} = E(4, 4) + E(3, 3) - 2 E(4, 3)$ on the 8-site periodic cluster at $\omega = 5t$. Strong bipolaron binding at $u = 0$ ($E_{\mathrm{bd}} = -3.02\,t$ for $\lambda = 2$; $-6.53\,t$ for $\lambda = 4$) weakens linearly with $u$ in the CDW phase. It then flattens near $-0.2\text{ to }-0.5\,t$ in the AFM phase. One hole corresponds to $12.5\%$ doping on 8 sites, versus $6.25\%$ on $4 \times 4$.
@@ -301,20 +271,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 8
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig8.webp
-            alt: Published 1910.01792 Fig. 8
-        captions:
-          - source: arXiv:1910.01792 Fig. 8
-            text: |-
-              The pairing correlation calculated for half-filled Hubbard–Holstein model with (a) $\lambda = 1$, (b) $\lambda = 2$, (c) $\lambda = 3$, and (d) $\lambda = 4$ for various $u$s and $\omega = 5t$. (e) The phase diagram of the 2D Hubbard–Holstein model. The gray dashed line denotes the anti-adiabatic phase boundary $u = 2\lambda$.
-            ref: 1910-fig8
+        source: arXiv:1910.01792 Fig. 8
+        ref: 1910-fig8
+        image: wang_2020_ngsed/orig_1910_fig8.webp
+        alt: Published 1910.01792 Fig. 8
+        caption: |-
+          The pairing correlation calculated for half-filled Hubbard–Holstein model with (a) $\lambda = 1$, (b) $\lambda = 2$, (c) $\lambda = 3$, and (d) $\lambda = 4$ for various $u$s and $\omega = 5t$. (e) The phase diagram of the 2D Hubbard–Holstein model. The gray dashed line denotes the anti-adiabatic phase boundary $u = 2\lambda$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig8.webp
-            alt: gaussianx 1910.01792 Fig. 8
+        image: wang_2020_ngsed/repro_1910_fig8.webp
+        alt: gaussianx 1910.01792 Fig. 8
         scope: Partial · 8 and 10 vs 16 sites
       result: |-
         Panels (a–d) plot the phonon-dressed $s$-wave pair correlation $P_s$ (Eqs. [(29)][1910-eq29]–[(31)][1910-eq31]) on 8-site PBC (circles) and closed-shell 10-site PBC (dashed green). At weak coupling, the 10-site cluster reaches $P_s = 0.63$ at $\lambda = 2$. Panel (e) maps the order-parameter contrast $[N(\pi,\pi) - S(\pi,\pi)]/N$. Its $N(\pi,\pi) = S(\pi,\pi)$ boundary sits strictly below the anti-adiabatic $u = 2\lambda$ line.
@@ -324,20 +289,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 9
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig9.webp
-            alt: Published 1910.01792 Fig. 9
-        captions:
-          - source: arXiv:1910.01792 Fig. 9
-            text: |-
-              (a) Charge and (b) spin structure factor as a function of dimensionless e-ph coupling $\lambda$ for $u = 8$ and $\omega = t, 2t, 4t, 8t$, and $16t$, respectively. Diagram of (c) $N(\pi, \pi)$ and (d) $S(\pi, \pi)$ as a function of both $u$ and $\lambda$. The dashed lines denote the anti-adiabatic critical line $u = 2\lambda$. The phonon frequency $\omega$ is set as $t$.
-            ref: 1910-fig9
+        source: arXiv:1910.01792 Fig. 9
+        ref: 1910-fig9
+        image: wang_2020_ngsed/orig_1910_fig9.webp
+        alt: Published 1910.01792 Fig. 9
+        caption: |-
+          (a) Charge and (b) spin structure factor as a function of dimensionless e-ph coupling $\lambda$ for $u = 8$ and $\omega = t, 2t, 4t, 8t$, and $16t$, respectively. Diagram of (c) $N(\pi, \pi)$ and (d) $S(\pi, \pi)$ as a function of both $u$ and $\lambda$. The dashed lines denote the anti-adiabatic critical line $u = 2\lambda$. The phonon frequency $\omega$ is set as $t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig9.webp
-            alt: gaussianx 1910.01792 Fig. 9
+        image: wang_2020_ngsed/repro_1910_fig9.webp
+        alt: gaussianx 1910.01792 Fig. 9
         scope: Partial · 8 vs 16 sites
       result: |-
         On 8-site PBC, lowering the phonon frequency $\omega$ from $16t$ to $t$ sharpens the AFM-to-CDW transition. It also pushes the critical coupling $\lambda_c$ further above the anti-adiabatic line $\lambda = u/2 = 4$. In panels (c, d), the $\omega = t$ maps converged with warm-up show a sharp boundary and suppressed intermediate fluctuations.
@@ -347,20 +307,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. 10
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig10.webp
-            alt: Published 1910.01792 Fig. 10
-        captions:
-          - source: arXiv:1910.01792 Fig. 10
-            text: |-
-              Structure factors $N(\pi, \pi)$ and $S(\pi, \pi)$ calculated for 12.5% doping: for various interaction parameters $u$ and (a) $\lambda = 2$, (b) $\lambda = 4$. The phonon frequency is $\omega = 5t$.
-            ref: 1910-fig10
+        source: arXiv:1910.01792 Fig. 10
+        ref: 1910-fig10
+        image: wang_2020_ngsed/orig_1910_fig10.webp
+        alt: Published 1910.01792 Fig. 10
+        caption: |-
+          Structure factors $N(\pi, \pi)$ and $S(\pi, \pi)$ calculated for 12.5% doping: for various interaction parameters $u$ and (a) $\lambda = 2$, (b) $\lambda = 4$. The phonon frequency is $\omega = 5t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig10.webp
-            alt: gaussianx 1910.01792 Fig. 10
+        image: wang_2020_ngsed/repro_1910_fig10.webp
+        alt: gaussianx 1910.01792 Fig. 10
         scope: Partial · 10 sites, 20% doping
       result: |-
         We solve the spin-balanced 2-hole sector ($N_\uparrow = N_\downarrow = 4$, $D_e = 44{,}100$) on the 10-site tilted periodic cluster. This gives $20\%$ doping, versus $12.5\%$ for 2 holes on $4 \times 4$. Doping suppresses both $N(\pi,\pi)$ and $S(\pi,\pi)$ compared to half filling. Their crossings sit near $u \approx 3.5$ ($\lambda = 2$) and $u \approx 7.3$ ($\lambda = 4$).
@@ -371,20 +326,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. A1 (DQMC $4 \times 4$)
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig11.webp
-            alt: Published 1910.01792 Fig. A1
-        captions:
-          - source: arXiv:1910.01792 Fig. A1
-            text: |-
-              (a) Average energy $E/N$ and (b) structure factor $N(\pi, \pi)$ as a function of inverse temperature $\beta = 1/T$ for representative parameters $\lambda = 1$ and $\omega = 0.2, 1, 5$.
-            ref: 1910-figa1
+        source: arXiv:1910.01792 Fig. A1 (DQMC $4 \times 4$)
+        ref: 1910-figa1
+        image: wang_2020_ngsed/orig_1910_fig11.webp
+        alt: Published 1910.01792 Fig. A1
+        caption: |-
+          (a) Average energy $E/N$ and (b) structure factor $N(\pi, \pi)$ as a function of inverse temperature $\beta = 1/T$ for representative parameters $\lambda = 1$ and $\omega = 0.2, 1, 5$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig11.webp
-            alt: gaussianx 1910.01792 Fig. A1
+        image: wang_2020_ngsed/repro_1910_fig11.webp
+        alt: gaussianx 1910.01792 Fig. A1
         scope: Partial · 4 × 4 FEFVM, 8-site NGSED
       result: |-
         `gaussianx` does not run DQMC. Instead, `gaussianx.models.holstein.cdw` (FEFVM) solves the $4 \times 4$ Holstein model across inverse temperatures $\beta \in [1, 28]$. Dotted lines mark $T = 0$ 8-site NGSED energy asymptotes. At $\beta = 28$, FEFVM gives $E/N = -2.795, -2.834, -2.943\,t$ and $N(\pi,\pi) = 8.12, 7.22, 5.62$. Published $4 \times 4$ DQMC asymptotes are $-2.80, -2.85, -3.06\,t$ and $8.2, 7.1, 4.6$. At $\omega = 0.2t$ and $\beta = 4$, FEFVM shows the known thermal polaron band-narrowing overshoot before relaxing monotonically to the $T \to 0$ plateau.
@@ -395,19 +345,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. B1
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig12.webp
-            alt: Published 1910.01792 Fig. B1
-        captions:
-          - source: arXiv:1910.01792 Fig. B1
-            text: CDW gap $\Delta$ as a function of $\lambda$ in the adiabatic $\omega = 0$ limit, obtained by solving [Eq. (B9)][1910-eqb9].
-            ref: 1910-figb1
+        source: arXiv:1910.01792 Fig. B1
+        ref: 1910-figb1
+        image: wang_2020_ngsed/orig_1910_fig12.webp
+        alt: Published 1910.01792 Fig. B1
+        caption: CDW gap $\Delta$ as a function of $\lambda$ in the adiabatic $\omega = 0$ limit, obtained by solving [Eq. (B9)][1910-eqb9].
       calculation:
-        title: gaussianx · 4 × 4 and 64 × 64 mean field
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig12.webp
-            alt: gaussianx 1910.01792 Fig. B1
+        label: 4 × 4 and 64 × 64 mean field
+        image: wang_2020_ngsed/repro_1910_fig12.webp
+        alt: gaussianx 1910.01792 Fig. B1
       result: |-
         `gaussianx` solves the Appendix B gap equation $2\lambda N^{-1}\sum'_{\mathbf{k}\sigma} \tanh(\beta E_{\mathbf{k}}/2)/E_{\mathbf{k}} = 1$ directly. Solid and dashed curves show $4 \times 4$ ($\beta = 100$) and $64 \times 64$ (thermodynamic limit). On $4 \times 4$, the gap is $\Delta(\lambda = 1.0) = 1.409\,t$ and crosses $2.0\,t$ at $\lambda = 1.28$. This matches the printed curve.
       limits: true
@@ -417,20 +363,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. C1
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig13.webp
-            alt: Published 1910.01792 Fig. C1
-        captions:
-          - source: arXiv:1910.01792 Fig. C1
-            text: |-
-              (a) The average energy of ground state calculated for various $u$ values and fixed $\lambda = 2$. The orange (black) squares with dashed (solid) lines denote the final results without (with) a warm-up process. (b) The calculated spin (red) and charge (blue) structure factor for various $u$ values and $\lambda = 2$, with (solid) and without (dashed) the warm-up process. (c, d) The same as (a, b) but for $\lambda = 4$ instead.
-            ref: 1910-figc1
+        source: arXiv:1910.01792 Fig. C1
+        ref: 1910-figc1
+        image: wang_2020_ngsed/orig_1910_fig13.webp
+        alt: Published 1910.01792 Fig. C1
+        caption: |-
+          (a) The average energy of ground state calculated for various $u$ values and fixed $\lambda = 2$. The orange (black) squares with dashed (solid) lines denote the final results without (with) a warm-up process. (b) The calculated spin (red) and charge (blue) structure factor for various $u$ values and $\lambda = 2$, with (solid) and without (dashed) the warm-up process. (c, d) The same as (a, b) but for $\lambda = 4$ instead.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig13.webp
-            alt: gaussianx 1910.01792 Fig. C1
+        image: wang_2020_ngsed/repro_1910_fig13.webp
+        alt: gaussianx 1910.01792 Fig. C1
         scope: Partial · 8 vs 16 sites
       result: |-
         On 8-site PBC at $\omega = t$, `gaussianx` reproduces the local-minimum trapping. Direct starts at $\omega = t$ from small uniform $\lambda_{\mathbf{q}}$ (dashed) trap the solver in a higher-energy AFM basin. This occurs across $u \in [1, 3]$ ($\lambda = 2$) and $u \in [4, 7]$ ($\lambda = 4$). Ramping $\omega' = \alpha\omega$ and $g' = \sqrt{\alpha} g$ through $\alpha = 16 \to 8 \to 4 \to 2 \to 1$ (solid) reaches the lower-energy CDW ground state.
@@ -441,20 +382,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. C2
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig14.webp
-            alt: Published 1910.01792 Fig. C2
-        captions:
-          - source: arXiv:1910.01792 Fig. C2
-            text: |-
-              Distribution of the effective interaction $U_{\mathbf{q}}^{(\mathrm{eff})}$ for various $u$ values, with fixed (a) $\lambda = 2$ and (b) $\lambda = 4$. The phonon frequency is fixed as $\omega = 1t$. The dashed line indicates the anti-adiabatic limit $u = 2\lambda$.
-            ref: 1910-figc2
+        source: arXiv:1910.01792 Fig. C2
+        ref: 1910-figc2
+        image: wang_2020_ngsed/orig_1910_fig14.webp
+        alt: Published 1910.01792 Fig. C2
+        caption: |-
+          Distribution of the effective interaction $U_{\mathbf{q}}^{(\mathrm{eff})}$ for various $u$ values, with fixed (a) $\lambda = 2$ and (b) $\lambda = 4$. The phonon frequency is fixed as $\omega = 1t$. The dashed line indicates the anti-adiabatic limit $u = 2\lambda$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig14.webp
-            alt: gaussianx 1910.01792 Fig. C2
+        image: wang_2020_ngsed/repro_1910_fig14.webp
+        alt: gaussianx 1910.01792 Fig. C2
         scope: Partial · 8 vs 16 sites
       result: |-
         Bars show the momentum spectrum of $U_{\mathbf{q}}^{(\mathrm{eff})}$ at $\omega = t$ from the warm-up states of [Fig. C1][1910-figc1]. Stronger phonon retardation widens the spread between $U_{(0,0)}^{(\mathrm{eff})} = U - 2\lambda t$ and finite-$\mathbf{q}$ modes. That spread reaches $\sim 3.5\,t$ ($\lambda = 2$) and $\sim 6.5\,t$ ($\lambda = 4$). Both match the printed bar heights closely.
@@ -465,20 +401,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. D1
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig15.webp
-            alt: Published 1910.01792 Fig. D1
-        captions:
-          - source: arXiv:1910.01792 Fig. D1
-            text: |-
-              Comparison of the ground-state energies obtained by NGSED calculations (solid lines) and the NGS + Gaussian wavefunction ansatz (blue squares), for phonon energies $\omega = 0.2t$, $0.5t$, $t$ and $5t$.
-            ref: 1910-figd1
+        source: arXiv:1910.01792 Fig. D1
+        ref: 1910-figd1
+        image: wang_2020_ngsed/orig_1910_fig15.webp
+        alt: Published 1910.01792 Fig. D1
+        caption: |-
+          Comparison of the ground-state energies obtained by NGSED calculations (solid lines) and the NGS + Gaussian wavefunction ansatz (blue squares), for phonon energies $\omega = 0.2t$, $0.5t$, $t$ and $5t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig15.webp
-            alt: gaussianx 1910.01792 Fig. D1
+        image: wang_2020_ngsed/repro_1910_fig15.webp
+        alt: gaussianx 1910.01792 Fig. D1
         scope: Partial · 8-site NGSED, 4 × 4 NGS+GS
       result: |-
         This test compares two `gaussianx` solvers on the pure Holstein model ($u = 0$). It pairs `gaussianx.models.ngsed` on 8-site PBC (solid brown) against `gaussianx.models.holstein.cdw` on $4 \times 4$ pure NGS+GS (blue squares). Both agree closely across all four phonon frequencies from $\lambda = 0.5$ to $5.0$. A small finite-size kinetic offset appears at $\lambda \le 1$ between the 8-site and $4 \times 4$ clusters.
@@ -489,20 +420,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. E1
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig16.webp
-            alt: Published 1910.01792 Fig. E1
-        captions:
-          - source: arXiv:1910.01792 Fig. E1
-            text: |-
-              (a) The FFLO pairing correlation calculated in the intermediate regime, e.g. $\lambda = 1, u = 1.5$; $\lambda = 2, u = 3.3$; $\lambda = 3, u = 5.2$; and $\lambda = 4, u = 7.1$ respectively. (b) The real-space correlations of Cooper pairs as a function of distance, calculated for the same sets of parameters as (a).
-            ref: 1910-fige1
+        source: arXiv:1910.01792 Fig. E1
+        ref: 1910-fige1
+        image: wang_2020_ngsed/orig_1910_fig16.webp
+        alt: Published 1910.01792 Fig. E1
+        caption: |-
+          (a) The FFLO pairing correlation calculated in the intermediate regime, e.g. $\lambda = 1, u = 1.5$; $\lambda = 2, u = 3.3$; $\lambda = 3, u = 5.2$; and $\lambda = 4, u = 7.1$ respectively. (b) The real-space correlations of Cooper pairs as a function of distance, calculated for the same sets of parameters as (a).
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig16.webp
-            alt: gaussianx 1910.01792 Fig. E1
+        image: wang_2020_ngsed/repro_1910_fig16.webp
+        alt: gaussianx 1910.01792 Fig. E1
         scope: Partial · 8 vs 16 sites
       result: |-
         On the 8-site tilted periodic cluster ($\omega = 5t$), `gaussianx` evaluates phonon-dressed momentum pairing $P_{\mathbf{q}}^{(s)}$ (Eq. E2) and real-space correlations $\langle\Delta^{(s)\dagger}_{\mathbf{i}+\Delta\mathbf{r}}\Delta^{(s)}_{\mathbf{i}}\rangle$. Runs sit at the crossover points $u = 1.9, 3.8, 5.8, 7.8$ for $\lambda = 1, 2, 3, 4$. Zero-momentum pairing $P_{(0,0)}^{(s)}$ drops monotonically ($0.468 \to 0.448 \to 0.435 \to 0.428$) as $\lambda$ grows. Spatial correlations stay concentrated on the local site and its periodic images.
@@ -513,19 +439,14 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1910.01792 Fig. E2
-        images:
-          - path: wang_2020_ngsed/orig_1910_fig17.webp
-            alt: Published 1910.01792 Fig. E2
-        captions:
-          - source: arXiv:1910.01792 Fig. E2
-            text: (a1–a4) $d$-wave and (b1–b4) extended-$s$-wave pairing correlations for $\lambda = 1, 2, 3$, and $4$, respectively.
-            ref: 1910-fige2
+        source: arXiv:1910.01792 Fig. E2
+        ref: 1910-fige2
+        image: wang_2020_ngsed/orig_1910_fig17.webp
+        alt: Published 1910.01792 Fig. E2
+        caption: (a1–a4) $d$-wave and (b1–b4) extended-$s$-wave pairing correlations for $\lambda = 1, 2, 3$, and $4$, respectively.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_1910_fig17.webp
-            alt: gaussianx 1910.01792 Fig. E2
+        image: wang_2020_ngsed/repro_1910_fig17.webp
+        alt: gaussianx 1910.01792 Fig. E2
         scope: Partial · 8 vs 16 sites
       result: |-
         `gaussianx` computes phonon-dressed $d$-wave ($P_d$) and extended-$s$-wave ($P_{s^*}$) pairing correlations using Eq. (E5) on 8-site PBC ($\omega = 5t$). Across all four couplings, $P_d$ jumps from near zero in the CDW phase to $\approx 0.64$ in the AFM phase (published $\approx 0.62\text{–}0.65$). Meanwhile, $P_{s^*}$ rises smoothly with $u$, from $0.43, 0.32, 0.20, 0.12$ at $u = 0$ to $0.52\text{–}0.57$ at $u = 10$. Neither non-local channel peaks above the AFM baseline in the intermediate regime.
@@ -580,20 +501,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 2
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig2.webp
-            alt: Published 2101.03495 Fig. 2
-        captions:
-          - source: arXiv:2101.03495 Fig. 2
-            text: |-
-              (a) The square of local moment $\langle m_z^2 \rangle$ for different model parameters, subtracting off that for noninteracting electrons $\langle m_z^2 \rangle_0$. (b) The square of local moment $\langle m_z^2 \rangle$ (red) and the double occupation $\langle n_d \rangle$ as a function of $u$ for a fixed $\lambda = 4$, where $\langle m_z^2 \rangle_0$ is indicated by a horizontal dotted line. The two parameter sets used on right are marked as the dots in (a) and the dashed lines in (b). (c1–c2) The evolution of charge correlation $N(\pi,\pi)$ after a linear pump of various strengths $A_0$ ranging from 0.1 to 1 (denoted by different colors) with $\lambda = 4$ and (c1) $u = 6.6$ and (c2) $u = 7$, respectively. (d1–e2) The same as (c1–c2) but for (d1–d2) the spin correlation $S(\pi,\pi)$ and (e1–e2) the $d$-wave pairing susceptibility $P^{(d)}$.
-            ref: 2101-fig2
+        source: arXiv:2101.03495 Fig. 2
+        ref: 2101-fig2
+        image: wang_2020_ngsed/orig_2101_fig2.webp
+        alt: Published 2101.03495 Fig. 2
+        caption: |-
+          (a) The square of local moment $\langle m_z^2 \rangle$ for different model parameters, subtracting off that for noninteracting electrons $\langle m_z^2 \rangle_0$. (b) The square of local moment $\langle m_z^2 \rangle$ (red) and the double occupation $\langle n_d \rangle$ as a function of $u$ for a fixed $\lambda = 4$, where $\langle m_z^2 \rangle_0$ is indicated by a horizontal dotted line. The two parameter sets used on right are marked as the dots in (a) and the dashed lines in (b). (c1–c2) The evolution of charge correlation $N(\pi,\pi)$ after a linear pump of various strengths $A_0$ ranging from 0.1 to 1 (denoted by different colors) with $\lambda = 4$ and (c1) $u = 6.6$ and (c2) $u = 7$, respectively. (d1–e2) The same as (c1–c2) but for (d1–d2) the spin correlation $S(\pi,\pi)$ and (e1–e2) the $d$-wave pairing susceptibility $P^{(d)}$.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig2.webp
-            alt: gaussianx 2101.03495 Fig. 2
+        image: wang_2020_ngsed/repro_2101_fig2.webp
+        alt: gaussianx 2101.03495 Fig. 2
         scope: Partial · 8 vs 16 sites
       result: |-
         `gaussianx` runs Kählerized TD-NGSED on doped `tilted_8` ($N_\uparrow = N_\downarrow = 3$, $\omega_0 = t_h$, $\Omega = 4t_h$, $\sigma = 2.5\,t_h^{-1}$). Runs cover $t \in [-10, 50]\,t_h^{-1}$ across all 10 pump strengths $A_0 = 0.1, \dots, 1.0$. Panel (b) plots the global minimum (open symbols) and the anisotropic CDW-seeded branch (filled symbols, global minimum at $u = 7.0$) against $\langle m_z^2 \rangle_0 = 0.469$. At $A_0 = 0.8$, pumping melts $N(\pi,\pi)$ from $3.160 \to 1.522$ ($u = 6.6$) and $3.144 \to 1.463$ ($u = 7.0$). Spin order $S(\pi,\pi)$ rises from $0.177 \to 0.372$ (peak $0.395$) and $0.184 \to 0.274$ (peak $0.365$). Dressed pairing $P^{(d)}$ grows $2.76\times$ ($0.0458 \to 0.1264$) and $2.91\times$ ($0.0412 \to 0.1199$), and turns over at $A_0 = 1.0$.
@@ -604,20 +520,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 3
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig3.webp
-            alt: Published 2101.03495 Fig. 3
-        captions:
-          - source: arXiv:2101.03495 Fig. 3
-            text: |-
-              (a, b) Evolution of the correlation length $\xi$ of $d$-wave Cooper pairs renormalized by its equilibrium value $\xi_0$, obtained for (a) $u = 6.6$ and (b) $u = 7$, respectively. (c) The real-space distribution of $\langle \Delta_{\mathbf{r}}^{(d)\dagger} \Delta_{\mathbf{0}}^{(d)} \rangle$ for different $\mathbf{r}$ (considering translational invariance) evaluated at equilibrium, $t = -3t_h^{-1}$, $0$, and $3t_h^{-1}$, respectively. The upper and lower present the dynamics induced by two different pump strengths $A_0 = 0.5$ and $A_0 = 1$, respectively. The simulations are obtained for the $u = 6.6$ and $\lambda = 4$ system. (d) The same as (c) but for the $u = 7$ and $\lambda = 4$ system.
-            ref: 2101-fig3
+        source: arXiv:2101.03495 Fig. 3
+        ref: 2101-fig3
+        image: wang_2020_ngsed/orig_2101_fig3.webp
+        alt: Published 2101.03495 Fig. 3
+        caption: |-
+          (a, b) Evolution of the correlation length $\xi$ of $d$-wave Cooper pairs renormalized by its equilibrium value $\xi_0$, obtained for (a) $u = 6.6$ and (b) $u = 7$, respectively. (c) The real-space distribution of $\langle \Delta_{\mathbf{r}}^{(d)\dagger} \Delta_{\mathbf{0}}^{(d)} \rangle$ for different $\mathbf{r}$ (considering translational invariance) evaluated at equilibrium, $t = -3t_h^{-1}$, $0$, and $3t_h^{-1}$, respectively. The upper and lower present the dynamics induced by two different pump strengths $A_0 = 0.5$ and $A_0 = 1$, respectively. The simulations are obtained for the $u = 6.6$ and $\lambda = 4$ system. (d) The same as (c) but for the $u = 7$ and $\lambda = 4$ system.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig3.webp
-            alt: gaussianx 2101.03495 Fig. 3
+        image: wang_2020_ngsed/repro_2101_fig3.webp
+        alt: gaussianx 2101.03495 Fig. 3
         scope: Partial · 8 vs 16 sites
       result: |-
         Although total pairing $P^{(d)}$ grows $\sim 2.8\times$ (Fig. 2), the Ornstein–Zernike correlation length $\xi_d(t)/\xi_{d,0}$ drops monotonically with pump strength. For $A_0 \ge 0.5$, it falls to $0.596$ at $u = 6.6$ ($\xi_{d,0} = 0.759$) and $0.627$ at $u = 7.0$ ($\xi_{d,0} = 0.721$). This confirms that light-enhanced $d$-wave pairing stays short-ranged and fluctuating. The $5 \times 5$ real-space plus-plaquette maps (tiled from `tilted_8`) match the equilibrium sign pattern: positive at $\mathbf{r} = (0,0)$ and $(\pm 1,0)/(0,\pm 1)$, negative (blue) at $(\pm 1,\pm 1)$. From $t = -3$ to $+3\,t_h^{-1}$, on-site pairing strengthens while nonlocal off-site correlations fade.
@@ -628,20 +539,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 4
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig4.webp
-            alt: Published 2101.03495 Fig. 4
-        captions:
-          - source: arXiv:2101.03495 Fig. 4
-            text: |-
-              (a–c) Evolution of the (a) charge correlation $N(\pi,\pi)$, (b) the $d$-wave pairing susceptibility $P^{(d)}$, and (c) the correlation length $\xi$, at fixed pump strength $A_0 = 0.8$ but with different pump frequencies $\Omega$. (d, e) The postpump (d) pairing correlation $P^{(d)}$ and (e) correlation length $\xi$ averaged between time $t = 10\text{–}30\,t_h^{-1}$ for different pump frequencies, relative to their equilibrium values.
-            ref: 2101-fig4
+        source: arXiv:2101.03495 Fig. 4
+        ref: 2101-fig4
+        image: wang_2020_ngsed/orig_2101_fig4.webp
+        alt: Published 2101.03495 Fig. 4
+        caption: |-
+          (a–c) Evolution of the (a) charge correlation $N(\pi,\pi)$, (b) the $d$-wave pairing susceptibility $P^{(d)}$, and (c) the correlation length $\xi$, at fixed pump strength $A_0 = 0.8$ but with different pump frequencies $\Omega$. (d, e) The postpump (d) pairing correlation $P^{(d)}$ and (e) correlation length $\xi$ averaged between time $t = 10\text{–}30\,t_h^{-1}$ for different pump frequencies, relative to their equilibrium values.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig4.webp
-            alt: gaussianx 2101.03495 Fig. 4
+        image: wang_2020_ngsed/repro_2101_fig4.webp
+        alt: gaussianx 2101.03495 Fig. 4
         scope: Partial · 8 vs 16 sites
       result: |-
         Ten TD-NGSED runs scan pump frequency $\Omega = 1, 2, \dots, 10\,t_h$ ($0.35\text{–}3.5\,\mathrm{eV}$ for $t_h = 350\,\mathrm{meV}$) at $u = 7.0, \lambda = 4, \omega_0 = t_h, A_0 = 0.8$. At the parametric phonon resonance $\Omega = 2\omega_0 = 2t_h$, CDW melting is strongest ($N(\pi,\pi): 3.14 \to 0.57$). There, $\xi/\xi_0$ dips to $0.37$ at $t \approx 0$ (post-pump mean $0.612$). From $\Omega = 3t_h$ to $10t_h$, pairing gain falls monotonically from $3.07\times$ ($2.91\times$ at $4t_h$, 800 nm). It drops to $1.06\times$ at $9t_h$ (400 nm) and $1.01\times$ at $10t_h$. Over the same range, $\xi/\xi_0$ recovers monotonically from $0.625$ to $0.971$.
@@ -652,20 +558,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 5
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig5.webp
-            alt: Published 2101.03495 Fig. 5
-        captions:
-          - source: arXiv:2101.03495 Fig. 5
-            text: |-
-              Time evolution of the charge structure factor (blue curve), spin structure factor (red curve), $d$-wave pairing susceptibility (green curve), and $s$-wave pairing susceptibility (orange curve), for a pump pulse with $A_0 = 0.4$ and frequency $\Omega = 5t_h$. The solid and dotted lines denote the results obtained by NGSED and the standard ED (with maximal phonon number $M = 10$), respectively. The inset guides the eye for the pump pulse.
-            ref: 2101-fig5
+        source: arXiv:2101.03495 Fig. 5
+        ref: 2101-fig5
+        image: wang_2020_ngsed/orig_2101_fig5.webp
+        alt: Published 2101.03495 Fig. 5
+        caption: |-
+          Time evolution of the charge structure factor (blue curve), spin structure factor (red curve), $d$-wave pairing susceptibility (green curve), and $s$-wave pairing susceptibility (orange curve), for a pump pulse with $A_0 = 0.4$ and frequency $\Omega = 5t_h$. The solid and dotted lines denote the results obtained by NGSED and the standard ED (with maximal phonon number $M = 10$), respectively. The inset guides the eye for the pump pulse.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig5.webp
-            alt: gaussianx 2101.03495 Fig. 5
+        image: wang_2020_ngsed/repro_2101_fig5.webp
+        alt: gaussianx 2101.03495 Fig. 5
         scope: Partial · 8-site TD-NGSED, 2 × 2 Fock check
       result: |-
         The baseline uses the published cluster, half-filled `tilted_8` ($N = 8$, $4\uparrow + 4\downarrow$). Model and pump parameters are $U = 8t_h, \omega_0 = 5t_h, g = t_h, A_0 = 0.4, \Omega = 5t_h, \sigma = 2.5\,t_h^{-1}$ over $t \in [-14, 16]\,t_h^{-1}$. Equilibrium values are $N(\pi,\pi) = 0.1324$, $S(\pi,\pi) = 3.5582$, $P^{(d)} = 0.6470$, and $P^{(s)} = 0.0657$. Driven ranges are $N(\pi,\pi) \in [0.1205, 0.2656]$, $S(\pi,\pi) \in [2.9138, 3.5915]$, $P^{(d)} \in [0.6329, 0.6812]$, and $P^{(s)} \in [0.0586, 0.0827]$. The [pulse-width check](#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5) compares three choices. The late-time oscillations remain too large. Undriven energy drift stays below $\max|\Delta E|/N = 2.01 \times 10^{-9}$. Eight-site coupled Fock ED ($M = 10$, 7 modes) has dimension $\sim 9.5 \times 10^7$. Instead, the inset checks Kählerized TD-NGSED against exact Fock ED ($M = 5$) on $2\times2$ with a shorter pulse ($\sigma t_h=1.5$, $t_0 t_h=3.5$). Peak errors are $\max|\Delta S(\pi,\pi)| = 3.21 \times 10^{-4}$, $\max|\Delta P^{(d)}| = 4.22 \times 10^{-4}$, and $\max|\Delta P^{(s)}| = 1.48 \times 10^{-4}$.
@@ -676,20 +577,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 6
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig6.webp
-            alt: Published 2101.03495 Fig. 6
-        captions:
-          - source: arXiv:2101.03495 Fig. 6
-            text: |-
-              Dynamics of $N(\mathbf{q}, t)$ and $S(\mathbf{q}, t)$ for other momenta [left to right: $(\pi/2, 0)$, $(\pi, 0)$, $(\pi/2, \pi/2)$, and $(\pi, \pi/2)$] not shown in the main text. The upper two rows are obtained for parameter Set 1, while the lower two rows are for parameter Set 2.
-            ref: 2101-fig6
+        source: arXiv:2101.03495 Fig. 6
+        ref: 2101-fig6
+        image: wang_2020_ngsed/orig_2101_fig6.webp
+        alt: Published 2101.03495 Fig. 6
+        caption: |-
+          Dynamics of $N(\mathbf{q}, t)$ and $S(\mathbf{q}, t)$ for other momenta [left to right: $(\pi/2, 0)$, $(\pi, 0)$, $(\pi/2, \pi/2)$, and $(\pi, \pi/2)$] not shown in the main text. The upper two rows are obtained for parameter Set 1, while the lower two rows are for parameter Set 2.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig6.webp
-            alt: gaussianx 2101.03495 Fig. 6
+        image: wang_2020_ngsed/repro_2101_fig6.webp
+        alt: gaussianx 2101.03495 Fig. 6
         scope: Partial · 8 vs 16 sites
       result: |-
         Panels plot $N(\mathbf{q}, t)$ (blue) and $S(\mathbf{q}, t)$ (red) at the four non-nesting momenta of `tilted_8`: $(\pi/2, \pi/2)$, $(\pi, 0)$, $(\pi/2, -\pi/2)$, and $(0, \pi)$. Top rows show Set 1 ($u = 6.6$) and bottom rows show Set 2 ($u = 7.0$), for all 10 pump strengths $A_0 = 0.1, \dots, 1.0$. As the $(\pi,\pi)$ CDW melts (Fig. 2), the $\sum_{\mathbf{q}} N(\mathbf{q})$ sum rule pushes charge weight into every non-nesting momentum. Meanwhile, spin weight moves from $(\pm\pi/2, \pm\pi/2)$ to $(\pi, 0)/(0, \pi)$ and $(\pi, \pi)$.
@@ -700,20 +596,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 7
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig7.webp
-            alt: Published 2101.03495 Fig. 7
-        captions:
-          - source: arXiv:2101.03495 Fig. 7
-            text: |-
-              Evolution of the correlation length $\xi$ of the charge structure factor renormalized by its equilibrium value $\xi_0$, obtained for (upper) $u = 6.6$ and (lower) $u = 7$, respectively.
-            ref: 2101-fig7
+        source: arXiv:2101.03495 Fig. 7
+        ref: 2101-fig7
+        image: wang_2020_ngsed/orig_2101_fig7.webp
+        alt: Published 2101.03495 Fig. 7
+        caption: |-
+          Evolution of the correlation length $\xi$ of the charge structure factor renormalized by its equilibrium value $\xi_0$, obtained for (upper) $u = 6.6$ and (lower) $u = 7$, respectively.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig7.webp
-            alt: gaussianx 2101.03495 Fig. 7
+        image: wang_2020_ngsed/repro_2101_fig7.webp
+        alt: gaussianx 2101.03495 Fig. 7
         scope: Partial · 8 vs 16 sites
       result: |-
         `gaussianx` evaluates the charge Ornstein–Zernike correlation length $\xi_{\mathrm{CDW}}(t) = |\delta\mathbf{q}|^{-1}\sqrt{\max(N(\pi,\pi)/N((\pi,\pi)-\delta\mathbf{q}) - 1, 0)}$ on `tilted_8`. Equilibrium lengths are $\xi_{\mathrm{CDW},0} = 2.216$ ($u = 6.6$) and $2.175$ ($u = 7.0$). After the pump arrives ($A_0 \ge 0.5$), $\xi_{\mathrm{CDW}}$ drops to $0.28\text{–}0.40\,\xi_0$ ($u = 6.6$) and $0.24\text{–}0.35\,\xi_0$ ($u = 7.0$) during $t \in [10, 30]\,t_h^{-1}$. Both CDW amplitude and spatial charge coherence melt together.
@@ -724,20 +615,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2101.03495 Fig. 8
-        images:
-          - path: wang_2020_ngsed/orig_2101_fig8.webp
-            alt: Published 2101.03495 Fig. 8
-        captions:
-          - source: arXiv:2101.03495 Fig. 8
-            text: |-
-              Fourier spectra for the pump-induced evolution of $N(\pi,\pi)$ and $S(\pi,\pi)$ for (left) $u = 6.6$, (right) $u = 7$, and different pump strengths shown in the main text.
-            ref: 2101-fig8
+        source: arXiv:2101.03495 Fig. 8
+        ref: 2101-fig8
+        image: wang_2020_ngsed/orig_2101_fig8.webp
+        alt: Published 2101.03495 Fig. 8
+        caption: |-
+          Fourier spectra for the pump-induced evolution of $N(\pi,\pi)$ and $S(\pi,\pi)$ for (left) $u = 6.6$, (right) $u = 7$, and different pump strengths shown in the main text.
       calculation:
-        title: gaussianx
-        images:
-          - path: wang_2020_ngsed/repro_2101_fig8.webp
-            alt: gaussianx 2101.03495 Fig. 8
+        image: wang_2020_ngsed/repro_2101_fig8.webp
+        alt: gaussianx 2101.03495 Fig. 8
         scope: Partial · 8 vs 16 sites
       result: |-
         Maps show Hann-windowed Fourier spectra over $t \in [5, 50]\,t_h^{-1}$ for $N(\pi,\pi)(t) - \bar{N}$ ("charge") and $S(\pi,\pi)(t) - \bar{S}$ ("spin"). Axes span pump strength $A_0 = 0.1, \dots, 1.0$ and frequency $\omega \in [0, 10]\,t_h$. At both $u = 6.6$ and $u = 7.0$, most weight sits near and below the bare phonon frequency $\omega_0 = t_h$ (green arrow). The charge channel shows strong phonon softening that varies with $A_0$, while the spin channel shows weaker low-frequency modulation.

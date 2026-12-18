@@ -102,7 +102,7 @@ class BenchmarkPagesTest(unittest.TestCase):
         for block in page["content"]:
             figure = block.get("figure", {})
             if "paper" in figure and "calculation" in figure:
-                refs.append(figure["paper"]["captions"][0]["ref"])
+                refs.append(figure["paper"]["ref"])
         self.assertEqual(
             refs,
             ["0904-fig3", "1308-fig2", "1308-fig3"]
@@ -125,15 +125,24 @@ class BenchmarkPagesTest(unittest.TestCase):
         self.assertIn("fig-pair-caption", blocks[1])
         for block in blocks[:2]:
             self.assertIn("fig-pair-grid single", block)
-        with self.assertRaisesRegex(ValueError, "each published figure"):
+        with self.assertRaisesRegex(ValueError, "single paper image"):
             check_page(
                 {
                     "path": "example.md",
-                    "content": [
-                        {"figure": {"paper": {"images": [{}, {}], "captions": [{}]}}}
-                    ],
+                    "content": [{"figure": {"paper": {"image": ["a.webp", "b.webp"]}}}],
                 }
             )
+
+    def test_figure_labels_point_to_their_own_paper(self):
+        for page in catalog().values():
+            for block in page["content"]:
+                paper = block.get("figure", {}).get("paper", block.get("caption"))
+                if paper and "ref" in paper:
+                    with self.subTest(path=page["path"], source=paper["source"]):
+                        url = page["urls"][paper["ref"]]
+                        arxiv = re.search(r"arXiv:(\d{4}\.\d{4,5})", paper["source"])
+                        if arxiv:
+                            self.assertIn(f"/{arxiv[1]}v", url)
 
     def test_units_links_use_the_verified_equation_groups(self):
         # The PDF's A17 is displayed as 46 in HTML. Its first row contains the term.
@@ -163,6 +172,16 @@ class BenchmarkPagesTest(unittest.TestCase):
         self.assertIn(f"[spins.2204-eq21]: {url}", comparisons())
         with self.assertRaisesRegex(ValueError, "missing arXiv reference"):
             link_sources("[Eq. (99)][missing]", {}, "example.yml")
+
+    def test_comparison_table_links_to_files_directories_and_local_panels(self):
+        from guide_pages import _rewrite_links
+
+        guide = _rewrite_links(
+            comparisons(), "benchmarks/README.md", "benchmarks/table.md"
+        )
+        self.assertIn("/tree/main/benchmarks/impurity/quench)", guide)
+        self.assertIn("/blob/main/benchmarks/impurity/quench.py)", guide)
+        self.assertIn("(gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-4)", guide)
 
 
 if __name__ == "__main__":

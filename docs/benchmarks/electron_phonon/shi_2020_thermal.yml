@@ -58,20 +58,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1912.11907 Fig. 1(a)
-        images:
-          - path: shi_2020_thermal/orig_fig1a_phase.webp
-            alt: Published Fig. 1(a)
-        captions:
-          - source: arXiv:1912.11907 Fig. 1(a)
-            text: |-
-              Phase diagrams for the Holstein model in a $50 \times 50$ lattice for $\omega_b/t = 10$ and $\nu = 0.6$. The inset displays the filling factor $\nu$ as a function of the chemical potential at the point $P$, where $g/t = 5$, $T/t = 0.2$.
-            ref: fig1
+        source: arXiv:1912.11907 Fig. 1(a)
+        ref: fig1
+        image: shi_2020_thermal/orig_fig1a_phase.webp
+        alt: Published Fig. 1(a)
+        caption: |-
+          Phase diagrams for the Holstein model in a $50 \times 50$ lattice for $\omega_b/t = 10$ and $\nu = 0.6$. The inset displays the filling factor $\nu$ as a function of the chemical potential at the point $P$, where $g/t = 5$, $T/t = 0.2$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2020_thermal/repro_fig1a_boundaries.webp
-            alt: gaussianx Fig. 1(a)
+        image: shi_2020_thermal/repro_fig1a_boundaries.webp
+        alt: gaussianx Fig. 1(a)
       result: |-
         **Agreement:** Across all 21 blue vertices, the finite-difference zero $\mu(0.60) - \mu(0.59) = 0$ matches the printed blue curve within $0.0047$ in $g/t$ (median $0.0009$). Lattice checks from $L = 20$ to $80$ shift every boundary by less than $10^{-7}$ for $L \ge 40$. Finite-size effects are negligible.
       limits: true
@@ -90,20 +85,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1912.11907 Fig. 1(b)
-        images:
-          - path: shi_2020_thermal/orig_fig1b_domains.webp
-            alt: Published Fig. 1(b)
-        captions:
-          - source: arXiv:1912.11907 Fig. 1(b)
-            text: |-
-              Phase separations at $P$ ($g/t = 5$, $T/t = 0.2$) for $\nu = 0.56$ (left panel) and $\nu = 0.6$ (right panel) in a $20 \times 20$ lattice. The first and second rows display the electron density and the SC order parameter.
-            ref: fig1
+        source: arXiv:1912.11907 Fig. 1(b)
+        ref: fig1
+        image: shi_2020_thermal/orig_fig1b_domains.webp
+        alt: Published Fig. 1(b)
+        caption: |-
+          Phase separations at $P$ ($g/t = 5$, $T/t = 0.2$) for $\nu = 0.56$ (left panel) and $\nu = 0.6$ (right panel) in a $20 \times 20$ lattice. The first and second rows display the electron density and the SC order parameter.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2020_thermal/repro_fig1b_domains.webp
-            alt: gaussianx Fig. 1(b)
+        image: shi_2020_thermal/repro_fig1b_domains.webp
+        alt: gaussianx Fig. 1(b)
       result: |-
         **Agreement:** Every non-uniform seed forms coexisting checkerboard CDW (per-spin density $0.08$–$0.92$) and SC domains. On $20 \times 20$, their free energy per site lies $0.0223$ ($\nu = 0.56$) and $0.0080$ ($\nu = 0.60$) below the uniform superconductor. It sits $0.0044$ and $0.0046$ above the bulk common tangent. This excess scales as $1/L$ with domain-wall tension $\sigma \approx 0.046\,t$.
       limits: true
@@ -122,20 +112,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1912.11907 Fig. 2
-        images:
-          - path: shi_2020_thermal/orig_fig2_bcs.webp
-            alt: Published Fig. 2
-        captions:
-          - source: arXiv:1912.11907 Fig. 2
-            text: |-
-              Lattice BCS Model: $s$-wave order parameter (a) and free energy density (b) as a function of the temperature $T/t$, for $U/t = -2$ and a $50 \times 50$ lattice at half filling. The red curve gives the result of the FEFVM, which is on top of the mean field result in the thermodynamic limit. The black dashed line and the green curve (see insert) correspond to the ITVM for a symmetry-breaking field with $\epsilon = 10^{-8}, 10^{-12}$, respectively.
-            ref: fig2
+        source: arXiv:1912.11907 Fig. 2
+        ref: fig2
+        image: shi_2020_thermal/orig_fig2_bcs.webp
+        alt: Published Fig. 2
+        caption: |-
+          Lattice BCS Model: $s$-wave order parameter (a) and free energy density (b) as a function of the temperature $T/t$, for $U/t = -2$ and a $50 \times 50$ lattice at half filling. The red curve gives the result of the FEFVM, which is on top of the mean field result in the thermodynamic limit. The black dashed line and the green curve (see insert) correspond to the ITVM for a symmetry-breaking field with $\epsilon = 10^{-8}, 10^{-12}$, respectively.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2020_thermal/repro_fig2_bcs.webp
-            alt: gaussianx Fig. 2
+        image: shi_2020_thermal/repro_fig2_bcs.webp
+        alt: gaussianx Fig. 2
       result: |-
         **Agreement:** FEFVM matches exact $50 \times 50$ BCS to $1.9 \times 10^{-10}$ in gap and $3 \times 10^{-14}$ in free energy. It gives $T_c = 0.205588$, $|\Delta_s(0)| = 0.376089$, and shifted free energy $f(0) - U/4 = -1.638860$. Across all 60 printed PDF markers, shifted free energies match to $1.6 \times 10^{-6}$, and gaps match to $1.7 \times 10^{-5}$ through $T/t = 0.195$. Both ITVM inset curves agree within $1.9 \times 10^{-5}$ in gap and $9 \times 10^{-7}$ in free energy.
       limits: true
@@ -154,20 +139,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1912.11907 Fig. 3(a,b)
-        images:
-          - path: shi_2020_thermal/orig_fig3ab_temperature.webp
-            alt: Published Fig. 3(a,b)
-        captions:
-          - source: arXiv:1912.11907 Fig. 3(a,b)
-            text: |-
-              The SC order parameters and the compressibility along three vertical lines in Fig. 1 obtained using homogeneous Ansaetze. Negative compressibility indicates thermodynamically unstable states and corresponds to phase separation.
-            ref: fig3
+        source: arXiv:1912.11907 Fig. 3(a,b)
+        ref: fig3
+        image: shi_2020_thermal/orig_fig3ab_temperature.webp
+        alt: Published Fig. 3(a,b)
+        caption: |-
+          The SC order parameters and the compressibility along three vertical lines in Fig. 1 obtained using homogeneous Ansaetze. Negative compressibility indicates thermodynamically unstable states and corresponds to phase separation.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2020_thermal/repro_fig3ab_temperature.webp
-            alt: gaussianx Fig. 3(a,b)
+        image: shi_2020_thermal/repro_fig3ab_temperature.webp
+        alt: gaussianx Fig. 3(a,b)
       result: |-
         **Agreement:** At $g/t = 5$, $|\Delta_0|$ matches within $1.65 \times 10^{-4}$ up to $T/t = 0.99$, and $|\Delta_\pi|$ matches within $1.23 \times 10^{-4}$ at all temperatures. In panel (b), all 295 matched signs agree with the finite increment $D = \mu(0.60) - \mu(0.59)$. At $g = 5$ and $T = 0.2$, we get $D = -0.041187$ vs. $-0.041186$ digitized.
       limits: true
@@ -194,20 +174,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1912.11907 Fig. 3(c,d)
-        images:
-          - path: shi_2020_thermal/orig_fig3cd_filling.webp
-            alt: Published Fig. 3(c,d)
-        captions:
-          - source: arXiv:1912.11907 Fig. 3(c,d)
-            text: |-
-              The SC order parameters, the free energy, and the chemical potential versus the filling factor $\nu$ for $\omega_b/t = 10$, $g/t = 5$, $T/t = 0.2$. All plots have been obtained with the homogeneous Ansatz.
-            ref: fig3
+        source: arXiv:1912.11907 Fig. 3(c,d)
+        ref: fig3
+        image: shi_2020_thermal/orig_fig3cd_filling.webp
+        alt: Published Fig. 3(c,d)
+        caption: |-
+          The SC order parameters, the free energy, and the chemical potential versus the filling factor $\nu$ for $\omega_b/t = 10$, $g/t = 5$, $T/t = 0.2$. All plots have been obtained with the homogeneous Ansatz.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: shi_2020_thermal/repro_fig3cd_coexistence.webp
-            alt: gaussianx Fig. 3(c,d)
+        image: shi_2020_thermal/repro_fig3cd_coexistence.webp
+        alt: gaussianx Fig. 3(c,d)
       result: |-
         **Agreement:** Across ten matched fillings ($\nu = 0.51$–$0.60$), maximum deviations from the vector curves are $8.3 \times 10^{-4}$ for $\Delta_0$ and $5.1 \times 10^{-4}$ for $\Delta_\pi$. Deviations are $2.9 \times 10^{-4}$ for $\mu$ and $4.0 \times 10^{-5}$ for $f_s$. At $\nu = 0.60$, we get $\mu = -4.792552$ vs. $-4.792562$ digitized.
 
@@ -222,10 +197,9 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Extension (implicit response & common tangents)
-        images:
-          - path: shi_2020_thermal/repro_fig1_charge_stiffness.webp
-            alt: gaussianx Charge Stiffness and Coexistence
+        label: Extension (implicit response & common tangents)
+        image: shi_2020_thermal/repro_fig1_charge_stiffness.webp
+        alt: gaussianx Charge Stiffness and Coexistence
       result: |-
         **gaussianx extension & limits:**
 

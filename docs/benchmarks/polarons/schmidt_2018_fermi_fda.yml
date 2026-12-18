@@ -146,20 +146,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 3
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig03_phaseshift.webp
-            alt: Published 1702.08587 Fig. 3
-        captions:
-          - source: arXiv:1702.08587 Fig. 3
-            text: |-
-              Momentum dependence of the $s$-wave scattering phase shift $\delta_k$ in the (a) attractive ($k_F a = -0.5$), (b) mixed ($k_F a = -100$), and (c) repulsive ($k_F a = +100$) regimes for contact ($k_F r^* = 0$, blue dashed) and two-channel ($k_F r^* = 0.8$, red solid) models.
-            ref: fig3
+        source: arXiv:1702.08587 Fig. 3
+        ref: fig3
+        image: schmidt_2018_fermi_fda/orig_1702_fig03_phaseshift.webp
+        alt: Published 1702.08587 Fig. 3
+        caption: |-
+          Momentum dependence of the $s$-wave scattering phase shift $\delta_k$ in the (a) attractive ($k_F a = -0.5$), (b) mixed ($k_F a = -100$), and (c) repulsive ($k_F a = +100$) regimes for contact ($k_F r^* = 0$, blue dashed) and two-channel ($k_F r^* = 0.8$, red solid) models.
       calculation:
-        title: gaussianx — Reproduced (`scattering_phase_shift`)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig03_phaseshift.webp
-            alt: gaussianx 1702.08587 Fig. 3
+        label: "`scattering_phase_shift`"
+        image: schmidt_2018_fermi_fda/repro_1702_fig03_phaseshift.webp
+        alt: gaussianx 1702.08587 Fig. 3
       result: |-
         Exact `hfda.scattering_phase_shift` matching $\delta_F > \pi/2$ in the mixed regime ($-k_F r^* < 1/(k_F a) < 0$) and the $\pi$ jump onto $\delta_k < 0$ in the repulsive regime.
 
@@ -167,20 +163,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 4
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig04_inv_spec_map.webp
-            alt: Published 1702.08587 Fig. 4
-        captions:
-          - source: arXiv:1702.08587 Fig. 4
-            text: |-
-              Reverse RF absorption spectrum $A(\omega)$ at $T/T_F = 0.16$ and $k_F r^* = 0.71$ vs. $1/(k_F a)$ with Fumi-theorem attractive/molecular (dashed) and repulsive/bottom-of-band (dash-dotted) onset curves; panels (b–c) show Kohstall et al. experimental data.
-            ref: fig4
+        source: arXiv:1702.08587 Fig. 4
+        ref: fig4
+        image: schmidt_2018_fermi_fda/orig_1702_fig04_inv_spec_map.webp
+        alt: Published 1702.08587 Fig. 4
+        caption: |-
+          Reverse RF absorption spectrum $A(\omega)$ at $T/T_F = 0.16$ and $k_F r^* = 0.71$ vs. $1/(k_F a)$ with Fumi-theorem attractive/molecular (dashed) and repulsive/bottom-of-band (dash-dotted) onset curves; panels (b–c) show Kohstall et al. experimental data.
       calculation:
-        title: gaussianx
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig04_inv_spec_map.webp
-            alt: gaussianx 1702.08587 Fig. 4
+        image: schmidt_2018_fermi_fda/repro_1702_fig04_inv_spec_map.webp
+        alt: gaussianx 1702.08587 Fig. 4
         scope: Theory only · panel a
       result: |-
         Exact two-channel FDA map over 89 values of $1/(k_F a) \in [-2.2, 2.2]$ on a composite radial box ($R = 240$), matching the attractive branch, broad mixed-regime crossover, sharp repulsive branch, and Fumi onset curves (experimental data not redistributed).
@@ -189,19 +180,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 5
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig05_inverse_rf.webp
-            alt: Published 1702.08587 Fig. 5
-        captions:
-          - source: arXiv:1702.08587 Fig. 5
-            text: Reverse RF absorption spectra at $T/T_F = (0.01, 0.16)$ (dashed, solid), $k_F r^* = 0.71$, and $1/(k_F a) = (-0.91, -0.1, 1.0)$.
-            ref: fig5
+        source: arXiv:1702.08587 Fig. 5
+        ref: fig5
+        image: schmidt_2018_fermi_fda/orig_1702_fig05_inverse_rf.webp
+        alt: Published 1702.08587 Fig. 5
+        caption: Reverse RF absorption spectra at $T/T_F = (0.01, 0.16)$ (dashed, solid), $k_F r^* = 0.71$, and $1/(k_F a) = (-0.91, -0.1, 1.0)$.
       calculation:
-        title: gaussianx — Reproduced (Reverse RF, $T/T_F = 0.01, 0.16$)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig05_inverse_rf.webp
-            alt: gaussianx 1702.08587 Fig. 5
+        label: Reverse RF, $T/T_F = 0.01, 0.16$
+        image: schmidt_2018_fermi_fda/repro_1702_fig05_inverse_rf.webp
+        alt: gaussianx 1702.08587 Fig. 5
       result: |-
         Exact FDA curves with area $\pi$ (`area="pi"`). In panel (b), the solid red curve shows the caption's literal $1/(k_F a) = -0.10$ while the dotted gray curve overlays $1/(k_F a) = +0.10$ matching printed Fig. 5(b) (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
@@ -209,20 +196,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 7
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig07_standard_rf.webp
-            alt: Published 1702.08587 Fig. 7
-        captions:
-          - source: arXiv:1702.08587 Fig. 7
-            text: |-
-              Standard RF absorption spectra from the interacting ground state to the non-interacting state at $T/T_F = (0.01, 0.16)$, $k_F r^* = 0.71$, and $1/(k_F a) = (-0.91, -0.1, 1.0)$.
-            ref: fig7
+        source: arXiv:1702.08587 Fig. 7
+        ref: fig7
+        image: schmidt_2018_fermi_fda/orig_1702_fig07_standard_rf.webp
+        alt: Published 1702.08587 Fig. 7
+        caption: |-
+          Standard RF absorption spectra from the interacting ground state to the non-interacting state at $T/T_F = (0.01, 0.16)$, $k_F r^* = 0.71$, and $1/(k_F a) = (-0.91, -0.1, 1.0)$.
       calculation:
-        title: gaussianx — Reproduced (Standard RF, Open-Channel Projected)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig07_standard_rf.webp
-            alt: gaussianx 1702.08587 Fig. 7
+        label: Standard RF, Open-Channel Projected
+        image: schmidt_2018_fermi_fda/repro_1702_fig07_standard_rf.webp
+        alt: gaussianx 1702.08587 Fig. 7
       result: |-
         Zero-aliasing `heavy_polaron_standard_ramsey` ($k_{\max}=15$, $\Delta t = 0.01$) normalized to unit open-channel initial weight $z_{\mathrm{open}} = 1 - \langle m^\dagger m\rangle_{\mathrm{GS}}$ ($0.835, 0.636, 0.429$). Reproduces all three Fumi/molecular breakup thresholds ($+0.275, +0.584, +1.317\,\epsilon_F$) and high-frequency tails; in panel (c), the exact $\rho=0$ two-channel open-channel fraction puts $\sim 40\%$ of area $\pi$ inside $[1, 3]\,\epsilon_F$.
 
@@ -230,20 +213,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 8
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig08_decoherence_rt.webp
-            alt: Published 1702.08587 Fig. 8
-        captions:
-          - source: arXiv:1702.08587 Fig. 8
-            text: |-
-              Real-time Ramsey $|S(t)|$ (red) and spin-echo $|E(t)|$ (green) contrast at $k_F a = -1.1$, $k_F r^* = 0.8$, and $T/T_F = 0.01$, showing the crossover at $\tau_{\mathrm{th}} = 1/T = 100\,\epsilon_F^{-1}$ from power-law decay ($3\times$ faster exponent for spin-echo) to identical thermal exponential decay.
-            ref: fig8
+        source: arXiv:1702.08587 Fig. 8
+        ref: fig8
+        image: schmidt_2018_fermi_fda/orig_1702_fig08_decoherence_rt.webp
+        alt: Published 1702.08587 Fig. 8
+        caption: |-
+          Real-time Ramsey $|S(t)|$ (red) and spin-echo $|E(t)|$ (green) contrast at $k_F a = -1.1$, $k_F r^* = 0.8$, and $T/T_F = 0.01$, showing the crossover at $\tau_{\mathrm{th}} = 1/T = 100\,\epsilon_F^{-1}$ from power-law decay ($3\times$ faster exponent for spin-echo) to identical thermal exponential decay.
       calculation:
-        title: gaussianx — Reproduced (Ramsey vs. Spin-Echo FDA)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig08_decoherence_rt.webp
-            alt: gaussianx 1702.08587 Fig. 8
+        label: Ramsey vs. Spin-Echo FDA
+        image: schmidt_2018_fermi_fda/repro_1702_fig08_decoherence_rt.webp
+        alt: gaussianx 1702.08587 Fig. 8
       result: |-
         Exact FDA Ramsey and spin-echo traces match both the early $t^{-\alpha}$ vs. $t^{-3\alpha}$ quantum dephasing and identical long-time exponential slope $\gamma_L$ to the pixel.
 
@@ -251,20 +230,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 9
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig09_decoherence_rates.webp
-            alt: Published 1702.08587 Fig. 9
-        captions:
-          - source: arXiv:1702.08587 Fig. 9
-            text: |-
-              (a) Decoherence rate $\gamma/\epsilon_F$ vs. $1/(k_F a)$ at $T/T_F = 0.1$ for $k_F r^* = 0$ (dashed) and $0.8$ (solid), peaking at the universal cusp $\pi T/4$. (b) $\gamma(T)$ at matched Fermi-surface phase shifts $\delta_F = +0.95$ (attractive) and $\delta_F = -0.66$ (repulsive).
-            ref: fig9
+        source: arXiv:1702.08587 Fig. 9
+        ref: fig9
+        image: schmidt_2018_fermi_fda/orig_1702_fig09_decoherence_rates.webp
+        alt: Published 1702.08587 Fig. 9
+        caption: |-
+          (a) Decoherence rate $\gamma/\epsilon_F$ vs. $1/(k_F a)$ at $T/T_F = 0.1$ for $k_F r^* = 0$ (dashed) and $0.8$ (solid), peaking at the universal cusp $\pi T/4$. (b) $\gamma(T)$ at matched Fermi-surface phase shifts $\delta_F = +0.95$ (attractive) and $\delta_F = -0.66$ (repulsive).
       calculation:
-        title: gaussianx — Reproduced (`toeplitz_rates`)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig09_decoherence_rates.webp
-            alt: gaussianx 1702.08587 Fig. 9
+        label: "`toeplitz_rates`"
+        image: schmidt_2018_fermi_fda/repro_1702_fig09_decoherence_rates.webp
+        alt: gaussianx 1702.08587 Fig. 9
       result: |-
         Exact Szegő–Toeplitz integral using the exact 3D chemical potential $\mu_{3\mathrm{D}}(T)$, matching the shifted cusp at $1/(k_F a) = -0.8$, $\pi T/4$ ceiling, and matched-$\delta_F$ high-$T$ splitting verbatim.
 
@@ -272,20 +247,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 10
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig10_crossover.webp
-            alt: Published 1702.08587 Fig. 10
-        captions:
-          - source: arXiv:1702.08587 Fig. 10
-            text: |-
-              Ramsey contrast $|S(t)|$ in the mixed regime ($T/T_F = 0.1$, $1/(k_F a) = -0.61$, $k_F r^* = 0.8$) crossing over near $t\epsilon_F \approx 240$ from fast subleading decay $\gamma_0$ to slow leading decay $\gamma_1$.
-            ref: fig10
+        source: arXiv:1702.08587 Fig. 10
+        ref: fig10
+        image: schmidt_2018_fermi_fda/orig_1702_fig10_crossover.webp
+        alt: Published 1702.08587 Fig. 10
+        caption: |-
+          Ramsey contrast $|S(t)|$ in the mixed regime ($T/T_F = 0.1$, $1/(k_F a) = -0.61$, $k_F r^* = 0.8$) crossing over near $t\epsilon_F \approx 240$ from fast subleading decay $\gamma_0$ to slow leading decay $\gamma_1$.
       calculation:
-        title: gaussianx — Reproduced (`slogdet` FDA, $R = 720$)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig10_crossover.webp
-            alt: gaussianx 1702.08587 Fig. 10
+        label: "`slogdet` FDA, $R = 720$"
+        image: schmidt_2018_fermi_fda/repro_1702_fig10_crossover.webp
+        alt: gaussianx 1702.08587 Fig. 10
       result: |-
         Evaluated cleanly down to $|S(500)| = 5.5\times 10^{-18}$ via `jnp.linalg.slogdet` on a $R = 720$ composite radial box (zero revival before $t = 500$), reproducing the exact quantum beating interference dip near $t\epsilon_F \approx 240$ and both asymptotic slopes.
 
@@ -293,20 +264,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 11
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig11_bosonization.webp
-            alt: Published 1702.08587 Fig. 11
-        captions:
-          - source: arXiv:1702.08587 Fig. 11
-            text: |-
-              (a–c) Real and imaginary parts of $S(t)$ from exact FDA vs. analytical bosonization branch sums at $T/T_F = 0.012$ across attractive, mixed, and repulsive regimes. (d–f) Log-log temperature scaling of fitted branch weights $|\tilde{C}_\alpha(T)| \propto T^{(\delta_F/\pi - n)^2}$.
-            ref: fig11
+        source: arXiv:1702.08587 Fig. 11
+        ref: fig11
+        image: schmidt_2018_fermi_fda/orig_1702_fig11_bosonization.webp
+        alt: Published 1702.08587 Fig. 11
+        caption: |-
+          (a–c) Real and imaginary parts of $S(t)$ from exact FDA vs. analytical bosonization branch sums at $T/T_F = 0.012$ across attractive, mixed, and repulsive regimes. (d–f) Log-log temperature scaling of fitted branch weights $|\tilde{C}_\alpha(T)| \propto T^{(\delta_F/\pi - n)^2}$.
       calculation:
-        title: gaussianx — Reproduced (FDA + Bosonization Fits)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig11_bosonization.webp
-            alt: gaussianx 1702.08587 Fig. 11
+        label: FDA + Bosonization Fits
+        image: schmidt_2018_fermi_fda/repro_1702_fig11_bosonization.webp
+        alt: gaussianx 1702.08587 Fig. 11
       result: |-
         Complex linear least-squares extraction against exact `bosonization_fs_branch` and contour-rotated `bosonization_fb_integral` recovers all three oscillating traces and the distinct OC power-law slopes across all six panels. Panel (c) uses $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$ to match the published beating pattern (caption comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
@@ -314,20 +281,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 12
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig12_thermal_weights.webp
-            alt: Published 1702.08587 Fig. 12
-        captions:
-          - source: arXiv:1702.08587 Fig. 12
-            text: |-
-              Ramsey contrast $|S(t)|$ at $k_F a = -1.1$, $k_F r^* = 0.8$ for $T/T_F \in \{0, 0.01, 0.05, 0.1, 0.2\}$ with dashed exponential fits extrapolating to the vanishing $T \to 0$ thermal weights $\tilde{C}_A(T)$ (green dots).
-            ref: fig12
+        source: arXiv:1702.08587 Fig. 12
+        ref: fig12
+        image: schmidt_2018_fermi_fda/orig_1702_fig12_thermal_weights.webp
+        alt: Published 1702.08587 Fig. 12
+        caption: |-
+          Ramsey contrast $|S(t)|$ at $k_F a = -1.1$, $k_F r^* = 0.8$ for $T/T_F \in \{0, 0.01, 0.05, 0.1, 0.2\}$ with dashed exponential fits extrapolating to the vanishing $T \to 0$ thermal weights $\tilde{C}_A(T)$ (green dots).
       calculation:
-        title: gaussianx — Reproduced (Thermal Weights)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig12_thermal_weights.webp
-            alt: gaussianx 1702.08587 Fig. 12
+        label: Thermal Weights
+        image: schmidt_2018_fermi_fda/repro_1702_fig12_thermal_weights.webp
+        alt: gaussianx 1702.08587 Fig. 12
       result: Exact match of all five temperature traces and their $t = 0$ extrapolated thermal-weight intercepts.
 
   - section: |-
@@ -335,20 +298,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 13
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig13_high_t_comparison.webp
-            alt: Published 1702.08587 Fig. 13
-        captions:
-          - source: arXiv:1702.08587 Fig. 13
-            text: |-
-              High-temperature decoherence rate $\gamma/\epsilon_F$ vs. $T/T_F \in [0, 0.8]$ at $k_F r^* = 0.8$ for $1/(k_F a) = -1.5$ and $+0.5$: exact FDA (solid), Toeplitz determinant (dashed), and linear bosonization (dotted).
-            ref: fig13
+        source: arXiv:1702.08587 Fig. 13
+        ref: fig13
+        image: schmidt_2018_fermi_fda/orig_1702_fig13_high_t_comparison.webp
+        alt: Published 1702.08587 Fig. 13
+        caption: |-
+          High-temperature decoherence rate $\gamma/\epsilon_F$ vs. $T/T_F \in [0, 0.8]$ at $k_F r^* = 0.8$ for $1/(k_F a) = -1.5$ and $+0.5$: exact FDA (solid), Toeplitz determinant (dashed), and linear bosonization (dotted).
       calculation:
-        title: gaussianx — Reproduced (FDA vs. Toeplitz vs. Bosonization)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig13_high_t_comparison.webp
-            alt: gaussianx 1702.08587 Fig. 13
+        label: FDA vs. Toeplitz vs. Bosonization
+        image: schmidt_2018_fermi_fda/repro_1702_fig13_high_t_comparison.webp
+        alt: gaussianx 1702.08587 Fig. 13
       result: |-
         Using the exact 3D chemical potential $\mu_{3\mathrm{D}}(T)$, the Toeplitz integral tracks exact FDA quantitatively up to $T/T_F = 0.8$ ($\gamma = 0.119$ at $-1.5$ and $0.059$ at $+0.5$), whereas linear bosonization departs above $T/T_F \approx 0.15$.
 
@@ -356,20 +315,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 14
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig14_toeplitz_branch.webp
-            alt: Published 1702.08587 Fig. 14
-        captions:
-          - source: arXiv:1702.08587 Fig. 14
-            text: |-
-              Imaginary part of $\ln\sigma(E)$ in the mixed regime ($1/(k_F a) = -0.5, k_F r^* = 0.8, T/T_F = 0.114$), illustrating analytic continuation from $\ln\sigma(\infty) = 0$ onto the lower Riemann sheet ($-2\pi$ shift below $E \approx 0.63\,\epsilon_F$).
-            ref: fig14
+        source: arXiv:1702.08587 Fig. 14
+        ref: fig14
+        image: schmidt_2018_fermi_fda/orig_1702_fig14_toeplitz_branch.webp
+        alt: Published 1702.08587 Fig. 14
+        caption: |-
+          Imaginary part of $\ln\sigma(E)$ in the mixed regime ($1/(k_F a) = -0.5, k_F r^* = 0.8, T/T_F = 0.114$), illustrating analytic continuation from $\ln\sigma(\infty) = 0$ onto the lower Riemann sheet ($-2\pi$ shift below $E \approx 0.63\,\epsilon_F$).
       calculation:
-        title: gaussianx — Reproduced (`toeplitz_log_symbol_unwrapped`)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig14_toeplitz_branch.webp
-            alt: gaussianx 1702.08587 Fig. 14
+        label: "`toeplitz_log_symbol_unwrapped`"
+        image: schmidt_2018_fermi_fda/repro_1702_fig14_toeplitz_branch.webp
+        alt: gaussianx 1702.08587 Fig. 14
       result: |-
         Exact backward phase-unwrapping from $E \to \infty$ reproduces both the principal branch jump and the smooth analytically continued contour verbatim.
 
@@ -377,20 +332,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 15
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig15_leading_subleading.webp
-            alt: Published 1702.08587 Fig. 15
-        captions:
-          - source: arXiv:1702.08587 Fig. 15
-            text: |-
-              Leading (solid) and subleading (dashed) decoherence rates from Toeplitz determinant theory compared against exact FDA fits (open squares) at $T/T_F = 0.1, k_F r^* = 0.8$.
-            ref: fig15
+        source: arXiv:1702.08587 Fig. 15
+        ref: fig15
+        image: schmidt_2018_fermi_fda/orig_1702_fig15_leading_subleading.webp
+        alt: Published 1702.08587 Fig. 15
+        caption: |-
+          Leading (solid) and subleading (dashed) decoherence rates from Toeplitz determinant theory compared against exact FDA fits (open squares) at $T/T_F = 0.1, k_F r^* = 0.8$.
       calculation:
-        title: gaussianx — Reproduced (Toeplitz Leading/Subleading + FDA)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig15_leading_subleading.webp
-            alt: gaussianx 1702.08587 Fig. 15
+        label: Toeplitz Leading/Subleading + FDA
+        image: schmidt_2018_fermi_fda/repro_1702_fig15_leading_subleading.webp
+        alt: gaussianx 1702.08587 Fig. 15
       result: |-
         Complex-plane Newton root solver for $\sigma(E_r) = 0$ yields the exact subleading rate $\gamma_{SL} = \gamma_L + |\mathrm{Im}\,E_r|$ meeting $\gamma_L$ cleanly at the mixed-regime boundary $1/(k_F a) = -0.8$, with exact FDA points lying directly on the leading branch across all three regimes.
 
@@ -398,20 +349,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 16
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig16_universal_scaling.webp
-            alt: Published 1702.08587 Fig. 16
-        captions:
-          - source: arXiv:1702.08587 Fig. 16
-            text: |-
-              Universal scaling relation $\sqrt{\gamma_L} + \sqrt{\gamma_{SL}} = \sqrt{\pi T}$ (solid black) vs. Toeplitz determinant theory at $1/(k_F a) \in \{-1.5, -0.5, +0.5\}$, $k_F r^* = 0.8$.
-            ref: fig16
+        source: arXiv:1702.08587 Fig. 16
+        ref: fig16
+        image: schmidt_2018_fermi_fda/orig_1702_fig16_universal_scaling.webp
+        alt: Published 1702.08587 Fig. 16
+        caption: |-
+          Universal scaling relation $\sqrt{\gamma_L} + \sqrt{\gamma_{SL}} = \sqrt{\pi T}$ (solid black) vs. Toeplitz determinant theory at $1/(k_F a) \in \{-1.5, -0.5, +0.5\}$, $k_F r^* = 0.8$.
       calculation:
-        title: gaussianx — Reproduced (Corrected y-axis $\sqrt{\epsilon_F}$)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig16_universal_scaling.webp
-            alt: gaussianx 1702.08587 Fig. 16
+        label: Corrected y-axis $\sqrt{\epsilon_F}$
+        image: schmidt_2018_fermi_fda/repro_1702_fig16_universal_scaling.webp
+        alt: gaussianx 1702.08587 Fig. 16
       result: |-
         Exact collapse onto $\sqrt{\pi T/T_F}$ up to $T/T_F \approx 0.25$ and exact divergence ordering ($-1.5$ above, $+0.5$ slightly below, $-0.5$ lowest) up to $T/T_F = 0.5$. Corrects the printed y-axis dimension `/\epsilon_F` to `/\sqrt{\epsilon_F}` (comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
@@ -419,20 +366,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 17
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig17_exp_comparison.webp
-            alt: Published 1702.08587 Fig. 17
-        captions:
-          - source: arXiv:1702.08587 Fig. 17
-            text: |-
-              Theory comparison at $k_F r^* = 0.7$: (a) leading and subleading decoherence rates at $T/T_F = 0.16$; (b) Ramsey vs. spin-echo contrast at $1/(k_F a) = -2.1$; (c) spin-echo contrast at $1/(k_F a) = -0.15, T/T_F = 0.2$ with and without initial-state interactions (plus short-time inset).
-            ref: fig17
+        source: arXiv:1702.08587 Fig. 17
+        ref: fig17
+        image: schmidt_2018_fermi_fda/orig_1702_fig17_exp_comparison.webp
+        alt: Published 1702.08587 Fig. 17
+        caption: |-
+          Theory comparison at $k_F r^* = 0.7$: (a) leading and subleading decoherence rates at $T/T_F = 0.16$; (b) Ramsey vs. spin-echo contrast at $1/(k_F a) = -2.1$; (c) spin-echo contrast at $1/(k_F a) = -0.15, T/T_F = 0.2$ with and without initial-state interactions (plus short-time inset).
       calculation:
-        title: gaussianx
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig17_exp_comparison.webp
-            alt: gaussianx 1702.08587 Fig. 17
+        image: schmidt_2018_fermi_fda/repro_1702_fig17_exp_comparison.webp
+        alt: gaussianx 1702.08587 Fig. 17
         scope: Theory only · FDA and Toeplitz
       result: |-
         Reproduces all theory curves including the identical Ramsey/spin-echo decay at $-2.1$ and the deep oscillatory spin-echo minima around $t\epsilon_F \approx 11$ and $22$ at $-0.15$ (experimental Cetina et al. points not redistributed).
@@ -441,20 +383,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 18
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig18_mixed_rf.webp
-            alt: Published 1702.08587 Fig. 18
-        captions:
-          - source: arXiv:1702.08587 Fig. 18
-            text: |-
-              RF spectra at $T/T_F = 0.1$, $k_F r_i^* = k_F r_f^* = 0.8$, fixed $1/(k_F a_f) = 0.05$, and initial interaction (a) $-6$ (plus dashed reverse-RF baseline), (b) $-2$, (c) $-0.05$, and (d) $+2$.
-            ref: fig18
+        source: arXiv:1702.08587 Fig. 18
+        ref: fig18
+        image: schmidt_2018_fermi_fda/orig_1702_fig18_mixed_rf.webp
+        alt: Published 1702.08587 Fig. 18
+        caption: |-
+          RF spectra at $T/T_F = 0.1$, $k_F r_i^* = k_F r_f^* = 0.8$, fixed $1/(k_F a_f) = 0.05$, and initial interaction (a) $-6$ (plus dashed reverse-RF baseline), (b) $-2$, (c) $-0.05$, and (d) $+2$.
       calculation:
-        title: gaussianx — Reproduced (Mixed Initial/Final FDA)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig18_mixed_rf.webp
-            alt: gaussianx 1702.08587 Fig. 18
+        label: Mixed Initial/Final FDA
+        image: schmidt_2018_fermi_fda/repro_1702_fig18_mixed_rf.webp
+        alt: gaussianx 1702.08587 Fig. 18
       result: |-
         Exact unitary two-channel FDA matches all four panels to within 1–2% in both peak positions and absolute amplitudes (`5.79` vs. `5.6` in a; `8.00` and `1.97` vs. `8.1` and `2.0` in b; sharp $\delta$-peak at `-0.05` in c; narrow molecular shift at `+1.4` in d).
 
@@ -462,20 +400,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 19
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig19_high_freq_tail.webp
-            alt: Published 1702.08587 Fig. 19
-        captions:
-          - source: arXiv:1702.08587 Fig. 19
-            text: |-
-              High-frequency RF tail for contact interactions ($k_F r^* = 0$, $1/(k_F a_i) = -0.5, 1/(k_F a_f) = -4$) from exact FDA (blue) vs. Braaten–Tan OPE [Eq. (44)][eq44] (red dashed) with contact $C$ from Tan's adiabatic theorem, crossing from $\omega^{-3/2}$ to $\omega^{-5/2}$ at $\omega/\epsilon_F = 16$.
-            ref: fig19
+        source: arXiv:1702.08587 Fig. 19
+        ref: fig19
+        image: schmidt_2018_fermi_fda/orig_1702_fig19_high_freq_tail.webp
+        alt: Published 1702.08587 Fig. 19
+        caption: |-
+          High-frequency RF tail for contact interactions ($k_F r^* = 0$, $1/(k_F a_i) = -0.5, 1/(k_F a_f) = -4$) from exact FDA (blue) vs. Braaten–Tan OPE [Eq. (44)][eq44] (red dashed) with contact $C$ from Tan's adiabatic theorem, crossing from $\omega^{-3/2}$ to $\omega^{-5/2}$ at $\omega/\epsilon_F = 16$.
       calculation:
-        title: gaussianx — Reproduced (FDA vs. Braaten–Tan OPE)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig19_high_freq_tail.webp
-            alt: gaussianx 1702.08587 Fig. 19
+        label: FDA vs. Braaten–Tan OPE
+        image: schmidt_2018_fermi_fda/repro_1702_fig19_high_freq_tail.webp
+        alt: gaussianx 1702.08587 Fig. 19
       result: |-
         Zero-aliasing contact FDA (`dt = 0.0005` near $t=0$) tracks exact parameter-free [Eq. (44)][eq44] ($C = 3.5714$) across more than four decades of spectral weight down to $\omega/\epsilon_F \sim 1$, together with the linear-scale low-frequency inset.
 
@@ -483,19 +417,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1702.08587 Fig. 20 (App. F)
-        images:
-          - path: schmidt_2018_fermi_fda/orig_1702_fig20_higher_contrast.webp
-            alt: Published 1702.08587 Fig. 20
-        captions:
-          - source: arXiv:1702.08587 Fig. 20
-            text: |-
-              Ramsey contrast $|S(t)|$ in the mixed regime at $T/T_F = 0.2$, $1/(k_F a) = -0.61$, and $k_F r^* = 1.1$, raising the crossover contrast by six orders of magnitude ($|S| \sim 10^{-4}$ near $t\epsilon_F \approx 40$).
-            ref: fig20
+        source: arXiv:1702.08587 Fig. 20 (App. F)
+        ref: fig20
+        image: schmidt_2018_fermi_fda/orig_1702_fig20_higher_contrast.webp
+        alt: Published 1702.08587 Fig. 20
+        caption: |-
+          Ramsey contrast $|S(t)|$ in the mixed regime at $T/T_F = 0.2$, $1/(k_F a) = -0.61$, and $k_F r^* = 1.1$, raising the crossover contrast by six orders of magnitude ($|S| \sim 10^{-4}$ near $t\epsilon_F \approx 40$).
       calculation:
-        title: gaussianx — Reproduced (High-Contrast Crossover)
-        images:
-          - path: schmidt_2018_fermi_fda/repro_1702_fig20_higher_contrast.webp
-            alt: gaussianx 1702.08587 Fig. 20
+        label: High-Contrast Crossover
+        image: schmidt_2018_fermi_fda/repro_1702_fig20_higher_contrast.webp
+        alt: gaussianx 1702.08587 Fig. 20
       result: |-
         Exact FDA reproduces all three destructive-interference oscillations ($t \approx 7, 14, 21, 27$) and the crossover from subleading $\gamma_0$ to leading $\gamma_1$ cleanly over $[10^{-7}, 1]$.

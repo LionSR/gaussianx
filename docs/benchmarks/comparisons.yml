@@ -699,7 +699,7 @@ sections:
       - target: "Wahl et al. (2013) · [Fig. 3][chiral.1308-fig3]"
         calculation: "[Variational fits on 10 × 10 sites](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-3)"
         limits: >-
-          Increasing $\chi$ from 2 to 8 reduces the complex trace error from $0.8214$ to $0.002521$. The Chern number changes at $e_S=0$.
+          Increasing $\chi$ from 2 to 8 reduces the complex trace error from $0.8214$ to $0.002521$. The Chern number changes between $e_S=-0.04$ and $+0.04$.
       - target: "Wahl et al. (2014) · [Fig. 2][chiral.1405-fig2]"
         calculation: "[Bulk correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)"
         limits: >-

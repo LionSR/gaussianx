@@ -105,20 +105,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2409.11628 Fig. 4
-        images:
-          - path: foundations_u3/orig_2409_fig4.webp
-            alt: Published 2409.11628 Fig. 4
-        captions:
-          - source: arXiv:2409.11628 Fig. 4
-            text: |-
-              Time evolution of complex phase. We plot the complex phase $\arg\langle J | e^{\widehat{K}} | J \rangle \in [-\pi, \pi]$ as a function of $t$ for randomly generated quadratic Hamiltonians $\hat{H} = i\widehat{K}$ in (a) bosonic and (b) fermionic systems. We compare our closed formulas for bosons Eq. (155) and fermions Eq. (162) as blue, dashed line with the naive formula based on the square root of Eq. (124) as orange line. The naive formula misses the branch cuts and only gives values in the interval $[-\frac{\pi}{2}, \frac{\pi}{2}]$ based on our square root definition.
-            ref: 2409-fig4
+        source: arXiv:2409.11628 Fig. 4
+        ref: 2409-fig4
+        image: foundations_u3/orig_2409_fig4.webp
+        alt: Published 2409.11628 Fig. 4
+        caption: |-
+          Time evolution of complex phase. We plot the complex phase $\arg\langle J | e^{\widehat{K}} | J \rangle \in [-\pi, \pi]$ as a function of $t$ for randomly generated quadratic Hamiltonians $\hat{H} = i\widehat{K}$ in (a) bosonic and (b) fermionic systems. We compare our closed formulas for bosons Eq. (155) and fermions Eq. (162) as blue, dashed line with the naive formula based on the square root of Eq. (124) as orange line. The naive formula misses the branch cuts and only gives values in the interval $[-\frac{\pi}{2}, \frac{\pi}{2}]$ based on our square root definition.
       calculation:
-        title: gaussianx — Compared · independent random Hamiltonians
-        images:
-          - path: foundations_u3/repro_2409_fig4.webp
-            alt: gaussianx 2409.11628 Fig. 4
+        label: independent random Hamiltonians
+        image: foundations_u3/repro_2409_fig4.webp
+        alt: gaussianx 2409.11628 Fig. 4
       result: |-
         The script `benchmarks/foundations/reproduce_2409_figs.py` draws deterministic random 4-mode ($N = 4$) quadratic Hamiltonians over $501$ steps in $t \in [0, 10]$. It computes bosonic lifts with `metaplectic_from_generator` and fermionic lifts with `spin_from_generator`. The exact double-cover lifts follow $\arg\langle J|e^{\widehat{K}}|J\rangle$ continuously across $\pm\pi/2$ on $[-\pi, \pi]$ (blue dashed). In contrast, the naive principal square root $\sqrt{\langle J|e^{\widehat{K}}|J\rangle^2}$ (orange solid) jumps discontinuously by $\pi$ at every $\pm\pi/2$ crossing. Over $t \in [0, 10]$, step-by-step `metaplectic_compose` matches single-shot `metaplectic_from_generator` to $\max|\Delta| = 1.44 \times 10^{-12}$. The 4-mode fermionic `Spin(8)` lift matches exact $16 \times 16$ Fock-space matrix exponentiation to $\max|\Delta| = 3.99 \times 10^{-15}$.
       limits: true
@@ -132,20 +128,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2409.11628 Fig. 6
-        images:
-          - path: foundations_u3/orig_2409_fig6.webp
-            alt: Published 2409.11628 Fig. 6
-        captions:
-          - source: arXiv:2409.11628 Fig. 6
-            text: |-
-              Bosonic $\langle J | e^{\widehat{K}} | J \rangle$ for $\widehat{K} = a\widehat{X} + c\widehat{Z}$ from [Eq. (189)][2409-eq189]. We show $\langle J | e^{\widehat{K}} | J \rangle$, where we indicate its complex phase from [Eq. (197)][2409-eq197] by color and its modulus from [Eq. (196)][2409-eq196] by brightness. White height lines represent the respective modulus as indicated in the brightness legend.
-            ref: 2409-fig6
+        source: arXiv:2409.11628 Fig. 6
+        ref: 2409-fig6
+        image: foundations_u3/orig_2409_fig6.webp
+        alt: Published 2409.11628 Fig. 6
+        caption: |-
+          Bosonic $\langle J | e^{\widehat{K}} | J \rangle$ for $\widehat{K} = a\widehat{X} + c\widehat{Z}$ from [Eq. (189)][2409-eq189]. We show $\langle J | e^{\widehat{K}} | J \rangle$, where we indicate its complex phase from [Eq. (197)][2409-eq197] by color and its modulus from [Eq. (196)][2409-eq196] by brightness. White height lines represent the respective modulus as indicated in the brightness legend.
       calculation:
-        title: gaussianx — Reproduced ($\mathrm{Mp}(2)$ lift)
-        images:
-          - path: foundations_u3/repro_2409_fig6.webp
-            alt: gaussianx 2409.11628 Fig. 6
+        label: $\mathrm{Mp}(2)$ lift
+        image: foundations_u3/repro_2409_fig6.webp
+        alt: gaussianx 2409.11628 Fig. 6
       result: |-
         We evaluate the overlap on a $181 \times 181$ ($32{,}761$-point) grid over $(a, c) \in [0, 5\pi]^2$ in $2.8\,\text{s}$ on CPU. The run batches `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$. The map reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, and all four white modulus contours ($0.2, 0.4, 0.6, 0.8$). In the spacelike region ($a > c$), it reproduces the exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$. Across all $32{,}761$ points, `metaplectic_from_generator` matches both the corrected closed-form expression and truncated Fock ED to $\max|\Delta| = 2.73 \times 10^{-14}$.
       limits: true
@@ -166,20 +158,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2409.11628 Fig. 8
-        images:
-          - path: foundations_u3/orig_2409_fig8.webp
-            alt: Published 2409.11628 Fig. 8
-        captions:
-          - source: arXiv:2409.11628 Fig. 8
-            text: |-
-              Fermionic $\langle J | e^{\widehat{K}} | J \rangle$ for $\widehat{K} = -i\hat{H}$ from [Eq. (220)][2409-eq220] with $\vec{n} = (n_1, 0, n_3)$. We show $\langle J | e^{\widehat{K}} | J \rangle$ from [Eq. (222)][2409-eq222], where we indicate its complex phase by color and its modulus by brightness. White height lines represent the respective modulus as indicated in the brightness legend.
-            ref: 2409-fig8
+        source: arXiv:2409.11628 Fig. 8
+        ref: 2409-fig8
+        image: foundations_u3/orig_2409_fig8.webp
+        alt: Published 2409.11628 Fig. 8
+        caption: |-
+          Fermionic $\langle J | e^{\widehat{K}} | J \rangle$ for $\widehat{K} = -i\hat{H}$ from [Eq. (220)][2409-eq220] with $\vec{n} = (n_1, 0, n_3)$. We show $\langle J | e^{\widehat{K}} | J \rangle$ from [Eq. (222)][2409-eq222], where we indicate its complex phase by color and its modulus by brightness. White height lines represent the respective modulus as indicated in the brightness legend.
       calculation:
-        title: gaussianx — Reproduced ($\mathrm{Spin}(4)$ lift)
-        images:
-          - path: foundations_u3/repro_2409_fig8.webp
-            alt: gaussianx 2409.11628 Fig. 8
+        label: $\mathrm{Spin}(4)$ lift
+        image: foundations_u3/repro_2409_fig8.webp
+        alt: gaussianx 2409.11628 Fig. 8
       result: |-
         We evaluate the overlap on a $91 \times 91$ ($8{,}281$-point) grid over $(n_1, n_3) \in [0, 5\pi]^2$. The run applies `spin_from_generator` and `spin_vacuum_amplitude` to the 2-mode BdG generator $H_{\mathrm{even}} = \frac{1}{2}(n_1 \sigma_x + n_3 \sigma_z)$. It reproduces every modulus contour lobe ($0.2, 0.4, 0.6, 0.8$) and the continuous phase winding across the plane. It also hits the exact zeros on the quasi-boundary $\mathcal{B}_G$ at $(n_1, n_3) = (\pi, 0), (3\pi, 0), (5\pi, 0)$. At those zeros, `SpinGroupElement` routes through a non-singular reference frame $T_{\mathrm{ref}}$ following Proposition 4. Across all $8{,}281$ points, `spin_from_generator` matches [Eq. (222)][2409-eq222] to $\max|\Delta| = 5.29 \times 10^{-15}$ and $4 \times 4$ Fock ED to $\max|\Delta| = 1.45 \times 10^{-15}$.
       limits: true
@@ -196,10 +184,9 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Verification against Fock ED (arXiv:2010.15518, 2409.11628, 1707.05902 $U_3$)
-        images:
-          - path: foundations_u3/repro_fig1_kahler_metaplectic_u3.webp
-            alt: gaussianx Kahler Metaplectic U3
+        label: Verification against Fock ED (arXiv:2010.15518, 2409.11628, 1707.05902 $U_3$)
+        image: foundations_u3/repro_fig1_kahler_metaplectic_u3.webp
+        alt: gaussianx Kahler Metaplectic U3
       result: |-
         **What is verified:** Neither arXiv:2010.15518 nor the $U_3$ parity-filter section of arXiv:1707.05902 includes numerical figures. Here we verify three analytical results against exact Fock diagonalization. Panel (a) tests bosonic and paired-fermionic Kähler Schmidt duality on unequal 8-mode bipartitions ($|A| = 3$, $|B| = 5$). Panel (b) tests continuous $\theta \in [0, 4\pi]$ double-cover lifts via the Siegel–Cayley cocycle (`Mp(2N)`) and Robledo polynomial Pfaffian (`Spin(2N)`). Panel (c) tests $U_3(\alpha)$ cat-state observables. For unequal bipartitions, entanglement entropies obey $\max|S_A - S_B| = 9.9 \times 10^{-13}$ (boson) and $6.7 \times 10^{-14}$ (fermion). Their Schmidt spectra match within $\max|\mathrm{spec}_A - \mathrm{spec}_B| \le 2.5 \times 10^{-14}$. At $\theta = 2\pi$, covariance matrices return ($\Delta\Gamma_b = 1.1 \times 10^{-15}$), while both bosonic and fermionic overlaps equal $-1.000000000000$. They agree with Fock ED to $6.2 \times 10^{-15}$ (boson), $8.9 \times 10^{-16}$ (fermion), and $6.7 \times 10^{-16}$ (two-path interference fringe). Every $U_3(\alpha)$ expectation value matches Fock ED to $6.2 \times 10^{-15}$ across the odd-cat ($\alpha \to -\infty$) to even-cat ($\alpha \to +\infty$) range.
 
@@ -207,9 +194,8 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Extension (cross-paper joint benchmark)
-        images:
-          - path: foundations_u3/repro_fig2_two_impurity_kondo_joint.webp
-            alt: gaussianx Two-Impurity Kondo Joint
+        label: Extension (cross-paper joint benchmark)
+        image: foundations_u3/repro_fig2_two_impurity_kondo_joint.webp
+        alt: gaussianx Two-Impurity Kondo Joint
       result: |-
         **What is compared:** This cross-paper test applies two-charge parity decoupling (`TwoSpinParityDecoupling`) to two impurities on $L = 60$ 1D chains across separations $R = 1\text{–}16$. The transformation uses globally $\mathrm{SU}(2)$-invariant bath $\pi$-rotations $R_\alpha = \exp(i\pi S_{\mathrm{bath}}^\alpha)$, which remain compatible with singlet pairing. We test normal baths ($U = 0$; $J = 1.4, 2.0$) and attractive superconducting baths ($U = 2.0$; $J = 1.4 < J_c^{\mathrm{YSR}}$ and $J = 2.6 > J_c^{\mathrm{YSR}}$). **Agreement & limits:** Across all $R$, the total-singlet spin sum rule $\Sigma_1(R) = \langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle + \sum_j \langle \mathbf{S}_1 \cdot \mathbf{s}_j \rangle = -3/4$ holds to $1.88 \times 10^{-3}$ (superconducting) and $8.02 \times 10^{-3}$ (normal). In the normal bath, $\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle$ shows even/odd RKKY oscillations. In the superconducting bath at $J = 1.4 < J_c^{\mathrm{YSR}} \approx 1.91$, the impurities lock into an unscreened singlet ($\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle \approx -0.64$ to $-0.70$). At $J = 2.6$, they cross over to independently Yu–Shiba–Rusinov-screened spins ($\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle: -0.233 \to -0.005$). A self-consistent $\pi$-phase pairing domain wall ($\Delta_j < 0$ between $j_1$ and $j_2$) forms between them.

@@ -215,20 +215,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 1
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig1_main.webp
-            alt: Published 2008.02416 Fig. 1
-        captions:
-          - source: arXiv:2008.02416 Fig. 1
-            text: |-
-              (a) Polaron energy–momentum relation—the magnon branch—for equal masses $M = m$ and the plasmon branch of the host Fermi sea, indicating the plasmon–magnon excitation energy $\omega_{\mathrm{pm}}$ at $k_F$. The variational NGS approach reproduces the exact Bethe ansatz result (solid line, McGuire 1965; Gamayun et al. 2019) at $\Lambda = 10 k_F$. (b) Density of states (DOS) of collective excitations as a function of frequency $\omega$ and total momentum $Q$ ($t_F = 1/E_F$). (c, d) Cuts of the DOS at $Q = 0$ and $Q = k_F$, with the dashed line indicating the sharp collective mode $\omega_{k_F}$. (e) Collective mode $\omega_{k_F}$ versus mass ratio $M/m$ compared against $\omega_{\mathrm{pm}}$ from (a) ($\gamma = 5$, $N = 51$, $\Lambda = 5 k_F$).
-            ref: 2008-fig1
+        source: arXiv:2008.02416 Fig. 1
+        ref: 2008-fig1
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig1_main.webp
+        alt: Published 2008.02416 Fig. 1
+        caption: |-
+          (a) Polaron energy–momentum relation—the magnon branch—for equal masses $M = m$ and the plasmon branch of the host Fermi sea, indicating the plasmon–magnon excitation energy $\omega_{\mathrm{pm}}$ at $k_F$. The variational NGS approach reproduces the exact Bethe ansatz result (solid line, McGuire 1965; Gamayun et al. 2019) at $\Lambda = 10 k_F$. (b) Density of states (DOS) of collective excitations as a function of frequency $\omega$ and total momentum $Q$ ($t_F = 1/E_F$). (c, d) Cuts of the DOS at $Q = 0$ and $Q = k_F$, with the dashed line indicating the sharp collective mode $\omega_{k_F}$. (e) Collective mode $\omega_{k_F}$ versus mass ratio $M/m$ compared against $\omega_{\mathrm{pm}}$ from (a) ($\gamma = 5$, $N = 51$, $\Lambda = 5 k_F$).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig1_main.webp
-            alt: gaussianx 2008.02416 Fig. 1
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig1_main.webp
+        alt: gaussianx 2008.02416 Fig. 1
       result: |-
         In (a), NGS matches exact McGuire BA to $0.6\%$ at $N = 101$ ($E_m(k_F) = 0.4304\,E_F$ vs. BA $0.4278\,E_F$; $0.4473\,E_F$ at $N = 51$). It also matches the finite-ring kinetic shift $4E_F/N$ at $Q = 2k_F$ ($0.0781$ at $N = 51$, $0.0395$ at $N = 101$). Panels (b–d) reproduce the V-shaped 2D RPA collective branch, the smooth $Q = 0$ continuum, and the sharp peak at $\omega_{k_F} t_F = 0.720$ near $Q^* = 1.036 k_F$. Panel (e) plots both the exact RPA peak $\omega_{k_F}$ ($0.535 \to 0.860$) and the dispersion gap $\omega_{\mathrm{pm}} = E_p - E_m$ ($0.407 \to 0.745$). They show the $\sim 0.13\,E_F$ offset noted above.
 
@@ -238,20 +233,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 2
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig2_soft_quench.webp
-            alt: Published 2008.02416 Fig. 2
-        captions:
-          - source: arXiv:2008.02416 Fig. 2
-            text: |-
-              Real-time dynamics of the two-point correlation function $\delta G_2(x, t) = G_2(x, t) - G_2(x, 0)$ following a soft interaction quench from $\gamma = 6$ to $\gamma = 5$ at total momentum $Q = k_F$ ($M = m$, $N = 51$, $\Lambda = 5 k_F$). (a) Spatiotemporal dipole oscillation of the fermion cloud around the impurity. (b) Time trace along the cut $x_0 k_F = -1.5$ and its Fourier transform (inset), peaking at the collective-mode frequency $\omega_{k_F}$.
-            ref: 2008-fig2
+        source: arXiv:2008.02416 Fig. 2
+        ref: 2008-fig2
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig2_soft_quench.webp
+        alt: Published 2008.02416 Fig. 2
+        caption: |-
+          Real-time dynamics of the two-point correlation function $\delta G_2(x, t) = G_2(x, t) - G_2(x, 0)$ following a soft interaction quench from $\gamma = 6$ to $\gamma = 5$ at total momentum $Q = k_F$ ($M = m$, $N = 51$, $\Lambda = 5 k_F$). (a) Spatiotemporal dipole oscillation of the fermion cloud around the impurity. (b) Time trace along the cut $x_0 k_F = -1.5$ and its Fourier transform (inset), peaking at the collective-mode frequency $\omega_{k_F}$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig2_soft_quench.webp
-            alt: gaussianx 2008.02416 Fig. 2
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig2_soft_quench.webp
+        alt: gaussianx 2008.02416 Fig. 2
       result: |-
         We start from the converged $\gamma = 6$ ground state and evolve under $H_{\gamma=5}$ at $Q = 1.06 k_F \approx Q^*$. Unitary Woodbury midpoint steps ($\Delta t = 0.05\,t_F$, 500 steps) reproduce the parity-odd dipole wave in space and time ($\delta G_2 \in [-6.61, +6.62]\times 10^{-3}$). Panel (b) matches the $x_0 k_F = -1.5$ trace lobe for lobe ($\delta G_2 \times 10^2 \in [-0.647, +0.545]$). Its Fourier peak sits directly at $\omega_{k_F} / 2\pi$.
 
@@ -261,20 +251,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 3
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig3_ramsey.webp
-            alt: Published 2008.02416 Fig. 3
-        captions:
-          - source: arXiv:2008.02416 Fig. 3
-            text: |-
-              (a, b) Experimental cold-atom schematics preparing $|\mathrm{FS}\rangle \otimes |0, \downarrow\rangle$ and transferring the impurity into $|Q, \uparrow\rangle$. (c–f) Dynamical overlap $\mathcal{S}(t)$ and impurity absorption spectra $\mathcal{A}_\omega$ for $Q = 0$ (c, e) and $Q = k_F$ (d, f) ($\gamma = 5$, $\Lambda = 5 k_F$, $N = 251$, $T = 140 t_F$), with zero frequency aligned to ground-state oscillations.
-            ref: 2008-fig3
+        source: arXiv:2008.02416 Fig. 3
+        ref: 2008-fig3
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig3_ramsey.webp
+        alt: Published 2008.02416 Fig. 3
+        caption: |-
+          (a, b) Experimental cold-atom schematics preparing $|\mathrm{FS}\rangle \otimes |0, \downarrow\rangle$ and transferring the impurity into $|Q, \uparrow\rangle$. (c–f) Dynamical overlap $\mathcal{S}(t)$ and impurity absorption spectra $\mathcal{A}_\omega$ for $Q = 0$ (c, e) and $Q = k_F$ (d, f) ($\gamma = 5$, $\Lambda = 5 k_F$, $N = 251$, $T = 140 t_F$), with zero frequency aligned to ground-state oscillations.
       calculation:
-        title: gaussianx
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp
-            alt: gaussianx 2008.02416 Fig. 3(c-f)
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp
+        alt: gaussianx 2008.02416 Fig. 3(c-f)
         scope: Partial · 151 vs 251 fermions
       result: |-
         `evolve_1d_ramsey` integrates to $T = 140\,t_F$ ($N = 151$, $\Delta t = 0.05\,t_F$, 2800 Woodbury steps). It conserves unitarity to $\le 8.5\times 10^{-13}$ and energy to $\le 4.3\times 10^{-4}$. At $Q = 0$, the residue is $R_0 = 0.6336$ and the spectrum $\mathcal{A}_\omega$ shows one sharp quasiparticle resonance at $\omega = 0$. At $Q = k_F$, $|\mathcal{S}(t)|$ drops rapidly over $t \lesssim 10 t_F$ onto a slowly decaying tail ($R_{k_F} = 7.81\times 10^{-3}$). Here $\mathcal{A}_\omega$ resolves both published peaks. A sharp lower threshold cusp sits near $\omega t_F \approx 0.18$ (height $1.01$). The broad collective resonance peaks at $\omega_{\mathrm{pm}} t_F = 0.59$ (height $1.13$).
@@ -285,20 +270,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 4
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig4_attr.webp
-            alt: Published 2008.02416 Fig. 4
-        captions:
-          - source: arXiv:2008.02416 Fig. 4
-            text: |-
-              Polaron energy–momentum relation for attractive coupling $\gamma = -5$ ($\Lambda = 10 k_F$), compared against the exact Bethe ansatz result (McGuire 1966; Gamayun et al. 2019).
-            ref: 2008-fig4
+        source: arXiv:2008.02416 Fig. 4
+        ref: 2008-fig4
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig4_attr.webp
+        alt: Published 2008.02416 Fig. 4
+        caption: |-
+          Polaron energy–momentum relation for attractive coupling $\gamma = -5$ ($\Lambda = 10 k_F$), compared against the exact Bethe ansatz result (McGuire 1966; Gamayun et al. 2019).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig4_attr.webp
-            alt: gaussianx 2008.02416 Fig. 4
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig4_attr.webp
+        alt: gaussianx 2008.02416 Fig. 4
       result: |-
         `solve_1d_polaron` ($N = 51, 101$, $\Lambda = 10 k_F$) uses bidirectional continuation across the $Q = k_F$ branch crossing. It reproduces the sharp attractive cusp at $Q = k_F$. We find $E_m(k_F) = 0.8415\,E_F$ ($N = 51$) and $0.8420\,E_F$ ($N = 101$), within $1.0\%$ of exact McGuire BA ($0.8339\,E_F$). At $Q = 2k_F$, it matches the $O(1/N)$ finite-size offset ($0.0782$ at $N = 51$, $0.0396$ at $N = 101$).
 
@@ -308,20 +288,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 5
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig5_g2.webp
-            alt: Published 2008.02416 Fig. 5
-        captions:
-          - source: arXiv:2008.02416 Fig. 5
-            text: |-
-              Comparison of the two-point static correlation function $G_2(x)$: solid (red) curves correspond to the non-Gaussian variational approach; dashed (black) lines represent Bethe ansatz results (McGuire 1965, 1966) for repulsion ($\gamma = 10$, left) and attraction ($\gamma = -10$, right) at $\Lambda = 15 k_F$ and $N = 51$.
-            ref: 2008-fig5
+        source: arXiv:2008.02416 Fig. 5
+        ref: 2008-fig5
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig5_g2.webp
+        alt: Published 2008.02416 Fig. 5
+        caption: |-
+          Comparison of the two-point static correlation function $G_2(x)$: solid (red) curves correspond to the non-Gaussian variational approach; dashed (black) lines represent Bethe ansatz results (McGuire 1965, 1966) for repulsion ($\gamma = 10$, left) and attraction ($\gamma = -10$, right) at $\Lambda = 15 k_F$ and $N = 51$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig5_g2.webp
-            alt: gaussianx 2008.02416 Fig. 5
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig5_g2.webp
+        alt: gaussianx 2008.02416 Fig. 5
       result: |-
         `pair_correlator_1d` ($N = 51, \Lambda = 15 k_F$) reproduces the Friedel oscillations and all three contact regimes. At $\gamma = +10, Q = 0$, the contact value is $G_2(0) = 0.1136$ (exact Hellmann–Feynman BA: $0.1072$). At $\gamma = +10, Q = k_F$, contact drops to a near-node $G_2(0) = 1.31\times 10^{-4}$. At $\gamma = -10, Q = 0$, strong attractive bunching gives $G_2(0) = 4.215$ (BA: $5.107$), matching the printed finite-$\Lambda$ NGS peak ($\approx 4.2$).
 
@@ -331,20 +306,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 6
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig6_nk.webp
-            alt: Published 2008.02416 Fig. 6
-        captions:
-          - source: arXiv:2008.02416 Fig. 6
-            text: |-
-              Comparison of the impurity momentum distribution function $n_k(Q)$: solid (red) curves correspond to variational simulations; dashed black lines are Bethe ansatz results (Gamayun et al. 2019) at $\Lambda = 15 k_F$ and $N = 51$ for $\gamma = 10$ (left) and $\gamma = -10$ (right).
-            ref: 2008-fig6
+        source: arXiv:2008.02416 Fig. 6
+        ref: 2008-fig6
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig6_nk.webp
+        alt: Published 2008.02416 Fig. 6
+        caption: |-
+          Comparison of the impurity momentum distribution function $n_k(Q)$: solid (red) curves correspond to variational simulations; dashed black lines are Bethe ansatz results (Gamayun et al. 2019) at $\Lambda = 15 k_F$ and $N = 51$ for $\gamma = 10$ (left) and $\gamma = -10$ (right).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig6_nk.webp
-            alt: gaussianx 2008.02416 Fig. 6
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig6_nk.webp
+        alt: gaussianx 2008.02416 Fig. 6
       result: |-
         `momentum_distribution_1d` uses an $O(N^3)$ Sylvester-determinant FFT. Across all four curves, it preserves exact probability normalization ($\sum_k n_k = 1.000000000000$) and the momentum sum rules. At $Q = 0.8 k_F$, the mean momentum is $\langle k\rangle / k_F = 0.1413$ for $\gamma = +10$ and $0.5736$ for $\gamma = -10$. For $\gamma = +10$, it reproduces the sharp asymmetric power-law edges at $k = +0.8 k_F$ and $-1.2 k_F$. For $\gamma = -10$, it reproduces the narrow symmetric peaks.
 
@@ -354,20 +324,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 7
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig7_dynamics.webp
-            alt: Published 2008.02416 Fig. 7
-        captions:
-          - source: arXiv:2008.02416 Fig. 7
-            text: |-
-              Comparison of out-of-equilibrium dynamics after injecting a mobile impurity with initial momentum $P_{\mathrm{imp}}(0) = Q$ into a noninteracting Fermi sea. (a) Impurity momentum $P_{\mathrm{imp}}(t)$ for $\gamma = 10$, $M = m$, $Q/k_F \in \{1.0, 1.25, 1.6\}$ ($N = 51$, $\Lambda = 10 k_F$; solid lines NGS, dashed lines BA). (b, c) Change in host-gas momentum distribution $(n_k(t) - n_k(0))_{\mathrm{gas}} \times L / 2\pi$ at $t = 5 t_F$ and $t = 25 t_F$ for $\gamma = 5$, $N = 31$, $\Lambda = 10 k_F$, $Q = 1.35 k_F$.
-            ref: 2008-fig7
+        source: arXiv:2008.02416 Fig. 7
+        ref: 2008-fig7
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig7_dynamics.webp
+        alt: Published 2008.02416 Fig. 7
+        caption: |-
+          Comparison of out-of-equilibrium dynamics after injecting a mobile impurity with initial momentum $P_{\mathrm{imp}}(0) = Q$ into a noninteracting Fermi sea. (a) Impurity momentum $P_{\mathrm{imp}}(t)$ for $\gamma = 10$, $M = m$, $Q/k_F \in \{1.0, 1.25, 1.6\}$ ($N = 51$, $\Lambda = 10 k_F$; solid lines NGS, dashed lines BA). (b, c) Change in host-gas momentum distribution $(n_k(t) - n_k(0))_{\mathrm{gas}} \times L / 2\pi$ at $t = 5 t_F$ and $t = 25 t_F$ for $\gamma = 5$, $N = 31$, $\Lambda = 10 k_F$, $Q = 1.35 k_F$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig7_dynamics.webp
-            alt: gaussianx 2008.02416 Fig. 7
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig7_dynamics.webp
+        alt: gaussianx 2008.02416 Fig. 7
       result: |-
         Unitary Woodbury midpoint propagation reproduces the quantum flutter in panel (a). The overshoot minima $P_{\mathrm{imp}}/k_F = 0.157, 0.111, 0.023$ occur near $t \approx 2.3\text{–}3.5\,t_F$. By $t = 20\,t_F$, the momentum settles onto a nonzero asymptotic plateau of $0.14\text{–}0.18\,k_F$. In panels (b, c), the host-gas momentum shifts span $[-0.90, +1.42]$ at $t = 5\,t_F$ and $[-2.52, +2.12]$ at $t = 25\,t_F$. They match the published blue NGS markers point by point.
 
@@ -377,20 +342,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 8
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig8_residue.webp
-            alt: Published 2008.02416 Fig. 8
-        captions:
-          - source: arXiv:2008.02416 Fig. 8
-            text: |-
-              Left: Quasiparticle residue $R$ as a function of system size $L$ at constant density for $\gamma = 5$ and $\Lambda = 5 k_F$ ($M = m$ vs. static $M = \infty$). Right: Ground-state energy $E_0 / E_F$ (top) and effective mass $m_{\mathrm{eff}} / m$ (bottom) versus $\gamma \in [-10, 10]$ for variational NGS ($\Lambda = 5 k_F, 10 k_F$, $N = 51$) compared against exact Bethe ansatz.
-            ref: 2008-fig8
+        source: arXiv:2008.02416 Fig. 8
+        ref: 2008-fig8
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig8_residue.webp
+        alt: Published 2008.02416 Fig. 8
+        caption: |-
+          Left: Quasiparticle residue $R$ as a function of system size $L$ at constant density for $\gamma = 5$ and $\Lambda = 5 k_F$ ($M = m$ vs. static $M = \infty$). Right: Ground-state energy $E_0 / E_F$ (top) and effective mass $m_{\mathrm{eff}} / m$ (bottom) versus $\gamma \in [-10, 10]$ for variational NGS ($\Lambda = 5 k_F, 10 k_F$, $N = 51$) compared against exact Bethe ansatz.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig8_residue.webp
-            alt: gaussianx 2008.02416 Fig. 8
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig8_residue.webp
+        alt: gaussianx 2008.02416 Fig. 8
       result: |-
         All three panels match published Fig. 8. On the left, power-law fits across $N \in \{25, 51, 101, 201\}$ give Anderson orthogonality exponents $\alpha(M = m) = 0.1050 < \alpha(M = \infty) = 0.1250$. On the right, raising the cutoff $\Lambda$ from $5 k_F$ to $10 k_F$ deepens $E_0(\gamma = -10)/E_F$ from $-4.231$ to $-4.906$ (toward BA $-5.818$). At $\gamma = +10$, we get $E_0(+10)/E_F = 0.783$ (BA $0.751$). The effective mass $m_{\mathrm{eff}}/m$ approaches the BA curve from both sides. We find $1.362$ (BA $1.399$) at $\gamma = -10$ and $1.893$ (BA $1.815$) at $\gamma = +10$.
 
@@ -400,20 +360,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 9
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig9_dos_masses.webp
-            alt: Published 2008.02416 Fig. 9
-        captions:
-          - source: arXiv:2008.02416 Fig. 9
-            text: |-
-              Density of states of collective excitations for a light impurity $M = 0.5m$ (a–c) and a heavy impurity $M = 2m$ (d–f), showing full $(\omega, Q)$ maps and cuts at $Q = 0$ and $Q = k_F$ ($\gamma = 5$, $N = 51$, $\Lambda = 5 k_F$).
-            ref: 2008-fig9
+        source: arXiv:2008.02416 Fig. 9
+        ref: 2008-fig9
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig9_dos_masses.webp
+        alt: Published 2008.02416 Fig. 9
+        caption: |-
+          Density of states of collective excitations for a light impurity $M = 0.5m$ (a–c) and a heavy impurity $M = 2m$ (d–f), showing full $(\omega, Q)$ maps and cuts at $Q = 0$ and $Q = k_F$ ($\gamma = 5$, $N = 51$, $\Lambda = 5 k_F$).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig9_dos_masses.webp
-            alt: gaussianx 2008.02416 Fig. 9
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig9_dos_masses.webp
+        alt: gaussianx 2008.02416 Fig. 9
       result: |-
         Linearized RPA DOS maps (`rpa_collective_modes_1d`) match all six panels of published Fig. 9. For the light impurity ($M = 0.5m$), they capture the bright low-frequency arch at $\omega_{k_F} t_F = 0.535$ and the secondary shoulder near $0.75$. For the heavy impurity ($M = 2m$), they capture the sharper, higher-frequency collective resonance at $\omega_{k_F} t_F = 0.835$.
 
@@ -423,20 +378,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2008.02416 Fig. 10
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2008_fig10_dos_mass_map.webp
-            alt: Published 2008.02416 Fig. 10
-        captions:
-          - source: arXiv:2008.02416 Fig. 10
-            text: |-
-              Density of states $\nu_\omega(Q = k_F)$ as a function of mass ratio $M/m \in [0.5, 2.0]$ and excitation frequency $\omega t_F$ ($\gamma = 5$, $N = 51$, $\Lambda = 5 k_F$), demonstrating persistence of the sharp collective mode away from the integrable equal-mass point $M = m$.
-            ref: 2008-fig10
+        source: arXiv:2008.02416 Fig. 10
+        ref: 2008-fig10
+        image: dolgirev_qu_fermi_polaron/orig_2008_fig10_dos_mass_map.webp
+        alt: Published 2008.02416 Fig. 10
+        caption: |-
+          Density of states $\nu_\omega(Q = k_F)$ as a function of mass ratio $M/m \in [0.5, 2.0]$ and excitation frequency $\omega t_F$ ($\gamma = 5$, $N = 51$, $\Lambda = 5 k_F$), demonstrating persistence of the sharp collective mode away from the integrable equal-mass point $M = m$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2008_fig10_dos_mass_map.webp
-            alt: gaussianx 2008.02416 Fig. 10
+        image: dolgirev_qu_fermi_polaron/repro_2008_fig10_dos_mass_map.webp
+        alt: gaussianx 2008.02416 Fig. 10
       result: |-
         Warm-continued RPA sweeps at $Q^*$ cover 21 mass ratios in $[0.5, 2.0]$. They reproduce the continuous, bright collective-mode ridge. Its frequency rises monotonically from $\omega t_F \approx 0.55$ at $M/m = 0.5$, through $0.69$ at $M/m = 1.0$, to $0.84$ at $M/m = 2.0$.
   - divider: true
@@ -448,20 +398,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2209.10998 Fig. 1
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2209_fig1_heavy.webp
-            alt: Published 2209.10998 Fig. 1
-        captions:
-          - source: arXiv:2209.10998 Fig. 1
-            text: |-
-              Polaron-to-molecule phase transition within non-Gaussian variational states for $m_{\mathrm{imp}} = 5 m_b$, $k_\Lambda = 5 k_F$, $\delta_p = k_F / 8$. (a) Polaron dispersion shifting its global minimum from $K_0 = 0$ to $K_0 = k_F$ as $(k_F a_{\mathrm{2D}})^{-1}$ increases; (b) predicted first-order transition near $(k_F a_{\mathrm{2D}})^{-1} = 1.37$; (c) quasiparticle residue $\mathcal{Z}$ remaining finite at $K_0 = 0$ while staying near zero at $K_0 = k_F$.
-            ref: 2209-fig1
+        source: arXiv:2209.10998 Fig. 1
+        ref: 2209-fig1
+        image: dolgirev_qu_fermi_polaron/orig_2209_fig1_heavy.webp
+        alt: Published 2209.10998 Fig. 1
+        caption: |-
+          Polaron-to-molecule phase transition within non-Gaussian variational states for $m_{\mathrm{imp}} = 5 m_b$, $k_\Lambda = 5 k_F$, $\delta_p = k_F / 8$. (a) Polaron dispersion shifting its global minimum from $K_0 = 0$ to $K_0 = k_F$ as $(k_F a_{\mathrm{2D}})^{-1}$ increases; (b) predicted first-order transition near $(k_F a_{\mathrm{2D}})^{-1} = 1.37$; (c) quasiparticle residue $\mathcal{Z}$ remaining finite at $K_0 = 0$ while staying near zero at $K_0 = k_F$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2209_fig1_heavy.webp
-            alt: gaussianx 2209.10998 Fig. 1
+        image: dolgirev_qu_fermi_polaron/repro_2209_fig1_heavy.webp
+        alt: gaussianx 2209.10998 Fig. 1
       result: |-
         `FermiPolaron2DCartesian.box` uses the exact paper grid resolution ($k_\Lambda = 5 k_F, \delta_p = k_F / 8$, 5013 modes, $N_F = 197$). It compares all five dispersion curves in (a). In (b), the linear energy difference $(E_{k_F} - E_0)/E_F$ runs from $+3.795\times 10^{-2}$ ($x = 1.1$) to $-1.483\times 10^{-2}$ ($x = 1.5$). The first-order crossing occurs at $(k_F a_{\mathrm{2D}})^{-1}_c = 1.375$ (paper: $1.37$). Panel (c) matches the residue contrast: $\mathcal{Z}(0)$ drops from $0.314$ to $0.209$, while $\mathcal{Z}(k_F)$ stays near zero ($0.0115 \to 0.0066$).
 
@@ -471,20 +416,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2209.10998 Fig. 2
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2209_fig2_crossing.webp
-            alt: Published 2209.10998 Fig. 2
-        captions:
-          - source: arXiv:2209.10998 Fig. 2
-            text: |-
-              Comparison to existing methods. (a) Energies of polaronic and molecular states versus $(k_F a_{\mathrm{2D}})^{-1}$ for equal masses $m_{\mathrm{imp}} = m_b$ ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$), compared against diffusion Monte Carlo (Vlietinck et al.) and Chevy-ansatz calculations (Parish & Levinsen 2013); the NGS transition lies near $(k_F a_{\mathrm{2D}})^{-1} = 2.2$. (b, c) Conceptual schematics of polaronic and molecular states.
-            ref: 2209-fig2
+        source: arXiv:2209.10998 Fig. 2
+        ref: 2209-fig2
+        image: dolgirev_qu_fermi_polaron/orig_2209_fig2_crossing.webp
+        alt: Published 2209.10998 Fig. 2
+        caption: |-
+          Comparison to existing methods. (a) Energies of polaronic and molecular states versus $(k_F a_{\mathrm{2D}})^{-1}$ for equal masses $m_{\mathrm{imp}} = m_b$ ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$), compared against diffusion Monte Carlo (Vlietinck et al.) and Chevy-ansatz calculations (Parish & Levinsen 2013); the NGS transition lies near $(k_F a_{\mathrm{2D}})^{-1} = 2.2$. (b, c) Conceptual schematics of polaronic and molecular states.
       calculation:
-        title: gaussianx — Compared (a)
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2209_fig2_crossing.webp
-            alt: gaussianx 2209.10998 Fig. 2(a)
+        label: a
+        image: dolgirev_qu_fermi_polaron/repro_2209_fig2_crossing.webp
+        alt: gaussianx 2209.10998 Fig. 2(a)
       result: |-
         `FermiPolaron2DRadial` runs on the exact paper grid ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$). The polaronic branch hits a minimum of $-0.7260\,E_F$ at $x = 0.65$ (printed $-0.72\,E_F$). The polaron–molecule crossing sits at $(k_F a_{\mathrm{2D}})^{-1}_c = 2.232$ and $(E - E_{\mathrm{FS}} + E_B)/E_F = -0.3519$ (printed $\approx 2.2, -0.35$). At $x = 4.0$, the molecular energy is $-0.4957\,E_F$ (printed $-0.496\,E_F$).
 
@@ -495,20 +436,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2209.10998 Fig. 3
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2209_fig3_residues.webp
-            alt: Published 2209.10998 Fig. 3
-        captions:
-          - source: arXiv:2209.10998 Fig. 3
-            text: |-
-              Various residues and their convergence with UV cutoff $k_\Lambda$ and momentum spacing $\delta_p$, with solid lines denoting extrapolation to $k_\Lambda \to \infty$, $\delta_p \to 0$ ($m_{\mathrm{imp}} = m_b$, $n_\Lambda = 8$). (a) Molecular residue $\mathcal{Z}$ (and polaronic $\mathcal{Z}$ inset); (b) molecular overlap $\mathcal{Z}_B$ (and Yosida molecular residue $\mathcal{Z}_M$ inset).
-            ref: 2209-fig3
+        source: arXiv:2209.10998 Fig. 3
+        ref: 2209-fig3
+        image: dolgirev_qu_fermi_polaron/orig_2209_fig3_residues.webp
+        alt: Published 2209.10998 Fig. 3
+        caption: |-
+          Various residues and their convergence with UV cutoff $k_\Lambda$ and momentum spacing $\delta_p$, with solid lines denoting extrapolation to $k_\Lambda \to \infty$, $\delta_p \to 0$ ($m_{\mathrm{imp}} = m_b$, $n_\Lambda = 8$). (a) Molecular residue $\mathcal{Z}$ (and polaronic $\mathcal{Z}$ inset); (b) molecular overlap $\mathcal{Z}_B$ (and Yosida molecular residue $\mathcal{Z}_M$ inset).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2209_fig3_residues.webp
-            alt: gaussianx 2209.10998 Fig. 3
+        image: dolgirev_qu_fermi_polaron/repro_2209_fig3_residues.webp
+        alt: gaussianx 2209.10998 Fig. 3
       result: |-
         We solve on all three paper grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40, 20), (20, 40), (40, 40)\}$ and apply bilinear Richardson continuum extrapolation ($k_\Lambda \to \infty, \delta_p \to 0$). The continuum residues match every curve and inset at $x = 1, 2, 4$. Molecular $\mathcal{Z}$ vanishes rapidly ($0.045 \to 0.006 \to 0.0006$), while polaronic $\mathcal{Z}$ decays smoothly ($0.458 \to 0.208 \to 0.062$). Meanwhile, the molecular overlaps grow: $\mathcal{Z}_B = 0.317 \to 0.606 \to 0.830$ and $\mathcal{Z}_M = 0.714 \to 0.763 \to 0.832$.
 
@@ -518,20 +454,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2209.10998 Fig. 5
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2209_fig5_pol_ramsey.webp
-            alt: Published 2209.10998 Fig. 5
-        captions:
-          - source: arXiv:2209.10998 Fig. 5
-            text: |-
-              Polaronic spectral properties. Left (a–c) and right (d–f) panels correspond to the polaronic ground state $(k_F a_{\mathrm{2D}})^{-1} = 1$ and the molecular ground state $(k_F a_{\mathrm{2D}})^{-1} = 4$, respectively. Panels (c) and (f) display the evolution of the real-space density $\delta\rho(r, t) = \rho(r, t) - \rho(r, 0)$ in units of $k_F^2$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $n_\Lambda = 8$).
-            ref: 2209-fig5
+        source: arXiv:2209.10998 Fig. 5
+        ref: 2209-fig5
+        image: dolgirev_qu_fermi_polaron/orig_2209_fig5_pol_ramsey.webp
+        alt: Published 2209.10998 Fig. 5
+        caption: |-
+          Polaronic spectral properties. Left (a–c) and right (d–f) panels correspond to the polaronic ground state $(k_F a_{\mathrm{2D}})^{-1} = 1$ and the molecular ground state $(k_F a_{\mathrm{2D}})^{-1} = 4$, respectively. Panels (c) and (f) display the evolution of the real-space density $\delta\rho(r, t) = \rho(r, t) - \rho(r, 0)$ in units of $k_F^2$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $n_\Lambda = 8$).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2209_fig5_pol_ramsey.webp
-            alt: gaussianx 2209.10998 Fig. 5
+        image: dolgirev_qu_fermi_polaron/repro_2209_fig5_pol_ramsey.webp
+        alt: gaussianx 2209.10998 Fig. 5
       result: |-
         `evolve_2d_radial_ramsey` ($k_\Lambda = 20 k_F, \delta_p = k_F / 20, n_\Lambda = 8, T E_F = 25$) conserves unitarity to $\le 9.6\times 10^{-13}$ and energy to $\le 2.3\times 10^{-5}$. At $x = 1$, we find $|S(T)| = 0.513$, with $\mathcal{A}(\omega)$ peaks at the attractive ($-2.63\,E_F$) and repulsive ($+1.80\,E_F$) polarons. The real-space fermion pileup in (c) reaches $\max\delta\rho = 2.90\,k_F^2$ (published $[0, 3]$ color scale). At $x = 4$, $|S(T)| = 0.726$ and $\mathcal{A}(\omega)$ resolves all three peaks: molecule ($-32.27\,E_F$), attractive polaron ($-30.87\,E_F$), and repulsive polaron ($+1.70\,E_F$). Rapid coherent beating in (f) reaches $\max\delta\rho = 1.70\,k_F^2$ (published $[0, 2]$).
 
@@ -541,20 +472,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2209.10998 Fig. 6
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2209_fig6_mol_rf.webp
-            alt: Published 2209.10998 Fig. 6
-        captions:
-          - source: arXiv:2209.10998 Fig. 6
-            text: |-
-              Same as Fig. 5, showing molecular spectral properties starting from an initial tightly bound dimer with $(k_F a_X)^{-1} = 4$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $n_\Lambda = 8$).
-            ref: 2209-fig6
+        source: arXiv:2209.10998 Fig. 6
+        ref: 2209-fig6
+        image: dolgirev_qu_fermi_polaron/orig_2209_fig6_mol_rf.webp
+        alt: Published 2209.10998 Fig. 6
+        caption: |-
+          Same as Fig. 5, showing molecular spectral properties starting from an initial tightly bound dimer with $(k_F a_X)^{-1} = 4$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $n_\Lambda = 8$).
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2209_fig6_mol_rf.webp
-            alt: gaussianx 2209.10998 Fig. 6
+        image: dolgirev_qu_fermi_polaron/repro_2209_fig6_mol_rf.webp
+        alt: gaussianx 2209.10998 Fig. 6
       result: |-
         We initialize `evolve_2d_radial_ramsey` in `molecular_wavefunction_radial(kind="B", inv_kFa_X=4.0)`. Evolution conserves unitarity to $\le 9.7\times 10^{-13}$ and energy to $\le 2.1\times 10^{-4}$. At $x = 1$, $|S_B(T)| = 0.351$, and $\mathcal{A}_B(\omega)$ peaks at $-1.88\,E_F$ with a broad positive continuum tail. Rapid dimer expansion depletes short-range density in (c) to $\min\delta\rho = -12.45\,k_F^2$ (published $[-12, 0]$ scale). At $x = 4$, $|S_B(T)| = 0.830$ oscillates coherently at $-32.30\,E_F$. Panel (f) shows weak density relaxation to $\min\delta\rho = -0.404\,k_F^2$ (published $[-0.5, 0]$).
 
@@ -564,19 +490,14 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2209.10998 Fig. 7
-        images:
-          - path: dolgirev_qu_fermi_polaron/orig_2209_fig7_cm_dos.webp
-            alt: Published 2209.10998 Fig. 7
-        captions:
-          - source: arXiv:2209.10998 Fig. 7
-            text: |-
-              Density of states $\nu(\omega)$ of collective excitations at $K_0 = 0$ for the noninteracting case $g = 0$ (solid black), the polaronic ground state $(k_F a_{\mathrm{2D}})^{-1} = 1$ (dashed yellow), and the molecular ground state $(k_F a_{\mathrm{2D}})^{-1} = 4$ (dotted teal), using $k_F = 10 \delta_p$, $k_\Lambda = 10 k_F$, $n_\Lambda = 10$.
-            ref: 2209-fig7
+        source: arXiv:2209.10998 Fig. 7
+        ref: 2209-fig7
+        image: dolgirev_qu_fermi_polaron/orig_2209_fig7_cm_dos.webp
+        alt: Published 2209.10998 Fig. 7
+        caption: |-
+          Density of states $\nu(\omega)$ of collective excitations at $K_0 = 0$ for the noninteracting case $g = 0$ (solid black), the polaronic ground state $(k_F a_{\mathrm{2D}})^{-1} = 1$ (dashed yellow), and the molecular ground state $(k_F a_{\mathrm{2D}})^{-1} = 4$ (dotted teal), using $k_F = 10 \delta_p$, $k_\Lambda = 10 k_F$, $n_\Lambda = 10$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: dolgirev_qu_fermi_polaron/repro_2209_fig7_cm_dos.webp
-            alt: gaussianx 2209.10998 Fig. 7
+        image: dolgirev_qu_fermi_polaron/repro_2209_fig7_cm_dos.webp
+        alt: gaussianx 2209.10998 Fig. 7
       result: |-
         We solve the exact 2D radial $K_0 = 0$ RPA problem in even and odd angular-momentum sectors. Diagonalization uses Cholesky symmetric reduction (Eqs. 28–31 of `2209.10998`). All three curves collapse onto the smooth free-fermion continuum. Their peaks sit at $\omega / E_F = 3.40, 3.35, 3.50$. Unlike 1D (`arXiv:2008.02416` Fig. 1), no sharp discrete collective peak appears.

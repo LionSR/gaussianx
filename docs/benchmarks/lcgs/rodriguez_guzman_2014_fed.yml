@@ -352,20 +352,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 2
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig2_4x4_err.webp
-            alt: Published 1408.2567 Fig. 2
-        captions:
-          - source: arXiv:1408.2567 Fig. 2
-            text: |-
-              Relative energy errors obtained with the GHF-FED approach based on $n = 10$ transformations (red diamonds) are compared with the ones obtained within SR calculations (blue diamonds) as well as with VMC results based on a CPS-Pfaffian ansatz (black diamonds). Results are shown for a half-filled $4 \times 4$ lattice and onsite interactions of $U = 2t, 4t, 8t, 12t$ and $16t$.
-            ref: fig2
+        source: arXiv:1408.2567 Fig. 2
+        ref: fig2
+        image: rodriguez_guzman_2014_fed/orig_1408_fig2_4x4_err.webp
+        alt: Published 1408.2567 Fig. 2
+        caption: |-
+          Relative energy errors obtained with the GHF-FED approach based on $n = 10$ transformations (red diamonds) are compared with the ones obtained within SR calculations (blue diamonds) as well as with VMC results based on a CPS-Pfaffian ansatz (black diamonds). Results are shown for a half-filled $4 \times 4$ lattice and onsite interactions of $U = 2t, 4t, 8t, 12t$ and $16t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp
-            alt: gaussianx 1408.2567 Fig. 2
+        image: rodriguez_guzman_2014_fed/repro_1408_fig2_4x4_err.webp
+        alt: gaussianx 1408.2567 Fig. 2
         scope: Partial · 1 and 6 determinants
       result: |-
         We run local `UHF-SR` ($n = 1$) and `UHF-FED` ($n = 6$) with exact $\mathrm{SU}(2) \times T_{\mathbf{r}} \times D_4$ projection onto $^1A_1$ (`k = (0, 0)`). With only $n = 6$ collinear determinants, `UHF-FED` beats published CPS-Pfaffian VMC at $U = 4t$ (`0.075%` vs. `0.69%`), $U = 8t$ (`0.422%` vs. `0.93%`), and $U = 16t$ (`0.387%` vs. `0.41%`). Larger $n$ and non-collinear GHF determinants push the $U = 2t$ (`3.64%`) and $U = 12t$ (`2.28%`) errors toward `< 0.01%`.
@@ -375,20 +370,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 3
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig3_kappa.webp
-            alt: Published 1408.2567 Fig. 3
-        captions:
-          - source: arXiv:1408.2567 Fig. 3
-            text: |-
-              The percentage of correlation energy $\kappa$ obtained with the GHF-FED approximation is plotted as a function of the inverse of the number $n$ of transformations for the half-filled $6 \times 6$ (red curve) and $8 \times 8$ (blue curve) lattices. Results are shown for $U = 4t$.
-            ref: fig3
+        source: arXiv:1408.2567 Fig. 3
+        ref: fig3
+        image: rodriguez_guzman_2014_fed/orig_1408_fig3_kappa.webp
+        alt: Published 1408.2567 Fig. 3
+        caption: |-
+          The percentage of correlation energy $\kappa$ obtained with the GHF-FED approximation is plotted as a function of the inverse of the number $n$ of transformations for the half-filled $6 \times 6$ (red curve) and $8 \times 8$ (blue curve) lattices. Results are shown for $U = 4t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig3_kappa.webp
-            alt: gaussianx 1408.2567 Fig. 3
+        image: rodriguez_guzman_2014_fed/repro_1408_fig3_kappa.webp
+        alt: gaussianx 1408.2567 Fig. 3
         scope: Partial · up to 4 determinants
       result: |-
         The correlation-energy recovery $\kappa(1/n) = 100 \times (E_{\mathrm{RHF}} - E_{\mathrm{FED}}) / (E_{\mathrm{RHF}} - E_{\mathrm{AFQMC}})$ grows monotonically with $n$ at $U = 4t$. On $6\times 6$ ($^1B_1$), $\kappa$ rises from `95.50%` ($n = 1$) to **`96.02%`** ($n = 4$, $E = -30.4565t$ vs. $E_{\mathrm{RHF}} = -20.000t$). On $8\times 8$ ($^1A_1$), $\kappa$ rises from `79.56%` ($n = 1$) to **`80.22%`** ($n = 3$, $E = -51.5625t$ vs. $E_{\mathrm{RHF}} = -37.255t$). Both lattices follow the published $6\times 6 > 8\times 8$ ordering and smooth $1/n \to 0$ trend.
@@ -398,20 +388,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 4
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig4_stripes_u8.webp
-            alt: Published 1408.2567 Fig. 4
-        captions:
-          - source: arXiv:1408.2567 Fig. 4
-            text: |-
-              The spin $\xi^r(\mathbf{i})$ and charge $\xi_{\mathrm{ch}}^r(\mathbf{i})$ densities obtained with some typical intrinsic determinants resulting from the UHF-FED variational scheme are depicted in panels (a) to (c) and (d) to (f), respectively. Results are shown for the $16 \times 4$ lattice with $N_e = 56$ electrons at $U = 8t$. The size of the circles is proportional to the value of the densities at a given lattice site $\mathbf{i}$. Blue (red) circles refer to spin-up (down) in panels (a) to (c) and positive (negative) charge in panels (d) to (f).
-            ref: fig4
+        source: arXiv:1408.2567 Fig. 4
+        ref: fig4
+        image: rodriguez_guzman_2014_fed/orig_1408_fig4_stripes_u8.webp
+        alt: Published 1408.2567 Fig. 4
+        caption: |-
+          The spin $\xi^r(\mathbf{i})$ and charge $\xi_{\mathrm{ch}}^r(\mathbf{i})$ densities obtained with some typical intrinsic determinants resulting from the UHF-FED variational scheme are depicted in panels (a) to (c) and (d) to (f), respectively. Results are shown for the $16 \times 4$ lattice with $N_e = 56$ electrons at $U = 8t$. The size of the circles is proportional to the value of the densities at a given lattice site $\mathbf{i}$. Blue (red) circles refer to spin-up (down) in panels (a) to (c) and positive (negative) charge in panels (d) to (f).
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig4_stripes_u8.webp
-            alt: gaussianx 1408.2567 Fig. 4
+        image: rodriguez_guzman_2014_fed/repro_1408_fig4_stripes_u8.webp
+        alt: gaussianx 1408.2567 Fig. 4
         scope: Partial · reduced basis
       result: |-
         Intrinsic determinants $r = 1, 2, 3$ come from `UHF-FED[n=3]` on $16\times 4$ ($N_e = 56$, $E = -31.5060t$). Panels (a–c) show strong staggered AFM spin domains, and panels (d–f) show hole-rich charge modulations.
@@ -421,19 +406,14 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 5
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig5_stripes_u2.webp
-            alt: Published 1408.2567 Fig. 5
-        captions:
-          - source: arXiv:1408.2567 Fig. 5
-            text: The same as Fig. 4 but for $U = 2t$.
-            ref: fig5
+        source: arXiv:1408.2567 Fig. 5
+        ref: fig5
+        image: rodriguez_guzman_2014_fed/orig_1408_fig5_stripes_u2.webp
+        alt: Published 1408.2567 Fig. 5
+        caption: The same as Fig. 4 but for $U = 2t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig5_stripes_u2.webp
-            alt: gaussianx 1408.2567 Fig. 5
+        image: rodriguez_guzman_2014_fed/repro_1408_fig5_stripes_u2.webp
+        alt: gaussianx 1408.2567 Fig. 5
         scope: Partial · reduced basis
       result: |-
         Intrinsic determinants $r = 1, 2, 3$ come from `UHF-FED[n=3]` on $16\times 4$ ($N_e = 56$, $E = -81.2797t$). At weak coupling $U = 2t$, spin-density modulation is weaker and charge fluctuations are broader than at $U = 8t$ in Fig. 4.
@@ -443,20 +423,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 6
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig6_nk_4x4.webp
-            alt: Published 1408.2567 Fig. 6
-        captions:
-          - source: arXiv:1408.2567 Fig. 6
-            text: |-
-              The momentum distribution provided by GHF-FED calculations (black diamonds), based on $n = 40$ transformations (see Table I), is compared with that obtained within the SR-GHF-CPQMC approach (blue diamonds) as well as with ED results (red diamonds). Results are shown for a $4 \times 4$ lattice with $N_e = 14$ electrons at $U = 8t$.
-            ref: fig6
+        source: arXiv:1408.2567 Fig. 6
+        ref: fig6
+        image: rodriguez_guzman_2014_fed/orig_1408_fig6_nk_4x4.webp
+        alt: Published 1408.2567 Fig. 6
+        caption: |-
+          The momentum distribution provided by GHF-FED calculations (black diamonds), based on $n = 40$ transformations (see Table I), is compared with that obtained within the SR-GHF-CPQMC approach (blue diamonds) as well as with ED results (red diamonds). Results are shown for a $4 \times 4$ lattice with $N_e = 14$ electrons at $U = 8t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig6_nk_4x4.webp
-            alt: gaussianx 1408.2567 Fig. 6
+        image: rodriguez_guzman_2014_fed/repro_1408_fig6_nk_4x4.webp
+        alt: gaussianx 1408.2567 Fig. 6
         scope: Partial · 4 determinants
       result: |-
         We evaluate exact symmetry-projected $n(q_x, q_y)$ from `UHF-FED[n=4]` along $(0,0) \to (0,1) \to (0,2) \to (1,2) \to (2,2) \to (1,1) \to (0,0)$ (in units of $\pi/2$). The values `1.765, 1.604, 0.331, 0.239, 0.168, 1.002, 1.765` closely match published ED (`1.75, 1.59, 0.33, 0.27, 0.17, 1.00, 1.75`) along the full Brillouin-zone path.
@@ -466,20 +441,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 7
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig7_sq_4x4.webp
-            alt: Published 1408.2567 Fig. 7
-        captions:
-          - source: arXiv:1408.2567 Fig. 7
-            text: |-
-              Fourier transforms of the GHF-FED ground-state spin-spin correlation functions in real space for a $4 \times 4$ lattice with $N_e = 14$ electrons (black diamonds) are compared with CPQMC results based on trial wave functions with symmetries (orange diamonds). ED values are depicted with red diamonds. Results are shown for the onsite interactions $4t$ (a), $8t$ (b) and $12t$ (c).
-            ref: fig7
+        source: arXiv:1408.2567 Fig. 7
+        ref: fig7
+        image: rodriguez_guzman_2014_fed/orig_1408_fig7_sq_4x4.webp
+        alt: Published 1408.2567 Fig. 7
+        caption: |-
+          Fourier transforms of the GHF-FED ground-state spin-spin correlation functions in real space for a $4 \times 4$ lattice with $N_e = 14$ electrons (black diamonds) are compared with CPQMC results based on trial wave functions with symmetries (orange diamonds). ED values are depicted with red diamonds. Results are shown for the onsite interactions $4t$ (a), $8t$ (b) and $12t$ (c).
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig7_sq_4x4.webp
-            alt: gaussianx 1408.2567 Fig. 7
+        image: rodriguez_guzman_2014_fed/repro_1408_fig7_sq_4x4.webp
+        alt: gaussianx 1408.2567 Fig. 7
         scope: Partial · reduced basis
       result: |-
         Exact translation-averaged $S(q_x, q_y)$ from `UHF-FED[n=4]` obeys the singlet sum rule $S(0, 0) = 0$ to $10^{-16}$. It reproduces the primary AFM peak at $(\pi, \pi)$ (`2.21` vs. ED `2.18` at $U = 4t$; `2.73` vs. `2.57` at $U = 8t$; `2.80` vs. `2.48` at $U = 12t$). It also captures the secondary peaks at $(2, 3)$ and $(0, 2)$ for all three values of $U$.
@@ -489,20 +459,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 8
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig8_16x4_corr.webp
-            alt: Published 1408.2567 Fig. 8
-        captions:
-          - source: arXiv:1408.2567 Fig. 8
-            text: |-
-              Momentum distribution provided by UHF-FED calculations, based on $n = 40$ transformations, for the $16 \times 4$ lattice with $N_e = 56$ electrons is shown in the top panel while the middle and bottom panels depict the Fourier transforms of the SSCFs and CCCFs in real space. Only the upper right quarter of the Brillouin zone is shown. Results are presented for $U = 2t, 4t, 8t$, and $12t$.
-            ref: fig8
+        source: arXiv:1408.2567 Fig. 8
+        ref: fig8
+        image: rodriguez_guzman_2014_fed/orig_1408_fig8_16x4_corr.webp
+        alt: Published 1408.2567 Fig. 8
+        caption: |-
+          Momentum distribution provided by UHF-FED calculations, based on $n = 40$ transformations, for the $16 \times 4$ lattice with $N_e = 56$ electrons is shown in the top panel while the middle and bottom panels depict the Fourier transforms of the SSCFs and CCCFs in real space. Only the upper right quarter of the Brillouin zone is shown. Results are presented for $U = 2t, 4t, 8t$, and $12t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig8_16x4_corr.webp
-            alt: gaussianx 1408.2567 Fig. 8
+        image: rodriguez_guzman_2014_fed/repro_1408_fig8_16x4_corr.webp
+        alt: gaussianx 1408.2567 Fig. 8
         scope: Partial · 3 determinants
       result: |-
         We compute translation-averaged projected observables on $16\times 4$ ($N = 64, N_e = 56$) with `UHF-FED[n=3]` at $U = 2, 4, 8, 12t$. Top: the Fermi step in $n(\mathbf{q})$ broadens as $U$ grows. Middle: a sharp AFM peak in $S(\mathbf{q})$ forms near $(\pi, \pi)$ from $U = 2t$ to $12t$, while $S(0, 0) = 0$ holds. Bottom: $D(0, 0) = 0$ holds exactly, and the peak of $D(\mathbf{q})$ drops from `0.746` at $U = 2t$ to `0.189` at $U = 12t$.
@@ -512,20 +477,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1408.2567 Fig. 9
-        images:
-          - path: rodriguez_guzman_2014_fed/orig_1408_fig9_16x4_pair.webp
-            alt: Published 1408.2567 Fig. 9
-        captions:
-          - source: arXiv:1408.2567 Fig. 9
-            text: |-
-              Fourier transforms of the $2s$ (extended $s$-wave) and $2d$ ($d_{x^2 - y^2}$-wave) PCFs provided by UHF-FED calculations, based on $n = 40$ transformations, for the $16 \times 4$ lattice with $N_e = 56$ electrons are depicted, with (v.c.) and without (non v.c.) vertex corrections, in the top and bottom panels. Results are shown for $U = 12t$.
-            ref: fig9
+        source: arXiv:1408.2567 Fig. 9
+        ref: fig9
+        image: rodriguez_guzman_2014_fed/orig_1408_fig9_16x4_pair.webp
+        alt: Published 1408.2567 Fig. 9
+        caption: |-
+          Fourier transforms of the $2s$ (extended $s$-wave) and $2d$ ($d_{x^2 - y^2}$-wave) PCFs provided by UHF-FED calculations, based on $n = 40$ transformations, for the $16 \times 4$ lattice with $N_e = 56$ electrons are depicted, with (v.c.) and without (non v.c.) vertex corrections, in the top and bottom panels. Results are shown for $U = 12t$.
       calculation:
-        title: gaussianx
-        images:
-          - path: rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp
-            alt: gaussianx 1408.2567 Fig. 9
+        image: rodriguez_guzman_2014_fed/repro_1408_fig9_16x4_pair.webp
+        alt: gaussianx 1408.2567 Fig. 9
         scope: Partial · reduced basis
       result: |-
         We evaluate exact projected $M_{2s}(\mathbf{q})$ (top) and $M_{2d}(\mathbf{q})$ (bottom) at $U = 12t$ on $16\times 4$, with (`v.c.`) and without (`non v.c.`) vertex-correction subtraction. Both panels match the published amplitudes at $\mathbf{q} = (0, 0)$ ($\sim 9$ uncorrected, $\sim 4\text{–}5$ vertex-corrected) and their monotonic decay along $q_x$ and $q_y$.

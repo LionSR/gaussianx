@@ -294,20 +294,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 2
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig2_coopbind.webp
-            alt: Published 2108.03175 Fig. 2
-        captions:
-          - source: arXiv:2108.03175 Fig. 2
-            text: |-
-              The energy per particle $E/\langle N \rangle$ as a contour plot as a function of the number of particles $\langle N \rangle$ and the scattering length $a$ in terms of the three-body parameter $\Lambda$, for $M/m = 6/133$. The energy is given in units of $\Lambda^2/M$. The bold line indicates the critical scattering length at which a bound state first appears.
-            ref: 2108-fig2
+        source: arXiv:2108.03175 Fig. 2
+        ref: 2108-fig2
+        image: christianen_bose_polaron/orig_2108_fig2_coopbind.webp
+        alt: Published 2108.03175 Fig. 2
+        caption: |-
+          The energy per particle $E/\langle N \rangle$ as a contour plot as a function of the number of particles $\langle N \rangle$ and the scattering length $a$ in terms of the three-body parameter $\Lambda$, for $M/m = 6/133$. The energy is given in units of $\Lambda^2/M$. The bold line indicates the critical scattering length at which a bound state first appears.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig2_coopbind.webp
-            alt: gaussianx 2108.03175 Fig. 2
+        image: christianen_bose_polaron/repro_2108_fig2_coopbind.webp
+        alt: gaussianx 2108.03175 Fig. 2
       result: |-
         `solve_vacuum_cluster` ($l_{\max} = 6$) evolves the pure squeezing matrix $\xi^{(\ell)}$ in projected imaginary time. It fixes the particle number $\langle\hat N\rangle$ in vacuum ($n_0 = 0, a_B = 0$). The critical threshold $a_c\Lambda$ moves monotonically from $-5.59$ at $\langle N\rangle = 0.1$ (approaching $a_-\Lambda = -5.685$) to $-4.22$ at $\langle N\rangle = 0.90$. It reaches $-1.23$ at $\langle N\rangle = 11.6$ and $-0.528$ at $\langle N\rangle = 50$. The binding energy contours $E/\langle N\rangle$ span $0$ to $-0.075\,\Lambda^2/M$.
 
@@ -316,20 +311,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 3
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig3_clustersize.webp
-            alt: Published 2108.03175 Fig. 3
-        captions:
-          - source: arXiv:2108.03175 Fig. 3
-            text: |-
-              Spatial extent $R$ (defined in [Eq. (33)][2108-eq33]) of an Efimov cluster as a function of the number of particles $\langle \hat{N} \rangle$ and the scattering length (indicated by color). The mass ratio $M/m = 6/133$.
-            ref: 2108-fig3
+        source: arXiv:2108.03175 Fig. 3
+        ref: 2108-fig3
+        image: christianen_bose_polaron/orig_2108_fig3_clustersize.webp
+        alt: Published 2108.03175 Fig. 3
+        caption: |-
+          Spatial extent $R$ (defined in [Eq. (33)][2108-eq33]) of an Efimov cluster as a function of the number of particles $\langle \hat{N} \rangle$ and the scattering length (indicated by color). The mass ratio $M/m = 6/133$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig3_clustersize.webp
-            alt: gaussianx 2108.03175 Fig. 3
+        image: christianen_bose_polaron/repro_2108_fig3_clustersize.webp
+        alt: gaussianx 2108.03175 Fig. 3
       result: |-
         `SphericalBosePolaron.cluster_radius` computes the cluster size along six cuts at scattering lengths $a\Lambda \in \{-7, -6, -5, -4, -3, -2\}$. The spatial extent $R\Lambda$ shrinks smoothly from $2.42$ ($a\Lambda = -6, \langle N\rangle = 0.1$) and $2.20$ ($a\Lambda = -7, \langle N\rangle = 0.1$) down to $1.38\text{–}1.42$ at $\langle N\rangle = 50$. Each curve ends on the left at its critical binding particle number $N_c(a)$.
 
@@ -338,20 +328,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 4
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig4_coopekin.webp
-            alt: Published 2108.03175 Fig. 4
-        captions:
-          - source: arXiv:2108.03175 Fig. 4
-            text: |-
-              The kinetic energy of the bosons (a) and the impurity (b) compared to the total interaction energy, as a function of the scattering length $a$ (in terms of $\Lambda$), for several values of $\langle N \rangle$ and $M/m = 6/133$. The legend displayed in panel (a) also corresponds to panel (b).
-            ref: 2108-fig4
+        source: arXiv:2108.03175 Fig. 4
+        ref: 2108-fig4
+        image: christianen_bose_polaron/orig_2108_fig4_coopekin.webp
+        alt: Published 2108.03175 Fig. 4
+        caption: |-
+          The kinetic energy of the bosons (a) and the impurity (b) compared to the total interaction energy, as a function of the scattering length $a$ (in terms of $\Lambda$), for several values of $\langle N \rangle$ and $M/m = 6/133$. The legend displayed in panel (a) also corresponds to panel (b).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig4_coopekin.webp
-            alt: gaussianx 2108.03175 Fig. 4
+        image: christianen_bose_polaron/repro_2108_fig4_coopekin.webp
+        alt: gaussianx 2108.03175 Fig. 4
       result: |-
         `SphericalBosePolaron.energy_components` splits the energy for particle numbers $\langle N\rangle \in \{0.5, 1, 2, 4, 8, 16, 32\}$. At $a\Lambda = -8$, the impurity ratio $E_{\mathrm{kin}}^{(\mathrm{imp})}/|E_{\mathrm{int}}|$ falls from $0.81$ ($\langle N\rangle = 0.5$) to $0.33$ ($\langle N\rangle = 32$). The boson ratio $E_{\mathrm{kin}}^{(\mathrm{bos})}/|E_{\mathrm{int}}|$ stays near $0.10$. This drop shows that suppressing impurity recoil drives many-body cooperative binding.
 
@@ -360,20 +345,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 6
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig6_lics_z.webp
-            alt: Published 2108.03175 Fig. 6
-        captions:
-          - source: arXiv:2108.03175 Fig. 6
-            text: |-
-              The quasiparticle weight $Z$ as a function of the interparticle distance $n_0^{-1/3} \Lambda$ and scattering length $a$ for mass ratio $M/m = 6/133$. Two different interboson scattering lengths are chosen: (a) $a_B \Lambda = 0.01$ and (b) $a_B \Lambda = 0.1$. The black solid line indicates the critical scattering length $a^*$ at which the polaron breaks down. The dotted line in (b) corresponds to the solid line in (a). The red region close to the solid line in (a) is a region of dynamic instability. The dashed lines indicate contours of the quasiparticle weight $Z_{\mathrm{MF}}$ obtained from mean-field theory.
-            ref: 2108-fig6
+        source: arXiv:2108.03175 Fig. 6
+        ref: 2108-fig6
+        image: christianen_bose_polaron/orig_2108_fig6_lics_z.webp
+        alt: Published 2108.03175 Fig. 6
+        caption: |-
+          The quasiparticle weight $Z$ as a function of the interparticle distance $n_0^{-1/3} \Lambda$ and scattering length $a$ for mass ratio $M/m = 6/133$. Two different interboson scattering lengths are chosen: (a) $a_B \Lambda = 0.01$ and (b) $a_B \Lambda = 0.1$. The black solid line indicates the critical scattering length $a^*$ at which the polaron breaks down. The dotted line in (b) corresponds to the solid line in (a). The red region close to the solid line in (a) is a region of dynamic instability. The dashed lines indicate contours of the quasiparticle weight $Z_{\mathrm{MF}}$ obtained from mean-field theory.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig6_lics_z.webp
-            alt: gaussianx 2108.03175 Fig. 6
+        image: christianen_bose_polaron/repro_2108_fig6_lics_z.webp
+        alt: gaussianx 2108.03175 Fig. 6
       result: |-
         `solve_bose_polaron` ($l_{\max} = 9$) uses a hybrid Faddeev–Sylvester and Red–Black Bogoliubov solver. At low density ($n_0^{-1/3}\Lambda = 400$), the breakdown length $a^*\Lambda$ reaches $-5.675$, approaching $a_-\Lambda = -5.685$ for both values of $a_B$. At high density ($n_0^{-1/3}\Lambda = 2$), breakdown moves to $a^*\Lambda = -0.260$ ($a_B\Lambda = 0.01$) and $-0.540$ ($a_B\Lambda = 0.1$). Both the $a^*$ boundary and the dashed $Z_{\mathrm{MF}}$ contours match the published figure.
 
@@ -382,20 +362,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 7
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig7_colmech.webp
-            alt: Published 2108.03175 Fig. 7
-        captions:
-          - source: arXiv:2108.03175 Fig. 7
-            text: |-
-              The number of excitations $\langle \hat{N}_{\mathrm{ex}} \rangle$ contained in the polaron cloud compared to the critical number of particles needed for bound state formation. Dashed/dotted lines indicate $\langle \hat{N}_{\mathrm{ex}} \rangle$ as a function of $a\Lambda$ using a Gaussian/coherent state variational ansatz for several background densities at (a) $a_B\Lambda = 0.01$ and (b) $a_B\Lambda = 0.1$. The black solid line indicates the vacuum critical particle number $a_c$ from Fig. 2. Colored solid lines indicate the number of particles needed to form a bound state lower in energy than the polaron in the presence of a condensate; crosses mark Gaussian-state destabilization and diamonds mark the onset of dynamical instability.
-            ref: 2108-fig7
+        source: arXiv:2108.03175 Fig. 7
+        ref: 2108-fig7
+        image: christianen_bose_polaron/orig_2108_fig7_colmech.webp
+        alt: Published 2108.03175 Fig. 7
+        caption: |-
+          The number of excitations $\langle \hat{N}_{\mathrm{ex}} \rangle$ contained in the polaron cloud compared to the critical number of particles needed for bound state formation. Dashed/dotted lines indicate $\langle \hat{N}_{\mathrm{ex}} \rangle$ as a function of $a\Lambda$ using a Gaussian/coherent state variational ansatz for several background densities at (a) $a_B\Lambda = 0.01$ and (b) $a_B\Lambda = 0.1$. The black solid line indicates the vacuum critical particle number $a_c$ from Fig. 2. Colored solid lines indicate the number of particles needed to form a bound state lower in energy than the polaron in the presence of a condensate; crosses mark Gaussian-state destabilization and diamonds mark the onset of dynamical instability.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig7_colmech.webp
-            alt: gaussianx 2108.03175 Fig. 7
+        image: christianen_bose_polaron/repro_2108_fig7_colmech.webp
+        alt: gaussianx 2108.03175 Fig. 7
       result: |-
         At $a_B\Lambda = 0.01$ (panel a), breakdown occurs at $a^*\Lambda = -0.516, -0.909, -1.637, -3.584, -5.044$ for $n_0^{-1/3}\Lambda = 5, 10, 20, 50, 100$. The cloud populations are $\langle\hat N_{\mathrm{ex}}\rangle = 15.6, 29.6, 62.4, 127.3, 14.5$, which lie $17\times\text{–}103\times$ above mean field. At $a_B\Lambda = 0.1$ (panel b), breakdown moves to $a^*\Lambda = -0.792, -1.267, -2.141, -4.168, -5.334$, with $4.3\times\text{–}12\times$ enhancement over mean field.
 
@@ -411,20 +386,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 8
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig8_lics_e.webp
-            alt: Published 2108.03175 Fig. 8
-        captions:
-          - source: arXiv:2108.03175 Fig. 8
-            text: |-
-              The energy difference $(E - E_{\mathrm{MF}})/E_{\mathrm{MF}}$ as a function of the density $n_0$ and scattering length $a$ for mass ratio $M/m = 6/133$ and two different interboson scattering lengths (a) $a_B \Lambda = 0.01$ and (b) $a_B \Lambda = 0.1$. The black solid lines indicate $a^*$. The dotted line in (b) corresponds to the solid line in (a). Note that the color scale is not linear, but cubic.
-            ref: 2108-fig8
+        source: arXiv:2108.03175 Fig. 8
+        ref: 2108-fig8
+        image: christianen_bose_polaron/orig_2108_fig8_lics_e.webp
+        alt: Published 2108.03175 Fig. 8
+        caption: |-
+          The energy difference $(E - E_{\mathrm{MF}})/E_{\mathrm{MF}}$ as a function of the density $n_0$ and scattering length $a$ for mass ratio $M/m = 6/133$ and two different interboson scattering lengths (a) $a_B \Lambda = 0.01$ and (b) $a_B \Lambda = 0.1$. The black solid lines indicate $a^*$. The dotted line in (b) corresponds to the solid line in (a). Note that the color scale is not linear, but cubic.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig8_lics_e.webp
-            alt: gaussianx 2108.03175 Fig. 8
+        image: christianen_bose_polaron/repro_2108_fig8_lics_e.webp
+        alt: gaussianx 2108.03175 Fig. 8
       result: |-
         The panels use the same cubic color scale (`PowerNorm(gamma=1/3)`). Near the breakdown boundary $a^*$, the quasiparticle weight $Z$ approaches $0$ and $\langle N_{\mathrm{ex}}\rangle$ exceeds mean field by two orders of magnitude. Even there, the fractional energy shift stays below $8\%$ across the full stable polaron region.
 
@@ -433,20 +403,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.03175 Fig. 9
-        images:
-          - path: christianen_bose_polaron/orig_2108_fig9_lina.webp
-            alt: Published 2108.03175 Fig. 9
-        captions:
-          - source: arXiv:2108.03175 Fig. 9
-            text: |-
-              (a) Quasiparticle weight $Z$ and (b) fractional energy difference $(E - E_{\mathrm{MF}})/E_{\mathrm{MF}}$ as a function of the density $n_0$ and scattering length $a$ for mass ratio $M/m = 6/23$ and $a_B \Lambda = 0.1$. Solid lines indicate the critical scattering length $a^*$.
-            ref: 2108-fig9
+        source: arXiv:2108.03175 Fig. 9
+        ref: 2108-fig9
+        image: christianen_bose_polaron/orig_2108_fig9_lina.webp
+        alt: Published 2108.03175 Fig. 9
+        caption: |-
+          (a) Quasiparticle weight $Z$ and (b) fractional energy difference $(E - E_{\mathrm{MF}})/E_{\mathrm{MF}}$ as a function of the density $n_0$ and scattering length $a$ for mass ratio $M/m = 6/23$ and $a_B \Lambda = 0.1$. Solid lines indicate the critical scattering length $a^*$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2108_fig9_lina.webp
-            alt: gaussianx 2108.03175 Fig. 9
+        image: christianen_bose_polaron/repro_2108_fig9_lina.webp
+        alt: gaussianx 2108.03175 Fig. 9
       result: |-
         For $^6\mathrm{Li}$–$^{23}\mathrm{Na}$ ($l_{\max} = 6$), the breakdown length $a^*\Lambda$ runs from $-1.433$ at $n_0^{-1/3}\Lambda = 5$ to $-18.845$ at $n_0^{-1/3}\Lambda = 1000$. At low density, it approaches the vacuum Efimov trimer threshold $a_-\Lambda = -18.95$. Right along $a^*$, fractional energy shifts reach $\sim 10\text{–}18\%$.
   - divider: true
@@ -457,20 +422,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 1
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig1_overview.webp
-            alt: Published 2306.09075 Fig. 1
-        captions:
-          - source: arXiv:2306.09075 Fig. 1
-            text: |-
-              (a) Energy of the Bose polaron as a function of the inverse impurity–boson scattering length $1/a$ in the regime where it undergoes an instability (bold) or crossover (dashed). In the instability regime, the polaron state becomes unstable at the scattering length indicated by the dot and decays into a cluster; the cluster energy before instability is drawn dash-dotted where lower than the polaron energy. Bold and dash-dotted lines use the Gaussian-state Ansatz and the dashed line uses the double-excitation Ansatz. (b) Stability diagram indicating whether an instability or crossover occurs as a function of $M/m$ and $a_B/L_{\mathrm{vdw}}$, with colormap $L_{\mathrm{vdw}}/a_c$ and crosses marking panel (a) parameters ($L_g = L_U = 2 L_{\mathrm{vdw}}$, $n_0 = 10^{-5}\,L_g^{-3}$).
-            ref: 2306-fig1
+        source: arXiv:2306.09075 Fig. 1
+        ref: 2306-fig1
+        image: christianen_bose_polaron/orig_2306_fig1_overview.webp
+        alt: Published 2306.09075 Fig. 1
+        caption: |-
+          (a) Energy of the Bose polaron as a function of the inverse impurity–boson scattering length $1/a$ in the regime where it undergoes an instability (bold) or crossover (dashed). In the instability regime, the polaron state becomes unstable at the scattering length indicated by the dot and decays into a cluster; the cluster energy before instability is drawn dash-dotted where lower than the polaron energy. Bold and dash-dotted lines use the Gaussian-state Ansatz and the dashed line uses the double-excitation Ansatz. (b) Stability diagram indicating whether an instability or crossover occurs as a function of $M/m$ and $a_B/L_{\mathrm{vdw}}$, with colormap $L_{\mathrm{vdw}}/a_c$ and crosses marking panel (a) parameters ($L_g = L_U = 2 L_{\mathrm{vdw}}$, $n_0 = 10^{-5}\,L_g^{-3}$).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig1_overview.webp
-            alt: gaussianx 2306.09075 Fig. 1
+        image: christianen_bose_polaron/repro_2306_fig1_overview.webp
+        alt: gaussianx 2306.09075 Fig. 1
       result: |-
         `BeyondBogoliubovBosePolaron` ($l_{\max} = 3$) tracks the hysteresis loop with forward and backward sweeps. At the instability cross ($M/m = 0.068, a_B/L_{\mathrm{vdw}} = 1.0$), the GS polaron jumps discontinuously at $L_{\mathrm{vdw}}/a_c = -0.1038$ from $E = -8.22\times 10^{-5}$ to $-2.43\times 10^{-2}\,\mu^{-1}L_{\mathrm{vdw}}^{-2}$. At the crossover cross ($M/m = 0.45, a_B/L_{\mathrm{vdw}} = 2.5$), DE crosses smoothly into a few-body molecule. In panel (b), the critical boundary $(a_B/L_{\mathrm{vdw}})_{\mathrm{crit}}$ drops from $2.63$ ($M/m = 0.016$) through $1.39$ ($M/m = 0.114$) to $0$ near $M/m \approx 0.9\text{–}1.0$.
 
@@ -480,20 +440,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 2
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig2_infmass.webp
-            alt: Published 2306.09075 Fig. 2
-        captions:
-          - source: arXiv:2306.09075 Fig. 2
-            text: |-
-              Properties of an infinite-mass impurity in an interacting BEC of density $n_0 = 10^{-5}\,L_g^{-3}$ and $a_B = L_g = L_U$. (a) Polaron energy vs. $(a k_n)^{-1}$ for GS, CS1, CS2, and CS3 (Table 1). (b) Bosonic density $\rho/n_0$ from GS at $(a k_n)^{-1} = 2, 0, -2$. (c–e) Radial excess particle density $\partial N/\partial R$ in units of $k_n$ at (c) $(a k_n)^{-1} = 2$, (d) $0$, and (e) $-2$.
-            ref: 2306-fig2
+        source: arXiv:2306.09075 Fig. 2
+        ref: 2306-fig2
+        image: christianen_bose_polaron/orig_2306_fig2_infmass.webp
+        alt: Published 2306.09075 Fig. 2
+        caption: |-
+          Properties of an infinite-mass impurity in an interacting BEC of density $n_0 = 10^{-5}\,L_g^{-3}$ and $a_B = L_g = L_U$. (a) Polaron energy vs. $(a k_n)^{-1}$ for GS, CS1, CS2, and CS3 (Table 1). (b) Bosonic density $\rho/n_0$ from GS at $(a k_n)^{-1} = 2, 0, -2$. (c–e) Radial excess particle density $\partial N/\partial R$ in units of $k_n$ at (c) $(a k_n)^{-1} = 2$, (d) $0$, and (e) $-2$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig2_infmass.webp
-            alt: gaussianx 2306.09075 Fig. 2
+        image: christianen_bose_polaron/repro_2306_fig2_infmass.webp
+        alt: gaussianx 2306.09075 Fig. 2
       result: |-
         We solve on an 81-node piecewise Gauss–Legendre momentum grid ($l_{\max} = 3$) refined in the infrared. Radial profiles use a spherical Bessel transform with alias-free PCHIP interpolation on a dense $k$ grid. At $(a k_n)^{-1} = -2, 0, +2$, the GS and CS1 energies $E/E_n$ are $(-0.0903, -0.0901)$, $(-0.3233, -0.3162)$, and $(-2.080, -2.369)$. They agree within $2.2\%$ up to unitarity, then diverge at positive $a$ where the Born approximation fails. The central densities reach $\rho(0)/n_0 = 48.8, 313, 1438$. For GS / CS1 / CS2 / CS3, the radial peaks $\max(\partial N/\partial R)/k_n$ are `1.036 / 1.353 / 0.638 / 0.401` in (c), `0.546 / 0.556 / 0.404 / 0.188` in (d), and `0.228 / 0.227 / 0.212 / 0.099` in (e). All five panels match the published curves.
 
@@ -502,20 +457,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 3
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig3_ansatz_cmp.webp
-            alt: Published 2306.09075 Fig. 3
-        captions:
-          - source: arXiv:2306.09075 Fig. 3
-            text: |-
-              Polaron energies compared to cluster energies as a function of scattering length for mass ratio $M/m = 6/133$, $n_0 = 10^{-5}\,L_g^{-3}$, $L_U = 2.3\,L_g$, and interboson scattering lengths (a) $a_B = 1.5\,L_g$ and (b) $2.7\,L_g$. The three lines correspond to CS, GS, and DE Ansätze. In (a), GS exhibits a polaronic instability jumping from polaron to cluster (red dots and dotted line), with the pre-instability cluster branch shown as a red dashed line where below the polaron energy.
-            ref: 2306-fig3
+        source: arXiv:2306.09075 Fig. 3
+        ref: 2306-fig3
+        image: christianen_bose_polaron/orig_2306_fig3_ansatz_cmp.webp
+        alt: Published 2306.09075 Fig. 3
+        caption: |-
+          Polaron energies compared to cluster energies as a function of scattering length for mass ratio $M/m = 6/133$, $n_0 = 10^{-5}\,L_g^{-3}$, $L_U = 2.3\,L_g$, and interboson scattering lengths (a) $a_B = 1.5\,L_g$ and (b) $2.7\,L_g$. The three lines correspond to CS, GS, and DE Ansätze. In (a), GS exhibits a polaronic instability jumping from polaron to cluster (red dots and dotted line), with the pre-instability cluster branch shown as a red dashed line where below the polaron energy.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig3_ansatz_cmp.webp
-            alt: gaussianx 2306.09075 Fig. 3
+        image: christianen_bose_polaron/repro_2306_fig3_ansatz_cmp.webp
+        alt: gaussianx 2306.09075 Fig. 3
       result: |-
         All three Ansätze share a momentum basis with $n_{\mathrm{grid}} = 36$ and $l_{\max} = 3$. In panel (a), bisection finds the polaronic instability at $a_c^{-1} L_g = -0.2147$. There, the energy jumps nearly three orders of magnitude from $E_{\mathrm{pol}} M L_g^2 = -3.34\times 10^{-4}$ to $E_{\mathrm{clu}} M L_g^2 = -0.189$. The metastable cluster branch extends down to $a^{-1} L_g = -0.310$. In panel (b), stronger repulsion turns the instability into a smooth crossover. At unitarity, DE gives $E M L_g^2 = -1.40\times 10^{-2}$, lower than both GS ($-6.75\times 10^{-3}$) and CS ($-2.78\times 10^{-3}$) near the Feshbach resonance. Above $a^{-1} L_g \gtrsim 0.25$, GS and CS cross below DE.
 
@@ -524,20 +474,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 4
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig4_clusterwf.webp
-            alt: Published 2306.09075 Fig. 4
-        captions:
-          - source: arXiv:2306.09075 Fig. 4
-            text: |-
-              The wave function $\partial N/\partial R$ of the deepest bound clusters at unitarity ($a^{-1} = 0$) found from Gaussian states for mass ratio $M/m = 6/133$ and $n_0 = 0$. The line colors indicate the interboson repulsion $a_B L_g^{-1} \in \{0.90, 1.20, 1.50, 1.80, 2.10\}$ ($L_U = 2.3\,L_g$).
-            ref: 2306-fig4
+        source: arXiv:2306.09075 Fig. 4
+        ref: 2306-fig4
+        image: christianen_bose_polaron/orig_2306_fig4_clusterwf.webp
+        alt: Published 2306.09075 Fig. 4
+        caption: |-
+          The wave function $\partial N/\partial R$ of the deepest bound clusters at unitarity ($a^{-1} = 0$) found from Gaussian states for mass ratio $M/m = 6/133$ and $n_0 = 0$. The line colors indicate the interboson repulsion $a_B L_g^{-1} \in \{0.90, 1.20, 1.50, 1.80, 2.10\}$ ($L_U = 2.3\,L_g$).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig4_clusterwf.webp
-            alt: gaussianx 2306.09075 Fig. 4
+        image: christianen_bose_polaron/repro_2306_fig4_clusterwf.webp
+        alt: gaussianx 2306.09075 Fig. 4
       result: |-
         We solve at $n_0 = 0$ and $a^{-1} = 0$ on a 40-node Gauss–Legendre momentum grid ($l_{\max} = 4$). Radial quadrature extends to $R = 250\,L_g$. As repulsion $a_B/L_g$ increases across $0.90, 1.20, 1.50, 1.80, 2.10$, cluster binding weakens from $E M L_g^2 = -11.45$ to $-0.175$. Meanwhile, the core peak shifts outward from $R/L_g = 0.67$ to $0.99$. Its height drops from $\partial N/\partial R = 79.3\,L_g^{-1}$ to $3.90\,L_g^{-1}$.
 
@@ -552,20 +497,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 5
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig5_cs_gs_de.webp
-            alt: Published 2306.09075 Fig. 5
-        captions:
-          - source: arXiv:2306.09075 Fig. 5
-            text: |-
-              Polaron energies (colored lines) as a function of inverse boson–impurity scattering length for a light impurity ($M/m = 6/133, L_U = 2.3\,L_g$), calculated using (a, b) the Gaussian-state Ansatz and (c, d) the double-excitation Ansatz at $a_B = 1.5\,L_g$ (a, c) and $a_B = 2.7\,L_g$ (b, d) across six background densities $n_0 L_g^3 \in [10^{-5.5}, 10^{-3.0}]$. Black dashed lines indicate dimer and trimer (with triangles) energies; thin and thick black solid lines indicate the two zero-density Gaussian cluster types ($\phi = 0$ cluster 1 and $\phi \neq 0$ cluster 2).
-            ref: 2306-fig5
+        source: arXiv:2306.09075 Fig. 5
+        ref: 2306-fig5
+        image: christianen_bose_polaron/orig_2306_fig5_cs_gs_de.webp
+        alt: Published 2306.09075 Fig. 5
+        caption: |-
+          Polaron energies (colored lines) as a function of inverse boson–impurity scattering length for a light impurity ($M/m = 6/133, L_U = 2.3\,L_g$), calculated using (a, b) the Gaussian-state Ansatz and (c, d) the double-excitation Ansatz at $a_B = 1.5\,L_g$ (a, c) and $a_B = 2.7\,L_g$ (b, d) across six background densities $n_0 L_g^3 \in [10^{-5.5}, 10^{-3.0}]$. Black dashed lines indicate dimer and trimer (with triangles) energies; thin and thick black solid lines indicate the two zero-density Gaussian cluster types ($\phi = 0$ cluster 1 and $\phi \neq 0$ cluster 2).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig5_cs_gs_de.webp
-            alt: gaussianx 2306.09075 Fig. 5
+        image: christianen_bose_polaron/repro_2306_fig5_cs_gs_de.webp
+        alt: gaussianx 2306.09075 Fig. 5
       result: |-
         `BeyondBogoliubovBosePolaron` solves all six densities ($n_{\mathrm{grid}} = 26, l_{\max} = 3$) and four vacuum baselines ($N_k = 36, l_{\max} = 4$). The baselines are the exact 1-boson dimer, exact 2-boson trimer, pure-squeezed $\phi = 0$ cluster 1, and displaced+squeezed cluster 2. In panel (a), the four lower densities jump discontinuously at $a_c^{-1} L_g = -0.1954$ ($10^{-5.5}$), $-0.2169$ ($10^{-5.0}$), $-0.2574$ ($10^{-4.5}$), and $-0.3119$ ($10^{-4.0}$). At $10^{-3.5}$ and $10^{-3.0}$, the gap closes into a smooth crossover. In panels (c, d), DE shows the opposite density trend. As $n_0$ grows, it merges smoothly onto the trimer curve at stronger attraction.
 
@@ -574,20 +514,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 6
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig6_lics_phase.webp
-            alt: Published 2306.09075 Fig. 6
-        captions:
-          - source: arXiv:2306.09075 Fig. 6
-            text: |-
-              (a) Critical scattering length $a_c$ of the polaronic instability vs. density $n_0$ for $a_B L_g^{-1} \in \{0.6, 0.9, 1.2, 1.5, 1.8, 2.1\}$; square endpoints mark where the polaron–cluster gap closes into a crossover. (b, c) Polaron energy colormap vs. $a^{-1}L_g$ for (b) varying density at fixed $a_B = 1.2\,L_g$ and (c) varying $a_B$ at fixed $n_0 L_g^3 = 10^{-4.5}$, with red instability line and white dotted first-order cluster–polaron crossing line ($M/m = 6/133, L_U = 2.3\,L_g$).
-            ref: 2306-fig6
+        source: arXiv:2306.09075 Fig. 6
+        ref: 2306-fig6
+        image: christianen_bose_polaron/orig_2306_fig6_lics_phase.webp
+        alt: Published 2306.09075 Fig. 6
+        caption: |-
+          (a) Critical scattering length $a_c$ of the polaronic instability vs. density $n_0$ for $a_B L_g^{-1} \in \{0.6, 0.9, 1.2, 1.5, 1.8, 2.1\}$; square endpoints mark where the polaron–cluster gap closes into a crossover. (b, c) Polaron energy colormap vs. $a^{-1}L_g$ for (b) varying density at fixed $a_B = 1.2\,L_g$ and (c) varying $a_B$ at fixed $n_0 L_g^3 = 10^{-4.5}$, with red instability line and white dotted first-order cluster–polaron crossing line ($M/m = 6/133, L_U = 2.3\,L_g$).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig6_lics_phase.webp
-            alt: gaussianx 2306.09075 Fig. 6
+        image: christianen_bose_polaron/repro_2306_fig6_lics_phase.webp
+        alt: gaussianx 2306.09075 Fig. 6
       result: |-
         Forward and backward GS hysteresis sweeps recover all six critical endpoints in panel (a) for $a_B/L_g = 0.6 \to 2.1$. Their coordinates $(n_0 L_g^3, a_c^{-1}L_g)$ are $(8.25\times 10^{-3}, -0.894)$, $(2.49\times 10^{-3}, -0.652)$, $(7.15\times 10^{-4}, -0.483)$, $(1.47\times 10^{-4}, -0.337)$, $(1.78\times 10^{-5}, -0.216)$, and $(1.62\times 10^{-6}, -0.144)$. In panel (b), the nearly flat white dotted metastability line meets the rising red instability line at $(7.15\times 10^{-4}, -0.483)$. In panel (c), the critical endpoint sits at $(a_B/L_g, a_c^{-1}L_g) = (1.819, -0.234)$ (printed $\approx (1.83, -0.225)$).
 
@@ -596,20 +531,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 7
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig7_stab_diag.webp
-            alt: Published 2306.09075 Fig. 7
-        captions:
-          - source: arXiv:2306.09075 Fig. 7
-            text: |-
-              Stability diagrams of the polaron for densities (a) $n_0 L_g^3 = 10^{-6}$ and (b) $n_0 L_g^3 = 10^{-4}$ as a function of the impurity–boson mass ratio $M/m$ and interboson repulsion $a_B/L_U$ ($L_g = L_U = 1$). In the lower-left red region the polaron undergoes an instability at $a_c$ (colormap); in the upper-right white region it undergoes a smooth crossover.
-            ref: 2306-fig7
+        source: arXiv:2306.09075 Fig. 7
+        ref: 2306-fig7
+        image: christianen_bose_polaron/orig_2306_fig7_stab_diag.webp
+        alt: Published 2306.09075 Fig. 7
+        caption: |-
+          Stability diagrams of the polaron for densities (a) $n_0 L_g^3 = 10^{-6}$ and (b) $n_0 L_g^3 = 10^{-4}$ as a function of the impurity–boson mass ratio $M/m$ and interboson repulsion $a_B/L_U$ ($L_g = L_U = 1$). In the lower-left red region the polaron undergoes an instability at $a_c$ (colormap); in the upper-right white region it undergoes a smooth crossover.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig7_stab_diag.webp
-            alt: gaussianx 2306.09075 Fig. 7
+        image: christianen_bose_polaron/repro_2306_fig7_stab_diag.webp
+        alt: gaussianx 2306.09075 Fig. 7
       result: |-
         Raising density by two orders of magnitude shrinks the instability boundary $(a_B/L_U)_{\mathrm{crit}}$. It drops from $1.426$ to $1.109$ at $M/m = 0.016$, and from $0.855$ to $0.443$ at $M/m = 0.114$. The largest mass ratio that supports an instability falls from $M/m \approx 1.2$ to $0.55$. In panel (b), $L_g/a_c$ also shifts to more negative values (darker red).
 
@@ -624,20 +554,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 8
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig8_gs_vs_de.webp
-            alt: Published 2306.09075 Fig. 8
-        captions:
-          - source: arXiv:2306.09075 Fig. 8
-            text: |-
-              Colormaps of the polaron energy $E\mu L_g^{-2}$ as a function of mass ratio $M/m$ and interboson scattering length $a_B/L_U$ from the Gaussian-state Ansatz (first column), double-excitation Ansatz (second column), and their ratio $E_{\mathrm{GS}}/E_{\mathrm{DE}}$ (third column), for inverse scattering lengths (a–c) $-0.05\,L_g^{-1}$, (d–f) $0\,L_g^{-1}$, and (g–i) $+0.05\,L_g^{-1}$ ($L_g = L_U$, $n_0 = 10^{-5}\,L_g^{-3}$).
-            ref: 2306-fig8
+        source: arXiv:2306.09075 Fig. 8
+        ref: 2306-fig8
+        image: christianen_bose_polaron/orig_2306_fig8_gs_vs_de.webp
+        alt: Published 2306.09075 Fig. 8
+        caption: |-
+          Colormaps of the polaron energy $E\mu L_g^{-2}$ as a function of mass ratio $M/m$ and interboson scattering length $a_B/L_U$ from the Gaussian-state Ansatz (first column), double-excitation Ansatz (second column), and their ratio $E_{\mathrm{GS}}/E_{\mathrm{DE}}$ (third column), for inverse scattering lengths (a–c) $-0.05\,L_g^{-1}$, (d–f) $0\,L_g^{-1}$, and (g–i) $+0.05\,L_g^{-1}$ ($L_g = L_U$, $n_0 = 10^{-5}\,L_g^{-3}$).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig8_gs_vs_de.webp
-            alt: gaussianx 2306.09075 Fig. 8
+        image: christianen_bose_polaron/repro_2306_fig8_gs_vs_de.webp
+        alt: gaussianx 2306.09075 Fig. 8
       result: |-
         We evaluate GS and exact Davidson DE on a $17 \times 17$ grid of $M/m \in [0.02, 100]$ and $a_B/L_U \in [0.1, 1.9]$. For GS, we take the lower variational energy $\min(E_{\mathrm{pol}}, E_{\mathrm{clu}})$. All nine panels match the published layout. In the lower-left corner (light impurity, weak repulsion), multi-boson clusters give $E_{\mathrm{GS}}/E_{\mathrm{DE}} \gg 10$ (deep red). In the upper-right corner (heavy impurity, strong repulsion), few-body correlations favor DE. There, $E_{\mathrm{GS}}/E_{\mathrm{DE}}$ drops to $0.775$ ($-0.05$), $0.580$ ($0$), and $0.354$ ($+0.05$) (blue). The white curve marks $E_{\mathrm{GS}} \approx E_{\mathrm{DE}}$.
 
@@ -647,20 +572,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 9
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig9_landau_noU.webp
-            alt: Published 2306.09075 Fig. 9
-        captions:
-          - source: arXiv:2306.09075 Fig. 9
-            text: |-
-              Coherent-state (dashed) and $U = 0$ Gaussian-state (solid) analytical energy functionals in units of $\mu_r n_0^{-2/3}$ as a function of the normalized order parameter $\phi\sqrt{S_0}$ for several effective scattering lengths (increasing in magnitude from top to bottom), for Li–Cs at $n_0\sigma_g^{3/2} = 1.25\times 10^{-5}$.
-            ref: 2306-fig9
+        source: arXiv:2306.09075 Fig. 9
+        ref: 2306-fig9
+        image: christianen_bose_polaron/orig_2306_fig9_landau_noU.webp
+        alt: Published 2306.09075 Fig. 9
+        caption: |-
+          Coherent-state (dashed) and $U = 0$ Gaussian-state (solid) analytical energy functionals in units of $\mu_r n_0^{-2/3}$ as a function of the normalized order parameter $\phi\sqrt{S_0}$ for several effective scattering lengths (increasing in magnitude from top to bottom), for Li–Cs at $n_0\sigma_g^{3/2} = 1.25\times 10^{-5}$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig9_landau_noU.webp
-            alt: gaussianx 2306.09075 Fig. 9
+        image: christianen_bose_polaron/repro_2306_fig9_landau_noU.webp
+        alt: gaussianx 2306.09075 Fig. 9
       result: |-
         We evaluate the curves with `LandauBosePolaron` (`energy_coherent` and `energy_zero_repulsion`). The analytical Efimov threshold sits at $a_{\mathrm{eff},-}\sigma_g^{-1/2} = -12.586$. At $a_{\mathrm{eff}}\sigma_g^{-1/2} = -6, -7, -8$, the barrier maxima lie at $(\phi\sqrt{S_0}, E\mu_r n_0^{-2/3}) = (0.525, +2.69)$, $(0.437, +0.49)$, and $(0.346, -0.83)$. The barrier disappears in a saddle-node instability near $-9$.
 
@@ -670,20 +590,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 10
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig10_landau_U.webp
-            alt: Published 2306.09075 Fig. 10
-        captions:
-          - source: arXiv:2306.09075 Fig. 10
-            text: |-
-              Finite-repulsion analytical energy functional in units of $\mu_r n_0^{-2/3}$ vs. normalized $\phi\sqrt{S_0}$ for Li–Cs at $n_0\sigma_g^{3/2} = 1.25\times 10^{-5}$, $L_U = 4.5\sqrt{\sigma_g}$, and interboson scattering lengths $a_B/L_U = 0.7$, $0.9$, and $1.1$ (left to right), with effective scattering length $a_{\mathrm{eff}}\sigma_g^{-1/2} \in [-17, -8]$ indicated by color.
-            ref: 2306-fig10
+        source: arXiv:2306.09075 Fig. 10
+        ref: 2306-fig10
+        image: christianen_bose_polaron/orig_2306_fig10_landau_U.webp
+        alt: Published 2306.09075 Fig. 10
+        caption: |-
+          Finite-repulsion analytical energy functional in units of $\mu_r n_0^{-2/3}$ vs. normalized $\phi\sqrt{S_0}$ for Li–Cs at $n_0\sigma_g^{3/2} = 1.25\times 10^{-5}$, $L_U = 4.5\sqrt{\sigma_g}$, and interboson scattering lengths $a_B/L_U = 0.7$, $0.9$, and $1.1$ (left to right), with effective scattering length $a_{\mathrm{eff}}\sigma_g^{-1/2} \in [-17, -8]$ indicated by color.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig10_landau_U.webp
-            alt: gaussianx 2306.09075 Fig. 10
+        image: christianen_bose_polaron/repro_2306_fig10_landau_U.webp
+        alt: gaussianx 2306.09075 Fig. 10
       result: |-
         `LandauBosePolaron.energy` uses the 4th-order Numerov calibration `gaussian_repulsion_mU`. The landscape forms a first-order double well at $a_B/L_U = 0.7$ ($a_{\mathrm{eff},-}(U) = -14.52$) and a critical inflection at $a_B/L_U = 0.9$ ($-16.40$). At $a_B/L_U = 1.1$ ($-21.31$), it becomes a smooth single-well crossover.
 
@@ -692,20 +607,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 11
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig11_phasediag.webp
-            alt: Published 2306.09075 Fig. 11
-        captions:
-          - source: arXiv:2306.09075 Fig. 11
-            text: |-
-              Colormap of the polaron energy vs. effective impurity–boson scattering length $a_{\mathrm{eff}}$ and interboson scattering length $a_B/L_U$ from the analytical model at $n_0\sigma_g^{3/2} = 2.5\times 10^{-5}$ and $L_U = 2\sigma_g^{1/2}$. The red line indicates polaronic instability and the white dotted line marks the first-order phase transition; both terminate at the critical point. In the bottom-left grey region the analytical model is not applicable.
-            ref: 2306-fig11
+        source: arXiv:2306.09075 Fig. 11
+        ref: 2306-fig11
+        image: christianen_bose_polaron/orig_2306_fig11_phasediag.webp
+        alt: Published 2306.09075 Fig. 11
+        caption: |-
+          Colormap of the polaron energy vs. effective impurity–boson scattering length $a_{\mathrm{eff}}$ and interboson scattering length $a_B/L_U$ from the analytical model at $n_0\sigma_g^{3/2} = 2.5\times 10^{-5}$ and $L_U = 2\sigma_g^{1/2}$. The red line indicates polaronic instability and the white dotted line marks the first-order phase transition; both terminate at the critical point. In the bottom-left grey region the analytical model is not applicable.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig11_phasediag.webp
-            alt: gaussianx 2306.09075 Fig. 11
+        image: christianen_bose_polaron/repro_2306_fig11_phasediag.webp
+        alt: gaussianx 2306.09075 Fig. 11
       result: |-
         `LandauBosePolaron.phase_boundaries` and `critical_point` place the second-order critical endpoint at $(a_B/L_U, \sigma_g^{1/2} a_{\mathrm{eff}}^{-1}) = (0.8365, -0.1019)$ (printed $\approx (0.85, -0.100)$). The bottom-left breakdown boundary $a_{\mathrm{eff},-}^{-1}(U)$ crosses $-0.05$ at $a_B/L_U = 1.05$.
 
@@ -714,20 +624,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 12
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig12_massdiag.webp
-            alt: Published 2306.09075 Fig. 12
-        captions:
-          - source: arXiv:2306.09075 Fig. 12
-            text: |-
-              Stability diagram of the polaron as a function of mass ratio $M/m$ and interboson repulsive scattering length $a_B/L_U$ from the analytical model at $n_0\sigma_g^{3/2} = 1.25\times 10^{-5}$ and $L_U = 2\sigma_g^{1/2}$. In the red region the polaron undergoes a first-order instability at critical scattering length $a_c$ (colormap); in the white regime it undergoes a smooth crossover.
-            ref: 2306-fig12
+        source: arXiv:2306.09075 Fig. 12
+        ref: 2306-fig12
+        image: christianen_bose_polaron/orig_2306_fig12_massdiag.webp
+        alt: Published 2306.09075 Fig. 12
+        caption: |-
+          Stability diagram of the polaron as a function of mass ratio $M/m$ and interboson repulsive scattering length $a_B/L_U$ from the analytical model at $n_0\sigma_g^{3/2} = 1.25\times 10^{-5}$ and $L_U = 2\sigma_g^{1/2}$. In the red region the polaron undergoes a first-order instability at critical scattering length $a_c$ (colormap); in the white regime it undergoes a smooth crossover.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig12_massdiag.webp
-            alt: gaussianx 2306.09075 Fig. 12
+        image: christianen_bose_polaron/repro_2306_fig12_massdiag.webp
+        alt: gaussianx 2306.09075 Fig. 12
       result: |-
         The second-order critical boundary $(a_B/L_U)_{\mathrm{crit}}$ falls smoothly as impurity mass grows. It drops from $1.147$ ($M/m = 0.0193$) through $0.892$ ($0.0448$), $0.597$ ($0.104$), and $0.277$ ($0.292$) to $0.072$ ($0.986$). The curve matches published Fig. 12 across two decades in mass ratio.
 
@@ -749,20 +654,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2306.09075 Fig. 13 (App. C)
-        images:
-          - path: christianen_bose_polaron/orig_2306_fig13_app_wf.webp
-            alt: Published 2306.09075 Fig. 13
-        captions:
-          - source: arXiv:2306.09075 Fig. 13
-            text: |-
-              Polaron wave functions $\partial N/\partial R$ for an infinite-mass impurity, $n_0 L_g^3 = 10^{-5}$, $a_B = L_U = L_g$, and $(a k_n)^{-1} = -2$ (as in Fig. 2e). Lines labeled GS, CS1, and CS3 correspond to Table 1; GSU uses the modified Gaussian-state Ansatz with $U_2 = U_3 = U$ instead of $U_B$, and DE uses the double-excitation repulsion functional [Eq. (91)][2306-eq91].
-            ref: 2306-fig13
+        source: arXiv:2306.09075 Fig. 13 (App. C)
+        ref: 2306-fig13
+        image: christianen_bose_polaron/orig_2306_fig13_app_wf.webp
+        alt: Published 2306.09075 Fig. 13
+        caption: |-
+          Polaron wave functions $\partial N/\partial R$ for an infinite-mass impurity, $n_0 L_g^3 = 10^{-5}$, $a_B = L_U = L_g$, and $(a k_n)^{-1} = -2$ (as in Fig. 2e). Lines labeled GS, CS1, and CS3 correspond to Table 1; GSU uses the modified Gaussian-state Ansatz with $U_2 = U_3 = U$ instead of $U_B$, and DE uses the double-excitation repulsion functional [Eq. (91)][2306-eq91].
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: christianen_bose_polaron/repro_2306_fig13_app_wf.webp
-            alt: gaussianx 2306.09075 Fig. 13
+        image: christianen_bose_polaron/repro_2306_fig13_app_wf.webp
+        alt: gaussianx 2306.09075 Fig. 13
       result: |-
         All five curves use the same 81-node momentum grid ($l_{\max} = 3$) refined in the infrared, with an alias-free PCHIP Bessel transform. The GS peak (`0.228`) lies right on CS1 (`0.227`). GSU (`0.103`) sits just above CS3 (`0.099`) with the same shortened unrenormalized healing length. DE peaks at `0.247`. Its energy lies $2.5\%$ below GS because [Eq. (91)][2306-eq91] uses a cubic repulsion approximation in the polaronic regime. All five curves match published Fig. 13.
   - divider: true
@@ -771,9 +671,8 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Independent Verification ($T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$)
-        images:
-          - path: christianen_bose_polaron/repro_zero_density_tangent.webp
-            alt: gaussianx Zero-Density Tangent Check
+        label: Independent Verification ($T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$)
+        image: christianen_bose_polaron/repro_zero_density_tangent.webp
+        alt: gaussianx Zero-Density Tangent Check
       result: |-
         **gaussianx verification:** `verify_zero_density_tangent_equivalence` tests the 5-mode LLP recoil Hamiltonian `BosePolaronRecoil` at $n_0 = 0$. The linearized Kähler tangent space of the Gaussian manifold satisfies $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$. It matches exact 1- and 2-boson eigenfrequencies, spectral weights, and real-time survival amplitudes to `max_err = 2.21 × 10^{-14}` (`pair_weight = 1.000000000000`). This explains why linearizing Gaussian TDVP at zero density gives the exact Skorniakov–Ter-Martirosian trimer equation. By contrast, the coherent-state tangent space misses the $\mathcal{H}_2$ pair sector completely (`pair_weight = 0.000000000000`).

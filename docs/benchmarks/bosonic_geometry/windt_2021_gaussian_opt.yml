@@ -95,20 +95,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2009.11884 Table V
-        images:
-          - path: windt_2021_gaussian_opt/orig_2009_table5.webp
-            alt: Published Table V
-        captions:
-          - source: arXiv:2009.11884 Table V
-            text: |-
-              Numerical evidence for conjecture 1. We present the numerically computed non-Gaussian EoP to 7 s.f. for disjoint intervals of width $N_A = N_B = 1$ (which we purify with $N_{A'} = N_{B'} = 1$) at a distance of $d$ sites in the fermionic critical transverse Ising model, on a circle with $N = 100$, with $J = h = 1$. We contrast this with the Gaussian EoP result.
-            ref: tablev
+        source: arXiv:2009.11884 Table V
+        ref: tablev
+        image: windt_2021_gaussian_opt/orig_2009_table5.webp
+        alt: Published Table V
+        caption: |-
+          Numerical evidence for conjecture 1. We present the numerically computed non-Gaussian EoP to 7 s.f. for disjoint intervals of width $N_A = N_B = 1$ (which we purify with $N_{A'} = N_{B'} = 1$) at a distance of $d$ sites in the fermionic critical transverse Ising model, on a circle with $N = 100$, with $J = h = 1$. We contrast this with the Gaussian EoP result.
       calculation:
-        title: gaussianx — Reproduced (Table V state & exact critical Ising GS)
-        images:
-          - path: windt_2021_gaussian_opt/repro_2009_table5_conjecture1.webp
-            alt: gaussianx Table V Conjecture 1
+        label: Table V state & exact critical Ising GS
+        image: windt_2021_gaussian_opt/repro_2009_table5_conjecture1.webp
+        alt: gaussianx Table V Conjecture 1
       result: |-
         Panel (a) reproduces published Table V on the exact mixed Gaussian state produced by `XYoddcmRes` (`sector="odd_notebook_erratum"`), matching all 5 Gaussian values to `4.93e-9`. Exact Fock-space non-Gaussian optimization (`exact_fermion_nongaussian_eop` in `FermionFock(4)`) over parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$, parity-pinched $\mathrm{U}(4)$, and qubit-trace $\mathrm{U}(4)$ all match Gaussian EoP to `5.95e-15`, eliminating the `~2e-7` convergence gap in published Table V's Non-Gaussian column. Panel (b) performs the same test on the true even-parity critical Ising ground state (`XYcmRes`, matching Table VI's `(1+1; 1+1)` column), where Gaussian and exact Fock non-Gaussian EoP again agree to `7.60e-15`.
 
@@ -180,20 +176,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2009.11884 Table VI
-        images:
-          - path: windt_2021_gaussian_opt/orig_2009_table6.webp
-            alt: Published Table VI
-        captions:
-          - source: arXiv:2009.11884 Table VI
-            text: |-
-              Numerical evidence for conjecture 2. We present the numerically computed Gaussian EoP to 9 s.f. for disjoint intervals of width $N_A$ and $N_B$ at a distance of $d$ sites in the Klein-Gordon model (top) and critical transverse Ising model (bottom), on a circle with $N = 100$ sites. For the Klein-Gordon model, we set the mass to $m/\delta = 0.1$, and for the Ising model, we set $J = h = 1$. The optimal purification, highlighted in color, is evidently obtained for equal numbers of degrees of freedom in the original subsystems and the corresponding subsystems of the ancillary, i.e., $N_A = N_{A'}$ and $N_B = N_{B'}$.
-            ref: tablevi
+        source: arXiv:2009.11884 Table VI
+        ref: tablevi
+        image: windt_2021_gaussian_opt/orig_2009_table6.webp
+        alt: Published Table VI
+        caption: |-
+          Numerical evidence for conjecture 2. We present the numerically computed Gaussian EoP to 9 s.f. for disjoint intervals of width $N_A$ and $N_B$ at a distance of $d$ sites in the Klein-Gordon model (top) and critical transverse Ising model (bottom), on a circle with $N = 100$ sites. For the Klein-Gordon model, we set the mass to $m/\delta = 0.1$, and for the Ising model, we set $J = h = 1$. The optimal purification, highlighted in color, is evidently obtained for equal numbers of degrees of freedom in the original subsystems and the corresponding subsystems of the ancillary, i.e., $N_A = N_{A'}$ and $N_B = N_{B'}$.
       calculation:
-        title: gaussianx — Reproduced (all 90 Table VI entries)
-        images:
-          - path: windt_2021_gaussian_opt/repro_2009_table6_conjecture2.webp
-            alt: gaussianx Table VI Conjecture 2
+        label: all 90 Table VI entries
+        image: windt_2021_gaussian_opt/repro_2009_table6_conjecture2.webp
+        alt: gaussianx Table VI Conjecture 2
       result: |-
         Every one of the 90 entries matches published Table VI across all 9 partitions and 5 distances: $\max|\Delta| = 4.76\times 10^{-8}$ across all 45 Klein–Gordon entries and $\max|\Delta| = 8.68\times 10^{-7}$ across all 45 critical Ising entries (where `gaussianx` finds strictly equal or lower values on every single Ising cell). Matching partitions $N_{A'} = N_A, N_{B'} = N_B$ (bold below) are the strict minimum in every row. Adding extra ancillary modes (`1+1 -> 2+2` vs. `1+1 -> 1+1` at $d = 10$) leaves EoP unchanged to `-4.20e-16` (Klein–Gordon) and `+6.67e-15` (Ising).
 
@@ -507,10 +499,9 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Ancillary CoP, Sec. VI.C bounds & RiemannianCG vs. Cayley GD
-        images:
-          - path: windt_2021_gaussian_opt/repro_2009_cop_and_convergence.webp
-            alt: gaussianx CoP, bounds, and convergence
+        label: Ancillary CoP, Sec. VI.C bounds & RiemannianCG vs. Cayley GD
+        image: windt_2021_gaussian_opt/repro_2009_cop_and_convergence.webp
+        alt: gaussianx CoP, bounds, and convergence
       result: |-
         **gaussianx verification & diagnostics:**
 

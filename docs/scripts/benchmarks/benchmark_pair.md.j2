@@ -1,45 +1,43 @@
 {% from "notes.md.j2" import observation %}
 
-{% macro source(label, ref) -%}
-{% if ref -%}
-<a href="{{ page.urls[ref]|e }}">{{ label|e }}</a>
+{% macro source(panel, prefix="") -%}
+{% if panel.ref is defined -%}
+<a href="{{ page.urls[panel.ref]|e }}">{{ prefix }}{{ panel.source|e }}</a>
 {%- else -%}
-{{ label|e }}
+{{ prefix }}{{ panel.source|e }}
 {%- endif %}
 {%- endmacro %}
 
 {% macro pane(panel, reproduction=false) %}
-{% set captions = panel.captions|default([]) %}
-{% set single = captions|length == 1 and captions[0].source in panel.title %}
+{% set path = "../../assets/benchmarks/" ~ panel.image %}
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label{% if reproduction %} repro{% endif %}"{% if "$" in panel.title %} markdown="span"{% endif %}>
-{{ source(panel.title, captions[0].ref|default("") if single else "") }}
+<div class="fig-pane-label{% if reproduction %} repro{% endif %}" markdown="span">
+{% if reproduction %}
+GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {%- if panel.scope is defined %} <span class="scope">{{ panel.scope|e }}</span>{% endif %}
+
+{% else %}
+{{ source(panel, "Published · ") }}
+{% endif %}
 </div>
 <div class="fig-pane-canvas" markdown="1">
 
-{% for image in panel.images %}
-{% set path = "../../assets/benchmarks/" ~ image.path %}
-[![{{ image.alt }}]({{ path }})]({{ path }})
-{% if not reproduction and not loop.last %}
-
-{% endif %}
-{% endfor %}
+[![{{ panel.alt }}]({{ path }})]({{ path }})
 
 </div>
 </div>
 {% endmacro %}
 
-{% macro paper_caption(captions) %}
+{% macro paper_caption(text, attribution=none) %}
 <details class="fig-note fig-paper" markdown="1">
-<summary>Original caption{% if captions|length > 1 %}s{% endif %}</summary>
+<summary>Original caption</summary>
 
-{% for caption in captions %}
-<cite>{{ source(caption.source, caption.ref|default("")) }}</cite>
+{% if attribution %}
+<cite>{{ source(attribution) }}</cite>
 
-{{ caption.text }}
+{% endif %}
+{{ text }}
 
-{% endfor %}
 </details>
 {% endmacro %}
 
@@ -54,7 +52,7 @@
 {% endif %}
 </div>
 {% if figure.paper is defined %}
-{{ paper_caption(figure.paper.captions) -}}
+{{ paper_caption(figure.paper.caption) -}}
 {% endif %}
 {% if figure.calculation is defined %}
 {% if figure.paper is defined %}

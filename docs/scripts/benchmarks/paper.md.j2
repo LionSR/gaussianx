@@ -78,8 +78,8 @@
 </details>
 {% elif block.table is defined %}
 {{ table(block.table) }}
-{% elif block.captions is defined %}
-{{ figures.paper_caption(block.captions) }}
+{% elif block.caption is defined %}
+{{ figures.paper_caption(block.caption.text, block.caption) }}
 {% elif block.gallery is defined %}
 {{ gallery(block.gallery) }}
 {% elif block.section is defined %}

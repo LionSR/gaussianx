@@ -189,20 +189,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.08523 Fig. 2
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_08523_fig2.webp
-            alt: Published 1905.08523 Fig. 2
-        captions:
-          - source: arXiv:1905.08523 Fig. 2
-            text: |-
-              (a, c) Absorption spectra $A(\omega)$ at different densities $\rho$ of (a) mobile and (c) immobile environmental atoms. Dashed lines indicate the mean-field shifts $\Delta_{\mathrm{MF}}$ of the spectra. (b, d) Central spin dynamics $m_z(t) = \langle\hat{\sigma}_e^z(t)\rangle$ after a quench with (b) mobile and (d) immobile environmental spins. We set the magnetic field to be zero $h_z = 0$.
-            ref: 1905a-fig2
+        source: arXiv:1905.08523 Fig. 2
+        ref: 1905a-fig2
+        image: ashida_2019_boson_kondo/orig_1905_08523_fig2.webp
+        alt: Published 1905.08523 Fig. 2
+        caption: |-
+          (a, c) Absorption spectra $A(\omega)$ at different densities $\rho$ of (a) mobile and (c) immobile environmental atoms. Dashed lines indicate the mean-field shifts $\Delta_{\mathrm{MF}}$ of the spectra. (b, d) Central spin dynamics $m_z(t) = \langle\hat{\sigma}_e^z(t)\rangle$ after a quench with (b) mobile and (d) immobile environmental spins. We set the magnetic field to be zero $h_z = 0$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_08523_fig2_mobile_vs_static.webp
-            alt: gaussianx 1905.08523 Fig. 2
+        image: ashida_2019_boson_kondo/repro_1905_08523_fig2_mobile_vs_static.webp
+        alt: gaussianx 1905.08523 Fig. 2
       result: |-
         We use isotropic $\mathrm{SU}(2)$ coupling ($g^\perp = g^\parallel$, $h_z = 0$) at densities $\rho \in \{1.8, 3.0, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$. We compare mobile Gaussian TDVP (`N_b = 80, N_grid = 1600`) against 4000-sample exact $m \to \infty$ arrowhead Monte Carlo. The Monte Carlo kernel agrees with `1905.09615` Eq. (65) Bethe roots to $< 10^{-12}$. Mobile atoms preserve sharp molecular absorption combs in (a) and long-lived central-spin oscillations in (b). Freezing orbital motion smears the molecular peaks into a broad step histogram in (c). It also dephases $m_z(t)$ within $t \lesssim 0.03\,\mathrm{ms}$ onto stationary late-time plateaus ($t > 0.1\,\mathrm{ms}$). The plateau values $0.128, 0.254, 0.524$ match published panel (d) ($\approx 0.11, 0.25, 0.52$).
 
@@ -212,20 +207,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.08523 Fig. 3
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_08523_fig3.webp
-            alt: Published 1905.08523 Fig. 3
-        captions:
-          - source: arXiv:1905.08523 Fig. 3
-            text: |-
-              Correlation $C(\nu)$ of the absorption spectrum with detuning $\nu$ (main panel). Blue solid and dashed curves (red dotted curve) show the results obtained by quenching the full interacting Hamiltonian $\hat{H}$ (the quadratic Hamiltonian $\hat{H}_\parallel$). Red dashed vertical lines indicate multiple values of the dominant bound-state energy $\omega_{\mathrm{b}}$ of $V_{\mathrm{mean}}$ (cf. left inset), which match with the peak positions of the quadratic result. Many-body features appear as deviations of the interacting results from the single-particle energies and their sensitivity to environmental density (cf. right inset). We set $h_z = 0$.
-            ref: 1905a-fig3
+        source: arXiv:1905.08523 Fig. 3
+        ref: 1905a-fig3
+        image: ashida_2019_boson_kondo/orig_1905_08523_fig3.webp
+        alt: Published 1905.08523 Fig. 3
+        caption: |-
+          Correlation $C(\nu)$ of the absorption spectrum with detuning $\nu$ (main panel). Blue solid and dashed curves (red dotted curve) show the results obtained by quenching the full interacting Hamiltonian $\hat{H}$ (the quadratic Hamiltonian $\hat{H}_\parallel$). Red dashed vertical lines indicate multiple values of the dominant bound-state energy $\omega_{\mathrm{b}}$ of $V_{\mathrm{mean}}$ (cf. left inset), which match with the peak positions of the quadratic result. Many-body features appear as deviations of the interacting results from the single-particle energies and their sensitivity to environmental density (cf. right inset). We set $h_z = 0$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_08523_fig3_autocorr.webp
-            alt: gaussianx 1905.08523 Fig. 3
+        image: ashida_2019_boson_kondo/repro_1905_08523_fig3_autocorr.webp
+        alt: gaussianx 1905.08523 Fig. 3
       result: |-
         `spectral_autocorrelation` computes the Gaussian-subtracted autocorrelation $C(\nu)/C(0)$ at full resolution (`N_b = 80, N_grid = 1600`, isotropic $\mathrm{SU}(2)$). The quadratic curve $C_{\mathrm{MF}}(\nu)$ peaks at exact integer multiples of $\omega_{\mathrm{b}} = 22.0\,\mathrm{kHz}$. The left inset shows $V_{\mathrm{mean}}(r)$ and the dominant $\nu = 1$ bound wavefunction. In the right inset, interactions raise the peak spacing by $\omega_{\mathrm{s}} - \omega_{\mathrm{b}} = +6.00, +4.50, +3.50, +2.50\,\mathrm{kHz}$ at $\rho = 1.2, 1.8, 3.0, 6.0\times 10^{12}\,\mathrm{cm}^{-3}$. These shifts track the published values ($+4.7, +3.8, +3.4, +2.8\,\mathrm{kHz}$) and decay monotonically toward $\omega_{\mathrm{b}}$ at high density.
 
@@ -235,20 +225,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.08523 Fig. 4
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_08523_fig4_mz_spectrum.webp
-            alt: Published 1905.08523 Fig. 4
-        captions:
-          - source: arXiv:1905.08523 Fig. 4
-            text: |-
-              The Fourier spectra $\tilde{m}_z(\omega)$ of the central spin dynamics $m_z(t)$ (a) at different particle densities $\rho$ with a zero magnetic field and (b) at different magnetic fields $h_z$ with $\rho = 1.8\times 10^{12}\,\mathrm{cm}^{-3}$. The black dashed curve and line at the bottom planes indicate the square root scaling $\omega \propto \sqrt{\rho}$ in (a) and the linear relation $\delta\omega = -h_z$ in (b), respectively. The circles at the bottom planes indicate the mean frequencies of the spectra around the peak values.
-            ref: 1905a-fig4
+        source: arXiv:1905.08523 Fig. 4
+        ref: 1905a-fig4
+        image: ashida_2019_boson_kondo/orig_1905_08523_fig4_mz_spectrum.webp
+        alt: Published 1905.08523 Fig. 4
+        caption: |-
+          The Fourier spectra $\tilde{m}_z(\omega)$ of the central spin dynamics $m_z(t)$ (a) at different particle densities $\rho$ with a zero magnetic field and (b) at different magnetic fields $h_z$ with $\rho = 1.8\times 10^{12}\,\mathrm{cm}^{-3}$. The black dashed curve and line at the bottom planes indicate the square root scaling $\omega \propto \sqrt{\rho}$ in (a) and the linear relation $\delta\omega = -h_z$ in (b), respectively. The circles at the bottom planes indicate the mean frequencies of the spectra around the peak values.
       calculation:
-        title: gaussianx
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_08523_fig4_mz_spectrum.webp
-            alt: gaussianx 1905.08523 Fig. 4
+        image: ashida_2019_boson_kondo/repro_1905_08523_fig4_mz_spectrum.webp
+        alt: gaussianx 1905.08523 Fig. 4
         scope: Partial · 32 bath modes
       result: |-
         Real-time isotropic $\mathrm{SU}(2)$ runs use `N_b = 32` and `N_grid = 1200`. In panel (a), six densities $\rho \in \{0.6, 1.2, 1.8, 3.0, 4.5, 6.0\}\times 10^{12}\,\mathrm{cm}^{-3}$ give sharp precession peaks at $\omega = 195, 275, 336, 431, 526, 597\,\mathrm{kHz}$. These peaks sit on the bottom-plane $\omega \propto \sqrt{\rho}$ curve. Panel (b) scans nine magnetic fields $h_z \in [-120, +120]\,\mathrm{kHz}$ at $\rho = 1.8\times 10^{12}\,\mathrm{cm}^{-3}$. It reproduces the monotonic amplitude growth for $h_z > 0$ (approaching resonance) and the negative frequency shift $\delta\omega(h_z)$. As noted above, the App. C quartic penalty barrier stiffens the slope.
@@ -259,20 +244,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.08523 Fig. 5
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_08523_fig5.webp
-            alt: Published 1905.08523 Fig. 5
-        captions:
-          - source: arXiv:1905.08523 Fig. 5
-            text: |-
-              The mean frequencies of the central spin dynamics with the anisotropic spin interaction at (a) different densities $\rho$ with zero magnetic field and at (b) different magnetic fields $h_z$ with $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$. The black dashed curve and line indicate the scalings $\omega \propto \sqrt{\rho}$ in (a) and $\delta\omega = -h_z$ in (b), respectively.
-            ref: 1905a-fig5
+        source: arXiv:1905.08523 Fig. 5
+        ref: 1905a-fig5
+        image: ashida_2019_boson_kondo/orig_1905_08523_fig5.webp
+        alt: Published 1905.08523 Fig. 5
+        caption: |-
+          The mean frequencies of the central spin dynamics with the anisotropic spin interaction at (a) different densities $\rho$ with zero magnetic field and at (b) different magnetic fields $h_z$ with $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$. The black dashed curve and line indicate the scalings $\omega \propto \sqrt{\rho}$ in (a) and $\delta\omega = -h_z$ in (b), respectively.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_08523_fig5_aniso_scaling.webp
-            alt: gaussianx 1905.08523 Fig. 5
+        image: ashida_2019_boson_kondo/repro_1905_08523_fig5_aniso_scaling.webp
+        alt: gaussianx 1905.08523 Fig. 5
       result: |-
         These runs use anisotropic XXZ coupling ($g^\perp = \sqrt{2}\,g^\parallel$). In panel (a) (`N_b = 80`), densities $\rho = 0.6, 1.2, 1.8, 2.4, 3.0\times 10^{12}\,\mathrm{cm}^{-3}$ give $\omega_{\mathrm{mag}} = 343, 438, 517, 587, 650\,\mathrm{kHz}$. This follows the $\sqrt{\rho}$ law ($a_{\mathrm{XXZ}} = 386\,\mathrm{kHz}$) and matches the exact anisotropy ratio $a_{\mathrm{XXZ}}/a_{\mathrm{SU}(2)} = 1.414$ (exact $\sqrt{2} = 1.414$). Panel (b) compares $\delta\omega(h_z)$ across $h_z \in \{-62, -41, -21, 0, +21, +41, +62\}\,\mathrm{kHz}$ at $\lambda = 566\,\mathrm{kHz}$ and $\lambda = 120\,\mathrm{kHz}$ against the bare linear reference $\delta\omega = -h_z$. Reducing $\lambda$ moves the slope monotonically toward $-1$.
   - divider: true
@@ -284,20 +264,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.09615 Fig. 1
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_09615_fig1.webp
-            alt: Published 1905.09615 Fig. 1
-        captions:
-          - source: arXiv:1905.09615 Fig. 1
-            text: |-
-              Applications of the variational approach to nonequilibrium dynamics of a Rydberg impurity interacting with surrounding bosons via the anisotropic central spin coupling. The obtained overlaps $S(t)$ (top panels) and the corresponding absorption spectra $A(\omega)$ (bottom panels) are plotted at different densities. In the top panels, the blue solid curves (red dashed curves) show the real (imaginary) parts of the overlaps. The absolute values $|S(t)|$ are shown in the insets. In the bottom panels, the dashed lines indicate the mean-field (MF) shifts $\Delta_{\mathrm{MF}}$.
-            ref: 1905b-fig1
+        source: arXiv:1905.09615 Fig. 1
+        ref: 1905b-fig1
+        image: ashida_2019_boson_kondo/orig_1905_09615_fig1.webp
+        alt: Published 1905.09615 Fig. 1
+        caption: |-
+          Applications of the variational approach to nonequilibrium dynamics of a Rydberg impurity interacting with surrounding bosons via the anisotropic central spin coupling. The obtained overlaps $S(t)$ (top panels) and the corresponding absorption spectra $A(\omega)$ (bottom panels) are plotted at different densities. In the top panels, the blue solid curves (red dashed curves) show the real (imaginary) parts of the overlaps. The absolute values $|S(t)|$ are shown in the insets. In the bottom panels, the dashed lines indicate the mean-field (MF) shifts $\Delta_{\mathrm{MF}}$.
       calculation:
-        title: gaussianx
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_09615_fig1_ramsey_spectra.webp
-            alt: gaussianx 1905.09615 Fig. 1
+        image: ashida_2019_boson_kondo/repro_1905_09615_fig1_ramsey_spectra.webp
+        alt: gaussianx 1905.09615 Fig. 1
         scope: Partial · 32 bath modes
       result: |-
         We evolve phase-tracked `BosonKet` states to $T = 1.0\,\mathrm{ms}$ ($g^\perp = \sqrt{2}\,g^\parallel$, $h_z = 0$, `N_b = 32, N_grid = 1200`) at $\rho \in \{0.6, 1.2, 3.0\}\times 10^{12}\,\mathrm{cm}^{-3}$. The log $|S(t)|$ insets reproduce four periodic Ramsey revivals spaced by $\Delta t \approx 0.24\,\mathrm{ms}$ over $t \in [0, 1.0]\,\mathrm{ms}$. The spectra reproduce the crossover from resolved molecular combs to a Gaussian-enveloped polaron peak centered at $\Delta_{\mathrm{MF}}$.
@@ -308,20 +283,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.09615 Fig. 2
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_09615_fig2_rev.webp
-            alt: Published 1905.09615 Fig. 2
-        captions:
-          - source: arXiv:1905.09615 Fig. 2
-            text: |-
-              The comparison between the absorption spectra obtained from the variational approach for the full interacting Hamiltonian $\hat{H}$ (blue) and the results for the noninteracting (quadratic) Hamiltonian $\hat{H}_\parallel$ (red). The density is $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$. We use the isotropic interaction as consistent with Fig. 3 in the accompanying paper and rescale the overall factors of $A(\omega)$ for the sake of comparison between the two cases.
-            ref: 1905b-fig2
+        source: arXiv:1905.09615 Fig. 2
+        ref: 1905b-fig2
+        image: ashida_2019_boson_kondo/orig_1905_09615_fig2_rev.webp
+        alt: Published 1905.09615 Fig. 2
+        caption: |-
+          The comparison between the absorption spectra obtained from the variational approach for the full interacting Hamiltonian $\hat{H}$ (blue) and the results for the noninteracting (quadratic) Hamiltonian $\hat{H}_\parallel$ (red). The density is $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$. We use the isotropic interaction as consistent with Fig. 3 in the accompanying paper and rescale the overall factors of $A(\omega)$ for the sake of comparison between the two cases.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_09615_fig2_rev_compare.webp
-            alt: gaussianx 1905.09615 Fig. 2
+        image: ashida_2019_boson_kondo/repro_1905_09615_fig2_rev_compare.webp
+        alt: gaussianx 1905.09615 Fig. 2
       result: |-
         At full resolution (`N_b = 80, N_grid = 1600`, isotropic $\mathrm{SU}(2)$, $\rho = 3\times 10^{12}\,\mathrm{cm}^{-3}$), we compare `evolve_bosonic_kondo` for full $\hat H$ with exact coherent-state `mean_field_ramsey` for $\hat H_\parallel$. Spin-exchange collisions widen the molecular peak spacing from $\omega_{\mathrm{b}} = 22.0\,\mathrm{kHz}$ to $\omega_{\mathrm{s}} = 25.5\,\mathrm{kHz}$. They also red-shift the interacting comb relative to the bare mean-field peaks.
 
@@ -331,20 +301,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.09615 Fig. 3
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_09615_fig3_spin_density.webp
-            alt: Published 1905.09615 Fig. 3
-        captions:
-          - source: arXiv:1905.09615 Fig. 3
-            text: |-
-              (a) The dynamics of the electron spin $m_z(t) = \langle\hat{\sigma}_e^z(t)\rangle$ of the Rydberg impurity interacting with environmental bosons via the anisotropic central spin coupling. The results are obtained from the variational approach and plotted at different densities $\rho$. (b) The corresponding Fourier spectra $\tilde{m}_z(\omega)$. The dashed lines indicate the values of the square root scaling $\omega \propto \sqrt{\rho}$.
-            ref: 1905b-fig3
+        source: arXiv:1905.09615 Fig. 3
+        ref: 1905b-fig3
+        image: ashida_2019_boson_kondo/orig_1905_09615_fig3_spin_density.webp
+        alt: Published 1905.09615 Fig. 3
+        caption: |-
+          (a) The dynamics of the electron spin $m_z(t) = \langle\hat{\sigma}_e^z(t)\rangle$ of the Rydberg impurity interacting with environmental bosons via the anisotropic central spin coupling. The results are obtained from the variational approach and plotted at different densities $\rho$. (b) The corresponding Fourier spectra $\tilde{m}_z(\omega)$. The dashed lines indicate the values of the square root scaling $\omega \propto \sqrt{\rho}$.
       calculation:
-        title: gaussianx
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_09615_fig3_spin_density.webp
-            alt: gaussianx 1905.09615 Fig. 3
+        image: ashida_2019_boson_kondo/repro_1905_09615_fig3_spin_density.webp
+        alt: gaussianx 1905.09615 Fig. 3
         scope: Partial · 32 bath modes
       result: |-
         Anisotropic XXZ runs (`N_b = 32, N_grid = 1200`, $h_z = 0$) span $t \in [0, 0.5]\,\mathrm{ms}$ at densities (i) $\rho = 6\times 10^{11}$, (ii) $1.2\times 10^{12}$, and (iii) $3\times 10^{12}\,\mathrm{cm}^{-3}$. Panel (a) reproduces sustained high-frequency spin precession whose frequency grows with density. Panel (b) matches the central $\omega = 0$ polarized peak and symmetric $\pm\omega$ sidebands aligned with the $\pm a\sqrt{\rho}$ dashed lines.
@@ -355,20 +320,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.09615 Fig. 4
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_09615_fig4_zeeman.webp
-            alt: Published 1905.09615 Fig. 4
-        captions:
-          - source: arXiv:1905.09615 Fig. 4
-            text: |-
-              (a) The Fourier spectra $\tilde{m}_z(\omega)$ of the time evolution of the Rydberg electron spin with the anisotropic central spin coupling at different magnetic fields $h_z$. The dashed lines indicate the linear scaling $\delta\omega = -h_z$. (b) The corresponding real-time dynamics of the Rydberg spin at different magnetic fields. In (a) and (b), we set $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$.
-            ref: 1905b-fig4
+        source: arXiv:1905.09615 Fig. 4
+        ref: 1905b-fig4
+        image: ashida_2019_boson_kondo/orig_1905_09615_fig4_zeeman.webp
+        alt: Published 1905.09615 Fig. 4
+        caption: |-
+          (a) The Fourier spectra $\tilde{m}_z(\omega)$ of the time evolution of the Rydberg electron spin with the anisotropic central spin coupling at different magnetic fields $h_z$. The dashed lines indicate the linear scaling $\delta\omega = -h_z$. (b) The corresponding real-time dynamics of the Rydberg spin at different magnetic fields. In (a) and (b), we set $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_09615_fig4_zeeman.webp
-            alt: gaussianx 1905.09615 Fig. 4
+        image: ashida_2019_boson_kondo/repro_1905_09615_fig4_zeeman.webp
+        alt: gaussianx 1905.09615 Fig. 4
       result: |-
         Anisotropic XXZ runs at $\rho = 6\times 10^{11}\,\mathrm{cm}^{-3}$ and `lam = 566 kHz` span $t \in [0, 0.5]\,\mathrm{ms}$ across $h_z \in \{-62, -21, 0, +21, +62\}\,\mathrm{kHz}$. In panel (b), the spin-flip oscillation amplitude grows monotonically near resonance: $\min m_z$ drops from $0.707$ ($h_z = -62\,\mathrm{kHz}$) through $0.673$ ($0$) to $0.633$ ($+62\,\mathrm{kHz}$). Panel (a) shows the negative peak shifts $\delta\omega(h_z)$. The App. C quartic penalty barrier stiffens their slope relative to the dashed $\delta\omega = -h_z$ lines.
 
@@ -378,20 +338,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.09615 Fig. 5
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_09615_fig5_static_mc.webp
-            alt: Published 1905.09615 Fig. 5
-        captions:
-          - source: arXiv:1905.09615 Fig. 5
-            text: |-
-              (a) Absorption spectrum $A(\omega)$ and (b) the corresponding central spin dynamics $m_z(t)$ for environmental particles of infinite mass (i.e., localized environmental spins). The results are obtained by taking the ensemble average over $10^5$ different stochastic realizations of atomic configurations. In (a), the dashed line indicates the mean-field shift $\Delta_{\mathrm{MF}}$. In (b), the blue thick solid curve indicates the ensemble-averaged result while the dashed thin curves show typical dynamics for single stochastic realizations. We set the density to $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$.
-            ref: 1905b-fig5
+        source: arXiv:1905.09615 Fig. 5
+        ref: 1905b-fig5
+        image: ashida_2019_boson_kondo/orig_1905_09615_fig5_static_mc.webp
+        alt: Published 1905.09615 Fig. 5
+        caption: |-
+          (a) Absorption spectrum $A(\omega)$ and (b) the corresponding central spin dynamics $m_z(t)$ for environmental particles of infinite mass (i.e., localized environmental spins). The results are obtained by taking the ensemble average over $10^5$ different stochastic realizations of atomic configurations. In (a), the dashed line indicates the mean-field shift $\Delta_{\mathrm{MF}}$. In (b), the blue thick solid curve indicates the ensemble-averaged result while the dashed thin curves show typical dynamics for single stochastic realizations. We set the density to $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_09615_fig5_static_mc.webp
-            alt: gaussianx 1905.09615 Fig. 5
+        image: ashida_2019_boson_kondo/repro_1905_09615_fig5_static_mc.webp
+        alt: gaussianx 1905.09615 Fig. 5
       result: |-
         `static_central_spin_mc` runs $10^4$ vectorized samples of exact arrowhead Monte Carlo for anisotropic XXZ coupling ($g^\perp = \sqrt{2}\,g^\parallel$). We set $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$ and $t \in [0, 0.5]\,\mathrm{ms}$. Panel (a) matches the broad, asymmetric, featureless absorption histogram with a long red tail out to $-800\,\mathrm{kHz}$. Under the analytical O'Malley inner potential, its mean is $\langle\omega\rangle = -299\,\mathrm{kHz}$. In panel (b), single realizations keep oscillating without decay (dashed curves). Their ensemble average dephases rapidly onto a stationary late-time plateau at $m_z \approx 0.373$ (published $\approx 0.31$).
 
@@ -401,20 +356,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1905.09615 Fig. 6
-        images:
-          - path: ashida_2019_boson_kondo/orig_1905_09615_appfig1.webp
-            alt: Published 1905.09615 Fig. 6
-        captions:
-          - source: arXiv:1905.09615 Fig. 6
-            text: |-
-              Radial wavefunctions of the single-particle energy eigenstates for the mean-field Rydberg potential $V_{\mathrm{mean}}$. Solution $\nu = 1$ is the most dominant bound state having the largest overlap with the initial single-particle wavefunction. The black dashed curve indicates the spatial profile of the Rydberg potential. The bound-state energies for $\nu = 1, 2, 3$ modes are $-21.5$, $-13.1$, and $-3.8\,\mathrm{kHz}$, respectively.
-            ref: 1905b-fig6
+        source: arXiv:1905.09615 Fig. 6
+        ref: 1905b-fig6
+        image: ashida_2019_boson_kondo/orig_1905_09615_appfig1.webp
+        alt: Published 1905.09615 Fig. 6
+        caption: |-
+          Radial wavefunctions of the single-particle energy eigenstates for the mean-field Rydberg potential $V_{\mathrm{mean}}$. Solution $\nu = 1$ is the most dominant bound state having the largest overlap with the initial single-particle wavefunction. The black dashed curve indicates the spatial profile of the Rydberg potential. The bound-state energies for $\nu = 1, 2, 3$ modes are $-21.5$, $-13.1$, and $-3.8\,\mathrm{kHz}$, respectively.
       calculation:
-        title: gaussianx — Compared
-        images:
-          - path: ashida_2019_boson_kondo/repro_1905_09615_appfig1_bath.webp
-            alt: gaussianx 1905.09615 Fig. 6
+        image: ashida_2019_boson_kondo/repro_1905_09615_appfig1_bath.webp
+        alt: gaussianx 1905.09615 Fig. 6
       result: |-
         We compute the $^{87}\mathrm{Rb}(87s)$ radial wavefunction by inward Numerov integration at full resolution (`N_grid = 1600`). A stretched-grid tridiagonal eigensolver finds the eigenstates on $r \in [2200, 10^5]\,a_0$. The outermost well lies at $r_{\mathrm{outer}} = 13{,}588\,a_0$ with depth $-61.2\,\mathrm{kHz}$ (published $\approx 13{,}700\,a_0$, $-61\,\mathrm{kHz}$). The bound-state energies $(-21.41, -13.70, -3.77)\,\mathrm{kHz}$ and nodal profiles of $u_1, u_2, u_3$ closely match published $(-21.5, -13.1, -3.8)\,\mathrm{kHz}$.
   - divider: true
@@ -422,9 +372,8 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Independent Verification (No Published Counterpart)
-        images:
-          - path: ashida_2019_boson_kondo/repro_fig4_validation_and_ground.webp
-            alt: gaussianx Independent Validation
+        label: Independent check
+        image: ashida_2019_boson_kondo/repro_fig4_validation_and_ground.webp
+        alt: gaussianx Independent Validation
       result: |-
         **What is verified:** This check compares gaussianx against exact Fock-space diagonalization (no published counterpart in `arXiv:1905.08523` or `arXiv:1905.09615`). Panel (a) tests a real-time $N_b = 2$ coherent quench of `BosonKet` Gaussian TDVP against exact Fock ED ($n_{\max} = 7$). It compares the return amplitude $|S(t)|$ and magnetization $m_z(t)$. Panel (b) compares the two-sector imaginary-time ground state (`1905.09615` App. A)—energy $E_{\mathrm{GS}}(h_z)$ and spin $\langle\sigma_e^z\rangle_{\mathrm{GS}}$—against exact Fock ED across $g^\perp/g^\parallel \in \{0, 1, \sqrt{2}\}$. Real-time RK4 conserves total energy to $\max_t|\Delta E(t)| = 1.81\times 10^{-9}$. It captures all multi-mode revivals across $t \in [0, 12]$ ($\max|\Delta S| = 0.0767$, $\max|\Delta m_z| = 0.1131$). Every imaginary-time ground state obeys the Rayleigh–Ritz bound $E_{\mathrm{var}} \ge E_{\mathrm{ED}}$ and matches exact ED to $< 10^{-10}$ for $h_z \le 0$. For $h_z \in [0.4, 1.4]$, exact ED reaches the single-boson Fock singlet $|\downarrow\rangle_e|1_\Uparrow\rangle$ ($\langle\hat P_{\mathrm{env}}\rangle = -1$). That state lies outside the parity-positive bosonic Gaussian manifold in sector $s = +1$.

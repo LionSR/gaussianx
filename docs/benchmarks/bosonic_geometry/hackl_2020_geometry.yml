@@ -61,20 +61,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2004.01015 Fig. 4
-        images:
-          - path: hackl_2020_geometry/orig_fig4_nonkahler.webp
-            alt: Published Fig. 4
-        captions:
-          - source: arXiv:2004.01015 Fig. 4
-            text: |-
-              Comparison of variational principles. We illustrate how exact, Lagrangian, and McLachlan evolution differ in Example 9. We choose $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial conditions $\tilde{z} \equiv (1, 0)$, and $r = 0.3$ for non-Kähler, $r = 0$ for Kähler, $\phi = 0.3$ for coupled, and $\phi = 0$ for uncoupled. To indicate speed, we place an arrow at $t \in \{1.5, 3, 4.5\}$. (a) All trajectories differ, (b) Lagrangian and McLachlan give the same trajectories with different speed, (c) Lagrangian and McLachlan agree, (d) Lagrangian and McLachlan become exact.
-            ref: fig4
+        source: arXiv:2004.01015 Fig. 4
+        ref: fig4
+        image: hackl_2020_geometry/orig_fig4_nonkahler.webp
+        alt: Published Fig. 4
+        caption: |-
+          Comparison of variational principles. We illustrate how exact, Lagrangian, and McLachlan evolution differ in Example 9. We choose $\epsilon_1 = 1$, $\epsilon_2 = 2$, initial conditions $\tilde{z} \equiv (1, 0)$, and $r = 0.3$ for non-Kähler, $r = 0$ for Kähler, $\phi = 0.3$ for coupled, and $\phi = 0$ for uncoupled. To indicate speed, we place an arrow at $t \in \{1.5, 3, 4.5\}$. (a) All trajectories differ, (b) Lagrangian and McLachlan give the same trajectories with different speed, (c) Lagrangian and McLachlan agree, (d) Lagrangian and McLachlan become exact.
       calculation:
-        title: gaussianx — Reproduced (corrected labels)
-        images:
-          - path: hackl_2020_geometry/repro_fig4_principles.webp
-            alt: gaussianx Fig. 4 Phase Portraits
+        label: corrected labels
+        image: hackl_2020_geometry/repro_fig4_principles.webp
+        alt: gaussianx Fig. 4 Phase Portraits
       result: |-
         **Agreement:** The integrator matches the exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. It also matches an independent 256-dimensional Fock-space implementation to $10^{-10}$–$10^{-16}$.
 
@@ -90,10 +86,9 @@ content:
 
   - figure:
       calculation:
-        title: GaussianX · Independent checks of Fig. 4(a)
-        images:
-          - path: hackl_2020_geometry/repro_fig4_diagnostics.webp
-            alt: Energy, residual and phase along the trajectories in Fig. 4(a)
+        label: Independent checks of Fig. 4(a)
+        image: hackl_2020_geometry/repro_fig4_diagnostics.webp
+        alt: Energy, residual and phase along the trajectories in Fig. 4(a)
       result: |-
         **gaussianx diagnostics & limits:**
 
@@ -105,10 +100,9 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Extension (arXiv:2004.01015 Sec. IV.B–C)
-        images:
-          - path: hackl_2020_geometry/repro_kahlerized_and_modes.webp
-            alt: gaussianx Kahlerized and Modes
+        label: Extension (arXiv:2004.01015 Sec. IV.B–C)
+        image: hackl_2020_geometry/repro_kahlerized_and_modes.webp
+        alt: gaussianx Kahlerized and Modes
       result: |-
         **gaussianx extension & limits:**
 

@@ -125,20 +125,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 1
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig1_minvar.webp
-            alt: Published 2611.19313 Fig. 1
-        captions:
-          - source: arXiv:2611.19313 Fig. 1
-            text: |-
-              (a) Energy variance before and after the minimization flow for $V/J = 1$ and a lattice of linear size $L = 4$ ($N = 16$). (b) Optimized variance density as a function of the mean energy density for different linear system sizes $L$. The energies are shifted by the lowest energy achieved by a Gaussian state, $E_{G0}$. Each dot represents an individual Gaussian state while the solid line shows the minimum variance among these states within a small energy interval.
-            ref: fig1
+        source: arXiv:2611.19313 Fig. 1
+        ref: fig1
+        image: cruz_2026_beyond_mf/orig_2611_fig1_minvar.webp
+        alt: Published 2611.19313 Fig. 1
+        caption: |-
+          (a) Energy variance before and after the minimization flow for $V/J = 1$ and a lattice of linear size $L = 4$ ($N = 16$). (b) Optimized variance density as a function of the mean energy density for different linear system sizes $L$. The energies are shifted by the lowest energy achieved by a Gaussian state, $E_{G0}$. Each dot represents an individual Gaussian state while the solid line shows the minimum variance among these states within a small energy interval.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig1_minvar.webp
-            alt: gaussianx 2611.19313 Fig. 1
+        image: cruz_2026_beyond_mf/repro_2611_fig1_minvar.webp
+        alt: gaussianx 2611.19313 Fig. 1
         scope: Partial · fewer samples at L = 6, 8, 10
       result: |-
         The flow `minimize_variance_flow` conserves mean energy to $< 10^{-9}$ and purity to $\|P^2 - P\|_\infty < 10^{-12}$. On $4\times 4$, it lowers the energy variance from up to `21.19` down to `0.38–1.8` ($E_{G0} = -15.160$, median $\operatorname{Var}(H)/N = 0.072$). Across $L = 4, 6, 8, 10$, it tracks the $O(1)$ variance-density plateau. Using fewer local random seeds per energy bin on $L = 6\text{–}10$ leaves a slightly higher upper envelope than dense cluster sampling.
@@ -147,20 +142,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 2
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig2_obs_entropy.webp
-            alt: Published 2611.19313 Fig. 2
-        captions:
-          - source: arXiv:2611.19313 Fig. 2
-            text: |-
-              (a) Order parameter $M_2$ for the minimum-variance Gaussian states and the exact eigenstates of a $4 \times 4$ lattice with $V / J = 1$. (b) Von Neumann entropy of a $2\times 2$ subsystem for the same states as in (a). The insets show the overlaps of an eigenstate and a minimum-variance Gaussian state at the same mean energy with Fock states in the real-space basis. We also display the corresponding inverse participation ratio (IPR).
-            ref: fig2
+        source: arXiv:2611.19313 Fig. 2
+        ref: fig2
+        image: cruz_2026_beyond_mf/orig_2611_fig2_obs_entropy.webp
+        alt: Published 2611.19313 Fig. 2
+        caption: |-
+          (a) Order parameter $M_2$ for the minimum-variance Gaussian states and the exact eigenstates of a $4 \times 4$ lattice with $V / J = 1$. (b) Von Neumann entropy of a $2\times 2$ subsystem for the same states as in (a). The insets show the overlaps of an eigenstate and a minimum-variance Gaussian state at the same mean energy with Fock states in the real-space basis. We also display the corresponding inverse participation ratio (IPR).
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig2_obs_entropy.webp
-            alt: gaussianx 2611.19313 Fig. 2
+        image: cruz_2026_beyond_mf/repro_2611_fig2_obs_entropy.webp
+        alt: gaussianx 2611.19313 Fig. 2
       result: |-
         We overlay minimum-variance Gaussian states (green circles) on exact momentum-blocked $4\times 4$ ED ($12{,}870$ eigenstates, grey hexbin). Panel (a) reproduces $M_2(E)$, including the low-energy CDW drop from `0.142` and the shoulder near $E \approx -12$. Panel (b) matches the sub-thermal $2\times 2$ entropy gap ($S_A \approx 1.83$ vs. the eigenstate arch $\approx 2.75$) and real-space Fock $\mathrm{IPR} = 1.3\times 10^{-3}$ vs. eigenstate $2.8\times 10^{-4}$.
   - divider: true
@@ -168,20 +158,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 3
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig3_ldos.webp
-            alt: Published 2611.19313 Fig. 3
-        captions:
-          - source: arXiv:2611.19313 Fig. 3
-            text: |-
-              LDOS of $|\mu_\Psi\rangle$ for different initial states $|\Psi\rangle$ across the energy spectrum, for $L = 4$ and $V/J = 1$. The LDOS is computed from the overlaps of $|\mu_\Psi\rangle$ with the exact eigenstates, obtained through ED. To smoothen the discreteness of the spectrum, we apply a Gaussian broadening with standard deviation $\delta = 0.4 J$. The different colors indicate different choices of $t_{\max}$, which controls the dimension of the Krylov subspace, for a fixed $J \Delta t = 0.05$. We can see that increasing $t_{\max}$ narrows the spectral distribution of the states. The insets show the variance $\operatorname{Var}(H)$ as a function of $J t_{\max}$.
-            ref: fig3
+        source: arXiv:2611.19313 Fig. 3
+        ref: fig3
+        image: cruz_2026_beyond_mf/orig_2611_fig3_ldos.webp
+        alt: Published 2611.19313 Fig. 3
+        caption: |-
+          LDOS of $|\mu_\Psi\rangle$ for different initial states $|\Psi\rangle$ across the energy spectrum, for $L = 4$ and $V/J = 1$. The LDOS is computed from the overlaps of $|\mu_\Psi\rangle$ with the exact eigenstates, obtained through ED. To smoothen the discreteness of the spectrum, we apply a Gaussian broadening with standard deviation $\delta = 0.4 J$. The different colors indicate different choices of $t_{\max}$, which controls the dimension of the Krylov subspace, for a fixed $J \Delta t = 0.05$. We can see that increasing $t_{\max}$ narrows the spectral distribution of the states. The insets show the variance $\operatorname{Var}(H)$ as a function of $J t_{\max}$.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig3_ldos.webp
-            alt: gaussianx 2611.19313 Fig. 3
+        image: cruz_2026_beyond_mf/repro_2611_fig3_ldos.webp
+        alt: gaussianx 2611.19313 Fig. 3
         scope: Partial · capped Krylov basis
       result: |-
         We build real-time TDVP Krylov subspaces with `tdvp_real_time_orbitals` ($J\Delta t = 0.05$), `select_krylov_orbitals`, and exact `hamiltonian_squared_matrix`. We project them onto all $12{,}870$ exact $4\times 4$ eigenstates with $\delta = 0.4J$ Gaussian broadening at four target energy fractions $q_E \in \{0.80, 0.60, 0.25, 0.06\}$. Increasing $Jt_{\max} = 0.8 \to 2 \to 4 \to 20$ narrows each spectral peak and drives rapid variance decay in all four insets.
@@ -190,20 +175,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 4
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig4_krylov.webp
-            alt: Published 2611.19313 Fig. 4
-        captions:
-          - source: arXiv:2611.19313 Fig. 4
-            text: |-
-              (a) Variance density of states $|\mu_\Psi\rangle$ plotted as a function of their energy density for $J t_{\max} = 20$. The time steps are $J \Delta t = 0.05, 0.02, 0.0125, 0.008$ for system sizes $L = 4, 6, 8, 10$ ($N = 16, 36, 64, 100$), respectively. (b) Value of $M_2$ for different states $|\mu_\Psi\rangle$ across all energies for a $4 \times 4$ system with $J t_{\max} = 0.1$. Eigenstates are shown in gray. (c) Same as (b) with $J t_{\max} = 20$. (d) Von Neumann entropy of the reduced state of the eigenstates and $|\mu_\Psi\rangle$ on a $2 \times 2$ subsystem for different values of $t_{\max}$.
-            ref: fig4
+        source: arXiv:2611.19313 Fig. 4
+        ref: fig4
+        image: cruz_2026_beyond_mf/orig_2611_fig4_krylov.webp
+        alt: Published 2611.19313 Fig. 4
+        caption: |-
+          (a) Variance density of states $|\mu_\Psi\rangle$ plotted as a function of their energy density for $J t_{\max} = 20$. The time steps are $J \Delta t = 0.05, 0.02, 0.0125, 0.008$ for system sizes $L = 4, 6, 8, 10$ ($N = 16, 36, 64, 100$), respectively. (b) Value of $M_2$ for different states $|\mu_\Psi\rangle$ across all energies for a $4 \times 4$ system with $J t_{\max} = 0.1$. Eigenstates are shown in gray. (c) Same as (b) with $J t_{\max} = 20$. (d) Von Neumann entropy of the reduced state of the eigenstates and $|\mu_\Psi\rangle$ on a $2 \times 2$ subsystem for different values of $t_{\max}$.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig4_krylov.webp
-            alt: gaussianx 2611.19313 Fig. 4
+        image: cruz_2026_beyond_mf/repro_2611_fig4_krylov.webp
+        alt: gaussianx 2611.19313 Fig. 4
         scope: Partial · capped Krylov basis
       result: |-
         All four panels match the paper. In (a), $\operatorname{Var}(H)/N$ plateaus at `0.075–0.088` ($L = 4$) and `0.11–0.13` ($L = 6, 8$). In (b, c), $M_2(E)$ tightens onto the exact ED eigenstate band from $Jt_{\max} = 0.1$ to $20$. In (d), the $2\times 2$ subsystem entropy $S_A$ rises with $Jt_{\max} = 0.1 \to 20$ up to `2.63`, approaching the thermal eigenstate arch.
@@ -212,20 +192,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 5
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig5_igasampling_v1.webp
-            alt: Published 2611.19313 Fig. 5
-        captions:
-          - source: arXiv:2611.19313 Fig. 5
-            text: |-
-              Order parameter $M_2$ as a function of temperature using (a) a mean-field calculation involving a single Gaussian state, (b) sampling over Gaussian states according to [Eq. (13)][eq13]. We consider system sizes up to $L = 18$ ($N = 324$) with $V / J = 1$. The dashed lines correspond to the critical temperature $T_c$ from QMC references ($T_c/J \approx 0.42$) while the dotted lines indicate the critical temperature estimated from the respective methods.
-            ref: fig5
+        source: arXiv:2611.19313 Fig. 5
+        ref: fig5
+        image: cruz_2026_beyond_mf/orig_2611_fig5_igasampling_v1.webp
+        alt: Published 2611.19313 Fig. 5
+        caption: |-
+          Order parameter $M_2$ as a function of temperature using (a) a mean-field calculation involving a single Gaussian state, (b) sampling over Gaussian states according to [Eq. (13)][eq13]. We consider system sizes up to $L = 18$ ($N = 324$) with $V / J = 1$. The dashed lines correspond to the critical temperature $T_c$ from QMC references ($T_c/J \approx 0.42$) while the dotted lines indicate the critical temperature estimated from the respective methods.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp
-            alt: gaussianx 2611.19313 Fig. 5
+        image: cruz_2026_beyond_mf/repro_2611_fig5_igasampling_v1.webp
+        alt: gaussianx 2611.19313 Fig. 5
         scope: Partial · (b) sampled to L = 10
       result: |-
         Panel (a) runs exact bipartite Bloch `thermal_mf_tv` up to full $L = 18$, reproducing every $L$-curve and the sharp mean-field transition at $T_c/J = 0.67$. Panel (b) runs vectorized `igasampling_tv` locally up to $L = 10$ (`--cluster` extends to $L = 18$). It reproduces the shift of $T_c$ from `0.67` down to the QMC neighborhood ($T_c/J \approx 0.36$) and the exact $L$-ordering of the finite-temperature tails.
@@ -234,20 +209,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 6
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig6_collapse_v1.webp
-            alt: Published 2611.19313 Fig. 6
-        captions:
-          - source: arXiv:2611.19313 Fig. 6
-            text: |-
-              (a) Scaled observable $L^{1/4} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 1$), for the sampling algorithm. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the 2D Ising exponents $\nu = 1$ and $\beta_M = 1/8$. The vertical lines correspond to the estimated critical temperature.
-            ref: fig6
+        source: arXiv:2611.19313 Fig. 6
+        ref: fig6
+        image: cruz_2026_beyond_mf/orig_2611_fig6_collapse_v1.webp
+        alt: Published 2611.19313 Fig. 6
+        caption: |-
+          (a) Scaled observable $L^{1/4} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 1$), for the sampling algorithm. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the 2D Ising exponents $\nu = 1$ and $\beta_M = 1/8$. The vertical lines correspond to the estimated critical temperature.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp
-            alt: gaussianx 2611.19313 Fig. 6
+        image: cruz_2026_beyond_mf/repro_2611_fig6_collapse_v1.webp
+        alt: gaussianx 2611.19313 Fig. 6
         scope: Partial · sampled to L = 10
       result: |-
         Local `igasampling_tv` across $L = 4, 6, 8, 10$ ($12 \times 420$ samples per temperature) reproduces the $U_4$ crossing near $T_c/J \approx 0.36$ ($U_4 \approx 0.56$) and the downward fan of $L^{1/4} M_2$ above $T_c$. Larger error bars at $L = 10$ come from the smaller local CPU MCMC sample budget compared to published $L = 8\text{–}18$ cluster runs.
@@ -256,20 +226,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 7
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig7_methods_ed.webp
-            alt: Published 2611.19313 Fig. 7
-        captions:
-          - source: arXiv:2611.19313 Fig. 7
-            text: |-
-              Observable $M_2$ as a function of temperature for four different methods: (i) Exact diagonalization (ED), (ii) imaginary-time TDVP sampling method of Section IV, (iii) subspace method introduced in Section V, and (iv) mean-field theory. Method (iii) uses a time step $J \Delta t = 0.05$ and we show four different maximum evolution times $J t_{\max}$. Results were obtained for a $4 \times 4$ system with $V/J = 1$.
-            ref: fig7
+        source: arXiv:2611.19313 Fig. 7
+        ref: fig7
+        image: cruz_2026_beyond_mf/orig_2611_fig7_methods_ed.webp
+        alt: Published 2611.19313 Fig. 7
+        caption: |-
+          Observable $M_2$ as a function of temperature for four different methods: (i) Exact diagonalization (ED), (ii) imaginary-time TDVP sampling method of Section IV, (iii) subspace method introduced in Section V, and (iv) mean-field theory. Method (iii) uses a time step $J \Delta t = 0.05$ and we show four different maximum evolution times $J t_{\max}$. Results were obtained for a $4 \times 4$ system with $V/J = 1$.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig7_methods_ed.webp
-            alt: gaussianx 2611.19313 Fig. 7
+        image: cruz_2026_beyond_mf/repro_2611_fig7_methods_ed.webp
+        alt: gaussianx 2611.19313 Fig. 7
         scope: Partial · shorter sampling window
       result: |-
         All four methods are compared on $4\times 4$: exact ED (`0.1199 -> 0.0377`), `igasampling_tv` (`0.1216 -> 0.0366`), diagonal-energy-shell stratified `rgasampling_tv_exact_or_mcmc`, and `thermal_mf_tv`. As $Jt_{\max} = 2, 4, 8, 16$ grows, `rGasampling` moves monotonically toward ED, reaching `0.1198` at $T/J = 0.2$ and `0.0644 -> 0.0316` across $T/J = 0.7\text{–}1.5$. Meanwhile, `thermal_mf_tv` shows a sharp kink at $T_c/J = 0.67$ and plateaus at `0.024 -> 0.020`.
@@ -278,20 +243,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 8
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig8_shorttime.webp
-            alt: Published 2611.19313 Fig. 8
-        captions:
-          - source: arXiv:2611.19313 Fig. 8
-            text: |-
-              Short-time variance per site for $L = 4, 6, 8, 10$. The lowest-energy states do not change over time, as expected, since they are stationary states with respect to the TDVP real-time evolution and their corresponding subspace $V_\Psi$ is one-dimensional. Here $V/J = 1$.
-            ref: fig8
+        source: arXiv:2611.19313 Fig. 8
+        ref: fig8
+        image: cruz_2026_beyond_mf/orig_2611_fig8_shorttime.webp
+        alt: Published 2611.19313 Fig. 8
+        caption: |-
+          Short-time variance per site for $L = 4, 6, 8, 10$. The lowest-energy states do not change over time, as expected, since they are stationary states with respect to the TDVP real-time evolution and their corresponding subspace $V_\Psi$ is one-dimensional. Here $V/J = 1$.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig8_shorttime.webp
-            alt: gaussianx 2611.19313 Fig. 8
+        image: cruz_2026_beyond_mf/repro_2611_fig8_shorttime.webp
+        alt: gaussianx 2611.19313 Fig. 8
         scope: Partial · capped Krylov basis
       result: |-
         We evaluate all four energy fractions $q_E \in \{0.8, 0.6, 0.2, 0\}$ for $L = 4, 6, 8$. In panels (a–c), $\operatorname{Var}(H)/N$ collapses rapidly onto a size-consistent plateau of $\approx 0.09\text{–}0.13$ by $Jt_{\max} \approx 2\text{–}3$. Panel (d) reproduces the stationary ground-state variance plateau: $\operatorname{Var}(H)/N = 0.0294, 0.0296, 0.0318$ for $L = 4, 6, 8$, matching published `0.0295–0.0318` to 3–4 digits.
@@ -300,20 +260,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 9
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig9_l4_vardim.webp
-            alt: Published 2611.19313 Fig. 9
-        captions:
-          - source: arXiv:2611.19313 Fig. 9
-            text: |-
-              $L = 4$: (a) energy variance and (b) dimension of the subspace $V_\Psi$. Here $V/J = 1$.
-            ref: fig9
+        source: arXiv:2611.19313 Fig. 9
+        ref: fig9
+        image: cruz_2026_beyond_mf/orig_2611_fig9_l4_vardim.webp
+        alt: Published 2611.19313 Fig. 9
+        caption: |-
+          $L = 4$: (a) energy variance and (b) dimension of the subspace $V_\Psi$. Here $V/J = 1$.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig9_l4_vardim.webp
-            alt: gaussianx 2611.19313 Fig. 9
+        image: cruz_2026_beyond_mf/repro_2611_fig9_l4_vardim.webp
+        alt: gaussianx 2611.19313 Fig. 9
         scope: Partial · 64 basis states, Jt ≤ 80
       result: |-
         Panel (b) evaluates the exact linear-independence rank $\dim V_\Psi$ of the full Slater Gram matrix (`krylov_subspace_dimension`, `tol = 1e-10`). Up to $Jt_{\max} = 80$, it reproduces the power-law growth $\dim V_\Psi = 3 \to 599$ ($q_E = 0.8$), $3 \to 601$ ($q_E = 0.6$), and $3 \to 490$ ($q_E = 0.2$). Panel (a) tracks $\operatorname{Var}(H)$ with the local 64-state Krylov cap (`17.4 -> 1.24`), which plateaus once the 64-state cap fills. Passing `--cluster` raises `max_dim` and $Jt_{\max} = 320$ to resolve the late-time drop below $10^{-1}$.
@@ -322,20 +277,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 10
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig10_l6l8_vardim.webp
-            alt: Published 2611.19313 Fig. 10
-        captions:
-          - source: arXiv:2611.19313 Fig. 10
-            text: |-
-              (a) Energy variance and (b) dimension of the subspace $V_\Psi$, for $L = 6$. (c) and (d) are the corresponding ones for $L = 8$. Here $V/J = 1$.
-            ref: fig10
+        source: arXiv:2611.19313 Fig. 10
+        ref: fig10
+        image: cruz_2026_beyond_mf/orig_2611_fig10_l6l8_vardim.webp
+        alt: Published 2611.19313 Fig. 10
+        caption: |-
+          (a) Energy variance and (b) dimension of the subspace $V_\Psi$, for $L = 6$. (c) and (d) are the corresponding ones for $L = 8$. Here $V/J = 1$.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp
-            alt: gaussianx 2611.19313 Fig. 10
+        image: cruz_2026_beyond_mf/repro_2611_fig10_l6l8_vardim.webp
+        alt: gaussianx 2611.19313 Fig. 10
         scope: Partial · capped Krylov basis
       result: |-
         The variance plateaus match the paper closely: $\operatorname{Var}(H) \to 3.7\text{–}4.1$ for $L = 6$ (published: `3.5–3.6`) and $7.5\text{–}8.6$ for $L = 8$ (published: `6.8–7.2`). The exact Gram rank $\dim V_\Psi$ also grows linearly: $3 \to 224$ on $L = 6$ at $Jt_{\max} = 20$ and $3 \to 241$ on $L = 8$ at $Jt_{\max} = 15$, with $q_E = 0.2$ strictly below $q_E = 0.6, 0.8$.
@@ -344,20 +294,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 11
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig11_mf_collapse_v1.webp
-            alt: Published 2611.19313 Fig. 11
-        captions:
-          - source: arXiv:2611.19313 Fig. 11
-            text: |-
-              (a) Scaled observable $L^{2} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 1$) for the mean-field solution. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the mean-field exponents $\beta_M = \nu = 1/2$. The dotted vertical lines indicate the temperature at which the curves for the two largest system sizes cross.
-            ref: fig11
+        source: arXiv:2611.19313 Fig. 11
+        ref: fig11
+        image: cruz_2026_beyond_mf/orig_2611_fig11_mf_collapse_v1.webp
+        alt: Published 2611.19313 Fig. 11
+        caption: |-
+          (a) Scaled observable $L^{2} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 1$) for the mean-field solution. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the mean-field exponents $\beta_M = \nu = 1/2$. The dotted vertical lines indicate the temperature at which the curves for the two largest system sizes cross.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig11_mf_collapse_v1.webp
-            alt: gaussianx 2611.19313 Fig. 11
+        image: cruz_2026_beyond_mf/repro_2611_fig11_mf_collapse_v1.webp
+        alt: gaussianx 2611.19313 Fig. 11
       result: |-
         Full-size $L = 8, 10, 12, 14, 16, 18$ bipartite Bloch `thermal_mf_tv` runs reproduce both panels exactly. Both $L^2 M_2$ and $U_4$ cross sharply at $T_c/J = 0.67$ and collapse onto universal mean-field curves vs. $L^2 (T - T_c)/T_c$ in the insets.
   - divider: true
@@ -365,20 +310,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 12
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig12_igasampling_v2.webp
-            alt: Published 2611.19313 Fig. 12
-        captions:
-          - source: arXiv:2611.19313 Fig. 12
-            text: |-
-              Order parameter $M_2$ as a function of temperature using (a) a mean-field calculation involving a single Gaussian state, (b) sampling over Gaussian states according to [Eq. (13)][eq13]. We consider system sizes up to $L = 18$ with $V / J = 2$. The dashed lines correspond to the critical temperatures $T_c$ from QMC references ($T_c/J \approx 1.05$ and $1.11$).
-            ref: fig12
+        source: arXiv:2611.19313 Fig. 12
+        ref: fig12
+        image: cruz_2026_beyond_mf/orig_2611_fig12_igasampling_v2.webp
+        alt: Published 2611.19313 Fig. 12
+        caption: |-
+          Order parameter $M_2$ as a function of temperature using (a) a mean-field calculation involving a single Gaussian state, (b) sampling over Gaussian states according to [Eq. (13)][eq13]. We consider system sizes up to $L = 18$ with $V / J = 2$. The dashed lines correspond to the critical temperatures $T_c$ from QMC references ($T_c/J \approx 1.05$ and $1.11$).
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp
-            alt: gaussianx 2611.19313 Fig. 12
+        image: cruz_2026_beyond_mf/repro_2611_fig12_igasampling_v2.webp
+        alt: gaussianx 2611.19313 Fig. 12
         scope: Partial · (b) sampled to L = 10
       result: |-
         Panel (a) matches published $L = 4\text{–}18$ thermal mean-field verbatim, with $M_2 \to 0.188 \dots 0.178$ at $T/J = 0.5$ and a sharp transition at $T_c/J = 1.76$. Panel (b) runs local `igasampling_tv` up to $L = 10$ and reproduces the downward shift toward the published `iGasampling` transition $T_c/J \approx 0.96$ and the QMC band `[1.05, 1.11]`.
@@ -387,20 +327,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 13
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig13_mf_collapse_v2.webp
-            alt: Published 2611.19313 Fig. 13
-        captions:
-          - source: arXiv:2611.19313 Fig. 13
-            text: |-
-              (a) Scaled observable $L^{2} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 2$) for the mean-field solution. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the mean-field exponents $\beta_M = \nu = 1/2$. The dotted vertical lines indicate the temperature at which the curves for the two largest system sizes cross.
-            ref: fig13
+        source: arXiv:2611.19313 Fig. 13
+        ref: fig13
+        image: cruz_2026_beyond_mf/orig_2611_fig13_mf_collapse_v2.webp
+        alt: Published 2611.19313 Fig. 13
+        caption: |-
+          (a) Scaled observable $L^{2} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 2$) for the mean-field solution. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the mean-field exponents $\beta_M = \nu = 1/2$. The dotted vertical lines indicate the temperature at which the curves for the two largest system sizes cross.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig13_mf_collapse_v2.webp
-            alt: gaussianx 2611.19313 Fig. 13
+        image: cruz_2026_beyond_mf/repro_2611_fig13_mf_collapse_v2.webp
+        alt: gaussianx 2611.19313 Fig. 13
       result: |-
         Full-size $L = 8\text{–}18$ Bloch mean-field reproduces both panels directly. The scaled order parameter $L^2 M_2$ peaks at `39.0` ($L = 18, T/J = 1.25$), and both $L^2 M_2$ and $U_4$ collapse onto universal mean-field scaling curves around $T_c/J = 1.76$.
   - divider: true
@@ -408,20 +343,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2611.19313 Fig. 14
-        images:
-          - path: cruz_2026_beyond_mf/orig_2611_fig14_collapse_v2.webp
-            alt: Published 2611.19313 Fig. 14
-        captions:
-          - source: arXiv:2611.19313 Fig. 14
-            text: |-
-              (a) Scaled observable $L^{1/4} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 2$), for the sampling algorithm. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the 2D Ising exponents $\nu = 1$ and $\eta = 1/4$. The dotted vertical lines indicate the temperature at which the curves for the two largest system sizes cross.
-            ref: fig14
+        source: arXiv:2611.19313 Fig. 14
+        ref: fig14
+        image: cruz_2026_beyond_mf/orig_2611_fig14_collapse_v2.webp
+        alt: Published 2611.19313 Fig. 14
+        caption: |-
+          (a) Scaled observable $L^{1/4} M_2$ and (b) Binder cumulant $U_4$ as a function of temperature for different system sizes ($V / J = 2$), for the sampling algorithm. The insets show the finite-size scaling collapse obtained by rescaling the temperature distance from the critical point as $L^{1/\nu}(T - T_c)/T_c$ using the 2D Ising exponents $\nu = 1$ and $\eta = 1/4$. The dotted vertical lines indicate the temperature at which the curves for the two largest system sizes cross.
       calculation:
-        title: gaussianx
-        images:
-          - path: cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp
-            alt: gaussianx 2611.19313 Fig. 14
+        image: cruz_2026_beyond_mf/repro_2611_fig14_collapse_v2.webp
+        alt: gaussianx 2611.19313 Fig. 14
         scope: Partial · sampled to L = 10
       result: |-
         Local `igasampling_tv` across $L = 4, 6, 8, 10$ reproduces the $L^{1/4} M_2$ scale (`0.25–0.28` below $T_c$, dropping through `0.22` near $T_c/J \approx 0.96$) and the drop in $U_4$ from `0.62–0.64` across $T_c/J \approx 0.96$. Monte Carlo noise at $L = 10$ reflects the local CPU chain length; `--cluster` runs $L = 8\text{–}18$ with $32 \times 2000$ samples.

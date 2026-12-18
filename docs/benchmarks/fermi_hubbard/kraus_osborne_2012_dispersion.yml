@@ -101,25 +101,21 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1205.5113 Fig. 1 (TDVP schematic)
-        images:
-          - path: kraus_osborne_2012_dispersion/orig_1205_fig1_tdvp.webp
-            alt: Published 1205.5113 Fig. 1
-        captions:
-          - source: arXiv:1205.5113 Fig. 1
-            text: |-
-              Graphical representation of the TDVP within the variational manifold $\mathcal{M}$ of Gaussian states represented by state vectors $|\psi(\mathbf{x})\rangle$. The time-evolved vector $iH|\psi(\mathbf{x})\rangle$ is in general not an element of the manifold $\mathcal{M}$, and we have to find an optimal approximation within the variational manifold.
-            ref: fig1
+        source: arXiv:1205.5113 Fig. 1 (TDVP schematic)
+        ref: fig1
+        image: kraus_osborne_2012_dispersion/orig_1205_fig1_tdvp.webp
+        alt: Published 1205.5113 Fig. 1
+        caption: |-
+          Graphical representation of the TDVP within the variational manifold $\mathcal{M}$ of Gaussian states represented by state vectors $|\psi(\mathbf{x})\rangle$. The time-evolved vector $iH|\psi(\mathbf{x})\rangle$ is in general not an element of the manifold $\mathcal{M}$, and we have to find an optimal approximation within the variational manifold.
 
   - section: Linearized TDVP, generalized RPA and the Heisenberg limit
     id: tdvp-rpa-check
 
   - figure:
       calculation:
-        title: GaussianX · Independent checks of the excitation spectrum
-        images:
-          - path: kraus_osborne_2012_dispersion/repro_fig1_tdvp_rpa_validation.webp
-            alt: Excitation frequencies from linearized TDVP and RPA, and the large-interaction spin-wave limit
+        label: Independent checks of the excitation spectrum
+        image: kraus_osborne_2012_dispersion/repro_fig1_tdvp_rpa_validation.webp
+        alt: Excitation frequencies from linearized TDVP and RPA, and the large-interaction spin-wave limit
       result: |-
         **Agreement:** Majorana TDVP matches `fermions.real_time_rhs` to $< 10^{-13}$ with zero Kähler defect ($6.7 \times 10^{-15}$). All 28 modes on $2 \times 2$ match `observable.fermion_rpa` to $1.51 \times 10^{-14}$; all 66 modes on $2 \times 3$ match to $1.95 \times 10^{-6}$ (bounded only by $\sqrt{\text{stationarity}}$ on the nilpotent Goldstone zero mode, where $|\det K_4(\mathbf{0}, 0)| = 7.01 \times 10^{-15}$); and the $2 \times 4$ Néel AFM spin-wave frequency $\omega_{\mathrm{sw}} = 1.0328976927$ matches dense `tangent.linearize` to $3.46 \times 10^{-14}$ with double Goldstone zeros at $\Gamma$ and $M$. At $u = 24$, $\omega_{\mathrm{sw}}(\pi, 0)$ converges within $1.4\%$ of the Heisenberg linear spin-wave asymptote $2J = 8t^2/u$.
 
@@ -135,20 +131,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1205.5113 Fig. 2
-        images:
-          - path: kraus_osborne_2012_dispersion/orig_1205_fig2_uneg.webp
-            alt: Published 1205.5113 Fig. 2
-        captions:
-          - source: arXiv:1205.5113 Fig. 2
-            text: |-
-              Dispersion relation for the negative-$u$ Hubbard model on a $31 \times 31$ periodic lattice for $(u, \mu) = (-4, 1)$, $(-2, 2)$, and $(-4, 3)$.
-            ref: fig2
+        source: arXiv:1205.5113 Fig. 2
+        ref: fig2
+        image: kraus_osborne_2012_dispersion/orig_1205_fig2_uneg.webp
+        alt: Published 1205.5113 Fig. 2
+        caption: |-
+          Dispersion relation for the negative-$u$ Hubbard model on a $31 \times 31$ periodic lattice for $(u, \mu) = (-4, 1)$, $(-2, 2)$, and $(-4, 3)$.
       calculation:
-        title: gaussianx — Reproduced ($31 \times 31$, $\mathfrak{so}(8)$ per-$\mathbf{k}$ block)
-        images:
-          - path: kraus_osborne_2012_dispersion/repro_fig2_uneg_31x31.webp
-            alt: gaussianx Fig. 2
+        label: $31 \times 31$, $\mathfrak{so}(8)$ per-$\mathbf{k}$ block
+        image: kraus_osborne_2012_dispersion/repro_fig2_uneg_31x31.webp
+        alt: gaussianx Fig. 2
       result: |-
         **Agreement:** All three Table I fillings match exactly: $n = 0.8280$ (published $0.83$), $0.2409$ ($0.24$), and $0.1720$ ($0.17$), with BCS gaps $\Delta = 0.8635, 0.1492, 0.8635$. All three $k_y = 0$ cuts match the digitized published curves to within $0.02\,t$: $(-4, 1)$ spans $[1.239, 3.185]$, $(-2, 2)$ spans $[0.075, 1.243]$ with minima at indices $10, 23$, and $(-4, 3)$ spans $[0.432, 1.229]$ with minima at indices $8, 25$. At every $\mathbf{k}$, the $28 \times 28$ $\mathfrak{so}(8)$ generator reproduces Table II's exact $(1, 2, 3)$ degeneracy pattern $\omega_1 < \omega_2 = \omega_3 < \omega_4 = \omega_5 = \omega_6$ split by $\mathcal{O}(u/N)$ and its channel weights: $\omega_1$ carries $(C, \Delta_{k=0})$, $\omega_{2\text{–}3}$ carry $\Delta_k$, and $\omega_{4\text{–}6}$ carry $(\Delta_{k=0}, \Delta_S, S_z)$.
 
@@ -164,20 +156,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:1205.5113 Fig. 3
-        images:
-          - path: kraus_osborne_2012_dispersion/orig_1205_fig3_upos.webp
-            alt: Published 1205.5113 Fig. 3
-        captions:
-          - source: arXiv:1205.5113 Fig. 3
-            text: |-
-              Dispersion relation for the positive-$u$ Hubbard model on a $31 \times 31$ periodic lattice for $(u, \mu) = (4, 0)$, $(4, -3)$, and $(4, -4)$.
-            ref: fig3
+        source: arXiv:1205.5113 Fig. 3
+        ref: fig3
+        image: kraus_osborne_2012_dispersion/orig_1205_fig3_upos.webp
+        alt: Published 1205.5113 Fig. 3
+        caption: |-
+          Dispersion relation for the positive-$u$ Hubbard model on a $31 \times 31$ periodic lattice for $(u, \mu) = (4, 0)$, $(4, -3)$, and $(4, -4)$.
       calculation:
-        title: gaussianx — Exact SC gHFT vs. Bare-$T$ sea diagnostic
-        images:
-          - path: kraus_osborne_2012_dispersion/repro_fig3_upos_31x31.webp
-            alt: gaussianx Fig. 3
+        label: Exact SC gHFT vs. Bare-$T$ sea diagnostic
+        image: kraus_osborne_2012_dispersion/repro_fig3_upos_31x31.webp
+        alt: gaussianx Fig. 3
       result: |-
         **Agreement:** Reproduces the reversed Table IV $(3, 2, 1)$ per-$\mathbf{k}$ mode ordering $\omega_1 = \omega_2 = \omega_3 < \omega_4 = \omega_5 < \omega_6$ (arising from the positive sign of $u/N$) and the absence of charge excitations ($C = 0$) in the unpaired phase.
 
@@ -193,10 +181,9 @@ content:
 
   - figure:
       calculation:
-        title: gaussianx — Exact $\mathcal{O}(N)$ Woodbury RPA along $\Gamma \to X \to M \to \Gamma$
-        images:
-          - path: kraus_osborne_2012_dispersion/repro_fig4_full_rpa_collective.webp
-            alt: Gapless sound in the attractive model and spin waves in the repulsive model
+        label: Exact $\mathcal{O}(N)$ Woodbury RPA along $\Gamma \to X \to M \to \Gamma$
+        image: kraus_osborne_2012_dispersion/repro_fig4_full_rpa_collective.webp
+        alt: Gapless sound in the attractive model and spin waves in the repulsive model
       result: |-
         **Extension (solving `1205.5113` Eq. 2 exactly with full cross-momentum $\mathbf{k} \leftrightarrow \mathbf{k}'$ RPA coupling):**
 

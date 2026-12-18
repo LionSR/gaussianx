@@ -106,20 +106,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. 1
-        images:
-          - path: knoerzer_2021_ions/orig_2108_fig1.webp
-            alt: Published 2108.13730 Fig. 1
-        captions:
-          - source: arXiv:2108.13730v2 Fig. 1
-            text: |-
-              Schematic illustration of setup. (a) Trapped-ion chain subject to three counter-propagating laser beams. The microtraps are aligned along the $\hat{z}$ direction at a distance $d_0$. Ions are coupled to each other via their mutual Coulomb interaction, indicated by springs. The inset shows an exemplary level scheme with four internal states $|\uparrow\rangle, |\downarrow\rangle, |\mathrm{e}_\downarrow\rangle, |\mathrm{e}_\uparrow\rangle$, and a $\sigma^+$ transition with laser parameters $\Omega_\alpha$ and $\Delta_\alpha$. (b) Normal-mode frequencies $\Omega_n/\omega_z$ for different values of $\xi$. $\omega_z$ is fixed while $d_0$ is varied. (c) Coupling $g_{in}$ for $\xi = 0$ exemplarily shows long-range interactions between spins and phonons.
-            ref: fig1
+        source: arXiv:2108.13730v2 Fig. 1
+        ref: fig1
+        image: knoerzer_2021_ions/orig_2108_fig1.webp
+        alt: Published 2108.13730 Fig. 1
+        caption: |-
+          Schematic illustration of setup. (a) Trapped-ion chain subject to three counter-propagating laser beams. The microtraps are aligned along the $\hat{z}$ direction at a distance $d_0$. Ions are coupled to each other via their mutual Coulomb interaction, indicated by springs. The inset shows an exemplary level scheme with four internal states $|\uparrow\rangle, |\downarrow\rangle, |\mathrm{e}_\downarrow\rangle, |\mathrm{e}_\uparrow\rangle$, and a $\sigma^+$ transition with laser parameters $\Omega_\alpha$ and $\Delta_\alpha$. (b) Normal-mode frequencies $\Omega_n/\omega_z$ for different values of $\xi$. $\omega_z$ is fixed while $d_0$ is varied. (c) Coupling $g_{in}$ for $\xi = 0$ exemplarily shows long-range interactions between spins and phonons.
       calculation:
-        title: gaussianx — Inferred scale in (b), reproduced (c)
-        images:
-          - path: knoerzer_2021_ions/repro_2108_fig1.webp
-            alt: gaussianx 2108.13730 Fig. 1
+        label: Inferred scale in (b), reproduced (c)
+        image: knoerzer_2021_ions/repro_2108_fig1.webp
+        alt: gaussianx 2108.13730 Fig. 1
       result: |-
         `benchmarks/ions/plot_2108_figures.py` solves an open $N = 48$ chain ($\omega_z = 1, 2m = 1, \beta = 10^\xi$). The eigenproblem residual stays below $4.55 \times 10^{-12}$, and $2m\,g\operatorname{diag}(\Omega)g^T = I$ holds to $10^{-13}$. Panel (b) covers all four stiffness values $\xi \in \{3.0, 0.0, -0.9, -3.0\}$. Panel (c) matches the concentric spin–phonon coupling $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ at $\xi = 0$, with $\max|g_{in}| = 0.2089$ (published color scale $[-0.2, +0.2]$). Panel (a) is an experimental schematic and is not redrawn.
       limits: true
@@ -136,20 +132,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. 2
-        images:
-          - path: knoerzer_2021_ions/orig_2108_fig2.webp
-            alt: Published 2108.13730 Fig. 2
-        captions:
-          - source: arXiv:2108.13730v2 Fig. 2
-            text: |-
-              Phase diagram of spin-Holstein model. $\xi \gtrsim 1$ ($\xi \lesssim -1$) corresponds to the soft (stiff) limit. *Left panel*: At filling factor $\nu = 1/2$, there exist three distinct phases at sufficiently large $F_z$, in a charge-density wave (CDW), a superconducting (SC) and a phase-separated (PS) regime. *Right panel*: At $\nu = 1/4$, there exists an additional pCDW phase (discussed in the main text). Numerical parameters: $N = 48$, $\omega_z/J = 1$.
-            ref: fig2
+        source: arXiv:2108.13730v2 Fig. 2
+        ref: fig2
+        image: knoerzer_2021_ions/orig_2108_fig2.webp
+        alt: Published 2108.13730 Fig. 2
+        caption: |-
+          Phase diagram of spin-Holstein model. $\xi \gtrsim 1$ ($\xi \lesssim -1$) corresponds to the soft (stiff) limit. *Left panel*: At filling factor $\nu = 1/2$, there exist three distinct phases at sufficiently large $F_z$, in a charge-density wave (CDW), a superconducting (SC) and a phase-separated (PS) regime. *Right panel*: At $\nu = 1/4$, there exists an additional pCDW phase (discussed in the main text). Numerical parameters: $N = 48$, $\omega_z/J = 1$.
       calculation:
-        title: gaussianx
-        images:
-          - path: knoerzer_2021_ions/repro_2108_fig2.webp
-            alt: gaussianx 2108.13730 Fig. 2
+        image: knoerzer_2021_ions/repro_2108_fig2.webp
+        alt: gaussianx 2108.13730 Fig. 2
         scope: Partial · 32 ions, checks at 48
       result: |-
         `benchmarks/ions/compute_figS6_and_fig2.py` tracks the re-entrant C-shaped SC/CDW–PS boundary at $\nu = 1/2$ and $\nu = 1/4$ on $N = 32$ ($\xi \in [-3.0, +2.5]$) via 1D branch-crossing minimization. It also reproduces the stiff-limit ($\xi \lesssim -1$) polarized charge-density wave (pCDW) wedge between CDW and PS at $\nu = 1/4$. At $\nu = 1/2$, the critical field traces $F_z^c = 2.49 \to 1.00 \to 3.79$. At $\nu = 1/4$, the PS boundary traces $2.23 \to 0.99 \to 3.71$, and the CDW–pCDW line runs $1.30 \to 1.15$, closing near $\xi \approx -1.1$. Overlaid $N = 48$ anchors from `families.csv` and `sizes.csv` give $F_z^c = 2.85$ ($\nu = 1/4, \xi = -3$) and $F_z^c = 4.62$ ($\nu = 1/2, \xi = 3$, published $4.5$). At $N = 96, \xi = 3$, we get $F_z^c = 2.68$ (published $2.6$).
@@ -163,20 +154,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. 3 (DMRG)
-        images:
-          - path: knoerzer_2021_ions/orig_2108_fig3.webp
-            alt: Published 2108.13730 Fig. 3
-        captions:
-          - source: arXiv:2108.13730v2 Fig. 3
-            text: |-
-              Spin phonon correlator $\Pi_{ij}$ and spin configuration for different ground states at quarter filling $\nu = 1/4$ as obtained with DMRG. *Upper panel*: Spin-phonon correlator $\Pi$ as defined in [Eq. (7)][eq7]. *Lower panel*: Site-dependent spin expectation value $(1 + \langle \sigma_i^z \rangle)/2$. The four columns correspond to particular choices for $F_z$ and $\xi$ (compare right panel of Fig. 2). (a) and (e): $F_z = 1.6, \xi = 2.1$ (SC regime). (b) and (f): $F_z = 0.6, \xi = -2.1$ (precursor of CDW regime). (c) and (g): $F_z = 1.2, \xi = -2.1$ (CDW regime). (d) and (h): $F_z = 1.5, \xi = -2.1$ (pCDW regime). Other numerical parameters: $N = 48$, $\omega_z/J = 1$.
-            ref: fig3
+        source: arXiv:2108.13730v2 Fig. 3 (DMRG)
+        ref: fig3
+        image: knoerzer_2021_ions/orig_2108_fig3.webp
+        alt: Published 2108.13730 Fig. 3
+        caption: |-
+          Spin phonon correlator $\Pi_{ij}$ and spin configuration for different ground states at quarter filling $\nu = 1/4$ as obtained with DMRG. *Upper panel*: Spin-phonon correlator $\Pi$ as defined in [Eq. (7)][eq7]. *Lower panel*: Site-dependent spin expectation value $(1 + \langle \sigma_i^z \rangle)/2$. The four columns correspond to particular choices for $F_z$ and $\xi$ (compare right panel of Fig. 2). (a) and (e): $F_z = 1.6, \xi = 2.1$ (SC regime). (b) and (f): $F_z = 0.6, \xi = -2.1$ (precursor of CDW regime). (c) and (g): $F_z = 1.2, \xi = -2.1$ (CDW regime). (d) and (h): $F_z = 1.5, \xi = -2.1$ (pCDW regime). Other numerical parameters: $N = 48$, $\omega_z/J = 1$.
       calculation:
-        title: gaussianx · NGS at 48 ions · DMRG from the paper
-        images:
-          - path: knoerzer_2021_ions/repro_2108_fig3.webp
-            alt: gaussianx 2108.13730 Fig. 3
+        label: NGS at 48 ions · DMRG from the paper
+        image: knoerzer_2021_ions/repro_2108_fig3.webp
+        alt: gaussianx 2108.13730 Fig. 3
       result: |-
         `benchmarks/ions/compute_2108_figures.py` computes $N = 48, \nu = 1/4$ NGS ground states. The table compares them against published DMRG panels and main-text phonon numbers $(n_c, n_s)$, where $n_s$ includes the vacuum $1/2$:
 
@@ -196,20 +183,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. S1
-        images:
-          - path: knoerzer_2021_ions/orig_2108_figS1.webp
-            alt: Published 2108.13730 Fig. S1
-        captions:
-          - source: arXiv:2108.13730v2 Fig. S1
-            text: |-
-              Scaling $J_{ij} \sim 1/|i-j|^3$ in the stiff limit. Result shown for chain of length $N = 48$ and distance from central spin at site $i = 24$.
-            ref: figs1
+        source: arXiv:2108.13730v2 Fig. S1
+        ref: figs1
+        image: knoerzer_2021_ions/orig_2108_figS1.webp
+        alt: Published 2108.13730 Fig. S1
+        caption: |-
+          Scaling $J_{ij} \sim 1/|i-j|^3$ in the stiff limit. Result shown for chain of length $N = 48$ and distance from central spin at site $i = 24$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: knoerzer_2021_ions/repro_2108_figS1.webp
-            alt: gaussianx 2108.13730 Fig. S1
+        image: knoerzer_2021_ions/repro_2108_figS1.webp
+        alt: gaussianx 2108.13730 Fig. S1
       result: |-
         `ions.exchange(ions.stiffness(...))` computes the transverse spin-exchange ratio $J_{i, i+j}/J_{i, i+1}$ for $i = 24$, $j = 1\text{–}23$, and $N = 48$. Curves span $\log_{10}\beta_{x,y} \in \{-1, -2, -3\}$ alongside the $1/j^3$ law. As $\beta_{x,y} \to 0$, the ratio $J(2)/J(1)$ approaches the exact dipolar value $1/8 = 0.125$. It takes values $0.2111, 0.1352, 0.1260$ for $K = I + \beta L$, and $0.2726, 0.1450, 0.1271$ for $K = I + 2\beta L$.
       limits: true
@@ -224,20 +206,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. S2
-        images:
-          - path: knoerzer_2021_ions/orig_2108_figS2.webp
-            alt: Published 2108.13730 Fig. S2
-        captions:
-          - source: arXiv:2108.13730v2 Fig. S2
-            text: |-
-              Coupling strength $g_{in}$ for $\xi = 3.0$ in the soft limit (left) and $\xi = -3.0$ in the stiff limit (right). Result shown for chain of length $N = 48$.
-            ref: figs2
+        source: arXiv:2108.13730v2 Fig. S2
+        ref: figs2
+        image: knoerzer_2021_ions/orig_2108_figS2.webp
+        alt: Published 2108.13730 Fig. S2
+        caption: |-
+          Coupling strength $g_{in}$ for $\xi = 3.0$ in the soft limit (left) and $\xi = -3.0$ in the stiff limit (right). Result shown for chain of length $N = 48$.
       calculation:
-        title: gaussianx — Reproduced
-        images:
-          - path: knoerzer_2021_ions/repro_2108_figS2.webp
-            alt: gaussianx 2108.13730 Fig. S2
+        image: knoerzer_2021_ions/repro_2108_figS2.webp
+        alt: gaussianx 2108.13730 Fig. S2
       result: |-
         `gaussianx` plots the exact normal-mode coupling matrix $g_{in} = M_{in}/\sqrt{2m\Omega_n}$ ($N = 48, 2m = 1, \omega_z = 1$) with spin site $i$ horizontal and mode $n$ vertical. Both color bars and patterns match the print. In the soft limit ($\xi = 3.0$), coupling focuses on the uniform center-of-mass mode $n = 1$, with $g_{i1} = 1/\sqrt{48} = 0.1443$ and full range $[-0.10, +0.144]$. In the stiff limit ($\xi = -3.0$), all 48 modes act symmetrically across $[-0.2204, +0.2204]$.
       limits: true
@@ -246,20 +223,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. S3
-        images:
-          - path: knoerzer_2021_ions/orig_2108_figS3.webp
-            alt: Published 2108.13730 Fig. S3
-        captions:
-          - source: arXiv:2108.13730v2 Fig. S3
-            text: |-
-              Ground-state energies obtained with DMRG and NGS methods. (a) $\beta = -3.0$ (stiff) and (b) $\beta = 3.0$ (soft). Other numerical parameters: $N = 48$, $\omega_z / J = 1$.
-            ref: figs3
+        source: arXiv:2108.13730v2 Fig. S3
+        ref: figs3
+        image: knoerzer_2021_ions/orig_2108_figS3.webp
+        alt: Published 2108.13730 Fig. S3
+        caption: |-
+          Ground-state energies obtained with DMRG and NGS methods. (a) $\beta = -3.0$ (stiff) and (b) $\beta = 3.0$ (soft). Other numerical parameters: $N = 48$, $\omega_z / J = 1$.
       calculation:
-        title: gaussianx · NGS · published NGS and DMRG references
-        images:
-          - path: knoerzer_2021_ions/repro_2108_figS3.webp
-            alt: gaussianx 2108.13730 Fig. S3
+        label: NGS · published NGS and DMRG references
+        image: knoerzer_2021_ions/repro_2108_figS3.webp
+        alt: gaussianx 2108.13730 Fig. S3
       result: |-
         We compute $N = 48, \nu = 1/4$ Slater and fixed-mean-number paired NGS energies $E/(2N)$ across $F_z \in [1.9, 3.5]$ (`benchmarks/ions/energies.csv`), including phonon zero-point energy. The plots overlay digitized NGS and DMRG markers (`s3.csv`; DMRG is not recomputed). In the stiff chain ($\xi = -3$) for $F_z \ge 2.9$, the phase-separated Slater state matches published NGS within $0.001$ (one digitization pixel).
       limits: true
@@ -281,20 +254,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. S4
-        images:
-          - path: knoerzer_2021_ions/orig_2108_figS4.webp
-            alt: Published 2108.13730 Fig. S4
-        captions:
-          - source: arXiv:2108.13730v2 Fig. S4
-            text: |-
-              Spin phonon correlator $\Pi_{ij}$ and spin configuration for different ground states at quarter filling $\nu = 1/4$ as obtained with NGS. *Upper panel*: Spin-phonon correlator $\Pi$ as defined in Eq. (S41). *Lower panel*: Site-dependent density $\langle c_i^\dagger c_i \rangle$. The grey dots indicate the DMRG result. The four columns correspond to particular choices for $F_z$ and $\nu_\beta = \log\beta$ (compare right panel of Fig. 2). (a) and (e): $F_z = 1.6, \nu_\beta = 2.1$ (SC regime). (b) and (f): $F_z = 0.6, \nu_\beta = -2.1$ (precursor of CDW regime). (c) and (g): $F_z = 1.2, \nu_\beta = -2.1$ (CDW regime). (d) and (h): $F_z = 1.5, \nu_\beta = -2.1$ (pCDW regime). Other numerical parameters: equivalent to Fig. 3 in the main text.
-            ref: figs4
+        source: arXiv:2108.13730v2 Fig. S4
+        ref: figs4
+        image: knoerzer_2021_ions/orig_2108_figS4.webp
+        alt: Published 2108.13730 Fig. S4
+        caption: |-
+          Spin phonon correlator $\Pi_{ij}$ and spin configuration for different ground states at quarter filling $\nu = 1/4$ as obtained with NGS. *Upper panel*: Spin-phonon correlator $\Pi$ as defined in Eq. (S41). *Lower panel*: Site-dependent density $\langle c_i^\dagger c_i \rangle$. The grey dots indicate the DMRG result. The four columns correspond to particular choices for $F_z$ and $\nu_\beta = \log\beta$ (compare right panel of Fig. 2). (a) and (e): $F_z = 1.6, \nu_\beta = 2.1$ (SC regime). (b) and (f): $F_z = 0.6, \nu_\beta = -2.1$ (precursor of CDW regime). (c) and (g): $F_z = 1.2, \nu_\beta = -2.1$ (CDW regime). (d) and (h): $F_z = 1.5, \nu_\beta = -2.1$ (pCDW regime). Other numerical parameters: equivalent to Fig. 3 in the main text.
       calculation:
-        title: gaussianx — Reproduced ($N = 48$ Slater NGS)
-        images:
-          - path: knoerzer_2021_ions/repro_2108_figS4.webp
-            alt: gaussianx 2108.13730 Fig. S4
+        label: $N = 48$ Slater NGS
+        image: knoerzer_2021_ions/repro_2108_figS4.webp
+        alt: gaussianx 2108.13730 Fig. S4
       result: |-
         `benchmarks/ions/compute_2108_figures.py --s4` computes $N = 48, \nu = 1/4$ Slater NGS ground states matching `panels.csv` ($E/(2N) = 3.234958, -0.235367, -0.548928, -0.912947$). Panels (a, e) and (b, f) match the uniform SC Friedel texture and weak period-4 precursor wave. Panels (d, h) match the half-empty, half-staggered pCDW state. In panel (a), the Slater state gives $\max\Pi \approx 0.011$, versus $0.035$ in published paired NGS where anomalous contractions boost the uniform-mode correlator. Panel (a) also puts phonon index $j$ vertical ($\Pi_{ji}$; see Fig. 3). Panels (c, g) show the period-4 CDW with one pair-sharing defect at sites 16–17; panel (c) clamps to $\pm 0.10$ (`extend="both"`).
       limits: true
@@ -303,20 +272,16 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. S5
-        images:
-          - path: knoerzer_2021_ions/orig_2108_figS5.webp
-            alt: Published 2108.13730 Fig. S5
-        captions:
-          - source: arXiv:2108.13730v2 Fig. S5
-            text: |-
-              Structure factor $S(q)$. (a) Half filling $\nu = 1/2$, $\beta = -2.4$, $F_z = 2.1$, (b) quarter filling $\nu = 1/4$, $\beta = -2.1, F_z = 0.6$, (c) quarter filling $\nu = 1/4$, $\beta = -2.1, F_z = 1.2$. Other numerical parameters: $N = 48$, $\omega_z/J = 1$.
-            ref: figs5
+        source: arXiv:2108.13730v2 Fig. S5
+        ref: figs5
+        image: knoerzer_2021_ions/orig_2108_figS5.webp
+        alt: Published 2108.13730 Fig. S5
+        caption: |-
+          Structure factor $S(q)$. (a) Half filling $\nu = 1/2$, $\beta = -2.4$, $F_z = 2.1$, (b) quarter filling $\nu = 1/4$, $\beta = -2.1, F_z = 0.6$, (c) quarter filling $\nu = 1/4$, $\beta = -2.1, F_z = 1.2$. Other numerical parameters: $N = 48$, $\omega_z/J = 1$.
       calculation:
-        title: gaussianx — Compared · 48 ions, differences in (a) and (c)
-        images:
-          - path: knoerzer_2021_ions/repro_2108_figS5.webp
-            alt: gaussianx 2108.13730 Fig. S5
+        label: 48 ions, differences in (a) and (c)
+        image: knoerzer_2021_ions/repro_2108_figS5.webp
+        alt: gaussianx 2108.13730 Fig. S5
       result: |-
         `ions.structure_factor(Gamma_f, q) / 4` computes the density structure factor $S(q)/4 = \frac{1}{N}\sum_{i,j}\langle n_i n_j\rangle\cos(q(i-j))$ at $N = 48$. Panel (b) at $(0.6, -2.1)$ matches published Fig. S5(b). It reproduces the flat $0.25$ plateau, twin Bragg peaks of height $0.30$ at $q = \pi/2, 3\pi/2$, and finite-size interference fringes.
       limits: true
@@ -338,20 +303,15 @@ content:
 
   - figure:
       paper:
-        title: Published — arXiv:2108.13730v2 Fig. S6
-        images:
-          - path: knoerzer_2021_ions/orig_2108_figS6.webp
-            alt: Published 2108.13730 Fig. S6
-        captions:
-          - source: arXiv:2108.13730v2 Fig. S6
-            text: |-
-              Width of domain wall $W_z$ in the case of phase separation. (a) Sketch of domain wall and width $W_z$ at half filling $\nu = 1/2$. (b) Width $W_z$ as a function of coupling $F_z$ in soft limit at $\nu_\beta = 3$ and at $\nu = 1/2$.
-            ref: figs6
+        source: arXiv:2108.13730v2 Fig. S6
+        ref: figs6
+        image: knoerzer_2021_ions/orig_2108_figS6.webp
+        alt: Published 2108.13730 Fig. S6
+        caption: |-
+          Width of domain wall $W_z$ in the case of phase separation. (a) Sketch of domain wall and width $W_z$ at half filling $\nu = 1/2$. (b) Width $W_z$ as a function of coupling $F_z$ in soft limit at $\nu_\beta = 3$ and at $\nu = 1/2$.
       calculation:
-        title: gaussianx
-        images:
-          - path: knoerzer_2021_ions/repro_2108_figS6.webp
-            alt: gaussianx 2108.13730 Fig. S6
+        image: knoerzer_2021_ions/repro_2108_figS6.webp
+        alt: gaussianx 2108.13730 Fig. S6
         scope: Partial · up to 96 ions
       result: |-
         `benchmarks/ions/compute_figS6_and_fig2.py` (`gaussianx.models.ions`, saved in `benchmarks/ions/s6_domain_wall.csv`) solves $N \in \{32, 48, 64, 96\}$ at $\xi = 3, \nu = 1/2$ with the soft-limit full-polaron orbitals solver. At $N = 24$ and $48$, this matches full `(orbitals, lam, root)` optimization to $10^{-5}$ in $E/(2N)$ and $4$ significant digits in $W_z$. Panel (a) shows the $N = 48, F_z = 5.0$ phase-separated density profile ($E/(2N) = -2.01380$). The domain wall centers at $z_c = 24.50$ over sites 16–33 and reproduces the paired Friedel-like steps inside. Panel (b) tracks $\sqrt{W_{z,\mathrm{S46}}}$ sharpening as $F_z$ or $N$ grows. For $N = 32, 48, 64, 96$, $\sqrt{W_{z,\mathrm{S46}}} = 2.99, 1.58, 1.10, 0.72$ at $F_z = 8.0$. For $N = 48, 64, 96$, it gives $4.42, 2.89, 1.71$ at $F_z = 6.0$, and $9.51, 5.53, 3.20$ at $F_z = 5.0$. Panel (b) also plots the unweighted transition sum $\sum_n (1 - |\langle\sigma_n^z\rangle|)$ at $N = 48$ ($11.06 \to 1.93$).

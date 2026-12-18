@@ -90,12 +90,11 @@ def check_page(page: dict) -> None:
             figure = block["figure"]
             if not ("paper" in figure or "calculation" in figure):
                 raise ValueError(f"{page['path']}: empty figure")
-            if "paper" in figure:
-                paper = figure["paper"]
-                if len(paper["images"]) != 1 or len(paper["captions"]) != 1:
-                    raise ValueError(
-                        f"{page['path']}: give each published figure its own image and caption"
-                    )
+            for side in ("paper", "calculation"):
+                if side in figure and not isinstance(figure[side].get("image"), str):
+                    raise ValueError(f"{page['path']}: expected a single {side} image")
+            if "paper" in figure and not figure["paper"].get("caption"):
+                raise ValueError(f"{page['path']}: missing original caption")
             if "calculation" in figure and not figure.get("result"):
                 raise ValueError(f"{page['path']}: describe the calculation result")
         if "table" in block or "guide" in block:
