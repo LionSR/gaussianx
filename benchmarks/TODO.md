@@ -172,6 +172,18 @@ Each open question links to the comparison and the evidence needed to resolve it
 - [ ] **[Entanglement growth · Check why the two largest truncations overlap in Fig. 7(a)](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-check-why-the-two-largest-truncations-overlap-in-fig-7a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-fig7-truncation)<br>
     **S2** **C4** **Basis cutoff** Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
 
+- [ ] **[Gauged GfPEPS · Use the gap of two rows](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-the-gap-of-two-rows)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-convention)<br>
+    **S3** **C4** **Missing input** **Convention** Confirm the definition of the transfer matrix in the authors' code or text.
+
+- [ ] **[Gauged GfPEPS · Find the settings behind Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-find-the-settings-behind-fig-10)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-loop-correlator)<br>
+    **S4** **C4** **Inferred** **Settings** Ask the authors which circumference and row offset produced the plotted points.
+
+- [ ] **[Gauged GfPEPS · Find the point behind the (0, 5) curve of Fig. 13](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-find-the-point-behind-the-0-5-curve-of-fig-13)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-curve-point)<br>
+    **S3** **C3** **Inferred** **Plot labels** Ask the authors which point produced the curve labelled (0, 5).
+
+- [ ] **[Gauged GfPEPS · Use circumference 8 for Fig. 19](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-circumference-8-for-fig-19)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-wilson-cut-circumference)<br>
+    **S2** **C4** **Inferred** **Missing input** Confirm the circumference used for this figure.
+
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     **Sampling** **Missing input** Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
 

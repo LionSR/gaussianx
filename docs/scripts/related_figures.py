@@ -145,6 +145,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "chiral",
         "In a two-dimensional tensor network, the auxiliary modes along a cut form a chain of their own.",
     ),
+    "confinement": (
+        "gauge",
+        "In one dimension the same question becomes how much energy a string of electric flux costs before a pair of charges breaks it.",
+    ),
     "chiral": (
         "dispersion",
         "Edge hopping sets an energy for each momentum, a relation we can also examine for excitations on a Hubbard lattice.",
