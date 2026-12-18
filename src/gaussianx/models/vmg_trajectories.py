@@ -43,6 +43,7 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
+from ..dynamics import max_abs
 from ..gaussian.overlap import continuous_logdet
 from ..lattice import PeriodicLattice
 
@@ -1386,62 +1387,58 @@ def _stdvp_increment_dyn(
     return _back_convert_holomorphic(state, A, dz)
 
 
+# Largest width and displacement update of one step; a larger step is scaled down as a whole.
+_MAX_WIDTH_STEP = 0.35
+_MAX_PHASE_STEP = 2.0
+# Fractions of a width update tried, in order, until the component keeps an admissible width matrix.
+_WIDTH_FRACTIONS = 0.25 ** np.arange(8)
+
+
 def _apply_safe_increment(
     state: MultiGaussianWavefunction,
     inc: tuple[Array, Array, Array, Array, Array, Array],
     *,
     min_re_eig: float = 0.02,
-    max_width_step: float = 0.35,
-    max_phase_step: float = 2.0,
+    max_width_step: float = _MAX_WIDTH_STEP,
+    max_phase_step: float = _MAX_PHASE_STEP,
 ) -> MultiGaussianWavefunction:
-    """Apply increment `(dC_amp, dphi, dq, dp, dlam, doff)` with smooth trust-region cap, unitary phase rotation, and SPD guard."""
+    r"""Apply increment `(dC_amp, dphi, dq, dp, dlam, doff)` inside the set $\mathrm{Re}\,A_k \succ$ `min_re_eig`.
+
+    The whole step is first scaled so that no width entry moves by more than
+    `max_width_step` and no displacement by more than `max_phase_step`. Each
+    component then takes the largest fraction of its own width update, among
+    powers of $1/4$, that keeps $\mathrm{Re}\,A_k - $ `min_re_eig` positive
+    definite. A component with no admissible fraction keeps its width for this
+    step while its amplitude and displacement, and every other component, still
+    advance, so a low-weight component whose width update is ill-determined
+    cannot stop the trajectory. A non-finite increment leaves the state unchanged.
+    """
     dC_amp, dphi, dq, dp, dlam, doff = inc
+    ratio = jnp.maximum(max_abs((dlam, doff)) / max_width_step, max_abs((dq, dp)) / max_phase_step)
+    scale = 1.0 / jnp.maximum(1.0, ratio)
+    eye_n = jnp.eye(state.n_modes, dtype=jnp.float64)
 
-    # Smooth trust-region damping prevents rare extreme Wiener spikes or near-singular
-    # low-rank metric steps from pushing Re(A_k) toward 0 or exploding displacements.
-    w_max = jnp.maximum(
-        jnp.max(jnp.abs(dlam)),
-        jnp.max(jnp.abs(doff)) if doff.size > 0 else jnp.asarray(0.0, dtype=jnp.float64),
+    def _width_fraction(lam_k, off_k, dlam_k, doff_k):
+        def _admissible(fraction):
+            A = _build_A_one(lam_k + fraction * dlam_k, off_k + fraction * doff_k, state.rank, state.n_modes)
+            chol = jnp.linalg.cholesky(0.5 * (A.real + A.real.T) - min_re_eig * eye_n)
+            return jnp.all(jnp.isfinite(chol))
+
+        fractions = scale * _WIDTH_FRACTIONS
+        ok = jax.vmap(_admissible)(fractions)
+        return jnp.where(jnp.any(ok), fractions[jnp.argmax(ok)], 0.0)
+
+    width_scale = jax.vmap(_width_fraction)(state.lam, state.off, dlam, doff)
+    cand = MultiGaussianWavefunction(
+        C=(state.C + scale * dC_amp) * jnp.exp(1j * scale * dphi),
+        q=state.q + scale * dq,
+        p=state.p + scale * dp,
+        lam=state.lam + width_scale[:, None] * dlam,
+        off=state.off + jnp.expand_dims(width_scale, tuple(range(1, doff.ndim))) * doff,
+        rank=state.rank,
     )
-    qp_max = jnp.maximum(jnp.max(jnp.abs(dq)), jnp.max(jnp.abs(dp)))
-    ratio = jnp.maximum(w_max / max_width_step, qp_max / max_phase_step)
-    base_scale = jnp.where(jnp.isfinite(ratio), 1.0 / jnp.maximum(1.0, ratio), 0.0)
-
-    def _build_cand(scale):
-        return MultiGaussianWavefunction(
-            C=(state.C + scale * dC_amp) * jnp.exp(1j * scale * dphi),
-            q=state.q + scale * dq,
-            p=state.p + scale * dp,
-            lam=state.lam + scale * dlam,
-            off=state.off + scale * doff,
-            rank=state.rank,
-        )
-
-    def _is_valid(cand: MultiGaussianWavefunction) -> Array:
-        fin = (
-            jnp.all(jnp.isfinite(cand.C))
-            & jnp.all(jnp.isfinite(cand.q))
-            & jnp.all(jnp.isfinite(cand.p))
-            & jnp.all(jnp.isfinite(cand.lam))
-            & jnp.all(jnp.isfinite(cand.off))
-        )
-        A = cand.width_matrices()
-        Ar = 0.5 * (A.real + jnp.swapaxes(A.real, -1, -2))
-        eye_n = jnp.eye(cand.n_modes, dtype=jnp.float64)[None, :, :]
-        chol = jax.vmap(jnp.linalg.cholesky)(Ar - min_re_eig * eye_n)
-        spd = jnp.all(jnp.isfinite(chol))
-        return fin & spd
-
-    cand1 = _build_cand(base_scale)
-    ok1 = _is_valid(cand1)
-    cand_q = _build_cand(0.25 * base_scale)
-    ok_q = _is_valid(cand_q)
-    return jax.tree.map(
-        lambda a, b, c: jnp.where(ok1, a, jnp.where(ok_q, b, c)),
-        cand1,
-        cand_q,
-        state,
-    )
+    finite = jax.tree.reduce(jnp.logical_and, jax.tree.map(lambda a: jnp.all(jnp.isfinite(a)), cand))
+    return jax.tree.map(lambda a, b: jnp.where(finite, a, b), cand, state)
 
 
 def euler_heun_step(
@@ -1494,19 +1491,22 @@ def _euler_heun_step_dyn(
     reg: float | Array = 1e-9,
     renormalize: bool = True,
     min_re_eig: float = 0.02,
+    max_width_step: float = _MAX_WIDTH_STEP,
+    max_phase_step: float = _MAX_PHASE_STEP,
 ) -> MultiGaussianWavefunction:
     """Dynamic-coupling Euler–Heun step suitable for `jax.vmap` over couplings and PRNG keys."""
+    guard = dict(min_re_eig=min_re_eig, max_width_step=max_width_step, max_phase_step=max_phase_step)
     inc1 = _stdvp_increment_dyn(
         state, U=U, Delta=Delta, F=F, J=J, gamma=gamma, edges_arr=edges_arr,
         dt=dt, dZ_conj=dZ_conj, reg=reg,
     )
-    st_pred = _apply_safe_increment(state, inc1, min_re_eig=min_re_eig)
+    st_pred = _apply_safe_increment(state, inc1, **guard)
     inc2 = _stdvp_increment_dyn(
         st_pred, U=U, Delta=Delta, F=F, J=J, gamma=gamma, edges_arr=edges_arr,
         dt=dt, dZ_conj=dZ_conj, reg=reg,
     )
     avg_inc = tuple(0.5 * (a + b) for a, b in zip(inc1, inc2))
-    st_next = _apply_safe_increment(state, avg_inc, min_re_eig=min_re_eig)
+    st_next = _apply_safe_increment(state, avg_inc, **guard)
     return st_next.normalized() if renormalize else st_next
 
 
@@ -1650,6 +1650,8 @@ def evolve_parameter_batch(
     stride: int = 1,
     renormalize: bool = True,
     observe: Callable[[MultiGaussianWavefunction], Any] | None = None,
+    max_width_step: float = _MAX_WIDTH_STEP,
+    max_phase_step: float = _MAX_PHASE_STEP,
 ) -> tuple[MultiGaussianWavefunction, Any]:
     r"""Vectorized single-compile `jax.jit(jax.vmap(...))` sweep across `(F_batch, U_batch, keys)`.
 
@@ -1657,6 +1659,10 @@ def evolve_parameter_batch(
     sweep $\mathcal{N}$ (where $F \to F\sqrt{\mathcal{N}}$, $U \to U/\mathcal{N}$)
     and multiple Monte Carlo trajectories. All three batch arrays must share the
     same leading batch dimension `B`.
+
+    `max_width_step` and `max_phase_step` cap the largest width and displacement
+    update of one step; a step exceeding either is scaled down as a whole. Pass
+    `math.inf` to switch a cap off when checking that a result does not depend on it.
     """
     if n_steps % stride != 0:
         raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride}).")
@@ -1694,6 +1700,8 @@ def evolve_parameter_batch(
                     dZ_conj=dZc,
                     reg=reg_j,
                     renormalize=renormalize,
+                    max_width_step=max_width_step,
+                    max_phase_step=max_phase_step,
                 )
                 return st_n, None
 

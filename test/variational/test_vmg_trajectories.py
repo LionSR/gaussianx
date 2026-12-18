@@ -414,6 +414,19 @@ def test_pytree_vmap_and_lowrank_lattice_execution():
         assert len(spec.edges) == len(spec_1d.edges) == 4
         np.testing.assert_allclose(spec.J, spec_1d.J, atol=1e-15)
 
+        # The per-step update limits are inactive on this short run and bind once tightened.
+        def n_pi_series(**limits):
+            return vt.evolve_parameter_batch(
+                st0, spec, F_batch=jnp.full(2, spec.F), U_batch=jnp.full(2, spec.U), keys=keys[:2], dt=5e-3,
+                n_steps=40, reg=1e-8, stride=10, observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
+                **limits,
+            )[1]
+
+        default = n_pi_series()
+        np.testing.assert_array_equal(n_pi_series(max_width_step=math.inf, max_phase_step=math.inf), default)
+        tight = n_pi_series(max_width_step=1e-4, max_phase_step=1e-4)
+        assert bool(jnp.all(jnp.isfinite(tight))) and float(jnp.max(jnp.abs(tight - default))) > 1e-3
+
 
 def test_dimer_references_vmap_over_drive_strength():
     """Exact Fock SSE and TWA references traced over `spec.F` reproduce the per-drive calls."""
@@ -436,3 +449,35 @@ def test_dimer_references_vmap_over_drive_strength():
             for got, want in zip(fock_batch, fock(float(F), dZ[i])):
                 np.testing.assert_allclose(got[i], want, rtol=1e-11, atol=1e-13)
             np.testing.assert_allclose(twa_batch[i], twa(float(F), twa_keys[i]), rtol=1e-11)
+
+
+def test_inadmissible_width_update_of_one_component_does_not_stop_the_step():
+    """A width update that would make one Re A_k indefinite is shortened for that component only.
+
+    Rejecting the whole step instead leaves the state unchanged; the drift then proposes the same
+    update at every later step and the trajectory never moves again.
+    """
+    with jax.enable_x64():
+        st = vt.MultiGaussianWavefunction.vacuum(4, n_components=2, rank=2, seed=3)
+        zeros = jax.tree.map(jnp.zeros_like, (st.C, st.q[:, 0], st.q, st.p, st.lam, st.off))
+        dq = jnp.full_like(st.q, 0.3)
+        # Component 1: the full update and a quarter of it leave Re A - 0.02 indefinite, a sixteenth does not.
+        dlam = jnp.stack([jnp.full(4, 0.1 + 0j), jnp.full(4, -2.0 + 0j)])
+        new = vt._apply_safe_increment(
+            st, (zeros[0], zeros[1], dq, zeros[3], dlam, zeros[5]), max_width_step=math.inf
+        )
+        np.testing.assert_allclose(new.q, st.q + dq, rtol=0, atol=1e-15)
+        np.testing.assert_allclose(new.lam[0], st.lam[0] + dlam[0], rtol=0, atol=1e-15)
+        np.testing.assert_allclose(new.lam[1], st.lam[1] + dlam[1] / 16, rtol=0, atol=1e-15)
+        assert float(jnp.min(jnp.linalg.eigvalsh(new.width_matrices().real))) > 0.02
+
+        # No admissible fraction: that component keeps its width, the rest of the step is taken.
+        held = vt._apply_safe_increment(
+            st, (zeros[0], zeros[1], dq, zeros[3], dlam.at[1].mul(1e6), zeros[5]), max_width_step=math.inf
+        )
+        np.testing.assert_array_equal(held.lam[1], st.lam[1])
+        np.testing.assert_allclose(held.q, st.q + dq, rtol=0, atol=1e-15)
+
+        # A non-finite increment leaves the state unchanged.
+        same = vt._apply_safe_increment(st, (zeros[0], zeros[1], dq * jnp.nan, zeros[3], dlam, zeros[5]))
+        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.array_equal(a, b), same, st))
