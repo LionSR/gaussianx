@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -44,8 +45,10 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_dipolar_bec"
 CACHE_PATH = BENCH_DIR / "data_2002_11298.npz"
 META_PATH = BENCH_DIR / "timing_2002_11298.json"
-ORIG_SRC_DIR = Path(
-    "/Users/siruilu/.gemini/antigravity-cli/brain/edfff35d-eb76-40cc-bb6f-5995f25d5f4d/scratch/papers/src/2002.11298"
+ORIG_SRC_DIR: Path | None = (
+    Path(os.environ["GAUSSIANX_2002_11298_SRC"])
+    if "GAUSSIANX_2002_11298_SRC" in os.environ
+    else None
 )
 
 # Exact experimental reference points extracted from the vector PDFs of arXiv:2002.11298
@@ -91,6 +94,9 @@ def _trim_whitespace(img: Image.Image, pad: int = 8) -> Image.Image:
 
 def render_original_webps() -> None:
     """Render all 6 original PDF figures from arXiv:2002.11298 to crisp WebP images."""
+    if ORIG_SRC_DIR is None or not ORIG_SRC_DIR.exists():
+        print("[warn] Original source dir not set (GAUSSIANX_2002_11298_SRC); skipping original WebP rendering.")
+        return
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     mapping = [
         ("numstat.pdf", "orig_2002_fig1.webp"),
@@ -630,7 +636,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax_b_top.set_xlabel(r"$N$", color="#0033CC")
         ax_b_top.tick_params(axis="x", colors="#0033CC")
         lns = ln1 + ln2
-        ax_b.legend(lns, [l.get_label() for l in lns], loc="lower right", frameon=False, fontsize=8.5)
+        ax_b.legend(lns, [line.get_label() for line in lns], loc="lower right", frameon=False, fontsize=8.5)
         ax_b.text(1.26, 0.86, "(b)", fontsize=10.5)
 
         # Panel (c): Energy components per atom (in K, with 10^-6 multiplier)
