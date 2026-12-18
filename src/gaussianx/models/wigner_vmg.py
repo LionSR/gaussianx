@@ -36,6 +36,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .. import dynamics
 from ..gaussian import wigner
 from ..vqs.wigner_sum import WignerGaussianSum
 
@@ -452,8 +453,10 @@ def _build_rk4_scan_jit(
             scale = jnp.where(jnp.abs(cur_sum) > 1e-12, target_sum / cur_sum, 1.0)
             return th_chart.at[:, 0].multiply(scale)
 
-        def rk4_step(th: Array, _: None) -> tuple[Array, None]:
-            # Execute the 4 classical RK4 stages via jax.lax.scan so XLA compiles _rhs ONCE.
+        def _rk4_scan_step(th: Array, _: None) -> tuple[Array, None]:
+            # The four RK4 stages run in a jax.lax.scan so XLA compiles _rhs once. With
+            # `dynamics.rk4_step` (four inlined copies of _rhs) the same scan took 17.9 s
+            # instead of 7.6 s to compile and 1.43 s instead of 1.05 s warm (1 mode, 5 Gaussians).
             def _stage(carry: tuple[Array, Array], ab: tuple[Array, Array]):
                 th_eval, acc = carry
                 a_s, b_s = ab
@@ -464,7 +467,7 @@ def _build_rk4_scan_jit(
             return _retract_trace(th_next), None
 
         def block_body(th_cur: Array, _: None):
-            th_end, _ = jax.lax.scan(rk4_step, th_cur, None, length=sub_steps)
+            th_end, _ = jax.lax.scan(_rk4_scan_step, th_cur, None, length=sub_steps)
             return th_end, th_end
 
         return jax.lax.scan(block_body, th_init, None, length=n_save)
@@ -590,7 +593,7 @@ def evolve_wigner_vmg(
     t_final : float
         Final evolution time $T$.
     dt : float, optional
-        Fixed time step (for ``integrator="rk4"``) or initial step (for ``integrator="tsit5"``).
+        Fixed time step (for ``integrator="rk4"``) or initial step (adaptive integrators).
     n_save : int, optional
         Number of saved time intervals (returns `n_save + 1` points from `0` to `t_final`).
     reg : float, optional
@@ -601,8 +604,8 @@ def evolve_wigner_vmg(
     preserve_trace : bool, optional
         If `True`, project $\dot{\boldsymbol{\theta}}$ onto $\sum_i \dot{c}_i = 0$.
     integrator : str, optional
-        ``"rk4"`` (JIT `lax.scan` 4th-order Runge–Kutta), ``"dopri5"`` (pure-JAX adaptive
-        Dormand–Prince 5(4) in `lax.while_loop`, fast compile), or ``"tsit5"`` (adaptive `diffrax.Tsit5`).
+        ``"rk4"`` (JIT `lax.scan` 4th-order Runge–Kutta with trace retraction after each step),
+        or adaptive ``"dopri5"`` / ``"tsit5"`` (`diffrax.Dopri5` / `diffrax.Tsit5`, saved by dense output).
     rtol, atol : float, optional
         Adaptive tolerances when ``integrator`` is ``"dopri5"`` or ``"tsit5"``.
     max_steps : int, optional
@@ -647,22 +650,18 @@ def evolve_wigner_vmg(
 
     ts = jnp.linspace(0.0, float(t_final), n_save + 1, dtype=jnp.float64)
 
-    if integrator == "tsit5":
+    if integrator in ("tsit5", "dopri5"):
         import diffrax
 
-        term = diffrax.ODETerm(lambda t, y, args: rhs_mat(y))
-        solver = diffrax.Tsit5()
-        saveat = diffrax.SaveAt(ts=ts)
-        stepsize_controller = diffrax.PIDController(rtol=rtol, atol=atol)
         sol = diffrax.diffeqsolve(
-            term,
-            solver,
+            diffrax.ODETerm(lambda t, y, args: rhs_mat(y)),
+            diffrax.Tsit5() if integrator == "tsit5" else diffrax.Dopri5(),
             t0=0.0,
             t1=float(t_final),
             dt0=float(dt),
             y0=theta0,
-            saveat=saveat,
-            stepsize_controller=stepsize_controller,
+            saveat=diffrax.SaveAt(ts=ts),
+            stepsize_controller=diffrax.PIDController(rtol=rtol, atol=atol),
             max_steps=max_steps,
         )
         traj_th = sol.ys
@@ -671,102 +670,6 @@ def evolve_wigner_vmg(
             jax.vmap(lambda th: observe(_to_state(th)))(traj_th)
             if observe is not None
             else None
-        )
-        return st_final, ts, obs_traj
-
-    if integrator == "dopri5":
-        # Pure-JAX adaptive Dormand-Prince 5(4) (FSAL) inside lax.while_loop — fast compile & zero diffrax overhead
-        @jax.jit
-        def _integrate_dopri5(th_init: Array):
-            # Dormand-Prince Butcher tableau
-            a21 = 1.0 / 5.0
-            a31, a32 = 3.0 / 40.0, 9.0 / 40.0
-            a41, a42, a43 = 44.0 / 45.0, -56.0 / 15.0, 32.0 / 9.0
-            a51, a52, a53, a54 = 19372.0 / 6561.0, -25360.0 / 2187.0, 64448.0 / 6561.0, -212.0 / 729.0
-            a61, a62, a63, a64, a65 = (
-                9017.0 / 3168.0,
-                -355.0 / 33.0,
-                46732.0 / 5247.0,
-                49.0 / 176.0,
-                -5103.0 / 18656.0,
-            )
-            b1, b3, b4, b5, b6 = (
-                35.0 / 384.0,
-                500.0 / 1113.0,
-                125.0 / 192.0,
-                -2187.0 / 6784.0,
-                11.0 / 84.0,
-            )
-            e1, e3, e4, e5, e6, e7 = (
-                71.0 / 57600.0,
-                -71.0 / 16695.0,
-                71.0 / 1920.0,
-                -17253.0 / 339200.0,
-                22.0 / 525.0,
-                -1.0 / 40.0,
-            )
-            dt_min = 1e-9
-            dt_max = float(t_final) / max(n_save, 1)
-
-            def _advance_to(carry, t_target):
-                t_cur, y_cur, k1_cur, h_cur, n_steps = carry
-
-                def cond(st):
-                    tc, _, _, _, ns = st
-                    return (tc < t_target - 1e-13) & (ns < max_steps)
-
-                def body(st):
-                    tc, y, k1, h_try, ns = st
-                    h = jnp.minimum(h_try, t_target - tc)
-                    k2 = rhs_mat(y + h * a21 * k1)
-                    k3 = rhs_mat(y + h * (a31 * k1 + a32 * k2))
-                    k4 = rhs_mat(y + h * (a41 * k1 + a42 * k2 + a43 * k3))
-                    k5 = rhs_mat(y + h * (a51 * k1 + a52 * k2 + a53 * k3 + a54 * k4))
-                    k6 = rhs_mat(y + h * (a61 * k1 + a62 * k2 + a63 * k3 + a64 * k4 + a65 * k5))
-                    y_new = y + h * (b1 * k1 + b3 * k3 + b4 * k4 + b5 * k5 + b6 * k6)
-                    k7 = rhs_mat(y_new)
-                    err = h * (e1 * k1 + e3 * k3 + e4 * k4 + e5 * k5 + e6 * k6 + e7 * k7)
-                    scale = atol + rtol * jnp.maximum(jnp.abs(y), jnp.abs(y_new))
-                    err_norm = jnp.sqrt(jnp.mean((err / scale) ** 2))
-                    finite_ok = jnp.all(jnp.isfinite(y_new)) & jnp.all(jnp.isfinite(k7)) & jnp.isfinite(err_norm)
-                    accept = finite_ok & ((err_norm <= 1.0) | (h <= dt_min))
-
-                    safe_err = jnp.where(finite_ok, jnp.maximum(err_norm, 1e-16), 1e6)
-                    fac = jnp.clip(0.9 * (safe_err ** (-0.2)), 0.2, 5.0)
-                    h_next = jnp.clip(jnp.where(accept, h_try * fac, h * jnp.minimum(fac, 0.5)), dt_min, dt_max)
-                    return (
-                        jnp.where(accept, tc + h, tc),
-                        jnp.where(accept, y_new, y),
-                        jnp.where(accept, k7, k1),
-                        h_next,
-                        ns + 1,
-                    )
-
-                final_st = jax.lax.while_loop(cond, body, (t_cur, y_cur, k1_cur, h_cur, n_steps))
-                _, y_end, _, _, _ = final_st
-                out = observe(_to_state(y_end)) if observe is not None else y_end
-                return final_st, out
-
-            k0 = rhs_mat(th_init)
-            init_carry = (
-                jnp.asarray(0.0, dtype=jnp.float64),
-                th_init,
-                k0,
-                jnp.asarray(min(float(dt), dt_max), dtype=jnp.float64),
-                jnp.asarray(0, dtype=jnp.int32),
-            )
-            fin_carry, blk_outs = jax.lax.scan(_advance_to, init_carry, ts[1:])
-            return fin_carry[1], blk_outs
-
-        th_final, block_outs = _integrate_dopri5(theta0)
-        st_final = _to_state(th_final)
-        if observe is None:
-            return st_final, ts, None
-        obs0 = observe(state0)
-        obs_traj = jax.tree_util.tree_map(
-            lambda a, b: jnp.concatenate([jnp.expand_dims(a, axis=0), b], axis=0),
-            obs0,
-            block_outs,
         )
         return st_final, ts, obs_traj
 
@@ -881,11 +784,7 @@ def exact_kerr_1mode_ed(
     h = dt_save / sub_steps
 
     def step(r: Array, _: None):
-        k1 = liouv(r)
-        k2 = liouv(r + 0.5 * h * k1)
-        k3 = liouv(r + 0.5 * h * k2)
-        k4 = liouv(r + h * k3)
-        r_n = r + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        r_n = dynamics.rk4_step(liouv, r, h)
         return 0.5 * (r_n + r_n.conj().T), None
 
     def obs(r: Array):
@@ -1146,12 +1045,7 @@ def exact_kerr_multimode_ed(
         return jnp.sum(n_tot_flat * d), jnp.sum(p_tot_flat * d)
 
     def _step(r_t: Array, _: None):
-        k1 = kerr_fock_lindblad_rhs(r_t, spec)
-        k2 = kerr_fock_lindblad_rhs(r_t + 0.5 * h * k1, spec)
-        k3 = kerr_fock_lindblad_rhs(r_t + 0.5 * h * k2, spec)
-        k4 = kerr_fock_lindblad_rhs(r_t + h * k3, spec)
-        rn = r_t + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        rm = rn.reshape((D, D))
+        rm = dynamics.rk4_step(kerr_fock_lindblad_rhs, r_t, h, spec).reshape((D, D))
         return (0.5 * (rm + rm.conj().T)).reshape((nc,) * (2 * M)), None
 
     @jax.jit
