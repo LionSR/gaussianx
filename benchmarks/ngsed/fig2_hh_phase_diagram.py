@@ -31,19 +31,9 @@ from gaussianx.models.ngsed import (
 )
 from gaussianx.experiment import read_rows, write_rows
 
+from clusters import CLUSTERS
+
 OUT_DIR = Path(__file__).resolve().parent
-
-
-def _build_lattice(name: str) -> PeriodicLattice:
-    if name == "tilted_8":
-        return PeriodicLattice.tilted_8()
-    if name == "tilted_10":
-        return PeriodicLattice.tilted_10()
-    if name == "square_2x2":
-        return PeriodicLattice.square(2, 2)
-    if name == "square_4x4":
-        return PeriodicLattice.square(4, 4)
-    raise ValueError(f"Unknown lattice {name!r}.")
 
 
 def _closed_shell_twist(lattice_name: str, bc: str) -> jnp.ndarray | None:
@@ -97,23 +87,18 @@ def _solve_best_branch(
 
 def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
     t_start = time.perf_counter()
-    lat = _build_lattice(lattice_name)
+    lat = CLUSTERS[lattice_name]()
     N = lat.n_sites
     n_half = N // 2
     A_vec = _closed_shell_twist(lattice_name, bc)
     rows: list[dict] = []
 
-    def _find_q(target):
-        qs = lat.q_grid
-        dists = np.linalg.norm(((qs - np.asarray(target) + np.pi) % (2 * np.pi)) - np.pi, axis=1)
-        return int(np.argmin(dists))
-
     idx_gamma = lat.q_idx_zero
     idx_pi = lat.q_idx_pi if lat.q_idx_pi is not None else 0
-    idx_nodal = _find_q((0.5 * np.pi, 0.5 * np.pi))
-    idx_x = _find_q((np.pi, 0.0))
+    idx_nodal = lat.momentum_index((0.5 * np.pi, 0.5 * np.pi))
+    idx_x = lat.momentum_index((np.pi, 0.0))
     # Physical q_phys = 0 Cooper-pair momentum in Peierls gauge: q_lat = -2 A_vec mod 2π
-    idx_pair0 = idx_gamma if A_vec is None else _find_q(-2.0 * np.asarray(A_vec))
+    idx_pair0 = idx_gamma if A_vec is None else lat.momentum_index(-2.0 * np.asarray(A_vec))
 
     def _pack_row(panel: str, om_v: float, lam_v: float, u_v: float, obs: dict, gap_site: float) -> dict:
         ps_phys = float(obs["P_s_q"][idx_pair0])
@@ -362,7 +347,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGSED Fig. 2 Hubbard–Holstein phase diagram.")
-    parser.add_argument("--lattice", default="tilted_8", choices=["tilted_8", "tilted_10", "square_2x2", "square_4x4"])
+    parser.add_argument("--lattice", default="tilted_8", choices=list(CLUSTERS))
     parser.add_argument("--bc", default="apbc", choices=["apbc", "pbc"])
     parser.add_argument("--only-plot", action="store_true")
     parser.add_argument("--outdir", type=Path, default=OUT_DIR)

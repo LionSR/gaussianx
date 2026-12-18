@@ -133,32 +133,18 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 
 
-def open_ladder_hopping(Lx: int, Ly: int, *, t: float = 1.0) -> tuple[jnp.ndarray, np.ndarray, list[tuple[int, int]]]:
-    """Return `(t_bare, coords, nn_bonds)` for an open $L_x \\times L_y$ 2-leg ladder (`site = x * Ly + y`)."""
-    N = Lx * Ly
-    H = np.zeros((N, N), dtype=np.float64)
-    coords = np.zeros((N, 2), dtype=np.int64)
-    bonds: list[tuple[int, int]] = []
-    for x in range(Lx):
-        for y in range(Ly):
-            i = x * Ly + y
-            coords[i] = (x, y)
-            if x + 1 < Lx:
-                j = (x + 1) * Ly + y
-                H[i, j] = H[j, i] = -t
-                bonds.append((i, j))
-            if y + 1 < Ly:
-                j = x * Ly + (y + 1)
-                H[i, j] = H[j, i] = -t
-                bonds.append((i, j))
-    return jnp.asarray(H, dtype=jnp.float64), coords, bonds
+def open_ladder(Lx: int, Ly: int) -> tuple[jnp.ndarray, np.ndarray, np.ndarray]:
+    """Return `(t_bare, coords, nn_bonds)` for an open $L_x \\times L_y$ ladder (`site = x * Ly + y`)."""
+    t_bare = ng.lattice.rectangular_hopping((Lx, Ly))
+    coords = np.indices((Lx, Ly)).reshape(2, -1).T
+    return t_bare, coords, np.argwhere(np.triu(np.asarray(t_bare)) != 0)
 
 
 def measure_realspace_observables(
     Lx: int,
     Ly: int,
     coords: np.ndarray,
-    bonds: list[tuple[int, int]],
+    bonds: np.ndarray,
     weyl: WeylLangFirsov,
     Delta_R: jnp.ndarray,
     Gamma_b: jnp.ndarray,
@@ -238,7 +224,7 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
         N = cfg.Lx * cfg.Ly
         n_half = N // 2
         g = math.sqrt(cfg.lam * cfg.omega)
-        t_bare, coords, bonds = open_ladder_hopping(cfg.Lx, cfg.Ly, t=1.0)
+        t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
         order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
@@ -311,7 +297,7 @@ def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
         N = cfg.Lx * cfg.Ly
         n_half = N // 2
         g = math.sqrt(cfg.lam * cfg.omega)
-        t_bare, coords, bonds = open_ladder_hopping(cfg.Lx, cfg.Ly, t=1.0)
+        t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
         order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
@@ -371,7 +357,7 @@ def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
         N = cfg.Lx * cfg.Ly
         n_half = N // 2
         g = math.sqrt(cfg.lam * cfg.omega)
-        t_bare, coords, bonds = open_ladder_hopping(cfg.Lx, cfg.Ly, t=1.0)
+        t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
         order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()

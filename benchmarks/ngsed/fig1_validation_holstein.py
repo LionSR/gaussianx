@@ -24,19 +24,9 @@ from gaussianx.models.ngsed import (
 )
 from gaussianx.experiment import read_rows, write_rows
 
+from clusters import CLUSTERS
+
 OUT_DIR = Path(__file__).resolve().parent
-
-
-def _build_lattice(name: str) -> PeriodicLattice:
-    if name == "tilted_8":
-        return PeriodicLattice.tilted_8()
-    if name == "tilted_10":
-        return PeriodicLattice.tilted_10()
-    if name == "square_2x2":
-        return PeriodicLattice.square(2, 2)
-    if name == "square_4x4":
-        return PeriodicLattice.square(4, 4)
-    raise ValueError(f"Unknown lattice {name!r}.")
 
 
 def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) -> dict[str, list[dict]]:
@@ -117,7 +107,7 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
     # Panel (b): Convergence vs iteration on 8-site tilted cluster (1910.01792 Fig. 2)
     # ------------------------------------------------------------------
     t0 = time.perf_counter()
-    lat_main = _build_lattice(primary_name)
+    lat_main = CLUSTERS[primary_name]()
     N_main = lat_main.n_sites
     n_half = N_main // 2
     lam_conv, om_conv = 2.0, 5.0
@@ -460,7 +450,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="NGSED Fig. 1 validation & pure Holstein benchmark.")
-    parser.add_argument("--lattice", default="tilted_8", choices=["tilted_8", "tilted_10", "square_2x2", "square_4x4"])
+    parser.add_argument("--lattice", default="tilted_8", choices=list(CLUSTERS))
     parser.add_argument("--no-10site", action="store_true")
     parser.add_argument("--only-plot", action="store_true")
     args = parser.parse_args()

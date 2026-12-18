@@ -32,8 +32,9 @@ matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models import kraus_hubbard as kh
+from gaussianx.observable.fermion_rpa import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
 from gaussianx.experiment import write_rows
 
@@ -82,49 +83,21 @@ def _kraus_pairing_per_particle(obs: kh.HubbardGHFTObservables) -> float:
     return 0.5 * float(obs.pairing_per_particle)
 
 
-def _exact_bcs_gap_and_P(L: int, u: float, beta: float) -> tuple[float, float]:
-    """Machine-precision BCS gap equation solver via bisection (no critical slowing down)."""
-    kx = 2.0 * np.pi * np.arange(L) / L
-    eps = (-2.0 * (np.cos(kx)[:, None] + np.cos(kx)[None, :])).reshape(-1)
-
-    def _f(d: float) -> float:
-        E = np.sqrt(eps * eps + d * d)
-        ratio = np.where(E > 1e-12, np.tanh(0.5 * beta * E) / np.maximum(E, 1e-12), 0.5 * beta)
-        return 0.5 * abs(u) * float(np.mean(ratio)) - 1.0
-
-    if _f(0.0) <= 0.0:
-        return 0.0, 0.0
-    lo, hi = 0.0, abs(u) + 5.0
-    for _ in range(80):
-        mid = 0.5 * (lo + hi)
-        if _f(mid) > 0.0:
-            lo = mid
-        else:
-            hi = mid
-    d = 0.5 * (lo + hi)
-    E = np.sqrt(eps * eps + d * d)
-    th = np.tanh(0.5 * beta * E)
-    P = float((2.0 / (L * L)) * np.sum((0.5 * d * th / E) ** 2))
-    return d, P
+def _square_dispersion(L: int) -> np.ndarray:
+    return np.asarray(lattice.dispersion_cubic((L, L)))
 
 
-def _exact_bcs_beta_c(L: int, u: float) -> float:
-    """Exact critical inverse temperature beta_c for half-filled attractive 2D Hubbard."""
-    kx = 2.0 * np.pi * np.arange(L) / L
-    eps = (-2.0 * (np.cos(kx)[:, None] + np.cos(kx)[None, :])).reshape(-1)
+_thermal_gaps = jax.jit(jax.vmap(thermal_gap, (None, None, 0)))
 
-    def _f0(b: float) -> float:
-        ratio = np.where(np.abs(eps) > 1e-12, np.tanh(0.5 * b * np.abs(eps)) / np.maximum(np.abs(eps), 1e-12), 0.5 * b)
-        return 0.5 * abs(u) * float(np.mean(ratio)) - 1.0
 
-    lo, hi = 0.01, 6.0
-    for _ in range(75):
-        mid = 0.5 * (lo + hi)
-        if _f0(mid) < 0.0:
-            lo = mid
-        else:
-            hi = mid
-    return 0.5 * (lo + hi)
+def _exact_bcs_pairing(L: int, u: float, betas: np.ndarray) -> np.ndarray:
+    """Exact BCS pairing P(beta) of the half-filled attractive L x L Hubbard model, from the bisected gap."""
+    eps = _square_dispersion(L)
+    betas = np.asarray(betas, dtype=np.float64)
+    gaps = np.asarray(_thermal_gaps(eps, 0.5 * abs(u), betas))
+    E = np.hypot(eps, gaps[:, None])
+    order = 0.5 * gaps[:, None] * np.tanh(0.5 * betas[:, None] * E) / np.maximum(E, 1e-300)
+    return (2.0 / eps.size) * np.sum(order**2, axis=1)
 
 
 # ---------------------------------------------------------------------------
@@ -288,10 +261,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
     tab1_rows: list[list[object]] = []
 
     for iu, u in enumerate(us_fig5):
-        bc = _exact_bcs_beta_c(10, float(u))
+        bc = float(critical_beta(_square_dispersion(10), 0.5 * abs(float(u))))
         beta_c_fig5[iu] = bc
-        for jb, b in enumerate(betas_fig5):
-            _, P_fig5_ex[iu, jb] = _exact_bcs_gap_and_P(10, float(u), float(b))
+        P_fig5_ex[iu] = _exact_bcs_pairing(10, float(u), betas_fig5)
+        P_fig5_num_ex = _exact_bcs_pairing(10, float(u), betas_fig5_num)
         # Numerical fixed-point scan from high beta -> low beta
         H, ec = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=0.0, pbc=True, shifted_interaction=True)
         cur = att_states[int(u)]
@@ -299,7 +272,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             b = float(betas_fig5_num[jb])
             res = kh.solve_ghft_thermal(H, b, cur, e_const=ec, mixing=0.55, tol=1e-9, max_steps=350)
             p_n = float(kh.gaussian_pairing(res.state))
-            _, p_e = _exact_bcs_gap_and_P(10, float(u), b)
+            p_e = float(P_fig5_num_ex[jb])
             P_fig5_num[iu, jb] = p_n
             pair_T_rows.append([float(u), b, 1.0 / b, p_n, p_e])
             if p_n > 1e-6:
@@ -309,14 +282,14 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         g_asymp = {}
         g_win = {}
         for L in (8, 10, 12):
-            bc_L = _exact_bcs_beta_c(L, float(u))
+            bc_L = float(critical_beta(_square_dispersion(L), 0.5 * abs(float(u))))
             Tc_L = 1.0 / bc_L
             Ts_as = Tc_L * (1.0 - np.geomspace(1e-5, 1e-3, 12))
-            Ps_as = np.array([_exact_bcs_gap_and_P(L, float(u), 1.0 / float(t))[1] for t in Ts_as])
+            Ps_as = _exact_bcs_pairing(L, float(u), 1.0 / Ts_as)
             g_asymp[L] = float(np.polyfit(np.log(Tc_L - Ts_as), np.log(Ps_as), 1)[0])
             bs_w = bc_L + np.linspace(0.01, 0.15, 15)
             Ts_w = 1.0 / bs_w
-            Ps_w = np.array([_exact_bcs_gap_and_P(L, float(u), float(b))[1] for b in bs_w])
+            Ps_w = _exact_bcs_pairing(L, float(u), bs_w)
             g_win[L] = float(np.polyfit(np.log(Tc_L - Ts_w), np.log(Ps_w), 1)[0])
         tab1_rows.append([
             float(u), bc, 1.0 / bc, TABLE1_PUB_GAMMA[float(u)],
@@ -620,8 +593,7 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
     for iu, u in enumerate(us_fig19):
         for iv, Vt in enumerate(Vts_trap):
             if float(Vt) == 0.0:
-                for jb, b in enumerate(betas_fig19):
-                    _, P_fig19[iu, iv, jb] = _exact_bcs_gap_and_P(10, float(u), float(b))
+                P_fig19[iu, iv] = _exact_bcs_pairing(10, float(u), betas_fig19)
                 continue
             H, _ = kh.kraus_hubbard_hamiltonian(SHAPE, u=float(u), mu=-0.5 * float(u), V_trap=float(Vt), pbc=False, shifted_interaction=False)
             cur = trap_gs_cache[(float(Vt), float(u))]

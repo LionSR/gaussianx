@@ -36,7 +36,7 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.patches import Rectangle
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models.ngsed import (
     PeriodicLattice,
     ngsed_observables,
@@ -98,42 +98,9 @@ def make_backend(
 # ---------------------------------------------------------------------------
 
 
-def chain_hopping(L: int, *, pbc: bool = False, t: float = 1.0) -> jnp.ndarray:
-    H = np.zeros((L, L), dtype=np.float64)
-    for i in range(L - 1):
-        H[i, i + 1] = H[i + 1, i] = -t
-    if pbc and L > 2:
-        H[0, L - 1] = H[L - 1, 0] = -t
-    return jnp.asarray(H, dtype=jnp.float64)
-
-
-def cylinder_hopping(
-    Lx: int, Ly: int, *, pbc_y: bool = True, pbc_x: bool = False, t: float = 1.0
-) -> tuple[jnp.ndarray, np.ndarray]:
-    """Build hopping matrix for Lx x Ly cylinder/ladder/torus (`site = x * Ly + y`)."""
-    N = Lx * Ly
-    H = np.zeros((N, N), dtype=np.float64)
-    coords = np.zeros((N, 2), dtype=np.int64)
-    for x in range(Lx):
-        for y in range(Ly):
-            i = x * Ly + y
-            coords[i] = (x, y)
-            if x + 1 < Lx:
-                j = (x + 1) * Ly + y
-                H[i, j] = H[j, i] = -t
-            elif pbc_x and Lx > 2:
-                j = 0 * Ly + y
-                H[i, j] = H[j, i] = -t
-            if y + 1 < Ly:
-                j = x * Ly + (y + 1)
-                H[i, j] = H[j, i] = -t
-            elif pbc_y and Ly > 2:
-                j = x * Ly + 0
-                H[i, j] = H[j, i] = -t
-            elif pbc_y and Ly == 2 and y == 0:
-                # 2-leg cylinder: single rung bond (avoid double counting on Ly=2)
-                pass
-    return jnp.asarray(H, dtype=jnp.float64), coords
+def cylinder_hopping(Lx: int, Ly: int, *, pbc_y: bool = True) -> tuple[jnp.ndarray, np.ndarray]:
+    """Hopping matrix and site coordinates of an Lx x Ly cylinder or ladder (`site = x * Ly + y`)."""
+    return lattice.rectangular_hopping((Lx, Ly), pbc=(False, pbc_y)), np.indices((Lx, Ly)).reshape(2, -1).T
 
 
 def extended_1d_coupling(L: int, g0: float, r_g: int, *, pbc: bool = True) -> np.ndarray:
@@ -257,8 +224,8 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
     nstd_pbc = np.zeros((2, len(rgs), len(lams)))
     nstd_obc = np.zeros((2, len(rgs), len(lams)))
 
-    t_pbc = chain_hopping(L_pbc, pbc=True)
-    t_obc = chain_hopping(L_obc, pbc=False)
+    t_pbc = lattice.rectangular_hopping((L_pbc,), pbc=True)
+    t_obc = lattice.rectangular_hopping((L_obc,), pbc=False)
 
     for idop, ((up_p, dn_p), (up_o, dn_o)) in enumerate(sectors):
         be_p = make_backend(L_pbc, dn_p, up_p, cluster=cluster, lanczos_m=30)
@@ -326,7 +293,7 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
         n_ps = (5, 4)      # 10% doping (1 hole -> shows domain segregation with small pinning / asymmetry)
         n_hom = (4, 4)     # 20% doping (homogeneous spin-singlet bulk)
 
-    t_obc = chain_hopping(L, pbc=False)
+    t_obc = lattice.rectangular_hopping((L,), pbc=False)
     B = np.zeros((L, L), dtype=np.float64)
     for i in range(L):
         B[i, i] = 0.30
@@ -804,7 +771,7 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
     deltas_loc, ehole_loc = [], []
 
     for L in L_list:
-        t_pbc = chain_hopping(L, pbc=True)
+        t_pbc = lattice.rectangular_hopping((L,), pbc=True)
         B_ext = np.zeros((L, L), dtype=np.float64)
         for i in range(L):
             B_ext[i, i] = 0.30
@@ -843,7 +810,7 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
             print(f"  [fig8] L={L}, nh={nh} done ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     # Also add odd-hole dopings on L=10 (delta=0.10, 0.30) for completeness (saved separately)
-    t_p10 = chain_hopping(10, pbc=True)
+    t_p10 = lattice.rectangular_hopping((10,), pbc=True)
     B_e10 = np.zeros((10, 10))
     for i in range(10):
         B_e10[i, i] = 0.30

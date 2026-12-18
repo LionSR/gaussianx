@@ -18,7 +18,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models import lgt
 from gaussianx.operator import Schwinger1D
 from gaussianx.vqs import FermionGaussian
@@ -253,8 +253,7 @@ def compute_figs2_3() -> dict[str, np.ndarray]:
     q_static = jnp.zeros(N, dtype=jnp.float64).at[n1].set(1.0).at[n2].set(-1.0)
 
     # Exact m=g=0 interacting vacuum = half-filled free-fermion hopping Fermi sea
-    h_hop = np.diag(np.ones(N - 1), 1) + np.diag(np.ones(N - 1), -1)
-    vac_free = FermionGaussian.fermi_sea(jnp.asarray(h_hop, dtype=jnp.float64), N // 2)
+    vac_free = FermionGaussian.fermi_sea(lattice.open_chain_hopping(N, t=-1.0), N // 2)
 
     data: dict[str, np.ndarray] = {"times": times}
     rows: list[dict] = []

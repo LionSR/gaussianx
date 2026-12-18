@@ -25,10 +25,12 @@ from gaussianx.observable.fermion_rpa import (
     bcs_rpa_collective_mode,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
+    critical_beta,
     fermion_majorana_linearized_generator,
     fermion_majorana_tdvp_rhs,
     solve_hubbard_afm,
     solve_hubbard_bcs,
+    thermal_gap,
 )
 from gaussianx.observable.tangent import linearize
 
@@ -204,3 +206,15 @@ def test_kraus_osborne_tables_and_channel_classification():
     p_afm = hubbard_rpa_path((16, 16), u=4.0, mu=-2.0, phase="afm", omegas_grid=np.linspace(0.1, 4.0, 20))
     assert p_afm.omega_collective[0] == 0.0
     assert p_afm.omega_collective[16] == 0.0  # M = (pi, pi)
+
+
+def test_thermal_gap_opens_at_critical_beta_and_reaches_ground_state_gap():
+    """The bisected gap vanishes below `critical_beta`, opens above it, and tends to the T=0 Néel gap."""
+    u = 4.0
+    afm = solve_hubbard_afm((6, 6), u=u)
+    eps = afm.eps_k.reshape(-1)
+    beta_c = critical_beta(eps, 0.5 * u)
+    assert float(thermal_gap(eps, 0.5 * u, 0.999 * beta_c)) == 0.0
+    assert float(thermal_gap(eps, 0.5 * u, 1.001 * beta_c)) > 0.0
+    np.testing.assert_allclose(thermal_gap(eps, 0.5 * u, 200.0), afm.gap, rtol=1e-10)
+    assert np.isinf(critical_beta(jnp.array([1.0, -1.0]), 0.5))

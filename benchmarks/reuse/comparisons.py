@@ -59,11 +59,6 @@ from gaussianx.vqs.exact_sector import (
 HERE = Path(__file__).parent
 
 
-def _expm_herm(H: np.ndarray, scale: complex) -> np.ndarray:
-    w, V = np.linalg.eigh(0.5 * (H + H.conj().T))
-    return (V * np.exp(scale * w)[None, :]) @ V.conj().T
-
-
 def _bin_entropy(p):
     return -(p * jnp.log(p) + (1.0 - p) * jnp.log(1.0 - p))
 
@@ -582,8 +577,8 @@ def run_part2_matter_and_moving_orbit():
     # Coherent states |±α⟩ in truncated Fock basis:
     vac_f = np.zeros(n_fock, dtype=np.complex128)
     vac_f[0] = 1.0
-    coh_minus = _expm_herm(1j * (-alpha * bd_op + alpha * b_op), -1j) @ vac_f
-    coh_plus = _expm_herm(1j * (+alpha * bd_op - alpha * b_op), -1j) @ vac_f
+    coh_minus = np.asarray(fock.expm_herm(1j * (-alpha * bd_op + alpha * b_op), -1j)) @ vac_f
+    coh_plus = np.asarray(fock.expm_herm(1j * (+alpha * bd_op - alpha * b_op), -1j)) @ vac_f
     e_LL = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.complex128)
     e_RR = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.complex128)
     psi_anti_full = (np.kron(e_LL, coh_minus) - np.kron(e_RR, coh_plus)) / math.sqrt(2.0)
@@ -632,7 +627,7 @@ def run_part2_matter_and_moving_orbit():
         purity_exact[k_idx] = 0.5 * (1.0 + math.cos(phi_an) ** 2)
 
         # Coupled electron-phonon Fock ED at time t_cur:
-        psi_ep_t = _expm_herm(H_ep_orb, -1j * t_cur) @ psi_ep0
+        psi_ep_t = np.asarray(fock.expm_herm(H_ep_orb, -1j * t_cur)) @ psi_ep0
         mat_ep = psi_ep_t.reshape(4, n_fock)
         vac_fid_ed[k_idx] = float(np.sum(np.abs(mat_ep[:, 0]) ** 2))
         # Conditional displacement magnitude on |LL⟩ branch (D = +1):
@@ -644,8 +639,8 @@ def run_part2_matter_and_moving_orbit():
         wp_now = alpha * math.sin(omega * t_cur)
         # U_Weyl(t) = exp(i (p w_x - x w_p) D) = exp((z b† - z* b) D) with z = -(w_x + i w_p) = α(e^{-iωt}-1)!
         z_disp = -(wx_now + 1j * wp_now)
-        U_disp_LL = _expm_herm(1j * (z_disp * bd_op - np.conj(z_disp) * b_op), -1j)
-        U_disp_RR = _expm_herm(1j * (-z_disp * bd_op + np.conj(z_disp) * b_op), -1j)
+        U_disp_LL = np.asarray(fock.expm_herm(1j * (z_disp * bd_op - np.conj(z_disp) * b_op), -1j))
+        U_disp_RR = np.asarray(fock.expm_herm(1j * (-z_disp * bd_op + np.conj(z_disp) * b_op), -1j))
         C_ed_t = np.array(
             [
                 [np.vdot(vac_f, U_disp_LL.conj().T @ mat_ep[0]), mat_ep[1, 0]],
