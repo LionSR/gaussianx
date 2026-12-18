@@ -51,6 +51,7 @@ def test_exact_harmonic_polariton_and_gauge_invariance():
             assert abs(float(st_ad.photon_number_coulomb) - float(ref_c["photon_number"])) < 1e-10
 
 
+@pytest.mark.slow
 def test_double_well_gauge_invariance_and_ad_superiority():
     """Exact gauge invariance on M=1,2 double well, plus AD N_c=0 beating naive Coulomb/PZW at large g."""
     with jax.enable_x64():
@@ -206,6 +207,7 @@ def test_single_photon_scattering_unitarity_and_regimes():
         assert float(jnp.max(sc_strong["Gamma_ad"])) < 0.2 * float(jnp.max(sc_strong["Gamma_ww"]))
 
 
+@pytest.mark.slow
 def test_two_level_models_quench_multi_emitter_and_circuit_qed():
     """Verify two-level models, GL4 quench accuracy, multi-emitter couplings, and circuit-QED cusp."""
     with jax.enable_x64():
@@ -236,6 +238,19 @@ def test_two_level_models_quench_multi_emitter_and_circuit_qed():
         assert float(q_gl4["energy_drift"]) < 1e-11
         assert float(q_gl4["norm_drift"]) < 1e-11
         assert float(jnp.sum(q_exact["weights"] ** 2)) == pytest.approx(1.0, abs=1e-12)
+
+        # The matrix-free Krylov path applies the same Hamiltonian without forming it.
+        kw2 = dict(n_photon_cutoff=3, alpha_cutoff=8, n_grid=81)
+        q_dense = wq.evolve_waveguide_quench(p_i, p_f, times, integrator="exact", **kw2)
+        q_krylov = wq.evolve_waveguide_quench(
+            p_i, p_f, times, integrator="krylov", krylov_dim=20, **kw2
+        )
+        assert float(q_krylov["ground_residual"]) < 1e-8
+        assert float(q_krylov["initial_norm"]) == pytest.approx(
+            float(q_dense["initial_norm"]), abs=1e-9
+        )
+        assert float(jnp.max(jnp.abs(q_krylov["n_x_t"] - q_dense["n_x_t"]))) < 1e-8
+        assert float(q_krylov["energy_drift"]) < 1e-9
 
         # Without a quench the Coulomb-gauge occupancies are stationary, and their sum over
         # the three cavities equals the photon number of an independent Coulomb-gauge ED.

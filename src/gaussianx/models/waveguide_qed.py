@@ -47,6 +47,7 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, fock, minimizers, quadrature, solvers
+from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state_restarted
 
 
 # ---------------------------------------------------------------------------
@@ -545,6 +546,90 @@ def waveguide_ad_diagonalize(params: WaveguideQEDParams) -> dict[str, Array]:
 # ---------------------------------------------------------------------------
 # Few-photon AD Hamiltonian & exact Coulomb-gauge photon observables
 # ---------------------------------------------------------------------------
+
+
+def _lowering_tables(bf: fock.BosonFock) -> tuple[Array, Array]:
+    r"""Dense `(M, n_low)` tables of $\hat{b}_m$ on a graded total-cutoff space.
+
+    States with fewer than `cutoff` photons are the first `n_low` basis states,
+    and $(\hat{b}_m \psi)_j = \mathrm{val}_{mj}\, \psi_{\mathrm{dst}_{mj}}$ for $j < n_{\mathrm{low}}$.
+    Gathers through these tables replace the sparse matrices of each mode.
+    """
+    tables = bf.raise_tables
+    return (
+        jnp.stack([dst for _, dst, _ in tables]),
+        jnp.stack([val for _, _, val in tables]),
+    )
+
+
+def _few_photon_ad_matvec(
+    e_m: Array,
+    U_m: Array,
+    xs: Array,
+    params: WaveguideQEDParams,
+    Om: Array,
+    xi_n: Array,
+    bf: fock.BosonFock,
+) -> Callable[[Array], Array]:
+    r"""Matrix-free even-parity action of the few-photon AD Hamiltonian on `(alpha, n_ph)` states.
+
+    Applies the operator of `_build_few_photon_ad_hamiltonian(..., parity_sector="even")`
+    without forming it. With $B = -\sum_n \xi_n \tilde{b}_n$,
+
+    $$
+    \sum_{l=1}^{4} \frac{V^{(l)}}{l!} :\!\hat{\Xi}^l\!:
+      = \sum_{k=0}^{4} (B^\dagger)^k \sum_{j} \frac{V^{(k+j)}}{k!\, j!} B^j ,
+    $$
+
+    which costs four collective lowerings and four raisings per application. Each
+    lowering shrinks the support to states with one photon fewer, so only the first
+    lowering and the last raising touch arrays of the size of the full state.
+    """
+    dst, val = _lowering_tables(bf)
+    coef = -xi_n[:, None] * val
+    c0, c2, c4 = _potential_coeffs(params)
+    derivs = _quartic_veff_derivatives(xs, c0, c2, c4, jnp.sum(xi_n * xi_n))[1:]
+    V = [U_m.T @ (v[:, None] * U_m) for v in derivs]
+    h_ph = bf.occupations @ Om
+    n_tot = np.array([len(t) for t in bf.basis_tuples])
+    even = jnp.asarray((np.arange(e_m.shape[0])[:, None] + n_tot[None, :]) % 2 == 0)
+
+    # widths[j]: number of basis states with at most N_c - j photons. A state lowered j times,
+    # or one that will still be raised j times, lives on the first widths[j] states.
+    widths = [int((n_tot <= n_tot.max() - j).sum()) for j in range(5)]
+
+    # One gather or scatter over all modes at once: a scan over modes launches
+    # one small kernel per mode and is slower on both CPU and GPU.
+    def lower(psi: Array, width: int) -> Array:
+        return jnp.einsum("mj,amj->aj", coef[:, :width], psi[:, dst[:, :width]])
+
+    def raise_(psi: Array, width: int) -> Array:
+        w_in = psi.shape[1]
+        updates = coef[None, :, :w_in] * psi[:, None, :]
+        return (
+            jnp.zeros((psi.shape[0], width), psi.dtype)
+            .at[:, dst[:, :w_in].reshape(-1)]
+            .add(updates.reshape(psi.shape[0], -1))
+        )
+
+    def matvec(psi: Array) -> Array:
+        lowered = [psi]
+        for j in range(1, 5):
+            lowered.append(lower(lowered[-1], widths[j]))
+        acc = None
+        for k in range(4, -1, -1):
+            w = widths[k]
+            term = jnp.zeros((psi.shape[0], w), psi.dtype)
+            for j in range(5 - k):
+                if k + j == 0:
+                    continue
+                part = (V[k + j - 1] @ lowered[j][:, :w]) / (math.factorial(k) * math.factorial(j))
+                term = term.at[:, : part.shape[1]].add(part)
+            acc = term if acc is None else term + raise_(acc, w)
+        out = e_m[:, None] * psi + psi * h_ph[None, :] + acc
+        return jnp.where(even, out, 0.0)
+
+    return matvec
 
 
 def _build_few_photon_ad_hamiltonian(
@@ -1218,6 +1303,7 @@ def evolve_waveguide_quench(
     x_max: float = 4.5,
     integrator: str = "gl4",
     substeps: int = 4,
+    krylov_dim: int = 16,
 ) -> dict[str, Array]:
     r"""Real-time waveguide QED quench dynamics $d_i \to d_f$ (`2105.08833` Sec. IV.D, Fig. 6).
 
@@ -1231,10 +1317,15 @@ def evolve_waveguide_quench(
     (Eqs. 61–63). `initial_norm` is the norm of the initial state after projection
     onto the retained final emitter levels; a value below one signals that
     `alpha_cutoff` is too small.
+
+    `integrator="krylov"` never forms the Hamiltonian. It finds the initial state
+    with restarted Lanczos and advances it with `krylov_dim` Lanczos vectors per
+    substep, so the memory is a few state vectors and larger photon cutoffs
+    fit. It returns `ground_residual` in place of the post-quench spectrum.
     """
-    if integrator not in ("gl4", "rk4", "exact"):
+    if integrator not in ("gl4", "rk4", "exact", "krylov"):
         raise ValueError(
-            f"Unknown integrator {integrator!r}; expected 'gl4', 'rk4', or 'exact'."
+            f"Unknown integrator {integrator!r}; expected 'gl4', 'rk4', 'exact', or 'krylov'."
         )
 
     t_arr = jnp.asarray(times, dtype=jnp.float64)
@@ -1256,28 +1347,9 @@ def evolve_waveguide_quench(
     e_i, U_i, _ = _matter_basis(params_initial)
     e_f, U_f, _ = _matter_basis(params_final)
     ac = int(e_f.shape[0])
-
-    H_i, bf, sel_i = _build_few_photon_ad_hamiltonian(
-        e_i, U_i, xs, params_initial, Om, xi_n, int(n_photon_cutoff), parity_sector="even"
-    )
-    H_f, _, sel_f = _build_few_photon_ad_hamiltonian(
-        e_f, U_f, xs, params_final, Om, xi_n, int(n_photon_cutoff), parity_sector="even"
-    )
-
-    _, evecs_i = fock.eigh(H_i)
-    psi0_i_sub = evecs_i[:, 0]
-    n_ph = bf.dim
-    psi0_i_full = jnp.zeros((ac * n_ph,), dtype=jnp.float64).at[sel_i].set(psi0_i_sub).reshape(ac, n_ph)
-
     overlap_m = U_f.T @ U_i
-    psi0_f_full = overlap_m @ psi0_i_full
-    psi0_f_sub = psi0_f_full.reshape(-1)[sel_f]
-    initial_norm = jnp.linalg.norm(psi0_f_sub)
-    psi0_f_sub = (psi0_f_sub / initial_norm).astype(jnp.complex128)
-
-    evals_f, evecs_f = fock.eigh(H_f)
-    c_i = evecs_f.conj().T @ psi0_f_sub
-    weights = jnp.abs(c_i)
+    bf = fock.BosonFock(M_e, int(n_photon_cutoff), total_cutoff=True)
+    n_ph = bf.dim
 
     wk = params_final.omega_k
     M_mat = params_final.mode_transform
@@ -1291,27 +1363,30 @@ def evolve_waveguide_quench(
 
     p_im_m = U_f.T @ (jnp.imag(p_op) @ U_f)
     p2_m = U_f.T @ (p2_op @ U_f)
-    raise_tables = bf.raise_tables
+    dst, val = _lowering_tables(bf)
+    n_low = int(dst.shape[1])
+    # b_m maps the n_low2 states with at most N_c - 2 photons back into the first n_low.
+    n_low2 = (
+        fock.BosonFock(M_e, int(n_photon_cutoff) - 2, total_cutoff=True).dim
+        if int(n_photon_cutoff) >= 2
+        else 0
+    )
 
-    def _real_space_occ(psi_sub: Array) -> Array:
-        psi_mat = jnp.zeros((ac * n_ph,), dtype=jnp.complex128).at[sel_f].set(psi_sub).reshape(ac, n_ph)
-        b_list = []
-        bd_list = []
-        for src, dst, val in raise_tables:
-            b_out = jnp.zeros((ac, n_ph), dtype=jnp.complex128)
-            bd_out = jnp.zeros((ac, n_ph), dtype=jnp.complex128)
-            if src.size > 0:
-                b_out = b_out.at[:, src].add(psi_mat[:, dst] * val[None, :])
-                bd_out = bd_out.at[:, dst].add(psi_mat[:, src] * val[None, :])
-            b_list.append(b_out)
-            bd_list.append(bd_out)
-        b_psi = jnp.stack(b_list, axis=0)
-        bd_psi = jnp.stack(bd_list, axis=0)
+    def _real_space_occ(psi_mat: Array) -> Array:
+        p_psi = p_im_m.T @ psi_mat[:, :n_low]
 
-        G_nm = jnp.einsum("nai,mai->nm", b_psi.conj(), b_psi)
-        F_tilde_nm = jnp.einsum("mai,nai->nm", bd_psi.conj(), b_psi)
-        Pb_n = jnp.einsum("ai,ab,nbi->n", psi_mat.conj(), p_im_m, b_psi)
-        p2_exp = jnp.real(jnp.einsum("ai,ab,bi->", psi_mat.conj(), p2_m, psi_mat))
+        b_psi = val[None] * psi_mat[:, dst]  # (alpha, M, n_low): b_m psi
+        # conj(b_m^dagger psi) on the first n_low states. val is real, so conjugating psi first
+        # avoids a second (alpha, M, n_low) temporary.
+        psi_conj = psi_mat[:, :n_low2].conj()
+        bd_psi_conj = jax.vmap(
+            lambda d, v: jnp.zeros((ac, n_low), psi_mat.dtype).at[:, d].set(v * psi_conj),
+            out_axes=1,
+        )(dst[:, :n_low2], val[:, :n_low2])
+        G_nm = jnp.einsum("ani,ami->nm", b_psi.conj(), b_psi)
+        F_tilde_nm = jnp.einsum("ani,ami->nm", b_psi, bd_psi_conj)
+        Pb_n = jnp.einsum("ani,ai->n", b_psi, p_psi.conj())
+        p2_exp = jnp.real(jnp.vdot(psi_mat, p2_m @ psi_mat))
 
         occ_even = (
             vac_x
@@ -1327,6 +1402,82 @@ def evolve_waveguide_quench(
             return occ_even
         wing = 0.5 * occ_even[1:]
         return jnp.concatenate([wing[::-1], occ_even[0:1], wing], axis=0)
+
+    x_sites = jnp.arange(-(M_e - 1), M_e, dtype=jnp.int32)
+
+    if integrator == "krylov":
+        mv_i = _few_photon_ad_matvec(e_i, U_i, xs, params_initial, Om, xi_n, bf)
+        mv_f = _few_photon_ad_matvec(e_f, U_f, xs, params_final, Om, xi_n, bf)
+        seed = jnp.zeros((ac, n_ph), dtype=jnp.float64).at[0, 0].set(1.0)
+        _, psi_i = lanczos_ground_state_restarted(mv_i, seed, m=80, max_restarts=60, tol=1e-10)
+        h_psi = mv_i(psi_i)
+        ground_residual = jnp.linalg.norm(h_psi - jnp.vdot(psi_i, h_psi) * psi_i)
+        psi0 = overlap_m @ psi_i
+        initial_norm = jnp.linalg.norm(psi0)
+        psi0 = (psi0 / initial_norm).astype(jnp.complex128)
+        shape = psi0.shape
+        mv_flat = lambda v: mv_f(v.reshape(shape)).ravel()
+        n_sub = max(int(substeps), 1)
+
+        def _observe(psi):
+            return (
+                _real_space_occ(psi),
+                jnp.real(jnp.vdot(psi, mv_f(psi))),
+                jnp.real(jnp.vdot(psi, psi)),
+            )
+
+        def _advance(psi, dt_step):
+            h = dt_step / n_sub
+            psi_next = jax.lax.fori_loop(
+                0,
+                n_sub,
+                lambda _, y: krylov_expm_multiply(
+                    mv_flat, y.ravel(), h, m=int(krylov_dim)
+                ).reshape(shape),
+                psi,
+            )
+            return psi_next, _observe(psi_next)
+
+        first = _observe(psi0)
+        E0 = first[1]
+        _, rest = jax.lax.scan(_advance, psi0, jnp.diff(t_arr))
+        n_x_t, energies_t, norms_t = (
+            jnp.concatenate([a[None], b], axis=0) for a, b in zip(first, rest)
+        )
+        return {
+            "times": t_arr,
+            "x_sites": x_sites,
+            "n_x_t": n_x_t,
+            "n_origin_t": n_x_t[:, M_e - 1],
+            "initial_norm": initial_norm,
+            "ground_residual": ground_residual,
+            "energy_drift": jnp.max(jnp.abs(energies_t - E0)),
+            "norm_drift": jnp.max(jnp.abs(norms_t - 1.0)),
+        }
+
+    H_i, _, sel_i = _build_few_photon_ad_hamiltonian(
+        e_i, U_i, xs, params_initial, Om, xi_n, int(n_photon_cutoff), parity_sector="even"
+    )
+    H_f, _, sel_f = _build_few_photon_ad_hamiltonian(
+        e_f, U_f, xs, params_final, Om, xi_n, int(n_photon_cutoff), parity_sector="even"
+    )
+
+    _, evecs_i = fock.eigh(H_i)
+    psi0_i_sub = evecs_i[:, 0]
+    psi0_i_full = jnp.zeros((ac * n_ph,), dtype=jnp.float64).at[sel_i].set(psi0_i_sub).reshape(ac, n_ph)
+
+    psi0_f_full = overlap_m @ psi0_i_full
+    psi0_f_sub = psi0_f_full.reshape(-1)[sel_f]
+    initial_norm = jnp.linalg.norm(psi0_f_sub)
+    psi0_f_sub = (psi0_f_sub / initial_norm).astype(jnp.complex128)
+
+    evals_f, evecs_f = fock.eigh(H_f)
+    c_i = evecs_f.conj().T @ psi0_f_sub
+    weights = jnp.abs(c_i)
+
+    def _occ_of_sub(psi_sub: Array) -> Array:
+        full = jnp.zeros((ac * n_ph,), dtype=jnp.complex128).at[sel_f].set(psi_sub)
+        return _real_space_occ(full.reshape(ac, n_ph))
 
     E0 = jnp.real(jnp.vdot(psi0_f_sub, H_f @ psi0_f_sub))
 
@@ -1362,11 +1513,10 @@ def evolve_waveguide_quench(
         _, psi_rest = jax.lax.scan(_advance, psi0_f_sub, dts)
         psi_traj = jnp.concatenate([psi0_f_sub[None, :], psi_rest], axis=0)
 
-    n_x_t = jax.lax.map(_real_space_occ, psi_traj, batch_size=64)
+    n_x_t = jax.lax.map(_occ_of_sub, psi_traj, batch_size=64)
     energies_t = jax.vmap(lambda y: jnp.real(jnp.vdot(y, H_f @ y)))(psi_traj)
     norms_t = jax.vmap(lambda y: jnp.real(jnp.vdot(y, y)))(psi_traj)
 
-    x_sites = jnp.arange(-(M_e - 1), M_e, dtype=jnp.int32)
     return {
         "times": t_arr,
         "x_sites": x_sites,
