@@ -32,6 +32,7 @@ LAYER0_PACKAGES = {"dynamics", "geometry", "group", "lattice", "quadrature", "ga
 LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
 LAYER1_PACKAGES = {"vqs", "transformations"}
 LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
+LAYER2_FORBIDDEN = {"driver", "fock", "observable", "models", "tn", "ed"}
 DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn", "ed"}
 FOCK_FORBIDDEN = {"driver", "observable", "models", "tn", "ed"}
 OBSERVABLE_FORBIDDEN = {"models", "tn", "ed"}
@@ -106,6 +107,11 @@ def test_strict_dag_and_forbidden_imports():
             bad = top_imports & LAYER1_TOP_FORBIDDEN
             if bad:
                 violations.append(f"{rel} (Layer 1 top-level): forbidden import {sorted(bad)}")
+
+        if subpkg == "operator":
+            bad = all_imports & LAYER2_FORBIDDEN
+            if bad:
+                violations.append(f"{rel} (Layer 2): forbidden import {sorted(bad)}")
 
         if subpkg == "driver":
             bad = all_imports & DRIVER_FORBIDDEN

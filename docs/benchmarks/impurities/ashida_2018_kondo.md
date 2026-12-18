@@ -3,12 +3,20 @@
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Ashida, T. Shi, M. C. Bañuls, J. I. Cirac & E. Demler, *Solving quantum impurity problems in and out of equilibrium with variational approach*, Phys. Rev. Lett. **121**, 026805 (2018), [arXiv:1801.05825](https://arxiv.org/abs/1801.05825); *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems*, Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861). (Pure Anderson impurity benchmarks from T. Shi, J. I. Cirac & E. Demler, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) are documented on the [Anderson–Holstein page](shi_2019_anderson_holstein.md).)
 
+<span class="scope">Smaller chains</span> The first study uses chains of length 63–200 in place of 400. The transport runs use shorter leads. The MPS reference curves come from the paper.
+
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.gaussian.fermion_twist`, `gaussianx.models.kondo_parity` · **Benchmark scripts:** [reproduce_1801_05825.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1801_05825.py), [reproduce_1802_03861.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1802_03861.py)
 
 **Compute:** CPU node (float64) & 3× GPUs (float64) · full $L = 200$ QPT/cloud/Bethe sweep in 2,290.5 s and $L = 151$ real-time quenches in 1,996.5 s on a CPU node (reduced local runs: ~183 s and ~253 s on a single CPU workstation) · full $L_{\mathrm{lead}} = 100$ ($N = 200$) two-lead transport suite in ~1.5 h wall time on 3× GPUs.
+
+</details>
+
 </div>
 
-A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the fermion-number parity of one or two non-interacting metallic leads. This map decouples the impurity spin and reduces the strongly correlated Hamiltonian to a parity-dressed fermionic Gaussian problem. The module `SpinParityDecoupling(mode="spin_up")` in gaussianx uses a division-free Pfaffian and adjugate routine. This routine stays exact across singular surfaces where the parity expectation value $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. The solver finds ground states by imaginary-time minimization along Bogoliubov Cayley geodesics. Every numerical figure from both papers is reproduced 1-to-1 below.
+A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the fermion-number parity of one or two non-interacting metallic leads. This map decouples the impurity spin and reduces the strongly correlated Hamiltonian to a parity-dressed fermionic Gaussian problem. The module `SpinParityDecoupling(mode="spin_up")` in gaussianx uses a division-free Pfaffian and adjugate routine. This routine stays exact across singular surfaces where the parity expectation value $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. The solver finds ground states by imaginary-time minimization along Bogoliubov Cayley geodesics. Every numerical figure from both papers is compared below.
 
 ## Coverage Ledger
 
@@ -16,25 +24,25 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 
 | Published item | Type | Status | Benchmark section |
 |---|---|---|---|
-| Fig. 1(a–c) | Numerical (anisotropic $\chi_l^z$, quench $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$, light cones) | Reproduced (1-to-1) | [arXiv:1801.05825 Fig. 1](#arxiv180105825-fig-1-anisotropic-kondo-correlations-quench-magnetization-and-spatiotemporal-light-cones) |
-| Fig. 2(a, b) | Numerical (screening length $\xi_{\mathrm{K}}$ & universal cloud collapse) | Reproduced (1-to-1) | [arXiv:1801.05825 Fig. 2](#arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse) |
-| Fig. 3(a, b) | Numerical (relaxation time scales $\tau_{\mathrm{corr}}, \tau_{\mathrm{mag}}$) | Reproduced (1-to-1) | [arXiv:1801.05825 Fig. 3](#arxiv180105825-fig-3-nonperturbative-scaling-of-correlation-and-magnetization-relaxation-times) |
-| Fig. 4(a–c) | Numerical (magnetoconductance, coupling & bias conductance) | Reproduced (1-to-1) | [arXiv:1801.05825 Fig. 4](#arxiv180105825-fig-4-two-lead-kondo-magnetoconductance-bandwidth-nonmonotonicity-and-bias-dependence) |
+| Fig. 1(a–c) | Numerical (anisotropic $\chi_l^z$, quench $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$, light cones) | <span class="scope">Partial · L = 63 and 80 vs 400</span> | [arXiv:1801.05825 Fig. 1](#arxiv180105825-fig-1-anisotropic-kondo-correlations-quench-magnetization-and-spatiotemporal-light-cones) |
+| Fig. 2(a, b) | Numerical (screening length $\xi_{\mathrm{K}}$ & universal cloud collapse) | <span class="scope">Partial · L = 200 vs 400</span> | [arXiv:1801.05825 Fig. 2](#arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse) |
+| Fig. 3(a, b) | Numerical (relaxation time scales $\tau_{\mathrm{corr}}, \tau_{\mathrm{mag}}$) | <span class="scope">Partial · L = 63 vs 400</span> | [arXiv:1801.05825 Fig. 3](#arxiv180105825-fig-3-nonperturbative-scaling-of-correlation-and-magnetization-relaxation-times) |
+| Fig. 4(a–c) | Numerical (magnetoconductance, coupling & bias conductance) | <span class="scope">Partial · 40 vs 200 sites per lead</span> | [arXiv:1801.05825 Fig. 4](#arxiv180105825-fig-4-two-lead-kondo-magnetoconductance-bandwidth-nonmonotonicity-and-bias-dependence) |
 
 ### arXiv:1802.03861 (Phys. Rev. B 98, 024103) — 8/8 numerical figures, 2 schematics, 0 tables
 
 | Published item | Type | Status | Benchmark section |
 |---|---|---|---|
 | Fig. 1 | Schematic (canonical parity decoupling) | N/A (schematic) | — |
-| Fig. 2(a–f) | Numerical (ground-state $\chi_l^z$ vs MPS & Yosida) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 2](#arxiv180203861-fig-2-ground-state-spin-correlations-and-yosida-comparison) |
-| Fig. 3(a, b) | Numerical (anisotropic Kondo QPT energy & magnetization) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 3](#arxiv180203861-fig-3-anisotropic-kondo-quantum-phase-transition-energy-and-magnetization) |
-| Fig. 4(a, b) | Numerical (real-time quench magnetization vs MPS) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 4](#arxiv180203861-fig-4-quench-dynamics-of-impurity-magnetization) |
-| Fig. 5 | Numerical (zero-$T$ magnetization vs Bethe ansatz) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 5](#arxiv180203861-fig-5-zero-temperature-magnetization-vs-bethe-ansatz) |
+| Fig. 2(a–f) | Numerical (ground-state $\chi_l^z$ vs MPS & Yosida) | Compared | [arXiv:1802.03861 Fig. 2](#arxiv180203861-fig-2-ground-state-spin-correlations-and-yosida-comparison) |
+| Fig. 3(a, b) | Numerical (anisotropic Kondo QPT energy & magnetization) | Compared | [arXiv:1802.03861 Fig. 3](#arxiv180203861-fig-3-anisotropic-kondo-quantum-phase-transition-energy-and-magnetization) |
+| Fig. 4(a, b) | Numerical (real-time quench magnetization vs MPS) | Compared | [arXiv:1802.03861 Fig. 4](#arxiv180203861-fig-4-quench-dynamics-of-impurity-magnetization) |
+| Fig. 5 | Numerical (zero-$T$ magnetization vs Bethe ansatz) | Compared | [arXiv:1802.03861 Fig. 5](#arxiv180203861-fig-5-zero-temperature-magnetization-vs-bethe-ansatz) |
 | Fig. 6 | Schematic (two-lead Kondo model) | N/A (schematic) | — |
-| Fig. 7(a–c) | Numerical (two-lead quench $I(t)$, $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$, $\chi_l^z$, $\Delta n_l$) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 7](#arxiv180203861-fig-7-two-lead-kondo-quench-and-spatiotemporal-dynamics) |
-| Fig. 8 | Numerical (steady-state current plateaus $I(t)$ across biases) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 8](#arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials) |
-| Fig. 9(a, b) | Numerical (split Kondo conductance $G(h_z)$ & finite-bias $\langle\hat{\sigma}_{\mathrm{imp}}^z(t)\rangle$) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 9](#arxiv180203861-fig-9-finite-bias-magnetoconductance-and-impurity-magnetization) |
-| Fig. 10 | Numerical (nonlinear $I(V)$ and $G(V) = dI/dV$ under magnetic field) | Reproduced (1-to-1) | [arXiv:1802.03861 Fig. 10](#arxiv180203861-fig-10-nonlinear-current-bias-and-differential-conductance-characteristics) |
+| Fig. 7(a–c) | Numerical (two-lead quench $I(t)$, $\langle\hat{\sigma}_{\mathrm{imp}}^z\rangle$, $\chi_l^z$, $\Delta n_l$) | <span class="scope">Partial · 48 vs 100 sites per lead</span> | [arXiv:1802.03861 Fig. 7](#arxiv180203861-fig-7-two-lead-kondo-quench-and-spatiotemporal-dynamics) |
+| Fig. 8 | Numerical (steady-state current plateaus $I(t)$ across biases) | <span class="scope">Partial · 44 vs 100 sites per lead</span> | [arXiv:1802.03861 Fig. 8](#arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials) |
+| Fig. 9(a, b) | Numerical (split Kondo conductance $G(h_z)$ & finite-bias $\langle\hat{\sigma}_{\mathrm{imp}}^z(t)\rangle$) | <span class="scope">Partial · 32 vs 100 sites per lead</span> | [arXiv:1802.03861 Fig. 9](#arxiv180203861-fig-9-finite-bias-magnetoconductance-and-impurity-magnetization) |
+| Fig. 10 | Numerical (nonlinear $I(V)$ and $G(V) = dI/dV$ under magnetic field) | <span class="scope">Partial · 32 vs 100 sites per lead</span> | [arXiv:1802.03861 Fig. 10](#arxiv180203861-fig-10-nonlinear-current-bias-and-differential-conductance-characteristics) |
 
 ## arXiv:1801.05825 Fig. 1 — Anisotropic Kondo Correlations, Quench Magnetization, and Spatiotemporal Light Cones
 
@@ -49,7 +57,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · L = 63 and 80 vs 400</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1801.05825 Fig. 1](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig1_aniso.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig1_aniso.webp)
@@ -79,7 +87,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · L = 200 vs 400</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1801.05825 Fig. 2](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig2_cloud.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig2_cloud.webp)
@@ -109,7 +117,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · L = 63 vs 400</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1801.05825 Fig. 3](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig3_dy.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig3_dy.webp)
@@ -139,7 +147,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 40 vs 200 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1801.05825 Fig. 4](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig4_trans.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1801_fig4_trans.webp)
@@ -169,7 +177,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Variational spin correlations · published MPS reference</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 2](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig2_corr.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig2_corr.webp)
@@ -229,7 +237,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx · Variational quench · published MPS reference</div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 4](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig4_quench.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig4_quench.webp)
@@ -292,7 +300,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 48 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 7](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig7_trans1.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig7_trans1.webp)
@@ -322,7 +330,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 44 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 8](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig8_current_plateau.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig8_current_plateau.webp)
@@ -352,7 +360,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 9](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig9_conductance_hz.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig9_conductance_hz.webp)
@@ -385,7 +393,7 @@ A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the f
 </div>
 </div>
 <div class="fig-pane" markdown="1">
-<div class="fig-pane-label repro">gaussianx — Reproduced</div>
+<div class="fig-pane-label repro">gaussianx <span class="scope">Partial · 32 vs 100 sites per lead</span></div>
 <div class="fig-pane-canvas" markdown="1">
 
 [![gaussianx 1802.03861 Fig. 10](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig10_iv_gv.webp)](../../assets/benchmarks/ashida_2018_kondo/repro_1802_fig10_iv_gv.webp)

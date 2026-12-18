@@ -90,8 +90,37 @@ class SpinParityDecoupling(Unitary):
 
     sector_sign: float = 1.0
     mode: str = field(default="spin_up", metadata={"static": True})
+    fixed_parity: int | None = field(default=None, metadata={"static": True})
     reference_sector: str = field(default="fermion", metadata={"static": True})
     complex_frame = True
+
+    def __post_init__(self):
+        if self.mode not in ("spin_up", "global_sc"):
+            raise ValueError(f"Unknown SpinParityDecoupling mode {self.mode!r}.")
+        if self.fixed_parity not in (None, 1, -1):
+            raise ValueError(
+                f"fixed_parity must be None, +1, or -1, got {self.fixed_parity!r}."
+            )
+
+    def parity_expect(self, Gamma_f: Array) -> Array:
+        r"""Return $\langle P_{\mathrm{bath}} \rangle_G$ directly without constructing dummy 2-point rows."""
+        n_modes = Gamma_f.shape[-1] // 2
+        L = n_modes // 2
+        Gamma_m = fermions.majorana_covariance(Gamma_f)
+        rdtype = Gamma_m.dtype
+        if self.mode == "spin_up":
+            up_idx = jnp.arange(L, 2 * L, dtype=jnp.int32)
+            return fermion_twist.fermion_parity_expect(Gamma_m, up_idx, is_majorana=True)
+        theta_p = jnp.concatenate(
+            [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
+        )
+        p_p = fermion_twist.fermion_twisted_expect(Gamma_m, theta_p, is_majorana=True)
+        if self.fixed_parity is not None:
+            phase = jnp.asarray(1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=p_p.dtype)
+            return phase * p_p
+        c_p = 0.5 * (1.0 + 1j)
+        c_m = 0.5 * (1.0 - 1j)
+        return c_p * p_p + c_m * jnp.conj(p_p)
 
     def parity_moments_rows(
         self, Gamma_f: Array, rows_left: Array, rows_right: Array
@@ -110,6 +139,19 @@ class SpinParityDecoupling(Unitary):
             theta_p = jnp.concatenate(
                 [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
             )
+            if self.fixed_parity is not None:
+                p_p, G_p = fermion_twist.fermion_twisted_2pt(
+                    Gamma_m,
+                    theta_p,
+                    rows_left,
+                    rows_right,
+                    is_majorana=True,
+                    return_expect=True,
+                )
+                phase = jnp.asarray(
+                    1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=p_p.dtype
+                )
+                return phase * p_p, phase * G_p
             p_p, G_p, p_m, G_m = fermion_twist.fermion_twisted_2pt_pair(
                 Gamma_m, theta_p, rows_left, rows_right, is_majorana=True
             )

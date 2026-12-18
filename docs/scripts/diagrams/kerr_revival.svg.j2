@@ -1,0 +1,50 @@
+{% extends "figure.svg.j2" %}
+{% set height = 248 if compact else 262 %}
+{% block title %}Collapse and revival in a Kerr oscillator{% endblock %}
+{% block description %}The six-state superposition follows the reference through a collapse and returns to a mean position near 2.4 after one revival period. A single coherent state keeps oscillating.{% endblock %}
+{% block drawing %}
+  {% set data = kerr_data() %}
+  {% set left, right = (30, 302) if compact else (56, 812) %}
+  {% set mid, scale = (121, 24) if compact else (122, 29) %}
+  {% macro x(row) -%}{{ (left + (right-left)*row[0])|round(2) }}{%- endmacro %}
+  {% macro y(row, i) -%}{{ (mid - scale*row[i])|round(2) }}{%- endmacro %}
+  {% macro trace(i) -%}M{% for row in data %}{{ x(row) }} {{ y(row, i) }}{{ ' ' if not loop.last else '' }}{% endfor %}{%- endmacro %}
+  <g class="small">
+    <g transform="translate({{ left }} 19)">
+      <path class="line rust" d="M0 0h24" stroke-dasharray="5 5" style="stroke-width:2"/>
+      <text class="rust" x="32" y="5">{{ '1 state' if compact else 'One coherent state' }}</text>
+    </g>
+    <g transform="translate({{ 120 if compact else 281 }} 19)">
+      <path class="line blue" d="M0 0h24" style="stroke-width:3"/>
+      <text class="blue" x="32" y="5">{{ '6 states' if compact else 'Six coherent states' }}</text>
+    </g>
+    <g transform="translate({{ 222 if compact else 523 }} 19)">
+      <circle r="3.7" class="paper" stroke="currentColor" stroke-width="1.7"/>
+      <text x="12" y="5">{{ 'Reference' if compact else 'Fock-space reference' }}</text>
+    </g>
+  </g>
+  <g class="muted small" text-anchor="end">
+    {% for v in [2,0,-2] %}
+    <path d="M{{ left }} {{ mid-scale*v }}H{{ right }}" stroke="currentColor" opacity="{{ 0.5 if v==0 else 0.2 }}"/>
+    <text x="{{ left-8 }}" y="{{ mid-scale*v+5 }}">{{ '−2' if v==-2 else v }}</text>
+    {% endfor %}
+  </g>
+  <text class="muted" x="{{ 4 if compact else 15 }}" y="{{ 49 if compact else 52 }}">⟨x⟩</text>
+  <path class="line rust" d="{{ trace(1) }}" stroke-dasharray="5 5" style="stroke-width:1.9"/>
+  <path class="line blue" d="{{ trace(2) }}" style="stroke-width:3"/>
+  <g class="paper" stroke="currentColor" stroke-width="1.6">
+    {% set stride = 20 if compact else 10 %}
+    {% for row in data[:-stride//2:stride] + [data[-1]] %}
+    <circle cx="{{ x(row) }}" cy="{{ y(row,3) }}" r="{{ 2.9 if compact else 3.6 }}"/>
+    {% endfor %}
+  </g>
+  <g class="small muted" text-anchor="middle" transform="translate(0 {{ height-59 }})">
+    <path class="line rule" d="M{{ left }} 0H{{ right }}"/>
+    {% for tick in [0, 0.25, 0.5, 0.75, 1] %}
+    {% set pos = left + (right-left)*tick %}
+    <path class="line rule" d="M{{ pos }} 0v5"/>
+    <text x="{{ pos }}" y="23">{{ tick }}</text>
+    {% endfor %}
+    <text x="{{ (left+right)//2 }}" y="49">Time in revival periods</text>
+  </g>
+{% endblock %}

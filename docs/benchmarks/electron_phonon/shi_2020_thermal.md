@@ -3,21 +3,25 @@
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Approach for Many-Body Systems at Finite Temperature*, Phys. Rev. Lett. **125**, 180602 (2020), [arXiv:1912.11907](https://arxiv.org/abs/1912.11907).
 
+<details markdown="1">
+<summary>Code and compute details</summary>
+
 **gaussianx modules:** `gaussianx.models.holstein.two_sublattice`, `gaussianx.models.holstein.sublattice`, `gaussianx.models.holstein.branch`, `gaussianx.observable.coexistence`, `gaussianx.observable.response`, `gaussianx.dynamics` · **Benchmark scripts:** [benchmarks/coexistence](https://github.com/LionSR/gaussianx/tree/main/benchmarks/coexistence), [benchmarks/shi_bcs](https://github.com/LionSR/gaussianx/tree/main/benchmarks/shi_bcs), [benchmarks/temperature](https://github.com/LionSR/gaussianx/tree/main/benchmarks/temperature), [benchmarks/domains](https://github.com/LionSR/gaussianx/tree/main/benchmarks/domains), [benchmarks/response](https://github.com/LionSR/gaussianx/tree/main/benchmarks/response)
 
-**Coverage (`arXiv:1912.11907`):** **3 / 3** numerical figures (5 dedicated 1-to-1 panel cards covering Figs. 1(a,b), 2, 3(a–d)) · **0** numerical tables · **0** schematics · **4** protocol/convention findings highlighted below.
-
 **Compute:** Single CPU workstation & 16-core CPU node (float64) · $50 \times 50$ $O(N \log N)$ Bloch sweeps: 6.4 CPU-h for 68 Fig. 1(a) boundary cuts, 228–262 s/cut for Fig. 3 temperature cuts ($\le 448\,\text{MiB}$ peak RAM), 66–85 ms implicit GMRES slopes · unrestricted real-space domains (16 cores): 0.134 s/step ($20 \times 20$) to 1.59 s/step ($32 \times 32$, up to ~6 h).
+
+</details>
+
 </div>
 
-??? info "Figure & Table Coverage Ledger — arXiv:1912.11907 (3 / 3 numerical figures reproduced)"
+??? info "Figure and table guide · arXiv:1912.11907"
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1(a) | Finite-temperature 2D Holstein phase diagram ($\omega_b/t = 10$, $50\times 50$) | Reproduced (1-to-1) |
-    | Fig. 1(b) | Free-energy branches & first-order SC–CDW coexistence | Reproduced (1-to-1) |
-    | Fig. 2 | Half-filled $50\times 50$ attractive Hubbard ($U/t = -2$) BCS transition & $\Delta(T)$ | Reproduced (1-to-1) |
-    | Fig. 3(a–d) | Real-space domain-wall coexistence & temperature response susceptibilities | Reproduced (1-to-1) |
+    | Fig. 1(a) | Holstein phase diagram | Compared |
+    | Fig. 1(b) | Real-space coexistence domains | Compared |
+    | Fig. 2 | BCS free-energy flow | Compared |
+    | Fig. 3(a–d) | Gap, filling and common tangents | Compared |
 
 This benchmark reproduces the fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) on periodic square lattices. It tests two models: the half-filled attractive Hubbard model ($U/t = -2$, $50 \times 50$ sites) and the finite-temperature spinful Holstein model ($\omega_b/t = 10$). For the Holstein model, `gaussianx` solves $50 \times 50$ two-sublattice Bloch states and $8 \times 8$ to $32 \times 32$ unrestricted real-space states. We digitize vector curves from the arXiv source PDFs (`fig0.pdf`, `fig1.pdf`, `fig2.pdf`, corresponding to Figs. 1, 2, and 3 in the Letter). We compare them against converged `gaussianx` roots and real-space fixed points.
 
