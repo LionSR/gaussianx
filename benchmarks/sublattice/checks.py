@@ -1,5 +1,7 @@
 """Independent real-space field and full spin checks at a nonuniform snapshot."""
 
+from copy import replace
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -44,13 +46,12 @@ def check():
     obs = sub.observables(state, model, T, mu)
     hopping = np.stack([np.roll(t, i) for i in range(4)])
 
-    def energy(rho, F, P, lam):
+    def energy(rho, F, P, lam, x=obs["Delta_x"]):
         # Uneliminated density and displacement, summed explicitly over spins.
         trial = ref._replace(rho=rho, F=F)
         n, D = fermions.density_correlations(sub.nambu_covariance(trial))
         n = n.reshape(2, 4).sum(axis=0)
         nn = D.reshape(2, 4, 2, 4).sum(axis=(0, 2)) + np.outer(n, n)
-        x = obs["Delta_x"]
         G = g * np.eye(4) - w * lam
         w_ij = lam[:, :, None] - lam[:, None, :]
         Z = np.exp(-np.einsum("aij,ab,bij->ij", w_ij, P, w_ij) / 2)
@@ -66,18 +67,36 @@ def check():
     assert_allclose(
         energy(*args), 4 * (obs["energy"] - 2 * mu * obs["filling"]), atol=2e-13, rtol=0
     )
-    fields, _ = sub._fields(ref, state.lam, model, mu)
-    slopes = np.array([2 * fields.h, 2 * fields.Delta, fields.K_p / 4, fields.lam])
-    for i in range(4):
+    # The undamped step leads to the mean fields, the slopes of the energy in the covariances.
+    step, _, _ = sub.correction(state, model, T, mu)
+    slopes = np.array(
+        [
+            2 * (state.h + step.h),
+            2 * (state.Delta + step.Delta),
+            (state.K_p + step.K_p) / 4,
+            np.zeros((4, 4)),
+        ]
+    )
+    for i in range(3):
         d = np.zeros_like(args)
         d[i] = rng.normal(size=(4, 4))
-        if i != 3:
-            d[i] = (d[i] + d[i].T) / 2
+        d[i] = (d[i] + d[i].T) / 2
         d /= np.linalg.norm(d)
         eps = 1e-5
         fd = (energy(*(args + eps * d)) - energy(*(args - eps * d))) / (2 * eps)
         assert_allclose(fd, np.sum(slopes * d), atol=1e-8, rtol=0)
-        print(("rho", "F", "P", "lam")[i], abs(fd - np.sum(slopes * d)))
+        print(("rho", "F", "P")[i], abs(fd - np.sum(slopes * d)))
+
+    # The library and the explicit spin sum agree at other λ too, each with its own displacement.
+    for _ in range(3):
+        moved = replace(state, lam=state.lam + 0.1 * rng.normal(size=(4, 4)))
+        obs_l = sub.observables(moved, model, T, mu)
+        assert_allclose(
+            energy(ref.rho, ref.F, ref.P, np.array(moved.lam), obs_l["Delta_x"]),
+            4 * (obs_l["energy"] - 2 * mu * obs_l["filling"]),
+            atol=2e-13,
+            rtol=0,
+        )
 
     m = holstein.nearest_neighbor((4,), 10.0, 5.0)
     st = sub.solve(m, 0.0, -5.0, pairing=0.0, staggered=1.0).checked().value

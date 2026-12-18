@@ -389,6 +389,7 @@ def _save_s6_csv(rows: list[dict]) -> None:
     print(f"Saved {HERE / 's6_domain_wall.csv'} ({len(rows)} rows)", flush=True)
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--s4", action="store_true")
@@ -397,7 +398,6 @@ def main() -> None:
     parser.add_argument("--fig2", action="store_true")
     parser.add_argument("--fig2-N", type=int, default=32)
     args = parser.parse_args()
-    jax.config.update("jax_enable_x64", True)
 
     if args.s4:
         compute_s4()

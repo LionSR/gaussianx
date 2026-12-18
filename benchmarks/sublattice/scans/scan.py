@@ -164,13 +164,13 @@ def edges(model, table):
     return pd.DataFrame(found)
 
 
+@jax.enable_x64()
 def panel(size, g, control):
     """Scan one coupling on a size × size lattice.
 
     The size control visits only the published samples up to the symmetric
     point, with the two symmetric seeds.
     """
-    jax.config.update("jax_enable_x64", True)
     model = holstein.nearest_neighbor((size, size), OMEGA, g)
     grid = published(g)[published(g) <= centre(g)] if control else fine(g)
     table = pd.concat(point(model, float(mu), not control) for mu in grid)

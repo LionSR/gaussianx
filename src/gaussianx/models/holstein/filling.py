@@ -39,7 +39,7 @@ def _chemical_potential(Delta, xi, T, filling):
 
 
 def _correction(state, model, T, filling):
-    _, r, _, _, _, P = h._reference(state)
+    _, r, _, _, _, P = h.reference(state)
     _, omega_b, g = model
     lam = state.lam
     # h._energy contains the half-filled constant −N g²/ω. Its omitted
@@ -105,7 +105,7 @@ def solve(
 def observables(state: h.State, model: h.Model, T: float) -> dict[str, Array]:
     """Per-site physical observables, shifted $f_s$, and uniform gap diagnostics."""
     data = h.observables(state, model, T)
-    _, r, _, _, _, _ = h._reference(state)
+    _, r, _, _, _, _ = h.reference(state)
     n = 1 - jnp.mean(r[1])
     omega_b, g = model.omega_b, model.g
     V_nn = 2 * jnp.mean((omega_b * state.lam - 2 * g) * state.lam)

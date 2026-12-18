@@ -100,9 +100,9 @@ def compare(n: int, dtype, *, pairing: bool) -> None:
     )
 
 
+@jax.enable_x64()
 def main() -> None:
     """Run double precision hop checks and timings; see UPDATES.md for setup."""
-    jax.config.update("jax_enable_x64", True)
     print(*(f"{p}={version(p)}" for p in ("lrux", "fermix", "jax", "numpy")))
     print("device:", jax.devices()[0], "| ms per batch of eight")
     print(

@@ -18,6 +18,7 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
+from ...lattice import circulant_matrix
 from ...solvers import SolveResult
 from ...transformations import lang_firsov
 from . import _iteration
@@ -55,9 +56,8 @@ class Reference(NamedTuple):
 
 
 def _lattice(hopping):
-    coords = jnp.indices(hopping.shape).reshape(hopping.ndim, -1)
-    t = hopping[tuple(coords[:, :, None] - coords[:, None, :])]
-    return t, 1 - 2 * (coords.sum(axis=0) % 2)
+    parity = 1 - 2 * (jnp.indices(hopping.shape).sum(axis=0).ravel() % 2)
+    return circulant_matrix(hopping), parity
 
 
 def initial_state(

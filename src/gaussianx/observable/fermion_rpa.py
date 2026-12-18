@@ -32,6 +32,7 @@ from jax import Array
 
 from .. import solvers
 from ..lattice import dispersion_cubic
+from .mean_field import bcs_at_potential, thermal_gap
 
 
 class HubbardBCSState(NamedTuple):
@@ -63,10 +64,11 @@ class HubbardAFMState(NamedTuple):
     t: float
 
 
-def _square_dispersion_np(shape: tuple[int, ...], t: float) -> np.ndarray:
-    """Tight-binding dispersion $\\varepsilon(\\mathbf{k}) = -2t\\sum_\\alpha \\cos k_\\alpha$ on the `shape` grid."""
+def _band(shape: tuple[int, ...], t: float, eps_k: np.ndarray | Array | None) -> np.ndarray:
+    """Band energies on the `shape` grid: `eps_k` if given, else the nearest-neighbor dispersion."""
     with jax.enable_x64():
-        return np.asarray(dispersion_cubic(shape, J=t)).reshape(shape)
+        eps = dispersion_cubic(shape, J=t) if eps_k is None else eps_k
+        return np.asarray(eps, dtype=np.float64).reshape(shape)
 
 
 def _coherence_factors_np(
@@ -80,93 +82,6 @@ def _coherence_factors_np(
     return E, uk, vk
 
 
-def _fermi_tanh(E: Array, beta: Array) -> Array:
-    """Thermal factor $\\tanh(\\beta E / 2)$, equal to one at `beta = inf`."""
-    return jnp.where(jnp.isinf(beta), 1.0, jnp.tanh(0.5 * beta * E))
-
-
-def _damped_fixed_point(step, x0, tol, max_iter):
-    """Half-mixed fixed point; returns `step(x)` once `|step(x) - x| < tol` within `max_iter` evaluations."""
-    sol = solvers.fixed_point(step, x0, mixing=0.5, tol=tol, max_steps=max_iter)
-    converged = (sol.residual < tol) & (sol.steps < max_iter)
-    return jax.lax.cond(converged, step, lambda y: y, sol.value), converged
-
-
-@jax.jit
-def _bcs_gap_loop(eps, mu_base, u, beta, n0, gap0, tol, max_iter):
-    def step(x):
-        n_s, gap = x
-        xi = eps + mu_base + u * n_s
-        E = jnp.sqrt(xi * xi + gap * gap)
-        E_s = jnp.maximum(E, 1.0e-15)
-        th = _fermi_tanh(E, beta)
-        return 0.5 * jnp.mean(1.0 - (xi / E_s) * th), 0.5 * jnp.abs(u) * gap * jnp.mean(th / E_s)
-
-    return _damped_fixed_point(step, (n0, gap0), tol, max_iter)
-
-
-@jax.jit
-def _afm_gap_loop(eps, u, beta, gap0, tol, max_iter):
-    def step(gap):
-        E = jnp.sqrt(eps * eps + gap * gap)
-        return 0.5 * u * gap * jnp.mean(_fermi_tanh(E, beta) / jnp.maximum(E, 1.0e-15))
-
-    return _damped_fixed_point(step, gap0, tol, max_iter)
-
-
-def hubbard_bcs_gap_equation(
-    eps_k: np.ndarray | Array,
-    *,
-    u: float,
-    mu: float,
-    gap0: float,
-    n0: float = 0.5,
-    beta: float | None = None,
-    tol: float = 1.0e-13,
-    max_iter: int = 4000,
-) -> tuple[float, float, bool]:
-    r"""Solve the coupled homogeneous Hubbard gHFT density and $s$-wave gap equations.
-
-    Iterates, with $\xi_k = \varepsilon_k + \mu + u n$ and $E_k = \sqrt{\xi_k^2 + \Delta^2}$,
-
-    $$
-    n = \frac12 \Bigl\langle 1 - \frac{\xi_k}{E_k}\tanh\frac{\beta E_k}{2} \Bigr\rangle_k, \qquad
-    \Delta = \frac{|u|}{2}\,\Delta\,\Bigl\langle \frac{1}{E_k}\tanh\frac{\beta E_k}{2} \Bigr\rangle_k
-    $$
-
-    by damped fixed-point iteration (mixing $1/2$) from `(n0, gap0)`; `beta=None`
-    is zero temperature. A seed `gap0 = 0` stays on the normal branch. Returns
-    `(n_per_spin, gap, converged)`.
-    """
-    with jax.enable_x64():
-        (n_s, gap), converged = _bcs_gap_loop(
-            jnp.asarray(eps_k).ravel(), mu, u, np.inf if beta is None else beta, n0, gap0, tol, max_iter
-        )
-    return float(n_s), float(gap), bool(converged)
-
-
-def hubbard_afm_gap_equation(
-    eps_k: np.ndarray | Array,
-    *,
-    u: float,
-    gap0: float,
-    beta: float | None = None,
-    tol: float = 1.0e-13,
-    max_iter: int = 4000,
-) -> tuple[float, bool]:
-    r"""Solve the half-filling Néel gap equation $\Delta = \tfrac{u}{2}\Delta\langle \tanh(\beta E_k / 2) / E_k \rangle_k$.
-
-    Here $E_k = \sqrt{\varepsilon_k^2 + \Delta^2}$; damped fixed-point iteration
-    (mixing $1/2$) from `gap0`, with `beta=None` for zero temperature. Returns
-    `(gap, converged)`.
-    """
-    with jax.enable_x64():
-        gap, converged = _afm_gap_loop(
-            jnp.asarray(eps_k).ravel(), u, np.inf if beta is None else beta, gap0, tol, max_iter
-        )
-    return float(gap), bool(converged)
-
-
 def solve_hubbard_bcs(
     shape: tuple[int, ...],
     *,
@@ -175,8 +90,6 @@ def solve_hubbard_bcs(
     t: float = 1.0,
     shifted_interaction: bool = False,
     eps_k: np.ndarray | Array | None = None,
-    tol: float = 1.0e-13,
-    max_iter: int = 4000,
 ) -> HubbardBCSState:
     r"""Solve the exact homogeneous gHFT ground state (BCS for $u < 0$, paramagnetic for $u \ge 0$).
 
@@ -187,39 +100,25 @@ def solve_hubbard_bcs(
     against a real-space `Hubbard.square` lattice with $L_\alpha = 2$ (where PBC
     bonds are deduplicated).
     """
-    eps = (
-        _square_dispersion_np(shape, t)
-        if eps_k is None
-        else np.asarray(eps_k, dtype=np.float64).reshape(shape)
-    )
+    eps = _band(shape, t, eps_k)
     mu_base = float(mu) - (0.5 * float(u) if shifted_interaction else 0.0)
     e_const_site = 0.25 * float(u) if shifted_interaction else 0.0
 
-    def _eval_energy(n_s: float, dl: float) -> float:
-        xi = eps + mu_base + u * n_s
-        E = np.sqrt(xi * xi + dl * dl)
-        pair_term = (dl * dl / abs(u)) if (u < 0.0 and dl > 0.0) else 0.0
-        return float(np.mean(xi - E)) - u * n_s * n_s + pair_term + e_const_site
-
-    # Normal (Delta = 0) global minimization over exact discrete filling grid.
-    eps_sorted = np.sort(eps.ravel())
-    n_sites = eps_sorted.size
-    cum_eps = np.concatenate([[0.0], np.cumsum(eps_sorted)]) / n_sites
-    n_grid = np.arange(n_sites + 1, dtype=np.float64) / n_sites
-    e_norm_grid = 2.0 * cum_eps + 2.0 * mu_base * n_grid + u * n_grid * n_grid + e_const_site
-    i_best = int(np.argmin(e_norm_grid))
-    n_norm = float(n_grid[i_best])
-    e_norm = float(e_norm_grid[i_best])
-
-    n_best, dl_best, e_best = n_norm, 0.0, e_norm
-
     if u < 0.0:
-        n_s, dl, _ = hubbard_bcs_gap_equation(
-            eps, u=u, mu=mu_base, gap0=max(0.3 * abs(u), 0.1), tol=tol, max_iter=max_iter
-        )
-        e_bcs = _eval_energy(n_s, dl)
-        if e_bcs < e_best - 1.0e-12:
-            n_best, dl_best, e_best = n_s, dl, e_bcs
+        with jax.enable_x64():
+            gap, n_s, _ = bcs_at_potential(eps.ravel(), u, -mu_base)
+        dl_best, n_best = float(gap), float(n_s)
+        xi = eps + mu_base + u * n_best
+        E = np.sqrt(xi * xi + dl_best * dl_best)
+        e_best = float(np.mean(xi - E)) - u * n_best * n_best + dl_best * dl_best / abs(u) + e_const_site
+    else:
+        # Paramagnetic minimum over the discrete fillings of the sorted levels.
+        n_sites = eps.size
+        cum_eps = np.concatenate([[0.0], np.cumsum(np.sort(eps.ravel()))]) / n_sites
+        n_grid = np.arange(n_sites + 1, dtype=np.float64) / n_sites
+        e_grid = 2.0 * cum_eps + 2.0 * mu_base * n_grid + u * n_grid * n_grid + e_const_site
+        i_best = int(np.argmin(e_grid))
+        dl_best, n_best, e_best = 0.0, float(n_grid[i_best]), float(e_grid[i_best])
 
     xi_fin = eps + mu_base + u * n_best
     E_fin, uk_fin, vk_fin = _coherence_factors_np(xi_fin, dl_best)
@@ -230,9 +129,9 @@ def solve_hubbard_bcs(
         E_k=jnp.asarray(E_fin),
         u_k=jnp.asarray(uk_fin),
         v_k=jnp.asarray(vk_fin),
-        gap=float(dl_best),
-        n_per_spin=float(n_best),
-        energy_per_site=float(e_best),
+        gap=dl_best,
+        n_per_spin=n_best,
+        energy_per_site=e_best,
         u=float(u),
         mu=float(mu),
         t=float(t),
@@ -245,27 +144,22 @@ def solve_hubbard_afm(
     u: float,
     t: float = 1.0,
     eps_k: np.ndarray | Array | None = None,
-    tol: float = 1.0e-13,
-    max_iter: int = 4000,
 ) -> HubbardAFMState:
     r"""Solve the exact half-filling bipartite Néel AFM gHFT gap equation for $u > 0$."""
     if u <= 0.0:
         raise ValueError(f"Néel AFM requires repulsive u > 0, got {u}.")
     if any(L % 2 != 0 for L in shape):
         raise ValueError(f"Bipartite Néel AFM requires even side lengths, got {shape}.")
-    eps = (
-        _square_dispersion_np(shape, t)
-        if eps_k is None
-        else np.asarray(eps_k, dtype=np.float64).reshape(shape)
-    )
-    gap, _ = hubbard_afm_gap_equation(eps, u=u, gap0=0.5 * float(u), tol=tol, max_iter=max_iter)
+    eps = _band(shape, t, eps_k)
+    with jax.enable_x64():
+        gap = float(thermal_gap(eps.ravel(), 0.5 * u))
     E_fin = np.sqrt(eps * eps + gap * gap)
     e_site = float(-np.mean(E_fin)) + gap * gap / u
     return HubbardAFMState(
         shape=tuple(shape),
         eps_k=jnp.asarray(eps),
         E_k=jnp.asarray(E_fin),
-        gap=float(gap),
+        gap=gap,
         energy_per_site=float(e_site),
         u=float(u),
         t=float(t),
@@ -576,56 +470,6 @@ def fermion_majorana_linearized_generator(
     return gen, pairs
 
 
-def _gap_equation(gap: Array, beta: Array, eps_k: Array, coupling: Array) -> Array:
-    """Residual $g\\,\\langle\\tanh(\\beta E_k/2)/E_k\\rangle_k - 1$ with the $E_k \\to 0$ limit $\\beta/2$."""
-    E = jnp.sqrt(eps_k * eps_k + gap * gap)
-    tiny = E < 1.0e-12
-    ratio = jnp.where(tiny, 0.5 * beta, jnp.tanh(0.5 * beta * E) / jnp.where(tiny, 1.0, E))
-    return coupling * jnp.mean(ratio) - 1.0
-
-
-@jax.jit
-def thermal_gap(eps_k: Array, coupling: Array, beta: Array) -> Array:
-    r"""Solve the particle–hole-symmetric mean-field gap equation at inverse temperature `beta`.
-
-    Returns the root $\Delta \ge 0$ of
-
-    $$g\,\frac{1}{N}\sum_k \frac{\tanh(\beta E_k/2)}{E_k} = 1,\qquad E_k = \sqrt{\varepsilon_k^2 + \Delta^2},$$
-
-    by bisection on $[0, g]$ (the left side is at most $g/\Delta$), or zero when the
-    normal state $\Delta = 0$ already has left side at most one. Unlike a damped
-    fixed-point iteration, the bisection does not slow down at the transition. The
-    half-filled attractive Hubbard BCS gap has $g = |u|/2$, the repulsive Néel gap
-    $g = u/2$, and the adiabatic Holstein charge-density-wave gap $g = 2\lambda$.
-    """
-    eps_k = jnp.asarray(eps_k)
-    beta = jnp.asarray(beta, eps_k.dtype)
-    g = jnp.asarray(coupling, eps_k.dtype)
-    zero = jnp.zeros((), eps_k.dtype)
-    gap, _, _ = solvers.bisect(_gap_equation, zero, g, beta, eps_k, g)
-    return jnp.where(_gap_equation(zero, beta, eps_k, g) > 0.0, gap, zero)
-
-
-@jax.jit
-def critical_beta(eps_k: Array, coupling: Array) -> Array:
-    r"""Inverse temperature at which the `thermal_gap` solution $\Delta$ vanishes.
-
-    Solves $g\,\frac{1}{N}\sum_k \tanh(\beta_c|\varepsilon_k|/2)/|\varepsilon_k| = 1$ by bisection
-    above the bound $\beta_c \ge 2/g$. Returns `inf` when the normal state is stable at
-    every temperature, $g\,\frac{1}{N}\sum_k 1/|\varepsilon_k| \le 1$.
-    """
-    eps_k = jnp.asarray(eps_k)
-    g = jnp.asarray(coupling, eps_k.dtype)
-    zero = jnp.zeros((), eps_k.dtype)
-
-    def residual(beta):
-        return _gap_equation(zero, beta, eps_k, g)
-
-    lower, upper, found = solvers.expand_bracket(residual, 2.0 / g, 4.0 / g, direction="right")
-    beta_c, _, _ = solvers.bisect(residual, lower, upper)
-    return jnp.where(found, beta_c, jnp.inf)
-
-
 __all__ = [
     "HubbardAFMState",
     "HubbardBCSState",
@@ -636,12 +480,8 @@ __all__ = [
     "bcs_rpa_susceptibility",
     "bcs_rpa_two_qp_edge",
     "bcs_rpa_woodbury",
-    "critical_beta",
     "fermion_majorana_linearized_generator",
     "fermion_majorana_tdvp_rhs",
-    "hubbard_afm_gap_equation",
-    "hubbard_bcs_gap_equation",
     "solve_hubbard_afm",
     "solve_hubbard_bcs",
-    "thermal_gap",
 ]
