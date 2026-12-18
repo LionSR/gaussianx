@@ -1,30 +1,37 @@
-"""Reproduce all 3 numerical figures (Figs. 2, 3, and A1) of Li & Tosca (arXiv:2609.30225).
+"""Reproduce the three numerical figures (Figs. 2, 3 and A1) of Li & Tosca (arXiv:2609.30225).
 
 Uses `gaussianx.models.vmg_trajectories` (local-centered holomorphic sTDVP with
 analytical Wick quantum geometric tensor, single-pass holomorphic AD force, and
-Stratonovich Euler-Heun integration).
+Stratonovich Euler-Heun integration). Every stage is cached under `data_2609/`.
 
-Run locally (Apple Silicon CPU, OMP_NUM_THREADS=2, cached under data_2609/):
-    OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python benchmarks/vmg_trajectories/reproduce_2609_30225.py
+Run everything with the reduced laptop settings, or re-plot from the cached data:
+    OMP_NUM_THREADS=2 python benchmarks/vmg_trajectories/reproduce_2609_30225.py
+    OMP_NUM_THREADS=2 python benchmarks/vmg_trajectories/reproduce_2609_30225.py --plot-only
 
-Re-plot from cached datasets only:
-    OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python benchmarks/vmg_trajectories/reproduce_2609_30225.py --plot-only
-
-Run higher trajectory counts (optional HPC / cluster mode):
-    PYTHONPATH=src python benchmarks/vmg_trajectories/reproduce_2609_30225.py --cluster
+The committed data use `--cluster` (finer time steps, longer averaging, more trajectories). Each stage
+(`--list-stages`) is an independent job whose trajectories can be shared among `--workers` processes;
+plot once all of them are cached:
+    python benchmarks/vmg_trajectories/reproduce_2609_30225.py --cluster --force --stage fig3cd_2d_6x6 --workers 33
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 import csv
+import dataclasses
+import functools
 import json
 import math
+import multiprocessing
+import os
 from pathlib import Path
 import subprocess
 import time
 
 import jax
+from jax import Array
 import jax.numpy as jnp
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -55,6 +62,91 @@ def _pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 240, quality: int =
     png_file.unlink(missing_ok=True)
 
 
+def _mean_se(per_traj: Array | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Mean and standard error over the trailing trajectory axis."""
+    per_traj = np.asarray(per_traj)
+    return per_traj.mean(axis=-1), per_traj.std(axis=-1, ddof=1) / math.sqrt(per_traj.shape[-1])
+
+
+def _parallel(fn: Callable[..., np.ndarray], *arrays: np.ndarray, workers: int, **kwargs) -> np.ndarray:
+    """Apply `fn` to chunks of the leading axis of `arrays` in separate processes and concatenate along it."""
+    n_chunks = min(workers, len(arrays[0]))
+    call = functools.partial(fn, **kwargs)
+    if n_chunks == 1:
+        return call(*arrays)
+    chunks = [np.array_split(np.asarray(a), n_chunks) for a in arrays]
+    # Spawn, not fork: JAX is multithreaded once initialised. These kernels gain nothing from XLA's intra-op
+    # threads, and one thread pool per worker oversubscribes the cores, so the workers inherit a single-threaded setup.
+    os.environ |= {
+        "OMP_NUM_THREADS": "1",
+        "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
+    }
+    with ProcessPoolExecutor(n_chunks, mp_context=multiprocessing.get_context("spawn")) as pool:
+        return np.concatenate(list(pool.map(call, *chunks)), axis=0)
+
+
+def _variational_series(
+    F: np.ndarray,
+    keys: np.ndarray,
+    *,
+    spec: vt.DrivenBoseHubbardSpec,
+    nc: int,
+    rank: int | None,
+    seed: int,
+    reg: float,
+    dt: float,
+    t_tot: float,
+    t_obs: float,
+    with_s2: bool = False,
+) -> np.ndarray:
+    """sVMG series of <n_pi> (and the mode-0 Renyi-2 entropy) per (F, key) pair, shape `(batch, n_obs, n_blocks)`."""
+    stride = int(round(t_obs / dt))
+
+    def observe(st):
+        n_pi = vt.pi_mode_occupation(st, spec.sublattice_signs)
+        return (n_pi, vt.bipartite_renyi2_entropy(st, subsystem_a=(0,))) if with_s2 else (n_pi,)
+
+    with jax.enable_x64():
+        _, obs = vt.evolve_parameter_batch(
+            vt.MultiGaussianWavefunction.vacuum(spec.n_modes, n_components=nc, rank=rank, seed=seed),
+            spec,
+            F_batch=jnp.asarray(F),
+            U_batch=jnp.full(len(F), spec.U),
+            keys=jnp.asarray(keys),
+            dt=dt,
+            n_steps=int(round(t_tot / t_obs)) * stride,
+            reg=reg,
+            stride=stride,
+            observe=observe,
+        )
+        return np.stack([np.asarray(o) for o in obs], axis=1)
+
+
+def _fock_dimer_steady(
+    F: np.ndarray, keys: np.ndarray, *, spec: vt.DrivenBoseHubbardSpec, n_cut: int, dt: float, t_tot: float, t_obs: float, burn_blk: int
+) -> np.ndarray:
+    """Exact Fock SSE time averages of (<n_pi>, S_2) for keys of shape `(n_F, n_traj, 2)`, shape `(n_F, n_traj, 2)`."""
+    n_steps, stride = int(round(t_tot / dt)), int(round(t_obs / dt))
+
+    def one(F_v, key):
+        dZ = vt.sample_heterodyne_noise(key, n_steps, 2, dt)
+        _, npi, s2 = vt.exact_fock_dimer_sse(dataclasses.replace(spec, F=F_v), n_cut=n_cut, dt=dt, dZ_conj=dZ, stride=stride)
+        return jnp.stack([npi[burn_blk:].mean(), s2[burn_blk:].mean()])
+
+    with jax.enable_x64():
+        # vmap over noise keys, sequential over F to bound the noise memory
+        sweep = jax.jit(lambda Fs, ks: jax.lax.map(lambda args: jax.vmap(one, in_axes=(None, 0))(*args), (Fs, ks)))
+        return np.asarray(sweep(jnp.asarray(F), jnp.asarray(keys)))
+
+
+def _lindblad_dimer_npi(F: np.ndarray, *, spec: vt.DrivenBoseHubbardSpec, n_cut: int) -> np.ndarray:
+    """Steady-state <n_pi> of the deterministic Lindblad master equation for each drive in `F`."""
+    with jax.enable_x64():
+        return np.array(
+            [float(vt.exact_fock_dimer_lindblad_steady(dataclasses.replace(spec, F=float(F_v)), n_cut=n_cut)["n_pi"]) for F_v in F]
+        )
+
+
 def _stack_states(states: list[vt.MultiGaussianWavefunction]) -> vt.MultiGaussianWavefunction:
     """Stack a Python list of `MultiGaussianWavefunction`s along batch axis 0."""
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *states)
@@ -66,7 +158,7 @@ def _stack_states(states: list[vt.MultiGaussianWavefunction]) -> vt.MultiGaussia
 
 
 def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
-    """Fig. 2(a)-(b): Single dimer trajectory at F=3*gamma, gamma*dt=1e-4, Nc in {1,2,4,6} vs exact Fock SSE."""
+    """Fig. 2(a)-(b): Single dimer trajectory at F=3*gamma, gamma*dt=1e-4 with `cluster` (2e-4 otherwise), Nc in {1,2,4,6} vs exact Fock SSE."""
     cache = DATA_DIR / "fig2ab_single_traj.npz"
     if cache.exists() and not force:
         return dict(np.load(cache))
@@ -134,7 +226,7 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
     return out
 
 
-def compute_fig2cd(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
+def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int = 1) -> dict[str, np.ndarray]:
     """Fig. 2(c)-(d): Dimer steady-state <n_pi> and S_2 vs F/gamma for Exact, sVMG(Nc=6), GTA(Nc=1), TWA."""
     cache = DATA_DIR / "fig2cd_dimer_sweep.npz"
     if cache.exists() and not force:
@@ -143,182 +235,64 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False) -> dict[str, n
     t0 = time.perf_counter()
     F_grid = np.linspace(1.5, 4.5, 16)
     n_F = F_grid.size
-    n_traj_exact = 48 if cluster else 24
-    n_traj_vmg = 16 if cluster else 8
+    n_traj_exact = 1024 if cluster else 192
+    n_traj_vmg = 24 if cluster else 8
     n_traj_gta = 32 if cluster else 16
-    n_traj_twa = 512 if cluster else 256
+    n_traj_twa = 1024 if cluster else 256
 
-    dt_sse = 0.005
-    t_tot = 40.0
-    n_steps = int(round(t_tot / dt_sse))
-    stride = 40  # delta_t_obs = 0.2 -> 200 blocks; steady state = blocks[50:] (t in [10, 40])
-    burn_blk = 50
+    # Steady state = time average over gamma*t in [10, 40], observed every gamma*dt_obs = 0.2.
+    t_tot, t_obs, burn_blk = 40.0, 0.2, 50
+    dt_sse, dt_fock, n_cut = 0.0025 if cluster else 0.005, 0.001, 16
+    lind_idx = [0, 5, 10, 15]
+    F_lindblad = F_grid[lind_idx]
 
+    base_spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
+
+    def _keys(seed: int, n_traj: int) -> np.ndarray:
+        with jax.enable_x64():
+            return np.asarray(jax.random.split(jax.random.PRNGKey(seed), n_F * n_traj)).reshape((n_F, n_traj, -1))
+
+    # 1. Exact Fock-space SSE, checked against the sampling-free Lindblad steady state.
+    t_ex0 = time.perf_counter()
+    fock = _parallel(
+        _fock_dimer_steady, F_grid, _keys(1000, n_traj_exact), workers=workers,
+        spec=base_spec, n_cut=n_cut, dt=dt_fock, t_tot=t_tot, t_obs=t_obs, burn_blk=burn_blk,
+    )
+    (npi_exact, npi_exact_se), (s2_exact, s2_exact_se) = _mean_se(fock[..., 0]), _mean_se(fock[..., 1])
+    npi_lindblad = _parallel(_lindblad_dimer_npi, F_lindblad, workers=workers, spec=base_spec, n_cut=12)
+    print(
+        f"  [Fig 2cd] Exact Fock SSE ({time.perf_counter() - t_ex0:.1f}s, {n_traj_exact} traj): "
+        f"n_pi(F={F_lindblad})={npi_exact[lind_idx].round(4)} +/- {npi_exact_se[lind_idx].round(4)} | "
+        f"Lindblad={npi_lindblad.round(4)}"
+    )
+
+    # 2. TWA
     with jax.enable_x64():
-        base_spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
-
-        # 1. Exact Fock SSE (matrix-free O(n_cut^2), dt=0.001 so U*n_max^2*dt = 0.31 << 2!)
-        n_cut = 14
-        dt_fock = 0.001
-        n_steps_f = int(round(t_tot / dt_fock))
-        stride_f = 200  # delta_t_obs = 0.2 -> 200 blocks; burn_blk = 50 (t in [10, 40])
-        n_blocks_f = n_steps_f // stride_f
-        ns_f = jnp.arange(n_cut, dtype=jnp.float64)
-        sq_f = jnp.sqrt(jnp.arange(1, n_cut, dtype=jnp.float64))
-        n1_g, n2_g = ns_f[:, None], ns_f[None, :]
-        n_tot_g = n1_g + n2_g
-        diag_H = 1.4 * n_tot_g + 1.0 * (n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0))
-        dt_fj = jnp.asarray(dt_fock, dtype=jnp.float64)
-        psi0_fock = jnp.zeros((n_cut, n_cut), dtype=jnp.complex128).at[0, 0].set(1.0)
-
-        @jax.jit
-        def _fock_sse_batch(F_arr, ks):
-            def _one_fock(Fv, key):
-                dZ_blks = vt.sample_heterodyne_noise(key, n_steps_f, 2, dt_fj).reshape((n_blocks_f, stride_f, 2))
-
-                def _inc(psi, dZc):
-                    a1p = vt._dimer_a1(psi, sq_f)
-                    a2p = vt._dimer_a2(psi, sq_f)
-                    m1 = jnp.sum(psi.conj() * a1p)
-                    m2 = jnp.sum(psi.conj() * a2p)
-                    mn = jnp.sum(n_tot_g * (psi.real**2 + psi.imag**2))
-                    cs = 0.5 * dt_fj * (mn - 2.0 * (m1.real**2 + m1.imag**2 + m2.real**2 + m2.imag**2)) - (m1 * dZc[0] + m2 * dZc[1])
-                    c1 = dt_fj * m1.conj() + dZc[0]
-                    c2 = dt_fj * m2.conj() + dZc[1]
-                    Hp = (
-                        diag_H * psi
-                        + Fv * (a1p + vt._dimer_a1d(psi, sq_f) + a2p + vt._dimer_a2d(psi, sq_f))
-                        + 2.5 * (vt._dimer_a1d(a2p, sq_f) + vt._dimer_a2d(a1p, sq_f))
-                    )
-                    return (-1j * dt_fj) * Hp - 0.5 * dt_fj * (n_tot_g * psi) + c1 * a1p + c2 * a2p + cs * psi
-
-                def _inner(psi, dZc):
-                    k1 = _inc(psi, dZc)
-                    k2 = _inc(psi + k1, dZc)
-                    pn = psi + 0.5 * (k1 + k2)
-                    return pn / jnp.linalg.norm(pn), None
-
-                def _blk(psi, dZ_b):
-                    pe, _ = jax.lax.scan(_inner, psi, dZ_b)
-                    api_p = (vt._dimer_a1(pe, sq_f) - vt._dimer_a2(pe, sq_f)) / math.sqrt(2.0)
-                    npi_v = jnp.sum(api_p.real**2 + api_p.imag**2)
-                    r1 = pe @ pe.conj().T
-                    s2_v = -jnp.log(jnp.clip(jnp.real(jnp.sum(r1 * r1.T)), 1e-15, 1.0))
-                    return pe, (npi_v, s2_v)
-
-                _, (npis, s2s) = jax.lax.scan(_blk, psi0_fock, dZ_blks)
-                return jnp.mean(npis[burn_blk:]), jnp.mean(s2s[burn_blk:])
-
-            return jax.vmap(_one_fock)(F_arr, ks)
-
-        t_ex0 = time.perf_counter()
-        F_rep_e = jnp.asarray(np.repeat(F_grid, n_traj_exact))
-        keys_e = jax.random.split(jax.random.PRNGKey(1000), F_rep_e.size)
-        npi_e_raw, s2_e_raw = _fock_sse_batch(F_rep_e, keys_e)
-        npi_e_raw.block_until_ready()
-        npi_exact = np.asarray(npi_e_raw).reshape(n_F, n_traj_exact).mean(axis=1)
-        s2_exact = np.asarray(s2_e_raw).reshape(n_F, n_traj_exact).mean(axis=1)
-
-        # Cross-check exact matrix-free Lindblad at F = 3.0
-        ss_mid = vt.exact_fock_dimer_lindblad_steady(
-            vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0),
-            n_cut=12, t_final=20.0, dt=0.002,
-        )
-        print(
-            f"  [Fig 2cd] Exact Fock SSE ({time.perf_counter()-t_ex0:.1f}s): "
-            f"n_pi(F=1.5,3.1,4.5)={npi_exact[[0, 8, 15]].round(4)}, "
-            f"S2(1.5,2.3,3.1,3.7,4.5)={s2_exact[[0, 4, 8, 11, 15]].round(4)} | "
-            f"Lindblad(F=3.0)={float(ss_mid['n_pi']):.4f}"
+        npi_twa = np.asarray(
+            jax.lax.map(
+                lambda args: vt.twa_dimer_steady(
+                    dataclasses.replace(base_spec, F=args[0]), dt=0.005, n_steps=6000, burn_in=2000, keys=args[1]
+                )["n_pi"],
+                (jnp.asarray(F_grid), jnp.asarray(_keys(2000, n_traj_twa))),
+            )
         )
 
-        # Single-compile TWA across all F_grid x n_traj_twa
-        @jax.jit
-        def _twa_batch(F_arr, ks):
-            dt_t = jnp.asarray(0.005, dtype=jnp.float64)
-            n_amp = math.sqrt(0.5)
-
-            def _one_twa(Fv, key):
-                k0, kn = jax.random.split(key)
-                w0 = jax.random.normal(k0, (2, 2), dtype=jnp.float64) * 0.5
-                a0 = w0[:, 0] + 1j * w0[:, 1]
-                dZ = vt.sample_heterodyne_noise(kn, 6000, 2, dt_t).conj()
-
-                def _drift(a):
-                    d1 = -1j * ((1.4 - 0.5j + 2.0 * (jnp.abs(a[0]) ** 2 - 1.0)) * a[0] + 2.5 * a[1] + Fv)
-                    d2 = -1j * ((1.4 - 0.5j + 2.0 * (jnp.abs(a[1]) ** 2 - 1.0)) * a[1] + 2.5 * a[0] + Fv)
-                    return jnp.stack([d1, d2])
-
-                def _step(a, dZi):
-                    k1 = _drift(a) * dt_t + n_amp * dZi
-                    k2 = _drift(a + k1) * dt_t + n_amp * dZi
-                    an = a + 0.5 * (k1 + k2)
-                    api = (an[0] - an[1]) / math.sqrt(2.0)
-                    return an, jnp.abs(api) ** 2 - 0.5
-
-                _, npis = jax.lax.scan(_step, a0, dZ)
-                return jnp.mean(npis[2000:])
-
-            return jax.vmap(_one_twa)(F_arr, ks)
-
-        F_rep_t = jnp.asarray(np.repeat(F_grid, n_traj_twa))
-        keys_t = jax.random.split(jax.random.PRNGKey(2000), F_rep_t.size)
-        npi_twa = np.asarray(_twa_batch(F_rep_t, keys_t)).reshape(n_F, n_traj_twa).mean(axis=1)
-        npi_lindblad = npi_exact
-
-        # 2. GTA (Nc=1) vectorized single-compile sweep
-        st0_gta = vt.MultiGaussianWavefunction.vacuum(2, n_components=1, rank=None, seed=1)
-        F_rep_g = np.repeat(F_grid, n_traj_gta)
-        U_rep_g = np.full_like(F_rep_g, 2.0)
-        keys_g = jax.random.split(jax.random.PRNGKey(3000), F_rep_g.size)
-        _, (npi_g_raw, s2_g_raw) = vt.evolve_parameter_batch(
-            st0_gta,
-            base_spec,
-            F_batch=jnp.asarray(F_rep_g),
-            U_batch=jnp.asarray(U_rep_g),
-            keys=keys_g,
-            dt=dt_sse,
-            n_steps=n_steps,
-            reg=1e-9,
-            stride=stride,
-            observe=lambda st: (
-                vt.pi_mode_occupation(st, base_spec.sublattice_signs),
-                vt.bipartite_renyi2_entropy(st, subsystem_a=(0,)),
-            ),
+    # 3. GTA (Nc=1) and sVMG (Nc=6): time averages of (<n_pi>, S_2) per trajectory, shape (2, n_F, n_traj).
+    def _variational_sweep(nc: int, n_traj: int, key_seed: int) -> np.ndarray:
+        series = _parallel(
+            _variational_series, np.repeat(F_grid, n_traj), _keys(key_seed, n_traj).reshape((n_F * n_traj, -1)),
+            workers=workers, spec=base_spec, nc=nc, rank=None, seed=nc, reg=1e-9, dt=dt_sse, t_tot=t_tot, t_obs=t_obs,
+            with_s2=True,
         )
-        npi_gta = np.asarray(npi_g_raw)[:, burn_blk:].reshape(n_F, n_traj_gta, -1).mean(axis=(1, 2))
-        s2_gta = np.asarray(s2_g_raw)[:, burn_blk:].reshape(n_F, n_traj_gta, -1).mean(axis=(1, 2))
+        return np.moveaxis(series[..., burn_blk:].mean(axis=-1).reshape(n_F, n_traj, 2), -1, 0)
 
-        # 3. sVMG (Nc=6) vectorized single-compile sweep
-        st0_vmg = vt.MultiGaussianWavefunction.vacuum(2, n_components=6, rank=None, seed=6)
-        F_rep_v = np.repeat(F_grid, n_traj_vmg)
-        U_rep_v = np.full_like(F_rep_v, 2.0)
-        keys_v = jax.random.split(jax.random.PRNGKey(4000), F_rep_v.size)
-        _, (npi_v_raw, s2_v_raw) = vt.evolve_parameter_batch(
-            st0_vmg,
-            base_spec,
-            F_batch=jnp.asarray(F_rep_v),
-            U_batch=jnp.asarray(U_rep_v),
-            keys=keys_v,
-            dt=dt_sse,
-            n_steps=n_steps,
-            reg=1e-9,
-            stride=stride,
-            observe=lambda st: (
-                vt.pi_mode_occupation(st, base_spec.sublattice_signs),
-                vt.bipartite_renyi2_entropy(st, subsystem_a=(0,)),
-            ),
-        )
-        npi_v_ss = np.asarray(npi_v_raw)[:, burn_blk:].reshape(n_F, n_traj_vmg, -1).mean(axis=2)
-        s2_v_ss = np.asarray(s2_v_raw)[:, burn_blk:].reshape(n_F, n_traj_vmg, -1).mean(axis=2)
-        npi_svmg = npi_v_ss.mean(axis=1)
-        npi_svmg_se = npi_v_ss.std(axis=1) / math.sqrt(n_traj_vmg)
-        s2_svmg = s2_v_ss.mean(axis=1)
-        s2_svmg_se = s2_v_ss.std(axis=1) / math.sqrt(n_traj_vmg)
+    (npi_gta, npi_gta_se), (s2_gta, s2_gta_se) = map(_mean_se, _variational_sweep(1, n_traj_gta, 3000))
+    (npi_svmg, npi_svmg_se), (s2_svmg, s2_svmg_se) = map(_mean_se, _variational_sweep(6, n_traj_vmg, 4000))
 
     wall = time.perf_counter() - t0
     print(
-        f"[Fig 2cd] Done in {wall:.2f}s | sVMG(Nc=6) max |<n_pi>-Lindblad|="
-        f"{np.max(np.abs(npi_svmg - npi_lindblad)):.4f}, max |S2-Exact|={np.max(np.abs(s2_svmg - s2_exact)):.4f}"
+        f"[Fig 2cd] Done in {wall:.2f}s | sVMG(Nc=6) max |<n_pi>-Exact|="
+        f"{np.max(np.abs(npi_svmg - npi_exact)):.4f}, max |S2-Exact|={np.max(np.abs(s2_svmg - s2_exact)):.4f}"
     )
     out = {
         "F_grid": F_grid,
@@ -327,15 +301,21 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False) -> dict[str, n
         "n_traj_exact": np.array(n_traj_exact),
         "n_traj_gta": np.array(n_traj_gta),
         "n_traj_twa": np.array(n_traj_twa),
-        "npi_exact": npi_lindblad,
-        "npi_exact_sse": npi_exact,
+        "dt_svmg": np.array(dt_sse),
+        "npi_exact": npi_exact,
+        "npi_exact_se": npi_exact_se,
         "s2_exact": s2_exact,
+        "s2_exact_se": s2_exact_se,
+        "F_lindblad": F_lindblad,
+        "npi_lindblad": npi_lindblad,
         "npi_svmg": npi_svmg,
         "npi_svmg_se": npi_svmg_se,
         "s2_svmg": s2_svmg,
         "s2_svmg_se": s2_svmg_se,
         "npi_gta": npi_gta,
+        "npi_gta_se": npi_gta_se,
         "s2_gta": s2_gta,
+        "s2_gta_se": s2_gta_se,
         "npi_twa": npi_twa,
     }
     np.savez(cache, **out)
@@ -352,7 +332,7 @@ def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, n
     F_mf = np.linspace(1.0, 5.0, 81)
     F_grid = np.array([1.5, 1.75, 2.0, 2.15, 2.25, 2.4, 2.6, 2.8, 3.0, 3.2, 3.38, 3.55, 3.75, 4.0, 4.25, 4.5])
     N_list = np.array([8, 16, 32, 64, 128, 256, 512, 1024], dtype=np.float64)
-    n_traj = 8 if cluster else 6
+    n_traj = 16 if cluster else 6
 
     with jax.enable_x64():
         # 1. Exact MF and deterministic Bogoliubov Riccati S2 curve (single compile!)
@@ -449,287 +429,166 @@ def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, n
 # ---------------------------------------------------------------------------
 
 
-def compute_fig3ab(*, force: bool = False) -> dict[str, np.ndarray]:
+def compute_fig3ab(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
     """Fig. 3(a)-(b): Single trajectories at F=4*gamma on 1D 36x1 chain and 2D 6x6 lattice (gamma*t in [0, 60])."""
     cache = DATA_DIR / "fig3ab_single_lattices.npz"
     if cache.exists() and not force:
         return dict(np.load(cache))
 
     t0 = time.perf_counter()
-    dt = 0.01
-    t_final = 60.0
-    n_steps = int(round(t_final / dt))  # 6000 steps
-    stride = 30  # delta_t = 0.3 -> 200 saved points
-    ts = np.arange(1, n_steps // stride + 1) * (stride * dt)
+    dt = 0.005 if cluster else 0.01
+    t_obs = 0.3
+    stride = int(round(t_obs / dt))
+    ts = t_obs * np.arange(1, 201)
     idx_t50 = int(np.argmin(np.abs(ts - 50.0)))
+    out = {"ts": ts, "idx_t50": np.array(idx_t50), "dt": np.array(dt)}
 
     with jax.enable_x64():
-        # 1D 36x1 chain (Nc=2, K=2, reg=1e-6) — representative trajectory showing domain walls
-        spec_1d = vt.DrivenBoseHubbardSpec.chain_1d(36, U=1.0, zJ=-2.5, Delta=-1.4, F=4.0, gamma=1.0)
-        st0_1d = vt.MultiGaussianWavefunction.vacuum(36, n_components=2, rank=2, seed=11)
-        key_1d = jax.random.split(jax.random.PRNGKey(42), 8)[2]
-        _, (occ_1d, stats_1d) = jax.jit(
-            lambda s0, k: vt.evolve_trajectory(
-                s0,
-                spec_1d,
-                dt=dt,
-                n_steps=n_steps,
-                key=k,
-                reg=1e-6,
-                stride=stride,
-                observe=lambda st: (
-                    vt.site_occupations(st),
-                    jnp.stack(vt.sublattice_stats(st, spec_1d.sublattice_signs)),
-                ),
+        # One representative trajectory per lattice (Nc=2, K=2, reg=1e-6).
+        for dim, tag, seed, key_idx in [("1d", "1d_36x1", 11, 2), ("2d", "2d_6x6", 12, 0)]:
+            spec = lattice_spec(tag)
+            _, (occ, stats) = jax.jit(
+                lambda s0, k: vt.evolve_trajectory(
+                    s0,
+                    spec,
+                    dt=dt,
+                    n_steps=ts.size * stride,
+                    key=k,
+                    reg=1e-6,
+                    stride=stride,
+                    observe=lambda st: (
+                        vt.site_occupations(st),
+                        jnp.stack(vt.sublattice_stats(st, spec.sublattice_signs)),
+                    ),
+                )
+            )(
+                vt.MultiGaussianWavefunction.vacuum(36, n_components=2, rank=2, seed=seed),
+                jax.random.split(jax.random.PRNGKey(42), 8)[key_idx],
             )
-        )(st0_1d, key_1d)
-        occ_1d.block_until_ready()
+            out[f"stats_{dim}"] = np.asarray(stats)
+            out[f"snap_{dim}_t50"] = np.asarray(occ[idx_t50])
+    out["snap_2d_t50"] = out["snap_2d_t50"].reshape(6, 6)
+    out["wall_s"] = np.array(time.perf_counter() - t0)
 
-        # 2D 6x6 lattice (Nc=2, K=2, reg=1e-6) — representative trajectory showing checkerboard order
-        spec_2d = vt.DrivenBoseHubbardSpec.square_2d(6, U=1.0, zJ=-2.5, Delta=-1.4, F=4.0, gamma=1.0)
-        st0_2d = vt.MultiGaussianWavefunction.vacuum(36, n_components=2, rank=2, seed=12)
-        key_2d = jax.random.split(jax.random.PRNGKey(42), 8)[0]
-        _, (occ_2d, stats_2d) = jax.jit(
-            lambda s0, k: vt.evolve_trajectory(
-                s0,
-                spec_2d,
-                dt=dt,
-                n_steps=n_steps,
-                key=k,
-                reg=1e-6,
-                stride=stride,
-                observe=lambda st: (
-                    vt.site_occupations(st),
-                    jnp.stack(vt.sublattice_stats(st, spec_2d.sublattice_signs)),
-                ),
-            )
-        )(st0_2d, key_2d)
-        occ_2d.block_until_ready()
-
-    wall = time.perf_counter() - t0
-    st1 = np.asarray(stats_1d)
-    st2 = np.asarray(stats_2d)
+    st1, st2 = out["stats_1d"], out["stats_2d"]
     print(
-        f"[Fig 3ab] Done in {wall:.2f}s | 1D t=50: nA={st1[idx_t50,0]:.3f}, nB={st1[idx_t50,2]:.3f} | "
+        f"[Fig 3ab] Done in {float(out['wall_s']):.2f}s | 1D t=50: nA={st1[idx_t50,0]:.3f}, nB={st1[idx_t50,2]:.3f} | "
         f"2D t=50: nA={st2[idx_t50,0]:.3f}, nB={st2[idx_t50,2]:.3f}"
     )
-    out = {
-        "ts": ts,
-        "idx_t50": np.array(idx_t50),
-        "wall_s": np.array(wall),
-        "stats_1d": st1,
-        "snap_1d_t50": np.asarray(occ_1d[idx_t50]),
-        "stats_2d": st2,
-        "snap_2d_t50": np.asarray(occ_2d[idx_t50]).reshape(6, 6),
-    }
     np.savez(cache, **out)
     return out
 
 
-def compute_fig3cd(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
-    """Fig. 3(c)-(d): Steady-state <n_pi>/N vs F/gamma for 1D (4,8,16,32) and 2D (2x2,4x4,6x6) + dimer MF."""
-    cache = DATA_DIR / "fig3cd_lattice_sweeps.npz"
+# Steady-state lattice sweeps are split into independently cached units (one lattice at fixed N_c and
+# time step) so that a cluster can run them as separate jobs via `--stage NAME`.
+F_GRID_LATTICE = (2.0, 2.4, 2.8, 3.2, 3.5, 3.8, 4.0, 4.4, 4.8, 5.4, 6.0)
+F_CONVERGENCE = 3.8
+FIG3_LATTICES = {  # tag: (label, trajectories per F locally, on a cluster)
+    "1d_4x1": (r"$4 \times 1$", 8, 16),
+    "1d_8x1": (r"$8 \times 1$", 6, 16),
+    "1d_16x1": (r"$16 \times 1$", 4, 24),
+    "1d_32x1": (r"$32 \times 1$", 3, 24),
+    "2d_2x2": (r"$2 \times 2$", 8, 16),
+    "2d_4x4": (r"$4 \times 4$", 4, 24),
+    "2d_6x6": (r"$6 \times 6$", 3, 24),
+}
+FIGA1_LATTICES = ("2d_6x6", "1d_32x1")
+FIGA1_NCS = (1, 2, 3, 4)
+DT_CONVERGENCE = (0.01, 0.005, 0.0025)
+
+
+def lattice_spec(tag: str) -> vt.DrivenBoseHubbardSpec:
+    """Periodic chain (`1d_Lx1`) or square lattice (`2d_LxL`) at the Fig. 3 parameters."""
+    dim, shape = tag.split("_")
+    build = vt.DrivenBoseHubbardSpec.chain_1d if dim == "1d" else vt.DrivenBoseHubbardSpec.square_2d
+    return build(int(shape.split("x")[0]), U=1.0, zJ=-2.5, Delta=-1.4, F=4.0)
+
+
+def lattice_units(cluster: bool) -> dict[str, dict]:
+    """Settings of every cached steady-state unit, keyed by cache name."""
+    common = dict(dt=0.005, t_tot=60.0, t_burn=20.0) if cluster else dict(dt=0.01, t_tot=45.0, t_burn=15.0)
+    units = {}
+    for i, (tag, (_, n_local, n_cluster)) in enumerate(FIG3_LATTICES.items()):
+        units[f"fig3cd_{tag}"] = dict(
+            tag=tag, F_values=F_GRID_LATTICE, nc=2, n_traj=n_cluster if cluster else n_local, seed=31 + i, **common
+        )
+    for i, tag in enumerate(FIGA1_LATTICES):
+        for nc in FIGA1_NCS:
+            n_traj = 32 if cluster else (4 if nc <= 2 else 2)
+            units[f"figA1_{tag}_nc{nc}"] = dict(
+                tag=tag, F_values=(F_CONVERGENCE,), nc=nc, n_traj=n_traj, seed=70 + 10 * i + nc, **common
+            )
+    for dt in DT_CONVERGENCE:
+        units[f"dtconv_1d_16x1_dt{dt:g}"] = dict(
+            tag="1d_16x1", F_values=(F_CONVERGENCE,), nc=2, n_traj=32, seed=90, **(common | dict(dt=dt))
+        )
+    return units
+
+
+def compute_lattice_unit(
+    name: str, *, force: bool = False, cluster: bool = False, workers: int = 1
+) -> dict[str, np.ndarray]:
+    """Steady-state <n_pi>/N of one lattice with rank K=2: per-trajectory time averages over `t >= t_burn`."""
+    cache = DATA_DIR / f"{name}.npz"
     if cache.exists() and not force:
         return dict(np.load(cache))
 
+    cfg = lattice_units(cluster)[name]
     t0 = time.perf_counter()
-    F_grid = np.array([2.0, 2.4, 2.8, 3.2, 3.5, 3.8, 4.0, 4.4, 4.8, 5.4, 6.0], dtype=np.float64)
+    spec = lattice_spec(cfg["tag"])
+    dt, n_traj = cfg["dt"], cfg["n_traj"]
+    F_values = np.asarray(cfg["F_values"], dtype=np.float64)
+    t_obs = 0.3
+    burn_blk = int(round(cfg["t_burn"] / t_obs))
+    with jax.enable_x64():
+        keys = np.asarray(jax.random.split(jax.random.PRNGKey(100 * cfg["seed"]), F_values.size * n_traj))
+    npi = _parallel(
+        _variational_series, np.repeat(F_values, n_traj), keys, workers=workers,
+        spec=spec, nc=cfg["nc"], rank=2, seed=cfg["seed"], reg=1e-6, dt=dt, t_tot=cfg["t_tot"], t_obs=t_obs,
+    ) / spec.n_modes
+    series = npi.reshape(F_values.size, n_traj, -1)
+    out = {
+        "F": F_values,
+        "per_traj": series[..., burn_blk:].mean(axis=-1),
+        "series_mean": series.mean(axis=1),
+        "ts": t_obs * np.arange(1, series.shape[-1] + 1),
+        "nc": np.array(cfg["nc"]),
+        "dt": np.array(dt),
+        "t_tot": np.array(cfg["t_tot"]),
+        "t_burn": np.array(cfg["t_burn"]),
+        "wall_s": np.array(time.perf_counter() - t0),
+    }
+    np.savez(cache, **out)
+    mean, se = _mean_se(out["per_traj"])
+    print(
+        f"  [{name}] Nc={cfg['nc']}, dt={dt:g}, traj={n_traj}, {float(out['wall_s']):.1f}s | "
+        + ", ".join(f"F={F:g}: {m:.4f}+/-{e:.4f}" for F, m, e in zip(F_values, mean, se)),
+        flush=True,
+    )
+    return out
+
+
+UNIT_NAMES = tuple(lattice_units(False))  # the names do not depend on `cluster`
+
+
+def compute_units(prefix: str, **kwargs) -> dict[str, dict[str, np.ndarray]]:
+    """All cached units whose name starts with `prefix`, keyed by the remainder of the name."""
+    return {
+        name.removeprefix(prefix): compute_lattice_unit(name, **kwargs)
+        for name in UNIT_NAMES
+        if name.startswith(prefix)
+    }
+
+
+def compute_fig3_mean_field(*, force: bool = False) -> dict[str, np.ndarray]:
+    """Fig. 3(c)-(d) dashed line: dimer mean field at U=1, zJ=-2.5, Delta=-1.4, n_pi/N = |alpha_A - alpha_B|^2 / 4."""
+    cache = DATA_DIR / "fig3cd_mean_field.npz"
+    if cache.exists() and not force:
+        return dict(np.load(cache))
     F_mf = np.linspace(1.0, 7.0, 121)
-
     with jax.enable_x64():
-        # Dimer MF for U=1, zJ=-2.5, Delta=-1.4 -> n_pi / N = 0.25 |alpha_A - alpha_B|^2 (single compile!)
-        npi_mf = np.asarray(
-            vt.mean_field_dimer_curve(F_mf, U=1.0, zJ=-2.5, Delta=-1.4, gamma=1.0, t_final=200.0, dt=0.01)[
-                "n_pi_per_site"
-            ]
-        )
-
-        def _run_lattice_sweep(
-            tag: str,
-            label: str,
-            spec_fn,
-            *,
-            n_sites: int,
-            nc: int,
-            rank: int | None,
-            n_traj: int,
-            dt: float,
-            t_tot: float,
-            t_burn: float,
-            seed: int,
-        ) -> tuple[np.ndarray, np.ndarray, float]:
-            sub_cache = DATA_DIR / f"fig3cd_{tag}.npz"
-            if sub_cache.exists() and not force:
-                sd = np.load(sub_cache)
-                return sd["mean"], sd["se"], float(sd["wall_s"])
-            t_s = time.perf_counter()
-            base_sp = spec_fn(4.0)
-            stride = max(1, int(round(0.3 / dt)))
-            n_steps = (int(round(t_tot / dt)) // stride) * stride
-            burn_blk = int(round(t_burn / (stride * dt)))
-            st0 = vt.MultiGaussianWavefunction.vacuum(n_sites, n_components=nc, rank=rank, seed=seed)
-
-            F_rep = np.repeat(F_grid, n_traj)
-            U_rep = np.full_like(F_rep, 1.0)
-            keys = jax.random.split(jax.random.PRNGKey(seed * 100), F_rep.size)
-            _, npi_raw = vt.evolve_parameter_batch(
-                st0,
-                base_sp,
-                F_batch=jnp.asarray(F_rep),
-                U_batch=jnp.asarray(U_rep),
-                keys=keys,
-                dt=dt,
-                n_steps=n_steps,
-                reg=1e-6,
-                stride=stride,
-                observe=lambda st: vt.pi_mode_occupation(st, base_sp.sublattice_signs) / n_sites,
-            )
-            npi_raw.block_until_ready()
-            per_traj = np.asarray(npi_raw)[:, burn_blk:].mean(axis=1).reshape(F_grid.size, n_traj)
-            mean_v = per_traj.mean(axis=1)
-            se_v = per_traj.std(axis=1) / math.sqrt(n_traj)
-            w_s = time.perf_counter() - t_s
-            np.savez(sub_cache, mean=mean_v, se=se_v, wall_s=np.array(w_s))
-            print(
-                f"  [Fig 3cd] {label:7s} (Nc={nc}, K={rank}, traj={n_traj}): {w_s:.1f}s | "
-                f"peak={np.max(mean_v):.4f} at F={F_grid[np.argmax(mean_v)]:.1f}",
-                flush=True,
-            )
-            return mean_v, se_v, w_s
-
-        # 1D chains: 4x1, 8x1, 16x1, 32x1
-        d1_4, d1_4_se, w1 = _run_lattice_sweep(
-            "1d_4x1", "1D 4x1", lambda F: vt.DrivenBoseHubbardSpec.chain_1d(4, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=4, nc=2, rank=2, n_traj=12 if cluster else 8, dt=0.01, t_tot=48.0, t_burn=15.0, seed=31,
-        )
-        d1_8, d1_8_se, w2 = _run_lattice_sweep(
-            "1d_8x1", "1D 8x1", lambda F: vt.DrivenBoseHubbardSpec.chain_1d(8, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=8, nc=2, rank=2, n_traj=10 if cluster else 6, dt=0.01, t_tot=48.0, t_burn=15.0, seed=32,
-        )
-        d1_16, d1_16_se, w3 = _run_lattice_sweep(
-            "1d_16x1", "1D 16x1", lambda F: vt.DrivenBoseHubbardSpec.chain_1d(16, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=16, nc=2, rank=2, n_traj=6 if cluster else 4, dt=0.01, t_tot=48.0, t_burn=15.0, seed=33,
-        )
-        d1_32, d1_32_se, w4 = _run_lattice_sweep(
-            "1d_32x1", "1D 32x1", lambda F: vt.DrivenBoseHubbardSpec.chain_1d(32, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=32, nc=2, rank=2, n_traj=4 if cluster else 3, dt=0.01, t_tot=45.0, t_burn=15.0, seed=34,
-        )
-
-        # 2D lattices: 2x2, 4x4, 6x6
-        d2_2, d2_2_se, w5 = _run_lattice_sweep(
-            "2d_2x2", "2D 2x2", lambda F: vt.DrivenBoseHubbardSpec.square_2d(2, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=4, nc=2, rank=2, n_traj=12 if cluster else 8, dt=0.01, t_tot=48.0, t_burn=15.0, seed=41,
-        )
-        d2_4, d2_4_se, w6 = _run_lattice_sweep(
-            "2d_4x4", "2D 4x4", lambda F: vt.DrivenBoseHubbardSpec.square_2d(4, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=16, nc=2, rank=2, n_traj=6 if cluster else 4, dt=0.01, t_tot=48.0, t_burn=15.0, seed=42,
-        )
-        d2_6, d2_6_se, w7 = _run_lattice_sweep(
-            "2d_6x6", "2D 6x6", lambda F: vt.DrivenBoseHubbardSpec.square_2d(6, U=1.0, zJ=-2.5, Delta=-1.4, F=F),
-            n_sites=36, nc=2, rank=2, n_traj=4 if cluster else 3, dt=0.01, t_tot=45.0, t_burn=15.0, seed=43,
-        )
-
-    wall = w1 + w2 + w3 + w4 + w5 + w6 + w7
-    print(f"[Fig 3cd] Done in {wall:.2f}s (elapsed {time.perf_counter()-t0:.2f}s)")
-    out = {
-        "F_grid": F_grid,
-        "F_mf": F_mf,
-        "npi_mf": npi_mf,
-        "wall_s": np.array(wall),
-        "d1_4": d1_4, "d1_4_se": d1_4_se,
-        "d1_8": d1_8, "d1_8_se": d1_8_se,
-        "d1_16": d1_16, "d1_16_se": d1_16_se,
-        "d1_32": d1_32, "d1_32_se": d1_32_se,
-        "d2_2": d2_2, "d2_2_se": d2_2_se,
-        "d2_4": d2_4, "d2_4_se": d2_4_se,
-        "d2_6": d2_6, "d2_6_se": d2_6_se,
-    }
-    np.savez(cache, **out)
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Figure A1 (Appendix C): Convergence vs Nc in {1, 2, 3, 4} at F=3.8*gamma, K=2
-# ---------------------------------------------------------------------------
-
-
-def compute_figA1(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
-    """Fig. A1: Steady-state <n_pi>/N vs Nc in {1,2,3,4} at F=3.8*gamma, K=2 for 32x1 and 6x6."""
-    cache = DATA_DIR / "figA1_convNc.npz"
-    if cache.exists() and not force:
-        return dict(np.load(cache))
-
-    t0 = time.perf_counter()
-    ncs = np.array([1, 2, 3, 4], dtype=np.int32)
-    dt = 0.01
-    t_tot = 45.0
-    t_burn = 15.0
-    stride = 30  # delta_t = 0.3 -> 150 blocks, burn = 50 blocks
-    n_steps = (int(round(t_tot / dt)) // stride) * stride
-    burn_blk = int(round(t_burn / (stride * dt)))
-
-    spec_1d = vt.DrivenBoseHubbardSpec.chain_1d(32, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
-    spec_2d = vt.DrivenBoseHubbardSpec.square_2d(6, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
-
-    vals_1d = np.zeros(4)
-    se_1d = np.zeros(4)
-    vals_2d = np.zeros(4)
-    se_2d = np.zeros(4)
-    wall_total = 0.0
-
-    with jax.enable_x64():
-        for i, nc in enumerate(ncs):
-            sub = DATA_DIR / f"figA1_nc{int(nc)}.npz"
-            if sub.exists() and not force:
-                sd = np.load(sub)
-                vals_1d[i], se_1d[i] = float(sd["v1"]), float(sd["s1"])
-                vals_2d[i], se_2d[i] = float(sd["v2"]), float(sd["s2"])
-                wall_total += float(sd["wall_s"])
-                continue
-
-            ts_nc = time.perf_counter()
-            n_tr = (6 if cluster else 4) if nc <= 2 else (4 if cluster else 2)
-            # 1D 32x1
-            st0_1 = vt.MultiGaussianWavefunction.vacuum(32, n_components=int(nc), rank=2, seed=70 + int(nc))
-            keys_1 = jax.random.split(jax.random.PRNGKey(700 + int(nc)), n_tr)
-            _, r1 = vt.evolve_ensemble(
-                st0_1, spec_1d, dt=dt, n_steps=n_steps, keys=keys_1, reg=1e-6, stride=stride,
-                observe=lambda st: vt.pi_mode_occupation(st, spec_1d.sublattice_signs) / 32.0,
-            )
-            r1.block_until_ready()
-            m1 = np.asarray(r1)[:, burn_blk:].mean(axis=1)
-            vals_1d[i] = float(m1.mean())
-            se_1d[i] = float(m1.std() / math.sqrt(n_tr))
-
-            # 2D 6x6
-            st0_2 = vt.MultiGaussianWavefunction.vacuum(36, n_components=int(nc), rank=2, seed=80 + int(nc))
-            keys_2 = jax.random.split(jax.random.PRNGKey(800 + int(nc)), n_tr)
-            _, r2 = vt.evolve_ensemble(
-                st0_2, spec_2d, dt=dt, n_steps=n_steps, keys=keys_2, reg=1e-6, stride=stride,
-                observe=lambda st: vt.pi_mode_occupation(st, spec_2d.sublattice_signs) / 36.0,
-            )
-            r2.block_until_ready()
-            m2 = np.asarray(r2)[:, burn_blk:].mean(axis=1)
-            vals_2d[i] = float(m2.mean())
-            se_2d[i] = float(m2.std() / math.sqrt(n_tr))
-            w_nc = time.perf_counter() - ts_nc
-            wall_total += w_nc
-            np.savez(sub, v1=vals_1d[i], s1=se_1d[i], v2=vals_2d[i], s2=se_2d[i], wall_s=np.array(w_nc))
-            print(
-                f"  [Fig A1] Nc={nc} (traj={n_tr}, {w_nc:.1f}s): "
-                f"2D 6x6 = {vals_2d[i]:.4f} +/- {se_2d[i]:.4f}, 1D 32x1 = {vals_1d[i]:.4f} +/- {se_1d[i]:.4f}",
-                flush=True,
-            )
-
-    print(f"[Fig A1] Done in {wall_total:.2f}s (elapsed {time.perf_counter()-t0:.2f}s)")
-    out = {
-        "ncs": ncs,
-        "vals_1d": vals_1d,
-        "se_1d": se_1d,
-        "vals_2d": vals_2d,
-        "se_2d": se_2d,
-        "wall_s": np.array(wall_total),
-    }
+        curve = vt.mean_field_dimer_curve(F_mf, U=1.0, zJ=-2.5, Delta=-1.4, gamma=1.0, t_final=200.0, dt=0.01)
+    out = {"F_mf": F_mf, "npi_mf": np.asarray(curve["n_pi_per_site"])}
     np.savez(cache, **out)
     return out
 
@@ -737,6 +596,14 @@ def compute_figA1(*, force: bool = False, cluster: bool = False) -> dict[str, np
 # ---------------------------------------------------------------------------
 # Plotting (matched 1-to-1 layout with gaussianx.plotting.style())
 # ---------------------------------------------------------------------------
+
+
+def _paper_legend(ax: plt.Axes, **kwargs) -> None:
+    """Legend in the order of the published panel (error-bar containers otherwise sort last)."""
+    handles, labels = ax.get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))
+    order = [label for label in ("Exact", "sVMG", "GTA", "TWA") if label in by_label]
+    ax.legend([by_label[label] for label in order], order, **kwargs)
 
 
 def plot_fig2(d_ab: dict, d_cd: dict, d_ef: dict) -> None:
@@ -775,23 +642,23 @@ def plot_fig2(d_ab: dict, d_cd: dict, d_ef: dict) -> None:
         # (c) Steady-state <n_pi> vs F/gamma
         Fg = d_cd["F_grid"]
         ax_c.plot(Fg, d_cd["npi_exact"], color=INK, ls=":", lw=1.3, label="Exact")
-        ax_c.plot(Fg, d_cd["npi_svmg"], "*", color="#0E3460", ms=6.2, label="sVMG")
+        ax_c.errorbar(Fg, d_cd["npi_svmg"], yerr=d_cd["npi_svmg_se"], fmt="*", color="#0E3460", ms=6.2, elinewidth=0.8, label="sVMG")
         ax_c.plot(Fg, d_cd["npi_gta"], "o", mfc="none", mec=GRAY, ms=4.5, mew=0.9, label="GTA")
         ax_c.plot(Fg, d_cd["npi_twa"], "^", mfc="none", mec=GRAY, ms=4.5, mew=0.9, label="TWA")
         ax_c.set_ylabel(r"$\overline{\langle \hat{n}_\pi \rangle}$")
         ax_c.set_xlim(1.35, 4.65)
         ax_c.set_ylim(0.0, 0.90)
-        ax_c.legend(loc="upper left", bbox_to_anchor=(0.01, 0.88), fontsize=8)
+        _paper_legend(ax_c, loc="upper left", bbox_to_anchor=(0.01, 0.88), fontsize=8)
         ax_c.text(0.05, 0.90, "(c)", transform=ax_c.transAxes, fontsize=9.5)
 
         # (d) Steady-state S2 vs F/gamma
         ax_d.plot(Fg, d_cd["s2_exact"], color=INK, ls=":", lw=1.3, label="Exact")
-        ax_d.plot(Fg, d_cd["s2_svmg"], "*", color="#0E3460", ms=6.2, label="sVMG")
+        ax_d.errorbar(Fg, d_cd["s2_svmg"], yerr=d_cd["s2_svmg_se"], fmt="*", color="#0E3460", ms=6.2, elinewidth=0.8, label="sVMG")
         ax_d.plot(Fg, d_cd["s2_gta"], "o", mfc="none", mec=GRAY, ms=4.5, mew=0.9, label="GTA")
         ax_d.set_xlabel(r"$F / \gamma$")
         ax_d.set_ylabel(r"$\overline{S_2}$")
         ax_d.set_ylim(0.015, 0.090)
-        ax_d.legend(loc="center right", bbox_to_anchor=(0.98, 0.42), fontsize=8)
+        _paper_legend(ax_d, loc="center right", bbox_to_anchor=(0.98, 0.42), fontsize=8)
         ax_d.text(0.05, 0.90, "(d)", transform=ax_d.transAxes, fontsize=9.5)
 
         # (e)-(f) Rescaled dimer N in {8..1024} + MF
@@ -810,7 +677,7 @@ def plot_fig2(d_ab: dict, d_cd: dict, d_ef: dict) -> None:
 
         ax_e.set_ylabel(r"$\overline{\langle \hat{n}_\pi \rangle} / \mathcal{N}$")
         ax_e.set_xlim(0.95, 5.05)
-        ax_e.set_ylim(-0.008, 0.255)
+        ax_e.set_ylim(-0.008, 0.27)
         ax_e.legend(title=r"$\mathcal{N}$", loc="upper left", fontsize=7.0, title_fontsize=8, labelspacing=0.25)
         ax_e.text(0.90, 0.90, "(e)", transform=ax_e.transAxes, fontsize=9.5)
 
@@ -825,7 +692,7 @@ def plot_fig2(d_ab: dict, d_cd: dict, d_ef: dict) -> None:
         _pdf_to_webp(pdf_path, ASSETS_DIR / "repro_2609_fig2_dimer.webp")
 
 
-def plot_fig3(d_ab: dict, d_cd: dict) -> None:
+def plot_fig3(d_ab: dict, d_cd: dict, d_mf: dict) -> None:
     """Plot 4-panel 1D vs 2D periodic Bose-Hubbard figure matching arXiv:2609.30225 Fig. 3."""
     with style():
         fig = plt.figure(figsize=(10.5, 3.4), constrained_layout=False)
@@ -889,40 +756,29 @@ def plot_fig3(d_ab: dict, d_cd: dict) -> None:
             sp.set_edgecolor(INK)
             sp.set_linewidth(0.7)
 
-        # (c) 1D steady-state <n_pi>/N vs F/gamma
-        Fg = d_cd["F_grid"]
-        F_mf = d_cd["F_mf"]
-        npi_mf = d_cd["npi_mf"]
-        c_sizes = ["#7AD6A8", TEAL, BLUE, "#2E2559"]
-        for key, lbl, mk, col in [
-            ("d1_4", r"$4 \times 1$", ">", c_sizes[0]),
-            ("d1_8", r"$8 \times 1$", "o", c_sizes[1]),
-            ("d1_16", r"$16 \times 1$", "s", c_sizes[2]),
-            ("d1_32", r"$32 \times 1$", "p", c_sizes[3]),
-        ]:
-            ax_c.plot(Fg, d_cd[key], marker=mk, color=col, ms=4.0, lw=1.15, label=lbl)
-        ax_c.plot(F_mf, npi_mf, color=INK, ls="--", lw=1.2, label="MF")
-        ax_c.set_xlabel(r"$F / \gamma$")
+        # (c)-(d) steady-state <n_pi>/N vs F/gamma with standard errors over trajectories
+        styles = {
+            "1d_4x1": (">", "#7AD6A8"), "1d_8x1": ("o", TEAL), "1d_16x1": ("s", BLUE), "1d_32x1": ("p", "#2E2559"),
+            "2d_2x2": (">", "#7AD6A8"), "2d_4x4": ("<", BLUE), "2d_6x6": ("^", "#2E2559"),
+        }
+        for ax, dim in [(ax_c, "1d"), (ax_d, "2d")]:
+            for tag, unit in d_cd.items():
+                if tag.startswith(dim):
+                    mean, se = _mean_se(unit["per_traj"])
+                    marker, color = styles[tag]
+                    ax.errorbar(
+                        unit["F"], mean, yerr=se, marker=marker, color=color, ms=4.0, lw=1.15, elinewidth=0.7,
+                        label=FIG3_LATTICES[tag][0],
+                    )
+            ax.plot(d_mf["F_mf"], d_mf["npi_mf"], color=INK, ls="--", lw=1.2, label="MF")
+            ax.set_xlabel(r"$F / \gamma$")
+            ax.set_xlim(1.0, 7.0)
+            ax.text(0.05, 0.90, f"({'c' if dim == '1d' else 'd'}) {dim.upper()}", transform=ax.transAxes, fontsize=9.0)
+            ax.legend(loc="upper left", bbox_to_anchor=(0.01, 0.86), fontsize=7.5)
         ax_c.set_ylabel(r"$\overline{\langle \hat{n}_\pi \rangle} / N$")
-        ax_c.set_xlim(1.0, 7.0)
         ax_c.set_ylim(-0.01, 0.305)
         ax_c.set_yticks([0.0, 0.1, 0.2])
-        ax_c.text(0.05, 0.90, "(c) 1D", transform=ax_c.transAxes, fontsize=9.0)
-        ax_c.legend(loc="upper left", bbox_to_anchor=(0.01, 0.86), fontsize=7.5)
-
-        # (d) 2D steady-state <n_pi>/N vs F/gamma
-        for key, lbl, mk, col in [
-            ("d2_2", r"$2 \times 2$", ">", c_sizes[0]),
-            ("d2_4", r"$4 \times 4$", "<", c_sizes[2]),
-            ("d2_6", r"$6 \times 6$", "^", c_sizes[3]),
-        ]:
-            ax_d.plot(Fg, d_cd[key], marker=mk, color=col, ms=4.0, lw=1.15, label=lbl)
-        ax_d.plot(F_mf, npi_mf, color=INK, ls="--", lw=1.2, label="MF")
-        ax_d.set_xlabel(r"$F / \gamma$")
-        ax_d.set_xlim(1.0, 7.0)
         ax_d.tick_params(labelleft=False)
-        ax_d.text(0.05, 0.90, "(d) 2D", transform=ax_d.transAxes, fontsize=9.0)
-        ax_d.legend(loc="upper left", bbox_to_anchor=(0.01, 0.86), fontsize=7.5)
 
         pdf_path = HERE / "fig_2609_3_lattices.pdf"
         savepdf(fig, pdf_path)
@@ -937,20 +793,19 @@ def plot_figA1(d_a1: dict) -> None:
         ax.spines["top"].set_visible(True)
         ax.spines["right"].set_visible(True)
 
-        ncs = d_a1["ncs"]
-        ax.errorbar(
-            ncs, d_a1["vals_2d"], yerr=d_a1["se_2d"], marker="^", color=BLUE, ms=6.0, lw=1.4,
-            capsize=2.5, label=r"$N = 6 \times 6$",
-        )
-        ax.errorbar(
-            ncs, d_a1["vals_1d"], yerr=d_a1["se_1d"], marker="p", color=RUST, ms=6.0, lw=1.4,
-            capsize=2.5, label=r"$N = 32 \times 1$",
-        )
+        for tag, marker, color in [("2d_6x6", "^", BLUE), ("1d_32x1", "p", RUST)]:
+            stats = [_mean_se(d_a1[f"{tag}_nc{nc}"]["per_traj"]) for nc in FIGA1_NCS]
+            mean = np.concatenate([m for m, _ in stats])
+            se = np.concatenate([e for _, e in stats])
+            ax.errorbar(
+                FIGA1_NCS, mean, yerr=se, marker=marker, color=color, ms=6.0, lw=1.4, capsize=2.5,
+                label=f"$N = {FIG3_LATTICES[tag][0].strip('$')}$",
+            )
         ax.set_xlabel(r"$N_c$")
         ax.set_ylabel(r"$\overline{\langle \hat{n}_\pi \rangle} / N$")
         ax.set_xlim(0.85, 4.15)
         ax.set_xticks([1, 2, 3, 4])
-        ax.set_ylim(0.05, 0.25)
+        ax.set_ylim(0.02, 0.25)
         ax.set_yticks([0.05, 0.10, 0.15, 0.20, 0.25])
         ax.text(0.76, 0.88, r"$F = 3.8\gamma$", transform=ax.transAxes, fontsize=9.5)
         ax.text(0.76, 0.78, r"$K = 2$", transform=ax.transAxes, fontsize=9.5)
@@ -962,75 +817,78 @@ def plot_figA1(d_a1: dict) -> None:
         _pdf_to_webp(pdf_path, ASSETS_DIR / "repro_2609_figA1_convNc.webp")
 
 
-def write_summary_csv(d_ab: dict, d_cd: dict, d_ef: dict, d3_ab: dict, d3_cd: dict, d_a1: dict) -> None:
-    """Write human-readable CSV and JSON summaries of reproduced metrics and wall times."""
-    summary_path = DATA_DIR / "summary.csv"
-    rows = [
-        ("fig2ab_nc1_med_rel_err", float(np.median(d_ab["err_nc1"][50:]))),
-        ("fig2ab_nc2_med_rel_err", float(np.median(d_ab["err_nc2"][50:]))),
-        ("fig2ab_nc4_med_rel_err", float(np.median(d_ab["err_nc4"][50:]))),
-        ("fig2ab_nc6_med_rel_err", float(np.median(d_ab["err_nc6"][50:]))),
-        ("fig2cd_svmg_vs_lindblad_max_err", float(np.max(np.abs(d_cd["npi_svmg"] - d_cd["npi_exact"])))),
-        ("fig2cd_svmg_vs_exact_s2_max_err", float(np.max(np.abs(d_cd["s2_svmg"] - d_cd["s2_exact"])))),
-        ("fig2ef_mf_peak_npi", float(np.max(d_ef["npi_mf"]))),
-        ("fig2ef_n1024_peak_npi", float(np.max(d_ef["npi_norm"][-1]))),
-        ("fig2ef_mf_cusp2_s2", float(np.max(d_ef["s2_mf"]))),
-        ("fig3cd_1d_4x1_peak", float(np.max(d3_cd["d1_4"]))),
-        ("fig3cd_1d_8x1_peak", float(np.max(d3_cd["d1_8"]))),
-        ("fig3cd_1d_16x1_peak", float(np.max(d3_cd["d1_16"]))),
-        ("fig3cd_1d_32x1_peak", float(np.max(d3_cd["d1_32"]))),
-        ("fig3cd_2d_2x2_peak", float(np.max(d3_cd["d2_2"]))),
-        ("fig3cd_2d_4x4_peak", float(np.max(d3_cd["d2_4"]))),
-        ("fig3cd_2d_6x6_peak", float(np.max(d3_cd["d2_6"]))),
-        ("figA1_6x6_nc1", float(d_a1["vals_2d"][0])),
-        ("figA1_6x6_nc2", float(d_a1["vals_2d"][1])),
-        ("figA1_6x6_nc3", float(d_a1["vals_2d"][2])),
-        ("figA1_6x6_nc4", float(d_a1["vals_2d"][3])),
-        ("figA1_32x1_nc1", float(d_a1["vals_1d"][0])),
-        ("figA1_32x1_nc2", float(d_a1["vals_1d"][1])),
-        ("figA1_32x1_nc3", float(d_a1["vals_1d"][2])),
-        ("figA1_32x1_nc4", float(d_a1["vals_1d"][3])),
-        ("wall_fig2ab_s", float(d_ab["wall_s"])),
-        ("wall_fig2cd_s", float(d_cd["wall_s"])),
-        ("wall_fig2ef_s", float(d_ef["wall_s"])),
-        ("wall_fig3ab_s", float(d3_ab["wall_s"])),
-        ("wall_fig3cd_s", float(d3_cd["wall_s"])),
-        ("wall_figA1_s", float(d_a1["wall_s"])),
+def write_summary_csv(d_ab: dict, d_cd: dict, d_ef: dict, d3_ab: dict, d3_cd: dict, d_a1: dict, d_dt: dict) -> None:
+    """Write `summary.csv` (metric, value, standard error) and `timings.json` from the cached datasets."""
+    lind = np.isin(d_cd["F_grid"], d_cd["F_lindblad"])
+    rows: list[tuple[str, float, float | None]] = [
+        *((f"fig2ab_nc{nc}_median_rel_err", float(np.median(d_ab[f"err_nc{nc}"][50:])), None) for nc in (1, 2, 4, 6)),
+        ("fig2cd_exact_sse_vs_lindblad_npi_max_abs", float(np.max(np.abs(d_cd["npi_exact"][lind] - d_cd["npi_lindblad"]))), None),
+        ("fig2cd_svmg_vs_exact_npi_max_abs", float(np.max(np.abs(d_cd["npi_svmg"] - d_cd["npi_exact"]))), None),
+        ("fig2cd_svmg_vs_exact_s2_max_abs", float(np.max(np.abs(d_cd["s2_svmg"] - d_cd["s2_exact"]))), None),
+        ("fig2ef_mf_peak_npi_per_N", float(np.max(d_ef["npi_mf"])), None),
+        ("fig2ef_N1024_peak_npi_per_N", float(np.max(d_ef["npi_norm"][-1])), None),
+        ("fig2ef_mf_peak_s2", float(np.max(d_ef["s2_mf"])), None),
     ]
-    with summary_path.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        w.writerow(["metric", "value"])
-        for k, v in rows:
-            w.writerow([k, f"{v:.6g}"])
-    timings = {k: v for k, v in rows if k.startswith("wall_")}
+    units = {
+        f"{prefix}_{name}": unit
+        for prefix, group in [("fig3cd", d3_cd), ("figA1", d_a1), ("dtconv", d_dt)]
+        for name, unit in group.items()
+    }
+    for name, unit in units.items():
+        mean, se = _mean_se(unit["per_traj"])
+        rows += [(f"{name}_F{F:g}_npi_per_N", float(m), float(e)) for F, m, e in zip(unit["F"], mean, se)]
+    walls = {"fig2ab": d_ab, "fig2cd": d_cd, "fig2ef": d_ef, "fig3ab": d3_ab, **units}
+    timings = {f"wall_{name}_s": float(d["wall_s"]) for name, d in walls.items()}
     timings["wall_total_s"] = sum(timings.values())
-    (DATA_DIR / "timings.json").write_text(json.dumps(timings, indent=2), encoding="utf-8")
+    with (DATA_DIR / "summary.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["metric", "value", "standard_error"])
+        w.writerows([k, f"{v:.6g}", "" if e is None else f"{e:.3g}"] for k, v, e in rows)
+    (DATA_DIR / "timings.json").write_text(json.dumps(timings, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> None:
+    stage_names = ["fig2ab", "fig2cd", "fig2ef", "fig3ab", *UNIT_NAMES]
     parser = argparse.ArgumentParser(description="Reproduce arXiv:2609.30225 Figs. 2, 3, and A1.")
-    parser.add_argument("--fig", choices=["all", "2", "3", "a1"], default="all")
-    parser.add_argument("--plot-only", action="store_true", help="Plot from cached .npz files without recomputing.")
+    parser.add_argument("--fig", choices=["all", "2", "3", "a1", "dt"], default="all")
+    parser.add_argument("--stage", choices=stage_names, metavar="STAGE", help="Compute one cached stage and exit.")
+    parser.add_argument("--list-stages", action="store_true", help="Print the stage names and exit.")
+    parser.add_argument("--plot-only", action="store_true", help="Ignore --force; stages missing from the cache are still computed.")
     parser.add_argument("--force", action="store_true", help="Recompute even if cached .npz exists.")
-    parser.add_argument("--cluster", action="store_true", help="Use higher trajectory counts and finer dt=1e-4.")
+    parser.add_argument("--cluster", action="store_true", help="Finer time steps, longer averaging and more trajectories.")
+    parser.add_argument("--workers", type=int, default=1, help="Processes sharing the trajectories of a sweep.")
     args = parser.parse_args()
+    kw = dict(force=args.force and not args.plot_only, cluster=args.cluster)
+    pooled = dict(kw, workers=args.workers)
+    stages = {
+        "fig2ab": functools.partial(compute_fig2ab, **kw),
+        "fig2cd": functools.partial(compute_fig2cd, **pooled),
+        "fig2ef": functools.partial(compute_fig2ef, **kw),
+        "fig3ab": functools.partial(compute_fig3ab, **kw),
+        **{name: functools.partial(compute_lattice_unit, name, **pooled) for name in UNIT_NAMES},
+    }
 
     t_all = time.perf_counter()
+    if args.list_stages:
+        print("\n".join(stages))
+        return
+    if args.stage:
+        stages[args.stage]()
+        return
     if args.fig in ("all", "2"):
-        d_ab = compute_fig2ab(force=args.force and not args.plot_only, cluster=args.cluster)
-        d_cd = compute_fig2cd(force=args.force and not args.plot_only, cluster=args.cluster)
-        d_ef = compute_fig2ef(force=args.force and not args.plot_only, cluster=args.cluster)
+        d_ab, d_cd, d_ef = stages["fig2ab"](), stages["fig2cd"](), stages["fig2ef"]()
         plot_fig2(d_ab, d_cd, d_ef)
     if args.fig in ("all", "3"):
-        d3_ab = compute_fig3ab(force=args.force and not args.plot_only)
-        d3_cd = compute_fig3cd(force=args.force and not args.plot_only, cluster=args.cluster)
-        plot_fig3(d3_ab, d3_cd)
+        d3_ab, d3_cd = stages["fig3ab"](), compute_units("fig3cd_", **pooled)
+        plot_fig3(d3_ab, d3_cd, compute_fig3_mean_field(force=kw["force"]))
     if args.fig in ("all", "a1"):
-        d_a1 = compute_figA1(force=args.force and not args.plot_only, cluster=args.cluster)
+        d_a1 = compute_units("figA1_", **pooled)
         plot_figA1(d_a1)
+    if args.fig in ("all", "dt"):
+        d_dt = compute_units("dtconv_", **pooled)
 
     if args.fig == "all":
-        write_summary_csv(d_ab, d_cd, d_ef, d3_ab, d3_cd, d_a1)
+        write_summary_csv(d_ab, d_cd, d_ef, d3_ab, d3_cd, d_a1, d_dt)
     print(f"Total script elapsed: {time.perf_counter() - t_all:.2f}s")
 
 
