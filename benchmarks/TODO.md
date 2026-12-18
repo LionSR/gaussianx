@@ -20,6 +20,12 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Wei, Shi et al. (2025) · Figs. 1–2](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wei-run-sizes)<br>
     **Partial** **System size** Tag each point as cached or new. Record both lead lengths for each transport run.
 
+- [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. 5(B)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-subradiant-detuning)<br>
+     Check whether the plotted detuning is the subradiant root 1.6514 J or the rounded 1.65 J.
+
+- [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. S5(a-c)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-emitter-position)<br>
+     Identify the site meant by the middle of the bath and compare the oscillation period.
+
 
 ## To reproduce
 
@@ -60,6 +66,9 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 
 - [ ] **[Bravyi & Gosset (2017) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bravyi_gosset_2017_impurity/#bravyi-2017-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bravyi-lower-bound)<br>
     **Partial** **Method** Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
+
+- [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Table S1](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-table-s1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-bath-table)<br>
+    **Partial** Add the three other baths and check each Yes or No entry of the table for an emitter in the middle of the gap.
 
 
 ### Bath resolution and lattice size
@@ -237,6 +246,21 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Superconductivity · The staggered gap in Fig. 3(a)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2020_thermal/#note-the-staggered-gap-in-fig-3a)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-staggered-pairing-gap)<br>
     **S4** **C3** **Convergence** Repeat both cuts with the same initial states, continuation steps and stopping tolerances to identify the solution branch.
+
+- [ ] **[Topological waveguide · Amplitude scale of the bound states in Fig. 3A](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-amplitude-scale-of-the-bound-states-in-fig-3a)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-bound-state-scale)<br>
+    **S2** **C3** **Inferred** **Convention** Find the quantity and normalization used for the bars.
+
+- [ ] **[Topological waveguide · Definition of the localization length in Fig. 3B](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-definition-of-the-localization-length-in-fig-3b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-localization-fit)<br>
+    **Inferred** **Missing input** Find the fit used for a disordered bound state, then recompute the means and deviations.
+
+- [ ] **[Topological waveguide · Chemical potentials in the right column of Fig. 4B](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-chemical-potentials-in-the-right-column-of-fig-4b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-chemical-potentials)<br>
+    **Missing input** Find the chemical potentials of the plotted curves and the definition used at zero distance.
+
+- [ ] **[Topological waveguide · Prefactor of the long-time expansion in Sec. S2](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-prefactor-of-the-long-time-expansion-in-sec-s2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-edge-decay-prefactor)<br>
+    **S1** **C5** **Formula** Compare with the supplement published in Science Advances.
+
+- [ ] **[Topological waveguide · Sign in the three-level frequency of Sec. S5](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#note-sign-in-the-three-level-frequency-of-sec-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-three-level-frequency)<br>
+    **S1** **C5** **Formula** Compare with the supplement published in Science Advances.
 
 - [ ] **[Trapped ions · Energy offsets in Fig. S3](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/knoerzer_2021_ions/#note-energy-offsets-in-fig-s3)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ion-energy-offsets)<br>
     **S2** **C3** **Settings** **Convergence** Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
