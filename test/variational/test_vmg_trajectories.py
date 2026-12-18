@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import jax
@@ -406,3 +407,26 @@ def test_pytree_vmap_and_lowrank_lattice_execution():
         spec_1d = vt.DrivenBoseHubbardSpec.chain_1d(4, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
         assert len(spec.edges) == len(spec_1d.edges) == 4
         np.testing.assert_allclose(spec.J, spec_1d.J, atol=1e-15)
+
+
+def test_dimer_references_vmap_over_drive_strength():
+    """Exact Fock SSE and TWA references traced over `spec.F` reproduce the per-drive calls."""
+    with jax.enable_x64():
+        base = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
+        Fs = jnp.asarray([1.5, 4.5])
+        dt, n_steps = 2e-3, 200
+        dZ = jax.vmap(lambda k: vt.sample_heterodyne_noise(k, n_steps, 2, dt))(jax.random.split(jax.random.PRNGKey(3), 2))
+        twa_keys = jax.random.split(jax.random.PRNGKey(4), 2 * 8).reshape((2, 8, -1))
+
+        def fock(F, dz):
+            return vt.exact_fock_dimer_sse(dataclasses.replace(base, F=F), n_cut=12, dt=dt, dZ_conj=dz, stride=20)
+
+        def twa(F, ks):
+            return vt.twa_dimer_steady(dataclasses.replace(base, F=F), n_steps=200, burn_in=50, keys=ks)["n_pi"]
+
+        fock_batch = jax.jit(jax.vmap(fock))(Fs, dZ)
+        twa_batch = jax.vmap(twa)(Fs, twa_keys)
+        for i, F in enumerate(Fs):
+            for got, want in zip(fock_batch, fock(float(F), dZ[i])):
+                np.testing.assert_allclose(got[i], want, rtol=1e-11, atol=1e-13)
+            np.testing.assert_allclose(twa_batch[i], twa(float(F), twa_keys[i]), rtol=1e-11)

@@ -1819,7 +1819,8 @@ def exact_fock_dimer_sse(
     only sees the drive, hopping and measurement terms and stays stable as `n_cut` grows.
 
     Returns `(psi_final, n_pi_traj, s2_traj)` sampled every `stride` steps.
-    Composable with `jax.jit` and `jax.vmap` over batches of `dZ_conj`.
+    Composable with `jax.jit` and `jax.vmap` over batches of `dZ_conj`; `spec.F` and `spec.U`
+    may be traced scalars, so a drive or interaction sweep vmaps over `dataclasses.replace(spec, F=F)`.
     """
     if spec.n_modes != 2:
         raise ValueError(f"exact_fock_dimer_sse requires n_modes == 2, got {spec.n_modes}.")
@@ -1827,10 +1828,8 @@ def exact_fock_dimer_sse(
     sq = jnp.sqrt(jnp.arange(1, n_cut, dtype=jnp.float64))
     n1_g, n2_g = ns[:, None], ns[None, :]
     n_tot_g = n1_g + n2_g
-    diag_H = -float(spec.Delta) * n_tot_g + 0.5 * float(spec.U) * (
-        n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0)
-    )
-    F_v = float(spec.F)
+    diag_H = -float(spec.Delta) * n_tot_g + 0.5 * spec.U * (n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0))
+    F_v = spec.F
     J_v = float(spec.J)
     gamma = float(spec.gamma)
     sqrt_g = math.sqrt(gamma)
@@ -1990,10 +1989,11 @@ def twa_dimer_steady(
     $d\alpha_j = -i[(-\Delta - i\tfrac{\gamma}{2} + U(|\alpha_j|^2 - 1))\alpha_j - J\alpha_{\bar{j}} + F]\,dt + \sqrt{\tfrac{\gamma}{2}}\,dZ_j$
     from Gaussian vacuum samples $\alpha_j(0) \sim \mathcal{CN}(0, \tfrac{1}{2})$
     and evaluates $\langle\hat{n}_\pi\rangle_{\mathrm{TWA}} = \mathbb{E}[|\alpha_\pi|^2] - \tfrac{1}{2}$.
+    `spec.F` and `spec.U` may be traced scalars, so the function vmaps over a drive or interaction sweep.
     """
-    U = float(spec.U)
+    U = spec.U
     Delta = float(spec.Delta)
-    F = float(spec.F)
+    F = spec.F
     J = float(spec.J)
     gamma = float(spec.gamma)
     dt_j = jnp.asarray(dt, dtype=jnp.float64)
