@@ -1,6 +1,6 @@
 # Reproducing the papers
 
-This folder reproduces 34 papers across 18 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, spin glasses, Hubbard–Holstein and trapped-ion Rabi–Hubbard models, Gaussian foundations and purification optimization, multi-Gaussian states, and Fermi–Hubbard models.
+This folder reproduces 36 papers across 19 benchmark families: non-Gaussian dynamics, lattice gauge theories, quantum impurities, Bose and Fermi polarons, dipolar BEC droplets, spin glasses, Hubbard–Holstein and trapped-ion Rabi–Hubbard models, Gaussian foundations and purification optimization, multi-Gaussian states, and Fermi–Hubbard models.
 
 - **Setup:** Use Python 3.12+ and `uv pip install -e '.[benchmarks]'` at the repo root. Core code needs JAX, Equinox, Fermix, Optimistix, Lineax, Optax, and msgspec. Digitization scripts (`digitize.py`) also need `.[digitize]` (SciPy). Start with [one state, several methods](methods/compare.py).
 - **Scope:** Each row separates direct checks against published data from runs at published parameters. A small residual shows local stationarity, not a global optimum.
@@ -56,6 +56,12 @@ This folder reproduces 34 papers across 18 benchmark families: non-Gaussian dyna
 | Tables / Benchmarks | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | Tables V–VI & `GaussianOptimizationExamples.nb` | [Conjecture 1 exact Fock vs. Gaussian EoP, all 90 Table VI Klein–Gordon & critical Ising entries, CoP, and Cayley GD vs. `RiemannianCG` traces](gaussian_purification/README.md) ([Table V](gaussian_purification/repro_2009_table5_conjecture1.pdf), [Table VI](gaussian_purification/repro_2009_table6_conjecture2.pdf), [CoP & convergence](gaussian_purification/repro_2009_cop_and_convergence.pdf)) via `observable.purification` and `models.gaussian_purification` | Runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`) in `94.3 s` total (`86.1 s` compute). Matches all 5 Table V Gaussian entries to `4.93e-9` and exact Fock non-Gaussian EoP to `5.95e-15` (flagging the `XYoddcmRes` phase-factor erratum in Table V and verifying Conjecture 1 on the true even-parity critical Ising ground state to `7.60e-15`). Matches all 90 Table VI entries to `4.76e-8` (Klein–Gordon) and `8.68e-7` (Ising, strictly equal or lower on all 45 cells). Matches all 4 ancillary notebook EoP/CoP benchmarks and documents the Table IV / `GOCoPFerm` factor-of-$1/\sqrt{2}$ typo. |
+
+## Wang, Guo, Yi & Shi, [self-bound states of dipolar Bose–Einstein condensates](https://arxiv.org/abs/2002.11298)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1–6 | [Cylindrical zero-aliasing dipolar BEC GST & eGPE solver](dipolar_bec/README.md) ([Fig. 1 PND](dipolar_bec/repro_2002_fig1.pdf), [Fig. 2 phase diagram & cuts](dipolar_bec/repro_2002_fig2.pdf), [Fig. 3 density & width](dipolar_bec/repro_2002_fig3.pdf), [Fig. 4 $^{162}\mathrm{Dy}$ $N_c$](dipolar_bec/repro_2002_fig4.pdf), [Fig. 5 NPSMs](dipolar_bec/repro_2002_fig5.pdf), [Fig. 6 profiles](dipolar_bec/repro_2002_fig6.pdf)) via `models.dipolar_bec` | Runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`) in `1196.2 s` total (`1189.3 s` compute). Reproduces EG/SBG/SBL boundaries, $N=1000$ jump ($\varepsilon_{\mathrm{dd}} \in [1.792, 1.810]$) and energies ($0.427, 1.766, 0.732\,\mu\mathrm{K}$ at $\varepsilon_{\mathrm{dd}}=2.4$), $^{162}\mathrm{Dy}$ $N_c(a_s)$ to `0.1%–3.6%` over $a_s \in [90, 105]\,a_B$, and hollow gas-shell profiles at $N=700$. Documents two verified errata in Eq. (7) and Fig. 1: Gerry–Knight opposite-sign squeeze operator ($\xi \leftrightarrow -\xi$; exact Eq. (6) Wick variance is $\sigma_N = 431.2$ vs. sharp amplitude-squeezed edge in Fig. 1) and omitted $\sqrt{N_c}$ in printed Eq. (7). |
 
 ## Schindler et al., [Quantum Sherrington–Kirkpatrick model](https://arxiv.org/abs/2204.02923) & Guaita et al., [generalized coherent states](https://arxiv.org/abs/2012.12162)
 

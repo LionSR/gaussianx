@@ -65,9 +65,9 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 
 ---
 
-## Master 35-Paper Coverage Rollup
+## Master 36-Paper Coverage Rollup
 
-**Grand total across all 35 papers:** **330** published items · **251 / 251** numerical figures + **15 / 15** numerical tables (**266 / 266 = 100%** reproduced 1-to-1) · **64** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
+**Grand total across all 36 papers:** **336** published items · **257 / 257** numerical figures + **15 / 15** numerical tables (**272 / 272 = 100%** reproduced 1-to-1) · **64** non-numerical items (schematics, conceptual/formula tables, experimental calibration spectroscopy, and 1 HPC core-scaling plot) excluded.
 
 | arXiv ID | Paper | Total | Numerical Figs | Numerical Tables | Excluded (Non-Num.) | Reproduced 1-to-1 | Page |
 |---|---|---:|---:|---:|---:|---|---|
@@ -83,6 +83,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [2009.11884](https://arxiv.org/abs/2009.11884) | Windt, Jahn, Eisert & Hackl (2021) | 9 | 0 | 2 | 7 | **2 / 2 tabs** | [View](bosonic_geometry/windt_2021_gaussian_opt.md) |
 | [2010.15518](https://arxiv.org/abs/2010.15518) | Hackl & Bianchi (2021) | 2 | 0 | 0 | 2 | **Pure theory (0 / 0)** | [View](bosonic_geometry/foundations_u3.md) |
 | [2409.11628](https://arxiv.org/abs/2409.11628) | Guaita, Hackl & Quella (2024) | 10 | 3 | 0 | 7 | **3 / 3 figs** | [View](bosonic_geometry/foundations_u3.md) |
+| [2002.11298](https://arxiv.org/abs/2002.11298) | Wang, Guo, Yi & Shi (2020) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](bosonic_geometry/wang_2020_dipolar_bec.md) |
 | [2204.02923](https://arxiv.org/abs/2204.02923) | Schindler et al. (2022) | 6 | 6 | 0 | 0 | **6 / 6 figs** | [View](spin_glasses/schindler_2022_qsk.md) |
 | [2012.12162](https://arxiv.org/abs/2012.12162) | Guaita et al. (2021) | 0 | 0 | 0 | 0 | **Pure theory (0 / 0)** | [View](spin_glasses/schindler_2022_qsk.md) |
 | [1805.05190](https://arxiv.org/abs/1805.05190) | Sala et al. (2018 PRD) | 7 | 6 | 1 | 0 | **6 / 6 figs · 1 / 1 tab** | [View](lgt/sala_2018_lgt.md) |
@@ -106,7 +107,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | [1305.4577](https://arxiv.org/abs/1305.4577) | Kraus, Lewenstein & Cirac (2013) | 4 | 1 | 1 | 2 | **1 / 1 fig · 1 / 1 tab** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1206.3102](https://arxiv.org/abs/1206.3102) | Kraus & Osborne (2012) | 2 | 1 | 0 | 1 | **1 / 1 fig** | [View](fermi_hubbard/kraus_hubbard.md) |
 | [1205.5113](https://arxiv.org/abs/1205.5113) | Kraus & Osborne (2013) | 7 | 2 | 4 | 1 | **2 / 2 figs · 4 / 4 tabs** | [View](fermi_hubbard/kraus_osborne_2012_dispersion.md) |
-| **Total** | **35 papers** | **330** | **251** | **15** | **64** | **266 / 266 (100%)** | — |
+| **Total** | **36 papers** | **336** | **257** | **15** | **64** | **272 / 272 (100%)** | — |
 
 ---
 
@@ -129,6 +130,7 @@ Component checks (Hubbard dimers, buffer reuse, moving frames, Pfaffians, and Is
 | Hackl et al. ([2004.01015](https://arxiv.org/abs/2004.01015)) | Non-Kähler Lagrangian, McLachlan, energy-constrained, and Kählerized TDVP | [View comparisons](bosonic_geometry/hackl_2020_geometry.md) |
 | Windt, Jahn, Eisert & Hackl ([2009.11884](https://arxiv.org/abs/2009.11884)) | Lie-group Riemannian optimization on $\mathrm{Sp}(2N)$ & $\mathrm{O}(2N)$ purifications: Klein–Gordon & critical Ising EoP (Tables V–VI), exact Fock Conjecture 1, and CoP | [View comparisons](bosonic_geometry/windt_2021_gaussian_opt.md) |
 | Hackl–Bianchi ([2010.15518](https://arxiv.org/abs/2010.15518)), Guaita–Hackl–Quella ([2409.11628](https://arxiv.org/abs/2409.11628)) | Kähler Schmidt bipartitions, exact $\mathrm{Mp}(2N)/\mathrm{Spin}(2N)$ lifts, $U_3$ filter, two-impurity Kondo | [View comparisons](bosonic_geometry/foundations_u3.md) |
+| Wang, Guo, Yi & Shi ([2002.11298](https://arxiv.org/abs/2002.11298)) | Continuum 3D cylindrical dipolar $^{164}\mathrm{Dy}$/$^{162}\mathrm{Dy}$ BEC GST: EG/SBG/SBL phase diagram, hollow gas-shell profiles, NPSMs, PND, and eGPE comparison | [View comparisons](bosonic_geometry/wang_2020_dipolar_bec.md) |
 
 ## Spin glasses and generalized coherent states
 
