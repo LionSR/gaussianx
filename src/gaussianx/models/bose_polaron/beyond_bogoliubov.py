@@ -121,8 +121,12 @@ def _scaled_mod_sph_bessel(l_max: int, z: np.ndarray) -> np.ndarray:
     return out.reshape((l_max + 1,) + shape)
 
 
-def _sph_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
-    r"""Compute spherical Bessel $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$."""
+def spherical_bessel_j(l_max: int, x: np.ndarray) -> np.ndarray:
+    r"""Spherical Bessel functions $j_\ell(x)$ for $\ell = 0, \dots, \ell_{\max}$ and $x \ge 0$, of shape `(l_max + 1, *x.shape)`.
+
+    Uses downward recurrence at small arguments and upward recurrence elsewhere, where
+    each is stable.
+    """
     x_arr = np.asarray(x, dtype=np.float64)
     shape = x_arr.shape
     xf = x_arr.ravel()
@@ -256,7 +260,7 @@ def spherical_bessel_transform_alias_free(
     lam = float(np.sum(w_np)) if cutoff is None else float(cutoff)
     k_dense, wk = _dense_hankel_grid(lam, n_ir, n_uv)
     V_dense = _pchip_amplitudes(k_np, w_np, v_np.reshape((k_np.size, -1)), lam, k_dense)
-    out = (_sph_bessel_j(int(l), np.outer(r_np, k_dense))[int(l)] * wk) @ V_dense
+    out = (spherical_bessel_j(int(l), np.outer(r_np, k_dense))[int(l)] * wk) @ V_dense
     return out.reshape(r_np.shape + v_np.shape[1:])
 
 
@@ -505,7 +509,7 @@ class BeyondBogoliubovBosePolaron:
         self.rw, self.Nr = self.wr * (self.r**2), int(self.r.size)
 
         sinc_env = np.sinc(np.outer(self.r, self.w) / (2.0 * math.pi))
-        self.T = _sph_bessel_j(self.l_max, np.outer(self.r, self.k)) * (np.sqrt(2.0 * self.w / math.pi) * self.k)[None, None, :] * sinc_env[None]
+        self.T = spherical_bessel_j(self.l_max, np.outer(self.r, self.k)) * (np.sqrt(2.0 * self.w / math.pi) * self.k)[None, None, :] * sinc_env[None]
         self.T_phi = self.T[0] / math.sqrt(4.0 * math.pi)
 
         # Positive-definite finite-range + contact-tail radial repulsion kernel K_unit[L, a, b]:
@@ -743,7 +747,7 @@ class BeyondBogoliubovBosePolaron:
         r_np = np.asarray(r_eval, dtype=np.float64)
         cutoff = float(self.grid.cutoff)
         k_dense, wk = _dense_hankel_grid(cutoff, n_ir, n_uv)
-        T_dense = _sph_bessel_j(self.l_max, np.outer(r_np, k_dense)) * wk
+        T_dense = spherical_bessel_j(self.l_max, np.outer(r_np, k_dense)) * wk
 
         def to_r(V: np.ndarray) -> np.ndarray:
             """Alias-free transforms of the columns of `V` in every channel, shape `(l_max + 1, Nr, m)`."""

@@ -598,10 +598,10 @@ def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
     t0 = time.perf_counter()
     s2_base = rh.rabi_hubbard_qpt_experiment(2, 0.0, trap_shift_khz=task.trap_shift_khz)
     cuts = tuple(int(c) for c in task.mode_cutoffs)
-    space, H0_op, _, V_modes = rh._build_rabi_hubbard_fock_operator(
+    space, H0_op, _, V_modes = rh.rabi_hubbard_fock_operator(
         s2_base.with_g(0.0), mode_basis="collective", mode_cutoffs=cuts
     )
-    _, H1_op, _, _ = rh._build_rabi_hubbard_fock_operator(
+    _, H1_op, _, _ = rh.rabi_hubbard_fock_operator(
         s2_base.with_g(1.0), mode_basis="collective", mode_cutoffs=cuts
     )
     d_spin, d_bos = 4, cuts[0] * cuts[1]
@@ -633,7 +633,7 @@ def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
     max_tail = 0.0
     for k in range(int(task.n_steps) + 1):
         t_ms = k * dt_step
-        sz, _, _, _, ncol, tail, _ = rh._fock_observables(psi, 2, cuts, V_modes, "collective")
+        sz, _, _, _, ncol, tail, _ = rh.rabi_hubbard_fock_observables(psi, 2, cuts, V_modes, "collective")
         max_tail = max(max_tail, float(tail))
         rows.append(
             {
