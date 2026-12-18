@@ -305,6 +305,87 @@ def lanczos_ground_state_restarted(
     return e_fin, v_fin.reshape(shape)
 
 
+def lanczos_extremal_eigs(
+    matvec,
+    v0: Array,
+    *,
+    k: int = 2,
+    m: int = 32,
+    largest: bool = True,
+    by_magnitude: bool = False,
+) -> tuple[Array, Array]:
+    r"""Single-pass CGS2 reorthogonalized Hermitian Lanczos extremal eigenpairs `(evals, evecs)`.
+
+    Computes the `k` extremal eigenvalues and corresponding Ritz vectors of a Hermitian
+    linear operator `matvec` using an `m`-dimensional Krylov subspace built from `v0`.
+
+    Parameters
+    ----------
+    matvec : Callable[[Array], Array]
+        Hermitian linear operator mapping shape `v0.shape` to `v0.shape`.
+    v0 : Array
+        Starting vector (arbitrary shape; flattened internally).
+    k : int, optional
+        Number of extremal eigenpairs to return (default `2`).
+    m : int, optional
+        Krylov subspace dimension (default `32`, clamped to `v0.size`).
+    largest : bool, optional
+        If `True` (default), return the `k` largest algebraic eigenvalues (descending);
+        if `False`, return the `k` smallest algebraic eigenvalues (ascending).
+    by_magnitude : bool, optional
+        If `True`, select the `k` eigenvalues with largest absolute value $|\lambda|$
+        (descending), useful for real symmetric transfer operators with negative
+        subleading eigenvalues.
+
+    Returns
+    -------
+    evals : Array
+        Selected eigenvalues of shape `(k,)`.
+    evecs : Array
+        Corresponding normalized Ritz vectors of shape `(k, *v0.shape)`.
+    """
+    v_arr = jnp.asarray(v0)
+    shape = v_arr.shape
+    m_eff = min(int(m), int(v_arr.size))
+    k_eff = min(int(k), m_eff)
+    if k_eff < 1:
+        raise ValueError(f"Expected non-empty v0 and k, m >= 1, got shape={shape}, k={k}, m={m}.")
+
+    def mv_flat(vec: Array) -> Array:
+        return matvec(vec.reshape(shape)).ravel()
+
+    V, alphas, betas, active_mask, _ = _lanczos_reorth(mv_flat, v_arr.ravel(), m_eff)
+    rdtype = alphas.dtype
+    bound = (
+        jnp.max(jnp.where(active_mask, jnp.abs(alphas), jnp.asarray(0.0, dtype=rdtype)))
+        + 2.0 * jnp.sum(jnp.abs(betas))
+        + jnp.asarray(1.0, dtype=rdtype)
+    )
+    if by_magnitude:
+        pad_val = jnp.asarray(0.0, dtype=rdtype)
+    elif largest:
+        pad_val = -bound
+    else:
+        pad_val = bound
+
+    T = _build_tridiag(jnp.where(active_mask, alphas, pad_val), betas)
+    evals_all, evecs_all = jnp.linalg.eigh(T)
+    if by_magnitude:
+        order = jnp.argsort(-jnp.abs(evals_all))[:k_eff]
+    elif largest:
+        order = jnp.arange(m_eff - 1, m_eff - 1 - k_eff, -1)
+    else:
+        order = jnp.arange(k_eff)
+
+    sel_evals = evals_all[order]
+    sel_coeffs = jnp.where(active_mask[:, None], evecs_all[:, order], jnp.asarray(0.0, dtype=rdtype))
+    # sel_coeffs: (m_eff, k_eff), V: (m_eff, D) -> (k_eff, D)
+    ritz = sel_coeffs.T.astype(V.dtype) @ V
+    norms = jnp.linalg.norm(ritz, axis=-1, keepdims=True).real
+    ritz = ritz / jnp.where(norms > 0, norms, jnp.asarray(1.0, dtype=rdtype))
+    return sel_evals, ritz.reshape((k_eff,) + shape)
+
+
 def krylov_expm_multiply(
     matvec,
     v0: Array,
