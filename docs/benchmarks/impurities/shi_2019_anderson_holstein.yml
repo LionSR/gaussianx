@@ -2,18 +2,19 @@ title: Transport through a vibrating molecule
 id: vibrating-andersonholstein-molecular-junction-arxiv190400932
 illustration: junction
 label: Molecular junctions
-scope: Shorter leads
-scope_note: Figures 7–11 use 48 or 60 sites per lead. Figure 12 uses the published length of 100.
+scope: Mixed sizes
+scope_note: Figures 3, 4, 5a–b and 6 use 101 bath sites instead of 100. Figures 7–11 use 48 or 60 sites per lead. Figure 12 uses the published length of 100.
 
 intro: |-
   A brief voltage pulse changes the charge on the molecule. In Fig. 10, follow the current and see how the molecule keeps vibrating after the pulse ends.
 
 papers:
   - arxiv: 1904.00932v1
+    status: Partial
     authors: Shi, Cirac & Demler (2019)
     comparison: Figs. 3–12
     coverage: |-
-      **Shorter leads**{.scope} 48–60 vs 100 sites per lead in Figs. 7–11
+      **Mixed sizes**{.scope} 101 vs 100 bath sites in Figs. 3, 4, 5a–b and 6. 48 or 60 vs 100 sites per lead in Figs. 7–11.
     references:
       appe: A5
       eq45: S3.E53
@@ -45,7 +46,7 @@ modules: |-
   `gaussianx.models.anderson_holstein` (`AndersonHolsteinState`, `AndersonHolsteinHamiltonian`), `gaussianx.models.kondo_parity` (`AndersonParityHamiltonian`), `gaussianx.transformations.parity` (`AndersonParity`) · **Benchmark scripts:** [benchmarks/parity_impurity/reproduce_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1904_00932.py), [benchmarks/parity_impurity/bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py)
 
 compute: |-
-  Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 101$ equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
+  Single CPU workstation & CPU node (float64) · 19.3 s for pure Anderson ($N_{\mathrm{bath}} = 61$) correlations and spectral function · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 100$ or $101$ at equilibrium and $L_{\mathrm{lead}} = 48\text{–}100$ real-time pulses across 4 CPU workers.
 
 content:
   - section: Coverage Summary
@@ -71,24 +72,24 @@ content:
         - - "**Fig. 3**"
           - Pure Anderson ($g = 0$) spin correlations $C_{x,y,z}(j)$
           - $N = 100 \to 101$
-          - Reproduced
+          - "**Partial**{.scope}"
           - |-
             $C(1) = -0.0411, -0.0215, -8.43\times 10^{-3}, -5.00\times 10^{-3}$; $m_z = 0$
         - - "**Fig. 4**"
           - Pure Anderson ($g = 0$) spectral function $\mathcal{A}(\omega)$
           - $N = 100 \to 101$
-          - Reproduced
+          - "**Partial**{.scope}"
           - |-
             $\int\mathcal{A}\,d\omega = 0.9984$; Kondo peak $3.93$ (pub. $3.88$); DO peak at $-0.46$
         - - "**Fig. 5**"
           - Anderson–Holstein equilibrium $n_d(g), x_0(g), C_\alpha(j)$
           - $N = 100 \to 101/100$
-          - Reproduced
+          - "**Partial · panels a–b**{.scope}"
           - Sharp DO jump at $g \approx 0.505$; $C_{\mathrm{DO}}(1) = -4.66, -9.58, -0.55 \times 10^{-3}$
         - - "**Fig. 6**"
           - Anderson–Holstein spectral function $\mathcal{A}(\omega)$ ($g = 0.3, 0.8$)
           - $N = 100 \to 101$
-          - Reproduced (see protocol note)
+          - "**Partial**{.scope} (see protocol note)"
           - |-
             $\int\mathcal{A}\,d\omega \ge 0.9978$; empty-dot peak at $\omega = +1.80$ & 1-ph box at $+2.80$
         - - "**Fig. 7**"
@@ -134,9 +135,9 @@ content:
         caption: |-
           The correlation functions $C_\alpha$ in the Kondo regime (a)–(b) and the double occupation regime (c)–(d), where $\varepsilon_d = -0.5$ and the hopping amplitude $t_0$ is taken as the unit. (a) $U = 1$ and $\Gamma = 0.16$; (b) $U = 1$ and $\Gamma = 0.04$; (c) $U = 0.25$ and $\Gamma = 0.04$; (d) $U = 0.05$ and $\Gamma = 0.04$. *(Note: published caption prints `(c)` twice for the final panel.)*
       calculation:
-        label: $N_{\mathrm{bath}} = 101$
         image: shi_2019_anderson_holstein/repro_1904_fig3_corr_g0.webp
         alt: gaussianx 1904.00932 Fig. 3
+        scope: Partial · 101 vs 100 bath sites
       result: |-
         We fold the two equilibrium leads into one even chain with effective hopping $V_{\mathrm{eff}} = \sqrt{2\Gamma}$ and single-lead correlation $C_\alpha(j) = \tfrac{1}{2} C_\alpha^{\mathrm{even}}(j)$. We solve this model with `AndersonParityHamiltonian` on $N_{\mathrm{bath}} = 101$ sites in the spin-singlet parity sector ($\gamma = -1$, $|m_z| \le 1.2\times 10^{-10}$). Panel (b) uses adiabatic continuation from $\Gamma = 0.16$ to $0.04$. The nearest-site correlations are $C_x(1) = -0.04110$ (a), $-0.02152$ (b), $-8.43\times 10^{-3}$ (c), and $-5.00\times 10^{-3}$ (d). Panels (a, b) show the extended antiferromagnetic Kondo cloud, while panels (c, d) show the weak correlations of the doubly occupied singlet. Across all sites, $C_y = C_z$ holds exactly and $\max|C_x - C_y| \le 1.57\times 10^{-3}$.
 
@@ -151,9 +152,9 @@ content:
         caption: |-
           Electron spectral function in the localized orbital in the Kondo and double occupancy regimes without the electron–phonon interaction. System size is $100$ and the hopping amplitude $t_0$ is taken as the unit: (a) $(U, \varepsilon_d, \Gamma) = (1, -0.5, 0.04)$ in the Kondo regime; (b) $(U, \varepsilon_d, \Gamma) = (0.05, -0.5, 0.04)$ in the double occupancy regime.
       calculation:
-        label: $N_{\mathrm{bath}} = 101$
         image: shi_2019_anderson_holstein/repro_1904_fig4_sf_g0.webp
         alt: gaussianx 1904.00932 Fig. 4
+        scope: Partial · 101 vs 100 bath sites
       result: |-
         We evaluate the retarded Green's function from the Appendix C mean-field formula (`AndersonParityHamiltonian.spectral_function`, $N_{\mathrm{bath}} = 101$, Lorentzian broadening $\delta = 0.01$, $t_{\max} = 300$, $n_t = 3000$). Both panels satisfy the spectral sum rule $\int_{-4}^{4}\mathcal{A}(\omega)\,d\omega = 0.9984$. Panel (a) shows a sharp Kondo resonance at $\omega = 0$ ($\max\mathcal{A} = 3.93$, published $\approx 3.88$), flanked by symmetric Hubbard sidebands near $\omega \approx \pm 0.65\,t_0$. Panel (b) reduces to one broadened HOMO peak at $\omega = -0.46\,t_0$ with $\max\mathcal{A} = 6.61$.
 
@@ -168,9 +169,9 @@ content:
         caption: |-
           The occupation number $n_d$, the displacement $x_0$, and the correlation function $C_\alpha$ in the Kondo regime (a)–(b) and the double occupation regime (c)–(d), where $\varepsilon_d = -0.5$, $\omega_b = 1$, and the hopping amplitude $t_0$ is taken as the unit. (a) $n_d$ and $x_0$ for $U = 1$ and $\Gamma = 0.16$; (b) $C_\alpha$ for $U = 1$ and $\Gamma = 0.16$; (c) $n_d$ and $x_0$ for $U = 0.05$ and $\Gamma = 0.04$; (d) $C_\alpha$ for $U = 0.05$ and $\Gamma = 0.04$.
       calculation:
-        label: $N_{\mathrm{bath}} = 101 / 100$
         image: shi_2019_anderson_holstein/repro_1904_fig5_eq_phonon.webp
         alt: gaussianx 1904.00932 Fig. 5
+        scope: Partial · 101 vs 100 bath sites in a–b
       result: |-
         We run equilibrium sweeps with `AndersonHolsteinHamiltonian` on $N_{\mathrm{bath}} = 101$ for the Kondo regime (a–b, $|m_z| \le 10^{-14}$) and $N_{\mathrm{bath}} = 100$ for double occupation (c–d). Across the crossover in (c–d), we compare both occupied and empty branches. In (a), the occupation $n_d$ falls smoothly from $1.000$ to $0.022$, while the displacement $x_0$ shifts from $0$ to $-3.955$. In (b), Kondo spin correlations weaken monotonically with coupling $g$: $C_x(1) = -0.0410$ ($g = 0.1$), $-0.0229$ ($g = 0.5$), and $-0.00231$ ($g = 0.9$). In (c), $n_d$ drops sharply across the polaronic step from $1.653$ at $g = 0.500$ to $0.299$ at $g = 0.507$. By $g = 1$, it reaches $n_d = 0.0055$ and $x_0 = -3.989$. In (d), $C_x(1)$ strengthens at intermediate coupling because of mixed-valence spin screening. It moves from $-4.66\times 10^{-3}$ ($g = 0.1$) to $-9.58\times 10^{-3}$ ($g = 0.5$), then drops to $-0.55\times 10^{-3}$ ($g = 0.9$, empty orbital).
 
@@ -185,9 +186,10 @@ content:
         caption: |-
           Electron spectral function in the localized orbital in the Kondo and double occupancy regimes including electron–phonon interaction. System size is $100$ and the hopping amplitude $t_0$ is taken as the unit: (a) and (c) $(U, \varepsilon_d, \Gamma) = (1, -0.5, 0.04)$ in the Kondo regime; (b) and (d) $(U, \varepsilon_d, \Gamma) = (0.05, -0.5, 0.04)$ in the double occupancy regime.
       calculation:
-        label: $N_{\mathrm{bath}} = 101$, $g = 0.3, 0.8$
+        label: $g = 0.3, 0.8$
         image: shi_2019_anderson_holstein/repro_1904_fig6_sf_phonon.webp
         alt: gaussianx 1904.00932 Fig. 6
+        scope: Partial · 101 vs 100 bath sites
       result: |-
         We evaluate the phonon-dressed spectral convolution in [Eq. (45)][eq45] of arXiv:1904.00932, $\mathcal{A}(\omega) = -\frac{1}{\pi} e^{-\alpha}\sum_{n=0}^{\infty}\frac{\alpha^n}{n!}\operatorname{Im}[G^>(\omega - n\omega_{\mathrm{re}}) + G^<(\omega + n\omega_{\mathrm{re}})]$, with broadening $\delta = 0.01$ on $N_{\mathrm{bath}} = 101$. We use the published panel couplings $g = 0.3$ (a, b) and $g = 0.8$ (c, d). All four spectral integrals satisfy $\int \mathcal{A}\,d\omega \in [0.9978, 0.9984]$. At $g = 0.3$ ($\omega_{\mathrm{re}} = 1.009/1.005$, $\alpha = 0.037/0.029$), panel (a) keeps the Kondo peak at $\omega = +0.03$ ($\max\mathcal{A} = 5.40$) and asymmetric Hubbard sidebands. Its 1-phonon shake-off peaks sit inside the dotted boxes near $\omega \approx \pm 1.0$. Panel (b) shifts the HOMO peak to $\omega = -0.40$ ($\max\mathcal{A} = 6.50$), with its 1-phonon sideband near $\omega \approx -1.40$. At $g = 0.8$, the orbital empties ($n_d = 0.014$, $x_0 = -3.18$, $\alpha = 0.057$). Panels (c) and (d) collapse onto a lifted polaron peak at $\omega = +1.80/+1.78$ ($\max\mathcal{A} = 7.71/7.66$). Both also show a 1-phonon shake-off peak near $\omega \approx +2.80$ inside the dotted box.
 

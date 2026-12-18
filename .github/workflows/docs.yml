@@ -28,6 +28,10 @@ jobs:
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
       - run: .venv/bin/mkdocs build --strict
+      - name: Render light and dark PNGs for the media pack
+        run: >-
+          uv run --no-project --python 3.14 --with playwright==1.55.0
+          python docs/scripts/media_png.py site/assets/physics/gaussianx-media.zip
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:

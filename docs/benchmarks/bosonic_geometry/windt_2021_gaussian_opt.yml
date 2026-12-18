@@ -9,9 +9,10 @@ intro: |-
 
 papers:
   - arxiv: 2009.11884v3
+    status: Unconfirmed
     authors: Windt et al. (2021)
     comparison: Tables V–VI
-    coverage: Gaussian purification with 100 table entries
+    coverage: Gaussian purification with 100 table entries. The small gap between the two methods in Table V vanishes in our calculation.
     references:
       eq165: S5.E221
       eq170: S5.EGx142

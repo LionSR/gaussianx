@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 1408.2567v1
+    status: Partial
     authors: Rodríguez-Guzmán et al. (2014)
     comparison: Figs. 2–9, Tables I–II
     coverage: |-
@@ -28,7 +29,7 @@ papers:
 method_label: Rodríguez-Guzmán et al. (2014) · Method and code
 
 citation: |-
-  R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
+  R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 
 method: |-
   `gaussianx.models.hubbard_fed` covers all eight numerical figures (Figs. 2–9) and Tables I–II of [arXiv:1408.2567](https://arxiv.org/abs/1408.2567). Each few-determinant (FED) state uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature for spin projection ($S=0$). Space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times4$ cylinders.
@@ -81,8 +82,6 @@ content:
       - - Fig. 9
         - Projected extended-$s$ $M_{2s}(\mathbf{q})$ and $d_{x^2-y^2}$ $M_{2d}(\mathbf{q})$ pair correlations (v.c. vs. non v.c., $U = 12t$)
         - "**Partial · reduced basis**{.scope}"
-  - text: |-
-      This page compares all 8 physics figures (Figs. 2–9) and both numerical tables (Tables I–II) of Rodríguez-Guzmán, Jiménez-Hoyos, and Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)) with `gaussianx.models.hubbard_fed`. Each Few-Determinant (FED) state is projected onto spin singlet ($S = 0$) and the full lattice space group. Spin projection uses exact Gauss–Legendre $\mathrm{SU}(2)$ $\beta$-quadrature; space-group projection uses $T_{\mathbf{r}} \times D_4$ on square lattices and $T_{\mathbf{r}} \times D_2$ on $16\times 4$ cylinders. Orbital updates use smooth reduced-QR retractions and batch-hoisted $O(N N_e^2)$ bi-orthogonal or division-free SVD cofactors. The function `fed_projected_observables` computes exact translation-averaged all-pairs observables in $O(N^2)$ time.
 
   - note: How the local basis and spin projection differ from the large runs
     body: |-

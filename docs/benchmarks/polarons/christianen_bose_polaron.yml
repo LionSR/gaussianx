@@ -2,17 +2,19 @@ title: Bose polarons and Efimov physics
 id: continuum-bose-polarons-and-efimov-physics-arxiv210803175-230609075
 illustration: bose-polaron
 label: Bose polarons
-subtitle: Impurity in a gas
+scope: Partial comparisons
+scope_note: The 2022 cloud calculation omits the unstable branch. The 2023 cluster profiles use a different basis.
 
 intro: |-
   A mobile impurity recoils when it exchanges momentum with the gas. In the impurity’s rest frame, `gaussianx` treats that recoil as an interaction between excitations of the condensate.
 
 papers:
   - arxiv: 2108.03175v1
+    status: Partial
     anchor: part-i-arxiv210803175-bogoliubov-contact-interaction-bose-polaron-efimov-clusters
     authors: Christianen et al. (2022)
     comparison: Figs. 2–4, 6–9, Table I
-    coverage: Bose polarons and three-body thresholds for six atomic species
+    coverage: Bose polarons and three-body thresholds for six atomic species. Fig. 7 omits unstable branches.
     references:
       2108-eq33: S3.E33
       2108-fig2: S3.F2
@@ -24,10 +26,12 @@ papers:
       2108-fig9: S4.F9
       2108-tablei: S3.T1
   - arxiv: 2306.09075v2
+    status: Partial
     anchor: part-ii-arxiv230609075-finite-range-beyond-bogoliubov-phase-diagram-landau-model
     authors: Christianen et al. (2023)
     comparison: Figs. 1–13
-    coverage: Impurity clusters on finite momentum grids
+    coverage: |-
+      **Different basis**{.scope} Fig. 4 uses a momentum grid in place of Gaussian orbitals. The peaks are taller.
     references:
       2306-eq44: S6.E44
       2306-eq91: A3.E91
@@ -123,7 +127,7 @@ content:
         - - "**Fig. 7**"
           - Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$
           - Numerical
-          - "**Compared**"
+          - "**Partial**{.scope}"
           - GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted
         - - "**Fig. 8**"
           - Li–Cs fractional energy shift $\Delta E / E_{\mathrm{MF}}$ (cubic scale)
@@ -177,7 +181,7 @@ content:
         - - "**Fig. 4**"
           - Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$
           - Numerical
-          - "**Compared**"
+          - "**Partial**{.scope}"
           - Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis
         - - "**Fig. 5**"
           - Multi-density GS & DE energies + dimer / trimer / clusters 1 & 2
@@ -371,6 +375,7 @@ content:
       calculation:
         image: christianen_bose_polaron/repro_2108_fig7_colmech.webp
         alt: gaussianx 2108.03175 Fig. 7
+        scope: Partial · unstable branches omitted
       result: |-
         At $a_B\Lambda = 0.01$ (panel a), breakdown occurs at $a^*\Lambda = -0.516, -0.909, -1.637, -3.584, -5.044$ for $n_0^{-1/3}\Lambda = 5, 10, 20, 50, 100$. The cloud populations are $\langle\hat N_{\mathrm{ex}}\rangle = 15.6, 29.6, 62.4, 127.3, 14.5$, which lie $17\times\text{–}103\times$ above mean field. At $a_B\Lambda = 0.1$ (panel b), breakdown moves to $a^*\Lambda = -0.792, -1.267, -2.141, -4.168, -5.334$, with $4.3\times\text{–}12\times$ enhancement over mean field.
 
@@ -483,6 +488,7 @@ content:
       calculation:
         image: christianen_bose_polaron/repro_2306_fig4_clusterwf.webp
         alt: gaussianx 2306.09075 Fig. 4
+        scope: Partial · different basis
       result: |-
         We solve at $n_0 = 0$ and $a^{-1} = 0$ on a 40-node Gauss–Legendre momentum grid ($l_{\max} = 4$). Radial quadrature extends to $R = 250\,L_g$. As repulsion $a_B/L_g$ increases across $0.90, 1.20, 1.50, 1.80, 2.10$, cluster binding weakens from $E M L_g^2 = -11.45$ to $-0.175$. Meanwhile, the core peak shifts outward from $R/L_g = 0.67$ to $0.99$. Its height drops from $\partial N/\partial R = 79.3\,L_g^{-1}$ to $3.90\,L_g^{-1}$.
 

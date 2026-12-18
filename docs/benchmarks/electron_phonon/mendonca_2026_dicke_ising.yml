@@ -13,6 +13,7 @@ intro: |-
 
 papers:
   - arxiv: 2607.17934v1
+    status: Partial
     authors: Mendonça, Wang & Jachymski (2026)
     comparison: Figs. 2–8
     coverage: Dicke and Dicke–Ising models up to 100 spins. **Partial timing**{.scope} 3 runs vs 500 in Fig. 5(c).

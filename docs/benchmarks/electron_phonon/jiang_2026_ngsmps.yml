@@ -12,6 +12,7 @@ intro: |-
 
 papers:
   - arxiv: 2607.08176v1
+    status: Partial
     authors: Jiang & Shi (2026)
     comparison: Figs. 1–11, Tables I–II
     coverage: |-

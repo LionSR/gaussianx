@@ -7,9 +7,10 @@ intro: GaussianX moves to the electron’s frame and approximates the phonon clo
 
 papers:
   - arxiv: 1707.05902v1
+    status: Unconfirmed
     authors: Shi, Demler & Cirac (2018)
     comparison: Figs. 1–13
-    coverage: 50-site polarons, spin impurities and 2D Holstein lattices
+    coverage: 50-site polarons, spin impurities and 2D Holstein lattices. Fig. 5 peak positions agree, but the widths depend on the spectral window.
     references:
       eq14: S2.E14
       eq115: S4.E123

@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 1005.5284v2
+    status: Partial
     anchor: part-i-kraus-cirac-arxiv10055284-2d-hubbard-ghft
     authors: Kraus & Cirac (2010)
     comparison: Figs. 2–24, Table I
@@ -45,19 +46,21 @@ papers:
       1005-secvia: S6.SS1
       1005-tablei: S4.T1
   - arxiv: 1305.4577v2
+    status: Unconfirmed
     anchor: part-ii-kraus-lewenstein-cirac-arxiv13054577-beyond-gaussian-mathrmfsbs_4
     authors: Kraus, Lewenstein & Cirac (2013)
     comparison: Fig. 2, Table I
-    coverage: Beyond-Gaussian states on a 10 × 10 lattice
+    coverage: Beyond-Gaussian states on a 10 × 10 lattice. The Néel peak in Fig. 2 reaches 60 here and 8 in the paper.
     references:
       1305-eq84: S4.E84
       1305-fig2: S4.F2
       1305-tablei: S4.T1
   - arxiv: 1206.3102v2
+    status: Unconfirmed
     anchor: part-iii-kraus-osborne-arxiv12063102-dissipative-lindblad-tdvp
     authors: Kraus & Osborne (2012)
     comparison: Fig. 2
-    coverage: Dissipation on a four-site ring
+    coverage: Dissipation on a four-site ring. We infer the initial Gaussian state from the curves in Fig. 2.
     references:
       1206-fig2: S4.F2
 method_label: Kraus and collaborators · Methods and code
@@ -747,6 +750,7 @@ content:
         caption: |-
           Numerical results of various correlation functions for $(U, \mu) = (6, -1.5)$. a) Equal-time spin-spin correlation function $C(\vec{y}) = \langle (n_{(\vec{x}+\vec{y})\uparrow} - n_{(\vec{x}+\vec{y})\downarrow})(n_{\vec{x}\uparrow} - n_{\vec{x}\downarrow})\rangle$. b) Magnetic structure factor $S(\vec{k}) = \sum_{\vec{x}} e^{i\vec{k}\cdot\vec{x}} C(\vec{x})$. The sharp peak at $(\pi, \pi)$ is an indicator for the anti-ferromagnetic order inherent in the system. c) Order parameter for anti-ferromagnetic order, $A(\vec{y}) = \langle n_{\vec{x}\uparrow} n_{(\vec{x}+\vec{y})\downarrow}\rangle$.
       calculation:
+        label: larger Néel peak
         image: kraus_hubbard/repro_1305_fig2.webp
         alt: gaussianx 1305.4577 Fig. 2
       result: |-
@@ -789,6 +793,7 @@ content:
         caption: |-
           a) Anti-ferromagnetic order (AF) in the ground state $\rho_0$ of the Hubbard model for $u = 4, \mu = -2$. The steady state $\rho_s$ shows a ferromagnetic order (FM). b) Comparison of the real-time evolution (time $t$ in units of $1/\kappa$) of the dissipative process with the Gaussified version. We present the difference of the CM and the two states $d\Gamma(t) = \|\Gamma_{\rho_G(t)} - \Gamma_{\rho(t)}\|_2$, $d\rho(t) = \|\rho_G(t) - \rho(t)\|_2$. c) Purity, $p_\rho = \mathrm{tr}[\rho^2]$, for the exact (solid) and the Gaussified (dashed) evolution, $\rho_G$. d) Evolution of the particle number $n$ for the two spin states $\sigma_s = \uparrow, \downarrow$ for the real ($\rho$) and Gaussified ($\rho_G$) process.
       calculation:
+        label: inferred initial Gaussian state
         image: kraus_hubbard/repro_1206_fig2.webp
         alt: gaussianx 1206.3102 Fig. 2
       result: |-

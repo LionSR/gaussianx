@@ -3,13 +3,14 @@ id: variational-geometry-of-closed-quantum-systems-arxiv200401015
 illustration: geometry
 label: Variational geometry
 subtitle: Tangent projections
-intro: An independent Fock-space calculation identifies the two orbits in Fig. 4 and reveals a swap in the published legend.
+intro: An independent Fock-space calculation identifies the two orbits in Fig. 4(a) and reveals a swap in the published legend.
 
 papers:
   - arxiv: 2004.01015v4
+    status: Full match
     authors: Hackl et al. (2020)
     comparison: Fig. 4
-    coverage: Tangent projections on a non-Kähler manifold
+    coverage: All four panels agree after correcting the swapped legend labels and using the angle convention of Eq. (272).
     references:
       eq101: S4.E110
       eq271: S5.E315
@@ -24,7 +25,7 @@ citation: |-
   L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 
 method: |-
-  For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the equations on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports `lagrangian`, `mclachlan`, `kahlerized` and `imaginary_time`, conserved-quantity projections and Berry-phase tracking. The extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
+  For Example 20 and Fig. 4, the 256-dimensional Fock calculation checks the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports `lagrangian`, `mclachlan`, `kahlerized` and `imaginary_time`, conserved-quantity projections and Berry-phase tracking. The extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
 
 modules: |-
   `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.linear_response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
@@ -52,10 +53,8 @@ content:
     body: |-
       - **Item:** `arXiv:2004.01015` Fig. [4][fig4] and Example 20 (non-Kähler coherent submanifold, Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277]).
       - **Observation:** Eqs. [(274)][eq274]–[(275)][eq275] and the legend of `figure4.pdf` swap the **Lagrangian** and **McLachlan** labels. True Lagrangian evolution traces the energy-conserving ellipse ($b/a = 0.876$, red solid). True McLachlan evolution traces the particle-number-conserving unit circle (blue dashed). Other differences include $\phi \leftrightarrow 2\phi$ between Eqs. (101) and [(272)][eq272], and an $r \to -r$ sign flip between Ex. 7 and Ex. 20. We also flag the distinction between canonical readout $P_{\mathrm{obs}}$ and $g$-orthogonal projector $P_{\mathrm{orth}}$ in Eq. (271), plus $\sinh(2\phi) \to \sinh(2r)$ in Eq. (277).
-      - **Verification:** We checked all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) with an independent 256-dimensional Fock-space projection in `benchmarks/geometry/`. Lagrangian flow conserves energy identically on closed orbits. McLachlan flow does not conserve energy along non-Kähler trajectories.
-      - **Resolution:** `gaussianx` plots both exact flows with corrected labels and matches Fock-space projection with zero drift.
-  - text: |-
-      This benchmark reproduces Example 20 and Fig. 4 of Hackl et al. (2020) on a two-mode non-Kähler bosonic coherent submanifold. We check every equation against an independent 256-dimensional Fock-space implementation. We also extend the test to a 4D partially Kähler manifold and the Sec. IV.B–C excitation and linear-response formalism. The unified `gaussianx.geometry.project_flow` interface runs all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`), conserved-quantity projections, and Berry-phase tracking.
+      - **Verification:** In panel (a), we checked all four variational principles (`lagrangian`, `mclachlan`, `kahlerized`, `imaginary_time`) with an independent 256-dimensional Fock-space projection in `benchmarks/geometry/`. Lagrangian flow conserves energy identically on closed orbits. McLachlan flow does not conserve energy along non-Kähler trajectories.
+      - **Resolution:** GaussianX plots both projected flows with corrected labels. The Fock-space check uses panel (a).
 
   - section: Figure 4 — Non-Kähler Lagrangian vs McLachlan phase portraits
 
@@ -72,7 +71,7 @@ content:
         image: hackl_2020_geometry/repro_fig4_principles.webp
         alt: gaussianx Fig. 4 Phase Portraits
       result: |-
-        **Agreement:** The integrator matches the exact closed-form evolutions $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. It also matches an independent 256-dimensional Fock-space implementation to $10^{-10}$–$10^{-16}$.
+        **Agreement:** All four panels follow the published curves with the corrected legend and the angle convention of Eq. [(272)][eq272]. The integrator agrees with the closed forms $e^{tK_2}$ and $e^{tK_1}$ to $1.47 \times 10^{-13}$. A separate 256-dimensional Fock-space calculation checks the projections for panel (a) and the exact evolution at $t = 1.5$.
 
         **Scope & limits:** See the [conservation checks for Fig. 4](#note-identify-the-two-flows-in-fig-4-by-their-conserved-quantities) for the curve labels and the differences between Eqs. [(101)][eq101] and [(271)][eq271]–[(277)][eq277].
       limits: true

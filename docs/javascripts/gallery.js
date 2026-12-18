@@ -168,7 +168,66 @@
     button.addEventListener("click", () => showFigure(plot, button, false));
   }
 
+  function filterPapers() {
+    const controls = document.querySelector(".paper-controls[hidden]");
+    if (!controls) return;
+    const filter = controls.querySelector("select");
+    const expand = controls.querySelector("button");
+    const topics = [...document.querySelectorAll(".paper-topic")];
+    function updateButton() {
+      expand.textContent = topics.some((t) => !t.hidden && !t.open)
+        ? "Expand all"
+        : "Collapse all";
+    }
+    expand.onclick = () => {
+      const open = topics.some((t) => !t.hidden && !t.open);
+      for (const topic of topics) topic.open = !topic.hidden && open;
+    };
+    for (const topic of topics) topic.addEventListener("toggle", updateButton);
+    filter.onchange = () => {
+      for (const topic of topics) {
+        const rows = [...topic.querySelectorAll("tbody tr")];
+        for (const row of rows) {
+          const label = row.querySelector("td strong").textContent;
+          row.hidden = !!filter.value && label !== filter.value;
+        }
+        topic.hidden = rows.every((row) => row.hidden);
+        topic.open = !topic.hidden && !!filter.value;
+      }
+      updateButton();
+    };
+    filter.onchange();
+    controls.hidden = false;
+  }
+
+  function revealComparison() {
+    const heading = document.querySelector("article :is(h2,h3,h4):target");
+    if (!heading) return;
+    const topic = heading.closest(".paper-topic");
+    if (topic) {
+      if (topic.hidden) {
+        const filter = document.querySelector(".paper-controls select");
+        filter.value = "";
+        filter.onchange();
+      }
+      topic.open = true;
+      heading.scrollIntoView();
+      return;
+    }
+    // A link to a table should land on its values even with a folded caption.
+    let node = heading.nextElementSibling;
+    while (node && !node.matches("h2,h3,h4,.fig-pair")) {
+      if (node.matches(".comparison-table")) {
+        node.open = true;
+        break;
+      }
+      node = node.nextElementSibling;
+    }
+  }
+
   function enhanceAll() {
+    filterPapers();
+    revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
     const preview = document.querySelector(".physics-preview");
     if (preview && !preview.hasAttribute("aria-haspopup")) {
@@ -194,6 +253,7 @@
       .forEach(enhanceCell);
   }
 
+  window.addEventListener("hashchange", revealComparison);
   if (typeof document$ !== "undefined") {
     document$.subscribe(enhanceAll);
   } else if (document.readyState === "loading") {

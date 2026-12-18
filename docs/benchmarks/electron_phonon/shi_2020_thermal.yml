@@ -9,9 +9,10 @@ intro: |-
 
 papers:
   - arxiv: 1912.11907v1
+    status: Unconfirmed
     authors: Shi, Demler & Cirac (2020)
     comparison: Figs. 1–3
-    coverage: Thermal phases and real-space domains
+    coverage: Thermal phases and real-space domains. The converged solution lacks the small staggered gap in Fig. 3.
     references:
       fig1: S0.F1
       fig2: S0.F2
@@ -146,6 +147,7 @@ content:
         caption: |-
           The SC order parameters and the compressibility along three vertical lines in Fig. 1 obtained using homogeneous Ansaetze. Negative compressibility indicates thermodynamically unstable states and corresponds to phase separation.
       calculation:
+        label: gaps differ in panel a
         image: shi_2020_thermal/repro_fig3ab_temperature.webp
         alt: gaussianx Fig. 3(a,b)
       result: |-

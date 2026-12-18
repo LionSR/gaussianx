@@ -1,7 +1,7 @@
 title: Benchmarks
 
 intro: |-
-  Choose a system to compare gaussianx with the paper, or browse the [figure gallery](../illustrations.md). A **Partial**{.scope} label marks a change in size, basis, sampling or coverage. [Browse by paper](#paper-coverage) or [find a reproduction note](#reproduction-notes).
+  Choose a system, browse the [figure gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [find a reproduction note](#reproduction-notes).
 
 cards:
   - phonon
@@ -48,7 +48,11 @@ running: |-
   ```
 
 coverage: |-
-  The {paper_count} papers include two theory papers. Figure and table numbers follow the cited arXiv version. Open a comparison to see the calculations, any independent checks and which reference curves came from the paper.
+  We count each paper once. A **Partial**{.scope} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
+
+  A **full match** requires agreement across every numerical figure and table at the reported settings. We note any label corrections. **Unconfirmed** means a result differs or a setting had to be inferred. **Theory** papers have no numerical figures or tables.
+
+  Figure and table numbers follow the cited arXiv version. Each comparison lists the calculations, independent checks and published reference curves.
 
 groups:
   electron_phonon:
@@ -68,6 +72,8 @@ groups:
     intro: |-
       [Compare superpositions with exact diagonalization](lcgs/gaussian_superpositions.md).
   fermi_hubbard:
-    title: Fermi–Hubbard (Gaussian, quartet non-Gaussian, and dissipative TDVP)
+    title: Fermi–Hubbard
+    id: fermihubbard-gaussian-quartet-non-gaussian-and-dissipative-tdvp
   gaussian_tn:
-    title: Gaussian tensor networks (GfPEPS and chiral topological states)
+    title: Gaussian tensor networks
+    id: gaussian-tensor-networks-gfpeps-and-chiral-topological-states

@@ -12,6 +12,7 @@ intro: |-
 
 papers:
   - arxiv: 2501.05562v1
+    status: Partial
     authors: Wei, Shi et al. (2025)
     comparison: Figs. 1–10, A1–A3
     coverage: |-

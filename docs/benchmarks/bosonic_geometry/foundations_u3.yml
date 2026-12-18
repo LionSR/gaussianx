@@ -9,14 +9,16 @@ intro: |-
 
 papers:
   - arxiv: 2010.15518v4
+    status: Theory
     authors: Hackl & Bianchi (2021)
-    comparison: Theory
+    comparison: Identities
     coverage: Analytical Gaussian identities checked in Fock space
   - arxiv: 2409.11628v1
+    status: Partial
     anchor: arxiv240911628-figure-4-time-evolution-of-complex-phase
     authors: Guaita, Hackl & Quella (2024)
     comparison: Figs. 4, 6, 8
-    coverage: Phases of Gaussian transformations
+    coverage: Phases of Gaussian transformations. Fig. 4 uses new random Hamiltonians because the paper omits the original draws.
     references:
       2409-eq189: S5.E218
       2409-eq195: S5.E224

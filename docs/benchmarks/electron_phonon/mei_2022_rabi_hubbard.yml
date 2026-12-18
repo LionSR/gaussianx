@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2110.03227v3
+    status: Partial
     authors: Mei et al. (2022)
     comparison: Figs. 2–3, S2, S5–S10
     coverage: |-

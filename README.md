@@ -1,6 +1,6 @@
 # gaussianx
 
-[![Benchmark papers](docs/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
+[![Papers covered and full numerical matches](docs/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
 [![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#navigation)
 [![Tests on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/test.yml?branch=main&label=tests)](https://github.com/LionSR/gaussianx/actions/workflows/test.yml)
 [![Docs on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/docs.yml?branch=main&label=docs)](https://sirui-lu.com/gaussianx/)
@@ -11,14 +11,14 @@
 
 [Quickstart](docs/user_guide/quickstart.ipynb) · [Non-Gaussian states](docs/user_guide/non_gaussian.ipynb) · [Examples](examples/README.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Docs](https://sirui-lu.com/gaussianx/)
 
-**🐈 Can Gaussians make a Schrödinger cat?** In a Kerr oscillator, [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) evolves a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum) of six wave packets.
+**🐈 Can Gaussians make a Schrödinger cat?** In a Kerr oscillator, one packet splits into two and comes back together. Use [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) to follow the motion with a [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum).
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_snapshots.compact.svg">
   <img src="docs/assets/overview/kerr_snapshots.svg" alt="Fock-space reference for a Kerr oscillator. A single peak splits into two lobes with interference fringes between them at half a period. The original peak returns after one period.">
 </picture>
 
-The dashed blue contours mark negative interference fringes in the Wigner function. The [simulation](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) matches this Fock-space reference with **over 99.9% fidelity** at [all 254 recorded times](benchmarks/lcgs_boson/kerr_trajectories.csv).
+The dashed blue contours mark where the Wigner function goes negative. One Gaussian can’t do that. Interference between packets can.
 
 <details>
 <summary>Why one packet fails</summary>
@@ -28,13 +28,13 @@ The dashed blue contours mark negative interference fringes in the Wigner functi
   <img src="docs/assets/overview/kerr_revival.svg" alt="Mean position in a Kerr oscillator. Six coherent states track the Fock-space reference through collapse and revival. One coherent state keeps oscillating at full amplitude.">
 </picture>
 
-One Gaussian cannot produce negative fringes. Its mean position keeps oscillating even as the reference signal fades. [Compare one packet with six in the Kerr notebook](docs/user_guide/lcgs.ipynb#kerr).
+One packet keeps oscillating while the exact signal fades. [Compare it with six packets](docs/user_guide/lcgs.ipynb#kerr) and check the [fidelity](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
 
 </details>
 
 ## How it works
 
-Fifty fermionic modes allow over a quadrillion occupation patterns. For a Gaussian state, one **100 × 100 covariance matrix** suffices.
+For a fermionic Gaussian state, the **covariance matrix** stores the pair correlations. Its size grows quadratically with the number of modes, even as the number of occupation patterns grows exponentially.
 
 An electron [displaces an atom](docs/user_guide/non_gaussian.ipynb). In that shifted frame, pair Gaussian phonons with an [electronic matrix product state](docs/user_guide/ngsmps.ipynb).
 
@@ -74,9 +74,7 @@ with jax.enable_x64():
     print(f"Variance {variance:.4f}")
 ```
 
-The energy is **−1.25**. Nonzero variance (**0.5625**) rules out an eigenstate.
-
-🔬 Set `U=0.0` and the variance vanishes.
+🔬 The variance is positive, so this state can give different energies on repeated measurements. Set `U=0.0` and the bonding state becomes an eigenstate.
 
 <details>
 <summary>Why the variance is U²/4</summary>
@@ -170,7 +168,7 @@ with jax.enable_x64():
         print(f"{label} free energy {F:.6f}")
 ```
 
-At `T = 0.5`, the free energy falls from −0.980247 to −1.477086. The [displacement alone](examples/moving_frame.py) changes electron–phonon correlations while preserving the joint entropy.
+Watch the free energy fall. The [displacement alone](examples/moving_frame.py) changes electron–phonon correlations while preserving the joint entropy.
 
 </details>
 
@@ -219,7 +217,7 @@ Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [prev
 - Y. Wang, I. Esterlis, T. Shi, J. I. Cirac, and E. Demler, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, Phys. Rev. Research **2**, 043258 (2020), [arXiv:1910.01792](https://arxiv.org/abs/1910.01792).
 - L. Hackl, T. Guaita, T. Shi, J. Haegeman, E. Demler, and J. I. Cirac, *Geometry of variational methods: dynamics of closed quantum systems*, SciPost Phys. **9**, 048 (2020), [arXiv:2004.01015](https://arxiv.org/abs/2004.01015).
 - P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *Variational ansatz for the ground state of the quantum Sherrington–Kirkpatrick model*, Phys. Rev. Lett. **129**, 220401 (2022), [arXiv:2204.02923](https://arxiv.org/abs/2204.02923).
-- R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
+- R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 - Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700).
 - J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 - E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).

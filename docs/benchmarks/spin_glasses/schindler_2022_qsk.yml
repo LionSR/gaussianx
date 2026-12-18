@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2204.02923v2
+    status: Partial
     anchor: figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain
     authors: Schindler et al. (2022)
     comparison: Figs. 1–6
@@ -25,8 +26,9 @@ papers:
       2204-fig5: S0.F5
       2204-fig6: S0.F6
   - arxiv: 2012.12162v3
+    status: Theory
     authors: Guaita et al. (2021)
-    comparison: Theory
+    comparison: Method
     coverage: Generalized coherent states
 method_label: Spin glass and coherent-state papers · Methods and code
 

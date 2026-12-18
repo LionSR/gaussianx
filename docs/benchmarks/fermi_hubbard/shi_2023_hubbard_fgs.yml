@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2308.06700v1
+    status: Partial
     authors: Shi, He, Liu & Zhang (2023)
     comparison: Figs. 1–6
     coverage: 20–60 sites in 1D and 4 × 4 to 10 × 10 in 2D. Monte Carlo and experimental points are from published data

@@ -12,6 +12,7 @@ intro: |-
 
 papers:
   - arxiv: 1801.05825v4
+    status: Partial
     anchor: arxiv180105825-fig-1-anisotropic-kondo-correlations-quench-magnetization-and-spatiotemporal-light-cones
     authors: Ashida et al. (2018 PRL)
     comparison: Figs. 1–4
@@ -23,6 +24,7 @@ papers:
       1801-fig3: S0.F3
       1801-fig4: S0.F4
   - arxiv: 1802.03861v3
+    status: Partial
     anchor: arxiv180203861-fig-2-ground-state-spin-correlations-and-yosida-comparison
     authors: Ashida et al. (2018 PRB)
     comparison: Figs. 2–5, 7–10

@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2507.14076v2
+    status: Partial
     authors: Tosca et al. (2025)
     comparison: Figs. 2–4, 6–8
     coverage: |-

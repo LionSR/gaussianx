@@ -7,6 +7,7 @@ intro: On a uniform lattice, GaussianX works in momentum space. Memory grows lin
 
 papers:
   - arxiv: 1907.04837v2
+    status: Partial
     authors: Guaita et al. (2019)
     comparison: Figs. 1–9, 11
     coverage: Bose–Hubbard excitations in 1D–3D. DMRG points from the paper

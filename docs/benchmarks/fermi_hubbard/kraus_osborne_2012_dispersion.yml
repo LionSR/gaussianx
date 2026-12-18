@@ -9,9 +9,10 @@ intro: |-
 
 papers:
   - arxiv: 1205.5113v1
+    status: Unconfirmed
     authors: Kraus & Osborne (2012)
     comparison: Figs. 2–3, Tables I–IV
-    coverage: 31 × 31 spectra with discrepancies noted in the tables
+    coverage: 31 × 31 spectra with discrepancies in the tables. The Table I pairing value of 0.045 remains unexplained.
     references:
       eq2: S0.E2
       eq3: S0.E3

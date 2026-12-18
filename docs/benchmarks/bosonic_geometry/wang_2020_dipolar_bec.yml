@@ -9,9 +9,10 @@ intro: |-
 
 papers:
   - arxiv: 2002.11298v1
+    status: Partial
     authors: Wang, Guo, Yi & Shi (2020)
     comparison: Figs. 1–6
-    coverage: Self-bound dysprosium droplets. Figure 4 includes the calculated and published critical atom counts
+    coverage: Self-bound dysprosium droplets. Fig. 4 compares calculated and published critical atom counts. Figs. 1, 2 and 4 reuse experimental points.
     references:
       eq7: S0.E7
       eq9: S0.E9

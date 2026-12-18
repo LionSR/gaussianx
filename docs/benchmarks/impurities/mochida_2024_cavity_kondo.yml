@@ -9,9 +9,10 @@ intro: |-
 
 papers:
   - arxiv: 2404.14148v1
+    status: Unconfirmed
     authors: Mochida & Ashida (2024)
     comparison: Figs. 2–4
-    coverage: Cavity-enhanced Kondo temperature, screening length, virtual photons, and entanglement. Check the electron count in Fig. 4
+    coverage: Kondo screening, virtual photons and entanglement. The dashed curves in Fig. 4 fit 122 electrons better than the 70 in the caption.
     references:
       appa: A1
       appc: A3

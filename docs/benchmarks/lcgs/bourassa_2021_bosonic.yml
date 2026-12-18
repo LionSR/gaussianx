@@ -9,9 +9,10 @@ intro: |-
 
 papers:
   - arxiv: 2103.05530v1
+    status: Unconfirmed
     authors: Bourassa et al. (2021)
     comparison: 12 figures, 1 table
-    coverage: Bosonic codes, finite-resolution Wigner functions and homodyne samples
+    coverage: Bosonic codes, finite-resolution Wigner functions and homodyne samples. The central peak differs in Fig. 7.
     references:
       eq29: page=7
       eq40: page=9
@@ -238,6 +239,7 @@ content:
         caption: |-
           Simulation of two cat states passing through a lossy beam-splitter, with the Wigner function of the first mode displayed for increasing values of $\alpha$. Note the difference in scale between $q$ and $p$. We compare the output of the simulation using the `fock` backend of `Strawberry Fields` with a cutoff of 50 photons (top row), and using a linear combination of Gaussians in the `bosonic` backend (bottom row).
       calculation:
+        label: central peak differs at $\alpha = 4$
         image: bourassa_2021_bosonic/repro_2103_fig7.webp
         alt: gaussianx Fig. 7
       result: |-

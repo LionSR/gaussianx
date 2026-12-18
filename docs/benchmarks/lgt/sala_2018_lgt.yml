@@ -9,6 +9,7 @@ intro: |-
 
 papers:
   - arxiv: 1805.05190v2
+    status: Partial
     anchor: figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking
     authors: Sala et al. (2018 PRD)
     comparison: Figs. 1–6, Table I
@@ -22,6 +23,7 @@ papers:
       1805-fig6: S5.F6
       1805-tablei: S5.T1
   - arxiv: 1811.04899v1
+    status: Partial
     anchor: arxiv181104899-figure-1-mathrmu1-static-potential-partial-breaking-and-flux-dynamics
     authors: Sala et al. (2018 PoS)
     comparison: Figs. 1–2

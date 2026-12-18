@@ -13,13 +13,14 @@ import json
 import re
 from collections.abc import Iterator
 from functools import cache
-from itertools import chain
 from math import factorial, log10, pi, sqrt
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from benchmark_data import catalog, paper_count
+from benchmark_data import catalog
+from benchmark_pages import grouped_notes, overview
+from figure_stories import SITE, stories
 from illustrations import (
     Illustration,
     gaussian,
@@ -27,6 +28,7 @@ from illustrations import (
     oscillator_density,
     problems,
     systems,
+    wrap,
 )
 from jinja2 import (
     ChoiceLoader,
@@ -34,6 +36,7 @@ from jinja2 import (
     FileSystemLoader,
     StrictUndefined,
 )
+from paper_coverage import coverage_counts, paper_sections
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs/assets"
@@ -166,17 +169,6 @@ def kerr_contours(fraction: float) -> list[tuple[str, str]]:
     return paths
 
 
-def wrap(sentence: str, limit: int) -> list[str]:
-    """Split at the word boundary closest to the middle of a two-line caption."""
-    if len(sentence) <= limit:
-        return [sentence]
-    split = min(
-        (i for i, ch in enumerate(sentence) if ch == " "),
-        key=lambda i: abs(i - len(sentence) / 2),
-    )
-    return [sentence[:split], sentence[split + 1 :]]
-
-
 def log_tick(value: float) -> str:
     exponent = round(log10(value))
     if value != 10.0**exponent:
@@ -219,12 +211,6 @@ def gallery() -> dict[str, tuple[Illustration, ...]]:
     keys = [p.key for group in groups.values() for p in group]
     if len(set(keys)) != len(keys):
         raise ValueError("Illustration keys must be unique")
-    docs = ROOT / "docs"
-    intro = (docs / "user_guide/introduction.md").read_text(encoding="utf-8")
-    icons = set(re.findall(r":physics-([\w-]+):", intro))
-    difference = icons ^ {p.key for p in groups["Questions"]}
-    if difference:
-        raise ValueError(f"Check introduction illustrations for {sorted(difference)}")
     return groups
 
 
@@ -277,7 +263,7 @@ def inline_figures() -> Iterator[tuple[str, str]]:
 
 
 def physics_assets() -> Iterator[tuple[str, str]]:
-    """Generate site-only assets in memory. CSV files contain the displayed units."""
+    """Render the downloadable graphics and the samples used by the author export."""
     links = reading()
     captions = [
         "# Figure gallery",
@@ -327,8 +313,6 @@ def collection(assets: dict[str, str]) -> bytes:
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:
         for name, content in assets.items():
-            if name.endswith(".csv"):
-                continue  # Plot samples are for the renderer, not benchmark datasets.
             archive.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
     return data.getvalue()
 
@@ -345,16 +329,36 @@ def on_files(files, config, **kwargs):
 
     gallery.cache_clear()
     reading.cache_clear()
-    assets = dict(physics_assets())
-    # Keep the reading layouts out of the three-format download.
-    for name, data in chain(assets.items(), inline_figures()):
+    # Plot coordinates are for the author export only. The reader gets the
+    # original source links, including the limits on each comparison.
+    vectors = {
+        name: data for name, data in physics_assets() if not name.endswith(".csv")
+    }
+    assets = {**vectors, **dict(inline_figures())}
+    web = dict(stories(TEMPLATES, gallery(), reading(), site="../../../"))
+    for name, data in (assets | web).items():
         if not name.endswith(".md"):
             files.append(File.generated(config, f"assets/physics/{name}", content=data))
-    files.append(
-        File.generated(
-            config, "assets/physics/gaussianx-figures.zip", content=collection(assets)
-        )
+
+    # The offline copy links back to the hosted calculations.
+    assets.update(stories(TEMPLATES, gallery(), reading()))
+
+    assets["LICENSE"] = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assets["README.md"] = (Path(__file__).parent / "media.md").read_text(
+        encoding="utf-8"
     )
+    for name in FIGURES:
+        for variant in (".svg", ".compact.svg"):
+            path = ASSETS / (name + variant)
+            assets["guide/" + path.name] = path.read_text(encoding="utf-8")
+    for label, bundle in [("figures", vectors), ("media", assets)]:
+        files.append(
+            File.generated(
+                config,
+                f"assets/physics/gaussianx-{label}.zip",
+                content=collection(bundle),
+            )
+        )
     return files
 
 
@@ -385,6 +389,49 @@ def on_page_markdown(markdown: str, page, **kwargs) -> str:
         markdown,
         flags=re.MULTILINE,
     )
+
+    if page.file.src_uri == "benchmarks/index.md":
+        controls = TEMPLATES.get_template("paper_filter.html.j2")
+        return markdown.replace(
+            "<!-- paper filter -->", controls.render(counts=coverage_counts(markdown))
+        )
+    if page.file.src_uri == "user_guide/introduction.md":
+        deck = "assets/physics/methods/index.html"
+        # This link is still Markdown, relative to the source file.
+        markdown = markdown.replace(
+            SITE + deck, get_relative_url(deck, page.file.src_uri)
+        )
+        questions = TEMPLATES.get_template("questions.html.j2")
+        study = TEMPLATES.get_template("study.html.j2")
+        methods_by_key = {p.key: p for p in gallery()["Methods"]}
+        markdown, inserted = re.subn(
+            r"^\[.*\]\[question-examples\]$",
+            lambda _: questions.render(
+                questions=gallery()["Questions"], pages=reading(), url=url
+            ),
+            markdown,
+            flags=re.MULTILINE,
+        )
+        if inserted != 1:
+            raise ValueError("Check the link to the six example questions")
+
+        # A section's opening paragraph doubles as a caption. Keep the
+        # Markdown links and math intact on GitHub and in MkDocs.
+        def explain(match: re.Match[str]) -> str:
+            figure = study.render(
+                plate=methods_by_key.pop(match[2]), caption=match[3], url=url
+            )
+            return match[1] + figure
+
+        markdown = re.sub(
+            r'^(### .+ data-figure="([\w-]+)" \}\n\n)([^\n]+)',
+            explain,
+            markdown,
+            flags=re.MULTILINE,
+        )
+        if methods_by_key:
+            raise ValueError(f"Missing method captions for {sorted(methods_by_key)}")
+        return markdown
 
     if "<!-- illustration" not in markdown:
         return markdown
@@ -428,10 +475,13 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
             # Keep the original URL used by older READMEs and notebooks.
             yield ASSETS / "overview/architecture_dag.svg", wide
 
+    # Per-paper status is reviewed alongside the numerical evidence in the index.
+    index = overview(catalog(), grouped_notes(catalog()))
+    counts = coverage_counts(index)
     notebooks = list((ROOT / "docs/user_guide").glob("*.ipynb"))
-    for label, amount in [("papers", paper_count()), ("notebooks", len(notebooks))]:
+    for label, amount in [("papers", counts.total), ("notebooks", len(notebooks))]:
         badge = TEMPLATES.get_template("badge.svg.j2").render(
-            label=label, amount=amount
+            label=label, amount=amount, counts=counts
         )
         yield ASSETS / f"overview/{label}.svg", badge.strip() + "\n"
 
@@ -449,6 +499,8 @@ def main() -> None:
     if args.check:
         for _ in inline_figures():
             pass  # The renderer validates the XML for each variant.
+        for _ in stories(TEMPLATES, gallery(), reading()):
+            pass  # Validate the pairings, article templates and post lengths.
     if args.check or args.export:
         for name, content in physics_assets():
             if args.export:
@@ -469,6 +521,39 @@ def main() -> None:
         raise SystemExit("Regenerate the documentation figures:\n" + "\n".join(stale))
 
 
+def fold_tables(html: str) -> str:
+    """Keep headings, captions and warnings visible on long comparison pages."""
+    depth = 0
+
+    def wrap_table(match: re.Match[str]) -> str:
+        nonlocal depth
+        block = match[0]
+        if block.startswith("<details"):
+            depth += 1
+        elif block == "</details>":
+            depth -= 1
+        elif not depth:
+            # A table already inside a figure note or guide has its own control.
+            heading, _, body = block.partition("</thead>")
+            coverage = re.search(
+                r"<th[^>]*>(?:Published item|Paper|Paper Figure|Item)</th>", heading
+            )
+            label = "Figure guide" if coverage else "Compare values"
+            rows = body.count("<tr>")
+            limits = sum('class="scope"' in row for row in body.split("</tr>"))
+            scope = f' · <span class="scope">{limits} partial</span>' if limits else ""
+            return (
+                '<details class="guide comparison-table">'
+                f"<summary>{label} · {rows} {'rows' if rows != 1 else 'row'}{scope}</summary>"
+                f"{block}</details>"
+            )
+        return block
+
+    return re.sub(
+        r"</?details\b[^>]*>|<table>.*?</table>", wrap_table, html, flags=re.DOTALL
+    )
+
+
 def on_page_content(html: str, page, **kwargs) -> str:
     """Check figure references and adapt notebook cells without changing output."""
     # MkDocs does not check the links in the gallery's raw HTML. Catch a
@@ -477,6 +562,11 @@ def on_page_content(html: str, page, **kwargs) -> str:
         route, anchor = target.split("#", 1)
         if route == page.url and f'id="{anchor}"' not in html:
             raise ValueError(f"{key}: missing figure destination {target}")
+
+    if page.file.src_uri == "benchmarks/index.md":
+        html = paper_sections(html)
+    elif page.file.src_uri.startswith("benchmarks/"):
+        html = fold_tables(html)
 
     # Notebook inputs and fenced shell examples scroll on different elements.
     if 'class="jupyter-wrapper"' in html:

@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2108.13730v2
+    status: Partial
     authors: Knörzer et al. (2021)
     comparison: Figs. 1–3, S1–S6
     coverage: |-

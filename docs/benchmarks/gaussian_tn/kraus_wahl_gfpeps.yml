@@ -14,27 +14,30 @@ intro: |-
 
 papers:
   - arxiv: 0904.4667v2
+    status: Unconfirmed
     anchor: kraus-2010
     authors: Kraus, Schuch, Verstraete & Cirac (2010)
     comparison: Fig. 3(b)
     coverage: |-
-      Critical correlations on a $4097^2$ grid. [Appendix B sign check](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix) and separate tests of finite lattices, gapped states and variational energies.
+      Critical correlations on a $4097^2$ grid. Finite size distorts the tail in Fig. 3(b). [Appendix B sign check](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix) and separate tests of finite lattices, gapped states and variational energies.
     references:
       0904-appb: A2
       0904-eq9: S5.E9
       0904-fig3: S5.F3
   - arxiv: 1308.0316v3
+    status: Unconfirmed
     anchor: wahl-2013
     authors: Wahl, Tu, Schuch & Cirac (2013)
     comparison: Figs. 2–3
     coverage: |-
-      $500^2$ chiral state and $10\times10$ QWZ fits. [The inset of Fig. 2](gaussian_tn/kraus_wahl_gfpeps.md#wahl-2013-inset) depends on the choice of parent Hamiltonian.
+      $500^2$ chiral state and $10\times10$ QWZ fits. [The inset of Fig. 2](gaussian_tn/kraus_wahl_gfpeps.md#wahl-2013-inset) depends on the parent Hamiltonian. From $\chi=4$ to $6$, the Hall error rises here and falls in Fig. 3(a).
     references:
       1308-eq3: S0.E3
       1308-eq5: S0.E5
       1308-fig2: S0.F2
       1308-fig3: S0.F3
   - arxiv: 1405.0447v2
+    status: Partial
     anchor: wahl-2014
     authors: Wahl, Haßler, Tu, Cirac & Schuch (2014)
     comparison: Figs. 2–5, 7–10, 12–13
@@ -269,12 +272,12 @@ content:
         image: kraus_wahl_gfpeps/repro_1308_fig3.webp
         alt: Covariance fits at four bond parameters, thermal Hall response, free energy and topological transition
       result: |-
-        As $\chi$ increases from 2 to 8, the complex covariance error falls from $0.8214$ to $0.002521$. The temperature scan gives a peak free-energy error of $0.0439$. The zero-temperature scan brackets the transition between $e_S=-0.04$ and $+0.04$.
+        As $\chi$ increases from 2 to 8, the complex covariance error falls from $0.8214$ to $0.002521$. From $\chi=4$ to $6$, the Hall error rises from $0.00083$ to $0.00113$ here and falls in the paper’s Fig. 3(a). The temperature scan gives a peak free-energy error of $0.0439$. The zero-temperature scan brackets the transition between $e_S=-0.04$ and $+0.04$.
       limits: true
       details:
         - title: Fits and error ranges
           body: |-
-            - **(a) Covariance fits.** Two-stage $L_2\to L_{12}$ L-BFGS fits at $e_S=1$, $T=0$ give $\delta_{\mathbb C}=0.8214, 0.08031, 0.01303, 0.002521$ at $\chi=2,4,6,8$. Entropy per site falls from $0.597$ to $0.00469$. The column `hall_cond` stores $-\sigma_{xy}/(2\pi)$. Its distance from $C=-1$ is $|1-\sigma_{xy}/(2\pi)|$, which falls from $0.1659$ to $0.000677$.
+            - **(a) Covariance fits.** Two-stage $L_2\to L_{12}$ L-BFGS fits at $e_S=1$, $T=0$ give $\delta_{\mathbb C}=0.8214, 0.08031, 0.01303, 0.002521$ at $\chi=2,4,6,8$. Entropy per site falls from $0.597$ to $0.00469$. The column `hall_cond` stores $-\sigma_{xy}/(2\pi)$. Its distance from $C=-1$ is $|1-\sigma_{xy}/(2\pi)|$, which falls from $0.1659$ to $0.000677$ overall.
             - **(b, c) Thermal fits.** At $\chi=2$, the free-energy minimization covers 18 temperatures from $0$ to $60$. The Hall response follows the exact curve over $S_{\mathrm{ex}}/N^2\in[0,2\ln 2]$. The free-energy error peaks at $0.0439$ near $S_{\mathrm{ex}}/N^2=0.30$, compared with $0.0417$ at $T=0$ and $1.12\times10^{-10}$ at $T=60$.
             - **(d) Phase transition.** The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1308_es_scan.csv) gives $C=0$ at $e_S=-0.04$ and $C=-1$ at $e_S=+0.04$. These are the closest samples to the expected transition at $e_S=0$. The error ranges are $0.0272$–$0.0567$ and $0.0218$–$0.0417$, respectively.
 

@@ -2,12 +2,13 @@ title: A heavy impurity in a Fermi sea
 id: universal-many-body-response-of-heavy-impurities-in-a-fermi-sea-arxiv170208587
 illustration: ramsey
 label: Heavy impurities
-scope: Theory only
-scope_note: For Figs. 4 and 17, we calculate the theory curves. The experimental points appear only in the published figures.
+scope: Theory only · Figs. 4 and 17
+scope_note: We calculate the theory curves. The experimental points appear only in the published figures.
 intro: The Ramsey signal compares how the Fermi gas evolves for the two impurity spin states. A single determinant gives the overlap.
 
 papers:
   - arxiv: 1702.08587v2
+    status: Partial
     authors: Schmidt et al. (2018)
     comparison: Figs. 3–5, 7–20
     coverage: |-

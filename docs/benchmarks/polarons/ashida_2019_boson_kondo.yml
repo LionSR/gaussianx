@@ -7,6 +7,7 @@ scope_note: Three spectra use 32 bath modes and 1,200 grid points. The higher-re
 
 papers:
   - arxiv: 1905.08523v5
+    status: Partial
     anchor: arxiv190508523-quantum-rydberg-central-spin-model
     authors: Ashida et al. (2019 PRL)
     comparison: Figs. 2–5
@@ -18,6 +19,7 @@ papers:
       1905a-fig4: S0.F4
       1905a-fig5: S0.F5
   - arxiv: 1905.09615v5
+    status: Partial
     anchor: arxiv190509615-variational-approach-to-the-spatially-extended-bosonic-kondo-model
     authors: Ashida et al. (2019 PRA)
     comparison: Figs. 1–6

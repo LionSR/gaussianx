@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 2611.19313v1
+    status: Partial
     authors: Cruz, Cirac & Wild (2026)
     comparison: Figs. 1–14
     coverage: |-

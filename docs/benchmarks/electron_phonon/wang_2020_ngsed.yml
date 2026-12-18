@@ -10,6 +10,7 @@ intro: |-
 
 papers:
   - arxiv: 1910.01792v3
+    status: Partial
     anchor: arxiv191001792-fig-2-ngsed-iteration-convergence
     authors: Wang et al. (2020)
     comparison: Figs. 2–10, A1, B1, C1–C2, D1, E1–E2
@@ -36,6 +37,7 @@ papers:
       1910-fige1: A5.F1
       1910-fige2: A5.F2
   - arxiv: 2101.03495v3
+    status: Partial
     anchor: companion-benchmark-td-ngsed-pump-dynamics-arxiv210103495
     authors: Wang et al. (2021)
     comparison: Figs. 2–8
