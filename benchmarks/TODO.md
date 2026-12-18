@@ -109,11 +109,17 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 - [ ] **[Mendonça, Wang & Jachymski (2026) · Fig. 5(c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mendonca-timing)<br>
     Compare the timing bars and record differences in hardware and software.
 
+- [ ] **[Shchadilova et al. (2016) · Fig. 4(b)](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#shchadilova-2016-fig-4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-sct)<br>
+    Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
 
 
 ## Open questions
 
 Each open question links to the comparison and the evidence needed to resolve it.
+
+- [ ] **[Bose polarons · Shift the scattering length to match the peaks in Figs. 2 and 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-coupling-shift)<br>
+    Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
 
 - [ ] **[Bosonic qubits · The central Wigner peak in Fig. 7 at amplitude four](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bourassa_2021_bosonic/#note-the-central-wigner-peak-in-fig-7-at-amplitude-four)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cat-state-cutoff)<br>
     Compare the cutoff rule and retained trace after each optical operation at amplitude four.

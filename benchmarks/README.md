@@ -2,7 +2,7 @@
 
 # Reproducing the papers
 
-The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 43 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 44 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
 
 ## Reproduction criteria
 
@@ -115,6 +115,12 @@ To isolate a discrepancy in a transformed state, check the [conditional displace
 | Figures | Reproducible calculations | Limit of the comparison |
 |---|---|---|
 | Table I, Figs. 2–4, 6–9 (`2108`) and Figs. 1–13 (`2306`) | [Spherical-wave LLP Bose polaron, Efimov clusters, Landau phase diagram & beyond-Bogoliubov CS/GS/DE](bose_polaron/README.md) ([Table I & clusters](bose_polaron/fig1_efimov_and_clusters.pdf), [Li–Cs phase maps](bose_polaron/fig2_polaron_phase_map.pdf), [cuts & Li–Na](bose_polaron/fig3_polaron_cuts_and_lina.pdf), [beyond-Bogoliubov Landau model](bose_polaron/fig4_beyond_bogoliubov_phase.pdf), [full beyond-Bogoliubov CS/GS/DE & zero-density tangent proof](bose_polaron/fig5_beyond_bogoliubov_full.pdf)) via `models.bose_polaron` | All 6 atomic species of `2108.03175` Table I match to `0.07%–0.70%` (`Er -5.197`, `Cs -5.685`, `Rb -6.904`, `K -11.115`, `Na -18.948`, `7Li -134.06`). `2306.09075` reproduces both the Sec. 6 Landau model (`(0.837, -0.102)`, with three factor changes including $S_0$ in [Eq. (44)][bose-polaron.2306-eq44]) and the full finite-range $V_{IB}+V_{BB}$ CS/GS/DE comparison (`n_grid=64, l_max=3` on a CPU node: instability jump, smooth crossover, radial density profiles, and zero-density $T_0\mathcal{M}=\mathcal{H}_1\oplus\mathcal{H}_2$ equivalence verified to `3.8e-14`). |
+
+## Shchadilova, Schmidt, Grusdt & Demler, Bose polaron quench dynamics ([1604.06469](https://arxiv.org/abs/1604.06469))
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Figs. [1][bose-polaron.1604-fig1]–[4][bose-polaron.1604-fig4] | [Coherent-state and single-excitation quenches](bose_polaron/README.md) ([Fig. 1](bose_polaron/repro_1604_fig1_spectrum_map.pdf), [Fig. 2](bose_polaron/repro_1604_fig2_spectral_cuts.pdf), [Fig. 3](bose_polaron/repro_1604_fig3_phonon_number.pdf), [Fig. 4(a, c)](bose_polaron/repro_1604_fig4_method_comparison.pdf)) via `models.bose_polaron.quench_dynamics` | **◐ Fig. 4(b) is not computed. Figs. 2 and 3 agree after an inferred shift of the coupling.** The lines of Fig. 1 match the published vector paths within `0.06`. At the stated couplings the bound-state peaks of Fig. 2(c) lie `0.2`–`1.3` higher and $N_{\mathrm{ph}}(5)$ in Fig. 3 is `1.4%`–`2.9%` lower than published. Shifting $1/a_{\mathrm{IB}}$ by `0.03` (Fig. 2) and `0.02` (Fig. 3) brings the curves within `1.2%` and `0.005`; the cause is unconfirmed. Fig. 4(b), the self-consistent T-matrix, is not computed. |
 
 ## Ashida et al., bosonic Kondo / Rydberg central spin ([1905.08523](https://arxiv.org/abs/1905.08523), [1905.09615](https://arxiv.org/abs/1905.09615))
 
@@ -239,6 +245,8 @@ For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time an
 [josephson.fig2]: https://arxiv.org/html/2501.05562v1#S4.F2
 [josephson.fig5]: https://arxiv.org/html/2501.05562v1#S6.F5
 [bose-polaron.2306-eq44]: https://arxiv.org/html/2306.09075v2#S6.E44
+[bose-polaron.1604-fig1]: https://arxiv.org/html/1604.06469v1#S0.F1
+[bose-polaron.1604-fig4]: https://arxiv.org/html/1604.06469v1#S2.F4
 [rydberg.1905b-fig1]: https://arxiv.org/html/1905.09615v5#S3.F1
 [rydberg.1905b-fig6]: https://arxiv.org/html/1905.09615v5#A2.F6
 [rydberg.1905a-fig4]: https://arxiv.org/html/1905.08523v5#S0.F4

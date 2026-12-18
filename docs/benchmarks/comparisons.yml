@@ -391,6 +391,26 @@ sections:
           $T_0\mathcal{M}=\mathcal{H}_1\oplus\mathcal{H}_2$ equivalence verified to `3.8e-14`).
 
   - heading: >-
+      Shchadilova, Schmidt, Grusdt & Demler, Bose polaron quench dynamics
+      ([1604.06469](https://arxiv.org/abs/1604.06469))
+    rows:
+      - target: "Figs. [1][bose-polaron.1604-fig1]–[4][bose-polaron.1604-fig4]"
+        calculation: >-
+          [Coherent-state and single-excitation quenches](bose_polaron/README.md) ([Fig.
+          1](bose_polaron/repro_1604_fig1_spectrum_map.pdf), [Fig.
+          2](bose_polaron/repro_1604_fig2_spectral_cuts.pdf), [Fig.
+          3](bose_polaron/repro_1604_fig3_phonon_number.pdf), [Fig. 4(a,
+          c)](bose_polaron/repro_1604_fig4_method_comparison.pdf)) via
+          `models.bose_polaron.quench_dynamics`
+        limits: >-
+          **◐ Fig. 4(b) is not computed. Figs. 2 and 3 agree after an inferred shift of the coupling.**
+          The lines of Fig. 1 match the published vector paths within `0.06`. At the stated couplings
+          the bound-state peaks of Fig. 2(c) lie `0.2`–`1.3` higher and $N_{\mathrm{ph}}(5)$ in Fig. 3 is
+          `1.4%`–`2.9%` lower than published. Shifting $1/a_{\mathrm{IB}}$ by `0.03` (Fig. 2) and `0.02`
+          (Fig. 3) brings the curves within `1.2%` and `0.005`; the cause is unconfirmed. Fig. 4(b), the
+          self-consistent T-matrix, is not computed.
+
+  - heading: >-
       Ashida et al., bosonic Kondo / Rydberg central spin
       ([1905.08523](https://arxiv.org/abs/1905.08523), [1905.09615](https://arxiv.org/abs/1905.09615))
     rows:
