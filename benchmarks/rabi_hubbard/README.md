@@ -2,7 +2,7 @@
 
 How does a trapped ion’s spin respond when it can set the whole chain in motion? We compare nine figures from Q.-X. Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022) ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)).
 
-**◐ Shorter chains.** In [Fig. S5](fig_s5_dmrg_scaling.pdf) the [stored calculation](qpt_uniform_scaling.csv) reaches 24 ions. The paper reaches 30. The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
+[Fig. S5](fig_s5_dmrg_scaling.pdf) reads the [stored uniform chains](qpt_uniform_scaling.csv), their [crossings](qpt_uniform_crossings.csv) and a [bond-dimension check](qpt_uniform_bond_check.csv); the comparison with the paper is in its [benchmark record](../../docs/benchmarks/electron_phonon/mei_2022_rabi_hubbard.yml). The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
 
 ## Physical model and library architecture
 
@@ -66,12 +66,12 @@ For six ions, compare the vibrational frequencies inferred from the trap geometr
 
 ### Where do the correlations cross?
 
-Compare [calibrated chains](fig_main2_qpt.pdf) with [uniform chains](fig_s5_dmrg_scaling.pdf). On uniform chains the scaled correlations cross near 1.038 times the mean-field coupling. The paper gives about 1.03.
+Compare [calibrated chains](fig_main2_qpt.pdf) with [uniform chains](fig_s5_dmrg_scaling.pdf). `--suite uniform` completes the uniform chains and writes the crossings of consecutive sizes.
 
 <details>
 <summary>Scaling, trap drift and the slow quench</summary>
 
-- **Uniform chain scaling (`SM Fig. S5`, `qpt_uniform_scaling.csv`):** On the $\mathbb{Z}_2$-symmetric branch (`z2_symmetric=True`, $\chi = 24$) for $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$, $|C_{\mathrm{center}}|\,N^{1/4}$ crosses cleanly at $g_c/g_c^{\mathrm{mf}} \approx 1.038$ (`0.1083–0.1135` across $N = 8\text{–}24$ at `1.04`, vs. published `1.03`), and $|C_{N/4, 3N/4}|\,N^{1/4}$ collapses onto one master curve vs. $N^{1/\nu}(g - g_c)/g_c^{\mathrm{mf}}$ ($\beta = 1/8, \nu = 1$).
+- **Uniform chain scaling (`SM Fig. S5`, `qpt_uniform_scaling.csv`):** $\mathbb{Z}_2$-symmetric branch (`z2_symmetric=True`) of the uniform inverse-cube chains, scaled by $N^{1/4}$ ($\beta = 1/8, \nu = 1$).
 - **Calibrated chains & trap-drift bands (`Fig. 2`, `SM Fig. S6`, `qpt_exp_n10_pairs.csv`, `qpt_exp_sizes_bands.csv`):** On $N = 10$ ($g_c^{\mathrm{mf}}/2\pi = 4.754\,\mathrm{kHz}$), all five pairs ($d = 1\text{–}5$) rise past $1.03\,g_c^{\mathrm{mf}}$ (`0.654, 0.513, 0.403, 0.190, 0.089` at $6.0\,\mathrm{kHz}$). Across $N \in \{2, 6, 10, 14, 16\}$, $\pm 300\,\mathrm{Hz}$ trap-frequency shift bands bracket the sharpening transition curve in every individual panel.
 - **Adiabaticity test (`SM Fig. S7`, `adiabatic_quench_s7.csv`, `adiabatic_quench_n2_fock.csv`):** Along the forward-and-reverse exponential ramp ($0\to 1\to 2\,\mathrm{ms}$, $g_{\mathrm{peak}}/2\pi = 5.40, 5.20, 5.18, 5.06\,\mathrm{kHz}$), instantaneous ground-state $\langle\overline{\sigma_z}\rangle$ returns symmetrically to `-1.000`. Exact unitary $N = 2$ Fock evolution (`cuts = (48, 8)`, tail `6.85e-11`) peaks at `-0.454` (`-0.525` at $1000\,\mu\mathrm{s}$) and returns cleanly to `-1.0000` at $2000\,\mu\mathrm{s}$, isolating motional dephasing as the source of the experimental reversal asymmetry.
 

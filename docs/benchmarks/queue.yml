@@ -34,9 +34,9 @@ runs:
     refs: [figs5]
     needs: compute
     target:
-      max_ions: { measurement: ions, side: paper }
+      max_ions: 30
     baseline:
-      max_ions: 24
+      max_ions: 30
     observables: [finite-size scaling collapse]
     compare: Check whether the longer chains follow the same scaling curve near the transition.
 

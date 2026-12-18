@@ -5,7 +5,7 @@ label: Rabi–Hubbard
 order: 40
 nav_title: Rabi–Hubbard chains
 nav_order: 70
-scope_note: Figure S5 uses {measurement:ions.local} ions here and {measurement:ions.paper} in the paper. Figure S7 compares theory with experimental measurements.
+scope_note: Figure S5 uses the published chain lengths. Figure S7 compares theory with experimental measurements.
 
 intro: |-
   For two and four ions, GaussianX checks spin dynamics against exact evolution with a phonon cutoff. Longer chains use a matrix product state for the spins and [Gaussian phonon clouds](../../user_guide/ngsmps.ipynb).
@@ -16,7 +16,7 @@ papers:
     authors: Mei et al. (2022)
     comparison: Figs. 2–3, S2, S5–S10
     coverage: |-
-      {measurement:ions} in S5. S7 compares theory with measurements
+      S5 at the published chain lengths. S7 compares theory with measurements
     references:
       fig2: S0.F2
       fig3: S0.F3
@@ -55,9 +55,6 @@ modules: |-
 compute: |-
   Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, float64, `gaussianx[tn]`): `--suite supplement` (SM Figs. S2, S5–S8 + Fig. 3(f), up to $N = 24$ NGSMPS and $D = 234{,}256$ exact Fock) `650.0 s`; $400\,\mu\mathrm{s}$ real-time dynamics `5.3–11.8 s` ($N = 2, 4$ TD-NGSMPS), `66.8 s` ($N = 16, \chi = 16, g/2\pi = 1\,\mathrm{kHz}$), and `174.5 s` ($N = 16, \chi = 24, g/2\pi = 6\,\mathrm{kHz}$); `--suite plot` (all 9 PDFs + 240-DPI WebPs from cached CSVs) `14.7 s`.
 
-measurements:
-  ions: { metric: ions, local: ≤24, paper: 30 }
-
 notes:
   - note: Reading the panel references in Fig. S10 and the scaling in Sec. VI.B
     collapsed: true
@@ -92,9 +89,9 @@ notes:
   - note: Check the chain length and convergence of the 16-ion prediction
     collapsed: true
     tags: [size, convergence]
-    refs: [fig3, figs5]
+    refs: [fig3]
     body: |-
-      The calibrated chains reach 16 ions. The uniform chains in [Fig. S5][figs5] reach 24 ions, compared with 30 in the paper.
+      The calibrated chains reach 16 ions.
 
       At $g/2\pi=6\,\mathrm{kHz}$ with bond dimension $\chi=24$, the spin entropy reaches 4.32 bits, close to the limit $\log_2 24 \simeq 4.585$. The maximum relative energy drift in the [saved 16-ion trajectory](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/td_ngsmps_n16.csv) is 3.25% over 400 μs.
 
@@ -134,8 +131,7 @@ content:
         - item: SM Fig. S5
           description: Uniform inverse-cube chain DMRG/NGSMPS QPT finite-size scaling and collapse (a–e)
           refs: [figs5]
-          tags: [partial]
-          limits: [ions]
+          tags: [compared]
         - item: SM Fig. S6
           description: Individual Fig. 2(f) curves with $\pm 300\,\mathrm{Hz}$ trap-frequency shift bands ($N = 2, 6, 10, 14, 16$)
           refs: [figs6]
@@ -247,7 +243,7 @@ content:
         image: mei_2022_rabi_hubbard/repro_2110_figS5.webp
         alt: gaussianx 2110.03227 SM Fig. S5
       result: |-
-        `solve_spin_boson_ngsmps_ground(..., z2_symmetric=True, max_bond=24)` solves the uniform inverse-cube chain (`rabi_hubbard_uniform_chain`, $t_{ij}/2\pi = 26/|i - j|^3\,\mathrm{kHz}$, $\delta_0/2\pi = 2\,\mathrm{kHz}$, $\omega_0 = \omega_{N/2}$) across nine system sizes $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$ over $g/g_c^{\mathrm{mf}} \in [0.2, 1.6]$. Scaled central correlations $|C_{\mathrm{center}}|\,N^{1/4}$ cross cleanly at $g_c/g_c^{\mathrm{mf}} \approx 1.038$ (`0.1083–0.1135` across $N = 8\text{–}24$ at `1.04`, matching published `~0.11` at `1.03`), and half-chain correlations $|C_{N/4, 3N/4}|\,N^{1/4}$ collapse onto one master curve vs. $N^{1/\nu}(g - g_c)/g_c^{\mathrm{mf}}$ with 2D-Ising exponents $\beta = 1/8, \nu = 1$. On uniform $N = 4$ at $g/g_c^{\mathrm{mf}} = 1.4$ ($\bar{n}_0 = 18.86$), zero-cutoff NGSMPS achieves variational energy `-541.84 rad/ms`, strictly below 24-phonon truncated Fock ED (`-538.15 rad/ms`).
+        `solve_spin_boson_ngsmps_ground(..., z2_symmetric=True, max_bond=24)` solves the uniform inverse-cube chain (`rabi_hubbard_uniform_chain`, $t_{ij}/2\pi = 26/|i - j|^3\,\mathrm{kHz}$, $\delta_0/2\pi = 2\,\mathrm{kHz}$, $\omega_0 = \omega_{N/2}$) for $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24, 30\}$ over $g/g_c^{\mathrm{mf}} \in [0.2, 1.6]$, which includes every published size. The [crossings of consecutive sizes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_crossings.csv) move toward the published value as the chains grow. For the scaled central correlation $|C_{\mathrm{center}}|\,N^{1/4}$ they fall from $1.0425$ ($N = 6, 8$) to $1.0316$ ($N = 24, 30$), against $g_c \approx 1.03\,g_c^{\mathrm{mf}}$ in the paper. For the half-chain correlation $|C_{N/4, 3N/4}|\,N^{1/4}$ they fall from $1.0441$ ($N = 12, 16$) to $1.0378$ ($N = 24, 30$), still above the paper's value. Panel (c) collapses the half-chain curves with $g_c = 1.0316\,g_c^{\mathrm{mf}}$ and 2D-Ising exponents $\beta = 1/8, \nu = 1$. The 30-ion chain lies on the same curve near the transition and fans out below it like the shorter chains, as in the paper. Repeating the 30-ion chain at bond dimensions 32 and 48 for $0.9 \le g/g_c^{\mathrm{mf}} \le 1.12$ changes the scaled central correlation by at most $8 \times 10^{-7}$ relative ([bond check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/qpt_uniform_bond_check.csv)). Above the transition our scaled correlations exceed the published ones in panels (a) and (d); the published DMRG truncates each local phonon at $n_{\mathrm{cut}} = 10$, which suppresses the ordered-phase correlations (see the cutoff note). On uniform $N = 4$ at $g/g_c^{\mathrm{mf}} = 1.4$ ($\bar{n}_0 = 18.86$), zero-cutoff NGSMPS achieves variational energy `-541.84 rad/ms`, strictly below 24-phonon truncated Fock ED (`-538.15 rad/ms`).
 
   - divider: true
 
@@ -359,8 +355,9 @@ comparison:
         chains](rabi_hubbard/fig_s5_dmrg_scaling.pdf) use different geometries.
       coverage: rabi.figs5
       limits: >-
-        **Fig. S5 reaches 24 of 30 ions.** The scaled correlations cross near 1.038 times the
-        mean-field coupling, compared with about 1.03 in the paper. [Fig.
+        Fig. S5 covers the published chain lengths. The central correlations of the two longest
+        chains cross at 1.032 times the mean-field coupling, compared with about 1.03 in the paper;
+        the half-chain crossings drift toward it from above. [Fig.
         S7](rabi_hubbard/fig_s7_adiabatic_quench.pdf) compares instantaneous ground states with
         measured quenches.
     - target: "3, S8–S10"

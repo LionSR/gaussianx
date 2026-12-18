@@ -29,7 +29,7 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
     **Partial** **System size** Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
 - [ ] **[Mei et al. (2022) · Fig. S5](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mei_2022_rabi_hubbard/#arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-uniform-chain)<br>
-    **Partial** **System size** Check whether the longer chains follow the same scaling curve near the transition.
+     Check whether the longer chains follow the same scaling curve near the transition.
 
 - [ ] **[Wang et al. (2020) · Figs. 2–10](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-equilibrium)<br>
     **Partial** **System size** Finish the missing scans and check the phase maps and gap per site against the paper.
