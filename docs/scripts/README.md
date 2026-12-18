@@ -107,7 +107,7 @@ comparison:
 
 Every position is optional. A record without one follows the others in order of its key, so two new papers never compete for a number. A `comparison` has either a `heading`, which starts a section of the [full table](../benchmarks/comparisons.yml), or the `section` it joins. Sections follow `comparison.order` and can carry `anchor`, `target_label` and a `footer`. A row with `coverage: <key>.<ref>` shows the labels of that ledger row. Each cell is Markdown on one line after YAML folding. Escape literal pipes as `\|`. Links are relative to `benchmarks/`.
 
-The remaining shared files cover rare or optional steps. A new topic directory needs a title under `groups` in [index.yml](../benchmarks/index.yml). A gallery figure and its article pairing are optional and live in [illustrations.py](illustrations.py) and [related_figures.py](related_figures.py). Runs and independent checks go in [queue.yml](../benchmarks/queue.yml) under their own names.
+The remaining shared files cover rare or optional steps. A new topic directory needs a title under `groups` in [index.yml](../benchmarks/index.yml). A topic can be listed there before its first paper; the site shows it once a record exists, so papers that share a new topic do not each add it. A gallery figure and its article pairing are optional and live in [illustrations.py](illustrations.py) and [related_figures.py](related_figures.py). Runs and independent checks go in [queue.yml](../benchmarks/queue.yml) under their own names.
 
 ### Record a comparison once
 

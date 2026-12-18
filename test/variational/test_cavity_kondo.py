@@ -30,6 +30,7 @@ def _build_ed_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure
     return rho, Gamma_f
 
 
+@pytest.mark.slow
 def test_cavity_kondo_reduces_to_parity_kondo_at_eta_zero():
     """At eta = 0 (g = 0), CavityKondoHamiltonian matches ParityKondoHamiltonian to < 1e-12."""
     with jax.enable_x64():
@@ -70,6 +71,7 @@ def test_cavity_kondo_reduces_to_parity_kondo_at_eta_zero():
         )
 
 
+@pytest.mark.slow
 def test_cavity_kondo_exact_fock_ed_crosscheck():
     """Verify energy, <P_e^2>, mz, and chi_{k,k'} against exact dense Fock ED for M=3 (128-dim)."""
     with jax.enable_x64():
@@ -253,6 +255,7 @@ def test_sym_det_and_adj_smooth_ad_through_degeneracy():
             np.testing.assert_allclose(jnp.sum(g_rev * dK), jnp.sum(W * dadj_ad), atol=1e-12)
 
 
+@pytest.mark.slow
 def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
     """Verify monotonic cavity enhancement T_K(eta) > T_K0, exact L-invariance, singlet sum rule, and poor person's scaling."""
     with jax.enable_x64():

@@ -24,6 +24,7 @@ from gaussianx.vqs import (
     TransformedState,
     VariationalState,
 )
+import pytest
 
 
 def _skew(rng, n, rank=None):
@@ -40,6 +41,7 @@ def _skew(rng, n, rank=None):
     return jnp.asarray(A - A.T)
 
 
+@pytest.mark.slow
 def test_core_contracts():
     # 1. singlet_rhs / singlet_covariance small-s Taylor stability and smooth AD.
     for s_val in [0.0, 1e-12, 1e-8, 1e-4, 0.5]:

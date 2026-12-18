@@ -12,6 +12,7 @@ from gaussianx.observable.low_rank import MomentumSector
 from gaussianx.operator import BoseHubbard
 from gaussianx.operator.bose_hubbard import hopping_to_h0
 from gaussianx.vqs import BosonGaussian
+import pytest
 
 
 def _matrix_exp_herm_or_anti(A: np.ndarray) -> np.ndarray:
@@ -58,6 +59,7 @@ def _real_space_site_jacobians(N: int, state_rs: BosonGaussian, probes: list[str
     return out
 
 
+@pytest.mark.slow
 def test_bose_hubbard_wick_fields_and_bloch_branches():
     """Golden Test #5: O(N) quartic Wick & fields vs Fock ED (pure/thermal) + Bloch branch selection."""
     rng = np.random.default_rng(5)
@@ -275,6 +277,7 @@ def _verify_woodbury_ring_cases(cases, z_grid):
     return sols
 
 
+@pytest.mark.slow
 def test_bose_hubbard_woodbury_pure_thermal_goldstone():
     """Golden Test #6a: Pure & thermal (T=0, 0.5 SF, 6.0 normal) 3-moment Woodbury, Ward ID & Goldstone on N=5, 6."""
     z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
@@ -287,6 +290,7 @@ def test_bose_hubbard_woodbury_pure_thermal_goldstone():
     _verify_woodbury_ring_cases(cases, z_grid)
 
 
+@pytest.mark.slow
 def test_bose_hubbard_woodbury_larger_rings_3d_lanczos_and_response():
     """Golden Test #6b: N=7, 8 rings, 3D 15^3 O(N) Ward ID, BdG Lanczos, flow_susceptibility & branch_derivative."""
     z_grid = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])

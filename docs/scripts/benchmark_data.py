@@ -441,7 +441,7 @@ def catalog() -> dict[str, dict]:
         pages[key] = page
 
     groups = read(DATA / "index.yml")["groups"]
-    if set(groups) != {p["path"].split("/")[0] for p in pages.values()}:
+    if not {p["path"].split("/")[0] for p in pages.values()} <= set(groups):
         raise ValueError("Check the topic directories against the groups in index.yml")
     return dict(sorted(pages.items(), key=lambda item: (position(item[1]), item[0])))
 
