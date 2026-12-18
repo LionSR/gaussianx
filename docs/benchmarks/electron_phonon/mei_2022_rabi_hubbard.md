@@ -24,7 +24,7 @@
     |---|---|---|
     | Fig. 1 | Experimental setup schematic and $^{171}\mathrm{Yb}^+$ 355 nm Raman frequency-comb level diagram | Schematic (excluded) |
     | Fig. 2 | Equilibrium QPT under slow quench: (a–e) $N = 10$ ion pairs ($d = 1\text{–}5$, $\pm 300\,\mathrm{Hz}$ bands); (f) $N = 2\text{–}16$ scaled central correlations | Compared |
-    | Fig. 3 | Real-time spin–phonon dynamics from $|\uparrow, 0\rangle^{\otimes N}$: (a–c) $N = 2$; (d–g) $N = 4$ (including $S(t)$); (h–i) $N = 16$ predictions | Compared |
+    | Fig. 3 | Real-time spin–phonon dynamics from $\vert \uparrow, 0\rangle^{\otimes N}$: (a–c) $N = 2$; (d–g) $N = 4$ (including $S(t)$); (h–i) $N = 16$ predictions | Compared |
     | SM Fig. S1 | Experimental red-sideband cooling spectroscopy for 16 ions (before vs. after cooling) | Experimental calibration (excluded) |
     | SM Fig. S2 | Collective $x$-mode spectrum for $N = 6$ from fitted ion spacings $\Delta z$ (Eq. S3) and lowest/highest mode zooms | Compared |
     | SM Fig. S3 | Experimental 16-ion carrier Raman Rabi oscillations and Gaussian beam profile | Experimental calibration (excluded) |
@@ -36,22 +36,34 @@
     | SM Fig. S9 | Collective phonon mode occupations $\langle b_k^\dagger b_k(t)\rangle$ for $N = 4$ at $g/2\pi = 6\,\mathrm{kHz}$ | Compared |
     | SM Fig. S10 | Holstein–Primakoff approximation vs. exact Schrödinger dynamics for $N = 4$ ($g/2\pi = 1, 6\,\mathrm{kHz}$) | Compared |
 
-This benchmark compares all 9 numerical and theoretical figures of Mei et al. ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)) for the long-range $^{171}\mathrm{Yb}^+$ trapped-ion Rabi–Hubbard Hamiltonian
-$$H_{\mathrm{RH}} = \sum_{i=1}^N \frac{\omega_0}{2}\sigma_i^z + \sum_{i,j=1}^N \Omega_{ij}\, a_i^\dagger a_j + \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).$$
-Using the optional `gaussianx[tn]` bridge (`gaussianx.tn.spin_boson`), a nonlocal conditional-Weyl transformation $U_S(\lambda_x, \lambda_p)$ disentangles the continuous Gaussian phonon manifold from a $d_{\mathrm{loc}} = 2$ `quimb` spin MPS with zero phonon Fock truncation. The solver handles negative collective mode detunings ($\delta_k < 0$), large coherent displacements ($\bar{n}_k > 10$), and the full $N = 16$ chain (16 spins + 16 unbounded phonon modes) where exact Fock truncation exceeds $2^{57}$ states.
+Each ion carries a spin. When it flips, it can also excite a vibration that travels along the chain. In the Rabi–Hubbard Hamiltonian, $\Omega_{ij}$ describes the phonons and $g$ couples each spin to the motion of its ion.
 
-!!! danger "Published Errata — SM Fig. S10 Caption Misprint and SM Sec. VI.B Formula Typo (`arXiv:2110.03227`)"
+$$
+\begin{aligned}
+H_{\mathrm{RH}} ={}& \sum_{i=1}^N \frac{\omega_0}{2}\sigma_i^z
++ \sum_{i,j=1}^N \Omega_{ij}\, a_i^\dagger a_j\\
+&+ \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).
+\end{aligned}
+$$
+
+A matrix product state describes the spins. Each spin displaces a Gaussian phonon cloud. As in the [electron–phonon example](../../user_guide/ngsmps.ipynb), this moving frame can describe large displacements without imposing a maximum phonon number.
+
+??? note "Reading the caption of Fig. S10 and the formula in Sec. VI.B"
     - **SM Fig. S10 caption misprint:** Captions (a) and (b) refer to `"Fig. 2(d) and 2(e) of the main text"` (which plot $N = 10$ equilibrium QPT correlations) instead of `"Fig. 3(d) and 3(e)"` ($N = 4$ real-time spin dynamics).
     - **SM Sec. VI.B scaling formula typo:** The text writes that collective mode occupations do not follow `$(g\delta_k)^2$` (missing division slash; means $(g/\delta_k)^2$) before introducing $\bar{n}_k \sim (\sqrt{N}g/\delta_k)^2$.
 
-!!! warning "Reproducibility Protocol — Phonon Cutoffs, Trap-Frequency Calibration, and Experiment-Only Panels (`arXiv:2110.03227`)"
+??? warning "How phonon cutoffs and trap calibration affect the comparison"
     - **Equilibrium DMRG cutoff (`Fig. 2`, `SM Figs. S5 & S6`):** Published DMRG truncates local phonons at $n_{\mathrm{cut}} = 10$ (`SM Sec. V.B`). For $g/g_c^{\mathrm{mf}} \gtrsim 1.2$, coherent mode occupation reaches $\bar{n}_0 = 9.4\text{–}26.2$ (local $\bar{n}_i \le 10.6$ on $N = 6$ at $1.4\,g_c^{\mathrm{mf}}$), so $n_{\mathrm{cut}} = 10$ suppresses published $|C_{ij}|$ above the transition. Direct verification on $N = 2$ at $1.4\,g_c^{\mathrm{mf}}$ confirms this: exact collective Fock `(56, 8)` and zero-cutoff NGSMPS give `0.851`, whereas local Fock at $n_{\mathrm{cut}} = 10$ gives `0.784`, matching published Fig. 2(f) and SM Fig. S6(a).
     - **Dynamics local cutoff (`Fig. 3(f, g)` & `SM Fig. S8`):** Published Fig. 3(f, g) ($N = 4, g/2\pi = 6\,\mathrm{kHz}$) matches local cutoff $n_{\mathrm{cut}} = 8$ ($S(400\,\mu\mathrm{s}) = 5.13\,\mathrm{bits}$, local phonon peaks `1.60–1.70`, boundary tail `4.0e-2`). Raising the local cutoff to $n_{\mathrm{cut}} = 10$ (`2.23, 2.19`) or using converged collective Fock `(5, 28, 7, 5)` (`2.30, 2.11`, tail `1.2e-3`) and zero-cutoff TD-NGSMPS resolves the true $t \approx 300\,\mu\mathrm{s}$ second peak, matching SM Fig. S9 ($n_{\mathrm{cut}} = 14$, $\bar{n}_1 \approx 7.8\text{–}8.0$).
     - **Trap-frequency calibration offsets (`Fig. 2`, `SM Figs. S2, S7, S8`):** Diagonalizing the SM Sec. V.C spacings with $\omega_x = \max \omega_k^{\mathrm{meas}}$ places $\delta_0 / 2\pi = 2.07\text{–}2.17\,\mathrm{kHz}$, shifting $g_c^{\mathrm{mf}}$ by `+0.02` to `+0.20 kHz` relative to the `2.0 kHz` target (inside the $\pm 300\,\mathrm{Hz}$ drift band). Published SM Fig. S8 reflects a `+0.5 kHz` frequency offset relative to SM Sec. VI.A (shifting the $t \approx 200\text{–}220\,\mu\mathrm{s}$ edge feature from `+0.29` to `-0.05..-0.16`); our SM Fig. S8 uses the exact SM Sec. VI.A parameters so Fig. 3 and SM Figs. S8–S10 share one Hamiltonian.
     - **Experiment-only panels (`Fig. 3(h, i)`, `SM Fig. S7`):** Published Fig. 3(h, i) and SM Fig. S7 plot experimental ion-trap data without theory curves. `gaussianx` supplies zero-cutoff TD-NGSMPS trajectories for $N = 16$ in Fig. 3(h, i), and symmetric instantaneous ground-state baselines ($\pm 300\,\mathrm{Hz}$ bands) plus the exact unitary $N = 2$ Fock ramp in SM Fig. S7. Experimental data additionally include SPAM errors (~2–3%), motional dephasing (hundreds of $\mu\mathrm{s}$), and non-negative cosine-fit offsets at low $g$.
 
-!!! info "Compute Scale — Exact Published Chain Sizes and Zero-Cutoff Unbounded Phonons (`arXiv:2110.03227`)"
-    Every figure runs at the exact published ion counts: calibrated chains $N \in \{2, 4, 6, 10, 14, 16\}$ and uniform chains $N \in \{2, 4, 6, 8, 10, 12, 16, 20, 24\}$. On $N = 16$ dynamics (`Fig. 3(h, i)`), Strang-split moving-frame TD-NGSMPS runs in `66.8 s` ($\chi = 16, g/2\pi = 1\,\mathrm{kHz}$) and `174.5 s` ($\chi = 24, g/2\pi = 6\,\mathrm{kHz}$) on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`). At $g/2\pi = 6\,\mathrm{kHz}$, dressed spin-MPS entropy saturates at `4.32 bits` ($\log_2 24 = 4.585\,\mathrm{bits}$, relative energy drift `3.25%`); comparing $\chi = 16$ vs. $\chi = 24$ yields RMS differences of `0.0032` (edge) and `0.0049` (center) over `0–100 us`, and `0.0251` / `0.0125` over `0–400 us`. All CSV datasets are cached in `benchmarks/rabi_hubbard/`, so `--suite plot` regenerates all 9 figures in `14.7 s`.
+??? info "How reliable is the 16-ion prediction?"
+    The calibrated chains reach 16 ions. The uniform chains in Fig. S5 reach 24 ions, compared with 30 in the paper.
+
+    At $g/2\pi=6\,\mathrm{kHz}$ with bond dimension $\chi=24$, the spin entropy reaches 4.32 bits, close to the limit $\log_2 24 \simeq 4.585$. The maximum relative energy drift in the [saved 16-ion trajectory](https://github.com/LionSR/gaussianx/blob/main/benchmarks/rabi_hubbard/td_ngsmps_n16.csv) is 3.25% over 400 μs.
+
+    Comparing $\chi=16$ and $\chi=24$, the root mean square differences in the edge and center magnetizations are 0.0032 and 0.0049 over the first 100 μs. They grow to 0.0251 and 0.0125 over the full 400 μs.
 
 ---
 

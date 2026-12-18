@@ -22,7 +22,7 @@
 
     | Item | Description | Status |
     |---|---|---|
-    | Fig. 1 | 1D generalized Hubbard–Holstein nearest-neighbor attraction $|V_{\mathrm{nn}}/t|$ vs. $\lambda$ ($r_g = 0\text{–}4$, $12.5\%$ & $25\%$ doping) | <span class="scope">Partial · 8 and 10 sites</span> |
+    | Fig. 1 | 1D generalized Hubbard–Holstein nearest-neighbor attraction $\lvert V_{\mathrm{nn}}/t\rvert$ vs. $\lambda$ ($r_g = 0\text{–}4$, $12.5\%$ & $25\%$ doping) | <span class="scope">Partial · 8 and 10 sites</span> |
     | Fig. 2 | 1D macroscopic phase-separation density profile and homogeneous $15\%$-doped Luttinger-liquid correlations | <span class="scope">Partial · 10 sites</span> |
     | Fig. 3 | 2D half-filled Hubbard–Holstein phase diagram ($\omega = 5t$) in the $(u, \lambda)$ plane | <span class="scope">Partial · 4 × 2 cylinder</span> |
     | Fig. 4 | 2D half-filled axial correlations ($u = 0, \lambda = 0.4$) and Luttinger exponents along $\lambda = 1$ | <span class="scope">Partial · 5 × 2 cylinder</span> |

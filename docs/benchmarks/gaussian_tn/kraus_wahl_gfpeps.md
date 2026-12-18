@@ -150,9 +150,9 @@ In `gaussianx`, Layer 1 (`GaussianFPEPS`) implements this momentum-space pullbac
     | Fig. 7 | Chiral superconductor ($C = -1$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\lambda = 1/4, 1/2, 3/4$) | Reproduced (Fig. 3 panel b) |
     | Fig. 8 | Non-chiral ($C = 0$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\mu = 1/4, 1/2, 3/4$) | Reproduced (Fig. 3 panel b) |
     | Fig. 9 | Cylinder entanglement entropies $S_{\mathrm{vN}}(N_v)$ and $S_0(N_v)$ vs. $N_v$ ($\lambda = 1/2$) | Reproduced (Fig. 3 panel d) |
-    | Fig. 10 | Boundary Hamiltonian hopping amplitude $|[H^R_\infty]_{1,1+y}| \sim \ln(y)/y$ vs. $y$ | Reproduced (Fig. 3 panel e) |
+    | Fig. 10 | Boundary Hamiltonian hopping amplitude $\lvert [H^R_\infty]_{1,1+y}\rvert \sim \ln(y)/y$ vs. $y$ | Reproduced (Fig. 3 panel e) |
     | Fig. 11 | Schematic bipartition into region $\mathcal{R}$ and complement $\bar{\mathcal{R}}$ | Schematic (excluded) |
-    | Fig. 12 | Chern insulator ($\eta = 1/2$): boundary dispersion, $\hat{\Sigma}^R_N(k_y)$ convergence, and inter-edge coupling $|[\hat{D}_N]_{LR}|$ ($N = 1, 3, 8, 100$) | Reproduced (Fig. 3 panel c & inset) |
+    | Fig. 12 | Chern insulator ($\eta = 1/2$): boundary dispersion, $\hat{\Sigma}^R_N(k_y)$ convergence, and inter-edge coupling $\lvert [\hat{D}_N]_{LR}\rvert$ ($N = 1, 3, 8, 100$) | Reproduced (Fig. 3 panel c & inset) |
     | Fig. 13 | Higher Chern number ($C = +2$, $\chi = 2$) two-band boundary dispersion diverging at $k_y = \pm 1$ | Reproduced (Fig. 3 panel b inset) |
     | Fig. 14 | Schematic concatenation of a single-site symmetry along a column | Schematic (excluded) |
 

@@ -50,7 +50,7 @@ This benchmark compares all 25 numerical figures and both numerical tables from 
     | Fig. 17 | Trapped pairing-per-particle maps over $u \in [-10, 0]$, $\mu \in [0, 5]$ with $N$ contours | Compared |
     | Fig. 18 | Trapped ground-state pairing per particle vs. $u \in [-10, 10]$ at center half-filling | Compared |
     | Fig. 19 | Finite-temperature trapped pairing vs. $\beta \in [0, 2]$ at $u = -10$ and $u = -5$ | Compared |
-    | Fig. 20 | Momentum-space pair wavefunction $|\phi(k_x, k_y)|^2$ at $u = -6$ for $V_t = 0, 0.05, 0.1, 0.25$ | Compared |
+    | Fig. 20 | Momentum-space pair wavefunction $\lvert \phi(k_x, k_y)\rvert^2$ at $u = -6$ for $V_t = 0, 0.05, 0.1, 0.25$ | Compared |
     | Fig. 21 | BEC–BCS linear ramp energy $E(u)$ ($u = -7 \to +7$) with insets $u = -2 \leftrightarrow +2$ | Compared |
     | Fig. 22 | Pairing survival during linear ramps $u = -2 \to +2$ and $u = +2 \to -2$ ($T_f = 100, 250$) | Compared |
     | Fig. 23 | Reversible harmonic-trap squeeze energy $E(V_t)$ ($V_t = 0.1 \leftrightarrow 0.25$, $T = 100, 200$) | Compared |

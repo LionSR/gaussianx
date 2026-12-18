@@ -23,13 +23,13 @@
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 | Schematic of the Wigner-space Variational Multi-Gaussian (VMG) ansatz and Dirac–Frenkel AD-TDVP workflow | Schematic (excluded) |
-    | Fig. 2 | Single-mode Kerr parametric oscillator Wigner function at $\eta t = 5$ ($U/\eta = 1, G/\eta = 3+3i, \gamma = 0$): exact ED vs. VMG ($N_G = 32$) and $|\Delta W|$ | Compared |
+    | Fig. 2 | Single-mode Kerr parametric oscillator Wigner function at $\eta t = 5$ ($U/\eta = 1, G/\eta = 3+3i, \gamma = 0$): exact ED vs. VMG ($N_G = 32$) and $\lvert \Delta W\rvert$ | Compared |
     | Fig. 3 | Single-mode dissipative Kerr dynamics ($U/\gamma = 0.2, \Delta/\gamma = 0.1, \eta = 0, G/\gamma = 0.3+0.3i$): $\langle \hat{n} \rangle(t)$, $\langle \hat{\Pi} \rangle(t)$, and exponential parity error vs. $N_G$ | Compared |
     | Fig. 4 | Three-mode Kerr ring with nonlocal dissipation $\hat{\Gamma}_\kappa = \sqrt{\kappa}(\hat{a}_j + \hat{a}_{j+1})$ ($U/\gamma = 10, \eta/\gamma = 1, \kappa/\gamma \in \{2, 4, 8\}$): steady-state $N$ and $g^{(1)}_{1,2}$ | <span class="scope">Partial · 12 vs 128 Gaussians</span> |
     | Fig. 5 | Schematic of the 2D $12\times 12$ periodic driven-dissipative Bose–Hubbard lattice | Schematic (excluded) |
     | Fig. 6 | 2D driven-dissipative Bose–Hubbard steady-state global parity $\langle \hat{\Pi} \rangle_{\mathrm{ss}}(G/\gamma)$ and 2D quantum Ising finite-size scaling ($\beta = 0.3264, \nu = 0.6300$) | <span class="scope">Partial · L = 2–4 vs 5–12</span> |
     | Fig. 7 | Relaxation dynamics of mean boson number $n(t)$ from displaced initial state $W_{\mathrm{init},1}$ showing critical slowing down across $G/G_c$ | <span class="scope">Partial · 3 × 3 vs 12 × 12</span> |
-    | Fig. 8 | Critical parity relaxation $\ln|\langle\hat{\Pi}(t)\rangle - \langle\hat{\Pi}\rangle_{\mathrm{ss}}|$, asymptotic decay rate (Liouvillian gap) $\lambda(G, L)$, and dynamical scaling $\lambda L^z$ ($z = 2.0235$) | <span class="scope">Partial · L = 2–4 vs 5–12</span> |
+    | Fig. 8 | Critical parity relaxation $\ln\lvert \langle\hat{\Pi}(t)\rangle - \langle\hat{\Pi}\rangle_{\mathrm{ss}}\rvert$, asymptotic decay rate (Liouvillian gap) $\lambda(G, L)$, and dynamical scaling $\lambda L^z$ ($z = 2.0235$) | <span class="scope">Partial · L = 2–4 vs 5–12</span> |
 
 This page compares all 6 numerical figures of Tosca, Carnazza, Giacomelli, and Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)) using `gaussianx`'s Wigner phase-space Lindblad AD-TDVP solver (`gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, `gaussianx.models.wigner_vmg`). The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from complex-centered parity-even Gaussian pairs. It needs neither Fock truncation nor Monte Carlo sampling. It supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multi-mode Cholesky covariances (`cov_kind="cholesky"`), integrated with trace-retracted RK4.
 

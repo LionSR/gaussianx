@@ -21,7 +21,7 @@
     | Item | Description | Status |
     |---|---|---|
     | Fig. 1 (`numstat.pdf`) | Particle-number distribution (PND) at $N^* = 790$, $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ vs. $^{164}\mathrm{Dy}$ experiment ($B = 6.624\,\mathrm{G}$) | Reproduced (1-to-1; 2 errata flagged) |
-    | Fig. 2 (`phnum.pdf`) | Coherent fraction $f_c(\varepsilon_{\mathrm{dd}}, N)$ phase diagram (EG, SBG, SBL), dual cuts ($N = 1000$, $\varepsilon_{\mathrm{dd}} = 1.92$), and energy components ($E_{\mathrm{kin}}, |E_{2B}|, E_{3B}$) | Reproduced (1-to-1) |
+    | Fig. 2 (`phnum.pdf`) | Coherent fraction $f_c(\varepsilon_{\mathrm{dd}}, N)$ phase diagram (EG, SBG, SBL), dual cuts ($N = 1000$, $\varepsilon_{\mathrm{dd}} = 1.92$), and energy components ($E_{\mathrm{kin}}, \lvert E_{2B}\rvert, E_{3B}$) | Reproduced (1-to-1) |
     | Fig. 3 (`denwid.pdf`) | Peak density $\log_{10}(n_{\mathrm{peak}}/\mathrm{m}^{-3})$ and radial $1/e^2$ width $\sigma_\rho$ ($\mu\mathrm{m}$) across $(\varepsilon_{\mathrm{dd}}, N)$ | Reproduced (1-to-1) |
     | Fig. 4 (`dy162.pdf`) | Critical atom number $N_c(a_s)$ for $^{162}\mathrm{Dy}$ SBL phase: GST ($a_{\mathrm{dd}} = 129\,a_B$), first-principles eGPE ($a_{\mathrm{dd}} = 131\,a_B$), and experiment | Reproduced (1-to-1) |
     | Fig. 5 (`squmodes.pdf`) | Contour plot of notably-populated squeezed modes (NPSMs, $N_{s,j}/N_s \ge 0.5\%$) on $(\varepsilon_{\mathrm{dd}}, N)$ | Reproduced (1-to-1) |
