@@ -23,6 +23,7 @@ from jax import Array
 from jax.scipy.linalg import cho_solve, lu_factor, lu_solve
 
 from ... import minimizers, solvers
+from ..._compat import replace
 from ...quadrature import QuadratureGrid
 
 
@@ -133,6 +134,32 @@ class SphericalBosePolaron:
             l_max=int(l_max),
         )
 
+    def with_params(
+        self,
+        *,
+        M_over_m: float | Array | None = None,
+        a: float | Array | None = None,
+        n0: float | Array | None = None,
+        a_B: float | Array | None = None,
+        m: float | Array | None = None,
+    ) -> "SphericalBosePolaron":
+        r"""Return a new `SphericalBosePolaron` reusing the precomputed radial momentum grid."""
+        m_val = self.m if m is None else jnp.asarray(m, dtype=jnp.float64)
+        if M_over_m is not None:
+            M_val = jnp.asarray(M_over_m, dtype=jnp.float64) * m_val
+        elif m is not None:
+            M_val = (self.M / self.m) * m_val
+        else:
+            M_val = self.M
+        return replace(
+            self,
+            M=M_val,
+            m=m_val,
+            a=self.a if a is None else jnp.asarray(a, dtype=jnp.float64),
+            n0=self.n0 if n0 is None else jnp.asarray(n0, dtype=jnp.float64),
+            a_B=self.a_B if a_B is None else jnp.asarray(a_B, dtype=jnp.float64),
+        )
+
     @property
     def mu_r(self) -> Array:
         return (self.m * self.M) / (self.m + self.M)
@@ -154,8 +181,9 @@ class SphericalBosePolaron:
 
     @property
     def W_k(self) -> Array:
-        r"""Bogoliubov coherence factor $W_k = k / \sqrt{2 m \omega_k}$."""
-        return self.grid.k / jnp.sqrt(2.0 * self.m * self.omega_k)
+        r"""Bogoliubov coherence factor $W_k = k / \sqrt{2 m \omega_k}$ (IR-guarded at $n_0 = 0$)."""
+        two_m_om = jnp.maximum(2.0 * self.m * self.omega_k, 1e-300)
+        return self.grid.k / jnp.sqrt(two_m_om)
 
     @property
     def eps_1b(self) -> Array:
@@ -165,7 +193,7 @@ class SphericalBosePolaron:
     def _uv_vectors(self) -> tuple[Array, Array]:
         r"""Return $u_i = \sqrt{w_i}\, k_i W_{k_i}$ and $v_i = \sqrt{w_i}\, k_i / W_{k_i}$ without $0/0$."""
         k, sw = self.grid.k, jnp.sqrt(self.grid.w)
-        two_m_om = 2.0 * self.m * self.omega_k
+        two_m_om = jnp.maximum(2.0 * self.m * self.omega_k, 1e-300)
         return sw * (k * k / jnp.sqrt(two_m_om)), sw * jnp.sqrt(two_m_om)
 
     @property

@@ -41,6 +41,7 @@ from gaussianx.vqs import (
     project_translation,
     project_u1_number,
 )
+import pytest
 
 
 def _boson_cov(X, K):
@@ -174,6 +175,7 @@ def _boson_test_fixture(n_max: int = 16):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_boson_gaussian_sum_vs_fock_ed():
     """Verify bosonic GaussianSum overlap, Hamiltonian matrix, chunking, and coherent fast path vs Fock ED."""
     with jax.enable_x64():
@@ -240,6 +242,7 @@ def test_boson_gaussian_sum_vs_fock_ed():
         )
 
 
+@pytest.mark.slow
 def test_boson_mixture_and_parity_vs_fock_ed():
     """Verify bosonic GaussianMixture entropies/expectations and Z2 parity projection against Fock ED."""
     with jax.enable_x64():
@@ -282,6 +285,7 @@ def test_boson_mixture_and_parity_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_slater_gaussian_sum_and_translation_vs_fock_ed():
     """Verify SlaterKet (including rank-1/2 zero overlap) and translation projection vs Fock ED."""
     with jax.enable_x64():
@@ -355,6 +359,7 @@ def test_slater_gaussian_sum_and_translation_vs_fock_ed():
                 assert_allclose(E_k, fock.expect(H_ring_ed, psi_k_ed).real, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_spin_slater_hubbard_varpro_vs_fock_ed():
     """Verify 4-site repulsive Hubbard SpinSlater GaussianSum & VarPro optimization vs Fock ED."""
     with jax.enable_x64():
@@ -448,6 +453,7 @@ def _hfb_n4_fixture():
     return N, sp_f, lat, H_tv_op, H_tv_ed, H_pair_op, H_pair_ed, hfb_branches, hfb_kets_ed
 
 
+@pytest.mark.slow
 def test_hfb_gaussian_sum_and_mixture_vs_fock_ed():
     """Verify paired HFBKet GaussianSum and GaussianMixture entropies/expectations vs Fock ED."""
     with jax.enable_x64():
@@ -498,6 +504,7 @@ def test_hfb_gaussian_sum_and_mixture_vs_fock_ed():
         assert_allclose(E_mix_pair, fock.expect(H_pair_ed, rho_ed).real, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_hfb_u1_parity_and_translation_vs_fock_ed():
     """Verify O(Q) U(1) (even & odd N), Z2 parity, and translation projections on HFBKet vs Fock ED."""
     with jax.enable_x64():
@@ -605,6 +612,7 @@ def test_incremental_row_update_and_generalized_eigen():
         assert_allclose(row_ov, s_vec, atol=1e-14)
 
 
+@pytest.mark.slow
 def test_greedy_fed_growth_and_boson_varpro():
     """Verify monotonic greedy_fed M=1->2->3 growth on 6-site t-V chain and BosonKet VarPro purity."""
     with jax.enable_x64():
