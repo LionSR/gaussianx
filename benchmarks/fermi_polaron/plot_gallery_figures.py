@@ -25,16 +25,6 @@ REPO_ROOT = HERE.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "dolgirev_qu_fermi_polaron"
 
 
-def _load_fig1_csv() -> dict[tuple[str, str], list[tuple[float, float, float | None]]]:
-    groups: dict[tuple[str, str], list[tuple[float, float, float | None]]] = {}
-    with (HERE / "fig1_1d_dispersion.csv").open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            key = (row["section"], row["param"])
-            y2 = float(row["y2"]) if row["y2"] != "" else None
-            groups.setdefault(key, []).append((float(row["x"]), float(row["y1"]), y2))
-    return groups
-
-
 def _load_fig2_csv() -> dict[tuple[str, str], list[tuple[float, float, float | None]]]:
     groups: dict[tuple[str, str], list[tuple[float, float, float | None]]] = {}
     with (HERE / "fig2_1d_ramsey.csv").open(newline="", encoding="utf-8") as fh:
@@ -66,168 +56,6 @@ def _load_fig4_csv() -> dict[tuple[str, str], list[tuple[float, float, float | N
             y2 = float(row["y2"]) if row["y2"] != "" else None
             groups.setdefault(key, []).append((float(row["x"]), float(row["y1"]), y2))
     return groups
-
-
-def plot_2008_fig1_and_fig4() -> None:
-    """Split 1D dispersion + RPA collective mode into Fig. 1 (repulsive + RPA) and Fig. 4 (attractive)."""
-    g1 = _load_fig1_csv()
-    q_ba = np.array([r[0] for r in g1[("ba_plasmon", "inf")]])
-    ba_pos = np.array([r[1] for r in g1[("ba_plasmon", "inf")]])
-    ba_neg = np.array([r[2] for r in g1[("ba_plasmon", "inf")]])
-    pl_ba = np.array([r[1] for r in g1[("plasmon", "free")]])
-
-    q_grid = np.array([r[0] for r in g1[("dispersion", "gamma=+5_N=51")]])
-    em_p5_51 = np.array([r[1] for r in g1[("dispersion", "gamma=+5_N=51")]])
-    em_p5_101 = np.array([r[1] for r in g1[("dispersion", "gamma=+5_N=101")]])
-    em_m5_51 = np.array([r[1] for r in g1[("dispersion", "gamma=-5_N=51")]])
-    em_m5_101 = np.array([r[1] for r in g1[("dispersion", "gamma=-5_N=101")]])
-
-    dos_grid = np.array([r[0] for r in g1[("rpa_dos", "M=1_N=51_lam=5")]])
-    dos_q0 = np.array([r[1] for r in g1[("rpa_dos", "M=1_N=51_lam=5")]])
-    dos_qkf = np.array([r[2] for r in g1[("rpa_dos", "M=1_N=51_lam=5")]])
-
-    mass_ratios = np.array([r[0] for r in g1[("mass_scan", "gamma=5_N=51")]])
-    omega_rpa = np.array([r[1] for r in g1[("mass_scan", "gamma=5_N=51")]])
-    omega_pm = np.array([r[2] for r in g1[("mass_scan", "gamma=5_N=51")]])
-
-    # --- arXiv:2008.02416 Fig. 1 (1x3 horizontal layout) ---
-    with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.6))
-        fig.get_layout_engine().set(w_pad=0.14, h_pad=0.10, wspace=0.06)
-
-        ax = axes[0]
-        ax.plot(q_ba, pl_ba, "--", color=plotting.GRAY, lw=1.25, label=r"Plasmon $E_p(Q)$")
-        ax.plot(q_ba, ba_pos, "-", color=plotting.INK, lw=1.3, label=r"McGuire BA ($N=\infty$)")
-        ax.plot(
-            q_grid,
-            em_p5_51,
-            "o",
-            ms=3.6,
-            mfc="white",
-            color=plotting.BLUE,
-            label=r"NGS $N=51$",
-        )
-        ax.plot(
-            q_grid,
-            em_p5_101,
-            "-",
-            lw=1.35,
-            color=plotting.BLUE,
-            label=r"NGS $N=101$",
-        )
-        idx_kf = int(np.argmin(np.abs(q_grid - 1.0)))
-        ax.annotate(
-            "",
-            xy=(1.0, 0.99),
-            xytext=(1.0, em_p5_101[idx_kf] + 0.02),
-            arrowprops={"arrowstyle": "<->", "color": plotting.RUST, "lw": 1.1},
-        )
-        ax.text(1.06, 0.72, r"$\omega_{\mathrm{pm}}$", color=plotting.RUST, fontsize=9.0, va="center")
-        ax.set_xlim(0.0, 2.02)
-        ax.set_ylim(0.0, 1.32)
-        ax.set_xlabel(r"$Q / k_F$")
-        ax.set_ylabel(r"$E_m(Q)\, t_F$")
-        ax.set_title(r"(a) Repulsive magnon ($\gamma=+5,\,M=m$)")
-        ax.legend(
-            loc="upper center",
-            ncol=2,
-            fontsize=7.0,
-            columnspacing=0.8,
-            handlelength=1.35,
-        )
-
-        ax = axes[1]
-        norm = float(np.max(dos_qkf))
-        ax.plot(dos_grid, dos_q0 / norm, "--", color=plotting.BLUE, lw=1.2, label=r"$Q = 0$")
-        ax.plot(
-            dos_grid,
-            dos_qkf / norm,
-            "-",
-            color=plotting.RUST,
-            lw=1.35,
-            label=r"$Q = Q^* \approx k_F$",
-        )
-        w_m1 = float(omega_rpa[np.argmin(np.abs(mass_ratios - 1.0))])
-        ax.axvline(w_m1, color=plotting.INK, ls=":", lw=1.0)
-        ax.text(w_m1 + 0.07, 0.92, rf"$\omega_{{k_F}} t_F = {w_m1:.2f}$", fontsize=8.2, color=plotting.INK)
-        ax.set_xlim(0.0, 2.2)
-        ax.set_ylim(0.0, 1.08)
-        ax.set_xlabel(r"$\omega\, t_F$")
-        ax.set_ylabel(r"Normalized RPA DOS $\nu_\omega$")
-        ax.set_title(r"(b) RPA collective mode ($\gamma=5,\,N=51$)")
-        ax.legend(loc="lower right", fontsize=7.8)
-
-        ax = axes[2]
-        ax.plot(
-            mass_ratios,
-            omega_rpa,
-            "s-",
-            color=plotting.RUST,
-            ms=4.8,
-            lw=1.3,
-            label=r"RPA peak $\omega_{k_F} t_F$",
-        )
-        ax.plot(
-            mass_ratios,
-            omega_pm,
-            "D--",
-            color=plotting.BLUE,
-            mfc="white",
-            ms=4.5,
-            lw=1.15,
-            label=r"$[E_p(k_F) - E_m(Q^*)]\, t_F$",
-        )
-        ax.set_xlim(0.4, 2.35)
-        ax.set_ylim(0.36, 0.96)
-        ax.set_xlabel(r"Mass ratio $M / m$")
-        ax.set_ylabel(r"Frequency $\omega\, t_F$")
-        ax.set_title(r"(c) Collective mode vs. $M/m$ ($\gamma=5$)")
-        ax.legend(loc="lower right", fontsize=7.6)
-
-        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig1_repulsive_rpa.webp", close=True)
-
-    # --- arXiv:2008.02416 Fig. 4 (single spacious panel: attractive dispersion) ---
-    with plotting.style():
-        fig, ax = plt.subplots(figsize=(5.8, 4.1))
-        ax.plot(q_ba, ba_neg, "-", color=plotting.INK, lw=1.45, label=r"McGuire BA ($N=\infty$)")
-        ax.plot(
-            q_grid,
-            em_m5_51,
-            "D-",
-            ms=3.8,
-            mfc="white",
-            color=plotting.BLUE,
-            lw=1.0,
-            label=r"NGS $N=51$",
-        )
-        ax.plot(
-            q_grid,
-            em_m5_101,
-            "s-",
-            ms=3.4,
-            mfc="white",
-            color=plotting.RUST,
-            lw=1.25,
-            label=r"NGS $N=101$",
-        )
-        ax.set_xlim(0.0, 2.02)
-        ax.set_ylim(0.0, 1.02)
-        ax.set_xlabel(r"$Q / k_F$")
-        ax.set_ylabel(r"$E_m(Q)\, t_F$")
-        ax.set_title(r"Attractive 1D magnon dispersion ($\gamma=-5,\,M=m,\,\Lambda=10 k_F$)")
-        ax.legend(loc="upper left", fontsize=8.2)
-        ax.text(
-            1.48,
-            0.84,
-            "Cusp at $Q = k_F$\n"
-            rf"NGS ($N=101$): ${em_m5_101[10]:.3f}$" "\n"
-            rf"BA ($N=\infty$): ${ba_neg[100]:.3f}$",
-            fontsize=7.8,
-            color=plotting.INK,
-            ha="center",
-            va="top",
-        )
-        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig4_attr_dispersion.webp", close=True)
 
 
 def plot_2008_fig5_fig6_fig8_fig3() -> None:
@@ -740,11 +568,10 @@ def plot_2209_fig5_and_fig6() -> None:
 
 
 def main() -> None:
-    plot_2008_fig1_and_fig4()
     plot_2008_fig5_fig6_fig8_fig3()
     plot_2209_fig2_fig3_fig1()
     plot_2209_fig5_and_fig6()
-    print(f"Generated 11 gallery figures in {ASSETS_DIR}")
+    print(f"Generated 9 gallery figures in {ASSETS_DIR}")
 
 
 if __name__ == "__main__":
