@@ -1,0 +1,62 @@
+import json
+
+STATIC = config["su2_static"]
+COLUMNS = STATIC.pop("columns")
+
+
+rule all:
+    input:
+        "table1_su2_vacuum.csv",
+        "fig4_su2_static.pdf",
+        "fig5_su2_correlations.pdf",
+
+
+rule su2_vacuum:
+    input: script="su2_vacuum.py"
+    output: "table1_su2_vacuum.csv"
+    params: json.dumps(config["su2_vacuum"])
+    threads: 4
+    resources: runtime=10, mem_mb=2000
+    shell: "python {input.script} {params:q} {output}"
+
+
+# One job per column of Fig. 4: distances within a column depend on each other.
+rule su2_static:
+    input: script="su2_static.py"
+    output: expand("parts/{{column}}_{table}.csv", table=["static", "flux", "correlations"])
+    params: lambda w: json.dumps(STATIC | {"column": COLUMNS[w.column]})
+    benchmark: "parts/{column}.tsv"
+    threads: 4
+    retries: 1
+    resources:
+        runtime=lambda wildcards, attempt: 15 * attempt,
+        mem_mb=lambda wildcards, attempt: 2000 * attempt,
+    shell: "python {input.script} {wildcards.column} {params:q} {output}"
+
+
+# The parts stay out of git, so the tables depend on the script and the parameters of the scan.
+rule su2_tables:
+    input:
+        "su2_static.py",
+        static=expand("parts/{column}_static.csv", column=COLUMNS),
+        flux=expand("parts/{column}_flux.csv", column=COLUMNS),
+        correlations="parts/m1_g1_correlations.csv",
+    output:
+        static="fig4_su2_static.csv",
+        flux="fig4_su2_flux.csv",
+        correlations="fig5_su2_correlations.csv",
+    params: json.dumps([STATIC, COLUMNS])
+    localrule: True
+    shell:
+        "awk 'FNR > 1 || NR == 1' {input.static} > {output.static} && "
+        "awk 'FNR > 1 || NR == 1' {input.flux} > {output.flux} && "
+        "cp {input.correlations} {output.correlations}"
+
+
+rule su2_figures:
+    input:
+        script="su2_figures.py",
+        data=["fig4_su2_static.csv", "fig4_su2_flux.csv", "fig5_su2_correlations.csv"],
+    output: "fig4_su2_static.pdf", "fig5_su2_correlations.pdf"
+    localrule: True
+    shell: "python {input.script} {input.data} {output}"

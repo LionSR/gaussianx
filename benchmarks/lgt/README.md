@@ -2,7 +2,7 @@
 
 [Sala, Shi, Kühn, Bañuls, Demler & Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions* (`arXiv:1805.05190`)](https://arxiv.org/abs/1805.05190) · [Sala, Shi, Kühn, Bañuls, Demler & Cirac, *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models* (`arXiv:1811.04899`)](https://arxiv.org/abs/1811.04899)
 
-[U(1) script](reproduce_u1.py) · [SU(2) static script](reproduce_su2_static.py) · [SU(2) dynamics script](reproduce_su2_dynamics.py) · [Hamiltonians (`Schwinger1D`, `SU2Gauge1D`)](../../src/gaussianx/operator/schwinger.py) · [Gauss-law kernels](../../src/gaussianx/transformations/gauge_1d.py) · [LGT solvers & seeds](../../src/gaussianx/models/lgt.py) · [ED unit tests](../../test/variational/test_lgt.py)
+[U(1) script](reproduce_u1.py) · [SU(2) static parameters](params.yaml), [steps](Snakefile), [vacuum](su2_vacuum.py) and [scan](su2_static.py) · [SU(2) dynamics script](reproduce_su2_dynamics.py) · [Hamiltonians (`Schwinger1D`, `SU2Gauge1D`)](../../src/gaussianx/operator/schwinger.py) · [Gauss-law kernels](../../src/gaussianx/transformations/gauge_1d.py) · [LGT solvers & seeds](../../src/gaussianx/models/lgt.py) · [ED unit tests](../../test/variational/test_lgt.py)
 
 From the repository root with `.[benchmarks]` installed:
 
@@ -14,14 +14,13 @@ From the repository root with `.[benchmarks]` installed:
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_u1.py
 
 # 3. Reproduce SU(2) Table I (3.5 s) and Figs. 4–5 (~8.3 min total)
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_static.py
+(cd benchmarks && snakemake -c12 lgt_all)  # the figures alone when the data is up to date
 
 # 4. Reproduce SU(2) Fig. 6 real-time dynamics at full N = 100 (~11.5 min total)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_dynamics.py
 
 # 5. Re-render any PDF from saved CSVs (~1–2 s each)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_u1.py --plot-only
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_static.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_su2_dynamics.py --plot-only
 MPLBACKEND=Agg .venv/bin/python -B benchmarks/lgt/reproduce_1811.py
 ~~~
@@ -95,5 +94,5 @@ All 6 rows reproduce Table I of `1805.05190` to 4 decimal places (and sit `0.000
 
 - **Unit tests (`test_lgt.py` + `test_extensions.py`):** 7 passed in **81.9 s**.
 - **U(1) Schwinger (`reproduce_u1.py`):** Fig. 1(a) $x=100, N=320$ (**45.6 s**), $x=400, N=640$ (**116.1 s**); Fig. 1(b) 6 masses $N=220\text{--}300$ (**~305 s**); Fig. 1(c) 3 charges $N=200$ (**113.5 s**); Figs. 2–3 all 9 trajectories $N=100, t\in[0,30]$ (**356.1 s**, dominated by $30{,}000$ RK4 steps at $g=3.5, \Delta t=0.001$).
-- **SU(2) Static (`reproduce_su2_static.py`):** Table I all 6 rows $N=40$ (**3.5 s**); Fig. 4 & Fig. 5 all 3 columns × 24 distances × parity sectors (**494.2 s**, total **497.7 s**).
+- **SU(2) Static (`su2_vacuum.py`, `su2_static.py`):** Table I all 6 rows $N=40$ (**3.5 s**); Fig. 4 & Fig. 5 all 3 columns × 24 distances × parity sectors (**494.2 s**, total **497.7 s**).
 - **SU(2) Dynamics (`reproduce_su2_dynamics.py`):** Full $N=100, t\in[0,30]$ across all 3 columns (`m=0.5, g=1, L=25`: **190.2 s** at $\Delta t=0.005$; `m=0.75, g=1.5, L=25`: **245.8 s** at $\Delta t=0.003125$; `L=15`: **252.4 s**; total **691.0 s**).
