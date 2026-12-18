@@ -122,3 +122,34 @@ def test_lanczos_restarted_invalid_args():
         krylov.lanczos_ground_state_restarted(lambda v: v, jnp.ones(4), m=0)
     with pytest.raises(ValueError, match="max_restarts >= 1"):
         krylov.lanczos_ground_state_restarted(lambda v: v, jnp.ones(4), max_restarts=0)
+
+
+def test_lanczos_extremal_eigs_stops_at_tolerance():
+    """With `tol` the recursion ends once the wanted Ritz pairs converge and applies no further matvec."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(404)
+        n, m = 400, 120
+        Q, _ = np.linalg.qr(rng.normal(size=(n, n)))
+        spectrum = np.concatenate(([10.0, 7.0], rng.uniform(-1.0, 1.0, size=n - 2)))
+        H = jnp.asarray((Q * spectrum) @ Q.T)
+        v0 = jnp.asarray(rng.normal(size=n))
+        calls = []
+
+        def matvec(x):
+            jax.debug.callback(lambda: calls.append(1))
+            return H @ x
+
+        for which, target in [("LA", [10.0, 7.0]), ("LM", [10.0, 7.0]), ("SA", np.sort(spectrum)[:2])]:
+            calls.clear()
+            evals, vecs = krylov.lanczos_extremal_eigs(matvec, v0, k=2, m=m, which=which, tol=1e-10)
+            n_stopped = len(calls)
+            calls.clear()
+            full, _ = krylov.lanczos_extremal_eigs(matvec, v0, k=2, m=m, which=which)
+            assert len(calls) == m
+            if which != "SA":
+                # Two isolated eigenvalues converge long before the subspace is exhausted
+                assert n_stopped < m // 3
+                assert float(jnp.max(jnp.linalg.norm(vecs @ H - evals[:, None] * vecs, axis=1))) < 1e-8
+            assert n_stopped <= m
+            assert_allclose(evals, full, atol=1e-8)
+            assert_allclose(full, target, atol=1e-8)
