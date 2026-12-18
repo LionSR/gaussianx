@@ -29,10 +29,15 @@ from gaussianx.tn import (
 rh = ng.rabi_hubbard
 
 
+def _two_ions(g_khz):
+    """Two ions 5.266 um apart, driven so that the collective modes have opposite signs."""
+    return rh.rabi_hubbard_ion_chain((5.266,), 2.4422, 31.25, -27.25, rh.TWO_PI * g_khz)
+
+
 def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
     """Exact conditional Weyl pullback and Z2 parity projection match `gaussianx.fock` to < 1e-12 on N=2."""
     with jax.enable_x64():
-        sys2 = rh.rabi_hubbard_dynamics_experiment(2, rh.TWO_PI * 5.0)
+        sys2 = _two_ions(5.0)
         rng = np.random.default_rng(77)
 
         # 1. General complex non-TRS state (displaced, squeezed, nonlocal lam_x & lam_p -> omega != 0)
@@ -118,8 +123,8 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
 def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
     """Equilibrium NGSMPS satisfies variational bound and tracks exact Fock on N=2 and N=4 across QPT."""
     with jax.enable_x64():
-        # N=2 calibrated QPT chain across g / g_c^mf in {0.5, 1.0, 1.8}
-        base2 = rh.rabi_hubbard_qpt_experiment(2, 0.0)
+        # N=2 ion chain across g / g_c^mf in {0.5, 1.0, 1.8}
+        base2 = rh.rabi_hubbard_ion_chain((5.262,), 2.4577, 88.0, -32.5, 0.0)
         gc2 = base2.g_c_mf
         for ratio in (0.5, 1.0, 1.8):
             sys = base2.with_g(ratio * gc2)
@@ -159,7 +164,7 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
     """TD-NGSMPS conserves energy/purity with negative delta_k < 0, beats HP at strong coupling, and runs N=16 cleanly."""
     with jax.enable_x64():
         # 1. N=2 strong coupling g = 2*pi*7 kHz (negative delta_0 = -29.25 kHz) vs exact Fock
-        s2 = rh.rabi_hubbard_dynamics_experiment(2, rh.TWO_PI * 7.0)
+        s2 = _two_ions(7.0)
         ex2 = rh.exact_rabi_hubbard_fock_dynamics(
             s2, t_max=0.2, n_steps=100, cutoff=10, mode_basis="local"
         )
@@ -173,7 +178,9 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
 
         # 2. N=4 strong coupling g = 2*pi*6 kHz (two negative modes delta_0, delta_1 < 0):
         #    TD-NGSMPS stays physical & tracks exact Fock while HP diverges past -1 by t = 50 us!
-        s4 = rh.rabi_hubbard_dynamics_experiment(4, rh.TWO_PI * 6.0)
+        s4 = rh.rabi_hubbard_ion_chain(
+            (6.536, 6.113, 6.536), 2.4607, 31.28, -27.28, rh.TWO_PI * 6.0
+        )
         ex4 = rh.exact_rabi_hubbard_fock_dynamics(
             s4, t_max=0.1, n_steps=50, mode_basis="collective", mode_cutoffs=(4, 16, 6, 4)
         )
@@ -190,8 +197,9 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
         assert err_td < 0.06
         assert err_td < 0.05 * err_hp
 
-        # 3. N=16 unbounded-phonon smoke test (zero phonon cutoff, 6 negative modes delta_k < 0)
-        s16 = rh.rabi_hubbard_dynamics_experiment(16, rh.TWO_PI * 6.0)
+        # 3. N=16 unbounded-phonon smoke test (zero phonon cutoff, modes of both signs)
+        s16 = rh.rabi_hubbard_ion_chain((5.6,) * 15, 2.47, 65.0, -61.0, rh.TWO_PI * 6.0)
+        assert float(s16.delta_k[0]) < 0.0 < float(s16.delta_k[-1])
         td16 = evolve_spin_boson_td_ngsmps(
             s16, t_max=0.008, n_steps=4, max_bond=16, mpo_cutoff=1e-9, boson_substeps=4
         )

@@ -15,10 +15,8 @@ milliseconds: $400\,\mu\mathrm{s} = 0.4\,\mathrm{ms}$).
 
 Layer-4 pure-JAX/NumPy physics module (zero `tn` or `quimb` imports):
 
-- Calibrated $^{171}\mathrm{Yb}^+$ Coulomb chain Hamiltonian builders (`SM Eqs. (S4)–(S9)`),
+- Calibrated $^{171}\mathrm{Yb}^+$ Coulomb chain Hamiltonian builders (`calibrated_ion_chain_phonon_matrix`, `rabi_hubbard_ion_chain`, `SM Eqs. (S4)–(S9)`),
 - Built-in uniform DMRG chain (`rabi_hubbard_uniform_chain`, `SM Sec. V.B`, `Fig. S5`),
-- Calibrated QPT presets for $N \in \{2, 6, 10, 14, 16\}$ (`rabi_hubbard_qpt_experiment`, `SM Sec. V.C`, `Fig. 2`),
-- Calibrated dynamics presets for $N \in \{2, 4, 16\}$ with mixed-sign collective modes $\delta_k \lessgtr 0$ (`rabi_hubbard_dynamics_experiment`, `SM Sec. VI.A`, `Fig. 3`),
 - Exact $4N \times 4N$ Holstein–Primakoff linear dynamics and parametric stability diagnostics (`holstein_primakoff_dynamics`, `SM Sec. VI.C`, `Fig. S10`),
 - Exact small-$N$ `gaussianx.fock` ground-state and Schrödinger-dynamics solvers (`exact_rabi_hubbard_fock_ground`, `exact_rabi_hubbard_fock_dynamics`).
 """
@@ -54,88 +52,6 @@ YB171_MASS_KG: float = YB171_MASS_U * _ATOMIC_MASS_UNIT_KG
 YB171_COULOMB_PREFACTOR: float = _E_CHARGE_C**2 / (
     4.0 * math.pi * _EPSILON_0_F_PER_M * YB171_MASS_KG
 )
-
-
-# ---------------------------------------------------------------------------
-# Calibrated experimental presets from arXiv:2110.03227 SM Secs. V.C & VI.A
-# ---------------------------------------------------------------------------
-
-# Each entry: (spacings_um, measured_modes_mhz, delta_b_khz, delta_r_khz)
-_QPT_EXPERIMENTS: dict[
-    int, tuple[tuple[float, ...], tuple[float, ...], float, float]
-] = {
-    2: (
-        (5.262,),
-        (2.3995, 2.4577),
-        88.0,
-        -32.5,
-    ),
-    6: (
-        (5.847, 5.164, 4.990, 5.164, 5.847),
-        (2.3527, 2.386, 2.415, 2.439, 2.459, 2.4732),
-        171.49,
-        -73.54,
-    ),
-    10: (
-        (7.188, 6.071, 5.596, 5.427, 5.250, 5.427, 5.596, 6.071, 7.188),
-        (2.3590, 2.378, 2.393, 2.409, 2.423, 2.435, 2.446, 2.455, 2.462, 2.4675),
-        152.96,
-        -67.94,
-    ),
-    14: (
-        (
-            7.585, 6.385, 5.807, 5.477, 5.267, 5.168, 5.119,
-            5.168, 5.267, 5.477, 5.807, 6.385, 7.585,
-        ),
-        (
-            2.3582, 2.373, 2.387, 2.400, 2.412, 2.424, 2.434,
-            2.444, 2.453, 2.461, 2.468, 2.473, 2.478, 2.4821,
-        ),
-        179.36,
-        -72.40,
-    ),
-    16: (
-        (
-            7.764, 6.737, 6.018, 5.644, 5.437, 5.283, 5.195, 5.183,
-            5.195, 5.283, 5.437, 5.644, 6.018, 6.737, 7.764,
-        ),
-        (
-            2.3524, 2.365, 2.377, 2.388, 2.399, 2.410, 2.419, 2.428,
-            2.437, 2.444, 2.451, 2.457, 2.463, 2.468, 2.471, 2.4744,
-        ),
-        175.22,
-        -72.90,
-    ),
-}
-
-_DYNAMICS_EXPERIMENTS: dict[
-    int, tuple[tuple[float, ...], tuple[float, ...], float, float]
-] = {
-    2: (
-        (5.266,),
-        (2.3837, 2.4422),
-        31.25,
-        -27.25,
-    ),
-    4: (
-        (6.536, 6.113, 6.536),
-        (2.4021, 2.4264, 2.4460, 2.4607),
-        31.28,
-        -27.28,
-    ),
-    16: (
-        (
-            7.772, 6.608, 5.993, 5.615, 5.378, 5.251, 5.116, 5.176,
-            5.116, 5.251, 5.378, 5.615, 5.993, 6.608, 7.772,
-        ),
-        (
-            2.3442, 2.357, 2.370, 2.381, 2.393, 2.403, 2.413, 2.422,
-            2.431, 2.439, 2.446, 2.452, 2.458, 2.463, 2.467, 2.4700,
-        ),
-        65.0,
-        -61.0,
-    ),
-}
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +290,51 @@ def calibrated_ion_chain_phonon_matrix(
     return omega_0_rad_ms, jnp.asarray(Omega_rad_ms, dtype=jnp.float64), lab_modes_mhz
 
 
+def rabi_hubbard_ion_chain(
+    spacings_um: Sequence[float],
+    omega_x_mhz: float,
+    delta_b_khz: float,
+    delta_r_khz: float,
+    g: float | Array,
+    *,
+    trap_shift_khz: float = 0.0,
+    measured_modes_mhz: tuple[float, ...] | None = None,
+    label: str = "",
+) -> RabiHubbardSystem:
+    r"""Build a $^{171}\mathrm{Yb}^+$ chain from its ion spacings, trap frequency and sideband detunings.
+
+    Parameters
+    ----------
+    spacings_um, omega_x_mhz, delta_b_khz, delta_r_khz, trap_shift_khz
+        Arguments of `calibrated_ion_chain_phonon_matrix`.
+    g : float or Array
+        Spin–phonon coupling angular frequency in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
+    measured_modes_mhz : tuple[float, ...] or None, optional
+        Measured collective mode frequencies, stored for comparison with the computed ones.
+    label : str, optional
+        Human-readable identifier.
+    """
+    w0, Omega, lab_modes = calibrated_ion_chain_phonon_matrix(
+        spacings_um,
+        omega_x_mhz,
+        delta_b_khz,
+        delta_r_khz,
+        trap_shift_khz=trap_shift_khz,
+    )
+    return RabiHubbardSystem(
+        omega_0=w0,
+        Omega=Omega,
+        g=g,
+        spacings_um=tuple(spacings_um),
+        omega_x_mhz=omega_x_mhz,
+        delta_b_khz=delta_b_khz,
+        delta_r_khz=delta_r_khz,
+        lab_modes_mhz=lab_modes,
+        measured_modes_mhz=measured_modes_mhz,
+        label=label,
+    )
+
+
 def rabi_hubbard_uniform_chain(
     n_sites: int,
     g: float | Array,
@@ -429,101 +390,6 @@ def rabi_hubbard_uniform_chain(
         omega_x_mhz=float(omega_x_mhz),
         lab_modes_mhz=lab_modes,
         label=f"uniform_N{N}",
-    )
-
-
-def rabi_hubbard_qpt_experiment(
-    n_sites: int,
-    g: float | Array,
-    *,
-    trap_shift_khz: float = 0.0,
-) -> RabiHubbardSystem:
-    r"""Build a calibrated QPT experimental chain ($N \in \{2, 6, 10, 14, 16\}$, `SM Sec. V.C`, `Fig. 2`).
-
-    Parameters
-    ----------
-    n_sites : int
-        Number of $^{171}\mathrm{Yb}^+$ ions (`2`, `6`, `10`, `14`, or `16`).
-    g : float or Array
-        Spin–phonon coupling angular frequency in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
-    trap_shift_khz : float, optional
-        Optional uniform trap-frequency drift in kHz (e.g. `±0.3` for the $\pm 300\,\mathrm{Hz}$ band in Fig. 2).
-    """
-    N = int(n_sites)
-    if N not in _QPT_EXPERIMENTS:
-        raise ValueError(
-            f"Unsupported QPT experiment size N={n_sites}; expected one of {sorted(_QPT_EXPERIMENTS)}."
-        )
-    spacings_um, meas_mhz, db_khz, dr_khz = _QPT_EXPERIMENTS[N]
-    wx_mhz = max(meas_mhz)
-    w0, Omega, lab_mhz = calibrated_ion_chain_phonon_matrix(
-        spacings_um,
-        wx_mhz,
-        db_khz,
-        dr_khz,
-        trap_shift_khz=trap_shift_khz,
-        second_order_rwa=True,
-    )
-    return RabiHubbardSystem(
-        omega_0=jnp.full((N,), w0, dtype=jnp.float64),
-        Omega=Omega,
-        g=jnp.asarray(g, dtype=jnp.float64),
-        spacings_um=spacings_um,
-        omega_x_mhz=wx_mhz,
-        delta_b_khz=db_khz,
-        delta_r_khz=dr_khz,
-        lab_modes_mhz=lab_mhz,
-        measured_modes_mhz=meas_mhz,
-        label=f"qpt_exp_N{N}",
-    )
-
-
-def rabi_hubbard_dynamics_experiment(
-    n_sites: int,
-    g: float | Array,
-    *,
-    trap_shift_khz: float = 0.0,
-) -> RabiHubbardSystem:
-    r"""Build a calibrated dynamics experimental chain ($N \in \{2, 4, 16\}$, `SM Sec. VI.A`, `Fig. 3`).
-
-    Features mixed-sign collective phonon modes $\delta_k \lessgtr 0$ and $\omega_0 = 2\pi\times 2\,\mathrm{kHz}$.
-
-    Parameters
-    ----------
-    n_sites : int
-        Number of $^{171}\mathrm{Yb}^+$ ions (`2`, `4`, or `16`).
-    g : float or Array
-        Spin–phonon coupling angular frequency in $\mathrm{rad}/\mathrm{ms}$ ($2\pi\times\mathrm{kHz}$).
-    trap_shift_khz : float, optional
-        Optional uniform trap-frequency drift in kHz.
-    """
-    N = int(n_sites)
-    if N not in _DYNAMICS_EXPERIMENTS:
-        raise ValueError(
-            f"Unsupported dynamics experiment size N={n_sites}; "
-            f"expected one of {sorted(_DYNAMICS_EXPERIMENTS)}."
-        )
-    spacings_um, meas_mhz, db_khz, dr_khz = _DYNAMICS_EXPERIMENTS[N]
-    wx_mhz = max(meas_mhz)
-    w0, Omega, lab_mhz = calibrated_ion_chain_phonon_matrix(
-        spacings_um,
-        wx_mhz,
-        db_khz,
-        dr_khz,
-        trap_shift_khz=trap_shift_khz,
-        second_order_rwa=True,
-    )
-    return RabiHubbardSystem(
-        omega_0=jnp.full((N,), w0, dtype=jnp.float64),
-        Omega=Omega,
-        g=jnp.asarray(g, dtype=jnp.float64),
-        spacings_um=spacings_um,
-        omega_x_mhz=wx_mhz,
-        delta_b_khz=db_khz,
-        delta_r_khz=dr_khz,
-        lab_modes_mhz=lab_mhz,
-        measured_modes_mhz=meas_mhz,
-        label=f"dyn_exp_N{N}",
     )
 
 
@@ -1084,7 +950,6 @@ __all__ = [
     "exact_rabi_hubbard_fock_ground",
     "holstein_primakoff_dynamics",
     "holstein_primakoff_matrix",
-    "rabi_hubbard_dynamics_experiment",
-    "rabi_hubbard_qpt_experiment",
+    "rabi_hubbard_ion_chain",
     "rabi_hubbard_uniform_chain",
 ]
