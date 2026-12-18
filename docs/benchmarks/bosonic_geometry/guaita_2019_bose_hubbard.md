@@ -1,22 +1,26 @@
-# Gaussian TDVP for the Bose–Hubbard Model (arXiv:1907.04837)
+# Bose–Hubbard excitations and decay { #gaussian-tdvp-for-the-bosehubbard-model-arxiv190704837 }
 
 <!-- illustration: bose-hubbard -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
+On a uniform lattice, GaussianX works in momentum space. Memory grows linearly with the number of sites, even on the $41^3$ lattice.
 
+<div class="bench-meta" markdown="1">
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Guaita et al. (2019) · Method and code</summary>
+
+**Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
 **gaussianx modules:** `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
 **Compute:** Single CPU workstation (float64) · 5.5 s (`ground_and_gap.py`, up to 2D $101^2$) + 172.5 s (`dispersion_and_spectra.py`, up to 3D $41^3 = 68{,}921$ sites + finite-$T$ extension) · $O(N)$ memory throughout (zero $N \times N$ matrices formed).
 
+The calculation covers all 10 numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds thermal Landau scattering at finite temperature. The ground-state calculation uses an $O(N)$ canonical Bloch solver at fixed density. An exact $5 \times 5$ augmented secular matrix gives the excitations. Spectra use a three-moment Woodbury resolvent and real-time dynamics use an $h$-skew Krylov propagator.
+
 </details>
 
 </div>
 
-??? info "Figure and table guide · arXiv:1907.04837"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -32,10 +36,6 @@
     | Fig. 10 | Appendix: Iterative algorithm flowchart | Schematic (excluded) |
     | Fig. 11 | Gaussian TDVP and iterated Bogoliubov theory | Compared |
     | Fig. 12 & Table I | Feynman diagrams & conceptual method summary | Schematic / conceptual (excluded) |
-
-This benchmark compares all 10 numerical figures of Guaita et al. (2019): Figs. 1–8 and Appendix Figs. 9 and 11. It also adds a finite-temperature extension for thermal Landau scattering.
-
-`gaussianx` avoids dense $N \times N$ matrices and scales up to 3D lattices of $41^3 = 68{,}921$ sites. It computes ground states with a canonical fixed-density $O(N)$ Bloch solver and excitations with an exact $5 \times 5$ augmented secular matrix. For spectra and real-time dynamics, it uses a 3-moment Woodbury resolvent and an $h$-skew Krylov propagator.
 
 ## Figure 1 — Ground-state energy per site
 

@@ -1,14 +1,14 @@
-# Quantum Impurity Models via Superpositions of Fermionic Gaussian States (arXiv:2105.01088)
+# Screening clouds from Gaussian superpositions { #quantum-impurity-models-via-superpositions-of-fermionic-gaussian-states-arxiv210501088 }
 
 <!-- illustration: screening -->
 
 <div class="bench-meta" markdown="1">
-**Paper:** S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188 (2021), [arXiv:2105.01088](https://arxiv.org/abs/2105.01088).
-
 <span class="scope">Smaller systems</span> In Figs. 1–3 the impurity chain has 40 sites here and 500 in the paper. The table gives the sizes for each comparison.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Boutin & Bauer (2021) · Method and code</summary>
+
+**Paper:** S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188 (2021), [arXiv:2105.01088](https://arxiv.org/abs/2105.01088).
 
 **gaussianx modules:** `gaussianx.vqs.GaussianSum`, `gaussianx.vqs.SpinSlater`, `gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")`, `gaussianx.operator.Hubbard`, `gaussianx.operator.fermion_quadratic_word`, `gaussianx.operator.fermion_spin_exchange_word`, `gaussianx.operator.contraction` (`energy_variance`, `spin_spin_correlations`), `gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy` · **Benchmark script:** [benchmarks/lcgs_impurity/reproduce_2105_01088.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lcgs_impurity/reproduce_2105_01088.py)
 

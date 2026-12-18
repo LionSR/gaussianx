@@ -1,14 +1,20 @@
-# Trapped-Ion Spin–Holstein Models (arXiv:2108.13730v2)
+# Spin and motion in trapped ions { #trapped-ion-spinholstein-models-arxiv210813730v2 }
 
 <!-- illustration: trapped-ions -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
+A spin can displace even a distant ion. GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Smaller chains</span> Figure 2 scans 32 ions with checks at 48. Figure S6 stops at 96 ions. The DMRG data come from the paper.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Knörzer et al. (2021) · Method and code</summary>
+
+**Paper:** J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
+
+The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons.
+
+The variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states. Each string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ or pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ takes one pivoted Parlett–Reid Pfaffian, without division by $\langle P_{ij} \rangle$.
 
 **gaussianx modules:** `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
 
@@ -17,8 +23,6 @@
 </details>
 
 </div>
-
-This benchmark compares all nine figures (Figs. 1–3 and Supplemental Material Figs. S1–S6) of Knörzer et al. ([arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2)) side by side. In this trapped-ion spin–Holstein chain, long-range dipolar $XY$ spin exchange couples to dispersive longitudinal phonons. `gaussianx` applies a variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ to Slater or paired Jordan–Wigner Gaussian states. It evaluates each Jordan–Wigner string transfer $\langle \sigma_i^+ \sigma_j^- \rangle$ and pairing correlation $\langle \sigma_i^- \sigma_j^- \rangle$ with one pivoted Parlett–Reid Pfaffian, never dividing by $\langle P_{ij} \rangle$.
 
 ## Coverage Ledger
 

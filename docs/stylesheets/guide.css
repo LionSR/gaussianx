@@ -139,31 +139,35 @@ body[data-md-color-scheme] {
 .md-typeset :is(table:not([class]), details, .admonition) {
   box-shadow: none;
 }
-.md-typeset details:not([class]) {
+.md-typeset details:is(:not([class]), .guide) {
   border: 0;
   border-block: 1px solid var(--md-default-fg-color--lightest);
   border-radius: 0;
   color: var(--md-default-fg-color);
   font-size: 0.75rem;
 }
-.md-typeset details:not([class]) + details:not([class]) {
+.md-typeset
+  details:is(:not([class]), .guide)
+  + details:is(:not([class]), .guide) {
   margin-top: -1em;
   border-top: 0;
 }
-.md-typeset details:not([class]) > summary {
+.md-typeset details:is(:not([class]), .guide) > summary {
   background: transparent;
   color: var(--blue);
   padding: 0.58rem 1.6rem 0.58rem 0.05rem;
   font-weight: 550;
 }
-.md-typeset details:not([class]) > summary::before {
+.md-typeset details:is(:not([class]), .guide) > summary::before {
   display: none;
 }
-.md-typeset details:not([class]) > summary::after {
+.md-typeset details:is(:not([class]), .guide) > summary::after {
   top: 0.71rem;
   right: 0.1rem;
 }
-.md-typeset details:not([class]) > summary:is(:hover, :focus-visible) {
+.md-typeset
+  details:is(:not([class]), .guide)
+  > summary:is(:hover, :focus-visible) {
   color: var(--rust);
 }
 .md-typeset :is(.arithmatex, mjx-container[display="true"]) {
@@ -787,6 +791,10 @@ body[data-md-color-scheme] {
   text-align: center;
   font-size: 0.72rem;
   margin: 0 auto;
+}
+/* Keep the reference beside the interpretation, even on a narrow phone. */
+.physics-result a {
+  white-space: nowrap;
 }
 .md-typeset .physics-example figcaption p {
   margin: 0.45rem auto;

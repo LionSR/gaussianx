@@ -1,16 +1,22 @@
-# Quantum Sherrington–Kirkpatrick Model and Generalized Coherent States (arXiv:2204.02923 & 2012.12162)
+# Spin glass order in a transverse field { #quantum-sherringtonkirkpatrick-model-and-generalized-coherent-states-arxiv220402923-201212162 }
 
 <!-- illustration: spins -->
 
-<div class="bench-meta" markdown="1">
-**Papers:** P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [arXiv:2204.02923](https://arxiv.org/abs/2204.02923); T. Guaita, L. Hackl, T. Shi, E. Demler, and J. I. Cirac, *Generalization of group-theoretic coherent states for variational calculations*, Phys. Rev. Research **3**, 023090 (2021), [arXiv:2012.12162](https://arxiv.org/abs/2012.12162).
+A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Mixed sizes</span> The largest runs reach 200 spins. Exact comparisons in Figs. 1 and S1 stop at 12. Figure 5 uses 50 spins instead of 150.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Spin glass and coherent-state papers · Methods and code</summary>
+
+**Papers:** P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [arXiv:2204.02923](https://arxiv.org/abs/2204.02923); T. Guaita, L. Hackl, T. Shi, E. Demler, and J. I. Cirac, *Generalization of group-theoretic coherent states for variational calculations*, Phys. Rev. Research **3**, 023090 (2021), [arXiv:2012.12162](https://arxiv.org/abs/2012.12162).
 
 **gaussianx modules:** `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk)
+
+For the transverse-field quantum Sherrington–Kirkpatrick (QSK) model, every spin couples to every other spin. We compare Figs. 1–5 and Fig. S1 of Schindler et al. (2022, `arXiv:2204.02923`). Guaita et al. (2021, `arXiv:2012.12162`) provide the analytical framework and have no numerical figures.
+
+We use pole-free Chart B coordinates for spin-$1/2$ generalized coherent states (GCS), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, and add a fixed-ancilla thermal extension. The division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) takes $O(N^3)$ time and $O(N^2)$ memory. To estimate subsystem Rényi-2 entropies, we sample the purity with spin-1 Monte Carlo using `16,384` samples per disorder realization.
 
 **Compute:** 1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
 
@@ -18,7 +24,7 @@
 
 </div>
 
-??? info "Figure and table guide · arXiv:2204.02923"
+??? guide "Figure guide"
 
     | Item | Paper | Description | Status |
     |---|---|---|---|
@@ -29,10 +35,6 @@
     | Fig. 5 | `2204.02923` | Susceptibility and entropy in a longitudinal field | <span class="scope">Partial · 50 vs 150 spins</span> |
     | Fig. S1 | `2204.02923` | Transverse magnetization | <span class="scope">Partial · 8 and 12 spins, 200 samples</span> |
     | All | `2012.12162` | Purely analytical group-theoretic GCS framework (0 numerical figures/tables) | Theory only (verified via Chart B) |
-
-This benchmark reproduces Figs. 1–5 and Fig. S1 of Schindler et al. (2022) for the all-to-all transverse-field Quantum Sherrington–Kirkpatrick (QSK) spin glass. It uses the pole-free Chart B manifold of spin-$1/2$ generalized coherent states (GCS) from Guaita et al. (2021), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$. We also add a Fixed-Ancilla Thermal Chart B extension.
-
-`gaussianx` optimizes the state with a division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) in $O(N^3)$ time and $O(N^2)$ memory. It estimates subsystem Rényi-2 entropies using a spin-1 Monte Carlo purity estimator (`16,384` samples per realization). Because arXiv:2012.12162 is purely analytical with no numerical figures, all published panels come from arXiv:2204.02923. The runs reach full published scale up to $N = 200$ and $n_{\mathrm{samples}} = 1000$ disorder realizations. Total walltime is `6,426.9 s` on one AMD Instinct MI300A APU.
 
 ## Figure 1 — Ground-state energy accuracy and extensive GCS energy gain
 

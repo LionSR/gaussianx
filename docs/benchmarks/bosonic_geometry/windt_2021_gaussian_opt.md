@@ -1,22 +1,28 @@
-# Local Optimization on Pure Gaussian State Manifolds (arXiv:2009.11884)
+# Optimizing Gaussian purifications { #local-optimization-on-pure-gaussian-state-manifolds-arxiv200911884 }
 
 <!-- illustration: purification -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
+GaussianX adds auxiliary modes to two regions of a ring and minimizes the entanglement across the cut. Table VI compares ways to divide those modes between the regions.
 
+<div class="bench-meta" markdown="1">
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Windt et al. (2021) · Method and code</summary>
+
+**Paper:** B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
 
 **gaussianx modules:** `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.RiemannianCG`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
 
 **Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
 
+The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI) and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`.
+
+`gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and compiled multi-start `RiemannianCG` with `vmap` on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
+
 </details>
 
 </div>
 
-??? info "Figure and table guide · arXiv:2009.11884"
+??? guide "Figures and tables"
 
     | Item | Description | Status |
     |---|---|---|
@@ -41,7 +47,7 @@
     - **Fermionic parity superselection in Conjecture 1:** On $N_A = N_B = N_{A'} = N_{B'} = 1$ ($\dim \mathcal{H} = 16$), physical fermionic purifying unitaries obey parity superselection, $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$ (8 real parameters: the 6-parameter Gaussian $\mathrm{SO}(4)$ subgroup, global phase, and the non-Gaussian quartic parity generator $e^{i\phi P_{A'B'}}$). Applying the graded Jordan–Wigner swap $(-1)^{n_B n_{A'}}$ to an unphysical parity-mixing superposition in $\mathrm{U}(4)$ without projecting $\rho_{AA'}$ onto physical even-parity observables introduces unphysical even–odd coherences and violates the universal lower bound $E_P \ge \frac{1}{2} I(A:B)$ (giving `1.38e-5 < 3.58e-5` at $d = 30$). All three physical formulations — parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$ with graded swap, full $\mathrm{U}(4)$ with parity-pinched graded swap, and full $\mathrm{U}(4)$ under ungraded qubit partial trace — respect $E_P \ge \frac{1}{2} I(A:B)$ and match Gaussian EoP to `< 1e-14`.
     - **Optimization accuracy:** `gaussianx` uses degeneracy-free analytical `@jax.custom_vjp` gradients and compiled multi-start `RiemannianCG` with exact symplectic/orthogonal Cayley retractions (`gtol = 1e-10`–`1e-11`), whereas `GOOptimize` uses normalized-step gradient descent with `Etol = 1e-8`. Consequently, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of Table VI and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
 
-This benchmark reproduces both numerical tables of Windt, Jahn, Eisert, and Hackl (2021) — Conjecture 1 (Table V) and all 90 entries of Conjecture 2 (Table VI) — together with all four EoP and CoP reference examples from the authors' Mathematica notebook `anc/GaussianOptimizationExamples.nb`. All calculations use the reusable Layer-3 module `gaussianx.observable.purification` (canonical Williamson/Schur purifications, smooth `@jax.custom_vjp` entropy and circuit complexity functionals, `SymplecticGroupManifold`, `OrthogonalGroupManifold`, and compiled `vmap` multi-start `RiemannianCG`) and the Layer-4 module `gaussianx.models.gaussian_purification` (Klein–Gordon and XY/Ising ring covariances plus exact `gaussianx.fock` non-Gaussian EoP).
+
 
 ---
 

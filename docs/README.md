@@ -32,11 +32,11 @@ An eigenstate has zero energy variance. [Check two sites](user_guide/examples.md
 
 <figure class="doc-figure" markdown="1">
 
-[![At fixed repulsion, going from one to four determinants lowers the energy per site from −0.4107 to −0.4164 in hopping units. The energy variance per site falls from 0.0339 to 0.0080 in squared hopping units.](assets/user_guide/slater_convergence.svg)](assets/user_guide/slater_convergence.svg)
+[![Four fermions on a ring. As more Slater determinants are superposed, the mean energy barely moves and the spread of measured energies narrows.](assets/user_guide/slater_convergence.svg)](assets/user_guide/slater_convergence.svg)
 
 <figcaption markdown="1">
 
-[Four determinants](user_guide/lcgs.ipynb#slater-branches) cut the variance more than fourfold for just a 1.4% drop in energy. [Vary the repulsion](user_guide/experiments.ipynb).
+[Adding determinants](user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while the mean barely changes. [Vary the repulsion](user_guide/experiments.ipynb).
 
 </figcaption>
 

@@ -4,11 +4,11 @@ For one oscillator, `Delta_R[0]` gives the mean position and `Gamma_b[0, 0]` giv
 
 <figure class="doc-figure" markdown="1">
 
-[![The vacuum position density has mean zero and variance one. Displacement moves the mean to two. Squeezing halves the width and reduces the variance to one quarter.](docs/assets/overview/quadratures.svg)](docs/assets/overview/quadratures.svg)
+[![The vacuum sets the reference. Displacement moves the position distribution and squeezing narrows it.](docs/assets/overview/quadratures.svg)](docs/assets/overview/quadratures.svg)
 
 <figcaption markdown="1">
 
-[Displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) moves the peak. [Squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows it. The dashed curve shows the vacuum.
+[Displacement](https://sirui-lu.com/gaussianx/illustrations/#dressing) moves the peak. [Squeezing](https://sirui-lu.com/gaussianx/illustrations/#squeezing) narrows it. The dashed curve is the vacuum, with zero mean and unit variance.
 
 </figcaption>
 

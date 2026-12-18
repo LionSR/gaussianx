@@ -68,7 +68,7 @@ FIGURES = (
 
 
 def slater_data() -> list[tuple[int, float, float]]:
-    """Read the printed eight-site energies and variances without running the notebook."""
+    """Center the energy bars on the first mean, in units of its standard deviation."""
     notebook = json.loads((ROOT / "docs/user_guide/lcgs.ipynb").read_text())
     output = "\n".join(
         "".join(stream["text"])
@@ -84,9 +84,15 @@ def slater_data() -> list[tuple[int, float, float]]:
     ]
     if [m for m, _, _ in rows] != [1, 2, 4]:
         raise ValueError("Check the saved Slater branch comparison in lcgs.ipynb")
-    if not all(-0.45 <= e <= 0 and 0 <= v <= 0.04 for _, e, v in rows):
-        raise ValueError("Adjust the energy or variance scale in slater_convergence")
-    return rows
+    # The notebook prints E/L and Var(H)/L, not Var(H/L). Convert both
+    # to the eight-site total before comparing energy shifts and widths.
+    sites = 8
+    _, first_energy, first_variance = rows[0]
+    scale = sqrt(sites * first_variance)
+    return [
+        (count, sites * (energy - first_energy) / scale, sqrt(sites * variance) / scale)
+        for count, energy, variance in rows
+    ]
 
 
 def bond_data() -> dict[float, list[tuple[int, float]]]:
@@ -178,8 +184,18 @@ def log_tick(value: float) -> str:
 
 
 def illustration(plate: Illustration, layout: str, *, inline: bool = False) -> str:
+    # Keep endpoints, a central tick and the zero crossing in the guide.
+    # Full scales belong on the standalone figures. Keep log spacing explicit.
+    def ticks(values):
+        if not inline or len(values) <= 4:
+            return values
+        middle = 0 if values[0] < 0 < values[-1] else values[len(values) // 2]
+        return (values[0], middle, values[-1])
+
     svg = TEMPLATES.get_template("illustration.svg.j2").render(
         plate=plate,
+        xticks=ticks(plate.plot.xticks),
+        yticks=plate.plot.yticks if plate.plot.log_y else ticks(plate.plot.yticks),
         layout=layout,
         inline=inline,
         compact=False,
@@ -237,11 +253,16 @@ def reading() -> dict[str, str]:
     pages.update(
         ground=pages["superposition"],
         thermal=pages["superposition"],
-        quench="user_guide/quickstart/",
-        open=pages["cavity"],
+        quench="reference/gaussianx/vqs/",
+        open="reference/gaussianx/models/wigner_vmg/",
         spectrum=pages["bose-hubbard"],
         entanglement=pages["spins"],
     )
+    for group in ("Physical systems", "Questions"):
+        for plate in gallery()[group]:
+            if not plate.result:
+                raise ValueError(f"{plate.key}: link to the relevant calculation")
+            pages[plate.key] += "#" + plate.result.anchor
     intro = (docs / "user_guide/introduction.md").read_text(encoding="utf-8")
     # Bind each drawing to its subject, independent of the order of the sections.
     sections = re.findall(r'\{ #([\w-]+) data-figure="([\w-]+)" \}', intro)
@@ -270,8 +291,8 @@ def physics_assets() -> Iterator[tuple[str, str]]:
     """Generate site-only assets in memory. CSV files contain the displayed units."""
     links = reading()
     captions = [
-        "# Physics in pictures",
-        "Each figure comes in three layouts. The matching CSV uses the plotted units. A partial comparison marks a difference in size, basis or resolution.",
+        "# Figure gallery",
+        "Each figure comes in three layouts. Follow the source links for the original data. A partial comparison marks a difference in size, basis, sampling or resolution.",
         "The figures and calculations are from [gaussianx](https://github.com/LionSR/gaussianx). The linked papers give scientific context.",
     ]
     for group in gallery().values():
@@ -292,7 +313,7 @@ def physics_assets() -> Iterator[tuple[str, str]]:
                     f"**{plate.question}** {plate.answer}",
                     f"{scope}{plate.setup}. {plate.note}",
                     f"**Alt text**  \n{plate.alt}",
-                    f"[Wide]({plate.key}-wide.svg) · [Square]({plate.key}-square.svg) · [Portrait]({plate.key}-portrait.svg) · [CSV]({plate.key}.csv)",
+                    f"[Wide]({plate.key}-wide.svg) · [Square]({plate.key}-square.svg) · [Portrait]({plate.key}-portrait.svg)",
                     " · ".join(refs),
                 ]
             )
@@ -317,6 +338,8 @@ def collection(assets: dict[str, str]) -> bytes:
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:
         for name, content in assets.items():
+            if name.endswith(".csv"):
+                continue  # Plot samples are for the renderer, not benchmark datasets.
             archive.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
     return data.getvalue()
 
@@ -524,8 +547,15 @@ def main() -> None:
         raise SystemExit("Regenerate the documentation figures:\n" + "\n".join(stale))
 
 
-def on_page_content(html: str, **kwargs) -> str:
-    """Adapt rendered notebook cells and figures without changing Jupyter output."""
+def on_page_content(html: str, page, **kwargs) -> str:
+    """Check figure references and adapt notebook cells without changing output."""
+    # MkDocs does not check the links in the gallery's raw HTML. Catch a
+    # renamed heading where its final Markdown or API anchor is available.
+    for key, target in reading().items():
+        route, anchor = target.split("#", 1)
+        if route == page.url and f'id="{anchor}"' not in html:
+            raise ValueError(f"{key}: missing figure destination {target}")
+
     # Notebook inputs and fenced shell examples scroll on different elements.
     if 'class="jupyter-wrapper"' in html:
         html = html.replace(

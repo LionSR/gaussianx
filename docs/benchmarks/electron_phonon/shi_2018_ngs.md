@@ -1,12 +1,18 @@
-# Non-Gaussian States: Polarons, Impurities, Holstein, and Tangent Excitations (arXiv:1707.05902)
+# Polarons, spin impurities and the Holstein model { #non-gaussian-states-polarons-impurities-holstein-and-tangent-excitations-arxiv170705902 }
 
 <!-- illustration: phonon -->
 
+GaussianX moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
+
 <div class="bench-meta" markdown="1">
+<details markdown="1">
+<summary>Shi, Demler & Cirac (2018) · Method and code</summary>
+
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Study of Fermionic and Bosonic Systems with Non-Gaussian States: Theory and Applications*, Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
-<details markdown="1">
-<summary>Code and compute details</summary>
+Shi, Demler and Cirac (2018) use several frames across four models. The single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons use the Lee–Low–Pines (LLP) frame. The Ohmic spin–boson and anisotropic Kondo impurities use parity decoupling. The 2D spinful Holstein model uses a variational Lang–Firsov transform at zero temperature.
+
+We compare deterministic GaussianX results, including linearized tangent-space dynamics, with readings digitized from the arXiv figures. No parameters are fitted.
 
 **gaussianx modules:** `gaussianx.models.polaron`, `gaussianx.models.impurity`, `gaussianx.models.holstein.two_sublattice`, `gaussianx.gaussian.overlap`, `gaussianx.observable.spectra`, `gaussianx.observable.tangent` · **Benchmark scripts:** [benchmarks/polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/polaron), [benchmarks/overlap](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap), [benchmarks/impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/impurity), [benchmarks/sublattice](https://github.com/LionSR/gaussianx/tree/main/benchmarks/sublattice), [benchmarks/tangent](https://github.com/LionSR/gaussianx/tree/main/benchmarks/tangent)
 
@@ -16,7 +22,7 @@
 
 </div>
 
-??? info "Figure and table guide · arXiv:1707.05902"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -34,8 +40,6 @@
     | Fig. 12 | Holstein chemical-potential scans | Compared |
     | Fig. 13 | Pairing fields and charge order | Compared |
     | Fig. 14 | Schematic of non-Gaussian variational manifold & tangent space | Schematic (excluded) |
-
-This benchmark covers all four models and the tangent-space method of Shi, Demler, and Cirac (2018). First, it covers single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons in the Lee–Low–Pines (LLP) frame. Second, it covers the Ohmic spin–boson and anisotropic Kondo impurities in the parity-decoupled frame. Third, it covers the 2D spinful Holstein model at zero temperature with a variational Lang–Firsov transform, plus linearized tangent-space dynamics. Every plot compares digitized readings from the arXiv source figures against deterministic `gaussianx` results with no fitted parameters.
 
 ## Figure 1 — Holstein polaron dispersion, residue, and coupling crossover
 

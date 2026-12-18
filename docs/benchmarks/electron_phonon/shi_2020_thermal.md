@@ -1,12 +1,18 @@
-# Finite-Temperature Holstein Coexistence and Lattice BCS (arXiv:1912.11907)
+# Pairing and charge order at finite temperature { #finite-temperature-holstein-coexistence-and-lattice-bcs-arxiv191211907 }
 
 <!-- illustration: thermal-pairing -->
 
+GaussianX minimizes the free energy at fixed temperature. Letting each site vary independently reveals where paired and charge-ordered regions coexist.
+
 <div class="bench-meta" markdown="1">
+<details markdown="1">
+<summary>Shi, Demler & Cirac (2020) · Method and code</summary>
+
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Approach for Many-Body Systems at Finite Temperature*, Phys. Rev. Lett. **125**, 180602 (2020), [arXiv:1912.11907](https://arxiv.org/abs/1912.11907).
 
-<details markdown="1">
-<summary>Code and compute details</summary>
+The fixed-temperature free-energy variational method (FEFVM) of Shi, Demler and Cirac (2020) runs on periodic square lattices. The half-filled attractive Hubbard model uses $U/t = -2$ on $50 \times 50$ sites. The spinful Holstein model ($\omega_b/t = 10$) uses $50 \times 50$ two-sublattice Bloch states and unrestricted real-space states from $8 \times 8$ to $32 \times 32$.
+
+We compare converged roots and real-space fixed points with curves digitized from `fig0.pdf`, `fig1.pdf` and `fig2.pdf` in the arXiv source (Figs. 1, 2 and 3 of the Letter).
 
 **gaussianx modules:** `gaussianx.models.holstein.two_sublattice`, `gaussianx.models.holstein.sublattice`, `gaussianx.models.holstein.branch`, `gaussianx.observable.coexistence`, `gaussianx.observable.response`, `gaussianx.dynamics` · **Benchmark scripts:** [benchmarks/coexistence](https://github.com/LionSR/gaussianx/tree/main/benchmarks/coexistence), [benchmarks/shi_bcs](https://github.com/LionSR/gaussianx/tree/main/benchmarks/shi_bcs), [benchmarks/temperature](https://github.com/LionSR/gaussianx/tree/main/benchmarks/temperature), [benchmarks/domains](https://github.com/LionSR/gaussianx/tree/main/benchmarks/domains), [benchmarks/response](https://github.com/LionSR/gaussianx/tree/main/benchmarks/response)
 
@@ -16,7 +22,7 @@
 
 </div>
 
-??? info "Figure and table guide · arXiv:1912.11907"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -24,8 +30,6 @@
     | Fig. 1(b) | Real-space coexistence domains | Compared |
     | Fig. 2 | BCS free-energy flow | Compared |
     | Fig. 3(a–d) | Gap, filling and common tangents | Compared |
-
-This benchmark reproduces the fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) on periodic square lattices. It tests two models: the half-filled attractive Hubbard model ($U/t = -2$, $50 \times 50$ sites) and the finite-temperature spinful Holstein model ($\omega_b/t = 10$). For the Holstein model, `gaussianx` solves $50 \times 50$ two-sublattice Bloch states and $8 \times 8$ to $32 \times 32$ unrestricted real-space states. We digitize vector curves from the arXiv source PDFs (`fig0.pdf`, `fig1.pdf`, `fig2.pdf`, corresponding to Figs. 1, 2, and 3 in the Letter). We compare them against converged `gaussianx` roots and real-space fixed points.
 
 ## Figure 1(a) — Finite-temperature Holstein phase diagram
 

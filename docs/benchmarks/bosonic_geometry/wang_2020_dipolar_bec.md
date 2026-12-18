@@ -1,22 +1,26 @@
-# Self-Bound States of Dipolar Bose–Einstein Condensates (arXiv:2002.11298)
+# Self-bound droplets in a dipolar Bose gas { #self-bound-states-of-dipolar-boseeinstein-condensates-arxiv200211298 }
 
 <!-- illustration: droplet -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [arXiv:2002.11298](https://arxiv.org/abs/2002.11298).
+GaussianX optimizes the shape of the dysprosium cloud and its quantum fluctuations together. In Fig. 3, look for the sharp compression as the gas turns into a liquid.
 
+<div class="bench-meta" markdown="1">
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Wang, Guo, Yi & Shi (2020) · Method and code</summary>
+
+**Paper:** Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [arXiv:2002.11298](https://arxiv.org/abs/2002.11298).
 
 **gaussianx modules:** `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
 
 **Compute:** Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).
 
+For all six figures, `gaussianx.models.dipolar_bec` treats $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ condensates in the continuum. The model includes contact, magnetic dipole–dipole and conservative three-body interactions with $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$.
+
 </details>
 
 </div>
 
-??? info "Figure coverage for arXiv:2002.11298 · 6 numerical comparisons"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -36,7 +40,7 @@
     - **Exact Sphere-$S$ pure Gaussian chart:** Every real time-reversal-invariant pure multimode bosonic Gaussian state is parameterized by unconstrained symmetric matrices $S_{m,e}, S_{m,o}$ with $G = S^2$, $F = S\sqrt{I + S^2}$ evaluated via Daleckii–Krein `symmetric_function`. This enforces exact symplectic purity $(2G+I)^2 - (2F)^2 = I$ and maps fixed atom number $N = \|\phi\|^2 + \sum_m g_m \|S_m\|_F^2$ onto a Euclidean sphere solved by compiled `minimizers.lbfgs`.
     - **Energy units and NPSM grid sensitivity:** Fig. 2(c) does not state its energy unit on the axis; matching our SI calculation identifies it as energy per atom in Kelvin, $E/(N k_B)$ (units of $10^{-6}\,\mathrm{K}$). In the SBL phase, the bare contact/three-body pairing generates sub-$1\%$ Bogoliubov depletion modes whose count (Fig. 5 NPSMs) rises gently with axial grid cutoff (`max = 10` on $N_\rho = 14, N_{z,\mathrm{half}} = 18$ vs. `16` in published Fig. 5), while $f_c$, $n_{\mathrm{peak}}$, $\sigma_\rho$, and the SBG–SBL phase boundary are converged to `1–3%`. For Fig. 4's eGPE baseline ($a_{\mathrm{dd}} = 131\,a_B$, exact $\mathcal{Q}_5$), we plot both the globally self-bound ($E = 0$) and metastable ($\mu = 0$) thresholds from our 2D cylindrical eGPE solver.
 
-This benchmark reproduces all six figures of Wang, Guo, Yi, and Shi (2020) using the reusable Layer-4 module `gaussianx.models.dipolar_bec` for continuum dipolar $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ Bose–Einstein condensates with contact, magnetic dipole–dipole, and conservative three-body interactions ($g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$).
+
 
 ---
 

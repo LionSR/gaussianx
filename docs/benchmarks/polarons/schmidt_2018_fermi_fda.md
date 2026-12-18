@@ -1,22 +1,28 @@
-# Universal Many-Body Response of Heavy Impurities in a Fermi Sea (arXiv:1702.08587)
+# A heavy impurity in a Fermi sea { #universal-many-body-response-of-heavy-impurities-in-a-fermi-sea-arxiv170208587 }
 
 <!-- illustration: ramsey -->
 
-<div class="bench-meta" markdown="1">
-**Paper:** R. Schmidt, M. Knap, D. A. Ivanov, J.-S. You, M. Cetina, and E. Demler, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) (tracking issue [#141](https://github.com/LionSR/gaussianx/issues/141), errata audit [#147](https://github.com/LionSR/gaussianx/issues/147)).
+The Ramsey signal compares how the Fermi gas evolves for the two impurity spin states. A single determinant gives the overlap.
 
+<div class="bench-meta" markdown="1">
 <span class="scope">Theory only</span> For Figs. 4 and 17, we calculate the theory curves. The experimental points appear only in the published figures.
 
 <details markdown="1">
-<summary>Code and compute details</summary>
+<summary>Schmidt et al. (2018) · Method and code</summary>
+
+**Paper:** R. Schmidt, M. Knap, D. A. Ivanov, J.-S. You, M. Cetina, and E. Demler, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) (tracking issue [#141](https://github.com/LionSR/gaussianx/issues/141), errata audit [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
 **gaussianx modules:** `gaussianx.observable.fermion_fda`, `gaussianx.models.fermi_polaron.heavy_fda`, `gaussianx.fock` · **Benchmark script:** [benchmarks/fermi_polaron/reproduce_1702_08587.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/reproduce_1702_08587.py)
+
+For quadratic fermionic Hamiltonians, the Levitov–Klich functional determinant gives the finite-temperature grand-canonical overlap from single-particle evolution. We check `gaussianx.observable.fermion_fda` against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$.
+
+We use the two-channel Anderson–Fano model in a spherical box and Toeplitz–Szegő asymptotics (`gaussianx.models.fermi_polaron.heavy_fda`) to compute the theory curves for all 17 numerical figures on CPU.
 
 </details>
 
 </div>
 
-??? info "Figure coverage for arXiv:1702.08587 · 17 theory comparisons"
+??? guide "Figure guide"
 
     | Item | Description | Status |
     |---|---|---|
@@ -49,8 +55,6 @@
     3. **Fig. 11(c) (`BosonizationPowerLaw2.pdf`) caption vs. plotted scattering length:** The caption states `$1/(k_F a) = 2$, $k_F r^* = 0$` (which gives a slow, nearly single-frequency oscillation with $|S| \approx 0.85\text{–}0.90$), whereas the published panel (c) shows two-frequency beating with peak $|S| \approx 0.55$ at $t\epsilon_F \approx 14$, matching $k_F a = 2 \Leftrightarrow 1/(k_F a) = +0.5$.
     4. **Fig. 16 (`UniversalRelation.pdf`) y-axis dimension:** Prints $(\sqrt{\gamma_L} + \sqrt{\gamma_{SL}})/\epsilon_F$; since $\gamma \sim \epsilon_F$, the plotted quantity is $(\sqrt{\gamma_L} + \sqrt{\gamma_{SL}})/\sqrt{\epsilon_F} = \sqrt{\pi T/T_F}$ (reaching $1.253$ at $T/T_F = 0.5$).
     5. **Text & caption typos:** Sec. 5.1 prints "$k_F r^* \ll 1$" for narrow resonances (should be $k_F r^* \gg 1$); Sec. 6.2 prints "$k_F a_i = -0.5, k_F a_f = -4$" (missing `1/`, correctly given in Fig. 19's caption); Fig. 17 caption labels both panels (b) and (c) as `(b)`.
-
-The Levitov–Klich Functional Determinant Approach (`gaussianx.observable.fermion_fda`) reduces any finite-temperature grand-canonical many-body dynamical overlap of quadratic fermionic Hamiltonians to a single-particle determinant verified against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$. Coupling this layer to the composite spherical-box two-channel Anderson–Fano model and Toeplitz Szegő asymptotics (`gaussianx.models.fermi_polaron.heavy_fda`) reproduces all 17 numerical figures on CPU.
 
 ## Figure 3 — Scattering Phase Shift in the Three Interaction Regimes
 

@@ -1,24 +1,26 @@
-# 1+1D $\mathrm{U}(1)$ and $\mathrm{SU}(2)$ Lattice Gauge Theories (arXiv:1805.05190, 1811.04899)
+# String breaking in U(1) and SU(2) gauge theories { #11d-mathrmu1-and-mathrmsu2-lattice-gauge-theories-arxiv180505190-181104899 }
 
 <!-- illustration: gauge -->
 
+On an open chain, Gauss’s law determines the electric field from the charges and the field at one end. The solver replaces the gauge links with long-range interactions between charges.
+
 <div class="bench-meta" markdown="1">
+<details markdown="1">
+<summary>Sala et al. (2018) · Methods and code</summary>
+
 **Paper:** P. Sala, T. Shi, S. Kühn, M. C. Bañuls, E. Demler & J. I. Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions*, Phys. Rev. D **98**, 034505 (2018), [arXiv:1805.05190](https://arxiv.org/abs/1805.05190); companion proceedings *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models*, PoS LATTICE2018 (2018), [arXiv:1811.04899](https://arxiv.org/abs/1811.04899).
 
-<details markdown="1">
-<summary>Code and compute details</summary>
-
 **gaussianx modules:** `gaussianx.operator.schwinger` (`Schwinger1D`, `SU2Gauge1D`), `gaussianx.transformations.gauge_1d`, `gaussianx.models.lgt` · **Benchmark scripts:** [benchmarks/lgt](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lgt)
+
+In 1+1 dimensions, the interactions act on the densities or color charges of staggered Kogut–Susskind fermions. We use fermionic Gaussian states for the $\mathrm{U}(1)$ Schwinger model. For $\mathrm{SU}(2)$ with two static external charges, we use parity-decoupled non-Gaussian states in all four sectors $(s_1, s_2) \in \{\pm 1\}^2$.
+
+Ground-state optimization uses Riemannian Barzilai–Borwein descent with unitary Cayley retractions. The Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`) are positive semidefinite. For real-time string breaking, we use fourth-order Runge–Kutta integration and a division-free hybrid LU and SVD calculation of the parities.
 
 **Compute:** Single CPU workstation (float64) · ~34 min end-to-end: ~14 min $\mathrm{U}(1)$ Schwinger (static up to $N = 640$; 9 $N = 100$ quenches in 356.1 s), 497.7 s (~8.3 min) $\mathrm{SU}(2)$ static (3.5 s Table I at $N = 40$), and 691.0 s (~11.5 min) $\mathrm{SU}(2)$ Fig. 6 dynamics ($N = 100, t \in [0, 30]$; ~2.9 ms/gradient).
 
 </details>
 
 </div>
-
-In 1+1 dimensions with open boundary conditions, Gauss's law removes the gauge links. It leaves long-range density-density and color-charge-color-charge interactions acting only on staggered Kogut–Susskind fermions. `gaussianx` solves the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states. For the $\mathrm{SU}(2)$ theory with two external static charges, it uses parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$.
-
-To find ground states, `gaussianx` runs Riemannian Barzilai–Borwein descent with unitary Cayley retractions. Electric interactions use positive-semidefinite Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`). For real-time string breaking, it integrates the dynamics with fourth-order Runge–Kutta and evaluates parities via a division-free LU+SVD hybrid method.
 
 ## Coverage Ledger
 
