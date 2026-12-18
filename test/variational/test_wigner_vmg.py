@@ -325,3 +325,286 @@ def test_vmg_relative_reg_multimode_and_tensor_shift_fock_ed():
         assert bool(jnp.all(jnp.isfinite(tr4))) and bool(jnp.all(jnp.isfinite(n4)))
         assert float(jnp.max(jnp.abs(tr4 - 1.0))) < 1e-13
         assert float(n4[-1]) > 0.01
+
+
+def test_wigner_complex_weights_and_shared_cov_fast_path():
+    """Verify complex weights and shared-cov fast path match per-component eval under jit/vmap."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(101)
+        M = 2
+        n_g = 7
+        d = 2 * M
+        c_half = rng.normal(size=n_g) + 1j * rng.normal(size=n_g)
+        c_cplx = jnp.asarray(np.concatenate([c_half, np.conj(c_half)]), dtype=jnp.complex128)
+        mu_half = rng.normal(size=(n_g, d)) + 1j * rng.normal(size=(n_g, d))
+        mu_cplx = jnp.asarray(np.concatenate([mu_half, np.conj(mu_half)], axis=0), dtype=jnp.complex128)
+        a_re, b_im = jnp.real(mu_cplx), jnp.imag(mu_cplx)
+        A = rng.normal(size=(d, d))
+        Sigma_shared = jnp.asarray(0.5 * np.eye(d) + 0.1 * (A @ A.T), dtype=jnp.float64)
+        Sigma_batch = jnp.broadcast_to(Sigma_shared[None, :, :], (2 * n_g, d, d))
+        xi = jnp.asarray(rng.normal(size=(19, d)), dtype=jnp.float64)
+
+        for even_parity in (False, True):
+            w_shared = jax.jit(
+                lambda x: wigner.wigner_eval(x, c_cplx, a_re, b_im, Sigma_shared, even_parity=even_parity)
+            )(xi)
+            w_batch = wigner.wigner_eval(xi, c_cplx, a_re, b_im, Sigma_batch, even_parity=even_parity)
+            w_explicit = wigner.wigner_eval(
+                xi, c_cplx, a_re, b_im, Sigma_batch, even_parity=even_parity, shared_cov=True
+            )
+            np.testing.assert_allclose(w_shared, w_batch, rtol=1e-13, atol=1e-13)
+            np.testing.assert_allclose(w_explicit, w_batch, rtol=1e-13, atol=1e-13)
+
+            # Verify vmap over query points
+            w_vmap = jax.vmap(
+                lambda x1: wigner.wigner_eval(x1, c_cplx, a_re, b_im, Sigma_shared, even_parity=even_parity)
+            )(xi)
+            np.testing.assert_allclose(w_vmap, w_batch, rtol=1e-13, atol=1e-13)
+
+            obs_shared = wigner.wigner_observables(c_cplx, a_re, b_im, Sigma_shared, even_parity=even_parity)
+            obs_batch = wigner.wigner_observables(c_cplx, a_re, b_im, Sigma_batch, even_parity=even_parity)
+            for k in obs_batch:
+                np.testing.assert_allclose(obs_shared[k], obs_batch[k], rtol=1e-13, atol=1e-13)
+
+        # Shared block-diagonal covariance (M, 2, 2) vs (N_G, M, 2, 2)
+        S_blk = wigner.squeezed_covariance_blocks(jnp.array([0.25, 0.4]), jnp.array([0.3, -0.7]))
+        S_blk_batch = jnp.broadcast_to(S_blk[None, :, :, :], (2 * n_g, M, 2, 2))
+        w_blk_s = wigner.wigner_eval(xi, c_cplx, a_re, b_im, S_blk, block_diag=True)
+        w_blk_b = wigner.wigner_eval(xi, c_cplx, a_re, b_im, S_blk_batch, block_diag=True)
+        np.testing.assert_allclose(w_blk_s, w_blk_b, rtol=1e-13, atol=1e-13)
+
+        # WignerGaussianSum cov_kind="shared" vs "dense"
+        st_shared = WignerGaussianSum(
+            c=c_cplx,
+            alpha=a_re,
+            beta=b_im,
+            cov_params=Sigma_shared,
+            cov_kind="shared",
+            even_parity=False,
+        )
+        st_dense = WignerGaussianSum(
+            c=c_cplx,
+            alpha=a_re,
+            beta=b_im,
+            cov_params=Sigma_batch,
+            cov_kind="dense",
+            even_parity=False,
+        )
+        assert st_shared.is_shared_cov
+        assert not st_dense.is_shared_cov
+        np.testing.assert_allclose(st_shared.eval(xi), st_dense.eval(xi), rtol=1e-13, atol=1e-13)
+
+
+def test_wigner_lcg_kron_prune_compress():
+    """Verify exact tensor product, weight pruning, and duplicate merging/cancellation."""
+    with jax.enable_x64():
+        cat_a = WignerGaussianSum.from_cat(1.1 - 0.3j, parity=+1)
+        cat_b = WignerGaussianSum.from_cat(0.7 + 0.4j, parity=-1)
+        # Explicit r keeps the Fock LCG weights O(1 / r^2) ~ 10 so products are testable to 1e-13;
+        # the default r has cancelling weights ~ 1e8.
+        fock_1 = WignerGaussianSum.from_fock(1, r=0.3)
+
+        # Shared x Shared preserves cov_kind="shared"
+        prod_ss = cat_a.kron(cat_b)
+        prod_ss_cls = WignerGaussianSum.kron(cat_a, cat_b)
+        assert prod_ss.is_shared_cov
+        assert prod_ss.n_modes == 2
+        assert prod_ss.n_gaussians == cat_a.n_gaussians * cat_b.n_gaussians
+
+        rng = np.random.default_rng(7)
+        xi_a = jnp.asarray(rng.normal(size=(15, 2)), dtype=jnp.float64)
+        xi_b = jnp.asarray(rng.normal(size=(15, 2)), dtype=jnp.float64)
+        xi_ab = jnp.concatenate([xi_a, xi_b], axis=1)
+        np.testing.assert_allclose(
+            prod_ss.eval(xi_ab), cat_a.eval(xi_a) * cat_b.eval(xi_b), rtol=1e-13, atol=1e-13
+        )
+        np.testing.assert_allclose(prod_ss_cls.eval(xi_ab), prod_ss.eval(xi_ab), rtol=1e-14, atol=1e-14)
+
+        # Shared x Dense produces cov_kind="dense" and satisfies product identity
+        prod_sd = cat_a.kron(fock_1)
+        assert not prod_sd.is_shared_cov
+        np.testing.assert_allclose(
+            prod_sd.eval(xi_ab), cat_a.eval(xi_a) * fock_1.eval(xi_b), rtol=1e-13, atol=1e-13
+        )
+
+        # Duplicate merging + opposite-sign cancellation in compress()
+        c0 = cat_a.c
+        mu0 = cat_a.alpha + 1j * cat_a.beta
+        S0 = cat_a.cov_params
+        # Split component 0 into two halves + add a canceling +/- pair + tiny noise term
+        c_dup = jnp.concatenate(
+            [
+                jnp.array([0.4 * c0[0], 0.6 * c0[0]]),
+                c0[1:],
+                jnp.array([0.25 + 0.1j, -0.25 - 0.1j, 1e-13]),
+            ]
+        )
+        mu_dup = jnp.concatenate(
+            [
+                mu0[:1],
+                mu0[:1],
+                mu0[1:],
+                jnp.array([[0.5, -0.2], [0.5, -0.2], [3.0, -3.0]], dtype=jnp.complex128),
+            ],
+            axis=0,
+        )
+        st_dup = WignerGaussianSum(
+            c=c_dup, alpha=mu_dup.real, beta=mu_dup.imag, cov_params=S0, cov_kind="shared", even_parity=False
+        )
+        st_pruned = st_dup.prune(tol=1e-11)
+        assert st_pruned.n_gaussians == st_dup.n_gaussians - 1
+        st_comp = st_dup.compress(tol=1e-11, merge_tol=1e-9)
+        assert st_comp.n_gaussians == cat_a.n_gaussians
+        np.testing.assert_allclose(st_comp.eval(xi_a), cat_a.eval(xi_a), rtol=1e-13, atol=1e-13)
+
+
+def test_wigner_homodyne_marginal_and_conditional():
+    """Verify exact Bayes rule W(xi_A, x_B) = p(x_B) W_{A|x_B}(xi_A) on an entangled 2-mode state."""
+    with jax.enable_x64():
+        cat_a = WignerGaussianSum.from_cat(1.0, parity=+1)
+        cat_b = WignerGaussianSum.from_cat(0.8j, parity=-1)
+        st_sep = cat_a.kron(cat_b)
+
+        # Apply 50:50 beamsplitter symplectic matrix to entangle modes 0 and 1
+        inv_s2 = 1.0 / math.sqrt(2.0)
+        X_bs = jnp.asarray(
+            [
+                [inv_s2, 0.0, inv_s2, 0.0],
+                [0.0, inv_s2, 0.0, inv_s2],
+                [-inv_s2, 0.0, inv_s2, 0.0],
+                [0.0, -inv_s2, 0.0, inv_s2],
+            ],
+            dtype=jnp.float64,
+        )
+        st_ent = st_sep.apply_cptp(X_bs, jnp.zeros((4, 4), dtype=jnp.float64))
+        assert st_ent.is_shared_cov
+
+        # Integrate out p_1 numerically and compare with p(q_1) * W_{0|q_1}(q_0, p_0)
+        p1_grid = jnp.linspace(-7.0, 7.0, 281, dtype=jnp.float64)
+        dp1 = float(p1_grid[1] - p1_grid[0])
+        q1_val = 0.42
+        xi0_pts = jnp.asarray([[0.15, -0.25], [-0.8, 0.6], [1.1, 0.2]], dtype=jnp.float64)
+
+        cond_st, prob_q1 = st_ent.homodyne_conditional(q1_val, modes=1, quadrature="q", return_prob=True)
+        marg_q1 = st_ent.homodyne_marginal(jnp.asarray(q1_val), modes=1, quadrature="q")
+        np.testing.assert_allclose(prob_q1, marg_q1, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(cond_st.observables()["trace"], 1.0, rtol=1e-13, atol=1e-13)
+
+        # Numerical marginalization over p_1
+        w_cond = cond_st.eval(xi0_pts)
+        for idx in range(xi0_pts.shape[0]):
+            xi_line = jnp.stack(
+                [
+                    jnp.full_like(p1_grid, xi0_pts[idx, 0]),
+                    jnp.full_like(p1_grid, xi0_pts[idx, 1]),
+                    jnp.full_like(p1_grid, q1_val),
+                    p1_grid,
+                ],
+                axis=1,
+            )
+            num_int = float(jnp.sum(st_ent.eval(xi_line)) * dp1)
+            np.testing.assert_allclose(float(prob_q1 * w_cond[idx]), num_int, rtol=1e-10, atol=1e-10)
+
+        # Marginal probability integrates to 1 over q_1 and p_1 (and arbitrary angle)
+        q_grid = jnp.linspace(-8.0, 8.0, 321, dtype=jnp.float64)
+        dq = float(q_grid[1] - q_grid[0])
+        for kw in ({"quadrature": "q"}, {"quadrature": "p"}, {"angles": 0.37}):
+            p_vals = st_ent.homodyne_marginal(q_grid, modes=1, **kw)
+            np.testing.assert_allclose(float(jnp.sum(p_vals) * dq), 1.0, rtol=1e-10, atol=1e-10)
+
+        # Imperfect homodyne detector (meas_cov > 0) + per-component covariance path + jit/vmap
+        st_dense = WignerGaussianSum.from_fock(1, r=0.3).kron(cat_b).apply_cptp(X_bs, jnp.zeros((4, 4)))
+        assert not st_dense.is_shared_cov
+        meas_cov = jnp.array([[0.18]], dtype=jnp.float64)
+        cond_d, prob_d = st_dense.homodyne_conditional(
+            0.3, modes=1, quadrature="p", meas_cov=meas_cov, return_prob=True
+        )
+        np.testing.assert_allclose(cond_d.observables()["trace"], 1.0, rtol=1e-12, atol=1e-12)
+        assert float(prob_d) > 0.0
+
+        # jit & vmap on Layer-0 homodyne_conditional
+        c_e, mu_e, S_e = st_ent.c, st_ent.alpha + 1j * st_ent.beta, st_ent.cov_params
+        outs = jnp.array([-0.5, 0.0, 0.6], dtype=jnp.float64)
+        _, _, _, probs_vmap = jax.jit(
+            jax.vmap(lambda r: wigner.homodyne_conditional(r, c_e, mu_e, S_e, meas_indices=2))
+        )(outs)
+        probs_marg = wigner.homodyne_marginal(outs, c_e, mu_e, S_e, meas_indices=2)
+        np.testing.assert_allclose(probs_vmap, probs_marg, rtol=1e-13, atol=1e-13)
+
+
+def test_wigner_builders_cat_fock_gkp_and_readout():
+    """Verify cat, Fock, and GKP builders against Fock ED Wigner functions & numeric bin integrals."""
+    with jax.enable_x64():
+        n_cut = 40
+        a = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), k=1).astype(np.complex128)
+        ad = a.conj().T
+        q_g = np.linspace(-3.0, 3.0, 17, dtype=np.float64)
+        p_g = np.linspace(-3.0, 3.0, 15, dtype=np.float64)
+        Q, P = np.meshgrid(q_g, p_g, indexing="ij")
+        xi_grid = jnp.asarray(np.stack([Q.ravel(), P.ravel()], axis=1), dtype=jnp.float64)
+
+        # 1. Exact cat states (parity +1 and -1, complex alpha, even_parity False/True)
+        alpha_c = 0.85 - 0.45j
+        D_p = np.asarray(jax.scipy.linalg.expm(jnp.asarray(alpha_c * ad - np.conj(alpha_c) * a)))
+        D_m = np.asarray(jax.scipy.linalg.expm(jnp.asarray(-alpha_c * ad + np.conj(alpha_c) * a)))
+        vac = np.eye(n_cut, 1)
+        for parity in (+1, -1):
+            ket = D_p @ vac + parity * (D_m @ vac)
+            ket = ket / np.linalg.norm(ket)
+            rho_cat = ket @ ket.conj().T
+            W_ed = fock_wigner_1mode(rho_cat, q_g, p_g)
+            for ep in (False, True):
+                st_cat = WignerGaussianSum.from_cat(alpha_c, parity=parity, even_parity=ep)
+                W_lcg = np.asarray(st_cat.eval(xi_grid)).reshape(Q.shape)
+                np.testing.assert_allclose(W_lcg, W_ed.T, rtol=1e-11, atol=1e-11)
+
+        # 2. Fock states |n><n| for n = 0, 1, 2, 3. The (n + 1)-term thermal sum is a forward
+        # finite difference in x = r^2: truncation error O(r^2), cancelling weights O(r^{-2n}).
+        # The default r = eps^(1 / (2n + 2)) balances the two and reaches 1e-3 up to n = 3.
+        def fock_error(n, r=None):
+            rho_n = np.zeros((n_cut, n_cut), dtype=np.complex128)
+            rho_n[n, n] = 1.0
+            W_ed = fock_wigner_1mode(rho_n, q_g, p_g).T
+            st_fock = WignerGaussianSum.from_fock(n, r=r)
+            W_lcg = np.asarray(st_fock.eval(xi_grid)).reshape(Q.shape)
+            return st_fock, float(np.max(np.abs(W_lcg - W_ed)))
+
+        for n in (0, 1, 2, 3):
+            st_fock, err = fock_error(n)
+            assert err < (1e-13 if n == 0 else 1e-3)
+            obs = st_fock.observables()
+            # sum(c) = 1 holds only up to round-off of the cancelling O(r^{-2n}) weights
+            trace_tol = 8.0 * np.finfo(np.float64).eps * float(jnp.sum(jnp.abs(st_fock.c)))
+            np.testing.assert_allclose(obs["trace"], 1.0, rtol=0.0, atol=trace_tol)
+            np.testing.assert_allclose(obs["n_mean"], float(n), atol=2e-3)
+
+        # First-order convergence in r^2: halving r divides the error by 4
+        for n in (1, 2, 3):
+            np.testing.assert_allclose(fock_error(n, 0.1)[1] / fock_error(n, 0.05)[1], 4.0, rtol=0.1)
+
+        # 3. Finite-energy GKP states & Fourier bin readout vs numerical marginal integration
+        delta = 0.35
+        gkp_0 = WignerGaussianSum.from_gkp(delta, theta=0.0)
+        gkp_1 = WignerGaussianSum.from_gkp(delta, theta=math.pi)
+        gkp_plus = WignerGaussianSum.from_gkp(delta, theta=0.5 * math.pi, phi=0.0)
+        assert gkp_0.is_shared_cov
+
+        p0_q = float(gkp_0.gkp_bin_probability(quadrature="q"))
+        p1_q = float(gkp_1.gkp_bin_probability(quadrature="q"))
+        pp_q = float(gkp_plus.gkp_bin_probability(quadrature="q"))
+        pp_p = float(gkp_plus.gkp_bin_probability(quadrature="p"))
+        assert p0_q > 0.99
+        assert p1_q < 0.01
+        # Fourier duality |+_GKP> = F|0_GKP> commutes with the envelope exp(-Delta^2 n), so the
+        # q/p readouts swap exactly.
+        p0_p = float(gkp_0.gkp_bin_probability(quadrature="p"))
+        np.testing.assert_allclose(pp_q, p0_p, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(pp_p, p0_q, rtol=1e-12, atol=1e-12)
+
+        # Adaptive quadrature of the homodyne marginal over the even bins of |0_GKP>
+        from scipy.integrate import quad
+
+        s = math.sqrt(math.pi)
+        marg_0 = lambda x: float(gkp_0.homodyne_marginal(jnp.asarray(x), modes=0, quadrature="q"))
+        p0_num = sum(quad(marg_0, (2 * n - 0.5) * s, (2 * n + 0.5) * s, epsabs=1e-13)[0] for n in range(-5, 6))
+        np.testing.assert_allclose(p0_q, p0_num, rtol=0.0, atol=1e-11)
