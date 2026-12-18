@@ -433,9 +433,9 @@ runs:
       smallest_coupling: Ω/J = 0.02 at Δ/J = 0 and −0.2, 0.05 at Δ/J = 0.2
       excitations: [3, 4]
     baseline:
-      reference: exact diagonalization of at most 5 × 10⁶ states, T-matrix for N = 3 at Δ/J = 0.2
+      reference: exact diagonalization of at most 1.06 × 10⁸ states, T-matrix for N = 3 at Δ/J = 0.2
       bath_sites: 61 to 2269
-      smallest_coupling: Ω/J = 0.1 (N = 3, Δ/J = −0.2), 0.15 (N = 4, Δ/J = 0), 0.2 (N = 4, Δ/J = ±0.2)
+      smallest_coupling: Ω/J = 0.06 (N = 3, Δ/J = −0.2), 0.04 (N = 4, Δ/J = 0), 0.15 (N = 4, Δ/J = ±0.2)
     observables: [binding energy]
     compare: Add reference energies at the missing weak couplings and compare them with the ansatz lines.
 
@@ -451,9 +451,9 @@ runs:
       smallest_coupling: Ω/J = 0.02
       excitations: [4, 5]
     baseline:
-      reference: exact diagonalization of at most 5 × 10⁶ states
-      bath_sites: 61 to 185
-      smallest_coupling: Ω/J = 0.15 (N = 4), 0.4 (N = 5)
+      reference: exact diagonalization of at most 1.06 × 10⁸ states
+      bath_sites: 61 to 443
+      smallest_coupling: Ω/J = 0.04 (N = 4), 0.15 (N = 5)
     observables: [localization lengths of both impurity states]
     compare: Add reference lengths down to the weakest published coupling and check whether the ansatz stays 1% short.
 
