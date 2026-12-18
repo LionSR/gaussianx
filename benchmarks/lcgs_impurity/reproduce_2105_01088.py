@@ -70,7 +70,7 @@ import gaussianx as ng
 from gaussianx import tn
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
-from gaussianx.observable.entanglement import gaussian_sum_renyi2_entropy
+from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
 from gaussianx.operator import (
     Hubbard,
     contraction,
@@ -193,7 +193,7 @@ _SIAM_SOLVER_CACHE: dict[tuple[int, int, bool, bool], Any] = {}
 def get_siam_solver(L: int, R: int, *, with_var: bool = True, with_corr: bool = True):
     key = (int(L), int(R), bool(with_var), bool(with_corr))
     if key not in _SIAM_SOLVER_CACHE:
-        chunk = 16 if R >= 16 else None
+        chunk = 16 if R * R > 16 else None
 
         @jax.jit
         def _solve(t_mat: jax.Array, U_vec: jax.Array, init_st: GaussianSum, max_steps: jax.Array):
@@ -232,7 +232,7 @@ def get_tck_solver(L_ch: int, R: int, t: float = 0.5):
         n_sites = 2 * L_ch
         t_j = jnp.asarray(lcgs_impurity.two_channel_kondo_hopping(L_ch, t=t))
         n0_op = fermion_quadratic_word(jnp.zeros((n_sites, n_sites)).at[0, 0].set(1.0))
-        chunk = 16 if R >= 20 else None
+        chunk = 16 if R * R > 16 else None
 
         @jax.jit
         def _solve(J_val: jax.Array, init_st: GaussianSum, max_steps: jax.Array):
@@ -774,20 +774,11 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     U_free = np.linalg.eigh(t_free)[1][:, :K]
     free_state = SpinSlater(down=jnp.asarray(U_free), up=jnp.asarray(U_free))
     l_all = np.arange(1, L, dtype=np.int32)
-    S2_free = np.array(
-        [float(gaussian_sum_renyi2_entropy(free_state, list(range(int(lv))))) for lv in l_all],
-        dtype=np.float64,
-    )
+    S2_free = np.asarray(gaussian_sum_renyi2_profile(free_state, l_all), dtype=np.float64)
     S2_free_U, _ = sorensen_uniform_staggered(l_all, S2_free)
 
-    # Compiled per-cut S2 evaluators for rank-R states (compile once per cut l!)
-    s2_fn_cache: dict[int, Any] = {}
-
-    def eval_s2(st: GaussianSum, lv: int) -> float:
-        if lv not in s2_fn_cache:
-            sites = tuple(range(lv))
-            s2_fn_cache[lv] = jax.jit(lambda s, ss=sites: gaussian_sum_renyi2_entropy(s, ss))
-        return float(s2_fn_cache[lv](st))
+    # All cuts l = 1..l_max in one compiled scan (one compilation per number of cuts)
+    s2_profile = jax.jit(gaussian_sum_renyi2_profile)
 
     # Build clean R-branch state at U/Gamma = 6.0 then sweep outward
     t0 = time.perf_counter()
@@ -829,7 +820,7 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
             jax.block_until_ready(E_k)
             t_opt = time.perf_counter() - tk
             l_max_k = L - 1 if ug in full_ugs else l_short_max
-            s2_k = np.array([eval_s2(st_cur, lv) for lv in range(1, l_max_k + 1)], dtype=np.float64)
+            s2_k = np.asarray(s2_profile(st_cur, jnp.arange(1, l_max_k + 1)), dtype=np.float64)
             S2_raw[k, :l_max_k] = s2_k
             su_k, _ = sorensen_uniform_staggered(np.arange(1, l_max_k + 1), s2_k)
             S2_U[k, :l_max_k] = su_k
