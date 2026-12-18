@@ -1,7 +1,7 @@
 """Small JAX operations and retraction-aware PyTree steppers (Layer 0).
 
 For adaptive or stiff Euclidean ODEs that do not require per-step manifold
-retractions, use `gaussianx.driver._Driver.diffeqsolve` (backed by Diffrax).
+retractions, use `gaussianx.driver.RealTime.diffeqsolve` (backed by Diffrax).
 """
 
 import math
