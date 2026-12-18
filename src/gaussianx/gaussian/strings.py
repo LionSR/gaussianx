@@ -430,12 +430,22 @@ def nested_jw_strings(
 
     The elimination is unpivoted: when a $4\times 4$ block is also singular or the Schur
     complement grows beyond $10^4$ for any start site, the whole table is recomputed from the
-    exact Pfaffians through `jax.lax.cond`, so the result is always exact but then costs
-    more than the Pfaffian tables alone. This happens routinely for pure states with
-    exponentially decaying interior parity (gapped ground states beyond a few tens of sites);
-    mixed thermal states stay on the fast path. Leading batch axes are mapped sequentially to
-    keep the fallback lazy; under an outer `jax.vmap` both branches are always evaluated.
-    Compatible with `jax.jit` and `jax.grad` for complex and mixed states.
+    exact Pfaffians through `jax.lax.cond`, so the result is always exact but then costs the
+    Schur pass in addition to the Pfaffian tables.
+
+    Measured on one CPU for a nearest-neighbour chain with $p$-wave pairing and chemical
+    potential $\mu$ (hopping 1, pairing 1/2, real $\Gamma_f$, parity, hopping and pairing
+    tables, warm and jitted): the fast path holds in the polarized regime $|\mu| = 3$ for the
+    ground state and at $T = 1$, and takes 0.5, 0.16 and 0.07 of the Pfaffian-table time at
+    $N = 16, 32, 64$ (2.5 s against 0.19 s at $N = 64$), with agreement to $10^{-15}$. For
+    $|\mu| \le 1$, where $\langle \sigma_l^z \rangle$ is small, the sweep falls back from
+    $N = 32$ on at $T = 0, 1, 5$ (from $N = 16$ for the $\mu = 0$ ground state) and the call
+    takes 1.0 to 1.4 times the Pfaffian-table time. Use `hopping`, `pairing` and `parity`
+    directly for such states.
+
+    Leading batch axes are mapped sequentially to keep the fallback lazy; under an outer
+    `jax.vmap` both branches are always evaluated. Compatible with `jax.jit` and `jax.grad`
+    for complex and mixed states.
 
     Returns
     -------

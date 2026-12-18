@@ -1259,8 +1259,23 @@ def fock_lcg_params(
 
     Represents $|n\rangle\langle n|$ as a signed linear combination of $n + 1$ zero-mean
     isotropic thermal Gaussians with variances $\sigma_m^2 = \tfrac{1}{2}\frac{1 + x_m}{1 - x_m}$,
-    $x_m = (n - m) r^2$, whose fidelity approaches $1$ as $r \to 0^+$ (with $n r^2 < 1$).
+    $x_m = (n - m) r^2$, which becomes exact as $r \to 0^+$ (with $n r^2 < 1$).
     Returns `(c, mu, Sigmas)` with per-component `Sigmas` of shape `(n + 1, 2, 2)`.
+
+    The sum is an $n$-th forward difference in $r^2$. Its truncation error in the Wigner
+    function is about $0.32\, n (n + 1)\, r^2$, while the weights grow as $r^{-2n}$ and
+    lose about $0.3\, \epsilon \sum_m |c_m|$ to cancellation in double precision
+    ($\epsilon = 2.2 \times 10^{-16}$). The default $r = \epsilon^{1/(2n+2)}$ balances the
+    two, so the accuracy is limited to about $\epsilon^{1/(n+1)}$. Measured maximum error
+    of $W(q, p)$ on $|q|, |p| \le 4$ at the default `r`:
+
+    | $n$ | 1 | 2 | 3 | 4 | 5 | 6 |
+    |---|---|---|---|---|---|---|
+    | default `r` | 1.2e-4 | 2.5e-3 | 1.1e-2 | 2.7e-2 | 5.0e-2 | 7.6e-2 |
+    | error | 2e-8 | 1e-5 | 5e-4 | 5e-3 | 2e-2 | 7e-2 |
+
+    A smaller `r` does not improve these by more than a factor of two; for $n \ge 5$ no `r`
+    reaches $10^{-2}$ in double precision.
     """
     n_int = int(n)
     if n_int < 0:
@@ -1272,7 +1287,7 @@ def fock_lcg_params(
             0.5 * jnp.eye(2, dtype=jnp.float64)[None, :, :],
         )
     if r is None:
-        r_val = min(0.5 / math.sqrt(n_int), 10.0 ** (-5.5 / (n_int + 1)))
+        r_val = float(np.finfo(np.float64).eps) ** (1.0 / (2 * n_int + 2))
     else:
         r_val = float(r)
     if not (0.0 < r_val and n_int * (r_val**2) < 1.0):

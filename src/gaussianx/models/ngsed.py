@@ -1775,6 +1775,12 @@ def effective_interaction(
     -------
     Array
         Symmetric `(N, N)` effective interaction matrix $V_{\mathrm{eff}}$.
+
+    Notes
+    -----
+    Both gauges are compatible with `jax.jit` and `jax.grad` in `W_x`. On open chains the
+    `"localized"` baseline is a median of sorted entries, so it is piecewise linear in
+    `W_x` and its gradient jumps where the ordering of the tail entries changes.
     """
     if gauge not in ("localized", "zero_disp"):
         raise ValueError(f"Unknown gauge {gauge!r}; expected 'localized' or 'zero_disp'.")
@@ -1785,28 +1791,22 @@ def effective_interaction(
 
     if gauge == "zero_disp":
         W_eff = W_arr - jnp.mean(W_arr, axis=1, keepdims=True) + jnp.mean(W_lf, axis=1, keepdims=True)
+    elif pbc_1d:
+        W_q = jnp.fft.fft(W_arr, axis=1)
+        W_lf_q = jnp.fft.fft(W_lf, axis=1)
+        denom = W_lf_q[0, 1]
+        resolved = jnp.abs(denom) > 1e-12
+        ratio_1 = jnp.where(resolved, jnp.real(W_q[0, 1] / jnp.where(resolved, denom, 1.0)), 0.0)
+        shift = (jnp.real(W_q[:, 0]) - ratio_1 * jnp.real(W_lf_q[:, 0])) / N
+        W_eff = W_arr - shift[:, None]
     else:
-        W_np = np.asarray(W_arr, dtype=np.float64)
-        if pbc_1d:
-            W_lf_np = np.asarray(W_lf, dtype=np.float64)
-            W_q = np.fft.fft(W_np, axis=1)
-            W_lf_q = np.fft.fft(W_lf_np, axis=1)
-            denom = W_lf_q[0, 1]
-            ratio_1 = float(np.real(W_q[0, 1] / denom)) if abs(denom) > 1e-12 else 0.0
-            target_q0 = ratio_1 * np.real(W_lf_q[:, 0])
-            shift = (np.real(W_q[:, 0]) - target_q0) / float(N)
-            W_eff = jnp.asarray(W_np - shift[:, None], dtype=jnp.float64)
-        else:
-            # Sign-aware far-field tail baseline per row (works identically for g > 0 and g < 0)
-            med = np.median(W_np, axis=1, keepdims=True)
-            dev = W_np - med
-            peak_idx = np.argmax(np.abs(dev), axis=1)
-            peak_sgn = np.where(dev[np.arange(W_np.shape[0]), peak_idx] >= 0.0, 1.0, -1.0)
-            k_tail = max(1, N // 4)
-            oriented = W_np * peak_sgn[:, None]
-            sorted_rows = np.sort(oriented, axis=1)
-            tail_med = np.median(sorted_rows[:, :k_tail], axis=1) * peak_sgn
-            W_eff = jnp.asarray(W_np - tail_med[:, None], dtype=jnp.float64)
+        # Far-field baseline of each row: the median of the quarter of entries furthest from
+        # the peak in value, with the row oriented so that the peak is positive (g > 0 or g < 0).
+        dev = W_arr - jnp.median(W_arr, axis=1, keepdims=True)
+        peak = jnp.take_along_axis(dev, jnp.argmax(jnp.abs(dev), axis=1)[:, None], axis=1)
+        peak_sgn = jnp.where(peak >= 0.0, 1.0, -1.0)
+        tail = jnp.sort(W_arr * peak_sgn, axis=1)[:, : max(1, N // 4)]
+        W_eff = W_arr - jnp.median(tail, axis=1, keepdims=True) * peak_sgn
 
     V_eff = 2.0 * (W_eff.T @ K_x @ W_eff) - 2.0 * (B_x.T @ W_eff) - 2.0 * (W_eff.T @ B_x)
     return 0.5 * (V_eff + V_eff.T)
