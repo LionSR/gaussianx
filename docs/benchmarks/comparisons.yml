@@ -685,6 +685,31 @@ sections:
           experimental overlays use the paper's reference anchors; flags published Fig. 2(b)'s
           under-converged $L=60$ MPS curve for $U \le -9$.
 
+  - heading: >-
+      Ashida et al., [cavity-enhanced ferroelectric phase transition](https://arxiv.org/abs/2003.13695)
+    rows:
+      - target: "4, 6, 7, 9–12"
+        calculation: >-
+          [Bulk and cavity polariton bands, the lossy soft mode, mode profiles and the roton
+          minimum](cavity_ferroelectric/README.md)
+          ([reproduce_2003_13695.py](cavity_ferroelectric/reproduce_2003_13695.py)) via
+          `models.cavity_ferroelectric` and `solvers`
+        limits: >-
+          Published parameters ($d=c/\Omega$, $g=3.5\,\Omega$, $\omega_p=5\,\Omega$ or $2\,\Omega$). The
+          curves agree with the published panels within the line width; they were not digitized. The
+          TE boundary conditions are derived from continuity because
+          [Eq. (C36)][ferroelectric.eqc36] prints the ratio $\nu/\kappa$ inverted.
+      - target: "3(c), 8, 14"
+        calculation: >-
+          [Phase boundaries, free-energy landscapes and the softened
+          mode](cavity_ferroelectric/README.md) from a standing-wave estimate of the slab fluctuations
+        limits: >-
+          **◐ Differs in value.** The estimate replaces the cavity eigenmode sum of
+          [Eq. (G3)][ferroelectric.eqg3], and two inputs missing from the paper are fitted to the bulk
+          boundary at $U=1$. At $U=1$ the boundary runs from $-115$ ($d=5$) to $-75$ ($d=1$), against
+          about $-130$ to $-55$ published. The effective bulk frequency in Fig. 14 is $0.81$, against
+          about $2.05$.
+
   - heading: Gaussian fermionic PEPS
     target_label: Published figure
     rows:

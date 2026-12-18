@@ -2,7 +2,7 @@
 
 # Reproducing the papers
 
-The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 43 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 44 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
 
 ## Reproduction criteria
 
@@ -186,6 +186,13 @@ To isolate a discrepancy in a transformed state, check the [conditional displace
 |---|---|---|
 | 1–6 | [Two-body binding energy, 1D ($L=20, 40, 60$) & 2D ($L=4, 6, 8, 10$) balanced and spin-imbalanced FGS, exact finite-$L$ 1D Lieb–Wu Bethe Ansatz, folded-ring `quimb` DMRG2 ($\chi=48$) checkpoints, and particle–hole dual repulsive Hubbard](hubbard_fgs/README.md) ([reproduce_2308_06700.py](hubbard_fgs/reproduce_2308_06700.py)) via `models.hubbard_fgs` and `minimizers.fermion_cayley_bb_jit` | Runs at full published sizes on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `330.4 s`, including `186.4 s` for 5 DMRG2 checkpoints). Matches the [Eq. (23)][binding.eq23] two-body $E_b/t$ (`6.77033` 1D, `3.65323` 2D at $U=-10$; Riemannian diff `1.52e-7`), 1D error peaks (`3.83%` $\rho=1/4$, `4.34%` $\rho=1/2$ at $U=-3$; DMRG2 agrees with BA to `0.06%–0.26%` balanced), 2D error peaks (`3.82%` $L=6$, `3.26%` $L=10$ $\rho=1/4$; `2.31%` $\rho=1/2$), Hartke (2022) & Boll/Cocchi–Köhl (2016) optical-lattice data, and 2D $10\times 10$ imbalanced energies to 4–5 digits (`-0.9417, -2.2327, -3.8290, -6.3225`). Unrestricted FFLO FGS cuts 1D imbalanced errors at $U=-12$ from `1.47% / 3.16% / 4.01%` down to `0.30% / 1.43% / 2.88%`. 2D QMC and experimental overlays use the paper's reference anchors; flags published Fig. 2(b)'s under-converged $L=60$ MPS curve for $U \le -9$. |
 
+## Ashida et al., [cavity-enhanced ferroelectric phase transition](https://arxiv.org/abs/2003.13695)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 4, 6, 7, 9–12 | [Bulk and cavity polariton bands, the lossy soft mode, mode profiles and the roton minimum](cavity_ferroelectric/README.md) ([reproduce_2003_13695.py](cavity_ferroelectric/reproduce_2003_13695.py)) via `models.cavity_ferroelectric` and `solvers` | Published parameters ($d=c/\Omega$, $g=3.5\,\Omega$, $\omega_p=5\,\Omega$ or $2\,\Omega$). The curves agree with the published panels within the line width; they were not digitized. The TE boundary conditions are derived from continuity because [Eq. (C36)][ferroelectric.eqc36] prints the ratio $\nu/\kappa$ inverted. |
+| 3(c), 8, 14 | [Phase boundaries, free-energy landscapes and the softened mode](cavity_ferroelectric/README.md) from a standing-wave estimate of the slab fluctuations | **◐ Differs in value.** The estimate replaces the cavity eigenmode sum of [Eq. (G3)][ferroelectric.eqg3], and two inputs missing from the paper are fitted to the bulk boundary at $U=1$. At $U=1$ the boundary runs from $-115$ ($d=5$) to $-75$ ($d=1$), against about $-130$ to $-55$ published. The effective bulk frequency in Fig. 14 is $0.81$, against about $2.05$. |
+
 ## Gaussian fermionic PEPS
 
 | Published figure | Reproducible calculations | Limit of the comparison |
@@ -266,6 +273,8 @@ For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time an
 [hubbard.1305-tablei]: https://arxiv.org/html/1305.4577v2#S4.T1
 [hubbard.1305-eq84]: https://arxiv.org/html/1305.4577v2#S4.E84
 [binding.eq23]: https://arxiv.org/html/2308.06700v1#S3.E25
+[ferroelectric.eqc36]: https://arxiv.org/pdf/2003.13695v3#page=20
+[ferroelectric.eqg3]: https://arxiv.org/pdf/2003.13695v3#page=24
 [chiral.0904-fig3]: https://arxiv.org/html/0904.4667v2#S5.F3
 [chiral.0904-appb]: https://arxiv.org/html/0904.4667v2#A2
 [chiral.0904-eq9]: https://arxiv.org/html/0904.4667v2#S5.E9

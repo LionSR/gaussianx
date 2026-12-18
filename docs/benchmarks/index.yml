@@ -22,6 +22,7 @@ cards:
   - rydberg
   - kondo
   - cavity-kondo
+  - ferroelectric
   - screening
   - junction
   - josephson
@@ -67,6 +68,8 @@ groups:
     title: Parity-decoupled quantum impurities
   polarons:
     title: Continuum polarons and bosonic Kondo
+  cavity_qed:
+    title: Cavity quantum electrodynamics
   lcgs:
     title: Linear combinations and mixtures of Gaussian states
     intro: |-

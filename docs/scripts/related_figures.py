@@ -73,6 +73,10 @@ RELATED: dict[str, tuple[str, str]] = {
         "dicke",
         "A cavity can reshape a screening cloud, and a collection of spins can in turn change the light inside.",
     ),
+    "ferroelectric": (
+        "dicke",
+        "With many spins in place of a lattice vibration, the light itself can acquire a static field.",
+    ),
     "screening": (
         "cavity-kondo",
         "Coupling the electrons to a cavity offers another way to tune the cloud at fixed exchange.",
