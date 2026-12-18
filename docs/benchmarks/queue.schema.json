@@ -105,10 +105,16 @@
                     },
                     {
                       "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/Measurement"
                     }
                   ]
                 },
                 "minItems": 1
+              },
+              {
+                "$ref": "#/$defs/Measurement"
               }
             ]
           },
@@ -154,10 +160,16 @@
                         },
                         {
                           "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/Measurement"
                         }
                       ]
                     },
                     "minItems": 1
+                  },
+                  {
+                    "$ref": "#/$defs/Measurement"
                   }
                 ]
               },
@@ -204,6 +216,33 @@
           "type": "string",
           "pattern": "\\S"
         },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "basis",
+                  "convention",
+                  "convergence",
+                  "formula",
+                  "labels",
+                  "method",
+                  "missing",
+                  "parameters",
+                  "precision",
+                  "sampling",
+                  "size"
+                ]
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "group": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
@@ -218,6 +257,28 @@
         "anchor",
         "compare",
         "group"
+      ],
+      "additionalProperties": false
+    },
+    "Measurement": {
+      "title": "Measurement",
+      "description": "Reuse the paper's declared setting or the value read from a saved run.",
+      "type": "object",
+      "properties": {
+        "measurement": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+        },
+        "side": {
+          "enum": [
+            "local",
+            "paper"
+          ]
+        }
+      },
+      "required": [
+        "measurement",
+        "side"
       ],
       "additionalProperties": false
     },
@@ -312,10 +373,16 @@
                     },
                     {
                       "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/Measurement"
                     }
                   ]
                 },
                 "minItems": 1
+              },
+              {
+                "$ref": "#/$defs/Measurement"
               }
             ]
           },
@@ -361,10 +428,16 @@
                         },
                         {
                           "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/Measurement"
                         }
                       ]
                     },
                     "minItems": 1
+                  },
+                  {
+                    "$ref": "#/$defs/Measurement"
                   }
                 ]
               },
@@ -410,6 +483,33 @@
         "compare": {
           "type": "string",
           "pattern": "\\S"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "basis",
+                  "convention",
+                  "convergence",
+                  "formula",
+                  "labels",
+                  "method",
+                  "missing",
+                  "parameters",
+                  "precision",
+                  "sampling",
+                  "size"
+                ]
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
