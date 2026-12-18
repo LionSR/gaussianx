@@ -2,7 +2,8 @@ title: Bose polarons and Efimov physics
 id: continuum-bose-polarons-and-efimov-physics-arxiv210803175-230609075
 illustration: bose-polaron
 label: Bose polarons
-scope: Partial comparisons
+order: 130
+nav_order: 10
 scope_note: The 2022 cloud calculation omits the unstable branch. The 2023 cluster profiles use a different basis. The 2016 comparison omits the self-consistent T-matrix.
 
 intro: |-
@@ -10,7 +11,7 @@ intro: |-
 
 papers:
   - arxiv: 2108.03175v1
-    status: Partial
+    tags: [partial]
     anchor: part-i-arxiv210803175-bogoliubov-contact-interaction-bose-polaron-efimov-clusters
     authors: Christianen et al. (2022)
     comparison: Figs. 2–4, 6–9, Table I
@@ -26,12 +27,12 @@ papers:
       2108-fig9: S4.F9
       2108-tablei: S3.T1
   - arxiv: 2306.09075v2
-    status: Partial
+    tags: [partial]
     anchor: part-ii-arxiv230609075-finite-range-beyond-bogoliubov-phase-diagram-landau-model
     authors: Christianen et al. (2023)
     comparison: Figs. 1–13
     coverage: |-
-      **Different basis**{.scope} Fig. 4 uses a momentum grid in place of Gaussian orbitals. The peaks are taller.
+      Fig. 4 uses a momentum grid in place of Gaussian orbitals. The peaks are taller.
     references:
       2306-eq44: S6.E44
       2306-eq91: A3.E91
@@ -51,12 +52,12 @@ papers:
       2306-sec22: S2.SS2
       2306-sec53: S5.SS3
   - arxiv: 1604.06469v1
-    status: Partial
+    tags: [partial]
     anchor: part-iv-arxiv160406469
     authors: Shchadilova et al. (2016)
     comparison: Figs. 1–4
     coverage: |-
-      **Omits a panel**{.scope} Absorption spectra and phonon numbers after an interaction quench. Fig. 4(b), the self-consistent T-matrix, is not computed. Figs. 2 and 3 agree after shifting $1/a_{\mathrm{IB}}$ by 0.03 and 0.02.
+      Absorption spectra and phonon numbers after an interaction quench. Fig. 4(b), the self-consistent T-matrix, is not computed. Figs. 2 and 3 agree after shifting $1/a_{\mathrm{IB}}$ by 0.03 and 0.02.
     references:
       1604-eq1: S0.E1
       1604-eq2: S0.E2
@@ -91,169 +92,250 @@ modules: |-
 compute: |-
   Multi-core CPU workstation & CPU node (float64) · spherical-wave momentum grids (`n_grid = 18–64`, $l_{\max} = 3\text{–}6$, plus $l_{\max} \le 10$ Efimov STM thresholds and 800-point Landau scans) with multiprocessing row parallelization for Figs. 1 & 7 · cached data re-renders in under 2 s (`--plot-only`). The `arXiv:1604.06469` comparison takes 5 min on 2 cores of a CPU node (1.4 GB).
 
+notes:
+  - note: Which unstable branches are outside the calculation in Figs. 6–7?
+    tags: [method]
+    refs: [2108-fig6, 2108-fig7]
+    body: |-
+      `solve_bose_polaron` finds the stable or metastable Gaussian polaron minimum up to the static breakdown boundary $a^*$. Crosses in [Fig. 7][2108-fig7] and the black solid line in [Fig. 6][2108-fig6] mark $a^*$. It also computes the vacuum threshold $N_c(a)$ (black curve). Two secondary features from the published figures are not separately tracked:
+
+      - The unstable barrier saddle branches (colored solid lines descending from $N_c(a)$ in published Fig. 7). Finding them requires constrained saddle tracking at fixed $N_{\mathrm{ex}}$ inside a condensate.
+      - The narrow dynamical-instability sliver and diamond markers near $a^*$ in Figs. 6(a) and 7(a). Finding them requires linearizing real-time Bogoliubov–de Gennes fluctuations of the full $\ell$-coupled Gaussian state around the converged polaron minimum.
+
+  - note: Account for the basis when comparing the density peaks in Fig. 4
+    tags: [s3, c3, basis]
+    refs: [2306-fig4]
+    body: |-
+      Our converged continuum quadrature ($N_k = 40, l_{\max} = 4$) gives $14\text{–}30\%$ taller core peaks (`79.3, 40.6, 20.8, 9.9, 3.9` vs. printed `~69, 35, 17.5, 8.0, 2.9`) than published [Fig. 4][2306-fig4]. It also reaches slightly deeper variational cluster energies. As [Sec. 2.2][2306-sec22] (Footnote 1) of arXiv:2306.09075 notes, the published runs used 5–20 non-orthogonal Gaussian orbitals per angular momentum. Near linear dependence in that basis causes stiffness and limits convergence to $\sim 5\%$ in strongly correlated, strongly repulsive regimes. Our orthogonal continuum momentum grid avoids linear-dependence stalling and reaches a slightly lower variational energy.
+
+  - note: Use the density marked inside Fig. 7(b)
+    tags: [s1, c4, labels]
+    refs: [2306-fig7]
+    body: |-
+      In `results.tex` of arXiv:2306.09075, the printed [Fig. 7][2306-fig7] caption repeats `a) n_0 L_g^3 = 10^{-6} and b) n_0 L_g^3 = 10^{-6}`. Both the label inside panel (b) and [Section 5.3][2306-sec53] state $n_0 L_g^3 = 10^{-4}$ for panel (b). Our reproduction uses the densities $10^{-6}$ and $10^{-4}$.
+
+  - note: Restore the factors in the Landau equations for Figs. 9–12
+    tags: [s4, c5, formula]
+    refs: [2306-fig9, 2306-fig10, 2306-fig11, 2306-fig12, 2306-eq44]
+    body: |-
+      Dimensional analysis of `analytics.tex` and `appendix.tex` suggests three changes. The calculation for Figs. [9][2306-fig9]–[12][2306-fig12] uses all three.
+
+      1. Replace $T_L^2$ with $T_L$ in $Y_L = T_L - U_{10}$ and in the $3 S_1(U'_{10} + U_{10} + T_L)\phi^2\xi_1^2$ term (dimension $[E L^{-8}]$).
+      2. Move $\sigma_0^2$ from the denominator to the numerator of $U_{10}$ (checked against the exact 3D Gaussian integral).
+      3. Restore the missing factor $S_0$ in [Eq. (44)][2306-eq44]: $-S_0(T_0 + g V_0^2 + 2 U_{00}\phi^2)\xi_0\phi^2$.
+
+      The match also uses exact two-body Numerov calibration for the bare Gaussian coupling $U(a_B/L_U)$ and keeps both $G_1$ contractions ($U'_{10} + U_{10}$).
+
+  - note: Shift the scattering length to match the peaks in Figs. 2 and 3
+    tags: [s2, c4, inferred, parameters]
+    refs: [1604-fig2, 1604-fig3]
+    question:
+      id: shchadilova-coupling-shift
+      needs: source
+      target: {momentum_grid: original, sum_in_eq_2: original}
+      observables: [peak positions, oscillation frequency, phonon number]
+    body: |-
+      At the stated couplings the lines of [Fig. 1][1604-fig1] agree, but the curves of Figs. [2][1604-fig2] and [3][1604-fig3] do not. In Fig. 2(c) the published peaks sit at $10.13 - 6.945\,m$ for $m = 0,\dots,5$. The calculation gives $10.36 - 6.73\,m$, and the highest peak lies on $E_{\mathrm{pol}} = 10.35$ from [Eq. (4)][1604-eq4]. In Fig. 3 the published phonon numbers at $t = 5$ are `1.483` and `3.837` against `1.462` and `3.728`, and the oscillation in panel (c) has frequency `21.56` against `21.28`.
+
+      **Inferred.** Replacing $1/a_{\mathrm{IB}}$ by $1/a_{\mathrm{IB}} + \delta$ in the dynamics removes these differences. A scan in steps of `0.005` ([shift_1604_scan.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/shift_1604_scan.csv)) gives $\delta = 0.03$ for Fig. 2 and $\delta = 0.02$ for Fig. 3. The root-mean-square distance to the published curve of Fig. 2(c) falls from `15%` to `1.2%` of its maximum. In Fig. 3 it falls from `0.021`, `0.094` and `0.46` to `0.002`, `0.005` and `0.004`. The published curves are read from the vector paths in the arXiv source with [digitize_1604_06469.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/digitize_1604_06469.py).
+
+      A difference of about `0.2%` between the sum in [Eq. (2)][1604-eq2] and the sum over the modes in [Eq. (5)][1604-eq5] would shift the coupling by this amount. The paper does not describe its momentum grid, so the cause is unconfirmed. The two figures need different shifts.
+    next_check: Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
+
+  - note: Read the broadening and the dimer line from the figures
+    tags: [missing]
+    refs: [1604-fig1, 1604-fig2]
+    body: |-
+      - **Broadening.** The captions say the spectra were broadened without giving a width. We use $\eta = 0.25$, which gives the two peak heights of [Fig. 2(d)][1604-fig2] as `0.751` and `0.211` against `0.751` and `0.207`.
+      - **Dimer line.** The text gives the two-body energy as $-\hbar^2/\mu_{\mathrm{red}}a_{\mathrm{IB}}^2$. The grey line in [Fig. 1][1604-fig1] instead solves $a_{\mathrm{IB}}^{-1} = \frac{2}{\pi}\kappa\arctan(\Lambda/\kappa)$ with energy $-\kappa^2$ in the figure’s units, which is the bound state at the cutoff $\Lambda = 20$ and tends to $-\hbar^2/2\mu_{\mathrm{red}}a_{\mathrm{IB}}^2$ for $\Lambda\to\infty$. `dimer_energy` follows the published line within `0.003`. At $1/a_{\mathrm{IB}} = 4$ it gives $-21.97$ where the contact value is $-16$.
+      - **Bound-state spacing.** [Eq. (7)][1604-eq7] keeps one excitation on the polaron and gives a spacing of `7.11` at $1/a_{\mathrm{IB}} = 2.5$. The equations of motion [Eq. (5)][1604-eq5] oscillate at `6.73`, which is the spacing of the peaks. The dashed lines therefore lie below the lower peaks in both the published and the calculated map.
+      - **Unstable window.** For $a_{\mathrm{BB}}n^{1/3} = 0.05$ the linear equations have a growing mode for $-0.65 \lesssim 1/a_{\mathrm{IB}} < 1/a_0 = 1.286$, with rate up to $1.09$ (the same with 240 and 480 nodes). The phonon number then grows exponentially and $S(t)$ decays, which gives the broad spectrum near unitarity. Above $1/a_0$ the bound mode lies inside the continuum; there the rates stay below $0.02$ and change with the grid. The couplings of Fig. 3 are stable.
+
 content:
   - section: Reproduction Coverage Summary
 
   - section: |-
       `arXiv:2108.03175` — *From Efimov physics to the Bose polaron using Gaussian states*
     level: 3
+
   - text: |-
       - **Total items in paper:** 9 figures + 1 table (no appendix figures/tables).
       - **Excluded (schematics):** 2 figures (Fig. 1 schematic overview; Fig. 5 schematic energy-landscape cartoon).
       - **Numerical items compared:** **7 / 7 numerical figures + 1 / 1 numerical table**.
 
-  - table:
+  - ledger:
       columns:
-        - Item
-        - Content
-        - Type
-        - Status
-        - Key Match / Discrepancy Notes
+        item: Item
+        description: Content
+        type: Type
+        status: Status
+        result: Key Match / Discrepancy Notes
       rows:
-        - - Fig. 1
-          - Schematic stable / metastable / unstable regimes
-          - Schematic
-          - Excluded
-          - Conceptual illustration with schematic dashed cluster curves
-        - - "**Table I**"
-          - Three-body Efimov thresholds $a_-\Lambda$ (6 species)
-          - Numerical table
-          - "**Reproduced**"
-          - All 6 species match within $0.07\%\text{–}0.70\%$
-        - - "**Fig. 2**"
-          - Vacuum cluster energy per particle $E/\langle N\rangle$ & $a_c(\langle N\rangle)$
-          - Numerical
-          - "**Compared**"
-          - |-
+        - item: Fig. 1
+          description: Schematic stable / metastable / unstable regimes
+          type: Schematic
+          result: Conceptual illustration with schematic dashed cluster curves
+          tags: [reference]
+        - item: "**Table I**"
+          description: Three-body Efimov thresholds $a_-\Lambda$ (6 species)
+          type: Numerical table
+          result: All 6 species match within $0.07\%\text{–}0.70\%$
+          refs: [2108-tablei]
+          tags: [matched]
+        - item: "**Fig. 2**"
+          description: Vacuum cluster energy per particle $E/\langle N\rangle$ & $a_c(\langle N\rangle)$
+          type: Numerical
+          result: |-
             $a_c\Lambda$: $-5.59 \to -0.528$ across $\langle N\rangle \in [0.1, 50]$
-        - - "**Fig. 3**"
-          - Efimov cluster spatial extent $R\Lambda$ vs. $\langle N\rangle$
-          - Numerical
-          - "**Compared**"
-          - $R\Lambda$ contracts from $2.42$ to $1.38$
-        - - "**Fig. 4**"
-          - Boson & impurity kinetic-to-interaction ratios
-          - Numerical
-          - "**Compared**"
-          - Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$
-        - - Fig. 5
-          - Schematic energy landscape $E(N_{\mathrm{ex}})$
-          - Schematic
-          - Excluded
-          - Conceptual cartoon of stable / metastable / unstable wells
-        - - "**Fig. 6**"
-          - Li–Cs quasiparticle residue $Z$ ($a_B\Lambda = 0.01, 0.1$)
-          - Numerical
-          - "**Compared**"
-          - |-
-            $a^*(n_0)$ and $Z_{\mathrm{MF}}$ contours match; dynamical-instability sliver not separately tracked
-        - - "**Fig. 7**"
-          - Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$
-          - Numerical
-          - "**Partial**{.scope}"
-          - GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted
-        - - "**Fig. 8**"
-          - Li–Cs fractional energy shift $\Delta E / E_{\mathrm{MF}}$ (cubic scale)
-          - Numerical
-          - "**Compared**"
-          - Shifts stay $< 8\%$ up to $a^*$ on cubic `PowerNorm(1/3)` scale
-        - - "**Fig. 9**"
-          - Li–Na residue $Z$ and shift $\Delta E / E_{\mathrm{MF}}$ ($a_B\Lambda = 0.1$)
-          - Numerical
-          - "**Compared**"
-          - |-
+          refs: [2108-fig2]
+          tags: [compared]
+        - item: "**Fig. 3**"
+          description: Efimov cluster spatial extent $R\Lambda$ vs. $\langle N\rangle$
+          type: Numerical
+          result: $R\Lambda$ contracts from $2.42$ to $1.38$
+          refs: [2108-fig3]
+          tags: [compared]
+        - item: "**Fig. 4**"
+          description: Boson & impurity kinetic-to-interaction ratios
+          type: Numerical
+          result: Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$
+          refs: [2108-fig4]
+          tags: [compared]
+        - item: Fig. 5
+          description: Schematic energy landscape $E(N_{\mathrm{ex}})$
+          type: Schematic
+          result: Conceptual cartoon of stable / metastable / unstable wells
+          tags: [reference]
+        - item: "**Fig. 6**"
+          description: Li–Cs quasiparticle residue $Z$ ($a_B\Lambda = 0.01, 0.1$)
+          type: Numerical
+          result: $a^*(n_0)$ and $Z_{\mathrm{MF}}$ contours match; dynamical-instability sliver not separately tracked
+          refs: [2108-fig6]
+          tags: [compared]
+        - item: "**Fig. 7**"
+          description: Cloud excitations $\langle N_{\mathrm{ex}}\rangle$ vs. $a\Lambda$
+          type: Numerical
+          result: GS, CS, $a^*$ crosses & vacuum $N_c(a)$ match; unstable saddle branches & diamonds omitted
+          refs: [2108-fig7]
+          tags: [partial, method]
+          detail: Unstable branches omitted
+        - item: "**Fig. 8**"
+          description: Li–Cs fractional energy shift $\Delta E / E_{\mathrm{MF}}$ (cubic scale)
+          type: Numerical
+          result: Shifts stay $< 8\%$ up to $a^*$ on cubic `PowerNorm(1/3)` scale
+          refs: [2108-fig8]
+          tags: [compared]
+        - item: "**Fig. 9**"
+          description: Li–Na residue $Z$ and shift $\Delta E / E_{\mathrm{MF}}$ ($a_B\Lambda = 0.1$)
+          type: Numerical
+          result: |-
             $a^*\Lambda$: $-1.433 \to -18.845$ approaching $a_-\Lambda = -18.95$
+          refs: [2108-fig9]
+          tags: [compared]
 
   - section: |-
       `arXiv:2306.09075` — *Phase diagram for strong-coupling Bose polarons*
     level: 3
+
   - text: |-
       - **Total items in paper:** 13 figures (Figs. 1–12 main + Appendix C Fig. 13) + 1 table (Table 1).
       - **Excluded (conceptual legend):** 1 table (Table 1 defines GS / CS1 / CS2 / CS3 coupling conventions $U_2, U_3, U_4$).
       - **Numerical items compared:** **13 / 13 numerical figures**.
 
-  - table:
+  - ledger:
       columns:
-        - Item
-        - Content
-        - Type
-        - Status
-        - Key Match / Discrepancy Notes
+        item: Item
+        description: Content
+        type: Type
+        status: Status
+        result: Key Match / Discrepancy Notes
       rows:
-        - - "**Fig. 1**"
-          - |-
+        - item: "**Fig. 1**"
+          description: |-
             Overview: instability vs. crossover $E(L_{\mathrm{vdw}}/a)$ & stability map ($n_0 L_g^3 = 10^{-5}$)
-          - Numerical
-          - "**Compared**"
-          - Instability jump at $L_{\mathrm{vdw}}/a_c = -0.1038$ & full $(a_B/L_{\mathrm{vdw}}, M/m)$ boundary match
-        - - Table 1
-          - Coupling definitions ($U_2, U_3, U_4$) for GS, CS1–CS3
-          - Method legend
-          - Excluded
-          - Non-numerical definition table; implemented directly in Figs. 2 & 13
-        - - "**Fig. 2**"
-          - Infinite-mass impurity $E$, $\rho/n_0$, and $\partial N/\partial R$ (GS, CS1–CS3)
-          - Numerical
-          - "**Compared**"
-          - Alias-free PCHIP Bessel transform matches peak heights (`1.036, 0.546, 0.228`) to $\le 1\%$
-        - - "**Fig. 3**"
-          - Li–Cs CS / GS / DE energy comparison ($a_B = 1.5, 2.7\,L_g$)
-          - Numerical
-          - "**Compared**"
-          - Instability jump at $a_c^{-1} L_g = -0.2147$ ($-3.34\times 10^{-4} \to -0.189$) + cluster branch
-        - - "**Fig. 4**"
-          - Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$
-          - Numerical
-          - "**Partial**{.scope}"
-          - Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis
-        - - "**Fig. 5**"
-          - Multi-density GS & DE energies + dimer / trimer / clusters 1 & 2
-          - Numerical
-          - "**Compared**"
-          - All 4 instability jumps ($10^{-5.5}\text{–}10^{-4.0}$), 2 crossovers, dimer, trimer, and both cluster branches match
-        - - "**Fig. 6**"
-          - |-
-            Li–Cs phase diagram: $a_c(n_0, a_B)$ endpoints & $(n_0, a^{-1})$, $(a_B, a^{-1})$ maps
-          - Numerical
-          - "**Compared**"
-          - |-
+          type: Numerical
+          result: Instability jump at $L_{\mathrm{vdw}}/a_c = -0.1038$ & full $(a_B/L_{\mathrm{vdw}}, M/m)$ boundary match
+          refs: [2306-fig1]
+          tags: [compared]
+        - item: Table 1
+          description: Coupling definitions ($U_2, U_3, U_4$) for GS, CS1–CS3
+          type: Method legend
+          result: Non-numerical definition table; implemented directly in Figs. 2 & 13
+          tags: [reference]
+        - item: "**Fig. 2**"
+          description: Infinite-mass impurity $E$, $\rho/n_0$, and $\partial N/\partial R$ (GS, CS1–CS3)
+          type: Numerical
+          result: Alias-free PCHIP Bessel transform matches peak heights (`1.036, 0.546, 0.228`) to $\le 1\%$
+          refs: [2306-fig2]
+          tags: [compared]
+        - item: "**Fig. 3**"
+          description: Li–Cs CS / GS / DE energy comparison ($a_B = 1.5, 2.7\,L_g$)
+          type: Numerical
+          result: Instability jump at $a_c^{-1} L_g = -0.2147$ ($-3.34\times 10^{-4} \to -0.189$) + cluster branch
+          refs: [2306-fig3]
+          tags: [compared]
+        - item: "**Fig. 4**"
+          description: Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$
+          type: Numerical
+          result: Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis
+          refs: [2306-fig4]
+          tags: [partial, basis]
+          detail: Momentum grid in place of Gaussian orbitals
+        - item: "**Fig. 5**"
+          description: Multi-density GS & DE energies + dimer / trimer / clusters 1 & 2
+          type: Numerical
+          result: All 4 instability jumps ($10^{-5.5}\text{–}10^{-4.0}$), 2 crossovers, dimer, trimer, and both cluster branches match
+          refs: [2306-fig5]
+          tags: [compared]
+        - item: "**Fig. 6**"
+          description: "Li–Cs phase diagram: $a_c(n_0, a_B)$ endpoints & $(n_0, a^{-1})$, $(a_B, a^{-1})$ maps"
+          type: Numerical
+          result: |-
             All 6 critical endpoints (e.g. $a_B=1.2$: $n_0=7.15\times 10^{-4}, a_c^{-1}=-0.483$) & 1st-order lines match
-        - - "**Fig. 7**"
-          - Stability diagrams $(a_B/L_U, M/m)$ at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$
-          - Numerical
-          - "**Compared**"
-          - Uses $10^{-4}$ from panel (b) and Sec. 5.3. The caption repeats $10^{-6}$
-        - - "**Fig. 8**"
-          - |-
-            $3\times 3$ GS vs. DE energy & ratio maps ($a^{-1}L_g = -0.05, 0, +0.05$)
-          - Numerical
-          - "**Compared**"
-          - Captures cluster GS advantage ($E_{\mathrm{GS}}/E_{\mathrm{DE}} > 10$) and heavy/repulsive DE advantage ($0.35\text{–}0.78$)
-        - - "**Fig. 9**"
-          - Analytical Landau $U = 0$ landscape (GS vs. CS)
-          - Numerical
-          - "**Compared**"
-          - Agreement after three changes to the formulas in Sec. 6 and App. C
-        - - "**Fig. 10**"
-          - Analytical Landau finite-$U$ landscapes ($a_B/L_U = 0.7, 0.9, 1.1$)
-          - Numerical
-          - "**Compared**"
-          - 1st-order double well, critical inflection, and smooth crossover match
-        - - "**Fig. 11**"
-          - Analytical Landau phase diagram $(a_B/L_U, \sigma_g^{1/2}a_{\mathrm{eff}}^{-1})$
-          - Numerical
-          - "**Compared**"
-          - Critical endpoint $(0.837, -0.102)$ vs. printed $\approx (0.85, -0.100)$
-        - - "**Fig. 12**"
-          - Analytical Landau stability diagram $(a_B/L_U, M/m)$
-          - Numerical
-          - "**Compared**"
-          - Second-order critical boundary drops $1.15 \to 0.072$ across $M/m \in [0.019, 1.0]$
-        - - "**Fig. 13**"
-          - Appendix C infinite-mass $\partial N/\partial R$ (GS, GSU, CS1, CS3, DE)
-          - Numerical
-          - "**Compared**"
-          - Peaks `0.228` (GS), `0.227` (CS1), `0.103` (GSU), `0.099` (CS3), `0.247` (DE) match printed curves
+          refs: [2306-fig6]
+          tags: [compared]
+        - item: "**Fig. 7**"
+          description: Stability diagrams $(a_B/L_U, M/m)$ at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$
+          type: Numerical
+          result: Uses $10^{-4}$ from panel (b) and Sec. 5.3. The caption repeats $10^{-6}$
+          refs: [2306-fig7]
+          tags: [compared]
+        - item: "**Fig. 8**"
+          description: $3\times 3$ GS vs. DE energy & ratio maps ($a^{-1}L_g = -0.05, 0, +0.05$)
+          type: Numerical
+          result: Captures cluster GS advantage ($E_{\mathrm{GS}}/E_{\mathrm{DE}} > 10$) and heavy/repulsive DE advantage ($0.35\text{–}0.78$)
+          refs: [2306-fig8]
+          tags: [compared]
+        - item: "**Fig. 9**"
+          description: Analytical Landau $U = 0$ landscape (GS vs. CS)
+          type: Numerical
+          result: Agreement after three changes to the formulas in Sec. 6 and App. C
+          refs: [2306-fig9]
+          tags: [compared]
+        - item: "**Fig. 10**"
+          description: Analytical Landau finite-$U$ landscapes ($a_B/L_U = 0.7, 0.9, 1.1$)
+          type: Numerical
+          result: 1st-order double well, critical inflection, and smooth crossover match
+          refs: [2306-fig10]
+          tags: [compared]
+        - item: "**Fig. 11**"
+          description: Analytical Landau phase diagram $(a_B/L_U, \sigma_g^{1/2}a_{\mathrm{eff}}^{-1})$
+          type: Numerical
+          result: Critical endpoint $(0.837, -0.102)$ vs. printed $\approx (0.85, -0.100)$
+          refs: [2306-fig11]
+          tags: [compared]
+        - item: "**Fig. 12**"
+          description: Analytical Landau stability diagram $(a_B/L_U, M/m)$
+          type: Numerical
+          result: Second-order critical boundary drops $1.15 \to 0.072$ across $M/m \in [0.019, 1.0]$
+          refs: [2306-fig12]
+          tags: [compared]
+        - item: "**Fig. 13**"
+          description: Appendix C infinite-mass $\partial N/\partial R$ (GS, GSU, CS1, CS3, DE)
+          type: Numerical
+          result: Peaks `0.228` (GS), `0.227` (CS1), `0.103` (GSU), `0.099` (CS3), `0.247` (DE) match printed curves
+          refs: [2306-fig13]
+          tags: [compared]
 
   - section: |-
       `arXiv:1604.06469` — *Quantum dynamics of ultracold Bose polarons*
@@ -262,44 +344,54 @@ content:
       - **Total items in paper:** 4 figures, all numerical. Fig. 4 is in the supplement.
       - **Numerical items compared:** **4 / 4 figures**, without panel (b) of Fig. 4.
 
-  - table:
+  - ledger:
       columns:
-        - Item
-        - Content
-        - Type
-        - Status
-        - Key Match / Discrepancy Notes
+        item: Item
+        description: Content
+        type: Type
+        status: Status
+        result: Key Match / Discrepancy Notes
       rows:
-        - - "**Fig. 1**"
-          - Absorption spectrum against $1/(a_{\mathrm{IB}}n^{1/3})$ with polaron, bound-state and dimer lines
-          - Numerical
-          - "**Compared**"
-          - Published lines match within `0.06`; the map is compared by eye
-        - - "**Fig. 2**"
-          - Spectra at $1/(a_{\mathrm{IB}}n^{1/3}) = -2, 0, 2.5, 4.5$
-          - Numerical
-          - "**Inferred shift**{.scope}"
-          - Bound-state peaks lie up to `1.3` higher at the stated couplings; a shift of `0.03` removes the difference
-        - - "**Fig. 3**"
-          - Phonon number $N_{\mathrm{ph}}(t)$ at $1/(a_{\mathrm{IB}}n^{1/3}) = -2, -1, 4$
-          - Numerical
-          - "**Inferred shift**{.scope}"
-          - $N_{\mathrm{ph}}(5)$ is `1.4%`–`2.9%` lower at the stated couplings; a shift of `0.02` removes the difference
-        - - "**Fig. 4**"
-          - Spectra at $a_{\mathrm{BB}} = 0$ from three methods
-          - Numerical
-          - "**Partial**{.scope}"
-          - Panels (a) and (c) compared by eye; panel (b) not computed
+        - item: "**Fig. 1**"
+          description: Absorption spectrum against $1/(a_{\mathrm{IB}}n^{1/3})$ with polaron, bound-state and dimer lines
+          type: Numerical
+          result: Published lines match within `0.06`; the map is compared by eye
+          refs: [1604-fig1]
+          tags: [compared]
+        - item: "**Fig. 2**"
+          description: Spectra at $1/(a_{\mathrm{IB}}n^{1/3}) = -2, 0, 2.5, 4.5$
+          type: Numerical
+          result: Bound-state peaks lie up to `1.3` higher at the stated couplings; a shift of `0.03` removes the difference
+          refs: [1604-fig2]
+          tags: [compared, parameters]
+          detail: Peaks agree after a shift of 0.03
+        - item: "**Fig. 3**"
+          description: Phonon number $N_{\mathrm{ph}}(t)$ at $1/(a_{\mathrm{IB}}n^{1/3}) = -2, -1, 4$
+          type: Numerical
+          result: $N_{\mathrm{ph}}(5)$ is `1.4%`–`2.9%` lower at the stated couplings; a shift of `0.02` removes the difference
+          refs: [1604-fig3]
+          tags: [compared, parameters]
+          detail: Curves agree after a shift of 0.02
+        - item: "**Fig. 4**"
+          description: Spectra at $a_{\mathrm{BB}} = 0$ from three methods
+          type: Numerical
+          result: Panels (a) and (c) compared by eye; panel (b) not computed
+          refs: [1604-fig4]
+          tags: [partial, method]
+          detail: Panel (b) not computed
+
   - divider: true
 
   - section: Part I — arXiv:2108.03175 (Bogoliubov Contact-Interaction Bose Polaron & Efimov Clusters)
 
   - section: arXiv:2108.03175 Table I — Three-Body Efimov Thresholds ($^6\mathrm{Li}$ Impurity)
     level: 3
+
   - text: |-
       Linearizing the Gaussian equations of motion at zero density ($n_0 = 0$) gives the exact $L = 0$ Skorniakov–Ter-Martirosian trimer threshold $a_-\Lambda$. All six atomic mixtures in Table I of [arXiv:2108.03175](https://arxiv.org/abs/2108.03175) match within $0.07\%\text{–}0.70\%$.
 
   - table:
+      refs: [2108-tablei]
       columns:
         - Boson species
         - Mass ratio $M/m$
@@ -434,16 +526,8 @@ content:
       calculation:
         image: christianen_bose_polaron/repro_2108_fig7_colmech.webp
         alt: gaussianx 2108.03175 Fig. 7
-        scope: Partial · unstable branches omitted
       result: |-
         At $a_B\Lambda = 0.01$ (panel a), breakdown occurs at $a^*\Lambda = -0.516, -0.909, -1.637, -3.584, -5.044$ for $n_0^{-1/3}\Lambda = 5, 10, 20, 50, 100$. The cloud populations are $\langle\hat N_{\mathrm{ex}}\rangle = 15.6, 29.6, 62.4, 127.3, 14.5$, which lie $17\times\text{–}103\times$ above mean field. At $a_B\Lambda = 0.1$ (panel b), breakdown moves to $a^*\Lambda = -0.792, -1.267, -2.141, -4.168, -5.334$, with $4.3\times\text{–}12\times$ enhancement over mean field.
-
-  - note: Which unstable branches are outside the calculation in Figs. 6–7?
-    body: |-
-      `solve_bose_polaron` finds the stable or metastable Gaussian polaron minimum up to the static breakdown boundary $a^*$. Crosses in [Fig. 7][2108-fig7] and the black solid line in [Fig. 6][2108-fig6] mark $a^*$. It also computes the vacuum threshold $N_c(a)$ (black curve). Two secondary features from the published figures are not separately tracked:
-
-      - The unstable barrier saddle branches (colored solid lines descending from $N_c(a)$ in published Fig. 7). Finding them requires constrained saddle tracking at fixed $N_{\mathrm{ex}}$ inside a condensate.
-      - The narrow dynamical-instability sliver and diamond markers near $a^*$ in Figs. 6(a) and 7(a). Finding them requires linearizing real-time Bogoliubov–de Gennes fluctuations of the full $\ell$-coupled Gaussian state around the converged polaron minimum.
 
   - section: arXiv:2108.03175 Fig. 8 — Li–Cs Fractional Energy Correction $\Delta E / E_{\mathrm{MF}}$
     level: 3
@@ -478,7 +562,9 @@ content:
         alt: gaussianx 2108.03175 Fig. 9
       result: |-
         For $^6\mathrm{Li}$–$^{23}\mathrm{Na}$ ($l_{\max} = 6$), the breakdown length $a^*\Lambda$ runs from $-1.433$ at $n_0^{-1/3}\Lambda = 5$ to $-18.845$ at $n_0^{-1/3}\Lambda = 1000$. At low density, it approaches the vacuum Efimov trimer threshold $a_-\Lambda = -18.95$. Right along $a^*$, fractional energy shifts reach $\sim 10\text{–}18\%$.
+
   - divider: true
+
   - section: Part II — arXiv:2306.09075 (Finite-Range Beyond-Bogoliubov Phase Diagram & Landau Model)
 
   - section: arXiv:2306.09075 Fig. 1 — Polaronic Instability vs. Crossover and Global Stability Diagram
@@ -547,15 +633,8 @@ content:
       calculation:
         image: christianen_bose_polaron/repro_2306_fig4_clusterwf.webp
         alt: gaussianx 2306.09075 Fig. 4
-        scope: Partial · different basis
       result: |-
         We solve at $n_0 = 0$ and $a^{-1} = 0$ on a 40-node Gauss–Legendre momentum grid ($l_{\max} = 4$). Radial quadrature extends to $R = 250\,L_g$. As repulsion $a_B/L_g$ increases across $0.90, 1.20, 1.50, 1.80, 2.10$, cluster binding weakens from $E M L_g^2 = -11.45$ to $-0.175$. Meanwhile, the core peak shifts outward from $R/L_g = 0.67$ to $0.99$. Its height drops from $\partial N/\partial R = 79.3\,L_g^{-1}$ to $3.90\,L_g^{-1}$.
-
-  - note: Account for the basis when comparing the density peaks in Fig. 4
-    severity: 3
-    confidence: 3
-    body: |-
-      Our converged continuum quadrature ($N_k = 40, l_{\max} = 4$) gives $14\text{–}30\%$ taller core peaks (`79.3, 40.6, 20.8, 9.9, 3.9` vs. printed `~69, 35, 17.5, 8.0, 2.9`) than published [Fig. 4][2306-fig4]. It also reaches slightly deeper variational cluster energies. As [Sec. 2.2][2306-sec22] (Footnote 1) of arXiv:2306.09075 notes, the published runs used 5–20 non-orthogonal Gaussian orbitals per angular momentum. Near linear dependence in that basis causes stiffness and limits convergence to $\sim 5\%$ in strongly correlated, strongly repulsive regimes. Our orthogonal continuum momentum grid avoids linear-dependence stalling and reaches a slightly lower variational energy.
 
   - section: arXiv:2306.09075 Fig. 5 — Multi-Density GS and DE Spectra with Vacuum Few-Body Baselines
     level: 3
@@ -607,12 +686,6 @@ content:
         alt: gaussianx 2306.09075 Fig. 7
       result: |-
         Raising density by two orders of magnitude shrinks the instability boundary $(a_B/L_U)_{\mathrm{crit}}$. It drops from $1.426$ to $1.109$ at $M/m = 0.016$, and from $0.855$ to $0.443$ at $M/m = 0.114$. The largest mass ratio that supports an instability falls from $M/m \approx 1.2$ to $0.55$. In panel (b), $L_g/a_c$ also shifts to more negative values (darker red).
-
-  - note: Use the density marked inside Fig. 7(b)
-    severity: 1
-    confidence: 4
-    body: |-
-      In `results.tex` of arXiv:2306.09075, the printed [Fig. 7][2306-fig7] caption repeats `a) n_0 L_g^3 = 10^{-6} and b) n_0 L_g^3 = 10^{-6}`. Both the label inside panel (b) and [Section 5.3][2306-sec53] state $n_0 L_g^3 = 10^{-4}$ for panel (b). Our reproduction uses the densities $10^{-6}$ and $10^{-4}$.
 
   - section: arXiv:2306.09075 Fig. 8 — Systematic GS vs. DE Energy Comparison Across $(M/m, a_B/L_U)$
     level: 3
@@ -701,18 +774,6 @@ content:
       result: |-
         The second-order critical boundary $(a_B/L_U)_{\mathrm{crit}}$ falls smoothly as impurity mass grows. It drops from $1.147$ ($M/m = 0.0193$) through $0.892$ ($0.0448$), $0.597$ ($0.104$), and $0.277$ ($0.292$) to $0.072$ ($0.986$). The curve matches published Fig. 12 across two decades in mass ratio.
 
-  - note: Restore the factors in the Landau equations for Figs. 9–12
-    severity: 4
-    confidence: 5
-    body: |-
-      Dimensional analysis of `analytics.tex` and `appendix.tex` suggests three changes. The calculation for Figs. [9][2306-fig9]–[12][2306-fig12] uses all three.
-
-      1. Replace $T_L^2$ with $T_L$ in $Y_L = T_L - U_{10}$ and in the $3 S_1(U'_{10} + U_{10} + T_L)\phi^2\xi_1^2$ term (dimension $[E L^{-8}]$).
-      2. Move $\sigma_0^2$ from the denominator to the numerator of $U_{10}$ (checked against the exact 3D Gaussian integral).
-      3. Restore the missing factor $S_0$ in [Eq. (44)][2306-eq44]: $-S_0(T_0 + g V_0^2 + 2 U_{00}\phi^2)\xi_0\phi^2$.
-
-      The match also uses exact two-body Numerov calibration for the bare Gaussian coupling $U(a_B/L_U)$ and keeps both $G_1$ contractions ($U'_{10} + U_{10}$).
-
   - section: |-
       arXiv:2306.09075 Fig. 13 (Appendix C) — Infinite-Mass Wave Functions: GS, GSU, CS1, CS3, and DE
     level: 3
@@ -730,7 +791,9 @@ content:
         alt: gaussianx 2306.09075 Fig. 13
       result: |-
         All five curves use the same 81-node momentum grid ($l_{\max} = 3$) refined in the infrared, with an alias-free PCHIP Bessel transform. The GS peak (`0.228`) lies right on CS1 (`0.227`). GSU (`0.103`) sits just above CS3 (`0.099`) with the same shortened unrenormalized healing length. DE peaks at `0.247`. Its energy lies $2.5\%$ below GS because [Eq. (91)][2306-eq91] uses a cubic repulsion approximation in the polaronic regime. All five curves match published Fig. 13.
+
   - divider: true
+
   - section: |-
       Part III — Independent Validation: Zero-Density Tangent-Space Equivalence
 
@@ -749,30 +812,6 @@ content:
       An impurity is switched from a non-interacting to an interacting state in a condensate with $a_{\mathrm{BB}}n^{1/3} = 0.05$, equal masses and momentum cutoff $\Lambda n^{-1/3} = 20$. The Hamiltonian [Eq. (1)][1604-eq1] keeps the terms quadratic in the Bogoliubov operators that the Fröhlich model drops, and [Eq. (2)][1604-eq2] fixes the bare coupling. Energies are in units of $\hbar^2 n^{2/3}/m_{\mathrm{B}}$.
 
       `BosePolaronQuenchModel` uses one radial quadrature of 240 nodes for the modes and for the sum in Eq. (2). The spectra are $A(\omega) = \frac{1}{\pi}\mathrm{Re}\int_0^{T} \mathrm{d}t\, e^{(i\omega - \eta)t} S(t)$ with $T = 40$, sampled every $0.005$, so that $\int \mathrm{d}\omega\, A = 1$ as on the axes of Fig. 2.
-
-  - note: Shift the scattering length to match the peaks in Figs. 2 and 3
-    severity: 2
-    confidence: 4
-    question:
-      id: shchadilova-coupling-shift
-      refs: [1604-fig2, 1604-fig3]
-      needs: source
-      target: {momentum_grid: original, sum_in_eq_2: original}
-      observables: [peak positions, oscillation frequency, phonon number]
-    body: |-
-      At the stated couplings the lines of [Fig. 1][1604-fig1] agree, but the curves of Figs. [2][1604-fig2] and [3][1604-fig3] do not. In Fig. 2(c) the published peaks sit at $10.13 - 6.945\,m$ for $m = 0,\dots,5$. The calculation gives $10.36 - 6.73\,m$, and the highest peak lies on $E_{\mathrm{pol}} = 10.35$ from [Eq. (4)][1604-eq4]. In Fig. 3 the published phonon numbers at $t = 5$ are `1.483` and `3.837` against `1.462` and `3.728`, and the oscillation in panel (c) has frequency `21.56` against `21.28`.
-
-      **Inferred.** Replacing $1/a_{\mathrm{IB}}$ by $1/a_{\mathrm{IB}} + \delta$ in the dynamics removes these differences. A scan in steps of `0.005` ([shift_1604_scan.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/shift_1604_scan.csv)) gives $\delta = 0.03$ for Fig. 2 and $\delta = 0.02$ for Fig. 3. The root-mean-square distance to the published curve of Fig. 2(c) falls from `15%` to `1.2%` of its maximum. In Fig. 3 it falls from `0.021`, `0.094` and `0.46` to `0.002`, `0.005` and `0.004`. The published curves are read from the vector paths in the arXiv source with [digitize_1604_06469.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/digitize_1604_06469.py).
-
-      A difference of about `0.2%` between the sum in [Eq. (2)][1604-eq2] and the sum over the modes in [Eq. (5)][1604-eq5] would shift the coupling by this amount. The paper does not describe its momentum grid, so the cause is unconfirmed. The two figures need different shifts.
-    next_check: Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
-
-  - note: Read the broadening and the dimer line from the figures
-    body: |-
-      - **Broadening.** The captions say the spectra were broadened without giving a width. We use $\eta = 0.25$, which gives the two peak heights of [Fig. 2(d)][1604-fig2] as `0.751` and `0.211` against `0.751` and `0.207`.
-      - **Dimer line.** The text gives the two-body energy as $-\hbar^2/\mu_{\mathrm{red}}a_{\mathrm{IB}}^2$. The grey line in [Fig. 1][1604-fig1] instead solves $a_{\mathrm{IB}}^{-1} = \frac{2}{\pi}\kappa\arctan(\Lambda/\kappa)$ with energy $-\kappa^2$ in the figure’s units, which is the bound state at the cutoff $\Lambda = 20$ and tends to $-\hbar^2/2\mu_{\mathrm{red}}a_{\mathrm{IB}}^2$ for $\Lambda\to\infty$. `dimer_energy` follows the published line within `0.003`. At $1/a_{\mathrm{IB}} = 4$ it gives $-21.97$ where the contact value is $-16$.
-      - **Bound-state spacing.** [Eq. (7)][1604-eq7] keeps one excitation on the polaron and gives a spacing of `7.11` at $1/a_{\mathrm{IB}} = 2.5$. The equations of motion [Eq. (5)][1604-eq5] oscillate at `6.73`, which is the spacing of the peaks. The dashed lines therefore lie below the lower peaks in both the published and the calculated map.
-      - **Unstable window.** For $a_{\mathrm{BB}}n^{1/3} = 0.05$ the linear equations have a growing mode for $-0.65 \lesssim 1/a_{\mathrm{IB}} < 1/a_0 = 1.286$, with rate up to $1.09$ (the same with 240 and 480 nodes). The phonon number then grows exponentially and $S(t)$ decays, which gives the broad spectrum near unitarity. Above $1/a_0$ the bound mode lies inside the continuum; there the rates stay below $0.02$ and change with the grid. The couplings of Fig. 3 are stable.
 
   - section: arXiv:1604.06469 Fig. 1 — Absorption Spectrum Across the Resonance
     level: 3
@@ -807,14 +846,12 @@ content:
           Absorption spectra $A(\omega)$ of a single impurity immersed in a weakly interacting Bose gas for the fixed scattering length $1/(n^{1/3}a_{\mathrm{IB}})$: (a) $1/(n^{1/3}a_{\mathrm{IB}})=-2$, (b) $1/(n^{1/3}a_{\mathrm{IB}})=0$, (c) $a_{\mathrm{IB}}^{-1}=2.5$, (d) $1/(n^{1/3}a_{\mathrm{IB}})=4.5$. For the negative scattering length, panel (a), the absorption spectrum reveals the attractive polaron which follows closely the polaron energy (4). At unitarity, panel (b), the spectrum shows a broad spectral feature and no quasi particle peak can be assigned. As the Feshbach resonance is crossed towards positive scattering lengths, panel (c), a series of bound states emerges. For small positive scattering length, panel (d), the binding energy of the negative frequency peak increases while at positive frequencies a long-lived repulsive polaron becomes the dominant excitation. As for Fig. 1 we artificially broadened the spectrum to make sharp features visible.
       calculation:
         label: Stated couplings, broadening 0.25, published curves dotted
-        scope: Peaks agree after a shift of 0.03
         image: shchadilova_2016_bose_polaron_dynamics/repro_1604_fig2_spectral_cuts.webp
         alt: gaussianx 1604.06469 Fig. 2
       result: |-
         At the stated couplings the main peaks are at $-3.81$ (a), $-4.35$ (b) and $3.91$ (d); the published curves peak at $-3.86$, $-4.31$ and $3.87$. The bound-state peaks differ more: $-24.69$ against $-25.20$ in (d), and from $-3.11$ against $-3.76$ to $-23.30$ against $-24.60$ in (c). The distance to the published curve is `1.2%`, `0.9%`, `15%` and `3.1%` of its maximum.
 
         With $1/a_{\mathrm{IB}}$ raised by `0.03` all six peaks of (c) agree within `0.03` and the distances fall to `0.2%`, `0.1%`, `1.2%` and `0.2%` ([fig2_1604_cuts_summary.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/fig2_1604_cuts_summary.csv)). See the [note on the shift](#note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3).
-      limits: true
 
   - section: arXiv:1604.06469 Fig. 3 — Phonon Number After the Quench
     level: 3
@@ -830,14 +867,12 @@ content:
           Time evolution of the number of phonons, $N_{\mathrm{ph}}$, for attractive and repulsive interactions, (a) $1/(n^{1/3}a_{\mathrm{IB}}) = -2$, (b) $1/(n^{1/3}a_{\mathrm{IB}}) = -1$, (c) $1/(n^{1/3}a_{\mathrm{IB}})= 4$, obtained by the coherent state approach (3) and the single-excitation expansion (8) (yellow solid and red dashed lines, respectively).
       calculation:
         label: Stated couplings, published curves dotted
-        scope: Curves agree after a shift of 0.02
         image: shchadilova_2016_bose_polaron_dynamics/repro_1604_fig3_phonon_number.webp
         alt: gaussianx 1604.06469 Fig. 3
       result: |-
         The single-excitation curves of [Eq. (8)][1604-eq8] follow the published ones within a root-mean-square distance of `0.002`, `0.003` and `0.009`. The coherent state of [Eq. (3)][1604-eq3] gives $N_{\mathrm{ph}}(5) = 1.462$ and $3.728$ in (a) and (b), below the published `1.483` and `3.837`. In (c) it oscillates between `0.7` and `2.6` as published, at frequency `21.28` against `21.56`, so the curves are out of phase by $t = 5$.
 
         With $1/a_{\mathrm{IB}}$ raised by `0.02` the coherent-state distances fall from `0.021`, `0.094` and `0.46` to `0.002`, `0.005` and `0.004`, and $N_{\mathrm{ph}}(5)$ becomes `1.483` and `3.832` ([fig3_1604_phonon_number.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_polaron/fig3_1604_phonon_number.csv)). The single-excitation distances fall to `0.001`.
-      limits: true
 
   - section: arXiv:1604.06469 Fig. 4 — Three Methods Without Boson Repulsion
     level: 3
@@ -853,11 +888,49 @@ content:
           Comparison of the polaron excitation spectrum as function of frequency and inverse interaction strength as obtained from various theoretical approaches. (a) Time dependent single-particle excitation ansatz (which is equivalent to a non-selfconsistent T-matrix approach previously obtained in [41]); (b) self-consistent T-matrix approach; (c) time-dependent mean-field/coherent state approach as described in the main body of the text. The results are obtained for a Bose gas with $a_{\mathrm{BB}}=0$ and the range of the impurity-bath interaction is set by the UV cutoff scale $n^{-1/3}\Lambda=20$. As in Fig. (1) of the main text the green line shows the saddle point prediction Eq. (4) for the polaron energy while the gray lines give the two-body dimer binding energy. Finally the red dashed lines in (c) show the energies of the high-order phonon-impurity bound states.
       calculation:
         label: Panels (a) and (c), broadening 0.25
-        scope: Panel (b) not computed
         image: shchadilova_2016_bose_polaron_dynamics/repro_1604_fig4_method_comparison.webp
         alt: gaussianx 1604.06469 Fig. 4, panels (a) and (c)
       result: |-
         Without boson repulsion the resonance does not move, $1/a_0 = 0$, and the bound state of [Eq. (7)][1604-eq7] is the dimer at the cutoff. In (a) the lower branch of the single-excitation spectrum leaves the frame at $1/a_{\mathrm{IB}} \approx 3.1$ and a gap separates it from zero energy, as published. In (c) the attractive peak dissolves before the resonance and the bound-state ladder appears. Both panels are compared by eye.
 
         Panel (b) needs the impurity propagator and the T-matrix on a grid of momentum and frequency, solved self-consistently as in Rath & Schmidt, Phys. Rev. A **88**, 053632 (2013). It is [in the queue](../queue.md).
-      limits: true
+
+comparison:
+  order: 110
+  heading: >-
+    Christianen, Cirac & Schmidt, continuum Bose polarons & Efimov physics
+    ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075)), and Shchadilova et al., quench dynamics
+    ([1604.06469](https://arxiv.org/abs/1604.06469))
+  rows:
+    - target: "Table I, Figs. 2–4, 6–9 (`2108`) and Figs. 1–13 (`2306`)"
+      calculation: >-
+        [Spherical-wave LLP Bose polaron, Efimov clusters, Landau phase diagram & beyond-Bogoliubov
+        CS/GS/DE](bose_polaron/README.md) ([Table I &
+        clusters](bose_polaron/fig1_efimov_and_clusters.pdf), [Li–Cs phase
+        maps](bose_polaron/fig2_polaron_phase_map.pdf), [cuts &
+        Li–Na](bose_polaron/fig3_polaron_cuts_and_lina.pdf), [beyond-Bogoliubov Landau
+        model](bose_polaron/fig4_beyond_bogoliubov_phase.pdf), [full beyond-Bogoliubov CS/GS/DE &
+        zero-density tangent proof](bose_polaron/fig5_beyond_bogoliubov_full.pdf)) via
+        `models.bose_polaron`
+      limits: >-
+        All 6 atomic species of `2108.03175` Table I match to `0.07%–0.70%` (`Er -5.197`, `Cs -5.685`,
+        `Rb -6.904`, `K -11.115`, `Na -18.948`, `7Li -134.06`). `2306.09075` reproduces both the Sec.
+        6 Landau model (`(0.837, -0.102)`, with three factor changes including $S_0$ in [Eq. (44)][bose-polaron.2306-eq44]) and the full finite-range
+        $V_{IB}+V_{BB}$ CS/GS/DE comparison (`n_grid=64, l_max=3` on a CPU node: instability jump,
+        smooth crossover, radial density profiles, and zero-density
+        $T_0\mathcal{M}=\mathcal{H}_1\oplus\mathcal{H}_2$ equivalence verified to `3.8e-14`).
+    - target: "Figs. [1][bose-polaron.1604-fig1]–[4][bose-polaron.1604-fig4] (`1604`)"
+      calculation: >-
+        [Coherent-state and single-excitation quenches](bose_polaron/README.md) ([Fig.
+        1](bose_polaron/repro_1604_fig1_spectrum_map.pdf), [Fig.
+        2](bose_polaron/repro_1604_fig2_spectral_cuts.pdf), [Fig.
+        3](bose_polaron/repro_1604_fig3_phonon_number.pdf), [Fig. 4(a,
+        c)](bose_polaron/repro_1604_fig4_method_comparison.pdf)) via
+        `models.bose_polaron.quench_dynamics`
+      limits: >-
+        **◐ Fig. 4(b) is not computed. Figs. 2 and 3 agree after an inferred shift of the coupling.**
+        The lines of Fig. 1 match the published vector paths within `0.06`. At the stated couplings
+        the bound-state peaks of Fig. 2(c) lie `0.2`–`1.3` higher and $N_{\mathrm{ph}}(5)$ in Fig. 3 is
+        `1.4%`–`2.9%` lower than published. Shifting $1/a_{\mathrm{IB}}$ by `0.03` (Fig. 2) and `0.02`
+        (Fig. 3) brings the curves within `1.2%` and `0.005`; the cause is unconfirmed. Fig. 4(b), the
+        self-consistent T-matrix, is not computed.

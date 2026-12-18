@@ -17,7 +17,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import io
 import time
 from pathlib import Path
@@ -36,6 +35,7 @@ from gaussianx import fock, plotting
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import pairing_witness
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
+from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
@@ -238,10 +238,7 @@ def run_table1_10x10() -> tuple[list[dict[str, float]], dict[str, np.ndarray]]:
             }
             np.savez_compressed(CORR_CACHE, **corr_6)
 
-    with TABLE1_CSV.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(results[0].keys()))
-        w.writeheader()
-        w.writerows(results)
+    write_rows(TABLE1_CSV, results)
     print(f"[1305.4577] Total 10x10 runtime: {time.perf_counter()-t0:.1f}s")
     return results, corr_6
 

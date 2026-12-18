@@ -30,7 +30,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from pathlib import Path
@@ -40,13 +39,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import fock
+from gaussianx import fock, lattice
 from gaussianx.experiment import (
     Choice,
     Config,
     Resources,
     cache_or_run,
     run_cli,
+    write_rows,
 )
 from gaussianx.operator.bose_hubbard import BoseHubbard
 from gaussianx.operator.coupled import DensityPhonon
@@ -409,7 +409,7 @@ def _run_bose_hubbard(t: BoseHubbardBench) -> dict[str, Any]:
     t0 = time.perf_counter()
     with jax.enable_x64():
         mu = t.mu_ratio * t.U
-        t_mat = -jnp.diag(jnp.ones(t.L - 1), 1) - jnp.diag(jnp.ones(t.L - 1), -1) - mu * jnp.eye(t.L)
+        t_mat = lattice.open_chain_hopping(t.L) - mu * jnp.eye(t.L)
         H_bh = BoseHubbard(t_mat, jnp.full((t.L,), t.U))
         sites = [BosonSite(cutoff=t.cutoff)] * t.L
         res = solve_dmrg2(
@@ -457,9 +457,9 @@ def _run_bose_hubbard(t: BoseHubbardBench) -> dict[str, Any]:
 def _run_bose_hubbard_quench(t: BoseHubbardQuenchL12) -> dict[str, Any]:
     t0 = time.perf_counter()
     with jax.enable_x64():
-        t_init = -jnp.diag(jnp.ones(t.L - 1), 1) - jnp.diag(jnp.ones(t.L - 1), -1) - t.mu_init * jnp.eye(t.L)
+        t_init = lattice.open_chain_hopping(t.L) - t.mu_init * jnp.eye(t.L)
         H_init = BoseHubbard(t_init, jnp.full((t.L,), t.U_init))
-        t_fin = -jnp.diag(jnp.ones(t.L - 1), 1) - jnp.diag(jnp.ones(t.L - 1), -1)
+        t_fin = lattice.open_chain_hopping(t.L)
         H_fin = BoseHubbard(t_fin, jnp.full((t.L,), t.U_final))
         sites = [BosonSite(cutoff=t.cutoff)] * t.L
         mpo_fin = build_mpo(H_fin, sites, mpo_cutoff=1e-12)
@@ -577,14 +577,11 @@ def _dispatch_task(task: ReproTask) -> dict[str, Any]:
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    """Write the scalar columns of `rows`, dropping nested traces."""
     if not rows:
         return
     scalar_keys = [k for k in rows[0].keys() if not isinstance(rows[0][k], (list, tuple, dict))]
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=scalar_keys)
-        w.writeheader()
-        for r in rows:
-            w.writerow({k: r.get(k, "") for k in scalar_keys})
+    write_rows(path, rows, scalar_keys, extras="ignore")
 
 
 def build_suite(suite: str) -> list[ReproTask]:

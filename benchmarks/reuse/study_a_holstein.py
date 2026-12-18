@@ -38,8 +38,8 @@ from jax.scipy.linalg import block_diag
 from matplotlib.figure import Figure
 
 from benchmarks.temperature import cuts
-from benchmarks.timing import timed
 from gaussianx import driver, dynamics, operator, plotting, solvers, transformations, vqs
+from gaussianx.experiment import timed
 from gaussianx.models import holstein
 from gaussianx.models.holstein import sublattice as sub
 from gaussianx.models.holstein import two_sublattice as two

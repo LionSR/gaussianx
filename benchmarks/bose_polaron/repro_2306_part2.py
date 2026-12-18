@@ -144,13 +144,6 @@ class _FastBBWorkspace:
 OUT = Path(__file__).resolve().parent
 
 
-def _box_spines(ax) -> None:
-    for sp in ("top", "right", "bottom", "left"):
-        ax.spines[sp].set_visible(True)
-        ax.spines[sp].set_color("#202C35")
-        ax.spines[sp].set_linewidth(0.75)
-
-
 def _solve_pure_gaussian_cluster(
     mod: bp.BeyondBogoliubovBosePolaron,
     init_eta: np.ndarray | None = None,
@@ -463,7 +456,7 @@ def render_fig5(data: dict[str, np.ndarray]) -> None:
         gs = GridSpec(1, 4, figure=fig, wspace=0.14, left=0.08, right=0.985, top=0.72, bottom=0.15)
         axes = [fig.add_subplot(gs[0, i]) for i in range(4)]
         for ax in axes:
-            _box_spines(ax)
+            plotting.box_spines(ax)
 
         n0_exps = data["n0_exps"]
         dens_cols = ["#22C55E", "#0EA5E9", "#1D4ED8", "#7E22CE", "#C2185B", "#C2610C"]
@@ -692,7 +685,7 @@ def render_fig6(data: dict[str, np.ndarray]) -> None:
         ax6c = fig.add_subplot(gs[0, 2], sharey=ax6a)
         cax6 = fig.add_subplot(gs[0, 3])
         for ax in (ax6a, ax6b, ax6c):
-            _box_spines(ax)
+            plotting.box_spines(ax)
 
         # Panel (a)
         aB_curves = data["aB_curves"]
@@ -928,8 +921,8 @@ def render_fig1_and_7(data: dict[str, np.ndarray]) -> None:
         ax1a = fig1.add_subplot(gs1[0, 0])
         ax1b = fig1.add_subplot(gs1[0, 1])
         cax1 = fig1.add_subplot(gs1[0, 2])
-        _box_spines(ax1a)
-        _box_spines(ax1b)
+        plotting.box_spines(ax1a)
+        plotting.box_spines(ax1b)
 
         xa = data["f1a_lvdw_a"]
         ac = float(data["f1a_ac_lvdw"])
@@ -1012,7 +1005,7 @@ def render_fig1_and_7(data: dict[str, np.ndarray]) -> None:
             (ax7a, "1e6", r"a) $n_0 L_g^3 = 10^{-6}$", "black"),
             (ax7b, "1e4", r"b) $n_0 L_g^3 = 10^{-4}$", "white"),
         ]:
-            _box_spines(ax)
+            plotting.box_spines(ax)
             ac_fill = _fill_row_rightward(data[f"ac_map_{tag}"], -0.005)
             pcm7 = ax.pcolormesh(AB7, MM7, ac_fill, shading="gouraud", cmap="Reds_r", vmin=-0.50, vmax=-0.01, rasterized=True)
             ax.fill_betweenx(mass_grid, data[f"ab_bound_{tag}"], 1.75, facecolor="white", edgecolor="none", zorder=3)
@@ -1133,7 +1126,7 @@ def render_fig8(data: dict[str, np.ndarray]) -> None:
 
             axes_row = [fig.add_subplot(gs[r_idx + 1, c]) for c in range(3)]
             for c_idx, ax in enumerate(axes_row):
-                _box_spines(ax)
+                plotting.box_spines(ax)
                 if c_idx == 0:
                     pcm_e = ax.pcolormesh(AB, MM, eg, shading="gouraud", cmap="Spectral_r", norm=norm_e, rasterized=True)
                     txt_col = "white"

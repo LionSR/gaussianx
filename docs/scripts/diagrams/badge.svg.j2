@@ -1,11 +1,11 @@
 {% set papers = label == 'papers' %}
 {% set title = 'benchmarks' if papers else 'notebooks' %}
-{% set value = amount ~ ' papers · ' ~ counts.full ~ (' full match' if counts.full==1 else ' full matches') if papers else amount %}
+{% set value = amount ~ ' papers · ' ~ counts.by_tag.full ~ (' full match' if counts.by_tag.full==1 else ' full matches') if papers else amount %}
 {% set split, width = (97, 264) if papers else (85, 108) %}
 <svg xmlns="http://www.w3.org/2000/svg" width="{{ width }}" height="20" role="img" aria-labelledby="badge">
   <title id="badge">{{ title }} · {{ value }}</title>
   {% if papers %}
-  <desc>{{ counts.partial }} partial comparisons, {{ counts.other }} unconfirmed, {{ counts.theory }} theory papers. See the paper coverage criteria.</desc>
+  <desc>{{ counts.by_tag.partial }} partial comparisons, {{ counts.by_tag.unconfirmed }} unconfirmed, {{ counts.by_tag['theory-paper'] }} theory papers. See the paper coverage criteria.</desc>
   {% endif %}
   <rect width="{{ width }}" height="20" rx="3" fill="{{ '#176597' if papers else '#b54d22' }}"/>
   <path d="M3 0H{{ split }}V20H3Q0 20 0 17V3Q0 0 3 0" fill="#263e4d"/>

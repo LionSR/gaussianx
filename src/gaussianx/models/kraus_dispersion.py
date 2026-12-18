@@ -231,9 +231,9 @@ def kraus_osborne_k_block_modes(
     n_sites = lx * ly
     kx = 2.0 * np.pi * np.arange(lx, dtype=np.float64) / lx
     ky = 2.0 * np.pi * np.arange(ly, dtype=np.float64) / ly
-    eps2d = -2.0 * t * (np.cos(kx)[:, None] + np.cos(ky)[None, :])
 
     state = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
+    eps2d = np.asarray(state.eps_k, dtype=np.float64)
     if non_sc_t_sea and u > 0.0:
         occ_map = (eps2d + mu + 0.5 * u < 0.0).astype(np.float64)
         n_spin = float(np.mean(occ_map))

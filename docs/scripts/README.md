@@ -9,7 +9,7 @@ Run these commands from the repository root with the `docs` extra installed.
 .venv/bin/mkdocs build --strict
 ```
 
-The first command updates the diagrams that appear on GitHub and in Jupyter. The badges count notebooks in `docs/user_guide` and distinct papers in the [benchmark data](../benchmarks/index.yml). For each paper, check its figures and tables, then edit its YAML status and scope together. `--check` catches duplicate papers, missing labels and stale totals. Run the first command again when a count changes.
+The first command updates the diagrams that appear on GitHub and in Jupyter, including the badge that counts notebooks in `docs/user_guide`. The paper badge counts distinct papers in the [benchmark records](../benchmarks/). It changes with every paper, so the site build writes it and the repository README shows the published copy. For each paper, check its figures and tables, then record its reviewed classification in `papers[].tags` and explain the scope in `coverage`. `--check` catches duplicate papers, missing labels and a stale notebook count.
 
 MkDocs builds the [gallery](../illustrations.md) and the figures in the methods guide from [illustrations.py](illustrations.py). Use **View** to preview a shareable figure with its question, answer and citation. **PNG** uses the selected theme. Only the author export writes the points sampled for drawing curves. Readers can follow **Source data** to the original results.
 
@@ -33,7 +33,7 @@ Choose a second illustration for the article in [related_figures.py](related_fig
 
 Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
 
-An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawing to a slice of a tracked CSV or NPZ, or to an exact formula. Keep units and labels with the data, and cite the source in the reading note. For a smaller calculation set `partial=True` and name both sizes when available. In a Markdown table, use `\lvert x\rvert` for an absolute value or `\vert` for a ket. A literal vertical bar starts another column and can hide the scope label.
+An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawing to a slice of a tracked CSV or NPZ, or to an exact formula. Keep units and labels with the data, and cite the source in the reading note. Use `Result(..., refs=("fig2",))` to inherit the figure’s coverage labels. Set `page="bose-hubbard"` when a methods example uses another subject’s ledger. Mention the actual sizes in the setup. In a Markdown table, use `\lvert x\rvert` for an absolute value or `\vert` for a ket. A literal vertical bar starts another column and can hide the scope label.
 
 Set `illustration` to the drawing key in the benchmark YAML. It selects the introductory figure and the index icon. Set `result=Result(label, anchor)` on the illustration to point to the matching panel, table or calculation. Name a change in resolution or method if that comparison used a different run. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The docs build checks the target anchors when it renders those pages.
 
@@ -59,34 +59,100 @@ The overview uses the same physics icons as [Home](../README.md). Each illustrat
 
 ## Benchmark pages
 
-Each subject has one YAML file under [benchmarks](../benchmarks/). The filename sets the page address. The [cavity Kondo example](../benchmarks/impurities/mochida_2024_cavity_kondo.yml) includes a paper, coverage table, notes and figures. For a new subject, add its illustration key to [the index](../benchmarks/index.yml) and its page to [navigation](../../mkdocs.yml).
+The [reproduction philosophy](../benchmarks/protocol.md#reproduction-philosophy) explains which facts belong together and how to handle incomplete evidence. Edit it in [protocol.yml](../benchmarks/protocol.yml). The guide and GitHub copy use the same text.
+
+Each subject has one YAML file under [benchmarks](../benchmarks/). The filename sets the page address. The [cavity Kondo example](../benchmarks/impurities/mochida_2024_cavity_kondo.yml) includes a paper, coverage table, notes and figures. The sidebar, overview cards, paper count and comparison table are assembled from these records.
 
 Use `intro` for a short account of the physics. Put the paper reference in `citation` and the derivation or numerical setup in `method`. Keep `id` stable when you change the page title so existing links still work.
 
-Each entry in `content` describes one part of the page. A `section` is a level 2 heading. Add `level: 3` or `level: 4` for nested sections. A note can appear on the page or inside `figure.notes`. Use a YAML literal block (`|-`) for Markdown with equations.
+Each entry in `content` describes one part of the page. A `section` is a level 2 heading. Add `level: 3` or `level: 4` for nested sections. Keep observations in the page’s `notes` list. Their references determine where they appear. Use a YAML literal block (`|-`) for Markdown with equations.
 
 Group the comparisons by paper and follow its figure numbers. Give each figure a short heading with a stable `id`, such as `wahl-2014-fig-4`. Keep any retired anchors in `aliases`. The [boundary spectra](../benchmarks/gaussian_tn/kraus_wahl_gfpeps.yml) show how to split one figure into individually comparable panels. Link to the same IDs from the queue and table.
 
 Use one source image and its caption per `figure.paper`. Set `source` to the printed reference, `ref` to its link key, `image` to the path under `docs/assets/benchmarks`, and `alt` to the image description. Put the original text in `caption`. For a table, use a separate `caption` block with `source`, `ref` and `text`.
 
-Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings and `scope` for a limitation. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
+Pair the paper with a `figure.calculation` containing `image` and `alt`. Use `label` for additional settings. The corresponding ledger entry supplies the coverage and limits. The template supplies both headings. Summarize the comparison in `figure.result` and keep optional steps in `figure.details`. For a schematic, omit the calculation. For a separate numerical check, omit the paper. Keep composite PDFs as optional downloads.
+
+### Add a paper
+
+A paper adds its own files and edits no shared list, so several papers can be open as pull requests at once.
+
+| File | Purpose |
+|---|---|
+| `docs/benchmarks/<topic>/<name>.yml` | The record. The site finds it by its location. |
+| `docs/assets/benchmarks/<name>/` | Published panels and the matching calculations |
+| `docs/scripts/icons/physics/<key>.svg` | The drawing named by `illustration` |
+| `benchmarks/<name>/` | Scripts, saved data, figures and a README |
+| `src/gaussianx/models/<name>.py` | Reusable model code, with shared kernels in the lower layers |
+| `test/variational/test_<name>.py` | Deterministic tests |
+
+Leave `mkdocs.yml`, [index.yml](../benchmarks/index.yml), [comparisons.yml](../benchmarks/comparisons.yml), `benchmarks/README.md` and the badges unchanged. `benchmark_pages.py --check` passes without regenerating a mirror unless the record adds a question, which appears in `benchmarks/TODO.md`.
+
+These fields of the record place it in the shared views.
 
 ```yaml
-- note: Peak widths in Fig. 5
-  severity: 3
-  confidence: 4
-  question:
-    id: polaron-linewidths
-    refs: [fig5]
-    needs: source
-    target: {window: original, damping: original, normalization: original}
-    observables: [peak height, linewidth]
-  body: |-
-    The peak positions agree. The widths differ beyond reading error.
-  next_check: Compare all peaks with one window and damping setting.
+illustration: cavity-kondo   # key for links, the queue and the icon
+label: Cavity Kondo effect   # overview card
+order: 180                   # position among the cards, the explorer and the notes
+nav_title: Cavity Kondo      # sidebar label when it differs from the card
+nav_order: 40                # position within the topic when it differs from order
+comparison:
+  order: 103
+  section: kondo             # join the section of that record, or give a heading
+  rows:
+    - target: "Cavity-enhanced Kondo (`2404.14148`)"
+      calculation: "[Figs. 2–4](cavity_kondo/README.md)"
+      limits: Compares Figs. 2–4.
 ```
 
-The [protocol](../benchmarks/protocol.md) explains the two optional scores. A `question` sends the note to the queue, where `next_check` gives the action. Keep its ID stable if the title changes. The link to the note follows the title. Use `collapsed: true` for a long explanation.
+Every position is optional. A record without one follows the others in order of its key, so two new papers never compete for a number. A `comparison` has either a `heading`, which starts a section of the [full table](../benchmarks/comparisons.yml), or the `section` it joins. Sections follow `comparison.order` and can carry `anchor`, `target_label` and a `footer`. A row with `coverage: <key>.<ref>` shows the labels of that ledger row. Each cell is Markdown on one line after YAML folding. Escape literal pipes as `\|`. Links are relative to `benchmarks/`.
+
+The remaining shared files cover rare or optional steps. A new topic directory needs a title under `groups` in [index.yml](../benchmarks/index.yml). A gallery figure and its article pairing are optional and live in [illustrations.py](illustrations.py) and [related_figures.py](related_figures.py). Runs and independent checks go in [queue.yml](../benchmarks/queue.yml) under their own names.
+
+### Record a comparison once
+
+Start with the item as printed in the paper. A row in `content[].ledger.rows` records its coverage. A single reference supplies the item label and link. Use `item` for a custom label or a row covering several items. Reuse the reference in `figure.paper.ref`, `table.refs`, notes and tasks. A split figure can specify `panels: [a, b]`. A paper-wide classification is a separate review of all its results. Give `papers[].tags` one of `full`, `partial`, `unconfirmed` or `theory-paper`. A full match conflicts with a partial row.
+
+```yaml
+measurements:
+  cluster: { metric: sites, local: 8, paper: 16 }
+content:
+  - ledger:
+      rows:
+        - refs: [1910-fig2]
+          description: Equilibrium correlations
+          tags: [partial]
+          limits: [cluster]
+```
+
+The [NGSED page](../benchmarks/electron_phonon/wang_2020_ngsed.yml) uses this pattern. The `sites` metric contributes the filter **System size**. Readers can search for **8 vs 16 sites**. Add a new metric only when its quantity or units differ. Reuse the same measurement for any row that actually uses those values. Either side can be omitted when unknown.
+
+To quote the same value in a scope summary, paper coverage, note body or calculation result, write `{measurement:cluster}` for the formatted comparison or `{measurement:cluster.local}` and `{measurement:cluster.paper}` for the individual values. Preserve the paper’s original caption.
+
+Use saved data when available. For example, `local: { file: ngsed/data_1910/fig10_doped.csv, field: N }` reads a constant column. A tracked `metrics.json` from `gaussianx.experiment` can supply a scalar using a slash-separated field path. For NPZ files, include `axis` to read a dimension. Paths are relative to `benchmarks/`. The [reader](benchmark_measurements.py) rejects missing or ambiguous values. Building the guide never starts a solver.
+
+[tags.yml](../benchmarks/tags.yml) defines labels, meanings, tones, measurement formats, allowed tags and the order used in each view. [explore.yml](../benchmarks/explore.yml) selects the filter fields. Change those files to adjust the controls. Keep paper-specific values out of the vocabulary.
+
+### Attach an observation
+
+```yaml
+notes:
+  - note: Peak widths in Fig. 5
+    refs: [fig5(a)]
+    tags: [s3, c4, missing]
+    body: |-
+      The peak positions agree. The widths differ beyond reading error.
+    question:
+      id: polaron-linewidths
+      needs: source
+      target: { window: original, damping: original, normalization: original }
+      observables: [peak height, linewidth]
+    next_check: Compare all peaks with one window and damping setting.
+```
+
+The [protocol](../benchmarks/protocol.md) explains the two optional scores. A `question` sends this observation to the queue. `next_check` gives the action. Keep its ID stable if the title changes. Use `collapsed: true` for a long explanation. For a finding that affects several results, list the primary comparison first. The others link back to it. Leave `refs` out for a general method note.
+
+A note can use `parts` in place of `body`. Each part has a `title` or a shared `role` and its own `body`. When the parts concern different claims, give each a stable `key`, put the `refs` on the parts, and add specific `tags` where useful. See [Tables IV–VI](../benchmarks/bosonic_geometry/windt_2021_gaussian_opt.yml). The scores belong to the observation. They do not grade the whole paper.
 
 ### Link to the paper
 
@@ -107,7 +173,7 @@ The comparison table can reuse these targets across papers. Prefix the reference
 
 ### Update the queue and criteria
 
-To contribute a result, [choose a task](../../benchmarks/TODO.md) and follow [the protocol](../benchmarks/protocol.md). You can report evidence without editing YAML.
+To contribute a result, [choose a task](../../benchmarks/TODO.md). Copy the task prompt or prepare a [single evidence file](../../benchmarks/contributions/README.md). The guide and JSON include these submissions without changing the review outcome or the generated checklist.
 
 For a new run or independent check, add one named record to [queue.yml](../benchmarks/queue.yml). For a question about a discrepancy, edit the original note as above. Each ID identifies one claim across the site, GitHub and [JSON](https://sirui-lu.com/gaussianx/benchmarks/queue.json).
 
@@ -118,27 +184,40 @@ runs:
     page: chiral
     anchor: wahl-2014-fig-5
     refs: [1405-fig5]
+    # proposed_by: [{ name: Your public name }]
     needs: compute
-    target: {largest_lattice: 100 × 100, disorder_samples_per_size: 225}
-    baseline: {largest_lattice: 60 × 60, disorder_samples_per_size: 40}
+    target:
+      largest_lattice: 100 × 100
+      disorder_samples_per_size: { measurement: disorder, side: paper }
+    baseline:
+      largest_lattice: 60 × 60
+      disorder_samples_per_size: { measurement: disorder, side: local }
     observables: [flat-band gap]
     compare: Fit the size dependence and compare the extrapolated gap.
 ```
 
-`page` selects a subject by its illustration key. `anchor` links the existing comparison. `refs` selects verified keys under `papers[].references` and accepts panel suffixes like `'fig5(a,c)'`. Use `source`, `data` or `compute` for the first useful contribution. Omit `group` for a check. Set `issue` to an existing GitHub issue number to direct replies there.
+`page` selects a subject by its illustration key. `anchor` links the existing comparison. `refs` selects verified keys under `papers[].references` and accepts panel suffixes like `'fig5(a,c)'`. Use `source`, `data` or `compute` for the first useful contribution. Omit `group` for a check. Set `issue` to link an existing discussion.
+
+Use `proposed_by` to credit the people who suggested the task. It takes the same [optional public details](../../benchmarks/contributions/README.md#credit-people) as `contributors` on a result.
+
+The ledger looks up tasks by their references. Put each action in one place. A task may cover several items. Use a measurement reference for the saved or published setting when it is identical. If the run aims for an intermediate size, keep that target explicit.
 
 After review, add `result` with `outcome`, an HTTPS `evidence` link and a short `finding`. Only `matched` closes a run. Only `verified` closes a check or question. For `partial`, `inferred` or `open` also give `limits`. Keep the original target and record any reduced settings separately. The outcome applies only to the named task.
 
-[protocol.yml](../benchmarks/protocol.yml) supplies the report form, evidence prompts, criteria and optional scores. The [types](benchmark_queue.py) generate the [editor schema](../benchmarks/queue.schema.json). [comparisons.yml](../benchmarks/comparisons.yml) supplies the comparison table.
+[protocol.yml](../benchmarks/protocol.yml) supplies the report fields, guidance and examples. The tag definitions supply the evidence prompts, outcomes and scores. The [types](benchmark_queue.py) generate the [editor schema](../benchmarks/queue.schema.json). [comparisons.yml](../benchmarks/comparisons.yml) supplies the text around the comparison table.
+
+[benchmark_data.py](benchmark_data.py) validates subjects, sources and classifications. [benchmark_queue.py](benchmark_queue.py) resolves task IDs and settings. [benchmark_views.py](benchmark_views.py) joins the records by paper reference. The static index at `benchmarks/data.json` includes comparisons, observations, source links, tags and task IDs. Join on those IDs in `benchmarks/queue.json` for acceptance criteria and reviewed outcomes. A question remains one observation in the index.
 
 MkDocs reads the records directly. Regenerate the GitHub copies, form and editor schema after a change. The same checks run in the Docs workflow.
 
 ```sh
 .venv/bin/python docs/scripts/benchmark_pages.py
-.venv/bin/python docs/scripts/test_benchmark_pages.py
+.venv/bin/python -m unittest discover -s docs/scripts -p 'test_benchmark*.py'
 .venv/bin/python docs/scripts/benchmark_pages.py --check
 .venv/bin/python docs/scripts/benchmark_pages.py --queue-json > /tmp/gaussianx-queue.json
+.venv/bin/python docs/scripts/benchmark_pages.py --data-json > /tmp/gaussianx-data.json
 .venv/bin/mkdocs build --strict
+uv run --no-project --python 3.14 --with playwright==1.55.0 --with pyyaml python docs/scripts/check_queue_form.py site
 ```
 
 Change layout in the [templates](benchmarks/). Shared type, spacing and disclosure styles live in [guide.css](../stylesheets/guide.css). [figures.css](../stylesheets/figures.css) handles galleries and zoom, [benchmarks.css](../stylesheets/benchmarks.css) handles paired plots and [reproduction.css](../stylesheets/reproduction.css) handles notes and scores.

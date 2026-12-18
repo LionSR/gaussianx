@@ -8,6 +8,7 @@ Provides:
   and tight-binding dispersions.
 - `dispersion_cubic`: $d$-dimensional hypercubic tight-binding dispersion.
 - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
+- `rectangular_hopping`: open, cylindrical, or periodic hopping on a rectangular grid.
 - `even_folded_chain_hopping`: even-parity folded $(L + 1)$-site impurity-bath hopping.
 
 Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
@@ -436,6 +437,10 @@ class PeriodicLattice:
         cos_sum = jnp.asarray(np.sum(np.cos(qd), axis=0), dtype=jnp.float64)
         return -jnp.asarray(J) * cos_sum - jnp.asarray(mu)
 
+    def momentum_index(self, q) -> int:
+        r"""Index of the point of `self.q_grid` nearest to `q` modulo $2\pi$ per component."""
+        return int(np.argmin(np.linalg.norm(_wrap_angle_pi(self.q_grid - np.asarray(q)), axis=1)))
+
     def momentum_to_real_matrix(self, v_q: Array) -> Array:
         """Convert an inversion-even momentum spectrum $v_q$ to a real symmetric `(N, N)` matrix."""
         F = jnp.asarray(self.F_qr, dtype=jnp.complex128)
@@ -477,6 +482,30 @@ def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> 
         return jnp.zeros((1, 1), dtype=dtype)
     off = jnp.full((N - 1,), -jnp.asarray(t, dtype=dtype), dtype=dtype)
     return jnp.diag(off, k=1) + jnp.diag(off, k=-1)
+
+
+def rectangular_hopping(
+    shape: tuple[int, ...], t: float | Array = 1.0, *, pbc: bool | tuple[bool, ...] = False, dtype=jnp.float64
+) -> Array:
+    r"""Nearest-neighbor hopping $-t$ on an $L_1 \times \cdots \times L_d$ grid with a boundary condition per axis.
+
+    Sites are indexed row-major (`x * Ly + y` in 2D). `pbc` is one flag for all axes or one
+    per axis, so `pbc=(False, True)` is a cylinder open along the first axis. A periodic
+    axis of length two keeps its single bond.
+    """
+    periodic = (pbc,) * len(shape) if isinstance(pbc, bool) else tuple(pbc)
+    if len(periodic) != len(shape):
+        raise ValueError(f"Require one boundary flag per axis, got {periodic} for shape {shape}.")
+    N = math.prod(shape)
+    H = jnp.zeros((N, N), dtype=dtype)
+    for axis, (L, wrap) in enumerate(zip(shape, periodic)):
+        h = open_chain_hopping(L, t, dtype=dtype)
+        if wrap and L > 2:
+            h = h.at[0, L - 1].set(h[0, 1]).at[L - 1, 0].set(h[0, 1])
+        before = jnp.eye(math.prod(shape[:axis]), dtype=dtype)
+        after = jnp.eye(math.prod(shape[axis + 1 :]), dtype=dtype)
+        H = H + jnp.kron(jnp.kron(before, h), after)
+    return H
 
 
 def even_folded_chain_hopping(L: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
@@ -538,5 +567,6 @@ __all__ = [
     "dispersion_cubic",
     "even_folded_chain_hopping",
     "open_chain_hopping",
+    "rectangular_hopping",
     "two_lead_hopping",
 ]

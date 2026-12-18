@@ -15,8 +15,6 @@ scattering lengths and after a common shift of 1/a fitted to each figure.
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 from pathlib import Path
 
 import jax
@@ -24,9 +22,9 @@ import jax.numpy as jnp
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-from PIL import Image
 
 from gaussianx import plotting
+from gaussianx.experiment import write_rows
 from gaussianx.models.bose_polaron import quench_dynamics as qd
 from gaussianx.observable import spectra
 
@@ -112,17 +110,11 @@ def _peaks(x, y, floor: float) -> list[tuple[float, float]]:
 
 
 def _write(name: str, header: list[str], rows: list[list]) -> None:
-    with (HERE / name).open("w", newline="", encoding="utf-8") as stream:
-        csv.writer(stream).writerows([header, *rows])
+    write_rows(HERE / name, rows, header)
 
 
 def _save(fig, stem: str) -> None:
-    plotting.savepdf(fig, HERE / f"{stem}.pdf")
-    buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", dpi=200)
-    ASSETS.mkdir(parents=True, exist_ok=True)
-    Image.open(buffer).convert("RGB").save(ASSETS / f"{stem}.webp", quality=90, method=6)
-    plt.close(fig)
+    plotting.savefig(fig, HERE / f"{stem}.pdf", webp=ASSETS / f"{stem}.webp", dpi=200, close=True)
 
 
 def _map(ax, data, inv_a, omega, lines, *, bound: bool, published=None):

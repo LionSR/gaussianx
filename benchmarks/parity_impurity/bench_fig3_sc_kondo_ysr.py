@@ -20,7 +20,6 @@ Outputs:
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 import time
@@ -31,6 +30,8 @@ import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
+from gaussianx.observable import spectra
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 CSV_PATH = OUT_DIR / "fig3_sc_kondo_ysr.csv"
@@ -41,15 +42,6 @@ def _bulk_gap(delta_profile: np.ndarray, center: int) -> float:
     """Extract bulk SC gap Delta far from the impurity and open boundaries."""
     q = max(2, center // 2)
     return float(np.mean(np.abs(delta_profile[q - 2 : q + 3])))
-
-
-def _find_zero_crossing(x: np.ndarray, y: np.ndarray) -> float:
-    for i in range(len(x) - 1):
-        if y[i] >= 0.0 and y[i + 1] <= 0.0:
-            if abs(y[i + 1] - y[i]) < 1e-15:
-                return float(x[i])
-            return float(x[i] - y[i] * (x[i + 1] - x[i]) / (y[i + 1] - y[i]))
-    return math.nan
 
 
 def run_calculations(
@@ -114,7 +106,7 @@ def run_calculations(
                     "parity": Ps,
                 }
             )
-        J_c = _find_zero_crossing(np.array(J_vals), np.array(dE_norm_vals))
+        J_c = spectra.first_downward_zero(np.array(J_vals), np.array(dE_norm_vals))
         # Record J_c summary row
         rows.append(
             {
@@ -269,35 +261,25 @@ def run_calculations(
     return rows
 
 
-def save_csv(rows: list[dict[str, object]]) -> None:
-    fieldnames = [
-        "panel",
-        "N",
-        "U",
-        "J",
-        "sector",
-        "site",
-        "Delta_bulk",
-        "E_d",
-        "E_s",
-        "dE_over_Delta",
-        "J_c",
-        "Delta_j",
-        "chi_j",
-        "sum_chi",
-        "S2",
-        "bath_N",
-        "parity",
-    ]
-    with CSV_PATH.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv() -> list[dict[str, str]]:
-    with CSV_PATH.open("r", newline="") as f:
-        return list(csv.DictReader(f))
+FIELDNAMES = [
+    "panel",
+    "N",
+    "U",
+    "J",
+    "sector",
+    "site",
+    "Delta_bulk",
+    "E_d",
+    "E_s",
+    "dE_over_Delta",
+    "J_c",
+    "Delta_j",
+    "chi_j",
+    "sum_chi",
+    "S2",
+    "bath_N",
+    "parity",
+]
 
 
 def plot_figure(rows: list[dict[str, object]]) -> None:
@@ -445,11 +427,11 @@ def main() -> None:
     CSV_PATH = OUT_DIR / "fig3_sc_kondo_ysr.csv"
     PDF_PATH = OUT_DIR / "fig3_sc_kondo_ysr.pdf"
     if args.plot_only:
-        rows = load_csv()
+        rows = read_rows(CSV_PATH)
     else:
         with jax.enable_x64():
             rows = run_calculations(N_scan=args.N_scan, N_prof=args.N_prof, L_lead=args.L_lead)
-        save_csv(rows)
+        write_rows(CSV_PATH, rows, FIELDNAMES)
     plot_figure(rows)
     print(f"Saved {CSV_PATH} and {PDF_PATH}")
 
