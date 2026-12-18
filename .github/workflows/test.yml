@@ -1,9 +1,11 @@
 name: gaussianx
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "src/**"
       - "test/**"
+      - "examples/**"
+      - "benchmarks/**/*.py"
       - "pyproject.toml"
       - ".github/workflows/test.yml"
   schedule:
@@ -11,11 +13,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "test/**"
-      - "pyproject.toml"
-      - ".github/workflows/test.yml"
+    paths: *paths
 permissions:
   contents: read
 concurrency:
@@ -25,7 +23,7 @@ jobs:
   cpu:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
+    env: &env
       JAX_PLATFORMS: cpu
       JAX_COMPILATION_CACHE_DIR: /tmp/jax_cache
       JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.25"
@@ -34,7 +32,8 @@ jobs:
       MKL_NUM_THREADS: "1"
       XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Root files, the library, the tests, and the scripts that the contract tests read.
@@ -46,7 +45,8 @@ jobs:
             /test/
             /examples/
             /benchmarks/**/*.py
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - uses: actions/cache@v4
         with:
           path: /tmp/jax_cache
@@ -57,11 +57,30 @@ jobs:
           if [ -d "$JAX_COMPILATION_CACHE_DIR" ] && [ "$(du -sm "$JAX_COMPILATION_CACHE_DIR" | cut -f1)" -gt 1024 ]; then
             rm -rf "$JAX_COMPILATION_CACHE_DIR"
           fi
-      - run: uv venv --python 3.14
+      - &venv
+        run: uv venv --python 3.14
       # The bare wheel must import without the optional backends.
       - run: uv pip install .
       - run: .venv/bin/python -c 'import gaussianx, gaussianx.solvers, gaussianx.minimizers'
       - run: uv pip install '.[test]' pytest-xdist
-      - run: uvx ruff check --target-version py312 --select E9,F --ignore F401 src/gaussianx test
+      - run: uvx ruff check src test examples benchmarks
       # Pull requests run the fast tier; main, the nightly run and manual runs include tests marked slow.
       - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 --ignore=test/tn ${{ github.event_name == 'pull_request' && '-m "not slow"' || '' }}
+  # The adapters to quimb, NetKet and QuSpin, on the nightly run and on manual runs.
+  optional:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {extras: "tn", tests: test/tn}
+          - {extras: "ed,quspin", tests: test/ed}
+    env: *env
+    steps:
+      - *checkout
+      - *uv
+      - *venv
+      - run: uv pip install '.[test,${{ matrix.extras }}]' pytest-xdist
+      - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 ${{ matrix.tests }}
