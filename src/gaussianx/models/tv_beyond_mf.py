@@ -374,12 +374,7 @@ def _build_rt_tdvp_jit(Lx: int, Ly: int, n_steps: int, sub_steps: int):
             return -1j * (hm @ U)
 
         def _substep(U: Array, _: None) -> tuple[Array, None]:
-            U_raw = dynamics.rk4_step(_rhs, U, h_dt)
-            gram = U_raw.conj().T @ U_raw
-            gram = 0.5 * (gram + gram.conj().T)
-            ev, evec = jnp.linalg.eigh(gram)
-            inv_sqrt = (evec / jnp.sqrt(jnp.maximum(ev, 1e-15))[None, :]) @ evec.conj().T
-            return U_raw @ inv_sqrt, None
+            return polar_retract(dynamics.rk4_step(_rhs, U, h_dt)), None
 
         def _outer(U_cur: Array, _: None):
             U_end, _ = jax.lax.scan(_substep, U_cur, None, length=sub_steps)
