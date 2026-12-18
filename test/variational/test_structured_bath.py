@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx import quadrature
 from gaussianx.models import structured_bath as sb
 
 
@@ -102,6 +103,11 @@ def test_bound_states_normalization_and_fractional_decay():
         sig_l = jnp.real(sb.bath_self_energy_2d(lbs.energy + 0.0j, g, J=J, sheet=1))
         np.testing.assert_allclose(lbs.energy, Delta + sig_l, rtol=1e-12, atol=1e-12)
 
+        # Lambert-W approximation of the lower bound-state gap, Eq. (37) of 1705.06677v3
+        lbs_w, _ = sb.find_bound_states_2d(-3.0, 1.0, J=J)
+        x_w = 128.0 * jnp.pi * jnp.exp(-4.0 * jnp.pi * (-3.0 + 4.0))
+        np.testing.assert_allclose(lbs_w.gap, sb.lambert_w0(x_w) / (4.0 * jnp.pi), rtol=1e-3)
+
         # Exact normalization Z_BS + sum_n |psi_n|^2 = 1 to < 1e-12
         bath_weight = jnp.sum(jnp.abs(lbs.bath_profile) ** 2)
         np.testing.assert_allclose(lbs.residue + bath_weight, 1.0, rtol=1e-12, atol=1e-12)
@@ -139,6 +145,52 @@ def test_resolvent_contour_sum_rules_1d_and_2d():
                 for Delta in (-5.0, -0.5, 0.5, 5.0):
                     dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0, r=r2, parity=par)
                     np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-6)
+
+        # Detunings where an unstable pole lies within 0.03 J of a vertical cut. A rule
+        # that ignores the pole misses the sum rule by 4e-4 to 4e-2 here.
+        for r1, par, Delta in ((0, None, -2.1), (1, 1, -2.3), (2, 1, -2.5), (2, 1, 2.4)):
+            dec = sb.decompose_resolvent_1d(Delta, 0.4, J=1.0, r=r1, parity=par)
+            np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-9)
+        for Delta in (-3.6, -0.6, -0.4, 0.4, 3.6):
+            dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0)
+            np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-7)
+
+
+def test_filon_cosine_is_exact_for_linear_panels_and_stable_at_large_t():
+    """Filon panels integrate linear data exactly and do not alias at large transform variable."""
+    x = np.linspace(0.0, 1.0, 7)
+    t = np.array([0.3, 5.0, 1e3, 1e5])
+    np.testing.assert_allclose(
+        quadrature.filon_cosine(x, x, t), (np.cos(t) + t * np.sin(t) - 1.0) / t**2, atol=1e-14
+    )
+    np.testing.assert_allclose(quadrature.filon_cosine(x, x, 0.0), 0.5, atol=1e-15)
+    grid = np.concatenate([np.linspace(0.0, 1.0, 2001)[:-1], np.geomspace(1.0, 60.0, 6000)])
+    t = np.array([0.0, 1.0, 30.0, 1e4])
+    np.testing.assert_allclose(
+        quadrature.filon_cosine(grid, np.exp(-grid), t), 1.0 / (1.0 + t**2), atol=2e-7
+    )
+
+
+def test_four_emitter_bath_loss_matches_lattice_and_decays_monotonically():
+    """Lossy subradiant amplitude: unit norm at t=0, lattice agreement, and no quadrature ripple."""
+    with jax.enable_x64():
+        g, kappa, L = 0.1, 0.01, 128
+        t_grid = jnp.linspace(0.0, 40.0, 41)
+        exact = jnp.abs(sb.evolve_four_emitter_subradiant_exact(1, g, t_grid, kappa=kappa)) ** 2
+        lattice = sb.directional_emission_plaquette(
+            0.0, g, n=1, phases=(1.0, -1.0, 1.0, -1.0), L=L, t_grid=t_grid, kappa=kappa, dt=0.05
+        )
+        np.testing.assert_allclose(exact[0], 1.0, atol=1e-6)
+        np.testing.assert_allclose(lattice.collective_population, exact, atol=2e-5)
+
+        t_long = np.geomspace(10.0, 1e4, 200)
+        r4 = float(sb.four_emitter_subradiant_steady_amplitude(1, g))
+        for kap in (1e-3, 1e-2):
+            loss = 1.0 - np.abs(np.asarray(sb.evolve_four_emitter_subradiant_exact(1, g, t_long, kappa=kap))) ** 2
+            assert np.all(np.diff(loss) > 0.0)
+            # Late decay rate of the pole to first order in kappa: kappa (1 - R_4).
+            rate = -np.log((1.0 - loss[-1]) / (1.0 - loss[-40])) / (t_long[-1] - t_long[-40])
+            np.testing.assert_allclose(rate, kap * (1.0 - r4), rtol=2e-2)
 
 
 def test_exact_fock_crosscheck_2x2_and_3x3():

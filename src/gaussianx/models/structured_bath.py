@@ -306,7 +306,7 @@ def _ke_sheet_2d(z: Array, J: Array, sheet: int) -> tuple[Array, Array]:
 
     Uses $b_0 = \mp 4J/z$ for $K(1 - m)$ and $E(1 - m)$ on sheets II and III so that
     analytic continuation stays smooth right up to the negative imaginary axis
-    $\mathrm{Re}(z) = 0^\mp, \mathrm{Im}(z) < 0$ (Eq. 16 and Sec. V of `1705.06677`).
+    $\mathrm{Re}(z) = 0^\mp, \mathrm{Im}(z) < 0$ (Eq. 34 and Sec. V B of `1705.06677v3`).
     """
     z_c = jnp.asarray(z, dtype=jnp.complex128)
     J_c = jnp.asarray(J, dtype=jnp.complex128)
@@ -506,8 +506,8 @@ def bath_self_energy_2d(
       \frac{e^{i\mathbf{k}\cdot\mathbf{r}}}{z + 2J(\cos k_x + \cos k_y)}.
     $$
 
-    Closed-form complete elliptic integral expressions (Eqs. 15, 16, 26, 27, 28 of
-    `1705.06677`) are used on all three Riemann sheets for:
+    Closed-form complete elliptic integral expressions (Eqs. 32, 34 and 43–46 of
+    `1705.06677v3`) are used on all three Riemann sheets for:
 
     - $\mathbf{r} = (0, 0)$: $\Sigma_e(z) = \frac{2g^2}{\pi z} K^{(s)}(m)$, $m = (4J/z)^2$.
     - $|\mathbf{r}|_1 = 1$ (nearest neighbor $(1, 0)$ and $C_4$ equivalents):
@@ -691,7 +691,7 @@ def four_emitter_subradiant_self_energy_2d(
     n: int = 1,
     n_quad: int = 128,
 ) -> Array:
-    r"""Exact thermodynamic-limit 4-emitter perfect-subradiant self-energy $\Sigma_{4,-}(z)$ (`1705.06673` Eq. 5, `1705.06677` Eq. 38).
+    r"""Exact thermodynamic-limit 4-emitter perfect-subradiant self-energy $\Sigma_{4,-}(z)$ (unnumbered in `1705.06673v3`, Eq. 58 of `1705.06677v3`).
 
     Evaluates
 
@@ -730,11 +730,7 @@ def four_emitter_subradiant_self_energy_2d(
     z_b = z_c[..., None]
     s = jnp.sqrt(z_b - a) * jnp.sqrt(z_b + a)
     y_in = (-z_b + s) / a
-    # Wait: verify factor of 1 vs 2! At qy in [0, pi], int_0^pi sin^2(2nqy)/(z+a cos qy) dqy
-    # = (1/2) int_{-pi}^{pi} (1 - cos(4nqy))/(2(z + a cos qy)) dqy
-    # = (pi / 2) * (1 - y_in^{4n}) / s.
-    # Multiply by (4 g^2 / pi^2) and factor of 2 from qx in [0, pi] -> 2 * [0, pi/2]:
-    # (4 g^2 / pi^2) * 2 * (pi / 2) = (4 g^2 / pi)!
+    # The qy integral is int_0^pi sin^2(2 n qy) / (z + a cos qy) dqy = (pi / 2) (1 - y_in^{4n}) / s.
     integrand = (jnp.sin(2.0 * n_int * qx) ** 2) * (1.0 - y_in ** (4 * n_int)) / s
     return (4.0 * g2 / jnp.pi) * jnp.sum(integrand * wx, axis=-1)
 
@@ -742,7 +738,7 @@ def four_emitter_subradiant_self_energy_2d(
 def four_emitter_subradiant_steady_amplitude(
     n: int | Array, g: float | Array, J: float | Array = 1.0
 ) -> Array:
-    r"""Exact asymptotic amplitude $C_{4,-}(\infty) = \bigl(1 + \frac{g^2 n^2}{J^2}\bigr)^{-1}$ (`1705.06673` Eq. 6, `1705.06677` Eq. 42)."""
+    r"""Exact asymptotic amplitude $C_{4,-}(\infty) = \bigl(1 + \frac{g^2 n^2}{J^2}\bigr)^{-1}$ (`1705.06673v3` Eq. 6, `1705.06677v3` Eq. 62)."""
     n_a = jnp.asarray(n, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
     J_a = jnp.asarray(J, dtype=jnp.float64)
@@ -759,7 +755,7 @@ def non_markovian_rate_2d(
 ) -> Array:
     r"""Analytical non-Markovian decay rate $\bar{\Gamma}_e$ at the 2D Van Hove singularity $\Delta = 0$.
 
-    Uses Eq. (19) of `1705.06677`:
+    Uses Eq. (39) of `1705.06677v3`:
 
     $$
     \bar{\Gamma}_e \approx \frac{g^2}{\pi J}\,W_0\!\left(\frac{32\pi J^2}{g^2}\right)
@@ -776,7 +772,7 @@ def non_markovian_rate_2d(
 def subradiant_rate_2d_asymptotic(
     n: int | Array, g: float | Array, J: float | Array = 1.0
 ) -> Array:
-    r"""Asymptotic 2-emitter diagonal subradiant decay rate $\Gamma_{\mathrm{sb}} \approx \frac{g^2}{\pi J}(\gamma + \ln(8n))$ (`1705.06677` Eq. 33) for $\mathbf{n}_{12} = (2n, 2n)$."""
+    r"""Asymptotic 2-emitter diagonal subradiant decay rate $\Gamma_{\mathrm{sb}} \approx \frac{g^2}{\pi J}(\gamma + \ln(8n))$ (`1705.06677v3` Eq. 49) for $\mathbf{n}_{12} = (2n, 2n)$."""
     n_a = jnp.asarray(n, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
     J_a = jnp.asarray(J, dtype=jnp.float64)
@@ -820,7 +816,7 @@ def subradiant_pole_2d_diagonal(
     *,
     n_quad_panel: int = 48,
 ) -> tuple[Array, Array]:
-    r"""Solve the exact purely imaginary subradiant pole equation for $\mathbf{n}_{12} = (n_{\mathrm{diag}}, n_{\mathrm{diag}})$ at $\Delta = 0$ (`1705.06677` Eq. 32).
+    r"""Solve the exact purely imaginary subradiant pole equation for $\mathbf{n}_{12} = (n_{\mathrm{diag}}, n_{\mathrm{diag}})$ at $\Delta = 0$ (`1705.06677v3` Eq. 48).
 
     Returns `(Gamma_sb, residue_sb)` where $\Gamma_{\mathrm{sb}} = 2 y_0$ solves
 
@@ -1076,6 +1072,41 @@ def find_bound_states_1d(
 # ---------------------------------------------------------------------------
 
 
+def _nearest_root(xys: Array, residuals: Array) -> Array:
+    """Converged Newton root with the smallest residual, without the strip filter (NaN if none)."""
+    ok = (residuals < 1e-10) & jnp.all(jnp.isfinite(xys), axis=-1)
+    xy = xys[jnp.argmin(jnp.where(ok, residuals, jnp.inf))]
+    return jnp.where(jnp.any(ok), xy[0] + 1.0j * xy[1], jnp.nan + 0.0j)
+
+
+_CUT_PANELS = np.array([-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0])
+
+
+def _cut_rule(n_quad: int, J: Array, *singularities: tuple[Array | float, Array]) -> tuple[Array, Array]:
+    r"""Nodes and weights for $\int_0^\infty dy$ along the vertical cuts $z = \mathrm{edge} - iy$.
+
+    Eight uniform Gauss–Legendre panels in $s$ with $y = J\,(s/(1-s))^2$ resolve the
+    branch point at $y = 0$ and the algebraic tail. A pole or bound state $z_p$ of either resolvent
+    branch at distance $w = |\mathrm{Re}\,z_p - \mathrm{edge}|$ leaves a Lorentzian of
+    width $w$ at $y_p = -\mathrm{Im}\,z_p$ in the integrand; panels at
+    $y_p + w\,\{0, \pm 1, \pm 3, \dots, \pm 100\}$ resolve it. `singularities` lists
+    `(edge, z_p)` pairs; non-finite $z_p$ are ignored. All cuts of one resolvent share
+    the rule, because for two emitters only the sum over cuts converges at large $y$.
+    """
+    u, w_gl = np.polynomial.legendre.leggauss(n_quad)
+    breaks = [jnp.linspace(0.0, 1.0, 9)]
+    for edge, z_p in singularities:
+        width = jnp.abs(jnp.real(z_p) - edge)
+        y_brk = jnp.maximum(-jnp.imag(z_p) + width * _CUT_PANELS, 0.0)
+        root = jnp.sqrt(y_brk / J)
+        breaks.append(jnp.where(jnp.isfinite(root), root / (1.0 + root), 0.0))
+    s_brk = jnp.sort(jnp.concatenate(breaks))
+    half = 0.5 * jnp.diff(s_brk)[:, None]
+    s = (s_brk[:-1, None] + half * (1.0 + u)).ravel()
+    y = J * (s / (1.0 - s)) ** 2
+    return y, (half * w_gl).ravel() * 2.0 * J * s / (1.0 - s) ** 3
+
+
 @lru_cache(maxsize=32)
 def _cached_up_1d_solver(r_abs: int):
     """Compiled multi-start 1D sheet-II unstable-pole solver via `solvers.newton` (dynamic parity_coeff in {-1, 0, +1})."""
@@ -1113,16 +1144,16 @@ def _cached_up_1d_solver(r_abs: int):
             in_strip = (xy[0] > -2.0 * J_a) & (xy[0] < 2.0 * J_a) & (xy[1] <= 1e-11)
             ok = (res < 1e-10) & in_strip & jnp.isfinite(xy[0]) & jnp.isfinite(xy[1])
             score = jnp.where(ok, res, jnp.inf)
-            return xy, ok, score
+            return xy, ok, score, res
 
-        xys, oks, scores = jax.vmap(_solve_seed)(seeds)
+        xys, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
         best = jnp.argmin(scores)
         xy_best = xys[best]
         valid = oks[best]
         z_sol = xy_best[0] + 1.0j * jnp.minimum(xy_best[1], 0.0)
         _, ds = _sig_and_dsig(z_sol, g_a, J_a, parity_coeff)
         residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid
+        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(xys, res_all)
 
     return _solve
 
@@ -1148,7 +1179,7 @@ def find_unstable_pole_1d(
         0.0 if (r_abs == 0 or parity is None) else (1.0 if parity >= 0 else -1.0),
         dtype=jnp.float64,
     )
-    return _cached_up_1d_solver(r_abs)(Delta_a, g_a, J_a, p_coeff)
+    return _cached_up_1d_solver(r_abs)(Delta_a, g_a, J_a, p_coeff)[:3]
 
 
 @lru_cache(maxsize=8)
@@ -1226,16 +1257,16 @@ def _cached_up_2d_solver(r_mode: str):
             in_strip = (xy[0] > x_lo) & (xy[0] < x_hi) & (xy[1] < -1e-14)
             ok = (res < 1e-10) & in_strip & jnp.isfinite(xy[0]) & jnp.isfinite(xy[1])
             score = jnp.where(ok, res, jnp.inf)
-            return xy, ok, score
+            return xy, ok, score, res
 
-        xys, oks, scores = jax.vmap(_solve_seed)(seeds)
+        xys, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
         best = jnp.argmin(scores)
         xy_best = xys[best]
         valid = oks[best]
         z_sol = xy_best[0] + 1.0j * xy_best[1]
         ds = _dsig_dyn(z_sol, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
         residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid
+        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(xys, res_all)
 
     return _solve
 
@@ -1250,11 +1281,30 @@ def find_unstable_pole_2d(
     parity: int | None = None,
     z0: complex | Array | None = None,
 ) -> tuple[Array, Array, Array]:
+    r"""Find the complex unstable pole on Riemann sheet II or III of the 2D bath.
+
+    Returns `(z_pole, residue, valid)`; see `_unstable_pole_2d`, which also returns
+    the unfiltered root used to refine branch-cut quadratures.
+    """
+    return _unstable_pole_2d(Delta, g, J, sheet=sheet, r=r, parity=parity, z0=z0)[:3]
+
+
+def _unstable_pole_2d(
+    Delta: float | Array,
+    g: float | Array,
+    J: float | Array = 1.0,
+    *,
+    sheet: int = 2,
+    r: tuple[int, int] | None = None,
+    parity: int | None = None,
+    z0: complex | Array | None = None,
+) -> tuple[Array, Array, Array, Array]:
     r"""Find the complex unstable pole $z_{\mathrm{UP}}$ on Riemann sheet II or III of the 2D bath via `solvers.newton`.
 
-    Returns `(z_pole, residue, valid)` where `valid` checks that the pole lies inside
+    Returns `(z_pole, residue, valid, z_raw)` where `valid` checks that the pole lies inside
     the physical strip: $\mathrm{Re}(z) \in (-4J, 0)$ for `sheet=2` or
-    $\mathrm{Re}(z) \in (0, 4J)$ for `sheet=3`, with $\mathrm{Im}(z) < 0$.
+    $\mathrm{Re}(z) \in (0, 4J)$ for `sheet=3`, with $\mathrm{Im}(z) < 0$. `z_raw` is the
+    converged root of smallest residual without the strip filter (NaN if none).
     """
     if sheet not in (2, 3):
         raise ValueError(f"Unstable poles live on sheet 2 or 3; got sheet={sheet}.")
@@ -1324,14 +1374,10 @@ def find_unstable_pole_2d(
 
 @lru_cache(maxsize=32)
 def _cached_bc_1d(r_abs: int, n_quad: int):
-    gl = quadrature.QuadratureGrid.gauss_legendre(n_quad, 0.0, 1.0)
-    s_gl = jnp.asarray(gl.nodes, dtype=jnp.float64)
-    w_gl = jnp.asarray(gl.weights, dtype=jnp.float64)
-
     @jax.jit
-    def _eval(Delta_a, g_a, J_a, parity_coeff):
-        y = J_a * (s_gl / (1.0 - s_gl)) ** 2
-        dy_ds = 2.0 * J_a * s_gl / ((1.0 - s_gl) ** 3)
+    def _eval(Delta_a, g_a, J_a, parity_coeff, z_up, e_lbs, e_ubs):
+        lo, hi = -2.0 * J_a, 2.0 * J_a
+        y, w = _cut_rule(n_quad, J_a, (lo, z_up), (lo, e_lbs), (hi, z_up), (hi, e_ubs))
 
         def _sig(z_c, sheet: int):
             se = bath_self_energy_1d(z_c, g_a, J_a, r=0, sheet=sheet)
@@ -1347,10 +1393,9 @@ def _cached_bc_1d(r_abs: int, n_quad: int):
 
         gl_diff = 1.0 / (zl_2 - Delta_a - _sig(zl_2, 2)) - 1.0 / (zl_1 - Delta_a - _sig(zl_1, 1))
         gu_diff = 1.0 / (zu_1 - Delta_a - _sig(zu_1, 1)) - 1.0 / (zu_2 - Delta_a - _sig(zu_2, 2))
-        bc_l = jnp.sum(w_gl * gl_diff * dy_ds) / (2.0 * jnp.pi)
-        bc_u = jnp.sum(w_gl * gu_diff * dy_ds) / (2.0 * jnp.pi)
-        bc_tot = jnp.sum(w_gl * (gl_diff + gu_diff) * dy_ds) / (2.0 * jnp.pi)
-        return bc_l, bc_u, bc_tot
+        bc_l = jnp.sum(w * gl_diff) / (2.0 * jnp.pi)
+        bc_u = jnp.sum(w * gu_diff) / (2.0 * jnp.pi)
+        return bc_l, bc_u, bc_l + bc_u
 
     return _eval
 
@@ -1362,9 +1407,17 @@ def decompose_resolvent_1d(
     *,
     r: int = 0,
     parity: int | None = None,
-    n_quad: int = 96,
+    n_quad: int = 16,
 ) -> ContourDecomposition:
-    r"""Exact $t = 0$ Bromwich-contour decomposition of a 1D single- or two-emitter resolvent (`1705.06677` Figs. 3–4)."""
+    r"""Exact $t = 0$ Bromwich-contour decomposition of a 1D single- or two-emitter resolvent (`1705.06677` Figs. 3–4).
+
+    `n_quad` is the number of Gauss–Legendre nodes per panel of `_cut_rule`.
+
+    For two emitters at $|r| \ge 2$ the coupling $\Sigma_{12}$ grows linearly with $z$ on
+    the second sheet, so each cut integrand falls only as $1/y$ and `bc_lower`,
+    `bc_upper` diverge logarithmically with the upper limit at $t = 0$. Their sum
+    `bc_total` converges and enters the sum rule.
+    """
     Delta_a = jnp.asarray(Delta, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
     J_a = jnp.asarray(J, dtype=jnp.float64)
@@ -1375,8 +1428,10 @@ def decompose_resolvent_1d(
     )
 
     lbs, ubs = find_bound_states_1d(Delta_a, g_a, J_a, r=r_abs, parity=parity)
-    z_up, r_up, v_up = find_unstable_pole_1d(Delta_a, g_a, J_a, r=r_abs, parity=parity)
-    bc_l, bc_u, bc_tot = _cached_bc_1d(r_abs, int(n_quad))(Delta_a, g_a, J_a, p_coeff)
+    z_up, r_up, v_up, z_raw = _cached_up_1d_solver(r_abs)(Delta_a, g_a, J_a, p_coeff)
+    bc_l, bc_u, bc_tot = _cached_bc_1d(r_abs, int(n_quad))(
+        Delta_a, g_a, J_a, p_coeff, z_raw, lbs.energy, ubs.energy
+    )
 
     zero_c = jnp.asarray(0.0 + 0.0j, dtype=jnp.complex128)
     return ContourDecomposition(
@@ -1401,14 +1456,12 @@ def decompose_resolvent_1d(
 
 @lru_cache(maxsize=32)
 def _cached_bc_2d(r_key: tuple[int, int] | None, n_quad: int):
-    gl = quadrature.QuadratureGrid.gauss_legendre(n_quad, 0.0, 1.0)
-    s_gl = jnp.asarray(gl.nodes, dtype=jnp.float64)
-    w_gl = jnp.asarray(gl.weights, dtype=jnp.float64)
-
     @jax.jit
-    def _eval(Delta_a, g_a, J_a, parity_coeff):
-        y = J_a * (s_gl / (1.0 - s_gl)) ** 2
-        dy_ds = 2.0 * J_a * s_gl / ((1.0 - s_gl) ** 3)
+    def _eval(Delta_a, g_a, J_a, parity_coeff, z_ii, z_iii, e_lbs, e_ubs):
+        lo, hi = -4.0 * J_a, 4.0 * J_a
+        y, w = _cut_rule(
+            n_quad, J_a, (lo, z_ii), (lo, e_lbs), (0.0, z_ii), (0.0, z_iii), (hi, z_iii), (hi, e_ubs)
+        )
 
         def _sig(z_c, sheet: int):
             se = bath_self_energy_2d(z_c, g_a, J_a, r=(0, 0), sheet=sheet)
@@ -1428,11 +1481,10 @@ def _cached_bc_2d(r_key: tuple[int, int] | None, n_quad: int):
         dm = 1.0 / (zm_3 - Delta_a - _sig(zm_3, 3)) - 1.0 / (zm_2 - Delta_a - _sig(zm_2, 2))
         du = 1.0 / (zu_1 - Delta_a - _sig(zu_1, 1)) - 1.0 / (zu_3 - Delta_a - _sig(zu_3, 3))
 
-        bc_l = jnp.sum(w_gl * dl * dy_ds) / (2.0 * jnp.pi)
-        bc_m = jnp.sum(w_gl * dm * dy_ds) / (2.0 * jnp.pi)
-        bc_u = jnp.sum(w_gl * du * dy_ds) / (2.0 * jnp.pi)
-        bc_tot = jnp.sum(w_gl * (dl + dm + du) * dy_ds) / (2.0 * jnp.pi)
-        return bc_l, bc_m, bc_u, bc_tot
+        bc_l = jnp.sum(w * dl) / (2.0 * jnp.pi)
+        bc_m = jnp.sum(w * dm) / (2.0 * jnp.pi)
+        bc_u = jnp.sum(w * du) / (2.0 * jnp.pi)
+        return bc_l, bc_m, bc_u, bc_l + bc_m + bc_u
 
     return _eval
 
@@ -1444,13 +1496,18 @@ def decompose_resolvent_2d(
     *,
     r: tuple[int, int] | None = None,
     parity: int | None = None,
-    n_quad: int = 128,
+    n_quad: int = 16,
 ) -> ContourDecomposition:
     r"""Exact $t = 0$ three-sheet Bromwich-contour decomposition of a 2D single- or two-emitter resolvent (`1705.06677` Figs. 7, 9).
 
-    Evaluates all three vertical branch-cut integrals (`LBC` at $-4J - iy$,
-    `MBC` at $-iy$, and `UBC` at $+4J - iy$) on the same Gauss–Legendre grid so
-    $O(1/y)$ tails cancel identically in `bc_total` for two-emitter self-energies.
+    Evaluates the three vertical branch-cut integrals (`LBC` at $-4J - iy$, `MBC` at
+    $-iy$, and `UBC` at $+4J - iy$) with `n_quad` Gauss–Legendre nodes per panel of
+    `_cut_rule`, refined around the unstable poles and bound states. At the detuning
+    where a pole crosses a cut (for one emitter $\Delta = \pm g^2/2J$) the split
+    between pole and cut is undefined and the sum rule is not met.
+
+    For two emitters at $(1, 1)$ the separate cut integrals diverge logarithmically
+    at $t = 0$, as in `decompose_resolvent_1d`. Only `bc_total` is defined there.
     """
     Delta_a = jnp.asarray(Delta, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
@@ -1462,9 +1519,11 @@ def decompose_resolvent_2d(
     )
 
     lbs, ubs = find_bound_states_2d(Delta_a, g_a, J_a, r=r_key, parity=parity)
-    z2, r2, v2 = find_unstable_pole_2d(Delta_a, g_a, J_a, sheet=2, r=r_key, parity=parity)
-    z3, r3, v3 = find_unstable_pole_2d(Delta_a, g_a, J_a, sheet=3, r=r_key, parity=parity)
-    bc_l, bc_m, bc_u, bc_tot = _cached_bc_2d(r_key, int(n_quad))(Delta_a, g_a, J_a, p_coeff)
+    z2, r2, v2, z2_raw = _unstable_pole_2d(Delta_a, g_a, J_a, sheet=2, r=r_key, parity=parity)
+    z3, r3, v3, z3_raw = _unstable_pole_2d(Delta_a, g_a, J_a, sheet=3, r=r_key, parity=parity)
+    bc_l, bc_m, bc_u, bc_tot = _cached_bc_2d(r_key, int(n_quad))(
+        Delta_a, g_a, J_a, p_coeff, z2_raw, z3_raw, lbs.energy, ubs.energy
+    )
 
     return ContourDecomposition(
         lbs_energy=lbs.energy,
@@ -1576,7 +1635,7 @@ def evolve_four_emitter_subradiant_exact(
 ) -> Array:
     r"""Exact dynamics $C_{4,-}(t)$ of the 4-emitter square subradiant state $|\Phi_{4,-}\rangle$ with optional bath loss $\kappa$ (`1705.06677` Figs. 13, 15).
 
-    Uses the exact orthogonal-mode reduction of `1705.06677` Eq. (36) in rotated
+    Uses the orthogonal-mode reduction of `1705.06677v3` Eq. (58) in rotated
     momentum space $\mathbf{q} \in [0, \pi]^2$:
 
     $$
@@ -1585,88 +1644,48 @@ def evolve_four_emitter_subradiant_exact(
     g_{\mathbf{q}} = \frac{2 g}{N_q} \sin(2 n q_x)\sin(2 n q_y),
     $$
 
-    grouped into an exact 1D frequency-space bath (`1705.06677` Sec. II.A) via
-    exact eigendecomposition / resolvent quadrature, enabling reflection-free
-    evolution out to $tJ = 10^4$ in milliseconds.
+    With $G_4(z) = 1/(z - \Sigma_4(z + i\kappa/2))$ analytic in the upper half plane and
+    $\mathrm{Im}\,G_4$ even in $E$,
+
+    $$
+    C_{4,-}(t) = R_4\,\delta_{\kappa,0} - \frac{2}{\pi}\int_0^\infty dE\,
+    \mathrm{Im}\,G_4(E + i0^+)\cos(Et),
+    $$
+
+    evaluated with `gaussianx.quadrature.filon_cosine`, so there are no finite-size
+    reflections and no aliasing at long times. The residue $R_4$ of Eq. (62) enters
+    analytically for $\kappa = 0$; $C_{4,-}(0) = 1$ holds to about $10^{-6}$ for $gn \ll J$
+    and $10^{-4}$ at $gn = 0.4J$.
     """
-    n_int = int(n)
-    g_a = float(g)
-    J_a = float(J)
-    kappa_a = float(kappa)
-    t_arr = jnp.asarray(t_grid, dtype=jnp.float64)
-
-    # Causality identity for the exact 4-emitter subradiant resolvent G_{4,-}(z):
-    # because all singularities of G_{4,-}(z) lie on or below the real axis and
-    # Sigma_{4,-}(-E + i0^+) = -conj(Sigma_{4,-}(E + i0^+)), we have
-    # C_{4,-}(t) = R_4 * delta_{kappa, 0} - (2/pi) int_0^inf Im G_{4,-}(E + i0^+) cos(E t) dE.
+    n_int, g_a, J_a, kappa_a = int(n), float(g), float(J), float(kappa)
+    r4 = four_emitter_subradiant_steady_amplitude(n_int, g_a, J_a)
+    # To first order in kappa the pole sits at -i*width with residue R_4. Its Lorentzian
+    # is subtracted from the spectral function and added back as R_4 exp(-width t), which
+    # is exact for any choice of width and leaves a remainder that the grid resolves.
+    width = 0.5 * kappa_a * (1.0 - r4)
+    # The energy nodes are static quadrature data and are laid out on the host.
+    edges = np.geomspace(1e-5, 0.05, 80)
     if kappa_a == 0.0:
-        R_sb = four_emitter_subradiant_steady_amplitude(n_int, g_a, J_a)
-        # Piecewise-linear Filon cosine quadrature on [0, 4J] eliminates high-t aliasing
-        # completely for t -> infinity while resolving the sharp E -> 0 and E -> 4J structure.
-        e_grid = np.unique(
-            np.concatenate(
-                [
-                    np.geomspace(1e-5, 0.05, 80),
-                    np.linspace(0.05, 3.95, 700),
-                    4.0 - np.geomspace(1e-5, 0.05, 80)[::-1],
-                ]
-            )
-        ) * J_a
-        E_arr = jnp.asarray(e_grid, dtype=jnp.float64)
-        # Subtract exact delta/pole tail R_sb/(E + i*eps) before taking Im so small eps never leaks
-        eps = 1e-12 * J_a
-        sig_e = four_emitter_subradiant_self_energy_2d(E_arr + 1.0j * eps, g_a, J_a, n=n_int, n_quad=n_k)
-        G_e = 1.0 / (E_arr + 1.0j * eps - sig_e) - R_sb / (E_arr + 1.0j * eps)
-        rho = jnp.maximum(-(2.0 / jnp.pi) * jnp.imag(G_e), 0.0)
-
-        # Exact analytic integral of piecewise-linear interpolant against cos(E * t) on each [a, b]:
-        # int_a^b [rho_a + slope*(E - a)] cos(E t) dE
-        #   = [rho_b sin(b t) - rho_a sin(a t)] / t + slope * [cos(b t) - cos(a t)] / t^2
-        # with smooth t -> 0 limit 0.5 * (rho_a + rho_b) * (b - a).
-        a = E_arr[:-1]
-        b = E_arr[1:]
-        h = b - a
-        ra = rho[:-1]
-        rb = rho[1:]
-        slope = (rb - ra) / h
-        t_col = t_arr[:, None]
-        small_t = jnp.abs(t_col) * h[None, :] < 1e-4
-        t_safe = jnp.where(jnp.abs(t_col) < 1e-14, 1.0, t_col)
-        filon_panel = (
-            (rb[None, :] * jnp.sin(b[None, :] * t_safe) - ra[None, :] * jnp.sin(a[None, :] * t_safe))
-            / t_safe
-            + slope[None, :]
-            * (jnp.cos(b[None, :] * t_safe) - jnp.cos(a[None, :] * t_safe))
-            / (t_safe * t_safe)
+        nodes = J_a * np.concatenate([edges, np.linspace(0.05, 3.95, 700), 4.0 - edges])
+        offset = 1e-12j * J_a
+    else:
+        step = min(0.125 * kappa_a, 2e-3 * J_a)
+        nodes = np.concatenate(
+            [
+                [0.0],
+                np.geomspace(1e-3 * float(width), 4.0 * J_a, 4000),
+                np.arange(step, 4.2 * J_a, step),
+                np.geomspace(4.2 * J_a, 400.0 * J_a, 400),
+            ]
         )
-        mid = 0.5 * (a + b)
-        trap_panel = 0.5 * (ra + rb)[None, :] * h[None, :] * jnp.cos(mid[None, :] * t_col)
-        c_cont = jnp.sum(jnp.where(small_t, trap_panel, filon_panel), axis=-1)
-        return (R_sb + c_cont).astype(jnp.complex128)
-
-    # For kappa > 0: G(E) = 1 / (E - Sigma_{4,-}(E + i kappa / 2)) is analytic in UHP and smooth on real E!
-    # Same causality identity holds! Because all poles of G(z) lie strictly in LHP (Im(z) < 0):
-    # C(t) = -(1/pi) int_{-inf}^{inf} Im G(E) e^{-i E t} dE = -(2/pi) int_0^{inf} Im G(E) cos(E t) dE!
-    # The integrand -Im G(E) has a sharp Lorentzian peak of half-width gamma_sb ~ (kappa/2)*(g^2 n^2 / J^2) at E = 0,
-    # plus smooth continuum weight on [0, 4J] and O(1/E^2) tail for E > 4J!
-    # Grade breakpoints logarithmically around gamma_sb so the Lorentzian peak is resolved to < 1e-12!
-    r4 = float(four_emitter_subradiant_steady_amplitude(n_int, g_a, J_a))
-    gamma_sb = max(0.5 * kappa_a * (1.0 - r4), 1e-10 * J_a)
-    peak_bps = gamma_sb * np.array([0.0, 0.05, 0.2, 0.6, 1.5, 4.0, 12.0, 40.0, 150.0, 600.0])
-    peak_bps = peak_bps[peak_bps < 0.5 * J_a]
-    mid_bps = np.linspace(max(float(peak_bps[-1]), 1e-4 * J_a), 3.9 * J_a, 16)
-    edge_bps = np.array([3.95, 4.0, 4.05, 4.2, 5.0, 8.0, 20.0, 80.0]) * J_a
-    all_bps = np.unique(np.concatenate([peak_bps, mid_bps, edge_bps]))
-    gl_e = quadrature.QuadratureGrid.composite_gauss_legendre(all_bps, 24)
-    E_nodes = jnp.asarray(gl_e.nodes, dtype=jnp.float64)
-    W_nodes = jnp.asarray(gl_e.weights, dtype=jnp.float64)
-    sig_e = four_emitter_subradiant_self_energy_2d(
-        E_nodes + 0.5j * kappa_a, g_a, J_a, n=n_int, n_quad=n_k
-    )
-    G_e = 1.0 / (E_nodes - sig_e)
-    rho_e = -(2.0 / jnp.pi) * jnp.imag(G_e)
-    c_val = jnp.cos(t_arr[:, None] * E_nodes[None, :]) @ (rho_e * W_nodes)
-    return c_val.astype(jnp.complex128)
+        offset = 0.5j * kappa_a
+    e_grid = jnp.asarray(np.unique(nodes), dtype=jnp.float64)
+    sigma = four_emitter_subradiant_self_energy_2d(e_grid + offset, g_a, J_a, n=n_int, n_quad=n_k)
+    lorentzian = r4 / (e_grid + 1.0j * width + (offset if kappa_a == 0.0 else 0.0))
+    rho = -(2.0 / jnp.pi) * jnp.imag(1.0 / (e_grid - sigma) - lorentzian)
+    t_arr = jnp.asarray(t_grid, dtype=jnp.float64)
+    amplitude = r4 * jnp.exp(-width * t_arr) + quadrature.filon_cosine(e_grid, rho, t_arr)
+    return amplitude.astype(jnp.complex128)
 
 
 # ---------------------------------------------------------------------------
@@ -1732,7 +1751,7 @@ def evolve_emitters_2d_lattice(
     Supports four propagators with zero hand-rolled ODE steppers:
 
     - `"split_step"` (default): 2nd-order Strang 2D-FFT spectral split-step
-      (`1705.06677` Sec. II.A) combining exact diagonal evolution in $\mathbf{k}$-space
+      (`1705.06677v3` Sec. III A, Eq. 4) combining exact diagonal evolution in $\mathbf{k}$-space
       with exact local $2\times 2$ emitter–site rotations in real space
       ($O(L_x L_y \log(L_x L_y))$ per step, exact norm preservation for $\kappa = \Gamma^* = 0$).
       Requires distinct emitter sites.
@@ -1969,7 +1988,7 @@ def evolve_emitters_1d_lattice(
     dt: float = 0.05,
     record_bath: bool = False,
 ) -> tuple[EmitterDynamicsResult, Array | None]:
-    r"""Real-time 1D-FFT Strang split-step evolution on a periodic $L$-site chain (`1705.06677` Sec. III).
+    r"""Real-time 1D-FFT Strang split-step evolution on a periodic $L$-site chain (`1705.06677v3` Sec. IV).
 
     When `record_bath=True`, also returns the full space-time bath amplitude
     trajectory `bath_history` of shape `(n_times, L)` (used for `1705.06677` Fig. 5b).
