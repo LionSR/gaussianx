@@ -10,17 +10,18 @@ We verify this against full-chart minimization at N = 24 and N = 48.
 from __future__ import annotations
 
 import argparse
-import csv
 import time
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+from jax.flatten_util import ravel_pytree
 import numpy as np
 from scipy.optimize import minimize
 
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
+from gaussianx.experiment import write_rows
 
 from . import ground, solve
 
@@ -159,10 +160,7 @@ def run_s6_all() -> None:
                         "grad": res["grad"],
                     }
                 )
-                with out_csv.open("w", newline="") as f:
-                    wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-                    wr.writeheader()
-                    wr.writerows(rows)
+                write_rows(out_csv, rows)
                 if N == 48 and abs(Fz - 5.0) < 1e-9:
                     np.savez(
                         HERE / "s6_profile_all.npz",
@@ -188,19 +186,10 @@ def run_fig2_boundaries(N: int = 32) -> None:
             "lam": jnp.zeros((n_sites, n_sites), dtype=jnp.float64),
             "root": jnp.eye(n_sites, dtype=jnp.float64),
         }
-        leaves, treedef = jax.tree.flatten(chart_dummy)
-        shapes = [x.shape for x in leaves]
-        sizes = [x.size for x in leaves]
+        _, unpack = ravel_pytree(chart_dummy)
 
-        def pack(c):
-            return np.concatenate([np.asarray(x, dtype=np.float64).ravel() for x in jax.tree.leaves(c)])
-
-        def unpack(v):
-            out, pos = [], 0
-            for sh, sz in zip(shapes, sizes):
-                out.append(jnp.asarray(v[pos : pos + sz].reshape(sh), dtype=jnp.float64))
-                pos += sz
-            return jax.tree.unflatten(treedef, out)
+        def pack(tree):
+            return np.array(ravel_pytree(tree)[0], dtype=np.float64)
 
         t0 = time.perf_counter()
         H0 = solve.model(n_sites, 0.0, jnp.asarray(1.0, dtype=jnp.float64))
@@ -223,7 +212,7 @@ def run_fig2_boundaries(N: int = 32) -> None:
 
             def fg(v):
                 val, gr = vg_full(unpack(v), H)
-                return float(val), np.concatenate([np.asarray(x, dtype=np.float64).ravel() for x in jax.tree.leaves(gr)])
+                return float(val), pack(gr)
 
             res = minimize(fg, pack(c), jac=True, method="L-BFGS-B", options={"maxiter": maxiter, "gtol": 1e-4, "ftol": 1e-10})
             st = solve.state_of(H, unpack(res.x), None)
@@ -258,10 +247,7 @@ def run_fig2_boundaries(N: int = 32) -> None:
                 break
         rows.append({"N": N, "nu": 0.5, "boundary": "PS", "xi": xi, "F_z_c": Fc})
         print(f"Fig2 nu=0.5 xi={xi:+.1f} PS F_z_c = {Fc:.3f}", flush=True)
-        with out_csv.open("w", newline="") as f:
-            wr = csv.DictWriter(f, fieldnames=["N", "nu", "boundary", "xi", "F_z_c"])
-            wr.writeheader()
-            wr.writerows(rows)
+        write_rows(out_csv, rows, ["N", "nu", "boundary", "xi", "F_z_c"])
 
     # 2. Quarter filling nu = 1/4
     run_q = make_full(N, N // 4)
@@ -303,10 +289,7 @@ def run_fig2_boundaries(N: int = 32) -> None:
             print(f"Fig2 nu=0.25 xi={xi:+.1f} pCDW={Fc_p:.3f}, PS={Fc_ps:.3f}", flush=True)
         else:
             print(f"Fig2 nu=0.25 xi={xi:+.1f} PS={Fc_ps:.3f}", flush=True)
-        with out_csv.open("w", newline="") as f:
-            wr = csv.DictWriter(f, fieldnames=["N", "nu", "boundary", "xi", "F_z_c"])
-            wr.writeheader()
-            wr.writerows(rows)
+        write_rows(out_csv, rows, ["N", "nu", "boundary", "xi", "F_z_c"])
 
 
 def main() -> None:

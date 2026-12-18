@@ -10,9 +10,7 @@ Fig. 5 are evaluated via ``gaussianx.models.bose_hubbard`` and
 
 from __future__ import annotations
 
-import csv
 import math
-import tempfile
 import time
 from pathlib import Path
 
@@ -26,10 +24,10 @@ from matplotlib.gridspec import GridSpec
 
 matplotlib.use("Agg")
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import bose_hubbard as bh
 from gaussianx.observable import low_rank as lr
+from gaussianx.experiment import read_rows
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -41,11 +39,6 @@ PURPLE = "#6A4C93"
 APRICOT = "#F6D9BD"
 LIGHT_BLUE = "#D7E8F5"
 LIGHT_RED = "#F5D0CE"
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
 
 
 def _k_vec(dim: int, kx: int) -> tuple[int, ...]:
@@ -60,22 +53,13 @@ def _format_pi_ticks(ax) -> None:
     )
 
 
-def _save_fig_to_webp(fig: Figure, dst_name: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / "fig.pdf"
-        plotting.savepdf(fig, pdf_path)
-        return render_figure_to_webp(
-            pdf_path, ASSET_DIR / dst_name, dpi=dpi, max_width=max_width
-        )
-
-
 def _float_or_nan(val: str) -> float:
     return float("nan") if val == "" or val.lower() == "nan" else float(val)
 
 
 @plotting.style()
 def render_fig2_dispersion() -> Path:
-    rows = _read_csv(HERE / "fig2_dispersion.csv")
+    rows = read_rows(HERE / "fig2_dispersion.csv")
     data2: dict[tuple[int, float], dict[str, np.ndarray]] = {}
     for dim in (1, 2, 3):
         for U in (0.1, 1.0):
@@ -160,12 +144,12 @@ def render_fig2_dispersion() -> Path:
             handlelength=1.6,
         )
 
-    return _save_fig_to_webp(fig, "repro_fig2_dispersion.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig2_dispersion.webp")
 
 
 @plotting.style()
 def render_fig3_continuum_zoom() -> Path:
-    rows = _read_csv(HERE / "fig3_merge_zoom.csv")
+    rows = read_rows(HERE / "fig3_merge_zoom.csv")
     rows.sort(key=lambda r: int(r["kx"]))
     th = np.array([float(r["theta"]) for r in rows])
     c_min = np.array([float(r["continuum_min"]) for r in rows])
@@ -245,7 +229,7 @@ def render_fig3_continuum_zoom() -> Path:
         handlelength=1.35,
     )
 
-    return _save_fig_to_webp(fig, "repro_fig3_continuum_zoom.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig3_continuum_zoom.webp")
 
 
 def _compute_fig5_data() -> tuple[dict[tuple[int, str], dict], dict[tuple[int, str], list[dict]]]:
@@ -393,12 +377,12 @@ def render_fig5_spectral_functions() -> Path:
         cbar = fig.colorbar(pcm_ref, ax=axes_grid, shrink=0.84, pad=0.055, aspect=30)
         cbar.set_label(r"$Z_k(\omega) = -\frac{1}{\pi}\mathrm{Im}\,\chi_k(\omega + i\eta)$", fontsize=8.4)
 
-    return _save_fig_to_webp(fig, "repro_fig5_spectral_functions.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig5_spectral_functions.webp")
 
 
 @plotting.style()
 def render_fig6_density_vs_modulation() -> Path:
-    rows = _read_csv(HERE / "fig6_k0_ward.csv")
+    rows = read_rows(HERE / "fig6_k0_ward.csv")
     ylims = {1: 13.0, 2: 24.5, 3: 36.0}
     size_tags = {1: r"1D ($N=501$)", 2: r"2D ($N=101^2$)", 3: r"3D ($N=41^3$)"}
 
@@ -467,11 +451,11 @@ def render_fig6_density_vs_modulation() -> Path:
             handlelength=1.8,
         )
 
-    return _save_fig_to_webp(fig, "repro_fig6_density_vs_modulation.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig6_density_vs_modulation.webp")
 
 
 def _load_env_u001() -> dict[str, np.ndarray]:
-    rows = _read_csv(HERE / "fig3_merge_zoom.csv")
+    rows = read_rows(HERE / "fig3_merge_zoom.csv")
     rows.sort(key=lambda r: int(r["kx"]))
     return {
         "theta": np.array([float(r["theta"]) for r in rows]),
@@ -483,7 +467,7 @@ def _load_env_u001() -> dict[str, np.ndarray]:
 @plotting.style()
 def render_fig7_continuum_merge() -> Path:
     N = 501
-    rows = _read_csv(HERE / "fig7_merge_spectra.csv")
+    rows = read_rows(HERE / "fig7_merge_spectra.csv")
     env = _load_env_u001()
 
     fig = Figure(figsize=(6.0, 4.35))
@@ -546,13 +530,13 @@ def render_fig7_continuum_merge() -> Path:
     ins.spines["top"].set_visible(True)
     ins.spines["right"].set_visible(True)
 
-    return _save_fig_to_webp(fig, "repro_fig7_continuum_merge.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig7_continuum_merge.webp")
 
 
 @plotting.style()
 def render_fig8_beliaev_time() -> Path:
     N = 501
-    rows = _read_csv(HERE / "fig8_beliaev_survival.csv")
+    rows = read_rows(HERE / "fig8_beliaev_survival.csv")
     rows.sort(key=lambda r: float(r["t"]))
     t_grid = np.array([float(r["t"]) for r in rows])
     env = _load_env_u001()
@@ -606,7 +590,7 @@ def render_fig8_beliaev_time() -> Path:
     ins.spines["top"].set_visible(True)
     ins.spines["right"].set_visible(True)
 
-    return _save_fig_to_webp(fig, "repro_fig8_beliaev_time.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig8_beliaev_time.webp")
 
 
 def main() -> None:

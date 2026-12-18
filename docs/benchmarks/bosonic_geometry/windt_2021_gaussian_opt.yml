@@ -1,0 +1,622 @@
+title: Optimizing Gaussian purifications
+id: local-optimization-on-pure-gaussian-state-manifolds-arxiv200911884
+illustration: purification
+label: Purification
+order: 300
+nav_title: Gaussian purification
+nav_order: 30
+subtitle: Hidden modes
+
+intro: |-
+  GaussianX adds auxiliary modes to two regions of a ring and minimizes the entanglement across the cut. Table VI compares ways to divide those modes between the regions.
+
+papers:
+  - arxiv: 2009.11884v3
+    tags: [unconfirmed]
+    authors: Windt et al. (2021)
+    comparison: Tables V–VI
+    coverage: Gaussian purification with 100 table entries. The small gap between the two methods in Table V vanishes in our calculation.
+    references:
+      eq165: S5.E221
+      eq170: S5.EGx142
+      eq180: S5.E240
+      tableiv: S5.T4
+      tablev: S6.T5
+      tablevi: S6.T6
+method_label: Windt et al. (2021) · Method and code
+
+citation: |-
+  B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
+
+method: |-
+  The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI) and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`.
+
+  `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and compiled multi-start `RiemannianCG` with `vmap` on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
+
+modules: |-
+  `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.RiemannianCG`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
+compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
+measurements:
+  gradient: { metric: gtol, local: 1e-10 to 1e-11 }
+  energy: { metric: etol, paper: 1e-8 }
+
+notes:
+  - note: Use the covariance and normalization specific to each table
+    tags: [s4, c4]
+    parts:
+      - key: ising-state
+        title: Which Ising state enters each table?
+        tags: [convention]
+        refs: [tablev, tablevi]
+        body: |-
+          Both Table V and Table VI's `(1+1; 1+1)` Ising column claim to evaluate the critical transverse-field Ising ring ($N = 100, J = h = 1$), but give different Gaussian values (`0.00306101` vs. `0.00288040` at $d = 10$; `0.00000151` vs. `0.00040596` at $d = 50$). Inspecting `anc/GaussianOptimizationExamples.nb` resolves this exactly: Table VI uses `XYcmRes` (the exact pure even-parity Neveu–Schwarz ground state, $\sigma(\Omega) \equiv 1$), while Table V was generated with `XYoddcmRes`, where switching momenta from $(2\pi m + \pi)/N$ to $2\pi m/N$ left behind the anti-periodic phase factor `cor = Exp[I Pi (x+1)/L]` and `Sign[j - l]`. That leftover factor multiplies real-space correlations by $\cos(\pi r / N)$, turning the full $100$-site covariance into a mixed state ($\sigma_{\min} = 0.6959$) whose correlations artificially nearly vanish at $d = 50$. Because the reduced 2-site covariance still obeys $0 \le -\Omega_{AB}^2 \le I$, Table V still tests Conjecture 1 on a valid mixed Gaussian state. Below we match all 5 rows of Table V on `XYoddcmRes` to `4.93e-9` **and** verify Conjecture 1 on the true critical Ising ground state (`XYcmRes`, Table VI).
+      - key: complexity
+        title: Fermionic complexity of purification
+        tags: [formula]
+        refs: [tableiv, eq180]
+        body: |-
+          [Eq. (180)][eq180] correctly defines fermionic circuit complexity as $\mathcal{C} = \sqrt{|\mathrm{tr}\log^2\Delta| / 8} = \sqrt{-\mathrm{tr}\log^2\Delta / 8}$ (for $\Delta \in \mathrm{SO}(2N)$, $\log\Delta$ has purely imaginary eigenvalues $\pm i\theta_k$, so $\mathrm{tr}\log^2\Delta = -2\sum_k \theta_k^2 \le 0$). Table IV instead prints $\mathcal{C} = \sqrt{\frac{i}{8}\mathrm{tr}\log^2\Delta}$, and `GaussianOptimization.m` line 662 implements `Re[Sqrt[Total[I Log[#1]^2 & /@ Eigenvalues[D]] / 8]]` (missing parentheses around `I Log[#1]`). Because $\mathrm{Re}\sqrt{-iX} = \sqrt{X/2}$, the ancillary notebook's Fermionic CoP output (`1.04339540`) equals exact Eq. (180) divided by $\sqrt{2}$ (`1.47558223 / sqrt(2) = 1.04339420`). `gaussianx.observable.purification.gaussian_cop_fermion` implements exact Eq. (180).
+      - key: gradients
+        title: Entropy, gradients and equations of motion
+        tags: [formula]
+        refs: [tableiv, eq165, eq170]
+        body: |-
+          Table IV prints fermionic $S_{AA'} = -\frac{1}{2}\mathrm{tr}\,D\log D$, missing a factor of 2 relative to [Eq. (170)][eq170] and `GOEoPFerm` (`-Tr[D.logD]`, which gives $\ln 2$ for one maximally mixed fermion mode). Table IV's CoP gradients $dC = \pm 2\,\mathrm{tr}(\log(\Delta)\Delta^{-1}\delta\Delta)$ omit the scalar factor $\frac{1}{16\mathcal{C}}$ (they give $16\,d(\mathcal{C}^2)$ rather than $d\mathcal{C}$). In [Eq. (165)][eq165], the `(real)` and `(imaginary)` equations of motion for $\Gamma$ are printed identically.
+
+  - note: Match the interval separation, fermion parity and stopping tolerance
+    parts:
+      - key: intervals
+        title: Periodic interval separation $d$
+        tags: [convention]
+        refs: [tablev, tablevi]
+        body: |-
+          Following `KGcmRes` and `XYcmRes` in `anc/GaussianOptimizationExamples.nb`, disjoint intervals $A$ and $B$ occupy sites $\{0, \dots, N_A - 1\}$ and $\{N_A + d, \dots, N_A + d + N_B - 1\}$ on the $N = 100$ ring (so $d$ counts the sites strictly between $A$ and $B$). For $N_A = N_B = 1$, the shorter arc length is $d + 1$ for $d \le 49$ and $99 - d$ for $d \ge 50$. That explains why $d = 90$ (arc length 9) has larger EoP than $d = 10$ (arc length 11), and $d = 70$ (arc length 29) exceeds $d = 30$ (arc length 31).
+      - key: parity
+        title: Fermion parity in Conjecture 1
+        tags: [convention]
+        refs: [tablev]
+        body: |-
+          On $N_A = N_B = N_{A'} = N_{B'} = 1$ ($\dim \mathcal{H} = 16$), physical fermionic purifying unitaries obey parity superselection, $U_{A'B'} \in \mathrm{U}(2)_{\mathrm{even}} \oplus \mathrm{U}(2)_{\mathrm{odd}}$ (8 real parameters: the 6-parameter Gaussian $\mathrm{SO}(4)$ subgroup, global phase, and the non-Gaussian quartic parity generator $e^{i\phi P_{A'B'}}$). Applying the graded Jordan–Wigner swap $(-1)^{n_B n_{A'}}$ to an unphysical parity-mixing superposition in $\mathrm{U}(4)$ without projecting $\rho_{AA'}$ onto physical even-parity observables introduces unphysical even–odd coherences and violates the universal lower bound $E_P \ge \frac{1}{2} I(A:B)$ (giving `1.38e-5 < 3.58e-5` at $d = 30$). All three physical formulations — parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$ with graded swap, full $\mathrm{U}(4)$ with parity-pinched graded swap, and full $\mathrm{U}(4)$ under ungraded qubit partial trace — respect $E_P \ge \frac{1}{2} I(A:B)$ and match Gaussian EoP to `< 1e-14`.
+      - key: tolerance
+        title: Optimization accuracy
+        tags: [method]
+        refs: [tablevi]
+        limits: [gradient, energy]
+        body: |-
+          `gaussianx` uses degeneracy-free analytical `@jax.custom_vjp` gradients and compiled multi-start `RiemannianCG` with exact symplectic/orthogonal Cayley retractions, whereas `GOOptimize` uses normalized-step gradient descent. The stopping tests measure different quantities. In the reported runs, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of [Table VI][tablevi] and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
+
+content:
+  - ledger:
+      guide: Figures and tables
+      rows:
+        - item: Fig. 1 (`fig:para-Gaussian`)
+          description: Schematic TikZ fiber-bundle diagram of $\mathcal{G}' \to \mathcal{M}$ with stabilizer $\mathfrak{h}'$ and complement $\mathfrak{h}'_\perp$
+          tags: [schematic]
+        - item: Fig. 2 (`fig:gradient-descent`)
+          description: Schematic TikZ illustration of retraction-based gradient descent on $\mathcal{G}$ and $\mathcal{M}$
+          tags: [schematic]
+        - item: Fig. 3 (`fig:flowchart`)
+          description: Schematic TikZ flowchart of steps 1–4 of the optimization loop
+          tags: [schematic]
+        - item: Table I (`tab:my_label`)
+          description: Operator-basis notation overview ($q, p$, Majorana, creation/annihilation)
+          tags: [reference]
+          detail: Notation table
+        - item: Table II (`tab:Gaussian-reps`)
+          description: Dictionary of Gaussian-state representations and conversions
+          tags: [reference]
+        - item: Table III (`tab:thermal-standard`)
+          description: Standard forms of $J, G, \Omega, q, c_0$ for mixed Gaussian states
+          tags: [reference]
+        - item: Table IV (`tab:applications`)
+          description: Summary of EoP, CoP, and energy functionals and gradients (three formula differences below)
+          refs: [tableiv]
+          tags: [reference]
+          detail: Formula table
+        - item: Table V (`tab:conjecture1`)
+          description: |-
+            Conjecture 1: Gaussian vs. non-Gaussian EoP ($N_A = N_B = N_{A'} = N_{B'} = 1$, $d \in \{10, 30, 50, 70, 90\}$)
+          refs: [tablev]
+          tags: [compared]
+          detail: The notebook covariance
+        - item: Table VI (`tab:conjecture2`)
+          description: "Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries)"
+          refs: [tablevi]
+          tags: [compared]
+        - item: Ancillary `GaussianOptimizationExamples.nb`
+          description: "4 reference optimizations: Bosonic EoP (`0.07776658`), Bosonic CoP (`0.98047207`), Fermionic EoP (`0.10020517`), Fermionic CoP (`1.04339540`)"
+          tags: [compared]
+          detail: Two fermionic CoP normalizations
+
+  - text: |-
+      This benchmark reproduces both numerical tables of Windt, Jahn, Eisert, and Hackl (2021) — Conjecture 1 (Table V) and all 90 entries of Conjecture 2 (Table VI) — together with all four EoP and CoP reference examples from the authors' Mathematica notebook `anc/GaussianOptimizationExamples.nb`. All calculations use the reusable Layer-3 module `gaussianx.observable.purification` (canonical Williamson/Schur purifications, smooth `@jax.custom_vjp` entropy and circuit complexity functionals, `SymplecticGroupManifold`, `OrthogonalGroupManifold`, and compiled `vmap` multi-start `RiemannianCG`) and the Layer-4 module `gaussianx.models.gaussian_purification` (Klein–Gordon and XY/Ising ring covariances plus exact `gaussianx.fock` non-Gaussian EoP).
+
+  - divider: true
+
+  - section: |-
+      Table V — Conjecture 1: Gaussian vs. Exact Fock Non-Gaussian EoP
+
+  - figure:
+      paper:
+        source: arXiv:2009.11884 Table V
+        ref: tablev
+        image: windt_2021_gaussian_opt/orig_2009_table5.webp
+        alt: Published Table V
+        caption: |-
+          Numerical evidence for conjecture 1. We present the numerically computed non-Gaussian EoP to 7 s.f. for disjoint intervals of width $N_A = N_B = 1$ (which we purify with $N_{A'} = N_{B'} = 1$) at a distance of $d$ sites in the fermionic critical transverse Ising model, on a circle with $N = 100$, with $J = h = 1$. We contrast this with the Gaussian EoP result.
+      calculation:
+        label: Table V state & exact critical Ising GS
+        image: windt_2021_gaussian_opt/repro_2009_table5_conjecture1.webp
+        alt: gaussianx Table V Conjecture 1
+      result: |-
+        Panel (a) reproduces published Table V on the exact mixed Gaussian state produced by `XYoddcmRes` (`sector="odd_notebook_erratum"`), matching all 5 Gaussian values to `4.93e-9`. Exact Fock-space non-Gaussian optimization (`exact_fermion_nongaussian_eop` in `FermionFock(4)`) over parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$, parity-pinched $\mathrm{U}(4)$, and qubit-trace $\mathrm{U}(4)$ all match Gaussian EoP to `5.95e-15`, eliminating the `~2e-7` convergence gap in published Table V's Non-Gaussian column. Panel (b) performs the same test on the true even-parity critical Ising ground state (`XYcmRes`, matching Table VI's `(1+1; 1+1)` column), where Gaussian and exact Fock non-Gaussian EoP again agree to `7.60e-15`.
+
+  - table:
+      columns:
+        - Distance $d$
+        - Published Table V Non-Gaussian
+        - Published Table V Gaussian
+        - '`gaussianx` `XYoddcmRes` Gaussian $\mathrm{O}(4)$'
+        - |-
+          `gaussianx` `XYoddcmRes` Fock $\mathrm{U}(2)\oplus\mathrm{U}(2)$
+        - '`gaussianx` `XYoddcmRes` Fock $\mathrm{U}(4)$ qubit'
+        - Exact critical Ising (`XYcmRes`) Gaussian $\mathrm{O}(4)$
+        - Exact critical Ising (`XYcmRes`) Fock $\mathrm{U}(2)\oplus\mathrm{U}(2)$
+      align:
+        - center
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+      rows:
+        - - "`10`"
+          - "`0.00306129`"
+          - "`0.00306101`"
+          - "`0.00306101`"
+          - "`0.00306101`"
+          - "`0.00306101`"
+          - "`0.00288039`"
+          - "`0.00288039`"
+        - - "`30`"
+          - "`0.00038316`"
+          - "`0.00038291`"
+          - "`0.00038291`"
+          - "`0.00038291`"
+          - "`0.00038291`"
+          - "`0.00057334`"
+          - "`0.00057334`"
+        - - "`50`"
+          - "`0.00000166`"
+          - "`0.00000151`"
+          - "`0.00000151`"
+          - "`0.00000151`"
+          - "`0.00000151`"
+          - "`0.00040596`"
+          - "`0.00040596`"
+        - - "`70`"
+          - "`0.00046825`"
+          - "`0.00046801`"
+          - "`0.00046801`"
+          - "`0.00046801`"
+          - "`0.00046801`"
+          - "`0.00062304`"
+          - "`0.00062304`"
+        - - "`90`"
+          - "`0.00434489`"
+          - "`0.00434461`"
+          - "`0.00434461`"
+          - "`0.00434461`"
+          - "`0.00434461`"
+          - "`0.00408126`"
+          - "`0.00408126`"
+
+  - divider: true
+
+  - section: |-
+      Table VI — Conjecture 2: Minimal-Purification Partition Optimality (90 Entries)
+
+  - figure:
+      paper:
+        source: arXiv:2009.11884 Table VI
+        ref: tablevi
+        image: windt_2021_gaussian_opt/orig_2009_table6.webp
+        alt: Published Table VI
+        caption: |-
+          Numerical evidence for conjecture 2. We present the numerically computed Gaussian EoP to 9 s.f. for disjoint intervals of width $N_A$ and $N_B$ at a distance of $d$ sites in the Klein-Gordon model (top) and critical transverse Ising model (bottom), on a circle with $N = 100$ sites. For the Klein-Gordon model, we set the mass to $m/\delta = 0.1$, and for the Ising model, we set $J = h = 1$. The optimal purification, highlighted in color, is evidently obtained for equal numbers of degrees of freedom in the original subsystems and the corresponding subsystems of the ancillary, i.e., $N_A = N_{A'}$ and $N_B = N_{B'}$.
+      calculation:
+        label: all 90 Table VI entries
+        image: windt_2021_gaussian_opt/repro_2009_table6_conjecture2.webp
+        alt: gaussianx Table VI Conjecture 2
+      result: |-
+        Every one of the 90 entries matches published Table VI across all 9 partitions and 5 distances: $\max|\Delta| = 4.76\times 10^{-8}$ across all 45 Klein–Gordon entries and $\max|\Delta| = 8.68\times 10^{-7}$ across all 45 critical Ising entries (where `gaussianx` finds strictly equal or lower values on every single Ising cell). Matching partitions $N_{A'} = N_A, N_{B'} = N_B$ (bold below) are the strict minimum in every row. Adding extra ancillary modes (`1+1 -> 2+2` vs. `1+1 -> 1+1` at $d = 10$) leaves EoP unchanged to `-4.20e-16` (Klein–Gordon) and `+6.67e-15` (Ising).
+
+  - section: Klein–Gordon field ($N = 100$, $m/\delta = 0.1$) — `gaussianx` vs. Published Table VI
+    level: 3
+
+  - text: Optimal matched partitions ($N_{A'} = N_A, N_{B'} = N_B$) are shown in **bold**.
+
+  - table:
+      columns:
+        - $d$
+        - Row
+        - "`1+1` → `1+1`"
+        - "`1+2` → `1+2`"
+        - "`1+2` → `2+1`"
+        - "`1+3` → `1+3`"
+        - "`1+3` → `2+2`"
+        - "`1+3` → `3+1`"
+        - "`2+2` → `1+3`"
+        - "`2+2` → `2+2`"
+        - "`2+2` → `3+1`"
+        - $\max\|\Delta\|$
+      align:
+        - center
+        - center
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+      rows:
+        - - "`10`"
+          - Pub.
+          - "**`0.01861871`**"
+          - "**`0.02073452`**"
+          - "`0.11482986`"
+          - "**`0.02187326`**"
+          - "`0.02371109`"
+          - "`0.17471765`"
+          - "`0.11708904`"
+          - "**`0.02307170`**"
+          - "`0.11708905`"
+          - —
+        - - "`10`"
+          - "`gx`"
+          - "**`0.01861870`**"
+          - "**`0.02073452`**"
+          - "`0.11482984`"
+          - "**`0.02187326`**"
+          - "`0.02371109`"
+          - "`0.17471762`"
+          - "`0.11708903`"
+          - "**`0.02307170`**"
+          - "`0.11708903`"
+          - "`3.49e-8`"
+        - - "`30`"
+          - Pub.
+          - "**`0.00022978`**"
+          - "**`0.00026256`**"
+          - "`0.09482403`"
+          - "**`0.00028175`**"
+          - "`0.00223536`"
+          - "`0.15435431`"
+          - "`0.09486090`"
+          - "**`0.00029999`**"
+          - "`0.09486090`"
+          - —
+        - - "`30`"
+          - "`gx`"
+          - "**`0.00022978`**"
+          - "**`0.00026256`**"
+          - "`0.09482401`"
+          - "**`0.00028175`**"
+          - "`0.00223536`"
+          - "`0.15435429`"
+          - "`0.09486089`"
+          - "**`0.00029999`**"
+          - "`0.09486089`"
+          - "`2.08e-8`"
+        - - "`50`"
+          - Pub.
+          - "**`0.00001590`**"
+          - "**`0.00002022`**"
+          - "`0.09458539`"
+          - "**`0.00002412`**"
+          - "`0.00197901`"
+          - "`0.15410719`"
+          - "`0.09459102`"
+          - "**`0.00002588`**"
+          - "`0.09459102`"
+          - —
+        - - "`50`"
+          - "`gx`"
+          - "**`0.00001590`**"
+          - "**`0.00002022`**"
+          - "`0.09458537`"
+          - "**`0.00002412`**"
+          - "`0.00197901`"
+          - "`0.15410714`"
+          - "`0.09459101`"
+          - "**`0.00002588`**"
+          - "`0.09459101`"
+          - "`4.76e-8`"
+        - - "`70`"
+          - Pub.
+          - "**`0.00034749`**"
+          - "**`0.00048793`**"
+          - "`0.09504583`"
+          - "**`0.00064375`**"
+          - "`0.00259556`"
+          - "`0.15470108`"
+          - "`0.09523927`"
+          - "**`0.00068457`**"
+          - "`0.09523927`"
+          - —
+        - - "`70`"
+          - "`gx`"
+          - "**`0.00034749`**"
+          - "**`0.00048793`**"
+          - "`0.09504581`"
+          - "**`0.00064375`**"
+          - "`0.00259556`"
+          - "`0.15470105`"
+          - "`0.09523926`"
+          - "**`0.00068458`**"
+          - "`0.09523926`"
+          - "`2.51e-8`"
+        - - "`90`"
+          - Pub.
+          - "**`0.03052751`**"
+          - "**`0.04357474`**"
+          - "`0.13688870`"
+          - "**`0.05929784`**"
+          - "`0.06093414`"
+          - "`0.20883147`"
+          - "`0.15464517`"
+          - "**`0.06226844`**"
+          - "`0.15464518`"
+          - —
+        - - "`90`"
+          - "`gx`"
+          - "**`0.03052750`**"
+          - "**`0.04357473`**"
+          - "`0.13688869`"
+          - "**`0.05929783`**"
+          - "`0.06093413`"
+          - "`0.20883144`"
+          - "`0.15464516`"
+          - "**`0.06226843`**"
+          - "`0.15464516`"
+          - "`2.75e-8`"
+
+  - section: Critical transverse-field Ising model ($N = 100$, $J = h = 1$) — `gaussianx` vs. Published Table VI
+    level: 3
+
+  - table:
+      columns:
+        - $d$
+        - Row
+        - "`1+1` → `1+1`"
+        - "`1+2` → `1+2`"
+        - "`1+2` → `2+1`"
+        - "`1+3` → `1+3`"
+        - "`1+3` → `2+2`"
+        - "`1+3` → `3+1`"
+        - "`2+2` → `1+3`"
+        - "`2+2` → `2+2`"
+        - "`2+2` → `3+1`"
+        - $\max\|\Delta\|$
+      align:
+        - center
+        - center
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+        - right
+      rows:
+        - - "`10`"
+          - Pub.
+          - "**`0.00288040`**"
+          - "**`0.00639951`**"
+          - "`0.06677170`"
+          - "**`0.00933387`**"
+          - "`0.01324964`"
+          - "`0.11126531`"
+          - "`0.07202181`"
+          - "**`0.01234729`**"
+          - "`0.07202181`"
+          - —
+        - - "`10`"
+          - "`gx`"
+          - "**`0.00288039`**"
+          - "**`0.00639949`**"
+          - "`0.06677166`"
+          - "**`0.00933385`**"
+          - "`0.01324936`"
+          - "`0.11126527`"
+          - "`0.07202178`"
+          - "**`0.01234714`**"
+          - "`0.07202178`"
+          - "`2.79e-7`"
+        - - "`30`"
+          - Pub.
+          - "**`0.00057335`**"
+          - "**`0.00135921`**"
+          - "`0.06301066`"
+          - "**`0.00210074`**"
+          - "`0.00604134`"
+          - "`0.10643203`"
+          - "`0.06426257`"
+          - "**`0.00276998`**"
+          - "`0.06426256`"
+          - —
+        - - "`30`"
+          - "`gx`"
+          - "**`0.00057334`**"
+          - "**`0.00135920`**"
+          - "`0.06301062`"
+          - "**`0.00210072`**"
+          - "`0.00604108`"
+          - "`0.10643199`"
+          - "`0.06426253`"
+          - "**`0.00276950`**"
+          - "`0.06426253`"
+          - "`4.85e-7`"
+        - - "`50`"
+          - Pub.
+          - "**`0.00040596`**"
+          - "**`0.00098339`**"
+          - "`0.06273091`"
+          - "**`0.00155212`**"
+          - "`0.00549403`"
+          - "`0.10606776`"
+          - "`0.06367226`"
+          - "**`0.00204620`**"
+          - "`0.06367227`"
+          - —
+        - - "`50`"
+          - "`gx`"
+          - "**`0.00040596`**"
+          - "**`0.00098338`**"
+          - "`0.06273087`"
+          - "**`0.00155211`**"
+          - "`0.00549377`"
+          - "`0.10606773`"
+          - "`0.06367223`"
+          - "**`0.00204604`**"
+          - "`0.06367223`"
+          - "`2.60e-7`"
+        - - "`70`"
+          - Pub.
+          - "**`0.00062304`**"
+          - "**`0.00153900`**"
+          - "`0.06314448`"
+          - "**`0.00247813`**"
+          - "`0.00641779`"
+          - "`0.10668275`"
+          - "`0.06466840`"
+          - "**`0.00326765`**"
+          - "`0.06466840`"
+          - —
+        - - "`70`"
+          - "`gx`"
+          - "**`0.00062304`**"
+          - "**`0.00153898`**"
+          - "`0.06314445`"
+          - "**`0.00247812`**"
+          - "`0.00641753`"
+          - "`0.10668272`"
+          - "`0.06466837`"
+          - "**`0.00326735`**"
+          - "`0.06466837`"
+          - "`3.02e-7`"
+        - - "`90`"
+          - Pub.
+          - "**`0.00408126`**"
+          - "**`0.01078810`**"
+          - "`0.07007032`"
+          - "**`0.01883801`**"
+          - "`0.02269729`"
+          - "`0.11772862`"
+          - "`0.08218632`"
+          - "**`0.02506887`**"
+          - "`0.08218632`"
+          - —
+        - - "`90`"
+          - "`gx`"
+          - "**`0.00408126`**"
+          - "**`0.01078808`**"
+          - "`0.07007029`"
+          - "**`0.01883798`**"
+          - "`0.02269699`"
+          - "`0.11772858`"
+          - "`0.08218629`"
+          - "**`0.02506800`**"
+          - "`0.08218629`"
+          - "`8.68e-7`"
+
+  - divider: true
+
+  - section: Ancillary Benchmarks & Diagnostics — Complexity of Purification, Analytical Bounds, and Convergence
+
+  - figure:
+      calculation:
+        label: Ancillary CoP, Sec. VI.C bounds & RiemannianCG vs. Cayley GD
+        image: windt_2021_gaussian_opt/repro_2009_cop_and_convergence.webp
+        alt: gaussianx CoP, bounds, and convergence
+      result: |-
+        **gaussianx verification & diagnostics:**
+
+        - **Panel (a) — Complexity of Purification $C_P(d)$:** Evaluates `gaussian_cop_boson` (Klein–Gordon $m/\delta = 0.1$, `1+3`) and `gaussian_cop_fermion` (XY/Ising $J = 2.5, h = 2, \gamma = 1$, `1+3`) over $d \in \{1, 5, 10, 20, 30, 50\}$. Open diamonds mark both `GaussianOptimizationExamples.nb` outputs at $d = 5$: bosonic CoP matches to `-6.11e-12`, and exact Eq. (180) fermionic CoP divided by $\sqrt{2}$ matches the notebook's `GOCoPFerm` output to `-1.20e-6`.
+        - **Panel (b) — Sec. VI.C analytical bounds:** Checks $\frac{1}{2} I(A:B) \le E_P^G \le S(T_{AB}\oplus T_{AB}) \le \min(S_A, S_B)$ across all 5 distances on both models. Notice how tight the Eq. (191) symmetric-transform starting purification $T_{AB}\oplus T_{AB}$ already is for the Klein–Gordon `(1+1)` state.
+        - **Panels (c–d) — Convergence speedup:** Starting from identical points, `gaussianx` Polak–Ribière+ `RiemannianCG` reaches `1e-14` excess in `42` steps on Bosonic EoP (vs. `172` steps for Windt et al. normalized-step Cayley GD Eq. 159) and `14` steps on Fermionic CoP (vs. `35` steps for Cayley GD and `864` steps in the Mathematica notebook).
+
+  - section: Ancillary `GaussianOptimizationExamples.nb` Reference Comparison
+    level: 3
+
+  - table:
+      columns:
+        - Benchmark (`N = 100` ring)
+        - Notebook output
+        - "`gaussianx` exact"
+        - "`gaussianx` with the notebook convention"
+        - Difference
+      align:
+        - left
+        - right
+        - right
+        - right
+        - right
+      rows:
+        - - |-
+            Bosonic EoP: Klein–Gordon $m = 0.1, \delta = 1$, `1+3`, $d = 5$
+          - "`0.0777665768`"
+          - "`0.0777665653`"
+          - "`0.0777665653`"
+          - "`-1.15e-8`"
+        - - |-
+            Bosonic CoP: Klein–Gordon $m = 0.1, \delta = 1$, `1+3`, $d = 5$
+          - "`0.9804720651`"
+          - "`0.9804720651`"
+          - "`0.9804720651`"
+          - "`-6.11e-12`"
+        - - |-
+            Fermionic EoP: XY $J = 1.7, h = 1, \gamma = 1$, `1+3`, $d = 1$
+          - "`0.1002051743`"
+          - "`0.1002051559`"
+          - "`0.1002051559`"
+          - "`-1.85e-8`"
+        - - |-
+            Fermionic CoP: XY $J = 2.5, h = 2, \gamma = 1$, `1+3`, $d = 5$
+          - "`1.0433954041`"
+          - "`1.4755822341`"
+          - '`1.0433942039` ($\div\sqrt{2}$)'
+          - "`-1.20e-6`"
+
+comparison:
+  order: 70
+  heading: >-
+    Windt, Jahn, Eisert & Hackl, [local optimization on pure Gaussian state
+    manifolds](https://arxiv.org/abs/2009.11884)
+  target_label: Tables / Benchmarks
+  rows:
+    - target: "Tables V–VI & `GaussianOptimizationExamples.nb`"
+      calculation: >-
+        [Conjecture 1 exact Fock vs. Gaussian EoP, all 90 Table VI Klein–Gordon & critical Ising
+        entries, CoP, and Cayley GD vs. `RiemannianCG` traces](gaussian_purification/README.md)
+        ([Table V](gaussian_purification/repro_2009_table5_conjecture1.pdf), [Table
+        VI](gaussian_purification/repro_2009_table6_conjecture2.pdf), [CoP &
+        convergence](gaussian_purification/repro_2009_cop_and_convergence.pdf)) via
+        `observable.purification` and `models.gaussian_purification`
+      limits: >-
+        Runs on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`) in `94.3 s` total (`86.1 s` compute). Matches
+        all 5 Table V Gaussian entries to `4.93e-9` and exact Fock non-Gaussian EoP to `5.95e-15`
+        (flagging the `XYoddcmRes` phase-factor difference in Table V and verifying Conjecture 1 on
+        the true even-parity critical Ising ground state to `7.60e-15`). Matches all 90 Table VI
+        entries to `4.76e-8` (Klein–Gordon) and `8.68e-7` (Ising, strictly equal or lower on all 45
+        cells). Matches all 4 ancillary notebook EoP/CoP benchmarks. [Table IV][purification.tableiv] and
+        `GOCoPFerm` differ by a factor of $1/\sqrt{2}$ from [Eq. (180)][purification.eq180].

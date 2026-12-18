@@ -45,10 +45,10 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_dipolar_bec"
 CACHE_PATH = BENCH_DIR / "data_2002_11298.npz"
 META_PATH = BENCH_DIR / "timing_2002_11298.json"
-ORIG_SRC_DIR: Path | None = (
-    Path(os.environ["GAUSSIANX_2002_11298_SRC"])
-    if "GAUSSIANX_2002_11298_SRC" in os.environ
-    else None
+ORIG_SRC_DIR = (
+    Path(os.environ["GAUSSIANX_PAPERS_DIR"]) / "2002.11298"
+    if os.environ.get("GAUSSIANX_PAPERS_DIR")
+    else BENCH_DIR / "_orig_paper_src"
 )
 
 # Exact experimental reference points extracted from the vector PDFs of arXiv:2002.11298
@@ -94,9 +94,6 @@ def _trim_whitespace(img: Image.Image, pad: int = 8) -> Image.Image:
 
 def render_original_webps() -> None:
     """Render all 6 original PDF figures from arXiv:2002.11298 to crisp WebP images."""
-    if ORIG_SRC_DIR is None or not ORIG_SRC_DIR.exists():
-        print("[warn] Original source dir not set (GAUSSIANX_2002_11298_SRC); skipping original WebP rendering.")
-        return
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     mapping = [
         ("numstat.pdf", "orig_2002_fig1.webp"),

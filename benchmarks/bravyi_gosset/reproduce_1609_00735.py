@@ -31,8 +31,6 @@ PYTHONPATH="$PWD/src" .venv/bin/python benchmarks/bravyi_gosset/reproduce_1609_0
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import os
 from pathlib import Path
@@ -44,14 +42,13 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import gaussianx as ng
 from gaussianx import fock, minimizers, plotting, vqs
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli
+from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import impurity_rank as ir
 from gaussianx.observable import non_gaussianity as ng_obs
 
@@ -94,16 +91,8 @@ class BravyiGossetSuiteConfig(Config):
     resources: Resources = Resources()
 
 
-def _fig_to_pdf_and_webp(fig: plt.Figure, pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
-    pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    webp_path.parent.mkdir(parents=True, exist_ok=True)
-    plotting.savepdf(fig, pdf_path)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", pad_inches=0.08)
-    buf.seek(0)
-    img = Image.open(buf).convert("RGB")
-    img.save(webp_path, "WEBP", quality=92, method=6)
-    plt.close(fig)
+def _fig_to_pdf_and_webp(fig: plt.Figure, pdf_path: Path, webp_path: Path) -> None:
+    plotting.savefig(fig, pdf_path, webp=webp_path, close=True)
 
 
 # ---------------------------------------------------------------------------
@@ -598,36 +587,39 @@ def plot_all(d1: dict, d2: dict, d3: dict) -> None:
 
 
 def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
-    with (HERE / "table_eq72_1609_00735.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["n", "U", "published_eq72", "E_chi1", "E_chi2", "E_chi3", "E_exact_fock", "chi2_minus_pub", "chi3_minus_pub"])
-        for i_n, n_val in enumerate(d2["sizes"]):
-            for i_u, U_val in enumerate(d2["couplings"]):
-                pub = d2["E_pub"][i_u, i_n]
-                ex = d2["E_exact"][i_u, i_n]
-                w.writerow([
-                    int(n_val),
-                    f"{U_val:.1f}",
-                    f"{pub:.6f}" if np.isfinite(pub) else "",
-                    f"{d2['E_chi1'][i_u, i_n]:.9f}",
-                    f"{d2['E_chi2'][i_u, i_n]:.9f}",
-                    f"{d2['E_chi4'][i_u, i_n]:.9f}",
-                    f"{ex:.9f}" if np.isfinite(ex) else "",
-                    f"{d2['E_chi2'][i_u, i_n] - pub:.2e}" if np.isfinite(pub) else "",
-                    f"{d2['E_chi4'][i_u, i_n] - pub:.2e}" if np.isfinite(pub) else "",
-                ])
+    rows = []
+    for i_n, n_val in enumerate(d2["sizes"]):
+        for i_u, U_val in enumerate(d2["couplings"]):
+            pub = d2["E_pub"][i_u, i_n]
+            ex = d2["E_exact"][i_u, i_n]
+            rows.append([
+                int(n_val),
+                f"{U_val:.1f}",
+                f"{pub:.6f}" if np.isfinite(pub) else "",
+                f"{d2['E_chi1'][i_u, i_n]:.9f}",
+                f"{d2['E_chi2'][i_u, i_n]:.9f}",
+                f"{d2['E_chi4'][i_u, i_n]:.9f}",
+                f"{ex:.9f}" if np.isfinite(ex) else "",
+                f"{d2['E_chi2'][i_u, i_n] - pub:.2e}" if np.isfinite(pub) else "",
+                f"{d2['E_chi4'][i_u, i_n] - pub:.2e}" if np.isfinite(pub) else "",
+            ])
+    write_rows(
+        HERE / "table_eq72_1609_00735.csv",
+        rows,
+        ["n", "U", "published_eq72", "E_chi1", "E_chi2", "E_chi3", "E_exact_fock", "chi2_minus_pub", "chi3_minus_pub"],
+    )
 
-    with (HERE / "bath_compression_siam.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["U", "k_active", "energy_error", "corollary1_bound"])
-        for iu, U in enumerate(d3["siam_Us"]):
-            for ik, k_act in enumerate(d3["k_active_grid"]):
-                w.writerow([
-                    f"{U:.1f}",
-                    int(k_act),
-                    f"{d3['siam_comp_errs'][iu, ik]:.3e}",
-                    f"{d3['siam_trunc_bounds'][iu, ik]:.3e}",
-                ])
+    rows = [
+        [
+            f"{U:.1f}",
+            int(k_act),
+            f"{d3['siam_comp_errs'][iu, ik]:.3e}",
+            f"{d3['siam_trunc_bounds'][iu, ik]:.3e}",
+        ]
+        for iu, U in enumerate(d3["siam_Us"])
+        for ik, k_act in enumerate(d3["k_active_grid"])
+    ]
+    write_rows(HERE / "bath_compression_siam.csv", rows, ["U", "k_active", "energy_error", "corollary1_bound"])
 
 
 def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:

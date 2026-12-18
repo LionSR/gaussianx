@@ -36,6 +36,7 @@ from .spaces import (
     SpinFock,
     _apply_local_matrix_on_axis,
     _as_fock_space,
+    _kron_list,
     _space_dim,
     _space_sector,
 )
@@ -1055,8 +1056,8 @@ def _find_bose_fermi_axes(space: ProductSpace) -> tuple[int, int]:
     ]
     if len(b_axes) != 1 or len(f_axes) != 1:
         raise ValueError(
-            "bose_fermi_density / DensityPhonon requires a ProductSpace with exactly "
-            f"one BosonFock factor and one FermionFock/SpinSectorSpace factor; got {space.sector}."
+            "Expected a ProductSpace with exactly one BosonFock factor and one "
+            f"FermionFock/SpinSectorSpace factor; got {space.sector}."
         )
     return b_axes[0], f_axes[0]
 
@@ -1072,7 +1073,7 @@ def _fermion_density_matrix_for_coupling(
         n_s = f_space.n_modes // 2
         return occ[:, :n_s] + occ[:, n_s:]
     raise ValueError(
-        f"Coupling has {n_cols} fermion columns, incompatible with FermionFock(n_modes={f_space.n_modes})."
+        f"Expected {f_space.n_modes} or {f_space.n_modes // 2} fermion columns for FermionFock(n_modes={f_space.n_modes}); got {n_cols}."
     )
 
 
@@ -1494,13 +1495,6 @@ def _decompose_hamiltonian(op: Any, space: FockSpace) -> OperatorSum | None:
         return op.to_operator_sum()
 
     return None
-
-
-def _kron_list(mats: list[Array]) -> Array:
-    out = mats[0]
-    for m in mats[1:]:
-        out = jnp.kron(out, m)
-    return out
 
 
 def _embed_factor_dense(space: ProductSpace, idx: int, mat: Array) -> Array:

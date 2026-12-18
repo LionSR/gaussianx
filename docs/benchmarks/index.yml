@@ -1,0 +1,57 @@
+title: Benchmarks
+
+intro: |-
+  [Explore comparisons and notes](explore.md), choose a system from the [gallery](../illustrations.md), [check the evidence by paper](#paper-coverage) or [help reproduce a figure](queue.md).
+
+notes: |-
+  The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). {tag:open} questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.
+
+running: |-
+  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
+
+  ```sh
+  uv pip install -e '.[benchmarks]'
+  ```
+
+coverage: |-
+  We count each paper once. A {tag:partial} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
+
+  A {tag:full} requires agreement across every numerical figure and table at the reported settings. We note any label corrections. {tag:unconfirmed} means a result differs or a setting had to be inferred. {tag:theory-paper} papers have no numerical figures or tables.
+
+  Figure and table numbers follow the cited arXiv version. Each comparison lists the calculations, independent checks and published reference curves.
+
+# One entry per topic directory, in the order of the sidebar and the paper index.
+# The records in each directory choose their own position with `order`.
+groups:
+  electron_phonon:
+    title: Electron–phonon and superconductivity
+    nav_title: Electrons, spins and phonons
+  bosonic_geometry:
+    title: Bosonic TDVP and variational geometry
+    nav_title: Bosons and geometry
+  spin_glasses:
+    title: Spin glasses and generalized coherent states
+    nav_title: Spin glasses
+  lgt:
+    title: Lattice gauge theories
+  impurities:
+    title: Parity-decoupled quantum impurities
+    nav_title: Spin impurities
+  polarons:
+    title: Continuum polarons and bosonic Kondo
+    nav_title: Polarons and Bose gases
+  lcgs:
+    title: Linear combinations and mixtures of Gaussian states
+    nav_title: Gaussian superpositions
+    intro: |-
+      [Compare superpositions with exact diagonalization](lcgs/gaussian_superpositions.md).
+  open_systems:
+    title: Open systems and non-Gaussian cumulants
+    nav_title: Open systems
+  fermi_hubbard:
+    title: Fermi–Hubbard
+    nav_title: Fermi–Hubbard models
+    id: fermihubbard-gaussian-quartet-non-gaussian-and-dissipative-tdvp
+  gaussian_tn:
+    title: Gaussian tensor networks
+    id: gaussian-tensor-networks-gfpeps-and-chiral-topological-states

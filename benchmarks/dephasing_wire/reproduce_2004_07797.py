@@ -32,8 +32,6 @@ PYTHONPATH="$PWD/src" .venv/bin/python benchmarks/dephasing_wire/reproduce_2004_
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import math
 import os
@@ -46,14 +44,13 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import gaussianx as ng
 from gaussianx import plotting
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli
+from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import dephasing_wire as dw
 
 HERE = Path(__file__).resolve().parent
@@ -74,17 +71,9 @@ class DephasingSuiteConfig(Config):
     resources: Resources = Resources()
 
 
-def _fig_to_pdf_and_webp(fig: plt.Figure, pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
+def _fig_to_pdf_and_webp(fig: plt.Figure, pdf_path: Path, webp_path: Path) -> None:
     """Save timestamp-free PDF and matching 220-DPI WebP."""
-    pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    webp_path.parent.mkdir(parents=True, exist_ok=True)
-    plotting.savepdf(fig, pdf_path)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", pad_inches=0.08)
-    buf.seek(0)
-    img = Image.open(buf).convert("RGB")
-    img.save(webp_path, "WEBP", quality=92, method=6)
-    plt.close(fig)
+    plotting.savefig(fig, pdf_path, webp=webp_path, close=True)
 
 
 def _momentum_distribution(C: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -934,38 +923,45 @@ def plot_all(d2: dict, d3: dict, d5: dict, ds3: dict, dext: dict) -> None:
 
 def _export_csv(d3: dict, d5: dict, dext: dict) -> None:
     """Export compact CSV summary tables for reproducible inspection."""
-    with (HERE / "ness_crossover_2004_07797.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["gamma", "f_N250", "f_N500", "n0_QME_N500", "n0_analytic"])
-        n0_an = np.asarray(dw.local_dephasing_ness_density_origin(jnp.asarray(d3["gammas"]), k_F=math.pi / 4.0))
-        for i in range(len(d3["gammas"])):
-            w.writerow([
-                f"{d3['gammas'][i]:.4f}",
-                f"{d3['f_250'][i]:.6f}",
-                f"{d3['f_500'][i]:.6f}",
-                f"{d3['n0_500'][i]:.6f}",
-                f"{n0_an[i]:.6f}",
-            ])
+    n0_an = np.asarray(dw.local_dephasing_ness_density_origin(jnp.asarray(d3["gammas"]), k_F=math.pi / 4.0))
+    rows = [
+        [
+            f"{d3['gammas'][i]:.4f}",
+            f"{d3['f_250'][i]:.6f}",
+            f"{d3['f_500'][i]:.6f}",
+            f"{d3['n0_500'][i]:.6f}",
+            f"{n0_an[i]:.6f}",
+        ]
+        for i in range(len(d3["gammas"]))
+    ]
+    write_rows(
+        HERE / "ness_crossover_2004_07797.csv",
+        rows,
+        ["gamma", "f_N250", "f_N500", "n0_QME_N500", "n0_analytic"],
+    )
 
-    with (HERE / "sse_zeno_2004_07797.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["gamma", "Delta_LR", "Delta_LR_se", "Delta_diff", "Delta_diff_se"])
-        for i in range(len(d5["gammas_cd"])):
-            w.writerow([
-                f"{d5['gammas_cd'][i]:.4f}",
-                f"{d5['delta_lr_ness'][i]:.6f}",
-                f"{d5['delta_lr_se'][i]:.6f}",
-                f"{d5['delta_diff_ness'][i]:.6f}",
-                f"{d5['delta_diff_se'][i]:.6f}",
-            ])
+    rows = [
+        [
+            f"{d5['gammas_cd'][i]:.4f}",
+            f"{d5['delta_lr_ness'][i]:.6f}",
+            f"{d5['delta_lr_se'][i]:.6f}",
+            f"{d5['delta_diff_ness'][i]:.6f}",
+            f"{d5['delta_diff_se'][i]:.6f}",
+        ]
+        for i in range(len(d5["gammas_cd"]))
+    ]
+    write_rows(
+        HERE / "sse_zeno_2004_07797.csv",
+        rows,
+        ["gamma", "Delta_LR", "Delta_LR_se", "Delta_diff", "Delta_diff_se"],
+    )
 
-    with (HERE / "diffusive_wire_ness.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["gamma", "L", "current_I", "I_times_L"])
-        for ig, g in enumerate(dext["gammas_diff"]):
-            for iL, L_val in enumerate(dext["Ls_diff"]):
-                I_val = float(dext["currents"][ig, iL])
-                w.writerow([f"{g:.4f}", int(L_val), f"{I_val:.8f}", f"{I_val * int(L_val):.8f}"])
+    rows = []
+    for ig, g in enumerate(dext["gammas_diff"]):
+        for iL, L_val in enumerate(dext["Ls_diff"]):
+            I_val = float(dext["currents"][ig, iL])
+            rows.append([f"{g:.4f}", int(L_val), f"{I_val:.8f}", f"{I_val * int(L_val):.8f}"])
+    write_rows(HERE / "diffusive_wire_ness.csv", rows, ["gamma", "L", "current_I", "I_times_L"])
 
 
 def _run_suite(cfg: DephasingSuiteConfig, run: Run) -> None:

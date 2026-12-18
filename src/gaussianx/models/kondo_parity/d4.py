@@ -29,11 +29,11 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import driver, lattice, minimizers
+from ... import driver, lattice, minimizers, solvers
 from ...gaussian import fermion_twist, fermions
 from ...vqs import FermionGaussian
 from ...vqs._base import _EnergyState, fermion_field
-from ._common import SpinCorrelations
+from ._common import SpinCorrelations, _bdg_gap_step
 from .seeds import _bcs_even_and_singlet_states
 
 
@@ -714,32 +714,30 @@ def sc_kondo_square_2d_d4(
     )
 
 
+@jax.jit
+def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter):
+    def step(d_orb):
+        d_new = jnp.zeros_like(d_orb)
+        for hk, oid_k, mult_k in zip(h_blocks, oid_blocks, multiplicities, strict=True):
+            if hk.shape[0]:
+                d_new = d_new.at[oid_k].add(mult_k * _bdg_gap_step(hk, d_orb[oid_k], U))
+        return jnp.maximum(d_new / w_orb, 1e-5)
+
+    tol = 1e-10
+    d_orb, steps, residual = solvers.fixed_point(step, d0, mixing=0.5, tol=tol, max_steps=n_iter)
+    return jnp.where((residual < tol) & (steps < n_iter), step(d_orb), d_orb)
+
+
 def d4_sc_bulk_gap(
     geom: D4SquareGeometry, U: float, *, n_iter: int = 40
 ) -> np.ndarray:
     r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit."""
-    w_orb = np.asarray(geom.w_orb)
-    d_orb = np.full(geom.n_orb, max(0.25 * float(U), 0.05), dtype=np.float64)
-    for _ in range(n_iter):
-        d_new = np.zeros(geom.n_orb, dtype=np.float64)
-        for hk_j, oid_j, mult_k in zip(
-            geom.h_blocks, geom.oid_blocks, geom.multiplicities, strict=True
-        ):
-            hk = np.asarray(hk_j, dtype=np.float64)
-            oid_k = np.asarray(oid_j, dtype=np.int32)
-            mk = hk.shape[0]
-            dk = d_orb[oid_k]
-            H_sub = np.block([[hk, np.diag(dk)], [np.diag(dk), -hk.T]])
-            _, ev = np.linalg.eigh(0.5 * (H_sub + H_sub.T))
-            pos = ev[:, mk:]
-            pair_k = float(U) * np.sum(pos[:mk, :] * pos[mk:, :], axis=1)
-            np.add.at(d_new, oid_k, mult_k * pair_k)
-        d_next = np.maximum(d_new / w_orb, 1e-5)
-        if np.max(np.abs(d_next - d_orb)) < 1e-10:
-            d_orb = d_next
-            break
-        d_orb = 0.5 * d_orb + 0.5 * d_next
-    return d_orb
+    d0 = jnp.full((geom.n_orb,), max(0.25 * float(U), 0.05), dtype=jnp.float64)
+    return np.array(
+        _d4_bulk_gap_loop(
+            geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
+        )
+    )
 
 
 def d4_bcs_parity_seeds(

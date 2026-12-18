@@ -8,7 +8,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import pathlib
 import time
 
@@ -21,6 +20,7 @@ from gaussianx import plotting
 from gaussianx.models import lgt
 from gaussianx.operator import SU2Gauge1D
 from gaussianx.vqs import FermionGaussian
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -100,10 +100,7 @@ def compute_table1() -> dict[tuple[float, float], tuple[float, FermionGaussian]]
         )
 
     csv_path = OUT_DIR / "table1_su2_vacuum.csv"
-    with csv_path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(csv_path, rows)
     return vac_map
 
 
@@ -272,27 +269,16 @@ def compute_fig4_5(vac_map: dict[tuple[float, float], tuple[float, FermionGaussi
                 )
         print(f"  Column {col_tag} done in {time.perf_counter() - t_col:.1f}s.", flush=True)
 
-    with (OUT_DIR / "fig4_su2_static.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(pot_rows[0].keys()))
-        w.writeheader()
-        w.writerows(pot_rows)
+    write_rows(OUT_DIR / "fig4_su2_static.csv", pot_rows)
 
-    with (OUT_DIR / "fig4_su2_flux.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(flux_rows[0].keys()))
-        w.writeheader()
-        w.writerows(flux_rows)
+    write_rows(OUT_DIR / "fig4_su2_flux.csv", flux_rows)
 
-    with (OUT_DIR / "fig5_su2_correlations.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(cdyn_rows[0].keys()))
-        w.writeheader()
-        w.writerows(cdyn_rows)
+    write_rows(OUT_DIR / "fig5_su2_correlations.csv", cdyn_rows)
 
 
 def plot_fig4() -> None:
-    with (OUT_DIR / "fig4_su2_static.csv").open("r", newline="") as f:
-        pot_rows = list(csv.DictReader(f))
-    with (OUT_DIR / "fig4_su2_flux.csv").open("r", newline="") as f:
-        flux_rows = list(csv.DictReader(f))
+    pot_rows = read_rows(OUT_DIR / "fig4_su2_static.csv")
+    flux_rows = read_rows(OUT_DIR / "fig4_su2_flux.csv")
 
     cols = [
         ("m1_g1", r"$m=1,\; g=1$", 5, 23),
@@ -389,8 +375,7 @@ def plot_fig4() -> None:
 
 
 def plot_fig5() -> None:
-    with (OUT_DIR / "fig5_su2_correlations.csv").open("r", newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_rows(OUT_DIR / "fig5_su2_correlations.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.4))

@@ -45,6 +45,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 4. **Verification of claims:**
    - Check theorem statements, parameter regimes, counts, paper titles, arXiv identifiers, and numerical results directly against source files or freshly executed runs.
    - Distinguish analytical identities from numerical or variational approximations. A thermal Gibbs state and a Rényi-2 optimum at the same inverse temperature are generally distinct states.
+   - For benchmark differences, use the [reproduction protocol](docs/benchmarks/protocol.md). Keep the stated settings as a baseline, try alternatives supported by the paper where useful, and distinguish inferred settings from open questions.
 
 ## 3. JAX, PyTree, and numerical rules
 
@@ -78,7 +79,8 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Use raw strings (`r"""..."""`) in NumPy-style docstrings under `src/gaussianx/` with LaTeX math (`$...$` inline, `$$...$$` display) for mathematical expressions. Avoid `\operatorname{...}` and `\bm{...}` (use `\mathrm{...}` and `\mathbf{...}`), and keep `$...$` out of Markdown headings.
 - Insert a blank line before Markdown bullet lists (`- ...`) so Python-Markdown parses list blocks properly.
 - Keep zero Python `SyntaxWarning`s: `python3 -W error -m py_compile` must pass on every source file.
-- Update `docs/` and `benchmarks/README.md` when adding public modules or completed benchmarks.
+- Update `docs/` when adding public modules. A completed benchmark adds its own record under `docs/benchmarks/<topic>/` and edits no shared list ([Add a paper](docs/scripts/README.md#add-a-paper)).
+- Follow the [reproduction philosophy](docs/benchmarks/protocol.md#reproduction-philosophy) and [benchmark authoring guide](docs/scripts/README.md#benchmark-pages). Record each claim against the paper’s own references. Reuse the shared data, tags and templates for the ledger, queue and website.
 
 ### Figures (`gaussianx.plotting`)
 
@@ -89,6 +91,14 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 - Write new simulation drivers and HPC parameter sweeps with `gaussianx.experiment`: declare typed parameters as `Config` / `Choice` structs (excluding hardware settings via `Resources` and continuation counters via an `identity` property), store outputs in content-addressed `Run` directories via `cache_or_run`, and expose entry points through `run_cli` / `subcommand_cli` (`tyro`) for typed parameter validation and deterministic directory naming.
 - Keep `tyro` and `pandas` optional (`[benchmarks]` extra) via lazy imports in library code; inspect sweeps from the terminal with `python -m gaussianx.experiment {list,show,table}`.
+
+### Running benchmarks (profile first, then scale)
+
+- **Time a small instance before scaling a stage.** Check that the kernel compiles once, is batched with `jax.vmap` / `jax.lax.scan` over trajectories, parameter points, and random starts, and neither loops in Python nor recompiles per parameter point. Fix the code before requesting more cores.
+- **Put general speedups in the library.** A faster kernel, a better algorithm, or a compile-once batched evaluation belongs in `src/gaussianx/` at the lowest layer where it is reusable, extends an existing primitive instead of duplicating it, and comes with a test. Only per-figure choices (job splitting, grids, sample counts) stay in the benchmark script; do not add a fast path that serves a single figure.
+- **Report measurements.** Give wall time before and after a code change on the same instance, and the agreement of the results to roundoff.
+- **Run long computations as batch jobs.** Anything beyond about a minute of wall time (benchmark stages, sweeps, exact diagonalization, slow test runs) goes to a cluster through the scheduler, never to a workstation or a login node. Job scripts and cluster paths stay out of the repository.
+- **Request the cores a job uses.** Compare CPU time with elapsed time a few minutes into a job and resize the request; prefer several right-sized jobs to one oversized job. Do not cancel an advanced job unless a code or parameter change invalidates its result.
 
 ## 5. Verification commands
 

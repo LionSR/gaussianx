@@ -210,6 +210,7 @@ def test_zolotarev_rational_sqrt_accuracy_and_bounds():
         assert float(ir.zolotarev_sqrt_error(1.0e-2, 12)) < 1.0e-13
 
 
+@pytest.mark.slow
 def test_bravyi_gosset_bath_compression_and_gaussian_sum_rank_convergence():
     """Exact bath_natural_orbitals reconstruction, exponential decay, and monotonic GaussianSum convergence."""
     with jax.enable_x64():

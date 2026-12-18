@@ -1,0 +1,83 @@
+title: Reproduction protocol
+
+intro: |-
+  Pick one claim in the [queue](queue.md). Search for its task ID in [existing pull requests](https://github.com/LionSR/gaussianx/pulls) and check the saved data first. A citation or a single row of data can answer a question.
+
+philosophy:
+  title: Reproduction philosophy
+  principles:
+    - title: Start with the published claim
+      body: Follow the cited version’s figure, panel, table or equation numbers. Put the evidence beside the result it concerns, even when one local plot combines several figures.
+    - title: Record each fact once
+      body: Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
+    - title: Use categories that work across papers
+      body: In [the Hubbard–Holstein example](electron_phonon/wang_2020_ngsed.md#arxiv191001792-fig-2-ngsed-iteration-convergence), {tag:partial} describes coverage and {tag:size} explains what differs. The actual site counts belong beside the figure and remain searchable.
+    - title: Give the result a fair test
+      body: Keep the published settings as a baseline. If the context suggests a physically plausible convention or parameter, explain why, try it and check an independent prediction without retuning where possible. Record both outcomes.
+    - title: Separate impact from certainty
+      body: Score the effect on this claim and the evidence for the difference independently. Either score can be left blank. If the evidence runs out, record what agreed, what remains open and the next useful check.
+
+report:
+  version: 1
+  fields:
+    Claim: Include the task ID or study, paper revision and figure, table or panel.
+    Evidence: Link the source line, saved data row or run output. For a new run, include the commit, command and settings.
+    Comparison: What did the paper report? What did you find? Include units and uncertainty where relevant.
+    Limits: What changed or remains unknown? Give the next check if the claim is still open.
+
+example: |-
+  In [Shi et al., Fig. 5(a)](electron_phonon/shi_2018_ngs.md#note-peak-heights-and-widths-in-fig-5), does the first Holstein peak agree?
+
+  In [the saved spectrum](https://github.com/LionSR/gaussianx/blob/2c9e16c68bb2d6b5a0754147e7635ea54fb773f1/benchmarks/overlap/fig5/windows.csv#L3), use `HB`, feature 1, rectangular injection. The position differs by $0.0022\,t_0$, within the reading uncertainty of $0.012\,t_0$. The height lies outside the reading uncertainty.
+
+  {tag:open} The position agrees. The height still needs the original window and damping settings.
+
+proposal: |-
+  Help me propose a task for https://github.com/LionSR/gaussianx.
+  Ask for the paper revision, panel, comparison and optional public credit.
+  Check existing tasks and pull requests for duplicates.
+
+  Read AGENTS.md, docs/benchmarks/protocol.md and docs/scripts/README.md.
+  Use the paper page, references and section anchor. Add a run or check to
+  docs/benchmarks/queue.yml. A question about a note belongs on that note.
+  Give the target, saved settings, observables, first useful input and a
+  concrete comparison. Flag missing sources or settings. Include proposed_by
+  only with permission.
+
+  Run python docs/scripts/benchmark_pages.py and repeat with --check.
+  Show me the diff and draft PR. Wait for approval before publishing.
+
+when_different: |-
+  {tag:inferred} In [the cavity Kondo comparison](impurities/mochida_2024_cavity_kondo.md#note-check-the-electron-count-in-fig-4), neighboring figures suggested a different electron count. It predicted the other sampled points on four curves. The original input remains unconfirmed.
+
+  {tag:open} If several explanations fit or a required input is missing, say what evidence would distinguish them. A discrepancy alone does not establish an error in the paper.
+
+review: |-
+  A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. {tag:matched} closes a run. {tag:verified} closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper.
+
+scoring: |-
+  **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
+
+scales: [severity, confidence]
+legend: [coverage, evidence, work, reason]
+
+examples:
+  - label: A caption swaps two colors
+    link: impurities/wei_2025_sc_kondo.md#note-follow-the-plot-legend-for-the-colors-in-fig-9a
+  - label: A finite grid affects long-distance correlations
+    link: gaussian_tn/kraus_wahl_gfpeps.md#note-check-how-the-grid-changes-the-tail-in-fig-3b
+  - label: A sign changes whether a state is pure
+    link: gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix
+
+run: |-
+  From the repository root with gaussianx installed, check the [purity sign and grid size](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix), ion frequencies, electron count and saved spectra.
+
+  ```sh
+  python benchmarks/methods/check_reproduction.py
+  ```
+
+  With the benchmark dependencies installed, [compare three pump widths](electron_phonon/wang_2020_ngsed.md#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5) without changing the saved results.
+
+  ```sh
+  python benchmarks/ngsed/reproduce_2101_03495.py --check-fig5-widths
+  ```

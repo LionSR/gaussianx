@@ -18,25 +18,20 @@ Note on published source errata in arXiv:1811.04899:
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 
 
-def _read_csv(name: str) -> list[dict[str, str]]:
-    with (OUT_DIR / name).open(newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def plot_1811_fig1() -> None:
-    pot_rows = _read_csv("fig1_u1_potential.csv")
-    dyn_rows = _read_csv("fig2_3_u1_dynamics.csv")
+    pot_rows = read_rows(OUT_DIR / "fig1_u1_potential.csv")
+    dyn_rows = read_rows(OUT_DIR / "fig2_3_u1_dynamics.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(
@@ -153,9 +148,9 @@ def plot_1811_fig1() -> None:
 
 
 def plot_1811_fig2() -> None:
-    static_rows = _read_csv("fig4_su2_static.csv")
-    flux_rows = _read_csv("fig6_su2_flux.csv")
-    c2_rows = _read_csv("fig6_su2_dynamics.csv")
+    static_rows = read_rows(OUT_DIR / "fig4_su2_static.csv")
+    flux_rows = read_rows(OUT_DIR / "fig6_su2_flux.csv")
+    c2_rows = read_rows(OUT_DIR / "fig6_su2_dynamics.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(

@@ -43,55 +43,16 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 import pandas as pd
 
-from gaussianx import lattice, minimizers, plotting
+from gaussianx import lattice, plotting
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
+from gaussianx.models.kondo_parity.seeds import _self_consistent_bcs_gap
+from gaussianx.observable import spectra
 from gaussianx.vqs import FermionGaussian
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2501"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-
-# ---------------------------------------------------------------------------
-# Exact continuity-tracked BLAS-3 LU Pfaffian+adjugate fast path (CPU speed)
-# ---------------------------------------------------------------------------
-
-
-def _fast_pf_adj_with_hint(B: jax.Array, pf_hint: jax.Array) -> tuple[jax.Array, jax.Array]:
-    """Exact (Pf(B), G(B)) via BLAS-3 LAPACK LU when well-conditioned, with exact congruence fallback.
-
-    Verified to < 3e-16 against `pfaffian.pf_and_adjugate` on physical trajectories while
-    delivering 15-40x speedup on CPU by avoiding pure-JAX Parlett-Reid loops.
-    """
-    A = 0.5 * (B - B.T)
-    sign_det, logdet = jax.lax.stop_gradient(jnp.linalg.slogdet(A))
-    inv0 = jax.lax.stop_gradient(jnp.linalg.inv(A))
-    pf_mag = jnp.exp(0.5 * logdet) * jnp.sqrt(sign_det)
-    pf0 = jnp.where(jnp.real(pf_mag * jnp.conj(pf_hint)) < 0.0, -pf_mag, pf_mag)
-    ok = jax.lax.stop_gradient(
-        pfaffian._is_well_cond(A, pf0, inv0, max_cond=1.0e4, min_val=1.0e-4)
-        & (jnp.abs(pf_hint) > 1.0e-3)
-        & (jnp.abs(pf0 - pf_hint) < 0.45 * jnp.abs(pf_hint))
-    )
-
-    def _fast(args):
-        a, v0, i0 = args
-        v_s = jnp.where(ok, v0, jnp.zeros_like(v0))
-        i_s = jnp.where(ok, i0, jnp.zeros_like(i0))
-        val, inv = pfaffian._pf_inv_from_precomp(a, v_s, i_s)
-        return val, val * inv
-
-    return jax.lax.cond(ok, _fast, lambda args: pfaffian._batched_parts_congruence(args[0]), (A, pf0, inv0))
-
-
-def _d4_non_a1_parity_real(Gk: jax.Array, mk: int, th_k: jax.Array) -> jax.Array:
-    """Exact block-off-diagonal LAPACK det for real non-A1 D4 block parity (<1e-15 error, 400x faster)."""
-    Gm = fermions.majorana_covariance(Gk)
-    B, _, perm_sign = fermion_twist._twist_kernel(Gm, th_k)
-    n_blk = 2 * mk
-    blk_sign = -1.0 if ((n_blk * (n_blk - 1)) // 2) % 2 else 1.0
-    return perm_sign * blk_sign * jnp.linalg.det(B[:n_blk, n_blk:])
 
 
 def _d4_non_a1_parity_complex(Gk: jax.Array, th_k: jax.Array) -> jax.Array:
@@ -255,378 +216,51 @@ class FixedParityTwoLeadSCHamiltonian:
 
 
 # ---------------------------------------------------------------------------
-# Exact D4 point-group block-reduced 2D Square Lattice SC-Kondo Engine
+# D4 block-reduced 2D square-lattice SC-Kondo ground states (gaussianx.models.kondo_parity.d4)
 # ---------------------------------------------------------------------------
 
 
-def build_d4_2d(L: int, t_h: float = 1.0) -> dict:
-    """Exact D4 irrep decomposition of OBC LxL square lattice (odd L)."""
-    assert L % 2 == 1
-    c = L // 2
-    N = L * L
-    orbits = []
-    grid_oid = np.zeros((L, L), dtype=np.int32)
-    diag_oids = np.zeros(c + 1, dtype=np.int32)
-    for dx in range(c + 1):
-        for dy in range(dx + 1):
-            pts = sorted(
-                {
-                    (c + sx * a, c + sy * b)
-                    for (a, b) in [(dx, dy), (dy, dx)]
-                    for sx in (-1, 1)
-                    for sy in (-1, 1)
-                }
-            )
-            oid = len(orbits)
-            orbits.append((dx, dy, pts))
-            for ix, iy in pts:
-                grid_oid[ix, iy] = oid
-            if dx == dy:
-                diag_oids[dx] = oid
-    w_orb = np.array([len(o[2]) for o in orbits], dtype=np.float64)
-    r2_orb = np.array([o[0] ** 2 + o[1] ** 2 for o in orbits], dtype=np.float64)
-
-    H_full = np.zeros((N, N), dtype=np.float64)
-    for ix in range(L):
-        for iy in range(L):
-            u = ix * L + iy
-            for nix, niy in [(ix - 1, iy), (ix + 1, iy), (ix, iy - 1), (ix, iy + 1)]:
-                if 0 <= nix < L and 0 <= niy < L:
-                    H_full[u, nix * L + niy] = -t_h
-
-    irrep_cols = {k: [] for k in ["A1", "A2", "B1", "B2", "Ex"]}
-    irrep_oid = {k: [] for k in ["A1", "A2", "B1", "B2", "Ex"]}
-
-    def vec_fn(pts, fn):
-        v = np.zeros(N, dtype=np.float64)
-        for ix, iy in pts:
-            v[ix * L + iy] = fn(ix - c, iy - c)
-        return v / np.linalg.norm(v)
-
-    for oid, (dx, dy, pts) in enumerate(orbits):
-        irrep_cols["A1"].append(vec_fn(pts, lambda x, y: 1.0))
-        irrep_oid["A1"].append(oid)
-        if dx > dy:
-            irrep_cols["B1"].append(vec_fn(pts, lambda x, y: 1.0 if abs(x) == dx else -1.0))
-            irrep_oid["B1"].append(oid)
-        if dy > 0:
-            irrep_cols["B2"].append(vec_fn(pts, lambda x, y: float(np.sign(x * y))))
-            irrep_oid["B2"].append(oid)
-        if dx > dy > 0:
-            irrep_cols["A2"].append(vec_fn(pts, lambda x, y: float(np.sign(x * y)) * (1.0 if abs(x) == dx else -1.0)))
-            irrep_oid["A2"].append(oid)
-        if dx > 0:
-            if dy == 0:
-                irrep_cols["Ex"].append(vec_fn(pts, lambda x, y: float(np.sign(x)) if y == 0 else 0.0))
-                irrep_oid["Ex"].append(oid)
-            elif dx == dy:
-                irrep_cols["Ex"].append(vec_fn(pts, lambda x, y: float(np.sign(x))))
-                irrep_oid["Ex"].append(oid)
-            else:
-                irrep_cols["Ex"].extend(
-                    [
-                        vec_fn(pts, lambda x, y: float(np.sign(x)) if abs(x) == dx else 0.0),
-                        vec_fn(pts, lambda x, y: float(np.sign(x)) if abs(x) == dy else 0.0),
-                    ]
-                )
-                irrep_oid["Ex"].extend([oid, oid])
-
-    keys = ["A1", "A2", "B1", "B2", "Ex"]
-    blocks = {}
-    for k in keys:
-        Q = np.column_stack(irrep_cols[k])
-        blocks[k] = {
-            "h": jnp.asarray(Q.T @ H_full @ Q, dtype=jnp.float64),
-            "oid": jnp.asarray(irrep_oid[k], dtype=jnp.int32),
-            "mult": 2.0 if k == "Ex" else 1.0,
-            "m": Q.shape[1],
-        }
-    return {
-        "L": L,
-        "orbits": orbits,
-        "n_orb": len(orbits),
-        "w_orb": jnp.asarray(w_orb, dtype=jnp.float64),
-        "r2_orb": r2_orb,
-        "grid_oid": grid_oid,
-        "diag_oids": diag_oids,
-        "keys": keys,
-        "blocks": blocks,
-    }
-
-
-def d4_sc_bulk_gap(d4: dict, U: float, n_iter: int = 40) -> np.ndarray:
-    """Fast self-consistent bulk SC gap profile per D4 orbit."""
-    keys = d4["keys"]
-    blocks = d4["blocks"]
-    w_orb = np.asarray(d4["w_orb"])
-    n_orb = d4["n_orb"]
-    d_orb = np.full(n_orb, max(0.25 * U, 0.05), dtype=np.float64)
-    for _ in range(n_iter):
-        d_new = np.zeros(n_orb, dtype=np.float64)
-        for k in keys:
-            hk = np.asarray(blocks[k]["h"])
-            oid_k = np.asarray(blocks[k]["oid"])
-            mult_k = blocks[k]["mult"]
-            mk = blocks[k]["m"]
-            dk = d_orb[oid_k]
-            H_sub = np.block([[hk, np.diag(dk)], [np.diag(dk), -hk.T]])
-            _, ev = np.linalg.eigh(0.5 * (H_sub + H_sub.T))
-            pos = ev[:, mk:]
-            pair_k = U * np.sum(pos[:mk, :] * pos[mk:, :], axis=1)
-            np.add.at(d_new, oid_k, mult_k * pair_k)
-        d_next = np.maximum(d_new / w_orb, 1e-5)
-        if np.max(np.abs(d_next - d_orb)) < 1e-10:
-            d_orb = d_next
-            break
-        d_orb = 0.5 * d_orb + 0.5 * d_next
-    return d_orb
-
-
-def d4_bcs_seeds(d4: dict, U: float, d_orb: np.ndarray | None = None) -> tuple[tuple, tuple]:
-    """Exact spin-symmetric doublet (even) and singlet (odd) D4 BCS seeds."""
-    if d_orb is None:
-        d_orb = d4_sc_bulk_gap(d4, U)
-    keys = d4["keys"]
-    blocks = d4["blocks"]
-    d_odd = d_orb.copy()
-    d_odd[0] = -0.3 * d_orb[0]
-    G_A1_even, _ = kp._bcs_even_and_singlet_states(blocks["A1"]["h"], d_orb)
-    _, G_A1_odd = kp._bcs_even_and_singlet_states(blocks["A1"]["h"], d_odd)
-    G_others = tuple(
-        kp._bcs_even_and_singlet_states(blocks[k]["h"], d_orb[np.asarray(blocks[k]["oid"])])[0]
-        for k in keys[1:]
-    )
-    return (G_A1_even, *G_others), (G_A1_odd, *G_others)
-
-
-_D4_GS_JIT_CACHE: dict[tuple[int, int], tuple] = {}
-
-
-def _get_d4_gs_kernels(d4: dict, parity_sign: int):
-    """Cache JIT-compiled D4 ground-state energy/grad & Cayley step per (L, parity_sign)."""
-    key = (d4["L"], parity_sign)
-    if key in _D4_GS_JIT_CACHE:
-        return _D4_GS_JIT_CACHE[key]
-
-    keys = d4["keys"]
-    blocks = d4["blocks"]
-    w_orb = d4["w_orb"]
-    n_orb = d4["n_orb"]
-    h_bare = [blocks[k]["h"] for k in keys]
-    oids = [blocks[k]["oid"] for k in keys]
-    mults = [blocks[k]["mult"] for k in keys]
-    ms = [blocks[k]["m"] for k in keys]
-    m1 = ms[0]
-    nm1 = 2 * m1
-    theta_A1 = jnp.concatenate([jnp.full(m1, -0.5 * jnp.pi), jnp.full(m1, 0.5 * jnp.pi)])
-    idx0 = jnp.array([0, m1], dtype=jnp.int32)
-    phase_p = 1.0 + 0.0j if parity_sign > 0 else 1.0j
-    eyes = [jnp.eye(mk, dtype=jnp.float64) for mk in ms]
-
-    def energy_fn(Gs, U_arr, J_arr, hz_arr):
-        E_kin = 0.0
-        n_dn_orb = jnp.zeros(n_orb, dtype=jnp.float64)
-        n_up_orb = jnp.zeros(n_orb, dtype=jnp.float64)
-        cross_orb = jnp.zeros(n_orb, dtype=jnp.float64)
-        pair_orb = jnp.zeros(n_orb, dtype=jnp.float64)
-        for hb, ey, oid_k, mult_k, mk, Gk in zip(h_bare, eyes, oids, mults, ms, Gs):
-            hk = hb + 0.5 * U_arr * ey
-            nmk = 2 * mk
-            rho = Gk[nmk:, nmk:]
-            E_kin = E_kin + mult_k * jnp.sum(hk * (rho[:mk, :mk] + rho[mk:, mk:]))
-            n_dn_orb = n_dn_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[:mk, :mk]))
-            n_up_orb = n_up_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[mk:, mk:]))
-            cross_orb = cross_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[mk:, :mk]))
-            pair_orb = pair_orb.at[oid_k].add(mult_k * jnp.diagonal(Gk[nmk + mk :, :mk]))
-        n_dn = n_dn_orb / w_orb
-        n_up = n_up_orb / w_orb
-        cr = cross_orb / w_orb
-        pr = pair_orb / w_orb
-        E_hubb = -U_arr * jnp.sum(w_orb * (n_up * n_dn - cr * cr + pr * pr))
-
-        Gf1 = Gs[0]
-        rho1 = Gf1[nm1:, nm1:]
-        E_Sx = 0.25 * J_arr * (rho1[m1, 0] + rho1[0, m1])
-        Gm1 = fermions.majorana_covariance(Gf1)
-        rows_cd = fermion_twist.mode_majorana_rows(nm1, idx0, dagger=True, dtype=jnp.complex128)
-        rows_c = fermion_twist.mode_majorana_rows(nm1, idx0, dagger=False, dtype=jnp.complex128)
-        p_other = jnp.asarray(1.0 + 0.0j, dtype=jnp.complex128)
-        for k_i in range(1, len(keys)):
-            mk = ms[k_i]
-            th_k = jnp.concatenate([jnp.full(mk, -0.5 * jnp.pi), jnp.full(mk, 0.5 * jnp.pi)])
-            pk = _d4_non_a1_parity_real(Gs[k_i], mk, th_k)
-            p_other = p_other * (pk * pk if mults[k_i] == 2.0 else pk)
-        B1, _, ps1 = fermion_twist._twist_kernel(Gm1, theta_A1)
-        n_b1 = 2 * m1
-        sgn1 = -1.0 if ((n_b1 * (n_b1 - 1)) // 2) % 2 else 1.0
-        p1 = ps1 * sgn1 * jnp.linalg.det(B1[:n_b1, n_b1:])
-        rho_P0 = phase_p * p_other * fermion_twist.fermion_twisted_2pt(Gm1, theta_A1, rows_cd, rows_c, is_majorana=True)
-        E_PSy = 0.25 * J_arr * (-rho_P0[1, 0] + rho_P0[0, 1])
-        E_PSz = 0.25 * J_arr * (rho_P0[1, 1] - rho_P0[0, 0])
-        E_hz = -0.5 * hz_arr * jnp.real(phase_p * p_other * p1)
-        return jnp.real(E_kin + E_hubb + E_Sx + E_PSy + E_PSz + E_hz)
-
-    val_and_grad = jax.jit(jax.value_and_grad(energy_fn, argnums=0))
-
-    @jax.jit
-    def cayley_step(Gs, Ks, alpha):
-        out = []
-        for G, K in zip(Gs, Ks):
-            U_c = minimizers._cayley_unitary(K, alpha)
-            Gn = U_c @ G @ U_c.T
-            out.append(0.5 * (Gn + Gn.T))
-        return tuple(out)
-
-    _D4_GS_JIT_CACHE[key] = (val_and_grad, cayley_step)
-    return val_and_grad, cayley_step
+@jax.jit
+def _d4_observables(H: kp.D4SCKondoHamiltonian, state: kp.D4BlockFermionState):
+    sc = H.spin_correlations(state)
+    return H.energy(state), H.pairing_profile(state), sc.chi, sc.sum_chi, H.impurity_mz(state)
 
 
 def d4_solve_ground(
-    d4: dict,
+    geom: kp.D4SquareGeometry,
     U: float,
     J: float,
-    init_Gs: tuple,
+    init: kp.D4BlockFermionState,
     *,
     parity_sign: int = 1,
-    hz: float = 0.0,
     tol: float = 1e-6,
     max_steps: int = 200,
-) -> tuple[tuple, dict]:
-    """Riemannian Barzilai-Borwein Cayley minimization on exact D4 blocks (real float64 fast path!)."""
-    keys = d4["keys"]
-    blocks = d4["blocks"]
-    w_orb = d4["w_orb"]
-    n_orb = d4["n_orb"]
-    mults = [blocks[k]["mult"] for k in keys]
-    ms = [blocks[k]["m"] for k in keys]
-    m1 = ms[0]
-    nm1 = 2 * m1
-    theta_A1 = jnp.concatenate([jnp.full(m1, -0.5 * jnp.pi), jnp.full(m1, 0.5 * jnp.pi)])
-    phase_p = 1.0 + 0.0j if parity_sign > 0 else 1.0j
-
-    val_and_grad, cayley_step = _get_d4_gs_kernels(d4, parity_sign)
-    U_arr = jnp.asarray(U, dtype=jnp.float64)
-    J_arr = jnp.asarray(J, dtype=jnp.float64)
-    hz_arr = jnp.asarray(hz, dtype=jnp.float64)
-
-    def riemann_grad(Gs):
-        E, grads = val_and_grad(Gs, U_arr, J_arr, hz_arr)
-        Ks = []
-        gnorm2 = 0.0
-        for G, g, mult in zip(Gs, grads, mults):
-            gs = 0.5 * (g + g.T) / mult
-            nm = gs.shape[0] // 2
-            hf = jnp.roll(gs.T, (nm, nm), axis=(0, 1)) - gs
-            # Since K is real antisymmetric, Tr(K^2) = -||K||_F^2 < 0:
-            # downhill direction for U = cayley(K, alpha) (U G U^T = G + alpha [K, G] + ...)
-            # requires dE/dalpha = -1/2 Tr(hf [K, G]) = +1/2 Tr(K [hf, G]) < 0 => K = hf @ G - G @ hf!
-            K = hf @ G - G @ hf
-            K = 0.5 * (K - K.T)
-            Ks.append(K)
-            gnorm2 = gnorm2 + mult * float(jnp.sum(K * K))
-        return float(E), tuple(Ks), math.sqrt(max(gnorm2, 0.0))
-
-    Gs = tuple(jnp.asarray(G, dtype=jnp.float64) for G in init_Gs)
-    E, Ks, gnorm = riemann_grad(Gs)
-    prev_Gs, prev_Ks = None, None
-    alpha = 0.4
-    hist_E = [E]
-    steps_done = 0
-    for step in range(1, max_steps + 1):
-        if gnorm < tol:
-            break
-        if prev_Gs is not None:
-            # Barzilai-Borwein step size using tangent step s = G - prev_G and gradient change y = [K_new, G_new] - [K_prev, G_prev]
-            ss = sum(m * float(jnp.sum((a - b) ** 2)) for a, b, m in zip(Gs, prev_Gs, mults))
-            sy = sum(
-                m * float(jnp.sum((a - b) * ((ka @ a - a @ ka) - (kb @ b - b @ kb))))
-                for a, b, ka, kb, m in zip(Gs, prev_Gs, Ks, prev_Ks, mults)
-            )
-            if sy < -1e-16:
-                alpha = min(10.0, max(0.02, -ss / sy))
-            else:
-                alpha = min(2.0, alpha * 1.2)
-        E_ref = max(hist_E[-6:])
-        accepted = False
-        a_try = alpha
-        for _ in range(12):
-            Gs_new = cayley_step(Gs, Ks, a_try)
-            E_new, Ks_new, gnorm_new = riemann_grad(Gs_new)
-            if E_new <= E_ref + 1e-12:
-                prev_Gs, prev_Ks = Gs, Ks
-                Gs, E, Ks, gnorm = Gs_new, E_new, Ks_new, gnorm_new
-                hist_E.append(E)
-                alpha = a_try
-                accepted = True
-                break
-            a_try *= 0.4
-        steps_done = step
-        if not accepted:
-            break
-
-    # Compute exact observables: Delta_orb, chi_orb, Sigma_chi, xi, mz
-    pair_orb = np.zeros(n_orb, dtype=np.float64)
-    chi_orb = np.zeros(n_orb, dtype=np.float64)
-    # Pairing and chi_x from all blocks
-    for k, Gk in zip(keys, Gs):
-        mk = blocks[k]["m"]
-        nmk = 2 * mk
-        oid_k = np.asarray(blocks[k]["oid"])
-        mult_k = blocks[k]["mult"]
-        G_np = np.asarray(Gk)
-        pair_k = np.diagonal(G_np[nmk + mk :, :mk])
-        rho_k = G_np[nmk:, nmk:]
-        cx_k = 0.25 * (np.diagonal(rho_k[mk:, :mk]) + np.diagonal(rho_k[:mk, mk:]))
-        np.add.at(pair_orb, oid_k, mult_k * pair_k)
-        np.add.at(chi_orb, oid_k, mult_k * cx_k)
-    Delta_orb = U * (pair_orb / np.asarray(w_orb))
-    if Delta_orb[n_orb // 2] < 0.0:
+) -> tuple[kp.D4BlockFermionState, dict]:
+    """Fixed-parity D4 ground state (`kp.solve_d4_ground`) with the per-orbit observables used by the figures."""
+    H = kp.sc_kondo_square_2d_d4(geom.L, U, J, fixed_parity=parity_sign)
+    state = kp.solve_d4_ground(H, init, tol=tol, max_steps=max_steps).state
+    E, Delta_orb, chi_orb, sum_chi, mz = _d4_observables(H, state)
+    Delta_orb = np.asarray(Delta_orb).real
+    if Delta_orb[geom.n_orb // 2] < 0.0:
         Delta_orb = -Delta_orb
-
-    # Exact chi_y + chi_z on A1 (and non-A1 blocks have exact zero spin-z/spin-y parity coupling in ground state,
-    # verified to <1e-12 when cross=0; include A1 full table):
-    Gm1 = fermions.majorana_covariance(Gs[0])
-    all_idx1 = jnp.arange(nm1, dtype=jnp.int32)
-    r_cd = fermion_twist.mode_majorana_rows(nm1, all_idx1, dagger=True, dtype=jnp.complex128)
-    r_c = fermion_twist.mode_majorana_rows(nm1, all_idx1, dagger=False, dtype=jnp.complex128)
-    p1 = complex(_d4_non_a1_parity_real(Gs[0], m1, theta_A1))
-    p_other = 1.0 + 0.0j
-    for k_i in range(1, len(keys)):
-        mk = ms[k_i]
-        th_k = jnp.concatenate([jnp.full(mk, -0.5 * jnp.pi), jnp.full(mk, 0.5 * jnp.pi)])
-        pk = complex(_d4_non_a1_parity_real(Gs[k_i], mk, th_k))
-        p_other *= (pk * pk if mults[k_i] == 2.0 else pk)
-    rP1 = np.asarray(phase_p * p_other * fermion_twist.fermion_twisted_2pt(Gm1, theta_A1, r_cd, r_c, is_majorana=True))
-    cy1 = 0.25 * np.real(-np.diagonal(rP1[m1:, :m1]) + np.diagonal(rP1[:m1, m1:]))
-    cz1 = 0.25 * np.real(np.diagonal(rP1[m1:, m1:]) - np.diagonal(rP1[:m1, :m1]))
-    chi_orb += cy1 + cz1  # summed over orbit (so chi_site = chi_orb / w_orb, sum_chi = sum(chi_orb))
-    sum_chi = float(np.sum(chi_orb))
-    chi_site_orb = chi_orb / np.asarray(w_orb)
-    w_abs = np.abs(chi_orb)  # w_orb * |chi_site_orb| = |chi_orb|
-    xi = math.sqrt(float(np.sum(w_abs * d4["r2_orb"])) / max(float(np.sum(w_abs)), 1e-14))
-    mz = float(np.real(phase_p * p_other * p1))
-    L = d4["L"]
-    Delta_2d = Delta_orb[d4["grid_oid"]]
-    q = max(1, L // 4)
-    Delta_bulk = float(np.mean(np.abs(Delta_2d[q : L - q, q : L - q])))
-    # Exclude center region from bulk gap:
+    chi_orb = np.asarray(chi_orb)
+    w_abs = np.asarray(geom.w_orb) * np.abs(chi_orb)
+    xi = math.sqrt(float(np.sum(w_abs * np.asarray(geom.r2_orb))) / max(float(np.sum(w_abs)), 1e-14))
+    # Bulk gap on an annulus that excludes the impurity region and the open boundary:
+    L = geom.L
     c = L // 2
     yy, xx = np.meshgrid(np.arange(L) - c, np.arange(L) - c, indexing="ij")
     rr = np.hypot(xx, yy)
     mask_b = (rr >= max(2.0, 0.22 * L)) & (rr <= max(3.0, 0.42 * L))
-    Delta_bulk = float(np.mean(np.abs(Delta_2d[mask_b])))
-
-    return Gs, {
-        "E": E,
-        "steps": steps_done,
-        "gnorm": gnorm,
+    return state, {
+        "E": float(E),
         "Delta_orb": Delta_orb,
         "Delta_0": float(Delta_orb[0]),
-        "Delta_bulk": Delta_bulk,
-        "chi_orb": chi_site_orb,
-        "sum_chi": sum_chi,
+        "Delta_bulk": float(np.mean(np.abs(Delta_orb[geom.grid_oid][mask_b]))),
+        "chi_orb": chi_orb,
+        "sum_chi": float(sum_chi),
         "xi": xi,
-        "mz": mz,
+        "mz": float(mz),
     }
 
 
@@ -636,24 +270,20 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
     os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
     results = []
     with jax.enable_x64():
-        d4_cache: dict[int, dict] = {}
         jit_cache: dict[tuple[int, float, int], tuple] = {}
 
         for task in batch:
             tag, L, U, J, t_max, dt, stride = task
             t0 = time.perf_counter()
-            if L not in d4_cache:
-                d4_cache[L] = build_d4_2d(L)
-            d4 = d4_cache[L]
-            keys = d4["keys"]
-            blocks = d4["blocks"]
-            w_orb = d4["w_orb"]
-            n_orb = d4["n_orb"]
-            h_bare = [blocks[k]["h"] for k in keys]
-            eyes = [jnp.eye(blocks[k]["m"], dtype=jnp.float64) for k in keys]
-            oids = [blocks[k]["oid"] for k in keys]
-            mults = [blocks[k]["mult"] for k in keys]
-            ms = [blocks[k]["m"] for k in keys]
+            geom = kp.build_d4_square_geometry(L)
+            keys = geom.irrep_names
+            w_orb = geom.w_orb
+            n_orb = geom.n_orb
+            h_bare = geom.h_blocks
+            oids = geom.oid_blocks
+            mults = geom.multiplicities
+            ms = geom.block_sizes
+            eyes = [jnp.eye(mk, dtype=jnp.float64) for mk in ms]
             m1 = ms[0]
             nm1 = 2 * m1
             theta_A1 = jnp.concatenate([jnp.full(m1, -0.5 * jnp.pi), jnp.full(m1, 0.5 * jnp.pi)])
@@ -697,7 +327,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     E_Sx = 0.25 * J_arr * (rho1[m1, 0] + rho1[0, m1])
                     Gm1 = fermions.majorana_covariance(Gf1)
                     B1, s_vec1, ps1 = fermion_twist._twist_kernel(Gm1, theta_A1)
-                    pf1, G_B1 = _fast_pf_adj_with_hint(B1, pf_hint)
+                    pf1, G_B1 = pfaffian.pf_and_adjugate_tracked(B1, pf_hint)
                     I_m_iG1 = jnp.eye(2 * nm1, dtype=jnp.complex128) - 1j * Gm1.astype(jnp.complex128)
                     P1 = (I_m_iG1 @ rows_cd0.T) * s_vec1[:, None]
                     P2 = (I_m_iG1 @ rows_c0.T) * s_vec1[:, None]
@@ -727,7 +357,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                 def get_pf1(Gf1, pf_hint):
                     Gm1 = fermions.majorana_covariance(Gf1)
                     B1, _, _ = fermion_twist._twist_kernel(Gm1, theta_A1)
-                    return _fast_pf_adj_with_hint(B1, pf_hint)[0]
+                    return pfaffian.pf_and_adjugate_tracked(B1, pf_hint)[0]
 
                 def measure(Gs, U_arr, J_arr, pf_hint):
                     n_dn_orb = jnp.zeros(n_orb, dtype=jnp.float64)
@@ -747,7 +377,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     Delta_orb = U_arr * (pair_orb / w_orb)
                     Gm1 = fermions.majorana_covariance(Gs[0])
                     B1, s_vec1, ps1 = fermion_twist._twist_kernel(Gm1, theta_A1)
-                    pf1, G_B1 = _fast_pf_adj_with_hint(B1, pf_hint)
+                    pf1, G_B1 = pfaffian.pf_and_adjugate_tracked(B1, pf_hint)
                     I_m_iG1 = jnp.eye(2 * nm1, dtype=jnp.complex128) - 1j * Gm1.astype(jnp.complex128)
                     P1 = (I_m_iG1 @ rows_cd_all.T) * s_vec1[:, None]
                     P2 = (I_m_iG1 @ rows_c_all.T) * s_vec1[:, None]
@@ -792,9 +422,8 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                 jit_cache[jkey] = (step_block, jax.jit(measure))
 
             step_block, meas_jit = jit_cache[jkey]
-            d_orb0 = d4_sc_bulk_gap(d4, U)
-            Gs_even, _ = d4_bcs_seeds(d4, U, d_orb0)
-            Gs0 = tuple(G.astype(jnp.complex128) for G in Gs_even)
+            seed_even, _ = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(L, U, J))
+            Gs0 = tuple(G.astype(jnp.complex128) for G in seed_even.blocks)
             Gm1_0 = fermions.majorana_covariance(Gs0[0])
             B1_0, _, _ = fermion_twist._twist_kernel(Gm1_0, theta_A1)
             pf0 = pfaffian.pf(B1_0)
@@ -832,8 +461,8 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
                     "sum_chi": np.array(sc_list),
                     "m_orb": np.stack(m_list, axis=0),
                     "Delta_orb": np.stack(d_list, axis=0),
-                    "grid_oid": d4["grid_oid"],
-                    "diag_oids": d4["diag_oids"],
+                    "grid_oid": geom.grid_oid,
+                    "diag_oids": geom.diag_oids,
                     "max_dE": dE,
                 }
             )
@@ -999,7 +628,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                     Gm = fermions.majorana_covariance(Gf)
                     B, s_vec, ps = fermion_twist._twist_kernel(Gm, th)
                     if parity_sign > 0:
-                        pf_B, G_B = _fast_pf_adj_with_hint(B, pf_hint)
+                        pf_B, G_B = pfaffian.pf_and_adjugate_tracked(B, pf_hint)
                     else:
                         pf_B, G_B = pfaffian.pf_and_adjugate(B)
                     I_m_iG = jnp.eye(2 * nm, dtype=jnp.complex128) - 1j * Gm.astype(jnp.complex128)
@@ -1061,7 +690,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                         return pf_hint
                     Gm = fermions.majorana_covariance(Gf)
                     B, _, _ = fermion_twist._twist_kernel(Gm, th)
-                    return _fast_pf_adj_with_hint(B, pf_hint)[0]
+                    return pfaffian.pf_and_adjugate_tracked(B, pf_hint)[0]
 
                 @jax.jit
                 def step_block(Gf, pf_hint, U_arr, J_arr, V_arr):
@@ -1170,15 +799,6 @@ def _run_batched_pool(batch_worker_fn, tasks: list[tuple], workers: int = 5) -> 
     return out
 
 
-def _zero_crossing(x: np.ndarray, y: np.ndarray) -> float:
-    for i in range(len(x) - 1):
-        if y[i] >= 0.0 and y[i + 1] <= 0.0:
-            if abs(y[i + 1] - y[i]) < 1e-15:
-                return float(x[i])
-            return float(x[i] - y[i] * (x[i + 1] - x[i]) / (y[i + 1] - y[i]))
-    return math.nan
-
-
 # ---------------------------------------------------------------------------
 # Fig. 1(d, e): 1D & 2D YSR singlet-doublet energy crossing & J_c(U) insets
 # ---------------------------------------------------------------------------
@@ -1213,12 +833,12 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
             rs = kp.solve_parity_ground(H, ps_st, tol=1e-6, max_steps=140)
             pd_st, ps_st = rd.state, rs.state
             des.append((float(H.energy(rs.state)) - float(H.energy(rd.state))) / db)
-        jc = _zero_crossing(J_grid, np.array(des))
+        jc = spectra.first_downward_zero(J_grid, np.array(des))
         jc_1d_rows.append({"U": U, "J_c": jc, "Delta": db})
         print(f"  [Fig 1d 1D J_c N={N_1d}] U={U:.1f}: Delta={db:.4f}, J_c={jc:.3f}")
 
     # 2D: reuse full 41x41 U=2.0 from fig5_2d_sc_kondo.csv + D4 21x21 for U=4.0, 6.0 and J_c(U) inset
-    d4 = build_d4_2d(size_2d)
+    d4 = kp.build_d4_square_geometry(size_2d)
     df5 = pd.read_csv(HERE / "fig5_2d_sc_kondo.csv")
     s5 = df5[df5["record"] == "scan"].sort_values("J")
     rows_2d = [
@@ -1228,8 +848,7 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
     jc_2d_rows = [{"U": 2.0, "J_c": float(s5["J_c"].iloc[0])}]
 
     for U in [4.0, 6.0]:
-        d_orb = d4_sc_bulk_gap(d4, U)
-        sd, ss = d4_bcs_seeds(d4, U, d_orb)
+        sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(size_2d, U, 0.0))
         _, info0 = d4_solve_ground(d4, U, 0.0, sd, parity_sign=1, tol=1e-6, max_steps=100)
         Delta_b = info0["Delta_bulk"]
         J_grid = [0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.4, 6.0]
@@ -1241,15 +860,14 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
             d_E.append(id_["E"])
             s_E.append(is_["E"])
         de_arr = (np.array(s_E) - np.array(d_E)) / Delta_b
-        jc = _zero_crossing(np.array(J_grid), de_arr)
+        jc = spectra.first_downward_zero(np.array(J_grid), de_arr)
         jc_2d_rows.append({"U": U, "J_c": jc})
         for J, de in zip(J_grid, de_arr):
             rows_2d.append({"size": size_2d, "U": U, "J": J, "dE_over_Delta": float(de)})
         print(f"  [Fig 1e 2D {size_2d}x{size_2d}] U={U:.1f}: Delta={Delta_b:.4f}, J_c={jc:.3f}")
 
     for U in [3.0, 5.0, 7.0]:
-        d_orb = d4_sc_bulk_gap(d4, U)
-        sd, ss = d4_bcs_seeds(d4, U, d_orb)
+        sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(size_2d, U, 0.0))
         J_est = 1.0 + 0.56 * U
         J_grid = np.linspace(J_est - 0.8, J_est + 0.8, 5)
         cur_d, cur_s = sd, ss
@@ -1261,7 +879,7 @@ def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
             cur_s, is_ = d4_solve_ground(d4, U, float(J), cur_s, parity_sign=-1, tol=1e-6, max_steps=100)
             s_E.append(is_["E"])
         s_E.reverse()
-        jc = _zero_crossing(J_grid, np.array(s_E) - np.array(d_E))
+        jc = spectra.first_downward_zero(J_grid, np.array(s_E) - np.array(d_E))
         jc_2d_rows.append({"U": U, "J_c": jc})
         print(f"  [Fig 1e 2D J_c] U={U:.1f}: J_c={jc:.3f}")
 
@@ -1325,13 +943,12 @@ def plot_fig1() -> None:
 def run_fig2(size_2d: int = 21) -> None:
     t0 = time.perf_counter()
     # (a), (b), (c) reuse existing N=151 & full 41x41 caches; compute (d): 2D vs U at J=3.0 on size_2d x size_2d!
-    d4 = build_d4_2d(size_2d)
+    d4 = kp.build_d4_square_geometry(size_2d)
     J_fixed = 3.0
     U_grid = [1.6, 1.8, 2.0, 2.4, 2.8, 3.2, 3.5, 3.8, 4.2, 4.6, 5.0, 5.6, 6.2]
     rows_d = []
     for U in U_grid:
-        d_orb = d4_sc_bulk_gap(d4, U)
-        sd, ss = d4_bcs_seeds(d4, U, d_orb)
+        sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(size_2d, U, 0.0))
         _, id_ = d4_solve_ground(d4, U, J_fixed, sd, parity_sign=1, tol=1e-6, max_steps=140)
         _, is_ = d4_solve_ground(d4, U, J_fixed, ss, parity_sign=-1, tol=1e-6, max_steps=140)
         gs = is_ if is_["E"] < id_["E"] else id_
@@ -1450,7 +1067,7 @@ def plot_fig2() -> None:
     sc_u = df2d["sum_chi"].to_numpy()
     xi_u = df2d["xi"].to_numpy()
     d0_u = df2d["Delta_0"].to_numpy()
-    Uc = _zero_crossing(Us, df2d["E_d"].to_numpy() - df2d["E_s"].to_numpy())
+    Uc = spectra.first_downward_zero(Us, df2d["E_d"].to_numpy() - df2d["E_s"].to_numpy())
     if not math.isnan(Uc):
         ax_d.axvline(Uc, color=plotting.GRAY, ls="--", lw=0.8)
     ax_d.plot(Us, sc_u, "--o", color=plotting.BLUE, ms=3.5, lw=1.1)
@@ -1964,7 +1581,7 @@ def _fig5_u_worker(batch: list[tuple[int, float]]) -> list[dict]:
                 rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=160)
                 cur_d, cur_s = rd.state, rs.state
                 dE.append(float(Hs.energy(rs.state)) - float(Hd.energy(rd.state)))
-            jc = _zero_crossing(J_grid, np.array(dE))
+            jc = spectra.first_downward_zero(J_grid, np.array(dE))
             print(f"  [Fig 5a 2L J_c L={L_lead}] U={U:.1f}: J_c={jc:.4f}")
             rows.append({"L_lead": L_lead, "U": U, "J_c": jc})
     return rows
@@ -2066,11 +1683,8 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
         w = (t >= 4.0) & (t <= min(float(t[-1]), 1.25 * L_lead))
         I_dc, I_ac = kp.harmonic_dc_ac(t[w], I[w], V)
         # Extract dominant AC frequency by FFT on windowed signal
-        sig = I[w] - np.mean(I[w])
         dt_s = float(t[1] - t[0])
-        n_fft = 8192
-        freqs = 2.0 * math.pi * np.fft.rfftfreq(n_fft, d=dt_s)
-        spec = np.abs(np.fft.rfft(sig * np.hanning(len(sig)), n=n_fft))
+        freqs, spec = (np.asarray(a) for a in spectra.hann_amplitude(I[w], dt_s, n_fft=8192))
         # Search around expected 2V (or global max > 0.1)
         valid = freqs >= 0.15
         omega = float(freqs[valid][int(np.argmax(spec[valid]))])
@@ -2483,10 +2097,9 @@ def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
         rows_tk.append({"geom": "2leads", "J_K": JK, "T_K": 1.0 / (4.0 * chi)})
 
     # 2D (U=0): exact A1 block of D4 21x21! (At U=0, non-A1 blocks decouple strictly from the impurity!)
-    d4 = build_d4_2d(size_2d)
+    d4 = kp.build_d4_square_geometry(size_2d)
     # Note: m_A1 = 66 (even); use odd-size 23x23 (m_A1 = 78 even) or 19x19 (m_A1 = 55 ODD -> exact half-filled singlet seed!)
-    d4_tk = build_d4_2d(19)  # m_A1 = 10*11/2 = 55 (odd!)
-    h_A1_19 = d4_tk["blocks"]["A1"]["h"]
+    h_A1_19 = kp.build_d4_square_geometry(19).h_blocks[0]  # m_A1 = 10*11/2 = 55 (odd!)
     seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1_19)
     prev_2d = seed_2d
     for JK in [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]:
@@ -2504,11 +2117,10 @@ def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
     rows_gap = []
     h_1d_g = lattice.open_chain_hopping(N_1d, t=1.0)
     for U in np.linspace(1.0, 4.0, 13):
-        prof = np.asarray(kp._self_consistent_bcs_gap(h_1d_g + 0.5 * U * jnp.eye(N_1d), float(U)))
+        prof = np.asarray(_self_consistent_bcs_gap(h_1d_g + 0.5 * U * jnp.eye(N_1d), float(U)))
         rows_gap.append({"geom": "1D", "U": float(U), "Delta": float(prof[N_1d // 2])})
     for U in np.linspace(0.8, 6.2, 16):
-        d_orb = d4_sc_bulk_gap(d4, float(U))
-        d2 = d_orb[d4["grid_oid"]]
+        d2 = kp.d4_sc_bulk_gap(d4, float(U))[d4.grid_oid]
         c = size_2d // 2
         rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(d2[c, c])})
     pd.DataFrame(rows_gap).to_csv(DATA_DIR / "fig11_b_gap.csv", index=False)
@@ -2590,7 +2202,7 @@ def plot_fig11() -> None:
     # (c) 1D vs J at U=2.4
     ax_c = fig.add_subplot(gs[0, 1])
     ax_c2 = ax_c.twinx()
-    Jc = _zero_crossing(dc["J"].to_numpy(), dc["E_s"].to_numpy() - dc["E_d"].to_numpy())
+    Jc = spectra.first_downward_zero(dc["J"].to_numpy(), dc["E_s"].to_numpy() - dc["E_d"].to_numpy())
     if not math.isnan(Jc):
         ax_c.axvline(Jc, color=plotting.GRAY, ls="-", lw=0.8)
     ax_c.plot(dc["J"], dc["sum_chi"], "--o", color=plotting.BLUE, ms=3.2, lw=1.1)
@@ -2617,7 +2229,7 @@ def plot_fig11() -> None:
     # (d) 1D vs U at J=2.2
     ax_d = fig.add_subplot(gs[0, 2])
     ax_d2 = ax_d.twinx()
-    Uc = _zero_crossing(dd["U"].to_numpy(), dd["E_d"].to_numpy() - dd["E_s"].to_numpy())
+    Uc = spectra.first_downward_zero(dd["U"].to_numpy(), dd["E_d"].to_numpy() - dd["E_s"].to_numpy())
     if not math.isnan(Uc):
         ax_d.axvline(Uc, color=plotting.GRAY, ls="-", lw=0.8)
     ax_d.plot(dd["U"], dd["sum_chi"], "--o", color=plotting.BLUE, ms=3.2, lw=1.1)
@@ -2696,7 +2308,11 @@ def main() -> None:
     p.add_argument("--plot-only", action="store_true")
     p.add_argument("--figs", nargs="+", type=int, default=list(range(1, 14)))
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--cluster", action="store_true", help="Use full published cluster lattice sizes (41x41, N=400).")
+    p.add_argument(
+        "--cluster",
+        action="store_true",
+        help="Use larger grids for new runs (up to 41x41 or a 401-site chain). Cached points retain their original sizes.",
+    )
     args = p.parse_args()
     figs = set(args.figs)
 

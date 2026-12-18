@@ -171,29 +171,38 @@ def test_1d_ramsey_unitarity_energy_and_observables():
     assert_allclose(fp.mcguire_1d_dispersion(1.0, 1e4), 0.0, atol=1e-3)
 
 
-def test_2d_radial_grad_eq22_bound_state_and_ramsey():
-    """Verify 2D radial jax.grad(Eq. 22) == Eq. 19 to < 1e-13, exact -E_B, and unitary Ramsey."""
+def test_2d_radial_energy_gradient_bound_state_and_ramsey():
+    """Check the radial energy gradient, exact bound state and unitary Ramsey dynamics."""
     rng = np.random.default_rng(2209)
     H = fp.FermiPolaron2DRadial.from_scattering(
-        inv_kFa=2.5, m_imp=1.0, m_b=1.0, dp_over_kF=1.0 / 4.0, k_lam_over_kF=8.0, n_lam=3
+        inv_kFa=2.5,
+        m_imp=1.0,
+        m_b=1.0,
+        dp_over_kF=1.0 / 4.0,
+        k_lam_over_kF=8.0,
+        n_lam=3,
     )
 
     # 1. Exact 2-body s-wave bound eigenvalue == -E_B
     p_np = np.asarray(H.p)
     c_g = float(H.g) * H.dp / (2.0 * math.pi)
-    H0_stat = np.diag(p_np**2 / (2.0 * H.m_r)) + c_g * np.outer(np.sqrt(p_np), np.sqrt(p_np))
+    H0_stat = np.diag(p_np**2 / (2.0 * H.m_r)) + c_g * np.outer(
+        np.sqrt(p_np), np.sqrt(p_np)
+    )
     e0 = float(np.linalg.eigvalsh(H0_stat)[0])
     assert_allclose(e0, -float(H.E_B), rtol=1e-13, atol=1e-13)
 
-    # 2. Explicit jax.grad check on Eq. (22) vs Eq. (19) on random complex Hermitian Gammas!
-    # Verifies the exact minus sign -1/(2 m_imp) (catching the printed sign typo in Eq. 13 of 2209.10998).
+    # 2. Differentiate Eq. (24) of arXiv:2209.10998v1 on Hermitian matrices.
+    # This checks the negative inter-channel exchange term in Eq. (21).
     X0 = _random_complex_orbitals(rng, H.n_p, H.N_F + 1)
-    Xr = jnp.stack([_random_complex_orbitals(rng, H.n_p, H.N_F) for _ in range(H.n_lam)], axis=0)
+    Xr = jnp.stack(
+        [_random_complex_orbitals(rng, H.n_p, H.N_F) for _ in range(H.n_lam)], axis=0
+    )
     G0 = X0.conj() @ X0.T
     Gr = jnp.einsum("nia,nja->nij", Xr.conj(), Xr)
     Gs = jnp.concatenate([Gr[::-1], G0[None], Gr], axis=0)
 
-    # Check orbital energy matches full Eq. (22) energy to 1e-13
+    # Check the orbital and density-matrix forms of Eq. (24).
     assert_allclose(H.energy_orbitals(X0, Xr), H.energy(Gs), rtol=1e-13, atol=1e-13)
 
     # Check directional JVP dE_0 == sum_n Tr(H^n (dGamma^n)^T) AND jax.grad on Hermitian parameterization!

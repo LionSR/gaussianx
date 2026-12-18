@@ -36,7 +36,7 @@ class FermiPolaron2DRadial:
     r"""2D LLP Fermi polaron at $\mathbf{K}_0 = 0$ in angular-momentum channels (`arXiv:2209.10998`).
 
     Active channels are $n \in \{-n_\Lambda, \dots, +n_\Lambda\}$, with $|n| > n_\Lambda$ frozen at the
-    unperturbed Fermi sea $\Gamma^n_{pp'} = \delta_{pp'} \theta(k_F - p)$ (Eqs. 16–22).
+    unperturbed Fermi sea $\Gamma^n_{pp'} = \delta_{pp'} \theta(k_F - p)$ (Eqs. 18–24).
     Uses the exact minus sign $-1/(2 m_{\mathrm{imp}})$ on the inter-channel exchange term
     in $E_0$ so $\partial E_0 / \partial \Gamma^n_{pp'} = H^n_{pp'}$ identically.
     """
@@ -122,7 +122,7 @@ class FermiPolaron2DRadial:
         return X0, Xr
 
     def energy(self, Gammas: Array) -> Array:
-        r"""Full active-channel energy functional $E_0$ (`arXiv:2209.10998`, Eq. 22).
+        r"""Full active-channel energy functional $E_0$ ([arXiv:2209.10998, Eq. (24)](https://arxiv.org/html/2209.10998v1#S2.E24)).
 
         `Gammas` has shape `(2 * n_lam + 1, N_p, N_p)` indexed by `idx = n + n_lam`.
         Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \mathrm{diag}(\mathbf{1}_{p < k_F})$.
@@ -147,7 +147,7 @@ class FermiPolaron2DRadial:
         return (E_kin + E_int + E_ex).real
 
     def hartree_fock(self, Gammas: Array) -> Array:
-        r"""Channel mean-field Hamiltonians $H^n_{pp'}$ (`arXiv:2209.10998`, Eq. 19).
+        r"""Channel mean-field Hamiltonians $H^n_{pp'}$ ([arXiv:2209.10998, Eq. (21)](https://arxiv.org/html/2209.10998v1#S2.E21)).
 
         Returns shape `(2 * n_lam + 1, N_p, N_p)` satisfying
         $H^n_{pp'} = \partial E_0 / \partial \Gamma^n_{pp'}$ identically.

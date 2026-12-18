@@ -1,0 +1,176 @@
+title: Gaussian rank and bath compression for quantum impurities
+id: complexity-of-quantum-impurity-problems-gaussian-rank-and-bath-compression-arxiv160900735
+illustration: impurity-rank
+label: Impurity Gaussian rank
+order: 195
+nav_title: Impurity rank
+nav_order: 45
+
+papers:
+  - arxiv: 1609.00735v1
+    tags: [unconfirmed]
+    authors: Bravyi & Gosset (2017)
+    comparison: Figs. 1–2, Eq. (175)
+    coverage: Zolotarev square-root error, Majorana-chain impurity energies for $n = 8 \dots 40$ and the 15 energies in Eq. (175). Fig. 1 matches with an inferred elliptic-function convention. The energy at $n = 40$, $U = 1$ differs.
+    references:
+      eq67: S3.E67
+      eq68: S3.E68
+      eq69: S3.E69
+      eq175: S5.E175
+      fig1: S3.F1
+      fig2: S5.F2
+method_label: Bravyi & Gosset (2017) · Method and code
+
+citation: |-
+  S. Bravyi and D. Gosset, *Complexity of quantum impurity problems*, Commun. Math. Phys. **356**, 451–500 (2017), [arXiv:1609.00735](https://arxiv.org/abs/1609.00735).
+
+method: |-
+  Bravyi and Gosset show that ground states of an $m$-mode interacting impurity coupled to a non-interacting fermionic bath have quasi-polynomial Gaussian rank $\chi_G(\varepsilon)$ and an exponentially decaying bath covariance spectrum $\sigma_k$ (Theorem 2). This allows the bath to be compressed to a few active orbitals (Corollary 1) and the state to be approximated by a superposition of a few fermionic Gaussian states. `gaussianx` implements the Zolotarev rational approximation of $\sqrt{x}$ with an arithmetic–geometric mean evaluation of the elliptic functions, the natural-orbital bath compression (`bath_natural_orbitals`) and the critical Majorana-chain benchmark for $n = 8 \dots 40$ (up to 80 Majorana modes) with `GaussianSum[HFBKet]`. `minimize_gaussian_sum` optimizes the superpositions on the Majorana chain and on the spinful single-impurity Anderson model (SIAM).
+
+modules: |-
+  `gaussianx.observable.non_gaussianity` (`bath_natural_orbitals`, `majorana_bath_excitation_spectrum`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.impurity_rank` (`zolotarev_sqrt_params`, `zolotarev_sqrt_eval`, `zolotarev_sqrt_error`, `newman_sqrt_eval`, `critical_majorana_impurity_hamiltonian`, `critical_majorana_free_hfb_ket`, `siam_chain_hamiltonian`, `compressed_impurity_fock_energy`, `bravyi_gosset_impurity_benchmark`), `gaussianx.vqs.GaussianSum` (`HFBKet`, `SpinSlater`), `gaussianx.minimizers.minimize_gaussian_sum` (`boutin_bauer`, `varpro`), `gaussianx.fock.FermionFock` · **Benchmark script:** [benchmarks/bravyi_gosset/reproduce_1609_00735.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/reproduce_1609_00735.py)
+
+compute: |-
+  20-core Apple Silicon (ARM64) CPU workstation in JAX `float64` · Initial suite `1,530.3 s` (Fig. 1 `2.25 s`, Fig. 2 and Eq. (175) `1,070.0 s`, bath compression and rank convergence `458.0 s`) plus `1,489.1 s` of `varpro` polish on the large-$n$ points of Fig. 2 · Peak RSS `12,547.6 MB`.
+
+notes:
+  - note: Elliptic modulus and parameter in Fig. 1
+    tags: [inferred, convention]
+    refs: [fig1, eq67]
+    body: |-
+      The text before [Eq. (67)][eq67] defines the elliptic modulus $\mu \equiv \sqrt{1 - \omega}$. MATLAB's `ellipke(m)` and `ellipj(u, m)` take the parameter $m = \mu^2 = 1 - \omega$. Passing $m = \mu$ moves the effective lower endpoint from $\omega$ to $1 - \sqrt{1 - \omega} \approx \omega/2$ and raises the relative error for all five degrees. At $(d = 12, \omega = 10^{-2})$, the minimax Zolotarev approximant reaches $1.33 \times 10^{-14}$ and the $m = \mu$ convention gives $3.25 \times 10^{-13}$. At $(d = 4, \omega = 10^{-6})$, the values are $1.89 \times 10^{-2}$ and $4.76 \times 10^{-2}$. The five curves of published [Fig. 1][fig1] agree with `modulus_as_parameter=True` at both endpoints.
+
+  - note: Product limit in the normalization before Eq. (68)
+    tags: [formula]
+    refs: [eq68]
+    body: |-
+      The normalization factor $M$ defined between Eq. (67) and [Eq. (68)][eq68] prints $\prod_{j=1}^{2d}$. With $2d$ factors, $M$ loses the equioscillation property on $[\omega, 1]$. The calculation uses $\prod_{j=1}^{d}$.
+
+  - note: Energy at n = 40 and U = 1 in Eq. (175) and Fig. 2
+    refs: [eq175, fig2]
+    body: |-
+      The other 14 entries of [Eq. (175)][eq175] agree with the variational `GaussianSum[HFBKet]` energies to $\le 6.22 \times 10^{-6}$ at $\chi = 2$ and $\le 2.00 \times 10^{-6}$ at $\chi = 3$. At $(n = 40, U = 1)$, Eq. (175) reports `-50.84854(5)`. This lies $2.56 \times 10^{-4}$ above the rank-2 variational upper bound `E = -50.8488011646` found here (canonical Bogoliubov error $2.44 \times 10^{-15}$, unit-overlap diagonal error $1.15 \times 10^{-14}$, even parity with $\min\sigma(U) = 0.730$, Gram matrix $\lambda_{\min}(S) = 2.31 \times 10^{-2}$, $\kappa(S) = 85.7$).
+
+      With this energy, the interaction shift $E(U=1) - E_0(U=0)$ is $0.045354, 0.051466, 0.053256, 0.054105, 0.054601$ for $n = 8, 16, 24, 32, 40$. The printed value gives $0.054854$ at $n = 40$. It also accounts for the drop of the $\chi = 1$, $U = 1$ point at $n = 40$ in published [Fig. 2][fig2]: $E_{\chi=1} - (-50.848545) = 2.48 \times 10^{-5}$, compared with $E_{\chi=1} - E_{\chi=2} = 2.81 \times 10^{-4}$ here.
+
+      The benchmark files and their README label this table "Eq. (72)". In arXiv v1 it is Eq. (175).
+
+content:
+  - ledger:
+      rows:
+        - refs: [fig1]
+          description: Relative error $r(\omega, d)$ of the Zolotarev rational approximation of $\sqrt{x}$ on $[\omega, 1]$ for $d \in \{4, 6, 8, 10, 12\}$, $\omega \in [10^{-6}, 10^{-2}]$, with $m = \mu^2$, $m = \mu$ and Newman's $d = 12$ approximant
+          tags: [compared]
+        - refs: [fig2]
+          description: Variational gaps of the critical Majorana-chain impurity for $n = 8, 12, \dots, 40$ and $U \in \{1, 8, 64\}$ with `GaussianSum[HFBKet]` at $\chi = 1, 2, 3$ and Fock-space diagonalization at $n = 8$
+          tags: [compared]
+        - refs: [eq175]
+          description: 15 ground-state energies for $n \in \{8, 16, 24, 32, 40\}$ and $U \in \{1, 8, 64\}$. 14 agree to $\le 2.00 \times 10^{-6}$
+          tags: [compared]
+        - item: Extension
+          description: Covariance decay of Theorem 2, `bath_natural_orbitals` compression of Corollary 1, `GaussianSum` rank scaling and $S(\rho\|\rho_G)$ from Fock-space diagonalization of the $n = 10$ Majorana chain and the $L = 6$ SIAM ($2^{12}$ states), ranks $M = 1 \dots 16$
+          tags: [compared]
+
+  - divider: true
+
+  - section: Figure 1 — Zolotarev Rational Square-Root Approximation
+
+  - figure:
+      paper:
+        source: arXiv:1609.00735 Fig. 1
+        ref: fig1
+        image: bravyi_gosset_2017_impurity/orig_1609_sqrt.webp
+        alt: Published 1609.00735 Fig. 1
+        caption: |-
+          Approximating $\sqrt{x}$ on the interval $\omega \le x \le 1$ by Zolotarev's rational function $x P_d(x) Q_d^{-1}(x)$ with degree-$d$ polynomials $P_d(x), Q_d(x)$. The plot shows the worst-case relative approximation error defined in Eq. (69).
+      calculation:
+        image: bravyi_gosset_2017_impurity/repro_1609_fig1_zolotarev.webp
+        alt: gaussianx 1609.00735 Fig. 1
+      result: |-
+        Computed in `2.25 s` on CPU (`float64`) with a descending Landen and arithmetic–geometric mean evaluation of the Jacobi elliptic functions (`zolotarev_sqrt_params`, `zolotarev_sqrt_error`) for $d \in \{4, 6, 8, 10, 12\}$ and 45 log-spaced lower bounds $\omega \in [10^{-6}, 10^{-2}]$. Solid lines show the minimax Zolotarev approximant ($m = \mu^2 = 1 - \omega$), which reaches $1.33 \times 10^{-14}$ at $d = 12, \omega = 10^{-2}$ and $1.89 \times 10^{-2}$ at $d = 4, \omega = 10^{-6}$. Dashed lines show `modulus_as_parameter=True` ($m = \mu = \sqrt{1 - \omega}$), which reaches $3.25 \times 10^{-13}$ and $4.76 \times 10^{-2}$ at the same points and follows the published curves for all five degrees. The dotted black curve is Newman's degree-$12$ rational approximant (`newman_sqrt_eval`). Zolotarev's approximant converges exponentially faster once $\omega > 0$.
+
+  - section: Figure 2 — Critical Majorana-Chain Impurity Gaussian-Rank Benchmark
+
+  - figure:
+      paper:
+        source: arXiv:1609.00735 Fig. 2
+        ref: fig2
+        image: bravyi_gosset_2017_impurity/orig_1609_variational.webp
+        alt: Published 1609.00735 Fig. 2
+        caption: |-
+          Separation between the upper and lower bounds $e_g^{\pm}$ on the ground energy of the single impurity Anderson model.
+      calculation:
+        image: bravyi_gosset_2017_impurity/repro_1609_fig2_variational.webp
+        alt: gaussianx 1609.00735 Fig. 2
+      result: |-
+        The run covers the published sizes $n \in \{8, 12, 16, 20, 24, 28, 32, 36, 40\}$ ($2n$ Majorana modes, up to $80$) and $U \in \{1, 8, 64\}$ on the periodic critical Majorana-chain impurity $H = i\sum_{j=1}^{2n} c_j c_{j+1} + U a_1^\dagger a_1 a_2^\dagger a_2$. `GaussianSum[HFBKet]` is optimized with `minimize_gaussian_sum` (`boutin_bauer` + `varpro`) in `1,070.0 s` plus `1,489.1 s` of polish on CPU (`float64`). A single Gaussian state ($\chi = 1$, open diamonds) has gaps that do not depend on size: $7.7\text{–}8.9 \times 10^{-2}$ ($U = 64$), $1.14\text{–}1.21 \times 10^{-2}$ ($U = 8$), and $2.8\text{–}3.1 \times 10^{-4}$ ($U = 1$) for all $n = 8 \dots 40$. Rank $\chi = 2$ (stars) lowers the error by 4–5 orders of magnitude to $10^{-7}\text{–}6 \times 10^{-6}$ on the 14 agreeing entries of Eq. (175). The error is measured against Fock-space diagonalization at $n = 8$, the published lower bound on those 14 entries, and the $\chi = 3$ energy elsewhere. Points where $E_{\chi=2}$ and $E_{\chi=3}$ coincide within $10^{-7}$ are placed on the dotted floor. At $n = 40, U = 1$, the $\chi = 1$ gap found here stays on the $2.81 \times 10^{-4}$ plateau. The open gray circle marks the $2.48 \times 10^{-5}$ value obtained with the published `-50.84854(5)`.
+
+  - section: Table Eq. (175) — Ground-State Energies of the Critical Majorana-Chain Impurity
+    aliases: [table-eq-72-ground-state-energies-of-the-critical-majorana-chain-impurity]
+
+  - text: |-
+      The 15 published ground-state energies of [Eq. (175)][eq175] are compared with `GaussianSum[HFBKet]` ($\chi = 1, 2, 3$) and Fock-space diagonalization at $n = 8$. The full 27-point dataset is in [table_eq72_1609_00735.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/table_eq72_1609_00735.csv).
+
+  - table:
+      refs: [eq175]
+      columns:
+        - $n$
+        - $U$
+        - Published Eq. (175)
+        - "`gaussianx` $\\chi = 1$"
+        - "`gaussianx` $\\chi = 2$"
+        - "`gaussianx` $\\chi = 3$"
+        - Fock-space diagonalization
+        - "$\\chi = 3 - \\text{Pub.}$"
+      align: [right, right, right, right, right, right, right, right]
+      rows:
+        - ["8", "1", "`-10.00932(5)`", "`-10.0090275`", "`-10.0093248`", "`-10.0093249`", "`-10.0093249`", "`+1.16e-7`"]
+        - ["8", "8", "`-9.89010(8)`", "`-9.8786756`", "`-9.8901043`", "`-9.8901082`", "`-9.8901084`", "`-2.21e-7`"]
+        - ["8", "64", "`-9.81220(9)`", "`-9.7233094`", "`-9.8122085`", "`-9.8122085`", "`-9.8122088`", "`+5.24e-7`"]
+        - ["16", "1", "`-20.25487(5)`", "`-20.2545710`", "`-20.2548749`", "`-20.2548749`", "—", "`+1.21e-7`"]
+        - ["16", "8", "`-20.11633(4)`", "`-20.1042062`", "`-20.1163344`", "`-20.1163344`", "—", "`-3.63e-7`"]
+        - ["16", "64", "`-20.02426(8)`", "`-19.9387251`", "`-20.0242668`", "`-20.0242668`", "—", "`+1.16e-6`"]
+        - ["24", "1", "`-30.46084(8)`", "`-30.4605542`", "`-30.4608468`", "`-30.4608473`", "—", "`+6.70e-7`"]
+        - ["24", "8", "`-30.31627(5)`", "`-30.3043534`", "`-30.3162740`", "`-30.3162740`", "—", "`+1.03e-6`"]
+        - ["24", "64", "`-30.21953(6)`", "`-30.1382571`", "`-30.2195355`", "`-30.2195359`", "—", "`+7.41e-8`"]
+        - ["32", "1", "`-40.65683(1)`", "`-40.6565452`", "`-40.6568248`", "`-40.6568303`", "—", "`+6.52e-7`"]
+        - ["32", "8", "`-40.50931(8)`", "`-40.4975798`", "`-40.5093172`", "`-40.5093172`", "—", "`+7.83e-7`"]
+        - ["32", "64", "`-40.41024(6)`", "`-40.3314910`", "`-40.4102440`", "`-40.4102440`", "—", "`+2.00e-6`"]
+        - ["**40**", "**1**", "**`-50.84854(5)`**", "`-50.8485202`", "**`-50.8488012`**", "**`-50.8488012`**", "—", "**`-2.56e-4`**"]
+        - ["40", "8", "`-50.69954(7)`", "`-50.6879443`", "`-50.6995460`", "`-50.6995460`", "—", "`+9.95e-7`"]
+        - ["40", "64", "`-50.59907(2)`", "`-50.5219413`", "`-50.5990715`", "`-50.5990715`", "—", "`+5.01e-7`"]
+
+  - divider: true
+
+  - section: Constructive Bath Compression and Gaussian-Rank Convergence
+
+  - figure:
+      calculation:
+        label: Covariance decay, bath compression, rank scaling and non-Gaussianity
+        image: bravyi_gosset_2017_impurity/repro_1609_bath_compression_and_rank.webp
+        alt: gaussianx 1609.00735 Bath Compression and Rank Convergence
+      result: |-
+        Computed in `458.0 s` on CPU (`float64`). **(a)** The bath covariance spectra $\sigma_k$ of the Fock-space ground states (`majorana_bath_excitation_spectrum` on $n = 10$ critical Majorana chains and `bath_natural_orbitals` on the $L = 6$ particle–hole symmetric spinful SIAM, $2^{12} = 4{,}096$ states) decay exponentially over 5–11 decades, as in Theorem 2. **(b)** Ground-state energy error $E(k) - E_{\mathrm{exact}}$ of the compressed active space (`compressed_impurity_fock_energy`) for the $L = 6$ SIAM against the number of retained active bath orbitals $k \in \{0, 2, 4, 6, 8, 10\}$, with the remaining $10 - k$ orbitals frozen as filled or empty. At $U = 4$, the error falls from `3.57e-1` ($k = 0$) to `1.11e-5` ($k = 6$) and `4.44e-15` ($k = 10$). It stays below the dotted envelope $\sum_{j > k}\sqrt{\sigma_j}$ of Corollary 1. **(c)** Variational energy error $E_M - E_{\mathrm{exact}}$ of `GaussianSum` against the rank $M$. On the $L = 6$ SIAM (`SpinSlater`, $M = 1 \dots 16$), the error falls monotonically from `4.61e-1` to `1.33e-5` ($U = 4$) and from `1.32` to `4.59e-5` ($U = 8$). On $n = 8$ critical Majorana chains (`HFBKet`, $M = 1 \dots 8$), rank $M = 2$ lowers the error from `8.89e-2` to `3.56e-7` ($U = 64$), and $M = 8$ gives `2.95e-7`. **(d)** The ground-state diagnostics (`fock_non_gaussianity_diagnostics`) give a relative entropy $S(\rho\|\rho_G) < 10^{-13}$ at $U = 0$. At $U = 64$ the spinful SIAM reaches $S(\rho\|\rho_G) = 2.767$ nats and needs $M \sim 16$. The 4-Majorana critical-chain impurity reaches $0.0636$ nats and is converged at $\chi = 2$.
+
+comparison:
+  order: 191
+  section: superposition
+  rows:
+    - target: "Impurity Gaussian rank and bath compression (`1609.00735`, Figs. 1–2 and Eq. (175))"
+      calculation: >-
+        [Zolotarev rational $\sqrt{x}$, critical Majorana `GaussianSum[HFBKet]` for $n=8\text{–}40$
+        and `bath_natural_orbitals` SIAM compression](bravyi_gosset/README.md)
+        ([Fig. 1](bravyi_gosset/fig1_zolotarev.pdf), [Fig. 2](bravyi_gosset/fig2_variational.pdf),
+        [Fig. 3](bravyi_gosset/fig3_bath_compression_and_rank.pdf),
+        [energies](bravyi_gosset/table_eq72_1609_00735.csv)) via `observable.non_gaussianity`,
+        `models.impurity_rank`, and `minimizers.minimize_gaussian_sum`
+      limits: >-
+        Published sizes ($n = 8 \dots 40$, $U \in \{1, 8, 64\}$, CPU `float64`). 14 of the 15
+        energies in [Eq. (175)][impurity-rank.eq175] agree to $\le 6.22 \times 10^{-6}$ ($\chi = 2$)
+        and $\le 2.00 \times 10^{-6}$ ($\chi = 3$). At $(n=40, U=1)$ the $\chi = 2$ energy
+        `-50.8488012` lies `2.56e-4` below the published `-50.84854(5)`.
+        [Fig. 1][impurity-rank.fig1] matches with the MATLAB parameter $m = \mu$ in place of
+        $m = \mu^2$ (`3.25e-13` vs. `1.33e-14` at $d=12, \omega=10^{-2}$). The normalization before
+        [Eq. (68)][impurity-rank.eq68] prints $\prod_{j=1}^{2d}$. On the $L = 6$ SIAM,
+        `bath_natural_orbitals` reaches `1.11e-5` ($k = 6$) and `4.44e-15` ($k = 10$), and
+        `GaussianSum[SpinSlater]` reaches `1.33e-5` ($U=4$) at $M = 16$.

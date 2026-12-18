@@ -201,3 +201,47 @@ def fejer(matrix: Array, dt: float, *, n_fft: int | None = None) -> tuple[Array,
     values = jnp.fft.ifft(lags, norm="forward").real * dt / (2 * jnp.pi * m)
     omega = 2 * jnp.pi * jnp.fft.fftfreq(n_fft, d=dt)
     return jnp.fft.fftshift(omega), jnp.fft.fftshift(values)
+
+
+def hann_amplitude(signal: Array, dt: float, *, n_fft: int | None = None) -> tuple[Array, Array]:
+    r"""Return angular frequencies $\omega \ge 0$ and the Hann-windowed Fourier amplitude of a real signal.
+
+    For samples $x_0, \dots, x_{M-1}$ of shape `(..., M)` at spacing $\Delta t$ (`dt`),
+    with mean $\bar{x}$ over the last axis and symmetric Hann weights $w_k$,
+
+    $$
+    S(\omega) = \Bigl|\sum_{k=0}^{M-1} w_k\, (x_k - \bar{x})\, e^{-i \omega k \Delta t}\Bigr|.
+    $$
+
+    The amplitude is not normalized. `n_fft` defaults to $M$; a larger value
+    samples the same $S(\omega)$ on a finer grid and does not improve the
+    resolution $\sim 4\pi / (M \Delta t)$ set by the window.
+    """
+    if not isfinite(dt) or dt <= 0:
+        raise ValueError("Require finite dt > 0.")
+    m = signal.shape[-1]
+    n_fft = m if n_fft is None else n_fft
+    if n_fft < m:
+        raise ValueError("n_fft cannot truncate the observation interval.")
+    centered = signal - jnp.mean(signal, axis=-1, keepdims=True)
+    amplitude = jnp.abs(jnp.fft.rfft(centered * jnp.hanning(m), n=n_fft))
+    return 2 * jnp.pi * jnp.fft.rfftfreq(n_fft, d=dt), amplitude
+
+
+def first_downward_zero(x, y) -> float:
+    r"""Return the first zero of sampled $y(x)$ that passes from $y \ge 0$ to $y \le 0$.
+
+    The zero is located by linear interpolation on the first interval with
+    $y_i \ge 0 \ge y_{i+1}$. Returns NaN when no interval qualifies. Runs on the
+    host with NumPy.
+    """
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    hits = np.flatnonzero((y[:-1] >= 0.0) & (y[1:] <= 0.0))
+    if hits.size == 0:
+        return float("nan")
+    i = int(hits[0])
+    dy = y[i + 1] - y[i]
+    if abs(dy) < 1e-15:
+        return float(x[i])
+    return float(x[i] - y[i] * (x[i + 1] - x[i]) / dy)

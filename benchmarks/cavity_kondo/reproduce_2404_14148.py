@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Strict 1-to-1 reproduction of Mochida & Ashida, Phys. Rev. B 110, 035158 (2024) [arXiv:2404.14148].
+"""Benchmark comparison for Mochida & Ashida, Phys. Rev. B 110, 035158 (2024) [arXiv:2404.14148].
 
-Reproduces all 3 numerical figures of *Cavity-enhanced Kondo effect*:
+Compares all 3 numerical figures of *Cavity-enhanced Kondo effect*:
   - Fig. 2(a–d): Cavity-enhanced Kondo temperature T_K/T_K0, Kondo screening length xi_K/xi_K0,
                  and universal collapse vs. g/T_K0 (N_e = 70 in a,c; N_e = 122 in b,d).
   - Fig. 3(a, b): Kondo-induced virtual photon energy hbar*omega_c*delta_N_ph/(k_B*T_K0)
                   and cavity–electron entanglement entropy S_EE(eta) (N_e = 122).
   - Fig. 4: Variational non-Gaussian state vs. poor person's scaling Eq. (29) (N_e = 70),
-            also documenting the N_e = 122 poor-person's-scaling curve printed in published Fig. 4.
+            also showing the inferred N_e = 122 scaling with a calibrated horizontal axis.
 
 Caches all computed datasets in `benchmarks/cavity_kondo/data/` and supports `--plot-only`.
 """
@@ -20,7 +20,6 @@ import json
 import math
 import os
 import platform
-import subprocess
 import time
 from pathlib import Path
 
@@ -382,18 +381,6 @@ def write_csv_tables(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
                 w.writerow(["3b", f"{jv:.2f}", f"{ev:.2f}", f"{ev:.2f}", f"{d3['see_3b'][ij, ie]:.8f}"])
 
 
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
-    """Render deterministic PDF to crisp WebP asset via pdftoppm + cwebp."""
-    tmp_base = pdf_path.with_suffix("")
-    tmp_png = Path(f"{tmp_base}_tmp.png")
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(tmp_png.with_suffix(""))],
-        check=True,
-    )
-    subprocess.run(["cwebp", "-quiet", "-q", "92", str(tmp_png), "-o", str(webp_path)], check=True)
-    tmp_png.unlink(missing_ok=True)
-
-
 def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
     """Generate publication-grade matched PDFs and WebP assets for Figs. 2, 3, and 4."""
     import matplotlib.pyplot as plt
@@ -514,9 +501,7 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
         ax_d.text(-0.19, 1.02, "(d)", transform=ax_d.transAxes, fontsize=10, fontweight="bold")
 
         pdf2 = ROOT / "fig2_cavity_kondo.pdf"
-        ng.plotting.savepdf(fig2, pdf2)
-        plt.close(fig2)
-        _pdf_to_webp(pdf2, ASSETS_DIR / "repro_2404_fig2.webp")
+        ng.plotting.savefig(fig2, pdf2, webp=ASSETS_DIR / "repro_2404_fig2.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 3 (2x1 vertical): (a) hbar*omega_c*delta_N_ph/(k_B*T_K0),
@@ -565,9 +550,7 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
         ax3b.text(-0.18, 1.03, "(b)", transform=ax3b.transAxes, fontsize=10, fontweight="bold")
 
         pdf3 = ROOT / "fig3_photons_entanglement.pdf"
-        ng.plotting.savepdf(fig3, pdf3)
-        plt.close(fig3)
-        _pdf_to_webp(pdf3, ASSETS_DIR / "repro_2404_fig3.webp")
+        ng.plotting.savefig(fig3, pdf3, webp=ASSETS_DIR / "repro_2404_fig3.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 4 (single panel): NGS vs Poor Person's Scaling (N_e = 70)
@@ -591,7 +574,7 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
                 lw=1.15,
                 label=rf"$j = {jv:.2f}$",
             )
-            # Literal Eq. (17) at N_e = 70 (dashed)
+            # Eq. (29) at the caption value N_e = 70 (dashed)
             tk0_pp = D_pp * math.exp(-1.0 / jv)
             y_pp70 = np.asarray(ck.poor_mans_kondo_temperature(etas_dense, jv, 70.0))
             ax4.plot(
@@ -602,14 +585,16 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
                 lw=1.35,
                 alpha=0.9,
             )
-            # Eq. (17) evaluated at N_e = 122 (dash-dot — matches printed Fig. 4 erratum!)
+            # Eq. (29) at the candidate N_e = 122 from the neighboring panels.
             etas_122 = np.linspace(0.0, 1.50, 200)
             y_pp122 = np.asarray(ck.poor_mans_kondo_temperature(etas_122, jv, 122.0))
-            # Use published x-scale T_K0_pp = D_pub * exp(-1/j) matching printed Fig. 4 dashed endpoints
-            D_pub = (1.50 / math.sqrt(70.0)) / 0.01891 * math.e
-            tk0_pub = D_pub * math.exp(-1.0 / jv)
+            # Fix the horizontal scale using the j=1 endpoint for this overlay.
+            # See methods/check_reproduction.py for a common calibration test.
+            g_122 = etas_122 / math.sqrt(122.0)
+            cutoff = g_122[-1] / 0.01891 * math.e
+            tk0_122 = cutoff * math.exp(-1.0 / jv)
             ax4.plot(
-                (etas_122 / math.sqrt(70.0)) / tk0_pub,
+                g_122 / tk0_122,
                 y_pp122,
                 color=colors4[ij],
                 ls="-.",
@@ -621,16 +606,38 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
         ax4.set_ylabel(r"$T_{\mathrm{K}} / T_{\mathrm{K}0}$")
         ax4.set_xlim(0.0, 0.022)
         ax4.set_ylim(1.0, 1.0145)
-        ax4.legend(loc="upper left", frameon=True, edgecolor=ng.plotting.GRAY, framealpha=0.92, fontsize=8.0)
+        ax4.legend(
+            loc="upper left",
+            frameon=True,
+            edgecolor=ng.plotting.GRAY,
+            framealpha=0.92,
+            fontsize=8.0,
+        )
 
-        ax4.text(0.0018, 1.0090, "non-Gaussian state\n(solid + markers)", fontsize=8.2, color=ng.plotting.INK)
-        ax4.text(0.0096, 1.0124, "Eq. (29)\n($N_{\\mathrm{e}} = 70$, dashed)", fontsize=7.6, color=ng.plotting.INK)
-        ax4.text(0.0110, 1.0033, "Eq. (29) at $N_{\\mathrm{e}} = 122$\n(dash-dot; printed in Fig. 4)", fontsize=7.6, color=ng.plotting.INK)
+        ax4.text(
+            0.0018,
+            1.0090,
+            "non-Gaussian state\n(solid + markers)",
+            fontsize=8.2,
+            color=ng.plotting.INK,
+        )
+        ax4.text(
+            0.0096,
+            1.0124,
+            "Eq. (29)\n($N_{\\mathrm{e}} = 70$, dashed)",
+            fontsize=7.6,
+            color=ng.plotting.INK,
+        )
+        ax4.text(
+            0.0110,
+            1.0033,
+            "Eq. (29) at $N_{\\mathrm{e}} = 122$\n(dash-dot, inferred)",
+            fontsize=7.6,
+            color=ng.plotting.INK,
+        )
 
         pdf4 = ROOT / "fig4_poor_mans_scaling.pdf"
-        ng.plotting.savepdf(fig4, pdf4)
-        plt.close(fig4)
-        _pdf_to_webp(pdf4, ASSETS_DIR / "repro_2404_fig4.webp")
+        ng.plotting.savefig(fig4, pdf4, webp=ASSETS_DIR / "repro_2404_fig4.webp", close=True)
 
     print(f"[Plot] Saved PDFs in {ROOT} and WebPs in {ASSETS_DIR}")
 

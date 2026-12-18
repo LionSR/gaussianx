@@ -240,10 +240,6 @@ def _fast_squeezed_overlap(
     )
 
 
-def _is_boson_branches(branches: Any) -> bool:
-    return isinstance(branches, (BosonKet, Coherent, BosonGaussian))
-
-
 def _boson_inner_kind(branches: Any) -> tuple[bool, bool, Any]:
     r"""Return `(is_ket, is_coherent, inner_state)` or raise `TypeError` for non-bosonic branches."""
     if isinstance(branches, BosonKet):

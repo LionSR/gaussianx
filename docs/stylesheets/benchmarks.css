@@ -1,176 +1,169 @@
-/* Use the space available for comparisons. Preserve the chosen layout on rotation. */
-
-/* Widen content grid on desktop so side-by-side scientific figures stay legible. */
-@media screen and (min-width: 76.25em) {
-  .md-grid {
-    max-width: 96rem;
-  }
+/* Paper references and scope notes. */
+.bench-meta {
+  margin: 0.25rem 0 1.25rem;
+  color: var(--md-default-fg-color--light);
+  font-size: var(--guide-caption-size);
+  overflow-wrap: anywhere;
 }
 
+.bench-meta p {
+  margin: 0.2rem 0;
+}
+
+.md-typeset .bench-meta > details {
+  margin: 0.55rem 0 0;
+}
+
+/* Method, notes and the first figure guide share one set of rules. */
+.md-typeset .bench-meta:has(+ details) {
+  margin-bottom: 0;
+}
+
+.md-typeset .bench-meta .note-index details,
+.md-typeset .bench-meta + details {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.md-typeset .bench-meta .note-index details {
+  margin-bottom: 0;
+}
+
+/* The gap draws the divider in either reading order. */
 .fig-pair {
-  margin: 1.5rem 0 2.25rem;
-  border: 1px solid var(--md-default-fg-color--lightest);
+  margin: 0.8rem 0 1.6rem;
+  border: var(--guide-rule);
   border-radius: 0.25rem;
   overflow: hidden;
-  background: var(--md-default-bg-color);
-}
-
-.fig-pair-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
-  padding: 0.35rem 0.75rem;
-  background: var(--md-code-bg-color);
-  border-bottom: 1px solid var(--md-default-fg-color--lightest);
-  font-size: 0.72rem;
-  color: var(--md-default-fg-color--light);
-}
-
-.fig-layout-btn {
-  appearance: none;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  background: var(--md-default-bg-color);
-  color: var(--md-default-fg-color--light);
-  border-radius: 4px;
-  padding: 0.16rem 0.55rem;
-  font-size: 0.72rem;
-  font-family: inherit;
-  cursor: pointer;
-  transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    border-color 0.12s ease;
-}
-
-.fig-layout-btn:hover {
-  border-color: var(--blue);
-  color: var(--blue);
-}
-
-.fig-layout-btn[aria-pressed="true"] {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: var(--paper);
 }
 
 .fig-pair-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0;
-  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  gap: 1px;
+  background: var(--md-default-fg-color--lightest);
 }
 
-.fig-pair-grid.single,
-.fig-pair-grid.stacked {
+.fig-pair-grid:is(.stacked, .single) {
   grid-template-columns: minmax(0, 1fr);
+  --plot-max-height: 620px;
 }
 
+.fig-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.65rem 0.75rem 0.75rem;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.fig-pane:has(.fig-note) {
+  padding-bottom: 0;
+}
+
+/* Align labels, plots and captions across both panes. Stacked panes keep
+   each caption directly below the corresponding plot. */
+.fig-pair-grid.side .fig-pane:has(.fig-note) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+}
+
+.fig-pair-grid.side .fig-pane > :is(.fig-pair-toolbar, .fig-pane-label) {
+  align-self: center;
+}
+
+.fig-pane-label {
+  min-width: 0;
+  font-size: var(--guide-caption-size);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.fig-pair-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 0.4rem;
+}
+
+.fig-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.3rem;
+  min-height: 1.5rem;
+  color: var(--blue);
+  font: inherit;
+  font-size: var(--guide-label-size);
+  cursor: pointer;
+}
+
+.fig-layout-btn::before {
+  content: "";
+  width: 0.8rem;
+  height: 0.7rem;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background: linear-gradient(currentColor, currentColor) center / 100% 1.5px
+    no-repeat;
+}
+
+.fig-pair-grid.stacked .fig-layout-btn::before {
+  background-size: 1.5px 100%;
+}
+
+.fig-layout-btn:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Preserve the reader's Stack or Split choice on rotation. */
 @media (max-width: 900px) {
   .fig-pair-grid:not(.side) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .fig-pair-toolbar span {
-    display: none;
-  }
-  .fig-pair-toolbar {
-    justify-content: center;
-    padding-inline: 0.25rem;
-  }
   .fig-layout-btn {
-    min-height: 2rem;
+    min-height: var(--guide-disclosure-height);
+  }
+
+  .fig-pair-grid.side .fig-pair-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .fig-pair-grid.side .fig-pane {
     padding-inline: 0.4rem;
   }
-  .fig-pair-grid.side .fig-pane {
-    padding: 0.4rem;
-    overflow-wrap: anywhere;
-  }
+
   .fig-pair-grid.side .fig-pane-canvas {
     padding: 0.1rem;
   }
 }
 
-.fig-pane {
-  margin: 0;
-  padding: 0.65rem 0.75rem 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.fig-pane + .fig-pane {
-  border-left: 1px solid var(--md-default-fg-color--lightest);
-}
-
-.fig-pair-grid.stacked .fig-pane + .fig-pane,
-.fig-pair-grid.single .fig-pane + .fig-pane {
-  border-left: none;
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-}
-
-@media (max-width: 900px) {
-  .fig-pair-grid:not(.side) .fig-pane + .fig-pane {
-    border-left: none;
-    border-top: 1px solid var(--md-default-fg-color--lightest);
-  }
-}
-
-.fig-pane-label {
-  font-size: 0.72rem;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--md-default-fg-color--light);
-}
-
-.fig-pane-label.repro {
-  color: var(--blue);
-}
-
-.md-typeset .scope {
-  color: var(--rust);
-  font-weight: 550;
-  line-height: 1.4;
-}
-
-.scope::before {
-  content: "◐\00a0";
-  font-family: system-ui, sans-serif;
-}
-
-.fig-pane-label .scope {
-  margin-left: 0.35em;
-}
-
-.md-typeset .bench-meta details {
-  margin: 0.55rem 0 0;
-  border-bottom: 0;
-}
-
-.md-typeset .bench-meta details:not([open]) summary {
-  padding-bottom: 0;
-  margin-bottom: 0;
-}
-
-.fig-pane-canvas {
-  background: #ffffff;
-  border-radius: 5px;
-  padding: 0.45rem;
+/* A pane can contain several published panels on one white canvas. */
+.fig-pane-canvas,
+.fig-pane-canvas p {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 0.5rem;
+}
+
+.fig-pane-canvas {
   flex: 1 1 auto;
+  justify-content: center;
+  background: #fff;
+  border-radius: 0.25rem;
+  padding: 0.45rem;
 }
 
 .fig-pane-canvas p {
   margin: 0;
   width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
 }
 
 .fig-pane-canvas a {
@@ -183,41 +176,108 @@
 
 .fig-pane-canvas img {
   max-width: 100%;
-  width: auto;
-  height: auto;
-  max-height: 540px;
+  max-height: var(--plot-max-height, 540px);
   object-fit: contain;
-  display: inline-block;
 }
 
-.fig-pair-grid.stacked .fig-pane-canvas img,
-.fig-pair-grid.single .fig-pane-canvas img {
-  max-height: 620px;
+/* The pane label identifies the source. Both captions use the same quiet
+   disclosure and the same reading size, including the no-script layout. */
+.md-typeset details.fig-note {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-block-start: var(--guide-rule);
+  border-radius: 0;
+  background: none;
+  color: var(--md-default-fg-color);
+  font-size: var(--guide-caption-size);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
-.fig-pair-caption {
-  padding: 0.8rem 1.05rem;
-  font-size: 0.84rem;
-  line-height: 1.58;
+.md-typeset .fig-pair > details.fig-note {
+  padding-inline: 0.75rem;
+}
+
+.md-typeset details.fig-note > p {
+  margin: 0 0 0.55rem;
+}
+
+.md-typeset .fig-paper cite {
   color: var(--md-default-fg-color--light);
+  font-size: var(--guide-label-size);
+  font-style: normal;
+}
+
+.md-typeset .fig-note > details:not([class]) {
+  margin: 0;
+  padding: 0;
+  border-bottom: none;
+  font-size: var(--guide-label-size);
+}
+
+/* Only the caption and its direct follow-ups use compact headers. */
+.md-typeset details.fig-note > summary,
+.md-typeset .fig-note > details:not([class]) > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--guide-disclosure-height);
+  margin: 0;
+  padding: 0.4rem 1.35rem 0.4rem 0;
+  background: none;
+  color: var(--md-default-fg-color--light);
+  font-size: var(--guide-small-size);
+  font-weight: 550;
+  line-height: 1.4;
+
+  &::before {
+    display: none;
+  }
+
+  &::after {
+    inset-block: 0;
+    inset-inline-end: 0;
+    margin-block: auto;
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+
+  &:is(:hover, :focus-visible) {
+    color: var(--blue);
+  }
+}
+
+/* A comparison table scrolls inside its calculation pane. */
+.md-typeset details.fig-calculation > .md-typeset__scrollwrap {
+  margin-inline: 0;
+  max-width: 100%;
+}
+
+.md-typeset
+  details.fig-calculation
+  > .md-typeset__scrollwrap
+  .md-typeset__table {
+  padding-inline: 0;
+}
+
+/* Standalone diagnostics use one caption below the entire grid. */
+.fig-pair-caption {
+  padding: 0.7rem 0.8rem;
+  border-block-start: var(--guide-rule);
   background: var(--md-code-bg-color);
+  font-size: var(--guide-caption-size);
+  line-height: 1.55;
 }
 
 .fig-pair-caption p {
-  margin: 0.45rem 0;
+  margin: 0;
 }
 
 .fig-pair-caption p + p {
+  margin-top: 0.45rem;
   padding-top: 0.45rem;
   border-top: 1px dashed var(--md-default-fg-color--lightest);
-}
-
-.fig-pair-caption p:first-child {
-  margin-top: 0;
-}
-
-.fig-pair-caption p:last-child {
-  margin-bottom: 0;
 }
 
 .fig-pair-caption ul {
@@ -227,329 +287,4 @@
 
 .fig-pair-caption li {
   margin: 0.25rem 0;
-}
-
-.bench-meta {
-  font-size: 0.74rem;
-  color: var(--md-default-fg-color--light);
-  margin: 0.25rem 0 1.25rem;
-  overflow-wrap: anywhere;
-}
-
-.bench-meta p {
-  margin: 0.2rem 0;
-}
-
-/* Reader-facing figure showcase grid on docs home and benchmark overview */
-.doc-gallery {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 1.25rem 0 1.75rem;
-}
-
-.doc-gallery.grid-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@media (max-width: 1080px) {
-  .doc-gallery.grid-3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 760px) {
-  .doc-gallery,
-  .doc-gallery.grid-3 {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.doc-card {
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--md-default-bg-color);
-  display: flex;
-  flex-direction: column;
-}
-
-.doc-card-img {
-  background: #ffffff;
-  padding: 0.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.doc-card-img p {
-  margin: 0;
-  width: 100%;
-  text-align: center;
-  line-height: 0;
-}
-
-.doc-card-img img {
-  max-width: 100%;
-  max-height: 240px;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
-
-.doc-card-body {
-  padding: 0.6rem 0.85rem 0.75rem;
-  font-size: 0.82rem;
-  line-height: 1.45;
-  background: var(--md-code-bg-color);
-  border-top: 1px solid var(--md-default-fg-color--lightest);
-  flex: 1 1 auto;
-}
-
-.doc-card-body p {
-  margin: 0;
-}
-
-/* The guide uses the same SVGs as the notebooks and GitHub README. */
-.md-typeset .doc-figure {
-  width: 100%;
-  margin: 1.5rem auto;
-  padding: 1rem 0;
-  border-block: 1px solid var(--md-default-fg-color--lightest);
-  break-inside: avoid;
-}
-
-.md-typeset .doc-figure p {
-  margin: 0;
-}
-
-.doc-figure picture,
-.doc-figure img {
-  display: block;
-  width: 100%;
-  max-width: 840px;
-  height: auto;
-  margin: auto;
-}
-
-.doc-figure a:has(img) {
-  display: block;
-  cursor: zoom-in;
-}
-
-@media (max-width: 700px) {
-  .doc-figure picture {
-    max-width: 400px;
-  }
-}
-
-.md-typeset .doc-figure figcaption {
-  max-width: 840px;
-  margin: 0.8rem auto 0;
-  color: var(--md-default-fg-color--light);
-  font-size: 0.75rem;
-  font-style: normal;
-  line-height: 1.55;
-  text-align: start;
-}
-
-/* Full-screen figure lightbox */
-.fig-lightbox {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  border: none;
-  background: rgba(15, 20, 26, 0.86);
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  cursor: zoom-out;
-}
-
-.fig-lightbox[open] {
-  display: flex;
-}
-
-html:has(.fig-lightbox[open]) {
-  overflow: hidden;
-}
-
-.fig-lightbox img {
-  max-width: 95vw;
-  max-height: 86vh;
-  max-height: calc(100dvh - 5rem);
-  background: #ffffff;
-  border-radius: 6px;
-  padding: 0.75rem;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  object-fit: contain;
-}
-
-.fig-lightbox.diagram img {
-  display: block;
-  width: min(1200px, 98vw);
-  max-width: 98vw;
-  max-height: calc(100dvh - 3.8rem);
-  padding: min(1.25rem, 1.5vw);
-  background: var(--md-default-bg-color);
-}
-
-.fig-lightbox-label {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  margin-top: 0.5rem;
-  color: #f1f5f9;
-  font-size: 0.85rem;
-  text-align: center;
-  max-width: 90vw;
-}
-
-.fig-lightbox-label button {
-  border: 1px solid currentColor;
-  border-radius: 0.25rem;
-  padding: 0.5rem 1rem;
-  min-height: 44px;
-  cursor: pointer;
-}
-
-.fig-lightbox-label button:is(:hover, :focus-visible) {
-  background: #f1f5f9;
-  color: #202c35;
-}
-
-/* Runnable Jupyter notebook polish (mkdocs-jupyter + Material light/dark) */
-.jupyter-wrapper .jp-OutputArea-output img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-  background: #ffffff;
-  padding: 0.35rem;
-  border: 1px solid var(--md-default-fg-color--lightest);
-}
-
-.jupyter-wrapper .jp-Cell {
-  margin-bottom: 0.6rem;
-}
-
-.jupyter-wrapper .jp-InputPrompt,
-.jupyter-wrapper .jp-OutputPrompt {
-  min-width: 3.2rem;
-  font-size: 0.72rem;
-}
-
-/* Color-coded Reproducibility Protocol & Published Errata admonitions */
-.md-typeset .admonition.danger,
-.md-typeset details.danger {
-  border-color: #c62828;
-  border-left-width: 4px;
-  background-color: rgba(198, 40, 40, 0.055);
-  box-shadow: 0 1px 4px rgba(198, 40, 40, 0.08);
-}
-
-.md-typeset .danger > .admonition-title,
-.md-typeset .danger > summary {
-  background-color: rgba(198, 40, 40, 0.13);
-  color: #8e1717;
-  font-weight: 700;
-}
-
-.md-typeset .danger > .admonition-title::before,
-.md-typeset .danger > summary::before {
-  background-color: #c62828;
-}
-
-.md-typeset .admonition.warning,
-.md-typeset details.warning {
-  border-color: #d97706;
-  border-left-width: 4px;
-  background-color: rgba(217, 119, 6, 0.055);
-  box-shadow: 0 1px 4px rgba(217, 119, 6, 0.08);
-}
-
-.md-typeset .warning > .admonition-title,
-.md-typeset .warning > summary {
-  background-color: rgba(217, 119, 6, 0.13);
-  color: #92400e;
-  font-weight: 700;
-}
-
-.md-typeset .warning > .admonition-title::before,
-.md-typeset .warning > summary::before {
-  background-color: #d97706;
-}
-
-.md-typeset .admonition.info,
-.md-typeset details.info {
-  border-color: #1d4ed8;
-  border-left-width: 4px;
-  background-color: rgba(29, 78, 216, 0.045);
-}
-
-.md-typeset .info > .admonition-title,
-.md-typeset .info > summary {
-  background-color: rgba(29, 78, 216, 0.1);
-  color: #1e3a8a;
-  font-weight: 600;
-}
-
-.md-typeset .info > .admonition-title::before,
-.md-typeset .info > summary::before {
-  background-color: #1d4ed8;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .admonition.danger,
-[data-md-color-scheme="slate"] .md-typeset details.danger {
-  border-color: #ef5350;
-  background-color: rgba(239, 83, 80, 0.11);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .danger > .admonition-title,
-[data-md-color-scheme="slate"] .md-typeset .danger > summary {
-  background-color: rgba(239, 83, 80, 0.22);
-  color: #ffcdd2;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .danger > .admonition-title::before,
-[data-md-color-scheme="slate"] .md-typeset .danger > summary::before {
-  background-color: #ef5350;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .admonition.warning,
-[data-md-color-scheme="slate"] .md-typeset details.warning {
-  border-color: #f59e0b;
-  background-color: rgba(245, 158, 11, 0.1);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .warning > .admonition-title,
-[data-md-color-scheme="slate"] .md-typeset .warning > summary {
-  background-color: rgba(245, 158, 11, 0.2);
-  color: #fde68a;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .warning > .admonition-title::before,
-[data-md-color-scheme="slate"] .md-typeset .warning > summary::before {
-  background-color: #f59e0b;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .admonition.info,
-[data-md-color-scheme="slate"] .md-typeset details.info {
-  border-color: #60a5fa;
-  background-color: rgba(96, 165, 250, 0.09);
-}
-
-[data-md-color-scheme="slate"] .md-typeset .info > .admonition-title,
-[data-md-color-scheme="slate"] .md-typeset .info > summary {
-  background-color: rgba(96, 165, 250, 0.18);
-  color: #dbeafe;
-}
-
-[data-md-color-scheme="slate"] .md-typeset .info > .admonition-title::before,
-[data-md-color-scheme="slate"] .md-typeset .info > summary::before {
-  background-color: #60a5fa;
 }

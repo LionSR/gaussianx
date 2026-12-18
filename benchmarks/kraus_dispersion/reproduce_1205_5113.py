@@ -17,7 +17,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 from pathlib import Path
 
 import jax
@@ -28,7 +27,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models.kraus_dispersion import (
     hubbard_rpa_path,
@@ -46,25 +44,13 @@ from gaussianx.observable.fermion_rpa import (
     solve_hubbard_bcs,
 )
 from gaussianx.observable.tangent import linearize
+from gaussianx.experiment import read_rows, write_rows
 
 jax.config.update("jax_enable_x64", True)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / "docs" / "assets" / "benchmarks" / "kraus_osborne_2012_dispersion"
-
-
-def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
 
 
 def compute_all_data() -> None:
@@ -90,9 +76,8 @@ def compute_all_data() -> None:
     n_zero23 = 66 - len(modes23.frequencies)
     ex23_s = np.sort(np.concatenate([np.zeros(n_zero23), np.asarray(modes23.frequencies.real)]))
 
-    _write_csv(
+    write_rows(
         HERE / "fig1_bcs_2x3_validation.csv",
-        ["mode_idx", "omega_tangent_linearize", "omega_fermion_rpa", "abs_diff"],
         [
             {
                 "mode_idx": i,
@@ -102,6 +87,7 @@ def compute_all_data() -> None:
             }
             for i in range(len(ex23_s))
         ],
+        ["mode_idx", "omega_tangent_linearize", "omega_fermion_rpa", "abs_diff"],
     )
 
     # (2, 4) AFM dense check + 24x24 Heisenberg u-scaling
@@ -131,14 +117,13 @@ def compute_all_data() -> None:
                 "rel_err_X": f"{abs(w_X - 2.0 * J_eff) / (2.0 * J_eff):.6f}",
             }
         )
-    _write_csv(
+    write_rows(
         HERE / "fig1_afm_heisenberg_scaling.csv",
-        ["u", "Delta_af", "w_sw_X", "w_heis_X", "w_sw_halfX", "w_heis_halfX", "rel_err_X"],
         heis_rows,
+        ["u", "Delta_af", "w_sw_X", "w_heis_X", "w_sw_halfX", "w_heis_halfX", "rel_err_X"],
     )
-    _write_csv(
+    write_rows(
         HERE / "fig1_validation_summary.csv",
-        ["check", "value"],
         [
             {"check": "bcs_2x3_stationarity", "value": f"{rep_23['stationarity']:.3e}"},
             {"check": "bcs_2x3_kahler_defect", "value": f"{rep_23['kahler_defect']:.3e}"},
@@ -148,6 +133,7 @@ def compute_all_data() -> None:
             {"check": "afm_2x4_w_rpa", "value": f"{w_sw_24_rpa:.10f}"},
             {"check": "afm_2x4_abs_diff", "value": f"{abs(w_sw_24_exact - w_sw_24_rpa):.3e}"},
         ],
+        ["check", "value"],
     )
 
     # ------------------------------------------------------------------
@@ -200,16 +186,8 @@ def compute_all_data() -> None:
                     "Ek_half": f"{Ek_half[ix, 0]:.8f}",
                 }
             )
-    _write_csv(
-        HERE / "fig2_uneg_table1_2.csv",
-        list(table1_rows[0].keys()),
-        table1_rows,
-    )
-    _write_csv(
-        HERE / "fig2_uneg_slices.csv",
-        ["u", "mu", "k_idx", "kx", "w1", "w2", "w4", "Ek_half"],
-        uneg_slice_rows,
-    )
+    write_rows(HERE / "fig2_uneg_table1_2.csv", table1_rows, list(table1_rows[0].keys()))
+    write_rows(HERE / "fig2_uneg_slices.csv", uneg_slice_rows, ["u", "mu", "k_idx", "kx", "w1", "w2", "w4", "Ek_half"])
     np.savez(HERE / "fig2_uneg_surfaces.npz", **uneg_surfaces)
 
     # ------------------------------------------------------------------
@@ -274,11 +252,11 @@ def compute_all_data() -> None:
                     "w_tsea_flat": f"{w_flat:.8f}" if np.isfinite(w_flat) else "",
                 }
             )
-    _write_csv(HERE / "fig3_upos_table3_4.csv", list(table3_rows[0].keys()), table3_rows)
-    _write_csv(
+    write_rows(HERE / "fig3_upos_table3_4.csv", table3_rows, list(table3_rows[0].keys()))
+    write_rows(
         HERE / "fig3_upos_slices.csv",
-        ["u", "mu", "k_idx", "kx", "w_sc_low", "w_sc_high", "w_tsea_disp", "w_tsea_flat"],
         upos_slice_rows,
+        ["u", "mu", "k_idx", "kx", "w_sc_low", "w_sc_high", "w_tsea_disp", "w_tsea_flat"],
     )
     np.savez(HERE / "fig3_upos_surfaces.npz", **upos_surfaces)
 
@@ -308,7 +286,7 @@ def compute_all_data() -> None:
                 "w_2qp_X": f"{pr.omega_2qp_edge[15]:.6f}",
             }
         )
-    _write_csv(HERE / "fig4_bcs_rpa_summary.csv", list(bcs_summary_rows[0].keys()), bcs_summary_rows)
+    write_rows(HERE / "fig4_bcs_rpa_summary.csv", bcs_summary_rows, list(bcs_summary_rows[0].keys()))
 
     # AFM 32x32 spin-wave path for u = 3, 4, 8, 16 (all strictly below the 2*Delta_AF continuum)
     w_grid_afm = np.linspace(0.02, 5.5, 220)
@@ -364,10 +342,10 @@ def plot_all_figures() -> None:
     # ------------------------------------------------------------------
     # Fig. 1: Exact TDVP = RPA validation & Heisenberg spin-wave scaling
     # ------------------------------------------------------------------
-    bcs23_rows = _read_csv(HERE / "fig1_bcs_2x3_validation.csv")
+    bcs23_rows = read_rows(HERE / "fig1_bcs_2x3_validation.csv")
     ex23 = np.array([float(r["omega_tangent_linearize"]) for r in bcs23_rows])
     rpa23 = np.array([float(r["omega_fermion_rpa"]) for r in bcs23_rows])
-    heis_rows = _read_csv(HERE / "fig1_afm_heisenberg_scaling.csv")
+    heis_rows = read_rows(HERE / "fig1_afm_heisenberg_scaling.csv")
     u_arr = np.array([float(r["u"]) for r in heis_rows])
     wX_rpa = np.array([float(r["w_sw_X"]) for r in heis_rows])
     wX_heis = np.array([float(r["w_heis_X"]) for r in heis_rows])
@@ -420,12 +398,12 @@ def plot_all_figures() -> None:
         pdf1 = HERE / "fig1_tdvp_rpa_validation.pdf"
         plotting.savepdf(fig, pdf1)
         plt.close(fig)
-    render_figure_to_webp(pdf1, ASSETS / "repro_fig1_tdvp_rpa_validation.webp", dpi=220, max_width=1400)
+    plotting.render_webp(pdf1, ASSETS / "repro_fig1_tdvp_rpa_validation.webp", dpi=220, max_width=1400)
 
     # ------------------------------------------------------------------
     # Fig. 2: Attractive 31x31 (mirrors Excitations_uneg.pdf 1-to-1)
     # ------------------------------------------------------------------
-    uneg_rows = _read_csv(HERE / "fig2_uneg_slices.csv")
+    uneg_rows = read_rows(HERE / "fig2_uneg_slices.csv")
     uneg_surf = np.load(HERE / "fig2_uneg_surfaces.npz")
     uneg_specs = [
         (-4.0, 1.0, 3.5, r"$u=-4,\ \mu=1\ (n=0.83)$"),
@@ -485,12 +463,12 @@ def plot_all_figures() -> None:
         pdf2 = HERE / "fig2_uneg_31x31.pdf"
         plotting.savepdf(fig, pdf2)
         plt.close(fig)
-    render_figure_to_webp(pdf2, ASSETS / "repro_fig2_uneg_31x31.webp", dpi=220, max_width=1400)
+    plotting.render_webp(pdf2, ASSETS / "repro_fig2_uneg_31x31.webp", dpi=220, max_width=1400)
 
     # ------------------------------------------------------------------
     # Fig. 3: Repulsive 31x31 (mirrors Excitations_upos.pdf 1-to-1 + Table III audit)
     # ------------------------------------------------------------------
-    upos_rows = _read_csv(HERE / "fig3_upos_slices.csv")
+    upos_rows = read_rows(HERE / "fig3_upos_slices.csv")
     upos_surf = np.load(HERE / "fig3_upos_surfaces.npz")
     upos_specs = [
         (4.0, 0.0, r"$u=4,\ \mu=0$"),
@@ -565,7 +543,7 @@ def plot_all_figures() -> None:
         pdf3 = HERE / "fig3_upos_31x31.pdf"
         plotting.savepdf(fig, pdf3)
         plt.close(fig)
-    render_figure_to_webp(pdf3, ASSETS / "repro_fig3_upos_31x31.webp", dpi=220, max_width=1400)
+    plotting.render_webp(pdf3, ASSETS / "repro_fig3_upos_31x31.webp", dpi=220, max_width=1400)
 
     # ------------------------------------------------------------------
     # Fig. 4: Full Momentum-Coupled Generalized RPA (Goldstone Sound & AFM Magnon)
@@ -672,7 +650,7 @@ def plot_all_figures() -> None:
         pdf4 = HERE / "fig4_full_rpa_collective.pdf"
         plotting.savepdf(fig, pdf4)
         plt.close(fig)
-    render_figure_to_webp(pdf4, ASSETS / "repro_fig4_full_rpa_collective.webp", dpi=220, max_width=1400)
+    plotting.render_webp(pdf4, ASSETS / "repro_fig4_full_rpa_collective.webp", dpi=220, max_width=1400)
     print("All 4 publication figures rendered to PDF and WebP cleanly.")
 
 

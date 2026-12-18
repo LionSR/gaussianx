@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-import sys
 import time
 from typing import Any, Literal
 
@@ -61,11 +60,9 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "mei_2022_rabi_hubbard"
 RUNS_ROOT = BENCH_DIR / "runs"
 
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 from gaussianx import fock, plotting
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
+from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli, write_rows
 from gaussianx.models import rabi_hubbard as rh
 from gaussianx.tn import (
     evolve_spin_boson_td_ngsmps,
@@ -258,17 +255,6 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 # CSV utilities
 # ---------------------------------------------------------------------------
-
-
-def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    if not rows:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = list(rows[0].keys())
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
 
 
 def _read_csv(path: Path, str_cols: set[str] | None = None) -> list[dict[str, Any]]:
@@ -796,18 +782,6 @@ def _build_mode_calibration_s2() -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def _save_pdf_and_webp(fig: Any, pdf_name: str, webp_name: str) -> None:
-    import matplotlib.pyplot as plt
-    from docs.scripts.render_figure import render_figure_to_webp
-
-    pdf_path = BENCH_DIR / pdf_name
-    webp_path = ASSETS_DIR / webp_name
-    plotting.savepdf(fig, pdf_path)
-    plt.close(fig)
-    render_figure_to_webp(pdf_path, webp_path, dpi=240, max_width=1500)
-    print(f"  saved {pdf_path.name} + {webp_path.relative_to(REPO_ROOT)}", flush=True)
-
-
 def _draw_ion_chain_badge(
     ax: Any,
     n_ions: int,
@@ -834,6 +808,13 @@ def _draw_ion_chain_badge(
             mew=0.45,
             zorder=5,
         )
+
+
+def _save_pdf_and_webp(fig: Any, pdf_name: str, webp_name: str) -> None:
+    webp_path = plotting.savefig(
+        fig, BENCH_DIR / pdf_name, webp=ASSETS_DIR / webp_name, dpi=240, max_width=1500, close=True
+    )
+    print(f"  saved {pdf_name} + {webp_path.relative_to(REPO_ROOT)}", flush=True)
 
 
 def plot_all_figures() -> None:
@@ -1545,7 +1526,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res = _run_cached(task, cfg)
             qpt_rows.extend(res["rows"])
             print(f"  {task.slug} done ({res['wall_s']:.2f}s)", flush=True)
-        _write_csv(BENCH_DIR / "exact_qpt_n2_n4.csv", qpt_rows)
+        write_rows(BENCH_DIR / "exact_qpt_n2_n4.csv", qpt_rows)
 
         ex2_rows: list[dict[str, Any]] = []
         for g_khz, cut in ((2.0, 8), (7.0, 12)):
@@ -1556,7 +1537,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res = _run_cached(task, cfg)
             ex2_rows.extend(res["rows"])
             print(f"  {task.slug} done ({res['wall_s']:.2f}s, tail={res['max_tail']:.1e})", flush=True)
-        _write_csv(BENCH_DIR / "exact_dynamics_n2.csv", ex2_rows)
+        write_rows(BENCH_DIR / "exact_dynamics_n2.csv", ex2_rows)
 
         ex4_rows: list[dict[str, Any]] = []
         for g_khz, cuts in ((1.0, (4, 8, 5, 4)), (6.0, (5, 28, 7, 5))):
@@ -1567,7 +1548,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res = _run_cached(task, cfg)
             ex4_rows.extend(res["rows"])
             print(f"  {task.slug} done ({res['wall_s']:.2f}s, dim={res['dim']}, tail={res['max_tail']:.1e})", flush=True)
-        _write_csv(BENCH_DIR / "exact_dynamics_n4.csv", ex4_rows)
+        write_rows(BENCH_DIR / "exact_dynamics_n4.csv", ex4_rows)
 
         hp_rows: list[dict[str, Any]] = []
         for N in (4, 16):
@@ -1579,7 +1560,7 @@ def run_suite(cfg: SuiteConfig) -> None:
                     f"  {task.slug} done (max_re={res['max_real_eig']:.3f}, unstable={res['unstable']})",
                     flush=True,
                 )
-        _write_csv(BENCH_DIR / "hp_dynamics_n4_n16.csv", hp_rows)
+        write_rows(BENCH_DIR / "hp_dynamics_n4_n16.csv", hp_rows)
 
     if do_qpt:
         print("=== Running Suite: qpt ===", flush=True)
@@ -1589,7 +1570,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res_s = _run_cached(t_sym, cfg)
             unif_rows.extend(res_s["rows"])
             print(f"  {t_sym.slug} done ({res_s['wall_s']:.2f}s)", flush=True)
-        _write_csv(BENCH_DIR / "qpt_uniform_scaling.csv", unif_rows)
+        write_rows(BENCH_DIR / "qpt_uniform_scaling.csv", unif_rows)
 
         n10_rows: list[dict[str, Any]] = []
         for shift in (-0.3, 0.0, +0.3):
@@ -1597,7 +1578,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res = _run_cached(t_n10, cfg)
             n10_rows.extend(res["rows"])
             print(f"  {t_n10.slug} done ({res['wall_s']:.2f}s)", flush=True)
-        _write_csv(BENCH_DIR / "qpt_exp_n10_pairs.csv", n10_rows)
+        write_rows(BENCH_DIR / "qpt_exp_n10_pairs.csv", n10_rows)
 
         size_rows: list[dict[str, Any]] = []
         for N in (2, 6, 10, 14, 16):
@@ -1610,7 +1591,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res = _run_cached(t_sz, cfg)
             size_rows.extend(res["rows"])
             print(f"  {t_sz.slug} done ({res['wall_s']:.2f}s)", flush=True)
-        _write_csv(BENCH_DIR / "qpt_exp_sizes.csv", size_rows)
+        write_rows(BENCH_DIR / "qpt_exp_sizes.csv", size_rows)
 
     if do_dyn:
         print("=== Running Suite: dynamics ===", flush=True)
@@ -1626,7 +1607,7 @@ def run_suite(cfg: SuiteConfig) -> None:
                 f"  {t2.slug} done ({res['wall_s']:.2f}s, max|dE|={res['max_dE']:.2e}, max_pur={res['max_pur']:.1e})",
                 flush=True,
             )
-        _write_csv(BENCH_DIR / "td_ngsmps_n2.csv", td2_rows)
+        write_rows(BENCH_DIR / "td_ngsmps_n2.csv", td2_rows)
 
         td4_rows: list[dict[str, Any]] = []
         for g_khz in (1.0, 6.0):
@@ -1640,7 +1621,7 @@ def run_suite(cfg: SuiteConfig) -> None:
                 f"  {t4.slug} done ({res['wall_s']:.2f}s, max|dE|={res['max_dE']:.2e}, max_n_col={np.round(res['max_n_col'], 2)})",
                 flush=True,
             )
-        _write_csv(BENCH_DIR / "td_ngsmps_n4.csv", td4_rows)
+        write_rows(BENCH_DIR / "td_ngsmps_n4.csv", td4_rows)
 
         td16_rows: list[dict[str, Any]] = []
         td16_col_rows: list[dict[str, Any]] = []
@@ -1663,15 +1644,15 @@ def run_suite(cfg: SuiteConfig) -> None:
                 f"  {t16.slug} done ({res['wall_s']:.1f}s, max|dE|={res['max_dE']:.2e}, max_chi={res['max_chi']}, max_n_col5={res['max_n_col'][5]:.2f})",
                 flush=True,
             )
-        _write_csv(BENCH_DIR / "td_ngsmps_n16.csv", td16_rows)
-        _write_csv(BENCH_DIR / "td_ngsmps_n16_collective.csv", td16_col_rows)
+        write_rows(BENCH_DIR / "td_ngsmps_n16.csv", td16_rows)
+        write_rows(BENCH_DIR / "td_ngsmps_n16_collective.csv", td16_col_rows)
 
     if do_supp:
         print("=== Running Suite: supplement ===", flush=True)
         # 1. SM Fig. S2 mode calibration (< 0.1 s)
         with jax.enable_x64():
             s2_rows = _build_mode_calibration_s2()
-        _write_csv(BENCH_DIR / "mode_calibration_s2.csv", s2_rows)
+        write_rows(BENCH_DIR / "mode_calibration_s2.csv", s2_rows)
         print("  mode_calibration_s2.csv written", flush=True)
 
         # 2. SM Fig. S5: merge existing uniform sizes with N=2, 6, 10, 24 (+ g/gc=0.2)
@@ -1695,7 +1676,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             all_unif_rows.extend(res_s["rows"])
             print(f"  {t_sym.slug} done ({res_s['wall_s']:.2f}s)", flush=True)
         all_unif_rows.sort(key=lambda r: (int(r["n_sites"]), float(r["g_over_gc"])))
-        _write_csv(BENCH_DIR / "qpt_uniform_scaling.csv", all_unif_rows)
+        write_rows(BENCH_DIR / "qpt_uniform_scaling.csv", all_unif_rows)
 
         # 3. SM Fig. S6 & Fig. 2(f): ±300 Hz trap-shift bands for N in {2, 6, 10, 14, 16}
         existing_sizes = (
@@ -1729,7 +1710,7 @@ def run_suite(cfg: SuiteConfig) -> None:
                 band_rows.extend(res_b["rows"])
                 print(f"  {t_b.slug} done ({res_b['wall_s']:.2f}s)", flush=True)
         band_rows.sort(key=lambda r: (int(r["n_sites"]), float(r["trap_shift_khz"]), float(r["g_over_gc"])))
-        _write_csv(BENCH_DIR / "qpt_exp_sizes_bands.csv", band_rows)
+        write_rows(BENCH_DIR / "qpt_exp_sizes_bands.csv", band_rows)
 
         # 4. SM Fig. S7: adiabatic forward-reverse quench GS (±300 Hz) + exact N=2 Fock ramp
         s7_gs_rows: list[dict[str, Any]] = []
@@ -1741,7 +1722,7 @@ def run_suite(cfg: SuiteConfig) -> None:
                 res_ad = _run_cached(t_ad, cfg)
                 s7_gs_rows.extend(res_ad["rows"])
                 print(f"  {t_ad.slug} done ({res_ad['wall_s']:.2f}s)", flush=True)
-        _write_csv(BENCH_DIR / "adiabatic_quench_s7.csv", s7_gs_rows)
+        write_rows(BENCH_DIR / "adiabatic_quench_s7.csv", s7_gs_rows)
 
         s7_n2_rows: list[dict[str, Any]] = []
         for shift in (-0.3, 0.0, +0.3):
@@ -1749,7 +1730,7 @@ def run_suite(cfg: SuiteConfig) -> None:
             res_f = _run_cached(t_f, cfg)
             s7_n2_rows.extend(res_f["rows"])
             print(f"  {t_f.slug} done ({res_f['wall_s']:.2f}s, tail={res_f['max_tail']:.1e})", flush=True)
-        _write_csv(BENCH_DIR / "adiabatic_quench_n2_fock.csv", s7_n2_rows)
+        write_rows(BENCH_DIR / "adiabatic_quench_n2_fock.csv", s7_n2_rows)
 
         # 5. Fig. 3(f) + SM Fig. S8: N=4 local cutoff convergence (n_cut=6, 8, 10) & exact S(t)
         s8_rows: list[dict[str, Any]] = []
@@ -1782,7 +1763,7 @@ def run_suite(cfg: SuiteConfig) -> None:
                 f"  {task.slug} done ({res['wall_s']:.2f}s, dim={res['dim']}, tail={res['max_tail']:.1e})",
                 flush=True,
             )
-        _write_csv(BENCH_DIR / "exact_dynamics_n4_cutoff_s8.csv", s8_rows)
+        write_rows(BENCH_DIR / "exact_dynamics_n4_cutoff_s8.csv", s8_rows)
 
     if do_plot:
         print("=== Running Suite: plot ===", flush=True)

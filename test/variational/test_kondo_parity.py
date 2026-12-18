@@ -464,6 +464,23 @@ def test_d4_2d_sc_kondo_matches_unreduced_square_2d():
         )
 
 
+def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
+    """The orbit-resolved bulk gap is a fixed point of the BdG gap equation on the full lattice."""
+    from gaussianx import lattice
+    from gaussianx.models.kondo_parity._common import _bdg_gap_step
+
+    with jax.enable_x64():
+        L, U = 3, 2.0
+        geom = kp.build_d4_square_geometry(L)
+        d_orb = kp.d4_sc_bulk_gap(geom, U)
+        assert d_orb.shape == (geom.n_orb,) and np.all(d_orb > 0.1)
+        h1 = lattice.open_chain_hopping(L)
+        eye = jnp.eye(L)
+        h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
+        d_site = jnp.asarray(geom.orbit_to_grid(jnp.asarray(d_orb))).reshape(-1)
+        np.testing.assert_allclose(_bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
+
+
 def test_fixed_parity_bcs_only_and_two_lead_singlet_seed():
     """Verify fixed_parity single-twist mode, bcs_only Wick selector, and two_lead_singlet_seed."""
     with jax.enable_x64():

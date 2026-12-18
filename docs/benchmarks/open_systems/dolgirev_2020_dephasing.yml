@@ -1,0 +1,211 @@
+title: Non-Gaussian correlations from local dephasing in a fermionic wire
+id: non-gaussian-correlations-under-local-dephasing-in-fermionic-wires-arxiv200407797
+illustration: dephasing
+label: Dephasing wires
+order: 285
+scope_note: Fig. 5 averages {measurement:trajectories} in panels (a–b) and {measurement:ness} in panels (c–d). Fig. S3(a) uses {measurement:convergence}. Fig. S3(b–c) integrate the connected four-point equations without sampling.
+
+papers:
+  - arxiv: 2004.07797v5
+    tags: [partial]
+    authors: Dolgirev, Marino, Sels & Demler (2020)
+    comparison: Figs. 2–3, 5, S3
+    coverage: "{measurement:trajectories} in Fig. 5(a–b) and {measurement:convergence} in Fig. S3(a). Fig. S3(b–c) use the connected four-point equations."
+    references:
+      eq3: S0.E3
+      eq7: S0.E7
+      eqs18: S3.E18
+      fig1: S0.F1
+      fig2: S0.F2
+      fig3: S0.F3
+      fig4: S0.F4
+      fig5: S0.F5
+      figs1: S1.F1
+      figs2: S1.F2
+      figs3: S5.F3
+method_label: Dolgirev, Marino, Sels & Demler (2020) · Method and code
+
+citation: |-
+  P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian correlations imprinted by local dephasing in fermionic wires*, Phys. Rev. B **102**, 100301(R) (2020), [arXiv:2004.07797](https://arxiv.org/abs/2004.07797).
+
+method: |-
+  A 1D tight-binding chain of spinless fermions with local dephasing $L_0 = \sqrt{\gamma}\,n_0$ reaches non-Gaussian mixed states, although the Hamiltonian is quadratic and the two-point matrix $C_{ij}(t) = \langle c_i^\dagger c_j \rangle$ obeys a closed linear Lindblad equation. `gaussianx.models.dephasing_wire` solves the closed two-point equation and the connected four-point cumulant $\mathcal{G}_{ijkl} = \langle c_i^\dagger c_j^\dagger c_k c_l \rangle - C_{il} C_{jk} + C_{ik} C_{jl}$. It also provides the analytical Keldysh and retarded Green's functions in the self-consistent Born approximation (SCBA), a vectorized momentum-space stochastic Schrödinger equation (SSE) and a Fock-space Lindblad check with `gaussianx.fock.FermionFock`.
+
+modules: |-
+  `gaussianx.observable.non_gaussianity` (`wick_four_point_cumulant`, `fock_non_gaussianity_diagnostics`), `gaussianx.models.dephasing_wire` (`DephasingWireParams`, `evolve_two_point_hierarchy`, `solve_two_point_ness`, `evolve_four_point_cumulant`, `solve_four_point_cumulant_ness`, `evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`, `evolve_local_dephasing_sse`, `local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `exact_dephasing_wire_fock_lindblad`), `gaussianx.fock.FermionFock` · **Benchmark script:** [benchmarks/dephasing_wire/reproduce_2004_07797.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dephasing_wire/reproduce_2004_07797.py)
+
+compute: |-
+  20-core Apple Silicon (ARM64) CPU workstation in JAX `float64` · Total wall-clock time `1,109.5 s` (`18.5 min`: Fig. 2 `58.4 s`, Fig. 3 `604.4 s`, Fig. 5 `358.8 s`, Fig. S3 `14.9 s`, exact Fock & diffusive extension `73.0 s`) · Peak RSS `1,397.6 MB`.
+
+measurements:
+  trajectories:
+    metric: samples
+    local: 2000
+    paper: 10000
+  ness:
+    metric: samples
+    local: 800
+    paper: 1000
+  convergence:
+    metric: samples
+    local: 40000
+    paper: 1000000
+
+notes:
+  - note: Matrix norm in Fig. S3(b)
+    tags: [inferred, convention]
+    refs: [figs3(b)]
+    body: |-
+      The paper writes $\lVert \Pi - \Pi^{\mathrm{GS}} \rVert$ without naming the matrix norm. On $N = 20$, $\gamma = J$, the $11 \times 11$ polarization cumulant $\Delta\Pi_{ij} = \mathcal{G}_{ijji}$ from the four-point equations has a spectral 2-norm (MATLAB `norm(M)`) that peaks at $5.772 \times 10^{-2}$ ($t = 2.30$) and decays to $4.154 \times 10^{-2}$ at $t = 8$. The published curve reads `5.77e-2` and `4.15e-2`. The Frobenius norm peaks at $7.052 \times 10^{-2}$. [Fig. S3(b)][figs3] overlays both norms and the SSE Frobenius estimate.
+
+  - note: Evaluation times on the periodic ring in Fig. 3
+    tags: [inferred, parameters]
+    refs: [fig3(a), fig3(b)]
+    body: |-
+      On a periodic chain of $N$ sites, the fronts emitted at $x = 0$ with maximal group velocity $v_m = 2J$ pass through each other at $x = N/2$ ($t = N / (2 v_m)$) and return to the impurity at $t = N / v_m = N / 2$. Evaluating the Fermi-pocket depletion $f(\gamma)$ at $t = N / v_m$ gives $f_{\max} = 0.1555$ at $\gamma = 2J$ for $N = 500$ in [Fig. 3(a)][fig3]. Sampling $n_0^\infty(\gamma)$ on the plateau before the revival ($t = 0.8\,N/v_m$) removes the revival impulse at $x = 0$ and agrees with the analytical integral following [Eq. (S18)][eqs18] to $4.35 \times 10^{-4}$ across $\gamma \in [0, 42]J$.
+
+  - note: Trajectory counts in Fig. 5 and Fig. S3(a)
+    tags: [sampling]
+    refs: [fig5, figs3(a)]
+    body: |-
+      To keep the run under 20 minutes on one workstation, [Fig. 5][fig5] uses $N_\xi = 2{,}000$ ($N = 200$, panels a–b) and $N_\xi = 800$ ($N = 160$, panels c–d). The paper uses $N_\xi \sim 10^4$ and $10^3$. Fig. S3(a) uses $N_\xi \in \{2\text{k}, 10\text{k}, 40\text{k}\}$ and the paper goes to $10^6$. The peaks, dips and equilibrium values agree within the Monte Carlo standard error. Fig. S3(b–c) come from the closed four-point cumulant equations and have no sampling noise.
+
+content:
+  - ledger:
+      rows:
+        - refs: [fig1]
+          description: Dephasing wire and quantum-dot bath sketch
+          tags: [schematic]
+        - refs: [fig2]
+          description: Ballistic density front, $x^{-1}$ decay in the steady state, $t^{-2}$ and Zeno relaxation ($N = 250, 400$ master equation, $N = 160$ Zeno inset, analytical steady state)
+          tags: [compared]
+        - refs: [fig3]
+          description: Zeno crossover $f(\gamma)$, $n_k$, analytical $n_0^\infty(\gamma)$ and local density of states ($N = 250, 500$ over 23 $\gamma$, $N = 1000$ over 9 $\gamma$)
+          tags: [compared]
+        - refs: [fig4]
+          description: Dyson and self-energy diagrams
+          tags: [schematic]
+        - refs: [fig5]
+          description: SSE trajectories, non-Gaussian deviation in $\Delta_{\mathrm{LR}}$, Zeno dips and peaks ($N = 200$ for a–b, $N = 160$ for c–d)
+          tags: [partial]
+          limits: [trajectories, ness]
+        - refs: [figs1]
+          description: SCBA diagrams for the retarded Green's function
+          tags: [schematic]
+        - refs: [figs2]
+          description: Dyson series for the Keldysh Green's function
+          tags: [schematic]
+        - refs: [figs3]
+          description: SSE against the master equation, growth of the non-Gaussian norm and its spatial map at $t = 10 J^{-1}$ ($N = 20$)
+          tags: [partial]
+          limits: [convergence]
+          detail: Panels (b–c) use the connected four-point equations
+        - item: Extension
+          description: Fock-space Lindblad check on $L = 4$ with $S(\rho\|\rho_G)$, diffusive current $I \propto (\gamma L)^{-1}$ for $L = 8 \dots 48$, GMRES four-point steady state on $L = 4, 6, 8$ and $G_\omega^K(0,0)$
+          tags: [compared]
+
+  - text: |-
+      Solving the closed four-point cumulant equation replaces the $10^6$-trajectory average of Fig. S3(b–c). On $L = 4$ chains it agrees with Fock-space density-matrix evolution to $4.15 \times 10^{-12}$.
+
+  - divider: true
+
+  - section: Figure 2 — Ballistic Front, Power-Law Relaxation, and Zeno Trapping
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. 2
+        ref: fig2
+        image: dolgirev_2020_dephasing/orig_2004_lindblad.webp
+        alt: Published 2004.07797 Fig. 2
+        caption: |-
+          Numerical simulation of Eq. (3). (a) Density profile $n(x,t) \equiv \Gamma_{xx}(t)$ at different times as a function of $x$. Note a ballistic density front emitted due to the dissipative impurity located at the origin. Here we fix $\gamma = J$. The inset shows the analytical prediction for the algebraic decay of spatial correlations when the system reaches the steady-state. (b) and (c): Fermionic density at the origin relaxes as $t^{-2}$ towards the NESS. In the regime of strong dissipation (II), dynamics is exponentially damped at short times (inset of panel (c)), and has a superimposed oscillatory behaviour at late times.
+      calculation:
+        image: dolgirev_2020_dephasing/repro_2004_fig2_lindblad.webp
+        alt: gaussianx 2004.07797 Fig. 2
+      result: |-
+        Computed in `58.4 s` on CPU (`float64`) by RK4 propagation of the periodic-chain two-point Lindblad equation (`evolve_local_dephasing_chain_two_point`) on $N = 250$ (panel a, $t \in \{2, 10, 25, 50\}$), $N = 400$ (panels b–c, $t \le 160$), and $N = 160$ (inset of c, $\gamma \in \{15, 30, 45\}$), with the analytical Keldysh steady-state profile (`local_dephasing_ness_density_profile`). Panel (a) shows the ballistic front at $x \approx v_m t = 2Jt$ and the $x^{-1}$ tail with $2k_F = \pi/2$ Friedel oscillations around $n_\infty \approx 0.2301$. In Regime I ($\gamma = J$), $n_0(t) - n_0^\infty$ ($n_0^\infty = 0.17429$) fits a power-law exponent $-1.862$ over $t \in [20, 140]$, approaching the asymptotic $t^{-2}$ decay. In Regime II ($\gamma = 15J$, $n_0^\infty = 0.10412$), late-time band-edge oscillations decay with a $t^{-2}$ envelope. On $N = 400$ they carry a $+1.25 \times 10^{-5}$ offset from the discretized Fermi edge, compared with the $-3 \times 10^{-6}$ offset in the published panel. The short-time Zeno decay rate falls with $\gamma$: $\lambda_2 = 0.315, 0.210, 0.154$ for $\gamma = 15, 30, 45$.
+
+  - section: Figure 3 — Anti-Zeno to Zeno Crossover, NESS Density, and Local DOS
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. 3
+        ref: fig3
+        image: dolgirev_2020_dephasing/orig_2004_ness.webp
+        alt: Published 2004.07797 Fig. 3
+        caption: |-
+          (a) Fraction of fermions left inside the Fermi pocket, $f$, evaluated at longest simulation times, as a function of the dissipation strength $\gamma$, demonstrating the Zeno crossover. Inset: momentum distribution of fermions $n_k \equiv \Gamma_{kk}$ at $t = 0$ and at $t = N/2v_m$, showing that the heater results in the redistribution of fermions towards high-momenta states; note that the Fermi edge (we fix $k_F = \pi/4$) is preserved. (b) A finite density of fermions at $x=0$ remains in the NESS even at strong dissipative rates; the numerical solution (diamonds) is on top of the analytical prediction (solid line). (c) Local DOS at site $x=0$ in the NESS as a function of frequency.
+      calculation:
+        image: dolgirev_2020_dephasing/repro_2004_fig3_ness.webp
+        alt: gaussianx 2004.07797 Fig. 3
+      result: |-
+        Computed in `604.4 s` on CPU (`float64`) with the momentum-space Strang propagator (`evolve_local_dephasing_momentum_strang`, $\Delta t = 0.05$ for $N = 250, 500$ across 23 couplings $\gamma/J \in [0, 42]$; $\Delta t = 0.1$ for $N = 1000$ at 9 values of $\gamma$). Panel (a) shows the non-monotonic crossover from the anti-Zeno regime (I) to the quantum Zeno regime (II), peaking at $\gamma_c = 2J$ ($f_{\max} = 0.1555$ at $N = 500$). The inset shows that local dephasing moves weight to high momenta and keeps the Fermi edge at $|k| = \pi/4$. In panel (b), the master-equation density before the revival, $n_0(0.8\,N/v_m)$, follows the analytical integral (`local_dephasing_ness_density_origin`) across $\gamma/J \in [0, 42]$ with maximum absolute deviation $4.35 \times 10^{-4}$. Panel (c) matches the analytical local density of states $\nu_0(\omega)$ (`local_dephasing_local_dos`). It shows the rounded van Hove singularities at $\omega = \pm 2J$ and tails outside the band at $\gamma = J$ ($\nu_0(0) = 0.12732$ vs. free $1/(2\pi) = 0.15915$).
+
+  - section: Figure 5 — Stochastic Unraveling and Non-Gaussian Fluctuation Correlators
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. 5
+        ref: fig5
+        image: dolgirev_2020_dephasing/orig_2004_sse.webp
+        alt: Published 2004.07797 Fig. 5
+        caption: |-
+          Numerical simulations of the SSE. (a) Evolution of the density at the origin $n_{0,\xi}(t)$ for three different noise realizations ($N = 200$, $\gamma = J$, and $k_F = \pi/4$). We find that the typical instance of dynamics is far from the average, $n_{0}(t)$. (b) Deviation of the noise averaged correlator $\langle\Delta^\xi_{\mathrm{LR}}\rangle_\xi$, cf. Eq. (7), from its expectation value assuming a Gaussian state, demonstrating the development of non-Gaussian corrections. (c) and (d): Two fluctuation correlation functions, $\Delta_{\mathrm{LR}}$ and $\Delta$, exhibit the Zeno crossover in the NESS. Standard deviation in both observables is less than the `symbol' size. Inset of (c): the dependence of $\Delta$ on temperature is monotonous in equilibrium, further indicating that the heating effect is suppressed at strong dissipation.
+      calculation:
+        image: dolgirev_2020_dephasing/repro_2004_fig5_sse.webp
+        alt: gaussianx 2004.07797 Fig. 5
+      result: |-
+        Computed in `358.8 s` on CPU (`float64`) with the vectorized $O(N \cdot N_{\mathrm{occ}})$ momentum-space rank-1 SSE solver (`evolve_local_dephasing_sse`, $\Delta t = 0.05$). Panels (a–b) evolve $N = 200$ sites to $t = 60$ over $N_\xi = 2{,}000$ independent Wiener realizations. Single trajectories fluctuate by $\pm 0.25\text{–}0.40$ around the ensemble average. The relative Wick violation $(\Delta_{\mathrm{LR}} - \Delta_{\mathrm{LR}}^{\mathrm{GS}}) / \Delta_{\mathrm{LR}}$ peaks at `0.539` (published: `0.54`) and relaxes to a stationary plateau of `0.258` (published: `0.26`). Panels (c–d) sweep 11 couplings $\gamma/J \in [0.25, 5.0]$ on $N = 160$ ($N_\xi = 800$, averaged over $t \in [25, 45]$). $\Delta_{\mathrm{LR}}$ reaches a minimum of `-0.1433` at $\gamma = J$ (published: `-0.146` at $\gamma = J$). The variance of the left–right difference, $\Delta = \langle (\hat{N}_L - \hat{N}_R)^2 \rangle$, peaks at `1.251` at $\gamma = 0.75J$ (published: `1.27` at $\gamma = 0.75J$) and returns toward the $T = 0$ equilibrium value $\Delta_{\mathrm{eq}}(0) = 0.843$ (published: `0.85`). The inset shows that $\Delta_{\mathrm{eq}}(T)$ grows monotonically with temperature. The printed caption calls the inset of panel (d) the "Inset of (c)".
+
+  - section: Figure S3 — Deterministic 4-Point Cumulant Buildup and Spatial Non-Gaussianity Map
+
+  - figure:
+      paper:
+        source: arXiv:2004.07797 Fig. S3
+        ref: figs3
+        image: dolgirev_2020_dephasing/orig_2004_ngmap.webp
+        alt: Published 2004.07797 Fig. S3
+        caption: |-
+          (a) Evolution of the noise-averaged density at the origin, $\langle n_{0}(t) \rangle_\xi$, relative the one obtained from the QME, cf. Eq. (3). This plot shows that the two approaches, the SSE simulation and the Lindblad QME, start to match for sufficiently large noise statistics: for $N_\xi = 10^6$, the maximum error is about $2\times 10^{-4}$. (b) Evolution of $\lVert\langle\Pi_{ij}\rangle_\xi - \langle\Pi^{\mathrm{GS}}_{ij}\rangle_\xi\rVert$, where $\Pi_{ij}$ is the polarization operator (see the text) in the vicinity of the dissipative impurity, and $\Pi^{\mathrm{GS}}_{ij}$ represents the same observable obtained assuming the density matrix is Gaussian. The plot illustrates dynamical development of non-Gaussian correlations. (c) Spatial distribution of the non-Gaussian correlations, $\langle\Pi_{ij}\rangle_\xi - \langle\Pi^{\mathrm{GS}}_{ij}\rangle_\xi$, in the vicinity of the origin at $t = 10 J^{-1}$ (we fix $N_\xi = 10^6$). Parameters used: $N = 20$, $k_F = \pi/4$, $\gamma = 1$.
+      calculation:
+        image: dolgirev_2020_dephasing/repro_2004_figS3_ngmap.webp
+        alt: gaussianx 2004.07797 Fig. S3
+      result: |-
+        Computed in `14.9 s` on CPU (`float64`). Panel (a) checks the $O(N_\xi^{-1/2})$ convergence of the SSE average $\langle n_0(t)\rangle_\xi$ to the two-point master equation for $N_\xi \in \{2\text{k}, 10\text{k}, 40\text{k}\}$ (maximum error $1.77 \times 10^{-3}$ at $N_\xi = 40\text{k}$). Panels (b–c) integrate the connected four-point cumulant equations (`evolve_local_dephasing_chain_four_point`) on the full $N = 20$ ring. This gives $\Delta\Pi_{ij}(t) = \mathcal{G}_{ijji}(t)$ on the central $11 \times 11$ window ($i, j \in [-5, 5]$) without sampling noise. The spectral 2-norm $\lVert \Delta\Pi(t) \rVert_2$ peaks at `5.772e-2` ($t = 2.30$) and settles to `4.154e-2` at $t = 8$ (published: `5.77e-2` and `4.15e-2`). The SSE Frobenius estimate ($N_\xi = 40\text{k}$) follows the Frobenius curve of the cumulant equations (`7.052e-2` peak). At $t = 10 J^{-1}$, the map in panel (c) reaches its minimum `-15.05e-3` on the bonds next to the impurity, $(0, \pm 1)$ and $(\pm 1, 0)$ (published: `-15e-3`), with a cross-shaped anti-correlated structure and zero diagonal entries ($\Delta\Pi_{ii} \equiv 0$).
+
+  - section: Verification and Extensions — Exact Fock Lindblad, Diffusive Scaling, and Keldysh Spectrum
+
+  - figure:
+      calculation:
+        label: Fock-space check, diffusive transport and Keldysh spectrum
+        image: dolgirev_2020_dephasing/repro_2004_exact_fock_and_diffusive.webp
+        alt: gaussianx 2004.07797 Verification and Extensions
+      result: |-
+        Computed in `73.0 s` on CPU (`float64`). **(a)** A $2^4$-dimensional density-matrix Lindblad evolution (`exact_dephasing_wire_fock_lindblad`, GL4 integrator) on a boundary-driven $L = 4$ wire with uniform bulk dephasing $\gamma = 1.5J$ checks the closed two-point and four-point equations: $\max_{t,i,j}\lvert C_{\mathrm{hier}} - C_{\mathrm{Fock}}\rvert = 1.39 \times 10^{-15}$ and $\max_{t,i,j,k,l}\lvert \mathcal{G}_{\mathrm{hier}} - \mathcal{G}_{\mathrm{Fock}}\rvert = 4.15 \times 10^{-12}$ (inset). The Gaussian relative entropy $S(\rho(t) \| \rho_G(t))$ (`fock_non_gaussianity_diagnostics`) rises from $0$ to `0.9989` nats while $\lVert \mathcal{G}(t) \rVert_F \to 0.4614$. **(b)** `solve_two_point_ness` on boundary-driven wires up to $L = 48$ resolves the crossover from ballistic transport ($\gamma = 0$, current independent of $L$) to diffusive transport ($I(\gamma, L) \propto (\gamma L)^{-1}$, with $I(48) / I_{\mathrm{asympt}} = 1.015$ at $\gamma = 2J$). **(c)** A matrix-free `lineax.GMRES` solution of the steady-state four-point cumulant (`solve_four_point_cumulant_ness`) on $L = 4, 6, 8$ boundary-driven wires shows a non-monotonic peak in $\lVert \mathcal{G}_{\mathrm{NESS}} \rVert_F$ (`0.1421` at $L = 8$) between the Gaussian free-fermion limit ($\gamma \to 0$) and strong dephasing. **(d)** The analytical Keldysh Green's function $\mathrm{Im}\,G_\omega^K(0, 0)$ (`local_dephasing_keldysh_greens`, $k_F = \pi/4$) keeps the Fermi discontinuity at $\omega = 0$ and shows band edges at $\omega = \pm 2J - \mu$ broadened by dephasing.
+
+comparison:
+  order: 195
+  heading: >-
+    Dolgirev, Marino, Sels & Demler, [local dephasing in a fermionic wire](https://arxiv.org/abs/2004.07797)
+  rows:
+    - target: "2–3, 5, S3"
+      calculation: >-
+        [Closed two-point and connected four-point cumulant equations, Zeno crossover, analytical
+        Keldysh and retarded steady state, SSE unraveling, $L = 4$ Fock-space
+        $S(\rho\|\rho_G)$ and diffusive wire scaling](dephasing_wire/README.md)
+        ([Fig. 2](dephasing_wire/fig2_lindblad.pdf), [Fig. 3](dephasing_wire/fig3_ness.pdf),
+        [Fig. 5](dephasing_wire/fig5_sse.pdf), [Fig. S3](dephasing_wire/figS3_ngmap.pdf),
+        [Extension](dephasing_wire/fig_exact_fock_and_diffusive.pdf)) via
+        `observable.non_gaussianity` and `models.dephasing_wire`
+      coverage: dephasing.fig5
+      limits: >-
+        The $L = 4$ Fock-space Lindblad evolution matches the closed equations to `1.39e-15` ($C$)
+        and `4.15e-12` ($\mathcal{G}$), with $S(\rho\|\rho_G) \to 0.9989$ nats. Fig. 2 ($N=250,
+        400$) shows ballistic fronts, the $x^{-1}$ Friedel decay, $t^{-2}$ relaxation and Zeno
+        trapping ($\gamma = 15, 30, 45$). Fig. 3 ($N=250, 500, 1000$) gives the Zeno peak
+        ($f_{\max}=0.1555$ at $\gamma=2J$) and matches the analytical $n_0^\infty(\gamma)$ to
+        `4.35e-4`. Fig. 5 ($N_\xi = 2\text{k}/800$ vs. $10^4/10^3$) gives the relative
+        non-Gaussian peak (`0.539` vs. `0.54`) and Zeno extrema (`-0.1433`, `1.251`).
+        [Fig. S3][dephasing.figs3](b–c) solve the four-point cumulant equations (`5.772e-2`
+        spectral 2-norm peak, `-15.05e-3` map minimum). Fig. S3(a) uses $N_\xi \le 40\text{k}$
+        vs. $10^6$.

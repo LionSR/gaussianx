@@ -37,11 +37,6 @@ from . import overlap, pfaffian
 # ---------------------------------------------------------------------------
 
 
-def _complex_dtype(*arrays) -> jnp.dtype:
-    r"""Return `complex64` for `float32`/`complex64` inputs and `complex128` for `float64`/`complex128`."""
-    return jnp.result_type(*arrays, jnp.complex64)
-
-
 def _real_dtype(*arrays) -> jnp.dtype:
     r"""Return the underlying real floating dtype matching `arrays` without unintended `x64` upcasting."""
     dt = jnp.result_type(*arrays, jnp.float32)

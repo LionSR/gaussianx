@@ -19,20 +19,18 @@ Run from the repository root::
     python benchmarks/gfpeps/reproduce_gfpeps.py --suite kraus
     python benchmarks/gfpeps/reproduce_gfpeps.py --suite wahl1308
     python benchmarks/gfpeps/reproduce_gfpeps.py --suite wahl1405
+    python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide
     python benchmarks/gfpeps/reproduce_gfpeps.py --suite plot
 """
 
 from __future__ import annotations
 
-import csv
 import json
 import math
 import os
 from pathlib import Path
 import platform
-import subprocess
 import sys
-import tempfile
 import time
 from typing import Any, Literal
 
@@ -45,11 +43,15 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "kraus_wahl_gfpeps"
 RUNS_ROOT = BENCH_DIR / "runs"
 
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from benchmarks.gfpeps.plot_kraus_wahl import parent_gaps, plot_kraus_wahl
+from benchmarks.gfpeps.plot_wahl_2014 import fit_disorder_gap, plot_wahl_2014
 from gaussianx import plotting
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, run_cli
+from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
 from gaussianx.vqs import GaussianFPEPS, fhs_chern_number
 
@@ -95,6 +97,7 @@ class Wahl1405Task(GfPEPSTask):
 
     n_phase_grid: int = 21
     n_ky: int = 240
+    boundary_doublings: int = 18
     n_hop: int = 4096
     n_bulk_corr: int = 512
     disorder_sizes: tuple[int, ...] = (10, 20, 30, 40, 50, 60)
@@ -108,13 +111,13 @@ class Wahl1405Task(GfPEPSTask):
 class GfPEPSRunConfig(Config):
     """Top-level typed CLI configuration for `reproduce_gfpeps.py`."""
 
-    suite: Literal["all", "kraus", "wahl1308", "wahl1405", "plot"] = "all"
+    suite: Literal["all", "kraus", "wahl1308", "wahl1405", "guide", "plot"] = "all"
     force: bool = False
     resources: Resources = Resources()
 
 
 # ---------------------------------------------------------------------------
-# Generic hardware summary and CSV / WebP utilities
+# Hardware summary and CSV helpers
 # ---------------------------------------------------------------------------
 
 
@@ -135,31 +138,13 @@ def _hardware_summary() -> dict[str, Any]:
 
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
-
-
-def _pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
-    """Render a vector PDF to a crisp 220-DPI WebP image via `pdftoppm` and Pillow."""
-    from PIL import Image
-
-    webp_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        prefix = Path(tmp) / "page"
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(prefix)],
-            check=True,
-        )
-        im = Image.open(prefix.with_suffix(".png")).convert("RGB")
-        im.save(webp_path, "WEBP", quality=92, method=6)
+    # Keep reruns of the existing tables free of line-ending-only changes.
+    ending = "\n"
+    if path.exists():
+        with path.open("rb") as previous:
+            if previous.readline().endswith(b"\r\n"):
+                ending = "\r\n"
+    write_rows(path, rows, fieldnames, lineterminator=ending)
 
 
 # ---------------------------------------------------------------------------
@@ -555,6 +540,27 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
+def _chern_insulator_boundary(task: Wahl1405Task) -> None:
+    """Fig. 12, top. The two Majorana branches coincide for each eta."""
+    # At ±pi the left and right modes stay coupled, so a single-edge
+    # Hamiltonian is defined only inside the open momentum interval.
+    ky = jnp.arange(1 - task.n_ky, task.n_ky, dtype=jnp.float64) * (math.pi / task.n_ky)
+    columns = {"ky": np.asarray(ky)}
+    for eta in (0.25, 0.5, 0.75):
+        state = gfpeps.wahl_analytical_chiral_gfpeps(eta)
+        spectrum = state.cylinder_entanglement_spectrum(
+            len(ky), ky_grid=ky, n_doublings=task.boundary_doublings
+        )
+        bands = np.asarray(spectrum["boundary_H_R_eigs"])
+        np.testing.assert_allclose(bands[:, 0], bands[:, 1], atol=1e-10, rtol=0.0)
+        columns[f"eta{eta:.2f}"] = bands[:, 0]
+    rows = [
+        dict(zip(columns, values, strict=True))
+        for values in zip(*columns.values(), strict=True)
+    ]
+    _write_csv(BENCH_DIR / "wahl_1405_chern1_boundary.csv", list(columns), rows)
+
+
 def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]:
     def _compute(run):
         t0 = time.perf_counter()
@@ -568,15 +574,23 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             phase_rows = []
             for mu0 in mu_vals:
                 for nu0 in nu_vals:
-                    H_k, ev_k = gfpeps.wahl_frustration_free_hamiltonian_k(kx, ky, lam=0.5, mu0=float(mu0), nu0=float(nu0))
+                    H_k, ev_k = gfpeps.wahl_frustration_free_hamiltonian_k(
+                        kx, ky, lam=0.5, mu0=float(mu0), nu0=float(nu0)
+                    )
                     gap_min = float(2.0 * jnp.min(jnp.abs(ev_k)))
-                    c_val = float(fhs_chern_number(1.0j * H_k, particle_conserving=False)) if gap_min > 1e-4 else 0.0
+                    # The shifted finite grid misses exact band touchings in Fig. 4.
+                    gapless = mu0 == 0 or (mu0 > 0 and nu0 == 0)
+                    chern = np.nan
+                    if not gapless and gap_min > 1e-4:
+                        chern = round(
+                            float(fhs_chern_number(1j * H_k, particle_conserving=False))
+                        )
                     phase_rows.append(
                         {
                             "mu0": float(mu0),
                             "nu0": float(nu0),
                             "gap": gap_min,
-                            "chern": round(c_val) if gap_min > 1e-4 else np.nan,
+                            "chern": chern,
                         }
                     )
             _write_csv(
@@ -585,18 +599,26 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 phase_rows,
             )
 
-            # 2. Boundary spectra: chiral SC (Fig. 7), trivial C=0 (Fig. 8), and C=2 (Fig. 12)
-            ky_pos = jnp.linspace(0.015, 2.0 * math.pi - 0.015, task.n_ky, dtype=jnp.float64)
-            ky_sym = jnp.linspace(-math.pi + 0.015, math.pi - 0.015, task.n_ky, dtype=jnp.float64)
+            # 2. Boundary spectra: chiral SC (Fig. 7), trivial C=0 (Fig. 8), and C=2 (Fig. 13)
+            ky_pos = jnp.linspace(
+                0.015, 2.0 * math.pi - 0.015, task.n_ky, dtype=jnp.float64
+            )
+            ky_sym = jnp.linspace(
+                -math.pi + 0.015, math.pi - 0.015, task.n_ky, dtype=jnp.float64
+            )
             sc_curves = {}
             triv_curves = {}
             for p in (0.25, 0.5, 0.75):
                 st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(p)
-                sp_sc = st_sc.cylinder_entanglement_spectrum(task.n_ky, ky_grid=ky_pos, n_doublings=18)
+                sp_sc = st_sc.cylinder_entanglement_spectrum(
+                    task.n_ky, ky_grid=ky_pos, n_doublings=task.boundary_doublings
+                )
                 sc_curves[p] = np.asarray(sp_sc["boundary_H_R_eigs"][:, 0])
 
                 st_tr = gfpeps.wahl_trivial_gfpeps(p)
-                sp_tr = st_tr.cylinder_entanglement_spectrum(task.n_ky, ky_grid=ky_sym, n_doublings=18)
+                sp_tr = st_tr.cylinder_entanglement_spectrum(
+                    task.n_ky, ky_grid=ky_sym, n_doublings=task.boundary_doublings
+                )
                 triv_curves[p] = np.asarray(sp_tr["boundary_H_R_eigs"][:, 0])
 
             bnd_rows = []
@@ -615,11 +637,20 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 )
             _write_csv(
                 BENCH_DIR / "wahl_1405_boundary_spectra.csv",
-                ["ky_0_2pi", "sc_lam0.25", "sc_lam0.50", "sc_lam0.75", "ky_sym", "triv_mu0.25", "triv_mu0.50", "triv_mu0.75"],
+                [
+                    "ky_0_2pi",
+                    "sc_lam0.25",
+                    "sc_lam0.50",
+                    "sc_lam0.75",
+                    "ky_sym",
+                    "triv_mu0.25",
+                    "triv_mu0.50",
+                    "triv_mu0.75",
+                ],
                 bnd_rows,
             )
 
-            # C = 2 boundary spectrum (Fig. 12) avoiding exact +-1 divergence points
+            # C = 2 boundary spectrum (Fig. 13), omitting the singular momenta.
             ky_c2 = np.sort(
                 np.concatenate(
                     [
@@ -630,20 +661,35 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 )
             )
             st_c2 = gfpeps.wahl_chern2_gfpeps(project_physical=True)
-            sp_c2 = st_c2.cylinder_entanglement_spectrum(len(ky_c2), ky_grid=jnp.asarray(ky_c2), n_doublings=20)
+            sp_c2 = st_c2.cylinder_entanglement_spectrum(
+                len(ky_c2), ky_grid=jnp.asarray(ky_c2), n_doublings=20
+            )
             ev_c2 = np.asarray(sp_c2["boundary_H_R_eigs"])
             c2_rows = [
-                {"ky": float(ky_c2[i]), "band0": float(ev_c2[i, 0]), "band1": float(ev_c2[i, 1])}
+                {
+                    "ky": float(ky_c2[i]),
+                    "band0": float(ev_c2[i, 0]),
+                    "band1": float(ev_c2[i, 1]),
+                }
                 for i in range(len(ky_c2))
             ]
-            _write_csv(BENCH_DIR / "wahl_1405_chern2_spectrum.csv", ["ky", "band0", "band1"], c2_rows)
+            _write_csv(
+                BENCH_DIR / "wahl_1405_chern2_spectrum.csv",
+                ["ky", "band0", "band1"],
+                c2_rows,
+            )
 
-            # 3. Cylinder edge convergence N=1, 3, 8, 100 for Chern insulator eta=1/2 (1405 Fig. 11)
+            # 3. Fig. 12: boundary dispersion, edge convergence and edge coupling.
+            _chern_insulator_boundary(task)
             st_ci = gfpeps.wahl_analytical_chiral_gfpeps(0.5)
-            ky_conv = jnp.linspace(-math.pi + 1e-4, math.pi - 1e-4, 240, dtype=jnp.float64)
+            ky_conv = jnp.linspace(
+                -math.pi + 1e-4, math.pi - 1e-4, 240, dtype=jnp.float64
+            )
             conv_data = {}
             for N_col in (1, 3, 8, 100):
-                sp_N = st_ci.cylinder_entanglement_spectrum(240, ky_grid=ky_conv, n_cols=N_col)
+                sp_N = st_ci.cylinder_entanglement_spectrum(
+                    240, ky_grid=ky_conv, n_cols=N_col
+                )
                 # Both bands are degenerate; take band 0
                 conv_data[N_col] = (
                     np.asarray(sp_N["sigma_R_eigs"][:, 0]),
@@ -658,7 +704,17 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 conv_rows.append(row)
             _write_csv(
                 BENCH_DIR / "wahl_1405_cylinder_convergence.csv",
-                ["ky", "sigmaR_N1", "DRL_N1", "sigmaR_N3", "DRL_N3", "sigmaR_N8", "DRL_N8", "sigmaR_N100", "DRL_N100"],
+                [
+                    "ky",
+                    "sigmaR_N1",
+                    "DRL_N1",
+                    "sigmaR_N3",
+                    "DRL_N3",
+                    "sigmaR_N8",
+                    "DRL_N8",
+                    "sigmaR_N100",
+                    "DRL_N100",
+                ],
                 conv_rows,
             )
 
@@ -666,10 +722,14 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             st_sc_half = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
             ent_rows = []
             for Nv in (2, 4, 6, 8, 10, 12, 20, 40, 100, 500):
-                sp_e = st_sc_half.cylinder_entanglement_spectrum(Nv, n_doublings=18, bc_y="PBC")
+                sp_e = st_sc_half.cylinder_entanglement_spectrum(
+                    Nv, n_doublings=task.boundary_doublings, bc_y="PBC"
+                )
                 s_peschel = np.nan
                 if Nv <= 12:
-                    _, sp_p = st_sc_half.peschel_cylinder_entanglement(40, Nv, 20, bc_x="APBC", bc_y="PBC")
+                    _, sp_p = st_sc_half.peschel_cylinder_entanglement(
+                        40, Nv, 20, bc_x="APBC", bc_y="PBC"
+                    )
                     s_peschel = float(sp_p)
                 ent_rows.append(
                     {
@@ -687,14 +747,32 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             )
 
             # 5. Boundary hopping decay |[H_inf^R]_{1, 1+y}| (Fig. 10) & bulk 1/r^3 decay (Fig. 2)
-            hops = np.asarray(gfpeps.boundary_hopping_amplitudes(st_sc_half, task.n_hop, n_doublings=18, bc_y="APBC"))
-            _, tn_bulk = st_sc_half.realspace_correlations(task.n_bulk_corr, task.n_bulk_corr, bc_x="APBC", bc_y="APBC")
+            hops = np.asarray(
+                gfpeps.boundary_hopping_amplitudes(
+                    st_sc_half,
+                    task.n_hop,
+                    n_doublings=task.boundary_doublings,
+                    bc_y="APBC",
+                )
+            )
+            _, tn_bulk = st_sc_half.realspace_correlations(
+                task.n_bulk_corr, task.n_bulk_corr, bc_x="APBC", bc_y="APBC"
+            )
             tn_bulk_np = np.asarray(tn_bulk)
             hop_rows = []
-            ys = sorted(set(list(range(1, 30)) + [int(round(v)) for v in np.geomspace(30, task.n_hop // 4, 60)]))
+            ys = sorted(
+                set(
+                    list(range(1, 30))
+                    + [int(round(v)) for v in np.geomspace(30, task.n_hop // 4, 60)]
+                )
+            )
             for y in ys:
-                bulk_ax = float(tn_bulk_np[y, 0]) if y < task.n_bulk_corr // 2 else np.nan
-                bulk_dg = float(tn_bulk_np[y, y]) if y < task.n_bulk_corr // 2 else np.nan
+                bulk_ax = (
+                    float(tn_bulk_np[y, 0]) if y < task.n_bulk_corr // 2 else np.nan
+                )
+                bulk_dg = (
+                    float(tn_bulk_np[y, y]) if y < task.n_bulk_corr // 2 else np.nan
+                )
                 hop_rows.append(
                     {
                         "y": y,
@@ -725,56 +803,62 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 )
                 for s_idx, gval in enumerate(gaps):
                     dis_rows.append({"Nv": Nv, "sample": s_idx, "gap": float(gval)})
-            _write_csv(BENCH_DIR / "wahl_1405_disorder_gap.csv", ["Nv", "sample", "gap"], dis_rows)
+            _write_csv(
+                BENCH_DIR / "wahl_1405_disorder_gap.csv",
+                ["Nv", "sample", "gap"],
+                dis_rows,
+            )
 
         elapsed = time.perf_counter() - t0
         # Fit asymptotic disorder gap mean(Nv) = a * exp(-b * Nv) + c
         nv_arr = np.array(task.disorder_sizes, dtype=float)
         mean_gaps = np.array(
-            [np.mean([r["gap"] for r in dis_rows if r["Nv"] == nv]) for nv in task.disorder_sizes]
+            [
+                np.mean([r["gap"] for r in dis_rows if r["Nv"] == nv])
+                for nv in task.disorder_sizes
+            ]
         )
-        # Quick 1D scan over decay rate b in [0.005, 0.15] with exact linear LS for (a, c)
-        best_sse = 1e99
-        best_abc = (0.1, 0.03, 1.2)
-        for b_try in np.linspace(0.005, 0.15, 300):
-            X = np.column_stack([np.exp(-b_try * nv_arr), np.ones_like(nv_arr)])
-            ac, *_ = np.linalg.lstsq(X, mean_gaps, rcond=None)
-            sse = float(np.sum((X @ ac - mean_gaps) ** 2))
-            if sse < best_sse:
-                best_sse = sse
-                best_abc = (float(ac[0]), float(b_try), float(ac[1]))
+        best_abc = fit_disorder_gap(nv_arr, mean_gaps)
 
         summary = {
             "suite": "wahl1405",
             "wall_time_s": elapsed,
             "S_vN_per_Nv_500": ent_rows[-1]["S_vN_per_Nv"],
             "disorder_fit_abc": best_abc,
-            "disorder_means": {str(nv): float(mg) for nv, mg in zip(task.disorder_sizes, mean_gaps)},
+            "disorder_means": {
+                str(nv): float(mg) for nv, mg in zip(task.disorder_sizes, mean_gaps)
+            },
             "hardware": _hardware_summary(),
         }
         return summary
 
-    return cache_or_run(task, _compute, root=RUNS_ROOT, slug=task.slug, force=force).metrics
+    return cache_or_run(
+        task, _compute, root=RUNS_ROOT, slug=task.slug, force=force
+    ).metrics
 
 
 # ---------------------------------------------------------------------------
-# Suite 4: Publication-quality unified figures (gaussianx.plotting)
+# Presentation: figures in paper order and optional overview PDFs
 # ---------------------------------------------------------------------------
 
 
-def _plot_all() -> dict[str, Any]:
+def _plot_guide() -> None:
+    """One guide comparison per published figure or panel."""
+    plot_kraus_wahl(BENCH_DIR, ASSETS_DIR)
+    plot_wahl_2014(BENCH_DIR, ASSETS_DIR)
+
+
+def _plot_overviews() -> None:
+    """Preserve the historical PDF downloads independently of the guide."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import BoundaryNorm, ListedColormap
     from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
-    t0 = time.perf_counter()
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-
     # ---- Figure 1: Kraus et al. (0904.4667) ----
-    corr_rows = _read_csv(BENCH_DIR / "kraus_0904_correlations.csv")
-    gap_rows = _read_csv(BENCH_DIR / "kraus_0904_gapped_decay.csv")
-    var_rows = _read_csv(BENCH_DIR / "kraus_0904_var_chi.csv")
-    fock_rows = _read_csv(BENCH_DIR / "kraus_0904_fock_check.csv")
+    corr_rows = read_rows(BENCH_DIR / "kraus_0904_correlations.csv")
+    gap_rows = read_rows(BENCH_DIR / "kraus_0904_gapped_decay.csv")
+    var_rows = read_rows(BENCH_DIR / "kraus_0904_var_chi.csv")
+    fock_rows = read_rows(BENCH_DIR / "kraus_0904_fock_check.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(10.5, 7.2))
@@ -884,13 +968,12 @@ def _plot_all() -> dict[str, Any]:
         fig1_pdf = BENCH_DIR / "fig1_kraus_0904_gfpeps.pdf"
         plotting.savepdf(fig, fig1_pdf)
         plt.close(fig)
-        _pdf_to_webp(fig1_pdf, ASSETS_DIR / "repro_fig1_kraus_0904_gfpeps.webp")
 
     # ---- Figure 2: Wahl et al. (1308.0316) ----
-    an_rows = _read_csv(BENCH_DIR / "wahl_1308_analytical_decay.csv")
-    chi_rows = _read_csv(BENCH_DIR / "wahl_1308_chi_convergence.csv")
-    th_rows = _read_csv(BENCH_DIR / "wahl_1308_thermal.csv")
-    es_rows = _read_csv(BENCH_DIR / "wahl_1308_es_scan.csv")
+    an_rows = read_rows(BENCH_DIR / "wahl_1308_analytical_decay.csv")
+    chi_rows = read_rows(BENCH_DIR / "wahl_1308_chi_convergence.csv")
+    th_rows = read_rows(BENCH_DIR / "wahl_1308_thermal.csv")
+    es_rows = read_rows(BENCH_DIR / "wahl_1308_es_scan.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 3, figsize=(13.0, 7.2))
@@ -913,24 +996,20 @@ def _plot_all() -> dict[str, Any]:
         ax.set_ylim(2e-8, 5.0)
         ax.legend(loc="lower left", fontsize=7.5)
 
-        # (b) Local parent band separation delta E(kx, ky) = 2 * q_tilde(k) (Fig. 2 inset)
+        # (b) Use the same v3 parent as the inset in the guide.
         ax = axes[0, 1]
-        lam = 1.0 / math.sqrt(2.0)
-        kg = np.linspace(-np.pi, np.pi, 101)
-        KX, KY = np.meshgrid(kg, kg, indexing="ij")
-        qt = 2.0 * (1.0 + np.cos(KX)) * (1.0 + np.cos(KY)) * (1.0 - 2.0 * lam) + (lam ** 2) * (
-            3.0 + 2.0 * np.cos(KY) + np.cos(KX) * (2.0 + np.cos(KY))
+        x, y, _, separation = parent_gaps()
+        cf = ax.contourf(x, y, separation, levels=20, cmap="viridis")
+        ax.plot(
+            [-1, -1, 1, 1], [-1, 1, -1, 1], "o", color="white", ms=4.5, clip_on=False
         )
-        dE = 2.0 * qt
-        cf = ax.contourf(KX / np.pi, KY / np.pi, dE, levels=20, cmap="viridis")
-        ax.plot([-1, -1, 1, 1], [-1, 1, -1, 1], "o", color="white", ms=4.5, clip_on=False)
         cb = fig.colorbar(cf, ax=ax, shrink=0.92, pad=0.02)
-        cb.set_label(r"$\delta E(\mathbf{k}) = 2\tilde q(\mathbf{k})$", fontsize=8)
+        cb.set_label(r"$\delta E(\mathbf{k}) = 2q(\mathbf{k})$", fontsize=8)
         ax.set_xlabel(r"$k_x / \pi$")
         ax.set_ylabel(r"$k_y / \pi$")
         ax.set_xticks([-1, -0.5, 0, 0.5, 1])
         ax.set_yticks([-1, -0.5, 0, 0.5, 1])
-        ax.set_title(r"(b) Local parent gap ($\delta E(\pm\pi,\pm\pi) = 0$)")
+        ax.set_title(r"(b) Local parent gap in v3 ($\delta E(\pm\pi,\pm\pi) = 0$)")
 
         # (c) Exponential convergence vs chi = 2, 4, 6, 8 (Fig. 3a)
         ax = axes[0, 2]
@@ -951,7 +1030,8 @@ def _plot_all() -> dict[str, Any]:
         # (d) Finite-T Hall conductivity vs S_ex / N^2 (Fig. 3b)
         ax = axes[1, 0]
         s_ex = np.array([float(r["S_ex"]) for r in th_rows])
-        h_ex = np.array([-float(r["hall_ex"]) for r in th_rows])  # plot -sigma_xy / 2pi = +1 at T=0 matching Fig. 3b!
+        # The CSVs store -sigma_xy/(2π). Fig. 3b plots its negative.
+        h_ex = np.array([-float(r["hall_ex"]) for r in th_rows])
         h_gf = np.array([-float(r["hall_gfpeps"]) for r in th_rows])
         ax.plot(s_ex, h_ex, "--", color=plotting.BLUE, lw=1.5, label="Exact thermal QWZ")
         ax.plot(s_ex, h_gf, "-", color=plotting.TEAL, lw=1.35, label=r"Optimized GfPEPS ($\chi=2$)")
@@ -992,16 +1072,15 @@ def _plot_all() -> dict[str, Any]:
         fig2_pdf = BENCH_DIR / "fig2_wahl_1308_chiral.pdf"
         plotting.savepdf(fig, fig2_pdf)
         plt.close(fig)
-        _pdf_to_webp(fig2_pdf, ASSETS_DIR / "repro_fig2_wahl_1308_chiral.webp")
 
     # ---- Figure 3: Wahl et al. (1405.0447) ----
-    ph_rows = _read_csv(BENCH_DIR / "wahl_1405_phases.csv")
-    bnd_rows = _read_csv(BENCH_DIR / "wahl_1405_boundary_spectra.csv")
-    c2_rows = _read_csv(BENCH_DIR / "wahl_1405_chern2_spectrum.csv")
-    cv_rows = _read_csv(BENCH_DIR / "wahl_1405_cylinder_convergence.csv")
-    ent_rows = _read_csv(BENCH_DIR / "wahl_1405_entropy.csv")
-    hop_rows = _read_csv(BENCH_DIR / "wahl_1405_boundary_hopping.csv")
-    dis_rows = _read_csv(BENCH_DIR / "wahl_1405_disorder_gap.csv")
+    ph_rows = read_rows(BENCH_DIR / "wahl_1405_phases.csv")
+    bnd_rows = read_rows(BENCH_DIR / "wahl_1405_boundary_spectra.csv")
+    c2_rows = read_rows(BENCH_DIR / "wahl_1405_chern2_spectrum.csv")
+    cv_rows = read_rows(BENCH_DIR / "wahl_1405_cylinder_convergence.csv")
+    ent_rows = read_rows(BENCH_DIR / "wahl_1405_entropy.csv")
+    hop_rows = read_rows(BENCH_DIR / "wahl_1405_boundary_hopping.csv")
+    dis_rows = read_rows(BENCH_DIR / "wahl_1405_disorder_gap.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 3, figsize=(13.2, 7.4))
@@ -1074,7 +1153,7 @@ def _plot_all() -> dict[str, Any]:
         ax.set_title(r"(b) Chiral ($C=-1$) vs. trivial ($C=0$) edge")
         ax.legend(loc="upper right", fontsize=7.2)
 
-        # (c) Higher-Chern C=2 (chi=2) boundary spectrum (Fig. 12)
+        # (c) Higher-Chern C=2 (chi=2) boundary spectrum (Fig. 13)
         ax = axes[0, 2]
         ky2 = np.array([float(r["ky"]) for r in c2_rows])
         b0 = np.array([float(r["band0"]) for r in c2_rows])
@@ -1094,7 +1173,7 @@ def _plot_all() -> dict[str, Any]:
         ax.set_ylabel(r"$\mathrm{spec}(-i\,\hat H_\infty^R(k_y))$")
         ax.set_title(r"(c) $C = 2$ ($\chi=2$) incommensurate $k_y = \pm 1$")
 
-        # (d) Cylinder convergence N = 1, 3, 8, 100 & inter-edge decoupling (Fig. 11)
+        # (d) Cylinder convergence N = 1, 3, 8, 100 & inter-edge decoupling (Fig. 12)
         ax = axes[1, 0]
         kyc = np.array([float(r["ky"]) for r in cv_rows])
         cv_styles = [
@@ -1160,16 +1239,7 @@ def _plot_all() -> dict[str, Any]:
         ax.plot(all_x, all_y, "o", color=plotting.BLUE, mfc="none", ms=3.4, alpha=0.55, label="Disorder samples")
         means = np.array([np.mean([float(r["gap"]) for r in dis_rows if int(r["Nv"]) == nv]) for nv in dis_nvs])
         nv_arr = np.array(dis_nvs, dtype=float)
-        # Fit a*exp(-b*Nv) + c
-        best_sse, best_abc = 1e99, (0.1, 0.03, 1.2)
-        for b_try in np.linspace(0.005, 0.15, 300):
-            X = np.column_stack([np.exp(-b_try * nv_arr), np.ones_like(nv_arr)])
-            ac, *_ = np.linalg.lstsq(X, means, rcond=None)
-            sse = float(np.sum((X @ ac - means) ** 2))
-            if sse < best_sse:
-                best_sse = sse
-                best_abc = (float(ac[0]), float(b_try), float(ac[1]))
-        a_f, b_f, c_f = best_abc
+        a_f, b_f, c_f = fit_disorder_gap(nv_arr, means)
         nv_fit = np.linspace(0.0, max(dis_nvs) + 4.0, 100)
         ax.plot(nv_fit, a_f * np.exp(-b_f * nv_fit) + c_f, "--", color=plotting.INK, lw=1.4, label=rf"Fit: $c = {c_f:.3f}$")
         ax.set_xlabel(r"Torus size $N_v$ ($N_v \times N_v$)")
@@ -1191,16 +1261,17 @@ def _plot_all() -> dict[str, Any]:
         hh = np.array([float(r["hop_amp"]) for r in hop_rows])
         ax_in.loglog(yh, hh, ".", color=plotting.TEAL, ms=2.5)
         y_ref = np.geomspace(5.0, max(yh), 40)
-        ax_in.loglog(y_ref, 0.7 * np.log(y_ref) / y_ref, "--", color=plotting.RUST, lw=0.9)
-        ax_in.set_title(r"$|[H_\infty^R]_{1,1+y}| \sim \frac{\ln y}{y}$", fontsize=7.0, pad=2)
+        ax_in.loglog(
+            y_ref, 0.7 * np.log(y_ref) / y_ref, "--", color=plotting.RUST, lw=0.9
+        )
+        ax_in.set_title(
+            r"$|[H_\infty^R]_{1,1+y}| \sim \frac{\ln y}{y}$", fontsize=7.0, pad=2
+        )
         ax_in.tick_params(labelsize=6.0)
 
         fig3_pdf = BENCH_DIR / "fig3_wahl_1405_boundary.pdf"
         plotting.savepdf(fig, fig3_pdf)
         plt.close(fig)
-        _pdf_to_webp(fig3_pdf, ASSETS_DIR / "repro_fig3_wahl_1405_boundary.webp")
-
-    return {"suite": "plot", "wall_time_s": time.perf_counter() - t0}
 
 
 # ---------------------------------------------------------------------------
@@ -1213,11 +1284,15 @@ def main(cfg: GfPEPSRunConfig) -> None:
     if cfg.suite in ("all", "kraus"):
         res = _run_kraus_0904(Kraus0904Task(), force=cfg.force)
         timings["suites"]["kraus"] = res
-        print(f"[kraus] done in {res['wall_time_s']:.2f}s (max Fock err = {res['max_fock_err']:.2e})")
+        print(
+            f"[kraus] done in {res['wall_time_s']:.2f}s (max Fock err = {res['max_fock_err']:.2e})"
+        )
     if cfg.suite in ("all", "wahl1308"):
         res = _run_wahl_1308(Wahl1308Task(), force=cfg.force)
         timings["suites"]["wahl1308"] = res
-        print(f"[wahl1308] done in {res['wall_time_s']:.2f}s (rel_err(e_S=1, T=0) = {res['rel_err_es1_T0']:.5f})")
+        print(
+            f"[wahl1308] done in {res['wall_time_s']:.2f}s (rel_err(e_S=1, T=0) = {res['rel_err_es1_T0']:.5f})"
+        )
     if cfg.suite in ("all", "wahl1405"):
         res = _run_wahl_1405(Wahl1405Task(), force=cfg.force)
         timings["suites"]["wahl1405"] = res
@@ -1226,13 +1301,20 @@ def main(cfg: GfPEPSRunConfig) -> None:
             f"[wahl1405] done in {res['wall_time_s']:.2f}s "
             f"(S_vN/Nv = {res['S_vN_per_Nv_500']:.5f}, disorder gap c = {c:.4f})"
         )
-    if cfg.suite in ("all", "plot"):
-        res = _plot_all()
-        timings["suites"]["plot"] = res
-        print(f"[plot] done in {res['wall_time_s']:.2f}s")
+    if cfg.suite in ("all", "guide", "plot"):
+        start = time.perf_counter()
+        _plot_guide()
+        if cfg.suite != "guide":
+            _plot_overviews()
+        elapsed = time.perf_counter() - start
+        label = "guide" if cfg.suite == "guide" else "plot"
+        timings["suites"][label] = {"suite": label, "wall_time_s": elapsed}
+        print(f"[{label}] done in {elapsed:.2f}s")
 
     if cfg.suite == "all":
-        (BENCH_DIR / "timings.json").write_text(json.dumps(timings, indent=2), encoding="utf-8")
+        (BENCH_DIR / "timings.json").write_text(
+            json.dumps(timings, indent=2), encoding="utf-8"
+        )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,44 @@
+{% from "tags.md.j2" import tags with context -%}
+# {{ title }}
+
+{{ intro }}
+
+<details markdown="1">
+<summary>{{ verification.title }}</summary>
+
+{{ verification.body }}
+
+</details>
+
+{% for section in sections %}
+{% if section.anchor is defined %}
+<a id="{{ section.anchor }}"></a>
+
+{% endif %}
+## {{ section.heading }}
+
+{% if explore %}
+<details class="guide comparison-table" markdown="1">
+<summary>Compare values · {{ section.rows|length }} {{ "row" if section.rows|length==1 else "rows" }}</summary>
+
+{% endif %}
+| {{ section.target_label | default("Figures") }} | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+{% for row in section.rows %}
+| {{ row.target }} | {{ row.calculation }} | {% if row.coverage is defined %}{{ tags(scopes[row.coverage]) }} {% endif %}{{ row.limits }} |
+{% endfor %}
+
+{% if explore %}
+</details>
+
+{% endif %}
+{% if section.footer is defined %}
+{{ section.footer }}
+
+{% endif %}
+{% endfor %}
+{% if not explore %}
+{{ table }}
+
+{% endif %}
+{{ conclusion }}
