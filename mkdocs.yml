@@ -115,9 +115,8 @@ nav:
       - Gaussian superpositions (LCGS): user_guide/lcgs.ipynb
       - Non-Gaussian MPS ([tn]): user_guide/ngsmps.ipynb
       - Reproducible experiments: user_guide/experiments.ipynb
-      - Visual reference:
-          - Notation: notation.md
-          - Figure gallery: illustrations.md
+      - Notation and units: notation.md
+      - Figure gallery: illustrations.md
   - Benchmarks:
       - Overview: benchmarks/index.md
       - Electrons, spins and phonons:
