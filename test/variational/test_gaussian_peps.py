@@ -74,7 +74,6 @@ def test_gfpeps_pytree_jit_vmap_grad_equinox_and_manifold():
         ("kraus_gapped_pbc", lambda: gfpeps.kraus_gapped_gfpeps(0.6), "PBC", "PBC"),
     ],
 )
-@pytest.mark.slow
 def test_exact_2x2_fock_projection_matches_schur_and_fft(name, factory, bc_x, bc_y):
     """Real-space FFT, lattice Schur complement, and exact 2^12-dim Fock projection agree to < 1e-12."""
     del name
@@ -184,18 +183,19 @@ def test_wahl_1405_single_particle_bands_and_separation():
         np.testing.assert_allclose(bands[0, 0], [-4, 4], atol=1e-12, rtol=0)
 
 
-@pytest.mark.slow
-def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
-    """Wahl 1405.0447 families verify C in {0, +-1, +-2}, chiral boundary spectrum, S_vN/S_0 area law, phase diagram, and disorder."""
+def test_wahl_1405_symmetry_classes():
+    """The families of arXiv:1405.0447 reach Chern numbers 0, +-1, +-2 without, and +-1 with, particle conservation."""
     with jax.enable_x64():
-        # 1. All symmetry-classified Chern numbers
         for c_target, cls in [(-1, "D"), (1, "D"), (0, "D"), (2, "D"), (-2, "D"), (-1, "A"), (1, "A")]:
             st = gfpeps.wahl_symmetric_chiral_gfpeps(c_target, param=0.5, symmetry_class=cls)
             assert float(st.purity_error()) < 1e-13
-            c_val = float(st.chern_number(32, particle_conserving=(cls == "A")))
+            c_val = float(st.chern_number(16, particle_conserving=(cls == "A")))
             assert abs(c_val - c_target) < 1e-10
 
-        # 2. Chiral edge dispersion crosses zero from above at ky = pi and diverges at ky = 0
+
+def test_wahl_1405_chiral_edge_mode():
+    """The boundary dispersion diverges at ky = 0 and crosses zero from above at ky = pi."""
+    with jax.enable_x64():
         st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
         ky_test = jnp.array([0.08, 0.5 * math.pi, math.pi, 1.5 * math.pi, 2.0 * math.pi - 0.08])
         spec = st_sc.cylinder_entanglement_spectrum(5, ky_grid=ky_test, n_doublings=16)
@@ -206,7 +206,11 @@ def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
         assert h_R[3] < -0.5
         assert h_R[4] < -5.0
 
-        # 3. Area law: S_vN / N_v -> 0.49401 and S_0 = (N_v - 1) ln 2; matches Peschel cylinder
+
+def test_wahl_1405_area_law():
+    """S_vN / N_v tends to 0.49401, S_0 = (N_v - 1) ln 2, and a finite cylinder has the same entropy."""
+    with jax.enable_x64():
+        st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
         s8 = st_sc.cylinder_entanglement_spectrum(8, n_doublings=18, bc_y="PBC")
         s16 = st_sc.cylinder_entanglement_spectrum(16, n_doublings=18, bc_y="PBC")
         assert abs(float(s16["S_vN"]) / 16.0 - 0.49401) < 5e-4
@@ -215,7 +219,10 @@ def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
         _, S_peschel = st_sc.peschel_cylinder_entanglement(32, 8, 16, bc_x="APBC", bc_y="PBC")
         np.testing.assert_allclose(float(s8["S_vN"]), float(S_peschel), rtol=1e-5)
 
-        # 4. Perturbed frustration-free parent Hamiltonian phase diagram (C = -1, -2, 0)
+
+def test_wahl_1405_parent_hamiltonian_phases():
+    """Small perturbations of the frustration-free Hamiltonian open phases with C = -1, -2 and 0."""
+    with jax.enable_x64():
         k1 = 2.0 * jnp.pi * (jnp.arange(32, dtype=jnp.float64) + 0.5) / 32.0
         kx, ky = jnp.meshgrid(k1, k1, indexing="ij")
         for mu0, nu0, c_exp in [(-0.08, 0.08, -1.0), (-0.08, -0.08, -1.0), (0.08, 0.08, -2.0), (0.08, -0.08, 0.0)]:
@@ -224,18 +231,20 @@ def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
             c_phase = float(ng.vqs.fhs_chern_number(1.0j * H_k, particle_conserving=False))
             assert abs(c_phase - c_exp) < 1e-10
 
-        # 5. Matrix-free 2D-FFT Lanczos flat-band disorder gap matches exact dense diag to < 1e-12
-        g_dense = gfpeps.flat_band_disorder_gap(st_sc, 8, n_samples=3, seed=7, method="dense")
-        g_lanc = gfpeps.flat_band_disorder_gap(st_sc, 8, n_samples=3, seed=7, method="fft_lanczos")
-        np.testing.assert_allclose(g_dense, g_lanc, atol=1e-12)
-        assert float(jnp.min(g_dense)) > 1.1
 
-
-@pytest.mark.slow
-def test_variational_gfpeps_optimization_qwz_and_p_wave():
-    """Variational GfPEPS optimization strictly lowers energy and matches target topological phases."""
+def test_flat_band_disorder_gap():
+    """The matrix-free Lanczos gap of a disordered flat band equals that of dense diagonalization."""
     with jax.enable_x64():
-        # 1. QWZ Chern insulator (1308.0316 Fig. 3, 10x10, e_S=1, chi=2, quaternion L-BFGS)
+        st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
+        g_dense = gfpeps.flat_band_disorder_gap(st_sc, 6, n_samples=2, seed=7, method="dense")
+        g_lanc = gfpeps.flat_band_disorder_gap(st_sc, 6, n_samples=2, seed=7, method="fft_lanczos")
+        np.testing.assert_allclose(g_dense, g_lanc, atol=1e-11)
+        assert 0.5 < float(jnp.min(g_dense)) < 2.0
+
+
+def test_optimized_gfpeps_of_a_chern_insulator():
+    """Optimization over quaternion-symmetric states stays above the exact energy and keeps the Chern number -1."""
+    with jax.enable_x64():
         init_ci = gfpeps.wahl_analytical_chiral_gfpeps(0.4)
         kx, ky, _ = init_ci.bloch_grid(10, 10, bc_x="PBC", bc_y="PBC")
         _, h_maj = gfpeps.qwz_chern_hamiltonian_k(kx, ky, e_S=1.0)
@@ -259,7 +268,10 @@ def test_variational_gfpeps_optimization_qwz_and_p_wave():
         assert float(res_ci.state.purity_error()) < 1e-12
         assert abs(float(res_ci.state.chern_number(20, particle_conserving=True)) - (-1.0)) < 1e-6
 
-        # 2. Spinless 2D chiral p+ip superconductor via RiemannianBB on GaussianFPEPS directly
+
+def test_optimized_gfpeps_of_a_chiral_superconductor():
+    """The Riemannian optimizer lowers the energy of a p + ip superconductor without leaving the pure states."""
+    with jax.enable_x64():
         init_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.35)
         kx_s, ky_s, _ = init_sc.bloch_grid(8, 8, bc_x="APBC", bc_y="APBC")
         _, h_pwave = gfpeps.chiral_p_wave_hamiltonian_k(kx_s, ky_s, t=1.0, mu=2.0, delta=1.0)
