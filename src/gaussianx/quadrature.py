@@ -8,9 +8,10 @@ Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
 - `uniform_midpoint(n, a, b)`
 - `gauss_hermite(n, *, normalized=False)`
 
-`filon_cosine(nodes, values, t)` evaluates oscillatory cosine transforms of sampled functions.
+`filon_cosine(nodes, values, t)` evaluates oscillatory cosine transforms of sampled functions, and
+`pchip_interpolate(xq, x, y)` is a `jax.jit` / `jax.vmap`-compatible shape-preserving interpolant.
 
-Layer-0 purity: imports only stdlib and `numpy`.
+Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 
+import jax.numpy as jnp
+from jax import Array
 import numpy as np
 
 
@@ -222,4 +225,52 @@ def filon_cosine(nodes, values, t):
     return ends[..., 0] - panels.sum(axis=-1)
 
 
-__all__ = ["QuadratureGrid", "filon_cosine"]
+def _pchip_end_slope(h0: Array, h1: Array, d0: Array, d1: Array) -> Array:
+    """Shape-preserving three-point boundary slope from the two nearest secants `d0`, `d1`."""
+    s = ((2.0 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+    s = jnp.where((d0 * d1 < 0.0) & (jnp.abs(s) > 3.0 * jnp.abs(d0)), 3.0 * d0, s)
+    return jnp.where(s * d0 <= 0.0, 0.0, s)
+
+
+def pchip_interpolate(xq: Array, x: Array, y: Array) -> Array:
+    r"""Shape-preserving monotone cubic Hermite (Fritsch–Carlson PCHIP) interpolation.
+
+    Interpolates samples `y` of shape `(n,)` at strictly increasing nodes `x` onto query
+    points `xq` of any shape (argument order of `jnp.interp`), matching
+    `scipy.interpolate.PchipInterpolator`. Node slopes
+    are weighted harmonic means of adjacent secants (zero at local extrema), so the
+    interpolant never overshoots the data. Queries outside $[x_0, x_{n-1}]$ continue the
+    boundary cubic. Compatible with `jax.jit`, `jax.vmap`, and `jax.grad`.
+    """
+    xq, x, y = jnp.asarray(xq), jnp.asarray(x), jnp.asarray(y)
+    n = x.shape[0]
+    if n < 2:
+        raise ValueError(f"pchip_interpolate requires at least 2 nodes, got {n}.")
+    h = jnp.diff(x)
+    delta = jnp.diff(y) / h
+    if n == 2:
+        d = jnp.broadcast_to(delta, y.shape)
+    else:
+        same = delta[:-1] * delta[1:] > 0.0
+        w1, w2 = 2.0 * h[1:] + h[:-1], h[1:] + 2.0 * h[:-1]
+        safe = lambda v: jnp.where(same, v, 1.0)  # noqa: E731
+        inner = jnp.where(same, (w1 + w2) / (w1 / safe(delta[:-1]) + w2 / safe(delta[1:])), 0.0)
+        d = jnp.concatenate(
+            [
+                _pchip_end_slope(h[0], h[1], delta[0], delta[1])[None],
+                inner,
+                _pchip_end_slope(h[-1], h[-2], delta[-1], delta[-2])[None],
+            ]
+        )
+    i = jnp.clip(jnp.searchsorted(x, xq, side="right") - 1, 0, n - 2)
+    t = (xq - x[i]) / h[i]
+    t2, t3 = t * t, t * t * t
+    return (
+        (2.0 * t3 - 3.0 * t2 + 1.0) * y[i]
+        + (t3 - 2.0 * t2 + t) * h[i] * d[i]
+        + (3.0 * t2 - 2.0 * t3) * y[i + 1]
+        + (t3 - t2) * h[i] * d[i + 1]
+    )
+
+
+__all__ = ["QuadratureGrid", "filon_cosine", "pchip_interpolate"]

@@ -55,6 +55,7 @@ from .radial_2d import (
     evolve_2d_radial_ramsey,
     molecular_wavefunction_radial,
     residue_radial,
+    rpa_collective_modes_2d_radial,
     solve_2d_radial,
 )
 
@@ -83,6 +84,7 @@ __all__ = [
     "residue",
     "residue_radial",
     "rpa_collective_modes_1d",
+    "rpa_collective_modes_2d_radial",
     "solve_1d_polaron",
     "solve_2d_cartesian",
     "solve_2d_radial",

@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock, lattice
+from gaussianx.models import ngsed
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSED,
     PeriodicLattice,
@@ -25,8 +26,9 @@ from gaussianx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
-from gaussianx.vqs import BosonGaussian
+from gaussianx.vqs import BosonGaussian, ExactMatterBackend
 from gaussianx.vqs.exact_sector import ExactKet, SpinSectorSpace
+import pytest
 
 jax.config.update("jax_enable_x64", True)
 
@@ -78,6 +80,7 @@ def test_rectangular_hopping_spectrum_and_momentum_lookup():
         assert [lat.momentum_index(q) for q in shifted] == list(range(lat.n_sites))
 
 
+@pytest.mark.slow
 def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
     """Verify NGSED matvec, energy, and dressed s/d-wave pairing to < 1e-13 vs WeylLangFirsov & exact Fock ED."""
     rng = np.random.default_rng(2026)
@@ -304,6 +307,7 @@ def test_ngsed_matches_weyl_lang_firsov_and_exact_fock_identities():
     np.testing.assert_allclose(np.asarray(obs["P_d_k"]), P_d_k_fock, rtol=1e-13, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     """Verify NGSED variational bound E_NGSED >= E_ED, stationarity, and accuracy on dimer & 2×2."""
     # 1. 2-site dimer across adiabatic to anti-adiabatic regimes
@@ -379,6 +383,7 @@ def test_equilibrium_ngsed_variational_bound_and_exact_ed():
     np.testing.assert_allclose(float(obs_plus["N_pi"]), float(obs_minus["S_pi"]), rtol=2e-2, atol=2e-2)
 
 
+@pytest.mark.slow
 def test_td_ngsed_energy_conservation_pole_free_and_fock_ed():
     """Verify exact energy conservation (< 1e-9), pole-free λ=0 crossing, and driven Fock ED match."""
     # 1. Undriven quench on 4-site (2×2) starting right at λ_q = 0 (u_q = v_q = 0 -> pole-free test!)
@@ -485,3 +490,96 @@ def test_no_forbidden_imports():
         text=True,
     )
     assert proc.returncode == 0
+
+
+def test_ngsed_staggered_cdw_seed_and_effective_interaction_gauge():
+    """Verify staggered CDW multi-start seed and canonical gauges in `effective_interaction`."""
+    with jax.enable_x64():
+        N = 4
+        t_bare = np.zeros((N, N), dtype=np.float64)
+        for i in range(N - 1):
+            t_bare[i, i + 1] = t_bare[i + 1, i] = 1.0
+        backend = ExactMatterBackend.from_sector(N, n_dn=2, n_up=2)
+
+        # Strong-coupling Holstein CDW regime (U=0, g=1.6, omega=1.0)
+        st_multi = ngsed.solve_ngsmps_realspace_ground(
+            jnp.asarray(t_bare), U=0.0, g_eph=1.6, omega_0=1.0, backend=backend, max_iter=25, multi_start=True
+        )
+        st_single = ngsed.solve_ngsmps_realspace_ground(
+            jnp.asarray(t_bare), U=0.0, g_eph=1.6, omega_0=1.0, backend=backend, max_iter=25, multi_start=False
+        )
+        assert st_multi.energy <= st_single.energy + 1e-8
+
+        # Canonical gauge checks on effective_interaction
+        g_val, om_val = 1.4, 0.8
+        W_lf = (g_val / om_val) * jnp.eye(N, dtype=jnp.float64)
+        V_loc = ngsed.effective_interaction(W_lf, g_val, om_val, gauge="localized")
+        V_zd = ngsed.effective_interaction(W_lf, g_val, om_val, gauge="zero_disp")
+        expected_lf = -(2.0 * g_val**2 / om_val) * np.eye(N)
+        np.testing.assert_allclose(V_loc, expected_lf, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(V_zd, expected_lf, rtol=1e-13, atol=1e-13)
+
+        # Arbitrary per-row constant shifts leave BOTH gauges strictly invariant
+        rng = np.random.default_rng(33)
+        N_big = 8
+        idx = np.arange(N_big)
+        dist = np.minimum(np.abs(idx[:, None] - idx[None, :]), N_big - np.abs(idx[:, None] - idx[None, :]))
+        W_base = jnp.asarray((g_val / om_val) * np.exp(-1.2 * dist), dtype=jnp.float64)
+        row_shift = jnp.asarray(rng.normal(scale=0.7, size=(N_big, 1)), dtype=jnp.float64)
+        W_shifted = W_base + row_shift
+
+        for gauge, pbc in (("localized", False), ("localized", True), ("zero_disp", False)):
+            V1 = ngsed.effective_interaction(W_base, g_val, om_val, gauge=gauge, pbc_1d=pbc)
+            V2 = ngsed.effective_interaction(W_shifted, g_val, om_val, gauge=gauge, pbc_1d=pbc)
+            np.testing.assert_allclose(V1, V2, rtol=1e-12, atol=1e-12)
+            # Symmetric matrix
+            np.testing.assert_allclose(V1, V1.T, rtol=1e-14, atol=1e-14)
+            # Every gauge traces: jit reproduces the eager value and the gradient is finite
+            f = lambda W: ngsed.effective_interaction(W, g_val, om_val, gauge=gauge, pbc_1d=pbc)  # noqa: E731
+            np.testing.assert_allclose(jax.jit(f)(W_shifted), V2, rtol=1e-13, atol=1e-13)
+            assert bool(jnp.all(jnp.isfinite(jax.grad(lambda W: jnp.sum(f(W) ** 2))(W_shifted))))
+
+        # Accepts RealSpaceNGSState directly
+        V_from_state = ngsed.effective_interaction(st_multi, 1.6, 1.0, gauge="localized")
+        V_from_mat = ngsed.effective_interaction(st_multi.weyl.W_x, 1.6, 1.0, gauge="localized")
+        np.testing.assert_allclose(V_from_state, V_from_mat, rtol=1e-14, atol=1e-14)
+
+
+def test_ngsed_momentum_dependent_gq():
+    """Verify momentum-dependent `g_q` across ground state, exact ED, observables, and TD-NGSED."""
+    with jax.enable_x64():
+        # 2x2 periodic lattice (all q are self-conjugate so exact_hubbard_holstein_ed applies!)
+        lat = ngsed.PeriodicLattice.square(2, 2)
+        N = lat.n_sites
+        U, omega, t = 2.0, 1.5, 1.0
+
+        # Uniform vector g_q == scalar g identically
+        g_scalar = 0.75
+        g_unif = jnp.full((N,), g_scalar, dtype=jnp.float64)
+        st_s = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_scalar, t=t, max_iter=40, tol=1e-10)
+        st_v = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_unif, t=t, max_iter=40, tol=1e-10)
+        obs_s = ngsed.ngsed_observables(lat, st_s, U=U, omega=omega, g=g_scalar, t=t)
+        obs_v = ngsed.ngsed_observables(lat, st_v, U=U, omega=omega, g=g_unif, t=t)
+        np.testing.assert_allclose(obs_v["E"], obs_s["E"], rtol=1e-11, atol=1e-11)
+
+        # Non-uniform inversion-even g_q: stronger coupling at q=(pi,pi) than q=0
+        g_q = np.full((N,), 0.6, dtype=np.float64)
+        g_q[lat.q_idx_zero] = 0.35
+        g_q[lat.q_idx_pi] = 1.05
+        g_q_j = jnp.asarray(g_q, dtype=jnp.float64)
+
+        st_gq = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, max_iter=50, tol=1e-10)
+        obs_gq = ngsed.ngsed_observables(lat, st_gq, U=U, omega=omega, g=g_q_j, t=t)
+        ed_gq = ngsed.exact_hubbard_holstein_ed(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, n_ph_max=6)
+
+        # Variational principle: E_NGSED >= E_ED, and accurate on 2x2
+        assert float(obs_gq["E"]) >= float(ed_gq["E"]) - 1e-8
+        assert abs(float(obs_gq["E"]) - float(ed_gq["E"])) < 0.25
+
+        # Real-time TD-NGSED with momentum-dependent g_q conserves energy (gl4 & krylov)
+        obs_fn = lambda _t, st: ngsed.ngsed_observables(lat, st, U=U, omega=omega, g=g_q_j, t=t)["E"]
+        for integ in ("gl4", "krylov"):
+            _, _, e_traj = ngsed.evolve_td_ngsed(
+                lat, st_gq, U=U, omega=omega, g=g_q_j, t=t, dt=0.02, n_steps=10, observe=obs_fn, integrator=integ
+            )
+            np.testing.assert_allclose(e_traj, e_traj[0], rtol=1e-7, atol=1e-7)

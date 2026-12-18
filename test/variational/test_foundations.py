@@ -17,6 +17,7 @@ from gaussianx import fock
 from gaussianx.gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic as mp
 from gaussianx.operator import Harmonic, QuadraticFermion
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
+import pytest
 
 SRC_METAPLECTIC = Path(__file__).resolve().parents[2] / "src" / "gaussianx" / "gaussian" / "metaplectic.py"
 
@@ -67,6 +68,7 @@ def test_metaplectic_strict_layer0_ast_purity():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_kahler_boson_bipartition_schmidt_and_williamson():
     """Driven pure bosonic Gaussian bipartition: A & B Schmidt spectra & entropies match to < 1e-13."""
     with jax.enable_x64():
@@ -118,6 +120,7 @@ def test_kahler_boson_bipartition_schmidt_and_williamson():
         np.testing.assert_allclose(p_A, p_B, atol=1.0e-13)
 
 
+@pytest.mark.slow
 def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
     """Driven paired fermionic bipartition: A & B Schmidt spectra match to < 1e-13 and match Fock ED."""
     with jax.enable_x64():
@@ -172,6 +175,7 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
     """Bosonic 2pi rotation flips ket sign to -1 while returning covariance identically; cocycle matches ED < 1e-12."""
     with jax.enable_x64():
@@ -257,6 +261,7 @@ def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
         np.testing.assert_allclose(lhs.phase, rhs.phase, atol=1.0e-12)
 
 
+@pytest.mark.slow
 def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
     """Fermionic Spin(2N) lift: 2pi sign flip, multi-step cocycle, and det(C)=0 quasi-boundary match ED < 1e-12."""
     with jax.enable_x64():
@@ -324,6 +329,7 @@ def test_spin_group_2pi_sign_flip_cocycle_and_quasi_boundary_vs_fock_ed():
         )
 
 
+@pytest.mark.slow
 def test_spin_group_pure_jax_jit_and_vmap_vs_ed():
     """Verify Spin(2N) lift runs natively under jax.jit & jax.vmap including quasi-boundary zeros."""
     with jax.enable_x64():
