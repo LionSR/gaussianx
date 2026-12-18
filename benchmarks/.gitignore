@@ -1,0 +1,4 @@
+# The records of what produced each file travel with the data; the rest is local.
+.snakemake/*
+!.snakemake/metadata/
+parts/

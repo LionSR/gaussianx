@@ -1,0 +1,5 @@
+# Decide by content, not by clock: checksums for every data file of this size.
+max-checksum-file-size: 1GB
+# The bundled integer-programming solver has no arm64 macOS build.
+scheduler: greedy
+rerun-incomplete: true
