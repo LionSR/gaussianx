@@ -1,4 +1,8 @@
-"""Small JAX operations and retraction-aware PyTree steppers (Layer 0).
+"""Small JAX operations, retraction-aware PyTree steppers and trajectory recorders (Layer 0).
+
+`record_steps` turns any one-step map into a sampled trajectory, so a model supplies a step
+and an observable and never writes its own time loop. Variational states evolving under a
+Hamiltonian use `gaussianx.driver`, which is built on the same recorder.
 
 For adaptive or stiff Euclidean ODEs that do not require per-step manifold
 retractions, use `gaussianx.driver._Driver.diffeqsolve` (backed by Diffrax).
@@ -250,6 +254,81 @@ def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
         tol=tol,
         max_iter=max_iter,
     )
+
+
+def record_path(advance, state, xs, observe, *, length=None):
+    """Scan `state = advance(state, x)` over output intervals and record `observe(state)`.
+
+    `xs` has one entry per output interval along its leading axis, or is `None` with
+    `length` intervals. Returns `(last, samples)`, where every leaf of `samples` has the
+    initial sample first and `n_out + 1` entries. Only the observations are stored. An
+    observable that needs the time keeps it in the state, as in `(y, t)`.
+
+    JAX caches compiled code by function identity: call this inside a jitted function that
+    receives the arrays as arguments, so that repeated calls reuse one executable.
+    """
+
+    def interval(y, x):
+        y = advance(y, x)
+        return y, observe(y)
+
+    first = observe(state)
+    last, rest = jax.lax.scan(interval, state, xs, length=length)
+    samples = jax.tree.map(
+        lambda a, b: jnp.concatenate((jnp.asarray(a)[None], b)), first, rest
+    )
+    return last, samples
+
+
+def record_steps(step, state, xs, observe, *, counts=None):
+    """Record a trajectory of the one-step map `step(state, x)`, sampled between groups of steps.
+
+    Leaves of `xs` have shape `(n_out, n_sub, ...)` and hold the input of each elementary
+    step: its time, step size, noise increment or drive value. With `counts` of shape
+    `(n_out,)`, interval `i` applies only its first `counts[i]` steps, which allows
+    non-uniform output times; this form is not reverse-differentiable. Returns
+    `(last, samples)` as in `record_path`.
+
+    For a scheme `step(y, t, dt)` sampled at arbitrary increasing `times`:
+
+        xs, counts = substeps(times, max_dt)
+        last, samples = record_steps(
+            lambda y, x: step(y, *x), y0, xs, observe, counts=counts
+        )
+    """
+
+    def scan_all(y, sub):
+        return jax.lax.scan(lambda z, x: (step(z, x), None), y, sub)[0]
+
+    def scan_counted(y, interval):
+        sub, count = interval
+        return jax.lax.fori_loop(
+            0, count, lambda j, z: step(z, jax.tree.map(lambda a: a[j], sub)), y
+        )
+
+    if counts is None:
+        return record_path(scan_all, state, xs, observe)
+    xs = jax.tree.map(jnp.asarray, xs)
+    return record_path(scan_counted, state, (xs, jnp.asarray(counts)), observe)
+
+
+def substeps(times, max_dt: float):
+    """Split the intervals between `times` into equal steps no longer than `max_dt`.
+
+    `times` is concrete and non-decreasing, and starts with the time of the initial state.
+    Returns `((t, dt), counts)` in NumPy for `record_steps`: step start times and sizes of
+    shape `(n_out, max(counts))`, and the number of steps in each interval.
+    """
+    times = np.asarray(times, dtype=np.float64)
+    spans = np.diff(times)
+    if times.ndim != 1 or times.size == 0 or not np.all(spans >= 0.0):
+        raise ValueError("times must be a non-empty, non-decreasing 1D array.")
+    if not max_dt > 0.0:
+        raise ValueError(f"max_dt must be positive, got {max_dt}.")
+    counts = np.maximum(np.ceil(spans / max_dt), spans > 0.0).astype(np.int32)
+    n_sub = max(1, counts.max(initial=1))
+    dt = np.repeat((spans / np.maximum(counts, 1))[:, None], n_sub, axis=1)
+    return (times[:-1, None] + dt * np.arange(n_sub), dt), counts
 
 
 def max_abs(tree) -> Array:
