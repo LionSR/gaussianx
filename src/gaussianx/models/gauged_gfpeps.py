@@ -719,10 +719,27 @@ def _spectrum_solver(shapes: tuple[tuple[int, int, int, int], ...], krylov_m: in
             evals = evals**2
         else:
             evals, vecs = lanczos_extremal_eigs(matvec, v0, k=2, m=krylov_m, which="LA", tol=tol)
+        # A random start exhausts its Krylov space after one step only if T_2 is a multiple of the identity
+        evals = jnp.where(jnp.isnan(evals), evals[0], evals)
         res = jax.lax.map(lambda ev: jnp.linalg.norm(matvec(ev[1]) - ev[0] * ev[1]), (evals, vecs))
-        return evals, jnp.max(res) / evals[0]
+        return evals, vecs, jnp.max(res) / evals[0]
 
     return solve
+
+
+def _leading_pairs(
+    t: Array | float, y: Array | complex, z: Array | complex, L1: int, krylov_m: int, tol: float | None, seed: int
+):
+    """Two leading Ritz pairs `(evals, vecs, residual)` of the two-row operator from a seeded random start."""
+    L1, krylov_m, seed = int(L1), int(krylov_m), int(seed)
+    W_even, W_odd = _plain_rows(gauged_site_tensors(t, y, z), L1)
+    symmetric = not jnp.iscomplexobj(W_even[0])
+    rng = np.random.default_rng(seed)
+    v0 = rng.normal(size=(6,) * L1)
+    if not symmetric:
+        v0 = v0 + 1.0j * rng.normal(size=v0.shape)
+    solve = _spectrum_solver(tuple(w.shape for w in W_even), krylov_m, tol, symmetric)
+    return solve(W_even, W_odd, jnp.asarray(v0))
 
 
 def gauged_transfer_spectrum(
@@ -744,6 +761,9 @@ def gauged_transfer_spectrum(
     eigenvalues. The pass stops once its residual estimate is below `tol`, which away from
     the gapless lines happens well before `krylov_m` steps. The returned `residual` is the
     true residual; near gapless lines it stays above `tol` and `krylov_m` must be raised.
+    `lam2` is the next distinct eigenvalue, or $\lambda_1$ itself when $\mathcal{T}_2$ is a
+    multiple of the identity. Any other degeneracy of $\lambda_1$ is detected by
+    :func:`gauged_leading_degeneracy`, not here.
 
     Parameters
     ----------
@@ -759,15 +779,41 @@ def gauged_transfer_spectrum(
     seed : int, optional
         Seed of the random starting vector (default `42`).
     """
-    W_even, W_odd = _plain_rows(gauged_site_tensors(t, y, z), int(L1))
-    symmetric = not jnp.iscomplexobj(W_even[0])
-    rng = np.random.default_rng(int(seed))
-    v0 = rng.normal(size=(6,) * int(L1))
-    if not symmetric:
-        v0 = v0 + 1.0j * rng.normal(size=v0.shape)
-    solve = _spectrum_solver(tuple(w.shape for w in W_even), int(krylov_m), tol, symmetric)
-    (lam1, lam2), residual = solve(W_even, W_odd, jnp.asarray(v0))
+    (lam1, lam2), _, residual = _leading_pairs(t, y, z, L1, krylov_m, tol, seed)
     return GaugedTransferResult(lam1=lam1, lam2=lam2, gap=1.0 - lam2 / lam1, residual=residual, L1=int(L1))
+
+
+def gauged_leading_degeneracy(
+    t: Array | float,
+    y: Array | complex,
+    z: Array | complex,
+    L1: int,
+    *,
+    krylov_m: int = 40,
+    tol: float | None = 1e-10,
+    seeds: tuple[int, int] = (42, 43),
+) -> Array:
+    r"""Deficit $1 - |\langle v | v' \rangle|$ of the leading Ritz vectors of $\mathcal{T}_2$ from two random starts.
+
+    A Krylov space built from one vector contains a single vector of each eigenspace. When
+    $\lambda_1$ is degenerate, :func:`gauged_transfer_spectrum` therefore returns the gap to
+    the next distinct eigenvalue and not zero. Two independent starts then converge to
+    different vectors of the leading eigenspace and the deficit is of order one. For a
+    nondegenerate $\lambda_1$ it vanishes to the accuracy of the Ritz vectors.
+
+    Parameters
+    ----------
+    t, y, z : float or Array
+        Parameters of $T(t, y, z)$.
+    L1 : int
+        Cylinder circumference (even for $t > 0$).
+    krylov_m, tol : optional
+        As in :func:`gauged_transfer_spectrum`.
+    seeds : tuple of int, optional
+        Seeds of the two random starting vectors.
+    """
+    v, w = (_leading_pairs(t, y, z, L1, krylov_m, tol, seed)[1][0] for seed in seeds)
+    return 1.0 - jnp.abs(jnp.vdot(v, w))
 
 
 def wilson_loop_correlator(
@@ -973,6 +1019,7 @@ __all__ = [
     "creutz_ratio",
     "fredenhagen_marcu_horseshoe",
     "gauged_cylinder_fixed_point",
+    "gauged_leading_degeneracy",
     "gauged_site_tensors",
     "gauged_transfer_spectrum",
     "meson_string_expectation",

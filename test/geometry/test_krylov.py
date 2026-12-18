@@ -153,3 +153,15 @@ def test_lanczos_extremal_eigs_stops_at_tolerance():
             assert n_stopped <= m
             assert_allclose(evals, full, atol=1e-8)
             assert_allclose(full, target, atol=1e-8)
+
+
+def test_lanczos_extremal_eigs_marks_pairs_beyond_an_exhausted_krylov_space():
+    """An operator with one distinct eigenvalue exhausts the Krylov space at once: the second pair is missing."""
+    with jax.enable_x64():
+        v0 = jnp.asarray(np.random.default_rng(7).normal(size=12))
+        for which in ("LA", "SA", "LM"):
+            evals, vecs = krylov.lanczos_extremal_eigs(lambda x: 3.0 * x, v0, k=2, m=8, which=which, tol=1e-10)
+            assert_allclose(evals[0], 3.0, atol=1e-13)
+            assert bool(jnp.isnan(evals[1]))
+            assert_allclose(jnp.abs(vecs[0]), jnp.abs(v0) / jnp.linalg.norm(v0), atol=1e-13)
+            assert_allclose(vecs[1], 0.0, atol=0.0)

@@ -324,6 +324,32 @@ def test_loop_correlator_matches_dense_transfer_matrices():
             assert abs(complex(dense[-1])) < abs(complex(dense[0]))
 
 
+def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
+    """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one Krylov pass misses it, two starts expose it."""
+    with jax.enable_x64():
+        L1 = 4
+        basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
+        for t, y, z, degenerate in [(1.0, 1.0, 0.0, True), (0.0, 1.0, 0.0, True), (1.0, 1.0, 0.05, False)]:
+            T_even, T_odd = (
+                jax.vmap(lambda v, Ws=Ws: gpeps.apply_gauged_row_mpo(Ws, v))(basis).reshape(6**L1, -1).T
+                for Ws in gpeps._plain_rows(gpeps.gauged_site_tensors(t, y, z), L1)
+            )
+            dense = np.linalg.eigvalsh(np.asarray(T_odd @ T_even))[::-1]
+            assert (dense[0] - dense[1] < 1e-10 * dense[0]) == degenerate
+            deficit = float(gpeps.gauged_leading_degeneracy(t, y, z, L1, krylov_m=60))
+            res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=60)
+            if degenerate:
+                assert deficit > 1e-2
+                # The single pass returns the next distinct eigenvalue, or a zero gap if there is none
+                distinct = dense[dense < dense[0] * (1.0 - 1e-8)]
+                expected = distinct[0] if distinct.size else dense[0]
+                np.testing.assert_allclose(res.lam2, expected, rtol=1e-8, atol=1e-10 * float(dense[0]))
+                assert float(res.residual) < 1e-9
+            else:
+                assert deficit < 1e-8
+                np.testing.assert_allclose(res.gap, 1.0 - dense[1] / dense[0], atol=1e-9)
+
+
 @pytest.mark.slow
 def test_transfer_operator_hermiticity_and_spectrum():
     """T_odd = T_even^dagger, and Lanczos eigenvalues of T_2 match dense diagonalization."""

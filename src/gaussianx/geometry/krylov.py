@@ -336,9 +336,10 @@ def lanczos_extremal_eigs(
     Returns
     -------
     evals : Array
-        Selected eigenvalues of shape `(k,)`.
+        Selected eigenvalues of shape `(k,)`. If the Krylov space is exhausted after fewer
+        than `k` steps, the missing eigenvalues are NaN.
     evecs : Array
-        Corresponding normalized Ritz vectors of shape `(k, *v0.shape)`.
+        Corresponding normalized Ritz vectors of shape `(k, *v0.shape)`, zero for a missing pair.
     """
     v_arr = jnp.asarray(v0)
     shape = v_arr.shape
@@ -367,7 +368,8 @@ def lanczos_extremal_eigs(
     coeffs = jnp.where(active_mask[:, None], evecs, 0.0)
     ritz = coeffs.T.astype(V.dtype) @ V
     norms = jnp.linalg.norm(ritz, axis=-1, keepdims=True).real
-    return evals, (ritz / jnp.where(norms > 0, norms, 1.0)).reshape((k_eff,) + shape)
+    found = jnp.arange(k_eff) < jnp.sum(active_mask)
+    return jnp.where(found, evals, jnp.nan), (ritz / jnp.where(norms > 0, norms, 1.0)).reshape((k_eff,) + shape)
 
 
 def krylov_expm_multiply(
