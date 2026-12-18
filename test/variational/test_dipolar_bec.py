@@ -8,6 +8,7 @@ import numpy as np
 
 import gaussianx as ng
 from gaussianx.models import dipolar_bec as db
+import pytest
 
 
 def test_bessel_pure_identities_and_zeros():
@@ -48,6 +49,7 @@ def test_zero_aliasing_dipolar_kernel_matches_analytic_gaussian():
         np.testing.assert_allclose(E_dd_num, E_dd_exact, rtol=1e-7)
 
 
+@pytest.mark.slow
 def test_gst_purity_gradients_and_coherent_reduction():
     """Sphere-S chart preserves exact purity, matches jax.grad mean fields, and reduces to GPE at S=0."""
     with jax.enable_x64():
@@ -197,6 +199,7 @@ def test_pnd_exact_fock_and_wick_variance():
         assert float(np.sum(p_ex[:650])) > 0.30
 
 
+@pytest.mark.slow
 def test_dipolar_bec_phases_eg_sbg_sbl():
     """GST reproduces unbound EG (E > 0), squeezed-vacuum SBG (E < 0, fc ~ 0), and SBL (E < 0, fc > 0.85)."""
     with jax.enable_x64():
