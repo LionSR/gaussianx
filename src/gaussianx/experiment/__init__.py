@@ -3,7 +3,8 @@ r"""Content-addressed experiment configuration, storage, and typed CLI utilities
 Define experiments as frozen :class:`Config` structs (with :class:`Choice`
 tagged unions for interchangeable models, ansatzes, or solvers), store outputs
 in hash-addressed :class:`Run` directories with atomic writes and Equinox
-checkpoints, and aggregate sweeps via :func:`records` or :func:`table`.
+checkpoints, run a parameter scan (or one shard of it per Slurm array task)
+with :func:`sweep`, and aggregate it via :func:`records` or :func:`table`.
 Benchmark scripts share :func:`write_rows` and :func:`read_rows` for CSV
 tables, :func:`parse_floats` for list arguments, and :func:`timed` for timing.
 
@@ -13,7 +14,7 @@ Inspect a ``runs/`` directory from the terminal with
 
 from .cli import run_cli, subcommand_cli
 from .config import Choice, Config, Resources, digest, dump, identity, load, replace
-from .store import ROOT, Run, cache_or_run, records, runs, table
+from .store import ROOT, Run, cache_or_run, records, runs, sweep, table
 from .harness import parse_floats, read_rows, timed, write_rows
 
 __all__ = [
@@ -34,6 +35,7 @@ __all__ = [
     "run_cli",
     "runs",
     "subcommand_cli",
+    "sweep",
     "table",
     "timed",
     "write_rows",
