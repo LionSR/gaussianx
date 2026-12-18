@@ -197,7 +197,11 @@ def _peak_to_trace_chart(theta_peak: Array, M: int, cov_kind: str, min_eig: floa
     return theta_peak.at[:, 0].set(theta_peak[:, 0] * jnp.exp(shifts))
 
 
-def _build_pair_kernels_dyn(
+def _edge_array(edges: tuple[tuple[int, int], ...]) -> Array | None:
+    return jnp.asarray(edges, dtype=jnp.int32).reshape((-1, 2)) if edges else None
+
+
+def _build_pair_kernels(
     M: int,
     cov_kind: str,
     even_parity: bool,
@@ -215,7 +219,10 @@ def _build_pair_kernels_dyn(
     kappa: float | Array,
     peak_normalized: bool = False,
 ):
-    """Build exact real pair overlap and Liouvillian kernels accepting dynamic JAX scalar couplings."""
+    r"""Build exact real pair overlap $I(\theta_m, \theta'_n)$ and Liouvillian element $J_{\mathcal{L}}(\theta_m, \theta'_n)$.
+
+    Couplings may be Python floats (constants of the trace) or traced JAX scalars.
+    """
     is_block = cov_kind in ("squeezed", "squeezed_cartesian")
     ov_fn = wigner.pair_overlap_block if is_block else wigner.pair_overlap_dense
     liouv_fn = (
@@ -223,6 +230,9 @@ def _build_pair_kernels_dyn(
         if is_block
         else wigner.liouvillian_pair_holomorphic_dense
     )
+
+    def _ov_hol(mu_a: Array, S_a: Array, mu_b: Array, S_b: Array) -> Array:
+        return ov_fn(mu_a, S_a, mu_b, S_b, hilbert_schmidt=True, peak_normalized=peak_normalized)
 
     def _liouv_hol(mu_a: Array, S_a: Array, mu_b: Array, S_b: Array) -> Array:
         return liouv_fn(
@@ -244,43 +254,76 @@ def _build_pair_kernels_dyn(
             peak_normalized=peak_normalized,
         )
 
-    def overlap_pair(th_a: Array, th_b: Array) -> Array:
-        ca, mua, Sa = _unpack_one(th_a, M, cov_kind, min_eig)
-        cb, mub, Sb = _unpack_one(th_b, M, cov_kind, min_eig)
-        # Re[ov(mua*, mub)] = Re[ov(mua, mub*)] since Sa, Sb are real symmetric;
-        # vmapping over conjugate/parity branches of mub avoids 4x HLO duplication.
-        if even_parity:
-            mub_b = jnp.stack([mub, -mub, jnp.conj(mub), -jnp.conj(mub)], axis=0)
-            val = jnp.sum(
-                jax.vmap(
-                    lambda mb: jnp.real(
-                        ov_fn(mua, Sa, mb, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-                    )
-                )(mub_b)
-            )
-            return ca * cb * val
-        mub_b = jnp.stack([mub, jnp.conj(mub)], axis=0)
-        val = 0.5 * jnp.sum(
-            jax.vmap(
-                lambda mb: jnp.real(
-                    ov_fn(mua, Sa, mb, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-                )
-            )(mub_b)
-        )
-        return ca * cb * val
+    def _real_pair(hol_fn):
+        def pair(th_a: Array, th_b: Array) -> Array:
+            ca, mua, Sa = _unpack_one(th_a, M, cov_kind, min_eig)
+            cb, mub, Sb = _unpack_one(th_b, M, cov_kind, min_eig)
+            # Re[f(mua*, mub)] = Re[f(mua, mub*)] since Sa, Sb are real symmetric; with
+            # even parity (all KerrLatticeSpec terms are Z_2-even under xi -> -xi) the
+            # images +-mub are added. Vmapping over the images of mub traces f once.
+            if even_parity:
+                images, weight = [mub, -mub, jnp.conj(mub), -jnp.conj(mub)], 1.0
+            else:
+                images, weight = [mub, jnp.conj(mub)], 0.5
+            vals = jax.vmap(lambda mb: jnp.real(hol_fn(mua, Sa, mb, Sb)))(jnp.stack(images, axis=0))
+            return ca * cb * weight * jnp.sum(vals)
 
-    def liouvillian_pair(th_a: Array, th_b: Array) -> Array:
-        ca, mua, Sa = _unpack_one(th_a, M, cov_kind, min_eig)
-        cb, mub, Sb = _unpack_one(th_b, M, cov_kind, min_eig)
-        if even_parity:
-            mub_b = jnp.stack([mub, -mub, jnp.conj(mub), -jnp.conj(mub)], axis=0)
-            val = jnp.sum(jax.vmap(lambda mb: jnp.real(_liouv_hol(mua, Sa, mb, Sb)))(mub_b))
-            return ca * cb * val
-        mub_b = jnp.stack([mub, jnp.conj(mub)], axis=0)
-        val = 0.5 * jnp.sum(jax.vmap(lambda mb: jnp.real(_liouv_hol(mua, Sa, mb, Sb)))(mub_b))
-        return ca * cb * val
+        return pair
 
-    return overlap_pair, liouvillian_pair
+    return _real_pair(_ov_hol), _real_pair(_liouv_hol)
+
+
+def _spec_pair_kernels(
+    M: int,
+    cov_kind: str,
+    even_parity: bool,
+    min_eig: float,
+    spec: KerrLatticeSpec,
+    *,
+    peak_normalized: bool = False,
+):
+    """`_build_pair_kernels` with the couplings of `spec` as constants."""
+    return _build_pair_kernels(
+        M,
+        cov_kind,
+        even_parity,
+        min_eig,
+        _edge_array(spec.hop_edges),
+        _edge_array(spec.nonlocal_edges),
+        U=spec.U,
+        Delta=spec.Delta,
+        G_re=float(np.real(spec.G)),
+        G_im=float(np.imag(spec.G)),
+        gamma=spec.gamma,
+        eta=spec.eta,
+        J_hop=spec.J_hop,
+        kappa=spec.kappa,
+        peak_normalized=peak_normalized,
+    )
+
+
+def _metric_and_force(theta_mat: Array, ov_pair, lv_pair) -> tuple[Array, Array]:
+    """Compute `(T, V)` from packed `(N_G, p_comp)` parameters by block differentiation of the pair kernels."""
+    ng, p_comp = theta_mat.shape
+    P = ng * p_comp
+    T_block_fn = jax.jacfwd(jax.grad(ov_pair, argnums=0), argnums=1)
+    T_blocks = jax.vmap(lambda ta: jax.vmap(lambda tb: T_block_fn(ta, tb))(theta_mat))(theta_mat)
+    T = T_blocks.transpose((0, 2, 1, 3)).reshape((P, P))
+    T = 0.5 * (T + T.T)
+    th_fixed = jax.lax.stop_gradient(theta_mat)
+
+    def _total_lv(th_a_all: Array) -> Array:
+        return jnp.sum(jax.vmap(lambda ta: jax.vmap(lambda tb: lv_pair(ta, tb))(th_fixed))(th_a_all))
+
+    V = jax.grad(_total_lv)(theta_mat).reshape((P,))
+    return T, V
+
+
+def _packed_trace(theta_mat: Array, M: int, cov_kind: str, min_eig: float, peak_normalized: bool) -> Array:
+    r"""Return $\sum_i c_i$ (up to the parity multiplicity) in the trace or peak-normalized chart."""
+    if not peak_normalized:
+        return jnp.sum(theta_mat[:, 0])
+    return jnp.sum(theta_mat[:, 0] * jnp.exp(_peak_shifts_for_packed(theta_mat, M, cov_kind, min_eig)))
 
 
 def _effective_reg(T: Array, reg: float | Array, relative_reg: bool) -> Array:
@@ -292,6 +335,45 @@ def _effective_reg(T: Array, reg: float | Array, relative_reg: bool) -> Array:
         jnp.trace(T) / float(T.shape[0]), jnp.asarray(1.0e-30, dtype=T.dtype)
     )
     return reg_arr * scale
+
+
+def _kkt_trace_solve(T: Array, V: Array, a: Array | None, reg: Array) -> Array:
+    r"""Solve $(T + \mathrm{reg}\,I)\,\dot\theta = V$ subject to $a^{\mathsf{T}}\dot\theta = 0$ (unconstrained if `a is None`).
+
+    One Cholesky factorization serves both right-hand sides `[V, a]`; the Lagrange
+    multiplier of the rank-1 constraint is $\lambda = a^{\mathsf{T}}u / a^{\mathsf{T}}w$ with
+    $u = T_{\mathrm{reg}}^{-1}V$ and $w = T_{\mathrm{reg}}^{-1}a$.
+    """
+    chol = jnp.linalg.cholesky(T + reg * jnp.eye(T.shape[0], dtype=T.dtype))
+    if a is None:
+        return jax.scipy.linalg.cho_solve((chol, True), V)
+    uw = jax.scipy.linalg.cho_solve((chol, True), jnp.stack([V, a], axis=1))
+    u, w = uw[:, 0], uw[:, 1]
+    denom = jnp.dot(a, w)
+    lam_kkt = jnp.dot(a, u) / jnp.where(jnp.abs(denom) > 1e-30, denom, 1.0)
+    return u - lam_kkt * w
+
+
+def _tdvp_velocity(
+    theta_mat: Array,
+    ov_pair,
+    lv_pair,
+    M: int,
+    cov_kind: str,
+    min_eig: float,
+    *,
+    reg: float | Array,
+    relative_reg: bool,
+    preserve_trace: bool,
+    peak_normalized: bool,
+) -> Array:
+    """Regularized Dirac–Frenkel velocity of shape `(N_G, p_comp)` for given pair kernels."""
+    T, V = _metric_and_force(theta_mat, ov_pair, lv_pair)
+    a = None
+    if preserve_trace:
+        # Exact gradient of Tr(rho) in the chart; e_c (unit weight direction) in the trace chart.
+        a = jax.grad(_packed_trace)(theta_mat, M, cov_kind, min_eig, peak_normalized).ravel()
+    return _kkt_trace_solve(T, V, a, _effective_reg(T, reg, relative_reg)).reshape(theta_mat.shape)
 
 
 @lru_cache(maxsize=64)
@@ -311,8 +393,8 @@ def _build_rk4_scan_jit(
     has_eta: bool,
 ):
     """Build and cache a single compiled RK4 scan accepting dynamic `(U, Delta, G, gamma, eta, J_hop, kappa, reg, h)`."""
-    hop_arr = jnp.asarray(hop_edges, dtype=jnp.int32).reshape((-1, 2)) if hop_edges else None
-    nl_arr = jnp.asarray(nonlocal_edges, dtype=jnp.int32).reshape((-1, 2)) if nonlocal_edges else None
+    hop_arr = _edge_array(hop_edges)
+    nl_arr = _edge_array(nonlocal_edges)
     target_sum = 0.5 if even_parity else 1.0
     rk4_a = jnp.array([0.5, 0.5, 1.0, 0.0], dtype=jnp.float64)
     rk4_b = jnp.array([1.0 / 6.0, 1.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0], dtype=jnp.float64)
@@ -331,9 +413,7 @@ def _build_rk4_scan_jit(
         kappa: Array,
         reg: Array,
     ):
-        ng, p_comp = th_init.shape
-        P = ng * p_comp
-        ov_pair, lv_pair = _build_pair_kernels_dyn(
+        ov_pair, lv_pair = _build_pair_kernels(
             M,
             cov_kind,
             even_parity,
@@ -350,42 +430,25 @@ def _build_rk4_scan_jit(
             kappa=kappa,
             peak_normalized=peak_normalized,
         )
-        T_block_fn = jax.jacfwd(jax.grad(ov_pair, argnums=0), argnums=1)
 
         def _rhs(th_mat: Array) -> Array:
-            T_blocks = jax.vmap(lambda ta: jax.vmap(lambda tb: T_block_fn(ta, tb))(th_mat))(th_mat)
-            T = T_blocks.transpose((0, 2, 1, 3)).reshape((P, P))
-            T = 0.5 * (T + T.T)
-            th_fixed = jax.lax.stop_gradient(th_mat)
-
-            def _total_lv(th_a_all: Array) -> Array:
-                return jnp.sum(jax.vmap(lambda ta: jax.vmap(lambda tb: lv_pair(ta, tb))(th_fixed))(th_a_all))
-
-            V = jax.grad(_total_lv)(th_mat).reshape((P,))
-            reg_eff = _effective_reg(T, reg, relative_reg)
-            chol = jnp.linalg.cholesky(T + reg_eff * jnp.eye(P, dtype=jnp.float64))
-            if not preserve_trace:
-                return jax.scipy.linalg.cho_solve((chol, True), V).reshape((ng, p_comp))
-            if peak_normalized:
-                def _tr_fn(th: Array) -> Array:
-                    return jnp.sum(th[:, 0] * jnp.exp(_peak_shifts_for_packed(th, M, cov_kind, min_eig)))
-
-                a = jax.grad(_tr_fn)(th_mat).ravel()
-            else:
-                a = jnp.zeros((ng, p_comp), dtype=jnp.float64).at[:, 0].set(1.0).ravel()
-            uw = jax.scipy.linalg.cho_solve((chol, True), jnp.stack([V, a], axis=1))
-            u, w = uw[:, 0], uw[:, 1]
-            denom = jnp.dot(a, w)
-            lam_kkt = jnp.dot(a, u) / jnp.where(jnp.abs(denom) > 1e-30, denom, 1.0)
-            return (u - lam_kkt * w).reshape((ng, p_comp))
+            return _tdvp_velocity(
+                th_mat,
+                ov_pair,
+                lv_pair,
+                M,
+                cov_kind,
+                min_eig,
+                reg=reg,
+                relative_reg=relative_reg,
+                preserve_trace=preserve_trace,
+                peak_normalized=peak_normalized,
+            )
 
         def _retract_trace(th_chart: Array) -> Array:
             if not preserve_trace:
                 return th_chart
-            if peak_normalized:
-                cur_sum = jnp.sum(th_chart[:, 0] * jnp.exp(_peak_shifts_for_packed(th_chart, M, cov_kind, min_eig)))
-            else:
-                cur_sum = jnp.sum(th_chart[:, 0])
+            cur_sum = _packed_trace(th_chart, M, cov_kind, min_eig, peak_normalized)
             scale = jnp.where(jnp.abs(cur_sum) > 1e-12, target_sum / cur_sum, 1.0)
             return th_chart.at[:, 0].multiply(scale)
 
@@ -409,121 +472,6 @@ def _build_rk4_scan_jit(
     return _run
 
 
-def _build_pair_kernels(
-    M: int,
-    cov_kind: str,
-    even_parity: bool,
-    min_eig: float,
-    spec: KerrLatticeSpec,
-    *,
-    peak_normalized: bool = False,
-):
-    """Build exact real pair overlap $I(\\theta_m, \\theta'_n)$ and Liouvillian element $J_{\\mathcal{L}}(\\theta_m, \\theta'_n)$."""
-    hop_arr = (
-        jnp.asarray(spec.hop_edges, dtype=jnp.int32).reshape((-1, 2))
-        if spec.hop_edges
-        else None
-    )
-    nl_arr = (
-        jnp.asarray(spec.nonlocal_edges, dtype=jnp.int32).reshape((-1, 2))
-        if spec.nonlocal_edges
-        else None
-    )
-    G_re = float(np.real(spec.G))
-    G_im = float(np.imag(spec.G))
-    is_block = cov_kind in ("squeezed", "squeezed_cartesian")
-    ov_fn = wigner.pair_overlap_block if is_block else wigner.pair_overlap_dense
-    liouv_fn = (
-        wigner.liouvillian_pair_holomorphic_block
-        if is_block
-        else wigner.liouvillian_pair_holomorphic_dense
-    )
-
-    def _liouv_hol(mu_a: Array, S_a: Array, mu_b: Array, S_b: Array) -> Array:
-        return liouv_fn(
-            mu_a,
-            S_a,
-            mu_b,
-            S_b,
-            U=spec.U,
-            Delta=spec.Delta,
-            G_re=G_re,
-            G_im=G_im,
-            gamma=spec.gamma,
-            eta=spec.eta,
-            hop_edges=hop_arr,
-            J_hop=spec.J_hop,
-            nonlocal_edges=nl_arr,
-            kappa=spec.kappa,
-            hilbert_schmidt=True,
-            peak_normalized=peak_normalized,
-        )
-
-    def overlap_pair(th_a: Array, th_b: Array) -> Array:
-        ca, mua, Sa = _unpack_one(th_a, M, cov_kind, min_eig)
-        cb, mub, Sb = _unpack_one(th_b, M, cov_kind, min_eig)
-        if even_parity:
-            # Re[<G_a+, G_b+> + <G_a+, G_b-> + <G_a+*, G_b+> + <G_a+*, G_b->]
-            val = (
-                ov_fn(mua, Sa, mub, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-                + ov_fn(mua, Sa, -mub, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-                + ov_fn(jnp.conj(mua), Sa, mub, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-                + ov_fn(jnp.conj(mua), Sa, -mub, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-            )
-            return ca * cb * jnp.real(val)
-        val = 0.5 * (
-            ov_fn(mua, Sa, mub, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-            + ov_fn(jnp.conj(mua), Sa, mub, Sb, hilbert_schmidt=True, peak_normalized=peak_normalized)
-        )
-        return ca * cb * jnp.real(val)
-
-    def liouvillian_pair(th_a: Array, th_b: Array) -> Array:
-        ca, mua, Sa = _unpack_one(th_a, M, cov_kind, min_eig)
-        cb, mub, Sb = _unpack_one(th_b, M, cov_kind, min_eig)
-        if even_parity:
-            # All terms in KerrLatticeSpec are Z_2-even under xi -> -xi
-            val = (
-                _liouv_hol(mua, Sa, mub, Sb)
-                + _liouv_hol(mua, Sa, -mub, Sb)
-                + _liouv_hol(jnp.conj(mua), Sa, mub, Sb)
-                + _liouv_hol(jnp.conj(mua), Sa, -mub, Sb)
-            )
-            return ca * cb * jnp.real(val)
-        val = 0.5 * (_liouv_hol(mua, Sa, mub, Sb) + _liouv_hol(jnp.conj(mua), Sa, mub, Sb))
-        return ca * cb * jnp.real(val)
-
-    return overlap_pair, liouvillian_pair
-
-
-def _vmg_metric_and_force_packed(
-    theta_mat: Array,
-    M: int,
-    cov_kind: str,
-    even_parity: bool,
-    min_eig: float,
-    spec: KerrLatticeSpec,
-    *,
-    peak_normalized: bool = False,
-) -> tuple[Array, Array]:
-    """Compute `(T, V)` directly from packed `(N_G, p_comp)` parameters."""
-    ng, p_comp = theta_mat.shape
-    ov_pair, lv_pair = _build_pair_kernels(
-        M, cov_kind, even_parity, min_eig, spec, peak_normalized=peak_normalized
-    )
-    T_block_fn = jax.jacfwd(jax.grad(ov_pair, argnums=0), argnums=1)
-    T_blocks = jax.vmap(lambda ta: jax.vmap(lambda tb: T_block_fn(ta, tb))(theta_mat))(theta_mat)
-    T = T_blocks.transpose((0, 2, 1, 3)).reshape((ng * p_comp, ng * p_comp))
-    T = 0.5 * (T + T.T)
-
-    th_fixed = jax.lax.stop_gradient(theta_mat)
-
-    def _total_lv(th_a_all: Array) -> Array:
-        return jnp.sum(jax.vmap(lambda ta: jax.vmap(lambda tb: lv_pair(ta, tb))(th_fixed))(th_a_all))
-
-    V = jax.grad(_total_lv)(theta_mat).reshape((ng * p_comp,))
-    return T, V
-
-
 def vmg_metric_and_force(
     state: WignerGaussianSum,
     spec: KerrLatticeSpec,
@@ -540,15 +488,10 @@ def vmg_metric_and_force(
         Symmetric positive-semidefinite metric `T` of shape `(P, P)` and force `V` of shape `(P,)`,
         where $P = N_{\mathrm{G}} \cdot p_{\mathrm{comp}}$.
     """
-    return _vmg_metric_and_force_packed(
-        state.pack_per_component(),
-        state.n_modes,
-        state.cov_kind,
-        state.even_parity,
-        state.min_eig,
-        spec,
-        peak_normalized=False,
+    ov_pair, lv_pair = _spec_pair_kernels(
+        state.n_modes, state.cov_kind, state.even_parity, state.min_eig, spec
     )
+    return _metric_and_force(state.pack_per_component(), ov_pair, lv_pair)
 
 
 def _vmg_tdvp_rhs_packed(
@@ -565,33 +508,21 @@ def _vmg_tdvp_rhs_packed(
     peak_normalized: bool = False,
 ) -> Array:
     """Solve regularized Dirac–Frenkel velocity directly on packed parameters."""
-    ng, p_comp = theta_mat.shape
-    P = ng * p_comp
-    T, V = _vmg_metric_and_force_packed(
-        theta_mat, M, cov_kind, even_parity, min_eig, spec, peak_normalized=peak_normalized
+    ov_pair, lv_pair = _spec_pair_kernels(
+        M, cov_kind, even_parity, min_eig, spec, peak_normalized=peak_normalized
     )
-    reg_eff = _effective_reg(T, reg, relative_reg)
-    T_reg = T + reg_eff * jnp.eye(P, dtype=jnp.float64)
-    chol = jnp.linalg.cholesky(T_reg)
-    if not preserve_trace:
-        return jax.scipy.linalg.cho_solve((chol, True), V).reshape((ng, p_comp))
-
-    if peak_normalized:
-        # Exact gradient of Tr(rho) = mult * sum_i tilde_c_i * exp(-0.5 beta_i^T Sigma_i^{-1} beta_i)
-        def _trace_fn(th: Array) -> Array:
-            shifts = _peak_shifts_for_packed(th, M, cov_kind, min_eig)
-            return jnp.sum(th[:, 0] * jnp.exp(shifts))
-
-        a = jax.grad(_trace_fn)(theta_mat).ravel()
-    else:
-        a = jnp.zeros((ng, p_comp), dtype=jnp.float64).at[:, 0].set(1.0).ravel()
-
-    rhs_2 = jnp.stack([V, a], axis=1)
-    uw = jax.scipy.linalg.cho_solve((chol, True), rhs_2)
-    u, w = uw[:, 0], uw[:, 1]
-    denom = jnp.dot(a, w)
-    lam_kkt = jnp.dot(a, u) / jnp.where(jnp.abs(denom) > 1e-30, denom, 1.0)
-    return (u - lam_kkt * w).reshape((ng, p_comp))
+    return _tdvp_velocity(
+        theta_mat,
+        ov_pair,
+        lv_pair,
+        M,
+        cov_kind,
+        min_eig,
+        reg=reg,
+        relative_reg=relative_reg,
+        preserve_trace=preserve_trace,
+        peak_normalized=peak_normalized,
+    )
 
 
 def vmg_tdvp_rhs(
