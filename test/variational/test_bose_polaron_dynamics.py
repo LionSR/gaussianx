@@ -1,101 +1,123 @@
-"""Tests for Shchadilova, Schmidt, Grusdt & Demler (arXiv:1604.06469) Bose polaron quench dynamics."""
+"""Bose polaron interaction quenches of Shchadilova, Schmidt, Grusdt & Demler (arXiv:1604.06469v1)."""
 
 import math
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx.models.bose_polaron import quench_dynamics as qd
+from gaussianx.observable import spectra
 
 
-def test_lippmann_schwinger_polaron_and_bound_state_limits():
-    """Verify saddle-point polaron energy, shifted resonance, and vacuum two-body dimer limit."""
+@pytest.fixture(scope="module")
+def model():
     with jax.enable_x64():
-        model = qd.BosePolaronQuenchModel.build(a_bb=0.05, cutoff=20.0, n_k=160)
-        # Lippmann-Schwinger UV integral int_0^Lambda (k^2 dk / 2pi^2)(2 mu_red / k^2) = mu_red * Lambda / pi^2
-        np.testing.assert_allclose(model.uv_sum, model.mu_red * 20.0 / (math.pi**2), rtol=1e-13)
+        yield qd.BosePolaronQuenchModel.build(a_bb=0.05, cutoff=20.0, n_k=96)
 
-        # Shifted resonance a0^{-1} > 0 for a_bb = 0.05 (moves resonance into positive 1/a_IB)
-        a0_inv = model.a0_inv()
-        assert 0.8 < a0_inv < 1.8
 
-        # Weak-coupling attractive and repulsive polaron asymptotes
-        e_att = float(model.polaron_energy(-4.0))
-        e_rep = float(model.polaron_energy(6.0))
-        assert -3.0 < e_att < -2.0
-        assert 2.0 < e_rep < 3.2
-
-        # Ideal BEC (a_bb = 0): a0^{-1} == 0 identically (since W_k == 1 and Omega_k == k^2 / (2 mu_red))
-        ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=160)
+def test_regularization_resonance_shift_and_two_body_limit(model):
+    with jax.enable_x64():
+        ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=96)
+        # Eq. (2): the quadrature integrates the constant counterterm exactly.
+        np.testing.assert_allclose(1.0 / ideal.g_bare(0.0), -ideal.mu_red * 20.0 / math.pi**2, rtol=1e-13)
+        # Without boson repulsion W = 1 and Omega = k^2 / 2 mu, so the resonance does not move.
         np.testing.assert_allclose(ideal.a0_inv(), 0.0, atol=1e-13)
-        # Vacuum / large-cutoff dimer binding energy -> -1 / (2 mu_red a_IB^2) = -1 / a_IB^2
-        # (with finite-cutoff correction O(1 / (Lambda a_IB)))
-        ideal_hi = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=200.0, n_k=240)
-        de_2 = ideal_hi.bound_state_binding_energy(2.0)
-        np.testing.assert_allclose(de_2, -4.0, rtol=3e-2)
-        # No bound state on the attractive side
-        assert math.isnan(ideal_hi.bound_state_binding_energy(-2.0))
+        np.testing.assert_allclose(ideal.polaron_energy(-4.0), -math.pi, rtol=1e-12)
+        # Value read from the green lines of the published Fig. 1 (fit of 4 pi / (1/a - 1/a0)): 1.2859.
+        np.testing.assert_allclose(model.a0_inv(), 1.2859, atol=2e-4)
+
+        # The two-body bound state at a sharp cutoff obeys 1/a = (2/pi) kappa arctan(Lambda / kappa).
+        inv_a = jnp.linspace(0.5, 6.0, 12)
+        kappa = jnp.sqrt(-2.0 * ideal.mu_red * jax.vmap(ideal.dimer_energy)(inv_a))
+        np.testing.assert_allclose(2.0 / math.pi * kappa * jnp.arctan(20.0 / kappa), inv_a, rtol=1e-10)
+        np.testing.assert_allclose(jax.vmap(ideal.bound_state_energy)(inv_a), -(kappa**2), rtol=1e-12)
+        wide = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=2000.0, n_k=400)
+        np.testing.assert_allclose(wide.dimer_energy(2.0), -4.0, rtol=2e-3)
+        assert np.isnan(ideal.dimer_energy(-2.0)) and np.isnan(model.bound_state_energy(-2.0))
+
+        # At vanishing density the lowest single-excitation level is the dimer.
+        dilute = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=96, n0=1e-9)
+        np.testing.assert_allclose(qd.chevy_levels(dilute, 3.0)[0][0], dilute.dimer_energy(3.0), rtol=1e-8)
 
 
-def test_coherent_quench_energy_conservation_and_short_time_chevy_match():
-    """Implicit midpoint conserves variational energy to 1e-13 and matches Chevy at short time & weak coupling."""
+def test_coherent_quench_is_exact_for_any_step(model):
     with jax.enable_x64():
-        model = qd.BosePolaronQuenchModel.build(a_bb=0.05, cutoff=20.0, n_k=120)
-        for inv_a in (-2.0, 0.0, 2.5, 4.0):
-            traj = qd.coherent_quench(model, inv_a, t_max=3.0, n_steps=1200)
-            assert float(traj.energy_drift) < 1e-11
-            np.testing.assert_allclose(float(jnp.abs(traj.overlap[0])), 1.0, atol=1e-15)
-            assert float(jnp.min(traj.phonon_number)) >= -1e-14
+        coarse = qd.coherent_quench(model, 4.0, t_max=2.0, n_steps=40)
+        fine = qd.coherent_quench(model, 4.0, t_max=2.0, n_steps=1600)
+        np.testing.assert_allclose(coarse.overlap, fine.overlap[::40], atol=1e-11)
+        np.testing.assert_allclose(coarse.phonon_number, fine.phonon_number[::40], atol=1e-10)
+        assert float(fine.energy_drift) < 1e-10
+        assert coarse.overlap[0] == 1.0 and coarse.phonon_number[0] == 0.0
 
-        # Weak attractive coupling (1/a_IB = -4): Chevy and coherent state agree closely at short time
-        t_short = jnp.linspace(0.0, 0.3, 121)
-        coh = qd.coherent_quench(model, -4.0, t_max=0.3, n_steps=120)
-        chv = qd.chevy_quench(model, -4.0, t_short)
-        np.testing.assert_allclose(
-            np.asarray(coh.phonon_number[:25]), np.asarray(chv.phonon_number[:25]), rtol=0.15, atol=1e-2
-        )
+        # Both ansatzes start as N_ph = g^2 n sum_k W_k^2 t^2 and the single excitation stays below one.
+        t = 1.0e-3
+        leading = model.g_bare(-2.0) ** 2 * model.n0 * jnp.sum(model.phase_weights * model.W**2) * t**2
+        short = qd.coherent_quench(model, -2.0, t_max=t, n_steps=4)
+        chevy = qd.chevy_quench(model, -2.0, short.times)
+        np.testing.assert_allclose(short.phonon_number[-1], leading, rtol=5e-3)
+        np.testing.assert_allclose(chevy.phonon_number[1:], short.phonon_number[1:], rtol=1e-4)
+        repulsive = qd.coherent_quench(model, 4.0, t_max=4.0, n_steps=800)
+        assert float(repulsive.phonon_number.max()) > 2.0
+        assert float(qd.chevy_quench(model, 4.0, repulsive.times).phonon_number.max()) <= 1.0
 
-        # Repulsive side (1/a_IB = 4.0): coherent state exhibits multi-phonon oscillations > 1,
-        # whereas single-excitation Chevy is strictly bounded by N_ph <= 1.
-        coh_rep = qd.coherent_quench(model, 4.0, t_max=4.0, n_steps=1600)
-        chv_rep = qd.chevy_quench(model, 4.0, coh_rep.times)
-        assert float(jnp.max(coh_rep.phonon_number)) > 1.5
-        assert float(jnp.max(chv_rep.phonon_number)) <= 1.0 + 1e-12
+        batched = jax.jit(jax.vmap(lambda x: qd.coherent_quench(model, x, t_max=2.0, n_steps=40).overlap))
+        np.testing.assert_allclose(batched(jnp.array([-2.0, 4.0]))[1], coarse.overlap, atol=1e-11)
 
 
-def test_rf_spectrum_sum_rule_and_multiphonon_comb():
-    """RF spectrum obeys unit sum rule and resolves equidistant multi-phonon peaks at 1/a_IB = 2.5."""
+def test_single_excitation_moments(model):
     with jax.enable_x64():
-        model = qd.BosePolaronQuenchModel.build(a_bb=0.05, cutoff=20.0, n_k=140)
-        w_grid = jnp.linspace(-40.0, 30.0, 701)
-        dw = float(w_grid[1] - w_grid[0])
+        g = model.g_bare(2.0)
+        energies, weights = qd.chevy_levels(model, 2.0)
+        np.testing.assert_allclose(weights.sum(), 1.0, rtol=1e-13)
+        np.testing.assert_allclose(weights @ energies, g * model.n0, rtol=1e-12)
+        second = g**2 * (model.n0**2 + model.n0 * jnp.sum(model.phase_weights * model.W**2))
+        np.testing.assert_allclose(weights @ energies**2, second, rtol=1e-12)
 
-        # Sum rule check at attractive polaron 1/a_IB = -2.0
-        traj_att = qd.coherent_quench(model, -2.0, t_max=10.0, n_steps=2000)
-        A_att = qd.rf_spectrum_from_overlap(traj_att.times, traj_att.overlap, w_grid, eta=0.35)
-        norm_att = float(jnp.sum(A_att) * dw / (2.0 * math.pi))
-        np.testing.assert_allclose(norm_att, 1.0, rtol=3e-2)
-        # Attractive polaron peak sits near E_pol(-2.0)
-        w_peak = float(w_grid[int(jnp.argmax(A_att))])
-        e_pol = float(model.polaron_energy(-2.0))
-        np.testing.assert_allclose(w_peak, e_pol, atol=0.4)
 
-        # Repulsive side 1/a_IB = 2.5: coherent quench displays multiple bound-state peaks spaced by |Delta E|
-        traj_rep = qd.coherent_quench(model, 2.5, t_max=12.0, n_steps=2400)
-        A_rep = qd.rf_spectrum_from_overlap(traj_rep.times, traj_rep.overlap, w_grid, eta=0.35)
-        de = model.bound_state_binding_energy(2.5)
-        assert de < -2.0
-        e_pol_rep = float(model.polaron_energy(2.5))
-        # Verify local maxima exist near E_pol + m * de for m = 0, 1, 2
-        for m in (0, 1, 2):
-            target = e_pol_rep + m * de
-            mask = jnp.abs(w_grid - target) < 1.2
-            assert float(jnp.max(jnp.where(mask, A_rep, 0.0))) > 0.05
+def _bound_mode(model, inv_a):
+    """Frequency of the normal mode of Eq. (5) built on the bound state of the quadratic form H_q."""
+    H_q, H_p, _, _ = (np.asarray(x) for x in model.hamiltonian_blocks(inv_a))
+    levels, states = np.linalg.eigh(H_q)
+    assert levels[0] < 0.0 < levels[1]
+    squares, modes = np.linalg.eig(H_p @ H_q)
+    overlap = np.abs(states[:, 0] @ modes) / np.linalg.norm(modes, axis=0)
+    return math.sqrt(squares[np.argmax(overlap)].real)
 
-        # Chevy and SCT ideal-BEC spectral sum rules
-        ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=120)
-        A_chv = qd.chevy_rf_spectrum(ideal, -2.0, w_grid, eta=0.4)
-        np.testing.assert_allclose(float(jnp.sum(A_chv) * dw / (2.0 * math.pi)), 1.0, rtol=3e-2)
-        A_sct = qd.sct_rf_spectrum_ideal_bec(-2.0, w_grid, cutoff=20.0, eta=0.45, n_k=64, n_iters=18)
-        np.testing.assert_allclose(float(jnp.sum(A_sct) * dw / (2.0 * math.pi)), 1.0, rtol=2e-2)
+
+def test_spectral_lines_follow_the_polaron_branch_and_the_bound_mode(model):
+    with jax.enable_x64():
+        dt, eta = 0.005, 0.05
+        omega = jnp.linspace(-30.0, 15.0, 9001)
+
+        def lines(inv_a, floor):
+            trajectory = qd.coherent_quench(model, inv_a, t_max=80.0, n_steps=16000)
+            A = np.asarray(spectra.absorption(trajectory.overlap, dt, eta=eta, omega_grid=omega)[1])
+            peak = (A[1:-1] > A[:-2]) & (A[1:-1] > A[2:]) & (A[1:-1] > floor * A.max())
+            return np.asarray(omega)[1:-1][peak]
+
+        np.testing.assert_allclose(lines(-2.0, 0.5), [model.polaron_energy(-2.0)], atol=0.02)
+
+        # A ladder of bound excitations hangs below the repulsive polaron (Fig. 2(c)).
+        spacing = _bound_mode(model, 2.5)
+        ladder = model.polaron_energy(2.5) - spacing * np.arange(6)[::-1]
+        np.testing.assert_allclose(lines(2.5, 0.15), ladder, atol=0.02)
+        # Eq. (7) keeps one excitation on top of the polaron and drops the pair terms of Eq. (1):
+        # it gives 7.11 where the equations of motion oscillate at 6.73.
+        np.testing.assert_allclose(spacing, 6.7324, atol=2e-3)
+        np.testing.assert_allclose(model.bound_state_energy(2.5), -7.1111, atol=2e-3)
+
+
+def test_coherent_state_is_unstable_between_the_bare_and_shifted_resonance(model):
+    with jax.enable_x64():
+
+        def growth_rate(inv_a):
+            H_q, H_p, _, _ = model.hamiltonian_blocks(inv_a)
+            return math.sqrt(max(0.0, -float(jnp.linalg.eigvals(H_p @ H_q).real.min())))
+
+        assert growth_rate(-2.0) < 1e-4 and growth_rate(4.0) < 1e-4
+        rate = growth_rate(0.5)
+        assert 0.9 < rate < 1.0
+        late = qd.coherent_quench(model, 0.5, t_max=12.0, n_steps=120).phonon_number
+        np.testing.assert_allclose(jnp.log(late[-1] / late[-21]) / 2.0, 2.0 * rate, rtol=2e-2)
