@@ -604,6 +604,32 @@ def systems() -> Iterator[Illustration]:
         explanation="As the spin aligns, the curve flattens and another increase in field has less effect.",
         note="The zero-temperature calculation uses exchange 0.35 and chain parameter L = 200. The magnetization reaches about 0.35, below the fully polarized value of ½.",
     )
+    source = "structured_bath/data/van_hove_decay_2d.csv"
+    t, weak, strong = columns(source, "tJ pop_g0.1 pop_g0.2")
+    early = (t >= 10) & (t <= 400)
+    yield Illustration(
+        "structured-bath",
+        "Emitter in a photonic lattice",
+        "Does an emitter always decay exponentially?",
+        "The decay then dips, revives and leaves a slow tail.",
+        "One emitter · square lattice",
+        source,
+        Plot(
+            np.array([t[early], weak[early], strong[early]]),
+            "Time (inverse hopping rate)",
+            "Excited-state population",
+            (10, 100, 200, 300, 400),
+            (1e-6, 1e-4, 1e-2, 1),
+            ("coupling 0.1", "coupling 0.2"),
+            log_y=True,
+        ),
+        (("Emitter", 84, 40), ("Lattice of modes", 30, 86)),
+        "1705.06673",
+        result=Result("Fig. 2a inset", "prl-fig-2"),
+        motivation="At the centre of the band the density of lattice modes diverges.",
+        explanation="A straight line on this logarithmic scale would be exponential decay. The dip is an interference between two decaying poles.",
+        note="The emitter is resonant with the centre of the band of a square lattice in the thermodynamic limit. Couplings are in units of the hopping rate. The curves come from a contour integral of the resolvent.",
+    )
     source = "cavity_kondo/data/fig2bd_kondo_length.csv"
     eta, ratio = columns(source, "eta xi_over_xi0", j=0.75)
     yield Illustration(

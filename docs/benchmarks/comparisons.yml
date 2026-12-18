@@ -685,6 +685,18 @@ sections:
           experimental overlays use the paper's reference anchors; flags published Fig. 2(b)'s
           under-converged $L=60$ MPS curve for $U \le -9$.
 
+  - heading: Emitters in a square photonic lattice
+    target_label: Published figure
+    rows:
+      - target: "González-Tudela & Cirac (2017), Letter · [Figs. 1–3][structured-bath.prl-fig2]"
+        calculation: "[Decay, emission maps and collective states](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#prl) via `models.structured_bath`"
+        limits: >-
+          The lattice size is not stated and is set to $512^2$. A sparse matrix exponential reproduces the four populations of Fig. 3(a) to $10^{-6}$. [Eq. (3)][structured-bath.prl-eq3] needs a sign restored.
+      - target: "González-Tudela & Cirac (2017), long paper · [Figs. 1–15][structured-bath.pra-fig7]"
+        calculation: "[Contour parts, pole rates, lattice dynamics and bath loss](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra) ([notes](structured_bath/README.md))"
+        limits: >-
+          **Open.** The contour parts sum to one within $3\times10^{-9}$. The scale of Fig. 1(b), the cut contributions of [Fig. 4(d,e)][structured-bath.pra-fig4], the solid lines of [Fig. 12][structured-bath.pra-fig12] and the $g=0.05J$ series of [Fig. 14(b)][structured-bath.pra-fig14] differ from the paper.
+
   - heading: Gaussian fermionic PEPS
     target_label: Published figure
     rows:

@@ -82,6 +82,9 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
     Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
+- [ ] **[González-Tudela & Cirac (2017), long paper · Figs. 13(a,c), 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#pra-fig-13)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-gonzalez-tudela-lattice)<br>
+    Repeat the lattice runs on a larger lattice. Compare the ripples of Fig. 13(a) and the rate ratio of Fig. 14(b) at the weakest coupling.
+
 
 ### Basis size, sampling and timing
 
@@ -147,6 +150,18 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Lossy cavities · Initial displacement in Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#note-initial-displacement-in-fig-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-initial-boson-occupation)<br>
     Use the original displacement samples to predict the initial occupation without fitting its plotted value.
+
+- [ ] **[Photonic lattice bath · Compare the cut contributions at separation two in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-compare-the-cut-contributions-at-separation-two-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-cut-contributions)<br>
+    Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
+
+- [ ] **[Photonic lattice bath · Check the single-emitter rate behind Fig. 14(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-single-emitter-rate-behind-fig-14b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-superradiant-rate)<br>
+    Find the lattice size and the two crossing times used for the $g = 0.05J$ series.
+
+- [ ] **[Photonic lattice bath · Check the asymptotic lines in Fig. 12](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-asymptotic-lines-in-fig-12)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-asymptote)<br>
+    Find the expression or the reference rate used for the solid lines.
+
+- [ ] **[Photonic lattice bath · Check the vertical scale of Fig. 1(b)](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-check-the-vertical-scale-of-fig-1b)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-self-energy-scale)<br>
+    Find the coupling and normalization used for this panel.
 
 - [ ] **[Rydberg impurities · The original scattering potential and spin penalty](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#note-the-original-scattering-potential-and-spin-penalty)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rydberg-spin-traces)<br>
     Recompute the time traces with the tabulated scattering phase shifts and the density-dependent spin penalty.
