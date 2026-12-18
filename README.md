@@ -7,28 +7,28 @@
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-176597?logo=python&logoColor=white)](#try-a-hubbard-dimer)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache_2.0-526574)](LICENSE)
 
-**gaussianx** is a JAX library for variational many-body physics with Gaussian and non-Gaussian quantum states.
+**gaussianx** is a JAX library for quantum many-body physics. Build a trial state from Gaussians, then minimize its energy or simulate how it evolves.
 
 [Quickstart](docs/user_guide/quickstart.ipynb) · [Non-Gaussian states](docs/user_guide/non_gaussian.ipynb) · [Examples](examples/README.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Docs](https://sirui-lu.com/gaussianx/)
 
-**🐈 Where did the wave packet go?** In a Kerr oscillator, one packet splits into a Schrödinger cat state and then comes back together.
+**🐈 Can Gaussians describe a Schrödinger cat?** One Gaussian has only one peak. To simulate a Kerr oscillator, we use [`GaussianSum`](https://sirui-lu.com/gaussianx/reference/gaussianx/vqs/#gaussianx.vqs.GaussianSum) to superpose six wave packets. [`RealTime`](https://sirui-lu.com/gaussianx/reference/gaussianx/driver/#gaussianx.driver.RealTime) evolves their centers and complex amplitudes together.
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_snapshots.compact.svg">
-  <img src="docs/assets/overview/kerr_snapshots.svg" alt="Four Wigner functions for the Kerr oscillator. A single peak develops interference fringes between two lobes at half a period. The original peak returns after one period.">
+  <img src="docs/assets/overview/kerr_snapshots.svg" alt="Fock-space reference for a Kerr oscillator. A single peak splits into two lobes with interference fringes between them at half a period. The original peak returns after one period.">
 </picture>
 
-The dashed blue contours mark negative regions of the Wigner function. A single Gaussian cannot capture them. In [this benchmark](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival), a superposition of six follows the Fock-space reference above with **over 99.9% fidelity** at every [recorded time](benchmarks/lcgs_boson/kerr_trajectories.csv).
+Between the two peaks, interference makes the Wigner function negative (dashed blue). The [gaussianx simulation](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) matches this Fock-space reference with **over 99.9% fidelity** at [all 254 recorded times](benchmarks/lcgs_boson/kerr_trajectories.csv).
 
 <details>
-<summary>Compare one and six coherent states over a full revival</summary>
+<summary>What does a single packet miss?</summary>
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/overview/kerr_revival.compact.svg">
   <img src="docs/assets/overview/kerr_revival.svg" alt="Mean position in a Kerr oscillator. Six coherent states track the Fock-space reference through collapse and revival. One coherent state keeps oscillating at full amplitude.">
 </picture>
 
-The mean position settles near zero before oscillating again. With one coherent state it keeps oscillating at full amplitude. [Run the calculation](docs/user_guide/lcgs.ipynb).
+With one packet, the mean position keeps oscillating at full amplitude. With six, the oscillations fade and return. [Try both in the Kerr notebook](docs/user_guide/lcgs.ipynb#kerr).
 
 </details>
 

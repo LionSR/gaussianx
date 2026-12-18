@@ -1,6 +1,6 @@
 # gaussianx documentation
 
-Study quantum many-body systems in JAX with Gaussian states and their non-Gaussian extensions.
+Use Gaussian states as building blocks for quantum many-body simulations in JAX. Choose a Hamiltonian and a trial state, then minimize the energy or follow the state in time.
 
 [Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](reference/gaussianx/index.md)
 
@@ -10,7 +10,7 @@ Study quantum many-body systems in JAX with Gaussian states and their non-Gaussi
 
 <figcaption markdown="1">
 
-Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) that a single state misses.
+In the [Kerr notebook](user_guide/lcgs.ipynb#kerr), [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) combines six coherent states and [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves them together. Their interference captures the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) that one packet misses.
 
 </figcaption>
 
