@@ -5,6 +5,7 @@ coupling matrices directly through transformation pullbacks, avoiding expansion
 into Python-level scalar ASTs.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -315,6 +316,7 @@ def fermion_density_density_word(
 def fermion_spin_exchange_word(
     J: Array,
     *,
+    sites: Sequence[int] | None = None,
     sector: str = "fermion",
 ) -> OperatorWord:
     r"""Structured fermionic Heisenberg / Kondo spin-exchange interaction.
@@ -332,14 +334,18 @@ def fermion_spin_exchange_word(
     $J_k\, \mathbf{S}_0 \cdot \mathbf{S}_1$, set `J[0, 1] = J[1, 0] = J_k` with
     zero diagonal). Uses gaussianx blocked spin-orbital ordering
     $(\downarrow_0, \dots, \downarrow_{N-1}, \uparrow_0, \dots, \uparrow_{N-1})$.
+
+    Contractions restrict to the sites where `J` is nonzero. The support is read from a concrete
+    `J`; when `J` is traced (a coupling scanned inside `jax.jit`), pass the static `sites`
+    instead, or every contraction runs over all $N$ sites.
     """
     J_arr = jnp.asarray(J)
     if J_arr.ndim != 2 or J_arr.shape[0] != J_arr.shape[1]:
         raise ValueError(
             f"fermion_spin_exchange_word expects a square (N, N) matrix J, got shape {J_arr.shape}."
         )
-    active_sites = None
-    if not isinstance(J_arr, jax.core.Tracer):
+    active_sites = None if sites is None else jnp.asarray(sites, dtype=jnp.int32)
+    if sites is None and not isinstance(J_arr, jax.core.Tracer):
         J_np = jax.device_get(J_arr)
         nz = (J_np != 0).any(axis=1) | (J_np != 0).any(axis=0)
         if not bool(nz.all()):

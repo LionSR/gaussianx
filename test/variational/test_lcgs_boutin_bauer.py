@@ -1065,3 +1065,25 @@ def test_two_channel_kondo_seed_has_unit_impurity_occupation():
         assert_allclose(np.swapaxes(up, -1, -2) @ up, eye, atol=1e-12)
         n0 = np.sum(down[:, 0, :] ** 2, axis=-1) + np.sum(up[:, 0, :] ** 2, axis=-1)
         assert_allclose(n0, np.ones(R), atol=1e-12)
+
+
+def test_two_channel_kondo_keeps_sparse_exchange_with_traced_coupling():
+    """A coupling traced under `jit` keeps the three-site exchange support and the concrete-J energy."""
+    from gaussianx.models import lcgs_impurity
+
+    with jax.enable_x64():
+        L = 6
+        t_mat = lcgs_impurity.two_channel_kondo_hopping(L)
+        st = lcgs_impurity.two_channel_kondo_seed(t_mat, 4)
+
+        def energy(J):
+            H = lcgs_impurity.two_channel_kondo(t_mat, J)
+            assert H.terms[1].sites.shape == (3,)
+            return st.expect(H)
+
+        assert_allclose(np.asarray(lcgs_impurity.two_channel_kondo(t_mat, 1.3).terms[1].sites), [0, 1, L])
+        assert_allclose(jax.jit(energy)(1.3), energy(1.3), rtol=1e-13)
+        H_dense = fermion_quadratic_word(jnp.asarray(t_mat)) + fermion_spin_exchange_word(
+            jnp.asarray(lcgs_impurity.two_channel_kondo_exchange(L, 1.3))
+        )
+        assert_allclose(energy(1.3), st.expect(H_dense), rtol=1e-13)

@@ -123,6 +123,7 @@ def _pairwise_batched(fn, branches: Any, *, chunk_size: int | None = None):
     ia_c = ia.reshape((n_chunks, cs))
     ib_c = ib.reshape((n_chunks, cs))
 
+    @jax.checkpoint  # reverse mode keeps one chunk's residuals, not all of them
     def _step(_, pair_idx):
         a_c = jax.tree.map(lambda x: x[pair_idx[0]], branches)
         b_c = jax.tree.map(lambda x: x[pair_idx[1]], branches)
@@ -149,6 +150,7 @@ def _pairwise_map(fn, branches: Any, *, chunk_size: int | None = None):
     idx_a, idx_b = jnp.meshgrid(jnp.arange(m), jnp.arange(m), indexing="ij")
     pairs = (idx_a.ravel(), idx_b.ravel())
 
+    @jax.checkpoint  # reverse mode keeps one batch's residuals, not all of them
     def _eval_pair(pair):
         ia, ib = pair
         a = jax.tree.map(lambda x: x[ia], branches)

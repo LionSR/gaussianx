@@ -613,6 +613,42 @@ def test_incremental_row_update_and_generalized_eigen():
 
 
 @pytest.mark.slow
+def test_chunked_hamiltonian_matrix_gradient_memory():
+    """Chunked pair evaluation gives the same gradient and bounds reverse-mode memory by the chunk."""
+    with jax.enable_x64():
+        N, K, M = 40, 20, 8
+        t_mat = jnp.asarray(ng.lattice.PeriodicLattice.chain(N).hopping_matrix(t=1.0))
+        H_op = Hubbard(t_mat, 2.0)
+        rng = np.random.default_rng(5)
+        branches = jax.tree.map(
+            lambda *xs: jnp.stack(xs),
+            *[
+                SpinSlater(
+                    down=jnp.asarray(_random_unitary(rng, N)[:, :K]),
+                    up=jnp.asarray(_random_unitary(rng, N)[:, :K]),
+                )
+                for _ in range(M)
+            ],
+        )
+
+        def grad_fn(chunk_size):
+            def f(b):
+                st = GaussianSum(coeffs=jnp.ones((M,)), branches=b)
+                S_m, H_m = contraction.hamiltonian_matrix(H_op, st, chunk_size=chunk_size)
+                return jnp.sum(H_m.real) + jnp.sum(S_m.real)
+
+            return jax.jit(jax.grad(f)).lower(branches).compile()
+
+        full, chunked = grad_fn(None), grad_fn(4)
+        for g_full, g_chunk in zip(
+            jax.tree.leaves(full(branches)), jax.tree.leaves(chunked(branches)), strict=True
+        ):
+            assert_allclose(g_chunk, g_full, rtol=1e-11, atol=1e-11)
+        temp_full = full.memory_analysis().temp_size_in_bytes
+        temp_chunk = chunked.memory_analysis().temp_size_in_bytes
+        assert temp_chunk < 0.2 * temp_full, (temp_chunk, temp_full)
+
+
 def test_greedy_fed_growth_and_boson_varpro():
     """Verify monotonic greedy_fed M=1->2->3 growth on 6-site t-V chain and BosonKet VarPro purity."""
     with jax.enable_x64():
