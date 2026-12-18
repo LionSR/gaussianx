@@ -15,12 +15,12 @@ Generates all CSV datasets and PDF figures in `benchmarks/qsk/`:
       with Eq. (6) empirical fits.
       Left bottom (Fig. 3 bottom): Random WGS V(M)|+...+> at N = 50, 100, 150, 200 comparing
       GOE off-diagonal variance 1/(2N) (matching plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
-      analytic slope C = 0.0874 bits/spin) and text Eq. (534) variance 1/N (C = 0.1691 bits/spin).
+      analytic slope C = 0.0874 bits/spin) and Eq. (21) variance 1/N (C = 0.1691 bits/spin).
       Right (Fig. 4): Volume-law slope C(N) = A(N) B(N) / N (bits/spin) vs g/J in [0, 3]
       for N = 30, 50, 100 showing peak sharpening toward g_c ~ 1.5 J.
   - `fig5_finite_h_and_thermal.pdf` / `fig5_finite_h.csv` / `thermal_qsk.csv`:
       (a) Fig. 5 dual y-axis chi_sg/N & C(N) vs g/J for h/J in {0.0, 0.2, 0.5, 1.0} at N = 50.
-      (b) Fig. S1 total transverse magnetization M_x = sum_n <sigma_n^x> (ED vs GCS, CS, N = 8, 12).
+      (b) Fig. 6 total transverse magnetization M_x = sum_n <sigma_n^x> (ED vs GCS, CS, N = 8, 12).
       (c)-(d) Bonus Fixed-Ancilla Thermal Chart B vs Thermal CS vs exact thermal ED at N = 8:
       F(T, g)/N, S(T, g)/N (nats), and chi_sg(T, g).
 
@@ -625,9 +625,9 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
         return args.samples if args.samples > 0 else default_n
 
     # ------------------------------------------------------------------
-    # 1. Exact ED + CS + GCS for N = 8, 12 (Figs. 1, 2 left, S1)
+    # 1. Exact ED + CS + GCS for N = 8, 12 (Figs. 1, 2 left, 6)
     # ------------------------------------------------------------------
-    print("\n[1/6] Exact ED + CS + GCS for N = 8, 12 (Figs. 1, 2 left, S1)...")
+    print("\n[1/6] Exact ED + CS + GCS for N = 8, 12 (Figs. 1, 2 left, 6)...")
     t0 = time.perf_counter()
     g_grid_ed = np.array(
         [
@@ -655,7 +655,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     )
     fig1_rows = []
     fig2_rows = []
-    fig5_rows = []  # also holds Fig. S1 M_x rows
+    fig5_rows = []  # also holds Fig. 6 M_x rows
 
     for N_ed, n_ed_def in [(8, args.ed_samples), (12, max(16, int(round(0.75 * args.ed_samples))))]:
         n_ed = args.ed_samples if args.samples > 0 else n_ed_def
@@ -827,7 +827,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     print(f"  Done N=16,32,64 inset scaling in {time.perf_counter() - t0:.1f}s.")
 
     # ------------------------------------------------------------------
-    # 3. Large-N QSK sweeps (shared across Figs. 1 inset, 2 right, 3 top, 4, 5a h=0)
+    # 3. Large-N QSK sweeps (shared across Figs. 1 inset, 2 right, 3 top, 4, 5 at h=0)
     # ------------------------------------------------------------------
     print("\n[3/6] Large-N QSK sweeps (Fig. 2 right zoom + Figs. 3 & 4 entropy)...")
     t0 = time.perf_counter()
@@ -846,7 +846,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 
     fig3_rows = []
     fig4_rows = []
-    n50_h0_cache = {}  # Reuse N=50, h=0 for Fig. 5a!
+    n50_h0_cache = {}  # Reuse N=50, h=0 for Fig. 5!
 
     for N_val in all_large_N:
         need_zoom = N_val in zoom_sizes
@@ -1081,9 +1081,11 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     print(f"  Done Random WGS in {time.perf_counter() - t0:.1f}s.")
 
     # ------------------------------------------------------------------
-    # 5. Fig. 5a: Finite longitudinal disorder h/J in {0.0, 0.2, 0.5, 1.0} at N = 50
+    # 5. Fig. 5: Finite longitudinal disorder h/J in {0.0, 0.2, 0.5, 1.0} at N = 50
     # ------------------------------------------------------------------
-    print("\n[5/6] Fig. 5a finite longitudinal disorder h/J in {0, 0.2, 0.5, 1.0} at N = 50...")
+    print(
+        "\n[5/6] Fig. 5 finite longitudinal disorder h/J in {0, 0.2, 0.5, 1.0} at N = 50..."
+    )
     t0 = time.perf_counter()
     N_h = 50
     g_grid_h = np.array(
@@ -1589,7 +1591,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     plotting.savepdf(fig34, outdir / "fig3_4_entropy.pdf")
 
     # ------------------------------------------------------------------
-    # Figure 5: Finite-h crossover (a), Fig. S1 M_x (b), Thermal Chart B (c-d)
+    # Combined plot: Fig. 5 crossover (a), Fig. 6 magnetization (b), thermal checks (c-d)
     # ------------------------------------------------------------------
     df5 = dfs["fig5_finite_h"]
     df_th = dfs["thermal_qsk"]
@@ -1624,7 +1626,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         ylabel=r"$\chi_{\mathrm{sg}} / N$ (solid)",
         xlim=(-0.06, 3.06),
         ylim=(-0.03, 1.06),
-        title=r"(a) Longitudinal disorder crossover ($N=50$)",
+        title=r"(a) Longitudinal disorder crossover ($N=50$, Fig. 5)",
     )
     ax5a_r.set(
         ylabel=r"Slope $C(N)$ [bits/spin] (dashed)",
@@ -1639,7 +1641,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         columnspacing=0.8,
     )
 
-    # (b) Fig. S1: Total transverse magnetization M_x vs g/J (ED vs GCS vs CS, N = 8, 12)
+    # (b) Fig. 6: Total transverse magnetization. Keep the saved CSV key for replay.
     sub_mx = df5[df5["panel"] == "figS1_Mx"]
     h_b, lbl_b = [], []
     for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
@@ -1666,7 +1668,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         ylabel=r"Total transverse magnetization $M_x$",
         xlim=(-0.06, 3.06),
         ylim=(-0.3, 12.6),
-        title=r"(b) Transverse magnetization $M_x = \sum_n \langle\sigma_n^x\rangle$ (Fig. S1)",
+        title=r"(b) Transverse magnetization $M_x = \sum_n \langle\sigma_n^x\rangle$ (Fig. 6)",
     )
     ax5b.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.3, columnspacing=0.9)
 
@@ -1751,7 +1753,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
 
     plotting.savepdf(fig5, outdir / "fig5_finite_h_and_thermal.pdf")
 
-    # Standalone 1-to-1 figures matching arXiv:2204.02923 Figs. 3, 4, 5, S1 + Thermal Extension
+    # Standalone 1-to-1 figures matching arXiv:2204.02923 Figs. 3–6 + Thermal Extension
     fig3_s = Figure(figsize=(6.4, 5.4))
     gs3_s = fig3_s.add_gridspec(2, 1, hspace=0.28)
     ax3s_t = fig3_s.add_subplot(gs3_s[0, 0])

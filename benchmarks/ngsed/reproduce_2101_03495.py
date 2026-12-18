@@ -1,9 +1,10 @@
-r"""Full 1-to-1 reproduction of all 7 numerical figures (Figs. 2–8) of
+r"""Comparison of the 7 numerical figures (Figs. 2–8) of
 Y. Wang, T. Shi, and C.-C. Chen, Phys. Rev. X 11, 041028 (2021), arXiv:2101.03495.
 
 Runs locally on the C4-symmetric 8-site tilted periodic cluster (`tilted_8`, N=8):
-  - Fig. 5 (ED benchmark): EXACT paper cluster size (half-filled N_up=N_dn=4, D_e=4,900,
-    U=8, omega_0=5, g=1, A_0=0.4, Omega=5, sigma=2.5) plus 2x2 coupled Fock ED inset.
+  - Fig. 5 (TD-NGSED): published cluster size (half-filled N_up=N_dn=4, D_e=4,900,
+    U=8, omega_0=5, g=1, A_0=0.4, Omega=5, assumed sigma=2.5) plus 2x2 coupled Fock ED inset.
+    Use --check-fig5-widths to test the missing pulse width without changing any files.
   - Figs. 2, 3, 4, 6, 7, 8 (doped pump dynamics): 2-hole doped `tilted_8` (N_up=N_dn=3,
     D_e=3,136, omega_0=t_h, lambda=4, u=6.6 & u=7.0 on the anisotropic CDW-seeded
     intermediate branch matching the paper's competing CDW/spin regime).
@@ -438,19 +439,17 @@ def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: boo
     return data
 
 
-def compute_fig5_ed_benchmark(force: bool = False) -> dict:
-    """Compute Fig. 5: exact 8-site half-filled TD-NGSED + 2x2 exact Fock ED vs TD-NGSED validation."""
-    cache = DATA_DIR / "fig5_ed_benchmark.npz"
-    if cache.exists() and not force:
-        return dict(np.load(cache))
+# U, phonon frequency, coupling, pump amplitude and pump frequency (Appendix A).
+FIG5_INPUTS = (8.0, 5.0, 1.0, 0.4, 5.0)
 
-    t0 = time.perf_counter()
+
+def _fig5_pulse(sigma: float, dt: float = 0.02):
+    """Evolve the half-filled eight-site cluster with a specified pulse width."""
     lat8 = PeriodicLattice.tilted_8()
-    U, om, g = 8.0, 5.0, 1.0
-    A0, Om, sig = 0.4, 5.0, 2.5
+    U, om, g, A0, Om = FIG5_INPUTS
 
     st8 = solve_ngsed_ground(lat8, 4, 4, U=U, omega=om, g=g, multi_start=True)
-    A_fn8 = gaussian_peierls_pulse(A0=A0, Omega=Om, sigma=sig, t0=0.0)
+    A_fn8 = gaussian_peierls_pulse(A0=A0, Omega=Om, sigma=sigma, t0=0.0)
 
     def obs8(tv, st):
         o = ngsed_observables(lat8, st, U=U, omega=om, g=g, A_vec=A_fn8(tv))
@@ -464,12 +463,40 @@ def compute_fig5_ed_benchmark(force: bool = False) -> dict:
         g=g,
         A_fn=A_fn8,
         t0=-14.0,
-        dt=0.02,
-        n_steps=1500,  # t in [-14, 16]
+        dt=dt,
+        n_steps=round(30.0 / dt),  # t in [-14, 16]
         stride=2,
         observe=obs8,
         gl4_iters=5,
     )
+    return ts8, tr8
+
+
+def check_fig5_widths() -> None:
+    """Compare four extrema and a late-time amplitude without reading or writing caches."""
+    print("sigma  dt    max N    min S    max Pd   max Ps   Ps span [8, 15.5]")
+    for sigma, dt in ((2.0, 0.02), (2.5, 0.02), (3.0, 0.02), (3.0, 0.01)):
+        ts, traces = _fig5_pulse(sigma, dt)
+        charge, spin, pd, ps, _ = map(np.asarray, traces)
+        t = np.asarray(ts)
+        late = ps[(t >= 8) & (t <= 15.5)]
+        print(
+            f"{sigma:.1f}    {dt:.2f}  {charge.max():.5f}  {spin.min():.5f}  "
+            f"{pd.max():.5f}  {ps.max():.5f}  {np.ptp(late):.5f}",
+            flush=True,
+        )
+
+
+def compute_fig5_ed_benchmark(force: bool = False) -> dict:
+    """Compute the Fig. 5 baseline and a separate 2x2 Fock ED check."""
+    cache = DATA_DIR / "fig5_ed_benchmark.npz"
+    if cache.exists() and not force:
+        return dict(np.load(cache))
+
+    t0 = time.perf_counter()
+    lat8 = PeriodicLattice.tilted_8()
+    U, om, g, A0, Om = FIG5_INPUTS
+    ts8, tr8 = _fig5_pulse(sigma=2.5)
 
     # Undriven quench conservation check on 8-site
     st_q0 = solve_ngsed_ground(lat8, 4, 4, U=6.0, omega=om, g=g, multi_start=True)
@@ -490,7 +517,7 @@ def compute_fig5_ed_benchmark(force: bool = False) -> dict:
     e_cons = np.asarray(tr_c)
     max_dE_undriven = float(np.max(np.abs(e_cons - e_cons[0])))
 
-    # 2x2 exact coupled electron-phonon Fock ED vs TD-NGSED at exact Fig. 5 parameters
+    # Separate 2x2 check with a shorter pulse.
     lat4 = PeriodicLattice.square(2, 2)
     st4 = solve_ngsed_ground(lat4, 2, 2, U=U, omega=om, g=g, multi_start=True)
     A_fn4 = gaussian_peierls_pulse(A0=A0, Omega=Om, sigma=1.5, t0=3.5)
@@ -913,7 +940,7 @@ def plot_fig4(freq_data: dict, out_pdf: Path) -> None:
 
 
 def plot_fig5(ed_data: dict, out_pdf: Path) -> None:
-    """Plot 1-to-1 reproduction of 2101.03495 Fig. 5 (exact 8-site TD-NGSED + 2x2 Fock ED inset)."""
+    """Plot the eight-site Fig. 5 baseline with a separate 2x2 Fock ED check."""
     with plotting.style():
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.8, 5.8), sharex=True, gridspec_kw={"hspace": 0.20})
 
@@ -1199,13 +1226,38 @@ def plot_fig8(sweep: dict, out_pdf: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="1-to-1 reproduction of arXiv:2101.03495 Figs. 2–8.")
-    parser.add_argument("--cluster", action="store_true", help="Target full 4x4 (12.5%% doping, D_e=1.31e8) HPC cluster.")
-    parser.add_argument("--figs", default="all", help="Comma-separated figure numbers (e.g. '2,3,5') or 'all'.")
-    parser.add_argument("--only-plot", action="store_true", help="Re-plot from cached data_2101/ without recomputing.")
+    parser = argparse.ArgumentParser(description="Compare with arXiv:2101.03495 Figs. 2–8.")
+    parser.add_argument(
+        "--cluster",
+        action="store_true",
+        help="Target full 4x4 (12.5%% doping, D_e=1.31e8) HPC cluster.",
+    )
+    parser.add_argument(
+        "--figs",
+        default="all",
+        help="Comma-separated figure numbers (e.g. '2,3,5') or 'all'.",
+    )
+    parser.add_argument(
+        "--only-plot",
+        action="store_true",
+        help="Re-plot from cached data_2101/ without recomputing.",
+    )
     parser.add_argument("--force", action="store_true", help="Ignore caches and recompute.")
-    parser.add_argument("--render-webp", action="store_true", help="Also render repro_2101_fig*.webp into docs/assets.")
+    parser.add_argument(
+        "--render-webp",
+        action="store_true",
+        help="Also render repro_2101_fig*.webp into docs/assets.",
+    )
+    parser.add_argument(
+        "--check-fig5-widths",
+        action="store_true",
+        help="Only compare candidate pulse widths for Fig. 5. Keep caches and figures unchanged.",
+    )
     args = parser.parse_args()
+    if args.check_fig5_widths:
+        with jax.enable_x64():
+            check_fig5_widths()
+        return
 
     jax.config.update("jax_enable_x64", True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)

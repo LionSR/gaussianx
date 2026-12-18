@@ -1,0 +1,56 @@
+{% import "notes.md.j2" as notes -%}
+# {{ index.title }}
+
+{% set statuses = pages.values()|map(attribute="papers")|sum(start=[])|map(attribute="status")|list %}
+{% set full = statuses.count("Full match") %}
+**{{ paper_count }} papers** · {{ full }} full {{ "match" if full == 1 else "matches" }} · {{ statuses.count("Partial") }} partial · {{ statuses.count("Unconfirmed") }} unconfirmed · {{ statuses.count("Theory") }} theory
+
+{{ index.intro }}
+
+<div class="problem-grid" markdown="1">
+
+{% for page in pages.values() %}
+- [:physics-{{ page.illustration }}: **{{ page.label }}** {% if page.scope is defined %}<span class="scope">{{ page.scope }}</span>{% else %}{{ page.subtitle }}{% endif %}]({{ page.path }})
+{% endfor %}
+
+</div>
+
+## Reproduction notes
+
+{{ index.notes }}
+
+{{ notes.overview(groups) }}
+
+## Running benchmarks locally
+
+{{ index.running }}
+
+---
+
+{% for old in range(32, 37) %}
+<a id="master-{{ old }}-paper-coverage-rollup"></a>
+{% endfor %}
+
+## Paper coverage { #paper-coverage }
+
+{{ index.coverage }}
+
+<!-- paper filter -->
+
+{% for topic, group in index.groups.items() %}
+### {{ group.title }}{% if group.id is defined %} { #{{ group.id }} }{% endif %}
+
+
+{% if group.intro is defined %}
+{{ group.intro }}
+
+{% endif %}
+| Paper | Scope |
+|---|---|
+{% for page in pages.values() if page.path.startswith(topic ~ "/") %}
+{% for paper in page.papers %}
+| [{{ paper.authors }}](https://arxiv.org/abs/{{ paper.arxiv }})<br>**{{ paper.status }}** · [{{ paper.comparison }}]({{ page.path }}{% if paper.anchor is defined %}#{{ paper.anchor }}{% endif %}) | {{ paper.coverage }} |
+{% endfor %}
+{% endfor %}
+
+{% endfor %}

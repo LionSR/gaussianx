@@ -28,8 +28,10 @@ $$
 
 with $\tilde{h}_0 = \mathrm{diag}(\boldsymbol{\varepsilon}) + \frac{s}{4}(\sigma^x \otimes g^x)$
 and $\Sigma_g = s (\sigma^z \otimes g^z) - i (\sigma^y \otimes g^y)$.
-*(Note: `1905.09615` Eq. (7) has a factor-of-2 typo writing $\frac{1}{4}\sigma_e^x S_{\mathrm{env}}^x$
-instead of $\frac{1}{2}\sigma_e^x S_{\mathrm{env}}^x$; Eq. (18) for $\tilde{h}_0$ is exact and verified against Fock ED.)*
+The transverse term in [Eq. (6)](https://arxiv.org/html/1905.09615v5#S2.E6) has
+$\frac{1}{4}\sigma_e^x S_{\mathrm{env}}^x$. We use $\frac{1}{2}\sigma_e^x S_{\mathrm{env}}^x$,
+which gives the matrix in [Eq. (25)](https://arxiv.org/html/1905.09615v5#S2.E25)
+and agrees with exact Fock diagonalization.
 
 Use `with jax.enable_x64():` for dynamics.
 """
