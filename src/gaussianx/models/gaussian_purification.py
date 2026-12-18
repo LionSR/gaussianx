@@ -35,6 +35,7 @@ import numpy as np
 
 from .. import fock
 from ..gaussian import fermions, metaplectic
+from ..geometry.manifolds import polar_retract
 from ..minimizers import ManifoldProblem, RiemannianCG
 from ..observable import purification as pur
 from ..vqs import FermionGaussian
@@ -291,10 +292,7 @@ class _UnitaryGroupManifold:
         return K
 
     def retract(self, U: Array) -> Array:
-        G = 0.5 * (U.conj().mT @ U + (U.conj().mT @ U).conj().mT)
-        w, V = jnp.linalg.eigh(G)
-        inv_sqrt = (V * jax.lax.rsqrt(jnp.maximum(w, 1.0e-30))[None, :]) @ V.conj().mT
-        return U @ inv_sqrt
+        return polar_retract(U)
 
     def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
         # JAX Wirtinger gradient g satisfies df = Re sum(g * dU) = Re Tr(g^T dU) = Re Tr((g^*)^H dU).
