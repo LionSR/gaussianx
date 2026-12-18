@@ -1547,7 +1547,7 @@ def _uniform_scaling(cfg: SuiteConfig) -> None:
     write_rows(path, rows)
 
     # The largest chain again at larger bond dimensions, warm-started below the window.
-    N_max = max(UNIFORM_SIZES)
+    N_max = max(cfg.uniform_sizes)
     window = {round(g, 6) for g in UNIFORM_WINDOW}
     bond_rows = [
         {**r, "max_bond": 24}
