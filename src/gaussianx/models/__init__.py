@@ -1,63 +1,16 @@
-"""Model-specific reductions and observables, separate from Hamiltonian definitions."""
+"""Model-specific reductions and observables, separate from Hamiltonian definitions.
 
-from . import (
-    anderson_holstein,
-    bose_hubbard,
-    bose_polaron,
-    boson_kondo,
-    cavity_kondo,
-    dicke_ising,
-    dipolar_bec,
-    fermi_polaron,
-    gaussian_purification,
-    gfpeps,
-    helium,
-    holstein,
-    hubbard_fed,
-    hubbard_fgs,
-    impurity,
-    ions,
-    ising,
-    kondo_parity,
-    kraus_dispersion,
-    kraus_hubbard,
-    lgt,
-    ngsed,
-    polaron,
-    qsk,
-    rabi_hubbard,
-    tv_beyond_mf,
-    vmg_trajectories,
-    wigner_vmg,
+Every public module or package in this directory is a model. Each one is
+imported here and listed in ``__all__``, so adding a model adds a file and
+edits no shared list.
+"""
+
+from importlib import import_module
+from pkgutil import iter_modules
+
+__all__ = sorted(
+    module.name for module in iter_modules(__path__) if not module.name.startswith("_")
 )
 
-__all__ = [
-    "anderson_holstein",
-    "bose_hubbard",
-    "bose_polaron",
-    "boson_kondo",
-    "cavity_kondo",
-    "dicke_ising",
-    "dipolar_bec",
-    "fermi_polaron",
-    "gaussian_purification",
-    "gfpeps",
-    "helium",
-    "holstein",
-    "hubbard_fed",
-    "hubbard_fgs",
-    "impurity",
-    "ions",
-    "ising",
-    "kondo_parity",
-    "kraus_dispersion",
-    "kraus_hubbard",
-    "lgt",
-    "ngsed",
-    "polaron",
-    "qsk",
-    "rabi_hubbard",
-    "tv_beyond_mf",
-    "vmg_trajectories",
-    "wigner_vmg",
-]
+for _name in __all__:
+    import_module(f"{__name__}.{_name}")

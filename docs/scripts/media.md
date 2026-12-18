@@ -6,7 +6,7 @@ Open [Figure stories](stories/index.html) in a browser. Choose a system, questio
 
 ## Share a figure
 
-Use [posts.md](posts.md) for short posts and image descriptions. The [captions](captions.md) link each figure to its calculation and sources. Keep the **partial comparison** label when a calculation differs from the paper in size, basis, sampling or resolution.
+Use [posts.md](posts.md) for short posts and image descriptions. The [captions](captions.md) link each figure to its calculation and sources. Keep the setup and any [coverage labels](https://sirui-lu.com/gaussianx/benchmarks/protocol/) with the figure.
 
 The SVGs adapt to the viewer's color scheme. Use **wide** for link previews, **square** for a feed or **portrait** for a phone. The published pack includes ready-to-post PNGs under `light/` and `dark/`. The `methods` subfolders contain the five square slides in reading order.
 

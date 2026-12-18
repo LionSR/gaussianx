@@ -19,10 +19,9 @@ SCRIPTS = Path(__file__).parent
 
 def short_post(plate: Illustration) -> str:
     """The setup and any scope limit travel with the shared figure."""
-    status = "Partial comparison · " if plate.partial else ""
     return (
         f"{plate.question}\n\n{plate.motivation} {plate.answer}\n\n"
-        f"{status}{plate.setup}\n{SITE}illustrations/#{plate.key}"
+        f"{plate.setup_caption}\n{SITE}illustrations/#{plate.key}"
     )
 
 
@@ -40,7 +39,6 @@ def article(
         if item is companion:
             sections.extend((bridge, f"## {item.question}"))
         path = f"{root}inline/{item.key}"
-        scope = "◐ Partial comparison · " if item.partial else ""
         links = [f"[Calculation]({SITE}{pages[item.key]})"]
         if item.paper:
             links.append(f"[Paper](https://arxiv.org/abs/{item.paper})")
@@ -55,7 +53,7 @@ def article(
                 ),
                 f"**{item.answer}** {item.explanation}",
                 (
-                    f"<details>\n<summary>{scope}{escape(item.setup)}</summary>\n\n"
+                    f"<details>\n<summary>{escape(item.setup_caption)}</summary>\n\n"
                     f"{escape(item.note)}\n\n</details>"
                 ),
                 " · ".join(links),

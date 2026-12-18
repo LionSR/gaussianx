@@ -105,10 +105,16 @@
                     },
                     {
                       "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/Measurement"
                     }
                   ]
                 },
                 "minItems": 1
+              },
+              {
+                "$ref": "#/$defs/Measurement"
               }
             ]
           },
@@ -121,6 +127,21 @@
             "pattern": "\\S"
           },
           "minItems": 1
+        },
+        "proposed_by": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Credit"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "baseline": {
           "anyOf": [
@@ -154,10 +175,16 @@
                         },
                         {
                           "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/Measurement"
                         }
                       ]
                     },
                     "minItems": 1
+                  },
+                  {
+                    "$ref": "#/$defs/Measurement"
                   }
                 ]
               },
@@ -204,6 +231,33 @@
           "type": "string",
           "pattern": "\\S"
         },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "basis",
+                  "convention",
+                  "convergence",
+                  "formula",
+                  "labels",
+                  "method",
+                  "missing",
+                  "parameters",
+                  "precision",
+                  "sampling",
+                  "size"
+                ]
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "group": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
@@ -218,6 +272,80 @@
         "anchor",
         "compare",
         "group"
+      ],
+      "additionalProperties": false
+    },
+    "Measurement": {
+      "title": "Measurement",
+      "description": "Reuse the paper's declared setting or the value read from a saved run.",
+      "type": "object",
+      "properties": {
+        "measurement": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+        },
+        "side": {
+          "enum": [
+            "local",
+            "paper"
+          ]
+        }
+      },
+      "required": [
+        "measurement",
+        "side"
+      ],
+      "additionalProperties": false
+    },
+    "Credit": {
+      "title": "Credit",
+      "description": "Public attribution, with optional links to disambiguate names.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "github": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 39,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orcid": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "affiliation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
       ],
       "additionalProperties": false
     },
@@ -312,10 +440,16 @@
                     },
                     {
                       "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/Measurement"
                     }
                   ]
                 },
                 "minItems": 1
+              },
+              {
+                "$ref": "#/$defs/Measurement"
               }
             ]
           },
@@ -328,6 +462,21 @@
             "pattern": "\\S"
           },
           "minItems": 1
+        },
+        "proposed_by": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Credit"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "baseline": {
           "anyOf": [
@@ -361,10 +510,16 @@
                         },
                         {
                           "type": "number"
+                        },
+                        {
+                          "$ref": "#/$defs/Measurement"
                         }
                       ]
                     },
                     "minItems": 1
+                  },
+                  {
+                    "$ref": "#/$defs/Measurement"
                   }
                 ]
               },
@@ -410,6 +565,33 @@
         "compare": {
           "type": "string",
           "pattern": "\\S"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "basis",
+                  "convention",
+                  "convergence",
+                  "formula",
+                  "labels",
+                  "method",
+                  "missing",
+                  "parameters",
+                  "precision",
+                  "sampling",
+                  "size"
+                ]
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

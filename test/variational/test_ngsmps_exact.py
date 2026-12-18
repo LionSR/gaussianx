@@ -11,6 +11,7 @@ import sys
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx import fock, vqs
 from gaussianx.tn import (
@@ -34,6 +35,12 @@ from gaussianx.tn import (
     solve_ngsmps_ground,
 )
 from gaussianx.transformations.displacement import WeylLangFirsov
+
+
+@pytest.fixture(autouse=True)
+def _quimb_blocked(monkeypatch):
+    """Make `import quimb` raise during each test, whether or not an earlier test loaded it."""
+    monkeypatch.setitem(sys.modules, "quimb", None)
 
 
 def test_sites_algebra_and_givens_circuit_pure_jax():
@@ -99,9 +106,8 @@ def test_sites_algebra_and_givens_circuit_pure_jax():
             P_rec = U_tot @ np.diag(occ) @ U_tot.conj().T
             np.testing.assert_allclose(P_rec.conj(), C_ref, atol=1e-12)
 
-    assert "quimb" not in sys.modules
 
-
+@pytest.mark.slow
 def test_ngsmps_pullback_v_inst_v_ret_and_natural_gradient_vs_lbfgs():
     """Verify V_inst + V_ret decomposition, Eq. (9) squeezing, and natural-gradient vs L-BFGS on ExactMatterBackend."""
     with jax.enable_x64():
@@ -236,9 +242,8 @@ def test_ngsmps_pullback_v_inst_v_ret_and_natural_gradient_vs_lbfgs():
         assert step_2.energy < step_2.history[0]
         assert np.all(np.isfinite(np.asarray(step_2.W_x)))
 
-    assert "quimb" not in sys.modules
 
-
+@pytest.mark.slow
 def test_dressed_cooper_pair_correlations_matches_fock_exact():
     """Exact Franck-Condon dressed s, bond, s*, d_x2y2, and d_plaquette 4-point correlators match fock.ProductSpace to < 1e-11."""
     with jax.enable_x64():
@@ -380,5 +385,3 @@ def test_dressed_cooper_pair_correlations_matches_fock_exact():
         np.testing.assert_allclose(
             np.asarray(P_dp), np.asarray(M_dp) @ P_fock_3 @ np.asarray(M_dp).T, atol=1e-11
         )
-
-    assert "quimb" not in sys.modules

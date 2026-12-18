@@ -30,6 +30,7 @@ def _build_ed_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure
     return rho, Gamma_f
 
 
+@pytest.mark.slow
 def test_parity_kondo_hamiltonian_and_observables_vs_ed():
     """Verify ParityKondoHamiltonian energy, mz, chi_{x,y,z}, Delta_j, N, parity, S^2 to <1e-12 vs ED."""
     L = 3
@@ -166,6 +167,7 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
             np.testing.assert_allclose(g_sp, g_dn, atol=1e-12)
 
 
+@pytest.mark.slow
 def test_sc_kondo_bcs_seeds_and_parity_sectors_n3_n5():
     """Verify 2501.05562 half-filling, even->doublet (S^2=3/4), odd->singlet (S^2=0), and relaxation on N=3, 5."""
     for N in (3, 5):
@@ -194,6 +196,7 @@ def test_sc_kondo_bcs_seeds_and_parity_sectors_n3_n5():
         assert float(H.energy(res_s.state)) < float(H.energy(res_d.state))
 
 
+@pytest.mark.slow
 def test_anderson_parity_hamiltonian_observables_and_spectrum_vs_ed():
     """Verify AndersonParityHamiltonian energy, n_d, m_z, C_{x,y,z}, and A(omega) to <1e-12 vs ED (L=2)."""
     L = 2
@@ -292,6 +295,7 @@ def test_bethe_ansatz_magnetization_continuity_and_limits():
     assert kp.bethe_ansatz_magnetization(100.0) > 0.42
 
 
+@pytest.mark.slow
 def test_anderson_parity_spin_symmetric_singlet_projection():
     """Verify spin_symmetric=True enforces |m_z| < 1e-12, leaves <n_d> free, and prevents SSB at L=41."""
     with jax.enable_x64():
@@ -361,6 +365,7 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
         assert abs(float(H_docc.impurity_mz(res_docc.state))) < 1e-12
 
 
+@pytest.mark.slow
 def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
     """Verify Cayley-BB matches RK4 GroundState to <1e-10 and zero forbidden imports in src/."""
     import ast
@@ -394,6 +399,7 @@ def test_cayley_bb_matches_rk4_and_no_forbidden_src_imports():
                 assert node.module.split(".")[0] not in forbidden, f"Forbidden import {node.module} in {rel}"
 
 
+@pytest.mark.slow
 def test_d4_2d_sc_kondo_matches_unreduced_square_2d():
     """Verify native 5-irrep D4 reduction matches unreduced sc_kondo_square_2d on 5x5 & 3x3 lattices."""
     from gaussianx import driver
@@ -464,6 +470,24 @@ def test_d4_2d_sc_kondo_matches_unreduced_square_2d():
         )
 
 
+def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
+    """The orbit-resolved bulk gap is a fixed point of the BdG gap equation on the full lattice."""
+    from gaussianx import lattice
+    from gaussianx.models.kondo_parity._common import _bdg_gap_step
+
+    with jax.enable_x64():
+        L, U = 3, 2.0
+        geom = kp.build_d4_square_geometry(L)
+        d_orb = kp.d4_sc_bulk_gap(geom, U)
+        assert d_orb.shape == (geom.n_orb,) and np.all(d_orb > 0.1)
+        h1 = lattice.open_chain_hopping(L)
+        eye = jnp.eye(L)
+        h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
+        d_site = jnp.asarray(geom.orbit_to_grid(jnp.asarray(d_orb))).reshape(-1)
+        np.testing.assert_allclose(_bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
+
+
+@pytest.mark.slow
 def test_fixed_parity_bcs_only_and_two_lead_singlet_seed():
     """Verify fixed_parity single-twist mode, bcs_only Wick selector, and two_lead_singlet_seed."""
     with jax.enable_x64():

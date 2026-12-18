@@ -121,3 +121,20 @@ def test_energy_of_dressed_paired_state():
         expect(sum(number)),
         atol=1e-9,
     )
+
+
+def test_ions_domain_wall_rms_option():
+    """Verify `ions.domain_wall(rms=True)` is the square root of the default and has a finite gradient at a sharp wall."""
+    with jax.enable_x64():
+        pos = jnp.array([-1.5, -0.5, 0.5, 1.5], dtype=jnp.float64)
+        n = jnp.array([0.9, 0.7, 0.2, 0.1], dtype=jnp.float64)
+        w_sq = ions.domain_wall(n, pos, 0.0)
+        w_rms = ions.domain_wall(n, pos, 0.0, rms=True)
+        np.testing.assert_allclose(w_rms, jnp.sqrt(w_sq), rtol=1e-14, atol=1e-14)
+
+        # Edge case: zero domain wall (exact step) returns finite value & finite gradient
+        n_step = jnp.array([1.0, 1.0, 0.0, 0.0], dtype=jnp.float64)
+        assert float(ions.domain_wall(n_step, pos, 0.0, rms=True)) == 0.0
+        for profile in (n, n_step):
+            g_rms = jax.grad(lambda nv: ions.domain_wall(nv, pos, 0.0, rms=True))(profile)
+            assert np.all(np.isfinite(np.asarray(g_rms)))

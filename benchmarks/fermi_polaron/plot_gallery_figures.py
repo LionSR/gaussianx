@@ -11,40 +11,18 @@ from __future__ import annotations
 import csv
 import math
 from pathlib import Path
-import tempfile
 
 import jax
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import fermi_polaron as fp
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "dolgirev_qu_fermi_polaron"
-
-
-def _save_webp(fig: plt.Figure, name: str) -> Path:
-    dst = ASSETS_DIR / name
-    with tempfile.TemporaryDirectory() as tmp:
-        pdf_path = Path(tmp) / f"{Path(name).stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
-    return dst
-
-
-def _load_fig1_csv() -> dict[tuple[str, str], list[tuple[float, float, float | None]]]:
-    groups: dict[tuple[str, str], list[tuple[float, float, float | None]]] = {}
-    with (HERE / "fig1_1d_dispersion.csv").open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            key = (row["section"], row["param"])
-            y2 = float(row["y2"]) if row["y2"] != "" else None
-            groups.setdefault(key, []).append((float(row["x"]), float(row["y1"]), y2))
-    return groups
 
 
 def _load_fig2_csv() -> dict[tuple[str, str], list[tuple[float, float, float | None]]]:
@@ -78,168 +56,6 @@ def _load_fig4_csv() -> dict[tuple[str, str], list[tuple[float, float, float | N
             y2 = float(row["y2"]) if row["y2"] != "" else None
             groups.setdefault(key, []).append((float(row["x"]), float(row["y1"]), y2))
     return groups
-
-
-def plot_2008_fig1_and_fig4() -> None:
-    """Split 1D dispersion + RPA collective mode into Fig. 1 (repulsive + RPA) and Fig. 4 (attractive)."""
-    g1 = _load_fig1_csv()
-    q_ba = np.array([r[0] for r in g1[("ba_plasmon", "inf")]])
-    ba_pos = np.array([r[1] for r in g1[("ba_plasmon", "inf")]])
-    ba_neg = np.array([r[2] for r in g1[("ba_plasmon", "inf")]])
-    pl_ba = np.array([r[1] for r in g1[("plasmon", "free")]])
-
-    q_grid = np.array([r[0] for r in g1[("dispersion", "gamma=+5_N=51")]])
-    em_p5_51 = np.array([r[1] for r in g1[("dispersion", "gamma=+5_N=51")]])
-    em_p5_101 = np.array([r[1] for r in g1[("dispersion", "gamma=+5_N=101")]])
-    em_m5_51 = np.array([r[1] for r in g1[("dispersion", "gamma=-5_N=51")]])
-    em_m5_101 = np.array([r[1] for r in g1[("dispersion", "gamma=-5_N=101")]])
-
-    dos_grid = np.array([r[0] for r in g1[("rpa_dos", "M=1_N=51_lam=5")]])
-    dos_q0 = np.array([r[1] for r in g1[("rpa_dos", "M=1_N=51_lam=5")]])
-    dos_qkf = np.array([r[2] for r in g1[("rpa_dos", "M=1_N=51_lam=5")]])
-
-    mass_ratios = np.array([r[0] for r in g1[("mass_scan", "gamma=5_N=51")]])
-    omega_rpa = np.array([r[1] for r in g1[("mass_scan", "gamma=5_N=51")]])
-    omega_pm = np.array([r[2] for r in g1[("mass_scan", "gamma=5_N=51")]])
-
-    # --- arXiv:2008.02416 Fig. 1 (1x3 horizontal layout) ---
-    with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.6))
-        fig.get_layout_engine().set(w_pad=0.14, h_pad=0.10, wspace=0.06)
-
-        ax = axes[0]
-        ax.plot(q_ba, pl_ba, "--", color=plotting.GRAY, lw=1.25, label=r"Plasmon $E_p(Q)$")
-        ax.plot(q_ba, ba_pos, "-", color=plotting.INK, lw=1.3, label=r"McGuire BA ($N=\infty$)")
-        ax.plot(
-            q_grid,
-            em_p5_51,
-            "o",
-            ms=3.6,
-            mfc="white",
-            color=plotting.BLUE,
-            label=r"NGS $N=51$",
-        )
-        ax.plot(
-            q_grid,
-            em_p5_101,
-            "-",
-            lw=1.35,
-            color=plotting.BLUE,
-            label=r"NGS $N=101$",
-        )
-        idx_kf = int(np.argmin(np.abs(q_grid - 1.0)))
-        ax.annotate(
-            "",
-            xy=(1.0, 0.99),
-            xytext=(1.0, em_p5_101[idx_kf] + 0.02),
-            arrowprops={"arrowstyle": "<->", "color": plotting.RUST, "lw": 1.1},
-        )
-        ax.text(1.06, 0.72, r"$\omega_{\mathrm{pm}}$", color=plotting.RUST, fontsize=9.0, va="center")
-        ax.set_xlim(0.0, 2.02)
-        ax.set_ylim(0.0, 1.32)
-        ax.set_xlabel(r"$Q / k_F$")
-        ax.set_ylabel(r"$E_m(Q)\, t_F$")
-        ax.set_title(r"(a) Repulsive magnon ($\gamma=+5,\,M=m$)")
-        ax.legend(
-            loc="upper center",
-            ncol=2,
-            fontsize=7.0,
-            columnspacing=0.8,
-            handlelength=1.35,
-        )
-
-        ax = axes[1]
-        norm = float(np.max(dos_qkf))
-        ax.plot(dos_grid, dos_q0 / norm, "--", color=plotting.BLUE, lw=1.2, label=r"$Q = 0$")
-        ax.plot(
-            dos_grid,
-            dos_qkf / norm,
-            "-",
-            color=plotting.RUST,
-            lw=1.35,
-            label=r"$Q = Q^* \approx k_F$",
-        )
-        w_m1 = float(omega_rpa[np.argmin(np.abs(mass_ratios - 1.0))])
-        ax.axvline(w_m1, color=plotting.INK, ls=":", lw=1.0)
-        ax.text(w_m1 + 0.07, 0.92, rf"$\omega_{{k_F}} t_F = {w_m1:.2f}$", fontsize=8.2, color=plotting.INK)
-        ax.set_xlim(0.0, 2.2)
-        ax.set_ylim(0.0, 1.08)
-        ax.set_xlabel(r"$\omega\, t_F$")
-        ax.set_ylabel(r"Normalized RPA DOS $\nu_\omega$")
-        ax.set_title(r"(b) RPA collective mode ($\gamma=5,\,N=51$)")
-        ax.legend(loc="lower right", fontsize=7.8)
-
-        ax = axes[2]
-        ax.plot(
-            mass_ratios,
-            omega_rpa,
-            "s-",
-            color=plotting.RUST,
-            ms=4.8,
-            lw=1.3,
-            label=r"RPA peak $\omega_{k_F} t_F$",
-        )
-        ax.plot(
-            mass_ratios,
-            omega_pm,
-            "D--",
-            color=plotting.BLUE,
-            mfc="white",
-            ms=4.5,
-            lw=1.15,
-            label=r"$[E_p(k_F) - E_m(Q^*)]\, t_F$",
-        )
-        ax.set_xlim(0.4, 2.35)
-        ax.set_ylim(0.36, 0.96)
-        ax.set_xlabel(r"Mass ratio $M / m$")
-        ax.set_ylabel(r"Frequency $\omega\, t_F$")
-        ax.set_title(r"(c) Collective mode vs. $M/m$ ($\gamma=5$)")
-        ax.legend(loc="lower right", fontsize=7.6)
-
-        _save_webp(fig, "repro_2008_fig1_repulsive_rpa.webp")
-
-    # --- arXiv:2008.02416 Fig. 4 (single spacious panel: attractive dispersion) ---
-    with plotting.style():
-        fig, ax = plt.subplots(figsize=(5.8, 4.1))
-        ax.plot(q_ba, ba_neg, "-", color=plotting.INK, lw=1.45, label=r"McGuire BA ($N=\infty$)")
-        ax.plot(
-            q_grid,
-            em_m5_51,
-            "D-",
-            ms=3.8,
-            mfc="white",
-            color=plotting.BLUE,
-            lw=1.0,
-            label=r"NGS $N=51$",
-        )
-        ax.plot(
-            q_grid,
-            em_m5_101,
-            "s-",
-            ms=3.4,
-            mfc="white",
-            color=plotting.RUST,
-            lw=1.25,
-            label=r"NGS $N=101$",
-        )
-        ax.set_xlim(0.0, 2.02)
-        ax.set_ylim(0.0, 1.02)
-        ax.set_xlabel(r"$Q / k_F$")
-        ax.set_ylabel(r"$E_m(Q)\, t_F$")
-        ax.set_title(r"Attractive 1D magnon dispersion ($\gamma=-5,\,M=m,\,\Lambda=10 k_F$)")
-        ax.legend(loc="upper left", fontsize=8.2)
-        ax.text(
-            1.48,
-            0.84,
-            "Cusp at $Q = k_F$\n"
-            rf"NGS ($N=101$): ${em_m5_101[10]:.3f}$" "\n"
-            rf"BA ($N=\infty$): ${ba_neg[100]:.3f}$",
-            fontsize=7.8,
-            color=plotting.INK,
-            ha="center",
-            va="top",
-        )
-        _save_webp(fig, "repro_2008_fig4_attr_dispersion.webp")
 
 
 def plot_2008_fig5_fig6_fig8_fig3() -> None:
@@ -288,7 +104,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
             color=plotting.INK,
         )
 
-        _save_webp(fig, "repro_2008_fig5_g2.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig5_g2.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 6: Momentum distribution n_k(Q) (repulsive CSV + attractive 3.7s run) ---
     k_rep0 = np.array([r[0] for r in g2[("nk", "gamma=+10_Q=0")]])
@@ -334,7 +150,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_title(r"(b) Attractive $n_k(Q)$ ($\gamma = -10,\,N = 51$)")
         ax.legend(loc="upper left", fontsize=8.0)
 
-        _save_webp(fig, "repro_2008_fig6_nk.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig6_nk.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 8: Anderson orthogonality catastrophe ---
     Ls_oc = np.array([r[0] for r in g2[("orthogonality", "M=m_vs_inf")]])
@@ -371,7 +187,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_ylabel(r"$\ln R_0$")
         ax.set_title(r"Orthogonality catastrophe scaling ($\gamma = 5,\,\Lambda = 5 k_F$)")
         ax.legend(loc="lower left", fontsize=8.2)
-        _save_webp(fig, "repro_2008_fig8_residue.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig8_residue.webp", close=True)
 
     # --- arXiv:2008.02416 Fig. 3: Real-time Ramsey S(t) and RF spectra A_w (2x2 layout) ---
     t_q0 = np.array([r[0] for r in g2[("ramsey_S_Q0", "abs_re")]])
@@ -442,7 +258,7 @@ def plot_2008_fig5_fig6_fig8_fig3() -> None:
         ax.set_title(r"(d) RF absorption at $Q = k_F$ ($R_{k_F} = 1.1\times 10^{-2}$)")
         ax.legend(loc="upper right", fontsize=7.6)
 
-        _save_webp(fig, "repro_2008_fig3_ramsey.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2008_fig3_ramsey.webp", close=True)
 
 
 def plot_2209_fig2_fig3_fig1() -> None:
@@ -506,7 +322,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
         ax.set_ylabel(r"$(E - E_{\mathrm{FS}} + E_B) / E_F$")
         ax.set_title(r"2D polaron–molecule crossing ($m_{\mathrm{imp}} = m_b,\,k_\Lambda = 20 k_F$)")
         ax.legend(loc="upper right", fontsize=8.0)
-        _save_webp(fig, "repro_2209_fig2_crossing.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig2_crossing.webp", close=True)
 
     # --- arXiv:2209.10998 Fig. 3: Quasiparticle & molecular residues (1x2 matching Fig. 3a-b) ---
     with plotting.style():
@@ -551,7 +367,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
         ax.set_title(r"(b) Molecular residues ($m_{\mathrm{imp}} = m_b$)")
         ax.legend(loc="lower right", fontsize=7.8)
 
-        _save_webp(fig, "repro_2209_fig3_residues.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig3_residues.webp", close=True)
 
     # --- arXiv:2209.10998 Fig. 1: Heavy impurity (m_imp = 5 m_b) matching exact (a)+(b,c) layout ---
     xs_cart = [1.20, 1.35, 1.45, 1.55, 1.70]
@@ -616,7 +432,7 @@ def plot_2209_fig2_fig3_fig1() -> None:
         ax_c.set_title(r"(c) Quasiparticle residue")
         ax_c.legend(loc="center left", fontsize=7.8)
 
-        _save_webp(fig, "repro_2209_fig1_heavy.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig1_heavy.webp", close=True)
 
 
 def plot_2209_fig5_and_fig6() -> None:
@@ -703,7 +519,7 @@ def plot_2209_fig5_and_fig6() -> None:
         ax.set_ylabel(r"$\mathcal{A}(\omega) E_F$")
         ax.set_title(r"(d) Polaronic spectrum ($x = 4$)")
 
-        _save_webp(fig, "repro_2209_fig5_pol_ramsey.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig5_pol_ramsey.webp", close=True)
 
     # --- arXiv:2209.10998 Fig. 6: Molecular RF (2x2: col0=x=1, col1=x=4; row0=S_B(t), row1=A_B(w)) ---
     with plotting.style():
@@ -748,15 +564,14 @@ def plot_2209_fig5_and_fig6() -> None:
         ax.set_ylabel(r"$\mathcal{A}_B(\omega) E_F$")
         ax.set_title(r"(d) Molecular spectrum ($x = 4$)")
 
-        _save_webp(fig, "repro_2209_fig6_mol_rf.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2209_fig6_mol_rf.webp", close=True)
 
 
 def main() -> None:
-    plot_2008_fig1_and_fig4()
     plot_2008_fig5_fig6_fig8_fig3()
     plot_2209_fig2_fig3_fig1()
     plot_2209_fig5_and_fig6()
-    print(f"Generated 11 gallery figures in {ASSETS_DIR}")
+    print(f"Generated 9 gallery figures in {ASSETS_DIR}")
 
 
 if __name__ == "__main__":

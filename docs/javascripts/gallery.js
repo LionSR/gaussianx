@@ -188,7 +188,7 @@
       for (const topic of topics) {
         const rows = [...topic.querySelectorAll("tbody tr")];
         for (const row of rows) {
-          const label = row.querySelector("td strong").textContent;
+          const label = row.querySelector("td [data-tag]").dataset.tag;
           row.hidden = !!filter.value && label !== filter.value;
         }
         topic.hidden = rows.every((row) => row.hidden);

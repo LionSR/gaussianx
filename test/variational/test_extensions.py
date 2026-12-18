@@ -22,6 +22,7 @@ from gaussianx.transformations.parity import (
 )
 from gaussianx.vqs import BosonGaussian, ExactKet, FermionGaussian, SpinSectorSpace
 from gaussianx.vqs.exact_sector import ngsed_effective_matvec
+import pytest
 
 
 def _build_ed_fermion_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure_ground: bool, excite_qp: bool = False):
@@ -41,6 +42,7 @@ def _build_ed_fermion_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd,
     return rho, Gamma_f
 
 
+@pytest.mark.slow
 def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     """Golden Test #13: 1801 & 2501 global SC parity, two-sector -T logsumexp & singular Yosida grad."""
     L = 3
@@ -173,6 +175,7 @@ def test_fermionic_parity_decoupling_sc_and_singular_yosida_ad():
     np.testing.assert_allclose(ad, fd, rtol=1e-7, atol=1e-8)
 
 
+@pytest.mark.slow
 def test_bosonic_partial_parity_and_anderson_smooth_jvp():
     """Golden Test #14: Bosonic partial-mode parity (squeezed+thermal) & Anderson U_A jvp at theta_f=0."""
     # 1. Bosonic partial-mode parity (1905.09615) on 2 modes: BOTH strongly squeezed pure (Gamma_SS !>= I!)
@@ -372,6 +375,7 @@ def test_1d_schwinger_u1_flux_and_su2_two_charge_lgt():
     assert u_su2.allowed_singlet_labels(4) == (-1.0, -1.0)
 
 
+@pytest.mark.slow
 def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     """Golden Test #16: ExactKet Lanczos/Krylov, Weyl moving-phonon bond phase (C C†=I/2) & Bose-polaron vacuum."""
     rng = np.random.default_rng(16)

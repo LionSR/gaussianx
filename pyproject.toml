@@ -59,3 +59,4 @@ target-version = "py312"
 [tool.pytest.ini_options]
 testpaths = ["test"]
 filterwarnings = ["error::DeprecationWarning", "error::FutureWarning"]
+markers = ["slow: takes more than about ten seconds on the CI runner; skipped on pull requests, run on main and nightly"]

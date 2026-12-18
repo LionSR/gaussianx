@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose
 from gaussianx import driver, operator, vqs
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("complex_orbitals", [False, True])
 def test_restricted_orbital_flow(complex_orbitals):
     rng = np.random.default_rng(451)

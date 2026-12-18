@@ -17,7 +17,6 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -89,7 +88,7 @@ def _plot_hop(csv_path: Path, dst: Path, hop_label: str) -> None:
             pdf_path = Path(tmpdir) / f"{dst.stem}.pdf"
             plotting.savepdf(fig, pdf_path)
             plt.close(fig)
-            render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
+            plotting.render_webp(pdf_path, dst, dpi=220, max_width=1400)
 
 
 def main() -> None:

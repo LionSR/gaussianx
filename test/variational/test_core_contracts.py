@@ -24,6 +24,7 @@ from gaussianx.vqs import (
     TransformedState,
     VariationalState,
 )
+import pytest
 
 
 def _skew(rng, n, rank=None):
@@ -40,6 +41,7 @@ def _skew(rng, n, rank=None):
     return jnp.asarray(A - A.T)
 
 
+@pytest.mark.slow
 def test_core_contracts():
     # 1. singlet_rhs / singlet_covariance small-s Taylor stability and smooth AD.
     for s_val in [0.0, 1e-12, 1e-8, 1e-4, 0.5]:
@@ -246,3 +248,16 @@ def test_core_contracts():
     coh = Coherent(jnp.array([0.3, -0.2]))
     assert jnp.all(jnp.isfinite(coh._project(coh, real_time=False).Delta_R))
     assert jnp.all(jnp.isfinite(bos._project(bos, real_time=False).Gamma_b))
+
+
+def test_pf_and_adjugate_tracked_takes_sign_from_hint():
+    with jax.enable_x64():
+        A = _skew(np.random.default_rng(3), 8)
+        pf_ref = pfaffian.pf(A)
+        p, G = pfaffian.pf_and_adjugate_tracked(A, 0.9 * pf_ref)
+        np.testing.assert_allclose(p * p, jnp.linalg.det(A), rtol=1e-12)
+        np.testing.assert_allclose(G @ A, p * jnp.eye(8), atol=1e-12)
+        np.testing.assert_allclose(p, pf_ref, rtol=1e-12)
+        # The LU branch has no sign of its own; without a usable hint the exact Pfaffian is returned.
+        np.testing.assert_allclose(pfaffian.pf_and_adjugate_tracked(A, -0.9 * pf_ref)[0], -pf_ref, rtol=1e-12)
+        np.testing.assert_allclose(pfaffian.pf_and_adjugate_tracked(A, 0.0 * pf_ref)[0], pf_ref, rtol=1e-12)

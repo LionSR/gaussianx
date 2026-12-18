@@ -49,21 +49,11 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.models.kondo_parity import differential_conductance, harmonic_dc_ac
+from gaussianx.observable import spectra
+from gaussianx.experiment import parse_floats, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 DEFAULT_V_GRID = [0.20, 0.35, 0.50, 0.60, 0.80, 1.05, 1.35]
-
-
-def _parse_float_list(raw: list[str] | None, default: list[float]) -> list[float]:
-    if not raw:
-        return list(default)
-    vals: list[float] = []
-    for tok in raw:
-        for part in tok.split(","):
-            s = part.strip()
-            if s:
-                vals.append(float(s))
-    return sorted(set(vals))
 
 
 def _run_bias_sweep(
@@ -445,11 +435,8 @@ def run_calculations(
             I_dc_j, I_ac_j = harmonic_dc_ac(t_grid[win_mask], I_j[win_mask], V_jos)
             dE_j = float(np.max(np.abs(ser_j[:, 2] - ser_j[0, 2])))
             f_mask = (t_grid >= 2.0) & (t_grid <= t_win_hi)
-            sig = I_j[f_mask] - np.mean(I_j[f_mask])
             dt_s = float(t_grid[1] - t_grid[0])
-            n_fft = 4096
-            freqs = 2.0 * math.pi * np.fft.rfftfreq(n_fft, d=dt_s)
-            spec = np.abs(np.fft.rfft(sig * np.hanning(len(sig)), n=n_fft))
+            freqs, spec = (np.asarray(a) for a in spectra.hann_amplitude(I_j[f_mask], dt_s, n_fft=4096))
             w_peak = float(freqs[int(np.argmax(spec))])
             print(
                 f"  [Part 3: SC Josephson {tag:14s} V={V_jos:.2f}] "
@@ -509,19 +496,6 @@ FIELDNAMES = [
     "G_diff",
     "Delta_bulk",
 ]
-
-
-def save_csv(rows: list[dict[str, object]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def load_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="") as f:
-        return list(csv.DictReader(f))
 
 
 def plot_figure(npz_data: dict[str, np.ndarray], pdf_path: Path) -> None:
@@ -780,11 +754,10 @@ def plot_figure(npz_data: dict[str, np.ndarray], pdf_path: Path) -> None:
         ax_din.set_facecolor("white")
         f_mask = (t_grid >= 2.0) & (t_grid <= t_win[1])
         dt_s = float(t_grid[1] - t_grid[0])
-        n_fft = 2048
-        w_axis = 2.0 * math.pi * np.fft.rfftfreq(n_fft, d=dt_s) / (2.0 * V_jos)
         for sig_raw, col, lbl in [(I_reg1, plotting.BLUE, "I"), (I_reg3, plotting.RUST, "III")]:
-            s = sig_raw[f_mask] - np.mean(sig_raw[f_mask])
-            sp = np.abs(np.fft.rfft(s * np.hanning(len(s)), n=n_fft))
+            with jax.enable_x64():
+                w_axis, sp = (np.asarray(a) for a in spectra.hann_amplitude(sig_raw[f_mask], dt_s, n_fft=2048))
+            w_axis = w_axis / (2.0 * V_jos)
             if float(np.max(sp)) > 0:
                 sp = sp / float(np.max(sp))
             ax_din.plot(w_axis, sp, color=col, lw=1.0, label=lbl)
@@ -849,7 +822,7 @@ def main() -> None:
         for p in sorted(outdir.glob("shard_*.csv")):
             with p.open() as f:
                 merged_rows.extend(list(csv.DictReader(f)))
-        save_csv(merged_rows, csv_path)
+        write_rows(csv_path, merged_rows, FIELDNAMES)
         np.savez(npz_path, **merged_npz)
         plot_figure(merged_npz, pdf_path)
         print(f"Merged shards -> {csv_path}, {npz_path}, and {pdf_path}")
@@ -860,7 +833,7 @@ def main() -> None:
     else:
         # Enable x64 globally so ThreadPoolExecutor workers inherit float64/complex128!
         jax.config.update("jax_enable_x64", True)
-        V_grid = _parse_float_list(args.V_list, DEFAULT_V_GRID)
+        V_grid = parse_floats(args.V_list, DEFAULT_V_GRID)
         parts_set = None if not args.parts else {p.strip() for p in args.parts.split(",") if p.strip()}
         rows, npz_data = run_calculations(
             L_lead=args.L_lead,
@@ -876,11 +849,11 @@ def main() -> None:
         if args.shard_tag:
             s_csv = outdir / f"shard_{args.shard_tag}.csv"
             s_npz = outdir / f"shard_{args.shard_tag}.npz"
-            save_csv(rows, s_csv)
+            write_rows(s_csv, rows, FIELDNAMES)
             np.savez(s_npz, **npz_data)
             print(f"Saved shard {s_csv} and {s_npz}")
             return
-        save_csv(rows, csv_path)
+        write_rows(csv_path, rows, FIELDNAMES)
         np.savez(npz_path, **npz_data)
 
     plot_figure(npz_data, pdf_path)
