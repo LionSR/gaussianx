@@ -48,7 +48,6 @@ from gaussianx.vqs import (
     square_d4_perms,
     translation_perms,
 )
-import pytest
 
 
 def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:

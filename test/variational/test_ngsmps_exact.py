@@ -35,7 +35,6 @@ from gaussianx.tn import (
     solve_ngsmps_ground,
 )
 from gaussianx.transformations.displacement import WeylLangFirsov
-import pytest
 
 
 @pytest.fixture(autouse=True)
