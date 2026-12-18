@@ -1,5 +1,7 @@
 # Variational Multi-Gaussian Phase-Space Bosonic Dynamics (arXiv:2507.14076)
 
+<!-- illustration: cavity -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti, *Variational multi-Gaussian phase-space bosonic dynamics via automatic differentiation*, [arXiv:2507.14076](https://arxiv.org/abs/2507.14076).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: cavity -->
 
 ??? info "Figure and table guide · arXiv:2507.14076"
 

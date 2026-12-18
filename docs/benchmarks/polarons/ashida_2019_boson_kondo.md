@@ -1,5 +1,7 @@
 # Bosonic Kondo and Rydberg Central Spin Model (arXiv:1905.08523, 1905.09615)
 
+<!-- illustration: rydberg -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Ashida, T. Shi, R. Schmidt, H. R. Sadeghpour, J. I. Cirac & E. Demler, *Quantum Rydberg Central Spin Model*, Phys. Rev. Lett. **123**, 183001 (2019), [arXiv:1905.08523](https://arxiv.org/abs/1905.08523); *Efficient variational approach to dynamics of a spatially extended bosonic Kondo model*, Phys. Rev. A **100**, 043618 (2019), [arXiv:1905.09615](https://arxiv.org/abs/1905.09615).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: rydberg -->
 
 ## Coverage Summary
 

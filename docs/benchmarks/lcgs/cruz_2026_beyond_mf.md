@@ -1,5 +1,7 @@
 # Probing Equilibrium Properties with Gaussian States Beyond Mean-Field (arXiv:2611.19313)
 
+<!-- illustration: fermions -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** E. Cruz, J. I. Cirac, and D. S. Wild, *Probing equilibrium properties with Gaussian states beyond mean-field*, [arXiv:2611.19313](https://arxiv.org/abs/2611.19313).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: fermions -->
 
 ??? info "Figure and table guide · arXiv:2611.19313"
 

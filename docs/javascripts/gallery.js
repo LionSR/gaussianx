@@ -22,10 +22,17 @@
 
     // Keep the palette and respond to rotation while a diagram is enlarged.
     const picture = img.closest("picture");
-    const enlarged = picture ? picture.cloneNode(true) : new Image();
+    let enlarged = picture ? picture.cloneNode(true) : new Image();
     if (!picture) {
       enlarged.src = anchor.href || img.src;
       enlarged.alt = img.alt;
+    }
+    if (anchor.classList.contains("notebook-plot")) {
+      const viewport = document.createElement("div");
+      viewport.className = "plot-viewport";
+      viewport.tabIndex = 0;
+      viewport.append(enlarged);
+      enlarged = viewport;
     }
 
     const footer = document.createElement("div");
@@ -103,8 +110,65 @@
     );
   }
 
+  // Keep the result beside its interpretation. The original notebook stays
+  // fully expanded in Jupyter and when JavaScript is unavailable.
+  function enhanceCell(input) {
+    const source = input.querySelector(".highlight-ipynb pre");
+    const output = input.nextElementSibling;
+    if (!source || !output?.matches(".jp-Cell-outputWrapper")) return;
+    const plot = output.querySelector(".jp-RenderedImage img");
+    const lines = source.textContent.trimEnd().split("\n").length;
+    if (!plot && lines <= 30) return;
+
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    const logs = plot
+      ? [...output.querySelectorAll(".jp-OutputArea-child")].filter((row) =>
+          row.querySelector(".jp-RenderedText"),
+        )
+      : [];
+    label.textContent = logs.length ? "Python code and run log" : "Python code";
+    const count = document.createElement("span");
+    count.textContent = " · " + lines + " lines";
+    label.append(count);
+    details.open =
+      input.parentElement.matches(":target") ||
+      input.matches(":focus-within") ||
+      !!input.querySelector(":target");
+    input.before(details);
+    details.append(label, input, ...logs);
+
+    if (!plot) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "notebook-plot";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-label", "Enlarge plot");
+    // Use the interpretation in the next Markdown cell when nbconvert
+    // supplies its placeholder instead of an image description.
+    const next = plot.closest(
+      ".jp-Notebook > .jp-CodeCell",
+    )?.nextElementSibling;
+    const caption =
+      next?.matches(".jp-MarkdownCell") && next.querySelector("p");
+    if (plot.alt === "No description has been provided for this image")
+      plot.alt = "";
+    if (plot.alt) button.setAttribute("aria-description", plot.alt);
+    else if (caption) {
+      caption.id ||= details.parentElement.id + "-caption";
+      button.setAttribute("aria-describedby", caption.id);
+    }
+    plot.closest(".jp-RenderedImage").removeAttribute("tabindex");
+    plot.before(button);
+    button.append(plot);
+    button.addEventListener("click", () => showFigure(plot, button, false));
+  }
+
   function enhanceAll() {
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
+    document
+      .querySelectorAll(".jp-CodeCell > .jp-Cell-inputWrapper")
+      .forEach(enhanceCell);
   }
 
   if (typeof document$ !== "undefined") {

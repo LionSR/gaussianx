@@ -1,5 +1,7 @@
 # Quantum Impurity Models via Superpositions of Fermionic Gaussian States (arXiv:2105.01088)
 
+<!-- illustration: screening -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188 (2021), [arXiv:2105.01088](https://arxiv.org/abs/2105.01088).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: screening -->
 
 ## Coverage Ledger
 

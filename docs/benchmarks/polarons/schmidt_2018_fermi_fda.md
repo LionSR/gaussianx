@@ -1,5 +1,7 @@
 # Universal Many-Body Response of Heavy Impurities in a Fermi Sea (arXiv:1702.08587)
 
+<!-- illustration: ramsey -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** R. Schmidt, M. Knap, D. A. Ivanov, J.-S. You, M. Cetina, and E. Demler, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) (tracking issue [#141](https://github.com/LionSR/gaussianx/issues/141), errata audit [#147](https://github.com/LionSR/gaussianx/issues/147)).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: ramsey -->
 
 ??? info "Figure coverage for arXiv:1702.08587 · 17 theory comparisons"
 

@@ -1,5 +1,7 @@
 # Multireference Symmetry-Projected Hubbard FED (arXiv:1408.2567)
 
+<!-- illustration: symmetry -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria, *Multireference symmetry-projected variational approaches for ground state properties of the one-dimensional and two-dimensional Hubbard model*, Phys. Rev. B **90**, 195110 (2014), [arXiv:1408.2567](https://arxiv.org/abs/1408.2567).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: symmetry -->
 
 ??? info "Figure and table guide · arXiv:1408.2567"
 

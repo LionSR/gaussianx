@@ -1,6 +1,6 @@
 # Introduction to methods { #introduction-to-methods-capabilities }
 
-How much of a quantum state do you need to predict a measurement? In the [quickstart](quickstart.ipynb), a single matrix tells you how the density on an eight-site ring changes after you switch off the interaction.
+On the [eight-site ring](quickstart.ipynb), one covariance matrix is enough to follow the fermions after the repulsion is switched off. To describe a wave packet splitting into a [Schrödinger cat](lcgs.ipynb#kerr), you need more than one Gaussian.
 
 [Choose a method for your system](#which-method-should-i-pick) · [Find a transformation](#which-transformation-fits-my-system)
 
@@ -8,7 +8,7 @@ How much of a quantum state do you need to predict a measurement? In the [quicks
 
 A general pure state of $N$ fermionic modes has $2^N$ amplitudes in the occupation basis. A Gaussian state takes only $O(N^2)$ numbers. Its first moments and covariance matrix determine all higher correlations through Wick’s theorem.
 
-The approximation matters when the state changes shape. A single Gaussian wave packet cannot split into two distinct peaks. A superposition can.
+Choose an extension based on the correlations you need to capture.
 
 <figure class="doc-figure" markdown="1">
 

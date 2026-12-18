@@ -1,5 +1,7 @@
 # Gaussian Fermionic PEPS and Chiral Topological States (arXiv:0904.4667, 1308.0316 & 1405.0447)
 
+<!-- illustration: chiral -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** C. V. Kraus, N. Schuch, F. Verstraete, and J. I. Cirac, *Fermionic Projected Entangled Pair States*, Phys. Rev. A **81**, 052338 (2010), [arXiv:0904.4667](https://arxiv.org/abs/0904.4667); T. B. Wahl, H.-H. Tu, N. Schuch, and J. I. Cirac, *Projected Entangled-Pair States Can Describe Chiral Topological States*, Phys. Rev. Lett. **111**, 236805 (2013), [arXiv:1308.0316](https://arxiv.org/abs/1308.0316); T. B. Wahl, S. T. Haßler, H.-H. Tu, J. I. Cirac, and N. Schuch, *Symmetries and boundary theories for chiral Projected Entangled Pair States*, Phys. Rev. B **90**, 115133 (2014), [arXiv:1405.0447](https://arxiv.org/abs/1405.0447).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: chiral -->
 
 Gaussian fermionic projected entangled-pair states (GfPEPS) parametrize two-dimensional fermionic tensor networks directly in terms of a local Majorana fiducial covariance matrix $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ contracted against maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$ through the exact Schur-complement map
 

@@ -325,8 +325,18 @@ def on_files(files, config, **kwargs):
 
 
 def on_page_markdown(markdown: str, page, **kwargs) -> str:
-    """Render the gallery, the linked guides or a benchmark figure."""
+    """Prepare notebooks and render the linked guides and gallery."""
     from mkdocs.utils import get_relative_url
+
+    if page.file.src_uri.endswith(".ipynb"):
+        # mkdocs-jupyter 0.27 already inlines its syntax CSS. It also appends
+        # an indented Python list of those styles after the notebook, which
+        # Markdown would otherwise render as one more example to copy.
+        markdown = re.sub(
+            r"\n[ \t]{4,}<style>\s*\[.*\.highlight-ipynb.*\]\s*</style>\s*\Z",
+            "\n",
+            markdown,
+        )
 
     def url(path):
         return get_relative_url(path, page.url)
@@ -426,12 +436,14 @@ def main() -> None:
 
 def on_page_content(html: str, **kwargs) -> str:
     """Adapt rendered notebook cells and figures without changing Jupyter output."""
-    # mkdocs-jupyter makes outputs focusable, but long inputs also need
-    # keyboard scrolling. This includes notebooks without illustrations.
-    html = html.replace(
-        '<div class="highlight-ipynb hl-python">',
-        '<div class="highlight-ipynb hl-python" tabindex="0">',
-    )
+    # Notebook inputs and fenced shell examples scroll on different elements.
+    if 'class="jupyter-wrapper"' in html:
+        html = html.replace(
+            '<div class="highlight-ipynb hl-python">',
+            '<div class="highlight-ipynb hl-python" tabindex="0">',
+        ).replace(
+            '<div class="highlight"><pre>', '<div class="highlight"><pre tabindex="0">'
+        )
     if 'class="doc-figure"' not in html:
         return html
 

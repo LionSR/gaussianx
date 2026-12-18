@@ -1,5 +1,7 @@
 # Scalable Hubbard–Holstein Non-Gaussian MPS (arXiv:2607.08176)
 
+<!-- illustration: cylinder -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** S. Jiang and T. Shi, *Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States*, [arXiv:2607.08176](https://arxiv.org/abs/2607.08176) (2026).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: cylinder -->
 
 ??? info "Figure and table guide · arXiv:2607.08176"
 

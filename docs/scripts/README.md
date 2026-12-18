@@ -15,13 +15,13 @@ MkDocs builds the [physics gallery](../illustrations.md) in memory from [illustr
 
 ## Add a physics example
 
-Start with a question that the plotted values can answer. For example, how much does the energy change when the bond dimension grows? Give the answer for the calculation shown.
+Use `motivation` to tell the reader why the measurement matters. For example, a small MPS bond can miss electronic correlations. Ask a question the plot can answer, such as how much the energy changes with bond dimension. Keep the answer specific to the calculation shown.
 
 Draw the setup in `icons/physics/<key>.svg` on a `144 × 88` viewBox. Use `currentColor` for the system and `class="warm"` for the part that changes. Place both label anchors in the same coordinates.
 
 An `Illustration` in `systems()`, `problems()` or `methods()` connects the drawing to a slice of a tracked CSV or NPZ, or to an exact formula. Keep units and labels with the data, and cite the source in the reading note. For a smaller calculation set `partial=True` and name both sizes when available. In a Markdown table, use `\lvert x\rvert` for an absolute value or `\vert` for a ket. A literal vertical bar starts another column and can hide the scope label.
 
-The key ties a benchmark’s index icon to `<!-- illustration: key -->` below the page metadata. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The gallery can then link to the right explanation even when sections move.
+Place `<!-- illustration: key -->` immediately after the benchmark title so the reader sees the physics before the paper and compute details. The key also selects the index icon. For a method, put the same key on its [section heading](../user_guide/introduction.md) as `data-figure="hybrid"`, for example. The gallery can then link to the right explanation even when sections move.
 
 Inspect the wide, square and portrait figures in both themes. Can you follow the labels and read the axes on a phone? The renderer also checks XML, matching keys, finite values, increasing abscissas and axis limits.
 
@@ -30,6 +30,12 @@ Inspect the wide, square and portrait figures in both themes. Can you follow the
 The [method guide](diagrams/method_routes.j2) and the [transformation guide](diagrams/transformation_rows.svg.j2) share their drawings with the linked rows in MkDocs. Preserve the Markdown image references `method-guide` and `transformation-guide` so GitHub displays the wide diagrams.
 
 The [dimer](diagrams/dimer_variance.svg.j2) draws the exact variance U²/4 from the [two-site example](../../examples/hubbard.py). The [ring](diagrams/slater_convergence.svg.j2) reads saved energies and variances from [the superposition notebook](../user_guide/lcgs.ipynb). The [ladder](diagrams/bond_convergence.svg.j2) compares each energy per site in the [bond sweep](../../benchmarks/ngsmps/bond_convergence_2x6.csv) with the value at χ = 96 for the same coupling. The renderer uses these saved results without executing notebooks.
+
+## Notebook examples
+
+Before a calculation, explain what the system does and why the chosen state can describe it. Start the paragraph after a plot with the result, including any limit on the comparison. When changing system size, name the new size and what it tests.
+
+The web guide folds plotting code and inputs longer than 30 lines when a saved result is available. The plot stays visible and its run log opens with the code. Jupyter keeps the full cells.
 
 ## Extend the API reference
 

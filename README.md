@@ -36,7 +36,7 @@ With one packet, the mean position keeps oscillating at full amplitude. With six
 
 Fifty fermionic modes have over a quadrillion possible occupation patterns. A Gaussian state on those modes fits in a **100 × 100 covariance matrix**. Wick’s theorem gives you every higher correlation from that matrix.
 
-What if an electron drags a distortion through the lattice? [Let the phonon cloud follow it](docs/user_guide/non_gaussian.ipynb). The vibrations can still be Gaussian in that moving frame, even when the electrons need a [matrix product state](docs/user_guide/ngsmps.ipynb).
+An electron can [drag a lattice distortion along with it](docs/user_guide/non_gaussian.ipynb). In that moving frame, you can keep the vibrations Gaussian and use a [matrix product state](docs/user_guide/ngsmps.ipynb) for the electrons.
 
 <a href="https://sirui-lu.com/gaussianx/illustrations/">
   <picture>
@@ -45,7 +45,7 @@ What if an electron drags a distortion through the lattice? [Let the phonon clou
   </picture>
 </a>
 
-How much entanglement connects the two halves of a [spin glass](examples/spin_cartan_qsk.py)? [Physics in pictures](https://sirui-lu.com/gaussianx/illustrations/) pairs each question with a sketch and a plot. The [benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) flag comparisons run on smaller systems.
+[Physics in pictures](https://sirui-lu.com/gaussianx/illustrations/) pairs a sketch with a plot for each system, from a single impurity to a [spin glass](examples/spin_cartan_qsk.py). The [benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) flag comparisons run on smaller systems.
 
 ## Try a Hubbard dimer
 
@@ -95,7 +95,7 @@ The hopping energy is fixed. The electrons share a site half the time, so the in
 <details>
 <summary>Quench a fermion chain and measure the energy drift</summary>
 
-Start with four fermions on an eight-site ring. Find a low-energy state and its excitation frequencies, then switch off the repulsion. How well does the time evolution conserve energy?
+Repulsion favors alternating sites on a half-filled ring. Switch it off and the density starts to oscillate. The new Hamiltonian is constant, so any energy drift measures numerical error.
 
 ```python
 import jax
@@ -125,9 +125,9 @@ with jax.enable_x64():
     print("Maximum energy drift", abs(energies - energies[0]).max())
 ```
 
-After the quench the density oscillates while the energy of the new Hamiltonian stays constant up to numerical error. The [quickstart](docs/user_guide/quickstart.ipynb) plots both.
+The [quickstart](docs/user_guide/quickstart.ipynb) plots the oscillations and the energy drift side by side.
 
-**How good was the starting state?** Before the quench, a single Slater determinant gives an energy of about −3.28527. [Superpose four determinants](docs/user_guide/lcgs.ipynb#slater-branches) and the energy barely changes, but the variance drops by more than a factor of four.
+To test the **initial state**, measure the energy variance before the quench. [Superposing four determinants](docs/user_guide/lcgs.ipynb#slater-branches) lowers the energy by 1.4% and cuts the variance by more than a factor of four.
 
 <picture>
   <source media="(max-width: 700px)" srcset="docs/assets/user_guide/slater_convergence.compact.svg">
@@ -139,7 +139,7 @@ After the quench the density oscillates while the energy of the new Hamiltonian 
 <details>
 <summary>Minimize the free energy of a two-site electron–phonon model</summary>
 
-Start with a mixed Gaussian state. Let the electrons displace the phonons through a Lang–Firsov transformation, then compare the free energy before and after optimization.
+At finite temperature, a state with higher energy can be favored if it has enough entropy. Use `FreeEnergy` to minimize `E − TS` while a Lang–Firsov transformation lets each electron displace the lattice.
 
 ```python
 import jax
@@ -172,7 +172,7 @@ with jax.enable_x64():
         print(f"{label} free energy {F:.6f}")
 ```
 
-The free energy falls from −0.980247 to −1.477086. The [moving-frame example](examples/moving_frame.py) shows how a displacement can change correlations while preserving entropy.
+At `T = 0.5`, the free energy falls from −0.980247 to −1.477086. The [moving-frame example](examples/moving_frame.py) isolates the effect of the displacement. It changes electron–phonon correlations while preserving the joint entropy.
 
 </details>
 

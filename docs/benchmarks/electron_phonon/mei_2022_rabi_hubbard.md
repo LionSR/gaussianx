@@ -1,5 +1,7 @@
 # Trapped-Ion Long-Range Rabi–Hubbard Model (arXiv:2110.03227)
 
+<!-- illustration: rabi -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** Q.-X. Mei, B.-W. Li, Y.-K. Wu, M.-L. Cai, Y. Wang, L. Yao, Z.-C. Zhou, and L.-M. Duan, *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022), [arXiv:2110.03227](https://arxiv.org/abs/2110.03227).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: rabi -->
 
 ??? info "Figure and table guide · arXiv:2110.03227"
 

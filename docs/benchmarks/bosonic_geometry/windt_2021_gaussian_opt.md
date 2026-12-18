@@ -1,5 +1,7 @@
 # Local Optimization on Pure Gaussian State Manifolds (arXiv:2009.11884)
 
+<!-- illustration: purification -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: purification -->
 
 ??? info "Figure and table guide · arXiv:2009.11884"
 

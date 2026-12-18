@@ -1,5 +1,7 @@
 # Fast Simulation of Bosonic Qubits via Gaussian Functions in Phase Space (arXiv:2103.05530)
 
+<!-- illustration: bosonic-code -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** J. E. Bourassa, N. Quesada, I. Tzitrin, A. Száva, T. Isacsson, J. Izaac, K. K. Sabapathy, G. Dauphinais, and I. Dhand, *Fast simulation of bosonic qubits via Gaussian functions in phase space*, PRX Quantum **2**, 040315 (2021), [arXiv:2103.05530](https://arxiv.org/abs/2103.05530).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: bosonic-code -->
 
 Finite-energy Gottesman–Kitaev–Preskill (GKP), Schrödinger cat, and photon-added Fock states have exact or controlled Wigner representations. Each is a linear combination of real- or complex-centered Gaussian functions in phase space. Gaussian completely positive trace-preserving (CPTP) maps and conditional homodyne updates (with per-peak reweighting) act directly on the Gaussian weights, means, and covariances. The same holds for Algorithm 1 rejection sampling and teleported non-Clifford gates. No Fock-space cutoff is needed. Below, `gaussianx.gaussian.wigner` compares every numerical figure and table of [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) with data cached in `benchmarks/lcgs_boson/data_2103/`.
 

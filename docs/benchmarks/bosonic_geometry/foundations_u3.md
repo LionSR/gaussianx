@@ -1,5 +1,7 @@
 # Kähler Foundations, Metaplectic Lifts, U3 Filter, and Two-Impurity Kondo (arXiv:2010.15518 & 2409.11628)
 
+<!-- illustration: phase-space -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** L. Hackl and E. Bianchi, *Bosonic and fermionic Gaussian states from Kähler structures*, SciPost Phys. Core **4**, 025 (2021), [arXiv:2010.15518](https://arxiv.org/abs/2010.15518); T. Guaita, L. Hackl, and T. Quella, *Representation theory of Gaussian unitary transformations for bosonic and fermionic systems*, [arXiv:2409.11628](https://arxiv.org/abs/2409.11628); T. Shi, E. Demler, and J. I. Cirac, *Variational study of fermionic and bosonic systems with non-Gaussian states* ($U_3$ parity-filter family), Annals of Physics **390**, 245 (2018), [arXiv:1707.05902](https://arxiv.org/abs/1707.05902).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: phase-space -->
 
 This benchmark compares all three numerical figures of Guaita, Hackl, and Quella ([arXiv:2409.11628](https://arxiv.org/abs/2409.11628), Figs. 4, 6, and 8) using `gaussianx.gaussian.metaplectic`. It also verifies the analytical Kähler bipartition theory of Hackl and Bianchi ([arXiv:2010.15518](https://arxiv.org/abs/2010.15518)) against exact Fock diagonalization. On the same testbench, it verifies the $U_3(\alpha) = \cosh\alpha + \sinh\alpha\,P$ parity-filter superposition family of Shi, Demler, and Cirac ([arXiv:1707.05902](https://arxiv.org/abs/1707.05902)). Finally, it presents a cross-paper two-impurity Kondo benchmark on $L = 60$ normal and superconducting 1D chains.
 

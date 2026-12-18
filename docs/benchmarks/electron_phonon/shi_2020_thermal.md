@@ -1,5 +1,7 @@
 # Finite-Temperature Holstein Coexistence and Lattice BCS (arXiv:1912.11907)
 
+<!-- illustration: thermal-pairing -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, E. Demler, and J. I. Cirac, *Variational Approach for Many-Body Systems at Finite Temperature*, Phys. Rev. Lett. **125**, 180602 (2020), [arXiv:1912.11907](https://arxiv.org/abs/1912.11907).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: thermal-pairing -->
 
 ??? info "Figure and table guide · arXiv:1912.11907"
 

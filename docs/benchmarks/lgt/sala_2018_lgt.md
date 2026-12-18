@@ -1,5 +1,7 @@
 # 1+1D $\mathrm{U}(1)$ and $\mathrm{SU}(2)$ Lattice Gauge Theories (arXiv:1805.05190, 1811.04899)
 
+<!-- illustration: gauge -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** P. Sala, T. Shi, S. Kühn, M. C. Bañuls, E. Demler & J. I. Cirac, *Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions*, Phys. Rev. D **98**, 034505 (2018), [arXiv:1805.05190](https://arxiv.org/abs/1805.05190); companion proceedings *Gaussian states for the variational study of (1+1)-dimensional lattice gauge models*, PoS LATTICE2018 (2018), [arXiv:1811.04899](https://arxiv.org/abs/1811.04899).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: gauge -->
 
 In 1+1 dimensions with open boundary conditions, Gauss's law removes the gauge links. It leaves long-range density-density and color-charge-color-charge interactions acting only on staggered Kogut–Susskind fermions. `gaussianx` solves the $\mathrm{U}(1)$ Schwinger model with fermionic Gaussian states. For the $\mathrm{SU}(2)$ theory with two external static charges, it uses parity-decoupled non-Gaussian states across the four parity sectors $(s_1, s_2) \in \{\pm 1\}^2$.
 

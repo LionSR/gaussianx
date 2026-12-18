@@ -1,5 +1,7 @@
 # Vibrating Anderson–Holstein Molecular Junction (arXiv:1904.00932)
 
+<!-- illustration: junction -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** T. Shi, J. I. Cirac & E. Demler, *Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson–Holstein model*, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932).
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: junction -->
 
 A single molecular orbital (HOMO) with Coulomb repulsion $U$ couples to two tight-binding metallic leads with hybridization $\Gamma = V^2$. It also couples to a vibrational mode of frequency $\omega_b$ through the Holstein interaction $g(2 - n_d)(b^\dagger + b)$. This junction displays Kondo screening, polaronic charge-state switching, phonon shake-off sidebands, and unitary linear conductance $2e^2/h$. Under single-cycle terahertz (THz) bias pulses, it also sustains long-lived coherent molecular vibrations. Using `AndersonParity` and the moving-polaron manifold `AndersonHolsteinState`, gaussianx compares every numerical figure of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E) below.
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import pi
 from pathlib import Path
 from typing import Literal
@@ -104,6 +104,7 @@ class Illustration:
     plot: Plot
     # Two label anchors in the corresponding 144 × 88 physics icon.
     drawing: tuple[tuple[str, int, int], tuple[str, int, int]]
+    motivation: str = field(kw_only=True)
     paper: str = ""
     partial: bool = False
     note: str = ""
@@ -147,6 +148,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Electron", 64, 15), ("Atom", 125, 38)),
         "1707.05902",
+        motivation="In the Holstein model an electron pulls only on its own site. Hopping spreads the distortion to neighboring sites.",
         note="An electron pulls on a chain of local oscillators. We show the ground-state shift at zero momentum and unit coupling. Negative values indicate the displacement direction.",
     )
     source = "bose_polaron/fig5_beyond_bogoliubov_profiles.csv"
@@ -169,6 +171,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Impurity", 66, 39), ("Bosons", 104, 57)),
         "2306.09075",
+        motivation="An impurity can draw atoms out of the surrounding Bose gas. A density ratio above one marks where they gather.",
         note="This Gaussian calculation holds the impurity fixed. A density of one means the gas is as dense as it is far from the impurity.",
     )
     source = "fermi_polaron/fig3_2d_polaron_molecule.csv"
@@ -192,6 +195,7 @@ def systems() -> Iterator[Illustration]:
         (("Fermi sea", 39, 38), ("Bound pair", 108, 27)),
         "2209.10998",
         partial=True,
+        motivation="An impurity can dress itself with excitations of the Fermi gas or bind one fermion into a molecule. The lower energy wins.",
         note="The impurity and bath particles have equal masses. Energies include the binding-energy offset. The radial grid uses 20 steps per Fermi momentum, versus 40 in the finer check.",
     )
     source = "fermi_polaron/fig13_high_t_decoherence.csv"
@@ -213,6 +217,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Impurity", 10, 37), ("Fading signal", 109, 50)),
         "1702.08587",
+        motivation="Two spin states scatter the surrounding gas differently. As the gas records which spin was present, the Ramsey interference fades.",
         note="The gas scatters differently from the two spin states of a heavy impurity. The fading Ramsey signal measures the loss of coherence. We fit the decay rate and compare it with a low-temperature estimate from bosonization. We use 1/(kF a) = −1.5, kF r* = 0.8 and ℏ = 1.",
     )
     source = "ngsed/data_1910/fig5_6_8_17_cuts_w5.csv"
@@ -235,6 +240,7 @@ def systems() -> Iterator[Illustration]:
         (("More charge", 17, 7), ("Less charge", 105, 78)),
         "1910.01792",
         partial=True,
+        motivation="A lattice distortion can attract electrons to the same site. On-site repulsion pushes them apart. Alternating charge and spin patterns reveal which effect dominates.",
         note="We measure alternating charge and spin correlations on eight sites at phonon coupling 2. The paper uses sixteen sites.",
     )
 
@@ -256,6 +262,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Spin pair", 47, 17), ("Lattice", 112, 63)),
         "1912.11907",
+        motivation="Heating disrupts electron pairing. Track the gap to find where the uniform paired solution disappears.",
         note="The Holstein calculation holds the filling at 0.60 per spin. The electron–phonon coupling is 4.3 times the hopping energy.",
     )
     source = "ions/s6_domain_wall.csv"
@@ -277,6 +284,7 @@ def systems() -> Iterator[Illustration]:
         (("Laser", 28, 22), ("Ion", 98, 46)),
         "2108.13730",
         partial=True,
+        motivation="Two groups of ions point in opposite spin directions. The width of the boundary tells you how many ions take part in the reversal.",
         note="The spins separate into two domains. The width is the square root of the second moment in Eq. S46, measured on the 48-ion branch.",
     )
     source = "rabi_hubbard/exact_dynamics_n2.csv"
@@ -301,6 +309,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Spin", 12, 16), ("Vibration", 115, 59)),
         "2110.03227",
+        motivation="Trapped ions share vibrational modes. The spin at the end of the chain reveals how strongly these vibrations affect the spins.",
         note="The two frequencies label the coupling between a spin and the ions’ motion. The initial polarization is +1. A negative value means the spin favors the opposite direction.",
     )
     source = "dicke_ising/data/fig2_dicke.npz"
@@ -326,6 +335,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Cavity mode", 45, 22), ("Spin", 110, 53)),
         "2607.17934",
+        motivation="The spins share one cavity mode. Count photons per spin to test whether collective coupling can generate light without a drive.",
         note="All spins couple to one light mode. With more spins the rise near g = 0.5 sharpens. The curves count photons inside the cavity in the lowest-energy state, with no direct interaction between spins.",
     )
     source = "ngsmps/data_2607/table2_teff.csv"
@@ -348,6 +358,7 @@ def systems() -> Iterator[Illustration]:
         (("Cylinder", 25, 10), ("Sites", 108, 61)),
         "2607.08176",
         partial=True,
+        motivation="An electron must rearrange the lattice as it hops. Even when static attraction and repulsion cancel, this rearrangement can slow it down.",
         note="We compare the short cylinder with the published long cylinder. Repulsion increases alongside the phonon coupling so the static attraction and repulsion cancel.",
     )
     source = "bose_hubbard/fig8_beliaev_survival.csv"
@@ -368,6 +379,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Boson", 18, 44), ("Lattice well", 88, 67)),
         "1907.04837",
+        motivation="An excitation can split only if two others can carry its energy and momentum. Change the initial momentum to test that condition.",
         note="The momenta are 2π times 50/501 and 88/501. At a repulsion of 0.01 times the hopping, only the second enters the two-particle continuum.",
     )
     source = "dipolar_bec/dy162_critical_number.csv"
@@ -388,6 +400,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Dilute gas", 20, 25), ("Liquid drop", 116, 68)),
         "2002.11298",
+        motivation="Contact repulsion competes with the attraction between aligned dipoles. The balance sets how many atoms it takes to form a dense droplet.",
         note="Aligned magnetic dipoles attract along their axis. A larger scattering length increases contact repulsion. The curve marks the transition between a self-bound gas and a denser liquid for a dipolar length of 129 Bohr radii. At 80 Bohr radii the calculation gives 1,869 atoms and the paper reports 1,621.",
     )
     source = "kraus_hubbard/1005_5284_half_filling_gs.csv"
@@ -408,6 +421,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Spin up", 16, 39), ("Spin down", 122, 59)),
         "1005.5284",
+        motivation="At half filling, a lattice with one electron on every site has the same mean density as one with alternating pairs and empty sites. Single occupancy distinguishes them.",
         note="At half filling the squared difference between the two spin occupations counts singly occupied sites. Negative interaction favors pairs and positive interaction favors single occupancy.",
     )
     source = "hubbard_fgs/2308_06700_fig1_two_body.csv"
@@ -431,6 +445,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("1D chain", 33, 15), ("2D lattice", 104, 79)),
         "2308.06700",
+        motivation="A fermion has more ways to hop on a square lattice than on a chain. Compare the energy needed to separate a pair at the same attraction.",
         note="Place two fermions with opposite spins on a periodic chain or a square lattice. The binding energy measures the energy needed to separate them. These Gaussian calculations use a 60-site ring and a 10 × 10 square.",
     )
     source = "kraus_dispersion/fig2_uneg_slices.csv"
@@ -452,6 +467,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Higher modes", 36, 16), ("Lowest mode", 99, 52)),
         "1205.5113",
+        motivation="The least costly pattern is the easiest to excite. Its momentum tells you whether neighboring sites oscillate together or in opposition.",
         note="These points trace the lowest excitation along a row of the momentum grid. With the hopping set to one, the interaction is −4 and the chemical potential is 1.",
     )
 
@@ -474,6 +490,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Gas atom", 16, 23), ("Orbit", 102, 62)),
         "1905.08523",
+        motivation="A central spin exchanges angular momentum with surrounding atoms. Changing the gas density changes how many atoms contribute to its precession.",
         note="The central spin interacts with a gas of rubidium atoms. We use the isotropic coupling and the 80-mode calculation at zero field.",
     )
     source = "parity_impurity/data_1802/fig5_bethe.csv"
@@ -494,6 +511,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Bath spin", 29, 34), ("Impurity", 81, 52)),
         "1802.03861",
+        motivation="Nearby electrons screen an impurity spin. A magnetic field tries to align it, so its magnetization measures how much screening survives.",
         note="The impurity spin is surrounded by bath spins that tend to cancel its magnetic moment. This zero-temperature calculation uses exchange 0.35 and chain parameter L = 200.",
     )
     source = "cavity_kondo/data/fig2bd_kondo_length.csv"
@@ -515,6 +533,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Cavity field", 33, 14), ("Spin cloud", 96, 71)),
         "2404.14148",
+        motivation="Electrons screen a magnetic impurity over many sites. Compare the size of that cloud with and without coupling to the cavity.",
         note="At exchange 0.75 the cloud length is measured relative to its value with the light switched off. The curve shows a calculation with 122 electrons.",
     )
     source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
@@ -536,6 +555,7 @@ def systems() -> Iterator[Illustration]:
         (("Cloud", 36, 41), ("Impurity", 79, 73)),
         "2105.01088",
         partial=True,
+        motivation="Screening can extend beyond a simulated chain. Compare the fitted length with the number of uniform sites before interpreting it.",
         note="The fit uses 60 uniformly spaced sites and 20 extra sites with decreasing hopping. The paper uses 1,000 plus 20. The long length is an estimate from the fit.",
     )
     source = "parity_impurity/data_1904/fig6.npz"
@@ -557,6 +577,7 @@ def systems() -> Iterator[Illustration]:
         (("Lead", 16, 36), ("Vibration", 76, 63)),
         "1904.00932",
         partial=True,
+        motivation="Adding an electron to a molecule can excite a vibration. The spectral peaks mark the energies at which electrons can enter or leave.",
         note="Compare panels a and c at the same vibrational frequency. The two numbers label electron–vibration coupling in hopping units. The bath contains one extra site.",
     )
     source = "parity_impurity/data_2501/fig6_b_Vscan.csv"
@@ -578,6 +599,7 @@ def systems() -> Iterator[Illustration]:
         (("Lead", 20, 36), ("Spin", 81, 55)),
         "2501.05562",
         partial=True,
+        motivation="A voltage makes the phase difference between two superconductors advance. The current turns that phase change into a measurable oscillation.",
         note="The two superconducting leads each contain 32 sites. We extract the angular frequency from their oscillating current. The reference calculation uses 100 sites per lead.",
     )
     source = "lgt/fig1_u1_potential.csv"
@@ -598,6 +620,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("String", 61, 21), ("New pair", 86, 73)),
         "1805.05190",
+        motivation="Pulling opposite charges apart stretches the electric field between them. Once that costs enough energy, creating a new pair becomes favorable.",
         note="In this one-dimensional gauge theory, the flux between opposite charges costs energy. Once a pair forms, two short strings take the place of the long one.",
     )
     source = "qsk/fig2_chi_sg.csv"
@@ -618,6 +641,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Spin", 27, 18), ("Coupling", 87, 67)),
         "2204.02923",
+        motivation="Random couplings favor conflicting spin patterns. Squaring the correlations reveals frozen order even when the average magnetization cancels.",
         note="Squaring the correlations keeps opposite signs from canceling. We average over 1,000 random coupling patterns, including each spin’s correlation with itself.",
     )
     source = "lcgs_fermion/data_2611/minvar_figs1_2.npz"
@@ -641,6 +665,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Fermion", 18, 19), ("Empty site", 98, 48)),
         "2611.19313",
+        motivation="A low mean energy can hide a wide spread of possible energies. An eigenstate has zero variance.",
         note="Energy variance measures how far a state is from having a definite energy. The curves rank the same 126 trial states independently before and after the optimization.",
     )
 
@@ -664,6 +689,7 @@ def systems() -> Iterator[Illustration]:
         (("Spin pattern", 10, 17), ("Rotated copy", 115, 64)),
         "1408.2567",
         partial=True,
+        motivation="A low-energy determinant can break a symmetry of the Hamiltonian. Projection restores it by combining symmetry-related copies.",
         note="Projection restores the required symmetry. The plot measures how much of the energy missing in restricted Hartree–Fock is recovered with up to four determinants.",
     )
     source = "lcgs_boson/kerr_trajectories.csv"
@@ -684,6 +710,7 @@ def systems() -> Iterator[Illustration]:
             ("One", "Six"),
         ),
         (("Packet", 32, 19), ("Second packet", 111, 54)),
+        motivation="In a Kerr oscillator, different photon numbers accumulate phase at different rates. The mean position shrinks as their contributions cancel.",
         note="We evolve one oscillator starting in a coherent state of amplitude 1.2. The mean position can vanish even when the wave packet still has structure.",
     )
     source = "lcgs_boson/data_2103/fig10_homodyne_sampling.npz"
@@ -704,6 +731,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Grid point", 34, 29), ("Peak weight", 92, 63)),
         "2103.05530",
+        motivation="A grid code stores a qubit in an oscillator. The spacing between peaks sets the scale for detecting a small displacement.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
     )
     source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
@@ -726,6 +754,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Mirror", 22, 32), ("Photon", 123, 32)),
         "2507.14076",
+        motivation="Light enters through the drive and escapes through the mirrors. The photon count levels off when those rates balance.",
         note="This shows the first 20 photon lifetimes using the physical time axis. A nonzero average below one is possible because successive measurements can return different photon counts.",
     )
     source = "geometry/fig4_trajectories.csv"
@@ -746,6 +775,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("State space", 29, 22), ("Tangent plane", 96, 42)),
         "2004.01015",
+        motivation="A restricted trial state cannot follow every direction of the exact motion. The rule for choosing an allowed direction can affect energy conservation.",
         note="The two projections choose different motions on the same restricted set of states. The two modes have a mixing angle of 0.3 radians. The trial states use a squeezing parameter of 0.3.",
     )
     source = "foundations/fig1_metaplectic_rotation.csv"
@@ -766,6 +796,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Orbit", 39, 38), ("Rotated state", 92, 37)),
         "2409.11628",
+        motivation="Two states with the same covariance can differ by a sign. That sign matters when the state interferes with a reference.",
         note="This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its covariance alone cannot reveal the sign.",
     )
     source = "gaussian_purification/data/results_2009_11884.npz"
@@ -788,6 +819,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Physical modes", 25, 21), ("Added modes", 99, 67)),
         "2009.11884",
+        motivation="Two sites can be correlated even after the rest of a ring is discarded. Purification asks how little entanglement can account for those correlations.",
         note="One extra mode per physical site lets us represent the mixed state as part of a pure state. We minimize the entanglement across the split in Table VI.",
     )
 
@@ -815,6 +847,7 @@ def systems() -> Iterator[Illustration]:
         ),
         (("Edge hopping", 51, 10), ("Bulk pair", 93, 65)),
         "1405.0447",
+        motivation="A short correlation length inside a material can coexist with long-range motion at its edge. Compare how quickly each signal fades with distance.",
         note="The boundary Hamiltonian and bulk correlations measure different things. Each curve is divided by its own value one site away. The logarithmic scale shows how their ranges differ.",
     )
 
@@ -838,6 +871,7 @@ def problems() -> Iterator[Illustration]:
             log_y=True,
         ),
         (("Energy", 13, 14), ("Minimum", 57, 75)),
+        motivation="Adding Slater determinants lets electrons avoid one another in more ways. On a small ring, exact diagonalization tells you how much energy is still missing.",
         note="At half filling, with repulsion 2.5 times the hopping, the reference is an exact diagonalization. Each vertical tick represents a factor of ten in the error.",
     )
     source = "lcgs_fermion/tv_thermal.csv"
@@ -864,6 +898,7 @@ def problems() -> Iterator[Illustration]:
             "points",
         ),
         (("Cold", 27, 24), ("Warm", 119, 71)),
+        motivation="Heating populates more states. A mixture with too few components runs out of entropy before it can describe the hot system.",
         note="The mixture contains two or eight pure states of four fermions on eight sites. We convert the von Neumann entropy from nats to bits.",
     )
     t = np.linspace(0, 2, 201)
@@ -882,6 +917,7 @@ def problems() -> Iterator[Illustration]:
             (-1, -0.5, 0, 0.5, 1),
         ),
         (("Initial field", 9, 15), ("Turning spin", 106, 60)),
+        motivation="A spin aligned with a magnetic field stays still. Turn the field sideways suddenly and the spin starts to precess.",
         note="For an initially up spin precessing about a horizontal field, the vertical polarization is cos(2πt) with t in periods.",
     )
     t = np.linspace(0, 5, 101)
@@ -902,6 +938,7 @@ def problems() -> Iterator[Illustration]:
             ("Excited", "Emitted"),
         ),
         (("Excited atom", 56, 23), ("Photon", 117, 51)),
+        motivation="Individual atoms emit at random times. The fraction still excited tells you how likely an atom is to have emitted by now.",
         note="With a constant decay rate and no re-excitation, the excited fraction is exp(−t) and the emitted fraction is 1 − exp(−t), with t in lifetimes.",
     )
     source = "bose_hubbard/fig2_dispersion.csv"
@@ -923,6 +960,7 @@ def problems() -> Iterator[Illustration]:
         ),
         (("Mode", 52, 58), ("Pair states", 115, 32)),
         "1907.04837",
+        motivation="For a single excitation to split, the two products must share its momentum. The dashed curve gives the least energy they would need.",
         note="This 501-site Bose–Hubbard calculation has repulsion 0.1 times the hopping. For each momentum the dashed curve gives the lowest energy available to two excitations.",
     )
     source = "qsk/fig3_entropy.csv"
@@ -943,6 +981,7 @@ def problems() -> Iterator[Illustration]:
         ),
         (("Linked spins", 42, 26), ("Cut", 74, 73)),
         "2204.02923",
+        motivation="Moving the cut changes which spins lie on opposite sides. The entropy measures how much entanglement crosses that cut.",
         note="At equal exchange and transverse-field scales, we average the second Rényi entropy over random spin-glass couplings. A pure state gives equal entropy on either side.",
     )
 
@@ -975,6 +1014,7 @@ def methods() -> Iterator[Illustration]:
             ("Vacuum", "Squeezed"),
         ),
         (("Vacuum", 26, 27), ("Squeezed", 117, 72)),
+        motivation="Two packets with the same mean position can have very different widths. The covariance tracks their spread in position and momentum.",
         note="Both densities are normalized Gaussians. The position standard deviation changes from 1 to ½, while its conjugate momentum spread changes from 1 to 2.",
     )
     x = np.linspace(-4, 8, 241)
@@ -994,6 +1034,7 @@ def methods() -> Iterator[Illustration]:
             ("No shift", "Shift 4"),
         ),
         (("Empty site", 32, 15), ("Occupied site", 110, 47)),
+        motivation="Shifting both packets equally leaves the electron and atom independent. A shift tied to occupation lets the atom record where the electron is.",
         note="As in the non-Gaussian notebook, average the empty and occupied positions with equal probability. Each distribution has unit width and their centers are separated by 0 or 4.",
     )
     p = np.linspace(-4, 4, 321)
@@ -1018,6 +1059,7 @@ def methods() -> Iterator[Illustration]:
             ("Sum", "Mixture"),
         ),
         (("Packet", 22, 16), ("Fringes", 78, 64)),
+        motivation="Two peaks in position can come from a superposition or a random mixture. A momentum measurement distinguishes them.",
         note="The two unit-width packets sit at positions ±2.5. For equal, in-phase amplitudes, multiply the mixture’s standard normal density by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).",
     )
     source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
@@ -1040,6 +1082,7 @@ def methods() -> Iterator[Illustration]:
         ),
         (("Gaussian", 29, 42), ("Inversion", 97, 72)),
         "2507.14076",
+        motivation="Even and odd photon counts can nearly cancel. The small difference tests whether a Gaussian expansion resolves the fine structure of the Wigner function.",
         note="Parity is the probability of an even photon count minus the probability of an odd count. The reference is a Fock-space calculation at 50 photon lifetimes.",
     )
     source = "ngsmps/bond_convergence_2x6.csv"
@@ -1059,6 +1102,7 @@ def methods() -> Iterator[Illustration]:
             kind="points",
         ),
         (("Phonons", 47, 19), ("Electron bond", 74, 65)),
+        motivation="An MPS compresses the electronic state while a Gaussian describes the lattice. Raising the bond dimension tests the energy cost of compression.",
         note="The bond dimension limits the number of states that can be shared across a cut in the electron chain. Gaussian states describe the vibrations on the ladder.",
     )
     source = "geometry/fig4_trajectories.csv"
@@ -1079,5 +1123,6 @@ def methods() -> Iterator[Illustration]:
         ),
         (("Exact step", 78, 22), ("Projected step", 97, 43)),
         "2004.01015",
+        motivation="An oscillator can conserve energy and still run too fast. Compare its position with the exact trajectory to catch a phase error.",
         note="Projecting a time step onto the tangent plane keeps the state in the chosen family. The plot tracks position on the same two-mode trajectory as the energy comparison.",
     )

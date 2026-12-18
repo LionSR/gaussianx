@@ -214,6 +214,67 @@ body[data-md-color-scheme] {
 .md-typeset .jp-Notebook .jp-InputArea-editor {
   border-radius: 0.24rem;
 }
+.md-typeset .jp-CodeCell > details {
+  margin: 0 0 0.5rem;
+}
+.md-typeset .jp-CodeCell > details > summary span {
+  color: var(--md-default-fg-color--light);
+  font-weight: 400;
+}
+.md-typeset .jp-Notebook .jp-RenderedText pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Material removes focus from code on touch devices. Scroll the parent
+   instead, so hardware keyboards can still reach a long shell command. */
+.md-typeset .jp-RenderedMarkdown .highlight pre {
+  overflow-x: auto;
+}
+.md-typeset .jp-RenderedMarkdown .highlight pre > code {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  padding-right: 2.4rem;
+  overflow: visible;
+}
+.md-typeset .jp-OutputPrompt:has(+ .jp-RenderedImage) {
+  display: none;
+}
+.md-typeset .notebook-plot {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+  cursor: zoom-in;
+}
+.md-typeset .jp-RenderedImage .notebook-plot img {
+  box-sizing: border-box;
+  display: block;
+}
+/* A two-panel plot needs room for its tick labels, even on a phone. */
+.fig-lightbox .plot-viewport {
+  max-width: 96vw;
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fig-lightbox .plot-viewport img {
+  display: block;
+  width: clamp(840px, 96vw, 1200px);
+  max-width: none;
+  max-height: none;
+  height: auto;
+  padding: 0.35rem;
+}
+@media (max-width: 875px) {
+  .plot-viewport + .fig-lightbox-label::before {
+    content: "↔  Scroll sideways";
+  }
+}
+.notebook-plot:focus-visible,
+.plot-viewport:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
 .md-typeset .jp-Notebook .highlight-ipynb pre {
   padding: 0.7rem 0.6rem;
 }
@@ -711,6 +772,12 @@ body[data-md-color-scheme] {
 .md-typeset .physics-example {
   padding: 0.3rem 0 0.65rem;
   margin: 1.15rem auto;
+}
+.md-typeset .physics-example .physics-context {
+  max-width: 840px;
+  margin: 0.4rem auto 0.7rem;
+  text-align: start;
+  text-wrap: pretty;
 }
 .md-typeset .doc-figure.physics-example figcaption {
   text-align: center;

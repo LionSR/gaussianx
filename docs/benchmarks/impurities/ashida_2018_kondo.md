@@ -1,5 +1,7 @@
 # Parity-Decoupled Kondo Impurity Benchmarks (arXiv:1801.05825, 1802.03861)
 
+<!-- illustration: kondo -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** Y. Ashida, T. Shi, M. C. Bañuls, J. I. Cirac & E. Demler, *Solving quantum impurity problems in and out of equilibrium with variational approach*, Phys. Rev. Lett. **121**, 026805 (2018), [arXiv:1801.05825](https://arxiv.org/abs/1801.05825); *Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems*, Phys. Rev. B **98**, 024103 (2018), [arXiv:1802.03861](https://arxiv.org/abs/1802.03861). (Pure Anderson impurity benchmarks from T. Shi, J. I. Cirac & E. Demler, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) are documented on the [Anderson–Holstein page](shi_2019_anderson_holstein.md).)
 
@@ -15,8 +17,6 @@
 </details>
 
 </div>
-
-<!-- illustration: kondo -->
 
 A unitary parity transformation entangles a spin-$1/2$ Kondo impurity with the fermion-number parity of one or two non-interacting metallic leads. This map decouples the impurity spin and reduces the strongly correlated Hamiltonian to a parity-dressed fermionic Gaussian problem. The module `SpinParityDecoupling(mode="spin_up")` in gaussianx uses a division-free Pfaffian and adjugate routine. This routine stays exact across singular surfaces where the parity expectation value $\langle P \rangle = 0$. It agrees with dense exact diagonalization to $< 10^{-12}$. The solver finds ground states by imaginary-time minimization along Bogoliubov Cayley geodesics. Every numerical figure from both papers is compared below.
 

@@ -1,5 +1,7 @@
 # Continuum Bose Polarons and Efimov Physics (arXiv:2108.03175, 2306.09075)
 
+<!-- illustration: bose-polaron -->
+
 <div class="bench-meta" markdown="1">
 **Papers:** A. Christianen, J. I. Cirac & R. Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*, Phys. Rev. A **105**, 053302 (2022), [arXiv:2108.03175](https://arxiv.org/abs/2108.03175); *Phase diagram for strong-coupling Bose polarons*, SciPost Phys. **16**, 067 (2024), [arXiv:2306.09075](https://arxiv.org/abs/2306.09075).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: bose-polaron -->
 
 A mobile impurity of mass $M$ moves through a 3D Bose–Einstein condensate of atoms with mass $m$ and density $n_0$. A Lee–Low–Pines transformation shifts the system into the impurity rest frame. There, the recoil term $\frac{1}{2M}(\sum_{\mathbf{k}} \mathbf{k}\,b_{\mathbf{k}}^\dagger b_{\mathbf{k}})^2$ creates an all-to-all quartic interaction among excitations. This interaction couples adjacent angular-momentum channels $\ell \leftrightarrow \ell \pm 1$.
 

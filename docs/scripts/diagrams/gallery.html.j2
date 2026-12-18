@@ -1,5 +1,6 @@
 {% macro picture(plate) %}
   {% set root = url("assets/physics/"~plate.key) %}
+  <p class="physics-context">{{ plate.motivation }}</p>
   <a class="physics-image" href="{{ root }}-wide.svg">
     {% for theme in ("light", "dark") %}
     <picture>

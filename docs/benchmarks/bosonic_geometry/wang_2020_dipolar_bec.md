@@ -1,5 +1,7 @@
 # Self-Bound States of Dipolar Bose–Einstein Condensates (arXiv:2002.11298)
 
+<!-- illustration: droplet -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [arXiv:2002.11298](https://arxiv.org/abs/2002.11298).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: droplet -->
 
 ??? info "Figure coverage for arXiv:2002.11298 · 6 numerical comparisons"
 

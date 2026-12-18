@@ -1,5 +1,7 @@
 # Dicke and Dicke–Ising Models via Non-Gaussian DMRG (arXiv:2607.17934)
 
+<!-- illustration: dicke -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** J. P. Mendonça, Y. Wang, and K. Jachymski, *Variational non-gaussian approach to interacting spin-boson models*, [arXiv:2607.17934](https://arxiv.org/abs/2607.17934) (2026).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: dicke -->
 
 <span class="scope">Partial timing</span> The calculations use the published chain sizes, up to 100 spins. In Fig. 5(c) each timing bar averages 3 runs here and 500 in the paper. The hardware and software also differ.
 

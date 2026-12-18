@@ -1,5 +1,7 @@
 # Gaussian TDVP for the Bose–Hubbard Model (arXiv:1907.04837)
 
+<!-- illustration: bose-hubbard -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: bose-hubbard -->
 
 ??? info "Figure and table guide · arXiv:1907.04837"
 

@@ -1,5 +1,7 @@
 # Cavity-Enhanced Kondo Effect (arXiv:2404.14148)
 
+<!-- illustration: cavity-kondo -->
+
 <div class="bench-meta" markdown="1">
 **Paper:** J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024), [arXiv:2404.14148](https://arxiv.org/abs/2404.14148).
 
@@ -13,8 +15,6 @@
 </details>
 
 </div>
-
-<!-- illustration: cavity-kondo -->
 
 Confining a normal metal with a magnetic impurity inside a single-mode optical cavity couples conduction electrons to quantized vacuum fluctuations. Two consecutive non-Gaussian unitaries remove both the photons and the impurity spin. First, a Bogoliubov squeeze plus an asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ trades the linear light–matter coupling for a nonlocal electron–electron attraction $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. Second, the spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with $\hat{P}_{\mathrm{e}}$ and disentangles the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors. Minimizing the transformed energy over particle-number-conserving Slater determinants (`minimizers.grassmann_rcg`) reproduces all three numerical figures of Mochida & Ashida (2024), including cavity enhancement of $T_{\mathrm{K}}$, shrinkage of the Kondo cloud $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$, and poor person's scaling.
 
