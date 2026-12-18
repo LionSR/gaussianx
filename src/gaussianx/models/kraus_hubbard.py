@@ -30,6 +30,7 @@ from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
+from ..lattice import dispersion_cubic
 from ..minimizers import (
     fermion_cayley_bb_jit,
     fermion_gibbs_fixed_point,
@@ -114,9 +115,8 @@ def exact_homogeneous_ghft_2d(
     r"""Exact 2-parameter Bach–Lieb–Solovej gHFT solution on a PBC $L_x \times L_y$ Hubbard lattice."""
     lx, ly = shape
     n_sites = lx * ly
-    kx = 2.0 * np.pi * np.arange(lx) / lx
-    ky = 2.0 * np.pi * np.arange(ly) / ly
-    eps = (-2.0 * t * (np.cos(kx)[:, None] + np.cos(ky)[None, :])).reshape(-1)
+    with jax.enable_x64():
+        eps = np.asarray(dispersion_cubic(shape, J=t))
     e_const = 0.25 * u * n_sites if shifted_interaction else 0.0
     mu_eff_base = mu - 0.5 * u if shifted_interaction else mu
 

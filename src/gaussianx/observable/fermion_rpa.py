@@ -31,6 +31,7 @@ import numpy as np
 from jax import Array
 
 from .. import solvers
+from ..lattice import dispersion_cubic
 
 
 class HubbardBCSState(NamedTuple):
@@ -63,13 +64,9 @@ class HubbardAFMState(NamedTuple):
 
 
 def _square_dispersion_np(shape: tuple[int, ...], t: float) -> np.ndarray:
-    """Tight-binding dispersion $\\varepsilon(\\mathbf{k}) = -2t\\sum_\\alpha \\cos k_\\alpha$."""
-    grids = [2.0 * np.pi * np.arange(L, dtype=np.float64) / L for L in shape]
-    mesh = np.meshgrid(*grids, indexing="ij")
-    eps = np.zeros(shape, dtype=np.float64)
-    for k_arr in mesh:
-        eps = eps - 2.0 * t * np.cos(k_arr)
-    return eps
+    """Tight-binding dispersion $\\varepsilon(\\mathbf{k}) = -2t\\sum_\\alpha \\cos k_\\alpha$ on the `shape` grid."""
+    with jax.enable_x64():
+        return np.asarray(dispersion_cubic(shape, J=t)).reshape(shape)
 
 
 def _coherence_factors_np(
