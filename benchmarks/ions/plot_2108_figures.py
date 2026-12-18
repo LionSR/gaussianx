@@ -634,12 +634,12 @@ def plot_fig2(csv_path: Path) -> None:
         plt.close(fig)
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--free-only", action="store_true")
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args()
-    jax.config.update("jax_enable_x64", True)
     plot_fig1()
     plot_figS1()
     plot_figS2()

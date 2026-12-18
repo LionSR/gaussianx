@@ -1244,19 +1244,11 @@ def main() -> None:
             check_fig5_widths()
         return
 
-    jax.config.update("jax_enable_x64", True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if args.figs == "all":
         figs = {2, 3, 4, 5, 6, 7, 8}
     else:
         figs = {int(x.strip()) for x in args.figs.split(",") if x.strip()}
-
-    if args.cluster:
-        lattice = PeriodicLattice.square(4, 4)
-        n_up, n_dn = 7, 7
-    else:
-        lattice = PeriodicLattice.tilted_8()
-        n_up, n_dn = 3, 3
 
     out_pdfs: dict[int, Path] = {
         2: HERE / "fig2_2101_dynamics.pdf",
@@ -1269,6 +1261,13 @@ def main() -> None:
     }
 
     with jax.enable_x64():
+        if args.cluster:
+            lattice = PeriodicLattice.square(4, 4)
+            n_up, n_dn = 7, 7
+        else:
+            lattice = PeriodicLattice.tilted_8()
+            n_up, n_dn = 3, 3
+
         eq_data = None
         sweep_data = None
         freq_data = None

@@ -21,6 +21,7 @@ HERE = Path(__file__).parent
 WEIGHT = 0.7
 
 
+@jax.enable_x64()
 def saddle(edge):
     size = int(edge["L"])
     model = holstein.nearest_neighbor((size, size), OMEGA, edge["g"])
@@ -41,7 +42,6 @@ def saddle(edge):
 
 
 if __name__ == "__main__":
-    jax.config.update("jax_enable_x64", True)
     edges = pd.read_csv(HERE / "edges.csv")
     lower = edges.loc[edges.groupby("g")["mu_edge"].idxmin()]
     table = pd.DataFrame([saddle(edge) for _, edge in lower.iterrows()])

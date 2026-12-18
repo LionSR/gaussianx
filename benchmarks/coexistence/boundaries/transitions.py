@@ -5,10 +5,11 @@ from itertools import pairwise
 from multiprocessing import get_context
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import tyro
 
-from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write, x64
+from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write
 from gaussianx import solvers
 from gaussianx.models import holstein
 from gaussianx.models.holstein import branch
@@ -18,6 +19,7 @@ HERE = Path(__file__).parent
 T_START, DT, T_MAX = 0.05, 0.01, 2.0
 
 
+@jax.enable_x64()
 def heat(size, g):
     """Follow the uniform superconductor at fixed g from T = 0.05 upward.
 
@@ -78,7 +80,7 @@ def heat(size, g):
 
 
 def run(size, couplings, jobs):
-    with ProcessPoolExecutor(jobs, get_context("spawn"), initializer=x64) as pool:
+    with ProcessPoolExecutor(jobs, get_context("spawn")) as pool:
         return list(pool.map(heat, [size] * len(couplings), couplings))
 
 
@@ -88,7 +90,6 @@ def main(jobs: int = 1):
     Args:
         jobs: Worker processes.
     """
-    x64()
     # The published red vertices lie on this grid, with two extra near 4.
     grid = [round(3 + 0.1 * i, 1) for i in range(31)] + [4.32, 4.34]
     write(HERE / "transitions.csv", run(50, sorted(grid), jobs))

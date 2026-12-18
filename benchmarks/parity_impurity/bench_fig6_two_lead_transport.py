@@ -118,6 +118,7 @@ def _run_bias_sweep(
     return np.stack([first, *rest], axis=0)
 
 
+@jax.enable_x64()
 def run_calculations(
     *,
     L_lead: int,
@@ -831,8 +832,6 @@ def main() -> None:
     if args.plot_only:
         npz_data = dict(np.load(npz_path))
     else:
-        # Enable x64 globally so ThreadPoolExecutor workers inherit float64/complex128!
-        jax.config.update("jax_enable_x64", True)
         V_grid = parse_floats(args.V_list, DEFAULT_V_GRID)
         parts_set = None if not args.parts else {p.strip() for p in args.parts.split(",") if p.strip()}
         rows, npz_data = run_calculations(

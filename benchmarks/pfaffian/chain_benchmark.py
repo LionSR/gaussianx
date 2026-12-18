@@ -949,6 +949,7 @@ def run_crossover_rank_sweep(*, batch: int = 16) -> list[dict]:
     return rows
 
 
+@jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--walkers", type=int, default=16)
@@ -957,7 +958,6 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
 
-    jax.config.update("jax_enable_x64", True)
     print(
         f"device={jax.devices()[0]} | lrux={version('lrux')} | fermix={version('fermix')} | "
         f"jax={version('jax')} | numpy={version('numpy')}",
