@@ -4,19 +4,19 @@ illustration: hubbard
 label: Fermi–Hubbard
 order: 100
 nav_title: Hubbard phases
-scope_note: The spin correlations in Fig. 10 of the 2010 study use a {measurement:lattice.local} lattice. The paper uses {measurement:lattice.paper}.
+scope_note: The 2010 study's figures use its own lattice sizes. The long-range spin correlations in Fig. 10 depend on the direction of the Néel axis, which the paper does not state.
 
 intro: |-
   GaussianX compares single Gaussian states with states built from entangled groups of four fermionic modes. A separate four-site calculation checks spin-flip dynamics against exact evolution.
 
 papers:
   - arxiv: 1005.5284v2
-    tags: [partial]
+    tags: [unconfirmed]
     anchor: part-i-kraus-cirac-arxiv10055284-2d-hubbard-ghft
     authors: Kraus & Cirac (2010)
     comparison: Figs. 2–24, Table I
     coverage: |-
-      {measurement:lattice.local} vs {measurement:lattice.paper} for the correlations in Fig. 10
+      All figures on the published lattices. The long-range amplitudes in Fig. 10 depend on the unstated Néel axis.
     references:
       1005-eq27: S4.E27
       1005-eq30: S5.E30
@@ -78,9 +78,6 @@ modules: |-
 compute: |-
   Single CPU workstation (float64) · $10 \times 10$ PBC/OBC (plus $8 \times 8$, $12 \times 12$, and $21 \times 21$ grids) for `1005.5284` gHFT, $10 \times 10$ PBC + $2 \times 2$ Fock ED for `1305.4577` $\mathrm{FSBS}_4$, and $L = 4$ ($2^8$-dim Lindblad, $t \in [0, 400]$) for `1206.3102` · cached arrays re-render in ~10 s (`--plot-only`).
 
-measurements:
-  lattice: { metric: lattice, local: 10 × 10, paper: 24 × 24 }
-
 notes:
   - note: Check the energy offset, interaction sign and contour labels in Figs. 4, 14 and 17
     tags: [s3, c4, labels, convention]
@@ -131,11 +128,21 @@ notes:
         body: |-
           Trapped figures plot pairing per particle $P_{\mathrm{pp}} = \frac{1}{N_{\mathrm{tot}}}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. At half-filling ($N_{\mathrm{tot}} = 100$), $P_{\mathrm{pp}}$ equals $P = \frac{2}{M}\sum_{kl}|\langle a^\dagger_k a^\dagger_l\rangle|^2$. For $V_t = 0$ at half-filling, pseudospin $\mathrm{SU}(2)$ symmetry mixes BCS pairing with CDW order at constant energy. Our pure-BCS seed reaches the upper envelope $P_{\max}$ (`0.1348` at $u = -2$). Published Figs. [18][1005-fig18] and 22 sample a rotated gauge (`0.0093`, factor $\cos^2\theta \approx 0.069$) with the same ramp ratio ($P(0)/P(-2) = 0.67$ vs. `0.68`).
 
+  - note: Choose the Néel axis before comparing the correlations in Fig. 10
+    tags: [s3, c3, convention, missing]
+    refs: [1005-fig10]
+    body: |-
+      At half filling the gHFT ground state is a Néel antiferromagnet whose axis can point in any direction at the same energy. [Fig. 10][1005-fig10] plots $C(\mathbf{y}) = \langle (n_{\mathbf{x}+\mathbf{y},\uparrow} - n_{\mathbf{x}+\mathbf{y},\downarrow})(n_{\mathbf{x}\uparrow} - n_{\mathbf{x}\downarrow})\rangle$, which measures only the $z$ components of the spins. The text calls this definition rotationally invariant. That holds for the local moment $C(0,0)$ but not for $\mathbf{y} \neq 0$: for an axis at angle $\theta$ to $\hat z$, the correlation is $\cos^2\theta\, C_{\hat z} + \sin^2\theta\, C_{\perp}$, and only the first term carries the long-range order. The [Fock-space test](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_kraus_hubbard.py) checks this rule and the unchanged energy.
+
+      Our curves keep the axis along $\hat z$, where the diagonal plateau is close to $2[C(0,0) - \tfrac12]$. In the published figure, read by eye, the plateau is far below that value at $u = 1$ and close to it for $u \ge 5$, while $C(0,0)$ matches ours. No single axis reproduces this trend for all $u$. Each published curve may come from a separately converged state with its own axis, as with the pseudospin gauge in Figs. [18][1005-fig18] and [22][1005-fig22]. The paper does not say how the axis was fixed.
+    next_check: |-
+      Digitize the published curves, take one axis angle per $u$ from the diagonal plateau and $C(0,0)$, and check that it predicts the axial points without further fitting.
+
   - note: Which lattices and grids were used for the thermal calculations?
     tags: [size]
     refs: [1005-fig10, 1005-fig7, 1005-tablei, 1005-fig15, 1005-fig17]
     body: |-
-      Except for [Fig. 10][1005-fig10], the calculations use the published lattice sizes of $10\times 10$ PBC/OBC, plus $8\times 8$ and $12\times 12$ for Fig. [7][1005-fig7] and Table I. Figs. [15][1005-fig15] and [17][1005-fig17] run on the full $21\times 21$ `(u, mu)` grids. All arrays are cached in `benchmarks/kraus_hubbard/data_1005/`, so `--plot-only` re-renders all 23 figures in ~10 seconds.
+      The calculations use the published lattice sizes of $10\times 10$ PBC/OBC, including the spin correlations of [Fig. 10][1005-fig10], plus $8\times 8$ and $12\times 12$ for Fig. [7][1005-fig7] and Table I. Figs. [15][1005-fig15] and [17][1005-fig17] run on the full $21\times 21$ `(u, mu)` grids. All arrays are cached in `benchmarks/kraus_hubbard/data_1005/`, so `--plot-only` re-renders all 23 figures in ~10 seconds.
 
   - note: Use the unshifted interaction to match Table I of the quartet study
     tags: [s3, c4, convention]
@@ -213,8 +220,8 @@ content:
           tags: [compared]
         - refs: [1005-fig10]
           description: Equal-time spin–spin correlation $C(\mathbf{y})$ along $(0,0)\to(5,0)\to(5,5)\to(0,0)$
-          tags: [partial]
-          limits: [lattice]
+          tags: [compared]
+          detail: Néel axis along $\hat z$
         - refs: [1005-fig11]
           description: Magnetic structure factor $S(\mathbf{k})$ along $(0,0)\to(\pi,0)\to(\pi,\pi)\to(0,0)$
           tags: [compared]
@@ -494,7 +501,15 @@ content:
         image: kraus_hubbard/repro_1005_fig10.webp
         alt: gaussianx 1005.5284 Fig. 10
       result: |-
-        Collinear $S^z$ Néel initialization keeps the spin axis aligned along $\hat{z}$. The correlation $C(\mathbf{y})$ alternates in sign along $(0,0)\to(5,0)\to(5,5)$ and stays positive along the diagonal $(5,5)\to(0,0)$. Long-range amplitude rises with $u$ from `0.07` ($u = 1$) to `0.86` ($u = 10$).
+        Both use the $10\times 10$ lattice of Sec. IV; the $24\times 24$ lattice in the caption belongs to the QMC reference. Collinear $S^z$ Néel initialization keeps the spin axis along $\hat{z}$. The correlation $C(\mathbf{y})$ alternates in sign along $(0,0)\to(5,0)\to(5,5)$ and stays positive along the diagonal $(5,5)\to(0,0)$. Read by eye, the values at $(0,0)$ agree with the published curves. Along the diagonal, the published plateaus lie below ours at every $u$, by a large factor at small $u$. See the note on the [Néel axis](#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10). The [saved profiles](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv) list $C(0,0)$ and $C(5,5)$ for each $u$.
+
+  - figure:
+      calculation:
+        label: Néel axis and orientation average on the Fig. 10 path
+        image: kraus_hubbard/repro_1005_fig10_axis.webp
+        alt: Spin correlation along the Fig. 10 path averaged over Néel axes, and the long-range value against u for three axes
+      result: |-
+        Left: $C(\mathbf{y})$ averaged over all directions of the Néel axis, $\tfrac13 C_{\hat z} + \tfrac23 C_{\perp}$, which equals the rotation-invariant $\tfrac43\langle \mathbf{S}_{\mathbf{x}}\cdot\mathbf{S}_{\mathbf{x}+\mathbf{y}}\rangle$. Right: the diagonal value $C(5,5)$ for the axis along $\hat z$, perpendicular to it and averaged, next to $C(0,0)$. Rotating the converged state leaves its energy and $C(0,0)$ unchanged; the [saved data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv) record the energy difference.
 
   - divider: true
 
@@ -917,8 +932,8 @@ comparison:
         theory. [Reproduction script](kraus_hubbard/reproduce_1005_5284.py)
       coverage: hubbard.1005-fig10
       limits: >-
-        **[Fig. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf) uses 10 × 10 sites for spin
-        correlations. The paper uses 24 × 24.** The half-filled energies in Fig. 2 agree with the
+        **The long-range spin correlations in [Fig. 10](kraus_hubbard/figs_1005/repro_1005_fig10.pdf)
+        depend on the Néel axis, which the paper does not state.** The half-filled energies in Fig. 2 agree with the
         exact gHFT solution to `2.35e-15`.
     - target: "2D Hubbard dispersion (`1205.5113`, Figs. 2–3 and Tables I–IV)"
       calculation: >-

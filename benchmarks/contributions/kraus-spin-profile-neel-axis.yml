@@ -1,0 +1,17 @@
+task: kraus-spin-profile
+evidence: benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv#L2-L11
+comparison: >-
+  arXiv:1005.5284v2 Fig. 10 is computed on the paper's own 10 x 10 lattice (Sec. IV: "all calculations
+  are performed for a 10 x 10 lattice"; the path ends at (5,5)). The 24 x 24 lattice in the caption
+  belongs to the QMC comparison of Varney et al., so the saved 10 x 10 profile already uses the paper's
+  lattice. Command: python benchmarks/kraus_hubbard/reproduce_1005_5284.py (stage fig10_spin_axis).
+  The half-filled gHFT state is a Néel antiferromagnet. Rotating its axis from z into the xy plane leaves
+  the energy unchanged (at most 6e-14 out of 160 to 290) and keeps C(0,0), while C(5,5) falls from the
+  z value (0.060 at u = 1, 0.597 at u = 5, 0.861 at u = 10) to at most 0.009. The orientation average
+  is 0.026, 0.199 and 0.287. Read by eye, the published C(0,0) agrees with ours (0.535 at u = 1, 0.930
+  at u = 10), while the published diagonal plateau is about 0.02 at u = 1 (close to the orientation
+  average) and about 0.80 at u = 10 (close to the z axis).
+limits: >-
+  The published values are read by eye; no digitizer exists for this figure. The paper does not state
+  the Néel axis, and no single axis reproduces the published plateaus for all u. The next step is to
+  digitize the curves, take one axis angle per u from the plateau and C(0,0), and check the axial points.
