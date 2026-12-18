@@ -122,3 +122,46 @@ def test_lanczos_restarted_invalid_args():
         krylov.lanczos_ground_state_restarted(lambda v: v, jnp.ones(4), m=0)
     with pytest.raises(ValueError, match="max_restarts >= 1"):
         krylov.lanczos_ground_state_restarted(lambda v: v, jnp.ones(4), max_restarts=0)
+
+
+def test_lanczos_extremal_eigs_stops_at_tolerance():
+    """With `tol` the recursion ends once the wanted Ritz pairs converge and applies no further matvec."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(404)
+        n, m = 400, 120
+        Q, _ = np.linalg.qr(rng.normal(size=(n, n)))
+        spectrum = np.concatenate(([10.0, 7.0], rng.uniform(-1.0, 1.0, size=n - 2)))
+        H = jnp.asarray((Q * spectrum) @ Q.T)
+        v0 = jnp.asarray(rng.normal(size=n))
+        calls = []
+
+        def matvec(x):
+            jax.debug.callback(lambda: calls.append(1))
+            return H @ x
+
+        for which, target in [("LA", [10.0, 7.0]), ("LM", [10.0, 7.0]), ("SA", np.sort(spectrum)[:2])]:
+            calls.clear()
+            evals, vecs = krylov.lanczos_extremal_eigs(matvec, v0, k=2, m=m, which=which, tol=1e-10)
+            n_stopped = len(calls)
+            calls.clear()
+            full, _ = krylov.lanczos_extremal_eigs(matvec, v0, k=2, m=m, which=which)
+            assert len(calls) == m
+            if which != "SA":
+                # Two isolated eigenvalues converge long before the subspace is exhausted
+                assert n_stopped < m // 3
+                assert float(jnp.max(jnp.linalg.norm(vecs @ H - evals[:, None] * vecs, axis=1))) < 1e-8
+            assert n_stopped <= m
+            assert_allclose(evals, full, atol=1e-8)
+            assert_allclose(full, target, atol=1e-8)
+
+
+def test_lanczos_extremal_eigs_marks_pairs_beyond_an_exhausted_krylov_space():
+    """An operator with one distinct eigenvalue exhausts the Krylov space at once: the second pair is missing."""
+    with jax.enable_x64():
+        v0 = jnp.asarray(np.random.default_rng(7).normal(size=12))
+        for which in ("LA", "SA", "LM"):
+            evals, vecs = krylov.lanczos_extremal_eigs(lambda x: 3.0 * x, v0, k=2, m=8, which=which, tol=1e-10)
+            assert_allclose(evals[0], 3.0, atol=1e-13)
+            assert bool(jnp.isnan(evals[1]))
+            assert_allclose(jnp.abs(vecs[0]), jnp.abs(v0) / jnp.linalg.norm(v0), atol=1e-13)
+            assert_allclose(vecs[1], 0.0, atol=0.0)

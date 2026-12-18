@@ -1,8 +1,6 @@
 """Fig. 1(a) red line: where the uniform ν = 0.60 root loses or gains an order."""
 
-from concurrent.futures import ProcessPoolExecutor
 from itertools import pairwise
-from multiprocessing import get_context
 from pathlib import Path
 
 import jax
@@ -11,23 +9,36 @@ import tyro
 
 from benchmarks.coexistence.boundaries.criteria import NU, checkerboard, write
 from gaussianx import solvers
+from gaussianx.experiment import Config, sweep, table
 from gaussianx.models import holstein
 from gaussianx.models.holstein import branch
 from gaussianx.models.holstein import two_sublattice as two
 
 HERE = Path(__file__).parent
 T_START, DT, T_MAX = 0.05, 0.01, 2.0
+COLUMNS = "g size T_pairing T_soft_lower T_soft_upper K_start max_residual".split()
 
 
-@jax.enable_x64()
-def heat(size, g):
+class Heating(Config):
+    """One coupling on a size × size lattice."""
+
+    g: float
+    size: int = 50
+
+
+# The published red vertices lie on this grid, with two extra near 4.
+GRID = [Heating(g=g) for g in [*(round(3 + 0.1 * i, 1) for i in range(31)), 4.32, 4.34]]
+
+
+def heat(point, _run):
     """Follow the uniform superconductor at fixed g from T = 0.05 upward.
 
     Return the pairing temperature from a quadratic extrapolation of
     Delta_0² through the last three paired grid points, and the zeros of
     the inverse staggered response ∂b/∂r below and above its negative range.
     """
-    model = holstein.nearest_neighbor((size, size), 10.0, g)
+    g = point.g
+    model = holstein.nearest_neighbor((point.size, point.size), 10.0, g)
     mu = -2 * g**2 / model.omega_b + 0.2
     seed = two.initial_state(model, mu, pairing=1.0)
     # Damped updates first: a root search from the bare seed fails at large g.
@@ -69,8 +80,6 @@ def heat(size, g):
         if lower[3] * upper[3] < 0
     }
     return {
-        "g": g,
-        "size": size,
         "T_pairing": float(pairing),
         "T_soft_lower": None,
         "T_soft_upper": None,
@@ -79,20 +88,18 @@ def heat(size, g):
     } | zeros
 
 
-def run(size, couplings, jobs):
-    with ProcessPoolExecutor(jobs, get_context("spawn")) as pool:
-        return list(pool.map(heat, [size] * len(couplings), couplings))
-
-
-def main(jobs: int = 1):
-    """Heat the uniform root at each coupling.
+@jax.enable_x64()
+def main(shard: tuple[int, int] | None = None, root: Path = HERE / "runs"):
+    """Heat the uniform root at each coupling, each stored once under `root`.
 
     Args:
-        jobs: Worker processes.
+        shard: Index and count, to heat only that share of the couplings, as
+            one task of a job array does. The table is written without it.
+        root: Directory of the stored points.
     """
-    # The published red vertices lie on this grid, with two extra near 4.
-    grid = [round(3 + 0.1 * i, 1) for i in range(31)] + [4.32, 4.34]
-    write(HERE / "transitions.csv", run(50, sorted(grid), jobs))
+    runs = sweep(GRID, heat, shard=shard, root=root)
+    if shard is None:
+        write(HERE / "transitions.csv", table(runs).sort_values("g")[COLUMNS])
 
 
 if __name__ == "__main__":
