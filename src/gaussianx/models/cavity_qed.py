@@ -1,32 +1,34 @@
 r"""Asymptotically decoupled (AD) cavity QED at arbitrary light--matter coupling.
 
-Implements the nonperturbative asymptotically decoupled (AD) unitary frame
-of Ashida, Imamoglu & Demler (PRL 126, 153603 (2021), `arXiv:2010.03583`):
+Ashida, Imamoglu & Demler (PRL 126, 153603 (2021), `arXiv:2010.03583`) remove the
+minimal coupling of a charge to one cavity mode with the unitary transformation
 
 $$
 \hat{U} = \exp\!\left(-i \xi_g \frac{\hat{p}}{\hbar} \hat{\pi}\right),
 \qquad \hat{\pi} = i(\hat{b}^\dagger - \hat{b}),
 \qquad \hat{H}_U = \frac{\hat{p}^2}{2 m_{\mathrm{eff}}}
-+ V(x + \xi_g \hat{\pi}) + \hbar\Omega \hat{b}^\dagger \hat{b},
++ V(x + \xi_g \hat{\pi}) + \hbar\Omega \hat{b}^\dagger \hat{b}.
 $$
 
-where the Bogoliubov-dressed photon frequency $\Omega$, effective length scale
-$\xi_g$, and enhanced mass $m_{\mathrm{eff}}$ asymptotically decouple light and
-matter in both the weak-coupling ($g \to 0$) and extremely strong coupling
-(ESC, $g \to \infty$) limits.
+The dressed photon frequency $\Omega$, the length $\xi_g$ and the mass
+$m_{\mathrm{eff}}$ depend on the coupling $g$. Light and matter decouple for
+$g \to 0$ and for $g \to \infty$.
 
-Provides:
-- Single-mode (linear & circular polarization) and multimode AD transformation
-  parameters (`ad_frame_params`, `multimode_ad_params`).
-- Exact 1D periodic-potential electron-polariton Bloch spectra in both AD and
-  Coulomb frames, plus AD-frame and Coulomb-gauge lowest-band Wannier
-  tight-binding models (`periodic_cavity_spectrum`, `periodic_ad_tight_binding`,
-  `periodic_coulomb_tight_binding`).
-- Exact 1D double-well dipole spectra in all three unitarily equivalent frames
-  — AD, Power--Zienau--Woolley (PZW), and Coulomb — using a parity-resolved
-  exact matter eigenbasis (`double_well_cavity_spectrum`).
-- Factorized `BosonGaussian` squeezed-photon variational solver in the AD frame
-  (`ad_gaussian_photon_periodic`, `ad_gaussian_photon_double_well`).
+The module provides
+
+- the single-mode and multimode frame parameters (`ad_frame_params`,
+  `multimode_ad_params`),
+- the spectrum of one electron in a cosine lattice in the AD frame and in the
+  Coulomb gauge, with the lowest-band tight-binding models of both frames
+  (`periodic_cavity_spectrum`, `periodic_ad_tight_binding_spectrum`,
+  `periodic_coulomb_tight_binding_spectrum`),
+- the spectrum of a double-well dipole in the AD, Power--Zienau--Woolley (PZW)
+  and Coulomb frames (`double_well_cavity_spectrum`),
+- a product ansatz of a Bloch state and a squeezed photon vacuum in the AD frame
+  (`ad_gaussian_photon_periodic`).
+
+All spectra are traceable in the coupling `g`, so a sweep compiles once under
+`jax.jit(jax.vmap(...))`. Cutoffs are static arguments.
 """
 
 from __future__ import annotations
@@ -36,25 +38,22 @@ from typing import Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
+from jax.scipy.linalg import expm
 
 from ..vqs.gaussian import BosonGaussian
 
 
-# ---------------------------------------------------------------------------
-# Asymptotically decoupled (AD) frame parameters
-# ---------------------------------------------------------------------------
-
-
 class ADFrameParams(NamedTuple):
-    r"""Single-mode asymptotically decoupled (AD) frame parameters.
+    r"""Single-mode AD-frame parameters.
 
     Attributes:
         omega_dressed: Dressed photon frequency $\Omega$.
-        x_scale: Characteristic oscillator length ($x_\Omega$ for linear,
-            $x_{\omega_c}$ for circular polarization).
-        xi_g: Effective light--matter displacement length $\xi_g$.
-        m_eff: Renormalized effective mass $m_{\mathrm{eff}}$.
+        x_scale: Oscillator length ($x_\Omega$ for linear, $x_{\omega_c}$ for
+            circular polarization).
+        xi_g: Displacement length $\xi_g$.
+        m_eff: Effective mass $m_{\mathrm{eff}}$.
     """
 
     omega_dressed: Array
@@ -72,9 +71,9 @@ def ad_frame_params(
     n_particles: int = 1,
     polarization: Literal["linear", "circular"] = "linear",
 ) -> ADFrameParams:
-    r"""Compute single-mode AD-frame parameters $(\Omega, x_{\mathrm{scale}}, \xi_g, m_{\mathrm{eff}})$.
+    r"""Frame parameters $(\Omega, x_{\mathrm{scale}}, \xi_g, m_{\mathrm{eff}})$ of one cavity mode.
 
-    For `polarization="linear"` (Eqs. 2--5, S12 of `arXiv:2010.03583`):
+    For `polarization="linear"` (Eqs. 2, 3 and S11 of `arXiv:2010.03583`)
 
     $$
     \Omega = \sqrt{\omega_c^2 + 2 N g^2}, \qquad
@@ -83,7 +82,7 @@ def ad_frame_params(
     m_{\mathrm{eff}} = m\left(1 + \frac{2 N g^2}{\omega_c^2}\right).
     $$
 
-    For `polarization="circular"` (Eqs. S2--S7):
+    For `polarization="circular"` (Eqs. S3, S5 and S29)
 
     $$
     \Omega = \omega_c\left(1 + \frac{N g^2}{\omega_c^2}\right), \qquad
@@ -92,29 +91,23 @@ def ad_frame_params(
     m_{\mathrm{eff}} = m\left(1 + \frac{N g^2}{\omega_c^2}\right).
     $$
     """
-    g_arr = jnp.asarray(g, dtype=jnp.result_type(jnp.asarray(g), jnp.float64 if jax.config.jax_enable_x64 else jnp.float32))
-    wc = jnp.asarray(omega_c, dtype=g_arr.dtype)
-    m = jnp.asarray(mass, dtype=g_arr.dtype)
-    hb = jnp.asarray(hbar, dtype=g_arr.dtype)
-    N = jnp.asarray(n_particles, dtype=g_arr.dtype)
-
+    g = jnp.asarray(g, dtype=float)
+    ratio = n_particles * (g / omega_c) ** 2
     if polarization == "linear":
-        omega_d = jnp.sqrt(wc * wc + 2.0 * N * g_arr * g_arr)
-        x_scale = jnp.sqrt(hb / (m * omega_d))
-        xi_g = g_arr * x_scale / omega_d
-        m_eff = m * (1.0 + 2.0 * N * (g_arr / wc) ** 2)
-        return ADFrameParams(omega_dressed=omega_d, x_scale=x_scale, xi_g=xi_g, m_eff=m_eff)
-    if polarization == "circular":
-        omega_d = wc * (1.0 + N * (g_arr / wc) ** 2)
-        x_scale = jnp.sqrt(hb / (m * wc))
-        xi_g = g_arr * x_scale / omega_d
-        m_eff = m * (1.0 + N * (g_arr / wc) ** 2)
-        return ADFrameParams(omega_dressed=omega_d, x_scale=x_scale, xi_g=xi_g, m_eff=m_eff)
-    raise ValueError(f"Unknown polarization {polarization!r}; expected 'linear' or 'circular'.")
+        omega = omega_c * jnp.sqrt(1.0 + 2.0 * ratio)
+        m_eff = mass * (1.0 + 2.0 * ratio)
+        x_scale = jnp.sqrt(hbar / (mass * omega))
+    elif polarization == "circular":
+        omega = omega_c * (1.0 + ratio)
+        m_eff = mass * (1.0 + ratio)
+        x_scale = jnp.full_like(g, math.sqrt(hbar / (mass * omega_c)))
+    else:
+        raise ValueError(f"Unknown polarization {polarization!r}; expected 'linear' or 'circular'.")
+    return ADFrameParams(omega, x_scale, g * x_scale / omega, m_eff)
 
 
 class MultimodeADParams(NamedTuple):
-    r"""Multimode AD-frame normal modes and renormalized inverse-mass tensor (Eqs. S18--S24)."""
+    r"""Normal modes and inverse mass tensor of the multimode AD frame (Eqs. S36--S42)."""
 
     omega_dressed: Array
     orth: Array
@@ -131,133 +124,57 @@ def multimode_ad_params(
     mass: float = 1.0,
     hbar: float = 1.0,
 ) -> MultimodeADParams:
-    r"""Diagonalize the multimode diamagnetic matrix and build $\boldsymbol{\zeta}_\alpha, \boldsymbol{\xi}_\alpha, m_{\mathrm{eff}}^{-1}$.
+    r"""Diagonalize the photon quadratic form of Eq. (S36) and build $\boldsymbol{\zeta}_\alpha$ and $\boldsymbol{\xi}_\alpha$.
+
+    The kinetic term of Eq. (S42) is
+    $\tfrac{1}{2}\mathbf{p}^{T} M^{-1} \mathbf{p}$ with
+    $M^{-1} = \mathbb{1}/m - 2\sum_\alpha \boldsymbol{\zeta}_\alpha
+    \boldsymbol{\zeta}_\alpha^{T}/(\hbar\Omega_\alpha)$.
 
     Args:
         omega: Bare mode frequencies $\omega_\mu$ of shape `(M,)`.
-        g: Mode light--matter couplings $g_\mu$ of shape `(M,)`.
+        g: Mode couplings $g_\mu$ of shape `(M,)`.
         polarizations: Unit polarization vectors $\boldsymbol{\epsilon}_\mu$ of shape `(M, D)`.
         mass: Bare particle mass $m$.
         hbar: Reduced Planck constant $\hbar$.
     """
-    w = jnp.asarray(omega)
-    gv = jnp.asarray(g, dtype=w.dtype)
-    eps = jnp.asarray(polarizations, dtype=w.dtype)
-    dim = eps.shape[-1]
-
-    gram = eps @ eps.T
-    M_mat = jnp.diag(w * w) + 2.0 * jnp.outer(gv, gv) * gram
-    evals, orth = jnp.linalg.eigh(M_mat)
-    omega_d = jnp.sqrt(jnp.maximum(evals, 0.0))
-    x_omega = jnp.sqrt(hbar / (mass * omega_d))
-    # zeta[alpha, a] = x_{Omega_alpha} * sum_mu eps[mu, a] * g[mu] * orth[mu, alpha]
-    zeta = x_omega[:, None] * (orth.T @ (gv[:, None] * eps))
-    xi = zeta / omega_d[:, None]
-    # Effective kinetic term: p^2/(2m) - sum_alpha (p . zeta_alpha)^2 / (hbar Omega_alpha)
-    # = (1/2) p^T inv_mass_tensor p
-    inv_m = (1.0 / mass) * jnp.eye(dim, dtype=w.dtype) - (2.0 / hbar) * jnp.einsum(
+    w = jnp.asarray(omega, dtype=float)
+    weighted = jnp.asarray(g, dtype=float)[:, None] * jnp.asarray(polarizations, dtype=float)
+    evals, orth = jnp.linalg.eigh(jnp.diag(w * w) + 2.0 * weighted @ weighted.T)
+    omega_d = jnp.sqrt(evals)
+    zeta = jnp.sqrt(hbar / (mass * omega_d))[:, None] * (orth.T @ weighted)
+    inv_mass = jnp.eye(weighted.shape[-1]) / mass - (2.0 / hbar) * jnp.einsum(
         "ai,aj,a->ij", zeta, zeta, 1.0 / omega_d
     )
-    return MultimodeADParams(
-        omega_dressed=omega_d,
-        orth=orth,
-        zeta=zeta,
-        xi=xi,
-        inv_mass_tensor=inv_m,
-    )
+    return MultimodeADParams(omega_d, orth, zeta, zeta / omega_d[:, None], inv_mass)
 
 
-# ---------------------------------------------------------------------------
-# Photon Fock quadrature operators
-# ---------------------------------------------------------------------------
+def _ladder(n_c: int) -> Array:
+    r"""Annihilation operator $\hat{b}$ on the Fock states $|0\rangle, \dots, |n_c\rangle$."""
+    return jnp.diag(jnp.sqrt(jnp.arange(1.0, n_c + 1)), k=1)
 
 
-def photon_operators(n_c: int, *, dtype=None) -> tuple[Array, Array, Array, Array]:
-    r"""Return `(b, n_op, x_b, pi_op)` in the truncated Fock basis $|0\rangle, \dots, |n_c\rangle$.
+def photon_displacement(alpha: Array | float, n_c: int) -> Array:
+    r"""Real orthogonal matrix $R = \exp[\alpha(\hat{b}^\dagger - \hat{b})]$ of the truncated ladder operator.
 
-    Uses $\hat{x}_b = \hat{b} + \hat{b}^\dagger$ and $\hat{\pi} = i(\hat{b}^\dagger - \hat{b})$
-    (Hermitian, $[\hat{x}_b, \hat{\pi}] = 2i$ in the untruncated limit).
+    With $\hat{\pi} = i(\hat{b}^\dagger - \hat{b})$ it gives
+    $\cos(\alpha\hat{\pi}) = (R + R^{T})/2$ and
+    $\sin(\alpha\hat{\pi}) = i(R - R^{T})/2$.
     """
-    dim = n_c + 1
-    rdtype = jnp.float64 if (dtype is None and jax.config.jax_enable_x64) else (dtype or jnp.float32)
-    cdtype = jnp.result_type(rdtype, jnp.complex64)
-    if n_c == 0:
-        z = jnp.zeros((1, 1), dtype=rdtype)
-        zc = jnp.zeros((1, 1), dtype=cdtype)
-        return z, z, z, zc
-    sq = jnp.sqrt(jnp.arange(1, dim, dtype=rdtype))
-    b = jnp.diag(sq, k=1)
-    n_op = jnp.diag(jnp.arange(dim, dtype=rdtype))
-    x_b = b + b.T
-    pi_op = 1j * (b.T - b).astype(cdtype)
-    return b, n_op, x_b, pi_op
-
-
-def photon_pi_trig(alpha: Array | float, n_c: int, *, pad: int = 0) -> tuple[Array, Array]:
-    r"""Return exact Hermitian matrices $(\cos(\alpha \hat{\pi}),\, \sin(\alpha \hat{\pi}))$ of shape `(n_c+1, n_c+1)`.
-
-    Uses the real-symmetric diagonalization of $\hat{x}_b = S^\dagger \hat{\pi} S$
-    with $S = \mathrm{diag}(i^n)$ to avoid complex eigendecomposition.
-    """
-    _, _, x_b, _ = photon_operators(n_c + pad)
-    evals, evecs = jnp.linalg.eigh(x_b)
-    a = jnp.asarray(alpha, dtype=evals.dtype)
-    cos_x = (evecs * jnp.cos(a * evals)[None, :]) @ evecs.T
-    sin_x = (evecs * jnp.sin(a * evals)[None, :]) @ evecs.T
-    dim = n_c + 1
-    cos_x = cos_x[:dim, :dim]
-    sin_x = sin_x[:dim, :dim]
-    # Transform back via S M S^dag where S_n = i^n:
-    # cos_x only connects even (m-n) -> i^(m-n) = (-1)^((m-n)/2) (pure real)
-    # sin_x only connects odd (m-n) -> i^(m-n) = i * (-1)^((m-n-1)/2) (pure imag)
-    idx = jnp.arange(dim, dtype=jnp.int32)
-    diff = idx[:, None] - idx[None, :]
-    even_sign = jnp.where(((diff // 2) & 1) == 0, 1.0, -1.0).astype(evals.dtype)
-    odd_sign = jnp.where((((diff - 1) // 2) & 1) == 0, 1.0, -1.0).astype(evals.dtype)
-    cos_m = jnp.where((diff & 1) == 0, even_sign * cos_x, 0.0)
-    sin_m = 1j * jnp.where((diff & 1) == 1, odd_sign * sin_x, 0.0)
-    return cos_m, sin_m
-
-
-def _photon_x_powers(
-    n_c: int, *, mode: Literal["truncated", "projected"] = "truncated", dtype=None
-) -> tuple[Array, Array, Array, Array]:
-    """Real-symmetric powers `(x_b, x_b^2, x_b^3, x_b^4)` unitarily equal to `S^dag pi^k S`."""
-    pad = 4 if mode == "projected" else 0
-    _, _, x_full, _ = photon_operators(n_c + pad, dtype=dtype)
-    x2 = x_full @ x_full
-    x3 = x2 @ x_full
-    x4 = x2 @ x2
-    dim = n_c + 1
-    return x_full[:dim, :dim], x2[:dim, :dim], x3[:dim, :dim], x4[:dim, :dim]
-
-
-def photon_pi_powers(
-    n_c: int, *, mode: Literal["truncated", "projected"] = "truncated"
-) -> tuple[Array, Array, Array, Array]:
-    r"""Return $(\hat{\pi}, \hat{\pi}^2, \hat{\pi}^3, \hat{\pi}^4)$ in the $(n_c + 1)$-level Fock basis.
-
-    - `mode="truncated"`: powers of the truncated matrix $\hat{\pi}_{n_c}$.
-    - `mode="projected"`: exact Fock projections $P_{n_c} \hat{\pi}^k P_{n_c}$
-      obtained by evaluating in $(n_c + 5)$-level space before slicing.
-    """
-    pad = 4 if mode == "projected" else 0
-    _, _, _, pi_full = photon_operators(n_c + pad)
-    pi2_full = pi_full @ pi_full
-    pi3_full = pi2_full @ pi_full
-    pi4_full = pi2_full @ pi2_full
-    dim = n_c + 1
-    return (
-        pi_full[:dim, :dim],
-        pi2_full[:dim, :dim],
-        pi3_full[:dim, :dim],
-        pi4_full[:dim, :dim],
-    )
+    b = _ladder(n_c)
+    return expm(alpha * (b.T - b))
 
 
 # ---------------------------------------------------------------------------
-# 1D Periodic potential electron-polariton model (Figs. 1 & 2)
+# Electron in a cosine lattice (Figs. 1 and 2)
 # ---------------------------------------------------------------------------
+
+
+def _plane_waves(k: Array | float, d: float, m_cut: int, hbar: float) -> tuple[Array, Array, Array]:
+    r"""Momenta $\hbar(k + mK)$ and the matrices of $\cos Kx$ and $-i\sin Kx$ for $|m| \le m_{\mathrm{cut}}$."""
+    p = hbar * (k + (2.0 * math.pi / d) * jnp.arange(-m_cut, m_cut + 1))
+    up, down = jnp.eye(p.size, k=1), jnp.eye(p.size, k=-1)
+    return p, 0.5 * (up + down), 0.5 * (up - down)
 
 
 def periodic_bloch_bands(
@@ -265,24 +182,17 @@ def periodic_bloch_bands(
     *,
     v: float = 5.0,
     d: float = 4.0,
-    mass: float = 1.0,
+    mass: Array | float = 1.0,
     hbar: float = 1.0,
     m_cut: int = 15,
 ) -> tuple[Array, Array]:
-    r"""Solve the 1D Mathieu Bloch Hamiltonian $\hat{p}^2/(2m) + v[1 + \cos(2\pi x/d)]$ at crystal momentum $k$.
+    r"""Bloch bands of $\hat{p}^2/(2m) + v[1 + \cos(2\pi x/d)]$ at crystal momentum $k$.
 
-    Returns `(evals, evecs)` in the plane-wave basis $|k + m K\rangle$ with
-    $m \in \{-m_{\mathrm{cut}}, \dots, m_{\mathrm{cut}}\}$ and $K = 2\pi / d$.
+    Returns `(evals, evecs)` in the plane waves $|k + mK\rangle$ with
+    $|m| \le m_{\mathrm{cut}}$ and $K = 2\pi/d$.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    K = 2.0 * math.pi / d
-    m_idx = jnp.arange(-m_cut, m_cut + 1, dtype=rdtype)
-    p_diag = hbar * (jnp.asarray(k, dtype=rdtype) + m_idx * K)
-    kin = (p_diag * p_diag) / (2.0 * mass) + v
-    n_pw = 2 * m_cut + 1
-    off = 0.5 * v * jnp.ones((n_pw - 1,), dtype=rdtype)
-    H = jnp.diag(kin) + jnp.diag(off, k=1) + jnp.diag(off, k=-1)
-    return jnp.linalg.eigh(H)
+    p, cos_x, _ = _plane_waves(k, d, m_cut, hbar)
+    return jnp.linalg.eigh(jnp.diag(p * p / (2.0 * mass) + v) + v * cos_x)
 
 
 def periodic_cavity_spectrum(
@@ -299,62 +209,49 @@ def periodic_cavity_spectrum(
     frame: Literal["ad", "coulomb"] = "ad",
     n_states: int | None = None,
 ) -> Array:
-    r"""Exact electron-polariton eigenvalues at Bloch momentum $k$ and coupling $g$ for $V(x)=v[1+\cos(2\pi x/d)]$.
+    r"""Electron--polariton energies at Bloch momentum $k$ for $V(x) = v[1 + \cos(2\pi x/d)]$.
 
-    Supports both `frame="ad"` (Eq. 5 / Eq. S9) and `frame="coulomb"` (Eq. 2)
-    so exact unitary spectral equivalence can be verified directly.
+    `frame="ad"` diagonalizes Eq. (S12) and `frame="coulomb"` Eq. (S21). The two
+    are unitarily equivalent, so their converged spectra agree. Both matrices are
+    real symmetric: $-v\sin(Kx)\sin(K\xi_g\hat{\pi})$ is a product of two
+    imaginary antisymmetric matrices.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    params = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar, polarization="linear")
-    K = 2.0 * math.pi / d
-    m_idx = jnp.arange(-m_cut, m_cut + 1, dtype=rdtype)
-    n_pw = 2 * m_cut + 1
-    n_p = n_c + 1
-    p_diag = hbar * (jnp.asarray(k, dtype=rdtype) + m_idx * K)
-
-    _, n_op, x_b, _ = photon_operators(n_c, dtype=rdtype)
-    eye_m = jnp.eye(n_pw, dtype=rdtype)
-    eye_p = jnp.eye(n_p, dtype=rdtype)
-    ones_off = jnp.ones((n_pw - 1,), dtype=rdtype)
-    cos_m = 0.5 * (jnp.diag(ones_off, k=1) + jnp.diag(ones_off, k=-1))
-
+    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar)
+    p, cos_x, sin_x = _plane_waves(k, d, m_cut, hbar)
+    b = _ladder(n_c)
+    eye_p = jnp.eye(n_c + 1)
+    photons = jnp.kron(jnp.eye(p.size), hbar * ad.omega_dressed * (b.T @ b))
     if frame == "ad":
-        # Both sin(Kx) = i * sin_m_im and sin(alpha * pi) = i * sin_p_im are purely imaginary Hermitian,
-        # so -v * sin(Kx) (x) sin(alpha * pi) = +v * sin_m_im (x) sin_p_im is purely REAL symmetric!
-        sin_m_im = -0.5 * (jnp.diag(ones_off, k=1) - jnp.diag(ones_off, k=-1))
-        kin_diag = (p_diag * p_diag) / (2.0 * params.m_eff) + v
-        cos_p, sin_p = photon_pi_trig(K * params.xi_g, n_c)
+        shift = photon_displacement(2.0 * math.pi / d * ad.xi_g, n_c)
         H = (
-            jnp.kron(jnp.diag(kin_diag), eye_p)
-            + v * jnp.kron(cos_m, cos_p.real)
-            + v * jnp.kron(sin_m_im, sin_p.imag)
-            + hbar * params.omega_dressed * jnp.kron(eye_m, n_op)
+            jnp.kron(jnp.diag(p * p / (2.0 * ad.m_eff) + v), eye_p)
+            + v * jnp.kron(cos_x, 0.5 * (shift + shift.T))
+            + v * jnp.kron(sin_x, 0.5 * (shift - shift.T))
+            + photons
         )
     elif frame == "coulomb":
-        kin_diag = (p_diag * p_diag) / (2.0 * mass) + v
-        g_arr = jnp.asarray(g, dtype=rdtype)
         H = (
-            jnp.kron(jnp.diag(kin_diag) + v * cos_m, eye_p)
-            - g_arr * params.x_scale * jnp.kron(jnp.diag(p_diag), x_b)
-            + hbar * params.omega_dressed * jnp.kron(eye_m, n_op)
+            jnp.kron(jnp.diag(p * p / (2.0 * mass) + v) + v * cos_x, eye_p)
+            - jnp.asarray(g) * ad.x_scale * jnp.kron(jnp.diag(p), b + b.T)
+            + photons
         )
     else:
         raise ValueError(f"Unknown frame {frame!r}; expected 'ad' or 'coulomb'.")
-
-    evals = jnp.linalg.eigvalsh(H)
-    if n_states is not None:
-        return evals[:n_states]
-    return evals
+    return jnp.linalg.eigvalsh(H)[:n_states]
 
 
 class ADTightBindingParams(NamedTuple):
-    r"""Renormalized lowest-band Wannier tight-binding parameters in the AD frame (Eqs. 9, S12--S14)."""
+    r"""Lowest-band parameters of the AD-frame tight-binding model (Eqs. S17 and S18)."""
 
     t_g: Array
     mu_g: Array
     t_prime_g: Array
     mu_prime_g: Array
     ad: ADFrameParams
+
+
+def _brillouin_zone(d: float, n_k: int) -> Array:
+    return jnp.linspace(-math.pi / d, math.pi / d, n_k, endpoint=False)
 
 
 def periodic_ad_tight_binding_params(
@@ -368,33 +265,29 @@ def periodic_ad_tight_binding_params(
     m_cut: int = 20,
     n_k: int = 64,
 ) -> ADTightBindingParams:
-    r"""Compute exact Wannier tight-binding parameters $(t_g, \mu_g, t'_g, \mu'_g)$ in the AD frame.
+    r"""Tight-binding parameters $(t_g, \mu_g, t'_g, \mu'_g)$ of Eqs. (S17) and (S18).
 
-    Uses the exact Bloch identity $v\langle w_j | \cos(Kx) | w_0 \rangle =
-    \frac{1}{N_k}\sum_k e^{ikjd} v\langle \psi_k | \cos(Kx) | \psi_k \rangle$.
+    The lattice-periodic $\cos Kx$ is diagonal in $k$, so
+    $v\langle w_j | \cos Kx | w_0 \rangle = \frac{1}{N_k}\sum_k e^{ikjd}\,
+    v\langle \psi_k | \cos Kx | \psi_k \rangle$ for the Bloch states $\psi_k$ of
+    $\hat{p}^2/2m_{\mathrm{eff}} + V$.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar, polarization="linear")
-    K = 2.0 * math.pi / d
-    k_grid = jnp.linspace(-0.5 * K, 0.5 * K, n_k, endpoint=False, dtype=rdtype)
-    n_pw = 2 * m_cut + 1
-    ones_off = jnp.ones((n_pw - 1,), dtype=rdtype)
-    cos_m = 0.5 * (jnp.diag(ones_off, k=1) + jnp.diag(ones_off, k=-1))
+    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar)
+    k_bz = _brillouin_zone(d, n_k)
+    _, cos_x, _ = _plane_waves(0.0, d, m_cut, hbar)
 
-    def _at_k(k_val):
-        evals, evecs = periodic_bloch_bands(k_val, v=v, d=d, mass=ad.m_eff, hbar=hbar, m_cut=m_cut)
-        psi0 = evecs[:, 0]
-        c_k = v * jnp.dot(psi0, cos_m @ psi0)
-        return evals[0], c_k
+    def at_k(k):
+        evals, evecs = periodic_bloch_bands(k, v=v, d=d, mass=ad.m_eff, hbar=hbar, m_cut=m_cut)
+        return evals[0], v * evecs[:, 0] @ cos_x @ evecs[:, 0]
 
-    eps_k, c_k = jax.vmap(_at_k)(k_grid)
-    cos_kd = jnp.cos(k_grid * d)
-    mu_g = jnp.mean(eps_k)
-    t_g = jnp.mean(eps_k * cos_kd)
-    mu_prime_g = jnp.mean(c_k)
-    t_prime_g = jnp.mean(c_k * cos_kd)
+    eps, c = jax.vmap(at_k)(k_bz)
+    cos_kd = jnp.cos(k_bz * d)
     return ADTightBindingParams(
-        t_g=t_g, mu_g=mu_g, t_prime_g=t_prime_g, mu_prime_g=mu_prime_g, ad=ad
+        t_g=jnp.mean(eps * cos_kd),
+        mu_g=jnp.mean(eps),
+        t_prime_g=jnp.mean(c * cos_kd),
+        mu_prime_g=jnp.mean(c),
+        ad=ad,
     )
 
 
@@ -411,23 +304,31 @@ def periodic_ad_tight_binding_spectrum(
     n_c: int = 20,
     n_k: int = 64,
 ) -> Array:
-    r"""Lowest polariton band dispersion of the AD-frame tight-binding model $\hat{H}_U^{\mathrm{TB}}$ (Eq. 9)."""
+    r"""Lowest band of the AD-frame tight-binding model, Eq. (9).
+
+    For each $k$ the photon matrix $(\mu_g + 2t_g\cos kd) + (\mu'_g + 2t'_g\cos kd)\,
+    \hat{\delta}_g + \hbar\Omega\hat{b}^\dagger\hat{b}$ with
+    $\hat{\delta}_g = \cos(K\xi_g\hat{\pi}) - 1$ is diagonalized.
+    """
     tb = periodic_ad_tight_binding_params(
         g, v=v, d=d, omega_c=omega_c, mass=mass, hbar=hbar, m_cut=m_cut, n_k=n_k
     )
-    K = 2.0 * math.pi / d
-    _, n_op, _, _ = photon_operators(n_c)
-    cos_p, _ = photon_pi_trig(K * tb.ad.xi_g, n_c)
-    eye_p = jnp.eye(n_c + 1, dtype=cos_p.dtype)
-    delta_g = cos_p - eye_p
-    h_phot = hbar * tb.ad.omega_dressed * n_op.astype(cos_p.dtype)
+    b = _ladder(n_c)
+    shift = photon_displacement(2.0 * math.pi / d * tb.ad.xi_g, n_c)
+    eye_p = jnp.eye(n_c + 1)
+    delta = 0.5 * (shift + shift.T) - eye_p
+    photons = hbar * tb.ad.omega_dressed * (b.T @ b)
 
-    def _one_k(k_val):
-        ck = jnp.cos(k_val * d)
-        H_k = (tb.mu_g + 2.0 * tb.t_g * ck) * eye_p + (tb.mu_prime_g + 2.0 * tb.t_prime_g * ck) * delta_g + h_phot
-        return jnp.linalg.eigvalsh(H_k)[0]
+    def lowest(k):
+        cos_kd = jnp.cos(k * d)
+        H = (
+            (tb.mu_g + 2.0 * tb.t_g * cos_kd) * eye_p
+            + (tb.mu_prime_g + 2.0 * tb.t_prime_g * cos_kd) * delta
+            + photons
+        )
+        return jnp.linalg.eigvalsh(H)[0]
 
-    return jax.vmap(_one_k)(jnp.asarray(k_grid))
+    return jax.vmap(lowest)(jnp.asarray(k_grid))
 
 
 def periodic_coulomb_tight_binding_spectrum(
@@ -442,147 +343,109 @@ def periodic_coulomb_tight_binding_spectrum(
     m_cut: int = 20,
     n_k: int = 64,
 ) -> Array:
-    r"""Lowest-band dispersion of the Coulomb-gauge tight-binding model $\hat{H}_{\mathrm{C}}^{\mathrm{TB}}$ (Eq. S18).
+    r"""Zero-photon band of the Coulomb-gauge tight-binding model, Eq. (S27).
 
-    Evaluates $\tilde{\epsilon}_{k,0,\mathrm{C}}^{\mathrm{TB}} = 2\tilde{t}\cos(kd)
-    + \tilde{\mu} - \frac{4|\tilde{\lambda}_g|^2}{\Omega}\sin^2(kd)$ using exact
-    bare-mass Wannier matrix elements.
+    $$
+    \tilde{\epsilon}^{\mathrm{TB}}_{k,0,\mathrm{C}} = 2\tilde{t}\cos(kd) + \tilde{\mu}
+    - \frac{4|\tilde{\lambda}_g|^2}{\hbar\Omega}\sin^2(kd).
+    $$
+
+    Eq. (S25) defines an imaginary $\tilde{\lambda}_g$, so the displaced-oscillator
+    shift of Eq. (S26) is $-4|\tilde{\lambda}_g|^2/\hbar\Omega$. The momentum is
+    diagonal in $k$, which gives
+    $|\tilde{\lambda}_g| = g x_\Omega\,|\frac{1}{N_k}\sum_k \sin(kd)\,
+    \langle\tilde{\psi}_k|\hat{p}|\tilde{\psi}_k\rangle|$ for the bare-mass Bloch
+    states.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar, polarization="linear")
-    K = 2.0 * math.pi / d
-    k_bz = jnp.linspace(-0.5 * K, 0.5 * K, n_k, endpoint=False, dtype=rdtype)
-    m_idx = jnp.arange(-m_cut, m_cut + 1, dtype=rdtype)
+    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar)
+    k_bz = _brillouin_zone(d, n_k)
 
-    def _bare_at_k(k_val):
-        evals, evecs = periodic_bloch_bands(k_val, v=v, d=d, mass=mass, hbar=hbar, m_cut=m_cut)
-        psi0 = evecs[:, 0]
-        p_diag = hbar * (k_val + m_idx * K)
-        p_exp = jnp.sum((psi0 * psi0) * p_diag)
-        return evals[0], p_exp
+    def at_k(k):
+        evals, evecs = periodic_bloch_bands(k, v=v, d=d, mass=mass, hbar=hbar, m_cut=m_cut)
+        p, _, _ = _plane_waves(k, d, m_cut, hbar)
+        return evals[0], jnp.sum(evecs[:, 0] ** 2 * p)
 
-    eps_k, p_k = jax.vmap(_bare_at_k)(k_bz)
-    mu_tilde = jnp.mean(eps_k)
-    t_tilde = jnp.mean(eps_k * jnp.cos(k_bz * d))
-    # w_{i-1}^* (-i d/dx) w_i = (1/N_k) sum_k e^{-ikd} <psi_k | p | psi_k> = -i * mean(sin(kd) p_k)
-    # Note: the Wannier hopping matrix element uses the gauge where w_0 is centered at the potential minimum x=d/2.
-    # Because <psi_k | p | psi_k> is gauge-invariant, |lambda_g| = hbar * g * x_Omega * |mean(sin(kd) * p_k)|.
-    g_arr = jnp.asarray(g, dtype=rdtype)
-    abs_lam = g_arr * ad.x_scale * jnp.abs(jnp.mean(jnp.sin(k_bz * d) * p_k))
-
-    ks = jnp.asarray(k_grid, dtype=rdtype)
-    return 2.0 * t_tilde * jnp.cos(ks * d) + mu_tilde - (4.0 * abs_lam * abs_lam / ad.omega_dressed) * (
-        jnp.sin(ks * d) ** 2
+    eps, p_k = jax.vmap(at_k)(k_bz)
+    lam = jnp.asarray(g) * ad.x_scale * jnp.mean(jnp.sin(k_bz * d) * p_k)
+    kd = jnp.asarray(k_grid) * d
+    return (
+        2.0 * jnp.mean(eps * jnp.cos(k_bz * d)) * jnp.cos(kd)
+        + jnp.mean(eps)
+        - 4.0 * lam * lam / (hbar * ad.omega_dressed) * jnp.sin(kd) ** 2
     )
 
 
 # ---------------------------------------------------------------------------
-# 1D Double-well atomic dipole cavity model (Figs. 3 & S2)
+# Double-well dipole (Figs. 3 and S2)
 # ---------------------------------------------------------------------------
 
 
-def _dvr_1d_basis(x_max: float, n_grid: int):
-    r"""Colbert--Miller sine-DVR grid on $(-x_{\max}, x_{\max})$ with exact parity symmetry.
+def _sine_dvr(x_max: float, n_grid: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""Grid, $-d^2/dx^2$ and $d/dx$ of the sine DVR on $(-x_{\max}, x_{\max})$.
 
-    Even `n_grid` gives a symmetric grid $x_{N-1-j} = -x_j$ with exact kinetic
-    energy matrix and diagonal position operator $V(x_j)$.
+    The particle-in-a-box functions $\phi_a(y) = \sqrt{2/L}\sin(a\pi y/L)$ have
+    $\langle\phi_a|\phi_b'\rangle = 4ab/[L(a^2 - b^2)]$ for odd $a + b$ and zero
+    otherwise. The symmetric orthogonal sine transform maps them to grid points.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    L = 2.0 * x_max
-    idx = jnp.arange(1, n_grid + 1, dtype=rdtype)
-    dx = L / (n_grid + 1)
-    x = -x_max + idx * dx
-    # Exact sine-DVR second-derivative matrix (-d^2/dx^2) on (0, L):
-    # T_ij = (pi/L)^2 * [ (2*(N+1)^2 + 1)/3 - 1/sin^2(pi*i/(N+1)) ] / 2   (i == j)
-    #      = (pi/L)^2 * (-1)^(i-j) * [ 1/sin^2(pi*(i-j)/(2*(N+1))) - 1/sin^2(pi*(i+j)/(2*(N+1))) ] / 2
-    N1 = float(n_grid + 1)
-    scale = (math.pi / L) ** 2 * 0.5
-    diff = idx[:, None] - idx[None, :]
-    summ = idx[:, None] + idx[None, :]
-    safe_diff = jnp.where(diff == 0.0, 1.0, diff)
-    s_diff = jnp.sin(math.pi * safe_diff / (2.0 * N1))
-    s_sum = jnp.sin(math.pi * summ / (2.0 * N1))
-    parity_sign = jnp.where((jnp.round(diff).astype(jnp.int32) & 1) == 0, 1.0, -1.0)
-    off = scale * parity_sign * (1.0 / (s_diff * s_diff) - 1.0 / (s_sum * s_sum))
-    diag = scale * ((2.0 * N1 * N1 + 1.0) / 3.0 - 1.0 / (jnp.sin(math.pi * idx / N1) ** 2))
-    minus_d2 = jnp.where(diff == 0.0, diag, off)
+    a = np.arange(1, n_grid + 1)
+    length = 2.0 * x_max
+    x = -x_max + a * length / (n_grid + 1)
+    S = math.sqrt(2.0 / (n_grid + 1)) * np.sin(np.pi * np.outer(a, a) / (n_grid + 1))
+    odd = (a[:, None] + a[None, :]) % 2 == 1
+    gap = np.where(odd, a[:, None] ** 2 - a[None, :] ** 2, 1)
+    d1 = np.where(odd, 4.0 * np.outer(a, a) / (length * gap), 0.0)
+    return x, (S * (np.pi * a / length) ** 2) @ S, S @ d1 @ S
 
-    # First-derivative matrix (-i d/dx) in sine basis:
-    # <phi_a | d/dx | phi_b> = (2/L) * (2 a b / (a^2 - b^2)) when a+b odd, else 0;
-    # transform to DVR via orthogonal sine transform S_{j, a} = sqrt(2/(N+1)) sin(pi j a / (N+1)).
-    a_idx = jnp.arange(1, n_grid + 1, dtype=rdtype)
-    S = math.sqrt(2.0 / N1) * jnp.sin(math.pi * jnp.outer(idx, a_idx) / N1)
-    ab_sum = a_idx[:, None] + a_idx[None, :]
-    odd = (jnp.round(ab_sum).astype(jnp.int32) & 1) == 1
-    denom = jnp.where(odd, a_idx[:, None] ** 2 - a_idx[None, :] ** 2, 1.0)
-    d1_sine = jnp.where(odd, (4.0 / L) * (a_idx[:, None] * a_idx[None, :]) / denom, 0.0)
-    # Note: int_0^L sin(a pi y/L) d/dy sin(b pi y/L) dy = (2/L) * (-2ab/(a^2-b^2)) * (L/2) = -2ab/(a^2-b^2) * 2/L?
-    # Let's check: d/dy sin(b pi y/L) = (b pi/L) cos(b pi y/L).
-    # (2/L) int_0^L sin(a pi y/L) (b pi/L) cos(b pi y/L) dy
-    # = (2b/L) * [ 2a / (a^2 - b^2) ] when a+b odd = (4ab / (L*(a^2-b^2))).
-    # Check sign for a=1, b=2: sin(pi y/L) * 2pi/L cos(2pi y/L). Near y=0 positive, near y=L/2 negative, integral is NEGATIVE!
-    # Indeed 4*1*2 / (1 - 4) = -8/3 < 0! Exact!
-    d1_dvr = S @ d1_sine @ S.T
-    p_op = -1j * d1_dvr
-    return x, minus_d2, p_op
+
+class MatterBasis(NamedTuple):
+    r"""Lowest eigenstates of a symmetric double well, alternating even and odd.
+
+    Attributes:
+        energies: Eigenvalues, ascending, of shape `(n_m,)`.
+        x_powers: Matrices of $x, x^2, x^3, x^4$, of shape `(4, n_m, n_m)`.
+        ddx: Real antisymmetric matrix of $d/dx$, so that $\hat{p} = -i\hbar\,$`ddx`.
+    """
+
+    energies: Array
+    x_powers: Array
+    ddx: Array
 
 
 def double_well_matter_eigenbasis(
     *,
     lam: float,
     mu: float,
-    mass: float = 1.0,
+    mass: Array | float = 1.0,
     hbar: float = 1.0,
-    quad_shift: float = 0.0,
+    quad_shift: Array | float = 0.0,
     n_m: int = 24,
     n_grid: int = 240,
-    x_max: float | None = None,
-) -> tuple[Array, Array, Array, Array, Array, Array, Array]:
-    r"""Solve the 1D double-well matter Hamiltonian on a parity-exact sine-DVR grid.
+    x_max: float = 4.0,
+) -> MatterBasis:
+    r"""Lowest `n_m` eigenstates of $\hat{p}^2/2m + (\text{quad\_shift} - \lambda/2)x^2 + \mu x^4/4$.
 
-    Solves $h_m = \frac{\hat{p}^2}{2 m} + (-\frac{\lambda}{2} + \text{quad\_shift}) x^2
-    + \frac{\mu}{4} x^4$ and returns `(evals, parities, X1, X2, X3, X4, P1)` in the
-    lowest `n_m` exact matter eigenstates (with exact $\pm 1$ parity labels).
+    The even and odd blocks of the reflection-symmetric sine-DVR grid are solved
+    separately. Bound states of a symmetric one-dimensional well alternate in
+    parity, so state $i$ has parity $(-1)^i$. `n_m` and `n_grid` must be even.
+    The box $|x| < x_{\max}$ must contain the states with a wide margin: in the
+    AD frame the coordinate is displaced by $\xi_g\hat{\pi}$.
     """
-    if x_max is None:
-        x0 = math.sqrt(max(lam, 1.0) / max(mu, 1e-6))
-        # Tight enough for deep wells (e.g. lam=50, mu=95, x0=0.725 -> x_max=2.4)
-        # while wide enough for shallow wells (lam=3, mu=3.85, x0=0.883 -> x_max=4.2).
-        x_max = max(2.8 * x0, 2.2) if lam >= 20.0 else max(3.5 * x0, 4.2)
-    x, minus_d2, p_dvr = _dvr_1d_basis(x_max, n_grid)
-    V = (-0.5 * lam + quad_shift) * (x * x) + 0.25 * mu * (x**4)
-    H_m = (hbar * hbar / (2.0 * mass)) * minus_d2 + jnp.diag(V)
-
-    # Split H_m into exact even/odd parity blocks via symmetric reflection R: x_j -> -x_j
+    if n_m % 2 or n_grid % 2 or n_m > n_grid:
+        raise ValueError("n_m and n_grid must be even with n_m <= n_grid")
+    x, minus_d2, d1 = _sine_dvr(x_max, n_grid)
+    H = (hbar * hbar / (2.0 * mass)) * minus_d2 + jnp.diag((quad_shift - 0.5 * lam) * x**2 + 0.25 * mu * x**4)
     half = n_grid // 2
-    # Construct orthonormal even/odd basis on the left half j=0..half-1 and mirrored right half
-    H_ll = H_m[:half, :half]
-    H_lr = H_m[:half, ::-1][:, :half]
-    H_even = H_ll + H_lr
-    H_odd = H_ll - H_lr
-    ev_e, vec_e = jnp.linalg.eigh(H_even)
-    ev_o, vec_o = jnp.linalg.eigh(H_odd)
-
-    inv_rt2 = 1.0 / math.sqrt(2.0)
-    full_e = inv_rt2 * jnp.concatenate([vec_e, vec_e[::-1, :]], axis=0)
-    full_o = inv_rt2 * jnp.concatenate([vec_o, -vec_o[::-1, :]], axis=0)
-
-    all_ev = jnp.concatenate([ev_e, ev_o])
-    all_vec = jnp.concatenate([full_e, full_o], axis=1)
-    all_par = jnp.concatenate(
-        [jnp.zeros((half,), dtype=jnp.int32), jnp.ones((half,), dtype=jnp.int32)]
-    )
-    order = jnp.argsort(all_ev)[:n_m]
-    evals = all_ev[order]
-    U = all_vec[:, order]
-    parities = all_par[order]
-
-    X1 = U.T @ (x[:, None] * U)
-    X2 = U.T @ ((x * x)[:, None] * U)
-    X3 = U.T @ ((x**3)[:, None] * U)
-    X4 = U.T @ ((x**4)[:, None] * U)
-    P1 = hbar * (U.T.astype(p_dvr.dtype) @ (p_dvr @ U.astype(p_dvr.dtype)))
-    return evals, parities, X1, X2, X3, X4, P1
+    left, mirror = H[:half, :half], H[:half, :half - 1 : -1]
+    states = []
+    energies = []
+    for sign in (1.0, -1.0):
+        evals, evecs = jnp.linalg.eigh(left + sign * mirror)
+        evecs = evecs[:, : n_m // 2]
+        states.append(jnp.concatenate([evecs, sign * evecs[::-1]]) / math.sqrt(2.0))
+        energies.append(evals[: n_m // 2])
+    U = jnp.stack(states, axis=-1).reshape(n_grid, n_m)
+    x_powers = jnp.einsum("ja,kj,jb->kab", U, x ** np.arange(1, 5)[:, None], U)
+    return MatterBasis(jnp.stack(energies, axis=-1).ravel(), x_powers, U.T @ d1 @ U)
 
 
 def double_well_cavity_spectrum(
@@ -598,148 +461,72 @@ def double_well_cavity_spectrum(
     frame: Literal["ad", "pzw", "coulomb"] = "ad",
     n_states: int = 8,
     n_grid: int = 240,
-    x_max: float | None = None,
-    photon_power: Literal["truncated", "projected"] = "truncated",
+    x_max: float = 4.0,
 ) -> Array:
-    r"""Low-energy spectrum of a double-well dipole $V(x) = -\frac{\lambda}{2} x^2 + \frac{\mu}{4} x^4$ coupled to a cavity.
+    r"""Lowest energies of a dipole in $V(x) = -\lambda x^2/2 + \mu x^4/4$ coupled to one cavity mode.
 
-    Exploits exact $\mathbb{Z}_2$ light--matter parity $(x, p, \hat{b}) \to (-x, -p, -\hat{b})$
-    to block-diagonalize the Hilbert space into even and odd parity sectors.
-    Supports `frame="ad"` (Eq. 5 / S19), `frame="pzw"` (Eq. S20), and
-    `frame="coulomb"` (Eq. 2).
+    `frame="ad"` uses Eq. (S30) with the quartic expansion of
+    $V(x + \xi_g\hat{\pi})$ in powers of the truncated $\hat{\pi}$,
+    `frame="pzw"` Eq. (S31) and `frame="coulomb"` Eq. (S21). Each matter factor is
+    represented in the lowest `n_m` eigenstates of the matter part of its frame
+    and each photon factor in the Fock states up to `n_c`.
+
+    The photon phase rotation $\hat{b} \to i\hat{b}$ makes all three matrices real.
+    The parity $(x, p, \hat{b}) \to (-x, -p, -\hat{b})$ splits them into two blocks.
+    Converged excitation energies agree between the frames. Absolute energies in
+    the PZW frame lie $\hbar(\Omega - \omega_c)/2$ above the other two, which
+    drop the zero-point energy after the Bogoliubov transformation.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    g_val = float(g)
-    ad = ad_frame_params(g_val, omega_c=omega_c, mass=mass, hbar=hbar, polarization="linear")
+    g = jnp.asarray(g, dtype=float)
+    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar)
+    b = _ladder(n_c)
+    number, q = b.T @ b, b + b.T
+    eye_m, eye_p = jnp.eye(n_m), jnp.eye(n_c + 1)
 
-    # Apply diagonal photon gauge rotation S = diag(i^n) which commutes with n_op and parity:
-    # S^dag pi S = x_b (real symmetric) and S^dag x_b S = -i(b^dag - b), rendering all three
-    # frames (AD, PZW, Coulomb) 100% real symmetric float64 matrices!
-    if frame == "ad":
-        ev_m, par_m, X1, X2, X3, _, _ = double_well_matter_eigenbasis(
-            lam=lam,
-            mu=mu,
-            mass=float(ad.m_eff),
-            hbar=hbar,
-            quad_shift=0.0,
-            n_m=n_m,
-            n_grid=n_grid,
-            x_max=x_max,
+    def matter(**kwargs):
+        return double_well_matter_eigenbasis(
+            lam=lam, mu=mu, hbar=hbar, n_m=n_m, n_grid=n_grid, x_max=x_max, **kwargs
         )
-        _, n_op, _, _ = photon_operators(n_c, dtype=rdtype)
-        xb1, xb2, xb3, xb4 = _photon_x_powers(n_c, mode=photon_power, dtype=rdtype)
-        xi = float(ad.xi_g)
-        omega_ph = float(ad.omega_dressed)
-        m_terms = [
-            jnp.diag(ev_m),
-            jnp.eye(n_m, dtype=rdtype),
-            (-lam * xi) * X1 + (mu * xi) * X3,
-            jnp.eye(n_m, dtype=rdtype),
-            (1.5 * mu * xi * xi) * X2,
-            (mu * (xi**3)) * X1,
-            jnp.eye(n_m, dtype=rdtype),
-        ]
-        p_terms = [
-            jnp.eye(n_c + 1, dtype=rdtype),
-            (hbar * omega_ph) * n_op,
-            xb1,
-            (-0.5 * lam * xi * xi) * xb2,
-            xb2,
-            xb3,
-            (0.25 * mu * (xi**4)) * xb4,
+
+    if frame == "ad":
+        energies, (x1, x2, x3, _), _ = matter(mass=ad.m_eff)
+        xi, q2 = ad.xi_g, q @ q
+        photon_energy = hbar * ad.omega_dressed
+        coupling = [
+            (xi * (mu * x3 - lam * x1), q),
+            (xi**2 * (1.5 * mu * x2 - 0.5 * lam * eye_m), q2),
+            (mu * xi**3 * x1, q2 @ q),
+            (0.25 * mu * xi**4 * eye_m, q2 @ q2),
         ]
     elif frame == "pzw":
-        ev_m, par_m, X1, _, _, _, _ = double_well_matter_eigenbasis(
-            lam=lam,
-            mu=mu,
-            mass=mass,
-            hbar=hbar,
-            quad_shift=mass * g_val * g_val,
-            n_m=n_m,
-            n_grid=n_grid,
-            x_max=x_max,
-        )
-        _, n_op, x_b, _ = photon_operators(n_c, dtype=rdtype)
-        coup = g_val * math.sqrt(mass * hbar * omega_c)
-        m_terms = [
-            jnp.diag(ev_m),
-            jnp.eye(n_m, dtype=rdtype),
-            coup * X1,
-        ]
-        p_terms = [
-            jnp.eye(n_c + 1, dtype=rdtype),
-            (hbar * omega_c) * n_op,
-            x_b,
-        ]
+        energies, (x1, *_), _ = matter(mass=mass, quad_shift=mass * g * g)
+        photon_energy = hbar * omega_c
+        coupling = [(g * math.sqrt(mass * hbar * omega_c) * x1, q)]
     elif frame == "coulomb":
-        ev_m, par_m, _, _, _, _, P1 = double_well_matter_eigenbasis(
-            lam=lam,
-            mu=mu,
-            mass=mass,
-            hbar=hbar,
-            quad_shift=0.0,
-            n_m=n_m,
-            n_grid=n_grid,
-            x_max=x_max,
-        )
-        b_op, n_op, _, _ = photon_operators(n_c, dtype=rdtype)
-        # P1 = -i * d1_mat (purely imaginary Hermitian), S^dag x_b S = -i * (b^dag - b)
-        # => -g x_scale * P1 (x) (S^dag x_b S) = +g x_scale * (-P1.imag) (x) (b^dag - b) (pure real!)
-        m_terms = [
-            jnp.diag(ev_m),
-            jnp.eye(n_m, dtype=rdtype),
-            (-g_val * float(ad.x_scale)) * P1.imag,
-        ]
-        p_terms = [
-            jnp.eye(n_c + 1, dtype=rdtype),
-            (hbar * float(ad.omega_dressed)) * n_op,
-            b_op.T - b_op,
-        ]
+        energies, _, ddx = matter(mass=mass)
+        photon_energy = hbar * ad.omega_dressed
+        coupling = [(g * ad.x_scale * hbar * ddx, b.T - b)]
     else:
         raise ValueError(f"Unknown frame {frame!r}; expected 'ad', 'pzw', or 'coulomb'.")
+    terms = [(jnp.diag(energies), eye_p), (eye_m, photon_energy * number), *coupling]
 
-    # Parity-resolved block diagonalization: total parity = (par_m + n_photon) % 2
-    p_par = jnp.arange(n_c + 1, dtype=jnp.int32) & 1
-    m_even = jnp.where(par_m == 0)[0]
-    m_odd = jnp.where(par_m == 1)[0]
-    p_even = jnp.where(p_par == 0)[0]
-    p_odd = jnp.where(p_par == 1)[0]
-
-    def _assemble_sector(m_a, p_a, m_b, p_b):
-        na = int(m_a.shape[0] * p_a.shape[0])
-        nb = int(m_b.shape[0] * p_b.shape[0])
-        H_aa = jnp.zeros((na, na), dtype=rdtype)
-        H_ab = jnp.zeros((na, nb), dtype=rdtype)
-        H_bb = jnp.zeros((nb, nb), dtype=rdtype)
-        for M, P in zip(m_terms, p_terms, strict=True):
-            if na > 0:
-                H_aa = H_aa + jnp.kron(M[jnp.ix_(m_a, m_a)], P[jnp.ix_(p_a, p_a)])
-            if nb > 0:
-                H_bb = H_bb + jnp.kron(M[jnp.ix_(m_b, m_b)], P[jnp.ix_(p_b, p_b)])
-            if na > 0 and nb > 0:
-                H_ab = H_ab + jnp.kron(M[jnp.ix_(m_a, m_b)], P[jnp.ix_(p_a, p_b)])
-        if na == 0:
-            return H_bb
-        if nb == 0:
-            return H_aa
-        return jnp.block([[H_aa, H_ab], [H_ab.T, H_bb]])
-
-    H_sec_even = _assemble_sector(m_even, p_even, m_odd, p_odd)
-    H_sec_odd = _assemble_sector(m_even, p_odd, m_odd, p_even)
-
-    ev_even = jnp.linalg.eigvalsh(H_sec_even) if H_sec_even.shape[0] > 0 else jnp.empty((0,), dtype=rdtype)
-    ev_odd = jnp.linalg.eigvalsh(H_sec_odd) if H_sec_odd.shape[0] > 0 else jnp.empty((0,), dtype=rdtype)
-    evals = jnp.sort(jnp.concatenate([ev_even, ev_odd]))
-    return evals[:n_states]
+    matter_index, photon_index = np.divmod(np.arange(n_m * (n_c + 1)), n_c + 1)
+    evals = []
+    for parity in (0, 1):
+        keep = (matter_index + photon_index) % 2 == parity
+        i, n = matter_index[keep], photon_index[keep]
+        block = sum(m[i[:, None], i[None, :]] * p[n[:, None], n[None, :]] for m, p in terms)
+        evals.append(jnp.linalg.eigvalsh(block))
+    return jnp.sort(jnp.concatenate(evals))[:n_states]
 
 
 # ---------------------------------------------------------------------------
-# Factorized BosonGaussian variational solver in the AD frame
+# Product ansatz with a squeezed photon vacuum in the AD frame
 # ---------------------------------------------------------------------------
 
 
 class ADGaussianResult(NamedTuple):
-    r"""Result of optimizing the factorized AD-frame ansatz $|\psi_U\rangle \otimes |\Psi_b(0, \Gamma_b)\rangle$."""
+    r"""Optimum of the AD-frame product ansatz $|\psi_k\rangle \otimes |\Gamma_b\rangle$."""
 
     energy: Array
     photon_state: BosonGaussian
@@ -760,59 +547,48 @@ def ad_gaussian_photon_periodic(
     m_cut: int = 20,
     n_iters: int = 30,
 ) -> ADGaussianResult:
-    r"""Self-consistent Gaussian-photon variational ground state in the AD frame for $V(x)=v[1+\cos(Kx)]$.
+    r"""Variational energy of a Bloch state times a squeezed photon vacuum in the AD frame.
 
-    Optimizes $|\Psi_U\rangle = |\psi_{k, U}\rangle \otimes |\Psi_b(0, \Gamma_b(r))\rangle$
-    where $|\Psi_b\rangle$ is a `gaussianx.vqs.BosonGaussian` squeezed vacuum
-    with $\Gamma_b = \mathrm{diag}(e^{2r}, e^{-2r})$ so $\langle \hat{\pi}^2 \rangle = e^{-2r}$,
-    $\langle \cos(K\xi_g \hat{\pi}) \rangle = \exp(-\tfrac{1}{2} K^2 \xi_g^2 e^{-2r})$,
-    and $\langle \hat{b}^\dagger \hat{b} \rangle = \sinh^2 r$.
+    The photon state is a `gaussianx.vqs.BosonGaussian` with zero displacement and
+    $\Gamma_b = \mathrm{diag}(1/s, s)$ in the quadratures
+    $(\hat{b} + \hat{b}^\dagger, \hat{\pi})$, so $s = \langle\hat{\pi}^2\rangle = e^{-2r}$. Then
+    $\langle\cos(K\xi_g\hat{\pi})\rangle = e^{-K^2\xi_g^2 s/2}$,
+    $\langle\sin(K\xi_g\hat{\pi})\rangle = 0$ and
+    $\langle\hat{b}^\dagger\hat{b}\rangle = (s + 1/s - 2)/4$. The energy
+
+    $$
+    E(s) = \min_\psi \langle\psi|\frac{\hat{p}^2}{2m_{\mathrm{eff}}} + v
+    + v e^{-K^2\xi_g^2 s/2}\cos Kx|\psi\rangle
+    + \frac{\hbar\Omega}{4}\left(s + \frac{1}{s} - 2\right)
+    $$
+
+    is an upper bound on the exact energy at this $k$ for every $s$. The
+    stationarity condition $1/s^2 = 1 - 2K^2\xi_g^2\, c\, e^{-K^2\xi_g^2 s/2}/\hbar\Omega$
+    with $c = v\langle\psi|\cos Kx|\psi\rangle \le 0$ is iterated `n_iters` times
+    from the vacuum $s = 1$.
     """
-    rdtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar, polarization="linear")
-    K = 2.0 * math.pi / d
-    alpha2 = (K * float(ad.xi_g)) ** 2
-    n_pw = 2 * m_cut + 1
-    ones_off = jnp.ones((n_pw - 1,), dtype=rdtype)
-    cos_m = 0.5 * (jnp.diag(ones_off, k=1) + jnp.diag(ones_off, k=-1))
-    m_idx = jnp.arange(-m_cut, m_cut + 1, dtype=rdtype)
-    p_diag = hbar * (k + m_idx * K)
-    kin = (p_diag * p_diag) / (2.0 * float(ad.m_eff)) + v
+    ad = ad_frame_params(g, omega_c=omega_c, mass=mass, hbar=hbar)
+    p, cos_x, _ = _plane_waves(k, d, m_cut, hbar)
+    kinetic = jnp.diag(p * p / (2.0 * ad.m_eff) + v)
+    alpha2 = (2.0 * math.pi / d * ad.xi_g) ** 2
+    photon_energy = hbar * ad.omega_dressed
 
-    # Self-consistent minimization over squeezing variance s = exp(-2r) = <pi^2> > 0
-    s_var = 1.0
-    for _ in range(n_iters):
-        dw_factor = math.exp(-0.5 * alpha2 * s_var)
-        H_m = jnp.diag(kin) + (v * dw_factor) * cos_m
-        _, evecs = jnp.linalg.eigh(H_m)
-        psi0 = evecs[:, 0]
-        c_exp = float(v * jnp.dot(psi0, cos_m @ psi0))  # negative near potential minimum
-        # Minimize E(s) = (hbar*Omega/4)*(s + 1/s - 2) + c_exp * exp(-0.5 * alpha2 * s)
-        # Stationarity: (hbar*Omega/4)*(1 - 1/s^2) - 0.5 * alpha2 * c_exp * exp(-0.5*alpha2*s) = 0
-        # => 1/s^2 = 1 - (2 * alpha2 * c_exp / (hbar * Omega)) * exp(-0.5 * alpha2 * s)
-        # Note c_exp < 0, so RHS > 1 and s < 1 (pi-quadrature squeezed to reduce potential broadening!).
-        rhs = 1.0 - (2.0 * alpha2 * c_exp / (hbar * float(ad.omega_dressed))) * math.exp(
-            -0.5 * alpha2 * s_var
-        )
-        s_var = 1.0 / math.sqrt(max(rhs, 1e-12))
+    def matter(s):
+        evals, evecs = jnp.linalg.eigh(kinetic + v * jnp.exp(-0.5 * alpha2 * s) * cos_x)
+        return evals[0], evecs[:, 0]
 
-    dw_factor = math.exp(-0.5 * alpha2 * s_var)
-    H_m = jnp.diag(kin) + (v * dw_factor) * cos_m
-    e_m = float(jnp.linalg.eigvalsh(H_m)[0])
-    r = -0.5 * math.log(s_var)
-    n_ph = math.sinh(r) ** 2
-    # BosonGaussian convention: Gamma_b = diag(Var(X), Var(P)) with X = (b+b^dag)/sqrt(2), P = i(b^dag-b)/sqrt(2)
-    # so Var(X) = 1/s_var = exp(2r), Var(P) = s_var = exp(-2r), det(Gamma_b) = 1.
-    photon_state = BosonGaussian(
-        Delta_R=jnp.zeros((2,), dtype=rdtype),
-        Gamma_b=jnp.diag(jnp.asarray([1.0 / s_var, s_var], dtype=rdtype)),
-    )
-    e_tot = e_m + hbar * float(ad.omega_dressed) * n_ph
+    def update(_, s):
+        _, psi = matter(s)
+        c = v * psi @ cos_x @ psi
+        return (1.0 - 2.0 * alpha2 * c * jnp.exp(-0.5 * alpha2 * s) / photon_energy) ** -0.5
+
+    s = jax.lax.fori_loop(0, n_iters, update, jnp.ones_like(alpha2))
+    n_ph = 0.25 * (s + 1.0 / s - 2.0)
     return ADGaussianResult(
-        energy=jnp.asarray(e_tot, dtype=rdtype),
-        photon_state=photon_state,
-        squeezing_r=jnp.asarray(r, dtype=rdtype),
-        mean_photon_number=jnp.asarray(n_ph, dtype=rdtype),
+        energy=matter(s)[0] + photon_energy * n_ph,
+        photon_state=BosonGaussian(Delta_R=jnp.zeros(2), Gamma_b=jnp.diag(jnp.stack([1.0 / s, s]))),
+        squeezing_r=-0.5 * jnp.log(s),
+        mean_photon_number=n_ph,
         ad=ad,
     )
 
@@ -821,6 +597,7 @@ __all__ = [
     "ADFrameParams",
     "ADGaussianResult",
     "ADTightBindingParams",
+    "MatterBasis",
     "MultimodeADParams",
     "ad_frame_params",
     "ad_gaussian_photon_periodic",
@@ -832,7 +609,5 @@ __all__ = [
     "periodic_bloch_bands",
     "periodic_cavity_spectrum",
     "periodic_coulomb_tight_binding_spectrum",
-    "photon_operators",
-    "photon_pi_powers",
-    "photon_pi_trig",
+    "photon_displacement",
 ]
