@@ -9,8 +9,13 @@ functional re-exports (`lbfgs`, `riemannian_bb`, `riemannian_armijo`, `grassmann
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
+import jax
+import jax.numpy as jnp
+
+from .._compat import replace
 from ..gaussian.bosons import symplectic_geodesic_retract as symplectic_boson_retract
 from ..gaussian.fermions import (
     cayley_unitary as _cayley_unitary,
@@ -18,7 +23,13 @@ from ..gaussian.fermions import (
 )
 from ..geometry.manifolds import retract_orthonormal
 from ..vqs.gaussian_sum import GaussianSum
-from ._base import AbstractMinimizer, ManifoldProblem, Minimum, SolveResult
+from ._base import (
+    AbstractMinimizer,
+    ManifoldProblem,
+    Minimum,
+    SolveResult,
+    _tree_all_finite,
+)
 from .lbfgs import LBFGS, lbfgs
 from .lcgs import (
     BoutinBauer,
@@ -143,6 +154,62 @@ def minimize(
     return solver_obj.minimize(problem, x0)
 
 
+def minimize_multistart(
+    problem_or_H: Any,
+    starts: Any,
+    solver: str | AbstractMinimizer | None = None,
+    *,
+    vectorize: bool | None = None,
+    **kwargs,
+) -> SolveResult:
+    """Run `minimize` from a batch of starting points and return the lowest endpoint.
+
+    A start whose objective or endpoint is not finite is discarded. The lowest remaining
+    endpoint is returned even when it exhausted its budget: check `converged`. If every start
+    is discarded, the result holds non-finite values and `converged` is false. Usable under
+    `jit` and `vmap`. Each call outside `jit` compiles anew, so wrap repeated solves in one
+    jitted function of their parameters.
+
+    Parameters
+    ----------
+    problem_or_H : ManifoldProblem, Hamiltonian, or callable
+        Objective, as for `minimize`.
+    starts : PyTree
+        Starting points stacked along a leading axis of every leaf.
+    solver : str, AbstractMinimizer, or None, optional
+        Minimizer, as for `minimize`.
+    vectorize : bool or None, optional
+        Run all starts together under `jax.vmap`, where each `while_loop` continues until the
+        slowest start stops, or one after another in a compiled `jax.lax.map`. By default
+        vectorize on a GPU only: on a CPU the batched linear algebra rarely repays the steps
+        spent on starts that have already stopped.
+    **kwargs
+        Remaining keyword arguments of `minimize` (`T`, `tol`, `max_steps`, solver options).
+
+    Returns
+    -------
+    SolveResult
+        Result of the winning start. Its `aux` holds the final objective of every start, with
+        NaN for discarded ones.
+    """
+    if vectorize is None:
+        vectorize = jax.default_backend() == "gpu"
+
+    def solve(x0):
+        return minimize(problem_or_H, x0, solver, **kwargs)
+
+    run_all = jax.vmap(solve) if vectorize else partial(jax.lax.map, solve)
+    runs = jax.jit(run_all)(starts)
+    usable = jnp.isfinite(runs.objective) & jax.vmap(_tree_all_finite)(runs.value)
+    winner = jnp.argmin(jnp.where(usable, runs.objective, jnp.inf))
+    best = jax.tree.map(lambda leaf: leaf[winner], replace(runs, aux=None))
+    return replace(
+        best,
+        converged=best.converged & usable[winner],
+        aux=jnp.where(usable, runs.objective, jnp.nan),
+    )
+
+
 __all__ = [
     "AbstractMinimizer",
     "BoutinBauer",
@@ -166,6 +233,7 @@ __all__ = [
     "minimize",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
+    "minimize_multistart",
     "minimize_projected_gaussian_sum",
     "perturb_sites",
     "project_pure_fermion",

@@ -30,13 +30,16 @@ from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 import numpy as np
 
+from .._compat import replace
 from ..gaussian import bosons, fermions, metaplectic
 from ..geometry.manifolds import polar_retract
 from ..minimizers import (
+    AbstractMinimizer,
     ManifoldProblem,
     RiemannianArmijo,
     RiemannianBB,
     RiemannianCG,
+    minimize_multistart,
 )
 
 
@@ -672,7 +675,8 @@ class PurificationResult:
     converged : Array
         Boolean convergence flag of the winning restart.
     all_values : Array
-        Array of final objective values across all restarts (shape `(n_restarts,)`).
+        Array of final objective values across all restarts (shape `(n_restarts,)`), NaN for a
+        restart that ended at a non-finite point.
     """
 
     value: Array
@@ -749,23 +753,30 @@ def _build_minimizer(
     raise ValueError(f"Unknown method {method!r}; expected 'rcg', 'rbb', or 'armijo'.")
 
 
-def _run_multistart(
-    manifold,
-    obj_fn,
+def _minimize_over_ancilla(
+    problem: ManifoldProblem,
+    solver: AbstractMinimizer,
     M_starts: Array,
+    G_pure0: Array,
+    n_phys: int,
     *,
-    method: Literal["rcg", "rbb", "armijo"],
-    tol: float,
-    max_steps: int,
-):
-    r"""Compile and `vmap` a Layer-3 Riemannian minimizer across `M_starts`."""
-    problem = ManifoldProblem.from_manifold(manifold, obj_fn)
-    solver = _build_minimizer(method, tol=tol, max_steps=max_steps)
+    transpose_sign: float,
+) -> PurificationResult:
+    r"""Minimize over ancillary transformations $M$ and rebuild the purified covariance.
 
-    def _solve_one(M0: Array):
-        return solver.minimize(problem, M0)
-
-    return jax.jit(jax.vmap(_solve_one))(M_starts)
+    `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
+    """
+    res = minimize_multistart(problem, M_starts, solver)
+    G_opt = _apply_ancilla_congruence(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
+    return PurificationResult(
+        value=res.objective,
+        M_opt=res.value,
+        Gamma_pure=0.5 * (G_opt + transpose_sign * G_opt.T),
+        residual=res.residual,
+        steps=res.steps,
+        converged=res.converged,
+        all_values=res.aux,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -805,7 +816,7 @@ def gaussian_eop_boson(
         Mode counts in purifying subsystems $A'$ and $B'$. Default to `n_A` and `n_B`
         (minimal purification of Conjecture 2).
     n_restarts : int, default=8
-        Number of parallel `vmap` restarts (first restart starts at the canonical purification).
+        Number of restarts (the first starts at the canonical purification).
     init_scale : float, default=0.6
         Frobenius scale of random $\mathfrak{sp}(2N_{\mathrm{anc}}, \mathbb{R})$ perturbations.
     method : {'rcg', 'rbb', 'armijo'}, default='rcg'
@@ -848,19 +859,13 @@ def gaussian_eop_boson(
     M_starts = _sample_sp_starts(
         jax.random.PRNGKey(seed), n_anc, n_restarts, init_scale, G_pure0.dtype
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_anc)
-    G_opt = 0.5 * (G_opt + G_opt.T)
-    return PurificationResult(
-        value=res.objective[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+    return _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=1.0,
     )
 
 
@@ -916,19 +921,13 @@ def gaussian_eop_fermion(
         G_pure0.dtype,
         include_reflections=include_reflections,
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_anc)
-    G_opt = 0.5 * (G_opt - G_opt.T)
-    return PurificationResult(
-        value=res.objective[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=res.objective,
+    return _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=-1.0,
     )
 
 
@@ -966,20 +965,18 @@ def gaussian_cop_boson(
     M_starts = _sample_sp_starts(
         jax.random.PRNGKey(seed), n_a, n_restarts, init_scale, G_pure0.dtype
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_a)
-    G_opt = 0.5 * (G_opt + G_opt.T)
-    all_c = jnp.sqrt(jnp.maximum(res.objective, 0.0))
-    return PurificationResult(
-        value=all_c[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=all_c,
+    res = _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=1.0,
+    )
+    return replace(
+        res,
+        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
+        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
     )
 
 
@@ -1031,20 +1028,18 @@ def gaussian_cop_fermion(
         G_pure0.dtype,
         include_reflections=include_reflections,
     )
-    res = _run_multistart(manifold, obj_fn, M_starts, method=method, tol=tol, max_steps=max_steps)
-    best_i = jnp.argmin(res.objective)
-    M_opt = res.value[best_i]
-    G_opt = _apply_ancilla_congruence(G_pure0, M_opt, n_phys, n_a)
-    G_opt = 0.5 * (G_opt - G_opt.T)
-    all_c = jnp.sqrt(jnp.maximum(res.objective, 0.0))
-    return PurificationResult(
-        value=all_c[best_i],
-        M_opt=M_opt,
-        Gamma_pure=G_opt,
-        residual=res.residual[best_i],
-        steps=res.steps[best_i],
-        converged=res.converged[best_i],
-        all_values=all_c,
+    res = _minimize_over_ancilla(
+        ManifoldProblem.from_manifold(manifold, obj_fn),
+        _build_minimizer(method, tol=tol, max_steps=max_steps),
+        M_starts,
+        G_pure0,
+        n_phys,
+        transpose_sign=-1.0,
+    )
+    return replace(
+        res,
+        value=jnp.sqrt(jnp.maximum(res.value, 0.0)),
+        all_values=jnp.sqrt(jnp.maximum(res.all_values, 0.0)),
     )
 
 
