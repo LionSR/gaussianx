@@ -2,7 +2,7 @@
 
 # Reproducing the papers
 
-The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 43 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 44 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
 
 ## Reproduction criteria
 
@@ -204,7 +204,24 @@ To isolate a discrepancy in a transformed state, check the [conditional displace
 | Wahl et al. (2014) · [Fig. 12][chiral.1405-fig12] | [Boundary spectrum and edge coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-12) | All three panels. The two bands coincide for each $\eta$. The edge coupling near $k_y=\pi/2$ falls to $1.45\times10^{-42}$ at $N=100$. |
 | Wahl et al. (2014) · [Fig. 13][chiral.1405-fig13] | [Two chiral modes](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-13) | Projecting the rounded covariance back to a physical state gives a purity defect of $1.1\times10^{-15}$ and preserves $C=+2$. |
 
-[GfPEPS data and instructions](gfpeps/README.md) · Overview PDFs for [Kraus (2010)](gfpeps/fig1_kraus_0904_gfpeps.pdf), [Wahl (2013)](gfpeps/fig2_wahl_1308_chiral.pdf) and [Wahl (2014)](gfpeps/fig3_wahl_1405_boundary.pdf).
+## Gauged fermionic PEPS
+
+| Published figure | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| Zohar et al. (2015) · [Fig. 4][confinement.fig4] | [Bloch components](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-4) | A rotation by $\pi/2$ maps $R\to R$, $I\to P$ and $P\to-I$ to $5.6\times10^{-16}$. The paper gives no colour scale. |
+| Zohar et al. (2015) · [Fig. 5][confinement.fig5] | [Gapless lines](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-5) | Chern numbers $0$, $-2$, $+2$, $-2$ and $0$ on the sets A to E, as printed. |
+| Zohar et al. (2015) · [Fig. 6][confinement.fig6] | [Magic-point correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-6) | Exponential decay on $50\times50$ sites. Entries forbidden by the sublattice rule stay below $1.1\times10^{-17}$. |
+| Zohar et al. (2015) · [Fig. 8][confinement.fig8] | [Gap maps](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-8) | **Open.** Circumference 6 on the published $101\times71$ grid, with a minimum gap of $0.005$ at $t=0$. The two panels at circumference 8 are [not computed yet](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8). |
+| Zohar et al. (2015) · [Fig. 10][confinement.fig10] | [Loop correlator](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-10) | **Inferred.** The published points match at circumference 4 with the loops one row further apart. At the caption's circumference 6 phase A gives $3.4\times10^{-27}$ at $l_2=2$ where the plot shows about $3\times10^{-21}$. |
+| Zohar et al. (2015) · [Fig. 12][confinement.fig12] | [Wilson loops without matter](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-12) | Creutz ratio $0.6702$ in the confining phase, against $0.67$ in the paper. Below $5\times10^{-7}$ in the two perimeter-law phases. |
+| Zohar et al. (2015) · [Fig. 13][confinement.fig13] | [Gap against matter coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-13) | **Inferred.** Three curves agree to $0.005$. The curve labelled $(0,5)$ gives $0.852$ at $t=6.4$ against $0.72$ in the plot. The point $(0,3.5)$ gives $0.721$. |
+| Zohar et al. (2015) · [Fig. 14][confinement.fig14] | [Meson string](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-14) | $\ln\lvert\langle M^\dagger(21)\rangle\rvert=-67.7$, $-31.6$, $-17.8$ and $-34.1$ in A to D. |
+| Zohar et al. (2015) · [Fig. 16][confinement.fig16] | [Wilson loops with matter](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-16) | The largest loop gives $-\ln W=165.3$, $36.8$, $39.9$ and $90.9$ in A to D. |
+| Zohar et al. (2015) · [Fig. 17][confinement.fig17] | [Horseshoe order parameter](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-17) | $\ln\rho$ saturates at $-0.008$, $-1.08$ and $-4.40$ in A, C and D and falls to $-8.06$ in B. |
+| Zohar et al. (2015) · [Fig. 18][confinement.fig18] | [Cut along $z=1.5$](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-18) | Gaps within $0.012$ of six values read from the plot. Wilson loop, 't Hooft loop and meson follow the published curves. |
+| Zohar et al. (2015) · [Fig. 19][confinement.fig19] | [Wilson loop along a cut](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-19) | **Inferred.** Peak of $1.66\times10^{-3}$ at circumference 8, against $1.65\times10^{-3}$ in the plot. The paper does not state the circumference. |
+
+[GfPEPS data and instructions](gfpeps/README.md) · Overview PDFs for [Kraus (2010)](gfpeps/fig1_kraus_0904_gfpeps.pdf), [Wahl (2013)](gfpeps/fig2_wahl_1308_chiral.pdf) and [Wahl (2014)](gfpeps/fig3_wahl_1405_boundary.pdf). [Gauged GfPEPS data and instructions](gauged_gfpeps/README.md).
 
 ## Coordinate transformations
 
@@ -281,3 +298,15 @@ For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time an
 [chiral.1405-fig10]: https://arxiv.org/html/1405.0447v2#S2.F10
 [chiral.1405-fig12]: https://arxiv.org/html/1405.0447v2#S4.F12
 [chiral.1405-fig13]: https://arxiv.org/html/1405.0447v2#S4.F13
+[confinement.fig4]: https://arxiv.org/pdf/1507.08837v2#page=16
+[confinement.fig5]: https://arxiv.org/pdf/1507.08837v2#page=19
+[confinement.fig6]: https://arxiv.org/pdf/1507.08837v2#page=20
+[confinement.fig8]: https://arxiv.org/pdf/1507.08837v2#page=28
+[confinement.fig10]: https://arxiv.org/pdf/1507.08837v2#page=31
+[confinement.fig12]: https://arxiv.org/pdf/1507.08837v2#page=32
+[confinement.fig13]: https://arxiv.org/pdf/1507.08837v2#page=34
+[confinement.fig14]: https://arxiv.org/pdf/1507.08837v2#page=35
+[confinement.fig16]: https://arxiv.org/pdf/1507.08837v2#page=37
+[confinement.fig17]: https://arxiv.org/pdf/1507.08837v2#page=37
+[confinement.fig18]: https://arxiv.org/pdf/1507.08837v2#page=38
+[confinement.fig19]: https://arxiv.org/pdf/1507.08837v2#page=38

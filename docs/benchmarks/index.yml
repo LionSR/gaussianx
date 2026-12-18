@@ -36,6 +36,7 @@ cards:
   - purification
   - phase-space
   - chiral
+  - confinement
 
 notes: |-
   The [reproduction protocol and scoring criteria](protocol.md) apply to individual results. **S** is severity and **C** is confidence in the observed difference. Both run from 1 (low) to 5 (high). **Open** questions can have any score or none. See the [reproduction queue](queue.md) for what to run or check next.

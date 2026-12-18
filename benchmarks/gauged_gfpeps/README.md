@@ -1,0 +1,69 @@
+# Gauged Gaussian Fermionic PEPS (`arXiv:1507.08837`)
+
+Reproduction of the 12 numerical figures (Figs. 4–6, 8, 10, 12–14, 16–19; the others are schematics) in:
+
+> E. Zohar, M. Burrello, T. B. Wahl, and J. I. Cirac, *Fermionic projected entangled pair states and local U(1) gauge theories*, Ann. Phys. **363**, 385 (2015), [arXiv:1507.08837](https://arxiv.org/abs/1507.08837).
+
+Nine figures agree with the paper at the published sizes. Three need a remark and one is incomplete:
+
+- **Fig. 8** has its two $L_1 = 6$ panels on the published grid. The two $L_1 = 8$ panels are not computed yet.
+- **Fig. 10** agrees with the published points only for a cylinder of circumference $L_1 = 4$ and loops $l_2 + 1$ rows apart. With the caption's $L_1 = 6$ and loops $l_2$ rows apart the values differ by orders of magnitude. Both are plotted.
+- **Fig. 13** agrees for three of its four curves. The curve labelled $(y, z) = (0, 5)$ does not; the point $(0, 3.5)$ reproduces it and is plotted in grey.
+- **Fig. 19** agrees for $L_1 = 8$. The paper does not state the circumference.
+
+The [documentation page](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/) shows every figure next to the original.
+
+## Running the reproduction
+
+Render all figures from the cached data in `data/*.npz` (about 10 s; needs `pdftoppm` and `cwebp` for the docs images):
+
+```sh
+python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --plot-only
+```
+
+Recompute the stages that fit on a workstation (Figs. 4–6, 10, 12, 18, 19; about 10 minutes on 6 cores):
+
+```sh
+python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages matter,pure_gauge,cuts --workers 6 --force
+```
+
+The remaining stages are `gap_t0_L6`, `gap_t1_L6`, `gap_t0_L8`, `gap_t1_L8` (the four panels of Fig. 8), `gap_vs_t` and `gap_vs_t_alt` (Fig. 13) and `matter_gauge` (Figs. 14, 16, 17). The $L_1 = 8$ stages contract boundary vectors of $6^8$ amplitudes and belong on a cluster node. Each worker runs one XLA thread and needs about 4.5 GB for a complex $L_1 = 8$ gap calculation. A Fig. 8 panel can be split over several jobs and merged afterwards:
+
+```sh
+python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --shard 0/6 --workers 40 --no-plot  # ... 5/6
+python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --stages gap_t1_L8 --no-plot                            # merge
+```
+
+`--gap-step` sets the grid spacing of Fig. 8 (default `0.05`, the published $101 \times 71$ grid) and `--krylov-m` the largest Krylov dimension (default `40`).
+
+## Reusable library modules
+
+- `gaussianx.models.gauged_gfpeps` (Layer 4). Globally invariant state: `u1_t_matrix`, `u1_matter_gfpeps` (a `GaussianFPEPS`), `u1_bloch_components`, `u1_parent_dispersion`, `u1_realspace_correlators`, `u1_chern_number_bcs`, `u1_gapless_phase_boundaries`. Gauged state on an infinite cylinder: `gauged_site_tensors`, `build_gauged_row_mpo`, `apply_gauged_row_mpo`, `gauged_cylinder_fixed_point`, `gauged_transfer_spectrum`, `wilson_loop_correlator`, `rectangular_wilson_loop`, `creutz_ratio`, `thooft_loop_expectation`, `meson_string_expectation`, `fredenhagen_marcu_horseshoe`.
+- `gaussianx.geometry.krylov.lanczos_extremal_eigs` (Layer 0): reorthogonalized Lanczos for `k` extremal eigenpairs (`which="LA"`, `"SA"` or `"LM"`), shared with `lanczos_ground_state(reorth=True)`. With `tol` the recursion stops when the wanted pairs have converged.
+
+The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer contraction with an operator-level construction of the gauged state on small cylinders, and with dense transfer matrices at $L_1 = 4$.
+
+## Conventions that matter for the comparison
+
+- **Gap.** Rows alternate between even and odd vertices and $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$. The gap of Figs. 8, 13 and 18 is $\Delta = 1 - \lambda_2 / \lambda_1$ of the two-row operator $\mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$. A gap per single row does not reproduce Fig. 18.
+- **Symmetry of the $(y, z)$ plane.** The gap is invariant under $(y, z) \to (-y, -z)$, and at $t = 0$ under each sign separately. Fig. 8 computes one quadrant at $t = 0$ and one half plane at $t = 1$. The tests check both statements and that $y \to -y$ alone is not a symmetry at $t = 1$.
+- **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. `data/summary.json` lists how many points of each panel fail this.
+
+## Measured compute & key numbers
+
+Double precision on CPU. Core-hours on a shared cluster: `gap_t0_L6` 3, `gap_t1_L6` 29, `gap_vs_t` 28, `gap_vs_t_alt` 9, `matter_gauge` 2, `pure_gauge` and `cuts` under 1 each. `matter` takes 4 seconds. A point of the $t = 1$ gap map at $L_1 = 8$ costs about 950 core-seconds, so that panel is still open in the [reproduction queue](../TODO.md).
+
+| Figure | Target | `gaussianx` result |
+|---|---|---|
+| Fig. 4 | Bloch components at $(t, y, z) = (0.2785, 0.5469, 0.9575)$, $200^2$ momenta | Rotation by $\pi/2$ maps $R \to R$, $I \to P$, $P \to -I$ to `5.6e-16`; closed form of Statement 6 to `6.7e-16`. |
+| Fig. 5 | Gapless lines and Chern numbers | $C = 0$ on A ($z = y \pm 1$), $-2$ on B ($z = -y \pm 1$), $+2$ on C ($y^2 - z^2 = 1$), $-2$ at D $(0, \pm 1)$, $0$ at E $(\pm 1, 0)$, as published. |
+| Fig. 6 | Correlators at the magic point $y = 1$, $z = \sqrt{2}$, $50^2$ sites | Sublattice-forbidden entries below `1.1e-17`; exponential decay to the double-precision floor. |
+| Fig. 8 | Gap maps, $101 \times 71$ points, $t = 0, 1$, $L_1 = 6, 8$ | **Open.** $L_1 = 6$: no unconverged point; minimum gap `0.005` at $t = 0$ and `0` at $t = 1$. The $L_1 = 8$ panels are not computed yet. |
+| Fig. 10 | Loop correlator at $t = 0$ | $L_1 = 4$, separation $l_2 + 1$: A `3.4e-12`, `1.2e-18`, `2.9e-21`; B `1.2e-8`, `1.8e-10`, `7.9e-11` (published `3e-12`, `1.2e-18`, `3e-21`; `1e-8`, `2e-10`, `8e-11`). $L_1 = 6$, separation $l_2$: A `3.4e-26`, `3.2e-18`, `3.4e-27`, which is not what the paper shows. |
+| Fig. 12 | Wilson loops at $t = 0$, $L_1 = 8$ | Creutz ratio in B `0.6702`–`0.6703` (published `0.67`); below `5e-7` in C and D. |
+| Fig. 13 | Gap against $t$, $L_1 = 8$ | At $t = 6.4$: `0.561` (B), `0.358` (C), `0.832` (D), published `0.56`, `0.355`, `0.83`. The curve labelled $(0, 5)$ gives `0.852` against a published `0.72`; the stage `gap_vs_t_alt` at $(0, 3.5)$ gives `0.721`. |
+| Fig. 14 | Meson string at $t = 1$, $L_1 = 8$ | $\ln \lvert\langle M^\dagger(21) \rangle\rvert = -67.7$ (A), $-31.6$ (B), $-17.8$ (C), $-34.1$ (D). |
+| Fig. 16 | Wilson loops at $t = 1$, $L_1 = 8$ | $-\ln W(7, 20) = 165.3$ (A), $36.8$ (B), $39.9$ (C), $90.9$ (D); Creutz ratio in B `0.696`–`0.700` for small loops. |
+| Fig. 17 | Horseshoe order parameter | $\ln \rho$ saturates at $-0.008$ (A), $-1.08$ (C), $-4.40$ (D); in B it falls to $-8.06$ at $l = 21$ (published plateaus $0$, $-1.07$, $-4.4$ and $-8$). |
+| Fig. 18 | Cut $z = 1.5$, $t = 1$, $L_1 = 6$ | Gap `0.941`, `0.762`, `0.994`, `0.530`, `0.603`, `0.806` at $y = 0, 0.65, 1.1, 1.85, 2.1, 2.5$ (read from the paper: `0.93`, `0.75`, `1.0`, `0.53`, `0.60`, `0.81`). |
+| Fig. 19 | $4 \times 3$ Wilson loop along $z = 1/2 + 4y/3$ | $L_1 = 8$: `0.56e-3` at $y = 0.35$, `0.40e-3` at $0.55$, `1.66e-3` at $0.9$ (published `0.55e-3`, `0.40e-3`, `1.65e-3`). $L_1 = 6$ peaks at `1.95e-3`. |

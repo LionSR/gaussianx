@@ -167,5 +167,6 @@ nav:
           - Pair binding: benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.md
       - Gaussian tensor networks:
           - Chiral GfPEPS: benchmarks/gaussian_tn/kraus_wahl_gfpeps.md
+          - Gauged GfPEPS: benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps.md
       - Full comparison table: benchmarks/table.md
   - API reference: reference/

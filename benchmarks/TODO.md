@@ -82,6 +82,9 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
     Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
+- [ ] **[Zohar, Burrello, Wahl & Cirac (2015) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#zohar-2015-fig-8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-map-l8)<br>
+    Compare the two maps at circumference 8 with the published panels and check that the gap along the gapless lines is lower than at circumference 6.
+
 
 ### Basis size, sampling and timing
 
@@ -132,6 +135,18 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Electron–phonon · The absolute spin density in Fig. 10(b–c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-the-absolute-spin-density-in-fig-10bc)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-spin-density-offset)<br>
     Compare the original site densities and the subtracted reference density before correcting the offset.
+
+- [ ] **[Gauged GfPEPS · Use the gap of two rows](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-the-gap-of-two-rows)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-convention)<br>
+    Confirm the definition of the transfer matrix in the authors' code or text.
+
+- [ ] **[Gauged GfPEPS · Find the settings behind Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-find-the-settings-behind-fig-10)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-loop-correlator)<br>
+    Ask the authors which circumference and row offset produced the plotted points.
+
+- [ ] **[Gauged GfPEPS · Find the point behind the (0, 5) curve of Fig. 13](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-find-the-point-behind-the-0-5-curve-of-fig-13)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-gap-curve-point)<br>
+    Ask the authors which point produced the curve labelled (0, 5).
+
+- [ ] **[Gauged GfPEPS · Use circumference 8 for Fig. 19](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/#note-use-circumference-8-for-fig-19)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-zohar-wilson-cut-circumference)<br>
+    Confirm the circumference used for this figure.
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.

@@ -1014,6 +1014,31 @@ def systems() -> Iterator[Illustration]:
         note="We compare hopping along the edge with correlations along an axis in the bulk. The bulk grid is 512 × 512 versus 2,000 × 2,000 in the paper. The edge has 4,096 sites versus 20,000.",
     )
 
+    source = "gauged_gfpeps/data/matter_gauge.npz"
+    yield Illustration(
+        "confinement",
+        "Gauged tensor networks",
+        "Can matter screen a static charge?",
+        "The order parameter levels off in one phase and falls in another.",
+        "Cylinder of circumference 8",
+        source,
+        Plot(
+            columns(source, "l rho_C rho_B"),
+            "Length of the string (sites)",
+            "Horseshoe order parameter",
+            (1, 6, 11, 16, 21),
+            (1e-4, 1e-3, 1e-2, 1e-1, 1),
+            ("Phase C", "Phase B"),
+            log_y=True,
+        ),
+        (("Wilson loop", 72, 28), ("Matter", 72, 84)),
+        "1507.08837",
+        result=Result("Fig. 17", "zohar-2015-fig-17"),
+        motivation="Dynamical charges can bind to a static charge and screen it.",
+        explanation="A constant value means an open string ending on matter costs as much as half a closed loop.",
+        note="The order parameter divides the expectation value of a half loop ending on two matter fermions by the square root of the full Wilson loop. Phases B and C are the points (1.32, 1.77) and (0.1, 0.1) of the paper at matter coupling t = 1.",
+    )
+
 
 def problems() -> Iterator[Illustration]:
     source = "lcgs_fermion/tv_ground_state.csv"
