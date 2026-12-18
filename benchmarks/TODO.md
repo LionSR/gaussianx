@@ -112,11 +112,17 @@ Open a task and copy its prompt into a coding assistant, or contribute a result 
 - [ ] **[Mendonça, Wang & Jachymski (2026) · Fig. 5(c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mendonca-timing)<br>
     **Partial** **Sampling** Compare the timing bars and record differences in hardware and software.
 
+- [ ] **[Shchadilova et al. (2016) · Fig. 4(b)](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#shchadilova-2016-fig-4)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-sct)<br>
+    **Partial** **Method** Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
 
 
 ## Open questions
 
 Each open question links to the comparison and the evidence needed to resolve it.
+
+- [ ] **[Bose polarons · Shift the scattering length to match the peaks in Figs. 2 and 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/christianen_bose_polaron/#note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shchadilova-coupling-shift)<br>
+    **S2** **C4** **Inferred** **Settings** Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
 
 - [ ] **[Bosonic qubits · The central Wigner peak in Fig. 7 at amplitude four](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bourassa_2021_bosonic/#note-the-central-wigner-peak-in-fig-7-at-amplitude-four)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cat-state-cutoff)<br>
     **S2** **C3** **Basis cutoff** Compare the cutoff rule and retained trace after each optical operation at amplitude four.
@@ -135,6 +141,9 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Electron–phonon · The absolute spin density in Fig. 10(b–c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-the-absolute-spin-density-in-fig-10bc)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-spin-density-offset)<br>
     **S2** **C4** **Convention** Compare the original site densities and the subtracted reference density before correcting the offset.
+
+- [ ] **[Electron–polariton bands · Lattice depth in Figs. 1 and 2](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2021_cavity_qed/#note-lattice-depth-in-figs-1-and-2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-lattice-depth)<br>
+    **S4** **C4** **Inferred** **Settings** Ask the authors for the depth and units used in Figs. 1 and 2, or find them in the published code.
 
 - [ ] **[Entanglement growth · Draw the random state of Figs. 3 and 7 from the original coefficients](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/hackl_2018_entanglement_production/#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hackl-random-coefficients)<br>
     **S2** **C5** **Missing input** Obtain the coefficients or the plotted data from the authors and rerun both figures.

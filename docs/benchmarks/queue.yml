@@ -421,6 +421,19 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  shchadilova-sct:
+    group: basis
+    page: bose-polaron
+    anchor: shchadilova-2016-fig-4
+    refs: ['1604-fig4(b)']
+    needs: compute
+    target:
+      method: self-consistent T-matrix on a momentum and frequency grid
+      boson_scattering_length: 0
+      momentum_cutoff: 20
+    observables: [absorption spectrum]
+    compare: Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
+
 checks:
   mochida-cutoff:
     page: cavity-kondo

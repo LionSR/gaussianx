@@ -1,0 +1,10 @@
+stage,quantity,value,settings
+figS2,g = 2: AD at the largest cutoff minus n_c = 8,8.416e-06,shallow well
+figS2,g = 2: PZW minus AD at the largest cutoff,7.627e-13,shallow well
+figS2,g = 5: AD at the largest cutoff minus n_c = 8,6.839e-10,shallow well
+figS2,g = 5: PZW minus AD at the largest cutoff,1.963e-11,shallow well
+figS2,g = 10: AD at the largest cutoff minus n_c = 8,2.044e-13,shallow well
+figS2,g = 10: PZW minus AD at the largest cutoff,9.795e-02,shallow well
+figS2,g = 50: AD at the largest cutoff minus n_c = 8,2.433e-13,shallow well
+figS2,g = 50: PZW minus AD at the largest cutoff,2.741e-01,shallow well
+figS2,wall time in seconds,1.441e+02,compute
