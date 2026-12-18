@@ -11,6 +11,7 @@ from gaussianx.gaussian import boson_twist, fermion_twist, fermions
 from gaussianx.group import su2
 from gaussianx.transformations import CartanPhase, LocalRotation
 from gaussianx.vqs import Coherent
+import pytest
 
 
 def _majorana_cov_ed(rho, sp_f: fock.FermionFock):
@@ -24,6 +25,7 @@ def _majorana_cov_ed(rho, sp_f: fock.FermionFock):
     return Gm
 
 
+@pytest.mark.slow
 def test_bosonic_u2_bargmann_and_metaplectic():
     """Golden Test #11: U2 Bargmann sweep 0..4pi, 2pi metaplectic sign, small-angle expm1, Hessian."""
     rng = np.random.default_rng(11)
@@ -158,6 +160,7 @@ def test_bosonic_u2_bargmann_and_metaplectic():
     np.testing.assert_allclose(-H_re, n2_ed, rtol=1e-10, atol=1e-11)
 
 
+@pytest.mark.slow
 def test_fermionic_u1_u5_and_singular_pfaffian_ad():
     """Golden Test #12: U1 bordered Pfaffian, outer SO(2N), U5 composite, & singular Pf=0 AD."""
     rng = np.random.default_rng(12)

@@ -27,6 +27,7 @@ from gaussianx import fock
 from gaussianx.gaussian import bosons
 from gaussianx.models import boson_kondo as bk
 from gaussianx.vqs import BosonGaussian, BosonKet
+import pytest
 
 
 def test_no_forbidden_imports():
@@ -50,6 +51,7 @@ def test_no_forbidden_imports():
     assert proc.returncode == 0
 
 
+@pytest.mark.slow
 def test_energy_and_fields_against_fock_ed_nb2_and_paper_eqs():
     """Exact 2-spatial-mode (4 boson modes x spin-1/2) Fock ED + 1905.09615 Eqs. (18)-(22)."""
     with jax.enable_x64():
@@ -210,6 +212,7 @@ def test_energy_and_fields_against_fock_ed_nb2_and_paper_eqs():
             np.testing.assert_allclose(h_b0, H_Gam_p, rtol=1e-13, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_boson_ket_overlap_matches_1905_riccati_theta_xi():
     """Verify `BosonKet` (`overlap.amplitude`) matches `1905.09615` Eqs. (26)-(29) to < 1e-10."""
     with jax.enable_x64():
@@ -298,6 +301,7 @@ def test_boson_ket_overlap_matches_1905_riccati_theta_xi():
         assert float(bosons.purity_defect(traj.final_ket.state.Gamma_b)) < 1e-11
 
 
+@pytest.mark.slow
 def test_mean_field_ramsey_and_exact_bethe_roots():
     """Verify H_parallel trajectory matches analytical S_MF(t), and m->inf arrowhead matches Bethe roots."""
     with jax.enable_x64():

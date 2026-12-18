@@ -23,6 +23,7 @@ from gaussianx.vqs import (
     SUnCoherent,
     ThermalSpinCoherent,
 )
+import pytest
 
 I2 = np.eye(2, dtype=np.complex128)
 SX = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128)
@@ -134,6 +135,7 @@ def _eval_spin_energy(H_op, state):
     return H_op.energy(state)
 
 
+@pytest.mark.slow
 def test_group_su2_su3_cluster_and_study_b():
     """Golden Test #7: SU(2) S=1/2 & 1, SU(3) fundamental, & PRD Study B (2×2 + pair-cluster)."""
     rng = np.random.default_rng(7)
@@ -257,6 +259,7 @@ def test_group_su2_su3_cluster_and_study_b():
     )
 
 
+@pytest.mark.slow
 def test_qsk_chart_b_schur_presymplectic_near_cz_and_vjp():
     """Golden Test #8: Chart B Schur, near-CZ M=pi-1e-9, _q_products VJP, cubic presymplectic & retract."""
     rng = np.random.default_rng(8)
@@ -410,6 +413,7 @@ def test_renyi2_purity_nats_and_bits():
         np.testing.assert_allclose(s_bits, fock.renyi2_entropy(rho_A, units="bits"), rtol=1e-13)
 
 
+@pytest.mark.slow
 def test_thermal_chart_b_schur_and_entropy_velocity():
     """Golden Test #10: Complete Fixed-Ancilla Thermal Chart B 2N×2N Schur, T→0/∞ limits, & entropy_velocity."""
     rng = np.random.default_rng(10)

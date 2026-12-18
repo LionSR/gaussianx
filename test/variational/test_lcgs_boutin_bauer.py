@@ -43,6 +43,7 @@ from gaussianx.vqs import (
     square_d4_perms,
     translation_perms,
 )
+import pytest
 
 
 def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:
@@ -151,6 +152,7 @@ def _jit_renyi2(st, *, cut: tuple[int, ...], units: str = "nats"):
     return gaussian_sum_renyi2_entropy(st, cut, units=units)
 
 
+@pytest.mark.slow
 def test_spin_exchange_word_and_correlations_vs_fock_ed():
     """Verify fermion_spin_exchange_word and spin_spin_correlations to < 1e-13 on SpinSlater, SlaterKet, and FermionGaussian."""
     with jax.enable_x64():
@@ -309,6 +311,7 @@ def test_spin_exchange_word_and_correlations_vs_fock_ed():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
     """Verify gaussian_sum_renyi2_entropy to < 1e-13 against dense Fock partial trace, including S_ab=0 and duality."""
     with jax.enable_x64():
@@ -389,6 +392,7 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_boutin_bauer_siam_l4_vs_ed():
     """Verify strategy='boutin_bauer' monotone descent, < 1e-5 accuracy, and Sigma(L-1) -> 0 on L=4 SIAM."""
     with jax.enable_x64():
@@ -454,6 +458,7 @@ def _build_2ck_l3_seed():
     return L, n_sites, H_2ck, t_mat, J_mat, Ud0, Uu0
 
 
+@pytest.mark.slow
 def test_boutin_bauer_2ck_l3_rank_growth():
     """Verify monotone gradual rank growth M=2 -> M=4 via strategy='boutin_bauer' on 6-site 2CK."""
     with jax.enable_x64():
@@ -487,6 +492,7 @@ def test_boutin_bauer_2ck_l3_rank_growth():
         assert E4 < E2 - 1e-2
 
 
+@pytest.mark.slow
 def test_boutin_bauer_2ck_l3_6sites_vs_ed():
     """Verify strategy='boutin_bauer' on 2L=6 symmetric Two-Channel Kondo vs exact ED (< 1e-5, n_0=1, Var(n_0)<1e-10)."""
     with jax.enable_x64():
@@ -549,6 +555,7 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
         assert_allclose(C_ng[0], 0.75, atol=1e-9)
 
 
+@pytest.mark.slow
 def test_boutin_bauer_uniform_slater():
     """Verify strategy='boutin_bauer' (including rank growth) works on SlaterKet."""
     with jax.enable_x64():
@@ -570,6 +577,7 @@ def test_boutin_bauer_uniform_slater():
         assert float(sol_sl.value) < e0_sl - 1e-3
 
 
+@pytest.mark.slow
 def test_boutin_bauer_uniform_hfb():
     """Verify strategy='boutin_bauer' (including rank growth) works on HFBKet."""
     with jax.enable_x64():
@@ -617,6 +625,7 @@ def test_boutin_bauer_uniform_boson():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_symmetry_perms_and_projected_vap_hubbard_2x2():
     """Verify square_d4_perms, space_group_perms, spin_flip=True, and minimize_projected_gaussian_sum on 2x2 Hubbard."""
     with jax.enable_x64():
@@ -778,6 +787,7 @@ def test_symmetry_perms_and_projected_vap_hubbard_2x2():
         assert var_a1 < 5e-3
 
 
+@pytest.mark.slow
 def test_sparse_spin_exchange_matches_dense_across_ansatze():
     """Verify sparse-support fermion_spin_exchange matches dense contraction to < 1e-14 under JIT."""
     from gaussianx.gaussian import transition
@@ -853,6 +863,7 @@ def test_sparse_spin_exchange_matches_dense_across_ansatze():
         assert_allclose(_jit_expect(w_sparse, fg), _jit_expect(w_dense, fg), atol=1e-14)
 
 
+@pytest.mark.slow
 def test_gaussian_sum_renyi2_profile_compiled_scan():
     """Verify compiled lax.scan gaussian_sum_renyi2_profile matches per-cut evaluator to < 1e-13."""
     with jax.enable_x64():

@@ -151,6 +151,7 @@ def test_wigner_generating_function_and_cptp_channel():
         assert np.allclose(np.asarray(S_out), 0.5 * np.eye(2), atol=1e-14)
 
 
+@pytest.mark.slow
 def test_vmg_1mode_kerr_matches_fock_ed():
     """Verify VMG Lindblad TDVP vs exact Fock ED on 2507.14076 Fig. 3 parameters."""
     with jax.enable_x64():
@@ -183,6 +184,7 @@ def test_vmg_1mode_kerr_matches_fock_ed():
         assert float(np.max(np.abs(W_vmg - W_ed))) < 5e-3
 
 
+@pytest.mark.slow
 def test_vmg_relative_reg_multimode_and_tensor_shift_fock_ed():
     """Verify scale-invariant relative_reg on M=4 peak_normalized VMG and O(M n_c^{2M}) Lindblad RHS."""
     with jax.enable_x64():

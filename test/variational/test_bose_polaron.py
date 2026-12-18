@@ -61,6 +61,7 @@ def test_spherical_polaron_fields_match_jax_grad():
             np.testing.assert_allclose(g_F / mult, D_mat, rtol=1e-13, atol=1e-13)
 
 
+@pytest.mark.slow
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
     """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `fock.BosonFock(..., total_cutoff=True)`."""
     with jax.enable_x64():
@@ -264,6 +265,7 @@ def test_vacuum_cluster_cooperative_binding_and_purity():
         assert r_list[0] > r_list[1] > r_list[2]
 
 
+@pytest.mark.slow
 def test_bose_polaron_weak_coupling_and_instability():
     """Verify finite-n0 polaron matches mean-field at weak coupling and breaks down near a_- at low density."""
     with jax.enable_x64():
@@ -285,6 +287,7 @@ def test_bose_polaron_weak_coupling_and_instability():
         assert -5.72 < inst["a_star"] < -5.55
 
 
+@pytest.mark.slow
 def test_landau_bose_polaron_2306_09075():
     """Verify 2306.09075 Sec. 6 Landau model: Fig. 9 U=0 landscape, Fig. 10 regimes, Fig. 11 critical point."""
     with jax.enable_x64():

@@ -15,8 +15,10 @@ from gaussianx import driver, fock
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
 from gaussianx.vqs import BosonGaussian, FermionGaussian
+import pytest
 
 
+@pytest.mark.slow
 def test_g_zero_exact_reduction_to_anderson_parity():
     """At g=0 with vacuum phonon and lam=0, AndersonHolstein reduces identically to AndersonParity."""
     with jax.enable_x64():
@@ -49,6 +51,7 @@ def test_g_zero_exact_reduction_to_anderson_parity():
         np.testing.assert_allclose(H_ah.phonon_number(st_ah), 0.0, atol=1e-14)
 
 
+@pytest.mark.slow
 def test_exact_fock_ed_observables_and_atomic_limit_moving_frame():
     """Verify energy & all lab-frame observables to <1e-11 vs Fock ED, plus exact V=0 quench."""
     with jax.enable_x64():
@@ -228,6 +231,7 @@ def test_exact_fock_ed_observables_and_atomic_limit_moving_frame():
         np.testing.assert_allclose(tr_atom.energy, tr_atom.energy[0], atol=1e-11)
 
 
+@pytest.mark.slow
 def test_ground_state_conservation_and_pulse_vs_fock_ed_L1():
     """Verify ground state, constant-bias energy conservation, and voltage pulse vs Fock ED (L=1)."""
     with jax.enable_x64():
@@ -477,6 +481,7 @@ def test_appendix_d_operator_variance_penalty_and_spin_correlations_vs_ed():
             np.testing.assert_allclose(sc.chi_z[j], cz_ed, atol=1e-11)
 
 
+@pytest.mark.slow
 def test_even_unfold_kondo_drift_spectral_bias_params_and_auto_static():
     """Verify even_channel_kondo_seed/unfold, penalty drift <= 1e-4, spectral_function, bias_params, auto_static."""
     with jax.enable_x64():
