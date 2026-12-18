@@ -54,7 +54,7 @@ method: |-
 
 modules: |-
   `gaussianx.models.cavity_ferroelectric`, `gaussianx.solvers`, `gaussianx.quadrature` · **Benchmark script:** [reproduce_2003_13695.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_ferroelectric/reproduce_2003_13695.py)
-compute: Two cores of an Intel Xeon (Ice Lake) node, `67.8 s` for all stages including compilation, 1.5 GB peak memory.
+compute: Two cores of an Intel Xeon (Ice Lake) node, `61.3 s` for all stages including compilation, 1.5 GB peak memory.
 content:
   - guide: Figure guide
     columns:

@@ -41,15 +41,15 @@ Two cores of an Intel Xeon (Ice Lake) node, float64, including compilation; peak
 
 | Stage | Wall time |
 |---|---:|
-| Fig. 4, bulk dispersion (141 momenta) | `0.65 s` |
-| Fig. 6, 19 cavity branches (141 momenta) | `6.21 s` |
-| Fig. 7, lossy mode ($4\times51$ loss rates) | `3.15 s` |
-| Figs. 9–11, 38 mode frequencies | `11.89 s` |
-| Fig. 12, roton ($3\times100$ momenta and minima) | `2.92 s` |
+| Fig. 4, bulk dispersion (141 momenta) | `0.64 s` |
+| Fig. 6, 19 cavity branches (141 momenta) | `6.25 s` |
+| Fig. 7, lossy mode ($4\times51$ loss rates) | `3.19 s` |
+| Figs. 9–11, 38 mode frequencies | `5.61 s` |
+| Fig. 12, roton ($3\times100$ momenta and minima) | `2.61 s` |
 | Figs. 3(c) and 8(b), 44 phase boundaries | `5.83 s` |
 | Fig. 8(a), 9 free-energy curves and minima | `27.21 s` |
 | Fig. 14, 5 effective frequencies and 4 dispersions | `9.97 s` |
-| **Total** | **`67.8 s`** |
+| **Total** | **`61.3 s`** |
 
 ## Saved tables
 
