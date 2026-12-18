@@ -134,6 +134,8 @@ nav:
           - Hubbard–Holstein (MPS): benchmarks/electron_phonon/jiang_2026_ngsmps.md
           - Dicke and Dicke–Ising: benchmarks/electron_phonon/mendonca_2026_dicke_ising.md
           - Rabi–Hubbard chains: benchmarks/electron_phonon/mei_2022_rabi_hubbard.md
+      - Cavity QED:
+          - Electron–polariton bands: benchmarks/cavity_qed/ashida_2021_cavity_qed.md
       - Bosons and geometry:
           - Bose–Hubbard spectra: benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
           - Non-Kähler dynamics: benchmarks/bosonic_geometry/hackl_2020_geometry.md

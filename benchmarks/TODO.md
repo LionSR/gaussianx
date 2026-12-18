@@ -109,6 +109,9 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 - [ ] **[Mendonça, Wang & Jachymski (2026) · Fig. 5(c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mendonca-timing)<br>
     Compare the timing bars and record differences in hardware and software.
 
+- [ ] **[Ashida, İmamoğlu & Demler (2021) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2021_cavity_qed/#ashida-2021-fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-ad-cutoff)<br>
+    Repeat the AD-frame curves below g = 4 with photon cutoff 100 and 160 matter states and compare with the stored curves.
+
 
 
 ## Open questions
@@ -132,6 +135,9 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Electron–phonon · The absolute spin density in Fig. 10(b–c)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-the-absolute-spin-density-in-fig-10bc)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-spin-density-offset)<br>
     Compare the original site densities and the subtracted reference density before correcting the offset.
+
+- [ ] **[Electron–polariton bands · Lattice depth in Figs. 1 and 2](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/ashida_2021_cavity_qed/#note-lattice-depth-in-figs-1-and-2)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-lattice-depth)<br>
+    Ask the authors for the depth and units used in Figs. 1 and 2, or find them in the published code.
 
 - [ ] **[Gaussian geometry · Individual phase trajectories in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/foundations_u3/#note-individual-phase-trajectories-in-fig-4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-hamiltonian-phase-traces)<br>
     Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.

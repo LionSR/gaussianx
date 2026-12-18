@@ -2,7 +2,7 @@
 
 # Reproducing the papers
 
-The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 43 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 44 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
 
 ## Reproduction criteria
 
@@ -157,6 +157,12 @@ To isolate a discrepancy in a transformed state, check the [conditional displace
 |---|---|---|
 | 2–8 | [Dicke ($N=10\text{–}100$) & Dicke–Ising phase diagram, tricritical point, AFM-SP coexistence, finite-$N$ energy errors, bond dimensions, outer convergence, truncation convergence ($n_{\max}=40\text{–}160$), and runtime](dicke_ising/README.md) ([reproduce_2607_17934.py](dicke_ising/reproduce_2607_17934.py)) via `models.dicke_ising` and `tn.dicke_ising` | Full published sizes $N = 10\text{–}100$ on Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`, `3229.9 s` total; `--plot-only` `7.5 s`). Pure Dicke $N=100$ matches exact to `8.98e-5`; Dicke–Ising errors fall `O(10^-3) -> O(10^-4)` from $N=10 \to 100$ with `max_tail <= 7.53e-9`; peak $\chi_{\mathrm{NGS}}=(18,19,69,25)$ vs $\chi_{\mathrm{ref}}=(38,43,192,104)$. At $g=0.8$, [Eq. (A2)][dicke.eqa2] gives a photon density of 0.271. Doubling it recovers the 0.542 in [Fig. 2(b)][dicke.fig2]. Compare energies with the same $+\omega/2$ convention. |
 
+## Ashida, İmamoğlu & Demler, [cavity QED at arbitrary light–matter coupling](https://arxiv.org/abs/2010.03583)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 1–3, S1, S2 | [Electron–polariton bands, tight-binding models and double-well spectra in the AD, PZW and Coulomb frames](cavity_qed/README.md) ([reproduce_2010_03583.py](cavity_qed/reproduce_2010_03583.py)) via `models.cavity_qed` | **◐ Figs. 1 and 2 use the inferred lattice depth $v=5/16$.** The captions state $v=5$, which puts the lowest band near 1.67 where [Fig. 2(e)][polariton.fig2] shows 0.27; the [stated depth](cavity_qed/repro_fig2_stated_depth.pdf) is kept. In [Fig. 3][polariton.fig3] the AD frame uses photon cutoff 40 below $g=4$ and agrees with the PZW frame at cutoff 100 to $3\times10^{-6}$ at six couplings per well. [Eq. (S27)][polariton.eqs27] needs $\lvert\tilde\lambda_g\rvert^2$. |
+
 ## Hackl / Bianchi / Guaita / Shi et al., Gaussian foundations & two-impurity joint benchmark ([2010.15518](https://arxiv.org/abs/2010.15518), [2409.11628](https://arxiv.org/abs/2409.11628), [1707.05902](https://arxiv.org/abs/1707.05902) U₃)
 
 | Figures | Reproducible calculations | Limit of the comparison |
@@ -258,6 +264,9 @@ For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time an
 [charge-order.2101-fig5]: https://arxiv.org/html/2101.03495v3#A1.F5
 [dicke.eqa2]: https://arxiv.org/html/2607.17934v1#A1.E31
 [dicke.fig2]: https://arxiv.org/html/2607.17934v1#S4.F2
+[polariton.fig2]: https://arxiv.org/pdf/2010.03583v3#page=3
+[polariton.fig3]: https://arxiv.org/pdf/2010.03583v3#page=4
+[polariton.eqs27]: https://arxiv.org/pdf/2010.03583v3#page=11
 [dispersion.fig1]: https://arxiv.org/html/1205.5113v1#S0.F1
 [dispersion.eq2]: https://arxiv.org/html/1205.5113v1#S0.E2
 [dispersion.eq3]: https://arxiv.org/html/1205.5113v1#S0.E3

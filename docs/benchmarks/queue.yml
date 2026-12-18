@@ -410,6 +410,21 @@ runs:
     observables: [mean runtime]
     compare: Compare the timing bars and record differences in hardware and software.
 
+  ashida-ad-cutoff:
+    group: basis
+    page: polariton
+    anchor: ashida-2021-fig-3
+    refs: [fig3]
+    needs: compute
+    target:
+      ad_photon_cutoff: 100 at every coupling
+      couplings_at_cutoff_100: 97 per well
+    baseline:
+      ad_photon_cutoff: 40 below g = 4 and 100 above
+      couplings_at_cutoff_100: 6 below g = 4 and 34 above, per well
+    observables: [six lowest excitation energies]
+    compare: Repeat the AD-frame curves below g = 4 with photon cutoff 100 and 160 matter states and compare with the stored curves.
+
 checks:
   mochida-cutoff:
     page: cavity-kondo

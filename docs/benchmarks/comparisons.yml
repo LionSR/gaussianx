@@ -544,6 +544,23 @@ sections:
           Compare energies with the same $+\omega/2$ convention.
 
   - heading: >-
+      Ashida, İmamoğlu & Demler, [cavity QED at arbitrary light–matter
+      coupling](https://arxiv.org/abs/2010.03583)
+    rows:
+      - target: "1–3, S1, S2"
+        calculation: >-
+          [Electron–polariton bands, tight-binding models and double-well spectra in the AD, PZW and
+          Coulomb frames](cavity_qed/README.md)
+          ([reproduce_2010_03583.py](cavity_qed/reproduce_2010_03583.py)) via `models.cavity_qed`
+        limits: >-
+          **◐ Figs. 1 and 2 use the inferred lattice depth $v=5/16$.** The captions state $v=5$, which
+          puts the lowest band near 1.67 where [Fig. 2(e)][polariton.fig2] shows 0.27; the [stated
+          depth](cavity_qed/repro_fig2_stated_depth.pdf) is kept. In [Fig. 3][polariton.fig3] the AD
+          frame uses photon cutoff 40 below $g=4$ and agrees with the PZW frame at cutoff 100 to
+          $3\times10^{-6}$ at six couplings per well. [Eq. (S27)][polariton.eqs27] needs
+          $\lvert\tilde\lambda_g\rvert^2$.
+
+  - heading: >-
       Hackl / Bianchi / Guaita / Shi et al., Gaussian foundations & two-impurity joint benchmark
       ([2010.15518](https://arxiv.org/abs/2010.15518), [2409.11628](https://arxiv.org/abs/2409.11628),
       [1707.05902](https://arxiv.org/abs/1707.05902) U₃)
