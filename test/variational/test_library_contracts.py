@@ -597,4 +597,3 @@ def test_no_personal_paths_or_cluster_hostnames():
         "Personal paths or internal cluster labels found in tracked text files:\n"
         + "\n".join(offenders)
     )
-
