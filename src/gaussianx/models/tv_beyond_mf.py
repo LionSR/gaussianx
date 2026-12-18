@@ -374,11 +374,7 @@ def _build_rt_tdvp_jit(Lx: int, Ly: int, n_steps: int, sub_steps: int):
             return -1j * (hm @ U)
 
         def _substep(U: Array, _: None) -> tuple[Array, None]:
-            k1 = _rhs(U)
-            k2 = _rhs(U + 0.5 * h_dt * k1)
-            k3 = _rhs(U + 0.5 * h_dt * k2)
-            k4 = _rhs(U + h_dt * k3)
-            U_raw = U + (h_dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            U_raw = dynamics.rk4_step(_rhs, U, h_dt)
             gram = U_raw.conj().T @ U_raw
             gram = 0.5 * (gram + gram.conj().T)
             ev, evec = jnp.linalg.eigh(gram)
@@ -437,7 +433,8 @@ def tdvp_imag_time_1rdm(
     """
     dt = tau_final / float(int(n_steps))
 
-    def _deriv(P: Array) -> tuple[Array, Array]:
+    def _deriv(state: tuple[Array, Array]) -> tuple[Array, Array]:
+        P, _ = state
         E, h = tv_energy_and_mf(P, adj, J=J, V=V)
         hP = h @ P
         Ph = P @ h
@@ -446,17 +443,11 @@ def tdvp_imag_time_1rdm(
         return dP, -2.0 * E
 
     def _step(carry: tuple[Array, Array], _: None):
-        P, log_w = carry
-        k1P, k1w = _deriv(P)
-        k2P, k2w = _deriv(P + 0.5 * dt * k1P)
-        k3P, k3w = _deriv(P + 0.5 * dt * k2P)
-        k4P, k4w = _deriv(P + dt * k3P)
-        P_new = P + (dt / 6.0) * (k1P + 2.0 * k2P + 2.0 * k3P + k4P)
+        P_new, log_w_new = dynamics.rk4_step(_deriv, carry, dt)
         P_new = 0.5 * (P_new + P_new.conj().T)
         # McWeeny purification P <- 3 P^2 - 2 P^3 keeps P^2 = P to machine precision
         P2 = P_new @ P_new
         P_new = 3.0 * P2 - 2.0 * (P2 @ P_new)
-        log_w_new = log_w + (dt / 6.0) * (k1w + 2.0 * k2w + 2.0 * k3w + k4w)
         return (P_new, log_w_new), None
 
     (P_fin, log_w_fin), _ = jax.lax.scan(_step, (P0, jnp.asarray(0.0, dtype=jnp.float64)), None, length=n_steps)
