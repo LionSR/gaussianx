@@ -1,0 +1,187 @@
+/* Figure galleries shared by the guide and benchmark pages. */
+.doc-gallery {
+  display: grid;
+  grid-template-columns: repeat(var(--gallery-columns, 2), minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 1.75rem;
+}
+
+@media (min-width: 1081px) {
+  .doc-gallery.grid-3 {
+    --gallery-columns: 3;
+  }
+}
+
+@media (max-width: 760px) {
+  .doc-gallery {
+    --gallery-columns: 1;
+  }
+}
+
+.doc-card {
+  display: flex;
+  flex-direction: column;
+  border: var(--guide-rule);
+  border-radius: 0.4rem;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.doc-card-img {
+  padding: 0.5rem;
+  background: #fff;
+  text-align: center;
+  line-height: 0;
+}
+
+.doc-card-img img {
+  max-width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+}
+
+.doc-card-body {
+  flex: 1;
+  padding: 0.6rem 0.85rem 0.75rem;
+  border-top: var(--guide-rule);
+  background: var(--md-code-bg-color);
+  line-height: 1.45;
+}
+
+.doc-card p,
+.md-typeset .doc-figure p {
+  margin: 0;
+}
+
+/* The guide uses the same SVGs as the notebooks and GitHub README. */
+.md-typeset .doc-figure {
+  width: 100%;
+  margin: 1.5rem auto;
+  padding: 1rem 0;
+  border-block: var(--guide-rule);
+  break-inside: avoid;
+}
+
+.doc-figure picture,
+.doc-figure img,
+.md-typeset .doc-figure figcaption {
+  max-width: 840px;
+  margin-inline: auto;
+}
+
+.doc-figure picture,
+.doc-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.doc-figure a:has(img) {
+  display: block;
+  cursor: zoom-in;
+}
+
+@media (max-width: 700px) {
+  .doc-figure picture {
+    max-width: 400px;
+  }
+}
+
+.md-typeset .doc-figure figcaption {
+  margin-block: 0.8rem 0;
+  color: var(--md-default-fg-color--light);
+  font-size: var(--guide-caption-size);
+  font-style: normal;
+  line-height: 1.55;
+  text-align: start;
+}
+
+/* One full-screen dialog handles paper figures, diagrams and notebook plots. */
+html:has(.fig-lightbox[open]) {
+  overflow: hidden;
+}
+
+.fig-lightbox[open] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: none;
+  padding: 0;
+  background: rgb(15 20 26 / 86%);
+  color: #f1f5f9;
+  cursor: zoom-out;
+}
+
+.fig-lightbox img {
+  max-width: 95vw;
+  max-height: calc(100dvh - 5rem);
+  object-fit: contain;
+  padding: 0.75rem;
+  background: #fff;
+  border-radius: 0.3rem;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+}
+
+.fig-lightbox.diagram img {
+  display: block;
+  width: min(1200px, 98vw);
+  max-width: 98vw;
+  max-height: calc(100dvh - 3.8rem);
+  padding: min(1.25rem, 1.5vw);
+  background: var(--paper);
+}
+
+.fig-lightbox-label {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: 90vw;
+  font-size: var(--guide-caption-size);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.fig-lightbox-label button {
+  flex-shrink: 0;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  padding: 0.5rem 1rem;
+  min-height: var(--guide-disclosure-height);
+  cursor: pointer;
+}
+
+.fig-lightbox-label button:is(:hover, :focus-visible) {
+  background: #f1f5f9;
+  color: #202c35;
+}
+
+/* Keep tick labels legible on a phone by scrolling wide plots inside the dialog. */
+.fig-lightbox .plot-viewport {
+  max-width: 96vw;
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.fig-lightbox .plot-viewport img {
+  display: block;
+  width: clamp(840px, 96vw, 1200px);
+  max-width: none;
+  max-height: none;
+  height: auto;
+  padding: 0.35rem;
+}
+
+@media (max-width: 875px) {
+  .plot-viewport + .fig-lightbox-label::before {
+    content: "↔  Scroll sideways";
+  }
+}
