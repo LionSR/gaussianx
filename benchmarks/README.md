@@ -2,7 +2,7 @@
 
 # Reproducing the papers
 
-The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 43 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
+The [paper index](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage) covers 44 papers, including two theory references. Figure and table numbers follow the cited arXiv version. Some linked plots combine several published panels or include independent checks.
 
 ## Reproduction criteria
 
@@ -109,6 +109,12 @@ To isolate a discrepancy in a transformed state, check the [conditional displace
 | 1D/2D SC-Kondo YSR & two-lead transport (`2501`, `1802`) | [1D/2-lead SC YSR & $\pi$-shift](parity_impurity/fig3_sc_kondo_ysr.pdf), [2D SC-Kondo](parity_impurity/fig5_2d_sc_kondo.pdf), and [two-lead Kondo/SC transport](parity_impurity/fig6_two_lead_transport.pdf) via `SpinParityDecoupling` and `models.kondo_parity` ([notes](parity_impurity/README.md)) | **◐ The PRB transport panels use 32–48 sites per lead.** The 1D superconducting bath uses $N=151$ for [Fig. 1(d)][josephson.fig1] and [Fig. 2(a)][josephson.fig2] of `2501`. The [junction check][josephson.fig5] uses $L_{\mathrm{lead}}=60$ (`458.6s`, $J_c=1.704, 1.911, 2.129, 2.551$, exact $\pi$-shift and $0\text{–}\pi$ junction reversal; documents a lower-energy $\pi$-kink soliton singlet at $U=3.2$ vs `2501`'s reflection-even branch). The 2D equilibrium calculation uses the published $41\times 41$ lattice ($N=1681, 4N=6724$ on an NVIDIA V100 GPU, `6782.3s`: $J_c=1.9314$, $\Delta_{(0,0)}: +0.3279\to -0.0588$, $\max\lvert\Sigma_\chi+3/4\rvert=2.51\times 10^{-4}$). The separate two-lead run uses $L_{\mathrm{lead}}=100$ ($N=200$, 3 GPUs: unitary plateau $G=1.998\,e^2/h$ + reflection at $t_{\mathrm{ref}}\approx 100$, SC Andreev peak $G_{\mathrm{diff}}=2.586\,e^2/h$, AC Josephson $\omega_I=1.179\approx 2V=1.200$). |
 | THz Anderson–Holstein (`1904.00932`) | [Vibrating Anderson–Holstein THz-STM](parity_impurity/fig7_anderson_holstein.pdf) via `AndersonParity` and `models.anderson_holstein` ([notes](parity_impurity/README.md)) | **◐ The gallery uses 48–60 vs 100 sites per lead in Figs. 7–11.** A separate run uses $L_{\mathrm{lead}}=80$ on a CPU node (`822.7s`): sharp polaron transition, $10^3\times$ lower energy error than pure Gaussian vs Fock ED, moving vs static $+47.7\%$ error, and pure Gaussian $16\times$ phonon underestimate. |
 | Cavity-enhanced Kondo (`2404.14148`) | [Cavity-enhanced Kondo Figs. 2–4](cavity_kondo/README.md) via `models.cavity_kondo` and `SpinParityDecoupling` | Compares Figs. 2–4 and checks the singlet sum rule and 128-dimensional Fock ED (`< 1e-12`). The [Fig. 4 check](methods/check_reproduction.py) supports 122 electrons for the analytical curves after calibrating one point. The caption and variational run use 70. |
+
+## Shi, Wu, González-Tudela & Cirac, [bound states in boson impurity models](https://arxiv.org/abs/1512.07238)
+
+| Figures | Reproducible calculations | Limit of the comparison |
+|---|---|---|
+| 2–4 | [Binding energies, localization lengths and correlation-matrix eigenvalues of the $N$-excitation bound state on a chain](boson_impurity_bound/README.md) ([reproduce_1512_07238.py](boson_impurity_bound/reproduce_1512_07238.py)) via `models.boson_impurity_bound`, `fock.boson_sector_bilinear` and `minimizers.lbfgs_screened` | **◐ The markers are exact diagonalization on shorter chains, not the DMRG of the paper, and stop at $\Omega/J = 0.09$–$0.35$ on five of the eight curves.** The ansatz lines run on the infinite chain as in the paper and lie within 0.18% of the exact binding energy wherever a marker exists; the ansatz $\xi_{\mathrm{g}}$ is up to 2.2% short. The perturbative energy shift printed in [Table I][bound-state.table1] is half the value found here. |
 
 ## Christianen, Cirac & Schmidt, continuum Bose polarons & Efimov physics ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075))
 
@@ -238,6 +244,7 @@ For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time an
 [josephson.fig1]: https://arxiv.org/html/2501.05562v1#S1.F1
 [josephson.fig2]: https://arxiv.org/html/2501.05562v1#S4.F2
 [josephson.fig5]: https://arxiv.org/html/2501.05562v1#S6.F5
+[bound-state.table1]: https://arxiv.org/html/1512.07238v1#S4.T1
 [bose-polaron.2306-eq44]: https://arxiv.org/html/2306.09075v2#S6.E44
 [rydberg.1905b-fig1]: https://arxiv.org/html/1905.09615v5#S3.F1
 [rydberg.1905b-fig6]: https://arxiv.org/html/1905.09615v5#A2.F6

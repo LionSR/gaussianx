@@ -82,6 +82,12 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 10](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-edge)<br>
     Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
+- [ ] **[Shi, Wu, González-Tudela & Cirac (2016) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2016_boson_impurity/#shi-2016-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-weak-coupling-energies)<br>
+    Add reference energies at the missing weak couplings and compare them with the ansatz lines.
+
+- [ ] **[Shi, Wu, González-Tudela & Cirac (2016) · Fig. 3](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2016_boson_impurity/#shi-2016-fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-weak-coupling-lengths)<br>
+    Add reference lengths down to the weakest published coupling and check whether the ansatz stays 1% short.
+
 
 ### Basis size, sampling and timing
 
@@ -114,6 +120,9 @@ Pick a claim and open its comparison. A source line or a saved measurement can s
 ## Open questions
 
 Each open question links to the comparison and the evidence needed to resolve it.
+
+- [ ] **[Boson impurity bound states · Perturbative energy shift in Table I](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2016_boson_impurity/#note-perturbative-energy-shift-in-table-i)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-2016-table1-pg-shift)<br>
+    Check the derivation of the PG entry of Table I or the published version of the table for the factor under the root.
 
 - [ ] **[Bosonic qubits · The central Wigner peak in Fig. 7 at amplitude four](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bourassa_2021_bosonic/#note-the-central-wigner-peak-in-fig-7-at-amplitude-four)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cat-state-cutoff)<br>
     Compare the cutoff rule and retained trace after each optical operation at amplitude four.

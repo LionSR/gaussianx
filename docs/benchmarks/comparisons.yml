@@ -369,6 +369,23 @@ sections:
           curves after calibrating one point. The caption and variational run use 70.
 
   - heading: >-
+      Shi, Wu, González-Tudela & Cirac, [bound states in boson impurity
+      models](https://arxiv.org/abs/1512.07238)
+    rows:
+      - target: "2–4"
+        calculation: >-
+          [Binding energies, localization lengths and correlation-matrix eigenvalues of the
+          $N$-excitation bound state on a chain](boson_impurity_bound/README.md)
+          ([reproduce_1512_07238.py](boson_impurity_bound/reproduce_1512_07238.py)) via
+          `models.boson_impurity_bound`, `fock.boson_sector_bilinear` and `minimizers.lbfgs_screened`
+        limits: >-
+          **◐ The markers are exact diagonalization on shorter chains, not the DMRG of the paper, and
+          stop at $\Omega/J = 0.09$–$0.35$ on five of the eight curves.** The ansatz lines run on the
+          infinite chain as in the paper and lie within 0.18% of the exact binding energy wherever a
+          marker exists; the ansatz $\xi_{\mathrm{g}}$ is up to 2.2% short. The perturbative energy shift
+          printed in [Table I][bound-state.table1] is half the value found here.
+
+  - heading: >-
       Christianen, Cirac & Schmidt, continuum Bose polarons & Efimov physics
       ([2108.03175](https://arxiv.org/abs/2108.03175), [2306.09075](https://arxiv.org/abs/2306.09075))
     rows:

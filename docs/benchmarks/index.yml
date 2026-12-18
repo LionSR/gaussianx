@@ -22,6 +22,7 @@ cards:
   - rydberg
   - kondo
   - cavity-kondo
+  - bound-state
   - screening
   - junction
   - josephson
