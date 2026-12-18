@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import csv
 import io
-import math
 from pathlib import Path
 import platform
 import resource
@@ -96,6 +95,12 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
+def _sweep(fn, xs):
+    """Evaluate `fn` over `xs` in one compiled map, 16 points at a time, as NumPy arrays."""
+    out = jax.jit(lambda x: jax.lax.map(fn, x, batch_size=16))(jnp.asarray(xs))
+    return jax.tree.map(np.asarray, out)
+
+
 def _save_fig_and_webp(fig, stem: str, *, webp_dpi: int = 220) -> None:
     from PIL import Image
 
@@ -133,6 +138,7 @@ class StaticParametersTask(WaveguideQEDTask):
     """Fig. 2 (fig_xi), Fig. 4 (fig_veff), Fig. 7 (fig_G12), Fig. 9 (fig_frg)."""
 
     m_xi: int = 10
+    m_xi_scan: tuple[int, ...] = (10, 20, 50, 100)
     m_veff: int = 15
     n_g_xi_modes: int = 61
     n_g_xi_photons: int = 37
@@ -142,23 +148,23 @@ class StaticParametersTask(WaveguideQEDTask):
 
     @property
     def slug(self) -> str:
-        return f"static-M{self.m_xi}-{self.m_veff}-frg{self.n_eta_frg}"
+        return f"static-M{self.m_xi}-{self.m_veff}-scan{len(self.m_xi_scan)}-frg{self.n_eta_frg}"
 
 
 class SpectrumTask(WaveguideQEDTask):
     """Fig. 3 (fig_sp), Fig. 5 (fig_rwa_rev), and Fig. 10 (fig_nc)."""
 
     m_sp: int = 10
-    n_g_sp: int = 75
-    n_g_zoom: int = 45
-    n_g_rwa_lin: int = 45
-    n_g_rwa_log: int = 45
-    m_nc: int = 7
+    alpha_sp: int = 28
+    n_g_sp: int = 181
+    n_g_zoom: int = 71
+    n_g_rwa: int = 111
+    m_nc: int = 10
     nc_max: int = 4
 
     @property
     def slug(self) -> str:
-        return f"spectrum-M{self.m_sp}-ng{self.n_g_sp}-nc{self.nc_max}"
+        return f"spectrum-M{self.m_sp}-a{self.alpha_sp}-ng{self.n_g_sp}-Mnc{self.m_nc}-nc{self.nc_max}"
 
 
 class QuenchTask(WaveguideQEDTask):
@@ -166,13 +172,14 @@ class QuenchTask(WaveguideQEDTask):
 
     m_dsc: int = 21  # L = 41 cavities
     m_esc: int = 11  # L = 21 cavities
-    t_max: float = 300.0
-    n_times: int = 301
+    n_map: int = 201
+    n_trace: int = 2001
     n_photon_cutoff: int = 2
+    alpha_cutoff: int = 24
 
     @property
     def slug(self) -> str:
-        return f"quench-M{self.m_dsc}-{self.m_esc}-T{int(self.t_max)}"
+        return f"quench-M{self.m_dsc}-{self.m_esc}-nc{self.n_photon_cutoff}-a{self.alpha_cutoff}"
 
 
 class ScatteringContinuumTask(WaveguideQEDTask):
@@ -206,52 +213,45 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
     with jax.enable_x64():
         # --- Fig. 2 (fig_xi): Omega_n, xi_n, and 2-lowest-state photon counts ---
         g_modes = np.geomspace(1e-2, 1e2, task.n_g_xi_modes)
-        ad_fn = jax.jit(
-            lambda gv: wq.waveguide_ad_diagonalize(
-                wq.waveguide_qed_bath(task.m_xi, g=gv, bandwidth=0.2, v=0.5, d=1.2)
+
+        def _ad(gv, m=task.m_xi):
+            ad = wq.waveguide_ad_diagonalize(
+                wq.waveguide_qed_bath(m, g=gv, bandwidth=0.2, v=0.5, d=1.2)
             )
-        )
-        om_all = np.zeros((len(g_modes), task.m_xi))
-        xi_all = np.zeros((len(g_modes), task.m_xi))
-        for i, gv in enumerate(g_modes):
-            out = ad_fn(jnp.asarray(gv))
-            om_all[i] = np.asarray(out["omega_dressed"])
-            xi_all[i] = np.asarray(out["xi_n"])
+            return ad["omega_dressed"], ad["xi_n"]
+
+        om_all, xi_all = _sweep(_ad, g_modes)
+
+        # The paper does not state L for Fig. 2(a,b); xi_n scales as L^(-1/2) for n != 0.
+        g_scan = np.geomspace(0.1, 30.0, 100)
+        size_scan = []
+        for m in task.m_xi_scan:
+            _, xi_m = _sweep(lambda gv, m=m: _ad(gv, m), g_scan)
+            size_scan.append(
+                {
+                    "L": 2 * m - 1,
+                    "xi0_g0.1": f"{xi_m[0, 0]:.6f}",
+                    "xi0_max": f"{xi_m[:, 0].max():.6f}",
+                    "xi_rest_g0.1": f"{xi_m[0, 1:].max():.6f}",
+                    "xi_rest_max": f"{xi_m[:, 1:].max():.6f}",
+                }
+            )
 
         g_ph = np.geomspace(1e-2, 50.0, task.n_g_xi_photons)
-        solve_even = jax.jit(
-            lambda gv: wq.solve_waveguide_qed_ground(
-                wq.waveguide_qed_bath(task.m_xi, g=gv, bandwidth=0.2, v=0.5, d=1.2),
-                n_photon_cutoff=2,
-                alpha_cutoff=10,
-                n_grid=141,
-                x_max=3.2,
-                n_eig=2,
-                parity_sector="even",
+
+        def _photons(gv):
+            par = wq.waveguide_qed_bath(task.m_xi, g=gv, bandwidth=0.2, v=0.5, d=1.2)
+            kw = dict(n_photon_cutoff=2, alpha_cutoff=10, n_grid=141, x_max=3.2, n_eig=2)
+            se = wq.solve_waveguide_qed_ground(par, parity_sector="even", **kw)
+            so = wq.solve_waveguide_qed_ground(par, parity_sector="odd", **kw)
+            return (
+                se.photon_number_ad,
+                so.photon_number_ad,
+                se.photon_number_coulomb,
+                so.photon_number_coulomb,
             )
-        )
-        solve_odd = jax.jit(
-            lambda gv: wq.solve_waveguide_qed_ground(
-                wq.waveguide_qed_bath(task.m_xi, g=gv, bandwidth=0.2, v=0.5, d=1.2),
-                n_photon_cutoff=2,
-                alpha_cutoff=10,
-                n_grid=141,
-                x_max=3.2,
-                n_eig=2,
-                parity_sector="odd",
-            )
-        )
-        n_ad_gs = np.zeros(len(g_ph))
-        n_ad_ex = np.zeros(len(g_ph))
-        n_coul_gs = np.zeros(len(g_ph))
-        n_coul_ex = np.zeros(len(g_ph))
-        for i, gv in enumerate(g_ph):
-            se = solve_even(jnp.asarray(gv))
-            so = solve_odd(jnp.asarray(gv))
-            n_ad_gs[i] = float(se.photon_number_ad)
-            n_coul_gs[i] = float(se.photon_number_coulomb)
-            n_ad_ex[i] = float(so.photon_number_ad)
-            n_coul_ex[i] = float(so.photon_number_coulomb)
+
+        n_ad_gs, n_ad_ex, n_coul_gs, n_coul_ex = _sweep(_photons, g_ph)
 
         # --- Fig. 4 (fig_veff): Effective potential barrier v_eff(g) ---
         g_veff = np.geomspace(1e-2, 1e2, task.n_g_veff)
@@ -260,7 +260,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
                 wq.waveguide_qed_bath(task.m_veff, g=gv, bandwidth=0.1, v=0.5, d=1.0)
             )["xi_sq"]
         )
-        xi_sq_veff = np.array([float(veff_ad(jnp.asarray(gv))) for gv in g_veff])
+        xi_sq_veff = _sweep(veff_ad, g_veff)
         veff_d10, deff_d10 = wq.double_well_effective_barrier(
             0.5, 1.0, jnp.asarray(xi_sq_veff)
         )
@@ -367,6 +367,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             for i in range(len(g_ph))
         ],
     )
+    _write_csv(BENCH_DIR / "fig_xi_size_scan.csv", list(size_scan[0]), size_scan)
     _write_csv(
         BENCH_DIR / "fig_veff_barrier.csv",
         ["g", "xi_sq", "v_eff_d10", "v_eff_d06"],
@@ -436,85 +437,45 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
     t0 = time.perf_counter()
     with jax.enable_x64():
         # --- Fig. 3 (fig_sp): L=19 (M_e=10), J=0.1, v=0.5, d=0.87, N_c=2 ---
+        def _sectors(gv, *, m, J, n_photon_cutoff, alpha_cutoff, n_eig):
+            par = wq.waveguide_qed_bath(m, g=gv, bandwidth=J, v=0.5, d=0.87)
+            kw = dict(
+                n_photon_cutoff=n_photon_cutoff,
+                alpha_cutoff=alpha_cutoff,
+                n_grid=161,
+                x_max=3.2,
+                n_eig=n_eig,
+            )
+            se = wq.solve_waveguide_qed_ground(par, parity_sector="even", **kw)
+            so = wq.solve_waveguide_qed_ground(par, parity_sector="odd", **kw)
+            return se, so
+
         def _solve_sp_point(gv):
-            par = wq.waveguide_qed_bath(task.m_sp, g=gv, bandwidth=0.1, v=0.5, d=0.87)
-            se = wq.solve_waveguide_qed_ground(
-                par,
-                n_photon_cutoff=2,
-                alpha_cutoff=10,
-                n_grid=101,
-                x_max=3.8,
-                n_eig=24,
-                parity_sector="even",
+            se, so = _sectors(
+                gv, m=task.m_sp, J=0.1, n_photon_cutoff=2, alpha_cutoff=task.alpha_sp, n_eig=43
             )
-            so = wq.solve_waveguide_qed_ground(
-                par,
-                n_photon_cutoff=2,
-                alpha_cutoff=10,
-                n_grid=101,
-                x_max=3.8,
-                n_eig=24,
-                parity_sector="odd",
+            e0 = jnp.minimum(se.ed_energies[0], so.ed_energies[0])
+            return (
+                se.ed_energies - e0,
+                so.ed_energies - e0,
+                se.matter_energies[1:13] - se.matter_energies[0],
             )
-            return se.ed_energies, so.ed_energies, se.matter_energies
 
-        sp_jit = jax.jit(_solve_sp_point)
-
-        g_sp = np.linspace(0.04, 5.0, task.n_g_sp)
-        ev_sp = np.zeros((len(g_sp), 42))
-        dec_sp = np.zeros((len(g_sp), 6))
-        for i, gv in enumerate(g_sp):
-            ee, eo, em = sp_jit(jnp.asarray(gv))
-            merged = np.sort(np.concatenate([np.asarray(ee), np.asarray(eo)]))
-            e0 = merged[0]
-            ev_sp[i] = merged[1:43] - e0
-            em_np = np.asarray(em)
-            dec_sp[i] = em_np[1:7] - em_np[0]
-
-        # Zoom (a): exact Z_2 BIC around g in [0.95, 1.40]
-        g_za = np.linspace(0.95, 1.40, task.n_g_zoom)
-        ee_za = np.zeros((len(g_za), 24))
-        eo_za = np.zeros((len(g_za), 24))
-        for i, gv in enumerate(g_za):
-            ee, eo, _ = sp_jit(jnp.asarray(gv))
-            ee_np = np.asarray(ee)
-            eo_np = np.asarray(eo)
-            e0 = min(ee_np[0], eo_np[0])
-            ee_za[i] = ee_np - e0
-            eo_za[i] = eo_np - e0
-
-        # Zoom (b): quasi-BIC around g in [1.75, 2.20]
+        # Main grid and the published closeup windows (a) exact Z_2 BIC, (b) quasi BIC.
+        # One sweep over the joined grid compiles the point solver once.
+        g_sp = np.geomspace(0.1, 15.0, task.n_g_sp)
+        g_za = np.linspace(1.0, 1.35, task.n_g_zoom)
         g_zb = np.linspace(1.75, 2.20, task.n_g_zoom)
-        ee_zb = np.zeros((len(g_zb), 24))
-        eo_zb = np.zeros((len(g_zb), 24))
-        for i, gv in enumerate(g_zb):
-            ee, eo, _ = sp_jit(jnp.asarray(gv))
-            ee_np = np.asarray(ee)
-            eo_np = np.asarray(eo)
-            e0 = min(ee_np[0], eo_np[0])
-            ee_zb[i] = ee_np - e0
-            eo_zb[i] = eo_np - e0
+        cuts = [len(g_sp), len(g_sp) + len(g_za)]
+        ee, eo, dec = _sweep(_solve_sp_point, np.concatenate([g_sp, g_za, g_zb]))
+        (ee_sp, ee_za, ee_zb), (eo_sp, eo_za, eo_zb) = np.split(ee, cuts), np.split(eo, cuts)
+        dec_sp = dec[: len(g_sp)]
+        ev_sp = np.sort(np.concatenate([ee_sp, eo_sp], axis=1), axis=1)[:, 1:43]
 
-        # --- Fig. 5 (fig_rwa_rev): Exact ED vs AD-RWA, Coulomb-RWA, AD-Rabi ---
+        # --- Fig. 5 (fig_rwa_rev): ED vs AD-RWA, Coulomb-RWA, AD-Rabi ---
         def _solve_rwa_point(gv):
-            par = wq.waveguide_qed_bath(task.m_sp, g=gv, bandwidth=0.1, v=0.5, d=0.87)
-            se = wq.solve_waveguide_qed_ground(
-                par,
-                n_photon_cutoff=2,
-                alpha_cutoff=14,
-                n_grid=161,
-                x_max=3.2,
-                n_eig=2,
-                parity_sector="even",
-            )
-            so = wq.solve_waveguide_qed_ground(
-                par,
-                n_photon_cutoff=2,
-                alpha_cutoff=14,
-                n_grid=161,
-                x_max=3.2,
-                n_eig=2,
-                parity_sector="odd",
+            se, so = _sectors(
+                gv, m=task.m_sp, J=0.1, n_photon_cutoff=2, alpha_cutoff=14, n_eig=2
             )
             tl_bare = wq.solve_waveguide_two_level_models(
                 se, n_rabi_photons=2, use_veff_derivative=False
@@ -522,28 +483,20 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
             tl_veff = wq.solve_waveguide_two_level_models(
                 se, n_rabi_photons=2, use_veff_derivative=True
             )
-            e_ed = so.ed_energies[0] - se.ed_energies[0]
-            return (
-                e_ed,
-                tl_bare["E_jc_ad"],
-                tl_veff["E_jc_ad"],
-                tl_bare["E_rabi_ad"],
-                tl_veff["E_rabi_ad"],
-                tl_bare["E_jc_coulomb"],
-                se.delta_g,
+            return jnp.stack(
+                [
+                    so.ed_energies[0] - se.ed_energies[0],
+                    tl_bare["E_jc_ad"],
+                    tl_veff["E_jc_ad"],
+                    tl_bare["E_rabi_ad"],
+                    tl_veff["E_rabi_ad"],
+                    tl_bare["E_jc_coulomb"],
+                    se.delta_g,
+                ]
             )
 
-        rwa_jit = jax.jit(_solve_rwa_point)
-
-        g_rwa_a = np.linspace(0.02, 2.5, task.n_g_rwa_lin)
-        rwa_a = np.zeros((len(g_rwa_a), 7))
-        for i, gv in enumerate(g_rwa_a):
-            rwa_a[i] = [float(x) for x in rwa_jit(jnp.asarray(gv))]
-
-        g_rwa_b = np.linspace(0.05, 13.5, task.n_g_rwa_log)
-        rwa_b = np.zeros((len(g_rwa_b), 7))
-        for i, gv in enumerate(g_rwa_b):
-            rwa_b[i] = [float(x) for x in rwa_jit(jnp.asarray(gv))]
+        g_rwa = np.geomspace(0.1, 16.0, task.n_g_rwa)
+        rwa = _sweep(_solve_rwa_point, g_rwa)
 
         # --- Fig. 10 (fig_nc): Convergence vs N_c = 0..4 across 6 couplings ---
         nc_couplings = (0.1, 0.5, 1.0, 5.0, 10.0, 50.0)
@@ -551,35 +504,16 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
         n_lvls = 7
         nc_ex = np.zeros((len(nc_couplings), len(nc_vals), n_lvls))
         for j, nc in enumerate(nc_vals):
-            @jax.jit
+
             def _solve_nc(gv, _nc=nc):
-                par = wq.waveguide_qed_bath(
-                    task.m_nc, g=gv, bandwidth=0.2, v=0.5, d=0.87
-                )
-                se = wq.solve_waveguide_qed_ground(
-                    par,
-                    n_photon_cutoff=_nc,
-                    alpha_cutoff=8,
-                    n_grid=101,
-                    x_max=3.8,
-                    n_eig=8,
-                    parity_sector="even",
-                )
-                so = wq.solve_waveguide_qed_ground(
-                    par,
-                    n_photon_cutoff=_nc,
-                    alpha_cutoff=8,
-                    n_grid=101,
-                    x_max=3.8,
-                    n_eig=8,
-                    parity_sector="odd",
+                se, so = _sectors(
+                    gv, m=task.m_nc, J=0.2, n_photon_cutoff=_nc, alpha_cutoff=10, n_eig=8
                 )
                 return se.ed_energies, so.ed_energies
 
-            for i, gv in enumerate(nc_couplings):
-                ee, eo = _solve_nc(jnp.asarray(gv))
-                merged = np.sort(np.concatenate([np.asarray(ee), np.asarray(eo)]))
-                nc_ex[i, j] = merged[1 : 1 + n_lvls] - merged[0]
+            ee, eo = _sweep(_solve_nc, nc_couplings)
+            merged = np.sort(np.concatenate([ee, eo], axis=1), axis=1)
+            nc_ex[:, j] = merged[:, 1 : 1 + n_lvls] - merged[:, :1]
 
     wall_s = time.perf_counter() - t0
     peak_mb = _peak_rss_mb()
@@ -595,10 +529,8 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
             "g_zb": g_zb,
             "ee_zb": ee_zb,
             "eo_zb": eo_zb,
-            "g_rwa_a": g_rwa_a,
-            "rwa_a": rwa_a,
-            "g_rwa_b": g_rwa_b,
-            "rwa_b": rwa_b,
+            "g_rwa": g_rwa,
+            "rwa": rwa,
             "nc_couplings": np.array(nc_couplings),
             "nc_vals": np.array(nc_vals),
             "nc_ex": nc_ex,
@@ -619,16 +551,16 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
         ],
         [
             {
-                "g": f"{g_rwa_b[i]:.5f}",
-                "E_ed": f"{rwa_b[i, 0]:.10e}",
-                "E_jc_ad_bare": f"{rwa_b[i, 1]:.10e}",
-                "E_jc_ad_veff": f"{rwa_b[i, 2]:.10e}",
-                "E_rabi_ad_bare": f"{rwa_b[i, 3]:.10e}",
-                "E_rabi_ad_veff": f"{rwa_b[i, 4]:.10e}",
-                "E_jc_coulomb": f"{rwa_b[i, 5]:.10e}",
-                "Delta_g": f"{rwa_b[i, 6]:.10e}",
+                "g": f"{g_rwa[i]:.5f}",
+                "E_ed": f"{rwa[i, 0]:.10e}",
+                "E_jc_ad_bare": f"{rwa[i, 1]:.10e}",
+                "E_jc_ad_veff": f"{rwa[i, 2]:.10e}",
+                "E_rabi_ad_bare": f"{rwa[i, 3]:.10e}",
+                "E_rabi_ad_veff": f"{rwa[i, 4]:.10e}",
+                "E_jc_coulomb": f"{rwa[i, 5]:.10e}",
+                "Delta_g": f"{rwa[i, 6]:.10e}",
             }
-            for i in range(len(g_rwa_b))
+            for i in range(len(g_rwa))
         ],
     )
     _write_csv(
@@ -651,15 +583,15 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
         ],
     )
 
-    rel_nc2_vs_nc4 = np.abs(nc_ex[:, 2, 0] - nc_ex[:, 4, 0]) / np.maximum(
-        np.abs(nc_ex[:, 4, 0]), 1e-14
-    )
+    # Lowest excitation at N_c = 2 against N_c = 4; splittings below 1e-9 are numerical zeros.
+    resolved = nc_ex[:, 4, 0] > 1e-9
+    rel_nc2_vs_nc4 = np.abs(nc_ex[resolved, 2, 0] / nc_ex[resolved, 4, 0] - 1.0)
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_mb, 1),
         "hardware": _hardware_label(),
         "sp_E1_at_g1": float(np.interp(1.0, g_sp, ev_sp[:, 0])),
-        "sp_E1_at_g5": float(ev_sp[-1, 0]),
+        "sp_E1_at_g5": float(np.interp(5.0, g_sp, ev_sp[:, 0])),
         "max_rel_err_nc2_vs_nc4": float(np.max(rel_nc2_vs_nc4)),
     }
 
@@ -669,132 +601,83 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+# Fig. 6 protocols: coupling, hopping, barrier, d_i -> d_f, heat-map and trace windows.
+QUENCH_PROTOCOLS = {
+    "a": dict(g=1.2, J=0.1, v=0.5, d_i=0.6, d_f=0.87, x_max=4.2, t_map=200.0, t_trace=21.0),
+    "b": dict(g=1.3, J=0.2, v=1.0, d_i=0.9, d_f=2.7, x_max=5.5, t_map=100.0, t_trace=50.0),
+    "c": dict(g=5.0, J=0.1, v=1.0, d_i=2.0, d_f=2.5, x_max=5.0, t_map=200.0, t_trace=100.0),
+}
+
+
 def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
     t0 = time.perf_counter()
+    arrays: dict[str, np.ndarray] = {}
+    traces: list[dict[str, str]] = []
+    norms = {}
     with jax.enable_x64():
-        times = jnp.linspace(0.0, task.t_max, task.n_times)
+        for key, pr in QUENCH_PROTOCOLS.items():
+            m = task.m_esc if key == "c" else task.m_dsc
+            p_i, p_f = (
+                wq.waveguide_qed_bath(m, g=pr["g"], bandwidth=pr["J"], v=pr["v"], d=d)
+                for d in (pr["d_i"], pr["d_f"])
+            )
+            t_map = np.linspace(0.0, pr["t_map"], task.n_map)
+            t_trace = np.linspace(0.0, pr["t_trace"], task.n_trace)
+            q = wq.evolve_waveguide_quench(
+                p_i,
+                p_f,
+                jnp.concatenate([jnp.asarray(t_map), jnp.asarray(t_trace)]),
+                n_photon_cutoff=task.n_photon_cutoff,
+                alpha_cutoff=task.alpha_cutoff,
+                n_grid=161,
+                x_max=pr["x_max"],
+                integrator="exact",
+            )
+            n_xt = np.asarray(q["n_x_t"])
+            arrays |= {
+                f"x_{key}": np.asarray(q["x_sites"]),
+                f"t_map_{key}": t_map,
+                f"n_xt_{key}": n_xt[: task.n_map],
+                f"t_trace_{key}": t_trace,
+                f"n0_{key}": np.asarray(q["n_origin_t"])[task.n_map :],
+                f"e_post_{key}": np.asarray(q["post_energies"]),
+                f"w_{key}": np.asarray(q["weights"]),
+            }
+            norms[key] = float(q["initial_norm"])
+            traces += [
+                {"panel": "def"[ "abc".index(key)], "t": f"{t:.4f}", "n0": f"{n:.8f}"}
+                for t, n in zip(t_trace, arrays[f"n0_{key}"])
+            ]
 
-        # Protocol A (a, d, g): g=1.2, J=0.1, v=0.5, d_i=0.6 -> d_f=0.87 (L=41)
-        pa_i = wq.waveguide_qed_bath(task.m_dsc, g=1.2, bandwidth=0.1, v=0.5, d=0.6)
-        pa_f = wq.waveguide_qed_bath(task.m_dsc, g=1.2, bandwidth=0.1, v=0.5, d=0.87)
-        qa = wq.evolve_waveguide_quench(
-            pa_i,
-            pa_f,
-            times,
-            n_photon_cutoff=task.n_photon_cutoff,
-            alpha_cutoff=8,
-            n_grid=121,
-            x_max=4.2,
-            integrator="exact",
-        )
-
-        # Protocol B (b, e, h): g=1.3, J=0.2, v=1.0, d_i=0.9 -> d_f=2.7 (L=41)
-        pb_i = wq.waveguide_qed_bath(task.m_dsc, g=1.3, bandwidth=0.2, v=1.0, d=0.9)
-        pb_f = wq.waveguide_qed_bath(task.m_dsc, g=1.3, bandwidth=0.2, v=1.0, d=2.7)
-        qb = wq.evolve_waveguide_quench(
-            pb_i,
-            pb_f,
-            times,
-            n_photon_cutoff=task.n_photon_cutoff,
-            alpha_cutoff=8,
-            n_grid=121,
-            x_max=5.5,
-            integrator="exact",
-        )
-
-        # Protocol C (c, f, i): g=5.0, J=0.1, v=1.0, d_i=2.0 -> d_f=2.5 (L=21)
-        pc_i = wq.waveguide_qed_bath(task.m_esc, g=5.0, bandwidth=0.1, v=1.0, d=2.0)
-        pc_f = wq.waveguide_qed_bath(task.m_esc, g=5.0, bandwidth=0.1, v=1.0, d=2.5)
-        qc = wq.evolve_waveguide_quench(
-            pc_i,
-            pc_f,
-            times,
-            n_photon_cutoff=task.n_photon_cutoff,
-            alpha_cutoff=10,
-            n_grid=121,
-            x_max=5.0,
-            integrator="exact",
-        )
-
-        # Short-time GL4 integrator verification on Protocol A (L=15, t in [0, 10])
+        # Short-time GL4 integrator verification on protocol (a) (L=15, t in [0, 10])
         t_gl = jnp.linspace(0.0, 10.0, 41)
         pgl_i = wq.waveguide_qed_bath(8, g=1.2, bandwidth=0.1, v=0.5, d=0.6)
         pgl_f = wq.waveguide_qed_bath(8, g=1.2, bandwidth=0.1, v=0.5, d=0.87)
-        q_gl_ex = wq.evolve_waveguide_quench(
-            pgl_i, pgl_f, t_gl, n_photon_cutoff=2, alpha_cutoff=8, n_grid=101, integrator="exact"
-        )
+        kw = dict(n_photon_cutoff=2, alpha_cutoff=8, n_grid=101)
+        q_gl_ex = wq.evolve_waveguide_quench(pgl_i, pgl_f, t_gl, integrator="exact", **kw)
         q_gl_4 = wq.evolve_waveguide_quench(
-            pgl_i,
-            pgl_f,
-            t_gl,
-            n_photon_cutoff=2,
-            alpha_cutoff=8,
-            n_grid=101,
-            integrator="gl4",
-            substeps=8,
+            pgl_i, pgl_f, t_gl, integrator="gl4", substeps=8, **kw
         )
-        gl4_max_err = float(jnp.max(jnp.abs(q_gl_4["n_x_t"] - q_gl_ex["n_x_t"])))
-        gl4_e_drift = float(q_gl_4["energy_drift"])
-        gl4_n_drift = float(q_gl_4["norm_drift"])
 
     wall_s = time.perf_counter() - t0
-    peak_mb = _peak_rss_mb()
+    run.save_arrays(arrays)
+    _write_csv(BENCH_DIR / "fig_quench_traces.csv", ["panel", "t", "n0"], traces)
 
-    run.save_arrays(
-        {
-            "times": np.asarray(times),
-            "xa": np.asarray(qa["x_sites"]),
-            "na_xt": np.asarray(qa["n_x_t"]),
-            "na_0": np.asarray(qa["n_origin_t"]),
-            "ea_post": np.asarray(qa["post_energies"]),
-            "wa": np.asarray(qa["weights"]),
-            "xb": np.asarray(qb["x_sites"]),
-            "nb_xt": np.asarray(qb["n_x_t"]),
-            "nb_0": np.asarray(qb["n_origin_t"]),
-            "eb_post": np.asarray(qb["post_energies"]),
-            "wb": np.asarray(qb["weights"]),
-            "xc": np.asarray(qc["x_sites"]),
-            "nc_xt": np.asarray(qc["n_x_t"]),
-            "nc_0": np.asarray(qc["n_origin_t"]),
-            "ec_post": np.asarray(qc["post_energies"]),
-            "wc": np.asarray(qc["weights"]),
-        }
-    )
-
-    _write_csv(
-        BENCH_DIR / "fig_quench_traces.csv",
-        ["t", "n0_proto_a", "n0_proto_b", "n0_proto_c"],
-        [
-            {
-                "t": f"{float(times[i]):.4f}",
-                "n0_proto_a": f"{float(qa['n_origin_t'][i]):.8f}",
-                "n0_proto_b": f"{float(qb['n_origin_t'][i]):.8f}",
-                "n0_proto_c": f"{float(qc['n_origin_t'][i]):.8f}",
-            }
-            for i in range(len(times))
-        ],
-    )
-
-    # Extract ESC oscillation period T_osc = 2*pi / (E_BS1 - E_GS)
-    wc_np = np.asarray(qc["weights"])
-    ec_np = np.asarray(qc["post_energies"])
-    top_c = np.argsort(wc_np)[::-1]
-    e_bs1_c = float(ec_np[top_c[1]]) if ec_np[top_c[1]] > 1e-4 else float(ec_np[top_c[2]])
-    t_osc_c = 2.0 * math.pi / e_bs1_c
-
+    # Bound-state ladder spacing in protocol (c): the two largest weights are adjacent rungs.
+    top = np.sort(arrays["e_post_c"][np.argsort(arrays["w_c"])[::-1][:2]])
     return {
         "wall_s": round(wall_s, 3),
-        "peak_rss_mb": round(peak_mb, 1),
+        "peak_rss_mb": round(_peak_rss_mb(), 1),
         "hardware": _hardware_label(),
-        "n0_t0_abc": [
-            float(qa["n_origin_t"][0]),
-            float(qb["n_origin_t"][0]),
-            float(qc["n_origin_t"][0]),
+        "n0_t0_abc": [float(arrays[f"n0_{k}"][0]) for k in "abc"],
+        "n0_range_abc": [
+            [float(arrays[f"n0_{k}"].min()), float(arrays[f"n0_{k}"].max())] for k in "abc"
         ],
-        "t_osc_esc": round(t_osc_c, 3),
-        "gl4_max_err": gl4_max_err,
-        "gl4_energy_drift": gl4_e_drift,
-        "gl4_norm_drift": gl4_n_drift,
+        "initial_norm_abc": [norms[k] for k in "abc"],
+        "ladder_spacing_c": float(top[1] - top[0]),
+        "gl4_max_err": float(jnp.max(jnp.abs(q_gl_4["n_x_t"] - q_gl_ex["n_x_t"]))),
+        "gl4_energy_drift": float(q_gl_4["energy_drift"]),
+        "gl4_norm_drift": float(q_gl_4["norm_drift"]),
     }
 
 
@@ -968,14 +851,14 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
                 label=r"Continuum modes $n \neq 0$" if idx == 0 else None,
             )
         ax.set_ylabel(r"$\Omega_n / \omega_c$")
-        ax.set_xlim(1e-2, 1e2)
-        ax.set_ylim(0.7, 220.0)
+        ax.set_xlim(0.1, 30.0)
+        ax.set_ylim(0.6, 50.0)
         ax.set_title(r"(a) Renormalized frequencies $\Omega_n$ ($J = 0.2$)")
         ax.legend(loc="upper left")
         ax.annotate(
             r"$\Omega_0 \simeq \sqrt{\omega_c^2 + 2g^2}$",
-            xy=(15.0, np.sqrt(1.0 + 2.0 * 225.0)),
-            xytext=(1.8, 35.0),
+            xy=(8.0, np.sqrt(1.0 + 2.0 * 64.0)),
+            xytext=(0.9, 20.0),
             fontsize=8,
             color=plotting.RUST,
             arrowprops={"arrowstyle": "->", "color": plotting.RUST, "lw": 0.8},
@@ -995,13 +878,12 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
                 label=r"Continuum $\xi_{n \neq 0}$" if idx == 0 else None,
             )
         ax.set_ylabel(r"$\xi_n / x_{\omega_c}$")
-        ax.set_xlim(1e-2, 1e2)
-        ax.set_ylim(1e-4, 0.9)
-        ax.set_title(r"(b) Displacement parameters $\xi_n$")
+        ax.set_xlim(0.1, 30.0)
+        ax.set_ylim(5e-3, 0.5)
+        ax.set_title(r"(b) Displacement parameters $\xi_n$ ($L = 19$)")
         ax.legend(loc="lower left")
-        ax.text(0.05, 0.08, r"$\propto g$", color=plotting.RUST, fontsize=8)
-        ax.text(14.0, 0.21, r"$\propto g^{-1/2}$", color=plotting.RUST, fontsize=8)
-        ax.text(10.0, 0.00055, r"$\propto g^{-1}$", color=plotting.BLUE, fontsize=8)
+        ax.text(10.0, 0.21, r"$\propto g^{-1/2}$", color=plotting.RUST, fontsize=8)
+        ax.text(2.2, 0.0075, r"$\propto g^{-1}$", color=plotting.BLUE, fontsize=8)
 
         # (c) Total photon numbers (2 lowest eigenstates, AD vs Coulomb)
         ax = axes[2]
@@ -1038,11 +920,11 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         )
         ax.set_xlabel(r"$g / \omega_c$")
         ax.set_ylabel(r"Total photon number")
-        ax.set_xlim(1e-2, 50.0)
-        ax.set_ylim(2e-7, 40.0)
+        ax.set_xlim(0.1, 30.0)
+        ax.set_ylim(1e-4, 10.0)
         ax.set_title(r"(c) Total photons in two lowest eigenstates ($v = 0.5, d = 1.2$)")
         ax.legend(loc="lower left", ncol=2, fontsize=7.5)
-        ax.text(14.0, 4.5e-5, r"$\propto g^{-3}$", color=plotting.RUST, fontsize=8)
+        ax.text(4.0, 2.5e-3, r"$\propto g^{-3}$", color=plotting.RUST, fontsize=8)
 
         _save_fig_and_webp(fig, "repro_2105_fig_xi")
         plt.close(fig)
@@ -1061,57 +943,43 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
 
         ax_m.axhspan(0.9, 1.1, color=plotting.BLUE, alpha=0.07, lw=0)
         for k in range(ev_sp.shape[1]):
-            ax_m.plot(
+            ax_m.loglog(
                 g_sp,
                 ev_sp[:, k],
                 color=plotting.BLUE,
-                lw=0.75,
+                lw=0.6,
                 alpha=0.88,
                 label="AD-frame ED ($N_c = 2$)" if k == 0 else None,
             )
-        for k in range(3):
-            ax_m.plot(
+        for k in range(dec_sp.shape[1]):
+            below = np.where(dec_sp[:, k] < 0.9, dec_sp[:, k], np.nan)
+            ax_m.loglog(
                 g_sp,
-                dec_sp[:, k],
+                below,
                 color=plotting.RUST,
                 ls="--",
-                lw=1.2,
+                lw=0.9,
                 label="Decoupled excitations" if k == 0 else None,
             )
-        # Highlight boxes for zooms (a) and (b)
-        from matplotlib.patches import Rectangle
+        for lbl, (g_lo, g_hi) in (("(a)", (1.0, 1.35)), ("(b)", (1.75, 2.20))):
+            ax_m.plot(
+                [g_lo, g_hi, g_hi, g_lo, g_lo],
+                [0.85, 0.85, 1.11, 1.11, 0.85],
+                color=plotting.INK,
+                lw=0.8,
+                ls=":",
+            )
+            ax_m.text(np.sqrt(g_lo * g_hi), 0.78, lbl, fontsize=8, ha="center", color=plotting.INK)
 
-        ax_m.add_patch(
-            Rectangle((0.95, 0.90), 0.45, 0.20, fill=False, ec=plotting.INK, lw=0.8, ls=":")
-        )
-        ax_m.text(
-            1.17,
-            1.14,
-            "(a)",
-            fontsize=8,
-            ha="center",
-            color=plotting.INK,
-            bbox={"fc": "white", "ec": "none", "pad": 1.0, "alpha": 0.85},
-        )
-        ax_m.add_patch(
-            Rectangle((1.75, 0.90), 0.45, 0.20, fill=False, ec=plotting.INK, lw=0.8, ls=":")
-        )
-        ax_m.text(
-            1.97,
-            1.14,
-            "(b)",
-            fontsize=8,
-            ha="center",
-            color=plotting.INK,
-            bbox={"fc": "white", "ec": "none", "pad": 1.0, "alpha": 0.85},
-        )
-
-        ax_m.set_xlim(0.0, 5.0)
-        ax_m.set_ylim(0.0, 2.05)
+        ax_m.set_xlim(0.1, 15.0)
+        ax_m.set_ylim(0.15, 2.0)
+        ax_m.set_xticks([0.1, 0.5, 1, 5, 10], ["0.1", "0.5", "1", "5", "10"])
+        ax_m.set_yticks([0.2, 0.5, 1, 2], ["0.2", "0.5", "1", "2"])
+        ax_m.minorticks_off()
         ax_m.set_xlabel(r"$g / \omega_c$")
         ax_m.set_ylabel(r"$(E - E_{\mathrm{GS}}) / \omega_c$")
         ax_m.set_title(r"Excitation spectrum ($L = 19, J = 0.1, v = 0.5, d = 0.87$)")
-        ax_m.legend(loc="upper right", fontsize=7.8)
+        ax_m.legend(loc="lower left", fontsize=7.8)
 
         # Closeup (a): exact Z_2 BIC (even vs odd parity)
         g_za = sp["g_za"]
@@ -1135,8 +1003,8 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
                 alpha=0.85,
                 label="Odd parity (continuum)" if k == 0 else None,
             )
-        ax_a.set_xlim(0.95, 1.40)
-        ax_a.set_ylim(0.90, 1.10)
+        ax_a.set_xlim(1.0, 1.35)
+        ax_a.set_ylim(0.85, 1.11)
         ax_a.set_ylabel(r"$(E - E_{\mathrm{GS}}) / \omega_c$")
         ax_a.set_title(r"(a) Exact $\mathbb{Z}_2$-BIC (no anticrossings)")
         ax_a.legend(loc="lower left", fontsize=7.2)
@@ -1151,7 +1019,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         for k in range(ee_zb.shape[1]):
             ax_b.plot(g_zb, ee_zb[:, k], color=plotting.RUST, lw=0.75, alpha=0.55)
         ax_b.set_xlim(1.75, 2.20)
-        ax_b.set_ylim(0.90, 1.10)
+        ax_b.set_ylim(0.85, 1.11)
         ax_b.set_xlabel(r"$g / \omega_c$")
         ax_b.set_ylabel(r"$(E - E_{\mathrm{GS}}) / \omega_c$")
         ax_b.set_title(r"(b) Quasi-BIC (tiny anticrossings)")
@@ -1222,69 +1090,54 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
 
     # 4. repro_2105_fig_rwa_rev (matches Fig. 5 / fig_rwa_rev.pdf)
     with plotting.style():
-        fig, axes = plt.subplots(2, 1, figsize=(5.8, 6.0))
-        ga = sp["g_rwa_a"]
-        ra = sp["rwa_a"]
-        gb = sp["g_rwa_b"]
-        rb = sp["rwa_b"]
+        fig, axes = plt.subplots(2, 1, figsize=(5.8, 6.6))
+        g_r = sp["g_rwa"]
+        rw = sp["rwa"]
+        pub = _read_csv(BENCH_DIR / "published_fig5_digitized.csv")
 
-        # (a) AD-RWA vs Coulomb-RWA vs ED
+        def _published(ax, panel):
+            pts = np.array(
+                [(float(r["g"]), float(r["E_two_level"])) for r in pub if r["panel"] == panel]
+            )
+            ax.loglog(
+                pts[:, 0], pts[:, 1], "s", color=plotting.GRAY, ms=5.5, mfc="none", mew=1.0,
+                label="Published dots (digitized)",
+            )
+
+        # (a) AD-frame RWA and Coulomb-gauge RWA against ED
         ax = axes[0]
-        ax.plot(ga, ra[:, 0], color=plotting.BLUE, lw=1.7, label="AD-frame ED")
-        ax.plot(
-            ga[::2],
-            ra[::2, 1],
-            "o",
-            color=plotting.TEAL,
-            ms=4.0,
-            mfc="none",
-            mew=1.1,
-            label="AD-frame RWA (Eq. 33)",
+        ax.loglog(g_r, rw[:, 0], color=plotting.BLUE, lw=1.7, label="ED (AD frame)")
+        ax.loglog(
+            g_r[::5], rw[::5, 2], "o", color=plotting.TEAL, ms=4.0, mfc="none", mew=1.1,
+            label="RWA (AD frame)",
         )
-        ax.plot(
-            ga,
-            ra[:, 5],
-            color=plotting.RUST,
-            ls="--",
-            lw=1.4,
-            label="Coulomb-gauge RWA (Eq. 36)",
-        )
-        ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.7)
-        ax.set_xlim(0.0, 2.5)
-        ax.set_ylim(-0.08, 1.05)
-        ax.set_xlabel(r"$g / \omega_c$")
-        ax.set_ylabel(r"$E_{\mathrm{ex}} / \omega_c$")
-        ax.set_title(r"(a) Two-level RWA comparison ($J = 0.1, v = 0.5, d = 0.87$)")
-        ax.legend(loc="upper right", fontsize=7.8)
+        coul = np.where(rw[:, 5] > 0, rw[:, 5], np.nan)
+        ax.loglog(g_r, coul, color=plotting.RUST, ls="--", lw=1.4, label="RWA (Coulomb gauge)")
+        _published(ax, "a")
+        ax.set_xlim(0.1, 5.0)
+        ax.set_ylim(0.01, 1.0)
+        ax.set_xticks([0.1, 0.2, 0.5, 1, 2, 5], ["0.1", "0.2", "0.5", "1", "2", "5"])
+        ax.minorticks_off()
+        ax.set_ylabel(r"$(E - E_{\mathrm{GS}}) / \omega_c$")
+        ax.set_title(r"(a) Rotating-wave two-level models ($J = 0.1, v = 0.5, d = 0.87$)")
+        ax.legend(loc="lower left", fontsize=7.6)
 
-        # (b) AD-Rabi vs ED over 9 decades
+        # (b) AD-frame quantum Rabi model against ED
         ax = axes[1]
-        ax.semilogy(gb, np.maximum(rb[:, 0], 1e-12), color=plotting.BLUE, lw=1.7, label="AD-frame ED")
-        ax.semilogy(
-            gb[::2],
-            np.maximum(rb[::2, 3], 1e-12),
-            "o",
-            color=plotting.TEAL,
-            ms=4.0,
-            mfc="none",
-            mew=1.1,
-            label="AD-frame Quantum Rabi (Eq. 39)",
+        ax.loglog(g_r, rw[:, 0], color=plotting.BLUE, lw=1.7, label="ED (AD frame)")
+        ax.loglog(
+            g_r[::5], rw[::5, 4], "o", color=plotting.TEAL, ms=4.0, mfc="none", mew=1.1,
+            label="Rabi (AD frame)",
         )
-        mask_rwa = rb[:, 1] > 1e-10
-        ax.semilogy(
-            gb[mask_rwa],
-            rb[mask_rwa, 1],
-            color=plotting.RUST,
-            ls=":",
-            lw=1.3,
-            label="AD-RWA literal Eq. (34)",
-        )
-        ax.set_xlim(0.0, 13.5)
-        ax.set_ylim(1e-9, 2.0)
+        _published(ax, "b")
+        ax.set_xlim(0.1, 16.0)
+        ax.set_ylim(1e-10, 1.0)
+        ax.set_xticks([0.1, 0.5, 1, 5, 10], ["0.1", "0.5", "1", "5", "10"])
+        ax.minorticks_off()
         ax.set_xlabel(r"$g / \omega_c$")
-        ax.set_ylabel(r"$E_{\mathrm{ex}} / \omega_c$")
-        ax.set_title(r"(b) Exponential degeneracy across DSC–ESC regimes")
-        ax.legend(loc="upper right", fontsize=7.8)
+        ax.set_ylabel(r"$(E - E_{\mathrm{GS}}) / \omega_c$")
+        ax.set_title(r"(b) Quantum Rabi model in the AD frame")
+        ax.legend(loc="lower left", fontsize=7.6)
 
         _save_fig_and_webp(fig, "repro_2105_fig_rwa_rev")
         plt.close(fig)
@@ -1292,96 +1145,54 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
     # 5. repro_2105_fig_quench (matches Fig. 6 a-i / fig_quench.pdf)
     with plotting.style():
         fig, axes = plt.subplots(3, 3, figsize=(10.6, 8.2))
-        times = qu["times"]
-        cols = [
-            (
-                qu["xa"],
-                qu["na_xt"],
-                qu["na_0"],
-                qu["ea_post"],
-                qu["wa"],
-                0.1,
-                r"(a) $g=1.2, J=0.1$ ($d: 0.6\!\to\!0.87$)",
-                r"(d) $n_{x=0}(t)$ (DSC, BIC)",
-                r"(g) Post-quench weights $|c_i|$",
-                (0.0, 1.5),
-            ),
-            (
-                qu["xb"],
-                qu["nb_xt"],
-                qu["nb_0"],
-                qu["eb_post"],
-                qu["wb"],
-                0.2,
-                r"(b) $g=1.3, J=0.2$ ($d: 0.9\!\to\!2.7$)",
-                r"(e) $n_{x=0}(t)$ (DSC, quasi-BIC)",
-                r"(h) Post-quench weights $|c_i|$",
-                (0.0, 1.5),
-            ),
-            (
-                qu["xc"],
-                qu["nc_xt"],
-                qu["nc_0"],
-                qu["ec_post"],
-                qu["wc"],
-                0.1,
-                r"(c) $g=5.0, J=0.1$ ($d: 2.0\!\to\!2.5$)",
-                r"(f) $n_{x=0}(t)$ (ESC confinement)",
-                r"(i) Post-quench weights $|c_i|$",
-                (0.0, 1.3),
-            ),
-        ]
-
-        for col_i, (xs_c, n_xt, n_0, e_post, w_c, J_c, t1, t2, t3, elim) in enumerate(cols):
-            # Row 0: Spatiotemporal map n_x(t)
+        # Published colour ranges, trace windows and weight axes of Fig. 6
+        panels = {
+            "a": dict(vmax=1e-2, wlim=(1e-4, 1.5), elim=(-0.1, 1.7)),
+            "b": dict(vmax=1e-1, wlim=(1e-3, 1.5), elim=(-0.03, 1.3)),
+            "c": dict(vmax=1e-2, wlim=(1e-3, 1.5), elim=(-0.03, 1.3)),
+        }
+        for col_i, (key, pn) in enumerate(panels.items()):
+            pr = QUENCH_PROTOCOLS[key]
+            title = (
+                rf"$g={pr['g']:g}, J={pr['J']:g}, v={pr['v']:g}$, "
+                rf"$d: {pr['d_i']:g}\!\to\!{pr['d_f']:g}$"
+            )
             ax0 = axes[0, col_i]
-            vmin = 1e-4 if col_i < 2 else 1e-5
-            vmax = float(np.max(n_xt))
+            vmin = 10**-4.5
             pcm = ax0.pcolormesh(
-                xs_c,
-                times,
-                np.maximum(n_xt, vmin),
-                norm=LogNorm(vmin=vmin, vmax=vmax),
-                cmap="inferno",
+                qu[f"x_{key}"],
+                qu[f"t_map_{key}"],
+                np.clip(qu[f"n_xt_{key}"], vmin, pn["vmax"]),
+                norm=LogNorm(vmin=vmin, vmax=pn["vmax"]),
+                cmap="viridis",
                 shading="auto",
                 rasterized=True,
                 edgecolors="none",
             )
             cbar = fig.colorbar(pcm, ax=ax0, pad=0.02, aspect=22)
             cbar.ax.tick_params(labelsize=7)
-            if col_i == 2:
-                cbar.set_label(r"$n_x(t)$", fontsize=8)
-            if col_i < 2:
-                t_lc = np.linspace(0.0, min(float(times[-1]), float(xs_c[-1]) / J_c), 80)
-                ax0.plot(J_c * t_lc, t_lc, color="white", ls="--", lw=0.75, alpha=0.65)
-                ax0.plot(-J_c * t_lc, t_lc, color="white", ls="--", lw=0.75, alpha=0.65)
-            ax0.set_title(t1, fontsize=8.8)
+            cbar.set_label(r"$n_x$ (clipped)", fontsize=8)
+            ax0.set_title(f"({'abc'[col_i]}) {title}", fontsize=8.8)
             ax0.set_xlabel(r"Site $x$")
-            if col_i == 0:
-                ax0.set_ylabel(r"Time $\omega_c t$")
-            ax0.set_ylim(0.0, float(times[-1]))
+            ax0.set_ylabel(r"$t$")
 
-            # Row 1: Emitter-site photon trace n_{x=0}(t)
             ax1 = axes[1, col_i]
-            ax1.plot(times, n_0, color=plotting.BLUE, lw=1.1)
-            ax1.set_title(t2, fontsize=8.8)
-            ax1.set_xlabel(r"Time $\omega_c t$")
-            if col_i == 0:
-                ax1.set_ylabel(r"$n_{x=0}(t)$")
-            ax1.set_xlim(0.0, float(times[-1]))
+            ax1.plot(qu[f"t_trace_{key}"], qu[f"n0_{key}"], color=plotting.BLUE, lw=0.9)
+            ax1.set_title(f"({'def'[col_i]}) photon number at the emitter", fontsize=8.8)
+            ax1.set_xlabel(r"$t$")
+            ax1.set_ylabel(r"$n_{x=0}$")
+            ax1.set_xlim(0.0, pr["t_trace"])
 
-            # Row 2: Post-quench weights |c_i|
             ax2 = axes[2, col_i]
-            ax2.axvspan(1.0 - J_c, 1.0 + J_c, color=plotting.BLUE, alpha=0.10, lw=0)
-            mask = (e_post >= elim[0]) & (e_post <= elim[1]) & (w_c > 1e-4)
-            ax2.vlines(e_post[mask], 0.0, w_c[mask], color=plotting.RUST, lw=1.25)
-            ax2.plot(e_post[mask], w_c[mask], "o", color=plotting.RUST, ms=3.0)
-            ax2.set_xlim(-0.04, elim[1])
-            ax2.set_ylim(0.0, 1.05)
-            ax2.set_title(t3, fontsize=8.8)
+            e_post, w_c = qu[f"e_post_{key}"], qu[f"w_{key}"]
+            ax2.axvspan(1.0 - pr["J"], 1.0 + pr["J"], color=plotting.BLUE, alpha=0.10, lw=0)
+            mask = (e_post <= pn["elim"][1]) & (w_c > pn["wlim"][0])
+            ax2.semilogy(e_post[mask], w_c[mask], "o", color=plotting.RUST, ms=3.2, mfc="none")
+            ax2.set_xlim(*pn["elim"])
+            ax2.set_ylim(*pn["wlim"])
+            ax2.set_title(f"({'ghi'[col_i]}) initial weights", fontsize=8.8)
             ax2.set_xlabel(r"$(E_i - E_{\mathrm{GS}}) / \omega_c$")
-            if col_i == 0:
-                ax2.set_ylabel(r"Weight $|c_i|$")
+            ax2.set_ylabel(r"$|c_i|$")
 
         _save_fig_and_webp(fig, "repro_2105_fig_quench")
         plt.close(fig)
@@ -1421,37 +1232,30 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         inv_vc = st["inv_vc"]
         ec_inf = st["ec_eff_inf"]
 
-        ax.plot(etas, inv_vc, color=plotting.BLUE, lw=1.8, label="AD Dyson–SCHA boundary")
+        pub9 = np.array(
+            [
+                (float(r["eta"]), float(r["inv_v"]))
+                for r in _read_csv(BENCH_DIR / "published_fig9_digitized.csv")
+            ]
+        )
+        ax.plot(etas, inv_vc, color=plotting.BLUE, lw=1.8, label="Gaussian variational boundary")
         ax.fill_between(etas, 0.0, inv_vc, color=plotting.BLUE, alpha=0.10)
-        ax.fill_between(etas, inv_vc, 225.0, color=plotting.RUST, alpha=0.06)
+        ax.plot(
+            pub9[:, 0], pub9[:, 1], color=plotting.GRAY, ls="--", lw=1.3,
+            label="Published FRG boundary (digitized)",
+        )
         ax.axvline(1.0, color=plotting.GRAY, ls=":", lw=0.9)
-
-        ax.text(0.56, 20.0, "Localized", fontsize=9.5, color=plotting.BLUE, fontweight="bold")
-        ax.text(1.12, 168.0, "Delocalized", fontsize=9.5, color=plotting.RUST, fontweight="bold")
-        ax.annotate(
-            "",
-            xy=(1.42, 82.0),
-            xytext=(0.12, 82.0),
-            arrowprops={"arrowstyle": "->", "color": plotting.RUST, "lw": 1.3, "ls": "--"},
-        )
-        ax.text(0.68, 89.0, "Reentrant delocalization", fontsize=8, ha="center", color=plotting.RUST)
-        ax.annotate(
-            r"Cusp $\eta = 1$, $1/v_c = 173.2$",
-            xy=(1.0, float(np.max(inv_vc))),
-            xytext=(1.08, 192.0),
-            fontsize=7.6,
-            color=plotting.INK,
-            arrowprops={"arrowstyle": "->", "color": plotting.INK, "lw": 0.75},
-        )
+        ax.text(0.80, 12.0, "localized", fontsize=9, color=plotting.BLUE)
+        ax.text(0.25, 150.0, "delocalized", fontsize=9, color=plotting.RUST)
+        ax.legend(loc="center right", fontsize=7.6)
 
         ax.set_xlim(0.0, 1.50)
         ax.set_ylim(0.0, 215.0)
         ax.set_xlabel(r"Normalized coupling $\eta = \alpha E_C / (\pi W)$")
         ax.set_ylabel(r"Inverse barrier $1 / v_c$")
-        ax.set_title(r"Circuit-QED reentrant phase diagram ($E_C = 1, W = 30, \varphi_0 = 1$)")
+        ax.set_title(r"Circuit-QED phase boundary ($E_C = 1, W = 30, \varphi_0 = 1$)")
 
-        # Clean upper-left inset (leaves cusp at eta=1 100% unobstructed!)
-        iax = ax.inset_axes([0.07, 0.56, 0.37, 0.34])
+        iax = ax.inset_axes([0.09, 0.30, 0.30, 0.26])
         iax.set_facecolor("white")
         iax.plot(etas, ec_inf, color=plotting.INK, lw=1.4, label=r"$M \to \infty$")
         iax.plot(etas, st["ec_eff_m"], color=plotting.TEAL, ls="--", lw=1.1, label=r"$M = 200$")
@@ -1483,12 +1287,12 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
         ]
         # Match published fig_nc.pdf y-axis windows so converged excitations read clearly
         ylims_nc = [
-            (0.74, 1.15),
-            (0.58, 1.15),
-            (0.32, 1.18),
-            (-0.03, 0.88),
-            (-0.02, 0.42),
-            (-0.004, 0.105),
+            (0.75, 1.1),
+            (0.6, 1.1),
+            (0.3, 1.1),
+            (-0.1, 0.9),
+            (-0.05, 0.45),
+            (-0.02, 0.1),
         ]
         for idx, ax in enumerate(axes.flat):
             gv = float(st_nc_c[idx])
@@ -1513,7 +1317,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run) -> float:
                 ax.set_ylabel(r"$(E_k - E_{\mathrm{GS}}) / \omega_c$")
         handles_nc, labels_nc = axes[1, 0].get_legend_handles_labels()
         fig.suptitle(
-            r"AD-frame excitation convergence vs. $N_c$ ($J = 0.2, v = 0.5, d = 0.87, L = 13$)",
+            r"Excitation energies against the photon cutoff $N_c$ ($J = 0.2, v = 0.5, d = 0.87, L = 19$)",
             fontsize=10.5,
         )
         fig.legend(
@@ -1688,9 +1492,9 @@ def main(cfg: WaveguideConfig) -> None:
         # Write consolidated computational-resources CSV
         rows = []
         for name, r_obj, desc in (
-            ("static", run_static, "Figs. 2, 4, 7, 9 (M_e=10-15, N_c=2; M=200 circuit QED)"),
-            ("spectrum", run_spec, "Figs. 3, 5, 10 (L=19 N_c=2; L=13 N_c=0..4)"),
-            ("quench", run_quench, "Fig. 6(a-i) (L=41 & L=21, N_c=2, T=300 + GL4 check)"),
+            ("static", run_static, "Figs. 2, 4, 7, 9 (L=19 to 29, N_c=2; L scan of xi_n; circuit QED)"),
+            ("spectrum", run_spec, "Figs. 3, 5, 10 (L=19, N_c=2; Fig. 10 N_c=0..4)"),
+            ("quench", run_quench, "Fig. 6(a-i) (L=41 and L=21, N_c=2, alpha_c=24, GL4 check)"),
             ("scattering", run_scat, "AD vs RWA scattering (M_e=15) & N_b=200 continuum L-BFGS"),
         ):
             m = r_obj.metrics

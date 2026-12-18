@@ -1,6 +1,6 @@
 suite,scope,hardware,wall_s,peak_rss_mb
-static,"Figs. 2, 4, 7, 9 (M_e=10-15, N_c=2; M=200 circuit QED)",Apple Silicon CPU (float64),4.313,421.9
-spectrum,"Figs. 3, 5, 10 (L=19 N_c=2; L=13 N_c=0..4)",Apple Silicon CPU (float64),13.218,558.5
-quench,"Fig. 6(a-i) (L=41 & L=21, N_c=2, T=300 + GL4 check)",Apple Silicon CPU (float64),16.953,2153.5
+static,"Figs. 2, 4, 7, 9 (L=19 to 29, N_c=2; L scan of xi_n; circuit QED)","CPU (x86_64, float64)",8.758,394.9
+spectrum,"Figs. 3, 5, 10 (L=19, N_c=2; Fig. 10 N_c=0..4)","CPU (x86_64, float64)",143.766,1636.0
+quench,"Fig. 6(a-i) (L=41 and L=21, N_c=2, alpha_c=24, GL4 check)","CPU (x86_64, float64)",53.970,1441.7
 scattering,AD vs RWA scattering (M_e=15) & N_b=200 continuum L-BFGS,Apple Silicon CPU (float64),7.611,2210.2
-plot,9 publication PDFs + 9 220-DPI gallery WebPs,Apple Silicon CPU (float64),12.473,733.8
+plot,9 publication PDFs + 9 220-DPI gallery WebPs,Apple Silicon CPU (float64),11.888,751.2
