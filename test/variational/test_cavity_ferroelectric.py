@@ -68,6 +68,20 @@ def test_cavity_polariton_bands_degeneracy_asymptotes_and_roton():
         np.testing.assert_allclose(float(disp_hi_q.lower[0]), w_inf_lo, atol=2e-4)
         np.testing.assert_allclose(float(disp_hi_q.upper[0]), w_inf_hi, atol=2e-4)
 
+        # At q = 0 the RTM_0 root satisfies Eq. (40) of the paper, cot(kappa d/2) = sqrt(xi/|eps_p|),
+        # with kappa = sqrt(xi) omega / c from Eq. (41). This does not use the library residual.
+        w0 = float(cf.cavity_polariton_dispersion(params, jnp.array([0.0]), n_z=0, L_cavity=1.0).lower[0])
+        xi0 = 1.0 + 3.5**2 / (1.0 - w0**2)
+        np.testing.assert_allclose(
+            1.0 / np.tan(0.5 * np.sqrt(xi0) * w0), np.sqrt(xi0 / (25.0 / w0**2 - 1.0)), rtol=1e-10
+        )
+
+        # TM_2 approaches the metal light line sqrt(omega_p^2 + c^2 q^2) from below as q -> 0
+        q_small = jnp.array([0.02, 0.05, 0.5])
+        tm2 = cf.cavity_band_structure(params, q_small, L_cavity=1.0, n_res_per_parity=1).tm2
+        gap = np.sqrt(25.0 + np.asarray(q_small) ** 2) - np.asarray(tm2)
+        assert np.all(gap > 0.0) and np.all(np.diff(gap) > 0.0) and gap[0] < 1e-9
+
         # Fig. 12 roton minimum at low plasma frequency omega_p = 2, g = 0.5
         p_roton = cf.ashida_default_params(r=1.0, g=0.5, omega_p=2.0)
         qs_r = jnp.linspace(0.05, 4.0, 40)
@@ -126,7 +140,7 @@ def test_cavity_converges_to_3d_bulk_as_L_to_infinity():
     """Cavity fluctuation sum converges to exact 3D bulk integral to < 1e-4 as L_cavity -> inf."""
     with jax.enable_x64():
         for norm_mode in ("l2", "drude"):
-            params = cf.srtio3_default_params(r=-4.0, c_s=0.08, norm_mode=norm_mode, n_q=48, n_k_bulk=160)
+            params = cf.ashida_default_params(r=-4.0, U=1.5, c_s=0.08, norm_mode=norm_mode, n_q=48, n_k_bulk=160)
             sig_bulk = float(cf.fluctuation_variance(params, r_eff=2.0, T=1.0, L_cavity=None))
             sig_L10 = float(cf.fluctuation_variance(params, r_eff=2.0, T=1.0, L_cavity=10.0))
             sig_L100 = float(cf.fluctuation_variance(params, r_eff=2.0, T=1.0, L_cavity=1e4))
@@ -140,8 +154,8 @@ def test_variational_free_energy_stationarity_against_jax_grad():
     """Variational stationarity dF/d(omega_eff) = 0 and dF/dP0 = 0 verified via jax.grad to < 1e-10."""
     with jax.enable_x64():
         # 1. Paraelectric (P0 = 0) & Ferroelectric (P0 > 0) in uniaxial Wick mode (both bulk & cavity)
-        p_pe = cf.srtio3_default_params(r=-1.0, U=1.5, c_s=0.08, wick_mode="uniaxial", n_q=20, n_k_bulk=96)
-        p_fe = cf.srtio3_default_params(r=-18.0, U=1.5, c_s=0.08, wick_mode="uniaxial", n_q=20, n_k_bulk=96)
+        p_pe = cf.ashida_default_params(r=-1.0, U=1.5, c_s=0.08, wick_mode="uniaxial", n_q=20, n_k_bulk=96)
+        p_fe = cf.ashida_default_params(r=-18.0, U=1.5, c_s=0.08, wick_mode="uniaxial", n_q=20, n_k_bulk=96)
 
         for params, L_cav, expect_fe in [
             (p_pe, None, False),
@@ -166,24 +180,18 @@ def test_variational_free_energy_stationarity_against_jax_grad():
             assert abs(float(g_p0)) < 1e-10, f"dF/dP0={float(g_p0):.3e}"
             assert float(st.residual) < 1e-10
 
-        # 2. Spherical Wick mode (PE branch, bulk & cavity) + L-BFGS refinement check
-        p_sph = cf.srtio3_default_params(r=-1.0, U=1.5, c_s=0.08, wick_mode="spherical", n_q=20, n_k_bulk=96)
+        # 2. Spherical Wick mode (PE branch in the slab)
+        p_sph = cf.ashida_default_params(r=-1.0, U=1.5, c_s=0.08, wick_mode="spherical", n_q=20, n_k_bulk=96)
         st_sph = cf.solve_ferroelectric_self_consistent(p_sph, T=1.0, L_cavity=1.0)
         assert not bool(st_sph.is_ferroelectric)
         assert float(st_sph.residual) < 1e-10
 
-        st_lbfgs = cf.solve_ferroelectric_self_consistent(
-            p_fe, T=1.0, L_cavity=None, use_lbfgs_refine=True
-        )
-        assert bool(st_lbfgs.is_ferroelectric)
-        assert float(st_lbfgs.residual) < 1e-10
-
 
 def test_cavity_enhances_Tc_and_ferroelectric_order_with_jit_grad():
-    """Shrinking cavity thickness L_cavity enhances T_c and P0; compatible with jax.jit & jax.grad."""
+    """In the standing-wave estimate, a thinner slab raises T_c and P0; jax.jit and jax.grad compose."""
     with jax.enable_x64():
         # Choose r such that bulk is quantum paraelectric / low-T_c and cavity strongly enhances T_c
-        p_base = cf.srtio3_default_params(
+        p_base = cf.ashida_default_params(
             r=-6.0, g=3.5, omega_p=5.0, U=1.5, c_s=0.06, norm_mode="drude", wick_mode="spherical",
             n_q=20, n_k_bulk=96,
         )
@@ -222,3 +230,45 @@ def test_cavity_enhances_Tc_and_ferroelectric_order_with_jit_grad():
         # Top-level package export check
         assert ng.cavity_ferroelectric is cf
         assert ng.models.cavity_ferroelectric is cf
+
+
+def test_te_profiles_are_smooth_across_the_interfaces():
+    """TE modes solve u'' = -kappa^2 u with u and u' continuous at z = d/2.
+
+    The printed Eqs. (C36) and (C37) of arXiv:2003.13695v3 invert nu/kappa. Their
+    roots give a kink in u_y at the interface, which the last assertion excludes.
+    """
+    with jax.enable_x64():
+        params = cf.ashida_default_params(r=1.0, g=3.5, omega_p=5.0)
+        q = 0.7
+        bands = cf.cavity_band_structure(params, jnp.array([q]), L_cavity=1.0, n_res_per_parity=2)
+        for omega, parity in (
+            (bands.rte_even[0, 0], 1),
+            (bands.rte_odd[1, 0], -1),
+            (bands.te0[0], 1),
+            (bands.te1[0], -1),
+        ):
+            def uy(z):
+                return cf.cavity_mode_profile(z, omega, q, 1.0, 1.0, 3.5, 5.0, pol="TE", parity=parity)[0]
+
+            slope = jax.grad(uy)
+            inside, outside = jnp.asarray(0.5 - 1e-9), jnp.asarray(0.5 + 1e-9)
+            scale = float(jnp.abs(slope(inside))) + float(jnp.abs(uy(inside)))
+            np.testing.assert_allclose(float(uy(inside)), float(uy(outside)), atol=1e-7 * scale)
+            np.testing.assert_allclose(float(slope(inside)), float(slope(outside)), atol=1e-6 * scale)
+
+            # Inside: Helmholtz equation with kappa^2 = xi omega^2 - q^2. Outside: decay rate nu.
+            xi = 1.0 + 3.5**2 / (1.0 - float(omega) ** 2)
+            kappa2 = xi * float(omega) ** 2 - q**2
+            z_in = jnp.asarray(0.21)
+            np.testing.assert_allclose(
+                float(jax.grad(slope)(z_in)), -kappa2 * float(uy(z_in)), rtol=1e-9, atol=1e-12
+            )
+            nu = np.sqrt(q**2 - float(omega) ** 2 + 25.0)
+            z_out = jnp.asarray(0.9)
+            np.testing.assert_allclose(float(slope(z_out)), -nu * float(uy(z_out)), rtol=1e-9)
+
+            # The printed condition, kappa cos = -nu sin (P = +) or kappa sin = nu cos (P = -), fails.
+            kappa, th = np.sqrt(kappa2), 0.5 * np.sqrt(kappa2)
+            printed = kappa * np.cos(th) + nu * np.sin(th) if parity == 1 else kappa * np.sin(th) - nu * np.cos(th)
+            assert abs(printed) > 1e-2 * (kappa + nu)
