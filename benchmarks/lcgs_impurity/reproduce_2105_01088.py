@@ -53,7 +53,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -1941,9 +1940,6 @@ def plot_fig7(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
 
 def render_webp_assets() -> None:
     """Convert all generated fig*_2105_*.pdf to repro_2105_fig*.webp (dpi=200, max_width=1650)."""
-    sys.path.insert(0, str(REPO_ROOT / "docs" / "scripts"))
-    from render_figure import render_figure_to_webp
-
     pairs = [
         ("fig1_2105_convergence.pdf", "repro_2105_fig1_convergence.webp"),
         ("fig2_2105_benchmark.pdf", "repro_2105_fig2_benchmark.webp"),
@@ -1957,7 +1953,7 @@ def render_webp_assets() -> None:
     for pdf_name, webp_name in pairs:
         src = BENCH_DIR / pdf_name
         if src.exists():
-            dst = render_figure_to_webp(src, ASSETS_DIR / webp_name, dpi=200, max_width=1650)
+            dst = ng.plotting.render_webp(src, ASSETS_DIR / webp_name, dpi=200, max_width=1650)
             print(f"  Rendered {dst.name} ({dst.stat().st_size} bytes)")
 
 

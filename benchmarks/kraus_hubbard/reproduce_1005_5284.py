@@ -20,7 +20,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import io
 import time
 from pathlib import Path
@@ -38,6 +37,7 @@ import matplotlib.pyplot as plt
 from gaussianx import plotting
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.operator.hubbard import Hubbard
+from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_1005"
@@ -77,13 +77,6 @@ QMC_FIG9_C0: dict[int, float] = {
     7: 0.88,
     8: 0.91,
 }
-
-
-def _write_csv(path: Path, header: list[str], rows: list[list[object]]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        w.writerows(rows)
 
 
 def _save_fig(fig: plt.Figure, name: str, dpi: int = 200) -> None:
@@ -231,10 +224,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             Cy16_rep[iu] = [C_y[ix % 10, iy % 10] for ix, iy in path_y16]
             Sk16_rep[iu] = [S_k[ix % 10, iy % 10] for ix, iy in path_y16]
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_half_filling_gs.csv",
-        ["u", "E_num", "E_exact_gHFT", "rel_err", "P_num", "P_exact", "C00", "S_pipi", "A_nn"],
         gs_rows,
+        ["u", "E_num", "E_exact_gHFT", "rel_err", "P_num", "P_exact", "C00", "S_pipi", "A_nn"],
     )
     u_dense_fig2 = np.linspace(-10.0, 10.0, 201)
     E_dense_fig2 = np.array([kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=0.0).energy for u in u_dense_fig2])
@@ -262,10 +255,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             rel_err = abs(e_num - ex.energy) / max(abs(ex.energy), 1e-12)
             E_fig3_num[iu, jm] = e_num
             doped_rows.append([float(u), float(mu), e_num, ex.energy, rel_err, float(kh.gaussian_pairing(sol.x))])
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_doped_attractive.csv",
-        ["u", "mu_unshifted", "E_num", "E_exact_gHFT", "rel_err", "P_num"],
         doped_rows,
+        ["u", "mu_unshifted", "E_num", "E_exact_gHFT", "rel_err", "P_num"],
     )
     print(f"[Fig 3] Doped attractive E(mu) done ({time.perf_counter()-t0:.1f}s), max rel_err={max(r[4] for r in doped_rows):.2e}")
 
@@ -292,10 +285,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             if float(kh.gaussian_pairing(res.state)) > 1e-6:
                 cur = res.state
     free_rows.sort(key=lambda r: (-r[0], r[1]))
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_thermal_free_energy.csv",
-        ["u", "beta", "F_num", "F_exact_gHFT", "rel_err", "P_num", "P_exact"],
         free_rows,
+        ["u", "beta", "F_num", "F_exact_gHFT", "rel_err", "P_num", "P_exact"],
     )
     print(f"[Fig 4] Thermal F(beta) (10 curves) done ({time.perf_counter()-t0:.1f}s), max rel_err={max(r[4] for r in free_rows):.2e}")
 
@@ -346,11 +339,11 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         ])
 
     pair_T_rows.sort(key=lambda r: (-r[0], r[1]))
-    _write_csv(OUT_DIR / "1005_5284_pairing_vs_T.csv", ["u", "beta", "T", "P_num", "P_exact"], pair_T_rows)
-    _write_csv(
+    write_rows(OUT_DIR / "1005_5284_pairing_vs_T.csv", pair_T_rows, ["u", "beta", "T", "P_num", "P_exact"])
+    write_rows(
         OUT_DIR / "1005_5284_table1.csv",
-        ["u", "beta_c", "T_c", "gamma_published", "gamma_finite_window_10x10", "gamma_exact_8x8", "gamma_exact_10x10", "gamma_exact_12x12"],
         tab1_rows,
+        ["u", "beta_c", "T_c", "gamma_published", "gamma_finite_window_10x10", "gamma_exact_8x8", "gamma_exact_10x10", "gamma_exact_12x12"],
     )
     print(f"[Fig 5 & Table I] Pairing transition & exponents done ({time.perf_counter()-t0:.1f}s)")
 
@@ -456,10 +449,10 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
             if float(obs.S_k[5, 5]) > 1.5:
                 cur = res.state
     rep_th_rows.sort(key=lambda r: (r[0], r[1]))
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_repulsive_thermal.csv",
-        ["u", "beta", "A_nn", "A_onsite", "O_M", "S_pipi"],
         rep_th_rows,
+        ["u", "beta", "A_nn", "A_onsite", "O_M", "S_pipi"],
     )
     print(f"[Fig 14] 2x2 Mott & AF u=25..100 done ({time.perf_counter()-t0:.1f}s)")
 
@@ -628,10 +621,10 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
             trap_rows.append([float(Vt), float(u), float(obs.n_tot), float(obs.density_map[4, 4]), float(obs.pairing), p_pp])
             if float(u) in (-10.0, -6.0, -5.0):
                 trap_gs_cache[(float(Vt), float(u))] = sol.x
-    _write_csv(
+    write_rows(
         OUT_DIR / "1005_5284_trap_pairing.csv",
-        ["V_trap", "u", "N_tot", "n_center", "P", "P_per_particle_Kraus"],
         trap_rows,
+        ["V_trap", "u", "N_tot", "n_center", "P", "P_per_particle_Kraus"],
     )
     print(f"[Fig 18] Trap pairing vs u done ({time.perf_counter()-t0:.1f}s)")
 
@@ -721,7 +714,7 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
         ramp21_data[f"r21_E_{tag}"] = e_vals
         for uv, ev, pv in zip(u_vals, e_vals, p_vals):
             ramp_rows.append([T_f, float(uv), float(ev), float(pv)])
-    _write_csv(OUT_DIR / "1005_5284_ramp_bec_bcs.csv", ["T_f", "u", "E", "P_per_particle_Kraus"], ramp_rows)
+    write_rows(OUT_DIR / "1005_5284_ramp_bec_bcs.csv", ramp_rows, ["T_f", "u", "E", "P_per_particle_Kraus"])
 
     # Instantaneous GS reference for Fig. 21
     u_ref21 = np.arange(-7, 8, dtype=np.float64)

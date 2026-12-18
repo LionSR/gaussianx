@@ -8,10 +8,8 @@ Reads the saved CSV tables in ``benchmarks/lcgs_impurity/`` (``siam_convergence.
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
-import tempfile
 
 import jax
 import matplotlib.pyplot as plt
@@ -23,29 +21,14 @@ from benchmarks.lcgs_impurity.run_boutin_bauer import (
     _siam_seed_state,
     build_siam_hamiltonian,
 )
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.operator import contraction
+from gaussianx.experiment import read_rows
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "lcgs"
-
-
-def _save_webp(fig: plt.Figure, name: str) -> Path:
-    dst = ASSETS_DIR / name
-    with tempfile.TemporaryDirectory() as tmp:
-        pdf_path = Path(tmp) / f"{Path(name).stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
-    return dst
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
 
 
 def _compute_l16_screening_cloud() -> tuple[np.ndarray, np.ndarray]:
@@ -74,8 +57,8 @@ def _compute_l16_screening_cloud() -> tuple[np.ndarray, np.ndarray]:
 
 def plot_2105_fig1_siam_var() -> None:
     """2x1 portrait figure matching arXiv:2105.01088 Fig. 1 (variance vs M & E vs variance)."""
-    sc = _read_csv(HERE / "siam_convergence.csv")
-    hpc = _read_csv(HERE / "hpc_summary.csv")
+    sc = read_rows(HERE / "siam_convergence.csv")
+    hpc = read_rows(HERE / "hpc_summary.csv")
     sig1, sig8 = _compute_l16_screening_cloud()
 
     bb16 = sorted(
@@ -225,13 +208,13 @@ def plot_2105_fig1_siam_var() -> None:
         ax_b.set_title(r"(b) Linear energy-versus-variance extrapolation ($E_M \to E^*$)")
         ax_b.legend(loc="upper left", fontsize=7.6)
 
-        _save_webp(fig, "repro_2105_fig1_siam_var.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2105_fig1_siam_var.webp", close=True)
 
 
 def plot_2105_fig5_renyi2() -> None:
     """2x1 portrait figure matching arXiv:2105.01088 Fig. 5 (raw S2 oscillations & S_imp)."""
-    ent = _read_csv(HERE / "siam_entropy.csv")
-    hpc = _read_csv(HERE / "hpc_summary.csv")
+    ent = read_rows(HERE / "siam_entropy.csv")
+    hpc = read_rows(HERE / "hpc_summary.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(2, 1, figsize=(6.0, 6.4))
@@ -333,13 +316,13 @@ def plot_2105_fig5_renyi2() -> None:
         ax_r.set_yticks([0.0, 0.25, 0.5, 0.75, 1.0])
         ax_r.set_ylabel(r"$S_{\mathrm{imp}}(l) / \ln 2$", color=plotting.INK)
 
-        _save_webp(fig, "repro_2105_fig5_renyi2.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2105_fig5_renyi2.webp", close=True)
 
 
 def plot_2105_fig6_2ck() -> None:
     """1x2 figure matching arXiv:2105.01088 Fig. 6 (2CK K_U(r) sign change + GPU bath scaling)."""
-    kondo = _read_csv(HERE / "two_channel_kondo.csv")
-    hpc = _read_csv(HERE / "hpc_summary.csv")
+    kondo = read_rows(HERE / "two_channel_kondo.csv")
+    hpc = read_rows(HERE / "hpc_summary.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.1))
@@ -422,12 +405,12 @@ def plot_2105_fig6_2ck() -> None:
         ax_b.set_title(r"(b) Fixed-point scaling across bath size")
         ax_b.legend(loc="upper right", fontsize=7.8)
 
-        _save_webp(fig, "repro_2105_fig6_2ck.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2105_fig6_2ck.webp", close=True)
 
 
 def plot_2105_ed_verification() -> None:
     """Standalone 1x2 validation figure: exact 6-site Fock-ED error in energy and correlations."""
-    ed = _read_csv(HERE / "ed_verification.csv")
+    ed = read_rows(HERE / "ed_verification.csv")
     siam_ed = sorted([r for r in ed if r["task.model"] == "siam"], key=lambda r: int(r["task.M"]))
     kondo_ed = sorted([r for r in ed if r["task.model"] == "2ck"], key=lambda r: int(r["task.M"]))
 
@@ -486,7 +469,7 @@ def plot_2105_ed_verification() -> None:
         ax_b.set_title(r"(b) Spin–spin correlations vs. exact Fock ED")
         ax_b.legend(loc="upper right", fontsize=7.8)
 
-        _save_webp(fig, "repro_2105_ed_verification.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2105_ed_verification.webp", close=True)
 
 
 def main() -> None:

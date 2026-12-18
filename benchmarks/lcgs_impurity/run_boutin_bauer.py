@@ -34,7 +34,6 @@ Run from the gaussianx repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from itertools import combinations
@@ -56,6 +55,7 @@ from gaussianx.experiment import (
     replace,
     run_cli,
     runs,
+    write_rows,
 )
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_entropy
@@ -848,15 +848,6 @@ def _run_ed_verification_task(
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({c: row.get(c, "") for c in columns})
-
-
 def export_summary_csvs(runs_root: Path):
     """Aggregate cached Run records via gaussianx.experiment.records and export CSVs."""
     all_rows = records(root=runs_root)
@@ -880,7 +871,7 @@ def export_summary_csvs(runs_root: Path):
     )
 
     if siam_conv:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "siam_convergence.csv",
             siam_conv,
             [
@@ -898,6 +889,7 @@ def export_summary_csvs(runs_root: Path):
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
 
     # Expand per-cut entropy rows into siam_entropy.csv
@@ -922,10 +914,11 @@ def export_summary_csvs(runs_root: Path):
                 }
             )
     if ent_rows:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "siam_entropy.csv",
             ent_rows,
             ["run", "L", "u_over_gamma", "M", "l", "S2_imp", "S2_free", "S_imp_U"],
+            extras="ignore",
         )
 
     # Expand per-distance 2CK correlation rows into two_channel_kondo.csv
@@ -951,7 +944,7 @@ def export_summary_csvs(runs_root: Path):
                 }
             )
     if kondo_csv_rows:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "two_channel_kondo.csv",
             kondo_csv_rows,
             [
@@ -969,10 +962,11 @@ def export_summary_csvs(runs_root: Path):
                 "n0_mean",
                 "var_n0",
             ],
+            extras="ignore",
         )
 
     if ed_runs:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "ed_verification.csv",
             ed_runs,
             [
@@ -987,6 +981,7 @@ def export_summary_csvs(runs_root: Path):
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
 
     return siam_conv, siam_ent_runs, kondo_runs, ed_runs

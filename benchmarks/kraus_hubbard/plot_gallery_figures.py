@@ -17,8 +17,6 @@ reading from the saved CSVs in ``benchmarks/kraus_hubbard/``:
 
 from __future__ import annotations
 
-import csv
-import tempfile
 from pathlib import Path
 
 import jax
@@ -29,9 +27,9 @@ from matplotlib.gridspec import GridSpec
 
 matplotlib.use("Agg")
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import kraus_hubbard as kh
+from gaussianx.experiment import read_rows
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -39,23 +37,9 @@ ASSET_DIR = REPO / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
 SHAPE = (10, 10)
 
 
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open("r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
-def _save_fig_to_webp(fig: Figure, dst_name: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / "fig.pdf"
-        plotting.savepdf(fig, pdf_path)
-        return render_figure_to_webp(
-            pdf_path, ASSET_DIR / dst_name, dpi=dpi, max_width=max_width
-        )
-
-
 @plotting.style()
 def render_1005_fig2() -> Path:
-    rows = _read_csv(HERE / "1005_5284_half_filling_gs.csv")
+    rows = read_rows(HERE / "1005_5284_half_filling_gs.csv")
     us = np.array([float(r["u"]) for r in rows])
     es = np.array([float(r["E_num"]) for r in rows])
 
@@ -72,12 +56,12 @@ def render_1005_fig2() -> Path:
     ax.set_ylabel(r"Ground-state energy $E_0 / t$")
     ax.set_title(r"Half-filled $10\times 10$ ground-state energy ($\mu = 0$)")
     ax.legend(loc="lower center", fontsize=8.2, handlelength=1.6)
-    return _save_fig_to_webp(fig, "repro_1005_fig2_half_filling_gs.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig2_half_filling_gs.webp")
 
 
 @plotting.style()
 def render_1005_fig3() -> Path:
-    rows = _read_csv(HERE / "1005_5284_doped_attractive.csv")
+    rows = read_rows(HERE / "1005_5284_doped_attractive.csv")
     colors = {-2.0: plotting.BLUE, -6.0: plotting.RUST, -10.0: plotting.PLUM}
 
     fig = Figure(figsize=(6.0, 4.1))
@@ -98,12 +82,12 @@ def render_1005_fig3() -> Path:
     ax.set_ylabel(r"Ground-state energy $E_0 / t$")
     ax.set_title(r"Doped attractive $10\times 10$ ground-state energy (Eq. 27)")
     ax.legend(loc="lower right", ncol=2, fontsize=8.0, columnspacing=1.0, handlelength=1.5)
-    return _save_fig_to_webp(fig, "repro_1005_fig3_doped_attractive.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig3_doped_attractive.webp")
 
 
 @plotting.style()
 def render_1005_fig4() -> Path:
-    rows = _read_csv(HERE / "1005_5284_thermal_free_energy.csv")
+    rows = read_rows(HERE / "1005_5284_thermal_free_energy.csv")
     c_u = {
         -2.0: plotting.TEAL,
         -4.0: plotting.GOLD,
@@ -129,12 +113,12 @@ def render_1005_fig4() -> Path:
     ax.set_ylabel(r"Free energy $F(\beta) - uN/4$ ($t$)")
     ax.set_title(r"Half-filled finite-$T$ free energy vs exact gHFT ($10\times 10$)")
     ax.legend(loc="lower right", ncol=2, fontsize=8.0, columnspacing=1.0)
-    return _save_fig_to_webp(fig, "repro_1005_fig4_free_energy.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig4_free_energy.webp")
 
 
 @plotting.style()
 def render_1005_fig5() -> Path:
-    rows = _read_csv(HERE / "1005_5284_pairing_vs_T.csv")
+    rows = read_rows(HERE / "1005_5284_pairing_vs_T.csv")
 
     # Compute exact Tc and gamma fits from exact_homogeneous_ghft_2d (matching reproduce_1005_5284.py)
     specs = [
@@ -183,12 +167,12 @@ def render_1005_fig5() -> Path:
     ax.set_ylabel(r"Pairing $P$")
     ax.set_title(r"Thermal pairing transition $P(\beta)$ and critical $\beta_c$")
     ax.legend(loc="upper left", fontsize=7.8, handlelength=1.5)
-    return _save_fig_to_webp(fig, "repro_1005_fig5_pairing_T.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig5_pairing_T.webp")
 
 
 @plotting.style()
 def render_1005_fig8() -> Path:
-    rows = _read_csv(HERE / "1005_5284_repulsive_nk.csv")
+    rows = read_rows(HERE / "1005_5284_repulsive_nk.csv")
     specs = [
         (1.0, plotting.TEAL),
         (2.0, plotting.BLUE),
@@ -223,12 +207,12 @@ def render_1005_fig8() -> Path:
     ax.set_ylabel(r"Momentum distribution $n(\mathbf{k})$")
     ax.set_title(r"Repulsive Fermi-surface broadening ($10\times 10$, half-filling)")
     ax.legend(loc="upper center", ncol=1, fontsize=7.8, handlelength=1.5, bbox_to_anchor=(0.48, 0.99))
-    return _save_fig_to_webp(fig, "repro_1005_fig8_nk.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig8_nk.webp")
 
 
 @plotting.style()
 def render_1005_fig14() -> Path:
-    rows = _read_csv(HERE / "1005_5284_repulsive_thermal.csv")
+    rows = read_rows(HERE / "1005_5284_repulsive_thermal.csv")
     s10 = sorted([r for r in rows if abs(float(r["u"]) - 10.0) < 1e-6], key=lambda r: float(r["beta"]))
     s25 = sorted([r for r in rows if abs(float(r["u"]) - 25.0) < 1e-6], key=lambda r: float(r["beta"]))
 
@@ -276,12 +260,12 @@ def render_1005_fig14() -> Path:
     ax.set_ylabel(r"Order parameter $A(1),\; O_M$")
     ax.set_title(r"Finite-$T$ AFM order and absence of a Mott pseudogap")
     ax.legend(loc="center right", fontsize=8.0, handlelength=1.6)
-    return _save_fig_to_webp(fig, "repro_1005_fig14_afm_mott.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig14_afm_mott.webp")
 
 
 @plotting.style()
 def render_1005_fig16() -> Path:
-    rows = _read_csv(HERE / "1005_5284_trap_density_u5.csv")
+    rows = read_rows(HERE / "1005_5284_trap_density_u5.csv")
     vts = [0.01, 0.05, 0.1, 0.25]
     panel_tags = ["(a)", "(b)", "(c)", "(d)"]
 
@@ -316,13 +300,13 @@ def render_1005_fig16() -> Path:
         cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.82, pad=0.03)
         cbar.set_label(r"Local density $n_{h,v}$ ($u = -5$, center half-filled)", fontsize=8.5)
 
-    return _save_fig_to_webp(fig, "repro_1005_fig16_trap_density.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig16_trap_density.webp")
 
 
 @plotting.style()
 def render_1005_fig21() -> Path:
-    rows21 = _read_csv(HERE / "1005_5284_ramp_bec_bcs.csv")
-    rows22 = _read_csv(HERE / "1005_5284_ramp_pairing_u2.csv")
+    rows21 = read_rows(HERE / "1005_5284_ramp_bec_bcs.csv")
+    rows22 = read_rows(HERE / "1005_5284_ramp_pairing_u2.csv")
 
     u_ref = np.linspace(-7.0, 7.0, 57)
     e_ref = [kh.exact_homogeneous_ghft_2d(SHAPE, u=float(u), mu=0.0).energy for u in u_ref]
@@ -361,12 +345,12 @@ def render_1005_fig21() -> Path:
     ins.spines["top"].set_visible(True)
     ins.spines["right"].set_visible(True)
 
-    return _save_fig_to_webp(fig, "repro_1005_fig21_bec_bcs_ramp.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1005_fig21_bec_bcs_ramp.webp")
 
 
 @plotting.style()
 def render_1305_fig2() -> Path:
-    rows = _read_csv(HERE / "1305_4577_fig2_corr.csv")
+    rows = read_rows(HERE / "1305_4577_fig2_corr.csv")
     C_y = np.zeros((10, 10), dtype=np.float64)
     A_y = np.zeros((10, 10), dtype=np.float64)
     S_k = np.zeros((10, 10), dtype=np.float64)
@@ -413,12 +397,12 @@ def render_1305_fig2() -> Path:
     ax_c.set_ylabel(r"$A(\mathbf{y}) = \langle n_{0\uparrow} n_{\mathbf{y}\downarrow} \rangle$")
     ax_c.set_title(r"(c) Antiferromagnetic order $A(\mathbf{y})$")
 
-    return _save_fig_to_webp(fig, "repro_1305_fig2_correlations.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1305_fig2_correlations.webp")
 
 
 @plotting.style()
 def render_1305_table1() -> Path:
-    rows = _read_csv(HERE / "1305_4577_table1.csv")
+    rows = read_rows(HERE / "1305_4577_table1.csv")
     labels = [rf"$({float(r['U']):.0f}, {float(r['mu']):.1f})$" for r in rows]
     x = np.arange(len(rows))
     w = 0.25
@@ -454,7 +438,7 @@ def render_1305_table1() -> Path:
     ax.set_title(r"Table I quartet energy gain and certified pairing $\mathcal{M}(\rho) > 1$")
     ax.legend(loc="upper right", fontsize=8.0, handlelength=1.4)
 
-    return _save_fig_to_webp(fig, "repro_1305_table1_energy_pairing.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_1305_table1_energy_pairing.webp")
 
 
 def main() -> None:

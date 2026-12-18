@@ -22,6 +22,7 @@ from gaussianx import plotting
 from gaussianx.models import lgt
 from gaussianx.operator import Schwinger1D
 from gaussianx.vqs import FermionGaussian
+from gaussianx.experiment import read_rows, write_rows
 
 OUT_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -232,10 +233,7 @@ def compute_fig1() -> list[dict]:
         "Delta_cont",
         "residual",
     ]
-    with csv_path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames)
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(csv_path, rows, fieldnames)
     return rows
 
 
@@ -345,8 +343,7 @@ def compute_figs2_3() -> dict[str, np.ndarray]:
 
 def plot_fig1() -> None:
     csv_path = OUT_DIR / "fig1_u1_potential.csv"
-    with csv_path.open("r", newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_rows(csv_path)
 
     with plotting.style():
         fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.35))
@@ -413,8 +410,7 @@ def plot_fig1() -> None:
 
 def plot_figs2_3() -> None:
     csv_path = OUT_DIR / "fig2_3_u1_dynamics.csv"
-    with csv_path.open("r", newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_rows(csv_path)
 
     regimes = [
         ("m0_g0", r"$m=0,\; g=0$"),

@@ -10,10 +10,8 @@ for external README/index hero references).
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
-import tempfile
 
 import jax
 import jax.numpy as jnp
@@ -21,29 +19,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from benchmarks.lcgs_boson.run_boson_tdvp import KerrRevival, _seed_kerr
-from docs.scripts.render_figure import render_figure_to_webp
 import gaussianx as ng
 from gaussianx import plotting
 from gaussianx.operator import BoseHubbard
+from gaussianx.experiment import read_rows
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "lcgs"
-
-
-def _save_webp(fig: plt.Figure, name: str) -> Path:
-    dst = ASSETS_DIR / name
-    with tempfile.TemporaryDirectory() as tmp:
-        pdf_path = Path(tmp) / f"{Path(name).stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
-    return dst
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
 
 
 def _format_de(dE_max: float) -> str:
@@ -87,8 +70,8 @@ def _compute_kerr_cat_wigner() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def plot_2103_kerr_cat_revival() -> None:
     """1x3 figure: Kerr <x(t)>, infidelity 1 - F(t), and t = T_rev/2 2-cat Wigner function."""
-    traj = _read_csv(HERE / "kerr_trajectories.csv")
-    summ = _read_csv(HERE / "summary.csv")
+    traj = read_rows(HERE / "kerr_trajectories.csv")
+    summ = read_rows(HERE / "summary.csv")
     de_map = {
         int(r["n_branches"]): float(r["energy_drift"])
         for r in summ
@@ -180,13 +163,13 @@ def plot_2103_kerr_cat_revival() -> None:
         ax_w.set_ylabel(r"$p$ (units of $\sqrt{\hbar}$)")
         ax_w.set_title(r"(c) $M=6$ cat Wigner at $t = T_{\mathrm{rev}}/2$")
 
-        _save_webp(fig, "repro_2103_kerr_cat_revival.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2103_kerr_cat_revival.webp", close=True)
 
 
 def plot_2507_bh_dimer_tdvp() -> None:
     """1x2 figure: Bose–Hubbard dimer imbalance and state fidelity vs exact 2-mode Fock ED."""
-    traj = _read_csv(HERE / "bose_hubbard_trajectories.csv")
-    summ = _read_csv(HERE / "summary.csv")
+    traj = read_rows(HERE / "bose_hubbard_trajectories.csv")
+    summ = read_rows(HERE / "summary.csv")
     de_map = {
         (int(r["n_branches"]), r["ansatz"]): float(r["energy_drift"])
         for r in summ
@@ -251,7 +234,7 @@ def plot_2507_bh_dimer_tdvp() -> None:
         ax_f.set_title(r"(b) Bose–Hubbard fidelity vs. Fock ED ($n_{\max} = 12$)")
         ax_f.legend(loc="center right", bbox_to_anchor=(0.98, 0.44), fontsize=7.4, handlelength=1.5)
 
-        _save_webp(fig, "repro_2507_bh_dimer_tdvp.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2507_bh_dimer_tdvp.webp", close=True)
 
 
 def main() -> None:

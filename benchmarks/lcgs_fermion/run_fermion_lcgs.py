@@ -38,7 +38,6 @@ Run from the repository root::
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 from itertools import combinations
@@ -61,6 +60,7 @@ from gaussianx.experiment import (
     records,
     replace,
     run_cli,
+    write_rows,
 )
 from gaussianx.minimizers import (
     minimize_gaussian_mixture,
@@ -807,15 +807,6 @@ def _run_hubbard_2d(
 # ---------------------------------------------------------------------------
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({c: row.get(c, "") for c in columns})
-
-
 def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[dict]]:
     """Aggregate cached Run records via gaussianx.experiment.records and write summary CSVs."""
     all_rows = records(root=runs_root)
@@ -846,7 +837,7 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
     )
 
     if tv_gs:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "tv_ground_state.csv",
             tv_gs,
             [
@@ -862,9 +853,10 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
     if tv_th:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "tv_thermal.csv",
             tv_th,
             [
@@ -887,9 +879,10 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
     if hub_2d:
-        _write_csv(
+        write_rows(
             BENCH_DIR / "hubbard_2d.csv",
             hub_2d,
             [
@@ -909,6 +902,7 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "steps",
                 "wall_s",
             ],
+            extras="ignore",
         )
     return tv_gs, tv_th, hub_2d
 

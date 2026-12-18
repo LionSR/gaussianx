@@ -27,6 +27,7 @@ from scipy.optimize import minimize
 
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
+from gaussianx.experiment import write_rows
 
 from . import ground, solve
 
@@ -386,20 +387,14 @@ def compute_fig2_phase_diagram(N: int = 32, maxiter: int = 120) -> None:
                     }
                 )
 
-    with (HERE / "fig2_phase_diagram.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(HERE / "fig2_phase_diagram.csv", rows)
     print(f"Saved {HERE / 'fig2_phase_diagram.csv'}", flush=True)
 
 
 def _save_s6_csv(rows: list[dict]) -> None:
     if not rows:
         return
-    with (HERE / "s6_domain_wall.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(HERE / "s6_domain_wall.csv", rows)
     print(f"Saved {HERE / 's6_domain_wall.csv'} ({len(rows)} rows)", flush=True)
 
 

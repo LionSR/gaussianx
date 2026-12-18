@@ -29,7 +29,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import io
 import json
 import time
@@ -49,6 +48,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import gaussianx as ng
 from gaussianx import plotting
 from gaussianx.models import hubbard_fgs as hf
+from gaussianx.experiment import write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2308"
@@ -134,14 +134,6 @@ KOHL_2016_EXP = np.array([
     [8.200, 0.0345],
     [12.000, 0.0083],
 ])
-
-
-def _write_csv(path: Path, header: list[str], rows: list[list[object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        w.writerows(rows)
 
 
 def _save_fig(fig: plt.Figure, name: str, dpi: int = 220) -> None:
@@ -235,10 +227,10 @@ def compute_stage1_two_body(force: bool = False) -> dict[str, np.ndarray]:
                     f"{out['eb_2d_L8'][i]:.6f}",
                     f"{out['eb_2d_L10'][i]:.6f}",
                 ])
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig1_two_body.csv",
-        ["U", "Eb_1D_exact", "Eb_1D_L20", "Eb_1D_L40", "Eb_1D_L60", "Eb_2D_exact", "Eb_2D_L4", "Eb_2D_L6", "Eb_2D_L8", "Eb_2D_L10"],
         rows,
+        ["U", "Eb_1D_exact", "Eb_1D_L20", "Eb_1D_L40", "Eb_1D_L60", "Eb_2D_exact", "Eb_2D_L4", "Eb_2D_L6", "Eb_2D_L8", "Eb_2D_L10"],
     )
     print(
         f"[Stage 1] Two-body binding energy done in {dt:.2f}s | "
@@ -366,15 +358,15 @@ def compute_stage2_1d(force: bool = False) -> dict[str, np.ndarray]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, **out)
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig2_3_1d.csv",
-        ["rho", "L", "U", "E_GS_per_site", "E_BA_per_site", "rel_err_pct", "d_GS", "d_BA", "Cp_GS"],
         csv_rows,
+        ["rho", "L", "U", "E_GS_per_site", "E_BA_per_site", "rel_err_pct", "d_GS", "d_BA", "Cp_GS"],
     )
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_dmrg_crosscheck.csv",
-        ["L", "N_up", "N_dn", "U", "E_DMRG2_per_site", "E_BA_per_site", "rel_diff_pct", "d_DMRG2", "d_BA"],
         dmrg_rows,
+        ["L", "N_up", "N_dn", "U", "E_DMRG2_per_site", "E_BA_per_site", "rel_diff_pct", "d_DMRG2", "d_BA"],
     )
     print(
         f"[Stage 2] 1D FGS + exact BA + quimb DMRG2 done in {dt:.2f}s (DMRG2: {dt_dmrg:.2f}s) | "
@@ -441,10 +433,10 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, **out)
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig4_5_2d.csv",
-        ["rho", "L", "U", "E_GS_per_site", "E_QMC_ref_per_site", "rel_err_pct", "d_GS", "d_QMC_ref"],
         csv_rows,
+        ["rho", "L", "U", "E_GS_per_site", "E_QMC_ref_per_site", "rel_err_pct", "d_GS", "d_QMC_ref"],
     )
     print(
         f"[Stage 3] 2D FGS + QMC/Hartke comparison done in {dt:.2f}s | "
@@ -556,10 +548,10 @@ def compute_stage4_imbalanced(force: bool = False) -> dict[str, np.ndarray]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache, **out)
 
-    _write_csv(
+    write_rows(
         OUT_DIR / "2308_06700_fig6_imbalanced.csv",
-        ["dim", "L", "N_up", "N_dn", "U", "E_FFLO_per_site", "E_collinear_per_site", "E_BA_per_site", "err_FFLO_pct", "err_col_pct"],
         csv_rows,
+        ["dim", "L", "N_up", "N_dn", "U", "E_FFLO_per_site", "E_collinear_per_site", "E_BA_per_site", "err_FFLO_pct", "err_col_pct"],
     )
     print(f"[Stage 4] Spin-imbalanced 1D & 2D + repulsive d_tilde done in {dt:.2f}s", flush=True)
     return out

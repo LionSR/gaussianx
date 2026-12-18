@@ -7,36 +7,19 @@ WebP figures to ``docs/assets/benchmarks/lcgs/``.
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
-import tempfile
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
+from gaussianx.experiment import read_rows
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "lcgs"
-
-
-def _save_webp(fig: plt.Figure, name: str) -> Path:
-    dst = ASSETS_DIR / name
-    with tempfile.TemporaryDirectory() as tmp:
-        pdf_path = Path(tmp) / f"{Path(name).stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
-    return dst
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
 
 
 def _as_bool(val: str) -> bool:
@@ -45,8 +28,8 @@ def _as_bool(val: str) -> bool:
 
 def plot_2611_tv_ground_and_mixture() -> None:
     """1x2 figure for 1D t-V ground state and canonical GaussianMixture (arXiv:2611.19313)."""
-    tv_gs = _read_csv(HERE / "tv_ground_state.csv")
-    tv_th = _read_csv(HERE / "tv_thermal.csv")
+    tv_gs = read_rows(HERE / "tv_ground_state.csv")
+    tv_th = read_rows(HERE / "tv_thermal.csv")
 
     with plotting.style():
         fig, axes = plt.subplots(1, 2, figsize=(9.4, 4.1))
@@ -165,13 +148,13 @@ def plot_2611_tv_ground_and_mixture() -> None:
         ax_b.set_title(r"(b) 1D $t\mathrm{-}V$ canonical mixture ($L=8,\ V/t=1.5$)")
         ax_b.legend(loc="lower left", fontsize=7.3, ncol=2, columnspacing=0.9, handlelength=1.45)
 
-        _save_webp(fig, "repro_2611_tv_ground_and_mixture.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2611_tv_ground_and_mixture.webp", close=True)
 
 
 def plot_1408_hubbard_figures() -> None:
     """Split 2D repulsive Hubbard into Fig. 2 (error vs variance) and Fig. 3 (correlation recovery)."""
-    hub_2d = _read_csv(HERE / "hubbard_2d.csv")
-    hub_hpc = _read_csv(HERE / "hubbard4x4_hpc.csv")
+    hub_2d = read_rows(HERE / "hubbard_2d.csv")
+    hub_hpc = read_rows(HERE / "hubbard4x4_hpc.csv")
 
     hub_specs = [
         (2, 4, 4.0, plotting.BLUE, "o", r"$2\times 4,\ U/t=4$"),
@@ -295,7 +278,7 @@ def plot_1408_hubbard_figures() -> None:
         ]
         ax.legend(handles=proj_handles, loc="lower right", fontsize=7.3, handlelength=1.75)
         ax.add_artist(leg1)
-        _save_webp(fig, "repro_1408_fig2_hubbard_error_var.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1408_fig2_hubbard_error_var.webp", close=True)
 
     # --- arXiv:1408.2567 Fig. 3: Correlation-energy recovery vs branch count M ---
     with plotting.style():
@@ -385,7 +368,7 @@ def plot_1408_hubbard_figures() -> None:
         ]
         ax.legend(handles=proj_handles, loc="lower right", fontsize=7.4, handlelength=1.75)
         ax.add_artist(leg1)
-        _save_webp(fig, "repro_1408_fig3_hubbard_recovery.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_1408_fig3_hubbard_recovery.webp", close=True)
 
 
 def main() -> None:

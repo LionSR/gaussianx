@@ -8,8 +8,6 @@ Reads the saved full-scale N = 100 electric-flux trajectories from
 
 from __future__ import annotations
 
-import csv
-import tempfile
 from pathlib import Path
 
 import matplotlib
@@ -18,8 +16,8 @@ from matplotlib.figure import Figure
 
 matplotlib.use("Agg")
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
+from gaussianx.experiment import read_rows
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -33,8 +31,7 @@ REGIMES = [
 
 
 def _load_flux_grids() -> tuple[list[float], list[int], dict[tuple[str, str], np.ndarray]]:
-    with (HERE / "fig2_3_u1_dynamics.csv").open("r", newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_rows(HERE / "fig2_3_u1_dynamics.csv")
 
     ts = sorted({float(r["t"]) for r in rows})
     links = sorted({int(r["link"]) for r in rows})
@@ -54,15 +51,6 @@ def _load_flux_grids() -> tuple[list[float], list[int], dict[tuple[str, str], np
         for field in fields:
             grids[(tag, field)][li, ti] = float(r[field])
     return ts, links, grids
-
-
-def _save_fig_to_webp(fig: Figure, dst_name: str, *, dpi: int = 220, max_width: int = 1400) -> Path:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / "fig.pdf"
-        plotting.savepdf(fig, pdf_path)
-        return render_figure_to_webp(
-            pdf_path, ASSET_DIR / dst_name, dpi=dpi, max_width=max_width
-        )
 
 
 @plotting.style()
@@ -94,7 +82,7 @@ def render_fig2_static(ts: list[float], links: list[int], grids: dict[tuple[str,
         cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.88, pad=0.02)
         cbar.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)", fontsize=8.5)
 
-    return _save_fig_to_webp(fig, "repro_fig2_u1_static_string.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig2_u1_static_string.webp")
 
 
 @plotting.style()
@@ -132,7 +120,7 @@ def render_fig3_free(ts: list[float], links: list[int], grids: dict[tuple[str, s
         cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.72, pad=0.02)
         cbar.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)", fontsize=8.5)
 
-    return _save_fig_to_webp(fig, "repro_fig3_u1_free_string.webp")
+    return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig3_u1_free_string.webp")
 
 
 def main() -> None:

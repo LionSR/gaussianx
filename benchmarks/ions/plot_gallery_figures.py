@@ -18,7 +18,6 @@ Writes (under docs/assets/benchmarks/knoerzer_2021_ions/):
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 import jax
@@ -26,7 +25,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from docs.scripts.render_figure import render_figure_to_webp
 from gaussianx import plotting
 from gaussianx.models import ions
 
@@ -35,14 +33,6 @@ REPO_ROOT = BENCH_DIR.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "knoerzer_2021_ions"
 HOPPING = 2.0
 COEFFICIENT = 1.0
-
-
-def _save_webp(fig: plt.Figure, dst: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pdf_path = Path(tmpdir) / f"{dst.stem}.pdf"
-        plotting.savepdf(fig, pdf_path)
-        plt.close(fig)
-        render_figure_to_webp(pdf_path, dst, dpi=220, max_width=1400)
 
 
 def _compute_free_modes():
@@ -113,7 +103,7 @@ def plot_fig1(xi: np.ndarray, w: np.ndarray, g: np.ndarray) -> None:
             yticks=ticks,
         )
 
-        _save_webp(fig, ASSETS_DIR / "repro_2108_fig1_modes.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_fig1_modes.webp", close=True)
 
 
 def plot_figs1(dist: np.ndarray, beta: np.ndarray, ratio: np.ndarray, alt: np.ndarray) -> None:
@@ -140,7 +130,7 @@ def plot_figs1(dist: np.ndarray, beta: np.ndarray, ratio: np.ndarray, alt: np.nd
             title=r"Transverse exchange decay from central site $i = 24$ ($N = 48$)",
             xticks=[1, 6, 12, 18, 24],
         )
-        _save_webp(fig, ASSETS_DIR / "repro_2108_figs1_exchange.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_figs1_exchange.webp", close=True)
 
 
 def plot_figs2(g: np.ndarray) -> None:
@@ -169,7 +159,7 @@ def plot_figs2(g: np.ndarray) -> None:
                 xticks=ticks,
                 yticks=ticks,
             )
-        _save_webp(fig, ASSETS_DIR / "repro_2108_figs2_coupling.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_figs2_coupling.webp", close=True)
 
 
 def plot_figs3() -> None:
@@ -225,7 +215,7 @@ def plot_figs3() -> None:
                 title=rf"({panel}) $\xi = {xi:g}$ ({regime}), $\nu = 1/4$, $N = 48$",
             )
             ax.legend(loc="lower left", fontsize=7.5)
-        _save_webp(fig, ASSETS_DIR / "repro_2108_figs3_energies.webp")
+        plotting.savefig(fig, webp=ASSETS_DIR / "repro_2108_figs3_energies.webp", close=True)
 
 
 def extract_figs4_and_s5() -> None:
@@ -235,7 +225,7 @@ def extract_figs4_and_s5() -> None:
     #   Row 0 (S3):        [0.0000, 0.2670]
     #   Rows 1-2 (S4 a-h): [0.2670, 0.7369]
     #   Row 3 (S5 a-c):    [0.7369, 1.0000]
-    render_figure_to_webp(
+    plotting.render_webp(
         ground_pdf,
         ASSETS_DIR / "repro_2108_figs4_textures.webp",
         dpi=300,
@@ -243,7 +233,7 @@ def extract_figs4_and_s5() -> None:
         crop_box_frac=(0.0, 0.2670, 1.0, 0.7369),
         trim=True,
     )
-    render_figure_to_webp(
+    plotting.render_webp(
         ground_pdf,
         ASSETS_DIR / "repro_2108_figs5_structure.webp",
         dpi=300,

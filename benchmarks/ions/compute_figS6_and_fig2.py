@@ -10,7 +10,6 @@ We verify this against full-chart minimization at N = 24 and N = 48.
 from __future__ import annotations
 
 import argparse
-import csv
 import time
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from scipy.optimize import minimize
 
 from gaussianx.gaussian import fermions
 from gaussianx.models import ions
+from gaussianx.experiment import write_rows
 
 from . import ground, solve
 
@@ -159,10 +159,7 @@ def run_s6_all() -> None:
                         "grad": res["grad"],
                     }
                 )
-                with out_csv.open("w", newline="") as f:
-                    wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-                    wr.writeheader()
-                    wr.writerows(rows)
+                write_rows(out_csv, rows)
                 if N == 48 and abs(Fz - 5.0) < 1e-9:
                     np.savez(
                         HERE / "s6_profile_all.npz",
@@ -258,10 +255,7 @@ def run_fig2_boundaries(N: int = 32) -> None:
                 break
         rows.append({"N": N, "nu": 0.5, "boundary": "PS", "xi": xi, "F_z_c": Fc})
         print(f"Fig2 nu=0.5 xi={xi:+.1f} PS F_z_c = {Fc:.3f}", flush=True)
-        with out_csv.open("w", newline="") as f:
-            wr = csv.DictWriter(f, fieldnames=["N", "nu", "boundary", "xi", "F_z_c"])
-            wr.writeheader()
-            wr.writerows(rows)
+        write_rows(out_csv, rows, ["N", "nu", "boundary", "xi", "F_z_c"])
 
     # 2. Quarter filling nu = 1/4
     run_q = make_full(N, N // 4)
@@ -303,10 +297,7 @@ def run_fig2_boundaries(N: int = 32) -> None:
             print(f"Fig2 nu=0.25 xi={xi:+.1f} pCDW={Fc_p:.3f}, PS={Fc_ps:.3f}", flush=True)
         else:
             print(f"Fig2 nu=0.25 xi={xi:+.1f} PS={Fc_ps:.3f}", flush=True)
-        with out_csv.open("w", newline="") as f:
-            wr = csv.DictWriter(f, fieldnames=["N", "nu", "boundary", "xi", "F_z_c"])
-            wr.writeheader()
-            wr.writerows(rows)
+        write_rows(out_csv, rows, ["N", "nu", "boundary", "xi", "F_z_c"])
 
 
 def main() -> None:
