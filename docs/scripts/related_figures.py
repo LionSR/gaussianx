@@ -73,9 +73,17 @@ RELATED: dict[str, tuple[str, str]] = {
         "screening",
         "Correlations between the impurity and successive sites reveal where the compensating spin lies.",
     ),
+    "structured-bath": (
+        "open",
+        "A featureless bath gives the exponential law that the structured lattice breaks, and the emitted photons can then be counted one by one.",
+    ),
     "cavity-kondo": (
         "dicke",
         "A cavity can reshape a screening cloud, and a collection of spins can in turn change the light inside.",
+    ),
+    "ferroelectric": (
+        "dicke",
+        "With many spins in place of a lattice vibration, the light itself can acquire a static field.",
     ),
     "screening": (
         "cavity-kondo",
