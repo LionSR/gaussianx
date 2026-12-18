@@ -46,13 +46,18 @@ import pandas as pd
 from gaussianx import lattice, plotting
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
-from gaussianx.models.kondo_parity.seeds import _self_consistent_bcs_gap
 from gaussianx.observable import spectra
 from gaussianx.vqs import FermionGaussian
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2501"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+WEB_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "wei_2025_sc_kondo"
+
+
+def _save(fig: Figure, name: str) -> None:
+    """Write `fig_2501_<name>.pdf` and the matching web asset `repro_2501_fig<name>.webp`."""
+    plotting.savefig(fig, HERE / f"fig_2501_{name}.pdf", webp=WEB_DIR / f"repro_2501_fig{name}.webp")
 
 
 def _d4_non_a1_parity_complex(Gk: jax.Array, th_k: jax.Array) -> jax.Array:
@@ -804,89 +809,107 @@ def _run_batched_pool(batch_worker_fn, tasks: list[tuple], workers: int = 5) -> 
 # ---------------------------------------------------------------------------
 
 
-def run_fig1(N_1d: int = 61, size_2d: int = 21) -> None:
-    t0 = time.perf_counter()
-    # 1D: reuse N=151 U={1.6, 2.0, 2.4, 3.2} from fig3_sc_kondo_ysr.csv + compute 4 extra U values at N_1d for J_c(U)
-    df3 = pd.read_csv(HERE / "fig3_sc_kondo_ysr.csv")
-    ysr_1d = df3[df3["panel"] == "ysr_scan"][["U", "J", "dE_over_Delta", "Delta_bulk"]].copy()
-    bnd_1d = df3[df3["panel"] == "phase_boundary"]
-    jc_1d_rows = [
-        {"U": float(r["U"]), "J_c": float(r["J_c"]), "Delta": float(r["Delta_bulk"])}
-        for _, r in bnd_1d.iterrows()
-    ]
-    done_u1 = {round(r["U"], 2) for r in jc_1d_rows}
-    c1 = N_1d // 2
-    for U in [1.2, 2.8, 3.6, 4.0]:
-        if round(U, 2) in done_u1:
-            continue
-        H0 = kp.sc_kondo_chain(N_1d, U, 0.0)
-        d_s, s_s = kp.bcs_parity_seeds(H0.h_bath, U, c1, pi_shift_even=False, pi_shift_odd=True)
-        rb = kp.solve_parity_ground(H0, d_s, tol=1e-6, max_steps=160)
-        db = float(np.mean(np.abs(np.asarray(H0.pairing_profile(rb.state))[c1 // 2 - 2 : c1 // 2 + 3])))
-        J_est = 1.0 + 0.50 * U
-        J_grid = np.linspace(max(0.6, J_est - 0.5), J_est + 0.5, 5)
-        pd_st, ps_st = rb.state, s_s
-        des = []
+def _crossing_rows(J_grid, E_d, E_s, Delta: float, curve: bool) -> list[dict]:
+    """Rows of a singlet-doublet scan with J_c, the first downward zero of E_s - E_d."""
+    dE = np.asarray(E_s) - np.asarray(E_d)
+    jc = spectra.first_downward_zero(np.asarray(J_grid), dE)
+    return [{"U": np.nan, "J": float(J), "dE": float(d), "Delta": Delta, "J_c": jc, "curve": curve} for J, d in zip(J_grid, dE)]
+
+
+def fig1_chain_unit(N: int, U: float, J_curve) -> list[dict]:
+    """1D chain at one U: the (E_s - E_d) curve over `J_curve` (may be empty) and J_c on a fine grid."""
+    c1 = N // 2
+    H0 = kp.sc_kondo_chain(N, U, 0.0)
+    d_s, s_s = kp.bcs_parity_seeds(H0.h_bath, U, c1, pi_shift_even=False, pi_shift_odd=True)
+    rb = kp.solve_parity_ground(H0, d_s, tol=1e-6, max_steps=160)
+    Delta = float(np.mean(np.abs(np.asarray(H0.pairing_profile(rb.state))[c1 // 2 - 2 : c1 // 2 + 3])))
+
+    def scan(J_grid) -> tuple[list[float], list[float]]:
+        st_d, st_s, E_d, E_s = rb.state, s_s, [], []
         for J in J_grid:
-            H = kp.sc_kondo_chain(N_1d, U, float(J))
-            rd = kp.solve_parity_ground(H, pd_st, tol=1e-6, max_steps=140)
-            rs = kp.solve_parity_ground(H, ps_st, tol=1e-6, max_steps=140)
-            pd_st, ps_st = rd.state, rs.state
-            des.append((float(H.energy(rs.state)) - float(H.energy(rd.state))) / db)
-        jc = spectra.first_downward_zero(J_grid, np.array(des))
-        jc_1d_rows.append({"U": U, "J_c": jc, "Delta": db})
-        print(f"  [Fig 1d 1D J_c N={N_1d}] U={U:.1f}: Delta={db:.4f}, J_c={jc:.3f}")
+            H = kp.sc_kondo_chain(N, U, float(J))
+            st_d = kp.solve_parity_ground(H, st_d, tol=1e-6, max_steps=140).state
+            st_s = kp.solve_parity_ground(H, st_s, tol=1e-6, max_steps=140).state
+            E_d.append(float(H.energy(st_d)))
+            E_s.append(float(H.energy(st_s)))
+        return E_d, E_s
 
-    # 2D: reuse full 41x41 U=2.0 from fig5_2d_sc_kondo.csv + D4 21x21 for U=4.0, 6.0 and J_c(U) inset
-    d4 = kp.build_d4_square_geometry(size_2d)
-    df5 = pd.read_csv(HERE / "fig5_2d_sc_kondo.csv")
-    s5 = df5[df5["record"] == "scan"].sort_values("J")
-    rows_2d = [
-        {"size": int(s5["size"].iloc[0]), "U": 2.0, "J": float(r["J"]), "dE_over_Delta": float(r["dE_over_Delta"])}
-        for _, r in s5.iterrows()
-    ]
-    jc_2d_rows = [{"U": 2.0, "J_c": float(s5["J_c"].iloc[0])}]
+    J_est = 1.0 + 0.50 * U
+    J_fine = np.linspace(max(0.6, J_est - 0.5), J_est + 0.5, 5)
+    rows = _crossing_rows(J_fine, *scan(J_fine), Delta, curve=False)
+    if len(J_curve):
+        curve = _crossing_rows(J_curve, *scan(J_curve), Delta, curve=True)
+        rows += [r | {"J_c": rows[0]["J_c"]} for r in curve]
+    print(f"  [Fig 1d 1D N={N}] U={U:.1f}: Delta={Delta:.4f}, J_c={rows[0]['J_c']:.3f}", flush=True)
+    return [r | {"U": U} for r in rows]
 
-    for U in [4.0, 6.0]:
-        sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(size_2d, U, 0.0))
+
+def fig1_square_unit(d4: kp.D4SquareGeometry, U: float, curve: bool) -> list[dict]:
+    """2D D4 lattice at one U: the full (E_s - E_d)/Delta curve if `curve`, else J_c from a 5-point grid."""
+    sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(d4.L, U, 0.0))
+    if curve:
         _, info0 = d4_solve_ground(d4, U, 0.0, sd, parity_sign=1, tol=1e-6, max_steps=100)
-        Delta_b = info0["Delta_bulk"]
-        J_grid = [0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.4, 6.0]
-        cur_d, cur_s = sd, ss
-        d_E, s_E = [], []
-        for J in J_grid:
-            _, id_ = d4_solve_ground(d4, U, J, sd, parity_sign=1, tol=1e-6, max_steps=120)
-            _, is_ = d4_solve_ground(d4, U, J, ss, parity_sign=-1, tol=1e-6, max_steps=120)
-            d_E.append(id_["E"])
-            s_E.append(is_["E"])
-        de_arr = (np.array(s_E) - np.array(d_E)) / Delta_b
-        jc = spectra.first_downward_zero(np.array(J_grid), de_arr)
-        jc_2d_rows.append({"U": U, "J_c": jc})
-        for J, de in zip(J_grid, de_arr):
-            rows_2d.append({"size": size_2d, "U": U, "J": J, "dE_over_Delta": float(de)})
-        print(f"  [Fig 1e 2D {size_2d}x{size_2d}] U={U:.1f}: Delta={Delta_b:.4f}, J_c={jc:.3f}")
-
-    for U in [3.0, 5.0, 7.0]:
-        sd, ss = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(size_2d, U, 0.0))
+        J_grid = np.array([0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.4, 6.0])
+        E_d = [d4_solve_ground(d4, U, float(J), sd, parity_sign=1, tol=1e-6, max_steps=120)[1]["E"] for J in J_grid]
+        E_s = [d4_solve_ground(d4, U, float(J), ss, parity_sign=-1, tol=1e-6, max_steps=120)[1]["E"] for J in J_grid]
+        rows = _crossing_rows(J_grid, E_d, E_s, info0["Delta_bulk"], curve=True)
+    else:
         J_est = 1.0 + 0.56 * U
         J_grid = np.linspace(J_est - 0.8, J_est + 0.8, 5)
-        cur_d, cur_s = sd, ss
-        d_E, s_E = [], []
-        for J in J_grid:
-            cur_d, id_ = d4_solve_ground(d4, U, float(J), cur_d, parity_sign=1, tol=1e-6, max_steps=100)
-            d_E.append(id_["E"])
-        for J in reversed(J_grid):
-            cur_s, is_ = d4_solve_ground(d4, U, float(J), cur_s, parity_sign=-1, tol=1e-6, max_steps=100)
-            s_E.append(is_["E"])
-        s_E.reverse()
-        jc = spectra.first_downward_zero(J_grid, np.array(s_E) - np.array(d_E))
-        jc_2d_rows.append({"U": U, "J_c": jc})
-        print(f"  [Fig 1e 2D J_c] U={U:.1f}: J_c={jc:.3f}")
+        cur_d, cur_s, E_d, E_s = sd, ss, [], []
+        for J in J_grid:  # doublet swept upward, singlet downward, each warm-started
+            cur_d, info = d4_solve_ground(d4, U, float(J), cur_d, parity_sign=1, tol=1e-6, max_steps=100)
+            E_d.append(info["E"])
+        for J in J_grid[::-1]:
+            cur_s, info = d4_solve_ground(d4, U, float(J), cur_s, parity_sign=-1, tol=1e-6, max_steps=100)
+            E_s.append(info["E"])
+        rows = _crossing_rows(J_grid, E_d, E_s[::-1], np.nan, curve=False)
+    print(f"  [Fig 1e 2D {d4.L}x{d4.L}] U={U:.1f}: J_c={rows[0]['J_c']:.3f}", flush=True)
+    return [r | {"U": U} for r in rows]
 
-    ysr_1d.to_csv(DATA_DIR / "fig1_1d_ysr.csv", index=False)
-    pd.DataFrame(jc_1d_rows).sort_values("U").to_csv(DATA_DIR / "fig1_1d_jc.csv", index=False)
-    pd.DataFrame(rows_2d).to_csv(DATA_DIR / "fig1_2d_ysr.csv", index=False)
-    pd.DataFrame(jc_2d_rows).sort_values("U").to_csv(DATA_DIR / "fig1_2d_jc.csv", index=False)
+
+def run_fig1(N_1d: int = 151, size_2d: int = 21) -> None:
+    """Fig. 1(d, e): singlet-doublet crossings. All 1D points use one chain length N_1d; 2D U = 2.0 is the cached 41 x 41."""
+    t0 = time.perf_counter()
+    df3 = pd.read_csv(HERE / "fig3_sc_kondo_ysr.csv")
+    cached_N = int(df3["N"].iloc[0])
+    U_chain, U_curves = [1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0], (1.6, 2.4, 3.2)
+    J_curve = np.round(np.linspace(0.4, 4.0, 11), 2)
+    if N_1d == cached_N:  # reuse the N = 151 scans and phase boundary of the 1D Kondo-parity benchmark
+        bnd = df3[df3["panel"] == "phase_boundary"]
+        U_chain = [U for U in U_chain if not np.isclose(bnd["U"], U).any()]
+    d4 = kp.build_d4_square_geometry(size_2d)
+    chain = pd.DataFrame(
+        [r for U in U_chain for r in fig1_chain_unit(N_1d, U, J_curve if U in U_curves else [])]
+    )
+    square = pd.DataFrame(
+        [r for U in (4.0, 6.0, 3.0, 5.0, 7.0) for r in fig1_square_unit(d4, U, curve=U in (4.0, 6.0))]
+    )
+
+    ysr_1d = chain[chain["curve"]].assign(dE_over_Delta=lambda d: d["dE"] / d["Delta"], N=N_1d)
+    ysr_1d = ysr_1d.rename(columns={"Delta": "Delta_bulk"})[["N", "U", "J", "dE_over_Delta", "Delta_bulk"]]
+    jc_1d = chain.groupby("U", as_index=False).first()[["U", "J_c", "Delta"]].assign(N=N_1d)
+    if N_1d == cached_N:
+        scan = df3[df3["panel"] == "ysr_scan"]
+        ysr_1d = pd.concat([scan[["N", "U", "J", "dE_over_Delta", "Delta_bulk"]], ysr_1d], ignore_index=True)
+        jc_1d = pd.concat([bnd.rename(columns={"Delta_bulk": "Delta"})[["N", "U", "J_c", "Delta"]], jc_1d], ignore_index=True)
+
+    s5 = pd.read_csv(HERE / "fig5_2d_sc_kondo.csv")
+    s5 = s5[s5["record"] == "scan"].sort_values("J")
+    curves_2d = square[square["curve"]].assign(dE_over_Delta=lambda d: d["dE"] / d["Delta"], size=size_2d)
+    ysr_2d = pd.concat([s5.assign(U=2.0)[["size", "U", "J", "dE_over_Delta"]], curves_2d[["size", "U", "J", "dE_over_Delta"]]], ignore_index=True)
+    jc_2d = pd.concat(
+        [
+            pd.DataFrame({"size": [int(s5["size"].iloc[0])], "U": [2.0], "J_c": [float(s5["J_c"].iloc[0])]}),
+            square.groupby("U", as_index=False).first()[["U", "J_c"]].assign(size=size_2d),
+        ],
+        ignore_index=True,
+    )
+
+    ysr_1d.sort_values(["U", "J"]).to_csv(DATA_DIR / "fig1_1d_ysr.csv", index=False)
+    jc_1d.sort_values("U")[["N", "U", "J_c", "Delta"]].to_csv(DATA_DIR / "fig1_1d_jc.csv", index=False)
+    ysr_2d.to_csv(DATA_DIR / "fig1_2d_ysr.csv", index=False)
+    jc_2d.sort_values("U")[["size", "U", "J_c"]].to_csv(DATA_DIR / "fig1_2d_jc.csv", index=False)
     print(f"--> 2501 Fig 1(d,e) done in {time.perf_counter()-t0:.1f}s")
 
 
@@ -905,7 +928,7 @@ def plot_fig1() -> None:
     for uv, col in [(1.6, "#88BDE6"), (2.4, "#2B7BBA"), (3.2, "#08306B")]:
         sub = d1[np.isclose(d1["U"], uv)].sort_values("J")
         ax_d.plot(sub["J"], sub["dE_over_Delta"], "-o", color=col, mfc="white", ms=4.2, lw=1.3, label=rf"$U={uv:g}$")
-    ax_d.set(xlim=(0.0, 4.05), ylim=(-1.02, 1.02), xlabel=r"$J$", ylabel=r"$(E_s - E_d) / \Delta$", title=r"(d) 1D chain ($N = 151$)")
+    ax_d.set(xlim=(0.0, 4.05), ylim=(-1.02, 1.02), xlabel=r"$J$", ylabel=r"$(E_s - E_d) / \Delta$", title=rf"(d) 1D chain ($N = {int(d1['N'].iloc[0])}$)")
     ax_d.legend(loc="lower left", fontsize=8.0)
 
     ins_d = ax_d.inset_axes([0.59, 0.59, 0.37, 0.36])
@@ -918,9 +941,10 @@ def plot_fig1() -> None:
 
     # (e) 2D
     ax_e.axhline(0.0, color=plotting.GRAY, ls="--", lw=0.8)
-    for uv, col, sz_lbl in [(2.0, "#88BDE6", r" ($41\times 41$)"), (4.0, "#2B7BBA", r" ($21\times 21$)"), (6.0, "#08306B", r" ($21\times 21$)")]:
+    for uv, col in [(2.0, "#88BDE6"), (4.0, "#2B7BBA"), (6.0, "#08306B")]:
         sub = d2[np.isclose(d2["U"], uv)].sort_values("J")
-        ax_e.plot(sub["J"], sub["dE_over_Delta"], "-o", color=col, mfc="white", ms=4.2, lw=1.3, label=rf"$U={uv:g}$" + sz_lbl)
+        n = int(sub["size"].iloc[0])
+        ax_e.plot(sub["J"], sub["dE_over_Delta"], "-o", color=col, mfc="white", ms=4.2, lw=1.3, label=rf"$U={uv:g}$ (${n}\times {n}$)")
     ax_e.set(xlim=(0.0, 6.05), ylim=(-1.02, 1.02), xlabel=r"$J$", ylabel=r"$(E_s - E_d) / \Delta$", title=r"(e) 2D square lattice")
     ax_e.legend(loc="lower left", fontsize=7.5)
 
@@ -932,7 +956,7 @@ def plot_fig1() -> None:
     for sp in ("top", "right"):
         ins_e.spines[sp].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig_2501_1_ysr.pdf")
+    _save(fig, "1_ysr")
 
 
 # ---------------------------------------------------------------------------
@@ -1093,7 +1117,7 @@ def plot_fig2() -> None:
     for sp in ("top", "right"):
         ins_d.spines[sp].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig_2501_2_order.pdf")
+    _save(fig, "2_order")
 
 
 # ---------------------------------------------------------------------------
@@ -1216,7 +1240,7 @@ def plot_fig3() -> None:
     for sp in ("top", "right"):
         ins_c.spines[sp].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig_2501_3_2d_quench.pdf")
+    _save(fig, "3_2d_quench")
 
 
 @plotting.style()
@@ -1264,7 +1288,7 @@ def plot_fig12() -> None:
         cb = fig.colorbar(im, ax=ax, fraction=0.048, pad=0.04)
         cb.ax.tick_params(labelsize=6.8)
 
-    plotting.savepdf(fig, HERE / "fig_2501_12_app_2d_quench.pdf")
+    _save(fig, "12_app_2d_quench")
 
 
 # ---------------------------------------------------------------------------
@@ -1369,7 +1393,7 @@ def plot_fig4() -> None:
         title=rf"(c) Charge current across regimes I–IV ($U=2, V=0.6, N={2*L}$)",
     )
     ax.legend(loc="upper right", ncol=2, fontsize=7.8)
-    plotting.savepdf(fig, HERE / "fig_2501_4_regimes.pdf")
+    _save(fig, "4_regimes")
 
 
 @plotting.style()
@@ -1474,7 +1498,7 @@ def plot_fig7() -> None:
     cb_e = fig.colorbar(im_e, ax=ax_e, fraction=0.048, pad=0.04)
     cb_e.ax.tick_params(labelsize=6.5)
 
-    plotting.savepdf(fig, HERE / "fig_2501_7_reg2_cdw.pdf")
+    _save(fig, "7_reg2_cdw")
 
 
 @plotting.style()
@@ -1552,7 +1576,7 @@ def plot_fig8() -> None:
     cb_d = fig.colorbar(im_d, ax=ax_d, fraction=0.052, pad=0.04)
     cb_d.ax.tick_params(labelsize=6.4)
 
-    plotting.savepdf(fig, HERE / "fig_2501_8_reg3_osc.pdf")
+    _save(fig, "8_reg3_osc")
 
 
 # ---------------------------------------------------------------------------
@@ -1630,7 +1654,7 @@ def plot_fig5() -> None:
     for sp in ("top", "right"):
         ins.spines[sp].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig_2501_5_twolead.pdf")
+    _save(fig, "5_twolead")
 
 
 # ---------------------------------------------------------------------------
@@ -1804,7 +1828,7 @@ def plot_fig6() -> None:
     cb_e = fig.colorbar(im_e, ax=ax_e, fraction=0.055, pad=0.04)
     cb_e.ax.tick_params(labelsize=6.4)
 
-    plotting.savepdf(fig, HERE / "fig_2501_6_ac_josephson.pdf")
+    _save(fig, "6_ac_josephson")
 
 
 # ---------------------------------------------------------------------------
@@ -1948,7 +1972,7 @@ def plot_fig9() -> None:
     ax_c.set(xlim=(1.5, 4.1), ylim=(1.50, 3.00), xlabel=r"$U$", ylabel=r"$G\;[e^2 / h]$", title=r"(c) Small-bias $G(V=0.01)$ ($J=2.5$)")
     ax_c.legend(loc="center right", fontsize=7.4)
 
-    plotting.savepdf(fig, HERE / "fig_2501_9_reg4_dc.pdf")
+    _save(fig, "9_reg4_dc")
 
 
 # ---------------------------------------------------------------------------
@@ -2052,7 +2076,7 @@ def plot_fig10() -> None:
     ax_c.text(0.32, iac_max * 0.78, "Doublet", fontsize=8.2, ha="center")
     ax_c.text(1.22, iac_max * 0.78, "Singlet", fontsize=8.2, ha="center")
 
-    plotting.savepdf(fig, HERE / "fig_2501_10_reg4_ac.pdf")
+    _save(fig, "10_reg4_ac")
 
 
 # ---------------------------------------------------------------------------
@@ -2062,67 +2086,54 @@ def plot_fig10() -> None:
 
 def run_fig11(N_1d: int = 151, size_2d: int = 21) -> None:
     t0 = time.perf_counter()
-    # (a) T_K vs J_K at U=0 for 1D, 2D (D4), and 2leads (J_K = 2 J)
-    rows_tk = []
-    # 1D folded (L=80): J_K = J
-    L1 = 80
-    H1_ref = kp.folded_kondo_chain(L1, 1.0, 1.0)
-    seed1, sx1 = kp.kondo_singlet_seed(H1_ref.h_bath)
-    prev1 = seed1
-    for JK in [2.0, 2.5, 3.0, 3.5, 4.0]:
-        H0 = kp.folded_kondo_chain(L1, JK, JK, hz=0.0, sigma_x_imp=sx1)
-        r0 = kp.solve_parity_ground(H0, prev1, tol=1e-8, max_steps=800)
-        prev1 = r0.state
-        dh = 2e-3
-        H1 = kp.folded_kondo_chain(L1, JK, JK, hz=dh, sigma_x_imp=sx1)
-        r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=600)
-        chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
-        rows_tk.append({"geom": "1D", "J_K": JK, "T_K": 1.0 / (4.0 * chi)})
+    # (a) T_K vs J_K at U=0. Appendix C, Eq. (C1): T_K = [4 d<s^z_imp>/dh_z]^{-1}. Fig. A1(a) uses the Pauli field
+    # H_Z = -h_z sigma^z_imp = -2 h_z s^z_imp, whereas the library's hz couples as -hz s^z_imp, so T_K = 1 / (8 d<s^z>/dhz).
+    dh = 2e-3
 
-    # 2leads (unfolded OBC ends, L_lead=60, J_K = 2 J => effective single-end chain of length L_lead with J_eff = 2J = J_K!)
-    # Check: two symmetric open chains coupled at ends with W=[[1,1],[1,1]]*J => even mode c_+=(c_L+c_R)/sqrt(2)
-    # is a single open chain of length L_lead coupled at site 0 with strength 2*J = J_K!
-    L2l = 61  # odd length for exact singlet seed
-    h_end = lattice.open_chain_hopping(L2l, t=1.0)
+    def kondo_temperatures(geom: str, make_H, seed, J_K_grid) -> list[dict]:
+        rows, prev = [], seed
+        for JK in J_K_grid:
+            H0, H1 = make_H(JK, 0.0), make_H(JK, dh)
+            r0 = kp.solve_parity_ground(H0, prev, tol=1e-8, max_steps=800)
+            r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=600)
+            prev = r0.state
+            chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
+            rows.append({"geom": geom, "J_K": JK, "T_K": 1.0 / (8.0 * chi)})
+        return rows
+
+    def end_coupled(h_bath, sx):
+        return lambda JK, hz: kp.ParityKondoHamiltonian.create(
+            h_bath, Jx=JK, Jy=JK, Jz=JK, hz=hz, sigma_x_imp=sx, mode="spin_up", kondo_sites=(0,)
+        )
+
+    J_K_wide = [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]
+    # 1D folded chain (L = 80): J_K = J.
+    seed1, sx1 = kp.kondo_singlet_seed(kp.folded_kondo_chain(80, 1.0, 1.0).h_bath)
+    rows_tk = kondo_temperatures(
+        "1D", lambda JK, hz: kp.folded_kondo_chain(80, JK, JK, hz=hz, sigma_x_imp=sx1), seed1, [2.0, 2.5, 3.0, 3.5, 4.0]
+    )
+    # Two leads coupled at their ends with W = J [[1, 1], [1, 1]]: only the even mode (c_L + c_R)/sqrt(2) couples,
+    # an open chain of L_lead = 61 sites (odd, for an exact singlet seed) with coupling J_K = 2J.
+    h_end = lattice.open_chain_hopping(61, t=1.0)
     seed_2l, sx_2l = kp.kondo_singlet_seed(h_end)
-    prev_2l = seed_2l
-    for JK in [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]:
-        H0 = kp.ParityKondoHamiltonian.create(h_end, Jx=JK, Jy=JK, Jz=JK, hz=0.0, sigma_x_imp=sx_2l, mode="spin_up", kondo_sites=(0,))
-        r0 = kp.solve_parity_ground(H0, prev_2l, tol=1e-8, max_steps=800)
-        prev_2l = r0.state
-        dh = 2e-3
-        H1 = kp.ParityKondoHamiltonian.create(h_end, Jx=JK, Jy=JK, Jz=JK, hz=dh, sigma_x_imp=sx_2l, mode="spin_up", kondo_sites=(0,))
-        r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=600)
-        chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
-        rows_tk.append({"geom": "2leads", "J_K": JK, "T_K": 1.0 / (4.0 * chi)})
-
-    # 2D (U=0): exact A1 block of D4 21x21! (At U=0, non-A1 blocks decouple strictly from the impurity!)
-    d4 = kp.build_d4_square_geometry(size_2d)
-    # Note: m_A1 = 66 (even); use odd-size 23x23 (m_A1 = 78 even) or 19x19 (m_A1 = 55 ODD -> exact half-filled singlet seed!)
-    h_A1_19 = kp.build_d4_square_geometry(19).h_blocks[0]  # m_A1 = 10*11/2 = 55 (odd!)
-    seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1_19)
-    prev_2d = seed_2d
-    for JK in [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]:
-        H0 = kp.ParityKondoHamiltonian.create(h_A1_19, Jx=JK, Jy=JK, Jz=JK, hz=0.0, sigma_x_imp=sx_2d, mode="spin_up", kondo_sites=(0,))
-        r0 = kp.solve_parity_ground(H0, prev_2d, tol=1e-8, max_steps=800)
-        prev_2d = r0.state
-        dh = 2e-3
-        H1 = kp.ParityKondoHamiltonian.create(h_A1_19, Jx=JK, Jy=JK, Jz=JK, hz=dh, sigma_x_imp=sx_2d, mode="spin_up", kondo_sites=(0,))
-        r1 = kp.solve_parity_ground(H1, r0.state, tol=1e-8, max_steps=600)
-        chi = abs(float(H1.impurity_sz(r1.state)) - float(H0.impurity_sz(r0.state))) / dh
-        rows_tk.append({"geom": "2D", "J_K": JK, "T_K": 1.0 / (4.0 * chi)})
+    rows_tk += kondo_temperatures("2leads", end_coupled(h_end, sx_2l), seed_2l, J_K_wide)
+    # 2D at U = 0: only the A1 block of D4 couples to the central impurity. 19 x 19 has an odd A1 block (55 orbits),
+    # which admits an exact half-filled singlet seed.
+    h_A1 = kp.build_d4_square_geometry(19).h_blocks[0]
+    seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1)
+    rows_tk += kondo_temperatures("2D", end_coupled(h_A1, sx_2d), seed_2d, J_K_wide)
     pd.DataFrame(rows_tk).to_csv(DATA_DIR / "fig11_a_TK.csv", index=False)
 
     # (b) Bulk SC gap Delta(U) for 1D and 2D
     rows_gap = []
     h_1d_g = lattice.open_chain_hopping(N_1d, t=1.0)
     for U in np.linspace(1.0, 4.0, 13):
-        prof = np.asarray(_self_consistent_bcs_gap(h_1d_g + 0.5 * U * jnp.eye(N_1d), float(U)))
+        prof = np.asarray(kp.bcs_gap_profile(h_1d_g + 0.5 * U * jnp.eye(N_1d), float(U)))
         rows_gap.append({"geom": "1D", "U": float(U), "Delta": float(prof[N_1d // 2])})
+    d4 = kp.build_d4_square_geometry(size_2d)
+    centre = d4.grid_oid[size_2d // 2, size_2d // 2]
     for U in np.linspace(0.8, 6.2, 16):
-        d2 = kp.d4_sc_bulk_gap(d4, float(U))[d4.grid_oid]
-        c = size_2d // 2
-        rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(d2[c, c])})
+        rows_gap.append({"geom": "2D", "U": float(U), "Delta": float(kp.d4_sc_bulk_gap(d4, float(U))[centre])})
     pd.DataFrame(rows_gap).to_csv(DATA_DIR / "fig11_b_gap.csv", index=False)
 
     # (c) 1D order parameters vs J at fixed U = 2.4 (N = N_1d)
@@ -2183,11 +2194,10 @@ def plot_fig11() -> None:
     gs = GridSpec(1, 3, figure=fig, width_ratios=[0.85, 1.15, 1.15], wspace=0.34)
     gs_ab = gs[0, 0].subgridspec(2, 1, hspace=0.45)
 
-    # (a) T_K(J_K) — published panel (a) uses Pauli-field normalization H_Z = -h_z sigma^z_imp (T_K = T_K^spin / 2)
     ax_a = fig.add_subplot(gs_ab[0, 0])
     for geom, col, lbl in [("1D", plotting.BLUE, "1D"), ("2D", plotting.RUST, "2D"), ("2leads", "#E69F00", "2leads")]:
         sub = tk[tk["geom"] == geom].sort_values("J_K")
-        ax_a.plot(sub["J_K"], 0.5 * sub["T_K"], "-o", color=col, ms=3.0, lw=1.15, label=lbl)
+        ax_a.plot(sub["J_K"], sub["T_K"], "-o", color=col, ms=3.0, lw=1.15, label=lbl)
     ax_a.set(xlim=(1.9, 8.1), ylim=(0.0, 2.05), xlabel=r"$J_K$", ylabel=r"$T_K$", title=r"(a) Kondo scale $T_K(J_K)$")
     ax_a.legend(loc="upper left", ncol=2, fontsize=6.6, columnspacing=0.5, handlelength=1.1)
 
@@ -2252,7 +2262,7 @@ def plot_fig11() -> None:
     for sp in ("top", "right"):
         ins_d.spines[sp].set_visible(True)
 
-    plotting.savepdf(fig, HERE / "fig_2501_11_app_scales.pdf")
+    _save(fig, "11_app_scales")
 
 
 # ---------------------------------------------------------------------------
@@ -2300,13 +2310,15 @@ def plot_fig13() -> None:
         title=rf"Bias-driven crossover I $\to$ II $\to$ III ($J=0.6, U=2, N={2*L}$)",
     )
     ax.legend(loc="upper right", ncol=2, fontsize=8.0)
-    plotting.savepdf(fig, HERE / "fig_2501_13_app_bias_scan.pdf")
+    _save(fig, "13_app_bias_scan")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Reproduce all 13 numerical/mixed figures of arXiv:2501.05562 (1-to-1).")
-    p.add_argument("--plot-only", action="store_true")
-    p.add_argument("--figs", nargs="+", type=int, default=list(range(1, 14)))
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--plot-only", action="store_true", help="Redraw figures and web assets from saved data.")
+    mode.add_argument("--compute-only", action="store_true", help="Write data without drawing (no pdftoppm needed).")
+    p.add_argument("--figs", nargs="+", type=int, choices=range(1, 14), default=list(range(1, 14)))
     p.add_argument("--workers", type=int, default=4)
     p.add_argument(
         "--cluster",
@@ -2326,7 +2338,7 @@ def main() -> None:
     with jax.enable_x64():
         if not args.plot_only:
             if 1 in figs:
-                run_fig1(N_1d=61 if not args.cluster else 401, size_2d=size_2d_gs)
+                run_fig1(N_1d=401 if args.cluster else 151, size_2d=size_2d_gs)
             if 2 in figs:
                 run_fig2(size_2d=size_2d_gs)
             if (3 in figs) or (12 in figs):
@@ -2361,8 +2373,8 @@ def main() -> None:
             12: plot_fig12,
             13: plot_fig13,
         }
-        for k in sorted(figs):
-            if k in plot_dispatch:
+        if not args.compute_only:
+            for k in sorted(figs):
                 plot_dispatch[k]()
 
     print(f"Completed arXiv:2501.05562 figures: {sorted(figs)}")
