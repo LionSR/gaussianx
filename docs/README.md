@@ -1,6 +1,8 @@
 # gaussianx documentation
 
-Use gaussianx to study quantum many-body systems with Gaussian states and their non-Gaussian extensions. [Choose a method](user_guide/introduction.md) or [run your first calculation](user_guide/quickstart.ipynb) in JAX.
+Compute ground states, thermal properties and real-time dynamics of quantum many-body systems in JAX.
+
+[Quickstart](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [API reference](reference/gaussianx/index.md)
 
 <figure class="doc-figure" markdown="1">
 
@@ -8,7 +10,7 @@ Use gaussianx to study quantum many-body systems with Gaussian states and their 
 
 <figcaption markdown="1">
 
-Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) that a single state misses.
+In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](reference/gaussianx/driver/index.md#gaussianx.driver.RealTime) evolves a [`GaussianSum`](reference/gaussianx/vqs/index.md#gaussianx.vqs.GaussianSum) of six wave packets. Their interference captures the [collapse and revival](benchmarks/lcgs/gaussian_superpositions.md#3-bosonic-multi-gaussian-ad-tdvp-cat-revivals-and-bosehubbard-tunneling) one packet misses.
 
 </figcaption>
 
@@ -16,17 +18,31 @@ Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpos
 
 <div class="problem-grid questions" markdown="1">
 
-- [:physics-charge-order: **Hubbard–Holstein** Which order wins?](benchmarks/electron_phonon/wang_2020_ngsed.md)
+- [:physics-charge-order: **Hubbard–Holstein** Spin or charge order?](benchmarks/electron_phonon/wang_2020_ngsed.md)
 - [:physics-gauge: **Lattice gauge fields** When does a string break?](benchmarks/lgt/sala_2018_lgt.md)
-- [:physics-bose-polaron: **Bose polarons** What surrounds an impurity?](benchmarks/polarons/christianen_bose_polaron.md)
+- [:physics-bose-polaron: **Bose polarons** How dense is the cloud?](benchmarks/polarons/christianen_bose_polaron.md)
 
 </div>
 
-## Using gaussianx { #navigation }
+[Benchmark sizes and limits](benchmarks/index.md) · [Help reproduce a figure](benchmarks/queue.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
-- [Quench a chain](user_guide/quickstart.ipynb), [build a model](user_guide/new_model.ipynb) or [resume a sweep](user_guide/experiments.ipynb).
-- Try [non-Gaussian transformations](user_guide/non_gaussian.ipynb), [superpositions](user_guide/lcgs.ipynb) or [matrix product states](user_guide/ngsmps.ipynb).
-- Explore the [benchmarks](benchmarks/index.md), [notation](notation.md) and [API](reference/gaussianx/index.md).
+## How much does a single determinant miss? { #navigation }
+
+An eigenstate has zero energy variance. [Check two sites](user_guide/examples.md), then try an [eight-site ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
+
+<figure class="doc-figure" markdown="1">
+
+[![Four fermions on a ring. As more Slater determinants are superposed, the mean energy barely moves and the spread of measured energies narrows.](assets/user_guide/slater_convergence.svg)](assets/user_guide/slater_convergence.svg)
+
+<figcaption markdown="1">
+
+[Adding determinants](user_guide/lcgs.ipynb#slater-branches) narrows the energy spread while the mean barely changes. [Vary the repulsion](user_guide/experiments.ipynb).
+
+</figcaption>
+
+</figure>
+
+For electrons coupled to phonons, let each electron [shift its local oscillator](user_guide/non_gaussian.ipynb). On a [two-leg ladder](user_guide/ngsmps.ipynb), the distortion is strongest at the edge.
 
 ## Package architecture
 
@@ -36,21 +52,24 @@ Six coherent states capture the [Kerr revival](benchmarks/lcgs/gaussian_superpos
 
 <figcaption markdown="1">
 
-Imports run down the stack. [Follow one optimization step](user_guide/architecture.md).
+[Change the Hamiltonian](user_guide/new_model.ipynb) and keep the solver. [Follow one optimization step](user_guide/architecture.md#variational-execution-and-automatic-differentiation-dataflow).
 
 </figcaption>
 
 </figure>
 
-## Building the documentation locally
+<details id="building-the-documentation-locally" markdown="1">
+<summary>Build the documentation locally</summary>
 
-From the repository root, install the docs dependencies and start the preview server.
+Start the preview server from the repository root.
 
 ```sh
 uv pip install -e '.[docs]'
 .venv/bin/mkdocs serve --watch src
 ```
 
-Edit the diagram templates in `docs/scripts/diagrams/` and run `.venv/bin/python docs/scripts/render_diagrams.py` to regenerate both layouts. Add `--check` to verify that the SVGs are up to date.
+To update diagrams and badges, run `.venv/bin/python docs/scripts/render_diagrams.py`. See the [illustration guide](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md) for checks and exports.
 
-See the [contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md) for package boundaries, scientific conventions and test commands.
+</details>
+
+[Contributor guide](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md)

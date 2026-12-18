@@ -1,0 +1,123 @@
+{
+  "hardware": {
+    "hardware_class": "Apple Silicon CPU (arm64)",
+    "logical_cores": 10,
+    "jax_backend": "cpu",
+    "precision": "float64"
+  },
+  "suites": {
+    "kraus": {
+      "hardware": {
+        "hardware_class": "Apple Silicon CPU (arm64)",
+        "jax_backend": "cpu",
+        "logical_cores": 10,
+        "precision": "float64"
+      },
+      "max_fock_err": 4.966042591879974e-16,
+      "suite": "kraus",
+      "var_chi": [
+        {
+          "E_exact": -1.3296849780338846,
+          "E_gfpeps": -1.1268034775547482,
+          "chern": -2.1203697876423444e-16,
+          "chi": 1,
+          "purity_err": 3.3306690738754696e-16,
+          "rel_err": 0.15257862112507553,
+          "steps": 28
+        },
+        {
+          "E_exact": -1.3296849780338846,
+          "E_gfpeps": -1.322270661931542,
+          "chern": -1.0000000000000007,
+          "chi": 2,
+          "purity_err": 6.661338147750939e-16,
+          "rel_err": 0.005575994483524665,
+          "steps": 76
+        },
+        {
+          "E_exact": -1.3296849780338846,
+          "E_gfpeps": -1.3280869291459216,
+          "chern": -1.0000000000000002,
+          "chi": 3,
+          "purity_err": 5.551115123125783e-16,
+          "rel_err": 0.0012018251799203797,
+          "steps": 340
+        }
+      ],
+      "wall_time_s": 13.805399959004717
+    },
+    "wahl1308": {
+      "chi_convergence": [
+        {
+          "S_gfpeps": 0.5973611631423086,
+          "chi": 2,
+          "delta_complex_tr": 0.8214472566922651,
+          "delta_majorana_tr": 1.6428945133845303,
+          "hall_cond": -0.8340833673603161,
+          "hall_err": 0.16591663263968393
+        },
+        {
+          "S_gfpeps": 0.0060609982109381825,
+          "chi": 4,
+          "delta_complex_tr": 0.0803052840717648,
+          "delta_majorana_tr": 0.1606105681435296,
+          "hall_cond": -0.9991701400731939,
+          "hall_err": 0.0008298599268060647
+        },
+        {
+          "S_gfpeps": 0.008004696155566572,
+          "chi": 6,
+          "delta_complex_tr": 0.013026976880273081,
+          "delta_majorana_tr": 0.026053953760546162,
+          "hall_cond": -0.9988667773190365,
+          "hall_err": 0.001133222680963497
+        },
+        {
+          "S_gfpeps": 0.004694820384782504,
+          "chi": 8,
+          "delta_complex_tr": 0.002521054366139834,
+          "delta_majorana_tr": 0.005042108732279668,
+          "hall_cond": -0.9993232677125168,
+          "hall_err": 0.0006767322874832171
+        }
+      ],
+      "hardware": {
+        "hardware_class": "Apple Silicon CPU (arm64)",
+        "jax_backend": "cpu",
+        "logical_cores": 10,
+        "precision": "float64"
+      },
+      "rel_err_es1_T0": 0.041747050064025897,
+      "suite": "wahl1308",
+      "wall_time_s": 91.30655475000094
+    },
+    "wahl1405": {
+      "S_vN_per_Nv_500": 0.4940124909733496,
+      "disorder_fit_abc": [
+        0.11652695665044854,
+        0.05155518394648829,
+        1.2158939413249858
+      ],
+      "disorder_means": {
+        "10": 1.2858430350524206,
+        "20": 1.2558741273919214,
+        "30": 1.2427499309760215,
+        "40": 1.2302061044595167,
+        "50": 1.224403009183258,
+        "60": 1.2211977436593684
+      },
+      "hardware": {
+        "hardware_class": "Apple Silicon CPU (arm64)",
+        "jax_backend": "cpu",
+        "logical_cores": 10,
+        "precision": "float64"
+      },
+      "suite": "wahl1405",
+      "wall_time_s": 36.41104204200383
+    },
+    "plot": {
+      "suite": "plot",
+      "wall_time_s": 6.037652083003195
+    }
+  }
+}

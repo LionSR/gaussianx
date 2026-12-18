@@ -1,4 +1,5 @@
 site_name: gaussianx
+site_url: https://sirui-lu.com/gaussianx/
 site_description: Deterministic Gaussian and non-Gaussian variational physics in JAX
 repo_url: https://github.com/LionSR/gaussianx
 repo_name: LionSR/gaussianx
@@ -7,12 +8,15 @@ exclude_docs: |
   /coordinates.md
   /notes/
   /scripts/
+  /benchmarks/**/*.yml
 
 hooks:
+  - docs/scripts/guide_pages.py
   - docs/scripts/render_diagrams.py
 
 theme:
   name: material
+  custom_dir: docs/scripts/overrides
   font: false
   logo: assets/overview/mark.svg
   favicon: assets/overview/mark.svg
@@ -55,6 +59,7 @@ plugins:
       mathjax_version: 3
       custom_mathjax_url: https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
   - mkdocstrings:
+      custom_templates: docs/scripts/mkdocstrings
       default_handler: python
       handlers:
         python:
@@ -62,7 +67,8 @@ plugins:
           options:
             docstring_style: numpy
             show_source: true
-            show_root_heading: true
+            show_root_heading: false
+            toc_label: Overview
             show_root_full_path: false
             show_signature_annotations: true
             separate_signature: true
@@ -91,62 +97,75 @@ markdown_extensions:
 
 extra_css:
   - stylesheets/guide.css
+  - stylesheets/figures.css
   - stylesheets/benchmarks.css
+  - stylesheets/reproduction.css
 
 extra_javascript:
   - javascripts/mathjax.js
   - javascripts/gallery.js
+  - javascripts/physics.js
+  - javascripts/queue.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 nav:
   - Home: README.md
-  - User Guide:
-      - Introduction to Methods: user_guide/introduction.md
+  - User guide:
       - Quickstart: user_guide/quickstart.ipynb
+      - Introduction to methods: user_guide/introduction.md
+      - Short examples: user_guide/examples.md
       - Architecture: user_guide/architecture.md
-      - Writing a New Model: user_guide/new_model.ipynb
-      - Non-Gaussian States: user_guide/non_gaussian.ipynb
-      - Gaussian Superpositions (LCGS): user_guide/lcgs.ipynb
+      - Writing a new model: user_guide/new_model.ipynb
+      - Non-Gaussian states: user_guide/non_gaussian.ipynb
+      - Gaussian superpositions (LCGS): user_guide/lcgs.ipynb
       - Non-Gaussian MPS ([tn]): user_guide/ngsmps.ipynb
-      - Reproducible Experiments: user_guide/experiments.ipynb
-  - Notation: notation.md
+      - Reproducible experiments: user_guide/experiments.ipynb
+      - Notation and units: notation.md
+      - Figure gallery: illustrations.md
   - Benchmarks:
       - Overview: benchmarks/index.md
-      - Electron–Phonon & Superconductivity:
-          - Shi–Demler–Cirac (1707.05902): benchmarks/electron_phonon/shi_2018_ngs.md
-          - Finite-T Holstein & BCS (1912.11907): benchmarks/electron_phonon/shi_2020_thermal.md
-          - Trapped-Ion Spin–Holstein (2108.13730): benchmarks/electron_phonon/knoerzer_2021_ions.md
-          - Hubbard–Holstein NGSED (1910.01792, 2101.03495): benchmarks/electron_phonon/wang_2020_ngsed.md
-          - Scalable Hubbard–Holstein NGSMPS (2607.08176): benchmarks/electron_phonon/jiang_2026_ngsmps.md
-          - Trapped-Ion Rabi–Hubbard (2110.03227): benchmarks/electron_phonon/mei_2022_rabi_hubbard.md
-      - Bosonic TDVP & Variational Geometry:
-          - Bose–Hubbard TDVP (1907.04837): benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
-          - Non-Kähler Geometry (2004.01015): benchmarks/bosonic_geometry/hackl_2020_geometry.md
-          - Gaussian Purification Opt. (2009.11884): benchmarks/bosonic_geometry/windt_2021_gaussian_opt.md
-          - Kähler Schmidt, Metaplectic & U3 (2010.15518, 2409.11628): benchmarks/bosonic_geometry/foundations_u3.md
-      - Spin Glasses & Generalized Coherent States:
-          - QSK & Chart B GCS (2204.02923, 2012.12162): benchmarks/spin_glasses/schindler_2022_qsk.md
-      - Lattice Gauge Theories:
-          - 1+1D U(1) & SU(2) LGT (1805.05190, 1811.04899): benchmarks/lgt/sala_2018_lgt.md
-      - Parity-Decoupled Impurities:
-          - Kondo QPT, Quench & Anderson (1801.05825, 1802.03861): benchmarks/impurities/ashida_2018_kondo.md
-          - Anderson–Holstein THz-STM (1904.00932): benchmarks/impurities/shi_2019_anderson_holstein.md
-          - 1D/2D SC-Kondo & Transport (2501.05562): benchmarks/impurities/wei_2025_sc_kondo.md
-          - Cavity-Enhanced Kondo (2404.14148): benchmarks/impurities/mochida_2024_cavity_kondo.md
-      - Continuum Polarons & Bosonic Kondo:
-          - 3D Bose Polaron & Beyond-Bogoliubov (2108.03175, 2306.09075): benchmarks/polarons/christianen_bose_polaron.md
-          - Bose Polaron Quench Dynamics (1604.06469): benchmarks/polarons/shchadilova_2016_bose_polaron_dynamics.md
-          - Bosonic Kondo / Rydberg (1905.08523, 1905.09615): benchmarks/polarons/ashida_2019_boson_kondo.md
-          - 1D & 2D Fermi Polaron (2008.02416, 2209.10998): benchmarks/polarons/dolgirev_qu_fermi_polaron.md
-      - Linear Combinations of Gaussian States:
-          - Overview (Cross-Paper Diagnostics): benchmarks/lcgs/gaussian_superpositions.md
-          - Cruz–Cirac–Wild Beyond-MF (2611.19313): benchmarks/lcgs/cruz_2026_beyond_mf.md
-          - Rodríguez-Guzmán Hubbard FED (1408.2567): benchmarks/lcgs/rodriguez_guzman_2014_fed.md
-          - Boutin–Bauer Impurity LCGS (2105.01088): benchmarks/lcgs/boutin_bauer_2021_impurity.md
-          - Bourassa Bosonic Qubits (2103.05530): benchmarks/lcgs/bourassa_2021_bosonic.md
-          - Tosca–Ciuti Bosonic VMG (2507.14076): benchmarks/lcgs/tosca_2025_vmg.md
-      - Fermi–Hubbard (Gaussian, Quartet & Dissipative):
-          - Kraus–Cirac–Osborne (1005.5284, 1305.4577, 1206.3102): benchmarks/fermi_hubbard/kraus_hubbard.md
-          - Kraus–Osborne Dispersion & RPA (1205.5113): benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
-      - Full Comparison Table: benchmarks/table.md
-  - API Reference: reference/
+      - Reproduction protocol: benchmarks/protocol.md
+      - Reproduction queue: benchmarks/queue.md
+      - Electrons, spins and phonons:
+          - Polarons and impurities: benchmarks/electron_phonon/shi_2018_ngs.md
+          - Thermal Holstein and BCS: benchmarks/electron_phonon/shi_2020_thermal.md
+          - Spin–phonon coupling in ions: benchmarks/electron_phonon/knoerzer_2021_ions.md
+          - Hubbard–Holstein (NGSED): benchmarks/electron_phonon/wang_2020_ngsed.md
+          - Hubbard–Holstein (MPS): benchmarks/electron_phonon/jiang_2026_ngsmps.md
+          - Dicke and Dicke–Ising: benchmarks/electron_phonon/mendonca_2026_dicke_ising.md
+          - Rabi–Hubbard chains: benchmarks/electron_phonon/mei_2022_rabi_hubbard.md
+      - Bosons and geometry:
+          - Bose–Hubbard spectra: benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.md
+          - Non-Kähler dynamics: benchmarks/bosonic_geometry/hackl_2020_geometry.md
+          - Gaussian purification: benchmarks/bosonic_geometry/windt_2021_gaussian_opt.md
+          - Geometry and phase: benchmarks/bosonic_geometry/foundations_u3.md
+          - Dipolar droplets: benchmarks/bosonic_geometry/wang_2020_dipolar_bec.md
+      - Spin glasses:
+          - Quantum spin glass: benchmarks/spin_glasses/schindler_2022_qsk.md
+      - Lattice gauge theories:
+          - U(1) and SU(2) chains: benchmarks/lgt/sala_2018_lgt.md
+      - Spin impurities:
+          - Kondo and Anderson: benchmarks/impurities/ashida_2018_kondo.md
+          - Vibrating junctions: benchmarks/impurities/shi_2019_anderson_holstein.md
+          - Superconducting leads: benchmarks/impurities/wei_2025_sc_kondo.md
+          - Cavity Kondo effect: benchmarks/impurities/mochida_2024_cavity_kondo.md
+      - Polarons and Bose gases:
+          - Bose polarons: benchmarks/polarons/christianen_bose_polaron.md
+          - Rydberg impurities: benchmarks/polarons/ashida_2019_boson_kondo.md
+          - Fermi polarons: benchmarks/polarons/dolgirev_qu_fermi_polaron.md
+          - Heavy impurities: benchmarks/polarons/schmidt_2018_fermi_fda.md
+      - Gaussian superpositions:
+          - Superpositions and mixtures: benchmarks/lcgs/gaussian_superpositions.md
+          - Beyond mean field: benchmarks/lcgs/cruz_2026_beyond_mf.md
+          - Projected determinants: benchmarks/lcgs/rodriguez_guzman_2014_fed.md
+          - Screening clouds: benchmarks/lcgs/boutin_bauer_2021_impurity.md
+          - Bosonic qubits: benchmarks/lcgs/bourassa_2021_bosonic.md
+          - Driven cavities: benchmarks/lcgs/tosca_2025_vmg.md
+      - Fermi–Hubbard models:
+          - Hubbard phases: benchmarks/fermi_hubbard/kraus_hubbard.md
+          - Collective modes: benchmarks/fermi_hubbard/kraus_osborne_2012_dispersion.md
+          - Pair binding: benchmarks/fermi_hubbard/shi_2023_hubbard_fgs.md
+      - Gaussian tensor networks:
+          - Chiral GfPEPS: benchmarks/gaussian_tn/kraus_wahl_gfpeps.md
+      - Full comparison table: benchmarks/table.md
+  - API reference: reference/

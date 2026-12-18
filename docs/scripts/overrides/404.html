@@ -1,0 +1,27 @@
+{% extends "main.html" %}
+
+{% block content %}
+  <h1>404 · Page not found</h1>
+  <p>Go to the <a href="{{ '.' | url }}">guide</a> or choose a topic.</p>
+
+  <nav class="problem-grid questions" aria-label="Documentation shortcuts">
+    <ul>
+      {% for icon, path, title, description in [
+        ("quench", "user_guide/quickstart/", "Quickstart", "Quench a chain"),
+        ("phonon", "user_guide/new_model/", "Build a model", "Define a Hamiltonian"),
+        ("geometry", "user_guide/architecture/", "Package architecture", "Follow an update"),
+        ("wigner", "illustrations/", "Figure gallery", "Explore plots and data"),
+        ("bose-polaron", "benchmarks/", "Benchmarks", "Compare with papers"),
+        ("hybrid", "reference/gaussianx/", "API reference", "Find a class or function")
+      ] %}
+        <li>
+          <a href="{{ path | url }}">
+            <span class="twemoji">{% include "physics/" ~ icon ~ ".svg" %}</span>
+            <strong>{{ title }}</strong>
+            {{ description }}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </nav>
+{% endblock %}
