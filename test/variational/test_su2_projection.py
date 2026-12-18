@@ -83,7 +83,6 @@ def test_projected_determinants_solve_the_hubbard_plaquette(ansatz):
         result = greedy_fed_hubbard(
             spec, n_det=2, ansatz=ansatz, S=0.0, M=0.0, irrep="B1", max_opt_iter=60, seed=1, **quadrature
         )
-        print("FED", ansatz, np.asarray(result["energies"]) - exact)
         assert -1e-10 <= result["energies"][-1] - exact < 1e-6
         if ansatz == "ghf":
             observables = fed_projected_observables(
