@@ -1,0 +1,82 @@
+{% macro people(credits) -%}
+{% for person in credits -%}
+<span class="queue-person">{{ person.name|e }}{% if person.affiliation is defined %}, {{ person.affiliation|e }}{% endif %}
+{%- if person.github is defined %} <a href="https://github.com/{{ person.github|e }}">@{{ person.github|e }}</a>{% endif -%}
+{% if person.orcid is defined %} <a href="https://orcid.org/{{ person.orcid }}" aria-label="ORCID for {{ person.name|e }}">ORCID</a>{% endif %}</span>{% if not loop.last %} · {% endif %}
+{%- endfor %}
+{%- endmacro %}
+
+{% macro history(item) %}
+{% if item.proposed_by is defined or item.contributions is defined %}
+<div class="queue-history" markdown="0">
+{% if item.proposed_by is defined %}
+<p>Proposed by {{ people(item.proposed_by) }}</p>
+{% endif %}
+{% for entry in item.contributions|default([]) %}
+<p><strong>Contribution</strong>{% if entry.contributors is defined %} by {{ people(entry.contributors) }}{% endif %}</p>
+<p>{{ entry.comparison|e }}</p>
+<p><strong>Limits</strong> {{ entry.limits|e }}</p>
+<p><a href="{{ (entry.evidence if entry.evidence.startswith('https://') else repo ~ '/blob/main/' ~ entry.evidence)|e }}">Evidence</a> · <a href="{{ repo }}/blob/main/{{ entry.file }}">Submission</a></p>
+{% endfor %}
+</div>
+
+{% endif %}
+{% endmacro %}
+
+{% macro actions(key,item,protocol) %}
+<div class="queue-contribute" data-key="{{ key }}" markdown="0">
+<div class="queue-actions" hidden>
+<button type="button" class="queue-primary" data-copy-prompt>Copy prompt</button>
+<button type="button" aria-expanded="false" aria-controls="prompt-{{ key }}" data-preview>Preview</button>
+<button type="button" aria-expanded="false" aria-controls="submit-{{ key }}" data-submit>Submit a result</button>
+</div>
+<span role="status" class="queue-feedback"></span>
+<textarea readonly class="queue-prompt" id="prompt-{{ key }}" aria-label="Prompt for {{ key }}" rows="12" spellcheck="false">{{ contribution_prompt(key,item,protocol)|e }}</textarea>
+<div id="submit-{{ key }}" hidden></div>
+<noscript><a href="{{ repo }}/tree/main/benchmarks/contributions">Submit a result by pull request</a></noscript>
+</div>
+{% endmacro %}
+
+{% macro editor(protocol) %}
+<div markdown="0">
+<template id="queue-form">
+<form class="queue-form" autocomplete="off" data-new-file="{{ repo }}/new/main">
+<p>Prepare one file for a pull request. Your draft stays in this tab until you share it. <a href="../protocol/#example" target="_blank" rel="noopener noreferrer">See an example</a></p>
+<label>Evidence
+<input name="evidence" required placeholder="https://… or benchmarks/…#L3" autocapitalize="off" spellcheck="false"></label>
+{% for field in ("Comparison","Limits") %}
+<label>{{ field }}
+<span class="queue-hint">{{ protocol.fields[field]|e }}</span>
+<textarea name="{{ field|lower }}" required rows="{{ 3 if field == 'Comparison' else 2 }}"></textarea></label>
+{% endfor %}
+<div class="queue-people"></div>
+<button type="button" data-add>+ Add contributor credit</button>
+<div><button type="submit" class="queue-primary">Review YAML</button></div>
+<div class="queue-review" hidden>
+<label>File for review <code class="queue-filename"></code>
+<textarea rows="9" readonly spellcheck="false" name="draft"></textarea></label>
+<p>Copy the YAML and paste it into the new file on GitHub. Commit on a branch and open a pull request.</p>
+<div class="queue-actions">
+<button type="button" class="queue-primary" data-copy-yaml>Copy YAML</button>
+<a data-download download>Download</a>
+<a data-new-file target="_blank" rel="noopener noreferrer">Open GitHub ↗</a>
+</div>
+<span class="queue-feedback" role="status"></span>
+</div>
+</form>
+</template>
+<template id="queue-person">
+<fieldset>
+<legend>Contributor credit</legend>
+<span class="queue-hint">Only add details this contributor wants published. A display name is enough.</span>
+<div class="queue-person-fields">
+<label>Display name<input name="name" required></label>
+<label>Affiliation <span>(optional)</span><input name="affiliation"></label>
+<label>GitHub <span>(optional)</span><input name="github" autocapitalize="off" spellcheck="false" placeholder="Username"></label>
+<label>ORCID <span>(optional)</span><input name="orcid" spellcheck="false" placeholder="0000-0000-0000-000X"></label>
+</div>
+<button type="button" data-remove>Remove credit</button>
+</fieldset>
+</template>
+</div>
+{% endmacro %}

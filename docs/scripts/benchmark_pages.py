@@ -58,7 +58,8 @@ def accent(item: dict) -> str:
     return vocabulary()[choices[0]]["tone"] if choices else "neutral"
 
 
-ISSUES = "https://github.com/LionSR/gaussianx/issues"
+REPO = "https://github.com/LionSR/gaussianx"
+ISSUES = f"{REPO}/issues"
 
 
 def display(value) -> str:
@@ -120,7 +121,7 @@ def report_form(report: dict) -> dict:
 
 
 def report_fields(key: str, task: dict, protocol: dict) -> dict:
-    """One editable claim for the GitHub form and the clipboard."""
+    """Keep the original paper revision in a discussion draft."""
     by_revision = defaultdict(list)
     for source in task["sources"].values():
         by_revision[source["arxiv"]].append(source["panel"])
@@ -144,6 +145,17 @@ def report_link(key: str, task: dict, claim: str) -> str:
     )
 
 
+def contribution_prompt(key: str, task: dict, protocol: dict) -> str:
+    """The CLI and website share one task-specific, reviewable prompt."""
+    return (
+        TEMPLATES.get_template("contribution.txt.j2")
+        .render(
+            key=key, task=task, need=protocol["needs"][task["needs"]], public=PUBLIC
+        )
+        .strip()
+    )
+
+
 TEMPLATES.tests["contains"] = operator.contains
 TEMPLATES.globals.update(
     settings=settings,
@@ -151,6 +163,8 @@ TEMPLATES.globals.update(
     panels=panels,
     report_fields=report_fields,
     report_link=report_link,
+    contribution_prompt=contribution_prompt,
+    repo=REPO,
     issues=ISSUES,
     resolved=resolved,
     item_tags=item_tags,
@@ -364,10 +378,22 @@ def main():
         action="store_true",
         help="write the validated benchmark index to stdout",
     )
+    mode.add_argument(
+        "--prompt",
+        metavar="TASK",
+        help="print the contribution prompt for an open task",
+    )
     args = parser.parse_args()
     if args.data_json:
         pages = catalog()
         print(json_text(explore_data(pages, queue(pages)["tasks"])), end="")
+        return
+    if args.prompt is not None:
+        data = queue(catalog())
+        entry = data["tasks"].get(args.prompt)
+        if not entry or entry["status"] != "open":
+            parser.error(f"no open task named {args.prompt}")
+        print(contribution_prompt(args.prompt, entry, data["protocol"]))
         return
     if args.queue_json:
         print(json_text(queue(catalog())), end="")
