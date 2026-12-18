@@ -371,24 +371,6 @@ def _refine_secular_bracket(
     return x
 
 
-def bh_secular_det(
-    state: BlochBosonGaussian,
-    U: float | Array,
-    k: int | tuple[int, ...] | MomentumSector,
-    w: Array,
-    *,
-    is_pure: bool | None = None,
-) -> Array:
-    r"""JIT-compiled real secular determinant $\mathrm{Re}\, \det M_k(\omega)$."""
-    k_tuple = _normalize_k(k, state.shape)
-    pure_flag = bool(state.is_pure()) if is_pure is None else bool(is_pure)
-    sector_args = _prep_sector_args(state, U, k_tuple)
-    w_arr = jnp.asarray(w, dtype=state.u_k.dtype)
-    if w_arr.ndim == 0:
-        return _bh_secular_det_batch(w_arr[None], sector_args, is_pure=pure_flag)[0]
-    return _bh_secular_det_batch(w_arr, sector_args, is_pure=pure_flag)
-
-
 def _refine_bracket(
     sector_args, lo: float, hi: float, flo: float, fhi: float, tol: float, *, is_pure: bool
 ) -> float:

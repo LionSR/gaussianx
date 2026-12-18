@@ -42,7 +42,11 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ..gaussian import transition
+from .. import dynamics, solvers
+from ..gaussian import fermions, transition
+from ..gaussian.fermion_overlap import slater_overlap
+from ..geometry.manifolds import polar_retract
+from ..lattice import PeriodicLattice, dispersion_cubic
 from ..operator.contraction import hamiltonian_squared_matrix
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 from ..vqs.gaussian_sum import GaussianSum, SlaterKet
@@ -51,6 +55,13 @@ from ..vqs.gaussian_sum import GaussianSum, SlaterKet
 # ---------------------------------------------------------------------------
 # Lattice specification
 # ---------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=32)
+def _lattice(Lx: int, Ly: int) -> PeriodicLattice:
+    """Row-major periodic square lattice (site index `x * Ly + y`)."""
+    with jax.enable_x64():
+        return PeriodicLattice.hypercube((Lx, Ly))
 
 
 @dataclass(frozen=True)
@@ -72,35 +83,25 @@ class TVLatticeSpec:
 
     def edges_np(self) -> np.ndarray:
         """Undirected nearest-neighbor bonds of shape `(n_edges, 2)`."""
-        edges: list[tuple[int, int]] = []
-        seen: set[tuple[int, int]] = set()
-        for x in range(self.Lx):
-            for y in range(self.Ly):
-                i = x * self.Ly + y
-                for nx, ny in (((x + 1) % self.Lx, y), (x, (y + 1) % self.Ly)):
-                    j = nx * self.Ly + ny
-                    e = (min(i, j), max(i, j))
-                    if i != j and e not in seen:
-                        seen.add(e)
-                        edges.append(e)
-        return np.asarray(edges, dtype=np.int32)
+        lat = _lattice(self.Lx, self.Ly)
+        src = np.repeat(np.arange(lat.n_sites), 2)
+        pairs = np.sort(np.stack([src, lat.pos_neighbors.ravel()], axis=1), axis=1)
+        # Each bond once: the hypercube table doubles the wrap-around bond at L = 2
+        # and holds a self-bond at L = 1.
+        _, first = np.unique(pairs, axis=0, return_index=True)
+        pairs = pairs[np.sort(first)]
+        return pairs[pairs[:, 0] != pairs[:, 1]].astype(np.int32)
 
     def adjacency_np(self) -> np.ndarray:
         """Symmetric `(N, N)` nearest-neighbor adjacency matrix."""
-        N = self.n_sites
-        A = np.zeros((N, N), dtype=np.float64)
-        for i, j in self.edges_np():
-            A[i, j] = 1.0
-            A[j, i] = 1.0
+        A = np.zeros((self.n_sites, self.n_sites), dtype=np.float64)
+        i, j = self.edges_np().T
+        A[i, j] = A[j, i] = 1.0
         return A
 
     def staggered_eta_np(self) -> np.ndarray:
         r"""Checkerboard sublattice sign $\eta_{x, y} = (-1)^{x + y}$ of shape `(N,)`."""
-        eta = np.empty(self.n_sites, dtype=np.float64)
-        for x in range(self.Lx):
-            for y in range(self.Ly):
-                eta[x * self.Ly + y] = 1.0 if ((x + y) % 2 == 0) else -1.0
-        return eta
+        return 1.0 - 2.0 * (_lattice(self.Lx, self.Ly).coords.sum(axis=1) % 2)
 
     def as_operator_sum(self) -> OperatorSum:
         r"""Build Layer-2 `OperatorSum` for exact `hamiltonian_squared_matrix` contractions."""
@@ -205,10 +206,7 @@ def tv_staggered_moments(P: Array, eta: Array) -> tuple[Array, Array]:
 
 def tv_subsystem_entropy(P: Array, sub_sites: Array) -> Array:
     r"""Exact von Neumann entanglement entropy $S(\rho_A)$ of a fermionic Gaussian state on `sub_sites`."""
-    P_sub = P[jnp.ix_(sub_sites, sub_sites)]
-    P_sub = 0.5 * (P_sub + P_sub.conj().T)
-    eigs = jnp.clip(jnp.linalg.eigvalsh(P_sub), 1e-15, 1.0 - 1e-15)
-    return -jnp.sum(eigs * jnp.log(eigs) + (1.0 - eigs) * jnp.log(1.0 - eigs))
+    return fermions.entropy(fermions.normal_covariance(P[jnp.ix_(sub_sites, sub_sites)]))
 
 
 # ---------------------------------------------------------------------------
@@ -374,16 +372,7 @@ def _build_rt_tdvp_jit(Lx: int, Ly: int, n_steps: int, sub_steps: int):
             return -1j * (hm @ U)
 
         def _substep(U: Array, _: None) -> tuple[Array, None]:
-            k1 = _rhs(U)
-            k2 = _rhs(U + 0.5 * h_dt * k1)
-            k3 = _rhs(U + 0.5 * h_dt * k2)
-            k4 = _rhs(U + h_dt * k3)
-            U_raw = U + (h_dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-            gram = U_raw.conj().T @ U_raw
-            gram = 0.5 * (gram + gram.conj().T)
-            ev, evec = jnp.linalg.eigh(gram)
-            inv_sqrt = (evec / jnp.sqrt(jnp.maximum(ev, 1e-15))[None, :]) @ evec.conj().T
-            return U_raw @ inv_sqrt, None
+            return polar_retract(dynamics.rk4_step(_rhs, U, h_dt)), None
 
         def _outer(U_cur: Array, _: None):
             U_end, _ = jax.lax.scan(_substep, U_cur, None, length=sub_steps)
@@ -437,7 +426,8 @@ def tdvp_imag_time_1rdm(
     """
     dt = tau_final / float(int(n_steps))
 
-    def _deriv(P: Array) -> tuple[Array, Array]:
+    def _deriv(state: tuple[Array, Array]) -> tuple[Array, Array]:
+        P, _ = state
         E, h = tv_energy_and_mf(P, adj, J=J, V=V)
         hP = h @ P
         Ph = P @ h
@@ -446,17 +436,11 @@ def tdvp_imag_time_1rdm(
         return dP, -2.0 * E
 
     def _step(carry: tuple[Array, Array], _: None):
-        P, log_w = carry
-        k1P, k1w = _deriv(P)
-        k2P, k2w = _deriv(P + 0.5 * dt * k1P)
-        k3P, k3w = _deriv(P + 0.5 * dt * k2P)
-        k4P, k4w = _deriv(P + dt * k3P)
-        P_new = P + (dt / 6.0) * (k1P + 2.0 * k2P + 2.0 * k3P + k4P)
+        P_new, log_w_new = dynamics.rk4_step(_deriv, carry, dt)
         P_new = 0.5 * (P_new + P_new.conj().T)
         # McWeeny purification P <- 3 P^2 - 2 P^3 keeps P^2 = P to machine precision
         P2 = P_new @ P_new
         P_new = 3.0 * P2 - 2.0 * (P2 @ P_new)
-        log_w_new = log_w + (dt / 6.0) * (k1w + 2.0 * k2w + 2.0 * k3w + k4w)
         return (P_new, log_w_new), None
 
     (P_fin, log_w_fin), _ = jax.lax.scan(_step, (P0, jnp.asarray(0.0, dtype=jnp.float64)), None, length=n_steps)
@@ -546,8 +530,7 @@ def select_krylov_orbitals(
 @jax.jit
 def _slater_gram_matrix_jit(U_stack: Array) -> Array:
     r"""Compute exact Slater overlap Gram matrix $S_{ab} = \det(U_a^\dagger U_b)$."""
-    ov = jnp.einsum("ani,bnj->abij", jnp.conj(U_stack), U_stack)
-    return jnp.linalg.det(ov)
+    return slater_overlap(U_stack[:, None], U_stack[None, :])
 
 
 def krylov_subspace_dimension(
@@ -684,25 +667,46 @@ def krylov_m2_expectation(U_basis: Array, coeffs: Array, eta: Array) -> float:
 def _build_thermal_mf_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: float):
     @jax.jit
     def _solve(P_init: Array, adj: Array, eta: Array, beta: Array, J: Array, V: Array):
-        def cond(st):
-            _, diff, it = st
-            return (it < max_iter) & (diff > tol)
-
-        def body(st):
-            P_cur, _, it = st
-            _, h = tv_energy_and_mf(P_cur, adj, J=J, V=V)
+        def _gibbs(P: Array) -> Array:
+            _, h = tv_energy_and_mf(P, adj, J=J, V=V)
             evals, evecs = jnp.linalg.eigh(h)
             occ = jax.nn.sigmoid(-beta * evals)
             P_new = (evecs * occ[None, :]) @ evecs.T
-            P_new = 0.5 * (P_new + P_new.T)
-            P_mix = (1.0 - mixing) * P_cur + mixing * P_new
-            diff = jnp.max(jnp.abs(P_new - P_cur))
-            return (P_mix, diff, it + 1)
+            return 0.5 * (P_new + P_new.T)
 
-        P_fin, diff_fin, it_fin = jax.lax.while_loop(cond, body, (P_init, jnp.asarray(1.0), 0))
+        # `max_iter` counts evaluations of the map, the first one included.
+        P_fin, steps, diff_fin = solvers.fixed_point(
+            _gibbs, P_init, mixing=mixing, tol=tol, max_steps=max_iter - 1
+        )
         E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J, V=V)
         M2, m4 = tv_staggered_moments(P_fin, eta)
-        return P_fin, E_fin, M2, m4, diff_fin, it_fin
+        return P_fin, E_fin, M2, m4, diff_fin, steps + 1
+
+    return _solve
+
+
+@lru_cache(maxsize=32)
+def _build_thermal_bloch_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: float):
+    @jax.jit
+    def _solve(seed_order: Array, beta: Array, J: Array, V: Array):
+        eps = dispersion_cubic((Lx, Ly), J=-1.0).reshape(Lx, Ly)
+
+        def _bloch(x: Array) -> tuple[Array, Array, Array]:
+            delta = 4.0 * V * x[0]
+            t_eff = J - V * x[1]
+            Ek = jnp.sqrt(delta**2 + (t_eff * eps) ** 2)
+            ok = Ek > 1e-15
+            th = jnp.where(ok, jnp.tanh(0.5 * beta * Ek) / jnp.where(ok, Ek, 1.0), 0.5 * beta)
+            return delta, t_eff, th
+
+        def _update(x: Array) -> Array:
+            delta, t_eff, th = _bloch(x)
+            return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
+
+        x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
+        x, steps, diff = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
+        delta, t_eff, th = _bloch(x)
+        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, diff, steps + 1
 
     return _solve
 
@@ -730,34 +734,15 @@ def thermal_mf_tv(
     J_f, V_f, beta_f = float(spec.J), float(spec.V), float(beta)
 
     if Lx >= 4 and Ly >= 4 and (Lx % 2 == 0) and (Ly % 2 == 0):
-        kx = 2.0 * np.pi * np.arange(Lx) / Lx
-        ky = 2.0 * np.pi * np.arange(Ly) / Ly
-        KX, KY = np.meshgrid(kx, ky, indexing="ij")
-        eps = 2.0 * (np.cos(KX) + np.cos(KY))
-        m, chi = float(seed_order), 0.0
-        diff_f = 1.0
-        it_f = 0
-        for it in range(1, int(max_iter) + 1):
-            delta = 4.0 * V_f * m
-            t_eff = J_f - V_f * chi
-            Ek = np.sqrt(delta**2 + (t_eff * eps) ** 2)
-            th = np.where(Ek > 1e-15, np.tanh(0.5 * beta_f * Ek) / np.where(Ek > 1e-15, Ek, 1.0), 0.5 * beta_f)
-            m_new = float(np.mean(0.5 * delta * th))
-            chi_new = float(-np.mean(0.125 * t_eff * (eps**2) * th))
-            diff_f = max(abs(m_new - m), abs(chi_new - chi))
-            it_f = it
-            if diff_f < tol:
-                m, chi = m_new, chi_new
-                break
-            m = (1.0 - mixing) * m + mixing * m_new
-            chi = (1.0 - mixing) * chi + mixing * chi_new
-
-        delta = 4.0 * V_f * m
-        t_eff = J_f - V_f * chi
-        Ek = np.sqrt(delta**2 + (t_eff * eps) ** 2)
-        th = np.where(Ek > 1e-15, np.tanh(0.5 * beta_f * Ek) / np.where(Ek > 1e-15, Ek, 1.0), 0.5 * beta_f)
-        g0 = np.real(np.fft.ifft2(0.5 - 0.5 * (t_eff * eps) * th))
-        gQ = np.real(np.fft.ifft2(0.5 * delta * th))
+        fn_k = _build_thermal_bloch_jit(Lx, Ly, int(max_iter), float(tol), float(mixing))
+        n_k, d_k, diff_k, it_k = fn_k(
+            jnp.asarray(seed_order, dtype=jnp.float64),
+            jnp.asarray(beta_f, dtype=jnp.float64),
+            jnp.asarray(J_f, dtype=jnp.float64),
+            jnp.asarray(V_f, dtype=jnp.float64),
+        )
+        g0 = np.real(np.fft.ifft2(np.asarray(n_k)))
+        gQ = np.real(np.fft.ifft2(np.asarray(d_k)))
         xs = np.repeat(np.arange(Lx), Ly)
         ys = np.tile(np.arange(Ly), Lx)
         dx = (xs[:, None] - xs[None, :]) % Lx
@@ -774,8 +759,8 @@ def thermal_mf_tv(
             "M2": M2_f,
             "m4": m4_f,
             "U4": float(U4),
-            "residual": diff_f,
-            "n_iter": it_f,
+            "residual": float(diff_k),
+            "n_iter": int(it_k),
         }
 
     P = jnp.diag(0.5 + seed_order * eta).astype(jnp.float64)

@@ -30,11 +30,13 @@ from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
 from ..gaussian import fermions, lindblad
+from ..lattice import dispersion_cubic
 from ..minimizers import (
     fermion_cayley_bb_jit,
     fermion_gibbs_fixed_point,
     minimize,
 )
+from ..observable.fermion_rpa import hubbard_afm_gap_equation, hubbard_bcs_gap_equation
 from ..observable.pairing import (
     PairingWitnessResult,
     gaussian_pairing,
@@ -114,9 +116,8 @@ def exact_homogeneous_ghft_2d(
     r"""Exact 2-parameter Bach–Lieb–Solovej gHFT solution on a PBC $L_x \times L_y$ Hubbard lattice."""
     lx, ly = shape
     n_sites = lx * ly
-    kx = 2.0 * np.pi * np.arange(lx) / lx
-    ky = 2.0 * np.pi * np.arange(ly) / ly
-    eps = (-2.0 * t * (np.cos(kx)[:, None] + np.cos(ky)[None, :])).reshape(-1)
+    with jax.enable_x64():
+        eps = np.asarray(dispersion_cubic(shape, J=t))
     e_const = 0.25 * u * n_sites if shifted_interaction else 0.0
     mu_eff_base = mu - 0.5 * u if shifted_interaction else mu
 
@@ -129,22 +130,15 @@ def exact_homogeneous_ghft_2d(
         return float(-(2.0 / beta) * np.sum(np.logaddexp(0.0, -beta * E)))
 
     if u <= 0.0:
-        n_sig = 0.5
-        delta = max(0.2 * abs(u), 1e-2) if u < 0.0 else 0.0
-        converged = False
-        for _ in range(max_iter):
-            xi = eps + mu_eff_base + u * n_sig
-            E = np.sqrt(xi * xi + delta * delta)
-            E_safe = np.maximum(E, 1e-15)
-            th = _fermi_tanh(E)
-            n_new = float(0.5 * np.mean(1.0 - (xi / E_safe) * th))
-            d_new = float(0.5 * abs(u) * delta * np.mean(th / E_safe)) if u < 0.0 else 0.0
-            if max(abs(n_new - n_sig), abs(d_new - delta)) < tol:
-                n_sig, delta = n_new, d_new
-                converged = True
-                break
-            n_sig = 0.5 * n_sig + 0.5 * n_new
-            delta = 0.5 * delta + 0.5 * d_new
+        n_sig, delta, converged = hubbard_bcs_gap_equation(
+            eps,
+            u=u,
+            mu=mu_eff_base,
+            gap0=max(0.2 * abs(u), 1e-2) if u < 0.0 else 0.0,
+            beta=beta,
+            tol=tol,
+            max_iter=max_iter,
+        )
 
         def _eval_bcs(ns: float, dl: float) -> tuple[float, float, float]:
             xi = eps + mu_eff_base + u * ns
@@ -158,32 +152,17 @@ def exact_homogeneous_ghft_2d(
             return E_tot, F_tot, P
 
         E_p, F_p, P_p = _eval_bcs(n_sig, delta)
-        ns0 = n_sig
-        for _ in range(max_iter):
-            xi0 = eps + mu_eff_base + u * ns0
-            th0 = _fermi_tanh(np.abs(xi0)) * np.sign(xi0)
-            ns_next = float(0.5 * np.mean(1.0 - th0))
-            if abs(ns_next - ns0) < tol:
-                ns0 = ns_next
-                break
-            ns0 = 0.5 * ns0 + 0.5 * ns_next
+        ns0, _, _ = hubbard_bcs_gap_equation(
+            eps, u=u, mu=mu_eff_base, gap0=0.0, n0=n_sig, beta=beta, tol=tol, max_iter=max_iter
+        )
         E_n, F_n, P_n = _eval_bcs(ns0, 0.0)
         if F_n < F_p - 1e-12:
             return ExactGHFTResult(E_n, F_n, ns0, 0.0, P_n, converged)
         return ExactGHFTResult(E_p, F_p, n_sig, delta, P_p, converged)
 
-    delta_af = 0.5 * u
-    converged = False
-    for _ in range(max_iter):
-        E = np.sqrt(eps * eps + delta_af * delta_af)
-        E_safe = np.maximum(E, 1e-15)
-        th = _fermi_tanh(E)
-        d_new = float(0.5 * u * delta_af * np.mean(th / E_safe))
-        if abs(d_new - delta_af) < tol:
-            delta_af = d_new
-            converged = True
-            break
-        delta_af = 0.5 * delta_af + 0.5 * d_new
+    delta_af, converged = hubbard_afm_gap_equation(
+        eps, u=u, gap0=0.5 * u, beta=beta, tol=tol, max_iter=max_iter
+    )
 
     E_af = np.sqrt(eps * eps + delta_af * delta_af)
     th_af = _fermi_tanh(E_af)
