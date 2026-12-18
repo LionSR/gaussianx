@@ -13,6 +13,7 @@ from benchmark_pages import (
     paper_page,
     protocol,
 )
+from benchmark_queue import json_text, queue
 from mkdocs.structure.files import File
 
 # Match the destination alone so a linked image resolves both URLs.
@@ -86,7 +87,9 @@ def on_files(files, config, **kwargs):
 
     benchmark("index.md", overview(pages, groups))
     benchmark("protocol.md", protocol())
-    benchmark("queue.md", checklist(pages, groups["unresolved"]))
+    data = queue(pages)
+    benchmark("queue.md", checklist(data))
+    publish("benchmarks/queue.json", json_text(data), "docs/benchmarks/queue.yml")
     for page in pages.values():
         benchmark(
             page["path"], paper_page(page, config.site_url or PUBLIC, config.repo_url)

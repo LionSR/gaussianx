@@ -72,9 +72,12 @@ def check_page(page: dict) -> None:
         for key in ("severity", "confidence"):
             if key in note and (type(note[key]) is not int or not 1 <= note[key] <= 5):
                 raise ValueError(f"{page['path']}: {key} must be 1–5 in {note['note']}")
-        for key in ("open", "collapsed"):
-            if key in note and not isinstance(note[key], bool):
-                raise ValueError(f"{page['path']}: {key} must be true or false")
+        if "open" in note:
+            raise ValueError(
+                f"{page['path']}: use a question record instead of an open flag"
+            )
+        if "collapsed" in note and not isinstance(note["collapsed"], bool):
+            raise ValueError(f"{page['path']}: collapsed must be true or false")
         if anchor(note) in seen:
             raise ValueError(f"{page['path']}: duplicate note title {note['note']}")
         seen.add(anchor(note))

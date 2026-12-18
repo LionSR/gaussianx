@@ -2,14 +2,46 @@
 
 # Reproduction protocol
 
-Compare one claim, number or panel at a time. Start with the stated settings. If the results agree within numerical uncertainty and the precision of the published data, a short note is enough. Use **Partial** when a different size, basis or subset limits the comparison.
+Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/). Search for its task ID before starting. Add evidence to an existing discussion or start a report from the task. A citation or a row of saved data is enough to start.
+
+## What to report
+
+The [report form](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml) asks for one claim. Starting from a task fills in its ID, paper revision and panel.
+
+- **Check a source.** Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
+- **Share data.** Link the original or saved data. Identify the row, column or trace and say how it was obtained.
+- **Run a calculation.** Check saved runs first. For a new run, give the commit, command, settings and output link or run ID.
+
+**Comparison.** What did the paper report? What did you find? Include units and uncertainty where relevant.
+
+**Limits.** What changed or remains unknown? Give the next check if the claim is still open.
+
+<details id="example" markdown="1">
+<summary>Example · Check a Holstein peak without running code</summary>
+
+In [Shi et al., Fig. 5(a)](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights-and-widths-in-fig-5), does the first Holstein peak agree?
+
+In [the saved spectrum](https://github.com/LionSR/gaussianx/blob/2c9e16c68bb2d6b5a0754147e7635ea54fb773f1/benchmarks/overlap/fig5/windows.csv#L3), use `HB`, feature 1, rectangular injection. The position differs by $0.0022\,t_0$, within the reading uncertainty of $0.012\,t_0$. The height lies outside the reading uncertainty.
+
+**Open.** The position agrees. The height still needs the original window and damping settings.
+
+</details>
 
 ## When results differ
 
-Keep the first run. If a nearby equation or panel suggests a different setting, try it. Check whether it makes physical sense and predicts another feature without retuning.
+Keep the run at the published settings. If a nearby equation or panel suggests an [alternative](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4), test whether it predicts another feature without retuning. Keep both results.
 
-- Use **Inferred** when the alternative works but the original setting is unconfirmed. [Example with two electron counts](https://sirui-lu.com/gaussianx/benchmarks/impurities/mochida_2024_cavity_kondo/#note-check-the-electron-count-in-fig-4)
-- Leave a question <span class='note-badge unresolved'>Open</span> if several choices fit, none work or information is missing. Say what agreed and what would help. [Example with unresolved peak widths](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights-and-widths-in-fig-5)
+## Review a result
+
+A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. **Matched** closes a run. **Verified** closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper.
+
+| Outcome | Evidence |
+|---|---|
+| Matched | The run covers the whole task at the stated settings, within numerical uncertainty and the precision of the published data. |
+| Verified | A source or independent check answers the specific question, even if it confirms a discrepancy. |
+| Partial | A smaller system, different basis, fewer samples or a subset of panels limits the comparison. |
+| Inferred | An alternative setting explains the result, but the original setting is unconfirmed. |
+| Open | Evidence is missing, several choices fit or the difference persists. |
 
 ## Scoring criteria
 
@@ -29,6 +61,8 @@ Three examples have equally strong evidence. A [caption swaps two colors](https:
 
 <details markdown="1">
 <summary>Run the examples</summary>
+
+Time a small case before scaling up. Use a batch job for runs longer than about a minute. See the [benchmark guidelines](https://github.com/LionSR/gaussianx/blob/main/AGENTS.md#running-benchmarks-profile-first-then-scale).
 
 From the repository root with gaussianx installed, check the [purity sign and grid size](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#note-restore-purity-in-the-appendix-b-covariance-matrix), ion frequencies, electron count and saved spectra.
 

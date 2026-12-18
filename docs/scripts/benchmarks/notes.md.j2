@@ -17,9 +17,13 @@
 {% endfor %}
 {{ "???" if note.collapsed|default(false) else "!!!" }} reproduction {{ codes(note)|join(" ") or "context" }} "{{ badges(note) }}**{{ note.note }}**{.note-title #{{ anchor(note) }}}"
 {{ note.body|indent(4,true) }}
-{% if note.next_check is defined %}
+{% if note.next_check is defined and (note.question is not defined or "unresolved" in codes(note)) %}
 
     **Next check.** {{ note.next_check }}
+{% endif %}
+{% if note.question is defined %}
+
+    [{{ "Help with this check" if "unresolved" in codes(note) else "See the evidence" }}](../queue.md#task-{{ note.question.id }}){% if note.question.issue is defined %} · [Issue #{{ note.question.issue }}]({{ issues }}/{{ note.question.issue }}){% endif %}{{ "\n" -}}
 {% endif %}
 {% if note.followup is defined %}
 

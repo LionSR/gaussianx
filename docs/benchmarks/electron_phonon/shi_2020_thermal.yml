@@ -167,7 +167,12 @@ content:
   - note: The staggered gap in Fig. 3(a)
     severity: 4
     confidence: 3
-    open: true
+    question:
+      id: staggered-pairing-gap
+      refs: [fig3(a)]
+      needs: compute
+      target: {g_over_t: [4.3, 4.7], filling_per_spin: 0.6}
+      observables: [uniform pairing gap, staggered pairing gap]
     body: |-
       At $g/t = 4.3$, `gaussianx` gets zero staggered gap (printed: up to $0.0381$). There, the mixed-order branch merges into the uniform root at $\nu_* \approx 0.59945 < 0.60$. At $g/t = 4.7$ and $T/t = 0.2$, our converged gaps are $(1.6091, 0.1098)$ vs. $(1.5906, 0.1288)$ printed.
     next_check: Repeat both cuts with the same initial states, continuation steps and stopping tolerances to identify the solution branch.

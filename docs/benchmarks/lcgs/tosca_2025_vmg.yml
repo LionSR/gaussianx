@@ -101,7 +101,12 @@ content:
   - note: Initial displacement in Fig. 7
     severity: 3
     confidence: 4
-    open: true
+    question:
+      id: initial-boson-occupation
+      refs: [fig7]
+      needs: data
+      target: {lattice_side: 12, displacements: original}
+      observables: [initial boson occupation]
     body: |-
       [Appendix IV][appiv] sets $\alpha_i \in [0.13, 0.14]$ for $W_{\mathrm{init},1}$, which gives $n(0) = \frac{1}{2}(q^2 + p^2) \approx 0.018$. Published [Fig. 7][fig7] starts instead at $n(0) \approx 0.61$ (corresponding to $|\alpha_i| \approx 0.78$). We set the displacement to give the plotted initial value $n(0)=0.608$. This is a calibration.
     next_check: Use the original displacement samples to predict the initial occupation without fitting its plotted value.

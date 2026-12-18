@@ -160,11 +160,16 @@ content:
       Both papers build the potentials $V_{T,S}(r)$ from external tabulated $e$–$^{87}\mathrm{Rb}$ phase shifts rather than a printed formula. [Appendix B][1905b-appb] of `1905.09615` also drops the two cutoff-dependent inner bound states ($r_{\mathrm{peak}} < 8000\,a_0$). gaussianx uses the analytical three-term O'Malley effective-range expansion (`a_T = -14.8 a_0, a_S = 0.627 a_0, alpha = 319.2 a_0^3`). It matches the outermost well ($-61.2\,\mathrm{kHz}$ at $13{,}588\,a_0$) and all three physical bound states of $V_{\mathrm{mean}}$ to $\le 0.6\,\mathrm{kHz}$. However, it is deeper in the inner core ($r < 8000\,a_0$). Three effects follow from this input and basis choice:
 
       - Keeping inner states (`drop_inner = 0`) gives a full mean-field shift $\Delta_{\mathrm{MF}} = -27.2\,\mathrm{kHz}$ per $6\times 10^{11}\,\mathrm{cm}^{-3}$ (within $1.4\%$ of published $-27.6\,\mathrm{kHz}$). Dropping the two inner-core states (`drop_inner = 2`, per App. B) removes $0.36\%$ of initial norm carrying $-6.8\,\mathrm{kHz}$. That shifts the basis-projected $\Delta_{\mathrm{MF}}$ to $-20.4\,\mathrm{kHz}$ per $6\times 10^{11}\,\mathrm{cm}^{-3}$.
-      - Exact $m \to \infty$ Monte Carlo samples uniformly on $[2200, 18000]\,a_0$. Because the analytical potential is deeper in the inner core, the spectral first moment shifts to $\langle\omega\rangle = -299\,\mathrm{kHz}$ at $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$. Published `1905.08523` [Fig. 2(c)][1905b-fig2] and `1905.09615` [Fig. 5(a)][1905b-fig5] give $\approx -160\,\mathrm{kHz}$. That published value also differs from the papers' own mobile $\Delta_{\mathrm{MF}} \approx -275\,\mathrm{kHz}$ at the same density.
+      - Exact $m \to \infty$ Monte Carlo samples uniformly on $[2200, 18000]\,a_0$. Because the analytical potential is deeper in the inner core, the spectral first moment shifts to $\langle\omega\rangle = -299\,\mathrm{kHz}$ at $\rho = 6\times 10^{12}\,\mathrm{cm}^{-3}$. Published `1905.08523` [Fig. 2(c)][1905a-fig2] and `1905.09615` [Fig. 5(a)][1905b-fig5] give $\approx -160\,\mathrm{kHz}$. That published value also differs from the papers' own mobile $\Delta_{\mathrm{MF}} \approx -275\,\mathrm{kHz}$ at the same density.
       - In `1905.09615` [Fig. 1][1905b-fig1], the extended $T = 1.0\,\mathrm{ms}$ trajectories use $N_b = 32$. For $t > 0.5\,\mathrm{ms}$, $|S(t)|$ shows larger finite-basis revival envelopes than the $N_b = 80$ continuum limit.
 
   - note: The original scattering potential and spin penalty
-    open: true
+    question:
+      id: rydberg-spin-traces
+      refs: [1905a-fig2(b), 1905b-fig3(a)]
+      needs: data
+      target: {scattering_phase_shifts: tabulated, spin_penalty: density-dependent}
+      observables: [central spin magnetization, precession frequency]
     body: |-
       The outer bound states agree to within $0.6\,\mathrm{kHz}$ with the analytical potential. That check does not fix the inner potential or the spin penalty used for the time traces.
     next_check: Recompute the time traces with the tabulated scattering phase shifts and the density-dependent spin penalty.

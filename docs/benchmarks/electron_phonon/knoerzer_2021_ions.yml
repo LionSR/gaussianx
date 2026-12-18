@@ -246,7 +246,12 @@ content:
         - note: Energy offsets in Fig. S3
           severity: 2
           confidence: 3
-          open: true
+          question:
+            id: ion-energy-offsets
+            refs: [figs3]
+            needs: source
+            target: {ions: 48, xi: [-3, 3], filling: 0.25}
+            observables: [ground-state energy, particle-number variance]
           body: |-
             In the stiff chain ($\xi = -3, F_z \le 2.8$), our polarized staggered Slater branch sits $0.008\text{–}0.018$ below NGS and $0.005\text{–}0.008$ below DMRG. An exchange shift of $0.4\%$ is one possible explanation. In the soft chain ($\xi = 3$), fixed-mean-number paired states match the slope across all 17 couplings. However, they sit $0.027\text{–}0.038$ above published NGS, or $0.3\%$ of the zero-point-dominated energy near $10$. Grand-canonical number variance ($\operatorname{Var} N = 2.95 \to 9.54$) drives their energy drop below Slater.
           next_check: Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
@@ -295,7 +300,12 @@ content:
         - note: Bragg peaks in Fig. S5(a,c)
           severity: 4
           confidence: 3
-          open: true
+          question:
+            id: ion-bragg-peaks
+            refs: ['figs5(a,c)']
+            needs: data
+            target: {ions: 48, initial_density_profiles: original}
+            observables: [spin structure factor, final energy]
           body: |-
             In panel (a) ($\nu = 1/2, \xi = -2.4, F_z = 2.1$), our lowest NGS state has $E/(2N) = -4.1805$ and staggered order $-0.4931$. This uniform staggered wave gives one Bragg peak of height $11.7$ at $q = \pi$. Published [Fig. S5(a)][figs5] shows three peaks below $3$, pointing to a possible modulated or domain-wall state. In panel (c) at $(1.2, -2.1)$, the pair-sharing defect splits the $q = \pi/2, 3\pi/2$ Bragg peaks to height $0.70$ (vs. $2.2$ printed).
           next_check: Compare the initial density profiles and final energies in both panels to identify competing states.

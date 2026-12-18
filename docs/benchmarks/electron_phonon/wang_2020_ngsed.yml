@@ -468,7 +468,12 @@ content:
   - note: Test the missing pulse width against all four curves in Fig. 5
     severity: 3
     confidence: 4
-    open: true
+    question:
+      id: pump-pulse-width
+      refs: [2101-fig5]
+      needs: data
+      target: {sites: 8, pulse_width: original}
+      observables: [charge structure factor, spin structure factor, d-wave pairing, s-wave pairing]
     body: |-
       The paper gives a Gaussian envelope but omits its width $\sigma$. In [Fig. 5][2101-fig5], the pulse drawn between the panels has about a quarter of its central amplitude at $t t_h=5$. For $\exp[-t^2/(2\sigma^2)]$ this suggests $\sigma t_h\approx3$. We kept the baseline at $2.5$ and varied only the width on the half-filled eight-site cluster. The first row estimates the extrema of the solid curves for charge $N$ and spin $S$ at $(\pi,\pi)$ and for both pairing channels.
 
@@ -484,7 +489,12 @@ content:
     next_check: Use the original pulse or numerical traces to test the late-time pairing oscillations as well as the four extrema.
 
   - note: Fourier settings in Fig. 8
-    open: true
+    question:
+      id: post-pump-spectra
+      refs: [2101-fig8]
+      needs: source
+      target: {sampling_interval: original, window: original, transform_range: original}
+      observables: [charge spectrum, spin spectrum]
     body: |-
       The doped runs keep $\sigma t_h=2.5$ and a Hann window over $5\le t t_h\le50$ for [Fig. 8][2101-fig8]. The half-filled example above cannot establish the settings for these runs.
     next_check: Recompute the doped spectra with the original sampling interval, window and transform range.
