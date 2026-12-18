@@ -486,13 +486,7 @@ class ProductState(_EnergyState):
             tuple(
                 f.riemannian_grad(g)
                 if hasattr(f, "riemannian_grad")
-                else jax.tree.map(
-                    lambda x, gx: (gx.conj() if jnp.iscomplexobj(x) else jnp.real(gx)).astype(
-                        x.dtype
-                    ),
-                    f,
-                    g,
-                )
+                else jax.tree.map(_wirtinger_to_euc, f, g)
                 for f, g in zip(self.factors, euc_grad.factors, strict=True)
             )
         )

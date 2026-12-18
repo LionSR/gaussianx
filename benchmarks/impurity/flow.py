@@ -52,7 +52,7 @@ def seeds(k, g):
 def fixed_point(model):
     """E, m_x, N_perp at the lower-energy root of the stationary iteration."""
     k, g, _ = model
-    roots = [sb.stationary(*model, seed)[0] for seed in (0 * k, g / k)]
+    roots = [sb.stationary(*model, seed).value for seed in (0 * k, g / k)]
     values = [np.asarray(jnp.stack(sb.observables(y, *model)[:3])) for y in roots]
     return min(values, key=lambda v: v[0])
 

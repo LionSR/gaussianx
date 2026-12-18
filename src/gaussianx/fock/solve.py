@@ -7,17 +7,21 @@ and matrix-free two-pass $\mathcal{O}(D)$-memory `geometry.krylov` routines
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import partial
 import math
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
+from .. import dynamics
 from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
 from ..vqs.exact_sector import SpinSectorSpace
+from ..vqs.matter_backend import _is_traced
 from .compile import FockOperator
 from .spaces import (
     BosonFock,
@@ -28,10 +32,6 @@ from .spaces import (
     _as_fock_space,
     _space_dim,
 )
-
-
-def _is_traced(x: Any) -> bool:
-    return isinstance(x, jax.core.Tracer)
 
 
 def _op_dim_and_matvec(H: FockOperator | Array) -> tuple[int, Any, Array | None, Any]:
@@ -205,6 +205,81 @@ def expm_step(
     m_eff = min(int(m), dim)
     out = krylov_expm_multiply(matvec, psi_flat, dt, m=m_eff, imag=imag)
     return out.reshape(orig_shape)
+
+
+@partial(jax.jit, static_argnames="observe")
+def _eigenbasis_path(evals, evecs, coeffs, times, observe):
+    amplitudes = jnp.exp(-1j * jnp.outer(times, evals)) * coeffs
+    if observe is None:
+        return amplitudes @ evecs.T
+    return jax.lax.map(lambda a: observe(evecs @ a), amplitudes)
+
+
+@partial(jax.jit, static_argnames=("observe", "m"))
+def _krylov_path(matvec, psi0, dts, counts, observe, m):
+    def advance(psi, interval):
+        dt, count = interval
+        return jax.lax.fori_loop(
+            0, count, lambda _, p: krylov_expm_multiply(matvec, p, dt, m=m), psi
+        )
+
+    observe = observe or (lambda psi: psi)
+    _, samples = dynamics.record_path(advance, psi0, (dts, counts), observe)
+    return jax.tree.map(lambda a: a[1:], samples)
+
+
+def evolve(
+    H: FockOperator | Array,
+    psi0: Array,
+    times: Sequence[float] | Array,
+    observe: Callable[[Array], Any] | None = None,
+    *,
+    max_dt: float = math.inf,
+    m: int = 25,
+    dense_threshold: int = 1024,
+) -> Any:
+    r"""Evolve $|\psi(t)\rangle = e^{-iHt}|\psi_0\rangle$ to every time in `times` for a constant Hermitian `H`.
+
+    Returns the kets with a leading time axis, or the stacked results of the pure JAX
+    function `observe(psi)` on flat kets, which avoids storing every ket.
+
+    - When `D <= dense_threshold`: one diagonalization gives every time exactly, in any order.
+    - When `D > dense_threshold`: Krylov steps with `m` vectors advance the ket from one
+      output time to the next, so `times` must be non-negative and non-decreasing. A step
+      is accurate only while `m` well exceeds $(E_{\max} - E_{\min})\,\mathrm{d}t / 2$;
+      `max_dt` subdivides longer intervals.
+
+    For an `H` that changes from step to step, use `expm_step`.
+    """
+    dim, matvec, dense, _ = _op_dim_and_matvec(H)
+    psi = jnp.asarray(psi0)
+    shape = psi.shape
+    psi = psi.reshape(-1).astype(jnp.result_type(psi, 1j))
+    if psi.shape[0] != dim:
+        raise ValueError(f"State size {psi.shape[0]} does not match operator dim {dim}.")
+    if dim <= int(dense_threshold):
+        evals, evecs = eigh(H)
+        t = jnp.asarray(times, dtype=evals.dtype)
+        out = _eigenbasis_path(evals, evecs, evecs.conj().T @ psi, t, observe)
+    else:
+        # A matrix enters the compiled path as an argument, a matrix-free operator by identity.
+        matvec = Partial(matvec) if dense is None else Partial(jnp.matmul, dense)
+        (_, dts), counts = dynamics.substeps(np.concatenate(([0.0], times)), max_dt)
+        out = _krylov_path(matvec, psi, dts[:, 0], counts, observe, min(int(m), dim))
+    return out.reshape(-1, *shape) if observe is None else out
+
+
+def spectral_weights(H: FockOperator | Array, psi0: Array) -> tuple[Array, Array]:
+    r"""Energies $E_\nu$ and weights $\vert\langle\nu\vert\psi_0\rangle\vert^2$ by full diagonalization.
+
+    They determine the spectral function
+    $A(\omega) = \sum_\nu \vert\langle\nu\vert\psi_0\rangle\vert^2\,\delta(\omega - E_\nu)$ and the return amplitude
+    $\langle\psi_0\vert e^{-iHt}\vert\psi_0\rangle = \sum_\nu \vert\langle\nu\vert\psi_0\rangle\vert^2 e^{-iE_\nu t}$.
+    `psi0` has shape `(D,)`, or `(D, k)` for the weights of `k` states.
+    """
+    evals, evecs = eigh(H)
+    overlaps = evecs.conj().T @ psi0
+    return evals, overlaps.real**2 + overlaps.imag**2
 
 
 def _is_density_matrix(state: Array, dim: int) -> bool:
@@ -469,6 +544,7 @@ def renyi2_entropy(rho: Array, *, units: str = "nats") -> Array:
 
 __all__ = [
     "eigh",
+    "evolve",
     "expect",
     "expm_herm",
     "expm_step",
@@ -476,6 +552,7 @@ __all__ = [
     "ground_state",
     "partial_trace",
     "renyi2_entropy",
+    "spectral_weights",
     "variance",
     "vn_entropy",
 ]

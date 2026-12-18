@@ -27,11 +27,12 @@ def save(name, header, rows):
 
 @jax.jit
 def equilibrium(model, seed):
-    state, steps = sb.stationary(*model, seed)
+    found = sb.stationary(*model, seed)
+    state = found.value
     E, mx, r, sx = sb.observables(state, *model)
     defect = dynamics.max_abs(sb.imaginary_time_rhs(state, *model))
     return (
-        jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), steps]),
+        jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), found.steps]),
         sx,
         state[0],
     )

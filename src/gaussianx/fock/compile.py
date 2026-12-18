@@ -27,7 +27,7 @@ from ..operator.schwinger import Schwinger1D
 from ..operator.spin import SpinHamiltonian
 from ..operator.terms import OperatorSum, OperatorWord
 from ..vqs.exact_sector import SpinSectorSpace
-from ..vqs.matter_backend import EffectiveHubbardHamiltonian
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian, _is_traced
 from .spaces import (
     BosonFock,
     FermionFock,
@@ -42,10 +42,6 @@ from .spaces import (
     _space_sector,
     _spin_sector_tables,
 )
-
-
-def _is_traced(arr: Any) -> bool:
-    return isinstance(arr, jax.core.Tracer)
 
 
 def _is_zero(x: Any) -> bool:

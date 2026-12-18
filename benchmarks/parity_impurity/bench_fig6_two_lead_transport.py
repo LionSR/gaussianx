@@ -6,7 +6,7 @@ Reproduces and cross-compares:
      exchange `J` and bias `+/- V/2`; track exact particle current `I(t) = -dN_L/dt`,
      impurity magnetization `<sigma^z_imp(t)>`, ballistic density fronts `delta_n(j, t)`,
      spreading spin cloud `chi^z(j, t)`, and boundary-reflection reversal at `t_ref ~ L_lead / t_h`.
-  2. `paper_coverage.md` Sec. 3 Cross-Paper 2x2 Joint Experiment:
+  2. Cross-paper 2x2 joint experiment:
      Crosses lead Hamiltonian (`Normal U=0` vs `Attractive SC U=2.0`) with junction
      preparation (`Prep A: disconnected-then-contact` vs `Prep B: equilibrium-coupled-then-biased`),
      holding geometry, bias convention (`+V/2` Left, `-V/2` Right), current sign (`I = -dN_L/dt > 0`),

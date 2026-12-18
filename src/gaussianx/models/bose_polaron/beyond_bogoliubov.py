@@ -1174,7 +1174,6 @@ def verify_zero_density_tangent_equivalence(
     # 1. Exact diagonalization of (H - E_0) on H_1 (+) H_2 via gaussianx.fock:
     H_012 = np.asarray(fock.to_dense(H_vac, fock.BosonFock(M, 2, total_cutoff=True)))
     H_12 = H_012[1:, 1:] - float(np.real(H_012[0, 0])) * np.eye(M + n_pairs, dtype=np.complex128)
-    evals_12, evecs_12 = np.linalg.eigh(0.5 * (H_12 + H_12.conj().T))
 
     if s1 is None:
         rng1 = np.random.default_rng(202405)
@@ -1194,7 +1193,8 @@ def verify_zero_density_tangent_equivalence(
     psi_s2 = np.concatenate([np.zeros(M, dtype=np.complex128), s2_vec])
     psi_mix = (psi_s1 + psi_s2) / math.sqrt(2.0)
 
-    w_ed_1, w_ed_2, w_ed_mix = (np.abs(evecs_12.conj().T @ p) ** 2 for p in (psi_s1, psi_s2, psi_mix))
+    evals_12, w_ed = map(np.asarray, fock.spectral_weights(H_12, np.stack([psi_s1, psi_s2, psi_mix], axis=1)))
+    w_ed_1, w_ed_2, w_ed_mix = w_ed.T
     phase_ed = np.exp(-1j * np.outer(times_arr, evals_12))
     surv_ed_1, surv_ed_2, surv_ed_mix = phase_ed @ w_ed_1, phase_ed @ w_ed_2, phase_ed @ w_ed_mix
 

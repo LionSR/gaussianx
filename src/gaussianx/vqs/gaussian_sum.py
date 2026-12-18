@@ -34,7 +34,12 @@ import numpy as np
 from .._state import VariationalState
 from ..gaussian import bosons, fermions, overlap, transition
 from ..geometry import TangentGeometry, project_flow
-from ..geometry.manifolds import project_grassmann, project_hfb_uv, retract_hfb_uv
+from ..geometry.manifolds import (
+    _wirtinger_to_euc,
+    project_grassmann,
+    project_hfb_uv,
+    retract_hfb_uv,
+)
 from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
 from ..lattice import PeriodicLattice
 from ..quadrature import QuadratureGrid
@@ -55,12 +60,8 @@ def _branch_riemannian_grad(branches: Any, grad: Any) -> Any:
         isinstance(branches, SpinSlater)
         and type(branches).riemannian_grad is VariationalState.riemannian_grad
     ):
-        g_dn = (
-            grad.down.conj() if jnp.iscomplexobj(branches.down) else jnp.real(grad.down)
-        )
-        g_up = (
-            grad.up.conj() if jnp.iscomplexobj(branches.up) else jnp.real(grad.up)
-        )
+        g_dn = _wirtinger_to_euc(branches.down, grad.down)
+        g_up = _wirtinger_to_euc(branches.up, grad.up)
         return SpinSlater(
             down=project_grassmann(branches.down, g_dn).astype(branches.down.dtype),
             up=project_grassmann(branches.up, g_up).astype(branches.up.dtype),
@@ -645,7 +646,7 @@ class SlaterKet(_EnergyState):
     def riemannian_grad(self, euc_grad: SlaterKet) -> SlaterKet:
         r"""Grassmann horizontal Riemannian gradient $G - U (U^\dagger G)$."""
         U = self.orbitals
-        g_euc = euc_grad.orbitals.conj() if jnp.iscomplexobj(U) else jnp.real(euc_grad.orbitals)
+        g_euc = _wirtinger_to_euc(U, euc_grad.orbitals)
         return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
 
     def transport(self, tangent: SlaterKet, to_state: SlaterKet) -> SlaterKet:
@@ -740,8 +741,8 @@ class HFBKet(_EnergyState):
 
     def riemannian_grad(self, euc_grad: HFBKet) -> HFBKet:
         r"""Riemannian gradient projected onto the unitary particle–hole symmetric tangent space."""
-        gU = euc_grad.U.conj() if jnp.iscomplexobj(self.U) else jnp.real(euc_grad.U)
-        gV = euc_grad.V.conj() if jnp.iscomplexobj(self.V) else jnp.real(euc_grad.V)
+        gU = _wirtinger_to_euc(self.U, euc_grad.U)
+        gV = _wirtinger_to_euc(self.V, euc_grad.V)
         pU, pV = project_hfb_uv(self.U, self.V, gU, gV)
         return HFBKet(U=pU.astype(self.U.dtype), V=pV.astype(self.V.dtype))
 

@@ -46,7 +46,7 @@ import numpy as np
 from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
-from .. import driver, dynamics, solvers
+from .. import driver, dynamics, fock, solvers
 from ..driver import GroundState, RealTime, StationaryPoint
 from ..observable import spectra
 from ..quadrature import pchip_interpolate
@@ -1020,8 +1020,7 @@ def _static_central_spin_batch(
         )
         H = jnp.diag(diag)
         H = H.at[0, 1:].set(0.5 * gperp).at[1:, 0].set(0.5 * gperp)
-        evals, evecs = jnp.linalg.eigh(H)
-        weights = evecs[0, :] ** 2  # exact residues w_l!
+        evals, weights = fock.spectral_weights(H, jnp.zeros_like(diag).at[0].set(1.0))
 
         # Exact xi_0(t) = sum_l w_l exp(-i E_l t) and m_z(t) = 2 |xi_0(t)|^2 - 1
         phases = jnp.exp(-1j * jnp.outer(evals, t_arr))
