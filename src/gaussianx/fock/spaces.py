@@ -98,20 +98,15 @@ def _apply_matvec_on_axis(
     return jnp.moveaxis(y, -1, axis)
 
 
-def _kron_list(mats: Sequence[Array]) -> Array:
-    """Big-endian Kronecker product of a non-empty sequence of 2D matrices."""
-    out = mats[0]
-    for m in mats[1:]:
-        out = jnp.kron(out, m)
+def _kron_list(factors: Sequence[Array]) -> Array:
+    """Big-endian Kronecker product of a non-empty sequence of vectors or matrices."""
+    out = factors[0]
+    for factor in factors[1:]:
+        out = jnp.kron(out, factor)
     return out
 
 
-def _kron_vecs(vecs: Sequence[Array]) -> Array:
-    """Big-endian Kronecker product of a non-empty sequence of 1D vectors."""
-    out = vecs[0]
-    for v in vecs[1:]:
-        out = jnp.kron(out, v)
-    return out
+_kron_vecs = _kron_list
 
 
 @lru_cache(maxsize=32)

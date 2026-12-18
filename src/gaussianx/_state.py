@@ -6,6 +6,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .geometry.manifolds import _tree_frob_inner, _wirtinger_to_euc
+
 
 class VariationalState:
     """Base class for immutable variational states with named array leaves.
@@ -52,23 +54,11 @@ class VariationalState:
 
     def riemannian_grad(self, euc_grad):
         """Convert a JAX Wirtinger gradient `euc_grad` to the Riemannian gradient in $T_x M$."""
-        return jax.tree.map(
-            lambda x, g: (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(
-                x.dtype
-            ),
-            self,
-            euc_grad,
-        )
+        return jax.tree.map(_wirtinger_to_euc, self, euc_grad)
 
     def tangent_inner(self, u, v) -> Array:
         """Real Riemannian inner product $\\mathrm{Re}\\langle u, v \\rangle$ on $T_x M$."""
-        lu = jax.tree.leaves(u)
-        lv = jax.tree.leaves(v)
-        if not lu:
-            return jnp.asarray(0.0)
-        return sum(
-            jnp.real(jnp.sum(a.conj() * b)) for a, b in zip(lu, lv, strict=True)
-        )
+        return _tree_frob_inner(u, v)
 
     def transport(self, tangent, to_state):
         """Vector transport of `tangent` from $T_{\\mathrm{self}} M$ to $T_{\\mathrm{to\\_state}} M$."""
