@@ -28,10 +28,8 @@ from gaussianx.models import holstein
 from gaussianx.observable.fermion_rpa import thermal_gap
 from gaussianx.models.ngsed import (
     PeriodicLattice,
-    _bond_phonon_dressing,
-    _get_exact_backend,
-    _positive_bonds,
-    _s_wave_phonon_dressing,
+    bond_form_factor,
+    dressed_pair_correlations,
     ngsed_excitation_gap,
     ngsed_observables,
     solve_ngsed_ground,
@@ -46,38 +44,19 @@ DATA_DIR = HERE / "data_1910"
 # ---------------------------------------------------------------------------
 
 
-def _extended_s_incidence(lattice: PeriodicLattice) -> jnp.ndarray:
-    """Build (N, 2*N) incidence matrix for extended s-wave (+x, -x, +y, -y all +0.5)."""
-    N = lattice.n_sites
-    idx = np.arange(N, dtype=np.int32)
-    neg_x = np.asarray(lattice.neg_neighbors[:, 0], dtype=np.int32)
-    neg_y = np.asarray(lattice.neg_neighbors[:, 1], dtype=np.int32)
-    W = np.zeros((N, 2 * N), dtype=np.float64)
-    np.add.at(W, (idx, idx), 0.5)
-    np.add.at(W, (idx, neg_x), 0.5)
-    np.add.at(W, (idx, N + idx), 0.5)
-    np.add.at(W, (idx, N + neg_y), 0.5)
-    return jnp.asarray(W, dtype=jnp.float64)
-
-
 def _pair_observables_1910(
-    lattice: PeriodicLattice, state, obs: dict, W_sstar: jnp.ndarray
+    lattice: PeriodicLattice, state, obs: dict
 ) -> tuple[float, float, np.ndarray, np.ndarray]:
     """Return Eq. (E5) (P_d, P_sstar) and real-space + momentum s-wave pairing."""
-    N = lattice.n_sites
-    sp = state.psi_e.space
-    be = _get_exact_backend(N, sp.n_dn, sp.n_up)
-    pairs = be.pair_correlations(state.psi_e, bonds=_positive_bonds(lattice))
+    W_sstar = bond_form_factor(lattice, "extended_s")
+    p_s_dr, p_bond_dr = dressed_pair_correlations(lattice, state)
     # Eq. (E5) uses c_{i dn} c_{i+delta up} with f=+/-1/4 -> 1/2 of spin-singlet bond P_d
     p_d = 0.5 * float(obs["P_d"])
-    p_bond_dr = _bond_phonon_dressing(lattice, state.u_q, state.v_q, state.Gamma_q) * pairs.P_bond
     p_sstar = 0.5 * float(
         jnp.real(lattice.real_to_momentum_corr(W_sstar @ p_bond_dr @ W_sstar.T)[lattice.q_idx_zero])
     )
     # Real-space dressed s-wave pair correlator <Delta^+_{i+dr} Delta_i>
-    p_s_ij_dr = np.real(
-        np.asarray(_s_wave_phonon_dressing(lattice, state.u_q, state.v_q, state.Gamma_q) * pairs.P_s_ij)
-    )
+    p_s_ij_dr = np.real(np.asarray(p_s_dr))
     p_s_q = np.real(np.asarray(obs["P_s_q"]))
     return p_d, p_sstar, p_s_q, p_s_ij_dr
 
@@ -144,16 +123,6 @@ def _adiabatic_mft_solve(lam: float, eps_k: np.ndarray, beta: float = 100.0) -> 
     return delta, N_pi, e_site
 
 
-def _holstein_cdw_npi(state: holstein.cdw.State, model: holstein.Model, T: float) -> float:
-    """Exact static charge structure factor N(pi, pi) from holstein.cdw Gaussian state."""
-    z, y, _, _, _, _, _, _, _ = holstein.cdw._reference(state, model, T)
-    N = int(z.size)
-    rho_s = float(-y.ravel()[0] / 2.0)
-    # Disconnected: 4 N rho_s^2; connected Wick: 0.5 + 0.5 * sum_r (z_r^2 - y_r^2)
-    conn = 0.5 + 0.5 * float(jnp.sum(z**2 - y**2))
-    return 4.0 * N * (rho_s**2) + conn
-
-
 def _bz_voronoi_grid(q_grid: np.ndarray, vals: np.ndarray, n_grid: int = 121) -> tuple[np.ndarray, np.ndarray]:
     """Map discrete cluster BZ values onto a periodic [-pi, pi]^2 Voronoi grid for clean heatmaps."""
     qs_wrap = ((q_grid + np.pi) % (2.0 * np.pi)) - np.pi
@@ -177,7 +146,6 @@ def compute_all(resume: bool = False) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     lat8 = PeriodicLattice.tilted_8()
     N8 = lat8.n_sites
-    W_sstar8 = _extended_s_incidence(lat8)
 
     # --- Fig. 2: NGSED iteration history (u=10, 5, 0; lam=2, om=5) ---
     if resume and (DATA_DIR / "fig2_conv.csv").exists():
@@ -255,7 +223,7 @@ def compute_all(resume: bool = False) -> None:
                 o_c = holstein.cdw.observables(st_c, m4, T=0.0)
                 rows_f3.append({
                     "method": "ngs_gs_4x4", "omega": om, "lambda": float(lf),
-                    "E_per_site": float(o_c["energy"]), "N_pi": _holstein_cdw_npi(st_c, m4, T=0.0),
+                    "E_per_site": float(o_c["energy"]), "N_pi": float(o_c["N_pi"]),
                 })
         pd.DataFrame(rows_f3).to_csv(DATA_DIR / "fig3_15_holstein.csv", index=False)
         print(f"[1910 Figs 3 & 15] done in {time.perf_counter()-t0:.1f}s", flush=True)
@@ -300,7 +268,7 @@ def compute_all(resume: bool = False) -> None:
                 st = solve_ngsed_ground(lat8, 4, 4, U=float(u_v), omega=5.0, g=g_c, multi_start=True)
                 obs = ngsed_observables(lat8, st, U=float(u_v), omega=5.0, g=g_c)
                 gap = ngsed_excitation_gap(lat8, st, U=float(u_v), omega=5.0, g=g_c)
-                p_d, p_sstar, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs, W_sstar8)
+                p_d, p_sstar, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
                 lam_q = np.real(np.asarray(obs["lam_q"]))
                 ueff_q = np.real(np.asarray(obs["U_eff_q"]))
                 row = {
@@ -329,7 +297,7 @@ def compute_all(resume: bool = False) -> None:
             g_c = math.sqrt(lam_c * 5.0)
             st = solve_ngsed_ground(lat8, 4, 4, U=u_mid, omega=5.0, g=g_c, multi_start=True)
             obs = ngsed_observables(lat8, st, U=u_mid, omega=5.0, g=g_c)
-            _, _, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs, W_sstar8)
+            _, _, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
             fflo_snaps[f"u_lam{int(lam_c)}"] = np.array(u_mid)
             fflo_snaps[f"Pq_lam{int(lam_c)}"] = p_s_q
             fflo_snaps[f"Pij_lam{int(lam_c)}"] = p_s_ij
@@ -445,21 +413,21 @@ def compute_all(resume: bool = False) -> None:
         o_ng = ngsed_observables(lat8, st_ng, U=0.0, omega=om, g=g_v)
         for beta in betas:
             # Compare weak- and strong-staggered seeds and take global free-energy minimum (avoids metastable CDW overshoot near T_c)
-            best_st, best_o, best_f = None, None, float("inf")
+            best_o, best_f = None, float("inf")
             for stag_seed in (0.05, 0.5, 1.0):
                 try:
                     st_t, _, _ = holstein.cdw.solve(m4, T=1.0 / beta, staggered=stag_seed, tol=1e-5, max_steps=12000, mixing=0.5)
                     o_t = holstein.cdw.observables(st_t, m4, T=1.0 / beta)
                     f_t = float(o_t["free_energy"])
                     if f_t < best_f:
-                        best_st, best_o, best_f = st_t, o_t, f_t
+                        best_o, best_f = o_t, f_t
                 except RuntimeError:
                     continue
-            assert best_st is not None and best_o is not None
+            assert best_o is not None
             rows_f11.append({
                 "omega": om, "beta": beta,
                 "E_per_site": float(best_o["energy"]),
-                "N_pi": _holstein_cdw_npi(best_st, m4, T=1.0 / beta),
+                "N_pi": float(best_o["N_pi"]),
                 "E_ngsed_8": float(o_ng["E_per_site"]),
                 "N_pi_ngsed_8_scaled": 2.0 * float(o_ng["N_pi"]),
             })

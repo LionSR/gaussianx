@@ -213,7 +213,7 @@ def _eval_smooth_profiles(
     """Evaluate smooth radial bath densities `rho(r)` and `dN/dR` on arbitrary `r_eval` from solved states."""
     kr = np.outer(r_eval, mod.k)
     sinc_env = np.sinc(np.outer(r_eval, mod.w) / (2.0 * math.pi))
-    jl = bp._sph_bessel_j(mod.l_max, kr)
+    jl = bp.spherical_bessel_j(mod.l_max, kr)
     T_ev = jl * (np.sqrt(2.0 * mod.w / math.pi) * mod.k)[None, None, :] * sinc_env[None, :, :]
     T_phi = T_ev[0] / math.sqrt(4.0 * math.pi)
     sn0 = math.sqrt(mod.n0)

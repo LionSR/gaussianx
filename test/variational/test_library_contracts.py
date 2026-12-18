@@ -630,3 +630,63 @@ def test_no_function_body_is_copied_between_modules():
     assert not copies, "Copied function bodies:\n" + "\n".join(
         "  " + " == ".join(places) for places in copies
     )
+
+
+# Private names still used outside the library, as {file: {name: reason}}.
+PRIVATE_USE_ALLOWED = {
+    "benchmarks/gfpeps/reproduce_gfpeps.py": {
+        "gaussianx.models.gfpeps._quaternion_gfpeps_from_chart": "directory owned by an open paper pull request",
+    },
+    "benchmarks/parity_impurity/reproduce_2501_05562.py": {
+        "gaussianx.gaussian.fermion_twist._twist_kernel": "script frozen during a cluster rerun",
+        "gaussianx.models.kondo_parity.seeds._self_consistent_bcs_gap": "script frozen during a cluster rerun",
+    },
+}
+
+
+def _private_gaussianx_names(tree: ast.AST) -> set[str]:
+    """Dotted `gaussianx` names with a single-underscore component that `tree` imports or reads from a module."""
+    bound: dict[str, str] = {}
+    used: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] == "gaussianx":
+                    bound[alias.asname or "gaussianx"] = alias.name if alias.asname else "gaussianx"
+                    used.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module.split(".")[0] == "gaussianx":
+                for alias in node.names:
+                    name = f"{node.module}.{alias.name}"
+                    bound[alias.asname or alias.name] = name
+                    used.add(name)
+    for node in ast.walk(tree):
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if parts and isinstance(node, ast.Name) and node.id in bound:
+            used.add(".".join([bound[node.id], *reversed(parts)]))
+    return {
+        name
+        for name in used
+        if any(part.startswith("_") and not part.startswith("__") for part in name.split("."))
+    }
+
+
+def test_benchmarks_and_examples_use_only_public_names():
+    """Code outside the library calls public functions; a kernel it needs is made public, not reached into."""
+    repo_root = SRC_ROOT.parents[1]
+    if not (repo_root / "benchmarks").is_dir():
+        pytest.skip("benchmarks/ is not checked out")
+    found: set[tuple[str, str]] = set()
+    for root in ("benchmarks", "examples"):
+        for path in sorted((repo_root / root).rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            relative = path.relative_to(repo_root).as_posix()
+            found |= {(relative, name) for name in _private_gaussianx_names(tree)}
+    allowed = {(path, name) for path, names in PRIVATE_USE_ALLOWED.items() for name in names}
+    assert not found - allowed, "Private names used outside the library:\n" + "\n".join(
+        f"  {path}: {name}" for path, name in sorted(found - allowed)
+    )
+    assert not allowed - found, f"Remove unused allowlist entries: {sorted(allowed - found)}"

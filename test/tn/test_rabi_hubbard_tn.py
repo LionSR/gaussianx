@@ -68,9 +68,9 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
         )
         U_fock = jax.scipy.linalg.expm(-1j * S_gen)
         Psi_f = U_fock @ jnp.kron(jnp.asarray(psi_s_vec), psi_b_fock)
-        _, H_fock, cuts, V_m = rh._build_rabi_hubbard_fock_operator(sys2, cutoff=20, mode_basis="local")
+        _, H_fock, cuts, V_m = rh.rabi_hubbard_fock_operator(sys2, cutoff=20, mode_basis="local")
         e_fock = float(jnp.real(fock.expect(H_fock, Psi_f)))
-        sz_f, sx_f, cxx_f, nloc_f, ncol_f, tail_f, _ = rh._fock_observables(
+        sz_f, sx_f, cxx_f, nloc_f, ncol_f, tail_f, _ = rh.rabi_hubbard_fock_observables(
             Psi_f, 2, cuts, V_m, "local", compute_corr=True
         )
         assert tail_f < 1e-13
@@ -109,7 +109,7 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
         Psi_even = Psi_sb + P_tot @ Psi_sb
         Psi_even = Psi_even / jnp.linalg.norm(Psi_even)
         e_ev_f = float(jnp.real(fock.expect(H_fock, Psi_even)))
-        sz_ev_f, _, cxx_ev_f, nloc_ev_f, ncol_ev_f, _, _ = rh._fock_observables(
+        sz_ev_f, _, cxx_ev_f, nloc_ev_f, ncol_ev_f, _, _ = rh.rabi_hubbard_fock_observables(
             Psi_even, 2, cuts, V_m, "local", compute_corr=True
         )
         np.testing.assert_allclose(obs_ev.energy, e_ev_f, atol=1e-12)

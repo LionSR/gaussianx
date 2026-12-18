@@ -556,18 +556,28 @@ def _dN_q_dt(lattice: PeriodicLattice, ops: _SectorOps, psi: Array, T_psi: Array
 
 
 @lru_cache(maxsize=16)
-def _d_wave_incidence(lattice: PeriodicLattice) -> np.ndarray:
-    r"""Build `(N, 2*N)` incidence matrix $W_d$ mapping undirected $(+x, +y)$ bonds to site-centered $\Delta_i^{(d)}$."""
+def bond_form_factor(lattice: PeriodicLattice, symmetry: str = "d") -> np.ndarray:
+    r"""Incidence matrix `(N, 2*N)` from undirected $(+x, +y)$ bond pairs to site-centered pairs $\Delta_i$ in two dimensions.
+
+    Each of the four bonds at site $i$ enters with weight $\pm\tfrac{1}{2}$: the $y$ bonds
+    carry the sign $-1$ for `symmetry="d"` ($d_{x^2-y^2}$) and $+1$ for
+    `symmetry="extended_s"`. Contract it on both sides with the bond correlator of
+    `dressed_pair_correlations`.
+    """
+    if symmetry not in ("d", "extended_s"):
+        raise ValueError(f"symmetry must be 'd' or 'extended_s', got {symmetry!r}.")
+    y_weight = -0.5 if symmetry == "d" else 0.5
     N = lattice.n_sites
     idx = np.arange(N, dtype=np.int32)
     neg_x = np.asarray(lattice.neg_neighbors[:, 0], dtype=np.int32)
     neg_y = np.asarray(lattice.neg_neighbors[:, 1], dtype=np.int32)
-    W_d = np.zeros((N, 2 * N), dtype=np.float64)
-    np.add.at(W_d, (idx, idx), 0.5)
-    np.add.at(W_d, (idx, neg_x), 0.5)
-    np.add.at(W_d, (idx, N + idx), -0.5)
-    np.add.at(W_d, (idx, N + neg_y), -0.5)
-    return W_d
+    W = np.zeros((N, 2 * N), dtype=np.float64)
+    np.add.at(W, (idx, idx), 0.5)
+    np.add.at(W, (idx, neg_x), 0.5)
+    np.add.at(W, (idx, N + idx), y_weight)
+    np.add.at(W, (idx, N + neg_y), y_weight)
+    W.flags.writeable = False  # the cached array is shared between callers
+    return W
 
 
 def _positive_bonds(lattice: PeriodicLattice) -> list[tuple[int, int]]:
@@ -1404,6 +1414,42 @@ def _bond_phonon_dressing(lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamm
     return jnp.exp(-0.5 * jnp.maximum(norm2[:, None] + norm2[None, :] - 2.0 * cross, 0.0))
 
 
+def _matter_backend(
+    lattice: PeriodicLattice,
+    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
+    backend: MatterBackend | None,
+) -> tuple[MatterBackend, Any]:
+    """Return the backend evaluating the matter factor of `state` (the cached exact one by default) and that factor."""
+    m_state = state.matter_state if isinstance(state, HubbardHolsteinNGSState) else state.psi_e
+    if backend is not None:
+        return backend, m_state
+    if not isinstance(m_state, ExactKet):
+        raise ValueError("A HubbardHolsteinNGSState without an ExactKet matter factor requires `backend`.")
+    backend = _get_exact_backend(lattice.n_sites, m_state.space.n_dn, m_state.space.n_up)
+    return backend, ExactKet(m_state.psi, backend.space)
+
+
+def dressed_pair_correlations(
+    lattice: PeriodicLattice,
+    state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
+    *,
+    backend: MatterBackend | None = None,
+) -> tuple[Array, Array]:
+    r"""Physical pair correlators with the exact phonon dressing of the polaron transformation.
+
+    Returns the onsite singlet correlator `(N, N)` and the correlator between undirected
+    positive-direction bonds `(n_bonds, n_bonds)`, with bonds ordered by direction and then
+    by site. `bond_form_factor` projects the bond correlator onto a pairing symmetry.
+    """
+    backend, m_state = _matter_backend(lattice, state, backend)
+    pairs = backend.pair_correlations(m_state, bonds=_positive_bonds(lattice))
+    phonons = state.u_q, state.v_q, state.Gamma_q
+    return (
+        _s_wave_phonon_dressing(lattice, *phonons) * pairs.P_s_ij,
+        _bond_phonon_dressing(lattice, *phonons) * pairs.P_bond,
+    )
+
+
 def ngsed_observables(
     lattice: PeriodicLattice,
     state: HubbardHolsteinNGSED | HubbardHolsteinNGSState,
@@ -1421,17 +1467,9 @@ def ngsed_observables(
     params = effective_hamiltonian_params(lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t)
     t_dirs = params["t_dirs"]
 
-    if isinstance(state, HubbardHolsteinNGSState):
-        m_state, n_dn, n_up = state.matter_state, state.n_dn, state.n_up
-    else:
-        m_state, n_dn, n_up = state.psi_e, state.psi_e.space.n_dn, state.psi_e.space.n_up
-
-    if backend is None:
-        if isinstance(m_state, ExactKet):
-            backend = _get_exact_backend(N, n_dn, n_up)
-            m_state = ExactKet(m_state.psi, backend.space)
-        else:
-            raise ValueError("ngsed_observables requires `backend` for non-ExactKet HubbardHolsteinNGSState.")
+    sector = state if isinstance(state, HubbardHolsteinNGSState) else state.psi_e.space
+    n_dn, n_up = sector.n_dn, sector.n_up
+    backend, m_state = _matter_backend(lattice, state, backend)
 
     mom = backend.moments(m_state)
     K_dirs = _directed_bond_kinetic_from_rdm(lattice, mom.one_rdm, A_vec=A_vec)
@@ -1465,7 +1503,7 @@ def ngsed_observables(
     P_s, P_s_bare = P_s_q[q0], lattice.real_to_momentum_corr(P_s_ij_bare)[q0]
 
     if lattice.dim == 2:
-        W_d = jnp.asarray(_d_wave_incidence(lattice))
+        W_d = jnp.asarray(bond_form_factor(lattice))
         P_bond_dressed = _bond_phonon_dressing(lattice, u_q, v_q, Gamma_q) * P_bond_bare
         P_d_k = lattice.real_to_momentum_corr(W_d @ P_bond_dressed @ W_d.T)
         P_d = P_d_k[q0]
@@ -1613,7 +1651,7 @@ def exact_hubbard_holstein_ed(
                 for nb in (jnp.asarray(lattice.pos_neighbors[:, alpha], dtype=jnp.int32),)
             ]
             V_b = jnp.concatenate(b_vecs, axis=0)
-            W_d = _d_wave_incidence(lattice)
+            W_d = bond_form_factor(lattice)
             P_d = float(lattice.real_to_momentum_corr(W_d @ (V_b.conj() @ V_b.T) @ W_d.T)[q0])
 
         n_ph_nz = float(jnp.sum(jnp.sum(p_3, axis=(0, 1)) * b_tot_occ))
@@ -1963,7 +2001,9 @@ __all__ = [
     "HubbardHolsteinNGSState",
     "PeriodicLattice",
     "RealSpaceNGSState",
+    "bond_form_factor",
     "build_weyl_effective_matvec",
+    "dressed_pair_correlations",
     "effective_hamiltonian_params",
     "effective_interaction",
     "evolve_td_ngsed",

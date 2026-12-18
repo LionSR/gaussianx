@@ -55,7 +55,11 @@ def _reference(state, model, T):
 
 
 def observables(state: State, model: Model, T: float) -> dict[str, Array]:
-    r"""Per site, no $\mu$ term. Physical displacement is $\text{displacement} + (-1)^i d_s$."""
+    r"""Per site, no $\mu$ term. Physical displacement is $\text{displacement} + (-1)^i d_s$.
+
+    `N_pi` is the static charge structure factor
+    $\frac{1}{N} \sum_{ij} (-1)^{i-j} \langle n_i n_j \rangle$, disconnected part included.
+    """
     omega_b, g = model.omega_b, model.g
     z, y, D, X, P, dressed, V_half, E, D_b = _reference(state, model, T)
     rho_s = -y.ravel()[0] / 2
@@ -78,6 +82,7 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
         "displacement": -2 * g / omega_b,
         "d_s": -4 * g / omega_b * rho_s,
         "doublon": 0.25 + rho_s**2,
+        "N_pi": 4 * z.size * rho_s**2 + (1 + jnp.sum(z**2 - y**2)) / 2,
     }
 
 

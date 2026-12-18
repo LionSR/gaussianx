@@ -10,6 +10,7 @@ from numpy.testing import assert_allclose
 
 from gaussianx import holstein, sublattice
 from gaussianx import two_sublattice as two
+from gaussianx.lattice import circulant_matrix
 
 
 def _dense(state, shape):
@@ -50,7 +51,7 @@ def test_mixed_step():
         assert_allclose(expanded.parameters[name], value, atol=1e-12, rtol=0)
 
     # Independently count the two hopping directions and both spins.
-    t, _ = sublattice._lattice(model.hopping)
+    t = circulant_matrix(model.hopping)
     ref = sublattice.reference(dense, model, T)
     w = dense.lam.T[:, None] - dense.lam.T[None, :]
     u = t * jnp.exp(-jnp.sum((w @ ref.P) * w, axis=-1) / 2)

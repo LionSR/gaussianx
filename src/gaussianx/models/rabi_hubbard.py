@@ -586,7 +586,7 @@ def _apply_boson_mode_op(
     return y.reshape(psi_sb.shape)
 
 
-def _build_rabi_hubbard_fock_operator(
+def rabi_hubbard_fock_operator(
     system: RabiHubbardSystem,
     *,
     cutoff: int = 8,
@@ -598,6 +598,8 @@ def _build_rabi_hubbard_fock_operator(
     Supports `mode_basis="local"` (uniform per-mode `BosonFock(N, cutoff)`) and
     `mode_basis="collective"` (either uniform `BosonFock(N, cutoff)` or heterogeneous
     per-mode `mode_cutoffs` in the collective eigenbasis $b_k$).
+    Returns `(space, H_op, cuts, V_modes)`: the per-mode cutoffs and the orthogonal matrix
+    of collective modes are the arguments `rabi_hubbard_fock_observables` needs.
     """
     from ..fock.compile import FockOperator
     from ..fock.spaces import BosonFock, ProductSpace, SpinFock
@@ -696,7 +698,7 @@ def _build_rabi_hubbard_fock_operator(
     return space, H_op, cuts, V_modes
 
 
-def _fock_observables(
+def rabi_hubbard_fock_observables(
     psi: Array,
     n_sites: int,
     cuts: tuple[int, ...],
@@ -706,7 +708,14 @@ def _fock_observables(
     compute_corr: bool = False,
     compute_entanglement: bool = False,
 ) -> tuple[Array, Array, Array | None, Array, Array, float, float | None]:
-    """Compute exact spin & phonon observables (and optional bipartite entropy in bits) from a Fock ket."""
+    r"""Spin and phonon observables of a Fock ket from `rabi_hubbard_fock_operator`, after normalizing it.
+
+    Returns `(sigma_z, sigma_x, corr_xx, n_local, n_collective, tail, entropy)`. `corr_xx`
+    is the connected $\langle\sigma_x^i \sigma_x^j\rangle$ matrix, or `None` without
+    `compute_corr`. `tail` is the largest probability of finding a mode in its highest
+    retained Fock state. `entropy` is the half-chain entanglement entropy in bits, or `None`
+    unless `compute_entanglement` is set in the local basis with even `n_sites`.
+    """
     N = n_sites
     d_spin = 1 << N
     d_bos = math.prod(cuts)
@@ -795,7 +804,7 @@ def exact_rabi_hubbard_fock_ground(
     r"""Solve exact Rabi–Hubbard ground state via `gaussianx.fock.ground_state`."""
     from .. import fock
 
-    space, H_op, cuts, V_modes = _build_rabi_hubbard_fock_operator(
+    space, H_op, cuts, V_modes = rabi_hubbard_fock_operator(
         system, cutoff=cutoff, mode_basis=mode_basis, mode_cutoffs=mode_cutoffs
     )
     # Initialize Lanczos near |down, ..., down> x |0, ..., 0> (lowest energy at g=0)
@@ -816,7 +825,7 @@ def exact_rabi_hubbard_fock_ground(
         tol=tol,
         dense_threshold=dense_threshold,
     )
-    sz, sx, cxx, n_loc, n_col, tail, _ = _fock_observables(
+    sz, sx, cxx, n_loc, n_col, tail, _ = rabi_hubbard_fock_observables(
         psi0, system.n_sites, cuts, V_modes, mode_basis, compute_corr=True
     )
     assert cxx is not None
@@ -858,7 +867,7 @@ def exact_rabi_hubbard_fock_dynamics(
     from .. import fock
 
     N = system.n_sites
-    space, H_op, cuts, V_modes = _build_rabi_hubbard_fock_operator(
+    space, H_op, cuts, V_modes = rabi_hubbard_fock_operator(
         system, cutoff=cutoff, mode_basis=mode_basis, mode_cutoffs=mode_cutoffs
     )
     d_spin = 1 << N
@@ -878,7 +887,7 @@ def exact_rabi_hubbard_fock_dynamics(
     tail_list: list[float] = []
 
     def _record(psi_cur: Array) -> None:
-        sz, _, _, n_loc, n_col, tail, ent = _fock_observables(
+        sz, _, _, n_loc, n_col, tail, ent = rabi_hubbard_fock_observables(
             psi_cur,
             N,
             cuts,
@@ -950,6 +959,8 @@ __all__ = [
     "exact_rabi_hubbard_fock_ground",
     "holstein_primakoff_dynamics",
     "holstein_primakoff_matrix",
+    "rabi_hubbard_fock_observables",
+    "rabi_hubbard_fock_operator",
     "rabi_hubbard_ion_chain",
     "rabi_hubbard_uniform_chain",
 ]

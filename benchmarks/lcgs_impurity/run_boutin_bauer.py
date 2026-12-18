@@ -157,13 +157,6 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 
 
-def build_siam_hamiltonian(L: int, U: float, u_over_gamma: float, t: float = 1.0):
-    """Particle-hole symmetric SIAM (2105.01088 Eqs. 15-16)."""
-    t_mat, U_vec, t_prime = lcgs_impurity.siam_chain(L, U, u_over_gamma, t)
-    return Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec)), t_mat, U_vec, t_prime
-
-
-
 def _uniform_filter(vals: np.ndarray) -> np.ndarray:
     """Sørensen 3-point uniform filter (1/4, 1/2, 1/4) removing (-1)^r Friedel oscillations."""
     v = np.asarray(vals, dtype=np.float64)
@@ -183,7 +176,8 @@ _ED_CACHE: dict[str, tuple[float, np.ndarray]] = {}
 def _ed_hamiltonian(model: str):
     """6-site Hamiltonian and hopping matrix of the ED verification panel."""
     if model == "siam":
-        H, t_mat, _, _ = build_siam_hamiltonian(L=6, U=2.0, u_over_gamma=2.0 / 0.36, t=1.0)
+        t_mat, U_vec, _ = lcgs_impurity.siam_chain(6, 2.0, 2.0 / 0.36)
+        H = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
     elif model == "2ck":
         t_mat = lcgs_impurity.two_channel_kondo_hopping(3, t=0.5)
         H = lcgs_impurity.two_channel_kondo(t_mat, 4.0 * 0.5 * 0.5)
@@ -206,31 +200,6 @@ def get_ed_reference(model: str) -> tuple[float, np.ndarray]:
             C_ed[r] = float(jnp.real(fock.expect(S0_Sr, psi0)))
         _ED_CACHE[model] = (float(E0), C_ed)
     return _ED_CACHE[model]
-
-
-# ---------------------------------------------------------------------------
-# Initial state builders (spin-flipped bath-preserving seeds for rapid convergence)
-# ---------------------------------------------------------------------------
-
-
-def _siam_expand_state(prev: GaussianSum, M_target: int, seed: int, scale: float = 0.35) -> GaussianSum:
-    """Expand a converged SpinSlater GaussianSum to M_target branches via impurity-localized rotations of branch 0."""
-    branches = [prev.branch(i) for i in range(prev.n_branches)]
-    if len(branches) == 1 and M_target >= 2:
-        b0 = branches[0]
-        branches.append(SpinSlater(down=b0.up, up=b0.down))
-    rng = np.random.default_rng(seed)
-    while len(branches) < M_target:
-        nb = lcgs_impurity.rotated_branch(branches[0], rng, scale=scale, win=16)
-        branches.append(nb)
-        if len(branches) < M_target:
-            branches.append(SpinSlater(down=nb.up, up=nb.down))
-    return GaussianSum.from_branches(jnp.ones((M_target,), dtype=jnp.float64), branches[:M_target])
-
-
-def _siam_seed_state(t_mat: np.ndarray, M: int, seed: int) -> GaussianSum:
-    base = lcgs_impurity.siam_seed(t_mat)
-    return base if M == 1 else _siam_expand_state(base, M, seed=seed, scale=0.35)
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +260,8 @@ def _run_siam_task(
     task = spec.task
     assert isinstance(task, SIAMTask)
     L, K, M = task.L, task.L // 2, task.M
-    H, t_mat, _, t_prime = build_siam_hamiltonian(L, task.U, task.u_over_gamma, task.t)
+    t_mat, U_vec, t_prime = lcgs_impurity.siam_chain(L, task.U, task.u_over_gamma, task.t)
+    H = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
     template = GaussianSum(
         coeffs=jnp.zeros((M,), dtype=jnp.float64),
         branches=SpinSlater(
@@ -306,7 +276,7 @@ def _run_siam_task(
 
         if task.method == "boutin_bauer":
             if prev_state is not None and prev_state.n_branches < M:
-                init_st = _siam_expand_state(prev_state, M, seed=task.seed + 17 * M, scale=0.35)
+                init_st = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 17 * M)
                 sol = jax.jit(
                     lambda st: minimize_gaussian_sum(
                         H,
@@ -323,7 +293,7 @@ def _run_siam_task(
                 steps = int(sol.steps)
                 grad_norm = float(sol.gradient)
             elif M == 1:
-                init_st = _siam_seed_state(t_mat, 1, task.seed)
+                init_st = lcgs_impurity.siam_seed(t_mat)
                 sol = jax.jit(
                     lambda st: minimize_gaussian_sum(
                         H,
@@ -341,7 +311,7 @@ def _run_siam_task(
                 grad_norm = float(sol.gradient)
             else:
                 # Staged rank growth 1 -> 2 -> ... -> M without amplitude collapse
-                st_cur = _siam_seed_state(t_mat, 1, task.seed)
+                st_cur = lcgs_impurity.siam_seed(t_mat)
                 s1 = jax.jit(
                     lambda st: minimize_gaussian_sum(
                         H, st, strategy="boutin_bauer", max_steps=140, tol=spec.tol, lr=0.25
@@ -352,9 +322,7 @@ def _run_siam_task(
                 ranks = [r for r in (2, 4, 8, 16) if r < M] + [M]
                 sol_last = s1
                 for r_next in ranks:
-                    st_exp = _siam_expand_state(
-                        st_cur, r_next, seed=task.seed + 17 * r_next, scale=0.35
-                    )
+                    st_exp = lcgs_impurity.siam_expand(st_cur, r_next, seed=task.seed + 17 * r_next)
                     n_st = spec.max_steps if r_next == M else min(spec.max_steps, 180)
                     sol_last = jax.jit(
                         lambda st, ns=n_st: minimize_gaussian_sum(
@@ -374,7 +342,7 @@ def _run_siam_task(
                 grad_norm = float(sol_last.gradient)
         elif task.method == "greedy_fed_varpro":
             if M == 1 or prev_state is None:
-                init_st = _siam_seed_state(t_mat, M, task.seed)
+                init_st = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
                 sol = jax.jit(
                     lambda st: minimize_gaussian_sum(
                         H,
@@ -392,7 +360,7 @@ def _run_siam_task(
                 grad_norm = float(sol.gradient)
             else:
                 # Expand with spin-flipped / Frobenius-rotated seeds then run greedy_fed + varpro polish
-                init_exp = _siam_expand_state(prev_state, M, seed=task.seed + 100 * M, scale=0.35)
+                init_exp = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 100 * M)
                 if prev_state.n_branches == 1 and M == 2:
                     fed = jax.jit(
                         lambda st: minimize_gaussian_sum(
@@ -610,9 +578,9 @@ def _run_ed_verification_task(
         H, t_mat = _ed_hamiltonian(task.model)
         if task.model == "siam":
             if prev_state is not None and prev_state.n_branches < M:
-                init_st = _siam_expand_state(prev_state, M, seed=task.seed + 13 * M, scale=0.35)
+                init_st = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 13 * M)
             else:
-                init_st = _siam_seed_state(t_mat, M, task.seed)
+                init_st = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
         else:
             init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
 

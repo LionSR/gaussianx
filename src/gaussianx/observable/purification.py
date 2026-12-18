@@ -89,10 +89,17 @@ def _embed_subsystem_blocked(
     return out
 
 
-def _apply_ancilla_congruence(
+def transform_ancilla(
     Gamma_pure: Array, M_anc: Array, n_phys: int, n_anc: int
 ) -> Array:
-    r"""Apply $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ in blocked order."""
+    r"""Covariance $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ after a transformation of the ancilla modes.
+
+    With $\Gamma_{\mathrm{pure}}$ from `boson_canonical_purification` or
+    `fermion_canonical_purification`, all Gaussian purifications of the same state follow
+    from symplectic or orthogonal $M_{A'B'}$, so this is the building block of an objective
+    for `trace_purification_descent`. The first `n_phys` modes stay fixed; matrices are in
+    blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
+    """
     M_full = _embed_subsystem_blocked(M_anc, n_phys, n_anc)
     return M_full @ Gamma_pure @ M_full.T
 
@@ -851,7 +858,7 @@ def gaussian_eop_boson(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
 
     def obj_fn(M_anc: Array) -> Array:
-        G_full = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_anc)
+        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
         return boson_gaussian_entropy(G_aa)
 
@@ -908,7 +915,7 @@ def gaussian_eop_fermion(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
 
     def obj_fn(M_anc: Array) -> Array:
-        G_full = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_anc)
+        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
         G_aa = G_full[idx_aa, :][:, idx_aa]
         return fermion_gaussian_entropy(G_aa)
 
@@ -958,7 +965,7 @@ def gaussian_cop_boson(
     G_R = jnp.eye(2 * n_tot, dtype=G_pure0.dtype) if Gamma_b_R is None else Gamma_b_R
 
     def obj_fn(M_anc: Array) -> Array:
-        G_T = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_a)
+        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
         return boson_gaussian_complexity_sq(G_T, G_R)
 
     manifold = SymplecticGroupManifold(use_expm=use_expm)
@@ -1016,7 +1023,7 @@ def gaussian_cop_fermion(
     )
 
     def obj_fn(M_anc: Array) -> Array:
-        G_T = _apply_ancilla_congruence(G_pure0, M_anc, n_phys, n_a)
+        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
         return fermion_gaussian_complexity_sq(G_T, G_R)
 
     manifold = OrthogonalGroupManifold(use_expm=use_expm)
@@ -1079,7 +1086,7 @@ def eop_analytical_bounds_boson(
     can_upper = boson_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
 
     # Eq. (192): T = T_AB (+) T_AB applies the same symplectic mixing S_ab on A'B' as on AB.
-    G_sym = _apply_ancilla_congruence(G_can, S_ab, n_phys, n_phys)
+    G_sym = transform_ancilla(G_can, S_ab, n_phys, n_phys)
     sym_upper = boson_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
 
     zero = jnp.asarray(0.0, dtype=Gamma_b_AB.dtype)
@@ -1112,7 +1119,7 @@ def eop_analytical_bounds_fermion(
     idx_aa = _subblock_aa_indices(n_A, n_B, n_A, n_B)
     can_upper = fermion_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
 
-    G_sym = _apply_ancilla_congruence(G_can, O_ab, n_phys, n_phys)
+    G_sym = transform_ancilla(G_can, O_ab, n_phys, n_phys)
     sym_upper = fermion_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
 
     zero = jnp.asarray(0.0, dtype=Gamma_m_AB.dtype)
@@ -1245,4 +1252,5 @@ __all__ = [
     "gaussian_eop_boson",
     "gaussian_eop_fermion",
     "trace_purification_descent",
+    "transform_ancilla",
 ]
