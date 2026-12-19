@@ -1,6 +1,6 @@
 # Self-Bound States of Dipolar Bose–Einstein Condensates (`arXiv:2002.11298`)
 
-Reproduces all six numerical figures of Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [`arXiv:2002.11298`](https://arxiv.org/abs/2002.11298), using `gaussianx.models.dipolar_bec`.
+Recomputes all six numerical figures of Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar Bose–Einstein condensates*, Phys. Rev. Research **2**, 043074 (2020), [`arXiv:2002.11298`](https://arxiv.org/abs/2002.11298), using `gaussianx.models.dipolar_bec`.
 
 ## Running the reproduction
 
