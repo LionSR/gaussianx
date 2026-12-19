@@ -36,7 +36,8 @@ modules: |-
   `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
 compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).
 notes:
-  - note: Match the squeezing sign and coherent amplitude for the distribution in Fig. 1
+  - id: note-match-the-squeezing-sign-and-coherent-amplitude-for-the-distribution-in-fig-1
+    note: Match the squeezing sign and coherent amplitude for the distribution in Fig. 1
     tags: [s4, c5, convention, formula]
     refs: [fig1, eq7, eq9]
     parts:
@@ -47,13 +48,15 @@ notes:
         body: |-
           Printed Eq. (9) writes $\alpha_j$ instead of $\beta_j = \sqrt{N_c}\,\alpha_j$ in both $\gamma_j$ and the exponential factor, whereas $p_\perp(\ell)$ right above Eq. (9) keeps $N_c |\alpha_\perp|^2$. Evaluating printed Eq. (9) literally drops the mean atom number from `790` to `126`.
 
-  - note: Read the relative counts in Fig. 1 as fractions
+  - id: note-read-the-relative-counts-in-fig-1-as-fractions
+    note: Read the relative counts in Fig. 1 as fractions
     tags: [s1, c4, convention]
     refs: [fig1]
     body: |-
       [Fig. 1][fig1] labels its vertical axis `Relative counts (%)` while plotting fractional bin probabilities summing to `1.0` rather than `100`.
 
-  - note: Check the dipolar kernel, energy units and grid resolution
+  - id: note-check-the-dipolar-kernel-energy-units-and-grid-resolution
+    note: Check the dipolar kernel, energy units and grid resolution
     tags: [convention, precision]
     refs: [fig2, fig5, fig4]
     parts:
@@ -67,7 +70,8 @@ notes:
         body: |-
           [Fig. 2(c)][fig2] does not state its energy unit on the axis; matching our SI calculation identifies it as energy per atom in Kelvin, $E/(N k_B)$ (units of $10^{-6}\,\mathrm{K}$). In the SBL phase, the bare contact/three-body pairing generates sub-$1\%$ Bogoliubov depletion modes whose count ([Fig. 5][fig5] NPSMs) rises gently with axial grid cutoff (`max = 10` on $N_\rho = 14, N_{z,\mathrm{half}} = 18$ vs. `16` in published Fig. 5), while $f_c$, $n_{\mathrm{peak}}$, $\sigma_\rho$, and the SBG–SBL phase boundary are converged to `1–3%`. For [Fig. 4][fig4]'s eGPE baseline ($a_{\mathrm{dd}} = 131\,a_B$, exact $\mathcal{Q}_5$), we plot both the globally self-bound ($E = 0$) and metastable ($\mu = 0$) thresholds from our 2D cylindrical eGPE solver.
 
-  - note: The dipolar ratio in Fig. 1 is chosen, not given
+  - id: note-the-dipolar-ratio-in-fig-1-is-chosen-not-given
+    note: The dipolar ratio in Fig. 1 is chosen, not given
     tags: [s2, c2, inferred, parameters]
     refs: [fig1]
     body: |-
@@ -75,7 +79,8 @@ notes:
     next_check: |-
       Derive $\varepsilon_{\mathrm{dd}}$ from $a_s(6.624\,\mathrm{G})$ with a cited source, and compare the distribution at that value and at $2.08$.
 
-  - note: Read the critical atom numbers of Fig. 4 over the whole range
+  - id: note-read-the-critical-atom-numbers-of-fig-4-over-the-whole-range
+    note: Read the critical atom numbers of Fig. 4 over the whole range
     tags: [s3, c3, missing]
     refs: [fig4]
     body: |-
@@ -85,7 +90,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - item: Fig. 1 (`numstat.pdf`)
           description: Particle-number distribution (PND) at $N^* = 790$, $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ vs. $^{164}\mathrm{Dy}$ experiment ($B = 6.624\,\mathrm{G}$)
@@ -196,6 +200,9 @@ content:
     level: 3
 
   - table:
+      id: values-critical-number
+      guide: Critical atom number by scattering length
+      refs: [fig4]
       columns:
         - $a_s / a_B$
         - Published Fig. 4 GST (read from plot)
@@ -284,6 +291,9 @@ content:
     level: 3
 
   - table:
+      id: values-peak-density
+      guide: Peak densities and phase at 700 atoms
+      refs: [fig6]
       columns:
         - $\varepsilon_{\mathrm{dd}}$
         - Phase

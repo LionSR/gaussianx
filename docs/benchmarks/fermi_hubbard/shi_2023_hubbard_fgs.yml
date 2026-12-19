@@ -40,7 +40,8 @@ compute: |-
   Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), float64 · `20.3 s` Stage 1 two-body + Riemannian check, `187.7 s` Stage 2 1D including `186.4 s` for five folded-ring `quimb` DMRG2 checkpoints on $L = 20$, `9.4 s` Stage 3 2D, `112.3 s` Stage 4 spin-imbalanced 1D/2D FFLO and collinear sweeps · full published lattice sizes throughout ($L = 20, 40, 60$ in 1D; $L = 4, 6, 8, 10$ in 2D) · cached arrays re-render in `~6.9 s` (`--plot-only`).
 
 notes:
-  - note: Compare the 1D curves with Bethe ansatz and identify the 2D reference data
+  - id: note-compare-the-1d-curves-with-bethe-ansatz-and-identify-the-2d-reference-data
+    note: Compare the 1D curves with Bethe ansatz and identify the 2D reference data
     tags: [method]
     refs: [fig2, fig3, fig4, fig5, fig6]
     parts:
@@ -57,7 +58,8 @@ notes:
         body: |-
           Because 2D attractive Hubbard has no closed-form exact solution, Fig. 5(a–b) compares our FGS double occupancy against the AFQMC markers digitized from the paper. No AFQMC energies are stored, so [Fig. 4][fig4] shows our energies without the QMC curve or the systematic error of panels (c–d). Figs. 5(c) and 6(d) overlay the cold-atom optical-lattice measurements of Hartke et al. (2022), Boll et al. (2016), and Cocchi–Köhl et al. (2016).
 
-  - note: Lattice sizes and cached results for Figs. 2–6
+  - id: note-lattice-sizes-and-cached-results-for-figs-26
+    note: Lattice sizes and cached results for Figs. 2–6
     tags: [size]
     refs: [fig2, fig3, fig4, fig5, fig6]
     body: |-
@@ -65,7 +67,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Two-body binding energy $E_b / t$ vs. $U/t \in [-10, 0]$ in 1D ($L = 20, 40, 60$) and 2D ($L = 4, 6, 8, 10$) vs. exact Eq. (23) TDL
@@ -149,6 +150,9 @@ content:
     level: 3
 
   - table:
+      id: values-chain-observables
+      row_headers: 2
+      guide: Energy per site and double occupancy
       columns:
         - Chain & sector $(L, N_\uparrow, N_\downarrow)$
         - $U/t$

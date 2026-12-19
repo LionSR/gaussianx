@@ -60,7 +60,8 @@ measurements:
   mixing: { metric: r-hat, local: { file: lcgs_fermion/data_2611/igasampling_equilibration.json, field: V1_L18_T0.360_steps20000/R_hat } }
 
 notes:
-  - note: Which lattice sizes and sample counts are included in the local runs?
+  - id: note-which-lattice-sizes-and-sample-counts-are-included-in-the-local-runs
+    note: Which lattice sizes and sample counts are included in the local runs?
     tags: [size, sampling]
     refs: [fig4, fig5, fig6, fig8, fig9, fig10, fig12, fig14]
     parts:
@@ -107,7 +108,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Constrained Riemannian variance-minimization flow ($L = 4$) and system-size scaling ($L = 4, 6, 8, 10$, $V/J = 1$)
@@ -177,13 +177,16 @@ content:
           tags: [partial]
           limits: [side, mixing]
           detail: Sampling
-        - item: Fig. 15 (App. D)
+        - id: coverage-1-15
+          item: Fig. 15 (App. D)
           description: Wick pairing diagram and corresponding tensor network with self-loops
           tags: [schematic]
-        - item: Fig. 16 (App. D)
+        - id: coverage-1-16
+          item: Fig. 16 (App. D)
           description: Diagrammatic absorption of a self-loop into a dressed quadratic tensor $\widehat{W}$
           tags: [schematic]
-        - item: Fig. 17 (App. D)
+        - id: coverage-1-17
+          item: Fig. 17 (App. D)
           description: Diagrammatic branch-absorption contraction steps into quartic tensor $W_u$
           tags: [schematic]
 
