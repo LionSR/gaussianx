@@ -76,6 +76,7 @@ def solve_dmrg2(
     local_eig_ncv: int = 16,
     seed: int = 42,
     verbosity: int = 0,
+    threads: int | None = 1,
 ) -> DMRGResult:
     r"""Solve the ground state of any gaussianx operator or `quimb` MPO via `quimb.tensor.DMRG2`.
 
@@ -113,6 +114,10 @@ def solve_dmrg2(
         Optional quadratic conservation penalties forwarded to `build_mpo`.
     site_order : Sequence[int] or None, optional
         Optional site permutation forwarded to `build_mpo`.
+    threads : int or None, optional
+        BLAS and OpenMP threads during the sweeps (default `1`). The many small contractions
+        of a sweep make extra threads spin: an 80-site chain took 5.6 times longer with 8 threads
+        than with one. `None` leaves the thread pools as they are.
     """
     qtn = _require_quimb()
 
@@ -201,9 +206,12 @@ def solve_dmrg2(
     def settled():
         return len(dmrg.energies) > 2 and abs(dmrg.energies[-1] - dmrg.energies[-3]) < float(tol)
 
-    sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
-    while not settled() and len(dmrg.energies) < int(max_sweeps):
-        sweep(1)
+    from threadpoolctl import threadpool_limits
+
+    with threadpool_limits(limits=threads):
+        sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
+        while not settled() and len(dmrg.energies) < int(max_sweeps):
+            sweep(1)
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
