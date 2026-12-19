@@ -29,6 +29,19 @@ runs:
     observables: [phase boundaries, RMS domain-wall width]
     compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
+  kraus-axis-digitized:
+    group: resolution
+    page: hubbard
+    anchor: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
+    refs: [1005-fig10, 1005-fig11]
+    needs: data
+    target:
+      source: Figs. 10 and 11 digitized from the arXiv vector PDFs
+    baseline:
+      source: fit table in the record, without committed data or script
+    observables: [equal-time spin correlations, magnetic structure factor]
+    compare: The digitized curves and the cos²θ fit script arrive with the digitize-lib PR. Commit them, regenerate the note's table from the script and check that it matches.
+
   kraus-fsbs4-converge:
     group: resolution
     page: hubbard

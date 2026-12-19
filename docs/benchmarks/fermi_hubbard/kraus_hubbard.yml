@@ -136,11 +136,28 @@ notes:
 
       Our curves keep the axis along $\hat z$, where the diagonal plateau is close to $2[C(0,0) - \tfrac12]$. In the published figure, read by eye, the plateau is far below that value at $u = 1$ and close to it for $u \ge 5$, while $C(0,0)$ matches ours. No single axis reproduces this trend for all $u$. Each published curve may come from a separately converged state with its own axis, as with the pseudospin gauge in Figs. [18][1005-fig18] and [22][1005-fig22]. The paper does not say how the axis was fixed.
 
-      [Fig. 11][1005-fig11] is the Fourier transform of the same $C(\mathbf{y})$, so its peak $S(\pi,\pi)$ inherits the axis dependence. With the axis along $\hat z$, the peak is `7.7` at $u = 1$ and `83.5` at $u = 9$; in the plane it is `1.0`, and averaged over directions `3.2` and `28.5`. Read from the figure, the published peaks are about 3 at $u = 1$ and 77 at $u = 9$. The $u = 10$ peak is cut off at the top of the published plot ($S = 80$), so it cannot be compared. One $\cos^2\theta$ per $u$, read by eye from the published Fig. 10 plateau (`0.31`, `0.54`, `0.65`, `0.67` for $u = 1$ to $4$ and `0.94` at $u = 10$), predicts the published nearest-neighbour $C(1,0)$ to within about 0.01. The same values give $\cos^2\theta\, S_{\hat z} + \sin^2\theta\, S_{\perp} \approx 3.1, 9.9, 21.8$ and $32.6$ for $u = 1$ to $4$, close to the published Fig. 11 peaks. $\cos^2\theta$ is one free parameter per $u$, fitted to one point and tested on the others. These are figure readings, not a digitized comparison.
+      [Fig. 11][1005-fig11] is the Fourier transform of the same $C(\mathbf{y})$, so its peak $S(\pi,\pi)$ inherits the axis dependence. With the axis along $\hat z$, the peak is `7.7` at $u = 1$ and `83.5` at $u = 9$; in the plane it is `1.0`.
+
+      The data-extraction session tested this with Figs. 10 and 11 digitized from the arXiv vector PDFs (digitizer in the pending digitize-lib PR). It fitted $C = c\, C_{\hat z} + (1 - c)\, C_{\perp}$ to the 16 points of each published Fig. 10 curve, with one free $c = \cos^2\theta$ per $u$ and our saved $C_{\hat z}$ and $C_{\perp}$. With no further fitting, the same $c$ predicts the published Fig. 11 peak:
+
+      | $u$ | $\cos^2\theta$ | max Fig. 10 residual | published $S(\pi,\pi)$ | predicted $S(\pi,\pi)$ |
+      |---|---|---|---|---|
+      | 1 | 0.317 | 3e-4 | 3.11 | 3.14 |
+      | 2 | 0.522 | 5e-4 | 9.57 | 9.59 |
+      | 3 | 0.630 | 5e-4 | 21.13 | 21.15 |
+      | 4 | 0.659 | 2e-4 | 32.10 | 32.08 |
+      | 5 | 0.910 | 6e-4 | 54.66 | 54.69 |
+      | 6 | 0.906 | 3e-4 | 62.43 | 62.40 |
+      | 7 | 0.952 | 5e-4 | 71.60 | 71.61 |
+      | 8 | 0.936 | 2e-4 | 74.84 | 74.85 |
+      | 9 | 0.925 | 2e-4 | 77.28 | 77.27 |
+      | 10 | 0.937 | 7e-4 | off the plot | 80.84 |
+
+      $C(0,0)$, which does not depend on the axis, agrees within $4\times 10^{-4}$ at every $u$. The $\hat z$ axis alone misses Fig. 10 by `0.036`–`0.163`; the orientation average misses by `0.03`–`0.52` for $u \ge 2$ and agrees within `0.0013` at $u = 1$, where $\cos^2\theta \approx 1/3$. These are fits by the extraction session to digitized paper data, not our computed results. The axis is one fitted parameter per $u$, the paper does not state it, and $c$ does not vary smoothly with $u$, so the outcome stays inferred.
 
       Every gHFT solve behind these curves stops on the gradient tolerance $10^{-11}$ after 10 to 40 of the 800 allowed steps. The [saved data](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_hubbard/1005_5284_fig10_spin_axis.csv) list $C(0,0)$, $C(5,5)$ and $S(\pi,\pi)$ for each axis, with the steps and the final gradient for each $u$.
     next_check: |-
-      Digitize the published curves, take one axis angle per $u$ from the diagonal plateau and $C(0,0)$, and check that it predicts the axial points without further fitting.
+      Commit the digitized Figs. 10–11 and the fit script with the digitize-lib PR, and link this table to them.
 
   - note: Which lattices and grids were used for the thermal calculations?
     tags: [size]
@@ -261,6 +278,7 @@ content:
         - refs: [1005-fig21]
           description: BEC–BCS linear ramp energy $E(u)$ ($u = -7 \to +7$) with insets $u = -2 \leftrightarrow +2$
           tags: [compared]
+          detail: Slow ramps are not reproducible past $u \approx 5$, where roundoff breaks the symmetry
         - refs: [1005-fig22]
           description: Pairing survival during linear ramps $u = -2 \to +2$ and $u = +2 \to -2$ ($T_f = 100, 250$)
           tags: [compared]
@@ -724,7 +742,7 @@ content:
         image: kraus_hubbard/repro_1005_fig21.webp
         alt: gaussianx 1005.5284 Fig. 21
       result: |-
-        RK4 TDVP (`evolve_ghft_ramp`) runs the main $u = -7 \to +7$ ramps ($T_f = 1, 10, 100$) and both $u = -2 \leftrightarrow +2$ insets ($T_f = 100, 250$). At $T_f = 100$, the state tracks $E_0(u)$ adiabatically across $u < 0$. Past $u = 0$, the energy flattens near `E = -158` because unitary Gaussian flow cannot enter the AFM phase.
+        RK4 TDVP (`evolve_ghft_ramp`) runs the main $u = -7 \to +7$ ramps ($T_f = 1, 10, 100$) and both $u = -2 \leftrightarrow +2$ insets ($T_f = 100, 250$). At $T_f = 100$, the state tracks $E_0(u)$ adiabatically across $u < 0$. Past $u = 0$, the energy flattens near `E = -158` because unitary Gaussian flow cannot enter the AFM phase. The late repulsive part is not reproducible: past $u \approx 6.7$ ($T_f = 100$) and $u \approx 4.8$ ($T_f = 250$), roundoff seeds a symmetry-breaking instability, so two runs of the same code differ in $P$ per particle by up to about `0.01` and the energy drops below the plateau. The faster ramps ($T_f = 1, 10$) reproduce bit for bit.
 
   - divider: true
 

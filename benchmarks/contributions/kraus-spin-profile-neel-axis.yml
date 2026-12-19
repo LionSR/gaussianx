@@ -12,10 +12,11 @@ comparison: >-
   at u = 10), while the published diagonal plateau is about 0.02 at u = 1 (close to the orientation
   average) and about 0.80 at u = 10 (close to the z axis). Fig. 11 shows the same effect: S(pi, pi) is 7.7
   (z), 1.0 (in plane) and 3.2 (average) at u = 1 and 83.5 along z at u = 9, against published peaks of
-  about 3 and 77; the published u = 10 peak is cut off at the plot limit of 80. One cos^2(theta) per u, read from the Fig. 10 plateau (0.31, 0.54, 0.65, 0.67 for
-  u = 1-4 and 0.94 at u = 10), predicts the published C(1,0) to about 0.01 and the Fig. 11 peaks
-  for u = 1-4 (3.1, 9.9, 21.8, 32.6). cos^2(theta) is one free parameter per u, fitted to one point and
-  tested on the others. All published values are figure readings. Every gHFT solve reaches the
+  about 3 and 77; the published u = 10 peak is cut off at the plot limit of 80. A fit by the data-extraction session to Figs. 10 and 11 digitized from the arXiv vector
+  PDFs (digitizer in the pending digitize-lib PR) takes one cos^2(theta) per u from the 16 points of each
+  Fig. 10 curve (max residual 7e-4) and predicts the published Fig. 11 peaks for u = 1-9 to within 0.03
+  with no further fitting. cos^2(theta) is one free parameter per u, the paper does not state the axis and
+  c does not vary smoothly with u, so the outcome stays inferred. Every gHFT solve reaches the
   gradient tolerance 1e-11 in 10 to 40 of 800 steps.
 limits: >-
   The published values are read by eye; no digitizer exists for this figure. The paper does not state
