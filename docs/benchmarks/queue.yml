@@ -306,6 +306,7 @@ runs:
       sites_per_lead: 24–64
     observables: [singlet–doublet transition, quench dynamics, current traces]
     compare: Run the chain scan and compare the reported GPU traces before filling any gaps.
+    tags: [size]
 
   boutin-screening:
     group: impurities
@@ -889,8 +890,8 @@ checks:
 
   wei-run-sizes:
     page: josephson
-    anchor: fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries
-    refs: [fig1, fig2]
+    anchor: fig-2-ground-state-superconducting-and-kondo-order-parameters-in-1d-and-2d
+    refs: [fig2]
     needs: data
     target:
       chain_sites: 401
