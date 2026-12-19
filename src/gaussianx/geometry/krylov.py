@@ -238,9 +238,10 @@ def eigsh(
     which : {"SA", "LA", "LM"}, optional
         Smallest (default) or largest eigenvalues, or those of largest magnitude, in that order.
     ncv : int, optional
-        Number of basis vectors, which sets the memory. Default: that of SciPy, the larger of
-        20 and `2 * k + 1`, or fewer if these fill half of the memory (installed for a CPU, free
-        for a GPU). Fewer vectors need more products. The whole matrix is diagonalized if its
+        Number of basis vectors, which sets the memory. Default: the larger of 40 and
+        `2 * k + 1`, or fewer if these fill half of the memory (installed for a CPU, free for a
+        GPU). Fewer vectors need more products; SciPy's 20 can fail to converge on a cluster of
+        nearly degenerate lowest levels. The whole matrix is diagonalized if its
         dimension is at most `ncv`.
     tol : float, optional
         Converged when every residual norm $\|H\psi - E\psi\|_2$ is at most `tol * max(1, |E|)`.
@@ -272,7 +273,7 @@ def eigsh(
     tol = max(tol, 100 * float(jnp.finfo(dtype).eps))
     linalg, to_jax, from_jax, memory = _eigen_library(start)
     if ncv is None:
-        ncv = max(2 * count + 1, min(20, memory // (2 * n * dtype.itemsize)))
+        ncv = max(2 * count + 1, min(40, memory // (2 * n * dtype.itemsize)))
     steps = 0
 
     def apply(x):
