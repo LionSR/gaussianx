@@ -908,8 +908,8 @@ def fig1_square_jobs() -> list[tuple[float, float]]:
     ]
 
 
-def write_fig1(chain_gaps: dict, chain_pts: list[dict], square_gaps: dict, square_pts: list[dict]) -> None:
-    """Assemble the Fig. 1(d, e) tables from the per-point solves (keyed by U and (U, J))."""
+def write_fig1_chain(chain_gaps: dict, chain_pts: list[dict]) -> None:
+    """Assemble the Fig. 1(d) tables from the per-point chain solves (gaps keyed by U)."""
     by_uj = {(p["U"], p["J"]): p for p in chain_pts}
     N = chain_pts[0]["N"]
     ysr_1d, jc_1d = [], []
@@ -920,6 +920,12 @@ def write_fig1(chain_gaps: dict, chain_pts: list[dict], square_gaps: dict, squar
         if U in FIG1_CHAIN_CURVES:
             rows = _ysr_rows(FIG1_CHAIN_J_CURVE, _gap_curve(FIG1_CHAIN_J_CURVE, by_uj, U)[1], U, Delta)
             ysr_1d += [r | {"N": N, "Delta_bulk": Delta} for r in rows]
+    pd.DataFrame(ysr_1d).sort_values(["U", "J"])[["N", "U", "J", "dE_over_Delta", "Delta_bulk"]].to_csv(DATA_DIR / "fig1_1d_ysr.csv", index=False)
+    pd.DataFrame(jc_1d).sort_values("U").to_csv(DATA_DIR / "fig1_1d_jc.csv", index=False)
+
+
+def write_fig1_square(square_gaps: dict, square_pts: list[dict]) -> None:
+    """Assemble the Fig. 1(e) tables from the per-point D4 solves (gaps keyed by U)."""
     by_uj = {(p["U"], p["J"]): p for p in square_pts}
     size = square_pts[0]["size"]
     ysr_2d, jc_2d = [], []
@@ -936,9 +942,6 @@ def write_fig1(chain_gaps: dict, chain_pts: list[dict], square_gaps: dict, squar
     s5 = s5[s5["record"] == "scan"].sort_values("J")
     ysr_2d = pd.concat([s5.assign(U=2.0)[["size", "U", "J", "dE_over_Delta"]], pd.DataFrame(ysr_2d)], ignore_index=True)
     jc_2d.append({"size": int(s5["size"].iloc[0]), "U": 2.0, "J_c": float(s5["J_c"].iloc[0])})
-
-    pd.DataFrame(ysr_1d).sort_values(["U", "J"])[["N", "U", "J", "dE_over_Delta", "Delta_bulk"]].to_csv(DATA_DIR / "fig1_1d_ysr.csv", index=False)
-    pd.DataFrame(jc_1d).sort_values("U").to_csv(DATA_DIR / "fig1_1d_jc.csv", index=False)
     ysr_2d[["size", "U", "J", "dE_over_Delta"]].to_csv(DATA_DIR / "fig1_2d_ysr.csv", index=False)
     pd.DataFrame(jc_2d).sort_values("U")[["size", "U", "J_c"]].to_csv(DATA_DIR / "fig1_2d_jc.csv", index=False)
 
@@ -951,7 +954,8 @@ def run_fig1(N_1d: int = 151, size_2d: int = 21) -> None:
     chain_pts = [chain_point(N_1d, U, J) for U, J in fig1_chain_jobs()]
     square_gaps = {U: square_gap(d4, U) for U in FIG1_SQUARE_CURVES}
     square_pts = [square_point(d4, U, J) for U, J in fig1_square_jobs()]
-    write_fig1(chain_gaps, chain_pts, square_gaps, square_pts)
+    write_fig1_chain(chain_gaps, chain_pts)
+    write_fig1_square(square_gaps, square_pts)
     print(f"--> 2501 Fig 1(d,e) done in {time.perf_counter()-t0:.1f}s")
 
 
@@ -1665,8 +1669,8 @@ def plot_fig5() -> None:
     ]:
         sub = twol[twol["sector"] == sec].sort_values("site")
         ax_b.plot(sub["site"], sub[key], f"-{mk}", color=col, mfc="white" if mk == "o" else col, ms=4.2, lw=1.2, label=lbl)
-    ax_b.set(xlim=(-10.5, 10.5), ylim=(-0.55, 0.55), xlabel="Site $j$", ylabel=r"$\Delta_j$", title=r"(b) Dual $\pi / 0$ junction ($N=120, U=2.0$)")
-    ax_b.legend(loc="center right", fontsize=7.4)
+    ax_b.set(xlim=(-10.5, 10.5), ylim=(-0.55, 0.68), xlabel="Site $j$", ylabel=r"$\Delta_j$", title=rf"(b) Dual $\pi / 0$ junction ($N={int(twol['N'].iloc[0])}, U=2.0$)")
+    ax_b.legend(loc="upper right", fontsize=7.4)
 
     ins = ax_b.inset_axes([0.15, 0.16, 0.35, 0.34])
     ins.set_facecolor("white")
@@ -2113,10 +2117,7 @@ def fig11_kondo_temperatures() -> list[dict]:
     # T_K vs J_K at U=0 from Eq. (53), T_K = [4 dm/dh_z]^{-1} with m = <s^z_imp>. The paper does not state how h_z
     # enters H (it cites its Ref. [80]); we use the library's H_Z = -h_z s^z_imp.
     dh = 2e-3
-    # The spin-symmetric seed (theta = pi/4) can relax to the hz = 0 triplet when the number of doubly occupied
-    # bath levels is odd (L = 2 mod 4; seen for the 55-orbit A1 block). A tilted impurity spinor breaks that
-    # symmetry, and every point checks that the hz = 0 state is the singlet (sum_chi = -3/4, triplet +1/4).
-    theta = 0.3 * math.pi
+    # Every point checks that the hz = 0 state is the singlet (sum_chi = -3/4, against +1/4 for the triplet).
 
     def kondo_temperatures(geom: str, make_H, seed, J_K_grid) -> list[dict]:
         rows, prev = [], seed
@@ -2139,19 +2140,19 @@ def fig11_kondo_temperatures() -> list[dict]:
 
     J_K_wide = [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]
     # 1D folded chain (L = 80): J_K = J.
-    seed1, sx1 = kp.kondo_singlet_seed(kp.folded_kondo_chain(80, 1.0, 1.0).h_bath, theta=theta)
+    seed1, sx1 = kp.kondo_singlet_seed(kp.folded_kondo_chain(80, 1.0, 1.0).h_bath)
     rows_tk = kondo_temperatures(
         "1D", lambda JK, hz: kp.folded_kondo_chain(80, JK, JK, hz=hz, sigma_x_imp=sx1), seed1, [2.0, 2.5, 3.0, 3.5, 4.0]
     )
     # Two leads coupled at their ends with W = J [[1, 1], [1, 1]]: only the even mode (c_L + c_R)/sqrt(2) couples,
     # an open chain of L_lead = 61 sites (odd, for an exact singlet seed) with coupling J_K = 2J.
     h_end = lattice.open_chain_hopping(61, t=1.0)
-    seed_2l, sx_2l = kp.kondo_singlet_seed(h_end, theta=theta)
+    seed_2l, sx_2l = kp.kondo_singlet_seed(h_end)
     rows_tk += kondo_temperatures("2leads", end_coupled(h_end, sx_2l), seed_2l, J_K_wide)
     # 2D at U = 0: only the A1 block of D4 couples to the central impurity. 19 x 19 has an odd A1 block (55 orbits),
     # which admits an exact half-filled singlet seed.
     h_A1 = kp.build_d4_square_geometry(19).h_blocks[0]
-    seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1, theta=theta)
+    seed_2d, sx_2d = kp.kondo_singlet_seed(h_A1)
     rows_tk += kondo_temperatures("2D", end_coupled(h_A1, sx_2d), seed_2d, J_K_wide)
     return rows_tk
 
