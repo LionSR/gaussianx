@@ -1,14 +1,16 @@
 # Views select whole groups or individual tags in display order.
 views:
   summary: [partial, theory]
-  comparisons: [partial, theory, open, inferred]
-  figure: [partial, theory, inferred]
-  ledger: [coverage, evidence, reason]
+  calculations: [compared, matched, partial, theory]
+  comparisons: [partial, theory, provenance, open, inferred]
+  figure: [partial, theory, provenance, inferred]
+  ledger: [coverage, provenance, evidence, reason]
   action: [work]
   inherit: [evidence]
   explore:
     [
       coverage,
+      provenance,
       severity,
       confidence,
       work,
@@ -27,16 +29,16 @@ views:
   overview: [s5, s4, s3, s2, s1, open]
   accent: [severity, open, performance]
   scores: [severity, confidence]
-  papers: [full, partial, unconfirmed, theory-paper]
+  papers: [full, calculated, unconfirmed, partial, theory-paper]
   review: [matched, verified, partial, inferred, open]
 
 # Only these tags are entered by hand. Task state and measured limits are derived.
 allow:
-  row: [coverage, reason]
+  row: [coverage, provenance, reason]
   part: [evidence, reason]
   task: [reason]
   note: [severity, confidence, evidence, reason, performance, support]
-  paper: [full, partial, unconfirmed, theory-paper]
+  paper: [full, calculated, unconfirmed, partial, theory-paper]
 
 roles:
   item: Item
@@ -62,10 +64,10 @@ groups:
       partial:
         label: Partial
         tone: amber
-        meaning: A different size, basis, sample or input, a subset of results or reused reference data limits the comparison.
+        meaning: Some of the target calculations are missing, stopped early or use a reduced system, basis or sample. The comparison identifies which ones.
       theory:
-        label: Theory only
-        tone: amber
+        label: Theory calculated
+        tone: neutral
         meaning: The calculation covers the theoretical curves. Measurements come from the paper.
       schematic:
         label: Schematic
@@ -75,6 +77,14 @@ groups:
         label: Reference only
         tone: neutral
         meaning: The table, calibration or measurement provides context for the calculation.
+
+  provenance:
+    title: Reference data
+    tags:
+      published:
+        label: Published reference
+        tone: neutral
+        meaning: A separate reference curve or set of measurements comes from a cited source. The target calculation is independent of those values.
 
   evidence:
     title: Evidence
@@ -252,11 +262,15 @@ groups:
         label: Full match
         plural: Full matches
         tone: teal
-        meaning: Every numerical figure and table agrees at the reported settings. Any label corrections are noted.
+        meaning: All target calculations agree at the reported settings, within the numerical uncertainty and the precision of the published data.
+      calculated:
+        label: Calculated
+        tone: blue
+        meaning: All target theoretical results were computed at the stated sizes and settings. This describes coverage. See individual comparisons for agreement and differences.
       unconfirmed:
         label: Unconfirmed
         tone: neutral
-        meaning: A result differs or a setting had to be inferred.
+        meaning: A discrepancy, an inferred setting or an unresolved convergence question prevents a verdict.
       theory-paper:
         label: Theory
         tone: neutral

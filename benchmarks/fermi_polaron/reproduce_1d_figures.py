@@ -849,13 +849,13 @@ def render_all_1d():
             ax_bot.yaxis.set_label_position("right")
             ax_bot.set_ylabel(r"$\nu_\omega\;(\mathrm{arb.\;u.})$", rotation=270, labelpad=11, fontsize=8.0)
             ax_bot.text(0.04, 0.93, lbls[2], transform=ax_bot.transAxes, fontsize=9.5, fontweight="bold", va="top")
-            ax_bot.text(0.62, 0.90, r"$Q = k_F$", transform=ax_bot.transAxes, fontsize=8.5, ha="center", va="top")
+            ax_bot.text(0.62, 0.90, r"$Q = Q^*$", transform=ax_bot.transAxes, fontsize=8.5, ha="center", va="top")
 
         fig.subplots_adjust(left=0.05, right=0.96, top=0.94, bottom=0.16)
         plotting.savefig(fig, OUT_DIR / "repro_2008_fig9_dos_masses.pdf", webp=ASSET_DIR / "repro_2008_fig9_dos_masses.webp", close=True)
 
         # =====================================================================
-        # FIG 10 — 2D DOS map at Q = k_F vs (M/m, omega t_F)
+        # FIG 10 — 2D DOS map at Q = Q^* vs (M/m, omega t_F)
         # =====================================================================
         print("Rendering 2008.02416 Fig. 10...", flush=True)
         fig, ax = plt.subplots(figsize=(7.2, 3.4), layout="none")
@@ -873,7 +873,7 @@ def render_all_1d():
         )
         ax.set_xlabel(r"$M / m$")
         ax.set_ylabel(r"$\omega t_F$")
-        ax.set_title(r"$\nu_\omega(Q = k_F)$", loc="center")
+        ax.set_title(r"$\nu_\omega(Q = Q^*)$", loc="center")
         cb10 = fig.colorbar(im10, ax=ax, fraction=0.036, pad=0.03)
         cb10.set_ticks([0.0, 0.5, 1.0])
         cb10.ax.set_title("(arb. u.)", fontsize=8.5, pad=6)

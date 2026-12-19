@@ -16,6 +16,7 @@ import msgspec
 import numpy as np
 from benchmark_audit import audit_digest, resolve_audit
 from benchmark_data import (
+    check_tags,
     DATA,
     ROOT,
     anchor,
@@ -26,6 +27,7 @@ from benchmark_data import (
     matching_rows,
     notes,
     observations,
+    paper_badges,
     read,
     row_anchor,
     rows,
@@ -566,6 +568,67 @@ class CatalogueTest(unittest.TestCase):
         page["papers"][0]["tags"] = []
         with self.assertRaisesRegex(ValueError, "reviewed"):
             check_page(page)
+
+    def test_reference_provenance_is_independent_of_coverage(self):
+        page = deepcopy(self.pages["geometry"])
+        row = next(r for r in rows(page) if r.get("refs"))
+        for assessment in ("full", "calculated"):
+            page["papers"][0]["tags"] = [assessment]
+            row["tags"] = ["matched", "published"]
+            check_page(page)
+            self.assertEqual(coverage_counts({"test": page}).by_tag[assessment], 1)
+            self.assertEqual(visible_tags(row, "ledger"), ["matched", "published"])
+            row["tags"] = ["partial", "published"]
+            with self.assertRaisesRegex(ValueError, "conflicts"):
+                coverage_counts({"test": page})
+
+    def test_complete_match_requires_comparisons_at_the_stated_settings(self):
+        page = deepcopy(self.pages["geometry"])
+        row = next(r for r in rows(page) if r.get("refs"))
+        for tags in (["compared", "published"], ["reference"], ["theory"]):
+            row["tags"] = tags
+            with self.assertRaises(ValueError):
+                coverage_counts({"test": page})
+        row["tags"] = ["matched", "published"]
+        row["refs"] = [row["refs"][0] + "(a)"]
+        self.assertEqual(coverage_counts({"test": page}).by_tag["full"], 1)
+        row["tags"] = ["reference", "published"]
+        with self.assertRaisesRegex(ValueError, "beside a calculation"):
+            check_tags(row, "row", "test")
+        row["tags"] = ["matched"]
+        page["content"].append({"ledger": {"rows": [{"tags": ["partial"]}]}})
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            coverage_counts({"test": page})
+
+    def test_a_panel_cannot_classify_another_paper(self):
+        page = {
+            "papers": [
+                {
+                    "arxiv": "1234.0001v1",
+                    "tags": ["partial"],
+                    "references": {"a": "F1"},
+                },
+                {
+                    "arxiv": "1234.0002v2",
+                    "tags": ["calculated"],
+                    "references": {"b": "F2"},
+                },
+            ],
+            "content": [
+                {
+                    "ledger": {
+                        "rows": [
+                            {"refs": ["a"], "tags": ["partial", "size"]},
+                            {"refs": ["b"], "tags": ["compared", "published"]},
+                        ]
+                    }
+                }
+            ],
+        }
+        self.assertEqual(paper_badges(page), [])
+        self.assertEqual(coverage_counts({"test": page}).by_tag["calculated"], 1)
+        page["papers"][1]["tags"] = ["partial"]
+        self.assertEqual(paper_badges(page), ["partial"])
 
     def test_bad_ledger_declarations_cannot_be_silently_rendered(self):
         for changes in (

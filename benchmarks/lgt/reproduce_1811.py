@@ -7,13 +7,9 @@ any ``1805.05190`` PDFs) and renders exact 1-to-1 layouts matching:
 - ``fig1_1811_u1.pdf``: 1x4 horizontal layout matching arXiv:1811.04899 Fig. 1(a-d).
 - ``fig2_1811_su2.pdf``: 1x3 horizontal layout matching arXiv:1811.04899 Fig. 2(a, c, d).
 
-Note on published source errata in arXiv:1811.04899:
-- Fig. 1(c) caption misprints ``g = 0.1`` whereas the plotted flux data are ``m = 0.1, g = 1``
-  (identical to arXiv:1805.05190 Fig. 3(b, e)).
-- Fig. 2(a) caption misprints ``m = 0.5, g = 1`` whereas the plotted static potential
-  (plateau ~ 2.76, sharp breaking at L/a = 8, C_2 jump from -0.75 to 0, even/odd s_1 flip)
-  is ``m = 1, g = 1`` (identical to arXiv:1805.05190 Fig. 4(a, j)), and the caption labels
-  the three panels ``(a)``, ``(c)``, ``(d)`` (omitting ``(b)``).
+For Fig. 1(c) the calculation uses g=1 from the longer paper. The caption
+gives g=0.1. In Fig. 2(a) the curve at m=1, g=1 is closer to the published
+plateau than the caption setting m=0.5, g=1. These choices are inferences.
 """
 
 from __future__ import annotations

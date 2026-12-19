@@ -239,6 +239,10 @@ def check_tags(item: dict, owner: str, path: str) -> None:
     for key in tags:
         if key not in config["allow"][owner]:
             raise ValueError(f"{path}: unknown or disallowed {owner} tag {key}")
+    if "published" in tags and set(tags) & {"schematic", "reference"}:
+        raise ValueError(
+            f"{path}: published describes a reference beside a calculation"
+        )
     chosen = item_tags(item)
     for kind, group in config["groups"].items():
         if group.get("exclusive") and len(group["tags"].keys() & set(chosen)) > 1:
@@ -277,16 +281,25 @@ def matching_rows(page: dict, refs: list[str]) -> list[dict]:
     return list(matches.values())
 
 
-def summary_tags(page: dict, paper: dict | None = None) -> list[str]:
-    by_ref = coverage(page)
-    return list(
-        dict.fromkeys(
-            key
-            for ref, row in by_ref.items()
-            if paper is None or reference(ref) in paper.get("references", {})
-            for key in visible_tags(row, "summary")
-        )
-    )
+def paper_badges(page: dict) -> list[str]:
+    """A topic card may only state a classification shared by all its papers."""
+    badges = {key for paper in page["papers"] for key in visible_tags(paper, "papers")}
+    return list(badges) if len(badges) == 1 else []
+
+
+def calculation_tags(page: dict, paper: dict) -> set[str]:
+    """Collect the primary calculations for one revision, including panel refs."""
+    references = paper.get("references", {})
+    labels = set()
+    for row in rows(page):
+        refs = targets(row)
+        if refs and any(reference(ref) in references for ref in refs):
+            labels.update(visible_tags(row, "calculations"))
+        elif not refs and "partial" in item_tags(row):
+            if len(page["papers"]) != 1:
+                raise ValueError("A partial calculation needs a paper reference")
+            labels.add("partial")
+    return labels
 
 
 def queue_tags(affected: list[dict], item: dict) -> list[str]:

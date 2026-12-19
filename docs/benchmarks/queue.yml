@@ -786,6 +786,10 @@ checks:
       source: AFQMC energies digitized from Fig. 4(a, b), or the authors' data
     observables: [ground-state energy, systematic error]
     compare: Compute the FGS error against the digitized AFQMC energies and compare with panels (c, d).
+    result:
+      outcome: verified
+      evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_comparison.csv
+      finding: The energies in (a,b) give all 26 ratios for $L=10$ in (c,d) within the propagated reading precision. The other three sizes have no Monte Carlo energy curve in (a,b).
 
   hackl-digitized-curves:
     page: instability

@@ -1,0 +1,95 @@
+r"""Read data back out of published figures.
+
+PDFs are opened with `pypdfium2 <https://pypdfium2.readthedocs.io>`_, and the
+strokes of a vector figure come straight from
+`pdfplumber <https://github.com/jsvine/pdfplumber>`_ (``page.curves``,
+``page.lines``), which needs no helper here. The functions below cover what is
+left for a bitmap: locating the axes frame, ticks and strokes, and calibrating
+pixels against tick values. Panel layouts, tick values and colour thresholds
+belong to the calling script.
+
+Images are ``(row, column, RGB)`` integer arrays on a 0-255 scale. Install the
+``digitize`` extra for the PDF readers and SciPy.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+from numpy.polynomial import Polynomial
+
+__all__ = ["calibrate", "centres", "dominant", "embedded_images", "frame", "misfit", "render", "runs"]
+
+
+def _rgb(bitmap) -> np.ndarray:
+    return np.asarray(bitmap.to_pil().convert("RGB")).astype(np.int32)
+
+
+def embedded_images(pdf: str | Path, page: int = 1) -> list[np.ndarray]:
+    """Bitmaps stored on one page of a PDF, at native resolution and in drawing order."""
+    import pypdfium2
+
+    with pypdfium2.PdfDocument(pdf) as document:
+        images = document[page - 1].get_objects(filter=[pypdfium2.raw.FPDF_PAGEOBJ_IMAGE])
+        return [_rgb(image.get_bitmap()) for image in images]
+
+
+def render(pdf: str | Path, dpi: int, page: int = 1) -> np.ndarray:
+    """Rasterize one page of a PDF."""
+    import pypdfium2
+
+    with pypdfium2.PdfDocument(pdf) as document:
+        return _rgb(document[page - 1].render(scale=dpi / 72))
+
+
+def runs(mask, gap: int = 0) -> list[tuple[int, int]]:
+    """Inclusive (first, last) index pairs of the consecutive true entries.
+
+    Runs separated by at most ``gap`` false entries are joined.
+    """
+    from scipy import ndimage
+
+    mask = np.asarray(mask, bool)
+    joined = ndimage.binary_closing(np.pad(mask, gap), np.ones(gap + 1))[gap : gap + mask.size]
+    return [(s.start, s.stop - 1) for (s,) in ndimage.find_objects(ndimage.label(joined)[0])]
+
+
+def centres(mask, gap: int = 0) -> np.ndarray:
+    """Midpoints of the :func:`runs` of a mask."""
+    return np.array([(first + last) / 2 for first, last in runs(mask, gap)])
+
+
+def frame(dark, cover: float = 0.5) -> tuple[float, float, float, float]:
+    """Centres (left, right, top, bottom) of the lines of the leftmost axes frame.
+
+    A frame line is a run of columns or rows whose dark share exceeds
+    ``cover``. The first two vertical lines bound the axes, so a colour bar to
+    their right is ignored.
+    """
+    dark = np.asarray(dark)
+    columns, rows = centres(dark.mean(axis=0) > cover), centres(dark.mean(axis=1) > cover)
+    if len(columns) < 2 or len(rows) < 2:
+        raise ValueError(f"No axes frame: {len(columns)} vertical, {len(rows)} horizontal lines.")
+    return columns[0], columns[1], rows[0], rows[-1]
+
+
+def dominant(image, channel: str, by: float) -> np.ndarray:
+    """Mask where one of "red", "green", "blue" exceeds both others by more than ``by``."""
+    k = ("red", "green", "blue").index(channel)
+    others = np.delete(image[..., :3], k, axis=-1).max(axis=-1)
+    return image[..., k] - others > by
+
+
+def calibrate(positions, values) -> Polynomial:
+    """Least-squares line from pixel or page positions to the plotted values.
+
+    The result is callable and ``abs(axis.coef[1])`` is the size of one pixel
+    in data units. Calibrate a logarithmic axis on the exponents of its ticks.
+    """
+    return Polynomial.fit(positions, values, 1).convert()
+
+
+def misfit(axis: Polynomial, positions, values) -> float:
+    """Largest distance of the calibration marks from the line, in pixels."""
+    return float(abs(axis(np.asarray(positions, float)) - values).max() / abs(axis.coef[1]))

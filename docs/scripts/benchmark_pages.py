@@ -26,7 +26,7 @@ from benchmark_data import (
     reference,
     row_anchor,
     state,
-    summary_tags,
+    paper_badges,
     tag_config,
     target_label,
     targets,
@@ -200,7 +200,7 @@ TEMPLATES.globals.update(
     tag_config=tag_config,
     vocabulary=vocabulary,
     visible_tags=visible_tags,
-    summary_tags=summary_tags,
+    paper_badges=paper_badges,
     state=state,
     filter_link=filter_link,
     limit_label=limit_label,
@@ -353,7 +353,7 @@ def paper_page(
         columns=DEFAULT_COLUMNS,
         results=coverage(page),
         related={
-            card["coverage"]: summary_tags(catalog()[card["coverage"]])
+            card["coverage"]: paper_badges(catalog()[card["coverage"]])
             for block in page["content"]
             for card in block.get("gallery", [])
             if "coverage" in card

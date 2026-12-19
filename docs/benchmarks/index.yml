@@ -14,11 +14,11 @@ running: |-
   ```
 
 coverage: |-
-  We count each paper once. A {tag:partial} comparison uses a different size, basis, sample or input, omits a result or reuses published reference data.
+  We count each paper once. The [classification protocol](protocol.md#classifying-a-reproduction) distinguishes the calculation, the sources of the reference data and the independent audit.
 
-  A {tag:full} requires agreement across every numerical figure and table at the reported settings. We note any label corrections. {tag:unconfirmed} means a result differs or a setting had to be inferred. {tag:theory-paper} papers have no numerical figures or tables.
+  {tag:calculated} covers every target theoretical result at the stated settings. {tag:full} also requires quantitative agreement throughout. {tag:unconfirmed} identifies a discrepancy or an unresolved choice of settings. {tag:partial} identifies a missing or reduced calculation. {tag:theory-paper} identifies a paper without numerical targets.
 
-  Figure and table numbers follow the cited arXiv version. Each comparison lists the calculations, independent checks and published reference curves.
+  {tag:published} marks comparison data from another source. Using an experimental measurement or a published Monte Carlo curve as a reference leaves the coverage of the theoretical calculation unchanged.
 
 # One entry per topic directory, in the order of the sidebar and the paper index.
 # The records in each directory choose their own position with `order`.

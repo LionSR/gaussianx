@@ -12,7 +12,7 @@ papers:
     authors: Dolgirev et al. (2021)
     comparison: Figs. 1–10
     coverage: |-
-      Published sizes and cutoffs. Figs. 5–7 reuse the literature Bethe-ansatz curves, and the Fig. 3 peak heights depend on a spectral window the paper does not state.
+      The Fig. 3 bath has the published 251 fermions. In Figs. 1, 9 and 10 the response calculation retains 46 of 204 empty orbitals. Figs. 5–7 use published Bethe-ansatz curves. The spectral window for Fig. 3 is unspecified.
     references:
       2008-fig1: S2.F1
       2008-fig2: S3.F2
@@ -29,7 +29,7 @@ papers:
     anchor: arxiv220910998-2d-fermi-polaron-in-and-out-of-equilibrium
     authors: Qu et al. (2022)
     comparison: Figs. 1–3, 5–7
-    coverage: 2D polaron and molecule energies on radial and Cartesian grids. Fig. 2a omits the Monte Carlo and Chevy reference curves.
+    coverage: In two dimensions Figs. 5–6 use $\delta_p=k_F/20$ in place of $k_F/40$. Fig. 7 uses a reduced excitation basis.
     references:
       2209-eq13: S2.EGx7
       2209-eq21: S2.E21
@@ -59,10 +59,10 @@ notes:
     parts:
       - title: $\omega_{k_F}$ vs. $\omega_{\mathrm{pm}}$ in [Fig. 1(e)][2008-fig1]
         body: |-
-          Exact linearized Hartree–Fock RPA (`rpa_collective_modes_1d`, verified to $< 10^{-12}$ against `tangent.linearize`) runs at $\gamma = 5, N = 51, \Lambda = 5k_F$. Across $M/m \in [0.5, 2.25]$, the collective peak sits at $\omega_{k_F} t_F = 0.535, 0.640, 0.690\text{–}0.720, 0.740, 0.785, 0.815, 0.835, 0.860$. These values closely track the red RPA squares in published Figs. 1(b), 1(d), 1(e), [9][2008-fig9], and [10][2008-fig10]. By contrast, the plasmon–magnon difference $\omega_{\mathrm{pm}} = E_p(k_F) - E_m(k_F) = 1.0 - E_m(k_F)$ equals $0.407, 0.498, 0.567, 0.620, 0.662, 0.695, 0.722, 0.745$. This matches published Fig. 1(a) ($\approx 0.56$) and the dashed vertical $\omega_{\mathrm{pm}}$ line in published [Fig. 3(f)][2008-fig3] ($\approx 0.57$). Yet it sits systematically $\approx 0.13\,E_F$ below the linearized RPA peak across all $M/m$. The offset persists at $N = 101$ ($\omega_{k_F} = 0.705$ vs. $\omega_{\mathrm{pm}} = 0.586$). In published Fig. 1(e), grey diamonds labeled $\omega_{\mathrm{pm}}$ sit right on the RPA squares near $0.55\text{–}0.90$. Our Fig. 1(e) plots both exact curves.
+          Linearized Hartree–Fock in a reduced particle–hole basis (`rpa_collective_modes_1d`, checked against `tangent.linearize` on a separate $N=3$ example with frequency tolerance $10^{-11}$) runs at $\gamma = 5, N = 51, \Lambda = 5k_F$. Across $M/m \in [0.5, 2.25]$, the collective peak sits at $\omega_{k_F} t_F = 0.535, 0.640, 0.690\text{–}0.720, 0.740, 0.785, 0.815, 0.835, 0.860$. These values closely track the red RPA squares in published Figs. 1(b), 1(d), 1(e), [9][2008-fig9], and [10][2008-fig10]. For the local estimate of the plasmon–magnon difference we use $E_p(k_F)=E_F$ and the magnon energy at the finite-ring maximum $Q^*$. In units of $E_F$ the difference $1-E_m(Q^*)/E_F$ equals $0.407, 0.498, 0.567, 0.620, 0.662, 0.695, 0.722, 0.745$. This matches published Fig. 1(a) ($\approx 0.56$) and the dashed vertical $\omega_{\mathrm{pm}}$ line in published [Fig. 3(f)][2008-fig3] ($\approx 0.57$). Yet it sits systematically $\approx 0.13\,E_F$ below the linearized RPA peak across all $M/m$. In published Fig. 1(e), grey diamonds labeled $\omega_{\mathrm{pm}}$ sit right on the RPA squares near $0.55\text{–}0.90$. Our Fig. 1(e) shows both calculations with the stated truncation.
       - title: Finite-$N$ zero-group-velocity point $Q^*$ (Figs. 1b–e, [2][2008-fig2], 9, 10)
         body: |-
-          On a finite odd-$N$ ring ($N = 51$), the magnon maximum $Q^*$ where $P_f(Q^*) = Q^*$ shifts by $O(1/N)$ to $Q^* \approx 1.03\text{–}1.06\,k_F$. At literal $Q = k_F$, the difference $Q - P_f$ has the opposite sign. We evaluate the RPA cuts and the Fig. 2 soft quench ($\gamma = 6 \to 5$) at $Q^*$. This reproduces the sharp RPA peak and the exact dipole sign and amplitude of Fig. 2.
+          On a finite odd-$N$ ring ($N = 51$), the magnon maximum $Q^*$ where $P_f(Q^*) = Q^*$ shifts by $O(1/N)$ to $Q^* \approx 1.03\text{–}1.06\,k_F$. At literal $Q = k_F$, the difference $Q - P_f$ has the opposite sign. The RPA cuts use the computed $Q^*$. For equal masses the stored value is $1.03633k_F$, while the quench in Fig. 2 uses $Q=1.06 k_F$.
       - title: External comparison curves & finite-$N$ spectroscopy
         body: |-
           In `2008.02416`, external Bethe-ansatz curves for $G_2(x)$ ([Fig. 5][2008-fig5]), $n_k(Q)$ ([Fig. 6][2008-fig6]), and quantum flutter ([Fig. 7][2008-fig7]) are literature reference overlays, not NGS outputs. The same holds for external DMC and Chevy-ansatz curves in `2209.10998` Fig. 2(a). Exact McGuire BA curves and points are still computed analytically in Figs. 1a, [4][2008-fig4], 5, and [8][2008-fig8]. Fig. 3(c–f) uses the published $N = 251$ and $T = 140\,t_F$, well below the finite-size revival time $\pi N / 2 \approx 394\,t_F$.
@@ -72,7 +72,7 @@ notes:
     refs: [2008-fig3]
     tags: [s2, c3, missing]
     body: |-
-      The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ but integrates only to $T = 140\,t_F$ and does not state a damping or window. Peak positions do not depend on it; heights do. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.13$ against our $1.17$–$1.21$). No single $\eta$ gives both published heights, so the paper probably used a different window. Our Fig. 3(e, f) uses $\eta = 0.008\,E_F$ in both panels, so the peak heights differ from the published ones and only the peak positions are compared.
+      The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ but integrates only to $T = 140\,t_F$ and does not state a damping or window. As the damping increases, the threshold peak moves by one frequency step, from $0.184$ to $0.188\,E_F$. Its height is more sensitive. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.13$ against our $1.17$–$1.21$). None of these three choices of $\eta$ gives both published heights. Our Fig. 3(e, f) uses $\eta = 0.008\,E_F$ in both panels, so the peak heights differ from the published ones and only the peak positions are compared.
 
   - id: note-use-a-negative-sign-for-recoil-exchange-in-the-2d-model
     note: Use a negative sign for recoil exchange in the 2D model
@@ -86,7 +86,7 @@ notes:
     tags: [convention, basis]
     refs: [2209-fig2, 2209-fig1]
     body: |-
-      In the radial $N_f + 1$ molecular sector ([Fig. 2a][2209-fig2]), we subtract the discrete added Fermi-surface bin energy $\varepsilon_{N_F} = p_{N_F}^2 / (2 m_b)$ rather than continuum $E_F$. This removes a finite-$\delta_p$ offset of $\Delta x_c \approx 0.08$ at $\delta_p = k_F/20$ and gives $x_c = 2.232$ on the exact Fig. 2(a) grid ($\delta_p = k_F/40$). In [Fig. 1][2209-fig1], gaussianx uses a circular momentum disk $|\mathbf{k}| \le 5 k_F$ (`5013` modes, `N_F = 197`). This reproduces the heavy-impurity transition $x_c = 1.375$ (paper: $1.37$) and $(E_{k_F} - E_0)/E_F \in [-0.0148, +0.0380]$, with a $\approx 0.02$ shift in $\mathcal{Z}(0)$ relative to a square cutoff box.
+      In the radial $N_f + 1$ molecular sector ([Fig. 2a][2209-fig2]) we subtract the energy $p_{N_F}^2/(2m_b)$ of the first added bin. At $\delta_p=k_F/40$ this gives $x_c=2.232$ and subtracting the continuum $E_F$ gives $2.307$. At $\delta_p=k_F/20$ and cutoff $40k_F$ the two values are $2.151$ and $2.296$. The disk $|\mathbf{k}| < 5 k_F$ in [Fig. 1][2209-fig1] has 5013 modes and $N_F=197$. The heavy-impurity crossing is $x_c=1.375$, compared with $1.37$ in the paper.
 
 content:
   - section: Coverage Summary
@@ -134,11 +134,12 @@ content:
           result: |-
             5 panels: repulsive $\gamma=+5$ magnon/plasmon dispersion ($N=51,101$ vs. BA), 2D RPA DOS $\nu(\omega,Q)$, $Q=0$ & $Q^*$ cuts ($\omega_{k_F}t_F = 0.69$–$0.72$), and mass-ratio scan $M/m \in [0.5, 2.25]$.
           refs: [2008-fig1]
-          tags: [compared]
+          tags: [partial, basis]
+          detail: The response calculation retains 46 of 204 empty orbitals.
         - paper: "`2008.02416`"
           type: Numerical
           result: |-
-            Soft quench $\gamma = 6 \to 5$ at $Q^* \approx 1.06 k_F$: $\delta G_2(x,t)$ dipole map and $x_0 k_F = -1.5$ oscillation $(-0.647, +0.545)\times 10^{-2}$ with Fourier peak at $\omega_{k_F}$.
+            Soft quench $\gamma = 6 \to 5$ at $Q = 1.06 k_F$: $\delta G_2(x,t)$ dipole map and $x_0 k_F = -1.5$ oscillation $(-0.647, +0.545)\times 10^{-2}$ with an unresolved frequency difference.
           refs: [2008-fig2]
           tags: [compared]
         - paper: "`2008.02416`"
@@ -176,12 +177,14 @@ content:
           type: Numerical
           result: 6-panel 2D RPA DOS maps and $Q=0, Q^*$ cuts for light ($M=0.5m$, $\omega_{k_F}t_F = 0.535$) and heavy ($M=2m$, $\omega_{k_F}t_F = 0.835$) impurities.
           refs: [2008-fig9]
-          tags: [compared]
+          tags: [partial, basis]
+          detail: The response calculation retains 46 of 204 empty orbitals.
         - paper: "`2008.02416`"
           type: Numerical
           result: 2D collective-mode DOS map $\nu_\omega(Q^* \approx k_F)$ vs. $(M/m, \omega t_F)$ across $M/m \in [0.5, 2.0]$.
           refs: [2008-fig10]
-          tags: [compared]
+          tags: [partial, basis]
+          detail: The response calculation retains 46 of 204 empty orbitals.
         - paper: "`2209.10998`"
           type: Numerical
           result: |-
@@ -193,8 +196,8 @@ content:
           result: |-
             Equal-mass radial polaron vs. molecule energy on exact grid ($k_\Lambda = 20k_F, \delta_p = k_F/40, n_\Lambda=8$): polaron min $-0.7260\,E_F$, crossing $x_c = 2.232$ (paper: $\approx 2.2$).
           refs: [2209-fig2]
-          tags: [compared]
-          detail: Panel (a)
+          tags: [compared, published]
+          detail: The Monte Carlo and Chevy reference curves appear only in the original panel (a).
         - paper: "`2209.10998`"
           type: Numerical
           result: Residues $\mathcal{Z}$ (molecular & polaronic inset), $\mathcal{Z}_B$, and Yosida $\mathcal{Z}_M$ across all 3 grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40,20),(20,40),(40,40)\}$ + continuum extrapolation.
@@ -210,23 +213,26 @@ content:
           type: Numerical
           result: 3×2 polaronic Ramsey $S(t)$, $\mathcal{A}(\omega)$, and real-space density heatmaps $\delta\rho(r,t)$ at $(k_F a_{\mathrm{2D}})^{-1} = 1$ ($\max\delta\rho = 2.90\,k_F^2$) and $4$ ($\max\delta\rho = 1.70\,k_F^2$).
           refs: [2209-fig5]
-          tags: [compared]
+          tags: [partial, size]
+          detail: Momentum spacing $\delta_p=k_F/20$ here and $k_F/40$ in the paper.
         - paper: "`2209.10998`"
           type: Numerical
           result: 3×2 molecular RF $S_B(t)$, $\mathcal{A}_B(\omega)$, and real-space density heatmaps $\delta\rho(r,t)$ at $x = 1$ ($\min\delta\rho = -12.45\,k_F^2$) and $4$ ($\min\delta\rho = -0.404\,k_F^2$).
           refs: [2209-fig6]
-          tags: [compared]
+          tags: [partial, size]
+          detail: Momentum spacing $\delta_p=k_F/20$ here and $k_F/40$ in the paper.
         - paper: "`2209.10998`"
           type: Numerical
           result: 2D radial $K_0=0$ collective-mode RPA DOS $\nu(\omega)$ for $g=0$ and $(k_F a_{\mathrm{2D}})^{-1} = 1, 4$, confirming smooth collapse onto the free continuum peaking at $\omega/E_F \approx 3.4$.
           refs: [2209-fig7]
-          tags: [compared]
+          tags: [partial, basis]
+          detail: The response calculation retains 45 empty orbitals per channel.
 
   - text: |-
       A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
   - text: |-
-      gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). The reported ground states used Riemannian conjugate gradients on the Grassmann manifold. The current solver uses Optax L-BFGS with the same orbital preconditioner expressed in local coordinates. Excitations use exact linearized RPA (verified to $< 10^{-12}$ against `tangent.linearize`), and real-time dynamics use implicit-midpoint Woodbury propagators.
+      gaussianx supports 1D rings (`FermiPolaron1D`), 2D radial angular-momentum channels (`FermiPolaron2DRadial`), and 2D Cartesian disks at finite momentum (`FermiPolaron2DCartesian`). The reported ground states used Riemannian conjugate gradients on the Grassmann manifold. The current solver uses Optax L-BFGS with the same orbital preconditioner expressed in local coordinates. The excitation spectra use a truncated particle–hole basis. In one dimension the calculation retains 46 of 204 empty orbitals. In two dimensions it retains 45 per radial channel out of 90, or 89 for the molecular channel at $n=0$. The one-dimensional cuts in Figs. 9 and 10 use $Q^*$ in the finite ring. The [chain archive](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/fermi_polaron_1d_cache.npz) and [radial and Cartesian archive](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/fermi_polaron_2d_cache.npz) omit solver residuals for the initial quench state and radial energy sweeps. Their convergence cannot be established from the saved data. For Fig. 3 the [run summaries](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_ramsey.json), [time traces](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_ramsey_traces.csv), [spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_ramsey_spectra.csv) and [initial-state checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/data_2008/fig3_sensitivity.json) are separate.
 
   - divider: true
 
@@ -248,7 +254,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig1_main.webp
         alt: gaussianx 2008.02416 Fig. 1
       result: |-
-        In (a), NGS matches exact McGuire BA to $0.6\%$ at $N = 101$ ($E_m(k_F) = 0.4304\,E_F$ vs. BA $0.4278\,E_F$; $0.4473\,E_F$ at $N = 51$). It also matches the finite-ring kinetic shift $4E_F/N$ at $Q = 2k_F$ ($0.0781$ at $N = 51$, $0.0395$ at $N = 101$). Panels (b–d) reproduce the V-shaped 2D RPA collective branch, the smooth $Q = 0$ continuum, and the sharp peak at $\omega_{k_F} t_F = 0.720$ near $Q^* = 1.036 k_F$. That peak is not stable at the $0.03$ level: at $M = m$ the $Q^*$ cut has two modes, at $0.690$ and $0.720$, of similar weight, and which is higher depends on $Q^*$ in the fourth digit. A rerun of `reproduce_1d_figures.py` on 2026-12-19 found $Q^* = 1.03614\,k_F$ instead of $1.03633\,k_F$ (the bisection uses capped solves) and the peak at $0.690$, the value Fig. 10 shows at $M/m = 1$. The ground states behind panels (b–e) and Fig. 10, including the $Q^*$ bisection, are step-capped solves with loose tolerances (`reproduce_1d_figures.py`: $100$–$400$ iterations at tol $10^{-6}$–$10^{-9}$) whose convergence is not checked. Their energies are therefore variational upper bounds, the states may be unconverged, and the $Q^*$ values and the $0.690$/$0.720$ peaks are not converged results; a converged rerun is queued (`dolgirev-collective-mode`). All other peak positions and $Q^*$ values in the saved 1D data agree with that rerun to $5\times 10^{-4}$, and the DOS heights at $Q^*$ to within $4\%$. Panel (e) plots both the exact RPA peak $\omega_{k_F}$ ($0.535 \to 0.860$) and the dispersion gap $\omega_{\mathrm{pm}} = E_p - E_m$ ($0.407 \to 0.745$). They show the $\sim 0.13\,E_F$ offset noted above. Neither paper states a broadening. The RPA modes are broadened by Gaussians of width $0.045\,E_F$ in the map (b) and $0.032\,E_F$ in the cuts (c, d) and in the peak search for (e); the maps are normalized to their maximum and the cuts are in arbitrary units, so only peak positions are compared.
+        In (a), NGS matches exact McGuire BA to $0.6\%$ at $N = 101$ ($E_m(k_F) = 0.4304\,E_F$ vs. BA $0.4278\,E_F$; $0.4473\,E_F$ at $N = 51$). It also matches the finite-ring kinetic shift $4E_F/N$ at $Q = 2k_F$ ($0.0781$ at $N = 51$, $0.0395$ at $N = 101$). Panels (b–d) reproduce the V-shaped 2D RPA collective branch, the smooth $Q = 0$ continuum, and the sharp peak at $\omega_{k_F} t_F = 0.720$ near $Q^* = 1.036 k_F$. The equal-mass cut in (d) has a single maximum at $0.720$, whereas the separately computed point in (e) has its maximum at $0.690$. The ground states behind panels (b–e) and Fig. 10, including the $Q^*$ bisection, are step-capped solves with loose tolerances (`reproduce_1d_figures.py`: $100$–$400$ iterations at tol $10^{-6}$–$10^{-9}$) whose convergence is not checked. Their energies are therefore variational upper bounds, the states may be unconverged, and the $Q^*$ values and the $0.690$/$0.720$ peaks are not converged results; a converged rerun is queued (`dolgirev-collective-mode`). Panel (e) plots both the peak of the truncated RPA spectrum $\omega_{k_F}$ ($0.535 \to 0.860$) and the dispersion gap $\omega_{\mathrm{pm}} = E_p - E_m$ ($0.407 \to 0.745$). They show the $\sim 0.13\,E_F$ offset noted above. Neither paper states a broadening. The RPA modes are broadened by Gaussians of width $0.045\,E_F$ in the map (b) and $0.032\,E_F$ in the cuts (c, d) and in the peak search for (e); the maps are divided by their 99th percentile and clipped at one and the cuts are in arbitrary units, so only peak positions are compared.
 
   - section: Fig. 2 — Real-Time Soft Quench $\delta G_2(x, t)$ Dipole Oscillation
     id: 2008-fig2
@@ -266,7 +272,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig2_soft_quench.webp
         alt: gaussianx 2008.02416 Fig. 2
       result: |-
-        We start from the converged $\gamma = 6$ ground state and evolve under $H_{\gamma=5}$ at $Q = 1.06 k_F \approx Q^*$. Unitary Woodbury midpoint steps ($\Delta t = 0.05\,t_F$, 500 steps) reproduce the parity-odd dipole wave in space and time ($\delta G_2 \in [-6.61, +6.62]\times 10^{-3}$). Panel (b) matches the $x_0 k_F = -1.5$ trace lobe for lobe ($\delta G_2 \times 10^2 \in [-0.647, +0.545]$). Its Fourier peak sits directly at $\omega_{k_F} / 2\pi$. The inset Fourier transform uses an exponential window $e^{-0.08\,t/t_F}$ (not stated in the paper) and is normalized to unit height, so only its peak position is compared.
+        We start from the variational state at $\gamma = 6$ and evolve under $H_{\gamma=5}$ at $Q = 1.06 k_F \approx Q^*$. Unitary Woodbury midpoint steps ($\Delta t = 0.05\,t_F$, 500 steps) reproduce the parity-odd dipole wave in space and time ($\delta G_2 \in [-6.61, +6.62]\times 10^{-3}$). Panel (b) matches the $x_0 k_F = -1.5$ trace lobe for lobe ($\delta G_2 \times 10^2 \in [-0.647, +0.545]$). The Fourier peak at $0.09766/t_F$ and the marker at $0.11459/t_F$ differ by less than the resolution $1/(25t_F)$. The quench momentum $1.06k_F$ differs from the saved equal-mass $Q^*=1.03633k_F$.
 
   - section: Fig. 3(c–f) — Ramsey Interferometry $\mathcal{S}(t)$ and RF Absorption Spectra $\mathcal{A}_\omega$
     id: 2008-fig3
@@ -284,9 +290,9 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig3_ramsey.webp
         alt: gaussianx 2008.02416 Fig. 3(c-f)
       result: |-
-        `benchmarks/fermi_polaron/ramsey_1d.py` evolves the Fermi sea under $H_Q$ with `evolve_1d_ramsey` at the published $N = 251$, $\Lambda = 5 k_F$ and $T = 140\,t_F$ ($\Delta t = 0.05\,t_F$, 2800 implicit-midpoint Woodbury steps), conserving unitarity to $8.3\times 10^{-13}$ and energy to $4.2\times 10^{-4}$. The ground-state overlaps are $R_0 = 0.600$ and $R_{k_F} = 4.12\times 10^{-3}$; the text gives $R_0 \simeq 0.6$ and $R_{k_F} = 4\times 10^{-3}$. At $Q = 0$, $|\mathcal{S}(t)|$ decays monotonically to $0.560$ at $t = 140\,t_F$ and $\mathcal{A}_\omega$ has one quasiparticle peak at the ground-state frequency. At $Q = k_F$, $|\mathcal{S}(t)|$ falls within about $10\,t_F$ onto a slow tail, and $\mathcal{A}_\omega$ has the threshold peak at $\omega t_F = 0.188$ and a broad collective maximum below the plasmon–magnon gap $\omega_{\mathrm{pm}} t_F = 0.596$ (dashed line), as in the published panel (f). That maximum has two nearly equal tops, at $0.508$ and $0.548$, about $2\pi/T = 0.045$ apart (the ripple of the finite window $T$), so its position is resolved only to about $0.04\,E_F$. Both spectra use a Lorentzian damping $\eta = 0.008\,E_F$; the peak heights ($16.9$ at $Q = 0$, $1.29$ and $1.17$ for the threshold peak and the collective maximum at $Q = k_F$) depend on this window, which the paper does not state (see the note on the spectral window). The same $\eta$ is used for both panels. It was carried over from the earlier $N = 151$ figure, where it had been chosen so that the $Q = 0$ peak came close to the published height; at $N = 251$ it gives $16.9$ against about $24$, and heights are not compared.
+        `benchmarks/fermi_polaron/ramsey_1d.py` evolves the Fermi sea under $H_Q$ with `evolve_1d_ramsey` at the published $N = 251$, $\Lambda = 5 k_F$ and $T = 140\,t_F$ ($\Delta t = 0.05\,t_F$, 2800 implicit-midpoint Woodbury steps), conserving unitarity to $8.3\times 10^{-13}$ and energy to $4.2\times 10^{-4}$. The ground-state overlaps are $R_0 = 0.600$ and $R_{k_F} = 4.12\times 10^{-3}$; the text gives $R_0 \simeq 0.6$ and $R_{k_F} = 4\times 10^{-3}$. At $Q = 0$, $|\mathcal{S}(t)|$ decays nearly monotonically to $0.560$ at $t = 140\,t_F$ and $\mathcal{A}_\omega$ has one quasiparticle peak at the ground-state frequency. At $Q = k_F$, $|\mathcal{S}(t)|$ falls within about $10\,t_F$ onto a slow tail, and $\mathcal{A}_\omega$ has the threshold peak at $\omega t_F = 0.188$ and a broad collective maximum below the plasmon–magnon gap $\omega_{\mathrm{pm}} t_F = 0.596$ (dashed line), as in the published panel (f). That maximum has two nearly equal tops, at $0.508$ and $0.548$, about $2\pi/T = 0.045$ apart (the ripple of the finite window $T$), so its position is resolved only to about $0.04\,E_F$. Both spectra use a Lorentzian damping $\eta = 0.008\,E_F$; the peak heights ($16.9$ at $Q = 0$, $1.29$ and $1.17$ for the threshold peak and the collective maximum at $Q = k_F$) depend on this window, which the paper does not state (see the note on the spectral window). The same $\eta$ is used for both panels. It was carried over from the earlier $N = 151$ figure, where it had been chosen so that the $Q = 0$ peak came close to the published height; at $N = 251$ it gives $16.9$ against about $24$, and heights are not compared.
 
-        Convergence: from $N = 151$ to $201$ to $251$ the residues fall as $R_0 = 0.634, 0.615, 0.600$ and $R_{k_F} = 6.99, 5.19, 4.12 \times 10^{-3}$ (orthogonality catastrophe), while the threshold peak and both tops of the collective maximum move by at most $0.008\,E_F$ (twice the frequency grid step). The ripple in $|\mathcal{S}(t)|$ at $Q = k_F$ after $t \approx 100\,t_F$ on the $N = 151$ ring is absent at $N = 251$. Halving the step to $\Delta t = 0.025\,t_F$ changes $|\mathcal{S}(t)|$ by at most $6\times 10^{-4}$ and moves the peaks by at most one grid step ($0.004\,E_F$); the phase of $\mathcal{S}$ drifts by $0.28$ ($Q = 0$) and $0.49$ ($Q = k_F$) at $t = 140\,t_F$. Doubling the cutoff to $\Lambda = 10 k_F$ changes $|\mathcal{S}(t)|$ by up to $0.025$ ($Q = 0$) and $0.029$ ($Q = k_F$) and raises $R_0$ to $0.623$, a cutoff dependence of about $4\%$; the published $R_0 \simeq 0.6$ is for the published $\Lambda = 5 k_F$. At $\Lambda = 10 k_F$ the $Q = k_F$ ground state (converged after 3726 iterations of the conjugate-gradient solver used for these runs, residual $4\times 10^{-11}$) gives $R_{k_F} = 4.13\times 10^{-3}$, $0.1\%$ above the $\Lambda = 5 k_F$ value, and lowers $\omega_{\mathrm{pm}} t_F$ from $0.596$ to $0.580$. The threshold peak stays at $\omega t_F = 0.188$; the two tops of the collective maximum sit at $0.508$ and $0.544$, now with the lower one slightly higher, and the maximum stays below $\omega_{\mathrm{pm}}$. At $N = 251$ the $Q = k_F$ ground state does not depend on the start: warm, $10^{-12}$-perturbed and Fermi-sea starts converge to the same energy to 13 digits and the same residue to $5\times 10^{-8}$ (relative).
+        Convergence: from $N = 151$ to $201$ to $251$ the residues fall as $R_0 = 0.634, 0.615, 0.600$ and $R_{k_F} = 6.99, 5.19, 4.12 \times 10^{-3}$ (orthogonality catastrophe), while the threshold and collective peak frequencies move by at most $0.008\,E_F$ (two frequency steps). Doubling the cutoff to $\Lambda = 10 k_F$ at $N=251$ raises $R_0$ to $0.623$, a cutoff dependence of about $4\%$; the published $R_0 \simeq 0.6$ is for the published $\Lambda = 5 k_F$. At $\Lambda = 10 k_F$ the $Q = k_F$ ground state (residual $4\times 10^{-11}$) gives $R_{k_F} = 4.13\times 10^{-3}$, $0.1\%$ above the $\Lambda = 5 k_F$ value, and lowers $\omega_{\mathrm{pm}} t_F$ from $0.596$ to $0.580$. The threshold peak stays at $\omega t_F = 0.188$; the collective maximum at $0.508$ is still below $\omega_{\mathrm{pm}}$. At $N = 251$ the $Q = k_F$ ground state does not depend on the start: warm, $10^{-12}$-perturbed and Fermi-sea starts converge to the same energy to 13 digits and the same residue to $5\times 10^{-8}$ (relative).
 
   - section: Fig. 4 — Attractive Polaron Dispersion ($\gamma = -5$)
     id: 2008-fig4
@@ -304,7 +310,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig4_attr.webp
         alt: gaussianx 2008.02416 Fig. 4
       result: |-
-        `solve_1d_polaron` ($N = 51, 101$, $\Lambda = 10 k_F$) uses bidirectional continuation across the $Q = k_F$ branch crossing. It reproduces the sharp attractive cusp at $Q = k_F$. We find $E_m(k_F) = 0.8415\,E_F$ ($N = 51$) and $0.8420\,E_F$ ($N = 101$), within $1.0\%$ of exact McGuire BA ($0.8339\,E_F$). At $Q = 2k_F$, it matches the $O(1/N)$ finite-size offset ($0.0782$ at $N = 51$, $0.0396$ at $N = 101$).
+        `solve_1d_polaron` ($N = 51, 101$, $\Lambda = 10 k_F$) uses continuation from both directions across the $Q = k_F$ branch crossing. Only the lower energy is retained at each point. It reproduces the sharp attractive cusp at $Q = k_F$. We find $E_m(k_F) = 0.8415\,E_F$ ($N = 51$) and $0.8420\,E_F$ ($N = 101$), within $1.0\%$ of exact McGuire BA ($0.8339\,E_F$). At $Q = 2k_F$, it matches the $O(1/N)$ finite-size offset ($0.0782$ at $N = 51$, $0.0396$ at $N = 101$).
 
   - section: Fig. 5 — Static Impurity–Fermion Pair Correlator $G_2(x)$ ($\gamma = \pm 10$)
     id: 2008-fig5
@@ -358,7 +364,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig7_dynamics.webp
         alt: gaussianx 2008.02416 Fig. 7
       result: |-
-        Unitary Woodbury midpoint propagation reproduces the quantum flutter in panel (a). The overshoot minima $P_{\mathrm{imp}}/k_F = 0.157, 0.111, 0.023$ occur near $t \approx 2.3\text{–}3.5\,t_F$. By $t = 20\,t_F$, the momentum settles onto a nonzero asymptotic plateau of $0.14\text{–}0.18\,k_F$. In panels (b, c), the host-gas momentum shifts span $[-0.90, +1.42]$ at $t = 5\,t_F$ and $[-2.52, +2.12]$ at $t = 25\,t_F$. They match the published blue NGS markers point by point.
+        Unitary Woodbury midpoint propagation reproduces the quantum flutter in panel (a). The overshoot minima $P_{\mathrm{imp}}/k_F = 0.157, 0.111, 0.023$ occur at $t/t_F=3.650,2.675,2.325$, respectively. At the endpoint $t = 20\,t_F$ the momentum lies in the range $0.14\text{–}0.18\,k_F$. In panels (b, c), the host-gas momentum shifts span $[-0.90, +1.42]$ at $t = 5\,t_F$ and $[-2.52, +2.12]$ at $t = 25\,t_F$. The comparison with the published markers is visual.
 
   - section: Fig. 8 — Orthogonality Catastrophe, Ground-State Energy, and Effective Mass
     id: 2008-fig8
@@ -376,7 +382,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig8_residue.webp
         alt: gaussianx 2008.02416 Fig. 8
       result: |-
-        All three panels match published Fig. 8. On the left, power-law fits across $N \in \{25, 51, 101, 201\}$ give Anderson orthogonality exponents $\alpha(M = m) = 0.1050 < \alpha(M = \infty) = 0.1250$. On the right, raising the cutoff $\Lambda$ from $5 k_F$ to $10 k_F$ deepens $E_0(\gamma = -10)/E_F$ from $-4.231$ to $-4.906$ (toward BA $-5.818$). At $\gamma = +10$, we get $E_0(+10)/E_F = 0.783$ (BA $0.751$). The effective mass $m_{\mathrm{eff}}/m$ approaches the BA curve from both sides. We find $1.362$ (BA $1.399$) at $\gamma = -10$ and $1.893$ (BA $1.815$) at $\gamma = +10$.
+        The comparison with all three panels of Fig. 8 is visual. On the left, power-law fits across $N \in \{25, 51, 101, 201\}$ give Anderson orthogonality exponents $\alpha(M = m) = 0.1050 < \alpha(M = \infty) = 0.1250$. On the right, raising the cutoff $\Lambda$ from $5 k_F$ to $10 k_F$ deepens $E_0(\gamma = -10)/E_F$ from $-4.231$ to $-4.906$ (toward BA $-5.818$). At $\gamma = +10$, we get $E_0(+10)/E_F = 0.783$ (BA $0.751$). The effective mass $m_{\mathrm{eff}}/m$ approaches the BA curve from both sides. We find $1.362$ (BA $1.399$) at $\gamma = -10$ and $1.893$ (BA $1.815$) at $\gamma = +10$.
 
   - section: Fig. 9 — 2D Collective-Mode DOS Maps for $M = 0.5m$ and $M = 2m$
     id: 2008-fig9
@@ -394,7 +400,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig9_dos_masses.webp
         alt: gaussianx 2008.02416 Fig. 9
       result: |-
-        Linearized RPA DOS maps (`rpa_collective_modes_1d`) match all six panels of published Fig. 9. For the light impurity ($M = 0.5m$), they capture the bright low-frequency arch at $\omega_{k_F} t_F = 0.535$ and the secondary shoulder near $0.75$. For the heavy impurity ($M = 2m$), they capture the sharper, higher-frequency collective resonance at $\omega_{k_F} t_F = 0.835$. Neither paper states a broadening. The RPA modes are broadened by Gaussians of width $0.045\,E_F$ in the maps (a, d) and $0.032\,E_F$ in the cuts (b, c, e, f); the maps are normalized to their maximum and the cuts are in arbitrary units, so only peak positions are compared.
+        Linearized RPA DOS maps (`rpa_collective_modes_1d`) are compared visually with the six panels of Fig. 9. For the light impurity ($M = 0.5m$), they capture the bright low-frequency arch at $\omega_{k_F} t_F = 0.535$ and the secondary shoulder near $0.75$. For the heavy impurity ($M = 2m$), they capture the sharper, higher-frequency collective resonance at $\omega_{k_F} t_F = 0.835$.
 
   - section: Fig. 10 — Collective-Mode DOS vs. Impurity Mass Ratio $M/m$
     id: 2008-fig10
@@ -412,7 +418,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2008_fig10_dos_mass_map.webp
         alt: gaussianx 2008.02416 Fig. 10
       result: |-
-        Warm-continued RPA sweeps at $Q^*$ cover 21 mass ratios in $[0.5, 2.0]$. They reproduce the continuous, bright collective-mode ridge. Its frequency rises monotonically from $\omega t_F \approx 0.55$ at $M/m = 0.5$, through $0.69$ at $M/m = 1.0$, to $0.84$ at $M/m = 2.0$. The map uses a Gaussian broadening of width $0.045\,E_F$ (the paper states none) and is normalized to its maximum, and the ridge is located with width $0.032\,E_F$, so only the ridge frequency is compared.
+        The $Q^*$ cuts cover 21 mass ratios from $0.5$ to $2.0$ in steps of $0.075$. The adjacent values $0.95$ and $1.025$ bracket equal masses. The collective ridge rises from about $0.55$ to $0.84$ in units of $E_F$. The map uses Gaussian broadening $0.045\,E_F$ and divides by the 99th percentile before clipping at one. Only the ridge frequency is compared.
 
   - divider: true
 
@@ -434,7 +440,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2209_fig1_heavy.webp
         alt: gaussianx 2209.10998 Fig. 1
       result: |-
-        `FermiPolaron2DCartesian.box` uses the exact paper grid resolution ($k_\Lambda = 5 k_F, \delta_p = k_F / 8$, 5013 modes, $N_F = 197$). It compares all five dispersion curves in (a). In (b), the linear energy difference $(E_{k_F} - E_0)/E_F$ runs from $+3.795\times 10^{-2}$ ($x = 1.1$) to $-1.483\times 10^{-2}$ ($x = 1.5$). The first-order crossing occurs at $(k_F a_{\mathrm{2D}})^{-1}_c = 1.375$ (paper: $1.37$). Panel (c) matches the residue contrast: $\mathcal{Z}(0)$ drops from $0.314$ to $0.209$, while $\mathcal{Z}(k_F)$ stays near zero ($0.0115 \to 0.0066$).
+        `FermiPolaron2DCartesian.box` uses the exact paper grid resolution ($k_\Lambda = 5 k_F, \delta_p = k_F / 8$, 5013 modes, $N_F = 197$). Panel (a) shows the lower energy of competing continuations. The discarded branches are unavailable. In (b), the linear energy difference $(E_{k_F} - E_0)/E_F$ runs from $+3.795\times 10^{-2}$ ($x = 1.1$) to $-1.483\times 10^{-2}$ ($x = 1.5$). The first-order crossing occurs at $(k_F a_{\mathrm{2D}})^{-1}_c = 1.375$ (paper: $1.37$). Panel (c) matches the residue contrast: $\mathcal{Z}(0)$ drops from $0.314$ to $0.209$, while $\mathcal{Z}(k_F)$ stays near zero ($0.0115 \to 0.0066$).
 
   - section: Fig. 2(a) — Equal-Mass 2D Polaron vs. Molecule Ground-State Energy Crossing
     id: 2209-fig2
@@ -447,13 +453,13 @@ content:
         image: dolgirev_qu_fermi_polaron/orig_2209_fig2_crossing.webp
         alt: Published 2209.10998 Fig. 2
         caption: |-
-          Comparison to existing methods. (a) Energies of polaronic and molecular states versus $(k_F a_{\mathrm{2D}})^{-1}$ for equal masses $m_{\mathrm{imp}} = m_b$ ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$), compared against diffusion Monte Carlo (Vlietinck et al.) and Chevy-ansatz calculations (Parish & Levinsen 2013); the NGS transition lies near $(k_F a_{\mathrm{2D}})^{-1} = 2.2$. (b, c) Conceptual schematics of polaronic and molecular states.
+          Comparison to existing methods. (a) Energies of polaronic and molecular states versus $(k_F a_{\mathrm{2D}})^{-1}$ for equal masses $m_{\mathrm{imp}} = m_b$ ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$), compared against diagrammatic Monte Carlo (Vlietinck et al.) and Chevy-ansatz calculations (Parish & Levinsen 2013); the NGS transition lies near $(k_F a_{\mathrm{2D}})^{-1} = 2.2$. (b, c) Conceptual schematics of polaronic and molecular states.
       calculation:
         label: a
         image: dolgirev_qu_fermi_polaron/repro_2209_fig2_crossing.webp
         alt: gaussianx 2209.10998 Fig. 2(a)
       result: |-
-        `FermiPolaron2DRadial` runs on the exact paper grid ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$). The polaronic branch hits a minimum of $-0.7260\,E_F$ at $x = 0.65$ (printed $-0.72\,E_F$). The polaron–molecule crossing sits at $(k_F a_{\mathrm{2D}})^{-1}_c = 2.232$ and $(E - E_{\mathrm{FS}} + E_B)/E_F = -0.3519$ (printed $\approx 2.2, -0.35$). At $x = 4.0$, the molecular energy is $-0.4957\,E_F$ (printed $-0.496\,E_F$).
+        `FermiPolaron2DRadial` runs on the exact paper grid ($k_\Lambda = 20 k_F$, $\delta_p = k_F / 40$, $n_\Lambda = 8$). The polaronic branch hits a minimum of $-0.7260\,E_F$ at $x = 0.65$ (printed $-0.72\,E_F$). The polaron–molecule crossing sits at $(k_F a_{\mathrm{2D}})^{-1}_c = 2.232$ and $(E - E_{\mathrm{FS}} + E_B)/E_F = -0.3519$ (printed $\approx 2.2, -0.35$). At $x = 4.0$, the molecular energy is $-0.4957\,E_F$ locally. The published endpoint reads $-0.499\pm0.007$ in the same units, allowing half the line width.
 
   - section: |-
       Fig. 3 — Quasiparticle and Molecular Residues: Grid Convergence & Continuum Extrapolation
@@ -472,7 +478,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2209_fig3_residues.webp
         alt: gaussianx 2209.10998 Fig. 3
       result: |-
-        We solve on all three paper grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40, 20), (20, 40), (40, 40)\}$ and apply bilinear Richardson continuum extrapolation ($k_\Lambda \to \infty, \delta_p \to 0$). The continuum residues match every curve and inset at $x = 1, 2, 4$. Molecular $\mathcal{Z}$ vanishes rapidly ($0.045 \to 0.006 \to 0.0006$), while polaronic $\mathcal{Z}$ decays smoothly ($0.458 \to 0.208 \to 0.062$). Meanwhile, the molecular overlaps grow: $\mathcal{Z}_B = 0.317 \to 0.606 \to 0.830$ and $\mathcal{Z}_M = 0.714 \to 0.763 \to 0.832$.
+        We solve on all three paper grids $(k_\Lambda/k_F, k_F/\delta_p) \in \{(40, 20), (20, 40), (40, 40)\}$ and apply bilinear Richardson continuum extrapolation ($k_\Lambda \to \infty, \delta_p \to 0$). We compare the continuum residues visually at $x = 1, 2, 4$. Molecular $\mathcal{Z}$ vanishes rapidly ($0.045 \to 0.006 \to 0.0006$), while polaronic $\mathcal{Z}$ decays smoothly ($0.458 \to 0.208 \to 0.062$). Meanwhile, the molecular overlaps grow: $\mathcal{Z}_B = 0.317 \to 0.606 \to 0.830$ and $\mathcal{Z}_M = 0.714 \to 0.763 \to 0.832$.
 
   - section: Fig. 5 — 2D Polaronic Ramsey Spectroscopy and Real-Space Density Dynamics $\delta\rho(r, t)$
     id: 2209-fig5
@@ -485,12 +491,12 @@ content:
         image: dolgirev_qu_fermi_polaron/orig_2209_fig5_pol_ramsey.webp
         alt: Published 2209.10998 Fig. 5
         caption: |-
-          Polaronic spectral properties. Left (a–c) and right (d–f) panels correspond to the polaronic ground state $(k_F a_{\mathrm{2D}})^{-1} = 1$ and the molecular ground state $(k_F a_{\mathrm{2D}})^{-1} = 4$, respectively. Panels (c) and (f) display the evolution of the real-space density $\delta\rho(r, t) = \rho(r, t) - \rho(r, 0)$ in units of $k_F^2$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $n_\Lambda = 8$).
+          Polaronic spectral properties. Left (a–c) and right (d–f) panels correspond to the polaronic ground state $(k_F a_{\mathrm{2D}})^{-1} = 1$ and the molecular ground state $(k_F a_{\mathrm{2D}})^{-1} = 4$, respectively. Panels (c) and (f) display the evolution of the real-space density $\delta\rho(r, t) = \rho(r, t) - \rho(r, 0)$ in units of $k_F^2$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $\delta_p=k_F/40$, $n_\Lambda = 8$).
       calculation:
         image: dolgirev_qu_fermi_polaron/repro_2209_fig5_pol_ramsey.webp
         alt: gaussianx 2209.10998 Fig. 5
       result: |-
-        `evolve_2d_radial_ramsey` ($k_\Lambda = 20 k_F, \delta_p = k_F / 20, n_\Lambda = 8, T E_F = 25$) conserves unitarity to $\le 9.6\times 10^{-13}$ and energy to $\le 2.3\times 10^{-5}$. At $x = 1$, we find $|S(T)| = 0.513$, with $\mathcal{A}(\omega)$ peaks at the attractive ($-2.63\,E_F$) and repulsive ($+1.77\,E_F$) polarons. The real-space fermion pileup in (c) reaches $\max\delta\rho = 2.90\,k_F^2$ (published $[0, 3]$ color scale). At $x = 4$, $|S(T)| = 0.726$ and $\mathcal{A}(\omega)$ resolves all three peaks: molecule ($-32.27\,E_F$), attractive polaron ($-30.87\,E_F$), and repulsive polaron ($+1.70\,E_F$). Rapid coherent beating in (f) reaches $\max\delta\rho = 1.70\,k_F^2$ (published $[0, 2]$). The paper states no damping for $\mathcal{A}(\omega)$. We use a Lorentzian damping $\eta = 0.20\,E_F$ in (b) and $\eta = 0.14\,E_F$ in (e), chosen per panel to reproduce the published peak heights, so agreement in height is by construction and only peak positions are a test. With these values the repulsive-polaron peak in (b) is $0.237$, and the attractive-polaron peak in (e) is $0.105$; the attractive-polaron peak in (b) ($0.88$) and the repulsive-polaron peak in (e) ($1.68$) run above the published axis range $0.4$, and the molecule peak in (e) is weak (about $0.03$).
+        `evolve_2d_radial_ramsey` ($k_\Lambda = 20 k_F, \delta_p = k_F / 20, n_\Lambda = 8, T E_F = 25$) conserves unitarity to $\le 9.6\times 10^{-13}$ and energy to $\le 2.35\times 10^{-5}$. The calculated spectra use widths $0.20 E_F$ in (b) and $0.14 E_F$ in (e). Both widths were chosen to match the published peak heights. The vertical scale ends at $0.40$ and clips both maxima, so the comparison concerns peak positions. At $x = 1$, we find $|S(T)| = 0.513$, with $\mathcal{A}(\omega)$ peaks at the attractive ($-2.63\,E_F$) and repulsive ($+1.77\,E_F$) polarons. The real-space fermion pileup in (c) reaches $\max\delta\rho = 2.90\,k_F^2$ (published $[0, 3]$ color scale). At $x = 4$, $|S(T)| = 0.726$ and $\mathcal{A}(\omega)$ resolves all three peaks: molecule ($-32.27\,E_F$), attractive polaron ($-30.87\,E_F$), and repulsive polaron ($+1.70\,E_F$). Rapid coherent beating in (f) reaches $\max\delta\rho = 1.70\,k_F^2$ (published $[0, 2]$).
 
   - section: Fig. 6 — 2D Molecular RF Spectroscopy and Real-Space Density Dynamics $\delta\rho(r, t)$
     id: 2209-fig6
@@ -503,12 +509,12 @@ content:
         image: dolgirev_qu_fermi_polaron/orig_2209_fig6_mol_rf.webp
         alt: Published 2209.10998 Fig. 6
         caption: |-
-          Same as Fig. 5, showing molecular spectral properties starting from an initial tightly bound dimer with $(k_F a_X)^{-1} = 4$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $n_\Lambda = 8$).
+          Same as Fig. 5, showing molecular spectral properties starting from an initial tightly bound dimer with $(k_F a_X)^{-1} = 4$ ($m_{\mathrm{imp}} = m_b$, $k_\Lambda = 20 k_F$, $\delta_p=k_F/40$, $n_\Lambda = 8$).
       calculation:
         image: dolgirev_qu_fermi_polaron/repro_2209_fig6_mol_rf.webp
         alt: gaussianx 2209.10998 Fig. 6
       result: |-
-        We initialize `evolve_2d_radial_ramsey` in `molecular_wavefunction_radial(kind="B", inv_kFa_X=4.0)`. Evolution conserves unitarity to $\le 9.7\times 10^{-13}$ and energy to $\le 2.1\times 10^{-4}$. At $x = 1$, $|S_B(T)| = 0.351$, and $\mathcal{A}_B(\omega)$ peaks at $-1.88\,E_F$ with a broad positive continuum tail. Rapid dimer expansion depletes short-range density in (c) to $\min\delta\rho = -12.45\,k_F^2$ (published $[-12, 0]$ scale). At $x = 4$, $|S_B(T)| = 0.830$ oscillates coherently at $-32.30\,E_F$. Panel (f) shows weak density relaxation to $\min\delta\rho = -0.404\,k_F^2$ (published $[-0.5, 0]$). $\mathcal{A}_B(\omega)$ uses a Lorentzian damping $\eta = 0.14\,E_F$ in both (b) and (e) (the paper states none), chosen together with Fig. 5 to reproduce the published peak heights, so agreement in height is by construction and only peak positions are a test.
+        We initialize `evolve_2d_radial_ramsey` in `molecular_wavefunction_radial(kind="B", inv_kFa_X=4.0)`. The spectral broadening $0.14 E_F$ was chosen to resemble Fig. 6. The heights therefore provide no independent check. Evolution conserves unitarity to $\le 9.7\times 10^{-13}$ and energy to $\le 2.1\times 10^{-4}$. At $x = 1$, $|S_B(T)| = 0.351$, and $\mathcal{A}_B(\omega)$ peaks at $-1.88\,E_F$ with a broad positive continuum tail. Rapid dimer expansion depletes short-range density in (c) to $\min\delta\rho = -12.45\,k_F^2$ (published $[-12, 0]$ scale). At $x = 4$, $|S_B(T)| = 0.830$ oscillates coherently at $-32.30\,E_F$. Panel (f) shows weak density relaxation to $\min\delta\rho = -0.404\,k_F^2$ (published $[-0.5, 0]$).
 
   - section: Fig. 7 — 2D Collective-Mode Density of States $\nu(\omega)$ at $K_0 = 0$
     id: 2209-fig7
@@ -526,7 +532,7 @@ content:
         image: dolgirev_qu_fermi_polaron/repro_2209_fig7_cm_dos.webp
         alt: gaussianx 2209.10998 Fig. 7
       result: |-
-        We solve the exact 2D radial $K_0 = 0$ RPA problem in even and odd angular-momentum sectors. Diagonalization uses Cholesky symmetric reduction (Eqs. 28–31 of `2209.10998`). All three curves collapse onto the smooth free-fermion continuum. Their peaks sit at $\omega / E_F = 3.40, 3.35, 3.50$. Unlike 1D (`arXiv:2008.02416` Fig. 1), no sharp discrete collective peak appears. The paper states no broadening. The RPA modes are broadened by Gaussians of width $0.28\,E_F$ for $g = 0$ and $0.22\,E_F$ for $(k_F a_{\mathrm{2D}})^{-1} = 1$ and $4$, and all three curves are divided by the $g = 0$ maximum. The relative heights depend on these widths, and the reason for the different width at $g = 0$ is not recorded, so only peak positions and the absence of a sharp peak are compared.
+        We solve the truncated 2D radial $K_0 = 0$ RPA problem in even and odd angular-momentum sectors. We linearize as in Eqs. (27)–(29) and use a Cholesky factorization for the resulting eigenvalue problem. The three spectra use widths $0.28$, $0.22$ and $0.22$ in units of $E_F$. We divide by the maximum of the free spectrum. Their peaks sit at $\omega / E_F = 3.40, 3.35, 3.50$. Unlike 1D (`arXiv:2008.02416` Fig. 1), no sharp discrete collective peak appears.
 
 comparison:
   order: 130
@@ -547,9 +553,14 @@ comparison:
       coverage: fermi-polaron.2008-fig3
       limits: >-
         1D dispersion matches exact McGuire
-        Bethe Ansatz to `0.6%–1.0%`; RPA collective peak at `0.69`–`0.72` (two nearby modes; see Fig. 1) against `0.71`; 2D radial
+        Bethe Ansatz to `0.6%–1.0%`; RPA collective peak at `0.69`–`0.72` (two separate cuts in Fig. 1) against `0.71`; 2D radial
         equal-mass crossing at `x_c = 2.232` (`E = -0.352 E_F`, $\delta_p = k_F/40$ on an NVIDIA V100
         GPU) matches `2.2` (`-0.35 E_F`). The recoil exchange in [Eq. (21)][fermi-polaron.2209-eq21]
-        agrees with the derivative of [Eq. (24)][fermi-polaron.2209-eq24]. The 2D
-        heavy-impurity Cartesian grid runs at full `k_lam = 8 k_F, dp = k_F/10` (`x_c = 1.551`,
-        finite-momentum $K_0=k_F$ minimum, unitarity $\sim 2.3\times 10^{-13}$).
+        agrees with the derivative of [Eq. (24)][fermi-polaron.2209-eq24].
+
+audit:
+  date: 2026-12-19
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/dolgirev_qu_fermi_polaron.md
+  digest: sha256:2a191b8cf2e9f81e

@@ -1,9 +1,9 @@
 """Reproduce Shi, He, Liu & Zhang (arXiv:2308.06700, NJP 25, 093049, 2023).
 
 Computes all 6 numerical figures (Figs. 1–6) for the 1D and 2D attractive and
-particle–hole-dual repulsive Fermi–Hubbard models; Fig. 4(c–d) is not reproduced:
+particle–hole-dual repulsive Fermi–Hubbard models. Figures distinguish local results and published references.
 
-- Stage 1 (Fig. 1): Exact Eq. (16) two-body binding energy (1D & 2D TDL) vs.
+- Stage 1 (Fig. 1): Exact Eq. (23) two-body binding energy (1D & 2D TDL) vs.
   fixed-density FGS on 1D L = 20, 40, 60 and 2D L = 4, 6, 8, 10 (with zoom insets
   and real-space Riemannian cross-checks).
 - Stage 2 (Figs. 2–3): 1D spin-balanced ground-state energy per site, systematic
@@ -13,8 +13,8 @@ particle–hole-dual repulsive Fermi–Hubbard models; Fig. 4(c–d) is not repr
 - Stage 3 (Figs. 4–5): 2D spin-balanced ground-state energy per site and double
   occupancy for rho = 1/4, 1/2 across L = 4, 6, 8, 10, with the double occupancy
   against published AFQMC anchors, plus Fig. 5(c) L = 10 sweep over rho = 0.05..0.40
-  against Hartke et al. (2022) optical-lattice measurements. No AFQMC energies are
-  stored, so Fig. 4 shows the FGS energies only.
+  against Hartke et al. (2022) optical-lattice measurements. The L = 10 error
+  uses the energy curves of Fig. 4(a,b), independently of Fig. 4(c,d).
 - Stage 4 (Fig. 6): Spin-imbalanced attractive Hubbard model (rho_dn = 1 - rho_up)
   in 1D (L = 40, 60) and 2D (L = 10) via partial particle–hole duality, comparing
   unrestricted FFLO FGS and collinear stripe FGS against exact 1D Bethe Ansatz,
@@ -49,6 +49,11 @@ from gaussianx import plotting
 from gaussianx.models import hubbard_fgs as hf
 from gaussianx.experiment import write_rows
 
+if __package__:
+    from .compare_2308_06700 import compare, error_vs_publication, published
+else:
+    from compare_2308_06700 import compare, error_vs_publication, published
+
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2308"
 PDF_DIR = OUT_DIR / "figs_2308"
@@ -61,33 +66,18 @@ U_INT_GRID = np.arange(-12, 1, dtype=np.float64)
 # optical-lattice experiments from Hartke 2022, Boll 2016, Cocchi-Kohl 2016)
 # ---------------------------------------------------------------------------
 
-# 2D AFQMC double occupancy d from Shi et al. Fig. 5(a, b) for U/t = -12, ..., 0
-QMC_2D_DOUBLE_OCC: dict[str, dict[int, list[float]]] = {
-    "0.25": {
-        4: [0.22819, 0.22448, 0.21970, 0.21382, 0.20608, 0.19609, 0.18232, 0.16542, 0.14594, 0.12617, 0.10733, 0.08995, 0.06250],
-        6: [0.22809, 0.22413, 0.21923, 0.21315, 0.20455, 0.19317, 0.17780, 0.15695, 0.13182, 0.10937, 0.09120, 0.07577, 0.06250],
-        8: [0.22826, 0.22422, 0.21959, 0.21313, 0.20492, 0.19422, 0.18026, 0.16223, 0.14127, 0.11908, 0.09890, 0.08115, 0.06250],
-        10: [0.22811, 0.22433, 0.21959, 0.21305, 0.20519, 0.19403, 0.17971, 0.16085, 0.13874, 0.11622, 0.09481, 0.07637, 0.06250],
-    },
-    "0.50": {
-        4: [0.47072, 0.46737, 0.46253, 0.45524, 0.44639, 0.43502, 0.42159, 0.40445, 0.38511, 0.36283, 0.33991, 0.31349, 0.25000],
-        6: [0.47050, 0.46734, 0.46218, 0.45530, 0.44638, 0.43459, 0.41939, 0.40176, 0.37949, 0.35317, 0.32593, 0.29826, 0.25000],
-        8: [0.47036, 0.46710, 0.46229, 0.45565, 0.44585, 0.43408, 0.41795, 0.39991, 0.37589, 0.34888, 0.31981, 0.29069, 0.25000],
-        10: [0.47117, 0.46712, 0.46214, 0.45506, 0.44603, 0.43360, 0.41859, 0.39901, 0.37493, 0.34628, 0.31611, 0.28668, 0.25000],
-    },
-}
-
 # Cold-atom 2D attractive optical-lattice double occupancy from Hartke et al. (2022)
-# as plotted in Shi et al. Fig. 5(c) across rho = 0.05..0.40
+# as plotted in Shi et al. Fig. 5(c) across rho = 0.05..0.40. The colours of
+# the crosses identify rho. The two rightmost columns lack the rho=0.40 point.
 HARTKE_2022_EXP: dict[float, list[tuple[float, float]]] = {
-    0.05: [(-11.93, 0.03976), (-8.44, 0.03515), (-5.76, 0.02727), (-3.97, 0.01425)],
-    0.10: [(-11.93, 0.08502), (-8.44, 0.07461), (-5.76, 0.05789), (-3.97, 0.03824), (-2.82, 0.01308), (-1.97, 0.00978)],
-    0.15: [(-11.93, 0.12837), (-8.44, 0.12017), (-5.76, 0.09161), (-3.97, 0.06485), (-2.82, 0.02925), (-1.97, 0.02539)],
-    0.20: [(-11.93, 0.17841), (-8.44, 0.16807), (-5.76, 0.13299), (-3.97, 0.09457), (-2.82, 0.05177), (-1.97, 0.04626)],
-    0.25: [(-11.93, 0.22696), (-8.44, 0.21264), (-5.76, 0.17380), (-3.97, 0.13834), (-2.82, 0.07958), (-1.97, 0.06792)],
-    0.30: [(-11.93, 0.28025), (-8.44, 0.25941), (-5.76, 0.22600), (-3.97, 0.18487), (-2.82, 0.11818), (-1.97, 0.09912)],
-    0.35: [(-11.93, 0.32979), (-8.44, 0.31444), (-5.76, 0.27204), (-3.97, 0.22797), (-2.82, 0.15673), (-1.97, 0.13744)],
-    0.40: [(-11.93, 0.37484), (-8.44, 0.36582), (-5.76, 0.32218), (-3.97, 0.26580), (-2.82, 0.19938), (-1.97, 0.17860)],
+    0.05: [(-11.93, 0.03976), (-8.44, 0.03515), (-5.76, 0.02727), (-3.97, 0.01425), (-2.82, 0.01308), (-1.97, 0.00978)],
+    0.10: [(-11.93, 0.08502), (-8.44, 0.07461), (-5.76, 0.05789), (-3.97, 0.03825), (-2.82, 0.02925), (-1.97, 0.02539)],
+    0.15: [(-11.93, 0.12837), (-8.44, 0.12017), (-5.76, 0.09161), (-3.97, 0.06485), (-2.82, 0.05177), (-1.97, 0.04626)],
+    0.20: [(-11.93, 0.17841), (-8.44, 0.16807), (-5.76, 0.13299), (-3.97, 0.09457), (-2.82, 0.07958), (-1.97, 0.06792)],
+    0.25: [(-11.93, 0.22696), (-8.44, 0.21264), (-5.76, 0.17380), (-3.97, 0.13834), (-2.82, 0.11818), (-1.97, 0.09912)],
+    0.30: [(-11.93, 0.28025), (-8.44, 0.25941), (-5.76, 0.22600), (-3.97, 0.18487), (-2.82, 0.15673), (-1.97, 0.13744)],
+    0.35: [(-11.93, 0.32978), (-8.44, 0.31444), (-5.76, 0.27204), (-3.97, 0.22797), (-2.82, 0.19938), (-1.97, 0.17860)],
+    0.40: [(-11.93, 0.37484), (-8.44, 0.36582), (-5.76, 0.32218), (-3.97, 0.26580)],
 }
 
 # Cold-atom 2D repulsive half-filled double occupancy d_tilde from Shi et al. Fig. 6(d)
@@ -359,6 +349,7 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
     out: dict[str, np.ndarray] = {"U": U_INT_GRID}
     csv_rows: list[list[object]] = []
 
+    paper = published()
     with jax.enable_x64():
         for rho, rkey, rtag in [(0.25, "0.25", "qtr"), (0.50, "0.50", "half")]:
             for L in (4, 6, 8, 10):
@@ -368,7 +359,8 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
                     res = hf.solve_balanced_hubbard_fgs((L, L), rho=rho, U=float(u), method="bcs")
                     e_gs[idx] = float(res.observables.energy_per_site)
                     d_gs[idx] = float(res.observables.double_occupancy)
-                d_qmc = np.array(QMC_2D_DOUBLE_OCC[rkey][L], dtype=np.float64)
+                u_ref, d_qmc, _ = paper["5a" if rho == 0.25 else "5b", "QMC", L, rho]
+                np.testing.assert_array_equal(u_ref, U_INT_GRID)
 
                 out[f"e_gs_{rtag}_L{L}"] = e_gs
                 out[f"d_gs_{rtag}_L{L}"] = d_gs
@@ -400,6 +392,7 @@ def compute_stage3_2d(force: bool = False) -> dict[str, np.ndarray]:
         OUT_DIR / "2308_06700_fig4_5_2d.csv",
         csv_rows,
         ["rho", "L", "U", "E_GS_per_site", "d_GS", "d_QMC_ref"],
+        lineterminator="\n",
     )
     print(
         f"[Stage 3] 2D FGS + QMC/Hartke comparison done in {dt:.2f}s",
@@ -695,26 +688,44 @@ def plot_fig3(s2: dict[str, np.ndarray]) -> None:
 
 
 def plot_fig4(s3: dict[str, np.ndarray]) -> None:
-    """FGS energy per site for L = 4..10; the paper's AFQMC energies and errors are not stored."""
-    U = s3["U"]
-    styles = [(4, "#A2142F", "o"), (6, "#1E824C", "x"), (8, "#0072BD", "+"), (10, "#181818", "s")]
+    """Compare the two measured energies before consulting the error panels."""
+    u = s3["U"]
+    paper = published()
+    colors = ("#B6482D", "#22815F", "#2B68A2", "#2B2C32")
     with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(7.4, 2.9), sharex=True)
-        for ax, (rtag, title, ylim, plbl) in zip(axes, [
-            ("qtr", r"$\rho = 1/4$", (-3.5, -0.5), "(a)"),
-            ("half", r"$\rho = 1/2$", (-7.0, -1.0), "(b)"),
-        ], strict=True):
-            for L, clr, mk in styles:
-                ax.plot(U, s3[f"e_gs_{rtag}_L{L}"], color=clr, ls="-", marker=mk, ms=4.0, mfc="none", mew=0.95,
-                        lw=1.1, label=f"$L={L}$")
-            ax.set_title(title, loc="center", fontsize=10.5)
-            ax.set_ylim(*ylim)
-            ax.set_xlim(-12.0, 0.0)
-            ax.set_xlabel(r"$U/t$")
-            ax.text(0.95, 0.07, f"FGS {plbl}", transform=ax.transAxes, ha="right", fontsize=9.5)
-        axes[0].set_ylabel(r"$E/L^2$")
-        axes[0].legend(loc="upper left", frameon=True, framealpha=0.9, edgecolor="#CCCCCC", fontsize=8.0)
-        plotting.savefig(fig, PDF_DIR / "repro_2308_fig4.pdf", webp=WEB_DIR / "repro_2308_fig4.webp", close=True)
+        fig, axes = plt.subplots(2, 2, figsize=(7.8, 5.2), sharex=True, layout="constrained")
+        for j, (tag, rho, title) in enumerate((
+            ("qtr", 0.25, r"$\rho = 1/4$"),
+            ("half", 0.5, r"$\rho = 1/2$"),
+        )):
+            energy, error = axes[:, j]
+            grid, qmc, uncertainty = paper["4a" if j == 0 else "4b", "QMC", 10, rho]
+            np.testing.assert_array_equal(u, grid)
+            e = s3[f"e_gs_{tag}_L10"]
+            energy.plot(u, e, c="#1C5678", label="Gaussian, this work", lw=1.6)
+            energy.plot(u, qmc, ls="none", marker="o", ms=4, c="#B6482D", mfc="white",
+                        label="QMC, published")
+            energy.set_title(title + r", $L=10$", fontsize=10)
+            energy.text(.04, .92, "(" + "ab"[j] + ")", transform=energy.transAxes,
+                        ha="left", va="top")
+            for L, color in zip((4, 6, 8, 10), colors, strict=True):
+                x, y, _ = paper["4c" if j == 0 else "4d", "error", L, rho]
+                error.plot(x, 100*y, c=color, ls="--", lw=1.15, label=f"$L={L}$")
+            ratio, _ = error_vs_publication(e, qmc, uncertainty)
+            error.plot(u, 100*ratio, ls="none", marker="o", ms=4, mec=colors[-1],
+                       mfc="white", mew=1, label="$L=10$, this work")
+            error.text(.04, .92, "(" + "cd"[j] + ")", transform=error.transAxes,
+                       ha="left", va="top")
+            error.set(xlabel="$U/t$", xlim=(-12.25, .25), xticks=np.arange(-12, 1, 2), ylim=(-.12, 4.12))
+            error.set_yticks(range(5))
+            energy.set_ylabel(r"$E/(L^2 t)$")
+            error.set_ylabel("Relative error (%)")
+            energy.legend(loc="lower right", frameon=False, fontsize=8)
+        handles, labels = axes[1, 0].get_legend_handles_labels()
+        fig.legend(handles, ["Published " + label for label in labels[:4]] + labels[4:],
+                   frameon=False, ncol=5, fontsize=7.6, columnspacing=1.3, loc="outside lower center")
+        plotting.savefig(fig, PDF_DIR / "repro_2308_fig4.pdf",
+                         webp=WEB_DIR / "repro_2308_fig4.webp", close=True)
 
 
 def plot_fig5(s3: dict[str, np.ndarray]) -> None:
@@ -733,12 +744,12 @@ def plot_fig5(s3: dict[str, np.ndarray]) -> None:
             (10, "#181818", "s"),
         ]
         for L, clr, mk in styles:
-            ax_a.plot(U, s3[f"d_gs_qtr_L{L}"], color=clr, ls="--", lw=1.25, label=f"$L={L}$, GS")
+            ax_a.plot(U, s3[f"d_gs_qtr_L{L}"], color=clr, ls="--", lw=1.25, label=f"$L={L}$, Gaussian")
             ax_a.plot(U, s3[f"d_qmc_qtr_L{L}"], color=clr, ls="none", marker=mk, ms=4.0, mfc="none", mew=0.95)
             ax_b.plot(U, s3[f"d_gs_half_L{L}"], color=clr, ls="--", lw=1.25)
-            ax_b.plot(U, s3[f"d_qmc_half_L{L}"], color=clr, ls="none", marker=mk, ms=4.0, mfc="none", mew=0.95, label=f"$L={L}$, QMC")
+            ax_b.plot(U, s3[f"d_qmc_half_L{L}"], color=clr, ls="none", marker=mk, ms=4.0, mfc="none", mew=0.95, label=f"$L={L}$, published QMC")
 
-        ax_a.set_xlim(-12.0, 0.0)
+        ax_a.set_xlim(-12.24, 0.24)
         ax_a.set_ylim(0.0, 0.25)
         ax_a.set_yticks([0.1, 0.2])
         ax_a.set_ylabel(r"$d$")
@@ -746,7 +757,7 @@ def plot_fig5(s3: dict[str, np.ndarray]) -> None:
         ax_a.text(0.95, 0.84, r"(a) $\rho = 1/4$", transform=ax_a.transAxes, ha="right", fontsize=9.5)
         ax_a.legend(loc="lower left", frameon=False, fontsize=7.4)
 
-        ax_b.set_xlim(-12.0, 0.0)
+        ax_b.set_xlim(-12.24, 0.24)
         ax_b.set_ylim(0.20, 0.50)
         ax_b.set_yticks([0.2, 0.3, 0.4, 0.5])
         ax_b.set_xlabel(r"$U/t$")
@@ -765,22 +776,28 @@ def plot_fig5(s3: dict[str, np.ndarray]) -> None:
         x_inf = -14.0
         for i, (rho_c, clr) in enumerate(zip(rhos, colors_5c)):
             ax_c.plot(u_5c, d_5c[i], color=clr, ls=":", marker=".", ms=4.0, lw=1.1)
-            ax_c.plot([x_inf], [rho_c], color=clr, ls="none", marker="s", ms=4.5)
-            ax_c.plot([0.0], [rho_c * rho_c], color=clr, ls="none", marker="o", ms=5.0)
+            ax_c.plot([x_inf], [rho_c], color=clr, ls="none", marker="s", mfc="white", ms=4.5)
+            ax_c.plot([0.0], [rho_c * rho_c], color=clr, ls="none", marker="o", mfc="white", ms=5.0)
             exp_pts = HARTKE_2022_EXP.get(round(float(rho_c), 2), [])
             if exp_pts:
                 ex = [p[0] for p in exp_pts]
                 ey = [p[1] for p in exp_pts]
                 ax_c.plot(ex, ey, color=clr, ls="none", marker="+", ms=5.5, mew=1.2)
 
-        ax_c.set_xlim(-14.5, 0.3)
+        ax_c.plot([], [], ":", c="#333333", marker=".", label="Gaussian")
+        ax_c.plot([], [], "+", c="#333333", label="Hartke et al.")
+        ax_c.plot([], [], "s", c="#333333", mfc="none", ms=4, label=r"$d=\rho$ limit")
+        ax_c.plot([], [], "o", c="#333333", mfc="none", ms=4, label=r"$d=\rho^2$ limit")
+        ax_c.legend(loc="upper left", bbox_to_anchor=(0.66, 1.015),
+                    frameon=False, handlelength=1.5, fontsize=7.6)
+        ax_c.set_xlim(-14.5, 0.45)
         ax_c.set_ylim(-0.01, 0.41)
         ax_c.set_xticks([-14.0, -12.0, -10.0, -8.0, -6.0, -4.0, -2.0, 0.0])
         ax_c.set_xticklabels([r"$-\infty$", "-12", "-10", "-8", "-6", "-4", "-2", "0"])
         ax_c.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
         ax_c.set_xlabel(r"$U/t$")
         ax_c.set_ylabel(r"$d$")
-        ax_c.text(0.95, 0.90, "(c)", transform=ax_c.transAxes, ha="right", fontsize=10.0)
+        ax_c.text(0.96, 0.77, "(c)", transform=ax_c.transAxes, ha="right", fontsize=10.0)
         # Visual break marker between -inf and -12
         ax_c.text(-13.0, -0.01, "//", ha="center", va="center", fontsize=8.5, color="#333333")
 
@@ -907,6 +924,7 @@ def main() -> None:
         s3 = compute_stage3_2d(force=args.force)
         s4 = compute_stage4_imbalanced(force=args.force)
 
+    compare(s1, s2, s3, s4)
     t_plot0 = time.perf_counter()
     plot_fig1(s1)
     plot_fig2(s2)

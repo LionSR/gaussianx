@@ -9,7 +9,7 @@
 <div class="problem-grid" markdown="1">
 
 {% for page in pages.values() %}
-- [:physics-{{ page.illustration }}: **{{ page.label }}** {{ tags(summary_tags(page),link=false) or page.subtitle|default("") }}]({{ page.path }})
+- [:physics-{{ page.illustration }}: **{{ page.label }}** {{ tags(paper_badges(page),link=false) or page.subtitle|default("") }}]({{ page.path }})
 {% endfor %}
 
 </div>
