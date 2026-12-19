@@ -30,6 +30,8 @@ REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/dolgirev_qu_fermi_polaron"
 CACHE_PATH = OUT_DIR / "fermi_polaron_1d_cache.npz"
 RAMSEY_DIR = OUT_DIR / "data_2008"  # written by ramsey_1d.py
+# Gaussian width (E_F) of the RPA densities of states: 2D maps (Figs. 1b, 9, 10) and cuts (Figs. 1c-e, 9)
+DOS_WIDTH_MAP, DOS_WIDTH_CUT = 0.045, 0.032
 
 
 def _find_q_star(H_base: fp.FermiPolaron1D, X_seed: jax.Array, *, pre_sweep: bool = True) -> tuple[float, fp.Polaron1DSolution]:
@@ -72,7 +74,7 @@ def _extract_rpa_peak(
     return best_w, grid, dos
 
 
-def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.ndarray, *, N: int = 51, gamma: float = 5.0, lam_mult: float = 5.0, sigma: float = 0.045, max_empty: int = 46):
+def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.ndarray, *, N: int = 51, gamma: float = 5.0, lam_mult: float = 5.0, sigma: float = DOS_WIDTH_MAP, max_empty: int = 46):
     """Compute 2D RPA DOS map nu(omega, Q) for Q in [0, 2 k_F] (symmetric around Q*)."""
     H0 = fp.FermiPolaron1D.ring(N=N, gamma=gamma, M=M_val, lam_mult=lam_mult, Q=0.0)
     kF, EF = H0.k_F, H0.E_F
@@ -89,8 +91,8 @@ def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.nda
     q_star, sol_star = _find_q_star(H0, sol0.X)
     w_q0 = fp.rpa_collective_modes_1d(H0, sol0.Gamma, max_empty=max_empty) / EF
     w_qs = fp.rpa_collective_modes_1d(H0.with_Q(q_star), sol_star.Gamma, max_empty=max_empty) / EF
-    w_pk, w_cut_grid, dos_qs = _extract_rpa_peak(w_qs, w_lo=0.35, w_hi=1.15, sigma=0.032)
-    dos_q0 = np.asarray(fp.broadened_dos(w_q0, w_cut_grid, width=0.032, kind="gaussian"))
+    w_pk, w_cut_grid, dos_qs = _extract_rpa_peak(w_qs, w_lo=0.35, w_hi=1.15, sigma=DOS_WIDTH_CUT)
+    dos_q0 = np.asarray(fp.broadened_dos(w_q0, w_cut_grid, width=DOS_WIDTH_CUT, kind="gaussian"))
     return dos_map, w_cut_grid, dos_q0, dos_qs, w_pk, q_star / kF
 
 
@@ -208,6 +210,7 @@ def compute_all_1d() -> dict:
         q_dos = np.linspace(0.0, 2.0, 31)
         w_dos_2d = np.linspace(0.0, 2.5, 251)
         data["q_dos"] = q_dos
+        data["dos_width"] = np.asarray([DOS_WIDTH_MAP, DOS_WIDTH_CUT])
         data["w_dos_2d"] = w_dos_2d
         for M_val, mtag in [(1.0, "m1"), (0.5, "m05"), (2.0, "m2")]:
             t0 = time.perf_counter()
@@ -235,7 +238,7 @@ def compute_all_1d() -> dict:
             s0 = fp.solve_1d_polaron(Hm, tol=1e-7, max_iter=160)
             q_st, sst = _find_q_star(Hm, s0.X)
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
-            wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=0.032)
+            wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=DOS_WIDTH_CUT)
             wpk_1e.append(wpk)
             wpm_1e.append(1.0 - (sst.energy - s0.energy) / Hm.E_F)
         data["wpk_fig1e"] = np.asarray(wpk_1e)
@@ -247,7 +250,7 @@ def compute_all_1d() -> dict:
             s0 = fp.solve_1d_polaron(Hm, tol=1e-7, max_iter=160)
             q_st, sst = _find_q_star(Hm, s0.X)
             wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
-            dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=0.045, kind="gaussian"))
+            dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=DOS_WIDTH_MAP, kind="gaussian"))
         data["dos_fig10"] = dos_fig10
         print(f"      Mass-ratio scan + Fig. 10 map complete in {time.perf_counter()-t0:.1f}s", flush=True)
 

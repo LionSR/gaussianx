@@ -25,7 +25,7 @@ OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2008"
 RUNS_DIR = OUT_DIR / "runs"
 OMEGA = np.linspace(-0.5, 4.0, 1126)  # omega t_F, relative to the ground-state frequency
-TOL, MAX_ITER = 1e-10, 1200  # ground-state solver tolerance and iteration cap
+TOL, MAX_ITER = 1e-10, 4000  # ground-state solver tolerance and iteration cap
 ETA = 0.008  # Lorentzian damping of A_omega in units of E_F; the paper does not state its window
 
 
@@ -62,9 +62,11 @@ class Cli(Config):
     """Write the data_2008 tables from the cached runs instead of computing."""
     sensitivity: bool = False
     """Re-solve the published-size Q = k_F ground state from perturbed and cold starts."""
+    force: bool = False
+    """Recompute points that are already complete, e.g. after raising MAX_ITER."""
 
 
-def compute(p: Point) -> Run:
+def compute(p: Point, force: bool = False) -> Run:
     def body(run: Run):
         start = time.perf_counter()
         with jax.enable_x64():
@@ -89,7 +91,7 @@ def compute(p: Point) -> Run:
         }
         return metrics, {"S": ram.S}
 
-    return cache_or_run(p, body, root=RUNS_DIR)
+    return cache_or_run(p, body, root=RUNS_DIR, force=force)
 
 
 def sensitivity() -> None:
@@ -105,8 +107,9 @@ def sensitivity() -> None:
             sol = fp.solve_1d_polaron(H, X_init=X, tol=TOL, max_iter=4 * MAX_ITER)  # a cold start needs more
             out[name] = {"residue": sol.residue, "energy_over_EF": sol.energy / H0.E_F, "residual": sol.residual, "iters": sol.iters}
     DATA_DIR.mkdir(exist_ok=True)
-    (DATA_DIR / "fig3_sensitivity.json").write_text(json.dumps(out, indent=1) + "\n")
-    print(json.dumps(out, indent=1))
+    path = DATA_DIR / "fig3_sensitivity.json"
+    path.write_text(json.dumps(out, indent=1) + "\n")
+    print(json.dumps(out, indent=1), f"wrote {path}", sep="\n")
 
 
 def peaks(A: np.ndarray) -> list[tuple[float, float]]:
@@ -196,7 +199,7 @@ def summarize() -> None:
         ["omega_tF", "A_Q0", "A_QkF"],
         lineterminator="\n",
     )
-    print(json.dumps(rows, indent=1))
+    print(json.dumps(rows, indent=1), f"wrote {DATA_DIR}/fig3_ramsey*.{{json,csv}}", sep="\n")
 
 
 def main(cli: Cli) -> None:
@@ -207,8 +210,8 @@ def main(cli: Cli) -> None:
         sensitivity()
         return
     for p in POINTS if cli.point is None else [POINTS[cli.point]]:
-        run = compute(p)
-        print(p.slug, json.dumps(run.metrics), flush=True)
+        run = compute(p, force=cli.force)
+        print(p.slug, json.dumps(run.metrics), f"wrote {run.path}", sep="\n", flush=True)
 
 
 if __name__ == "__main__":
