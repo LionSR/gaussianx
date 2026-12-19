@@ -45,6 +45,7 @@ from gaussianx.models.ngsed import (
     solve_ngsmps_realspace_ground,
 )
 from gaussianx.ed import QuSpinEDBackend, lattice_sectors
+from gaussianx.results import SolveResult
 from gaussianx.vqs import ExactMatterBackend
 
 HERE = Path(__file__).resolve().parent
@@ -198,7 +199,7 @@ def fit_exp_decay(rs: np.ndarray, vals: np.ndarray) -> tuple[float, float]:
     return xi, float(np.exp(intercept))
 
 
-def _solve_2d_multi(t_mat, U, g, omega, backend, *, tol: float = 1e-7):
+def _solve_2d_multi(t_mat, U, g, omega, backend, *, tol: float = 1e-7) -> SolveResult:
     """Multi-start real-space NGSMPS solve (weak + strong polaron seeds + staggered CDW perturbation)."""
     if abs(g) < 1e-14:
         return solve_ngsmps_realspace_ground(t_mat, U, 0.0, omega, backend, tol=tol, multi_start=False)
@@ -222,8 +223,6 @@ class SolveLog:
         self.energy[idx] = float(result.objective)
 
     def arrays(self) -> dict[str, np.ndarray]:
-        if not self.converged.all():
-            print(f"  [{self.prefix}] {(~self.converged).sum()} of {self.converged.size} solves did not converge", flush=True)
         return {f"{self.prefix}_{name}": getattr(self, name) for name in ("converged", "residual", "steps", "energy")}
 
 
@@ -298,7 +297,8 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 c0, c1 = max(1, L_obc // 2 - 2), min(L_obc - 2, L_obc // 2 + 2)
                 V_obc[idop, ir, il] = abs(float(np.mean([Vo[i, i + 1] for i in range(c0, c1)])))
                 nstd_obc[idop, ir, il] = float(np.std(np.asarray(res_o.moments.density)[1:-1]))
-            print(f"  [fig1] dop={idop}, rg={rg} done ({time.perf_counter()-t0:.1f}s)", flush=True)
+            n_conv = log_pbc.converged[idop, ir].sum() + log_obc.converged[idop, ir].sum()
+            print(f"  [fig1] dop={idop}, rg={rg}: {n_conv} of {2 * len(lams)} converged ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     data = {
         "L_pbc": np.asarray(L_pbc),
@@ -431,7 +431,7 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
             N_pi[il, iu] = float((sgn @ nn @ sgn) / N)
             S_pi[il, iu] = float(0.75 * (sgn @ ss @ sgn) / N)
             n_d[il, iu] = float(res.moments.double_occ)
-        print(f"  [fig3] row lam={lam:.1f} done ({time.perf_counter()-t0:.1f}s)", flush=True)
+        print(f"  [fig3] row lam={lam:.1f}: {log.converged[il].sum()} of {len(us)} converged ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     data = {
         "Lx": np.asarray(Lx), "Ly": np.asarray(Ly), "us": us, "lams": lams, "N_pi": N_pi, "S_pi": S_pi, "n_d": n_d,
@@ -939,6 +939,8 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     log_a, log_b = SolveLog("a", us_a.shape), SolveLog("b", us_b.shape)
     a_res = _run_half(us_a, 2.0, log_a)
     b_res = _run_half(us_b, 4.0, log_b)
+    n_conv = log_a.converged.sum() + log_b.converged.sum()
+    print(f"  [fig9] (a), (b): {n_conv} of {len(us_a) + len(us_b)} converged ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     # Panel (c) runs the seeds of the multi-start one by one and keeps every result. NGSED is translation
     # invariant, so the main panel compares it with the lowest real-space solution of uniform density; the
@@ -965,7 +967,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
             n_v = np.asarray(sol.value.moments.density)
             mz2_c[iu, js] = float(np.mean(n_v) - 2.0 * float(sol.value.moments.double_occ))
             nstd_c[iu, js] = float(np.std(n_v))
-        print(f"  [fig9] (c) u={u:.1f}: E_ed={E_c_ed[iu]:.4f}, E_seeds={log_c.energy[iu]}", flush=True)
+        print(f"  [fig9] (c) u={u:.1f}: E_ed={E_c_ed[iu]:.4f}, E_seeds={log_c.energy[iu]}, converged={log_c.converged[iu]}", flush=True)
 
     E_seeds = log_c.energy
     E_uniform = np.where(nstd_c < 1e-3, E_seeds, np.inf)
@@ -1062,7 +1064,8 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
         log_4[i] = s4 = _solve_2d_multi(t_4x2, U, g, om, be_4x2, tol=1e-7)
         nd_3[i] = float(s3.value.moments.double_occ)
         nd_4[i] = float(s4.value.moments.double_occ)
-    print(f"  [fig11] width-3 vs even-width lambda scan done ({time.perf_counter()-t0:.1f}s)", flush=True)
+    n_conv = log_3.converged.sum() + log_4.converged.sum()
+    print(f"  [fig11] lambda scan: {n_conv} of {2 * len(lams_scan)} converged ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     # (b)-(f) Representative frustrated point: (lam=4, u=10, om=5) on 4x3 cylinder (N=12, 6+6 spin-singlet, PBC in y=3!)
     Lx3, Ly3 = (48, 3) if cluster else (4, 3)
@@ -1076,7 +1079,7 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
         init_W_x=jnp.asarray(0.45 * (g4 / om) * np.eye(N3)), multi_start=False
     )
     res3 = sol3.value
-    print(f"  [fig11] {Lx3}x{Ly3} frustrated cylinder solve done ({time.perf_counter()-t0:.1f}s)", flush=True)
+    print(f"  [fig11] {Lx3}x{Ly3} cylinder: converged={sol3.converged} ({time.perf_counter()-t0:.1f}s)", flush=True)
 
     ss3 = 0.75 * np.asarray(res3.moments.spin_spin)
     # 3D spin structure factor S_sigma(Q_x, Q_y) for Q_y in {2pi/3, 4pi/3, 2pi}
