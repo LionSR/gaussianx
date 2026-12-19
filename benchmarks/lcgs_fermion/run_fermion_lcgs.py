@@ -77,6 +77,7 @@ from gaussianx.operator import (
     fermion_quadratic_word,
 )
 from gaussianx.vqs import (
+    EffectiveHubbardHamiltonian,
     GaussianMixture,
     GaussianSum,
     SlaterKet,
@@ -1310,27 +1311,22 @@ def run_suite(cfg: SuiteConfig) -> None:
     runs_root.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
     if cfg.suite == "ed4x4":
-        # Half-filled periodic 4x4 Hubbard ground state with gaussianx.ed (QuSpin) in the momentum sectors
-        # (0, 0) and (pi, pi), both spin-inversion sectors each; the published energies stay the reference.
-        from gaussianx.ed import quspin_ground_state
+        # Half-filled periodic 4x4 Hubbard ground state with gaussianx.ed (QuSpin) in the symmetry sectors
+        # of `plan`; the published energies stay the reference.
+        from gaussianx.ed import QuSpinEDBackend, plan
 
         path = BENCH_DIR / "hubbard4x4_ed.json"
         found = json.loads(path.read_text()) if path.exists() else {}
-        site = np.arange(16).reshape(4, 4)
-        tx, ty = np.roll(site, -1, axis=0).ravel(), np.roll(site, -1, axis=1).ravel()
+        lattice = ng.lattice.PeriodicLattice.square(4, 4)
         for U in [cfg.ed_U] if cfg.ed_U else [4.0, 8.0]:
             with jax.enable_x64():
-                H = Hubbard.square((4, 4), U=float(U), t=1.0, pbc=True)
-                sectors = {
-                    f"{name}_z{z}": float(quspin_ground_state(
-                        H, spinful=True, n_sites=16, n_particles=(8, 8), tol=1e-12,
-                        blocks={"tx": (tx, k), "ty": (ty, k), "z": (-(np.arange(16) + 1), z)},
-                    )[0])
-                    for name, k in (("k=(0,0)", 0), ("k=(pi,pi)", 2)) for z in (0, 1)
-                }
+                H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=float(U))
+                sectors = plan(H, lattice=lattice, n_particles=(8, 8))
+                state, _ = QuSpinEDBackend(16, 8, 8, sectors=sectors).solve_ground(H)
             found[f"U{U:g}"] = {
-                "sector_energies": sectors, "E_per_site": min(sectors.values()) / 16,
-                "lowest_sector": min(sectors, key=sectors.get), "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE[U],
+                "sector_energies": {e.sector.name: e.energy for e in state.energies},
+                "lowest_sector": state.sector.name, "E_per_site": state.energies[0].energy / 16,
+                "E_published_per_site": HUBBARD_4X4_PUBLISHED_ED_PER_SITE[U],
             }
             print(f"  4x4 U={U:g}: {found[f'U{U:g}']}  [{time.perf_counter() - t_start:.0f}s]", flush=True)
         path.write_text(json.dumps(found, indent=2) + "\n")
