@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import msgspec
 import numpy as np
+from benchmark_audit import audit_digest, resolve_audit
 from benchmark_data import (
     DATA,
     anchor,
@@ -386,6 +387,36 @@ class CatalogueTest(unittest.TestCase):
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)
+
+
+class AuditTest(unittest.TestCase):
+    def test_claims_and_cited_data_outdate_an_audit_but_code_does_not(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "gap.csv").write_text("N,gap\n8,0.12\n")
+        (root / "run.py").write_text("N = 8\n")
+        base = "https://example.org/blob/main/benchmarks/"
+        record = {"result": f"Gap 0.12 in [data]({base}gap.csv), [code]({base}run.py)"}
+        resolve_audit(record, root)
+        self.assertNotIn("audit", record)
+        audit = {
+            "date": "2026-12-19",
+            "by": "A. Reader",
+            "verdict": "findings",
+            "report": "https://example.org/report",
+            "digest": audit_digest(record, root),
+        }
+
+        def state(**changes):
+            page = {**record, "audit": audit, **changes}
+            resolve_audit(page, root)
+            return page["audit"]["state"]
+
+        self.assertEqual(state(), "findings")
+        (root / "run.py").write_text("N = 10\n")
+        self.assertEqual(state(), "findings")
+        self.assertEqual(state(result=record["result"] + "."), "changed")
+        (root / "gap.csv").write_text("N,gap\n8,0.13\n")
+        self.assertEqual(state(), "changed")
 
 
 class NewPaperTest(unittest.TestCase):
