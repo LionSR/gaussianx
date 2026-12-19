@@ -183,7 +183,7 @@ runs:
       two_channel_sites_total: { measurement: channels, side: local }
     observables: [extrapolated energy, screening profiles]
     compare: |-
-      Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200 because 2L = 400 at R = 25 takes more than 400 s per optimizer step on 8 CPU cores, about 3,400 steps in all, and the Gaussian kernels do not yet run on the cluster's V100 and P100 GPUs. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
+      Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs; check how far the plotted values move with seed and budget, as the record's note does at the local sizes. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
 
   bravyi-lower-bound:
     group: impurities
