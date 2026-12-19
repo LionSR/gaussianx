@@ -25,7 +25,8 @@ OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2008"
 RUNS_DIR = OUT_DIR / "runs"
 OMEGA = np.linspace(-0.5, 4.0, 1126)  # omega t_F, relative to the ground-state frequency
-ETA = {0.0: 0.008, 1.0: 0.02}  # Lorentzian damping (E_F) of A_omega for Q = 0 and Q = k_F
+TOL, MAX_ITER = 1e-10, 1200  # ground-state solver tolerance and iteration cap
+ETA = 0.008  # Lorentzian damping of A_omega in units of E_F; the paper does not state its window
 
 
 class Point(Config):
@@ -59,6 +60,8 @@ class Cli(Config):
     """Index into POINTS to compute; omit to compute every point."""
     summarize: bool = False
     """Write the data_2008 tables from the cached runs instead of computing."""
+    sensitivity: bool = False
+    """Re-solve the published-size Q = k_F ground state from perturbed and cold starts."""
 
 
 def compute(p: Point) -> Run:
@@ -67,8 +70,8 @@ def compute(p: Point) -> Run:
         with jax.enable_x64():
             H0 = fp.FermiPolaron1D.ring(N=p.N, gamma=p.gamma, M=p.M, lam_mult=p.lam_mult)
             H = H0.with_Q(p.q_over_kF * H0.k_F)
-            sol0 = fp.solve_1d_polaron(H0, tol=1e-10)
-            sol = sol0 if p.q_over_kF == 0.0 else fp.solve_1d_polaron(H, X_init=sol0.X, tol=1e-10)
+            sol0 = fp.solve_1d_polaron(H0, tol=TOL, max_iter=MAX_ITER)
+            sol = sol0 if p.q_over_kF == 0.0 else fp.solve_1d_polaron(H, X_init=sol0.X, tol=TOL, max_iter=MAX_ITER)
             X_fs = H0.fermi_sea_orbitals()
             n_steps = round(p.T_tF / p.dt_tF)
             ram = fp.evolve_1d_ramsey(H, X_fs, p.dt_tF * H0.t_F, n_steps, order=2, n_fp=6)
@@ -89,6 +92,23 @@ def compute(p: Point) -> Run:
     return cache_or_run(p, body, root=RUNS_DIR)
 
 
+def sensitivity() -> None:
+    """Residue and energy of the N = 251, Q = k_F ground state from three starts."""
+    with jax.enable_x64():
+        H0 = fp.FermiPolaron1D.ring(N=TARGET.N, gamma=TARGET.gamma, M=TARGET.M, lam_mult=TARGET.lam_mult)
+        H = H0.with_Q(H0.k_F)
+        X0 = fp.solve_1d_polaron(H0, tol=TOL, max_iter=MAX_ITER).X
+        noise = 1e-12 * jax.random.normal(jax.random.key(0), X0.shape, dtype=X0.dtype)
+        starts = {"warm": X0, "warm_perturbed": X0 + noise, "fermi_sea": None}
+        out = {}
+        for name, X in starts.items():
+            sol = fp.solve_1d_polaron(H, X_init=X, tol=TOL, max_iter=4 * MAX_ITER)  # a cold start needs more
+            out[name] = {"residue": sol.residue, "energy_over_EF": sol.energy / H0.E_F, "residual": sol.residual, "iters": sol.iters}
+    DATA_DIR.mkdir(exist_ok=True)
+    (DATA_DIR / "fig3_sensitivity.json").write_text(json.dumps(out, indent=1) + "\n")
+    print(json.dumps(out, indent=1))
+
+
 def peaks(A: np.ndarray) -> list[tuple[float, float]]:
     """Local maxima (omega t_F, height) of a spectrum on `OMEGA`, highest first."""
     i = np.flatnonzero((A[1:-1] > A[:-2]) & (A[1:-1] >= A[2:])) + 1
@@ -101,13 +121,23 @@ class Trajectory:
     metrics: dict
     S: np.ndarray
 
-    @property
-    def spectrum(self) -> np.ndarray:
+    def spectrum(self, eta: float = ETA) -> np.ndarray:
         with jax.enable_x64():
             omega = jnp.asarray(OMEGA + self.metrics["w_gs"])
-            eta = ETA[self.point.q_over_kF]
             _, A = fp.ramsey_spectrum(jnp.asarray(self.S), self.point.dt_tF, eta=eta, omega_grid=omega)
         return np.asarray(A)
+
+    def peaks(self, eta: float = ETA) -> dict:
+        """Quasiparticle peak at Q = 0; threshold and broad collective peaks at Q = k_F."""
+        found = peaks(self.spectrum(eta))
+        if self.point.q_over_kF == 0.0:
+            named = {"peak": found[0]}
+        else:
+            named = {
+                "threshold_peak": next(x for x in found if x[0] < 0.35),
+                "collective_peak": next(x for x in found if 0.35 <= x[0] < 1.5),
+            }
+        return {k: dict(zip(("omega", "height"), v)) for k, v in named.items()}
 
 
 def label(p: Point) -> str:
@@ -122,22 +152,20 @@ def load(p: Point) -> Trajectory:
 def summarize() -> None:
     rows, traces, spectra = {}, {}, {}
     for p in POINTS:
+        if not Run.of(p, root=RUNS_DIR).complete:
+            print(f"{label(p)}: not computed yet, left out")
+            continue
         tr = load(p)
-        traces[p], spectra[p] = tr.S, tr.spectrum
-        found = peaks(spectra[p])
+        traces[p], spectra[p] = tr.S, tr.spectrum()
         row = {"N": p.N, "Q_over_kF": p.q_over_kF, "dt_tF": p.dt_tF, "lambda_over_kF": p.lam_mult}
         row |= {k: tr.metrics[k] for k in ("residue", "residual", "w_gs", "energy_drift", "unitarity_error", "modes", "seconds")}
         row["abs_S_end"] = float(abs(tr.S[-1]))
-        if p.q_over_kF == 0.0:
-            row["peak"] = dict(zip(("omega", "height"), found[0]))
-        else:
-            # Threshold peak near the ground-state frequency and the broad collective peak.
-            low = [x for x in found if x[0] < 0.35]
-            high = [x for x in found if 0.35 <= x[0] < 1.5]
+        # The Q = 0 solve that warm-starts Q = k_F is the Q = 0 point at the same N and cutoff.
+        if tr.metrics["residual"] > TOL or tr.metrics["iters"] >= MAX_ITER:
+            raise RuntimeError(f"{label(p)}: ground state not converged ({tr.metrics['residual']:.1e}, {tr.metrics['iters']} iterations)")
+        if p.q_over_kF != 0.0:
             row["w_pm"] = tr.metrics["w_pm"]
-            row["threshold_peak"] = dict(zip(("omega", "height"), low[0]))
-            row["collective_peak"] = dict(zip(("omega", "height"), high[0]))
-        rows[label(p)] = row
+        rows[label(p)] = row | tr.peaks()
     q0, qk = Point(q_over_kF=0.0), Point(q_over_kF=1.0)
     summary = {
         "target": {
@@ -146,8 +174,10 @@ def summarize() -> None:
             "Q0": label(q0),
             "QkF": label(qk),
         },
-        "eta": {"Q0": ETA[0.0], "QkF": ETA[1.0]},
+        "eta": ETA,
         "points": rows,
+        # Peak heights of the published-size spectra for other Lorentzian dampings (E_F)
+        "window": {f"{eta:g}": {label(p): load(p).peaks(eta) for p in (q0, qk)} for eta in (0.0, 0.004, ETA)},
     }
     DATA_DIR.mkdir(exist_ok=True)
     (DATA_DIR / "fig3_ramsey.json").write_text(json.dumps(summary, indent=1) + "\n")
@@ -172,6 +202,9 @@ def summarize() -> None:
 def main(cli: Cli) -> None:
     if cli.summarize:
         summarize()
+        return
+    if cli.sensitivity:
+        sensitivity()
         return
     for p in POINTS if cli.point is None else [POINTS[cli.point]]:
         run = compute(p)
