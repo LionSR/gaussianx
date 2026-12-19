@@ -72,7 +72,8 @@ notes:
       - role: resolution
         body: |-
           Figs. 2–9 at the published $n = 10\text{–}40$ remain to be run, with GHF determinants where the paper uses them.
-  - note: Check what the L-BFGS iteration cap costs in Tables I–II
+  - id: note-check-what-the-l-bfgs-iteration-cap-costs-in-tables-i-ii
+    note: Check what the L-BFGS iteration cap costs in Tables I–II
     tags: [convergence]
     refs: [tablei, tableii]
     parts:
