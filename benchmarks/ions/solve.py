@@ -67,7 +67,9 @@ def _objective(chart, H, reference, target, penalty):
     return H.energy(state) + penalty * (number(state) - target) ** 2 / 2
 
 
-def minimum(H, chart, reference, target, penalty, gtol, maxiter):
+def minimum(
+    H, chart, reference, target, penalty, gtol, maxiter
+) -> minimizers.Minimum:
     """Pure L-BFGS minimum of `_objective`; 30 curvature pairs."""
     return minimizers.lbfgs(
         _objective,
@@ -151,7 +153,9 @@ def number_variance(state):
 
 
 @jax.jit
-def _constrained(H, chart, reference, target, penalty, rounds, tol, gtol, maxiter):
+def _constrained(
+    H, chart, reference, target, penalty, rounds, tol, gtol, maxiter
+) -> tuple[jax.Array, minimizers.Minimum, jax.Array]:
     def running(carry):
         done, _, _, excess = carry
         return (done < rounds) & ~(abs(excess) < tol)
@@ -181,14 +185,15 @@ def constrained(
     exceeds that curvature, and then moves B by penalty (⟨N⟩ − target). The
     rounds are one compiled loop. Returns the solution of the last round,
     with `energy` replaced by the bare E at B = 0, and the final B and number
-    mismatch.
+    mismatch. It counts as converged only if the mismatch is below `tol` too.
     """
     B, found, excess = _constrained(
         H, chart, reference, target, 8 * H.F_bar**2 + 8, rounds, tol, gtol, maxiter
     )
     solution = _solution(H, found, reference)
     bare = float(H._replace(B=0.0).energy(solution.state))
-    return solution._replace(energy=bare), float(B), float(excess)
+    converged = solution.converged and abs(float(excess)) < tol
+    return solution._replace(energy=bare, converged=converged), float(B), float(excess)
 
 
 def recenter(solution, generator):
