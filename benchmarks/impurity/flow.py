@@ -17,7 +17,6 @@ import tyro
 from gaussianx.gaussian import bosons
 from gaussianx.models import impurity as sb
 
-jax.config.update("jax_enable_x64", True)
 HERE = Path(__file__).parent
 GRID = [round(0.05 * i, 2) for i in range(1, 21)]
 # (alpha, Delta, horizon, sampling interval) in each study.
@@ -53,7 +52,7 @@ def seeds(k, g):
 def fixed_point(model):
     """E, m_x, N_perp at the lower-energy root of the stationary iteration."""
     k, g, _ = model
-    roots = [sb.stationary(*model, seed)[0] for seed in (0 * k, g / k)]
+    roots = [sb.stationary(*model, seed).value for seed in (0 * k, g / k)]
     values = [np.asarray(jnp.stack(sb.observables(y, *model)[:3])) for y in roots]
     return min(values, key=lambda v: v[0])
 
@@ -66,6 +65,7 @@ def settled(mask, tau):
     return tau[failing[-1] + 1] if failing[-1] + 1 < tau.size else np.nan
 
 
+@jax.enable_x64()
 def history(point, name, modes, step, horizon, sample):
     """One flow: its sampled rows and a summary against the fixed point."""
     alpha, Delta = point

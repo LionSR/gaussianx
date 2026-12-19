@@ -19,7 +19,7 @@ def trace(model):
     """Continue the mixed root at the target fillings and charge orders."""
     mu = -4.70102
     charge, sc = endpoints(model, mu)
-    center = mixed_solver(model, charge[0], sc[0])(mu)[0]
+    center = mixed_solver(model, charge.value, sc.value)(mu).value
     for coordinate, path in [
         ("rho_s", range(34, 0, -2)),
         ("rho_s", range(35, 42)),
@@ -34,7 +34,7 @@ def trace(model):
                 fun, start, model, T, target, atol=1e-10, max_steps=35
             )
             state, u = start
-            _, _, err = two.solve(model, T, u, start=state, tol=1.0e-9, max_steps=0)
+            check = two.solve(model, T, u, start=state, tol=1.0e-9, max_steps=0)
             o = jax.device_get(measure(state, model, T, u))
             np.testing.assert_allclose(o[coordinate], target, atol=1.0e-10, rtol=0)
             if abs(o["rho_s"]) < 0.01 or abs(o["Delta_pi"]) < 0.01:
@@ -42,7 +42,7 @@ def trace(model):
             yield dict(
                 coordinate=coordinate,
                 mu=float(u),
-                residual=err,
+                residual=check.checked().residual,
                 **{
                     name: float(o[name])
                     for name in (

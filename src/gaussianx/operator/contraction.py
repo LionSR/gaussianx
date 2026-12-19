@@ -357,7 +357,7 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
             f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
         )
     kind = word.kind
-    n = tr.U_a.shape[-1]
+    n = tr.W1.shape[-1] // 2
 
     if kind in ("fermion_hopping", "fermion_quadratic"):
         return jnp.sum(jnp.asarray(word.coeff) * tr.W1[..., n:, n:])

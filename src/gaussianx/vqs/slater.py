@@ -10,14 +10,9 @@ from jax import Array
 
 from .._state import VariationalState
 from ..gaussian import canonical, fermions
-from ..geometry.manifolds import project_grassmann
+from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann
 from ..geometry.tangent import qr_orthonormalize
 from ._base import _EnergyState
-
-
-def _wirtinger_to_euc(x: Array, g: Array) -> Array:
-    """Convert a JAX Wirtinger gradient leaf `g` to the Euclidean gradient w.r.t. Re<a, b>."""
-    return (g.conj() if jnp.iscomplexobj(x) else jnp.real(g)).astype(x.dtype)
 
 
 def _project_unitary(V: Array, Z: Array) -> Array:

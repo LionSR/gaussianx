@@ -504,7 +504,7 @@ def test_ngsed_exact_ket_moving_bond_phase_and_bose_polaron_vacuum():
     C_ed = psi_ep_mat[:, 0].reshape(2, 2)
     np.testing.assert_allclose(C_ed, C_exact, atol=1e-10)
 
-    # 3. Bose-polaron vacuum exact agreement: T_0 M_Gaussian == H_1 (+) H_2 (2306.09075 / paper_coverage.md)!
+    # 3. Bose-polaron vacuum exact agreement: T_0 M_Gaussian == H_1 (+) H_2 (2306.09075)!
     #    3 continuum modes with quartic LLP recoil ½ ∑_{kq} W_{kq} b_k† b_q† b_q b_k at zero condensate density!
     M_modes = 3
     omega_m = jnp.array([1.1, 1.8, 2.7])

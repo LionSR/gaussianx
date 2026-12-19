@@ -84,6 +84,72 @@ A reviewer checks the cited evidence against the task’s target and records a f
 | **Inferred** | An alternative setting explains the result, but the original choice is unconfirmed. |
 | **Open** | Evidence is missing, several choices fit or the difference persists. The note records the next check. |
 
+## Independent audit
+
+Tests check the code. An audit checks the record against the paper and the saved data. The auditor, a person or a model, wrote neither the code nor the record, and starts only from the paper, the repository and the saved data. Audit a reproduction before it is merged, and again when its claims or data change.
+
+Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
+
+1. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
+2. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
+3. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+4. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+5. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+6. Does every stated precision, and every match, rest on published values that are saved in the repository?
+7. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+8. Does one cheap point, rerun from scratch, give the saved number?
+
+The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
+
+<details id="audit-prompt" markdown="1">
+<summary>Copy a prompt for an audit</summary>
+
+```text
+Audit one reproduction in https://github.com/LionSR/gaussianx.
+Ask me which record under docs/benchmarks/ to audit. If you wrote its code
+or its text, stop and tell me.
+
+Start only from the paper at the cited version, the repository and the saved
+data. Do not rely on the author's explanations or on an earlier audit. Read
+the record, the scripts and data behind it, and the figures it shows. Look
+for errors that tests cannot catch.
+
+Answer each question with yes, no or cannot tell.
+1. Is every reference value read from the paper or another cited source, and
+never computed from our own result or from the paper’s printed error?
+2. Is every number taken from the paper labelled as the paper’s in the
+figures, tables and text, and never as our estimate?
+3. Does the record name every parameter, gauge, threshold, scale factor,
+schedule or starting point that was chosen by looking at the target,
+wherever it claims agreement, and not count that agreement as evidence?
+4. Did every run meet a convergence criterion that is stored with the data,
+or does the record say which runs did not?
+5. Is each plotted state, seed or trajectory the only candidate, or does the
+record say how it was chosen and what the others give?
+6. Does every stated precision, and every match, rest on published values
+that are saved in the repository?
+7. Do all the saved data the record relies on support its text, including
+rows and panels that the text leaves out?
+8. Does one cheap point, rerun from scratch, give the saved number?
+
+For each no, give the file and line, the claim, what the code or data show,
+and the smallest correction. Open the cited lines again before you report
+them. For each cannot tell, name what is missing. Do not add findings to
+fill the list.
+
+Change nothing in the repository. Write test output to a temporary
+directory. Rerun a point that takes under a minute, and ask before a longer
+run.
+
+End with the commit you audited and the output of this command for the
+record.
+python docs/scripts/benchmark_pages.py --audit RECORD
+Fill in who audited. The verdict is passed if every answer is yes, otherwise
+findings.
+```
+
+</details>
+
 ## Scoring criteria
 
 **Severity** measures the impact on this result. **Confidence** describes the evidence for the difference, even when its cause is unknown. Choose each score independently. Leave either or both blank if unsure.
@@ -158,6 +224,18 @@ These tags describe a known limit or a question worth checking. They do not assi
 | **Plot labels** | An axis, legend, caption or panel reference needs checking. |
 | **Precision** | Rounding or numerical resolution limits the comparison. |
 | **Method** | The algorithms or physical approximations differ. |
+
+</details>
+
+<details markdown="1">
+<summary>Independent audit</summary>
+
+| Tag | Meaning |
+|---|---|
+| **Audited** | An independent audit found no errors. The record and its data have not changed since. |
+| **Audit findings** | An independent audit left open findings. Its report lists them. |
+| **Changed since audit** | The record or the data it cites changed after the audit. |
+| **Not audited** | No independent audit is recorded. |
 
 </details>
 
