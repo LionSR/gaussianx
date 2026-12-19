@@ -208,7 +208,7 @@ runs:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/246
       finding: >-
-        Regenerated on tqo with the iteration caps removed and the converged flag, residual and steps
+        Regenerated on a cluster with the iteration caps removed and the converged flag, residual and steps
         stored per solve: Fig. 1 120 of 120, Fig. 3 152 of 152, Fig. 9 33 of 33 (three starts per doped
         point), Fig. 11 27 of 27 converged. Against a rerun of the code that made the earlier files (not
         stored), no energy rises.
@@ -401,9 +401,9 @@ runs:
     refs: [2008-fig1(b–e), 2008-fig10]
     needs: compute
     target:
-      ground_states: converged to the solver's default tolerance, residual and iterations stored
+      ground_states: converged (residual at most 1e-10, the tolerance of ramsey_1d.py), residual and iterations stored
     baseline:
-      ground_states: step-capped at 100–400 iterations with tol 1e-6 to 1e-9, convergence not checked
+      ground_states: residual at most 1e-10 below a 4000-iteration cap, capped solves raise, residual and iterations stored; Q* bisected to 1e-6 k_F
     observables: [Q* of the sharp collective mode, collective-mode peak positions]
     compare: >-
       Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether
@@ -498,6 +498,21 @@ runs:
       determinants: 1, 4, 6 (collinear)
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+
+  rodriguez-uncapped:
+    group: basis
+    page: symmetry
+    anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
+    refs: [tablei, fig2, fig6, fig7]
+    needs: compute
+    target:
+      starts: several per point
+      iteration_cap: none reached
+    baseline:
+      starts: 1
+      iteration_cap: 45 per determinant
+    observables: [projected ground-state energy, structure factors]
+    compare: Rerun the 4 × 4 tables and figures without the iteration cap, keep the lowest of the starts and store its convergence flag.
 
   cruz-sampling:
     group: basis

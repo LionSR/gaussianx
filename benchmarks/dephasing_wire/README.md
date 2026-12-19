@@ -39,6 +39,6 @@ Three settings are inferred and listed in the [reproduction queue](../TODO.md): 
 ## Files
 
 - [reproduce_2004_07797.py](reproduce_2004_07797.py): the stages and plots.
-- `data_2004/`: saved arrays and `summary_metrics.json`.
+- `data_2004/`: saved arrays (NetCDF, `.nc`, with named dimensions) and `summary_metrics.json`.
 - `ness_crossover_2004_07797.csv`, `sse_zeno_2004_07797.csv`, `diffusive_wire_ness.csv`: tables.
 - `fig2_lindblad.pdf`, `fig3_ness.pdf`, `fig5_sse.pdf`, `figS3_ngmap.pdf`, `fig_exact_fock_and_diffusive.pdf`: figures.
