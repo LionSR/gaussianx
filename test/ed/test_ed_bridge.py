@@ -28,11 +28,11 @@ from gaussianx.ed import (
     build_quspin_basis,
     has_netket,
     has_quspin,
-    lattice_sectors,
     netket_lanczos_ground_state,
     operator_sum_to_netket_terms,
     operator_sum_to_quspin_spec,
     operator_sum_to_quspin_static,
+    plan,
     quspin_ground_state,
     to_netket_operator,
     to_quspin_hamiltonian,
@@ -888,7 +888,7 @@ def test_symmetry_sectors_reproduce_the_full_space():
         H = EffectiveHubbardHamiltonian(
             t_mat=lat.hopping_matrix(1.0), U=jnp.asarray(5.0), h_n=jnp.full(N, -0.3), V_nn=V, const_shift=jnp.asarray(1.7)
         )
-        sectors = lattice_sectors(lat, n, n)
+        sectors = plan(H, lattice=lat, n_particles=(n, n))
         by_sector = QuSpinEDBackend(N, n, n, sectors=sectors)
         full = QuSpinEDBackend(N, n, n)
 
@@ -900,7 +900,7 @@ def test_symmetry_sectors_reproduce_the_full_space():
         np.testing.assert_allclose(union, spectrum(full, full.sectors[0]), atol=1e-11)
         np.testing.assert_allclose(by_sector.lowest_levels(H), union[:2] + float(H.const_shift), atol=1e-10)
         # two electrons of one spin and one of the other: the ground states at k and -k are degenerate
-        for sectors_3 in (None, lattice_sectors(lat, 1, 2)):
+        for sectors_3 in (None, plan(H, lattice=lat, n_particles=(1, 2))):
             e0, e1 = QuSpinEDBackend(N, 1, 2, sectors=sectors_3).lowest_levels(H)
             np.testing.assert_allclose(e0, e1, atol=1e-10)
 
