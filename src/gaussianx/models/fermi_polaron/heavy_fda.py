@@ -505,7 +505,7 @@ def heavy_polaron_rf_spectrum(
 
 
 # ---------------------------------------------------------------------------
-# Bosonization branch functions (Eqs. 14, 15, 19)
+# Bosonization branch functions (Eqs. 19, 22 and D13)
 # ---------------------------------------------------------------------------
 
 
