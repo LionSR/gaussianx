@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx.lattice import PeriodicLattice
+from gaussianx.lattice import PeriodicLattice, rectangular_hopping
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
     effective_hamiltonian_params,
@@ -17,25 +17,6 @@ from gaussianx.models.ngsed import (
     solve_ngsmps_realspace_ground,
 )
 from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
-
-
-def _open_cylinder_hopping(Lx: int, Ly: int, *, t: float = 1.0, pbc_y: bool = False) -> jnp.ndarray:
-    """Build `(Lx*Ly, Lx*Ly)` nearest-neighbor hopping matrix (open in x, optional PBC in y)."""
-    N = Lx * Ly
-    H = np.zeros((N, N), dtype=np.float64)
-    for x in range(Lx):
-        for y in range(Ly):
-            i = x * Ly + y
-            if x + 1 < Lx:
-                j = (x + 1) * Ly + y
-                H[i, j] = H[j, i] = -t
-            if y + 1 < Ly:
-                j = x * Ly + (y + 1)
-                H[i, j] = H[j, i] = -t
-            elif pbc_y and Ly > 2:
-                j = x * Ly + 0
-                H[i, j] = H[j, i] = -t
-    return jnp.asarray(H, dtype=jnp.float64)
 
 
 def test_quimb_ground_state_ngsmps_2x2_with_peierls():
@@ -132,7 +113,7 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
         Lx, Ly = 4, 2
         N = Lx * Ly
         # Open-boundary 4x2 ladder with mild inhomogeneous onsite disorder / edge pinning
-        t_bare = _open_cylinder_hopping(Lx, Ly, t=1.0, pbc_y=False)
+        t_bare = rectangular_hopping((Lx, Ly))
         t_bare = t_bare + jnp.diag(jnp.linspace(-0.15, 0.15, N))
         U_val, om_val, g_val = 3.0, 2.0, 1.3
         order = snake_order_2d(Lx, Ly)

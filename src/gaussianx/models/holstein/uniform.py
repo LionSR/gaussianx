@@ -38,7 +38,7 @@ class State(VariationalState):
 
     def expect(self, H):
         """Total physical energy across the lattice (divide by lattice size for energy per site)."""
-        _, r, _, _, X, P = _reference(self)
+        _, r, _, _, X, P = reference(self)
         return H.hopping.size * _energy_per_site(H, self.lam, r, X, P)[0]
 
     def entropy(self):
@@ -92,7 +92,14 @@ def initial_state(model: Model, T: float, pairing: float = 0.1) -> State:
     )
 
 
-def _reference(state):
+def reference(state: State) -> tuple[Array | None, Array, Array, Array | float, Array, Array]:
+    r"""Covariances of the Gaussian reference in momentum space, as `(q_norm, r, scale, nu, X, P)`.
+
+    `r` is the unit pairing and normal vector scaled by its thermal polarization, so its
+    inverse Fourier transform gives $-2F_{ij}$ and $\delta_{ij} - 2\rho_{ij}$. `X` and `P` are
+    the phonon position and momentum variances $\nu e^{\pm s}$ with `scale` $= e^s$, and
+    `q_norm` is $|\mathbf{q}|$ (`None` on the pure manifold).
+    """
     q, squeeze, D_b = state.q, state.squeeze, state.D_b
     if D_b is None:
         q_norm, r = None, _unit(q)
@@ -134,7 +141,7 @@ def _energy_per_site(model, lam, r, X, P):
 @jax.jit
 def observables(state: State, model: Model, T: float) -> dict[str, Array]:
     """Physical energy, entropy and free energy per site, with local order probes."""
-    q_norm, r, _, _, X, P = _reference(state)
+    q_norm, r, _, _, X, P = reference(state)
     E, n, D = _energy_per_site(model, state.lam, r, X, P)
     if state.D_b is None:
         S = jnp.zeros_like(E)
@@ -157,7 +164,7 @@ def observables(state: State, model: Model, T: float) -> dict[str, Array]:
 
 def rhs(state: State, model: Model, T: float) -> State:
     """Projected SM43–46 with the uniform displacement solved analytically."""
-    q_norm, r, scale, nu, _, P = _reference(state)
+    q_norm, r, scale, nu, _, P = reference(state)
     (_, (D, _)), (grad_r, grad_p, grad_lam) = _fields(r, P, state.lam, model)
     h = -grad_r
     # SM44 in principal axes: X=ν exp(squeeze), P=ν exp(−squeeze).

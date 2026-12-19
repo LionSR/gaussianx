@@ -40,6 +40,7 @@ from matplotlib.figure import Figure
 from benchmarks.temperature import cuts
 from gaussianx import driver, dynamics, operator, plotting, solvers, transformations, vqs
 from gaussianx.experiment import timed
+from gaussianx.lattice import circulant_matrix
 from gaussianx.models import holstein
 from gaussianx.models.holstein import sublattice as sub
 from gaussianx.models.holstein import two_sublattice as two
@@ -80,10 +81,10 @@ def uniform_to_sublattice(state_u: uni.State, omega_b: float, T: float) -> sub.S
     kp_r = jnp.fft.ifftn(omega_b * jnp.exp(2.0 * state_u.squeeze)).real
     lam_r = jnp.fft.ifftn(state_u.lam).real
     return sub.State(
-        sub._lattice(h_r)[0],
-        sub._lattice(delta_r)[0],
-        sub._lattice(kp_r)[0],
-        sub._lattice(lam_r)[0],
+        circulant_matrix(h_r),
+        circulant_matrix(delta_r),
+        circulant_matrix(kp_r),
+        circulant_matrix(lam_r),
     )
 
 
@@ -91,15 +92,15 @@ def uniform_to_product_gaussian(
     state_u: uni.State, model: holstein.Model, T: float
 ) -> tuple[vqs.ProductGaussian, transformations.LangFirsov]:
     """Embed ANY `uniform.State` (even outside the thermal-generator domain) into ProductGaussian + LangFirsov."""
-    _, r, _, _, X_k, P_k = uni._reference(state_u)
+    _, r, _, _, X_k, P_k = uni.reference(state_u)
     x_r, z_r = jnp.fft.ifftn(r, axes=(1, 2)).real
     rho_r = 0.5 * (jnp.zeros_like(z_r).at[0, 0].set(1.0) - z_r)
     F_r = -0.5 * x_r
-    rho_mat = sub._lattice(rho_r)[0]
-    F_mat = sub._lattice(F_r)[0]
-    X_mat = sub._lattice(jnp.fft.ifftn(X_k).real)[0]
-    P_mat = sub._lattice(jnp.fft.ifftn(P_k).real)[0]
-    lam_mat = sub._lattice(jnp.fft.ifftn(state_u.lam).real)[0]
+    rho_mat = circulant_matrix(rho_r)
+    F_mat = circulant_matrix(F_r)
+    X_mat = circulant_matrix(jnp.fft.ifftn(X_k).real)
+    P_mat = circulant_matrix(jnp.fft.ifftn(P_k).real)
+    lam_mat = circulant_matrix(jnp.fft.ifftn(state_u.lam).real)
 
     N = model.hopping.size
     ref_stub = sub.Reference(rho_mat, F_mat, X_mat, P_mat, jnp.asarray(0.0), jnp.asarray(0.0))
@@ -121,7 +122,7 @@ def uniform_to_product_gaussian(
 
 def build_density_phonon(model: holstein.Model) -> operator.DensityPhonon:
     """Build the laboratory `operator.DensityPhonon` Hamiltonian (no μ, zero point omitted)."""
-    t_site, _ = sub._lattice(model.hopping)
+    t_site = circulant_matrix(model.hopping)
     N = t_site.shape[0]
     hopping_spin = block_diag(t_site, t_site)
     K = model.omega_b * jnp.eye(N, dtype=t_site.dtype)
@@ -473,19 +474,23 @@ def run_part2_inclusion_and_quench():
     # Search from independent seeds: (a) checkerboard CDW seed, (b) random spatial seed + signed staggered perturbation:
     rng = np.random.default_rng(42)
     seed_cdw = sub.initial_state(model_minus, mu_half, pairing=0.0, staggered=0.8)
-    st_cdw, mu_cdw, steps_cdw, res_cdw = sub.solve_at_filling(
-        model_minus, T, nu_target, seed_cdw, mu_half, tol=1e-10
+    st_cdw, mu_cdw = (
+        sub.solve_at_filling(model_minus, T, nu_target, start=(seed_cdw, mu_half), tol=1e-10)
+        .checked()
+        .value
     )
     obs_cdw = {
         k: float(jnp.mean(v))
         for k, v in jax.device_get(sub.observables(st_cdw, model_minus, T, mu_cdw)).items()
     }
     # Perturb the embedded uniform paired state with a signed staggered perturbation + pairing:
-    _, parity = sub._lattice(model_minus.hopping)
+    parity = 1 - 2 * (np.indices(model_minus.hopping.shape).sum(axis=0).ravel() % 2)
     pert_h = state_sub.h - jnp.diag(0.4 * parity + 0.05 * rng.normal(size=N))
     seed_pert = sub.State(pert_h, state_sub.Delta, state_sub.K_p, state_sub.lam)
-    st_rel, mu_rel, steps_rel, res_rel = sub.solve_at_filling(
-        model_minus, T, nu_target, seed_pert, mu_half, tol=1e-10
+    st_rel, mu_rel = (
+        sub.solve_at_filling(model_minus, T, nu_target, start=(seed_pert, mu_half), tol=1e-10)
+        .checked()
+        .value
     )
     obs_rel = {
         k: float(jnp.mean(v))

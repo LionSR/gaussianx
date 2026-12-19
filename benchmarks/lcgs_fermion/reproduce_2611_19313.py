@@ -59,12 +59,12 @@ ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_bey
 
 def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):
     """Generate Slater 1-RDMs spanning the energy spectrum via imaginary-time TDVP from random half-filled states."""
-    adj = jnp.asarray(spec.adjacency_np(), dtype=jnp.float64)
-    edges = jnp.asarray(spec.edges_np(), dtype=jnp.int32)
+    adj = spec.adjacency
+    edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
     N = spec.n_sites
     P_list, E_list, V_list = [], [], []
     # Also compute lowest-energy Gaussian state E_G0 via long IT evolution from checkerboard-perturbed seed
-    eta = spec.staggered_eta_np()
+    eta = spec.lattice.sublattice_signs()
     P_gs = jnp.diag(0.5 + 0.45 * eta).astype(jnp.complex128)
     U_gs = orbitals_from_1rdm(P_gs, spec.n_occ)
     P_gs = U_gs @ U_gs.conj().T
@@ -111,7 +111,7 @@ def compute_ed_and_minvar(force: bool = False):
     # L=4 dense sweep for Fig. 1(a) & Fig. 2
     taus4 = np.array([0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5])
     P4_init, E4_init, V4_init, EG0_4, P4_gs = _sample_it_states(spec4, n_seeds=14, taus=taus4, seed0=10)
-    eta4 = jnp.asarray(spec4.staggered_eta_np(), dtype=jnp.float64)
+    eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
     sub4 = jnp.asarray(ed["sub_sites"], dtype=jnp.int32)
 
     E4_opt, V4_opt, M2_4, SA_4 = [], [], [], []
@@ -133,7 +133,7 @@ def compute_ed_and_minvar(force: bool = False):
     psi_g_mid = slater_fock_amplitudes(U_mid, ed["states"])
     g_proj = state_ldos_and_sub_entropy_ed(psi_g_mid, ed, e_grid=np.linspace(-16, 16, 10))
     # Find exact ED eigenstate closest to E_mid = -0.5
-    e_mid_target = float(tv_energy_and_mf(jnp.asarray(P4_opt_mid), jnp.asarray(spec4.adjacency_np()), J=1.0, V=1.0)[0])
+    e_mid_target = float(tv_energy_and_mf(jnp.asarray(P4_opt_mid), spec4.adjacency, J=1.0, V=1.0)[0])
     best_ed_dist = 1e9
     psi_ed_mid = None
     for B_k, ev_k, vec_k in ed["basis_blocks"]:
@@ -187,15 +187,15 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
     print("[2611] Computing Figs. 3, 4, 8, 9, 10: real-time TDVP Krylov subspaces...")
     t0 = time.perf_counter()
     spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
-    adj4 = jnp.asarray(spec4.adjacency_np(), dtype=jnp.float64)
-    eta4 = jnp.asarray(spec4.staggered_eta_np(), dtype=jnp.float64)
+    adj4 = spec4.adjacency
+    eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
     e_grid = np.linspace(-16.0, 12.0, 400)
 
     # Sample 4 representative states across the spectrum for Fig. 3 (LDOS) and Fig. 9 (long-time L=4)
     U_rand4 = random_half_filled_slater(16, seed=21)
     P_cur = U_rand4 @ U_rand4.conj().T
     P_gs4, _ = tdvp_imag_time_1rdm(
-        jnp.diag(0.5 + 0.45 * spec4.staggered_eta_np()).astype(jnp.complex128),
+        jnp.diag(0.5 + 0.45 * spec4.lattice.sublattice_signs()).astype(jnp.complex128),
         adj4, tau_final=6.0, n_steps=120, J=1.0, V=1.0,
     )
     EG0_4 = float(tv_energy_and_mf(P_gs4, adj4, J=1.0, V=1.0)[0])
@@ -323,11 +323,11 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
 
     for L, dt_l, t_long, m_lim in [(4, 0.05, 5.0, max_dim_l4), (6, 0.04, 20.0, max_dim_l6), (8, 0.04, 15.0, max_dim_l8)]:
         sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
-        adj_l = jnp.asarray(sp.adjacency_np(), dtype=jnp.float64)
+        adj_l = sp.adjacency
         U_r = random_half_filled_slater(sp.n_sites, seed=300 + L)
         P_c = U_r @ U_r.conj().T
         P_gs_l, _ = tdvp_imag_time_1rdm(
-            jnp.diag(0.5 + 0.45 * sp.staggered_eta_np()).astype(jnp.complex128),
+            jnp.diag(0.5 + 0.45 * sp.lattice.sublattice_signs()).astype(jnp.complex128),
             adj_l, tau_final=6.0, n_steps=100, J=1.0, V=1.0,
         )
         eg0_l = float(tv_energy_and_mf(P_gs_l, adj_l, J=1.0, V=1.0)[0])
@@ -355,7 +355,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
             idx_q = int(np.argmin(np.abs(q_h - qv)))
             U_s = orbitals_from_1rdm(P_h[idx_q], sp.n_occ)
             if qv == 0.0:
-                v0 = float(tv_variance_pure(P_h[idx_q], adj_l, jnp.asarray(sp.edges_np()), J=1.0, V=1.0))
+                v0 = float(tv_variance_pure(P_h[idx_q], adj_l, jnp.asarray(sp.lattice.edges()), J=1.0, V=1.0))
                 var8[qi, :] = v0 / sp.n_sites
                 continue
             U_tr = tdvp_real_time_orbitals(U_s, sp, dt=dt_l, n_steps=int(round(t_long / dt_l)), sub_steps=2)

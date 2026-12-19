@@ -6,7 +6,7 @@ Reproduces and cross-compares:
      exchange `J` and bias `+/- V/2`; track exact particle current `I(t) = -dN_L/dt`,
      impurity magnetization `<sigma^z_imp(t)>`, ballistic density fronts `delta_n(j, t)`,
      spreading spin cloud `chi^z(j, t)`, and boundary-reflection reversal at `t_ref ~ L_lead / t_h`.
-  2. `paper_coverage.md` Sec. 3 Cross-Paper 2x2 Joint Experiment:
+  2. Cross-paper 2x2 joint experiment:
      Crosses lead Hamiltonian (`Normal U=0` vs `Attractive SC U=2.0`) with junction
      preparation (`Prep A: disconnected-then-contact` vs `Prep B: equilibrium-coupled-then-biased`),
      holding geometry, bias convention (`+V/2` Left, `-V/2` Right), current sign (`I = -dN_L/dt > 0`),
@@ -118,6 +118,7 @@ def _run_bias_sweep(
     return np.stack([first, *rest], axis=0)
 
 
+@jax.enable_x64()
 def run_calculations(
     *,
     L_lead: int,
@@ -831,8 +832,6 @@ def main() -> None:
     if args.plot_only:
         npz_data = dict(np.load(npz_path))
     else:
-        # Enable x64 globally so ThreadPoolExecutor workers inherit float64/complex128!
-        jax.config.update("jax_enable_x64", True)
         V_grid = parse_floats(args.V_list, DEFAULT_V_GRID)
         parts_set = None if not args.parts else {p.strip() for p in args.parts.split(",") if p.strip()}
         rows, npz_data = run_calculations(

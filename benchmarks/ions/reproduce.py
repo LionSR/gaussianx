@@ -133,6 +133,6 @@ def plot(xi, w, g, r, beta, ratio, alt):
 
 
 if __name__ == "__main__":
-    jax.config.update("jax_enable_x64", True)
-    reproduce()
-    check_states()
+    with jax.enable_x64():
+        reproduce()
+        check_states()

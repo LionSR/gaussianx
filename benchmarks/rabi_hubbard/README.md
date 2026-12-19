@@ -6,7 +6,7 @@ How does a trapped ion’s spin respond when it can set the whole chain in motio
 
 ## Physical model and library architecture
 
-The ion spacings determine how a disturbance spreads through the chain. `gaussianx.models.rabi_hubbard` builds the phonon matrix from these spacings. On small chains, `gaussianx.fock` can follow the spins and phonons directly.
+The ion spacings determine how a disturbance spreads through the chain. `gaussianx.models.rabi_hubbard` builds the phonon matrix from these spacings. [`calibrated_chains.py`](calibrated_chains.py) lists the spacings, detunings and measured mode frequencies of each experiment. On small chains, `gaussianx.fock` can follow the spins and phonons directly.
 
 For longer chains, `gaussianx.tn.spin_boson` combines a spin matrix product state with Gaussian phonons. A conditional displacement ties the two together.
 

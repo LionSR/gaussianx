@@ -1785,15 +1785,13 @@ def exact_anderson_holstein_fock_ed(
         if V_bias_fn is None
         else jnp.asarray([float(V_bias_fn(0.5 * k * dt)) for k in range(2 * n_eff + 1)], dtype=jnp.float64)
     )
-    idx_steps = jnp.arange(n_eff, dtype=jnp.int32)
-    vb_triples = jnp.stack(
-        (vb_half[2 * idx_steps], vb_half[2 * idx_steps + 1], vb_half[2 * idx_steps + 2]), axis=-1
-    ).reshape(n_samples, stride, 3)
-    vb_samples = vb_half[0 :: 2 * stride]
+    i = 2 * jnp.arange(n_eff).reshape(n_samples, stride)
+    vb_stages = jnp.stack((vb_half[i], vb_half[i + 1], vb_half[i + 2]), axis=-1)
 
     @jax.jit
-    def _evolve(ket0: Array, triples: Array, vbs: Array) -> tuple[Array, ...]:
-        def _measure(ket: Array, vb: Array) -> tuple[Array, ...]:
+    def _evolve(ket0: Array, stages: Array) -> tuple[Array, ...]:
+        def _measure(carry: tuple[Array, Array]) -> tuple[Array, ...]:
+            ket, vb = carry
             p_f = jnp.sum(jnp.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
             p_f = p_f / jnp.sum(p_f)
             nd, docc, mz, NL, NR = diag_f_table @ p_f
@@ -1812,21 +1810,14 @@ def exact_anderson_holstein_fock_ed(
             slot = jnp.rint(2.0 * tau / dt).astype(jnp.int32)
             return -1j * (H0_op(ket) + vb3[slot] * (bias_diag * ket))
 
-        def _rk4_one(ket: Array, vb3: Array) -> tuple[Array, None]:
-            nxt = dynamics.rk4_step_t(_rhs, ket, jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
-            return nxt / jnp.linalg.norm(nxt), None
+        def _step(carry: tuple[Array, Array], vb3: Array) -> tuple[Array, Array]:
+            nxt = dynamics.rk4_step_t(_rhs, carry[0], jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
+            return nxt / jnp.linalg.norm(nxt), vb3[2]
 
-        def _block(ket: Array, pair: tuple[Array, Array]) -> tuple[Array, tuple[Array, ...]]:
-            blk_triples, vb_end = pair
-            ket_next, _ = jax.lax.scan(_rk4_one, ket, blk_triples)
-            return ket_next, _measure(ket_next, vb_end)
-
-        obs0 = _measure(ket0, vbs[0])
-        _, obs_rest = jax.lax.scan(_block, ket0, (triples, vbs[1:]))
-        return jax.tree.map(lambda a, b: jnp.concatenate((a[None], b), axis=0), obs0, obs_rest)
+        return dynamics.record_steps(_step, (ket0, vb_half[0]), stages, _measure)[1]
 
     E_arr, nd_arr, docc_arr, mz_arr, x_arr, p_arr, nb_arr, IL_arr, IR_arr, NL_arr, NR_arr = _evolve(
-        psi0, vb_triples, vb_samples
+        psi0, vb_stages
     )
     dt_s = stride * dt
     return FockEDResult(

@@ -73,9 +73,29 @@ RELATED: dict[str, tuple[str, str]] = {
         "screening",
         "Correlations between the impurity and successive sites reveal where the compensating spin lies.",
     ),
+    "structured-bath": (
+        "open",
+        "A featureless bath gives the exponential law that the structured lattice breaks, and the emitted photons can then be counted one by one.",
+    ),
     "cavity-kondo": (
         "dicke",
         "A cavity can reshape a screening cloud, and a collection of spins can in turn change the light inside.",
+    ),
+    "decoupling": (
+        "cavity",
+        "Photon numbers depend on the frame, and photon parity is one of the few cavity observables we can read out directly.",
+    ),
+    "bound-state": (
+        "bose-polaron",
+        "In a continuum Bose gas the impurity is mobile and attracts many bath atoms through a contact potential instead of exchanging excitations with them.",
+    ),
+    "waveguide": (
+        "open",
+        "Without a band gap nothing holds the photon back, and the atom loses its excitation at a constant rate.",
+    ),
+    "ferroelectric": (
+        "dicke",
+        "With many spins in place of a lattice vibration, the light itself can acquire a static field.",
     ),
     "screening": (
         "cavity-kondo",
@@ -136,6 +156,10 @@ RELATED: dict[str, tuple[str, str]] = {
     "purification": (
         "chiral",
         "In a two-dimensional tensor network, the auxiliary modes along a cut form a chain of their own.",
+    ),
+    "confinement": (
+        "gauge",
+        "In one dimension the same question becomes how much energy a string of electric flux costs before a pair of charges breaks it.",
     ),
     "chiral": (
         "dispersion",

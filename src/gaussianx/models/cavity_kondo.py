@@ -40,6 +40,7 @@ from jax import Array
 
 from .. import minimizers
 from ..gaussian import fermion_twist, fermions
+from ..gaussian.pfaffian import det_and_adjugate
 from ..transformations.parity import SpinParityDecoupling
 from ..vqs import FermionGaussian
 from .kondo_parity import ParityKondoHamiltonian
@@ -169,86 +170,6 @@ def poor_mans_kondo_temperature(
     tk0 = jnp.asarray(T_K0, dtype=dtype)
     exponent = (2.0 / ne) * (e2 / (1.0 + 2.0 * e2)) / j_d
     return tk0 * jnp.exp(exponent)
-
-
-def effective_mass_ratio(
-    eta: float | Array,
-    n_electrons: float | Array,
-) -> Array:
-    r"""Polaronic cavity mass enhancement $m_{\mathrm{eff}} / m = \left(1 - \frac{2}{N_{\mathrm{e}}}\frac{\eta^2}{1 + 2\eta^2}\right)^{-1}$ from poor person's scaling (`2404.14148` Appendix C)."""
-    eta_a = jnp.asarray(eta)
-    dtype = jnp.result_type(eta_a, n_electrons, 0.0)
-    e2 = eta_a.astype(dtype) ** 2
-    ne = jnp.asarray(n_electrons, dtype=dtype)
-    return 1.0 / (1.0 - (2.0 / ne) * (e2 / (1.0 + 2.0 * e2)))
-
-
-# ---------------------------------------------------------------------------
-# Division-free real-symmetric (det, adjugate) with smooth AD through degeneracy
-# ---------------------------------------------------------------------------
-
-
-@jax.custom_jvp
-def _sym_det_and_adj(K: Array) -> tuple[Array, Array]:
-    r"""Exact real-symmetric $(\det K,\, \mathrm{adj}\, K)$ via `eigh`, smooth through repeated and zero eigenvalues."""
-    K_s = 0.5 * (K + K.T)
-    lam, V = jnp.linalg.eigh(K_s)
-    pref = jnp.concatenate([jnp.ones((1,), dtype=lam.dtype), jnp.cumprod(lam[:-1])])
-    suff = jnp.concatenate([jnp.cumprod(lam[1:][::-1])[::-1], jnp.ones((1,), dtype=lam.dtype)])
-    mu = pref * suff
-    det_K = jnp.prod(lam)
-    adj_K = (V * mu[None, :]) @ V.T
-    return det_K, 0.5 * (adj_K + adj_K.T)
-
-
-@_sym_det_and_adj.defjvp
-def _sym_det_and_adj_jvp(primals, tangents):
-    (K,) = primals
-    (dK,) = tangents
-    K_s = 0.5 * (K + K.T)
-    dK_s = 0.5 * (dK + dK.T)
-    lam, V = jnp.linalg.eigh(K_s)
-    m = lam.shape[0]
-    order = jnp.argsort(jnp.abs(lam))
-    s = lam[order]
-    U = V[:, order]
-
-    pref = jnp.concatenate([jnp.ones((1,), dtype=s.dtype), jnp.cumprod(s[:-1])])
-    suff = jnp.concatenate([jnp.cumprod(s[1:][::-1])[::-1], jnp.ones((1,), dtype=s.dtype)])
-    mu = pref * suff
-    det_K = jnp.prod(s)
-    adj_K = (U * mu[None, :]) @ U.T
-    adj_K = 0.5 * (adj_K + adj_K.T)
-
-    # Pairwise exclusion products P_{ij} = prod_{k != i, j} s_k (P_{ii} = 0) with zero division
-    # at corank 1, 2, or >= 3, and zero 1/(s_i - s_j) denominator at repeated eigenvalues!
-    if m >= 3:
-        s_tail = s[2:]
-        safe_tail = jnp.where(jnp.abs(s_tail) > 1.0e-300, s_tail, 1.0)
-        pt_pref = jnp.concatenate([jnp.ones((1,), dtype=s.dtype), jnp.cumprod(s_tail[:-1])])
-        pt_suff = jnp.concatenate([jnp.cumprod(s_tail[1:][::-1])[::-1], jnp.ones((1,), dtype=s.dtype)])
-        pt_excl1 = pt_pref * pt_suff
-        p_tail = jnp.prod(s_tail)
-        has_3_zeros = jnp.abs(s[2]) <= 1.0e-300
-        eye_t = jnp.eye(m - 2, dtype=s.dtype)
-        P_tt = jnp.where(
-            has_3_zeros,
-            0.0,
-            (s[0] * s[1]) * (pt_excl1[:, None] / safe_tail[None, :]),
-        ) * (1.0 - eye_t)
-        P_01 = jnp.array([[0.0, p_tail], [p_tail, 0.0]], dtype=s.dtype)
-        P_0t = jnp.stack([s[1] * pt_excl1, s[0] * pt_excl1], axis=0)
-        P = jnp.block([[P_01, P_0t], [P_0t.T, P_tt]])
-    elif m == 2:
-        P = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=s.dtype)
-    else:
-        P = jnp.zeros((1, 1), dtype=s.dtype)
-
-    dK_u = U.T @ dK_s @ U
-    ddet = jnp.sum(adj_K * dK_s)
-    diag_d = P @ jnp.diagonal(dK_u)
-    dadj = U @ (jnp.diag(diag_d) - P * dK_u) @ U.T
-    return (det_K, adj_K), (ddet, 0.5 * (dadj + dadj.T))
 
 
 # ---------------------------------------------------------------------------
@@ -537,7 +458,7 @@ class CavityKondoHamiltonian:
 
         Mathematically identical to `energy(FermionGaussian.from_density(U @ U.T))`
         for all real particle-number-conserving Slater determinants, using the
-        division-free symmetric adjugate `_sym_det_and_adj` on $K_{\uparrow\uparrow} = 2\rho_{\uparrow\uparrow} - I_M$.
+        division-free `det_and_adjugate` on $K_{\uparrow\uparrow} = 2\rho_{\uparrow\uparrow} - I_M$.
         """
         M = self.n_momenta
         s = self.sigma_x_imp
@@ -565,7 +486,7 @@ class CavityKondoHamiltonian:
         E_Sx = 0.5 * s * self.J_mat * jnp.sum(C3 * S_ud)
 
         K_uu = 2.0 * rho_up - jnp.eye(M, dtype=U.dtype)
-        det_K, adj_K = _sym_det_and_adj(K_uu)
+        det_K, adj_K = det_and_adjugate(K_uu)
         p_val = sign_M * det_K
         s_adj = sign_M * adj_K
 
@@ -599,7 +520,7 @@ class CavityKondoHamiltonian:
         sign_M = -1.0 if (M % 2 == 1) else 1.0
         U_up = U[M:, :]
         K_uu = 2.0 * (U_up @ U_up.T) - jnp.eye(M, dtype=U.dtype)
-        det_K, _ = _sym_det_and_adj(K_uu)
+        det_K, _ = det_and_adjugate(K_uu)
         return self.sigma_x_imp * sign_M * det_K
 
     def impurity_sz(self, state: FermionGaussian) -> Array:
@@ -637,7 +558,7 @@ class CavityKondoHamiltonian:
         rho_up = rho[M:, M:]
         rho_ud = rho[M:, :M]
         rho_du = rho[:M, M:]
-        det_K, adj_K = _sym_det_and_adj(2.0 * rho_up - eye_M)
+        det_K, adj_K = det_and_adjugate(2.0 * rho_up - eye_M)
         p_val = sign_M * det_K
         s_adj = sign_M * adj_K
         A_ud = s_adj @ rho_ud
@@ -891,7 +812,6 @@ __all__ = [
     "cavity_squeezed_photons",
     "cavity_squeezing_parameter",
     "cumulative_kondo_screening",
-    "effective_mass_ratio",
     "extract_kondo_length_ratio",
     "extract_kondo_temperature",
     "kondo_induced_photons",

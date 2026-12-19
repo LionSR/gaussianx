@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from functools import partial
 
 import jax
@@ -20,6 +19,7 @@ from gaussianx.minimizers import (
     perturb_sites,
     spin_flip_pair,
 )
+from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import (
     gaussian_sum_renyi2_entropy,
     gaussian_sum_renyi2_profile,
@@ -95,39 +95,6 @@ def _sector_spin_ed(
         C_ed[r] = float(jnp.real(fock.expect(op_r, psi0)))
 
     return float(e0), n0_mean, n0_var, C_ed
-
-
-def _build_siam_hamiltonian(L: int, U: float, t_prime: float, t: float = 1.0):
-    """Particle-hole symmetric SIAM (2105.01088 Eqs. 362-372)."""
-    t_mat = np.zeros((L, L), dtype=np.float64)
-    t_mat[0, 0] = -0.5 * U
-    t_mat[0, 1] = t_mat[1, 0] = -t_prime
-    for r in range(2, L):
-        t_mat[r - 1, r] = t_mat[r, r - 1] = -t
-    U_vec = np.zeros((L,), dtype=np.float64)
-    U_vec[0] = U
-    return Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec)), t_mat, U_vec
-
-
-def _build_2ck_hamiltonian(L: int, J: float, t: float = 0.5):
-    """Symmetric Two-Channel Kondo on 2L sites (2105.01088 Eqs. 577-600)."""
-    n_sites = 2 * L
-    t_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
-    # Channel 1: sites 1 .. L-1; Channel 2: sites L .. 2L-2; Boundary: site 2L-1
-    for r in range(1, L - 1):
-        t_mat[r, r + 1] = t_mat[r + 1, r] = -t
-        t_mat[L + r - 1, L + r] = t_mat[L + r, L + r - 1] = -t
-    b_site = n_sites - 1
-    t_mat[L - 1, b_site] = t_mat[b_site, L - 1] = -t
-    t_mat[2 * L - 2, b_site] = t_mat[b_site, 2 * L - 2] = -t
-
-    J_mat = np.zeros((n_sites, n_sites), dtype=np.float64)
-    J_mat[0, 1] = J_mat[1, 0] = J
-    J_mat[0, L] = J_mat[L, 0] = J
-    H_op = fermion_quadratic_word(jnp.asarray(t_mat)) + fermion_spin_exchange_word(
-        jnp.asarray(J_mat)
-    )
-    return H_op, t_mat, J_mat
 
 
 # ---------------------------------------------------------------------------
@@ -400,8 +367,9 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
 def test_boutin_bauer_siam_l4_vs_ed():
     """Verify strategy='boutin_bauer' monotone descent, < 1e-5 accuracy, and Sigma(L-1) -> 0 on L=4 SIAM."""
     with jax.enable_x64():
-        L, U, t_prime = 4, 2.0, 0.6
-        H_siam, t_mat, U_vec = _build_siam_hamiltonian(L, U=U, t_prime=t_prime, t=1.0)
+        L, U = 4, 2.0
+        t_mat, U_vec, _ = lcgs_impurity.siam_chain(L, U, u_over_gamma=U / 0.36)  # t' = 0.6
+        H_siam = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
         E_ed, _, _, C_ed = _sector_spin_ed(t_mat, U_vec, None, k_dn=L // 2, k_up=L // 2)
 
         # Spin-broken M=1 initial seed (magnetic moment on impurity site 0)
@@ -450,7 +418,9 @@ def test_boutin_bauer_siam_l4_vs_ed():
 def _build_2ck_l3_seed():
     L, t, J = 3, 0.5, 1.0
     n_sites = 2 * L
-    H_2ck, t_mat, J_mat = _build_2ck_hamiltonian(L, J=J, t=t)
+    t_mat = lcgs_impurity.two_channel_kondo_hopping(L, t)
+    J_mat = lcgs_impurity.two_channel_kondo_exchange(L, J)
+    H_2ck = lcgs_impurity.two_channel_kondo(t_mat, J)
     h_bath = t_mat[1:, 1:]
     _, v_bath = np.linalg.eigh(h_bath)
     # Branch 0: site 0 occupied in down (L-1 bath modes + site 0), empty in up (L bath modes)
@@ -1014,15 +984,7 @@ def test_lcgs_perturb_sites_and_spin_flip_pair():
 
         # 3. Physics check: 6-site SIAM where R=1 RHF is stuck at a saddle point, while spin_flip_pair escapes!
         L_s, K_s = 6, 3
-        U_imp, t_hop, u_over_gamma = 2.0, 1.0, 6.0
-        t_prime = math.sqrt((U_imp / u_over_gamma) * t_hop)
-        t_mat = np.zeros((L_s, L_s), dtype=np.float64)
-        t_mat[0, 0] = -0.5 * U_imp
-        t_mat[0, 1] = t_mat[1, 0] = -t_prime
-        for r in range(2, L_s):
-            t_mat[r - 1, r] = t_mat[r, r - 1] = -t_hop
-        U_vec = np.zeros((L_s,), dtype=np.float64)
-        U_vec[0] = U_imp
+        t_mat, U_vec, _ = lcgs_impurity.siam_chain(L_s, 2.0, u_over_gamma=6.0)
         H_siam = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
 
         # R=1 spin-symmetric RHF seed
@@ -1054,8 +1016,6 @@ def test_lcgs_perturb_sites_and_spin_flip_pair():
 
 def test_two_channel_kondo_seed_has_unit_impurity_occupation():
     """Every seed branch has orthonormal orbitals and exactly one electron on the impurity site."""
-    from gaussianx.models import lcgs_impurity
-
     with jax.enable_x64():
         L, R = 4, 5
         st = lcgs_impurity.two_channel_kondo_seed(lcgs_impurity.two_channel_kondo_hopping(L), R)
