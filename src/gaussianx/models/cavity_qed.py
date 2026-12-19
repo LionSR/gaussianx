@@ -485,8 +485,7 @@ def double_well_cavity_spectrum(
 
     space = fock.ProductSpace((fock.SpinFock(1, local_dim=n_m, sector="cluster"), fock.BosonFock(1, n_c + 1)))
     H = OperatorSum(tuple(product_word(term, sector=space.sector) for term in terms))
-    parity = np.add.outer(np.arange(n_m), np.arange(n_c + 1)).ravel() % 2
-    blocks = [fock.to_dense(H, fock.SymmetrySector.from_diagonal(space, parity, value)) for value in (0, 1)]
+    blocks = [fock.to_dense(H, fock.SymmetrySector.matter_boson_parity(space, value)) for value in (0, 1)]
     evals = [jnp.linalg.eigvalsh(block) for block in blocks]
     return jnp.sort(jnp.concatenate(evals))[:n_states]
 

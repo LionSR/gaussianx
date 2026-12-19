@@ -1175,7 +1175,7 @@ def optimize_gfpeps_ground(
         res = lbfgs(
             lambda k: pure_energy(decode(k)), initial,
             gtol=gtol, max_steps=max_steps, memory=memory,
-        ).to_result()
+        )
         opt_state = copy.replace(decode(res.value), reg=init_state.reg)
 
     G_opt = opt_state.bloch_covariance(kx, ky, reg=reg)
@@ -1251,7 +1251,7 @@ def fit_gfpeps_covariance(
             sol = jax.jit(
                 lambda x, fn=_make_loss_q(pv): lbfgs(fn, x, gtol=gtol, max_steps=max_steps, memory=memory)
             )(p_cur)
-            p_cur = sol.x
+            p_cur = sol.value
         opt_state = _quaternion_gfpeps_from_chart(
             p_cur, dim=init_state.dim, pure=pure, reg=init_state.reg
         )
@@ -1269,7 +1269,7 @@ def fit_gfpeps_covariance(
             sol = jax.jit(
                 lambda x: lbfgs(lambda k: _dist_loss(_st(k), float(p_norm)), x, gtol=gtol, max_steps=max_steps, memory=memory)
             )(K0)
-            opt_state = _st(sol.x)
+            opt_state = _st(sol.value)
         else:
             evals, _ = np.linalg.eigh(1.0j * np.asarray(M0))
             w_init = np.clip(evals[n2 // 2 :], 1e-4, 1.0 - 1e-4)
@@ -1283,7 +1283,7 @@ def fit_gfpeps_covariance(
             sol = jax.jit(
                 lambda x: lbfgs(lambda kt: _dist_loss(_st_m(kt), float(p_norm)), x, gtol=gtol, max_steps=max_steps, memory=memory)
             )((K0, theta0))
-            opt_state = _st_m(sol.x)
+            opt_state = _st_m(sol.value)
 
     # Exact max_k trace norm distance
     G_opt = opt_state.bloch_covariance(kx, ky, reg=reg)

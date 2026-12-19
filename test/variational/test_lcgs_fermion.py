@@ -373,5 +373,5 @@ def test_lcgs_tv_greedy_fed_reaches_the_exact_ground_state():
         fermi_sea = GaussianSum.from_branches(jnp.array([1.0]), [SlaterKet.fermi_sea(hopping, n_occ=K)])
         sol = _JIT_GREEDY_FED(H_op, fermi_sea, 2, True, 1e-7, 100, 0.15, 7)
         assert float(fermi_sea.expect(H_op) - E_ed) > 0.1
-        assert -1e-10 < float(sol.value - E_ed) < 1e-8
-        assert abs(float(_JIT_ENERGY_VARIANCE(H_op, sol.x))) < 1e-8
+        assert -1e-10 < float(sol.objective - E_ed) < 1e-8
+        assert abs(float(_JIT_ENERGY_VARIANCE(H_op, sol.value))) < 1e-8
