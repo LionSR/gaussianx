@@ -132,7 +132,7 @@ notes:
           Consider the magic state $\lvert M\rangle = \frac{1}{\sqrt{2}}(e^{-i\pi/8}\lvert 0\rangle + e^{i\pi/8}\lvert 1\rangle) = e^{-i\pi/8}\frac{1}{\sqrt{2}}(\lvert 0\rangle + e^{i\pi/4}\lvert 1\rangle)$ teleported onto $\lvert +\rangle$ with feedforward $\hat{P}(+1)$. In [Fig. 15(a–c)][fig15], $(+\frac{1}{2}, +\frac{1}{2})\sqrt{\pi\hbar}$ is positive and $(+\frac{1}{2}, -\frac{1}{2})\sqrt{\pi\hbar}$ is negative, matching $\lvert +i\rangle$ in [Fig. 12(a)][fig12]. Thus both $\langle X\rangle = +1/\sqrt{2}$ and $\langle Y\rangle = +1/\sqrt{2}$ have ideal $+1$-eigenstate probability $\cos^2(\pi/8) \approx 0.8536$.
       - role: verification
         body: |-
-          Under the [Fig. 13][fig13] / [Table I][tablei] Pauli-$Y$ rule (even $n$ on $q-p$, odd $n$ on $q+p$), $P(Y=+1)$ converges to $\cos^2(\pi/8) \approx 0.8536$ right on top of the $X$ curve. The complementary parity $P(Y=-1) = 1 - P(Y=+1)$ (odd $n$ on $q-p$, even $n$ on $q+p$) converges to $\sin^2(\pi/8) \approx 0.1464$. It matches every mean and error bar of published Figs. 16 and 17 within $\lesssim 0.005$ while keeping the $q-p$ readout advantage over $q+p$.
+          Under the [Fig. 13][fig13] / [Table I][tablei] Pauli-$Y$ rule (even $n$ on $q-p$, odd $n$ on $q+p$), $P(Y=+1)$ converges to $\cos^2(\pi/8) \approx 0.8536$ right on top of the $X$ curve. The complementary parity $P(Y=-1) = 1 - P(Y=+1)$ (odd $n$ on $q-p$, even $n$ on $q+p$) converges to $\sin^2(\pi/8) \approx 0.1464$. With this choice the $Y$ curves lie near the published ones as read by eye, and the $q-p$ readout keeps its advantage over $q+p$. The published means and error bars were not digitized, so no numerical tolerance is claimed. The choice of the complementary parity is ours, made to bring the curves onto the published $\sin^2(\pi/8)$ line.
       - role: resolution
         body: |-
           Our Figs. 16 and 17 use the complementary Pauli-$Y$ parity to match the published $\sin^2(\pi/8)$ convention. We note this parity swap relative to Table I and Fig. 13.
@@ -218,8 +218,8 @@ content:
         - refs: [tablei]
           type: Numerical (Pauli-$Y$ qubit-0 readout probability along $q-p$ vs $q+p$)
           section: "[Table I](#table-i-gkp-phase-gate-pauli-y-readout-probabilities)"
-          tags: [matched]
-          detail: Detector efficiency in row 3
+          tags: [compared]
+          detail: Rows 1–2 agree to the printed digit; row 3 does so only with the inferred detector-efficiency reading (literal reading gives 94.90% and 82.63%)
         - item: Fig. 14(a–c)
           type: Numerical (GKP-to-CV-cluster teleportation readout contours)
           section: "[Figure 14](#figure-14-gkp-to-cv-cluster-teleportation-readout-statistics)"
@@ -259,7 +259,7 @@ content:
   - section: Table I — GKP Phase-Gate Pauli-$Y$ Readout Probabilities
 
   - text: |-
-      All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) match the printed percentages to the last digit when $\eta$ is the homodyne detector efficiency in Eq. (67) and Table II.
+      All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) match the printed percentages to the last digit when $\eta$ is the homodyne detector efficiency in Eq. (67) and Table II. That reading of the printed label $\sqrt{\eta} = 0.95$ is inferred and was selected because it reproduces row 3; the literal reading $\eta = 0.9025$ gives $94.90\%$ and $82.63\%$ against the printed $95.2\%$ and $87.2\%$. Rows 1 and 2 do not depend on it.
 
   - table:
       id: values-phase-gate
@@ -474,7 +474,7 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig16.webp
         alt: gaussianx Fig. 16
       result: |-
-        We run 500 Algorithm 1 homodyne teleportation shots at each magic-state squeezing level ($4\text{–}13\text{ dB}$, $\epsilon_M = 10^{-\mathrm{dB}/10}$; `2.77 s` total). The code uses lossless 3D $(q_0, p_0, p_1)$ peak compression and exact vectorized Fourier-convolved Pauli readout. Every mean and $\pm 1\sigma$ error bar matches the published plot. At $4\text{ dB}$, $X = 0.771 \pm 0.091$, $Z = 0.499 \pm 0.136$, $Y(q-p) = 0.216 \pm 0.088$, and $Y(q+p) = 0.269 \pm 0.055$. By $11\text{ dB}$, $X = 0.845 \pm 0.015$ (ideal $\cos^2\frac{\pi}{8} = 0.8536$) and $Z = 0.500 \pm 0.009$ (ideal $0.500$). Feedforward $\hat{P}(1)$ shearing keeps $Y(q-p) = 0.155 \pm 0.014$ (within $0.9\%$ of $\sin^2\frac{\pi}{8} = 0.1464$), well ahead of $Y(q+p) = 0.191 \pm 0.056$.
+        We run 500 Algorithm 1 homodyne teleportation shots at each magic-state squeezing level ($4\text{–}13\text{ dB}$, $\epsilon_M = 10^{-\mathrm{dB}/10}$; `2.77 s` total). The code uses lossless 3D $(q_0, p_0, p_1)$ peak compression and exact vectorized Fourier-convolved Pauli readout. Means and $\pm 1\sigma$ bars are visually consistent with the published plot, which was not digitized; the $Y$ curves use the complementary parity described in the note above, as marked on the vertical axis. At $4\text{ dB}$, $X = 0.771 \pm 0.091$, $Z = 0.499 \pm 0.136$, $Y(q-p) = 0.216 \pm 0.088$, and $Y(q+p) = 0.269 \pm 0.055$. By $11\text{ dB}$, $X = 0.845 \pm 0.015$ (ideal $\cos^2\frac{\pi}{8} = 0.8536$) and $Z = 0.500 \pm 0.009$ (ideal $0.500$). Feedforward $\hat{P}(1)$ shearing keeps $Y(q-p) = 0.155 \pm 0.014$ ($0.008$ above $\sin^2\frac{\pi}{8} = 0.1464$, a $5.6\%$ relative difference), compared with $Y(q+p) = 0.191 \pm 0.056$.
 
   - section: Figure 17 — Lossy Optical $T$-Gate Teleportation Readout
 
@@ -490,4 +490,4 @@ content:
         image: bourassa_2021_bosonic/repro_2103_fig17.webp
         alt: gaussianx Fig. 17
       result: |-
-        We run 500 Algorithm 1 homodyne shots at each element loss $1-\eta \in \{0, 0.005, 0.01, 0.02, 0.05, 0.10\}$ (`0.44 s` total). The circuit uses the full 5-beam-splitter realistic optical $\mathrm{CZ}(1)$ and feedforward $\hat{P}(1)$ CPTP maps. Parameters are $12\text{ dB}$ squeezed ancillas, $\eta_{\mathrm{det}} = 0.99$, and the balanced 4-BS data-mode loss path of Section VII.B.4. Every curve and $\pm 1\sigma$ error bar matches published Fig. 17 across the full loss range. At $1-\eta = 0$, $X = 0.831 \pm 0.030$, $Y(q-p) = 0.170 \pm 0.025$, and $Y(q+p) = 0.222 \pm 0.056$. At $1-\eta = 0.02$, $X = 0.777 \pm 0.061$, $Y(q-p) = 0.235 \pm 0.054$, and $Y(q+p) = 0.308 \pm 0.074$. At $1-\eta = 0.05$, $X = 0.671 \pm 0.071$, $Y(q-p) = 0.342 \pm 0.060$, and $Y(q+p) = 0.421 \pm 0.057$. At $1-\eta = 0.10$, all four Pauli readouts approach the $0.5$ noise floor: $X = 0.567 \pm 0.041$, $Z = 0.502 \pm 0.029$, $Y(q-p) = 0.446 \pm 0.032$, and $Y(q+p) = 0.486 \pm 0.017$.
+        We run 500 Algorithm 1 homodyne shots at each element loss $1-\eta \in \{0, 0.005, 0.01, 0.02, 0.05, 0.10\}$ (`0.44 s` total). The circuit uses the full 5-beam-splitter realistic optical $\mathrm{CZ}(1)$ and feedforward $\hat{P}(1)$ CPTP maps. Parameters are $12\text{ dB}$ squeezed ancillas, $\eta_{\mathrm{det}} = 0.99$, and the balanced 4-BS data-mode loss path of Section VII.B.4. Curves and $\pm 1\sigma$ bars are visually consistent with published Fig. 17 across the loss range; the published points were not digitized. At $1-\eta = 0$, $X = 0.831 \pm 0.030$, $Y(q-p) = 0.170 \pm 0.025$, and $Y(q+p) = 0.222 \pm 0.056$. At $1-\eta = 0.02$, $X = 0.777 \pm 0.061$, $Y(q-p) = 0.235 \pm 0.054$, and $Y(q+p) = 0.308 \pm 0.074$. At $1-\eta = 0.05$, $X = 0.671 \pm 0.071$, $Y(q-p) = 0.342 \pm 0.060$, and $Y(q+p) = 0.421 \pm 0.057$. At $1-\eta = 0.10$, all four Pauli readouts approach the $0.5$ noise floor: $X = 0.567 \pm 0.041$, $Z = 0.502 \pm 0.029$, $Y(q-p) = 0.446 \pm 0.032$, and $Y(q+p) = 0.486 \pm 0.017$.

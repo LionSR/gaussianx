@@ -1,17 +1,18 @@
 """Reproduce Kraus & Osborne (arXiv:1206.3102, PRA 86, 062115, 2012): dissipative FGS TDVP.
 
-Strict 1-to-1 reproduction of Theorem 1 and Fig. 2(a-d) (excluding schematic Fig. 1):
-  1. Numerically verifies Theorem 1 on L=2: mixed-state TDVP projection onto fermionic
-     Gaussian states under monotone alpha-metrics (alpha in {0, 0.25, 0.5}) equals
-     Gaussification to machine precision (< 1e-14).
+Theorem 1 and Fig. 2(a-d) (Fig. 1 is a schematic):
+  1. Tests Theorem 1 on L=2: the Lindblad derivative is projected onto the tangent vectors
+     of a random mixed Gaussian state (differentiated in Fock space) with the alpha-metric
+     (alpha in {0, 0.25, 0.5}); the projected covariance derivative equals Gaussification
+     to ~1e-14, and a non-Gaussian control state gives an O(0.1) residual.
   2. Reproduces Sec. V / Fig. 2(a-d) on the L=4 PBC 1D repulsive Hubbard model
      (J=1, u=4, mu=-2, kappa=1, j_x = a^dag_{x,up} a_{x,dn}, t in [0, 400]):
      - Exact 2^8-dim Lindblad evolution rho(t) from interacting ground state rho_0
        vs Gaussified FGS TDVP rho_G(t) from the maximally mixed half-filled Gaussian
        state Gamma_G(0) = 0 (matching all four published panels simultaneously:
        dGamma(0) = 2.300, drho(0) = 0.998, p_G(0) = 0.004 -> 0.961).
-     - Also records trajectories from the canonical Gaussification G(rho_0) and pure
-       gHFT AF ground state for protocol cross-checking.
+     - Only the inferred Gamma_G(0) = 0 start is run. Trajectories from the canonical
+       Gaussification G(rho_0) or the pure gHFT AF ground state are not computed here.
 
 Usage:
   python -B benchmarks/kraus_hubbard/reproduce_1206_3102.py              # compute & plot Fig. 2
@@ -49,9 +50,12 @@ def compute_all() -> dict[str, np.ndarray]:
     t0 = time.perf_counter()
     # 1) Theorem 1: alpha-metric independence on L=2 interacting Hubbard + spin-flip Lindblad
     alpha_errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7)
+    control_errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7, non_gaussian=0.5)
     print(
         "[1206.3102 Thm 1] max |dGamma_TDVP(alpha) - dGamma_Gauss|:",
         {k: f"{v:.2e}" for k, v in alpha_errs.items()},
+        "| non-Gaussian control (quartic 0.5):",
+        {k: f"{v:.2e}" for k, v in control_errs.items()},
     )
 
     # 2) Exact L=4 PBC Hubbard Lindblad master equation over t in [0, 400] (dim = 256), with QuTiP

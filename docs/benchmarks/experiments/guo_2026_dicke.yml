@@ -1,0 +1,117 @@
+title: Nonuniform Dicke dynamics in a 60-ion crystal
+id: nonuniform-dicke
+illustration: nonuniform-dicke
+label: Nonuniform Dicke
+order: 45
+nav_order: 80
+scope_note: Two initial states at all 17 times. The 10-ion distributions and 200-ion subsystem entropies are not covered.
+intro: |-
+  When all ions couple equally to a shared vibration, their total spin stays maximal. Splitting the crystal into two groups with different couplings allows total spin to fall. How much of the observed decrease can that explain?
+papers:
+  - arxiv: 2603.27627v3
+    tags: [partial]
+    panels: { fig1: [a, b, c, d, e, f, g], fig8: [a, b] }
+    authors: Guo et al. (2026)
+    comparison: Figs. 1(c–g), 8
+    coverage: |-
+      60-ion magnetization and a new total-spin calculation for Fig. 1(g)
+    references:
+      fig1: page=2
+      fig8: page=10
+      model: page=9
+      field: page=3
+method_label: Guo et al. (2026) · Method and code
+citation: |-
+  S.-A. Guo et al., *Quantum simulation of a nonuniform Dicke model in a two-dimensional trapped-ion crystal*, [arXiv:2603.27627v3](https://arxiv.org/abs/2603.27627v3). [Source data, version 6](https://doi.org/10.6084/m9.figshare.31307455.v6).
+method: |-
+  [Equation (2)][model] couples one oscillator to groups of $N_j$ spins. For each endpoint, the midpoint echo changes the sign of the spin-independent force, not the spin-dependent term. The creation coefficient is $F=\sum_j g_j e^{-i\phi_j}(2S_j^z\pm N_j)/\sqrt{60}$. We use $-\delta a^\dagger a$, $\delta/2\pi=0.5$ kHz, $B/2\pi=0.09$ kHz and the rounded group means from the paper. We omit drift, pulse duration and decoherence.
+
+  Each MPS site is a symmetric spin $N_j/2$. For a configuration $Z_j=2S_j^z$ the oscillator is a squeezed vacuum displaced by $d+\sum_j\ell_j Z_j$. The time-dependent variational equations include the displacement connection. This imposes no Fock cutoff but restricts all configurations to the same squeezing. Updates merge all cluster sites before a Quimb split, so storage grows as $\prod_j(N_j+1)$.
+modules: |-
+  [ClusteredDicke](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/tn/clustered_dicke.py) · [commands and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke)
+compute: |-
+  Float64, both preparations together. The baseline uses full cluster bond dimensions and 192, 24 and 24 RK4 substeps per 0.125 ms respectively.
+  These are fixed-step runs, not tolerance-controlled solves. The [refinement checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/checks.csv) bound neither the variational error nor experimental uncertainty.
+notes:
+  - id: note-guo-total-spin
+    note: Late-time total spin from negative y
+    refs: [fig1(g)]
+    tags: [method, convergence]
+    sources:
+      - file: benchmarks/nonuniform_dicke/echo.csv
+      - file: benchmarks/nonuniform_dicke/fock.csv
+      - file: benchmarks/nonuniform_dicke/scaling.csv
+      - file: benchmarks/nonuniform_dicke/reference.csv
+      - file: benchmarks/nonuniform_dicke/checks.csv
+    body: |-
+      Doubling the two-cluster substeps changes normalized total spin by less than 0.0001. The explicit oscillator gives 0.280481 at both 96 and 128 levels. Removing the Gaussian approximation closes only 0.023 of the 0.339 gap. This check uses the same two groups and echo convention. It does not identify the cause of the residual.
+  - id: note-guo-field
+    note: Keep the published transverse field
+    refs: [fig8]
+    tags: [convention]
+    sources:
+      - file: benchmarks/nonuniform_dicke/scores.csv
+      - file: benchmarks/nonuniform_dicke/checks.csv
+    body: |-
+      The [paper][field] gives 90 Hz, but the three-cluster filenames contain a field label of 0.17. If that denotes twice the Pauli coefficient in kHz, it implies 85 Hz. At 85 Hz the two-cluster RMS difference from the archived theory improves from 0.084 to 0.066 for $-y$ but worsens from 0.047 to 0.057 for $-x$. This does not resolve the convention.
+content:
+  - ledger:
+      rows:
+        - refs: [fig1(c–f)]
+          description: Magnetization and cumulative means from both initial states
+          tags: [partial, method]
+        - refs: [fig1(g)]
+          description: New total-spin predictions compared with the measured second moments
+          tags: [compared]
+        - refs: [fig8]
+          description: One, two and three clusters with no fit to the measured spin traces
+          tags: [partial, method]
+  - section: Fig. 1(g) · How much total spin remains?
+    id: guo-fig1
+  - figure:
+      calculation:
+        label: Cluster MPS and a shared Gaussian mode
+        image: guo_2026_dicke/total_spin.webp
+        alt: Total spin stays maximal in the uniform model. From negative y the two-cluster prediction falls well below the measurements by four milliseconds.
+      result: |-
+        [Fig. 1(g)][fig1] shows measurements. GaussianX adds the curves. At 4 ms, the two-cluster prediction is **0.671 vs 0.633 measured** from $-x$ but **0.258 vs 0.596** from $-y$. The measured points use $60/62$ times the sum of the three archived second moments of $2S_p/60$. Those files do not give their standard errors. The ratio $\langle S^2\rangle/930$ is not the probability of remaining in the symmetric sector.
+  - text: |-
+      **Independent endpoint check.** With the same two groups and a [finite oscillator](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/fock.csv), the 4 ms value from negative y is 0.280481 at both 96 and 128 levels. Most of the disagreement remains.
+
+      **Scaling.** At 60 ions the merged spin dimension grows from 961 for two groups to 65,536 for four. The [median time per fixed block](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scaling.csv) grows from 8.68 to 231.78 ms on an M1 Ultra. The timing probe uses 12 substeps and bond cap 12, not matched accuracy. This approach suits a few large groups, not many small ones.
+  - section: Figs. 1(c–f) and 8 · Magnetization
+    id: guo-fig8
+  - figure:
+      calculation:
+        label: Echoes at 0.25 ms intervals
+        image: guo_2026_dicke/magnetization.webp
+        alt: Three spin components from negative x and negative y compared with the experiment and archived two-cluster theory.
+      result: |-
+        The first split improves agreement for both initial states. A third cluster reduces the weighted residual for $-y$ only slightly. The [saved traces](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/echo.csv) include the discrete cumulative means for panels (e,f), including time zero.
+  - text: |-
+      **Source check.** With the authors’ theory arrays and experimental standard errors from 200 repetitions, we recover all six [Fig. 8][fig8] values to their printed precision. Each entry below is $\chi^2=\sum_{t,p}[(O_{t,p}-E_{t,p})/\sigma_{t,p}]^2$ over 51 values, without division by degrees of freedom. The independent calculation uses no fit.
+  - table:
+      id: values-guo-residuals
+      guide: Weighted residual sums for archived theory and GaussianX against experiment
+      refs: [fig8]
+      columns: [Clusters, Source −x, GaussianX −x, Source −y, GaussianX −y]
+      rows:
+        - [1, 6909, 7068, 6689, 6118]
+        - [2, 3688, 4296, 2543, 2353]
+        - [3, 2914, 3189, 2040, 2272]
+  - text: |-
+      The [scores](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scores.csv) show the same ordering as the paper, not the same magnitudes. For $-y$, the unweighted RMS error against experiment actually rises from 0.149 to 0.153 between two and three clusters.
+
+comparison:
+  order: 165
+  heading: >-
+    Guo et al., nonuniform Dicke dynamics in a trapped-ion crystal
+    ([2603.27627](https://arxiv.org/abs/2603.27627v3))
+  rows:
+    - target: "1(c–g), 8"
+      coverage: nonuniform-dicke.fig8
+      calculation: >-
+        [60-ion echoes](nonuniform_dicke/README.md) with one, two and three groups of spins.
+        [Magnetization and total spin](nonuniform_dicke/echo.csv) and [independent scores](nonuniform_dicke/scores.csv).
+      limits: >-
+        Two clusters improve both initial states. The new prediction for Fig. 1(g) misses the late-time total spin from negative y. No distribution or subsystem entropy comparison.

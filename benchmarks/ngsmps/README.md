@@ -9,7 +9,7 @@ Real-space Non-Gaussian Matrix Product States (NGSMPS) and `quimb`-bridged tenso
 - [repro_2607_fig1_L16.csv](repro_2607_fig1_L16.csv): $L = 16$ open-chain nonlocal 1D Hubbard–Holstein ($\chi = 48$) at 25% doping ($N_e = 12$) and 12.5% doping ($N_e = 14$) across $r_g \in \{0, 1, 2, 4\}$.
 - [repro_2607_fig3_ladders.csv](repro_2607_fig3_ladders.csv): $2 \times 4$ (`QuimbMPSBackend` $\chi = 96$ vs `ExactMatterBackend`) and $2 \times 6$ ($\chi = 48$) half-filled Hubbard–Holstein ladders ($\omega = 5t$, $u = 4$) across $u = 2\lambda$.
 - [repro_bose_hubbard.csv](repro_bose_hubbard.csv): `quimb.tensor.DMRG2` 1D Bose–Hubbard (`BosonSite(cutoff=3)`, $\mu = U/2$) for $L = 6$ (vs exact `gaussianx.fock` ED) and $L = 12$ ($\chi = 32$).
-- [repro_spinless_holstein.csv](repro_spinless_holstein.csv): `quimb.tensor.DMRG2` 1D spinless Holstein NGSMPS ($\omega = 1.5t$) for $L = 4$ (vs exact `gaussianx.fock` ED) and $L = 12$ ($\chi = 32$).
+- [repro_spinless_holstein.csv](repro_spinless_holstein.csv): `quimb.tensor.DMRG2` 1D spinless Holstein NGSMPS ($\omega = 1.5t$) for $L = 4$ (vs `gaussianx.fock` diagonalization at phonon cutoff 5, which is not converged; see below) and $L = 12$ ($\chi = 32$).
 - [run_ngsmps.py](run_ngsmps.py): typed `gaussianx.experiment` driver for the 2-leg cylinder benchmarks (`exact_check_2x4.csv`, `cylinder_2x6_crossover.csv`, `bond_convergence_2x6.csv`, `fig1_ngsmps_cylinder.pdf`).
 
 ## System, Ansatz, and Conventions
@@ -113,9 +113,9 @@ Half-filled open $2\times 4$ ($N = 8$, `QuimbMPSBackend` $\chi = 96$ vs `ExactMa
 | 12 | 8.0 | `-4.44849699` | — | `1.0000` | `0.1068` | `0.2966` |
 
 2. **1D Spinless Holstein NGSMPS (`SpinlessFermionSite` + `BosonGaussian`, $\omega = 1.5t$, half-filled):**
-   On $L = 4$ ($N_p = 2$), `solve_spinless_holstein_ngsmps` satisfies the exact variational upper bound relative to full fermion–boson `fock.ProductSpace` ED (`BosonFock(cutoff=5)`, $D = 3{,}750$) at all couplings, and scales smoothly to $L = 12$ ($N_p = 6$, $\chi = 32$):
+   On $L = 4$ ($N_p = 2$), `solve_spinless_holstein_ngsmps` is compared with fermion–boson `fock.ProductSpace` diagonalization at `BosonFock(cutoff=5)` ($D = 3{,}750$); $L = 12$ ($N_p = 6$, $\chi = 32$) has no reference. The `fock` column is not a converged reference and not a variational bound: the phonon energy is built in quadrature form $(\omega/4)(x^2 + p^2)$ from truncated $x$ and $p$, which lowers the top level of each mode, so the truncated spectrum can lie below the true ground energy. The column $\Delta E / L$ therefore overstates the NGSMPS error at $\lambda \ge 0.5$. An independent Lanczos check with 12 levels per mode, run once during review and not part of the committed scripts or of `repro_spinless_holstein.csv`, gave $E/L = -0.648258, -0.738514, -0.922345, -1.111084, -1.305324$ at $\lambda = 0.25, 0.5, 1.0, 1.5, 2.0$; against those values the NGSMPS energies lie above by $0.00003, 0.00012, 0.00063, 0.00180, 0.00394$.
 
-| $L$ | $\lambda$ | $E/L$ (`NGSMPS`) | $E/L$ (`fock` ED) | $\Delta E / L$ | $S_\rho(\pi)$ | $\tilde{t}/t$ |
+| $L$ | $\lambda$ | $E/L$ (`NGSMPS`) | $E/L$ (`fock`, cutoff 5, not converged) | $\Delta E / L$ | $S_\rho(\pi)$ | $\tilde{t}/t$ |
 |---:|---:|---:|---:|---:|---:|---:|
 | 4 | 0.00 | `-0.559017` | `-0.559017` | `0.0000` | `0.5000` | `1.0000` |
 | 4 | 0.25 | `-0.648232` | `-0.648281` | `+0.00005` | `0.5013` | `0.9751` |

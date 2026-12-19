@@ -63,7 +63,7 @@ notes:
           `arXiv:2204.02923` [Fig. 3][2204-fig3] (bottom panel) vs. [Eq. (21)][2204-eq21] coupling variance for random weighted graph states (WGS).
       - role: observation
         body: |-
-          The published Fig. 3 bottom-panel peaks (`1.07, 2.15, 3.23, 4.30` bits) match the GOE off-diagonal variance $\sigma^2 = 1/(2N)$. With $\sigma^2 = 1/(2N)$, `gaussianx` gets peaks `1.097, 2.187, 3.280, 4.373` bits and fitted slope $C = 0.0869\text{–}0.0875$ bits/spin (analytic $0.0874$). By contrast, Eq. (21) states $\sigma^2 = 1/N$, which doubles the slope to $C = 0.1679\text{–}0.1686$ bits/spin (analytic $0.1691$; peaks `2.121–8.496` bits).
+          The published Fig. 3 bottom-panel peaks (`1.07, 2.15, 3.23, 4.30` bits, read off the plot) are close to the GOE off-diagonal variance $\sigma^2 = 1/(2N)$ and a factor of two below the Eq. (21) variance. With $\sigma^2 = 1/(2N)$, `gaussianx` gets peaks `1.097, 2.187, 3.280, 4.373` bits, which is `2.5%`, `1.7%`, `1.6%`, `1.7%` above the read-off values. The Monte Carlo standard error of each peak is `0.002` bits, so this offset of `0.03–0.07` bits is systematic (plot read-off or a remaining difference in the ensemble), not sampling spread. The fitted slope is $C = 0.0869\text{–}0.0875$ bits/spin (analytic $0.0874$). By contrast, Eq. (21) states $\sigma^2 = 1/N$, which doubles the slope to $C = 0.1679\text{–}0.1686$ bits/spin (analytic $0.1691$; peaks `2.121–8.496` bits).
       - role: resolution
         body: |-
           The `gaussianx` panel plots both ensembles. Treat $1/(2N)$ as inferred from the four sizes.

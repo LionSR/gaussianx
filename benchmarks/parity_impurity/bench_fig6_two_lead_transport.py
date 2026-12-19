@@ -259,7 +259,7 @@ def run_calculations(
             pi_shift_odd=False,
             split_index=L_lead,
         )
-        res_norm_B = kp.solve_parity_ground(H_eq_norm, s_sd_norm, dt=0.05, tol=1e-6, max_steps=250)
+        res_norm_B = kp.solve_parity_ground(H_eq_norm, s_sd_norm, dt=0.05, tol=1e-6, max_steps=250).checked()
         st_normal_B = res_norm_B.value
 
     need_sc = bool(active & {"sc_prepA", "sc_prepB", "josephson"})
@@ -279,7 +279,7 @@ def run_calculations(
             split_index=L_lead,
         )
         if "sc_prepA" in active or "josephson" in active:
-            res_sc_A = kp.solve_parity_ground(H_sc_disc, d_sd_sc0, dt=0.05, tol=1e-7, max_steps=250)
+            res_sc_A = kp.solve_parity_ground(H_sc_disc, d_sd_sc0, dt=0.05, tol=1e-7, max_steps=250).checked()
             st_sc_A = res_sc_A.value
             Delta_sc_prof = np.asarray(H_sc_disc.pairing_profile(st_sc_A)).real
             q_mid = max(2, L_lead // 2)
@@ -291,7 +291,7 @@ def run_calculations(
             H_eq_sc = kp.two_lead_kondo_chain(
                 L_lead, J, J, t_h=1.0, V_bias=0.0, U_attr=U_sc, t_link=1.0, mode="global_sc", sigma_x_imp=1.0
             )
-            res_sc_B = kp.solve_parity_ground(H_eq_sc, s_sd_sc0, dt=0.05, tol=1e-6, max_steps=250)
+            res_sc_B = kp.solve_parity_ground(H_eq_sc, s_sd_sc0, dt=0.05, tol=1e-6, max_steps=250).checked()
             st_sc_B = res_sc_B.value
             if Delta_bulk == 0.0:
                 Delta_sc_prof = np.asarray(H_eq_sc.pairing_profile(st_sc_B)).real
@@ -402,7 +402,7 @@ def run_calculations(
             H_eq_j = kp.two_lead_kondo_chain(
                 L_lead, j_val, j_val, t_h=1.0, V_bias=0.0, U_attr=U_sc, t_link=1.0, mode="global_sc"
             )
-            rj = kp.solve_parity_ground(H_eq_j, d_pi_seed, dt=0.05, tol=1e-6, max_steps=250)
+            rj = kp.solve_parity_ground(H_eq_j, d_pi_seed, dt=0.05, tol=1e-6, max_steps=250).checked()
             jos_inits.append((tag, j_val, rj.value))
 
         def obs_jos(st, H, _):

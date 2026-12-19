@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Callable, Mapping
+from functools import partial
 
 import equinox as eqx
 import jax
@@ -599,6 +600,54 @@ def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult
     return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
 
 
+def polish_displaced(
+    solve, start, *, copies: int = 2, scale: float = 1e-3, seed: int = 0, displace=None
+) -> SolveResult:
+    """Solve from `start`, then again from displaced copies of the solution, and keep the lowest.
+
+    A descent that keeps the symmetries of its start can stop at a saddle point and report
+    convergence. `solve` maps a start to a `SolveResult` whose `value` is again a valid start;
+    the restarts go through `lowest_start`, so a failed restart is dropped and listed under
+    `"failed_starts"`.
+
+    Each of `copies` restarts begins at `displace(value, key)`. By default a variational state
+    moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
+    retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
+    complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
+    Pass `displace` for a value with constraints of its own, such as a projector that must be
+    rotated by a unitary; `scale` is then unused.
+    """
+    found = solve(start)
+
+    def restart(key):
+        if displace is not None:
+            moved = displace(found.value, key)
+        elif hasattr(found.value, "perturb"):
+            moved = found.value.perturb(key, scale)
+        else:
+            moved = _displace(found.value, scale, key)
+        return solve(moved)
+
+    keys = jax.random.split(jax.random.key(seed), copies)
+    return lowest_start({"solution": lambda: found} | {f"displaced {i}": partial(restart, k) for i, k in enumerate(keys)})
+
+
+def _displace(tree, scale: float, key):
+    """Move every real or complex leaf by Gaussian noise of `scale` times its largest entry, at least 4 ulp."""
+    leaves, treedef = jax.tree.flatten(tree)
+    keys = jax.random.split(key, max(len(leaves), 1))
+
+    def move(leaf, key):
+        leaf = jnp.asarray(leaf)
+        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
+            return leaf
+        size = jnp.max(jnp.abs(leaf), initial=0)
+        step = max(scale, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
+        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
+
+    return jax.tree.unflatten(treedef, map(move, leaves, keys))
+
+
 def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
     """Rerun `solve(start)` from a slightly moved start and return how far each output moves.
 
@@ -612,18 +661,7 @@ def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
     change marks an unconverged run or a choice between degenerate solutions, so
     compare the energy and the order parameter separately.
     """
-    leaves, treedef = jax.tree.flatten(start)
-    keys = jax.random.split(jax.random.key(seed), max(len(leaves), 1))
-
-    def move(leaf, key):
-        leaf = jnp.asarray(leaf)
-        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
-            return leaf
-        size = jnp.max(jnp.abs(leaf), initial=0)
-        step = max(rtol, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
-        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
-
-    moved = jax.tree.unflatten(treedef, map(move, leaves, keys))
+    moved = _displace(start, rtol, jax.random.key(seed))
 
     def change(a, b):
         return float(np.max(np.abs(1.0 * np.asarray(a) - 1.0 * np.asarray(b)), initial=0))
