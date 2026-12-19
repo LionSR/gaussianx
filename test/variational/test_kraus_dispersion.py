@@ -11,6 +11,7 @@ from gaussianx.gaussian import fermions
 from gaussianx.models.kraus_dispersion import (
     _bcs_4mode_majorana_G0_h6,
     _four_mode_majorana_tensors,
+    _channel_projections,
     hubbard_rpa_path,
     kraus_osborne_k_block_modes,
     verify_tdvp_rpa_equivalence,
@@ -34,7 +35,10 @@ from gaussianx.observable.fermion_rpa import (
 from gaussianx.observable.mean_field import bcs_at_filling, bcs_at_potential, critical_beta, thermal_gap
 from gaussianx.observable.tangent import linearize
 
-jax.config.update("jax_enable_x64", True)
+@pytest.fixture(autouse=True)
+def double_precision():
+    with jax.enable_x64():
+        yield
 
 
 def test_thermal_gap_opens_at_critical_beta_and_reaches_ground_state_gap():
@@ -167,6 +171,58 @@ def test_afm_spinwave_reaches_the_heisenberg_limit():
         assert abs(w_rpa - w_heis) / w_heis < 0.04
 
 
+def test_spin_split_reference_and_order_of_contracted_indices():
+    """Compare the batched generator with the derivative of the nonlinear Wick equation."""
+    shape = (7, 7)
+    u, mu = 4.0, -3.0
+    eps = np.asarray(solve_hubbard_bcs(shape, u=u, mu=mu).eps_k)
+    occ = np.stack([eps < a for a in (0.25, 1.75)])
+    n_dn, n_up = occ.mean(axis=(1, 2))
+    assert n_dn < n_up
+    sample = [(1, 1), (2, 1), (3, 2)]
+    result = kraus_osborne_k_block_modes(
+        shape, u=u, mu=mu, spin_occupations=occ, k_indices=sample, factor4=True
+    )
+    assert result.n_per_spin == pytest.approx((n_dn + n_up) / 2)
+    U, _, pairs = _four_mode_majorana_tensors()
+    U = U * (u / eps.size)
+    i, j = np.asarray(pairs).T
+    X = np.zeros((28, 8, 8))
+    X[np.arange(28), i, j] = 1
+    X -= X.swapaxes(1, 2)
+    for k in sample:
+        e = eps[k] + mu
+        G, h = _bcs_4mode_majorana_G0_h6(e + u * n_dn, e + u * n_up, 0, (occ[1][k], occ[0][k]))
+        T = h + 6 * np.einsum("ijab,ab->ij", U, G)
+        _, derivative = jax.linearize(lambda A: fermion_majorana_tdvp_rhs(A, T, U), jnp.asarray(G))
+        D = np.asarray(jax.vmap(derivative)(jnp.asarray(X)))[:, i, j]
+        w = np.linalg.eigvals(D).imag
+        np.testing.assert_allclose(result.omegas[k], np.sort(w[w > 1e-9]), atol=2e-13)
+    reverse = kraus_osborne_k_block_modes(
+        shape, u=u, mu=mu, spin_occupations=occ, k_indices=sample, response_u=-u, factor4=True
+    )
+    assert np.max(np.abs(reverse.omegas - result.omegas)) > 1e-3
+    with pytest.raises(ValueError, match="Expected finite"):
+        kraus_osborne_k_block_modes(shape, u=u, mu=mu, spin_occupations=occ + 1.)
+    with pytest.raises(ValueError, match="single normal"):
+        kraus_osborne_k_block_modes(shape, u=u, mu=mu, spin_occupations=occ, non_sc_t_sea=True)
+
+
+def test_frequency_space_projections_are_basis_independent():
+    rng = np.random.default_rng(42)
+    modes = rng.normal(size=(2, 28, 6)) + 1j * rng.normal(size=(2, 28, 6))
+    obs = rng.normal(size=(2, 28)) + 1j * rng.normal(size=(2, 28))
+    omega = np.array([[1.0, 1.0, 2.0, 3.0, 3.0, 3.0]] * 2)
+    strength = _channel_projections(modes, omega, obs)
+    for region in [slice(0, 2), slice(2, 3), slice(3, 6)]:
+        V = modes[:, :, region]
+        Q, _ = np.linalg.qr(np.concatenate([V, V.conj()], axis=2))
+        target = np.linalg.norm(obs @ Q, axis=-1, keepdims=True)
+        np.testing.assert_allclose(strength[:, :, region], np.broadcast_to(target, strength[:, :, region].shape))
+        V[:] = V @ (rng.normal(size=(V.shape[-1], V.shape[-1])) + 1j * np.eye(V.shape[-1]))
+    np.testing.assert_allclose(_channel_projections(modes, omega, obs), strength, atol=1e-12)
+
+
 def test_kraus_osborne_tables_and_channel_classification():
     """Verify 1205.5113 Tables I, II, IV fillings, degeneracies, and channel classification."""
     # Table I fillings on 31x31 (attractive)
@@ -209,6 +265,35 @@ def test_kraus_osborne_tables_and_channel_classification():
     flat_pi = res_mz.omegas[15, 0, :4]
     assert np.max(np.abs(flat_0 - flat_pi)) < 1.0e-3
     assert np.all(np.abs(flat_0 - 0.08) < 1.0e-2)
+
+
+@pytest.mark.parametrize("mu,rank", [(0, 274), (-3, 593), (-4, 681)])
+def test_partial_shell_occupations_and_purity_constraint(mu, rank):
+    """The rank minimizing the discrete energy must also enter the covariance."""
+    shape = 31, 31
+    state = solve_hubbard_bcs(shape, u=4., mu=mu)
+    eps = np.asarray(state.eps_k)
+    n = np.asarray(state.v_k)**2
+    assert n.sum() == rank
+    np.testing.assert_array_equal(n, n**2)
+    assert np.max(eps[n == 1]) < np.min(eps[n == 0]) + 1e-12
+    e = 2*np.mean((eps+mu)*n) + 4*np.mean(n)**2
+    np.testing.assert_allclose(e, state.energy_per_site, atol=1e-13, rtol=0)
+    down = np.roll(n[::-1, ::-1], (1, 1), axis=(0, 1))
+    occ = np.stack([down, n])
+    pts = [(i, 1) for i in range(1, 31)] + [(1, 2)] + list(zip(*np.nonzero(down != n)))
+    kw = dict(shape=shape, u=4., mu=mu, k_indices=pts)
+    ref = kraus_osborne_k_block_modes(**kw)
+    explicit = kraus_osborne_k_block_modes(**kw, spin_occupations=occ)
+    np.testing.assert_allclose(ref.omegas, explicit.omegas, atol=5e-14)
+    if mu != 0:
+        b = eps + mu + 2
+        split = np.stack([b < 0, b < .02])
+        for response in (-4., 4.):
+            spec = kraus_osborne_k_block_modes(**kw, spin_occupations=split, response_u=response)
+            i, j = np.asarray(pts[:31]).T
+            np.testing.assert_allclose(spec.tangent_defect[i, j, :4], 2., atol=2e-13, rtol=0)
+            np.testing.assert_allclose(spec.tangent_defect[i, j, 4:], 0., atol=2e-13, rtol=0)
 
 
 def test_rpa_path_starts_and_ends_at_goldstone_modes():

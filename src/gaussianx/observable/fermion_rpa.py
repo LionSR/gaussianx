@@ -94,11 +94,17 @@ def solve_hubbard_bcs(
     r"""Solve the exact homogeneous gHFT ground state (BCS for $u < 0$, paramagnetic for $u \ge 0$).
 
     Uses unshifted $u\sum_x n_{x\uparrow} n_{x\downarrow} + \mu\sum_{x,\sigma} n_{x\sigma}$
-    when `shifted_interaction=False` (matching `1205.5113` Tables I–III), or
+    when `shifted_interaction=False` (the sign inferred for `1205.5113` Table I), or
     $u\sum_x (n_{x\uparrow}-\tfrac12)(n_{x\downarrow}-\tfrac12) + \mu\sum_{x,\sigma} n_{x\sigma}$
     when `shifted_interaction=True`. Pass `eps_k` explicitly when cross-checking
     against a real-space `Hubbard.square` lattice with $L_\alpha = 2$ (where PBC
     bonds are deduplicated).
+
+    For $u\geq 0$ the minimization is over uniform, spin-balanced
+    determinants. At fixed particle number a partially occupied last
+    shell is possible. Its occupations are taken in flattened momentum
+    order, pairing $k\uparrow$ with $-k\downarrow$ for an even band.
+    A sign test on the Hartree energies alone need not give this rank.
     """
     eps = _band(shape, t, eps_k)
     mu_base = float(mu) - (0.5 * float(u) if shifted_interaction else 0.0)
@@ -114,7 +120,13 @@ def solve_hubbard_bcs(
     else:
         # Paramagnetic minimum over the discrete fillings of the sorted levels.
         n_sites = eps.size
-        cum_eps = np.concatenate([[0.0], np.cumsum(np.sort(eps.ravel()))]) / n_sites
+        # Resolve roundoff within a degenerate shell by momentum index.
+        levels = eps.ravel()
+        order = np.argsort(levels, kind="stable")
+        tol = 32 * np.finfo(float).eps * np.max(np.abs(levels))
+        shells = np.r_[0, np.cumsum(np.diff(levels[order]) > tol)]
+        order = order[np.lexsort((order, shells))]
+        cum_eps = np.concatenate([[0.0], np.cumsum(levels[order])]) / n_sites
         n_grid = np.arange(n_sites + 1, dtype=np.float64) / n_sites
         e_grid = 2.0 * cum_eps + 2.0 * mu_base * n_grid + u * n_grid * n_grid + e_const_site
         i_best = int(np.argmin(e_grid))
@@ -122,6 +134,10 @@ def solve_hubbard_bcs(
 
     xi_fin = eps + mu_base + u * n_best
     E_fin, uk_fin, vk_fin = _coherence_factors_np(xi_fin, dl_best)
+    if u >= 0.0:
+        vk_fin = np.zeros_like(eps)
+        vk_fin.flat[order[:i_best]] = 1.0
+        uk_fin = 1.0 - vk_fin
     return HubbardBCSState(
         shape=tuple(shape),
         eps_k=jnp.asarray(eps),

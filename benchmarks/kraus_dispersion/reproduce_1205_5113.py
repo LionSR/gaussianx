@@ -5,7 +5,7 @@ Computes and saves CSV tables and publication figures for:
    validation on (2, 3) attractive BCS and (2, 4) repulsive half-filling Néel AFM + Heisenberg scaling.
 2. Attractive 2D Hubbard (31x31, u < 0): Tables I-II and Fig. 2 (Excitations_uneg).
 3. Repulsive 2D Hubbard (31x31, u > 0): Tables III-IV and Fig. 3 (Excitations_upos), contrasting exact
-   self-consistent gHFT with the non-self-consistent bare-T sea and tiny spin-imbalance diagnostic (#124).
+   spin-balanced gHFT with a bare kinetic sea and a spin-dependent change of occupation (#124).
 4. Full momentum-coupled generalized RPA along Gamma -> X -> M -> Gamma: gapless Anderson-Bogoliubov
    sound mode on 31x31 (u < 0) and gapless Néel AFM spin-wave magnon on 32x32 (u > 0).
 
@@ -22,6 +22,12 @@ from pathlib import Path
 import jax
 import matplotlib
 import numpy as np
+import pandas as pd
+
+if __package__:
+    from . import compare_1205_5113 as comparison
+else:
+    import compare_1205_5113 as comparison
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -49,6 +55,61 @@ from gaussianx.experiment import read_rows, write_rows
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / "docs" / "assets" / "benchmarks" / "kraus_osborne_2012_dispersion"
+
+
+def attractive_cuts():
+    """Tabulate frequency multiplets and the norm of each projected channel."""
+    print("[2/4] Computing attractive 31x31 Hubbard Table I-II & Fig. 2...")
+    L = 31
+    slice_k = [(ix, 0) for ix in range(L)]
+    uneg_params = [(-4.0, 1.0), (-2.0, 2.0), (-4.0, 3.0)]
+    table1_rows = []
+    uneg_slice_rows = []
+    uneg_surfaces = {}
+    for u_val, mu_val in uneg_params:
+        res_sl = kraus_osborne_k_block_modes(
+            (L, L), u=u_val, mu=mu_val, factor4=False, eigenspace_weights=True, k_indices=slice_k
+        )
+        st = solve_hubbard_bcs((L, L), u=u_val, mu=mu_val, shifted_interaction=False)
+        Ek_half = 0.5 * np.asarray(st.E_k)
+        uneg_surfaces[f"u{int(u_val)}_mu{int(mu_val)}"] = Ek_half
+        # Record six branches at the sample nearest pi (ix=15, iy=0).
+        w_pi = res_sl.omegas[15, 0]
+        table1_rows.append(
+            {
+                "u": f"{u_val:.1f}",
+                "mu": f"{mu_val:.1f}",
+                "n_per_spin": f"{res_sl.n_per_spin:.6f}",
+                "gap_Delta": f"{res_sl.gap:.6f}",
+                "p_full": f"{res_sl.pairing_full:.6f}",
+                "p_onsite": f"{res_sl.pairing_onsite:.6f}",
+                "w1_pi0": f"{w_pi[0]:.6f}",
+                "w2_pi0": f"{w_pi[1]:.6f}",
+                "w4_pi0": f"{w_pi[3]:.6f}",
+                "C_group1": f"{res_sl.channel_weights['C'][15, 0, 0]:.4f}",
+                "Dk0_group1": f"{res_sl.channel_weights['Delta_k0'][15, 0, 0]:.4f}",
+                "Dk_group2_3": f"{res_sl.channel_weights['Delta_k'][15, 0, 1]:.4f}",
+                "DS_group4_6": f"{res_sl.channel_weights['Delta_S'][15, 0, 3]:.4f}",
+            }
+        )
+        for ix in range(L):
+            w = res_sl.omegas[ix, 0]
+            uneg_slice_rows.append(
+                {
+                    "u": f"{u_val:.1f}",
+                    "mu": f"{mu_val:.1f}",
+                    "k_idx": ix + 1,
+                    "kx": f"{res_sl.kx[ix]:.8f}",
+                    "w1": f"{w[0]:.8f}",
+                    "w2": f"{w[1]:.8f}",
+                    "w4": f"{w[3]:.8f}",
+                    "Ek_half": f"{Ek_half[ix, 0]:.8f}",
+                }
+            )
+    write_rows(HERE / "fig2_uneg_table1_2.csv", table1_rows, list(table1_rows[0].keys()))
+    write_rows(HERE / "fig2_uneg_slices.csv", uneg_slice_rows, ["u", "mu", "k_idx", "kx", "w1", "w2", "w4", "Ek_half"])
+    np.savez(HERE / "fig2_uneg_surfaces.npz", **uneg_surfaces)
+    return uneg_params
 
 
 def compute_all_data() -> None:
@@ -85,7 +146,7 @@ def compute_all_data() -> None:
             }
             for i in range(len(ex23_s))
         ],
-        ["mode_idx", "omega_tangent_linearize", "omega_fermion_rpa", "abs_diff"],
+        ["mode_idx", "omega_tangent_linearize", "omega_fermion_rpa", "abs_diff"], lineterminator="\n",
     )
 
     # (2, 4) AFM dense check + 24x24 Heisenberg u-scaling
@@ -131,132 +192,19 @@ def compute_all_data() -> None:
             {"check": "afm_2x4_w_rpa", "value": f"{w_sw_24_rpa:.10f}"},
             {"check": "afm_2x4_abs_diff", "value": f"{abs(w_sw_24_exact - w_sw_24_rpa):.3e}"},
         ],
-        ["check", "value"],
+        ["check", "value"], lineterminator="\n",
     )
 
     # ------------------------------------------------------------------
     # 2. Attractive 31x31 (Tables I-II & Fig. 2)
     # ------------------------------------------------------------------
-    print("[2/4] Computing attractive 31x31 Hubbard Table I-II & Fig. 2...")
-    L = 31
-    slice_k = [(ix, 0) for ix in range(L)]
-    uneg_params = [(-4.0, 1.0), (-2.0, 2.0), (-4.0, 3.0)]
-    table1_rows = []
-    uneg_slice_rows = []
-    uneg_surfaces = {}
-    for u_val, mu_val in uneg_params:
-        res_sl = kraus_osborne_k_block_modes(
-            (L, L), u=u_val, mu=mu_val, factor4=False, k_indices=slice_k
-        )
-        st = solve_hubbard_bcs((L, L), u=u_val, mu=mu_val, shifted_interaction=False)
-        Ek_half = 0.5 * np.asarray(st.E_k)
-        uneg_surfaces[f"u{int(u_val)}_mu{int(mu_val)}"] = Ek_half
-        # Record 6 branches at k_x = pi (ix=15, iy=0) to document Table II splitting
-        w_pi = res_sl.omegas[15, 0]
-        table1_rows.append(
-            {
-                "u": f"{u_val:.1f}",
-                "mu": f"{mu_val:.1f}",
-                "n_per_spin": f"{res_sl.n_per_spin:.6f}",
-                "gap_Delta": f"{res_sl.gap:.6f}",
-                "p_full": f"{res_sl.pairing_full:.6f}",
-                "p_onsite": f"{res_sl.pairing_onsite:.6f}",
-                "w1_pi0": f"{w_pi[0]:.6f}",
-                "w2_pi0": f"{w_pi[1]:.6f}",
-                "w4_pi0": f"{w_pi[3]:.6f}",
-                "C_w1": f"{res_sl.channel_weights['C'][15, 0, 0]:.4f}",
-                "Dk0_w1": f"{res_sl.channel_weights['Delta_k0'][15, 0, 0]:.4f}",
-                "Dk_w2": f"{res_sl.channel_weights['Delta_k'][15, 0, 1]:.4f}",
-                "DS_w4_6_max": f"{np.max(res_sl.channel_weights['Delta_S'][15, 0, 3:6]):.4f}",
-            }
-        )
-        for ix in range(L):
-            w = res_sl.omegas[ix, 0]
-            uneg_slice_rows.append(
-                {
-                    "u": f"{u_val:.1f}",
-                    "mu": f"{mu_val:.1f}",
-                    "k_idx": ix + 1,
-                    "kx": f"{res_sl.kx[ix]:.8f}",
-                    "w1": f"{w[0]:.8f}",
-                    "w2": f"{w[1]:.8f}",
-                    "w4": f"{w[3]:.8f}",
-                    "Ek_half": f"{Ek_half[ix, 0]:.8f}",
-                }
-            )
-    write_rows(HERE / "fig2_uneg_table1_2.csv", table1_rows, list(table1_rows[0].keys()))
-    write_rows(HERE / "fig2_uneg_slices.csv", uneg_slice_rows, ["u", "mu", "k_idx", "kx", "w1", "w2", "w4", "Ek_half"])
-    np.savez(HERE / "fig2_uneg_surfaces.npz", **uneg_surfaces)
+    uneg_params = attractive_cuts()
 
     # ------------------------------------------------------------------
-    # 3. Repulsive 31x31 (Tables III-IV & Fig. 3): exact SC gHFT vs. diagnostic T-sea + m_z
+    # 3. Full comparison of the two signs of mu, references and vertex
     # ------------------------------------------------------------------
-    print("[3/4] Computing repulsive 31x31 Hubbard Table III-IV & Fig. 3...")
-    upos_params = [(4.0, 0.0, 0.0), (4.0, -3.0, 0.016), (4.0, -4.0, 0.022)]
-    table3_rows = []
-    upos_slice_rows = []
-    upos_surfaces = {}
-    for u_val, mu_val, mz_diag in upos_params:
-        res_sc = kraus_osborne_k_block_modes(
-            (L, L), u=u_val, mu=mu_val, factor4=False, non_sc_t_sea=False, k_indices=slice_k
-        )
-        res_tsea = kraus_osborne_k_block_modes(
-            (L, L),
-            u=u_val,
-            mu=mu_val,
-            factor4=False,
-            non_sc_t_sea=True,
-            m_z=mz_diag,
-            k_indices=slice_k,
-        )
-        st_sc = solve_hubbard_bcs((L, L), u=u_val, mu=mu_val, shifted_interaction=False)
-        eps2d = np.asarray(st_sc.eps_k)
-        upos_surfaces[f"sc_u{int(u_val)}_mu{int(mu_val)}"] = 0.5 * np.abs(
-            eps2d + mu_val + u_val * st_sc.n_per_spin
-        )
-        upos_surfaces[f"tsea_u{int(u_val)}_mu{int(mu_val)}"] = 0.5 * np.abs(
-            eps2d + mu_val + u_val * res_tsea.n_per_spin
-        )
-        w_sc_pi = res_sc.omegas[15, 0]
-        table3_rows.append(
-            {
-                "u": f"{u_val:.1f}",
-                "mu": f"{mu_val:.1f}",
-                "n_sc_ghft": f"{res_sc.n_per_spin:.6f}",
-                "n_bare_T_sea": f"{res_tsea.n_per_spin:.6f}",
-                "mu_eff_sc": f"{mu_val + u_val * res_sc.n_per_spin:.6f}",
-                "mu_eff_tsea": f"{mu_val + u_val * res_tsea.n_per_spin:.6f}",
-                "w1_sc_pi0": f"{w_sc_pi[0]:.6f}",
-                "w4_sc_pi0": f"{w_sc_pi[3]:.6f}",
-                "w6_sc_pi0": f"{w_sc_pi[5]:.6f}",
-                "mz_diag": f"{mz_diag:.4f}",
-                "w_flat_diag": f"{(res_tsea.omegas[15, 0, 0] if mz_diag > 0 else 0.0):.6f}",
-            }
-        )
-        for ix in range(L):
-            w_sc = res_sc.omegas[ix, 0]
-            w_ts = res_tsea.omegas[ix, 0]
-            w_flat = float(w_ts[0]) if mz_diag > 0 else np.nan
-            w_disp_ts = float(w_ts[4]) if mz_diag > 0 else float(w_ts[0])
-            upos_slice_rows.append(
-                {
-                    "u": f"{u_val:.1f}",
-                    "mu": f"{mu_val:.1f}",
-                    "k_idx": ix + 1,
-                    "kx": f"{res_sc.kx[ix]:.8f}",
-                    "w_sc_low": f"{w_sc[0]:.8f}",
-                    "w_sc_high": f"{w_sc[5]:.8f}",
-                    "w_tsea_disp": f"{w_disp_ts:.8f}",
-                    "w_tsea_flat": f"{w_flat:.8f}" if np.isfinite(w_flat) else "",
-                }
-            )
-    write_rows(HERE / "fig3_upos_table3_4.csv", table3_rows, list(table3_rows[0].keys()))
-    write_rows(
-        HERE / "fig3_upos_slices.csv",
-        upos_slice_rows,
-        ["u", "mu", "k_idx", "kx", "w_sc_low", "w_sc_high", "w_tsea_disp", "w_tsea_flat"],
-    )
-    np.savez(HERE / "fig3_upos_surfaces.npz", **upos_surfaces)
+    print("[3/4] Comparing all preprint markers and surfaces and the revised Hubbard cuts...")
+    comparison.main()
 
     # ------------------------------------------------------------------
     # 4. Full Momentum-Coupled Generalized RPA (31x31 BCS Goldstone & 32x32 AFM Magnon)
@@ -326,8 +274,109 @@ def compute_all_data() -> None:
     print("All datasets computed and saved cleanly.")
 
 
+def export(fig, name):
+    pdf = HERE / f"{name}.pdf"
+    plotting.savepdf(fig, pdf)
+    plt.close(fig)
+    plotting.render_webp(pdf, ASSETS / f"repro_{name}.webp", dpi=220, max_width=1500)
+
+
+def plot_spectrum(data, number, cmap):
+    """Show the measured markers, two calculations and their residuals."""
+    params = [pair for pair in comparison.PARAMETERS if (pair[0] < 0) == (number == 2)]
+    with plotting.style():
+        fig, ax = plt.subplots(2, 3, figsize=(10.7, 6.35), height_ratios=(1.03, 1))
+        for col, (u, mu) in enumerate(params):
+            subset = data[(data.u == u) & (data.mu == mu)]
+            cut = subset[subset.symbol == "circle"].sort_values("i")
+            other = subset[subset.symbol.str.startswith("flat")]
+            a = ax[0, col]
+            a.set_title(fr"$u={u},\quad \mu={mu}$", fontsize=11)
+            a.plot(cut.i, cut.plus, "--", color=plotting.RUST, lw=1.3, label=r"$+\mu$, uniform, $k_y=0$")
+            a.plot(cut.i, cut.reversed, color=plotting.BLUE, lw=1.6, label="Inferred dispersion")
+            a.scatter(cut.i, cut.omega, s=14, edgecolor=plotting.INK, facecolor="white", lw=.85,
+                      zorder=4, label="Published circles")
+            if len(other):
+                a.plot(other.i, other.reversed, color=plotting.TEAL, lw=1.3)
+                a.scatter(other.i, other.omega, marker="D", s=10, facecolor="white", lw=.85,
+                          edgecolor=plotting.TEAL, zorder=3)
+                a.text(.5, .82, "Published flat modes ($\\diamond$)", color=plotting.TEAL, ha="center",
+                       transform=a.transAxes, fontsize=8)
+            a.set_xlim(.1, 31.9)
+            a.set_ylim(-.085, {(-4, 1): 3.5, (-2, 2): 1.65, (4, -4): 2.64}.get((u,mu), 2.43 if u>0 else 1.65))
+            a.set_xticks([1, 10, 20, 31])
+            a.set_xlabel("Point along the cut")
+            if col == 0:
+                a.set_ylabel(r"Frequency $\omega/t$")
+                a.legend(loc="lower center" if u < 0 else "upper right", fontsize=7.6, frameon=False)
+            if col == 1:
+                continue
+            a = ax[1, col]
+            with np.load(HERE / "1205_5113_spectra.npz") as spectra:
+                surface = spectra[f"reversed_u{u}_mu{mu}"][1:, 1:, :].max(axis=-1).T
+            im = a.imshow(surface, origin="lower", extent=[.5, 30.5, .5, 30.5],
+                          cmap=cmap, vmin=0, vmax=3.25 if u < 0 else 2.45)
+            a.set(xlabel=r"$31 k_x / (2\pi)$", ylabel=r"$31 k_y / (2\pi)$",
+                  xticks=[1, 10, 20, 30], yticks=[1, 10, 20, 30])
+            a.set_title(fr"$\mu={mu}$, inferred upper branch", fontsize=9.6)
+            a.grid(False)
+            fig.colorbar(im, ax=a, fraction=.049, pad=.035, label=r"$\omega/t$")
+        a = ax[1, 1]
+        a.set_title("All markers on the three cuts", fontsize=9.6)
+        for series, color in [("split", plotting.RUST), ("reversed", plotting.BLUE)]:
+            v = data[data.symbol != "surface"]
+            y = v[series + "_error"] / v.bound
+            a.scatter(v.i, y, s=6, c=color, lw=0, alpha=.62, label=r"Wick sign" if series == "split" else "Reversed sign")
+        a.axhspan(-1, 1, color=plotting.TEAL, alpha=.09, zorder=-1)
+        for z in (-1, 1):
+            a.axhline(z, color=plotting.TEAL, lw=.7, ls="--")
+        a.set(xlabel="Point along the cut", ylabel="Residual / reading bound", xticks=[1, 10, 20, 31])
+        a.set_ylim(min(-1.35, a.get_ylim()[0]), 1.88)
+        a.legend(loc="upper center", ncols=2, fontsize=7.3, frameon=False, handletextpad=.2)
+        export(fig, "fig2_uneg_31x31" if number == 2 else "fig3_upos_31x31")
+
+
+def plot_journal(data):
+    with plotting.style():
+        fig, axes = plt.subplots(2, 3, figsize=(10.5, 5.9))
+        for col, panel in enumerate(("2a", "2b", "4a")):
+            a = axes[0, col]
+            r = data[data.panel == panel]
+            a.plot(r.i, r.arxiv_units, "--", lw=1.3, color=plotting.RUST, label="Preprint scale")
+            a.plot(r.i, r.half_scale, color=plotting.BLUE, label="Half scale")
+            a.scatter(r.i, r.value, facecolor="white", edgecolor=plotting.INK, lw=.8, s=13, zorder=3, label="Journal")
+            a.set_title(fr"Fig. {panel}    $u={r.u.iloc[0]},\ \mu={r.mu.iloc[0]}$", fontsize=10)
+            a.set_xticks([1, 10, 20, 31])
+            a.set_xlabel("Point along the cut")
+            a.set_ylim(bottom=-.03)
+            if col == 0:
+                a.set_ylabel(r"Excitation energy $E/t$")
+                a.legend(fontsize=7.3, loc="upper center", frameon=False)
+        for col, panel in enumerate(("3a", "3c")):
+            a = axes[1, col]
+            r = data[data.panel == panel]
+            a.set_title(fr"Fig. {panel}    $u={r.u.iloc[0]},\ \mu={r.mu.iloc[0]}$", fontsize=10)
+            a.plot(r.i, r.intensity, color=plotting.BLUE, label="Pair intensity")
+            a.scatter(r.i, r.value, facecolor="white", edgecolor=plotting.INK, lw=.85, s=16, zorder=3, label="Journal")
+            a.set(xlabel="Point along the cut", xticks=[1, 5, 10, 15])
+            if col == 0:
+                a.set_ylabel(r"Pair observable $\Delta(k)$")
+                a.legend(fontsize=7.3, frameon=False, loc="lower left")
+        a = axes[1, 2]
+        a.set_title("Figs. 3b and 3d", fontsize=10)
+        for panel, color, marker in [("3b", plotting.BLUE, "o"), ("3d", plotting.RUST, "s")]:
+            for qty in ("Sz", "Ss"):
+                r = data[(data.panel == panel) & (data.quantity == qty)]
+                a.plot(r.i, r.value, marker=marker, ms=3, color=color, mfc="white" if qty=="Sz" else color,
+                       lw=.75, ls="--" if qty=="Sz" else "-", label=fr"{panel} $S_{{{qty[-1]}}}$")
+        a.axhline(0, color=plotting.INK, lw=1.25, label="Equal mixture")
+        a.set(xlabel="Point along the cut", ylabel="Spin observables", xticks=[1, 5, 10, 15], ylim=(-.023,.053))
+        a.legend(fontsize=7.2, frameon=False, ncol=2, loc="upper left", handlelength=1.1)
+        export(fig, "prb_88_195126")
+
+
 def plot_all_figures() -> None:
-    """Render all 4 crisp publication figures (PDF + WebP) from saved data."""
+    """Render the modes, independent checks and journal comparisons."""
     ASSETS.mkdir(parents=True, exist_ok=True)
     # Build a clean perceptual colormap anchored on gaussianx's INK/BLUE/TEAL/GOLD/RUST palette
     spec_cmap = LinearSegmentedColormap.from_list(
@@ -365,7 +414,6 @@ def plot_all_figures() -> None:
             mew=1.0,
             label=r"$\mathcal{O}(N)$ fermion_rpa (singlet + triplet)",
         )
-        ax.axhline(2.0 * 0.660905, color=plotting.RUST, ls="--", lw=0.9, label=r"$2\Delta$ pairing scale")
         ax.scatter([0], [0.0], color=plotting.RUST, s=36, zorder=5)
         ax.annotate(
             r"Goldstone ($\omega = 0$)",
@@ -390,7 +438,7 @@ def plot_all_figures() -> None:
         ax.set_ylabel(r"Spin-wave frequency $\omega_{\mathrm{sw}}$ [$t$]")
         ax.set_title(r"(b) Half-filling Néel AFM ($24\times 24$): Heisenberg limit")
         ax.set_xlim(1.5, 25.0)
-        ax.set_ylim(0.0, 2.35)
+        ax.set_ylim(0.0, 4.18)
         ax.legend(loc="upper right", fontsize=7.8)
 
         pdf1 = HERE / "fig1_tdvp_rpa_validation.pdf"
@@ -399,149 +447,11 @@ def plot_all_figures() -> None:
     plotting.render_webp(pdf1, ASSETS / "repro_fig1_tdvp_rpa_validation.webp", dpi=220, max_width=1400)
 
     # ------------------------------------------------------------------
-    # Fig. 2: Attractive 31x31 (mirrors Excitations_uneg.pdf 1-to-1)
-    # ------------------------------------------------------------------
-    uneg_rows = read_rows(HERE / "fig2_uneg_slices.csv")
-    uneg_surf = np.load(HERE / "fig2_uneg_surfaces.npz")
-    uneg_specs = [
-        (-4.0, 1.0, 3.5, r"$u=-4,\ \mu=1\ (n=0.83)$"),
-        (-2.0, 2.0, 2.5, r"$u=-2,\ \mu=2\ (n=0.24)$"),
-        (-4.0, 3.0, 2.5, r"$u=-4,\ \mu=3\ (n=0.17)$"),
-    ]
-    with plotting.style():
-        fig = plt.figure(figsize=(10.2, 6.2))
-        gs = fig.add_gridspec(2, 6, height_ratios=[1.0, 1.18])
-        for p_i, (u_v, mu_v, ymax, ttl) in enumerate(uneg_specs):
-            ax = fig.add_subplot(gs[0, 2 * p_i : 2 * p_i + 2])
-            sub = [r for r in uneg_rows if float(r["u"]) == u_v and float(r["mu"]) == mu_v]
-            ks = np.array([int(r["k_idx"]) for r in sub])
-            w1 = np.array([float(r["w1"]) for r in sub])
-            w4 = np.array([float(r["w4"]) for r in sub])
-            ax.plot(ks, w4, "-", color=plotting.BLUE, lw=0.9, alpha=0.5)
-            ax.plot(ks, w1, "o", ms=3.5, mfc="white", mec=plotting.BLUE, mew=1.0, label=r"$\omega_{1\text{–}6}(k_x, 0)$")
-            ax.set_xlim(0.5, 31.5)
-            ax.set_ylim(0.0, ymax)
-            ax.set_xticks([1, 10, 20, 31])
-            ax.set_xlabel(r"$k_x$ index ($k_y = 0$)")
-            if p_i == 0:
-                ax.set_ylabel(r"Paper scale $\omega = E_{\mathbf{k}}/2$ [$t$]")
-            ax.set_title(ttl, fontsize=9.5)
-            # Annotate the exact gap and hidden paper y_max clearly
-            ax.text(
-                0.5,
-                0.86,
-                rf"$\min \omega = {w1.min():.2f}$",
-                transform=ax.transAxes,
-                ha="center",
-                fontsize=8,
-                color=plotting.GRAY,
-            )
-
-        # Bottom row: 2D Brillouin-zone surfaces (clean heatmaps + contours for quantitative readability!)
-        X, Y = np.meshgrid(np.arange(1, 32), np.arange(1, 32), indexing="ij")
-        for s_i, (key, ttl) in enumerate(
-            [
-                ("u-4_mu1", r"$u=-4,\ \mu=1$: 2D $\omega(\mathbf{k}) = E_{\mathbf{k}}/2$"),
-                ("u-4_mu3", r"$u=-4,\ \mu=3$: 2D $\omega(\mathbf{k}) = E_{\mathbf{k}}/2$"),
-            ]
-        ):
-            ax = fig.add_subplot(gs[1, 3 * s_i : 3 * s_i + 3])
-            Z = uneg_surf[key]
-            im = ax.pcolormesh(X, Y, Z, shading="auto", cmap=surf_cmap, vmin=0.0, vmax=3.2)
-            cs = ax.contour(X, Y, Z, levels=[0.5, 1.0, 1.5, 2.0, 2.5, 3.0], colors="white", linewidths=0.6, alpha=0.85)
-            ax.clabel(cs, fmt="%.1f", fontsize=7.0, inline=True)
-            ax.set_xticks([1, 10, 20, 31])
-            ax.set_yticks([1, 10, 20, 31])
-            ax.set_xlabel(r"$k_x$ index ($1\ldots 31$)")
-            ax.set_ylabel(r"$k_y$ index ($1\ldots 31$)")
-            ax.set_title(ttl, fontsize=9.5)
-            cbar = fig.colorbar(im, ax=ax, shrink=0.88, pad=0.02)
-            cbar.set_label(r"$\omega(\mathbf{k})$ [$t$]", fontsize=8)
-
-        pdf2 = HERE / "fig2_uneg_31x31.pdf"
-        plotting.savepdf(fig, pdf2)
-        plt.close(fig)
-    plotting.render_webp(pdf2, ASSETS / "repro_fig2_uneg_31x31.webp", dpi=220, max_width=1400)
-
-    # ------------------------------------------------------------------
-    # Fig. 3: Repulsive 31x31 (mirrors Excitations_upos.pdf 1-to-1 + Table III audit)
-    # ------------------------------------------------------------------
-    upos_rows = read_rows(HERE / "fig3_upos_slices.csv")
-    upos_surf = np.load(HERE / "fig3_upos_surfaces.npz")
-    upos_specs = [
-        (4.0, 0.0, r"$u=4,\ \mu=0$"),
-        (4.0, -3.0, r"$u=4,\ \mu=-3$"),
-        (4.0, -4.0, r"$u=4,\ \mu=-4$"),
-    ]
-    with plotting.style():
-        fig = plt.figure(figsize=(10.2, 6.2))
-        gs = fig.add_gridspec(2, 6, height_ratios=[1.0, 1.18])
-        for p_i, (u_v, mu_v, ttl) in enumerate(upos_specs):
-            ax = fig.add_subplot(gs[0, 2 * p_i : 2 * p_i + 2])
-            sub = [r for r in upos_rows if float(r["u"]) == u_v and float(r["mu"]) == mu_v]
-            ks = np.array([int(r["k_idx"]) for r in sub])
-            w_sc = np.array([float(r["w_sc_low"]) for r in sub])
-            w_ts = np.array([float(r["w_tsea_disp"]) for r in sub])
-            w_fl = np.array([float(r["w_tsea_flat"]) if r["w_tsea_flat"] else np.nan for r in sub])
-
-            ax.plot(ks, w_sc, "-", color=plotting.INK, lw=1.35, label="Exact SC gHFT")
-            ax.plot(
-                ks,
-                w_ts,
-                "o",
-                ms=3.3,
-                mfc="white",
-                mec=plotting.BLUE,
-                mew=0.95,
-                label=r"Bare-$T$ sea (#124)",
-            )
-            if np.any(np.isfinite(w_fl)):
-                ax.plot(
-                    ks[::2],
-                    w_fl[::2],
-                    "d",
-                    ms=3.2,
-                    mfc="none",
-                    mec=plotting.RUST,
-                    mew=0.9,
-                    label=r"Flat $\omega_{7\text{–}10}$ ($m_z \neq 0$)",
-                )
-            ax.set_xlim(0.5, 31.5)
-            ax.set_ylim(0.0, 2.65)
-            ax.set_xticks([1, 10, 20, 31])
-            ax.set_xlabel(r"$k_x$ index ($k_y = 0$)")
-            if p_i == 0:
-                ax.set_ylabel(r"Paper scale $\omega = |\xi_{\mathbf{k}}|/2$ [$t$]")
-            ax.set_title(ttl, fontsize=9.5)
-            if p_i == 1:
-                ax.legend(loc="upper center", fontsize=7.0, ncol=1, handlelength=1.4)
-            elif p_i == 0:
-                ax.legend(loc="upper center", fontsize=7.0, ncol=1, handlelength=1.4)
-
-        X, Y = np.meshgrid(np.arange(1, 32), np.arange(1, 32), indexing="ij")
-        for s_i, (key, ttl) in enumerate(
-            [
-                ("sc_u4_mu0", r"$u=4,\ \mu=0$: SC gHFT $\omega(\mathbf{k})$ ($n=0.285$)"),
-                ("sc_u4_mu-4", r"$u=4,\ \mu=-4$: SC gHFT $\omega(\mathbf{k})$ ($n=0.709$)"),
-            ]
-        ):
-            ax = fig.add_subplot(gs[1, 3 * s_i : 3 * s_i + 3])
-            Z = upos_surf[key]
-            im = ax.pcolormesh(X, Y, Z, shading="auto", cmap=surf_cmap, vmin=0.0, vmax=2.65)
-            cs = ax.contour(X, Y, Z, levels=[0.4, 0.8, 1.2, 1.6, 2.0, 2.4], colors="white", linewidths=0.6, alpha=0.85)
-            ax.clabel(cs, fmt="%.1f", fontsize=7.0, inline=True)
-            ax.set_xticks([1, 10, 20, 31])
-            ax.set_yticks([1, 10, 20, 31])
-            ax.set_xlabel(r"$k_x$ index ($1\ldots 31$)")
-            ax.set_ylabel(r"$k_y$ index ($1\ldots 31$)")
-            ax.set_title(ttl, fontsize=9.5)
-            cbar = fig.colorbar(im, ax=ax, shrink=0.88, pad=0.02)
-            cbar.set_label(r"$\omega(\mathbf{k})$ [$t$]", fontsize=8)
-
-        pdf3 = HERE / "fig3_upos_31x31.pdf"
-        plotting.savepdf(fig, pdf3)
-        plt.close(fig)
-    plotting.render_webp(pdf3, ASSETS / "repro_fig3_upos_31x31.webp", dpi=220, max_width=1400)
+    # Paper spectra, read back directly from the two source PDFs.
+    data = pd.read_csv(HERE / "1205_5113_comparison.csv")
+    for number in [2, 3]:
+        plot_spectrum(data[data.figure == number], number, surf_cmap)
+    plot_journal(pd.read_csv(HERE / "prb_88_195126_comparison.csv"))
 
     # ------------------------------------------------------------------
     # Fig. 4: Full Momentum-Coupled Generalized RPA (Goldstone Sound & AFM Magnon)
@@ -587,15 +497,16 @@ def plot_all_figures() -> None:
             mfc="none",
             mec=plotting.RUST,
             mew=0.95,
-            label=r"$u=-4, \mu=3$ ($n=0.17$, PH twin)",
+            label=r"$u=-4, \mu=3$ ($n=0.17$)",
         )
+        ax.plot(s_b, d4["bcs_u4m3_edge"], "--", color=plotting.RUST, lw=0.85, alpha=0.7)
         ax.plot(s_b, d4["bcs_u2m2_coll"], "-", color=plotting.TEAL, lw=1.5, label=r"$u=-2, \mu=2$ ($n=0.24$)")
         ax.plot(s_b, d4["bcs_u2m2_edge"], "--", color=plotting.TEAL, lw=0.9, alpha=0.65)
         for tp in t_b[1:-1]:
             ax.axvline(tp, color=plotting.GRAY, ls=":", lw=0.6, alpha=0.7)
         ax.set_xticks(t_b)
         ax.set_xticklabels(lbls)
-        ax.set_ylim(0.0, 3.6)
+        ax.set_ylim(0.0, 5.2)
         ax.set_ylabel(r"Frequency $\omega$ [$t$]")
         ax.set_title(r"(b) AB sound (solid/o) vs. 2-QP edge (dashed)")
         ax.legend(loc="upper left", fontsize=7.5)
@@ -605,7 +516,7 @@ def plot_all_figures() -> None:
         spec_a = np.log1p(12.0 * d4["afm_u4_spec"].T)
         im2 = ax.pcolormesh(s_a, w_a, spec_a, shading="auto", cmap=spec_cmap)
         ax.plot(s_a, d4["afm_u4_coll"], "-", color=plotting.INK, lw=1.6, label=r"Spin-wave magnon $\omega_{\mathrm{sw}}(\mathbf{Q})$")
-        ax.plot(s_a, d4["afm_u4_edge"], "--", color=plotting.GOLD, lw=1.2, label=r"Particle–hole edge $2\Delta_{\mathrm{AF}}$")
+        ax.plot(s_a, d4["afm_u4_edge"], "--", color=plotting.GOLD, lw=1.2, label=r"Particle–hole edge")
         for tp in t_a[1:-1]:
             ax.axvline(tp, color=plotting.GRAY, ls=":", lw=0.6, alpha=0.7)
         ax.set_xticks(t_a)
@@ -649,17 +560,20 @@ def plot_all_figures() -> None:
         plotting.savepdf(fig, pdf4)
         plt.close(fig)
     plotting.render_webp(pdf4, ASSETS / "repro_fig4_full_rpa_collective.webp", dpi=220, max_width=1400)
-    print("All 4 publication figures rendered to PDF and WebP cleanly.")
+    print("Saved the figures as PDF and WebP.")
 
 
 @jax.enable_x64()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NPZ data.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--plot-only", action="store_true", help="Re-plot figures from saved CSV/NPZ data.")
+    modes.add_argument("--data-only", action="store_true", help="Recompute all data without invoking pdftoppm.")
     args = parser.parse_args()
     if not args.plot_only:
         compute_all_data()
-    plot_all_figures()
+    if not args.data_only:
+        plot_all_figures()
 
 
 if __name__ == "__main__":
