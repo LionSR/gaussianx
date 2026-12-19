@@ -149,11 +149,7 @@ def retract_bloch(
 
 @runtime_checkable
 class Manifold(Protocol):
-    """Structural protocol for stateless Layer-0 Riemannian manifold descriptors."""
-
-    def retract(self, x: Any) -> Any:
-        """Project `x` back onto the manifold."""
-        ...
+    """Operations needed for minimization on a manifold of matrices or frames."""
 
     def retract_step(self, x: Any, tangent: Any, step: float | Array) -> Any:
         """Advance `x` along `tangent` by `step` and retract onto the manifold."""
@@ -161,14 +157,6 @@ class Manifold(Protocol):
 
     def riemannian_grad(self, x: Any, euc_grad: Any) -> Any:
         r"""Map a JAX Wirtinger gradient `euc_grad` to the Riemannian gradient in $T_x \mathcal{M}$."""
-        ...
-
-    def inner(self, x: Any, u: Any, v: Any) -> Array:
-        r"""Real Riemannian inner product $\langle u, v \rangle_x$ on $T_x \mathcal{M}$."""
-        ...
-
-    def transport(self, x: Any, to_x: Any, tangent: Any) -> Any:
-        r"""Vector transport of `tangent` from $T_x \mathcal{M}$ to $T_{\mathrm{to\_x}} \mathcal{M}$."""
         ...
 
 
@@ -295,31 +283,19 @@ class UnitaryGroupManifold:
 
     parity_mask: Array | None = None
 
-    def _project_algebra(self, A: Array) -> Array:
+    def project_algebra(self, A: Array) -> Array:
+        r"""Project onto the skew-Hermitian generators allowed by the parity mask."""
         K = 0.5 * (A - A.conj().mT)
         if self.parity_mask is not None:
             K = K * self.parity_mask
         return K
 
-    def retract(self, U: Array) -> Array:
-        return polar_retract(U)
-
     def riemannian_grad(self, U: Array, euc_grad: Array) -> Array:
-        # JAX Wirtinger gradient g satisfies df = Re sum(g * dU) = Re Tr(g^T dU) = Re Tr((g^*)^H dU).
-        G_euc = euc_grad.conj()
-        A = U.conj().mT @ G_euc
-        return self._project_algebra(A).astype(U.dtype)
-
-    def inner(self, U: Array, K1: Array, K2: Array) -> Array:
-        del U
-        return jnp.real(jnp.sum(K1.conj() * K2))
-
-    def transport(self, U: Array, to_U: Array, K: Array) -> Array:
-        del U, to_U
-        return self._project_algebra(K)
+        A = U.conj().mT @ _wirtinger_to_euc(U, euc_grad)
+        return self.project_algebra(A).astype(U.dtype)
 
     def retract_step(self, U: Array, K: Array, step: float | Array) -> Array:
-        K_u = self._project_algebra(K)
+        K_u = self.project_algebra(K)
         return U @ cayley_unitary(K_u, step)
 
 

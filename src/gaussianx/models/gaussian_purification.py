@@ -442,7 +442,7 @@ def exact_fermion_nongaussian_eop(
         raw = jax.random.normal(kr, (n_restarts - 1, 4, 4), dtype=rdtype) + 1j * jax.random.normal(
             ki, (n_restarts - 1, 4, 4), dtype=rdtype
         )
-        K = jax.vmap(manifold._project_algebra)(raw)
+        K = jax.vmap(manifold.project_algebra)(raw)
         norms = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
         K = K * (jnp.asarray(init_scale, dtype=rdtype) / jnp.maximum(norms, 1.0e-12))
         Us = jax.vmap(expm)(K)

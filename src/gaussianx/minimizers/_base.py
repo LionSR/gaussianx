@@ -7,12 +7,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from .. import dynamics
-from ..geometry.manifolds import _wirtinger_to_euc
+from ..geometry.manifolds import EuclideanManifold
 from ..solvers import SolveResult
 
 
@@ -27,7 +28,7 @@ def _tree_all_finite(tree: Any) -> Array:
 def _state_gradient(state, grad):
     if hasattr(state, "riemannian_grad"):
         return state.riemannian_grad(grad)
-    return jax.tree.map(_wirtinger_to_euc, state, grad)
+    return EuclideanManifold().riemannian_grad(state, grad)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,11 +47,14 @@ class ManifoldProblem:
         Given $x$ and the JAX gradient of $E$ at $x$, return the physical
         stationarity residual. This test is independent of the chart used to
         reach $x$.
+    prepare_fn : callable, optional
+        Validate or move the initial state before the first evaluation.
     """
 
     energy_fn: Callable[[Any], Array]
     chart_fn: Callable[[Any], Callable[[Any], Any]]
     grad_norm_fn: Callable[[Any, Any], Array]
+    prepare_fn: Callable[[Any], Any] | None = None
 
     @classmethod
     def from_state(
@@ -80,9 +84,25 @@ class ManifoldProblem:
             return lambda v: jax.tree.map(jnp.add, x, v)
 
         def norm(x, grad):
+            if T is not None and hasattr(x, "thermal_residual"):
+                # Recover the energy derivative from dF without evaluating H twice.
+                dS = jax.grad(type(x).entropy)(x)
+                dE = jax.tree.map(lambda g, ds: g + T * ds, grad, dS)
+                return dynamics.max_abs(x.thermal_residual(dE, T))
             return dynamics.max_abs(_state_gradient(x, grad))
 
-        return cls(energy, chart, norm)
+        def prepare(x):
+            if T is None and hasattr(x, "thermal_chart"):
+                return eqx.error_if(
+                    x, ~x.is_pure(),
+                    "A Gaussian energy minimum requires a pure start. "
+                    "For a mixed state supply T > 0 to minimize the free energy.",
+                )
+            if T is not None:
+                x = eqx.error_if(x, ~(jnp.asarray(T) > 0), "Use T > 0 or T=None for a pure minimum.")
+            return x.interior_start()
+
+        return cls(energy, chart, norm, prepare if hasattr(state0, "interior_start") else None)
 
     @classmethod
     def from_manifold(cls, manifold, fun: Callable, *args) -> ManifoldProblem:

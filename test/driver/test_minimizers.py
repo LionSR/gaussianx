@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import minimizers, operator, vqs
-from gaussianx.gaussian import bosons
+from gaussianx.gaussian import bosons, fermions
 
 
 def _valley(x, scale):
@@ -78,6 +78,30 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert bool(res_s.converged), f"{solver} failed on SpinCoherent: res={res_s.residual}"
         assert_allclose(res_s.objective, -1.4 * 2, atol=1e-7)
         assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
+
+
+def test_thermal_minima_are_the_quadratic_gibbs_states():
+    """A pure start may heat up, and a mixed start may approach a projector."""
+    with jax.enable_x64():
+        a, b = jax.random.split(jax.random.key(42))
+        A = jax.random.normal(a, (4, 4))
+        h = A @ A.T + jnp.eye(4)
+        H = operator.Harmonic(h, jnp.zeros(4))
+        B = jax.random.normal(b, (6, 6), dtype=jnp.complex128)
+        B = B + B.conj().T
+        k = (B - jnp.roll(B.conj(), (3, 3), (0, 1))) / 2
+        mixed = vqs.FermionGaussian(0.5 * jnp.eye(6, dtype=k.dtype))
+
+        def solve(T):
+            rb = minimizers.minimize(H, vqs.BosonGaussian.vacuum(2), T=T)
+            rf = minimizers.minimize(lambda s: -0.5 * jnp.trace(k @ s.Gamma_f).real, mixed, T=T)
+            return rb, rf, bosons.thermal_covariance(h / T), fermions.thermal_covariance(k / T)
+
+        rb, rf, Gb, Gf = jax.jit(jax.vmap(solve))(jnp.array([0.1, 20.0]))
+        assert jnp.all(rb.converged & rf.converged)
+        assert rb.value.is_mixed_interior() and rf.value.is_mixed_interior()
+        assert_allclose(rb.value.Gamma_b, Gb, atol=1e-8, rtol=0)
+        assert_allclose(rf.value.Gamma_f, Gf, atol=1e-8, rtol=0)
 
 
 def test_program_holds_few_copies_of_the_objective():

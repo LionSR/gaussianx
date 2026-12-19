@@ -17,12 +17,17 @@ from ..solvers import Minimum, SolveResult
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
 
 
+# A unit trial may need halving all the way to machine precision.
+_ZOOM_STEPS = 53
+
+
 @jax.jit(static_argnums=0, static_argnames=("memory",))
 def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Minimum:
     r"""Minimize `fun(x, *args)` on a real PyTree by Optax L-BFGS.
 
     The zoom line search supplies the value and gradient for the next update.
-    A failed search leaves the last accepted point unchanged. Inspect
+    If the trials run out, the search keeps its best step of sufficient
+    decrease, or leaves the point unchanged if no such step exists. Inspect
     `converged` to distinguish a stationary point from an exhausted budget
     or a failed search. The residual is the largest absolute gradient component.
     """
@@ -30,9 +35,8 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Mini
     def loss(x):
         return fun(x, *args)
 
-    # A unit trial may need halving all the way to machine precision.
     return _lbfgs_impl(
-        loss, x0, jax.value_and_grad(loss)(x0), gtol, max_steps, memory, 53
+        loss, x0, jax.value_and_grad(loss)(x0), gtol, max_steps, memory, _ZOOM_STEPS
     ).to_minimum()
 
 
@@ -96,6 +100,8 @@ def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=N
         # decrease, while `decrease_error` still describes the last trial.
         ok = (
             ((search.decrease_error == 0) | (search.safe_stepsize > 0))
+            # With an uphill direction even Armijo can admit an increase.
+            & ((search.slope_init <= 0) | (search.value <= value))
             & jnp.isfinite(search.value)
             & _tree_all_finite(search.grad)
         )
@@ -105,8 +111,13 @@ def _lbfgs_impl(loss, x0, initial, gtol, max_steps, memory, zoom_steps, radius=N
             search.value,
             search.grad,
         )
+        active = ok
+        if radius is not None:
+            # A singular chart can give identical values and derivatives
+            # even after a successful line search.
+            active &= (search.value != value) | jnp.any(search.grad != grad)
         x, state, value, grad = optax.tree.where(ok, accepted, (x, state, value, grad))
-        return steps + ok, x, state, value, grad, evaluations + search.count, ok
+        return steps + ok, x, state, value, grad, evaluations + search.count, active
 
     start = (0, x0, directions.init(x0), *initial, 0, jnp.isfinite(initial[0]))
     steps, x, _, value, grad, evaluations, _ = jax.lax.while_loop(running, step, start)
@@ -150,7 +161,7 @@ class LBFGS(AbstractMinimizer):
     gtol: float = 1.0e-8
     max_steps: int = 500
     memory: int = field(default=10, metadata={"static": True})
-    zoom_steps: int = field(default=10, metadata={"static": True})
+    zoom_steps: int = field(default=_ZOOM_STEPS, metadata={"static": True})
     preconditioner: Any = None
     radius: float = 2.0
 
@@ -165,6 +176,8 @@ class LBFGS(AbstractMinimizer):
             fun = problem
             problem = ManifoldProblem.from_state(lambda x: fun(x, *args), x0)
 
+        if problem.prepare_fn is not None:
+            x0 = problem.prepare_fn(x0)
         zero, restore = real_chart(jax.tree.map(jnp.zeros_like, x0))
 
         def evaluate(x):
@@ -217,7 +230,11 @@ class LBFGS(AbstractMinimizer):
             )
             moved = sol.steps > 0
             x = optax.tree.where(moved, point(sol.value), base)
-            return x, *evaluate(x), steps + sol.steps, evaluations + sol.aux + 1, moved
+            new_value, new_grad, residual = evaluate(x)
+            # Identical energies can still give a better residual at roundoff.
+            # Keep the accepted endpoint, but only restart after a decrease.
+            active = moved & (new_value < value)
+            return x, new_value, new_grad, residual, steps + sol.steps, evaluations + sol.aux + 1, active
 
         start = (x0, *evaluate(x0), 0, 1, True)
         x, value, _, residual, steps, evaluations, _ = jax.lax.while_loop(

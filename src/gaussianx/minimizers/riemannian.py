@@ -20,11 +20,6 @@ from ..vqs.gaussian import FermionGaussian
 from ._base import ManifoldProblem, _tree_all_finite
 
 
-def project_pure_fermion(state: FermionGaussian) -> FermionGaussian:
-    r"""Project a nearly pure fermionic covariance onto $\Gamma_f^2 = \Gamma_f$."""
-    return FermionGaussian(fermions.project_pure(state.Gamma_f))
-
-
 def _normal_fermion_problem(energy) -> ManifoldProblem:
     r"""Restrict a pure-state energy to the unitary orbit of the one-body projector $C$."""
 

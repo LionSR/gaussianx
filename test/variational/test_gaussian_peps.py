@@ -234,6 +234,25 @@ def test_wahl_1405_symmetry_classes_edge_modes_entropy_and_phases():
         assert float(jnp.min(g_dense)) > 1.1
 
 
+def test_thermal_gfpeps_leaves_the_pure_atomic_ground_state():
+    """For levels ±1 the thermal minimum has F = -log(2 cosh(1)) at T = 1."""
+    with jax.enable_x64():
+        vacuum = GaussianFPEPS.product_vacuum(1, 1)
+
+        def h(kx, ky):
+            return jnp.broadcast_to(-0.5j * vacuum.M[:2, :2], kx.shape + (2, 2))
+
+        def solve(steps):
+            return gfpeps.optimize_gfpeps_ground(
+                h, vacuum, nkx=4, bc="APBC", T=1.0, chart="cayley", max_steps=steps
+            )
+
+        assert not solve(0).converged
+        result = solve(50)
+        assert result.converged and result.steps > 0
+        assert abs(result.objective + math.log(2 * math.cosh(1))) < 1e-12
+
+
 @pytest.mark.slow
 def test_variational_gfpeps_optimization_qwz_and_p_wave():
     """Variational GfPEPS optimization strictly lowers energy and matches target topological phases."""

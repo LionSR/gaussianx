@@ -8,14 +8,16 @@ import jax.numpy as jnp
 from jax import Array
 
 from ... import driver, minimizers
-from ...minimizers import project_pure_fermion
+from ...gaussian import fermions
 from ...vqs import FermionGaussian
 from .anderson import AndersonParityHamiltonian
 from .d4 import D4BlockFermionState, D4SCKondoHamiltonian, solve_d4_ground
 from .kondo import ParityKondoHamiltonian, TwoImpurityKondoHamiltonian
 
 
-# ---------------------------------------------------------------------------
+def project_pure_fermion(state: FermionGaussian) -> FermionGaussian:
+    r"""Project a nearly pure fermionic covariance onto $\Gamma_f^2 = \Gamma_f$."""
+    return FermionGaussian(fermions.project_pure(state.Gamma_f))
 
 
 @jax.tree_util.register_dataclass

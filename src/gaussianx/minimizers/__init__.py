@@ -36,7 +36,6 @@ from .lcgs import (
 from .riemannian import (
     _normal_fermion_problem,
     fermion_gibbs_fixed_point,
-    project_pure_fermion,
     riemannian_armijo,
 )
 
@@ -102,7 +101,11 @@ def minimize(
         `"varpro"`, `"greedy_fed"`, `"boutin_bauer"`) or an `AbstractMinimizer` instance.
         Defaults to `VarPro` for `GaussianSum` and `LBFGS` otherwise.
     T : float, Array, or None, optional
-        Optional temperature for canonical free-energy minimization $F = E - T S$.
+        Positive temperature for free-energy minimization $F = E - T S$.
+        For `BosonGaussian` and `FermionGaussian`, a boundary start is moved
+        inside before evaluating the entropy. The residual tests the Gibbs
+        covariance of the current energy field and, for bosons, stationarity
+        of the mean. With `T=None` these two state types require pure input.
     normal_only : bool, optional
         For a pure number-conserving `FermionGaussian`, rotate only the
         one-body density. Its rank is fixed and pairing stays zero.
@@ -137,10 +140,12 @@ def minimize(
     if isinstance(problem_or_H, ManifoldProblem):
         problem = problem_or_H
     else:
-        if isinstance(x0, FermionGaussian):
+        if isinstance(x0, FermionGaussian) and hasattr(problem_or_H, "energy"):
             x0 = x0.evolution_state(problem_or_H, real_time=False)
         problem = ManifoldProblem.from_state(problem_or_H, x0, T=T)
     if normal_only:
+        if problem.prepare_fn is not None:
+            x0 = problem.prepare_fn(x0)
         problem = _normal_fermion_problem(problem.energy_fn)
         result = solver_obj.minimize(problem, x0.density_matrix)
         return replace(result, value=FermionGaussian.from_density(result.value))
@@ -224,7 +229,6 @@ __all__ = [
     "minimize_multistart",
     "minimize_projected_gaussian_sum",
     "perturb_sites",
-    "project_pure_fermion",
     "retract_orthonormal",
     "riemannian_armijo",
     "solve_generalized_eigen",

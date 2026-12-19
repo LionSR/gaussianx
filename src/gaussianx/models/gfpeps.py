@@ -30,6 +30,7 @@ All variational optimizations reuse :mod:`gaussianx.minimizers` (`lbfgs`,
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
 from dataclasses import dataclass
 import math
 from typing import Literal
@@ -41,7 +42,7 @@ from jax.tree_util import Partial
 import numpy as np
 
 from ..geometry.krylov import eigsh
-from ..minimizers import LBFGS, lbfgs
+from ..minimizers import LBFGS, ManifoldProblem, lbfgs
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
     GaussianFPEPS,
@@ -962,17 +963,8 @@ def _quaternion_gfpeps_from_chart(
     M_c = (U_c * diag_c[None, :]) @ U_c.conj().T
     M_c = 0.5 * (M_c - M_c.conj().T)
 
-    # Permute complex modes to standard (L..L, R..R, U..U, D..D) order matching virtual_bond_covariance_k
-    n_virt_c = 2 * m - 2
-    k_half = n_virt_c // (2 * dim)
-    chi = 2 * k_half
-    perm: list[int] = [0, 1]
-    offset = 2
-    for _ in range(dim):
-        perm.extend(offset + 2 * a for a in range(k_half))
-        perm.extend(offset + 2 * a + 1 for a in range(k_half))
-        offset += 2 * k_half
-    idx = jnp.asarray(perm, dtype=jnp.int32)
+    chi = (2 * m - 2) // dim
+    idx = jnp.asarray(GaussianFPEPS.quaternion_bond_order(dim, chi))
     M_c_ord = M_c[idx, :][:, idx]
     I2 = jnp.eye(2, dtype=jnp.float64)
     w2 = jnp.array([[0.0, 1.0], [-1.0, 0.0]], dtype=jnp.float64)
@@ -988,14 +980,7 @@ def _quaternion_chart_from_state(state: GaussianFPEPS, *, pure: bool) -> tuple:
     # Check if state already satisfies M = Re(M_c) x I2 + Im(M_c) x w2:
     M_np = np.asarray(state.M, dtype=np.float64)
     M_c_ord = M_np[0::2, 0::2] + 1.0j * M_np[0::2, 1::2]
-    k_half = state.chi // 2
-    perm: list[int] = [0, 1]
-    offset = 2
-    for _ in range(state.dim):
-        perm.extend(offset + 2 * a for a in range(k_half))
-        perm.extend(offset + 2 * a + 1 for a in range(k_half))
-        offset += 2 * k_half
-    inv_perm = np.argsort(perm)
+    inv_perm = np.argsort(state.quaternion_bond_order(state.dim, state.chi))
     M_c = M_c_ord[inv_perm, :][:, inv_perm]
     # Diagonalize -i M_c inside Sp(m) using symplectic pairs:
     # Check if M_c is non-trivial; extract U_c such that M_c = U_c diag(+i w, -i w) U_c^dag
@@ -1035,6 +1020,49 @@ def _quaternion_chart_from_state(state: GaussianFPEPS, *, pure: bool) -> tuple:
         return (X_r, X_i, X_j, X_k)
     theta = jnp.arctanh(jnp.asarray(np.clip(w_pos, 1e-6, 1.0 - 1e-6), dtype=jnp.float64))
     return (X_r, X_i, X_j, X_k, theta)
+
+
+def _quaternion_projection(state):
+    r"""Frobenius projection onto the quaternionic subspace in virtual bond order.
+
+    Each real component occurs four times in the real representation. If
+    $L$ assembles the blocks and takes the skew part, $LL^*/4$ is therefore
+    the orthogonal projection. This also handles degenerate singular pairs.
+    """
+    def assemble(q):
+        return GaussianFPEPS.from_quaternion(*q, dim=state.dim, pure=False).M
+
+    m = state.M.shape[-1] // 4
+    zeros = (jnp.zeros((m, m), state.M.dtype),) * 4
+    (coeffs,) = jax.linear_transpose(assemble, zeros)(state.M)
+    return copy.replace(state, M=0.25 * assemble(coeffs))
+
+
+@jax.jit(static_argnames=("chart", "symmetry", "memory", "interaction"))
+def _minimize_mixed(st0, h, kx, ky, T, gtol, max_steps, memory, chart, symmetry, interaction):
+    r"""Vary the full mixed covariance, including its eigenvectors and occupations."""
+    def project(s):
+        return _quaternion_projection(s) if symmetry == "quaternion" else s
+
+    def coordinates(st):
+        move = (
+            st.tangent_chart(rotation=jax.scipy.linalg.expm)
+            if chart == "exponential" and symmetry == "none"
+            else st.tangent_chart()
+        )
+        return lambda v: project(move(v))
+
+    def norm(st, grad):
+        return jnp.max(jnp.abs(st.riemannian_grad(project(grad)).M))
+
+    def objective(st):
+        # A static zero skips the entropy, whose derivative is singular on the boundary.
+        return st.bloch_free_energy(
+            h, kx, ky, T=0.0 if T is None else T, interaction_energy_fn=interaction
+        )
+
+    problem = ManifoldProblem(objective, coordinates, norm, GaussianFPEPS.interior_start)
+    return LBFGS(gtol=gtol, max_steps=max_steps, memory=memory).minimize(problem, project(st0))
 
 
 def optimize_gfpeps_ground(
@@ -1078,7 +1106,10 @@ def optimize_gfpeps_ground(
           parametrization (`1308.0316` SM Sec. VI) for $f = 2$ and even $\chi$.
     chart : {"exponential", "cayley"}, optional
         Coordinates for Optax L-BFGS with `symmetry="none"`. The Cayley
-        chart is recentered during the solve.
+        chart is recentered during the solve. For mixed states both
+        rotations act on a dilation and the covariance is projected
+        back to the unit ball. A physical mode at the purity boundary
+        precludes certification of a mixed minimum at positive temperature.
     interaction_energy_fn : callable or None, optional
         Optional Hartree–Fock / Bogoliubov Wick interaction energy functional `G_k -> E_int_per_site`.
     gtol : float, optional
@@ -1103,139 +1134,68 @@ def optimize_gfpeps_ground(
         kx, ky = jnp.meshgrid(kx_1d, ky_1d, indexing="ij")
         h_maj_k = hamiltonian_k_fn(kx, ky)
 
-    def _state_objective(st: GaussianFPEPS) -> Array:
-        G_k = st.bloch_covariance(kx, ky, reg=reg)
-        tr_const = jnp.trace(h_maj_k, axis1=-2, axis2=-1)
-        tr_cov = jnp.einsum("...ij,...ji->...", h_maj_k, G_k)
-        E_site = jnp.mean(jnp.real(tr_const + 1.0j * tr_cov))
-        if interaction_energy_fn is not None:
-            E_site = E_site + interaction_energy_fn(G_k)
-        if T <= 0.0:
-            return E_site
-        S_site = GaussianFPEPS.entropy_from_bloch(G_k, units="nats")
-        return E_site - jnp.asarray(T, dtype=jnp.float64) * S_site
+    def pure_energy(st: GaussianFPEPS) -> Array:
+        # Entropy vanishes identically along the pure orbit.
+        return st.bloch_free_energy(
+            h_maj_k, kx, ky, reg=reg, interaction_energy_fn=interaction_energy_fn
+        )
 
     if chart not in ("exponential", "cayley"):
         raise ValueError(f"Unknown GfPEPS chart {chart!r}.")
     if chart == "cayley" and symmetry != "none":
         raise ValueError("The Cayley chart requires symmetry='none'.")
-    if chart == "cayley":
-        st0 = GaussianFPEPS(
-            M=init_state.M.astype(jnp.float64),
-            n_phys=init_state.n_phys,
-            chi=init_state.chi,
-            dim=init_state.dim,
-            pure=is_pure,
-            reg=reg,
-        )
-        solver = LBFGS(gtol=gtol, max_steps=max_steps, memory=memory)
-        res = solver.minimize(_state_objective, st0)
-        opt_state = res.value
-        obj = float(res.objective)
-        residual = float(res.residual)
-        steps = int(res.steps)
-        converged = bool(res.converged)
-    elif symmetry == "quaternion":
-        if init_state.n_phys != 2 or init_state.chi % 2 != 0:
-            raise ValueError(
-                f"symmetry='quaternion' requires n_phys=2 and even chi, got ({init_state.n_phys}, {init_state.chi})."
-            )
-        p0 = _quaternion_chart_from_state(init_state, pure=is_pure)
-
-        def _loss_q(params):
-            st = _quaternion_gfpeps_from_chart(
-                params, dim=init_state.dim, pure=is_pure, reg=reg
-            )
-            return _state_objective(st)
-
-        sol = jax.jit(lambda x: lbfgs(_loss_q, x, gtol=gtol, max_steps=max_steps, memory=memory))(p0)
-        opt_state = _quaternion_gfpeps_from_chart(
-            sol.x, dim=init_state.dim, pure=is_pure, reg=init_state.reg
-        )
-        obj = float(sol.value)
-        residual = float(sol.gradient)
-        steps = int(sol.steps)
-        converged = bool(sol.converged)
-    else:
-        # General Lie-algebra SO(2 n_tot) chart: M(K) = exp(S) M0 exp(-S) (pure) or exp(S) diag(tanh theta) exp(-S) (mixed)
-        n2 = init_state.n_total_majoranas
-        M0 = init_state.M.astype(jnp.float64)
+    if symmetry == "quaternion" and (init_state.n_phys != 2 or init_state.chi % 2):
+        raise ValueError("Quaternionic GfPEPS requires n_phys=2 and even chi.")
+    if not is_pure or chart == "cayley":
+        st0 = copy.replace(init_state, M=init_state.M.astype(jnp.float64), pure=is_pure, reg=reg)
         if is_pure:
-            K0 = jnp.zeros((n2, n2), dtype=jnp.float64)
-
-            def _state_from_K(K: Array) -> GaussianFPEPS:
-                S = 0.5 * (K - K.T)
-                O = jax.scipy.linalg.expm(S)
-                M = O @ M0 @ O.T
-                M = 0.5 * (M - M.T)
-                return GaussianFPEPS(
-                    M=M,
-                    n_phys=init_state.n_phys,
-                    chi=init_state.chi,
-                    dim=init_state.dim,
-                    pure=True,
-                    reg=reg,
-                )
-
-            sol = jax.jit(
-                lambda x: lbfgs(lambda k: _state_objective(_state_from_K(k)), x, gtol=gtol, max_steps=max_steps, memory=memory)
-            )(K0)
-            opt_state = _state_from_K(sol.x)
+            solver = LBFGS(gtol=gtol, max_steps=max_steps, memory=memory)
+            res = solver.minimize(pure_energy, st0)
         else:
-            # Mixed general chart: K in so(2n) + spectral angles theta in R^n
-            evals, _ = np.linalg.eigh(1.0j * np.asarray(M0))
-            w_init = np.clip(evals[n2 // 2 :], 1e-4, 1.0 - 1e-4)
-            K0 = jnp.zeros((n2, n2), dtype=jnp.float64)
-            theta0 = jnp.arctanh(jnp.asarray(w_init, dtype=jnp.float64))
+            res = _minimize_mixed(
+                st0, h_maj_k, kx, ky, T if T > 0 else None, gtol, max_steps,
+                memory, chart, symmetry, interaction_energy_fn,
+            )
+        opt_state = res.value
+    else:
+        if symmetry == "quaternion":
+            initial = _quaternion_chart_from_state(init_state, pure=True)
 
-            def _state_from_Kt(kt: tuple[Array, Array]) -> GaussianFPEPS:
-                K, th = kt
-                M = fiducial_cm_from_generator(K, spectral_angles=th)
-                return GaussianFPEPS(
-                    M=M,
-                    n_phys=init_state.n_phys,
-                    chi=init_state.chi,
-                    dim=init_state.dim,
-                    pure=False,
-                    reg=reg,
-                )
+            def decode(params):
+                return _quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=True, reg=reg)
+        else:
+            M0 = init_state.M.astype(jnp.float64)
+            initial = jnp.zeros_like(M0)
 
-            sol = jax.jit(
-                lambda x: lbfgs(lambda kt: _state_objective(_state_from_Kt(kt)), x, gtol=gtol, max_steps=max_steps, memory=memory)
-            )((K0, theta0))
-            opt_state = _state_from_Kt(sol.x)
-        opt_state = GaussianFPEPS(
-            M=opt_state.M,
-            n_phys=opt_state.n_phys,
-            chi=opt_state.chi,
-            dim=opt_state.dim,
-            pure=is_pure,
-            reg=init_state.reg,
-        )
-        obj = float(sol.value)
-        residual = float(sol.gradient)
-        steps = int(sol.steps)
-        converged = bool(sol.converged)
+            def decode(K):
+                O = jax.scipy.linalg.expm(0.5 * (K - K.mT))
+                M = O @ M0 @ O.mT
+                return copy.replace(init_state, M=0.5 * (M - M.mT), pure=True, reg=reg)
+
+        res = lbfgs(
+            lambda k: pure_energy(decode(k)), initial,
+            gtol=gtol, max_steps=max_steps, memory=memory,
+        ).to_result()
+        opt_state = copy.replace(decode(res.value), reg=init_state.reg)
 
     G_opt = opt_state.bloch_covariance(kx, ky, reg=reg)
-    E_opt = float(
-        jnp.mean(
-            jnp.real(
-                jnp.trace(h_maj_k, axis1=-2, axis2=-1)
-                + 1.0j * jnp.einsum("...ij,...ji->...", h_maj_k, G_opt)
-            )
-        )
-    )
-    if interaction_energy_fn is not None:
-        E_opt += float(interaction_energy_fn(G_opt))
-    S_opt = float(GaussianFPEPS.entropy_from_bloch(G_opt, units="nats"))
+    E_opt = GaussianFPEPS.energy_from_bloch(h_maj_k, G_opt, interaction_energy_fn)
+    S_opt = GaussianFPEPS.entropy_from_bloch(G_opt)
+    residual, converged = float(res.residual), bool(res.converged)
+    if T > 0 and not is_pure:
+        # Scaling the physical rows and columns of M by sqrt(1-t) sends
+        # every G(k) to (1-t)G(k). At a pure physical mode the inward
+        # derivative of -TS is -infinity. A rounded slope cannot certify it.
+        edge = jnp.max(jnp.abs(jnp.linalg.eigvalsh(1j * G_opt)))
+        if not float(edge) < 1 - G_opt.shape[-1] * jnp.finfo(G_opt.real.dtype).eps:
+            residual, converged = math.inf, False
     return GfPEPSOptimizationResult(
         state=opt_state,
-        objective=obj,
-        energy_per_site=E_opt,
-        entropy_per_site=S_opt,
+        objective=float(res.objective),
+        energy_per_site=float(E_opt),
+        entropy_per_site=float(S_opt),
         residual=residual,
-        steps=steps,
+        steps=int(res.steps),
         converged=converged,
     )
 

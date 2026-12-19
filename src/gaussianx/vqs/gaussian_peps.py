@@ -38,6 +38,7 @@ real-space states match :class:`~gaussianx.vqs.FermionGaussian` and
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
 from dataclasses import dataclass, field
 import math
@@ -445,8 +446,15 @@ def _ball_retract_mixed_cm(M: Array) -> Array:
     P = 0.5 * (P + P.mT)
     # The squared singular values of a real skew matrix occur in pairs.
     # Differentiate the spectral function without differentiating eigenvectors.
-    proj = symmetric_function(lambda x: jax.lax.rsqrt(jnp.maximum(x, 1.0)), P)[1]
-    M_mix = S @ proj
+    def weight(x):
+        # At a unit pair use the derivative from the interior. Roundoff in
+        # the eigensolver must not set the inward derivative to zero.
+        w = jax.lax.rsqrt(jnp.maximum(x, 1.0)) - 1
+        near = x <= 1 + 8 * S.shape[-1] * jnp.finfo(x.dtype).eps
+        return jnp.where(near, jax.lax.stop_gradient(w), w)
+
+    # Apply only the correction so that interior points are unchanged to the bit.
+    M_mix = S + S @ symmetric_function(weight, P)[1]
     return 0.5 * (M_mix - M_mix.mT)
 
 
@@ -604,6 +612,17 @@ class GaussianFPEPS(VariationalState):
             reg=reg,
         )
 
+    @staticmethod
+    def quaternion_bond_order(dim: int, chi: int) -> np.ndarray:
+        r"""Indices from interleaved quaternion pairs to standard virtual bond order.
+
+        Keep the two physical modes first, then group the virtual modes
+        by direction in the order $(L,R)$ or $(L,R,U,D)$.
+        """
+        modes = np.arange(2 + dim * chi, dtype=np.int32)
+        pairs = modes[2:].reshape(dim, chi // 2, 2)
+        return np.concatenate((modes[:2], pairs.swapaxes(1, 2).ravel()))
+
     @classmethod
     def from_quaternion(
         cls,
@@ -630,17 +649,8 @@ class GaussianFPEPS(VariationalState):
             raise ValueError(
                 f"Quaternionic complex dimension {n_c} incompatible with f=2, dim={dim}."
             )
-        k_half = n_virt_c // (2 * dim)  # chi / 2
-        chi = 2 * k_half
-        # Permute complex modes from quaternion-interleaved (phys0, phys1, L0, R0, L1, R1, ..., U0, D0, ...)
-        # into standard (phys0, phys1, L0..L_{k-1}, R0..R_{k-1}, U0..U_{k-1}, D0..D_{k-1}).
-        perm: list[int] = [0, 1]
-        offset = 2
-        for _ in range(dim):
-            perm.extend(offset + 2 * a for a in range(k_half))
-            perm.extend(offset + 2 * a + 1 for a in range(k_half))
-            offset += 2 * k_half
-        idx = jnp.asarray(perm, dtype=jnp.int32)
+        chi = n_virt_c // dim
+        idx = jnp.asarray(cls.quaternion_bond_order(dim, chi))
         M_c_ord = M_c[..., idx, :][..., :, idx]
         rdtype = M_c_ord.real.dtype
         I2 = jnp.eye(2, dtype=rdtype)
@@ -719,34 +729,45 @@ class GaussianFPEPS(VariationalState):
         M_ret = _polar_retract_pure_cm(self.M) if self.pure else _ball_retract_mixed_cm(self.M)
         return copy.replace(self, M=M_ret.astype(self.M.dtype))
 
-    def tangent_chart(self):
-        r"""Cayley coordinates for a pure or mixed fiducial covariance.
+    def interior_start(self):
+        r"""Move saturated mixed seeds inside by the roundoff of a spectral decomposition.
 
-        For a mixed $M$ put $W=(I+M^2)^{1/2}$. Since $M$ commutes with $W$,
-        the skew matrix $J=\left(\begin{smallmatrix}M&W\\-W&-M\end{smallmatrix}\right)$
-        satisfies $J^2=-I$. Rotating $J$ and retaining its first block lets
-        the singular values of $M$ vary while keeping them at most one.
+        The Bloch entropy has a singular derivative on the boundary, even
+        when the temperature is implicit in a scalar objective.
+        """
+        if self.pure:
+            return self
+        margin = 8 * self.M.shape[-1] * jnp.finfo(self.M.dtype).eps
+        boundary = jnp.max(jnp.linalg.eigvalsh(1j * self.M)) >= 1 - margin
+        return copy.replace(self, M=jnp.where(boundary, (1 - margin) * self.M, self.M))
+
+    def tangent_chart(self, *, rotation=cayley_unitary):
+        r"""Local rotations of a pure covariance or a dilation of a mixed one.
+
+        At a unit singular pair the usual purification has zero derivative
+        in the radial direction. Floor the eigenvalues of $W=(I+M^2)^{1/2}$
+        at $\delta=\epsilon^{1/3}$. The doubled skew matrix with blocks
+        $(M,W;-W,-M)$ has squared norm at most $1+\delta^2$. Rotate it,
+        compress and project back to the unit ball, taking the derivative
+        from the interior at contact.
         """
         if self.pure:
             return lambda v: self.retract_step(v, 1.0)
 
         M = self.M
         n = M.shape[-1]
-        tiny = jnp.finfo(M.dtype).tiny
+        delta = jnp.finfo(M.dtype).eps ** (1 / 3)
         _, W = symmetric_function(
-            lambda t: jnp.sqrt(jnp.maximum(t, tiny)), jnp.eye(n, dtype=M.dtype) + M @ M
+            lambda t: jnp.sqrt(jnp.maximum(t, delta**2)), jnp.eye(n, dtype=M.dtype) + M @ M
         )
         J = jnp.block([[M, W], [-W, -M]])
 
         def point(v):
-            # The diagonal block rotates the original modes. The other
-            # block mixes them with the ancillary modes, even at M = 0.
-            B = 0.5 * v.M
+            B = -0.5 * v.M
             A = 0.25 * (B - B.mT)
             omega = jnp.block([[A, B], [-B.mT, jnp.zeros_like(M)]])
-            Q = cayley_unitary(omega)[..., :n, :]
-            G = Q @ J @ Q.mT
-            return copy.replace(self, M=0.5 * (G - G.mT))
+            Q = rotation(omega)[..., :n, :]
+            return copy.replace(self, M=_ball_retract_mixed_cm(Q @ J @ Q.mT))
 
         return point
 
@@ -759,7 +780,7 @@ class GaussianFPEPS(VariationalState):
 
         On the mixed covariance ball use the projected gradient mapping
         $M-P_{\mathrm{ball}}(M-G)$. Its zeros are precisely the constrained
-        stationary points, including those on the boundary.
+        stationary points for a differentiable objective.
         """
         G = jnp.real(euc_grad.M).astype(self.M.dtype)
         G_skew = 0.5 * (G - G.mT)
@@ -1146,18 +1167,23 @@ class GaussianFPEPS(VariationalState):
         H_k = -1.0j * G_k
         H_k = 0.5 * (H_k + H_k.conj().mT)
         ev = jnp.linalg.eigvalsh(H_k)  # in [-1, 1], pairs +-nu
-        # For each Majorana eigenvalue nu_j in [-1, 1], occupation p_j = (1 + nu_j) / 2.
-        # Each Dirac pair (+nu, -nu) contributes h((1+nu)/2) = 0.5 * (h(p_+) + h(p_-)),
-        # so summing -0.5 * [p ln p + (1-p) ln(1-p)] over all 2f Majorana eigenvalues counts each Dirac mode once!
-        p = jnp.clip(0.5 * (1.0 + ev), 0.0, 1.0)
-        eps = jnp.finfo(p.dtype).tiny
-        term = -(
-            jnp.where(p > 0.0, p * jnp.log(jnp.maximum(p, eps)), 0.0)
-            + jnp.where(p < 1.0, (1.0 - p) * jnp.log(jnp.maximum(1.0 - p, eps)), 0.0)
-        )
+        # Each Dirac pair contributes the binary entropy once. Clip only
+        # the primal value. The inward slope is infinite at contact, so
+        # such a trial cannot pass the finite-gradient check.
+        raw = 0.5 * (1.0 + ev)
+        p = raw + jax.lax.stop_gradient(jnp.clip(raw, 0.0, 1.0) - raw)
+        term = jax.scipy.special.entr(p) + jax.scipy.special.entr(1 - p)
         s_per_k = 0.5 * jnp.sum(term, axis=-1)
         scale = 1.0 if units == "nats" else 1.0 / math.log(2.0)
         return scale * jnp.mean(s_per_k)
+
+    @staticmethod
+    def energy_from_bloch(h_maj_k: Array, G_k: Array, interaction_energy_fn=None) -> Array:
+        r"""Evaluate the energy per site, including an optional Wick functional of $G(k)$."""
+        tr_const = jnp.trace(h_maj_k, axis1=-2, axis2=-1)
+        tr_cov = jnp.einsum("...ij,...ji->...", h_maj_k, G_k)
+        energy = jnp.mean(jnp.real(tr_const + 1.0j * tr_cov))
+        return energy if interaction_energy_fn is None else energy + interaction_energy_fn(G_k)
 
     def bloch_energy(
         self,
@@ -1173,9 +1199,7 @@ class GaussianFPEPS(VariationalState):
         :func:`bdg_to_majorana_hamiltonian_k`, with trailing shape `(2*n_phys, 2*n_phys)`.
         """
         G_k = self.bloch_covariance(kx, ky, reg=reg)
-        tr_const = jnp.trace(h_maj_k, axis1=-2, axis2=-1)
-        tr_cov = jnp.einsum("...ij,...ji->...", h_maj_k, G_k)
-        return jnp.mean(jnp.real(tr_const + 1.0j * tr_cov))
+        return self.energy_from_bloch(h_maj_k, G_k)
 
     def bloch_free_energy(
         self,
@@ -1185,12 +1209,11 @@ class GaussianFPEPS(VariationalState):
         *,
         T: float | Array = 0.0,
         reg: float | None = None,
+        interaction_energy_fn: Callable[[Array], Array] | None = None,
     ) -> Array:
         r"""Evaluate exact variational free energy per site $F / N_{\mathrm{sites}} = (E - T S) / N_{\mathrm{sites}}$."""
         G_k = self.bloch_covariance(kx, ky, reg=reg)
-        tr_const = jnp.trace(h_maj_k, axis1=-2, axis2=-1)
-        tr_cov = jnp.einsum("...ij,...ji->...", h_maj_k, G_k)
-        E_site = jnp.mean(jnp.real(tr_const + 1.0j * tr_cov))
+        E_site = self.energy_from_bloch(h_maj_k, G_k, interaction_energy_fn)
         if isinstance(T, (int, float)) and T == 0.0:
             return E_site
         S_site = self.entropy_from_bloch(G_k, units="nats")
