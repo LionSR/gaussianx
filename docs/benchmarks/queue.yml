@@ -192,24 +192,22 @@ runs:
   boutin-screening:
     group: impurities
     page: screening
-    anchor: figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud
-    refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
+    anchor: figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling
+    refs: [fig4, fig5, fig6, fig7]
     needs: compute
     target:
-      energy_scan_sites: { measurement: energy, side: paper }
       cloud_sites: { measurement: tail, side: paper }
       wilson_sites: 20
       entropy_scan_sites: { measurement: entropy, side: paper }
       two_channel_sites_total: { measurement: channels, side: paper }
     baseline:
-      energy_scan_sites: { measurement: energy, side: local }
       cloud_sites: { measurement: tail, side: local }
       wilson_sites: 20
       entropy_scan_sites: { measurement: entropy, side: local }
       two_channel_sites_total: { measurement: channels, side: local }
-    observables: [extrapolated energy, screening profiles]
+    observables: [screening profiles]
     compare: |-
-      Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
+      Figs. 1–3 already run at the published L = 500 (see the record). Use `--cluster` to check the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows.
 
   bravyi-lower-bound:
     group: impurities
