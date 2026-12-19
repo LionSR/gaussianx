@@ -2,9 +2,9 @@
 
 # Reproduction queue
 
-Open a task and copy its prompt into a coding assistant, or contribute a result yourself. A source line or a saved measurement can settle a question.
+Choose a task to see what the paper reports and what still needs checking. You can share a finding on GitHub with a citation or a single row of data.
 
-[Browse tasks and copy prompts](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Submit a result](contributions/README.md) · [Propose a task](../docs/benchmarks/protocol.md#propose-a-task)
+[Browse tasks](https://sirui-lu.com/gaussianx/benchmarks/queue/) · [Contribute evidence](contributions/README.md) · [Propose a task](../docs/benchmarks/protocol.md#propose-a-task)
 
 ## To check
 
