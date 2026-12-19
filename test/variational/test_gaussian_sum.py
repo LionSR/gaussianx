@@ -649,6 +649,7 @@ def test_chunked_hamiltonian_matrix_gradient_memory():
         assert temp_chunk < 0.2 * temp_full, (temp_chunk, temp_full)
 
 
+@pytest.mark.slow
 def test_greedy_fed_growth_and_boson_varpro():
     """Verify monotonic greedy_fed M=1->2->3 growth on 6-site t-V chain and BosonKet VarPro purity."""
     with jax.enable_x64():
