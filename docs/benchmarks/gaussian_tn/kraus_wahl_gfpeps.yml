@@ -80,7 +80,7 @@ modules: |-
   `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`eigsh`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
 
 compute: |-
-  The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon with `float64`. The Wahl (2014) run at the published sizes took 85 minutes on four CPU cores, mostly for the 2,250 disorder samples, and peaked at 18 GB for the 4,000 × 4,000 bulk check. Its fits are in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
+  The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon with `float64`. The Wahl (2014) run at the published sizes took 13 minutes on four CPU cores and peaked at 18 GB for the 4,000 × 4,000 bulk check. Its fits are in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
 
 notes:
   - id: note-restore-purity-in-the-appendix-b-covariance-matrix
@@ -158,7 +158,7 @@ notes:
     body: |-
       The paper does not state a weighting. An unweighted fit to the points of its source figure in the arXiv e-print reproduces its printed parameters, so we fit unweighted too. The same fit of $a e^{-bN_v}+c$ to our 2,250 samples gives $c=1.207\pm0.002$ against the paper's $1.204\pm0.003$ (95% intervals), but $a=0.112\pm0.005$ and $b=0.040\pm0.004$ against $0.101\pm0.005$ and $0.033\pm0.004$. Our per-size means lie within 2.1 standard errors of the paper's fitted curve for $N_v\ge20$ and 3.1 at $N_v=10$; $a$ and $b$ are set mostly by the few smallest tori and our disorder realizations differ from the paper's, so only $c$ is compared closely. Weighting each sample by the inverse variance at its size gives $a=0.106\pm0.007$, $b=0.036\pm0.004$, $c=1.205\pm0.002$; this is not the paper's method and is kept only as a check.
 
-      The matrix-free FFT Lanczos solver (`lanczos_ground_state_restarted`) does not report whether it met its residual tolerance. Its gaps are Ritz upper bounds, and rerunning all 225 samples at $N_v=100$ with three times the Krylov dimension and more restarts lowers no gap by more than $1.0\times10^{-5}$, two hundred times below the interval on $c$. It agrees with dense diagonalization to within $2.4\times10^{-15}$ at $N_v=30$ and $40$.
+      Above $15\times15$ the lowest eigenvalue of $H_{\mathrm{dis}}^2$ comes from SciPy's `eigsh` on matrix-free FFT products (`gaussianx.geometry.krylov.eigsh`), which raises unless every sample meets the residual tolerance $10^{-9}$. At $N_v=20$ these gaps agree with dense diagonalization to $2.9\times10^{-15}$. The earlier unchecked restarted-Lanczos kernel gave gaps up to $2.6\times10^{-5}$ higher (69 of 2,250 samples, largest at $N_v=90$); the fitted parameters are unchanged at the printed precision.
 
   - id: note-restore-purity-of-the-rounded-matrix-in-sec-ivb
     note: Restore purity of the rounded matrix in Sec. IV.B
@@ -479,7 +479,7 @@ content:
         image: kraus_wahl_gfpeps/repro_1405_fig5.webp
         alt: Samples, means and exponential fit to the flat-band gap for six system sizes
       result: |-
-        With 225 samples per size for $N_v=10,20,\ldots,100$, as in the paper, the unweighted fit gives $c=1.207\pm0.002$, against the paper's $1.204\pm0.003$; the gap saturates at about 60% of the clean gap, as in the paper. The fitted $a=0.112\pm0.005$ and $b=0.040\pm0.004$ lie outside the paper's $0.101\pm0.005$ and $0.033\pm0.004$. The note on the Fig. 5 fit gives the reasons and the Lanczos convergence check.
+        With 225 samples per size for $N_v=10,20,\ldots,100$, as in the paper, the unweighted fit gives $c=1.207\pm0.002$, against the paper's $1.204\pm0.003$; the gap saturates at about 60% of the clean gap, as in the paper. The fitted $a=0.112\pm0.005$ and $b=0.040\pm0.004$ lie outside the paper's $0.101\pm0.005$ and $0.033\pm0.004$. The note on the Fig. 5 fit gives the reasons and the eigensolver check.
 
   - section: Fig. 7 · Chiral edge spectrum
     id: wahl-2014-fig-7

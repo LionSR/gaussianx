@@ -11,5 +11,6 @@ limits: >-
   from the paper's; the per-size means lie within 2.1 standard errors of the paper's
   fitted curve for N_v >= 20 and 3.1 at N_v = 10. An inverse-variance weighted fit
   (stored for comparison, not the paper's method) gives a = 0.106, b = 0.036,
-  c = 1.205. The Lanczos kernel does not report convergence; tripling the Krylov
-  dimension changes no gap at N_v = 100 by more than 1e-5.
+  c = 1.205. Gaps above 15 x 15 come from SciPy eigsh with every sample checked
+  against the residual tolerance 1e-9; at N_v = 20 they match dense diagonalization
+  to 3e-15.
