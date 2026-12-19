@@ -1,0 +1,14 @@
+task: rodriguez-projection
+evidence: benchmarks/lcgs_fermion/data_1408/published_basis.csv
+comparison: >-
+  Each printed basis of Tables I-II was grown greedily on the 4 x 4 lattice with the printed n, symmetry
+  and determinant type (GHF-FED for the 18 rows of Table I, UHF-FED for the four UHF rows of Table II),
+  one determinant at a time with the earlier ones fixed. All 18 Table I energies agree with the printed
+  GHF-FED values within their rounding (largest excess 4.1e-5 t per site, eight rows below). Three of the
+  four UHF bases end within 2.5e-5 per site of the printed energies.
+limits: >-
+  UHF U = 8t, N_e = 14 is reported at n = 100 (-0.741608 per site, 4.8e-5 above the printed n = 130
+  value): adding determinant 101 raises the projected energy by 7.2e-5 per site and later determinants
+  do not lower it. Each step's L-BFGS is capped at 200 iterations; 38 of 798 steps hit the cap, and
+  replays with a cap of 1,000 change no energy by more than 1e-8 per site. 290 steps predate the
+  convergence flag. Greedy growth is the paper's procedure, but our seeds and optimization path differ.
