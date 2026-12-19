@@ -302,7 +302,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                     except RuntimeError as err:
                         failed_obc[idop, ir, il] += 1
                         print(f"  [fig1] dop={idop}, rg={rg}, lam={lam}: start dropped ({err})", flush=True)
-                sol_o = solvers.lowest(starts)
+                sol_o = solvers.lowest([r for r in starts if r.converged] or starts)
                 log_obc[idop, ir, il] = sol_o
                 res_o = sol_o.value
                 prev_Wo = res_o.weyl.W_x
