@@ -89,7 +89,7 @@ def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
         cs1 = mod.solve_coherent(mode="CS1", init_phi=prev_cs["CS1"])
         cs2 = mod.solve_coherent(mode="CS2", init_phi=prev_cs["CS2"])
         cs3 = mod.solve_coherent(mode="CS3", init_phi=prev_cs["CS3"])
-        gs = mod.solve_gaussian(init=prev_gs, branch="polaron", max_iter=450, tol=1e-8)
+        gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-8)
         prev_cs["CS1"], prev_cs["CS2"], prev_cs["CS3"] = cs1["phi"], cs2["phi"], cs3["phi"]
         prev_gs = gs["state"]
 
@@ -113,7 +113,7 @@ def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
                 if abs(float(target) + 2.0) < 1e-9:
                     # Appendix Fig. 13: GSU (modified Gaussian with U_2 = U_3 = U instead of U_B) and DE
                     gsu = mod.solve_gaussian(
-                        init=(cs3["phi"], gs["xi"]), branch="polaron", gs_mode="GSU", max_iter=450, tol=1e-8
+                        init=(cs3["phi"], gs["xi"]), branch="polaron", gs_mode="GSU", tol=1e-8
                     )
                     de = mod.solve_double_excitation(max_iter=140, tol=1e-9)
                     dNdR_gsu_m2 = mod.radial_profiles_alias_free(r_eval, gs=gsu)["dNdR_gs"] / kn
@@ -185,7 +185,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
             )
             cs = mod.solve_coherent(mode="CS1", init_phi=prev_cs)
             de = mod.solve_double_excitation(init_vec=prev_de, max_iter=120, tol=1e-9)
-            gs = mod.solve_gaussian(init=prev_gs, branch="polaron", max_iter=550, tol=1e-7)
+            gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-7)
             prev_cs, prev_de, prev_gs = cs["phi"], de["vec"], gs["state"]
             E_CS[i] = cs["E"] * M
             E_DE[i] = de["E"] * M
@@ -210,7 +210,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
                 mod_m = bp.BeyondBogoliubovBosePolaron.create(
                     M, mid, n0, aB, L_g=1.0, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid
                 )
-                g_m = mod_m.solve_gaussian(init=st_pol, branch="polaron", max_iter=550, tol=1e-7)
+                g_m = mod_m.solve_gaussian(init=st_pol, branch="polaron", tol=1e-7)
                 if abs(g_m["E"] * M) < 5.0 * abs(E_pol_ac):
                     lo_a = mid
                     st_pol = g_m["state"]
@@ -234,7 +234,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
                 mod_b = bp.BeyondBogoliubovBosePolaron.create(
                     M, float(inv_a_b), n0, aB, L_g=1.0, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid
                 )
-                gc = mod_b.solve_gaussian(init=seed_c, branch="cluster", max_iter=550, tol=1e-7)
+                gc = mod_b.solve_gaussian(init=seed_c, branch="cluster", tol=1e-7)
                 seed_c = gc["state"]
                 E_pol_interp = float(np.interp(inv_a_b, inv_a_grid, E_GS))
                 if gc["N_ex"] < 3.0 or gc["E"] * M > E_pol_interp * 0.98:
@@ -269,7 +269,7 @@ def compute_fig4() -> dict[str, np.ndarray]:
         mod = bp.BeyondBogoliubovBosePolaron.create(
             M, 0.0, 0.0, float(aB), L_g=1.0, L_U=2.3, l_max=4, grid=k_grid, r_grid=r_grid
         )
-        gs = mod.solve_gaussian(init=seed, branch="cluster", max_iter=650, tol=1e-9)
+        gs = mod.solve_gaussian(init=seed, branch="cluster", tol=1e-9)
         seed = gs["state"]
         prof = mod.radial_profiles_alias_free(r_eval, gs=gs)
         dNdR_mat[i] = prof["dNdR_gs"]
