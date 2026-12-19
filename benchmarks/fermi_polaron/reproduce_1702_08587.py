@@ -516,6 +516,11 @@ def make_fig11_bosonization(grid: hfda.HeavyFermiPolaronGrid) -> None:
         cb1_f.append(abs(cf_b1))
         cb2_f.append(abs(cf_b2))
 
+    columns = ["T", "CA_d_contact", "CA_d_contact_envelope", "CA_d_two_channel", "CA_d_two_channel_envelope",
+               "CA_e", "CB_e", "CA1_f", "CB1_f", "CB2_f"]
+    series = (t_sweep, ca_d_cont, ca_d_cont_abs, ca_d_2ch, ca_d_2ch_abs, ca_e, cb_e, ca1_f, cb1_f, cb2_f)
+    write_rows(OUT_DIR / "fig11_thermal_weights.csv", [dict(zip(columns, map(float, row))) for row in zip(*series)], columns)
+
     ca_d_cont = np.asarray(ca_d_cont)
     ca_d_cont_abs = np.asarray(ca_d_cont_abs)
     ca_d_2ch = np.asarray(ca_d_2ch)
