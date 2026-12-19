@@ -577,25 +577,24 @@ def trap_column(cfg: TrapColumn, run) -> tuple[dict, dict]:
     Attractive columns warm-start outward from mu = -u/2, where pairing is active, so the pairing never freezes at 0,
     and also try the cold seed, since the warm start can keep particles the trap no longer binds; repulsive columns
     start every mu from the staggered-spin seed. Every solved point keeps the lowest of these starts and `n_displaced`
-    seeded 1e-6 displacements of the first, since exactly symmetric starts can stop on saddles. The unshifted
-    Hamiltonian has no constant, so a point whose lowest energy is positive is the empty state.
+    seeded 1e-6 displacements of the first, since exactly symmetric starts can stop on saddles. The empty state is
+    a start at every point too (energy 0, as the unshifted Hamiltonian has no constant), and the observables saved
+    are those of the lowest start.
     """
     t0 = time.perf_counter()
     Vt, u, pbc = cfg.Vt, cfg.u, cfg.Vt == 0.0
     n_mu = len(TRAP_MUS)
     n_center, N_tot, P_pp = np.zeros(n_mu), np.zeros(n_mu), np.zeros(n_mu)
     converged = np.ones(n_mu, dtype=bool)
-    starts = np.full((n_mu, cfg.n_displaced + 2, 2), np.nan)  # (mu, start, [energy, converged]); NaN if unused
+    starts = np.full((n_mu, cfg.n_displaced + 3, 2), np.nan)  # (mu, start, [energy, converged]); NaN if unused
     hamiltonian = lambda mu: kh.kraus_hubbard_hamiltonian(SHAPE, u=u, mu=float(mu), V_trap=Vt, pbc=pbc, shifted_interaction=False)[0]
     vacuum = kh.FermionGaussian.from_density(jnp.zeros((2 * SHAPE[0] * SHAPE[1],) * 2))
 
     def solve(im: int, init: kh.FermionGaussian, cold: bool = False) -> kh.FermionGaussian:
         H = hamiltonian(TRAP_MUS[im])
         extra = (kh.make_hubbard_ghft_seed(H, SHAPE, u=u),) if cold else ()
-        sol, per_start = _trap_point(H, u, init, cfg.n_displaced, cfg.tol, cfg.max_steps, extra)
+        sol, per_start = _trap_point(H, u, init, cfg.n_displaced, cfg.tol, cfg.max_steps, (*extra, vacuum))
         converged[im], starts[im, : len(per_start)] = bool(sol.converged), per_start
-        if float(sol.objective) > 0.0:  # the empty state, energy 0, is lower
-            return vacuum
         obs = kh.hubbard_ghft_observables(sol.value, SHAPE)
         n_center[im], N_tot[im] = float(obs.density_map[4, 4]), float(obs.n_tot)
         if u < 0.0:
