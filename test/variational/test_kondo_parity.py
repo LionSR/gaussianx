@@ -176,7 +176,7 @@ def test_sc_kondo_bcs_seeds_and_parity_sectors():
     for seed, parity, spin_squared in zip(seeds, (1.0, -1.0), (0.75, 0.0), strict=True):
         res = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-8, max_steps=2000)
         # The relaxed doublet admits a small S=3/2 admixture (`2501.05562` App. B.2).
-        for state, atol in ((seed, 1e-10), (res.state, 5e-3)):
+        for state, atol in ((seed, 1e-10), (res.value, 5e-3)):
             obs = _kondo_observables(H, state)
             np.testing.assert_allclose(obs["parity"], parity, atol=1e-10)
             np.testing.assert_allclose(obs["number"], float(N), atol=1e-8)
@@ -259,7 +259,7 @@ def test_anderson_ground_state_is_a_kondo_singlet():
     H = kp.anderson_chain(N_bath=5, eps_d=-0.5, U=1.0, V=0.4, gamma=1.0)
     seed = kp.anderson_seed(H.h_bath, f_occ=0.0, gamma=1.0)
     res = kp.solve_parity_ground(H, seed, dt=0.1, tol=1e-9, max_steps=2000)
-    _, n_d, m_z, chi = _anderson_observables(H, res.state)
+    _, n_d, m_z, chi = _anderson_observables(H, res.value)
     np.testing.assert_allclose(n_d, 1.0, atol=1e-6)
     np.testing.assert_allclose(m_z, 0.0, atol=1e-7)
     np.testing.assert_allclose(chi[1], chi[2], atol=1e-8)
@@ -303,7 +303,7 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
         seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=1.0)
         np.testing.assert_allclose(seed.Gamma_f, kp._symmetrize_anderson_spin(seed.Gamma_f, H.gamma), atol=1e-13)
         res = kp.solve_parity_ground(H, seed, dt=0.1, tol=1e-9, max_steps=600)
-        energy, occupation, m_z, _ = _anderson_observables(H, res.state)
+        energy, occupation, m_z, _ = _anderson_observables(H, res.value)
         assert abs(float(m_z)) < 1e-12
         assert -1e-9 < float(energy - E_ed) < 1e-2
         np.testing.assert_allclose(occupation, np.sum(np.abs(np.asarray(psi)) ** 2 * n_d), atol=2e-2)
@@ -334,7 +334,7 @@ def test_lbfgs_matches_rk4():
     H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)
     r_opt = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=400, method="lbfgs")
     r_rk = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=1200, method="rk4")
-    obs_opt, obs_rk = _kondo_observables(H, r_opt.state), _kondo_observables(H, r_rk.state)
+    obs_opt, obs_rk = _kondo_observables(H, r_opt.value), _kondo_observables(H, r_rk.value)
     np.testing.assert_allclose(obs_opt["energy"], obs_rk["energy"], atol=1e-10)
     np.testing.assert_allclose(obs_opt["mz"], obs_rk["mz"], atol=1e-6)
 
@@ -395,7 +395,7 @@ def test_d4_ground_state_is_stationary_on_the_full_lattice():
     H_d4, H_full = _d4_and_full_lattice()
     seed, _ = kp.d4_bcs_parity_seeds(H_d4)
     res = kp.solve_parity_ground(H_d4, seed, dt=0.05, tol=1e-8, max_steps=600)
-    flow, _ = _imaginary_and_real_time_flows(H_full, H_d4.geometry.expand_state(res.state))
+    flow, _ = _imaginary_and_real_time_flows(H_full, H_d4.geometry.expand_state(res.value))
     np.testing.assert_allclose(flow.Gamma_f, 0.0, atol=1e-6)
 
 
@@ -420,16 +420,16 @@ def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
     with jax.enable_x64():
         L, U = 3, 2.0
         geom = kp.build_d4_square_geometry(L)
-        d_orb = kp.d4_sc_bulk_gap(geom, U)
+        d_orb = kp.d4_sc_bulk_gap(geom, U).value
         assert d_orb.shape == (geom.n_orb,) and np.all(d_orb > 0.1)
         h1 = lattice.open_chain_hopping(L)
         eye = jnp.eye(L)
         h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
         d_site = jnp.asarray(geom.orbit_to_grid(jnp.asarray(d_orb))).reshape(-1)
         np.testing.assert_allclose(bdg_gap_step(h_full, d_site, jnp.asarray(U)), d_site, atol=1e-9)
-        np.testing.assert_array_equal(kp.d4_sc_bulk_gap(geom, U, raise_on_unconverged=True), d_orb)
+        np.testing.assert_array_equal(kp.d4_sc_bulk_gap(geom, U).checked().value, d_orb)
         with pytest.raises(RuntimeError):
-            kp.d4_sc_bulk_gap(geom, U, n_iter=2, raise_on_unconverged=True)
+            kp.d4_sc_bulk_gap(geom, U, n_iter=2).checked()
 
 
 @pytest.mark.parametrize("L", [5, 17])
@@ -444,7 +444,7 @@ def test_bcs_gap_profile_matches_d4_reduced_gap_on_full_lattice(L):
         h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
         d_full = kp.bcs_gap_profile(h_full + 0.5 * U * jnp.eye(L * L), U)
         geom = kp.build_d4_square_geometry(L)
-        d_d4 = geom.orbit_to_grid(jnp.asarray(kp.d4_sc_bulk_gap(geom, U)))
+        d_d4 = geom.orbit_to_grid(jnp.asarray(kp.d4_sc_bulk_gap(geom, U).value))
         np.testing.assert_allclose(np.asarray(d_full), np.asarray(d_d4).reshape(-1), atol=1e-8)
         assert float(jnp.min(d_full)) > 0.1
         with pytest.raises(RuntimeError, match="residual"):

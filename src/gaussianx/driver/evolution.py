@@ -13,6 +13,8 @@ import jax
 import jax.numpy as jnp
 
 from .. import minimizers
+from .._compat import replace
+from ..results import SolveResult
 from ..geometry.phase import PhasedState, berry_phase_rhs
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
@@ -165,6 +167,7 @@ def relax_stationary(
     )
 
 
+# Remains only for `models.boson_kondo.solve_ground_state`.
 class StationaryPoint[S](NamedTuple):
     """Stationary point of the projected flow (local stationarity only; does not certify a global minimum)."""
 
@@ -645,7 +648,7 @@ class _Relaxation[S](_Driver[S]):
         _validate_relax_solver(self.solver)
         _Driver.__post_init__(self)
 
-    def _solve_with_minimizer(self, *, tol: float, max_steps: int) -> StationaryPoint[S]:
+    def _solve_with_minimizer(self, *, tol: float, max_steps: int) -> SolveResult:
         state = self._initial_state()
         args = self._args()
         res = minimizers.minimize(
@@ -660,15 +663,17 @@ class _Relaxation[S](_Driver[S]):
         steps, residual, converged = jax.device_get(
             (res.steps, res.residual, res.converged)
         )
-        if not bool(converged):
-            raise RuntimeError(
-                f"{type(self).__name__}(solver={self.solver!r}) failed after {int(steps)} steps: "
-                f"residual={float(residual):.3g}."
-            )
-        return StationaryPoint(res.value, int(steps), float(residual))
+        return replace(
+            res, steps=int(steps), residual=float(residual), converged=bool(converged)
+        )
 
-    def solve(self, *, tol: float, max_steps: int) -> StationaryPoint[S]:
-        """Find a stationary point via flow integration (`solver='flow'`) or a pluggable minimizer."""
+    def solve(self, *, tol: float, max_steps: int) -> SolveResult:
+        r"""Find a stationary point via flow integration (`solver='flow'`) or a pluggable minimizer.
+
+        Returns an unchecked `SolveResult` whose `value` is the final state; call
+        `checked()` to raise if it did not converge. Flow integration leaves
+        `objective` as `None`.
+        """
         if self.solver != "flow":
             return self._solve_with_minimizer(tol=tol, max_steps=max_steps)
         state = self._initial_state()
@@ -685,11 +690,7 @@ class _Relaxation[S](_Driver[S]):
             retract_fn=self.retract_fn,
         )
         i, residual = jax.device_get((i, residual))
-        if not residual <= tol:
-            raise RuntimeError(
-                f"{type(self).__name__} failed after {i} steps: residual={residual:.3g}."
-            )
-        return StationaryPoint(result, int(i), float(residual))
+        return SolveResult(result, float(residual), int(i), bool(residual <= tol))
 
 
 @dataclass(frozen=True, slots=True, eq=False)
