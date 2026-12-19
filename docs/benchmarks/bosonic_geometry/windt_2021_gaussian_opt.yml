@@ -41,7 +41,8 @@ measurements:
   energy: { metric: etol, paper: 1e-8 }
 
 notes:
-  - note: Use the covariance and normalization specific to each table
+  - id: note-use-the-covariance-and-normalization-specific-to-each-table
+    note: Use the covariance and normalization specific to each table
     tags: [s4, c4]
     parts:
       - key: ising-state
@@ -63,7 +64,8 @@ notes:
         body: |-
           Table IV prints fermionic $S_{AA'} = -\frac{1}{2}\mathrm{tr}\,D\log D$, missing a factor of 2 relative to [Eq. (170)][eq170] and `GOEoPFerm` (`-Tr[D.logD]`, which gives $\ln 2$ for one maximally mixed fermion mode). Table IV's CoP gradients $dC = \pm 2\,\mathrm{tr}(\log(\Delta)\Delta^{-1}\delta\Delta)$ omit the scalar factor $\frac{1}{16\mathcal{C}}$ (they give $16\,d(\mathcal{C}^2)$ rather than $d\mathcal{C}$). In [Eq. (165)][eq165], the `(real)` and `(imaginary)` equations of motion for $\Gamma$ are printed identically.
 
-  - note: Match the interval separation, fermion parity and stopping tolerance
+  - id: note-match-the-interval-separation-fermion-parity-and-stopping-tolerance
+    note: Match the interval separation, fermion parity and stopping tolerance
     parts:
       - key: intervals
         title: Periodic interval separation $d$
@@ -89,23 +91,29 @@ content:
   - ledger:
       guide: Figures and tables
       rows:
-        - item: Fig. 1 (`fig:para-Gaussian`)
+        - id: coverage-1-1
+          item: Fig. 1 (`fig:para-Gaussian`)
           description: Schematic TikZ fiber-bundle diagram of $\mathcal{G}' \to \mathcal{M}$ with stabilizer $\mathfrak{h}'$ and complement $\mathfrak{h}'_\perp$
           tags: [schematic]
-        - item: Fig. 2 (`fig:gradient-descent`)
+        - id: coverage-1-2
+          item: Fig. 2 (`fig:gradient-descent`)
           description: Schematic TikZ illustration of retraction-based gradient descent on $\mathcal{G}$ and $\mathcal{M}$
           tags: [schematic]
-        - item: Fig. 3 (`fig:flowchart`)
+        - id: coverage-1-3
+          item: Fig. 3 (`fig:flowchart`)
           description: Schematic TikZ flowchart of steps 1–4 of the optimization loop
           tags: [schematic]
-        - item: Table I (`tab:my_label`)
+        - id: coverage-1-4
+          item: Table I (`tab:my_label`)
           description: Operator-basis notation overview ($q, p$, Majorana, creation/annihilation)
           tags: [reference]
           detail: Notation table
-        - item: Table II (`tab:Gaussian-reps`)
+        - id: coverage-1-5
+          item: Table II (`tab:Gaussian-reps`)
           description: Dictionary of Gaussian-state representations and conversions
           tags: [reference]
-        - item: Table III (`tab:thermal-standard`)
+        - id: coverage-1-6
+          item: Table III (`tab:thermal-standard`)
           description: Standard forms of $J, G, \Omega, q, c_0$ for mixed Gaussian states
           tags: [reference]
         - item: Table IV (`tab:applications`)
@@ -123,7 +131,8 @@ content:
           description: "Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries)"
           refs: [tablevi]
           tags: [compared]
-        - item: Ancillary `GaussianOptimizationExamples.nb`
+        - id: coverage-1-10
+          item: Ancillary `GaussianOptimizationExamples.nb`
           description: "4 reference optimizations: Bosonic EoP (`0.07776658`), Bosonic CoP (`0.98047207`), Fermionic EoP (`0.10020517`), Fermionic CoP (`1.04339540`)"
           tags: [compared]
           detail: Two fermionic CoP normalizations
@@ -152,6 +161,9 @@ content:
         Panel (a) reproduces published Table V on the exact mixed Gaussian state produced by `XYoddcmRes` (`sector="odd_notebook_erratum"`), matching all 5 Gaussian values to `4.93e-9`. Exact Fock-space non-Gaussian optimization (`exact_fermion_nongaussian_eop` in `FermionFock(4)`) over parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$, parity-pinched $\mathrm{U}(4)$, and qubit-trace $\mathrm{U}(4)$ all match Gaussian EoP to `5.95e-15`, eliminating the `~2e-7` convergence gap in published Table V's Non-Gaussian column. Panel (b) performs the same test on the true even-parity critical Ising ground state (`XYcmRes`, matching Table VI's `(1+1; 1+1)` column), where Gaussian and exact Fock non-Gaussian EoP again agree to `7.60e-15`.
 
   - table:
+      id: values-purification-distance
+      guide: Entanglement of purification by site separation
+      refs: [tablev]
       columns:
         - Distance $d$
         - Published Table V Non-Gaussian
@@ -239,6 +251,10 @@ content:
   - text: Optimal matched partitions ($N_{A'} = N_A, N_{B'} = N_B$) are shown in **bold**.
 
   - table:
+      id: values-kg-purification
+      row_headers: 2
+      guide: Klein–Gordon purification by interval size
+      refs: [tablevi]
       columns:
         - $d$
         - Row
@@ -391,6 +407,10 @@ content:
     level: 3
 
   - table:
+      id: values-ising-purification
+      row_headers: 2
+      guide: Ising purification by interval size
+      refs: [tablevi]
       columns:
         - $d$
         - Row
@@ -559,6 +579,8 @@ content:
     level: 3
 
   - table:
+      id: values-notebook-checks
+      guide: Four checks against the reference notebook
       columns:
         - Benchmark (`N = 100` ring)
         - Notebook output

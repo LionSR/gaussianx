@@ -59,7 +59,8 @@ measurements:
     paper: ≥25
 
 notes:
-  - note: Bath sizes and superposition ranks for local and cluster runs
+  - id: note-bath-sizes-and-superposition-ranks-for-local-and-cluster-runs
+    note: Bath sizes and superposition ranks for local and cluster runs
     tags: [size, basis]
     refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
     parts:
@@ -76,7 +77,8 @@ notes:
         body: |-
           Default plots and captions state the exact local sizes. Passing `--cluster` to `reproduce_2105_01088.py` switches to the published sizes ($L = 500$, $1000 + 20$, $400$, and $2L = 400, R = 25$) with no code changes.
 
-  - note: Select the paramagnetic reference and match the iteration budget
+  - id: note-select-the-paramagnetic-reference-and-match-the-iteration-budget
+    note: Select the paramagnetic reference and match the iteration budget
     tags: [parameters]
     refs: [fig1, fig2, fig3]
     parts:
@@ -93,7 +95,8 @@ notes:
         body: |-
           Figs. 1–3 plot the exact paramagnetic RHF branch at $R = 1$ to match the paper. Both RHF and UHF values are saved in `data_2105/summary_metrics.json`. Local runs sweep $n \in \{10, 20, 35, 50, 75, 100\}$ BB steps per rank (covering the same variance decades as $50\text{–}250$ fixed steps); `--cluster` uses $n \in \{50, 75, 100, 150, 200, 250\}$.
 
-  - note: Iteration counts in the rank-growth curves
+  - id: note-iteration-counts-in-the-rank-growth-curves
+    note: Iteration counts in the rank-growth curves
     tags: [method, parameters]
     refs: [fig1(a), fig2(b)]
     question:
@@ -108,7 +111,8 @@ notes:
     next_check: |-
       Match the fixed step size and random rotation amplitude when adding a state, then compare the iteration counts.
 
-  - note: Count the impurity in Fig. 5 and match the staggered sign in Fig. 7
+  - id: note-count-the-impurity-in-fig-5-and-match-the-staggered-sign-in-fig-7
+    note: Count the impurity in Fig. 5 and match the staggered sign in Fig. 7
     tags: [s2, c3, convention]
     refs: [fig5, fig7, eq34]
     parts:
@@ -126,7 +130,8 @@ notes:
           Fig. 5 uses total subsystem size $l$ ($A = \{0, \dots, l-1\}$, $l = 1, \dots, L-1$) for both chains. Fig. 7 uses the positive staggered envelope $K_{2k_F}(r) = (-1)^{r-1}[-K(r) - K_U(r)]$.
 
 content:
-  - section: Coverage Ledger
+  - section: What was checked
+    id: coverage-ledger
 
   - ledger:
       columns:

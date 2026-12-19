@@ -53,7 +53,20 @@ measurements:
   width: { metric: ions, local: ≤96 }
 
 notes:
-  - note: Compare squared frequencies and check the stiffness in Fig. 1(b)
+  - id: note-slater-selection
+    note: How the saved Slater energies were selected
+    refs: [figs3]
+    tags: [convergence]
+    sources:
+      - file: benchmarks/ions/starts.csv
+      - file: benchmarks/ions/families.csv
+      - file: benchmarks/ions/compare.py#L45-L68
+      - file: benchmarks/ions/README.md#L78-L93
+    body: |-
+      The saved table selects the lowest Slater energy $E/(2N)$ for each set of parameters. Across all 73 sets, 25 selected starts have `converged=False` in the earlier SciPy run. The subset used for [Fig. S3][figs3] contains 10 such entries among the 46 [saved energy comparisons](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/energies.csv). The flags describe how the optimization stopped. They do not measure the error in a plotted energy.
+
+  - id: note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b
+    note: Compare squared frequencies and check the stiffness in Fig. 1(b)
     tags: [s4, c4, inferred, parameters, convention]
     refs: [fig1(b), eqs13, eqs4]
     body: |-
@@ -61,31 +74,36 @@ notes:
 
       Plotting the squared frequencies of $K=I+\beta L$ also gives $5.201$, $1.529$ and $1.004$ at $\xi=0,-0.9,-3$. These agree with the other three plotted endpoints near $5.2$, $1.5$ and $1.0$. This interpretation applies to panel (b). Use the frequencies themselves for the coupling in (c), and check the transverse exchange separately in [Fig. S1][figs1].
 
-  - note: How chain length shifts the phase boundaries in Fig. 2
+  - id: note-how-chain-length-shifts-the-phase-boundaries-in-fig-2
+    note: How chain length shifts the phase boundaries in Fig. 2
     tags: [size]
     refs: [fig2]
     body: |-
       We compute the full 2D boundary curves at $N = 32$ with fixed-number Slater NGS and overlay exact $N = 48$ crossing anchors. Because the all-interval Pfaffian kernel scales as $O(N^5)$, each evaluation at $N = 32$ runs about $4\times$ faster than at $N = 48$. DMRG reference stars are not recomputed. As $N$ grows, the soft-limit PS boundary shifts to smaller $F_z$, while the stiff-limit pCDW–PS crossing shifts to larger $F_z$. At $\xi = -3$, that crossing moves from $2.23$ ($N = 32$) to $2.85$ ($N = 48$), versus published $\approx 3.25$. Finite-size shifts appear near $\xi = \pm 3$, while the re-entrant shape and middle nose ($F_z \approx 1.0\text{–}1.2$) match closely.
 
-  - note: Align the spin and phonon axes before comparing Fig. 3 with DMRG
+  - id: note-align-the-spin-and-phonon-axes-before-comparing-fig-3-with-dmrg
+    note: Align the spin and phonon axes before comparing Fig. 3 with DMRG
     tags: [convention]
     refs: [fig3, figs4]
     body: |-
       Published [Fig. 3][fig3] uses DMRG, which we do not recompute (see [Fig. S4][figs4] for the paper's own NGS panels). Three of the four states match the printed DMRG phonon numbers to the quoted digits. At $(F_z, \xi) = (1.2, -2.1)$, our lowest Slater NGS state ($E/(2N) = -0.5489$) over-localizes compared to DMRG ($n_c = 1.119$ vs. $0.65$; $n_s = 0.529$ vs. $0.75$). It keeps a pair-sharing defect at sites 16–17 with peak $|\Pi| = 0.65$. Panel (c) clamps the color bar to $\pm 0.10$ (`extend="both"`) so the period-4 diagonal diamonds stay visible. In panel (a), `gaussianx` puts phonon index $j$ vertical and spin index $i$ horizontal ($\Pi_{ji} = -2(\lambda D)_{ji}$), so Friedel stripes run vertically. Published Figs. 3(a) and S4(a) put spin index $i$ vertical ($\Pi_{ij} = \langle \sigma_i^z r_j \rangle_c$), so stripes run horizontally.
 
-  - note: Compare both stiffness coefficients for Fig. S1
+  - id: note-compare-both-stiffness-coefficients-for-fig-s1
+    note: Compare both stiffness coefficients for Fig. S1
     tags: [s3, c3, parameters]
     refs: [figs1, eqs4]
     body: |-
       At $\log_{10}\beta_{x,y} = -1$, literal [Eq. (S4)][eqs4] ($K = I + \beta L$) gives $J(5)/J(1) = 0.0137$ and $J(10)/J(1) = 0.00156$. Doubling the off-diagonal stiffness ($K = I + 2\beta L$) gives $J(5)/J(1) = 0.0208$ and $J(10)/J(1) = 0.00223$. That doubled curve matches the upper green dotted line in printed [Fig. S1][figs1]. `gaussianx` plots both $\beta$ and $2\beta$ curves at $\log_{10}\beta_{x,y} = -1$.
 
-  - note: Read the stiffness label in Fig. S3 as a logarithm
+  - id: note-read-the-stiffness-label-in-fig-s3-as-a-logarithm
+    note: Read the stiffness label in Fig. S3 as a logarithm
     tags: [s2, c4, labels]
     refs: [figs3]
     body: |-
       The printed caption writes $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$. Use the logarithmic values to set the stiffness.
 
-  - note: Energy offsets in Fig. S3
+  - id: note-energy-offsets-in-fig-s3
+    note: Energy offsets in Fig. S3
     tags: [s2, c3, parameters, convergence]
     refs: [figs3]
     question:
@@ -101,13 +119,15 @@ notes:
     next_check: |-
       Check the exchange calibration, particle-number constraint and convergence logs before comparing absolute energies.
 
-  - note: Check the normalization and competing states in Fig. S5
+  - id: note-check-the-normalization-and-competing-states-in-fig-s5
+    note: Check the normalization and competing states in Fig. S5
     tags: [s3, c4, convention, convergence]
     refs: [figs5, eqs44]
     body: |-
       The printed caption writes $\beta$ instead of $\xi = \log_{10}\beta$. Also, the plotted y-axis equals [Eq. (S44)][eqs44] divided by $4$, which is the density structure factor rather than $\sigma^z\sigma^z$. Panel (b) agrees with this normalization.
 
-  - note: Bragg peaks in Fig. S5(a,c)
+  - id: note-bragg-peaks-in-fig-s5ac
+    note: Bragg peaks in Fig. S5(a,c)
     tags: [s4, c3, convergence]
     refs: ["figs5(a,c)"]
     question:
@@ -122,7 +142,8 @@ notes:
     next_check: |-
       Compare the initial density profiles and final energies in both panels to identify competing states.
 
-  - note: Take the square root of the second moment for the width in Fig. S6
+  - id: note-take-the-square-root-of-the-second-moment-for-the-width-in-fig-s6
+    note: Take the square root of the second moment for the width in Fig. S6
     tags: [s3, c4, convention]
     refs: [figs6, eqs46]
     body: |-
@@ -130,7 +151,8 @@ notes:
       2. **Finite-size onset & $N \le 96$ limit:** Published Fig. S6(b) starts at $F_z = 3.5$ ($W_z = 10$). At $N = 48$, our Slater PS transition sits at $F_z = 4.62$; metastable PS survives down to $4.5$ and melts below. Larger chains lower this onset ($N = 64$ survives to $F_z = 4.0$; $N = 96$ crosses at $F_z = 2.68$). We skip the paper's extrapolation up to $N = 400$. Without nested interior updates, independent all-interval Jordan–Wigner Pfaffians scale as $O(N^5)$, taking ~20 min per gradient at $N = 400$.
 
 content:
-  - section: Coverage Ledger
+  - section: What was checked
+    id: coverage-ledger
 
   - section: arXiv:2108.13730v2 — 9/9 figures (3 main text + 6 supplemental), 0 tables
     level: 3

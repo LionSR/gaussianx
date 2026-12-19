@@ -81,7 +81,8 @@ measurements:
   inset: { metric: lattice, local: 2 × 2 }
 
 notes:
-  - note: Which pump calculations use eight sites?
+  - id: note-which-pump-calculations-use-eight-sites
+    note: Which pump calculations use eight sites?
     tags: [size]
     refs:
       [
@@ -107,7 +108,8 @@ notes:
         body: |-
           Default local runs finish on `tilted_8` in about 11 min on CPU. Pass `--cluster` to run the full $4 \times 4$ ($N_\uparrow = N_\downarrow = 7$) HPC cluster.
 
-  - note: Test the missing pulse width against all four curves in Fig. 5
+  - id: note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5
+    note: Test the missing pulse width against all four curves in Fig. 5
     tags: [s3, c4, missing, parameters]
     refs: [2101-fig5]
     question:
@@ -139,7 +141,8 @@ notes:
     followup: |-
       To repeat the check without changing the saved figures, run `python benchmarks/ngsed/reproduce_2101_03495.py --check-fig5-widths`.
 
-  - note: Fourier settings in Fig. 8
+  - id: note-fourier-settings-in-fig-8
+    note: Fourier settings in Fig. 8
     tags: [parameters, sampling]
     refs: [2101-fig8]
     question:
@@ -155,7 +158,8 @@ notes:
     next_check: |-
       Recompute the doped spectra with the original sampling interval, window and transform range.
 
-  - note: Compare the initial correlation length and normalization in Fig. 4(c)
+  - id: note-compare-the-initial-correlation-length-and-normalization-in-fig-4c
+    note: Compare the initial correlation length and normalization in Fig. 4(c)
     tags: [s2, c4, convention, parameters]
     refs: [2101-fig4]
     parts:
@@ -174,9 +178,10 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide · Wang et al. (2020)
+      guide: Figures · Wang et al. (2020)
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic illustration of alternating NGSED iterations
           tags: [schematic]
         - refs: [1910-fig2]
@@ -246,9 +251,10 @@ content:
           limits: [cluster]
 
   - ledger:
-      guide: Figure guide · Wang et al. (2021)
+      guide: Figures · Wang et al. (2021)
       rows:
-        - item: Fig. 1
+        - id: coverage-2-1
+          item: Fig. 1
           description: Experimental cuprate cartoon (a) and summary curves extracted from Figs. 2–3 (b)
           tags: [schematic]
         - refs: [2101-fig2]

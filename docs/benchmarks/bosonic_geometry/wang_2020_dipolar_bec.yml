@@ -36,7 +36,8 @@ modules: |-
   `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
 compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).
 notes:
-  - note: Match the squeezing sign and coherent amplitude for the distribution in Fig. 1
+  - id: note-match-the-squeezing-sign-and-coherent-amplitude-for-the-distribution-in-fig-1
+    note: Match the squeezing sign and coherent amplitude for the distribution in Fig. 1
     tags: [s4, c5, convention, formula]
     refs: [fig1, eq7, eq9]
     parts:
@@ -47,13 +48,15 @@ notes:
         body: |-
           Printed Eq. (9) writes $\alpha_j$ instead of $\beta_j = \sqrt{N_c}\,\alpha_j$ in both $\gamma_j$ and the exponential factor, whereas $p_\perp(\ell)$ right above Eq. (9) keeps $N_c |\alpha_\perp|^2$. Evaluating printed Eq. (9) literally drops the mean atom number from `790` to `126`.
 
-  - note: Read the relative counts in Fig. 1 as fractions
+  - id: note-read-the-relative-counts-in-fig-1-as-fractions
+    note: Read the relative counts in Fig. 1 as fractions
     tags: [s1, c4, convention]
     refs: [fig1]
     body: |-
       [Fig. 1][fig1] labels its vertical axis `Relative counts (%)` while plotting fractional bin probabilities summing to `1.0` rather than `100`.
 
-  - note: Check the dipolar kernel, energy units and grid resolution
+  - id: note-check-the-dipolar-kernel-energy-units-and-grid-resolution
+    note: Check the dipolar kernel, energy units and grid resolution
     tags: [convention, precision]
     refs: [fig2, fig5, fig4]
     parts:
@@ -69,7 +72,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - item: Fig. 1 (`numstat.pdf`)
           description: Particle-number distribution (PND) at $N^* = 790$, $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$ vs. $^{164}\mathrm{Dy}$ experiment ($B = 6.624\,\mathrm{G}$)
@@ -180,6 +182,9 @@ content:
     level: 3
 
   - table:
+      id: values-critical-number
+      guide: Critical atom number by scattering length
+      refs: [fig4]
       columns:
         - $a_s / a_B$
         - Published Fig. 4 GST
@@ -268,6 +273,9 @@ content:
     level: 3
 
   - table:
+      id: values-peak-density
+      guide: Peak densities and phase at 700 atoms
+      refs: [fig6]
       columns:
         - $\varepsilon_{\mathrm{dd}}$
         - Phase

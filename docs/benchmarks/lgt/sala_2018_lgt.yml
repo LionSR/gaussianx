@@ -30,6 +30,9 @@ papers:
     authors: Sala et al. (2018 PoS)
     comparison: Figs. 1–2
     coverage: Gauge fields in 1D. MPS reference from the paper
+    panels:
+      1811-fig1: [a, b, c, d]
+      1811-fig2: [a, c, d]
     references:
       1811-fig1: S3.F1
       1811-fig2: S4.F2
@@ -50,20 +53,34 @@ compute: |-
   Single CPU workstation (float64) · ~34 min end-to-end: ~14 min $\mathrm{U}(1)$ Schwinger (static up to $N = 640$; 9 $N = 100$ quenches in 356.1 s), 497.7 s (~8.3 min) $\mathrm{SU}(2)$ static (3.5 s Table I at $N = 40$), and 691.0 s (~11.5 min) $\mathrm{SU}(2)$ Fig. 6 dynamics ($N = 100, t \in [0, 30]$; ~2.9 ms/gradient).
 
 notes:
-  - note: Use unit gauge coupling for Fig. 1(c–d) of arXiv:1811.04899
+  - id: note-flux-coupling
+    aliases: [note-use-unit-gauge-coupling-for-fig-1cd-of-arxiv181104899]
+    note: Gauge coupling in the flux dynamics
     tags: [s3, c3, inferred, parameters]
-    refs: [1811-fig1]
+    refs: [1811-fig1(c–d)]
+    sources:
+      - commit: 4b4b553b15f08f8e7e1396931e16da7721d96bab
+        file: benchmarks/lgt/README.md#L89
     body: |-
       The printed caption of arXiv:1811.04899 [Fig. 1(c)][1811-fig1] states $g = 0.1$. The text also writes $g = g_0^2 a$ instead of $g^2 = g_0^2 a$. Panels (c) and (d) agree with Fig. 3(b,e) of arXiv:1805.05190 at $m=0.1$, $g=1$. Our comparison uses those values.
 
-  - note: Compare the two masses at the transition in Fig. 2(a) of arXiv:1811.04899
+  - id: note-breaking-mass
+    aliases:
+      [
+        note-compare-the-two-masses-at-the-transition-in-fig-2a-of-arxiv181104899,
+      ]
+    note: Mass dependence of string breaking
     tags: [s5, c4, inferred, parameters]
-    refs: [1811-fig2]
+    refs: [1811-fig2(a)]
+    sources:
+      - commit: 72f049649b2f48ee59b3ce2e84ec6cf9923dcc58
+        file: docs/benchmarks/lgt/sala_2018_lgt.md#L286
     body: |-
       At the caption setting $m=0.5$, $g=1$, the plateau is $V_q/\varepsilon=1.863$ and the crossover is smooth over $L/a=4$–$7$. Keeping $g=1$ and using $m=1$ from Fig. 4(a,j) of arXiv:1805.05190 gives a plateau near $2.76$ and sharp breaking at $L/a=8$. It also recovers the jump in the inset $C_2(L)$ and the alternating signs of $s_1$.
 
 content:
-  - section: Coverage Ledger
+  - section: What was checked
+    id: coverage-ledger
 
   - section: arXiv:1805.05190 (Phys. Rev. D 98, 034505) — 6/6 numerical figures, 1/1 table
     level: 3
@@ -78,8 +95,8 @@ content:
         - refs: [1805-tablei]
           type: Numerical ($\mathrm{SU}(2)$ vacuum energies)
           section: "[Table I](#table-i-mathrmsu2-interacting-vacuum-energies-n-40-varepsilon-1)"
-          tags: [matched]
-          detail: 6/6 rows
+          tags: [compared]
+          detail: Two of six energies agree to four decimal places.
         - item: Fig. 1(a–c)
           type: Numerical ($\mathrm{U}(1)$ static potential & partial breaking)
           section: "[Figure 1](#figure-1-mathrmu1-schwinger-static-potential-and-partial-string-breaking)"
@@ -139,9 +156,12 @@ content:
   - section: Table I — $\mathrm{SU}(2)$ Interacting Vacuum Energies ($N = 40$, $\varepsilon = 1$)
 
   - text: |-
-      All six $(m, g)$ vacuum rows of [Table I][1805-tablei] in [arXiv:1805.05190](https://arxiv.org/abs/1805.05190) match the published four-digit Gaussian energies. `gaussianx` converges $4\times 10^{-5}$ to $1.5\times 10^{-4}$ lower (residual $\le 1.8\times 10^{-6}$). Starting from general paired Gaussian states confirms that pairing amplitudes decay to $|F| < 10^{-9}$ in every row.
+      The six [saved total energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/table1_su2_vacuum.csv) at $N=40$ are $0.000036$ to $0.000150$ below the Gaussian values in [Table I][1805-tablei]. Two round to the same four decimal places. Five residuals exceed the [requested tolerance](https://github.com/LionSR/gaussianx/blob/main/benchmarks/lgt/reproduce_su2_static.py#L76) of $10^{-10}$. The largest is $1.81\times 10^{-6}$. The residual measures stationarity and does not give the uncertainty in the energy.
 
   - table:
+      id: values-vacuum-energy
+      row_headers: 2
+      guide: SU(2) vacuum energies by mass and coupling
       refs: [1805-tablei]
       columns:
         - Mass $m$
@@ -348,8 +368,8 @@ comparison:
         4](lgt/fig4_su2_static.pdf), [Fig. 5](lgt/fig5_su2_correlations.pdf), [Fig.
         6](lgt/fig6_su2_dynamics.pdf)) via `Schwinger1D`, `SU2Gauge1D`, and `models.lgt`
       limits: >-
-        All 6 rows of Table I ($N=40$ SU(2) vacuum) match published Gaussian energies to 4–5 digits
-        (`-64.25595` vs `-64.2559` through `-36.11396` vs `-36.1139`). U(1) static potential runs up
+        All six [saved SU(2) vacuum energies](lgt/table1_su2_vacuum.csv) at $N=40$ are $0.000036$ to
+        $0.000150$ below the Gaussian values in Table I. Two agree at four decimal places. U(1) static potential runs up
         to $N=640$ ($x=400$), Figs. 2–3 & Fig. 6 run at full $N=100, t\in[0,30]$ (Fig. 3d
         $\max\lvert\langle L_n\rangle\rvert=1.3493$ vs `1.35`; Fig. 5 $\sum
         C_{\mathrm{dyn}}^\alpha=-0.750000$). MPS comparison curves are quoted directly from

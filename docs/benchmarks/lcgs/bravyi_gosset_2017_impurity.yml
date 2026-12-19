@@ -41,7 +41,8 @@ compute: |-
   Fig. 2 ran as a job array with one task of 4 CPU cores for each of the 27 chains, in JAX `float64` · 7,388 s of wall time summed over the tasks, between 129 s and 686 s each · Peak memory below 2 GB per task. The compressed-bath energies took under four minutes on 2 cores with NumPy and SciPy. Fig. 1 (2 s) and the additional checks (458 s) are unchanged from an earlier run on a 20-core Apple Silicon workstation.
 
 notes:
-  - note: Check the energy listed for n = 40 and U = 1
+  - id: note-check-the-energy-listed-for-n-40-and-u-1
+    note: Check the energy listed for n = 40 and U = 1
     tags: [s3, c5, precision]
     refs: [fig2]
     question:
@@ -59,7 +60,8 @@ notes:
       Run `python benchmarks/bravyi_gosset/check_compressed_bath.py` to recompute the bounds. They use NumPy and SciPy only and share no code with the `GaussianSum` optimizer.
     next_check: Compare the eighth digit of the listed energy and the lower bound at this size with the original output.
 
-  - note: Check the elliptic parameter behind Fig. 1
+  - id: note-check-the-elliptic-parameter-behind-fig-1
+    note: Check the elliptic parameter behind Fig. 1
     tags: [s2, c3, inferred, convention]
     refs: [fig1]
     question:
@@ -87,7 +89,8 @@ content:
         - refs: [eq175]
           description: 15 ground energies to eight digits. 14 agree within $3\times10^{-6}$
           tags: [compared]
-        - item: Additional checks
+        - id: coverage-1-4
+          item: Additional checks
           description: Covariance decay of Theorem 2, bath compression of Corollary 1, energy against the number of Gaussian states and relative entropy to the Gaussian state
           tags: [compared]
 
@@ -139,6 +142,9 @@ content:
       The 15 energies of [Eq. (175)][eq175] next to the rank-1 to rank-3 energies, exact diagonalization at $n=8$ and the compressed-bath energies. The last column is the lowest calculated energy minus the listed one. All 27 points are in [table_energies_1609_00735.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bravyi_gosset/table_energies_1609_00735.csv).
 
   - table:
+      id: values-impurity-energy
+      row_headers: 2
+      guide: Ground-state energy by impurity rank and interaction
       refs: [eq175]
       columns:
         - $n$

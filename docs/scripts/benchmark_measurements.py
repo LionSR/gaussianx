@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def scalar(source: dict, root: Path) -> int | float | str:
-    """Read one JSON field, constant CSV column or NPZ dimension."""
+    """Read one JSON field, constant CSV column, selected row or NPZ dimension."""
     if not all(
         isinstance(source.get(k), str) and source[k].strip() for k in ("file", "field")
     ):
@@ -19,6 +19,8 @@ def scalar(source: dict, root: Path) -> int | float | str:
     keys = {"file", "field"}
     if path.suffix == ".npz":
         keys.add("axis")
+    if path.suffix == ".csv" and "where" in source:
+        keys.add("where")
     if set(source) != keys:
         raise ValueError(f"{path.name}: expected {sorted(keys)}")
     if path.suffix == ".json":
@@ -32,7 +34,33 @@ def scalar(source: dict, root: Path) -> int | float | str:
             reader = csv.DictReader(stream)
             if (reader.fieldnames or []).count(field) != 1:
                 raise ValueError(f"{path.name}: expected one column named {field}")
-            values = {row[field] for row in reader}
+            if "where" in source:
+                where = source["where"]
+                if (
+                    not isinstance(where, dict)
+                    or not where
+                    or any(
+                        (reader.fieldnames or []).count(k) != 1
+                        or type(v) not in (str, int, float)
+                        or (type(v) is float and not math.isfinite(v))
+                        or not str(v).strip()
+                        for k, v in where.items()
+                    )
+                ):
+                    raise ValueError(f"{path.name}: invalid CSV selector")
+                matches = (
+                    row
+                    for row in reader
+                    if all(row[k] == str(v) for k, v in where.items())
+                )
+                match = next(matches, None)
+                if match is None or next(matches, None) is not None:
+                    raise ValueError(
+                        f"{path.name}: selector must match exactly one row"
+                    )
+                values = {match[field]}
+            else:
+                values = {row[field] for row in reader}
         if len(values) != 1 or not values.isdisjoint({"", None}):
             raise ValueError(f"{path.name}: {field} must have one consistent value")
         value = json.loads(values.pop())
@@ -65,13 +93,21 @@ def resolve_measurements(page: dict, root: Path) -> None:
     for name, spec in page.get("measurements", {}).items():
         if not isinstance(spec, dict) or set(spec) - {"local", "paper", "metric"}:
             raise ValueError(f"{page['path']}: invalid measurement {name}")
-        value = spec.copy()
+        value = dict(spec, id=name)
         if isinstance(spec.get("local"), dict):
             value["source"] = spec["local"]
             value["local"] = scalar(value["source"], root)
         values[name] = value
 
     def resolve(item):
+        for source in item.get("sources", []):
+            if isinstance(source, dict) and "measurement" in source:
+                key = source["measurement"]
+                if not isinstance(key, str) or "source" not in values.get(key, {}):
+                    raise ValueError(
+                        f"{page['path']}: expected a saved measurement, got {key}"
+                    )
+                used.add(key)
         if "limits" not in item:
             return
         names = item["limits"]

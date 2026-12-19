@@ -68,7 +68,8 @@ measurements:
     local: { file: boson_impurity_bound/data/summary.json, field: missing/sectors }
 
 notes:
-  - note: Exact markers cover less of the weak-coupling range than the DMRG markers
+  - id: note-exact-markers-cover-less-of-the-weak-coupling-range-than-the-dmrg-markers
+    note: Exact markers cover less of the weak-coupling range than the DMRG markers
     tags: [method]
     refs: [fig2, fig3]
     limits: [n3-below, n4-resonant, n4-above, n4-below, n5-resonant, sector, missing]
@@ -89,7 +90,8 @@ notes:
       The missing markers lie at weak coupling. There the bound state is wide, and the chain of half-width $10\,\xi_{\mathrm{g}}$ needed to hold it makes the $N$-excitation sector too large for exact diagonalization: the largest sector diagonalized has {measurement:sector.local} states, on one 32 GB GPU, the next larger sectors did not fit in its memory, and the missing markers need {measurement:missing.local} states. The time per point grows faster than the sector, because the gap to the next state closes as $\Omega \to 0$ and Lanczos needs more iterations. The paper reaches these points with DMRG, which this comparison does not use. For $N=3$ at $\Delta=0.2J$ and $\Omega < 0.05J$, the binding energy is below the plotted range.
 
 
-  - note: Perturbative energy shift in Table I
+  - id: note-perturbative-energy-shift-in-table-i
+    note: Perturbative energy shift in Table I
     tags: [s2, c4, formula]
     refs: [table1, fig2]
     question:
@@ -104,13 +106,15 @@ notes:
     next_check: Check the derivation of the PG entry of Table I or the published version of the table for the factor under the root.
 
 
-  - note: Where the three-excitation determinant applies
+  - id: note-where-the-three-excitation-determinant-applies
+    note: Where the three-excitation determinant applies
     tags: [method]
     body: |-
       The determinant condition of Appendix B for $N=3$ also vanishes at sums of three single-particle levels that are not eigenvalues. `exact_three_excitation_energy` searches only below the lowest such level and returns NaN otherwise. On the chains used here it applies at $\Delta=0.2J$ for $\Omega\le0.25J$ and not at $\Delta\le0$, where the bound state lies above that level.
 
 
-  - note: Independent checks
+  - id: note-independent-checks
+    note: Independent checks
     tags: [method]
     body: |-
       - **Single excitation.** The root of $E-\Delta-\Omega^2G(E)=0$ on the infinite chain equals the lowest level of a 601-site chain to $10^{-13}J$.
@@ -122,7 +126,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Model sketch and regime map

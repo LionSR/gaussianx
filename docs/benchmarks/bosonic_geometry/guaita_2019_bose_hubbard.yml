@@ -6,7 +6,7 @@ order: 80
 nav_title: Bose–Hubbard spectra
 nav_order: 10
 subtitle: Collective excitations
-intro: On a uniform lattice, GaussianX works in momentum space. Memory grows linearly with the number of sites, even on the $41^3$ lattice.
+intro: On a uniform lattice, the calculation follows collective modes from their dispersion to their decay into pairs of excitations.
 
 papers:
   - arxiv: 1907.04837v2
@@ -35,22 +35,63 @@ citation: |-
   T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
 method: |-
-  The calculation covers all 10 numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds thermal Landau scattering at finite temperature. The ground-state calculation uses an $O(N)$ canonical Bloch solver at fixed density. An exact $5 \times 5$ augmented secular matrix gives the excitations. Spectra use a three-moment Woodbury resolvent and real-time dynamics use an $h$-skew Krylov propagator.
+  The calculation covers the ten numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds thermal Landau scattering at finite temperature. The ground state is a translation-invariant Gaussian state. The dispersion calculation fixes the chemical potential and the gap calculation fixes the density.
 
 modules: |-
   `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
 compute: |-
-  Single CPU workstation (float64) · 5.5 s (`ground_and_gap.py`, up to 2D $101^2$) + 172.5 s (`dispersion_and_spectra.py`, up to 3D $41^3 = 68{,}921$ sites + finite-$T$ extension) · $O(N)$ memory throughout (zero $N \times N$ matrices formed).
+  Recorded wall times on a CPU workstation in float64 were 5.5 s for `ground_and_gap.py` and 172.5 s for `dispersion_and_spectra.py`, including the finite-temperature extension.
+
+measurements:
+  dispersion-sites:
+    metric: sites
+    local:
+      file: bose_hubbard/fig2_dispersion.csv
+      field: N
+      where: { dim: 3, U: 0.1, kx: 0 }
 
 notes:
-  - note: Normalize the zero-momentum pair in Appendix E before computing the Fig. 4 gap
+  - id: note-dispersion-size
+    note: Size of the three-dimensional lattice
+    tags: [problem-size, saved-output]
+    refs: [fig2]
+    sources:
+      - measurement: dispersion-sites
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L55-L74
+    body: |-
+      The saved dispersion data at $U=0.1$ include a $41 \times 41 \times 41$ lattice with {measurement:dispersion-sites}. This single calculation establishes the size of the example. It gives no upper bound on lattice size or estimate of runtime scaling.
+
+  - id: note-collective-modes
+    note: How the collective modes are computed
+    tags: [matrix-free, algorithm]
+    refs: [fig2, fig4]
+    sources:
+      - file: src/gaussianx/observable/low_rank.py#L316-L341
+      - file: benchmarks/bose_hubbard/ground_and_gap.py#L175-L184
+    body: |-
+      At each momentum the collective-mode condition reduces to the determinant of an exact $5 \times 5$ augmented secular matrix. The gap calculation in Fig. 4 uses a canonical Bloch solver at fixed density $n=1$.
+
+  - id: note-response-workspace
+    note: Memory for spectra and real-time dynamics
+    tags: [memory, matrix-free, algorithm]
+    refs: [fig5, fig6, fig8]
+    sources:
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L317-L368
+      - file: src/gaussianx/observable/low_rank.py#L923-L975
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L519-L570
+    body: |-
+      The spectra use a three-moment Woodbury resolvent in frequency batches. The 501-site time evolution uses an $h$-skew Krylov propagator. For fixed batch and Krylov sizes the working arrays grow linearly with site count. Peak memory was not measured.
+
+  - id: note-normalize-the-zero-momentum-pair-in-appendix-e-before-computing-the-fig-4-gap
+    note: Normalization of the zero-momentum pair
     tags: [s3, c5, convention]
     refs: [fig4, eq15]
     body: |-
       In published [Fig. 4][fig4], the 1D $N = 101$ curve levels off near $0.7807$. [Appendix E][appe] drops the $1/\sqrt{2}$ normalization factor on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$. Exact normalized real-space Gaussian TDVP instead gives $\omega_1(0)/U = 0.669319$, verified against dense `tangent.linearize`. `gaussianx` plots both exact curves alongside [Eq. (15)][eq15].
 
-  - note: Use nonzero momentum for the density response in Fig. 6
+  - id: note-use-nonzero-momentum-for-the-density-response-in-fig-6
+    note: Density response at zero momentum
     tags: [s5, c5, parameters]
     refs: [fig6]
     body: |-
@@ -58,7 +99,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Ground-state energy and published DMRG points
@@ -87,13 +127,15 @@ content:
         - refs: [fig9]
           description: Bogoliubov multiparticle continua
           tags: [compared]
-        - item: Fig. 10
+        - id: coverage-1-10
+          item: Fig. 10
           description: "Appendix: Iterative algorithm flowchart"
           tags: [schematic]
         - refs: [fig11]
           description: Gaussian TDVP and iterated Bogoliubov theory
           tags: [compared]
-        - item: Fig. 12 & Table I
+        - id: coverage-1-12
+          item: Fig. 12 & Table I
           description: Feynman diagrams & conceptual method summary
           tags: [reference]
 

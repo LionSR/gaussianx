@@ -1,0 +1,169 @@
+"""Exercise benchmark navigation, numerical tables and contribution drafts offline."""
+
+from pathlib import Path
+from sys import argv
+from urllib.parse import parse_qs, urlsplit
+
+import yaml
+from playwright.sync_api import sync_playwright
+
+
+def check_queue(page, site):
+    page.goto("https://guide.test/benchmarks/queue/")
+    row = page.locator('.queue-task[data-status="open"]').first
+    if not row.count():
+        # A fully reviewed queue has no submission controls.
+        assert not page.locator("[data-submit]").count()
+        return
+    row.locator(":scope > summary").click()
+    report = row.locator(".queue-actions a.queue-primary")
+    assert report.is_visible()
+    href = report.get_attribute("href")
+    assert href.startswith("https://github.com/LionSR/gaussianx/issues/")
+    assert row.locator("[data-submit]").is_hidden()
+    page.add_script_tag(path=site / "javascripts/queue.js")
+    assert row.locator(".queue-prompt").is_hidden()
+    row.locator(".queue-assistant summary").click()
+    key = row.locator(".queue-contribute").get_attribute("data-key")
+    prompt = row.locator(".queue-prompt").input_value()
+    assert "#task-" + key in prompt
+    # Keep repeated instructions out of guide search.
+    index = (site / "search/search_index.json").read_text()
+    assert key in index and prompt.splitlines()[0] not in index
+
+    row.locator("[data-submit]").click()
+    form = row.locator("form")
+    assert form.locator('[name="comparison"]').evaluate(
+        "el => el === document.activeElement"
+    )
+    assert row.locator(".queue-prompt").is_hidden()
+    record = {
+        "evidence": "https://example.org/run#L3",
+        "comparison": 'Peak "A" agrees.\nPeak B differs by 0.1 t₀.',
+        "limits": "One panel.",
+    }
+    for name, value in record.items():
+        form.locator(f'[name="{name}"]').fill(value)
+    review = form.locator('[type="submit"]')
+    draft = form.locator('[name="draft"]')
+    review.click()
+    assert draft.is_hidden()
+    for name, value in record.items():
+        assert form.locator(f'[data-value="{name}"]').text_content() == value
+    form.locator(".queue-file summary").click()
+    assert draft.is_visible()
+    assert yaml.safe_load(draft.input_value()) == dict(record, task=key)
+
+    form.locator("[data-add]").click()
+    assert draft.is_hidden()
+    assert not draft.input_value()
+    form.locator('[name="name"]').fill("A & B")
+    orcid = form.locator('[name="orcid"]')
+    orcid.fill("0000-0002-1825-0098")
+    review.click()
+    assert draft.is_hidden()
+    for identifier in ("0000-0002-1825-0097", "0000-0002-1694-233X"):
+        orcid.fill("https://orcid.org/" + identifier)
+        review.click()
+        assert identifier in form.locator('[data-value="contributors"]').text_content()
+        assert yaml.safe_load(draft.input_value()) == dict(
+            record, task=key, contributors=[{"name": "A & B", "orcid": identifier}]
+        )
+    path = form.locator("[data-download]").get_attribute("download")
+    link = urlsplit(form.locator("[data-new-file]").get_attribute("href"))
+    assert link.hostname == "github.com"
+    assert parse_qs(link.query) == {"filename": ["benchmarks/contributions/" + path]}
+    assert report.get_attribute("href") == href
+    form.locator("[data-remove]").click()
+    assert form.locator(".queue-review").is_hidden()
+    assert not form.locator("[data-download]").get_attribute("href")
+    review.click()
+    assert form.locator('[data-value="contributors"]').is_hidden()
+    form.locator('[name="limits"]').fill("Another check.")
+    assert not draft.input_value()
+    assert form.locator(".queue-review").is_hidden()
+
+
+def check_explorer(page, site):
+    page.goto("https://guide.test/benchmarks/explore/")
+    rows = page.locator(".bench-records > li")
+    unpaged = rows.locator(".bench-record > a").evaluate_all(
+        "links => links.map(a => a.href)"
+    )
+    page.add_script_tag(path=site / "javascripts/benchmarks.js")
+    nav = page.locator(".bench-pages").first
+    next_page = nav.locator('[data-move="1"]')
+    reached = []
+    while True:
+        reached.extend(
+            rows.locator(".bench-record > a").evaluate_all(
+                "links => links.map(a => a.href)"
+            )
+        )
+        assert len(reached) <= len(unpaged)
+        if not nav.is_visible() or next_page.is_disabled():
+            break
+        next_page.click()
+        assert "page" in parse_qs(urlsplit(page.url).query)
+    assert reached == unpaged
+    search = page.locator('.bench-explorer [name="find"]')
+    search.fill("0.54234375")
+    assert rows.locator('a[href$="#note-photon-density"]').count() == 1
+    assert "page" not in parse_qs(urlsplit(page.url).query)
+    search.fill("no-such-quantity-in-the-index")
+    assert not rows.count()
+    search.fill("")
+    page.locator('.bench-explorer [name="performance"]').select_option("problem-size")
+    assert rows.locator('a[href$="#note-dispersion-size"]').count() == 1
+
+
+def check_destinations(page, site):
+    page.goto(
+        "https://guide.test/benchmarks/electron_phonon/mendonca_2026_dicke_ising/#note-double-the-photon-density-from-eq-a2-to-recover-fig-2b"
+    )
+    page.add_script_tag(path=site / "javascripts/gallery.js")
+    note = page.locator("details.reproduction:has(#note-photon-density)")
+    assert note.evaluate(
+        "el => el.open && el.querySelector('summary') === document.activeElement"
+    )
+    page.goto("https://guide.test/benchmarks/lgt/sala_2018_lgt/#comparison-1805-tablei")
+    page.add_style_tag(path=site / "stylesheets/benchmarks.css")
+    page.add_script_tag(path=site / "javascripts/benchmarks.js")
+    page.add_script_tag(path=site / "javascripts/gallery.js")
+    table = page.locator("#values-vacuum-energy")
+    picker = table.locator("select")
+    picker.select_option(index=1)
+    actual = table.locator("dd").all_text_contents()
+    expected = table.locator("tbody tr").nth(1).locator("td").all_text_contents()
+    assert actual and actual == expected
+    assert table.locator("table").is_hidden()
+    table.locator("button").click()
+    assert table.locator("table").is_visible()
+    assert picker.is_hidden()
+
+
+def check(site: Path) -> None:
+    def serve(route):
+        url = urlsplit(route.request.url)
+        path = site / url.path.lstrip("/") / "index.html"
+        if url.hostname == "guide.test" and path.is_file():
+            route.fulfill(path=path)
+        else:
+            route.abort()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 375, "height": 800})
+        page.set_default_timeout(5000)
+        page.route("**/*", serve)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        check_queue(page, site)
+        check_explorer(page, site)
+        check_destinations(page, site)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    check(Path(argv[1]))

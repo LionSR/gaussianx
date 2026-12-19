@@ -45,19 +45,22 @@ compute: |-
   Single Apple Silicon CPU workstation (`arm64`, `float64`) — `84.36 s` total end-to-end wall time for `benchmarks/kraus_dispersion/reproduce_1205_5113.py` (TDVP vs. $\mathcal{O}(N)$ Woodbury RPA validation, $31\times 31$ attractive & repulsive gHFT dispersions, $32\times 32$ Néel AFM spin-wave RPA path, CSV/NPZ export, and all 4 PDF/WebP figures).
 
 notes:
-  - note: Check the factor of four in the frequencies in Figs. 2–3
+  - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
+    note: Check the factor of four in the frequencies in Figs. 2–3
     tags: [s4, c4, formula]
     refs: [fig2, fig3, eq2, eq3]
     body: |-
       - **Missing factor of $4$ in Eqs. [(2)][eq2]–[(3)][eq3]:** The TDVP argument on page 2 gives $\dot{\Gamma} = 4[h^{(6)}, \Gamma]$, whereas Eqs. (2)–(3) drop the factor of $4$, scaling Figs. [2][fig2]–[3][fig3] to $\omega_{\mathrm{paper}}(\mathbf{k}) = E_{\mathbf{k}}/2$ instead of the physical two-quasiparticle TDVP frequency $2E_{\mathbf{k}}$.
 
-  - note: Check the gapless mode with momentum coupling
+  - id: note-check-the-gapless-mode-with-momentum-coupling
+    note: Check the gapless mode with momentum coupling
     aliases: [note-check-the-gapless-mode-with-momentum-coupling-in-fig-4]
     tags: [s5, c5, method]
     body: |-
       - **Uncoupled per-$\mathbf{k}$ truncation omits the Goldstone mode:** Restricting $\hat{\Gamma}_1 = \bigoplus_{\mathbf{k}} \Gamma_1(\mathbf{k})$ drops cross-momentum RPA scattering $24[\mathrm{tr}_2(U\hat{\Gamma}_1), \Gamma_0]$ and misses the exact gapless Anderson–Bogoliubov sound mode $\omega_{\mathrm{AB}}(\mathbf{Q}) = c_s|\mathbf{Q}|$ recovered by the [momentum-coupled calculation](#figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons).
 
-  - note: Check the reference state, chemical potential and axes in Tables I–IV
+  - id: note-check-the-reference-state-chemical-potential-and-axes-in-tables-iiv
+    note: Check the reference state, chemical potential and axes in Tables I–IV
     tags: [s3, c4, convention, labels]
     refs: [tablei, tableii, tableiii, tableiv, eq4]
     parts:
@@ -68,7 +71,8 @@ notes:
         body: |-
           [Eq. (4)][eq4] prints $-\mu\sum n$ while Tables [I][tablei] & III use $+\mu\sum n$; [Fig. 2][fig2] omits y-axis numbers while changing $y_{\max}$ from $3.5$ to $2.5$. [Table II][tableii] prints `(-4, 4)` for `(-4, 3)` and Table IV's caption prints "attractive" instead of "repulsive".
 
-  - note: The pairing entry in Table I
+  - id: note-the-pairing-entry-in-table-i
+    note: The pairing entry in Table I
     tags: [s3, c4, convention]
     refs: [tablei]
     question:
@@ -86,25 +90,28 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Variational TDVP manifold schematic (`TDVP.pdf`)
           tags: [schematic]
-        - item: Independent check
+        - id: coverage-1-2
+          item: Independent check
           description: Linearized TDVP, generalized RPA and the Heisenberg limit
           tags: [compared]
           detail: Dense linearization
-        - item: "[Fig. 2][fig2] and Tables [I][tablei]–[II][tableii]"
+        - id: coverage-fig2
+          item: "[Fig. 2][fig2] and Tables [I][tablei]–[II][tableii]"
           description: Attractive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, pairing, and $\mathfrak{so}(8)$ channel classification
           refs: [fig2, tablei, tableii]
           tags: [compared]
-        - item: "[Fig. 3][fig3] and Tables [III][tableiii]–[IV][tableiv]"
+        - id: coverage-fig3
+          item: "[Fig. 3][fig3] and Tables [III][tableiii]–[IV][tableiv]"
           description: Repulsive $31\times 31$ Hubbard $k_y = 0$ cuts, 2D surfaces, fillings, and channel classification
           refs: [fig3, tableiii, tableiv]
           tags: [compared]
           detail: Two reference states (#124)
-        - item: Independent extension
+        - id: coverage-1-5
+          item: Independent extension
           description: Full momentum-coupled $\mathcal{O}(N)$ Woodbury generalized RPA (Anderson–Bogoliubov sound & Néel AFM magnons)
           tags: [compared]
           detail: New exact extension (verified vs. `observable.tangent.linearize`)
@@ -206,6 +213,9 @@ content:
   - section: Summary Tables (`1205.5113` Tables I & III vs. `gaussianx`)
 
   - table:
+      id: values-density-gap
+      row_headers: 2
+      guide: Density and pairing gap by regime
       refs: [tablei, tableiii]
       columns:
         - Regime

@@ -192,7 +192,35 @@
   }
 
   function revealComparison() {
-    const heading = document.querySelector("article :is(h2,h3,h4):target");
+    // On an initial visit the theme can initialize before :target is set.
+    const target =
+      document.getElementById(location.hash.slice(1)) ||
+      document.querySelector("article :target");
+    if (!target?.closest("article")) return;
+    const alias = target.dataset.finding || target.dataset.display;
+    const entry = alias ? document.getElementById(alias) : target;
+    if (
+      entry?.matches(
+        ".note-title, .fig-pair, .comparison-table, [id^='coverage-']",
+      )
+    ) {
+      for (
+        let box = entry.closest("details");
+        box;
+        box = box.parentElement.closest("details")
+      )
+        box.open = true;
+      const destination =
+        entry.closest("summary") ||
+        (entry.matches("details")
+          ? entry.querySelector("summary")
+          : entry.closest("td") || entry);
+      if (!destination.matches("summary")) destination.tabIndex = -1;
+      destination.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: "start" });
+      return;
+    }
+    const heading = target.closest("h2,h3,h4");
     if (!heading) return;
     const topic = heading.closest(".paper-topic");
     if (topic) {
@@ -245,6 +273,20 @@
   }
 
   window.addEventListener("hashchange", revealComparison);
+  // Reopening a folded result at the current fragment emits no hashchange.
+  document.addEventListener("click", (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const link = event.target.closest("a[href^='#']");
+    if (link?.hash && link.hash === location.hash) revealComparison();
+  });
   if (typeof document$ !== "undefined") {
     document$.subscribe(enhanceAll);
   } else if (document.readyState === "loading") {

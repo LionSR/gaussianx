@@ -1,6 +1,31 @@
 {% from "tags.md.j2" import tag, tags, limits, refs with context -%}
+{% from "contribution.html.j2" import people -%}
+
+{% macro link(entry) -%}
+<a class="finding-link" href="#{{ entry.id }}">{{ plain_label(entry.title|default(entry.note))|e|replace("|","&#124;") }}</a>
+{%- endmacro %}
+
+{% macro sources(entry) %}
+{% if entry.id in citations %}
+<span class="finding-sources">
+{% for source in citations[entry.id] %}
+{% if source.commit is defined %}
+<a href="{{ repo }}/blob/{{ source.commit }}/{{ source.file|e }}">Original commit {{ source.commit[:7] }}</a>
+{% elif source.submission is defined %}
+<a href="{{ repo }}/blob/main/{{ source.file|e }}">Submission {{ source.submission|e }}</a>{% if source.contributors is defined %} by {{ people(source.contributors) }}{% endif %}
+{% else %}
+<a href="{{ repo }}/blob/main/{{ source.file|e }}">{{ source.file.rsplit("/", 1)[-1]|e }}</a>
+{% endif %}
+{% endfor %}
+</span>
+{% endif %}
+{% endmacro %}
 
 {% macro contents(note) -%}
+{% if note.refs|default([]) %}
+{{ refs(note.refs) }}
+
+{% endif %}
 {% if note.body is defined %}
 {{ measurement_text(note.body, page) }}
 {% else %}
@@ -9,6 +34,8 @@
 **{{ part.title if part.title is defined else tag_config().roles[part.role] }}**{.note-title #{{ part.id }}} {{ tags(visible_tags(part, "note")|reject("in",item_tags(note))|list) }} {{ refs(part.refs) }} {{ limits(part) }}
 
 {{ measurement_text(part.body, page) }}
+
+{{ sources(part) }}
 {% else %}
 - **{{ part.title if part.title is defined else tag_config().roles[part.role] }}** {{ measurement_text(part.body, page) }}
 {% endif %}
@@ -29,36 +56,44 @@
 
 {{ note.followup }}
 {% endif %}
+
+{% set scores = visible_tags(note, "scores") %}
+{% set labels = visible_tags(note,"note")|reject("in",scores)|list %}
+{% if scores or labels or note.limits is defined %}
+<span class="finding-meta">{{ tags(labels) }} {{ limits(note) }}{% for code in scores %}{% set score = vocabulary()[code] %} <a class="finding-score" href="{{ filter_link(explore,score.kind,code)|e }}" title="{{ score.meaning|e }}">{{ tag_config().groups[score.kind].title|e }} {{ score.label[1:] }}</a>{% endfor %}</span>
+
+{% endif %}
+{{ sources(note) }}
 {%- endmacro %}
 
 {% macro observation(note) %}
 {% for old_id in note.aliases|default([]) %}
-<a id="{{ old_id|e }}"></a>
+<a id="{{ old_id|e }}" data-finding="{{ note.id }}"></a>
 
 {% endfor %}
-{{ "???" if note.collapsed|default(false) else "!!!" }} reproduction tone-{{ accent(note) }} "{{ tags(visible_tags(note, 'note')) }} **{{ note.note }}**{.note-title #{{ note.id }}}{% if note.refs is defined %} {{ refs(note.refs) }}{% endif %}"
+{{ "???" if note.collapsed|default(false) else "!!!" }} reproduction tone-{{ accent(note) }} "**{{ note.note }}**{.note-title #{{ note.id }}}"
 {{ contents(note)|trim|indent(4,true) }}
 
 {% endmacro %}
 
 {% macro related(items) %}
 {% for item in items %}
-{{ tags(visible_tags(item.note,"linked")) }} [{{ item.note.note }}](#{{ item.entry.id }}){% if item.entry.title is defined %} · {{ item.entry.title }}{% endif %}{{ "\n\n" -}}
+{{ "Performance" if visible_tags(item.entry, "performance") else "Related finding" }} · {{ link(item.entry) }}{{ "\n\n" -}}
 {% endfor %}
 {% endmacro %}
 
-{% macro directory(entries, draft) %}
-<div class="note-index" markdown="1">
+{% macro directory(title, entries, draft=none) %}
+<div class="note-index finding-directory" markdown="1">
 <details markdown="1">
-<summary>Reproduction notes ({{ entries|length }})</summary>
+<summary>{{ title }}</summary>
 
-[Reproduction protocol](../protocol.md) · [Explore this system]({{ filter_link("../explore.md","system",page.illustration) }})
-
-{% for note in entries %}
-- {{ tags(visible_tags(note,"directory")) }} [{{ note.note }}](#{{ anchor(note) }}) {{ refs(targets(note)) }}
+{% for entry in entries %}
+- {{ link(entry) }} {{ refs(targets(entry), separator=false) }}
 {% endfor %}
+{% if draft %}
 
-[Reproduction queue](../queue.md) · [Draft a question on GitHub]({{ draft }})
+[Explore this system]({{ filter_link("../explore.md","system",page.illustration) }}) · [Ask on GitHub]({{ draft }})
+{% endif %}
 
 </details>
 </div>

@@ -90,7 +90,8 @@ comparison:
         differ from the calculation. Figs. 2, 5, S2–S5 take `75 s` on a laptop, Fig. 3 `349 s` and
         Fig. 4 `932 s` on 16 cluster cores.
 notes:
-  - note: Amplitude scale of the bound states in Fig. 3A
+  - id: note-amplitude-scale-of-the-bound-states-in-fig-3a
+    note: Amplitude scale of the bound states in Fig. 3A
     tags: [s2, c3, inferred, convention]
     refs: [fig3(A)]
     question:
@@ -104,7 +105,8 @@ notes:
       **Inferred.** Multiplying the eigenstate by $C_e$ once more gives 0.278. The paper does not say that it plots this product. We plot the normalized eigenstate.
     next_check: Find the quantity and normalization used for the bars.
 
-  - note: Definition of the localization length in Fig. 3B
+  - id: note-definition-of-the-localization-length-in-fig-3b
+    note: Definition of the localization length in Fig. 3B
     tags: [inferred, missing]
     refs: [fig3(B)]
     question:
@@ -118,7 +120,8 @@ notes:
       **Inferred.** We take minus the least-squares slope of $\tfrac12 \ln(C_{j,a}^2 + C_{j,b}^2)$ against the distance from the emitter over 10 unit cells. The fit uses both sides for the upper state and the heavier side for the middle state. The means follow the published points within the size of the markers. Another definition would shift the means and the error bars.
     next_check: Find the fit used for a disordered bound state, then recompute the means and deviations.
 
-  - note: Chemical potentials in the right column of Fig. 4B
+  - id: note-chemical-potentials-in-the-right-column-of-fig-4b
+    note: Chemical potentials in the right column of Fig. 4B
     tags: [missing]
     refs: [fig4(B)]
     question:
@@ -134,7 +137,8 @@ notes:
       For the fully polarized state $C_x(0) = 1$ here because $\sigma_x^2 = 1$. The published curve appears to start at zero.
     next_check: Find the chemical potentials of the plotted curves and the definition used at zero distance.
 
-  - note: Prefactor of the long-time expansion in Sec. S2
+  - id: note-prefactor-of-the-long-time-expansion-in-sec-s2
+    note: Prefactor of the long-time expansion in Sec. S2
     tags: [s1, c5, formula]
     refs: [figs3]
     question:
@@ -148,7 +152,8 @@ notes:
       The branch-cut integral follows the second form. At $tJ = 1000$ they agree to $1.3 \times 10^{-6}$ for the parameters of [Fig. S3][figs3]. The figure itself shows only the power law.
     next_check: Compare with the supplement published in Science Advances.
 
-  - note: Sign in the three-level frequency of Sec. S5
+  - id: note-sign-in-the-three-level-frequency-of-sec-s5
+    note: Sign in the three-level frequency of Sec. S5
     tags: [s1, c5, formula]
     refs: [figs5(c)]
     question:
@@ -162,7 +167,8 @@ notes:
       We use the plus sign. For [Fig. S5(c)][figs5] it gives $7.08 \times 10^{-7}J$, close to the $6.9607 \times 10^{-7}J$ from diagonalization.
     next_check: Compare with the supplement published in Science Advances.
 
-  - note: Conventions for the unit cell, branch cuts and scattering direction
+  - id: note-conventions-for-the-unit-cell-branch-cuts-and-scattering-direction
+    note: Conventions for the unit cell, branch cuts and scattering direction
     tags: [convention]
     collapsed: true
     body: |-
@@ -170,14 +176,14 @@ notes:
       - **Self-energy branch.** The square root in [Eq. (10)][eq10], $\Sigma_e(z) = g^2 z / \sqrt{z^4 - 4J^2(1+\delta^2)z^2 + 16J^4\delta^2}$ up to its sign factor, is taken as a product of four principal roots. This is analytic away from the two bands and replaces the step functions of Eqs. [(6)][eq6] and [(7)][eq7].
       - **Scattering amplitudes.** Eqs. [(20)][eq20] and [(21)][eq21] are the causal amplitudes for a right-moving incident wave, $\pm\sin k < 0$ in the upper and lower band. For the other sign of $k$ they give the complex conjugate, with the same $\lvert t\rvert^2$.
 
-  - note: Independent checks in the test suite
+  - id: note-independent-checks-in-the-test-suite
+    note: Independent checks in the test suite
     tags: [method]
     body: |-
       `test/variational/test_topological_wqed.py` compares the pole equations with diagonalization of a periodic chain of 200 cells, the closed form of [Eq. (15)][eq15] with the self-energy at $z = 0$, the transmission amplitudes with a $T$-matrix built from the bath Green's functions, the branch-cut detour with the corrected prefactor of [Eq. (S7)][eqs7], and the spin chain with dense diagonalization in `gaussianx.fock`.
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Schematic of emitters coupled to the SSH photonic lattice

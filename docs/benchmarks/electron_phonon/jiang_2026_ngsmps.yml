@@ -69,7 +69,8 @@ measurements:
   rectangles: { metric: cylinder, local: 3 × 3 and 4 × 3 }
 
 notes:
-  - note: Which chains and cylinders fit the local calculation?
+  - id: note-which-chains-and-cylinders-fit-the-local-calculation
+    note: Which chains and cylinders fit the local calculation?
     tags: [size]
     refs:
       [
@@ -101,7 +102,8 @@ notes:
         body: |-
           Local CPU runs finish all 11 figures and 2 tables in ~14 minutes. `--cluster` selects `QuimbMPSBackend` at the full published sizes; with the dense backend those runs are not practical (see above).
 
-  - note: Use the extended coupling from Fig. 2 for the Maxwell construction in Fig. 8
+  - id: note-use-the-extended-coupling-from-fig-2-for-the-maxwell-construction-in-fig-8
+    note: Use the extended coupling from Fig. 2 for the Maxwell construction in Fig. 8
     tags: [s5, c4, inferred, parameters]
     refs: [fig8]
     parts:
@@ -118,7 +120,8 @@ notes:
         body: |-
           Our reconstruction of Fig. 8 uses Fig. 2's extended coupling $g_{lj}/t = 0.3\delta_{lj} + 0.15\delta_{l,j\pm 1}$ in the main panel. An inset shows the literal pure-onsite $\lambda = 1$ curve for comparison.
 
-  - note: Match the polaron gauge and spin normalization in Figs. 1, 6 and 9
+  - id: note-match-the-polaron-gauge-and-spin-normalization-in-figs-1-6-and-9
+    note: Match the polaron gauge and spin normalization in Figs. 1, 6 and 9
     tags: [convention]
     refs: [fig1, fig6, fig9, eqb1b]
     parts:
@@ -281,6 +284,10 @@ content:
         Luttinger exponents $K_\rho$, $K_\sigma$, and $K_{\mathrm{d},\square}$ at the representative points along the $\lambda = 2$ and $\lambda = 4$ cuts of Fig. 3 ($\omega = 5t$).
 
   - table:
+      id: values-luttinger-exponents
+      row_headers: 2
+      guide: Luttinger exponents by channel
+      refs: [tablei]
       columns:
         - Point $(u, \lambda)$
         - Channel
@@ -382,6 +389,10 @@ content:
         Renormalized polaronic hopping amplitudes $\tilde{t}_{c,c+\hat{\alpha}}$ for a central bulk site $c$ in the axial ($\hat{\alpha} = \hat{x}$) and circumferential ($\hat{\alpha} = \hat{y}$) directions along the $u = 2\lambda$ line ($\omega = 5t$).
 
   - table:
+      id: values-polaron-hopping
+      row_headers: 2
+      guide: Polaron hopping by direction
+      refs: [tableii]
       columns:
         - Point $(u, \lambda)$
         - Direction $\hat{\alpha}$

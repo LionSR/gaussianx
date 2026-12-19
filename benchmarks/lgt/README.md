@@ -51,7 +51,7 @@ Tested with JAX (CPU, scoped `with jax.enable_x64():`), NumPy, and Matplotlib us
 | 0.50 | 2.0 | `-43.993050` | `-43.9929` | `-0.000150` | `-44.4673` | `1.067` | `1.07` | 62 |
 | 0.50 | 3.0 | `-36.113956` | `-36.1139` | `-0.000056` | `-36.8746` | `2.063` | `2.06` | 89 |
 
-All 6 rows reproduce Table I of `1805.05190` to 4 decimal places (and sit `0.00004–0.00015` lower than the printed 4-digit Gaussian values due to tight Riemannian Cayley-geodesic convergence, `residual <= 1.8e-6`, in **3.5 s** total). Testing general paired initial states confirms pairing decays to $|F| < 10^{-9}$ in every row.
+The six [saved total energies](table1_su2_vacuum.csv) are 0.000036 to 0.000150 below the published Gaussian values. Two agree when rounded to four decimal places. Five residuals exceed the [requested tolerance](reproduce_su2_static.py#L76) of $10^{-10}$. The largest residual is $1.81\times10^{-6}$. A residual measures stationarity and does not bound the energy difference. Testing general paired initial states gives $|F| < 10^{-9}$ in every row.
 
 ## Quantitative Verification Across Figs. 1–6
 

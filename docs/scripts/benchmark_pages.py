@@ -2,7 +2,6 @@
 
 import argparse
 import math
-import operator
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -10,6 +9,7 @@ from urllib.parse import urlencode
 
 import yaml
 from benchmark_audit import audit_block
+from benchmark_contributions import finding_sources
 from benchmark_data import (
     DATA,
     DEFAULT_COLUMNS,
@@ -19,8 +19,12 @@ from benchmark_data import (
     coverage,
     item_tags,
     notes,
+    observations,
+    panel_refs,
     position,
     read,
+    reference,
+    row_anchor,
     state,
     summary_tags,
     tag_config,
@@ -37,8 +41,7 @@ from benchmark_views import (
     limit_label,
     linked_tasks,
     measurement_text,
-    panel_refs,
-    row_anchor,
+    plain_label,
 )
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from paper_coverage import coverage_counts
@@ -158,12 +161,29 @@ def contribution_prompt(key: str, task: dict, protocol: dict) -> str:
     )
 
 
+def coverage_title(data: dict) -> str:
+    if "guide" in data:
+        return data["guide"]
+    kinds = {reference(t).split("-")[-1] for row in data["rows"] for t in targets(row)}
+    if any(key.startswith("table") for key in kinds):
+        return (
+            "Figures and tables"
+            if any(k.startswith("fig") for k in kinds)
+            else "Table coverage"
+        )
+    return (
+        "Figure coverage"
+        if any(k.startswith("fig") for k in kinds)
+        else "Comparison details"
+    )
+
+
 def audit_state(page: dict) -> str:
     return page["audit"]["state"] if "audit" in page else "unaudited"
 
 
-TEMPLATES.tests["contains"] = operator.contains
 TEMPLATES.globals.update(
+    coverage_title=coverage_title,
     settings=settings,
     display=display,
     panels=panels,
@@ -188,6 +208,7 @@ TEMPLATES.globals.update(
     targets=targets,
     panel_refs=panel_refs,
     row_anchor=row_anchor,
+    plain_label=plain_label,
     target_label=target_label,
 )
 
@@ -299,13 +320,19 @@ def paper_page(
     )
     if work is None:
         work = queue(catalog())["tasks"]
-    entries = list(notes(page))
+    entries = [
+        dict(entry, note=note["note"])
+        for note in notes(page)
+        for entry in observations(note)
+    ]
     text = render(
         "paper",
         page=page,
         explore="../../explore/",
         **layout(page),
-        entries=entries,
+        findings=[e for e in entries if not visible_tags(e, "performance")],
+        performance=[e for e in entries if visible_tags(e, "performance")],
+        citations=finding_sources(page, work),
         columns=DEFAULT_COLUMNS,
         results=coverage(page),
         related={

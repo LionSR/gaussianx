@@ -53,7 +53,8 @@ compute: |-
   Single CPU workstation (float64, 2 CPU threads) · 1–3 mode LCG Wigner maps, Gaussian CPTP channels, 2,000-shot Algorithm 1 homodyne rejection sampling, and 50-cutoff Fock comparisons (cached under `data_2103/`; pass `--cluster` for higher-statistics/finer-grid sweeps).
 
 notes:
-  - note: Use the listed values as detector efficiencies in Figs. 12–13 and Table I
+  - id: note-use-the-listed-values-as-detector-efficiencies-in-figs-1213-and-table-i
+    note: Use the listed values as detector efficiencies in Figs. 12–13 and Table I
     tags: [s3, c4, inferred, parameters]
     refs: [fig12, fig13, tablei, eq67]
     parts:
@@ -70,7 +71,8 @@ notes:
         body: |-
           We use $\eta = 1.0, 0.98, 0.95$ for Figs. 12, 13 and Table I. The literal $\eta = 0.9025$ numbers are saved in `data_2103/table1_pgate_readout.json`.
 
-  - note: Check the Fock cutoff against the retained probability in Fig. 7
+  - id: note-check-the-fock-cutoff-against-the-retained-probability-in-fig-7
+    note: Check the Fock cutoff against the retained probability in Fig. 7
     tags: [basis]
     refs: [fig7]
     parts:
@@ -87,7 +89,8 @@ notes:
         body: |-
           Our Fig. 7 top row plots the exact $D = 50$ Fock truncation. It matches LCG at $\alpha = 2$, retains $99.76\%$ trace at $\alpha = 4$, and fails at $\alpha = 6$ ($\langle N\rangle = 72 > 50$).
 
-  - note: The central Wigner peak in Fig. 7 at amplitude four
+  - id: note-the-central-wigner-peak-in-fig-7-at-amplitude-four
+    note: The central Wigner peak in Fig. 7 at amplitude four
     tags: [s2, c3, basis]
     refs: [fig7]
     question:
@@ -102,13 +105,15 @@ notes:
     next_check: |-
       Compare the cutoff rule and retained trace after each optical operation at amplitude four.
 
-  - note: Check total variance for the conditional update in Fig. 11
+  - id: note-check-total-variance-for-the-conditional-update-in-fig-11
+    note: Check total variance for the conditional update in Fig. 11
     tags: [s4, c5, formula]
     refs: [fig11, tableiii]
     body: |-
       Using the sign of the second mean-update term in Table [III][tableiii] and Eq. (H11) breaks the law of total variance. Deriving that term from the symplectic beam-splitter block $\Sigma_{AB}$ restores $\Sigma_{pp,\mathrm{ss}}+\operatorname{Var}(\mu_p)=\Sigma_{pp,\mathrm{avg}}$ to within $1.8\times10^{-14}$ at all three target squeezing values.
 
-  - note: Use complementary Pauli-Y outcomes in Figs. 16–17
+  - id: note-use-complementary-pauli-y-outcomes-in-figs-1617
+    note: Use complementary Pauli-Y outcomes in Figs. 16–17
     tags: [s3, c4, convention]
     refs: [fig16, fig17]
     parts:
@@ -126,7 +131,8 @@ notes:
           Our Figs. 16 and 17 use the complementary Pauli-$Y$ parity to match the published $\sin^2(\pi/8)$ convention. We note this parity swap relative to Table I and Fig. 13.
 
 content:
-  - section: Coverage Ledger
+  - section: What was checked
+    id: coverage-ledger
 
   - section: |-
       arXiv:2103.05530 (PRX Quantum 2, 040315) — 12 / 12 numerical figures, 1 / 1 numerical table reproduced (6 schematics & 2 analytical formula tables excluded)
@@ -139,19 +145,23 @@ content:
         status: Status
         section: Benchmark section
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           type: Circuit schematic (Choi–Jamiołkowski Gaussian CP map)
           section: —
           tags: [schematic]
-        - item: Fig. 2
+        - id: coverage-1-2
+          item: Fig. 2
           type: Circuit schematic (GKP error-syndrome measurement)
           section: —
           tags: [schematic]
-        - item: Fig. 3
+        - id: coverage-1-3
+          item: Fig. 3
           type: Algebraic illustration (4-Gaussian cat Wigner decomposition)
           section: —
           tags: [schematic]
-        - item: Fig. 4
+        - id: coverage-1-4
+          item: Fig. 4
           type: Circuit schematic (single- and many-photon addition heralding)
           section: —
           tags: [schematic]
@@ -159,7 +169,8 @@ content:
           type: Numerical (Fock-state LCG approximation infidelity vs $r$)
           section: "[Figure 5](#figure-5-fock-state-gaussian-approximation-infidelity)"
           tags: [compared]
-        - item: Fig. 6
+        - id: coverage-1-6
+          item: Fig. 6
           type: Circuit schematic (optical GKP $T$-gate teleportation)
           section: —
           tags: [schematic]
@@ -219,11 +230,13 @@ content:
           type: Numerical (lossy optical $T$-gate Pauli readout vs element loss $1-\eta$)
           section: "[Figure 17](#figure-17-lossy-optical-t-gate-teleportation-readout)"
           tags: [compared]
-        - item: Fig. 18 (App. H)
+        - id: coverage-1-19
+          item: Fig. 18 (App. H)
           type: Circuit schematics (MB squeezing, phase gate, CZ decomposition)
           section: —
           tags: [schematic]
-        - item: Table II (App. H)
+        - id: coverage-1-20
+          item: Table II (App. H)
           type: Analytical formula table (average MB-squeezing CPTP maps)
           section: —
           tags: [reference]
@@ -241,6 +254,8 @@ content:
       All six entries of Table I in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530) match the printed percentages to the last digit when $\eta$ is the homodyne detector efficiency in Eq. (67) and Table II.
 
   - table:
+      id: values-phase-gate
+      guide: Pauli Y readout after the GKP phase gate
       refs: [tablei]
       columns:
         - Simulation parameters
