@@ -42,7 +42,7 @@ which straddles the Bethe-ansatz transition at $V_c/t = 2$ between the Luttinger
 
 ### Ground-state `GaussianSum` (`greedy_fed` + `varpro`, [tv_ground_state.csv](tv_ground_state.csv))
 
-Each $(L, V/t, M)$ row keeps the lowest-energy start, with its convergence flag, the number of starts that converged and the energy spread across starts.
+Each $(L, V/t, M)$ row keeps the lowest-energy start, with its convergence flag, the number of starts that converged and the energy spread across starts. Every converged point of the $t\text{--}V$, thermal and 2D Hubbard suites is polished again from `n_displaced = 2` copies displaced by $10^{-3}$ and keeps the lowest: a start grown from the converged rank-$M/2$ state can stop on a saddle.
 
 ### Canonical finite-temperature `GaussianMixture` ($L = 8, V/t = 1.5$, [tv_thermal.csv](tv_thermal.csv))
 
