@@ -106,7 +106,7 @@ runs:
     baseline:
       method: conditional Gaussian and cluster MPS
     observables: [normalized total spin]
-    compare: At 4 ms from negative y, two clusters give 0.258 versus 0.596 reconstructed from the measured second moments. Check the late-time total spin against a phonon-cutoff-converged calculation at the stated field. Does it explain the discrepancy?
+    compare: Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times. Where does the variational trace depart from the two-cluster reference?
 
   mei-uniform-chain:
     group: electron-phonon

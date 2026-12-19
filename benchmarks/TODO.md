@@ -44,7 +44,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
     **Partial** **System size** Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
 - [ ] **[Guo et al. (2026) · Fig. 1(g)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-dicke-echo)<br>
-     At 4 ms from negative y, two clusters give 0.258 versus 0.596 reconstructed from the measured second moments. Check the late-time total spin against a phonon-cutoff-converged calculation at the stated field. Does it explain the discrepancy?
+     Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times. Where does the variational trace depart from the two-cluster reference?
 
 - [ ] **[Mei et al. (2022) · Fig. S5](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-uniform-chain)<br>
     **Partial** **System size** Check whether the longer chains follow the same scaling curve near the transition.

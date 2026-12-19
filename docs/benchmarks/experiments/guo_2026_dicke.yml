@@ -39,10 +39,12 @@ notes:
     tags: [method, convergence]
     sources:
       - file: benchmarks/nonuniform_dicke/echo.csv
+      - file: benchmarks/nonuniform_dicke/fock.csv
+      - file: benchmarks/nonuniform_dicke/scaling.csv
       - file: benchmarks/nonuniform_dicke/reference.csv
       - file: benchmarks/nonuniform_dicke/checks.csv
     body: |-
-      Doubling the two-cluster substeps changes normalized total spin by less than 0.0001. This is small compared with the 0.338 difference at 4 ms. Check against a converged Fock basis before attributing the difference to the experiment or the variational ansatz.
+      Doubling the two-cluster substeps changes normalized total spin by less than 0.0001. The explicit oscillator gives 0.280481 at both 96 and 128 levels. Removing the Gaussian approximation closes only 0.023 of the 0.339 gap. This check uses the same two groups and echo convention. It does not identify the cause of the residual.
   - id: note-guo-field
     note: Keep the published transverse field
     refs: [fig8]
@@ -73,6 +75,10 @@ content:
         alt: Total spin stays maximal in the uniform model. From negative y the two-cluster prediction falls well below the measurements by four milliseconds.
       result: |-
         [Fig. 1(g)][fig1] shows measurements. GaussianX adds the curves. At 4 ms, the two-cluster prediction is **0.671 vs 0.633 measured** from $-x$ but **0.258 vs 0.596** from $-y$. The measured points use $60/62$ times the sum of the three archived second moments of $2S_p/60$. Those files do not give their standard errors. The ratio $\langle S^2\rangle/930$ is not the probability of remaining in the symmetric sector.
+  - text: |-
+      **Independent endpoint check.** With the same two groups and a [finite oscillator](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/fock.csv), the 4 ms value from negative y is 0.280481 at both 96 and 128 levels. Most of the disagreement remains.
+
+      **Scaling.** At 60 ions the merged spin dimension grows from 961 for two groups to 65,536 for four. The [median time per fixed block](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scaling.csv) grows from 8.68 to 231.78 ms on an M1 Ultra. The timing probe uses 12 substeps and bond cap 12, not matched accuracy. This approach suits a few large groups, not many small ones.
   - section: Figs. 1(c–f) and 8 · Magnetization
     id: guo-fig8
   - figure:
