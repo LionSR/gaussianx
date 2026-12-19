@@ -121,3 +121,39 @@ def test_coherent_state_is_unstable_between_the_bare_and_shifted_resonance(model
         assert 0.9 < rate < 1.0
         late = qd.coherent_quench(model, 0.5, t_max=12.0, n_steps=120).phonon_number
         np.testing.assert_allclose(jnp.log(late[-1] / late[-21]) / 2.0, 2.0 * rate, rtol=2e-2)
+
+
+def test_tmatrix_spectra_match_single_excitation_and_conserve_weight():
+    with jax.enable_x64():
+        ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=64)
+        inv_a, eta = jnp.array([-2.0, 0.0, 2.5]), 0.25
+        omega = jnp.linspace(-20.0, 20.0, 41)
+        z = omega + 1j * eta
+        scale = ideal.mu_red / (2.0 * math.pi)
+
+        # The exact angular integral against Gauss-Legendre quadrature, and its p -> 0 limit.
+        c, wc = np.polynomial.legendre.leggauss(400)
+        k = np.asarray(ideal.k)[:, None]
+        brute = np.sum(ideal.phase_weights * (0.5 * (wc / (3.0 + 0.7j - k**2 - (1.3**2 - 2.6 * k * c) / 2)).sum(-1) + 1.0 / k[:, 0] ** 2))
+        np.testing.assert_allclose(qd.pair_propagator(ideal, 3.0 + 0.7j, 1.3), brute, rtol=1e-12)
+        np.testing.assert_allclose(qd.pair_propagator(ideal, z, 1e-7), qd.pair_propagator(ideal, z), atol=1e-13)
+
+        # In vacuum the T-matrix pole is the dimer at the cutoff.
+        np.testing.assert_allclose(scale * 3.0, qd.pair_propagator(ideal, ideal.dimer_energy(3.0) + 0j).real, rtol=1e-10)
+
+        # Eq. (8) is the bare T-matrix with the impurity in the pair shifted by g n0, on the same quadrature.
+        for x in inv_a:
+            energies, weights = qd.chevy_levels(ideal, x)
+            single = (eta / math.pi / ((omega[:, None] - energies) ** 2 + eta**2)) @ weights
+            shifted = 1.0 / (z - ideal.n0 / (scale * x - qd.pair_propagator(ideal, z - ideal.g_bare(x) * ideal.n0)))
+            np.testing.assert_allclose(-shifted.imag / math.pi, single, atol=1e-12)
+        bare = qd.tmatrix_spectra(ideal, inv_a, omega, eta=eta)
+        assert np.abs(bare - qd.tmatrix_spectra(ideal, inv_a, omega, eta=eta, batch_size=2)).max() < 1e-14
+
+        # The first self-consistent iteration is causal, carries unit weight and binds the attractive polaron more.
+        dressed = qd.tmatrix_spectra(ideal, inv_a, omega, eta=eta, self_consistent=True)
+        assert float(dressed.min()) > 0.0
+        np.testing.assert_allclose(math.pi * 1e7 * qd.tmatrix_spectra(ideal, inv_a, jnp.zeros(1), eta=1e7, self_consistent=True), 1.0, rtol=1e-5)
+        assert np.all(omega[jnp.argmax(dressed, axis=1)] < omega[jnp.argmax(bare, axis=1)])
+        with pytest.raises(ValueError, match="ideal condensate"):
+            qd.tmatrix_spectra(qd.BosePolaronQuenchModel.build(a_bb=0.05, n_k=32), inv_a, omega, eta=eta)

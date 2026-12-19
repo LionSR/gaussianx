@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import jax
@@ -1096,3 +1097,31 @@ def test_symmetry_sectors_exhaust_the_spectrum():
         for sector in (cases[0][1][2], cases[1][1][2]):
             with pytest.raises(ValueError):
                 fock.compile_operator(tfim, sector)
+
+
+def test_boson_number_sector_matvec_matches_free_spectra():
+    """Sector spectra are sums of single-particle levels: multisets for bosons, sets under a hard core."""
+    n_modes, n_bosons = 5, 3
+    matrix = np.random.default_rng(0).normal(size=(n_modes, n_modes))
+    matrix = jnp.asarray(matrix + matrix.T)
+    tables = fock.boson_raising_tables(n_modes, n_bosons)
+    assert tables.dimension == math.comb(n_modes + n_bosons - 1, n_bosons)
+    assert all(np.unique(column).size == column.size for column in tables.target)
+
+    def dense(matvec):
+        return jax.vmap(matvec)(jnp.eye(tables.dimension))
+
+    levels = np.linalg.eigvalsh(np.asarray(matrix))
+    full = dense(fock.boson_sector_matvec(matrix, tables))
+    np.testing.assert_allclose(full, full.T, atol=1e-12)
+    expected = sorted(sum(c) for c in itertools.combinations_with_replacement(levels, n_bosons))
+    np.testing.assert_allclose(jnp.linalg.eigvalsh(full), expected, atol=1e-12)
+
+    # Hard-core bosons with nearest-neighbour hopping on an open chain are free fermions.
+    chain = jnp.asarray(np.diag(np.arange(1.0, n_modes + 1)) - np.eye(n_modes, k=1) - np.eye(n_modes, k=-1))
+    capped = dense(fock.boson_sector_matvec(chain, tables, max_occupation=np.ones(n_modes, int)))
+    levels = np.linalg.eigvalsh(np.asarray(chain))
+    fermions_spectrum = sorted(sum(c) for c in itertools.combinations(levels, n_bosons))
+    forbidden = tables.dimension - len(fermions_spectrum)  # states violating the hard core decouple at zero
+    expected = np.sort([*fermions_spectrum, *np.zeros(forbidden)])
+    np.testing.assert_allclose(jnp.linalg.eigvalsh(capped), expected, atol=1e-11)

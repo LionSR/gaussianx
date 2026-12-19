@@ -66,7 +66,7 @@ def kernels(shards: int = 1):
         "eigh 1536": (jax.jit(jnp.linalg.eigh), sym),
         BATCHED: (jax.jit(jax.vmap(jnp.linalg.eigh)), batch),
         "contraction 36x6^6": (jax.jit(transfer), vec),
-        "eigsh 1536": (lambda a: krylov.eigsh(jax.tree_util.Partial(jnp.matmul, a), a[0], tol=1e-4).value, sym),
+        "eigsh 1536": (lambda a: krylov.eigsh(jax.tree_util.Partial(jnp.matmul, a), a[0], tol=1e-4).checked().value, sym),
         "scan 2000x64": (jax.jit(steps), sym[:64, :64] / 64),
     }
 

@@ -37,6 +37,31 @@ def lbfgs(fun, x0, *args, gtol: float, max_steps: int, memory: int = 10) -> Mini
     )
 
 
+def lbfgs_screened(
+    fun, candidates, *args, n_starts: int, gtol: float, max_steps: int, memory: int = 10
+) -> Minimum:
+    """Global search for a few parameters: screen `candidates`, then run `lbfgs` from the best.
+
+    `fun` is evaluated on every row of `candidates` (shape `(n, d)`), `lbfgs` runs from
+    the `n_starts` rows of lowest value, and the run with the lowest finite value is
+    returned; `n_starts` is static, and with `n_starts` equal to the number of candidates
+    the screening is skipped. One evaluation per candidate costs far less than one L-BFGS
+    run per candidate, whose batch runs until its slowest member stops. Pure: usable
+    under jit and vmap. The result is a local minimum; the screening grid decides which basins
+    are seen.
+    """
+    starts = candidates
+    if n_starts < candidates.shape[0]:
+        values = jax.vmap(lambda x: fun(x, *args))(candidates)
+        _, lowest = jax.lax.top_k(-jnp.where(jnp.isfinite(values), values, jnp.inf), n_starts)
+        starts = candidates[lowest]
+    runs = jax.vmap(
+        lambda x0: lbfgs(fun, x0, *args, gtol=gtol, max_steps=max_steps, memory=memory)
+    )(starts)
+    best = jnp.argmin(jnp.where(jnp.isfinite(runs.value), runs.value, jnp.inf))
+    return jax.tree.map(lambda leaf: leaf[best], runs)
+
+
 def _lbfgs_impl(
     fun,
     x0,

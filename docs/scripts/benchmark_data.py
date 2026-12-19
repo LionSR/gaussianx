@@ -6,6 +6,7 @@ from functools import cache
 from pathlib import Path
 
 import yaml
+from benchmark_audit import resolve_audit
 from benchmark_measurements import resolve_measurements
 from markdown.extensions.toc import slugify
 
@@ -428,6 +429,11 @@ def catalog() -> dict[str, dict]:
         key = page["illustration"]
         if key in pages:
             raise ValueError(f"Duplicate illustration {key} in {path}")
+        # The digest covers the record as written, so this comes before any change.
+        try:
+            resolve_audit(page, ROOT / "benchmarks")
+        except ValueError as exc:
+            raise ValueError(f"{path.name}: audit: {exc}") from exc
         page["path"] = path.relative_to(DATA).with_suffix(".md").as_posix()
         page["urls"] = sources(page)
         resolve_measurements(page, ROOT / "benchmarks")

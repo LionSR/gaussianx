@@ -263,11 +263,13 @@ def eigsh(
     count = 1 if k is None else int(k)
     start = jnp.asarray(v0)
     shape, n = start.shape, start.size
-    if not 1 <= count <= n or (precondition is not None and (count, which) != (1, "SA")):
+    supported = precondition is None or (count, which) == (1, "SA")
+    if which not in ("SA", "LA", "LM") or not 1 <= count <= n or not supported:
         raise ValueError(f"Cannot compute k={k}, which={which!r} in dimension {n} with these options.")
     product = matvec if isinstance(matvec, Partial) else jax.jit(matvec)
     dtype = jnp.result_type(start, jax.eval_shape(product, start), jnp.float32)
     start = start.astype(dtype)
+    tol = max(tol, 100 * float(jnp.finfo(dtype).eps))
     linalg, to_jax, from_jax, memory = _eigen_library(start)
     if ncv is None:
         ncv = max(2 * count + 1, min(20, memory // (2 * n * dtype.itemsize)))
@@ -311,7 +313,7 @@ def eigsh(
     order = wanted_first(evals)
     evals, X, HX = evals[order], X[order], HX[order]
     residual = jnp.linalg.norm(HX - evals[:, None] * X, axis=1)
-    limit = max(tol, 100 * float(jnp.finfo(dtype).eps)) * jnp.maximum(1.0, jnp.abs(evals))
+    limit = tol * jnp.maximum(1.0, jnp.abs(evals))
     converged, evecs = jnp.all(residual <= limit), X.reshape(count, *shape)
     if k is None:
         evals, evecs, residual = evals[0], evecs[0], residual[0]

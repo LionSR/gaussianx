@@ -81,6 +81,11 @@ class Minimum(NamedTuple):
     steps: Array  # accepted line searches
     converged: Array  # gradient <= gtol
 
+    def checked(self) -> "Minimum":
+        """Return this result, or raise `RuntimeError` if it did not converge; see `SolveResult.checked`."""
+        self.to_result().checked()
+        return self
+
     def to_result(self, aux: Any = None) -> SolveResult:
         """Convert to unified `SolveResult`."""
         return SolveResult(
