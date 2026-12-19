@@ -1613,7 +1613,7 @@ def solve_ngsmps_ground(
     if not multi_start:
         return _run_branch(0.25 * W_lf, seed_matter)
 
-    return solvers.lowest(_run_branch(frac * W_lf, seed_matter) for frac in (0.05, 0.85))
+    return solvers.lowest_start({f"W_frac={frac}": partial(_run_branch, frac * W_lf, seed_matter) for frac in (0.05, 0.85)})
 
 
 # ---------------------------------------------------------------------------
