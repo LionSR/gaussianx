@@ -259,82 +259,93 @@ def compute_16x4_figs4_5_8_9(force: bool = False, cluster: bool = False):
     return out
 
 
-def _basis_path(index: int) -> Path:
+def _basis_run(index: int, check: bool = False) -> tuple[Path, int, int]:
+    """Checkpoint path, seed and L-BFGS cap of a basis run or of its check run."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
-    return BASIS_DIR / f"{ansatz}_U{U}_Ne{Ne}_{irrep}_n{n}.npz"
+    stem = f"{ansatz}_U{U}_Ne{Ne}_{irrep}_n{n}" + ("_check" if check else "")
+    return BASIS_DIR / f"{stem}.npz", 100 * U + Ne + check, BASIS_MAX_ITER * (5 if check else 1)
 
 
-def compute_basis_row(index: int) -> None:
-    """Grow one published basis of Tables I-II, checkpointing the determinants after every step."""
+def compute_basis_row(index: int, check: bool = False) -> None:
+    """Grow one published basis of Tables I-II, checkpointing the determinants after every step.
+
+    Steps saved before iteration counts were recorded count `-1` (unknown)."""
     ansatz, U, Ne, irrep, n, _, _ = BASIS_ROWS[index]
-    path = _basis_path(index)
-    fixed = np.load(path)["orbitals"] if path.exists() else None
+    path, seed, max_iter = _basis_run(index, check)
+    saved = np.load(path) if path.exists() else {}
+    fixed = saved.get("orbitals")
     if fixed is not None and len(fixed) >= n:
         return
+    prior = saved.get("iterations", np.full(0 if fixed is None else len(fixed), -1))
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    def checkpoint(orbitals: np.ndarray, energies: np.ndarray) -> None:
+    def checkpoint(orbitals: np.ndarray, energies: np.ndarray, iterations: np.ndarray) -> None:
         tmp = path.with_name(path.stem + ".tmp.npz")
-        np.savez(tmp, orbitals=orbitals, energies=energies)
+        np.savez(tmp, orbitals=orbitals, energies=energies, iterations=np.concatenate([prior, iterations[len(prior):]]))
         tmp.replace(path)
-        print(f"  {path.stem}: n={len(energies)} E/N={energies[-1] / 16:.6f}", flush=True)
+        print(f"  {path.stem}: n={len(energies)} E/N={energies[-1] / 16:.6f} L-BFGS={iterations[-1]}", flush=True)
 
     greedy_fed_hubbard(
         HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U)), n_det=n, ansatz=ansatz, irrep=irrep,
-        complex_orbitals=ansatz == "ghf", max_opt_iter=BASIS_MAX_ITER, chunk_size=512,
-        seed=100 * U + Ne, fixed=fixed, on_step=checkpoint,
+        complex_orbitals=ansatz == "ghf", max_opt_iter=max_iter, chunk_size=512,
+        seed=seed, fixed=fixed, on_step=checkpoint,
     )
 
 
 def collect_basis_rows() -> None:
-    """Write the energy after every added determinant of each checkpointed basis."""
+    """Write the energy and L-BFGS iteration count after every added determinant of each basis.
+
+    `iterations` equal to `max_iter` mark a step stopped at the cap (unconverged); `-1` is unknown."""
     rows = []
     for index, (ansatz, U, Ne, irrep, n, e_pub, ed) in enumerate(BASIS_ROWS):
-        path = _basis_path(index)
-        if path.exists():
-            energies = np.load(path)["energies"] / 16.0
-            rows += [
-                {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "n_published": n, "n": k + 1,
-                 "E_per_site": e, "E_published": e_pub, "E_ED": ed}
-                for k, e in enumerate(energies)
-            ]
+        for check in (False, True):
+            path, seed, max_iter = _basis_run(index, check)
+            if path.exists():
+                saved = np.load(path)
+                energies = saved["energies"] / 16.0
+                iterations = saved.get("iterations", np.full(len(energies), -1))
+                rows += [
+                    {"ansatz": ansatz, "U": U, "Ne": Ne, "irrep": irrep, "seed": seed, "max_iter": max_iter,
+                     "n_published": n, "n": k + 1, "E_per_site": e, "iterations": it,
+                     "E_published": e_pub, "E_ED": ed}
+                    for k, (e, it) in enumerate(zip(energies, iterations, strict=True))
+                ]
     write_rows(DATA_DIR / "published_basis.csv", rows)
-    reached = {a: max((r["n"] for r in rows if r["ansatz"] == a), default=0) for a in ("ghf", "uhf")}
+    grown = [r for r in rows if r["max_iter"] == BASIS_MAX_ITER]
+    reached = {a: max((r["n"] for r in grown if r["ansatz"] == a), default=0) for a in ("ghf", "uhf")}
     summary = {"determinants": f"GHF ≤{reached['ghf']}, UHF ≤{reached['uhf']}"}
     (DATA_DIR / "published_basis.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 def plot_basis_rows() -> None:
-    """Tables I-II: energy error of each published basis against ED, local and published."""
-    types = {"U": int, "Ne": int, "n_published": int, "n": int, "E_per_site": float, "E_published": float, "E_ED": float}
-    rows = read_rows(DATA_DIR / "published_basis.csv", types=types)
+    """Tables I-II: each grown basis against the published FED energies, which are rounded as printed."""
+    types = {"U": int, "Ne": int, "seed": int, "max_iter": int, "n_published": int, "n": int, "E_per_site": float,
+             "iterations": int, "E_published": float, "E_ED": float}
+    rows = [r for r in read_rows(DATA_DIR / "published_basis.csv", types=types) if r["max_iter"] == BASIS_MAX_ITER]
     style()
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 4.2), gridspec_kw={"width_ratios": [1.5, 1.0]})
     ghf = [r for r in rows if r["ansatz"] == "ghf" and r["n"] == r["n_published"]]
-    labels = [f"{r['U']}/{r['Ne']}" for r in ghf]
     x = np.arange(len(ghf))
-    for key, color, marker, label in (("E_published", plotting.GRAY, "s", "published GHF-FED[$n$]"),
-                                      ("E_per_site", plotting.RUST, "D", "gaussianx GHF-FED[$n$]")):
-        err = [100.0 * (r[key] - r["E_ED"]) / abs(r["E_ED"]) for r in ghf]
-        ax1.plot(x, err, marker, color=color, ms=5.5, mfc="none" if key == "E_published" else color, label=label)
+    rounding = [0.5e4 * 10.0 ** -len(repr(r["E_published"]).split(".")[1]) for r in ghf]  # half the last printed digit
+    ax1.errorbar(x, [1e4 * (r["E_per_site"] - r["E_published"]) for r in ghf], yerr=rounding, fmt="D",
+                 color=plotting.RUST, ms=5, capsize=2.5, label="gaussianx $-$ published, rounding bar")
     ax1.axhline(0.0, color="0.5", lw=0.7)
-    ax1.set_xticks(x, labels, rotation=60, fontsize=7.5)
-    ax1.set_xlabel(r"Table I row, $U/t$ / $N_e$")
-    ax1.set_ylabel(r"$100 \times (E - E_{\mathrm{ED}}) / |E_{\mathrm{ED}}|$")
+    ax1.set_xticks(x, [f"{r['U']}/{r['Ne']}/{r['n']}" for r in ghf], rotation=60, fontsize=7.5)
+    ax1.set_xlabel(r"Table I row, $U/t$ / $N_e$ / $n$")
+    ax1.set_ylabel(r"$10^4 \times (E - E_{\mathrm{published}})/N$ ($t$), GHF-FED[$n$]")
     ax1.legend(frameon=False, fontsize=8)
-    for (U, Ne), color in zip(((4, 12), (8, 12), (4, 14), (8, 14)), (plotting.BLUE, plotting.RUST, plotting.TEAL, plotting.PLUM)):
-        for ansatz, ls in (("uhf", "-"), ("ghf", "--")):
+    colors = (plotting.BLUE, plotting.RUST, plotting.TEAL, plotting.PLUM)
+    for (U, Ne, _, pub_uhf, uhf_n, pub_ghf, ghf_n, ed), color in zip(TABLE2_SPEC, colors, strict=True):
+        for ansatz, ls, n_pub, e_pub, mfc in (("uhf", "-", uhf_n, pub_uhf, color), ("ghf", "--", ghf_n, pub_ghf, "none")):
             sel = [r for r in rows if (r["ansatz"], r["U"], r["Ne"]) == (ansatz, U, Ne)]
-            if not sel:
-                continue
-            n = np.array([r["n"] for r in sel])
-            dE = 16.0 * np.array([r["E_per_site"] - r["E_ED"] for r in sel])
-            ax2.plot(n, dE, ls, color=color, lw=1.3, label=f"{ansatz.upper()} $U={U}$, $N_e={Ne}$")
-            ax2.plot(sel[0]["n_published"], 16.0 * (sel[0]["E_published"] - sel[0]["E_ED"]), "*", color=color, ms=9)
+            if sel:
+                ax2.plot([r["n"] for r in sel], [16.0 * r["E_per_site"] - ed for r in sel], ls, color=color, lw=1.3,
+                         label=f"{ansatz.upper()} $U={U}$, $N_e={Ne}$")
+            ax2.plot(n_pub, e_pub - ed, "*", color=color, mfc=mfc, ms=9)
     ax2.set_xscale("log")
     ax2.set_yscale("log")
     ax2.set_xlabel(r"Determinants $n$")
-    ax2.set_ylabel(r"$E - E_{\mathrm{ED}}$ ($t$), stars: published")
+    ax2.set_ylabel(r"$E - E_{\mathrm{ED}}$ ($t$), Table II; stars: published")
     ax2.legend(frameon=False, fontsize=7)
     fig.tight_layout()
     plotting.savefig(fig, HERE / "fig_1408_tables_basis.pdf", webp=ASSETS / "repro_1408_tables_basis.webp", close=True)
@@ -532,12 +543,13 @@ def main():
     parser.add_argument("--cluster", action="store_true")
     parser.add_argument("--plot-only", action="store_true")
     parser.add_argument("--basis-row", type=int, help="Grow one published Table I-II basis (0-21) from its checkpoint.")
+    parser.add_argument("--check", action="store_true", help="With --basis-row: the check run (other seed, 5x cap).")
     parser.add_argument("--collect-basis", action="store_true", help="Collect the Table I-II energies and plot them.")
     args = parser.parse_args()
 
     with jax.enable_x64():
         if args.basis_row is not None:
-            compute_basis_row(args.basis_row)
+            compute_basis_row(args.basis_row, check=args.check)
             return
         if args.collect_basis:
             collect_basis_rows()

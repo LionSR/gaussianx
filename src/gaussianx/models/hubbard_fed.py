@@ -527,7 +527,7 @@ def greedy_fed_hubbard(
     chunk_size: int | None = 64,
     seed: int = 0,
     fixed: Array | None = None,
-    on_step: Callable[[np.ndarray, np.ndarray], None] | None = None,
+    on_step: Callable[[np.ndarray, np.ndarray, np.ndarray], None] | None = None,
 ) -> dict[str, Any]:
     r"""Construct a symmetry-projected `UHF-FED` or `GHF-FED` ground state greedily (`1408.2567` Sec. II).
 
@@ -540,14 +540,16 @@ def greedy_fed_hubbard(
 
     `fixed` `(k, 2N, Ne)` resumes an earlier call with the same arguments: its determinants
     replace the first `k` optimizations and the random seeds stay in step. `on_step(orbitals,
-    energies)` receives the determinants and energies after every step, e.g. to checkpoint.
+    energies, iterations)` receives the determinants, energies and L-BFGS iteration counts after
+    every step, e.g. to checkpoint. A step whose count reaches `max_opt_iter` stopped at the cap
+    and is unconverged; steps taken from `fixed` count `-1`.
 
     Returns
     -------
     dict[str, Any]
         Dictionary with `orbitals` `(n_det, 2N, Ne)`, `coeffs` `(n_det,)`,
-        `energies` `(n_det,)` history, projected matrices `S_proj`, `H_proj`,
-        and projector `table`.
+        `energies` `(n_det,)` history, `iterations` `(n_det,)` L-BFGS counts,
+        projected matrices `S_proj`, `H_proj`, and projector `table`.
     """
     from scipy.optimize import minimize
 
@@ -610,6 +612,7 @@ def greedy_fed_hubbard(
     S_prev = np.zeros((0, 0), dtype=np.complex128)
     H_prev = np.zeros((0, 0), dtype=np.complex128)
     energies: list[float] = []
+    iterations: list[int] = []
     coeffs_cur = np.ones((1,), dtype=np.complex128)
     seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
 
@@ -662,6 +665,7 @@ def greedy_fed_hubbard(
 
         if step < len(fixed):
             U_opt_j = jnp.asarray(fixed[step], dtype=jnp.complex128)
+            iterations.append(-1)
         else:
             x0 = np.zeros(n_vars, dtype=np.float64)
             res = minimize(
@@ -672,6 +676,7 @@ def greedy_fed_hubbard(
                 options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
             )
             U_opt_j = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
+            iterations.append(int(res.nit))
         U_opt = np.asarray(U_opt_j, dtype=np.complex128)
         U_opt_imgs = apply_su2_space_table(U_opt_j, table)
         if m_prev == 0:
@@ -708,12 +713,13 @@ def greedy_fed_hubbard(
         U_list.append(U_opt)
         energies.append(e_step)
         if on_step is not None:
-            on_step(np.stack(U_list, axis=0), np.asarray(energies, dtype=np.float64))
+            on_step(np.stack(U_list, axis=0), np.asarray(energies, dtype=np.float64), np.asarray(iterations))
 
     return {
         "orbitals": jnp.asarray(np.stack(U_list, axis=0), dtype=jnp.complex128),
         "coeffs": jnp.asarray(coeffs_cur, dtype=jnp.complex128),
         "energies": np.asarray(energies, dtype=np.float64),
+        "iterations": np.asarray(iterations),
         "S_proj": S_prev,
         "H_proj": H_prev,
         "table": table,
