@@ -82,8 +82,9 @@ def two_channel_kondo(t_mat: Array, J: float | Array):
     `t_mat` comes from `two_channel_kondo_hopping`; `J` may be a traced scalar.
     """
     t_mat = jnp.asarray(t_mat)
-    J_mat = two_channel_kondo_exchange(t_mat.shape[0] // 2, jnp.asarray(J, dtype=t_mat.dtype))
-    return fermion_quadratic_word(t_mat) + fermion_spin_exchange_word(J_mat)
+    L = t_mat.shape[0] // 2
+    J_mat = two_channel_kondo_exchange(L, jnp.asarray(J, dtype=t_mat.dtype))
+    return fermion_quadratic_word(t_mat) + fermion_spin_exchange_word(J_mat, sites=(0, 1, L))
 
 
 def cayley_rotation(n: int, rng: np.random.Generator, scale: float) -> np.ndarray:
