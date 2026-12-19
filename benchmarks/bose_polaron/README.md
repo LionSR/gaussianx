@@ -41,7 +41,7 @@ Drop `--plot-only` to recompute any figure's numerical dataset from scratch.
 
 ## Reusable library primitives (`gaussianx.models.bose_polaron`)
 
-All continuum physics and solvers live in pure JAX + NumPy inside [`src/gaussianx/models/bose_polaron/`](../../src/gaussianx/models/bose_polaron/) (zero SciPy/external solver dependencies):
+All continuum physics and solvers live in JAX and NumPy, with Bessel functions from SciPy, inside [`src/gaussianx/models/bose_polaron/`](../../src/gaussianx/models/bose_polaron/):
 
 - `SphericalMomentumGrid`: Gauss–Legendre, exponential log-mapped, and composite piecewise Gauss–Legendre radial grids on $[0, \Lambda]$.
 - `SphericalBosePolaron`, `efimov_trimer_threshold`, `solve_vacuum_cluster`, `solve_bose_polaron`, `find_polaron_instability_a`: spherical-wave Bogoliubov + quartic Lee–Low–Pines recoil solvers (`2108.03175`).

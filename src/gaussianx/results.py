@@ -48,7 +48,7 @@ class SolveResult:
         A batched result raises unless every entry converged.
         """
         residual, steps, converged = (
-            v.tolist()
+            np.asarray(v).tolist()
             for v in jax.device_get((self.residual, self.steps, self.converged))
         )
         if not np.all(converged):

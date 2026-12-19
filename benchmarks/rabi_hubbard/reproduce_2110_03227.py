@@ -299,7 +299,7 @@ def _run_exact_qpt(task: ExactQPTCheckTask) -> dict[str, Any]:
             z2_symmetric=False,
             multi_start=True,
             tol=1e-7,
-        )
+        ).checked().value
         obs_ev, ov = z2_projected_observables(st_ng, sys_rh)
         mid_l, mid_r = N // 2 - 1, N // 2
         rows.append(
@@ -445,7 +445,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 z2_symmetric=True,
                 init_state=prev_sym,
                 tol=1e-7,
-            )
+            ).checked().value
             prev_sym = st
             obs = spin_boson_observables(st, sys_rh)
             ov = 1.0
@@ -456,7 +456,7 @@ def _run_uniform_qpt(task: UniformQPTChainTask) -> dict[str, Any]:
                 z2_symmetric=False,
                 multi_start=True,
                 tol=1e-7,
-            )
+            ).checked().value
             obs, ov = z2_projected_observables(st, sys_rh)
         c_center = float(abs(obs.corr_xx[mid_l, mid_r]))
         c_half = float(np.mean([abs(obs.corr_xx[i, j]) for i, j in half_pairs]))
@@ -495,7 +495,7 @@ def _run_qpt_exp_n10(task: CalibratedQPTN10Task) -> dict[str, Any]:
             z2_symmetric=False,
             multi_start=True,
             tol=1e-7,
-        )
+        ).checked().value
         obs, ov = z2_projected_observables(st, sys_rh)
         row: dict[str, Any] = {
             "trap_shift_khz": float(task.trap_shift_khz),
@@ -530,7 +530,7 @@ def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
             z2_symmetric=False,
             multi_start=True,
             tol=1e-7,
-        )
+        ).checked().value
         obs, ov = z2_projected_observables(st, sys_rh)
         c_mid = float(abs(obs.corr_xx[mid_l, mid_r]))
         rows.append(
@@ -574,7 +574,7 @@ def _run_adiabatic_gs(task: AdiabaticQuenchGSTask) -> dict[str, Any]:
                 z2_symmetric=False,
                 multi_start=True,
                 tol=1e-7,
-            )
+            ).checked().value
             obs, _ = z2_projected_observables(st, sys_rh)
             sz_mean = float(np.mean(np.asarray(obs.sigma_z)))
             n0 = float(obs.n_collective[0])
