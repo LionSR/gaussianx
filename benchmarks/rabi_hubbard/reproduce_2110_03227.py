@@ -1068,12 +1068,13 @@ def plot_all_figures() -> None:
         f2 = np.array([r["s2_freq_2nd_mhz"] for r in s2_rows])
         f1 = np.array([r["s2_freq_1st_mhz"] for r in s2_rows])
         f_grid = np.linspace(2.340, 2.480, 1400)
-        # Synthesize narrow Lorentzian guide peaks at the exact 2nd-order RWA mode frequencies
+        # Schematic only: Lorentzians of hand-set width drawn at the computed 2nd-order RWA mode
+        # frequencies. Heights and widths carry no information; only the peak positions are computed.
         gamma = 0.00055
         spec = np.zeros_like(f_grid)
         for fk in f2:
             spec += 1.0 / (1.0 + ((f_grid - fk) / gamma) ** 2)
-        ax_top.plot(f_grid, spec, "-", color=plotting.BLUE, lw=1.2, label=r"Eq. (S3) normal-mode spectrum (2nd-order RWA)")
+        ax_top.plot(f_grid, spec, "-", color=plotting.BLUE, lw=1.2, label=r"Schematic guide at computed Eq. (S3) mode frequencies")
         for idx, (fk2, fk1) in enumerate(zip(f2, f1, strict=True)):
             ax_top.axvline(
                 fk2,
@@ -1095,7 +1096,7 @@ def plot_all_figures() -> None:
         ax_top.set_xlim(2.340, 2.482)
         ax_top.set_ylim(0.0, 1.38)
         ax_top.set_xlabel(r"$f\;(\mathrm{MHz})$")
-        ax_top.set_ylabel(r"Normalized mode weight")
+        ax_top.set_ylabel(r"Schematic guide (arb.)")
         ax_top.set_title(
             r"(a) $N=6$ collective $x$-modes from $\Delta z = (5.910, 5.142, 4.983, 5.142, 5.910)\,\mu\mathrm{m}$",
             fontsize=8.8,
@@ -1103,6 +1104,7 @@ def plot_all_figures() -> None:
         ax_top.legend(loc="lower center", ncol=2, fontsize=7.2, frameon=True, framealpha=0.9)
 
         # (b) Lowest zigzag mode zoom (k=0) — exact 2nd-order vs 1st-order RWA
+        # The sinc^2 curves in (b, c) are schematic guides of hand-set width and height, not computed lineshapes.
         fb = np.linspace(2.3490, 2.3530, 500)
         sinc_b = np.sinc((fb - f2[0]) / 0.0009) ** 2
         ax_bl.plot(fb, 0.62 * sinc_b, "-", color="#D62728", lw=1.35, label=rf"2nd-order: ${f2[0]:.5f}\,\mathrm{{MHz}}$")
@@ -1111,7 +1113,7 @@ def plot_all_figures() -> None:
         ax_bl.set_xlim(2.3490, 2.3530)
         ax_bl.set_ylim(0.0, 0.86)
         ax_bl.set_xlabel(r"$f\;(\mathrm{MHz})$")
-        ax_bl.set_ylabel(r"Rabi lineshape (arb.)")
+        ax_bl.set_ylabel(r"Schematic guide (arb.)")
         ax_bl.set_title(r"(b) Lowest mode $k=0$ zoom ($\Delta_{\mathrm{RWA}} = -0.52\,\mathrm{kHz}$)", fontsize=8.2)
         ax_bl.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.92)
 
@@ -1134,7 +1136,7 @@ def plot_all_figures() -> None:
         ax_br.set_xlim(2.4700, 2.4750)
         ax_br.set_ylim(0.0, 0.72)
         ax_br.set_xlabel(r"$f\;(\mathrm{MHz})$")
-        ax_br.set_ylabel(r"Rabi lineshape (arb.)")
+        ax_br.set_ylabel(r"Schematic guide (arb.)")
         ax_br.set_title(r"(c) Highest mode $k=5$ zoom ($\Delta_{\mathrm{RWA}} = -0.64\,\mathrm{kHz}$)", fontsize=8.2)
         ax_br.legend(loc="upper right", fontsize=6.5, frameon=True, framealpha=0.92)
 
@@ -1159,6 +1161,8 @@ def plot_all_figures() -> None:
             20: "#17A2B8",
             24: "#8B0000",
         }
+        # Typed in, not fitted. Pairwise crossings of |C_center| N^{1/4} in qpt_uniform_scaling.csv
+        # (log-linear interpolation on the 0.01 grid) drift from 1.045 (N = 4, 6) to 1.033 (N = 20, 24).
         gc_ratio = 1.038
         handles_s5 = []
         labels_s5 = []
@@ -1195,14 +1199,14 @@ def plot_all_figures() -> None:
         ax_b.set_ylim(0.005, 0.28)
         ax_b.set_xlabel(r"$g / g_c^{\mathrm{mf}}$")
         ax_b.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_b.set_title(r"(b) Semi-log crossing ($g_c \approx 1.038\,g_c^{\mathrm{mf}}$)", fontsize=8.6)
+        ax_b.set_title(r"(b) Semi-log zoom (dashed: $1.038\,g_c^{\mathrm{mf}}$, set by hand)", fontsize=8.6)
 
         ax_c.axvline(0.0, color=plotting.INK, ls="--", lw=0.8, alpha=0.7)
         ax_c.set_xlim(-22.0, 14.0)
         ax_c.set_ylim(1e-7, 3.0)
         ax_c.set_xlabel(r"$N^{1/\nu}(g - g_c) / g_c^{\mathrm{mf}}$")
         ax_c.set_ylabel(r"$|C_{N/4,\,3N/4}|\,N^{2\beta/\nu}$")
-        ax_c.set_title(r"(c) Scaling collapse ($\beta=1/8,\;\nu=1$)", fontsize=8.6)
+        ax_c.set_title(r"(c) Rescaled with $\beta=1/8,\;\nu=1$, $g_c=1.038\,g_c^{\mathrm{mf}}$ (inputs)", fontsize=8.0)
 
         ax_d.set_xlim(0.18, 1.62)
         ax_d.set_ylim(-0.04, 2.05)

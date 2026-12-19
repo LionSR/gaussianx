@@ -938,7 +938,7 @@ def bh_beliaev_survival(
     W_k(t) = \left| \frac{\langle \psi_k(0) \mid \exp(K_k t) \mid \psi_k(0) \rangle_h}{\langle \psi_k(0) \mid \psi_k(0) \rangle_h} \right|^2
     $$
 
-    in the exact $K_k$-invariant Hermitian Hessian inner product $h = -\omega K_k$ (Eq. (F16)).
+    in the exact $K_k$-invariant Hermitian Hessian inner product $h = -\omega K_k$ (Eq. (F24) of arXiv:1907.04837v2).
     Uses `geometry.krylov.g_skew_tridiagonal` in $\mathcal{O}(N)$ memory: single-shot
     evaluation when `t_max` lies within the Krylov horizon (or `steps` spans the sector),
     and automatic Krylov substepping (`dt_safe`) at longer times to maintain $< 10^{-12}$ accuracy.

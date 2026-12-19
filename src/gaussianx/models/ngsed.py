@@ -35,7 +35,7 @@ displacement $\Delta_{R,0} = (x_0, p_0)$.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 import math
 from typing import Any, Callable
 
@@ -469,7 +469,7 @@ def solve_ngsed_ground(
         return _run(init_state.u_q, jnp.clip(init_state.Gamma_q[:, 1, 1], 1e-4, 1.0), matter_init)
 
     fracs = (0.5 if init_lam_frac is None else float(init_lam_frac),) if (init_lam_frac is not None or not multi_start) else (0.05, 0.95)
-    return solvers.lowest(_run(frac * lam_lf_q, ones_N, None) for frac in fracs)
+    return solvers.lowest_start({f"lam_frac={frac}": partial(_run, frac * lam_lf_q, ones_N, None) for frac in fracs})
 
 
 def ngsed_excitation_gap(
@@ -1382,7 +1382,8 @@ def solve_ngsmps_realspace_ground(
     r"""Solve inhomogeneous real-space NGSMPS ground state (`arXiv:2607.08176`) on open chains or 2D cylinders.
 
     When `multi_start=True` (default, and `init_W_x is None`), runs every start of
-    `ngsmps_realspace_seeds` and returns the branch of lowest energy. The result is the
+    `ngsmps_realspace_seeds` with `solvers.lowest_start` and returns the branch of lowest energy;
+    `aux["failed_starts"]` names the starts whose matter solve did not converge. The result is the
     `SolveResult` of `solvers.alternate` with a `RealSpaceNGSState` as `value`.
     """
     if squeezing not in ("diagonal", "full", "none"):
@@ -1475,9 +1476,10 @@ def solve_ngsmps_realspace_ground(
         return _run_branch(0.5 * W_lf, init_matter, init_density)
 
     seeds = ngsmps_realspace_seeds(t_mat, B_x, K_x, n_bar)
-    return solvers.lowest(
-        _run_branch(W_s, init_matter, init_density if n_s is None else n_s) for W_s, n_s in seeds.values()
-    )
+    return solvers.lowest_start({
+        name: partial(_run_branch, W_s, init_matter, init_density if n_s is None else n_s)
+        for name, (W_s, n_s) in seeds.items()
+    })
 
 
 __all__ = [

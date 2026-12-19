@@ -412,6 +412,15 @@ def plot_all_figures(d4: dict, d3: dict, d16: dict):
         zmax = max(9.5, float(np.max(d16[k_raw][:9, :3])) * 1.05)
         sm = _plot_3d_bars(ax, blocks, zlbl, zmax)
         ax.text2D(0.08, 0.88, r"$U = 12t$", transform=ax.transAxes, fontsize=10)
+        # Negative vertex-corrected bins are drawn at zero height (bars cannot show them); say so on the panel.
+        vc_blk = d16[k_vc][:9, :3]
+        n_neg = int(np.sum(vc_blk < 0.0))
+        if n_neg > 0:
+            ax.text2D(
+                0.08, 0.83,
+                f"v.c.: {n_neg} of {vc_blk.size} bins negative (min $-${abs(float(vc_blk.min())):.2f}), drawn at 0",
+                transform=ax.transAxes, fontsize=7.5,
+            )
         fig.colorbar(sm, ax=ax, shrink=0.68, pad=0.08)
     fig.tight_layout()
     savepdf(fig, HERE / "fig_1408_9_16x4_pair.pdf")

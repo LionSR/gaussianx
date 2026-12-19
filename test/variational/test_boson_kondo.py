@@ -367,8 +367,8 @@ def test_ground_state_imaginary_time_vs_fock_ed():
                 sector_sign=s_val,
             )
             seed = BosonGaussian.coherent(jnp.array([0.2, -0.15]))
-            res = bk.solve_ground_state(H_bk, seed, dt=0.05, tol=1e-9, max_steps=2000)
-            E_var = float(H_bk.energy(res.state))
+            res = bk.solve_ground_state(H_bk, seed, dt=0.05, tol=1e-9, max_steps=2000).checked()
+            E_var = float(H_bk.energy(res.value))
             assert res.residual <= 1e-9
             assert E_var >= E_ed - 1e-11
             # For positive eps and subcritical |g| < eps, the vacuum (E = s * hz / 2) is exact in s = -1!
@@ -431,17 +431,17 @@ def test_ground_state_warm_start_and_energy_tolerance():
             eps=eps, gx=g, gy=g, gz=g, hz=jnp.asarray(hz), lam=jnp.asarray(0.0), sector_sign=1.0
         )
         seed = BosonGaussian.coherent(jnp.array([0.2, -0.15, 0.1, 0.05]))
-        solve = lambda hz, st, **kw: bk.solve_ground_state(ham(hz), st, dt=0.05, tol=1e-10, max_steps=20000, **kw)  # noqa: E731
+        solve = lambda hz, st, **kw: bk.solve_ground_state(ham(hz), st, dt=0.05, tol=1e-10, max_steps=20000, **kw).checked()  # noqa: E731
         sol1 = solve(0.35, seed)
-        assert float(jnp.max(jnp.abs(sol1.state.Delta_R))) > 0.5
-        sol2_cold, sol2_warm = solve(0.38, seed), solve(0.38, sol1.state)
-        E2 = float(ham(0.38).energy(sol2_cold.state))
-        np.testing.assert_allclose(ham(0.38).energy(sol2_warm.state), E2, rtol=1e-10, atol=1e-10)
+        assert float(jnp.max(jnp.abs(sol1.value.Delta_R))) > 0.5
+        sol2_cold, sol2_warm = solve(0.38, seed), solve(0.38, sol1.value)
+        E2 = float(ham(0.38).energy(sol2_cold.value))
+        np.testing.assert_allclose(ham(0.38).energy(sol2_warm.value), E2, rtol=1e-10, atol=1e-10)
         assert 0 < sol2_warm.steps < sol2_cold.steps
         # ftol stops earlier than the residual criterion, at a correspondingly looser energy
-        sol2_loose, sol2_tight = solve(0.38, sol1.state, ftol=1e-9), solve(0.38, sol1.state, ftol=1e-13)
+        sol2_loose, sol2_tight = solve(0.38, sol1.value, ftol=1e-9), solve(0.38, sol1.value, ftol=1e-13)
         assert 0 < sol2_loose.steps < sol2_tight.steps < sol2_warm.steps
-        err_loose, err_tight = (float(ham(0.38).energy(s.state)) - E2 for s in (sol2_loose, sol2_tight))
+        err_loose, err_tight = (float(ham(0.38).energy(s.value)) - E2 for s in (sol2_loose, sol2_tight))
         assert 1e-9 < err_loose < 1e-6 and -1e-12 < err_tight < 1e-9
 
 

@@ -29,7 +29,7 @@ All `quimb` imports are strictly deferred to call sites via `_require_quimb()`.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import time
 from typing import Any
@@ -66,6 +66,7 @@ class DickeIsingMPSMoments:
     energy: float = 0.0
     max_bond: int = 1
     spin_state: Any = None
+    converged: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -601,7 +602,7 @@ def make_dicke_ising_dmrg_spin_solver(
             seed=call_seed,
             verbosity=verbosity,
         )
-        return dicke_ising_mps_moments(res.mps, pbc=bool(pbc), energy=res.energy)
+        return replace(dicke_ising_mps_moments(res.mps, pbc=bool(pbc), energy=res.energy), converged=res.converged)
 
     return solver
 

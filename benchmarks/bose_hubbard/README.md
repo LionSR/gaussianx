@@ -2,7 +2,7 @@
 
 Compares Figs. 1–8 of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837), plus a finite-temperature extension, using `gaussianx`'s matrix-free $O(N)$ Bloch solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
 
-- **Ground state and spectra (Figs. 1–3, 5, 7–8).** The calculated energies satisfy $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. Saved dispersions include a $41^3=68{,}921$-site lattice. The 1D data compare the continuum edge with the bare Bogoliubov dispersion and follow six real-time trajectories.
+- **Ground state and spectra (Figs. 1–3, 5, 7–8).** For $\mu>-2$ the sampled energies satisfy $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. At $\mu=-2$ they coincide. Saved dispersions include a $41^3=68{,}921$-site lattice. The 1D data compare the continuum edge with the bare Bogoliubov dispersion and follow six real-time trajectories.
 - **Higgs gap and density response (Figs. 4, 6).** At $N=101$ and $1/U=5000$ the calculated gap is $0.669319\,U$. The published curve appears to approach $0.78\,U$. The zero-momentum density response is below $4.3\times10^{-13}$ in the saved results.
 - **Thermal extension.** The sampled free energies cross near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The scan leaves the spinodal unresolved.
 
@@ -17,8 +17,11 @@ From the `gaussianx` repository root (CPU, x64):
 ~~~sh
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/ground_and_gap.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/dispersion_and_spectra.py
+PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/bose_hubbard/plot_gallery_figures.py
 PYTHONPATH=src JAX_PLATFORMS=cpu .venv/bin/python -B -m pytest test/variational/test_bose_hubbard.py -v
 ~~~
+
+**Files without a generating script in this repository.** `fig9_bogoliubov.csv`, `fig9_bogoliubov.pdf`, `fig11_iterated_bogoliubov.csv`, `fig11_iterated_bogoliubov.pdf`, and the single-figure PDFs `fig2_dispersion.pdf`, `fig5_spectral_functions.pdf`, `fig6_density_vs_modulation.pdf` and `fig7_continuum_merge.pdf` are committed outputs that no script here writes. The same holds for the web images `repro_fig1_ground_energy.webp`, `repro_fig4_higgs_gap.webp`, `repro_fig9_bogoliubov.webp`, `repro_fig11_iterated_bogoliubov.webp` and `repro_thermal_extension.webp`. They cannot be regenerated or checked from the committed code. `plot_gallery_figures.py` writes the web images for Figs. 2, 3, 5, 6, 7 and 8, and the PDFs `fig3_continuum_zoom.pdf` and `fig8_beliaev_time.pdf`.
 
 ## Reusable library routines
 
@@ -40,8 +43,8 @@ Data: [`fig1_ground.csv`](fig1_ground.csv) · Figure: [`fig1_ground_energy.pdf`]
 | Parameter | $E_{\mathrm{coh}}/N$ | $E_g/N$ (Gaussian TDVP) | $E_{\mathrm{Bog}}/N$ (non-variational) | Ordering |
 |:--|--:|--:|--:|:--|
 | $U = 1,\ \mu = 4$ (local sample) | `-18.000000` | `-19.262946` | `-19.564016` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
-| $U = 1,\ \mu = 10$ | `-72.000000` | `-74.568036` | `-74.881965` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
-| $U = 20,\ \mu = 4$ (Mott regime) | `-0.900000` | `-1.503402` | `-2.464016` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
+| $U = 1,\ \mu = 10$ | `-72.000000` | `-75.101030` | `-75.713355` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
+| $U = 20,\ \mu = 4$ (Mott regime) | `-0.900000` | `-1.527278` | `-2.464016` | $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$ |
 
 These are local results. Fig. 1 shows the same ordering, but the paper does not tabulate these energies at $\mu=4$.
 
@@ -97,7 +100,7 @@ All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r
 |:--|--:|--:|--:|--:|--:|--:|
 | 1D | `501` | `501` | `6.66e-14` | `0.2325` | `0.0565` | `8.3 s` |
 | 2D | `101 × 101` | `10,201` | `4.25e-13` | `0.2790` | `0.7656` | `12.8 s` |
-| 3D | `41 × 41 × 41` | `68,921` | `4.00e-13` | `0.4250` | `2.1670` | `43.1 s` |
+| 3D | `41 × 41 × 41` | `68,921` | `4.00e-13` | `0.4250` | `2.1668` | `43.1 s` |
 
 **Fig. 6 $k = 0$ Ward identity:** Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates the exact global $\mathrm{U}(1)$ symmetry commuting with $\hat{H}$, the retarded density susceptibility vanishes identically at $k = 0$: $\chi_{nn}(k=0, z) \equiv 0$ for all frequencies $z$. Our 3-moment Woodbury resolvent preserves this identity to $\le 4.3\times 10^{-13}$ even at 3D $41^3$.
 
@@ -107,7 +110,7 @@ Our Fig. 6 shows the $k=0$ kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ and
 
 ### Figs. 7 & 8 — Continuum peak merging and real-time Beliaev damping
 
-Data: [`fig7_merge_spectra.csv`](fig7_merge_spectra.csv), [`fig8_beliaev_survival.csv`](fig8_beliaev_survival.csv) · Figure: [`fig7_8_merge_beliaev.pdf`](fig7_8_merge_beliaev.pdf).
+Data: [`fig7_merge_spectra.csv`](fig7_merge_spectra.csv), [`fig8_beliaev_survival.csv`](fig8_beliaev_survival.csv) · Figures: [`fig8_beliaev_time.pdf`](fig8_beliaev_time.pdf) (all six momenta, rendered from the CSV by `plot_gallery_figures.py`), [`fig7_8_merge_beliaev.pdf`](fig7_8_merge_beliaev.pdf) (combined, all six momenta).
 
 At 1D $N = 501, \mu = 0, U = 0.01$:
 
@@ -122,19 +125,19 @@ At 1D $N = 501, \mu = 0, U = 0.01$:
 | $k$ | $2\pi k/N$ | Behavior ($U=0.01, \mu=0$) | $\min_t W_k(t)$ | $W_k(t = 500)$ |
 |--:|--:|:--|--:|--:|
 | `50` | `0.200π` | Isolated Goldstone mode | `0.9230` ($t=44$) | `0.9376` |
-| `60` | `0.240π` | Pre-merge (strong continuum dressing) | `0.8148` ($t=88$) | `0.8835` |
-| `69` | `0.275π` | Near the sampled crossing | `0.1068` ($t=244$) | `0.1966` |
-| `75` | `0.299π` | Merged inside continuum (Beliaev decay) | `0.0023` ($t=388$) | `0.0104` |
-| `88` | `0.351π` | Merged inside continuum (Beliaev decay) | `0.0182` ($t=500$) | `0.0182` |
+| `60` | `0.240π` | Below the pair continuum | `0.8148` ($t=88$) | `0.8835` |
+| `69` | `0.275π` | Near the crossing of the bare dispersion | `0.1068` ($t=244$) | `0.1966` |
+| `75` | `0.299π` | Strong decay | `0.0023` ($t=388$) | `0.0104` |
+| `88` | `0.351π` | Strong decay | `0.0182` ($t=500$) | `0.0182` |
 | `125` | `0.499π` | Strong decay | `0.0163` ($t=498$) | `0.0165` |
 
-At $t=500$ the survival probability is below $0.02$ for $k=75,88,125$. The gallery shows five trajectories, omitting $k=75$. No digitized time series from the paper is available here for a precision estimate.
+At $t=500$ the survival probability is below $0.02$ for $k=75,88,125$. The gallery shows all six trajectories. No digitized time series from the paper is available here for a precision estimate.
 
 ---
 
 ## Finite-temperature thermal Landau-scattering extension
 
-Data: [`fig_thermal_branches.csv`](fig_thermal_branches.csv), [`fig_thermal_landau.csv`](fig_thermal_landau.csv) · Figure: [`fig_thermal_extension.pdf`](fig_thermal_extension.pdf).
+Data: [`fig_thermal_branches.csv`](fig_thermal_branches.csv), [`fig_thermal_selection.csv`](fig_thermal_selection.csv), [`fig_thermal_landau.csv`](fig_thermal_landau.csv) · Figure: [`fig_thermal_extension.pdf`](fig_thermal_extension.pdf).
 
 1. **Free-energy crossing (panel a, 1D $N=101$, $U=1$, $\mu=0$).** Interpolating the two stationary branches from `solve_bloch_branches` gives a crossing near $T=2.2243$. At $T=2.56$ the superfluid branch has higher free energy than the normal branch. Its next sample, at $T=2.58$, is missing. Locating the spinodal would require a finer scan with convergence and stability checks.
 2. **Thermal Landau scattering continuum (panels b–c, 1D $N = 201, k = 30$ and 2D $51^2, \mathbf{k} = (8, 0)$ at $U = 1, \mu = 0$):** At $T > 0$, the Woodbury covariance kernel activates thermal scattering poles $\pm(E_p - E_{k-p})$ weighted by $\nu_{k-p} - \nu_p$ (vanishing identically at $T = 0$), opening a broad **Landau continuum** $[0, \max_p |E_p - E_{k-p}|]$ below the 2-particle pair-creation continuum $[\min_p(E_p + E_{k-p}), \max_p(E_p + E_{k-p})]$:

@@ -29,9 +29,11 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import driver, lattice, minimizers, solvers
+from ... import lattice, minimizers, solvers
+from ..._compat import replace
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
+from ...results import SolveResult
 from ...vqs import FermionGaussian
 from ...vqs._base import _EnergyState, fermion_field
 from ._common import SpinCorrelations
@@ -737,19 +739,25 @@ def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter
 
     tol = 1e-10
     sol = solvers.fixed_point(step, d0, mixing=0.5, tol=tol, max_steps=n_iter)
-    return jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
+    return replace(
+        sol, value=jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
+    )
 
 
 def d4_sc_bulk_gap(
-    geom: D4SquareGeometry, U: float, *, n_iter: int = 40
-) -> np.ndarray:
-    r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit."""
+    geom: D4SquareGeometry, U: float, *, n_iter: int = 200
+) -> SolveResult:
+    r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit.
+
+    The gap iteration stops at `n_iter` steps or a change below $10^{-10}$. Returns an
+    unchecked `SolveResult` whose `value` is the profile as a NumPy array. Seeds accept an
+    unconverged profile; call `checked()` where the gap itself is the result.
+    """
     d0 = jnp.full((geom.n_orb,), max(0.25 * float(U), 0.05), dtype=jnp.float64)
-    return np.array(
-        _d4_bulk_gap_loop(
-            geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
-        )
+    sol = _d4_bulk_gap_loop(
+        geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
     )
+    return replace(sol, value=np.array(sol.value))
 
 
 def d4_bcs_parity_seeds(
@@ -766,7 +774,7 @@ def d4_bcs_parity_seeds(
     geom = H.geometry
     U_val = float(H.U_attr)
     if d_orb is None:
-        d_orb = d4_sc_bulk_gap(geom, U_val)
+        d_orb = d4_sc_bulk_gap(geom, U_val).value
     d_odd = d_orb.copy()
     if local_flip_odd:
         d_odd[0] = -0.3 * d_orb[0]
@@ -800,22 +808,20 @@ def solve_d4_ground(
     *,
     tol: float = 1e-8,
     max_steps: int = 600,
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[D4BlockFermionState]:
-    r"""Relax a `D4BlockFermionState` to a variational ground state of `H` by L-BFGS in block Cayley coordinates."""
+) -> SolveResult:
+    r"""Relax a `D4BlockFermionState` to a variational ground state of `H` by L-BFGS in block Cayley coordinates.
+
+    Returns an unchecked `SolveResult` with the relaxed state as `value` and the energy as
+    `objective`; `converged` records `residual <= tol`. Call `checked()` to raise otherwise.
+    """
     is_real = not any(jnp.iscomplexobj(G) for G in init.blocks) and not any(
         jnp.iscomplexobj(x) for x in jax.tree.leaves(H)
     )
     state0 = init if is_real else init.evolution_state(H, real_time=False)
     sol = minimizers.minimize(H, state0, tol=tol, max_steps=max_steps)
     steps_i, res_val = jax.device_get((sol.steps, sol.residual))
-    sp = driver.StationaryPoint(sol.value, int(steps_i), float(res_val))
-    if raise_on_unconverged and sp.residual > tol:
-        raise RuntimeError(
-            f"solve_d4_ground did not reach tol={tol:.3g} in {sp.steps} steps "
-            f"(residual={sp.residual:.3g})."
-        )
-    return sp
+    residual = float(res_val)
+    return replace(sol, steps=int(steps_i), residual=residual, converged=residual <= tol)
 
 
 __all__ = [
