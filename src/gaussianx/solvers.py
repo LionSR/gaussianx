@@ -611,19 +611,22 @@ def polish_displaced(
     `"failed_starts"`.
 
     Each of `copies` restarts begins at `displace(value, key)`. By default a variational state
-    moves by its own `perturb(key, scale)`, which retracts to the manifold, so covariances stay
-    physical. Any other PyTree has every real or complex leaf moved as in `start_sensitivity`,
-    by `scale` times its largest entry. Pass `displace` for a value with constraints of its own,
-    such as a projector that must be rotated by a unitary.
+    moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
+    retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
+    complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
+    Pass `displace` for a value with constraints of its own, such as a projector that must be
+    rotated by a unitary; `scale` is then unused.
     """
     found = solve(start)
-    if displace is None and hasattr(found.value, "perturb"):
-        displace = lambda value, key: value.perturb(key, scale)  # noqa: E731
-    elif displace is None:
-        displace = lambda value, key: _displace(value, scale, key)  # noqa: E731
 
     def restart(key):
-        return solve(displace(found.value, key))
+        if displace is not None:
+            moved = displace(found.value, key)
+        elif hasattr(found.value, "perturb"):
+            moved = found.value.perturb(key, scale)
+        else:
+            moved = _displace(found.value, scale, key)
+        return solve(moved)
 
     keys = jax.random.split(jax.random.key(seed), copies)
     return lowest_start({"solution": lambda: found} | {f"displaced {i}": partial(restart, k) for i, k in enumerate(keys)})
