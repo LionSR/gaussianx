@@ -261,6 +261,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
     nstd_pbc = np.zeros((2, len(rgs), len(lams)))
     nstd_obc = np.zeros((2, len(rgs), len(lams)))
     log_pbc, log_obc = SolveLog("pbc", V_pbc.shape), SolveLog("obc", V_obc.shape)
+    failed_obc = np.zeros(V_obc.shape, dtype=np.int64)  # open-chain starts dropped after a failed eigensolve
 
     t_pbc = lattice.rectangular_hopping((L_pbc,), pbc=True)
     t_obc = lattice.rectangular_hopping((L_obc,), pbc=False)
@@ -268,6 +269,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
     for idop, ((up_p, dn_p), (up_o, dn_o)) in enumerate(sectors):
         be_p = make_backend(L_pbc, dn_p, up_p, cluster=cluster)
         be_o = make_backend(L_obc, dn_o, up_o, cluster=cluster)
+        seeds_o = partial(ngsmps_realspace_seeds, t_obc, omega_0=om, filling=(up_o + dn_o) / L_obc)
         for ir, rg in enumerate(rgs):
             prev_Wo = None
             prev_mo = None
@@ -285,13 +287,21 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 V_pbc[idop, ir, il] = abs(float(np.mean([Vp[i, (i + 1) % L_pbc] for i in range(L_pbc)])))
                 nstd_pbc[idop, ir, il] = float(np.std(np.asarray(res_p.moments.density)))
 
-                # OBC (unrestricted open chain): the lower of the multi-start seeds and the state warm-started
-                # from the previous lambda, since continuation alone can stay on a higher branch.
-                B_o = extended_1d_coupling(L_obc, g0, int(rg), pbc=False)
-                solve_o = partial(solve_ngsmps_realspace_ground, t_obc, U, jnp.asarray(B_o), om, be_o, tol=1e-5)
-                starts = [solve_o()]
+                # OBC (unrestricted open chain): the lowest of the library's seeds and the state warm-started
+                # from the previous lambda, since continuation alone can stay on a higher branch. A start whose
+                # inner exact eigensolve fails is counted and dropped, not allowed to abort the others.
+                B_o = jnp.asarray(extended_1d_coupling(L_obc, g0, int(rg), pbc=False))
+                solve_o = partial(solve_ngsmps_realspace_ground, t_obc, U, B_o, om, be_o, tol=1e-5)
+                inits = [{"init_W_x": W, "init_density": n} for W, n in seeds_o(B_o).values()]
                 if prev_Wo is not None:
-                    starts.append(solve_o(init_W_x=prev_Wo, init_matter=prev_mo))
+                    inits.append({"init_W_x": prev_Wo, "init_matter": prev_mo})
+                starts = []
+                for init in inits:
+                    try:
+                        starts.append(solve_o(**init))
+                    except RuntimeError as err:
+                        failed_obc[idop, ir, il] += 1
+                        print(f"  [fig1] dop={idop}, rg={rg}, lam={lam}: start dropped ({err})", flush=True)
                 sol_o = solvers.lowest(starts)
                 log_obc[idop, ir, il] = sol_o
                 res_o = sol_o.value
@@ -316,6 +326,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
         "nstd_obc": nstd_obc,
         **log_pbc.arrays(),
         **log_obc.arrays(),
+        "obc_failed_starts": failed_obc,
     }
     np.savez(cache, **data)
     print(f"[2607] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
