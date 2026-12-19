@@ -46,7 +46,7 @@ from gaussianx.models.ngsed import (
     gaussian_peierls_pulse,
 )
 
-from clusters import dressed_pair_correlations, evolve_td_ngsed, ngsed_observables, solve_ngsed_ground
+from clusters import dressed_pair_correlations, evolve_td_ngsed, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2101"
@@ -70,12 +70,12 @@ def _solve_cdw_branch(
     max_iter: int = 160,
     **solve_kwargs,
 ):
-    """Solve the retarded CDW-seeded NGSED stationary branch (large lam_(pi,pi), small lam_(q!=0,pi))."""
+    """`SolveResult` of the retarded CDW-seeded NGSED stationary branch (large lam_(pi,pi), small lam_(q!=0,pi))."""
     N = lattice.n_sites
     q0, qpi = lattice.q_idx_zero, lattice.q_idx_pi
     g = math.sqrt(max(lam, 0.0) * omega)
     if g < 1e-14:
-        return solve_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0, **solve_kwargs)
+        return run_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0, max_iter=max_iter, **solve_kwargs)
     lam_lf = g / omega
     lam_init = jnp.full((N,), 0.15 * lam_lf, dtype=jnp.float64).at[q0].set(lam_lf)
     if qpi is not None:
@@ -95,7 +95,7 @@ def _solve_cdw_branch(
         n_dn=n_dn,
         n_up=n_up,
     )
-    return solve_ngsed_ground(
+    return run_ngsed_ground(
         lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, max_iter=max_iter, **solve_kwargs
     )
 
@@ -169,26 +169,20 @@ EQ_ROWS = DATA_DIR / "fig2_eq_rows"
 
 
 def _eq_starts(lattice, n_up, n_dn, u: float, lam: float, warm):
-    """Converged candidate states at one (u, lambda): uniform weak and strong polaron starts,
-    the CDW seed, and a warm start from a neighbouring point; returns {start: (state, steps)}."""
+    """`SolveResult`s at one (u, lambda): uniform weak and strong polaron starts, the CDW seed,
+    or a warm start from a neighbouring point; returns {start: result}."""
     g = math.sqrt(max(lam, 0.0) * EQ_OMEGA)
-    common = dict(U=u, omega=EQ_OMEGA, max_iter=EQ_MAX_ITER, tol=EQ_TOL, return_history=True)
+    common = dict(U=u, omega=EQ_OMEGA, max_iter=EQ_MAX_ITER, tol=EQ_TOL)
     if g < 1e-14:
-        st, hist = solve_ngsed_ground(lattice, n_up, n_dn, g=0.0, **common)
-        return {"weak": (st, len(hist))}
-    out = {}
-    if warm is None:
-        for name, frac in (("weak", 0.05), ("strong", 0.95)):
-            st, hist = solve_ngsed_ground(lattice, n_up, n_dn, g=g, init_lam_frac=frac, multi_start=False, **common)
-            out[name] = (st, len(hist))
-        st, hist = _solve_cdw_branch(
-            lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=lam, max_iter=EQ_MAX_ITER, tol=EQ_TOL, return_history=True
-        )
-        out["cdw"] = (st, len(hist))
-    else:
+        return {"weak": run_ngsed_ground(lattice, n_up, n_dn, g=0.0, **common)}
+    if warm is not None:
         label, state = warm
-        st, hist = solve_ngsed_ground(lattice, n_up, n_dn, g=g, init_state=state, **common)
-        out[label] = (st, len(hist))
+        return {label: run_ngsed_ground(lattice, n_up, n_dn, g=g, init_state=state, **common)}
+    out = {
+        name: run_ngsed_ground(lattice, n_up, n_dn, g=g, init_lam_frac=frac, multi_start=False, **common)
+        for name, frac in (("weak", 0.05), ("strong", 0.95))
+    }
+    out["cdw"] = _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=lam, max_iter=EQ_MAX_ITER, tol=EQ_TOL)
     return out
 
 
@@ -198,13 +192,15 @@ def fig2_eq_row(lattice, n_up: int, n_dn: int, lam: float, us: np.ndarray) -> di
     g = math.sqrt(max(lam, 0.0) * EQ_OMEGA)
     energy = np.full((len(us), len(EQ_STARTS)), np.nan)
     steps = np.zeros((len(us), len(EQ_STARTS)), dtype=int)
+    converged = np.zeros((len(us), len(EQ_STARTS)), dtype=bool)
     states: list[dict] = [{} for _ in us]
 
     def add(i, found):
-        for name, (st, n) in found.items():
+        for name, result in found.items():
             k = EQ_STARTS.index(name)
+            st = result.value
             energy[i, k] = float(ngsed_observables(lattice, st, U=float(us[i]), omega=EQ_OMEGA, g=g)["E_per_site"])
-            steps[i, k] = n
+            steps[i, k], converged[i, k] = int(result.steps), bool(result.converged)
             states[i][name] = st
 
     def best(i):
@@ -226,6 +222,7 @@ def fig2_eq_row(lattice, n_up: int, n_dn: int, lam: float, us: np.ndarray) -> di
         "us": np.asarray(us),
         "energy": energy,
         "steps": steps,
+        "converged": converged,
         "winner": winner,
         "mz2": np.array([float(o["m_z2"]) for o in obs]),
         "nd": np.array([float(o["n_d"]) for o in obs]),
@@ -254,8 +251,8 @@ def compute_fig2_eq_line(lattice, n_up: int, n_dn: int, index: int) -> Path:
     EQ_ROWS.mkdir(parents=True, exist_ok=True)
     path = EQ_ROWS / f"{lattice.name}_line{index:02d}.npz"
     np.savez(path, **row)
-    capped = int((row["steps"] >= EQ_MAX_ITER).sum())
-    print(f"[fig2_eq] line {index} (lambda={lam:g}) in {time.perf_counter() - t0:.1f}s, {capped} capped starts; wrote {path}", flush=True)
+    unconverged = int((~row["converged"] & (row["steps"] > 0)).sum())
+    print(f"[fig2_eq] line {index} (lambda={lam:g}) in {time.perf_counter() - t0:.1f}s, {unconverged} unconverged starts; wrote {path}", flush=True)
     return path
 
 
@@ -280,6 +277,7 @@ def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool 
         "e_map": np.stack([r["e"] for r in rows]),
         "winner_map": np.stack([r["winner"] for r in rows]),
         "steps_map": np.stack([r["steps"] for r in rows]),
+        "converged_map": np.stack([r["converged"] for r in rows]),
         "mz2_0": np.asarray(n_fill * (1.0 - 0.5 * n_fill)),
         "us_cut": EQ_US_CUT,
         "mz2_cut_gl": cut["mz2"],
@@ -287,6 +285,7 @@ def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool 
         "e_cut_gl": cut["e"],
         "winner_cut": cut["winner"],
         "steps_cut": cut["steps"],
+        "converged_cut": cut["converged"],
         "energy_cut_starts": cut["energy"],
         "mz2_cut_cdw": cut["mz2_cdw"],
         "nd_cut_cdw": cut["nd_cdw"],
@@ -332,7 +331,7 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
     times_out = None
 
     for iu, u_val in enumerate(u_sets):
-        st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=float(u_val), omega=om, lam=lam)
+        st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=float(u_val), omega=om, lam=lam).checked().value
         o0 = ngsed_observables(lattice, st0, U=float(u_val), omega=om, g=g)
         print(
             f"  [pump] Set {iu+1} u={u_val}: eq E/N={float(o0['E_per_site']):+.5f}, "
@@ -427,7 +426,7 @@ def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: boo
     stride = 8
     n_out = n_steps // stride + 1
 
-    st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=u_val, omega=om, lam=lam)
+    st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=u_val, omega=om, lam=lam).checked().value
     Npi_all = np.zeros((len(Omegas), n_out))
     Pd_all = np.zeros((len(Omegas), n_out))
     xid_all = np.zeros((len(Omegas), n_out))

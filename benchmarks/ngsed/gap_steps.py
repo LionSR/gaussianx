@@ -9,7 +9,7 @@ import time
 
 import jax
 
-from clusters import CLUSTERS, ngsed_excitation_gap, solve_ngsed_ground
+from clusters import CLUSTERS, ngsed_excitation_gap, run_ngsed_ground
 
 
 def main() -> None:
@@ -27,11 +27,11 @@ def main() -> None:
     point = dict(U=args.u, omega=args.omega, g=math.sqrt(args.lam * args.omega))
     for steps in args.steps:
         start = time.perf_counter()
-        state, history = solve_ngsed_ground(lattice, n, n, max_iter=steps, return_history=True, **point)
-        gap = ngsed_excitation_gap(lattice, state, **point)
+        result = run_ngsed_ground(lattice, n, n, max_iter=steps, **point)
+        gap = ngsed_excitation_gap(lattice, result.value, **point)
         print(
             f"{args.lattice} omega={args.omega:g} lambda={args.lam:g} u={args.u:g} cap={steps} "
-            f"steps={len(history)} E/N={history[-1] / lattice.n_sites:.10f} gap/N={gap / lattice.n_sites:.6f} "
+            f"steps={int(result.steps)} converged={bool(result.converged)} E/N={result.aux['history'][-1] / lattice.n_sites:.10f} gap/N={gap / lattice.n_sites:.6f} "
             f"({time.perf_counter() - start:.0f} s)",
             flush=True,
         )

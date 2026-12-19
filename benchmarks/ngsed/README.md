@@ -27,7 +27,7 @@ The `fig*` scripts accept `--lattice tilted_8|tilted_10|square_2x2|square_4x4` a
 ## Outputs
 
 - `data_1910/` and the `fig*_1910_*.pdf` files: 1910.01792.
-- `data_2101/` and the `fig*_2101_*.pdf` files: 2101.03495. `data_2101/fig2_eq_tilted_8.npz` holds the equilibrium map and the $\lambda = 4$ cut of Fig. 2, built from the per-line files in `data_2101/fig2_eq_rows/`. At each point it keeps the energy and the number of alternating matter/phonon steps of every start (weak and strong polaron, CDW seed, warm starts from both neighbours in $u$) and the start with the lowest energy.
+- `data_2101/` and the `fig*_2101_*.pdf` files: 2101.03495. `data_2101/fig2_eq_tilted_8.npz` holds the equilibrium map and the $\lambda = 4$ cut of Fig. 2, built from the per-line files in `data_2101/fig2_eq_rows/`. At each point it keeps the energy, the number of alternating matter/phonon steps and the convergence flag of every start (weak and strong polaron, CDW seed, warm starts from both neighbours in $u$) and the start with the lowest energy.
 - `fig1_holstein.csv`, `fig2_hh_phase_diagram.csv`, `fig3_td_ngsed_pump.csv` and their PDFs: the gallery scripts.
 
 ## Clusters
